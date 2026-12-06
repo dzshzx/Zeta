@@ -265,7 +265,7 @@ func TestActionPermissionSpecParameterized(t *testing.T) {
 	}
 	rs := Rules{{Allow, "deploy(prod)"}, {Deny, "audit(*)"}}
 	s := New(t.TempDir()).ForHarness("agy")
-	v := spec.view(s, rs, "", "", nil)
+	v := spec.view(s, nil, rs, "", "", nil)
 	if len(v.Builtin) != 2 || v.Builtin[0].Name != "deploy" || v.Builtin[0].Rule != "deploy(*)" || len(v.Builtin[0].State.Specific) != 1 ||
 		v.Builtin[1].Name != "audit" || !v.Builtin[1].More || v.Builtin[1].Own != Deny {
 		t.Fatalf("参数化视图不符: %+v", v.Builtin)

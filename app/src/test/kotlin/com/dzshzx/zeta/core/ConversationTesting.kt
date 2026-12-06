@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.os.Looper
-import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
-import com.dzshzx.zeta.core.claude.parseAgySettings
-import com.dzshzx.zeta.core.claude.toJsonObject
+import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -679,6 +676,15 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             )
     }
 
+    override fun fetchDeviceDefaults(
+        backend: String,
+        harness: String,
+    ): com.dzshzx.zeta.core.hub.HubDeviceDefaults {
+        val defaults =
+            ClaudeConfigCore(harness) { method, params, _ -> dispatch(method, params) }.defaults()
+        return com.dzshzx.zeta.core.hub.HubDeviceDefaults(local = null, defaults = defaults)
+    }
+
     override fun refreshPrefs() = Unit
 
     override fun readPrefs(): com.dzshzx.zeta.core.hub.HubPrefs? = null
@@ -699,6 +705,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
+        harness: String?,
     ) = Unit
 
     override fun setLocalClaudeSync(
@@ -707,30 +714,12 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
+        harness: String?,
     ): com.dzshzx.zeta.core.hub.HubClaudeLocal? = null
 
     override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) = Unit
 
     override fun setDefaultHarnessSync(backend: String, harness: String): Boolean = true
-
-    override fun readAgySettings(backend: String): AgySettings {
-        val params = buildJsonObject { put("backend", backend) }
-        val obj =
-            dispatch("claudecfg.agy.read", params) as? JsonObject
-                ?: throw ServeError("claudecfg.agy.read 返回无效")
-        return parseAgySettings(obj)
-    }
-
-    override fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings {
-        val params = buildJsonObject {
-            put("backend", backend)
-            put("patch", patch.toJsonObject())
-        }
-        val obj =
-            dispatch("claudecfg.agy.update", params) as? JsonObject
-                ?: throw ServeError("claudecfg.agy.update 返回无效")
-        return parseAgySettings(obj)
-    }
 
     override fun close() = Unit
 }

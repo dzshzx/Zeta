@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 添加 MCP 服务器（同桌面版 addServerDialog）：HTTP、SSE 填地址和可选的 Bearer Token，命令行的填命令、参数和环境变量。
-/// 加到用户配置，所有项目可用；表单先查一遍，核心还会再查。
+/// 加到用户配置，所有项目可用；名称、地址、参数与环境变量由核心解析校验。
 struct AddMcpView: View {
     let calls: ConfigCalls
     let added: () -> Void
@@ -60,19 +60,13 @@ struct AddMcpView: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
-    /// 表单还差什么；没问题时为空。
+    /// 表单还差什么；没问题时为空（仅做名称/命令判空即时响应，其余解析与校验由核心完成）。
     private var missing: String {
-        if trimmedName.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) == nil {
-            return String(localized: "名称仅支持字母、数字、下划线和连字符")
-        }
-        if type != "stdio", url.trimmingCharacters(in: .whitespaces).wholeMatch(of: /https?:\/\/\S+/) == nil {
-            return String(localized: "地址须以 http:// 或 https:// 开头")
+        if trimmedName.isEmpty {
+            return String(localized: "请输入名称")
         }
         if type == "stdio", command.trimmingCharacters(in: .whitespaces).isEmpty {
             return String(localized: "请输入要运行的命令")
-        }
-        if env.nonEmptyLines.contains(where: { $0.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*=.*/) == nil }) {
-            return String(localized: "环境变量每行一条，格式为 KEY=VALUE")
         }
         return ""
     }
@@ -83,20 +77,19 @@ struct AddMcpView: View {
         let method: String
         let params: [String: any Sendable]
         if type == "stdio" {
-            var vars: [String: String] = [:]
-            for line in env.nonEmptyLines {
-                let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                vars[String(parts[0])] = parts.count > 1 ? String(parts[1]) : ""
-            }
             method = "config.mcp.addStdio"
             params = [
-                "name": trimmedName, "command": command.trimmingCharacters(in: .whitespaces),
-                "args": Self.splitArgs(args), "env": vars
+                "name": trimmedName,
+                "command": command.trimmingCharacters(in: .whitespaces),
+                "argsText": args,
+                "envText": env
             ]
         } else {
             method = "config.mcp.addHttp"
             params = [
-                "name": trimmedName, "type": type, "url": url.trimmingCharacters(in: .whitespaces),
+                "name": trimmedName,
+                "type": type,
+                "url": url.trimmingCharacters(in: .whitespaces),
                 "token": token.trimmingCharacters(in: .whitespaces)
             ]
         }
@@ -104,38 +97,12 @@ struct AddMcpView: View {
         Task {
             defer { working = false }
             do {
-                _ = try await calls.slow(method, params, as: Ignored.self)
+                try await calls.run(method, params)
                 added()
                 dismiss()
             } catch {
                 problem = error.localizedDescription
             }
         }
-    }
-
-    /// 把一行参数拆开：空白分隔，单双引号里的空白不拆（同桌面版 splitArgs）。
-    static func splitArgs(_ line: String) -> [String] {
-        var out: [String] = []
-        var current = ""
-        var quote: Character?
-        var has = false
-        for char in line {
-            if let open = quote {
-                if char == open { quote = nil } else { current.append(char) }
-            } else if char == "\"" || char == "'" {
-                quote = char
-                has = true
-            } else if char == " " || char == "\t" || char == "\n" {
-                if has || !current.isEmpty {
-                    out.append(current)
-                    current = ""
-                    has = false
-                }
-            } else {
-                current.append(char)
-            }
-        }
-        if has || !current.isEmpty { out.append(current) }
-        return out
     }
 }

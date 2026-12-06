@@ -7694,13 +7694,6 @@ object Strings {
     fun setupMcpScopeProject(): String = catalog.say("setupMcpScopeProject")
 
     /**
-     * 「被「{scope}」中的同名服务器覆盖」
-     *
-     * MCP 服务器状态一行的说明：scope 是盖住它的那个范围的名字。
-     */
-    fun setupMcpShadowedBy(scope: String): String = catalog.say("setupMcpShadowedBy", mapOf("scope" to scope))
-
-    /**
      * 「读取 MCP 配置失败」
      *
      * MCP 页读取出错时告知框的标题。
@@ -7771,18 +7764,11 @@ object Strings {
     fun setupMcpConnectors(tool: String): String = catalog.say("setupMcpConnectors", mapOf("tool" to tool))
 
     /**
-     * 「名称只能用字母、数字、下划线和连字符」
+     * 「请输入服务器名称」
      *
      * 添加 MCP 服务器框的错误提示。
      */
-    fun setupMcpNameInvalid(): String = catalog.say("setupMcpNameInvalid")
-
-    /**
-     * 「地址须以 http:// 或 https:// 开头」
-     *
-     * 添加 MCP 服务器框的错误提示。
-     */
-    fun setupMcpUrlInvalid(): String = catalog.say("setupMcpUrlInvalid")
+    fun setupMcpNameMissing(): String = catalog.say("setupMcpNameMissing")
 
     /**
      * 「请输入要运行的命令」
@@ -7790,13 +7776,6 @@ object Strings {
      * 添加 MCP 服务器框的错误提示。
      */
     fun setupMcpCommandMissing(): String = catalog.say("setupMcpCommandMissing")
-
-    /**
-     * 「环境变量每行一项，格式为 KEY=VALUE」
-     *
-     * 添加 MCP 服务器框的错误提示。
-     */
-    fun setupMcpEnvInvalid(): String = catalog.say("setupMcpEnvInvalid")
 
     /**
      * 「正在添加…」
@@ -8301,27 +8280,6 @@ object Strings {
      * 批量关闭确认框的标题。
      */
     fun setupToolPermDisableAllTitle(group: String): String = catalog.say("setupToolPermDisableAllTitle", mapOf("group" to group))
-
-    /**
-     * 「添加到{behavior}（{count, plural, other {# 条}}）：{rules}」
-     *
-     * 批量确认框的说明里一行：会加到某张表的规则。
-     */
-    fun setupToolPermBulkAdd(behavior: String, count: Int, rules: String): String = catalog.say("setupToolPermBulkAdd", mapOf("behavior" to behavior, "count" to count, "rules" to rules))
-
-    /**
-     * 「从{behavior}中移除（{count, plural, other {# 条}}）：{rules}」
-     *
-     * 批量确认框的说明里一行：会从某张表删的规则。
-     */
-    fun setupToolPermBulkRemove(behavior: String, count: Int, rules: String): String = catalog.say("setupToolPermBulkRemove", mapOf("behavior" to behavior, "count" to count, "rules" to rules))
-
-    /**
-     * 「关闭后，Zeta 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。」
-     *
-     * 关闭全部内置工具时确认框说明的最后一段。
-     */
-    fun setupToolPermNoToolsWarning(): String = catalog.say("setupToolPermNoToolsWarning")
 
     /**
      * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
@@ -14260,18 +14218,32 @@ object Strings {
     fun settingsDefaultsEffort(): String = catalog.say("settingsDefaultsEffort")
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 /effort 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。」
+     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。」
      *
-     * 默认思考强度页下面的说明。
+     * 默认思考强度页下面的说明（工具没有对应终端命令时）。
      */
     fun settingsDefaultsEffortFooter(): String = catalog.say("settingsDefaultsEffortFooter")
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 /effort 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
+     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。」
      *
-     * 默认思考强度页下面的说明，还没拿到模型清单时多一句。{tool} 为命令行工具的名字。
+     * 默认思考强度页下面的说明（工具有对应的终端命令时）。{command} 为终端里的命令（如 /effort）。
+     */
+    fun settingsDefaultsEffortFooterWithCommand(command: String): String = catalog.say("settingsDefaultsEffortFooterWithCommand", mapOf("command" to command))
+
+    /**
+     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
+     *
+     * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具没有对应终端命令时）。{tool} 为命令行工具的名字。
      */
     fun settingsDefaultsEffortFooterPending(tool: String): String = catalog.say("settingsDefaultsEffortFooterPending", mapOf("tool" to tool))
+
+    /**
+     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
+     *
+     * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具有对应的终端命令时）。{command} 为终端里的命令，{tool} 为命令行工具的名字。
+     */
+    fun settingsDefaultsEffortFooterPendingWithCommand(command: String, tool: String): String = catalog.say("settingsDefaultsEffortFooterPendingWithCommand", mapOf("command" to command, "tool" to tool))
 
     /**
      * 「，」
@@ -14468,27 +14440,6 @@ object Strings {
      * 命令行工具更新失败、又没有输出时的原因。{command} 为终端里的命令名。
      */
     fun settingsClaudeUpdateError(command: String): String = catalog.say("settingsClaudeUpdateError", mapOf("command" to command))
-
-    /**
-     * 「{tool} 安装失败」
-     *
-     * 命令行工具安装失败、又没有输出时的原因。{tool} 为命令行工具全名。
-     */
-    fun settingsClaudeInstallError(tool: String): String = catalog.say("settingsClaudeInstallError", mapOf("tool" to tool))
-
-    /**
-     * 「已从 {before} 更新到 {after}」
-     *
-     * 更新 Claude Code 成功：旧版本和新版本。
-     */
-    fun settingsClaudeUpdateUpdated(before: String, after: String): String = catalog.say("settingsClaudeUpdateUpdated", mapOf("before" to before, "after" to after))
-
-    /**
-     * 「已安装 {version}」
-     *
-     * 安装 CLI 成功：安装后的版本。
-     */
-    fun settingsClaudeInstalled(version: String): String = catalog.say("settingsClaudeInstalled", mapOf("version" to version))
 
     /**
      * 「自定义设备名」

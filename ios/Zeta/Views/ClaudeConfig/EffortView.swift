@@ -30,10 +30,18 @@ struct EffortView: View {
                     LoadingRow()
                 }
             } footer: {
-                Text("此设备上的新对话按所用模型读取此处设置，与终端内 /effort 保存的默认配置同步；未单独设置的模型使用「其他模型」配置。")
+                Text(footerText)
             }
         }
         .navigationTitle("默认思考强度")
+    }
+
+    private var footerText: String {
+        let command = store.info.effortCommand
+        if command.isEmpty {
+            return String(localized: "此设备上的新对话按所用模型读取此处设置；未单独设置的模型使用「其他模型」配置。")
+        }
+        return String(localized: "此设备上的新对话按所用模型读取此处设置，与终端内 \(command) 保存的默认配置同步；未单独设置的模型使用「其他模型」配置。")
     }
 
     private func rows(_ defaults: ConfigDefaults) -> [Row] {

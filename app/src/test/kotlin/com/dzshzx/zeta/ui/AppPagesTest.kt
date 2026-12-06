@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.i18n.Strings
@@ -176,7 +177,8 @@ class AppPagesTest {
     @Test
     fun hostEffortIsASubPageAndBackUnwinds() {
         val hostPage = Strings.settingsHostDefaultHarness()
-        val effortPage = Strings.settingsDefaultsEffortFooter()
+        val effortPage =
+            com.dzshzx.zeta.ui.settings.effortFooter(waiting = false, harness = Harnesses.CLAUDE)
         await(greeting)
         link("Phone")
         back()

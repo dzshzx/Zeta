@@ -81,7 +81,7 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 	case "system.cli_update":
 		if c.Str("harness") == "agy" {
 			*agyUpdated = true
-			return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated"}`), nil
+			return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated","note":"已从 0.2.1 更新到 0.2.2"}`), nil
 		}
 	case "system.idle":
 		return json.RawMessage(`{"minutes":0}`), nil
@@ -188,13 +188,13 @@ func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 		case "system.cli_install":
 			if c.Str("harness") == "agy" {
 				agyInstalled = true
-				return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed"}`), nil
+				return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed","note":"已安装 1.5.20"}`), nil
 			}
 			return mockAgyDeviceAnswer(c, &agyUpdated)
 		case "system.cli_update":
 			if c.Str("harness") == "agy" {
 				agyUpdated = true
-				return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found"}`), nil
+				return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found","note":"更新失败：agy: not found"}`), nil
 			}
 			return mockAgyDeviceAnswer(c, &agyUpdated)
 		case "config.models.read":

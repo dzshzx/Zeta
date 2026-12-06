@@ -47,9 +47,17 @@ internal fun defaultModelFollowLabel(choices: HubModelChoices, harness: String):
     if (choices.isRelay) harnessFollowLabel(harness)
     else Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
 
-private fun effortFooter(waiting: Boolean, harness: String): String =
-    if (waiting) Strings.settingsDefaultsEffortFooterPending(Harnesses.title(harness))
-    else Strings.settingsDefaultsEffortFooter()
+internal fun effortFooter(waiting: Boolean, harness: String): String {
+    val desc = Harnesses.desc(harness)
+    val cmd = desc.effortCommand
+    return when {
+        waiting && cmd.isNotEmpty() ->
+            Strings.settingsDefaultsEffortFooterPendingWithCommand(cmd, desc.title)
+        waiting -> Strings.settingsDefaultsEffortFooterPending(desc.title)
+        cmd.isNotEmpty() -> Strings.settingsDefaultsEffortFooterWithCommand(cmd)
+        else -> Strings.settingsDefaultsEffortFooter()
+    }
+}
 
 /** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新 hub，没写成弹一句原因。 */
 @Composable

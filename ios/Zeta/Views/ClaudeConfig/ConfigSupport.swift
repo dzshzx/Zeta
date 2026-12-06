@@ -1,7 +1,12 @@
 import SwiftUI
 
+private struct AgySettingsUpdateParams: Encodable, Sendable {
+    let harness: String
+    let patch: AgySettingsPatch
+}
+
 /// 一台设备的工具配置的请求：config.*、system.* 经核心桥 core 转给那台的核心（config.* 带上 harness），
-/// 慢的（要跑 claude / agy、连 MCP 服务器）核心桥对它们等得更久。都在后台线程上等。
+/// 慢方法超时由核心桥 routes.go 的 slowMethods 统一接管。都在后台线程上等。
 @MainActor
 struct ConfigCalls {
     let model: AppModel
@@ -25,12 +30,6 @@ struct ConfigCalls {
         _ = try await get(method, params, as: Ignored.self)
     }
 
-    func slow<T: Decodable & Sendable>(
-        _ method: String, _ params: [String: any Sendable] = [:], as type: T.Type
-    ) async throws -> T {
-        try await get(method, params, as: type)
-    }
-
     func hub<T: Decodable & Sendable>(
         _ method: String, _ params: [String: any Sendable] = [:], as type: T.Type
     ) async throws -> T {
@@ -39,20 +38,15 @@ struct ConfigCalls {
         return try await model.request(method, all, as: type)
     }
 
-    func hub<P: Encodable & Sendable, T: Decodable & Sendable>(
-        _ method: String, params: P, as type: T.Type
-    ) async throws -> T {
-        try await model.request(method, params: params, as: type)
-    }
-
     func agySettings() async throws -> AgySettings {
-        try await hub("claudecfg.agy.read", as: AgySettings.self)
+        try await get("config.agy.settings.read", as: AgySettings.self)
     }
 
     func updateAgySettings(_ patch: AgySettingsPatch) async throws -> AgySettings {
-        try await hub(
-            "claudecfg.agy.update",
-            params: AgySettingsUpdateRequest(backend: backend, patch: patch),
+        try await model.device(
+            backend,
+            "config.agy.settings.update",
+            params: AgySettingsUpdateParams(harness: harness, patch: patch),
             as: AgySettings.self)
     }
 
@@ -61,11 +55,11 @@ struct ConfigCalls {
     }
 
     func updateCLI() async throws -> ClaudeUpdate {
-        try await slow("system.\(harness)_update", as: ClaudeUpdate.self)
+        try await get("system.\(harness)_update", as: ClaudeUpdate.self)
     }
 
     func installCLI() async throws -> ClaudeUpdate {
-        try await slow("system.\(harness)_install", as: ClaudeUpdate.self)
+        try await get("system.\(harness)_install", as: ClaudeUpdate.self)
     }
 }
 

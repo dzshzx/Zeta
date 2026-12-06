@@ -175,10 +175,10 @@ class EnvControllerTest {
     fun updateAgyUsesCoreAndRefreshesModels() {
         val run =
             runLocalCliUpdate(Harnesses.AGY, Strings.coreMaintainUpdateAgy()) {
-                """{"ok":true,"before":"1.5.21","version":"1.5.22","output":"updated"}"""
+                """{"ok":true,"before":"1.5.21","version":"1.5.22","output":"updated","note":"已从 1.5.21 更新到 1.5.22"}"""
             }
         assertTrue(run.card.ok)
-        assertEquals(Strings.settingsClaudeUpdateUpdated("1.5.21", "1.5.22"), run.card.detail)
+        assertEquals("已从 1.5.21 更新到 1.5.22", run.card.detail)
         assertTrue(run.modelsRefreshed.await(5, TimeUnit.SECONDS))
         assertTrue(run.core.calls.any { it.method == "system.agy_update" })
     }
@@ -188,10 +188,10 @@ class EnvControllerTest {
     fun updateClaudeUsesCoreAndHandlesUpToDate() {
         val run =
             runLocalCliUpdate(Harnesses.CLAUDE, Strings.coreMaintainUpdateClaude()) {
-                """{"ok":true,"before":"2.1.0","version":"2.1.0","output":"up to date"}"""
+                """{"ok":true,"before":"2.1.0","version":"2.1.0","output":"up to date","note":"已是最新"}"""
             }
         assertTrue(run.card.ok)
-        assertEquals(Strings.updateUpToDate(), run.card.detail)
+        assertEquals("已是最新", run.card.detail)
         assertTrue(run.modelsRefreshed.await(5, TimeUnit.SECONDS))
         assertTrue(run.core.calls.any { it.method == "system.claude_update" })
     }

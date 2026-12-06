@@ -21,8 +21,10 @@ type HarnessInfo struct {
 	Login string       `json:"login"`
 	Relay HarnessRelay `json:"relay"`
 	// RuleExample 是工具权限规则的写法举例（Bash(npm run test:*)、command(git status)）
-	RuleExample string      `json:"rule_example"`
-	Caps        HarnessCaps `json:"caps"`
+	RuleExample string `json:"rule_example"`
+	// EffortCommand 是终端中保存默认思考强度的斜杠命令（如 Claude Code 的 "/effort"）；没有对应命令时为空
+	EffortCommand string      `json:"effort_command,omitempty"`
+	Caps          HarnessCaps `json:"caps"`
 	// PermissionModes 是对话能用的权限模式（--permission-mode 的值），按菜单里的先后；保留供旧客户端兼容解码
 	PermissionModes []string `json:"permission_modes"`
 	// PermissionModeOptions 是带叫法、说明与风险等级的结构化权限模式清单（顺序同 PermissionModes）

@@ -14,19 +14,17 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
-import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
 import com.dzshzx.zeta.core.claude.AgySandboxProxy
-import com.dzshzx.zeta.core.claude.AgySandboxProxyPatch
 import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
 import com.dzshzx.zeta.core.effortLabel
-import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -37,9 +35,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 整页草稿、差量提交与未保存离开确认。 */
+/** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 整页草稿、完整结构化提交与未保存离开确认。 */
 class AgySettingsScreenTest : ShotTest() {
-    /** 打开设置页，等读完；核心收到的每个 update 补丁按顺序记进返回的列表，回 [updated]。 */
+    /** 打开设置页，等读完；核心收到的每个 update 草稿按顺序记进返回的列表，回 [updated]。 */
     private fun open(
         initial: String = INITIAL_SETTINGS,
         updated: String = UPDATED_SETTINGS,
@@ -47,12 +45,12 @@ class AgySettingsScreenTest : ShotTest() {
     ): List<JsonObject> {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
-        val updatePatches = CopyOnWriteArrayList<JsonObject>()
+        val updateDrafts = CopyOnWriteArrayList<JsonObject>()
         core.respond = { call ->
             when (call.method) {
-                "claudecfg.agy.read" -> initial
-                "claudecfg.agy.update" -> {
-                    updatePatches += call.params["patch"]!!.jsonObject
+                "config.agy.settings.read" -> initial
+                "config.agy.settings.update" -> {
+                    updateDrafts += call.params["draft"]!!.jsonObject
                     updated
                 }
                 else -> core.defaultReply(call)
@@ -64,12 +62,12 @@ class AgySettingsScreenTest : ShotTest() {
             }
         }
         awaitNodes(hasText(Strings.setupAgySandbox()))
-        return updatePatches
+        return updateDrafts
     }
 
     @Test
-    fun switchToggleAndClearPasswordStayInDraftUntilSaveDiff() {
-        val updatePatches = open(updated = UPDATED_SETTINGS)
+    fun switchToggleAndClearPasswordStayInDraftUntilSave() {
+        val updateDrafts = open(updated = UPDATED_SETTINGS)
 
         // 初始无改动：保存按钮禁用
         compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsNotEnabled()
@@ -77,32 +75,34 @@ class AgySettingsScreenTest : ShotTest() {
         // 1. 切换开关不立刻发请求，只标记为脏
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()
-        assertTrue(updatePatches.isEmpty())
+        assertTrue(updateDrafts.isEmpty())
         compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsEnabled()
 
         // 2. 点「清除已保存的代理密码」不弹确认、不立刻发请求，可撤销，再点一次重新标记
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
-        assertTrue(updatePatches.isEmpty())
+        assertTrue(updateDrafts.isEmpty())
         compose.scrollListTo(Strings.setupAgyProxyCancelClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyCancelClearPass())
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
 
-        // 3. 点顶部「保存」：合并成单次差量 patch，只包含改动的开关和 clearPassword
+        // 3. 点顶部「保存」：提交完整结构化草稿，不含 toolPermission，保留非 null 空工作区数组
         compose.tapNode(compose.onNodeWithContentDescription(Strings.setupClaudeSave()))
-        awaitUi { updatePatches.size == 1 }
-        val patch = updatePatches.single()
-        assertEquals(setOf("enableTerminalSandbox", "sandboxProxy"), patch.keys)
-        assertEquals(JsonPrimitive(true), patch["enableTerminalSandbox"])
-        val proxy = patch["sandboxProxy"]!!.jsonObject
-        assertEquals(setOf("clearPassword"), proxy.keys)
+        awaitUi { updateDrafts.size == 1 }
+        val draft = updateDrafts.single()
+        assertFalse("toolPermission" in draft)
+        assertEquals(JsonPrimitive(true), draft["enableTerminalSandbox"])
+        assertEquals(JsonArray(emptyList()), draft["trustedWorkspaces"])
+        val proxy = draft["sandboxProxy"]!!.jsonObject
+        assertEquals("http://127.0.0.1:7890", proxy["http"]?.jsonPrimitive?.content)
+        assertNull(proxy["password"])
         assertEquals(JsonPrimitive(true), proxy["clearPassword"])
     }
 
     @Test
     fun savingOnlyThePasswordClearsThePasswordFieldAndResetsClearFlag() {
-        val updatePatches = open(updated = INITIAL_SETTINGS)
+        val updateDrafts = open(updated = INITIAL_SETTINGS)
 
         val passwordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
@@ -114,13 +114,12 @@ class AgySettingsScreenTest : ShotTest() {
         val saveBtn = compose.onNodeWithContentDescription(Strings.setupClaudeSave())
         saveBtn.assertIsEnabled()
         compose.tapNode(saveBtn)
-        awaitUi { updatePatches.isNotEmpty() }
+        awaitUi { updateDrafts.isNotEmpty() }
 
-        val patch = updatePatches.single()
-        assertEquals(setOf("sandboxProxy"), patch.keys)
-        val proxy = patch["sandboxProxy"]!!.jsonObject
-        assertEquals(setOf("password"), proxy.keys)
+        val draft = updateDrafts.single()
+        val proxy = draft["sandboxProxy"]!!.jsonObject
         assertEquals("s3cret", proxy["password"]?.jsonPrimitive?.content)
+        assertEquals(JsonPrimitive(false), proxy["clearPassword"])
         awaitUi {
             compose
                 .onNode(passwordField)
@@ -167,36 +166,7 @@ class AgySettingsScreenTest : ShotTest() {
     }
 
     @Test
-    fun orchestratorDraftSyncAndDiffRules() {
-        val models =
-            listOf(
-                HubModelChoice(
-                    value = "gemini-4-neon",
-                    label = "Gemini 4 Neon",
-                    id = "models/gemini-4-neon",
-                    effortLevels = listOf("low", "medium", "high"),
-                ),
-                HubModelChoice(
-                    value = "claude-sonnet",
-                    label = "Claude Sonnet",
-                    id = "claude-sonnet-4-6",
-                    effortLevels = listOf("low", "medium"),
-                ),
-            )
-        // 支持原档位则保留
-        assertEquals(
-            "medium",
-            resolveDraftOrchestratorEffort("models/gemini-4-neon", "medium", models),
-        )
-        // 不支持原档位但支持 high 则选 high
-        assertEquals("high", resolveDraftOrchestratorEffort("gemini-4-neon", "xhigh", models))
-        // 不支持原档位且不支持 high 则取首个支持档位
-        assertEquals("low", resolveDraftOrchestratorEffort("claude-sonnet-4-6", "high", models))
-        // 切回跟随默认或未知模型时清空
-        assertEquals("", resolveDraftOrchestratorEffort("", "high", models))
-        assertEquals("", resolveDraftOrchestratorEffort("unknown-custom", "high", models))
-
-        // 未知自定义 Orchestrator 字符串未改动时不进入 patch
+    fun draftDirtyTrackingAndSaveDraftMapping() {
         val baseline =
             AgySettings(
                 orchestrator =
@@ -207,37 +177,30 @@ class AgySettingsScreenTest : ShotTest() {
                         executorEffort = "medium",
                     ),
                 sandboxProxy = AgySandboxProxy(http = "http://127.0.0.1:7890", hasPassword = true),
+                trustedWorkspaces = listOf("/a"),
                 gcp = AgyGCP(project = "p1", location = "us-central1"),
             )
         val initialDraft = AgySettingsDraft.from(baseline)
-        assertNull(diffAgySettingsPatch(baseline, initialDraft, models))
+        assertFalse(agySettingsDirty(baseline, initialDraft))
+        assertFalse(agySettingsDirty(baseline, initialDraft.copy(workspaces = "  /a  \n\n")))
 
-        val onlyExecutorEffort = initialDraft.copy(executorEffort = "high")
-        val patch = diffAgySettingsPatch(baseline, onlyExecutorEffort, models)
-        assertEquals(
-            AgySettingsPatch(
-                orchestrator =
-                    AgyOrchestratorPatch(executorModel = "gemini-4-neon", executorEffort = "high"),
-            ),
-            patch,
-        )
-        assertNull(patch?.orchestrator?.plannerModel)
-        assertNull(patch?.gcp)
-        assertNull(patch?.sandboxProxy)
-
-        // 只标记清除密码
-        val clearOnly = initialDraft.copy(clearProxyPass = true)
-        assertEquals(
-            AgySettingsPatch(sandboxProxy = AgySandboxProxyPatch(clearPassword = true)),
-            diffAgySettingsPatch(baseline, clearOnly, models),
-        )
+        val changed = initialDraft.copy(executorEffort = "high", clearProxyPass = true)
+        assertTrue(agySettingsDirty(baseline, changed))
+        val save = changed.toSaveDraft(hasSavedPassword = true)
+        assertNull(save.toolPermission)
+        assertEquals("custom-raw-model", save.orchestrator.plannerModel)
+        assertEquals("models/gemini-4-neon", save.orchestrator.executorModel)
+        assertEquals("high", save.orchestrator.executorEffort)
+        assertNull(save.sandboxProxy.password)
+        assertTrue(save.sandboxProxy.clearPassword)
+        assertEquals(listOf("/a"), save.trustedWorkspaces)
     }
 
     @Test
     fun orchestratorGroupUpdatesDraftEffortLocally() {
         val models =
             listOf(
-                HubModelChoice(
+                HubOrchestratorModel(
                     value = "gemini-4-neon",
                     label = "Gemini 4 Neon",
                     id = "gemini-4-neon",

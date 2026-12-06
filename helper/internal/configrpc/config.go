@@ -113,8 +113,12 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 		return s.ReadAgySettings(ctx)
 	}),
 	"config.agy.settings.update": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
-		Patch claudecfg.AgySettingsPatch `json:"patch"`
+		Patch claudecfg.AgySettingsPatch  `json:"patch"`
+		Draft *claudecfg.AgySettingsDraft `json:"draft,omitempty"`
 	}) (any, error) {
+		if p.Draft != nil {
+			return s.SaveAgySettings(ctx, *p.Draft)
+		}
 		return s.UpdateAgySettings(ctx, p.Patch)
 	}),
 	"config.plugins.list": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
@@ -336,21 +340,23 @@ func deleteAgent(_ context.Context, s *claudecfg.Store, p struct {
 }
 
 type viewParams struct {
-	Cwd    string   `json:"cwd"`
-	Server string   `json:"server"`
-	Tools  []string `json:"tools"`
+	Cwd             string   `json:"cwd"`
+	Server          string   `json:"server"`
+	Tools           []string `json:"tools"`
+	ExpectedVersion string   `json:"expectedVersion"`
 }
 
-func permissionsView(s *claudecfg.Store, v viewParams, rules claudecfg.Rules, err error) (any, error) {
-	if err != nil {
-		return nil, err
+func (v viewParams) query() claudecfg.PermissionsQuery {
+	return claudecfg.PermissionsQuery{
+		Cwd:             v.Cwd,
+		Server:          v.Server,
+		Tools:           v.Tools,
+		ExpectedVersion: v.ExpectedVersion,
 	}
-	return s.PermissionsView(rules, v.Cwd, v.Server, v.Tools), nil
 }
 
 func readPermissions(_ context.Context, s *claudecfg.Store, p viewParams) (any, error) {
-	rules, err := s.Permissions()
-	return permissionsView(s, p, rules, err)
+	return s.ReadPermissionsView(p.query())
 }
 
 func setToolPermission(_ context.Context, s *claudecfg.Store, p struct {
@@ -358,8 +364,7 @@ func setToolPermission(_ context.Context, s *claudecfg.Store, p struct {
 	Tool     string             `json:"tool"`
 	Behavior claudecfg.Behavior `json:"behavior"`
 }) (any, error) {
-	rules, err := s.SetToolPermission(p.Tool, p.Behavior)
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.SetToolPermissionView(p.query(), p.Tool, p.Behavior)
 }
 
 type ruleParams struct {
@@ -368,13 +373,11 @@ type ruleParams struct {
 }
 
 func addPermissionRule(_ context.Context, s *claudecfg.Store, p ruleParams) (any, error) {
-	rules, err := s.AddPermissionRule(p.Rule)
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.AddPermissionRuleView(p.query(), p.Rule)
 }
 
 func removePermissionRule(_ context.Context, s *claudecfg.Store, p ruleParams) (any, error) {
-	rules, err := s.RemovePermissionRule(p.Rule)
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.RemovePermissionRuleView(p.query(), p.Rule)
 }
 
 func replacePermissionRule(_ context.Context, s *claudecfg.Store, p struct {
@@ -382,8 +385,7 @@ func replacePermissionRule(_ context.Context, s *claudecfg.Store, p struct {
 	Old claudecfg.Rule `json:"old"`
 	New claudecfg.Rule `json:"new"`
 }) (any, error) {
-	rules, err := s.ReplacePermissionRule(p.Old, p.New)
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.ReplacePermissionRuleView(p.query(), p.Old, p.New)
 }
 
 func bulkPermission(_ context.Context, s *claudecfg.Store, p struct {
@@ -394,41 +396,28 @@ func bulkPermission(_ context.Context, s *claudecfg.Store, p struct {
 	if len(p.Group.Tools) == 0 && p.Group.Server == "" {
 		return nil, errConfigParams
 	}
-	rules, err := s.SetGroupPermission(p.Group, p.Enable)
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.SetGroupPermissionView(p.query(), p.Group, p.Enable)
 }
 
 func setAutoMode(_ context.Context, s *claudecfg.Store, p struct {
 	viewParams
 	AutoMode *claudecfg.AutoModeConfig `json:"autoMode"`
 }) (any, error) {
-	if _, err := s.SetAutoMode(p.AutoMode); err != nil {
-		return nil, err
-	}
-	rules, err := s.Permissions()
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.SetAutoModeView(p.query(), p.AutoMode)
 }
 
 func setAdditionalDirectories(_ context.Context, s *claudecfg.Store, p struct {
 	viewParams
 	Directories []string `json:"directories"`
 }) (any, error) {
-	if _, err := s.SetAdditionalDirectories(p.Directories); err != nil {
-		return nil, err
-	}
-	rules, err := s.Permissions()
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.SetAdditionalDirectoriesView(p.query(), p.Directories)
 }
 
 func setDisableBypassPermissions(_ context.Context, s *claudecfg.Store, p struct {
 	viewParams
 	Value string `json:"value"`
 }) (any, error) {
-	if _, err := s.SetDisableBypassPermissionsMode(p.Value); err != nil {
-		return nil, err
-	}
-	rules, err := s.Permissions()
-	return permissionsView(s, p.viewParams, rules, err)
+	return s.SetDisableBypassPermissionsModeView(p.query(), p.Value)
 }
 
 type serverParams struct {
@@ -466,12 +455,26 @@ func addHTTPMcp(ctx context.Context, s *claudecfg.Store, p struct {
 }
 
 func addStdioMcp(ctx context.Context, s *claudecfg.Store, p struct {
-	Name    string            `json:"name"`
-	Command string            `json:"command"`
-	Args    []string          `json:"args"`
-	Env     map[string]string `json:"env"`
+	Name     string            `json:"name"`
+	Command  string            `json:"command"`
+	Args     []string          `json:"args"`
+	ArgsText string            `json:"argsText"`
+	Env      map[string]string `json:"env"`
+	EnvText  string            `json:"envText"`
 }) (any, error) {
-	return nil, s.AddStdioServer(ctx, p.Name, p.Command, p.Args, p.Env)
+	args := p.Args
+	if len(args) == 0 && p.ArgsText != "" {
+		args = claudecfg.SplitMcpArgs(p.ArgsText)
+	}
+	env := p.Env
+	if len(env) == 0 && p.EnvText != "" {
+		var err error
+		env, err = claudecfg.ParseMcpEnvText(p.EnvText)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, s.AddStdioServer(ctx, p.Name, p.Command, args, env)
 }
 
 func removeMcp(ctx context.Context, s *claudecfg.Store, p serverParams) (any, error) {

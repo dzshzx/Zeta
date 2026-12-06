@@ -275,11 +275,11 @@ private fun hostRuntimeGroup(
     PreferenceGroup(title = Harnesses.shortTitle(harness)) {
         item { AccountsEntry(hub, backend, harness) { onOpen(HostPage.Accounts) } }
         if (caps.autoCompact) {
-            item { AutoCompactSwitch(hub, backend) }
-            item { CompactTimingPreference(hub, backend) }
+            item { AutoCompactSwitch(hub, backend, harness) }
+            item { CompactTimingPreference(hub, backend, harness) }
         }
         if (backend != Backends.LOCAL) item { CliUpdateRow(hub, backend, harness, ready) }
-        if (caps.autoTitle) item { AutoTitleSwitch(hub, backend) }
+        if (caps.autoTitle) item { AutoTitleSwitch(hub, backend, harness) }
         item { IdleEndPreference(hub, backend, ready) }
         item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
         item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }

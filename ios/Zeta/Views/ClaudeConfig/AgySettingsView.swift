@@ -132,9 +132,10 @@ struct AgySettingsView: View {
 
     @ViewBuilder
     private func orchestratorRolePickers(_ role: OrchestratorRole) -> some View {
-        let candidates = store.models.models.filter { !$0.isOrchestrator }
-        let effective = role.resolvedModel.isEmpty ? role.raw : role.resolvedModel
-        let matched = candidates.first { $0.value == role.resolvedModel }
+        let candidates = store.models.orchestratorModels
+        let target = role.resolvedModel.isEmpty ? role.raw : role.resolvedModel
+        let matched = candidates.first { $0.matches(target) }
+        let effective = matched?.value ?? target
         let modelBinding = Binding<String>(
             get: { effective },
             set: { next in
@@ -144,7 +145,7 @@ struct AgySettingsView: View {
         Picker(role.modelTitle, selection: modelBinding) {
             Text("跟随默认").tag("")
             ForEach(candidates, id: \.value) { Text($0.label).tag($0.value) }
-            if !effective.isEmpty, !candidates.contains(where: { $0.value == effective }) {
+            if !effective.isEmpty, matched == nil {
                 Text(effective).tag(effective)
             }
         }
@@ -154,9 +155,8 @@ struct AgySettingsView: View {
     }
 
     @ViewBuilder
-    private func orchestratorEffortPicker(_ role: OrchestratorRole, matched: ModelChoice) -> some View {
-        let allowed = matched.effortLevels ?? []
-        let levels = ConfigLabels.effortLevels.filter { allowed.contains($0) }
+    private func orchestratorEffortPicker(_ role: OrchestratorRole, matched: OrchestratorModel) -> some View {
+        let levels = matched.effortLevels
         if !levels.isEmpty {
             let current = role.resolvedEffort
             let effortBinding = Binding<String>(

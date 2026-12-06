@@ -218,6 +218,8 @@ data class HarnessDesc(
     val relayUrlOptional: Boolean = false,
     /** 工具权限规则的写法举例 */
     val ruleExample: String = "",
+    /** 终端里保存默认思考强度的命令（如 `/effort`），没有时为空 */
+    val effortCommand: String = "",
     val caps: HarnessCaps = HarnessCaps(),
     /** 对话能用的权限模式，按菜单里的先后 */
     val permissionModes: List<String> = emptyList(),
@@ -311,6 +313,7 @@ data class HarnessDesc(
                 relayKeyHint = relay.str("key_hint").orEmpty(),
                 relayUrlOptional = relay.bool("url_optional") == true,
                 ruleExample = o.str("rule_example").orEmpty(),
+                effortCommand = o.str("effort_command").orEmpty(),
                 caps = capsOf(o.obj("caps") ?: EMPTY),
                 permissionModes = o.strings("permission_modes"),
                 permissionModeOptions = optionsOf(o, "permission_mode_options"),

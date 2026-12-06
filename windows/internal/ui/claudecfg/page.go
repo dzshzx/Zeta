@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
@@ -50,9 +51,20 @@ const (
 	ModelSourceRelay                          // 中转：清单是中转报的具体 ID
 )
 
-// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单。
+// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新双模型编排可选基础模型。
 func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) {
 	p.models, p.modelSource, p.modelsPending = models, src, pending
+	choices := make([]chat.ModelChoice, len(models))
+	for i, m := range models {
+		choices[i] = chat.ModelChoice{
+			Value:        m.Value,
+			Label:        m.Label,
+			ID:           m.ID,
+			Older:        m.Older,
+			EffortLevels: m.EffortLevels,
+		}
+	}
+	p.orchModels = cfg.OrchestratorModels(choices)
 }
 
 // 子页。
@@ -86,16 +98,18 @@ type Page struct {
 	scope *async.Scope // 页面级作用域：承载已提交的写/删操作，不随子页关闭取消
 	stack []stackEntry // 点进去的子页，最后一个在显示
 
-	defaults      *coreapi.Defaults
-	defaultsErr   string
-	defaultsSlot  *async.Slot
-	models        []Model         // 默认模型下拉的选项（SetModelChoices）
-	modelSource   ModelSourceKind // 模型从哪来
-	modelsPending bool            // 还在读设备的模型清单
-	working       bool            // 正在改新对话默认
-	idle          *int            // 这台主机的闲置超时（分钟），还没读到时是 nil
-	idleWorking   bool            // 正在改闲置超时
-	claude        claudeState
+	defaults       *coreapi.Defaults
+	defaultsErr    string
+	defaultsSlot   *async.Slot
+	models         []Model                 // 默认模型下拉的选项（SetModelChoices）
+	orchModels     []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
+	modelSource    ModelSourceKind         // 模型从哪来
+	modelsPending  bool                    // 还在读设备的模型清单
+	working        bool                    // 正在改新对话默认
+	compactWorking bool                    // 正在同步自动压缩开关
+	idle           *int                    // 这台主机的闲置超时（分钟），还没读到时是 nil
+	idleWorking    bool                    // 正在改闲置超时
+	claude         claudeState
 
 	notice *notice
 
@@ -144,16 +158,17 @@ func (p *Page) Load() {
 	})
 }
 
-// RefreshDefaults 重读生效的默认值；较早的读取或写入回包不能覆盖它。
+// RefreshDefaults 重读生效的默认值并同步远端 autoCompactEnabled 到本地；较早的读取或写入回包不能覆盖它。
 func (p *Page) RefreshDefaults() {
 	p.defaults, p.defaultsErr = nil, ""
 	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		d, err := p.opts.Core.Defaults(ctx)
+		dd, err := cfg.ReadDefaults(ctx, p.opts.Core, p.opts.Device, p.opts.Cwd)
 		return func() {
 			if err != nil {
 				p.defaultsErr = err.Error()
 				return
 			}
+			d := dd.Defaults
 			p.defaults = &d
 		}
 	})

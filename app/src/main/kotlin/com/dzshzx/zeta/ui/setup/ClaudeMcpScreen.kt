@@ -102,46 +102,11 @@ private fun scopeLabel(scope: String): String =
 private fun McpServer.target(): String =
     if (type == "stdio") (listOf(command) + args).joinToString(" ") else url
 
-/** 列表和详情里显示的状态：被同名服务器盖住的不会被用到，不看健康检查的结果。 */
-private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? {
-    val shadowedBy = server.shadowedBy
-    return when {
-        shadowedBy != null ->
-            McpState("shadowed", Strings.setupMcpShadowedBy(scopeLabel(shadowedBy)))
-        else ->
-            this?.of(server.scope, server.name)
-                ?: if (failed || this != null) McpState("unknown", "") else null
-    }
-}
-
-/** 把一行参数拆开：空白分隔，单双引号里的空白不拆。 */
-internal fun splitArgs(line: String): List<String> {
-    val result = mutableListOf<String>()
-    val current = StringBuilder()
-    var quote: Char? = null
-    var started = false
-    for (c in line) {
-        when {
-            quote != null && c == quote -> quote = null
-            quote != null -> current.append(c)
-            c == '"' || c == '\'' -> {
-                quote = c
-                started = true
-            }
-            c.isWhitespace() -> {
-                if (started || current.isNotEmpty()) result.add(current.toString())
-                current.clear()
-                started = false
-            }
-            else -> current.append(c)
-        }
-    }
-    if (started || current.isNotEmpty()) result.add(current.toString())
-    return result
-}
-
-private val ServerName = Regex("[A-Za-z0-9_-]{1,64}")
-private val EnvLine = Regex("([A-Za-z_][A-Za-z0-9_]*)=(.*)")
+/** 列表和详情里显示的状态：优先直接展示核心合成好的终态（如同名覆盖的 shadowed 状态），否则取健康检查结果。 */
+private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
+    server.state
+        ?: this?.of(server.scope, server.name)
+        ?: if (failed || this != null) McpState("unknown", "") else null
 
 /**
  * “MCP 服务器”：Claude Code 自己的 MCP 配置，经 `claude mcp` 增删，和终端里 claude mcp 看到的一样。 列出用户配置，加上默认工作目录的本地配置和
@@ -314,10 +279,10 @@ private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {
     }
 }
 
-/** 按草稿的类型加一个命令行（stdio）或 HTTP / SSE 服务器。 */
+/** 按草稿的类型加一个命令行（stdio）或 HTTP / SSE 服务器；原始参数串与环境变量文本直接交给核心解析校验。 */
 private fun ClaudeConfigCore.addFromDraft(draft: ServerDraft) {
     when (draft.type) {
-        "stdio" -> addStdioServer(draft.name, draft.command, draft.args, draft.env)
+        "stdio" -> addStdioServerForm(draft.name, draft.command, draft.argsText, draft.envText)
         else -> addHttpServer(draft.name, draft.type, draft.url, draft.token)
     }
 }
@@ -328,8 +293,8 @@ private class ServerDraft(
     val url: String,
     val token: String,
     val command: String,
-    val args: List<String>,
-    val env: Map<String, String>,
+    val argsText: String,
+    val envText: String,
 )
 
 /** 添加服务器：照 Eta 的对话框（名称、地址、可选的 Bearer Token），另加命令行（stdio）这一种。 */
@@ -360,8 +325,7 @@ private fun AddServerDialog(
         }
     }
     val confirm = {
-        val envLines = env.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        error = draftProblem(type, name, url, command, envLines)
+        error = draftProblem(type, name, command)
         if (error == null) {
             working = true
             val draft =
@@ -371,13 +335,8 @@ private fun AddServerDialog(
                     url = url.trim(),
                     token = token.trim(),
                     command = command.trim(),
-                    args = splitArgs(args),
-                    env =
-                        envLines.associate { line ->
-                            EnvLine.matchEntire(line)!!.let {
-                                it.groupValues[1] to it.groupValues[2]
-                            }
-                        },
+                    argsText = args,
+                    envText = env,
                 )
             onAdd(draft) { problem ->
                 working = false
@@ -478,20 +437,11 @@ private fun ServerTypeTabs(type: String, enabled: Boolean, onSelect: (String) ->
     )
 }
 
-/** 添加服务器时填的内容哪里不对；都对时是 null。 */
-private fun draftProblem(
-    type: String,
-    name: String,
-    url: String,
-    command: String,
-    envLines: List<String>,
-): String? =
+/** 本地仅做名称与命令判空即时提示，其余格式校验（名称字符集、URL、参数引号、KEY=VALUE）交由核心统一处理。 */
+private fun draftProblem(type: String, name: String, command: String): String? =
     when {
-        !ServerName.matches(name.trim()) -> Strings.setupMcpNameInvalid()
-        type != "stdio" && !Regex("https?://\\S+").matches(url.trim()) ->
-            Strings.setupMcpUrlInvalid()
+        name.isBlank() -> Strings.setupMcpNameMissing()
         type == "stdio" && command.isBlank() -> Strings.setupMcpCommandMissing()
-        type == "stdio" && envLines.any { !EnvLine.matches(it) } -> Strings.setupMcpEnvInvalid()
         else -> null
     }
 

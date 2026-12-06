@@ -14,6 +14,7 @@ final class PermissionsStore {
     /// 点进去的那个服务器和它的工具（核心按它们算 serverTools）。
     var server: String?
     var serverTools: [McpTool]?
+    @ObservationIgnored private var requestGen = 0
 
     init(calls: ConfigCalls, cwd: String) {
         self.calls = calls
@@ -25,7 +26,7 @@ final class PermissionsStore {
         return ["cwd": cwd, "server": server, "tools": serverTools.map(\.name)]
     }
 
-    func reload() { apply("config.permissions.read", [:]) }
+    func reload() { apply("config.permissions.read", [:], write: false) }
 
     func setTool(_ rule: String, _ behavior: String) {
         apply("config.permissions.setTool", ["tool": rule, "behavior": behavior])
@@ -52,17 +53,38 @@ final class PermissionsStore {
     }
 
     /// 在后台改规则（或只读），换上答回来的页面。done 不为 nil 时把出错的原因（成了是空串）交给它，为 nil 时出错弹出来。
-    private func apply(_ method: String, _ params: [String: any Sendable], done: (@MainActor (String) -> Void)? = nil) {
+    private func apply(
+        _ method: String,
+        _ params: [String: any Sendable],
+        write: Bool = true,
+        done: (@MainActor (String) -> Void)? = nil
+    ) {
         var all = view
+        if write, let version = data?.version, !version.isEmpty {
+            all["expectedVersion"] = version
+        }
         all.merge(params) { _, new in new }
+        requestGen &+= 1
+        let gen = requestGen
         working = true
         Task {
-            defer { working = false }
+            defer {
+                if gen == requestGen { working = false }
+            }
             do {
-                data = try await calls.get(method, all, as: PermissionsPage.self)
+                let page = try await calls.get(method, all, as: PermissionsPage.self)
+                guard gen == requestGen else {
+                    done?("")
+                    return
+                }
+                data = page
                 loadProblem = ""
                 done?("")
             } catch {
+                guard gen == requestGen else {
+                    done?(error.localizedDescription)
+                    return
+                }
                 if let done {
                     done(error.localizedDescription)
                 } else if data == nil {
@@ -107,33 +129,6 @@ enum PermLabels {
         case let (name?, true): String(localized: "全部开启 \(name) 的工具")
         case let (name?, false): String(localized: "全部关闭 \(name) 的工具")
         }
-    }
-
-    /// 确认框里的说明：按表列出会加、会删的规则；关掉全部内置工具时另外说清后果。
-    /// tool 是工具的名字（描述的 names.title）。
-    static func bulkMessage(_ change: BulkChange, warn: Bool, tool: String) -> String {
-        var lines: [String] = []
-        let separator = String(localized: "、")
-        for behavior in ConfigLabels.behaviors {
-            let rules = change.add.filter { $0.behavior == behavior }.map(\.rule)
-            if !rules.isEmpty {
-                let table = ConfigLabels.behavior(behavior)
-                let count = String(rules.count), joined = rules.joined(separator: separator)
-                lines.append(String(localized: "添加到「\(table)」（\(count) 条）：\(joined)"))
-            }
-        }
-        for behavior in ConfigLabels.behaviors {
-            let rules = change.remove.filter { $0.behavior == behavior }.map(\.rule)
-            if !rules.isEmpty {
-                let table = ConfigLabels.behavior(behavior)
-                let count = String(rules.count), joined = rules.joined(separator: separator)
-                lines.append(String(localized: "从「\(table)」移除（\(count) 条）：\(joined)"))
-            }
-        }
-        if warn {
-            lines.append("\n" + String(localized: "关闭后，\(tool) 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"))
-        }
-        return lines.joined(separator: "\n")
     }
 }
 
@@ -180,9 +175,7 @@ struct BulkButtons: View {
                 store.bulk(server: server, enable: enable)
             }
         } message: { enable in
-            Text(PermLabels.bulkMessage(
-                enable ? pair.enable : pair.disable, warn: !enable && server == nil, tool: store.calls.info.names.title
-            ))
+            Text((enable ? pair.enable : pair.disable).summary)
         }
     }
 }

@@ -14,11 +14,11 @@ import kotlinx.serialization.json.put
 /** 核心 RPC 返回错误、连接不可用或超时时抛出的异常；[code] 为核心返回的机器可读错误码（可空）。 */
 class ServeError(message: String, val code: String? = null) : IOException(message)
 
-/** 常规核心 RPC 请求默认超时（毫秒）。 */
-const val DEFAULT_CORE_TIMEOUT_MS = 30_000L
-
-/** 安装/更新类慢请求（`system.claude_*` / `system.agy_*`）超时（毫秒）。 */
-private const val UPDATE_TIMEOUT_MS = 360_000L
+/**
+ * `"core"` 转发通道的单一固定管道护栏超时（7 分钟 > 中枢 `CLIActionTimeout` 6 分钟）。 业务超时统一由 Go 共用中枢
+ * `hub/mobile/routes.go` 的 `coreTimeout` / `slowMethods` 管理，这里仅防管道死锁。
+ */
+const val DEFAULT_CORE_TIMEOUT_MS = 7 * 60_000L
 
 /**
  * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]。能转哪些方法由中枢定（hub/mobile/routes.go 的
@@ -56,15 +56,11 @@ fun ConversationHub.cliVersion(backend: String, harness: String): String? =
 
 /** 在主机 [backend] 上更新命令行工具 [harness]（`system.<工具名>_update`）。阻塞几分钟，别在主线程上调用。 */
 fun ConversationHub.updateCli(backend: String, harness: String): ClaudeUpdate =
-    parseCliUpdate(
-        callCore(backend, "system.${harness}_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
-    )
+    parseCliUpdate(callCore(backend, "system.${harness}_update", JsonObject(emptyMap())))
 
 /** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.<工具名>_install`）。阻塞几分钟，别在主线程上调用。 */
 fun ConversationHub.installCli(backend: String, harness: String): ClaudeUpdate =
-    parseCliUpdate(
-        callCore(backend, "system.${harness}_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
-    )
+    parseCliUpdate(callCore(backend, "system.${harness}_install", JsonObject(emptyMap())))
 
 /**
  * 退出主机 [backend] 上工具 [harness] 在用的登录（中枢 `accounts.logout`：怎么退由核心按工具定，做完中枢重读账号与额度）。阻塞，
@@ -93,19 +89,16 @@ private fun parseCliUpdate(result: JsonElement?): ClaudeUpdate {
         before = obj.str("before")?.ifEmpty { null },
         version = obj.str("version")?.ifEmpty { null },
         output = obj.str("output").orEmpty(),
+        note = obj.str("note").orEmpty(),
     )
 }
 
-/** 一次核心 CLI 更新的结果摘要：成了说新旧版本或已是最新，没成说输出里的最后非空行（不含外层「更新失败：」前缀）。 */
-internal fun cliUpdateDetail(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
-    val after = u.version
-    return when {
-        !u.ok -> u.output.lines().lastOrNull { it.isNotBlank() } ?: cliUpdateFallbackError(harness)
-        after != null && after != u.before ->
-            Strings.settingsClaudeUpdateUpdated(u.before ?: Strings.commonNotInstalled(), after)
-        else -> Strings.updateUpToDate()
+/** 一次核心 CLI 安装/更新的结果摘要：优先用核心生成的本地化 [ClaudeUpdate.note]，缺失时回退输出最后一行或通用兜底。 */
+internal fun cliActionNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String =
+    u.note.ifBlank {
+        u.output.lines().lastOrNull { it.isNotBlank() }
+            ?: if (u.ok) Strings.updateUpToDate() else cliUpdateFallbackError(harness)
     }
-}
 
 internal fun cliUpdateFallbackError(harness: String): String =
     Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)

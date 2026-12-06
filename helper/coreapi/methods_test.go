@@ -1,11 +1,14 @@
 package coreapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -99,5 +102,137 @@ func TestMethodsMatchTheDocs(t *testing.T) {
 		if !slices.Contains(docs, m) {
 			t.Errorf("coreapi 调了 %s，docs/core.md 的方法表里没有它", m)
 		}
+	}
+}
+
+type configContractBundle struct {
+	Defaults         Defaults         `json:"defaults"`
+	Permissions      Permissions      `json:"permissions"`
+	McpServer        McpServer        `json:"mcpServer"`
+	McpStatus        McpStatus        `json:"mcpStatus"`
+	AgySettings      AgySettings      `json:"agySettings"`
+	AgySettingsDraft AgySettingsDraft `json:"agySettingsDraft"`
+	CLIUpdate        ClaudeUpdate     `json:"cliUpdate"`
+}
+
+// TestCoreConfigContractFixtures 用黄金 JSON 样本与严格字段解码锁住经 "core" 透传的核心配置载荷形状。
+func TestCoreConfigContractFixtures(t *testing.T) {
+	autoCompact := true
+	sample := configContractBundle{
+		Defaults: Defaults{
+			Model:              "claude-opus-4-6",
+			PermissionMode:     "default",
+			Efforts:            []ModelEffort{{Model: "claude-opus-4-6", Level: "high"}},
+			Effort:             "medium",
+			CompactWindow:      400_000,
+			AutoCompactEnabled: &autoCompact,
+		},
+		Permissions: Permissions{
+			Version: "0123456789abcdef",
+			Rules:   []RuleView{{Rule: Rule{Behavior: Allow, Text: "Bash(git status)"}, Malformed: false}},
+			Builtin: []ToolView{{
+				Name: "Bash", Label: "Run commands", Example: "Bash(npm run test:*)",
+				Rule: "Bash", Own: Allow, State: ToolState{Behavior: Allow, Specific: []Rule{}},
+			}},
+			BuiltinBulk: BulkPair{
+				Enable: BulkChange{
+					Add:     []Rule{{Behavior: Allow, Text: "Read"}},
+					Remove:  []Rule{},
+					Summary: "Add to Allow (1 rule): Read",
+				},
+				Disable: BulkChange{
+					Add:     []Rule{{Behavior: Deny, Text: "Bash"}},
+					Remove:  []Rule{{Behavior: Allow, Text: "Bash"}},
+					Summary: "Add to Deny (1 rule): Bash",
+				},
+			},
+			Servers: []ServerView{{
+				Name: "github", Rule: "mcp__github", Scope: "user",
+				State: ToolState{Specific: []Rule{}},
+				Bulk: BulkPair{
+					Enable:  BulkChange{Add: []Rule{{Behavior: Allow, Text: "mcp__github"}}, Remove: []Rule{}, Summary: "Add to Allow (1 rule): mcp__github"},
+					Disable: BulkChange{Add: []Rule{{Behavior: Deny, Text: "mcp__github"}}, Remove: []Rule{}, Summary: "Add to Deny (1 rule): mcp__github"},
+				},
+			}},
+			ServerTools: []ToolView{},
+		},
+		McpServer: McpServer{
+			Name: "dup", Scope: "user", Type: "http", URL: "https://example.com/mcp",
+			Args: []string{}, EnvKeys: []string{}, HeaderKeys: []string{},
+			Bearer: true, AuthHeader: true, ShadowedBy: "local",
+			State: &McpState{State: "shadowed", Issue: "已被本地配置中的同名服务器覆盖"},
+		},
+		McpStatus: McpStatus{
+			Servers: map[string]McpState{
+				"user/dup": {State: "shadowed", Issue: "已被本地配置中的同名服务器覆盖"},
+			},
+			Connectors: []McpConnector{{
+				Name: "claude.ai Gmail", Label: "Gmail", State: McpState{State: "connected"},
+			}},
+		},
+		AgySettings: AgySettings{
+			ToolPermission:        "request-review",
+			EnableTerminalSandbox: true,
+			ArtifactReviewPolicy:  "agent-decides",
+			UseG1Credits:          true,
+			QueuedMessages:        "queue",
+			Orchestrator: AgyOrchestrator{
+				Planner: "Gemini 3 Pro (High)", Executor: "Gemini 3 Flash",
+				PlannerModel: "gemini-3-pro", PlannerEffort: "high", ExecutorModel: "gemini-3-flash",
+			},
+			SandboxProxy: AgySandboxProxy{
+				HTTP: "http://127.0.0.1:7890", NoProxy: "localhost", Username: "alice", HasPassword: true,
+			},
+			TrustedWorkspaces:  []string{},
+			CustomModelsConfig: "/tmp/models.json",
+			GCP:                AgyGCP{Project: "p1", Location: "us-central1"},
+		},
+		AgySettingsDraft: AgySettingsDraft{
+			EnableTerminalSandbox: true,
+			ArtifactReviewPolicy:  "agent-decides",
+			UseG1Credits:          true,
+			QueuedMessages:        "queue",
+			Orchestrator: AgyOrchestratorDraft{
+				PlannerModel: "gemini-3-pro", PlannerEffort: "high", ExecutorModel: "gemini-3-flash",
+			},
+			SandboxProxy: AgySandboxProxyDraft{
+				HTTP: "http://127.0.0.1:7890", NoProxy: "localhost", Username: "alice",
+			},
+			TrustedWorkspaces:  []string{"/workspace"},
+			CustomModelsConfig: "/tmp/models.json",
+			GCP:                AgyGCP{Project: "p1", Location: "us-central1"},
+		},
+		CLIUpdate: ClaudeUpdate{
+			OK: true, Before: "1.0.0", Version: "1.1.0", Output: "updated", Note: "已从 1.0.0 更新到 1.1.0",
+		},
+	}
+
+	fixtureBytes, err := os.ReadFile(filepath.Join("testdata", "config_contract.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotBytes, err := json.Marshal(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if err := json.Unmarshal(fixtureBytes, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(gotBytes, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("config_contract.json mismatch:\nwant: %s\ngot:  %s", fixtureBytes, gotBytes)
+	}
+
+	var decoded configContractBundle
+	dec := json.NewDecoder(bytes.NewReader(fixtureBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&decoded); err != nil {
+		t.Fatalf("strict decode config_contract.json: %v", err)
+	}
+	if !reflect.DeepEqual(sample, decoded) {
+		t.Fatalf("round-trip mismatch:\nwant: %+v\ngot:  %+v", sample, decoded)
 	}
 }

@@ -79,9 +79,16 @@ internal data class ClaudeLocalWire(
 @Serializable
 internal data class ClaudeLocalSetParamsWire(
     val backend: String,
+    val harness: String? = null,
     val autoCompact: Boolean? = null,
     val compactPercent: Int? = null,
     val autoTitle: Boolean? = null,
+)
+
+@Serializable
+internal data class DeviceDefaultsWire(
+    val local: ClaudeLocalWire = ClaudeLocalWire(),
+    val defaults: JsonObject? = null,
 )
 
 @Serializable
@@ -97,7 +104,16 @@ internal data class ModelChoiceWire(
 )
 
 @Serializable
+internal data class OrchestratorModelWire(
+    val value: String = "",
+    val label: String = "",
+    val id: String = "",
+    val effortLevels: List<String>? = null,
+)
+
+@Serializable
 internal data class ModelChoicesWire(
     val source: String = "",
     val models: List<ModelChoiceWire>? = null,
+    val orchestratorModels: List<OrchestratorModelWire>? = null,
 )

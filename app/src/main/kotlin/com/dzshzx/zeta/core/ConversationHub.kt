@@ -361,6 +361,7 @@ internal constructor(
         compactPercent: Int? = null,
         clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
+        harness: String? = null,
     ) =
         deviceSettings.setLocalClaude(
             backend,
@@ -368,6 +369,7 @@ internal constructor(
             compactPercent,
             clearCompactPercent,
             autoTitle,
+            harness,
         )
 
     internal fun applyHubClaudeLocal(

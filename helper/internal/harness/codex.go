@@ -72,6 +72,8 @@ func (codexHarness) DebugLogs(e *Env) (string, string) {
 var codexCLI = sysops.CLITool{
 	Script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
 	Argv0:           "zeta-codex",
+	CLIName:         "Codex CLI",
+	Command:         "codex",
 	InstallURL:      "https://chatgpt.com/codex/install.sh",
 	InstallEnv:      []string{"CODEX_NON_INTERACTIVE=1"},
 	BusyErr:         func() error { return locales.Err("errCodexUpdating") },

@@ -88,6 +88,39 @@ type AgySettingsPatch struct {
 	GCP                     *AgyGCP               `json:"gcp,omitempty"`
 }
 
+// AgyOrchestratorDraft 是完整草稿提交里的双模型编排配置。
+type AgyOrchestratorDraft struct {
+	PlannerModel   string `json:"plannerModel"`
+	PlannerEffort  string `json:"plannerEffort"`
+	ExecutorModel  string `json:"executorModel"`
+	ExecutorEffort string `json:"executorEffort"`
+}
+
+// AgySandboxProxyDraft 是完整草稿提交里的终端沙箱代理配置；Password 留空且 ClearPassword 为假时保留原密码。
+type AgySandboxProxyDraft struct {
+	HTTP          string `json:"http"`
+	HTTPS         string `json:"https"`
+	NoProxy       string `json:"noProxy"`
+	Username      string `json:"username"`
+	Password      string `json:"password,omitempty"`
+	ClearPassword bool   `json:"clearPassword,omitempty"`
+}
+
+// AgySettingsDraft 用于直接提交整页结构化草稿，由核心结合模型目录校验落盘并保留未知键（以及 nil 的 ToolPermission）。
+type AgySettingsDraft struct {
+	ToolPermission          *string              `json:"toolPermission,omitempty"`
+	EnableTerminalSandbox   bool                 `json:"enableTerminalSandbox"`
+	AllowNonWorkspaceAccess bool                 `json:"allowNonWorkspaceAccess"`
+	ArtifactReviewPolicy    string               `json:"artifactReviewPolicy"`
+	UseG1Credits            bool                 `json:"useG1Credits"`
+	QueuedMessages          string               `json:"queuedMessages"`
+	Orchestrator            AgyOrchestratorDraft `json:"orchestrator"`
+	SandboxProxy            AgySandboxProxyDraft `json:"sandboxProxy"`
+	TrustedWorkspaces       []string             `json:"trustedWorkspaces"`
+	CustomModelsConfig      string               `json:"customModelsConfig"`
+	GCP                     AgyGCP               `json:"gcp"`
+}
+
 type catalogLoader func() agystore.ModelCatalog
 
 // ReadAgySettings 读取 ~/.gemini/antigravity-cli/settings.json 的 Antigravity 专有设置。
@@ -102,6 +135,19 @@ func (s *Store) ReadAgySettings(ctx context.Context) (AgySettings, error) {
 
 // UpdateAgySettings 按 patch 局部更新 ~/.gemini/antigravity-cli/settings.json，保留未知字段。
 func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (AgySettings, error) {
+	return s.mutateAgySettings(ctx, func(raw map[string]any, loadCatalog catalogLoader) error {
+		return applyAgySettingsPatch(raw, loadCatalog, patch)
+	})
+}
+
+// SaveAgySettings 直接按结构化完整草稿校验并写入 ~/.gemini/antigravity-cli/settings.json，保留未知字段与未提交的 ToolPermission。
+func (s *Store) SaveAgySettings(ctx context.Context, draft AgySettingsDraft) (AgySettings, error) {
+	return s.mutateAgySettings(ctx, func(raw map[string]any, loadCatalog catalogLoader) error {
+		return applyAgySettingsDraft(raw, loadCatalog, draft)
+	})
+}
+
+func (s *Store) mutateAgySettings(ctx context.Context, apply func(map[string]any, catalogLoader) error) (AgySettings, error) {
 	path := agySettingsPath(s.home)
 	var (
 		once sync.Once
@@ -113,7 +159,7 @@ func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (
 	}
 	var out AgySettings
 	err := s.mutateJSONMap(path, func(raw map[string]any) error {
-		if err := applyAgySettingsPatch(raw, loadCatalog, patch); err != nil {
+		if err := apply(raw, loadCatalog); err != nil {
 			return err
 		}
 		out = parseAgySettings(raw, loadCatalog)
@@ -275,6 +321,78 @@ func applyAgySettingsPatch(m map[string]any, loadCatalog catalogLoader, p AgySet
 		applyGCPPatch(m, *p.GCP)
 	}
 	return nil
+}
+
+func applyAgySettingsDraft(m map[string]any, loadCatalog catalogLoader, d AgySettingsDraft) error {
+	setOptionalString(m, "toolPermission", d.ToolPermission)
+	m["enableTerminalSandbox"] = d.EnableTerminalSandbox
+	m["allowNonWorkspaceAccess"] = d.AllowNonWorkspaceAccess
+	setTrimmedOrDelete(m, "artifactReviewPolicy", d.ArtifactReviewPolicy)
+	m["useG1Credits"] = d.UseG1Credits
+	setTrimmedOrDelete(m, "queuedMessages", d.QueuedMessages)
+	setTrimmedOrDelete(m, "customModelsConfig", d.CustomModelsConfig)
+	clean := cleanStringList(d.TrustedWorkspaces)
+	if len(clean) == 0 {
+		delete(m, "trustedWorkspaces")
+	} else {
+		m["trustedWorkspaces"] = clean
+	}
+	if err := applyOrchestratorDraft(m, loadCatalog, d.Orchestrator); err != nil {
+		return err
+	}
+	applyProxyDraft(m, d.SandboxProxy)
+	applyGCPPatch(m, d.GCP)
+	return nil
+}
+
+func applyOrchestratorDraft(m map[string]any, loadCatalog catalogLoader, d AgyOrchestratorDraft) error {
+	sub := ensureSubMap(m, "orchestrator")
+	if err := applyOrchestratorDraftRole(sub, loadCatalog, "planner", d.PlannerModel, d.PlannerEffort); err != nil {
+		return err
+	}
+	if err := applyOrchestratorDraftRole(sub, loadCatalog, "executor", d.ExecutorModel, d.ExecutorEffort); err != nil {
+		return err
+	}
+	if len(sub) == 0 {
+		delete(m, "orchestrator")
+	}
+	return nil
+}
+
+func applyOrchestratorDraftRole(sub map[string]any, loadCatalog catalogLoader, key, model, effort string) error {
+	model = strings.TrimSpace(model)
+	effort = strings.TrimSpace(effort)
+	if model == "" {
+		delete(sub, key)
+		return nil
+	}
+	curRaw := mapString(sub, key)
+	cat := loadCatalog()
+	_, _, curKnown := cat.ResolveSetting(curRaw)
+	// 若原设置中保存的是目录未识别的旧原始展示名且用户未修改它，原样保留不误拒。
+	if !curKnown && curRaw != "" && model == curRaw && effort == "" {
+		return nil
+	}
+	var effortPtr *string
+	if effort != "" {
+		effortPtr = &effort
+	}
+	return applyOrchestratorRole(sub, func() agystore.ModelCatalog { return cat }, key, nil, &model, effortPtr)
+}
+
+func applyProxyDraft(m map[string]any, d AgySandboxProxyDraft) {
+	p := AgySandboxProxyPatch{
+		HTTP:          &d.HTTP,
+		HTTPS:         &d.HTTPS,
+		NoProxy:       &d.NoProxy,
+		Username:      &d.Username,
+		ClearPassword: d.ClearPassword,
+	}
+	if !d.ClearPassword && d.Password != "" {
+		pass := d.Password
+		p.Password = &pass
+	}
+	applyProxyPatch(m, p)
 }
 
 func applyOrchestratorPatch(m map[string]any, loadCatalog catalogLoader, p AgyOrchestratorPatch) error {

@@ -1621,18 +1621,36 @@ func (msgs Messages) ClaudecfgEffortModelLevel(model string, level string) strin
 	return Catalog.Format(msgs.locale, "claudecfgEffortModelLevel", map[string]any{"model": model, "level": level})
 }
 
-// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置，与终端中通过 /effort …"
+// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置；未单独设置的模型沿用「其他模型」一档。"
 // in the language the app shows.
 //
-// 默认思考强度页的说明。
+// 默认思考强度页的说明（工具没有对应终端命令时）。
 func ClaudecfgEffortFooter() string { return In(i18n.Locale()).ClaudecfgEffortFooter() }
 
-// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置，与终端中通过 /effort …"
+// ClaudecfgEffortFooter says "该设备上的新对话会按所用模型读取此处设置；未单独设置的模型沿用「其他模型」一档。"
 // in the language of msgs.
 //
-// 默认思考强度页的说明。
+// 默认思考强度页的说明（工具没有对应终端命令时）。
 func (msgs Messages) ClaudecfgEffortFooter() string {
 	return Catalog.Format(msgs.locale, "claudecfgEffortFooter", nil)
+}
+
+// ClaudecfgEffortFooterWithCommand says "该设备上的新对话会按所用模型读取此处设置，与终端中 {command} …"
+// in the language the app shows.
+//
+// 默认思考强度页的说明（工具提供终端命令时）；command
+// 是终端里的斜杠命令。
+func ClaudecfgEffortFooterWithCommand(command string) string {
+	return In(i18n.Locale()).ClaudecfgEffortFooterWithCommand(command)
+}
+
+// ClaudecfgEffortFooterWithCommand says "该设备上的新对话会按所用模型读取此处设置，与终端中 {command} …"
+// in the language of msgs.
+//
+// 默认思考强度页的说明（工具提供终端命令时）；command
+// 是终端里的斜杠命令。
+func (msgs Messages) ClaudecfgEffortFooterWithCommand(command string) string {
+	return Catalog.Format(msgs.locale, "claudecfgEffortFooterWithCommand", map[string]any{"command": command})
 }
 
 // ClaudecfgEffortFollow says "跟随 {name}"
@@ -1877,40 +1895,6 @@ func (msgs Messages) ClaudecfgClaudeInstallFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallFailed", map[string]any{"reason": reason})
 }
 
-// ClaudecfgClaudeInstallError says "{name} 安装失败"
-// in the language the app shows.
-//
-// 安装命令行工具没成、又没有输出时的原因；name
-// 是命令行工具的名字。
-func ClaudecfgClaudeInstallError(name string) string {
-	return In(i18n.Locale()).ClaudecfgClaudeInstallError(name)
-}
-
-// ClaudecfgClaudeInstallError says "{name} 安装失败"
-// in the language of msgs.
-//
-// 安装命令行工具没成、又没有输出时的原因；name
-// 是命令行工具的名字。
-func (msgs Messages) ClaudecfgClaudeInstallError(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallError", map[string]any{"name": name})
-}
-
-// ClaudecfgClaudeInstalled says "已安装 {version}"
-// in the language the app shows.
-//
-// 设备页 CLI 一行的说明：安装成了。
-func ClaudecfgClaudeInstalled(version string) string {
-	return In(i18n.Locale()).ClaudecfgClaudeInstalled(version)
-}
-
-// ClaudecfgClaudeInstalled says "已安装 {version}"
-// in the language of msgs.
-//
-// 设备页 CLI 一行的说明：安装成了。
-func (msgs Messages) ClaudecfgClaudeInstalled(version string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstalled", map[string]any{"version": version})
-}
-
 // ClaudecfgClaudeUpdateFailed says "更新失败：{reason}"
 // in the language the app shows.
 //
@@ -1927,54 +1911,6 @@ func ClaudecfgClaudeUpdateFailed(reason string) string {
 // claude update 输出的最后一行。
 func (msgs Messages) ClaudecfgClaudeUpdateFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateFailed", map[string]any{"reason": reason})
-}
-
-// ClaudecfgClaudeUpdateError says "{command} update 执行失败"
-// in the language the app shows.
-//
-// 更新命令行工具没成、又没有输出时的原因；command
-// 是终端里的命令。
-func ClaudecfgClaudeUpdateError(command string) string {
-	return In(i18n.Locale()).ClaudecfgClaudeUpdateError(command)
-}
-
-// ClaudecfgClaudeUpdateError says "{command} update 执行失败"
-// in the language of msgs.
-//
-// 更新命令行工具没成、又没有输出时的原因；command
-// 是终端里的命令。
-func (msgs Messages) ClaudecfgClaudeUpdateError(command string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateError", map[string]any{"command": command})
-}
-
-// ClaudecfgClaudeUpdated says "已从 {before} 更新到 {after}"
-// in the language the app shows.
-//
-// 设备页 Claude Code 一行的说明：更新成了。
-func ClaudecfgClaudeUpdated(before string, after string) string {
-	return In(i18n.Locale()).ClaudecfgClaudeUpdated(before, after)
-}
-
-// ClaudecfgClaudeUpdated says "已从 {before} 更新到 {after}"
-// in the language of msgs.
-//
-// 设备页 Claude Code 一行的说明：更新成了。
-func (msgs Messages) ClaudecfgClaudeUpdated(before string, after string) string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdated", map[string]any{"before": before, "after": after})
-}
-
-// ClaudecfgClaudeUpToDate says "已是最新"
-// in the language the app shows.
-//
-// 设备页 Claude Code 一行的说明：claude update 说已是最新。
-func ClaudecfgClaudeUpToDate() string { return In(i18n.Locale()).ClaudecfgClaudeUpToDate() }
-
-// ClaudecfgClaudeUpToDate says "已是最新"
-// in the language of msgs.
-//
-// 设备页 Claude Code 一行的说明：claude update 说已是最新。
-func (msgs Messages) ClaudecfgClaudeUpToDate() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpToDate", nil)
 }
 
 // ClaudecfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
@@ -3065,22 +3001,6 @@ func (msgs Messages) ClaudecfgMcpStateUnknown() string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpStateUnknown", nil)
 }
 
-// ClaudecfgMcpShadowedBy says "已被「{scope}」中的同名服务器覆盖"
-// in the language the app shows.
-//
-// 被盖住的 MCP 服务器的状态说明。
-func ClaudecfgMcpShadowedBy(scope string) string {
-	return In(i18n.Locale()).ClaudecfgMcpShadowedBy(scope)
-}
-
-// ClaudecfgMcpShadowedBy says "已被「{scope}」中的同名服务器覆盖"
-// in the language of msgs.
-//
-// 被盖住的 MCP 服务器的状态说明。
-func (msgs Messages) ClaudecfgMcpShadowedBy(scope string) string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpShadowedBy", map[string]any{"scope": scope})
-}
-
 // ClaudecfgMcpLoadFailed says "读取 MCP 配置失败"
 // in the language the app shows.
 //
@@ -3215,32 +3135,18 @@ func (msgs Messages) ClaudecfgMcpConnectors(name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpConnectors", map[string]any{"name": name})
 }
 
-// ClaudecfgMcpNameInvalid says "名称仅支持字母、数字、下划线和连字符"
+// ClaudecfgMcpNameMissing says "请输入服务器名称"
 // in the language the app shows.
 //
 // 添加 MCP 服务器对话框的提示。
-func ClaudecfgMcpNameInvalid() string { return In(i18n.Locale()).ClaudecfgMcpNameInvalid() }
+func ClaudecfgMcpNameMissing() string { return In(i18n.Locale()).ClaudecfgMcpNameMissing() }
 
-// ClaudecfgMcpNameInvalid says "名称仅支持字母、数字、下划线和连字符"
+// ClaudecfgMcpNameMissing says "请输入服务器名称"
 // in the language of msgs.
 //
 // 添加 MCP 服务器对话框的提示。
-func (msgs Messages) ClaudecfgMcpNameInvalid() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpNameInvalid", nil)
-}
-
-// ClaudecfgMcpURLInvalid says "地址须以 http:// 或 https:// 开头"
-// in the language the app shows.
-//
-// 添加 MCP 服务器对话框的提示。
-func ClaudecfgMcpURLInvalid() string { return In(i18n.Locale()).ClaudecfgMcpURLInvalid() }
-
-// ClaudecfgMcpURLInvalid says "地址须以 http:// 或 https:// 开头"
-// in the language of msgs.
-//
-// 添加 MCP 服务器对话框的提示。
-func (msgs Messages) ClaudecfgMcpURLInvalid() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpURLInvalid", nil)
+func (msgs Messages) ClaudecfgMcpNameMissing() string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpNameMissing", nil)
 }
 
 // ClaudecfgMcpCommandMissing says "请输入要运行的命令"
@@ -3255,20 +3161,6 @@ func ClaudecfgMcpCommandMissing() string { return In(i18n.Locale()).ClaudecfgMcp
 // 添加 MCP 服务器对话框的提示。
 func (msgs Messages) ClaudecfgMcpCommandMissing() string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpCommandMissing", nil)
-}
-
-// ClaudecfgMcpEnvInvalid says "环境变量每行一项，格式为 KEY=VALUE"
-// in the language the app shows.
-//
-// 添加 MCP 服务器对话框的提示。
-func ClaudecfgMcpEnvInvalid() string { return In(i18n.Locale()).ClaudecfgMcpEnvInvalid() }
-
-// ClaudecfgMcpEnvInvalid says "环境变量每行一项，格式为 KEY=VALUE"
-// in the language of msgs.
-//
-// 添加 MCP 服务器对话框的提示。
-func (msgs Messages) ClaudecfgMcpEnvInvalid() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpEnvInvalid", nil)
 }
 
 // ClaudecfgMcpType says "类型"
@@ -4041,52 +3933,6 @@ func ClaudecfgPermDisableAllServer(server string) string {
 // 服务器）。
 func (msgs Messages) ClaudecfgPermDisableAllServer(server string) string {
 	return Catalog.Format(msgs.locale, "claudecfgPermDisableAllServer", map[string]any{"server": server})
-}
-
-// ClaudecfgPermBulkAdd says "{count, plural, other {添加到「{behavior}」（# 条）：{rules}}}"
-// in the language the app shows.
-//
-// 全部开启、关闭确认框里的一行：会加进某张表的规则。
-func ClaudecfgPermBulkAdd(count int, behavior string, rules string) string {
-	return In(i18n.Locale()).ClaudecfgPermBulkAdd(count, behavior, rules)
-}
-
-// ClaudecfgPermBulkAdd says "{count, plural, other {添加到「{behavior}」（# 条）：{rules}}}"
-// in the language of msgs.
-//
-// 全部开启、关闭确认框里的一行：会加进某张表的规则。
-func (msgs Messages) ClaudecfgPermBulkAdd(count int, behavior string, rules string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermBulkAdd", map[string]any{"count": count, "behavior": behavior, "rules": rules})
-}
-
-// ClaudecfgPermBulkRemove says "{count, plural, other {从「{behavior}」移除（# 条）：{rules}}}"
-// in the language the app shows.
-//
-// 全部开启、关闭确认框里的一行：会从某张表里删的规则。
-func ClaudecfgPermBulkRemove(count int, behavior string, rules string) string {
-	return In(i18n.Locale()).ClaudecfgPermBulkRemove(count, behavior, rules)
-}
-
-// ClaudecfgPermBulkRemove says "{count, plural, other {从「{behavior}」移除（# 条）：{rules}}}"
-// in the language of msgs.
-//
-// 全部开启、关闭确认框里的一行：会从某张表里删的规则。
-func (msgs Messages) ClaudecfgPermBulkRemove(count int, behavior string, rules string) string {
-	return Catalog.Format(msgs.locale, "claudecfgPermBulkRemove", map[string]any{"count": count, "behavior": behavior, "rules": rules})
-}
-
-// ClaudecfgPermNoToolsWarning says "全部关闭后，模型将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
-// in the language the app shows.
-//
-// 全部关闭内置工具确认框里的提醒。
-func ClaudecfgPermNoToolsWarning() string { return In(i18n.Locale()).ClaudecfgPermNoToolsWarning() }
-
-// ClaudecfgPermNoToolsWarning says "全部关闭后，模型将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
-// in the language of msgs.
-//
-// 全部关闭内置工具确认框里的提醒。
-func (msgs Messages) ClaudecfgPermNoToolsWarning() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermNoToolsWarning", nil)
 }
 
 // ClaudecfgPermNoServers says "未配置 MCP 服务器"

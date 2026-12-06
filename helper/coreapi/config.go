@@ -24,11 +24,12 @@ func (cl *Client) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 
 // Defaults 是一台主机上新对话的默认值，生效中转的模型优先于 ~/.claude/settings.json 的模型。
 type Defaults struct {
-	Model          string        `json:"model"`          // 空是 Claude Code 内置的默认模型
-	PermissionMode string        `json:"permissionMode"` // 空是逐项确认；Antigravity 是 default、acceptEdits、plan、auto 之一
-	Efforts        []ModelEffort `json:"efforts"`        // 按模型存的思考强度
-	Effort         string        `json:"effort"`         // 没单独设的模型用的那一档
-	CompactWindow  int64         `json:"compactWindow"`  // 上下文窗口（token 数），0 是按模型的
+	Model              string        `json:"model"`                        // 空是 Claude Code 内置的默认模型
+	PermissionMode     string        `json:"permissionMode"`               // 空是逐项确认；Antigravity 是 default、acceptEdits、plan、auto 之一
+	Efforts            []ModelEffort `json:"efforts"`                      // 按模型存的思考强度
+	Effort             string        `json:"effort"`                       // 没单独设的模型用的那一档
+	CompactWindow      int64         `json:"compactWindow"`                // 上下文窗口（token 数），0 是按模型的
+	AutoCompactEnabled *bool         `json:"autoCompactEnabled,omitempty"` // settings.json 的 autoCompactEnabled；nil 表示未显式设置
 	// ToolPermission 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），
 	// Claude Code 为空。是 always-proceed 时各对话的「本对话全部放行」开着且关不掉
 	ToolPermission string `json:"toolPermission,omitempty"`
@@ -84,6 +85,11 @@ func (cl *Client) SetDefaultEffort(ctx context.Context, model, level string) (De
 // SetCompactWindow 设上下文窗口（token 数）；0 是按模型的（config.defaults.setCompactWindow）。
 func (cl *Client) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setCompactWindow", params{"value": tokens})
+}
+
+// SetAutoCompactEnabled 写入远端 settings.json 的 autoCompactEnabled（config.defaults.setAutoCompact）。
+func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompact", params{"value": enabled})
 }
 
 // ---------- 记忆 ----------
@@ -321,10 +327,11 @@ type ToolView struct {
 	State   ToolState `json:"state"`
 }
 
-// BulkChange 是一键开启或关闭会加、删的规则。
+// BulkChange 是一键开启或关闭会加、删的规则以及核心按客户端语言生成的确认弹窗摘要。
 type BulkChange struct {
-	Add    []Rule `json:"add"`
-	Remove []Rule `json:"remove"`
+	Add     []Rule `json:"add"`
+	Remove  []Rule `json:"remove"`
+	Summary string `json:"summary,omitempty"`
 }
 
 // Empty：已经全是那个状态。
@@ -346,14 +353,26 @@ type ServerView struct {
 	Bulk  BulkPair  `json:"bulk"`
 }
 
+// AutoModeConfig 是 Claude Code settings.json 顶层的 autoMode 规则集。
+type AutoModeConfig struct {
+	Allow       []string `json:"allow,omitempty"`
+	Environment []string `json:"environment,omitempty"`
+	HardDeny    []string `json:"hard_deny,omitempty"`
+	SoftDeny    []string `json:"soft_deny,omitempty"`
+}
+
 // Permissions 是工具权限页，由核心按规则算好。
 type Permissions struct {
-	Rules       []RuleView   `json:"rules"`
-	Builtin     []ToolView   `json:"builtin"`
-	BuiltinBulk BulkPair     `json:"builtinBulk"`
-	Servers     []ServerView `json:"servers"`
-	ServerTools []ToolView   `json:"serverTools"`
-	Focus       *ServerView  `json:"focus"` // 给了 Server 时它整体的设置；不在配置里的服务器也有
+	Version                      string          `json:"version,omitempty"` // 持久化权限配置内容哈希
+	Rules                        []RuleView      `json:"rules"`
+	Builtin                      []ToolView      `json:"builtin"`
+	BuiltinBulk                  BulkPair        `json:"builtinBulk"`
+	Servers                      []ServerView    `json:"servers"`
+	ServerTools                  []ToolView      `json:"serverTools"`
+	Focus                        *ServerView     `json:"focus"` // 给了 Server 时它整体的设置；不在配置里的服务器也有
+	AutoMode                     *AutoModeConfig `json:"autoMode,omitempty"`
+	AdditionalDirectories        []string        `json:"additionalDirectories,omitempty"`
+	DisableBypassPermissionsMode string          `json:"disableBypassPermissionsMode,omitempty"`
 }
 
 // PermissionGroup 是一键开关的一组：内置工具（Tools）或一个 MCP 服务器（Server）。
@@ -371,15 +390,20 @@ func (p Permissions) BuiltinGroup() PermissionGroup {
 	return PermissionGroup{Tools: names}
 }
 
-// PermissionView 是权限方法都带的、决定返回的页面怎么算：按 Cwd 列 MCP 服务器；Server 不空时另算它的 Tools 的状态。
+// PermissionView 是权限方法都带的、决定返回的页面怎么算：按 Cwd 列 MCP 服务器；Server 不空时另算它的 Tools 的状态；
+// ExpectedVersion 不空时要求持久化权限内容版本一致才写入。
 type PermissionView struct {
-	Cwd    string
-	Server string
-	Tools  []string
+	Cwd             string
+	Server          string
+	Tools           []string
+	ExpectedVersion string
 }
 
 func (v PermissionView) params(p params) params {
 	p["cwd"], p["server"], p["tools"] = v.Cwd, v.Server, v.Tools
+	if v.ExpectedVersion != "" {
+		p["expectedVersion"] = v.ExpectedVersion
+	}
 	return p
 }
 
@@ -417,18 +441,20 @@ func (cl *Client) SetPermissionGroup(ctx context.Context, v PermissionView, g Pe
 
 // McpServer 是配置里的一个 MCP 服务器：密钥都只说有没有。
 type McpServer struct {
-	Name       string   `json:"name"`
-	Scope      string   `json:"scope"` // user、local、project
-	Type       string   `json:"type"`  // http、sse、stdio…
-	URL        string   `json:"url"`
-	Command    string   `json:"command"`
-	Args       []string `json:"args"`
-	EnvKeys    []string `json:"envKeys"`
-	HeaderKeys []string `json:"headerKeys"`
-	Bearer     bool     `json:"bearer"`
-	AuthHeader bool     `json:"authHeader"`
-	OAuth      bool     `json:"oauth"`
-	ShadowedBy string   `json:"shadowedBy"` // 被优先级更高的范围里的同名服务器盖住
+	Name       string    `json:"name"`
+	Scope      string    `json:"scope"` // user、local、project
+	Type       string    `json:"type"`  // http、sse、stdio…
+	URL        string    `json:"url"`
+	Command    string    `json:"command"`
+	Args       []string  `json:"args"`
+	EnvKeys    []string  `json:"envKeys"`
+	HeaderKeys []string  `json:"headerKeys"`
+	Bearer     bool      `json:"bearer"`
+	AuthHeader bool      `json:"authHeader"`
+	OAuth      bool      `json:"oauth"`
+	ShadowedBy string    `json:"shadowedBy"` // 被优先级更高的范围里的同名服务器盖住
+	Disabled   bool      `json:"disabled,omitempty"`
+	State      *McpState `json:"state,omitempty"` // 配置层已确定的展示终态（如 shadowed）
 }
 
 // Key 是它在 McpStatus.Servers 里的键。
@@ -491,17 +517,32 @@ func (cl *Client) AddHTTPMcp(ctx context.Context, s HTTPMcp) error {
 	return call(ctx, cl.c, "config.mcp.addHttp", params{"name": s.Name, "type": s.Type, "url": s.URL, "token": s.Token})
 }
 
-// StdioMcp 是要加的一个命令行服务器。
+// StdioMcp 是要加的一个命令行服务器。支持结构化 Args/Env，或直接传原始命令行参数串 ArgsText 与多行环境变量文本 EnvText 交由核心解析校验。
 type StdioMcp struct {
-	Name    string
-	Command string
-	Args    []string
-	Env     map[string]string
+	Name     string
+	Command  string
+	Args     []string
+	ArgsText string
+	Env      map[string]string
+	EnvText  string
 }
 
 // AddStdioMcp 加一个命令行服务器到用户配置（慢；config.mcp.addStdio）。
 func (cl *Client) AddStdioMcp(ctx context.Context, s StdioMcp) error {
-	return call(ctx, cl.c, "config.mcp.addStdio", params{"name": s.Name, "command": s.Command, "args": s.Args, "env": s.Env})
+	p := params{"name": s.Name, "command": s.Command}
+	if len(s.Args) > 0 {
+		p["args"] = s.Args
+	}
+	if s.ArgsText != "" {
+		p["argsText"] = s.ArgsText
+	}
+	if len(s.Env) > 0 {
+		p["env"] = s.Env
+	}
+	if s.EnvText != "" {
+		p["envText"] = s.EnvText
+	}
+	return call(ctx, cl.c, "config.mcp.addStdio", p)
 }
 
 // RemoveMcp 删掉服务器 s（慢；config.mcp.remove）。
@@ -593,6 +634,39 @@ type AgySettingsPatch struct {
 	GCP                     *AgyGCP               `json:"gcp,omitempty"`
 }
 
+// AgyOrchestratorDraft 是整页草稿提交中的双模型编排配置。
+type AgyOrchestratorDraft struct {
+	PlannerModel   string `json:"plannerModel"`
+	PlannerEffort  string `json:"plannerEffort"`
+	ExecutorModel  string `json:"executorModel"`
+	ExecutorEffort string `json:"executorEffort"`
+}
+
+// AgySandboxProxyDraft 是整页草稿提交中的沙箱代理配置。
+type AgySandboxProxyDraft struct {
+	HTTP          string `json:"http"`
+	HTTPS         string `json:"https"`
+	NoProxy       string `json:"noProxy"`
+	Username      string `json:"username"`
+	Password      string `json:"password,omitempty"`
+	ClearPassword bool   `json:"clearPassword,omitempty"`
+}
+
+// AgySettingsDraft 用于直接提交整页结构化草稿，由核心校验落盘并归一化 TrustedWorkspaces。
+type AgySettingsDraft struct {
+	ToolPermission          *string              `json:"toolPermission,omitempty"`
+	EnableTerminalSandbox   bool                 `json:"enableTerminalSandbox"`
+	AllowNonWorkspaceAccess bool                 `json:"allowNonWorkspaceAccess"`
+	ArtifactReviewPolicy    string               `json:"artifactReviewPolicy"`
+	UseG1Credits            bool                 `json:"useG1Credits"`
+	QueuedMessages          string               `json:"queuedMessages"`
+	Orchestrator            AgyOrchestratorDraft `json:"orchestrator"`
+	SandboxProxy            AgySandboxProxyDraft `json:"sandboxProxy"`
+	TrustedWorkspaces       []string             `json:"trustedWorkspaces"`
+	CustomModelsConfig      string               `json:"customModelsConfig"`
+	GCP                     AgyGCP               `json:"gcp"`
+}
+
 // AgySettings 读取 Antigravity 专有设置（config.agy.settings.read）。
 func (cl *Client) AgySettings(ctx context.Context) (AgySettings, error) {
 	return get[AgySettings](ctx, cl.c, "config.agy.settings.read", nil)
@@ -601,6 +675,11 @@ func (cl *Client) AgySettings(ctx context.Context) (AgySettings, error) {
 // UpdateAgySettings 局部更新 Antigravity 专有设置（config.agy.settings.update）。
 func (cl *Client) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (AgySettings, error) {
 	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"patch": patch})
+}
+
+// SaveAgySettings 直接提交整页结构化草稿保存 Antigravity 专有设置（config.agy.settings.update）。
+func (cl *Client) SaveAgySettings(ctx context.Context, draft AgySettingsDraft) (AgySettings, error) {
+	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"draft": draft})
 }
 
 // AgyPlugin 是一条已安装的 Antigravity 插件。

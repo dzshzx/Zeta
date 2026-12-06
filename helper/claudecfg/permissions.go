@@ -412,10 +412,11 @@ func (g PermissionGroup) contains(rule string) bool {
 	return slices.ContainsFunc(g.Tools, func(t string) bool { return canonicalTool(t) == p.tool })
 }
 
-// BulkChange 是一键开启、关闭要加、要删的规则。
+// BulkChange 是一键开启、关闭要加、要删的规则，以及按客户端语言生成的确认弹窗摘要文案。
 type BulkChange struct {
-	Add    []Rule `json:"add"`
-	Remove []Rule `json:"remove"`
+	Add     []Rule `json:"add"`
+	Remove  []Rule `json:"remove"`
+	Summary string `json:"summary,omitempty"`
 }
 
 // Empty：已经全是那个状态，没什么可改的。
@@ -450,8 +451,10 @@ var claudePermissions = &permissionSpec{
 	hasWholeServer: func(present []string, target Behavior, server string) bool {
 		return slices.ContainsFunc(present, func(r string) bool { return matchesWhole(target, r, serverNames(server)) })
 	},
-	fillExtras: func(s *Store, v *PermissionsView) {
-		settings := s.lenientSettings()
+	fillExtras: func(settings *object, v *PermissionsView) {
+		if settings == nil {
+			return
+		}
 		if am, err := autoModeOf(settings); err == nil {
 			v.AutoMode = am
 		}
@@ -471,11 +474,62 @@ func (s *Store) requirePermissions() (*permissionSpec, error) {
 	return s.spec.permissions, nil
 }
 
+// PermissionsQuery 是权限读写请求携带的视图与并发校验参数。
+type PermissionsQuery struct {
+	Cwd             string
+	Server          string
+	Tools           []string
+	ExpectedVersion string
+}
+
+// permissionsVersion 根据持久化设置对象中的权限相关内容计算稳定的内容版本哈希，
+// 跨 zeta-helper core 重启或交班保持不变，且修改非权限配置项（如默认模型）不触发误冲突。
+func permissionsVersion(s *object) string {
+	snap := newObject()
+	if p, err := permissionsOf(s); err == nil && p != nil {
+		perm := newObject()
+		for _, b := range []Behavior{Allow, Ask, Deny} {
+			if items := stringItems(p.vals[string(b)]); len(items) > 0 {
+				perm.set(string(b), toAnySlice(items))
+			}
+		}
+		if dirs, err := additionalDirectoriesOf(s); err == nil && len(dirs) > 0 {
+			perm.set("additionalDirectories", toAnySlice(dirs))
+		}
+		if db, err := disableBypassPermissionsModeOf(s); err == nil && db != "" {
+			perm.set("disableBypassPermissionsMode", db)
+		}
+		if perm.len() > 0 {
+			snap.set("permissions", perm)
+		}
+	}
+	if am, err := autoModeOf(s); err == nil && am != nil {
+		amObj := newObject()
+		if len(am.Allow) > 0 {
+			amObj.set("allow", toAnySlice(am.Allow))
+		}
+		if len(am.Environment) > 0 {
+			amObj.set("environment", toAnySlice(am.Environment))
+		}
+		if len(am.HardDeny) > 0 {
+			amObj.set("hard_deny", toAnySlice(am.HardDeny))
+		}
+		if len(am.SoftDeny) > 0 {
+			amObj.set("soft_deny", toAnySlice(am.SoftDeny))
+		}
+		if amObj.len() > 0 {
+			snap.set("autoMode", amObj)
+		}
+	}
+	return sha256Hex([]byte(compactJSON(snap)))
+}
+
 // Permissions 读工具权限。
 func (s *Store) Permissions() (Rules, error) {
 	if _, err := s.requirePermissions(); err != nil {
 		return nil, err
 	}
+	defer s.lockPermissions()()
 	settings, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -484,14 +538,130 @@ func (s *Store) Permissions() (Rules, error) {
 	return rs, s.wrapPermissionsErr(err)
 }
 
-// editPermissions 按读到的最新内容改，返回写完以后的规则。
-func (s *Store) editPermissions(edit func(*object) error) (Rules, error) {
-	settings, err := s.updateSettings(edit)
+// ReadPermissionsView 在权限互斥锁下读取规则、持久化内容版本并生成完整视图。
+func (s *Store) ReadPermissionsView(q PermissionsQuery) (PermissionsView, error) {
+	p, err := s.requirePermissions()
 	if err != nil {
-		return nil, s.wrapPermissionsErr(err)
+		return PermissionsView{}, err
+	}
+	defer s.lockPermissions()()
+	settings, err := s.readSettings()
+	if err != nil {
+		return PermissionsView{}, err
 	}
 	rs, err := rulesOf(settings)
-	return rs, s.wrapPermissionsErr(err)
+	if err != nil {
+		return PermissionsView{}, s.wrapPermissionsErr(err)
+	}
+	return p.view(s, settings, rs, q.Cwd, q.Server, q.Tools), nil
+}
+
+// editPermissionsChecked 在权限互斥锁下执行带持久化内容版本校验的设置更新。
+func (s *Store) editPermissionsChecked(expectedVersion string, edit func(*object) error) (*object, Rules, error) {
+	defer s.lockPermissions()()
+	settings, err := s.updateSettings(func(o *object) error {
+		if expectedVersion != "" && permissionsVersion(o) != expectedVersion {
+			return locales.Err("cfgPermissionsConflict")
+		}
+		return edit(o)
+	})
+	if err != nil {
+		return nil, nil, s.wrapPermissionsErr(err)
+	}
+	rs, err := rulesOf(settings)
+	if err != nil {
+		return nil, nil, s.wrapPermissionsErr(err)
+	}
+	return settings, rs, nil
+}
+
+// editPermissions 按读到的最新内容改，返回写完以后的规则。
+func (s *Store) editPermissions(edit func(*object) error) (Rules, error) {
+	_, rs, err := s.editPermissionsChecked("", edit)
+	return rs, err
+}
+
+func (s *Store) mutatePermissionsView(q PermissionsQuery, edit func(*permissionSpec, *object) error) (PermissionsView, error) {
+	p, err := s.requirePermissions()
+	if err != nil {
+		return PermissionsView{}, err
+	}
+	settings, rs, err := s.editPermissionsChecked(q.ExpectedVersion, func(o *object) error {
+		return edit(p, o)
+	})
+	if err != nil {
+		return PermissionsView{}, err
+	}
+	return p.view(s, settings, rs, q.Cwd, q.Server, q.Tools), nil
+}
+
+// SetToolPermissionView 在互斥锁与可选持久化版本校验下修改单个工具权限并返回最新视图。
+func (s *Store) SetToolPermissionView(q PermissionsQuery, tool string, b Behavior) (PermissionsView, error) {
+	if err := checkBehavior(b, true); err != nil {
+		return PermissionsView{}, err
+	}
+	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
+		return p.withTool(o, tool, b)
+	})
+}
+
+// AddPermissionRuleView 在互斥锁与可选持久化版本校验下添加规则并返回最新视图。
+func (s *Store) AddPermissionRuleView(q PermissionsQuery, r Rule) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
+		if err := checkRuleFor(p, r); err != nil {
+			return err
+		}
+		return withRule(o, r.Behavior, r.Text)
+	})
+}
+
+// RemovePermissionRuleView 在互斥锁与可选持久化版本校验下移除规则并返回最新视图。
+func (s *Store) RemovePermissionRuleView(q PermissionsQuery, r Rule) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
+		return withoutRule(o, r.Behavior, r.Text)
+	})
+}
+
+// ReplacePermissionRuleView 在互斥锁与可选持久化版本校验下替换规则并返回最新视图。
+func (s *Store) ReplacePermissionRuleView(q PermissionsQuery, old, nw Rule) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
+		if err := checkRuleFor(p, nw); err != nil {
+			return err
+		}
+		return replaceRule(o, old.Behavior, old.Text, nw.Behavior, nw.Text)
+	})
+}
+
+// SetGroupPermissionView 在互斥锁与可选持久化版本校验下批量开关一组工具并返回最新视图。
+func (s *Store) SetGroupPermissionView(q PermissionsQuery, g PermissionGroup, enable bool) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(p *permissionSpec, o *object) error {
+		return p.withBulk(o, g, enable)
+	})
+}
+
+// SetAutoModeView 在互斥锁与可选持久化版本校验下更新 autoMode 并返回最新视图。
+func (s *Store) SetAutoModeView(q PermissionsQuery, cfg *AutoModeConfig) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
+		return s.applyAutoMode(o, cfg)
+	})
+}
+
+// SetAdditionalDirectoriesView 在互斥锁与可选持久化版本校验下更新 additionalDirectories 并返回最新视图。
+func (s *Store) SetAdditionalDirectoriesView(q PermissionsQuery, dirs []string) (PermissionsView, error) {
+	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
+		return applyAdditionalDirectories(o, dirs)
+	})
+}
+
+// SetDisableBypassPermissionsModeView 在互斥锁与可选持久化版本校验下更新 disableBypassPermissionsMode 并返回最新视图。
+func (s *Store) SetDisableBypassPermissionsModeView(q PermissionsQuery, val string) (PermissionsView, error) {
+	val = strings.TrimSpace(val)
+	if val != "" && val != "disable" {
+		return PermissionsView{}, locales.Err("cfgUnknownBehavior", "behavior", val)
+	}
+	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
+		return applyDisableBypassPermissionsMode(o, val)
+	})
 }
 
 // SetToolPermission 把整个工具（内置工具，或整个 MCP 服务器 mcp__xxx；agy 为 action(*) / mcp(server/*)）设成允许、询问、拒绝，空是去掉。
@@ -619,35 +789,40 @@ func (s *Store) AutoMode() (*AutoModeConfig, error) {
 	return cfg, err
 }
 
+func (s *Store) applyAutoMode(o *object, cfg *AutoModeConfig) error {
+	if cfg == nil {
+		if existing := o.obj("autoMode"); existing != nil {
+			for _, k := range []string{"allow", "environment", "hard_deny", "soft_deny"} {
+				existing.del(k)
+			}
+			if existing.len() == 0 {
+				o.del("autoMode")
+			}
+		}
+		return nil
+	}
+	am, err := childObject(o, "autoMode", invalidSettingsErr(s.settingsDisplayPath()))
+	if err != nil {
+		return err
+	}
+	setStringListKey(am, "allow", cfg.Allow)
+	setStringListKey(am, "environment", cfg.Environment)
+	setStringListKey(am, "hard_deny", cfg.HardDeny)
+	setStringListKey(am, "soft_deny", cfg.SoftDeny)
+	if am.len() == 0 {
+		o.del("autoMode")
+	}
+	return nil
+}
+
 // SetAutoMode 写入或清空 settings.json 顶层 autoMode（保留 autoMode 中未知键和 settings 中其他键）。
 func (s *Store) SetAutoMode(cfg *AutoModeConfig) (*AutoModeConfig, error) {
 	if _, err := s.requirePermissions(); err != nil {
 		return nil, err
 	}
+	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {
-		if cfg == nil {
-			if existing := o.obj("autoMode"); existing != nil {
-				for _, k := range []string{"allow", "environment", "hard_deny", "soft_deny"} {
-					existing.del(k)
-				}
-				if existing.len() == 0 {
-					o.del("autoMode")
-				}
-			}
-			return nil
-		}
-		am, err := childObject(o, "autoMode", invalidSettingsErr(s.settingsDisplayPath()))
-		if err != nil {
-			return err
-		}
-		setStringListKey(am, "allow", cfg.Allow)
-		setStringListKey(am, "environment", cfg.Environment)
-		setStringListKey(am, "hard_deny", cfg.HardDeny)
-		setStringListKey(am, "soft_deny", cfg.SoftDeny)
-		if am.len() == 0 {
-			o.del("autoMode")
-		}
-		return nil
+		return s.applyAutoMode(o, cfg)
 	})
 	if err != nil {
 		return nil, err
@@ -683,29 +858,34 @@ func (s *Store) AdditionalDirectories() ([]string, error) {
 	return dirs, s.wrapPermissionsErr(err)
 }
 
+func applyAdditionalDirectories(o *object, dirs []string) error {
+	cleaned := cleanStringList(dirs)
+	p, err := permissionsOf(o)
+	if err != nil {
+		return err
+	}
+	if len(cleaned) == 0 {
+		if p != nil {
+			p.del("additionalDirectories")
+		}
+		return nil
+	}
+	if p == nil {
+		p = newObject()
+		o.set("permissions", p)
+	}
+	p.set("additionalDirectories", toAnySlice(cleaned))
+	return nil
+}
+
 // SetAdditionalDirectories 设置 permissions.additionalDirectories；为空时移除该键。
 func (s *Store) SetAdditionalDirectories(dirs []string) ([]string, error) {
 	if _, err := s.requirePermissions(); err != nil {
 		return nil, err
 	}
+	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {
-		cleaned := cleanStringList(dirs)
-		p, err := permissionsOf(o)
-		if err != nil {
-			return err
-		}
-		if len(cleaned) == 0 {
-			if p != nil {
-				p.del("additionalDirectories")
-			}
-			return nil
-		}
-		if p == nil {
-			p = newObject()
-			o.set("permissions", p)
-		}
-		p.set("additionalDirectories", toAnySlice(cleaned))
-		return nil
+		return applyAdditionalDirectories(o, dirs)
 	})
 	if err != nil {
 		return nil, s.wrapPermissionsErr(err)
@@ -735,6 +915,25 @@ func (s *Store) DisableBypassPermissionsMode() (string, error) {
 	return v, s.wrapPermissionsErr(err)
 }
 
+func applyDisableBypassPermissionsMode(o *object, val string) error {
+	p, err := permissionsOf(o)
+	if err != nil {
+		return err
+	}
+	if val == "" {
+		if p != nil {
+			p.del("disableBypassPermissionsMode")
+		}
+		return nil
+	}
+	if p == nil {
+		p = newObject()
+		o.set("permissions", p)
+	}
+	p.set("disableBypassPermissionsMode", val)
+	return nil
+}
+
 // SetDisableBypassPermissionsMode 设置 permissions.disableBypassPermissionsMode（仅允许 "" 或 "disable"）。
 func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
 	if _, err := s.requirePermissions(); err != nil {
@@ -744,23 +943,9 @@ func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
 	if val != "" && val != "disable" {
 		return "", locales.Err("cfgUnknownBehavior", "behavior", val)
 	}
+	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {
-		p, err := permissionsOf(o)
-		if err != nil {
-			return err
-		}
-		if val == "" {
-			if p != nil {
-				p.del("disableBypassPermissionsMode")
-			}
-			return nil
-		}
-		if p == nil {
-			p = newObject()
-			o.set("permissions", p)
-		}
-		p.set("disableBypassPermissionsMode", val)
-		return nil
+		return applyDisableBypassPermissionsMode(o, val)
 	})
 	if err != nil {
 		return "", s.wrapPermissionsErr(err)

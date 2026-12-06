@@ -2,7 +2,6 @@ package claudecfg
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -99,10 +98,11 @@ func stateLabel(st *coreapi.McpState) string {
 	return locales.ClaudecfgMcpStateUnknown()
 }
 
-// stateOf 是列表和详情里显示的状态：被同名服务器盖住的不会被用到，不看健康检查的结果。
+// stateOf 是列表和详情里显示的状态：核心已在配置层确定终态（如 shadowed）时直接采用，否则看健康检查的结果。
 func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
-	if s.ShadowedBy != "" {
-		return &coreapi.McpState{State: "shadowed", Issue: locales.ClaudecfgMcpShadowedBy(scopeLabel(s.ShadowedBy))}
+	if s.State != nil {
+		st := *s.State
+		return &st
 	}
 	if m.status != nil {
 		if st, ok := m.status.Servers[s.Key()]; ok {
@@ -209,68 +209,15 @@ func target(s coreapi.McpServer) string {
 	return s.URL
 }
 
-var (
-	urlForm = regexp.MustCompile(`^https?://\S+$`)
-	envLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
-)
-
-// formProblem 是添加服务器的表单还差什么；没问题时为空。
+// formProblem 只做名称与命令的本地判空以便即时提示，其余格式校验交由核心返回本地化报错。
 func formProblem(f serverForm) string {
 	switch {
-	case !validMcpName(strings.TrimSpace(f.name)):
-		return locales.ClaudecfgMcpNameInvalid()
-	case f.typ != "stdio" && !urlForm.MatchString(strings.TrimSpace(f.url)):
-		return locales.ClaudecfgMcpURLInvalid()
+	case strings.TrimSpace(f.name) == "":
+		return locales.ClaudecfgMcpNameMissing()
 	case f.typ == "stdio" && strings.TrimSpace(f.command) == "":
 		return locales.ClaudecfgMcpCommandMissing()
 	}
-	for _, l := range envLines(f.env) {
-		if !envLine.MatchString(l) {
-			return locales.ClaudecfgMcpEnvInvalid()
-		}
-	}
 	return ""
-}
-
-// envLines 是 text 里去掉首尾空白后不空的各行。
-func envLines(text string) []string {
-	var out []string
-	for _, l := range strings.Split(text, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// splitArgs 把一行参数拆开：空白分隔，单双引号里的空白不拆。
-func splitArgs(line string) []string {
-	var out []string
-	var cur strings.Builder
-	var quote rune
-	has := false
-	for _, r := range line {
-		switch {
-		case quote != 0 && r == quote:
-			quote = 0
-		case quote != 0:
-			cur.WriteRune(r)
-		case r == '"' || r == '\'':
-			quote, has = r, true
-		case r == ' ' || r == '\t' || r == '\n':
-			if has || cur.Len() > 0 {
-				out = append(out, cur.String())
-				cur.Reset()
-				has = false
-			}
-		default:
-			cur.WriteRune(r)
-		}
-	}
-	if has || cur.Len() > 0 {
-		out = append(out, cur.String())
-	}
-	return out
 }
 
 func (p *Page) addServerDialog(c *ui.Context) {
@@ -335,12 +282,12 @@ func (p *Page) addServer() {
 		name := strings.TrimSpace(f.name)
 		var err error
 		if f.typ == "stdio" {
-			env := map[string]string{}
-			for _, l := range envLines(f.env) {
-				k, v, _ := strings.Cut(l, "=")
-				env[k] = v
-			}
-			err = p.opts.Core.AddStdioMcp(ctx, coreapi.StdioMcp{Name: name, Command: strings.TrimSpace(f.command), Args: splitArgs(f.args), Env: env})
+			err = p.opts.Core.AddStdioMcp(ctx, coreapi.StdioMcp{
+				Name:     name,
+				Command:  strings.TrimSpace(f.command),
+				ArgsText: f.args,
+				EnvText:  f.env,
+			})
 		} else {
 			err = p.opts.Core.AddHTTPMcp(ctx, coreapi.HTTPMcp{Name: name, Type: f.typ, URL: strings.TrimSpace(f.url), Token: strings.TrimSpace(f.token)})
 		}

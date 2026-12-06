@@ -2,21 +2,21 @@ package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.jsonStrings
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
@@ -29,22 +29,13 @@ data class AgyOrchestrator(
     val executorEffort: String = "",
 )
 
-data class AgyOrchestratorPatch(
-    val planner: String? = null,
-    val executor: String? = null,
-    val plannerModel: String? = null,
-    val plannerEffort: String? = null,
-    val executorModel: String? = null,
-    val executorEffort: String? = null,
-) {
-    companion object {
-        fun planner(model: String, effort: String? = null) =
-            AgyOrchestratorPatch(plannerModel = model, plannerEffort = effort)
-
-        fun executor(model: String, effort: String? = null) =
-            AgyOrchestratorPatch(executorModel = model, executorEffort = effort)
-    }
-}
+@Serializable
+data class AgyOrchestratorDraft(
+    val plannerModel: String = "",
+    val plannerEffort: String = "",
+    val executorModel: String = "",
+    val executorEffort: String = "",
+)
 
 @Serializable
 data class AgySandboxProxy(
@@ -55,11 +46,12 @@ data class AgySandboxProxy(
     val hasPassword: Boolean = false,
 )
 
-data class AgySandboxProxyPatch(
-    val http: String? = null,
-    val https: String? = null,
-    val noProxy: String? = null,
-    val username: String? = null,
+@Serializable
+data class AgySandboxProxyDraft(
+    val http: String = "",
+    val https: String = "",
+    val noProxy: String = "",
+    val username: String = "",
     val password: String? = null,
     val clearPassword: Boolean = false,
 )
@@ -80,31 +72,36 @@ data class AgySettings(
     val gcp: AgyGCP = AgyGCP(),
 )
 
-data class AgySettingsPatch(
+/**
+ * 提交给核心 `config.agy.settings.update` 的结构化完整草稿（对应 Go `coreapi.AgySettingsDraft`）： [toolPermission] 为
+ * null 时核心保留既有值；代理密码留空不变、[AgySandboxProxyDraft.clearPassword] 为真时显式清空； [trustedWorkspaces] 始终序列化为非
+ * null JSON 数组。
+ */
+@Serializable
+data class AgySettingsSaveDraft(
     val toolPermission: String? = null,
-    val enableTerminalSandbox: Boolean? = null,
-    val allowNonWorkspaceAccess: Boolean? = null,
-    val artifactReviewPolicy: String? = null,
-    val useG1Credits: Boolean? = null,
-    val queuedMessages: String? = null,
-    val orchestrator: AgyOrchestratorPatch? = null,
-    val sandboxProxy: AgySandboxProxyPatch? = null,
-    val trustedWorkspaces: List<String>? = null,
-    val customModelsConfig: String? = null,
-    val gcp: AgyGCP? = null,
+    val enableTerminalSandbox: Boolean = false,
+    val allowNonWorkspaceAccess: Boolean = false,
+    val artifactReviewPolicy: String = "",
+    val useG1Credits: Boolean = false,
+    val queuedMessages: String = "",
+    val orchestrator: AgyOrchestratorDraft = AgyOrchestratorDraft(),
+    val sandboxProxy: AgySandboxProxyDraft = AgySandboxProxyDraft(),
+    val trustedWorkspaces: List<String> = emptyList(),
+    val customModelsConfig: String = "",
+    val gcp: AgyGCP = AgyGCP(),
 )
 
-/** 经 Go 共用中枢 `claudecfg.agy.read` 读取主机 [backend] 的 Antigravity 高级设置。阻塞，别在主线程上调用。 */
-fun ConversationHub.readAgySettings(backend: String): AgySettings {
-    val bridge = configBridge ?: throw ServeError(unavailableReason(backend))
-    return bridge.readAgySettings(backend)
-}
+/** 经 `"core"` 透传 `config.agy.settings.read` 读取主机 [backend] 的 Antigravity 高级设置。阻塞，别在主线程上调用。 */
+fun ConversationHub.readAgySettings(backend: String): AgySettings =
+    AgyConfigCore.of(this, backend).settings()
 
-/** 经 Go 共用中枢 `claudecfg.agy.update` 按类型化补丁局部更新主机 [backend] 的 Antigravity 高级设置。阻塞，别在主线程上调用。 */
-fun ConversationHub.updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings {
-    val bridge = configBridge ?: throw ServeError(unavailableReason(backend))
-    return bridge.updateAgySettings(backend, patch)
-}
+/**
+ * 经 `"core"` 透传 `config.agy.settings.update` 以完整结构化草稿保存主机 [backend] 的 Antigravity 高级设置。阻塞，
+ * 别在主线程上调用。
+ */
+fun ConversationHub.saveAgySettings(backend: String, draft: AgySettingsSaveDraft): AgySettings =
+    AgyConfigCore.of(this, backend).saveSettings(draft)
 
 data class AgyPlugin(
     val name: String,
@@ -170,6 +167,15 @@ class AgyConfigCore(
     /** 请求的发法（带 `harness`、超时、坏回复报错）与 Claude Code 配置共用一套。 */
     private val core = ClaudeConfigCore(Harnesses.AGY, call)
 
+    fun settings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))
+
+    fun saveSettings(draft: AgySettingsSaveDraft): AgySettings =
+        parseAgySettings(
+            core.result("config.agy.settings.update") {
+                put("draft", draft.toJsonObject())
+            },
+        )
+
     fun plugins(): List<AgyPlugin> = core.list("config.plugins.list").map(::parseAgyPlugin)
 
     fun setPluginEnabled(name: String, enabled: Boolean): List<AgyPlugin> =
@@ -181,18 +187,10 @@ class AgyConfigCore(
             .map(::parseAgyPlugin)
 
     fun installPlugin(target: String): List<AgyPlugin> =
-        core
-            .list("config.plugins.install", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
-                put("target", target)
-            }
-            .map(::parseAgyPlugin)
+        core.list("config.plugins.install") { put("target", target) }.map(::parseAgyPlugin)
 
     fun uninstallPlugin(name: String): List<AgyPlugin> =
-        core
-            .list("config.plugins.uninstall", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
-                put("name", name)
-            }
-            .map(::parseAgyPlugin)
+        core.list("config.plugins.uninstall") { put("name", name) }.map(::parseAgyPlugin)
 
     fun hooks(cwd: String): AgyHooksView =
         parseAgyHooks(core.result("config.hooks.read") { put("cwd", cwd) })
@@ -247,42 +245,13 @@ class AgyConfigCore(
             .map(::parseAgySidecar)
 }
 
-internal fun AgySettingsPatch.toJsonObject(): JsonObject = buildJsonObject {
-    toolPermission?.let { put("toolPermission", it) }
-    enableTerminalSandbox?.let { put("enableTerminalSandbox", it) }
-    allowNonWorkspaceAccess?.let { put("allowNonWorkspaceAccess", it) }
-    artifactReviewPolicy?.let { put("artifactReviewPolicy", it) }
-    useG1Credits?.let { put("useG1Credits", it) }
-    queuedMessages?.let { put("queuedMessages", it) }
-    orchestrator?.let { put("orchestrator", it.toJsonObject()) }
-    sandboxProxy?.let { put("sandboxProxy", it.toJsonObject()) }
-    trustedWorkspaces?.let { put("trustedWorkspaces", jsonStrings(it)) }
-    customModelsConfig?.let { put("customModelsConfig", it) }
-    gcp?.let { put("gcp", it.toJsonObject()) }
+private val AgyDraftJson = Json {
+    encodeDefaults = true
+    explicitNulls = false
 }
 
-private fun AgyOrchestratorPatch.toJsonObject(): JsonObject = buildJsonObject {
-    planner?.let { put("planner", it) }
-    executor?.let { put("executor", it) }
-    plannerModel?.let { put("plannerModel", it) }
-    plannerEffort?.let { put("plannerEffort", it) }
-    executorModel?.let { put("executorModel", it) }
-    executorEffort?.let { put("executorEffort", it) }
-}
-
-private fun AgySandboxProxyPatch.toJsonObject(): JsonObject = buildJsonObject {
-    http?.let { put("http", it) }
-    https?.let { put("https", it) }
-    noProxy?.let { put("noProxy", it) }
-    username?.let { put("username", it) }
-    password?.takeIf { it.isNotEmpty() }?.let { put("password", it) }
-    if (clearPassword) put("clearPassword", true)
-}
-
-private fun AgyGCP.toJsonObject(): JsonObject = buildJsonObject {
-    put("project", project)
-    put("location", location)
-}
+internal fun AgySettingsSaveDraft.toJsonObject(): JsonObject =
+    AgyDraftJson.encodeToJsonElement(AgySettingsSaveDraft.serializer(), this).jsonObject
 
 internal fun parseAgySettings(o: JsonObject): AgySettings {
     val orch = o.obj("orchestrator")

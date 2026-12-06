@@ -10,20 +10,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyGCP
-import com.dzshzx.zeta.core.claude.AgyOrchestrator
-import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
-import com.dzshzx.zeta.core.claude.AgySandboxProxy
-import com.dzshzx.zeta.core.claude.AgySandboxProxyPatch
+import com.dzshzx.zeta.core.claude.AgyOrchestratorDraft
+import com.dzshzx.zeta.core.claude.AgySandboxProxyDraft
 import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.AgySettingsSaveDraft
 import com.dzshzx.zeta.core.claude.readAgySettings
-import com.dzshzx.zeta.core.claude.updateAgySettings
-import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.claude.saveAgySettings
+import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
@@ -106,122 +103,46 @@ private val AgySettingsBaselineSaver = nullableJsonSaver<AgySettings>()
 internal fun parseTrustedWorkspaces(raw: String): List<String> =
     raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
-internal fun matchOrchestratorModel(
-    candidates: List<HubModelChoice>,
-    target: String,
-): HubModelChoice? {
-    if (target.isEmpty()) return null
-    return candidates.firstOrNull { it.value == target || (it.id.isNotEmpty() && it.id == target) }
-}
-
-internal fun resolveDraftOrchestratorEffort(
-    pickedModel: String,
-    currentEffort: String,
-    candidates: List<HubModelChoice>,
-): String {
-    if (pickedModel.isEmpty()) return ""
-    val matched = matchOrchestratorModel(candidates, pickedModel) ?: return ""
-    val allowed = matched.effortLevels.orEmpty()
-    if (allowed.isEmpty()) return ""
-    return when {
-        currentEffort.isNotEmpty() && currentEffort in allowed -> currentEffort
-        "high" in allowed -> "high"
-        else -> allowed.first()
-    }
-}
-
-private fun diffOrchestratorRole(
-    baseModel: String,
-    baseEffort: String,
-    draftModel: String,
-    draftEffort: String,
-    candidates: List<HubModelChoice>,
-): Pair<String, String?>? {
-    if (draftModel == baseModel && draftEffort == baseEffort) return null
-    if (draftModel.isEmpty()) return "" to null
-    val model = matchOrchestratorModel(candidates, draftModel)?.value ?: draftModel
-    return model to draftEffort.ifEmpty { null }
-}
-
-private fun diffOrchestratorPatch(
-    base: AgyOrchestrator,
-    draft: AgySettingsDraft,
-    candidates: List<HubModelChoice>,
-): AgyOrchestratorPatch? {
-    val planner =
-        diffOrchestratorRole(
-            base.plannerModel.ifBlank { base.planner },
-            base.plannerEffort,
-            draft.plannerModel,
-            draft.plannerEffort,
-            candidates,
-        )
-    val executor =
-        diffOrchestratorRole(
-            base.executorModel.ifBlank { base.executor },
-            base.executorEffort,
-            draft.executorModel,
-            draft.executorEffort,
-            candidates,
-        )
-    if (planner == null && executor == null) return null
-    return AgyOrchestratorPatch(
-        plannerModel = planner?.first,
-        plannerEffort = planner?.second,
-        executorModel = executor?.first,
-        executorEffort = executor?.second,
+internal fun AgySettingsDraft.toSaveDraft(hasSavedPassword: Boolean): AgySettingsSaveDraft {
+    val clearPass = clearProxyPass && hasSavedPassword
+    return AgySettingsSaveDraft(
+        toolPermission = null,
+        enableTerminalSandbox = enableTerminalSandbox,
+        allowNonWorkspaceAccess = allowNonWorkspaceAccess,
+        artifactReviewPolicy = artifactReviewPolicy,
+        useG1Credits = useG1Credits,
+        queuedMessages = queuedMessages,
+        orchestrator =
+            AgyOrchestratorDraft(
+                plannerModel = plannerModel,
+                plannerEffort = plannerEffort,
+                executorModel = executorModel,
+                executorEffort = executorEffort,
+            ),
+        sandboxProxy =
+            AgySandboxProxyDraft(
+                http = proxyHttp,
+                https = proxyHttps,
+                noProxy = proxyNo,
+                username = proxyUser,
+                password = proxyPass.takeIf { it.isNotEmpty() && !clearPass },
+                clearPassword = clearPass,
+            ),
+        trustedWorkspaces = parseTrustedWorkspaces(workspaces),
+        customModelsConfig = customModels,
+        gcp = AgyGCP(project = gcpProject, location = gcpLocation),
     )
 }
 
-private fun diffSandboxProxyPatch(
-    base: AgySandboxProxy,
-    draft: AgySettingsDraft,
-): AgySandboxProxyPatch? {
-    val clearPass = draft.clearProxyPass && base.hasPassword
-    val proxy =
-        AgySandboxProxyPatch(
-            http = draft.proxyHttp.takeIf { it != base.http },
-            https = draft.proxyHttps.takeIf { it != base.https },
-            noProxy = draft.proxyNo.takeIf { it != base.noProxy },
-            username = draft.proxyUser.takeIf { it != base.username },
-            password = draft.proxyPass.takeIf { it.isNotEmpty() && !clearPass },
-            clearPassword = clearPass,
-        )
-    return proxy.takeUnless { it == AgySandboxProxyPatch() }
-}
-
-internal fun diffAgySettingsPatch(
-    baseline: AgySettings,
-    draft: AgySettingsDraft,
-    candidates: List<HubModelChoice>,
-): AgySettingsPatch? {
-    val enableSandbox = draft.enableTerminalSandbox.takeIf { it != baseline.enableTerminalSandbox }
-    val allowNonWs = draft.allowNonWorkspaceAccess.takeIf { it != baseline.allowNonWorkspaceAccess }
-    val reviewPolicy = draft.artifactReviewPolicy.takeIf { it != baseline.artifactReviewPolicy }
-    val useG1 = draft.useG1Credits.takeIf { it != baseline.useG1Credits }
-    val queued = draft.queuedMessages.takeIf { it != baseline.queuedMessages }
-    val orchestrator = diffOrchestratorPatch(baseline.orchestrator, draft, candidates)
-    val proxy = diffSandboxProxyPatch(baseline.sandboxProxy, draft)
-    val ws = parseTrustedWorkspaces(draft.workspaces).takeIf { it != baseline.trustedWorkspaces }
-    val customModels = draft.customModels.takeIf { it != baseline.customModelsConfig }
-    val gcp =
-        AgyGCP(project = draft.gcpProject, location = draft.gcpLocation).takeIf {
-            draft.gcpProject != baseline.gcp.project || draft.gcpLocation != baseline.gcp.location
-        }
-    val patch =
-        AgySettingsPatch(
-            enableTerminalSandbox = enableSandbox,
-            allowNonWorkspaceAccess = allowNonWs,
-            artifactReviewPolicy = reviewPolicy,
-            useG1Credits = useG1,
-            queuedMessages = queued,
-            orchestrator = orchestrator,
-            sandboxProxy = proxy,
-            trustedWorkspaces = ws,
-            customModelsConfig = customModels,
-            gcp = gcp,
-        )
-    return patch.takeUnless { it == AgySettingsPatch() }
+internal fun agySettingsDirty(baseline: AgySettings?, draft: AgySettingsDraft?): Boolean {
+    if (baseline == null || draft == null) return false
+    val initial = AgySettingsDraft.from(baseline)
+    val baseClear = draft.clearProxyPass && baseline.sandboxProxy.hasPassword
+    return draft.copy(proxyPass = "", clearProxyPass = false, workspaces = "") !=
+        initial.copy(workspaces = "") ||
+        parseTrustedWorkspaces(draft.workspaces) != baseline.trustedWorkspaces ||
+        draft.proxyPass.isNotEmpty() ||
+        baseClear
 }
 
 @Composable
@@ -234,14 +155,8 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     var draft by
         rememberSaveable(backend, stateSaver = AgySettingsDraftSaver) { mutableStateOf(null) }
 
-    val models = hub.modelChoices(backend, Harnesses.AGY).models
-    val candidates =
-        remember(models) {
-            models.filter { it.value != Conversation.DEFAULT_MODEL && !it.orchestrator }
-        }
-    val pendingPatch =
-        remember(baseline, draft, candidates) { computePendingPatch(baseline, draft, candidates) }
-    val dirty = pendingPatch != null
+    val orchestratorModels = hub.modelChoices(backend, Harnesses.AGY).orchestratorModels
+    val dirty = remember(baseline, draft) { agySettingsDirty(baseline, draft) }
 
     LaunchedEffect(loaded) {
         if (shouldSyncLoaded(loaded, baseline, draft, dirty)) {
@@ -257,8 +172,10 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     LaunchedEffect(backend) { load() }
 
     fun save() {
-        val patch = pendingPatch ?: return
-        if (working) return
+        val base = baseline ?: return
+        val currentDraft = draft ?: return
+        if (!dirty || working) return
+        val saveDraft = currentDraft.toSaveDraft(base.sandboxProxy.hasPassword)
         state.change(
             done = {
                 val saved = state.value ?: return@change
@@ -266,7 +183,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
                 draft = AgySettingsDraft.from(saved)
             },
         ) {
-            hub.updateAgySettings(backend, patch)
+            hub.saveAgySettings(backend, saveDraft)
         }
     }
 
@@ -284,21 +201,13 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
             base = baseline,
             draft = draft,
             loadError = state.loadError,
-            models = models,
+            orchestratorModels = orchestratorModels,
             working = working,
             onRetry = ::load,
             onDraft = { draft = it },
         )
     }
 }
-
-private fun computePendingPatch(
-    baseline: AgySettings?,
-    draft: AgySettingsDraft?,
-    candidates: List<HubModelChoice>,
-): AgySettingsPatch? =
-    if (baseline != null && draft != null) diffAgySettingsPatch(baseline, draft, candidates)
-    else null
 
 private fun shouldSyncLoaded(
     loaded: AgySettings?,
@@ -311,7 +220,7 @@ private fun LazyListScope.agySettingsBody(
     base: AgySettings?,
     draft: AgySettingsDraft?,
     loadError: String?,
-    models: List<HubModelChoice>,
+    orchestratorModels: List<HubOrchestratorModel>,
     working: Boolean,
     onRetry: () -> Unit,
     onDraft: (AgySettingsDraft) -> Unit,
@@ -325,7 +234,7 @@ private fun LazyListScope.agySettingsBody(
         return
     }
     item(key = "policy") { AgyPolicyGroup(draft, working, onDraft) }
-    item(key = "orchestrator") { AgyOrchestratorGroup(draft, models, working, onDraft) }
+    item(key = "orchestrator") { AgyOrchestratorGroup(draft, orchestratorModels, working, onDraft) }
     item(key = "models") { AgyModelsGroup(draft, working, onDraft) }
     item(key = "proxy") { AgyProxyGroup(base.sandboxProxy.hasPassword, draft, working, onDraft) }
     item(key = "workspaces") {
@@ -444,16 +353,11 @@ private data class OrchestratorRole(
 @Composable
 internal fun AgyOrchestratorGroup(
     draft: AgySettingsDraft,
-    models: List<HubModelChoice>,
+    models: List<HubOrchestratorModel>,
     working: Boolean,
     onDraft: (AgySettingsDraft) -> Unit,
 ) {
-    val candidates =
-        remember(models) {
-            models.filter { it.value != Conversation.DEFAULT_MODEL && !it.orchestrator }
-        }
-    val modelChoices =
-        remember(candidates) { candidates.map { it.value to it.label.ifBlank { it.value } } }
+    val modelChoices = remember(models) { models.map { it.value to it.label.ifBlank { it.value } } }
     PreferenceGroup(
         title = Strings.setupAgyOrchestratorGroup(),
         footer = Strings.setupAgyOrchestratorFooter(),
@@ -468,7 +372,7 @@ internal fun AgyOrchestratorGroup(
                     effort = draft.plannerEffort,
                     onChange = { m, e -> onDraft(draft.copy(plannerModel = m, plannerEffort = e)) },
                 ),
-            candidates = candidates,
+            candidates = models,
             modelChoices = modelChoices,
             enabled = !working,
         )
@@ -484,20 +388,40 @@ internal fun AgyOrchestratorGroup(
                         onDraft(draft.copy(executorModel = m, executorEffort = e))
                     },
                 ),
-            candidates = candidates,
+            candidates = models,
             modelChoices = modelChoices,
             enabled = !working,
         )
     }
 }
 
+private fun findOrchestratorModel(
+    candidates: List<HubOrchestratorModel>,
+    target: String,
+): HubOrchestratorModel? =
+    if (target.isEmpty()) null
+    else candidates.firstOrNull { it.value == target || (it.id.isNotEmpty() && it.id == target) }
+
+private fun defaultEffortForModel(
+    matched: HubOrchestratorModel?,
+    currentEffort: String,
+): String {
+    val allowed = matched?.effortLevels.orEmpty()
+    if (allowed.isEmpty()) return ""
+    return when {
+        currentEffort.isNotEmpty() && currentEffort in allowed -> currentEffort
+        "high" in allowed -> "high"
+        else -> allowed.first()
+    }
+}
+
 private fun PreferenceGroupScope.orchestratorRoleItems(
     role: OrchestratorRole,
-    candidates: List<HubModelChoice>,
+    candidates: List<HubOrchestratorModel>,
     modelChoices: List<Pair<String, String>>,
     enabled: Boolean,
 ) {
-    val matched = matchOrchestratorModel(candidates, role.model)
+    val matched = findOrchestratorModel(candidates, role.model)
     val shownModel = matched?.value ?: role.model
     item(key = "${role.slot.name}-model") {
         FollowDropdownPreference(
@@ -509,7 +433,8 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
         ) { next ->
             val picked = next.orEmpty()
             if (picked != shownModel) {
-                val nextEffort = resolveDraftOrchestratorEffort(picked, role.effort, candidates)
+                val nextEffort =
+                    defaultEffortForModel(findOrchestratorModel(candidates, picked), role.effort)
                 role.onChange(picked, nextEffort)
             }
         }
@@ -527,7 +452,7 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
                     enabled = enabled,
                 ) { next ->
                     if (next != null && next != role.effort) {
-                        role.onChange(role.model, next)
+                        role.onChange(shownModel, next)
                     }
                 }
             }

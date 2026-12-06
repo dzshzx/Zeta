@@ -20,6 +20,8 @@ data class ClaudeUpdate(
     val before: String?,
     val version: String?,
     val output: String,
+    /** 核心生成的本地化结果摘要；旧版核心未下发时为空串。 */
+    val note: String = "",
 )
 
 /** `system.cpu` 的结果：主机整机的 CPU 忙碌百分比（读不了时为 null）和逻辑核数。 */

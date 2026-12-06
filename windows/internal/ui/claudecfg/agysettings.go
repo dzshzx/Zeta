@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/hub/chat"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -99,117 +99,15 @@ func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s.workspacesRaw = strings.Join(d.TrustedWorkspaces, "\n")
 }
 
-func matchOrchestratorModel(models []Model, target string) *Model {
-	if target == "" {
-		return nil
-	}
-	for i := range models {
-		m := models[i]
-		if chat.IsOrchestratorModel(m.Value) {
-			continue
-		}
-		if m.Value == target || (m.ID != "" && m.ID == target) {
-			return &models[i]
+// envLines 是 text 里去掉首尾空白后不空的各行。
+func envLines(text string) []string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
 		}
 	}
-	return nil
-}
-
-func resolveDraftOrchestratorEffort(models []Model, pickedModel, curEffort string) string {
-	if pickedModel == "" {
-		return ""
-	}
-	matched := matchOrchestratorModel(models, pickedModel)
-	if matched == nil || len(matched.EffortLevels) == 0 {
-		return ""
-	}
-	if curEffort != "" && slices.Contains(matched.EffortLevels, curEffort) {
-		return curEffort
-	}
-	if slices.Contains(matched.EffortLevels, "high") {
-		return "high"
-	}
-	return matched.EffortLevels[0]
-}
-
-func diffOrchestratorRole(models []Model, baseModel, baseEffort, draftModel, draftEffort string) (model, effort *string) {
-	if draftModel == baseModel && draftEffort == baseEffort {
-		return nil, nil
-	}
-	if draftModel == "" {
-		empty := ""
-		return &empty, nil
-	}
-	m := draftModel
-	if matched := matchOrchestratorModel(models, draftModel); matched != nil {
-		m = matched.Value
-	}
-	if draftEffort == "" {
-		return &m, nil
-	}
-	e := draftEffort
-	return &m, &e
-}
-
-func diffOrchestratorPatch(models []Model, base coreapi.AgyOrchestrator, s *agySettingsState) *coreapi.AgyOrchestratorPatch {
-	pm, pe := diffOrchestratorRole(models, cmp.Or(base.PlannerModel, base.Planner), base.PlannerEffort, s.plannerModel, s.plannerEffort)
-	em, ee := diffOrchestratorRole(models, cmp.Or(base.ExecutorModel, base.Executor), base.ExecutorEffort, s.executorModel, s.executorEffort)
-	if pm == nil && pe == nil && em == nil && ee == nil {
-		return nil
-	}
-	return &coreapi.AgyOrchestratorPatch{
-		PlannerModel:   pm,
-		PlannerEffort:  pe,
-		ExecutorModel:  em,
-		ExecutorEffort: ee,
-	}
-}
-
-func diffPtr[T comparable](cur, base T) *T {
-	if cur == base {
-		return nil
-	}
-	return &cur
-}
-
-func diffSandboxProxyPatch(base coreapi.AgySandboxProxy, s *agySettingsState) *coreapi.AgySandboxProxyPatch {
-	clearPass := s.clearProxyPass && base.HasPassword
-	var pass *string
-	if !clearPass {
-		pass = diffPtr(s.proxyPass, "")
-	}
-	p := coreapi.AgySandboxProxyPatch{
-		HTTP:          diffPtr(s.proxyHTTP, base.HTTP),
-		HTTPS:         diffPtr(s.proxyHTTPS, base.HTTPS),
-		NoProxy:       diffPtr(s.proxyNo, base.NoProxy),
-		Username:      diffPtr(s.proxyUser, base.Username),
-		Password:      pass,
-		ClearPassword: clearPass,
-	}
-	if p == (coreapi.AgySandboxProxyPatch{}) {
-		return nil
-	}
-	return &p
-}
-
-func agySettingsDiff(base coreapi.AgySettings, s *agySettingsState, models []Model) (coreapi.AgySettingsPatch, bool) {
-	patch := coreapi.AgySettingsPatch{
-		EnableTerminalSandbox:   diffPtr(s.enableTerminalSandbox, base.EnableTerminalSandbox),
-		AllowNonWorkspaceAccess: diffPtr(s.allowNonWorkspaceAccess, base.AllowNonWorkspaceAccess),
-		ArtifactReviewPolicy:    diffPtr(s.artifactReviewPolicy, base.ArtifactReviewPolicy),
-		UseG1Credits:            diffPtr(s.useG1Credits, base.UseG1Credits),
-		QueuedMessages:          diffPtr(s.queuedMessages, base.QueuedMessages),
-		Orchestrator:            diffOrchestratorPatch(models, base.Orchestrator, s),
-		SandboxProxy:            diffSandboxProxyPatch(base.SandboxProxy, s),
-		CustomModelsConfig:      diffPtr(s.customModels, base.CustomModelsConfig),
-	}
-	if ws := envLines(s.workspacesRaw); !slices.Equal(ws, base.TrustedWorkspaces) {
-		patch.TrustedWorkspaces = &ws
-	}
-	if s.gcpProject != base.GCP.Project || s.gcpLocation != base.GCP.Location {
-		patch.GCP = &coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation}
-	}
-	return patch, patch != (coreapi.AgySettingsPatch{})
+	return out
 }
 
 func sameEnvLines(raw string, want []string) bool {
@@ -240,6 +138,10 @@ func (p *Page) agySettingsDirty() bool {
 		s.artifactReviewPolicy != base.ArtifactReviewPolicy ||
 		s.useG1Credits != base.UseG1Credits ||
 		s.queuedMessages != base.QueuedMessages ||
+		s.plannerModel != cmp.Or(base.Orchestrator.PlannerModel, base.Orchestrator.Planner) ||
+		s.plannerEffort != base.Orchestrator.PlannerEffort ||
+		s.executorModel != cmp.Or(base.Orchestrator.ExecutorModel, base.Orchestrator.Executor) ||
+		s.executorEffort != base.Orchestrator.ExecutorEffort ||
 		s.customModels != base.CustomModelsConfig ||
 		s.gcpProject != base.GCP.Project ||
 		s.gcpLocation != base.GCP.Location ||
@@ -251,10 +153,50 @@ func (p *Page) agySettingsDirty() bool {
 		(!s.clearProxyPass && s.proxyPass != "") {
 		return true
 	}
-	if !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces) {
-		return true
+	return !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces)
+}
+
+func (p *Page) agySettingsDraft() coreapi.AgySettingsDraft {
+	s := &p.agySet
+	clearPass := s.clearProxyPass && s.data != nil && s.data.SandboxProxy.HasPassword
+	pass := ""
+	if !clearPass {
+		pass = s.proxyPass
 	}
-	return diffOrchestratorPatch(p.models, base.Orchestrator, s) != nil
+	modelOf := func(v string) string {
+		if m := cfg.MatchOrchestratorModel(p.orchModels, v); m != nil {
+			return m.Value
+		}
+		return v
+	}
+	return coreapi.AgySettingsDraft{
+		ToolPermission:          nil,
+		EnableTerminalSandbox:   s.enableTerminalSandbox,
+		AllowNonWorkspaceAccess: s.allowNonWorkspaceAccess,
+		ArtifactReviewPolicy:    s.artifactReviewPolicy,
+		UseG1Credits:            s.useG1Credits,
+		QueuedMessages:          s.queuedMessages,
+		Orchestrator: coreapi.AgyOrchestratorDraft{
+			PlannerModel:   modelOf(s.plannerModel),
+			PlannerEffort:  s.plannerEffort,
+			ExecutorModel:  modelOf(s.executorModel),
+			ExecutorEffort: s.executorEffort,
+		},
+		SandboxProxy: coreapi.AgySandboxProxyDraft{
+			HTTP:          s.proxyHTTP,
+			HTTPS:         s.proxyHTTPS,
+			NoProxy:       s.proxyNo,
+			Username:      s.proxyUser,
+			Password:      pass,
+			ClearPassword: clearPass,
+		},
+		TrustedWorkspaces:  envLines(s.workspacesRaw),
+		CustomModelsConfig: s.customModels,
+		GCP: coreapi.AgyGCP{
+			Project:  s.gcpProject,
+			Location: s.gcpLocation,
+		},
+	}
 }
 
 func (p *Page) leaveAgySettings() {
@@ -267,17 +209,14 @@ func (p *Page) leaveAgySettings() {
 
 func (p *Page) saveAgySettings() {
 	s := &p.agySet
-	if s.data == nil || s.working {
+	if s.data == nil || s.working || !p.agySettingsDirty() {
 		return
 	}
-	patch, dirty := agySettingsDiff(*s.data, s, p.models)
-	if !dirty {
-		return
-	}
+	draft := p.agySettingsDraft()
 	s.working = true
 	inView, reportErr := s.load.replace(p)
 	p.async(func(ctx context.Context) func() {
-		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
+		d, err := p.opts.Core.SaveAgySettings(ctx, draft)
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {
@@ -381,19 +320,17 @@ func (p *Page) agyOrchestratorRoleRows(l *widget.List, r orchestratorRole) {
 	})
 }
 
-func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *Model {
-	values := []string{""}
-	labels := []string{locales.ClaudecfgAgyOrchestratorFollowDefault()}
-	for i := range p.models {
-		m := p.models[i]
-		if chat.IsOrchestratorModel(m.Value) {
-			continue
-		}
+func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *cfg.OrchestratorModel {
+	values := make([]string, 0, len(p.orchModels)+1)
+	labels := make([]string, 0, len(p.orchModels)+1)
+	values = append(values, "")
+	labels = append(labels, locales.ClaudecfgAgyOrchestratorFollowDefault())
+	for _, m := range p.orchModels {
 		values = append(values, m.Value)
 		labels = append(labels, m.Label)
 	}
 	effective := *r.model
-	matched := matchOrchestratorModel(p.models, effective)
+	matched := cfg.MatchOrchestratorModel(p.orchModels, effective)
 	shown := effective
 	if matched != nil {
 		shown = matched.Value
@@ -416,7 +353,7 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *Mode
 				return
 			}
 			*r.model = picked
-			*r.effort = resolveDraftOrchestratorEffort(p.models, picked, *r.effort)
+			*r.effort = cfg.ResolveOrchestratorEffort(p.orchModels, picked, *r.effort)
 		})
 	})
 	return matched

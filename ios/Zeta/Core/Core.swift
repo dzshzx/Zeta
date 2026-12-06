@@ -87,3 +87,18 @@ struct Core: Sendable {
         let error: String
     }
 }
+
+private struct CoreCallParams<P: Encodable & Sendable>: Encodable, Sendable {
+    let backend: String
+    let method: String
+    let params: P
+}
+
+extension AppModel {
+    /// 把设备 backend 的核心方法 method（参数经 Encodable 编码）转过去，结果解成 T。
+    func device<P: Encodable & Sendable, T: Decodable & Sendable>(
+        _ backend: String, _ method: String, params: P, as type: T.Type
+    ) async throws -> T {
+        try await request("core", params: CoreCallParams(backend: backend, method: method, params: params), as: type)
+    }
+}

@@ -385,7 +385,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
                     .fold(
                         onSuccess = {
                             outcome = it
-                            it.ok to cliUpdateDetail(it, harness)
+                            it.ok to cliActionNote(it, harness)
                         },
                         onFailure = { error ->
                             false to

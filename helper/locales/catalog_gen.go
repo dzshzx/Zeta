@@ -6773,3 +6773,335 @@ func HarnessToolReadResource() string { return In(i18n.Locale()).HarnessToolRead
 func (msgs Messages) HarnessToolReadResource() string {
 	return Catalog.Format(msgs.locale, "harnessToolReadResource", nil)
 }
+
+// CfgMcpURLInvalid says "地址须以 http:// 或 https:// 开头"
+// in the language the app shows.
+//
+// 添加 HTTP/SSE MCP 服务器时输入的地址格式不正确。
+func CfgMcpURLInvalid() string { return In(i18n.Locale()).CfgMcpURLInvalid() }
+
+// CfgMcpURLInvalid says "地址须以 http:// 或 https:// 开头"
+// in the language of msgs.
+//
+// 添加 HTTP/SSE MCP 服务器时输入的地址格式不正确。
+func (msgs Messages) CfgMcpURLInvalid() string {
+	return Catalog.Format(msgs.locale, "cfgMcpURLInvalid", nil)
+}
+
+// CfgMcpCommandMissing says "请输入要运行的命令"
+// in the language the app shows.
+//
+// 添加命令行 MCP 服务器时未输入命令。
+func CfgMcpCommandMissing() string { return In(i18n.Locale()).CfgMcpCommandMissing() }
+
+// CfgMcpCommandMissing says "请输入要运行的命令"
+// in the language of msgs.
+//
+// 添加命令行 MCP 服务器时未输入命令。
+func (msgs Messages) CfgMcpCommandMissing() string {
+	return Catalog.Format(msgs.locale, "cfgMcpCommandMissing", nil)
+}
+
+// CfgMcpEnvInvalid says "环境变量每行一条，格式为 KEY=VALUE"
+// in the language the app shows.
+//
+// 添加命令行 MCP
+// 服务器时输入的环境变量行格式不正确。
+func CfgMcpEnvInvalid() string { return In(i18n.Locale()).CfgMcpEnvInvalid() }
+
+// CfgMcpEnvInvalid says "环境变量每行一条，格式为 KEY=VALUE"
+// in the language of msgs.
+//
+// 添加命令行 MCP
+// 服务器时输入的环境变量行格式不正确。
+func (msgs Messages) CfgMcpEnvInvalid() string {
+	return Catalog.Format(msgs.locale, "cfgMcpEnvInvalid", nil)
+}
+
+// CfgMcpScopeUser says "用户配置"
+// in the language the app shows.
+//
+// MCP 服务器作用域名称：用户级配置。
+func CfgMcpScopeUser() string { return In(i18n.Locale()).CfgMcpScopeUser() }
+
+// CfgMcpScopeUser says "用户配置"
+// in the language of msgs.
+//
+// MCP 服务器作用域名称：用户级配置。
+func (msgs Messages) CfgMcpScopeUser() string {
+	return Catalog.Format(msgs.locale, "cfgMcpScopeUser", nil)
+}
+
+// CfgMcpScopeLocal says "本地配置"
+// in the language the app shows.
+//
+// MCP 服务器作用域名称：当前项目本地配置。
+func CfgMcpScopeLocal() string { return In(i18n.Locale()).CfgMcpScopeLocal() }
+
+// CfgMcpScopeLocal says "本地配置"
+// in the language of msgs.
+//
+// MCP 服务器作用域名称：当前项目本地配置。
+func (msgs Messages) CfgMcpScopeLocal() string {
+	return Catalog.Format(msgs.locale, "cfgMcpScopeLocal", nil)
+}
+
+// CfgMcpScopeProject says "项目配置"
+// in the language the app shows.
+//
+// MCP 服务器作用域名称：仓库内 .mcp.json 项目配置。
+func CfgMcpScopeProject() string { return In(i18n.Locale()).CfgMcpScopeProject() }
+
+// CfgMcpScopeProject says "项目配置"
+// in the language of msgs.
+//
+// MCP 服务器作用域名称：仓库内 .mcp.json 项目配置。
+func (msgs Messages) CfgMcpScopeProject() string {
+	return Catalog.Format(msgs.locale, "cfgMcpScopeProject", nil)
+}
+
+// CfgMcpScopePlugin says "插件配置"
+// in the language the app shows.
+//
+// MCP 服务器作用域名称：插件提供的只读配置。
+func CfgMcpScopePlugin() string { return In(i18n.Locale()).CfgMcpScopePlugin() }
+
+// CfgMcpScopePlugin says "插件配置"
+// in the language of msgs.
+//
+// MCP 服务器作用域名称：插件提供的只读配置。
+func (msgs Messages) CfgMcpScopePlugin() string {
+	return Catalog.Format(msgs.locale, "cfgMcpScopePlugin", nil)
+}
+
+// CfgMcpShadowedBy says "已被{scope}中的同名服务器覆盖"
+// in the language the app shows.
+//
+// MCP
+// 服务器被更高优先级作用域中的同名服务器覆盖时的说明。
+func CfgMcpShadowedBy(scope string) string { return In(i18n.Locale()).CfgMcpShadowedBy(scope) }
+
+// CfgMcpShadowedBy says "已被{scope}中的同名服务器覆盖"
+// in the language of msgs.
+//
+// MCP
+// 服务器被更高优先级作用域中的同名服务器覆盖时的说明。
+func (msgs Messages) CfgMcpShadowedBy(scope string) string {
+	return Catalog.Format(msgs.locale, "cfgMcpShadowedBy", map[string]any{"scope": scope})
+}
+
+// CfgPermissionsConflict says "工具权限已在别处修改，请刷新后重试"
+// in the language the app shows.
+//
+// 修改工具权限时持久化配置文件内容版本与客户端基线不一致。
+func CfgPermissionsConflict() string { return In(i18n.Locale()).CfgPermissionsConflict() }
+
+// CfgPermissionsConflict says "工具权限已在别处修改，请刷新后重试"
+// in the language of msgs.
+//
+// 修改工具权限时持久化配置文件内容版本与客户端基线不一致。
+func (msgs Messages) CfgPermissionsConflict() string {
+	return Catalog.Format(msgs.locale, "cfgPermissionsConflict", nil)
+}
+
+// CfgBehaviorAllow says "允许"
+// in the language the app shows.
+//
+// 工具权限规则表名称：allow。
+func CfgBehaviorAllow() string { return In(i18n.Locale()).CfgBehaviorAllow() }
+
+// CfgBehaviorAllow says "允许"
+// in the language of msgs.
+//
+// 工具权限规则表名称：allow。
+func (msgs Messages) CfgBehaviorAllow() string {
+	return Catalog.Format(msgs.locale, "cfgBehaviorAllow", nil)
+}
+
+// CfgBehaviorAsk says "询问"
+// in the language the app shows.
+//
+// 工具权限规则表名称：ask。
+func CfgBehaviorAsk() string { return In(i18n.Locale()).CfgBehaviorAsk() }
+
+// CfgBehaviorAsk says "询问"
+// in the language of msgs.
+//
+// 工具权限规则表名称：ask。
+func (msgs Messages) CfgBehaviorAsk() string {
+	return Catalog.Format(msgs.locale, "cfgBehaviorAsk", nil)
+}
+
+// CfgBehaviorDeny says "拒绝"
+// in the language the app shows.
+//
+// 工具权限规则表名称：deny。
+func CfgBehaviorDeny() string { return In(i18n.Locale()).CfgBehaviorDeny() }
+
+// CfgBehaviorDeny says "拒绝"
+// in the language of msgs.
+//
+// 工具权限规则表名称：deny。
+func (msgs Messages) CfgBehaviorDeny() string {
+	return Catalog.Format(msgs.locale, "cfgBehaviorDeny", nil)
+}
+
+// CfgPermBulkAdd says "添加到「{behavior}」（{count} 条）：{rules}"
+// in the language the app shows.
+//
+// 一键开启或关闭一组工具的确认弹窗中，列出会添加的规则。
+func CfgPermBulkAdd(count int, behavior string, rules string) string {
+	return In(i18n.Locale()).CfgPermBulkAdd(count, behavior, rules)
+}
+
+// CfgPermBulkAdd says "添加到「{behavior}」（{count} 条）：{rules}"
+// in the language of msgs.
+//
+// 一键开启或关闭一组工具的确认弹窗中，列出会添加的规则。
+func (msgs Messages) CfgPermBulkAdd(count int, behavior string, rules string) string {
+	return Catalog.Format(msgs.locale, "cfgPermBulkAdd", map[string]any{"count": count, "behavior": behavior, "rules": rules})
+}
+
+// CfgPermBulkRemove says "从「{behavior}」移除（{count} 条）：{rules}"
+// in the language the app shows.
+//
+// 一键开启或关闭一组工具的确认弹窗中，列出会移除的规则。
+func CfgPermBulkRemove(count int, behavior string, rules string) string {
+	return In(i18n.Locale()).CfgPermBulkRemove(count, behavior, rules)
+}
+
+// CfgPermBulkRemove says "从「{behavior}」移除（{count} 条）：{rules}"
+// in the language of msgs.
+//
+// 一键开启或关闭一组工具的确认弹窗中，列出会移除的规则。
+func (msgs Messages) CfgPermBulkRemove(count int, behavior string, rules string) string {
+	return Catalog.Format(msgs.locale, "cfgPermBulkRemove", map[string]any{"count": count, "behavior": behavior, "rules": rules})
+}
+
+// CfgPermNoToolsWarning says "关闭后，{tool} 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
+// in the language the app shows.
+//
+// 一键关闭全部内置工具时的后果提示。
+func CfgPermNoToolsWarning(tool string) string { return In(i18n.Locale()).CfgPermNoToolsWarning(tool) }
+
+// CfgPermNoToolsWarning says "关闭后，{tool} 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
+// in the language of msgs.
+//
+// 一键关闭全部内置工具时的后果提示。
+func (msgs Messages) CfgPermNoToolsWarning(tool string) string {
+	return Catalog.Format(msgs.locale, "cfgPermNoToolsWarning", map[string]any{"tool": tool})
+}
+
+// CliNotInstalled says "未安装"
+// in the language the app shows.
+//
+// 更新前 CLI 尚未安装时的占位版本。
+func CliNotInstalled() string { return In(i18n.Locale()).CliNotInstalled() }
+
+// CliNotInstalled says "未安装"
+// in the language of msgs.
+//
+// 更新前 CLI 尚未安装时的占位版本。
+func (msgs Messages) CliNotInstalled() string {
+	return Catalog.Format(msgs.locale, "cliNotInstalled", nil)
+}
+
+// CliInstalled says "已安装 {version}"
+// in the language the app shows.
+//
+// CLI 安装成功后的结果说明。
+func CliInstalled(version string) string { return In(i18n.Locale()).CliInstalled(version) }
+
+// CliInstalled says "已安装 {version}"
+// in the language of msgs.
+//
+// CLI 安装成功后的结果说明。
+func (msgs Messages) CliInstalled(version string) string {
+	return Catalog.Format(msgs.locale, "cliInstalled", map[string]any{"version": version})
+}
+
+// CliInstallError says "{cli} 安装失败"
+// in the language the app shows.
+//
+// CLI 安装失败且无输出时的兜底原因。
+func CliInstallError(cli string) string { return In(i18n.Locale()).CliInstallError(cli) }
+
+// CliInstallError says "{cli} 安装失败"
+// in the language of msgs.
+//
+// CLI 安装失败且无输出时的兜底原因。
+func (msgs Messages) CliInstallError(cli string) string {
+	return Catalog.Format(msgs.locale, "cliInstallError", map[string]any{"cli": cli})
+}
+
+// CliInstallFailed says "安装失败：{reason}"
+// in the language the app shows.
+//
+// CLI 安装失败后的结果说明。
+func CliInstallFailed(reason string) string { return In(i18n.Locale()).CliInstallFailed(reason) }
+
+// CliInstallFailed says "安装失败：{reason}"
+// in the language of msgs.
+//
+// CLI 安装失败后的结果说明。
+func (msgs Messages) CliInstallFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "cliInstallFailed", map[string]any{"reason": reason})
+}
+
+// CliUpdated says "已从 {before} 更新到 {version}"
+// in the language the app shows.
+//
+// CLI 更新成功且版本发生变化时的结果说明。
+func CliUpdated(before string, version string) string {
+	return In(i18n.Locale()).CliUpdated(before, version)
+}
+
+// CliUpdated says "已从 {before} 更新到 {version}"
+// in the language of msgs.
+//
+// CLI 更新成功且版本发生变化时的结果说明。
+func (msgs Messages) CliUpdated(before string, version string) string {
+	return Catalog.Format(msgs.locale, "cliUpdated", map[string]any{"before": before, "version": version})
+}
+
+// CliUpToDate says "已是最新"
+// in the language the app shows.
+//
+// CLI 更新成功且已是最新版本时的结果说明。
+func CliUpToDate() string { return In(i18n.Locale()).CliUpToDate() }
+
+// CliUpToDate says "已是最新"
+// in the language of msgs.
+//
+// CLI 更新成功且已是最新版本时的结果说明。
+func (msgs Messages) CliUpToDate() string {
+	return Catalog.Format(msgs.locale, "cliUpToDate", nil)
+}
+
+// CliUpdateError says "{command} update 执行失败"
+// in the language the app shows.
+//
+// CLI 更新失败且无输出时的兜底原因。
+func CliUpdateError(command string) string { return In(i18n.Locale()).CliUpdateError(command) }
+
+// CliUpdateError says "{command} update 执行失败"
+// in the language of msgs.
+//
+// CLI 更新失败且无输出时的兜底原因。
+func (msgs Messages) CliUpdateError(command string) string {
+	return Catalog.Format(msgs.locale, "cliUpdateError", map[string]any{"command": command})
+}
+
+// CliUpdateFailed says "更新失败：{reason}"
+// in the language the app shows.
+//
+// CLI 更新失败后的结果说明。
+func CliUpdateFailed(reason string) string { return In(i18n.Locale()).CliUpdateFailed(reason) }
+
+// CliUpdateFailed says "更新失败：{reason}"
+// in the language of msgs.
+//
+// CLI 更新失败后的结果说明。
+func (msgs Messages) CliUpdateFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "cliUpdateFailed", map[string]any{"reason": reason})
+}

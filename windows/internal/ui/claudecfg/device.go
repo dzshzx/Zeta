@@ -430,8 +430,23 @@ func (p *Page) runSection(c *ui.Context) {
 // compactRows 是自动压缩的开关和压缩时机。
 func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 	on := dev.AutoCompact()
-	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, false) {
-		p.saveDevice(dev.SetAutoCompact(on))
+	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.compactWorking) {
+		nextOn := on
+		p.compactWorking = true
+		p.async(func(ctx context.Context) func() {
+			_, err := cfg.SetLocal(ctx, p.opts.Core, dev, p.opts.Cwd, true, cfg.LocalPatch{AutoCompact: &nextOn})
+			return func() {
+				p.compactWorking = false
+				if err != nil {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+					return
+				}
+				if p.defaults != nil {
+					v := nextOn
+					p.defaults.AutoCompactEnabled = &v
+				}
+			}
+		})
 	}
 	percent := dev.CompactPercent()
 	points := append([]int{0}, cfg.CompactPercents...)
@@ -443,7 +458,7 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 		labels = append(labels, compactPercentLabel(pt))
 	}
 	item(l, locales.ClaudecfgCompactAt(), "", func() {
-		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on, func(i int) {
+		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !dev.AutoCompact() || p.compactWorking, func(i int) {
 			p.saveDevice(dev.SetCompactPercent(points[i]))
 		})
 	})
@@ -527,12 +542,20 @@ func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort})
 }
 
+// effortFooter 是默认思考强度页的底部说明：工具有终端斜杠命令（如 /effort）时说明与它共用配置，没有时省去该半句。
+func effortFooter(h sessionproto.HarnessInfo) string {
+	if h.EffortCommand != "" {
+		return locales.ClaudecfgEffortFooterWithCommand(h.EffortCommand)
+	}
+	return locales.ClaudecfgEffortFooter()
+}
+
 // effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：每个模型一行，可选的是描述里的几档（effort_levels），
 // 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel。
 func (p *Page) effortPage(c *ui.Context) {
 	pageTitle(c, locales.ClaudecfgDefaultEffort(), p.back, nil)
 	body(c, "effort", func() {
-		widget.Group(c, "", locales.ClaudecfgEffortFooter(), func(l *widget.List) {
+		widget.Group(c, "", effortFooter(p.harness()), func(l *widget.List) {
 			if p.defaults == nil {
 				emptyRow(l, locales.ClaudecfgNotRead(p.harness().Names.Title), p.defaultsErr)
 				return

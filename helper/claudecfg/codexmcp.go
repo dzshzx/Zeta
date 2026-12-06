@@ -143,9 +143,12 @@ func (s *Store) codexMcpStatus(ctx context.Context, cwd string) (McpStatus, erro
 		for _, e := range entries {
 			st.Servers[McpStatusKey(e.scope, e.name)] = codexEntryFallbackState(e)
 		}
+		applyShadowedMcpStates(entries, s.lang, &st)
 		return st, nil
 	}
-	return parseCodexMcpList(text, entries), nil
+	st = parseCodexMcpList(text, entries)
+	applyShadowedMcpStates(entries, s.lang, &st)
+	return st, nil
 }
 
 func codexEntryFallbackState(e mcpEntry) McpState {

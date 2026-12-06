@@ -10,7 +10,7 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -175,25 +175,17 @@ class ModelMenuShots : ShotTest() {
     fun agyOrchestratorSettings() {
         val models =
             listOf(
-                HubModelChoice(
+                HubOrchestratorModel(
                     value = "gemini-4-neon",
                     label = "Gemini 4 Neon",
                     id = "gemini-4-neon",
                     effortLevels = listOf("low", "medium", "high", "xhigh"),
                 ),
-                HubModelChoice(
+                HubOrchestratorModel(
                     value = "gemini-4-carbon",
                     label = "Gemini 4 Carbon",
                     id = "gemini-4-carbon",
                     effortLevels = listOf("low", "medium", "high"),
-                ),
-                HubModelChoice(
-                    value = "gemini-pro-orchestrator-neon",
-                    label = "Orchestrator (Neon)",
-                    id = "gemini-pro-orchestrator-neon",
-                    effortLevels = emptyList(),
-                    orchestrator = true,
-                    preset = "Neon",
                 ),
             )
         val draft =

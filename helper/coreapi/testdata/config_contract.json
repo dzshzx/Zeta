@@ -1,0 +1,202 @@
+{
+  "defaults": {
+    "model": "claude-opus-4-6",
+    "permissionMode": "default",
+    "efforts": [
+      {
+        "model": "claude-opus-4-6",
+        "level": "high"
+      }
+    ],
+    "effort": "medium",
+    "compactWindow": 400000,
+    "autoCompactEnabled": true
+  },
+  "permissions": {
+    "version": "0123456789abcdef",
+    "rules": [
+      {
+        "behavior": "allow",
+        "rule": "Bash(git status)",
+        "malformed": false
+      }
+    ],
+    "builtin": [
+      {
+        "name": "Bash",
+        "label": "Run commands",
+        "example": "Bash(npm run test:*)",
+        "rule": "Bash",
+        "own": "allow",
+        "more": false,
+        "state": {
+          "behavior": "allow",
+          "inherited": false,
+          "specific": []
+        }
+      }
+    ],
+    "builtinBulk": {
+      "enable": {
+        "add": [
+          {
+            "behavior": "allow",
+            "rule": "Read"
+          }
+        ],
+        "remove": [],
+        "summary": "Add to Allow (1 rule): Read"
+      },
+      "disable": {
+        "add": [
+          {
+            "behavior": "deny",
+            "rule": "Bash"
+          }
+        ],
+        "remove": [
+          {
+            "behavior": "allow",
+            "rule": "Bash"
+          }
+        ],
+        "summary": "Add to Deny (1 rule): Bash"
+      }
+    },
+    "servers": [
+      {
+        "name": "github",
+        "rule": "mcp__github",
+        "scope": "user",
+        "oauth": false,
+        "state": {
+          "behavior": "",
+          "inherited": false,
+          "specific": []
+        },
+        "bulk": {
+          "enable": {
+            "add": [
+              {
+                "behavior": "allow",
+                "rule": "mcp__github"
+              }
+            ],
+            "remove": [],
+            "summary": "Add to Allow (1 rule): mcp__github"
+          },
+          "disable": {
+            "add": [
+              {
+                "behavior": "deny",
+                "rule": "mcp__github"
+              }
+            ],
+            "remove": [],
+            "summary": "Add to Deny (1 rule): mcp__github"
+          }
+        }
+      }
+    ],
+    "serverTools": [],
+    "focus": null
+  },
+  "mcpServer": {
+    "name": "dup",
+    "scope": "user",
+    "type": "http",
+    "url": "https://example.com/mcp",
+    "command": "",
+    "args": [],
+    "envKeys": [],
+    "headerKeys": [],
+    "bearer": true,
+    "authHeader": true,
+    "oauth": false,
+    "shadowedBy": "local",
+    "state": {
+      "state": "shadowed",
+      "issue": "已被本地配置中的同名服务器覆盖"
+    }
+  },
+  "mcpStatus": {
+    "servers": {
+      "user/dup": {
+        "state": "shadowed",
+        "issue": "已被本地配置中的同名服务器覆盖"
+      }
+    },
+    "connectors": [
+      {
+        "name": "claude.ai Gmail",
+        "label": "Gmail",
+        "state": {
+          "state": "connected",
+          "issue": ""
+        }
+      }
+    ]
+  },
+  "agySettings": {
+    "toolPermission": "request-review",
+    "enableTerminalSandbox": true,
+    "allowNonWorkspaceAccess": false,
+    "artifactReviewPolicy": "agent-decides",
+    "useG1Credits": true,
+    "queuedMessages": "queue",
+    "orchestrator": {
+      "planner": "Gemini 3 Pro (High)",
+      "executor": "Gemini 3 Flash",
+      "plannerModel": "gemini-3-pro",
+      "plannerEffort": "high",
+      "executorModel": "gemini-3-flash"
+    },
+    "sandboxProxy": {
+      "http": "http://127.0.0.1:7890",
+      "https": "",
+      "noProxy": "localhost",
+      "username": "alice",
+      "hasPassword": true
+    },
+    "trustedWorkspaces": [],
+    "customModelsConfig": "/tmp/models.json",
+    "gcp": {
+      "project": "p1",
+      "location": "us-central1"
+    }
+  },
+  "agySettingsDraft": {
+    "enableTerminalSandbox": true,
+    "allowNonWorkspaceAccess": false,
+    "artifactReviewPolicy": "agent-decides",
+    "useG1Credits": true,
+    "queuedMessages": "queue",
+    "orchestrator": {
+      "plannerModel": "gemini-3-pro",
+      "plannerEffort": "high",
+      "executorModel": "gemini-3-flash",
+      "executorEffort": ""
+    },
+    "sandboxProxy": {
+      "http": "http://127.0.0.1:7890",
+      "https": "",
+      "noProxy": "localhost",
+      "username": "alice"
+    },
+    "trustedWorkspaces": [
+      "/workspace"
+    ],
+    "customModelsConfig": "/tmp/models.json",
+    "gcp": {
+      "project": "p1",
+      "location": "us-central1"
+    }
+  },
+  "cliUpdate": {
+    "ok": true,
+    "before": "1.0.0",
+    "version": "1.1.0",
+    "output": "updated",
+    "note": "已从 1.0.0 更新到 1.1.0"
+  }
+}

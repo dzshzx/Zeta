@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,21 +20,23 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Antigravity 高级设置类型化补丁的序列化与中枢桥接单元测试。 */
+/** Antigravity 高级设置完整结构化草稿的序列化与 `"core"` 透传单元测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class AgySettingsPatchTest {
     @Test
-    fun trustedWorkspacesNullIsOmittedAndEmptyListSerializesAsEmptyArray() {
-        val omitted = AgySettingsPatch(enableTerminalSandbox = true).toJsonObject()
-        assertFalse("trustedWorkspaces" in omitted)
-        assertEquals(JsonPrimitive(true), omitted["enableTerminalSandbox"])
-
-        val cleared = AgySettingsPatch(trustedWorkspaces = emptyList()).toJsonObject()
-        assertTrue("trustedWorkspaces" in cleared)
+    fun saveDraftSerializesStructuredFieldsAndNormalizesWorkspaces() {
+        val cleared =
+            AgySettingsSaveDraft(
+                    enableTerminalSandbox = true,
+                    trustedWorkspaces = emptyList(),
+                )
+                .toJsonObject()
+        assertFalse("toolPermission" in cleared)
+        assertEquals(JsonPrimitive(true), cleared["enableTerminalSandbox"])
         assertEquals(JsonArray(emptyList()), cleared["trustedWorkspaces"])
 
-        val populated = AgySettingsPatch(trustedWorkspaces = listOf("/a", "/b")).toJsonObject()
+        val populated = AgySettingsSaveDraft(trustedWorkspaces = listOf("/a", "/b")).toJsonObject()
         assertEquals(
             listOf("/a", "/b"),
             populated["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
@@ -41,16 +44,16 @@ class AgySettingsPatchTest {
     }
 
     @Test
-    fun sandboxProxyOmitsBlankPasswordAndOnlyEmitsClearPasswordWhenTrue() {
+    fun sandboxProxyOmitsNullPasswordAndPreservesClearFlag() {
         val regular =
-            AgySettingsPatch(
+            AgySettingsSaveDraft(
                     sandboxProxy =
-                        AgySandboxProxyPatch(
+                        AgySandboxProxyDraft(
                             http = "http://127.0.0.1:7890",
                             https = "",
                             noProxy = "localhost",
                             username = "alice",
-                            password = "",
+                            password = null,
                             clearPassword = false,
                         ),
                 )
@@ -61,44 +64,45 @@ class AgySettingsPatchTest {
         assertEquals("localhost", proxy["noProxy"]?.jsonPrimitive?.content)
         assertEquals("alice", proxy["username"]?.jsonPrimitive?.content)
         assertNull(proxy["password"])
-        assertNull(proxy["clearPassword"])
+        assertEquals(JsonPrimitive(false), proxy["clearPassword"])
 
         val withPassword =
-            AgySettingsPatch(sandboxProxy = AgySandboxProxyPatch(password = "secret"))
+            AgySettingsSaveDraft(sandboxProxy = AgySandboxProxyDraft(password = "secret"))
                 .toJsonObject()
         assertEquals(
             "secret",
             withPassword["sandboxProxy"]!!.jsonObject["password"]?.jsonPrimitive?.content,
         )
-        assertNull(withPassword["sandboxProxy"]!!.jsonObject["clearPassword"])
+        assertEquals(
+            JsonPrimitive(false),
+            withPassword["sandboxProxy"]!!.jsonObject["clearPassword"],
+        )
 
         val cleared =
-            AgySettingsPatch(sandboxProxy = AgySandboxProxyPatch(clearPassword = true))
+            AgySettingsSaveDraft(sandboxProxy = AgySandboxProxyDraft(clearPassword = true))
                 .toJsonObject()
-        assertEquals(
-            setOf("clearPassword"),
-            cleared["sandboxProxy"]!!.jsonObject.keys,
-        )
+        assertNull(cleared["sandboxProxy"]!!.jsonObject["password"])
         assertEquals(JsonPrimitive(true), cleared["sandboxProxy"]!!.jsonObject["clearPassword"])
     }
 
     @Test
-    fun orchestratorPatchPairsModelAndEffortAndPreservesEmptyModelClear() {
-        val plannerWithEffort =
-            AgySettingsPatch(
-                    orchestrator = AgyOrchestratorPatch.planner("gemini-4-neon", "high"),
+    fun orchestratorDraftSerializesModelAndEffortDirectly() {
+        val payload =
+            AgySettingsSaveDraft(
+                    orchestrator =
+                        AgyOrchestratorDraft(
+                            plannerModel = "gemini-4-neon",
+                            plannerEffort = "high",
+                            executorModel = "",
+                            executorEffort = "",
+                        ),
                 )
                 .toJsonObject()
-        val orch = plannerWithEffort["orchestrator"]!!.jsonObject
+        val orch = payload["orchestrator"]!!.jsonObject
         assertEquals("gemini-4-neon", orch["plannerModel"]?.jsonPrimitive?.content)
         assertEquals("high", orch["plannerEffort"]?.jsonPrimitive?.content)
-        assertFalse("executorModel" in orch)
-
-        val executorClear =
-            AgySettingsPatch(orchestrator = AgyOrchestratorPatch.executor("")).toJsonObject()
-        val execOrch = executorClear["orchestrator"]!!.jsonObject
-        assertEquals("", execOrch["executorModel"]?.jsonPrimitive?.content)
-        assertFalse("executorEffort" in execOrch)
+        assertEquals("", orch["executorModel"]?.jsonPrimitive?.content)
+        assertEquals("", orch["executorEffort"]?.jsonPrimitive?.content)
     }
 
     @Test
@@ -134,7 +138,7 @@ class AgySettingsPatchTest {
     }
 
     @Test
-    fun hubExtensionsCallTypedClaudecfgAgyRoutes() {
+    fun hubExtensionsForwardConfigAgySettingsOverCore() {
         val app =
             androidx.test.core.app.ApplicationProvider.getApplicationContext<
                 android.app.Application,
@@ -143,9 +147,9 @@ class AgySettingsPatchTest {
         val core = FakeCore().install(hub)
         core.respond = { call ->
             when (call.method) {
-                "claudecfg.agy.read" ->
+                "config.agy.settings.read" ->
                     """{"enableTerminalSandbox":false,"trustedWorkspaces":["/w"]}"""
-                "claudecfg.agy.update" ->
+                "config.agy.settings.update" ->
                     """{"enableTerminalSandbox":true,"trustedWorkspaces":["/w"]}"""
                 else -> core.defaultReply(call)
             }
@@ -156,19 +160,26 @@ class AgySettingsPatchTest {
         assertEquals(listOf("/w"), initial.trustedWorkspaces)
 
         val updated =
-            hub.updateAgySettings(
+            hub.saveAgySettings(
                 Backends.LOCAL,
-                AgySettingsPatch(enableTerminalSandbox = true),
+                AgySettingsSaveDraft(
+                    enableTerminalSandbox = true,
+                    trustedWorkspaces = listOf("/w"),
+                ),
             )
         assertTrue(updated.enableTerminalSandbox)
 
         val calls = core.calls.toList()
-        assertEquals("claudecfg.agy.read", calls[0].method)
-        assertEquals(Backends.LOCAL, calls[0].str("backend"))
-        assertEquals("claudecfg.agy.update", calls[1].method)
-        assertEquals(Backends.LOCAL, calls[1].str("backend"))
-        val sentPatch = calls[1].params["patch"] as JsonObject
-        assertEquals(JsonPrimitive(true), sentPatch["enableTerminalSandbox"])
-        assertFalse("trustedWorkspaces" in sentPatch)
+        assertEquals("config.agy.settings.read", calls[0].method)
+        assertEquals(Harnesses.AGY, calls[0].str("harness"))
+        assertEquals("config.agy.settings.update", calls[1].method)
+        assertEquals(Harnesses.AGY, calls[1].str("harness"))
+        val sentDraft = calls[1].params["draft"] as JsonObject
+        assertEquals(JsonPrimitive(true), sentDraft["enableTerminalSandbox"])
+        assertEquals(
+            listOf("/w"),
+            sentDraft["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
+        assertFalse("toolPermission" in sentDraft)
     }
 }

@@ -74,15 +74,22 @@ func (p *Page) OpenPermissions(cwd string) {
 }
 
 // permView 是权限页怎么算：按打开时指定的工作目录列 MCP 服务器；在单个服务器页上时另算它的工具。
+// 已读到权限快照版本时带上 ExpectedVersion，供写回时做并发版本校验。
 func (p *Page) permView() coreapi.PermissionView {
+	v := coreapi.PermissionView{Cwd: p.perm.cwd}
+	if p.perm.data != nil && p.perm.data.Version != "" {
+		v.ExpectedVersion = p.perm.data.Version
+	}
 	if p.top() != viewPermServer || p.perm.tools == nil {
-		return coreapi.PermissionView{Cwd: p.perm.cwd}
+		return v
 	}
 	names := make([]string, 0, len(p.perm.tools))
 	for _, t := range p.perm.tools {
 		names = append(names, t.Name)
 	}
-	return coreapi.PermissionView{Cwd: p.perm.cwd, Server: p.perm.server.Name, Tools: names}
+	v.Server = p.perm.server.Name
+	v.Tools = names
+	return v
 }
 
 func (p *Page) reloadPermissions() {
@@ -281,30 +288,6 @@ func bulkLabel(g coreapi.PermissionGroup, enable bool) string {
 	return locales.ClaudecfgPermDisableAllServer(g.Server)
 }
 
-// bulkMessage 是确认框里的说明：按表列出会加、会删的规则；关掉全部内置工具时另外说清后果。
-func bulkMessage(change coreapi.BulkChange, warnNoTools bool) string {
-	var b strings.Builder
-	list := func(line func(count int, behavior, rules string) string, rules []coreapi.Rule) {
-		for _, be := range behaviors {
-			var texts []string
-			for _, r := range rules {
-				if r.Behavior == be {
-					texts = append(texts, r.Text)
-				}
-			}
-			if len(texts) > 0 {
-				b.WriteString(line(len(texts), behaviorLabel(be), strings.Join(texts, locales.ClaudecfgListSeparator())) + "\n")
-			}
-		}
-	}
-	list(locales.ClaudecfgPermBulkAdd, change.Add)
-	list(locales.ClaudecfgPermBulkRemove, change.Remove)
-	if warnNoTools {
-		b.WriteString("\n" + locales.ClaudecfgPermNoToolsWarning())
-	}
-	return strings.TrimRight(b.String(), "\n")
-}
-
 func (p *Page) serversSection(c *ui.Context) {
 	d := p.perm.data
 	widget.Group(c, locales.ClaudecfgMcpServers(), "", func(l *widget.List) {
@@ -441,12 +424,11 @@ func (p *Page) bulkDialog(c *ui.Context) {
 	if !r.enable {
 		verb = locales.ClaudecfgPermDisableAll()
 	}
-	warn := !r.enable && r.group.Server == ""
 	style := widget.Recommend
 	if !r.enable {
 		style = widget.Destructive
 	}
-	if alert(c, &r.open, locales.ClaudecfgConfirmQuestion(bulkLabel(r.group, r.enable)), bulkMessage(r.change, warn), style,
+	if alert(c, &r.open, locales.ClaudecfgConfirmQuestion(bulkLabel(r.group, r.enable)), r.change.Summary, style,
 		locales.CommonCancel(), verb) == 1 {
 		g, enable := r.group, r.enable
 		p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
