@@ -3,16 +3,16 @@ package com.dzshzx.zeta.shots
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextReplacement
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.hub.FakeDeviceBridge
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
-import com.dzshzx.zeta.core.hub.RemoteCwdCheck
+import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
 import com.dzshzx.zeta.core.hub.RemoteDirEntry
-import com.dzshzx.zeta.core.hub.RemoteDirListing
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
+import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
+import com.dzshzx.zeta.core.hub.RemoteDirPickerStatus
 import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
-import com.dzshzx.zeta.core.hub.RemoteDirShortcuts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import org.junit.Test
@@ -72,20 +72,42 @@ class RemoteDirPickerShots : ShotTest() {
         return hub
     }
 
+    private fun openSnap(path: String, parent: String) =
+        RemoteDirPickerSnapshot(
+            pickerId = "dp-1",
+            stateSeq = 1L,
+            path = path,
+            parent = parent,
+            input = path,
+            status = RemoteDirPickerStatus.Ready,
+            loading = true,
+            shortcuts = shortcuts,
+            canConfirm = false,
+        )
+
     private fun normalBridge() =
         object : FakeDeviceBridge() {
-            override fun dirShortcuts(id: String) =
-                Result.success(
-                    RemoteDirShortcuts(host.defaultCwd, host.home, shortcuts),
-                )
+            override fun openDirPicker(id: String, mode: RemoteDirPickerMode, current: String) =
+                Result.success(openSnap("/home/ubuntu/workspace", "/home/ubuntu"))
 
-            override fun listDirs(id: String, path: String) =
+            override fun goDirPicker(
+                pickerId: String,
+                action: String,
+                path: String,
+                name: String,
+                input: String?,
+            ) =
                 Result.success(
-                    RemoteDirListing(
-                        path = path,
+                    RemoteDirPickerSnapshot(
+                        pickerId = pickerId,
+                        stateSeq = 2L,
+                        path = path.ifEmpty { "/home/ubuntu/workspace" },
                         parent = "/home/ubuntu",
+                        input = path.ifEmpty { "/home/ubuntu/workspace" },
+                        status = RemoteDirPickerStatus.Ready,
                         entries = workspaceEntries,
                         shortcuts = shortcuts,
+                        canConfirm = true,
                     ),
                 )
         }
@@ -132,17 +154,28 @@ class RemoteDirPickerShots : ShotTest() {
     fun problem() {
         val bridge =
             object : FakeDeviceBridge() {
-                override fun dirShortcuts(id: String) =
-                    Result.success(RemoteDirShortcuts(host.defaultCwd, host.home, shortcuts))
+                override fun openDirPicker(id: String, mode: RemoteDirPickerMode, current: String) =
+                    Result.success(openSnap("/srv/projects/stocktake", "/srv/projects"))
 
-                override fun listDirs(id: String, path: String) =
+                override fun goDirPicker(
+                    pickerId: String,
+                    action: String,
+                    path: String,
+                    name: String,
+                    input: String?,
+                ) =
                     Result.success(
-                        RemoteDirListing(
-                            path = path,
+                        RemoteDirPickerSnapshot(
+                            pickerId = pickerId,
+                            stateSeq = 2L,
+                            path = "/srv/projects/stocktake",
                             parent = "/srv/projects",
+                            input = "/srv/projects/stocktake",
+                            status = RemoteDirPickerStatus.Problem,
                             problemKind = "denied",
                             problem = "无权限访问「工作站」上的 /srv/projects/stocktake",
                             shortcuts = shortcuts,
+                            canConfirm = false,
                         ),
                     )
             }
@@ -163,23 +196,50 @@ class RemoteDirPickerShots : ShotTest() {
     @Test
     fun unreachable() {
         val reason = "「工作站」无响应（超时）"
+        val targetPath = "/home/ubuntu/workspace/Zeta"
         val bridge =
             object : FakeDeviceBridge() {
-                override fun dirShortcuts(id: String) =
-                    Result.success(RemoteDirShortcuts(host.defaultCwd, host.home, shortcuts))
+                override fun openDirPicker(id: String, mode: RemoteDirPickerMode, current: String) =
+                    Result.success(openSnap(targetPath, "/home/ubuntu/workspace"))
 
-                override fun listDirs(id: String, path: String) =
+                override fun goDirPicker(
+                    pickerId: String,
+                    action: String,
+                    path: String,
+                    name: String,
+                    input: String?,
+                ) =
                     Result.success(
-                        RemoteDirListing(
-                            path = path,
+                        RemoteDirPickerSnapshot(
+                            pickerId = pickerId,
+                            stateSeq = 2L,
+                            path = targetPath,
                             parent = "/home/ubuntu/workspace",
+                            input = targetPath,
+                            status = RemoteDirPickerStatus.Unreachable,
                             unreachable = reason,
                             shortcuts = shortcuts,
+                            canConfirm = true,
                         ),
                     )
 
-                override fun checkDeviceCwd(id: String, path: String) =
-                    Result.success(RemoteCwdCheck(path = path, unchecked = reason))
+                override fun confirmDirPicker(pickerId: String, input: String?) =
+                    Result.success(
+                        RemoteDirPickerSnapshot(
+                            pickerId = pickerId,
+                            stateSeq = 3L,
+                            path = targetPath,
+                            parent = "/home/ubuntu/workspace",
+                            input = targetPath,
+                            status = RemoteDirPickerStatus.Unreachable,
+                            unreachable = reason,
+                            shortcuts = shortcuts,
+                            canConfirm = true,
+                            confirmOutcome = RemoteDirConfirmOutcome.AskSave,
+                            confirmPath = targetPath,
+                            uncheckedReason = reason,
+                        ),
+                    )
             }
         val hub = hubWith(bridge)
         shoot(
@@ -190,7 +250,7 @@ class RemoteDirPickerShots : ShotTest() {
                 hub = hub,
                 backend = host.id,
                 mode = RemoteDirPickerMode.DefaultCwd,
-                initialPath = "/home/ubuntu/workspace/Zeta",
+                initialPath = targetPath,
                 onSelected = {},
                 onBack = {},
             )

@@ -21,8 +21,8 @@ import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.hub.RemoteCwdCheck
-import com.dzshzx.zeta.core.hub.RemoteDirListing
-import com.dzshzx.zeta.core.hub.RemoteDirShortcuts
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
+import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
 import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
@@ -558,20 +558,35 @@ internal constructor(
     fun checkRemoteHost(id: String): DeviceCheckResult =
         deviceBridge?.checkDevice(id) ?: DeviceCheckResult.Failed(unavailableReason(id))
 
-    /** 列出远程主机 [id] 上 [path] 下的文件夹（`device.listdir`）。阻塞，别在主线程上调用。 */
-    fun listRemoteDirs(id: String, path: String): Result<RemoteDirListing> =
-        deviceBridge?.listDirs(id, path)
+    /** 打开远程主机 [id] 的目录选择器会话（`dirpicker.open`，纯本地即时返回）。别在主线程上调用。 */
+    fun openDirPicker(
+        id: String,
+        mode: RemoteDirPickerMode,
+        current: String = "",
+    ): Result<RemoteDirPickerSnapshot> =
+        deviceBridge?.openDirPicker(id, mode, current)
             ?: Result.failure(IllegalStateException(unavailableReason(id)))
 
-    /** 读取远程主机 [id] 的目录快捷入口（`device.dirshortcuts`，不连设备）。在后台线程调用。 */
-    fun remoteDirShortcuts(id: String): Result<RemoteDirShortcuts> =
-        deviceBridge?.dirShortcuts(id)
-            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+    /** 驱动目录选择器会话前往路径/进子目录/回上级/刷新（`dirpicker.go`）。阻塞，别在主线程上调用。 */
+    fun goDirPicker(
+        pickerId: String,
+        action: String = "",
+        path: String = "",
+        name: String = "",
+        input: String? = null,
+    ): Result<RemoteDirPickerSnapshot> =
+        deviceBridge?.goDirPicker(pickerId, action, path, name, input)
+            ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
 
-    /** 只读核对远程主机 [id] 上的 [path] 能否进入（`device.checkdir`，不修改默认工作目录）。阻塞，别在主线程上调用。 */
-    fun checkRemoteDir(id: String, path: String): Result<RemoteCwdCheck> =
-        deviceBridge?.checkDir(id, path)
-            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+    /** 核对并确认当前选定目录（`dirpicker.confirm`）。阻塞，别在主线程上调用。 */
+    fun confirmDirPicker(pickerId: String, input: String? = null): Result<RemoteDirPickerSnapshot> =
+        deviceBridge?.confirmDirPicker(pickerId, input)
+            ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
+
+    /** 关闭目录选择器会话并取消在途请求（`dirpicker.close`）。 */
+    fun closeDirPicker(pickerId: String) {
+        deviceBridge?.closeDirPicker(pickerId)
+    }
 
     /** 核对并保存远程主机 [id] 的默认工作目录（`device.checkcwd`）。阻塞，别在主线程上调用。 */
     fun checkRemoteCwd(id: String, path: String): Result<RemoteCwdCheck> =

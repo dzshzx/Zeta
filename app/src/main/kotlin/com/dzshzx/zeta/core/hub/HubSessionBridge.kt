@@ -449,48 +449,85 @@ class HubSessionBridge(
         return HubDevicesDecoder.decodeDeviceCheck(reply)
     }
 
-    override fun listDirs(id: String, path: String): Result<RemoteDirListing> = runCatching {
+    override fun openDirPicker(
+        id: String,
+        mode: RemoteDirPickerMode,
+        current: String,
+    ): Result<RemoteDirPickerSnapshot> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
         val reply =
             client
                 .call(
-                    "device.listdir",
+                    "dirpicker.open",
+                    buildJsonObject {
+                        put("id", id)
+                        put("mode", mode.key)
+                        if (current.isNotEmpty()) put("current", current)
+                    },
+                )
+                .jsonObject
+        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
+    }
+
+    override fun goDirPicker(
+        pickerId: String,
+        action: String,
+        path: String,
+        name: String,
+        input: String?,
+    ): Result<RemoteDirPickerSnapshot> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply =
+            client
+                .call(
+                    "dirpicker.go",
+                    buildJsonObject {
+                        put("picker_id", pickerId)
+                        if (action.isNotEmpty()) put("action", action)
+                        if (path.isNotEmpty()) put("path", path)
+                        if (name.isNotEmpty()) put("name", name)
+                        if (input != null) put("input", input)
+                    },
+                )
+                .jsonObject
+        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
+    }
+
+    override fun confirmDirPicker(
+        pickerId: String,
+        input: String?,
+    ): Result<RemoteDirPickerSnapshot> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply =
+            client
+                .call(
+                    "dirpicker.confirm",
+                    buildJsonObject {
+                        put("picker_id", pickerId)
+                        if (input != null) put("input", input)
+                    },
+                )
+                .jsonObject
+        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
+    }
+
+    override fun closeDirPicker(pickerId: String) =
+        submitRpc("dirpicker.close", buildJsonObject { put("picker_id", pickerId) })
+
+    override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply =
+            client
+                .call(
+                    "device.checkcwd",
                     buildJsonObject {
                         put("id", id)
                         put("path", path)
                     },
                 )
                 .jsonObject
-        HubDevicesDecoder.decodeDirList(reply)
+        HubDevicesDecoder.decodeCwdCheck(reply)
     }
-
-    override fun dirShortcuts(id: String): Result<RemoteDirShortcuts> = runCatching {
-        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
-        val reply = client.call("device.dirshortcuts", buildJsonObject { put("id", id) }).jsonObject
-        HubDevicesDecoder.decodeDirShortcuts(reply)
-    }
-
-    override fun checkDir(id: String, path: String): Result<RemoteCwdCheck> =
-        callCwdCheck("device.checkdir", id, path)
-
-    override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> =
-        callCwdCheck("device.checkcwd", id, path)
-
-    private fun callCwdCheck(method: String, id: String, path: String): Result<RemoteCwdCheck> =
-        runCatching {
-            val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
-            val reply =
-                client
-                    .call(
-                        method,
-                        buildJsonObject {
-                            put("id", id)
-                            put("path", path)
-                        },
-                    )
-                    .jsonObject
-            HubDevicesDecoder.decodeCwdCheck(reply)
-        }
 
     override fun configHosts(): Result<List<String>> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())

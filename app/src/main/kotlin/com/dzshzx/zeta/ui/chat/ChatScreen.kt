@@ -97,7 +97,6 @@ import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.Occupant
-import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
@@ -105,6 +104,7 @@ import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub

@@ -34,7 +34,7 @@ struct DirPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", role: .cancel) {
-                        store.cancel()
+                        store.cancel(model: model)
                         dismiss()
                     }
                 }
@@ -67,7 +67,7 @@ struct DirPickerSheet: View {
             }
         }
         .task { await store.start(model: model) }
-        .onDisappear { store.cancel() }
+        .onDisappear { store.cancel(model: model) }
     }
 
     private func headerBar(text: Binding<String>) -> some View {
@@ -108,7 +108,7 @@ struct DirPickerSheet: View {
             Section {
                 if store.canGoUp {
                     DirParentRow(parentPath: store.parentPath) {
-                        Task { await store.load(store.parentPath, model: model) }
+                        Task { await store.goUp(model: model) }
                     }
                 }
                 folderSectionBody
@@ -142,10 +142,7 @@ struct DirPickerSheet: View {
         } else {
             ForEach(visible) { entry in
                 DirFolderRow(entry: entry) {
-                    Task {
-                        let next = DirPath.child(of: store.currentPath, name: entry.name)
-                        await store.load(next, model: model)
-                    }
+                    Task { await store.enter(entry.name, model: model) }
                 }
             }
             if store.truncated {

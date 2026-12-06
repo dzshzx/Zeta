@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -51,30 +52,64 @@ data class RemoteDirShortcut(
     val label: String = "",
 )
 
-/** `device.listdir` 的结果：规整路径、上级路径、文件夹列表（含隐藏文件夹）、是否截断、进不去/连不上原因与快捷入口。 */
+/** 远程主机目录选择器的用途：决定选定核对查不成时放行还是弹窗问「仍然保存」。 */
+enum class RemoteDirPickerMode(val key: String) {
+    NewChat("new_chat"),
+    DefaultCwd("default_cwd"),
+}
+
+/** 目录选择器视觉状态（与中枢 `hub/dirpicker` 一致）。 */
+enum class RemoteDirPickerStatus(val key: String) {
+    Ready("ready"),
+    Editing("editing"),
+    Problem("problem"),
+    Unreachable("unreachable");
+
+    companion object {
+        fun fromKey(raw: String?): RemoteDirPickerStatus =
+            entries.firstOrNull { it.key == raw } ?: Ready
+    }
+}
+
+/** `dirpicker.confirm` 给出的选定结果。 */
+enum class RemoteDirConfirmOutcome(val key: String) {
+    Accept("accept"),
+    Blocked("blocked"),
+    AskSave("ask_save");
+
+    companion object {
+        fun fromKey(raw: String?): RemoteDirConfirmOutcome? = entries.firstOrNull { it.key == raw }
+    }
+}
+
+/** `dirpicker.open`、`dirpicker.go`、`dirpicker.confirm` 的统一快照应答。 */
 @Immutable
-data class RemoteDirListing(
-    val path: String,
+data class RemoteDirPickerSnapshot(
+    val pickerId: String,
+    val stateSeq: Long,
+    val stale: Boolean = false,
+    val closed: Boolean = false,
+    val path: String = "",
     val parent: String = "",
+    val input: String = "",
+    val status: RemoteDirPickerStatus = RemoteDirPickerStatus.Ready,
+    val loading: Boolean = false,
+    val checking: Boolean = false,
     val entries: List<RemoteDirEntry> = emptyList(),
     val total: Int = entries.size,
     val truncated: Boolean = false,
     val problemKind: String = "",
     val problem: String = "",
     val unreachable: String = "",
-    val off: Boolean = false,
     val shortcuts: List<RemoteDirShortcut> = emptyList(),
+    val canConfirm: Boolean = false,
+    val confirmOutcome: RemoteDirConfirmOutcome? = null,
+    val confirmPath: String = "",
+    val uncheckedReason: String = "",
+    val off: Boolean = false,
 )
 
-/** `device.dirshortcuts` 的结果：默认工作目录、家目录与快捷入口（不连设备，立即返回）。 */
-@Immutable
-data class RemoteDirShortcuts(
-    val defaultCwd: String,
-    val home: String,
-    val shortcuts: List<RemoteDirShortcut>,
-)
-
-/** `device.checkdir` / `device.checkcwd` 的结果：[problem] 进不去；[unchecked] 或 [off] 核对不了；均为空时通过。 */
+/** `device.checkcwd` 的结果：[problem] 进不去；[unchecked] 或 [off] 核对不了；均为空时通过。 */
 @Immutable
 data class RemoteCwdCheck(
     val path: String,
@@ -141,14 +176,27 @@ interface DeviceHubBridge {
     /** 检查远程设备 [id] 的连接并在中枢刷新其元信息；阻塞，在后台线程调用。 */
     fun checkDevice(id: String): DeviceCheckResult
 
-    /** 列出远程设备 [id] 上 [path] 下的子文件夹（`device.listdir`）；阻塞，在后台线程调用。 */
-    fun listDirs(id: String, path: String): Result<RemoteDirListing>
+    /** 打开远程设备 [id] 的目录选择器会话（`dirpicker.open`，纯本地即时返回初始快照与加载中态）；在后台线程调用。 */
+    fun openDirPicker(
+        id: String,
+        mode: RemoteDirPickerMode,
+        current: String = "",
+    ): Result<RemoteDirPickerSnapshot>
 
-    /** 读取远程设备 [id] 的目录快捷入口（`device.dirshortcuts`，不连设备）；在后台线程调用。 */
-    fun dirShortcuts(id: String): Result<RemoteDirShortcuts>
+    /** 驱动目录选择器会话前往路径/进子目录/回上级/刷新（`dirpicker.go`）；阻塞，在后台线程调用。 */
+    fun goDirPicker(
+        pickerId: String,
+        action: String = "",
+        path: String = "",
+        name: String = "",
+        input: String? = null,
+    ): Result<RemoteDirPickerSnapshot>
 
-    /** 只读核对远程设备 [id] 上的 [path] 能否进入（`device.checkdir`，不改默认工作目录）；阻塞，在后台线程调用。 */
-    fun checkDir(id: String, path: String): Result<RemoteCwdCheck>
+    /** 核对并确认当前选定目录（`dirpicker.confirm`，`StatusUnreachable` 下可传本地最新 [input]）；阻塞，在后台线程调用。 */
+    fun confirmDirPicker(pickerId: String, input: String? = null): Result<RemoteDirPickerSnapshot>
+
+    /** 关闭目录选择器会话并取消在途请求（`dirpicker.close`）。 */
+    fun closeDirPicker(pickerId: String)
 
     /** 核对并保存远程设备 [id] 的默认工作目录（`device.checkcwd`，进得去直接保存）；阻塞，在后台线程调用。 */
     fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck>
@@ -273,33 +321,38 @@ internal object HubDevicesDecoder {
         return DeviceCheckResult.Ok(summary = summary)
     }
 
-    fun decodeDirList(obj: JsonObject): RemoteDirListing {
+    fun decodeDirPickerSnapshot(obj: JsonObject): RemoteDirPickerSnapshot {
         val entries =
             obj.optArray("entries").orEmpty().mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
                 val name = item.str("name")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 RemoteDirEntry(name = name, target = item.str("target").orEmpty())
             }
-        return RemoteDirListing(
+        return RemoteDirPickerSnapshot(
+            pickerId = obj.str("picker_id").orEmpty(),
+            stateSeq = obj.long("state_seq") ?: 0L,
+            stale = obj.flag("stale"),
+            closed = obj.flag("closed"),
             path = obj.str("path").orEmpty(),
             parent = obj.str("parent").orEmpty(),
+            input = obj.str("input").orEmpty(),
+            status = RemoteDirPickerStatus.fromKey(obj.str("status")),
+            loading = obj.flag("loading"),
+            checking = obj.flag("checking"),
             entries = entries,
             total = obj.int("total") ?: entries.size,
             truncated = obj.flag("truncated"),
             problemKind = obj.str("problem_kind").orEmpty(),
             problem = obj.str("problem").orEmpty(),
             unreachable = obj.str("unreachable").orEmpty(),
-            off = obj.flag("off"),
             shortcuts = decodeShortcuts(obj.optArray("shortcuts")),
+            canConfirm = obj.flag("can_confirm"),
+            confirmOutcome = RemoteDirConfirmOutcome.fromKey(obj.str("confirm_outcome")),
+            confirmPath = obj.str("confirm_path").orEmpty(),
+            uncheckedReason = obj.str("unchecked_reason").orEmpty(),
+            off = obj.flag("off"),
         )
     }
-
-    fun decodeDirShortcuts(obj: JsonObject): RemoteDirShortcuts =
-        RemoteDirShortcuts(
-            defaultCwd = obj.str("default_cwd").orEmpty(),
-            home = obj.str("home").orEmpty(),
-            shortcuts = decodeShortcuts(obj.optArray("shortcuts")),
-        )
 
     fun decodeCwdCheck(obj: JsonObject): RemoteCwdCheck =
         RemoteCwdCheck(

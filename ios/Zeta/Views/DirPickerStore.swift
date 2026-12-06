@@ -7,6 +7,13 @@ enum DirPickerMode {
     case newChat
     case defaultCwd
 
+    var wireValue: String {
+        switch self {
+        case .newChat: "new_chat"
+        case .defaultCwd: "default_cwd"
+        }
+    }
+
     var title: LocalizedStringKey {
         switch self {
         case .newChat: "工作目录"
@@ -15,8 +22,8 @@ enum DirPickerMode {
     }
 }
 
-/// 远程目录选择器的状态与核心桥交互（对齐 hub/dirpicker 规则）：
-/// 维护五种状态（正常、输入未提交、进不去、连不上、超 2000 项）、隐藏文件夹开关（默认关不保存）与选定核对。
+/// 远程目录选择器的极薄视图绑定适配器：状态机留在 Go 中枢 `hub/dirpicker.State`，
+/// 本类仅保留单调 `latestAppliedSeq` 去重、`dismissed` 保护、本地输入框 `dirty` 叠加与隐藏项本地过滤。
 @MainActor @Observable
 final class DirPickerStore {
     let mode: DirPickerMode
@@ -26,9 +33,7 @@ final class DirPickerStore {
 
     var currentPath = ""
     var inputText = "" {
-        didSet {
-            dirty = inputText.trimmingCharacters(in: .whitespacesAndNewlines) != submittedInput
-        }
+        didSet { updateDirty() }
     }
     var showHidden = false {
         didSet {
@@ -40,7 +45,7 @@ final class DirPickerStore {
     var unchecked: CwdCheck?
 
     private(set) var dirty = false
-    private(set) var home = ""
+    private(set) var parentPath = ""
     private(set) var shortcuts: [DirShortcut] = []
     private(set) var entries: [DirEntry] = [] {
         didSet { refreshVisibleEntries() }
@@ -49,12 +54,13 @@ final class DirPickerStore {
     private(set) var truncated = false
     private(set) var problem = ""
     private(set) var unreachable = ""
-    private(set) var loading = false
+    private(set) var loading = true
     private(set) var checking = false
 
-    private var submittedInput = ""
-    private var listSeq = 0
-    private var checkSeq = 0
+    private var pickerID: String?
+    private var latestAppliedSeq: UInt64 = 0
+    private var serverCanConfirm = false
+    private var invalidInput: String?
     private var dismissed = false
 
     init(mode: DirPickerMode, deviceID: String, deviceName: String, initialPath: String) {
@@ -64,23 +70,18 @@ final class DirPickerStore {
         self.initialPath = initialPath
     }
 
-    var parentPath: String { DirPath.parent(of: currentPath) }
     var isUnreachable: Bool { !unreachable.isEmpty }
     var hasProblem: Bool { !problem.isEmpty }
     var dimList: Bool { !isUnreachable && dirty && problem.isEmpty }
     var canGoUp: Bool { !parentPath.isEmpty }
     var canSubmitInput: Bool { !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    var confirmPath: String? {
-        if isUnreachable {
-            return DirPath.normalize(inputText, home: home)
-        }
-        guard !dirty, problem.isEmpty, !currentPath.isEmpty else { return nil }
-        return currentPath
-    }
-
     var canConfirm: Bool {
-        !loading && !checking && confirmPath != nil
+        guard !loading, !checking, pickerID != nil else { return false }
+        if isUnreachable {
+            return dirty ? canSubmitInput : serverCanConfirm
+        }
+        return serverCanConfirm && !dirty
     }
 
     var uncheckedMessage: String {
@@ -90,84 +91,96 @@ final class DirPickerStore {
     }
 
     func start(model: AppModel) async {
-        var fallback = ""
-        if let got = try? model.callCore("device.dirshortcuts", ["id": deviceID], as: DirShortcutsReply.self) {
-            home = got.home
-            shortcuts = got.shortcuts
-            fallback = got.defaultCwd.isEmpty ? got.home : got.defaultCwd
+        guard !dismissed else { return }
+        var params: [String: any Sendable] = ["id": deviceID, "mode": mode.wireValue]
+        if !initialPath.isEmpty {
+            params["current"] = initialPath
         }
-        let trimmed = initialPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let target = trimmed.isEmpty ? fallback : trimmed
-        await load(target.isEmpty ? "/" : target, model: model)
+        do {
+            let opened = try model.callCore("dirpicker.open", params, as: DirPickerSnapshot.self)
+            guard apply(opened) else {
+                model.perform("dirpicker.close", ["picker_id": opened.pickerID])
+                return
+            }
+            await go(["action": "reload"], model: model)
+        } catch {
+            guard !dismissed else { return }
+            loading = false
+            unreachable = error.localizedDescription
+        }
     }
 
     func submitInput(model: AppModel) async {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        await load(trimmed, model: model)
+        await go(["path": trimmed], model: model)
+    }
+
+    func load(_ path: String, model: AppModel) async {
+        await go(["path": path], model: model)
+    }
+
+    func enter(_ name: String, model: AppModel) async {
+        await go(["action": "enter", "name": name], model: model)
+    }
+
+    func goUp(model: AppModel) async {
+        await go(["action": "up"], model: model)
     }
 
     func reload(model: AppModel) async {
-        if isUnreachable, dirty, let norm = DirPath.normalize(inputText, home: home) {
-            await load(norm, model: model)
-            return
+        var params: [String: any Sendable] = ["action": "reload"]
+        if isUnreachable, dirty {
+            params["input"] = inputText
         }
-        await load(currentPath.isEmpty ? "/" : currentPath, model: model)
+        await go(params, model: model)
     }
 
-    func cancel() {
+    func cancel(model: AppModel) {
         dismissed = true
         loading = false
         checking = false
-        listSeq &+= 1
-        checkSeq &+= 1
+        closeSession(model: model)
     }
 
-    func load(_ rawPath: String, model: AppModel) async {
-        guard !dismissed, !checking else { return }
-        listSeq &+= 1
-        checkSeq &+= 1
-        let seq = listSeq
-        checking = false
-        loading = true
-        problem = ""
-        unreachable = ""
-        prepareLoad(rawPath)
-
-        do {
-            let reply = try await model.request(
-                "device.listdir", ["id": deviceID, "path": rawPath], as: DirListReply.self)
-            guard !dismissed, seq == listSeq else { return }
-            applyList(reply)
-        } catch {
-            if error is CancellationError || Task.isCancelled { return }
-            guard !dismissed, seq == listSeq else { return }
-            loading = false
-            entries = []
-            truncated = false
-            problem = ""
-            unreachable = error.localizedDescription
-        }
-    }
-
-    /// 选定当前目录并经 DirChecker 核对；返回非 nil 表示可以采用该路径并关闭选择器。
+    /// 选定当前目录并经 Go 中枢核对；返回非 nil 表示可以采用该路径并关闭选择器。
     func confirm(model: AppModel) async -> String? {
-        guard !dismissed, let target = confirmPath, !loading, !checking else { return nil }
-        checkSeq &+= 1
-        let seq = checkSeq
+        guard !dismissed, canConfirm, let id = pickerID else { return nil }
         checking = true
-        let method = mode == .defaultCwd ? "device.checkcwd" : "device.checkdir"
+        var params: [String: any Sendable] = ["picker_id": id]
+        if isUnreachable {
+            params["input"] = inputText
+        }
         do {
-            let reply = try await model.request(method, ["id": deviceID, "path": target], as: CwdCheck.self)
-            guard !dismissed, seq == checkSeq else { return nil }
-            checking = false
-            return handleCheck(reply, fallbackPath: target)
+            let reply = try await model.request("dirpicker.confirm", params, as: DirPickerSnapshot.self)
+            guard apply(reply) else { return nil }
+            switch reply.confirmOutcome {
+            case "accept":
+                let resolved = reply.confirmPath.nonEmpty ?? currentPath
+                closeSession(model: model)
+                return resolved
+            case "ask_save":
+                let resolved = reply.confirmPath.nonEmpty ?? currentPath
+                unchecked = CwdCheck(
+                    path: resolved,
+                    problem: "",
+                    unchecked: reply.uncheckedReason ?? "",
+                    off: reply.off ?? false)
+                return nil
+            default:
+                return nil
+            }
         } catch {
             if error is CancellationError || Task.isCancelled { return nil }
-            guard !dismissed, seq == checkSeq else { return nil }
+            guard !dismissed else { return nil }
             checking = false
-            let fallback = CwdCheck(path: target, problem: "", unchecked: error.localizedDescription, off: false)
-            return handleCheck(fallback, fallbackPath: target)
+            let fallback = inputText.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? currentPath
+            if mode == .defaultCwd {
+                unchecked = CwdCheck(path: fallback, problem: "", unchecked: error.localizedDescription, off: false)
+                return nil
+            }
+            closeSession(model: model)
+            return fallback
         }
     }
 
@@ -175,81 +188,77 @@ final class DirPickerStore {
         guard let path = unchecked?.path else { return nil }
         unchecked = nil
         model.perform("device.setcwd", ["id": deviceID, "path": path])
+        closeSession(model: model)
         return path
     }
 
-    private func prepareLoad(_ rawPath: String) {
-        if let norm = DirPath.normalize(rawPath, home: home) {
-            if norm != currentPath {
-                entries = []
-                truncated = false
-            }
-            currentPath = norm
-            submittedInput = norm
-            inputText = norm
-        } else {
-            entries = []
-            truncated = false
-            submittedInput = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func go(_ extra: [String: any Sendable], model: AppModel) async {
+        guard !dismissed, !checking, let id = pickerID else { return }
+        loading = true
+        dirty = false
+        invalidInput = nil
+        var params = extra
+        params["picker_id"] = id
+        do {
+            let reply = try await model.request("dirpicker.go", params, as: DirPickerSnapshot.self)
+            _ = apply(reply)
+        } catch {
+            if error is CancellationError || Task.isCancelled { return }
+            guard !dismissed else { return }
+            loading = false
+            unreachable = error.localizedDescription
+        }
+    }
+
+    private func apply(_ snap: DirPickerSnapshot) -> Bool {
+        guard !dismissed, !snap.isStale, !snap.isClosed else { return false }
+        if let id = pickerID, snap.pickerID != id { return false }
+        guard snap.stateSeq >= latestAppliedSeq else { return false }
+        pickerID = snap.pickerID
+        latestAppliedSeq = snap.stateSeq
+        currentPath = snap.path
+        parentPath = snap.parent
+        loading = snap.loading
+        checking = snap.checking
+        entries = snap.entries
+        truncated = snap.truncated
+        problem = snap.problemText
+        unreachable = snap.unreachableText
+        if !snap.shortcuts.isEmpty {
+            shortcuts = snap.shortcuts
+        }
+        serverCanConfirm = snap.canConfirm
+        syncInput(from: snap)
+        return true
+    }
+
+    private func syncInput(from snap: DirPickerSnapshot) {
+        if snap.problemKind == "invalid" {
+            if !snap.input.isEmpty { inputText = snap.input }
+            invalidInput = inputText
+            dirty = false
+            return
+        }
+        invalidInput = nil
+        let forceSync = snap.confirmOutcome == "blocked"
+        if !snap.path.isEmpty, !dirty || forceSync {
+            inputText = snap.path
             dirty = false
         }
     }
 
-    private func applyList(_ reply: DirListReply) {
-        loading = false
-        if !reply.shortcuts.isEmpty {
-            shortcuts = reply.shortcuts
-        }
-        if !reply.path.isEmpty {
-            currentPath = reply.path
-            if !dirty {
-                submittedInput = reply.path
-                inputText = reply.path
-            }
-        }
-        if !reply.unreachableText.isEmpty {
-            unreachable = reply.unreachableText
-            problem = ""
-            entries = []
-            truncated = false
-        } else if !reply.problemText.isEmpty {
-            problem = reply.problemText
-            unreachable = ""
-            entries = []
-            truncated = false
+    private func updateDirty() {
+        if let invalidInput {
+            dirty = inputText != invalidInput
         } else {
-            problem = ""
-            unreachable = ""
-            entries = reply.entries
-            truncated = reply.truncated
+            dirty = inputText.trimmingCharacters(in: .whitespacesAndNewlines) != currentPath
         }
     }
 
-    private func handleCheck(_ reply: CwdCheck, fallbackPath: String) -> String? {
-        let resolved = reply.path.isEmpty ? fallbackPath : reply.path
-        if !reply.problem.isEmpty {
-            showBlockedProblem(reply.problem, path: resolved)
-            return nil
-        }
-        if reply.off || !reply.unchecked.isEmpty, mode == .defaultCwd {
-            unchecked = CwdCheck(
-                path: resolved, problem: reply.problem, unchecked: reply.unchecked, off: reply.off)
-            return nil
-        }
-        return resolved
-    }
-
-    private func showBlockedProblem(_ message: String, path: String) {
-        if !path.isEmpty {
-            currentPath = path
-            submittedInput = path
-            inputText = path
-        }
-        dirty = false
-        entries = []
-        truncated = false
-        unreachable = ""
-        problem = message
+    private func closeSession(model: AppModel) {
+        guard let id = pickerID else { return }
+        pickerID = nil
+        model.perform("dirpicker.close", ["picker_id": id])
     }
 
     private func refreshVisibleEntries() {
