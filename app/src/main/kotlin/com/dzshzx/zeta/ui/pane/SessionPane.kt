@@ -133,9 +133,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 侧栏的外沿线：品牌标、设备入口、卡片、搜索框的左缘，新对话、设置两个图标和卡片的右缘，都离侧栏边这么远。 */
 internal val PaneHorizontalPadding = 16.dp
 
-/** 侧栏里的圆形图标按钮比图标每边多出的一圈：放在行尾时往外让出这一圈，图标的右缘才落在外沿线上。 */
-private val PaneButtonInset = IconButtonSize.Large.inset
-
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
 private val RowHorizontalPadding = 16.dp
 internal val SessionRowVerticalMargin = 1.5.dp
@@ -326,7 +323,7 @@ fun SessionPane(
             // 等列表按新的分组排好再滚
             withFrameNanos {}
             withFrameNanos {}
-            val leadingItems = if (problemNow != null) 1 else 0
+            val leadingItems = 1 + if (problemNow != null) 1 else 0
             revealIndex(groupsNow, id, leadingItems)?.let { listState.animateScrollToItem(it) }
             revealing = false
             delay(1800)
@@ -352,53 +349,46 @@ fun SessionPane(
         )
 
     val paneBackdrop = rememberPageBackdrop()
+    val activeBackdrop = paneBackdrop.takeIf { revealed }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var footerHeightPx by remember { mutableIntStateOf(0) }
+    val listPadding =
+        remember(density) {
+            PaneDynamicPadding(
+                density = density,
+                topExtra = 2.dp,
+                bottomExtra = 16.dp,
+                topPx = { headerHeightPx },
+                bottomPx = { footerHeightPx },
+            )
+        }
     val fadeColor = paneBaseColor()
     Box(modifier = modifier.width(width).fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(fadeColor).pageBlurSource(paneBackdrop)) {
-            CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
-                LazyColumn(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-                            )
-                            .paneListEdgeFade(listState, fadeColor),
-                    state = listState,
-                    userScrollEnabled = reorderState.draggingKey == null,
-                    contentPadding =
-                        PaddingValues(
-                            top = with(density) { headerHeightPx.toDp() } + 2.dp,
-                            bottom = with(density) { footerHeightPx.toDp() } + 16.dp,
-                        ),
-                ) {
-                    paneItems(
-                        searching = searching,
-                        results = results,
-                        hits = paneSearch.hits,
-                        searchProgress = paneSearch.progress,
-                        groups = groups,
-                        problem = hub.sessionList.problem,
-                        rows = rows,
-                        onSort = { applyPaneSort(hub, it, exitReorder) },
-                        onToggleReorder = toggleReorder,
-                    )
-                }
-            }
-        }
-        PageBlurHost(paneBackdrop) {
-            Column(
-                modifier =
-                    Modifier.align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .onSizeChanged { headerHeightPx = it.height }
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Start,
-                            ),
-                        ),
+        PaneListLayer(
+            activeBackdrop = activeBackdrop,
+            fadeColor = fadeColor,
+            hub = hub,
+            listState = listState,
+            reorderDragging = reorderState.draggingKey != null,
+            listPadding = listPadding,
+            selecting = selecting,
+            searching = searching,
+            results = results,
+            hits = paneSearch.hits,
+            searchProgress = paneSearch.progress,
+            groups = groups,
+            rows = rows,
+            onExitReorder = exitReorder,
+            onOpenBackgroundTasks = onOpenBackgroundTasks,
+            onSort = { applyPaneSort(hub, it, exitReorder) },
+            onToggleReorder = toggleReorder,
+        )
+        PageBlurHost(activeBackdrop) {
+            PaneOverlayBar(
+                alignment = Alignment.TopCenter,
+                insetsSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
+                onHeightChanged = { headerHeightPx = it },
             ) {
                 PaneHeader(
                     selecting = selecting,
@@ -406,7 +396,6 @@ fun SessionPane(
                     allSelected = allSelected(selected, selectable),
                     canSelectAll = selectable.isNotEmpty(),
                     hub = hub,
-                    searching = searching,
                     onToggleAll = { selected = toggleAll(selected, selectable) },
                     onExitSelection = exitSelection,
                     onExitReorder = exitReorder,
@@ -414,22 +403,12 @@ fun SessionPane(
                         exitReorder()
                         onNewChat()
                     },
-                    onOpenBackgroundTasks = {
-                        exitReorder()
-                        onOpenBackgroundTasks()
-                    },
                 )
             }
-            Column(
-                modifier =
-                    Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .onSizeChanged { footerHeightPx = it.height }
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Start,
-                            ),
-                        ),
+            PaneOverlayBar(
+                alignment = Alignment.BottomCenter,
+                insetsSides = WindowInsetsSides.Bottom + WindowInsetsSides.Start,
+                onHeightChanged = { footerHeightPx = it },
             ) {
                 PaneFooter(
                     selecting = selecting,
@@ -965,6 +944,92 @@ private fun PaneModeEffects(
     BackHandler(enabled = reordering && revealed, onBack = onExitReorder)
 }
 
+/** 侧栏底层列表区域：先挂 pageBlurSource 再铺 paneBaseColor，确保深色底板一并录入侧栏玻璃背景。 */
+@Composable
+private fun PaneListLayer(
+    activeBackdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
+    fadeColor: Color,
+    hub: ConversationHub,
+    listState: LazyListState,
+    reorderDragging: Boolean,
+    listPadding: PaddingValues,
+    selecting: Boolean,
+    searching: Boolean,
+    results: List<SessionSummary>,
+    hits: Map<String, String>,
+    searchProgress: SessionSearchProgress,
+    groups: SessionGroups,
+    rows: RowContext,
+    onExitReorder: () -> Unit,
+    onOpenBackgroundTasks: () -> Unit,
+    onSort: (SessionSort) -> Unit,
+    onToggleReorder: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop).background(fadeColor)) {
+        CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
+            LazyColumn(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                        )
+                        .paneListEdgeFade(listState, fadeColor),
+                state = listState,
+                userScrollEnabled = !reorderDragging,
+                contentPadding = listPadding,
+            ) {
+                if (!selecting && !searching) {
+                    item(key = "pane_background_tasks") {
+                        BackgroundTasksEntry(
+                            hub,
+                            onOpen = {
+                                onExitReorder()
+                                onOpenBackgroundTasks()
+                            },
+                            modifier =
+                                Modifier.padding(
+                                    start = PaneHorizontalPadding,
+                                    end = PaneHorizontalPadding,
+                                    bottom = 6.dp,
+                                ),
+                        )
+                    }
+                }
+                paneItems(
+                    searching = searching,
+                    results = results,
+                    hits = hits,
+                    searchProgress = searchProgress,
+                    groups = groups,
+                    problem = hub.sessionList.problem,
+                    rows = rows,
+                    onSort = onSort,
+                    onToggleReorder = onToggleReorder,
+                )
+            }
+        }
+    }
+}
+
+/** 侧栏顶/底浮层容器：统一处理对齐、高度上报与安全区留白。 */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PaneOverlayBar(
+    alignment: Alignment,
+    insetsSides: WindowInsetsSides,
+    onHeightChanged: (Int) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier.align(alignment)
+                .fillMaxWidth()
+                .onSizeChanged { onHeightChanged(it.height) }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(insetsSides)),
+    ) {
+        content()
+    }
+}
+
 /** 侧栏顶部区域：多选头或常态品牌头。 */
 @Composable
 private fun PaneHeader(
@@ -973,12 +1038,10 @@ private fun PaneHeader(
     allSelected: Boolean,
     canSelectAll: Boolean,
     hub: ConversationHub,
-    searching: Boolean,
     onToggleAll: () -> Unit,
     onExitSelection: () -> Unit,
     onExitReorder: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenBackgroundTasks: () -> Unit,
 ) {
     if (selecting) {
         SelectionHeader(
@@ -989,7 +1052,7 @@ private fun PaneHeader(
             onExit = onExitSelection,
         )
     } else {
-        PaneTop(hub, searching, onExitReorder, onNewChat, onOpenBackgroundTasks)
+        PaneTop(hub, onExitReorder, onNewChat)
     }
 }
 
@@ -1134,14 +1197,12 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
     }
 }
 
-/** 不在多选时的顶部：品牌头；加过远程主机时的主机胶囊（点开换一台）；有后台对话或后台任务时（不在搜索）列表上方的入口。 */
+/** 不在多选时的顶部：品牌头与加过远程主机时的主机胶囊（点开换一台）。 */
 @Composable
 private fun PaneTop(
     hub: ConversationHub,
-    searching: Boolean,
     onExitReorder: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenBackgroundTasks: () -> Unit,
 ) {
     PaneBrandHeader(onNewChat)
     HostSwitcher(
@@ -1155,18 +1216,26 @@ private fun PaneTop(
                 bottom = 8.dp,
             ),
     )
-    if (!searching) {
-        BackgroundTasksEntry(
-            hub,
-            onOpen = onOpenBackgroundTasks,
-            modifier =
-                Modifier.padding(
-                    start = PaneHorizontalPadding,
-                    end = PaneHorizontalPadding,
-                    bottom = 6.dp,
-                ),
-        )
-    }
+}
+
+/** 延迟到列表测量阶段读取顶底栏像素高度，避免 onSizeChanged 引发整块 SessionPane 重组。 */
+@androidx.compose.runtime.Stable
+private class PaneDynamicPadding(
+    private val density: androidx.compose.ui.unit.Density,
+    private val topExtra: Dp,
+    private val bottomExtra: Dp,
+    private val topPx: () -> Int,
+    private val bottomPx: () -> Int,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+        0.dp
+
+    override fun calculateTopPadding() = with(density) { topPx().toDp() } + topExtra
+
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+        0.dp
+
+    override fun calculateBottomPadding() = with(density) { bottomPx().toDp() } + bottomExtra
 }
 
 /** 侧栏露着时（[revealed]）接存储页发来的定位请求（见 SessionReveal），一个个交给 [onReveal]。 */

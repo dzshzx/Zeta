@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.isWideCodePoint
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -145,12 +146,14 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
             color = colors.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(12.dp))
-        ButtonBar(
-            ButtonBarAction(
-                text.button,
-                enabled = text.enabled,
-                onClick = conversation.handoff::handOver,
-            ),
-        )
+        OnGlassPanel {
+            ButtonBar(
+                ButtonBarAction(
+                    text.button,
+                    enabled = text.enabled,
+                    onClick = conversation.handoff::handOver,
+                ),
+            )
+        }
     }
 }

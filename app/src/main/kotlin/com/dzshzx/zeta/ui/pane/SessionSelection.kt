@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,13 +28,13 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -188,24 +190,25 @@ fun SelectionHeader(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        FlatIconButton(
-            icon = MiuixSymbolIcons.SelectAll,
-            contentDescription =
-                if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
-            size = IconButtonSize.Large,
-            enabled = canSelectAll,
-            tint =
-                if (allSelected) MiuixTheme.colorScheme.primary
-                else MiuixTheme.colorScheme.onBackground,
-            onClick = onToggleAll,
-        )
-        Spacer(Modifier.width(4.dp))
-        IconActionButton(
-            icon = MiuixSymbolIcons.Close1,
-            contentDescription = Strings.sidebarExitSelection(),
-            glass = true,
-            onClick = onExit,
-        )
+        GlassActionPillGroup {
+            FlatIconButton(
+                icon = MiuixSymbolIcons.SelectAll,
+                contentDescription =
+                    if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
+                size = IconButtonSize.Large,
+                enabled = canSelectAll,
+                tint =
+                    if (allSelected) MiuixTheme.colorScheme.primary
+                    else MiuixTheme.colorScheme.onBackground,
+                onClick = onToggleAll,
+            )
+            FlatIconButton(
+                icon = MiuixSymbolIcons.Close1,
+                contentDescription = Strings.sidebarExitSelection(),
+                size = IconButtonSize.Large,
+                onClick = onExit,
+            )
+        }
     }
 }
 
@@ -259,22 +262,25 @@ fun SelectionActions(
                 onClick = onDelete,
             ),
         )
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider(thickness = 0.5.dp, color = colors.dividerLine)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEachIndexed { index, item ->
-                if (index > 0) {
-                    Box(
-                        Modifier.width(0.5.dp)
-                            .height(18.dp)
-                            .background(colors.dividerLine.copy(alpha = 0.6f)),
-                    )
-                }
-                SelectionActionItem(item, Modifier.weight(1f))
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .chatPanelSurface()
+                .pointerInput(Unit) { detectTapGestures {} }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { index, item ->
+            if (index > 0) {
+                Box(
+                    Modifier.width(0.5.dp)
+                        .height(18.dp)
+                        .background(colors.dividerLine.copy(alpha = 0.6f)),
+                )
             }
+            SelectionActionItem(item, Modifier.weight(1f))
         }
     }
 }

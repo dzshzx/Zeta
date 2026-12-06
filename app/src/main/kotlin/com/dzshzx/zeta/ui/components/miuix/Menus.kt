@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
@@ -687,10 +688,11 @@ fun DropdownPill(
     leadIcon: ImageVector? = null,
     showIndication: Boolean = true,
     cornerRadius: Dp? = null,
-    glass: Boolean = false,
+    glass: Boolean = LocalInGlassTopBar.current,
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = cornerRadius?.let(::SquircleShape) ?: CircleShape
+    val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
+    val glassShape = remember(cornerRadius) { cornerRadius?.let(::GlassShape) ?: CapsuleGlassShape }
     val clickModifier =
         if (showIndication) Modifier.clickable(onClick = onClick)
         else
@@ -699,22 +701,21 @@ fun DropdownPill(
                 indication = null,
                 onClick = onClick,
             )
+    val baseSurface: @Composable () -> Modifier = {
+        if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
+        // 半透明的底在超椭圆上用 squircleSurface 画
+        else Modifier.squircleSurface(colors.tonalFill, cornerRadius)
+    }
     val surfaceModifier =
-        when {
-            glass ->
-                Modifier.clearGlass(
-                    backdrop = LocalPageBackdrop.current,
-                    shape =
-                        if (cornerRadius == null) CapsuleGlassShape
-                        else top.yukonga.miuix.kmp.material.GlassShape(cornerRadius),
-                    fallback =
-                        if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
-                        else Modifier.squircleSurface(colors.tonalFill, cornerRadius),
-                    edgeShape = shape,
-                )
-            cornerRadius == null -> Modifier.background(colors.tonalFill, CircleShape)
-            // 半透明的底在超椭圆上用 squircleSurface 画
-            else -> Modifier.squircleSurface(colors.tonalFill, cornerRadius)
+        if (glass) {
+            Modifier.clearGlass(
+                backdrop = LocalPageBackdrop.current,
+                shape = glassShape,
+                edgeShape = shape,
+                fallback = baseSurface,
+            )
+        } else {
+            baseSurface()
         }
     Row(
         verticalAlignment = Alignment.CenterVertically,

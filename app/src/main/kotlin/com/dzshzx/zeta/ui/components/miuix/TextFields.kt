@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -385,7 +384,7 @@ fun GlassSearchField(
     onCancel: (() -> Unit)? = null,
     cancelText: String = Strings.commonCancel(),
     color: Color = Color.Unspecified,
-    glass: Boolean = false,
+    glass: Boolean = LocalInGlassTopBar.current,
 ) {
     val fallbackColor =
         when {
@@ -394,7 +393,6 @@ fun GlassSearchField(
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
     val backdrop = if (glass) LocalPageBackdrop.current else null
-    val useGlass = glass && backdrop != null
     val handleCancel =
         onCancel
             ?: {
@@ -411,18 +409,10 @@ fun GlassSearchField(
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
                 label = label,
-                color = if (useGlass) Color.Transparent else fallbackColor,
+                color = if (backdrop != null) Color.Transparent else fallbackColor,
                 modifier =
-                    if (useGlass) {
-                        Modifier.clearGlass(
-                            backdrop = backdrop,
-                            shape = CapsuleGlassShape,
-                            fallback = Modifier.background(fallbackColor, CircleShape),
-                            edgeShape = CircleShape,
-                        )
-                    } else {
-                        Modifier
-                    },
+                    if (backdrop != null) Modifier.clearGlassCapsule(backdrop, fallbackColor)
+                    else Modifier,
             )
         },
         outsideEndAction = { SearchCancelButton(text = cancelText, onClick = handleCancel) },

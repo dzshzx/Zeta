@@ -89,33 +89,37 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
+val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
+
+private val ChatPanelGlassShape = GlassShape(ZetaCorner.XXL)
+
 /**
- * 透明液态玻璃浮层表面：有页面背景图时渲染 [ClearGlass] 透明折射与高光边，否则退回 [floatSurface]。 仅用于 [pageBlurSource]
+ * 透明液态玻璃浮层表面：有底栏或页面背景图时渲染 [ClearGlass] 透明折射与高光边，否则退回 [floatSurface]。 仅用于 [pageBlurSource]
  * 录制范围之外的浮层，放在录制范围内会自采样。
  */
 @Composable
 fun Modifier.glassFloatSurface(
     cornerRadius: Dp = ZetaCorner.XXL,
-    shape: GlassShape = GlassShape(cornerRadius),
-    backdrop: Backdrop? = LocalPageBackdrop.current,
-    edgeShape: Shape = SquircleShape(cornerRadius),
+    shape: GlassShape =
+        if (cornerRadius == ZetaCorner.XXL) ChatPanelGlassShape else GlassShape(cornerRadius),
+    backdrop: Backdrop? = LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current,
+    edgeShape: Shape =
+        if (cornerRadius == ZetaCorner.XXL) ChatPanelShape else SquircleShape(cornerRadius),
 ): Modifier =
     clearGlass(
         backdrop = backdrop,
         shape = shape,
-        fallback = Modifier.floatSurface(edgeShape),
         edgeShape = edgeShape,
+        fallback = { Modifier.floatSurface(edgeShape) },
     )
-
-/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
-val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
 
 /** 输入区浮在聊天列表上的透明液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
 @Composable
-fun Modifier.chatPanelSurface(shape: Shape = ChatPanelShape): Modifier {
-    val glassShape = shape as? GlassShape ?: GlassShape(ZetaCorner.XXL)
-    return glassFloatSurface(shape = glassShape, edgeShape = shape)
-}
+fun Modifier.chatPanelSurface(
+    shape: Shape = ChatPanelShape,
+    glassShape: GlassShape = ChatPanelGlassShape,
+): Modifier = glassFloatSurface(shape = glassShape, edgeShape = shape)
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
 @Composable

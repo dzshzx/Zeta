@@ -212,14 +212,17 @@ fun Composer(
             ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
         }
         ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
-        ComposerActionRow(
-            state = state,
-            talk = talk,
-            cancelling = cancelling,
-            busy = busy,
-            canSend = canSend,
-            enabled = enabled,
-            attachEntries =
+        val lang = com.dzshzx.zeta.i18n.UiLanguage.current
+        val attachEntries =
+            remember(
+                onTakePhoto,
+                onPickImages,
+                onPickFiles,
+                onPickFolder,
+                onEnterPath,
+                onOpenPrompts,
+                lang,
+            ) {
                 attachmentMenuEntries(
                     onTakePhoto = onTakePhoto,
                     onPickImages = onPickImages,
@@ -227,7 +230,16 @@ fun Composer(
                     onPickFolder = onPickFolder,
                     onEnterPath = onEnterPath,
                     onOpenPrompts = onOpenPrompts,
-                ),
+                )
+            }
+        ComposerActionRow(
+            state = state,
+            talk = talk,
+            cancelling = cancelling,
+            busy = busy,
+            canSend = canSend,
+            enabled = enabled,
+            attachEntries = attachEntries,
             tools = tools,
             status = status,
             voice = voice,

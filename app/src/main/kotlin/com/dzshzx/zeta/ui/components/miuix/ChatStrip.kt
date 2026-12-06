@@ -63,7 +63,12 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth().chatPanelSurface(ChatStripShape)) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .chatPanelSurface(shape = ChatStripShape, glassShape = ChatStripShape),
+    ) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()

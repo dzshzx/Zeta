@@ -65,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
@@ -585,17 +586,19 @@ private fun BottomConfirmBar(enabled: Boolean, onClick: () -> Unit) {
         modifier =
             Modifier.fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp)
-                .glassFloatSurface(ZetaCorner.L)
+                .glassFloatSurface()
                 .padding(8.dp),
     ) {
-        ButtonBar(
-            ButtonBarAction(
-                Strings.dirPickerUseThisDir(),
-                enabled = enabled,
-                role = ButtonRole.Primary,
-                onClick = onClick,
-            ),
-        )
+        OnGlassPanel {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.dirPickerUseThisDir(),
+                    enabled = enabled,
+                    role = ButtonRole.Primary,
+                    onClick = onClick,
+                ),
+            )
+        }
     }
 }
 

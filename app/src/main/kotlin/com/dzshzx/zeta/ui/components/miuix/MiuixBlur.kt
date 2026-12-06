@@ -1,13 +1,13 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
@@ -48,6 +49,9 @@ val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，页面上弹出的玻璃对话框、底部面板、菜单用它做模糊；毛玻璃关掉时为 null。 */
 val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/** 底栏渐进模糊录下的局部背景，专供底栏浮岛和底栏胶囊取样，避免覆写 [LocalPageBackdrop] 影响弹层与菜单。 */
+val LocalBottomBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /** 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉时什么都不做。 */
 fun Modifier.pageBlurSource(backdrop: LayerBackdrop?): Modifier =
@@ -138,23 +142,18 @@ val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
 @Composable
 fun GlassActionPillGroup(
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = LocalPageBackdrop.current,
+    backdrop: Backdrop? = LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current,
     outSidePadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val fallbackFill = GlassTopAppBarDefaults.buttonFill()
     val endInset = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
     Row(
         modifier =
             modifier
                 .padding(outSidePadding)
                 .height(GlassPillGroupHeight)
-                .clearGlass(
-                    backdrop = backdrop,
-                    shape = CapsuleGlassShape,
-                    fallback = Modifier.background(fallbackFill, CircleShape),
-                    edgeShape = CircleShape,
-                )
+                .clearGlassCapsule(backdrop)
+                .pointerInput(Unit) { detectTapGestures {} }
                 .padding(horizontal = endInset),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,

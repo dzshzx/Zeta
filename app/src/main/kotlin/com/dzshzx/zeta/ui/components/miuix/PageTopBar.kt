@@ -128,13 +128,13 @@ fun PageTopBar(
                         )
                     }
                 }
-            }
-            if (useCenteredTitle) {
-                CenteredTopBarTitle(
-                    title = title,
-                    titleContent = titleContent,
-                    hits = hits,
-                )
+                if (useCenteredTitle) {
+                    CenteredTopBarTitle(
+                        title = title,
+                        titleContent = titleContent,
+                        hits = hits,
+                    )
+                }
             }
         }
     }
