@@ -47,8 +47,11 @@ type Device struct {
 func DeviceSettings(p *settings.Store, backend string) Device { return Device{p, backend} }
 
 func (d Device) remote() map[string]string {
+	return parseRemote(d.prefs.StringsOr(prefRemoteClaude, nil))
+}
+
+func parseRemote(entries []string) map[string]string {
 	m := map[string]string{}
-	entries := d.prefs.StringsOr(prefRemoteClaude, nil)
 	for _, entry := range entries {
 		if k, v, ok := strings.Cut(entry, "="); ok {
 			m[k] = v
@@ -62,14 +65,18 @@ func (d Device) get(item string) (string, bool) {
 	return v, ok
 }
 
+// store 改这台设备的一项：所有设备的各项都存在同一个集合里，读改写在设置文件的锁里一次做完，
+// 不同线程同时改不同项时不会互相盖掉。
 func (d Device) store(item, value string) error {
-	m := d.remote()
-	m[d.backend+"/"+item] = value
-	var set []string
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		set = append(set, k+"="+m[k])
-	}
-	return d.prefs.SetStrings(prefRemoteClaude, set)
+	return d.prefs.UpdateStrings(prefRemoteClaude, func(entries []string) []string {
+		m := parseRemote(entries)
+		m[d.backend+"/"+item] = value
+		set := make([]string, 0, len(m))
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			set = append(set, k+"="+m[k])
+		}
+		return set
+	})
 }
 
 func (d Device) boolean(item string, def bool) bool {
