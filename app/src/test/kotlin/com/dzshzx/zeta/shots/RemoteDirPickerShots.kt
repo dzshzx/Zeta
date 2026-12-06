@@ -136,6 +136,25 @@ class RemoteDirPickerShots : ShotTest() {
                     ),
                 )
             }
+            .onCall("dirpicker.set") { params ->
+                // 中枢的 hub/dirpicker.State 收到改过的路径栏后报未提交、列表变淡、不能确认
+                val pickerId = (params["picker_id"] as? JsonPrimitive)?.content.orEmpty()
+                val input = (params["input"] as? JsonPrimitive)?.content.orEmpty()
+                encode(
+                    DirPickerSnapshotWire(
+                        pickerId = pickerId,
+                        stateSeq = 3L,
+                        path = "/home/ubuntu/workspace",
+                        parent = "/home/ubuntu",
+                        input = input,
+                        status = RemoteDirPickerStatus.Editing.key,
+                        entries = workspaceEntries,
+                        shortcuts = shortcuts,
+                        dirty = true,
+                        dimList = true,
+                    ),
+                )
+            }
 
     /** ① 正常浏览：路径栏、快捷入口、上级目录、文件夹列表（含符号链接副标题）、底部可用蓝色按钮。 */
     @Test

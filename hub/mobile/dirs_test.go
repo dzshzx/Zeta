@@ -92,15 +92,16 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		"picker_id": opened.PickerID,
 		"action":    "reload",
 	})
+	// 隐藏文件夹默认不列，total 仍是核心报的总数
 	wantEntries := []dirpicker.Entry{
-		{Name: ".config"},
 		{Name: "Zeta"},
 		{Name: "notes", Target: "/mnt/data/notes"},
 	}
-	if got.StateSeq <= opened.StateSeq || got.Loading || !got.CanConfirm || got.Status != "ready" {
+	if got.StateSeq <= opened.StateSeq || got.Loading || !got.CanConfirm || got.Status != "ready" || got.ShowHidden {
 		t.Fatalf("初始 reload 状态不对：%+v", got)
 	}
-	if got.Path != home || got.Parent != "/home" || !slices.Equal(got.Entries, wantEntries) || len(got.Shortcuts) != 5 {
+	if got.Path != home || got.Parent != "/home" || !slices.Equal(got.Entries, wantEntries) || got.Total != 3 ||
+		len(got.Shortcuts) != 5 {
 		t.Fatalf("初始 reload 内容不对：%+v", got)
 	}
 
@@ -462,6 +463,101 @@ func TestDirPickerConfirmWhileBusyDoesNotWedge(t *testing.T) {
 	sess.mu.Unlock()
 	if !applied || action != dirpicker.ConfirmAccept || loading || checking {
 		t.Fatalf("在途核对不应被并发 confirm 作废：applied=%v action=%v loading=%v checking=%v", applied, action, loading, checking)
+	}
+	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
+}
+
+// dirpicker.set 把路径栏文本与「显示隐藏文件夹」交给状态机：快照直接带出 dirty、dim_list、can_confirm 与过滤后的 entries，
+// 各端不再自己比对输入或按名字过滤隐藏文件夹。
+func TestDirPickerSetInputAndShowHidden(t *testing.T) {
+	c, d := newCore(t)
+	id := addBareDevice(t, c)
+	home := device(t, c, id).Home
+
+	var dirErrs map[string]error
+	stubDirListings(d, map[string]coreapi.Listing{
+		home: {Path: home, Total: 2, Entries: []coreapi.DirEntry{
+			{Name: ".cache", Dir: true, Kind: "dir"},
+			{Name: "src", Dir: true, Kind: "dir"},
+		}},
+	}, &dirErrs)
+	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{"id": id, "current": home})
+	ready := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "action": "reload"})
+	if ready.Dirty || ready.DimList || !ready.CanConfirm || len(ready.Entries) != 1 || ready.Entries[0].Name != "src" {
+		t.Fatalf("初始快照不对：%+v", ready)
+	}
+	set := func(params map[string]any) DirPickerSnapshot {
+		params["picker_id"] = opened.PickerID
+		return call[DirPickerSnapshot](t, c, "dirpicker.set", params)
+	}
+
+	// 1. 改了路径栏：dirty、列表变淡、不能确认；序号递增
+	edited := set(map[string]any{"input": home + "/sr"})
+	if !edited.Dirty || !edited.DimList || edited.CanConfirm || edited.Status != "editing" ||
+		edited.Input != home+"/sr" || edited.StateSeq <= ready.StateSeq {
+		t.Fatalf("改输入后快照不对：%+v", edited)
+	}
+	// 2. 改回原路径（两端带空白也算没改）：恢复可确认
+	back := set(map[string]any{"input": "  " + home + " "})
+	if back.Dirty || back.DimList || !back.CanConfirm || back.Status != "ready" {
+		t.Fatalf("改回原路径后快照不对：%+v", back)
+	}
+	// 3. 打开隐藏文件夹：entries 带上 .cache；只改开关不动输入
+	shown := set(map[string]any{"show_hidden": true})
+	if !shown.ShowHidden || len(shown.Entries) != 2 || shown.Entries[0].Name != ".cache" || shown.Dirty {
+		t.Fatalf("显示隐藏后快照不对：%+v", shown)
+	}
+	// 4. 非法路径停在 invalid 时，改回同一段文字不算改动、改成别的才算
+	inv := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": "rel"})
+	if inv.ProblemKind != string(dirpicker.ProblemInvalid) || inv.Dirty {
+		t.Fatalf("invalid 前置不对：%+v", inv)
+	}
+	if same := set(map[string]any{"input": "rel"}); same.Dirty {
+		t.Fatalf("invalid 下没改文字不应 dirty：%+v", same)
+	}
+	if fixed := set(map[string]any{"input": home}); !fixed.Dirty || fixed.DimList || fixed.CanConfirm {
+		t.Fatalf("invalid 下改了文字应 dirty 且不变淡：%+v", fixed)
+	}
+	// 5. 连不上时按输入判断能否确认：合法路径可确认，相对路径不行
+	dirErrs = map[string]error{"": errors.New("offline")}
+	unreach := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "path": home})
+	if unreach.Status != "unreachable" || !unreach.CanConfirm || unreach.DimList {
+		t.Fatalf("unreachable 前置不对：%+v", unreach)
+	}
+	if rel := set(map[string]any{"input": "relative"}); rel.CanConfirm || rel.DimList || !rel.Dirty {
+		t.Fatalf("unreachable 下相对路径不应可确认：%+v", rel)
+	}
+	if abs := set(map[string]any{"input": "~/proj"}); !abs.CanConfirm {
+		t.Fatalf("unreachable 下合法路径应可确认：%+v", abs)
+	}
+
+	// 6. 已关闭的会话返回 closed
+	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
+	if closed := set(map[string]any{"input": home}); !closed.Closed {
+		t.Fatalf("关闭后 set 应返回 closed：%+v", closed)
+	}
+}
+
+// 正常浏览时点「使用」带上的 input 若和当前目录不一致（dirpicker.set 还没到），按最新文本判断：不核对、不放行。
+func TestDirPickerConfirmUsesLatestInput(t *testing.T) {
+	c, d := newCore(t)
+	id := addBareDevice(t, c)
+	home := device(t, c, id).Home
+	stubDirListings(d, map[string]coreapi.Listing{home: {Path: home}}, nil)
+	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{"id": id, "current": home})
+	ready := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": opened.PickerID, "action": "reload"})
+
+	stale := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{
+		"picker_id": opened.PickerID, "input": home + "/typed",
+	})
+	if stale.ConfirmOutcome != "" || stale.CanConfirm || !stale.Dirty || stale.StateSeq <= ready.StateSeq {
+		t.Fatalf("输入未提交时 confirm 不应放行：%+v", stale)
+	}
+	acc := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{
+		"picker_id": opened.PickerID, "input": home,
+	})
+	if acc.ConfirmOutcome != dirConfirmAccept || acc.ConfirmPath != home {
+		t.Fatalf("输入与当前目录一致时应 accept：%+v", acc)
 	}
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": opened.PickerID})
 }

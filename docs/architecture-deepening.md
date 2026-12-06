@@ -282,7 +282,7 @@
 #### 3. 定稿架构形状
 1. **在 `hub/mobile/dirs.go` 暴露会话化 `dirpicker.*` 控制接口**：
    - 以轻量 `picker_id` 托管 `hub/dirpicker.State` 会话（`dirpicker.open`、`dirpicker.go`、`dirpicker.confirm`、`dirpicker.close`）：
-     - `dirpicker.open` 纯本地即时返回（带回 `picker_id`、单调 `state_seq`、初始路径、本地 `shortcuts` 与加载中态），不阻塞等待慢速远端 `listdir`；客户端随后异步调 `dirpicker.go` 拉取远端目录并拿回最新快照（单调 `state_seq`、当前路径、上级、视觉态、未按隐藏状态裁剪的 `entries`、错误/不可达原因、`can_confirm`、`confirm_outcome`）；
+     - `dirpicker.open` 纯本地即时返回（带回 `picker_id`、单调 `state_seq`、初始路径、本地 `shortcuts` 与加载中态），不阻塞等待慢速远端 `listdir`；客户端随后异步调 `dirpicker.go` 拉取远端目录并拿回最新快照（单调 `state_seq`、当前路径、上级、视觉态、按「显示隐藏文件夹」开关（`dirpicker.set`）过滤后的 `entries`、`dirty` 与 `dim_list`、错误/不可达原因、`can_confirm`、`confirm_outcome`）；
      - `dirpicker.confirm` 接受可选 `input` 字段以支持 `StatusUnreachable` 下直接确认本地最新输入；
      - 显示/隐藏隐藏目录留在客户端本地过滤 `entries`（不再经 `toggle_hidden` 跨进程重传最多 2,000 条目录列表）。
    - **双端最小防乱序与局部编辑态守卫**：Go 侧按 `picker_id` 与 `listSeq`/`checkSeq` 自动丢弃在途慢 `listdir`/`checkdir` 回包，对已过期或已关闭的会话返回显式 `stale`/`closed` 标记（不作为不可达 RPC error）；因 `dirpicker.go` 走 `blocking` 路由，客户端薄适配器仅保留轻量 `latestAppliedSeq` 单调去重与 `dismissed` 保护，防止快速连点目录时并发回包乱序或作废回包误落 `unreachable`。

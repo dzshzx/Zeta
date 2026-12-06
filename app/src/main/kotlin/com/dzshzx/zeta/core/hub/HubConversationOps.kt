@@ -82,6 +82,9 @@ internal constructor(
     @Volatile private var watchedSwarmMember: String = ""
     private val swarmRefreshPending = AtomicBoolean(false)
 
+    // 见 [scheduleWatchedExtrasFallback]；只在主线程读写
+    private var extrasFallback: Runnable? = null
+
     private var watchingCount: Int = 0
     private var sentWatching: Pair<Long, Boolean>? = null
 
@@ -294,67 +297,6 @@ internal constructor(
         }
     }
 
-    fun sendBackground(
-        conversation: Conversation,
-        text: String,
-        mode: String?,
-        rules: JsonObject?,
-        unattended: HubUnattendedSpec?,
-        allowAll: Boolean = false,
-        onDone: (String?) -> Unit,
-    ) {
-        submitConvWrite(
-            conversation,
-            onUnavailable = { runtime.main.post { onDone(Strings.coreConvHostLost()) } },
-        ) { client ->
-            val err =
-                deliverBackgroundSend(client, conversation, text, mode, rules, unattended, allowAll)
-            runtime.main.post { onDone(err) }
-        }
-    }
-
-    private fun deliverBackgroundSend(
-        client: HubTransport,
-        conversation: Conversation,
-        text: String,
-        mode: String?,
-        rules: JsonObject?,
-        unattended: HubUnattendedSpec?,
-        allowAll: Boolean,
-    ): String? {
-        awaitPendingOpen(conversation)
-        val convId = convIdOf(conversation).orEmpty()
-        if (convId.isNotEmpty()) {
-            val params =
-                HubConvParams.sendParams(
-                        text = text,
-                        mode = mode,
-                        rules = rules,
-                        unattended = unattended,
-                        allowAll = allowAll,
-                    )
-                    .onConv(convId)
-            return runCatching { client.call("chat.send", params, BG_CALL_TIMEOUT_MS) }
-                .exceptionOrNull()
-                ?.let { it.message ?: Strings.coreFailedGeneric() }
-        }
-        val spec =
-            bgSpecFor(
-                conversation = conversation,
-                text = text,
-                mode = mode.orEmpty(),
-                allowAll = allowAll,
-                rules = rules,
-                unattended = unattended,
-            ) ?: return Strings.coreConvClosed()
-        runtime.awaitControlSettled()
-        return runCatching { openBackgroundFor(client, conversation, spec) }
-            .fold(
-                onSuccess = { info -> if (info == null) Strings.coreConvCantOpen() else null },
-                onFailure = { it.message ?: Strings.coreFailedGeneric() },
-            )
-    }
-
     private fun openBackgroundFor(
         client: HubTransport,
         conversation: Conversation,
@@ -380,14 +322,7 @@ internal constructor(
         return info
     }
 
-    private fun bgSpecFor(
-        conversation: Conversation,
-        text: String = "",
-        mode: String = "",
-        allowAll: Boolean = false,
-        rules: JsonObject? = null,
-        unattended: HubUnattendedSpec? = null,
-    ): HubBackgroundSendSpec? {
+    private fun bgSpecFor(conversation: Conversation): HubBackgroundSendSpec? {
         val sid = conversation.sessionId ?: conversation.view.state.session
         val key = conversation.view.state.key
         if (sid.isNullOrEmpty() && key.isEmpty()) return null
@@ -396,11 +331,6 @@ internal constructor(
             cwd = conversation.cwd,
             sessionId = sid.orEmpty(),
             harness = conversation.harness,
-            text = text,
-            mode = mode,
-            allowAll = allowAll,
-            rules = rules,
-            unattended = unattended,
             key = key,
         )
     }
@@ -950,16 +880,38 @@ internal constructor(
             handleRemovedConvIds(patch.removedConvIds)
         }
         val current = conversations?.current
-        var refreshedCurrent = false
+        var currentExtrasChanged = false
         for (chat in patch.conversations) {
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
             if (!applyProjectionOrResync(seq, patch, target, chat)) return
-            if (target.conv === current) {
-                refreshWatchedExtras(target.conv)
-                refreshedCurrent = true
+            if (target.conv === current && touchesWatchedExtras(patch, chat)) {
+                currentExtrasChanged = true
             }
         }
-        if (!refreshedCurrent && current != null) refreshWatchedExtras(current)
+        if (current == null) return
+        if (currentExtrasChanged) refreshWatchedExtras(current) else scheduleWatchedExtrasFallback()
+    }
+
+    /** 当前对话的后台任务或协同工作板字段这次带了新值（非全量增量里省略的大字段表示没变）。 */
+    private fun touchesWatchedExtras(patch: HubChatPatch, chat: HubChatState): Boolean =
+        patch.full ||
+            ChatOmittedField.Tasks !in chat.omittedFields ||
+            ChatOmittedField.Swarm !in chat.omittedFields
+
+    /**
+     * 看着的任务输出、子代理记录与协同工作板由核心单独推送，中枢只在统一序号上报一次「有变化」。这次推送若和别的对话
+     * 或当前对话正文的变化合进同一份增量，增量里看不出来，所以这类增量不立刻整份拉取，而是最多每 [EXTRAS_FALLBACK_DELAY_MS]
+     * 补拉一次：流式期间不再每条增量都拉，合并进去的推送也最多晚这么久显示。
+     */
+    private fun scheduleWatchedExtrasFallback() {
+        if (extrasFallback != null) return
+        if (watchedTasks.isEmpty() && watchedSubagents.isEmpty() && watchedSwarm == null) return
+        val task = Runnable {
+            extrasFallback = null
+            if (!runtime.closed.get()) conversations?.current?.let(::refreshWatchedExtras)
+        }
+        extrasFallback = task
+        runtime.main.postDelayed(task, EXTRAS_FALLBACK_DELAY_MS)
     }
 
     private fun trackServerConvIds(patch: HubChatPatch) {
@@ -1087,6 +1039,10 @@ internal constructor(
     }
 
     private fun refreshWatchedExtras(target: Conversation) {
+        extrasFallback?.let {
+            runtime.main.removeCallbacks(it)
+            extrasFallback = null
+        }
         val client = runtime.binding.running ?: return
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
             scheduleExtrasRefresh(target)
@@ -1616,5 +1572,7 @@ internal constructor(
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
         private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
+        // 核心看着任务输出时每秒问一次，补拉间隔与它一致
+        private const val EXTRAS_FALLBACK_DELAY_MS = 1_000L
     }
 }

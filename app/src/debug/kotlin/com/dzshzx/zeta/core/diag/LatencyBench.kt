@@ -46,7 +46,7 @@ class LatencyBench : BroadcastReceiver() {
         warm: Int,
         cold: Int,
     ) {
-        bridge?.sessions?.ensureSynced()
+        bridge?.sessions?.start()
         // 刚启动时手机的 Debian 与中枢设备清单可能还在初始化
         val deadline = System.nanoTime() + 30_000_000_000L
         while (bridge != null && !deviceSettings.devicesSynced && System.nanoTime() < deadline) {

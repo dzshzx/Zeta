@@ -29,7 +29,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
-		"dirpicker.open", "dirpicker.go", "dirpicker.confirm", "dirpicker.close", "device.checkcwd", "device.setcwd",
+		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.checkcwd", "device.setcwd",
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",

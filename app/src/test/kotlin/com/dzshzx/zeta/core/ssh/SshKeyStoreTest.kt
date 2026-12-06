@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDir
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import org.junit.Assert.assertEquals

@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +79,7 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,10 +92,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal data class AskSavePrompt(val path: String, val reason: String, val off: Boolean)
 
 /**
- * 远程目录选择器的极薄视图绑定适配器：状态机留在 Go 中枢 `hub/dirpicker.State`，本类仅维护单调 `latestAppliedSeq` 去重、`dismissed`
- * 保护、原生输入框本地 `dirty`（含 `ProblemInvalid` 编辑标脏）与隐藏项本地过滤。
+ * 远程目录选择器的极薄视图绑定适配器：状态机留在 Go 中枢 `hub/dirpicker.State`，未提交标记、列表变淡、能否确认与隐藏文件夹过滤都直接读快照。 本类只维护单调
+ * `latestAppliedSeq` 去重、`dismissed` 保护、输入框的本地文本（键入不等回包）以及待经 `dirpicker.set` 同步给中枢的文本与开关。
  */
 internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: String) {
+    /** 待经 `dirpicker.set` 交给中枢的改动；[input]、[showHidden] 为 null 表示该项中枢已知。 */
+    data class SyncRequest(val pickerId: String, val input: String?, val showHidden: Boolean?)
+
     var pickerId: String? = null
         private set
 
@@ -110,13 +115,15 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
     var input: String by mutableStateOf(initialInput)
         private set
 
-    var dirty: Boolean by mutableStateOf(false)
-        private set
-
-    private var invalidInput: String? = null
-
+    /** 菜单里「显示隐藏文件夹」的勾选状态；列出哪些文件夹以中枢快照为准。 */
     var showHidden: Boolean by mutableStateOf(false)
         private set
+
+    private var syncedInput: String by mutableStateOf(initialInput)
+    private var syncedShowHidden: Boolean by mutableStateOf(false)
+
+    // 上次前往或确认之后用户又改过输入框：这时回包里的路径栏文本是旧的，不能盖掉用户正在输的内容
+    private var editedSinceAction = false
 
     var loading: Boolean by mutableStateOf(true)
         private set
@@ -127,9 +134,11 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
     var transportError: String by mutableStateOf("")
         private set
 
-    val visibleEntries: List<RemoteDirEntry> by derivedStateOf {
-        if (showHidden) snapshot.entries else snapshot.entries.filterNot { it.name.startsWith(".") }
-    }
+    val visibleEntries: List<RemoteDirEntry>
+        get() = snapshot.entries
+
+    val dirty: Boolean
+        get() = snapshot.dirty
 
     val unreachableReason: String
         get() = snapshot.unreachable.ifEmpty { transportError }
@@ -138,17 +147,18 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
         get() = unreachableReason.isNotEmpty()
 
     val dimList: Boolean
-        get() = !isUnreachable && dirty && snapshot.problem.isEmpty()
+        get() = transportError.isEmpty() && snapshot.dimList
 
     val parent: String?
         get() = snapshot.parent.takeIf { it.isNotEmpty() }
 
+    /** 中枢连不上时问不到它，只能按输入是否为空放行，选定后由确认失败的兜底流程处理。 */
     val canConfirm: Boolean
         get() =
             when {
                 loading || checking || pickerId == null -> false
-                isUnreachable -> if (dirty) input.trim().isNotEmpty() else snapshot.canConfirm
-                else -> snapshot.canConfirm && !dirty
+                transportError.isNotEmpty() -> input.trim().isNotEmpty()
+                else -> snapshot.canConfirm
             }
 
     fun toggleShowHidden() {
@@ -157,32 +167,50 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
 
     fun updateInput(text: String) {
         input = text
-        dirty =
-            if (invalidInput != null) {
-                text != invalidInput
-            } else {
-                text.trim() != snapshot.path
-            }
+        editedSinceAction = true
+    }
+
+    /** 本地文本或开关与中枢已知的不一致时返回要同步的内容。 */
+    fun pendingSync(): SyncRequest? {
+        val id = pickerId?.takeIf { !dismissed } ?: return null
+        val nextInput = input.takeIf { it != syncedInput }
+        val nextHidden = showHidden.takeIf { it != syncedShowHidden }
+        if (nextInput == null && nextHidden == null) return null
+        return SyncRequest(id, nextInput, nextHidden)
+    }
+
+    /** 发出 [request] 前调用，避免回包到达前重复发送同一份改动。 */
+    fun markSyncing(request: SyncRequest) {
+        request.input?.let { syncedInput = it }
+        request.showHidden?.let { syncedShowHidden = it }
     }
 
     fun beginGo(): String? {
         if (dismissed || checking) return null
         val id = pickerId ?: return null
+        editedSinceAction = false
+        // 前往、进入、上级、刷新都会让中枢重设路径栏，还没同步的文本不必再发
+        syncedInput = input
         loading = true
-        dirty = false
-        invalidInput = null
         transportError = ""
         return id
     }
 
-    fun beginConfirm(): Pair<String, String?>? {
+    /** 返回会话号与路径栏最新文本：中枢按这份文本判断，免得 `dirpicker.set` 还在路上时按旧文本放行。 */
+    fun beginConfirm(): Pair<String, String>? {
         if (dismissed || !canConfirm) return null
         val id = pickerId ?: return null
+        editedSinceAction = false
+        syncedInput = input
         checking = true
-        return id to (if (isUnreachable) input else null)
+        return id to input
     }
 
-    fun applySnapshot(next: RemoteDirPickerSnapshot): Boolean {
+    /**
+     * 应用一份快照。[fromSync] 为真表示是 `dirpicker.set` 的回包：用户可能已经又键入了，不拿它改输入框；
+     * 其余回包在中枢那边没有未提交修改、且本地发起操作后没再改过输入框时，把输入框对齐到中枢的路径栏文本（前往、进入、核对被拒都会改它）。
+     */
+    fun applySnapshot(next: RemoteDirPickerSnapshot, fromSync: Boolean = false): Boolean {
         if (dismissed || next.stale || next.closed) return false
         if (pickerId != null && next.pickerId != pickerId) return false
         if (next.stateSeq < latestAppliedSeq) return false
@@ -192,23 +220,12 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
         loading = next.loading
         checking = next.checking
         transportError = ""
-        syncInput(next)
+        if (!fromSync && !editedSinceAction && !next.dirty && next.input.isNotEmpty()) {
+            input = next.input
+        }
+        syncedInput = next.input
+        syncedShowHidden = next.showHidden
         return true
-    }
-
-    private fun syncInput(next: RemoteDirPickerSnapshot) {
-        if (next.problemKind == "invalid") {
-            if (next.input.isNotEmpty()) input = next.input
-            invalidInput = input
-            dirty = false
-            return
-        }
-        invalidInput = null
-        val forceSync = next.confirmOutcome == RemoteDirConfirmOutcome.Blocked
-        if (next.path.isNotEmpty() && (!dirty || forceSync)) {
-            input = next.path
-            dirty = false
-        }
     }
 
     fun applyTransportFailure(err: Throwable) {
@@ -280,7 +297,7 @@ internal fun RemoteDirPickerScreen(
         }
     }
     val reload: () -> Unit = {
-        val rawInput = if (state.isUnreachable && state.dirty) state.input else null
+        val rawInput = state.input.takeIf { state.isUnreachable }
         go(PickerGoRequest(action = "reload", input = rawInput))
     }
     val confirm: () -> Unit = {
@@ -332,6 +349,7 @@ internal fun RemoteDirPickerScreen(
             }
         listed.fold(state::applySnapshot, state::applyTransportFailure)
     }
+    LaunchedEffect(state) { syncDirPickerInput(deviceSettings, state) }
 
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
@@ -376,6 +394,24 @@ internal fun RemoteDirPickerScreen(
             )
         }
     }
+}
+
+/** 把输入框文本与「显示隐藏文件夹」开关按顺序同步给中枢：上一条回包到了才发下一条，期间的多次改动合成最新一份。 */
+private suspend fun syncDirPickerInput(
+    deviceSettings: DeviceSettingsStore,
+    state: DirPickerAdapter,
+) {
+    snapshotFlow { state.pendingSync() }
+        .filterNotNull()
+        .collect { req ->
+            state.markSyncing(req)
+            val result =
+                withContext(Dispatchers.IO) {
+                    deviceSettings.setDirPicker(req.pickerId, req.input, req.showHidden)
+                }
+            // 同步失败不打断浏览：点「使用」时会带上最新文本，前往、刷新失败时再报连不上
+            result.onSuccess { state.applySnapshot(it, fromSync = true) }
+        }
 }
 
 private fun launchDirGo(

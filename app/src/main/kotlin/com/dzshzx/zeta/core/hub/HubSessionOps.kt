@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.hub.wire.DirPickerCloseParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerConfirmParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerGoParamsWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerOpenParamsWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.LocalConfigHostsReplyWire
 import com.dzshzx.zeta.core.hub.wire.LocalEnsureHelperReplyWire
@@ -441,6 +442,30 @@ internal constructor(
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
     }
 
+    fun setDirPicker(
+        pickerId: String,
+        input: String? = null,
+        showHidden: Boolean? = null,
+    ): Result<RemoteDirPickerSnapshot> = runCatching {
+        val client =
+            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
+        val reply =
+            client
+                .call(
+                    "dirpicker.set",
+                    HubWireJson.encodeObject(
+                        DirPickerSetParamsWire.serializer(),
+                        DirPickerSetParamsWire(
+                            pickerId = pickerId,
+                            input = input,
+                            showHidden = showHidden,
+                        ),
+                    ),
+                )
+                .jsonObject
+        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
+    }
+
     fun confirmDirPicker(
         pickerId: String,
         input: String? = null,
@@ -469,22 +494,6 @@ internal constructor(
             ),
         )
 
-    fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            client
-                .call(
-                    "device.checkcwd",
-                    buildJsonObject {
-                        put("id", id)
-                        put("path", path)
-                    },
-                )
-                .jsonObject
-        HubDevicesDecoder.decodeCwdCheck(reply)
-    }
-
     fun configHosts(): Result<List<String>> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
@@ -508,8 +517,6 @@ internal constructor(
             )
         reply.path ?: throw HubException("missing path in local.ensure_helper reply")
     }
-
-    fun ensureSynced(): Boolean = start()
 
     private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client =

@@ -387,9 +387,14 @@ class HubConversationBridgeForegroundGuardTest {
             assertTrue("慢 send 应已到达中枢", slowEntered.await(5, TimeUnit.SECONDS))
 
             val fastBDone = CountDownLatch(1)
-            gBridge.conversations.sendBackground(convB, "fast-b", null, null, null) {
-                fastBDone.countDown()
-            }
+            gBridge.conversations.send(
+                convB,
+                "fast-b",
+                emptyList(),
+                emptyList(),
+                onFailed = { fastBDone.countDown() },
+                onDone = { fastBDone.countDown() },
+            )
             gBridge.conversations.interrupt(convA)
             gBridge.conversations.answer(convA, "req-1", PermissionReply.Allow)
 

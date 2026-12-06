@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +15,6 @@ import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
-import com.dzshzx.zeta.core.hub.RemoteCwdCheck
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
 import com.dzshzx.zeta.i18n.Strings
@@ -523,6 +523,14 @@ internal constructor(
         bridgeProvider()?.sessions?.goDirPicker(pickerId, action, path, name, input)
             ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
 
+    fun setDirPicker(
+        pickerId: String,
+        input: String? = null,
+        showHidden: Boolean? = null,
+    ): Result<RemoteDirPickerSnapshot> =
+        bridgeProvider()?.sessions?.setDirPicker(pickerId, input, showHidden)
+            ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
+
     fun confirmDirPicker(pickerId: String, input: String? = null): Result<RemoteDirPickerSnapshot> =
         bridgeProvider()?.sessions?.confirmDirPicker(pickerId, input)
             ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
@@ -530,10 +538,6 @@ internal constructor(
     fun closeDirPicker(pickerId: String) {
         bridgeProvider()?.sessions?.closeDirPicker(pickerId)
     }
-
-    fun checkRemoteCwd(id: String, path: String): Result<RemoteCwdCheck> =
-        bridgeProvider()?.sessions?.checkDeviceCwd(id, path)
-            ?: Result.failure(IllegalStateException(unavailableReason(id)))
 
     fun home(backend: String): String? =
         if (backend == Backends.LOCAL) localHomeProvider() else remoteHost(backend)?.home
@@ -711,16 +715,6 @@ internal constructor(
             .forEach { host -> Harnesses.ALL.forEach { h -> resetModels(host.id, h) } }
     }
 
-    internal fun updateRemoteHosts(hosts: List<RemoteHost>) {
-        val before = hubRemoteHosts.associateBy { it.id }
-        hubRemoteHosts = hosts
-        hubNeedsDebian.clear()
-        hubNeedsDebian[Backends.LOCAL] = true
-        hosts.forEach { hubNeedsDebian[it.id] = it.via == RemoteHost.Via.Debian }
-        resetChangedHostModels(before, hosts)
-        cleanupRemovedDeviceCaches()
-    }
-
     internal fun cleanupRemovedDeviceCaches() {
         val ids = backends.toSet()
         modelStates.keys.retainAll { it.backend in ids }
@@ -813,6 +807,11 @@ internal constructor(
     ): HubModelChoices =
         modelStates[harnessKey(backend, harness)]?.choices ?: HubModelChoices.UNKNOWN
 
+    /**
+     * 测试直接塞入设备上报的模型清单，并作废在途的读取。生产代码只经 [refreshModelChoices] 的读取回调写入：
+     * 那里还要比对新旧来源、来源变了时重读默认值，与这里的直接覆盖不是同一件事，所以不合并。
+     */
+    @VisibleForTesting
     fun updateModelChoices(
         backend: String,
         choices: HubModelChoices,
