@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -260,7 +259,6 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
             BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
                 export?.let(exporter::save)
             }
-            Spacer(Modifier.width(4.dp))
             BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
                 export?.let(exporter::share)
             }

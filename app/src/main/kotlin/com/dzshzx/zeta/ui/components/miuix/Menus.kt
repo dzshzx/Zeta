@@ -81,6 +81,7 @@ import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassSecondaryPopup
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
@@ -674,9 +675,9 @@ fun IconMenuButton(
 }
 
 /**
- * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。至少 38dp
- * 高，最宽和别的胶囊一样（[PillMaxWidth]），名字太长时省略名字、箭头留着。 [cornerRadius] 为 null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取
- * [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
+ * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。玻璃态最小高度对齐
+ * [GlassPillGroupHeight]（44dp），非玻璃态至少 38dp 高，最宽和别的胶囊一样（[PillMaxWidth]），名字太长时省略名字、箭头留着。
+ * [cornerRadius] 为 null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取 [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
  */
 @Composable
 fun DropdownPill(
@@ -690,44 +691,20 @@ fun DropdownPill(
     glass: Boolean = LocalInGlassTopBar.current,
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
-    val glassShape =
-        remember(cornerRadius) {
-            cornerRadius?.let(::clearGlassShape) ?: CapsuleGlassShape
-        }
-    val clickModifier =
-        if (showIndication) Modifier.clickable(onClick = onClick)
-        else
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-    val baseSurface: @Composable () -> Modifier = {
-        if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
-        // 半透明的底在超椭圆上用 squircleSurface 画
-        else Modifier.squircleSurface(colors.tonalFill, cornerRadius)
-    }
     val surfaceModifier =
-        if (glass) {
-            Modifier.clearGlass(
-                backdrop = currentGlassBackdrop(),
-                shape = glassShape,
-                edgeShape = if (cornerRadius == null) CircleShape else glassShape,
-                fallback = baseSurface,
-            )
-        } else {
-            baseSurface()
-        }
+        dropdownPillSurface(
+            glass = glass,
+            cornerRadius = cornerRadius,
+            showIndication = showIndication,
+            onClick = onClick,
+        )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
-                .heightIn(min = 38.dp)
+                .heightIn(min = if (glass) GlassPillGroupHeight else 38.dp)
                 .widthIn(max = PillMaxWidth)
                 .then(surfaceModifier)
-                .clip(shape)
-                .then(clickModifier)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
         if (leadIcon != null) {
@@ -755,6 +732,53 @@ fun DropdownPill(
             tint = colors.onSurfaceVariantActions,
         )
     }
+}
+
+@Composable
+private fun dropdownPillSurface(
+    glass: Boolean,
+    cornerRadius: Dp?,
+    showIndication: Boolean,
+    onClick: () -> Unit,
+): Modifier {
+    if (glass) {
+        val backdrop = currentGlassBackdrop()
+        val glassShape =
+            remember(cornerRadius) {
+                cornerRadius?.let(::clearGlassShape) ?: CapsuleGlassShape
+            }
+        val edgeShape = if (cornerRadius == null) CircleShape else glassShape
+        val glassSurface =
+            if (cornerRadius == null) {
+                Modifier.clearGlassCapsule(backdrop)
+            } else {
+                val fill = GlassTopAppBarDefaults.buttonFill()
+                Modifier.clearGlass(
+                    backdrop = backdrop,
+                    shape = glassShape,
+                    edgeShape = glassShape,
+                    fallback = { Modifier.background(fill, glassShape).outerEdge(glassShape) },
+                )
+            }
+        return Modifier.glassClickable(enabled = true, onClick = onClick)
+            .then(glassSurface)
+            .clip(edgeShape)
+    }
+    val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
+    val fill = MiuixTheme.colorScheme.tonalFill
+    val baseSurface =
+        if (cornerRadius == null) Modifier.background(fill, CircleShape)
+        // 半透明的底在超椭圆上用 squircleSurface 画
+        else Modifier.squircleSurface(fill, cornerRadius)
+    val clickModifier =
+        if (showIndication) Modifier.clickable(onClick = onClick)
+        else
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+    return baseSurface.clip(shape).then(clickModifier)
 }
 
 /** 弹层、长按说明与屏幕左右边缘保持的安全距离（同 Miuix 玻璃弹窗）。 */

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
@@ -47,6 +48,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -436,8 +438,8 @@ fun GlassSearchField(
 }
 
 /**
- * 纯胶囊搜索输入框（基于 Miuix `InputField` + 单行省略占位提示），不带 `SearchBar` 外壳与内置取消按钮，适合由外层底栏统一管理
- * 边距与右侧操作槽位的场景。[glass] 为 true 且具备背景图时使用透明液态玻璃胶囊（[clearGlassCapsule]）。
+ * 纯胶囊搜索输入框（基于 Miuix `InputField` + 单行省略占位提示），不带 `SearchBar` 外壳与内置取消按钮，适合由外层底栏统一管理 边距与右侧操作槽位的场景。高度对齐
+ * [GlassPillGroupHeight]（44dp）；[glass] 为 true 时统一经 [clearGlassCapsule] 渲染透明液态玻璃或降级实底与外沿细线。
  */
 @Composable
 fun GlassSearchInputField(
@@ -455,14 +457,16 @@ fun GlassSearchInputField(
     val fallbackColor =
         when {
             color != Color.Unspecified -> color
+            glass -> GlassTopAppBarDefaults.buttonFill()
             LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
-    val resolvedBackdrop = if (glass) backdrop else null
     val showPlaceholder = query.isEmpty() && !expanded && label.isNotEmpty()
     val fieldModifier =
-        (if (resolvedBackdrop != null) Modifier.clearGlassCapsule(resolvedBackdrop, fallbackColor)
-            else Modifier)
+        Modifier.height(GlassPillGroupHeight)
+            .then(
+                if (glass) Modifier.clearGlassCapsule(backdrop, fallbackColor) else Modifier,
+            )
             .semantics { if (showPlaceholder) contentDescription = label }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         InputField(
@@ -472,7 +476,7 @@ fun GlassSearchInputField(
             expanded = expanded,
             onExpandedChange = onExpandedChange,
             label = "",
-            color = if (resolvedBackdrop != null) Color.Transparent else fallbackColor,
+            color = if (glass) Color.Transparent else fallbackColor,
             modifier = fieldModifier,
         )
         if (showPlaceholder) {

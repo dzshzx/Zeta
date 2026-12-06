@@ -237,7 +237,7 @@ fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius, smo
 
 /** 轮廓外侧 0.5dp 压暗细线：落在线外半个线宽，不遮盖玻璃内部高光边。 */
 @Composable
-private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
+internal fun Modifier.outerEdge(edgeShape: Shape): Modifier {
     val edge = if (MiuixTheme.colorScheme.isDark) DarkOuterEdge else LightOuterEdge
     return drawWithCache {
         val w = OuterEdgeWidth.toPx()
@@ -300,7 +300,7 @@ fun Modifier.clearGlassCapsule(
 
 /** 玻璃胶囊共用的按压缩放与禁用穿透拦截修饰符。 */
 @Composable
-private fun Modifier.glassClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
+internal fun Modifier.glassClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
     if (!enabled) return pointerInput(Unit) { detectTapGestures {} }
     val interaction = remember { MutableInteractionSource() }
     return glassPress(interaction)
