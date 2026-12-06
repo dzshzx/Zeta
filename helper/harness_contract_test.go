@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/klauspost/compress/zstd"
 )
 
 type harnessContractFixture struct {
@@ -322,5 +323,67 @@ func TestSystemCLIParameterizedRPC(t *testing.T) {
 	}
 	if v := result(c, "system.codex", ""); v["version"] != "0.174.0" {
 		t.Fatalf("legacy system.codex alias = %v", v)
+	}
+}
+
+// TestCodexSubagentZstGrowthSetsReset 验证压缩子代理 rollout 增大重读时置 Reset=true 避免重复追加。
+func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
+	e := testEnv(t)
+	parentID := "019d7000-0000-7000-8000-000000000001"
+	childID := "019d7000-0000-7000-8000-000000000002"
+	dayDir := filepath.Join(codexstore.Dir(e.home), "sessions", "2026", "12", "06")
+	parentPath := filepath.Join(dayDir, "rollout-2026-12-06T10-00-00-"+parentID+".jsonl")
+	childPath := filepath.Join(dayDir, "rollout-2026-12-06T10-00-05-"+childID+".jsonl.zst")
+
+	writeFile(t, parentPath, strings.Join([]string{
+		`{"timestamp":"2026-12-06T10:00:00Z","type":"session_meta","payload":{"id":"` + parentID + `","cwd":"/proj/codex"}}`,
+		`{"timestamp":"2026-12-06T10:00:01Z","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","call_id":"call_zst","arguments":"{\"message\":\"check\"}"}}`,
+		`{"timestamp":"2026-12-06T10:00:02Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_zst","output":"{\"agent_id\":\"` + childID + `\"}"}}`,
+	}, "\n")+"\n")
+
+	writeZst := func(lines []string) {
+		t.Helper()
+		enc, err := zstd.NewWriter(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer enc.Close()
+		compressed := enc.EncodeAll([]byte(strings.Join(lines, "\n")+"\n"), nil)
+		if err := os.MkdirAll(filepath.Dir(childPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(childPath, compressed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	v1 := []string{
+		`{"timestamp":"2026-12-06T10:00:05Z","type":"session_meta","payload":{"id":"` + childID + `","cwd":"/proj/codex","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parentID + `","depth":1}}}}}`,
+		`{"timestamp":"2026-12-06T10:00:06Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"check"}]}}`,
+		`{"timestamp":"2026-12-06T10:00:07Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"first reply"}]}}`,
+	}
+	writeZst(v1)
+
+	r1, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}}, subagentChunk)
+	if err != nil || r1.Missing || r1.Reset || r1.Offset <= 0 || len(r1.Events) != 2 || !r1.Events[0].Prompt {
+		t.Fatalf("initial zst read = (%+v, %v)", r1, err)
+	}
+	// 文件未变化时再次读取不重头、不重置。
+	rSame, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, subagentChunk)
+	if err != nil || rSame.Reset || len(rSame.Events) != 0 || rSame.Offset != r1.Offset {
+		t.Fatalf("unchanged zst read = (%+v, %v)", rSame, err)
+	}
+	// 文件增大后再次读取：无法按压缩偏移续读，必须 Reset=true 返回完整最新事件。
+	v2 := append(append([]string(nil), v1...),
+		`{"timestamp":"2026-12-06T10:00:08Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"second reply appended later with extra text to ensure compressed size grows"}]}}`,
+	)
+	writeZst(v2)
+
+	r2, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, subagentChunk)
+	if err != nil || r2.Missing || !r2.Reset || r2.Offset <= r1.Offset || len(r2.Events) != 3 || !r2.Events[0].Prompt {
+		t.Fatalf("grown zst read = (%+v, %v)", r2, err)
+	}
+	if !strings.Contains(fmt.Sprint(r2.Events), "second reply") {
+		t.Fatalf("grown zst events missing updated reply: %+v", r2.Events)
 	}
 }

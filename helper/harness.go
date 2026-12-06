@@ -1075,7 +1075,7 @@ func (r codexRecord) readSubagentChunk(offset, line int64, chunk int) (subagentR
 	if err != nil {
 		return subagentRead{}, err
 	}
-	return subagentRead{data: data, offset: 0, nextOffset: fi.Size(), line: 0}, nil
+	return subagentRead{data: data, offset: 0, nextOffset: fi.Size(), line: 0, reset: offset > 0}, nil
 }
 
 func (r codexRecord) subagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
