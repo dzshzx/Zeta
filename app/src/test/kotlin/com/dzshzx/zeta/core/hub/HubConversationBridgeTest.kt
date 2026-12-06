@@ -628,11 +628,14 @@ class HubConversationBridgeTest {
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
         assertSame(fg, conversations.current)
 
-        // 还没有 conv_id 时发送入口先经 bg.open_and_send 打开并登记 conv_id
+        // 还没有 conv_id 时发送入口先经 bg.open_and_send 打开并登记 conv_id。
+        // 回调只说明中枢收下了，busy 要等增量到了才变：等这一轮的结束提醒，不靠 !busy 判断答完
         var err1: String? = "pending"
         sendTo(env, unopened, "后台第一句") { err1 = it }
         awaitMain(20_000L) {
-            err1 != "pending" && !unopened.busy && env.bridge.convIdOf(unopened) != null
+            err1 != "pending" &&
+                env.bridge.convIdOf(unopened) != null &&
+                env.alerts.events.any { it.kind == "finished" && it.conversation === unopened }
         }
         assertEquals(null, err1)
         val bgConvId = env.bridge.convIdOf(unopened)!!
