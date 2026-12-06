@@ -202,7 +202,12 @@ fun SessionPane(
     val dropFar: (Collection<SessionSummary>) -> Unit = { removed ->
         farRevealed = removeFarSessions(farRevealed, removed)
     }
-    LaunchedEffect(hub.backend, hub.allHosts) { farRevealed = emptyList() }
+    // 归档的会话收在底部的入口里，点进去单独看
+    var showArchived by remember { mutableStateOf(false) }
+    LaunchedEffect(hub.backend, hub.allHosts) {
+        farRevealed = emptyList()
+        showArchived = false
+    }
     // 搜索统一交由 zeta-hub 的 search / search.clear 检索
     var query by rememberSaveable { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -275,8 +280,6 @@ fun SessionPane(
             end = { session -> confirming = askEnd(hub, listOf(session)) },
             delete = { session -> deleting = deletePrompt(session, hub::isActive) },
         )
-    // 归档的会话收在底部的入口里，点进去单独看
-    var showArchived by remember { mutableStateOf(false) }
     val groups =
         remember(all, pins, showArchived, sort) {
             SessionGroups(all, pins, showArchived, sort)
@@ -284,8 +287,6 @@ fun SessionPane(
     ResetArchivedWhenEmpty(
         showArchived = showArchived,
         archivedEmpty = groups.archived.isEmpty(),
-        allEmpty = all.isEmpty(),
-        hostKey = Pair(hub.backend, hub.allHosts),
         onReset = { showArchived = false },
     )
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
@@ -546,21 +547,15 @@ private fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean =
     }
 }
 
-/** 归档列表变空时退出归档视图；切设备瞬时列表为空期间保持不踢出，待该设备已加载过非空列表或确认无归档后再复位。 */
+/** 归档列表变空时退出归档视图。 */
 @Composable
 private fun ResetArchivedWhenEmpty(
     showArchived: Boolean,
     archivedEmpty: Boolean,
-    allEmpty: Boolean,
-    hostKey: Any,
     onReset: () -> Unit,
 ) {
-    var seenNonEmpty by remember(hostKey) { mutableStateOf(false) }
-    LaunchedEffect(showArchived, archivedEmpty, allEmpty, hostKey) {
-        if (!allEmpty) seenNonEmpty = true
-        if (showArchived && archivedEmpty && (!allEmpty || seenNonEmpty)) {
-            onReset()
-        }
+    LaunchedEffect(showArchived, archivedEmpty) {
+        if (showArchived && archivedEmpty) onReset()
     }
 }
 
