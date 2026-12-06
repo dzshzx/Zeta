@@ -423,6 +423,12 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
       "display_name": "Codex Auto Review",
       "visibility": "hide",
       "supported_reasoning_levels": ["high"]
+    },
+    {
+      "slug": "gpt-internal-none",
+      "display_name": "GPT Internal",
+      "visibility": "none",
+      "supported_reasoning_levels": ["high"]
     }
   ]
 }`)
