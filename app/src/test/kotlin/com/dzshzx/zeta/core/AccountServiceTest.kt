@@ -289,5 +289,11 @@ internal class FakeAccountsBridge : AccountsHubBridge {
         logoutError?.let { error(it) }
     }
 
+    var foregroundHistory = mutableListOf<Boolean>()
+
+    override fun setForeground(foreground: Boolean) {
+        foregroundHistory += foreground
+    }
+
     override fun close() = Unit
 }

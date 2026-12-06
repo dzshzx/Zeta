@@ -46,10 +46,10 @@ class FocusCoordinatorTest {
     private fun conv(
         key: String = "c1",
         title: String = "修 bug",
+        backend: String = Backends.LOCAL,
         active: Boolean = true,
         busy: Boolean = true,
         offline: Boolean = false,
-        backgroundTasks: Int = 0,
         quiet: Boolean = false,
         pending: UserPrompt? = null,
         step: Step = Step("正在思考", StepKind.THINKING),
@@ -58,10 +58,10 @@ class FocusCoordinatorTest {
         ConversationStatus(
             key = key,
             title = title,
+            backend = backend,
             active = active,
             busy = busy,
             offline = offline,
-            backgroundTasks = backgroundTasks,
             quiet = quiet,
             pending = pending,
             step = step,
@@ -261,15 +261,104 @@ class FocusCoordinatorTest {
         assertFalse(waitingOnly.service.wakeLock)
         assertNull(waitingOnly.liveTickDelayMs)
 
-        // 有后台任务在跑（即使不 busy）：持唤醒锁
+        // 仅剩后台任务（active = true 但 busy = false）：保活、busy = true，不持唤醒锁
         val bgTasks =
             coordinator.reconcile(
                 FocusSnapshot(
-                    conversations = listOf(conv(active = true, busy = false, backgroundTasks = 2)),
+                    conversations = listOf(conv(active = true, busy = false)),
                 ),
             )
         assertTrue(bgTasks.service.active)
-        assertTrue(bgTasks.service.wakeLock)
+        assertTrue(bgTasks.service.busy)
+        assertFalse(bgTasks.service.wakeLock)
+        assertNull(bgTasks.liveTickDelayMs)
+
+        // 远程主机对话正在回答：照常保活并展示进度焦点，但不持唤醒锁
+        val remoteBusy =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "remote-1",
+                                backend = "r-1",
+                                active = true,
+                                busy = true,
+                            ),
+                        ),
+                ),
+            )
+        assertTrue(remoteBusy.service.active)
+        assertTrue(remoteBusy.service.busy)
+        assertFalse(remoteBusy.service.wakeLock)
+        assertTrue(remoteBusy.service.focus is AgentFocus.Progress)
+
+        // 远程主机对话叠加本机对话在回答：由本机对话持有唤醒锁
+        val localAndRemote =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "remote-1", backend = "r-1", active = true, busy = true),
+                            conv(
+                                key = "local-1",
+                                backend = Backends.LOCAL,
+                                active = true,
+                                busy = true,
+                            ),
+                        ),
+                ),
+            )
+        assertTrue(localAndRemote.service.wakeLock)
+    }
+
+    @Test
+    fun liveTickRunsOnlyWhenCapsuleOrProgressFocusVisible() {
+        val coordinator = FocusCoordinator()
+
+        // 前台正在看当前对话（quiet = true，无焦点、无胶囊）：不轮询
+        val watchingForeground =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", backend = "r-1", quiet = true)),
+                    watchingKey = "c1",
+                    capsuleVisible = false,
+                ),
+            )
+        assertNull(watchingForeground.service.focus)
+        assertNull(watchingForeground.liveTickDelayMs)
+
+        // 退到后台由超级岛承接进度（无胶囊）：按对齐节流周期的 BACKGROUND_TICK_MS 轮询
+        val backgroundProgress =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", backend = "r-1", quiet = false)),
+                    capsuleVisible = false,
+                ),
+            )
+        assertTrue(backgroundProgress.service.focus is AgentFocus.Progress)
+        assertEquals(FocusCoordinator.BACKGROUND_TICK_MS, backgroundProgress.liveTickDelayMs)
+        assertEquals(FocusCoordinator.LIVE_INTERVAL_MS, FocusCoordinator.BACKGROUND_TICK_MS)
+
+        // 另一对话在回答但当前焦点是等确认（无胶囊）：不轮询隐藏的进度
+        val waitingPreemptsProgress =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "c1", backend = "r-1", quiet = false),
+                            conv(
+                                key = "c2",
+                                backend = "r-1",
+                                quiet = false,
+                                pending = questionPrompt("q-wait"),
+                            ),
+                        ),
+                    capsuleVisible = false,
+                ),
+            )
+        assertTrue(waitingPreemptsProgress.service.focus is AgentFocus.Waiting)
+        assertNull(waitingPreemptsProgress.liveTickDelayMs)
     }
 
     @Test

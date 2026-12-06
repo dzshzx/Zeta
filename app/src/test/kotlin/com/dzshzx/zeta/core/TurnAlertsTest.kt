@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -21,6 +22,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
 
 /**
  * [TurnAlerts]：全应用任何时候最多 1 条通知——有对话在忙时前台服务通知直接承接超级岛（优先等你确认，其次进行中，看着或无焦点时退回普通保活）；
@@ -446,5 +448,42 @@ class TurnAlertsTest {
         hub.alerts.sync()
         assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
         assertEquals(1, allNotifications().size)
+    }
+
+    /** 远程主机对话在回答时照常保活和上超级岛，但不持有唤醒锁；本机 Debian 对话在回答时持有，结束后立即释放。 */
+    @Test
+    fun remoteConversationKeepsForegroundNoticeWithoutWakeLock() {
+        ShadowPowerManager.reset()
+        val hub = Fixtures.readyHub(app)
+        hub.foreground = false
+        val remote =
+            Conversation(
+                hub,
+                "/home/user/project",
+                sessionId = null,
+                title = "远程对话",
+                backend = "r-1",
+            )
+        hub.park(remote)
+        remote.core { it.copy(busy = true) }
+        hub.alerts.sync()
+
+        assertNotNull("远程对话仍由前台服务通知承接进度", statusNotification())
+        assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
+        val remoteLock = ShadowPowerManager.getLatestWakeLock()
+        assertTrue("远程对话不得持有唤醒锁", remoteLock == null || !remoteLock.isHeld)
+
+        // 本机对话开始回答 -> 持有唤醒锁
+        hub.current.core { it.copy(busy = true) }
+        hub.alerts.sync()
+        assertNotNull(statusNotification())
+        val localLock = ShadowPowerManager.getLatestWakeLock()
+        assertTrue("本机对话回答中应持有唤醒锁", localLock != null && localLock.isHeld)
+
+        // 本机对话结束、仅剩远程对话在回答 -> 释放唤醒锁，前台服务通知仍在
+        hub.current.core { it.copy(busy = false) }
+        hub.alerts.sync()
+        assertNotNull(statusNotification())
+        assertFalse("仅剩远程对话时应释放唤醒锁", localLock!!.isHeld)
     }
 }
