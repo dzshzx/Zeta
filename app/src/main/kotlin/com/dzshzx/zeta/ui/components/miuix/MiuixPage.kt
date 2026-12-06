@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -20,17 +21,22 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.dzshzx.zeta.i18n.Strings
@@ -94,19 +100,11 @@ fun MiuixPageScaffold(
         },
         bottomBar = {
             if (bottomBar != null) {
-                PageBlurHost(pageBackdrop) {
-                    WidePageContent(fillMaxHeight = false) { sidePadding ->
-                        Box(
-                            Modifier.padding(
-                                start = sidePadding,
-                                end = sidePadding,
-                                bottom = bottomInset,
-                            ),
-                        ) {
-                            bottomBar()
-                        }
-                    }
-                }
+                MiuixPageBottomBar(
+                    pageBackdrop = pageBackdrop,
+                    bottomInset = bottomInset,
+                    bottomBar = bottomBar,
+                )
             }
         },
     ) { innerPadding ->
@@ -225,6 +223,42 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 }
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
+
+/** 页面骨架底栏：当底栏有实际内容高度时铺上对称的渐进模糊并下发 [LocalBottomBarBackdrop]，隐藏态不留空模糊带。 */
+@Composable
+private fun MiuixPageBottomBar(
+    pageBackdrop: Backdrop?,
+    bottomInset: Dp,
+    bottomBar: @Composable () -> Unit,
+) {
+    val bottomGlass = pageBackdrop?.let { rememberBottomBarGlass(it) }
+    var barContentHeightPx by remember { mutableIntStateOf(0) }
+    PageBlurHost(pageBackdrop) {
+        Box(Modifier.fillMaxWidth()) {
+            if (bottomGlass != null && barContentHeightPx > 0) {
+                Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
+            }
+            CompositionLocalProvider(
+                LocalBottomBarBackdrop provides
+                    bottomGlass?.buttons?.takeIf { barContentHeightPx > 0 },
+            ) {
+                WidePageContent(fillMaxHeight = false) { sidePadding ->
+                    Box(
+                        Modifier.padding(
+                            start = sidePadding,
+                            end = sidePadding,
+                            bottom = if (barContentHeightPx > 0) bottomInset else 0.dp,
+                        ),
+                    ) {
+                        Box(Modifier.onSizeChanged { barContentHeightPx = it.height }) {
+                            bottomBar()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** 页面骨架的顶栏（[PageTopBar]）：居中紧凑玻璃顶栏，带返回钮。 */
 @Composable

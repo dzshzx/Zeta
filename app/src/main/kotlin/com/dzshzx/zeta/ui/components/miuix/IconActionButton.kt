@@ -58,7 +58,7 @@ fun IconActionButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     glass: Boolean = LocalInGlassTopBar.current,
-    backdrop: Backdrop? = LocalPageBackdrop.current,
+    backdrop: Backdrop? = currentGlassBackdrop(),
     onClick: () -> Unit,
 ) {
     val active = enabled && !busy

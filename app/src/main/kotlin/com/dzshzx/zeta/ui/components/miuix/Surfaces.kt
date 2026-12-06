@@ -103,7 +103,7 @@ fun Modifier.glassFloatSurface(
     cornerRadius: Dp = ZetaCorner.XXL,
     shape: GlassShape =
         if (cornerRadius == ZetaCorner.XXL) ChatPanelGlassShape else GlassShape(cornerRadius),
-    backdrop: Backdrop? = LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current,
+    backdrop: Backdrop? = currentGlassBackdrop(),
     edgeShape: Shape =
         if (cornerRadius == ZetaCorner.XXL) ChatPanelShape else SquircleShape(cornerRadius),
 ): Modifier =
