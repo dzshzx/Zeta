@@ -369,6 +369,33 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	x.waitCall(t, "conv.compact")
 }
 
+// 用量里的自动压缩关闭状态和自动压缩点按工具的 Caps.AutoCompact 过滤：不支持自动压缩的工具（如 agy）不下发这两项。
+func TestComposerUsageAutoCompactCapability(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	// Claude 支持自动压缩：关闭时标记 auto_compact_off 且不填压缩点；开启时填压缩点与比例
+	x.push(t, `"harness":"claude","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
+	got := composerOf(t, x.c).Usage
+	if !got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
+		t.Fatalf("Claude 关闭自动压缩时异常：%+v", got)
+	}
+	x.push(t, `"harness":"claude","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":true,"compact_at":167000,"compact_fraction":0.835}`)
+	got = composerOf(t, x.c).Usage
+	if got.AutoCompactOff || got.CompactAt != "167K" || got.CompactPercent == nil || *got.CompactPercent != 83 {
+		t.Fatalf("Claude 开启自动压缩时异常：%+v", got)
+	}
+	// Antigravity 不支持自动压缩：无论 auto_compact 开关如何都不标记关闭、不填压缩点
+	x.push(t, `"harness":"agy","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":false,"compact_at":167000,"compact_fraction":0.835}`)
+	got = composerOf(t, x.c).Usage
+	if got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
+		t.Fatalf("Antigravity auto_compact=false 时不应透出自动压缩字段：%+v", got)
+	}
+	x.push(t, `"harness":"agy","usage":{"context_tokens":50000,"context_window":200000,"auto_compact":true,"compact_at":167000,"compact_fraction":0.835}`)
+	got = composerOf(t, x.c).Usage
+	if got.AutoCompactOff || got.CompactAt != "" || got.CompactPercent != nil {
+		t.Fatalf("Antigravity auto_compact=true 时不应透出自动压缩字段：%+v", got)
+	}
+}
+
 // 点排队的消息撤回到输入框，Android 的输入框自己管字：核心推来 recalled 以后界面照常取状态，再经 chat.take_recalled
 // 取到这一条。取状态不能顺手把它取走放进中枢输入栏，否则 Android 取到的是空的，这条从排队条消失、输入框里也没有。
 func TestRecallTakenByChatTakeRecalled(t *testing.T) {

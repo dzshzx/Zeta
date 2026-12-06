@@ -9,6 +9,7 @@ package mobile
 // 光标都按 UTF-16 算（Swift 的 String.utf16，也是草稿存盘的单位）。
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -442,12 +444,12 @@ type TurnView struct {
 	Detail     string `json:"detail"`
 }
 
-func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.ModelOption) UsageView {
+func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
 	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
-		ContextEstimated: u.ContextEstimated, AutoCompactOff: u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
+		ContextEstimated: u.ContextEstimated, AutoCompactOff: supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
 		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
@@ -456,7 +458,7 @@ func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.M
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
 	}
-	if u.CompactAt != nil && !out.AutoCompactOff {
+	if supportsAutoCompact && u.CompactAt != nil && !out.AutoCompactOff {
 		out.CompactAt = f(*u.CompactAt)
 		if u.CompactFraction != nil {
 			p := int(*u.CompactFraction * 100)
@@ -589,11 +591,12 @@ func (c *Core) fillComposer(out *Chat, ch *hub.Chat, locale string) {
 		Harness:        ch.Harness(),
 		State:          s,
 	})
+	supportsAutoCompact := harnessdef.For(cmp.Or(s.Harness, ch.Harness())).Caps().AutoCompact
 	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: uploading, Attachments: m.attachments(),
 		Problems: slices.Clone(m.att.Problems), TooLarge: m.att.TooLarge, Process: s.Process, Model: menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
 		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
+		Usage: usageView(s.Usage, s.Earlier, supportsAutoCompact, locale, s.Models, latest, older)}
 	if v.Problems == nil {
 		v.Problems = []string{}
 	}

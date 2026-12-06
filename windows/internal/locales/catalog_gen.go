@@ -5639,27 +5639,27 @@ func (msgs Messages) ComposerOutput() string {
 	return Catalog.Format(msgs.locale, "composerOutput", nil)
 }
 
-// ComposerCost says "费用（按 API 标价）"
+// ComposerCost says "费用"
 // in the language the app shows.
 //
-// 用量弹出框累计一节的一行：按 API 标价算的费用。
+// 用量弹出框累计一节的一行：费用。
 func ComposerCost() string { return In(i18n.Locale()).ComposerCost() }
 
-// ComposerCost says "费用（按 API 标价）"
+// ComposerCost says "费用"
 // in the language of msgs.
 //
-// 用量弹出框累计一节的一行：按 API 标价算的费用。
+// 用量弹出框累计一节的一行：费用。
 func (msgs Messages) ComposerCost() string {
 	return Catalog.Format(msgs.locale, "composerCost", nil)
 }
 
-// ComposerContextNotYet says "发出第一条消息后显示。"
+// ComposerContextNotYet says "首轮后显示"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：还没有数。
 func ComposerContextNotYet() string { return In(i18n.Locale()).ComposerContextNotYet() }
 
-// ComposerContextNotYet says "发出第一条消息后显示。"
+// ComposerContextNotYet says "首轮后显示"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：还没有数。
@@ -5667,13 +5667,13 @@ func (msgs Messages) ComposerContextNotYet() string {
 	return Catalog.Format(msgs.locale, "composerContextNotYet", nil)
 }
 
-// ComposerContextFullOff says "上下文即将用满，自动压缩已关闭，请手动压缩，否则很快无法发送新消息。"
+// ComposerContextFullOff says "接近上限，请手动压缩"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：快满了且自动压缩关着。
 func ComposerContextFullOff() string { return In(i18n.Locale()).ComposerContextFullOff() }
 
-// ComposerContextFullOff says "上下文即将用满，自动压缩已关闭，请手动压缩，否则很快无法发送新消息。"
+// ComposerContextFullOff says "接近上限，请手动压缩"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：快满了且自动压缩关着。
@@ -5681,13 +5681,13 @@ func (msgs Messages) ComposerContextFullOff() string {
 	return Catalog.Format(msgs.locale, "composerContextFullOff", nil)
 }
 
-// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 CLI 设置控制），即将用满时请手动压缩。"
+// ComposerContextOff says "自动压缩已关"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：自动压缩关着。
 func ComposerContextOff() string { return In(i18n.Locale()).ComposerContextOff() }
 
-// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 CLI 设置控制），即将用满时请手动压缩。"
+// ComposerContextOff says "自动压缩已关"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：自动压缩关着。
@@ -5695,13 +5695,13 @@ func (msgs Messages) ComposerContextOff() string {
 	return Catalog.Format(msgs.locale, "composerContextOff", nil)
 }
 
-// ComposerContextFull says "上下文即将用满，将很快自动压缩，你也可以现在手动压缩。"
+// ComposerContextFull says "接近上限，即将自动压缩"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：快满了。
 func ComposerContextFull() string { return In(i18n.Locale()).ComposerContextFull() }
 
-// ComposerContextFull says "上下文即将用满，将很快自动压缩，你也可以现在手动压缩。"
+// ComposerContextFull says "接近上限，即将自动压缩"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：快满了。
@@ -5709,13 +5709,13 @@ func (msgs Messages) ComposerContextFull() string {
 	return Catalog.Format(msgs.locale, "composerContextFull", nil)
 }
 
-// ComposerContextEstimated says "此为估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
+// ComposerContextEstimated says "估算值"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：数是 Claude Code 估的。
 func ComposerContextEstimated() string { return In(i18n.Locale()).ComposerContextEstimated() }
 
-// ComposerContextEstimated says "此为估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
+// ComposerContextEstimated says "估算值"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：数是 Claude Code 估的。
@@ -5723,28 +5723,14 @@ func (msgs Messages) ComposerContextEstimated() string {
 	return Catalog.Format(msgs.locale, "composerContextEstimated", nil)
 }
 
-// ComposerContextMeasured says "按上一轮实测值显示；接近上限时会自动压缩。"
-// in the language the app shows.
-//
-// 用量弹出框上下文一节的说明：数是上一轮实测的。
-func ComposerContextMeasured() string { return In(i18n.Locale()).ComposerContextMeasured() }
-
-// ComposerContextMeasured says "按上一轮实测值显示；接近上限时会自动压缩。"
-// in the language of msgs.
-//
-// 用量弹出框上下文一节的说明：数是上一轮实测的。
-func (msgs Messages) ComposerContextMeasured() string {
-	return Catalog.Format(msgs.locale, "composerContextMeasured", nil)
-}
-
-// ComposerCompactAt says "自动压缩点：{tokens}。"
+// ComposerCompactAt says "自动压缩 {tokens}"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：用到多少 token
 // 时自动压缩。
 func ComposerCompactAt(tokens string) string { return In(i18n.Locale()).ComposerCompactAt(tokens) }
 
-// ComposerCompactAt says "自动压缩点：{tokens}。"
+// ComposerCompactAt says "自动压缩 {tokens}"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：用到多少 token
@@ -5753,7 +5739,7 @@ func (msgs Messages) ComposerCompactAt(tokens string) string {
 	return Catalog.Format(msgs.locale, "composerCompactAt", map[string]any{"tokens": tokens})
 }
 
-// ComposerCompactAtPercent says "自动压缩点：{tokens}（窗口的 {percent}%）。"
+// ComposerCompactAtPercent says "自动压缩 {tokens} ({percent}%)"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。
@@ -5761,7 +5747,7 @@ func ComposerCompactAtPercent(tokens string, percent int) string {
 	return In(i18n.Locale()).ComposerCompactAtPercent(tokens, percent)
 }
 
-// ComposerCompactAtPercent says "自动压缩点：{tokens}（窗口的 {percent}%）。"
+// ComposerCompactAtPercent says "自动压缩 {tokens} ({percent}%)"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。
@@ -5769,13 +5755,13 @@ func (msgs Messages) ComposerCompactAtPercent(tokens string, percent int) string
 	return Catalog.Format(msgs.locale, "composerCompactAtPercent", map[string]any{"tokens": tokens, "percent": percent})
 }
 
-// ComposerCompactions says "已压缩 {count} 次。"
+// ComposerCompactions says "已压缩 {count} 次"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：这个对话压缩过几次。
 func ComposerCompactions(count int) string { return In(i18n.Locale()).ComposerCompactions(count) }
 
-// ComposerCompactions says "已压缩 {count} 次。"
+// ComposerCompactions says "已压缩 {count} 次"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：这个对话压缩过几次。
@@ -5783,27 +5769,13 @@ func (msgs Messages) ComposerCompactions(count int) string {
 	return Catalog.Format(msgs.locale, "composerCompactions", map[string]any{"count": count})
 }
 
-// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。"
-// in the language the app shows.
-//
-// 用量弹出框累计一节下面的说明：费用是估的。
-func UsageCostEstimated() string { return In(i18n.Locale()).UsageCostEstimated() }
-
-// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。"
-// in the language of msgs.
-//
-// 用量弹出框累计一节下面的说明：费用是估的。
-func (msgs Messages) UsageCostEstimated() string {
-	return Catalog.Format(msgs.locale, "usageCostEstimated", nil)
-}
-
-// UsageCostPartial says "部分轮次所用模型不在价目表中，未计入费用。"
+// UsageCostPartial says "部分轮次未计费"
 // in the language the app shows.
 //
 // 用量弹出框累计一节下面的说明：有的轮次算不出费用。
 func UsageCostPartial() string { return In(i18n.Locale()).UsageCostPartial() }
 
-// UsageCostPartial says "部分轮次所用模型不在价目表中，未计入费用。"
+// UsageCostPartial says "部分轮次未计费"
 // in the language of msgs.
 //
 // 用量弹出框累计一节下面的说明：有的轮次算不出费用。
@@ -5811,32 +5783,18 @@ func (msgs Messages) UsageCostPartial() string {
 	return Catalog.Format(msgs.locale, "usageCostPartial", nil)
 }
 
-// UsageEarlierNotCounted says "更早的记录尚未载入，未计入统计。"
+// UsageEarlierNotCounted says "未含更早历史"
 // in the language the app shows.
 //
 // 用量弹出框累计一节下面的说明：更早的记录没载入。
 func UsageEarlierNotCounted() string { return In(i18n.Locale()).UsageEarlierNotCounted() }
 
-// UsageEarlierNotCounted says "更早的记录尚未载入，未计入统计。"
+// UsageEarlierNotCounted says "未含更早历史"
 // in the language of msgs.
 //
 // 用量弹出框累计一节下面的说明：更早的记录没载入。
 func (msgs Messages) UsageEarlierNotCounted() string {
 	return Catalog.Format(msgs.locale, "usageEarlierNotCounted", nil)
-}
-
-// UsageNoteSeparator says ""
-// in the language the app shows.
-//
-// 用量弹出框累计一节下面几句说明之间的分隔（中文直接连写，英文隔一个空格）。
-func UsageNoteSeparator() string { return In(i18n.Locale()).UsageNoteSeparator() }
-
-// UsageNoteSeparator says ""
-// in the language of msgs.
-//
-// 用量弹出框累计一节下面几句说明之间的分隔（中文直接连写，英文隔一个空格）。
-func (msgs Messages) UsageNoteSeparator() string {
-	return Catalog.Format(msgs.locale, "usageNoteSeparator", nil)
 }
 
 // UsageTurns says "各轮"

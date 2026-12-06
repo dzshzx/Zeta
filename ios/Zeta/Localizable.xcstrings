@@ -4494,36 +4494,6 @@
         }
       }
     },
-    "标注 ≈ 的费用按价目表估算。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Costs marked ≈ are estimated from the price list."
-          }
-        }
-      }
-    },
-    "达到 %@（窗口的 %lld%%）时自动压缩。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compacts automatically at %@ (%lld%% of the window)."
-          }
-        }
-      }
-    },
-    "达到 %@ 时自动压缩。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compacts automatically at %@."
-          }
-        }
-      }
-    },
     "第 %lld 轮": {
       "localizations": {
         "en": {
@@ -4574,16 +4544,6 @@
         }
       }
     },
-    "发送首条消息后方可显示上下文用量。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Context usage is known after the first message."
-          }
-        }
-      }
-    },
     "费用": {
       "localizations": {
         "en": {
@@ -4610,16 +4570,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turns"
-          }
-        }
-      }
-    },
-    "更早的历史记录尚未加载，未计入统计。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Earlier history isn’t loaded and isn’t counted."
           }
         }
       }
@@ -4760,26 +4710,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Context"
-          }
-        }
-      }
-    },
-    "上下文接近上限，即将自动压缩。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Context is almost full and will be compacted soon."
-          }
-        }
-      }
-    },
-    "上下文接近上限且未开启自动压缩，可手动压缩或发起新对话。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Context is almost full and auto-compact is off. Compact now or start a new conversation."
           }
         }
       }
@@ -4944,42 +4874,12 @@
         }
       }
     },
-    "部分轮次无法计算费用，未计入统计。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some turns have no cost and aren’t counted."
-          }
-        }
-      }
-    },
     "部分项目未添加": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Some Items Weren’t Added"
-          }
-        }
-      }
-    },
-    "本对话已压缩 %lld 次。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compacted %lld times in this conversation."
-          }
-        }
-      }
-    },
-    "此数据为上一轮实测值。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Measured in the last turn."
           }
         }
       }
@@ -5020,16 +4920,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Refreshing"
-          }
-        }
-      }
-    },
-    "自动压缩已关闭，达到上限后需手动压缩。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auto-compact is off; compact manually when it’s full."
           }
         }
       }
@@ -8234,16 +8124,6 @@
         }
       }
     },
-    "此数据为估算值，将在下一轮后更新为实测值。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estimated value; measured after the next turn."
-          }
-        }
-      }
-    },
     "各设备上对话进程的错误输出与调试日志。未开启「连接」的设备不予列出。": {
       "localizations": {
         "en": {
@@ -8270,6 +8150,118 @@
           "stringUnit": {
             "state": "translated",
             "value": "Commands, monitors and subagents running in the background are listed here."
+          }
+        }
+      }
+    },
+    "首轮后显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown after first turn"
+          }
+        }
+      }
+    },
+    "估算值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated"
+          }
+        }
+      }
+    },
+    "自动压缩已关": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-compact off"
+          }
+        }
+      }
+    },
+    "接近上限，即将自动压缩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost full, auto-compacting soon"
+          }
+        }
+      }
+    },
+    "接近上限，请手动压缩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost full, compact manually"
+          }
+        }
+      }
+    },
+    "自动压缩 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-compact %@"
+          }
+        }
+      }
+    },
+    "自动压缩 %@ (%lld%%)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-compact %@ (%lld%%)"
+          }
+        }
+      }
+    },
+    "已压缩 %lld 次": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Compacted once"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Compacted %lld times"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "部分轮次未计费": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some turns unpriced"
+          }
+        }
+      }
+    },
+    "未含更早历史": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earlier history excluded"
           }
         }
       }

@@ -84,10 +84,12 @@ func TestComposingSurvivesTurnEnd(t *testing.T) {
 	}
 }
 
-// contextNotes 按工具的 Caps.AutoCompact 决定是否展示自动压缩关闭提示和压缩点：不支持自动压缩的工具（如 agy）不显示不适用提示。
+// contextNotes 按工具的 Caps.AutoCompact 决定是否展示自动压缩关闭提示和压缩点：不支持自动压缩的工具（如 agy）不显示不适用提示；
+// 常态实测不输出冗余说明，模型/思考与自动压缩/压缩次数各自合并为一行。
 func TestContextNotesAutoCompact(t *testing.T) {
 	tokens := int64(50000)
 	compactAt := int64(180000)
+	compactFrac := float32(0.9)
 	off := false
 	u := usage.Usage{
 		ContextTokens: &tokens,
@@ -95,22 +97,32 @@ func TestContextNotesAutoCompact(t *testing.T) {
 		CompactAt:     &compactAt,
 	}
 	withCap := contextNotes(u, true)
-	if !slices.Contains(withCap, locales.ComposerContextOff()) {
-		t.Fatalf("支持自动压缩时应提示已关闭：%q", withCap)
+	if !slices.Equal(withCap, []string{locales.ComposerContextOff()}) {
+		t.Fatalf("支持自动压缩且关闭时 = %q, want [%q]", withCap, locales.ComposerContextOff())
 	}
 	withoutCap := contextNotes(u, false)
-	if slices.Contains(withoutCap, locales.ComposerContextOff()) || slices.Contains(withoutCap, locales.ComposerContextFullOff()) {
-		t.Fatalf("不支持自动压缩时不应显示关闭提示：%q", withoutCap)
-	}
-	if !slices.Contains(withoutCap, locales.ComposerContextMeasured()) {
-		t.Fatalf("不支持自动压缩时应显示实测值提示：%q", withoutCap)
+	if len(withoutCap) != 0 {
+		t.Fatalf("不支持自动压缩且常态实测时应为空：%q", withoutCap)
 	}
 	on := true
 	u.AutoCompact = &on
+	u.CompactFraction = &compactFrac
+	u.Compactions = 2
+	u.Model = "claude-opus-5-5"
+	u.AppliedEffort = "high"
 	withoutCapOn := contextNotes(u, false)
-	for _, line := range withoutCapOn {
-		if strings.Contains(line, usage.FormatTokens(compactAt)) {
-			t.Fatalf("不支持自动压缩时不应显示自动压缩点：%q", withoutCapOn)
-		}
+	if !slices.Equal(withoutCapOn, []string{"Opus 5.5 · 思考 高", "已压缩 2 次"}) {
+		t.Fatalf("不支持自动压缩时不应显示自动压缩点：%q", withoutCapOn)
+	}
+	withCapOn := contextNotes(u, true)
+	if !slices.Equal(withCapOn, []string{"Opus 5.5 · 思考 高", "自动压缩 180K (90%) · 已压缩 2 次"}) {
+		t.Fatalf("支持自动压缩时合并行不对：%q", withCapOn)
+	}
+	u.CompactFraction = nil
+	u.Compactions = 0
+	u.Model = ""
+	u.AppliedEffort = ""
+	if got := contextNotes(u, true); !slices.Equal(got, []string{"自动压缩 180K"}) {
+		t.Fatalf("无比例自动压缩点 = %q", got)
 	}
 }

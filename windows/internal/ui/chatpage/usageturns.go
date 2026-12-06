@@ -13,20 +13,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// totalsNote 是用量弹出框里累计下面的说明（同手机版的 TotalsSection）：费用是估的、有的轮次算不出费用、更早的记录没载入；
+// totalsNote 是用量弹出框里累计下面的说明（同手机版的 TotalsSection）：有的轮次未计费、未含更早历史；
 // 都没有时为空。earlier 是还没载入的更早记录条数。
 func totalsNote(u usage.Usage, earlier int) string {
 	var notes []string
-	if u.CostEstimated {
-		notes = append(notes, locales.UsageCostEstimated())
-	}
 	if u.CostPartial {
 		notes = append(notes, locales.UsageCostPartial())
 	}
 	if earlier > 0 {
 		notes = append(notes, locales.UsageEarlierNotCounted())
 	}
-	return strings.Join(notes, locales.UsageNoteSeparator())
+	return strings.Join(notes, " · ")
 }
 
 // usageTurnsShown 是各轮明细最多列几轮（同手机版）：太长的对话只列最近的。

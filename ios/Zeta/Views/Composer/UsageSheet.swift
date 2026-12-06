@@ -66,39 +66,42 @@ struct UsageSheet: View {
         }
     }
 
-    /// 上下文一节的说明（同桌面版 contextNotes）：现在怎样、数是估的还是实测的，自动压缩点，压缩过几次，「模型 · 思考强度」。
+    /// 上下文一节的说明（同桌面版 contextNotes）：非默认或告警状态、「模型 · 思考强度」、「自动压缩点 · 压缩次数」。
     private var notes: [String] {
+        [contextStatusNote, contextMetaNote, contextCompactNote].compactMap { $0 }
+    }
+
+    private var contextStatusNote: String? {
         let critical = usage.level == "critical"
-        var notes: [String] = []
-        if !usage.contextKnown {
-            notes.append(String(localized: "发送首条消息后方可显示上下文用量。"))
-        } else if usage.autoCompactOff {
-            notes.append(
-                critical
-                    ? String(localized: "上下文接近上限且未开启自动压缩，可手动压缩或发起新对话。")
-                    : String(localized: "自动压缩已关闭，达到上限后需手动压缩。"))
-        } else if critical {
-            notes.append(String(localized: "上下文接近上限，即将自动压缩。"))
-        } else if usage.contextEstimated {
-            notes.append(String(localized: "此数据为估算值，将在下一轮后更新为实测值。"))
-        } else {
-            notes.append(String(localized: "此数据为上一轮实测值。"))
+        if !usage.contextKnown { return String(localized: "首轮后显示") }
+        if usage.autoCompactOff {
+            return critical ? String(localized: "接近上限，请手动压缩") : String(localized: "自动压缩已关")
         }
-        if !usage.compactAt.isEmpty {
-            notes.append(
-                usage.compactPercent.map { String(localized: "达到 \(usage.compactAt)（窗口的 \($0)%）时自动压缩。") }
-                    ?? String(localized: "达到 \(usage.compactAt) 时自动压缩。"))
-        }
-        if usage.compactions > 0 {
-            notes.append(String(localized: "本对话已压缩 \(usage.compactions) 次。"))
-        }
+        if critical { return String(localized: "接近上限，即将自动压缩") }
+        if usage.contextEstimated { return String(localized: "估算值") }
+        return nil
+    }
+
+    private var contextMetaNote: String? {
         var meta: [String] = []
         if !usage.model.isEmpty { meta.append(usage.model) }
         if !usage.appliedEffort.isEmpty {
             meta.append(String(localized: "思考 \(EffortMenu.name(usage.appliedEffort))"))
         }
-        if !meta.isEmpty { notes.append(meta.joined(separator: " · ")) }
-        return notes
+        return meta.isEmpty ? nil : meta.joined(separator: " · ")
+    }
+
+    private var contextCompactNote: String? {
+        var parts: [String] = []
+        if !usage.compactAt.isEmpty {
+            parts.append(
+                usage.compactPercent.map { String(localized: "自动压缩 \(usage.compactAt) (\($0)%)") }
+                    ?? String(localized: "自动压缩 \(usage.compactAt)"))
+        }
+        if usage.compactions > 0 {
+            parts.append(String(localized: "已压缩 \(usage.compactions) 次"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var totalsSection: some View {
@@ -127,10 +130,9 @@ struct UsageSheet: View {
     /// 累计下面的说明（同桌面版 totalsNote）。
     private var totalsNote: String {
         var notes: [String] = []
-        if usage.costEstimated { notes.append(String(localized: "标注 ≈ 的费用按价目表估算。")) }
-        if usage.costPartial { notes.append(String(localized: "部分轮次无法计算费用，未计入统计。")) }
-        if usage.earlier { notes.append(String(localized: "更早的历史记录尚未加载，未计入统计。")) }
-        return notes.joined(separator: " ")
+        if usage.costPartial { notes.append(String(localized: "部分轮次未计费")) }
+        if usage.earlier { notes.append(String(localized: "未含更早历史")) }
+        return notes.joined(separator: " · ")
     }
 
     private func turnTitle(_ turn: UsageTurn) -> String {
