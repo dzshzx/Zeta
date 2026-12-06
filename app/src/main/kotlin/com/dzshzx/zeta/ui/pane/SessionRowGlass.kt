@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlass
 import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
+import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -23,35 +25,25 @@ private val LocalRowGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 private val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
 
-/** 会话行的底：不铺，或透明玻璃。 */
-internal enum class RowLook {
-    Plain,
-    Glass,
-}
-
-/** 一行的底：平时正看着的那条是玻璃；多选时改成勾上的那些是玻璃，正看着的不再单独标出。 */
-internal fun rowLook(current: Boolean, selecting: Boolean, checked: Boolean): RowLook =
-    if (if (selecting) checked else current) RowLook.Glass else RowLook.Plain
-
-/** 侧栏列表的底板层：铺 [base] 色并录给会话行玻璃取样，[content]（列表）画在它上面、不进录制。 */
+/**
+ * 侧栏列表的底色层：铺 [base]，[enabled]（毛玻璃开着）时再把这层单独录下来给会话行玻璃取样，[content]（列表）画在它上面、不进这份录制。
+ * 只给侧栏会话列表用；别的录制范围里也要玻璃控件时，把它挪到 `ui/components/miuix/MiuixBlur.kt`，并入 `currentGlassBackdrop()`
+ * 的取样顺序。
+ */
 @Composable
-internal fun RowGlassHost(
-    enabled: Boolean,
-    base: Color,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
+internal fun RowGlassHost(enabled: Boolean, base: Color, content: @Composable BoxScope.() -> Unit) {
+    if (!enabled) {
+        Box(Modifier.fillMaxSize().background(base), content = content)
+        return
+    }
     val backdrop = rememberLayerBackdrop()
-    Box(modifier) {
+    Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(base))
-        CompositionLocalProvider(
-            LocalRowGlassBackdrop provides backdrop.takeIf { enabled },
-            content = { content() },
-        )
+        CompositionLocalProvider(LocalRowGlassBackdrop provides backdrop) { content() }
     }
 }
 
-/** 会话行的玻璃底：取 [RowGlassHost] 录的底板；毛玻璃关掉时退回侧栏分组卡的实底。 */
+/** 会话行的玻璃底：取 [RowGlassHost] 录的底色；毛玻璃关掉时退回侧栏分组卡的实底。 */
 @Composable
 internal fun Modifier.rowGlass(): Modifier =
     clearGlass(
@@ -59,3 +51,8 @@ internal fun Modifier.rowGlass(): Modifier =
         shape = RowGlassShape,
         fallback = { Modifier.cardSurface(paneCardColor()) },
     )
+
+/** 行图标活态点外圈的颜色：跟着行底，有底（玻璃或实底卡片）取卡片色，没底取侧栏底色。 */
+@Composable
+@ReadOnlyComposable
+internal fun rowRingColor(filled: Boolean): Color = if (filled) paneCardColor() else paneBaseColor()
