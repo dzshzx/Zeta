@@ -115,6 +115,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LocalBottomBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -723,7 +724,7 @@ private fun BoxScope.ConversationBottomOverlay(
             // 渐进模糊必须铺在独立兄弟背景层，绝不能挂在包含子内容的父 Box 上，否则子面板采样 bottomGlass.buttons 会自采样死循环
             Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
         }
-        PageBlurHost(bottomGlass?.buttons ?: pageBackdrop) {
+        CompositionLocalProvider(LocalBottomBarBackdrop provides bottomGlass?.buttons) {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
                     .windowInsetsPadding(
@@ -1687,6 +1688,7 @@ private fun EmptyState(
                     ) {
                         onLogin(conversation.harness)
                     },
+                    modifier = Modifier.widthIn(max = 260.dp),
                 )
             }
         }

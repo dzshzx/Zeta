@@ -74,6 +74,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
+import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -267,7 +268,8 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
         if (pager.pageCount > 1) {
             PageDots(
                 pager,
-                Modifier.align(Alignment.Center).offset(y = -(BarPillHeight / 2 + DotsAboveBar)),
+                Modifier.align(Alignment.Center)
+                    .offset(y = -(GlassPillGroupHeight / 2 + DotsAboveBar)),
             )
         }
     }
@@ -284,9 +286,6 @@ private fun BarExtent(height: Dp) {
 
 /** 定胶囊位置的那一段在导航栏以上的高度：胶囊立在这一段（含导航栏）的正中。 */
 private val BottomBarHeight = 120.dp
-
-/** 底栏胶囊的高度，比顶栏的返回圆钮（44dp）大一号：里面是两个要常点的操作。 */
-private val BarPillHeight = 52.dp
 
 /** 圆点页码的中线在胶囊上边以上多远。 */
 private val DotsAboveBar = 15.dp
