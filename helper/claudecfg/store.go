@@ -110,6 +110,10 @@ func (s *Store) Harness() harnessdef.Harness { return s.spec.Harness }
 
 func (s *Store) settingsDisplayPath() string { return s.spec.Info().Files.Settings }
 
+func (s *Store) unsupportedConfigErr() error {
+	return locales.Err("errConfigUnsupported", "tool", s.spec.DisplayName())
+}
+
 // Home 是家目录。
 func (s *Store) Home() string {
 	if s.home == "" {

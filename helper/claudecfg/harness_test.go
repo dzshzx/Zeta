@@ -40,6 +40,9 @@ func TestMissingCapsRefuse(t *testing.T) {
 				t.Errorf("%s 不该能设默认工具放行", h.Name())
 			}
 		}
+		if _, err := s.Permissions(); (err == nil) != caps.PermissionRules {
+			t.Errorf("%s 读工具权限表：%v（cap=%v）", h.Name(), err, caps.PermissionRules)
+		}
 	}
 }
 
@@ -49,16 +52,19 @@ func TestDescribedPathsMatchSpec(t *testing.T) {
 	at := func(p string) string { return home + strings.TrimPrefix(p, "~") }
 	for _, h := range harnessdef.All {
 		spec, files := specs[h], h.Info().Files
+		if (spec.permissions != nil) != h.Caps().PermissionRules {
+			t.Errorf("%s 的权限适配器与 Caps.PermissionRules 对不上：adapter=%v cap=%v", h.Name(), spec.permissions != nil, h.Caps().PermissionRules)
+		}
 		for what, pair := range map[string][2]string{
-			"设置文件":        {spec.settingsPath(home), at(files.Settings)},
-			"Subagent 目录": {spec.agentsDir(home), at(files.Agents)},
-			"Skill 目录":    {spec.skillsDir(home), at(files.Skills)},
+			"设置文件":        {spec.paths.settings(home), at(files.Settings)},
+			"Subagent 目录": {spec.paths.agentsDir(home), at(files.Agents)},
+			"Skill 目录":    {spec.paths.skillsDir(home), at(files.Skills)},
 		} {
 			if pair[0] != pair[1] {
 				t.Errorf("%s 的%s：读写的是 %s，描述里是 %s", h.Name(), what, pair[0], pair[1])
 			}
 		}
-		if !strings.HasPrefix(spec.settingsPath(home), at(files.ConfigDir)+"/") {
+		if !strings.HasPrefix(spec.paths.settings(home), at(files.ConfigDir)+"/") {
 			t.Errorf("%s 的设置文件不在配置目录 %s 下", h.Name(), files.ConfigDir)
 		}
 	}

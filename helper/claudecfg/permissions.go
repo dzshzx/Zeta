@@ -425,59 +425,57 @@ func (c BulkChange) Empty() bool { return len(c.Add) == 0 && len(c.Remove) == 0 
 // 服务器的规则；已经有了的不加。删：组里每个工具上和目标相反的规则，带参数的也算（开启删拒绝和询问，关闭删允许和询问），不然
 // 它们按“拒绝 > 询问 > 允许”会盖住整组的设置。认不出的写法不动。
 func (rs Rules) Bulk(g PermissionGroup, enable bool) BulkChange {
-	target, keep := Deny, Deny
-	if enable {
-		target, keep = Allow, Allow
-	}
-	var ch BulkChange
-	for _, r := range rs {
-		if r.Behavior != keep && g.contains(r.Text) && !slices.Contains(ch.Remove, r) {
-			ch.Remove = append(ch.Remove, r)
-		}
-	}
-	present := rs.Of(target)
-	has := func(names []string) bool {
-		return slices.ContainsFunc(present, func(r string) bool { return matchesWhole(target, r, names) })
-	}
-	if g.Server != "" {
-		if !has(serverNames(g.Server)) {
-			ch.Add = append(ch.Add, Rule{target, McpServerName(g.Server)})
-		}
-		return ch
-	}
-	var seen []string
-	for _, t := range g.Tools {
-		n := canonicalTool(t)
-		if !slices.Contains(seen, n) && !has([]string{n}) {
-			ch.Add = append(ch.Add, Rule{target, n})
-		}
-		seen = append(seen, n)
-	}
-	return ch
+	return claudePermissions.bulk(rs, g, enable)
 }
 
-func withBulk(s *object, g PermissionGroup, enable bool) error {
-	rs, err := rulesOf(s)
-	if err != nil {
-		return err
-	}
-	ch := rs.Bulk(g, enable)
-	if ch.Empty() {
-		return nil
-	}
-	return editTables(s, func(t Behavior, list []any) []any {
-		kept := slices.DeleteFunc(list, func(v any) bool { return slices.Contains(ch.Remove, Rule{t, ruleText(v)}) })
-		for _, r := range ch.Add {
-			if r.Behavior == t {
-				kept = append(kept, r.Text)
-			}
+var claudePermissions = &permissionSpec{
+	commonTools:   CommonTools,
+	otherTools:    OtherTools,
+	builtinGroup:  BuiltinGroup,
+	ruleProblem:   RuleProblem,
+	ruleMalformed: RuleMalformed,
+	wholeToolRule: func(tool string) string { return tool },
+	mcpServerRule: McpServerName,
+	mcpToolRule:   McpToolName,
+	toolState:     func(rs Rules, tool string) ToolState { return rs.Tool(tool) },
+	serverState:   func(rs Rules, server string) ToolState { return rs.Server(server) },
+	mcpToolState:  func(rs Rules, server, tool string) ToolState { return rs.McpTool(server, tool) },
+	mcpToolOwn:    func(rs Rules, server, tool string) Behavior { return rs.Tool(McpToolName(server, tool)).Behavior },
+	withTool:      withTool,
+	groupContains: func(g PermissionGroup, rule string) bool { return g.contains(rule) },
+	groupToolKey:  canonicalTool,
+	hasWholeTool: func(present []string, target Behavior, toolKey string) bool {
+		return slices.ContainsFunc(present, func(r string) bool { return matchesWhole(target, r, []string{toolKey}) })
+	},
+	hasWholeServer: func(present []string, target Behavior, server string) bool {
+		return slices.ContainsFunc(present, func(r string) bool { return matchesWhole(target, r, serverNames(server)) })
+	},
+	fillExtras: func(s *Store, v *PermissionsView) {
+		settings := s.lenientSettings()
+		if am, err := autoModeOf(settings); err == nil {
+			v.AutoMode = am
 		}
-		return kept
-	})
+		if dirs, err := additionalDirectoriesOf(settings); err == nil && len(dirs) > 0 {
+			v.AdditionalDirectories = dirs
+		}
+		if db, err := disableBypassPermissionsModeOf(settings); err == nil {
+			v.DisableBypassPermissionsMode = db
+		}
+	},
+}
+
+func (s *Store) requirePermissions() (*permissionSpec, error) {
+	if s.spec.permissions == nil || !s.spec.Caps().PermissionRules {
+		return nil, s.unsupportedConfigErr()
+	}
+	return s.spec.permissions, nil
 }
 
 // Permissions 读工具权限。
 func (s *Store) Permissions() (Rules, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	settings, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -498,15 +496,23 @@ func (s *Store) editPermissions(edit func(*object) error) (Rules, error) {
 
 // SetToolPermission 把整个工具（内置工具，或整个 MCP 服务器 mcp__xxx；agy 为 action(*) / mcp(server/*)）设成允许、询问、拒绝，空是去掉。
 func (s *Store) SetToolPermission(tool string, b Behavior) (Rules, error) {
+	p, err := s.requirePermissions()
+	if err != nil {
+		return nil, err
+	}
 	if err := checkBehavior(b, true); err != nil {
 		return nil, err
 	}
-	return s.editPermissions(func(o *object) error { return s.spec.withTool(o, tool, b) })
+	return s.editPermissions(func(o *object) error { return p.withTool(o, tool, b) })
 }
 
 // AddPermissionRule 加一条规则。
 func (s *Store) AddPermissionRule(r Rule) (Rules, error) {
-	if err := s.checkRule(r); err != nil {
+	p, err := s.requirePermissions()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRuleFor(p, r); err != nil {
 		return nil, err
 	}
 	return s.editPermissions(func(o *object) error { return withRule(o, r.Behavior, r.Text) })
@@ -514,12 +520,19 @@ func (s *Store) AddPermissionRule(r Rule) (Rules, error) {
 
 // RemovePermissionRule 删一条规则。
 func (s *Store) RemovePermissionRule(r Rule) (Rules, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	return s.editPermissions(func(o *object) error { return withoutRule(o, r.Behavior, r.Text) })
 }
 
 // ReplacePermissionRule 把 old 换成 nw；old 已经被别人删了或改了时报错，界面重新读。
 func (s *Store) ReplacePermissionRule(old, nw Rule) (Rules, error) {
-	if err := s.checkRule(nw); err != nil {
+	p, err := s.requirePermissions()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRuleFor(p, nw); err != nil {
 		return nil, err
 	}
 	return s.editPermissions(func(o *object) error { return replaceRule(o, old.Behavior, old.Text, nw.Behavior, nw.Text) })
@@ -527,7 +540,11 @@ func (s *Store) ReplacePermissionRule(old, nw Rule) (Rules, error) {
 
 // SetGroupPermission 一键开启或关闭一组工具；按文件里最新的内容算要加、要删的。
 func (s *Store) SetGroupPermission(g PermissionGroup, enable bool) (Rules, error) {
-	return s.editPermissions(func(o *object) error { return s.spec.withBulk(o, g, enable) })
+	p, err := s.requirePermissions()
+	if err != nil {
+		return nil, err
+	}
+	return s.editPermissions(func(o *object) error { return p.withBulk(o, g, enable) })
 }
 
 func checkBehavior(b Behavior, allowEmpty bool) error {
@@ -537,11 +554,11 @@ func checkBehavior(b Behavior, allowEmpty bool) error {
 	return locales.Err("cfgUnknownBehavior", "behavior", string(b))
 }
 
-func (s *Store) checkRule(r Rule) error {
+func checkRuleFor(p *permissionSpec, r Rule) error {
 	if err := checkBehavior(r.Behavior, false); err != nil {
 		return err
 	}
-	return s.spec.ruleProblem(r.Text)
+	return p.ruleProblem(r.Text)
 }
 
 // AutoModeConfig 是 Claude Code settings.json 顶层的 autoMode 规则集。
@@ -588,6 +605,9 @@ func setStringListKey(o *object, key string, items []string) {
 
 // AutoMode 读取 settings.json 顶层 autoMode 配置；未设置时返回 nil。
 func (s *Store) AutoMode() (*AutoModeConfig, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	settings, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -601,6 +621,9 @@ func (s *Store) AutoMode() (*AutoModeConfig, error) {
 
 // SetAutoMode 写入或清空 settings.json 顶层 autoMode（保留 autoMode 中未知键和 settings 中其他键）。
 func (s *Store) SetAutoMode(cfg *AutoModeConfig) (*AutoModeConfig, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	settings, err := s.updateSettings(func(o *object) error {
 		if cfg == nil {
 			if existing := o.obj("autoMode"); existing != nil {
@@ -649,6 +672,9 @@ func additionalDirectoriesOf(s *object) ([]string, error) {
 
 // AdditionalDirectories 读取 permissions.additionalDirectories。
 func (s *Store) AdditionalDirectories() ([]string, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	settings, err := s.readSettings()
 	if err != nil {
 		return nil, err
@@ -659,6 +685,9 @@ func (s *Store) AdditionalDirectories() ([]string, error) {
 
 // SetAdditionalDirectories 设置 permissions.additionalDirectories；为空时移除该键。
 func (s *Store) SetAdditionalDirectories(dirs []string) ([]string, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return nil, err
+	}
 	settings, err := s.updateSettings(func(o *object) error {
 		cleaned := cleanStringList(dirs)
 		p, err := permissionsOf(o)
@@ -695,6 +724,9 @@ func disableBypassPermissionsModeOf(s *object) (string, error) {
 
 // DisableBypassPermissionsMode 读取 permissions.disableBypassPermissionsMode（通常为 "disable" 或空）。
 func (s *Store) DisableBypassPermissionsMode() (string, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return "", err
+	}
 	settings, err := s.readSettings()
 	if err != nil {
 		return "", err
@@ -705,6 +737,9 @@ func (s *Store) DisableBypassPermissionsMode() (string, error) {
 
 // SetDisableBypassPermissionsMode 设置 permissions.disableBypassPermissionsMode（仅允许 "" 或 "disable"）。
 func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
+	if _, err := s.requirePermissions(); err != nil {
+		return "", err
+	}
 	val = strings.TrimSpace(val)
 	if val != "" && val != "disable" {
 		return "", locales.Err("cfgUnknownBehavior", "behavior", val)

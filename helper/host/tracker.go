@@ -4,16 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-	"time"
-	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 const maxTrackedTaskCalls = 64
-
-var trackedTaskTools = map[string]bool{
-	"Bash": true, "Monitor": true, "Agent": true, "Task": true,
-	"run_command": true, "invoke_subagent": true, "run_workflow": true,
-}
 
 // Snapshot 是 host-run 实时维护的会话状态快照。
 type Snapshot struct {
@@ -97,89 +92,79 @@ func NewTracker(initialSession string) *Tracker {
 // Observe 处理一条完整的输出行（不含末尾换行），返回会话 ID 是否发生变化。
 func (t *Tracker) Observe(line []byte) bool {
 	t.lines++
-	if isStreamEventPrefix(line) {
+	frame, ok := ParseLifecycleFrame(line)
+	if !ok {
 		return false
 	}
-	trimmed := bytes.TrimSpace(line)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return false
-	}
-	var o map[string]any
-	if err := json.Unmarshal(trimmed, &o); err != nil {
-		return false
-	}
-	return t.applyObject(o, trimmed)
+	return t.applyFrame(frame, bytes.TrimSpace(line))
 }
 
-func (t *Tracker) applyObject(o map[string]any, raw []byte) bool {
+func (t *Tracker) applyFrame(f LifecycleFrame, raw []byte) bool {
 	sessionChanged := false
-	if s := strVal(o["session_id"]); s != "" && s != t.session {
-		t.session = s
+	if f.SessionID != "" && f.SessionID != t.session {
+		t.session = f.SessionID
 		sessionChanged = true
 	}
-	switch strVal(o["type"]) {
-	case "result":
+	if f.PermissionMode != "" {
+		t.mode = f.PermissionMode
+	}
+	if f.StartsTurn(false) {
+		t.busy = true
+	}
+	if f.EndsTurn(false) {
 		t.busy = false
 		t.dropWaiting(func(w waitingItem) bool { return w.agentID == "" })
-	case "system":
-		t.observeSystem(o, raw)
-	case "command_lifecycle":
-		if strVal(o["state"]) == "started" {
-			t.busy = true
+	}
+	if dropID := f.DropsPromptID(); dropID != "" {
+		t.dropWaiting(func(w waitingItem) bool { return w.requestID == dropID })
+	}
+	switch f.Kind {
+	case LifecycleTasksChanged:
+		t.tasks = f.TaskCount
+		t.listing = cloneRaw(raw)
+		t.taskIDs = f.TaskIDs
+	case LifecycleTaskStarted:
+		t.observeTaskStarted(f.TaskID, f.ToolUseID, raw)
+	case LifecycleTaskProgress:
+		if f.TaskID != "" {
+			t.progress[f.TaskID] = cloneRaw(raw)
 		}
-	case "assistant", "user":
-		t.observeMessage(o)
-	case "control_request":
-		t.observeControlRequest(o, raw)
-	case "control_cancel_request":
-		reqID := strVal(o["request_id"])
-		t.dropWaiting(func(w waitingItem) bool { return w.requestID == reqID })
+	case LifecycleAssistant:
+		t.observeAssistant(f)
+	case LifecycleUser:
+		if f.TimestampMillis != 0 {
+			t.stamp = f.TimestampMillis
+		}
+		if len(t.waiting) > 0 && len(f.ToolResultIDs) > 0 {
+			t.observeUserResults(f.ToolResultIDs)
+		}
+	case LifecycleControlRequest:
+		if f.IsPromptRequest() {
+			t.waiting = append(t.waiting, waitingItem{
+				requestID: f.RequestID,
+				subtype:   f.RequestSub,
+				toolUseID: f.ToolUseID,
+				mcpServer: f.MCPServerName,
+				agentID:   f.AgentID,
+				raw:       cloneRaw(raw),
+			})
+		}
 	}
 	return sessionChanged
 }
 
-func (t *Tracker) observeSystem(o map[string]any, raw []byte) {
-	if m := strVal(o["permissionMode"]); m != "" {
-		t.mode = m
-	}
-	switch strVal(o["subtype"]) {
-	case "init":
-		t.busy = true
-	case "background_tasks_changed":
-		t.observeTasksChanged(o, raw)
-	case "task_started":
-		t.observeTaskStarted(o)
-	case "task_progress":
-		if id := strVal(o["task_id"]); id != "" {
-			t.progress[id] = cloneRaw(raw)
-		}
-	}
-}
-
-func (t *Tracker) observeTasksChanged(o map[string]any, raw []byte) {
-	list, _ := o["tasks"].([]any)
-	t.tasks = len(list)
-	t.listing = cloneRaw(raw)
-	ids := make([]string, 0, len(list))
-	for _, item := range list {
-		if m, ok := item.(map[string]any); ok {
-			if id := strVal(m["task_id"]); id != "" {
-				ids = append(ids, id)
-			}
-		}
-	}
-	t.taskIDs = ids
-}
-
-func (t *Tracker) observeTaskStarted(o map[string]any) {
-	id := strVal(o["task_id"])
+func (t *Tracker) observeTaskStarted(id, toolUseID string, raw []byte) {
 	if id == "" {
 		return
 	}
 	if _, seen := t.started[id]; seen {
 		return
 	}
-	if call, ok := t.calls.get(strVal(o["tool_use_id"])); ok {
+	var o map[string]any
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return
+	}
+	if call, ok := t.calls.get(toolUseID); ok {
 		o["zeta_tool"] = call
 	}
 	if t.stamp != 0 {
@@ -190,50 +175,32 @@ func (t *Tracker) observeTaskStarted(o map[string]any) {
 	}
 }
 
-func (t *Tracker) observeMessage(o map[string]any) {
-	if ms, ok := parseEpochMillis(o["timestamp"]); ok && ms != 0 {
-		t.stamp = ms
+func (t *Tracker) observeAssistant(f LifecycleFrame) {
+	if f.TimestampMillis != 0 {
+		t.stamp = f.TimestampMillis
 	}
-	msg, _ := o["message"].(map[string]any)
-	content, _ := msg["content"].([]any)
-	if len(content) == 0 {
-		return
-	}
-	switch strVal(o["type"]) {
-	case "assistant":
-		t.observeAssistantBlocks(o, content)
-	case "user":
-		if len(t.waiting) > 0 {
-			t.observeUserResults(content)
+	isMain := f.ParentToolUseID == ""
+	for _, u := range f.ToolUses {
+		if isMain && isTrackedTaskTool(u.Name) {
+			var input any
+			if len(u.Input) > 0 {
+				_ = json.Unmarshal(u.Input, &input)
+			}
+			t.calls.set(u.ID, map[string]any{"name": u.Name, "input": input})
 		}
-	}
-}
-
-func (t *Tracker) observeAssistantBlocks(o map[string]any, content []any) {
-	isMain := strVal(o["parent_tool_use_id"]) == ""
-	for _, b := range content {
-		m, ok := b.(map[string]any)
-		if !ok || strVal(m["type"]) != "tool_use" {
-			continue
-		}
-		name := strVal(m["name"])
-		id := strVal(m["id"])
-		if isMain && trackedTaskTools[name] {
-			t.calls.set(id, map[string]any{"name": name, "input": m["input"]})
-		}
-		if strings.HasPrefix(name, "mcp__") {
-			t.mcpCalls[id] = name
+		if strings.HasPrefix(u.Name, "mcp__") {
+			t.mcpCalls[u.ID] = u.Name
 		}
 	}
 }
 
-func (t *Tracker) observeUserResults(content []any) {
-	for _, b := range content {
-		m, ok := b.(map[string]any)
-		if !ok || strVal(m["type"]) != "tool_result" {
-			continue
-		}
-		id := strVal(m["tool_use_id"])
+func isTrackedTaskTool(name string) bool {
+	tool, ok := harnessdef.ToolNamed(name)
+	return ok && tool.TracksTask()
+}
+
+func (t *Tracker) observeUserResults(ids []string) {
+	for _, id := range ids {
 		tool := t.mcpCalls[id]
 		t.dropWaiting(func(w waitingItem) bool {
 			if w.subtype == "elicitation" {
@@ -242,22 +209,6 @@ func (t *Tracker) observeUserResults(content []any) {
 			return w.toolUseID == id
 		})
 	}
-}
-
-func (t *Tracker) observeControlRequest(o map[string]any, raw []byte) {
-	req, _ := o["request"].(map[string]any)
-	sub := strVal(req["subtype"])
-	if sub != "can_use_tool" && sub != "elicitation" {
-		return
-	}
-	t.waiting = append(t.waiting, waitingItem{
-		requestID: strVal(o["request_id"]),
-		subtype:   sub,
-		toolUseID: strVal(req["tool_use_id"]),
-		mcpServer: strVal(req["mcp_server_name"]),
-		agentID:   strVal(req["agent_id"]),
-		raw:       cloneRaw(raw),
-	})
 }
 
 func (t *Tracker) dropWaiting(drop func(waitingItem) bool) {
@@ -318,52 +269,6 @@ func (t *Tracker) taskEvents() []json.RawMessage {
 		}
 	}
 	return events
-}
-
-func isStreamEventPrefix(line []byte) bool {
-	i := 0
-	for k := 0; k < 40 && i < len(line); k++ {
-		if line[i] < utf8.RuneSelf {
-			i++
-			continue
-		}
-		_, size := utf8.DecodeRune(line[i:])
-		i += size
-	}
-	return bytes.Contains(line[:i], []byte(`"stream_event"`))
-}
-
-func mcpServerPrefix(server string) string {
-	return strings.Map(func(c rune) rune {
-		if c == '_' || c == '-' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-			return c
-		}
-		return '_'
-	}, server)
-}
-
-func parseEpochMillis(v any) (int64, bool) {
-	s, ok := v.(string)
-	if !ok {
-		return 0, false
-	}
-	s = strings.ReplaceAll(s, "Z", "+00:00")
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999Z07:00"} {
-		if tm, err := time.Parse(layout, s); err == nil {
-			return tm.UnixMilli(), true
-		}
-	}
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02T15:04", "2006-01-02"} {
-		if tm, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return tm.UnixMilli(), true
-		}
-	}
-	return 0, false
-}
-
-func strVal(v any) string {
-	s, _ := v.(string)
-	return s
 }
 
 func cloneRaw(b []byte) json.RawMessage {

@@ -115,6 +115,8 @@ type HarnessCaps struct {
 	SkillToggle bool `json:"skill_toggle,omitempty"`
 	// ToolPermission：新对话默认值里能设默认工具放行
 	ToolPermission bool `json:"tool_permission,omitempty"`
+	// PermissionRules：有工具权限规则表（settings 的 permissions.allow/ask/deny，配置页「工具权限」与 /permissions 入口）
+	PermissionRules bool `json:"permission_rules,omitempty"`
 	// SubagentEffort：Subagent 定义里能设思考强度（effort）
 	SubagentEffort bool `json:"subagent_effort,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）

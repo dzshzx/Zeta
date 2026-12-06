@@ -2241,6 +2241,13 @@ object CoreStrings {
     fun errAgyConfigUnsupported(): String = catalog.say("errAgyConfigUnsupported")
 
     /**
+     * 「{tool} 不支持该配置项」
+     *
+     * 配置页出错：当前工具不支持这项配置或该取值。
+     */
+    fun errConfigUnsupported(tool: String): String = catalog.say("errConfigUnsupported", mapOf("tool" to tool))
+
+    /**
      * 「仅 Antigravity 有默认工具放行」
      *
      * 配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -19,16 +20,13 @@ type event struct {
 	Subtype string `json:"subtype"`
 
 	// system init、status 等
-	SessionID      string            `json:"session_id"`
-	Model          string            `json:"model"`
-	PermissionMode string            `json:"permissionMode"`
-	AllowAllLocked *bool             `json:"allowAllLocked"` // 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
-	Capabilities   []string          `json:"capabilities"`
-	Status         *string           `json:"status"`
-	Title          string            `json:"title"`
-	Attempt        int               `json:"attempt"`
-	Tasks          []json.RawMessage `json:"tasks"`
-	Commands       json.RawMessage   `json:"commands"`
+	Model          string          `json:"model"`
+	AllowAllLocked *bool           `json:"allowAllLocked"` // 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
+	Capabilities   []string        `json:"capabilities"`
+	Status         *string         `json:"status"`
+	Title          string          `json:"title"`
+	Attempt        int             `json:"attempt"`
+	Commands       json.RawMessage `json:"commands"`
 	// system init：没加载上的插件
 	PluginErrors []pluginError `json:"plugin_errors"`
 
@@ -38,10 +36,6 @@ type event struct {
 	ParentToolUseID string                    `json:"parent_tool_use_id"`
 	ToolUseResult   *transcript.ToolUseResult `json:"tool_use_result"`
 	IsReplay        bool                      `json:"isReplay"`
-
-	// command_lifecycle
-	CommandUUID string `json:"command_uuid"`
-	State       string `json:"state"`
 
 	// system status（压缩结果）
 	CompactResult string `json:"compact_result"`
@@ -70,7 +64,6 @@ type event struct {
 
 	// system elicitation_complete
 	MCPServerName string `json:"mcp_server_name"`
-	ElicitationID string `json:"elicitation_id"`
 
 	// system instruction_size_warning
 	FilePath string `json:"file_path"`
@@ -81,21 +74,16 @@ type event struct {
 	Settings map[string]json.RawMessage `json:"settings"`
 
 	// result
-	UserMessageUUIDs []string          `json:"user_message_uuids"`
-	IsError          bool              `json:"is_error"`
-	Result           json.RawMessage   `json:"result"`
-	Errors           []json.RawMessage `json:"errors"`
-	FastModeState    string            `json:"fast_mode_state"`
+	IsError       bool              `json:"is_error"`
+	Result        json.RawMessage   `json:"result"`
+	Errors        []json.RawMessage `json:"errors"`
+	FastModeState string            `json:"fast_mode_state"`
 
-	// control_request、control_cancel_request、control_response
-	RequestID string `json:"request_id"`
-	// control_cancel_request：撤回的缘由，只有 Antigravity 的桥报（ReasonNewMessage）；Claude Code 不带
-	Reason   string           `json:"reason"`
-	Request  json.RawMessage  `json:"request"`
-	Response *controlResponse `json:"response"`
-
-	// conversation_reset（/clear）
-	NewConversationID string `json:"new_conversation_id"`
+	// control_request、control_response、permission_denied
+	RequestID string           `json:"request_id"`
+	Reason    string           `json:"reason"`
+	Request   json.RawMessage  `json:"request"`
+	Response  *controlResponse `json:"response"`
 
 	// rate_limit_event：订阅额度，原样交给工具给的 Harness.Quota
 	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
@@ -133,12 +121,13 @@ func (c *Conversation) receive(p *process, line []byte) {
 	if c.tasks.Observe(line, now) {
 		c.changed()
 	}
+	lf, _ := host.ParseLifecycleFrame(line)
 	var e event
 	if json.Unmarshal(line, &e) != nil {
 		return
 	}
 	c.observeSubagents(e, line)
-	if c.handle(p, e, line) {
+	if c.handle(p, e, lf, line) {
 		c.status = locales.Msg{}
 		c.lastActivity = now
 		c.changed()
@@ -146,12 +135,12 @@ func (c *Conversation) receive(p *process, line []byte) {
 }
 
 // handle 处理一个事件，返回聊天列表有没有变。
-func (c *Conversation) handle(p *process, e event, line []byte) bool {
+func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line []byte) bool {
 	// 子代理内部的消息不进主列表，只显示发起它的那一步
 	fromSubagent := e.ParentToolUseID != ""
 	switch e.Type {
 	case "system":
-		return c.handleSystem(p, e, line)
+		return c.handleSystem(p, e, lf, line)
 	case "stream_event":
 		if e.Event == nil {
 			return false
@@ -176,16 +165,16 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		c.observeSwarmAssistant(e.Message)
 		return true
 	case "user":
-		return c.handleUser(e, fromSubagent)
+		return c.handleUser(e, lf, fromSubagent)
 	case "command_lifecycle":
-		return c.handleLifecycle(e)
+		return c.handleLifecycle(lf)
 	case "result":
-		return c.handleResult(e)
+		return c.handleResult(e, lf)
 	case "control_request":
-		c.handleControlRequest(e, line)
+		c.handleControlRequest(e, lf, line)
 	case "control_cancel_request":
 		// Claude Code 自己撤回的（这一轮被打断、子代理被停）；Antigravity 的桥因用户发了新消息撤回的，留一句提示，不让卡片悄悄消失
-		if c.dropPrompt(e.RequestID) && e.Reason == CancelReasonNewMessage {
+		if id := lf.DropsPromptID(); id != "" && c.dropPrompt(id) && lf.CancelReason == CancelReasonNewMessage {
 			c.r.AddNoticeMsg(locales.M("noticePromptCancelledByMessage"), false)
 			return true
 		}
@@ -193,7 +182,7 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		c.stopLiveUsagePoll()
-		c.setSession(e.NewConversationID)
+		c.setSession(lf.SessionID)
 		c.hookContextCleared(p)
 		c.title = ""
 		c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
@@ -250,18 +239,18 @@ func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessa
 	}
 }
 
-func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
+func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame, line []byte) bool {
 	switch e.Subtype {
 	case "init":
-		c.handleInit(e)
+		c.handleInit(e, lf)
 		hooks := c.showHookContext(p)
 		return c.noticePluginErrors(p, e.PluginErrors) || hooks
 	case "hook_response":
 		p.collectHookContext(e)
 	case "background_tasks_changed":
-		c.handleBackgroundTasksChanged(len(e.Tasks))
+		c.handleBackgroundTasksChanged(lf.TaskCount)
 	case "status":
-		return c.handleSystemStatus(e)
+		return c.handleSystemStatus(e, lf)
 	case "compact_boundary":
 		c.r.AddNoticeMsg(usage.CompactNotice(line), false)
 		c.hookContextCompacted(p)
@@ -300,9 +289,9 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		c.r.AddNotice(formatPermissionDenied(e), true)
 		return true
 	case "elicitation_complete":
-		return c.handleElicitationComplete(e)
+		return c.handleElicitationComplete(e, lf)
 	case "session_state_changed":
-		c.handleSessionStateChanged(e)
+		c.handleSessionStateChanged(lf)
 	case "instruction_size_warning":
 		c.r.AddNotice(formatInstructionSizeWarning(e), true)
 		return true
@@ -325,9 +314,9 @@ func (c *Conversation) handleBackgroundTasksChanged(n int) {
 	c.changed()
 }
 
-func (c *Conversation) handleSystemStatus(e event) bool {
-	if e.PermissionMode != "" {
-		c.modes.reported(e.PermissionMode)
+func (c *Conversation) handleSystemStatus(e event, lf host.LifecycleFrame) bool {
+	if lf.PermissionMode != "" {
+		c.modes.reported(lf.PermissionMode)
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
@@ -349,9 +338,9 @@ func (c *Conversation) handleSystemStatus(e event) bool {
 	return false
 }
 
-func (c *Conversation) handleElicitationComplete(e event) bool {
-	if e.ElicitationID != "" {
-		c.dropPrompt(e.ElicitationID)
+func (c *Conversation) handleElicitationComplete(e event, lf host.LifecycleFrame) bool {
+	if id := lf.DropsPromptID(); id != "" {
+		c.dropPrompt(id)
 	}
 	msg := "MCP 授权已完成"
 	if srv := strings.TrimSpace(e.MCPServerName); srv != "" {
@@ -361,13 +350,12 @@ func (c *Conversation) handleElicitationComplete(e event) bool {
 	return true
 }
 
-func (c *Conversation) handleSessionStateChanged(e event) {
-	switch e.State {
-	case "running":
-		if !c.onlyContextNotes(e.UserMessageUUIDs) {
-			c.setBusy()
-		}
-	case "idle", "requires_action":
+func (c *Conversation) handleSessionStateChanged(lf host.LifecycleFrame) {
+	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
+		c.setBusy()
+		return
+	}
+	if lf.State == "idle" || lf.State == "requires_action" {
 		if c.status.Key != "" {
 			c.status = locales.Msg{}
 		}
@@ -491,32 +479,32 @@ func formatInstructionSizeWarning(e event) string {
 	}
 }
 
-func (c *Conversation) handleInit(e event) {
-	c.setSession(e.SessionID)
+func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
+	c.setSession(lf.SessionID)
 	// 实际在用的模型：没指定时（接着旧会话）是 Claude Code 照会话记录恢复的那个
 	if e.Model != "" {
 		c.reportedModel = e.Model
 	}
 	// 起进程时没指定模式才要 init 报的；之后的变化看 status
-	if e.PermissionMode != "" {
-		c.modes.reportedAtStart(e.PermissionMode)
+	if lf.PermissionMode != "" {
+		c.modes.reportedAtStart(lf.PermissionMode)
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")
 	// 每一轮开头都有 init。闲着时来的是 Claude Code 自己起的一轮：后台任务跑完（或后台子代理交回结果）后
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
-	if !c.onlyContextNotes(e.UserMessageUUIDs) {
+	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
 		c.setBusy()
 	}
 	c.changed()
 }
 
-func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
+func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent bool) bool {
 	if e.Message == nil {
 		return false
 	}
-	c.dropAnsweredPrompts(e.Message)
+	c.dropAnsweredPrompts(lf.ToolResultIDs)
 	if fromSubagent {
 		return false
 	}
@@ -553,19 +541,19 @@ func hasImageRef(m *transcript.Message) bool {
 }
 
 // handleLifecycle：排队的消息开始处理（并进当前一轮或另起一轮）或被撤回；返回聊天列表有没有变。
-func (c *Conversation) handleLifecycle(e event) bool {
-	id := e.CommandUUID
+func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
+	id := lf.CommandUUID
 	if id == "" || c.contextNotes[id] {
 		return false
 	}
-	if (e.State == "completed" || e.State == "cancelled") && c.shellCommands[id] {
+	if (lf.State == "completed" || lf.State == "cancelled") && c.shellCommands[id] {
 		delete(c.shellCommands, id)
 		c.finishShell()
 		return true
 	}
 	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == id })
-	switch e.State {
-	case "started":
+	switch {
+	case lf.StartsTurn(false):
 		c.setBusy()
 		if i < 0 {
 			return false
@@ -579,7 +567,7 @@ func (c *Conversation) handleLifecycle(e event) bool {
 			c.unopened = append(c.unopened, m)
 		}
 		return true
-	case "cancelled":
+	case lf.State == "cancelled":
 		if i < 0 {
 			return false
 		}
@@ -639,17 +627,18 @@ func (c *Conversation) finishShell() {
 }
 
 // handleResult：一轮结束。收尾这一轮的列表，说明停止或出错；还有排队的消息时 Claude Code 会接着另起一轮。
-func (c *Conversation) handleResult(e event) bool {
+func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	if e.FastModeState != "" {
 		c.fastModeState = e.FastModeState
 	}
-	notes := c.onlyContextNotes(e.UserMessageUUIDs)
-	for _, id := range e.UserMessageUUIDs {
+	notes := c.onlyContextNotes(lf.UserMessageUUIDs)
+	for _, id := range lf.UserMessageUUIDs {
 		delete(c.contextNotes, id)
 	}
-	if notes {
+	if !lf.EndsTurn(notes) {
 		return false
 	}
+	c.dropMainPrompts()
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"
 	switch {
@@ -829,9 +818,11 @@ func (c *Conversation) setSession(id string) {
 }
 
 // handleControlRequest：要用户回应的请求进队；手机工具的调用转给处理手机工具的客户端。
-func (c *Conversation) handleControlRequest(e event, line []byte) {
-	if p := prompt.Parse(line); p != nil {
-		c.enqueuePrompt(p)
+func (c *Conversation) handleControlRequest(e event, lf host.LifecycleFrame, line []byte) {
+	if lf.IsPromptRequest() {
+		if p := prompt.Parse(line); p != nil {
+			c.enqueuePrompt(p)
+		}
 		return
 	}
 	var req struct {

@@ -108,6 +108,15 @@ func (t Tool) SummaryKeys() []string {
 	return slices.Concat(t.Text, t.Path)
 }
 
+// TracksTask 报告这种工具调用是否会发起后台命令、子代理或工作流任务（host.Tracker 与 tasks.Board 共用）。
+func (t Tool) TracksTask() bool {
+	switch t.Kind {
+	case ToolCommand, ToolSubagent, ToolWorkflow:
+		return true
+	}
+	return false
+}
+
 // ToolNamed 是工具调用名 name 在哪种工具的表里、怎么认（各工具的 Tools 合起来查）；都不认识时 ok 为假（MCP 工具、
 // 新出的工具）。两种工具的调用名不重名。
 func ToolNamed(name string) (Tool, bool) {

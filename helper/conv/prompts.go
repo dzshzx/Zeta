@@ -71,19 +71,24 @@ func (c *Conversation) dropPrompt(requestID string) bool {
 
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果
 // （同意后跑完、拒绝后的说明）就把确认收起。子代理发起的确认，结果在子代理那一行里，所以子代理的行也要看。
-func (c *Conversation) dropAnsweredPrompts(m *transcript.Message) {
-	done := map[string]bool{}
-	for _, b := range m.Content.Blocks {
-		if b.Type == "tool_result" && b.ToolUseID != "" {
-			done[b.ToolUseID] = true
-		}
-	}
-	if len(done) == 0 {
+func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
+	if len(toolResultIDs) == 0 {
 		return
 	}
 	n := len(c.prompts)
 	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool {
-		return p.Kind == prompt.KindPermission && done[p.ToolUseID]
+		return p.Kind == prompt.KindPermission && slices.Contains(toolResultIDs, p.ToolUseID)
+	})
+	if len(c.prompts) != n {
+		c.changedUrgent()
+	}
+}
+
+// dropMainPrompts：一轮结束（result）时收起主对话未答的待确认请求，保留后台子代理（AgentID 非空）的确认。
+func (c *Conversation) dropMainPrompts() {
+	n := len(c.prompts)
+	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool {
+		return p.AgentID == ""
 	})
 	if len(c.prompts) != n {
 		c.changedUrgent()

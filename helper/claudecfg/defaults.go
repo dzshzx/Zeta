@@ -65,7 +65,7 @@ func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.defaults(ctx, st, s), nil
+	return st.spec.defaults.read(ctx, st, s), nil
 }
 
 func (st *Store) withEffectiveModel(ctx context.Context, fn func() (Defaults, error)) (Defaults, error) {
@@ -97,7 +97,7 @@ func (st *Store) editDefaults(ctx context.Context, edit func(*object) error) (De
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.defaults(ctx, st, s), nil
+	return st.spec.defaults.read(ctx, st, s), nil
 }
 
 // setOrDelete 把 key 设成 v，v 为 nil 时删掉。
@@ -128,7 +128,7 @@ func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, e
 			return d, nil
 		}
 	}
-	return st.spec.setDefaultModel(ctx, st, model)
+	return st.spec.defaults.setModel(ctx, st, model)
 }
 
 func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defaults, error) {
@@ -141,7 +141,7 @@ func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defau
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
 func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, error) {
 	if !st.spec.Caps().ContextWindow {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+		return Defaults{}, st.unsupportedConfigErr()
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
 		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(MinCompactWindow))
@@ -161,7 +161,7 @@ func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, 
 // SetAutoCompactEnabled 写入 settings.json 的 autoCompactEnabled，与终端 claude 保持同步。
 func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defaults, error) {
 	if !st.spec.Caps().AutoCompact {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
@@ -174,7 +174,7 @@ func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defau
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
-		return st.editDefaults(ctx, func(s *object) error { return st.spec.applyDefaultMode(s, mode) })
+		return st.editDefaults(ctx, func(s *object) error { return st.spec.defaults.applyMode(s, mode) })
 	})
 }
 
@@ -195,7 +195,7 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
 	}
 	if !slices.Contains(st.spec.Info().ToolPermissions, value) {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
 		return st.editDefaults(ctx, func(s *object) error {
@@ -209,7 +209,7 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
 func (st *Store) SetDefaultEffort(ctx context.Context, model, level string) (Defaults, error) {
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
-		return st.spec.setDefaultEffort(ctx, st, model, level)
+		return st.spec.defaults.setEffort(ctx, st, model, level)
 	})
 }
 

@@ -30,6 +30,7 @@
         "context_window": true,
         "auto_memory": true,
         "skill_toggle": true,
+        "permission_rules": true,
         "subagent_effort": true,
         "auto_title": true,
         "effort": "fixed",
@@ -214,6 +215,7 @@
         "allow_all": true,
         "rule_files": true,
         "tool_permission": true,
+        "permission_rules": true,
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",
@@ -456,7 +458,7 @@
         "key_hint": "sk-…",
         "url_optional": true
       },
-      "rule_example": "exec_command(git status)",
+      "rule_example": "",
       "caps": {
         "sandbox": true,
         "rule_files": true,

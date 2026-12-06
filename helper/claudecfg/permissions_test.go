@@ -98,29 +98,181 @@ func TestPermissionEditsKeepOtherSettings(t *testing.T) {
 	}
 }
 
-func TestPermissionsView(t *testing.T) {
-	home, c := newHost(t)
-	write(t, filepath.Join(home, ".claude.json"), `{"mcpServers":{"gh":{"type":"http","url":"https://x.invalid"}}}`)
-	v := c.PermissionsView(Rules{{Allow, "mcp__gh"}, {Allow, "Bash("}}, "", "gh", []string{"list"})
-	if len(v.Rules) != 2 || !v.Rules[1].Malformed || len(v.Builtin) != len(CommonTools)+len(OtherTools) || !v.Builtin[len(v.Builtin)-1].More {
-		t.Fatalf("view %+v", v)
+type permissionContractCase struct {
+	name           string
+	harness        string
+	seedMCP        func(t *testing.T, home string)
+	badRules       []string
+	specificRule   string
+	firstToolName  string
+	firstToolRule  string
+	wholeToolArg   string
+	wholeToolRule  string
+	serverRule     string
+	serverToolList string
+	serverToolDel  string
+	phoneRule      string
+	phoneToolDel   string
+	builtinCount   int
+	builtinGroup   PermissionGroup
+	expectedDeny   string
+}
+
+// Claude 与 Antigravity 共用的工具权限契约测试：两家原生支持工具权限表的引擎通过同一接口走完规则校验、
+// 单工具/MCP 继承视图、未配置服务器 Focus 与整组批量切换。
+func TestPermissionContractClaudeAndAgy(t *testing.T) {
+	cases := []permissionContractCase{
+		{
+			name:    "claude",
+			harness: "claude",
+			seedMCP: func(t *testing.T, home string) {
+				write(t, filepath.Join(home, ".claude.json"), `{"mcpServers":{"gh":{"type":"http","url":"https://x.invalid"}}}`)
+			},
+			badRules:       []string{"", " Bash", "Bash("},
+			specificRule:   "Bash(git status:*)",
+			firstToolName:  "Bash",
+			firstToolRule:  "Bash",
+			wholeToolArg:   "Write",
+			wholeToolRule:  "Write",
+			serverRule:     "mcp__gh",
+			serverToolList: "mcp__gh__list",
+			serverToolDel:  "mcp__gh__delete",
+			phoneRule:      "mcp__phone",
+			phoneToolDel:   "mcp__phone__screen",
+			builtinCount:   len(CommonTools) + len(OtherTools),
+			builtinGroup:   BuiltinGroup(),
+			expectedDeny:   "Bash",
+		},
+		{
+			name:    "agy",
+			harness: "agy",
+			seedMCP: func(t *testing.T, home string) {
+				write(t, filepath.Join(home, ".gemini", "config", "mcp_config.json"),
+					`{"mcpServers":{"gh":{"url":"https://mcp.example.com/mcp"}}}`)
+			},
+			badRules:       []string{"", " command(ls)", "Bash", "run_command(git push:*)", "edit_file(src/**)", "command()", "command(  )", "mcp__gh__list"},
+			specificRule:   "command(git status)",
+			firstToolName:  "command",
+			firstToolRule:  "command(*)",
+			wholeToolArg:   "write_file",
+			wholeToolRule:  "write_file(*)",
+			serverRule:     "mcp(gh/*)",
+			serverToolList: "mcp(gh/list)",
+			serverToolDel:  "mcp(gh/delete)",
+			phoneRule:      "mcp(phone/*)",
+			phoneToolDel:   "mcp(phone/screen)",
+			builtinCount:   len(AgyCommonTools) + len(AgyOtherTools),
+			builtinGroup:   AgyBuiltinGroup(),
+			expectedDeny:   "command(*)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { runPermissionContract(t, tc) })
+	}
+}
+
+func runPermissionContract(t *testing.T, tc permissionContractCase) {
+	t.Helper()
+	home := t.TempDir()
+	tc.seedMCP(t, home)
+	s := New(home).ForHarness(tc.harness)
+
+	for _, bad := range tc.badRules {
+		if _, err := s.AddPermissionRule(Rule{Allow, bad}); err == nil {
+			t.Errorf("非法规则 %q 被接受", bad)
+		}
+	}
+
+	rs := applyPermissionContractMutations(t, s, tc)
+	assertPermissionContractView(t, s, rs, home, tc)
+
+	// 整组关闭内置工具不影响 MCP 规则
+	rs, err := s.SetGroupPermission(tc.builtinGroup, false)
+	if err != nil {
+		t.Fatalf("SetGroupPermission(disable): %v", err)
+	}
+	if !slices.Contains(rs.Of(Deny), tc.expectedDeny) || !slices.Contains(rs.Of(Allow), tc.serverRule) {
+		t.Fatalf("bulk disable 后规则异常: %+v", rs)
+	}
+}
+
+func applyPermissionContractMutations(t *testing.T, s *Store, tc permissionContractCase) Rules {
+	t.Helper()
+	if _, err := s.AddPermissionRule(Rule{Allow, tc.specificRule}); err != nil {
+		t.Fatalf("AddPermissionRule(%q): %v", tc.specificRule, err)
+	}
+	rs, err := s.SetToolPermission(tc.wholeToolArg, Allow)
+	if err != nil {
+		t.Fatalf("SetToolPermission(%q): %v", tc.wholeToolArg, err)
+	}
+	if !slices.Contains(rs.Of(Allow), tc.wholeToolRule) {
+		t.Fatalf("allow 缺少 %q: %+v", tc.wholeToolRule, rs)
+	}
+	if _, err = s.SetToolPermission(tc.serverRule, Allow); err != nil {
+		t.Fatalf("SetToolPermission(%q): %v", tc.serverRule, err)
+	}
+	rs, err = s.AddPermissionRule(Rule{Deny, tc.serverToolDel})
+	if err != nil {
+		t.Fatalf("AddPermissionRule(%q): %v", tc.serverToolDel, err)
+	}
+	return rs
+}
+
+func assertPermissionContractView(t *testing.T, s *Store, rs Rules, home string, tc permissionContractCase) {
+	t.Helper()
+	v := s.PermissionsView(rs, home, "gh", []string{"list", "delete"})
+	if len(v.Builtin) != tc.builtinCount || !v.Builtin[len(v.Builtin)-1].More {
+		t.Fatalf("builtin len=%d, last=%+v", len(v.Builtin), v.Builtin[len(v.Builtin)-1])
+	}
+	if v.Builtin[0].Name != tc.firstToolName || v.Builtin[0].Rule != tc.firstToolRule || len(v.Builtin[0].State.Specific) != 1 {
+		t.Fatalf("first builtin = %+v", v.Builtin[0])
 	}
 	if len(v.Servers) != 1 || v.Servers[0].State.Behavior != Allow || len(v.Servers[0].Bulk.Enable.Add) != 0 {
-		t.Errorf("servers %+v", v.Servers)
+		t.Fatalf("servers = %+v", v.Servers)
 	}
-	if len(v.ServerTools) != 1 || !v.ServerTools[0].State.Inherited || v.ServerTools[0].Own != "" || v.ServerTools[0].Rule != "mcp__gh__list" {
-		t.Errorf("server tools %+v", v.ServerTools)
+	if v.Focus == nil || v.Focus.Scope != "user" || v.Focus.Rule != tc.serverRule || v.Focus.State.Behavior != Allow {
+		t.Fatalf("focus = %+v", v.Focus)
 	}
-	if v.Focus == nil || v.Focus.Scope != "user" || v.Focus.State.Behavior != Allow {
-		t.Errorf("focus %+v", v.Focus)
+	if len(v.ServerTools) != 2 ||
+		v.ServerTools[0].Rule != tc.serverToolList || !v.ServerTools[0].State.Inherited || v.ServerTools[0].Own != "" || v.ServerTools[0].State.Behavior != Allow ||
+		v.ServerTools[1].Rule != tc.serverToolDel || v.ServerTools[1].State.Inherited || v.ServerTools[1].Own != Deny || v.ServerTools[1].State.Behavior != Deny {
+		t.Fatalf("server tools = %+v", v.ServerTools)
 	}
-	// 不在配置里的服务器（手机版的 phone）也算得出整体的设置和一键开关
-	phone := c.PermissionsView(Rules{{Deny, "mcp__phone__screen"}}, "", "phone", []string{"screen"})
-	if f := phone.Focus; f == nil || f.Rule != "mcp__phone" || f.Scope != "" || f.State.Behavior != "" || len(f.Bulk.Enable.Remove) != 1 {
-		t.Errorf("phone focus %+v", phone.Focus)
+
+	// 不在配置里的服务器（例如手机端 phone）也能计算 Focus 与批量切换
+	phone := s.PermissionsView(Rules{{Deny, tc.phoneToolDel}}, home, "phone", []string{"screen"})
+	if f := phone.Focus; f == nil || f.Rule != tc.phoneRule || f.Scope != "" || f.State.Behavior != "" || len(f.Bulk.Enable.Remove) != 1 {
+		t.Fatalf("phone focus = %+v", phone.Focus)
 	}
-	if c.PermissionsView(nil, "", "", nil).Focus != nil {
-		t.Error("没给 server 时 focus 应为 null")
+	if s.PermissionsView(nil, home, "", nil).Focus != nil {
+		t.Error("未指定 server 时 Focus 应为 nil")
+	}
+}
+
+// 验证 action(target) 权限引擎完全按参数化的工具表与允许动作表运行，不硬编码 Agy 全局常量。
+func TestActionPermissionSpecParameterized(t *testing.T) {
+	customCommon := []ToolInfo{tool("deploy", locales.M("toolBash"), "deploy(prod)")}
+	customOther := []ToolInfo{tool("audit", locales.M("toolRead"), "audit(logs)")}
+	group := func() PermissionGroup { return PermissionGroup{Tools: []string{"deploy", "audit"}} }
+	spec := newActionPermissionSpec(customCommon, customOther, group, []string{"deploy", "audit", "mcp"})
+
+	if err := spec.ruleProblem("command(ls)"); err == nil {
+		t.Fatal("未在允许动作表中的 command 不应通过校验")
+	}
+	if err := spec.ruleProblem("deploy(prod)"); err != nil {
+		t.Fatalf("自定义动作 deploy(prod) 应通过校验: %v", err)
+	}
+	rs := Rules{{Allow, "deploy(prod)"}, {Deny, "audit(*)"}}
+	s := New(t.TempDir()).ForHarness("agy")
+	v := spec.view(s, rs, "", "", nil)
+	if len(v.Builtin) != 2 || v.Builtin[0].Name != "deploy" || v.Builtin[0].Rule != "deploy(*)" || len(v.Builtin[0].State.Specific) != 1 ||
+		v.Builtin[1].Name != "audit" || !v.Builtin[1].More || v.Builtin[1].Own != Deny {
+		t.Fatalf("参数化视图不符: %+v", v.Builtin)
+	}
+	ch := spec.bulk(rs, group(), true)
+	if !slices.Contains(ch.Remove, Rule{Deny, "audit(*)"}) || !slices.Contains(ch.Add, Rule{Allow, "deploy(*)"}) || !slices.Contains(ch.Add, Rule{Allow, "audit(*)"}) {
+		t.Fatalf("参数化批量变更不符: %+v", ch)
 	}
 }
 

@@ -40,7 +40,7 @@ func parseSettingsFor(text []byte, exists bool, displayPath string) (*object, er
 }
 
 func (s *Store) settingsFile() string {
-	return s.spec.settingsPath(s.Home())
+	return s.spec.paths.settings(s.Home())
 }
 
 // lenientSettings 读的时候宽松一些：坏了也只当没设。
@@ -50,7 +50,7 @@ func (s *Store) lenientSettings() *object {
 		o   *object
 		err error
 	)
-	if s.spec.tomlSettings {
+	if s.spec.paths.tomlSettings {
 		o, err = parseTOMLSettingsFor(data, ok, s.settingsDisplayPath())
 	} else {
 		o, err = parseSettings(data, ok)
@@ -66,7 +66,7 @@ func (s *Store) readSettings() (*object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.spec.tomlSettings {
+	if s.spec.paths.tomlSettings {
 		return parseTOMLSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
 	}
 	return parseSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
@@ -77,7 +77,7 @@ var settingsMu sync.Mutex
 // updateSettings 改 settings.json（或 Codex 的 config.toml）：读出来、交给 edit 改、按读到时的校验值写回去；
 // 中途被别人改了就在新内容上重做一遍。edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
 func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
-	if s.spec.tomlSettings {
+	if s.spec.paths.tomlSettings {
 		return updateTOMLFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
 	}
 	return updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)

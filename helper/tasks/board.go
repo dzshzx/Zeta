@@ -3,6 +3,8 @@ package tasks
 import (
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // DefaultKeepFinished 是 New 建的看板留下的已结束任务数。
@@ -11,10 +13,9 @@ const DefaultKeepFinished = 20
 // maxRemembered 是记着的工具调用、还没进清单的 task_started 各自最多几个。
 const maxRemembered = 64
 
-// taskTools 是会起后台任务的工具。Task 是 Agent 的旧名；同时兼容 Antigravity 工具名。
-var taskTools = map[string]bool{
-	"Bash": true, "Monitor": true, "Agent": true, "Task": true, "Workflow": true,
-	"run_command": true, "invoke_subagent": true, "run_workflow": true, "manage_task": true,
+func isTaskTool(name string) bool {
+	t, ok := harnessdef.ToolNamed(name)
+	return ok && t.TracksTask()
 }
 
 // Board 把 Claude Code 的事件归约成后台任务清单。
@@ -45,8 +46,10 @@ type call struct {
 type toolInput struct {
 	Command     *string `json:"command"`
 	CommandLine *string `json:"CommandLine"`
+	Cmd         *string `json:"cmd"`
 	Prompt      *string `json:"prompt"`
 	PromptUpper *string `json:"Prompt"`
+	Message     *string `json:"message"`
 	Role        *string `json:"Role"`
 	ScriptPath  *string `json:"ScriptPath"`
 	WS          *struct {
@@ -225,7 +228,7 @@ func (b *Board) rememberCalls(e *event) {
 		return
 	}
 	for _, use := range e.Message.Content {
-		if use.Type == "tool_use" && taskTools[use.Name] && use.ID != "" {
+		if use.Type == "tool_use" && isTaskTool(use.Name) && use.ID != "" {
 			b.calls.put(use.ID, call{use.Name, use.Input})
 		}
 	}
@@ -447,13 +450,16 @@ func kindOf(taskType, tool string) Kind {
 	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow":
 		return KindAgent
 	}
-	if strings.HasSuffix(taskType, "_agent") || strings.HasSuffix(taskType, "_subagent") || tool == "Workflow" {
+	if strings.HasSuffix(taskType, "_agent") || strings.HasSuffix(taskType, "_subagent") {
+		return KindAgent
+	}
+	if def, ok := harnessdef.ToolNamed(tool); ok && def.Kind == harnessdef.ToolWorkflow {
 		return KindAgent
 	}
 	return KindOther
 }
 
-// commandOf 是工具调用里的命令：Bash 的 command、Monitor 的 command（没有时是它盯的 ws 地址），别的工具是 prompt。
+// commandOf 是工具调用里的命令：命令类工具取 command/CommandLine/cmd（Monitor 没有时取 ws 地址），工作流取脚本或提示词，子代理取 prompt/message/Role。
 func commandOf(c call) string {
 	in := c.input
 	if in == nil {
@@ -461,19 +467,24 @@ func commandOf(c call) string {
 	}
 	var command *string
 	switch c.name {
-	case "Bash":
-		command = in.Command
-	case "run_command":
-		command = firstNonBlankPtr(in.CommandLine, in.Command)
 	case "Monitor":
 		command = in.Command
 		if command == nil && in.WS != nil {
 			command = in.WS.URL
 		}
-	case "run_workflow", "Workflow":
-		command = firstNonBlankPtr(in.ScriptPath, in.PromptUpper, in.Prompt)
 	default:
-		command = firstNonBlankPtr(in.Prompt, in.PromptUpper, in.Role)
+		if def, ok := harnessdef.ToolNamed(c.name); ok {
+			switch def.Kind {
+			case harnessdef.ToolCommand:
+				command = firstNonBlankPtr(in.CommandLine, in.Cmd, in.Command)
+			case harnessdef.ToolWorkflow:
+				command = firstNonBlankPtr(in.ScriptPath, in.PromptUpper, in.Prompt)
+			default:
+				command = firstNonBlankPtr(in.Prompt, in.PromptUpper, in.Message, in.Role)
+			}
+		} else {
+			command = firstNonBlankPtr(in.Prompt, in.PromptUpper, in.Message, in.Role)
+		}
 	}
 	if command == nil || blank(*command) {
 		return ""

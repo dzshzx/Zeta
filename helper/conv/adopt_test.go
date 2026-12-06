@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 func TestAdoptHosts(t *testing.T) {
@@ -97,5 +100,189 @@ func TestReattachFails(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 	if len(h.starts) != 1 || !strings.Contains(strings.Join(h.starts[0].Args, " "), "--resume s1") {
 		t.Fatalf("接不上之后起的进程：%v", h.starts)
+	}
+}
+
+type parityTaskSummary struct {
+	ID        string
+	Kind      string
+	Command   string
+	ToolUseID string
+}
+
+type parityConvSummary struct {
+	Session   string
+	Busy      bool
+	Mode      string
+	PromptIDs []string
+	TaskCount int
+	Tasks     []parityTaskSummary
+}
+
+func readParitySummary(h *harness, client int) parityConvSummary {
+	st := h.client(client).state
+	var mode string
+	if m, ok := st["mode"].(map[string]any); ok {
+		mode, _ = m["process"].(string)
+	}
+	var promptIDs []string
+	if ps, ok := st["prompts"].([]any); ok {
+		for _, item := range ps {
+			if pm, ok := item.(map[string]any); ok {
+				id, _ := pm["request_id"].(string)
+				promptIDs = append(promptIDs, id)
+			}
+		}
+	}
+	var taskList []parityTaskSummary
+	if ts, ok := st["tasks"].([]any); ok {
+		for _, item := range ts {
+			tm, _ := item.(map[string]any)
+			id, _ := tm["id"].(string)
+			kind, _ := tm["kind"].(string)
+			cmd, _ := tm["command"].(string)
+			useID, _ := tm["tool_use_id"].(string)
+			taskList = append(taskList, parityTaskSummary{ID: id, Kind: kind, Command: cmd, ToolUseID: useID})
+		}
+	}
+	slices.SortFunc(taskList, func(a, b parityTaskSummary) int { return cmp.Compare(a.ID, b.ID) })
+	sess, _ := st["session"].(string)
+	busy, _ := st["busy"].(bool)
+	return parityConvSummary{
+		Session:   sess,
+		Busy:      busy,
+		Mode:      mode,
+		PromptIDs: promptIDs,
+		TaskCount: len(taskList),
+		Tasks:     taskList,
+	}
+}
+
+func runLiveParitySample(t *testing.T, harnessName string, lines []string) parityConvSummary {
+	t.Helper()
+	live := newHarness(t)
+	live.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": harnessName})
+	live.call(1, "conv.send", map[string]any{"conv": "a", "text": "start"})
+	cLive, lLive := live.conv(1, "a"), live.link(0)
+	live.feed(cLive, lLive, lines...)
+	return readParitySummary(live, 1)
+}
+
+func runAdoptedParitySample(t *testing.T, name, harnessName string, lines []string) parityConvSummary {
+	t.Helper()
+	tr := host.NewTracker("")
+	for _, line := range lines {
+		tr.Observe([]byte(line))
+	}
+	snap := tr.Snapshot("k-"+name, host.Meta{Harness: harnessName, Cwd: "/w"}, 0)
+	if !snap.Active() {
+		t.Fatalf("样本 %s 结束后快照应保持 Active：%#v", name, snap)
+	}
+
+	adopted := newHarness(t)
+	adopted.m.Adopt([]Hosted{{
+		Key:        snap.Key,
+		Cwd:        snap.Meta.Cwd,
+		Harness:    snap.Meta.Harness,
+		Session:    snap.Meta.Session,
+		Lines:      snap.Lines,
+		Busy:       snap.Busy,
+		Pending:    snap.Pending,
+		Mode:       snap.Mode,
+		Tasks:      snap.Tasks,
+		TaskEvents: snap.TaskEvents,
+	}})
+	waitAttachCount(t, adopted, 1)
+	adopted.call(1, "conv.open", map[string]any{"conv": "a", "session": snap.Meta.Session, "cwd": "/w", "harness": harnessName})
+	adopted.settle(adopted.conv(1, "a"))
+	return readParitySummary(adopted, 1)
+}
+
+func waitAttachCount(t *testing.T, h *harness, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.mu.Lock()
+		n := len(h.attaches)
+		h.mu.Unlock()
+		if n == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Adopt 未接上托管进程：%v", h.attaches)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// 同一批录制 stream-json 样本：实时 conv 消费与 host.Tracker -> conv.Adopt 交班恢复后的核心状态完全一致。
+func TestHostTrackerAndConvAdoptParity(t *testing.T) {
+	samples := []struct {
+		name    string
+		harness string
+		lines   []string
+	}{
+		{
+			name:    "claude_active_prompts_and_tasks",
+			harness: "claude",
+			lines: []string{
+				`{"type":"system","subtype":"init","session_id":"s-claude","permissionMode":"default"}`,
+				`{"type":"system","subtype":"status","permissionMode":"acceptEdits"}`,
+				`{"type":"assistant","timestamp":"2026-12-06T08:00:00Z","message":{"id":"m1","content":[{"type":"tool_use","id":"tu_bash","name":"Bash","input":{"command":"sleep 30"}},{"type":"tool_use","id":"tu_agent","name":"Agent","input":{"description":"跑审查","prompt":"review code"}}]}}`,
+				`{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"tu_bash","task_type":"local_bash","description":"sleep 30"}`,
+				`{"type":"system","subtype":"task_started","task_id":"ag1","tool_use_id":"tu_agent","task_type":"local_agent","description":"跑审查"}`,
+				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"sleep 30"},{"task_id":"ag1","task_type":"local_agent","description":"跑审查"}]}`,
+				`{"type":"control_request","request_id":"req_cancelled","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_cancel","input":{"command":"rm -rf"}}}`,
+				`{"type":"control_cancel_request","request_id":"req_cancelled"}`,
+				`{"type":"control_request","request_id":"req_elicit","request":{"subtype":"elicitation","mcp_server_name":"srv","mode":"url","url":"https://example.com"}}`,
+				`{"type":"system","subtype":"elicitation_complete","mcp_server_name":"srv","elicitation_id":"req_elicit"}`,
+				`{"type":"control_request","request_id":"req_main","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_main","input":{"command":"ls"}}}`,
+				`{"type":"control_request","request_id":"req_sub","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_sub","agent_id":"ag1","input":{"command":"pwd"}}}`,
+			},
+		},
+		{
+			name:    "codex_background_tools_and_tasks",
+			harness: "codex",
+			lines: []string{
+				`{"type":"system","subtype":"init","session_id":"s-codex","permissionMode":"auto"}`,
+				`{"type":"assistant","timestamp":"2026-12-06T08:01:00Z","message":{"id":"m2","content":[{"type":"tool_use","id":"tu_exec","name":"exec_command","input":{"cmd":"go test ./helper/..."}},{"type":"tool_use","id":"tu_spawn","name":"spawn_agent","input":{"prompt":"audit tracker"}}]}}`,
+				`{"type":"system","subtype":"task_started","task_id":"cx1","tool_use_id":"tu_exec","task_type":"local_bash","description":"go test"}`,
+				`{"type":"system","subtype":"task_started","task_id":"cx2","tool_use_id":"tu_spawn","task_type":"local_agent","description":"audit"}`,
+				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"cx1","task_type":"local_bash","description":"go test"},{"task_id":"cx2","task_type":"local_agent","description":"audit"}]}`,
+			},
+		},
+		{
+			name:    "result_drops_main_prompt_keeps_subagent_and_task",
+			harness: "claude",
+			lines: []string{
+				`{"type":"system","subtype":"init","session_id":"s-turn-end","permissionMode":"plan"}`,
+				`{"type":"assistant","timestamp":"2026-12-06T08:02:00Z","message":{"id":"m3","content":[{"type":"tool_use","id":"tu_ag","name":"Agent","input":{"description":"后台检查","prompt":"check"}}]}}`,
+				`{"type":"system","subtype":"task_started","task_id":"ag2","tool_use_id":"tu_ag","task_type":"local_agent","description":"后台检查"}`,
+				`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"ag2","task_type":"local_agent","description":"后台检查"}]}`,
+				`{"type":"control_request","request_id":"req_m","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_m","input":{"command":"echo 1"}}}`,
+				`{"type":"control_request","request_id":"req_s","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"tu_s","agent_id":"ag2","input":{"command":"echo 2"}}}`,
+				`{"type":"result","subtype":"success"}`,
+			},
+		},
+		{
+			name:    "conversation_reset_and_session_state_running",
+			harness: "claude",
+			lines: []string{
+				`{"type":"system","subtype":"init","session_id":"s-before","permissionMode":"default"}`,
+				`{"type":"result","subtype":"success"}`,
+				`{"type":"conversation_reset","new_conversation_id":"s-after-clear"}`,
+				`{"type":"system","subtype":"session_state_changed","state":"running"}`,
+			},
+		},
+	}
+
+	for _, sample := range samples {
+		t.Run(sample.name, func(t *testing.T) {
+			want := runLiveParitySample(t, sample.harness, sample.lines)
+			got := runAdoptedParitySample(t, sample.name, sample.harness, sample.lines)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("host.Tracker -> conv.Adopt 与实时 conv 状态不一致：\nadopt = %+v\nlive  = %+v", got, want)
+			}
+		})
 	}
 }

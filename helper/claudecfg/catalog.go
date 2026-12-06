@@ -149,8 +149,8 @@ func (st *Store) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 		}
 		return out, nil
 	}
-	if st.spec.localModelCatalog != nil {
-		return st.spec.localModelCatalog(ctx, st), nil
+	if st.spec.defaults.localModelCatalog != nil {
+		return st.spec.defaults.localModelCatalog(ctx, st), nil
 	}
 	return out, nil
 }

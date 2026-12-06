@@ -96,7 +96,6 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			Agents: "~/.codex/agents", Skills: "~/.codex/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"}},
 		Login:           sessionproto.LoginCodeOrURL,
 		Relay:           sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
-		RuleExample:     "exec_command(git status)",
 		Caps:            c.Caps().HarnessCaps,
 		PermissionModes: []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"},
 		DefaultMode:     "default",
