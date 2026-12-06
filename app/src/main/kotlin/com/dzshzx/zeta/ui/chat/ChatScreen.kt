@@ -117,7 +117,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.LocalBottomBarBackdrop
+import com.dzshzx.zeta.ui.components.miuix.LocalEdgeBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -134,7 +134,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -790,20 +790,26 @@ private fun BoxScope.ConversationBottomOverlay(
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
-    val bottomGlass = pageBackdrop?.let { rememberBottomBarGlass(it) }
+    val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
     val fallbackFade = if (bottomGlass == null) Modifier.bottomEdgeFade() else Modifier
+    // 侧栏展开时忽略全局软键盘高度，避免侧栏搜索弹出键盘把右侧被推开的聊天输入栏一并顶起
+    val bottomInsets =
+        if (paneOpen) {
+            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+        } else {
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+        }
     Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fallbackFade)) {
         if (bottomGlass != null) {
-            // 渐进模糊必须铺在独立兄弟背景层，绝不能挂在包含子内容的父 Box 上，否则子面板采样 bottomGlass.buttons 会自采样死循环
+            // 渐进模糊铺在独立兄弟背景层并贴齐输入浮岛上沿，绝不能挂在包含子内容的父 Box 上防自采样死循环
             Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
         }
-        CompositionLocalProvider(LocalBottomBarBackdrop provides bottomGlass?.buttons) {
+        CompositionLocalProvider(LocalEdgeBarBackdrop provides bottomGlass?.buttons) {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
+                    .windowInsetsPadding(bottomInsets)
                     .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                        ),
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                     )
                     .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
             when {

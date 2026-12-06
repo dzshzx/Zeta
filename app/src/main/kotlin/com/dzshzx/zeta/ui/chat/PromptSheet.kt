@@ -193,6 +193,7 @@ private fun PlanSheet(
             DialogOptionRow(
                 title = Strings.composerPlanAskEach(),
                 checked = mode == "default",
+                showDivider = true,
                 onCheckedChange = { mode = "default" },
             )
         }
@@ -280,7 +281,15 @@ private fun QuestionSheet(
     ) {
         single?.question?.let { DialogSummaryText(it) }
         request.questions.forEachIndexed { index, question ->
-            if (single == null) DialogSectionTitle(question.question)
+            if (single == null) {
+                DialogSectionTitle(
+                    title = question.question,
+                    badge =
+                        if (question.multiSelect) Strings.chatChoiceMulti()
+                        else Strings.chatChoiceSingle(),
+                    badgeSecondary = question.multiSelect,
+                )
+            }
             QuestionOptions(question, answer(index))
         }
         LinkText(
@@ -292,18 +301,19 @@ private fun QuestionSheet(
     }
 }
 
-/** 一个问题的选项：单选题是 Miuix 单选行，多选题是复选行，最后一行是自己写。 */
+/** 一个问题的选项：单选题是圆形单选行，多选题是方形复选行，最后一行是自己写。 */
 @Composable
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
     val multi = question.multiSelect
     GlassSectionCard {
-        question.options.forEach { option ->
+        question.options.forEachIndexed { index, option ->
             val checked = option.label in answer.chosen && (multi || !answer.otherOn)
             DialogOptionRow(
                 title = option.label,
                 summary = option.description.ifBlank { null },
                 kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
                 checked = checked,
+                showDivider = index > 0,
                 onCheckedChange = { answer.pick(option.label, multi) },
             )
             // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
@@ -313,6 +323,7 @@ private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
             title = Strings.composerQuestionOther(),
             kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
             checked = answer.otherOn,
+            showDivider = question.options.isNotEmpty(),
             onCheckedChange = { answer.pickOther(multi) },
         )
         if (answer.otherOn) {

@@ -125,7 +125,14 @@ private fun ElicitInput(
             }
         ElicitField.Kind.Single,
         ElicitField.Kind.Multi -> {
-            DialogSectionTitle(title, summary = summary, error = error != null)
+            val multi = field.kind == ElicitField.Kind.Multi
+            DialogSectionTitle(
+                title = title,
+                summary = summary,
+                error = error != null,
+                badge = if (multi) Strings.chatChoiceMulti() else Strings.chatChoiceSingle(),
+                badgeSecondary = multi,
+            )
             GlassSectionCard { ChoiceRows(field, value, onChange) }
         }
         else -> {
@@ -151,7 +158,7 @@ private fun ElicitInput(
 @Composable
 private fun ChoiceRows(field: ElicitField, value: List<String>, onChange: (List<String>) -> Unit) {
     val multi = field.kind == ElicitField.Kind.Multi
-    field.choices.forEach { choice ->
+    field.choices.forEachIndexed { index, choice ->
         val picked = if (multi) choice.value in value else value.firstOrNull() == choice.value
         DialogOptionRow(
             title = choice.label,
@@ -166,6 +173,7 @@ private fun ChoiceRows(field: ElicitField, value: List<String>, onChange: (List<
                 )
             },
             kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
+            showDivider = index > 0,
         )
     }
 }

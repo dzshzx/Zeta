@@ -1,13 +1,11 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -20,13 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -249,9 +244,8 @@ private fun FieldBox(
 }
 
 /**
- * 框的底。页面上照 Miuix 的输入框用实色 secondaryContainer。玻璃面板（对话框、玻璃底部面板，[LocalOnGlassPanel]）上换成和玻璃按钮
- * 同一档的半透明中性底（照 Miuix GlassDialogButton 的 tonal 底）：叠在下面的东西上提亮（浅色下压暗）一档，直接放在面板上时和 secondaryContainer
- * 差不多，放进面板里的 GlassCard（比面板亮一档）时也照样分得出，不会和卡片贴色。
+ * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上用和玻璃按钮 同一档的中性叠层底
+ * [tonalFill]，无论直接落在磨砂面板上还是嵌套在卡片里都能拉开层次、不贴色。
  */
 @Composable
 @ReadOnlyComposable
@@ -369,8 +363,8 @@ private val ButtonSize = 40.dp
 private val ButtonInset = (ButtonSize - IconSize) / 2
 
 /**
- * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示带胶囊按压反馈的取消按钮。 [glass] 为 true
- * 且具备页面背景图时使用透明液态玻璃胶囊（[clearGlass]），否则使用半透明中性底色或 `surfaceContainerHigh`。
+ * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示关闭图标按钮（玻璃模式下为同尺寸透明液态玻璃 `×`
+ * 圆钮，非玻璃模式下为轻量图标钮）。[glass] 为 true 且具备背景图时使用透明液态玻璃胶囊（[clearGlassCapsule]）。
  */
 @Composable
 fun GlassSearchField(
@@ -382,7 +376,7 @@ fun GlassSearchField(
     label: String = "",
     onSearch: (String) -> Unit = onQueryChange,
     onCancel: (() -> Unit)? = null,
-    cancelText: String = Strings.commonCancel(),
+    cancelDescription: String = Strings.commonCancel(),
     color: Color = Color.Unspecified,
     glass: Boolean = LocalInGlassTopBar.current,
 ) {
@@ -415,26 +409,44 @@ fun GlassSearchField(
                     else Modifier,
             )
         },
-        outsideEndAction = { SearchCancelButton(text = cancelText, onClick = handleCancel) },
+        outsideEndAction = {
+            SearchCancelIconButton(
+                description = cancelDescription,
+                glass = glass,
+                backdrop = backdrop,
+                onClick = handleCancel,
+            )
+        },
         expanded = expanded,
         onExpandedChange = onExpandedChange,
         content = {},
     )
 }
 
-/** 搜索框展开时右侧的取消按钮：胶囊形裁切 + 标准点击按压反馈与按钮语义。 */
+/** 搜索框展开时右侧的关闭图标按钮：玻璃模式下使用同尺寸液态玻璃 `×` 圆钮，避免无底文字在滚动列表上叠字。 */
 @Composable
-private fun SearchCancelButton(text: String, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.body1,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.primary,
-        maxLines = 1,
-        modifier =
-            Modifier.padding(end = 6.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-    )
+private fun SearchCancelIconButton(
+    description: String,
+    glass: Boolean,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
+    onClick: () -> Unit,
+) {
+    if (glass) {
+        IconActionButton(
+            icon = MiuixSymbolIcons.Close1,
+            contentDescription = description,
+            modifier = Modifier.padding(start = 8.dp),
+            glass = true,
+            backdrop = backdrop,
+            onClick = onClick,
+        )
+    } else {
+        FlatIconButton(
+            icon = MiuixSymbolIcons.Close1,
+            contentDescription = description,
+            size = IconButtonSize.Medium,
+            modifier = Modifier.padding(start = 4.dp),
+            onClick = onClick,
+        )
+    }
 }

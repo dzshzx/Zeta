@@ -549,6 +549,14 @@
   "@chatDecline": {
     "description": "MCP 服务器请求对话框的按钮：不填。"
   },
+  "chatChoiceSingle": "单选",
+  "@chatChoiceSingle": {
+    "description": "表单选择题题干右侧的单选标识。"
+  },
+  "chatChoiceMulti": "多选",
+  "@chatChoiceMulti": {
+    "description": "表单选择题题干右侧的多选标识。"
+  },
   "chatOpenWebPage": "打开网页",
   "@chatOpenWebPage": {
     "description": "MCP 服务器请求对话框的按钮：去网页上操作。"

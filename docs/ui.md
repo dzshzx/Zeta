@@ -14,9 +14,9 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 页面骨架与表面
 
-- `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是 Miuix 的玻璃顶栏（`GlassTopAppBar`：手机上大标题随上滑折叠，宽屏时是固定的小标题；页面滚离顶部时显出渐进模糊），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
-- `PageTopBar`（`PageTopBar.kt`）：页面骨架和聊天页共用的玻璃顶栏，看图页也用它，只用 `band` 把底换成透明；不在页面里直接用 `GlassTopAppBar`。直接组合渐进模糊背景带与标题/按钮布局，毛玻璃用不了时页面滚离顶部后铺一条不透明的页面底色（只在下缘外淡掉），标题不和滚上来的字叠在一起；容器本身不拦截触摸，只有按钮槽、`bottomContent` 和 `titleContent` 里的可点击件接触摸，空白处和纯文本标题直接透给下面的页面，不需要离屏重录图层（`TopBarTouchTest` 验）。
-- `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面、从屏幕底边往上淡掉的毛玻璃用 `rememberBottomBarGlass(backdrop)` 加 `Modifier.bottomBarGlass(glass)`（玻璃顶栏的渐进模糊和压暗倒过来；栏上的玻璃按钮拿 `glass.buttons` 取样，看大图的底栏这么画）；`LocalMiuixBlurEnabled`（截图测试里关掉）。
+- `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是共用的 `PageTopBar`（手机上默认收窄或配合滚动显示渐进模糊，页面滚离顶部时柔和渐显），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
+- `PageTopBar`（`PageTopBar.kt`）：页面骨架、聊天页与看图页共用的玻璃顶栏（看图页只用 `band` 把底换成透明），不在页面里直接用 `GlassTopAppBar`。直接组合自控渐进模糊背景带（`topBarGlass`）与标题/按钮单次测量布局，经 `LocalEdgeBarBackdrop` 供按钮串联采样（按钮与外侧边栏严格同源模糊，同时保留 `LocalPageBackdrop` 给弹出菜单）；毛玻璃用不了时页面滚离顶部后铺一条不透明页面底色，下缘外柔化淡出。容器本身不拦截触摸，只有按钮槽、`bottomContent` 和 `titleContent` 里的可点击件接触摸，空白处和纯文本标题直接透给下面的页面，不需要整条顶栏的离屏重录图层（`TopBarTouchTest` 验）。
+- `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（支持静止冻结，录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop, frozen)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面的顶/底渐进模糊边栏统一用 `rememberEdgeBarGlass(backdrop)` 加 `Modifier.topBarGlass(glass)` / `Modifier.bottomBarGlass(glass)`，边栏上的玻璃控件通过 `LocalEdgeBarBackdrop`（`glass.buttons`）串联采样；`LocalMiuixBlurEnabled`（截图测试里关掉）。
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
 - `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移、停靠、摆放和遮罩阴影在同目录的 `PaneDrawer.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
@@ -50,7 +50,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`，打开时一级菜单只盖一层蒙层、不缩小，两层左右对齐）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`、`DialogSummaryText`（`Dialogs.kt`）：玻璃对话框（模糊页面背景；居中的标题折行时各行排得一样长，不让末行只剩一两个字；说明按普通段落断行，排出来一两行居中、超过两行左对齐，长说明照样传 `summary`，不挪进 `customContent` 自己排；排在别的内容后面的另一段说明用 `DialogSummaryText`，同一条规矩），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
-- `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
+- `DialogOptionRow`（`DialogRows.kt`）：对话框与半屏弹层里的单选、复选、开关行（`kind`），单选常驻圆形单选框、多选常驻圆角方形复选框、选中带柔和主题色底，行间可配 `showDivider` 细分割线，放在 `PageDialog`、`ConfirmDialog` 或 `PageBottomSheet` 的 `GlassSectionCard` 里。`DialogSectionTitle(title, summary, error, badge, badgeSecondary)`：一组选项或字段的深色半粗体题干小标题，右侧可附「单选 / 多选」小标签，下面可接说明或报错。
 
 ### 状态与提示
 

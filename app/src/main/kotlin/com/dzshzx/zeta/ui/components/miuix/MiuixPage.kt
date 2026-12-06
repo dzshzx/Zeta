@@ -224,14 +224,14 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
-/** 页面骨架底栏：当底栏有实际内容高度时铺上对称的渐进模糊并下发 [LocalBottomBarBackdrop]，隐藏态不留空模糊带。 */
+/** 页面骨架底栏：当底栏有实际内容高度时铺上对称的渐进模糊并下发 [LocalEdgeBarBackdrop]，隐藏态不留空模糊带。 */
 @Composable
 private fun MiuixPageBottomBar(
     pageBackdrop: Backdrop?,
     bottomInset: Dp,
     bottomBar: @Composable () -> Unit,
 ) {
-    val bottomGlass = pageBackdrop?.let { rememberBottomBarGlass(it) }
+    val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
     var hasBarContent by remember { mutableStateOf(false) }
     PageBlurHost(pageBackdrop) {
         Box(Modifier.fillMaxWidth()) {
@@ -239,7 +239,7 @@ private fun MiuixPageBottomBar(
                 Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
             }
             CompositionLocalProvider(
-                LocalBottomBarBackdrop provides bottomGlass?.buttons?.takeIf { hasBarContent },
+                LocalEdgeBarBackdrop provides bottomGlass?.buttons?.takeIf { hasBarContent },
             ) {
                 WidePageContent(fillMaxHeight = false) { sidePadding ->
                     Box(
@@ -272,7 +272,6 @@ private fun MiuixPageTopBar(
         title = title,
         isContentScrolled = isContentScrolled,
         backdrop = backdrop,
-        expandable = false,
         centeredTitle = true,
         navigationIcon = {
             if (onBack != null) {
