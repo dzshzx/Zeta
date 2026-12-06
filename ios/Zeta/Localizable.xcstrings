@@ -4457,9 +4457,21 @@
     "本对话累计（%lld 轮）": {
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This conversation (%lld turns)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This conversation (%lld turn)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This conversation (%lld turns)"
+                }
+              }
+            }
           }
         }
       }
@@ -8252,6 +8264,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Some turns unpriced"
+          }
+        }
+      }
+    },
+    "usage.effortMeta": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ effort"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "思考 %@"
           }
         }
       }

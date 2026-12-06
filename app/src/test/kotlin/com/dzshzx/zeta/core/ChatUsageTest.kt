@@ -1,10 +1,6 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.chat.contextNotes
-import com.dzshzx.zeta.ui.chat.formatTurnTokens
-import com.dzshzx.zeta.ui.chat.shouldShowTotals
-import com.dzshzx.zeta.ui.chat.totalsNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -303,6 +299,19 @@ class ChatUsageTest {
             assertEquals(
                 "Some turns unpriced · Earlier history excluded",
                 totalsNotes(partialAndSkipped, skippedHistory = 2),
+            )
+        }
+    }
+
+    @Test
+    fun effectiveTotalHandlesOmittedTotalField() {
+        val tokens = TokenCounts(input = 100, output = 50)
+        assertEquals(150L, tokens.effectiveTotal())
+        assertTrue(shouldShowTotals(ChatUsage(total = tokens), skippedHistory = 0))
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals(
+                "输入 100 · 输出 50",
+                formatTurnTokens(tokens, showCacheRead = false, showCacheWrite = false),
             )
         }
     }

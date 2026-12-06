@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -25,14 +26,18 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.EffortLevels
-import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.contextNotes
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatCost
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.formatExactTokens
 import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.formatTurnTokens
+import com.dzshzx.zeta.core.shouldShowTotals
+import com.dzshzx.zeta.core.totalsNotes
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -210,13 +215,6 @@ fun UsageDialog(
     }
 }
 
-/** 本对话累计是否显示：有任意 token、轮次、费用，或存在未读取的更早历史时才展示。 */
-internal fun shouldShowTotals(usage: ChatUsage, skippedHistory: Int): Boolean =
-    usage.total.total > 0 ||
-        usage.turns.isNotEmpty() ||
-        usage.totalCost != null ||
-        skippedHistory > 0
-
 /** 本对话累计：各类 token 和按 API 标价算的费用，有缺的注明。 */
 @Composable
 private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
@@ -251,21 +249,16 @@ private fun TotalsLines(usage: ChatUsage) {
     }
 }
 
-internal fun totalsNotes(usage: ChatUsage, skippedHistory: Int): String = buildList {
-    if (usage.costPartial) add(Strings.composerCostPartialNote())
-    if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
-}
-    .joinToString(" · ")
-
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
 @Composable
 private fun TurnsSection(usage: ChatUsage) {
     val showCacheRead = usage.total.cacheRead > 0
     val showCacheWrite = usage.total.cacheWrite > 0
+    val firstIndex = maxOf(0, usage.turns.size - 50)
     UsageSectionHeader(Strings.composerPerTurn(), null)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        usage.turns.withIndex().reversed().take(50).forEach { (index, turn) ->
-            TurnRow(index + 1, turn, showCacheRead, showCacheWrite)
+        for (index in usage.turns.lastIndex downTo firstIndex) {
+            key(index) { TurnRow(index + 1, usage.turns[index], showCacheRead, showCacheWrite) }
         }
     }
 }
@@ -296,51 +289,6 @@ private fun ContextSection(
     if (detail.isNotEmpty()) {
         SmallNote(detail.joinToString("\n"))
     }
-}
-
-/** 上下文一节的状态与元信息行：常态实测不显示状态句，仅在非默认或告警状态提示；模型与思考、自动压缩与压缩次数各占一行。 */
-internal fun contextNotes(
-    usage: ChatUsage,
-    modelLabel: String? = usage.model,
-    supportsAutoCompact: Boolean = true,
-): List<String> = buildList {
-    contextStatusNote(usage, supportsAutoCompact)?.let(::add)
-    val meta =
-        listOfNotNull(
-                modelLabel?.takeIf { it.isNotBlank() },
-                effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
-            )
-            .joinToString(" · ")
-    if (meta.isNotEmpty()) add(meta)
-    val compactLine = contextCompactLine(usage, supportsAutoCompact)
-    if (compactLine.isNotEmpty()) add(compactLine)
-}
-
-private fun contextStatusNote(usage: ChatUsage, supportsAutoCompact: Boolean): String? {
-    val off = supportsAutoCompact && usage.autoCompact == false
-    return when {
-        usage.contextTokens == null -> Strings.composerContextEmpty()
-        off && usage.level == ContextLevel.Critical -> Strings.composerContextFullNoAuto()
-        off -> Strings.composerContextNoAuto()
-        usage.level == ContextLevel.Critical -> Strings.composerContextFull()
-        usage.contextEstimated -> Strings.composerContextEstimated()
-        else -> null
-    }
-}
-
-private fun contextCompactLine(usage: ChatUsage, supportsAutoCompact: Boolean): String {
-    val compactAt = usage.compactAt
-    val autoCompact =
-        if (supportsAutoCompact && compactAt != null && usage.autoCompact != false) {
-            usage.compactFraction?.let {
-                Strings.composerCompactAtPercent(formatTokens(compactAt), (it * 100).toInt())
-            } ?: Strings.composerCompactAt(formatTokens(compactAt))
-        } else {
-            null
-        }
-    val compactions =
-        if (usage.compactions > 0) Strings.composerCompactions(usage.compactions) else null
-    return listOfNotNull(autoCompact, compactions).joinToString(" · ")
 }
 
 /** 用量弹窗里各段之间的距离（额度、上下文、累计、各轮）。 */
@@ -388,31 +336,6 @@ internal fun UsageSectionHeader(
 private fun costLabel(usd: Double, estimated: Boolean): String =
     (if (estimated) "≈" else "") + formatCost(usd)
 
-/** 拼出单轮 token 明细；整轮为 0 时返回空串，按整场对话是否出现过缓存读写决定展示哪些分项。 */
-internal fun formatTurnTokens(
-    tokens: TokenCounts,
-    showCacheRead: Boolean,
-    showCacheWrite: Boolean,
-): String {
-    if (tokens.total <= 0) return ""
-    val parts = buildList {
-        add(Strings.composerTurnInput(formatTokens(tokens.input)))
-        if (showCacheRead) {
-            val readText = formatTokens(tokens.cacheRead)
-            val rate = tokens.formatCacheHitRate()
-            add(
-                if (rate != null) Strings.composerTurnCacheReadRate(readText, rate)
-                else Strings.composerTurnCacheRead(readText),
-            )
-        }
-        if (showCacheWrite) {
-            add(Strings.composerTurnCacheWrite(formatTokens(tokens.cacheWrite)))
-        }
-        add(Strings.composerTurnOutput(formatTokens(tokens.output)))
-    }
-    return parts.joinToString(" · ")
-}
-
 @Composable
 private fun TurnRow(
     number: Int,
@@ -421,7 +344,11 @@ private fun TurnRow(
     showCacheWrite: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
-    val detail = formatTurnTokens(turn.tokens, showCacheRead, showCacheWrite)
+    val lang = UiLanguage.current
+    val detail =
+        remember(turn.tokens, showCacheRead, showCacheWrite, lang) {
+            formatTurnTokens(turn.tokens, showCacheRead, showCacheWrite)
+        }
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
             Strings.composerTurnNumber(number.toString()) +

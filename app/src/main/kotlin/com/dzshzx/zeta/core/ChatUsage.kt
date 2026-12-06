@@ -13,6 +13,16 @@ data class TokenCounts(
     val cacheWrite: Long = 0,
     val total: Long = 0,
 ) {
+    /** 总 token 数：优先取非负四项之和与 [total] 中的较大值，避免构造或缺省 JSON 漏传 [total] 时误判为 0。 */
+    fun effectiveTotal(): Long {
+        val sum =
+            input.coerceAtLeast(0) +
+                output.coerceAtLeast(0) +
+                cacheRead.coerceAtLeast(0) +
+                cacheWrite.coerceAtLeast(0)
+        return maxOf(total.coerceAtLeast(0), sum)
+    }
+
     /** 缓存命中率（0..100，分母为输入、缓存读、缓存写之和，负数按 0 计）；未命中缓存读或分母为 0 时返回 null。 */
     fun cacheHitRate(): Double? {
         val uncached = input.coerceAtLeast(0)
@@ -121,3 +131,87 @@ fun formatCost(usd: Double): String =
         usd < 1.0 -> "$" + String.format(Locale.US, "%.4f", usd)
         else -> "$" + String.format(Locale.US, "%.2f", usd)
     }
+
+/** 本对话累计是否显示：有任意 token、轮次、费用，或存在未读取的更早历史时才展示。 */
+internal fun shouldShowTotals(usage: ChatUsage, skippedHistory: Int): Boolean =
+    usage.total.effectiveTotal() > 0 ||
+        usage.turns.isNotEmpty() ||
+        usage.totalCost != null ||
+        skippedHistory > 0
+
+/** 本对话累计底部脚注：仅在有未计费轮次或未载入更早历史时拼接短语。 */
+internal fun totalsNotes(usage: ChatUsage, skippedHistory: Int): String = buildList {
+    if (usage.costPartial) add(Strings.composerCostPartialNote())
+    if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
+}
+    .joinToString(" · ")
+
+/** 上下文一节的状态与元信息行：常态实测不显示状态句，仅在非默认或告警状态提示；模型与思考、自动压缩与压缩次数各占一行。 */
+internal fun contextNotes(
+    usage: ChatUsage,
+    modelLabel: String? = usage.model,
+    supportsAutoCompact: Boolean = true,
+): List<String> = buildList {
+    contextStatusNote(usage, supportsAutoCompact)?.let(::add)
+    val meta =
+        listOfNotNull(
+                modelLabel?.takeIf { it.isNotBlank() },
+                effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
+            )
+            .joinToString(" · ")
+    if (meta.isNotEmpty()) add(meta)
+    val compactLine = contextCompactLine(usage, supportsAutoCompact)
+    if (compactLine.isNotEmpty()) add(compactLine)
+}
+
+private fun contextStatusNote(usage: ChatUsage, supportsAutoCompact: Boolean): String? {
+    val off = supportsAutoCompact && usage.autoCompact == false
+    return when {
+        usage.contextTokens == null -> Strings.composerContextEmpty()
+        off && usage.level == ContextLevel.Critical -> Strings.composerContextFullNoAuto()
+        off -> Strings.composerContextNoAuto()
+        usage.level == ContextLevel.Critical -> Strings.composerContextFull()
+        usage.contextEstimated -> Strings.composerContextEstimated()
+        else -> null
+    }
+}
+
+private fun contextCompactLine(usage: ChatUsage, supportsAutoCompact: Boolean): String {
+    val compactAt = usage.compactAt
+    val autoCompact =
+        if (supportsAutoCompact && compactAt != null && usage.autoCompact != false) {
+            usage.compactFraction?.let {
+                Strings.composerCompactAtPercent(formatTokens(compactAt), (it * 100).toInt())
+            } ?: Strings.composerCompactAt(formatTokens(compactAt))
+        } else {
+            null
+        }
+    val compactions =
+        if (usage.compactions > 0) Strings.composerCompactions(usage.compactions) else null
+    return listOfNotNull(autoCompact, compactions).joinToString(" · ")
+}
+
+/** 拼出单轮 token 明细；整轮为 0 时返回空串，按整场对话是否出现过缓存读写决定展示哪些分项。 */
+internal fun formatTurnTokens(
+    tokens: TokenCounts,
+    showCacheRead: Boolean,
+    showCacheWrite: Boolean,
+): String {
+    if (tokens.effectiveTotal() <= 0) return ""
+    val parts = buildList {
+        add(Strings.composerTurnInput(formatTokens(tokens.input)))
+        if (showCacheRead) {
+            val readText = formatTokens(tokens.cacheRead)
+            val rate = tokens.formatCacheHitRate()
+            add(
+                if (rate != null) Strings.composerTurnCacheReadRate(readText, rate)
+                else Strings.composerTurnCacheRead(readText),
+            )
+        }
+        if (showCacheWrite) {
+            add(Strings.composerTurnCacheWrite(formatTokens(tokens.cacheWrite)))
+        }
+        add(Strings.composerTurnOutput(formatTokens(tokens.output)))
+    }
+    return parts.joinToString(" · ")
+}

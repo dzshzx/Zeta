@@ -86,7 +86,12 @@ struct UsageSheet: View {
         var meta: [String] = []
         if !usage.model.isEmpty { meta.append(usage.model) }
         if !usage.appliedEffort.isEmpty {
-            meta.append(String(localized: "思考 \(EffortMenu.name(usage.appliedEffort))"))
+            meta.append(
+                String(
+                    localized: "usage.effortMeta",
+                    defaultValue: "思考 \(EffortMenu.name(usage.appliedEffort))",
+                )
+            )
         }
         return meta.isEmpty ? nil : meta.joined(separator: " · ")
     }
