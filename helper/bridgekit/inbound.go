@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -161,14 +160,13 @@ type RegisteredPrompt[T any] struct {
 // PromptRegistry 管理挂起的权限/提问/表单确认请求：分配请求 ID、发出并缓存 control_request 原始行、
 // 按 ID 消费、条件撤回与生成 pending_permission_requests 快照。调用方须在事件循环上串行访问。
 type PromptRegistry[T any] struct {
-	seq   int
+	ids   IDSource
 	items []RegisteredPrompt[T]
 }
 
-// NextID 按 prefix 递增生成下一个请求 ID（形如 "<prefix><seq>"）。
+// NextID 生成以 prefix 开头的下一个请求 ID（见 [IDSource]）。
 func (r *PromptRegistry[T]) NextID(prefix string) string {
-	r.seq++
-	return prefix + strconv.Itoa(r.seq)
+	return r.ids.Next(prefix)
 }
 
 // Register 序列化 control_request 帧并登记到注册表，随后经 emitRaw 输出。

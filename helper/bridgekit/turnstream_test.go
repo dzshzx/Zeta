@@ -45,7 +45,7 @@ func (s *turnStreamSummary) observeAssistant(ev map[string]any) {
 func TestTurnStreamFramesAndAdvanceMsg(t *testing.T) {
 	var emitted []map[string]any
 	model := "demo-model"
-	ts := NewTurnStream("demo", 2, func(v any) {
+	ts := NewTurnStream("demo-turn-2", func(v any) {
 		emitted = append(emitted, v.(map[string]any))
 	}, func() string { return model })
 

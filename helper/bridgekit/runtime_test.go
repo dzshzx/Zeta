@@ -106,17 +106,17 @@ func TestPromptRegistrySnapshotTakeAndWhere(t *testing.T) {
 	if len(snap) != 3 || len(rawLines) != 3 {
 		t.Fatalf("snapshot len=%d rawLines=%d", len(snap), len(rawLines))
 	}
-	if !strings.Contains(string(snap[0]), `"request_id":"p-1"`) {
+	if !strings.Contains(string(snap[0]), `"request_id":"`+id1+`"`) {
 		t.Fatalf("snap[0] = %s", snap[0])
 	}
 
 	got, ok := reg.Take(id1)
-	if !ok || got.ReqID != "p-1" {
-		t.Fatalf("Take(p-1) = %+v, %v", got, ok)
+	if !ok || got.ReqID != id1 {
+		t.Fatalf("Take(id1) = %+v, %v", got, ok)
 	}
 
 	removed := reg.TakeWhere(func(d item) bool { return d.agentID == "" })
-	if len(removed) != 1 || removed[0].ReqID != "p-3" {
+	if len(removed) != 1 || removed[0].ReqID != id3 {
 		t.Fatalf("TakeWhere removed = %+v", removed)
 	}
 	if !reg.Any(func(d item) bool { return d.agentID == "sub-1" }) {

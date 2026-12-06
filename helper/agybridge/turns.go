@@ -79,7 +79,7 @@ func (b *bridge) scheduleNextLocked() {
 		return
 	}
 	b.turnSeq++
-	t := &turnState{seq: b.turnSeq, q: q, stream: b.newTurnStream(b.turnSeq), start: b.Now()}
+	t := &turnState{seq: b.turnSeq, q: q, stream: b.newTurnStream(), start: b.Now()}
 	b.activeTurn = t
 	b.inFlightTurns++
 	go b.runPromptTurn(t)
@@ -91,7 +91,7 @@ func (b *bridge) startPreemptingTurnLocked(q queuedPrompt) {
 	t := &turnState{
 		seq:    b.turnSeq,
 		q:      q,
-		stream: b.newTurnStream(b.turnSeq),
+		stream: b.newTurnStream(),
 		start:  b.Now(),
 		sid:    b.SessionID(),
 	}

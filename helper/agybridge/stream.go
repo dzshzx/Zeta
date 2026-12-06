@@ -136,9 +136,9 @@ func (ts *turnStream) isCoordinatorWaiting() bool {
 	return !ts.hasRunningTool() && (ts.waitingAfterSwarmWait || ts.waitingAfterText)
 }
 
-func (b *bridge) newTurnStream(turnSeq int) *turnStream {
+func (b *bridge) newTurnStream() *turnStream {
 	return &turnStream{
-		TurnStream: bridgekit.NewTurnStream("agy", turnSeq, b.Emit, func() string { return b.currentModel }),
+		TurnStream: bridgekit.NewTurnStream(b.ids.Next("agy-turn-"), b.Emit, func() string { return b.currentModel }),
 		tools:      map[string]*trackedTool{},
 	}
 }

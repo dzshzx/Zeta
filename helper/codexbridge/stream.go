@@ -36,9 +36,9 @@ type turnStream struct {
 	tools         map[string]*trackedTool
 }
 
-func (b *bridge) newTurnStream(turnSeq int) *turnStream {
+func (b *bridge) newTurnStream() *turnStream {
 	return &turnStream{
-		TurnStream:    bridgekit.NewTurnStream("codex", turnSeq, b.Emit, func() string { return b.currentModel }),
+		TurnStream:    bridgekit.NewTurnStream(b.ids.Next("codex-turn-"), b.Emit, func() string { return b.currentModel }),
 		streamedItems: map[string]bool{},
 		tools:         map[string]*trackedTool{},
 	}
@@ -705,8 +705,7 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 		}
 		steps = append(steps, map[string]any{"title": s.Step, "status": st})
 	}
-	b.planSeq++
-	callID := fmt.Sprintf("codex-plan-%d", b.planSeq)
+	callID := b.ids.Next("codex-plan-")
 	tr := b.startToolBlock(ts, callID, "update_plan", map[string]any{"steps": steps})
 	tr.done = true
 	b.Emit(bridgekit.ToolResultEvent("", callID, false, cmp.Or(p.Explanation, "plan updated")))

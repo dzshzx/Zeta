@@ -74,7 +74,7 @@ func TestMCPSockDiscoverAndRelay(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 1 || got[0]["request_id"] != "test-mcp-1" {
+	if len(got) != 1 || !strings.HasPrefix(got[0]["request_id"].(string), "test-mcp-") {
 		t.Fatalf("unexpected emitted relay requests: %+v", got)
 	}
 }

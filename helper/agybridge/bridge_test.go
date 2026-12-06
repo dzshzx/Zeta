@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -416,7 +417,15 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		"jsonrpc": "2.0", "method": "session/update",
 		"params": map[string]any{"sessionId": sid1, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "working..."}}},
 	})
+	// 消息编号在 /clear 前后不能重复：核心按它把流式片段和终稿对上，重复会把新回答写进旧条目
+	var msgIDs []string
+	noteMsg := func(ev map[string]any) {
+		if se, ok := ev["event"].(map[string]any); ok && se["type"] == "message_start" {
+			msgIDs = append(msgIDs, se["message"].(map[string]any)["id"].(string))
+		}
+	}
 	h.waitOut("working chunk", func(ev map[string]any) bool {
+		noteMsg(ev)
 		b, _ := json.Marshal(ev)
 		return strings.Contains(string(b), `"working..."`)
 	})
@@ -447,6 +456,10 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	if !strings.Contains(string(p2.Params), sid2) || !strings.Contains(string(p2.Params), "after clear") {
 		t.Fatalf("post-clear prompt should run on %s: %s", sid2, p2.Params)
 	}
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{"sessionId": sid2, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "fresh"}}},
+	})
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	var (
@@ -457,6 +470,7 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 		sid2Results     int
 	)
 	h.waitOut("second turn result", func(ev map[string]any) bool {
+		noteMsg(ev)
 		b, _ := json.Marshal(ev)
 		line := string(b)
 		cur := idx
@@ -482,6 +496,12 @@ func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
 	}
 	if firstResultIdx < 0 || resetIdx < 0 || firstResultIdx > resetIdx {
 		t.Fatalf("expected old turn result (%d) strictly before conversation_reset (%d)", firstResultIdx, resetIdx)
+	}
+	if len(msgIDs) < 2 {
+		t.Fatalf("expected message_start before and after /clear, got %v", msgIDs)
+	}
+	if slices.Contains(msgIDs[1:], msgIDs[0]) {
+		t.Fatalf("message id reused after /clear: %v", msgIDs)
 	}
 }
 
