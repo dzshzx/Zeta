@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.Attachments
+import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.Conversation
@@ -77,18 +78,68 @@ class TurnIndex(list: List<Turn>) {
     val last: Turn? = list.lastOrNull()
 }
 
-/**
- * 等确认的重新生成（[regenerate]）或删除。这条消息之后改过文件（[changes]，问过 Claude Code 才知道）时， 和 TUI 的 /rewind
- * 一样可以一起还原代码（[code]），删除时也可以只还原代码（[codeOnly]）。
- */
-@Stable
-class PendingConfirm(val turn: Turn, val regenerate: Boolean) {
-    var changes by mutableStateOf<CodeRewind.Changes?>(null)
-    var code by mutableStateOf(true)
-    var codeOnly by mutableStateOf(false)
+/** 删除一轮且之后改过代码时的三选一范围。 */
+enum class DeleteScope {
+    ConversationAndCode,
+    ConversationOnly,
+    CodeOnly,
 }
 
-/** 一个对话的消息操作状态：正在编辑哪条、在等哪个确认。编辑时借这个对话的输入栏草稿 [draft] 放被编辑的消息。随对话重建。 */
+/** 确认弹窗的操作种类与用户勾选的代码还原策略。 */
+sealed interface RewindConfirmKind {
+    data class Regenerate(val restoreCode: Boolean = true) : RewindConfirmKind
+
+    data class Delete(val scope: DeleteScope = DeleteScope.ConversationAndCode) : RewindConfirmKind
+}
+
+/** 确认后实际提交给对话核心的执行决议。 */
+sealed interface RewindResolution {
+    data class Regenerate(val restoreCode: Boolean) : RewindResolution
+
+    data class DeleteConversation(val restoreCode: Boolean) : RewindResolution
+
+    data object RestoreCodeOnly : RewindResolution
+}
+
+/**
+ * 等确认的重新生成或删除。这条消息之后改过文件（[changes]，问过 Claude Code 才知道）时，和 TUI 的 /rewind 一样可以一起还原代码， 删除时也可以只还原代码。
+ */
+@Stable
+class PendingConfirm(val turn: Turn, initialKind: RewindConfirmKind) {
+    var kind: RewindConfirmKind by mutableStateOf(initialKind)
+    var changes: CodeRewind.Changes? by mutableStateOf(null)
+
+    val isRegenerate: Boolean
+        get() = kind is RewindConfirmKind.Regenerate
+
+    fun resolve(): RewindResolution {
+        val hasChanges = changes != null
+        return when (val current = kind) {
+            is RewindConfirmKind.Regenerate ->
+                RewindResolution.Regenerate(restoreCode = hasChanges && current.restoreCode)
+            is RewindConfirmKind.Delete ->
+                if (hasChanges && current.scope == DeleteScope.CodeOnly) {
+                    RewindResolution.RestoreCodeOnly
+                } else {
+                    RewindResolution.DeleteConversation(
+                        restoreCode =
+                            hasChanges && current.scope == DeleteScope.ConversationAndCode,
+                    )
+                }
+        }
+    }
+}
+
+/** 单对话内互斥的消息操作流转态：编辑旧消息与确认删除/重新生成不可同时进行。 */
+sealed interface MessageActionFlow {
+    data object Idle : MessageActionFlow
+
+    data class Editing(val turn: Turn) : MessageActionFlow
+
+    data class Confirming(val confirm: PendingConfirm) : MessageActionFlow
+}
+
+/** 一个对话的消息操作状态：正在编辑哪条或在等哪个确认。编辑时借这个对话的输入栏草稿 [draft] 放被编辑的消息。随对话重建。 */
 @Stable
 class MessageActions(
     private val conversations: ConversationStore,
@@ -98,12 +149,16 @@ class MessageActions(
     private val draft: ComposerDraft,
     private val scope: CoroutineScope,
 ) {
-    /** 正在编辑的那一轮。 */
-    var editing by mutableStateOf<Turn?>(null)
+    var flow: MessageActionFlow by mutableStateOf(MessageActionFlow.Idle)
         private set
 
-    var confirm by mutableStateOf<PendingConfirm?>(null)
-        private set
+    /** 正在编辑的那一轮。 */
+    val editing: Turn?
+        get() = (flow as? MessageActionFlow.Editing)?.turn
+
+    /** 正在等待确认的重新生成或删除。 */
+    val confirm: PendingConfirm?
+        get() = (flow as? MessageActionFlow.Confirming)?.confirm
 
     /** 开始编辑前输入框里的东西，取消编辑时放回去。 */
     private class Saved(
@@ -115,7 +170,7 @@ class MessageActions(
     private var saved: Saved? = null
 
     /** 编辑时只显示到被编辑的那条为止：发出后它和之后的内容都会被替换（照 Eta）。 */
-    fun visible(items: List<com.dzshzx.zeta.core.ChatItem>): List<com.dzshzx.zeta.core.ChatItem> {
+    fun visible(items: List<ChatItem>): List<ChatItem> {
         val target = editing?.user?.id ?: return items
         val index = items.indexOfFirst { it.id == target }
         return if (index < 0) items else items.subList(0, index + 1)
@@ -123,10 +178,10 @@ class MessageActions(
 
     fun beginEdit(turn: Turn) {
         if (!conversation.canRewind) return
-        if (editing != null) cancelEdit()
+        if (flow is MessageActionFlow.Editing) cancelEdit()
         saved =
             Saved(draft.input.text.toString(), draft.attachments.toList(), draft.uploads.toList())
-        editing = turn
+        flow = MessageActionFlow.Editing(turn)
         draft.input.setTextAndPlaceCursorAtEnd(turn.user.text)
         draft.attachments.clear()
         draft.uploads.clear()
@@ -148,7 +203,7 @@ class MessageActions(
 
     fun cancelEdit() {
         val before = saved ?: return
-        editing = null
+        if (flow is MessageActionFlow.Editing) flow = MessageActionFlow.Idle
         saved = null
         draft.input.setTextAndPlaceCursorAtEnd(before.text)
         draft.attachments.clear()
@@ -164,41 +219,39 @@ class MessageActions(
             platform.toast(Strings.composerWaitTurnEnd())
             return false
         }
-        editing = null
+        flow = MessageActionFlow.Idle
         saved = null
         conversation.rewrite(turn.user, text, attachments, files)
         return true
     }
 
-    fun askRegenerate(turn: Turn) = ask(PendingConfirm(turn, regenerate = true))
+    fun askRegenerate(turn: Turn) = ask(PendingConfirm(turn, RewindConfirmKind.Regenerate()))
 
-    fun askDelete(turn: Turn) = ask(PendingConfirm(turn, regenerate = false))
+    fun askDelete(turn: Turn) = ask(PendingConfirm(turn, RewindConfirmKind.Delete()))
 
     private fun ask(pending: PendingConfirm) {
-        confirm = pending
+        if (flow is MessageActionFlow.Editing) cancelEdit()
+        flow = MessageActionFlow.Confirming(pending)
         conversation.previewCodeRewind(pending.turn.user) { pending.changes = it }
     }
 
     fun dismissConfirm() {
-        confirm = null
+        if (flow is MessageActionFlow.Confirming) flow = MessageActionFlow.Idle
     }
 
     fun confirmed() {
         val pending = confirm ?: return
-        confirm = null
+        flow = MessageActionFlow.Idle
         val user = pending.turn.user
-        val withCode = pending.changes != null && pending.code
-        if (pending.changes != null && pending.codeOnly) {
-            conversation.restoreCode(user)
-            return
+        when (val resolution = pending.resolve()) {
+            RewindResolution.RestoreCodeOnly -> conversation.restoreCode(user)
+            is RewindResolution.DeleteConversation ->
+                if (resolution.restoreCode) conversation.restoreCode(user, drop = true)
+                else conversation.dropFrom(user)
+            is RewindResolution.Regenerate ->
+                // 原样重发这一轮的提问：文字、图片、附件路径都由核心从那条消息取
+                conversation.regenerate(user, resolution.restoreCode)
         }
-        if (!pending.regenerate) {
-            if (withCode) conversation.restoreCode(user, drop = true)
-            else conversation.dropFrom(user)
-            return
-        }
-        // 原样重发这一轮的提问：文字、图片、附件路径都由核心从那条消息取
-        conversation.regenerate(user, withCode)
     }
 
     /** 从这一轮之后分支（conv.fork 认这一轮里的任何一项）。 */
@@ -329,29 +382,36 @@ fun MessageActionDialogs(actions: MessageActions) {
     ConfirmDialog(
         show = pending != null,
         title =
-            if (last?.regenerate != false) Strings.composerRegenerateTitle()
+            if (last?.isRegenerate != false) Strings.composerRegenerateTitle()
             else Strings.composerDeleteTurnTitle(),
         summary = last?.let(::confirmSummary),
-        confirmText =
-            when {
-                last?.regenerate != false -> Strings.composerRegenerate()
-                changes != null && last.codeOnly -> Strings.composerRestoreCode()
-                else -> Strings.composerDelete()
-            },
-        destructive = last?.regenerate == false,
+        confirmText = confirmButtonText(last),
+        destructive = last?.isRegenerate == false,
         onConfirm = actions::confirmed,
         onDismissRequest = actions::dismissConfirm,
         options = if (last == null || changes == null) null else ({ CodeRestoreChoice(last) }),
     )
 }
 
+private fun confirmButtonText(confirm: PendingConfirm?): String =
+    when (val kind = confirm?.kind) {
+        null,
+        is RewindConfirmKind.Regenerate -> Strings.composerRegenerate()
+        is RewindConfirmKind.Delete ->
+            if (confirm.changes != null && kind.scope == DeleteScope.CodeOnly) {
+                Strings.composerRestoreCode()
+            } else {
+                Strings.composerDelete()
+            }
+    }
+
 /** 确认框的说明：会丢掉哪些对话，这条消息之后改过文件时再说改了多少。 */
 private fun confirmSummary(confirm: PendingConfirm): String {
     val later = confirm.turn.laterTurns
     val turns =
         when {
-            confirm.regenerate && later > 0 -> Strings.composerRegenerateLater(later)
-            confirm.regenerate -> Strings.composerRegenerateOnly()
+            confirm.isRegenerate && later > 0 -> Strings.composerRegenerateLater(later)
+            confirm.isRegenerate -> Strings.composerRegenerateOnly()
             later > 0 -> Strings.composerDeleteLater(later)
             else -> Strings.composerDeleteOnly()
         }
@@ -371,33 +431,28 @@ private fun confirmSummary(confirm: PendingConfirm): String {
 @Composable
 private fun CodeRestoreChoice(confirm: PendingConfirm) {
     Column {
-        if (confirm.regenerate) {
-            DialogOptionRow(
-                title = Strings.composerRestoreCodeToo(),
-                checked = confirm.code,
-                onCheckedChange = { confirm.code = it },
-                kind = DialogOptionKind.Checkbox,
-            )
-            return@Column
-        }
-        // 每项是（标题，code，codeOnly）
-        listOf(
-                Triple(Strings.composerDeleteAndRestore(), true, false),
-                Triple(Strings.composerDeleteConversationOnly(), false, false),
-                Triple(Strings.composerRestoreCodeOnly(), true, true),
-            )
-            .forEach { (title, code, codeOnly) ->
+        when (val kind = confirm.kind) {
+            is RewindConfirmKind.Regenerate ->
                 DialogOptionRow(
-                    title = title,
-                    checked =
-                        if (codeOnly) confirm.codeOnly
-                        else !confirm.codeOnly && confirm.code == code,
-                    onCheckedChange = {
-                        confirm.code = code
-                        confirm.codeOnly = codeOnly
-                    },
+                    title = Strings.composerRestoreCodeToo(),
+                    checked = kind.restoreCode,
+                    onCheckedChange = { confirm.kind = RewindConfirmKind.Regenerate(it) },
+                    kind = DialogOptionKind.Checkbox,
                 )
-            }
+            is RewindConfirmKind.Delete ->
+                listOf(
+                        Strings.composerDeleteAndRestore() to DeleteScope.ConversationAndCode,
+                        Strings.composerDeleteConversationOnly() to DeleteScope.ConversationOnly,
+                        Strings.composerRestoreCodeOnly() to DeleteScope.CodeOnly,
+                    )
+                    .forEach { (title, scope) ->
+                        DialogOptionRow(
+                            title = title,
+                            checked = kind.scope == scope,
+                            onCheckedChange = { confirm.kind = RewindConfirmKind.Delete(scope) },
+                        )
+                    }
+        }
     }
 }
 
