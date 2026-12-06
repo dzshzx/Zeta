@@ -341,3 +341,42 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 		t.Fatalf("deleted hit still visible = %+v", st.Sessions)
 	}
 }
+
+// 设备断开或界面退到后台时中枢丢掉这台的忙闲：会话条数没变，state.delta 也要重发会话列表，行尾不留「回答中」「等你」。
+func TestDroppedActivityResendsSessions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop func(t *testing.T, c *Core, id string)
+	}{
+		{"断开设备", func(t *testing.T, c *Core, id string) {
+			call[map[string]any](t, c, "connect", map[string]any{"id": id, "on": false})
+		}},
+		{"退到后台", func(t *testing.T, c *Core, _ string) {
+			call[map[string]any](t, c, "away", map[string]any{"away": true})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, d := newCore(t)
+			id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
+			d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "waiting"}, "s2": {State: "answering"}})
+			c.Do(func() {})
+			dc := newDeltaClient(t, c)
+			if dc.state.Sessions[0].Activity != "waiting" || dc.state.Sessions[1].Activity != "answering" || len(dc.state.Side.Background) != 2 {
+				t.Fatalf("行尾 %+v，后台对话 %+v", dc.state.Sessions, dc.state.Side.Background)
+			}
+			tc.drop(t, c, id)
+			got := dc.pull(t, c)
+			if got.Sessions == nil {
+				t.Fatalf("丢了忙闲没重发会话列表：%+v", got)
+			}
+			for _, s := range dc.state.Sessions {
+				if s.Activity != "" {
+					t.Fatalf("行尾还留着忙闲：%+v", dc.state.Sessions)
+				}
+			}
+			if len(dc.state.Side.Background) != 0 {
+				t.Fatalf("后台对话还列着：%+v", dc.state.Side.Background)
+			}
+		})
+	}
+}

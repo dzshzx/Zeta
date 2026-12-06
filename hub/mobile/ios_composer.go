@@ -161,6 +161,9 @@ func (m *iosComposer) putBackToDraft(key string, msg coreapi.Message) {
 		extra = map[string][]byte{}
 		for _, im := range tmp.Images {
 			h := im.ContentHash()
+			if slices.ContainsFunc(rec.Images, func(x drafts.Image) bool { return x.ID == h }) {
+				continue
+			}
 			rec.Images = append(rec.Images, drafts.Image{
 				ID:    h,
 				Type:  im.Image.MediaType,

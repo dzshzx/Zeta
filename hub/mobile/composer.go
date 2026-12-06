@@ -109,6 +109,12 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, f
 	h := sessionproto.NormalizeHarness(s.Harness)
 	tok := c.modelTokens[convID]
 	if tok == nil {
+		// 新对话头一回算菜单时顺带删掉已关掉的对话的标记，表里只剩还开着的
+		for id := range c.modelTokens {
+			if c.hub.Conv(id) == nil {
+				delete(c.modelTokens, id)
+			}
+		}
 		tok = &modelToken{}
 		c.modelTokens[convID] = tok
 	}
