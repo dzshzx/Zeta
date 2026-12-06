@@ -29,7 +29,7 @@
 | 8 | **已定稿** | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 直接消化排队「单处当前对话状态」、先核实「`blankOpening`」与延后「`core/hub/` 迁 `@Serializable`」 |
 | 9 | 待探讨 | 深化 `hub/claudecfg` 并堵住 `"core"` 原始透传接缝，统一三端配置逻辑 | `Strong`（`ports & adapters`） | `hub/claudecfg/`、`hub/mobile/routes.go`、三端配置页面与 store | 无类型 `"core"` 透传导致 AgySettings diff、MCP 校验、权限单飞与 CLI 文案在三端重复超 1.4 万行且 iOS 已漂移 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
 | 10 | 待探讨 | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片、会话内 MCP）下沉进 `hub/chat` | `Strong`（`in-process`） | `hub/chat/` 及三端聊天/任务视图逻辑 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）、会话内 MCP 面板三端重复抄写 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
-| 11 | 待探讨 | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
+| 11 | **已定稿** | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
 | 12 | 待探讨 | 为 Android `PhoneTools` 屏幕自动化引入 `ScreenRuntime` 接缝，解耦全局单例并打通接口级测试 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/root/浏览器单例，单测只能测外抽纯函数碎片，真实盲点重读与切屏编排无法在 JVM 上经接口测试 | 协同先核实「虚拟屏偶发超时」与延后「拆出 Gradle 子模块」 |
 | 13 | 待探讨 | 下沉 `hub.Devices` 18 方法宽接口至传输接缝，瘦身 `hub/host` 浅透传与 `hubtest` 假核心 | `Worth exploring`（`ports & adapters`） | `hub/hub.go`、`hub/host/`、`hub/connect.go`、`hub/hubtest/` | 宽接口混装 5 类职责导致 iOS 空实现、`hub/host` 浅转发与 ~940 行 `hubtest` 高层假核心漂移 | 协同排队「录音防漂移」与「合并重复测试辅助」，排在 `#7` 后 |
 | 14 | **已定稿** | 重整 `helper/claudecfg` 权限接缝并把模式映射与 `host.Tracker` 工具分类收归 `harnessdef` 单一来源 | `Worth exploring`（`local-substitutable`） | `helper/claudecfg/`、`helper/codexbridge/modes.go`、`helper/host/tracker.go`、`helper/harnessdef/`、三端模式菜单 | `codexSpec` 借壳 `agyPermissionsView` 架空 Codex 工具表，Codex 硬套 Claude 5 档模式致读写口径分叉，`host.Tracker` 漏 Codex 工具 | 已补登记至排队区（分两步推进） |
@@ -261,3 +261,28 @@
 #### 4. 二阶效应与测试替换策略
 - **测试替换**：第 1 步在 `claudecfg` 权限接口上用统一三引擎契约测试验证工具视图，并用同一批录制 stream-json 样本验证 `host.Tracker` 与 `conv.Adopt` 状态一致；第 2 步核对 `harnessdef/harnesses.json` 黄金样本与三端模式菜单渲染（iOS 改 2 个文件 `ConfigSupport.swift`、`ComposerMenus.swift`，合入后按需跑 `ios-ci.yml` 核对编译）。
 - **长期杠杆**：后续再接新 Agent 时，其原生权限模型由 `harnessdef` 声明即自动驱动三端界面，不再把新引擎硬塞进 Claude 枚举。
+
+---
+
+### #11 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`hub/mobile/dirs.go`、Android（删除 `RemoteDirPickerState.kt`，瘦身 `RemoteDirPickerScreen.kt` 及 `HubDeviceBridge`/`HubSessionBridge` 中对应方法）、iOS（瘦身 `DirPickerStore.swift` 与 `DirPickerModels.swift`）。
+- **本次明确不动**：`hub/dirpicker` 现有状态机与 Windows `windows/internal/ui/dirpicker/picker.go` 零改动；`device.checkcwd` 保留供非选择器路径或由 `dirpicker.confirm` 内部复用。
+
+#### 2. 现状根因与不改代价
+- Go 侧已经建成 498 行深度纯状态机 `hub/dirpicker.State`（含路径规整、`~` 展开、快捷入口去重、隐藏项过滤、5 种视觉态、并发序号去重与 `ConfirmAction` 三种结果），Windows 直接复用；但 `hub/mobile/dirs.go` 仅暴露了 3 条无状态底层 RPC（`device.listdir`、`device.dirshortcuts`、`device.checkdir`，全仓无其他调用方），迫使 Android（311 行）和 iOS（258 行）各写了一遍状态机并已出现非法路径校验漂移。
+- `TODO.md` 排队区「启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器」即将放大目录选择器入口，不先收口接缝会让后续行为迭代继续三端改三遍。
+
+#### 3. 定稿架构形状
+1. **在 `hub/mobile/dirs.go` 暴露会话化 `dirpicker.*` 控制接口**：
+   - 以轻量 `picker_id` 托管 `hub/dirpicker.State` 会话（`dirpicker.open`、`dirpicker.go`、`dirpicker.toggle_hidden`、`dirpicker.confirm`、`dirpicker.close`），每次低频操作返回单一完整的展示快照（当前路径、上级、视觉态、过滤后的目录列表、快捷入口、错误/不可达原因、`can_confirm`、`confirm_outcome`）。
+   - 在途慢 `listdir`/`checkdir` 回包由 Go 侧按 `picker_id` 与 `listSeq`/`checkSeq` 自动丢弃，关闭或重开自动作废旧会话，客户端彻底不再维护 `dismissed`/`listSeq`/`checkSeq`。
+   - **地址栏打字留在原生输入框本地**：避免每个按键跨进程 RPC 引起输入法组合态卡顿与光标跳动；仅在按「前往」或不可达态点「使用此目录」时把原文交给 Go 校验与处理。
+2. **彻底清理旧 RPC 与双端重复状态机**：
+   - 删除仅供旧目录选择器使用的 `device.listdir`、`device.dirshortcuts`、`device.checkdir` 三条底层 RPC；
+   - 删除 Android `RemoteDirPickerState.kt`（311 行），将 iOS `DirPickerStore.swift`（258 行）瘦身为极薄的视图绑定适配器（仅涉及 2–3 个 Swift 文件，合入后按需跑 `ios-ci.yml` 核对编译）。
+
+#### 4. 测试与 `TODO.md` 衔接
+- **测试替换**：直接复用现有 `hub/dirpicker` 与 `hub/mobile/dirs_test.go` 套件覆盖三端全部状态流转，删除针对旧 `RemoteDirPickerState` 的重复单测。
+- **衔接**：为排队区「启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器」提供唯一真相源。
