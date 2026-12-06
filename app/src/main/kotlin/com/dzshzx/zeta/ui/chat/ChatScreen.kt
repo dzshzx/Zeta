@@ -114,6 +114,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ClearGlassActionPill
+import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -134,6 +135,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
@@ -1063,21 +1065,31 @@ private class PromptMinimizeState {
     }
 }
 
-/** 不贴底时浮在列表底部的“回到底部”按钮：和顶栏按钮一样的玻璃圆钮（阴影、描边、按压回弹）。 */
+/** 不贴底时浮在列表底部的“回到底部”按钮：与底栏圆钮同尺寸（36dp）、同透明液态玻璃材质。 */
 @Composable
-private fun BackToBottomButton(visible: Boolean, onClick: () -> Unit, modifier: Modifier) {
+internal fun BackToBottomButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
         exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
     ) {
-        IconActionButton(
-            ZetaIcons.ArrowDown,
-            Strings.chatScrollToBottom(),
-            glass = true,
+        ClearGlassButton(
             onClick = onClick,
-        )
+            backdrop = currentGlassBackdrop(),
+            size = BarButtonSize,
+        ) {
+            Icon(
+                imageVector = ZetaIcons.ArrowDown,
+                contentDescription = Strings.chatScrollToBottom(),
+                modifier = Modifier.size(BarIconSize),
+                tint = MiuixTheme.colorScheme.onBackground,
+            )
+        }
     }
 }
 
