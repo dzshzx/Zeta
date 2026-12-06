@@ -4,13 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
 func userLine(uuid, text string) string {
@@ -486,5 +490,50 @@ func TestHistoryServerToolsUsageFieldsToolReferenceAndTurnDuration(t *testing.T)
 	// turn_duration 转成 system 事件并携带 duration_ms
 	if res.Events[3].Type != "system" || res.Events[3].Subtype != "turn_duration" || !strings.Contains(string(res.Events[3].Raw), `"duration_ms":3456`) {
 		t.Errorf("turn_duration event = %+v raw=%s", res.Events[3], res.Events[3].Raw)
+	}
+}
+
+func TestHistoryCodexRollout(t *testing.T) {
+	e := testEnv(t)
+	sid := "01a24bc1-541c-7c71-8f02-a4b7b8b1edad"
+	file := filepath.Join(e.Home, ".codex", "sessions", "2026", "12", "06", "rollout-2026-12-06T22-28-10-"+sid+".jsonl")
+	writeLines(t, file,
+		`{"ordinal":1,"timestamp":"2026-12-06T14:28:10.000Z","type":"session_meta","payload":{"id":"`+sid+`","session_id":"`+sid+`","cwd":"/work/repo","timestamp":"2026-12-06T14:28:10.000Z"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-06T14:28:11.000Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"/work/repo","model":"gpt-5.4","effort":"high"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-06T14:28:12.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello codex"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-06T14:28:13.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1200,"cached_input_tokens":300,"output_tokens":150,"reasoning_output_tokens":50,"total_tokens":1700}}}}`,
+		`{"ordinal":5,"timestamp":"2026-12-06T14:28:14.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi from codex"}]}}`,
+	)
+
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.Model != "gpt-5.4" || res.Effort != "high" {
+		t.Fatalf("model/effort = %q/%q, want gpt-5.4/high", res.Model, res.Effort)
+	}
+	if len(res.Events) != 2 {
+		t.Fatalf("events = %d, want 2", len(res.Events))
+	}
+	if res.UsageBaseline == nil || res.UsageBaseline.Main.Input != 900 || res.UsageBaseline.Main.Output != 150 || res.UsageBaseline.Main.CacheRead != 300 {
+		t.Fatalf("UsageBaseline = %+v, want main {900 150 300 0}", res.UsageBaseline)
+	}
+}
+
+func TestZeroSubagentUsagesSafe(t *testing.T) {
+	var zero harness.SubagentUsages
+	if zero.Has("call_1") {
+		t.Fatal("zero SubagentUsages.Has = true, want false")
+	}
+	buckets := map[claudestore.UsageBucket]ctxusage.APITokens{}
+	zero.Add("call_1", buckets)
+	if len(buckets) != 0 {
+		t.Fatalf("zero SubagentUsages.Add mutated buckets: %+v", buckets)
+	}
+	if got := zero.Baseline(); got != nil {
+		t.Fatalf("zero SubagentUsages.Baseline = %+v, want nil", got)
+	}
+	if got := zero.UnmatchedEvent(); got != nil {
+		t.Fatalf("zero SubagentUsages.UnmatchedEvent = %+v, want nil", got)
+	}
+	if got := zero.Event("call_1"); got != nil {
+		t.Fatalf("zero SubagentUsages.Event = %+v, want nil", got)
 	}
 }
