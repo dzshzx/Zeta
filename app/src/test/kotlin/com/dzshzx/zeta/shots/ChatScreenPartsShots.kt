@@ -7,13 +7,18 @@ import android.os.HandlerThread
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
@@ -50,6 +55,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -220,6 +226,32 @@ class ChatScreenPartsShots : ShotTest() {
                 Strings.composerPermissionMode(Strings.composerModeAuto()),
             )
             .assertExists()
+    }
+
+    /** 长对话向上翻离底部：输入栏右上方浮出与底栏圆钮同尺寸（36dp）的「回到底部」玻璃圆钮。 */
+    @Test
+    fun backToBottom() {
+        val hub = Fixtures.readyHub(app)
+        hub.showChat("长对话", chatTurns("b", 0 until 8))
+        shoot(
+            "chat-back-to-bottom",
+            prepare = {
+                mainClock.autoAdvance = true
+                try {
+                    onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
+                } finally {
+                    mainClock.autoAdvance = false
+                }
+            },
+        ) {
+            Chat(hub)
+        }
+        val down =
+            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
+        val attach =
+            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
+        assertEquals("回到底部按钮宽度应与底栏圆钮一致", attach.width.value, down.width.value, 0.5f)
+        assertEquals("回到底部按钮高度应与底栏圆钮一致", attach.height.value, down.height.value, 0.5f)
     }
 
     /** 这个对话开着后台屏幕：输入栏上方的缩略图条。 */

@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.BackToBottomButton
 import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.EffortChip
@@ -321,6 +322,7 @@ class GlassBackdropContractTest : ShotTest() {
                     ) {
                         Icon(ZetaIcons.Plus, contentDescription = null)
                     }
+                    BackToBottomButton(visible = true, onClick = {})
                 }
             }
         }
@@ -333,6 +335,7 @@ class GlassBackdropContractTest : ShotTest() {
                 Strings.composerContextUsagePercent(50),
                 Strings.chatDeviceLoadCpu(50),
                 Strings.composerStop(),
+                Strings.chatScrollToBottom(),
             )
         val stopBounds =
             compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
