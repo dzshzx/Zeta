@@ -84,7 +84,7 @@ func TestSplitModelsOlderFirstInList(t *testing.T) {
 	}
 }
 
-// Codex / GPT 系列按 sol、astra、terra、luna 等后缀分系列：各系列最新版本留上层，旧版本按系列从新到旧收进「更多模型」。
+// Codex / GPT 系列按 sol、astra、terra、luna 等后缀（以及无后缀 gpt）分系列：各系列最新版本留上层，旧版本按系列从新到旧收进「更多模型」。
 func TestSplitModelsCodexSeries(t *testing.T) {
 	opt := func(id, name string) ModelOption {
 		return ModelOption{Value: id, DisplayName: name, ResolvedModel: id}
@@ -98,12 +98,15 @@ func TestSplitModelsCodexSeries(t *testing.T) {
 		opt("gpt-6-sol", "GPT-6-Sol"),
 		opt("gpt-6-luna", "GPT-6-Luna"),
 		opt("gpt-5.6-luna", "GPT-5.6-Luna"),
+		opt("gpt-5.4", "GPT-5.4"),
+		opt("gpt-5.4-20260305", "GPT-5.4 (20260305)"),
+		opt("gpt-5.2", "GPT-5.2"),
 	})
-	wantLatest := []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"}
+	wantLatest := []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5.4"}
 	if !slices.Equal(values(latest), wantLatest) {
 		t.Errorf("Codex 上层：%q，要 %q", values(latest), wantLatest)
 	}
-	wantOlder := []string{"gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra", "gpt-5.6-luna"}
+	wantOlder := []string{"gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra", "gpt-5.6-luna", "gpt-5.4-20260305", "gpt-5.2"}
 	if !slices.Equal(values(older), wantOlder) {
 		t.Errorf("Codex 更多模型：%q，要 %q", values(older), wantOlder)
 	}

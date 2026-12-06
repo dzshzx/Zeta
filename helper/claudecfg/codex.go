@@ -118,7 +118,7 @@ func readCodexModelsCache(path string) []RelayModel {
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
 	for _, m := range entries {
-		if strings.EqualFold(strings.TrimSpace(m.Visibility), "hide") {
+		if v := strings.TrimSpace(m.Visibility); v != "" && !strings.EqualFold(v, "list") {
 			continue
 		}
 		id := cmp.Or(strings.TrimSpace(m.Slug), strings.TrimSpace(m.ID))

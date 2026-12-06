@@ -250,7 +250,7 @@ func (m ModelOption) FullID() string {
 var (
 	fullModelID   = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
 	legacyModelID = regexp.MustCompile(`^claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?$`)
-	gptModelID    = regexp.MustCompile(`^gpt-(\d+(?:\.\d+)*)-([a-z][a-z0-9-]*)$`)
+	dottedModelID = regexp.MustCompile(`^([a-z]+)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*?))?(?:-\d{8}|-\d{4}-\d{2}-\d{2})?$`)
 )
 
 // knownModelNames 汇总各工具描述里固定名称的模型别名（FallbackModels 与 SubagentModels，跳过随语言变化的默认/继承项）。
@@ -277,15 +277,22 @@ var knownModelNames = sync.OnceValue(func() map[string]string {
 
 // modelSeries 是完整模型 ID 的系列和版本：
 //   - Claude：claude-opus-4-6 → opus、[4 6]，claude-opus-5-5[1m] → opus[1m]、[5 5]
-//   - GPT / Codex：gpt-6.2-sol → gpt-sol、[6 2]，gpt-6-luna → gpt-luna、[6]
+//   - 非 Claude 点分版本：gpt-6.2-sol → gpt-sol、[6 2]，gpt-6-luna → gpt-luna、[6]，gpt-5.4 → gpt、[5 4]
 //
 // 别名（opus、default）和认不出的 ok 为假。
 func modelSeries(id string) (series string, version []int, ok bool) {
 	if m := fullModelID.FindStringSubmatch(id); m != nil {
 		return m[1] + m[3], parseVersion(m[2], "-"), true
 	}
-	if m := gptModelID.FindStringSubmatch(id); m != nil {
-		return "gpt-" + m[2], parseVersion(m[1], "."), true
+	if legacyModelID.MatchString(id) {
+		return "", nil, false
+	}
+	if m := dottedModelID.FindStringSubmatch(id); m != nil {
+		s := m[1]
+		if m[3] != "" {
+			s += "-" + m[3]
+		}
+		return s, parseVersion(m[2], "."), true
 	}
 	return "", nil, false
 }
