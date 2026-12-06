@@ -17,16 +17,18 @@ import (
 )
 
 const (
-	Session      = "zeta"
-	Stale        = 7 * 24 * time.Hour
-	FirstRecord  = 10 * time.Minute
-	ReleaseWait  = 30 * time.Minute
-	resumeScript = harnessdef.ShellPath + `if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then ` + harnessdef.ClaudeBin + ` --resume "$1" --settings "$2"; else ` + harnessdef.ClaudeBin + ` --resume "$1"; fi`
+	Session     = "zeta"
+	Stale       = 7 * 24 * time.Hour
+	FirstRecord = 10 * time.Minute
+	ReleaseWait = 30 * time.Minute
+	// 这两段和 ResumeCodex 都在用户交互 shell 里跑，命令名写成裸字面量，用户 rc 里给 claude/agy/codex 配的 alias 才会生效
+	// （带引号的 ${ZETA_*_BIN:-x} 展开不再匹配 alias）。
+	resumeScript = harnessdef.ShellPath + `if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then claude --resume "$1" --settings "$2"; else claude --resume "$1"; fi`
 	agyScript    = harnessdef.ShellPath + `if [ -n "$2" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
   export GEMINI_API_KEY="$2"
   [ -n "$3" ] && export GOOGLE_GEMINI_BASE_URL="$3"
 fi
-` + harnessdef.AgyBin + ` --conversation "$1"`
+agy --conversation "$1"`
 )
 
 // Tick 是窗口闲着时多久看一次会话还在不在、旧没旧、标题变没变（测试可改短）。
@@ -244,7 +246,7 @@ func ResumeCodex(w io.Writer, id, cwd string) {
 	if shell == "" {
 		shell = "/bin/bash"
 	}
-	cmd := exec.Command(shell, "-ic", harnessdef.ShellPath+harnessdef.CodexBin+` resume "$1"`, "zeta-desk", id)
+	cmd := exec.Command(shell, "-ic", harnessdef.ShellPath+`codex resume "$1"`, "zeta-desk", id)
 	cmd.Dir = cwd
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
