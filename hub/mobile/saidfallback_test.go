@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -62,5 +63,31 @@ func TestPromptsSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	got = out[1]
 	if got.Notice != locales.M("promptPlan").In("en") || got.AgentLabel != "Background subagent" || got.Title != "Read a.go" {
 		t.Errorf("认识的种类码：%q %q %q", got.Notice, got.AgentLabel, got.Title)
+	}
+}
+
+// 就地出字只改调用方独占的那层切片：和对话共用的 Steps 有字要换时先克隆，没有要换的不克隆；said 不改传入的切片。
+func TestSaidInPlaceLeavesSharedStepsAlone(t *testing.T) {
+	raw := `[{"kind":"notice","id":"n1","text":"已停止","code":"noticeStopped"},
+		{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"Read","status":"failed","result":"已中断","result_code":"stepInterrupted"}]},
+		{"kind":"work","id":"w2","steps":[{"kind":"tool","id":"t2","name":"Read","status":"done","result":"原文"}]}]`
+	shared, err := items.Decode([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned := slices.Clone(shared)
+	saidInPlace(owned, "en")
+	if owned[0].Text != "Stopped" || owned[1].Steps[0].Result != "Interrupted" {
+		t.Fatalf("没出字：%q %q", owned[0].Text, owned[1].Steps[0].Result)
+	}
+	if shared[0].Text != "已停止" || shared[1].Steps[0].Result != "已中断" {
+		t.Fatalf("改到了共用的条目：%q %q", shared[0].Text, shared[1].Steps[0].Result)
+	}
+	if &owned[2].Steps[0] != &shared[2].Steps[0] {
+		t.Fatal("没有字要换的 Steps 不该克隆")
+	}
+	out := said(shared, "en")
+	if out[0].Text != "Stopped" || shared[0].Text != "已停止" || shared[1].Steps[0].Result != "已中断" {
+		t.Fatalf("said 改到了传入的切片：%q %q", shared[0].Text, shared[1].Steps[0].Result)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -238,6 +239,21 @@ func (c *Conversation) readItemsLocked(itemCursor uint64, forceFull bool) []Item
 		return []ItemsChange{{Full: true, Items: cp}}
 	}
 	var out []ItemsChange
+	// merged 攒着 out 末项正在合并的连续 Append 文本，换条目或读完时一次写回，避免逐段拼接的平方级复制。
+	// out 末项的 Append 指针仍指向日志里的原件，写回时换成新的副本，不改日志。
+	var merged strings.Builder
+	merging := false
+	flush := func() {
+		if !merging {
+			return
+		}
+		last := &out[len(out)-1]
+		a := *last.Append
+		a.Text = merged.String()
+		last.Append = &a
+		merged.Reset()
+		merging = false
+	}
 	for _, e := range c.itemLog {
 		if e.seq <= itemCursor {
 			continue
@@ -247,15 +263,26 @@ func (c *Conversation) readItemsLocked(itemCursor uint64, forceFull bool) []Item
 			last := &out[len(out)-1]
 			if !last.Full && last.Append != nil && last.At == ch.At &&
 				last.Append.ID == ch.Append.ID && last.Append.StepID == ch.Append.StepID {
-				merged := *last.Append
-				merged.Text += ch.Append.Text
-				last.Append = &merged
+				if !merging {
+					merged.WriteString(last.Append.Text)
+					merging = true
+				}
+				merged.WriteString(ch.Append.Text)
 				continue
 			}
 		}
+		flush()
 		out = append(out, ch)
 	}
+	flush()
 	return out
+}
+
+// Versions 是 ReadSince 会锚定的各块版本号与条目、轮次游标，不复制状态与条目。调用方先比它，有变化再 ReadSince。
+func (c *Conversation) Versions() (revs Revs, itemSeq, turnSeq uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.revs, c.itemSeq, c.turnSeq
 }
 
 func (c *Conversation) readTurnsLocked(turnCursor uint64) []Turn {

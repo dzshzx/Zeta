@@ -351,12 +351,15 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.CanSwitchHarness = ch.Session.ID == "" && u.CanSwitchHarness
 
 	fillAndroidScalarFields(&out, s)
-	appendChatDeltas(&out, u, locale)
+	// fullItems 的调用方都用 ReadSince(0, 0, true) 读出 u，那份 Full 条目是锁内新克隆的，归这里独占
+	appendChatDeltas(&out, u, fullItems, locale)
 	c.fillChatLargeFields(&out, ch, isFG, u, mask, locale)
 	return out
 }
 
-func appendChatDeltas(out *Chat, u *chat.Update, locale string) {
+// appendChatDeltas 把 u 的轮次结局与条目变化按界面语言出字后追加到 out。owned 为真时 u.Items 的条目切片归调用方独占
+// （ReadSince 的 forceFull 读取），就地出字；否则它们是对话变更日志里的原件，出字改在副本上。
+func appendChatDeltas(out *Chat, u *chat.Update, owned bool, locale string) {
 	for _, t := range u.Turns {
 		if t.Phase == chat.TurnFinished {
 			out.Finished = append(out.Finished, t.Said(locale))
@@ -364,7 +367,11 @@ func appendChatDeltas(out *Chat, u *chat.Update, locale string) {
 	}
 	for _, change := range u.Items {
 		if len(change.Items) > 0 {
-			change.Items = said(change.Items, locale)
+			if owned {
+				saidInPlace(change.Items, locale)
+			} else {
+				change.Items = said(change.Items, locale)
+			}
 		}
 		out.Items = append(out.Items, change)
 	}
@@ -487,17 +494,28 @@ func hasUsageData(u usage.Usage) bool {
 // said 把条目里核心按种类码写的字（提示、工具结果、工具调用的标题）换成界面语言说的，界面只管显示 text、result、title。改的是副本。
 func said(list []items.Item, locale string) []items.Item {
 	out := slices.Clone(list)
-	for i := range out {
-		it := &out[i]
+	saidInPlace(out, locale)
+	return out
+}
+
+// saidInPlace 同 said，但直接改 list 里的条目（list 须归调用方独占）。条目的 Steps 可能和对话里的那份共用底层数组，
+// 只在确有一步的字要换时才克隆。
+func saidInPlace(list []items.Item, locale string) {
+	for i := range list {
+		it := &list[i]
 		it.Text = it.Said(locale)
-		if len(it.Steps) > 0 {
-			it.Steps = slices.Clone(it.Steps)
-			for j := range it.Steps {
-				s := &it.Steps[j]
-				s.Result = s.ResultSaid(locale)
-				s.Title = s.TitleSaid(locale)
+		cloned := false
+		for j := range it.Steps {
+			s := it.Steps[j]
+			result, title := s.ResultSaid(locale), s.TitleSaid(locale)
+			if result == s.Result && title == s.Title {
+				continue
 			}
+			if !cloned {
+				it.Steps = slices.Clone(it.Steps)
+				cloned = true
+			}
+			it.Steps[j].Result, it.Steps[j].Title = result, title
 		}
 	}
-	return out
 }
