@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -95,17 +96,19 @@ fun PageDialog(
         stroke = ClearGlass.stroke(),
         insideMargin = PanelInsideMargin,
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            if (title != null) DialogTitle(title)
-            if (summary != null || customContent != null) {
-                DialogScrollArea(summary, customContent)
-            }
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = DialogContentPadding)
-                    .padding(top = DialogBlockGap),
-            ) {
-                OnGlassPanel(content)
+        CompositionLocalProvider(LocalBottomBarBackdrop provides null) {
+            Column(Modifier.fillMaxWidth()) {
+                if (title != null) DialogTitle(title)
+                if (summary != null || customContent != null) {
+                    DialogScrollArea(summary, customContent)
+                }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = DialogContentPadding)
+                        .padding(top = DialogBlockGap),
+                ) {
+                    OnGlassPanel(content)
+                }
             }
         }
     }

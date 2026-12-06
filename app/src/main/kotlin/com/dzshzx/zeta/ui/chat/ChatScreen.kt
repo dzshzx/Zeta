@@ -646,25 +646,44 @@ private fun ConversationBody(
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
-        // 列表与空状态页录进 pageBackdrop；底部浮层与回到底部按钮在录制范围之外，避免自采样
+        val showEmpty = !conversation.loadingHistory && items.isEmpty()
+        // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
         Box(
             Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor()),
         ) {
-            ChatContent(
+            if (!showEmpty) {
+                ChatContent(
+                    conversation = conversation,
+                    shown = shown,
+                    listState = listState,
+                    padding = padding,
+                    bottomBarHeightPx = bottomBarHeightPx,
+                    earlierPaging = earlierPaging,
+                    swipeKeyboard = swipeKeyboard,
+                    follow = follow,
+                    rows = rows,
+                )
+            }
+        }
+        if (showEmpty) {
+            val emptyPadding =
+                rememberBottomBarPadding(
+                    base = padding,
+                    bottomExtra = 24.dp,
+                    bottomPx = bottomBarHeightPx,
+                )
+            EmptyState(
                 hub = hub,
                 conversation = conversation,
-                draft = draft,
-                items = items,
-                shown = shown,
-                listState = listState,
-                padding = padding,
-                bottomBarHeightPx = bottomBarHeightPx,
-                earlierPaging = earlierPaging,
-                swipeKeyboard = swipeKeyboard,
-                follow = follow,
-                rows = rows,
-                onOpenLogin = onOpenLogin,
+                cwd = conversation.cwd,
+                // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
+                needsLogin =
+                    conversation.backend == Backends.LOCAL &&
+                        hub.environment.loggedOut(conversation.harness),
+                onLogin = onOpenLogin,
+                onChangeCwd = { hub.startNew(it) },
                 onPickRemoteCwd = onPickRemoteCwd,
+                contentPadding = emptyPadding,
             )
         }
         ConversationBottomOverlay(
@@ -790,13 +809,10 @@ private fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversat
     }
 }
 
-/** 输入栏上面那一块：载入历史时转圈，空对话是起始页，有内容就是聊天列表。 */
+/** 输入栏上面那一块：载入历史时转圈，有内容就是聊天列表（空对话页作为兄弟层叠在 pageBlurSource 之外）。 */
 @Composable
 private fun ChatContent(
-    hub: ConversationHub,
     conversation: Conversation,
-    draft: ComposerDraft,
-    items: List<ChatItem>,
     shown: List<ChatItem>,
     listState: LazyListState,
     padding: PaddingValues,
@@ -805,56 +821,29 @@ private fun ChatContent(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
-    onOpenLogin: (String) -> Unit,
-    onPickRemoteCwd: () -> Unit,
 ) {
-    when {
-        conversation.loadingHistory -> {
-            val loadingPadding =
-                rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
-            LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
-        }
-        items.isEmpty() -> {
-            val emptyPadding =
-                rememberBottomBarPadding(
-                    base = padding,
-                    bottomExtra = 24.dp,
-                    bottomPx = bottomBarHeightPx,
-                )
-            EmptyState(
-                hub = hub,
-                conversation = conversation,
-                cwd = conversation.cwd,
-                // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
-                needsLogin =
-                    conversation.backend == Backends.LOCAL &&
-                        hub.environment.loggedOut(conversation.harness),
-                onLogin = onOpenLogin,
-                onChangeCwd = { hub.startNew(it) },
-                onPickRemoteCwd = onPickRemoteCwd,
-                contentPadding = emptyPadding,
+    if (conversation.loadingHistory) {
+        val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
+        LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
+    } else {
+        val listPadding =
+            rememberBottomBarPadding(
+                base = padding,
+                topExtra = 4.dp,
+                bottomExtra = 16.dp,
+                bottomPx = bottomBarHeightPx,
             )
-        }
-        else -> {
-            val listPadding =
-                rememberBottomBarPadding(
-                    base = padding,
-                    topExtra = 4.dp,
-                    bottomExtra = 16.dp,
-                    bottomPx = bottomBarHeightPx,
-                )
-            ConversationList(
-                conversation = conversation,
-                items = items,
-                shown = shown,
-                listState = listState,
-                contentPadding = listPadding,
-                earlierPaging = earlierPaging,
-                swipeKeyboard = swipeKeyboard,
-                follow = follow,
-                rows = rows,
-            )
-        }
+        ConversationList(
+            conversation = conversation,
+            items = shown,
+            shown = shown,
+            listState = listState,
+            contentPadding = listPadding,
+            earlierPaging = earlierPaging,
+            swipeKeyboard = swipeKeyboard,
+            follow = follow,
+            rows = rows,
+        )
     }
 }
 
@@ -1616,85 +1605,80 @@ private fun EmptyState(
     val colors = MiuixTheme.colorScheme
     var editingCwd by remember { mutableStateOf(false) }
     var cwdDraft by remember { mutableStateOf(cwd) }
-    val emptyBackdrop = rememberPageBackdrop()
     // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时在上下留白之间居中
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // 底层仅录纯底板供空白页内透明液态玻璃胶囊采样，避免与外层 ChatScreen 的 pageBlurSource 自采样
-        Box(Modifier.fillMaxSize().pageBlurSource(emptyBackdrop).background(baseSurfaceColor()))
-        PageBlurHost(emptyBackdrop) {
-            Column(
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(contentPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = Strings.chatEmptyGreeting(),
+                style = MiuixTheme.textStyles.title2,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(16.dp))
+            AgentModelPill(
+                conversation = conversation,
+                leadIcon = ZetaIcons.Sparkle,
+                glass = true,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier =
-                    Modifier.fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(min = maxHeight)
-                        .padding(contentPadding),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = Strings.chatEmptyGreeting(),
-                    style = MiuixTheme.textStyles.title2,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(16.dp))
-                AgentModelPill(
-                    conversation = conversation,
-                    leadIcon = ZetaIcons.Sparkle,
-                    glass = true,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .clickable {
-                                if (conversation.backend == Backends.LOCAL) {
-                                    cwdDraft = cwd
-                                    editingCwd = true
-                                } else {
-                                    onPickRemoteCwd()
-                                }
+                    Modifier.clip(CircleShape)
+                        .clickable {
+                            if (conversation.backend == Backends.LOCAL) {
+                                cwdDraft = cwd
+                                editingCwd = true
+                            } else {
+                                onPickRemoteCwd()
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        ZetaIcons.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = colors.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = cwd,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.StartEllipsis,
-                        modifier = Modifier.widthIn(max = 248.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        MiuixSymbolIcons.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp),
-                        tint = colors.onSurfaceVariantSummary,
-                    )
-                }
-                // 还没登录时发什么都只会报错，先把人领去登录
-                if (needsLogin) {
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    ClearGlassActionPill(
-                        text = Strings.chatSignInShort(),
-                        accent = true,
-                        onClick = { onLogin(conversation.harness) },
-                    )
-                }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    ZetaIcons.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = colors.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = cwd,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                    modifier = Modifier.widthIn(max = 248.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    MiuixSymbolIcons.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = colors.onSurfaceVariantSummary,
+                )
+            }
+            // 还没登录时发什么都只会报错，先把人领去登录
+            if (needsLogin) {
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(14.dp))
+                ClearGlassActionPill(
+                    text = Strings.chatSignInShort(),
+                    accent = true,
+                    onClick = { onLogin(conversation.harness) },
+                )
             }
         }
     }

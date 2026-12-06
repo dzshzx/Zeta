@@ -26,7 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -232,27 +232,25 @@ private fun MiuixPageBottomBar(
     bottomBar: @Composable () -> Unit,
 ) {
     val bottomGlass = pageBackdrop?.let { rememberBottomBarGlass(it) }
-    var barContentHeightPx by remember { mutableIntStateOf(0) }
+    var hasBarContent by remember { mutableStateOf(false) }
     PageBlurHost(pageBackdrop) {
         Box(Modifier.fillMaxWidth()) {
-            if (bottomGlass != null && barContentHeightPx > 0) {
+            if (bottomGlass != null && hasBarContent) {
                 Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
             }
             CompositionLocalProvider(
-                LocalBottomBarBackdrop provides
-                    bottomGlass?.buttons?.takeIf { barContentHeightPx > 0 },
+                LocalBottomBarBackdrop provides bottomGlass?.buttons?.takeIf { hasBarContent },
             ) {
                 WidePageContent(fillMaxHeight = false) { sidePadding ->
                     Box(
                         Modifier.padding(
-                            start = sidePadding,
-                            end = sidePadding,
-                            bottom = if (barContentHeightPx > 0) bottomInset else 0.dp,
-                        ),
+                                start = sidePadding,
+                                end = sidePadding,
+                                bottom = if (hasBarContent) bottomInset else 0.dp,
+                            )
+                            .onSizeChanged { hasBarContent = it.height > 0 },
                     ) {
-                        Box(Modifier.onSizeChanged { barContentHeightPx = it.height }) {
-                            bottomBar()
-                        }
+                        bottomBar()
                     }
                 }
             }

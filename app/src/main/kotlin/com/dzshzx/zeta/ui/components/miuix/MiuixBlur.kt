@@ -121,25 +121,15 @@ private fun Modifier.edgeBarGlass(
 ): Modifier {
     val scrim =
         remember(surface, fromTop) {
-            if (fromTop) {
-                Brush.verticalGradient(
-                    0f to surface.copy(alpha = 0.56f),
-                    0.25f to surface.copy(alpha = 0.48f),
-                    0.5f to surface.copy(alpha = 0.34f),
-                    0.75f to surface.copy(alpha = 0.16f),
-                    0.9f to surface.copy(alpha = 0.05f),
-                    1f to Color.Transparent,
-                )
-            } else {
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.1f to surface.copy(alpha = 0.05f),
-                    0.25f to surface.copy(alpha = 0.16f),
-                    0.5f to surface.copy(alpha = 0.34f),
-                    0.75f to surface.copy(alpha = 0.48f),
-                    1f to surface.copy(alpha = 0.56f),
-                )
-            }
+            val stops =
+                if (fromTop) {
+                    EdgeScrimStops.asReversed().map { (stop, alpha) ->
+                        (1f - stop) to surface.copy(alpha = alpha)
+                    }
+                } else {
+                    EdgeScrimStops.map { (stop, alpha) -> stop to surface.copy(alpha = alpha) }
+                }
+            Brush.verticalGradient(*stops.toTypedArray())
         }
     val gradient = if (fromTop) TopBarGradient else BottomBarGradient
     return onGloballyPositioned { glass.coordinates = it }
@@ -155,6 +145,16 @@ private fun Modifier.edgeBarGlass(
             drawRect(scrim)
         }
 }
+
+private val EdgeScrimStops =
+    listOf(
+        0f to 0f,
+        0.1f to 0.05f,
+        0.25f to 0.16f,
+        0.5f to 0.34f,
+        0.75f to 0.48f,
+        1f to 0.56f,
+    )
 
 /** 和玻璃顶栏同一条曲线，方向朝上。 */
 private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
@@ -176,7 +176,7 @@ val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
 @Composable
 fun GlassActionPillGroup(
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current,
+    backdrop: Backdrop? = currentGlassBackdrop(),
     outSidePadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable RowScope.() -> Unit,
 ) {

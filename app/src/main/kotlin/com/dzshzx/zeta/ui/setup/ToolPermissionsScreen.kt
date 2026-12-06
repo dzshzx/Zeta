@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -560,6 +558,7 @@ private fun RuleEditorDialog(
         title =
             if (shown?.original == null) Strings.setupToolPermAddRule()
             else Strings.setupToolPermEditRule(),
+        allowDismiss = !saving,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -608,28 +607,23 @@ private fun RuleEditorBody(
     saving: Boolean,
     error: String?,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val behaviors = PermissionBehavior.entries
+    SegmentedTabs(
+        tabs = behaviors.map(::behaviorLabel),
+        selectedIndex = behaviors.indexOf(behavior),
+        onSelect = { index -> behaviors.getOrNull(index)?.let(onBehaviorChange) },
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        val behaviors = PermissionBehavior.entries
-        SegmentedTabs(
-            tabs = behaviors.map(::behaviorLabel),
-            selectedIndex = behaviors.indexOf(behavior),
-            onSelect = { index -> behaviors.getOrNull(index)?.let(onBehaviorChange) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !saving,
-        )
-        DialogTextField(
-            value = text,
-            onValueChange = onTextChange,
-            title = Strings.setupToolPermRule(),
-            hint = ruleExample,
-            enabled = !saving,
-        )
-        SmallNote(Strings.setupToolPermRuleHelp(ruleExample))
-        error?.let { SmallNote(it, error = true) }
-    }
+        enabled = !saving,
+    )
+    DialogTextField(
+        value = text,
+        onValueChange = onTextChange,
+        title = Strings.setupToolPermRule(),
+        hint = ruleExample,
+        enabled = !saving,
+    )
+    SmallNote(Strings.setupToolPermRuleHelp(ruleExample))
+    error?.let { SmallNote(it, error = true) }
 }
 
 /** 一个 MCP 服务器：整体的设置，加上逐个工具的设置（工具清单要连上服务器去取）。这一页自己向核心要它的状态（查询里带上这个服务器和取到的工具），回到上一页时上一页重读。 */

@@ -385,11 +385,10 @@ fun SessionPane(
             onSort = { applyPaneSort(hub, it, exitReorder) },
             onToggleReorder = toggleReorder,
         )
-        PageBlurHost(activeBackdrop) {
+        PageBlurHost(paneBackdrop) {
             PaneOverlayBar(
-                alignment = Alignment.TopCenter,
-                insetsSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
-                backdrop = activeBackdrop,
+                backdrop = paneBackdrop,
+                blurEnabled = revealed,
                 surface = fadeColor,
                 fromTop = true,
                 onHeightChanged = { headerHeightPx = it },
@@ -410,9 +409,8 @@ fun SessionPane(
                 )
             }
             PaneOverlayBar(
-                alignment = Alignment.BottomCenter,
-                insetsSides = WindowInsetsSides.Bottom + WindowInsetsSides.Start,
-                backdrop = activeBackdrop,
+                backdrop = paneBackdrop,
+                blurEnabled = revealed,
                 surface = fadeColor,
                 fromTop = false,
                 onHeightChanged = { footerHeightPx = it },
@@ -1017,32 +1015,31 @@ private fun PaneListLayer(
     }
 }
 
-/** 侧栏顶/底浮层容器：统一处理对齐、独立兄弟层渐进模糊、高度上报与安全区留白。 */
+/** 侧栏顶/底浮层容器：按 [fromTop] 推导对齐与安全区，并稳定持有 [rememberBottomBarGlass] 仅在 [blurEnabled] 时启用模糊。 */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.PaneOverlayBar(
-    alignment: Alignment,
-    insetsSides: WindowInsetsSides,
     backdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
+    blurEnabled: Boolean,
     surface: Color,
     fromTop: Boolean,
     onHeightChanged: (Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val edgeGlass = backdrop?.let { rememberBottomBarGlass(it) }
+    val alignment = if (fromTop) Alignment.TopCenter else Alignment.BottomCenter
+    val insetsSides =
+        (if (fromTop) WindowInsetsSides.Top else WindowInsetsSides.Bottom) + WindowInsetsSides.Start
     Box(
         modifier =
             Modifier.align(alignment).fillMaxWidth().onSizeChanged { onHeightChanged(it.height) },
     ) {
-        if (edgeGlass != null) {
-            Box(
-                Modifier.matchParentSize()
-                    .then(
-                        if (fromTop) Modifier.topBarGlass(edgeGlass, surface)
-                        else Modifier.bottomBarGlass(edgeGlass, surface),
-                    ),
-            )
-        }
-        CompositionLocalProvider(LocalBottomBarBackdrop provides edgeGlass?.buttons) {
+        Box(
+            Modifier.matchParentSize()
+                .then(paneOverlayBgModifier(edgeGlass, blurEnabled, surface, fromTop)),
+        )
+        CompositionLocalProvider(
+            LocalBottomBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
+        ) {
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -1052,6 +1049,23 @@ private fun androidx.compose.foundation.layout.BoxScope.PaneOverlayBar(
             }
         }
     }
+}
+
+@Composable
+private fun paneOverlayBgModifier(
+    edgeGlass: com.dzshzx.zeta.ui.components.miuix.BottomBarGlass?,
+    blurEnabled: Boolean,
+    surface: Color,
+    fromTop: Boolean,
+): Modifier {
+    if (edgeGlass != null && blurEnabled) {
+        return if (fromTop) Modifier.topBarGlass(edgeGlass, surface)
+        else Modifier.bottomBarGlass(edgeGlass, surface)
+    }
+    val colors =
+        if (fromTop) listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent)
+        else listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface)
+    return Modifier.background(Brush.verticalGradient(colors))
 }
 
 /** 侧栏顶部区域：多选头或常态品牌头。 */

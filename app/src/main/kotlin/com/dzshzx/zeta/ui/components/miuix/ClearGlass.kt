@@ -254,6 +254,20 @@ fun Modifier.clearGlassCapsule(
         fallback = { Modifier.background(fallbackFill, CircleShape).outerEdge(CircleShape) },
     )
 
+/** 玻璃胶囊共用的按压缩放与禁用穿透拦截修饰符。 */
+@Composable
+private fun Modifier.glassClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
+    if (!enabled) return pointerInput(Unit) { detectTapGestures {} }
+    val interaction = remember { MutableInteractionSource() }
+    return glassPress(interaction)
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        )
+}
+
 /** 透明液态玻璃圆形操作钮：顶栏按钮、侧栏主按钮、回到底部圆钮与浏览器底栏圆钮共用，常驻可见且不随滚动状态消失。 */
 @Composable
 fun ClearGlassButton(
@@ -264,22 +278,8 @@ fun ClearGlassButton(
     size: Dp = GlassTopAppBarDefaults.ButtonSize,
     content: @Composable () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val clickModifier =
-        if (enabled) {
-            Modifier.glassPress(interaction)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-        } else {
-            // 禁用/忙态时拦截触摸，避免点在玻璃圆钮上穿透触发底层视图
-            Modifier.pointerInput(Unit) { detectTapGestures {} }
-        }
     Box(
-        modifier.size(size).then(clickModifier).clearGlassCapsule(backdrop),
+        modifier.size(size).glassClickable(enabled, onClick).clearGlassCapsule(backdrop),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -294,22 +294,9 @@ fun ClearGlassActionPill(
     modifier: Modifier = Modifier,
     accent: Boolean = false,
     enabled: Boolean = true,
-    backdrop: Backdrop? = LocalPageBackdrop.current,
+    backdrop: Backdrop? = currentGlassBackdrop(),
 ) {
     val colors = MiuixTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val clickModifier =
-        if (enabled) {
-            Modifier.glassPress(interaction)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-        } else {
-            Modifier.pointerInput(Unit) { detectTapGestures {} }
-        }
     val textColor =
         when {
             !enabled -> colors.disabledOnSurface
@@ -320,7 +307,7 @@ fun ClearGlassActionPill(
         modifier =
             modifier
                 .heightIn(min = GlassTopAppBarDefaults.ButtonSize)
-                .then(clickModifier)
+                .glassClickable(enabled, onClick)
                 .clearGlassCapsule(backdrop)
                 .padding(horizontal = 24.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,

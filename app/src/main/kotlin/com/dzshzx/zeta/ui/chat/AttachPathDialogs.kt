@@ -185,7 +185,6 @@ private fun FolderAttachDialog(
         show = visible,
         onDismissRequest = onDismiss,
         title = Strings.composerAttachFolderTitle(),
-        scrollable = false,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
