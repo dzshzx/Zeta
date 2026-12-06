@@ -99,7 +99,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
-import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
@@ -799,7 +798,7 @@ private fun LazyListScope.sessionGroup(
             ) { ringColor ->
                 SessionRowContent(
                     session = session,
-                    selected = selected,
+                    highlighted = selected,
                     status = rows.statusOf(session.id),
                     draft = rowDraft(rows, session),
                     showPin = showPinMark && session.pinKey in rows.pins,
@@ -973,7 +972,7 @@ private fun PaneModeEffects(
     BackHandler(enabled = reordering && revealed && backHandlerEnabled, onBack = onExitReorder)
 }
 
-/** 侧栏底层列表区域：先挂 pageBlurSource 再铺 paneBaseColor，确保深色底板一并录入侧栏玻璃背景。 */
+/** 侧栏底层列表区域：先挂 pageBlurSource，底色由里面的 [RowGlassHost] 铺，确保深色底板一并录入侧栏玻璃背景。 */
 @Composable
 private fun PaneListLayer(
     activeBackdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
@@ -994,12 +993,8 @@ private fun PaneListLayer(
     onSort: (SessionSort) -> Unit,
     onToggleReorder: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop).background(fadeColor)) {
-        RowGlassHost(
-            enabled = activeBackdrop != null,
-            base = fadeColor,
-            modifier = Modifier.fillMaxSize(),
-        ) {
+    Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop)) {
+        RowGlassHost(enabled = activeBackdrop != null, base = fadeColor) {
             CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
                 LazyColumn(
                     modifier =
@@ -1417,8 +1412,8 @@ private fun SessionRow(
     // 菜单项的点击读最新的那组操作（RowActions 每次重组都是新的，不拿它当记忆的键）
     val currentActions by rememberUpdatedState(actions)
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
-    val glass =
-        rowLook(current = selected, selecting = selecting, checked = checked) == RowLook.Glass
+    // 玻璃底标出被选中的那一行：平时是正看着的，多选时是勾上的
+    val glass = if (selecting) checked else selected
     Box(
         modifier =
             modifier
@@ -1428,8 +1423,7 @@ private fun SessionRow(
         // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单
         LongPressMenu(entries = menu, enabled = !selecting) {
             SessionRowSurface(
-                background = Color.Transparent,
-                glass = glass,
+                background = if (glass) null else Color.Transparent,
                 modifier =
                     Modifier.combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -1448,11 +1442,11 @@ private fun SessionRow(
             ) {
                 SessionRowContent(
                     session = session,
-                    selected = glass,
+                    highlighted = glass,
                     status = status,
                     draft = draft,
                     showPin = showPinMark && pinned && !selecting,
-                    ringColor = if (glass) paneCardColor() else paneBaseColor(),
+                    ringColor = rowRingColor(filled = glass),
                     snippet = snippet,
                     highlight = highlight,
                 )
@@ -1466,13 +1460,15 @@ private fun SessionRow(
     }
 }
 
-/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式，[elevation] 大于 0 时绘制与超椭圆一致的投影。 */
+/**
+ * 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式。[background] 为 null 时是透明玻璃底（[rowGlass]），
+ * 否则铺这个颜色的卡片，[elevation] 大于 0 时绘制与超椭圆一致的投影。
+ */
 @Composable
 internal fun SessionRowSurface(
-    background: Color,
+    background: Color?,
     modifier: Modifier = Modifier,
     elevation: Dp = 0.dp,
-    glass: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -1480,7 +1476,8 @@ internal fun SessionRowSurface(
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .then(
-                    if (glass) Modifier.rowGlass() else Modifier.cardSurface(background, elevation),
+                    if (background == null) Modifier.rowGlass()
+                    else Modifier.cardSurface(background, elevation),
                 )
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
@@ -1493,7 +1490,8 @@ internal fun SessionRowSurface(
 @Composable
 private fun RowScope.SessionRowContent(
     session: SessionSummary,
-    selected: Boolean,
+    /** 用主色标出这一行（被选中的那行）。 */
+    highlighted: Boolean,
     status: SessionStatus?,
     draft: String?,
     showPin: Boolean,
@@ -1504,11 +1502,11 @@ private fun RowScope.SessionRowContent(
     SessionHarnessMark(
         harness = session.harness,
         live = session.live,
-        selected = selected,
+        selected = highlighted,
         ringColor = ringColor,
     )
     Spacer(Modifier.width(10.dp))
-    SessionRowText(session, selected, draft, snippet, highlight)
+    SessionRowText(session, highlighted, draft, snippet, highlight)
     SessionRowMark(status, showPin)
 }
 

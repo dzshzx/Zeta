@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -294,17 +293,16 @@ internal fun rememberSessionReorderState(
 private class ReorderRowLook(
     val elevation: Dp,
     val zIndex: Float,
-    val background: Color,
-    val ringColor: Color,
-    val glass: Boolean = false,
+    /** null 为透明玻璃底，见 [SessionRowSurface]。 */
+    val background: Color?,
 )
 
 @Composable
 private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook =
     when {
-        dragging -> ReorderRowLook(6.dp, 1f, paneCardColor(), paneCardColor())
-        selected -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneCardColor(), glass = true)
-        else -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneBaseColor())
+        dragging -> ReorderRowLook(6.dp, 1f, paneCardColor())
+        selected -> ReorderRowLook(0.dp, 0f, null)
+        else -> ReorderRowLook(0.dp, 0f, Color.Transparent)
     }
 
 /** 调序态下的行容器：复用常态 [SessionRowSurface]，可拖动分组内的整行支持短长按浮起拖动，拖动每帧只改 graphicsLayer 偏移和缩放，不触发重组。 */
@@ -345,7 +343,6 @@ internal fun ReorderableRowFrame(
         SessionRowSurface(
             background = look.background,
             elevation = look.elevation,
-            glass = look.glass,
             modifier =
                 Modifier.reorderRowSemantics(
                         canDrag = canDrag,
@@ -362,7 +359,7 @@ internal fun ReorderableRowFrame(
                         onStart = { startNow() },
                     ),
         ) {
-            content(look.ringColor)
+            content(rowRingColor(filled = dragging || selected))
         }
     }
 }
