@@ -60,6 +60,7 @@ object DiagScripts {
     /** 探测手机本机 Debian 里安装的程序版本号。 */
     val PROBE: String =
         """
+        PATH="${'$'}PATH:${'$'}HOME/.local/bin"
         echo "claude=${'$'}(claude --version 2>/dev/null | head -n 1)"
         echo "agy=${'$'}(agy --version 2>/dev/null | head -n 1)"
         echo "codex=${'$'}(codex --version 2>/dev/null | head -n 1)"

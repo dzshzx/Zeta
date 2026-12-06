@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -123,4 +124,40 @@ func ReplaceEnvHome(env []string, home string) []string {
 		}
 	}
 	return append(out, "HOME="+home)
+}
+
+// appendLocalBinPath 返回在 PATH 末尾幂等补齐 <home>/.local/bin 的环境变量切片。
+func appendLocalBinPath(env []string, home string) []string {
+	localBin := filepath.Join(home, ".local", "bin")
+	out := make([]string, 0, len(env)+1)
+	hasPath := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			hasPath = true
+			val := kv[len("PATH="):]
+			if !pathContains(val, localBin) {
+				if val == "" {
+					val = localBin
+				} else {
+					val += string(os.PathListSeparator) + localBin
+				}
+			}
+			out = append(out, "PATH="+val)
+			continue
+		}
+		out = append(out, kv)
+	}
+	if !hasPath {
+		out = append(out, "PATH="+localBin)
+	}
+	return out
+}
+
+func pathContains(pathVal, dir string) bool {
+	for _, item := range filepath.SplitList(pathVal) {
+		if item == dir {
+			return true
+		}
+	}
+	return false
 }

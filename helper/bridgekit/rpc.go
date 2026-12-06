@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -92,13 +94,23 @@ type Client struct {
 
 // StartClient 在独立进程组（Setpgid）中启动子进程并创建对应的 JSON-RPC 客户端。
 func StartClient(cfg StartConfig) (*Client, error) {
-	cmd := exec.Command(cfg.Bin, cfg.Args...)
+	bin := cfg.Bin
+	if cfg.Home != "" && !strings.ContainsRune(bin, os.PathSeparator) {
+		if _, err := exec.LookPath(bin); err != nil {
+			cand := filepath.Join(cfg.Home, ".local", "bin", bin)
+			if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+				bin = cand
+			}
+		}
+	}
+	cmd := exec.Command(bin, cfg.Args...)
 	if cfg.Cwd != "" {
 		cmd.Dir = cfg.Cwd
 	}
 	env := append(os.Environ(), cfg.Env...)
 	if cfg.Home != "" {
 		env = ReplaceEnvHome(env, cfg.Home)
+		env = appendLocalBinPath(env, cfg.Home)
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}

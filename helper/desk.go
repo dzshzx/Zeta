@@ -244,7 +244,7 @@ func runResume(w io.Writer, id, cwd, settings string) {
 }
 
 // resumeScript 是 runResume 交给交互 shell 的命令（bash、zsh 都认）：$1 是会话号，$2 是中转的设置（空是不带）。
-const resumeScript = `if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then claude --resume "$1" --settings "$2"; else claude --resume "$1"; fi`
+const resumeScript = `export PATH="$PATH:$HOME/.local/bin"; if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then claude --resume "$1" --settings "$2"; else claude --resume "$1"; fi`
 
 // resumeArgs 是 runResume 交给 shell 的参数。
 func resumeArgs(id, settings string) []string {

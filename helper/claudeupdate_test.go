@@ -58,6 +58,14 @@ func TestSystemClaude(t *testing.T) {
 	if r := result(c, "system.claude_update", ""); r["ok"] != true || r["before"] != r["version"] {
 		t.Errorf("已是最新：%v", r)
 	}
+	// 更新退出 0 但把可执行文件删掉了，不能误报 ok=true。
+	broken := "#!/bin/bash\ncase $1 in\n--version) echo \"2.1.331 (Claude Code)\" ;;\nupdate) rm -f \"$0\" ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(e.home, ".local/bin/claude"), []byte(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := result(c, "system.claude_update", ""); r["ok"] != false || r["before"] != "2.1.331" || r["version"] != nil {
+		t.Errorf("更新后丢失可执行文件不应报成功：%v", r)
+	}
 }
 
 func TestSystemCLIInstall(t *testing.T) {
@@ -172,7 +180,6 @@ echo "Installed codex 0.173.0"
 	if r := result(c, "system.cli_update", `"harness":"codex"`); r["ok"] != true || r["before"] != "0.173.0" || r["version"] != "0.174.0" {
 		t.Fatalf("system.cli_update(codex) = %v", r)
 	}
-	_ = e
 }
 
 func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {

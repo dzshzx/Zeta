@@ -329,11 +329,12 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         val wanted = cli.steps()
         for ((step, doneAlready, cmd) in plans) {
             if (step !in wanted) continue
-            if (doneAlready) markDone(step)
-            else {
-                runDebian(step, config, cmd)?.let {
-                    return it
-                }
+            if (doneAlready) {
+                markDone(step)
+                continue
+            }
+            runDebian(step, config, cmd)?.let {
+                return it
             }
         }
         return null
@@ -430,14 +431,15 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
     fun health(config: LinuxEnvConfig): EnvHealth? {
         val script =
             """
+            PATH="${'$'}PATH:${'$'}HOME/.local/bin"
             for c in bash git rg fd curl jq sudo; do command -v ${'$'}c >/dev/null 2>&1 || echo "missing=${'$'}c"; done
-            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/agy" ] || command -v codex >/dev/null 2>&1 || echo "missing=claude / agy / codex"
+            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || command -v codex >/dev/null 2>&1 || echo "missing=claude / agy / codex"
             [ -d "${'$'}1" ] && [ -w "${'$'}1" ] && echo workspace=1
             { getent hosts api.anthropic.com >/dev/null 2>&1 || getent hosts antigravity.google >/dev/null 2>&1 || getent hosts api.openai.com >/dev/null 2>&1; } && echo network=1
             echo "free=${'$'}(df -k / | awk 'NR==2 {print ${'$'}4}')"
             echo "debian=${'$'}(cat /etc/debian_version 2>/dev/null)"
             echo "claude=${'$'}(claude --version 2>/dev/null | head -n 1)"
-            echo "agy=${'$'}({ agy --version 2>/dev/null || "${'$'}HOME/.local/bin/agy" --version 2>/dev/null; } | head -n 1)"
+            echo "agy=${'$'}(agy --version 2>/dev/null | head -n 1)"
             echo "codex=${'$'}(codex --version 2>/dev/null | head -n 1)"
             echo "uv=${'$'}(uv --version 2>/dev/null | head -n 1)"
             echo "node=${'$'}(node --version 2>/dev/null | head -n 1)"

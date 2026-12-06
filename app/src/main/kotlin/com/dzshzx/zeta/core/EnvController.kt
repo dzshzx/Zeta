@@ -277,7 +277,12 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         claudeAccountOf(
             request = { requestAccountState(Harnesses.CLAUDE) },
             authStatus = {
-                LinuxEnv.run(config, "exec claude auth status", timeoutMs = 60_000).stdout
+                LinuxEnv.run(
+                        config,
+                        "PATH=\"\$PATH:\$HOME/.local/bin\"; exec claude auth status",
+                        timeoutMs = 60_000,
+                    )
+                    .stdout
             },
         )
 

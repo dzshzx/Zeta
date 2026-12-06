@@ -35,7 +35,7 @@ else
   echo "curl or wget is required" >&2
   exit 1
 fi
-CODEX_NON_INTERACTIVE=1 bash "$2"`
+bash "$2"`
 )
 
 var (
@@ -48,6 +48,7 @@ type cliTool struct {
 	script          string
 	argv0           string
 	installURL      string
+	installEnv      []string
 	busyErr         func() error
 	installNoBinMsg locales.Msg
 	parseVersion    func(string) string
@@ -55,17 +56,13 @@ type cliTool struct {
 	enrichStatus    func(home string, reply obj)
 }
 
-func (t *cliTool) run(e *env, timeout time.Duration, args ...string) (string, int, error) {
-	return t.runScript(e, timeout, t.script, func() error { return locales.Err("errClaudeUpdateTimeout") }, args...)
-}
-
-func (t *cliTool) runScript(e *env, timeout time.Duration, script string, timeoutErr func() error, args ...string) (string, int, error) {
+func (t *cliTool) runScript(e *env, timeout time.Duration, script string, extraEnv []string, timeoutErr func() error, args ...string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, t.argv0}, args...)...)
 	home := e.tilde()
 	cmd.Dir = home
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(append(os.Environ(), "HOME="+home), extraEnv...)
 	// 单独进程组，超时时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -93,7 +90,7 @@ func (t *cliTool) runScript(e *env, timeout time.Duration, script string, timeou
 }
 
 func (t *cliTool) version(e *env) string {
-	out, code, err := t.run(e, claudeVersionTimeout, "--version")
+	out, code, err := t.runScript(e, claudeVersionTimeout, t.script, nil, func() error { return context.DeadlineExceeded }, "--version")
 	if err != nil || code != 0 || out == "" {
 		return ""
 	}
@@ -113,13 +110,13 @@ func tailLines(out string, limit int) string {
 	return strings.Join(lines[max(0, len(lines)-limit):], "\n")
 }
 
-func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
+func (t *cliTool) runAction(e *env, lang string, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
 	if !t.mu.TryLock() {
 		return nil, t.busyErr()
 	}
 	defer t.mu.Unlock()
 	before := t.version(e)
-	out, code, err := t.runScript(e, claudeUpdateTimeout, script, timeoutErr, args...)
+	out, code, err := t.runScript(e, claudeUpdateTimeout, script, extraEnv, timeoutErr, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,8 +141,8 @@ func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script
 	return reply, nil
 }
 
-func (t *cliTool) update(e *env) (any, error) {
-	return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.script, false, "update")
+func (t *cliTool) update(e *env, lang string) (any, error) {
+	return t.runAction(e, lang, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.script, true, "update")
 }
 
 func (t *cliTool) install(e *env, lang string) (any, error) {
@@ -156,7 +153,7 @@ func (t *cliTool) install(e *env, lang string) (any, error) {
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
-	return t.runAction(e, lang, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.installURL, tmpPath)
+	return t.runAction(e, lang, t.installEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.installURL, tmpPath)
 }
 
 // versionReply 是 system.cli 的结果：version 没装时为 null。
@@ -230,7 +227,7 @@ func systemCLIMethod(e *env, p oneShotParams) (any, error) {
 }
 
 func systemCLIUpdateMethod(e *env, p oneShotParams) (any, error) {
-	return harnessFor(p.Harness).cli().update(e)
+	return harnessFor(p.Harness).cli().update(e, p.lang)
 }
 
 func systemCLIInstallMethod(e *env, p oneShotParams) (any, error) {

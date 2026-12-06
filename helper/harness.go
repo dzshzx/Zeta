@@ -850,6 +850,7 @@ var codexCLI = cliTool{
 	script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
 	argv0:           "zeta-codex",
 	installURL:      "https://chatgpt.com/codex/install.sh",
+	installEnv:      []string{"CODEX_NON_INTERACTIVE=1"},
 	busyErr:         func() error { return locales.Err("errCodexUpdating") },
 	installNoBinMsg: locales.M("errCodexInstallVerify"),
 	parseVersion:    parseAgyVersion,
