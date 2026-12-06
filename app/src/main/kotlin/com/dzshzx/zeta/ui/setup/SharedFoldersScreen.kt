@@ -242,7 +242,6 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                 show = picker != null,
                 onDismissRequest = { picker = null },
                 title = Strings.setupSharedAdd(),
-                scrollable = false,
                 bottomBar = {
                     ButtonBar(
                         ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),

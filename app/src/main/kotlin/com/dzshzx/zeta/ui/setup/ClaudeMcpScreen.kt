@@ -389,6 +389,7 @@ private fun AddServerDialog(
         show = visible,
         onDismissRequest = { if (!working) onDismiss() },
         title = Strings.setupMcpAdd(),
+        allowDismiss = !working,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(

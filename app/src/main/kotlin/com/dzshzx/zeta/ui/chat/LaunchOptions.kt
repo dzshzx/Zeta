@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -130,33 +129,28 @@ internal fun LaunchDialog(
             )
         },
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DialogTextField(
-                value = agent,
-                onValueChange = { agent = it },
-                title = Strings.composerLaunchAgent(),
-                hint = Strings.composerLaunchAgentPlaceholder(),
-            )
-            if (availableAgents.isNotEmpty()) {
-                AgentCandidateChips(
-                    agents = availableAgents,
-                    selected = agent.trim(),
-                    onSelect = { agent = it },
-                )
-            }
-            DialogTextField(
-                value = dirsRaw,
-                onValueChange = { dirsRaw = it },
-                title = Strings.composerLaunchDirs(),
-                hint = "/path/one\n/path/two",
-                singleLine = false,
-                minLines = 2,
-                maxLines = 6,
+        DialogTextField(
+            value = agent,
+            onValueChange = { agent = it },
+            title = Strings.composerLaunchAgent(),
+            hint = Strings.composerLaunchAgentPlaceholder(),
+        )
+        if (availableAgents.isNotEmpty()) {
+            AgentCandidateChips(
+                agents = availableAgents,
+                selected = agent.trim(),
+                onSelect = { agent = it },
             )
         }
+        DialogTextField(
+            value = dirsRaw,
+            onValueChange = { dirsRaw = it },
+            title = Strings.composerLaunchDirs(),
+            hint = "/path/one\n/path/two",
+            singleLine = false,
+            minLines = 2,
+            maxLines = 6,
+        )
         if (sandboxable) {
             GlassSectionCard {
                 DialogOptionRow(

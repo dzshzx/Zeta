@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -74,19 +75,41 @@ fun PageBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdrop = LocalPageBackdrop.current
-    val resolvedEndAction: (@Composable () -> Unit)? =
-        when {
-            endAction != null -> endAction
-            showCloseButton -> {
-                {
-                    IconActionButton(
-                        icon = MiuixSymbolIcons.Close1,
-                        contentDescription = Strings.commonClose(),
-                        onClick = onDismissRequest,
-                    )
+    val resolvedStartAction =
+        remember(startAction) {
+            startAction?.let<@Composable () -> Unit, @Composable () -> Unit> { action ->
+                { InGlassTopBar(action) }
+            }
+        }
+    val resolvedEndAction =
+        remember(endAction, showCloseButton, onDismissRequest) {
+            when {
+                endAction != null -> {
+                    @Composable { InGlassTopBar(endAction) }
+                }
+                showCloseButton -> {
+                    @Composable {
+                        InGlassTopBar {
+                            IconActionButton(
+                                icon = MiuixSymbolIcons.Close1,
+                                contentDescription = Strings.commonClose(),
+                                onClick = onDismissRequest,
+                            )
+                        }
+                    }
+                }
+                else -> null
+            }
+        }
+    val resolvedHeaderBottom =
+        remember(headerBottomContent) {
+            @Composable {
+                if (headerBottomContent != null) {
+                    CompositionLocalProvider(LocalBottomBarBackdrop provides null) {
+                        OnGlassPanel(headerBottomContent)
+                    }
                 }
             }
-            else -> null
         }
     GlassBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -97,11 +120,9 @@ fun PageBottomSheet(
         enableNestedScroll = enableNestedScroll,
         progressiveBlur = backdrop != null,
         title = title,
-        startAction = startAction?.let { action -> { InGlassTopBar(action) } },
-        endAction = resolvedEndAction?.let { action -> { InGlassTopBar(action) } },
-        headerBottomContent = {
-            if (headerBottomContent != null) OnGlassPanel(headerBottomContent)
-        },
+        startAction = resolvedStartAction,
+        endAction = resolvedEndAction,
+        headerBottomContent = resolvedHeaderBottom,
         cornerRadius = cornerRadius,
         outsideMargin = outsideMargin,
         insideMargin = insideMargin,
@@ -109,20 +130,26 @@ fun PageBottomSheet(
         stroke = ClearGlass.stroke(),
         onDismissFinished = onDismissFinished,
     ) { padding ->
-        OnGlassPanel {
-            SheetBody(
-                padding = padding,
-                scrollable = scrollable,
-                bottomBar = bottomBar,
-                content = content,
-            )
+        CompositionLocalProvider(LocalBottomBarBackdrop provides null) {
+            OnGlassPanel {
+                SheetBody(
+                    padding = padding,
+                    scrollable = scrollable,
+                    bottomBar = bottomBar,
+                    content = content,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun InGlassTopBar(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalInGlassTopBar provides true, content = content)
+    CompositionLocalProvider(
+        LocalInGlassTopBar provides true,
+        LocalBottomBarBackdrop provides null,
+        content = content,
+    )
 }
 
 @Composable
@@ -132,8 +159,9 @@ private fun SheetBody(
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val bottomInsets =
-        WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)
+    val ime = WindowInsets.ime
+    val nav = WindowInsets.navigationBars
+    val bottomInsets = remember(ime, nav) { ime.union(nav).only(WindowInsetsSides.Bottom) }
     val scrollModifier =
         if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
     if (bottomBar == null) {

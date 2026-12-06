@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -54,7 +52,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         if (show) scope.launch { state.refresh() } else state.closeLogin()
     }
     val login = state.login
-    var draft by remember(login?.name, login?.authUrl) { mutableStateOf("") }
+    val draftState = remember(login?.name, login?.authUrl) { mutableStateOf("") }
     PageBottomSheet(
         show = show,
         onDismissRequest = onDismissRequest,
@@ -80,9 +78,9 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
                 {
                     McpLoginBottomBar(
                         view = view,
-                        draft = draft,
+                        draftState = draftState,
                         onOpen = { openUrl(uris, view.authUrl) },
-                        onSubmit = { scope.launch { state.submitCallback(draft) } },
+                        onSubmit = { scope.launch { state.submitCallback(draftState.value) } },
                         onRefresh = { scope.launch { state.finishLogin() } },
                     )
                 }
@@ -91,8 +89,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         if (login != null)
             McpLoginBody(
                 view = login,
-                draft = draft,
-                onDraftChange = { draft = it },
+                draftState = draftState,
                 onOpen = { openUrl(uris, login.authUrl) },
             )
         else
@@ -233,7 +230,7 @@ private fun statusTone(status: McpServerStatus): StatusTone =
 @Composable
 private fun McpLoginBottomBar(
     view: McpLoginView,
-    draft: String,
+    draftState: androidx.compose.runtime.State<String>,
     onOpen: () -> Unit,
     onSubmit: () -> Unit,
     onRefresh: () -> Unit,
@@ -242,7 +239,7 @@ private fun McpLoginBottomBar(
         ButtonBar(
             ButtonBarAction(
                 Strings.chatMcpLoginSubmit(),
-                enabled = draft.isNotBlank(),
+                enabled = draftState.value.isNotBlank(),
                 role = ButtonRole.Primary,
                 busy = view.submitting,
                 onClick = onSubmit,
@@ -263,16 +260,15 @@ private fun McpLoginBottomBar(
 @Composable
 private fun McpLoginBody(
     view: McpLoginView,
-    draft: String,
-    onDraftChange: (String) -> Unit,
+    draftState: androidx.compose.runtime.MutableState<String>,
     onOpen: () -> Unit,
 ) {
-    GlassSectionCard {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (view.callbackExpected) CallbackLogin(view, draft, onDraftChange, onOpen)
+    GlassSectionCard(
+        insideMargin =
+            androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (view.callbackExpected) CallbackLogin(view, draftState, onOpen)
             else {
                 Text(
                     Strings.chatMcpLoginNoCallback(),
@@ -288,8 +284,7 @@ private fun McpLoginBody(
 @Composable
 private fun CallbackLogin(
     view: McpLoginView,
-    draft: String,
-    onDraftChange: (String) -> Unit,
+    draftState: androidx.compose.runtime.MutableState<String>,
     onOpen: () -> Unit,
 ) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
@@ -307,9 +302,9 @@ private fun CallbackLogin(
         },
     )
     DialogTextField(
-        value = draft,
+        value = draftState.value,
         // 一整段网址：显示时可以折行，回车不换行
-        onValueChange = { onDraftChange(it.replace("\n", "")) },
+        onValueChange = { draftState.value = it.replace("\n", "") },
         hint = Strings.chatMcpLoginPaste(),
         enabled = !view.submitting,
         singleLine = false,
