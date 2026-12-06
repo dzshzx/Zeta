@@ -10,7 +10,7 @@ import (
 // 子代理的消息带 parent_tool_use_id「forked-command-<命令名>」（ForkedCommandParent），结局是 task_notification，
 // 结果写进记录时是 local_command。聊天里于是没有那一步，点不进子代理查看页。核心照模型调的、在子代理里跑的技能那样补一个
 // Skill 调用和带子代理 id 的结果，往下走同一条路（MarkSubagent、结果里的 agentId）。
-// 实时的在 helper/conv 的 observeTask，读历史的在 helper 的 historyReader；两边补的事件都出自 ForkedCommandEvents。
+// 实时的在 helper/conv 的 observeTask，读历史的在 helper 的 historyReader；两边补的事件都出自 ForkedCommandCall 与 ForkedCommandResult。
 
 // forkedCommandPrefix 是补出来的调用的 id 的开头，后面接子代理 id：同一个会话里同一个命令跑几次也不重。
 // 这个 id 用于定位子代理记录，不和 Claude Code 自己挂子代理消息用的 forked-command-<命令名> 同一个开头。
@@ -32,40 +32,35 @@ func ForkedCommandName(text string) (name string, ok bool) {
 	return name, ok && name != ""
 }
 
-// ForkedCommandEvents 是子代理 agent（命令 name）补出来的调用和结果，形状同输出流与读历史的 assistant、user 事件：
-// 读历史直接输出它们，实时的经 ForkedCommandCall、ForkedCommandResult 解成消息。
-func ForkedCommandEvents(agent, name string, failed bool) (call, result map[string]any) {
-	id := ForkedCommandID(agent)
-	call = map[string]any{"type": "assistant", "message": map[string]any{"id": id, "content": []any{
-		map[string]any{"type": "tool_use", "id": id, "name": "Skill", "input": map[string]any{"skill": name}}}}}
-	result = map[string]any{"type": "user", "message": map[string]any{"content": []any{
-		map[string]any{"type": "tool_result", "tool_use_id": id, "content": "", "is_error": failed}}},
-		"tool_use_result": map[string]any{"agentId": agent}}
-	return call, result
-}
-
-// forkedEvent 是 ForkedCommandEvents 的一行解出来要用的部分。
-type forkedEvent struct {
-	Message       Message        `json:"message"`
-	ToolUseResult *ToolUseResult `json:"tool_use_result"`
-}
-
-func decodeForked(event map[string]any) forkedEvent {
-	var e forkedEvent
-	data, _ := json.Marshal(event)
-	_ = json.Unmarshal(data, &e)
-	return e
-}
-
-// ForkedCommandCall 是补出来的调用（交给 ApplyAssistant）。
+// ForkedCommandCall 是补出来的调用（交给 ApplyAssistant 或写进历史事件）。
 func ForkedCommandCall(agent, name string) Message {
-	call, _ := ForkedCommandEvents(agent, name, false)
-	return decodeForked(call).Message
+	id := ForkedCommandID(agent)
+	input, _ := json.Marshal(struct {
+		Skill string `json:"skill"`
+	}{Skill: name})
+	return Message{
+		ID: id,
+		Content: Content{
+			Blocks: []Block{{
+				Type:  "tool_use",
+				ID:    id,
+				Name:  "Skill",
+				Input: input,
+			}},
+		},
+	}
 }
 
-// ForkedCommandResult 是补出来的结果和它带的子代理 id（交给 ApplyUser）。
+// ForkedCommandResult 是补出来的结果和它带的子代理 id（交给 ApplyUser 或写进历史事件）。
 func ForkedCommandResult(agent string, failed bool) (Message, UserOptions) {
-	_, result := ForkedCommandEvents(agent, "", failed)
-	e := decodeForked(result)
-	return e.Message, UserOptions{Result: e.ToolUseResult}
+	id := ForkedCommandID(agent)
+	return Message{
+		Content: Content{
+			Blocks: []Block{{
+				Type:      "tool_result",
+				ToolUseID: id,
+				IsError:   failed,
+			}},
+		},
+	}, UserOptions{Result: &ToolUseResult{AgentID: agent}}
 }

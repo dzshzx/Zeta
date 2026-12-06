@@ -131,9 +131,9 @@ func TestCleaningLeavesAHostedAgySessionAlone(t *testing.T) {
 	e := testEnv(t)
 	agyHosted(t, e, "zeta-dev", handoffID)
 	writeFile(t, filepath.Join(e.agy, "brain", handoffID, "task.md"), "x")
-	u := storageAgySessions(e, nil)
-	if len(u.Sessions) != 1 || !u.Sessions[0].Live {
-		t.Fatalf("agy sessions %+v", u.Sessions)
+	u, err := storageSessions(e, agyStorageProjectDir, nil)
+	if err != nil || len(u.Sessions) != 1 || !u.Sessions[0].Live {
+		t.Fatalf("agy sessions %+v err=%v", u.Sessions, err)
 	}
 	if err := os.RemoveAll(filepath.Join(e.agy, "brain")); err != nil {
 		t.Fatal(err)

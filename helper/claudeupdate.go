@@ -14,13 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 这台主机上的 Claude Code 与 Antigravity CLI：查版本（system.claude / system.agy）、
-// 更新（system.claude_update / system.agy_update）和安装（system.claude_install / system.agy_install），
-// 设置页每台主机一组（docs/core.md「主机」）。
+// 这台主机上各工具 CLI 的版本查询（system.cli）、更新（system.cli_update）和安装（system.cli_install），
+// 按 harness 经 harness.cli() 接缝分发（docs/core.md「主机」）。
 // 和对话起的是同一个 CLI：登录 shell 的环境，PATH 末尾补 ~/.local/bin（同 helper/host 的 Start）。
 
 const (
@@ -48,7 +46,10 @@ fi
 npm install -g @openai/codex@latest`
 )
 
-var claudeUpdateTimeout = 5 * time.Minute
+var (
+	claudeUpdateTimeout = 5 * time.Minute
+	agySemverRe         = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?`)
+)
 
 type cliTool struct {
 	mu              sync.Mutex
@@ -61,40 +62,8 @@ type cliTool struct {
 	installNoBinMsg locales.Msg
 	parseVersion    func(string) string
 	onSuccess       func(home string)
+	enrichStatus    func(home string, reply obj)
 }
-
-var (
-	agySemverRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?`)
-	claudeCLI   = cliTool{
-		script:          `PATH="$PATH:$HOME/.local/bin"; exec claude "$@"`,
-		argv0:           "zeta-claude",
-		installURL:      "https://claude.ai/install.sh",
-		busyErr:         func() error { return locales.Err("errClaudeUpdating") },
-		installNoBinMsg: locales.M("errClaudeInstallVerify"),
-		parseVersion: func(out string) string {
-			version, _, _ := strings.Cut(out, " ")
-			return version
-		},
-	}
-	agyCLI = cliTool{
-		script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" "$@"`,
-		argv0:           "zeta-agy",
-		installURL:      "https://antigravity.google/cli/install.sh",
-		busyErr:         func() error { return locales.Err("errAgyUpdating") },
-		installNoBinMsg: locales.M("errAgyInstallVerify"),
-		parseVersion:    parseAgyVersion,
-		onSuccess:       agystore.InvalidateModelCatalog,
-	}
-	codexCLI = cliTool{
-		script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
-		argv0:           "zeta-codex",
-		updateScript:    codexNpmInstallScript,
-		installScript:   codexNpmInstallScript,
-		busyErr:         func() error { return locales.Err("errCodexUpdating") },
-		installNoBinMsg: locales.M("errCodexInstallVerify"),
-		parseVersion:    parseAgyVersion,
-	}
-)
 
 func (t *cliTool) run(e *env, timeout time.Duration, args ...string) (string, int, error) {
 	return t.runScript(e, timeout, t.script, func() error { return locales.Err("errClaudeUpdateTimeout") }, args...)
@@ -139,6 +108,14 @@ func (t *cliTool) version(e *env) string {
 		return ""
 	}
 	return t.parseVersion(out)
+}
+
+func (t *cliTool) status(e *env) obj {
+	reply := versionReply(t.version(e))
+	if t.enrichStatus != nil {
+		t.enrichStatus(e.tilde(), reply)
+	}
+	return reply
 }
 
 func tailLines(out string, limit int) string {
@@ -198,7 +175,7 @@ func (t *cliTool) install(e *env, lang string) (any, error) {
 	return t.runAction(e, lang, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.installURL, tmpPath)
 }
 
-// versionReply 是 system.claude / system.agy 的结果：version 没装时为 null。
+// versionReply 是 system.cli 的结果：version 没装时为 null。
 func versionReply(version string) obj {
 	if version == "" {
 		return obj{"version": nil}
@@ -264,34 +241,14 @@ func enrichClaudeStatus(home string, reply obj) {
 	}
 }
 
-func systemClaudeMethod(e *env, _ oneShotParams) (any, error) {
-	reply := versionReply(claudeCLI.version(e))
-	enrichClaudeStatus(e.tilde(), reply)
-	return reply, nil
+func systemCLIMethod(e *env, p oneShotParams) (any, error) {
+	return harnessFor(p.Harness).cli().status(e), nil
 }
 
-func systemClaudeUpdateMethod(e *env, _ oneShotParams) (any, error) { return claudeCLI.update(e) }
-
-func systemClaudeInstallMethod(e *env, p oneShotParams) (any, error) {
-	return claudeCLI.install(e, p.lang)
+func systemCLIUpdateMethod(e *env, p oneShotParams) (any, error) {
+	return harnessFor(p.Harness).cli().update(e)
 }
 
-func systemAgyMethod(e *env, _ oneShotParams) (any, error) {
-	return versionReply(agyCLI.version(e)), nil
-}
-
-func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) { return agyCLI.update(e) }
-
-func systemAgyInstallMethod(e *env, p oneShotParams) (any, error) {
-	return agyCLI.install(e, p.lang)
-}
-
-func systemCodexMethod(e *env, _ oneShotParams) (any, error) {
-	return versionReply(codexCLI.version(e)), nil
-}
-
-func systemCodexUpdateMethod(e *env, _ oneShotParams) (any, error) { return codexCLI.update(e) }
-
-func systemCodexInstallMethod(e *env, p oneShotParams) (any, error) {
-	return codexCLI.install(e, p.lang)
+func systemCLIInstallMethod(e *env, p oneShotParams) (any, error) {
+	return harnessFor(p.Harness).cli().install(e, p.lang)
 }

@@ -102,18 +102,29 @@ func TestSummarizeTimelineRenameDeleteAndSubagent(t *testing.T) {
 	if err != nil || len(tl.Events) != 4 || tl.Model != "gemini-4-pro" {
 		t.Fatalf("Timeline = %+v, err=%v", tl, err)
 	}
-	msg, _ := tl.Events[1]["message"].(map[string]any)
-	blocks, _ := msg["content"].([]any)
+	blocks := tl.Events[1].Message.Content.Blocks
 	if len(blocks) == 0 {
 		t.Fatalf("expected planner blocks: %+v", tl.Events[1])
 	}
-	firstBlock, _ := blocks[0].(map[string]any)
-	if firstBlock["type"] != "thinking" || firstBlock["fold"] != true {
+	firstBlock := blocks[0]
+	if firstBlock.Type != "thinking" || !firstBlock.Fold {
 		t.Fatalf("first planner block = %+v, want folded thinking", firstBlock)
 	}
-	usageMap, _ := msg["usage"].(map[string]any)
-	if usageMap["input_tokens"] != int64(2000) || usageMap["cache_read_input_tokens"] != int64(500) || usageMap["output_tokens"] != int64(120) {
-		t.Fatalf("step usage = %+v, want input=2000 cache_read=500 output=120", usageMap)
+	var parsed struct {
+		Message struct {
+			Usage struct {
+				InputTokens          int64 `json:"input_tokens"`
+				CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
+				OutputTokens         int64 `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(tl.Events[1].Raw, &parsed); err != nil {
+		t.Fatalf("unmarshal assistant raw: %v", err)
+	}
+	u := parsed.Message.Usage
+	if u.InputTokens != 2000 || u.CacheReadInputTokens != 500 || u.OutputTokens != 120 {
+		t.Fatalf("step usage = %+v, want input=2000 cache_read=500 output=120", u)
 	}
 	verifySubagentAndMutate(t, agyDir, parentID, childID, parentPath)
 }
@@ -148,7 +159,7 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath string) {
 	t.Helper()
 	sub, found := FindSubagent(agyDir, "call-sub-1", "", []string{parentID})
-	if !found || sub.AgentID != childID || sub.Meta["agentType"] != "research" {
+	if !found || sub.Meta.AgentID != childID || sub.Meta.AgentType != "research" {
 		t.Fatalf("FindSubagent = %+v, found=%v", sub, found)
 	}
 	if HistoryUsage(agyDir, parentPath).ByCall["call-sub-1"]["gemini-4-flash"][0] != 1000 {
@@ -178,7 +189,7 @@ func TestFindSubagentReadsContentField(t *testing.T) {
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:03Z","content":"ok"}`,
 	)
 	sub, found := FindSubagent(agyDir, "call-sub-content", "", []string{parentID})
-	if !found || sub.AgentID != childID || sub.Meta["description"] != "File Reader" {
+	if !found || sub.Meta.AgentID != childID || sub.Meta.Description != "File Reader" {
 		t.Fatalf("FindSubagent from content = %+v, found=%v", sub, found)
 	}
 	if got, _ := findByCall(agyDir, parentID, "File Reader", "research", "", nil); got != childID {
@@ -299,10 +310,8 @@ func TestReadTimelineIgnoresInternalOrchestratorWorkerModel(t *testing.T) {
 		t.Fatalf("tl.Model = %q, want gemini-pro-orchestrator-neon", tl.Model)
 	}
 	for _, ev := range tl.Events {
-		if msg, ok := ev["message"].(map[string]any); ok {
-			if m, _ := msg["model"].(string); strings.Contains(m, "worker-agy") {
-				t.Fatalf("assistant event leaked internal worker model: %q", m)
-			}
+		if ev.Message != nil && strings.Contains(ev.Message.Model, "worker-agy") {
+			t.Fatalf("assistant event leaked internal worker model: %q", ev.Message.Model)
 		}
 	}
 
@@ -359,9 +368,9 @@ func TestReadTimelineShowsSessionStartHookInPlace(t *testing.T) {
 	}
 	var got []string
 	for _, ev := range tl.Events {
-		kind, _ := ev["type"].(string)
-		if ev["subtype"] == "hook_context" {
-			kind = "hook:" + ev["hook_event"].(string) + ":" + ev["text"].(string)
+		kind := ev.Type
+		if ev.Subtype == "hook_context" {
+			kind = "hook:" + ev.HookEvent + ":" + ev.Text
 		}
 		got = append(got, kind)
 	}

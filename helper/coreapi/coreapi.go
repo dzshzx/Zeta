@@ -44,7 +44,7 @@ type harnessCaller struct {
 
 func (h harnessCaller) Call(ctx context.Context, method string, p map[string]any) (json.RawMessage, error) {
 	if h.harness != "" && h.harness != sessionproto.HarnessClaude &&
-		(strings.HasPrefix(method, "config.") || strings.HasPrefix(method, "accounts.") || strings.HasPrefix(method, "quota.")) {
+		(strings.HasPrefix(method, "config.") || strings.HasPrefix(method, "accounts.") || strings.HasPrefix(method, "quota.") || strings.HasPrefix(method, "system.cli")) {
 		cp := make(map[string]any, len(p)+1)
 		for k, v := range p {
 			cp[k] = v
@@ -55,7 +55,7 @@ func (h harnessCaller) Call(ctx context.Context, method string, p map[string]any
 	return h.c.Call(ctx, method, p)
 }
 
-// WithHarness 返回配置（config.*）、账号（accounts.*）和额度（quota.*）请求针对指定 harness（"claude" 或 "agy"）的 Client。
+// WithHarness 返回配置（config.*）、账号（accounts.*）、额度（quota.*）和 CLI 维护（system.cli*）请求针对指定 harness 的 Client。
 func (cl *Client) WithHarness(harness string) *Client {
 	h := sessionproto.NormalizeHarness(harness)
 	base := cl.Caller()

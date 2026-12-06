@@ -371,17 +371,17 @@ type searchHit struct {
 	snip string
 }
 
-// lineUUID 从一行 JSON 里快速取顶层 "uuid":"..." 的值（用于 rewindCut 对齐）；没有时返回 nil。
-func lineUUID(line []byte) any {
+// lineUUID 从一行 JSON 里快速取顶层 "uuid":"..." 的值（用于 rewindCut 对齐）；没有时返回空串。
+func lineUUID(line []byte) string {
 	const prefix = `"uuid":"`
 	i := bytes.Index(line, []byte(prefix))
 	if i < 0 {
-		return nil
+		return ""
 	}
 	rest := line[i+len(prefix):]
 	end := bytes.IndexByte(rest, '"')
 	if end <= 0 {
-		return nil
+		return ""
 	}
 	return string(rest[:end])
 }
@@ -393,15 +393,15 @@ func (s searcher) claudeFile(path string) (role, snip string, found bool) {
 	}
 	defer f.Close()
 	lr := newLineReader(f)
-	var owners []any
+	var owners []string
 	var hit *searchHit
 	n := 0
 	for line, ok := lr.next(); ok; line, ok = lr.next() {
 		if n++; n%searchCheckEvery == 0 && s.ctx.Err() != nil {
 			return "", "", false
 		}
-		if cut, leaf, ok := rewindCut(line); ok {
-			keep := cutAt(owners, cut, leaf)
+		if cut, leaf, hasLeaf, ok := rewindCut(line); ok {
+			keep := cutAt(owners, cut, leaf, hasLeaf)
 			owners = owners[:keep]
 			if hit != nil && hit.pos >= keep {
 				hit = nil

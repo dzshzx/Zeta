@@ -156,14 +156,14 @@ func TestHistoryRejectsStalePositions(t *testing.T) {
 }
 
 func TestPageStartPrefersNearestTurnThenSafeCut(t *testing.T) {
-	user := obj{"type": "user", "message": obj{"content": []any{obj{"type": "text", "text": "x"}}}}
-	call := func(id string) obj {
-		return obj{"type": "assistant", "message": obj{"content": []any{obj{"type": "tool_use", "id": id}}}}
+	user := conv.HistoryEvent{Type: "user", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "x"}}}}}
+	call := func(id string) conv.HistoryEvent {
+		return conv.HistoryEvent{Type: "assistant", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_use", ID: id}}}}}
 	}
-	result := func(id string) obj {
-		return obj{"type": "user", "message": obj{"content": []any{obj{"type": "tool_result", "tool_use_id": id}}}}
+	result := func(id string) conv.HistoryEvent {
+		return conv.HistoryEvent{Type: "user", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_result", ToolUseID: id}}}}}
 	}
-	var events []obj
+	var events []conv.HistoryEvent
 	for i := 0; i < 40; i++ {
 		events = append(events, call(fmt.Sprint(i)), result(fmt.Sprint(i)))
 	}
@@ -180,9 +180,9 @@ func TestPageStartPrefersNearestTurnThenSafeCut(t *testing.T) {
 		t.Errorf("less than half a page left: %d", got)
 	}
 	// 一个调用的结果隔得很远：中间都不能切，只好从目标位置切
-	far := []obj{call("far")}
+	far := []conv.HistoryEvent{call("far")}
 	for i := 0; i < 90; i++ {
-		far = append(far, obj{"type": "assistant", "message": obj{"content": []any{}}})
+		far = append(far, conv.HistoryEvent{Type: "assistant", Message: &transcript.Message{}})
 	}
 	far = append(far, result("far"))
 	if got := pageStart(pageStarts(far), 91, 40); got != 51 {

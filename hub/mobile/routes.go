@@ -376,6 +376,8 @@ var slowMethods = map[string]time.Duration{
 	"config.plugins.install":   cfg.SlowCallTimeout,
 	"config.plugins.uninstall": cfg.SlowCallTimeout,
 	"sessions.export":          2 * time.Minute,
+	"system.cli_update":        cfg.CLIActionTimeout,
+	"system.cli_install":       cfg.CLIActionTimeout,
 	"system.claude_update":     cfg.CLIActionTimeout,
 	"system.claude_install":    cfg.CLIActionTimeout,
 	"system.agy_update":        cfg.CLIActionTimeout,

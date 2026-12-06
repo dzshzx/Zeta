@@ -21,13 +21,8 @@ func TestToolIDPairingInTimeline(t *testing.T) {
 	if len(tl.Events) < 3 {
 		t.Fatalf("got %d events, want >= 3", len(tl.Events))
 	}
-	asstMsg := tl.Events[1]["message"].(map[string]any)
-	asstBlocks := asstMsg["content"].([]any)
-	useID := asstBlocks[0].(map[string]any)["id"]
-
-	resMsg := tl.Events[2]["message"].(map[string]any)
-	resBlocks := resMsg["content"].([]any)
-	resID := resBlocks[0].(map[string]any)["tool_use_id"]
+	useID := tl.Events[1].Message.Content.Blocks[0].ID
+	resID := tl.Events[2].Message.Content.Blocks[0].ToolUseID
 
 	if useID != "call-1" || resID != "call-1" {
 		t.Errorf("paired ids mismatch: use=%v res=%v", useID, resID)

@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -54,11 +55,6 @@ func (e *env) waitOwnHostGone(id string, wait time.Duration) {
 	}
 }
 
-const (
-	claudeResumeCmd = "claude --resume"
-	agyResumeCmd    = "agy --conversation"
-)
-
 // cmdSessionStart 是终端 CLI 的 SessionStart hook：终端里接着一个会话时，
 // 让 Zeta 那边占着它的进程退出（releaseSession）。Zeta 正忙时按对应 CLI 的 hook 契约输出提醒；
 // 出错也以 0 退出，不挡终端里的会话。
@@ -68,42 +64,30 @@ func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 		return nil
 	}
 	input, _ := parseObject(data)
-	target := sessionStartTarget(input)
-	if target.id == "" {
+	target, ok := sessionStartTarget(input)
+	if !ok {
 		return nil
 	}
 	if _, busy := e.releaseSession(target.id, 0); busy {
 		msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
 			"结束后重新运行 " + target.resumeCmd + "，Zeta 那边会自动退出。"
-		if target.isAgy {
-			o.out(obj{"injectSteps": []obj{{"systemMessage": obj{"systemMessage": msg}}}})
-		} else {
-			o.out(obj{"systemMessage": msg})
-		}
+		o.out(target.busyReply(msg))
 	}
 	return nil
 }
 
 type sessionStartInfo struct {
+	harness   string
 	id        string
 	resumeCmd string
-	isAgy     bool
+	busyReply func(msg string) obj
 }
 
-func sessionStartTarget(input obj) sessionStartInfo {
-	if sid := asString(input["session_id"]); sid != "" {
-		if !isSessionID(sid) || asString(input["source"]) != "resume" {
-			return sessionStartInfo{}
+func sessionStartTarget(input obj) (sessionStartInfo, bool) {
+	for _, d := range harnessdef.All {
+		if info, ok := harnessOf(d).sessionStart(input); ok {
+			return info, true
 		}
-		return sessionStartInfo{id: sid, resumeCmd: claudeResumeCmd}
 	}
-	cid := asString(input["conversationId"])
-	if cid == "" {
-		cid = asString(input["conversation_id"])
-	}
-	src := asString(input["source"])
-	if !isSessionID(cid) || (src != "" && src != "resume") {
-		return sessionStartInfo{}
-	}
-	return sessionStartInfo{id: cid, resumeCmd: agyResumeCmd, isAgy: true}
+	return sessionStartInfo{}, false
 }

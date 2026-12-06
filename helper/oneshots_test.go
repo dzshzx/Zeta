@@ -62,7 +62,8 @@ func TestStorageMethodsOverServe(t *testing.T) {
 	for _, k := range asList(report["kinds"]) {
 		keys = append(keys, asString(asObj(k)["key"]))
 	}
-	if len(keys) != len(storagePlans) || keys[0] != storagePlans[0].key || num(t, report["cleanupPeriodDays"]) != 7 {
+	plans := allStoragePlans()
+	if len(keys) != len(plans) || keys[0] != plans[0].key || num(t, report["cleanupPeriodDays"]) != 7 {
 		t.Fatalf("scan %v", report)
 	}
 	projects := asList(report["projects"])

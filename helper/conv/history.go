@@ -42,6 +42,7 @@ type HistoryEvent struct {
 	Text          string
 	UUID          string
 	Peer          string
+	Effort        string
 	Timestamp     int64
 	Message       *transcript.Message
 	ToolUseResult *transcript.ToolUseResult

@@ -12,8 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/occupancy"
 )
 
@@ -269,38 +268,50 @@ func removeCandidate(c candidate) (int64, bool) {
 	return max(0, c.size-measure(real, map[inode]bool{}).bytes), true
 }
 
-// storagePlans 是存储页的各类，顺序就是统计时输出的顺序。
-var storagePlans = []struct {
+// storagePlanDef 是一类存储占用统计/清理计划的登记项。
+type storagePlanDef struct {
 	key  string
 	plan func(*storageCtx) *plan
-}{
-	{"zeta-files", planZetaFiles},
-	{"zeta-hosts", planZetaHosts},
-	{"claude-residue", planResidue},
-	{"claude-debug", func(ctx *storageCtx) *plan {
-		return planNamed(ctx, "debug", regexp.MustCompile(`^(`+uuidText+`)\.txt$`), false, false)
-	}},
-	{"claude-snapshots", planSnapshots},
-	{"claude-paste", func(ctx *storageCtx) *plan {
-		return planNamed(ctx, "paste-cache", regexp.MustCompile(`^[0-9a-f]{16}\.txt$`), false, true)
-	}},
-	{"claude-image-cache", func(ctx *storageCtx) *plan {
-		return planNamed(ctx, "image-cache", regexp.MustCompile(`^(`+uuidText+`)$`), true, false)
-	}},
-	{"claude-telemetry", func(ctx *storageCtx) *plan {
-		return planNamed(ctx, "telemetry", regexp.MustCompile(`^1p_failed_events\.(`+uuidText+`)\.[0-9a-f-]+\.json$`), false, false)
-	}},
-	{"agy-logs", planAgyLogs},
-	{"agy-orphan", planAgyOrphan},
-	{"codex-logs", planCodexLogs},
-	{"apt", planApt},
-	{"npm", planNpm},
-	{"pip", planPip},
-	{"tmp", planTmp},
+}
+
+func claudeStoragePlans() []storagePlanDef {
+	return []storagePlanDef{
+		{"claude-residue", planResidue},
+		{"claude-debug", func(ctx *storageCtx) *plan {
+			return planNamed(ctx, "debug", regexp.MustCompile(`^(`+uuidText+`)\.txt$`), false, false)
+		}},
+		{"claude-snapshots", planSnapshots},
+		{"claude-paste", func(ctx *storageCtx) *plan {
+			return planNamed(ctx, "paste-cache", regexp.MustCompile(`^[0-9a-f]{16}\.txt$`), false, true)
+		}},
+		{"claude-image-cache", func(ctx *storageCtx) *plan {
+			return planNamed(ctx, "image-cache", regexp.MustCompile(`^(`+uuidText+`)$`), true, false)
+		}},
+		{"claude-telemetry", func(ctx *storageCtx) *plan {
+			return planNamed(ctx, "telemetry", regexp.MustCompile(`^1p_failed_events\.(`+uuidText+`)\.[0-9a-f-]+\.json$`), false, false)
+		}},
+	}
+}
+
+// allStoragePlans 按固定顺序汇总 Zeta 公共项、各工具（按 harnessdef.All 顺序）注册项与系统缓存项。
+func allStoragePlans() []storagePlanDef {
+	plans := []storagePlanDef{
+		{"zeta-files", planZetaFiles},
+		{"zeta-hosts", planZetaHosts},
+	}
+	for _, d := range harnessdef.All {
+		plans = append(plans, harnessOf(d).storagePlans()...)
+	}
+	return append(plans,
+		storagePlanDef{"apt", planApt},
+		storagePlanDef{"npm", planNpm},
+		storagePlanDef{"pip", planPip},
+		storagePlanDef{"tmp", planTmp},
+	)
 }
 
 func findPlan(key string) func(*storageCtx) *plan {
-	for _, p := range storagePlans {
+	for _, p := range allStoragePlans() {
 		if p.key == key {
 			return p.plan
 		}
@@ -311,7 +322,7 @@ func findPlan(key string) func(*storageCtx) *plan {
 // cleanable：能清的类别（apt 要 root 删，由应用以 root 执行 apt-get clean，这里只统计）。
 func cleanable(key string) bool { return key != "apt" && findPlan(key) != nil }
 
-// storageReport 是存储页的统计（核心的 storage.scan）：各类（顺序同 storagePlans）、~/.claude/projects 下的各项目，
+// storageReport 是存储页的统计（核心的 storage.scan）：各类（顺序同 allStoragePlans）、各工具的会话项目，
 // 和 settings.json 里的 cleanupPeriodDays（没设时为 null）。
 type storageReport struct {
 	Kinds             []storageKind    `json:"kinds"`
@@ -319,7 +330,7 @@ type storageReport struct {
 	CleanupPeriodDays *json.Number     `json:"cleanupPeriodDays"`
 }
 
-// storageProject 是 ~/.claude/projects 下的一个项目目录：占多少、几个文件、几个会话记录，和它对应的工作目录（看不出来时是空串）。
+// storageProject 是存储页的一个项目条目：占多少、几个文件、几个会话记录，和它对应的工作目录（或工具名）。
 type storageProject struct {
 	Dir      string `json:"dir"`
 	Bytes    int64  `json:"bytes"`
@@ -328,15 +339,28 @@ type storageProject struct {
 	Cwd      string `json:"cwd"`
 }
 
-// scanStorage 统计各类和各项目；keep 是客户端认为正在进行、要保护的会话。核心的 storage.scan 用它。
+// scanStorage 统计各类和各工具的项目；keep 是客户端认为正在进行、要保护的会话。核心的 storage.scan 用它。
 func scanStorage(e *env, keep []string) storageReport {
 	ctx := newStorageCtx(e, keep)
 	r := storageReport{Kinds: []storageKind{}, Projects: []storageProject{}, CleanupPeriodDays: cleanupPeriod(e)}
-	for _, p := range storagePlans {
+	for _, p := range allStoragePlans() {
 		r.Kinds = append(r.Kinds, safeReport(ctx, p.key, p.plan))
 	}
-	for _, project := range children(e.root) {
-		path := joinPath(e.root, project)
+	for _, d := range harnessdef.All {
+		r.Projects = append(r.Projects, harnessOf(d).storageProjects(ctx)...)
+	}
+	return r
+}
+
+const (
+	agyStorageProjectDir   = "__agy__"
+	codexStorageProjectDir = "__codex__"
+)
+
+func scanClaudeProjects(ctx *storageCtx) []storageProject {
+	var projects []storageProject
+	for _, project := range children(ctx.e.root) {
+		path := joinPath(ctx.e.root, project)
 		if !isRealDir(path) {
 			continue
 		}
@@ -347,66 +371,10 @@ func scanStorage(e *env, keep []string) storageReport {
 				sessions = append(sessions, n)
 			}
 		}
-		r.Projects = append(r.Projects, storageProject{Dir: project, Bytes: u.bytes, Files: u.files, Sessions: len(sessions),
+		projects = append(projects, storageProject{Dir: project, Bytes: u.bytes, Files: u.files, Sessions: len(sessions),
 			Cwd: projectCwd(path, sessions)})
 	}
-	if p, ok := scanAgyProject(e, ctx); ok {
-		r.Projects = append(r.Projects, p)
-	}
-	if p, ok := scanCodexProject(e, ctx); ok {
-		r.Projects = append(r.Projects, p)
-	}
-	return r
-}
-
-const (
-	agyStorageProjectDir   = "__agy__"
-	codexStorageProjectDir = "__codex__"
-)
-
-func scanAgyProject(e *env, ctx *storageCtx) (storageProject, bool) {
-	brainRoot := joinPath(e.agy, "brain")
-	convRoot := joinPath(e.agy, "conversations")
-	subagents := agystore.SubagentSessionIDs(e.agy)
-	var totalBytes, totalFiles int64
-	sessions := 0
-	for _, id := range children(brainRoot) {
-		if !agystore.IsSessionID(id) || subagents[id] {
-			continue
-		}
-		path := joinPath(brainRoot, id)
-		if !isRealDir(path) {
-			continue
-		}
-		sessions++
-		u := measure(path, ctx.seen)
-		totalBytes += u.bytes
-		totalFiles += u.files
-		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
-			if cu := measure(joinPath(convRoot, id+suffix), ctx.seen); cu.bytes > 0 || cu.files > 0 {
-				totalBytes += cu.bytes
-				totalFiles += cu.files
-			}
-		}
-	}
-	if sessions == 0 {
-		return storageProject{}, false
-	}
-	return storageProject{Dir: agyStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: sessions, Cwd: "Antigravity"}, true
-}
-
-func scanCodexProject(e *env, ctx *storageCtx) (storageProject, bool) {
-	files := codexstore.ListedTranscriptFiles(codexstore.Dir(e.home))
-	if len(files) == 0 {
-		return storageProject{}, false
-	}
-	var totalBytes, totalFiles int64
-	for _, f := range files {
-		u := measure(f, ctx.seen)
-		totalBytes += u.bytes
-		totalFiles += u.files
-	}
-	return storageProject{Dir: codexStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: len(files), Cwd: "Codex"}, true
+	return projects
 }
 
 // safeReport 统计一类；一类没统计成不影响别的。
@@ -472,19 +440,26 @@ type projectUsage struct {
 	Rest     int64          `json:"rest"`
 }
 
-// storageSessions 量 ~/.claude/projects 下的项目目录 project（或 __agy__ 下的 agy 会话）里每个会话的占用。
+// storageSessions 遍历各工具的 harness 接缝，量对应项目 project 里每个会话的占用。
 func storageSessions(e *env, project string, keep []string) (projectUsage, error) {
-	if project == agyStorageProjectDir {
-		return storageAgySessions(e, keep), nil
-	}
-	if project == codexStorageProjectDir {
-		return storageCodexSessions(e, keep), nil
-	}
-	dir, ok := safeChild(e.root, project, true)
-	if !ok {
-		return projectUsage{}, errors.New("no such project")
-	}
 	ctx := newStorageCtx(e, keep)
+	for _, d := range harnessdef.All {
+		u, ok, err := harnessOf(d).storageSessions(ctx, project)
+		if err != nil {
+			return projectUsage{}, err
+		}
+		if ok {
+			return u, nil
+		}
+	}
+	return projectUsage{}, errors.New("no such project")
+}
+
+func storageClaudeSessions(ctx *storageCtx, project string) (projectUsage, bool, error) {
+	dir, ok := safeChild(ctx.e.root, project, true)
+	if !ok {
+		return projectUsage{}, false, nil
+	}
 	names := children(dir)
 	sessions := map[string]bool{}
 	for _, n := range names {
@@ -498,9 +473,9 @@ func storageSessions(e *env, project string, keep []string) (projectUsage, error
 		stem := dropRunes(name, 6)
 		switch {
 		case sessions[stem] && strings.HasSuffix(name, ".jsonl"):
-			file := joinPath(joinPath(e.root, project), name)
+			file := joinPath(joinPath(ctx.e.root, project), name)
 			size := measure(path, ctx.seen).bytes
-			if _, ok := e.sessionDir(file); ok {
+			if _, ok := ctx.e.sessionDir(file); ok {
 				size += measure(joinPath(dir, stem), ctx.seen).bytes
 			}
 			u.Sessions = append(u.Sessions, sessionUsage{ID: stem, File: file, Bytes: size, Updated: millis(mtimeFollow(path)),
@@ -509,63 +484,7 @@ func storageSessions(e *env, project string, keep []string) (projectUsage, error
 			u.Rest += measure(path, ctx.seen).bytes
 		}
 	}
-	return u, nil
-}
-
-func storageAgySessions(e *env, keep []string) projectUsage {
-	ctx := newStorageCtx(e, keep) // ctx.keep 已含在跑的 agy 会话（newStorageCtx 经 occupancy 和托管目录的 host.sock 收进来的）
-	brainRoot := joinPath(e.agy, "brain")
-	convRoot := joinPath(e.agy, "conversations")
-	subagents := agystore.SubagentSessionIDs(e.agy)
-	u := projectUsage{Sessions: []sessionUsage{}}
-	for _, id := range children(brainRoot) {
-		if !agystore.IsSessionID(id) || subagents[id] {
-			continue
-		}
-		dir := joinPath(brainRoot, id)
-		if !isRealDir(dir) {
-			continue
-		}
-		m := measure(dir, ctx.seen)
-		size := m.bytes
-		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
-			size += measure(joinPath(convRoot, id+suffix), ctx.seen).bytes
-		}
-		file := agystore.TranscriptPath(e.agy, id)
-		updated := int64(m.newest * 1000)
-		if lexists(file) {
-			updated = millis(mtimeFollow(file))
-		}
-		u.Sessions = append(u.Sessions, sessionUsage{
-			ID:      id,
-			File:    file,
-			Bytes:   size,
-			Updated: updated,
-			Live:    ctx.keep[id],
-		})
-	}
-	return u
-}
-
-func storageCodexSessions(e *env, keep []string) projectUsage {
-	ctx := newStorageCtx(e, keep)
-	files := codexstore.ListedTranscriptFiles(codexstore.Dir(e.home))
-	u := projectUsage{Sessions: []sessionUsage{}}
-	for _, f := range files {
-		_, id, ok := codexstore.ParseTranscriptPath(f)
-		if !ok {
-			continue
-		}
-		m := measure(f, ctx.seen)
-		u.Sessions = append(u.Sessions, sessionUsage{
-			ID:      id,
-			File:    f,
-			Bytes:   m.bytes,
-			Updated: millis(mtimeFollow(f)),
-			Live:    ctx.keep[id],
-		})
-	}
-	return u
+	return u, true, nil
 }
 
 // cleaned 是清掉一类的结果（核心的 storage.clean）：腾出多少字节、删了几项、几项核对不过没删；Busy 不为 null 时那个工具

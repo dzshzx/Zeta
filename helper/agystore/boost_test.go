@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,11 +80,11 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 	if len(tl.Events) < 4 {
 		t.Fatalf("events len = %d, want >= 4", len(tl.Events))
 	}
-	rootUseID := tl.Events[1]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["id"].(string)
+	rootUseID := tl.Events[1].Message.Content.Blocks[0].ID
 	if rootUseID != "agy-"+rootID+"-1-0" {
 		t.Fatalf("root tool_use id = %q, want agy-%s-1-0", rootUseID, rootID)
 	}
-	rootResult := tl.Events[2]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["content"].(string)
+	rootResult := tl.Events[2].Message.Content.Blocks[0].Content.Text
 	if !strings.Contains(rootResult, coordID) {
 		t.Fatalf("GENERIC content lost in ReadTimeline: %q", rootResult)
 	}
@@ -97,10 +98,10 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 
 	// 3. FindSubagent 可从根会话依次下钻 L1 Coordinator 与 L2 Worker
 	coordSub, found := FindSubagent(agyDir, rootUseID, "", []string{rootID})
-	if !found || coordSub.AgentID != coordID || coordSub.Meta["description"] != "Zeta Boost Adapter" || coordSub.Meta["agentType"] != "DeepCoder" {
+	if !found || coordSub.Meta.AgentID != coordID || coordSub.Meta.Description != "Zeta Boost Adapter" || coordSub.Meta.AgentType != "DeepCoder" {
 		t.Fatalf("FindSubagent L1 = %+v, found=%v", coordSub, found)
 	}
-	if coordSub.Meta["finished"] == true {
+	if coordSub.Meta.Finished {
 		t.Fatalf("Coordinator 不应在 L0 运行中被标为 finished: %+v", coordSub.Meta)
 	}
 
@@ -110,17 +111,17 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 	}
 	coordEvents, _ := SubagentChunkEventsWithSeed(coordSub.Path, coordRaw, 0)
 	// 第一条可见事件应为从 SYSTEM [Message] 提取的 prompt:true，SYSTEM_SDK 已被忽略
-	if len(coordEvents) < 3 || coordEvents[0]["prompt"] != true {
+	if len(coordEvents) < 3 || !coordEvents[0].Prompt {
 		t.Fatalf("Coordinator events missing prompt: %+v", coordEvents)
 	}
-	l0CallID := coordEvents[1]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["id"].(string)
+	l0CallID := coordEvents[1].Message.Content.Blocks[0].ID
 	if l0CallID != "agy-"+coordID+"-2-0" {
 		t.Fatalf("L0 tool_use id = %q, want agy-%s-2-0", l0CallID, coordID)
 	}
 
 	// 从仅传入 rootID 的 sessions 中也能定位 L2 Worker！
 	l0Sub, found := FindSubagent(agyDir, l0CallID, "", []string{rootID})
-	if !found || l0Sub.AgentID != l0ID || l0Sub.Meta["description"] != "Layer 0 Coding Worker" || l0Sub.Meta["agentType"] != "DeepCoderWorkerL0" {
+	if !found || l0Sub.Meta.AgentID != l0ID || l0Sub.Meta.Description != "Layer 0 Coding Worker" || l0Sub.Meta.AgentType != "DeepCoderWorkerL0" {
 		t.Fatalf("FindSubagent L2 = %+v, found=%v", l0Sub, found)
 	}
 
@@ -129,14 +130,14 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	l0Events, _ := SubagentChunkEventsWithSeed(l0Sub.Path, l0Raw, 0)
-	if len(l0Events) != 3 || l0Events[0]["prompt"] != true {
+	if len(l0Events) != 3 || !l0Events[0].Prompt {
 		t.Fatalf("L0 events = %+v", l0Events)
 	}
-	promptTxt := l0Events[0]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	promptTxt := l0Events[0].Message.Content.Blocks[0].Text
 	if promptTxt != "**Task**: 修复 calc.go 的加一缺陷" {
 		t.Fatalf("L0 prompt = %q", promptTxt)
 	}
-	toolOut := l0Events[2]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["content"].(string)
+	toolOut := l0Events[2].Message.Content.Blocks[0].Content.Text
 	if !strings.Contains(toolOut, "ok calc 0.01s") {
 		t.Fatalf("L0 GENERIC content lost: %q", toolOut)
 	}
@@ -171,7 +172,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatalf("InspectSubagentProgress done = %+v, want Running=false", progDone)
 	}
 	coordDone, ok := FindSubagent(agyDir, rootUseID, "", []string{rootID})
-	if !ok || coordDone.Meta["finished"] != true {
+	if !ok || !coordDone.Meta.Finished {
 		t.Fatalf("Coordinator done meta = %+v, want finished=true", coordDone.Meta)
 	}
 }
@@ -192,7 +193,7 @@ func TestTruncatedGenericContentRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tl.Events[2]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["content"].(string)
+	got := tl.Events[2].Message.Content.Blocks[0].Content.Text
 	if got != "FULL_CONTENT_RECOVERED" {
 		t.Fatalf("recovered content = %q, want FULL_CONTENT_RECOVERED", got)
 	}
@@ -225,7 +226,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 	if !ok {
 		t.Fatal("FindSubagent failed")
 	}
-	if sub.Meta["finished"] == true {
+	if sub.Meta.Finished {
 		t.Fatalf("无 SQLite DB 时 L0 仍在运行，Coordinator 不应标为 finished: %+v", sub.Meta)
 	}
 
@@ -242,7 +243,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:51Z sender=`+l0ID+` priority=MESSAGE_PRIORITY_HIGH content=L0 report\n</SYSTEM_MESSAGE>"}`,
 	)
 	sub, ok = FindSubagent(agyDir, rootUse, "", []string{rootID})
-	if !ok || sub.Meta["finished"] == true {
+	if !ok || sub.Meta.Finished {
 		t.Fatalf("Coordinator 收到 L0 汇报尚未回复时不应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
 
@@ -256,7 +257,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		`{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","content":"All done."}`,
 	)
 	sub, ok = FindSubagent(agyDir, rootUse, "", []string{rootID})
-	if !ok || sub.Meta["finished"] != true {
+	if !ok || !sub.Meta.Finished {
 		t.Fatalf("Coordinator 最终完成后应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
 }
@@ -307,7 +308,7 @@ func TestBoostRunningWhenDBReportsIdle(t *testing.T) {
 		t.Fatalf("Progress 应优先汇报活跃 L1 节点: %+v", prog)
 	}
 	sub, ok := FindSubagent(agyDir, "agy-"+rootID+"-1-0", "", []string{rootID})
-	if !ok || sub.Meta["finished"] == true {
+	if !ok || sub.Meta.Finished {
 		t.Fatalf("L1 运行中时 Coordinator 不应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
 }
@@ -371,15 +372,18 @@ func TestSubagentFullTranscriptRecoveryAndL1Prompt(t *testing.T) {
 	if len(events) != 3 {
 		t.Fatalf("events len = %d, want 3: %+v", len(events), events)
 	}
-	promptTxt := events[0]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	promptTxt := events[0].Message.Content.Blocks[0].Text
 	if !strings.Contains(promptTxt, "Fix Zeta") || !strings.Contains(promptTxt, "<prior_attempt>") || !strings.Contains(promptTxt, "Prior summary") {
 		t.Fatalf("L1 prompt 应从 transcript_full 恢复并保留 prior_attempt: %q", promptTxt)
 	}
-	toolIn := events[1]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["input"].(map[string]any)
+	var toolIn map[string]any
+	if err := json.Unmarshal(events[1].Message.Content.Blocks[0].Input, &toolIn); err != nil {
+		t.Fatalf("unmarshal input: %v", err)
+	}
 	if toolIn["Message"] != "Full recovered report\nLine 2" {
 		t.Fatalf("send_message.Message 未从 transcript_full 还原: %#v", toolIn["Message"])
 	}
-	toolOut := events[2]["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["content"].(string)
+	toolOut := events[2].Message.Content.Blocks[0].Content.Text
 	if toolOut != "Full tool output recovered" {
 		t.Fatalf("GENERIC.content 未从 transcript_full 还原: %q", toolOut)
 	}

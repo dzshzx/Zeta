@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // Summary 是 Codex 会话的概要信息，对应 Zeta 会话列表的一项。
@@ -26,12 +29,16 @@ type Summary struct {
 	Model   string
 }
 
-// Timeline 是解析 rollout 文件后得到的统一事件流（格式与 helper/history.go 一致）。
+// Timeline 是解析 rollout 文件后得到的强类型事件流（直接输出 conv.HistoryEvent）。
 type Timeline struct {
-	Events []map[string]any
-	Owners []any
-	Model  string
-	Effort string
+	Events        []conv.HistoryEvent
+	Owners        []string
+	Model         string
+	Effort        string
+	codexDir      string
+	sessionID     string
+	mainTokens    [3]int64
+	subagentCalls []subagentCallRecord
 }
 
 type rolloutLine struct {
@@ -42,10 +49,13 @@ type rolloutLine struct {
 }
 
 type sessionMetaPayload struct {
-	ID        string `json:"id"`
-	SessionID string `json:"session_id"`
-	Cwd       string `json:"cwd"`
-	Timestamp string `json:"timestamp"`
+	ID            string          `json:"id"`
+	SessionID     string          `json:"session_id"`
+	Cwd           string          `json:"cwd"`
+	Timestamp     string          `json:"timestamp"`
+	AgentNickname string          `json:"agent_nickname"`
+	AgentRole     string          `json:"agent_role"`
+	Source        json.RawMessage `json:"source"`
 }
 
 type turnContextPayload struct {
@@ -240,49 +250,81 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 }
 
 type timelineBuilder struct {
-	tl           *Timeline
-	seq          int
-	currentModel string
-	lastUsage    map[string]any
+	tl              *Timeline
+	codexDir        string
+	seq             int
+	currentModel    string
+	currentEffort   string
+	lastUsage       *tokenUsageSnapshot
+	hasPrevTotal    bool
+	prevTotal       [3]int64
+	pendingSubagent map[string]subagentCallSpec
 }
 
-func (b *timelineBuilder) addEvent(ev map[string]any) {
+type tokenUsageSnapshot struct {
+	InputTokens          int64 `json:"input_tokens"`
+	CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
+	OutputTokens         int64 `json:"output_tokens"`
+}
+
+func marshalRawNoEscape(v any) json.RawMessage {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return nil
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+}
+
+func (b *timelineBuilder) addEvent(ev conv.HistoryEvent) {
 	b.seq++
 	uid := fmt.Sprintf("codex-%d", b.seq)
-	ev["uuid"] = uid
+	ev.UUID = uid
 	b.tl.Events = append(b.tl.Events, ev)
 	b.tl.Owners = append(b.tl.Owners, uid)
 }
 
-func (b *timelineBuilder) addToolUse(ts, callID, name string, input map[string]any) {
-	b.addEvent(map[string]any{
-		"type":      "assistant",
-		"timestamp": ts,
-		"message": map[string]any{
-			"role":        "assistant",
-			"model":       b.currentModel,
-			"stop_reason": "tool_use",
-			"content": []any{
-				map[string]any{"type": "tool_use", "id": callID, "name": name, "input": input},
+func (b *timelineBuilder) addToolUse(ts int64, callID, name string, input map[string]any) {
+	msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
+	b.addEvent(conv.HistoryEvent{
+		Type:      "assistant",
+		Timestamp: ts,
+		Effort:    b.currentEffort,
+		Message: &transcript.Message{
+			ID:    msgID,
+			Model: b.currentModel,
+			Content: transcript.Content{
+				Blocks: []transcript.Block{{
+					Type:  "tool_use",
+					ID:    callID,
+					Name:  name,
+					Input: marshalRawNoEscape(input),
+				}},
 			},
 		},
 	})
 }
 
-func (b *timelineBuilder) addToolResult(ts, callID, outText string) {
-	b.addEvent(map[string]any{
-		"type":      "user",
-		"timestamp": ts,
-		"message": map[string]any{
-			"role": "user",
-			"content": []any{
-				map[string]any{"type": "tool_result", "tool_use_id": callID, "content": outText},
+func (b *timelineBuilder) addToolResult(ts int64, callID, outText string, res *transcript.ToolUseResult) {
+	b.addEvent(conv.HistoryEvent{
+		Type:          "user",
+		Timestamp:     ts,
+		ToolUseResult: res,
+		Message: &transcript.Message{
+			Content: transcript.Content{
+				Blocks: []transcript.Block{{
+					Type:      "tool_result",
+					ToolUseID: callID,
+					Content:   transcript.Content{Text: outText},
+				}},
 			},
 		},
 	})
 }
 
 func (b *timelineBuilder) consumeLine(rl rolloutLine) {
+	ts := parseTimestampMillis(rl.Timestamp)
 	switch rl.Type {
 	case "turn_context":
 		var tc turnContextPayload
@@ -292,19 +334,21 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 				b.tl.Model = tc.Model
 			}
 			if tc.Effort != "" {
+				b.currentEffort = tc.Effort
 				b.tl.Effort = tc.Effort
 			}
 		}
 	case "compacted":
-		b.addEvent(map[string]any{
-			"type":      "system",
-			"subtype":   "compact_boundary",
-			"timestamp": rl.Timestamp,
+		b.addEvent(conv.HistoryEvent{
+			Type:      "system",
+			Subtype:   "compact_boundary",
+			Timestamp: ts,
+			Raw:       json.RawMessage(`{"type":"system","subtype":"compact_boundary"}`),
 		})
 	case "event_msg":
 		b.consumeTokenCount(rl.Payload)
 	case "response_item":
-		b.consumeResponseItem(rl.Timestamp, rl.Payload)
+		b.consumeResponseItem(ts, rl.Payload)
 	}
 }
 
@@ -313,6 +357,14 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	if json.Unmarshal(raw, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
 		return
 	}
+	if total := ev.Info.TotalTokenUsage; total != nil {
+		cur := normalizeCodexTokens(total)
+		delta := tokenDelta(cur, b.prevTotal, b.hasPrevTotal)
+		b.prevTotal, b.hasPrevTotal = cur, true
+		b.tl.mainTokens = addTriplet(b.tl.mainTokens, delta)
+	} else if last := ev.Info.LastTokenUsage; last != nil {
+		b.tl.mainTokens = addTriplet(b.tl.mainTokens, normalizeCodexTokens(last))
+	}
 	tu := ev.Info.LastTokenUsage
 	if tu == nil {
 		tu = ev.Info.TotalTokenUsage
@@ -320,14 +372,15 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 	if tu == nil {
 		return
 	}
-	b.lastUsage = map[string]any{
-		"input_tokens":            max(tu.InputTokens-tu.CachedInputTokens, 0),
-		"cache_read_input_tokens": tu.CachedInputTokens,
-		"output_tokens":           tu.OutputTokens,
+	tok := normalizeCodexTokens(tu)
+	b.lastUsage = &tokenUsageSnapshot{
+		InputTokens:          tok[0],
+		OutputTokens:         tok[1],
+		CacheReadInputTokens: tok[2],
 	}
 }
 
-func (b *timelineBuilder) consumeMessage(ts string, ri responseItemPayload) {
+func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 	text := extractContentText(ri.Content)
 	if text == "" {
 		return
@@ -337,27 +390,45 @@ func (b *timelineBuilder) consumeMessage(ts string, ri responseItemPayload) {
 		if isInternalUserContext(text) {
 			return
 		}
-		b.addEvent(map[string]any{
-			"type":      "user",
-			"timestamp": ts,
-			"message":   map[string]any{"role": "user", "content": text},
+		b.addEvent(conv.HistoryEvent{
+			Type:      "user",
+			Timestamp: ts,
+			Message: &transcript.Message{
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{Type: "text", Text: text}},
+				},
+			},
 		})
 	case "assistant":
-		msg := map[string]any{
-			"role":        "assistant",
-			"model":       b.currentModel,
-			"stop_reason": "end_turn",
-			"content":     []any{map[string]any{"type": "text", "text": text}},
+		msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
+		ev := conv.HistoryEvent{
+			Type:      "assistant",
+			Timestamp: ts,
+			Effort:    b.currentEffort,
+			Message: &transcript.Message{
+				ID:    msgID,
+				Model: b.currentModel,
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{Type: "text", Text: text}},
+				},
+			},
 		}
-		if b.lastUsage != nil {
-			msg["usage"] = b.lastUsage
+		if b.currentModel != "" || b.lastUsage != nil {
+			ev.Raw = marshalRawNoEscape(map[string]any{
+				"type": "assistant",
+				"message": map[string]any{
+					"id":    msgID,
+					"model": b.currentModel,
+					"usage": b.lastUsage,
+				},
+			})
 			b.lastUsage = nil
 		}
-		b.addEvent(map[string]any{"type": "assistant", "timestamp": ts, "message": msg})
+		b.addEvent(ev)
 	}
 }
 
-func (b *timelineBuilder) consumeResponseItem(ts string, raw json.RawMessage) {
+func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 	var ri responseItemPayload
 	if json.Unmarshal(raw, &ri) != nil {
 		return
@@ -367,22 +438,46 @@ func (b *timelineBuilder) consumeResponseItem(ts string, raw json.RawMessage) {
 		b.consumeMessage(ts, ri)
 	case "reasoning":
 		if text := cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content)); text != "" {
-			b.addEvent(map[string]any{
-				"type":      "assistant",
-				"timestamp": ts,
-				"message": map[string]any{
-					"role":    "assistant",
-					"model":   b.currentModel,
-					"content": []any{map[string]any{"type": "thinking", "thinking": text}},
+			msgID := fmt.Sprintf("codex-msg-%d", b.seq+1)
+			b.addEvent(conv.HistoryEvent{
+				Type:      "assistant",
+				Timestamp: ts,
+				Effort:    b.currentEffort,
+				Message: &transcript.Message{
+					ID:    msgID,
+					Model: b.currentModel,
+					Content: transcript.Content{
+						Blocks: []transcript.Block{{Type: "thinking", Thinking: text}},
+					},
 				},
 			})
 		}
 	case "function_call", "custom_tool_call":
 		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1))
-		b.addToolUse(ts, callID, ri.Name, decodeToolInputFor(ri.Name, ri.Arguments, ri.Input))
+		in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
+		if isSubagentToolName(ri.Name) {
+			if b.pendingSubagent == nil {
+				b.pendingSubagent = map[string]subagentCallSpec{}
+			}
+			b.pendingSubagent[callID] = extractSpawnSpec(ri.Name, in)
+		}
+		b.addToolUse(ts, callID, ri.Name, in)
 	case "function_call_output", "custom_tool_call_output":
 		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq))
-		b.addToolResult(ts, callID, decodeToolOutput(ri.Output))
+		outText := decodeToolOutput(ri.Output)
+		var res *transcript.ToolUseResult
+		if spec, ok := b.pendingSubagent[callID]; ok {
+			delete(b.pendingSubagent, callID)
+			if childID := extractChildThreadID(b.codexDir, outText); childID != "" {
+				res = &transcript.ToolUseResult{AgentID: childID}
+				b.tl.subagentCalls = append(b.tl.subagentCalls, subagentCallRecord{
+					callID:  callID,
+					childID: childID,
+					spec:    spec,
+				})
+			}
+		}
+		b.addToolResult(ts, callID, outText, res)
 	case "web_search_call":
 		b.consumeWebSearchCall(ts, ri)
 	case "local_shell_call":
@@ -392,7 +487,7 @@ func (b *timelineBuilder) consumeResponseItem(ts string, raw json.RawMessage) {
 	}
 }
 
-func (b *timelineBuilder) consumeWebSearchCall(ts string, ri responseItemPayload) {
+func (b *timelineBuilder) consumeWebSearchCall(ts int64, ri responseItemPayload) {
 	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-ws-%d", b.seq+1))
 	var act struct {
 		Type  string `json:"type"`
@@ -411,7 +506,7 @@ func (b *timelineBuilder) consumeWebSearchCall(ts string, ri responseItemPayload
 	b.addToolUse(ts, callID, toolName, in)
 }
 
-func (b *timelineBuilder) consumeLocalShellCall(ts string, ri responseItemPayload) {
+func (b *timelineBuilder) consumeLocalShellCall(ts int64, ri responseItemPayload) {
 	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-sh-%d", b.seq+1))
 	var act struct {
 		Command []string `json:"command"`
@@ -427,7 +522,7 @@ func (b *timelineBuilder) consumeLocalShellCall(ts string, ri responseItemPayloa
 	b.addToolUse(ts, callID, "shell_command", in)
 }
 
-func (b *timelineBuilder) consumeImageGenCall(ts string, ri responseItemPayload) {
+func (b *timelineBuilder) consumeImageGenCall(ts int64, ri responseItemPayload) {
 	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-img-%d", b.seq+1))
 	in := map[string]any{}
 	if ri.RevisedPrompt != "" {
@@ -435,11 +530,11 @@ func (b *timelineBuilder) consumeImageGenCall(ts string, ri responseItemPayload)
 	}
 	b.addToolUse(ts, callID, "image_generation", in)
 	if ri.Result != "" {
-		b.addToolResult(ts, callID, ri.Result)
+		b.addToolResult(ts, callID, ri.Result, nil)
 	}
 }
 
-// ReadTimeline 将 Codex rollout 文件解析为 Zeta 统一的事件流。
+// ReadTimeline 将 Codex rollout 文件解析为 Zeta 强类型历史事件流。
 func ReadTimeline(path string) (*Timeline, error) {
 	rr, err := openRollout(path)
 	if err != nil {
@@ -447,7 +542,11 @@ func ReadTimeline(path string) (*Timeline, error) {
 	}
 	defer rr.Close()
 
-	b := &timelineBuilder{tl: &Timeline{}}
+	codexDir, sid, _ := ParseTranscriptPath(path)
+	b := &timelineBuilder{
+		tl:       &Timeline{codexDir: codexDir, sessionID: sid},
+		codexDir: codexDir,
+	}
 	for {
 		raw, rerr := rr.nextLine()
 		if rerr == io.EOF {

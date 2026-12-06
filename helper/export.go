@@ -6,9 +6,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 导出：照 Eta 的会话导出，标题，然后按顺序是用户和助手的话；工具调用只留一行摘要，思考过程折叠起来，图片只记张数。
@@ -52,9 +53,9 @@ func exportSession(path, lang string) (markdown, title string, err error) {
 // exportReader 攒下导出要的块；results 是各工具调用的结果（按调用的 id）。
 type exportReader struct {
 	blocks  []exportBlock
-	owners  []any // 每一块出自哪一行（uuid），遇到剪切记号时据此去掉被剪的部分
+	owners  []string // 每一块出自哪一行（uuid），遇到剪切记号时据此去掉被剪的部分
 	results map[string]obj
-	row     any
+	row     string
 }
 
 func (r *exportReader) add(b exportBlock) {
@@ -75,32 +76,104 @@ func exportClaudeBlocks(path string) ([]exportBlock, map[string]obj, error) {
 		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"compact_boundary"`, `"rewound":true`) {
 			continue
 		}
-		if cut, leaf, ok := rewindCut(line); ok {
-			keep := cutAt(r.owners, cut, leaf)
+		if cut, leaf, hasLeaf, ok := rewindCut(line); ok {
+			keep := cutAt(r.owners, cut, leaf, hasLeaf)
 			r.blocks, r.owners = r.blocks[:keep], r.owners[:keep]
 			continue
 		}
 		if o, ok := parseObject(line); ok {
-			r.row = o["uuid"]
+			r.row = asString(o["uuid"])
 			r.record(o, line)
 		}
 	}
 	return r.blocks, r.results, lr.err
 }
 
-func exportAgyBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	tl, err := agystore.ReadTimeline(path)
-	if err != nil {
-		return nil, nil, err
-	}
+// exportTimelineBlocks 将强类型 conv.HistoryEvent 列表直接转为导出块和工具结果映射（Agy / Codex 共用）。
+func exportTimelineBlocks(events []conv.HistoryEvent) ([]exportBlock, map[string]obj) {
 	r := &exportReader{results: map[string]obj{}}
-	for i, ev := range tl.Events {
-		if i < len(tl.Owners) {
-			r.row = tl.Owners[i]
-		}
-		r.record(ev, nil)
+	for _, ev := range events {
+		r.row = ev.UUID
+		r.historyEvent(ev)
 	}
-	return r.blocks, r.results, nil
+	return r.blocks, r.results
+}
+
+func (r *exportReader) historyEvent(ev conv.HistoryEvent) {
+	switch ev.Type {
+	case "system":
+		if ev.Subtype == "compact_boundary" {
+			r.add(exportBlock{kind: "notice", notice: locales.M("noticeCompacted")})
+		}
+	case "user":
+		r.historyUser(ev)
+	case "assistant":
+		r.historyAssistant(ev)
+	}
+}
+
+func (r *exportReader) historyUser(ev conv.HistoryEvent) {
+	if ev.Message == nil {
+		return
+	}
+	hasResult := false
+	for _, b := range ev.Message.Content.Blocks {
+		if b.Type == "tool_result" {
+			hasResult = true
+			r.results[b.ToolUseID] = obj{
+				"is_error": b.IsError,
+				"content":  b.Content.Flatten(),
+			}
+		}
+	}
+	if hasResult {
+		return
+	}
+	if ev.Peer != "" {
+		if body := strings.TrimSpace(ev.Message.Content.Flatten()); body != "" {
+			r.add(exportBlock{kind: "peer", name: ev.Peer, text: body})
+		}
+		return
+	}
+	images := 0
+	for _, b := range ev.Message.Content.Blocks {
+		if b.Type == "image" {
+			images++
+		}
+	}
+	text := strings.TrimSpace(ev.Message.Content.Flatten())
+	if text != "" || images > 0 {
+		r.add(exportBlock{kind: "user", text: text, images: images})
+	}
+}
+
+func (r *exportReader) historyAssistant(ev conv.HistoryEvent) {
+	if ev.Message == nil {
+		return
+	}
+	for _, b := range ev.Message.Content.Blocks {
+		switch {
+		case b.Type == "text" && strings.TrimSpace(b.Text) != "":
+			r.add(exportBlock{kind: "text", text: strings.TrimSpace(b.Text)})
+		case b.Type == "thinking" && strings.TrimSpace(b.Thinking) != "":
+			r.add(exportBlock{kind: "thinking", text: strings.TrimSpace(b.Thinking)})
+		case b.Type == "tool_use" || b.Type == "server_tool_use":
+			r.add(exportBlock{kind: "tool", toolID: b.ID, name: b.Name, detail: toolDetailFromBlock(b)})
+		case b.ToolUseID != "" && strings.HasSuffix(b.Type, "_tool_result"):
+			r.results[b.ToolUseID] = obj{}
+		}
+	}
+}
+
+func toolDetailFromBlock(b transcript.Block) string {
+	if len(b.Input) == 0 {
+		return ""
+	}
+	var data obj
+	if parsed, ok := parseObject(b.Input); ok {
+		data = parsed
+	}
+	return toolDetail(b.Name, data, b.Input)
 }
 
 func (r *exportReader) record(o obj, line []byte) {

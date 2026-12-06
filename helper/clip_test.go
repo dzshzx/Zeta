@@ -15,21 +15,18 @@ func TestClippedToolInputIsMarked(t *testing.T) {
 		obj{"type": "tool_use", "id": "t1", "name": "Write", "input": obj{"file_path": "/a", "content": long}},
 		obj{"type": "tool_use", "id": "t2", "name": "Edit", "input": obj{"file_path": "/b", "old_string": "x", "new_string": "y"}},
 	})
-	cut, whole := blocks[0].(obj), blocks[1].(obj)
-	if cut["clipped"] != true || whole["clipped"] != nil {
-		t.Fatalf("clipped：%v %v", cut["clipped"], whole["clipped"])
+	cut, whole := blocks[0], blocks[1]
+	if !cut.Clipped || whole.Clipped {
+		t.Fatalf("clipped：%v %v", cut.Clipped, whole.Clipped)
 	}
-	if content := cut["input"].(obj)["content"].(string); !strings.HasSuffix(content, truncMark) {
+	var cutInput map[string]any
+	if err := json.Unmarshal(cut.Input, &cutInput); err != nil {
+		t.Fatal(err)
+	}
+	if content := cutInput["content"].(string); !strings.HasSuffix(content, truncMark) {
 		t.Fatalf("截断的参数没有尾巴：%q", content[len(content)-20:])
 	}
-	raw, err := json.Marshal(obj{"id": "m1", "content": blocks})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m transcript.Message
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
+	m := transcript.Message{ID: "m1", Content: transcript.Content{Blocks: blocks}}
 	r := transcript.New("")
 	r.ApplyAssistant(m, true)
 	var steps []*transcript.Step

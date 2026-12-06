@@ -71,7 +71,7 @@ func (f *chatFixture) checkSlashSettingsCalls(t *testing.T, want []string) {
 	var got []string
 	for _, c := range f.link().Took() {
 		switch c.Method {
-		case "config.defaults.read", "system.idle", "system.claude":
+		case "config.defaults.read", "system.idle", "system.cli":
 			if len(want) != 0 {
 				t.Fatalf("直达权限页不应读取设备首页：%s", c.Method)
 			}

@@ -73,7 +73,7 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 		}
 		toolUse := sys.ToolUseID
 		if toolUse == "" {
-			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandEvents）
+			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandCall）
 			name, ok := transcript.ForkedCommandName(sys.Description)
 			if !ok {
 				return

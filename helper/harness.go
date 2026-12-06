@@ -24,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
@@ -52,6 +53,18 @@ type harness interface {
 	conversation(e *env, quotaChanged func()) *conv.Harness
 	// debugLogs 是这种工具自己的调试或运行日志在 e 这台主机上的目录，和要算进来的文件名后缀（空是都算），诊断页列它们（diag.files）。
 	debugLogs(e *env) (dir, suffix string)
+	// cli 是这种工具在这台主机上的 CLI 版本查询、更新与安装配置（system.cli*）。
+	cli() *cliTool
+	// sessionStart 识别终端 SessionStart hook 的输入载荷，返回释放目标与忙时回复；不属于本工具时 ok 为假。
+	sessionStart(input obj) (sessionStartInfo, bool)
+	// findSubagent 在本工具存储下定位发起子代理的工具调用 toolUse（或已知子代理 ID hint）对应的记录。
+	findSubagent(e *env, toolUse, hint string, sessions []string) (subagentFound, bool, error)
+	// storagePlans 返回本工具在存储页注册的可统计/可清理项。
+	storagePlans() []storagePlanDef
+	// storageProjects 统计本工具在存储页展示的会话项目条目。
+	storageProjects(ctx *storageCtx) []storageProject
+	// storageSessions 列出本工具名下项目 project 的各会话占用；不属于本工具项目时 ok 为假。
+	storageSessions(ctx *storageCtx, project string) (projectUsage, bool, error)
 
 	// openRecord 按会话记录路径认领并打开一份记录对象；没有自己记号的默认工具总是返回假，由 openRecord(path) 兜底。
 	openRecord(path string) (record, bool)
@@ -105,8 +118,10 @@ type record interface {
 	image(position string) (recordImage, error)
 	// subagentUsages 是这份记录里各子代理的用量（newSubagentUsages）。
 	subagentUsages(e *env) subagentUsages
-	// subagentEvents 把子代理记录从第 line 行起读到的整行 data 转成事件（格式同 history），返回事件和读完后的行号。
-	subagentEvents(data []byte, line int64) ([]obj, int64)
+	// readSubagentChunk 从 offset（第 line 行）起增量读取最多 chunk 字节的子代理记录整行块。
+	readSubagentChunk(offset, line int64, chunk int) (subagentRead, error)
+	// subagentEvents 把子代理记录从第 line 行起读到的整行 data 直接转成强类型 SubagentEvent，返回事件和读完后的行号。
+	subagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64)
 }
 
 // 会话的两种标记（harness.mark）。
@@ -288,6 +303,48 @@ func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 
 func (claudeHarness) debugLogs(e *env) (string, string) { return e.claude + "/debug", "" }
 
+var claudeCLI = cliTool{
+	script:          `PATH="$PATH:$HOME/.local/bin"; exec claude "$@"`,
+	argv0:           "zeta-claude",
+	installURL:      "https://claude.ai/install.sh",
+	busyErr:         func() error { return locales.Err("errClaudeUpdating") },
+	installNoBinMsg: locales.M("errClaudeInstallVerify"),
+	parseVersion: func(out string) string {
+		version, _, _ := strings.Cut(out, " ")
+		return version
+	},
+	enrichStatus: enrichClaudeStatus,
+}
+
+func (claudeHarness) cli() *cliTool { return &claudeCLI }
+
+func (claudeHarness) sessionStart(input obj) (sessionStartInfo, bool) {
+	sid := asString(input["session_id"])
+	if sid == "" || !isSessionID(sid) || asString(input["source"]) != "resume" {
+		return sessionStartInfo{}, false
+	}
+	return sessionStartInfo{
+		harness:   sessionproto.HarnessClaude,
+		id:        sid,
+		resumeCmd: "claude --resume",
+		busyReply: func(msg string) obj { return obj{"systemMessage": msg} },
+	}, true
+}
+
+func (claudeHarness) findSubagent(e *env, toolUse, hint string, sessions []string) (subagentFound, bool, error) {
+	return e.findClaudeSubagent(toolUse, hint, sessions)
+}
+
+func (claudeHarness) storagePlans() []storagePlanDef { return claudeStoragePlans() }
+
+func (claudeHarness) storageProjects(ctx *storageCtx) []storageProject {
+	return scanClaudeProjects(ctx)
+}
+
+func (claudeHarness) storageSessions(ctx *storageCtx, project string) (projectUsage, bool, error) {
+	return storageClaudeSessions(ctx, project)
+}
+
 func (claudeHarness) openRecord(string) (record, bool) { return nil, false }
 
 func (claudeHarness) deleteUnrecorded(*env, string) (deletedRecord, bool, error) {
@@ -366,7 +423,11 @@ func (claudeRecord) metaStamp(map[string]map[string]string) string { return "" }
 
 func (r claudeRecord) subagentUsages(e *env) subagentUsages { return claudeSubagentUsages(e, r.path) }
 
-func (claudeRecord) subagentEvents(data []byte, line int64) ([]obj, int64) {
+func (r claudeRecord) readSubagentChunk(offset, line int64, chunk int) (subagentRead, error) {
+	return readJSONLSubagentChunk(r.path, offset, line, chunk)
+}
+
+func (claudeRecord) subagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
 	return claudeSubagentEvents(data, line)
 }
 
@@ -466,6 +527,116 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 
 // debugLogs：agy 的运行日志（跳过 cli.log 这类符号链接由 newestFiles 管）。
 func (agyHarness) debugLogs(e *env) (string, string) { return e.agy + "/log", ".log" }
+
+var agyCLI = cliTool{
+	script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" "$@"`,
+	argv0:           "zeta-agy",
+	installURL:      "https://antigravity.google/cli/install.sh",
+	busyErr:         func() error { return locales.Err("errAgyUpdating") },
+	installNoBinMsg: locales.M("errAgyInstallVerify"),
+	parseVersion:    parseAgyVersion,
+	onSuccess:       agystore.InvalidateModelCatalog,
+}
+
+func (agyHarness) cli() *cliTool { return &agyCLI }
+
+func (agyHarness) sessionStart(input obj) (sessionStartInfo, bool) {
+	cid := cmp.Or(asString(input["conversationId"]), asString(input["conversation_id"]))
+	src := asString(input["source"])
+	if !isSessionID(cid) || (src != "" && src != "resume") {
+		return sessionStartInfo{}, false
+	}
+	return sessionStartInfo{
+		harness:   sessionproto.HarnessAgy,
+		id:        cid,
+		resumeCmd: "agy --conversation",
+		busyReply: func(msg string) obj {
+			return obj{"injectSteps": []obj{{"systemMessage": obj{"systemMessage": msg}}}}
+		},
+	}, true
+}
+
+func (agyHarness) findSubagent(e *env, toolUse, hint string, sessions []string) (subagentFound, bool, error) {
+	if f, ok := agystore.FindSubagent(e.agy, toolUse, hint, sessions); ok {
+		return subagentFound{path: f.Path, meta: f.Meta}, true, nil
+	}
+	return subagentFound{}, false, nil
+}
+
+func (agyHarness) storagePlans() []storagePlanDef {
+	return []storagePlanDef{
+		{"agy-logs", planAgyLogs},
+		{"agy-orphan", planAgyOrphan},
+	}
+}
+
+func (agyHarness) storageProjects(ctx *storageCtx) []storageProject {
+	brainRoot := joinPath(ctx.e.agy, "brain")
+	convRoot := joinPath(ctx.e.agy, "conversations")
+	subagents := agystore.SubagentSessionIDs(ctx.e.agy)
+	var totalBytes, totalFiles int64
+	sessions := 0
+	for _, id := range children(brainRoot) {
+		if !agystore.IsSessionID(id) || subagents[id] {
+			continue
+		}
+		path := joinPath(brainRoot, id)
+		if !isRealDir(path) {
+			continue
+		}
+		sessions++
+		u := measure(path, ctx.seen)
+		totalBytes += u.bytes
+		totalFiles += u.files
+		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
+			if cu := measure(joinPath(convRoot, id+suffix), ctx.seen); cu.bytes > 0 || cu.files > 0 {
+				totalBytes += cu.bytes
+				totalFiles += cu.files
+			}
+		}
+	}
+	if sessions == 0 {
+		return nil
+	}
+	return []storageProject{{Dir: agyStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: sessions, Cwd: "Antigravity"}}
+}
+
+func (agyHarness) storageSessions(ctx *storageCtx, project string) (projectUsage, bool, error) {
+	if project != agyStorageProjectDir {
+		return projectUsage{}, false, nil
+	}
+	brainRoot := joinPath(ctx.e.agy, "brain")
+	convRoot := joinPath(ctx.e.agy, "conversations")
+	subagents := agystore.SubagentSessionIDs(ctx.e.agy)
+	u := projectUsage{Sessions: []sessionUsage{}}
+	for _, id := range children(brainRoot) {
+		if !agystore.IsSessionID(id) || subagents[id] {
+			continue
+		}
+		dir := joinPath(brainRoot, id)
+		if !isRealDir(dir) {
+			continue
+		}
+		m := measure(dir, ctx.seen)
+		size := m.bytes
+		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
+			size += measure(joinPath(convRoot, id+suffix), ctx.seen).bytes
+		}
+		file := agystore.TranscriptPath(ctx.e.agy, id)
+		updated := int64(m.newest * 1000)
+		if lexists(file) {
+			updated = millis(mtimeFollow(file))
+		}
+		u.Sessions = append(u.Sessions, sessionUsage{
+			ID:      id,
+			File:    file,
+			Bytes:   size,
+			Updated: updated,
+			Live:    ctx.keep[id],
+		})
+	}
+	return u, true, nil
+}
 
 func (h agyHarness) openRecord(path string) (record, bool) {
 	agyDir, id, ok := agystore.ParseTranscriptPath(path)
@@ -573,13 +744,18 @@ func (r agyRecord) readTimeline() (*timeline, error) {
 		metaModel:  tl.Model,
 		metaEffort: tl.Effort,
 		usages: func(*env) subagentUsages {
-			return subagentUsages{agySubagents{tl.HistoryUsage(r.agyDir, r.path)}}
+			return subagentUsages{newAgySubagents(tl.HistoryUsage(r.agyDir, r.path))}
 		},
 	}, nil
 }
 
 func (r agyRecord) exportBlocks() ([]exportBlock, map[string]obj, error) {
-	return exportAgyBlocks(r.path)
+	tl, err := agystore.ReadTimeline(r.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	blocks, results := exportTimelineBlocks(tl.Events)
+	return blocks, results, nil
 }
 
 func (r agyRecord) search(s searcher) (string, string, bool) { return s.agyFile(r.path) }
@@ -600,10 +776,14 @@ func (r agyRecord) metaStamp(dbRows map[string]map[string]string) string {
 }
 
 func (r agyRecord) subagentUsages(*env) subagentUsages {
-	return subagentUsages{agySubagents{agystore.HistoryUsage(r.agyDir, r.path)}}
+	return subagentUsages{newAgySubagents(agystore.HistoryUsage(r.agyDir, r.path))}
 }
 
-func (r agyRecord) subagentEvents(data []byte, line int64) ([]obj, int64) {
+func (r agyRecord) readSubagentChunk(offset, line int64, chunk int) (subagentRead, error) {
+	return readJSONLSubagentChunk(r.path, offset, line, chunk)
+}
+
+func (r agyRecord) subagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
 	return agystore.SubagentChunkEventsWithSeed(r.path, data, line)
 }
 
@@ -664,6 +844,80 @@ func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 
 func (codexHarness) debugLogs(e *env) (string, string) {
 	return codexstore.Dir(e.home) + "/log", ".log"
+}
+
+var codexCLI = cliTool{
+	script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
+	argv0:           "zeta-codex",
+	updateScript:    codexNpmInstallScript,
+	installScript:   codexNpmInstallScript,
+	busyErr:         func() error { return locales.Err("errCodexUpdating") },
+	installNoBinMsg: locales.M("errCodexInstallVerify"),
+	parseVersion:    parseAgyVersion,
+}
+
+func (codexHarness) cli() *cliTool { return &codexCLI }
+
+func (codexHarness) sessionStart(input obj) (sessionStartInfo, bool) {
+	tid := cmp.Or(asString(input["thread_id"]), asString(input["threadId"]))
+	src := asString(input["source"])
+	if !isSessionID(tid) || (src != "" && src != "resume") {
+		return sessionStartInfo{}, false
+	}
+	return sessionStartInfo{
+		harness:   sessionproto.HarnessCodex,
+		id:        tid,
+		resumeCmd: "codex resume",
+		busyReply: func(msg string) obj { return obj{"systemMessage": msg} },
+	}, true
+}
+
+func (codexHarness) findSubagent(e *env, toolUse, hint string, sessions []string) (subagentFound, bool, error) {
+	if f, ok := codexstore.FindSubagent(codexstore.Dir(e.home), toolUse, hint, sessions); ok {
+		return subagentFound{path: f.Path, meta: f.Meta}, true, nil
+	}
+	return subagentFound{}, false, nil
+}
+
+func (codexHarness) storagePlans() []storagePlanDef {
+	return []storagePlanDef{{"codex-logs", planCodexLogs}}
+}
+
+func (codexHarness) storageProjects(ctx *storageCtx) []storageProject {
+	files := codexstore.ListedTranscriptFiles(codexstore.Dir(ctx.e.home))
+	if len(files) == 0 {
+		return nil
+	}
+	var totalBytes, totalFiles int64
+	for _, f := range files {
+		u := measure(f, ctx.seen)
+		totalBytes += u.bytes
+		totalFiles += u.files
+	}
+	return []storageProject{{Dir: codexStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: len(files), Cwd: "Codex"}}
+}
+
+func (codexHarness) storageSessions(ctx *storageCtx, project string) (projectUsage, bool, error) {
+	if project != codexStorageProjectDir {
+		return projectUsage{}, false, nil
+	}
+	files := codexstore.ListedTranscriptFiles(codexstore.Dir(ctx.e.home))
+	u := projectUsage{Sessions: []sessionUsage{}}
+	for _, f := range files {
+		_, id, ok := codexstore.ParseTranscriptPath(f)
+		if !ok {
+			continue
+		}
+		m := measure(f, ctx.seen)
+		u.Sessions = append(u.Sessions, sessionUsage{
+			ID:      id,
+			File:    f,
+			Bytes:   m.bytes,
+			Updated: millis(mtimeFollow(f)),
+			Live:    ctx.keep[id],
+		})
+	}
+	return u, true, nil
 }
 
 func (h codexHarness) openRecord(path string) (record, bool) {
@@ -760,6 +1014,9 @@ func (r codexRecord) readTimeline() (*timeline, error) {
 		owners:     tl.Owners,
 		metaModel:  tl.Model,
 		metaEffort: tl.Effort,
+		usages: func(*env) subagentUsages {
+			return subagentUsages{newCodexSubagents(tl.HistoryUsage(r.codexDir, r.path))}
+		},
 	}, nil
 }
 
@@ -768,14 +1025,8 @@ func (r codexRecord) exportBlocks() ([]exportBlock, map[string]obj, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	er := &exportReader{results: map[string]obj{}}
-	for i, ev := range tl.Events {
-		if i < len(tl.Owners) {
-			er.row = tl.Owners[i]
-		}
-		er.record(ev, nil)
-	}
-	return er.blocks, er.results, nil
+	blocks, results := exportTimelineBlocks(tl.Events)
+	return blocks, results, nil
 }
 
 func (r codexRecord) search(s searcher) (string, string, bool) {
@@ -805,9 +1056,31 @@ func (r codexRecord) image(string) (recordImage, error) {
 	return recordImage{}, errCodexNotImplemented
 }
 
-func (r codexRecord) subagentUsages(*env) subagentUsages { return subagentUsages{} }
+func (r codexRecord) subagentUsages(*env) subagentUsages {
+	return subagentUsages{newCodexSubagents(codexstore.HistoryUsage(r.codexDir, r.path))}
+}
 
-func (r codexRecord) subagentEvents([]byte, int64) ([]obj, int64) { return nil, 0 }
+func (r codexRecord) readSubagentChunk(offset, line int64, chunk int) (subagentRead, error) {
+	if !strings.HasSuffix(r.path, ".zst") {
+		return readJSONLSubagentChunk(r.path, offset, line, chunk)
+	}
+	fi, err := os.Stat(r.path)
+	if err != nil {
+		return subagentRead{}, err
+	}
+	if offset >= fi.Size() {
+		return subagentRead{offset: offset, nextOffset: offset, line: line}, nil
+	}
+	data, err := codexstore.ReadSubagentZst(r.path)
+	if err != nil {
+		return subagentRead{}, err
+	}
+	return subagentRead{data: data, offset: 0, nextOffset: fi.Size(), line: 0}, nil
+}
+
+func (r codexRecord) subagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+	return codexstore.SubagentChunkEvents(r.path, data, line)
+}
 
 func (codexHarness) ownsSession(e *env, id string) bool {
 	if codexstore.HasRecordNamed(codexstore.Dir(e.home), id) {

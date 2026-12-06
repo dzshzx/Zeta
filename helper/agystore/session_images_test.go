@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	tx "github.com/dzshzx/Zeta/helper/transcript"
 )
 
 const imageTestSID = "0a1b2c3d-0000-4000-8000-000000000001"
@@ -191,50 +192,38 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var results []any
+	var results []tx.Content
 	for _, ev := range tl.Events {
-		if ev["type"] != "user" {
+		if ev.Type != "user" || ev.Message == nil {
 			continue
 		}
-		raw, _ := json.Marshal(ev)
-		var parsed struct {
-			Message struct {
-				Content []struct {
-					Type    string `json:"type"`
-					Content any    `json:"content"`
-				} `json:"content"`
-			} `json:"message"`
-		}
-		_ = json.Unmarshal(raw, &parsed)
-		for _, b := range parsed.Message.Content {
+		for _, b := range ev.Message.Content.Blocks {
 			if b.Type == "tool_result" {
 				results = append(results, b.Content)
 			}
 		}
 	}
 	if len(results) != 2 {
-		t.Fatalf("工具结果 %d 条，应为 2：%v", len(results), results)
+		t.Fatalf("工具结果 %d 条，应为 2：%+v", len(results), results)
 	}
-	blocks, _ := results[0].([]any)
+	blocks := results[0].Blocks
 	if len(blocks) != 2 {
-		t.Fatalf("带图的结果应是一段文字加一张图：%v", results[0])
+		t.Fatalf("带图的结果应是一段文字加一张图：%+v", results[0])
 	}
-	text, _ := blocks[0].(map[string]any)
-	image, _ := blocks[1].(map[string]any)
-	if text["text"] != "Showing binary file of type image/png" || image["type"] != "image" || image["ref"] != MediaImagePrefix+"step_2_media_0.png" {
-		t.Fatalf("带图的结果 = %v", blocks)
+	if blocks[0].Text != "Showing binary file of type image/png" || blocks[1].Type != "image" || blocks[1].Ref != MediaImagePrefix+"step_2_media_0.png" {
+		t.Fatalf("带图的结果 = %+v", blocks)
 	}
-	if results[1] != "hello" {
-		t.Fatalf("不带图的结果照旧是一段文字：%v", results[1])
+	if results[1].Text != "hello" {
+		t.Fatalf("不带图的结果照旧是一段文字：%+v", results[1])
 	}
-	mt, data, err := ReadSessionImage(agyDir, imageTestSID, image["ref"].(string))
+	mt, data, err := ReadSessionImage(agyDir, imageTestSID, blocks[1].Ref)
 	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(testPNG("shot")) {
 		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
 	}
 
 	// 桥按新落盘的文件找它属于哪一步，再用工具名和入参认是哪次调用
 	steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png", "not-in-record.png"})
-	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != image["ref"] {
+	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != blocks[1].Ref {
 		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)
 	}
 	step := steps[0]
