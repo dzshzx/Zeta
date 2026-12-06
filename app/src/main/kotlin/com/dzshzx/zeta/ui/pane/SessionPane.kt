@@ -49,7 +49,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,7 +96,6 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
@@ -113,7 +111,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -662,14 +659,13 @@ private fun LazyListScope.paneItems(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
-    hasBackgroundEntry: Boolean,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
     onToggleReorder: () -> Unit,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, hasBackgroundEntry, problem, rows, onSort, onToggleReorder)
+    else groupItems(groups, problem, rows, onSort, onToggleReorder)
 }
 
 /** 侧栏眼前这份列表的分组：按时间排序时分「置顶 / 今天 / 更早」，手动排序时分「置顶 / 对话」，看归档时只有「已归档」一组。 [archived] 是全部归档的会话，底部的入口看它。 */
@@ -806,7 +802,7 @@ private fun LazyListScope.sessionGroup(
                 canDrag = canDrag,
                 selected = selected,
                 modifier = itemModifier,
-            ) { _, ringColor ->
+            ) { ringColor ->
                 SessionRowContent(
                     session = session,
                     selected = selected,
@@ -871,7 +867,6 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
 /** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；非置顶首组的标题右边是排序控件，仅置顶非空时兜底挂在置顶组。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
-    hasBackgroundEntry: Boolean,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
@@ -899,6 +894,7 @@ private fun LazyListScope.groupItems(
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") {
+            val hasBackgroundEntry = !rows.selecting && hasBackgroundTasksEntry(rows.hub)
             val emptyModifier =
                 if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
                 else Modifier.fillParentMaxSize()
@@ -926,7 +922,7 @@ private fun LazyListScope.groupItems(
         list = today,
         rows = rows,
         reordering = canReorderRows,
-        trailing = sortButton.takeIf { today.isNotEmpty() },
+        trailing = sortButton,
     )
     val restKey = if (groups.manual) "chats" else "earlier"
     val restLabel =
@@ -942,7 +938,7 @@ private fun LazyListScope.groupItems(
         list = groups.earlier,
         rows = rows,
         reordering = canReorderRows,
-        trailing = sortButton.takeIf { today.isEmpty() && groups.earlier.isNotEmpty() },
+        trailing = sortButton.takeIf { today.isEmpty() },
     )
 }
 
@@ -1016,7 +1012,6 @@ private fun PaneListLayer(
                 userScrollEnabled = !reorderDragging,
                 contentPadding = listPadding,
             ) {
-                val hasBackgroundEntry = !selecting && !searching && hasBackgroundTasksEntry(hub)
                 if (!selecting && !searching) {
                     item(key = "pane_background_tasks") {
                         BackgroundTasksEntry(
@@ -1040,7 +1035,6 @@ private fun PaneListLayer(
                     hits = hits,
                     searchProgress = searchProgress,
                     groups = groups,
-                    hasBackgroundEntry = hasBackgroundEntry,
                     problem = hub.sessionList.problem,
                     rows = rows,
                     onSort = onSort,
@@ -1476,8 +1470,6 @@ internal fun selectedRowBackground(): Color {
     return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
 }
 
-private val RowSurfaceShape = SquircleShape(CardDefaults.CornerRadius)
-
 /** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式，[elevation] 大于 0 时绘制与超椭圆一致的投影。 */
 @Composable
 internal fun SessionRowSurface(
@@ -1486,24 +1478,11 @@ internal fun SessionRowSurface(
     elevation: Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val dark = MiuixTheme.colorScheme.isDark
-    val shadowed =
-        if (elevation > 0.dp) {
-            Modifier.shadow(
-                elevation = elevation,
-                shape = RowSurfaceShape,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
-            )
-        } else {
-            Modifier
-        }
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .then(shadowed)
-                .cardSurface(background)
+                .cardSurface(background, elevation)
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

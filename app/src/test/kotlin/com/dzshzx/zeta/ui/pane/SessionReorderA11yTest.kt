@@ -51,7 +51,7 @@ class SessionReorderA11yTest : ShotTest() {
                             canDrag = true,
                             selected = false,
                             modifier = Modifier.testTag("row-${item.id}"),
-                        ) { _, _ ->
+                        ) { _ ->
                             Text(item.title)
                         }
                     }
@@ -94,7 +94,7 @@ class SessionReorderA11yTest : ShotTest() {
                     canDrag = false,
                     selected = false,
                     modifier = Modifier.testTag("row-only"),
-                ) { _, _ ->
+                ) { _ ->
                     Text(group[0].title)
                 }
             }

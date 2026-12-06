@@ -284,19 +284,7 @@ fun Modifier.topBarFallbackScrim(
     surface: Color = MiuixTheme.colorScheme.surface,
     midAlpha: Float = EdgeFallbackMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier {
-    val brush =
-        remember(surface, midAlpha, edgeAlpha) {
-            Brush.verticalGradient(
-                listOf(
-                    surface.copy(alpha = edgeAlpha),
-                    surface.copy(alpha = midAlpha),
-                    Color.Transparent,
-                ),
-            )
-        }
-    return background(brush)
-}
+): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = true)
 
 /** 底栏无毛玻璃时的降级渐隐铺底：从透明向下渐隐至底边 [surface]（深色看图底栏等可按需覆盖透明度）。 */
 @Composable
@@ -304,16 +292,32 @@ fun Modifier.bottomBarFallbackScrim(
     surface: Color = MiuixTheme.colorScheme.surface,
     midAlpha: Float = EdgeFallbackMidAlpha,
     edgeAlpha: Float = 1f,
+): Modifier = edgeFallbackScrim(surface, midAlpha, edgeAlpha, fromTop = false)
+
+@Composable
+private fun Modifier.edgeFallbackScrim(
+    surface: Color,
+    midAlpha: Float,
+    edgeAlpha: Float,
+    fromTop: Boolean,
 ): Modifier {
     val brush =
-        remember(surface, midAlpha, edgeAlpha) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.Transparent,
-                    surface.copy(alpha = midAlpha),
-                    surface.copy(alpha = edgeAlpha),
-                ),
-            )
+        remember(surface, midAlpha, edgeAlpha, fromTop) {
+            val colors =
+                if (fromTop) {
+                    listOf(
+                        surface.copy(alpha = edgeAlpha),
+                        surface.copy(alpha = midAlpha),
+                        Color.Transparent,
+                    )
+                } else {
+                    listOf(
+                        Color.Transparent,
+                        surface.copy(alpha = midAlpha),
+                        surface.copy(alpha = edgeAlpha),
+                    )
+                }
+            Brush.verticalGradient(colors)
         }
     return background(brush)
 }

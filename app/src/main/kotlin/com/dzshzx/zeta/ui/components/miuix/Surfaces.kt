@@ -42,13 +42,32 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @ReadOnlyComposable
 fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 
+private val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
+
+/** 按当前深浅色主题为 [shape] 绘制投影；[elevation] 不大于 0 时跳过。 */
+@Composable
+private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
+    if (elevation <= 0.dp) return this
+    val dark = MiuixTheme.colorScheme.isDark
+    return shadow(
+        elevation = elevation,
+        shape = shape,
+        ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
+        spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
+    )
+}
+
 /**
- * 分组卡的表面，给用不了 Card 的地方：16dp 超椭圆，裁切并铺上 [color]（默认 [cardSurfaceColor]）。只在要标出状态时才换
- * [color]（比如协同看板定位到的那条留言）。 用 squircleSurface 而不是 squircleClip 加 squircleBackground：后者铺半透明颜色时画不对。
+ * 分组卡的表面，给用不了 Card 的地方：16dp 超椭圆，裁切并铺上 [color]（默认 [cardSurfaceColor]），[elevation] 大于 0
+ * 时先画投影。只在要标出状态时才换 [color]（比如协同看板定位到的那条留言）。 用 squircleSurface 而不是 squircleClip 加
+ * squircleBackground：后者铺半透明颜色时画不对。
  */
 @Composable
-fun Modifier.cardSurface(color: Color = cardSurfaceColor()): Modifier =
-    squircleSurface(color, CardDefaults.CornerRadius)
+fun Modifier.cardSurface(
+    color: Color = cardSurfaceColor(),
+    elevation: Dp = 0.dp,
+): Modifier =
+    surfaceShadow(CardSurfaceShape, elevation).squircleSurface(color, CardDefaults.CornerRadius)
 
 /** 内嵌块的圆角：比分组卡小一档。 */
 private val NestedBlockCorner = ZetaCorner.M
@@ -79,17 +98,7 @@ fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedB
 @Composable
 fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
     val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
-    val shadowed =
-        if (elevation > 0.dp)
-            shadow(
-                elevation = elevation,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
-            )
-        else this
-    return shadowed
+    return surfaceShadow(shape, elevation)
         .clip(shape)
         .background(floatSurfaceColor(), shape)
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)

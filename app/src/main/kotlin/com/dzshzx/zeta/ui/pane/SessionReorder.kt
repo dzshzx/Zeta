@@ -320,7 +320,7 @@ internal fun ReorderableRowFrame(
     canDrag: Boolean,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    content: @Composable RowScope.(dragging: Boolean, ringColor: Color) -> Unit,
+    content: @Composable RowScope.(ringColor: Color) -> Unit,
 ) {
     val dragging = state.isDragging(sessionKey)
     val look = reorderRowLook(dragging, selected)
@@ -364,7 +364,7 @@ internal fun ReorderableRowFrame(
                         onStart = { startNow() },
                     ),
         ) {
-            content(dragging, look.ringColor)
+            content(look.ringColor)
         }
     }
 }

@@ -49,8 +49,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +82,6 @@ import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassSecondaryPopup
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
@@ -769,26 +766,16 @@ private fun dropdownPillSurface(
 ): Modifier {
     if (glass) {
         val backdrop = currentGlassBackdrop()
-        val glassShape =
-            remember(cornerRadius) {
-                cornerRadius?.let(::clearGlassShape) ?: CapsuleGlassShape
-            }
-        val edgeShape = if (cornerRadius == null) CircleShape else glassShape
-        val glassSurface =
+        val (glassSurface, clipShape) =
             if (cornerRadius == null) {
-                Modifier.clearGlassCapsule(backdrop)
+                Modifier.clearGlassCapsule(backdrop) to CircleShape
             } else {
-                val fill = GlassTopAppBarDefaults.buttonFill()
-                Modifier.clearGlass(
-                    backdrop = backdrop,
-                    shape = glassShape,
-                    edgeShape = glassShape,
-                    fallback = { Modifier.background(fill, glassShape).outerEdge(glassShape) },
-                )
+                val glassShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
+                Modifier.clearGlass(backdrop = backdrop, shape = glassShape) to glassShape
             }
         return Modifier.glassClickable(enabled = enabled, onClick = onClick)
             .then(glassSurface)
-            .clip(edgeShape)
+            .clip(clipShape)
     }
     val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
     val fill = MiuixTheme.colorScheme.tonalFill
@@ -798,11 +785,7 @@ private fun dropdownPillSurface(
         else Modifier.squircleSurface(fill, cornerRadius)
     val interactionModifier =
         when {
-            !enabled ->
-                Modifier.semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    disabled()
-                }
+            !enabled -> Modifier.disabledButtonSemantics(active = false)
             showIndication -> Modifier.clickable(role = Role.Button, onClick = onClick)
             else ->
                 Modifier.clickable(
