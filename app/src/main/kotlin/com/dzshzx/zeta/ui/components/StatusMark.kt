@@ -55,7 +55,8 @@ fun StatusMark(kind: StatusMarkKind, size: StatusMarkSize, modifier: Modifier = 
     val color = statusColor(kind.tone)
     val glyph = MiuixTheme.colorScheme.onPrimary
     // 转动的角度只在画的时候读：每走一步只重画这个记号，不重组
-    val clock = if (kind == StatusMarkKind.Running) rememberIndicatorClock() else null
+    val clock =
+        if (kind == StatusMarkKind.Running) rememberIndicatorClock(IndicatorPace.Fast) else null
     Canvas(modifier.size(size.diameter)) {
         val mark = MarkScope(this, color)
         when (kind) {

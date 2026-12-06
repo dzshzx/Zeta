@@ -10,7 +10,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 同屏先后出现的两处循环提示同一个相位：后出现的不从自己的 0 起算，两处「进行中」一起呼吸。借截图测试的 Robolectric 环境，不出图。 */
+/**
+ * 同屏先后出现的两处循环提示同一个相位，且快慢两档严格共用唯一一条时钟协程做 2:1 同相分频：
+ * - 只有慢提示（呼吸、跳点）时按 10 fps（100 ms 一步）推进；
+ * - 屏上同时出现快提示（小转圈）时单时钟按 20 fps（50 ms 一步）唤醒，慢提示只在偶数格上与快提示同帧更新；
+ * - 快提示离开后自动回落到 10 fps。 借截图测试的 Robolectric 环境，不出图。
+ */
 class IndicatorClockPhaseTest : ShotTest() {
     @Test
     fun laterClockIsInPhaseWithEarlierOne() {
@@ -33,17 +38,101 @@ class IndicatorClockPhaseTest : ShotTest() {
     }
 
     @Test
+    fun slowOnlyRunsAtTenFpsAndDropsBackAfterFastLeaves() {
+        compose.mainClock.autoAdvance = false
+        var showFast by mutableStateOf(false)
+        var slow: State<Long>? = null
+        var fast: State<Long>? = null
+        compose.setContent {
+            ProvideIndicatorClock {
+                slow = rememberIndicatorClock(IndicatorPace.Slow)
+                if (showFast) fast = rememberIndicatorClock(IndicatorPace.Fast)
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+
+        val slowOnlyTicks = sampleDistinctValues(frames = 32) { slow!!.value }
+        assertTrue("纯慢提示应持续推进：$slowOnlyTicks", slowOnlyTicks.size >= 4)
+        assertTrue(
+            "纯慢提示每步应约 100 ms（10 fps），实际：$slowOnlyTicks",
+            slowOnlyTicks.zipWithNext { a, b -> b - a }.all { it in 84L..116L },
+        )
+
+        compose.runOnUiThread { showFast = true }
+        compose.mainClock.advanceTimeBy(112L)
+        compose.waitForIdle()
+        val slowState = checkNotNull(slow)
+        val fastState = checkNotNull(fast)
+        val mixedFast = mutableListOf<Long>()
+        val mixedSlow = mutableListOf<Long>()
+        var lastFast = fastState.value
+        var lastSlow = slowState.value
+        repeat(32) {
+            compose.mainClock.advanceTimeByFrame()
+            val f = fastState.value
+            val s = slowState.value
+            if (f != lastFast) {
+                mixedFast.add(f)
+                lastFast = f
+            }
+            if (s != lastSlow) {
+                mixedSlow.add(s)
+                lastSlow = s
+                assertEquals("慢提示更新必须与快提示严格同帧同相", f, s)
+            }
+        }
+        assertTrue("快提示应持续推进：$mixedFast", mixedFast.size >= 8)
+        assertTrue(
+            "快提示每步应约 50 ms（20 fps），实际：$mixedFast",
+            mixedFast.zipWithNext { a, b -> b - a }.all { it in 34L..66L },
+        )
+        assertTrue("快慢同屏时慢提示应持续推进：$mixedSlow", mixedSlow.size >= 4)
+        assertTrue(
+            "快慢同屏时慢提示仍保持约 100 ms 一步（10 fps），实际：$mixedSlow",
+            mixedSlow.zipWithNext { a, b -> b - a }.all { it in 84L..116L },
+        )
+        assertTrue("慢提示的每一次时间戳都应落在快提示的同相帧上", mixedFast.containsAll(mixedSlow))
+
+        compose.runOnUiThread { showFast = false }
+        compose.mainClock.advanceTimeBy(112L)
+        compose.waitForIdle()
+        val afterFastLeaves = sampleDistinctValues(frames = 32) { slowState.value }
+        assertTrue("快提示退场后慢提示应继续推进：$afterFastLeaves", afterFastLeaves.size >= 4)
+        assertTrue(
+            "快提示退场后应回落到约 100 ms 一步（10 fps），实际：$afterFastLeaves",
+            afterFastLeaves.zipWithNext { a, b -> b - a }.all { it in 84L..116L },
+        )
+    }
+
+    @Test
     fun inactiveSubtreeDoesNotAdvanceClock() {
         compose.mainClock.autoAdvance = false
-        var clock: State<Long>? = null
+        var slow: State<Long>? = null
+        var fast: State<Long>? = null
         compose.setContent {
             ProvideIndicatorClock {
                 CompositionLocalProvider(LocalIndicatorsActive provides false) {
-                    clock = rememberIndicatorClock()
+                    slow = rememberIndicatorClock(IndicatorPace.Slow)
+                    fast = rememberIndicatorClock(IndicatorPace.Fast)
                 }
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        assertEquals(0L, clock!!.value)
+        assertEquals(0L, slow!!.value)
+        assertEquals(0L, fast!!.value)
+    }
+
+    private fun sampleDistinctValues(frames: Int, read: () -> Long): List<Long> {
+        val values = mutableListOf<Long>()
+        var last = read()
+        repeat(frames) {
+            compose.mainClock.advanceTimeByFrame()
+            val current = read()
+            if (current != last) {
+                values.add(current)
+                last = current
+            }
+        }
+        return values
     }
 }

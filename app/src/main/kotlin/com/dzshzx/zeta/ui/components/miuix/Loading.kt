@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.turn
@@ -42,7 +43,7 @@ fun LoadingSpinner(
     color: Color = Color.Gray,
     size: Dp = ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorSize,
 ) {
-    val clock = rememberIndicatorClock()
+    val clock = rememberIndicatorClock(IndicatorPace.Fast)
     Spacer(
         modifier.size(size).drawWithCache {
             val stroke =
@@ -96,7 +97,7 @@ fun LoadingPlaceholder(
 /** 模型在回答、子代理在干活时的三个跳点。只在聊天里表示「有动静、在等它」；取数据的等待用 [LoadingPlaceholder] 的转圈。 */
 @Composable
 fun TypingIndicator(modifier: Modifier = Modifier) {
-    val clock = rememberIndicatorClock()
+    val clock = rememberIndicatorClock(IndicatorPace.Slow)
     val dot = MiuixTheme.colorScheme.onBackgroundVariant
     Row(
         modifier = modifier,

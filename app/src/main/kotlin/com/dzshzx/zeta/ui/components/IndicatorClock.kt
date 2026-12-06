@@ -19,44 +19,89 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 
-/** 一直循环的提示动画每秒走几步。 */
-private const val IndicatorFps = 20
+/** 一直循环的提示动画的步频档位：慢提示（呼吸、跳点、边缘流光）用 10 fps，绕圈小点用 20 fps，两者共享同一条时钟协程并严格 2:1 同相。 */
+enum class IndicatorPace(val stepMs: Long) {
+    /** 10 fps（100 ms 一步）：呼吸、跳点、慢速流光。 */
+    Slow(100L),
 
-private const val IndicatorStepMs = 1000L / IndicatorFps
+    /** 20 fps（50 ms 一步）：小圆点绕圈旋转（LoadingSpinner、StatusMark）。 */
+    Fast(50L),
+}
 
 /** 当前子树是否允许运行循环提示动画；侧栏收起或页面被盖住时设为 false，自动暂停子树内的时钟订阅。 */
 val LocalIndicatorsActive = compositionLocalOf { true }
 
-/** 单个窗口/组合树共享的提示时钟：窗口内多个提示共用一条帧调度协程，避免各自唤醒落入相邻 Vsync 撕裂成 40+ fps。 */
+/** 单个窗口/组合树共享的提示时钟：窗口内多个提示共用唯一一条帧调度协程，按需在 10 fps 与 20 fps 间做 2:1 同相分频，避免错相叠帧。 */
 @Stable
 private class IndicatorClockScope {
-    val now = mutableLongStateOf(0L)
-    var activeCount by mutableIntStateOf(0)
+    val slow = mutableLongStateOf(0L)
+    val fast = mutableLongStateOf(0L)
+    var slowCount by mutableIntStateOf(0)
+    var fastCount by mutableIntStateOf(0)
+
+    val active: Boolean
+        get() = slowCount > 0 || fastCount > 0
+
+    val stepMs: Long
+        get() = if (fastCount > 0) IndicatorPace.Fast.stepMs else IndicatorPace.Slow.stepMs
+
+    fun subscribe(pace: IndicatorPace) {
+        when (pace) {
+            IndicatorPace.Slow -> slowCount += 1
+            IndicatorPace.Fast -> fastCount += 1
+        }
+    }
+
+    fun unsubscribe(pace: IndicatorPace) {
+        when (pace) {
+            IndicatorPace.Slow -> slowCount -= 1
+            IndicatorPace.Fast -> fastCount -= 1
+        }
+    }
+
+    fun onTick(frameMs: Long) {
+        fast.longValue = frameMs
+        if (shouldUpdateSlowIndicator(frameMs, slow.longValue)) {
+            slow.longValue = frameMs
+        }
+    }
 }
 
 private val LocalIndicatorClock = staticCompositionLocalOf<IndicatorClockScope?> { null }
 
-/** 距离下一个 50 ms 整格还要等多少毫秒；落在格边前不到半步时顺延一格，避免紧挨着上一帧立刻重画。 */
-internal fun nextIndicatorDelayMs(frameMs: Long): Long {
-    val wait = IndicatorStepMs - frameMs.mod(IndicatorStepMs)
-    return if (wait < IndicatorStepMs / 2) wait + IndicatorStepMs else wait
+/** 距离下一个 [stepMs] 整格还要等多少毫秒；落在格边前不到半步时顺延一格，避免紧挨着上一帧立刻重画。默认按 50 ms（20 fps）整格对齐，供逐字显现与高频提示共用。 */
+internal fun nextIndicatorDelayMs(
+    frameMs: Long,
+    stepMs: Long = IndicatorPace.Fast.stepMs,
+): Long {
+    val wait = stepMs - frameMs.mod(stepMs)
+    return if (wait < stepMs / 2) wait + stepMs else wait
+}
+
+/** 当前帧是否应同步推进慢速提示（100 ms 格）：落在 50 ms 偶数格上，或距上次慢步已满 100 ms 时推进。 */
+internal fun shouldUpdateSlowIndicator(frameMs: Long, lastSlowMs: Long): Boolean {
+    val fastStep = IndicatorPace.Fast.stepMs
+    val slot = (frameMs + fastStep / 2) / fastStep
+    return slot % 2L == 0L ||
+        frameMs < lastSlowMs ||
+        frameMs - lastSlowMs >= IndicatorPace.Slow.stepMs
 }
 
 /** 为当前窗口提供共享的 [rememberIndicatorClock]；仅在有活跃提示订阅时运行唯一一条低频帧循环。 */
 @Composable
 fun ProvideIndicatorClock(content: @Composable () -> Unit) {
     val scope = remember { IndicatorClockScope() }
-    LaunchedEffect(scope.activeCount > 0) {
-        if (scope.activeCount <= 0) return@LaunchedEffect
-        runIndicatorClockLoop { scope.now.longValue = it }
+    LaunchedEffect(scope.active) {
+        if (!scope.active) return@LaunchedEffect
+        runIndicatorClockLoop(stepMs = { scope.stepMs }) { scope.onTick(it) }
     }
     CompositionLocalProvider(LocalIndicatorClock provides scope, content = content)
 }
 
-private suspend fun runIndicatorClockLoop(onTick: (Long) -> Unit) {
+private suspend fun runIndicatorClockLoop(stepMs: () -> Long, onTick: (Long) -> Unit) {
     var frame = withFrameMillis { it }
     while (true) {
-        delay(nextIndicatorDelayMs(frame))
+        delay(nextIndicatorDelayMs(frame, stepMs()))
         // 在帧回调里改：要的重画落在这一帧
         withFrameMillis {
             frame = it
@@ -66,29 +111,33 @@ private suspend fun runIndicatorClockLoop(onTick: (Long) -> Unit) {
 }
 
 /**
- * 一直循环的提示动画（转圈、呼吸、闪烁的点）的时钟：当前的帧时间（毫秒），每秒只走 20 步。 取帧时间而不是从出现起算：
- * 同屏的几处提示不管什么时候出现都同一个相位，两处「进行中」一起呼吸，不一明一暗交替。 用 [turn]、[pingPong]
- * 换算成角度、透明度；同一个提示里几样东西周期不同时共用一个时钟，每步只重画一次。
+ * 一直循环的提示动画（转圈、呼吸、闪烁的点）的时钟：当前的帧时间（毫秒）。
+ * - 默认 [IndicatorPace.Slow] 为 10 fps（100 ms 一步），用于呼吸、跳点、慢速边缘流光；
+ * - 绕圈小点（`LoadingSpinner`、`StatusMark`）传入 [IndicatorPace.Fast] 为 20 fps（50 ms 一步）。
  *
- * 不用 `rememberInfiniteTransition`：它每一帧都要一次新画面，手机上是每秒 120 帧整窗重画，
- * 回答进行中等工具跑时屏上没有新字也一直画，绘制线程加主线程常占一个核的一半上下。 这些提示转得慢、变得慢，每秒 20 步看得过去，重画少到约六分之一。
+ * 同一窗口内无论多少提示始终共用唯一一条时钟协程：仅存在慢提示时按 100 ms 唤醒，出现快提示时按 50 ms 唤醒并在偶数格上同相更新慢提示，
+ * 同屏的几处提示不管何时出现都同一相位，也不会错相叠加出更高帧率。
  *
- * 值只在绘制阶段读（`graphicsLayer {}`、`drawBehind`、`Canvas`），每走一步只重画、不重组。 步子跟着 Compose 帧时钟走：界面停止、帧时钟暂停或
- * [LocalIndicatorsActive] 为 false 时停下。
+ * 不用 `rememberInfiniteTransition`：它每一帧都要一次新画面，手机上是每秒 120 帧整窗重画。 值只在绘制阶段读（`graphicsLayer {}`、
+ * `drawBehind`、`Canvas`），每走一步只重画、不重组。步子跟着 Compose 帧时钟走：界面停止、帧时钟暂停或 [LocalIndicatorsActive] 为 false
+ * 时停下。
  */
 @Composable
-fun rememberIndicatorClock(): State<Long> {
+fun rememberIndicatorClock(pace: IndicatorPace = IndicatorPace.Slow): State<Long> {
     if (!LocalIndicatorsActive.current) return remember { mutableLongStateOf(0L) }
     val shared = LocalIndicatorClock.current
     if (shared != null) {
-        DisposableEffect(shared) {
-            shared.activeCount += 1
-            onDispose { shared.activeCount -= 1 }
+        DisposableEffect(shared, pace) {
+            shared.subscribe(pace)
+            onDispose { shared.unsubscribe(pace) }
         }
-        return shared.now
+        return when (pace) {
+            IndicatorPace.Slow -> shared.slow
+            IndicatorPace.Fast -> shared.fast
+        }
     }
     val now = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { runIndicatorClockLoop { now.longValue = it } }
+    LaunchedEffect(pace) { runIndicatorClockLoop(stepMs = { pace.stepMs }) { now.longValue = it } }
     return now
 }
 
@@ -109,6 +158,6 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
 @Composable
 fun Modifier.breathing(active: Boolean): Modifier {
     if (!active) return this
-    val clock = rememberIndicatorClock()
+    val clock = rememberIndicatorClock(IndicatorPace.Slow)
     return graphicsLayer { alpha = pingPong(clock.value, 800, 0.45f, 1f) }
 }
