@@ -1,21 +1,29 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.pane.SessionPane
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,5 +200,158 @@ class SessionPaneSearchBackTest : ShotTest() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription(settingsDesc).assertExists()
         compose.onNodeWithText("排查").assertDoesNotExist()
+    }
+
+    @Test
+    fun collapsingSearchTransitionsSmoothlyWithoutOverShrinkOrHeightJump() {
+        val hub = Fixtures.readyHub(app)
+        val withArchived =
+            sessions +
+                SessionSummary(
+                    id = "s2",
+                    file = "/home/u/.claude/projects/-w/s2.jsonl",
+                    cwd = "/w",
+                    title = "已归档会话",
+                    preview = "",
+                    updated = 1_699_000_000_000L,
+                    backend = "local",
+                    today = false,
+                    archived = true,
+                )
+        compose.mainClock.autoAdvance = true
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalHub provides hub) {
+                    SessionPane(
+                        width = 320.dp,
+                        sessions = withArchived,
+                        currentSessionId = null,
+                        revealed = true,
+                        backHandlerEnabled = true,
+                        statusOf = { null },
+                        onNewChat = {},
+                        onOpen = {},
+                        onDelete = {},
+                        onRename = { _, _ -> },
+                        onArchive = { _, _ -> },
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val collapsedBounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        compose.onNode(hasSetTextAction()).performTextInput("排查")
+        compose.waitForIdle()
+
+        val expandedBounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "展开态宽度(${expandedBounds.width})应大于收起态(${collapsedBounds.width})",
+            expandedBounds.width > collapsedBounds.width,
+        )
+        assertTrue(
+            "展开态高度(${expandedBounds.height})应与收起态(${collapsedBounds.height})一致",
+            abs(expandedBounds.height - collapsedBounds.height) <= 1f,
+        )
+
+        // 逐帧推进收起过渡：搜索框宽度单调收敛到稳态、绝不比稳态更窄，且高度恒定不因占位字折行跳高
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription(Strings.commonCancel()).performClick()
+        var prevWidth = expandedBounds.width
+        repeat(20) { step ->
+            compose.mainClock.advanceTimeBy(16L)
+            val bounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "第 $step 帧搜索框被过度挤窄：${bounds.width} < 稳态 ${collapsedBounds.width}",
+                bounds.width >= collapsedBounds.width - 1f,
+            )
+            assertTrue(
+                "第 $step 帧搜索框出现回弹变宽：${bounds.width} > 上一帧 $prevWidth",
+                bounds.width <= prevWidth + 1f,
+            )
+            assertTrue(
+                "第 $step 帧搜索框高度跳变：${bounds.height} vs 基准 ${collapsedBounds.height}",
+                abs(bounds.height - collapsedBounds.height) <= 1f,
+            )
+            prevWidth = bounds.width
+        }
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.sidebarSettings()).assertExists()
+        compose.onNodeWithContentDescription(Strings.commonCancel()).assertDoesNotExist()
+    }
+
+    @Test
+    fun searchPlaceholderStaysSingleLineWithLongLabelAndLargeFont() {
+        compose.mainClock.autoAdvance = true
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = 1.5f),
+            ) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    Column(Modifier.width(150.dp)) {
+                        GlassSearchField(
+                            query = "",
+                            onQueryChange = {},
+                            expanded = false,
+                            onExpandedChange = {},
+                            label = "Search",
+                            glass = false,
+                            insideMargin = DpSize.Zero,
+                            showOutsideCancel = false,
+                        )
+                        GlassSearchField(
+                            query = "",
+                            onQueryChange = {},
+                            expanded = false,
+                            onExpandedChange = {},
+                            label = "Search conversations",
+                            glass = false,
+                            insideMargin = DpSize.Zero,
+                            showOutsideCancel = false,
+                        )
+                        GlassSearchField(
+                            query = "",
+                            onQueryChange = {},
+                            expanded = false,
+                            onExpandedChange = {},
+                            label = "搜索",
+                            glass = false,
+                            insideMargin = DpSize.Zero,
+                            showOutsideCancel = false,
+                        )
+                        GlassSearchField(
+                            query = "",
+                            onQueryChange = {},
+                            expanded = false,
+                            onExpandedChange = {},
+                            label = "搜索对话记录与历史内容",
+                            glass = false,
+                            insideMargin = DpSize.Zero,
+                            showOutsideCancel = false,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val shortEn = compose.onNodeWithText("Search").fetchSemanticsNode().boundsInRoot
+        val longEn =
+            compose.onNodeWithText("Search conversations").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "长英文占位文字高度(${longEn.height})应与单行基准(${shortEn.height})一致，不能折行撑高",
+            abs(longEn.height - shortEn.height) <= 1f,
+        )
+
+        val shortZh = compose.onNodeWithText("搜索").fetchSemanticsNode().boundsInRoot
+        val longZh = compose.onNodeWithText("搜索对话记录与历史内容").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "长中文占位文字高度(${longZh.height})应与单行基准(${shortZh.height})一致，不能折行撑高",
+            abs(longZh.height - shortZh.height) <= 1f,
+        )
     }
 }
