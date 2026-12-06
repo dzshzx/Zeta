@@ -2885,7 +2885,7 @@ object Strings {
     fun tasksEntryConversations(count: Int): String = catalog.say("tasksEntryConversations", mapOf("count" to count))
 
     /**
-     * 「{count} 个任务运行中」
+     * 「{count} 个任务」
      *
      * 侧栏「后台运行」入口的说明：有几个后台任务在跑。
      */
