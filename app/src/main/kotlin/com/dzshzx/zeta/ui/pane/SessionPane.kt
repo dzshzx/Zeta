@@ -50,7 +50,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -85,7 +84,6 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -101,6 +99,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
@@ -996,45 +995,51 @@ private fun PaneListLayer(
     onToggleReorder: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop).background(fadeColor)) {
-        CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
-            LazyColumn(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-                        ),
-                state = listState,
-                userScrollEnabled = !reorderDragging,
-                contentPadding = listPadding,
-            ) {
-                if (!selecting && !searching) {
-                    item(key = "pane_background_tasks") {
-                        BackgroundTasksEntry(
-                            hub,
-                            onOpen = {
-                                onExitReorder()
-                                onOpenBackgroundTasks()
-                            },
-                            modifier =
-                                Modifier.padding(
-                                    start = PaneHorizontalPadding,
-                                    end = PaneHorizontalPadding,
-                                    bottom = 6.dp,
-                                ),
-                        )
+        RowGlassHost(
+            enabled = activeBackdrop != null,
+            base = fadeColor,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
+                LazyColumn(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                            ),
+                    state = listState,
+                    userScrollEnabled = !reorderDragging,
+                    contentPadding = listPadding,
+                ) {
+                    if (!selecting && !searching) {
+                        item(key = "pane_background_tasks") {
+                            BackgroundTasksEntry(
+                                hub,
+                                onOpen = {
+                                    onExitReorder()
+                                    onOpenBackgroundTasks()
+                                },
+                                modifier =
+                                    Modifier.padding(
+                                        start = PaneHorizontalPadding,
+                                        end = PaneHorizontalPadding,
+                                        bottom = 6.dp,
+                                    ),
+                            )
+                        }
                     }
+                    paneItems(
+                        searching = searching,
+                        results = results,
+                        hits = hits,
+                        searchProgress = searchProgress,
+                        groups = groups,
+                        problem = hub.sessionList.problem,
+                        rows = rows,
+                        onSort = onSort,
+                        onToggleReorder = onToggleReorder,
+                    )
                 }
-                paneItems(
-                    searching = searching,
-                    results = results,
-                    hits = hits,
-                    searchProgress = searchProgress,
-                    groups = groups,
-                    problem = hub.sessionList.problem,
-                    rows = rows,
-                    onSort = onSort,
-                    onToggleReorder = onToggleReorder,
-                )
             }
         }
     }
@@ -1412,7 +1417,8 @@ private fun SessionRow(
     // 菜单项的点击读最新的那组操作（RowActions 每次重组都是新的，不拿它当记忆的键）
     val currentActions by rememberUpdatedState(actions)
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
-    val selectedBg = selectedRowBackground()
+    val glass =
+        rowLook(current = selected, selecting = selecting, checked = checked) == RowLook.Glass
     Box(
         modifier =
             modifier
@@ -1422,7 +1428,8 @@ private fun SessionRow(
         // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单
         LongPressMenu(entries = menu, enabled = !selecting) {
             SessionRowSurface(
-                background = if (selected) selectedBg else Color.Transparent,
+                background = Color.Transparent,
+                glass = glass,
                 modifier =
                     Modifier.combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -1441,10 +1448,11 @@ private fun SessionRow(
             ) {
                 SessionRowContent(
                     session = session,
-                    selected = selected,
+                    selected = glass,
                     status = status,
                     draft = draft,
                     showPin = showPinMark && pinned && !selecting,
+                    ringColor = if (glass) paneCardColor() else paneBaseColor(),
                     snippet = snippet,
                     highlight = highlight,
                 )
@@ -1458,26 +1466,22 @@ private fun SessionRow(
     }
 }
 
-/** 选中会话行的主色淡底。 */
-@Composable
-internal fun selectedRowBackground(): Color {
-    val colors = MiuixTheme.colorScheme
-    return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
-}
-
 /** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式，[elevation] 大于 0 时绘制与超椭圆一致的投影。 */
 @Composable
 internal fun SessionRowSurface(
     background: Color,
     modifier: Modifier = Modifier,
     elevation: Dp = 0.dp,
+    glass: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .cardSurface(background, elevation)
+                .then(
+                    if (glass) Modifier.rowGlass() else Modifier.cardSurface(background, elevation),
+                )
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1495,8 +1499,7 @@ private fun RowScope.SessionRowContent(
     showPin: Boolean,
     snippet: String?,
     highlight: String,
-    ringColor: Color =
-        if (selected) selectedRowBackground().compositeOver(paneBaseColor()) else paneBaseColor(),
+    ringColor: Color,
 ) {
     SessionHarnessMark(
         harness = session.harness,

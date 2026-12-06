@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -297,16 +296,14 @@ private class ReorderRowLook(
     val zIndex: Float,
     val background: Color,
     val ringColor: Color,
+    val glass: Boolean = false,
 )
 
 @Composable
 private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook =
     when {
         dragging -> ReorderRowLook(6.dp, 1f, paneCardColor(), paneCardColor())
-        selected -> {
-            val bg = selectedRowBackground()
-            ReorderRowLook(0.dp, 0f, bg, bg.compositeOver(paneBaseColor()))
-        }
+        selected -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneCardColor(), glass = true)
         else -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneBaseColor())
     }
 
@@ -348,6 +345,7 @@ internal fun ReorderableRowFrame(
         SessionRowSurface(
             background = look.background,
             elevation = look.elevation,
+            glass = look.glass,
             modifier =
                 Modifier.reorderRowSemantics(
                         canDrag = canDrag,
