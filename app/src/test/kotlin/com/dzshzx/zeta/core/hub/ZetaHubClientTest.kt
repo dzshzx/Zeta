@@ -118,16 +118,17 @@ class ZetaHubClientTest {
         assertTrue("全量 state.delta 应返回非空 cursor", cursor.isNotEmpty())
         assertNotNull(fullDelta["state"])
 
-        // since 与 cursor 对齐当前快照时，state.delta 返回增量（full == false）
+        // since 与 cursor 对齐当前快照时，state.delta 返回增量（full == false），且支持异步 callAsync
         val incremental =
             client
-                .call(
+                .callAsync(
                     "state.delta",
                     buildJsonObject {
                         put("since", snapSeq)
                         put("cursor", cursor)
                     },
                 )
+                .get(10, TimeUnit.SECONDS)
                 .jsonObject
         assertFalse(incremental.flag("full"))
         assertEquals(snapSeq, incremental.long("seq"))
@@ -158,13 +159,18 @@ class ZetaHubClientTest {
             waitUntil(5) { ProcessHandle.of(pid).map { !it.isAlive }.orElse(true) },
         )
 
-        // 关闭后再发起请求立即失败且不重启
+        // 关闭后再发起同步或异步请求立即失败且不重启
         try {
             client.call("state.delta", buildJsonObject { put("since", 0L) })
             fail("expected HubException after shutdown")
         } catch (_: HubException) {
             // expected
         }
+        assertTrue(
+            client
+                .callAsync("state.delta", buildJsonObject { put("since", 0L) })
+                .isCompletedExceptionally,
+        )
         assertFalse(client.isRunning)
     }
 

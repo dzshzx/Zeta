@@ -11,7 +11,11 @@ import com.dzshzx.zeta.core.diag.HubExitKind
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.exitsWithin
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.wire.AwayParamsWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ProbeViaParamsWire
+import com.dzshzx.zeta.core.hub.wire.ProbeViaReplyWire
+import com.dzshzx.zeta.core.hub.wire.StateDeltaParamsWire
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.ssh.CandidateProbeReply
@@ -30,11 +34,14 @@ import java.io.File
 import java.net.InetAddress
 import java.util.PriorityQueue
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,9 +50,7 @@ import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Android 端管理 Go 共用中枢子进程 `zeta-hub` 的生命周期、JSON-line 请求应答、反向回调与增量状态同步。
@@ -73,14 +78,9 @@ class ZetaHubClient(
     private val stableUptimeMs: Long = STABLE_UPTIME_MS,
     private val exitApp: (HubExit) -> Unit = { endAppProcess() },
     private val program: () -> File,
-) : SshBridge {
+) : SshBridge, HubTransport {
     /** 观察 `zeta-hub` 子进程启动成功与启动失败。 */
-    interface ChildObserver {
-        fun onStarted(pid: Long) {}
-
-        /** 启动即失败（见类注释）；[exit] 是记进 [HubExitLog] 的那一条，[failures] 是记完后的连续启动失败次数。 */
-        fun onStartFailed(exit: HubExit, failures: Int) {}
-    }
+    interface ChildObserver : HubTransport.LifecycleObserver
 
     /** Zeta 自身 Keystore 密钥（首次需要时按需取，签名不出 Keystore）。 */
     override val key: SshKey by lazy(ownKey)
@@ -119,7 +119,7 @@ class ZetaHubClient(
     /** 就绪过的子进程很快又退出时的原因；有了以后不再起子进程（见类注释）。 */
     @Volatile private var failure: String? = null
 
-    private val observers = CopyOnWriteArrayList<ChildObserver>()
+    private val observers = CopyOnWriteArrayList<HubTransport.LifecycleObserver>()
     private val eventListeners = CopyOnWriteArrayList<(HubEvent) -> Unit>()
     private val deltaListeners = CopyOnWriteArrayList<(HubDelta) -> Unit>()
 
@@ -131,52 +131,52 @@ class ZetaHubClient(
     }
 
     /** 当前已同步到的最新状态序号。 */
-    val stateSeq: Long
+    override val stateSeq: Long
         get() = synchronized(pushLock) { syncedSeq }
 
     /** 当前是否有存活子进程。 */
-    val isRunning: Boolean
+    override val isRunning: Boolean
         get() = currentChild() != null
 
     /** 当前存活子进程的 PID；未启动或已退出时为 null。 */
-    fun currentPid(): Long? = currentChild()?.pid?.takeIf { it > 0L }
+    override fun currentPid(): Long? = currentChild()?.pid?.takeIf { it > 0L }
 
-    fun addObserver(observer: ChildObserver) {
+    override fun addObserver(observer: HubTransport.LifecycleObserver) {
         observers.addIfAbsent(observer)
     }
 
-    fun removeObserver(observer: ChildObserver) {
+    override fun removeObserver(observer: HubTransport.LifecycleObserver) {
         observers.remove(observer)
     }
 
-    fun addEventListener(listener: (HubEvent) -> Unit) {
+    override fun addEventListener(listener: (HubEvent) -> Unit) {
         eventListeners.addIfAbsent(listener)
     }
 
-    fun removeEventListener(listener: (HubEvent) -> Unit) {
+    override fun removeEventListener(listener: (HubEvent) -> Unit) {
         eventListeners.remove(listener)
     }
 
-    fun addDeltaListener(listener: (HubDelta) -> Unit) {
+    override fun addDeltaListener(listener: (HubDelta) -> Unit) {
         deltaListeners.addIfAbsent(listener)
     }
 
-    fun removeDeltaListener(listener: (HubDelta) -> Unit) {
+    override fun removeDeltaListener(listener: (HubDelta) -> Unit) {
         deltaListeners.remove(listener)
     }
 
     /** 显式启动子进程并完成 `hello` + `init` 握手，返回子进程 PID。 */
-    fun start(): Long = ensureRunning().pid
+    override fun start(): Long = ensureRunning().pid
 
     /**
      * 调用 `hub/mobile` 方法（经 `zeta-hub` `method:"call"`）。 若传入
      * [onResult]，会在读循环收到成功应答时、继续读取后续推送行之前同步回调（不可阻塞等待中枢）。
      */
-    fun call(
+    override fun call(
         method: String,
-        params: JsonObject = JsonObject(emptyMap()),
-        timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS,
-        onResult: ((JsonElement) -> Unit)? = null,
+        params: JsonObject,
+        timeoutMs: Long,
+        onResult: ((JsonElement) -> Unit)?,
     ): JsonElement {
         val active = ensureRunning()
         val id = ids.incrementAndGet()
@@ -185,8 +185,30 @@ class ZetaHubClient(
         return extractCallResult(reply)
     }
 
+    override fun callAsync(
+        method: String,
+        params: JsonObject,
+        timeoutMs: Long,
+    ): CompletableFuture<JsonElement> {
+        if (closed.get()) {
+            return CompletableFuture.failedFuture(HubException("zeta-hub is shut down"))
+        }
+        val active = currentChild()
+        if (active != null) {
+            val id = ids.incrementAndGet()
+            return active
+                .requestAsync(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs)
+                .thenApply(::extractCallResult)
+        }
+        return try {
+            CompletableFuture.supplyAsync({ call(method, params, timeoutMs) }, callbackPool)
+        } catch (err: RejectedExecutionException) {
+            CompletableFuture.failedFuture(HubException("zeta-hub is shut down", err))
+        }
+    }
+
     /** 请求在统一推送线程拉取一次整份快照，并与 `changed` / `event` 按序号串行。 */
-    fun requestSnapshot() {
+    override fun requestSnapshot() {
         synchronized(pushLock) {
             snapshotRequested = true
             deltaStalled = false
@@ -198,7 +220,7 @@ class ZetaHubClient(
      * 按当前子进程生命周期去重触发一次初始全量快照：首个调用者负责入队 `state.delta(since=0)`，共用监听器的其他 Bridge 不再重复并发拉取；
      * 若启动或首次拉取失败则回滚标记允许后续重试。
      */
-    fun ensureInitialSnapshot() {
+    override fun ensureInitialSnapshot() {
         ensureRunning()
         if (!initialSnapshotRequested.compareAndSet(false, true)) return
         runCatching { requestSnapshot() }
@@ -209,13 +231,10 @@ class ZetaHubClient(
     }
 
     /** 通知中枢界面是否在后台及是否有后台观察者（悬浮胶囊/数字助理面板）正在观看流式输出。 */
-    fun setAway(away: Boolean, watching: Boolean = false) {
+    override fun setAway(away: Boolean, watching: Boolean) {
         call(
             "away",
-            buildJsonObject {
-                put("away", away)
-                put("watching", watching)
-            },
+            HubWireJson.encodeObject(AwayParamsWire.serializer(), AwayParamsWire(away, watching)),
         )
     }
 
@@ -251,32 +270,37 @@ class ZetaHubClient(
         expectedHostKey: String?,
         key: String?,
     ): RemoteHosts.Probe {
-        val params = buildJsonObject {
-            put("target", target)
-            put("via", via.key)
-            if (!expectedHostKey.isNullOrEmpty()) put("expected", expectedHostKey)
-            if (!key.isNullOrEmpty()) put("key", key)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                ProbeViaParamsWire.serializer(),
+                ProbeViaParamsWire(
+                    target = target,
+                    via = via.key,
+                    expected = expectedHostKey?.ifEmpty { null },
+                    key = key?.ifEmpty { null },
+                ),
+            )
         val reply = runCatching {
-            call("probe.via", params, timeoutMs = PROBE_TIMEOUT_MS).jsonObject
+            val raw = call("probe.via", params, timeoutMs = PROBE_TIMEOUT_MS).jsonObject
+            HubWireJson.decode(ProbeViaReplyWire.serializer(), raw, "probe.via")
         }
             .getOrElse {
                 return RemoteHosts.Probe.Failed(it.message ?: Strings.coreNotConnected())
             }
-        val hostKey = reply.str("host_key")?.ifEmpty { null }
-        if (reply.flag("host_key_changed") && hostKey != null) {
+        val hostKey = reply.hostKey?.ifEmpty { null }
+        if (reply.hostKeyChanged && hostKey != null) {
             return RemoteHosts.Probe.HostKeyChanged(hostKey)
         }
         return RemoteHosts.Probe.Ok(
-            home = reply.str("home").orEmpty(),
-            claude = reply.str("claude").orEmpty(),
-            system = reply.str("system").orEmpty(),
+            home = reply.home,
+            claude = reply.claude,
+            system = reply.system,
             hostKey = hostKey,
-            hostname = reply.str("hostname")?.ifEmpty { null },
-            agy = reply.str("agy").orEmpty(),
-            matchedKey = reply.str("matched_key")?.ifEmpty { null } ?: key?.ifEmpty { null },
-            token = reply.str("token")?.ifEmpty { null },
-            codex = reply.str("codex").orEmpty(),
+            hostname = reply.hostname?.ifEmpty { null },
+            agy = reply.agy,
+            matchedKey = reply.matchedKey?.ifEmpty { null } ?: key?.ifEmpty { null },
+            token = reply.token?.ifEmpty { null },
+            codex = reply.codex,
         )
     }
 
@@ -403,7 +427,7 @@ class ZetaHubClient(
     }
 
     /** 优雅关闭 `zeta-hub`：发送 `shutdown` 并等待进程退出，彻底清理资源。这样结束的不算意外退出，不记退出记录。 */
-    fun shutdown() {
+    override fun shutdown() {
         if (!closed.compareAndSet(false, true)) return
         shutdownLatch.countDown()
         val existing = synchronized(stateLock) { child.also { child = null } }
@@ -509,7 +533,8 @@ class ZetaHubClient(
 
     private fun fetchFullDelta(target: Child): HubDelta {
         val id = ids.incrementAndGet()
-        val params = buildJsonObject { put("since", 0L) }
+        val params =
+            HubWireJson.encodeObject(StateDeltaParamsWire.serializer(), StateDeltaParamsWire(0L))
         val reply =
             target.request(
                 id,
@@ -710,10 +735,11 @@ class ZetaHubClient(
     /** 拉一次 [since] 与 [cursor] 之后的增量；拉不成或答的格式不对时记一条诊断日志，改拉整份 `state.delta(since=0)`；仍失败时是 null。 */
     private fun fetchDelta(active: Child, since: Long, cursor: String?): HubDelta? {
         val id = ids.incrementAndGet()
-        val params = buildJsonObject {
-            put("since", since)
-            if (!cursor.isNullOrEmpty()) put("cursor", cursor)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                StateDeltaParamsWire.serializer(),
+                StateDeltaParamsWire(since = since, cursor = cursor?.ifEmpty { null }),
+            )
         val delta = runCatching {
             val reply =
                 active.request(
@@ -880,6 +906,36 @@ class ZetaHubClient(
             timeoutMs: Long,
             onResult: ((JsonElement) -> Unit)? = null,
         ): JsonObject {
+            val future = enqueueRequest(id, message, onResult)
+            return runCatching { future.get(timeoutMs, TimeUnit.MILLISECONDS) }
+                .getOrElse { err ->
+                    pending.remove(id)
+                    throw translateRequestError(err)
+                }
+        }
+
+        fun requestAsync(
+            id: Long,
+            message: JsonObject,
+            timeoutMs: Long,
+            onResult: ((JsonElement) -> Unit)? = null,
+        ): CompletableFuture<JsonObject> {
+            val future = enqueueRequest(id, message, onResult)
+            if (timeoutMs > 0L) {
+                future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            }
+            return future.handle { value, err ->
+                if (err == null) return@handle value
+                pending.remove(id)
+                throw translateRequestError(err)
+            }
+        }
+
+        private fun enqueueRequest(
+            id: Long,
+            message: JsonObject,
+            onResult: ((JsonElement) -> Unit)?,
+        ): CompletableFuture<JsonObject> {
             val future = CompletableFuture<JsonObject>()
             pending[id] = PendingRequest(future, onResult)
             if (!alive) {
@@ -890,15 +946,19 @@ class ZetaHubClient(
             } else if (!send(message)) {
                 markLost()
             }
-            return runCatching { future.get(timeoutMs, TimeUnit.MILLISECONDS) }
-                .getOrElse { err ->
-                    pending.remove(id)
-                    // 等到点了：说中枢没回应（界面上看得懂），不报 TimeoutException 没有内容的原文
-                    if (err is TimeoutException) throw HubException(Strings.sshNoResponse(), err)
-                    val cause = err.cause ?: err
-                    if (cause is HubException) throw cause
-                    throw HubException(cause.message ?: Strings.sshNoResponse(), cause)
-                }
+            return future
+        }
+
+        private fun translateRequestError(err: Throwable): HubException {
+            val cause =
+                if (err is ExecutionException || err is CompletionException) err.cause ?: err
+                else err
+            // 等到点了：说中枢没回应（界面上看得懂），不报 TimeoutException 没有内容的原文
+            if (cause is TimeoutException) {
+                return HubException(Strings.sshNoResponse(), cause)
+            }
+            if (cause is HubException) return cause
+            return HubException(cause.message ?: Strings.sshNoResponse(), cause)
         }
 
         private fun readLoop(reader: BufferedReader) {

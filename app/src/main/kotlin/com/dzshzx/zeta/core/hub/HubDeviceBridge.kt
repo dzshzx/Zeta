@@ -5,14 +5,14 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
-import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.str
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
+import com.dzshzx.zeta.core.hub.wire.CwdCheckReplyWire
+import com.dzshzx.zeta.core.hub.wire.DeviceCheckReplyWire
+import com.dzshzx.zeta.core.hub.wire.DeviceWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerSnapshotWire
+import com.dzshzx.zeta.core.hub.wire.DirShortcutWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import kotlinx.serialization.json.JsonObject
 
 /** `device.check` 的结果：检查连接成功（已在中枢刷新元信息）、主机指纹变化，或失败。 */
@@ -236,11 +236,45 @@ internal data class HubDevicesPatch(
     val listed: String? = null,
 )
 
-/** 将 `hub/mobile` 的 `Device`、`State`/`StateDelta` 与 `DeviceCheck` JSON 解码为 Kotlin 模型。 */
+/**
+ * 将 `hub/mobile` 的 `Device`、`State`/`StateDelta`、`DeviceCheck` 与 `DirPickerSnapshot` 经
+ * `core/hub/wire` 解码为 Kotlin 模型。
+ */
 internal object HubDevicesDecoder {
     fun decodeSnapshot(state: JsonObject): HubDevicesPatch {
-        val decoded = decodeDevices(state.optArray("devices"))
-        val topLocalName = state.str("local_name")?.trim()?.ifEmpty { null }
+        val wire = HubWireJson.decode(StateWire.serializer(), state, "state")
+        return fromStateWire(wire)
+    }
+
+    fun decodeDelta(delta: HubDelta): HubDevicesPatch? {
+        val wire =
+            delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
+        if (wire.full && wire.state != null) return fromStateWire(wire.state)
+        val devices = wire.devices.valueOrNull()
+        val localName = wire.localName.valueOrNull()
+        val backend = wire.backend.valueOrNull()
+        val listed = wire.listed.valueOrNull()
+        if (devices == null && localName == null && backend == null && listed == null) return null
+        val decoded = devices?.let(::decodeDevices)
+        return HubDevicesPatch(
+            full = false,
+            remoteHosts = decoded?.remotes,
+            hasLocalDevice = decoded?.hasLocal == true,
+            localCustomName = decoded?.localCustomName,
+            localDefaultCwd = decoded?.localDefaultCwd,
+            defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
+            needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
+            localNameUpdated = localName != null,
+            localName = localName?.trim()?.ifEmpty { null },
+            backendUpdated = backend != null,
+            backend = backend?.takeIf { it.isNotEmpty() },
+            listed = listed,
+        )
+    }
+
+    internal fun fromStateWire(state: StateWire): HubDevicesPatch {
+        val decoded = decodeDevices(state.devices)
+        val topLocalName = state.localName.trim().ifEmpty { null }
         return HubDevicesPatch(
             full = true,
             remoteHosts = decoded.remotes,
@@ -252,134 +286,114 @@ internal object HubDevicesDecoder {
             localNameUpdated = true,
             localName = topLocalName ?: decoded.localCustomName,
             backendUpdated = true,
-            backend = state.str("backend")?.takeIf { it.isNotEmpty() },
-            listed = state.str("listed").orEmpty(),
-        )
-    }
-
-    private fun JsonObject.hasValue(key: String): Boolean = key in this && this[key] !is JsonNull
-
-    fun decodeDelta(delta: HubDelta): HubDevicesPatch? {
-        if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
-        val raw = delta.raw
-        val hasDevices = raw.hasValue("devices")
-        val hasLocalName = raw.hasValue("local_name")
-        val hasBackend = raw.hasValue("backend")
-        val hasListed = raw.hasValue("listed")
-        if (!hasDevices && !hasLocalName && !hasBackend && !hasListed) return null
-        val decoded = if (hasDevices) decodeDevices(raw.optArray("devices")) else null
-        return HubDevicesPatch(
-            full = false,
-            remoteHosts = decoded?.remotes,
-            hasLocalDevice = decoded?.hasLocal == true,
-            localCustomName = decoded?.localCustomName,
-            localDefaultCwd = decoded?.localDefaultCwd,
-            defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
-            needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
-            localNameUpdated = hasLocalName,
-            localName = raw.str("local_name")?.trim()?.ifEmpty { null }.takeIf { hasLocalName },
-            backendUpdated = hasBackend,
-            backend = raw.str("backend")?.takeIf { it.isNotEmpty() }.takeIf { hasBackend },
-            listed = raw.str("listed").orEmpty().takeIf { hasListed },
+            backend = state.backend.ifEmpty { null },
+            listed = state.listed,
         )
     }
 
     /** `add`、`device.add` 答的 `device`：远程设备和中枢给它定的默认工具。 */
     fun decodeAddedHost(obj: JsonObject): AddedHost? =
-        decodeRemoteHost(obj)?.let {
+        decodeAddedHost(HubWireJson.decode(DeviceWire.serializer(), obj, "device"))
+
+    internal fun decodeAddedHost(wire: DeviceWire): AddedHost? =
+        toRemoteHost(wire)?.let { host ->
             AddedHost(
-                host = it,
-                defaultHarness = Harnesses.normalize(obj.str("default_harness")),
-                needsDebian = obj.bool("needs_debian") ?: (it.via == RemoteHost.Via.Debian),
+                host = host,
+                defaultHarness = Harnesses.normalize(wire.defaultHarness),
+                needsDebian = wire.needsDebian ?: (host.via == RemoteHost.Via.Debian),
             )
         }
 
-    fun decodeRemoteHost(obj: JsonObject): RemoteHost? {
-        val id = obj.str("id")?.takeIf { it.isNotEmpty() && it != Backends.LOCAL } ?: return null
+    fun decodeRemoteHost(obj: JsonObject): RemoteHost? =
+        toRemoteHost(HubWireJson.decode(DeviceWire.serializer(), obj, "device"))
+
+    private fun toRemoteHost(wire: DeviceWire): RemoteHost? {
+        val id = wire.id.takeIf { it.isNotEmpty() && it != Backends.LOCAL } ?: return null
         val via =
-            if (obj.str("via") == RemoteHost.Via.Debian.key) RemoteHost.Via.Debian
+            if (wire.via == RemoteHost.Via.Debian.key) RemoteHost.Via.Debian
             else RemoteHost.Via.Direct
-        val target = obj.str("target").orEmpty()
-        val home = obj.str("home")?.takeIf { it.isNotEmpty() } ?: "/"
-        val defaultCwd = obj.str("default_cwd")?.takeIf { it.isNotEmpty() } ?: home
+        val home = wire.home.ifEmpty { "/" }
+        val defaultCwd = wire.defaultCwd.ifEmpty { home }
         return RemoteHost(
             id = id,
-            customName = obj.str("custom_name")?.trim()?.ifEmpty { null },
-            target = target,
+            customName = wire.customName.trim().ifEmpty { null },
+            target = wire.target,
             home = home,
             defaultCwd = defaultCwd,
             via = via,
-            hostKey = obj.str("host_key")?.ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
-            hostname = obj.str("hostname")?.trim()?.ifEmpty { null },
-            connected = !obj.flag("off"),
-            key = obj.str("key")?.trim()?.ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
+            hostKey = wire.hostKey.ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
+            hostname = wire.hostname.trim().ifEmpty { null },
+            connected = !wire.off,
+            key = wire.key.trim().ifEmpty { null }.takeIf { via == RemoteHost.Via.Direct },
         )
     }
 
     fun decodeDeviceCheck(obj: JsonObject): DeviceCheckResult {
-        val hostKey = obj.str("host_key")?.ifEmpty { null }
-        if (obj.flag("host_key_changed") && hostKey != null) {
+        val wire = HubWireJson.decode(DeviceCheckReplyWire.serializer(), obj, "device.check")
+        val hostKey = wire.hostKey?.ifEmpty { null }
+        if (wire.hostKeyChanged && hostKey != null) {
             return DeviceCheckResult.HostKeyChanged(hostKey = hostKey)
         }
         val summary =
-            obj.str("summary").orEmpty().ifEmpty {
+            wire.summary.ifEmpty {
                 RemoteHosts.probeSummary(
-                    claude = obj.str("claude").orEmpty(),
-                    agy = obj.str("agy").orEmpty(),
-                    system = obj.str("system").orEmpty(),
-                    codex = obj.str("codex").orEmpty(),
+                    claude = wire.claude,
+                    agy = wire.agy,
+                    system = wire.system,
+                    codex = wire.codex,
                 )
             }
         return DeviceCheckResult.Ok(summary = summary)
     }
 
     fun decodeDirPickerSnapshot(obj: JsonObject): RemoteDirPickerSnapshot {
+        val wire = HubWireJson.decode(DirPickerSnapshotWire.serializer(), obj, "dirpicker")
         val entries =
-            obj.optArray("entries").orEmpty().mapNotNull { element ->
-                val item = element as? JsonObject ?: return@mapNotNull null
-                val name = item.str("name")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                RemoteDirEntry(name = name, target = item.str("target").orEmpty())
+            wire.entries.orEmpty().mapNotNull { item ->
+                val name = item.name.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                RemoteDirEntry(name = name, target = item.target)
             }
         return RemoteDirPickerSnapshot(
-            pickerId = obj.str("picker_id").orEmpty(),
-            stateSeq = obj.long("state_seq") ?: 0L,
-            stale = obj.flag("stale"),
-            closed = obj.flag("closed"),
-            path = obj.str("path").orEmpty(),
-            parent = obj.str("parent").orEmpty(),
-            input = obj.str("input").orEmpty(),
-            status = RemoteDirPickerStatus.fromKey(obj.str("status")),
-            loading = obj.flag("loading"),
-            checking = obj.flag("checking"),
+            pickerId = wire.pickerId,
+            stateSeq = wire.stateSeq,
+            stale = wire.stale,
+            closed = wire.closed,
+            path = wire.path,
+            parent = wire.parent,
+            input = wire.input,
+            status = RemoteDirPickerStatus.fromKey(wire.status),
+            loading = wire.loading,
+            checking = wire.checking,
             entries = entries,
-            total = obj.int("total") ?: entries.size,
-            truncated = obj.flag("truncated"),
-            problemKind = obj.str("problem_kind").orEmpty(),
-            problem = obj.str("problem").orEmpty(),
-            unreachable = obj.str("unreachable").orEmpty(),
-            shortcuts = decodeShortcuts(obj.optArray("shortcuts")),
-            canConfirm = obj.flag("can_confirm"),
-            confirmOutcome = RemoteDirConfirmOutcome.fromKey(obj.str("confirm_outcome")),
-            confirmPath = obj.str("confirm_path").orEmpty(),
-            uncheckedReason = obj.str("unchecked_reason").orEmpty(),
-            off = obj.flag("off"),
+            total = wire.total ?: entries.size,
+            truncated = wire.truncated,
+            problemKind = wire.problemKind,
+            problem = wire.problem,
+            unreachable = wire.unreachable,
+            shortcuts = toShortcuts(wire.shortcuts),
+            canConfirm = wire.canConfirm,
+            confirmOutcome = RemoteDirConfirmOutcome.fromKey(wire.confirmOutcome),
+            confirmPath = wire.confirmPath,
+            uncheckedReason = wire.uncheckedReason,
+            off = wire.off,
         )
     }
 
-    fun decodeCwdCheck(obj: JsonObject): RemoteCwdCheck =
-        RemoteCwdCheck(
-            path = obj.str("path").orEmpty(),
-            problem = obj.str("problem").orEmpty(),
-            unchecked = obj.str("unchecked").orEmpty(),
-            off = obj.flag("off"),
+    fun decodeCwdCheck(obj: JsonObject): RemoteCwdCheck {
+        val wire = HubWireJson.decode(CwdCheckReplyWire.serializer(), obj, "device.checkcwd")
+        return RemoteCwdCheck(
+            path = wire.path,
+            problem = wire.problem,
+            unchecked = wire.unchecked,
+            off = wire.off,
         )
+    }
 
-    private fun decodeShortcuts(array: JsonArray?): List<RemoteDirShortcut> =
-        array.orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
-            val kind = RemoteDirShortcutKind.fromKey(item.str("kind")) ?: return@mapNotNull null
-            val path = item.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            RemoteDirShortcut(kind = kind, path = path, label = item.str("label").orEmpty())
+    private fun toShortcuts(list: List<DirShortcutWire>?): List<RemoteDirShortcut> =
+        list.orEmpty().mapNotNull { item ->
+            val kind = RemoteDirShortcutKind.fromKey(item.kind) ?: return@mapNotNull null
+            val path = item.path.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            RemoteDirShortcut(kind = kind, path = path, label = item.label)
         }
 
     private class DecodedDevices(
@@ -391,26 +405,25 @@ internal object HubDevicesDecoder {
         val needsDebianByBackend: Map<String, Boolean>,
     )
 
-    private fun decodeDevices(array: JsonArray?): DecodedDevices {
-        val remotes = ArrayList<RemoteHost>(array?.size ?: 0)
+    private fun decodeDevices(list: List<DeviceWire>?): DecodedDevices {
+        val remotes = ArrayList<RemoteHost>(list?.size ?: 0)
         val harnesses = LinkedHashMap<String, String>()
         val needsDebian = LinkedHashMap<String, Boolean>()
         var hasLocal = false
         var localCustomName: String? = null
         var localDefaultCwd: String? = null
-        for (element in array.orEmpty()) {
-            val obj = element as? JsonObject ?: continue
-            val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: continue
-            obj.str("default_harness")
-                ?.takeIf { it.isNotEmpty() }
+        for (item in list.orEmpty()) {
+            val id = item.id.takeIf { it.isNotEmpty() } ?: continue
+            item.defaultHarness
+                .takeIf { it.isNotEmpty() }
                 ?.let { harnesses[id] = Harnesses.normalize(it) }
-            obj.bool("needs_debian")?.let { needsDebian[id] = it }
+            item.needsDebian?.let { needsDebian[id] = it }
             if (id == Backends.LOCAL) {
                 hasLocal = true
-                localCustomName = obj.str("custom_name")?.trim()?.ifEmpty { null }
-                localDefaultCwd = obj.str("default_cwd")?.trim()?.ifEmpty { null }
+                localCustomName = item.customName.trim().ifEmpty { null }
+                localDefaultCwd = item.defaultCwd.trim().ifEmpty { null }
             } else {
-                decodeRemoteHost(obj)?.let(remotes::add)
+                toRemoteHost(item)?.let(remotes::add)
             }
         }
         return DecodedDevices(

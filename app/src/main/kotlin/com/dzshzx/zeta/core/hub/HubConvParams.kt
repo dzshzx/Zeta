@@ -3,16 +3,23 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.replyJson
-import kotlinx.serialization.json.JsonArray
+import com.dzshzx.zeta.core.hub.wire.AnswerPromptParamsWire
+import com.dzshzx.zeta.core.hub.wire.BgOpenAndSendParamsWire
+import com.dzshzx.zeta.core.hub.wire.ChoiceParamsWire
+import com.dzshzx.zeta.core.hub.wire.ConvImageWire
+import com.dzshzx.zeta.core.hub.wire.ConvNewParamsWire
+import com.dzshzx.zeta.core.hub.wire.ConvOpenParamsWire
+import com.dzshzx.zeta.core.hub.wire.ConvRefParamsWire
+import com.dzshzx.zeta.core.hub.wire.ConvSendParamsWire
+import com.dzshzx.zeta.core.hub.wire.ElicitPromptParamsWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.McpReplyParamsWire
+import com.dzshzx.zeta.core.hub.wire.RewriteImageWire
+import com.dzshzx.zeta.core.hub.wire.RewriteParamsWire
+import com.dzshzx.zeta.core.hub.wire.SetSharedFoldersParamsWire
+import com.dzshzx.zeta.core.hub.wire.UnattendedWire
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 
 /** 后台无界面运行的元数据（对应 `hub.Unattended`）。 */
 data class HubUnattendedSpec(
@@ -42,16 +49,16 @@ data class HubBackgroundSendSpec(
     val key: String = "",
 )
 
-/** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数。 */
+/** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数（统一经 `core/hub/wire` `@Serializable` DTO 编码）。 */
 internal object HubConvParams {
-    fun refParams(convId: String): JsonObject = buildJsonObject { put("conv_id", convId) }
+    fun refParams(convId: String): JsonObject =
+        HubWireJson.encodeObject(ConvRefParamsWire.serializer(), ConvRefParamsWire(convId))
 
     fun mcpReplyParams(convId: String, requestId: String, response: JsonElement): JsonObject =
-        buildJsonObject {
-            put("conv_id", convId)
-            put("request_id", requestId)
-            put("response", response)
-        }
+        HubWireJson.encodeObject(
+            McpReplyParamsWire.serializer(),
+            McpReplyParamsWire(convId, requestId, response),
+        )
 
     fun openParams(
         backend: String,
@@ -60,23 +67,25 @@ internal object HubConvParams {
         cwd: String,
         title: String,
         harness: String,
-    ): JsonObject = buildJsonObject {
-        put("backend", backend)
-        put("id", sessionId)
-        if (!file.isNullOrEmpty()) put("file", file)
-        if (cwd.isNotEmpty()) put("cwd", cwd)
-        if (title.isNotEmpty()) put("title", title)
-        if (harness.isNotEmpty()) put("harness", harness)
-    }
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            ConvOpenParamsWire.serializer(),
+            ConvOpenParamsWire(
+                backend = backend,
+                id = sessionId,
+                file = file?.ifEmpty { null },
+                cwd = cwd,
+                title = title,
+                harness = harness,
+            ),
+        )
 
     /** [key] 是核心里还没有会话号的那个对话（`conv.state` 的 key）：不空时中枢接回它，核心里已经没有时照新对话打开。 */
     fun newParams(backend: String, cwd: String, harness: String, key: String = ""): JsonObject =
-        buildJsonObject {
-            put("backend", backend)
-            if (cwd.isNotEmpty()) put("cwd", cwd)
-            if (harness.isNotEmpty()) put("harness", harness)
-            if (key.isNotEmpty()) put("key", key)
-        }
+        HubWireJson.encodeObject(
+            ConvNewParamsWire.serializer(),
+            ConvNewParamsWire(backend = backend, cwd = cwd, harness = harness, key = key),
+        )
 
     fun sendParams(
         text: String,
@@ -86,130 +95,95 @@ internal object HubConvParams {
         rules: JsonObject? = null,
         unattended: HubUnattendedSpec? = null,
         allowAll: Boolean = false,
-    ): JsonObject = buildJsonObject {
-        put("text", text)
-        putImages(images)
-        if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
-        if (!mode.isNullOrEmpty()) put("mode", mode)
-        if (allowAll) put("allow_all", true)
-        rules?.let { put("rules", it) }
-        unattended?.let { putUnattended(it) }
-    }
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            ConvSendParamsWire.serializer(),
+            ConvSendParamsWire(
+                text = text,
+                images = images.map(::toWireImage),
+                files = files,
+                mode = mode?.ifEmpty { null },
+                allowAll = allowAll,
+                rules = rules,
+                unattended = unattended?.let(::toWireUnattended),
+            ),
+        )
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putImages(images: List<ConvImage>) {
-        if (images.isEmpty()) return
-        putJsonArray("images") {
-            images.forEach { im ->
-                addJsonObject {
-                    put("media_type", im.mediaType)
-                    put("data", im.data)
-                    if (im.original.isNotEmpty()) put("original", im.original)
-                }
-            }
-        }
-    }
+    fun bgOpenAndSendParams(spec: HubBackgroundSendSpec): JsonObject =
+        HubWireJson.encodeObject(
+            BgOpenAndSendParamsWire.serializer(),
+            BgOpenAndSendParamsWire(
+                backend = spec.backend,
+                cwd = spec.cwd,
+                sessionId = spec.sessionId,
+                key = spec.key,
+                file = spec.file,
+                title = spec.title,
+                harness = spec.harness,
+                model = spec.model,
+                effort = spec.effort,
+                hint = spec.hint,
+                text = spec.text,
+                images = spec.images.map(::toWireImage),
+                mode = spec.mode,
+                allowAll = spec.allowAll,
+                rules = spec.rules,
+                unattended = spec.unattended?.let(::toWireUnattended),
+            ),
+        )
 
-    fun bgOpenAndSendParams(spec: HubBackgroundSendSpec): JsonObject = buildJsonObject {
-        put("backend", spec.backend)
-        putIfNotEmpty("cwd", spec.cwd)
-        putIfNotEmpty("session_id", spec.sessionId)
-        putIfNotEmpty("key", spec.key)
-        putIfNotEmpty("file", spec.file)
-        putIfNotEmpty("title", spec.title)
-        putIfNotEmpty("harness", spec.harness)
-        putIfNotEmpty("model", spec.model)
-        putIfNotEmpty("effort", spec.effort)
-        putIfNotEmpty("hint", spec.hint)
-        putIfNotEmpty("text", spec.text)
-        putImages(spec.images)
-        putIfNotEmpty("mode", spec.mode)
-        if (spec.allowAll) put("allow_all", true)
-        spec.rules?.let { put("rules", it) }
-        spec.unattended?.let { putUnattended(it) }
-    }
-
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putIfNotEmpty(
-        key: String,
-        value: String,
-    ) {
-        if (value.isNotEmpty()) put(key, value)
-    }
-
-    fun answerParams(requestId: String, reply: PermissionReply): JsonObject = buildJsonObject {
-        put("request_id", requestId)
-        put("reply", replyJson(reply))
-    }
+    fun answerParams(requestId: String, reply: PermissionReply): JsonObject =
+        HubWireJson.encodeObject(
+            AnswerPromptParamsWire.serializer(),
+            AnswerPromptParamsWire(requestId, replyJson(reply)),
+        )
 
     fun elicitParams(
         requestId: String,
         action: String,
         values: Map<String, List<String>>?,
-    ): JsonObject = buildJsonObject {
-        put("request_id", requestId)
-        put("action", action)
-        values?.let { v ->
-            put(
-                "values",
-                JsonObject(v.mapValues { JsonArray(it.value.map(::JsonPrimitive)) }),
-            )
-        }
-    }
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            ElicitPromptParamsWire.serializer(),
+            ElicitPromptParamsWire(requestId, action, values),
+        )
 
     fun rewriteParams(
         target: String,
         text: String,
         images: List<ConvImage>,
         files: List<String>,
-    ): JsonObject = buildJsonObject {
-        put("target", target)
-        put("text", text)
-        if (images.isNotEmpty()) {
-            putJsonArray("images") {
-                images.forEach { im ->
-                    addJsonObject {
-                        put("data", im.data)
-                        if (im.original.isNotEmpty()) put("original", im.original)
-                    }
-                }
-            }
-        }
-        if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
-    }
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            RewriteParamsWire.serializer(),
+            RewriteParamsWire(
+                target = target,
+                text = text,
+                images = images.map { RewriteImageWire(it.data, it.original) },
+                files = files,
+            ),
+        )
 
-    fun choiceParams(value: String?): JsonObject = buildJsonObject {
-        put("value", value?.let(::JsonPrimitive) ?: JsonNull)
-    }
+    fun choiceParams(value: String?): JsonObject =
+        HubWireJson.encodeObject(ChoiceParamsWire.serializer(), ChoiceParamsWire(value))
 
-    fun localEnvParams(env: LocalEnvSpec): JsonObject = buildJsonObject {
-        put("rootfs", env.rootfs)
-        put("user", env.user)
-        put("uid", env.uid)
-        put("gid", env.gid)
-        put("home", env.home)
-        if (env.defaultCwd.isNotEmpty()) put("default_cwd", env.defaultCwd)
-        if (env.busybox.isNotEmpty()) put("busybox", env.busybox)
-        if (env.linuxName.isNotEmpty()) put("linux_name", env.linuxName)
-        if (env.androidUser != 0) put("android_user", env.androidUser)
-        if (env.displayName.isNotEmpty()) put("display_name", env.displayName)
-    }
+    fun localEnvParams(env: LocalEnvSpec): JsonObject =
+        HubWireJson.encodeObject(LocalEnvSpec.serializer(), env)
 
-    fun sharedFoldersParams(folders: List<SharedFolderSpec>): JsonObject = buildJsonObject {
-        putJsonArray("folders") {
-            folders.forEach { f ->
-                addJsonObject {
-                    put("name", f.name)
-                    put("source", f.source)
-                }
-            }
-        }
-    }
+    fun sharedFoldersParams(folders: List<SharedFolderSpec>): JsonObject =
+        HubWireJson.encodeObject(
+            SetSharedFoldersParamsWire.serializer(),
+            SetSharedFoldersParamsWire(folders),
+        )
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putUnattended(u: HubUnattendedSpec) {
-        putJsonObject("unattended") {
-            if (u.runId.isNotEmpty()) put("run_id", u.runId)
-            if (u.name.isNotEmpty()) put("name", u.name)
-            if (u.source.isNotEmpty()) put("source", u.source)
-            if (u.onlyOnChange) put("only_on_change", true)
-        }
-    }
+    private fun toWireImage(im: ConvImage): ConvImageWire =
+        ConvImageWire(mediaType = im.mediaType, data = im.data, original = im.original)
+
+    private fun toWireUnattended(u: HubUnattendedSpec): UnattendedWire =
+        UnattendedWire(
+            runId = u.runId,
+            name = u.name,
+            source = u.source,
+            onlyOnChange = u.onlyOnChange,
+        )
 }

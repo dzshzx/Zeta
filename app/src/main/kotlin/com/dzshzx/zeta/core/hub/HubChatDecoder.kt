@@ -11,9 +11,11 @@ import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.chatItemOf
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
@@ -23,26 +25,28 @@ import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
-import com.dzshzx.zeta.core.conv.allowAllOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
 import com.dzshzx.zeta.core.conv.chatUsageOf
-import com.dzshzx.zeta.core.conv.convMessageOf
 import com.dzshzx.zeta.core.conv.userPromptOf
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.parseSlashCommands
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.AllowAllWire
+import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
+import com.dzshzx.zeta.core.hub.wire.ChatWire
+import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
+import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
+import com.dzshzx.zeta.core.hub.wire.ComposerWire
+import com.dzshzx.zeta.core.hub.wire.ConvMessageWire
+import com.dzshzx.zeta.core.hub.wire.ConvModeWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ItemAppendWire
+import com.dzshzx.zeta.core.hub.wire.ItemsChangeWire
+import com.dzshzx.zeta.core.hub.wire.SlashCommandWire
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
+import com.dzshzx.zeta.core.hub.wire.TodoWire
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** 从 `zeta-hub` 的 `state.delta` 解码出的统一活跃对话投影补丁（前台与后台共用 `conversations` 通道）。 */
 internal data class HubChatPatch(
@@ -173,81 +177,73 @@ internal data class HubBackgroundInfo(
     val prompts: List<UserPrompt>,
 )
 
-/** 将 `hub/mobile` 的 `Chat`、`BackgroundInfo` 与 `Event` 负载解码为 Kotlin 对话层数据结构。 */
+/** 将 `hub/mobile` 的 `Chat`、`BackgroundInfo` 与 `Event` 负载经 `core/hub/wire` 解码为 Kotlin 对话层数据结构。 */
 internal object HubChatDecoder {
-    fun decodeSnapshot(snapshot: JsonObject): HubChatPatch =
+    fun decodeSnapshot(snapshot: JsonObject): HubChatPatch {
+        val wire = HubWireJson.decode(StateWire.serializer(), snapshot, "state")
+        return fromStateWire(wire)
+    }
+
+    fun decodeDelta(delta: HubDelta): HubChatPatch {
+        val wire =
+            delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
+        if (wire.full && wire.state != null) return fromStateWire(wire.state)
+        return HubChatPatch(
+            full = false,
+            hasForegroundConvId = wire.foregroundConvId.isPresent,
+            foregroundConvId =
+                if (wire.foregroundConvId.isPresent) wire.foregroundConvId.valueOrNull().orEmpty()
+                else null,
+            conversations =
+                wire.conversations.valueOrNull().orEmpty().map { fromChatWire(it, isDelta = true) },
+            removedConvIds = wire.removedConvIds.orEmpty().filter { it.isNotEmpty() },
+        )
+    }
+
+    fun decodeChat(obj: JsonObject, isDelta: Boolean = false): HubChatState {
+        val wire = HubWireJson.decode(ChatWire.serializer(), obj, "chat")
+        return fromChatWire(wire, isDelta = isDelta)
+    }
+
+    private fun fromStateWire(state: StateWire): HubChatPatch =
         HubChatPatch(
             full = true,
             hasForegroundConvId = true,
-            foregroundConvId = snapshot.str("foreground_conv_id").orEmpty(),
-            conversations = decodeConversations(snapshot, isDelta = false),
+            foregroundConvId = state.foregroundConvId,
+            conversations = state.conversations.orEmpty().map { fromChatWire(it, isDelta = false) },
         )
 
-    fun decodeDelta(delta: HubDelta): HubChatPatch {
-        if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
-        val raw = delta.raw
-        val hasFg = "foreground_conv_id" in raw
-        val fgId = if (hasFg) raw.str("foreground_conv_id").orEmpty() else null
-        return HubChatPatch(
-            full = false,
-            hasForegroundConvId = hasFg,
-            foregroundConvId = fgId,
-            conversations = decodeConversations(raw, isDelta = true),
-            removedConvIds = decodeRemovedConvIds(raw),
-        )
-    }
-
-    private fun decodeConversations(obj: JsonObject, isDelta: Boolean): List<HubChatState> =
-        obj.objectList("conversations").map { decodeChat(it, isDelta = isDelta) }
-
-    private fun decodeRemovedConvIds(obj: JsonObject): List<String> =
-        obj.optArray("removed_conv_ids")
-            .orEmpty()
-            .map {
-                (it as? JsonPrimitive)?.contentOrNull
-                    ?: throw HubFormatException("removed_conv_ids", "a list of strings")
-            }
-            .filter { it.isNotEmpty() }
-
-    fun decodeChat(obj: JsonObject, isDelta: Boolean = false): HubChatState {
-        val coreKey = obj.str("key").orEmpty()
-        val composer = obj["composer"] as? JsonObject
-        val convState = decodeConvState(obj, composer, coreKey)
-        val problem =
-            obj.str("problem")?.takeIf { it.isNotEmpty() }
-                ?: obj.str("link_problem")?.takeIf { it.isNotEmpty() }
+    internal fun fromChatWire(wire: ChatWire, isDelta: Boolean): HubChatState {
+        val composer = wire.composer.valueOrNull()
+        val convState = toConvState(wire, composer)
+        val problem = wire.problem.ifEmpty { null } ?: wire.linkProblem.ifEmpty { null }
         return HubChatState(
-            convId = obj.str("conv_id").orEmpty(),
-            backend = obj.str("backend").orEmpty(),
-            opening = obj.flag("opening"),
-            connected = obj.flag("connected"),
+            convId = wire.convId,
+            backend = wire.backend,
+            opening = wire.opening,
+            connected = wire.connected,
             problem = problem,
-            handing = obj.flag("handing"),
-            handoffProblem = obj.str("handoff_problem")?.takeIf { it.isNotEmpty() },
+            handing = wire.handing,
+            handoffProblem = wire.handoffProblem.ifEmpty { null },
             state = convState,
-            itemChanges = decodeItemChanges(obj, coreKey),
-            omittedFields = if (isDelta) detectOmittedFields(obj) else emptySet(),
+            itemChanges = toItemChanges(wire.items, wire.key),
+            omittedFields = if (isDelta) detectOmittedFields(wire) else emptySet(),
         )
     }
 
-    private val omittableFields =
+    private fun detectOmittedFields(wire: ChatWire): Set<ChatOmittedField> =
         listOf(
-            "commands" to ChatOmittedField.Commands,
-            "composer" to ChatOmittedField.Composer,
-            "raw_usage" to ChatOmittedField.RawUsage,
-            "tasks" to ChatOmittedField.Tasks,
-            "todos" to ChatOmittedField.Todos,
-            "artifacts" to ChatOmittedField.Artifacts,
-            "swarm" to ChatOmittedField.Swarm,
-            "prompts" to ChatOmittedField.Prompts,
-            "raw_queued" to ChatOmittedField.RawQueued,
-        )
-
-    private fun detectOmittedFields(obj: JsonObject): Set<ChatOmittedField> = buildSet {
-        for ((key, field) in omittableFields) {
-            if (key !in obj) add(field)
-        }
-    }
+                wire.commands to ChatOmittedField.Commands,
+                wire.composer to ChatOmittedField.Composer,
+                wire.rawUsage to ChatOmittedField.RawUsage,
+                wire.tasks to ChatOmittedField.Tasks,
+                wire.todos to ChatOmittedField.Todos,
+                wire.artifacts to ChatOmittedField.Artifacts,
+                wire.swarm to ChatOmittedField.Swarm,
+                wire.prompts to ChatOmittedField.Prompts,
+                wire.rawQueued to ChatOmittedField.RawQueued,
+            )
+            .mapNotNullTo(LinkedHashSet()) { (opt, field) -> field.takeIf { opt.isAbsent } }
 
     fun decodePrompts(array: JsonArray?): List<UserPrompt> =
         array.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::userPromptOf)
@@ -258,158 +254,144 @@ internal object HubChatDecoder {
     fun decodeEventPayload(event: HubEvent): JsonObject? = event.raw["payload"] as? JsonObject
 
     fun decodeBackgroundInfo(obj: JsonObject): HubBackgroundInfo? {
-        val convId = obj.str("conv_id")?.takeIf { it.isNotEmpty() } ?: return null
+        val wire = HubWireJson.decode(BackgroundInfoWire.serializer(), obj, "background_info")
+        val convId = wire.convId.takeIf { it.isNotEmpty() } ?: return null
         return HubBackgroundInfo(
             convId = convId,
-            backend = obj.str("backend").orEmpty(),
-            sessionId = obj.str("session_id")?.takeIf { it.isNotEmpty() },
-            key = obj.str("key").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            cwd = obj.str("cwd").orEmpty(),
-            harness = Harnesses.normalize(obj.str("harness")),
-            busy = obj.flag("busy"),
-            prompts = decodePrompts(obj["prompts"] as? JsonArray),
+            backend = wire.backend,
+            sessionId = wire.sessionId.ifEmpty { null },
+            key = wire.key,
+            title = wire.title,
+            cwd = wire.cwd,
+            harness = Harnesses.normalize(wire.harness),
+            busy = wire.busy,
+            prompts = wire.prompts.orEmpty().mapNotNull(::userPromptOf),
         )
     }
 
-    private fun decodeConvState(
-        obj: JsonObject,
-        composer: JsonObject?,
-        coreKey: String,
-    ): ConvState {
-        val mode = decodeMode(obj["conv_mode"] as? JsonObject, composer)
-        val composerModel = decodeComposerModel(composer)
-        val model =
-            obj.str("chosen_model")?.takeIf { it.isNotEmpty() }
-                ?: composerModel.chosen.ifEmpty { null }
-        val effort = composer?.str("effort")?.takeIf { it.isNotEmpty() }
-        val effortLevels = decodeEffortLevels(composer)
-        val usageModelLabel = composer?.optObject("usage")?.str("model")?.takeIf { it.isNotEmpty() }
-        val agent = composer?.str("agent")?.takeIf { it.isNotEmpty() }
-        val extraDirs = composer?.stringList("extra_dirs").orEmpty()
-        val sandbox = composer?.flag("sandbox") == true
-        val steering = composer?.flag("steering") == true
+    private fun toConvState(wire: ChatWire, composer: ComposerWire?): ConvState {
+        val mode = toMode(wire.convMode, composer)
+        val composerModel = toComposerModel(composer?.model)
+        val model = wire.chosenModel.ifEmpty { null } ?: composerModel.chosen.ifEmpty { null }
         return ConvState(
-            key = coreKey,
-            session = obj.str("session")?.takeIf { it.isNotEmpty() },
-            title = obj.str("title").orEmpty(),
-            cwd = obj.str("cwd").orEmpty(),
-            process = obj.flag("process"),
-            busy = obj.flag("busy"),
-            status = obj.str("status").orEmpty(),
-            blocked = obj.flag("blocked"),
-            occupant = (obj["occupant"] as? JsonObject)?.let(Occupant::of),
-            loadingHistory = obj.flag("loading_history"),
-            earlier = obj.int("earlier") ?: 0,
-            earlierLoading = obj.flag("earlier_loading"),
-            todos = decodeTodos(obj["todos"] as? JsonArray),
-            tasks = decodeTasks(obj["tasks"] as? JsonArray),
-            queued = decodeQueued(obj["raw_queued"] as? JsonArray, composer),
-            steering = steering,
-            prompts = decodePrompts(obj["prompts"] as? JsonArray),
-            recalled = (obj["recalled"] as? JsonObject)?.let(::convMessageOf),
+            key = wire.key,
+            session = wire.session.ifEmpty { null },
+            title = wire.title,
+            cwd = wire.cwd,
+            process = wire.process,
+            busy = wire.busy,
+            status = wire.status,
+            blocked = wire.blocked,
+            occupant = wire.occupant?.let(Occupant::of),
+            loadingHistory = wire.loadingHistory,
+            earlier = wire.earlier,
+            earlierLoading = wire.earlierLoading,
+            todos = toTodos(wire.todos.valueOrNull()),
+            tasks = toTasks(wire.tasks.valueOrNull()),
+            queued = toQueued(wire, composer),
+            steering = composer?.steering == true,
+            prompts = wire.prompts.valueOrNull().orEmpty().mapNotNull(::userPromptOf),
+            recalled = wire.recalled?.let(::toConvMessage),
             model = model,
-            reportedModel = obj.str("model")?.takeIf { it.isNotEmpty() },
-            effort = effort,
+            reportedModel = wire.model.ifEmpty { null },
+            effort = composer?.effort?.ifEmpty { null },
             mode = mode,
-            modeLabel = composer?.str("mode_label").orEmpty(),
-            modes = decodeModes(composer),
-            allowAll = allowAllOf(composer?.optObject("allow_all")),
-            commands = decodeCommands(obj["commands"] as? JsonArray),
+            modeLabel = composer?.modeLabel.orEmpty(),
+            modes = toModes(composer?.modes),
+            allowAll = composer?.allowAll?.let(::toAllowAll),
+            commands = toCommands(wire.commands.valueOrNull()),
             composerModel = composerModel,
-            effortLevels = effortLevels,
-            usageModelLabel = usageModelLabel,
-            usage = (obj["raw_usage"] as? JsonObject)?.let(::chatUsageOf) ?: ChatUsage(),
-            canRewind = obj.flag("can_rewind"),
-            rewinding = obj.flag("rewinding"),
-            lastActivity = obj.long("last_activity") ?: 0L,
-            modelFromSession = obj.flag("model_from_session"),
-            harness = Harnesses.normalize(obj.str("harness")),
-            agent = agent,
-            extraDirs = extraDirs,
-            sandbox = sandbox,
-            artifacts = decodeArtifacts(obj["artifacts"] as? JsonArray),
-            swarm = (obj["swarm"] as? JsonObject)?.let(::decodeSwarm),
-            sessionLink = obj.str("session_link").orEmpty(),
+            effortLevels = composer?.effortLevels,
+            usageModelLabel = composer?.usage?.model?.ifEmpty { null },
+            usage = wire.rawUsage.valueOrNull()?.let(::chatUsageOf) ?: ChatUsage(),
+            canRewind = wire.canRewind,
+            rewinding = wire.rewinding,
+            lastActivity = wire.lastActivity,
+            modelFromSession = wire.modelFromSession,
+            harness = Harnesses.normalize(wire.harness),
+            agent = composer?.agent?.ifEmpty { null },
+            extraDirs = composer?.extraDirs.orEmpty(),
+            sandbox = composer?.sandbox == true,
+            artifacts = toArtifacts(wire.artifacts.valueOrNull()),
+            swarm = wire.swarm.valueOrNull()?.let(::decodeSwarm),
+            sessionLink = wire.sessionLink,
         )
     }
 
-    private fun decodeComposerModel(composer: JsonObject?): ComposerModelMenu {
-        val menu = composer?.optObject("model") ?: return ComposerModelMenu()
+    private fun toAllowAll(wire: AllowAllWire): AllowAll =
+        AllowAll(on = wire.on, locked = wire.locked)
+
+    private fun toComposerModel(menu: ComposerModelMenuWire?): ComposerModelMenu {
+        if (menu == null) return ComposerModelMenu()
         return ComposerModelMenu(
-            available = menu.flag("available"),
-            canOpen = menu.flag("can_open"),
-            harness = menu.flag("harness"),
-            chosen = menu.str("chosen").orEmpty(),
-            chosenName = menu.str("chosen_name").orEmpty(),
-            inUse = menu.str("in_use").orEmpty(),
-            inUseDefault = menu.flag("in_use_default"),
-            orchestrators = decodeModelChoices(menu, "orchestrators"),
-            latest = decodeModelChoices(menu, "latest"),
-            older = decodeModelChoices(menu, "older"),
+            available = menu.available,
+            canOpen = menu.canOpen,
+            harness = menu.harness,
+            chosen = menu.chosen,
+            chosenName = menu.chosenName,
+            inUse = menu.inUse,
+            inUseDefault = menu.inUseDefault,
+            orchestrators = toModelChoices(menu.orchestrators),
+            latest = toModelChoices(menu.latest),
+            older = toModelChoices(menu.older),
         )
     }
 
-    private fun decodeModelChoices(menu: JsonObject, key: String): List<ComposerModelChoice> =
-        menu.objectList(key).mapNotNull { o ->
-            val value = o.str("value")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            ComposerModelChoice(value = value, name = o.str("name").orEmpty().ifEmpty { value })
+    private fun toModelChoices(list: List<ComposerChoiceWire>?): List<ComposerModelChoice> =
+        list.orEmpty().mapNotNull { choice ->
+            val value = choice.value.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            ComposerModelChoice(value = value, name = choice.name.ifEmpty { value })
         }
 
-    private fun decodeEffortLevels(composer: JsonObject?): List<String>? =
-        composer?.optArray("effort_levels")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-
-    private fun decodeMode(rawMode: JsonObject?, composer: JsonObject?): ConvMode {
-        val user = rawMode?.str("user").orEmpty()
-        val process = rawMode?.str("process").orEmpty()
-        val shown = composer?.str("mode").orEmpty().ifEmpty { user.ifEmpty { process } }
+    private fun toMode(rawMode: ConvModeWire?, composer: ComposerWire?): ConvMode {
+        val user = rawMode?.user.orEmpty()
+        val process = rawMode?.process.orEmpty()
+        val shown = composer?.mode.orEmpty().ifEmpty { user.ifEmpty { process } }
         return ConvMode(user = user, process = process, shown = shown)
     }
 
     /** 输入栏的 `modes`：`[{value, name}]`，名字中枢已按界面语言出好。 */
-    private fun decodeModes(composer: JsonObject?): List<Pair<String, String>> =
-        composer?.objectList("modes").orEmpty().mapNotNull { o ->
-            o.str("value")?.takeIf { it.isNotEmpty() }?.let { it to o.str("name").orEmpty() }
+    private fun toModes(list: List<ComposerChoiceWire>?): List<Pair<String, String>> =
+        list.orEmpty().mapNotNull { choice ->
+            choice.value.takeIf { it.isNotEmpty() }?.let { it to choice.name }
         }
 
     /**
      * 条目的变化按位置套（[HubChatState.mergeItems]），丢掉一项就整串错位：格式不对的变化或条目不跳过，抛 [HubFormatException]，
      * 由桥记日志、请中枢整份重发。
      */
-    private fun decodeItemChanges(chat: JsonObject, coreKey: String): List<ItemsChange> =
-        chat.objectList("items").map { change ->
-            val appendObj = change.optObject("append")
-            val append = appendObj?.let(::decodeItemAppend)
+    private fun toItemChanges(list: List<ItemsChangeWire>?, coreKey: String): List<ItemsChange> =
+        list.orEmpty().map { change ->
+            val append = change.append?.let(::toItemAppend)
             ItemsChange(
-                full = change.flag("full"),
-                at = change.int("at") ?: 0,
-                remove = change.int("remove") ?: 0,
+                full = change.full,
+                at = change.at,
+                remove = change.remove,
                 items =
                     if (append != null) emptyList()
-                    else change.objectList("items").map { chatItemOf(it, coreKey) },
+                    else change.items.orEmpty().map { chatItemOf(it, coreKey) },
                 append = append,
             )
         }
 
-    private fun decodeItemAppend(obj: JsonObject): ItemAppend {
+    private fun toItemAppend(wire: ItemAppendWire): ItemAppend {
         val id =
-            obj.str("id")?.takeIf { it.isNotEmpty() }
+            wire.id?.takeIf { it.isNotEmpty() }
                 ?: throw HubFormatException("items[].append.id", "a non-empty string")
-        val text = obj.str("text") ?: throw HubFormatException("items[].append.text", "a string")
-        return ItemAppend(id = id, stepId = obj.str("step_id").orEmpty(), text = text)
+        val text = wire.text ?: throw HubFormatException("items[].append.text", "a string")
+        return ItemAppend(id = id, stepId = wire.stepId, text = text)
     }
 
-    private fun decodeTodos(array: JsonArray?): TodoList? =
-        array
+    private fun toTodos(list: List<TodoWire>?): TodoList? =
+        list
             .orEmpty()
-            .filterIsInstance<JsonObject>()
-            .map { o ->
+            .map { todo ->
                 TodoEntry(
-                    key = o.str("key").orEmpty(),
-                    content = o.str("content").orEmpty(),
-                    activeForm = o.str("active_form").orEmpty(),
+                    key = todo.key,
+                    content = todo.content,
+                    activeForm = todo.activeForm,
                     status =
-                        when (o.str("status")) {
+                        when (todo.status) {
                             "in_progress" -> TodoStatus.InProgress
                             "completed" -> TodoStatus.Completed
                             else -> TodoStatus.Pending
@@ -419,24 +401,39 @@ internal object HubChatDecoder {
             .ifEmpty { null }
             ?.let(::TodoList)
 
-    private fun decodeTasks(array: JsonArray?): List<BackgroundTask> =
-        array.orEmpty().filterIsInstance<JsonObject>().map(::backgroundTaskOf)
+    private fun toTasks(list: List<JsonObject>?): List<BackgroundTask> =
+        list.orEmpty().map(::backgroundTaskOf)
 
-    private fun decodeQueued(rawQueued: JsonArray?, composer: JsonObject?): List<ConvMessage> {
-        if (rawQueued != null) {
-            return rawQueued.filterIsInstance<JsonObject>().map(::convMessageOf)
-        }
-        val queuedArr = composer?.get("queued") as? JsonArray ?: return emptyList()
-        return queuedArr.filterIsInstance<JsonObject>().map { o ->
-            ConvMessage(uuid = o.str("uuid").orEmpty(), text = o.str("preview").orEmpty())
-        }
+    private fun toQueued(wire: ChatWire, composer: ComposerWire?): List<ConvMessage> {
+        val raw = wire.rawQueued.valueOrNull()
+        if (raw != null) return raw.map(::toConvMessage)
+        if (wire.rawQueued.isPresent) return emptyList()
+        return composer?.queued.orEmpty().map { ConvMessage(uuid = it.uuid, text = it.preview) }
     }
 
-    private fun decodeCommands(array: JsonArray?): List<SlashCommand> =
-        array?.let(::parseSlashCommands).orEmpty()
+    private fun toConvMessage(wire: ConvMessageWire): ConvMessage =
+        ConvMessage(
+            uuid = wire.uuid,
+            text = wire.text,
+            images =
+                wire.images.orEmpty().map {
+                    ConvImage(mediaType = it.mediaType, data = it.data, original = it.original)
+                },
+            files = wire.files.orEmpty(),
+        )
 
-    private fun decodeArtifacts(array: JsonArray?): List<ArtifactInfo> =
-        array.orEmpty().filterIsInstance<JsonObject>().map(::artifactInfoOf)
+    private fun toCommands(list: List<SlashCommandWire>?): List<SlashCommand> =
+        list.orEmpty().mapNotNull { cmd ->
+            val name = cmd.name ?: return@mapNotNull null
+            SlashCommand(
+                name = name,
+                description = cmd.description,
+                argumentHint = cmd.argumentHint,
+            )
+        }
+
+    private fun toArtifacts(list: List<JsonObject>?): List<ArtifactInfo> =
+        list.orEmpty().map(::artifactInfoOf)
 
     private fun decodeSwarm(obj: JsonObject): SwarmState = HubSwarmDecoder.decodeSwarmState(obj)
 
