@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -270,13 +271,14 @@ private fun Modifier.edgeBarGlass(
     visible: Boolean,
     startFraction: Float = 0f,
 ): Modifier {
-    val alpha by
+    val alphaState =
         animateFloatAsState(
             targetValue = if (visible) 1f else 0f,
             animationSpec = tween(EdgeBarFadeMillis),
             label = "edge-bar-blur",
         )
-    val blurActive = alpha > EdgeBarActiveAlphaThreshold
+    val blurActive by
+        remember(alphaState) { derivedStateOf { alphaState.value > EdgeBarActiveAlphaThreshold } }
     val scrim =
         remember(surface, fromTop) {
             val stops =
@@ -295,7 +297,7 @@ private fun Modifier.edgeBarGlass(
         }
     return onGloballyPositioned { glass.coordinates = it }
         .layerBackdrop(glass.buttons)
-        .graphicsLayer { this.alpha = alpha }
+        .graphicsLayer { alpha = alphaState.value }
         .progressiveTextureBlur(
             backdrop = glass.page,
             shape = RectangleShape,

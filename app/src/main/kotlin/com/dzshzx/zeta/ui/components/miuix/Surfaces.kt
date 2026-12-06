@@ -61,9 +61,14 @@ private fun nestedBlockColor(): Color {
     return colors.onBackground.copy(alpha = if (colors.isDark) 0.06f else 0.04f)
 }
 
-/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 */
+private val NestedBlockShape: Shape = SquircleShape(NestedBlockCorner)
+
+/**
+ * 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 用常规路径裁切 +
+ * 背景填色，避免在半透明 `GlassCard` 内嵌套第二层离屏 `SquircleShaderMaskNode` 导致整块画空。
+ */
 @Composable
-fun Modifier.nestedBlock(): Modifier = squircleSurface(nestedBlockColor(), NestedBlockCorner)
+fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedBlockColor())
 
 /** 浮层的底色：和分组卡同色。面板里要和底色接上的渐隐也用它。 */
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
@@ -93,7 +98,7 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
 /** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
 val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
 
-private val ChatPanelGlassShape = GlassShape(ZetaCorner.XXL)
+private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.XXL)
 
 /**
  * 透明液态玻璃浮层表面：有边栏或页面背景图时渲染液态玻璃折射与高光边，否则退回 [floatSurface]。 仅用于 [pageBlurSource]
@@ -103,18 +108,18 @@ private val ChatPanelGlassShape = GlassShape(ZetaCorner.XXL)
 fun Modifier.glassFloatSurface(
     cornerRadius: Dp = ZetaCorner.XXL,
     shape: GlassShape =
-        if (cornerRadius == ZetaCorner.XXL) ChatPanelGlassShape else GlassShape(cornerRadius),
+        if (cornerRadius == ZetaCorner.XXL) ChatPanelGlassShape else clearGlassShape(cornerRadius),
     backdrop: Backdrop? = currentGlassBackdrop(),
-    edgeShape: Shape =
+    fallbackShape: Shape =
         if (cornerRadius == ZetaCorner.XXL) ChatPanelShape else SquircleShape(cornerRadius),
     style: GlassStyle = ClearGlass.style(),
 ): Modifier =
     clearGlass(
         backdrop = backdrop,
         shape = shape,
-        edgeShape = edgeShape,
+        edgeShape = shape,
         style = style,
-        fallback = { Modifier.floatSurface(edgeShape) },
+        fallback = { Modifier.floatSurface(fallbackShape) },
     )
 
 /** 输入区浮在聊天列表上的液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）：微增厚磨砂防多行文字与正文叠字。 */
@@ -123,7 +128,7 @@ fun Modifier.chatPanelSurface(
     shape: Shape = ChatPanelShape,
     glassShape: GlassShape = ChatPanelGlassShape,
 ): Modifier =
-    glassFloatSurface(shape = glassShape, edgeShape = shape, style = ClearGlass.inputStyle())
+    glassFloatSurface(shape = glassShape, fallbackShape = shape, style = ClearGlass.inputStyle())
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
 @Composable

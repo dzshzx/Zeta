@@ -16,10 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -140,9 +139,11 @@ private fun paneTopBgModifier(
         return Modifier.topBarGlass(edgeGlass, surface, visible = blurEnabled && scrolled)
     }
     if (!scrolled) return Modifier
-    return Modifier.background(
-        Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent)),
-    )
+    val brush =
+        remember(surface) {
+            Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent))
+        }
+    return Modifier.background(brush)
 }
 
 @Composable
@@ -154,9 +155,11 @@ private fun paneBottomBgModifier(
     if (edgeGlass != null && blurEnabled) {
         return Modifier.bottomBarGlass(edgeGlass, surface)
     }
-    return Modifier.background(
-        Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface)),
-    )
+    val brush =
+        remember(surface) {
+            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface))
+        }
+    return Modifier.background(brush)
 }
 
 /** 空搜索态下软键盘被系统返回收起时自动退出搜索；已输入关键词时保留搜索结果，由下一次返回退出。 */
@@ -166,17 +169,21 @@ internal fun DismissEmptySearchOnImeHide(
     queryEmpty: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    if (!active) return
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val currentQueryEmpty by rememberUpdatedState(queryEmpty)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    var seenImeOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(active, imeOpen, queryEmpty) {
-        when {
-            !active -> seenImeOpen = false
-            imeOpen -> seenImeOpen = true
-            seenImeOpen && queryEmpty -> {
-                seenImeOpen = false
-                currentOnDismiss()
+    LaunchedEffect(ime, density) {
+        var seenImeOpen = false
+        snapshotFlow { ime.getBottom(density) > 0 }
+            .collect { imeOpen ->
+                if (imeOpen) {
+                    seenImeOpen = true
+                } else if (seenImeOpen && currentQueryEmpty) {
+                    seenImeOpen = false
+                    currentOnDismiss()
+                }
             }
-        }
     }
 }

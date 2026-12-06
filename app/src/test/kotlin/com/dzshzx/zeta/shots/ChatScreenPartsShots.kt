@@ -351,33 +351,49 @@ class ChatScreenPartsShots : ShotTest() {
     @Test
     fun question() {
         val hub = chatHub()
-        hub.current.showPrompts(
+        hub.current.showPrompts(listOf(sampleQuestion()))
+        shoot("chat-question", prepare = { onNodeWithText("一起改").performClick() }) { Chat(hub) }
+    }
+
+    /** 提问卡片收起到底部输入框位置：聊天正文完整可滑动，底部只留待回应收起条。 */
+    @Test
+    fun questionMinimized() {
+        val hub = chatHub()
+        hub.current.showPrompts(listOf(sampleQuestion()))
+        shoot(
+            "chat-question-minimized",
+            prepare = {
+                onNodeWithText("一起改").performClick()
+                settle()
+                onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+            },
+        ) {
+            Chat(hub)
+        }
+    }
+
+    private fun sampleQuestion(): PermissionRequest =
+        PermissionRequest(
+            "r2",
+            "AskUserQuestion",
+            buildJsonObject {},
             listOf(
-                PermissionRequest(
-                    "r2",
-                    "AskUserQuestion",
-                    buildJsonObject {},
+                Question(
+                    "CLAUDE.md 里的构建命令要一起改吗？",
+                    "构建命令",
                     listOf(
-                        Question(
-                            "CLAUDE.md 里的构建命令要一起改吗？",
-                            "构建命令",
-                            listOf(
-                                QuestionOption(
-                                    "一起改",
-                                    "两处保持一致",
-                                    preview = "tools/gradle :app:assembleDebug",
-                                ),
-                                QuestionOption("先不改", "只改 README"),
-                            ),
-                            multiSelect = false,
-                            takesNotes = true,
+                        QuestionOption(
+                            "一起改",
+                            "两处保持一致",
+                            preview = "tools/gradle :app:assembleDebug",
                         ),
+                        QuestionOption("先不改", "只改 README"),
                     ),
+                    multiSelect = false,
+                    takesNotes = true,
                 ),
             ),
         )
-        shoot("chat-question", prepare = { onNodeWithText("一起改").performClick() }) { Chat(hub) }
-    }
 
     /** MCP 服务器要填一张表：文字、数字、开关、单选。 */
     @Test

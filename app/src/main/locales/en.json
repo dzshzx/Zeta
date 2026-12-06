@@ -2520,5 +2520,8 @@
   "composerFinishVoiceInput": "Finish voice input",
   "composerCancelVoiceInput": "Cancel voice input",
   "sidebarMoveUp": "Move up",
-  "sidebarMoveDown": "Move down"
+  "sidebarMoveDown": "Move down",
+  "promptMinimize": "Minimize to view chat",
+  "promptExpand": "Expand prompt card",
+  "promptMinimizedHint": "Tap to expand and reply"
 }

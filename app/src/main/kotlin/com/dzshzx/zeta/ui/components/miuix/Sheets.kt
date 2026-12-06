@@ -11,36 +11,50 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.overflowFade
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
-import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 悬浮圆角玻璃底部面板的四周大圆角。 */
 private val SheetCornerRadius = ZetaCorner.XXXXL
+
+/** 悬浮面板最大宽度（与 Miuix BottomSheet 默认最大宽度一致）。 */
+private val SheetMaxWidth = 640.dp
 
 /** 悬浮面板左右外边距。 */
 private val SheetOutsideMargin = DpSize(12.dp, 0.dp)
@@ -51,15 +65,57 @@ private val SheetFloatingNavGap = 8.dp
 /** 键盘弹出时悬浮面板底边与键盘顶沿的呼吸留白。 */
 private val SheetFloatingImeGap = 10.dp
 
+/** 无键盘时悬浮面板顶边在状态栏之下保留的呼吸空间（刚好让出顶栏，避免贴进状态栏）。 */
+private val SheetTopClearance = 64.dp
+
+/** 键盘弹出时悬浮面板顶边在状态栏之下保留的最小留白。 */
+private val SheetTopClearanceIme = 16.dp
+
+/** 悬浮面板限高时的最小兜底高度，防止极端矮屏把标题和按钮栏压塌。 */
+private val SheetMinMaxHeight = 180.dp
+
 /** 面板内容块之间的竖向间距。 */
 private val SheetBlockGap = 12.dp
 
 /** 面板底部内部留白（悬浮卡片内底边距）。 */
 private val SheetBottomPadding = 16.dp
 
-/** 无法启用实时玻璃着色器时的实底回退色，与 [ClearGlass.panelMaterial] 的浅/深柔雾基色对齐，保证内层白卡清晰分层。 */
-private val LightSheetFallback = Color(0xFFF6F7F9)
-private val DarkSheetFallback = Color(0xFF1B1D20)
+@Immutable
+private data class SheetWindowMetrics(
+    val overlayOutsideBottom: Dp = SheetFloatingNavGap,
+    val bottomFloatGap: Dp = SheetFloatingNavGap,
+    val imeBottom: Dp = 0.dp,
+    val maxHeight: Dp = SheetMinMaxHeight,
+)
+
+private class SheetMetricsCache(var value: SheetWindowMetrics)
+
+/**
+ * 仅在弹层可见时订阅软键盘与窗口安全区，避免页面里常驻的关闭态弹层在打字期间逐帧重组；关闭退场动画期间沿用上一帧尺寸。 底部占用按键盘与导航栏取较大值，避免键盘弹出/收起经过 `0 <
+ * imeBottom < navBottom` 过渡帧时向下跌进导航栏。
+ */
+@Composable
+private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): SheetWindowMetrics {
+    val cache = remember { SheetMetricsCache(SheetWindowMetrics()) }
+    if (!show) return cache.value
+    val density = LocalDensity.current
+    val topSafe = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+    val imeShown = imeBottom > 0.dp
+    val navGap = maxOf(outsideMargin.height, SheetFloatingNavGap)
+    val floatingGap = if (imeShown) maxOf(outsideMargin.height, SheetFloatingImeGap) else navGap
+    val bottomOccupied = maxOf(maxOf(imeBottom, navBottom) + floatingGap, navBottom + navGap)
+    val bottomFloatGap = (bottomOccupied - imeBottom).coerceAtLeast(floatingGap)
+    val overlayOutsideBottom =
+        (bottomOccupied - maxOf(imeBottom, navBottom)).coerceAtLeast(floatingGap)
+    val topClearance = topSafe + if (imeShown) SheetTopClearanceIme else SheetTopClearance
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val maxHeight = (windowHeight - topClearance - bottomOccupied).coerceAtLeast(SheetMinMaxHeight)
+    val next = SheetWindowMetrics(overlayOutsideBottom, bottomFloatGap, imeBottom, maxHeight)
+    SideEffect { cache.value = next }
+    return next
+}
 
 /**
  * 统一的悬浮四边圆角玻璃底部面板（基于 Miuix `GlassBottomSheet`），内置：
@@ -83,23 +139,38 @@ fun PageBottomSheet(
     insideMargin: DpSize = GlassBottomSheetDefaults.InsideMargin,
     allowDismiss: Boolean = true,
     showCloseButton: Boolean = allowDismiss,
+    showDragHandle: Boolean = true,
     enableNestedScroll: Boolean = true,
     scrollable: Boolean = true,
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdrop = LocalPageBackdrop.current
-    val density = LocalDensity.current
-    val imeShown = WindowInsets.ime.getBottom(density) > 0
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomFloatGap =
-        if (imeShown) maxOf(outsideMargin.height, SheetFloatingImeGap)
-        else maxOf(outsideMargin.height, navBottom + SheetFloatingNavGap)
-    val sheetShape = remember(cornerRadius) { GlassShape(cornerRadius) }
+    val metrics = rememberSheetWindowMetrics(show, outsideMargin)
+    val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
     val panelMaterial = ClearGlass.panelMaterial()
     val panelStroke = ClearGlass.stroke()
     val panelShadow = ClearGlass.shadow()
-    val fallbackColor = if (MiuixTheme.colorScheme.isDark) DarkSheetFallback else LightSheetFallback
+    val fallbackColor = ClearGlass.panelFallbackColor()
+    val fallbackModifier =
+        remember(sheetShape, fallbackColor) { Modifier.clip(sheetShape).background(fallbackColor) }
+    val sheetSurface: @Composable () -> Modifier =
+        remember(backdrop, sheetShape, panelMaterial, panelStroke, panelShadow, fallbackModifier) {
+            {
+                if (backdrop != null) {
+                    Modifier.glassPanel(
+                        backdrop = backdrop,
+                        shape = sheetShape,
+                        material = panelMaterial,
+                        stroke = panelStroke,
+                        shadow = panelShadow,
+                        fallback = fallbackModifier,
+                    )
+                } else {
+                    fallbackModifier
+                }
+            }
+        }
     val resolvedStartAction =
         remember(startAction) {
             startAction?.let<@Composable () -> Unit, @Composable () -> Unit> { action ->
@@ -128,56 +199,171 @@ fun PageBottomSheet(
         }
     val resolvedHeaderBottom =
         remember(headerBottomContent) {
-            @Composable {
-                if (headerBottomContent != null) {
+            headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
+                {
                     CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
-                        OnGlassPanel(headerBottomContent)
+                        OnGlassPanel(header)
                     }
                 }
             }
         }
+    // Miuix BottomSheetOverlayLayout 无条件绘制顶部灰色拖拽条（并强制覆写 alpha=0.2f）；
+    // 不需要拖拽条时（如仅保留右上角收起钮的待回应弹层）直接走底部停靠的 OverlayDialog，零拖拽条且样式与动效一致。
+    if (!showDragHandle) {
+        FloatingCardSheet(
+            show = show,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            title = title,
+            startAction = resolvedStartAction,
+            endAction = resolvedEndAction,
+            headerBottomContent = resolvedHeaderBottom,
+            bottomBar = bottomBar,
+            cornerRadius = cornerRadius,
+            outsideMargin = DpSize(outsideMargin.width, metrics.overlayOutsideBottom),
+            insideMargin = insideMargin,
+            maxHeight = metrics.maxHeight,
+            allowDismiss = allowDismiss,
+            scrollable = scrollable,
+            onDismissFinished = onDismissFinished,
+            fallbackColor = fallbackColor,
+            sheetSurface = sheetSurface,
+            content = content,
+        )
+        return
+    }
     // Miuix GlassBottomSheet 写死了底角 0dp 且外边距忽略垂直高度；这里直接调用其底层的公开
     // BottomSheetOverlayLayout，以四边大圆角 GlassShape + 底部悬浮留白实现独立悬浮卡片形态。
+    // BottomSheetColumn 会把调用方 modifier 套在内部 imePadding() 外侧，因此外层限高补回 imeBottom，
+    // 让内部扣完软键盘后的卡片净高与 FloatingCardSheet 严格一致且顶边不挤进状态栏。
     BottomSheetOverlayLayout(
         show = show,
-        modifier = modifier.padding(bottom = bottomFloatGap),
+        modifier =
+            modifier
+                .padding(bottom = metrics.bottomFloatGap)
+                .heightIn(max = metrics.maxHeight + metrics.imeBottom),
         title = title,
         startAction = resolvedStartAction,
         endAction = resolvedEndAction,
-        headerBottomContent = resolvedHeaderBottom,
+        headerBottomContent = { resolvedHeaderBottom?.invoke() },
         backgroundColor = fallbackColor,
         cornerRadius = cornerRadius,
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
         outsideMargin = DpSize(outsideMargin.width, 0.dp),
         insideMargin = insideMargin,
+        dragHandleColor = BottomSheetDefaults.dragHandleColor(),
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
         overlayHeader = false,
-        surface = {
-            if (backdrop != null) {
-                Modifier.glassPanel(
-                    backdrop = backdrop,
-                    shape = sheetShape,
-                    material = panelMaterial,
-                    stroke = panelStroke,
-                    shadow = panelShadow,
-                    fallback = Modifier.clip(sheetShape).background(fallbackColor),
-                )
-            } else {
-                Modifier.clip(sheetShape).background(fallbackColor)
-            }
-        },
+        surface = { sheetSurface() },
     ) { padding ->
-        CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
-            OnGlassPanel {
-                SheetBody(
-                    padding = padding,
-                    scrollable = scrollable,
-                    bottomBar = bottomBar,
-                    content = content,
+        SheetBody(
+            padding = padding,
+            scrollable = scrollable,
+            bottomBar = bottomBar,
+            content = content,
+        )
+    }
+}
+
+/** 无顶部拖拽条的悬浮圆角卡片弹层：固定停靠屏幕底部，与 [PageBottomSheet] 共用同一套玻璃材质、标题栏与底部固定操作栏。 */
+@Composable
+private fun FloatingCardSheet(
+    show: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    title: String?,
+    startAction: (@Composable () -> Unit)?,
+    endAction: (@Composable () -> Unit)?,
+    headerBottomContent: (@Composable () -> Unit)?,
+    bottomBar: (@Composable () -> Unit)?,
+    cornerRadius: Dp,
+    outsideMargin: DpSize,
+    insideMargin: DpSize,
+    maxHeight: Dp,
+    allowDismiss: Boolean,
+    scrollable: Boolean,
+    onDismissFinished: (() -> Unit)?,
+    fallbackColor: Color,
+    sheetSurface: @Composable () -> Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        modifier = modifier,
+        backgroundColor = fallbackColor,
+        onDismissRequest = onDismissRequest.takeIf { allowDismiss },
+        onDismissFinished = onDismissFinished,
+        outsideMargin = outsideMargin,
+        insideMargin = DpSize.Zero,
+        maxWidth = SheetMaxWidth,
+        largeScreen = false,
+        cornerRadius = cornerRadius,
+        surface = { sheetSurface() },
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+            if (title != null || startAction != null || endAction != null) {
+                SheetHeaderRow(
+                    title = title,
+                    startAction = startAction,
+                    endAction = endAction,
+                    horizontalPadding = insideMargin.width,
                 )
             }
+            if (headerBottomContent != null) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = insideMargin.width)) {
+                    headerBottomContent()
+                }
+            }
+            SheetBody(
+                padding = PaddingValues(horizontal = insideMargin.width),
+                scrollable = scrollable,
+                bottomBar = bottomBar,
+                content = content,
+            )
+        }
+    }
+}
+
+/** 无拖拽条弹层的顶栏：居中标题与左右操作钮对齐，无多余拖拽条留白。 */
+@Composable
+private fun SheetHeaderRow(
+    title: String?,
+    startAction: (@Composable () -> Unit)?,
+    endAction: (@Composable () -> Unit)?,
+    horizontalPadding: Dp,
+) {
+    val hasAction = startAction != null || endAction != null
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 16.dp,
+                    bottom = 12.dp,
+                )
+                .defaultMinSize(minHeight = 40.dp),
+    ) {
+        if (startAction != null) {
+            Box(Modifier.align(Alignment.CenterStart)) { startAction() }
+        }
+        if (title != null) {
+            Text(
+                text = title,
+                modifier =
+                    Modifier.align(Alignment.Center)
+                        .padding(horizontal = if (hasAction) 48.dp else 0.dp),
+                fontSize = MiuixTheme.textStyles.title4.fontSize,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (endAction != null) {
+            Box(Modifier.align(Alignment.CenterEnd)) { endAction() }
         }
     }
 }
@@ -198,61 +384,64 @@ private fun SheetBody(
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    val startPad = padding.calculateStartPadding(layoutDirection)
-    val endPad = padding.calculateEndPadding(layoutDirection)
-    val topPad = padding.calculateTopPadding()
-    if (bottomBar == null) {
-        val scroll = rememberScrollState()
-        val scrollMod =
-            if (scrollable) {
-                Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
+    CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
+        OnGlassPanel {
+            val layoutDirection = LocalLayoutDirection.current
+            val startPad = padding.calculateStartPadding(layoutDirection)
+            val endPad = padding.calculateEndPadding(layoutDirection)
+            val topPad = padding.calculateTopPadding()
+            val scrollMod =
+                if (scrollable) {
+                    val scroll = rememberScrollState()
+                    Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
+                } else {
+                    Modifier
+                }
+            if (bottomBar == null) {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .then(scrollMod)
+                            .padding(
+                                start = startPad,
+                                top = topPad,
+                                end = endPad,
+                                bottom =
+                                    maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
+                            ),
+                    verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                    content = content,
+                )
             } else {
-                Modifier
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .then(scrollMod)
+                                .padding(
+                                    start = startPad,
+                                    top = topPad,
+                                    end = endPad,
+                                    bottom = SheetBlockGap,
+                                ),
+                        verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                        content = content,
+                    )
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(
+                                    start = startPad,
+                                    end = endPad,
+                                    top = SheetBlockGap,
+                                    bottom = SheetBottomPadding,
+                                ),
+                    ) {
+                        bottomBar()
+                    }
+                }
             }
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .then(scrollMod)
-                    .padding(
-                        start = startPad,
-                        top = topPad,
-                        end = endPad,
-                        bottom = maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
-                    ),
-            verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-            content = content,
-        )
-        return
-    }
-    val scroll = rememberScrollState()
-    val scrollMod =
-        if (scrollable) {
-            Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
-        } else {
-            Modifier
-        }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .then(scrollMod)
-                    .padding(start = startPad, top = topPad, end = endPad, bottom = SheetBlockGap),
-            verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-            content = content,
-        )
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(
-                        start = startPad,
-                        end = endPad,
-                        top = SheetBlockGap,
-                        bottom = SheetBottomPadding,
-                    ),
-        ) {
-            bottomBar()
         }
     }
 }

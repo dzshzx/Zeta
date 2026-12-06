@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -244,14 +246,15 @@ private fun FieldBox(
 }
 
 /**
- * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上用和玻璃按钮 同一档的中性叠层底
- * [tonalFill]，无论直接落在磨砂面板上还是嵌套在卡片里都能拉开层次、不贴色。
+ * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上： 深色取
+ * [tonalFill]（14% 反白），浅色取 [fill8]（8% 中性灰），无论落在浅灰磨砂面板还是纯白分组卡里都能一眼看清边界。
  */
 @Composable
 @ReadOnlyComposable
 private fun fieldBackground(): Color {
     val colors = MiuixTheme.colorScheme
-    return if (LocalOnGlassPanel.current) colors.tonalFill else colors.secondaryContainer
+    if (!LocalOnGlassPanel.current) return colors.secondaryContainer
+    return if (colors.isDark) colors.tonalFill else colors.fill8
 }
 
 /** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），上边让出框的内边距。只是字，点按照常落到下面的框上。 */

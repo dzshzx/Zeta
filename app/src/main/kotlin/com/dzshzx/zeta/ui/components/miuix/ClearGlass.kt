@@ -159,16 +159,18 @@ private val LightMenuMaterial = overlayMaterial(12.dp, dark = false)
 private val DarkMenuMaterial = overlayMaterial(12.dp, dark = true)
 
 // 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字
+private val LightPanelBase = Color(0xFFF6F7F9)
+private val DarkPanelBase = Color(0xFF1B1D20)
 private val LightPanelMaterial =
     GlassMaterial(
         blurRadius = 28.dp,
-        first = GlassColorLayer(Color(0xD8F6F7F9), GlassColorBlendMode.SrcOver),
+        first = GlassColorLayer(LightPanelBase.copy(alpha = 0.85f), GlassColorBlendMode.SrcOver),
         second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
     )
 private val DarkPanelMaterial =
     GlassMaterial(
         blurRadius = 28.dp,
-        first = GlassColorLayer(Color(0xDE1B1D20), GlassColorBlendMode.SrcOver),
+        first = GlassColorLayer(DarkPanelBase.copy(alpha = 0.87f), GlassColorBlendMode.SrcOver),
         second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
     )
 
@@ -199,6 +201,12 @@ object ClearGlass {
     fun panelMaterial(): GlassMaterial =
         if (MiuixTheme.colorScheme.isDark) DarkPanelMaterial else LightPanelMaterial
 
+    /** 无法启用实时玻璃着色器时，半屏弹层的实底回退色（与 [panelMaterial] 柔雾基色同源）。 */
+    @Composable
+    @ReadOnlyComposable
+    fun panelFallbackColor(): Color =
+        if (MiuixTheme.colorScheme.isDark) DarkPanelBase else LightPanelBase
+
     /** 弹出菜单的透明玻璃外观（含折射、高光边、紧贴微托影与轻模糊）。 */
     @Composable
     fun popupVisuals(): GlassPopupVisuals =
@@ -219,6 +227,13 @@ internal fun currentGlassBackdrop(): Backdrop? =
 /** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =
     GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
+
+/**
+ * 非胶囊圆角玻璃卡片的统一轮廓：Miuix `DrawBackdropNode` 用 `GlassShape.createOutline()`（始终返回普通圆角
+ * `Outline.Rounded`）裁切玻璃本体，若 `smoothing > 0` 则 `GlassShadow` 会用超椭圆 SDF 向四角探出形成阴影鼓包； 统一 `smoothing =
+ * 0f` 使裁切、高光边、阴影与外描边轮廓完全重合。
+ */
+fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius, smoothing = 0f)
 
 /** 轮廓外侧 0.5dp 压暗细线：落在线外半个线宽，不遮盖玻璃内部高光边。 */
 @Composable

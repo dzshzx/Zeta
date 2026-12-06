@@ -17653,4 +17653,25 @@ object Strings {
      * 侧栏调整顺序态下会话行给读屏用户提供的下移自定义操作标签。
      */
     fun sidebarMoveDown(): String = catalog.say("sidebarMoveDown")
+
+    /**
+     * 「收起查看对话」
+     *
+     * 待回应弹层右上角向下箭头按钮的无障碍说明：收起到聊天底栏以便查看会话正文。
+     */
+    fun promptMinimize(): String = catalog.say("promptMinimize")
+
+    /**
+     * 「展开继续回答」
+     *
+     * 待回应弹层收起到底部悬浮条后的点击无障碍说明：还原展开问题卡片。
+     */
+    fun promptExpand(): String = catalog.say("promptExpand")
+
+    /**
+     * 「点击展开继续回答」
+     *
+     * 待回应弹层收起到底部悬浮条时没有额外摘要时的副标题提示。
+     */
+    fun promptMinimizedHint(): String = catalog.say("promptMinimizedHint")
 }
