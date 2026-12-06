@@ -50,7 +50,11 @@ func startCoreWithDir(t *testing.T, dir string) *Core {
 		assets.SetExternalDir(assetDir)
 		t.Cleanup(assets.ResetExternal)
 	}
-	c, err := Start(Config{Dir: dir, Seed: make([]byte, ed25519.SeedSize)})
+	ks, err := NewMemoryKeyStore(make([]byte, ed25519.SeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Start(Config{Dir: dir, KeyStore: ks})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +223,7 @@ func TestKeyResolveAndRejectedPerHost(t *testing.T) {
 	k2 := call[ImportKeyReply](t, c, "key.import", map[string]string{"name": "k2", "key": pemOf(t, p2, "")})
 
 	// 自动模式：按导入顺序尝试所有导入密钥，最后是 Zeta 自带密钥。
-	autoRoute, err := c.auth.Resolve("me@example.com", "")
+	autoRoute, err := c.resolver.Resolve("me@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,34 +233,34 @@ func TestKeyResolveAndRejectedPerHost(t *testing.T) {
 	if authorizedLine(autoRoute.Signers[0]) != k1.Public || authorizedLine(autoRoute.Signers[1]) != k2.Public {
 		t.Fatalf("auto Signers order mismatch")
 	}
-	if c.auth.Rejected(autoRoute).Error() != locales.MobileKeyRejected() {
-		t.Fatalf("auto rejected = %q", c.auth.Rejected(autoRoute))
+	if c.resolver.Rejected(autoRoute).Error() != locales.MobileKeyRejected() {
+		t.Fatalf("auto rejected = %q", c.resolver.Rejected(autoRoute))
 	}
 
 	// 指定 "zeta"：只尝试 Zeta 自己的密钥。
-	zetaRoute, err := c.auth.Resolve("me@example.com", sshlink.KeyZeta)
+	zetaRoute, err := c.resolver.Resolve("me@example.com", sshlink.KeyZeta)
 	if err != nil || len(zetaRoute.SignerIDs) != 1 || zetaRoute.SignerIDs[0] != sshlink.KeyZeta {
 		t.Fatalf("zeta route = %+v, err = %v", zetaRoute, err)
 	}
-	if c.auth.Rejected(zetaRoute).Error() != locales.MobileKeyRejected() {
-		t.Fatalf("zeta rejected = %q", c.auth.Rejected(zetaRoute))
+	if c.resolver.Rejected(zetaRoute).Error() != locales.MobileKeyRejected() {
+		t.Fatalf("zeta rejected = %q", c.resolver.Rejected(zetaRoute))
 	}
 
 	// 指定导入密钥：只尝试那一把。
-	k2Route, err := c.auth.Resolve("me@example.com", k2.ID)
+	k2Route, err := c.resolver.Resolve("me@example.com", k2.ID)
 	if err != nil || len(k2Route.SignerIDs) != 1 || k2Route.SignerIDs[0] != k2.ID || authorizedLine(k2Route.Signers[0]) != k2.Public {
 		t.Fatalf("k2 route = %+v, err = %v", k2Route, err)
 	}
-	if c.auth.Rejected(k2Route).Error() != locales.MobileImportedKeyRejected() {
-		t.Fatalf("k2 rejected = %q", c.auth.Rejected(k2Route))
+	if c.resolver.Rejected(k2Route).Error() != locales.MobileImportedKeyRejected() {
+		t.Fatalf("k2 rejected = %q", c.resolver.Rejected(k2Route))
 	}
 
 	// 删除 k2 后，已拿到的 k2Route 仍按当时那把报错；再 Resolve k2 报失效。
 	call[Key](t, c, "key.delete", map[string]string{"id": k2.ID})
-	if c.auth.Rejected(k2Route).Error() != locales.MobileImportedKeyRejected() {
-		t.Fatalf("deleted k2 rejected = %q", c.auth.Rejected(k2Route))
+	if c.resolver.Rejected(k2Route).Error() != locales.MobileImportedKeyRejected() {
+		t.Fatalf("deleted k2 rejected = %q", c.resolver.Rejected(k2Route))
 	}
-	if _, err := c.auth.Resolve("me@example.com", k2.ID); err == nil || err.Error() != locales.SshImportedKeyInvalid() {
+	if _, err := c.resolver.Resolve("me@example.com", k2.ID); err == nil || err.Error() != locales.SshImportedKeyInvalid() {
 		t.Fatalf("missing key Resolve err = %v", err)
 	}
 }
@@ -424,11 +428,14 @@ func hostResultForServer(srv *sshtest.Server) host.Found {
 func TestKeyLoadReconnectsDevicesThatFailed(t *testing.T) {
 	c, d, _ := newWatchedCore(t)
 	// 假设备上的核心没有密钥管理（Start 只在连真设备时装）：照 iOS 的样子装一份
-	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	ks, err := NewMemoryKeyStore(make([]byte, ed25519.SeedSize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Do(func() { c.auth = newAppAuth(signer) })
+	c.Do(func() {
+		c.keys = ks
+		c.memKeys = ks
+	})
 	id := addDevice(t, c, d)
 	d.Fail(id, "导入的私钥无效")
 	c.Do(func() {})

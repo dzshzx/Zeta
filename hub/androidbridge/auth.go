@@ -5,10 +5,10 @@ import (
 	"errors"
 	"io"
 	"net"
-	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
 	"golang.org/x/crypto/ssh"
@@ -158,17 +158,6 @@ func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
 	return signer, nil
 }
 
-func (s *server) hasImportedKey(keyID string) bool {
-	if keyID == "" || keyID == sshlink.KeyZeta {
-		return true
-	}
-	list, err := s.call(context.Background(), callMsg{Method: callListKeys})
-	if err != nil {
-		return false
-	}
-	return slices.Contains(list.keys, keyID)
-}
-
 func (s *server) dropKey(keyID string) {
 	if keyID == "" {
 		return
@@ -189,87 +178,38 @@ func (s *server) handleDropKey(r request) {
 	}
 }
 
-type appAuth struct{ s *server }
+// androidKeyStore 是 Android 管道回调密钥库的薄适配器，实现 host.KeyStore。
+type androidKeyStore struct{ s *server }
 
-func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
-	t, ok := sshlink.ParseTarget(target)
-	if !ok {
-		return sshlink.Route{}, &sshlink.Error{Code: sshlink.CodeBadDirectTarget}
-	}
-	if key == sshlink.KeyZeta {
-		signer, err := a.s.signer()
-		if err != nil {
-			return sshlink.Route{}, locales.Wrap(err, locales.AndroidZetaKeyUnavailable)
-		}
-		return sshlink.Route{
-			Target:    t,
-			Signers:   []ssh.Signer{signer},
-			SignerIDs: []string{sshlink.KeyZeta},
-			Keys:      sshlink.KeyZeta,
-		}, nil
-	}
-	if key != "" {
-		signer, err := a.s.importedSigner(key)
-		if err != nil {
-			return sshlink.Route{}, err
-		}
-		return sshlink.Route{
-			Target:    t,
-			Signers:   []ssh.Signer{signer},
-			SignerIDs: []string{key},
-			Keys:      key,
-		}, nil
-	}
-	return a.resolveAuto(t)
+func (k androidKeyStore) OwnSigner() (ssh.Signer, error) {
+	return k.s.signer()
 }
 
-// storeSigners 取 Android 侧存着的导入密钥（跳过 Zeta 自己的），返回读得出的 id 与签名器，以及读不出的个数。
-// list_keys 失败时当作没有导入密钥。
-func (s *server) storeSigners() (ids []string, signers []ssh.Signer, invalid int) {
-	list, err := s.call(context.Background(), callMsg{Method: callListKeys})
+func (k androidKeyStore) ImportedSigner(id string) (ssh.Signer, error) {
+	return k.s.importedSigner(id)
+}
+
+func (k androidKeyStore) ImportedIDs() ([]string, error) {
+	list, err := k.s.call(context.Background(), callMsg{Method: callListKeys})
 	if err != nil {
-		return nil, nil, 0
+		return nil, err
 	}
-	for _, id := range list.keys {
-		if id == "" || id == sshlink.KeyZeta {
-			continue
-		}
-		signer, err := s.importedSigner(id)
-		if err != nil {
-			invalid++
-			continue
-		}
-		ids = append(ids, id)
-		signers = append(signers, signer)
-	}
-	return ids, signers, invalid
+	return list.keys, nil
 }
 
-func (a appAuth) resolveAuto(t sshlink.Target) (sshlink.Route, error) {
-	ids, signers, invalidCount := a.s.storeSigners()
-	own, ownErr := a.s.signer()
-	if ownErr == nil {
-		signers = append(signers, own)
-		ids = append(ids, sshlink.KeyZeta)
-	}
-	if len(signers) == 0 {
-		if invalidCount > 0 {
-			return sshlink.Route{}, locales.Err(locales.SshImportedKeyInvalid)
-		}
-		return sshlink.Route{}, locales.Wrap(ownErr, locales.AndroidZetaKeyUnavailable)
-	}
-	label := sshlink.KeyZeta
-	if len(ids) > 1 || ids[0] != sshlink.KeyZeta {
-		label = "auto"
-	}
-	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil
+func (k androidKeyStore) DropKey(id string) {
+	k.s.dropKey(id)
 }
 
-func (a appAuth) Rejected(route sshlink.Route) error {
-	if len(route.SignerIDs) == 1 && route.SignerIDs[0] != sshlink.KeyZeta {
-		return locales.Err(locales.AndroidImportedKeyRejected)
+func (s *server) resolver() sshlink.Resolver {
+	return &host.KeyStoreResolver{
+		Store: androidKeyStore{s},
+		Errors: host.KeyStoreErrors{
+			OwnUnavailable:   func(err error) error { return locales.Wrap(err, locales.AndroidZetaKeyUnavailable) },
+			ImportedRejected: func() error { return locales.Err(locales.AndroidImportedKeyRejected) },
+			OwnRejected:      func() error { return locales.Err(locales.AndroidZetaKeyRejected) },
+		},
 	}
-	return locales.Err(locales.AndroidZetaKeyRejected)
 }
 
 func (s *server) dial(ctx context.Context, addr string) (net.Conn, error) {

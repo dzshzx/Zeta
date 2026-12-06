@@ -17,7 +17,29 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"golang.org/x/crypto/ssh"
 )
+
+type stubMobileKeyStore struct {
+	mu      sync.Mutex
+	ids     []string
+	dropped []string
+}
+
+func (s *stubMobileKeyStore) OwnSigner() (ssh.Signer, error) { return nil, errors.New("no own") }
+func (s *stubMobileKeyStore) ImportedSigner(string) (ssh.Signer, error) {
+	return nil, errors.New("no key")
+}
+func (s *stubMobileKeyStore) ImportedIDs() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.ids), nil
+}
+func (s *stubMobileKeyStore) DropKey(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropped = append(s.dropped, id)
+}
 
 // addDevice 探测并添加 me@box，答它的编号。
 // addBareDevice 加一台设备，不管它的连接怎么应答。
@@ -200,7 +222,7 @@ func TestDeviceHint(t *testing.T) {
 // device.add、backend、device.setharness（含 if_unset）与 pins.list / pins.import。
 func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	c, d := newCore(t)
-	c.hasKey = func(id string) bool { return id == "k-1" }
+	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
 	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	first := call[AddReply](t, c, "device.add", map[string]any{
 		"target":   "me@10.0.0.1:2222",
@@ -341,11 +363,48 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	}
 }
 
+// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd 或 device.checkcwd），必须落盘保存，
+// 后续 Linux 环境默认目录改变时保持用户所选。
+func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
+	c, _ := newCore(t)
+	env := map[string]any{
+		"rootfs": hostlink.DebianOwnRootfs, "user": "zeta", "uid": 1000, "gid": 1000,
+		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
+	}
+	call[LocalStatus](t, c, "local.set_env", env)
+
+	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并落盘保存
+	chk := call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
+	if chk.Path != "/home/zeta/a" || chk.Problem != "" || chk.Unchecked != "" || chk.Off {
+		t.Fatalf("checkcwd same-as-default = %+v", chk)
+	}
+	var saved string
+	c.Do(func() { saved = c.hub.LocalCwd() })
+	if saved != "/home/zeta/a" {
+		t.Fatalf("checkcwd did not save local cwd equal to default: got %q", saved)
+	}
+
+	// Linux 环境默认目录变化后，用户主动保存的目录保持不变
+	env["default_cwd"] = "/home/zeta/b"
+	call[LocalStatus](t, c, "local.set_env", env)
+	st := call[State](t, c, "state.snapshot", nil)
+	if len(st.Devices) != 1 || st.Devices[0].DefaultCwd != "/home/zeta/a" {
+		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
+	}
+
+	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样落盘保存
+	c.Do(func() { _ = c.hub.SetHostCwd(settings.Local, "") })
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
+	c.Do(func() { saved = c.hub.LocalCwd() })
+	if saved != "/home/zeta/b" {
+		t.Fatalf("setcwd did not save local cwd equal to default: got %q", saved)
+	}
+}
+
 func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	c, d := newCore(t)
-	var dropped []string
-	c.hasKey = func(id string) bool { return id == "k-1" }
-	c.dropKey = func(id string) { dropped = append(dropped, id) }
+	ks := &stubMobileKeyStore{ids: []string{"k-1"}}
+	c.keys = ks
 
 	key1 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	key2 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
@@ -369,10 +428,10 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		t.Fatalf("after trust_hostkey: dev=%+v opened=%d (before=%d)", dev, d.Opened(id), openedBefore)
 	}
 
-	// device.clear_key 调用 DropKey 并清空所有引用它的主机 Key。
+	// device.clear_key 调用 KeyStore.DropKey 并清空所有引用它的主机 Key。
 	call[OKReply](t, c, "device.clear_key", map[string]string{"key": "k-1"})
-	if len(dropped) != 1 || dropped[0] != "k-1" {
-		t.Fatalf("dropped = %v", dropped)
+	if len(ks.dropped) != 1 || ks.dropped[0] != "k-1" {
+		t.Fatalf("dropped = %v", ks.dropped)
 	}
 	if dev := device(t, c, id); dev.Key != "" {
 		t.Fatalf("key not cleared: %+v", dev)
@@ -390,7 +449,7 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 		},
 	}
 	openedBefore = d.Opened(id)
-	chk := call[DeviceCheck](t, c, "device.check", map[string]string{"id": id})
+	chk := call[Probed](t, c, "device.check", map[string]string{"id": id})
 	if chk.HostKeyChanged || chk.Home != "/home/newme" || chk.Hostname != "new-host" || chk.MatchedKey != "k-1" ||
 		chk.Device == nil || chk.Device.DefaultCwd != "/home/newme" || chk.Device.Key != "k-1" {
 		t.Fatalf("device.check ok = %+v", chk)
@@ -402,7 +461,7 @@ func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	// device.check 指纹变化时返回 HostKeyChanged。
 	key3 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	d.Probes["me@box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: key3}}
-	chkChanged := call[DeviceCheck](t, c, "device.check", map[string]string{"id": id})
+	chkChanged := call[Probed](t, c, "device.check", map[string]string{"id": id})
 	if !chkChanged.HostKeyChanged || chkChanged.HostKey != key3 || chkChanged.Fingerprint != sshlink.Fingerprint(key3) {
 		t.Fatalf("device.check changed = %+v", chkChanged)
 	}
@@ -538,14 +597,15 @@ func TestLocalConfigHosts(t *testing.T) {
 	}
 }
 
-type blockingRetainDevices struct {
+type asyncRetainDevices struct {
 	*hubtest.Devices
 	mu      sync.Mutex
 	entered chan struct{}
 	release chan struct{}
+	wg      sync.WaitGroup
 }
 
-func (d *blockingRetainDevices) arm() (entered, release chan struct{}) {
+func (d *asyncRetainDevices) arm() (entered, release chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.entered = make(chan struct{})
@@ -553,23 +613,28 @@ func (d *blockingRetainDevices) arm() (entered, release chan struct{}) {
 	return d.entered, d.release
 }
 
-func (d *blockingRetainDevices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
-	inner := d.Devices.PrepareRetain(ids, dropDebianTargets...)
+func (d *asyncRetainDevices) Retain(ids []string, dropDebianTargets ...string) {
+	d.Devices.Retain(ids, dropDebianTargets...)
 	if len(dropDebianTargets) == 0 {
-		return inner
+		return
 	}
 	d.mu.Lock()
 	entered, release := d.entered, d.release
 	d.entered, d.release = nil, nil
 	d.mu.Unlock()
-	return func() {
-		if entered != nil {
-			close(entered)
-			<-release
-		}
-		inner()
+	if entered == nil {
+		return
 	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		close(entered)
+		<-release
+	}()
 }
+
+func (d *asyncRetainDevices) WaitCleanup() { d.wg.Wait() }
+func (d *asyncRetainDevices) Close()       { d.wg.Wait() }
 
 func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
@@ -577,7 +642,7 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := hubtest.NewDevices()
-	bd := &blockingRetainDevices{Devices: base}
+	bd := &asyncRetainDevices{Devices: base}
 	c := New(s, bd, nil)
 	t.Cleanup(c.Close)
 	c.Do(c.hub.Start)
@@ -601,18 +666,15 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 			default:
 				close(release)
 			}
+			bd.WaitCleanup()
 		}()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			call[OKReply](t, c, method, params)
-		}()
+		call[OKReply](t, c, method, params)
 		select {
 		case <-entered:
 		case <-time.After(5 * time.Second):
-			t.Fatalf("%s did not enter deferred CloseMasters", name)
+			t.Fatalf("%s did not schedule background CloseMasters", name)
 		}
-		// 清理闭包阻塞期间，依赖核心主循环的 state.snapshot 必须立即返回
+		// 后台回收阻塞期间，依赖核心主循环的 state.snapshot 必须立即返回
 		snapDone := make(chan State, 1)
 		go func() {
 			snapDone <- call[State](t, c, "state.snapshot", nil)
@@ -623,11 +685,7 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 			t.Fatalf("%s blocked mobile.Core loop while CloseMasters was running", name)
 		}
 		close(release)
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s did not return after CloseMasters finished", name)
-		}
+		bd.WaitCleanup()
 	}
 
 	id1 := addDebian("box-connect")

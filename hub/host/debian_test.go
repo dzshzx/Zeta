@@ -150,6 +150,7 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 
 	// DropAll 必须同时断开直连 SSH 与清理经 Debian 的 ControlMaster
 	devices.DropAll("extra-box")
+	devices.WaitCleanup()
 
 	select {
 	case code := <-directDone:
@@ -177,7 +178,8 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	if err := os.WriteFile(f.sshLog, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	devices.PrepareRetain([]string{b.host.ID})()
+	devices.Retain([]string{b.host.ID})
+	devices.WaitCleanup()
 	logged, err = os.ReadFile(f.sshLog)
 	if err != nil {
 		t.Fatal(err)
@@ -185,6 +187,7 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- deb-box") {
 		t.Errorf("Retain did not close dropped ViaDebian master:\n%s", logged)
 	}
+	devices.Close()
 }
 
 // 经手机 Debian 探测：OpenSSH 连不上时给的是翻好的一句话，不是它的原话；地址格式不对时也按界面语言说。
@@ -289,7 +292,8 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 
 	// 2. 本进程从未打开过连接的 ViaDebian 目标，Retain 传入 dropDebianTargets 时仍必须关闭其 ControlMaster
 	_ = os.Remove(f.sshLog)
-	devices.PrepareRetain(nil, "stale-prev-proc")()
+	devices.Retain(nil, "stale-prev-proc")
+	devices.WaitCleanup()
 	logged, err := os.ReadFile(f.sshLog)
 	if err != nil {
 		t.Fatal(err)
@@ -304,6 +308,7 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 	}
 	_ = os.Remove(f.sshLog)
 	devices.DropAll()
+	devices.WaitCleanup()
 	logged, err = os.ReadFile(f.sshLog)
 	if err != nil {
 		t.Fatal(err)
@@ -311,25 +316,68 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- probe-only-box") {
 		t.Fatalf("DropAll did not close probed-only target:\n%s", logged)
 	}
+	devices.Close()
 }
 
-func TestDevicesPrepareRetainDefersCloseMasters(t *testing.T) {
+// Retain / DropAll 通过内部串行后台回收器异步关闭 ControlMaster，不阻塞调用方；
+// 同 target 快速断连再连时，尚未开始的旧回收按代次跳过，已在途的旧回收与新连接串行互斥不误杀新主连接。
+func TestDevicesSerialMasterRecyclerGenerationAndClose(t *testing.T) {
 	f := newFakeDebianHost(t)
 	devices := &Devices{}
 	devices.SetLocal(f.env)
 	devices.SetTimeZone("Asia/Shanghai")
+	t.Cleanup(devices.Close)
 
-	_ = os.Remove(f.sshLog)
-	closeMasters := devices.PrepareRetain(nil, "deferred-box")
-	if data, err := os.ReadFile(f.sshLog); err == nil && strings.TrimSpace(string(data)) != "" {
-		t.Fatalf("PrepareRetain should not run ssh -O exit before calling returned closure:\n%s", data)
+	entered := make(chan []string, 4)
+	release := make(chan struct{})
+	var closedTargets [][]string
+	devices.closeMastersFn = func(_ *hostlink.DebianEnv, targets []string) {
+		cp := append([]string(nil), targets...)
+		closedTargets = append(closedTargets, cp)
+		entered <- cp
+		<-release
 	}
-	closeMasters()
-	logged, err := os.ReadFile(f.sshLog)
-	if err != nil {
-		t.Fatal(err)
+
+	// 1. 排入第一个慢回收（阻塞在 release），立即返回不卡调用方
+	devices.Retain(nil, "slow-box")
+	select {
+	case got := <-entered:
+		if !reflect.DeepEqual(got, []string{"slow-box"}) {
+			t.Fatalf("first cleanup targets = %v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("background recycler did not start first job")
 	}
-	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- deferred-box") {
-		t.Fatalf("returned closure did not close deferred master:\n%s", logged)
+
+	// 2. 在第一个任务阻塞期间，再排入对 "reconnect-box" 的回收，随后在它开始前模拟快速重连（beginDebianUse）
+	devices.Retain(nil, "reconnect-box")
+	devices.beginDebianUse("reconnect-box")
+
+	// 3. 对正在执行关闭的 "slow-box" 发起重连（beginDebianUse）必须等待在途关闭完成
+	reused := make(chan struct{})
+	go func() {
+		devices.beginDebianUse("slow-box")
+		close(reused)
+	}()
+	select {
+	case <-reused:
+		t.Fatal("beginDebianUse(slow-box) should wait for in-flight CloseMasters")
+	case <-time.After(30 * time.Millisecond):
 	}
+
+	// 放行在途关闭：slow-box 的重连立即解除阻塞，且排在后面的 reconnect-box 因代次已推进被跳过
+	close(release)
+	select {
+	case <-reused:
+	case <-time.After(5 * time.Second):
+		t.Fatal("beginDebianUse(slow-box) did not resume after in-flight CloseMasters finished")
+	}
+	devices.WaitCleanup()
+	if len(closedTargets) != 1 || !reflect.DeepEqual(closedTargets[0], []string{"slow-box"}) {
+		t.Fatalf("expected reconnect-box to be skipped by generation bump, got closed=%v", closedTargets)
+	}
+
+	// 4. Close 等待剩余任务清空并幂等返回
+	devices.Close()
+	devices.Close()
 }

@@ -1,9 +1,11 @@
 package mobile
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -64,10 +66,10 @@ type importedKey struct {
 	signer ssh.Signer
 }
 
-// appAuth 用 Zeta 自己的密钥与多把已导入的 SSH 私钥登录：
-// 指定 key 时只用那一把（"zeta" 或 "k-xxxxxxxx"）；为空时按导入顺序依次尝试已导入密钥，最后尝试 Zeta 自己的密钥。
-// 导入或删除之后新起的连接立即生效；删除会主动断开正在用该密钥的直连。
-type appAuth struct {
+// MemoryKeyStore 是 iOS 端的内存密钥库薄适配器，实现 host.KeyStore：
+// 持有 Zeta 自身的 Ed25519 私钥与界面经 key.load / key.import 交入的多把已导入私钥；
+// 认证解析统一由共享的 host.KeyStoreResolver 完成。
+type MemoryKeyStore struct {
 	own ssh.Signer
 
 	mu       sync.Mutex
@@ -75,54 +77,91 @@ type appAuth struct {
 	imported map[string]importedKey
 }
 
-func newAppAuth(own ssh.Signer) *appAuth {
-	return &appAuth{own: own, imported: map[string]importedKey{}}
+// NewMemoryKeyStore 用 32 字节 Ed25519 种子构造内存密钥库。
+func NewMemoryKeyStore(seed []byte) (*MemoryKeyStore, error) {
+	if len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("key seed must be %d bytes, got %d", ed25519.SeedSize, len(seed))
+	}
+	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(seed))
+	if err != nil {
+		return nil, err
+	}
+	return NewMemoryKeyStoreFromSigner(signer), nil
 }
 
-func (a *appAuth) ownInfo() (public, fingerprint string) {
-	authorized, fp, _ := sshlink.PublicKeyInfo(a.own.PublicKey())
+// NewMemoryKeyStoreFromSigner 用已有的 Zeta 自身签名器构造内存密钥库。
+func NewMemoryKeyStoreFromSigner(own ssh.Signer) *MemoryKeyStore {
+	return &MemoryKeyStore{own: own, imported: map[string]importedKey{}}
+}
+
+// OwnSigner 见 host.KeyStore。
+func (s *MemoryKeyStore) OwnSigner() (ssh.Signer, error) {
+	return s.own, nil
+}
+
+// ImportedSigner 见 host.KeyStore。
+func (s *MemoryKeyStore) ImportedSigner(id string) (ssh.Signer, error) {
+	s.mu.Lock()
+	item, found := s.imported[id]
+	s.mu.Unlock()
+	if !found {
+		return nil, locales.Err(locales.SshImportedKeyInvalid)
+	}
+	return item.signer, nil
+}
+
+// ImportedIDs 见 host.KeyStore。
+func (s *MemoryKeyStore) ImportedIDs() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.order), nil
+}
+
+// DropKey 见 host.KeyStore。
+func (s *MemoryKeyStore) DropKey(id string) {
+	s.mu.Lock()
+	delete(s.imported, id)
+	s.order = slices.DeleteFunc(s.order, func(x string) bool { return x == id })
+	s.mu.Unlock()
+}
+
+func (s *MemoryKeyStore) ownInfo() (public, fingerprint string) {
+	authorized, fp, _ := sshlink.PublicKeyInfo(s.own.PublicKey())
 	return authorized + " zeta-ios", fp
 }
 
-func (a *appAuth) snapshot() []ImportedKey {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]ImportedKey, 0, len(a.order))
-	for _, id := range a.order {
-		if item, ok := a.imported[id]; ok {
+func (s *MemoryKeyStore) snapshot() []ImportedKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]ImportedKey, 0, len(s.order))
+	for _, id := range s.order {
+		if item, ok := s.imported[id]; ok {
 			out = append(out, item.meta)
 		}
 	}
 	return out
 }
 
-func (a *appAuth) has(id string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	_, ok := a.imported[id]
-	return ok
-}
-
-func (a *appAuth) upsert(name string, signer ssh.Signer) ImportedKey {
+func (s *MemoryKeyStore) upsert(name string, signer ssh.Signer) ImportedKey {
 	pub, fp, alg := sshlink.PublicKeyInfo(signer.PublicKey())
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" {
 		cleanName = defaultKeyName(fp)
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, id := range a.order {
-		if existing, ok := a.imported[id]; ok && existing.meta.Fingerprint == fp {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range s.order {
+		if existing, ok := s.imported[id]; ok && existing.meta.Fingerprint == fp {
 			existing.meta.Name = cleanName
 			existing.meta.Public = pub
 			existing.meta.Algorithm = alg
 			existing.signer = signer
-			a.imported[id] = existing
+			s.imported[id] = existing
 			return existing.meta
 		}
 	}
 	id := newKeyID()
-	for _, exists := a.imported[id]; exists; _, exists = a.imported[id] {
+	for _, exists := s.imported[id]; exists; _, exists = s.imported[id] {
 		id = newKeyID()
 	}
 	item := ImportedKey{
@@ -133,12 +172,12 @@ func (a *appAuth) upsert(name string, signer ssh.Signer) ImportedKey {
 		Algorithm:   alg,
 		CreatedAt:   time.Now().UnixMilli(),
 	}
-	a.order = append(a.order, id)
-	a.imported[id] = importedKey{meta: item, signer: signer}
+	s.order = append(s.order, id)
+	s.imported[id] = importedKey{meta: item, signer: signer}
 	return item
 }
 
-func (a *appAuth) load(items []keyLoadItem) error {
+func (s *MemoryKeyStore) load(items []keyLoadItem) error {
 	var order []string
 	loaded := make(map[string]importedKey, len(items))
 	seenFP := make(map[string]bool, len(items))
@@ -178,77 +217,14 @@ func (a *appAuth) load(items []keyLoadItem) error {
 		order = append(order, id)
 		loaded[id] = importedKey{meta: meta, signer: signer}
 	}
-	a.mu.Lock()
-	a.order = order
-	a.imported = loaded
-	a.mu.Unlock()
+	s.mu.Lock()
+	s.order = order
+	s.imported = loaded
+	s.mu.Unlock()
 	if hadInvalid {
 		return locales.Err(locales.SshImportedKeyInvalid)
 	}
 	return nil
-}
-
-func (a *appAuth) remove(id string) {
-	a.mu.Lock()
-	delete(a.imported, id)
-	a.order = slices.DeleteFunc(a.order, func(x string) bool { return x == id })
-	a.mu.Unlock()
-}
-
-// Resolve 见 sshlink.Resolver。
-func (a *appAuth) Resolve(target, key string) (sshlink.Route, error) {
-	t, ok := sshlink.ParseTarget(target)
-	if !ok {
-		return sshlink.Route{}, &sshlink.Error{Code: sshlink.CodeBadDirectTarget}
-	}
-	if key == sshlink.KeyZeta {
-		return sshlink.Route{
-			Target:    t,
-			Signers:   []ssh.Signer{a.own},
-			SignerIDs: []string{sshlink.KeyZeta},
-			Keys:      sshlink.KeyZeta,
-		}, nil
-	}
-	if key != "" {
-		a.mu.Lock()
-		item, found := a.imported[key]
-		a.mu.Unlock()
-		if !found {
-			return sshlink.Route{}, locales.Err(locales.SshImportedKeyInvalid)
-		}
-		return sshlink.Route{
-			Target:    t,
-			Signers:   []ssh.Signer{item.signer},
-			SignerIDs: []string{key},
-			Keys:      key,
-		}, nil
-	}
-	a.mu.Lock()
-	signers := make([]ssh.Signer, 0, len(a.order)+1)
-	ids := make([]string, 0, len(a.order)+1)
-	for _, id := range a.order {
-		if item, ok := a.imported[id]; ok {
-			signers = append(signers, item.signer)
-			ids = append(ids, id)
-		}
-	}
-	a.mu.Unlock()
-	signers = append(signers, a.own)
-	ids = append(ids, sshlink.KeyZeta)
-	label := sshlink.KeyZeta
-	if len(ids) > 1 {
-		label = "auto"
-	}
-	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil
-}
-
-// Rejected 见 sshlink.Resolver。
-// 按这次连接实际送出的密钥集合判断（中途删改导入密钥时，已发出的连接仍按它连接时用的那批说）。
-func (a *appAuth) Rejected(route sshlink.Route) error {
-	if len(route.SignerIDs) == 1 && route.SignerIDs[0] != sshlink.KeyZeta {
-		return locales.Err(locales.MobileImportedKeyRejected)
-	}
-	return locales.Err(locales.MobileKeyRejected)
 }
 
 // parseKey 读导入的私钥（OpenSSH 或 PEM 格式，可以有密码），答签名用的和去掉密码后的 OpenSSH 格式（界面存进钥匙串，
@@ -286,23 +262,23 @@ func init() {
 }
 
 func (c *Core) key() (Key, error) {
-	if c.auth == nil {
+	if c.memKeys == nil {
 		return Key{}, errNoKeyMgmt
 	}
-	public, fp := c.auth.ownInfo()
+	public, fp := c.memKeys.ownInfo()
 	return Key{
 		Public:      public,
 		Fingerprint: fp,
 		Version:     appversion.Current().Name,
-		Imported:    c.auth.snapshot(),
+		Imported:    c.memKeys.snapshot(),
 	}, nil
 }
 
 func (c *Core) keyLoad(p keyLoadParams) (Key, error) {
-	if c.auth == nil {
+	if c.memKeys == nil {
 		return Key{}, errNoKeyMgmt
 	}
-	err := c.auth.load(p.Keys)
+	err := c.memKeys.load(p.Keys)
 	// 界面在核心起来以后才交来密钥（iOS 从钥匙串读）：这之前就去连、因为找不到指定的密钥没连上的设备，这时重连一次。
 	// 会话列表一次都没连上过的不会自己再试。
 	c.Do(c.hub.Refresh)
@@ -313,26 +289,25 @@ func (c *Core) keyLoad(p keyLoadParams) (Key, error) {
 }
 
 func (c *Core) keyImport(p keyImportParams) (ImportKeyReply, error) {
-	if c.auth == nil {
+	if c.memKeys == nil {
 		return ImportKeyReply{}, errNoKeyMgmt
 	}
 	signer, pemText, err := parseKey(p.Key, p.Passphrase)
 	if err != nil {
 		return ImportKeyReply{}, err
 	}
-	meta := c.auth.upsert(p.Name, signer)
+	meta := c.memKeys.upsert(p.Name, signer)
 	return ImportKeyReply{ImportedKey: meta, PEM: pemText}, nil
 }
 
 func (c *Core) keyDelete(p keyDeleteParams) (Key, error) {
-	if c.auth == nil {
+	if c.memKeys == nil {
 		return Key{}, errNoKeyMgmt
 	}
 	id := strings.TrimSpace(p.ID)
 	if id == "" || id == sshlink.KeyZeta {
 		return c.key()
 	}
-	c.auth.remove(id)
 	c.dropDirectKey(id)
 	if err := c.clearHostsKey(id); err != nil {
 		return Key{}, err

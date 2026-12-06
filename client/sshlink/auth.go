@@ -29,6 +29,11 @@ type Resolver interface {
 	Rejected(route Route) error
 }
 
+// TargetResolver 只解析地址 target 的连接目标（不读取或校验任何私钥），供两步 TOFU 第一步仅握手取主机公钥使用。
+type TargetResolver interface {
+	ResolveTarget(target string) (Target, error)
+}
+
 // Problem 是已经写成一句给人看的话的连接问题。
 type Problem string
 
@@ -77,22 +82,40 @@ func sshCommand() string {
 	return "ssh"
 }
 
-// Resolve 见 Resolver。
-func (a *OpenSSH) Resolve(target, key string) (Route, error) {
+// resolveConfig 经 ssh -G 解析地址 target 的 OpenSSH 配置并拦截 ProxyJump/ProxyCommand。
+func (a *OpenSSH) resolveConfig(target string) (ResolvedConfig, error) {
 	args, _, err := SSHGArgs(target)
 	if err != nil {
-		return Route{}, err
+		return ResolvedConfig{}, err
 	}
 	output, err := a.run(args)
 	if err != nil {
-		return Route{}, err
+		return ResolvedConfig{}, err
 	}
 	cfg, err := ParseResolvedConfig(target, output, a.Home, a.userName())
 	if err != nil {
-		return Route{}, err
+		return ResolvedConfig{}, err
 	}
 	if cfg.HasProxy() {
-		return Route{}, &Error{Code: CodeProxyUnsupported, Arg: target}
+		return ResolvedConfig{}, &Error{Code: CodeProxyUnsupported, Arg: target}
+	}
+	return cfg, nil
+}
+
+// ResolveTarget 见 TargetResolver。
+func (a *OpenSSH) ResolveTarget(target string) (Target, error) {
+	cfg, err := a.resolveConfig(target)
+	if err != nil {
+		return Target{}, err
+	}
+	return cfg.Target, nil
+}
+
+// Resolve 见 Resolver。
+func (a *OpenSSH) Resolve(target, key string) (Route, error) {
+	cfg, err := a.resolveConfig(target)
+	if err != nil {
+		return Route{}, err
 	}
 	files, err := a.keyFiles(target, key, cfg)
 	if err != nil {
@@ -269,11 +292,20 @@ func clip(s string, n int) string {
 // KeyAuth 用一把给定的私钥登录，地址只认写明用户的（不读 ~/.ssh 的配置）。测试里用它代替 OpenSSH。
 type KeyAuth struct{ Signer ssh.Signer }
 
-// Resolve 见 Resolver。
-func (a KeyAuth) Resolve(target, _ string) (Route, error) {
+// ResolveTarget 见 TargetResolver。
+func (a KeyAuth) ResolveTarget(target string) (Target, error) {
 	t, ok := ParseTarget(target)
 	if !ok {
-		return Route{}, &Error{Code: CodeBadDirectTarget}
+		return Target{}, &Error{Code: CodeBadDirectTarget}
+	}
+	return t, nil
+}
+
+// Resolve 见 Resolver。
+func (a KeyAuth) Resolve(target, _ string) (Route, error) {
+	t, err := a.ResolveTarget(target)
+	if err != nil {
+		return Route{}, err
 	}
 	return Route{Target: t, Signers: []ssh.Signer{a.Signer}, Keys: "given key"}, nil
 }

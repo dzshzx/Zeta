@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"slices"
-	"strings"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
@@ -355,8 +354,9 @@ func (a *App) deviceDialogs(c *ui.Context, x sshlink.Host) {
 		summary = locales.DeviceNameHint(original(x))
 	}
 	if widget.InputDialog(c, &a.edit.naming, locales.DeviceCustomName(), summary, &a.edit.name, original(x), locales.CommonOk(), nameOK) {
-		name := strings.TrimSpace(a.edit.name)
-		a.updateHost(x.ID, func(h *sshlink.Host) { h.CustomName = name })
+		if err := a.hub.RenameHost(x.ID, a.edit.name); err != nil {
+			a.say(locales.CommonSaveFailed(), err.Error())
+		}
 	}
 	a.cwdDialogs(c, x)
 	message := locales.DeviceFingerprintMessage(x.Fingerprint(), sshlink.Fingerprint(a.edit.changedKey))
@@ -422,9 +422,11 @@ func (a *App) updateHost(id string, mutate func(*sshlink.Host)) {
 	}
 }
 
-// setCwd 存设备 id 的默认工作目录（按此刻的设置改这一项）。
+// setCwd 存设备 id 的默认工作目录（按设备独立写入口保存，不覆盖并发修改的其他字段）。
 func (a *App) setCwd(id, cwd string) {
-	a.updateHost(id, func(h *sshlink.Host) { h.DefaultCwd = cwd })
+	if err := a.hub.SetHostCwd(id, cwd); err != nil {
+		a.say(locales.CommonSaveFailed(), err.Error())
+	}
 }
 
 // syncDeviceModels 把设备页上那台、在看的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。

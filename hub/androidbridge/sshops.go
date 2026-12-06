@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -171,7 +172,7 @@ func (s *server) collectCandidates(r request) []sshlink.MemoryCandidate {
 	if !r.IncludeStore {
 		return candidates
 	}
-	ids, signers, _ := s.storeSigners()
+	ids, signers, _ := host.LoadStoreSigners(androidKeyStore{s})
 	for i, id := range ids {
 		candidates = append(candidates, sshlink.MemoryCandidate{ID: id, Name: id, Signer: signers[i]})
 	}

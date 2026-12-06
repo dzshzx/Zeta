@@ -299,9 +299,9 @@ type retainLogDevices struct {
 	retainLog [][]string
 }
 
-func (d *retainLogDevices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
+func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
 	d.retainLog = append(d.retainLog, slices.Clone(ids))
-	return d.Devices.PrepareRetain(ids, dropDebianTargets...)
+	d.Devices.Retain(ids, dropDebianTargets...)
 }
 
 func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
@@ -334,10 +334,10 @@ func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 	}
 }
 
-func TestLocalConfigPersistenceAndUpdateHost(t *testing.T) {
+func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _, dir := newHubIn(t, d)
-	h.SetLocal(hostlink.DebianConfig{
+	baseCfg := hostlink.DebianConfig{
 		Rootfs:      hostlink.DebianOwnRootfs,
 		User:        "zeta",
 		UID:         1000,
@@ -345,47 +345,63 @@ func TestLocalConfigPersistenceAndUpdateHost(t *testing.T) {
 		Home:        "/home/zeta",
 		DefaultCwd:  "/home/zeta/default",
 		DisplayName: "Pixel 9",
-	})
+	}
+	h.SetLocal(baseCfg)
 	x, ok := h.Host(settings.Local)
-	if !ok || x.Name() != "Pixel 9" || x.DefaultCwd != "/home/zeta/default" {
-		t.Fatalf("initial local = %+v, ok=%v", x, ok)
+	if !ok || x.Name() != "Pixel 9" || x.DefaultCwd != "/home/zeta/default" || h.LocalCwd() != "" {
+		t.Fatalf("initial local = %+v, ok=%v userCwd=%q", x, ok, h.LocalCwd())
 	}
 
-	x.CustomName = "开发机"
-	x.DefaultCwd = "/home/zeta/proj"
-	if err := h.UpdateHost(x); err != nil {
+	// 只改名不固化推导出的默认目录。
+	if err := h.RenameHost(settings.Local, "开发机"); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := h.Host(settings.Local); got.Name() != "开发机" || got.CustomName != "开发机" || got.DefaultCwd != "/home/zeta/proj" {
-		t.Fatalf("after UpdateHost: %+v", got)
+	if got, _ := h.Host(settings.Local); got.Name() != "开发机" || got.CustomName != "开发机" || got.DefaultCwd != "/home/zeta/default" || h.LocalCwd() != "" {
+		t.Fatalf("after RenameHost: %+v userCwd=%q", got, h.LocalCwd())
 	}
 
-	// 模拟重启并再次传入真实的 DisplayName（不含旧自定义名）：从设置恢复自定义名与目录。
+	// 用户主动把本机目录设成与当前默认值相同的路径：必须落盘保存，后续环境默认目录变化时保持用户所选。
+	if err := h.SetHostCwd(settings.Local, "/home/zeta/default"); err != nil {
+		t.Fatal(err)
+	}
+	if h.LocalCwd() != "/home/zeta/default" {
+		t.Fatalf("LocalCwd after setting same-as-default = %q", h.LocalCwd())
+	}
+	changedDefault := baseCfg
+	changedDefault.DefaultCwd = "/home/zeta/env-new"
+	h.SetLocal(changedDefault)
+	if got, _ := h.Host(settings.Local); got.DefaultCwd != "/home/zeta/default" {
+		t.Fatalf("user-set cwd should survive env default change: %+v", got)
+	}
+
+	// 改到另一个自定义目录并模拟重启恢复。
+	if err := h.SetHostCwd(settings.Local, "/home/zeta/proj"); err != nil {
+		t.Fatal(err)
+	}
 	s2, err := settings.Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h2 := New(s2, d, func(f func()) { f() }, func(f func()) { f() })
-	h2.SetLocal(hostlink.DebianConfig{
-		Rootfs:      hostlink.DebianOwnRootfs,
-		User:        "zeta",
-		UID:         1000,
-		GID:         1000,
-		Home:        "/home/zeta",
-		DefaultCwd:  "/home/zeta/default",
-		DisplayName: "Pixel 9",
-	})
+	h2.SetLocal(baseCfg)
 	got2, ok := h2.Host(settings.Local)
-	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" {
-		t.Fatalf("reloaded local = %+v, ok=%v", got2, ok)
+	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" || h2.LocalCwd() != "/home/zeta/proj" {
+		t.Fatalf("reloaded local = %+v, ok=%v userCwd=%q", got2, ok, h2.LocalCwd())
 	}
 
 	// 清空自定义名回退回真实的 DisplayName（Pixel 9），同时保持自定义工作目录。
-	got2.CustomName = ""
-	if err := h2.UpdateHost(got2); err != nil {
+	if err := h2.RenameHost(settings.Local, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got3, _ := h2.Host(settings.Local); got3.Name() != "Pixel 9" || got3.CustomName != "" || got3.DefaultCwd != "/home/zeta/proj" {
 		t.Fatalf("after clearing custom name: %+v", got3)
+	}
+
+	// 清空用户设置目录后，立即回退到 Linux 环境默认目录。
+	if err := h2.SetHostCwd(settings.Local, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got4, _ := h2.Host(settings.Local); got4.DefaultCwd != "/home/zeta/default" || h2.LocalCwd() != "" {
+		t.Fatalf("after clearing user cwd: %+v userCwd=%q", got4, h2.LocalCwd())
 	}
 }

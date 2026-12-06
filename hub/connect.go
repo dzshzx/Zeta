@@ -13,12 +13,16 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// PrepareSetConnected 在主线程上切换设备 id 的「连接」开关并同步更新连接与对话状态，
-// 返回可在主循环外执行的清理函数以关闭不再保留的经 Debian OpenSSH 主连接。
-func (h *Hub) PrepareSetConnected(id string, on bool) (func(), error) {
+// SetConnected 是设备页的「连接」开关：设备 id 连不连（sshlink.Host.Off）。
+//
+// 关掉时断开这台的会话列表订阅、给对话用的和取大块数据的 serve 连接、SSH 连接，之后不再自动重连：要连它的请求都答已断开
+// （offline）。聊天窗格里这台的对话 Zeta 放手（连接一断核心就当这个客户端离开了，进程在那边照样跑），窗格说已断开。
+// 打开时马上连回去：会话列表重新订阅，聊天窗格里这台的对话按会话号重新打开（接上还在跑的进程）。
+// 存不上时内存里照样改（这次运行里有效），把原因交回去。主线程上调用。
+func (h *Hub) SetConnected(id string, on bool) error {
 	i := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 	if i < 0 || h.hosts[i].Off == !on {
-		return func() {}, nil
+		return nil
 	}
 	hosts := slices.Clone(h.hosts)
 	hosts[i].Off = !on
@@ -33,27 +37,10 @@ func (h *Hub) PrepareSetConnected(id string, on bool) (func(), error) {
 		dropDebian = append(dropDebian, hosts[i].Target)
 	}
 	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
-	closeMasters := h.dropLinksAsync(id, dropDebian...)
+	h.dropLinks(id, dropDebian...)
 	h.Refresh()
 	if here && on {
 		h.reopenEntry(fg)
-	}
-	if closeMasters == nil {
-		closeMasters = func() {}
-	}
-	return closeMasters, err
-}
-
-// SetConnected 是设备页的「连接」开关：设备 id 连不连（sshlink.Host.Off）。
-//
-// 关掉时断开这台的会话列表订阅、给对话用的和取大块数据的 serve 连接、SSH 连接，之后不再自动重连：要连它的请求都答已断开
-// （offline）。聊天窗格里这台的对话 Zeta 放手（连接一断核心就当这个客户端离开了，进程在那边照样跑），窗格说已断开。
-// 打开时马上连回去：会话列表重新订阅，聊天窗格里这台的对话按会话号重新打开（接上还在跑的进程）。
-// 存不上时内存里照样改（这次运行里有效），把原因交回去。主线程上调用。
-func (h *Hub) SetConnected(id string, on bool) error {
-	closeMasters, err := h.PrepareSetConnected(id, on)
-	if closeMasters != nil {
-		closeMasters()
 	}
 	return err
 }
@@ -95,14 +82,14 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 	}
 }
 
-// dropLinksAsync 同步关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置缓存，只保留「连接」开着的直连 SSH，
-// 并返回可在主循环外执行的清理函数，用于关闭 dropDebian 中不再被任何已保留经 Debian 设备使用的 OpenSSH 主连接。
-func (h *Hub) dropLinksAsync(id string, dropDebian ...string) func() {
+// dropLinks 同步关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置缓存，只保留「连接」开着的直连 SSH，
+// 并交由底层异步关闭 dropDebian 中不再被任何已保留经 Debian 设备使用的 OpenSSH 主连接。
+func (h *Hub) dropLinks(id string, dropDebian ...string) {
 	h.closeConn(id)
 	h.closeBulk(id)
 	delete(h.remotes, id)
 	keep := h.connectedIDs()
-	return h.devices.PrepareRetain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
+	h.devices.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
 }
 
 // unretainedDebianTargets 从候选经 Debian 目标中去掉空串与仍在 keep 里保持连接的其它 ViaDebian 设备目标，去重后返回。

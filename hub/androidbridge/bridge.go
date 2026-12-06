@@ -201,7 +201,7 @@ type server struct {
 }
 
 func (s *server) newLinks() *sshlink.Links {
-	links := sshlink.NewLinks(appAuth{s}, s.opts.Idle)
+	links := sshlink.NewLinks(s.resolver(), s.opts.Idle)
 	links.SetDial(s.dial)
 	links.SetOnKeyMatched(s.onKeyMatched)
 	return links
@@ -345,8 +345,7 @@ func (s *server) handleInit(r request) {
 		TimeZone:     p.TimeZone,
 		Location:     loc,
 		Devices:      dev,
-		HasKey:       s.hasImportedKey,
-		DropKey:      s.dropKey,
+		KeyStore:     androidKeyStore{s},
 		TrackRunning: trackRunning,
 		Away:         p.Away,
 		// Android 的输入框自己管字，草稿经 drafts.* 交来
@@ -392,7 +391,7 @@ func (s *server) handleInit(r request) {
 
 func (s *server) buildDevices(deviceName string) (hub.Devices, *sshlink.Links, error) {
 	if s.opts.NewDevices != nil {
-		return s.opts.NewDevices(appAuth{s}, s.dial, s.onKeyMatched)
+		return s.opts.NewDevices(s.resolver(), s.dial, s.onKeyMatched)
 	}
 	links := s.currentLinks()
 	set, err := host.NewDevicesWithLinks(links)
@@ -427,11 +426,9 @@ func (s *server) handleDropAll(r request) {
 	log.Printf("host: drop_all requested")
 	if c := s.currentCore(); c != nil {
 		c.DropAll()
-	}
-	if links := s.currentLinks(); links != nil {
+	} else if links := s.currentLinks(); links != nil {
 		links.DropAll()
 	}
-	hostlink.KickAll()
 	log.Printf("host: drop_all completed elapsed=%v", time.Since(start).Round(time.Millisecond))
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 }
@@ -461,8 +458,7 @@ func (s *server) cleanup() {
 	s.mu.Unlock()
 	if c != nil {
 		c.Close()
-	}
-	if links != nil {
+	} else if links != nil {
 		links.DropAll()
 	}
 	s.wg.Wait()

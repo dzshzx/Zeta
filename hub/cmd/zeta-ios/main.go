@@ -46,8 +46,12 @@ func ZetaStart(dir *C.char, seed unsafe.Pointer, seedLen C.int, lang, device, tz
 	log.SetFlags(0)
 	runLog := runlog.OpenIn(filepath.Join(d, "diag"), nil, loc)
 	log.SetOutput(runLog)
+	ks, err := mobile.NewMemoryKeyStore(C.GoBytes(seed, seedLen))
+	if err != nil {
+		return C.CString(err.Error())
+	}
 	c, err := mobile.Start(mobile.Config{
-		Dir: d, Seed: C.GoBytes(seed, seedLen), Device: C.GoString(device), Log: runLog,
+		Dir: d, KeyStore: ks, Device: C.GoString(device), Log: runLog,
 		TimeZone: timeZone, Location: loc,
 		Changed: func() { C.zeta_changed(changed) },
 	})

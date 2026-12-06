@@ -142,9 +142,89 @@ func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Proc
 	return p, nil
 }
 
+// HostKeyInfo 是两步 TOFU 第一步（仅握手、不认证、不执行命令）拿到的远端主机公钥信息。
+type HostKeyInfo struct {
+	HostKey     string // 对方主机公钥（SSH 线上格式的 base64，同 Host.HostKey）
+	Fingerprint string // SHA-256 指纹（SHA256:...）
+	Algorithm   string // 公钥算法类型（如 ssh-ed25519）
+}
+
+// errHostKeyCaptured 在 FetchHostKey 的 HostKeyCallback 中提前中止握手，确保不进入 userauth 阶段。
+var errHostKeyCaptured = errors.New("host key captured")
+
+// resolveTarget 只解析地址 target 的连接目标，不触碰任何私钥。
+func (l *Links) resolveTarget(target string) (Target, error) {
+	if tr, ok := l.auth.(TargetResolver); ok {
+		return tr.ResolveTarget(target)
+	}
+	t, ok := ParseTarget(target)
+	if !ok {
+		return Target{}, &Error{Code: CodeBadDirectTarget}
+	}
+	return t, nil
+}
+
+// FetchHostKey 执行两步 TOFU 的第一步：仅完成 SSH 传输层握手并校验对方主机签名，取回主机公钥与 SHA-256 指纹，
+// 随即断开连接；不加载私钥、不进入用户认证阶段，也不在远端执行任何命令。阻塞。
+func (l *Links) FetchHostKey(ctx context.Context, target string) (HostKeyInfo, error) {
+	t, err := l.resolveTarget(target)
+	if err != nil {
+		return HostKeyInfo{}, err
+	}
+	addr := t.Addr()
+	conn, err := dialTCP(ctx, l.dial, addr)
+	if err != nil {
+		return HostKeyInfo{}, err
+	}
+	defer conn.Close()
+
+	var captured ssh.PublicKey
+	config := &ssh.ClientConfig{
+		User: t.User,
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			captured = key
+			return errHostKeyCaptured
+		},
+		Timeout: dialTimeout,
+	}
+	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	sc, _, _, err := ssh.NewClientConn(conn, addr, config)
+	stop()
+	if sc != nil {
+		_ = sc.Close()
+	}
+	if captured != nil {
+		_, fp, alg := PublicKeyInfo(captured)
+		return HostKeyInfo{
+			HostKey:     EncodeHostKey(captured),
+			Fingerprint: fp,
+			Algorithm:   alg,
+		}, nil
+	}
+	if ctx.Err() != nil {
+		return HostKeyInfo{}, ctx.Err()
+	}
+	return HostKeyInfo{}, Classify(err)
+}
+
+// ProbePinnedKey 执行两步 TOFU 的第二步：要求 expected 为非空合法主机公钥（base64），
+// 仅在远端主机公钥严格匹配 expected 时完成私钥认证并执行 command；主机公钥为空或损坏直接报错，
+// 不匹配时返回 *HostKeyChangedError（不进入私钥认证）。阻塞。
+func (l *Links) ProbePinnedKey(ctx context.Context, target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
+	if strings.TrimSpace(expected) == "" {
+		return "", "", Result{}, &Error{Code: CodeMissingHostKey, Arg: DisplayTarget(target)}
+	}
+	return l.probeWithKey(ctx, target, key, expected, command, timeout)
+}
+
 // ProbeWithKey 连一次 target 跑 command（加设备、检查连接时用），连接用完就断，不进连接池：只认主机公钥 expected（base64，空时谁都认），
 // 返回对方的主机公钥（base64）、实际通过认证的私钥标识和命令的结果。指纹不对时是 *HostKeyChangedError，别的连不上是 Problem。阻塞。
 func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
+	return l.probeWithKey(context.Background(), target, key, expected, command, timeout)
+}
+
+func (l *Links) probeWithKey(ctx context.Context, target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
 	var want []byte
 	if expected != "" {
 		k := ParseHostKey(expected)
@@ -153,7 +233,7 @@ func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time
 		}
 		want = k.Marshal()
 	}
-	client, blob, matched, err := dial(context.Background(), l.auth, l.dial, target, key, want)
+	client, blob, matched, err := dial(ctx, l.auth, l.dial, target, key, want)
 	if blob != nil {
 		seen = base64.StdEncoding.EncodeToString(blob)
 	}
@@ -161,12 +241,19 @@ func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time
 		return seen, "", Result{}, err
 	}
 	defer client.Close()
-	r, err = runOnce(client, command, timeout)
+	r, err = runOnceContext(ctx, client, command, timeout)
 	return seen, matched, r, err
 }
 
 // runOnce 在 client 上开一个通道，限时 timeout 跑完 command 并收下结果（Probe 类一次性探测用）。
 func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result, error) {
+	return runOnceContext(context.Background(), client, command, timeout)
+}
+
+func runOnceContext(ctx context.Context, client *ssh.Client, command string, timeout time.Duration) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	session, err := client.NewSession()
 	if err != nil {
 		return Result{}, Classify(err)
@@ -175,7 +262,13 @@ func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result,
 	if err != nil {
 		return Result{}, Classify(err)
 	}
-	return p.Capture(nil, timeout), nil
+	stop := context.AfterFunc(ctx, p.Close)
+	defer stop()
+	r := p.Capture(nil, timeout)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	return r, nil
 }
 
 // Retain 只留下 ids 这几台的连接，别的断开（设备删了），上面的命令都以 ConnectionFailed 结束。
@@ -579,14 +672,9 @@ func dialBatch(ctx context.Context, tcp DialFunc, p dialPlan, start, end int) (c
 		Timeout:           dialTimeout,
 	}
 	addr := p.target.Addr()
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	defer cancel()
-	conn, err := tcp(dialCtx, addr)
+	conn, err := dialTCP(ctx, tcp, addr)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, -1, authFatal, ctx.Err()
-		}
-		return nil, -1, authFatal, Classify(err)
+		return nil, -1, authFatal, err
 	}
 	// 握手也限时：对方接了 TCP 却不说话时不一直等；ctx 取消时马上放弃
 	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
@@ -613,6 +701,20 @@ func dialBatch(ctx context.Context, tcp DialFunc, p dialPlan, start, end int) (c
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return ssh.NewClient(sc, chans, reqs), hit, authFatal, nil
+}
+
+// dialTCP 在 dialTimeout 内经 tcp 建立 TCP 连接，ctx 取消时原样返回 ctx.Err()。
+func dialTCP(ctx context.Context, tcp DialFunc, addr string) (net.Conn, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	conn, err := tcp(dialCtx, addr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, Classify(err)
+	}
+	return conn, nil
 }
 
 // isAuthCutShort 判断服务端在 userauth 阶段因超过 MaxAuthTries 提前断开了连接。
