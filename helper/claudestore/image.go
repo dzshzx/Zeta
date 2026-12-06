@@ -83,7 +83,11 @@ func imageBlock(line []byte, index []int) (fsutil.Obj, error) {
 	return m, nil
 }
 
+// nth 是列表里第 i 项；单个对象当作只有一项的列表（tool_result 的 content 可以是单个块）。
 func nth(list any, i int) (any, error) {
+	if m, ok := list.(fsutil.Obj); ok {
+		list = []any{m}
+	}
 	l, ok := list.([]any)
 	if !ok || i < 0 || i >= len(l) {
 		return nil, errors.New("no such block")
