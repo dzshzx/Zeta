@@ -2,6 +2,7 @@ package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.joinThreadsNamed
+import com.dzshzx.zeta.phone.tools.Shell
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,7 +76,7 @@ class AudioFocusGuardTest {
     private val video = "com.example.video"
 
     private fun guard(phone: Phone, store: Store = Store(log = phone.log)) =
-        AudioFocusGuard(phone::shell, store, user = 0)
+        AudioFocusGuard(Shell { cmd, _ -> phone.shell(cmd) }, store, user = 0)
 
     @Test
     fun parsesAppOpsOutput() {

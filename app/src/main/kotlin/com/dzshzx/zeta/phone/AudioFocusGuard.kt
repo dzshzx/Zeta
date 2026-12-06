@@ -4,7 +4,8 @@ import android.content.Context
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.phone.tools.rootShell
+import com.dzshzx.zeta.phone.tools.RootShell
+import com.dzshzx.zeta.phone.tools.Shell
 import kotlin.concurrent.thread
 
 /**
@@ -20,7 +21,7 @@ import kotlin.concurrent.thread
  * 每个进程一份（[of]）。要跑 root 命令，不要在界面线程上调用（[onWindowShown] 除外，它自己另起线程）。
  */
 internal class AudioFocusGuard(
-    private val shell: (String) -> CommandResult,
+    private val shell: Shell,
     private val store: Store,
     private val user: Int,
 ) {
@@ -141,9 +142,10 @@ internal class AudioFocusGuard(
 
     private fun appops(verb: String, packageName: String, mode: String? = null): CommandResult =
         runCatching {
-            shell(
+            shell.run(
                 "cmd appops $verb --user $user ${RootExec.quote(packageName)} $OP" +
                     (mode?.let { " $it" } ?: ""),
+                ROOT_TIMEOUT_MS,
             )
         }
         .getOrElse { CommandResult(-1, "", it.toString()) }
@@ -174,7 +176,7 @@ internal class AudioFocusGuard(
                 ?: synchronized(this) {
                     shared
                         ?: AudioFocusGuard(
-                                shell = { rootShell(it, ROOT_TIMEOUT_MS) },
+                                shell = RootShell,
                                 store = SettingsStore(Settings.of(context)),
                                 user = RootExec.androidUser,
                             )

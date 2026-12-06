@@ -2,6 +2,7 @@
 
 package com.dzshzx.zeta.phone
 
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.bool
@@ -12,7 +13,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /** 等着的时候让出 [lock]（用户在展开画面上的手势要拿它），到点再拿回来。只在持着 [lock] 时调用。 */
 @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
 private fun PhoneTools.pause(ms: Long) {
-    if (ms > 0) (lock as java.lang.Object).wait(ms)
+    if (ms <= 0) return
+    if (sleep === PhoneTools.DEFAULT_SLEEP) (lock as java.lang.Object).wait(ms) else sleep(ms)
 }
 
 /** 干等一会儿，或者等某个控件出现 / 消失、某个应用到最前面，然后交回新画面。等不到算失败（附上画面）。 用户在等的时候暂停、接管或在后台屏幕上动了手，就不再等。 */
@@ -25,21 +27,24 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
         (request as? WaitRequest.App)?.let {
             resolvePackage(it.app) ?: return toolFailure("没有找到应用“${it.app}”，可以用 find_apps 查一下")
         }
-    val service =
+    var initialRoots: List<AccessibilityNodeInfo>? =
         if (request !is WaitRequest.Control) null
-        else service() ?: return toolFailure("无障碍服务没有开启，等不了屏幕上的变化")
+        else
+            observer.roots(display, dropCache = false, enableIfOff = true)
+                ?: return toolFailure("无障碍服务没有开启，等不了屏幕上的变化")
     val limit =
         when (request) {
             is WaitRequest.Time -> request.ms
             is WaitRequest.Control -> request.timeoutMs
             is WaitRequest.App -> request.timeoutMs
         }
-    val start = System.currentTimeMillis()
+    val start = clock()
     var met = false
     var stopped: String? = null
     while (true) {
-        met = waitMet(request, service, packageName)
-        val elapsed = System.currentTimeMillis() - start
+        val preloaded = initialRoots.also { initialRoots = null }
+        met = waitMet(request, packageName, preloaded)
+        val elapsed = clock() - start
         if (met || elapsed >= limit) break
         stopped = waitInterrupted()
         if (stopped != null) break
@@ -48,7 +53,7 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
             return toolFailure(it)
         }
     }
-    val seconds = "%.1f".format((System.currentTimeMillis() - start) / 1000.0)
+    val seconds = "%.1f".format((clock() - start) / 1000.0)
     val summary = waitSummary(request, met, seconds, packageName)
     val seen =
         observe(
@@ -60,16 +65,20 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
     else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 
-/** wait 等的条件现在满足没有（干等的永远不满足）。等控件时 [service] 不为空，等应用时 [packageName] 是要等的包。 */
+/** wait 等的条件现在满足没有（干等的永远不满足）。等应用时 [packageName] 是要等的包。 */
 private fun PhoneTools.waitMet(
     request: WaitRequest,
-    service: ZetaAccessibilityService?,
     packageName: String?,
+    preloadedRoots: List<AccessibilityNodeInfo>?,
 ): Boolean =
     when (request) {
         is WaitRequest.Time -> false
-        is WaitRequest.Control ->
-            ScreenControls.present(service!!.roots(display), request.selector) != request.gone
+        is WaitRequest.Control -> {
+            val roots =
+                preloadedRoots
+                    ?: observer.roots(display, dropCache = false, enableIfOff = false).orEmpty()
+            ScreenControls.present(roots, request.selector) != request.gone
+        }
         is WaitRequest.App -> frontPackage() == packageName
     }
 
@@ -107,11 +116,13 @@ private fun PhoneTools.waitSummary(
     }
 
 /** 当前屏幕最前面的应用，看任务栈（`am stack list`，一两百毫秒）。不读无障碍的根节点： 浏览器这类应用头一次被读时要现建控件树，一读就是好几秒。 */
-private fun PhoneTools.frontPackage(): String? {
-    val tasks = rootTasks().filter { it.displayId == display }
-    val top = tasks.firstOrNull { it.visible } ?: tasks.firstOrNull() ?: return null
-    return top.topActivity?.substringBefore('/') ?: top.packageName
-}
+private fun PhoneTools.frontPackage(): String? =
+    observer.foregroundApp(display)
+        ?: run {
+            val tasks = rootTasks().filter { it.displayId == display }
+            val top = tasks.firstOrNull { it.visible } ?: tasks.firstOrNull() ?: return null
+            top.topActivity?.substringBefore('/') ?: top.packageName
+        }
 
 /** 应用名或包名对应的包名：找得到唯一一个就用它；像包名的原样用（没有桌面图标的应用也能等）。 */
 private fun PhoneTools.resolvePackage(query: String): String? {

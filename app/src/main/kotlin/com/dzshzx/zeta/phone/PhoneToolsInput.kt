@@ -20,22 +20,27 @@ internal fun PhoneTools.typeText(
     notes: MutableList<String>,
 ): String? {
     val value = a.str("text") ?: return "缺少 text"
-    val service = ZetaAccessibilityService.instance
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
+    var noFocusWithService = false
     val node =
         when (target) {
-            is ControlTarget.Index ->
-                listed(target.index)?.node ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+            is ControlTarget.Index -> {
+                val item =
+                    listed(target.index) ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                item.node
+            }
             is ControlTarget.Find -> editableAt(screen, target.selector, notes)
-            else ->
-                service?.roots(display)?.firstNotNullOfOrNull {
-                    it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                }
+            else -> {
+                val roots = observer.roots(display, dropCache = false, enableIfOff = false)
+                val focused = focusedInput(roots)
+                noFocusWithService = focused == null && roots != null
+                focused
+            }
         }
     val done = node != null && setText(node, value, append = a.bool("append") == true, notes)
     if (!done) {
         // 退路：系统的 input text 只认 ASCII
-        if (node == null && service != null) return "没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框"
+        if (noFocusWithService) return "没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框"
         inputText(value)?.let {
             return it
         }
@@ -61,7 +66,7 @@ private fun PhoneTools.editableAt(
     notes: MutableList<String>,
 ): AccessibilityNodeInfo {
     val node = locate(screen, selector, ControlPurpose.TYPE, notes).node
-    if (!node.isEditable)
+    if (node == null || !node.isEditable)
         throw Missing("按 ${selector.describe()} 找到的不是输入框，这次没有输入：先点它打开输入框，或者用 node 指定")
     return node
 }
@@ -115,7 +120,7 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
         agentDisplayKeyProblem(name)?.let {
             return it
         }
-    if (name == "paste") return paste(service, notes)
+    if (name == "paste") return paste(notes)
     // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走按键事件
     if (service != null && !onAgentDisplay && display == 0) {
         val action = globalAction(name)
@@ -126,14 +131,8 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
 }
 
 /** 粘贴到有焦点的输入框；没有无障碍服务或者控件不接受时退回粘贴键。返回问题。 */
-private fun PhoneTools.paste(
-    service: ZetaAccessibilityService?,
-    notes: MutableList<String>,
-): String? {
-    val focused =
-        service?.roots(display)?.firstNotNullOfOrNull {
-            it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        }
+private fun PhoneTools.paste(notes: MutableList<String>): String? {
+    val focused = focusedInput(observer.roots(display, dropCache = false, enableIfOff = false))
     val before = focused?.text?.toString()
     val pasted =
         focused != null &&
@@ -183,4 +182,9 @@ internal fun keyCommand(display: Int, name: String): String? =
         "notifications" -> "cmd statusbar expand-notifications"
         "quick_settings" -> "cmd statusbar expand-settings"
         else -> null
+    }
+
+private fun focusedInput(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? =
+    roots?.firstNotNullOfOrNull {
+        it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
     }

@@ -41,7 +41,7 @@ internal fun PhoneTools.act(
         }
     if (error != null) return toolFailure(error)
     if (settleMs > 0) {
-        Thread.sleep(settleMs)
+        sleep(settleMs)
         // 页面切换的动画还在走时，读到的位置是半路上的：再等它停下来
         ZetaAccessibilityService.instance?.let { service ->
             ScreenControls.awaitStill(
@@ -63,11 +63,12 @@ internal fun PhoneTools.locate(
     purpose: ControlPurpose,
     notes: MutableList<String>,
 ): Seen {
-    val service = service() ?: throw Missing("无障碍服务没有开启，不能按文字或 id 找控件")
     // 按位置点：缓存里的位置可能停在上次页面切换的半路上
-    service.dropCache()
+    val roots =
+        observer.roots(display, dropCache = true, enableIfOff = true)
+            ?: throw Missing("无障碍服务没有开启，不能按文字或 id 找控件")
     val found =
-        ScreenControls.find(service.roots(display), selector, purpose)
+        ScreenControls.find(roots, selector, purpose)
             ?: throw Missing("当前屏幕上没有找到 ${selector.describe()} 的控件，这次没有执行。下面是现在的画面")
     val control = found.control
     val label =
@@ -108,27 +109,25 @@ internal fun PhoneTools.tap(
             else -> null
         }
     // 控件自己声明可点，就让它自己处理，比模拟触摸可靠
-    val clickable = item?.takeIf {
-        if (longPressMs == null) it.node.isClickable else it.node.isLongClickable
-    }
+    val clickable = item?.takeIf { canClick(it, longPressMs != null) }
     // 悬浮层的光效画在要点的位置上：按控件点和退回到坐标点是同一处，只画一次
     if (clickable != null) {
-        mark(
-            screen,
-            clickable.bounds.centerX(),
-            clickable.bounds.centerY(),
-            longPress = longPressMs != null,
-        )
+        mark(screen, clickable.centerX, clickable.centerY, longPress = longPressMs != null)
         if (clickNode(clickable, longPressMs)) return null
     }
     val (x, y) =
-        item?.let { it.bounds.centerX() to it.bounds.centerY() }
+        item?.let { it.centerX to it.centerY }
             ?: (target as? ControlTarget.Point)?.let {
                 screen.toScreen(it.x) to screen.toScreen(it.y)
             }
             ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
     if (clickable == null) mark(screen, x, y, longPress = longPressMs != null)
     return touchAt(x, y, longPressMs)
+}
+
+private fun canClick(item: Seen, longPress: Boolean): Boolean {
+    val node = item.node ?: return false
+    return if (longPress) node.isLongClickable else node.isClickable
 }
 
 /** tap：按 count 点一下，或连点几下（双击）。返回问题。 */
@@ -153,11 +152,11 @@ private fun PhoneTools.multiTap(
     val (x, y) =
         when (target) {
             is ControlTarget.Index ->
-                listed(target.index)?.bounds?.let { it.centerX() to it.centerY() }
+                listed(target.index)?.let { it.centerX to it.centerY }
                     ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
             is ControlTarget.Find ->
-                locate(screen, target.selector, ControlPurpose.TAP, notes).bounds.let {
-                    it.centerX() to it.centerY()
+                locate(screen, target.selector, ControlPurpose.TAP, notes).let {
+                    it.centerX to it.centerY
                 }
             is ControlTarget.Point -> screen.toScreen(target.x) to screen.toScreen(target.y)
             ControlTarget.Unset -> return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或者 x 和 y"
@@ -170,15 +169,16 @@ private fun PhoneTools.multiTap(
 
 /** 让控件自己处理点按或长按（[longPressMs] 不为空时）。做成了返回 true。 */
 private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
+    val node = item.node ?: return false
     val nodeAction =
         if (longPressMs == null) AccessibilityNodeInfo.ACTION_CLICK
         else AccessibilityNodeInfo.ACTION_LONG_CLICK
-    if (!runCatching { item.node.performAction(nodeAction) }.getOrDefault(false)) return false
+    if (!runCatching { node.performAction(nodeAction) }.getOrDefault(false)) return false
     // 控件自己处理的点按不经过手势，主屏上的触点指示在这里补上
     ZetaAccessibilityService.instance?.indicateTap(
         display,
-        item.bounds.centerX(),
-        item.bounds.centerY(),
+        item.centerX,
+        item.centerY,
         longPressMs ?: 60,
     )
     return true

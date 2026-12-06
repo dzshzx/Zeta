@@ -6,8 +6,6 @@ package com.dzshzx.zeta.phone
 import android.content.Context
 import android.graphics.Path
 import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
@@ -24,7 +22,8 @@ import com.dzshzx.zeta.core.diag.DiagEvents
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.CallContext
-import com.dzshzx.zeta.phone.tools.rootShell
+import com.dzshzx.zeta.phone.tools.RootShell
+import com.dzshzx.zeta.phone.tools.Shell
 import com.dzshzx.zeta.phone.tools.toolFailure
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -63,7 +62,8 @@ import kotlinx.serialization.json.putJsonObject
  * - 主线程投递：界面要看的状态（mutableStateOf：胶囊、边缘光、后台屏幕和暂停接管的状态）只在主线程上改， 工具线程经 [onMainAsync] 或 `main.post`
  *   投递过去。
  */
-class PhoneTools(
+class PhoneTools
+internal constructor(
     internal val context: Context,
     internal val settings: Settings,
     /** 用这份手机工具的对话在哪台主机上（[Backends]）；随每次调用交给工具组。 */
@@ -76,7 +76,33 @@ class PhoneTools(
     isBusy: (PhoneTools) -> Boolean = { false },
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
     private val onChanged: () -> Unit = {},
+    internal val shell: Shell = RootShell,
+    internal val clock: () -> Long = System::currentTimeMillis,
+    internal val sleep: (Long) -> Unit = DEFAULT_SLEEP,
+    internal val main: MainThread = MainThread.android(),
+    internal val observer: ScreenObserver = AndroidScreenObserver(context),
+    createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
+    audioProvider: () -> AudioFocusGuard = defaultAudioProvider(context, shell),
 ) : PhoneSession {
+    constructor(
+        context: Context,
+        settings: Settings,
+        backend: String,
+        beforeCreate: (PhoneTools) -> Unit = {},
+        onScreenGone: () -> Unit = {},
+        isBusy: (PhoneTools) -> Boolean = { false },
+        onChanged: () -> Unit = {},
+    ) : this(
+        context = context,
+        settings = settings,
+        backend = backend,
+        beforeCreate = beforeCreate,
+        onScreenGone = onScreenGone,
+        isBusy = isBusy,
+        onChanged = onChanged,
+        shell = RootShell,
+    )
+
     /** 这个对话正在跑的无人值守后台运行（定时任务、通知触发），随 Conversation.unattended 一起挂上、摘掉。随每次调用交给工具组（[CallContext]）。 */
     @Volatile override var unattended: Unattended? = null
 
@@ -94,7 +120,18 @@ class PhoneTools(
             get() = toModel(height)
     }
 
-    internal class Seen(val node: AccessibilityNodeInfo, val bounds: Rect)
+    internal class Seen(
+        val node: AccessibilityNodeInfo?,
+        val centerX: Int,
+        val centerY: Int,
+        val label: String? = node?.let(::extractNodeLabel),
+        val password: Boolean = node?.isPassword == true,
+    ) {
+        constructor(
+            node: AccessibilityNodeInfo,
+            bounds: Rect,
+        ) : this(node, bounds.centerX(), bounds.centerY())
+    }
 
     /** 按文字或 id 没找到控件：不算动作失败到底，把当前画面一并交回去，省得 Claude 再看一次屏。 */
     internal class Missing(message: String) : Exception(message)
@@ -123,13 +160,16 @@ class PhoneTools(
             onScreenGone = onScreenGone,
             busy = { isBusy(this) },
             onChanged = onChanged,
+            main = main,
+            clock = clock,
+            sleep = sleep,
+            createDisplay = createDisplay,
+            audioProvider = audioProvider,
         )
 
     /** 主屏的编号。平时是 0；调试时可以经设置指到别的屏上，免得测试打扰正在用手机的人。 */
     internal val mainDisplay: Int
         get() = settings.phoneDisplay
-
-    internal val main = Handler(Looper.getMainLooper())
 
     /** 这个对话的后台屏幕（界面用，只在主线程上改）。 */
     val agentDisplay: VirtualScreen?
@@ -140,11 +180,11 @@ class PhoneTools(
         get() = slot.agentDisplayApp
 
     /** 工具线程看到的后台屏幕。 */
-    internal val screenRef: VirtualScreen?
+    internal val screenRef: AgentDisplay?
         get() = slot.current
 
     /** screen_record 的录屏，同一时间最多一段。 */
-    internal val recorder = ScreenRecorder(context, settings)
+    internal val recorder = ScreenRecorder(context, settings, shell)
 
     /** 当前操作的是后台屏幕。后台屏幕没了也保持为 true，直到模型换屏，免得它不知情地点到主屏上。 */
     @Volatile internal var onAgentDisplay = false
@@ -216,16 +256,14 @@ class PhoneTools(
     internal val userNotes = ConcurrentLinkedQueue<String>()
 
     /** 在主线程上执行：已经在主线程就当场做，否则投递过去、不等它做完（和等结果的 core 的 onMain 不同）。 */
-    private fun onMainAsync(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
-    }
+    private fun onMainAsync(block: () -> Unit) = main.runOrPost(block)
 
     /** 胶囊上的“暂停”：Claude 下一次手机操作起先等着。 */
     fun pauseByUser() = gate.set(pause = true, control = false)
 
     /** 胶囊上的接管：用户在展开画面上自己操作后台屏幕，Claude 的手机操作先等着。没有后台屏幕时不接管。 */
     fun takeOverByUser() {
-        if (agentDisplay == null) return
+        if (slot.displayOnUi == null) return
         gate.set(pause = false, control = true)
     }
 
@@ -243,7 +281,7 @@ class PhoneTools(
 
     /** 用户在展开画面上点按（坐标按画面归一化），作用在后台屏幕上；没在接管就先接管。在主线程上调用。 */
     fun userTap(x: Float, y: Float, longPress: Boolean) {
-        val screen = agentDisplay ?: return
+        val screen = slot.displayOnUi ?: return
         if (!userControlling) takeOverByUser()
         val nx = x.coerceIn(0f, 1f)
         val ny = y.coerceIn(0f, 1f)
@@ -267,7 +305,7 @@ class PhoneTools(
 
     /** 用户在展开画面上滑动。在主线程上调用。 */
     fun userSwipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Int) {
-        val screen = agentDisplay ?: return
+        val screen = slot.displayOnUi ?: return
         if (!userControlling) takeOverByUser()
         val sx = startX.coerceIn(0f, 1f)
         val sy = startY.coerceIn(0f, 1f)
@@ -305,7 +343,7 @@ class PhoneTools(
 
     /** 用户的手势（[userGestures] 的线程上，按先后一个个做）：拿着 [lock]，不和 Claude 正在做的动作交错。 */
     private fun dispatchByUser(
-        screen: VirtualScreen,
+        screen: AgentDisplay,
         path: Path,
         durationMs: Long,
         fallback: String,
@@ -338,7 +376,7 @@ class PhoneTools(
 
     /** 这次调用看屏或动手了（工具线程上）。 */
     private fun engage() {
-        val now = System.currentTimeMillis()
+        val now = clock()
         main.post {
             engagedThisTurn = true
             engagedAt = now
@@ -367,7 +405,7 @@ class PhoneTools(
     /** 胶囊才知道的现场：控件编号按这次调用要用的那批对上控件，说得出点的是哪个。 */
     private fun scene() =
         CallScene(onAgentDisplay, agentDisplayApp) { index ->
-            listed(index)?.node?.let { SceneControl(nodeLabel(it), it.isPassword) }
+            listed(index)?.let { SceneControl(it.label, it.password) }
         }
 
     /** 调用开始（工具线程上，持着 [lock]，控件编号还是这次调用要用的那批）：告诉胶囊在做什么、在哪块屏上。 */
@@ -393,14 +431,7 @@ class PhoneTools(
     private fun callText(name: String, a: JsonObject): String =
         PhoneToolCatalog.title(name, a, scene()) ?: name
 
-    internal fun nodeLabel(node: AccessibilityNodeInfo): String? {
-        if (node.isPassword) return null
-        val raw =
-            node.text?.toString()?.takeIf { it.isNotBlank() }
-                ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-                ?: return null
-        return raw.clipLine(12)
-    }
+    internal fun nodeLabel(node: AccessibilityNodeInfo): String? = extractNodeLabel(node)
 
     /** Claude 的一次触摸（[Screen] 的像素），归一化后交给悬浮层画光效。 */
     internal fun mark(
@@ -457,7 +488,7 @@ class PhoneTools(
     /** 处理一条 MCP 消息，返回要送回去的应答（通知类消息没有应答，返回空对象）。 */
     override fun handle(message: JsonObject, harness: String): JsonObject {
         val id = message["id"] ?: return JsonObject(emptyMap())
-        slot.lastUse = System.currentTimeMillis()
+        slot.lastUse = clock()
         val result: JsonObject? =
             when (message.str("method")) {
                 "initialize" ->
@@ -554,7 +585,7 @@ class PhoneTools(
     // ---- Android 侧命令 ----
 
     /** 在 Android 侧（全局挂载命名空间）以 root 执行。 */
-    internal fun root(command: String, timeoutMs: Long = 15_000) = rootShell(command, timeoutMs)
+    internal fun root(command: String, timeoutMs: Long = 15_000) = shell.run(command, timeoutMs)
 
     internal fun rootError(command: String): String? {
         val result = root(command)
@@ -570,6 +601,8 @@ class PhoneTools(
 
     companion object {
         const val SERVER = "phone"
+
+        internal val DEFAULT_SLEEP: (Long) -> Unit = { Thread.sleep(it) }
 
         internal fun clip(value: String): String = value.replace('\n', ' ').clipChars(80, "…")
 
@@ -618,6 +651,33 @@ class PhoneTools(
             .toString()
     }
 }
+
+/** 从无障碍节点提取简短标签（密码框返回 null）。 */
+internal fun extractNodeLabel(node: AccessibilityNodeInfo): String? {
+    if (node.isPassword) return null
+    val raw =
+        node.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+            ?: return null
+    return raw.clipLine(12)
+}
+
+private class MemoryAudioStore : AudioFocusGuard.Store {
+    private var entries: Set<String> = emptySet()
+
+    override fun load(): Set<String> = entries
+
+    override fun save(entries: Set<String>) {
+        this.entries = entries
+    }
+}
+
+private fun defaultAudioProvider(context: Context, shell: Shell): () -> AudioFocusGuard =
+    if (shell === RootShell) {
+        { AudioFocusGuard.of(context) }
+    } else {
+        { AudioFocusGuard(shell, MemoryAudioStore(), user = 0) }
+    }
 
 /** 从 MCP `tools/call` 参数中提取工具调用标识（兼容 Claude Code 与 agy/通用 MCP 字段）；缺失时返回 null，由胶囊按工具名兜底匹配。 */
 internal fun extractToolUseId(params: JsonObject?): String? {

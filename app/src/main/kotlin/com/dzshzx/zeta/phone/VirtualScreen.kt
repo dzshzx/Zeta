@@ -26,6 +26,22 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/** 后台屏幕句柄的极窄接口：[VirtualScreen] 是真机实现，单测里可以换成内存假屏。 */
+interface AgentDisplay {
+    val displayId: Int
+    val width: Int
+    val height: Int
+    val alive: Boolean
+    val asleep: StateFlow<Boolean>
+    var onGone: (() -> Unit)?
+
+    fun wake(): Boolean
+
+    fun sleep()
+
+    fun close()
+}
+
 /**
  * 一块后台屏幕：用户看不见的受信任虚拟屏，Claude 在上面开应用、点按，不占用主屏。
  *
@@ -38,23 +54,23 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class VirtualScreen
 private constructor(
-    val displayId: Int,
-    val width: Int,
-    val height: Int,
+    override val displayId: Int,
+    override val width: Int,
+    override val height: Int,
     private val reader: ImageReader,
     private val worker: HandlerThread,
     private val handler: Handler,
     private val process: Process,
-) {
+) : AgentDisplay {
     /** 给界面画的一帧。[bitmap] 可能比画面宽（行尾有对齐用的空白），只画左边 [width] 那一截。 */
     class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val sequence: Long)
 
     @Volatile
-    var alive = true
+    override var alive = true
         private set
 
     /** 辅助进程意外退出（或被用户在别处关掉）时调用；[release] 引起的不算。 */
-    @Volatile var onGone: (() -> Unit)? = null
+    @Volatile override var onGone: (() -> Unit)? = null
 
     private val lock = Any()
     private var latest: Image? = null
@@ -64,7 +80,7 @@ private constructor(
     private val _asleep = MutableStateFlow(false)
 
     /** 在休眠：屏上的应用停着，[frames] 里是休眠前那一帧的缩小版。 */
-    val asleep: StateFlow<Boolean> = _asleep
+    override val asleep: StateFlow<Boolean> = _asleep
 
     /** 休眠前最后一帧的缩小版，给界面画；醒来出新帧后丢掉。 */
     private var snapshot: Frame? = null
@@ -190,7 +206,7 @@ private constructor(
      * 休眠：摘下画面的 Surface，虚拟屏随之关掉，屏上的应用像熄屏一样停下（不再绘制，几乎不耗电），
      * 任务和页面都留在这块屏上。全屏查看开着时推迟到它关掉。已经在睡、或者屏没了时什么也不做。 要等辅助进程回话，不要在界面线程上调用。
      */
-    fun sleep() {
+    override fun sleep() {
         synchronized(commandLock) {
             if (awakeWatchers.get() > 0) sleepWhenUnwatched = true else sleepLocked()
         }
@@ -214,7 +230,7 @@ private constructor(
     }
 
     /** 唤醒并等到新的一帧（最多约 [WAKE_TIMEOUT_MS]），好让紧接着的截图是当前画面。本来就醒着时立即返回。 返回是否醒着。不要在界面线程上调用。 */
-    fun wake(): Boolean =
+    override fun wake(): Boolean =
         synchronized(commandLock) {
             sleepWhenUnwatched = false
             wakeLocked(waitFrame = true)
@@ -310,6 +326,8 @@ private constructor(
         bitmap
     }
         .getOrNull()
+
+    override fun close() = release()
 
     /** 释放虚拟屏（屏上的应用界面随之销毁）。可以重复调用。 */
     fun release() {

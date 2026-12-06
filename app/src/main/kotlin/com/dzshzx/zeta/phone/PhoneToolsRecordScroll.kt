@@ -19,7 +19,7 @@ internal fun PhoneTools.record(a: JsonObject): JsonObject {
     val target =
         if (onAgentDisplay)
             RecordTarget.Background(
-                screenRef?.takeIf { it.alive }
+                (screenRef as? VirtualScreen)?.takeIf { it.alive }
                     ?: return toolFailure(lostAgentDisplay() ?: "后台屏幕没了"),
             )
         else RecordTarget.Main(mainDisplay)
@@ -34,8 +34,9 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
         ScrollDirection.parse(a.str("direction")) ?: return "direction 要是 up、down、left 或 right"
     val amount = ScrollAmount.parse(a.str("amount")) ?: return "amount 只能是 page 或 small"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
-    val service = service() ?: return "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe"
-    service.dropCache()
+    val roots =
+        observer.roots(display, dropCache = true, enableIfOff = true)
+            ?: return "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe"
     val whole = Box(0, 0, screen.width, screen.height)
     val container =
         when (target) {
@@ -52,16 +53,16 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
                             notes,
                         )
                 // 有的列表（自绘的、包了一层的）不报可滚动：照样在整屏中间滑，看内容动没动
-                val around = ScreenControls.scrollableAround(item.node)
+                val around = item.node?.let(ScreenControls::scrollableAround)
                 if (around == null) notes += "这个控件外面没有报可滚动的列表，改为在整屏中间滑"
                 around
             }
-            else -> ScreenControls.mainScrollable(service.roots(display), direction, whole)
+            else -> ScreenControls.mainScrollable(roots, direction, whole)
         }
     // 滑到头按住一下再抬手：不甩出惯性，滚多少就是手指走的那么多
     val (report, problem) =
         ScreenControls.scroll(
-            { service.roots(display) },
+            { observer.roots(display, dropCache = false, enableIfOff = false).orEmpty() },
             container,
             direction,
             amount,
