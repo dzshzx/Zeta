@@ -5555,6 +5555,20 @@ func (msgs Messages) ComposerTotals(count int) string {
 	return Catalog.Format(msgs.locale, "composerTotals", map[string]any{"count": count})
 }
 
+// ComposerTotalsNoTurns says "本对话累计"
+// in the language the app shows.
+//
+// 用量弹出框里累计一节的标题（尚未结束一轮时，不写轮数）。
+func ComposerTotalsNoTurns() string { return In(i18n.Locale()).ComposerTotalsNoTurns() }
+
+// ComposerTotalsNoTurns says "本对话累计"
+// in the language of msgs.
+//
+// 用量弹出框里累计一节的标题（尚未结束一轮时，不写轮数）。
+func (msgs Messages) ComposerTotalsNoTurns() string {
+	return Catalog.Format(msgs.locale, "composerTotalsNoTurns", nil)
+}
+
 // ComposerInput says "输入"
 // in the language the app shows.
 //
@@ -5581,6 +5595,20 @@ func ComposerCacheRead() string { return In(i18n.Locale()).ComposerCacheRead() }
 // 用量弹出框累计一节的一行：读缓存的 token。
 func (msgs Messages) ComposerCacheRead() string {
 	return Catalog.Format(msgs.locale, "composerCacheRead", nil)
+}
+
+// ComposerCacheRate says "缓存率"
+// in the language the app shows.
+//
+// 用量弹出框累计一节的一行：缓存读取占总输入的比例。
+func ComposerCacheRate() string { return In(i18n.Locale()).ComposerCacheRate() }
+
+// ComposerCacheRate says "缓存率"
+// in the language of msgs.
+//
+// 用量弹出框累计一节的一行：缓存读取占总输入的比例。
+func (msgs Messages) ComposerCacheRate() string {
+	return Catalog.Format(msgs.locale, "composerCacheRate", nil)
 }
 
 // ComposerCacheWrite says "缓存写入"
@@ -5837,22 +5865,6 @@ func UsageTurn(n int) string { return In(i18n.Locale()).UsageTurn(n) }
 // 用量弹出框各轮明细里一轮的标题。
 func (msgs Messages) UsageTurn(n int) string {
 	return Catalog.Format(msgs.locale, "usageTurn", map[string]any{"n": n})
-}
-
-// UsageTurnTokens says "输入 {input} · 缓存读 {cacheRead} · 缓存写 {cacheWrite} · 输出 {output}"
-// in the language the app shows.
-//
-// 用量弹出框各轮明细里一轮的四类 token。
-func UsageTurnTokens(input string, cacheRead string, cacheWrite string, output string) string {
-	return In(i18n.Locale()).UsageTurnTokens(input, cacheRead, cacheWrite, output)
-}
-
-// UsageTurnTokens says "输入 {input} · 缓存读 {cacheRead} · 缓存写 {cacheWrite} · 输出 {output}"
-// in the language of msgs.
-//
-// 用量弹出框各轮明细里一轮的四类 token。
-func (msgs Messages) UsageTurnTokens(input string, cacheRead string, cacheWrite string, output string) string {
-	return Catalog.Format(msgs.locale, "usageTurnTokens", map[string]any{"input": input, "cacheRead": cacheRead, "cacheWrite": cacheWrite, "output": output})
 }
 
 // CommonSendFailed says "发送失败：{error}"

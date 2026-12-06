@@ -27,7 +27,9 @@ struct UsageSheet: View {
                     QuotaSection(quota: quota) { model.perform("composer.quota", ["force": true]) }
                 }
                 contextSection
-                totalsSection
+                if usage.showTotals {
+                    totalsSection
+                }
                 if !usage.turns.isEmpty {
                     turnsSection
                 }
@@ -102,12 +104,21 @@ struct UsageSheet: View {
     private var totalsSection: some View {
         Section {
             LabeledContent("输入", value: usage.input)
-            LabeledContent("缓存读取", value: usage.cacheRead)
-            LabeledContent("缓存写入", value: usage.cacheWrite)
+            if usage.showCacheRead {
+                LabeledContent("缓存读取", value: usage.cacheRead)
+                LabeledContent("缓存率", value: usage.cacheHitRate)
+            }
+            if usage.showCacheWrite {
+                LabeledContent("缓存写入", value: usage.cacheWrite)
+            }
             LabeledContent("输出", value: usage.output)
             LabeledContent("费用", value: usage.cost)
         } header: {
-            Text("本对话累计（\(usage.turnCount) 轮）")
+            if usage.turnCount == 0 {
+                Text("本对话累计")
+            } else {
+                Text("本对话累计（\(usage.turnCount) 轮）")
+            }
         } footer: {
             if !totalsNote.isEmpty { Text(totalsNote) }
         }
@@ -137,10 +148,12 @@ struct UsageSheet: View {
                         Text(turn.cost).monospacedDigit()
                     }
                     .font(.subheadline)
-                    Text("输入 \(turn.input) · 缓存读 \(turn.cacheRead) · 缓存写 \(turn.cacheWrite) · 输出 \(turn.output)")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    if !turn.detail.isEmpty {
+                        Text(turn.detail)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }

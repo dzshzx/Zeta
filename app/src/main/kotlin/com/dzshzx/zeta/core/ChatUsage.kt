@@ -12,7 +12,20 @@ data class TokenCounts(
     val cacheRead: Long = 0,
     val cacheWrite: Long = 0,
     val total: Long = 0,
-)
+) {
+    /** 缓存命中率（0..100，分母为输入、缓存读、缓存写之和，负数按 0 计）；未命中缓存读或分母为 0 时返回 null。 */
+    fun cacheHitRate(): Double? {
+        val uncached = input.coerceAtLeast(0)
+        val read = cacheRead.coerceAtLeast(0)
+        val write = cacheWrite.coerceAtLeast(0)
+        val denom = uncached + read + write
+        return if (read > 0 && denom > 0) read * 100.0 / denom else null
+    }
+
+    /** 格式化后的缓存命中率（如 "97.3%"）；无缓存读时返回 null。 */
+    fun formatCacheHitRate(): String? =
+        cacheHitRate()?.let { String.format(Locale.US, "%.1f%%", it) }
+}
 
 /**
  * 一轮（用户发一次、到 result 为止）的用量。[costUsd] 是按 API 标价折算的费用，算不出来时为 null；[costEstimated] 时它不是 Claude Code

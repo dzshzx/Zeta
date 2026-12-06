@@ -8,7 +8,8 @@ struct ModelDecodingTests {
     private func composerJSON(_ extra: String = "", modelExtra: String = #","can_open":true"#) -> Data {
         let usage = """
             {"level":"ok","context":"","context_known":false,"context_estimated":false,"auto_compact_off":false,\
-            "compact_at":"","compactions":0,"model":"","applied_effort":"","input":"","cache_read":"",\
+            "compact_at":"","compactions":0,"model":"","applied_effort":"","show_totals":false,\
+            "show_cache_read":false,"show_cache_write":false,"cache_hit_rate":"","input":"","cache_read":"",\
             "cache_write":"","output":"","cost":"","cost_estimated":false,"cost_partial":false,"earlier":false,\
             "turn_count":0,"turns":[]}
             """
@@ -327,5 +328,32 @@ struct ModelDecodingTests {
         #expect(dev.hint(for: Harness.codex).contains("oai"))
         #expect(!dev.hint(for: Harness.claude).isEmpty)
         #expect(dev.hint(for: Harness.agy).isEmpty)
+    }
+}
+
+@Suite struct UsageModelDecodingTests {
+    /// 用量统计与各轮明细解码：包含累计区与缓存开关、缓存率及中枢拼好的单轮明细。
+    @Test func usageWithTurnsAndCacheRate() throws {
+        let json = #"""
+            {"level":"normal","context":"42K / 100K · 42.0%","context_known":true,"context_estimated":false,\#
+            "auto_compact_off":false,"compact_at":"","compactions":0,"model":"Opus","applied_effort":"high",\#
+            "show_totals":true,"show_cache_read":true,"show_cache_write":false,"cache_hit_rate":"97.3%",\#
+            "input":"3K","cache_read":"108K","cache_write":"0","output":"1.2K","cost":"$0.12",\#
+            "cost_estimated":false,"cost_partial":false,"earlier":false,"turn_count":2,\#
+            "turns":[{"n":2,"duration":"3 秒","cost":"$0.08","input":"1K","cache_read":"60K",\#
+            "cache_write":"0","output":"800","detail":"输入 1K · 缓存读 60K (98.4%) · 输出 800"},\#
+            {"n":1,"duration":"","cost":"—","input":"0","cache_read":"0","cache_write":"0",\#
+            "output":"0","detail":""}]}
+            """#
+        let usage = try JSONDecoder().decode(UsageInfo.self, from: Data(json.utf8))
+        #expect(usage.showTotals)
+        #expect(usage.showCacheRead)
+        #expect(!usage.showCacheWrite)
+        #expect(usage.cacheHitRate == "97.3%")
+        #expect(usage.turnCount == 2)
+        #expect(usage.turns.count == 2)
+        #expect(usage.turns[0].number == 2)
+        #expect(usage.turns[0].detail == "输入 1K · 缓存读 60K (98.4%) · 输出 800")
+        #expect(usage.turns[1].detail.isEmpty)
     }
 }

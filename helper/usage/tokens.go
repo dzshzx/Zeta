@@ -16,6 +16,19 @@ type Tokens struct {
 // Total 是四项之和。
 func (t Tokens) Total() int64 { return t.Input + t.Output + t.CacheRead + t.CacheWrite }
 
+// CacheHitRate 返回缓存命中率百分比（0～100）：缓存读占总输入（输入 + 缓存读 + 缓存写）的比例；
+// 各输入项先做非负钳位，仅当有缓存读且分母大于 0 时 ok 为 true。
+func (t Tokens) CacheHitRate() (float64, bool) {
+	in := max(t.Input, 0)
+	cr := max(t.CacheRead, 0)
+	cw := max(t.CacheWrite, 0)
+	denom := in + cr + cw
+	if cr <= 0 || denom <= 0 {
+		return 0, false
+	}
+	return float64(cr) * 100 / float64(denom), true
+}
+
 // Add 是两份逐项相加。
 func (t Tokens) Add(o Tokens) Tokens {
 	return Tokens{t.Input + o.Input, t.Output + o.Output, t.CacheRead + o.CacheRead, t.CacheWrite + o.CacheWrite}

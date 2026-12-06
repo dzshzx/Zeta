@@ -2184,6 +2184,10 @@
       }
     }
   },
+  "composerTotalsNoTurns": "本对话累计",
+  "@composerTotalsNoTurns": {
+    "description": "用量弹出框里累计一节的标题（尚未结束一轮时，不写轮数）。"
+  },
   "composerInput": "输入",
   "@composerInput": {
     "description": "用量弹出框累计一节的一行：输入 token。"
@@ -2191,6 +2195,10 @@
   "composerCacheRead": "缓存读取",
   "@composerCacheRead": {
     "description": "用量弹出框累计一节的一行：读缓存的 token。"
+  },
+  "composerCacheRate": "缓存率",
+  "@composerCacheRate": {
+    "description": "用量弹出框累计一节的一行：缓存读取占总输入的比例。"
   },
   "composerCacheWrite": "缓存写入",
   "@composerCacheWrite": {
@@ -2284,24 +2292,6 @@
     "placeholders": {
       "n": {
         "type": "int"
-      }
-    }
-  },
-  "usageTurnTokens": "输入 {input} · 缓存读 {cacheRead} · 缓存写 {cacheWrite} · 输出 {output}",
-  "@usageTurnTokens": {
-    "description": "用量弹出框各轮明细里一轮的四类 token。",
-    "placeholders": {
-      "input": {
-        "type": "String"
-      },
-      "cacheRead": {
-        "type": "String"
-      },
-      "cacheWrite": {
-        "type": "String"
-      },
-      "output": {
-        "type": "String"
       }
     }
   },

@@ -354,8 +354,13 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		t.Fatalf("unexpected result: %v", res)
 	}
 	usage, _ := res["usage"].(map[string]any)
-	if usage["input_tokens"] != float64(1200) || usage["output_tokens"] != float64(300) {
+	if usage["input_tokens"] != float64(800) || usage["output_tokens"] != float64(300) || usage["cache_read_input_tokens"] != float64(400) {
 		t.Fatalf("unexpected usage: %v", usage)
+	}
+	modelUsage, _ := res["modelUsage"].(map[string]any)
+	mu, _ := modelUsage["gpt-5.4"].(map[string]any)
+	if mu["inputTokens"] != float64(800) || mu["outputTokens"] != float64(300) || mu["cacheReadInputTokens"] != float64(400) {
+		t.Fatalf("unexpected modelUsage: %v", modelUsage)
 	}
 
 	assertStreamedTurnBlocks(t, h.outBuf.Lines())

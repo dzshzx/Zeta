@@ -96,8 +96,12 @@ func TestJSONContractFixtures(t *testing.T) {
 				Mode: "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
 				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
 				Usage: UsageView{
-					AppliedEffort: "high", Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0",
-					Cost: "—", Turns: []TurnView{},
+					AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
+					Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
+					Turns: []TurnView{{
+						N: 1, Duration: "3 秒", Cost: "$0.0100", Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20",
+						Detail: "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
+					}},
 				},
 			},
 		},

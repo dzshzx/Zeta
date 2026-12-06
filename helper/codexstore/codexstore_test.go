@@ -153,6 +153,7 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
 			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
 		}
+		assertAssistantUsage(t, tl.Events[4], 900, 300, 150)
 
 		role, text, found := SearchTranscript(context.Background(), tc.path, tc.needle)
 		if !found || role != tc.role || !strings.Contains(strings.ToLower(text), tc.needle) {
@@ -166,6 +167,15 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 	}
 	if len(RecordsNamed(codexDir, testSID2)) != 0 {
 		t.Fatal("expected deleted session to have no remaining records")
+	}
+}
+
+func assertAssistantUsage(t *testing.T, ev map[string]any, wantIn, wantCacheRead, wantOut int64) {
+	t.Helper()
+	msg, _ := ev["message"].(map[string]any)
+	u, _ := msg["usage"].(map[string]any)
+	if u["input_tokens"] != wantIn || u["cache_read_input_tokens"] != wantCacheRead || u["output_tokens"] != wantOut {
+		t.Fatalf("unexpected assistant message.usage: %+v, want (%d, %d, %d)", u, wantIn, wantCacheRead, wantOut)
 	}
 }
 

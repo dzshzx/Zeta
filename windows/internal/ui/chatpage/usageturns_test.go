@@ -9,8 +9,8 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
-// 用量弹出框里有各轮明细（同手机版）：新的在上，一行「第 N 轮 · 用时」和费用（估的带 ≈，算不出是 —），下面一行四类 token；
-// 累计下面注明费用是估的、更早的记录没载入。
+// 用量弹出框里有各轮明细（同手机版）：新的在上，一行「第 N 轮 · 用时」和费用（估的带 ≈，算不出是 —），下面一行 token 明细；
+// 累计区展示缓存率，下面注明费用是估的、更早的记录没载入。
 func TestUsagePopoverListsTurns(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -21,10 +21,10 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 		`{"tokens":{"input":5,"output":300,"cache_read":26618,"cache_write":0},"cost_usd":1.5,"cost_estimated":true,"duration_ms":3000}],` +
 		`"total":{"input":1249,"output":2356,"cache_read":150074,"cache_write":7000},"total_cost":1.5123,"cost_partial":true,"cost_estimated":true}`)
 	f.click(t, "上下文 42%")
-	f.see(t, "本对话累计 · 3 轮", "各轮",
+	f.see(t, "本对话累计 · 3 轮", "缓存读取", "缓存率", "94.8%", "缓存写入", "各轮",
 		"第 1 轮 · 1 分 05 秒", "$0.0123", "输入 1.2K · 缓存读 0 · 缓存写 7K · 输出 56",
-		"第 2 轮", "—", "输入 10 · 缓存读 123K · 缓存写 0 · 输出 2K",
-		"第 3 轮 · 3 秒", "≈$1.50", "输入 5 · 缓存读 26.6K · 缓存写 0 · 输出 300",
+		"第 2 轮", "—", "输入 10 · 缓存读 123K (100.0%) · 缓存写 0 · 输出 2K",
+		"第 3 轮 · 3 秒", "≈$1.50", "输入 5 · 缓存读 26.6K (100.0%) · 缓存写 0 · 输出 300",
 		"带 ≈ 的金额按 token 数与 API 标价估算", "部分轮次所用模型不在价目表中", "更早的记录尚未载入，未计入统计。")
 	// 新的在上
 	newest, _ := f.tt.Find("第 3 轮 · 3 秒")
@@ -34,14 +34,87 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 	}
 }
 
-// 还没有一轮时不列「各轮」。
+// 空对话隐藏整个「本对话累计」节且不留多余分割线；首轮进行中不显示「0 轮」；earlier > 0 时保留说明。
 func TestUsagePopoverWithoutTurns(t *testing.T) {
-	f := newChatFixture(t)
-	f.newChat(t)
-	f.push(`"usage":{"level":"normal","total":{}}`)
-	f.click(t, "上下文")
-	f.see(t, "本对话累计 · 0 轮")
-	f.notSee(t, "各轮", "第 1 轮")
+	t.Run("空对话隐藏整节且无双分割线", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal","total":{}}`)
+		f.click(t, "上下文")
+		f.see(t, "发出第一条消息后显示。", "压缩上下文")
+		f.notSee(t, "本对话累计", "输入", "缓存读取", "缓存率", "缓存写入", "输出", "费用", "各轮", "第 1 轮")
+		noteRect, ok := f.tt.Find("发出第一条消息后显示。")
+		if !ok {
+			t.Fatalf("没有上下文说明：%q", f.tt.Texts())
+		}
+		btn, ok := f.tt.Access("压缩上下文")
+		if !ok {
+			t.Fatalf("没有压缩上下文按钮：%q", f.tt.Texts())
+		}
+		img := f.tt.Image()
+		x := int(noteRect.X + noteRect.W/2)
+		yTop := int(noteRect.Y+noteRect.H) + 2
+		yBot := int(btn.Bounds.Y) - 2
+		bg := img.RGBAAt(x, yTop)
+		bands := 0
+		inLine := false
+		for y := yTop; y <= yBot; y++ {
+			if img.RGBAAt(x, y) != bg {
+				if !inLine {
+					bands++
+					inLine = true
+				}
+			} else {
+				inLine = false
+			}
+		}
+		if bands != 1 {
+			t.Errorf("上下文说明与压缩上下文按钮之间有 %d 条分隔线，期望恰好 1 条（y=%d..%d）", bands, yTop, yBot)
+		}
+	})
+
+	t.Run("首轮进行中不显示0轮", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal","total":{"input":1000,"output":200,"cache_read":9000}}`)
+		f.click(t, "上下文")
+		f.see(t, "本对话累计", "输入", "缓存读取", "缓存率", "90.0%", "输出")
+		f.notSee(t, "0 轮", "缓存写入", "各轮", "第 1 轮")
+	})
+
+	t.Run("有未载入更早历史时保留累计说明", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"earlier":5,"usage":{"level":"normal","total":{}}`)
+		f.click(t, "上下文")
+		f.see(t, "本对话累计", "更早的记录尚未载入，未计入统计。")
+		f.notSee(t, "0 轮", "缓存读取", "缓存率", "缓存写入", "各轮")
+	})
+}
+
+// 按整场对话是否产生缓存读/写动态隐藏恒为 0 的缓存项；无缓存中转全隐缓存列，0-token 轮次不渲染空行。
+func TestUsagePopoverHidesUnusedCache(t *testing.T) {
+	t.Run("仅读缓存时隐藏缓存写入并显示缓存率", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal",` +
+			`"turns":[{"tokens":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}],` +
+			`"total":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}`)
+		f.click(t, "上下文")
+		f.see(t, "本对话累计 · 1 轮", "缓存读取", "缓存率", "97.3%", "输入 2.7K · 缓存读 97.3K (97.3%) · 输出 500")
+		f.notSee(t, "缓存写入", "缓存写")
+	})
+
+	t.Run("无缓存中转全隐缓存列且0-token轮次不渲染明细", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"usage":{"level":"normal",` +
+			`"turns":[{"tokens":{"input":1200,"output":300}},{"tokens":{}}],` +
+			`"total":{"input":1200,"output":300}}`)
+		f.click(t, "上下文")
+		f.see(t, "本对话累计 · 2 轮", "输入", "输出", "第 1 轮", "输入 1.2K · 输出 300", "第 2 轮")
+		f.notSee(t, "缓存读取", "缓存率", "缓存写入", "缓存读", "缓存写", "输入 0")
+	})
 }
 
 // 太长的对话只列最近 50 轮（同手机版）。
@@ -52,7 +125,7 @@ func TestUsageTurnsKeepsLatest(t *testing.T) {
 	}
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"usage":{"level":"normal","total":{},"turns":[` + strings.Join(turns, ",") + `]}`)
+	f.push(`"usage":{"level":"normal","total":{"input":1540},"turns":[` + strings.Join(turns, ",") + `]}`)
 	f.click(t, "上下文")
 	if !f.shows("第 55 轮") {
 		t.Fatalf("没有最新的一轮：%q", f.tt.Texts())

@@ -2598,3 +2598,79 @@ func SwarmReadErrorStale(detail string) string { return In(i18n.Locale()).SwarmR
 func (msgs Messages) SwarmReadErrorStale(detail string) string {
 	return Catalog.Format(msgs.locale, "swarmReadErrorStale", map[string]any{"detail": detail})
 }
+
+// UsageTurnInput says "输入 {tokens}"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮输入 token 数。
+func UsageTurnInput(tokens string) string { return In(i18n.Locale()).UsageTurnInput(tokens) }
+
+// UsageTurnInput says "输入 {tokens}"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮输入 token 数。
+func (msgs Messages) UsageTurnInput(tokens string) string {
+	return Catalog.Format(msgs.locale, "usageTurnInput", map[string]any{"tokens": tokens})
+}
+
+// UsageTurnCacheRead says "缓存读 {tokens}"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存读取 token
+// 数（本轮无缓存命中时不带命中率）。
+func UsageTurnCacheRead(tokens string) string { return In(i18n.Locale()).UsageTurnCacheRead(tokens) }
+
+// UsageTurnCacheRead says "缓存读 {tokens}"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存读取 token
+// 数（本轮无缓存命中时不带命中率）。
+func (msgs Messages) UsageTurnCacheRead(tokens string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheRead", map[string]any{"tokens": tokens})
+}
+
+// UsageTurnCacheReadRate says "缓存读 {tokens} ({rate})"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存读取 token
+// 数与缓存命中率。
+func UsageTurnCacheReadRate(tokens string, rate string) string {
+	return In(i18n.Locale()).UsageTurnCacheReadRate(tokens, rate)
+}
+
+// UsageTurnCacheReadRate says "缓存读 {tokens} ({rate})"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存读取 token
+// 数与缓存命中率。
+func (msgs Messages) UsageTurnCacheReadRate(tokens string, rate string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheReadRate", map[string]any{"tokens": tokens, "rate": rate})
+}
+
+// UsageTurnCacheWrite says "缓存写 {tokens}"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存写入 token 数。
+func UsageTurnCacheWrite(tokens string) string { return In(i18n.Locale()).UsageTurnCacheWrite(tokens) }
+
+// UsageTurnCacheWrite says "缓存写 {tokens}"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮缓存写入 token 数。
+func (msgs Messages) UsageTurnCacheWrite(tokens string) string {
+	return Catalog.Format(msgs.locale, "usageTurnCacheWrite", map[string]any{"tokens": tokens})
+}
+
+// UsageTurnOutput says "输出 {tokens}"
+// in the language the app shows.
+//
+// 用量弹窗各轮明细里的一项：本轮输出 token 数。
+func UsageTurnOutput(tokens string) string { return In(i18n.Locale()).UsageTurnOutput(tokens) }
+
+// UsageTurnOutput says "输出 {tokens}"
+// in the language of msgs.
+//
+// 用量弹窗各轮明细里的一项：本轮输出 token 数。
+func (msgs Messages) UsageTurnOutput(tokens string) string {
+	return Catalog.Format(msgs.locale, "usageTurnOutput", map[string]any{"tokens": tokens})
+}

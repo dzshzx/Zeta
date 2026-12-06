@@ -19,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
+	hublocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -328,4 +329,32 @@ func FormatContextSummary(u usage.Usage) string {
 		out += " · " + strconv.FormatFloat(float64(*u.Fraction)*100, 'f', 1, 32) + "%"
 	}
 	return out
+}
+
+// ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
+func ShowUsageTotals(u usage.Usage, earlier int) bool {
+	return u.Total.Total() > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0
+}
+
+// FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮 token 明细；四项合计不大于 0 时返回空串。
+func FormatTurnDetail(locale string, t usage.Tokens, showCacheRead, showCacheWrite bool) string {
+	if t.Total() <= 0 {
+		return ""
+	}
+	m := hublocales.In(locale)
+	parts := make([]string, 0, 4)
+	parts = append(parts, m.UsageTurnInput(usage.FormatTokens(t.Input)))
+	if showCacheRead {
+		cr := usage.FormatTokens(t.CacheRead)
+		if rate := usage.FormatCacheHitRate(t); rate != "" {
+			parts = append(parts, m.UsageTurnCacheReadRate(cr, rate))
+		} else {
+			parts = append(parts, m.UsageTurnCacheRead(cr))
+		}
+	}
+	if showCacheWrite {
+		parts = append(parts, m.UsageTurnCacheWrite(usage.FormatTokens(t.CacheWrite)))
+	}
+	parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
+	return strings.Join(parts, " · ")
 }

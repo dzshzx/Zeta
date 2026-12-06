@@ -318,6 +318,10 @@ func TestComposerAgyModesAndAllowAll(t *testing.T) {
 // 排队的消息显示出来，能插话、撤回；用量写成给人看的。
 func TestComposerQueueAndUsage(t *testing.T) {
 	x := openComposer(t, t.TempDir())
+	// 空对话不显示累计一节
+	if empty := composerOf(t, x.c).Usage; empty.ShowTotals || empty.ShowCacheRead || empty.ShowCacheWrite || empty.CacheHitRate != "" {
+		t.Fatalf("空对话用量标志异常：%+v", empty)
+	}
 	x.push(t, `"busy":true,"queued":[{"uuid":"q1","text":"再  看看","images":[],"files":["/h/a.txt"]}],`+
 		`"usage":{"context_tokens":50000,"context_window":200000,"fraction":0.25,"level":"normal","turns":[{"tokens":{"input":10,"output":5,"cache_read":0,"cache_write":0},"duration_ms":3000}],"total":{"input":10,"output":5,"cache_read":0,"cache_write":0}}`)
 	got := composerOf(t, x.c)
@@ -326,6 +330,34 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	}
 	if got.Usage.Context == "" || len(got.Usage.Turns) != 1 || got.Usage.Turns[0].N != 1 || got.Usage.Turns[0].Duration == "" {
 		t.Fatalf("用量 %+v", got.Usage)
+	}
+	if !got.Usage.ShowTotals || got.Usage.ShowCacheRead || got.Usage.ShowCacheWrite || got.Usage.CacheHitRate != "" {
+		t.Fatalf("无缓存用量标志异常：%+v", got.Usage)
+	}
+	if got.Usage.Turns[0].Detail != "输入 10 · 输出 5" {
+		t.Fatalf("无缓存单轮明细 = %q", got.Usage.Turns[0].Detail)
+	}
+	// 有缓存读、无缓存写时显示缓存率与缓存读分项，同时覆盖 0-token 轮次 detail 为空与缓存读为 0 轮次不带括号
+	x.push(t, `"usage":{"context_tokens":50000,"context_window":200000,"fraction":0.25,"level":"normal",`+
+		`"turns":[{"tokens":{"input":10,"output":5,"cache_read":0,"cache_write":0}},`+
+		`{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":0}},`+
+		`{"tokens":{"input":27,"output":10,"cache_read":973,"cache_write":0}}],`+
+		`"total":{"input":37,"output":15,"cache_read":973,"cache_write":0}}`)
+	cached := composerOf(t, x.c).Usage
+	if !cached.ShowTotals || !cached.ShowCacheRead || cached.ShowCacheWrite || cached.CacheHitRate != "96.3%" {
+		t.Fatalf("含缓存读用量标志异常：%+v", cached)
+	}
+	if len(cached.Turns) != 3 {
+		t.Fatalf("turns = %d, want 3", len(cached.Turns))
+	}
+	if cached.Turns[0].Detail != "输入 27 · 缓存读 973 (97.3%) · 输出 10" {
+		t.Fatalf("最新轮明细 = %q", cached.Turns[0].Detail)
+	}
+	if cached.Turns[1].Detail != "" {
+		t.Fatalf("0-token 轮明细应为空，得到 %q", cached.Turns[1].Detail)
+	}
+	if cached.Turns[2].Detail != "输入 10 · 缓存读 0 · 输出 5" {
+		t.Fatalf("本轮无缓存读时明细 = %q", cached.Turns[2].Detail)
 	}
 	call[map[string]bool](t, x.c, "composer.steer", nil)
 	x.waitCall(t, "conv.steer")

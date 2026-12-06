@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -32,23 +33,25 @@ func totalsNote(u usage.Usage, earlier int) string {
 const usageTurnsShown = 50
 
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
-// 下面一行四类 token。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
-func usageTurns(c *ui.Context, turns []usage.Turn) {
+// 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
+func usageTurns(c *ui.Context, turns []usage.Turn, showCacheRead, showCacheWrite bool) {
 	k := widget.Of(c)
 	ui.Text(c, locales.UsageTurns()).FontSize(widget.SizeBodyS).Bold()
 	ui.Column(c.Key("usage-turns")).FillWidth().Gap(8).Children(func() {
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
-			head, cost, detail := turnLines(i+1, turns[i])
+			head, cost, detail := turnLines(i+1, turns[i], showCacheRead, showCacheWrite)
 			ui.Column(c.Key(fmt.Sprint("turn", i))).FillWidth().Gap(2).Children(func() {
 				widget.StatLine(c, head, cost)
-				ui.Text(c, detail).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary)
+				if detail != "" {
+					ui.Text(c, detail).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary)
+				}
 			})
 		}
 	})
 }
 
-// turnLines 是第 n 轮的三段字：「第 n 轮 · 用时」、费用（估的带 ≈，算不出是 —）、四类 token。
-func turnLines(n int, turn usage.Turn) (head, cost, detail string) {
+// turnLines 是第 n 轮的三段字：「第 n 轮 · 用时」、费用（估的带 ≈，算不出是 —）、token 明细（全 0 时为空）。
+func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head, cost, detail string) {
 	head = locales.UsageTurn(n)
 	if turn.DurationMs != nil {
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
@@ -60,7 +63,6 @@ func turnLines(n int, turn usage.Turn) (head, cost, detail string) {
 			cost = "≈" + cost
 		}
 	}
-	k := turn.Tokens
-	detail = locales.UsageTurnTokens(usage.FormatTokens(k.Input), usage.FormatTokens(k.CacheRead), usage.FormatTokens(k.CacheWrite), usage.FormatTokens(k.Output))
+	detail = comp.FormatTurnDetail(i18n.Locale(), turn.Tokens, showCacheRead, showCacheWrite)
 	return head, cost, detail
 }

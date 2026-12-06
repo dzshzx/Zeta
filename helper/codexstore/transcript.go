@@ -321,9 +321,9 @@ func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
 		return
 	}
 	b.lastUsage = map[string]any{
-		"input_tokens":            tu.InputTokens,
+		"input_tokens":            max(tu.InputTokens-tu.CachedInputTokens, 0),
 		"cache_read_input_tokens": tu.CachedInputTokens,
-		"output_tokens":           tu.OutputTokens + tu.ReasoningOutputTokens,
+		"output_tokens":           tu.OutputTokens,
 	}
 }
 
