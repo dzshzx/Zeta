@@ -1,5 +1,7 @@
 # iOS 版
 
+> 注：iOS 客户端目前仅存在代码，无任何可用性验证；开发与检查约定见 `AGENTS.md`「架构与产品红线」。
+
 `ios/` 是用 Swift + SwiftUI（iOS 27 SDK 原生组件，最低系统 iOS 27）写的 iPhone 和 iPad 原生客户端，经 Zeta 自带的 SSH 直连远程 Linux 主机，连接其上的多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）进行开发。具备多端共有的开发能力（双工具统一会话列表管理、新对话工具切换、对话与各种确认、输入栏、后台任务与子代理、双工具账号与额度和中转、Claude Code 与 Antigravity 配置、诊断、通知，以及灵动岛实时活动），差别见最后「现在没有的」；依赖 Android 本机环境的扩展能力（本机 Debian 环境、手机操作工具、悬浮层、语音与数字助理、定时任务、通知触发、存储与备份）不做。
 
 ## 结构
@@ -7,7 +9,7 @@
 逻辑不在 Swift 里另写一份：和桌面版共用的 Go 中枢（仓根的 `hub/` 模块：中枢本身和它的 `chat`、`host`、`accounts`、`settings`）原样编进 App，Swift 只画界面。
 
 ```
-hub/mobile/               iOS 版的核心：起中枢、自己的密钥认证、一个按方法名调用的 JSON 接口（下面「核心桥」），Go 测试在这里
+hub/mobile/               Android 与 iOS 共用的移动端核心桥：起中枢、密钥认证与按方法名调用的 JSON 接口（下面「核心桥」），Go 测试在这里
 hub/cmd/zeta-ios/         cgo 导出 ZetaStart、ZetaCall、ZetaFree，编成静态库（c-archive）
 ios/project.yml           XcodeGen 的工程描述，构建时生成 Zeta.xcodeproj（不进 Git）
 ios/scripts/core.sh       把核心编成真机、模拟器两份静态库，合成 ios/build/ZetaCore.xcframework
@@ -22,7 +24,7 @@ ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、
 ## 和别的客户端的约定
 
 - 在主机上和别的客户端用同一个包：版本号、版本名同桌面版（`tools/version.sh`），经 `-ldflags` 写进 `hub/appversion`；不是干净 X.Y.Z 的构建是测试版，在主机上用 `zeta-dev` 包，App 叫 Zeta Dev（`com.dzshzx.zeta.dev`，橙色图标），和正式版（Zeta，`com.dzshzx.zeta`）能同时装着。
-- 认证：Zeta 自己的一把 Ed25519 密钥，32 字节的种子存在钥匙串里（只在这台设备上、首次解锁后可读，不进备份），第一次打开时生成；公钥在设置「SSH 密钥」里查看、复制或分享，用户自己加进设备的 `~/.ssh/authorized_keys`。也可以导入多把自己的私钥（取名后粘贴或选文件，OpenSSH 或 PEM 格式，Ed25519、RSA、ECDSA，有密码时填上）：核心认得出才去掉密码返回 `key.import`，Swift 将元数据索引和每把私钥（`imported-key-<id>`）存进钥匙串，每次起核心后用 `key.load` 批量交回；启动时若钥匙串里留有旧版单钥匙项，自动迁入新索引并删除旧项。添加设备和设备页支持按台选择登录密钥（自动 / Zeta 的密钥 / 已导入密钥）：选「自动」时依次尝试已导入密钥再尝试 Zeta 的密钥，试通后自动记住并绑定到该设备；删除密钥会断开正在使用它的直连并把相关设备改回「自动」。地址写成 `用户@主机[:端口]`，没有 `~/.ssh/config`。主机指纹在添加设备时记下，以后只认它。
+- 认证：Zeta 自己的一把 Ed25519 密钥，32 字节的种子存在钥匙串里（只在这台设备上、首次解锁后可读，不进备份），第一次打开时生成；公钥在设置「SSH 密钥」里查看、复制或分享，用户自己加进设备的 `~/.ssh/authorized_keys`。也可以导入多把自己的私钥（取名后粘贴或选文件，OpenSSH 或 PEM 格式，Ed25519、RSA、ECDSA，有密码时填上）：核心认得出才去掉密码返回 `key.import`，Swift 将元数据索引和每把私钥（`imported-key-<id>`）存进钥匙串，每次起核心后用 `key.load` 批量交回。添加设备和设备页支持按台选择登录密钥（自动 / Zeta 的密钥 / 已导入密钥）：选「自动」时依次尝试已导入密钥再尝试 Zeta 的密钥，试通后自动记住并绑定到该设备；删除密钥会断开正在使用它的直连并把相关设备改回「自动」。地址写成 `用户@主机[:端口]`，没有 `~/.ssh/config`。主机指纹在添加设备时记下，以后只认它。
 - 设置存在 App 的 Application Support 下的 `Zeta/`，格式同桌面版（`hub/settings`）；Zeta 的运行日志在它的 `diag/` 下。
 - 界面语言：系统首选语言是中文时简体中文，否则英文；Swift 一侧的字在 `ios/Zeta/Localizable.xcstrings`（源语言简体中文），核心说的话（出错、提示、工具结果）由 Go 按同一种语言出好再交过来。
 

@@ -25,7 +25,7 @@ Zeta 是面向多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）的跨
 | `hub/`（Go） | 三端共用的 Go 中枢状态机与桥接层（`hub/mobile`、`hub/androidbridge`、`hub/cmd/zeta-hub`、`hub/cmd/zeta-ios`）；Windows 直接链接、iOS 经 XCFramework 链接、Android 以 `libzeta_hub.so` 子进程接入（子进程正常运行过后意外退出时应用跟着退出、由系统重新拉起，不在应用里重启它，见 `docs/core.md`「Android 共用中枢」） |
 | `app/`（Kotlin） | Android 客户端与 LSPosed 模块（数字助理与 LSPosed 详见 `docs/assistant.md`）；本机 Debian 单次文件/环境操作由 `EnvShell` 与 `LocalHelper` 承接 |
 | `windows/`（Go + mygo） | Windows 桌面端，在 Linux 上开发与测试，详见 `docs/desktop.md` |
-| `ios/`（Swift + SwiftUI） | iOS 客户端，由 GitHub macOS CI（`ios-ci.yml`）编译测试 |
+| `ios/`（Swift + SwiftUI） | iOS 客户端（仅存在代码，无任何可用性验证；CI 仅手动触发），见 `docs/ios.md` |
 | `docs/core.md` | Go 核心协议、`zeta-helper` 方法清单与 `zeta-hub` 接入说明 |
 | `docs/claude-protocol.md` | Claude Code `stream-json` 控制协议与终端交接实测细节 |
 | `docs/i18n.md` | 多语言文字表、核心错误码与出字约定 |

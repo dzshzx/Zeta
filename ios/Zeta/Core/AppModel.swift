@@ -69,7 +69,7 @@ final class AppModel {
         let problem: String?
     }
 
-    /// 起核心，并把钥匙串里保存的导入私钥批量交回核心（都在后台线程上）；如存在旧版单钥匙存储项则顺便迁移。
+    /// 起核心，并把钥匙串里保存的导入私钥批量交回核心（都在后台线程上）。
     private nonisolated static func launch(lang: String, device: String) throws -> Launched {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -79,8 +79,9 @@ final class AppModel {
             Task { @MainActor in AppModel.shared.scheduleRefresh() }
         }
         var problem: String?
+        var stored: [KeyStore.StoredKey] = []
         do {
-            let stored = try KeyStore.loadAll()
+            stored = try KeyStore.loadAll()
             let loadItems: [[String: any Sendable]] = stored.compactMap { entry in
                 guard let pem = entry.pem else { return nil }
                 return [
@@ -96,21 +97,8 @@ final class AppModel {
         } catch {
             problem = error.localizedDescription
         }
-        do {
-            if let legacyPem = try KeyStore.legacyImported() {
-                let reply = try core.call(
-                    "key.import",
-                    ["name": String(localized: "已导入的私钥"), "key": legacyPem, "passphrase": ""],
-                    as: ImportKeyReply.self)
-                try KeyStore.save(reply.meta, pem: reply.pem)
-                KeyStore.clearLegacyImported()
-            }
-        } catch {
-            if problem == nil { problem = error.localizedDescription }
-        }
         let keyInfo = try core.call("key", as: KeyInfo.self)
-        let finalStored = (try? KeyStore.loadAll()) ?? []
-        return Launched(core: core, key: keyInfo, stored: finalStored, problem: problem)
+        return Launched(core: core, key: keyInfo, stored: stored, problem: problem)
     }
 
     func scheduleRefresh() {
