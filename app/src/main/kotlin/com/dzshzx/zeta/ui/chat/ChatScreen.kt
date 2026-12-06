@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -274,6 +275,16 @@ fun ChatScreen(
                             listState = listState,
                             find = find,
                             paneOpen = paneOpen,
+                            overlayOpen =
+                                hasChatScreenOverlay(
+                                    paneOpen = paneOpen,
+                                    pendingPrompt = conversation.pending != null,
+                                    endSummaryOpen = endSummary != null,
+                                    viewingMcp = viewingMcp && mcpAvailable,
+                                    editingLaunch = editingLaunch,
+                                    pickingRemoteCwd = pickingRemoteCwd,
+                                    relogging = relogging,
+                                ),
                             onOpenLogin = onOpenLogin,
                             onOpenInstall = onOpenInstall,
                             onOpenRemoteHosts = onOpenRemoteHosts,
@@ -320,6 +331,23 @@ fun ChatScreen(
     }
 }
 
+private fun hasChatScreenOverlay(
+    paneOpen: Boolean,
+    pendingPrompt: Boolean,
+    endSummaryOpen: Boolean,
+    viewingMcp: Boolean,
+    editingLaunch: Boolean,
+    pickingRemoteCwd: Boolean,
+    relogging: Boolean,
+): Boolean =
+    paneOpen ||
+        pendingPrompt ||
+        endSummaryOpen ||
+        viewingMcp ||
+        editingLaunch ||
+        pickingRemoteCwd ||
+        relogging
+
 /** 聊天页主区域：可用时渲染对话正文与底栏，否则渲染录进页面背景的断连或环境不可用提示。 */
 @Composable
 private fun ChatMainContent(
@@ -330,6 +358,7 @@ private fun ChatMainContent(
     listState: LazyListState,
     find: ChatFindState,
     paneOpen: Boolean,
+    overlayOpen: Boolean,
     onOpenLogin: (String) -> Unit,
     onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
@@ -361,6 +390,7 @@ private fun ChatMainContent(
                     onOpenLogin,
                     find,
                     paneOpen,
+                    overlayOpen,
                     onOpenTasks,
                     onOpenSwarm,
                     onOpenSubagent,
@@ -534,6 +564,7 @@ private fun ConversationBody(
     onOpenLogin: (String) -> Unit,
     find: ChatFindState,
     paneOpen: Boolean,
+    overlayOpen: Boolean,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
@@ -647,9 +678,31 @@ private fun ConversationBody(
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
         val showEmpty = !conversation.loadingHistory && items.isEmpty()
+        var containerSize by remember { mutableStateOf(IntSize.Zero) }
+        val blurFrozen =
+            rememberChatBlurFrozen(
+                backdrop = pageBackdrop,
+                conversation = conversation,
+                listState = listState,
+                items = items,
+                shown = shown,
+                showEmpty = showEmpty,
+                overlayOpen = overlayOpen,
+                find = find,
+                actions = actions,
+                prompts = prompts,
+                pathAttach = pathAttach,
+                sink = sink,
+                markdownCache = markdownCache,
+                bottomBarHeightPx = bottomBarHeightPx,
+                containerSize = containerSize,
+            )
         // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
         Box(
-            Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor()),
+            Modifier.fillMaxSize()
+                .onSizeChanged { containerSize = it }
+                .pageBlurSource(pageBackdrop, frozen = blurFrozen)
+                .background(baseSurfaceColor()),
         ) {
             if (!showEmpty) {
                 ChatContent(
@@ -1051,7 +1104,7 @@ private fun ConversationList(
             }
         }
         items(shown, key = { it.id }, contentType = { it::class }) { item -> ChatRow(item, rows) }
-        if (waiting) item(key = "waiting") { TypingRow(statusText) }
+        if (waiting) item(key = CHAT_WAITING_ITEM_KEY) { TypingRow(statusText) }
     }
 }
 

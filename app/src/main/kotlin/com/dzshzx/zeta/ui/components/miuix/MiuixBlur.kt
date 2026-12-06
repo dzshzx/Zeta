@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,16 +20,54 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.DefaultCameraDistance
+import androidx.compose.ui.graphics.DefaultShadowColor
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawTransform
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toIntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -41,8 +80,105 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 页面的毛玻璃（HyperOS 4 的玻璃材质，做法照 Eta 的 GlassBackdrop.kt）：页面先录进一张背景图，
 // 玻璃顶栏、玻璃对话框、底部面板、菜单再拿它做模糊。各页面骨架（MiuixPageScaffold、聊天页、侧栏容器、浏览器）都经 [rememberPageBackdrop] 接，不各自拼。
 
-/** 页面背景图类型别名，供业务页引用 [rememberPageBackdrop] 返回值而不直接依赖 Miuix blur 包。 */
-typealias PageLayerBackdrop = LayerBackdrop
+/**
+ * 页面背景图：把页面内容录进 [graphicsLayer]，供玻璃顶栏、底栏与弹层取样。
+ *
+ * 与 [pageBlurSource] 配合支持静止冻结：正常态每帧单次录制；冻结态直接把内容画到主屏并复用已录好的离屏图层， 同时保持 [backdropCoordinates]
+ * 实时有效，在恢复前台、深浅色切换、尺寸变化或图形资源重置时自动重录有效帧。
+ */
+@Stable
+class PageLayerBackdrop
+internal constructor(
+    internal val graphicsLayer: GraphicsLayer,
+    initialBackgroundColor: Color = Color.Unspecified,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean = true
+
+    internal var backgroundColor: Color by mutableStateOf(initialBackgroundColor)
+
+    internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
+
+    override val backdropCoordinates: LayoutCoordinates?
+        get() = layerCoordinates?.takeIf { it.isAttached }
+
+    override var offsetResidualX: Float = 0f
+        internal set
+
+    override var offsetResidualY: Float = 0f
+        internal set
+
+    internal var hasRecorded: Boolean = false
+        private set
+
+    internal var recordedSize: IntSize = IntSize.Zero
+        private set
+
+    internal var recordedBackgroundColor: Color = Color.Unspecified
+        private set
+
+    internal var recordCount: Int = 0
+        private set
+
+    private var inverseLayerScope: BackdropInverseLayerScope? = null
+
+    internal fun hasValidRecording(size: IntSize, background: Color): Boolean =
+        hasRecorded &&
+            size.width > 0 &&
+            size.height > 0 &&
+            recordedSize == size &&
+            recordedBackgroundColor == background
+
+    internal fun markRecorded(size: IntSize, background: Color) {
+        hasRecorded = size.width > 0 && size.height > 0
+        recordedSize = size
+        recordedBackgroundColor = background
+        recordCount++
+    }
+
+    internal fun invalidateRecording() {
+        hasRecorded = false
+        recordedSize = IntSize.Zero
+        recordedBackgroundColor = Color.Unspecified
+    }
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        val targetCoords = coordinates ?: return
+        val sourceCoords = layerCoordinates?.takeIf { it.isAttached } ?: return
+        val offset =
+            try {
+                sourceCoords.localPositionOf(targetCoords)
+            } catch (_: Exception) {
+                targetCoords.positionInWindow() - sourceCoords.positionInWindow()
+            }
+        val consumerSize = (density as? BackdropEffectScope)?.size ?: size
+        withTransform(
+            {
+                if (layerBlock != null) {
+                    val scope =
+                        inverseLayerScope?.apply { reset() }
+                            ?: BackdropInverseLayerScope().also { inverseLayerScope = it }
+                    with(scope) { inverseTransform(density, consumerSize, layerBlock) }
+                }
+                offsetResidualX = 0f
+                offsetResidualY = 0f
+                if (downscaleFactor > 1f) {
+                    val inv = 1f / downscaleFactor
+                    translate(-offset.x * inv, -offset.y * inv)
+                    scale(inv, inv, Offset.Zero)
+                } else {
+                    translate(-offset.x, -offset.y)
+                }
+            },
+        ) {
+            drawLayer(graphicsLayer)
+        }
+    }
+}
 
 /** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供：JVM 截图测试里关掉，那里模糊既慢又会错位。 */
 val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
@@ -53,9 +189,16 @@ val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 /** 底栏渐进模糊录下的局部背景，专供底栏浮岛和底栏胶囊取样，避免覆写 [LocalPageBackdrop] 影响弹层与菜单。 */
 val LocalBottomBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉时什么都不做。 */
-fun Modifier.pageBlurSource(backdrop: LayerBackdrop?): Modifier =
-    backdrop?.let { layerBackdrop(it) } ?: this
+/**
+ * 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉时什么都不做。
+ *
+ * [frozen] 为 true 且 [backdrop] 已有同尺寸、同底色的有效录制时，直接把内容画到主屏并跳过重录离屏图层，
+ * 断开静止列表内局部动画（如跳点、呼吸）对顶栏/底栏毛玻璃与液态玻璃着色器的重算牵连。
+ */
+fun Modifier.pageBlurSource(
+    backdrop: PageLayerBackdrop?,
+    frozen: Boolean = false,
+): Modifier = backdrop?.let { this then PageBlurSourceElement(it, frozen) } ?: this
 
 /** 里面弹出的对话框、底部面板、菜单拿 [backdrop] 做毛玻璃。可以在录制范围之外（比如顶栏：它的菜单模糊下面的页面）。 */
 @Composable
@@ -208,8 +351,238 @@ fun GlassActionPillGroup(
  * ```
  */
 @Composable
-fun rememberPageBackdrop(): LayerBackdrop? {
+fun rememberPageBackdrop(): PageLayerBackdrop? {
     if (!LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported()) return null
     val background = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop(backgroundColor = background)
+    // 复用 Miuix 的 rememberLayerBackdrop 获取 GraphicsLayer：在需要恢复重建图形资源的设备上，
+    // Miuix 会在恢复后返回新 LayerBackdrop 实例，以它为 key 重建 PageLayerBackdrop 自动拿到新图层并强制重录。
+    val backing = rememberLayerBackdrop(backgroundColor = background)
+    val pageBackdrop = remember(backing) { PageLayerBackdrop(backing.graphicsLayer, background) }
+    SideEffect {
+        if (pageBackdrop.backgroundColor != background) {
+            pageBackdrop.backgroundColor = background
+        }
+    }
+    return pageBackdrop
+}
+
+private class PageBlurSourceElement(
+    val backdrop: PageLayerBackdrop,
+    val frozen: Boolean,
+) : ModifierNodeElement<PageBlurSourceNode>() {
+    override fun create(): PageBlurSourceNode = PageBlurSourceNode(backdrop, frozen)
+
+    override fun update(node: PageBlurSourceNode) {
+        node.updateState(backdrop, frozen)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pageBlurSource"
+        properties["backdrop"] = backdrop
+        properties["frozen"] = frozen
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PageBlurSourceElement) return false
+        return backdrop == other.backdrop && frozen == other.frozen
+    }
+
+    override fun hashCode(): Int = 31 * backdrop.hashCode() + frozen.hashCode()
+}
+
+private class PageBlurSourceNode(
+    private var backdrop: PageLayerBackdrop,
+    private var frozen: Boolean,
+) :
+    Modifier.Node(),
+    DrawModifierNode,
+    GlobalPositionAwareModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private var coordinates: LayoutCoordinates? = null
+    private var lastSize: IntSize = IntSize.Zero
+    private var observedLifecycle: Lifecycle? = null
+    private var paused: Boolean = false
+
+    private val lifecycleObserver = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_PAUSE,
+            Lifecycle.Event.ON_STOP -> paused = true
+            Lifecycle.Event.ON_RESUME ->
+                if (paused) {
+                    paused = false
+                    backdrop.invalidateRecording()
+                    invalidateDraw()
+                }
+            else -> Unit
+        }
+    }
+
+    override fun onAttach() {
+        backdrop.invalidateRecording()
+        val lifecycle = currentValueOf(LocalLifecycleOwner).lifecycle
+        paused =
+            lifecycle.currentState == Lifecycle.State.STARTED ||
+                lifecycle.currentState == Lifecycle.State.CREATED
+        lifecycle.addObserver(lifecycleObserver)
+        observedLifecycle = lifecycle
+    }
+
+    fun updateState(newBackdrop: PageLayerBackdrop, newFrozen: Boolean) {
+        if (backdrop !== newBackdrop) {
+            if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
+            backdrop = newBackdrop
+            backdrop.layerCoordinates = coordinates?.takeIf { it.isAttached }
+            backdrop.invalidateRecording()
+            frozen = newFrozen
+            invalidateDraw()
+            return
+        }
+        val wasFrozen = frozen
+        frozen = newFrozen
+        if (wasFrozen && !newFrozen) {
+            invalidateDraw()
+        } else if (!wasFrozen && newFrozen && !backdrop.hasRecorded) {
+            invalidateDraw()
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val bg = backdrop.backgroundColor
+        val intSize = size.toIntSize()
+        if (intSize.width <= 0 || intSize.height <= 0) {
+            drawDirect(bg)
+            return
+        }
+        if (frozen && backdrop.hasValidRecording(intSize, bg)) {
+            drawDirect(bg)
+            return
+        }
+        val density = drawContext.density
+        backdrop.graphicsLayer.record {
+            drawContext.density = density
+            if (bg.isSpecified) drawRect(bg)
+            this@draw.drawContent()
+        }
+        backdrop.markRecorded(intSize, bg)
+        drawLayer(backdrop.graphicsLayer)
+    }
+
+    private fun ContentDrawScope.drawDirect(bg: Color) {
+        if (bg.isSpecified) drawRect(bg)
+        drawContent()
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (!coordinates.isAttached) return
+        this.coordinates = coordinates
+        backdrop.layerCoordinates = coordinates
+        val newSize = coordinates.size
+        if (newSize != lastSize) {
+            lastSize = newSize
+            if (newSize.width > 0 && newSize.height > 0 && newSize != backdrop.recordedSize) {
+                backdrop.invalidateRecording()
+                invalidateDraw()
+            }
+        }
+    }
+
+    override fun onDetach() {
+        observedLifecycle?.removeObserver(lifecycleObserver)
+        observedLifecycle = null
+        paused = false
+        if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
+        coordinates = null
+        lastSize = IntSize.Zero
+    }
+}
+
+/** 采集玻璃组件 `layerBlock` 的缩放与旋转并施加到采样画布的逆变换，保持按压动画时背景对齐。 */
+private class BackdropInverseLayerScope : GraphicsLayerScope {
+    override var size: Size = Size.Unspecified
+    override var density: Float = 1f
+    override var fontScale: Float = 1f
+    override var scaleX: Float = 1f
+    override var scaleY: Float = 1f
+    override var alpha: Float = 1f
+    override var translationX: Float = 0f
+    override var translationY: Float = 0f
+    override var shadowElevation: Float = 0f
+    override var ambientShadowColor: Color = DefaultShadowColor
+    override var spotShadowColor: Color = DefaultShadowColor
+    override var rotationX: Float = 0f
+    override var rotationY: Float = 0f
+    override var rotationZ: Float = 0f
+    override var cameraDistance: Float = DefaultCameraDistance
+    override var transformOrigin: TransformOrigin = TransformOrigin.Center
+    override var shape: Shape = RectangleShape
+    override var clip: Boolean = false
+    override var renderEffect: RenderEffect? = null
+    override var blendMode: BlendMode = BlendMode.SrcOver
+    override var colorFilter: ColorFilter? = null
+    override var compositingStrategy: CompositingStrategy = CompositingStrategy.Auto
+
+    private var matrix: Matrix? = null
+
+    fun reset() {
+        size = Size.Unspecified
+        density = 1f
+        fontScale = 1f
+        scaleX = 1f
+        scaleY = 1f
+        alpha = 1f
+        translationX = 0f
+        translationY = 0f
+        shadowElevation = 0f
+        ambientShadowColor = DefaultShadowColor
+        spotShadowColor = DefaultShadowColor
+        rotationX = 0f
+        rotationY = 0f
+        rotationZ = 0f
+        cameraDistance = DefaultCameraDistance
+        transformOrigin = TransformOrigin.Center
+        shape = RectangleShape
+        clip = false
+        renderEffect = null
+        blendMode = BlendMode.SrcOver
+        colorFilter = null
+        compositingStrategy = CompositingStrategy.Auto
+    }
+
+    fun DrawTransform.inverseTransform(
+        density: Density,
+        consumerSize: Size,
+        layerBlock: GraphicsLayerScope.() -> Unit,
+    ) {
+        this@BackdropInverseLayerScope.size = if (consumerSize.isSpecified) consumerSize else size
+        this@BackdropInverseLayerScope.density = density.density
+        fontScale = density.fontScale
+        layerBlock()
+        applyInverseLinearTransform()
+    }
+
+    private fun DrawTransform.applyInverseLinearTransform() {
+        if (rotationZ == 0f) {
+            if (scaleX != 0f && scaleY != 0f) scale(1f / scaleX, 1f / scaleY, Offset.Zero)
+            return
+        }
+        val m = matrix ?: Matrix().also { matrix = it }
+        if (m.values.size < 16) return
+        val radians = rotationZ * (PI / 180.0)
+        val sinZ = sin(radians).toFloat()
+        val cosZ = cos(radians).toFloat()
+        val a00 = cosZ * scaleX
+        val a01 = sinZ * scaleY
+        val a10 = -sinZ * scaleX
+        val a11 = cosZ * scaleY
+        val det = a00 * a11 - a01 * a10
+        if (det == 0f) return
+        val invDet = 1f / det
+        m[0, 0] = a11 * invDet
+        m[0, 1] = -a01 * invDet
+        m[1, 0] = -a10 * invDet
+        m[1, 1] = a00 * invDet
+        transform(m)
+    }
 }

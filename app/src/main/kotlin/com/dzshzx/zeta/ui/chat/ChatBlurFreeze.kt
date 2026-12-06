@@ -1,0 +1,329 @@
+package com.dzshzx.zeta.ui.chat
+
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.EarlierState
+import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 聊天列表全部视觉信号稳定多久后再进入页面毛玻璃静止冻结态（不随系统动画倍率缩放）。 */
+internal const val CHAT_BLUR_FREEZE_SETTLE_MS = 150L
+
+/** 列表末尾等待行的 LazyColumn item key，与 [ConversationList] 保持一致。 */
+internal const val CHAT_WAITING_ITEM_KEY = "waiting"
+
+/** 列表可见项的位置与尺寸快照。 */
+internal data class VisibleItemGeometry(
+    val key: Any,
+    val index: Int,
+    val offset: Int,
+    val size: Int,
+)
+
+/** 聊天列表布局快照：可见项几何、视口尺寸与上下留白任一变化都视为布局变动。 */
+internal data class ChatLayoutSnapshot(
+    val totalItemsCount: Int,
+    val viewportStartOffset: Int,
+    val viewportEndOffset: Int,
+    val viewportWidth: Int,
+    val viewportHeight: Int,
+    val beforeContentPadding: Int,
+    val afterContentPadding: Int,
+    val visibleItems: List<VisibleItemGeometry>,
+)
+
+/** 聊天页页面毛玻璃静止冻结的完整判定输入。 */
+internal data class ChatBlurFreezeSignal(
+    val isScrolling: Boolean,
+    val overlayOpen: Boolean,
+    val loadingHistory: Boolean,
+    val revealingMarkdown: Boolean,
+    val indicatorInGlassBand: Boolean,
+    val layout: ChatLayoutSnapshot,
+    val items: List<ChatItem>,
+    val shown: List<ChatItem>,
+    val busy: Boolean,
+    val showEmpty: Boolean,
+    val earlier: Int?,
+    val earlierState: EarlierState,
+    val status: String?,
+    val surfaceColor: Color,
+    val isDark: Boolean,
+    val containerSize: IntSize,
+    val bottomBarHeightPx: Int,
+    val findQuery: String,
+    val findIndex: Int,
+    val editingUserId: String?,
+    val resumeToken: Int,
+) {
+    /** 任一活跃交互、遮挡弹层、逐字显现或玻璃区动画存在时禁止进入冻结态。 */
+    val blocksFreeze: Boolean
+        get() =
+            isScrolling ||
+                overlayOpen ||
+                loadingHistory ||
+                revealingMarkdown ||
+                indicatorInGlassBand
+}
+
+internal fun LazyListLayoutInfo.toChatLayoutSnapshot(): ChatLayoutSnapshot =
+    ChatLayoutSnapshot(
+        totalItemsCount = totalItemsCount,
+        viewportStartOffset = viewportStartOffset,
+        viewportEndOffset = viewportEndOffset,
+        viewportWidth = viewportSize.width,
+        viewportHeight = viewportSize.height,
+        beforeContentPadding = beforeContentPadding,
+        afterContentPadding = afterContentPadding,
+        visibleItems =
+            visibleItemsInfo.map { item ->
+                VisibleItemGeometry(
+                    key = item.key,
+                    index = item.index,
+                    offset = item.offset,
+                    size = item.size,
+                )
+            },
+    )
+
+/**
+ * 判断正在跳点的条目是否与顶部或底部毛玻璃遮罩区域相交： LazyColumn 中 offset=0 为顶部留白底边，viewportEndOffset-afterContentPadding
+ * 为底部留白顶边。 正常新对话与贴底等待都在安全区内，仅在用户手动把跳点停进玻璃区时保持实时录制以防穿帮。
+ */
+internal fun isIndicatorItemInGlassBand(
+    layout: ChatLayoutSnapshot,
+    indicatorKeys: Set<Any>,
+): Boolean {
+    if (indicatorKeys.isEmpty() || layout.visibleItems.isEmpty()) return false
+    val safeBottom = layout.viewportEndOffset - layout.afterContentPadding
+    return layout.visibleItems.any { item ->
+        item.key in indicatorKeys && (item.offset < 0 || item.offset + item.size > safeBottom)
+    }
+}
+
+/** 收集可能渲染跳点提示的条目 key：末尾等待行以及尚无文字的流式回答/思考条目。 */
+internal fun activeIndicatorKeys(shown: List<ChatItem>, busy: Boolean): Set<Any> {
+    if (!busy) return emptySet()
+    val last = shown.lastOrNull()
+    val blankStreamingKey =
+        when (last) {
+            is AnswerItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
+            is ThoughtItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
+            else -> null
+        }
+    return if (blankStreamingKey != null) {
+        setOf(CHAT_WAITING_ITEM_KEY, blankStreamingKey)
+    } else {
+        setOf(CHAT_WAITING_ITEM_KEY)
+    }
+}
+
+/**
+ * 将视觉信号流转换为毛玻璃冻结状态流：
+ * - 任一信号变化或存在阻断条件时立即发出 `false`（解冻）；
+ * - 全部信号持续不变满 [settleMs]（不随系统动画倍率缩短）并至少完成一帧绘制 [awaitRenderedFrame] 后，才发出 `true`。
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun observeChatBlurFrozen(
+    signals: Flow<ChatBlurFreezeSignal>,
+    settleMs: Long = CHAT_BLUR_FREEZE_SETTLE_MS,
+    awaitRenderedFrame: suspend () -> Unit = { withFrameNanos {} },
+): Flow<Boolean> =
+    signals
+        .distinctUntilChanged()
+        .transformLatest { signal ->
+            emit(false)
+            if (signal.blocksFreeze) return@transformLatest
+            delay(settleMs)
+            awaitRenderedFrame()
+            emit(true)
+        }
+        .distinctUntilChanged()
+
+/** 供 [rememberChatBlurFrozen] 聚合组合期参数的不可变快照，避免 [LaunchedEffect] 频繁重启。 */
+private data class ChatBlurComposeInputs(
+    val items: List<ChatItem>,
+    val shown: List<ChatItem>,
+    val showEmpty: Boolean,
+    val overlayOpen: Boolean,
+    val surfaceColor: Color,
+    val isDark: Boolean,
+    val containerSize: IntSize,
+)
+
+/** 计算聊天内容区是否可进入页面毛玻璃静止冻结态；毛玻璃关闭（[backdrop] 为 null）时恒为 false 且不启协程。 */
+@Composable
+internal fun rememberChatBlurFrozen(
+    backdrop: PageLayerBackdrop?,
+    conversation: Conversation,
+    listState: LazyListState,
+    items: List<ChatItem>,
+    shown: List<ChatItem>,
+    showEmpty: Boolean,
+    overlayOpen: Boolean,
+    find: ChatFindState,
+    actions: MessageActions,
+    prompts: PromptsUi,
+    pathAttach: PathAttach,
+    sink: IntakeSink,
+    markdownCache: StreamingMarkdownStateCache,
+    bottomBarHeightPx: () -> Int,
+    containerSize: IntSize,
+): Boolean {
+    if (backdrop == null) return false
+    val resumeToken = rememberLifecycleResumeToken()
+    val revealingMarkdown = rememberRevealingMarkdown(markdownCache)
+    val colors = MiuixTheme.colorScheme
+    val composeInputs by
+        rememberUpdatedState(
+            ChatBlurComposeInputs(
+                items = items,
+                shown = shown,
+                showEmpty = showEmpty,
+                overlayOpen = overlayOpen,
+                surfaceColor = colors.surface,
+                isDark = colors.isDark,
+                containerSize = containerSize,
+            ),
+        )
+    var frozen by remember(backdrop, conversation, listState) { mutableStateOf(false) }
+    LaunchedEffect(
+        backdrop,
+        conversation,
+        listState,
+        find,
+        actions,
+        prompts,
+        pathAttach,
+        sink,
+        bottomBarHeightPx,
+    ) {
+        val signals = snapshotFlow {
+            val inputs = composeInputs
+            val layout = listState.layoutInfo.toChatLayoutSnapshot()
+            val bodyOverlay = hasBodyOverlayOpen(actions, prompts, pathAttach, sink, find.active)
+            val indicatorKeys = activeIndicatorKeys(inputs.shown, conversation.busy)
+            ChatBlurFreezeSignal(
+                isScrolling = listState.isScrollInProgress,
+                overlayOpen = inputs.overlayOpen || bodyOverlay,
+                loadingHistory = conversation.loadingHistory,
+                revealingMarkdown = revealingMarkdown.value,
+                indicatorInGlassBand = isIndicatorItemInGlassBand(layout, indicatorKeys),
+                layout = layout,
+                items = inputs.items,
+                shown = inputs.shown,
+                busy = conversation.busy,
+                showEmpty = inputs.showEmpty,
+                earlier = conversation.earlier,
+                earlierState = conversation.earlierState,
+                status = conversation.status,
+                surfaceColor = inputs.surfaceColor,
+                isDark = inputs.isDark,
+                containerSize = inputs.containerSize,
+                bottomBarHeightPx = bottomBarHeightPx(),
+                findQuery = find.query,
+                findIndex = find.index,
+                editingUserId = actions.editing?.user?.id,
+                resumeToken = resumeToken.value,
+            )
+        }
+        observeChatBlurFrozen(signals).collect { frozen = it }
+    }
+    return frozen
+}
+
+private fun hasBodyOverlayOpen(
+    actions: MessageActions,
+    prompts: PromptsUi,
+    pathAttach: PathAttach,
+    sink: IntakeSink,
+    findActive: Boolean,
+): Boolean =
+    findActive ||
+        actions.editing != null ||
+        actions.confirm != null ||
+        prompts.listOpen ||
+        prompts.editing != null ||
+        prompts.deleting != null ||
+        pathAttach.folder ||
+        pathAttach.path ||
+        sink.problems.isNotEmpty()
+
+/** 记录宿主从后台/暂停恢复到前台的次数，用于恢复时强制解冻重录。 */
+@Composable
+private fun rememberLifecycleResumeToken(): State<Int> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val token = remember(lifecycle) { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        var paused =
+            lifecycle.currentState == Lifecycle.State.STARTED ||
+                lifecycle.currentState == Lifecycle.State.CREATED
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> paused = true
+                Lifecycle.Event.ON_RESUME ->
+                    if (paused) {
+                        paused = false
+                        token.intValue++
+                    }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return token
+}
+
+/** 观察流式 Markdown 缓存中是否还有未追平的逐字显现动画。 */
+@Composable
+private fun rememberRevealingMarkdown(
+    cache: StreamingMarkdownStateCache,
+): State<Boolean> {
+    val revealing = remember(cache) { mutableStateOf(false) }
+    LaunchedEffect(cache) {
+        snapshotFlow { cache.states.values.toList() }
+            .collectLatest { states ->
+                if (states.isEmpty()) {
+                    revealing.value = false
+                    return@collectLatest
+                }
+                combine(states.map { it.revealCoordinator.drained }) { flags ->
+                        flags.any { !it }
+                    }
+                    .collect { revealing.value = it }
+            }
+    }
+    return revealing
+}
