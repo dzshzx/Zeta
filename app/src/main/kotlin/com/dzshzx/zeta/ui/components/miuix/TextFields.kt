@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -37,6 +38,7 @@ import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
+import top.yukonga.miuix.kmp.basic.SearchBarDefaults
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
@@ -365,9 +367,13 @@ private val ButtonSize = 40.dp
 /** 键的图标到点击区边缘的空白。 */
 private val ButtonInset = (ButtonSize - IconSize) / 2
 
+/** Miuix `InputField` 默认前置搜索图标尺寸，与单行占位提示的左缩进保持一致。 */
+private val SearchLeadingIconSize = 20.dp
+
 /**
- * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示关闭图标按钮（玻璃模式下为同尺寸透明液态玻璃 `×`
- * 圆钮，非玻璃模式下为轻量图标钮）。[glass] 为 true 且具备背景图时使用透明液态玻璃胶囊（[clearGlassCapsule]）。
+ * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：[showOutsideCancel] 为 true 时展开态在右侧显示关闭图标按钮
+ * （玻璃模式下为同尺寸透明液态玻璃 `×` 圆钮，非玻璃模式下为轻量图标钮）；由外层容器统一承载右侧操作槽位时传 false。 [glass] 为 true
+ * 且具备背景图时使用透明液态玻璃胶囊（[clearGlassCapsule]）。
  */
 @Composable
 fun GlassSearchField(
@@ -382,6 +388,8 @@ fun GlassSearchField(
     cancelDescription: String = Strings.commonCancel(),
     color: Color = Color.Unspecified,
     glass: Boolean = LocalInGlassTopBar.current,
+    insideMargin: DpSize = SearchBarDefaults.InsideMargin,
+    showOutsideCancel: Boolean = true,
 ) {
     val fallbackColor =
         when {
@@ -398,31 +406,91 @@ fun GlassSearchField(
             }
     SearchBar(
         modifier = modifier.fillMaxWidth(),
+        insideMargin = insideMargin,
         inputField = {
-            InputField(
+            GlassSearchInputField(
                 query = query,
                 onQueryChange = onQueryChange,
                 onSearch = onSearch,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
                 label = label,
-                color = if (backdrop != null) Color.Transparent else fallbackColor,
-                modifier =
-                    if (backdrop != null) Modifier.clearGlassCapsule(backdrop, fallbackColor)
-                    else Modifier,
+                backdrop = backdrop,
+                fallbackColor = fallbackColor,
             )
         },
         outsideEndAction = {
-            SearchCancelIconButton(
-                description = cancelDescription,
-                glass = glass,
-                backdrop = backdrop,
-                onClick = handleCancel,
-            )
+            if (showOutsideCancel) {
+                SearchCancelIconButton(
+                    description = cancelDescription,
+                    glass = glass,
+                    backdrop = backdrop,
+                    onClick = handleCancel,
+                )
+            }
         },
         expanded = expanded,
         onExpandedChange = onExpandedChange,
         content = {},
+    )
+}
+
+@Composable
+private fun GlassSearchInputField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    label: String,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
+    fallbackColor: Color,
+) {
+    Box(contentAlignment = Alignment.CenterStart) {
+        InputField(
+            query = query,
+            onQueryChange = onQueryChange,
+            onSearch = onSearch,
+            expanded = expanded,
+            onExpandedChange = onExpandedChange,
+            label = "",
+            color = if (backdrop != null) Color.Transparent else fallbackColor,
+            modifier =
+                if (backdrop != null) Modifier.clearGlassCapsule(backdrop, fallbackColor)
+                else Modifier,
+        )
+        if (query.isEmpty() && !expanded && label.isNotEmpty()) {
+            SingleLineSearchPlaceholder(label)
+        }
+    }
+}
+
+/**
+ * 搜索框单行占位提示：Miuix `InputField` 的内置 label 允许折行并撑高胶囊，由这里按相同字体与图标缩进强制单行省略绘制，
+ * 避免窄屏、大字号或长英文占位符在稳态与动画中撑高搜索框。
+ */
+@Composable
+private fun SingleLineSearchPlaceholder(label: String) {
+    val style =
+        MiuixTheme.textStyles.main.copy(
+            fontSize = SearchBarDefaults.InputFieldFontSize,
+            fontWeight = FontWeight.Medium,
+        )
+    Text(
+        text = label,
+        color = MiuixTheme.colorScheme.onSurfaceContainerHigh,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier.padding(
+                start =
+                    SearchBarDefaults.LeadingIconStartPadding +
+                        SearchLeadingIconSize +
+                        SearchBarDefaults.LeadingIconEndPadding,
+                end = SearchBarDefaults.TrailingIconEndPadding,
+            ),
     )
 }
 
