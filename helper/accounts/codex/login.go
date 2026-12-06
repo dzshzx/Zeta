@@ -1,4 +1,4 @@
-package codexacct
+package codex
 
 import (
 	"cmp"
@@ -112,8 +112,8 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 		},
 		ScanStderrURL: true,
 		ExplainError:  explainCodexLogin,
-		Finish:        func(_ context.Context, name string) (string, error) { return h.finishLogin(name) },
-		OnAbort:       h.restorePendingLogin,
+		Finish:        h.FinishLogin,
+		OnAbort:       h.RestorePendingLogin,
 	}, clilogin.Timeouts{
 		URLWait:         loginURLWait,
 		CodeWait:        loginCodeWait,
@@ -146,12 +146,12 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 	cmd := APIKeyLoginCommandFunc(runCtx, h.Home)
 	cmd.Stdin = strings.NewReader(apiKey + "\n")
 	if err := cmd.Run(); err != nil {
-		h.restorePendingLogin()
+		h.RestorePendingLogin()
 		return nil, locales.Err("errLoginRejected")
 	}
-	saved, err := h.finishLogin(name)
+	saved, err := h.FinishLogin(ctx, name)
 	if err != nil {
-		h.restorePendingLogin()
+		h.RestorePendingLogin()
 		return nil, err
 	}
 	return map[string]string{"name": saved}, nil

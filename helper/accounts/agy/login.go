@@ -1,4 +1,4 @@
-package agyacct
+package agy
 
 import (
 	"cmp"
@@ -85,8 +85,8 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 		},
 		ScanStderrURL: true,
 		ExplainError:  explainAgyLogin,
-		Finish:        func(_ context.Context, name string) (string, error) { return h.finishLogin(name) },
-		OnAbort:       h.restorePendingLogin,
+		Finish:        h.FinishLogin,
+		OnAbort:       h.RestorePendingLogin,
 	}, clilogin.Timeouts{
 		URLWait:         loginURLWait,
 		CodeWait:        loginCodeWait,

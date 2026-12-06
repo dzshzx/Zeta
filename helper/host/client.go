@@ -382,7 +382,7 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 }
 
 // buildSpawnCmd 构造起 host-run 的命令。ZETA_HOST=<包>/<托管标识> 在这里就放进 host-run 的环境：桥接（agy、codex）跑在
-// host-run 进程里，按 /proc/<pid>/environ 认托管目录的一方（occupancy.HostDirOf、agyacct 的进程归属）只看得到进程启动时的环境。
+// host-run 进程里，按 /proc/<pid>/environ 认托管目录的一方（occupancy.HostDirOf、accounts/agy 的进程归属）只看得到进程启动时的环境。
 func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[string]string, harness, key string) *exec.Cmd {
 	if m.SkipLoginShell {
 		cmd := exec.Command(bin, daemonArgs...)

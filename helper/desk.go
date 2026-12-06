@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -276,7 +276,7 @@ func runAgyResume(w io.Writer, home, id, cwd string) {
 	if shell == "" {
 		shell = "/bin/bash"
 	}
-	relayEnv := agyacct.ActiveRelayEnv(home)
+	relayEnv := agy.ActiveRelayEnv(home)
 	cmd := exec.Command(shell, "-ic", agyResumeScript, "zeta-desk", id, relayEnv["GEMINI_API_KEY"], relayEnv["GOOGLE_GEMINI_BASE_URL"])
 	cmd.Dir = cwd
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

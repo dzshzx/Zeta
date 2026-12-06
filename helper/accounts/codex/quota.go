@@ -1,4 +1,4 @@
-package codexacct
+package codex
 
 import (
 	"bufio"
@@ -7,218 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const (
-	quotaRelDir       = ".cache/zeta-quota"
-	usageQueryTimeout = 20 * time.Second
-)
-
-var codexQuotaMu sync.Mutex
-
-// QuotaStore 读写一台主机上 Codex 账号最近一次的额度（~/.cache/zeta-quota/codex.json）。
-type QuotaStore struct {
-	Home string
-}
-
-// NewQuotaStore 创建一台主机上的 Codex 额度存储。
-func NewQuotaStore(home string) QuotaStore {
-	return QuotaStore{Home: home}
-}
-
-type cachedQuota struct {
-	Account string `json:"account,omitempty"`
-	accounts.Snapshot
-}
-
-func (s QuotaStore) activePath() string {
-	return filepath.Join(s.Home, quotaRelDir, "codex.json")
-}
-
-func (s QuotaStore) slotPath(fp string) string {
-	return filepath.Join(s.Home, quotaRelDir, "codex-"+planKey(fp)+".json")
-}
-
-// LoginStamp 返回当前在用官方登录的稳定标识；在中转或未登录时为空。
-func (s QuotaStore) LoginStamp() string {
-	fp, _, ok := s.activeAuth()
-	if !ok {
-		return ""
-	}
-	return planKey(fp)
-}
-
-func (s QuotaStore) activeAuth() (fp, plan string, ok bool) {
-	ds := loadDiskState(s.Home)
-	if activeRelayFromState(s.Home, ds) != "" {
-		return "", "", false
-	}
-	st := ReadAuthStatus(s.Home)
-	if !st.LoggedIn || st.Mode == AuthAPIKey || !st.HasTokens {
-		return "", "", false
-	}
-	fp, ok = fileFingerprint(authFilePath(s.Home))
-	if !ok {
-		return "", "", false
-	}
-	return fp, ds.Plans[planKey(fp)], true
-}
-
-func (s QuotaStore) getForFP(fp, fallbackPlan string) (*accounts.Snapshot, error) {
-	key := planKey(fp)
-	if snap, err := loadCachedQuota(s.activePath(), key, fallbackPlan); snap != nil || err != nil {
-		return snap, err
-	}
-	return loadCachedQuota(s.slotPath(fp), key, fallbackPlan)
-}
-
-// Get 读取当前在用 Codex 账号最近一次缓存的额度；在用中转、未登录或尚无读数时返回 nil。
-func (s QuotaStore) Get() (*accounts.Snapshot, error) {
-	fp, plan, ok := s.activeAuth()
-	if !ok {
-		return nil, nil
-	}
-	return s.getForFP(fp, plan)
-}
-
-func loadCachedQuota(path, wantAccount, fallbackPlan string) (*accounts.Snapshot, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var c cachedQuota
-	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
-		return nil, nil
-	}
-	if c.Account != "" && wantAccount != "" && c.Account != wantAccount {
-		return nil, nil
-	}
-	snap := normalizeSnapshot(c.Snapshot, fallbackPlan)
-	return &snap, nil
-}
-
-func normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) accounts.Snapshot {
-	s.Subscription = cmp.Or(s.Subscription, "codex")
-	s.Plan = cmp.Or(fallbackPlan, s.Plan, "Codex")
-	return s
-}
-
-// Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式）。
-func (s QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	parsed, err := accounts.ParseUsage(raw, now)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	codexQuotaMu.Lock()
-	defer codexQuotaMu.Unlock()
-	fp, plan, ok := s.activeAuth()
-	parsed = normalizeSnapshot(parsed, plan)
-	if !ok {
-		return parsed.At(now), true, nil
-	}
-	prev, err := s.getForFP(fp, plan)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	merged, fresh := accounts.MergeUsage(prev, parsed, now)
-	if !fresh {
-		return merged, false, nil
-	}
-	if err := s.save(fp, merged); err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	return merged, true, nil
-}
-
-// Event 将一条 rate_limit_event 并入当前 Codex 账号额度。
-func (s QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	codexQuotaMu.Lock()
-	defer codexQuotaMu.Unlock()
-	fp, plan, ok := s.activeAuth()
-	if !ok {
-		return accounts.Snapshot{}, false, nil
-	}
-	prev, err := s.getForFP(fp, plan)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	snap, changed, err := accounts.ApplyEvent(prev, info, now)
-	if err != nil {
-		return snap, changed, err
-	}
-	snap = normalizeSnapshot(snap, plan)
-	if !changed {
-		return snap, false, nil
-	}
-	return snap, true, s.save(fp, snap)
-}
-
-func (s QuotaStore) save(fp string, snap accounts.Snapshot) error {
-	data, err := json.Marshal(cachedQuota{Account: planKey(fp), Snapshot: snap})
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.Write(s.slotPath(fp), data, 0o600); err != nil {
-		return err
-	}
-	return atomicfile.Write(s.activePath(), data, 0o600)
-}
-
-func migrateQuotaSlot(home, oldFP, newFP string) {
-	oldKey, newKey := planKey(oldFP), planKey(newFP)
-	if oldKey == "" || newKey == "" || oldKey == newKey {
-		return
-	}
-	codexQuotaMu.Lock()
-	defer codexQuotaMu.Unlock()
-	s := QuotaStore{Home: home}
-	oldPath := s.slotPath(oldFP)
-	data, err := os.ReadFile(oldPath)
-	if err != nil {
-		return
-	}
-	var c cachedQuota
-	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
-		return
-	}
-	c.Account = newKey
-	if updated, err := json.Marshal(c); err == nil {
-		if atomicfile.Write(s.slotPath(newFP), updated, 0o600) == nil {
-			_ = accounts.Removed(oldPath)
-		}
-	}
-}
-
-func syncQuotaCache(home string) {
-	codexQuotaMu.Lock()
-	defer codexQuotaMu.Unlock()
-	s := QuotaStore{Home: home}
-	if fp, _, ok := s.activeAuth(); ok {
-		if data, err := os.ReadFile(s.slotPath(fp)); err == nil {
-			_ = atomicfile.Write(s.activePath(), data, 0o600)
-			return
-		}
-	}
-	_ = accounts.Removed(s.activePath())
-}
-
-// ---------- codex app-server 只读账号与限额查询 ----------
+const usageQueryTimeout = 20 * time.Second
 
 // AppServerSnapshot 是经 `codex app-server` 只读查询 account/read 与 account/rateLimits/read 的结构化结果。
 type AppServerSnapshot struct {
@@ -272,7 +71,7 @@ func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
 }
 
 // FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
-// 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex 桥接 helper/codexbridge 复用现有 app-server 连接，免于多起子进程）。
+// 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex 桥接复用现有 app-server 连接，免于多起子进程）。
 func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
 	var snap AppServerSnapshot
 	if len(accountRaw) > 0 {
@@ -346,7 +145,7 @@ func buildUsageRows(snap AppServerSnapshot) []outUsageRow {
 	if len(rows) == 1 {
 		rows[0].Active = true
 	} else if len(rows) > 1 {
-		// 优先展示周限（若有），与 agyacct 习惯一致
+		// 优先展示周限（若有），与 Antigravity 习惯一致
 		activeIdx := 0
 		for i := range rows {
 			if rows[i].Group == "weekly" {
@@ -449,13 +248,13 @@ func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, e
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") {
+		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") && !strings.HasPrefix(kv, codexQuotaProbeEnv+"=") {
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home))
+	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home), codexQuotaProbeEnv+"=1")
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -534,7 +333,6 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
-	// 1. initialize
 	if err := sendAppServerMsg(w, map[string]any{
 		"id":     1,
 		"method": "initialize",
@@ -548,13 +346,11 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 	if _, err := readAppServerResp(ctx, scanner, 1); err != nil {
 		return AppServerSnapshot{}, err
 	}
-	// 2. initialized notification
 	if err := sendAppServerMsg(w, map[string]any{"method": "initialized"}); err != nil {
 		return AppServerSnapshot{}, err
 	}
 
 	var snap AppServerSnapshot
-	// 3. account/read（失败不致命，继续查 rateLimits）
 	if err := sendAppServerMsg(w, map[string]any{
 		"id":     2,
 		"method": "account/read",
@@ -565,7 +361,6 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 		}
 	}
 
-	// 4. account/rateLimits/read
 	if err := sendAppServerMsg(w, map[string]any{
 		"id":     3,
 		"method": "account/rateLimits/read",

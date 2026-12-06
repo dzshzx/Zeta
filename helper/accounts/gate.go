@@ -27,8 +27,11 @@ func NewGate() *Gate {
 var ErrClosing = locales.Err("errAccountsClosing")
 
 // Enter 开始一个改登录状态的操作，做完调 leave。返回的 ctx 在 Close 开始时取消（context.Cause 是 ErrClosing）：还在等进程
-// 退出的不再等，已经交给账号逻辑的照常做完。已经关上时是 ErrClosing。
+// 退出的不再等，已经交给账号逻辑的照常做完。已经关上时是 ErrClosing。g 为 nil 时直接放行。
 func (g *Gate) Enter(ctx context.Context) (_ context.Context, leave func(), _ error) {
+	if g == nil {
+		return ctx, func() {}, nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.stop.Err() != nil {

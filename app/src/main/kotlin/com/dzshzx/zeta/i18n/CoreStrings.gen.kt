@@ -2192,6 +2192,20 @@ object CoreStrings {
     fun errAgyBlockedBoth(apps: String, count: Int, busy: Int, others: Int, othersBusy: Int): String = catalog.say("errAgyBlockedBoth", mapOf("apps" to apps, "count" to count, "busy" to busy, "others" to others, "othersBusy" to othersBusy))
 
     /**
+     * 「其他位置还运行着 {others, plural, other {# 个 Codex}}（如终端中的 codex）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。」
+     *
+     * 换号被挡住时的说明：Zeta 之外开着 Codex。others 是几个，othersBusy 是其中几个在进行。
+     */
+    fun errCodexBlockedElsewhere(others: Int, othersBusy: Int): String = catalog.say("errCodexBlockedElsewhere", mapOf("others" to others, "othersBusy" to othersBusy))
+
+    /**
+     * 「另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用；其他位置还运行着 {others, plural, other {# 个 Codex}}（如终端中的 codex）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。」
+     *
+     * 换号被挡住时的说明：别的 Zeta 包和别处的 Codex 都开着，参数同 errSwitchBlockedZeta 和 errCodexBlockedElsewhere。
+     */
+    fun errCodexBlockedBoth(apps: String, count: Int, busy: Int, others: Int, othersBusy: Int): String = catalog.say("errCodexBlockedBoth", mapOf("apps" to apps, "count" to count, "busy" to busy, "others" to others, "othersBusy" to othersBusy))
+
+    /**
      * 「请粘贴授权码或回调网址」
      *
      * 出错应答（code 是 login_incomplete）：交授权码时输入为空。
@@ -2330,6 +2344,13 @@ object CoreStrings {
      * 出错应答：添加 Antigravity 中转时名称不合规。
      */
     fun errAgyRelayName(): String = catalog.say("errAgyRelayName")
+
+    /**
+     * 「中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 codex」
+     *
+     * 出错应答：添加 Codex 中转时名称不合规。
+     */
+    fun errCodexRelayName(): String = catalog.say("errCodexRelayName")
 
     /**
      * 「钩子名称不能为空」

@@ -36,10 +36,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
-	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
@@ -96,10 +96,10 @@ func runHostDaemon(args []string) int {
 		sessionproto.HarnessAgy: func(ctx context.Context, bridgeArgs []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			opts := agybridge.RunOptions{
 				Options:      bridgekit.ParseFlags(bridgeArgs),
-				TierReporter: agyacct.SaveCurrentPlan,
+				TierReporter: agy.SaveCurrentPlan,
 			}
 			opts.ClientVersion = ver
-			opts.UsageQuery = agyacct.QueryUsageJSON
+			opts.UsageQuery = agy.QueryUsageJSON
 			if exe != "" {
 				opts.HelperBin = exe
 			}
@@ -110,7 +110,7 @@ func runHostDaemon(args []string) int {
 				Options: bridgekit.ParseFlags(bridgeArgs),
 			}
 			opts.ClientVersion = ver
-			opts.UsageQuery = codexacct.QueryUsageJSON
+			opts.UsageQuery = codex.QueryUsageJSON
 			if exe != "" {
 				opts.HelperBin = exe
 			}

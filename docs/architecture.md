@@ -19,7 +19,7 @@ Zeta 是面向多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）的跨
 
 | 目录 / 文档 | 职责 |
 |---|---|
-| `helper/`（Go） | Linux 端守护与工具 `zeta-helper`（`core` / `serve`、`host-run` 托管守护进程、`bridgekit` / `agybridge` / `codexbridge` 进程内桥接、`occupancy`、`claudecfg`、`agystore`、`agyacct`），详见 `docs/core.md` |
+| `helper/`（Go） | Linux 端守护与工具 `zeta-helper`（`core` / `serve`、`host-run` 托管守护进程、`bridgekit` / `agybridge` / `codexbridge` 进程内桥接、`occupancy`、`claudecfg`、`agystore`、`accounts`），详见 `docs/core.md` |
 | `cmd/`（Go） | 两个命令行工具：`claude-switch`（Claude Code 多账号冷切换，核心直接调用它的账号逻辑 `claudeswitch` 包，不随安装包带程序）与 `agent-usage`（各账号用量与每周额度估算，核心只链接它记读数的 `reading` 包）；说明见各自目录的 `README.md` |
 | `client/`（Go） | 客户端共用的 SSH 直连（`client/sshlink`）、主机命令与 serve 连接（`client/hostlink`）、草稿（`client/drafts`） |
 | `hub/`（Go） | 三端共用的 Go 中枢状态机与桥接层（`hub/mobile`、`hub/androidbridge`、`hub/cmd/zeta-hub`、`hub/cmd/zeta-ios`）；Windows 直接链接、iOS 经 XCFramework 链接、Android 以 `libzeta_hub.so` 子进程接入（子进程正常运行过后意外退出时应用跟着退出、由系统重新拉起，不在应用里重启它，见 `docs/core.md`「Android 共用中枢」） |

@@ -10,7 +10,6 @@
 package accounts
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -374,18 +373,7 @@ func worthWaiting(procs []Proc, before []procID, pkg string) bool {
 }
 
 // alive 是进程 p 还在：同一个进程（启动时刻对得上），不是僵尸（账号逻辑读不到僵尸的可执行文件，不算它）。
-func alive(p procID) bool {
-	start, ok := procStart(p.pid)
-	if !ok || start != p.start {
-		return false
-	}
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(p.pid) + "/stat")
-	if err != nil {
-		return false
-	}
-	i := bytes.LastIndexByte(data, ')')
-	return i < 0 || !strings.HasPrefix(strings.TrimSpace(string(data[i+1:])), "Z")
-}
+func alive(p procID) bool { return ProcAlive(p.pid, p.start) }
 
 // builtin 是账号逻辑里总能用作目标的号（没有切换记录时默认配置目录里那个）：直接换过去，add 不收它。
 const builtin = "claude"
@@ -549,34 +537,13 @@ func (h *Host) procs() []Proc {
 
 // procStart 是进程的启动时刻（/proc/<pid>/stat 第 22 项，原样的文字）。
 func procStart(pid int) (string, bool) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return "", false
-	}
-	i := bytes.LastIndexByte(data, ')')
-	if i < 0 {
-		return "", false
-	}
-	fields := strings.Fields(string(data[i+1:]))
-	if len(fields) < 20 {
-		return "", false
-	}
-	return fields[19], true
+	s, _, ok := ReadProcStat(pid)
+	return s, ok
 }
 
 // owner 是进程身上 ZETA_HOST 记的包；没有、读不了时为空。
 func owner(pid int) string {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
-	if err != nil {
-		return ""
-	}
-	pkg := ""
-	for item := range bytes.SplitSeq(data, []byte{0}) {
-		if m := hostMark.FindSubmatch(item); m != nil {
-			pkg = string(m[1])
-		}
-	}
-	return pkg
+	return OwnerFromMark(ReadProcEnv(pid, "ZETA_HOST"))
 }
 
 // plain 是登记文件里一项的文字：字符串去掉引号，数原样；没有、是 null 时为空。

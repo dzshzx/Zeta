@@ -1,0 +1,438 @@
+package agy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const fakeAgyEnv = "ZETA_AGY_TEST_FAKE_AGY"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeAgyEnv) == "1" {
+		fmt.Println("ready")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		time.Sleep(150 * time.Millisecond)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func setupAgyHost(t *testing.T) (string, *Host) {
+	t.Helper()
+	home := t.TempDir()
+	h := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	h.Wait = 100 * time.Millisecond
+	return home, h
+}
+
+func writeFakeToken(t *testing.T, home, content string) {
+	t.Helper()
+	p := oauthTokenPath(home)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func loggedInAgy(t *testing.T) (string, *Host) {
+	t.Helper()
+	home, h := setupAgyHost(t)
+	writeFakeToken(t, home, "opaque-oauth-token-alpha")
+	if name, err := h.Save(context.Background()); err != nil || name != "agy" {
+		t.Fatalf("Save = %q, %v", name, err)
+	}
+	return home, h
+}
+
+func writeAgySettings(t *testing.T, home, content string) {
+	t.Helper()
+	p := agySettingsPath(home)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readAgySettings(t *testing.T, home string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(agySettingsPath(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("settings.json 不是 JSON：%s", data)
+	}
+	return m
+}
+
+func saveRelays(t *testing.T, h *Host, relays ...accounts.RelayInput) {
+	t.Helper()
+	for _, r := range relays {
+		r.BaseURL, r.Key, r.Create = "https://relay.example.com", "k-"+r.Name, true
+		if err := h.SaveRelay(context.Background(), r); err != nil {
+			t.Fatalf("SaveRelay %s: %v", r.Name, err)
+		}
+	}
+}
+
+func TestRelaySettingsHooksRestoreAndValidate(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+	writeAgySettings(t, home, `{"model":"user-model","ui":{"theme":"dark"}}`)
+	saveRelays(t, h,
+		accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"},
+		accounts.RelayInput{Name: "r2", Model: "gemini-2.5-flash"},
+		accounts.RelayInput{Name: "r3"})
+	user := map[string]any{"model": "user-model", "ui": map[string]any{"theme": "dark"}}
+	onRelay := func(model string) map[string]any {
+		return map[string]any{"model": model, "modelProvider": "gemini", "ui": map[string]any{"theme": "dark"}}
+	}
+	for _, step := range []struct {
+		to   string
+		want map[string]any
+	}{
+		{"r1", onRelay("gemini-2.5-pro")},
+		{"r2", onRelay("gemini-2.5-flash")},
+		{"agy", user},
+		{"r3", onRelay("user-model")},
+		{"agy", user},
+	} {
+		if err := h.Switch(ctx, step.to); err != nil {
+			t.Fatalf("Switch %s: %v", step.to, err)
+		}
+		if got := readAgySettings(t, home); !reflect.DeepEqual(got, step.want) {
+			t.Fatalf("换到 %s 后 settings.json = %v, want %v", step.to, got, step.want)
+		}
+	}
+
+	// 用户原本没设 model：换回账号时移除中转写入的 model
+	writeAgySettings(t, home, `{"ui":{"theme":"dark"}}`)
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{"ui": map[string]any{"theme": "dark"}}) {
+		t.Fatalf("settings.json = %v", got)
+	}
+}
+
+func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+
+	writeAgySettings(t, home, "{broken")
+	wantInvalid := func(what string, err error) {
+		t.Helper()
+		var coded interface{ Code() string }
+		if !errors.As(err, &coded) || coded.Code() != "cfgSettingsInvalid" {
+			t.Fatalf("%s：%v", what, err)
+		}
+		if data, _ := os.ReadFile(agySettingsPath(home)); string(data) != "{broken" {
+			t.Fatalf("%s 后 settings.json 被改写：%s", what, data)
+		}
+	}
+	wantInvalid("换到中转", h.Switch(ctx, "r1"))
+	if tok, _ := os.ReadFile(oauthTokenPath(home)); string(tok) != "opaque-oauth-token-alpha" {
+		t.Fatalf("令牌不应被删：%q", tok)
+	}
+
+	writeAgySettings(t, home, "{}")
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	writeAgySettings(t, home, "{broken")
+	_, err := SetRelayDefaultModel(home, "gemini-2.5-flash")
+	wantInvalid("改在用中转的默认模型", err)
+	wantInvalid("改在用中转", h.SaveRelay(ctx, accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}))
+	if got := RelayDefaultModel(home); got != "gemini-2.5-pro" {
+		t.Fatalf("改不成时中转模型不应变：%q", got)
+	}
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatalf("从中转换回账号时坏 settings.json 不应阻断：%v", err)
+	}
+
+	// settings.json 是目录时应拦下切换
+	home2, h2 := loggedInAgy(t)
+	saveRelays(t, h2, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+	if err := os.MkdirAll(agySettingsPath(home2), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h2.Switch(ctx, "r1"); err == nil {
+		t.Fatal("settings.json 是目录时应报错")
+	}
+}
+
+func TestRelayModelsGeminiAndOpenAICompat(t *testing.T) {
+	_, h := setupAgyHost(t)
+	var sawHeader string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawHeader = r.Header.Get("x-goog-api-key")
+		if r.URL.Path != "/v1beta/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"models": [
+				{"name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro"},
+				{"name": "models/gemini-2.5-flash", "displayName": ""}
+			],
+			"data": [
+				{"id": "custom-model-1", "display_name": "Custom One"}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	models, err := h.RelayModels(context.Background(), accounts.ModelsQuery{BaseURL: srv.URL, Key: "test-api-key"})
+	if err != nil {
+		t.Fatalf("RelayModels: %v", err)
+	}
+	if sawHeader != "test-api-key" || len(models) != 3 || models[0].ID != "gemini-2.5-pro" || models[2].ID != "custom-model-1" {
+		t.Fatalf("sawHeader=%q models=%+v", sawHeader, models)
+	}
+}
+
+func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
+	home, h := setupAgyHost(t)
+	writeFakeToken(t, home, "active-sub-token")
+
+	origRunner := UsageCommandFunc
+	t.Cleanup(func() { UsageCommandFunc = origRunner })
+	UsageCommandFunc = func(_ context.Context, gotHome string) ([]byte, error) {
+		if gotHome != home {
+			t.Errorf("home = %q, want %q", gotHome, home)
+		}
+		return []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
+			`{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1.0,"reset_time":"1970-01-01T00:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2026-12-01T12:00:00Z"}]},` +
+			`{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-01T10:00:00Z"}]}]}}}`), nil
+	}
+
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatalf("QueryUsageJSON: %v", err)
+	}
+	qs := NewQuotaStore(home)
+	snap, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC))
+	if err != nil || !fresh || snap.Plan != "Antigravity" || len(snap.Windows) != 3 {
+		t.Fatalf("Usage: snap=%+v fresh=%v err=%v", snap, fresh, err)
+	}
+	if snap.Windows[0].Scope != "Gemini" || !snap.Windows[0].ResetsAt.IsZero() || !snap.Windows[0].Active ||
+		snap.Windows[1].Percent() != 25 || snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 {
+		t.Fatalf("unexpected windows: %+v", snap.Windows)
+	}
+
+	// 切到中转后拒绝查询额度
+	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
+	if err := h.Switch(context.Background(), "r1"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = QueryUsageJSON(context.Background(), home)
+	var coded interface{ Code() string }
+	if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
+		t.Fatalf("on relay want CodeNoSubscription, got %v", err)
+	}
+}
+
+func TestQueryUsageSubcommandErrorsAndLoggedOutSkip(t *testing.T) {
+	t.Run("sign_in_required_maps_to_no_subscription", func(t *testing.T) {
+		home, _ := setupAgyHost(t)
+		writeFakeToken(t, home, "expired-token")
+		bin := filepath.Join(t.TempDir(), "fake-agy")
+		script := "#!/bin/bash\nprintf 'Error: Please sign in to view account usage.\\n' >&2; exit 1\n"
+		if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ZETA_AGY_BIN", bin)
+		_, err := QueryUsageJSON(context.Background(), home)
+		var coded interface{ Code() string }
+		if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
+			t.Fatalf("want CodeNoSubscription, got %v", err)
+		}
+	})
+
+	t.Run("logged_out_skips_process", func(t *testing.T) {
+		home, _ := setupAgyHost(t)
+		orig := UsageCommandFunc
+		t.Cleanup(func() { UsageCommandFunc = orig })
+		UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+			t.Fatal("未登录不应调用 UsageCommandFunc")
+			return nil, nil
+		}
+		_, err := QueryUsageJSON(context.Background(), home)
+		var coded interface{ Code() string }
+		if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
+			t.Fatalf("want CodeNoSubscription, got %v", err)
+		}
+	})
+}
+
+const printAgyLoginURL = `printf "Visit https://accounts.google.com/o/oauth2/v2/auth?client_id=test\nPaste code > "; `
+
+func waitPIDGone(t *testing.T, pidFile string) {
+	t.Helper()
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestLoginFlowPlainCodeAndCallbackURL(t *testing.T) {
+	home, h := setupAgyHost(t)
+	orig := LoginCommandFunc
+	t.Cleanup(func() { LoginCommandFunc = orig })
+	for _, tc := range []struct{ code, want string }{
+		{"4/0AeanS0examplePlainCode", "agy"},
+		{"  https://antigravity.google/oauth-callback?code=4/0CallbackCode\n", "agy-b"},
+	} {
+		tokenPath := oauthTokenPath(home)
+		LoginCommandFunc = func(string) *exec.Cmd {
+			script := printAgyLoginURL + `IFS= read -r line; [ -n "$line" ] || exit 1; mkdir -p "$(dirname "$1")"; printf "tok-%s" "$line" > "$1"`
+			return exec.Command("bash", "-c", script, "--", tokenPath)
+		}
+		var flow LoginFlow
+		started, err := flow.Start(context.Background(), h)
+		if err != nil || started["name"] != tc.want {
+			t.Fatalf("Start = %+v, %v", started, err)
+		}
+		res, err := flow.Submit(context.Background(), h, tc.code)
+		if err != nil || res["name"] != tc.want {
+			t.Fatalf("Submit = %+v, %v", res, err)
+		}
+	}
+}
+
+func TestLoginFlowCancelAndTimeoutRestore(t *testing.T) {
+	home, h := loggedInAgy(t)
+	orig := LoginCommandFunc
+	t.Cleanup(func() { LoginCommandFunc = orig })
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	LoginCommandFunc = func(string) *exec.Cmd {
+		return exec.Command("bash", "-c", `echo $$ > "$1"; `+printAgyLoginURL+`IFS= read -r line`, "--", pidFile)
+	}
+	var flow LoginFlow
+	if _, err := flow.Start(context.Background(), h); err != nil {
+		t.Fatal(err)
+	}
+	flow.Cancel()
+	waitPIDGone(t, pidFile)
+	if tok, _ := os.ReadFile(oauthTokenPath(home)); string(tok) != "opaque-oauth-token-alpha" {
+		t.Fatalf("Cancel 后应恢复原令牌：%q", tok)
+	}
+	if _, err := flow.Submit(context.Background(), h, "4/0Code"); err == nil {
+		t.Fatal("取消后不应接受授权码")
+	}
+
+	oldWait := loginURLWait
+	loginURLWait = 80 * time.Millisecond
+	t.Cleanup(func() { loginURLWait = oldWait })
+	LoginCommandFunc = func(string) *exec.Cmd {
+		return exec.Command("bash", "-c", `IFS= read -r line`)
+	}
+	var flow2 LoginFlow
+	_, err := flow2.Start(context.Background(), h)
+	var said *locales.Error
+	if !errors.As(err, &said) || said.Key != "errLoginURLTimeout" {
+		t.Fatalf("want errLoginURLTimeout, got %v", err)
+	}
+	if tok, _ := os.ReadFile(oauthTokenPath(home)); string(tok) != "opaque-oauth-token-alpha" {
+		t.Fatalf("超时后应恢复原令牌：%q", tok)
+	}
+}
+
+func spawnFakeAgy(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(bin, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Env = append([]string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), fakeAgyEnv + "=1"}, env...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	buf := make([]byte, len("ready\n"))
+	if _, err := io.ReadFull(stdout, buf); err != nil || string(buf) != "ready\n" {
+		t.Fatalf("假 agy 未就绪：%q %v", buf, err)
+	}
+	return cmd.Process.Pid, stdin
+}
+
+func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
+	home, h := loggedInAgy(t)
+	h.Wait = time.Hour
+	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
+
+	// 别的家目录和短命令 usage 不算阻碍
+	spawnFakeAgy(t, t.TempDir(), nil)
+	spawnFakeAgy(t, home, []string{"usage", "--json"})
+	if procs := h.Procs(); len(procs) != 0 {
+		t.Fatalf("无关进程不应算作阻碍：%+v", procs)
+	}
+
+	// 同家目录别处运行的 agy -> errAgyBlockedElsewhere
+	pid, _ := spawnFakeAgy(t, home, nil)
+	var busy *accounts.BusyError
+	if err := h.Switch(context.Background(), "r1"); !errors.As(err, &busy) || busy.Own || busy.Blocker.Key != "errAgyBlockedElsewhere" {
+		t.Fatalf("want errAgyBlockedElsewhere, got %+v (%v)", busy, err)
+	}
+	st, err := h.List(context.Background())
+	if err != nil || len(st.Procs) != 1 || st.Procs[0].PID != pid || st.Blocker == "" {
+		t.Fatalf("List procs=%+v blocker=%q err=%v", st.Procs, st.Blocker, err)
+	}
+}
