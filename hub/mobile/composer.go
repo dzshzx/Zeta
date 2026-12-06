@@ -607,7 +607,6 @@ type UsageView struct {
 	CacheWrite       string `json:"cache_write"`
 	Output           string `json:"output"`
 	Cost             string `json:"cost"`
-	CostEstimated    bool   `json:"cost_estimated"`
 	CostPartial      bool   `json:"cost_partial"`
 	// Earlier：更早的记录没载入，累计没算上。
 	Earlier   bool       `json:"earlier"`
@@ -617,14 +616,10 @@ type UsageView struct {
 
 // TurnView 是一轮：新的在前。
 type TurnView struct {
-	N          int    `json:"n"`
-	Duration   string `json:"duration"`
-	Cost       string `json:"cost"`
-	Input      string `json:"input"`
-	CacheRead  string `json:"cache_read"`
-	CacheWrite string `json:"cache_write"`
-	Output     string `json:"output"`
-	Detail     string `json:"detail"`
+	N        int    `json:"n"`
+	Duration string `json:"duration"`
+	Cost     string `json:"cost"`
+	Detail   string `json:"detail"`
 }
 
 func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
@@ -636,7 +631,7 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
-		Cost: comp.FormatCost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated,
+		Cost:        comp.FormatCost(u.TotalCost, u.CostEstimated),
 		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
@@ -650,8 +645,8 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 	}
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
-		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated), Input: f(t.Tokens.Input), CacheRead: f(t.Tokens.CacheRead),
-			CacheWrite: f(t.Tokens.CacheWrite), Output: f(t.Tokens.Output), Detail: comp.FormatTurnDetail(locale, t.Tokens, showCacheRead, showCacheWrite)}
+		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated),
+			Detail: comp.FormatTurnDetail(locale, t.Tokens, showCacheRead, showCacheWrite)}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
 		}

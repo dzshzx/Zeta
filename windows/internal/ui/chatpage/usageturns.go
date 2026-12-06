@@ -53,13 +53,7 @@ func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool) (head
 	if turn.DurationMs != nil {
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
 	}
-	cost = "—"
-	if turn.CostUSD != nil {
-		cost = usage.FormatCost(*turn.CostUSD)
-		if turn.CostEstimated {
-			cost = "≈" + cost
-		}
-	}
+	cost = comp.FormatCost(turn.CostUSD, turn.CostEstimated)
 	detail = comp.FormatTurnDetail(i18n.Locale(), turn.Tokens, showCacheRead, showCacheWrite)
 	return head, cost, detail
 }

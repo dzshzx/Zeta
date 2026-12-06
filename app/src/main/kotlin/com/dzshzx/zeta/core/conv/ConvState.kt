@@ -374,14 +374,14 @@ internal fun chatUsageOf(o: JsonObject): ChatUsage =
                 ?: ContextLevel.Normal,
     )
 
-private fun tokensOf(t: JsonObject?): TokenCounts =
-    TokenCounts(
-        t?.long("input") ?: 0,
-        t?.long("output") ?: 0,
-        t?.long("cache_read") ?: 0,
-        t?.long("cache_write") ?: 0,
-        t?.long("total") ?: 0,
-    )
+private fun tokensOf(t: JsonObject?): TokenCounts {
+    val input = t?.long("input") ?: 0
+    val output = t?.long("output") ?: 0
+    val cacheRead = t?.long("cache_read") ?: 0
+    val cacheWrite = t?.long("cache_write") ?: 0
+    val total = t?.long("total") ?: (input + output + cacheRead + cacheWrite)
+    return TokenCounts(input, output, cacheRead, cacheWrite, total)
+}
 
 private fun turnUsageOf(o: JsonObject): TurnUsage =
     TurnUsage(

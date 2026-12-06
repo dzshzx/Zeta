@@ -125,7 +125,6 @@ struct UsageInfo: Decodable, Sendable {
     let cacheWrite: String
     let output: String
     let cost: String
-    let costEstimated: Bool
     let costPartial: Bool
     let earlier: Bool
     let turnCount: Int
@@ -145,7 +144,6 @@ struct UsageInfo: Decodable, Sendable {
         case cacheHitRate = "cache_hit_rate"
         case cacheRead = "cache_read"
         case cacheWrite = "cache_write"
-        case costEstimated = "cost_estimated"
         case costPartial = "cost_partial"
         case turnCount = "turn_count"
     }
@@ -155,19 +153,13 @@ struct UsageTurn: Decodable, Sendable, Identifiable {
     let number: Int
     let duration: String
     let cost: String
-    let input: String
-    let cacheRead: String
-    let cacheWrite: String
-    let output: String
     let detail: String
 
     var id: Int { number }
 
     enum CodingKeys: String, CodingKey {
-        case duration, cost, input, output, detail
+        case duration, cost, detail
         case number = "n"
-        case cacheRead = "cache_read"
-        case cacheWrite = "cache_write"
     }
 }
 

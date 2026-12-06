@@ -99,7 +99,7 @@ func TestJSONContractFixtures(t *testing.T) {
 					AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
 					Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
 					Turns: []TurnView{{
-						N: 1, Duration: "3 秒", Cost: "$0.0100", Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20",
+						N: 1, Duration: "3 秒", Cost: "$0.0100",
 						Detail: "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
 					}},
 				},

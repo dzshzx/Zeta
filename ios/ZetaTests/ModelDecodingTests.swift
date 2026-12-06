@@ -10,7 +10,7 @@ struct ModelDecodingTests {
             {"level":"ok","context":"","context_known":false,"context_estimated":false,"auto_compact_off":false,\
             "compact_at":"","compactions":0,"model":"","applied_effort":"","show_totals":false,\
             "show_cache_read":false,"show_cache_write":false,"cache_hit_rate":"","input":"","cache_read":"",\
-            "cache_write":"","output":"","cost":"","cost_estimated":false,"cost_partial":false,"earlier":false,\
+            "cache_write":"","output":"","cost":"","cost_partial":false,"earlier":false,\
             "turn_count":0,"turns":[]}
             """
         let model = """
@@ -339,11 +339,10 @@ struct ModelDecodingTests {
             "auto_compact_off":false,"compact_at":"","compactions":0,"model":"Opus","applied_effort":"high",\#
             "show_totals":true,"show_cache_read":true,"show_cache_write":false,"cache_hit_rate":"97.3%",\#
             "input":"3K","cache_read":"108K","cache_write":"0","output":"1.2K","cost":"$0.12",\#
-            "cost_estimated":false,"cost_partial":false,"earlier":false,"turn_count":2,\#
-            "turns":[{"n":2,"duration":"3 秒","cost":"$0.08","input":"1K","cache_read":"60K",\#
-            "cache_write":"0","output":"800","detail":"输入 1K · 缓存读 60K (98.4%) · 输出 800"},\#
-            {"n":1,"duration":"","cost":"—","input":"0","cache_read":"0","cache_write":"0",\#
-            "output":"0","detail":""}]}
+            "cost_partial":false,"earlier":false,"turn_count":2,\#
+            "turns":[{"n":2,"duration":"3 秒","cost":"$0.08",\#
+            "detail":"输入 1K · 缓存读 60K (98.4%) · 输出 800"},\#
+            {"n":1,"duration":"","cost":"—","detail":""}]}
             """#
         let usage = try JSONDecoder().decode(UsageInfo.self, from: Data(json.utf8))
         #expect(usage.showTotals)
