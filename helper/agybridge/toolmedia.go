@@ -141,11 +141,12 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 // 配上的调用结果已经发出去时，把带图的结果再发一遍。
 func (b *bridge) claimToolMedia() {
 	m := &b.media
-	if !m.arrived(agystore.MediaFiles(b.agyDir, b.sessionID)) {
+	sid := b.SessionID()
+	if !m.arrived(agystore.MediaFiles(b.agyDir, sid)) {
 		return
 	}
 	names := slices.Sorted(maps.Keys(m.unclaimed))
-	for _, step := range agystore.FindMediaSteps(b.agyDir, b.sessionID, names) {
+	for _, step := range agystore.FindMediaSteps(b.agyDir, sid, names) {
 		a, ok := m.claim(step)
 		if !ok {
 			continue
@@ -170,7 +171,7 @@ func (b *bridge) scheduleMediaRecheck() {
 
 func (b *bridge) onMediaRecheck() {
 	m := &b.media
-	if m.stopRecheck == nil || b.closing.Load() {
+	if m.stopRecheck == nil || b.Closing.Load() {
 		return
 	}
 	m.stopRecheck = nil
@@ -187,7 +188,7 @@ func (b *bridge) onMediaRecheck() {
 // 那时 agy 可能正有工具在跑，它的图也许已经落盘，算作看过会把它丢掉。
 func (b *bridge) beginTurnToolMedia() {
 	if m := &b.media; len(m.awaiting) == 0 {
-		m.markSeen(agystore.MediaFiles(b.agyDir, b.sessionID))
+		m.markSeen(agystore.MediaFiles(b.agyDir, b.SessionID()))
 	}
 }
 

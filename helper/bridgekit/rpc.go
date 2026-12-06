@@ -1,0 +1,424 @@
+package bridgekit
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+const (
+	defaultRPCCloseGrace = 2 * time.Second
+	defaultRPCKillWait   = 2 * time.Second
+)
+
+// RPCMessage 是双向通用的 JSON-RPC 消息；JSONRPC 字段按客户端配置选择填充或省略。
+type RPCMessage struct {
+	JSONRPC string          `json:"jsonrpc,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
+}
+
+// RPCError 是 JSON-RPC 错误载荷。
+type RPCError struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// ClientConfig 控制双向 JSON-RPC stdio 客户端的行为。
+type ClientConfig struct {
+	// Name 用于退出与超时报错文案（如 "agy acp"、"codex app-server"），默认 "rpc"。
+	Name string
+	// JSONRPC2 为真时出站消息自动填充 "jsonrpc":"2.0"；为假时省略。
+	JSONRPC2 bool
+	// DefaultTimeout 按方法名返回默认调用超时；nil 或返回值 <=0 表示不设默认超时。
+	DefaultTimeout func(method string) time.Duration
+	// CloseGrace 与 KillWait 控制 Close 时 SIGTERM -> SIGKILL 的等待时限；<=0 使用默认值 2s。
+	CloseGrace time.Duration
+	KillWait   time.Duration
+	// OnNotify 与 OnRequest 在读循环上按到达顺序同步回调，调用方只做非阻塞入队，不得在回调中同步 Call。
+	OnNotify  func(method string, params json.RawMessage)
+	OnRequest func(id json.RawMessage, method string, params json.RawMessage)
+}
+
+// StartConfig 描述启动子进程 JSON-RPC 服务端的参数。
+type StartConfig struct {
+	Bin    string
+	Args   []string
+	Cwd    string
+	Home   string
+	Env    []string
+	Stderr io.Writer
+	Client ClientConfig
+}
+
+// Client 管理一对 stdio 流（可选绑定独立进程组子进程）上的双向 JSON-RPC 收发，
+// 支持调用超时、迟到应答回收与进程组优雅强杀。
+type Client struct {
+	cmd        *exec.Cmd
+	stdin      io.WriteCloser
+	writeM     sync.Mutex
+	name       string
+	jsonrpc2   bool
+	timeoutOf  func(method string) time.Duration
+	closeGrace time.Duration
+	killWait   time.Duration
+
+	seq          atomic.Int64
+	pendM        sync.Mutex
+	pending      map[string]chan RPCMessage
+	lateHandlers map[string]func(RPCMessage)
+
+	onNotify  func(method string, params json.RawMessage)
+	onRequest func(id json.RawMessage, method string, params json.RawMessage)
+	done      chan struct{}
+	closeOnce sync.Once
+	closedCh  chan struct{}
+}
+
+// StartClient 在独立进程组（Setpgid）中启动子进程并创建对应的 JSON-RPC 客户端。
+func StartClient(cfg StartConfig) (*Client, error) {
+	cmd := exec.Command(cfg.Bin, cfg.Args...)
+	if cfg.Cwd != "" {
+		cmd.Dir = cfg.Cwd
+	}
+	env := append(os.Environ(), cfg.Env...)
+	if cfg.Home != "" {
+		env = ReplaceEnvHome(env, cfg.Home)
+	}
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stderr = cfg.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return newClient(cmd, stdin, stdout, cfg.Client), nil
+}
+
+// NewClient 基于内存管道或自定义读写流创建 JSON-RPC 客户端，供进程内测试与自定义传输使用。
+// stdout 为 nil 时不启动读循环且 Done 立即处于已关闭状态（仅用于只写桩）。
+func NewClient(stdin io.WriteCloser, stdout io.Reader, cfg ClientConfig) *Client {
+	return newClient(nil, stdin, stdout, cfg)
+}
+
+func newClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, cfg ClientConfig) *Client {
+	grace := cfg.CloseGrace
+	if grace <= 0 {
+		grace = defaultRPCCloseGrace
+	}
+	killWait := cfg.KillWait
+	if killWait <= 0 {
+		killWait = defaultRPCKillWait
+	}
+	c := &Client{
+		cmd:          cmd,
+		stdin:        stdin,
+		name:         cmp.Or(cfg.Name, "rpc"),
+		jsonrpc2:     cfg.JSONRPC2,
+		timeoutOf:    cfg.DefaultTimeout,
+		closeGrace:   grace,
+		killWait:     killWait,
+		pending:      map[string]chan RPCMessage{},
+		lateHandlers: map[string]func(RPCMessage){},
+		onNotify:     cfg.OnNotify,
+		onRequest:    cfg.OnRequest,
+		done:         make(chan struct{}),
+		closedCh:     make(chan struct{}),
+	}
+	if stdout == nil {
+		close(c.done)
+		return c
+	}
+	go c.readLoop(stdout)
+	return c
+}
+
+// Done 在读循环结束且子进程（若有）已回收后关闭。
+func (c *Client) Done() <-chan struct{} {
+	if c == nil {
+		return nil
+	}
+	return c.done
+}
+
+func (c *Client) exitedMessage() string {
+	return c.name + " exited"
+}
+
+func (c *Client) jsonrpcField() string {
+	if c.jsonrpc2 {
+		return "2.0"
+	}
+	return ""
+}
+
+func (c *Client) defaultTimeout(method string) time.Duration {
+	if c.timeoutOf == nil {
+		return 0
+	}
+	return c.timeoutOf(method)
+}
+
+func (c *Client) readLoop(r io.Reader) {
+	defer func() {
+		if c.cmd != nil {
+			_ = c.cmd.Wait()
+		}
+		c.failAllPending()
+	}()
+	br := bufio.NewReaderSize(r, 128*1024)
+	for {
+		line, err := br.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 && trimmed[0] == '{' {
+			c.dispatchLine(trimmed)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (c *Client) dispatchLine(line []byte) {
+	var m RPCMessage
+	if json.Unmarshal(line, &m) != nil {
+		return
+	}
+	trimmedID := bytes.TrimSpace(m.ID)
+	hasID := len(trimmedID) > 0 && string(trimmedID) != "null"
+	switch {
+	case m.Method != "" && hasID:
+		if c.onRequest != nil {
+			c.onRequest(m.ID, m.Method, m.Params)
+		}
+	case m.Method != "":
+		if c.onNotify != nil {
+			c.onNotify(m.Method, m.Params)
+		}
+	case hasID:
+		key := IDKey(m.ID)
+		c.pendM.Lock()
+		ch := c.pending[key]
+		delete(c.pending, key)
+		var onLate func(RPCMessage)
+		if ch == nil {
+			onLate = c.lateHandlers[key]
+			delete(c.lateHandlers, key)
+		}
+		c.pendM.Unlock()
+		if ch != nil {
+			ch <- m
+		} else if onLate != nil {
+			go onLate(m)
+		}
+	}
+}
+
+func (c *Client) failAllPending() {
+	c.pendM.Lock()
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
+	}
+	all := c.pending
+	c.pending = map[string]chan RPCMessage{}
+	c.lateHandlers = map[string]func(RPCMessage){}
+	c.pendM.Unlock()
+	msg := c.exitedMessage()
+	for _, ch := range all {
+		ch <- RPCMessage{Error: &RPCError{Code: -32000, Message: msg}}
+	}
+}
+
+// Notify 发送无 id 的单向 JSON-RPC 通知。
+func (c *Client) Notify(method string, params any) error {
+	select {
+	case <-c.done:
+		return errors.New(c.exitedMessage())
+	default:
+	}
+	var pBytes json.RawMessage
+	if params != nil {
+		var err error
+		pBytes, err = json.Marshal(params)
+		if err != nil {
+			return err
+		}
+	}
+	return c.sendRaw(RPCMessage{JSONRPC: c.jsonrpcField(), Method: method, Params: pBytes})
+}
+
+// Call 按客户端 DefaultTimeout 发起 JSON-RPC 请求并等待应答。
+func (c *Client) Call(method string, params any) (json.RawMessage, error) {
+	return c.CallWithTimeout(method, params, c.defaultTimeout(method), nil)
+}
+
+// CallWithTimeout 以显式超时与可选迟到应答处理器发起 JSON-RPC 请求。
+// 若超时后对端仍发回该请求 ID 的应答，客户端会在独立 goroutine 中回调 onLate，避免阻塞读循环并方便清理孤立远端资源。
+func (c *Client) CallWithTimeout(method string, params any, timeout time.Duration, onLate func(RPCMessage)) (json.RawMessage, error) {
+	id := c.seq.Add(1)
+	rawID := json.RawMessage(strconv.FormatInt(id, 10))
+	key := strconv.FormatInt(id, 10)
+	ch := make(chan RPCMessage, 1)
+
+	c.pendM.Lock()
+	select {
+	case <-c.done:
+		c.pendM.Unlock()
+		return nil, errors.New(c.exitedMessage())
+	default:
+	}
+	c.pending[key] = ch
+	c.pendM.Unlock()
+
+	var pBytes json.RawMessage
+	if params != nil {
+		var err error
+		pBytes, err = json.Marshal(params)
+		if err != nil {
+			c.pendM.Lock()
+			delete(c.pending, key)
+			c.pendM.Unlock()
+			return nil, err
+		}
+	}
+	if err := c.sendRaw(RPCMessage{JSONRPC: c.jsonrpcField(), ID: rawID, Method: method, Params: pBytes}); err != nil {
+		c.pendM.Lock()
+		delete(c.pending, key)
+		c.pendM.Unlock()
+		return nil, err
+	}
+	var timeoutCh <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		timeoutCh = timer.C
+	}
+	select {
+	case resp := <-ch:
+		if resp.Error != nil {
+			return nil, errors.New(resp.Error.Message)
+		}
+		return resp.Result, nil
+	case <-timeoutCh:
+		c.pendM.Lock()
+		_, stillPending := c.pending[key]
+		delete(c.pending, key)
+		if stillPending && onLate != nil {
+			if c.lateHandlers == nil {
+				c.lateHandlers = map[string]func(RPCMessage){}
+			}
+			c.lateHandlers[key] = onLate
+		}
+		c.pendM.Unlock()
+		if !stillPending && onLate != nil {
+			go onLate(<-ch)
+		}
+		return nil, fmt.Errorf("%s %s timed out after %s", c.name, method, timeout)
+	}
+}
+
+// Reply 向对端发来的 JSON-RPC 请求回复成功结果。
+func (c *Client) Reply(id json.RawMessage, result any) error {
+	b, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return c.sendRaw(RPCMessage{JSONRPC: c.jsonrpcField(), ID: id, Result: b})
+}
+
+// ReplyError 向对端发来的 JSON-RPC 请求回复错误。
+func (c *Client) ReplyError(id json.RawMessage, code int, message string) error {
+	return c.sendRaw(RPCMessage{JSONRPC: c.jsonrpcField(), ID: id, Error: &RPCError{Code: code, Message: message}})
+}
+
+func (c *Client) sendRaw(msg RPCMessage) error {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	c.writeM.Lock()
+	defer c.writeM.Unlock()
+	_, err = c.stdin.Write(b)
+	return err
+}
+
+// Close 幂等关闭写端并优雅终止子进程组（SIGTERM -> CloseGrace -> SIGKILL -> KillWait），
+// 并发调用均阻塞到清理完毕后返回。
+func (c *Client) Close() {
+	if c == nil {
+		return
+	}
+	c.closeOnce.Do(func() {
+		defer close(c.closedCh)
+		if c.stdin != nil {
+			_ = c.stdin.Close()
+		}
+		if c.cmd == nil || c.cmd.Process == nil {
+			return
+		}
+		select {
+		case <-c.done:
+			return
+		default:
+		}
+		pid := c.cmd.Process.Pid
+		if pid > 0 {
+			_ = syscall.Kill(-pid, syscall.SIGTERM)
+		}
+		_ = c.cmd.Process.Signal(syscall.SIGTERM)
+		timer := time.NewTimer(c.closeGrace)
+		defer timer.Stop()
+		select {
+		case <-c.done:
+			return
+		case <-timer.C:
+		}
+		if pid > 0 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
+		_ = c.cmd.Process.Kill()
+		killTimer := time.NewTimer(c.killWait)
+		defer killTimer.Stop()
+		select {
+		case <-c.done:
+		case <-killTimer.C:
+		}
+	})
+	if c.closedCh != nil {
+		<-c.closedCh
+	}
+}
+
+// IDKey 把 JSON-RPC id 规范化为可哈希的 map 键，区分字符串与数字 ID。
+func IDKey(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return "s:" + s
+	}
+	return string(bytes.TrimSpace(raw))
+}

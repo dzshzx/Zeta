@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const (
@@ -51,8 +52,8 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 		return lbl
 	}
 	roots := make([]string, 0, len(b.activeTasks)+1)
-	if b.sessionID != "" {
-		roots = append(roots, b.sessionID)
+	if sid := b.SessionID(); sid != "" {
+		roots = append(roots, sid)
 	}
 	for tid := range b.activeTasks {
 		roots = append(roots, tid)
@@ -118,11 +119,12 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
 		tr.inputSent = true
 		shouldBump = true
-		b.emitAssistantBlocksFor(
+		b.Emit(bridgekit.AssistantBlocksEvent(
 			subagentID,
 			fmt.Sprintf("agy-sub-%s-%s", subagentID, u.ToolCallID),
+			b.currentModel,
 			[]any{map[string]any{"type": "tool_use", "id": u.ToolCallID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)}},
-		)
+		))
 	}
 	if !finished || tr.done {
 		return tr.name, shouldBump
@@ -130,7 +132,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	tr.done = true
 	resText := toolResultText(tr, u.RawOutput)
 	tr.rawInput, tr.texts, tr.images, tr.patch = nil, nil, nil, nil
-	b.emit(toolResultEvent(subagentID, u.ToolCallID, u.Status == "failed", resText))
+	b.Emit(bridgekit.ToolResultEvent(subagentID, u.ToolCallID, u.Status == "failed", resText))
 	return tr.name, shouldBump
 }
 
@@ -183,7 +185,7 @@ func (b *bridge) emitTaskProgress(taskID, description string, toolUses int) {
 	if toolUses > 0 {
 		ev["usage"] = map[string]any{"tool_uses": toolUses}
 	}
-	b.emit(ev)
+	b.Emit(ev)
 }
 
 func (b *bridge) markAsyncSubagent(id string) {
@@ -221,8 +223,8 @@ func (b *bridge) resolveUnresolvedSubagents() {
 		parent  string
 		claimed map[string]bool
 	)
-	if !b.runOnLoop(func() {
-		parent = b.sessionID
+	if !b.RunOnLoop(func() {
+		parent = b.SessionID()
 		claimed = maps.Clone(b.claimedSubagents)
 		us = slices.Clone(b.unresolvedSubagents)
 		for _, u := range us {
@@ -237,7 +239,7 @@ func (b *bridge) resolveUnresolvedSubagents() {
 			found[us[i]] = m
 		}
 	}
-	b.runOnLoop(func() {
+	b.RunOnLoop(func() {
 		kept := b.unresolvedSubagents[:0]
 		for _, u := range b.unresolvedSubagents {
 			if m, ok := found[u]; ok && !b.claimedSubagents[m.ChildID] {
@@ -277,11 +279,11 @@ func (b *bridge) watchAsyncSubagents() {
 	for {
 		select {
 		case <-b.acpDone():
-			b.runOnLoop(func() { b.asyncWatchRunning = false })
+			b.RunOnLoop(func() { b.asyncWatchRunning = false })
 			return
 		case <-ticker.C:
-			if b.closing.Load() {
-				b.runOnLoop(func() { b.asyncWatchRunning = false })
+			if b.Closing.Load() {
+				b.RunOnLoop(func() { b.asyncWatchRunning = false })
 				return
 			}
 			b.resolveUnresolvedSubagents()
@@ -295,8 +297,8 @@ func (b *bridge) watchAsyncSubagents() {
 
 func (b *bridge) finishWatcherIfIdle() bool {
 	idle := true
-	if !b.runOnLoop(func() {
-		if !b.closing.Load() {
+	if !b.RunOnLoop(func() {
+		if !b.Closing.Load() {
 			if len(b.unresolvedSubagents) > 0 {
 				idle = false
 				return
@@ -324,8 +326,8 @@ func (b *bridge) pollAsyncTasks() {
 		ids    []string
 		parent string
 	)
-	if !b.runOnLoop(func() {
-		parent = b.sessionID
+	if !b.RunOnLoop(func() {
+		parent = b.SessionID()
 		for id, t := range b.activeTasks {
 			if t.async {
 				ids = append(ids, id)
@@ -339,7 +341,7 @@ func (b *bridge) pollAsyncTasks() {
 		if !prog.Known {
 			continue
 		}
-		b.runOnLoop(func() {
+		b.RunOnLoop(func() {
 			b.applyPolledProgress(id, prog)
 		})
 	}
@@ -399,7 +401,7 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 	if s := strings.TrimSpace(summary); s != "" {
 		ev["summary"] = s
 	}
-	b.emit(ev)
+	b.Emit(ev)
 	b.emitBackgroundTasksChanged()
 }
 
@@ -416,8 +418,8 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		snaps  []activeTaskSnap
 		parent string
 	)
-	if !b.runOnLoop(func() {
-		parent = b.sessionID
+	if !b.RunOnLoop(func() {
+		parent = b.SessionID()
 		snaps = make([]activeTaskSnap, 0, len(b.activeTasks))
 		for id, t := range b.activeTasks {
 			snaps = append(snaps, activeTaskSnap{id: id, async: t.async})
@@ -456,7 +458,7 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 	if len(toFinish) == 0 {
 		return
 	}
-	b.runOnLoop(func() {
+	b.RunOnLoop(func() {
 		for _, item := range toFinish {
 			b.finishActiveTask(item.id, item.status, item.summary)
 		}

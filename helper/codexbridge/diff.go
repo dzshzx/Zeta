@@ -3,20 +3,13 @@ package codexbridge
 import (
 	"encoding/base64"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-)
 
-// patchHunk 对应 Zeta transcript.ToolUseResult.StructuredPatch 的一段对比。
-type patchHunk struct {
-	OldStart int      `json:"oldStart"`
-	OldLines int      `json:"oldLines"`
-	NewStart int      `json:"newStart"`
-	NewLines int      `json:"newLines"`
-	Lines    []string `json:"lines"`
-}
+	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
 
 var hunkHeaderPattern = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
@@ -33,33 +26,24 @@ func buildFileChangePatch(changes []fileChangeEntry) map[string]any {
 		return nil
 	}
 	primaryPath := changes[0].Path
-	var hunks []patchHunk
+	var hunks []bridgekit.PatchHunk
 	for _, ch := range changes {
 		if ch.Path != primaryPath {
 			return nil
 		}
 		hunks = append(hunks, parseUnifiedDiffHunks(ch.Diff)...)
 	}
-	if len(hunks) == 0 {
-		return nil
-	}
-	kind := "update"
-	if strings.EqualFold(changes[0].Kind, "add") || strings.EqualFold(changes[0].Kind, "create") {
-		kind = "create"
-	}
-	return map[string]any{
-		"type":            kind,
-		"structuredPatch": hunks,
-	}
+	created := strings.EqualFold(changes[0].Kind, "add") || strings.EqualFold(changes[0].Kind, "create")
+	return bridgekit.WrapStructuredPatch(created, hunks)
 }
 
-func parseUnifiedDiffHunks(diffText string) []patchHunk {
+func parseUnifiedDiffHunks(diffText string) []bridgekit.PatchHunk {
 	if strings.TrimSpace(diffText) == "" {
 		return nil
 	}
 	lines := strings.Split(strings.ReplaceAll(diffText, "\r\n", "\n"), "\n")
-	var out []patchHunk
-	var cur *patchHunk
+	var out []bridgekit.PatchHunk
+	var cur *bridgekit.PatchHunk
 	for _, line := range lines {
 		if h, ok := parseHunkHeader(line); ok {
 			if cur != nil {
@@ -81,16 +65,16 @@ func parseUnifiedDiffHunks(diffText string) []patchHunk {
 	return out
 }
 
-func parseHunkHeader(line string) (patchHunk, bool) {
+func parseHunkHeader(line string) (bridgekit.PatchHunk, bool) {
 	m := hunkHeaderPattern.FindStringSubmatch(line)
 	if m == nil {
-		return patchHunk{}, false
+		return bridgekit.PatchHunk{}, false
 	}
 	oldStart, _ := strconv.Atoi(m[1])
 	oldLines := parseHunkCount(m[2])
 	newStart, _ := strconv.Atoi(m[3])
 	newLines := parseHunkCount(m[4])
-	return patchHunk{
+	return bridgekit.PatchHunk{
 		OldStart: oldStart,
 		OldLines: oldLines,
 		NewStart: newStart,
@@ -114,7 +98,7 @@ func readImageToolBlock(path string) map[string]any {
 	if clean == "" {
 		return nil
 	}
-	mime := imageMimeByExt(clean)
+	mime := sessionproto.ImageMimeByExt(clean)
 	if mime == "" {
 		return nil
 	}
@@ -133,20 +117,5 @@ func readImageToolBlock(path string) map[string]any {
 			"media_type": mime,
 			"data":       base64.StdEncoding.EncodeToString(data),
 		},
-	}
-}
-
-func imageMimeByExt(path string) string {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	default:
-		return ""
 	}
 }

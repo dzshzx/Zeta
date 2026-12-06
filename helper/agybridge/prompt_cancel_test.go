@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/conv"
 )
 
@@ -24,9 +25,9 @@ func TestOutOfTurnPromptCancelledByNewMessage(t *testing.T) {
 	h.waitOut("撤回确认", func(ev map[string]any) bool {
 		return ev["type"] == "control_cancel_request" && ev["reason"] == conv.CancelReasonNewMessage
 	})
-	reply := h.waitACP("确认答复为取消", func(m rpcMsg) bool { return idKey(m.ID) == "6001" })
+	reply := h.waitACP("确认答复为取消", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "6001" })
 	if !strings.Contains(string(reply.Result), `"cancelled"`) {
 		t.Fatalf("确认答复：%s", string(reply.Result))
 	}
-	h.waitACP("新消息的 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	h.waitACP("新消息的 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 }

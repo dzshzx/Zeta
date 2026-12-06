@@ -1,15 +1,14 @@
 package agybridge
 
 import (
-	"bufio"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 // agy 1.5.20 的 ACP 在 invoke_subagent 完成时只带参数，不带子代理 UUID 和结果文字（实测输出见提交说明）；
@@ -40,53 +39,39 @@ func TestBareInvokeSubagentStartsAsyncTaskFromTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	args := `{"Prompt":"answer 1+1","Role":"probe","TypeName":"research"}`
-	fakeBin := filepath.Join(tmp, "fake-agy-bare-subagent.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.20"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"` + parentID + `","configOptions":[]}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + parentID + `","update":{"sessionUpdate":"tool_call","toolCallId":"call_1","name":"invoke_subagent","args":` + args + `,"status":"in_progress","kind":"other","title":"Run invoke_subagent","rawInput":` + args + `}}}'
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + parentID + `","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_1","name":"invoke_subagent","args":` + args + `,"status":"completed","kind":"other","title":"Run invoke_subagent","rawInput":` + args + `}}}'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
+	h := startInProcBridgeWithOpts(t, parentID, RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+	args := map[string]any{"Prompt": "answer 1+1", "Role": "probe", "TypeName": "research"}
 
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
-	}
-	send(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": parentID,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call", "toolCallId": "call_1", "name": "invoke_subagent",
+				"status": "in_progress", "kind": "other", "title": "Run invoke_subagent", "rawInput": args,
+			},
+		},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": parentID,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": "call_1", "name": "invoke_subagent",
+				"status": "completed", "kind": "other", "title": "Run invoke_subagent", "rawInput": args,
+			},
+		},
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	var sawStarted, sawTaskListed, sawReceipt, finishedEarly bool
-	sc := bufio.NewScanner(outR)
-	sc.Buffer(make([]byte, 0, 1<<20), 1<<20)
-	for sc.Scan() {
-		line := sc.Text()
+	h.waitOut("result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
 		switch {
-		case strings.Contains(line, `"request_id":"init-1"`):
-			send(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "go"}})
 		case strings.Contains(line, `"subtype":"task_started"`):
 			sawStarted = strings.Contains(line, `"task_id":"`+childID+`"`) && strings.Contains(line, `"tool_use_id":"call_1"`) &&
 				strings.Contains(line, `"description":"probe"`)
@@ -96,11 +81,9 @@ done
 			sawReceipt = strings.Contains(line, "Created the following subagent") && strings.Contains(line, `"agentId":"`+childID+`"`)
 		case strings.Contains(line, `"subtype":"task_notification"`):
 			finishedEarly = true
-		case strings.Contains(line, `"type":"result"`):
-			send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
 		}
-	}
-	<-done
+		return ev["type"] == "result"
+	})
 
 	if !sawStarted || !sawTaskListed || !sawReceipt {
 		t.Fatalf("后台子代理没登记出来：started=%v listed=%v receipt=%v", sawStarted, sawTaskListed, sawReceipt)

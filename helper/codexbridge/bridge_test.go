@@ -30,8 +30,8 @@ type fakeAppServer struct {
 
 	mu       sync.Mutex
 	handlers map[string]func(id json.RawMessage, params json.RawMessage)
-	seen     []rpcMsg
-	respCh   map[string]chan rpcMsg
+	seen     []bridgekit.RPCMessage
+	respCh   map[string]chan bridgekit.RPCMessage
 	done     chan struct{}
 }
 
@@ -46,7 +46,7 @@ func newFakeAppServer(t *testing.T) *fakeAppServer {
 		s2cR:     s2cR,
 		s2cW:     s2cW,
 		handlers: map[string]func(json.RawMessage, json.RawMessage){},
-		respCh:   map[string]chan rpcMsg{},
+		respCh:   map[string]chan bridgekit.RPCMessage{},
 		done:     make(chan struct{}),
 	}
 	go s.readLoop()
@@ -71,14 +71,14 @@ func (s *fakeAppServer) readLoop() {
 		line, err := br.ReadBytes('\n')
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
-			var m rpcMsg
+			var m bridgekit.RPCMessage
 			if json.Unmarshal(trimmed, &m) == nil {
 				s.mu.Lock()
 				s.seen = append(s.seen, m)
 				h := s.handlers[m.Method]
-				var rch chan rpcMsg
+				var rch chan bridgekit.RPCMessage
 				if m.Method == "" && len(m.ID) > 0 {
-					key := idKey(m.ID)
+					key := bridgekit.IDKey(m.ID)
 					rch = s.respCh[key]
 					delete(s.respCh, key)
 				}
@@ -112,11 +112,11 @@ func (s *fakeAppServer) notify(method string, params any) {
 	s.send(map[string]any{"method": method, "params": params})
 }
 
-func (s *fakeAppServer) request(id string, method string, params any) rpcMsg {
+func (s *fakeAppServer) request(id string, method string, params any) bridgekit.RPCMessage {
 	rawID := json.RawMessage(`"` + id + `"`)
-	ch := make(chan rpcMsg, 1)
+	ch := make(chan bridgekit.RPCMessage, 1)
 	s.mu.Lock()
-	s.respCh[idKey(rawID)] = ch
+	s.respCh[bridgekit.IDKey(rawID)] = ch
 	s.mu.Unlock()
 	s.send(map[string]any{"id": rawID, "method": method, "params": params})
 	select {
@@ -124,7 +124,7 @@ func (s *fakeAppServer) request(id string, method string, params any) rpcMsg {
 		return m
 	case <-time.After(3 * time.Second):
 		s.t.Fatalf("timeout waiting for client reply to server request %s (%s)", method, id)
-		return rpcMsg{}
+		return bridgekit.RPCMessage{}
 	}
 }
 
@@ -197,29 +197,27 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 
 	outBuf := &syncBuffer{}
 	b := &bridge{
+		Runtime:       bridgekit.NewRuntime(context.Background(), outBuf),
 		opts:          opts,
 		home:          t.TempDir(),
-		out:           bridgekit.NewEmitter(outBuf),
 		stderr:        io.Discard,
-		exitCh:        make(chan int, 1),
 		userMode:      normalizePermissionMode(opts.PermissionMode),
 		currentModel:  opts.Model,
 		currentEffort: opts.Effort,
 		title:         opts.Title,
-		events:        bridgekit.NewEventQueue(),
-		configRPC:     bridgekit.NewEventQueue(),
 	}
-	b.rpc = newRPCClient(nil, srv.c2sW, srv.s2cR,
+	b.StartQueues()
+	b.rpc = bridgekit.NewClient(srv.c2sW, srv.s2cR, codexClientConfig(
 		func(method string, params json.RawMessage) {
-			b.postToLoop(func() { b.handleServerNotify(method, params) })
+			b.PostToLoop(func() { b.handleServerNotify(method, params) })
 		},
 		func(id json.RawMessage, method string, params json.RawMessage) {
-			b.postToLoop(func() { b.handleServerRequest(id, method, params) })
+			b.PostToLoop(func() { b.handleServerRequest(id, method, params) })
 		},
-	)
+	))
 	t.Cleanup(func() { b.shutdown() })
 
-	if _, err := b.rpc.initialize("test"); err != nil {
+	if _, err := initializeAppServer(b.rpc, "test"); err != nil {
 		t.Fatalf("initialize failed: %v", err)
 	}
 	b.loadModels()
@@ -228,7 +226,7 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 
 func (h *testHarness) sendInbound(v any) {
 	raw, _ := json.Marshal(v)
-	h.b.postToLoop(func() { h.b.handleInboundLine(raw) })
+	h.b.PostToLoop(func() { h.b.HandleInboundLine(raw, h.b.inboundHandler()) })
 }
 
 func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
@@ -410,7 +408,7 @@ func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
 	}
 
 	// 2. commandExecution 走交互审批
-	doneCmd := make(chan rpcMsg, 1)
+	doneCmd := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneCmd <- h.srv.request("cmd-req-1", "item/commandExecution/requestApproval", map[string]any{
 			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-cmd-1", "command": "rm -rf /tmp/x", "cwd": "/repo",
@@ -442,7 +440,7 @@ func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
 	}
 
 	// 3. item/tool/requestUserInput -> AskUserQuestion
-	doneAsk := make(chan rpcMsg, 1)
+	doneAsk := make(chan bridgekit.RPCMessage, 1)
 	go func() {
 		doneAsk <- h.srv.request("ask-req-1", "item/tool/requestUserInput", map[string]any{
 			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-ask-1", "isBlocking": true,
@@ -587,9 +585,9 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("startAppServer: %v", err)
 	}
-	defer client.close()
+	defer client.Close()
 
-	initRaw, err := client.initialize("test")
+	initRaw, err := initializeAppServer(client, "test")
 	if err != nil {
 		t.Fatalf("live codex initialize failed: %v", err)
 	}
@@ -597,7 +595,7 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 		t.Fatalf("unexpected live initialize response: %s", string(initRaw))
 	}
 
-	modelsRaw, err := client.call("model/list", map[string]any{})
+	modelsRaw, err := client.Call("model/list", map[string]any{})
 	if err != nil {
 		t.Fatalf("live codex model/list failed: %v", err)
 	}
@@ -683,5 +681,72 @@ done
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunWithOptions did not exit after cancel")
+	}
+}
+
+func TestCodexControlRPCTimeouts(t *testing.T) {
+	for _, m := range []string{"initialize", "model/list", "thread/start", "thread/resume", "thread/fork", "thread/name/set", "turn/start", "turn/interrupt"} {
+		if d := defaultRPCTimeout(m); d <= 0 {
+			t.Fatalf("%s should have a positive default timeout, got %s", m, d)
+		}
+	}
+	if d := defaultRPCTimeout("thread/compact/start"); d != 0 {
+		t.Fatalf("thread/compact/start should not have a short default timeout, got %s", d)
+	}
+
+	origOpen := rpcTimeoutThreadOpen
+	rpcTimeoutThreadOpen = 50 * time.Millisecond
+	t.Cleanup(func() { rpcTimeoutThreadOpen = origOpen })
+
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	h.srv.on("thread/start", func(_ json.RawMessage, _ json.RawMessage) {
+		// 故意不回复，验证 ensureThread 经 bridgekit 超时返回而不挂死。
+	})
+	if err := h.b.ensureThread(); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("ensureThread should time out when server hangs, got %v", err)
+	}
+}
+
+func TestCodexAppServerCloseKillsStubbornProcessGroup(t *testing.T) {
+	origGrace := codexCloseGrace
+	codexCloseGrace = 60 * time.Millisecond
+	t.Cleanup(func() { codexCloseGrace = origGrace })
+
+	tmp := t.TempDir()
+	fakeBin := filepath.Join(tmp, "fake-codex-stubborn.sh")
+	script := `#!/usr/bin/env bash
+trap '' TERM
+printf '{"method":"ready"}\n'
+exec sleep 60
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	readyCh := make(chan struct{}, 1)
+	client, err := startAppServer(fakeBin, tmp, tmp, "", "", io.Discard, func(method string, _ json.RawMessage) {
+		if method == "ready" {
+			select {
+			case readyCh <- struct{}{}:
+			default:
+			}
+		}
+	}, nil)
+	if err != nil {
+		t.Fatalf("startAppServer: %v", err)
+	}
+
+	select {
+	case <-readyCh:
+	case <-time.After(5 * time.Second):
+		client.Close()
+		t.Fatal("fake codex did not signal ready")
+	}
+
+	client.Close()
+	select {
+	case <-client.Done():
+	default:
+		t.Fatal("client.Close returned before stubborn process exited")
 	}
 }

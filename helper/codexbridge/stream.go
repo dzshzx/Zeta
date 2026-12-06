@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 type tokenBreakdown struct {
@@ -29,35 +31,17 @@ type trackedTool struct {
 }
 
 type turnStream struct {
-	turnSeq       int
-	msgID         string
-	startedMsg    bool
-	msgPart       int
-	blockIndex    int
-	openKind      string // "" | "thinking" | "text"
-	openBuf       strings.Builder
+	*bridgekit.TurnStream
 	streamedItems map[string]bool
 	tools         map[string]*trackedTool
 }
 
-func newTurnStream(turnSeq int) *turnStream {
+func (b *bridge) newTurnStream(turnSeq int) *turnStream {
 	return &turnStream{
-		turnSeq:       turnSeq,
-		msgPart:       1,
-		msgID:         fmt.Sprintf("codex-turn-%d-1", turnSeq),
+		TurnStream:    bridgekit.NewTurnStream("codex", turnSeq, b.Emit, func() string { return b.currentModel }),
 		streamedItems: map[string]bool{},
 		tools:         map[string]*trackedTool{},
 	}
-}
-
-func (ts *turnStream) advanceMsg() {
-	if !ts.startedMsg {
-		return
-	}
-	ts.startedMsg = false
-	ts.msgPart++
-	ts.msgID = fmt.Sprintf("codex-turn-%d-%d", ts.turnSeq, ts.msgPart)
-	ts.blockIndex = 0
 }
 
 func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
@@ -85,7 +69,7 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 	case "thread/name/updated":
 		b.onThreadNameUpdated(params)
 	case "thread/compacted":
-		b.emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.sessionID})
+		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
 	case "error":
 		b.onErrorNotification(params)
 	}
@@ -104,9 +88,9 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 	if b.activeTurn != nil && p.Turn.ID != "" {
 		first := b.activeTurn.turnID == ""
 		b.activeTurn.turnID = p.Turn.ID
-		if first && b.activeTurn.interrupted && b.sessionID != "" && !b.activeTurn.finished {
-			sid, tid := b.sessionID, b.activeTurn.turnID
-			go func() { _, _ = b.rpc.call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
+		if first && b.activeTurn.interrupted && b.SessionID() != "" && !b.activeTurn.finished {
+			sid, tid := b.SessionID(), b.activeTurn.turnID
+			go func() { _, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
 		}
 	}
 }
@@ -139,7 +123,7 @@ func (b *bridge) onTurnCompleted(raw json.RawMessage) {
 	}
 	dur := p.Turn.DurationMs
 	if dur <= 0 {
-		dur = max(int64(0), b.now().Sub(t.start).Milliseconds())
+		dur = max(int64(0), b.Now().Sub(t.start).Milliseconds())
 	}
 	b.finishActiveTurnLocked(p.Turn.Status, errMsg, dur)
 }
@@ -155,7 +139,7 @@ func (b *bridge) onErrorNotification(raw json.RawMessage) {
 		return
 	}
 	if b.activeTurn != nil && !b.activeTurn.finished {
-		dur := max(int64(0), b.now().Sub(b.activeTurn.start).Milliseconds())
+		dur := max(int64(0), b.Now().Sub(b.activeTurn.start).Milliseconds())
 		b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
 	}
 }
@@ -175,41 +159,7 @@ func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
 	if p.ItemID != "" {
 		ts.streamedItems[p.ItemID] = true
 	}
-	b.emitTextOrThinkingDelta(ts, kind, p.Delta)
-}
-
-func (b *bridge) emitTextOrThinkingDelta(ts *turnStream, kind, text string) {
-	if text == "" {
-		return
-	}
-	b.ensureStreamMsg(ts)
-	if ts.openKind != kind {
-		b.closeOpenBlock(ts)
-		ts.openKind = kind
-		ts.openBuf.Reset()
-		block := map[string]any{"type": kind}
-		if kind == "thinking" {
-			block["thinking"] = ""
-			block["fold"] = true
-		} else {
-			block["text"] = ""
-		}
-		b.emitStreamEvent(map[string]any{
-			"type":          "content_block_start",
-			"index":         ts.blockIndex,
-			"content_block": block,
-		})
-	}
-	ts.openBuf.WriteString(text)
-	delta := map[string]any{"type": "text_delta", "text": text}
-	if kind == "thinking" {
-		delta = map[string]any{"type": "thinking_delta", "thinking": text}
-	}
-	b.emitStreamEvent(map[string]any{
-		"type":  "content_block_delta",
-		"index": ts.blockIndex,
-		"delta": delta,
-	})
+	ts.WriteDelta(kind, p.Delta)
 }
 
 func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
@@ -306,7 +256,7 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 	}
 	it := env.Item
 	if it.Type == "contextCompaction" {
-		b.emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.sessionID})
+		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
 		return
 	}
 	toolName, input := mapItemToTool(it)
@@ -331,9 +281,9 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	switch it.Type {
 	case "agentMessage", "plan":
 		if !ts.streamedItems[it.ID] && it.Text != "" {
-			b.emitTextOrThinkingDelta(ts, "text", it.Text)
+			ts.WriteDelta("text", it.Text)
 		}
-		b.closeOpenBlock(ts)
+		ts.CloseOpenBlock()
 		return
 	case "reasoning":
 		if !ts.streamedItems[it.ID] {
@@ -342,10 +292,10 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 				txt = strings.Join(it.Content, "\n")
 			}
 			if txt != "" {
-				b.emitTextOrThinkingDelta(ts, "thinking", txt)
+				ts.WriteDelta("thinking", txt)
 			}
 		}
-		b.closeOpenBlock(ts)
+		ts.CloseOpenBlock()
 		return
 	case "contextCompaction", "userMessage":
 		return
@@ -365,24 +315,12 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	tr.done = true
 	resText, isErr := formatItemResult(it, tr.outputBuf.String())
 	content := buildToolResultContent(it, resText)
-	ev := map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": it.ID,
-					"is_error":    isErr,
-					"content":     content,
-				},
-			},
-		},
-	}
+	ev := bridgekit.ToolResultEvent("", it.ID, isErr, content)
 	if extra := b.buildToolUseResult(it); extra != nil {
 		ev["tool_use_result"] = extra
 	}
-	b.emit(ev)
-	ts.advanceMsg()
+	b.Emit(ev)
+	ts.AdvanceMsg()
 }
 
 func buildToolResultContent(it codexItem, resText string) any {
@@ -457,7 +395,7 @@ func (b *bridge) trackSubagentStarted(callID, agentID, desc string) {
 	if desc != "" {
 		ev["description"] = desc
 	}
-	b.emit(ev)
+	b.Emit(ev)
 }
 
 func (b *bridge) finishSubagentTask(agentID, status string) {
@@ -468,7 +406,7 @@ func (b *bridge) finishSubagentTask(agentID, status string) {
 		return
 	}
 	delete(b.activeTasks, agentID)
-	b.emit(map[string]any{
+	b.Emit(map[string]any{
 		"type":    "system",
 		"subtype": "task_notification",
 		"task_id": agentID,
@@ -486,7 +424,7 @@ func (b *bridge) emitBackgroundTasksChanged() {
 		}
 		list = append(list, item)
 	}
-	b.emit(map[string]any{
+	b.Emit(map[string]any{
 		"type":    "system",
 		"subtype": "background_tasks_changed",
 		"tasks":   list,
@@ -494,33 +432,17 @@ func (b *bridge) emitBackgroundTasksChanged() {
 }
 
 func (b *bridge) startToolBlock(ts *turnStream, callID, toolName string, input map[string]any) *trackedTool {
-	b.ensureStreamMsg(ts)
-	b.closeOpenBlock(ts)
-
 	tr, exists := ts.tools[callID]
 	if !exists {
 		tr = &trackedTool{name: toolName}
 		ts.tools[callID] = tr
-		idx := ts.blockIndex
-		ts.blockIndex++
-		b.emitStreamEvent(map[string]any{
-			"type":  "content_block_start",
-			"index": idx,
-			"content_block": map[string]any{
-				"type": "tool_use",
-				"id":   callID,
-				"name": toolName,
-			},
-		})
+		ts.StartToolBlock(callID, toolName)
+	} else {
+		ts.BeginToolPrep()
 	}
 	if !tr.inputSent {
 		tr.inputSent = true
-		if input == nil {
-			input = map[string]any{}
-		}
-		b.emitAssistantBlocks(ts.msgID, []any{
-			map[string]any{"type": "tool_use", "id": callID, "name": tr.name, "input": input},
-		})
+		ts.EmitToolInput(callID, tr.name, input)
 	}
 	return tr
 }
@@ -787,20 +709,8 @@ func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
 	callID := fmt.Sprintf("codex-plan-%d", b.planSeq)
 	tr := b.startToolBlock(ts, callID, "update_plan", map[string]any{"steps": steps})
 	tr.done = true
-	b.emit(map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": callID,
-					"is_error":    false,
-					"content":     cmp.Or(p.Explanation, "plan updated"),
-				},
-			},
-		},
-	})
-	ts.advanceMsg()
+	b.Emit(bridgekit.ToolResultEvent("", callID, false, cmp.Or(p.Explanation, "plan updated")))
+	ts.AdvanceMsg()
 }
 
 func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
@@ -825,10 +735,10 @@ func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
 		}
 		if used > 0 {
 			b.contextTokens = used
-			b.emitStreamEvent(map[string]any{
+			b.Emit(bridgekit.StreamEvent(map[string]any{
 				"type":  "message_delta",
 				"usage": map[string]any{"input_tokens": used},
-			})
+			}))
 		}
 	}
 	if p.TokenUsage.Total != nil {
@@ -849,53 +759,5 @@ func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
 		return
 	}
 	b.title = title
-	b.emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
-}
-
-func (b *bridge) ensureStreamMsg(ts *turnStream) {
-	if ts.startedMsg {
-		return
-	}
-	ts.startedMsg = true
-	b.emitStreamEvent(map[string]any{
-		"type":    "message_start",
-		"message": map[string]any{"id": ts.msgID, "model": b.currentModel},
-	})
-}
-
-func (b *bridge) closeOpenBlock(ts *turnStream) {
-	if ts.openKind == "" {
-		return
-	}
-	kind := ts.openKind
-	text := ts.openBuf.String()
-	idx := ts.blockIndex
-	ts.blockIndex++
-	ts.openKind = ""
-	ts.openBuf.Reset()
-
-	b.emitStreamEvent(map[string]any{"type": "content_block_stop", "index": idx})
-	block := map[string]any{"type": kind}
-	if kind == "thinking" {
-		block["thinking"] = text
-		block["fold"] = true
-	} else {
-		block["text"] = text
-	}
-	b.emitAssistantBlocks(ts.msgID, []any{block})
-}
-
-func (b *bridge) emitStreamEvent(ev map[string]any) {
-	b.emit(map[string]any{"type": "stream_event", "event": ev})
-}
-
-func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
-	b.emit(map[string]any{
-		"type": "assistant",
-		"message": map[string]any{
-			"id":      msgID,
-			"model":   b.currentModel,
-			"content": blocks,
-		},
-	})
+	b.Emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
 }

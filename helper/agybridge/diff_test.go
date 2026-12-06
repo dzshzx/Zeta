@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 // agy 1.5.21 改文件时 ACP diff 块里的 oldText、newText 是整份文件（testdata/agy-1.5.21-file-edits.jsonl 是真实 agy acp
@@ -19,13 +22,13 @@ func TestToolPatchFromRealDiffBlocks(t *testing.T) {
 	defer f.Close()
 	want := map[string]struct {
 		kind  string
-		hunks []patchHunk
+		hunks []bridgekit.PatchHunk
 	}{
-		"/tmp/agyprobe-ws/f.txt": {"update", []patchHunk{{OldStart: 17, OldLines: 7, NewStart: 17, NewLines: 7,
+		"/tmp/agyprobe-ws/f.txt": {"update", []bridgekit.PatchHunk{{OldStart: 17, OldLines: 7, NewStart: 17, NewLines: 7,
 			Lines: []string{" l17", " l18", " l19", "-l20", "+L20", " l21", " l22", " l23"}}}},
-		"/tmp/agyprobe-ws/g.txt": {"create", []patchHunk{{OldStart: 1, OldLines: 0, NewStart: 1, NewLines: 2,
+		"/tmp/agyprobe-ws/g.txt": {"create", []bridgekit.PatchHunk{{OldStart: 1, OldLines: 0, NewStart: 1, NewLines: 2,
 			Lines: []string{"+one", "+two"}}}},
-		"/tmp/agyprobe-ws/h.txt": {"update", []patchHunk{{OldStart: 1, OldLines: 3, NewStart: 1, NewLines: 3,
+		"/tmp/agyprobe-ws/h.txt": {"update", []bridgekit.PatchHunk{{OldStart: 1, OldLines: 3, NewStart: 1, NewLines: 3,
 			Lines: []string{" a1", "-a2", "+B2", " a3"}}}},
 	}
 	sc := bufio.NewScanner(f)
@@ -56,5 +59,13 @@ func TestToolPatchFromRealDiffBlocks(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Fatalf("diff 块 %d 个，想要 %d 个", seen, len(want))
+	}
+}
+
+func TestBuildToolPatchSkipsOverMaxLines(t *testing.T) {
+	bigOld := strings.Repeat("line\n", 1001)
+	bigNew := strings.Repeat("changed\n", 1001)
+	if got := buildToolPatch(bigOld, bigNew); got != nil {
+		t.Fatalf("新旧合计超过 %d 行应返回 nil，实际：%v", maxDiffLines, got)
 	}
 }

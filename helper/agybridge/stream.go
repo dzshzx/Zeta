@@ -3,11 +3,11 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 type acpUpdateEnvelope struct {
@@ -113,13 +113,7 @@ type trackedTool struct {
 }
 
 type turnStream struct {
-	turnSeq               int
-	msgID                 string
-	startedMsg            bool
-	msgPart               int
-	blockIndex            int
-	openKind              string // "" | "thinking" | "text"
-	openBuf               strings.Builder
+	*bridgekit.TurnStream
 	tools                 map[string]*trackedTool
 	outOfTurn             bool
 	startedAt             time.Time
@@ -142,23 +136,11 @@ func (ts *turnStream) isCoordinatorWaiting() bool {
 	return !ts.hasRunningTool() && (ts.waitingAfterSwarmWait || ts.waitingAfterText)
 }
 
-func newTurnStream(turnSeq int) *turnStream {
+func (b *bridge) newTurnStream(turnSeq int) *turnStream {
 	return &turnStream{
-		turnSeq: turnSeq,
-		msgPart: 1,
-		msgID:   fmt.Sprintf("agy-turn-%d-1", turnSeq),
-		tools:   map[string]*trackedTool{},
+		TurnStream: bridgekit.NewTurnStream("agy", turnSeq, b.Emit, func() string { return b.currentModel }),
+		tools:      map[string]*trackedTool{},
 	}
-}
-
-func (ts *turnStream) advanceMsg() {
-	if !ts.startedMsg {
-		return
-	}
-	ts.startedMsg = false
-	ts.msgPart++
-	ts.msgID = fmt.Sprintf("agy-turn-%d-%d", ts.turnSeq, ts.msgPart)
-	ts.blockIndex = 0
 }
 
 func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
@@ -241,34 +223,7 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
-	b.ensureStreamMsg(ts)
-	if ts.openKind != kind {
-		b.closeOpenBlock(ts)
-		ts.openKind = kind
-		ts.openBuf.Reset()
-		block := map[string]any{"type": kind}
-		if kind == "thinking" {
-			block["thinking"] = ""
-			block["fold"] = true
-		} else {
-			block["text"] = ""
-		}
-		b.emitStreamEvent(map[string]any{
-			"type":          "content_block_start",
-			"index":         ts.blockIndex,
-			"content_block": block,
-		})
-	}
-	ts.openBuf.WriteString(u.Content.Text)
-	delta := map[string]any{"type": "text_delta", "text": u.Content.Text}
-	if kind == "thinking" {
-		delta = map[string]any{"type": "thinking_delta", "thinking": u.Content.Text}
-	}
-	b.emitStreamEvent(map[string]any{
-		"type":  "content_block_delta",
-		"index": ts.blockIndex,
-		"delta": delta,
-	})
+	ts.WriteDelta(kind, u.Content.Text)
 }
 
 func isSubagentToolUpdate(raw json.RawMessage) bool {
@@ -303,24 +258,14 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	if ts.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
-	b.ensureStreamMsg(ts)
-	b.closeOpenBlock(ts)
 
 	tr, exists := ts.tools[u.ToolCallID]
 	if !exists {
 		tr = &trackedTool{name: inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr
-		idx := ts.blockIndex
-		ts.blockIndex++
-		b.emitStreamEvent(map[string]any{
-			"type":  "content_block_start",
-			"index": idx,
-			"content_block": map[string]any{
-				"type": "tool_use",
-				"id":   u.ToolCallID,
-				"name": tr.name,
-			},
-		})
+		ts.StartToolBlock(u.ToolCallID, tr.name)
+	} else {
+		ts.BeginToolPrep()
 	}
 	b.mergeToolFields(ts, u.ToolCallID, tr, u)
 }
@@ -333,9 +278,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	finished := u.Status == "completed" || u.Status == "failed"
 	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
 		tr.inputSent = true
-		b.emitAssistantBlocks(ts.msgID, []any{
-			map[string]any{"type": "tool_use", "id": callID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)},
-		})
+		ts.EmitToolInput(callID, tr.name, normalizeInputObj(tr.rawInput))
 	}
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
@@ -357,7 +300,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	b.emitFinishedToolResult(callID, tr, u)
 	b.applySubagentKill(tr, u)
-	ts.advanceMsg()
+	ts.AdvanceMsg()
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
@@ -375,7 +318,7 @@ func (b *bridge) emitBackgroundTasksChanged() {
 		}
 		list = append(list, item)
 	}
-	b.emit(map[string]any{
+	b.Emit(map[string]any{
 		"type":    "system",
 		"subtype": "background_tasks_changed",
 		"tasks":   list,
@@ -411,7 +354,7 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	if tr.subagentType != "" {
 		ev["subagent_type"] = tr.subagentType
 	}
-	b.emit(ev)
+	b.Emit(ev)
 }
 
 func absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
@@ -562,13 +505,13 @@ func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
 		}
 		content = blocks
 	}
-	ev := toolResultEvent("", callID, tr.failed, content)
+	ev := bridgekit.ToolResultEvent("", callID, tr.failed, content)
 	if tr.patch != nil {
 		ev["tool_use_result"] = tr.patch
 	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {
 		ev["tool_use_result"] = map[string]any{"agentId": tr.subagentID}
 	}
-	b.emit(ev)
+	b.Emit(ev)
 }
 
 func isAsyncSubagentLaunch(out string) bool {
@@ -590,10 +533,10 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	used := b.contextTokens
 
 	if used > 0 {
-		b.emitStreamEvent(map[string]any{
+		b.Emit(bridgekit.StreamEvent(map[string]any{
 			"type":  "message_delta",
 			"usage": map[string]any{"input_tokens": used},
-		})
+		}))
 	}
 }
 
@@ -606,12 +549,12 @@ func (b *bridge) onSessionInfoUpdate(raw json.RawMessage) {
 	if title == "" {
 		return
 	}
-	sid := b.sessionID
+	sid := b.SessionID()
 	b.title = title
 	if sid != "" {
 		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Title: title})
 	}
-	b.emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
+	b.Emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
 }
 
 func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
@@ -638,67 +581,11 @@ func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
 	case b.commandsReady <- struct{}{}:
 	default:
 	}
-	b.emit(map[string]any{
+	b.Emit(map[string]any{
 		"type":     "system",
 		"subtype":  "commands_updated",
 		"commands": json.RawMessage(data),
 	})
-}
-
-func (b *bridge) ensureStreamMsg(ts *turnStream) {
-	if ts.startedMsg {
-		return
-	}
-	ts.startedMsg = true
-	b.emitStreamEvent(map[string]any{
-		"type":    "message_start",
-		"message": map[string]any{"id": ts.msgID, "model": b.currentModel},
-	})
-}
-
-func (b *bridge) closeOpenBlock(ts *turnStream) {
-	if ts.openKind == "" {
-		return
-	}
-	kind := ts.openKind
-	text := ts.openBuf.String()
-	idx := ts.blockIndex
-	ts.blockIndex++
-	ts.openKind = ""
-	ts.openBuf.Reset()
-
-	b.emitStreamEvent(map[string]any{"type": "content_block_stop", "index": idx})
-	block := map[string]any{"type": kind}
-	if kind == "thinking" {
-		block["thinking"] = text
-		block["fold"] = true
-	} else {
-		block["text"] = text
-	}
-	b.emitAssistantBlocks(ts.msgID, []any{block})
-}
-
-func (b *bridge) emitStreamEvent(ev map[string]any) {
-	b.emit(map[string]any{"type": "stream_event", "event": ev})
-}
-
-func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
-	b.emitAssistantBlocksFor("", msgID, blocks)
-}
-
-func (b *bridge) emitAssistantBlocksFor(parentToolUseID, msgID string, blocks []any) {
-	ev := map[string]any{
-		"type": "assistant",
-		"message": map[string]any{
-			"id":      msgID,
-			"model":   b.currentModel,
-			"content": blocks,
-		},
-	}
-	if parentToolUseID != "" {
-		ev["parent_tool_use_id"] = parentToolUseID
-	}
-	b.emit(ev)
 }
 
 func toolResultText(tr *trackedTool, rawOutput json.RawMessage) string {
@@ -707,26 +594,6 @@ func toolResultText(tr *trackedTool, rawOutput json.RawMessage) string {
 		resText = stringifyOutput(rawOutput)
 	}
 	return resText
-}
-
-func toolResultEvent(parentToolUseID, callID string, isError bool, content any) map[string]any {
-	ev := map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": callID,
-					"is_error":    isError,
-					"content":     content,
-				},
-			},
-		},
-	}
-	if parentToolUseID != "" {
-		ev["parent_tool_use_id"] = parentToolUseID
-	}
-	return ev
 }
 
 func inferToolName(u acpToolUpdate) string {
@@ -838,7 +705,7 @@ func (b *bridge) fillSubagentFromTranscript(tr *trackedTool, u acpToolUpdate) {
 	if tr.subagentID != "" && !missingText {
 		return
 	}
-	m := agystore.FindSubagentsByCalls(b.agyDir, b.sessionID, []agystore.SubagentCallArgs{subagentCallArgs(tr)}, b.claimedSubagents)[0]
+	m := agystore.FindSubagentsByCalls(b.agyDir, b.SessionID(), []agystore.SubagentCallArgs{subagentCallArgs(tr)}, b.claimedSubagents)[0]
 	if m.ChildID == "" || tr.subagentID != "" && tr.subagentID != m.ChildID {
 		return
 	}

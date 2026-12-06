@@ -9,13 +9,6 @@ import (
 
 const defaultOutOfTurnIdleTimeout = 3 * time.Second
 
-func (b *bridge) now() time.Time {
-	if b.nowFunc != nil {
-		return b.nowFunc()
-	}
-	return time.Now()
-}
-
 func (b *bridge) outOfTurnTimeout() time.Duration {
 	if b.outOfTurnIdleTimeout > 0 {
 		return b.outOfTurnIdleTimeout
@@ -24,13 +17,14 @@ func (b *bridge) outOfTurnTimeout() time.Duration {
 }
 
 func (b *bridge) readSwarmSnapshot() *agystore.SwarmSnapshot {
-	if b.agyDir == "" || !agystore.IsSessionID(b.sessionID) {
+	sid := b.SessionID()
+	if b.agyDir == "" || !agystore.IsSessionID(sid) {
 		return nil
 	}
 	if b.swarmReader == nil {
-		b.swarmReader = agystore.NewSwarmReader(b.nowFunc)
+		b.swarmReader = agystore.NewSwarmReader(b.Now)
 	}
-	return b.swarmReader.Read(b.agyDir, b.sessionID)
+	return b.swarmReader.Read(b.agyDir, sid)
 }
 
 func (b *bridge) resolveSwarmMemberLabel(agentID string) string {
@@ -55,10 +49,10 @@ func (b *bridge) hasActiveSwarm() bool {
 // canPreemptActiveTurn 判断当前是否允许并发发送新的 session/prompt 抢占挂起的前一轮：
 // 仅在存在活跃 swarm、协调者正停在等待成员阶段、且当前没有尚未完成的抢占交接或待执行 /clear 时为真。
 func (b *bridge) canPreemptActiveTurn() bool {
-	if b.activeTurn == nil || b.activeTurn.q.clear || b.preemptedTurn != nil || b.pendingTurn != nil {
+	if b.activeTurn == nil || b.activeTurn.q.Clear || b.preemptedTurn != nil || b.pendingTurn != nil {
 		return false
 	}
-	if b.sessionID == "" || b.hasQueuedClear() {
+	if b.SessionID() == "" || b.queue.HasClear() {
 		return false
 	}
 	ts := b.curStream
@@ -72,11 +66,11 @@ func (b *bridge) canPreemptActiveTurn() bool {
 // 自动开启一段轮外流，让上层进入忙碌流式展示状态，并武装无活动收尾定时器。
 func (b *bridge) startOutOfTurnStreamLocked() *turnStream {
 	b.turnSeq++
-	ts := newTurnStream(b.turnSeq)
+	ts := b.newTurnStream(b.turnSeq)
 	ts.outOfTurn = true
-	ts.startedAt = b.now()
+	ts.startedAt = b.Now()
 	b.curStream = ts
-	b.emitSystemInitLocked(b.sessionID, b.currentModel)
+	b.emitSystemInitLocked(b.SessionID(), b.currentModel)
 	return ts
 }
 
@@ -100,7 +94,7 @@ func (b *bridge) stopOutOfTurnTimerLocked() {
 }
 
 func (b *bridge) onOutOfTurnIdle(ts *turnStream, gen int) {
-	if b.closing.Load() || b.curStream != ts || !ts.outOfTurn || ts.idleGen != gen {
+	if b.Closing.Load() || b.curStream != ts || !ts.outOfTurn || ts.idleGen != gen {
 		return
 	}
 	if ts.hasRunningTool() || b.hasCoordinatorPendingPrompt() {
@@ -115,11 +109,11 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 		return
 	}
 	b.stopOutOfTurnTimerLocked()
-	b.closeOpenBlock(ts)
+	ts.CloseOpenBlock()
 	b.curStream = nil
 	b.cancelPendingPrompts(stopReason == "cancelled")
-	durMs := max(int64(0), b.now().Sub(ts.startedAt).Milliseconds())
-	b.emitPromptResult(b.sessionID, acpPromptResult{StopReason: stopReason}, durMs)
+	durMs := max(int64(0), b.Now().Sub(ts.startedAt).Milliseconds())
+	b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: stopReason}, durMs)
 }
 
 // fillSwarmToolFromTranscript：agy 1.5.20 的 ACP 在 swarm/post_message/read_board/swarm_wait 完成时不带输出，
@@ -128,7 +122,7 @@ func (b *bridge) fillSwarmToolFromTranscript(callID string, tr *trackedTool, u a
 	if toolResultText(tr, u.RawOutput) != "" {
 		return
 	}
-	if out := agystore.FindToolOutput(b.agyDir, b.sessionID, tr.name, callID, tr.rawInput); out != "" {
+	if out := agystore.FindToolOutput(b.agyDir, b.SessionID(), tr.name, callID, tr.rawInput); out != "" {
 		tr.texts = []string{out}
 	}
 }

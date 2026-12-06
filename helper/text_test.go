@@ -201,9 +201,6 @@ func TestRealPathResolvesLikeTheOldHelper(t *testing.T) {
 	if normPath("//a/./b/../c/") != "//a/c" || normPath("///a") != "/a" || normPath("/a/..") != "/" {
 		t.Error("normPath")
 	}
-	if extension("/a/.png") != "" || extension("/a/..png") != "" || extension("/a.b/c") != "" || extension("x.tar.gz") != ".gz" {
-		t.Error("extension")
-	}
 }
 
 func TestDecodeTextFallsBackFromUTF8ToGB18030(t *testing.T) {

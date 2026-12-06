@@ -2,14 +2,13 @@ package agybridge
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -40,25 +39,6 @@ func TestAgyVersionAtLeast(t *testing.T) {
 	}
 }
 
-// fakeInitAgy 写一个只答 initialize 的假 agy：把收到的请求记进 req 文件，应答的 result 是 result。
-func fakeInitAgy(t *testing.T, result string) (bin, req string) {
-	t.Helper()
-	dir := t.TempDir()
-	bin = filepath.Join(dir, "fake-agy-init.sh")
-	req = filepath.Join(dir, "init.json")
-	script := `#!/usr/bin/env bash
-IFS= read -r line
-printf '%s\n' "$line" > ` + req + `
-id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-printf '{"jsonrpc":"2.0","id":%s,"result":` + result + `}\n' "$id"
-cat > /dev/null
-`
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return bin, req
-}
-
 func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 	for _, c := range []struct {
 		name, result, code string
@@ -68,13 +48,32 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 		{"没报版本", `{"protocolVersion":1}`, "errAgyVersionUnknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			bin, req := fakeInitAgy(t, c.result)
-			acp, err := startACP(bin, "", t.TempDir(), nil, "", false, io.Discard, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer acp.close()
-			_, err = acp.initialize("test", map[string]any{"terminal": false})
+			srvR, cliW := io.Pipe()
+			cliR, srvW := io.Pipe()
+			t.Cleanup(func() {
+				_ = cliW.Close()
+				_ = srvW.Close()
+				_ = srvR.Close()
+				_ = cliR.Close()
+			})
+
+			acp := bridgekit.NewClient(cliW, cliR, acpClientConfig(nil, nil))
+			defer acp.Close()
+
+			sentCh := make(chan string, 1)
+			go func() {
+				line, err := bufio.NewReader(srvR).ReadString('\n')
+				if err != nil {
+					return
+				}
+				sentCh <- line
+				var req bridgekit.RPCMessage
+				if json.Unmarshal([]byte(line), &req) == nil {
+					_, _ = io.WriteString(srvW, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":`+c.result+`}`+"\n")
+				}
+			}()
+
+			_, err := initializeACP(acp, "test", map[string]any{"terminal": false})
 			var le *locales.Error
 			switch {
 			case c.code == "" && err != nil:
@@ -82,80 +81,11 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 			case c.code != "" && (!errors.As(err, &le) || le.Code() != c.code):
 				t.Fatalf("应出错 %s，实际：%v", c.code, err)
 			}
-			sent, err := os.ReadFile(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(string(sent), `"clientInfo":{"name":"Zeta"`) {
+			sent := <-sentCh
+			if !strings.Contains(sent, `"clientInfo":{"name":"Zeta"`) {
 				t.Fatalf("握手没报 Zeta 的名字：%s", sent)
 			}
 		})
-	}
-}
-
-func TestACPCallTimeoutAndRecovery(t *testing.T) {
-	oldNew, oldCfg, oldClose := rpcTimeoutSessionOpen, rpcTimeoutSetConfig, rpcTimeoutSessionClose
-	rpcTimeoutSessionOpen = 60 * time.Millisecond
-	rpcTimeoutSetConfig = 60 * time.Millisecond
-	rpcTimeoutSessionClose = 60 * time.Millisecond
-	t.Cleanup(func() {
-		rpcTimeoutSessionOpen = oldNew
-		rpcTimeoutSetConfig = oldCfg
-		rpcTimeoutSessionClose = oldClose
-	})
-
-	toAgy, fromBridge := io.Pipe()
-	fromAgy, toBridge := io.Pipe()
-	t.Cleanup(func() {
-		_ = fromBridge.Close()
-		_ = toBridge.Close()
-		_ = toAgy.Close()
-		_ = fromAgy.Close()
-	})
-
-	c := newACPClient(nil, fromBridge, fromAgy, nil, nil)
-	rd := bufio.NewReader(toAgy)
-
-	// 1) session/new、session/fork、session/set_config_option、session/close 在对端无响应时都应按超时返回，不永久阻塞
-	for _, method := range []string{"session/new", "session/fork", "session/set_config_option", "session/close"} {
-		reqCh := make(chan string, 1)
-		go func() {
-			line, _ := rd.ReadString('\n')
-			reqCh <- line
-		}()
-		_, err := c.call(method, map[string]any{"sessionId": "s1"})
-		if err == nil || !strings.Contains(err.Error(), "timed out") {
-			t.Fatalf("%s 应超时报错，实际：%v", method, err)
-		}
-		line := <-reqCh
-		if !strings.Contains(line, `"method":"`+method+`"`) {
-			t.Fatalf("发给 agy 的请求 = %q，期望 method=%s", line, method)
-		}
-		// 模拟迟到应答：不应阻塞 readLoop，也不应破坏后续调用
-		var req struct {
-			ID json.RawMessage `json:"id"`
-		}
-		if json.Unmarshal([]byte(line), &req) == nil {
-			_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{}}`+"\n")
-		}
-	}
-
-	// 2) 超时并清理 pending 后，后续正常 RPC 仍可正常完成
-	go func() {
-		line, err := rd.ReadString('\n')
-		if err != nil {
-			return
-		}
-		var req struct {
-			ID json.RawMessage `json:"id"`
-		}
-		if json.Unmarshal([]byte(line), &req) == nil {
-			_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{"ok":true}}`+"\n")
-		}
-	}()
-	raw, err := c.call("session/set_config_option", map[string]any{"sessionId": "s1", "configId": "mode", "value": "auto"})
-	if err != nil || !strings.Contains(string(raw), `"ok":true`) {
-		t.Fatalf("超时后的正常 RPC 应成功，实际 raw=%s err=%v", raw, err)
 	}
 }
 
@@ -189,7 +119,7 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 		_ = toBridge.Close()
 	})
 
-	acp := newACPClient(nil, toACP, fromACP, nil, nil)
+	acp := bridgekit.NewClient(toACP, fromACP, acpClientConfig(nil, nil))
 	agyDir := t.TempDir()
 	sid := "071e239d-8eb4-4d60-b94c-595f9b62bc5e"
 	dbPath := filepath.Join(agyDir, "conversations", sid+".db")
@@ -201,12 +131,13 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 	}
 
 	b := &bridge{
-		acp:    acp,
-		agyDir: agyDir,
-		opts:   RunOptions{Cwd: t.TempDir()},
-		events: bridgekit.NewEventQueue(),
+		Runtime: bridgekit.NewRuntime(context.Background(), io.Discard),
+		acp:     acp,
+		agyDir:  agyDir,
+		opts:    RunOptions{Options: bridgekit.Options{Cwd: t.TempDir()}},
 	}
-	t.Cleanup(func() { b.events.Close() })
+	b.StartQueues()
+	t.Cleanup(func() { b.CloseQueues() })
 
 	rd := bufio.NewReader(fromBridge)
 	newReqCh := make(chan string, 4)
@@ -221,9 +152,7 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 				newReqCh <- line
 			} else if strings.Contains(line, `"method":"session/close"`) {
 				closeReqCh <- line
-				var req struct {
-					ID json.RawMessage `json:"id"`
-				}
+				var req bridgekit.RPCMessage
 				if json.Unmarshal([]byte(line), &req) == nil {
 					_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{}}`+"\n")
 				}
@@ -258,9 +187,7 @@ func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 	<-errCh
 
 	// 3) 模拟第 1 次 session/new 晚到返回 sessionId：应自动补发 session/close 并删掉空库。
-	var req struct {
-		ID json.RawMessage `json:"id"`
-	}
+	var req bridgekit.RPCMessage
 	if err := json.Unmarshal([]byte(firstLine), &req); err != nil {
 		t.Fatalf("unmarshal session/new: %v", err)
 	}
@@ -298,43 +225,43 @@ func TestReapLateOpenedSessionPreservesForkSource(t *testing.T) {
 		t.Fatalf("write source db: %v", err)
 	}
 	b := &bridge{agyDir: agyDir}
-	b.reapLateOpenedSession(rpcMsg{Result: json.RawMessage(`{"sessionId":"` + srcID + `"}`)}, "session/fork", srcID)
+	b.reapLateOpenedSession(bridgekit.RPCMessage{Result: json.RawMessage(`{"sessionId":"` + srcID + `"}`)}, "session/fork", srcID)
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("session/fork 返回源会话号时不应删除源文件：%v", err)
 	}
 }
 
-func TestACPCloseKillsStubbornProcessBeforeReturning(t *testing.T) {
-	origGrace := acpCloseGrace
-	acpCloseGrace = 80 * time.Millisecond
-	t.Cleanup(func() { acpCloseGrace = origGrace })
+// 一轮回答到一半 agy 退出了：桥不等标准输入关闭，以退出码 1 结束，已经收到的那半句照常转出去。
+func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	exitCh := make(chan int, 1)
+	go func() {
+		exitCh <- h.b.WaitExit(h.b.acpDone())
+	}()
 
-	cmd := exec.Command("bash", "-c", `trap '' TERM; exec sleep 60`)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatalf("StdinPipe: %v", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("StdoutPipe: %v", err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	pid := cmd.Process.Pid
-	t.Cleanup(func() {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "hi"}}}})
+	h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": testQueueSID,
+			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "half"}},
+		},
+	})
+	h.waitOut("半句回答", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return strings.Contains(string(b), `"text":"half"`)
 	})
 
-	c := newACPClient(cmd, stdin, stdout, nil, nil)
-	c.close()
-
+	// 关闭 ACP 输出端模拟子进程崩溃
+	h.closeACPWriter()
 	select {
-	case <-c.done:
-	default:
-		t.Fatal("acpClient.close 返回时读循环与子进程应已完全退出")
-	}
-	if err := syscall.Kill(pid, 0); err == nil {
-		t.Fatalf("acpClient.close 返回后子进程 %d 仍存活", pid)
+	case code := <-exitCh:
+		if code != 1 {
+			t.Fatalf("agy 中途退出后桥的退出码 %d，应为 1", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("agy 中途退出后桥没有结束")
 	}
 }

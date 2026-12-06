@@ -55,3 +55,27 @@ func TestImageFileName(t *testing.T) {
 		}
 	}
 }
+
+func TestImageMimeByExt(t *testing.T) {
+	cases := map[string]string{
+		"/a/photo.png":   "image/png",
+		"/a/PHOTO.JPG":   "image/jpeg",
+		"/a/pic.jpeg":    "image/jpeg",
+		"/a/pic.webp":    "image/webp",
+		"/a/anim.gif":    "image/gif",
+		"/a/old.bmp":     "image/bmp",
+		"/a/ios.heic":    "image/heic",
+		"/a/modern.avif": "image/avif",
+		"/a/.png":        "",
+		"/a/..png":       "",
+		"/a.b/c":         "",
+		"x.tar.gz":       "",
+		`C:\dir\.png`:    "",
+		`C:\dir\a.PNG`:   "image/png",
+	}
+	for path, want := range cases {
+		if got := ImageMimeByExt(path); got != want {
+			t.Errorf("ImageMimeByExt(%q) = %q，要 %q", path, got, want)
+		}
+	}
+}

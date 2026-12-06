@@ -2,13 +2,13 @@ package agybridge
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,116 +16,144 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-func TestBridgeEndToEndWithFakeACP(t *testing.T) {
-	tmp := t.TempDir()
-	fakeBin := filepath.Join(tmp, "fake-agy.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact context"}]}}}\n'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","configOptions":[{"id":"model","currentValue":"gemini-4-pro","options":[{"value":"gemini-4-pro","name":"Gemini 4 Pro"}]},{"id":"thought_level","currentValue":"high","options":[{"value":"high","name":"High"}]},{"id":"mode","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"auto","name":"Auto"}]}]}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/set_config_option"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Thinking..."}}}}\n'
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"edit_file","kind":"edit","status":"in_progress","rawInput":{"Path":"a.go","Target":"old","Replacement":"new"}}}}\n'
-    printf '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"11111111-2222-3333-4444-555555555555","toolCall":{"toolCallId":"tc-1","title":"Edit a.go","kind":"edit","rawInput":{"Path":"a.go","Target":"old","Replacement":"new"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}\n'
-    IFS= read -r perm_reply
-    if [[ "$perm_reply" != *'"opt-allow"'* ]]; then
-      exit 2
-    fi
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1","status":"completed","content":[{"type":"diff","path":"a.go","oldText":"line1\nold\n","newText":"line1\nnew\n"}]}}}'
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"usage_update","used":12000,"size":1048576}}}\n'
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done!"}}}}\n'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn","usage":{"inputTokens":10000,"cachedReadTokens":2000,"outputTokens":100,"thoughtTokens":50}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
+func TestBridgeEndToEndWithInProcACP(t *testing.T) {
+	const sid = "11111111-2222-3333-4444-555555555555"
 	t.Setenv(compactOverrideEnv, "400K")
+	h := startInProcBridgeWithOpts(t, "", RunOptions{
+		Options: bridgekit.Options{Title: "测试对话"},
+	})
 
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	var errBuf bytes.Buffer
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp, "--title", "测试对话"}, inR, outW, &errBuf)
-		_ = outW.Close()
-	}()
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate":     "available_commands_update",
+				"availableCommands": []any{map[string]any{"name": "compact", "description": "Compact context"}},
+			},
+		},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": newReq.ID,
+		"result": map[string]any{
+			"sessionId": sid,
+			"configOptions": []any{
+				map[string]any{"id": "model", "currentValue": "gemini-4-pro", "options": []any{map[string]any{"value": "gemini-4-pro", "name": "Gemini 4 Pro"}}},
+				map[string]any{"id": "thought_level", "currentValue": "high", "options": []any{map[string]any{"value": "high", "name": "High"}}},
+				map[string]any{"id": "mode", "currentValue": "default", "options": []any{map[string]any{"value": "default", "name": "Default"}, map[string]any{"value": "auto", "name": "Auto"}}},
+			},
+		},
+	})
 
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
+	initEv := h.waitControlReply("init-1")
+	initLine, _ := json.Marshal(initEv)
+	if !strings.Contains(string(initLine), `"gemini-4-pro"`) || !strings.Contains(string(initLine), `"compact"`) {
+		t.Fatalf("init response missing model or command: %s", initLine)
 	}
 
-	send(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(map[string]any{
+		"type":    "user",
+		"uuid":    "u-1",
+		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "修改 a.go"}}},
+	})
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
-	sc := bufio.NewScanner(outR)
-	var sawInitResp, sawPerm, sawPatch, sawAnswer, sawResult bool
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "agent_thought_chunk", "content": map[string]any{"type": "text", "text": "Thinking..."}}},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call", "toolCallId": "tc-1", "title": "edit_file",
+				"kind": "edit", "status": "in_progress",
+				"rawInput": map[string]any{"Path": "a.go", "Target": "old", "Replacement": "new"},
+			},
+		},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": 99, "method": "session/request_permission",
+		"params": map[string]any{
+			"sessionId": sid,
+			"toolCall": map[string]any{
+				"toolCallId": "tc-1", "title": "Edit a.go", "kind": "edit",
+				"rawInput": map[string]any{"Path": "a.go", "Target": "old", "Replacement": "new"},
+			},
+			"options": []any{
+				map[string]any{"optionId": "opt-allow", "name": "Allow", "kind": "allow_once"},
+				map[string]any{"optionId": "opt-deny", "name": "Deny", "kind": "reject_once"},
+			},
+		},
+	})
+
 	tracker := usage.New()
-	for sc.Scan() {
-		line := sc.Text()
-		tracker.Observe([]byte(line))
-		switch {
-		case strings.Contains(line, `"request_id":"init-1"`):
-			sawInitResp = strings.Contains(line, `"gemini-4-pro"`) && strings.Contains(line, `"compact"`)
-			send(map[string]any{
-				"type":    "user",
-				"uuid":    "u-1",
-				"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "修改 a.go"}}},
-			})
-		case strings.Contains(line, `"subtype":"can_use_tool"`):
-			sawPerm = true
-			var cr struct {
-				RequestID string `json:"request_id"`
-			}
-			_ = json.Unmarshal([]byte(line), &cr)
-			send(map[string]any{
-				"type": "control_response",
-				"response": map[string]any{
-					"subtype":    "success",
-					"request_id": cr.RequestID,
-					"response":   map[string]any{"behavior": "allow"},
-				},
-			})
-		case strings.Contains(line, `"type":"thinking"`):
-			if !strings.Contains(line, `"fold":true`) {
-				t.Fatalf("thinking event missing fold:true: %s", line)
-			}
-		case strings.Contains(line, `"structuredPatch"`):
-			sawPatch = true
-		case strings.Contains(line, `"Done!"`):
-			sawAnswer = true
-		case strings.Contains(line, `"type":"result"`):
-			// 窗口是 agy 的自动压缩窗口（环境变量给的 400K），不是 usage_update 报的模型窗口 1048576
-			sawResult = strings.Contains(line, `"contextWindow":400000`)
-			send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
+	var sawPerm, sawPatch, sawAnswer, sawResult bool
+	permEv := h.waitOut("can_use_tool", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		tracker.Observe(b)
+		if strings.Contains(string(b), `"type":"thinking"`) && !strings.Contains(string(b), `"fold":true`) {
+			t.Fatalf("thinking event missing fold:true: %s", b)
 		}
+		return ev["type"] == "control_request"
+	})
+	sawPerm = true
+	h.sendStdin(allowResponseLine(permEv["request_id"].(string)))
+
+	permReply := h.waitACP("perm reply", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "99" })
+	if !strings.Contains(string(permReply.Result), `"opt-allow"`) {
+		t.Fatalf("expected opt-allow, got %s", permReply.Result)
 	}
 
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("Run exit=%d stderr=%s", code, errBuf.String())
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": "tc-1", "status": "completed",
+				"content": []any{map[string]any{"type": "diff", "path": "a.go", "oldText": "line1\nold\n", "newText": "line1\nnew\n"}},
+			},
+		},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "usage_update", "used": 12000, "size": 1048576}},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{"sessionId": sid, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Done!"}}},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": promptReq.ID,
+		"result": map[string]any{
+			"stopReason": "end_turn",
+			"usage":      map[string]any{"inputTokens": 10000, "cachedReadTokens": 2000, "outputTokens": 100, "thoughtTokens": 50},
+		},
+	})
+
+	h.waitOut("result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		tracker.Observe(b)
+		if strings.Contains(line, `"structuredPatch"`) {
+			sawPatch = true
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("bridge did not exit")
+		if strings.Contains(line, `"Done!"`) {
+			sawAnswer = true
+		}
+		if ev["type"] == "result" {
+			sawResult = strings.Contains(line, `"contextWindow":400000`)
+			return true
+		}
+		return false
+	})
+
+	if !sawPerm || !sawPatch || !sawAnswer || !sawResult {
+		t.Fatalf("missing events: perm=%v patch=%v answer=%v result=%v", sawPerm, sawPatch, sawAnswer, sawResult)
 	}
-	if !sawInitResp || !sawPerm || !sawPatch || !sawAnswer || !sawResult {
-		t.Fatalf("missing events: init=%v perm=%v patch=%v answer=%v result=%v", sawInitResp, sawPerm, sawPatch, sawAnswer, sawResult)
-	}
-	// 上下文占用只认 agy 报的 used；一轮结束带的是整轮多次请求的累计用量，不能当占用。
 	snap := tracker.Snapshot(nil)
 	if snap.ContextTokens == nil || *snap.ContextTokens != 12000 {
 		t.Fatalf("上下文占用应为 usage_update 的 12000，实际 %+v", snap)
@@ -164,180 +192,187 @@ func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
 }
 
 func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
-	tmp := t.TempDir()
-	countFile := filepath.Join(tmp, "new_count")
-	fakeBin := filepath.Join(tmp, "fake-agy-race.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-n=0
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    n=$((n + 1))
-    echo "$n" > "` + countFile + `"
-    sleep 0.02
-    sid=$(printf '22222222-3333-4444-5555-%012d' "$n")
-    mkdir -p "$HOME/.gemini/antigravity-cli/brain/$sid"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[]}}\n' "$id" "$sid"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
+	const (
+		sid1 = "22222222-3333-4444-5555-000000000001"
+		sid2 = "22222222-3333-4444-5555-000000000002"
+	)
 
-	// 1) 并发收到 initialize 与用户消息时，只调用一次 session/new。
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
+	// 1) 并发收到 initialize 与用户消息时，只调用一次 session/new；发过 prompt 的会话退出时保留 brain 目录。
+	home1 := t.TempDir()
+	h1 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: home1, Cwd: home1}})
+	var newCount atomic.Int32
 	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}`+"\n"+
-		`{"type":"user","uuid":"u1","message":{"content":"hi"}}`+"\n")
-	sc := bufio.NewScanner(outR)
-	for sc.Scan() {
-		if strings.Contains(sc.Text(), `"type":"result"`) {
-			_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"e1","request":{"subtype":"end_session"}}`+"\n")
+		for m := range h1.acpInCh {
+			switch m.Method {
+			case "session/new":
+				newCount.Add(1)
+				_ = os.MkdirAll(filepath.Join(home1, ".gemini/antigravity-cli/brain", sid1), 0o755)
+				h1.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"sessionId": sid1, "configOptions": []any{}}})
+			case "session/prompt":
+				h1.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+			case "session/close":
+				h1.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+			}
 		}
+	}()
+	h1.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "i1", "request": map[string]any{"subtype": "initialize"}},
+		map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "hi"}},
+	)
+	h1.waitOut("result", func(ev map[string]any) bool { return ev["type"] == "result" })
+	h1.sendStdin(map[string]any{"type": "control_request", "request_id": "e1", "request": map[string]any{"subtype": "end_session"}})
+	h1.waitControlReply("e1")
+	h1.close()
+
+	if got := newCount.Load(); got != 1 {
+		t.Fatalf("session/new count = %d, want 1", got)
 	}
-	<-done
-	gotCount, _ := os.ReadFile(countFile)
-	if strings.TrimSpace(string(gotCount)) != "1" {
-		t.Fatalf("session/new count = %q, want 1", string(gotCount))
-	}
-	promptedBrain := filepath.Join(tmp, ".gemini/antigravity-cli/brain/22222222-3333-4444-5555-000000000001")
-	if _, err := os.Stat(promptedBrain); err != nil {
+	if _, err := os.Stat(filepath.Join(home1, ".gemini/antigravity-cli/brain", sid1)); err != nil {
 		t.Fatalf("prompted session brain should remain: %v", err)
 	}
 
 	// 2) 未发送 prompt 的会话（仅 initialize 后直接 end_session）会清理空的 brain/<id>。
-	inR2, inW2 := io.Pipe()
-	outR2, outW2 := io.Pipe()
-	done2 := make(chan int, 1)
+	home2 := t.TempDir()
+	h2 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: home2, Cwd: home2}})
 	go func() {
-		done2 <- Run([]string{"--cwd", tmp}, inR2, outW2, io.Discard)
-		_ = outW2.Close()
-	}()
-	_, _ = io.WriteString(inW2, `{"type":"control_request","request_id":"i2","request":{"subtype":"initialize"}}`+"\n")
-	sc2 := bufio.NewScanner(outR2)
-	for sc2.Scan() {
-		if strings.Contains(sc2.Text(), `"request_id":"i2"`) {
-			_, _ = io.WriteString(inW2, `{"type":"control_request","request_id":"e2","request":{"subtype":"end_session"}}`+"\n")
+		for m := range h2.acpInCh {
+			switch m.Method {
+			case "session/new":
+				_ = os.MkdirAll(filepath.Join(home2, ".gemini/antigravity-cli/brain", sid2), 0o755)
+				h2.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"sessionId": sid2, "configOptions": []any{}}})
+			case "session/close":
+				h2.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+			}
 		}
-	}
-	<-done2
-	unpromptedBrain := filepath.Join(tmp, ".gemini/antigravity-cli/brain/22222222-3333-4444-5555-000000000001")
-	_ = os.RemoveAll(promptedBrain)
-	entries, _ := os.ReadDir(filepath.Join(tmp, ".gemini/antigravity-cli/brain"))
+	}()
+	h2.sendStdin(map[string]any{"type": "control_request", "request_id": "i2", "request": map[string]any{"subtype": "initialize"}})
+	h2.waitControlReply("i2")
+	h2.sendStdin(map[string]any{"type": "control_request", "request_id": "e2", "request": map[string]any{"subtype": "end_session"}})
+	h2.waitControlReply("e2")
+	h2.close()
+
+	entries, _ := os.ReadDir(filepath.Join(home2, ".gemini/antigravity-cli/brain"))
 	if len(entries) != 0 {
-		t.Fatalf("unprompted session brain was not cleaned up: %v (ref=%s)", entries, unpromptedBrain)
+		t.Fatalf("unprompted session brain was not cleaned up: %v", entries)
 	}
 }
 
 func TestBridgeModeMappingSystemPromptEffortTierAndSubagent(t *testing.T) {
-	tmp := t.TempDir()
-	modeLog := filepath.Join(tmp, "modes.log")
-	promptLog := filepath.Join(tmp, "prompt.log")
-	fakeBin := filepath.Join(tmp, "fake-agy-precision.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"},"agentCapabilities":{"_meta":{"antigravity":{"tier":true,"systemPrompt":{"append":true}}}}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '%s\n' "$line" > "` + promptLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","models":{"availableModels":[{"modelId":"gemini-4-neon-low","name":"Neon Low"},{"modelId":"gemini-4-neon-high","name":"Neon High"},{"modelId":"gemini-4-neon-xhigh","name":"Neon XHigh"},{"modelId":"gpt-oss-120b-medium","name":"GPT-OSS"}]},"configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gpt-oss-120b-medium","name":"GPT-OSS 120B"}]},{"id":"mode","currentValue":"accept-edits","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"}]}],"_meta":{"antigravity":{"tier":{"name":"Google AI Ultra"}}}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/set_config_option"'* ]]; then
-    printf '%s\n' "$line" >> "` + modeLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[{"id":"mode","currentValue":"accept-edits"}]}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '%s\n' "$line" >> "` + promptLog + `"
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"tool_call","toolCallId":"sub-1","title":"invoke_subagent","kind":"other","status":"in_progress","rawInput":{"TypeName":"research","Role":"Code Researcher","Prompt":"inspect"}}}}\n'
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"11111111-2222-3333-4444-555555555555","update":{"sessionUpdate":"tool_call_update","toolCallId":"sub-1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"conversationId: 99999999-8888-7777-6666-555555555555\ndone"}}]}}}'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
-
+	const sid = "11111111-2222-3333-4444-555555555555"
 	var reportedTier string
-	prevTier := TierReporterFunc
-	TierReporterFunc = func(_ string, tier string) { reportedTier = tier }
-	t.Cleanup(func() { TierReporterFunc = prevTier })
+	h := startInProcBridgeWithOpts(t, "", RunOptions{
+		Options: bridgekit.Options{
+			PermissionMode: "acceptEdits",
+			SystemPrompt:   "SYS_HINT_MARKER",
+		},
+		TierReporter: func(_ string, tier string) { reportedTier = tier },
+	})
+	h.b.supportsAppendSystemPrompt = true
 
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp, "--permission-mode", "acceptEdits", "--append-system-prompt", "SYS_HINT_MARKER"}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
+	if !strings.Contains(string(newReq.Params), "SYS_HINT_MARKER") {
+		t.Fatalf("systemPrompt should be in session/new _meta: %s", newReq.Params)
 	}
-	send(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": newReq.ID,
+		"result": map[string]any{
+			"sessionId": sid,
+			"models": map[string]any{
+				"availableModels": []any{
+					map[string]any{"modelId": "gemini-4-neon-low", "name": "Neon Low"},
+					map[string]any{"modelId": "gemini-4-neon-high", "name": "Neon High"},
+					map[string]any{"modelId": "gemini-4-neon-xhigh", "name": "Neon XHigh"},
+					map[string]any{"modelId": "gpt-oss-120b-medium", "name": "GPT-OSS"},
+				},
+			},
+			"configOptions": []any{
+				map[string]any{
+					"id": "model", "currentValue": "gemini-4-neon",
+					"options": []any{
+						map[string]any{"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+						map[string]any{"value": "gpt-oss-120b-medium", "name": "GPT-OSS 120B"},
+					},
+				},
+				map[string]any{
+					"id": "mode", "currentValue": "accept-edits",
+					"options": []any{
+						map[string]any{"value": "default", "name": "Default"},
+						map[string]any{"value": "accept-edits", "name": "Accept edits"},
+					},
+				},
+			},
+			"_meta": map[string]any{"antigravity": map[string]any{"tier": map[string]any{"name": "Google AI Ultra"}}},
+		},
+	})
 
-	var sawEffort, sawNoEffort, sawModeZeta, sawTaskStarted, sawAgentID, sawTaskNotif bool
-	sc := bufio.NewScanner(outR)
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.Contains(line, `"request_id":"init-1"`):
-			sawEffort = strings.Contains(line, `"supportedEffortLevels":["low","high","xhigh"]`)
-			sawNoEffort = strings.Contains(line, `"supportsEffort":false`)
-			sawModeZeta = strings.Contains(line, `"current_permission_mode":"acceptEdits"`)
-			send(map[string]any{"type": "control_request", "request_id": "m-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "acceptEdits"}})
-			send(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "hello"}})
-		case strings.Contains(line, `"subtype":"task_started"`):
-			sawTaskStarted = strings.Contains(line, `"task_id":"99999999-8888-7777-6666-555555555555"`) && strings.Contains(line, `"tool_use_id":"sub-1"`)
-		case strings.Contains(line, `"agentId":"99999999-8888-7777-6666-555555555555"`):
-			sawAgentID = true
-		case strings.Contains(line, `"subtype":"task_notification"`):
-			sawTaskNotif = strings.Contains(line, `"status":"completed"`)
-		case strings.Contains(line, `"type":"result"`):
-			send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
-		}
+	initEv := h.waitControlReply("init-1")
+	initLineBytes, _ := json.Marshal(initEv)
+	initLine := string(initLineBytes)
+	if !strings.Contains(initLine, `"supportedEffortLevels":["low","high","xhigh"]`) ||
+		!strings.Contains(initLine, `"supportsEffort":false`) ||
+		!strings.Contains(initLine, `"current_permission_mode":"acceptEdits"`) {
+		t.Fatalf("init checks failed: %s", initLine)
 	}
-	<-done
-
 	if reportedTier != "Google AI Ultra" {
 		t.Fatalf("reportedTier = %q, want Google AI Ultra", reportedTier)
 	}
-	if !sawEffort || !sawNoEffort || !sawModeZeta {
-		t.Fatalf("init checks failed: effort=%v noEffort=%v modeZeta=%v", sawEffort, sawNoEffort, sawModeZeta)
+
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "m-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "acceptEdits"}},
+		map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "hello"}},
+	)
+	modeReq := h.waitACP("session/set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
+	if !strings.Contains(string(modeReq.Params), `"value":"accept-edits"`) || strings.Contains(string(modeReq.Params), `"value":"acceptEdits"`) {
+		t.Fatalf("ACP mode mapping wrong: %s", modeReq.Params)
 	}
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": modeReq.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "accept-edits"}}}})
+
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	if strings.Contains(string(promptReq.Params), "SYS_HINT_MARKER") {
+		t.Fatalf("systemPrompt should not be prepended to user prompt when append is supported: %s", promptReq.Params)
+	}
+
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call", "toolCallId": "sub-1", "title": "invoke_subagent",
+				"kind": "other", "status": "in_progress",
+				"rawInput": map[string]any{"TypeName": "research", "Role": "Code Researcher", "Prompt": "inspect"},
+			},
+		},
+	})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": "sub-1", "status": "completed",
+				"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "conversationId: 99999999-8888-7777-6666-555555555555\ndone"}}},
+			},
+		},
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	var sawTaskStarted, sawAgentID, sawTaskNotif bool
+	h.waitOut("result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		if strings.Contains(line, `"subtype":"task_started"`) && strings.Contains(line, `"task_id":"99999999-8888-7777-6666-555555555555"`) && strings.Contains(line, `"tool_use_id":"sub-1"`) {
+			sawTaskStarted = true
+		}
+		if strings.Contains(line, `"agentId":"99999999-8888-7777-6666-555555555555"`) {
+			sawAgentID = true
+		}
+		if strings.Contains(line, `"subtype":"task_notification"`) && strings.Contains(line, `"status":"completed"`) {
+			sawTaskNotif = true
+		}
+		return ev["type"] == "result"
+	})
 	if !sawTaskStarted || !sawAgentID || !sawTaskNotif {
 		t.Fatalf("subagent checks failed: started=%v agentId=%v notif=%v", sawTaskStarted, sawAgentID, sawTaskNotif)
-	}
-	modesRaw, _ := os.ReadFile(modeLog)
-	if !strings.Contains(string(modesRaw), `"value":"accept-edits"`) || strings.Contains(string(modesRaw), `"value":"acceptEdits"`) {
-		t.Fatalf("ACP mode mapping wrong: %s", string(modesRaw))
-	}
-	promptRaw, _ := os.ReadFile(promptLog)
-	lines := strings.Split(strings.TrimSpace(string(promptRaw)), "\n")
-	if len(lines) < 2 || !strings.Contains(lines[0], "SYS_HINT_MARKER") || strings.Contains(lines[1], "SYS_HINT_MARKER") {
-		t.Fatalf("systemPrompt should be in session/new _meta and not prepended to user prompt: %s", string(promptRaw))
 	}
 }
 
@@ -366,145 +401,92 @@ func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 }
 
 func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
-	tmp := t.TempDir()
-	promptLog := filepath.Join(tmp, "prompts.log")
-	cancelLog := filepath.Join(tmp, "cancel.log")
-	fakeBin := filepath.Join(tmp, "fake-agy-clear.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-n=0
-pending_prompt_id=""
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    n=$((n + 1))
-    sid=$(printf 'aaaaaaaa-bbbb-cccc-dddd-%012d' "$n")
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[{"id":"model","currentValue":"gemini-4-pro"}]}}\n' "$id" "$sid"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '%s\n' "$line" >> "` + promptLog + `"
-    if [[ "$line" == *'first turn'* ]]; then
-      pending_prompt_id="$id"
-      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"aaaaaaaa-bbbb-cccc-dddd-000000000001","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working..."}}}}\n'
-    else
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-    fi
-  elif [[ "$line" == *'"method":"session/cancel"'* ]]; then
-    printf '%s\n' "$line" >> "` + cancelLog + `"
-    if [[ -n "$pending_prompt_id" ]]; then
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$pending_prompt_id"
-      pending_prompt_id=""
-    fi
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    if [[ "$n" -ge 2 ]]; then
-      exit 0
-    fi
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
-
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
-	}
-
 	const (
 		sid1 = "aaaaaaaa-bbbb-cccc-dddd-000000000001"
 		sid2 = "aaaaaaaa-bbbb-cccc-dddd-000000000002"
 	)
-	send(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first turn"}})
+	h := startInProcBridge(t, "")
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first turn"}})
+	new1 := h.waitACP("first session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": new1.ID, "result": map[string]any{"sessionId": sid1, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-pro"}}}})
+
+	p1 := h.waitACP("first session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{"sessionId": sid1, "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "working..."}}},
+	})
+	h.waitOut("working chunk", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		return strings.Contains(string(b), `"working..."`)
+	})
+
+	// 回答中途先排队一条消息，再发 /clear，再发清空后的新消息
+	h.sendStdin(
+		map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be dropped"}},
+		map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}},
+		map[string]any{"type": "user", "uuid": "u-after", "message": map[string]any{"content": "after clear"}},
+	)
+
+	cancelReq := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
+	if len(cancelReq.ID) != 0 || !strings.Contains(string(cancelReq.Params), sid1) {
+		t.Fatalf("session/cancel should be notification for %s, got id=%s params=%s", sid1, cancelReq.ID, cancelReq.Params)
+	}
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "cancelled"}})
+
+	closeReq := h.waitACP("session/close", func(m bridgekit.RPCMessage) bool { return m.Method == "session/close" })
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": closeReq.ID, "result": map[string]any{}})
+
+	new2 := h.waitACP("second session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": new2.ID, "result": map[string]any{"sessionId": sid2, "configOptions": []any{map[string]any{"id": "model", "currentValue": "gemini-4-pro"}}}})
+
+	p2 := h.waitACP("post-clear session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	if strings.Contains(string(p2.Params), "should be dropped") {
+		t.Fatalf("queued message before /clear should not be sent to ACP: %s", p2.Params)
+	}
+	if !strings.Contains(string(p2.Params), sid2) || !strings.Contains(string(p2.Params), "after clear") {
+		t.Fatalf("post-clear prompt should run on %s: %s", sid2, p2.Params)
+	}
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	var (
-		events          []string
-		sentMidClear    bool
+		idx             int
 		sawQueuedCancel bool
-		sawFirstResult  bool
-		sawReset        bool
-		sawSecondResult bool
-		resetIdx        = -1
 		firstResultIdx  = -1
+		resetIdx        = -1
+		sid2Results     int
 	)
-	sc := bufio.NewScanner(outR)
-	for sc.Scan() {
-		line := sc.Text()
-		events = append(events, line)
-		idx := len(events) - 1
+	h.waitOut("second turn result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		cur := idx
+		idx++
 		switch {
-		case !sentMidClear && strings.Contains(line, `"working..."`):
-			sentMidClear = true
-			// 回答中途先排队一条消息，再发 /clear，再发清空后的新消息（异步写入避免无缓冲 io.Pipe 与当前读循环互锁）
-			go func() {
-				send(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be dropped"}})
-				send(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
-				send(map[string]any{"type": "user", "uuid": "u-after", "message": map[string]any{"content": "after clear"}})
-			}()
 		case strings.Contains(line, `"command_uuid":"u-queued"`) && strings.Contains(line, `"state":"cancelled"`):
 			sawQueuedCancel = true
-		case strings.Contains(line, `"type":"result"`) && strings.Contains(line, sid1):
-			sawFirstResult = true
-			firstResultIdx = idx
-		case strings.Contains(line, `"type":"conversation_reset"`):
+		case ev["type"] == "result" && strings.Contains(line, sid1):
+			firstResultIdx = cur
+		case ev["type"] == "conversation_reset":
 			if !strings.Contains(line, `"new_conversation_id":"`+sid2+`"`) {
 				t.Fatalf("unexpected reset event: %s", line)
 			}
-			sawReset = true
-			resetIdx = idx
-		case sawReset && strings.Contains(line, `"type":"result"`) && strings.Contains(line, sid2):
-			if sawSecondResult {
-				send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
-			} else {
-				// 第一个 sid2 result 来自 runClear 本身，第二个来自 u-after
-				sawSecondResult = true
-			}
+			resetIdx = cur
+		case resetIdx >= 0 && ev["type"] == "result" && strings.Contains(line, sid2):
+			sid2Results++
+			return sid2Results == 2
 		}
-	}
-
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("Run exit=%d", code)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("bridge did not exit")
-	}
-
+		return false
+	})
 	if !sawQueuedCancel {
-		t.Fatalf("queued message was not cancelled before /clear; events=%v", events)
+		t.Fatal("queued message was not cancelled before /clear")
 	}
-	if !sawFirstResult || !sawReset || firstResultIdx > resetIdx {
+	if firstResultIdx < 0 || resetIdx < 0 || firstResultIdx > resetIdx {
 		t.Fatalf("expected old turn result (%d) strictly before conversation_reset (%d)", firstResultIdx, resetIdx)
-	}
-	promptsRaw, _ := os.ReadFile(promptLog)
-	prompts := string(promptsRaw)
-	if strings.Contains(prompts, "should be dropped") {
-		t.Fatalf("queued message before /clear should not be sent to ACP: %s", prompts)
-	}
-	if !strings.Contains(prompts, `"sessionId":"`+sid2+`"`) || !strings.Contains(prompts, "after clear") {
-		t.Fatalf("post-clear prompt should run on new session %s: %s", sid2, prompts)
-	}
-	cancelRaw, _ := os.ReadFile(cancelLog)
-	if !strings.Contains(string(cancelRaw), `"sessionId":"`+sid1+`"`) {
-		t.Fatalf("expected session/cancel for %s, got %q", sid1, string(cancelRaw))
-	}
-	if strings.Contains(string(cancelRaw), `"id":`) {
-		t.Fatalf("session/cancel should be a JSON-RPC notification without id, got %q", string(cancelRaw))
 	}
 }
 
+// TestRunWithOptionsInProcessAndCancel 验证真实子进程启动路径（RunWithOptions -> startACP）、
+// ClientVersion 透传、TierReporter、UsageQuery 以及 ctx 取消时的退出收尾。
 func TestRunWithOptionsInProcessAndCancel(t *testing.T) {
 	tmp := t.TempDir()
 	fakeBin := filepath.Join(tmp, "fake-agy.sh")

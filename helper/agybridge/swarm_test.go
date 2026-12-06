@@ -1,9 +1,7 @@
 package agybridge
 
 import (
-	"bufio"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const (
@@ -127,10 +126,10 @@ func (c *fakeTimerController) waitArmed(t *testing.T) *fakeTimerEntry {
 func TestCancelIsNotificationWithoutBlocking(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-cancel", "message": map[string]any{"content": "start"}})
-	promptReq := h.waitACP("session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "int-now", "request": map[string]any{"subtype": "interrupt"}})
-	cancelMsg := h.waitACP("session/cancel", func(m rpcMsg) bool { return m.Method == "session/cancel" })
+	cancelMsg := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	if len(cancelMsg.ID) != 0 {
 		t.Fatalf("session/cancel 不应带 id，实际：%s", string(cancelMsg.ID))
 	}
@@ -188,7 +187,7 @@ func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 	writeSwarmRosterFixture(t, agyDir, testSwarmCoordSID, true)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "/swarm run"}})
-	req1 := h.waitACP("M1 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	req1 := h.waitACP("M1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	sendSwarmWaitTool(h, testSwarmCoordSID, "sw-wait-1")
 	h.waitOut("swarm_wait tool_result", func(ev map[string]any) bool {
 		b, _ := json.Marshal(ev)
@@ -205,8 +204,8 @@ func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 
 	// M1 仍挂起，用户插话 M2：必须立即并发发出第二个 session/prompt
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m2", "message": map[string]any{"content": "插话检查进度"}})
-	req2 := h.waitACP("M2 并发 session/prompt", func(m rpcMsg) bool {
-		return m.Method == "session/prompt" && idKey(m.ID) != idKey(req1.ID)
+	req2 := h.waitACP("M2 并发 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
 	})
 
 	// 模拟真实 agy acp：收到 M2 后立刻返回 M1 的 end_turn，然后推送 M2 的流并结束 M2
@@ -250,7 +249,7 @@ func TestSwarmConcurrentPreemptionAfterSwarmWait(t *testing.T) {
 func TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "/swarm add"}})
-	req1 := h.waitACP("M1 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	req1 := h.waitACP("M1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "sw-add-1", "name": "swarm",
@@ -268,8 +267,8 @@ func TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait(t *testing.T) {
 	})
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m2", "message": map[string]any{"content": "换个方案"}})
-	req2 := h.waitACP("M2 session/prompt", func(m rpcMsg) bool {
-		return m.Method == "session/prompt" && idKey(m.ID) != idKey(req1.ID)
+	req2 := h.waitACP("M2 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
 	})
 
 	// 故意在 req1 返回之前先发 M2 的 chunk，再用栅栏确保已进入事件循环并被缓冲
@@ -308,7 +307,7 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	writeSwarmRosterFixture(t, agyDir, testSwarmCoordSID, true)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m1", "message": map[string]any{"content": "follow up"}})
-	req1 := h.waitACP("M1 prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	req1 := h.waitACP("M1 prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
 		"content":       map[string]any{"type": "text", "text": "waiting for alpha"},
@@ -319,8 +318,8 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	})
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-m2", "message": map[string]any{"content": "urgent"}})
-	req2 := h.waitACP("M2 并发 prompt", func(m rpcMsg) bool {
-		return m.Method == "session/prompt" && idKey(m.ID) != idKey(req1.ID)
+	req2 := h.waitACP("M2 并发 prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(req1.ID)
 	})
 
 	// 模拟极端情况：M2 先返回，M1 后返回
@@ -365,7 +364,7 @@ func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 func TestNonSwarmKeepsSerialQueue(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
-	req1 := h.waitACP("第一轮 prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	req1 := h.waitACP("第一轮 prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "agent_message_chunk",
@@ -389,7 +388,7 @@ func TestNonSwarmKeepsSerialQueue(t *testing.T) {
 	}
 
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": map[string]any{"stopReason": "end_turn"}})
-	req2 := h.waitACP("第一轮结束后第二轮 prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	req2 := h.waitACP("第一轮结束后第二轮 prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req2.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("第二轮 result", func(ev map[string]any) bool {
 		return ev["type"] == "result"
@@ -404,9 +403,9 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	tc := newFakeTimerController(timerOutOfTurnIdle)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	h.b.runOnLoop(func() {
+	h.b.RunOnLoop(func() {
 		h.b.afterFunc = tc.afterFunc
-		h.b.nowFunc = func() time.Time { return now }
+		h.b.SetNowFunc(func() time.Time { return now })
 	})
 
 	// 子代理工具调用不得开启轮外流
@@ -420,7 +419,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	h.waitOut("子代理 tool_use", func(ev map[string]any) bool {
 		return ev["type"] == "assistant" && ev["parent_tool_use_id"] == testSwarmAlphaSID
 	})
-	h.b.runOnLoop(func() {
+	h.b.RunOnLoop(func() {
 		if h.b.curStream != nil {
 			t.Fatalf("子代理工具不应开启协调者轮外流")
 		}
@@ -438,7 +437,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	if !t1.fire() {
 		t.Fatal("工具未完成时的定时器应当有效并成功触发")
 	}
-	h.b.runOnLoop(func() {
+	h.b.RunOnLoop(func() {
 		if h.b.curStream == nil || !h.b.curStream.outOfTurn {
 			t.Fatal("工具未完成时轮外流不应关闭")
 		}
@@ -468,7 +467,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	if res["stop_reason"] != "end_turn" {
 		t.Fatalf("轮外结束 stop_reason = %v，应为 end_turn", res["stop_reason"])
 	}
-	h.b.runOnLoop(func() {
+	h.b.RunOnLoop(func() {
 		if h.b.curStream != nil {
 			t.Fatal("轮外流收尾后 curStream 应为 nil")
 		}
@@ -480,7 +479,7 @@ func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 	t.Run("interrupt", func(t *testing.T) {
 		h := startInProcBridge(t, testSwarmCoordSID)
 		tc := newFakeTimerController(timerOutOfTurnIdle)
-		h.b.runOnLoop(func() { h.b.afterFunc = tc.afterFunc })
+		h.b.RunOnLoop(func() { h.b.afterFunc = tc.afterFunc })
 
 		h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 			"sessionUpdate": "agent_thought_chunk",
@@ -494,7 +493,7 @@ func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 		if res["stop_reason"] != "cancelled" {
 			t.Fatalf("打断轮外流 stop_reason = %v，应为 cancelled", res["stop_reason"])
 		}
-		cancelMsg := h.waitACP("session/cancel", func(m rpcMsg) bool { return m.Method == "session/cancel" })
+		cancelMsg := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 		if len(cancelMsg.ID) != 0 {
 			t.Fatalf("session/cancel 不应带 id")
 		}
@@ -504,7 +503,7 @@ func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 	t.Run("new_user_message", func(t *testing.T) {
 		h := startInProcBridge(t, testSwarmCoordSID)
 		tc := newFakeTimerController(timerOutOfTurnIdle)
-		h.b.runOnLoop(func() { h.b.afterFunc = tc.afterFunc })
+		h.b.RunOnLoop(func() { h.b.afterFunc = tc.afterFunc })
 
 		h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 			"sessionUpdate": "agent_message_chunk",
@@ -538,7 +537,7 @@ func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 		if !slices.Equal(order, want) {
 			t.Fatalf("轮外流接新消息顺序 = %v，应为 %v", order, want)
 		}
-		promptReq := h.waitACP("新轮 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+		promptReq := h.waitACP("新轮 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 		h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "end_turn"}})
 		h.waitOut("新轮 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 	})
@@ -566,57 +565,7 @@ func writeSwarmTranscriptFixture(t *testing.T, agyDir, coordSID string) {
 	}
 }
 
-func writeFakeSwarmACP(t *testing.T, dir string) string {
-	t.Helper()
-	fakeBin := filepath.Join(dir, "fake-agy-swarm.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-sid=` + testSwarmCoordSID + `
-alpha=` + testSwarmAlphaSID + `
-pending_prompt=""
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.20"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[{"id":"model","currentValue":"gemini-4-neon"}]}}\n' "$id" "$sid"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    if [[ "$line" == *'start-swarm'* ]]; then
-      pending_prompt="$id"
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call","toolCallId":"c-add-a","name":"swarm","title":"swarm","kind":"other","status":"in_progress","rawInput":{"action":"add","name":"alpha","brief":"do A"}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call_update","toolCallId":"c-add-a","name":"swarm","status":"completed"}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call","toolCallId":"c-add-b","name":"swarm","title":"swarm","kind":"other","status":"in_progress","rawInput":{"action":"add","name":"beta","brief":"do B"}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call_update","toolCallId":"c-add-b","name":"swarm","status":"completed"}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call","toolCallId":"c-post","name":"post_message","title":"post_message","kind":"other","status":"in_progress","rawInput":{"text":"@alpha status?"}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call_update","toolCallId":"c-post","name":"post_message","status":"completed"}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call","toolCallId":"c-wait","name":"swarm_wait","title":"swarm_wait","kind":"other","status":"in_progress","rawInput":{}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call_update","toolCallId":"c-wait","name":"swarm_wait","status":"completed"}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","id":801,"method":"session/request_permission","params":{"sessionId":"'"$sid"'","toolCall":{"toolCallId":"'"$alpha"':cmd-9","name":"run_command","title":"Run echo","kind":"execute","rawInput":{"CommandLine":"echo ok"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]}}'
-    else
-      if [[ -n "$pending_prompt" ]]; then
-        printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$pending_prompt"
-        pending_prompt=""
-      fi
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call","toolCallId":"c-read","name":"read_board","title":"read_board","kind":"other","status":"in_progress","rawInput":{"since":0}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"tool_call_update","toolCallId":"c-read","name":"read_board","status":"completed"}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"'"$sid"'","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"all done"}}}}'
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-    fi
-  elif [[ "$line" == *'"id":801'* ]]; then
-    :
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return fakeBin
-}
-
-// TestSwarmEndToEndBackfillLabelAndPreemption 用假 agy 进程端到端验证：
+// TestSwarmEndToEndBackfillLabelAndPreemption 用内存管道端到端验证：
 // 四个 swarm 工具无 rawOutput/content 时从 transcript.jsonl 回填（含并行两个 swarm add 按参数区分），
 // 成员确认请求标注成员名 alpha，挂起等待期间并发插话成功抢占并有序输出。
 func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
@@ -625,73 +574,80 @@ func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 	writeSwarmRosterFixture(t, agyDir, testSwarmCoordSID, true)
 	writeSwarmTranscriptFixture(t, agyDir, testSwarmCoordSID)
 
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", writeFakeSwarmACP(t, tmp))
-	t.Setenv("GEMINI_API_KEY", "")
+	h := startInProcBridgeWithOpts(t, testSwarmCoordSID, RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "start-swarm"}})
 
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
+	p1 := h.waitACP("first session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	for _, upd := range []map[string]any{
+		{"sessionUpdate": "tool_call", "toolCallId": "c-add-a", "name": "swarm", "title": "swarm", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"action": "add", "name": "alpha", "brief": "do A"}},
+		{"sessionUpdate": "tool_call_update", "toolCallId": "c-add-a", "name": "swarm", "status": "completed"},
+		{"sessionUpdate": "tool_call", "toolCallId": "c-add-b", "name": "swarm", "title": "swarm", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"action": "add", "name": "beta", "brief": "do B"}},
+		{"sessionUpdate": "tool_call_update", "toolCallId": "c-add-b", "name": "swarm", "status": "completed"},
+		{"sessionUpdate": "tool_call", "toolCallId": "c-post", "name": "post_message", "title": "post_message", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"text": "@alpha status?"}},
+		{"sessionUpdate": "tool_call_update", "toolCallId": "c-post", "name": "post_message", "status": "completed"},
+		{"sessionUpdate": "tool_call", "toolCallId": "c-wait", "name": "swarm_wait", "title": "swarm_wait", "kind": "other", "status": "in_progress", "rawInput": map[string]any{}},
+		{"sessionUpdate": "tool_call_update", "toolCallId": "c-wait", "name": "swarm_wait", "status": "completed"},
+	} {
+		h.sendACP(acpUpdateMsg(testSwarmCoordSID, upd))
 	}
-	send(map[string]any{"type": "control_request", "request_id": "init-sw", "request": map[string]any{"subtype": "initialize"}})
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": 801, "method": "session/request_permission",
+		"params": map[string]any{
+			"sessionId": testSwarmCoordSID,
+			"toolCall": map[string]any{
+				"toolCallId": testSwarmAlphaSID + ":cmd-9", "name": "run_command",
+				"title": "Run echo", "kind": "execute",
+				"rawInput": map[string]any{"CommandLine": "echo ok"},
+			},
+			"options": []any{map[string]any{"optionId": "opt-allow", "name": "Allow", "kind": "allow_once"}},
+		},
+	})
 
 	resultsByTool := map[string]string{}
-	var memberLabel string
-	var resultCount int
-	var sentInterject bool
-
-	sc := bufio.NewScanner(outR)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		var ev map[string]any
-		if json.Unmarshal(sc.Bytes(), &ev) != nil {
-			continue
-		}
-		switch ev["type"] {
-		case "control_response":
-			if isControlReply(ev, "init-sw") {
-				go send(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "start-swarm"}})
-			}
-		case "control_request":
-			req, _ := ev["request"].(map[string]any)
-			memberLabel, _ = req["agent_label"].(string)
-			reqID, _ := ev["request_id"].(string)
-			go func() {
-				send(allowResponseLine(reqID))
-				if !sentInterject {
-					sentInterject = true
-					send(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "check-board"}})
-				}
-			}()
-		case "user":
+	permEv := h.waitOut("成员确认请求", func(ev map[string]any) bool {
+		if ev["type"] == "user" {
 			collectToolResultStrings(ev, resultsByTool)
-		case "result":
+		}
+		return ev["type"] == "control_request"
+	})
+	req, _ := permEv["request"].(map[string]any)
+	if got, _ := req["agent_label"].(string); got != "alpha" {
+		t.Fatalf("成员确认 agent_label = %q，应为 alpha", got)
+	}
+
+	// 放行成员确认并立即并发插话抢占前轮
+	h.sendStdin(
+		allowResponseLine(permEv["request_id"].(string)),
+		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "check-board"}},
+	)
+	p2 := h.waitACP("并发抢占 session/prompt", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
+	})
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "c-read", "name": "read_board",
+		"title": "read_board", "kind": "other", "status": "in_progress", "rawInput": map[string]any{"since": 0},
+	}))
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "c-read", "name": "read_board", "status": "completed",
+	}))
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "all done"},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	resultCount := 0
+	h.waitOut("两轮结束", func(ev map[string]any) bool {
+		if ev["type"] == "user" {
+			collectToolResultStrings(ev, resultsByTool)
+		}
+		if ev["type"] == "result" {
 			resultCount++
-			if resultCount == 2 {
-				go send(map[string]any{"type": "control_request", "request_id": "end-sw", "request": map[string]any{"subtype": "end_session"}})
-			}
+			return resultCount == 2
 		}
-	}
+		return false
+	})
 
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("桥退出码 %d", code)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("桥没有退出")
-	}
-
-	if memberLabel != "alpha" {
-		t.Fatalf("成员确认 agent_label = %q，应为 alpha", memberLabel)
-	}
 	wantSubstr := map[string]string{
 		"c-add-a": `"name":"alpha"`,
 		"c-add-b": `"name":"beta"`,

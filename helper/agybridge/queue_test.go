@@ -6,60 +6,73 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const testQueueSID = "11111111-1111-1111-1111-111111111111"
 
-// inProcBridge 把真实的 eventQueue、configRPC、readStdin 与 acpClient.readLoop 接到内存管道上，
-// 供测试精确控制入站消息、ACP 通知/请求与慢 RPC 放行时机，不依赖 sleep。
+// inProcBridge 把真实的 Runtime（双队列、readStdin）与 bridgekit.Client 接到内存管道上，
+// 供测试精确控制入站消息、ACP 通知/请求与慢 RPC 放行时机，不依赖 sleep 或假 bash 脚本。
 type inProcBridge struct {
-	t        *testing.T
-	b        *bridge
-	stdinW   *io.PipeWriter
-	outW     *io.PipeWriter
-	outCh    chan map[string]any
-	acpInCh  chan rpcMsg
-	acpWrite chan []byte
-	closed   bool
+	t            *testing.T
+	b            *bridge
+	stdinW       *io.PipeWriter
+	outW         *io.PipeWriter
+	outCh        chan map[string]any
+	acpInCh      chan bridgekit.RPCMessage
+	acpWrite     chan []byte
+	closeACPOnce sync.Once
+	closed       bool
 }
 
 func startInProcBridge(t *testing.T, sid string) *inProcBridge {
+	return startInProcBridgeWithOpts(t, sid, RunOptions{})
+}
+
+func startInProcBridgeWithOpts(t *testing.T, sid string, opts RunOptions) *inProcBridge {
 	t.Helper()
 	stdinR, stdinW := io.Pipe()
 	outR, outW := io.Pipe()
 	acpStdinR, acpStdinW := io.Pipe()
 	acpStdoutR, acpStdoutW := io.Pipe()
 
-	b := &bridge{
-		opts:          RunOptions{Options: bridgekit.Options{Cwd: t.TempDir()}},
-		home:          t.TempDir(),
-		out:           bridgekit.NewEmitter(outW),
-		stderr:        io.Discard,
-		exitCh:        make(chan int, 1),
-		commandsReady: make(chan struct{}, 1),
-		sessionID:     sid,
-		events:        bridgekit.NewEventQueue(),
-		configRPC:     bridgekit.NewEventQueue(),
+	if opts.Cwd == "" {
+		opts.Cwd = t.TempDir()
 	}
-	b.acp = newACPClient(nil, acpStdinW, acpStdoutR, b.enqueueACPNotify, b.enqueueACPRequest)
+	if opts.Home == "" {
+		opts.Home = t.TempDir()
+	}
+	b := &bridge{
+		Runtime:       bridgekit.NewRuntime(context.Background(), outW),
+		opts:          opts,
+		home:          opts.Home,
+		agyDir:        agystore.Dir(opts.Home),
+		stderr:        io.Discard,
+		userMode:      opts.PermissionMode,
+		allowAll:      opts.AllowAll,
+		title:         opts.Title,
+		commandsReady: make(chan struct{}, 1),
+	}
+	b.SetSessionID(sid)
+	b.StartQueues()
+	b.acp = bridgekit.NewClient(acpStdinW, acpStdoutR, acpClientConfig(b.enqueueACPNotify, b.enqueueACPRequest))
 
 	h := &inProcBridge{
 		t:        t,
 		b:        b,
 		stdinW:   stdinW,
 		outW:     outW,
-		outCh:    make(chan map[string]any, 128),
-		acpInCh:  make(chan rpcMsg, 128),
-		acpWrite: make(chan []byte, 128),
+		outCh:    make(chan map[string]any, 256),
+		acpInCh:  make(chan bridgekit.RPCMessage, 256),
+		acpWrite: make(chan []byte, 256),
 	}
 
 	go func() {
@@ -78,7 +91,7 @@ func startInProcBridge(t *testing.T, sid string) *inProcBridge {
 		sc := bufio.NewScanner(acpStdinR)
 		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 		for sc.Scan() {
-			var m rpcMsg
+			var m bridgekit.RPCMessage
 			if json.Unmarshal(sc.Bytes(), &m) == nil {
 				h.acpInCh <- m
 			}
@@ -95,9 +108,15 @@ func startInProcBridge(t *testing.T, sid string) *inProcBridge {
 		_ = acpStdoutW.Close()
 	}()
 
-	go b.readStdin(stdinR)
+	go b.ReadStdin(stdinR, b.inboundHandler())
 	t.Cleanup(h.close)
 	return h
+}
+
+func (h *inProcBridge) closeACPWriter() {
+	h.closeACPOnce.Do(func() {
+		close(h.acpWrite)
+	})
 }
 
 func (h *inProcBridge) close() {
@@ -106,7 +125,7 @@ func (h *inProcBridge) close() {
 	}
 	h.closed = true
 	_ = h.stdinW.Close()
-	close(h.acpWrite)
+	h.closeACPWriter()
 	h.b.shutdown()
 	_ = h.outW.Close()
 }
@@ -173,7 +192,7 @@ func (h *inProcBridge) waitFenceNoPrompt(fenceID, context string) {
 	})
 }
 
-func (h *inProcBridge) waitACP(what string, match func(rpcMsg) bool) rpcMsg {
+func (h *inProcBridge) waitACP(what string, match func(bridgekit.RPCMessage) bool) bridgekit.RPCMessage {
 	h.t.Helper()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
@@ -233,120 +252,6 @@ func permRequestMsg(rpcID int, sid, callID, toolName string) map[string]any {
 	}
 }
 
-func writeOrderFakeACP(t *testing.T, dir, sid string) string {
-	t.Helper()
-	fakeBin := filepath.Join(dir, "fake-agy-order.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-sid=` + sid + `
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.20"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[{"id":"mode","currentValue":"default"}]}}\n' "$id" "$sid"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":901,"method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"tc-1","title":"Edit 1","kind":"edit","rawInput":{"Path":"a.go","Target":"1","Replacement":"2"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}\n' "$sid"
-    IFS= read -r reply1
-    [[ "$reply1" == *'"opt-allow"'* ]] || exit 2
-    printf '{"jsonrpc":"2.0","id":902,"method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"tc-2","title":"Edit 2","kind":"edit","rawInput":{"Path":"b.go","Target":"1","Replacement":"2"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}\n' "$sid"
-    IFS= read -r reply2
-    [[ "$reply2" == *'"opt-allow"'* ]] || exit 3
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return fakeBin
-}
-
-// TestQueueSetAllowAllBeforePermissionDuringTurn 端到端验证：对话进行中同一批次先切「本对话全部放行」
-// 再放行上一条确认，紧随其后到达的下一条确认必须按有序后的 allowAll 自动批准，不再弹出。
-func TestQueueSetAllowAllBeforePermissionDuringTurn(t *testing.T) {
-	const sid = "55555555-6666-7777-8888-999999999999"
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", writeOrderFakeACP(t, tmp, sid))
-	t.Setenv("GEMINI_API_KEY", "")
-
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
-
-	writeLines := func(lines ...any) {
-		var buf bytes.Buffer
-		for _, v := range lines {
-			b, _ := json.Marshal(v)
-			buf.Write(b)
-			buf.WriteByte('\n')
-		}
-		_, _ = inW.Write(buf.Bytes())
-	}
-
-	writeLines(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
-
-	sc := bufio.NewScanner(outR)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var asked []string
-	var sawAllowAllReply bool
-	for sc.Scan() {
-		var ev map[string]any
-		if json.Unmarshal(sc.Bytes(), &ev) != nil {
-			continue
-		}
-		switch ev["type"] {
-		case "control_response":
-			if isControlReply(ev, "init-1") {
-				go writeLines(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "edit two files"}})
-			} else if isControlReply(ev, "aa-1") {
-				sawAllowAllReply = true
-			}
-		case "control_request":
-			req, _ := ev["request"].(map[string]any)
-			if req["subtype"] != "can_use_tool" {
-				continue
-			}
-			toolUseID, _ := req["tool_use_id"].(string)
-			reqID, _ := ev["request_id"].(string)
-			asked = append(asked, toolUseID)
-			if toolUseID == "tc-1" {
-				go writeLines(
-					map[string]any{"type": "control_request", "request_id": "aa-1", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}},
-					allowResponseLine(reqID),
-				)
-			} else {
-				go writeLines(allowResponseLine(reqID))
-			}
-		case "result":
-			go writeLines(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
-		}
-	}
-
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("桥退出码 %d", code)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("桥没有退出")
-	}
-	if !sawAllowAllReply {
-		t.Fatal("没有收到 set_allow_all 应答")
-	}
-	if !slices.Equal(asked, []string{"tc-1"}) {
-		t.Fatalf("弹出给用户的确认 = %v，应只有 [tc-1]", asked)
-	}
-}
-
 // TestQueueAllowAllAdjacentPermissionAutoApproved 验证同一事件队列里紧挨着的 set_allow_all(true)
 // 与 session/request_permission 严格保序，确认请求按更新后的 allowAll 自动批准且不弹出。
 func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
@@ -355,8 +260,8 @@ func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 		h.sendStdin(map[string]any{"type": "control_request", "request_id": "reset-adj", "request": map[string]any{"subtype": "set_allow_all", "allow_all": false}})
 		h.waitControlReply("reset-adj")
 
-		h.b.postToLoop(func() {
-			h.b.handleInboundLine([]byte(`{"type":"control_request","request_id":"aa-adj","request":{"subtype":"set_allow_all","allow_all":true}}`))
+		h.b.PostToLoop(func() {
+			h.b.HandleInboundLine([]byte(`{"type":"control_request","request_id":"aa-adj","request":{"subtype":"set_allow_all","allow_all":true}}`), h.b.inboundHandler())
 		})
 		h.b.enqueueACPRequest(
 			json.RawMessage(strconv.Itoa(1500+i)),
@@ -364,7 +269,7 @@ func TestQueueAllowAllAdjacentPermissionAutoApproved(t *testing.T) {
 			json.RawMessage(`{"sessionId":"`+testQueueSID+`","toolCall":{"toolCallId":"tc-adj","name":"edit_file","title":"Edit","kind":"edit","rawInput":{"Path":"a.go","Target":"a","Replacement":"b"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}`),
 		)
 
-		reply := h.waitACP("自动批准", func(m rpcMsg) bool { return idKey(m.ID) == strconv.Itoa(1500+i) })
+		reply := h.waitACP("自动批准", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == strconv.Itoa(1500+i) })
 		if !strings.Contains(string(reply.Result), `"opt-allow"`) {
 			t.Fatalf("第 %d 轮紧挨着的确认应自动批准，实际：%s", i, string(reply.Result))
 		}
@@ -388,10 +293,10 @@ func TestQueueAllowAllThenControlResponseTriggersAutoApprove(t *testing.T) {
 			map[string]any{"type": "control_request", "request_id": "aa-on", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}},
 			allowResponseLine(p1ReqID),
 		)
-		h.waitACP("P1回复", func(m rpcMsg) bool { return idKey(m.ID) == strconv.Itoa(1000+i*2) })
+		h.waitACP("P1回复", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == strconv.Itoa(1000+i*2) })
 
 		h.sendACP(permRequestMsg(1000+i*2+1, testQueueSID, "tc-2", "edit_file"))
-		p2Reply := h.waitACP("P2自动批准", func(m rpcMsg) bool { return idKey(m.ID) == strconv.Itoa(1000+i*2+1) })
+		p2Reply := h.waitACP("P2自动批准", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == strconv.Itoa(1000+i*2+1) })
 		if !strings.Contains(string(p2Reply.Result), `"opt-allow"`) {
 			t.Fatalf("第 %d 轮 P2 回复应为 opt-allow，实际：%s", i, string(p2Reply.Result))
 		}
@@ -414,10 +319,10 @@ func TestQueueApplyFlagSettingsDenyBeforeNextPermission(t *testing.T) {
 		}},
 		allowResponseLine(p1ReqID),
 	)
-	h.waitACP("P1回复", func(m rpcMsg) bool { return idKey(m.ID) == "2001" })
+	h.waitACP("P1回复", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "2001" })
 
 	h.sendACP(permRequestMsg(2002, testQueueSID, "tc-deny", "run_command"))
-	denyReply := h.waitACP("run_command自动拒绝", func(m rpcMsg) bool { return idKey(m.ID) == "2002" })
+	denyReply := h.waitACP("run_command自动拒绝", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "2002" })
 	if !strings.Contains(string(denyReply.Result), `"opt-deny"`) {
 		t.Fatalf("应自动拒绝 opt-deny，实际：%s", string(denyReply.Result))
 	}
@@ -481,7 +386,7 @@ func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 	want := []string{"tool_use", "can_use_tool", "after-perm", "cancel_prompt", "result"}
 	for i := range 20 {
 		h.sendStdin(map[string]any{"type": "user", "uuid": "u-ord", "message": map[string]any{"content": "go"}})
-		promptReq := h.waitACP("session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+		promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 		h.sendACP(map[string]any{
 			"jsonrpc": "2.0", "method": "session/update",
@@ -518,7 +423,7 @@ func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 		if !slices.Equal(order, want) {
 			t.Fatalf("第 %d 轮事件顺序 = %v，应为 %v", i, order, want)
 		}
-		cancelReply := h.waitACP("确认取消回复", func(m rpcMsg) bool { return idKey(m.ID) == strconv.Itoa(3000+i) })
+		cancelReply := h.waitACP("确认取消回复", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == strconv.Itoa(3000+i) })
 		if !strings.Contains(string(cancelReply.Result), `"cancelled"`) {
 			t.Fatalf("本轮结束时未决确认应回复 cancelled，实际：%s", string(cancelReply.Result))
 		}
@@ -546,7 +451,7 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 	h.waitControlReply("aa-1")
 
 	h.sendACP(permRequestMsg(4001, testQueueSID, "tc-during-usage", "edit_file"))
-	reply := h.waitACP("自动批准", func(m rpcMsg) bool { return idKey(m.ID) == "4001" })
+	reply := h.waitACP("自动批准", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "4001" })
 	if !strings.Contains(string(reply.Result), `"opt-allow"`) {
 		t.Fatalf("慢 get_usage 期间确认未自动批准：%s", string(reply.Result))
 	}
@@ -561,11 +466,11 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-slow", "message": map[string]any{"content": "work"}})
-	promptReq := h.waitACP("session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	// 发起慢 session/set_config_option，ACP 暂不回复
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "mode-1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}})
-	cfgReq := h.waitACP("session/set_config_option", func(m rpcMsg) bool { return m.Method == "session/set_config_option" })
+	cfgReq := h.waitACP("session/set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 
 	// 流式通知正常流出
 	h.sendACP(map[string]any{
@@ -584,7 +489,7 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "aa-live", "request": map[string]any{"subtype": "set_allow_all", "allow_all": true}})
 	h.waitControlReply("aa-live")
 	h.sendACP(permRequestMsg(5001, testQueueSID, "tc-live", "edit_file"))
-	autoReply := h.waitACP("tc-live自动批准", func(m rpcMsg) bool { return idKey(m.ID) == "5001" })
+	autoReply := h.waitACP("tc-live自动批准", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "5001" })
 	if !strings.Contains(string(autoReply.Result), `"opt-allow"`) {
 		t.Fatalf("慢配置 RPC 期间确认未自动批准：%s", string(autoReply.Result))
 	}
@@ -594,7 +499,7 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 	h.waitOut("提问弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt"}})
 	h.waitOut("取消确认通知", func(ev map[string]any) bool { return ev["type"] == "control_cancel_request" })
-	cancelReq := h.waitACP("session/cancel", func(m rpcMsg) bool { return m.Method == "session/cancel" })
+	cancelReq := h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 	if len(cancelReq.ID) != 0 {
 		t.Fatalf("session/cancel 必须是无 id 的单向通知，实际 id=%s", string(cancelReq.ID))
 	}
@@ -615,14 +520,14 @@ func TestQueueConsecutiveSetPermissionModeSerialized(t *testing.T) {
 		map[string]any{"type": "control_request", "request_id": "m2", "request": map[string]any{"subtype": "set_permission_mode", "mode": "default"}},
 	)
 
-	req1 := h.waitACP("第一个set_config_option", func(m rpcMsg) bool { return m.Method == "session/set_config_option" })
+	req1 := h.waitACP("第一个set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 	if !strings.Contains(string(req1.Params), `"value":"plan"`) {
 		t.Fatalf("第一个模式配置应为 plan，实际：%s", string(req1.Params))
 	}
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
 	h.waitControlReply("m1")
 
-	req2 := h.waitACP("第二个set_config_option", func(m rpcMsg) bool { return m.Method == "session/set_config_option" })
+	req2 := h.waitACP("第二个set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 	if !strings.Contains(string(req2.Params), `"value":"default"`) {
 		t.Fatalf("第二个模式配置应为 default，实际：%s", string(req2.Params))
 	}
@@ -642,7 +547,7 @@ func TestUnknownPermissionModeIsRejected(t *testing.T) {
 	if resp, _ := reply["response"].(map[string]any); resp["subtype"] != "error" {
 		t.Fatalf("不认识的模式应答出错：%v", reply)
 	}
-	req := h.waitACP("set_config_option", func(m rpcMsg) bool { return m.Method == "session/set_config_option" })
+	req := h.waitACP("set_config_option", func(m bridgekit.RPCMessage) bool { return m.Method == "session/set_config_option" })
 	if !strings.Contains(string(req.Params), `"value":"plan"`) {
 		t.Fatalf("交给 agy 的第一个模式应为 plan，实际：%s", string(req.Params))
 	}

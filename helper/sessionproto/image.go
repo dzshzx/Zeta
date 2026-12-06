@@ -9,6 +9,38 @@ import (
 
 // 看大图、聊天里的图要保存、拖出去、交给别的应用时的两条规矩：按内容认图片类型，和起文件名。手机版（ImageExport）同样的规矩。
 
+// imageMimeByExt 是按小写扩展名（含点）识别图片 MIME 类型的共享表。
+var imageMimeByExt = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+	".gif":  "image/gif",
+	".bmp":  "image/bmp",
+	".heic": "image/heic",
+	".avif": "image/avif",
+}
+
+// ImageMimeByExt 按路径的文件扩展名返回图片 MIME 类型；以点开头的隐藏文件名（如 .png）或非图片扩展名返回空串。
+func ImageMimeByExt(path string) string {
+	return imageMimeByExt[strings.ToLower(fileExtension(path))]
+}
+
+// fileExtension 返回文件名扩展名（含点）；以点开头的隐藏文件名（如 .png、..png）无扩展名。
+func fileExtension(p string) string {
+	sep := max(strings.LastIndexByte(p, '/'), strings.LastIndexByte(p, '\\'))
+	dot := strings.LastIndexByte(p, '.')
+	if dot <= sep {
+		return ""
+	}
+	for i := sep + 1; i < dot; i++ {
+		if p[i] != '.' {
+			return p[dot:]
+		}
+	}
+	return ""
+}
+
 // ImageMime 按文件头认图片的类型，认不出时为空（这时不能保存、复制、分享）：PNG、JPEG、GIF、WebP、BMP，
 // 以及 HEIF 一族里的 AVIF、HEIC（按 ftyp 盒子的主品牌分）。
 func ImageMime(data []byte) string {
