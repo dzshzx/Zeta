@@ -665,6 +665,9 @@ fun BackgroundTasksEntry(
             text = Strings.tasksEntry(),
             style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
             color = colors.onBackground,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(8.dp))
         Text(
