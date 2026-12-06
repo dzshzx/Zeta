@@ -69,6 +69,8 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch) *Conversations 
 			SessionTitles:  func(cwd string) []string { return SessionTitles(e, cwd) },
 			Windows:        windows,
 			Commands:       conv.NewCommandStore(CommandsFile(e)),
+			Home:           e.Home,
+			FileVersion:    FileVersionOf,
 		},
 		Coord: conv.SessionCoord{
 			Occupant:     e.Occupancy,

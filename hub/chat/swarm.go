@@ -6,20 +6,72 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// SwarmBoardMember 是协同工作板中的单个成员视图，在核心结构上补充按界面语言出字的方法。
-type SwarmBoardMember struct {
-	coreapi.SwarmBoardMember
+// 协同工作板告警严重度取值（供三端统一着色与状态归类；空串表示卡住等非错误/额度类提示）。
+const (
+	SwarmAlertSeverityError   = "error"
+	SwarmAlertSeverityWarning = "warning"
+)
+
+// 协同工作板消息正文词法片段种类（行内代码、@提及、有效 #序号引用、普通文本）。
+const (
+	SwarmTokenPlain      = "plain"
+	SwarmTokenInlineCode = "code"
+	SwarmTokenMention    = "mention"
+	SwarmTokenSeqRef     = "seq_ref"
+)
+
+// SwarmTextToken 是协同工作板消息正文拆出的单个词法片段。
+type SwarmTextToken struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	Seq  int    `json:"seq,omitempty"`
 }
 
-// StatusText 返回该成员状态按界面语言 lang 展示的文案。
+// SwarmBoardMessage 是看板快照中的单条帖子，在核心结构上附带预切分好的正文词法片段与短时间。
+type SwarmBoardMessage struct {
+	coreapi.SwarmMessage
+	Tokens    []SwarmTextToken `json:"tokens,omitempty"`
+	ShortTime string           `json:"shortTime,omitempty"`
+}
+
+// SwarmBoardAlert 是看板快照中的单条告警，附带归并严重度并补齐可跳转成员会话号。
+type SwarmBoardAlert struct {
+	coreapi.SwarmAlert
+	Severity string `json:"severity,omitempty"`
+}
+
+// SwarmBoardMember 是协同工作板中的单个成员视图，在核心结构上补充已终止标记、归并告警严重度与按界面语言出字的方法。
+type SwarmBoardMember struct {
+	coreapi.SwarmBoardMember
+	Terminated    bool   `json:"terminated,omitempty"`
+	AlertSeverity string `json:"alertSeverity,omitempty"`
+}
+
+// StatusText 返回该成员原始状态按界面语言 lang 展示的文案。
 func (m SwarmBoardMember) StatusText(lang string) string {
 	return SwarmStatusText(m.Status, lang)
+}
+
+// DisplayStatusText 返回该成员在名册与任务行尾展示的状态词：活跃成员有告警时说「出错」或「额度用完」，否则用原始状态词。
+func (m SwarmBoardMember) DisplayStatusText(lang string) string {
+	msgs := locales.In(lang)
+	switch m.AlertSeverity {
+	case SwarmAlertSeverityError:
+		return msgs.SwarmMemberErrored()
+	case SwarmAlertSeverityWarning:
+		return msgs.SwarmMemberOutOfQuota()
+	default:
+		return m.StatusText(lang)
+	}
 }
 
 // RoleText 返回该成员角色按界面语言 lang 展示的文案。
@@ -48,9 +100,77 @@ type SwarmBoard struct {
 	LastPostTime      string                 `json:"lastPostTime,omitempty"`
 	Plan              *coreapi.SwarmPlan     `json:"plan,omitempty"`
 	Channels          []coreapi.SwarmChannel `json:"channels,omitempty"`
-	Alerts            []coreapi.SwarmAlert   `json:"alerts,omitempty"`
+	Alerts            []SwarmBoardAlert      `json:"alerts,omitempty"`
 	Members           []SwarmBoardMember     `json:"members"`
-	Messages          []coreapi.SwarmMessage `json:"messages"`
+	ActiveMembers     []SwarmBoardMember     `json:"activeMembers,omitempty"`
+	TerminatedMembers []SwarmBoardMember     `json:"terminatedMembers,omitempty"`
+	Messages          []SwarmBoardMessage    `json:"messages"`
+}
+
+// SwarmAlertSeverity 把告警种类归并为成员告警严重度：error -> error，quota -> warning，其余（如 stuck）为空串。
+func SwarmAlertSeverity(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "error":
+		return SwarmAlertSeverityError
+	case "quota":
+		return SwarmAlertSeverityWarning
+	default:
+		return ""
+	}
+}
+
+// IsSwarmTerminated 报告成员状态是否为已终止（killed / stopped）。
+func IsSwarmTerminated(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "killed", "stopped":
+		return true
+	}
+	return false
+}
+
+// SwarmShortTime 把 HH:MM:SS 或 YYYY-MM-DD[ T]HH:MM[:SS] 简化为短时间（保留非时间原文）。
+func SwarmShortTime(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) == 8 && trimmed[2] == ':' && trimmed[5] == ':' {
+		return trimmed[:5]
+	}
+	if len(trimmed) >= 16 &&
+		trimmed[4] == '-' &&
+		trimmed[7] == '-' &&
+		(trimmed[10] == ' ' || trimmed[10] == 'T') &&
+		trimmed[13] == ':' {
+		return trimmed[5:10] + " " + trimmed[11:16]
+	}
+	return trimmed
+}
+
+// SwarmBoardFromState 在首次 conv.swarm 推送尚未到达时，用 conv.state.swarm 构出初始占位看板快照。
+func SwarmBoardFromState(s *coreapi.SwarmState) SwarmBoard {
+	if s == nil {
+		return SwarmBoard{}
+	}
+	rawMembers := make([]coreapi.SwarmBoardMember, len(s.Members))
+	for i, m := range s.Members {
+		rawMembers[i] = coreapi.SwarmBoardMember{
+			Name:           m.Name,
+			Role:           m.Role,
+			Model:          m.Model,
+			Status:         m.Status,
+			ConversationID: m.ConversationID,
+		}
+	}
+	members, active, terminated, _ := organizeSwarmRoster(rawMembers, nil)
+	return SwarmBoard{
+		Title:             s.Title,
+		Backend:           s.Backend,
+		RemoteUnsupported: s.RemoteUnsupported,
+		WorkingCount:      s.WorkingCount,
+		AlertCount:        s.AlertCount,
+		ReadError:         s.ReadError,
+		Members:           members,
+		ActiveMembers:     active,
+		TerminatedMembers: terminated,
+	}
 }
 
 // SwarmRemoteNotice 返回非本机后端不支持查看看板时的本地化说明（按 lang 出字）。
@@ -88,22 +208,105 @@ func (b SwarmBoard) ReadNotice(lang string) string {
 	return SwarmReadNotice(b.ReadError, b.Stale, len(b.Members) > 0 || len(b.Messages) > 0, lang)
 }
 
+// Subtitle 返回看板大标题下方的顶栏副摘要行（按 lang 出字），与名册采用同一套状态与告警归并口径：
+// 已终止成员只计入已终止（旧告警不计入出错/额度用完）；活跃成员有告警的归入出错或额度用完，其余按工作中/等待计数。
+func (b SwarmBoard) Subtitle(lang string) string {
+	msgs := locales.In(lang)
+	if !b.Loaded && len(b.Members) == 0 && !b.RemoteUnsupported {
+		return msgs.SwarmLoading()
+	}
+	active, terminated := b.rosterGroups()
+	var working, waiting, errored, outOfQuota int
+	for _, m := range active {
+		switch m.AlertSeverity {
+		case SwarmAlertSeverityError:
+			errored++
+		case SwarmAlertSeverityWarning:
+			outOfQuota++
+		default:
+			switch strings.ToLower(strings.TrimSpace(m.Status)) {
+			case "working":
+				working++
+			case "waiting":
+				waiting++
+			}
+		}
+	}
+	if len(b.Members) == 0 && len(active) == 0 && len(terminated) == 0 {
+		working = b.WorkingCount
+	}
+	var parts []string
+	if working > 0 {
+		parts = append(parts, msgs.SwarmSummaryWorking(working))
+	}
+	if waiting > 0 {
+		parts = append(parts, msgs.SwarmSummaryWaiting(waiting))
+	}
+	if errored > 0 {
+		parts = append(parts, msgs.SwarmSummaryErrored(errored))
+	}
+	if outOfQuota > 0 {
+		parts = append(parts, msgs.SwarmSummaryOutOfQuota(outOfQuota))
+	}
+	if len(terminated) > 0 {
+		parts = append(parts, msgs.SwarmSummaryTerminated(len(terminated)))
+	}
+	if t := SwarmShortTime(b.LastPostTime); t != "" {
+		parts = append(parts, msgs.SwarmSummaryLastPost(t))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (b SwarmBoard) rosterGroups() (active, terminated []SwarmBoardMember) {
+	if len(b.ActiveMembers) > 0 || len(b.TerminatedMembers) > 0 || len(b.Members) == 0 {
+		return b.ActiveMembers, b.TerminatedMembers
+	}
+	rawMembers := make([]coreapi.SwarmBoardMember, len(b.Members))
+	for i, m := range b.Members {
+		rawMembers[i] = m.SwarmBoardMember
+	}
+	rawAlerts := make([]coreapi.SwarmAlert, len(b.Alerts))
+	for i, a := range b.Alerts {
+		rawAlerts[i] = a.SwarmAlert
+	}
+	_, active, terminated, _ = organizeSwarmRoster(rawMembers, rawAlerts)
+	return active, terminated
+}
+
+// VisibleChannels 过滤出非 main 且未归档的自定义频道（按名称不区分大小写去重）。
+func (b SwarmBoard) VisibleChannels() []coreapi.SwarmChannel {
+	var out []coreapi.SwarmChannel
+	seen := map[string]bool{}
+	for _, ch := range b.Channels {
+		name := strings.TrimSpace(ch.Name)
+		if name == "" || strings.EqualFold(name, "main") || ch.Archived {
+			continue
+		}
+		low := strings.ToLower(name)
+		if !seen[low] {
+			seen[low] = true
+			out = append(out, ch)
+		}
+	}
+	return out
+}
+
 // AlertText 返回一条告警按 lang 本地化的展示文案。
 func (b SwarmBoard) AlertText(a coreapi.SwarmAlert, lang string) string {
 	return SwarmAlertText(a, lang)
 }
 
 // FilterMessages 按成员名筛选当前看板已加载的帖子；member 为空时返回全部帖子。
-func (b SwarmBoard) FilterMessages(member string) []coreapi.SwarmMessage {
+func (b SwarmBoard) FilterMessages(member string) []SwarmBoardMessage {
 	return FilterSwarmMessages(b.Messages, member)
 }
 
 // FindSwarmSeq 在升序帖子切片中查找指定 #序号 的下标，未找到时返回 -1。
-func FindSwarmSeq(msgs []coreapi.SwarmMessage, seq int) int {
+func FindSwarmSeq(msgs []SwarmBoardMessage, seq int) int {
 	if seq <= 0 || len(msgs) == 0 {
 		return -1
 	}
-	idx, found := slices.BinarySearchFunc(msgs, seq, func(m coreapi.SwarmMessage, target int) int {
+	idx, found := slices.BinarySearchFunc(msgs, seq, func(m SwarmBoardMessage, target int) int {
 		return cmp.Compare(m.Seq, target)
 	})
 	if !found {
@@ -182,17 +385,38 @@ func SwarmAlertText(a coreapi.SwarmAlert, lang string) string {
 
 // FilterSwarmMessages 按成员名筛选共享消息板帖子：
 // member 为空时返回全部帖子；非空时保留该成员发出的帖、直接 @ 提及它的帖，以及 @all 或经 @#频道 触达它的帖。
-func FilterSwarmMessages(msgs []coreapi.SwarmMessage, member string) []coreapi.SwarmMessage {
+func FilterSwarmMessages(msgs []SwarmBoardMessage, member string) []SwarmBoardMessage {
 	target := strings.TrimSpace(member)
 	if target == "" {
 		if len(msgs) == 0 {
-			return []coreapi.SwarmMessage{}
+			return []SwarmBoardMessage{}
 		}
 		return slices.Clone(msgs)
 	}
-	out := make([]coreapi.SwarmMessage, 0, len(msgs))
+	out := make([]SwarmBoardMessage, 0, len(msgs))
 	for _, m := range msgs {
-		if swarmMsgMatchesMember(m, target) {
+		if swarmMsgMatchesMember(m.SwarmMessage, target) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// FilterSwarmMessagesByChannel 按频道名筛选帖子（保留该频道内或提及该频道的帖子）；channel 为空时返回全部。
+func FilterSwarmMessagesByChannel(msgs []SwarmBoardMessage, channel string) []SwarmBoardMessage {
+	target := strings.TrimSpace(channel)
+	if target == "" {
+		return msgs
+	}
+	out := make([]SwarmBoardMessage, 0, len(msgs))
+	for _, m := range msgs {
+		ch := strings.TrimSpace(m.Channel)
+		if ch == "" {
+			ch = "main"
+		}
+		if strings.EqualFold(ch, target) || slices.ContainsFunc(m.ChannelMentions, func(cm string) bool {
+			return strings.EqualFold(strings.TrimSpace(cm), target)
+		}) {
 			out = append(out, m)
 		}
 	}
@@ -214,6 +438,268 @@ func swarmMsgMatchesMember(m coreapi.SwarmMessage, member string) bool {
 		}
 	}
 	return false
+}
+
+// TokenizeSwarmBody 把协同工作板帖子正文拆分为普通文本、行内代码（`...`）、@提及（@name/@all/@#channel）
+// 与有效的 #序号 引用（仅当序号存在于 seqRefs 中）。相邻普通文本会合并为同一段。
+func TokenizeSwarmBody(text string, seqRefs []int) []SwarmTextToken {
+	if text == "" {
+		return nil
+	}
+	hasTick := strings.IndexByte(text, '`') >= 0
+	hasAt := strings.IndexByte(text, '@') >= 0
+	hasHash := len(seqRefs) > 0 && strings.IndexByte(text, '#') >= 0
+	if !hasTick && !hasAt && !hasHash {
+		return []SwarmTextToken{{Kind: SwarmTokenPlain, Text: text}}
+	}
+	var refSet map[int]bool
+	if hasHash {
+		refSet = make(map[int]bool, len(seqRefs))
+		for _, s := range seqRefs {
+			if s > 0 {
+				refSet[s] = true
+			}
+		}
+	}
+	var out []SwarmTextToken
+	plainStart := 0
+	flush := func(end int) {
+		if end > plainStart {
+			out = append(out, SwarmTextToken{Kind: SwarmTokenPlain, Text: text[plainStart:end]})
+		}
+	}
+	for i := 0; i < len(text); {
+		switch text[i] {
+		case '`':
+			if end := scanSwarmInlineCode(text, i); end > i {
+				flush(i)
+				out = append(out, SwarmTextToken{Kind: SwarmTokenInlineCode, Text: text[i+1 : end]})
+				i, plainStart = end+1, end+1
+				continue
+			}
+		case '@':
+			if end := scanSwarmMention(text, i); end > i {
+				flush(i)
+				out = append(out, SwarmTextToken{Kind: SwarmTokenMention, Text: text[i:end]})
+				i, plainStart = end, end
+				continue
+			}
+		case '#':
+			if len(refSet) > 0 {
+				if end, seq := scanSwarmSeqRef(text, i, refSet); end > i {
+					flush(i)
+					out = append(out, SwarmTextToken{Kind: SwarmTokenSeqRef, Text: text[i:end], Seq: seq})
+					i, plainStart = end, end
+					continue
+				}
+			}
+		}
+		i++
+	}
+	flush(len(text))
+	return out
+}
+
+func scanSwarmInlineCode(text string, open int) int {
+	for j := open + 1; j < len(text); j++ {
+		if text[j] == '\n' {
+			return open
+		}
+		if text[j] == '`' {
+			if j > open+1 {
+				return j
+			}
+			return open
+		}
+	}
+	return open
+}
+
+func scanSwarmMention(text string, at int) int {
+	if at > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(text[:at])
+		if unicode.IsLetter(prev) || unicode.IsDigit(prev) || prev == '_' || prev == '-' || prev == '.' {
+			return at
+		}
+	}
+	j := at + 1
+	if j < len(text) && text[j] == '#' {
+		j++
+	}
+	if j >= len(text) || !isSwarmIdentStart(text[j]) {
+		return at
+	}
+	for j < len(text) && isSwarmIdentCont(text[j]) {
+		j++
+	}
+	for j > at+1 && (text[j-1] == '.' || text[j-1] == '-') {
+		j--
+	}
+	if j == at+1 || (j == at+2 && text[at+1] == '#') {
+		return at
+	}
+	return j
+}
+
+func isSwarmIdentStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func isSwarmIdentCont(b byte) bool {
+	return isSwarmIdentStart(b) || b == '-' || b == '.'
+}
+
+func scanSwarmSeqRef(text string, hash int, allowed map[int]bool) (int, int) {
+	if hash > 0 {
+		prev, _ := utf8.DecodeLastRuneInString(text[:hash])
+		if unicode.IsLetter(prev) || unicode.IsDigit(prev) || prev == '_' || prev == '@' || prev == '/' || prev == '#' {
+			return hash, 0
+		}
+	}
+	start := hash + 1
+	if start >= len(text) || text[start] < '1' || text[start] > '9' {
+		return hash, 0
+	}
+	end := start + 1
+	for end < len(text) && end-start < 9 && text[end] >= '0' && text[end] <= '9' {
+		end++
+	}
+	if end < len(text) {
+		next, _ := utf8.DecodeRuneInString(text[end:])
+		if unicode.IsLetter(next) || unicode.IsDigit(next) || next == '_' {
+			return hash, 0
+		}
+	}
+	seq, err := strconv.Atoi(text[start:end])
+	if err != nil || !allowed[seq] {
+		return hash, 0
+	}
+	return end, seq
+}
+
+// organizeSwarmRoster 按成员告警与最后一步出错归并严重度，按「工作中 → 等待 → 其余」（同档协调者在前）
+// 排序活跃成员并拆分已终止成员，同时为告警补齐严重度与可跳转的成员会话号。
+func organizeSwarmRoster(rawMembers []coreapi.SwarmBoardMember, rawAlerts []coreapi.SwarmAlert) (
+	all, active, terminated []SwarmBoardMember,
+	alerts []SwarmBoardAlert,
+) {
+	sevByMember := swarmSeveritiesByMember(rawAlerts)
+	convByMember := make(map[string]string, len(rawMembers))
+	active, terminated = []SwarmBoardMember{}, []SwarmBoardMember{}
+	for _, m := range rawMembers {
+		key := strings.ToLower(strings.TrimSpace(m.Name))
+		if id := strings.TrimSpace(m.ConversationID); id != "" && convByMember[key] == "" {
+			convByMember[key] = id
+		}
+		bm := SwarmBoardMember{
+			SwarmBoardMember: m,
+			Terminated:       IsSwarmTerminated(m.Status),
+			AlertSeverity:    memberAlertSeverity(sevByMember[key], m.Failure),
+		}
+		if bm.Terminated {
+			terminated = append(terminated, bm)
+		} else {
+			active = append(active, bm)
+		}
+	}
+	sortSwarmActiveMembers(active)
+	all = make([]SwarmBoardMember, 0, len(active)+len(terminated))
+	all = append(all, active...)
+	all = append(all, terminated...)
+	alerts = enrichSwarmAlerts(rawAlerts, convByMember)
+	return all, active, terminated, alerts
+}
+
+func swarmSeveritiesByMember(rawAlerts []coreapi.SwarmAlert) map[string]string {
+	out := make(map[string]string, len(rawAlerts))
+	for _, a := range rawAlerts {
+		if key := strings.ToLower(strings.TrimSpace(a.Member)); key != "" {
+			out[key] = mergeSwarmSeverity(out[key], SwarmAlertSeverity(a.Kind))
+		}
+	}
+	return out
+}
+
+func memberAlertSeverity(fromAlerts string, failure *coreapi.SwarmFailure) string {
+	if failure == nil {
+		return fromAlerts
+	}
+	fSev := SwarmAlertSeverity(failure.Kind)
+	if fSev == "" {
+		fSev = SwarmAlertSeverityError
+	}
+	return mergeSwarmSeverity(fromAlerts, fSev)
+}
+
+func sortSwarmActiveMembers(active []SwarmBoardMember) {
+	slices.SortStableFunc(active, func(a, b SwarmBoardMember) int {
+		if c := cmp.Compare(swarmActiveRank(a.Status), swarmActiveRank(b.Status)); c != 0 {
+			return c
+		}
+		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
+		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
+		if aCoord != bCoord {
+			if aCoord {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+}
+
+func enrichSwarmAlerts(rawAlerts []coreapi.SwarmAlert, convByMember map[string]string) []SwarmBoardAlert {
+	if len(rawAlerts) == 0 {
+		return nil
+	}
+	alerts := make([]SwarmBoardAlert, len(rawAlerts))
+	for i, a := range rawAlerts {
+		if strings.TrimSpace(a.ConversationID) == "" {
+			a.ConversationID = convByMember[strings.ToLower(strings.TrimSpace(a.Member))]
+		}
+		alerts[i] = SwarmBoardAlert{
+			SwarmAlert: a,
+			Severity:   SwarmAlertSeverity(a.Kind),
+		}
+	}
+	return alerts
+}
+
+func mergeSwarmSeverity(cur, next string) string {
+	if cur == SwarmAlertSeverityError || next == SwarmAlertSeverityError {
+		return SwarmAlertSeverityError
+	}
+	if cur == SwarmAlertSeverityWarning || next == SwarmAlertSeverityWarning {
+		return SwarmAlertSeverityWarning
+	}
+	return ""
+}
+
+func swarmActiveRank(status string) int {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "working":
+		return 0
+	case "waiting":
+		return 1
+	default:
+		return 2
+	}
+}
+
+// ToSwarmBoardMessages 把核心帖子切片包装为带词法切分与短时间的看板帖子切片。
+func ToSwarmBoardMessages(raw []coreapi.SwarmMessage) []SwarmBoardMessage {
+	if len(raw) == 0 {
+		return []SwarmBoardMessage{}
+	}
+	out := make([]SwarmBoardMessage, len(raw))
+	for i, m := range raw {
+		out[i] = SwarmBoardMessage{
+			SwarmMessage: m,
+			Tokens:       TokenizeSwarmBody(m.Text, m.SeqRefs),
+			ShortTime:    SwarmShortTime(m.Time),
+		}
+	}
+	return out
 }
 
 // SwarmLocateResult 是 LocateSwarmSeq 的定位结果：Found 表示 seq 是否在已加载帖子中，
@@ -262,10 +748,7 @@ func (c *Conversation) applySwarm(line []byte) bool {
 }
 
 func buildSwarmBoardFromPush(cur *SwarmBoard, push coreapi.SwarmPush) SwarmBoard {
-	members := make([]SwarmBoardMember, len(push.Members))
-	for i, m := range push.Members {
-		members[i] = SwarmBoardMember{SwarmBoardMember: m}
-	}
+	members, active, terminated, alerts := organizeSwarmRoster(push.Members, push.Alerts)
 	next := SwarmBoard{
 		Watched:           true,
 		Loaded:            true,
@@ -284,12 +767,15 @@ func buildSwarmBoardFromPush(cur *SwarmBoard, push coreapi.SwarmPush) SwarmBoard
 		LastPostTime:      push.LastPostTime,
 		Plan:              push.Plan,
 		Channels:          push.Channels,
-		Alerts:            push.Alerts,
+		Alerts:            alerts,
 		Members:           members,
+		ActiveMembers:     active,
+		TerminatedMembers: terminated,
 	}
+	incoming := ToSwarmBoardMessages(push.Messages)
 	if push.Full {
 		next.Omitted = max(0, push.Omitted)
-		next.Messages = mergeSwarmMessages(nil, push.Messages)
+		next.Messages = mergeSwarmMessages(nil, incoming)
 		return next
 	}
 	if cur.Loaded {
@@ -297,12 +783,12 @@ func buildSwarmBoardFromPush(cur *SwarmBoard, push coreapi.SwarmPush) SwarmBoard
 	} else {
 		next.Omitted = max(0, push.Omitted)
 	}
-	if len(push.Messages) > 0 {
-		next.Messages = mergeSwarmMessages(cur.Messages, push.Messages)
+	if len(incoming) > 0 {
+		next.Messages = mergeSwarmMessages(cur.Messages, incoming)
 	} else if cur.Messages != nil {
 		next.Messages = cur.Messages
 	} else {
-		next.Messages = []coreapi.SwarmMessage{}
+		next.Messages = []SwarmBoardMessage{}
 	}
 	return next
 }
@@ -384,7 +870,7 @@ func (c *Conversation) mergeSwarmEarlier(beforeSeq int, res coreapi.SwarmEarlier
 	next.Watched = true
 	next.Loaded = true
 	next.Rev++
-	next.Messages = mergeSwarmMessages(res.Messages, next.Messages)
+	next.Messages = mergeSwarmMessages(ToSwarmBoardMessages(res.Messages), next.Messages)
 	if !prevLoaded || prevFirstSeq == 0 || beforeSeq <= prevFirstSeq {
 		next.Omitted = max(0, res.Omitted)
 	} else {
@@ -429,7 +915,7 @@ func (c *Conversation) LocateSwarmSeq(ctx context.Context, seq int) (SwarmLocate
 }
 
 // isStrictlyOrderedSwarmMsgs 判断切片内每条帖子均为正序号且严格递增。
-func isStrictlyOrderedSwarmMsgs(msgs []coreapi.SwarmMessage) bool {
+func isStrictlyOrderedSwarmMsgs(msgs []SwarmBoardMessage) bool {
 	prev := 0
 	for _, m := range msgs {
 		if m.Seq <= prev {
@@ -441,9 +927,9 @@ func isStrictlyOrderedSwarmMsgs(msgs []coreapi.SwarmMessage) bool {
 }
 
 // mergeSwarmMessages 合并两段帖子并按 Seq 去重升序排列，同 Seq 时保留 incoming 中的版本。
-func mergeSwarmMessages(base, incoming []coreapi.SwarmMessage) []coreapi.SwarmMessage {
+func mergeSwarmMessages(base, incoming []SwarmBoardMessage) []SwarmBoardMessage {
 	if len(base) == 0 && len(incoming) == 0 {
-		return []coreapi.SwarmMessage{}
+		return []SwarmBoardMessage{}
 	}
 	if len(base) == 0 && isStrictlyOrderedSwarmMsgs(incoming) {
 		return slices.Clone(incoming)
@@ -451,23 +937,22 @@ func mergeSwarmMessages(base, incoming []coreapi.SwarmMessage) []coreapi.SwarmMe
 	if len(incoming) == 0 && isStrictlyOrderedSwarmMsgs(base) {
 		return slices.Clone(base)
 	}
-	// 快路径：两段均已按正序号严格递增且区间不重叠时直接拷贝拼接，免去建 map 与排序。
 	if len(base) > 0 && len(incoming) > 0 && isStrictlyOrderedSwarmMsgs(base) && isStrictlyOrderedSwarmMsgs(incoming) {
 		if base[len(base)-1].Seq < incoming[0].Seq {
-			out := make([]coreapi.SwarmMessage, len(base)+len(incoming))
+			out := make([]SwarmBoardMessage, len(base)+len(incoming))
 			copy(out, base)
 			copy(out[len(base):], incoming)
 			return out
 		}
 		if incoming[len(incoming)-1].Seq < base[0].Seq {
-			out := make([]coreapi.SwarmMessage, len(incoming)+len(base))
+			out := make([]SwarmBoardMessage, len(incoming)+len(base))
 			copy(out, incoming)
 			copy(out[len(incoming):], base)
 			return out
 		}
 	}
-	bySeq := make(map[int]coreapi.SwarmMessage, len(base)+len(incoming))
-	var unindexed []coreapi.SwarmMessage
+	bySeq := make(map[int]SwarmBoardMessage, len(base)+len(incoming))
+	var unindexed []SwarmBoardMessage
 	for _, m := range base {
 		if m.Seq > 0 {
 			bySeq[m.Seq] = m
@@ -482,12 +967,12 @@ func mergeSwarmMessages(base, incoming []coreapi.SwarmMessage) []coreapi.SwarmMe
 			unindexed = append(unindexed, m)
 		}
 	}
-	out := make([]coreapi.SwarmMessage, 0, len(bySeq)+len(unindexed))
+	out := make([]SwarmBoardMessage, 0, len(bySeq)+len(unindexed))
 	out = append(out, unindexed...)
 	for _, m := range bySeq {
 		out = append(out, m)
 	}
-	slices.SortStableFunc(out, func(a, b coreapi.SwarmMessage) int {
+	slices.SortStableFunc(out, func(a, b SwarmBoardMessage) int {
 		return cmp.Compare(a.Seq, b.Seq)
 	})
 	return out

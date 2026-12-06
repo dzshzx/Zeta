@@ -74,11 +74,11 @@ func fileChip(c *ui.Context, entry string) {
 	})
 }
 
-// answerBlock 画一段回答（第 row 个条目）：还在送来时逐字显现，正文里引用的图画在下面（answerimages.go），
+// answerBlock 画一段回答（第 row 个条目）：还在送来时逐字显现，正文里引用的图（核心拆解在 AnswerImages 里）画在下面，
 // 送完、显现完以后最下面有复制键（复制的是原文）。
 func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
-	parts := ch.answerParts(it)
-	shown := ch.shownAnswer(it)
+	shown := it
+	shown.Text = it.DisplayText()
 	ui.Column(c).FillWidth().Padding(4, 0, 6, 0).Children(func() {
 		if it.Streaming && strings.TrimSpace(it.Text) == "" {
 			typingDots(c)
@@ -94,7 +94,7 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 			md = markdown.View(c, mathtex.Source(ch.answerSource(c, shown)), &ch.answer)
 		}
 		md.FillWidth()
-		ch.answerImages(c, parts)
+		ch.answerImages(c, it.AnswerImages)
 		if !it.Streaming && strings.TrimSpace(it.Text) != "" && markdown.Revealed(md) {
 			rowEl := ui.Row(c).AlignItems(ui.Center)
 			rowEl.Children(func() {
@@ -170,13 +170,13 @@ func noticeRow(c *ui.Context, it items.Item) {
 const bubbleWidthPercent = 80
 
 // answerImages 画回答正文下面的图：每组一行（放不下折行），组和组之间、和正文之间隔开；点了看大图，左右翻的是这段回答里的全部图。
-func (ch *Chat) answerImages(c *ui.Context, parts *answerParts) {
-	if len(parts.groups) == 0 {
+func (ch *Chat) answerImages(c *ui.Context, imgs *items.AnswerImages) {
+	if imgs == nil || len(imgs.Groups) == 0 {
 		return
 	}
-	all := parts.images()
+	all := imgs.Flat()
 	at := 0
-	for g, group := range parts.groups {
+	for g, group := range imgs.Groups {
 		ch.imageGroupRow(c, "images:"+strconv.Itoa(g), 10, 0, group, all, at)
 		at += len(group)
 	}

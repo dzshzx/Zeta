@@ -21,6 +21,7 @@ import (
 // 它的记录用聊天列表画（条目和聊天里的一样，它又派的子代理也能点进去）。
 type subagentView struct {
 	toolUseID string
+	conv      *chat.Conversation
 	list      *chatview.Chat
 	// rev 是套给列表的那一版（chat.Subagent.Rev）；failed 是没看上的原因。
 	rev    int
@@ -31,9 +32,10 @@ type subagentView struct {
 
 // openSubagent 打开子代理页（聊天里点了发起子代理的那一步、后台任务列表里点了子代理）：开始看着它。
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
-	v := &subagentView{toolUseID: toolUseID, list: chatview.New()}
+	v := &subagentView{toolUseID: toolUseID, conv: p.src.Conv, list: chatview.New()}
 	v.list.Now = a.now
-	v.list.LoadImage, v.list.LoadInlineImage, v.list.LoadMarkdownImage = p.list.LoadImage, p.list.LoadInlineImage, p.list.LoadMarkdownImage
+	v.list.LoadImage, v.list.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
+	v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
@@ -116,12 +118,16 @@ func (a *Page) subagentPage(c *ui.Context, p *chatPane, v *subagentView) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	var s chat.Subagent
 	if p.src.Conv != nil {
+		if v.conv != p.src.Conv {
+			v.conv = p.src.Conv
+			v.list.LoadInlineImage = p.list.LoadInlineImage
+			v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+		}
 		s, _ = p.src.Conv.Subagent(v.toolUseID)
 	}
 	if s.Rev != v.rev {
 		v.follow(s)
 	}
-	v.list.Cwd, v.list.Home = p.list.Cwd, p.list.Home
 	widget.Header(c, locales.SubagentTitle(), func() { a.back(p) })
 	task, listed := p.state.AgentTask(v.toolUseID)
 	if listed && task.Running() {

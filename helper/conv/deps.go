@@ -58,6 +58,10 @@ type SessionStore struct {
 	Windows *usage.Windows
 	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil。
 	Commands *CommandStore
+	// Home 是这台主机的用户家目录，用于回答内 Markdown 图片路径的 ~/ 展开；为空时保留 ~/。
+	Home string
+	// FileVersion 查询主机本地文件路径的版本串（mtime_ns-size，供回答内 Markdown 图片刷新缓存）；可以是 nil。
+	FileVersion func(path string) string
 }
 
 // SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、tmux 窗口与生命周期回调。

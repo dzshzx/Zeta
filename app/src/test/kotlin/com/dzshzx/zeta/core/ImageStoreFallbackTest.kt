@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 回答里写的图片文件读不到时，改用 Claude 用 Read 读它时留下的那张图（ImageStore.load 的 fallback）。 */
+/** 回答里写的图片文件经中枢 `image` RPC（kind="file", path, conv_id, subagent_id）取图与删图回退，以及文件版本变更刷新缓存。 */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
@@ -27,34 +27,51 @@ class ImageStoreFallbackTest {
     @After fun clear() = ImageStore.clearMemory()
 
     @Test
-    fun missingFileFallsBackToTheReadImageAndRemembersIt() = runBlocking {
+    fun missingLocalFileDelegatesToHubImageRpcWithConvAndSubagent() = runBlocking {
         val hub = Fixtures.readyHub(app)
-        // 测试里没有 Linux 环境，手机本机的文件一律读不到，和文件被删了一样
-        val file = FileImage("/workspace/gone/shot.png")
-        val read =
-            InlineImage("t:read-shot", testPicture(4, 3, Color.RED, "").substringAfter(";base64,"))
+        val core = FakeCore().install(hub)
+        val b64 = testPicture(4, 3, Color.RED, "").substringAfter(";base64,")
+        core.respond = { call ->
+            if (call.method == "image") """{"data":"$b64"}""" else core.defaultReply(call)
+        }
+        val file = FileImage("/workspace/gone/shot.png", version = "v1")
         val backend = Backends.LOCAL
 
-        assertNull(ImageStore.load(hub, file, backend))
-
-        val shown = ImageStore.load(hub, file, backend, fallback = { read })
+        val shown = ImageStore.load(hub, file, backend, convId = "conv-1", subagentId = "sub-7")
         assertNotNull(shown)
         assertEquals(4 to 3, shown!!.width to shown.height)
-        // 看大图、保存用的也是代替它的那张
+        val call = core.next("image")
+        assertEquals("file", call.str("kind"))
+        assertEquals("/workspace/gone/shot.png", call.str("path"))
+        assertEquals("conv-1", call.str("conv_id"))
+        assertEquals("sub-7", call.str("subagent_id"))
+
+        // 命中内存缓存后不再重发 RPC
         assertSame(shown, ImageStore.cached(file, backend))
         assertNotNull(ImageStore.original(file, backend))
-        // 记住了替换：之后不再先读文件，也不再查
-        assertSame(shown, ImageStore.load(hub, file, backend, fallback = { error("不该再查") }))
+        assertSame(
+            shown,
+            ImageStore.load(hub, file, backend, convId = "conv-1", subagentId = "sub-7"),
+        )
+        assertEquals(0, core.calls.size)
+
+        // 文件版本变化后缓存键不同，会重新取图
+        val updated = FileImage("/workspace/gone/shot.png", version = "v2")
+        assertNull(ImageStore.cached(updated, backend))
+        val refreshed = ImageStore.load(hub, updated, backend, convId = "conv-1")
+        assertNotNull(refreshed)
+        assertEquals("/workspace/gone/shot.png", core.next("image").str("path"))
 
         ImageStore.clearMemory()
         assertNull(ImageStore.cached(file, backend))
     }
 
     @Test
-    fun noReadImageMeansUnavailable() = runBlocking {
+    fun hubImageFailureMeansUnavailable() = runBlocking {
         val hub = Fixtures.readyHub(app)
+        FakeCore().install(hub)
         val file = FileImage("/workspace/gone/other.png")
-        assertNull(ImageStore.load(hub, file, Backends.LOCAL, fallback = { null }))
+        assertNull(ImageStore.load(hub, file, Backends.LOCAL, convId = "conv-1"))
         assertNull(ImageStore.cached(file, Backends.LOCAL))
     }
 }

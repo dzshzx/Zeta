@@ -7,10 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -124,7 +121,11 @@ func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []strin
 		return v.cachedMembers, v.cachedChannels
 	}
 	members = swarmFilterMemberNames(board.Members)
-	channels = swarmExtraChannels(board.Channels)
+	visible := board.VisibleChannels()
+	channels = make([]string, 0, len(visible))
+	for _, ch := range visible {
+		channels = append(channels, strings.TrimSpace(ch.Name))
+	}
 	if board.Rev > 0 {
 		v.cachedMetaRev = board.Rev
 		v.cachedMembers = members
@@ -133,7 +134,7 @@ func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []strin
 	return members, channels
 }
 
-func (v *swarmView) filteredMessages(board chat.SwarmBoard) []coreapi.SwarmMessage {
+func (v *swarmView) filteredMessages(board chat.SwarmBoard) []chat.SwarmBoardMessage {
 	if board.Rev > 0 && v.cachedFilterRev == board.Rev &&
 		v.cachedFilterMember == v.filterMember &&
 		v.cachedFilterChannel == v.filterChannel {
@@ -149,30 +150,6 @@ func (v *swarmView) filteredMessages(board chat.SwarmBoard) []coreapi.SwarmMessa
 	return msgs
 }
 
-const swarmTokenCacheLimit = 512
-
-func (v *swarmView) tokensFor(board chat.SwarmBoard, seq int, text string, seqRefs []int) []swarmToken {
-	if board.Rev <= 0 || seq <= 0 {
-		return tokenizeSwarmText(text, seqRefs)
-	}
-	if v.tokenBoardID != board.ID || v.tokenBoardEpoch != board.BoardEpoch {
-		clear(v.tokenCache)
-		v.tokenBoardID = board.ID
-		v.tokenBoardEpoch = board.BoardEpoch
-	}
-	if cached, ok := v.tokenCache[seq]; ok && cached.text == text && slices.Equal(cached.seqRefs, seqRefs) {
-		return cached.tokens
-	}
-	tokens := tokenizeSwarmText(text, seqRefs)
-	if v.tokenCache == nil {
-		v.tokenCache = map[int]swarmTokenCacheEntry{}
-	} else if len(v.tokenCache) >= swarmTokenCacheLimit {
-		clear(v.tokenCache)
-	}
-	v.tokenCache[seq] = swarmTokenCacheEntry{text: text, seqRefs: seqRefs, tokens: tokens}
-	return tokens
-}
-
 func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
 	// 协调者排在最前，便于快速筛选；随后是其他未终止成员、已终止成员，按名字不区分大小写排序。
 	ordered := slices.Clone(members)
@@ -185,18 +162,13 @@ func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
 			}
 			return 1
 		}
-		aEnded := isSwarmEndedStatus(a.Status)
-		bEnded := isSwarmEndedStatus(b.Status)
-		if aEnded != bEnded {
-			if !aEnded {
+		if a.Terminated != b.Terminated {
+			if !a.Terminated {
 				return -1
 			}
 			return 1
 		}
 		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		if c := cmp.Compare(swarmStatusRank(a.Status), swarmStatusRank(b.Status)); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.Name, b.Name)
@@ -208,47 +180,9 @@ func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
 	return names
 }
 
-func swarmExtraChannels(channels []coreapi.SwarmChannel) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, ch := range channels {
-		name := strings.TrimSpace(ch.Name)
-		if name == "" || strings.EqualFold(name, "main") {
-			continue
-		}
-		low := strings.ToLower(name)
-		if !seen[low] {
-			seen[low] = true
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []coreapi.SwarmMessage {
-	memTarget := strings.TrimSpace(member)
-	chTarget := strings.TrimSpace(channel)
-	if memTarget == "" && chTarget == "" {
-		return board.Messages
-	}
-	msgs := board.Messages
-	if memTarget != "" {
-		msgs = board.FilterMessages(memTarget)
-	}
-	if chTarget == "" {
-		return msgs
-	}
-	out := make([]coreapi.SwarmMessage, 0, len(msgs))
-	for _, m := range msgs {
-		ch := strings.TrimSpace(m.Channel)
-		if ch == "" {
-			ch = "main"
-		}
-		if strings.EqualFold(ch, chTarget) {
-			out = append(out, m)
-		}
-	}
-	return out
+func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []chat.SwarmBoardMessage {
+	msgs := board.FilterMessages(member)
+	return chat.FilterSwarmMessagesByChannel(msgs, channel)
 }
 
 func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
@@ -273,7 +207,7 @@ func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, boa
 				if row == 0 && board.Omitted > 0 {
 					a.swarmLoadEarlierButton(c, p, v, board.Omitted)
 				}
-				a.swarmMessageSegment(c, p, v, board, msgs[row], row == 0, row == len(msgs)-1)
+				a.swarmMessageSegment(c, p, v, msgs[row], row == 0, row == len(msgs)-1)
 			})
 		})
 		list.Children(func() {
@@ -342,7 +276,7 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 	})
 }
 
-func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, m coreapi.SwarmMessage, first, last bool) {
+func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, first, last bool) {
 	k := widget.Of(c)
 	fill := k.Card
 	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
@@ -374,12 +308,12 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, boa
 		}
 		ui.Column(c).FillWidth().Padding(12, 16).Gap(6).Children(func() {
 			swarmMessageHeader(c, m)
-			a.swarmMessageBody(c, p, v, board, m)
+			a.swarmMessageBody(c, p, v, m)
 		})
 	})
 }
 
-func swarmMessageHeader(c *ui.Context, m coreapi.SwarmMessage) {
+func swarmMessageHeader(c *ui.Context, m chat.SwarmBoardMessage) {
 	k := widget.Of(c)
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
@@ -395,14 +329,14 @@ func swarmMessageHeader(c *ui.Context, m coreapi.SwarmMessage) {
 			}
 		})
 		seqLabel := "#" + strconv.Itoa(m.Seq)
-		if t := strings.TrimSpace(m.Time); t != "" {
+		if t := strings.TrimSpace(m.ShortTime); t != "" {
 			seqLabel += " · " + t
 		}
 		ui.Text(c, seqLabel).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Tertiary).SingleLine().Shrink(0)
 	})
 }
 
-func swarmMessageRecipients(m coreapi.SwarmMessage) string {
+func swarmMessageRecipients(m chat.SwarmBoardMessage) string {
 	var parts []string
 	if m.All {
 		parts = append(parts, "@all")
@@ -420,25 +354,31 @@ func swarmMessageRecipients(m coreapi.SwarmMessage) string {
 	return strings.Join(parts, " ")
 }
 
-func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, m coreapi.SwarmMessage) {
+func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage) {
 	k := widget.Of(c)
-	text := m.Text
-	if text == "" && m.Control != nil {
-		text = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
-	}
-	tokens := v.tokensFor(board, m.Seq, text, m.SeqRefs)
-	if len(tokens) == 1 && tokens[0].kind == swarmTokPlain {
+	tokens := m.Tokens
+	if len(tokens) == 0 {
+		text := m.Text
+		if text == "" && m.Control != nil {
+			text = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
+		}
 		ui.Text(c, text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
+		return
+	}
+	if len(tokens) == 1 && tokens[0].Kind == chat.SwarmTokenPlain {
+		ui.Text(c, tokens[0].Text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
 		return
 	}
 	ui.RichText(c).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Children(func() {
 		for i, tok := range tokens {
-			switch tok.kind {
-			case swarmTokMention:
-				ui.Text(c.Key(i), tok.text).TextColor(k.PrimaryText).FontWeight(widget.Medium)
-			case swarmTokSeqRef:
-				seq := tok.seq
-				ref := ui.Text(c.Key(i), tok.text).
+			switch tok.Kind {
+			case chat.SwarmTokenInlineCode:
+				ui.Text(c.Key(i), tok.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).Background(k.CodeEdge)
+			case chat.SwarmTokenMention:
+				ui.Text(c.Key(i), tok.Text).TextColor(k.PrimaryText).FontWeight(widget.Medium)
+			case chat.SwarmTokenSeqRef:
+				seq := tok.Seq
+				ref := ui.Text(c.Key(i), tok.Text).
 					TextColor(k.PrimaryText).
 					FontWeight(widget.Medium).
 					Background(k.PrimaryText.Alpha(0.12)).
@@ -448,7 +388,7 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, board 
 					Tooltip(locales.SwarmJumpToSeq(seq))
 				ref.OnClick(func() { a.locateSwarmSeq(p, v, seq) })
 			default:
-				ui.Text(c.Key(i), tok.text)
+				ui.Text(c.Key(i), tok.Text)
 			}
 		}
 	})
@@ -507,129 +447,4 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 			v.highlightUntil = a.now().Add(swarmHighlightDuration)
 		}
 	})
-}
-
-type swarmTokenKind int
-
-const (
-	swarmTokPlain swarmTokenKind = iota
-	swarmTokMention
-	swarmTokSeqRef
-)
-
-type swarmToken struct {
-	kind swarmTokenKind
-	text string
-	seq  int
-}
-
-// tokenizeSwarmText 把帖子正文拆成普通文本、@提及（@名字/@all/@#频道）和核心解析出的 #序号 引用。
-func tokenizeSwarmText(text string, seqRefs []int) []swarmToken {
-	if text == "" {
-		return []swarmToken{{kind: swarmTokPlain, text: ""}}
-	}
-	hasAt := strings.IndexByte(text, '@') >= 0
-	hasHash := len(seqRefs) > 0 && strings.IndexByte(text, '#') >= 0
-	if !hasAt && !hasHash {
-		return []swarmToken{{kind: swarmTokPlain, text: text}}
-	}
-	var refSet map[int]bool
-	if hasHash {
-		refSet = make(map[int]bool, len(seqRefs))
-		for _, s := range seqRefs {
-			if s > 0 {
-				refSet[s] = true
-			}
-		}
-	}
-	var out []swarmToken
-	plainStart := 0
-	flush := func(end int) {
-		if end > plainStart {
-			out = append(out, swarmToken{kind: swarmTokPlain, text: text[plainStart:end]})
-		}
-	}
-	for i := 0; i < len(text); {
-		if text[i] == '@' {
-			if end := scanSwarmMention(text, i); end > i {
-				flush(i)
-				out = append(out, swarmToken{kind: swarmTokMention, text: text[i:end]})
-				i, plainStart = end, end
-				continue
-			}
-		}
-		if text[i] == '#' && len(refSet) > 0 {
-			if end, seq := scanSwarmSeqRef(text, i, refSet); end > i {
-				flush(i)
-				out = append(out, swarmToken{kind: swarmTokSeqRef, text: text[i:end], seq: seq})
-				i, plainStart = end, end
-				continue
-			}
-		}
-		i++
-	}
-	flush(len(text))
-	return out
-}
-
-func scanSwarmMention(text string, at int) int {
-	if at > 0 {
-		prev, _ := utf8.DecodeLastRuneInString(text[:at])
-		if unicode.IsLetter(prev) || unicode.IsDigit(prev) || prev == '_' || prev == '-' || prev == '.' {
-			return at
-		}
-	}
-	j := at + 1
-	if j < len(text) && text[j] == '#' {
-		j++
-	}
-	if j >= len(text) || !isSwarmIdentStart(text[j]) {
-		return at
-	}
-	for j < len(text) && isSwarmIdentCont(text[j]) {
-		j++
-	}
-	for j > at+1 && (text[j-1] == '.' || text[j-1] == '-') {
-		j--
-	}
-	if j == at+1 || (j == at+2 && text[at+1] == '#') {
-		return at
-	}
-	return j
-}
-
-func isSwarmIdentStart(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
-}
-
-func isSwarmIdentCont(b byte) bool {
-	return isSwarmIdentStart(b) || b == '-' || b == '.'
-}
-
-func scanSwarmSeqRef(text string, hash int, allowed map[int]bool) (int, int) {
-	if hash > 0 {
-		prev, _ := utf8.DecodeLastRuneInString(text[:hash])
-		if unicode.IsLetter(prev) || unicode.IsDigit(prev) || prev == '_' || prev == '@' || prev == '/' || prev == '#' {
-			return hash, 0
-		}
-	}
-	start := hash + 1
-	if start >= len(text) || text[start] < '1' || text[start] > '9' {
-		return hash, 0
-	}
-	end := start + 1
-	for end < len(text) && end-start < 9 && text[end] >= '0' && text[end] <= '9' {
-		end++
-	}
-	if end < len(text) {
-		next, _ := utf8.DecodeRuneInString(text[end:])
-		if unicode.IsLetter(next) || unicode.IsDigit(next) || next == '_' {
-			return hash, 0
-		}
-	}
-	seq, err := strconv.Atoi(text[start:end])
-	if err != nil || !allowed[seq] {
-		return hash, 0
-	}
-	return end, seq
 }

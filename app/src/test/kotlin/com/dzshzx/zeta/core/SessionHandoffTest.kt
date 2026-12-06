@@ -2,10 +2,10 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.HubChatDecoder
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
-import com.dzshzx.zeta.ui.chat.externalNoticeText
-import com.dzshzx.zeta.ui.chat.occupantPlace
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -19,8 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 交接：核心 conv.state 的 occupant、conv.handoff 的 result 怎么读，「别处运行」卡片怎么跟着核心走（blocked、occupant 都以核心推来的为准，
- * 那边自己退出由核心解开，客户端不轮询也不代发 conv.handoff），在各种情况下说什么、能不能点。
+ * 交接：核心 conv.state 的 occupant、中枢下发的 handoff 卡片与 conv.handoff 的 result 怎么读，
+ * 「别处运行」卡片怎么跟着核心走，以及结束确认框如何优先使用中枢下发的 end_summary。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -64,67 +64,69 @@ class SessionHandoffTest {
         )
     }
 
-    /** 用例同桌面版 handoff_test.go 的 TestOccupantPlace。 */
     @Test
-    fun occupantPlaceCases() {
-        data class Case(
-            val app: String?,
-            val device: String?,
-            val local: Boolean,
-            val want: String?,
-            val harness: String? = null,
-        )
-        listOf(
-                Case("terminal", null, true, "本机终端里"),
-                Case("terminal", "work-pc", false, "work-pc 的终端里"),
-                Case("terminal", "100.64.0.9", false, "100.64.0.9 的终端里"),
-                Case("terminal", null, false, "终端里"),
-                Case("zeta", null, true, "本机的 Zeta 里"),
-                Case("zeta", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 里"),
-                Case("zeta-dev", "work-pc", false, "work-pc 的 Zeta 测试版里"),
-                Case("zeta-dev", null, true, "本机的 Zeta 测试版里"),
-                Case("zeta-dev", null, false, "Zeta 测试版里"),
-                Case("claude-vscode", null, false, "VS Code 里"),
-                Case("claude-vscode", "小米 17", false, "小米 17 的 VS Code 里"),
-                Case("claude-desktop", null, true, "本机的 Claude 桌面版里"),
-                Case("sdk-ts", "work-pc", false, null),
-                Case(null, null, true, null),
-                // 工具自己的应用照工具描述的命令行名说，认不出是哪种工具时说不出
-                Case("agy", "work-pc", false, "work-pc 的 Antigravity CLI 里", harness = "agy"),
-                Case("agy", "work-pc", false, "work-pc 的 Codex CLI 里", harness = "codex"),
-                Case("agy", null, true, null, harness = "other"),
-                Case("agy", null, true, null),
-            )
-            .forEach {
-                assertEquals(
-                    it.toString(),
-                    it.want,
-                    occupantPlace(it.app, it.device, it.local, it.harness),
+    fun handoffCardDecodesFromHubChat() {
+        val chatJson =
+            json(
+                    """{"conv_id":"c1","backend":"local","blocked":true,""" +
+                        """"handoff":{"title":"对话正在 work-pc 的终端中运行","summary":"当前空闲。",""" +
+                        """"button":"接管对话","enabled":true,"place":"work-pc 的终端中",""" +
+                        """"end_summary":"该对话正在 work-pc 的终端中运行，结束会停止对应进程。"}}""",
                 )
-            }
+                .jsonObject
+        val decoded = HubChatDecoder.decodeChat(chatJson)
+        val card = decoded.state.handoff
+        assertEquals(
+            HandoffCard(
+                title = "对话正在 work-pc 的终端中运行",
+                summary = "当前空闲。",
+                button = "接管对话",
+                enabled = true,
+                place = "work-pc 的终端中",
+                endSummary = "该对话正在 work-pc 的终端中运行，结束会停止对应进程。",
+            ),
+            card,
+        )
+        val unblocked =
+            HubChatDecoder.decodeChat(json("""{"conv_id":"c2","blocked":false}""").jsonObject)
+        assertNull(unblocked.state.handoff)
     }
 
     @Test
-    fun endConfirmSaysWhere() {
-        assertTrue(
+    fun endConfirmPrefersHubHandoffSummary() {
+        val withSummary =
+            HandoffCard(
+                title = "对话正在 work-pc 的终端中运行",
+                summary = "当前空闲。",
+                button = "接管对话",
+                enabled = true,
+                place = "work-pc 的终端中",
+                endSummary = "该对话正在 work-pc 的终端中运行，结束会停止对应进程。",
+            )
+        assertEquals(
+            withSummary.endSummary,
+            endConfirmSummary(external = true, handoff = withSummary, busy = false),
+        )
+        assertEquals(
+            Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
+            endConfirmSummary(external = true, handoff = null, busy = false),
+        )
+        assertEquals(
+            Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
             endConfirmSummary(
-                    true,
-                    Occupant("idle", app = "terminal", device = "work-pc"),
-                    busy = false,
-                )
-                .startsWith("该对话正在 work-pc 的终端里运行，结束会停止对应进程"),
+                external = true,
+                handoff = withSummary.copy(endSummary = ""),
+                busy = false,
+            ),
         )
-        assertTrue(
-            endConfirmSummary(true, Occupant("idle", app = "zeta", local = true), busy = false)
-                .startsWith("该对话正在本机的 Zeta 里运行，"),
+        assertEquals(
+            Strings.chatEndSummaryActive(),
+            endConfirmSummary(external = false, handoff = null, busy = true),
         )
-        assertTrue(endConfirmSummary(true, null, busy = false).startsWith("该对话正在别处运行，"))
-        assertTrue(
-            endConfirmSummary(true, Occupant("idle", app = "sdk-py"), busy = false)
-                .startsWith("该对话正在别处运行，"),
+        assertEquals(
+            Strings.chatEndSummaryIdle(),
+            endConfirmSummary(external = false, handoff = null, busy = false),
         )
-        assertTrue(endConfirmSummary(false, null, busy = true).startsWith("该对话仍在进行"))
-        assertTrue(endConfirmSummary(false, null, busy = false).startsWith("结束会停止对应的"))
     }
 
     @Test
@@ -149,13 +151,28 @@ class SessionHandoffTest {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
         val handoff = AtomicReference("""{"handed":false,"status":"stuck"}""")
+        val idleCard =
+            HandoffCard(
+                title = "对话正在别处运行",
+                summary = "当前空闲。",
+                button = "接管对话",
+                enabled = true,
+            )
+        val busyCard =
+            HandoffCard(
+                title = "对话正在别处运行",
+                summary = "正在回答，本轮结束后可以接管。",
+                button = "等待对方空闲",
+                enabled = false,
+            )
         core.respond = { call ->
             when (call.method) {
                 "conv.open" -> {
-                    // 打开时会话正被别处占着：核心在整份状态里就给 blocked，查到那边的样子后推 occupant
                     core.defaultReply(call)
                     core.state(call.conv) { it.copy(blocked = true) }
-                    core.state(call.conv) { it.copy(occupant = Occupant(Occupant.IDLE)) }
+                    core.state(call.conv) {
+                        it.copy(occupant = Occupant(Occupant.IDLE), handoff = idleCard)
+                    }
                     null
                 }
                 "conv.handoff" -> handoff.get()
@@ -164,8 +181,9 @@ class SessionHandoffTest {
         }
         hub.open(SessionSummary("s-held", "", "/workspace/claude", "", "", 0))
         val chat = hub.current
-        awaitCore { chat.blockedByExternal && chat.occupant != null }
+        awaitCore { chat.blockedByExternal && chat.handoffCard != null }
         assertEquals(Occupant(Occupant.IDLE), chat.occupant)
+        assertEquals(idleCard, chat.handoffCard)
         val name = core.next("conv.open").conv
 
         // 接管没成（那边没退）：说明原因，输入栏照旧不放开
@@ -176,91 +194,18 @@ class SessionHandoffTest {
         assertTrue(chat.blockedByExternal)
 
         // 核心查到那边换了样子：卡片照新的说，上次没接成的原因不再作数
-        core.state(name) { it.copy(occupant = Occupant("busy", handsOver = false)) }
+        core.state(name) {
+            it.copy(occupant = Occupant("busy", handsOver = false), handoff = busyCard)
+        }
         awaitCore { chat.occupant?.status == "busy" }
         assertNull(chat.handoff.problem)
-        assertFalse(
-            externalNoticeText(chat.occupant, chat.handoff.handing, chat.handoff.problem).enabled,
-        )
+        assertFalse(chat.handoffCard!!.enabled)
 
-        // 那边自己退出了：核心解开 blocked、清掉 occupant，卡片随之收起，客户端不发 conv.handoff
-        core.state(name) { it.copy(blocked = false, occupant = null) }
+        // 那边自己退出了：核心解开 blocked、清掉 occupant 与 handoff，客户端不发 conv.handoff
+        core.state(name) { it.copy(blocked = false, occupant = null, handoff = null) }
         awaitCore { !chat.blockedByExternal }
         assertNull(chat.occupant)
+        assertNull(chat.handoffCard)
         assertFalse(core.calls.any { it.method == "conv.handoff" || it.method == "conv.occupant" })
-    }
-
-    @Test
-    fun noticeText() {
-        // 还没查到：不能点，标题只说在别处
-        externalNoticeText(null, handing = false, problem = null).let {
-            assertFalse(it.enabled)
-            assertEquals("对话正在别处运行", it.title)
-            assertEquals("正在读取对方的状态…", it.summary)
-        }
-        externalNoticeText(Occupant(Occupant.IDLE), handing = false, problem = null).let {
-            assertTrue(it.enabled)
-            assertEquals("接管对话", it.button)
-            assertEquals("对话正在别处运行", it.title)
-            assertEquals("当前空闲。接管后对方进程退出，对话在 Zeta 继续。", it.summary)
-        }
-        // 标题说在哪，正文只说状态；Zeta 托管的那边是结束它的对话
-        externalNoticeText(
-                Occupant(Occupant.IDLE, app = "zeta-dev", device = "Xiaomi 17"),
-                handing = false,
-                problem = null,
-            )
-            .let {
-                assertEquals("对话正在 Xiaomi 17 的 Zeta 测试版里运行", it.title)
-                assertEquals("当前空闲。接管后对方那边停下，对话在这里继续。", it.summary)
-            }
-        externalNoticeText(
-                Occupant("busy", handsOver = false, app = "terminal", device = "work-pc"),
-                handing = false,
-                problem = null,
-            )
-            .let {
-                assertEquals("对话正在 work-pc 的终端里运行", it.title)
-                assertEquals("正在回答，本轮结束后可以接管。", it.summary)
-            }
-        assertEquals(
-            "对话正在本机终端里运行",
-            externalNoticeText(Occupant(Occupant.IDLE, app = "terminal", local = true), false, null)
-                .title,
-        )
-        assertEquals(
-            "对话正在本机的 Zeta 测试版里运行",
-            externalNoticeText(Occupant(Occupant.IDLE, app = "zeta-dev", local = true), false, null)
-                .title,
-        )
-        assertEquals(
-            "对话正在终端里运行",
-            externalNoticeText(Occupant(Occupant.IDLE, app = "terminal"), false, null).title,
-        )
-        externalNoticeText(
-                Occupant(Occupant.WAITING, "approve Bash"),
-                handing = false,
-                problem = null,
-            )
-            .let {
-                assertTrue(it.enabled)
-                assertEquals(
-                    "正在等待确认：approve Bash。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
-                    it.summary,
-                )
-            }
-        externalNoticeText(Occupant("busy", handsOver = false), handing = false, problem = null)
-            .let {
-                assertFalse(it.enabled)
-                assertEquals("等待对方空闲", it.button)
-            }
-        assertFalse(
-            externalNoticeText(Occupant(Occupant.IDLE), handing = true, problem = null).enabled,
-        )
-        // 没接过来的原因压过状态说明，按钮照状态还能再点
-        externalNoticeText(Occupant(Occupant.IDLE), handing = false, problem = "那边没有退出").let {
-            assertEquals("那边没有退出", it.summary)
-            assertTrue(it.enabled)
-        }
     }
 }

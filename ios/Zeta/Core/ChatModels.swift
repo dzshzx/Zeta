@@ -25,11 +25,17 @@ struct Item: Decodable, Sendable, Identifiable {
     let rewindable: Bool?
     let forkable: Bool?
     let roundLast: String?
+    /// 回答定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
+    let answerImages: AnswerImages?
 
     enum CodingKeys: String, CodingKey {
         case kind, id, text, images, files, peer, streaming, error, steps, rewindable, forkable
         case roundLast = "round_last"
+        case answerImages = "answer_images"
     }
+
+    /// 回答在界面上排版的正文：有核心拆出的 Markdown 图片时返回去图后的正文，否则返回原正文。
+    var displayText: String { answerImages?.text ?? text }
 
     /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、标题、参数里的文字（命令、路径……）和结果。
     var searchable: String {
@@ -54,58 +60,6 @@ struct Item: Decodable, Sendable, Identifiable {
         guard kind == .answer || kind == .thought else { return nil }
         copy.text += append.text
         return copy
-    }
-}
-
-/// 聊天里的一张图（items.Image）：怎么取由 kind 定，image 方法照它取。
-struct ChatImage: Decodable, Sendable, Hashable {
-    let kind: String
-    let key: String?
-    let data: String?
-    let file: String?
-    let ref: String?
-    let url: String?
-    let original: String?
-    /// 会话记录里的图只要缩略图时最长边最多多少像素（同 items.Image.MaxEdge，核心推来的条目里没有）；nil 是原图。
-    var maxEdge: Int?
-
-    init(linked url: String) {
-        kind = "linked"
-        self.url = url
-        key = nil
-        data = nil
-        file = nil
-        ref = nil
-        original = nil
-    }
-
-    /// 同一张图只取一次（同 items.Image.CacheKey）。
-    var cacheKey: String {
-        switch kind {
-        case "inline": "inline:" + (key ?? "")
-        case "linked": "linked:" + (url ?? "")
-        default: "session:" + (file ?? "") + "#" + (ref ?? "") + (maxEdge.map { "@\($0)" } ?? "")
-        }
-    }
-
-    /// 网络上的图：取它会把 IP 交给对方，等用户点一下（或设置里开了自动加载）。
-    var remote: Bool {
-        kind == "linked" && (url?.hasPrefix("https://") == true || url?.hasPrefix("http://") == true)
-    }
-
-    var params: [String: any Sendable] {
-        [
-            "kind": kind, "key": key ?? "", "file": file ?? "", "ref": ref ?? "", "max_edge": maxEdge ?? 0,
-            "url": url ?? ""
-        ]
-    }
-
-    /// 这张会话记录里的图最长边不超过 edge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
-    func thumbnail(maxEdge edge: Int) -> ChatImage {
-        guard kind == "session" else { return self }
-        var small = self
-        small.maxEdge = edge
-        return small
     }
 }
 
@@ -335,11 +289,6 @@ struct CodeChanges: Decodable, Sendable {
     let files: [String]
     let insertions: Int
     let deletions: Int
-}
-
-/// image 的结果。
-struct Picture: Decodable, Sendable {
-    let data: String
 }
 
 /// elicit 的结果：表单不对的各项。

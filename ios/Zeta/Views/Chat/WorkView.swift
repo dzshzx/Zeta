@@ -3,13 +3,14 @@ import SwiftUI
 /// 连续的思考与工具调用折成的一张卡：收起时一行（在跑时转圈、说在做什么和已执行时间），展开是各步。
 struct WorkView: View {
     let steps: [Step]
+    var subagentID: String?
     @State private var expanded = false
 
     var body: some View {
         let running = steps.last(where: \.isRunning)
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(steps) { StepView(step: $0) }
+                ForEach(steps) { StepView(step: $0, subagentID: subagentID) }
             }
             .padding(.top, 6)
         } label: {
@@ -44,6 +45,7 @@ struct WorkView: View {
 
 private struct StepView: View {
     let step: Step
+    var subagentID: String?
 
     /// 起了子代理的那一步：点了进子代理页，不在原地展开（同桌面版）。
     private var isSubagent: Bool { step.subagent == true }
@@ -108,7 +110,7 @@ private struct StepView: View {
                     Text("参数过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            ForEach(step.images ?? [], id: \.cacheKey) { ChatImageView(image: $0) }
+            ForEach(step.images ?? [], id: \.cacheKey) { ChatImageView(image: $0, subagentID: subagentID) }
             if step.diff == nil {
                 ScrollView(.horizontal) {
                     Text(step.result.isEmpty ? String(localized: "（没有输出）") : String(step.result.prefix(4000)))

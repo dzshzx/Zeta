@@ -38,7 +38,7 @@ object Strings {
     /**
      * 「该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。」
      *
-     * 结束确认框的说明：会话正在别处运行。place 是 chatPlace* 那几句说的在哪，或 chatPlaceElsewhere。
+     * 结束确认框的说明：会话正在别处运行（中枢未下发 end_summary 时的缺省文案，如侧栏未打开的外部会话）。
      */
     fun chatEndSummaryAt(place: String): String = catalog.say("chatEndSummaryAt", mapOf("place" to place))
 
@@ -59,142 +59,9 @@ object Strings {
     /**
      * 「别处」
      *
-     * 占着会话的进程在哪说不出时，接在「它正在」「会话正在」后面。
+     * 占着会话的进程在哪说不出时，接在「该对话正在」后面。
      */
     fun chatPlaceElsewhere(): String = catalog.say("chatPlaceElsewhere")
-
-    /**
-     * 「本机终端里」
-     *
-     * 占着会话的进程在哪：本机的终端。接在「它正在」「会话正在」后面。
-     */
-    fun chatPlaceLocalTerminal(): String = catalog.say("chatPlaceLocalTerminal")
-
-    /**
-     * 「本机的{app}里」
-     *
-     * 占着会话的进程在哪：本机的某个应用（Zeta、VS Code 等）。中文和英文字母相接处会自动加空格。
-     */
-    fun chatPlaceLocalApp(app: String): String = catalog.say("chatPlaceLocalApp", mapOf("app" to app))
-
-    /**
-     * 「{device}的{app}里」
-     *
-     * 占着会话的进程在哪：某台设备上的某个应用。中文和英文字母相接处会自动加空格。
-     */
-    fun chatPlaceDeviceApp(device: String, app: String): String = catalog.say("chatPlaceDeviceApp", mapOf("device" to device, "app" to app))
-
-    /**
-     * 「{app}里」
-     *
-     * 占着会话的进程在哪：只知道是哪个应用。中文和英文字母相接处会自动加空格。
-     */
-    fun chatPlaceApp(app: String): String = catalog.say("chatPlaceApp", mapOf("app" to app))
-
-    /**
-     * 「终端」
-     *
-     * 占着会话的应用：终端里的 Claude Code。放进 chatPlace* 的 app。
-     */
-    fun chatAppTerminal(): String = catalog.say("chatAppTerminal")
-
-    /**
-     * 「Zeta 测试版」
-     *
-     * 占着会话的应用：Zeta 测试版。放进 chatPlace* 的 app。
-     */
-    fun chatAppZetaDev(): String = catalog.say("chatAppZetaDev")
-
-    /**
-     * 「Claude 桌面版」
-     *
-     * 占着会话的应用：Claude 桌面应用。放进 chatPlace* 的 app。
-     */
-    fun chatAppClaudeDesktop(): String = catalog.say("chatAppClaudeDesktop")
-
-    /**
-     * 「对话正在{place}运行」
-     *
-     * 「别处运行」卡片的标题。place 是 chatPlace* 那几句或 chatPlaceElsewhere。
-     */
-    fun chatSessionRunningAt(place: String): String = catalog.say("chatSessionRunningAt", mapOf("place" to place))
-
-    /**
-     * 「正在读取对方的状态…」
-     *
-     * 「别处运行」卡片的说明：还没查到那边的样子。
-     */
-    fun chatOccupantChecking(): String = catalog.say("chatOccupantChecking")
-
-    /**
-     * 「当前空闲。接管后对方那边停下，对话在这里继续。」
-     *
-     * 「别处运行」卡片的说明：占着的是另一个 Zeta，闲着。
-     */
-    fun chatOccupantIdleZeta(): String = catalog.say("chatOccupantIdleZeta")
-
-    /**
-     * 「当前空闲。接管后对方进程退出，对话在 Zeta 继续。」
-     *
-     * 「别处运行」卡片的说明：占着的是终端等，闲着。
-     */
-    fun chatOccupantIdleOther(): String = catalog.say("chatOccupantIdleOther")
-
-    /**
-     * 「正在等待确认。接管后该确认将失效，需要让 Zeta 重新执行这一步。」
-     *
-     * 「别处运行」卡片的说明：那边在等确认，不知道等的是什么。
-     */
-    fun chatOccupantWaiting(): String = catalog.say("chatOccupantWaiting")
-
-    /**
-     * 「正在等待确认：{what}。接管后该确认将失效，需要让 Zeta 重新执行这一步。」
-     *
-     * 「别处运行」卡片的说明：那边在等确认。what 是核心给的在等什么（原样）。
-     */
-    fun chatOccupantWaitingFor(what: String): String = catalog.say("chatOccupantWaitingFor", mapOf("what" to what))
-
-    /**
-     * 「无法判断是否空闲。接管会使对方进程退出，进行中的操作将被中断。」
-     *
-     * 「别处运行」卡片的说明：看不出那边闲不闲。
-     */
-    fun chatOccupantUnknown(): String = catalog.say("chatOccupantUnknown")
-
-    /**
-     * 「正在执行 ! 命令，完成后即可接管。」
-     *
-     * 「别处运行」卡片的说明：那边在执行 ! 开头的 shell 命令。
-     */
-    fun chatOccupantShell(): String = catalog.say("chatOccupantShell")
-
-    /**
-     * 「正在回答，本轮结束后可以接管。」
-     *
-     * 「别处运行」卡片的说明：那边正在回答。
-     */
-    fun chatOccupantAnswering(): String = catalog.say("chatOccupantAnswering")
-
-    /**
-     * 「正在接管…」
-     *
-     * 「别处运行」卡片的按钮：正在接管。
-     */
-    fun chatTakingOver(): String = catalog.say("chatTakingOver")
-
-    /**
-     * 「接管对话」
-     *
-     * 「别处运行」卡片的按钮：把会话接到这里。
-     */
-    fun chatTakeOver(): String = catalog.say("chatTakeOver")
-
-    /**
-     * 「等待对方空闲」
-     *
-     * 「别处运行」卡片的按钮（不可点）：那边忙着，等它空闲。
-     */
-    fun chatWaitIdle(): String = catalog.say("chatWaitIdle")
 
     /**
      * 「历史对话」
@@ -17277,48 +17144,6 @@ object Strings {
     fun swarmTabFeed(count: Int): String = catalog.say("swarmTabFeed", mapOf("count" to count))
 
     /**
-     * 「{count} 工作中」
-     *
-     * 协同工作板顶部副摘要里的工作中成员数。
-     */
-    fun swarmSummaryWorking(count: Int): String = catalog.say("swarmSummaryWorking", mapOf("count" to count))
-
-    /**
-     * 「{count} 等待」
-     *
-     * 协同工作板顶部副摘要里的等待成员数。
-     */
-    fun swarmSummaryWaiting(count: Int): String = catalog.say("swarmSummaryWaiting", mapOf("count" to count))
-
-    /**
-     * 「{count} 出错」
-     *
-     * 协同工作板顶部副摘要里有出错告警的成员数（名册里状态词是「出错」的那些）。
-     */
-    fun swarmSummaryErrored(count: Int): String = catalog.say("swarmSummaryErrored", mapOf("count" to count))
-
-    /**
-     * 「{count} 额度用完」
-     *
-     * 协同工作板顶部副摘要里额度用完的成员数（名册里状态词是「额度用完」的那些）。
-     */
-    fun swarmSummaryOutOfQuota(count: Int): String = catalog.say("swarmSummaryOutOfQuota", mapOf("count" to count))
-
-    /**
-     * 「{count} 已终止」
-     *
-     * 协同工作板顶部副摘要里的已终止成员数。
-     */
-    fun swarmSummaryTerminated(count: Int): String = catalog.say("swarmSummaryTerminated", mapOf("count" to count))
-
-    /**
-     * 「最新消息 {time}」
-     *
-     * 协同工作板顶部副摘要里的最新发帖时间。
-     */
-    fun swarmSummaryLastPost(time: String): String = catalog.say("swarmSummaryLastPost", mapOf("time" to time))
-
-    /**
      * 「正在读取协同工作板…」
      *
      * 首次进入协同工作板、等待首份快照时的提示。
@@ -17373,20 +17198,6 @@ object Strings {
      * 协同工作板成员行里尚未读取的帖子数。
      */
     fun swarmMemberUnread(count: Int): String = catalog.say("swarmMemberUnread", mapOf("count" to count))
-
-    /**
-     * 「出错」
-     *
-     * 协同工作板成员行尾和任务进度行尾的状态词：成员身上有出错告警（最后一步执行出错）时，代替「等待」之类的状态。
-     */
-    fun swarmMemberErrored(): String = catalog.say("swarmMemberErrored")
-
-    /**
-     * 「额度用完」
-     *
-     * 协同工作板成员行尾和任务进度行尾的状态词：成员身上有额度告警时，代替「等待」之类的状态。
-     */
-    fun swarmMemberOutOfQuota(): String = catalog.say("swarmMemberOutOfQuota")
 
     /**
      * 「已终止成员 ({count})」

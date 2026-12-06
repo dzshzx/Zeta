@@ -154,6 +154,9 @@ func TestHandover(t *testing.T) {
 	if fg == nil || !fg.Blocked || fg.Occupant == nil || !fg.Occupant.HandsOver || fg.Occupant.App != "terminal" {
 		t.Fatalf("占着时 %+v", fg)
 	}
+	if fg.Handoff == nil || fg.Handoff.Title == "" || fg.Handoff.Summary == "" || fg.Handoff.Button == "" || !fg.Handoff.Enabled || fg.Handoff.EndSummary == "" {
+		t.Fatalf("占着时应下发本地化 Handoff 卡片：%+v", fg.Handoff)
+	}
 	call[map[string]bool](t, c, "handover", nil)
 	until(t, c, changed, func() bool {
 		for _, s := range d.TakeCallStrings("sessions.") {
@@ -204,6 +207,47 @@ func TestImage(t *testing.T) {
 	got = call[Picture](t, c, "image", map[string]string{"kind": "linked", "url": "~/a.png"})
 	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "png2" {
 		t.Fatalf("主机上的图 %q", data)
+	}
+	got = call[Picture](t, c, "image", map[string]string{"kind": "file", "path": "~/a.png"})
+	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "png2" {
+		t.Fatalf("file 种类取图 %q", data)
+	}
+}
+
+// file 取图在主机文件被删除后，经 hub/chat 回退到主对话或对应子代理中最近一次 ReadFrom 同路径的工具图。
+func TestImageFileFallbackReadFrom(t *testing.T) {
+	c, d, l, changed := openChat(t, nil)
+	d.Handle("images.file", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		return nil, fmt.Errorf("文件不存在")
+	})
+	var convName string
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+	mainB64 := base64.StdEncoding.EncodeToString([]byte("main-fallback"))
+	l.Push(`{"type":"conv.items","conv":"` + convName + `","full":true,"items":[` +
+		`{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"Read","status":"ok","images":[{"kind":"inline","data":"` + mainB64 + `","read_from":"/tmp/deleted.png"}]}]}` +
+		`]}`)
+	until(t, c, changed, func() bool { return len(c.hub.Conv(c.hub.ForegroundID()).Conv.Items()) == 1 })
+
+	got := call[Picture](t, c, "image", map[string]string{"kind": "file", "path": "/tmp/deleted.png"})
+	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "main-fallback" {
+		t.Fatalf("主对话删图回退失败：%q", data)
+	}
+
+	// 子代理删图回退。
+	call[OKReply](t, c, "watch", map[string]any{"kind": "subagent", "id": "sub-1", "on": true})
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("sub-1"); return ok })
+	subB64 := base64.StdEncoding.EncodeToString([]byte("sub-fallback"))
+	l.Push(`{"type":"conv.subagent","conv":"` + convName + `","tool_use_id":"sub-1","full":true,"items":[` +
+		`{"kind":"work","id":"sw1","steps":[{"kind":"tool","id":"st1","name":"Read","status":"ok","images":[{"kind":"inline","data":"` + subB64 + `","read_from":"/tmp/sub-deleted.png"}]}]}` +
+		`]}`)
+	until(t, c, changed, func() bool {
+		s, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("sub-1")
+		return ok && len(s.Items) == 1
+	})
+
+	got = call[Picture](t, c, "image", map[string]string{"kind": "file", "path": "/tmp/sub-deleted.png", "subagent_id": "sub-1"})
+	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "sub-fallback" {
+		t.Fatalf("子代理删图回退失败：%q", data)
 	}
 }
 

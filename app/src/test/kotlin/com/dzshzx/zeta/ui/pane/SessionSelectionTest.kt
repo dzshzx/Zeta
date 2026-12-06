@@ -130,7 +130,7 @@ class SessionSelectionTest {
         )
         assertEquals(Strings.chatEndSummaryActive(), text(listOf(b)).second)
         assertEquals(
-            endConfirmSummary(external = true, occupant = null, busy = false),
+            endConfirmSummary(external = true, handoff = null, busy = false),
             text(listOf(elsewhere)).second,
         )
         assertEquals(

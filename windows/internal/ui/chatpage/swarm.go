@@ -21,12 +21,6 @@ const (
 	swarmTabMessages
 )
 
-type swarmTokenCacheEntry struct {
-	text    string
-	seqRefs []int
-	tokens  []swarmToken
-}
-
 // swarmView 是协同工作板看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
 type swarmView struct {
 	tab                 int
@@ -51,10 +45,7 @@ type swarmView struct {
 	cachedFilterRev     int
 	cachedFilterMember  string
 	cachedFilterChannel string
-	cachedFiltered      []coreapi.SwarmMessage
-	tokenBoardID        string
-	tokenBoardEpoch     int
-	tokenCache          map[int]swarmTokenCacheEntry
+	cachedFiltered      []chat.SwarmBoardMessage
 }
 
 func newSwarmView(sc *async.Scope) *swarmView {
@@ -95,19 +86,11 @@ func swarmActiveCount(s *coreapi.SwarmState) int {
 	}
 	n := 0
 	for _, m := range s.Members {
-		if !isSwarmEndedStatus(m.Status) {
+		if !chat.IsSwarmTerminated(m.Status) {
 			n++
 		}
 	}
 	return n
-}
-
-func isSwarmEndedStatus(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "killed", "stopped":
-		return true
-	}
-	return false
 }
 
 func swarmStateTitle(s *coreapi.SwarmState) string {
@@ -175,43 +158,10 @@ func swarmEntrySummary(s *coreapi.SwarmState, lang string) string {
 	if s.RemoteUnsupported {
 		return chat.SwarmRemoteNotice(s.Backend, lang)
 	}
-	working, waiting, ended := countSwarmStatuses(s.Members, func(m coreapi.SwarmMember) string { return m.Status }, s.WorkingCount)
-	parts := swarmStatusCountParts(working, waiting, ended)
-	if len(parts) == 0 && strings.TrimSpace(s.ReadError) != "" {
+	if len(s.Members) == 0 {
 		return chat.SwarmReadNotice(s.ReadError, false, false, lang)
 	}
-	return strings.Join(parts, " · ")
-}
-
-func countSwarmStatuses[T any](members []T, statusOf func(T) string, workingFloor int) (working, waiting, ended int) {
-	for _, m := range members {
-		switch strings.ToLower(strings.TrimSpace(statusOf(m))) {
-		case "working":
-			working++
-		case "killed", "stopped":
-			ended++
-		default:
-			waiting++
-		}
-	}
-	if workingFloor > working {
-		working = workingFloor
-	}
-	return working, waiting, ended
-}
-
-func swarmStatusCountParts(working, waiting, ended int) []string {
-	var parts []string
-	if working > 0 {
-		parts = append(parts, locales.SwarmCountWorking(working))
-	}
-	if waiting > 0 {
-		parts = append(parts, locales.SwarmCountWaiting(waiting))
-	}
-	if ended > 0 {
-		parts = append(parts, locales.SwarmCountEnded(ended))
-	}
-	return parts
+	return chat.SwarmBoardFromState(s).Subtitle(lang)
 }
 
 // swarmPage 是协同工作板看板页：顶栏 + 两页签（「总览与成员」与「消息板」），Esc 返回并停止订阅。
@@ -221,14 +171,15 @@ func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 	if p.src.Conv != nil {
 		board = p.src.Conv.SwarmBoard()
 	}
+	headerBoard := board
+	if !board.Loaded && p.state.Swarm != nil {
+		headerBoard = chat.SwarmBoardFromState(p.state.Swarm)
+	}
 	title := cmp.Or(strings.TrimSpace(board.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
-	meta := swarmHeaderMeta(board, p.state.Swarm)
+	meta := headerBoard.Subtitle(c.Locale())
 	widget.HeaderSubtitle(c, title, meta, func() { a.back(p) }, nil)
 
-	memberCount := len(board.Members)
-	if !board.Loaded && p.state.Swarm != nil {
-		memberCount = len(p.state.Swarm.Members)
-	}
+	memberCount := len(headerBoard.Members)
 	msgCount := max(board.Total, len(board.Messages))
 	swarmTabBar(c, v, memberCount, msgCount)
 
@@ -240,21 +191,6 @@ func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 		return
 	}
 	a.swarmOverviewBody(c, p, v, board)
-}
-
-func swarmHeaderMeta(board chat.SwarmBoard, fallback *coreapi.SwarmState) string {
-	var working, waiting, ended int
-	switch {
-	case board.Loaded:
-		working, waiting, ended = countSwarmStatuses(board.Members, func(m chat.SwarmBoardMember) string { return m.Status }, board.WorkingCount)
-	case fallback != nil:
-		working, waiting, ended = countSwarmStatuses(fallback.Members, func(m coreapi.SwarmMember) string { return m.Status }, fallback.WorkingCount)
-	}
-	parts := swarmStatusCountParts(working, waiting, ended)
-	if t := strings.TrimSpace(board.LastPostTime); t != "" {
-		parts = append(parts, locales.SwarmLastPost(t))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func swarmTabBar(c *ui.Context, v *swarmView, memberCount, msgCount int) {
@@ -331,30 +267,44 @@ func (a *Page) swarmOverviewBody(c *ui.Context, p *chatPane, v *swarmView, board
 	})
 }
 
+func swarmAlertTone(severity string) widget.StatusTone {
+	if severity == chat.SwarmAlertSeverityError {
+		return widget.StatusError
+	}
+	return widget.StatusWarning
+}
+
 func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard) {
 	if len(board.Alerts) == 0 {
 		return
 	}
 	k := widget.Of(c)
+	cardTone := widget.StatusWarning
+	for _, alert := range board.Alerts {
+		if alert.Severity == chat.SwarmAlertSeverityError {
+			cardTone = widget.StatusError
+			break
+		}
+	}
 	card := widget.Surface{
 		Shape: widget.ShapeCard,
-		Fill:  widget.StatusFill(k, widget.StatusWarning),
-		Edge:  widget.StatusEdge(k, widget.StatusWarning),
+		Fill:  widget.StatusFill(k, cardTone),
+		Edge:  widget.StatusEdge(k, cardTone),
 	}.Paint(ui.Column(c)).Margin(4, 16, 12, 16).Clip()
 	card.Children(func() {
 		for i, alert := range board.Alerts {
 			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 16).Background(widget.StatusEdge(k, widget.StatusWarning))
+				ui.Box(c).Height(1).Margin(0, 16).Background(widget.StatusEdge(k, cardTone))
 			}
 			a.swarmAlertRow(c, p, board, alert)
 		}
 	})
 }
 
-func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, alert coreapi.SwarmAlert) {
+func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, alert chat.SwarmBoardAlert) {
 	k := widget.Of(c)
-	text := board.AlertText(alert, c.Locale())
-	convID := swarmAlertConvID(alert, board.Members)
+	text := board.AlertText(alert.SwarmAlert, c.Locale())
+	convID := strings.TrimSpace(alert.ConversationID)
 	key := "alert/" + cmp.Or(alert.ID, alert.Member+"-"+alert.Kind)
 	var row ui.Element
 	if convID != "" {
@@ -370,24 +320,12 @@ func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, 
 		row = ui.Row(c.Key(key))
 	}
 	row.FillWidth().MinHeight(40).Padding(8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, widget.StatusWarning)).Shrink(0)
+		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, swarmAlertTone(alert.Severity))).Shrink(0)
 		ui.Text(c, text).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Grow(1).MinWidth(0)
 		if convID != "" {
 			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
 		}
 	})
-}
-
-func swarmAlertConvID(alert coreapi.SwarmAlert, members []chat.SwarmBoardMember) string {
-	if id := strings.TrimSpace(alert.ConversationID); id != "" {
-		return id
-	}
-	for _, m := range members {
-		if strings.EqualFold(m.Name, alert.Member) {
-			return strings.TrimSpace(m.ConversationID)
-		}
-	}
-	return ""
 }
 
 func swarmPlanHasContent(plan *coreapi.SwarmPlan) bool {
@@ -479,10 +417,9 @@ func swarmPlanTaskLine(c *ui.Context, name, desc string) {
 }
 
 func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
-	active, ended := sortSwarmMembers(board.Members)
-	alerted := swarmAlertedMembers(board.Alerts)
+	active, ended := board.ActiveMembers, board.TerminatedMembers
 	footer := ""
-	if len(board.Members) > 0 {
+	if len(active)+len(ended) > 0 {
 		footer = locales.SwarmMembersFooter()
 	}
 	widget.Group(c, locales.SwarmMembersTitle(), footer, func(l *widget.List) {
@@ -491,7 +428,7 @@ func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board 
 			return
 		}
 		for _, m := range active {
-			a.swarmMemberRow(c, l, p, m, alerted[strings.ToLower(m.Name)])
+			a.swarmMemberRow(c, l, p, m)
 		}
 		if len(ended) == 0 {
 			return
@@ -499,18 +436,10 @@ func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board 
 		swarmEndedToggleRow(c, l, len(ended), &v.endedOpen)
 		if v.endedOpen {
 			for _, m := range ended {
-				a.swarmMemberRow(c, l, p, m, alerted[strings.ToLower(m.Name)])
+				a.swarmMemberRow(c, l, p, m)
 			}
 		}
 	})
-}
-
-func swarmAlertedMembers(alerts []coreapi.SwarmAlert) map[string]bool {
-	m := make(map[string]bool, len(alerts))
-	for _, a := range alerts {
-		m[strings.ToLower(strings.TrimSpace(a.Member))] = true
-	}
-	return m
 }
 
 func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
@@ -532,9 +461,8 @@ func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
 	})
 }
 
-func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat.SwarmBoardMember, hasAlert bool) {
+func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat.SwarmBoardMember) {
 	k := widget.Of(c)
-	ended := isSwarmEndedStatus(m.Status)
 	convID := strings.TrimSpace(m.ConversationID)
 	l.Custom(func() {
 		var row ui.Element
@@ -551,21 +479,21 @@ func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat
 			row = ui.Row(c.Key("member/" + m.Name))
 		}
 		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(widget.RadiusMD).Children(func() {
-			a.swarmMemberLeft(c, p, m, ended, hasAlert)
+			a.swarmMemberLeft(c, p, m)
 			swarmMemberRight(c, m, convID != "")
 		})
 	})
 }
 
-func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMember, ended, hasAlert bool) {
+func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMember) {
 	k := widget.Of(c)
 	nameColor := k.Text
-	if ended {
+	if m.Terminated {
 		nameColor = k.EndedText
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			swarmStatusDot(c, m, hasAlert)
+			swarmStatusDot(c, m)
 			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			if meta := swarmMemberMeta(m, c.Locale(), a.modelDisplayName(p, m.Model)); meta != "" {
 				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
@@ -590,24 +518,24 @@ func swarmMemberRight(c *ui.Context, m chat.SwarmBoardMember, clickable bool) {
 	})
 }
 
-func swarmMemberTone(m chat.SwarmBoardMember, hasAlert bool) (tone widget.StatusTone, hollow bool) {
-	status := strings.ToLower(strings.TrimSpace(m.Status))
-	switch {
-	case m.Failure != nil:
-		return widget.StatusError, false
-	case hasAlert:
-		return widget.StatusWarning, false
-	case status == "working":
-		return widget.StatusRunning, false
-	case status == "killed", status == "stopped":
+func swarmMemberTone(m chat.SwarmBoardMember) (tone widget.StatusTone, hollow bool) {
+	if m.Terminated {
 		return widget.StatusDisabled, false
-	default:
-		return widget.StatusNeutral, true
 	}
+	switch m.AlertSeverity {
+	case chat.SwarmAlertSeverityError:
+		return widget.StatusError, false
+	case chat.SwarmAlertSeverityWarning:
+		return widget.StatusWarning, false
+	}
+	if strings.EqualFold(strings.TrimSpace(m.Status), "working") {
+		return widget.StatusRunning, false
+	}
+	return widget.StatusNeutral, true
 }
 
-func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember, hasAlert bool) {
-	tone, hollow := swarmMemberTone(m, hasAlert)
+func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember) {
+	tone, hollow := swarmMemberTone(m)
 	if hollow {
 		widget.StatusDotHollow(c, tone, widget.StatusDotMD)
 		return
@@ -631,56 +559,6 @@ func swarmMemberMeta(m chat.SwarmBoardMember, lang, modelLabel string) string {
 }
 
 func swarmMemberStatusDisplay(m chat.SwarmBoardMember, lang string, k *widget.Colors) (string, ui.Color) {
-	base := m.StatusText(lang)
-	tone, _ := swarmMemberTone(m, false)
-	if m.Failure != nil {
-		fail := locales.SwarmFailureError()
-		if strings.EqualFold(m.Failure.Kind, "quota") {
-			fail = locales.SwarmFailureQuota()
-		}
-		return locales.SwarmStatusFailure(base, fail), widget.StatusTextColor(k, tone)
-	}
-	return base, widget.StatusTextColor(k, tone)
-}
-
-// sortSwarmMembers 按 工作中 → 等待 → 已终止 排序（同组内协调者在前，其余按名字排），拆为活跃与已终止两组。
-func sortSwarmMembers(members []chat.SwarmBoardMember) (active, ended []chat.SwarmBoardMember) {
-	for _, m := range members {
-		if isSwarmEndedStatus(m.Status) {
-			ended = append(ended, m)
-		} else {
-			active = append(active, m)
-		}
-	}
-	cmpMember := func(a, b chat.SwarmBoardMember) int {
-		if c := cmp.Compare(swarmStatusRank(a.Status), swarmStatusRank(b.Status)); c != 0 {
-			return c
-		}
-		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
-		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
-		if aCoord != bCoord {
-			if aCoord {
-				return -1
-			}
-			return 1
-		}
-		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Name, b.Name)
-	}
-	slices.SortStableFunc(active, cmpMember)
-	slices.SortStableFunc(ended, cmpMember)
-	return active, ended
-}
-
-func swarmStatusRank(status string) int {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "working":
-		return 0
-	case "killed", "stopped":
-		return 2
-	default:
-		return 1
-	}
+	tone, _ := swarmMemberTone(m)
+	return m.DisplayStatusText(lang), widget.StatusTextColor(k, tone)
 }

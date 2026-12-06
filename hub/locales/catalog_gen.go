@@ -2586,3 +2586,461 @@ func UsageTurnOutput(tokens string) string { return In(i18n.Locale()).UsageTurnO
 func (msgs Messages) UsageTurnOutput(tokens string) string {
 	return Catalog.Format(msgs.locale, "usageTurnOutput", map[string]any{"tokens": tokens})
 }
+
+// HandoffTitle says "对话正在别处运行"
+// in the language the app shows.
+//
+// 会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。
+func HandoffTitle() string { return In(i18n.Locale()).HandoffTitle() }
+
+// HandoffTitle says "对话正在别处运行"
+// in the language of msgs.
+//
+// 会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。
+func (msgs Messages) HandoffTitle() string {
+	return Catalog.Format(msgs.locale, "handoffTitle", nil)
+}
+
+// HandoffTitleAt says "对话正在{place}运行"
+// in the language the app shows.
+//
+// 同上，说得出在哪；place 是 handoffPlace… 那几句。
+func HandoffTitleAt(place string) string { return In(i18n.Locale()).HandoffTitleAt(place) }
+
+// HandoffTitleAt says "对话正在{place}运行"
+// in the language of msgs.
+//
+// 同上，说得出在哪；place 是 handoffPlace… 那几句。
+func (msgs Messages) HandoffTitleAt(place string) string {
+	return Catalog.Format(msgs.locale, "handoffTitleAt", map[string]any{"place": place})
+}
+
+// HandoffQuerying says "正在查询运行状态。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：还没查到那边的样子。
+func HandoffQuerying() string { return In(i18n.Locale()).HandoffQuerying() }
+
+// HandoffQuerying says "正在查询运行状态。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：还没查到那边的样子。
+func (msgs Messages) HandoffQuerying() string {
+	return Catalog.Format(msgs.locale, "handoffQuerying", nil)
+}
+
+// HandoffTaking says "正在接管…"
+// in the language the app shows.
+//
+// 别处运行卡片的按钮：正在接。
+func HandoffTaking() string { return In(i18n.Locale()).HandoffTaking() }
+
+// HandoffTaking says "正在接管…"
+// in the language of msgs.
+//
+// 别处运行卡片的按钮：正在接。
+func (msgs Messages) HandoffTaking() string {
+	return Catalog.Format(msgs.locale, "handoffTaking", nil)
+}
+
+// HandoffTakeOver says "接管对话"
+// in the language the app shows.
+//
+// 别处运行卡片的按钮。
+func HandoffTakeOver() string { return In(i18n.Locale()).HandoffTakeOver() }
+
+// HandoffTakeOver says "接管对话"
+// in the language of msgs.
+//
+// 别处运行卡片的按钮。
+func (msgs Messages) HandoffTakeOver() string {
+	return Catalog.Format(msgs.locale, "handoffTakeOver", nil)
+}
+
+// HandoffWaitIdle says "等待对方空闲"
+// in the language the app shows.
+//
+// 别处运行卡片的按钮（不能点）：那边正忙。
+func HandoffWaitIdle() string { return In(i18n.Locale()).HandoffWaitIdle() }
+
+// HandoffWaitIdle says "等待对方空闲"
+// in the language of msgs.
+//
+// 别处运行卡片的按钮（不能点）：那边正忙。
+func (msgs Messages) HandoffWaitIdle() string {
+	return Catalog.Format(msgs.locale, "handoffWaitIdle", nil)
+}
+
+// HandoffAppTerminal says "终端"
+// in the language the app shows.
+//
+// 占着会话的应用：终端，填进 handoffPlace… 的 app。
+func HandoffAppTerminal() string { return In(i18n.Locale()).HandoffAppTerminal() }
+
+// HandoffAppTerminal says "终端"
+// in the language of msgs.
+//
+// 占着会话的应用：终端，填进 handoffPlace… 的 app。
+func (msgs Messages) HandoffAppTerminal() string {
+	return Catalog.Format(msgs.locale, "handoffAppTerminal", nil)
+}
+
+// HandoffAppZetaDev says "Zeta 测试版"
+// in the language the app shows.
+//
+// 占着会话的应用：Zeta 测试版，填进 handoffPlace… 的
+// app。
+func HandoffAppZetaDev() string { return In(i18n.Locale()).HandoffAppZetaDev() }
+
+// HandoffAppZetaDev says "Zeta 测试版"
+// in the language of msgs.
+//
+// 占着会话的应用：Zeta 测试版，填进 handoffPlace… 的
+// app。
+func (msgs Messages) HandoffAppZetaDev() string {
+	return Catalog.Format(msgs.locale, "handoffAppZetaDev", nil)
+}
+
+// HandoffAppClaudeDesktop says "Claude 桌面版"
+// in the language the app shows.
+//
+// 占着会话的应用：Claude 桌面版，填进 handoffPlace… 的
+// app。
+func HandoffAppClaudeDesktop() string { return In(i18n.Locale()).HandoffAppClaudeDesktop() }
+
+// HandoffAppClaudeDesktop says "Claude 桌面版"
+// in the language of msgs.
+//
+// 占着会话的应用：Claude 桌面版，填进 handoffPlace… 的
+// app。
+func (msgs Messages) HandoffAppClaudeDesktop() string {
+	return Catalog.Format(msgs.locale, "handoffAppClaudeDesktop", nil)
+}
+
+// HandoffPlaceLocalTerminal says "本机终端中"
+// in the language the app shows.
+//
+// 会话在哪运行：本机的终端里。接在「对话正在」后面。
+func HandoffPlaceLocalTerminal() string { return In(i18n.Locale()).HandoffPlaceLocalTerminal() }
+
+// HandoffPlaceLocalTerminal says "本机终端中"
+// in the language of msgs.
+//
+// 会话在哪运行：本机的终端里。接在「对话正在」后面。
+func (msgs Messages) HandoffPlaceLocalTerminal() string {
+	return Catalog.Format(msgs.locale, "handoffPlaceLocalTerminal", nil)
+}
+
+// HandoffPlaceLocal says "本机的{app}中"
+// in the language the app shows.
+//
+// 会话在哪运行：本机的某个应用里。接在「对话正在」后面。
+func HandoffPlaceLocal(app string) string { return In(i18n.Locale()).HandoffPlaceLocal(app) }
+
+// HandoffPlaceLocal says "本机的{app}中"
+// in the language of msgs.
+//
+// 会话在哪运行：本机的某个应用里。接在「对话正在」后面。
+func (msgs Messages) HandoffPlaceLocal(app string) string {
+	return Catalog.Format(msgs.locale, "handoffPlaceLocal", map[string]any{"app": app})
+}
+
+// HandoffPlaceDevice says "{device}的{app}中"
+// in the language the app shows.
+//
+// 会话在哪运行：某台设备的某个应用里（中文空格由程序在中西文相接处补）。
+func HandoffPlaceDevice(device string, app string) string {
+	return In(i18n.Locale()).HandoffPlaceDevice(device, app)
+}
+
+// HandoffPlaceDevice says "{device}的{app}中"
+// in the language of msgs.
+//
+// 会话在哪运行：某台设备的某个应用里（中文空格由程序在中西文相接处补）。
+func (msgs Messages) HandoffPlaceDevice(device string, app string) string {
+	return Catalog.Format(msgs.locale, "handoffPlaceDevice", map[string]any{"device": device, "app": app})
+}
+
+// HandoffPlaceApp says "{app}中"
+// in the language the app shows.
+//
+// 会话在哪运行：只知道应用。
+func HandoffPlaceApp(app string) string { return In(i18n.Locale()).HandoffPlaceApp(app) }
+
+// HandoffPlaceApp says "{app}中"
+// in the language of msgs.
+//
+// 会话在哪运行：只知道应用。
+func (msgs Messages) HandoffPlaceApp(app string) string {
+	return Catalog.Format(msgs.locale, "handoffPlaceApp", map[string]any{"app": app})
+}
+
+// HandoffPlaceElsewhere says "别处"
+// in the language the app shows.
+//
+// 结束确认框里不知道对话在哪运行时代替地点的词。
+func HandoffPlaceElsewhere() string { return In(i18n.Locale()).HandoffPlaceElsewhere() }
+
+// HandoffPlaceElsewhere says "别处"
+// in the language of msgs.
+//
+// 结束确认框里不知道对话在哪运行时代替地点的词。
+func (msgs Messages) HandoffPlaceElsewhere() string {
+	return Catalog.Format(msgs.locale, "handoffPlaceElsewhere", nil)
+}
+
+// HandoffIdle says "当前空闲。{effect}"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：那边闲着；effect 是 handoffEffect…
+// 那句。
+func HandoffIdle(effect string) string { return In(i18n.Locale()).HandoffIdle(effect) }
+
+// HandoffIdle says "当前空闲。{effect}"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：那边闲着；effect 是 handoffEffect…
+// 那句。
+func (msgs Messages) HandoffIdle(effect string) string {
+	return Catalog.Format(msgs.locale, "handoffIdle", map[string]any{"effect": effect})
+}
+
+// HandoffWaiting says "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：那边在等确认。
+func HandoffWaiting() string { return In(i18n.Locale()).HandoffWaiting() }
+
+// HandoffWaiting says "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：那边在等确认。
+func (msgs Messages) HandoffWaiting() string {
+	return Catalog.Format(msgs.locale, "handoffWaiting", nil)
+}
+
+// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：那边在等确认，what
+// 是等确认的工具。
+func HandoffWaitingFor(what string) string { return In(i18n.Locale()).HandoffWaitingFor(what) }
+
+// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：那边在等确认，what
+// 是等确认的工具。
+func (msgs Messages) HandoffWaitingFor(what string) string {
+	return Catalog.Format(msgs.locale, "handoffWaitingFor", map[string]any{"what": what})
+}
+
+// HandoffUnknown says "无法判断是否空闲。接管会导致对方退出，进行中的操作将被中断。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：看不出那边的状态。
+func HandoffUnknown() string { return In(i18n.Locale()).HandoffUnknown() }
+
+// HandoffUnknown says "无法判断是否空闲。接管会导致对方退出，进行中的操作将被中断。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：看不出那边的状态。
+func (msgs Messages) HandoffUnknown() string {
+	return Catalog.Format(msgs.locale, "handoffUnknown", nil)
+}
+
+// HandoffShell says "正在执行 ! 命令，执行完后可以接管。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：那边在跑 ! 命令。
+func HandoffShell() string { return In(i18n.Locale()).HandoffShell() }
+
+// HandoffShell says "正在执行 ! 命令，执行完后可以接管。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：那边在跑 ! 命令。
+func (msgs Messages) HandoffShell() string {
+	return Catalog.Format(msgs.locale, "handoffShell", nil)
+}
+
+// HandoffBusy says "正在回答，本轮结束后可以接管。"
+// in the language the app shows.
+//
+// 别处运行卡片的说明：那边正在回答。
+func HandoffBusy() string { return In(i18n.Locale()).HandoffBusy() }
+
+// HandoffBusy says "正在回答，本轮结束后可以接管。"
+// in the language of msgs.
+//
+// 别处运行卡片的说明：那边正在回答。
+func (msgs Messages) HandoffBusy() string {
+	return Catalog.Format(msgs.locale, "handoffBusy", nil)
+}
+
+// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
+// in the language the app shows.
+//
+// 接管的后果：占着的是 Zeta。
+func HandoffEffectZeta() string { return In(i18n.Locale()).HandoffEffectZeta() }
+
+// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
+// in the language of msgs.
+//
+// 接管的后果：占着的是 Zeta。
+func (msgs Messages) HandoffEffectZeta() string {
+	return Catalog.Format(msgs.locale, "handoffEffectZeta", nil)
+}
+
+// HandoffEffectOther says "接管后对方将退出，对话转至 Zeta 继续。"
+// in the language the app shows.
+//
+// 接管的后果：占着的是终端等。
+func HandoffEffectOther() string { return In(i18n.Locale()).HandoffEffectOther() }
+
+// HandoffEffectOther says "接管后对方将退出，对话转至 Zeta 继续。"
+// in the language of msgs.
+//
+// 接管的后果：占着的是终端等。
+func (msgs Messages) HandoffEffectOther() string {
+	return Catalog.Format(msgs.locale, "handoffEffectOther", nil)
+}
+
+// HandoffEndExternal says "该对话正在{place}…"
+// in the language the app shows.
+//
+// 结束在别处运行的对话前确认框的完整说明。
+func HandoffEndExternal(place string) string { return In(i18n.Locale()).HandoffEndExternal(place) }
+
+// HandoffEndExternal says "该对话正在{place}…"
+// in the language of msgs.
+//
+// 结束在别处运行的对话前确认框的完整说明。
+func (msgs Messages) HandoffEndExternal(place string) string {
+	return Catalog.Format(msgs.locale, "handoffEndExternal", map[string]any{"place": place})
+}
+
+// SwarmLoading says "正在读取…"
+// in the language the app shows.
+//
+// 协同工作板首次快照尚未到达时的副摘要占位文案。
+func SwarmLoading() string { return In(i18n.Locale()).SwarmLoading() }
+
+// SwarmLoading says "正在读取…"
+// in the language of msgs.
+//
+// 协同工作板首次快照尚未到达时的副摘要占位文案。
+func (msgs Messages) SwarmLoading() string {
+	return Catalog.Format(msgs.locale, "swarmLoading", nil)
+}
+
+// SwarmMemberErrored says "出错"
+// in the language the app shows.
+//
+// 协同工作板成员存在错误告警时的展示状态词。
+func SwarmMemberErrored() string { return In(i18n.Locale()).SwarmMemberErrored() }
+
+// SwarmMemberErrored says "出错"
+// in the language of msgs.
+//
+// 协同工作板成员存在错误告警时的展示状态词。
+func (msgs Messages) SwarmMemberErrored() string {
+	return Catalog.Format(msgs.locale, "swarmMemberErrored", nil)
+}
+
+// SwarmMemberOutOfQuota says "额度用完"
+// in the language the app shows.
+//
+// 协同工作板成员存在额度告警时的展示状态词。
+func SwarmMemberOutOfQuota() string { return In(i18n.Locale()).SwarmMemberOutOfQuota() }
+
+// SwarmMemberOutOfQuota says "额度用完"
+// in the language of msgs.
+//
+// 协同工作板成员存在额度告警时的展示状态词。
+func (msgs Messages) SwarmMemberOutOfQuota() string {
+	return Catalog.Format(msgs.locale, "swarmMemberOutOfQuota", nil)
+}
+
+// SwarmSummaryWorking says "{count} 工作中"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：正在工作的成员数。
+func SwarmSummaryWorking(count int) string { return In(i18n.Locale()).SwarmSummaryWorking(count) }
+
+// SwarmSummaryWorking says "{count} 工作中"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：正在工作的成员数。
+func (msgs Messages) SwarmSummaryWorking(count int) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryWorking", map[string]any{"count": count})
+}
+
+// SwarmSummaryWaiting says "{count} 等待"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：等待中的成员数。
+func SwarmSummaryWaiting(count int) string { return In(i18n.Locale()).SwarmSummaryWaiting(count) }
+
+// SwarmSummaryWaiting says "{count} 等待"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：等待中的成员数。
+func (msgs Messages) SwarmSummaryWaiting(count int) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryWaiting", map[string]any{"count": count})
+}
+
+// SwarmSummaryErrored says "{count} 出错"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：出错的成员数。
+func SwarmSummaryErrored(count int) string { return In(i18n.Locale()).SwarmSummaryErrored(count) }
+
+// SwarmSummaryErrored says "{count} 出错"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：出错的成员数。
+func (msgs Messages) SwarmSummaryErrored(count int) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryErrored", map[string]any{"count": count})
+}
+
+// SwarmSummaryOutOfQuota says "{count} 额度用完"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：额度耗尽的成员数。
+func SwarmSummaryOutOfQuota(count int) string { return In(i18n.Locale()).SwarmSummaryOutOfQuota(count) }
+
+// SwarmSummaryOutOfQuota says "{count} 额度用完"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：额度耗尽的成员数。
+func (msgs Messages) SwarmSummaryOutOfQuota(count int) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryOutOfQuota", map[string]any{"count": count})
+}
+
+// SwarmSummaryTerminated says "{count} 已终止"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：已终止的成员数。
+func SwarmSummaryTerminated(count int) string { return In(i18n.Locale()).SwarmSummaryTerminated(count) }
+
+// SwarmSummaryTerminated says "{count} 已终止"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：已终止的成员数。
+func (msgs Messages) SwarmSummaryTerminated(count int) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryTerminated", map[string]any{"count": count})
+}
+
+// SwarmSummaryLastPost says "最新消息 {time}"
+// in the language the app shows.
+//
+// 协同工作板顶栏副摘要：最近一条消息的时间。
+func SwarmSummaryLastPost(time_ string) string { return In(i18n.Locale()).SwarmSummaryLastPost(time_) }
+
+// SwarmSummaryLastPost says "最新消息 {time}"
+// in the language of msgs.
+//
+// 协同工作板顶栏副摘要：最近一条消息的时间。
+func (msgs Messages) SwarmSummaryLastPost(time_ string) string {
+	return Catalog.Format(msgs.locale, "swarmSummaryLastPost", map[string]any{"time": time_})
+}

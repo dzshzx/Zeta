@@ -30,6 +30,18 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                 put("id", item.id)
                 put("text", item.text)
                 put("streaming", item.streaming)
+                item.answerImages?.let { ai ->
+                    put(
+                        "answer_images",
+                        buildJsonObject {
+                            put("text", ai.text)
+                            put(
+                                "groups",
+                                JsonArray(ai.groups.map { g -> JsonArray(g.map(::imageRefJson)) }),
+                            )
+                        },
+                    )
+                }
             }
         is ThoughtItem ->
             buildJsonObject {
@@ -129,6 +141,7 @@ private fun imageRefBody(image: ImageRef): JsonObject =
             buildJsonObject {
                 put("kind", "file")
                 put("path", image.path)
+                if (image.version.isNotEmpty()) put("version", image.version)
             }
         is RemoteImage ->
             buildJsonObject {

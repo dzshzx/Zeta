@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -28,6 +29,7 @@ type SubagentRequest struct {
 	ToolUse  string   // 发起它的 Agent 调用（或 swarm 成员会话号）
 	AgentID  string   // 已知的子代理 id，未知时为空
 	Sessions []string // 要查找的会话号
+	Cwd      string   // 对话的工作目录（用于解析回答内相对路径图片）
 }
 
 // SubagentMeta 是记录旁 meta.json 里查看页要的几项（推送里的 meta）。
@@ -55,16 +57,17 @@ type SubagentEvent struct {
 
 // SubagentResult 是 Deps.Store.Subagent 一次增量读的结果。
 type SubagentResult struct {
-	Missing bool
-	File    string
-	Meta    SubagentMeta
-	Offset  int64
-	Line    int64
-	More    bool
-	Skipped int
-	Reset   bool
-	IdleMs  int64
-	Events  []SubagentEvent
+	Missing      bool
+	File         string
+	Meta         SubagentMeta
+	Offset       int64
+	Line         int64
+	More         bool
+	Skipped      int
+	Reset        bool
+	IdleMs       int64
+	Events       []SubagentEvent
+	FileVersions map[string]string
 }
 
 // subagentTranscript 是一个子代理归约前的内容和读记录的进度。
@@ -85,6 +88,10 @@ type subagentTranscript struct {
 	fileEvents []SubagentEvent
 	liveEvents []SubagentEvent
 
+	// fileVersions 是读子代理记录时在 I/O 边界采集的回答内本地图片版本表；fileVersionsKnown 为真表示最近一次读盘已采集过。
+	fileVersions      map[string]string
+	fileVersionsKnown bool
+
 	// 文件里已经有的 assistant 消息、工具调用、工具结果：输出流里同样的据此丢掉
 	fileMessages map[string]bool
 	fileToolUses map[string]bool
@@ -104,6 +111,14 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 	}
 	t.missing = false
 	t.applyHead(res)
+	if res.FileVersions != nil {
+		t.fileVersionsKnown = true
+		if t.fileVersions == nil {
+			t.fileVersions = maps.Clone(res.FileVersions)
+		} else {
+			maps.Copy(t.fileVersions, res.FileVersions)
+		}
+	}
 	t.appendFileEvents(res.Events)
 	// 文件追上了的输出流事件不再要
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
@@ -126,6 +141,8 @@ func (t *subagentTranscript) applyHead(res SubagentResult) {
 func (t *subagentTranscript) reset() {
 	t.fileEvents = nil
 	t.fileMessages, t.fileToolUses, t.fileResults = nil, nil, nil
+	t.fileVersions = nil
+	t.fileVersionsKnown = false
 	t.prompt = ""
 	t.skipped = 0
 	t.model, t.effort = "", ""

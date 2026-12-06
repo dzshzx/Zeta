@@ -15,16 +15,25 @@ final class ImageStore {
 
     private(set) var entries: [String: Entry] = [:]
 
-    func entry(_ image: ChatImage) -> Entry? { entries[image.cacheKey] }
-
-    /// 一张图的原始数据（base64）：实时收到的带着数据就地用，别的经核心桥的 image 取。
-    static func base64(_ image: ChatImage, model: AppModel) async throws -> String {
-        if let data = image.data { return data }
-        return try await model.request("image", image.params, as: Picture.self).data
+    private func storeKey(_ image: ChatImage, subagentID: String?) -> String {
+        guard let subagentID = subagentID.nonEmpty, image.kind == "file" || image.kind == "linked" else {
+            return image.cacheKey
+        }
+        return "subagent:\(subagentID)|\(image.cacheKey)"
     }
 
-    func load(_ image: ChatImage, model: AppModel) {
-        let key = image.cacheKey
+    func entry(_ image: ChatImage, subagentID: String? = nil) -> Entry? {
+        entries[storeKey(image, subagentID: subagentID)]
+    }
+
+    /// 一张图的原始数据（base64）：实时收到的带着数据就地用，别的经核心桥的 image 取。
+    static func base64(_ image: ChatImage, model: AppModel, subagentID: String? = nil) async throws -> String {
+        if let data = image.data { return data }
+        return try await model.request("image", image.params(subagentID: subagentID), as: Picture.self).data
+    }
+
+    func load(_ image: ChatImage, model: AppModel, subagentID: String? = nil) {
+        let key = storeKey(image, subagentID: subagentID)
         switch entries[key] {
         case .loading, .loaded: return
         default: break
@@ -36,7 +45,7 @@ final class ImageStore {
         entries[key] = .loading
         Task {
             do {
-                let got = try await Self.base64(image, model: model)
+                let got = try await Self.base64(image, model: model, subagentID: subagentID)
                 guard let data = Data(base64Encoded: got), let picture = UIImage(data: data) else {
                     entries[key] = .failed(String(localized: "不是图片"))
                     return
@@ -56,6 +65,7 @@ struct ChatImageView: View {
     let image: ChatImage
     var maxHeight: CGFloat = 240
     var full: ChatImage?
+    var subagentID: String?
     @State private var viewing = false
 
     private var store: ImageStore { ImageStore.shared }
@@ -63,7 +73,7 @@ struct ChatImageView: View {
 
     var body: some View {
         Group {
-            switch store.entry(image) {
+            switch store.entry(image, subagentID: subagentID) {
             case .loaded(let picture):
                 Button { viewing = true } label: {
                     Image(uiImage: picture)
@@ -74,7 +84,11 @@ struct ChatImageView: View {
                 }
                 .buttonStyle(.plain)
                 .fullScreenCover(isPresented: $viewing) {
-                    if let full { FullImageViewer(image: full) } else { ImageViewer(image: picture) }
+                    if let full {
+                        FullImageViewer(image: full, subagentID: subagentID)
+                    } else {
+                        ImageViewer(image: picture)
+                    }
                 }
             case .loading:
                 placeholder { ProgressView() }
@@ -88,18 +102,22 @@ struct ChatImageView: View {
                     if autoLoad {
                         ProgressView()
                     } else {
-                        Button("点按加载网络图片", systemImage: "photo") { store.load(image, model: model) }
-                            .font(.footnote)
+                        Button("点按加载网络图片", systemImage: "photo") {
+                            store.load(image, model: model, subagentID: subagentID)
+                        }
+                        .font(.footnote)
                     }
                 }
-                .task { if autoLoad { store.load(image, model: model) } }
+                .task(id: "\(image.cacheKey)|\(subagentID ?? "")") {
+                    if autoLoad { store.load(image, model: model, subagentID: subagentID) }
+                }
             }
         }
     }
 
     private func retry() {
-        store.forget(image)
-        store.load(image, model: model)
+        store.forget(image, subagentID: subagentID)
+        store.load(image, model: model, subagentID: subagentID)
     }
 
     private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {
@@ -110,7 +128,9 @@ struct ChatImageView: View {
 }
 
 extension ImageStore {
-    func forget(_ image: ChatImage) { entries[image.cacheKey] = nil }
+    func forget(_ image: ChatImage, subagentID: String? = nil) {
+        entries[storeKey(image, subagentID: subagentID)] = nil
+    }
 }
 
 /// 看大图前先取原图（聊天里画的是缩略图时）：取到之前转圈，取不到时说原因。
@@ -118,9 +138,10 @@ private struct FullImageViewer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let image: ChatImage
+    var subagentID: String?
 
     var body: some View {
-        switch ImageStore.shared.entry(image) {
+        switch ImageStore.shared.entry(image, subagentID: subagentID) {
         case .loaded(let picture):
             ImageViewer(image: picture)
         case .failed(let why):
@@ -129,7 +150,9 @@ private struct FullImageViewer: View {
                 Button("关闭", systemImage: "xmark") { dismiss() }
             }
         case .loading, nil:
-            ProgressView().task { ImageStore.shared.load(image, model: model) }
+            ProgressView().task(id: "\(image.cacheKey)|\(subagentID ?? "")") {
+                ImageStore.shared.load(image, model: model, subagentID: subagentID)
+            }
         }
     }
 }

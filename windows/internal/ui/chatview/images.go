@@ -113,9 +113,15 @@ func ImageBytes(im items.Image, load func(file, ref string, maxEdge int) ([]byte
 	return nil, fmt.Errorf("不认识的图片种类 %q", im.Kind)
 }
 
-// imageBytes 是这个列表里一张图的原始数据：回答里写的图（linked）经 LoadMarkdownImage 取，别的同 ImageBytes。阻塞。
+// imageBytes 是这个列表里一张图的原始数据：回答里写的图（file、remote、linked）经 LoadMarkdownImage 取，别的同 ImageBytes。阻塞。
 func (ch *Chat) imageBytes(im items.Image) ([]byte, error) {
-	if im.Kind == items.Linked {
+	switch im.Kind {
+	case items.File:
+		if ch.LoadMarkdownImage == nil {
+			return nil, errNoLoader
+		}
+		return ch.LoadMarkdownImage(im.Path)
+	case items.Remote, items.Linked:
 		if ch.LoadMarkdownImage == nil {
 			return nil, errNoLoader
 		}
@@ -124,41 +130,9 @@ func (ch *Chat) imageBytes(im items.Image) ([]byte, error) {
 	return ImageBytes(im, ch.LoadImage, ch.LoadInlineImage)
 }
 
-// fetcher 返回取图 im 原始数据的函数（阻塞，在后台调）：读不到时改取 readImage 的那张。条目只在界面线程上读，
-// 所以那张先在这里找好。
+// fetcher 返回取图 im 原始数据的函数（阻塞，在后台调）；主机文件读不到时的 ReadFrom 回退已由中枢 MarkdownImageLoader 处理。
 func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
-	read, ok := ch.readImage(im)
-	return func() ([]byte, error) {
-		data, err := ch.imageBytes(im)
-		if err != nil && ok {
-			return ch.imageBytes(read)
-		}
-		return data, err
-	}
-}
-
-// readImage 是回答里写的主机上的图片文件 im 读不到（被删了、挪走了）时用来代替的图：工具读这个文件时结果里的那张（核心给读图片的工具读到的图
-// 标上读的文件，items.Image 的 ReadFrom），读过几次取最后一次；不是主机上的文件、没读过、结果里没图时 ok 为 false。同手机版 ChatImage.kt 的 readImage。
-// 工具记的是绝对路径，~ 开头的先按 Home 展开再比（手机版在拆回答时就展开了）。
-func (ch *Chat) readImage(im items.Image) (items.Image, bool) {
-	if im.Kind != items.Linked || im.Remote() {
-		return items.Image{}, false
-	}
-	path := im.URL
-	if rest, ok := strings.CutPrefix(path, "~/"); ok && ch.Home != "" {
-		path = strings.TrimRight(ch.Home, "/") + "/" + rest
-	}
-	for i := len(ch.items) - 1; i >= 0; i-- {
-		steps := ch.items[i].Steps
-		for j := len(steps) - 1; j >= 0; j-- {
-			for _, read := range steps[j].Images {
-				if read.ReadFrom == path {
-					return read, true
-				}
-			}
-		}
-	}
-	return items.Image{}, false
+	return func() ([]byte, error) { return ch.imageBytes(im) }
 }
 
 // keepLoaded 把看大图正显示着、刚取到的图写成交出去用的本地文件（ImageFiles.Temp），用的是载入时取到的这份数据：

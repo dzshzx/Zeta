@@ -189,6 +189,37 @@ func TestImageCacheKey(t *testing.T) {
 	if c.CacheKey() == d.CacheKey() || c.CacheKey() == a.CacheKey() || c.Remote() || !d.Remote() || b.Remote() {
 		t.Errorf("回答里写的图：%q %q，网络图 %v %v", c.CacheKey(), d.CacheKey(), c.Remote(), d.Remote())
 	}
+	f1 := Image{Kind: File, Path: "/a.png", Version: "1-2"}
+	f2 := Image{Kind: File, Path: "/a.png", Version: "3-4"}
+	f0 := Image{Kind: File, Path: "/a.png"}
+	if f1.CacheKey() == f2.CacheKey() || f1.CacheKey() == f0.CacheKey() || f1.Remote() || f1.FilePath() != "/a.png" {
+		t.Errorf("文件图缓存键不对：f1=%q f2=%q f0=%q path=%q", f1.CacheKey(), f2.CacheKey(), f0.CacheKey(), f1.FilePath())
+	}
+	r := Image{Kind: Remote, URL: "https://example.com/x.png"}
+	if !r.Remote() || r.CacheKey() != "remote:https://example.com/x.png" {
+		t.Errorf("网络图：%q remote=%v", r.CacheKey(), r.Remote())
+	}
+}
+
+func TestDecodeAnswerImages(t *testing.T) {
+	list, err := Decode([]byte(`[{
+		"kind":"answer","id":"a1","text":"看图\n\n![x](/tmp/a.png)",
+		"answer_images":{
+			"text":"看图",
+			"groups":[[{"kind":"file","path":"/tmp/a.png","version":"k1-9"}]]
+		}
+	}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := list[0]
+	if it.DisplayText() != "看图" || it.AnswerImages == nil || len(it.AnswerImages.Groups) != 1 || len(it.AnswerImages.Flat()) != 1 {
+		t.Fatalf("AnswerImages 解码不对：%+v", it)
+	}
+	img := it.AnswerImages.Flat()[0]
+	if img.Kind != File || img.Path != "/tmp/a.png" || img.Version != "k1-9" {
+		t.Fatalf("图片条目不对：%+v", img)
+	}
 }
 
 // 用户条目上核心算好的这一轮能做什么照原样解出来。

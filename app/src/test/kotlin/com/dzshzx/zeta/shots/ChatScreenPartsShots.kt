@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -669,7 +670,18 @@ class ChatScreenPartsShots : ShotTest() {
     }
 
     /** 会话正在别处运行：输入栏换成说明卡，还没查到那边闲不闲。 */
-    @Test fun external() = external("chat-external", null)
+    @Test
+    fun external() =
+        external(
+            "chat-external",
+            null,
+            HandoffCard(
+                title = "对话正在别处运行",
+                summary = "正在读取对方的状态…",
+                button = "接管对话",
+                enabled = false,
+            ),
+        )
 
     /** 另一台设备上的 Zeta 测试版闲着：能接过来。 */
     @Test
@@ -677,6 +689,13 @@ class ChatScreenPartsShots : ShotTest() {
         external(
             "chat-external-idle",
             Occupant(Occupant.IDLE, app = Occupant.ZETA_DEV, device = "Xiaomi 17"),
+            HandoffCard(
+                title = "对话正在 Xiaomi 17 的 Zeta 测试版中运行",
+                summary = "当前空闲。接管后对方那边停下，对话在这里继续。",
+                button = "接管对话",
+                enabled = true,
+                place = "Xiaomi 17 的 Zeta 测试版中",
+            ),
         )
 
     /** 别的电脑经 SSH 开的终端里正在回答：等这一轮结束。 */
@@ -685,6 +704,13 @@ class ChatScreenPartsShots : ShotTest() {
         external(
             "chat-external-busy",
             Occupant("busy", handsOver = false, app = Occupant.TERMINAL, device = "work-pc"),
+            HandoffCard(
+                title = "对话正在 work-pc 的终端中运行",
+                summary = "正在回答，本轮结束后可以接管。",
+                button = "等待对方空闲",
+                enabled = false,
+                place = "work-pc 的终端中",
+            ),
         )
 
     /** 本机终端里在等确认：能接过来，那个确认作废。 */
@@ -693,11 +719,18 @@ class ChatScreenPartsShots : ShotTest() {
         external(
             "chat-external-waiting",
             Occupant(Occupant.WAITING, "Bash: rm -rf build", app = Occupant.TERMINAL, local = true),
+            HandoffCard(
+                title = "对话正在本机终端中运行",
+                summary = "正在等待确认：Bash: rm -rf build。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
+                button = "接管对话",
+                enabled = true,
+                place = "本机终端中",
+            ),
         )
 
-    private fun external(name: String, occupant: Occupant?) {
+    private fun external(name: String, occupant: Occupant?, handoff: HandoffCard) {
         val hub = chatHub()
-        hub.current.core { it.copy(blocked = true, occupant = occupant) }
+        hub.current.core { it.copy(blocked = true, occupant = occupant, handoff = handoff) }
         shoot(name) { Chat(hub) }
     }
 

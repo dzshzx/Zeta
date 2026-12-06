@@ -58,16 +58,32 @@ func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.Sub
 		events = []conv.SubagentEvent{}
 	}
 	return conv.SubagentResult{
-		File:    found.Path,
-		Meta:    found.Meta,
-		Offset:  read.NextOffset,
-		Line:    next,
-		More:    read.Full,
-		Skipped: skipped,
-		Reset:   reset,
-		IdleMs:  IdleMillis(found.Path),
-		Events:  events,
+		File:         found.Path,
+		Meta:         found.Meta,
+		Offset:       read.NextOffset,
+		Line:         next,
+		More:         read.Full,
+		Skipped:      skipped,
+		Reset:        reset,
+		IdleMs:       IdleMillis(found.Path),
+		Events:       events,
+		FileVersions: collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromSubagent(events)),
 	}, nil
+}
+
+func assistantTextsFromSubagent(events []conv.SubagentEvent) []string {
+	var texts []string
+	for _, ev := range events {
+		if ev.Type != "assistant" {
+			continue
+		}
+		for _, b := range ev.Message.Content.Blocks {
+			if b.Type == "text" && strings.Contains(b.Text, "![") {
+				texts = append(texts, b.Text)
+			}
+		}
+	}
+	return texts
 }
 
 // IdleMillis 是记录和 meta 多久都没动了（毫秒）。

@@ -321,39 +321,61 @@ class HubChatDecoderTest {
     fun swarmPageAndEarlierReplyDecode() {
         val pageJson =
             ZetaHubProtocol.parseObject(
-                """{"watched":true,"loaded":true,"rev":3,"id":"sw-1","title":"Sample Swarm","backend":"local",""" +
+                """{"watched":true,"loaded":true,"rev":3,"id":"sw-1","title":"Sample Swarm",""" +
+                    """"subtitle":"1 工作中 · 1 出错 · 1 已终止 · 最新消息 21:53","backend":"local",""" +
                     """"head":12,"boardEpoch":2,"workingCount":1,"alertCount":1,"omitted":8,"total":12,""" +
                     """"readError":"io err","readNotice":"读取最新落盘失败","stale":true,"lastPostTime":"21:53:00",""" +
                     """"memberFilter":"alpha",""" +
                     """"plan":{"goal":{"title":"Run test","line":"Dispatch commands"},"tasks":{"alpha":"Run echo"},""" +
                     """"threads":[{"id":"t1","title":"Minimal","goal":"Check echo","tasks":["alpha"]}]},""" +
-                    """"channels":[{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
-                    """"alerts":[{"id":"a1","kind":"error","member":"beta","conversationId":"c-b","detail":"exit 1","since":100,"text":"beta 出错"}],""" +
-                    """"members":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中",""" +
-                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true}],""" +
-                    """"messages":[{"seq":12,"agent":"coordinator","text":"@alpha see #1","time":"21:53:00","kind":"brief","channel":"main",""" +
-                    """"mentions":["alpha"],"all":false,"channelMentions":[],"viaChannel":[],"seqRefs":[1]}]}""",
+                    """"channels":[{"name":"main"},{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
+                    """"visibleChannels":[{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
+                    """"alerts":[{"id":"a1","kind":"error","member":"beta","conversationId":"c-b","detail":"exit 1","since":100,"text":"beta 出错","severity":"error"}],""" +
+                    """"members":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中","displayStatusText":"工作中",""" +
+                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true,"terminated":false,"alertSeverity":""},""" +
+                    """{"name":"scout","role":"worker","roleText":"执行成员","model":"Gemini","status":"killed","statusText":"已终止","displayStatusText":"已终止",""" +
+                    """"conversationId":"c-s","terminated":true,"alertSeverity":""}],""" +
+                    """"activeMembers":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中","displayStatusText":"工作中",""" +
+                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true,"terminated":false,"alertSeverity":""}],""" +
+                    """"terminatedMembers":[{"name":"scout","role":"worker","roleText":"执行成员","model":"Gemini","status":"killed","statusText":"已终止","displayStatusText":"已终止",""" +
+                    """"conversationId":"c-s","terminated":true,"alertSeverity":""}],""" +
+                    """"messages":[{"seq":12,"agent":"coordinator","text":"@alpha see #1","time":"21:53:00","shortTime":"21:53","kind":"brief","channel":"main",""" +
+                    """"mentions":["alpha"],"all":false,"channelMentions":[],"viaChannel":[],"seqRefs":[1],""" +
+                    """"tokens":[{"kind":"mention","text":"@alpha"},{"kind":"plain","text":" see "},{"kind":"seq_ref","text":"#1","seq":1}]}]}""",
             )
         val page = HubChatDecoder.decodeSwarmPage(pageJson)
         assertTrue(page.watched)
         assertTrue(page.loaded)
         assertEquals(3, page.rev)
         assertEquals("Sample Swarm", page.title)
+        assertEquals("1 工作中 · 1 出错 · 1 已终止 · 最新消息 21:53", page.subtitle)
         assertEquals(8, page.omitted)
         assertEquals(12, page.total)
         assertEquals("alpha", page.memberFilter)
         assertEquals("Run test", page.plan?.goal?.title)
         assertEquals("Run echo", page.plan?.tasks?.get("alpha"))
         assertEquals(1, page.plan?.threads?.size)
-        assertEquals("hub", page.channels.single().name)
+        assertEquals(listOf("main", "hub"), page.channels.map { it.name })
+        assertEquals(listOf("hub"), page.visibleChannels.map { it.name })
         assertEquals("beta 出错", page.alerts.single().text)
-        assertEquals("执行成员", page.members.single().roleText)
-        assertEquals("工作中", page.members.single().statusText)
-        assertEquals(listOf(1), page.messages.single().seqRefs)
+        assertEquals("error", page.alerts.single().severity)
+        assertEquals(listOf("alpha"), page.activeMembers.map { it.name })
+        assertEquals(listOf("scout"), page.terminatedMembers.map { it.name })
+        assertTrue(page.terminatedMembers.single().terminated)
+        assertEquals("执行成员", page.activeMembers.single().roleText)
+        assertEquals("工作中", page.activeMembers.single().displayStatusText)
+        val msg = page.messages.single()
+        assertEquals("21:53", msg.shortTime)
+        assertEquals(listOf(1), msg.seqRefs)
+        assertEquals(3, msg.tokens.size)
+        assertEquals("mention", msg.tokens[0].kind)
+        assertEquals("seq_ref", msg.tokens[2].kind)
+        assertEquals(1, msg.tokens[2].seq)
 
         val earlierJson =
             ZetaHubProtocol.parseObject(
-                """{"messages":[{"seq":1,"agent":"coordinator","text":"init"}],"omitted":0,"total":12,""" +
+                """{"messages":[{"seq":1,"agent":"coordinator","text":"init","time":"21:50:00","shortTime":"21:50",""" +
+                    """"tokens":[{"kind":"plain","text":"init"}]}],"omitted":0,"total":12,""" +
                     """"boardEpoch":2,"stale":false,"located":true,"found":true,"locateSeq":1,"locateIndex":0,""" +
                     """"board":$pageJson}""",
             )
@@ -363,6 +385,8 @@ class HubChatDecoderTest {
         assertEquals(1, earlier.locateSeq)
         assertEquals(0, earlier.locateIndex)
         assertEquals(1, earlier.messages.single().seq)
+        assertEquals("21:50", earlier.messages.single().shortTime)
+        assertEquals(1, earlier.messages.single().tokens.size)
         assertEquals("Sample Swarm", earlier.board.title)
     }
 

@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -15,6 +16,7 @@ import (
 // Anchor 非空时核对第 End-1 条的来源行标识，对不上则结果带 Stale: true。
 type HistoryRequest struct {
 	File   string
+	Cwd    string
 	Paging bool
 	End    int
 	Anchor string
@@ -65,6 +67,9 @@ type HistoryResult struct {
 	HookSeen      []string
 	UsageBaseline *HistoryUsageBaseline
 	Events        []HistoryEvent
+	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
+	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
+	FileVersions map[string]string
 }
 
 // historyRead 是读出来并归约好的一段历史。
@@ -131,12 +136,18 @@ func hasUserVisibleContent(m *transcript.Message) bool {
 
 // loadHistory 在后台读会话记录（最近的一段），读完排回对话的 goroutine 接到列表前面。
 func (c *Conversation) loadHistory(file string) {
-	res, err := c.deps.Store.History(HistoryRequest{File: file})
+	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: c.cwd})
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
 		read := readHistory(res, file, "h", c.busy && (c.proc != nil || attach != nil))
+		stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)
+		if c.answerImages == nil {
+			c.answerImages = stamps
+		} else {
+			maps.Copy(c.answerImages, stamps)
+		}
 		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)
@@ -188,6 +199,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		return
 	}
 	read := readHistory(fresh.res, fresh.file, "h", false)
+	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
 	c.r = read.reducer
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)

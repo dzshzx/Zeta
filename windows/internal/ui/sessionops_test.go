@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -459,16 +460,17 @@ func (f *chatFixture) ended(id string) bool {
 
 func TestEndConfirmSummarySaysWhere(t *testing.T) {
 	ext := []hostlink.Session{{External: true}}
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
+	harnesses := hub.BuiltinHarnesses()
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "zeta", Local: true}); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "zeta", Local: true}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, nil); !strings.HasPrefix(got, "该对话正在别处运行，") {
+	if got := endConfirmSummary(ext, false, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "sdk-py"}); !strings.HasPrefix(got, "该对话正在别处运行，") {
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "sdk-py"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
 		t.Errorf("%q", got)
 	}
 }
@@ -476,6 +478,7 @@ func TestEndConfirmSummarySaysWhere(t *testing.T) {
 // 结束确认框的说明按闲着、还在进行分开说，几个的同样。
 func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 	one, two := []hostlink.Session{{}}, []hostlink.Session{{}, {}}
+	harnesses := hub.BuiltinHarnesses()
 	for _, c := range []struct {
 		list []hostlink.Session
 		busy bool
@@ -486,7 +489,7 @@ func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 		{two, false, "结束将停止它们的后台对话进程。"},
 		{two, true, "其中包含正在进行"},
 	} {
-		if got := endConfirmSummary(c.list, c.busy, nil); !strings.HasPrefix(got, c.want) {
+		if got := endConfirmSummary(c.list, c.busy, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, c.want) {
 			t.Errorf("%d 个、busy=%v：%q", len(c.list), c.busy, got)
 		}
 	}

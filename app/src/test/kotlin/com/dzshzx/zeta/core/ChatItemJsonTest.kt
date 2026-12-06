@@ -251,6 +251,32 @@ class ChatItemJsonTest {
         )
     }
 
+    /** 核心拆解好的回答内 Markdown 图片（`answer_images`）与文件版本键（`FileImage.version`）完整解码与往返。 */
+    @Test
+    fun answerImagesAndFileVersionRoundTrip() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"answer","id":"a1","text":"看图\n\n![a](/w/a.png)\n![b](https://x/b.png)",""" +
+                        """"answer_images":{"text":"看图","groups":[[{"kind":"file","path":"/w/a.png","version":"1k-2a"},""" +
+                        """{"kind":"remote","url":"https://x/b.png"}],[{"kind":"inline","key":"d:1:4","data":"AAAA"}]]}}""",
+                )
+                .jsonObject
+        val item = chatItemOf(o) as AnswerItem
+        assertEquals("看图", item.displayText)
+        val groups = item.answerImages!!.groups
+        assertEquals(2, groups.size)
+        val file = groups[0][0] as FileImage
+        assertEquals("/w/a.png", file.path)
+        assertEquals("1k-2a", file.version)
+        assertEquals("f:/w/a.png@1k-2a", file.key)
+        assertEquals("f:/w/a.png", FileImage("/w/a.png").key)
+        assertEquals(RemoteImage("https://x/b.png"), groups[0][1])
+        val inline = groups[1][0] as InlineImage
+        assertEquals("d:1:4", inline.key)
+        assertEquals("AAAA", inline.base64)
+        assertEquals(dropZero(o), dropZero(chatItemJson(item)))
+    }
+
     /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数
      * input 是原样转来的，里面不动。

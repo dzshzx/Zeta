@@ -14,7 +14,7 @@ func TestAutoLoadRemoteImagesSetting(t *testing.T) {
 		asked <- url
 		return nil, nil
 	}
-	f.pushItems(`[{"kind":"answer","id":"a","text":"看这张：\n\n![远处](https://img.example.com/a.png)"}]`)
+	f.pushItems(`[{"kind":"answer","id":"a","text":"看这张：\n\n![远处](https://img.example.com/a.png)","answer_images":{"text":"看这张：","groups":[[{"kind":"remote","url":"https://img.example.com/a.png"}]]}}]`)
 	f.see(t, "加载图片 · img.example.com")
 
 	f.hub.Settings().SetAutoLoadRemoteImages(true)

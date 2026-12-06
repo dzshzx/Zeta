@@ -93,11 +93,11 @@ data class SessionImage(
         get() = if (maxEdge > 0) "s:$file:$ref@$maxEdge" else "s:$file:$ref"
 }
 
-/** Linux 环境里的一个图片文件（回答里用 Markdown 引用的）。 */
+/** Linux 环境里的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。 */
 @Immutable
-data class FileImage(val path: String) : ImageRef {
+data class FileImage(val path: String, val version: String = "") : ImageRef {
     override val key: String
-        get() = "f:$path"
+        get() = if (version.isNotEmpty()) "f:$path@$version" else "f:$path"
 }
 
 /** 回答里引用的网络图片。 */
@@ -129,8 +129,20 @@ fun withAttachedFiles(text: String, files: List<String>): String =
         files.joinToString("\n") { AttachedPaths.header(it) } +
             if (text.isEmpty()) "" else "\n\n$text"
 
+/** 一段回答拆出的 Markdown 图片结果（核心 `answer_images`）：[text] 是去掉已提取图片语法后的展示正文，[groups] 是按原文空白/正文分组后的图片列表。 */
+@Immutable data class AnswerImages(val text: String, val groups: List<List<ImageRef>>)
+
 @Immutable
-data class AnswerItem(override val id: String, val text: String, val streaming: Boolean) : ChatItem
+data class AnswerItem(
+    override val id: String,
+    val text: String,
+    val streaming: Boolean,
+    val answerImages: AnswerImages? = null,
+) : ChatItem {
+    /** 界面上排版的正文：有拆出的 Markdown 图片时返回去图后的正文，否则返回原 [text]。 */
+    val displayText: String
+        get() = answerImages?.text ?: text
+}
 
 /**
  * 写给用户看的中间说明：带文字的思考块（Claude 在工具调用之间说它在做什么、接下来做什么），不折进工作组，同回答一样排正文， 但不带复制、朗读这些回答的操作（见

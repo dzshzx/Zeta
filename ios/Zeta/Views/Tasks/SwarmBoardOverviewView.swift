@@ -6,23 +6,21 @@ struct SwarmOverviewSections: View {
     @Binding var terminatedExpanded: Bool
 
     var body: some View {
-        let entries = SwarmFormatting.roster(members: board.members, alerts: board.alerts)
         if !board.alerts.isEmpty {
             alertsSection
         }
         if let plan = board.plan, plan.hasContent {
-            planSection(plan, entries: entries)
+            planSection(plan)
         }
-        membersSection(entries: entries)
+        membersSection
     }
 
     private var alertsSection: some View {
         Section("告警") {
             ForEach(board.alerts) { alert in
-                let convID = SwarmFormatting.resolveConversationId(alert: alert, members: board.members)
-                let color: Color = SwarmFormatting.alertTone(for: alert.kind) == .error ? .red : .orange
-                if !convID.isEmpty {
-                    NavigationLink(value: TaskPage.subagent(convID)) {
+                let color: Color = alert.severity == "error" ? .red : .orange
+                if !alert.conversationId.isEmpty {
+                    NavigationLink(value: TaskPage.subagent(alert.conversationId)) {
                         alertLabel(alert, color: color)
                     }
                 } else {
@@ -40,9 +38,9 @@ struct SwarmOverviewSections: View {
         }
     }
 
-    private func planSection(_ plan: SwarmPlan, entries: [SwarmRosterEntry]) -> some View {
+    private func planSection(_ plan: SwarmPlan) -> some View {
         let byName = Dictionary(
-            entries.map { ($0.member.name.lowercased(), $0) },
+            board.members.map { ($0.name.lowercased(), $0) },
             uniquingKeysWith: { first, _ in first })
         let taskMap = plan.tasks ?? [:]
         return Section("目标与计划") {
@@ -60,7 +58,7 @@ struct SwarmOverviewSections: View {
                     }
                 }
                 ForEach(section.tasks, id: \.self) { name in
-                    let entry = byName[name.lowercased()]
+                    let member = byName[name.lowercased()]
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).font(.subheadline)
@@ -69,10 +67,10 @@ struct SwarmOverviewSections: View {
                             }
                         }
                         Spacer(minLength: 4)
-                        if let entry, !entry.statusWord.isEmpty {
-                            Text(entry.statusWord)
+                        if let member, !member.displayStatusLabel.isEmpty {
+                            Text(member.displayStatusLabel)
                                 .font(.caption)
-                                .foregroundStyle(statusColor(entry))
+                                .foregroundStyle(statusColor(member))
                         }
                     }
                 }
@@ -80,54 +78,52 @@ struct SwarmOverviewSections: View {
         }
     }
 
-    private func membersSection(entries: [SwarmRosterEntry]) -> some View {
-        let sorted = entries.sorted { $0.member.sortRank < $1.member.sortRank }
-        let active = sorted.filter { !$0.member.isTerminated }
-        let terminated = sorted.filter(\.member.isTerminated)
+    private var membersSection: some View {
+        let active = board.activeMembers
+        let terminated = board.terminatedMembers
+        let hasMembers = !active.isEmpty || !terminated.isEmpty
         return Section {
-            if board.members.isEmpty {
+            if !hasMembers {
                 if board.loaded {
                     Text("暂无成员").foregroundStyle(.secondary)
                 } else {
                     LoadingRow()
                 }
             }
-            ForEach(active) { entry in memberRow(entry) }
+            ForEach(active) { member in memberRow(member) }
             if !terminated.isEmpty {
                 DisclosureGroup(
                     String(localized: "已终止（\(terminated.count)）"),
                     isExpanded: $terminatedExpanded
                 ) {
-                    ForEach(terminated) { entry in memberRow(entry) }
+                    ForEach(terminated) { member in memberRow(member) }
                 }
             }
         } header: {
             Text("成员")
         } footer: {
-            if !board.members.isEmpty {
+            if hasMembers {
                 Text("点击带对话记录的成员可查看其执行步骤。")
             }
         }
     }
 
     @ViewBuilder
-    private func memberRow(_ entry: SwarmRosterEntry) -> some View {
-        let convID = entry.member.conversationId
-        if !convID.isEmpty {
-            NavigationLink(value: TaskPage.subagent(convID)) {
-                memberContent(entry)
+    private func memberRow(_ member: SwarmBoardMember) -> some View {
+        if !member.conversationId.isEmpty {
+            NavigationLink(value: TaskPage.subagent(member.conversationId)) {
+                memberContent(member)
             }
         } else {
-            memberContent(entry)
+            memberContent(member)
         }
     }
 
-    private func memberContent(_ entry: SwarmRosterEntry) -> some View {
-        let member = entry.member
-        return VStack(alignment: .leading, spacing: 4) {
+    private func memberContent(_ member: SwarmBoardMember) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(dotColor(entry))
+                    .fill(dotColor(member))
                     .frame(width: 8, height: 8)
                 Text(member.name).font(.body.weight(.medium))
                 if !member.roleLabel.isEmpty {
@@ -138,14 +134,14 @@ struct SwarmOverviewSections: View {
                         .background(.quaternary, in: Capsule())
                 }
                 Spacer(minLength: 4)
-                Text(entry.statusWord)
+                Text(member.displayStatusLabel)
                     .font(.caption)
-                    .foregroundStyle(statusColor(entry))
+                    .foregroundStyle(statusColor(member))
             }
             if let failure = member.failure, !failure.text.isEmpty {
                 Text(failure.text)
                     .font(.caption)
-                    .foregroundStyle(entry.alertTone == .warning ? .orange : .red)
+                    .foregroundStyle(member.alertSeverity == "warning" ? .orange : .red)
                     .lineLimit(2)
             } else if !member.activity.isEmpty {
                 Text(member.activity)
@@ -160,21 +156,24 @@ struct SwarmOverviewSections: View {
         .padding(.vertical, 2)
     }
 
-    private func dotColor(_ entry: SwarmRosterEntry) -> Color {
-        if let alert = entry.alertTone {
-            return alert == .error ? .red : .orange
+    private func dotColor(_ member: SwarmBoardMember) -> Color {
+        switch member.alertSeverity {
+        case "error": return .red
+        case "warning": return .orange
+        default: break
         }
-        switch entry.member.status {
+        switch member.status {
         case "working": return .accentColor
         case "waiting": return .secondary
         default: return .secondary.opacity(0.45)
         }
     }
 
-    private func statusColor(_ entry: SwarmRosterEntry) -> Color {
-        if let alert = entry.alertTone {
-            return alert == .error ? .red : .orange
+    private func statusColor(_ member: SwarmBoardMember) -> Color {
+        switch member.alertSeverity {
+        case "error": .red
+        case "warning": .orange
+        default: member.status == "working" ? .accentColor : .secondary
         }
-        return entry.member.status == "working" ? .accentColor : .secondary
     }
 }

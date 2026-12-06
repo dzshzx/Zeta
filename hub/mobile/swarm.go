@@ -32,12 +32,15 @@ type (
 	}
 )
 
-// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态、角色文案与模型显示名。
+// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态、展示状态、角色文案、模型显示名、已终止标记与告警严重度。
 type SwarmMemberView struct {
 	coreapi.SwarmBoardMember
-	StatusText string `json:"statusText"`
-	RoleText   string `json:"roleText,omitempty"`
-	ModelName  string `json:"modelName,omitempty"`
+	StatusText        string `json:"statusText"`
+	DisplayStatusText string `json:"displayStatusText"`
+	RoleText          string `json:"roleText,omitempty"`
+	ModelName         string `json:"modelName,omitempty"`
+	Terminated        bool   `json:"terminated,omitempty"`
+	AlertSeverity     string `json:"alertSeverity,omitempty"`
 }
 
 // ChatSwarm 是对话状态里的协同工作板（Chat.Swarm）：核心的 conv.state.swarm，成员带按界面语言写好的状态文字。
@@ -69,53 +72,58 @@ func chatSwarm(s *coreapi.SwarmState, locale string, modelLists ...[]chat.ModelO
 	return out
 }
 
-// SwarmAlertView 是移动端看板中的一条告警，在 coreapi.SwarmAlert 基础上附带已按当前界面语言填好的展示文案。
+// SwarmAlertView 是移动端看板中的一条告警，在 coreapi.SwarmAlert 基础上附带已按当前界面语言填好的展示文案与归并严重度（ConversationID 已补齐）。
 type SwarmAlertView struct {
 	coreapi.SwarmAlert
-	Text string `json:"text"`
+	Text     string `json:"text"`
+	Severity string `json:"severity,omitempty"`
 }
 
-// SwarmPage 是 swarm 方法的结果：合并好的协同工作板状态，所有展示文案已按当前界面语言填好。
+// SwarmPage 是 swarm 方法的结果：合并并整理好的协同工作板状态，所有展示文案、名册分组排序、顶栏副摘要与帖子词法切分已填好。
 type SwarmPage struct {
-	Watched           bool                   `json:"watched"`
-	Loaded            bool                   `json:"loaded"`
-	Rev               int                    `json:"rev"`
-	ID                string                 `json:"id,omitempty"`
-	Title             string                 `json:"title,omitempty"`
-	Backend           string                 `json:"backend,omitempty"`
-	RemoteUnsupported bool                   `json:"remoteUnsupported,omitempty"`
-	RemoteNotice      string                 `json:"remoteNotice,omitempty"`
-	Head              int                    `json:"head"`
-	BoardEpoch        int                    `json:"boardEpoch,omitempty"`
-	WorkingCount      int                    `json:"workingCount,omitempty"`
-	AlertCount        int                    `json:"alertCount,omitempty"`
-	Omitted           int                    `json:"omitted"`
-	Total             int                    `json:"total"`
-	ReadError         string                 `json:"readError,omitempty"`
-	ReadNotice        string                 `json:"readNotice,omitempty"`
-	Stale             bool                   `json:"stale,omitempty"`
-	LastPostTime      string                 `json:"lastPostTime,omitempty"`
-	MemberFilter      string                 `json:"memberFilter,omitempty"`
-	Plan              *coreapi.SwarmPlan     `json:"plan,omitempty"`
-	Channels          []coreapi.SwarmChannel `json:"channels"`
-	Alerts            []SwarmAlertView       `json:"alerts"`
-	Members           []SwarmMemberView      `json:"members"`
-	Messages          []coreapi.SwarmMessage `json:"messages"`
+	Watched           bool                     `json:"watched"`
+	Loaded            bool                     `json:"loaded"`
+	Rev               int                      `json:"rev"`
+	ID                string                   `json:"id,omitempty"`
+	Title             string                   `json:"title,omitempty"`
+	Subtitle          string                   `json:"subtitle,omitempty"`
+	Backend           string                   `json:"backend,omitempty"`
+	RemoteUnsupported bool                     `json:"remoteUnsupported,omitempty"`
+	RemoteNotice      string                   `json:"remoteNotice,omitempty"`
+	Head              int                      `json:"head"`
+	BoardEpoch        int                      `json:"boardEpoch,omitempty"`
+	WorkingCount      int                      `json:"workingCount,omitempty"`
+	AlertCount        int                      `json:"alertCount,omitempty"`
+	Omitted           int                      `json:"omitted"`
+	Total             int                      `json:"total"`
+	ReadError         string                   `json:"readError,omitempty"`
+	ReadNotice        string                   `json:"readNotice,omitempty"`
+	Stale             bool                     `json:"stale,omitempty"`
+	LastPostTime      string                   `json:"lastPostTime,omitempty"`
+	MemberFilter      string                   `json:"memberFilter,omitempty"`
+	Plan              *coreapi.SwarmPlan       `json:"plan,omitempty"`
+	Channels          []coreapi.SwarmChannel   `json:"channels"`
+	VisibleChannels   []coreapi.SwarmChannel   `json:"visibleChannels"`
+	Alerts            []SwarmAlertView         `json:"alerts"`
+	Members           []SwarmMemberView        `json:"members"`
+	ActiveMembers     []SwarmMemberView        `json:"activeMembers"`
+	TerminatedMembers []SwarmMemberView        `json:"terminatedMembers"`
+	Messages          []chat.SwarmBoardMessage `json:"messages"`
 }
 
 // SwarmEarlierReply 是 swarm.earlier 方法的结果：
 // 既带本次拉取的更早帖子区间（分页模式），也带 #序号 定位结果与合并后的最新看板快照。
 type SwarmEarlierReply struct {
-	Messages    []coreapi.SwarmMessage `json:"messages"`
-	Omitted     int                    `json:"omitted"`
-	Total       int                    `json:"total"`
-	BoardEpoch  int                    `json:"boardEpoch,omitempty"`
-	Stale       bool                   `json:"stale,omitempty"`
-	Located     bool                   `json:"located,omitempty"`
-	Found       bool                   `json:"found,omitempty"`
-	LocateSeq   int                    `json:"locateSeq,omitempty"`
-	LocateIndex int                    `json:"locateIndex"`
-	Board       SwarmPage              `json:"board"`
+	Messages    []chat.SwarmBoardMessage `json:"messages"`
+	Omitted     int                      `json:"omitted"`
+	Total       int                      `json:"total"`
+	BoardEpoch  int                      `json:"boardEpoch,omitempty"`
+	Stale       bool                     `json:"stale,omitempty"`
+	Located     bool                     `json:"located,omitempty"`
+	Found       bool                     `json:"found,omitempty"`
+	LocateSeq   int                      `json:"locateSeq,omitempty"`
+	LocateIndex int                      `json:"locateIndex"`
+	Board       SwarmPage                `json:"board"`
 }
 
 func init() {
@@ -142,7 +150,7 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
 		}
 		return SwarmEarlierReply{
-			Messages:    []coreapi.SwarmMessage{},
+			Messages:    []chat.SwarmBoardMessage{},
 			Omitted:     loc.Board.Omitted,
 			Total:       loc.Board.Total,
 			BoardEpoch:  loc.Board.BoardEpoch,
@@ -158,12 +166,8 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 	if err != nil {
 		return nil, err
 	}
-	msgs := res.Messages
-	if msgs == nil {
-		msgs = []coreapi.SwarmMessage{}
-	}
 	return SwarmEarlierReply{
-		Messages:    msgs,
+		Messages:    chat.ToSwarmBoardMessages(res.Messages),
 		Omitted:     res.Omitted,
 		Total:       res.Total,
 		BoardEpoch:  res.BoardEpoch,
@@ -173,26 +177,41 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 	}, nil
 }
 
-func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]chat.ModelOption) SwarmPage {
-	members := make([]SwarmMemberView, len(b.Members))
-	for i, m := range b.Members {
-		members[i] = SwarmMemberView{
-			SwarmBoardMember: m.SwarmBoardMember,
-			StatusText:       m.StatusText(locale),
-			RoleText:         m.RoleText(locale),
-			ModelName:        chat.ModelName(m.Model, modelLists...),
+func projectSwarmMembers(src []chat.SwarmBoardMember, locale string, modelLists ...[]chat.ModelOption) []SwarmMemberView {
+	out := make([]SwarmMemberView, len(src))
+	for i, m := range src {
+		out[i] = SwarmMemberView{
+			SwarmBoardMember:  m.SwarmBoardMember,
+			StatusText:        m.StatusText(locale),
+			DisplayStatusText: m.DisplayStatusText(locale),
+			RoleText:          m.RoleText(locale),
+			ModelName:         chat.ModelName(m.Model, modelLists...),
+			Terminated:        m.Terminated,
+			AlertSeverity:     m.AlertSeverity,
 		}
 	}
+	return out
+}
+
+func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]chat.ModelOption) SwarmPage {
+	members := projectSwarmMembers(b.Members, locale, modelLists...)
+	active := projectSwarmMembers(b.ActiveMembers, locale, modelLists...)
+	terminated := projectSwarmMembers(b.TerminatedMembers, locale, modelLists...)
 	alerts := make([]SwarmAlertView, len(b.Alerts))
 	for i, a := range b.Alerts {
 		alerts[i] = SwarmAlertView{
-			SwarmAlert: a,
-			Text:       b.AlertText(a, locale),
+			SwarmAlert: a.SwarmAlert,
+			Text:       b.AlertText(a.SwarmAlert, locale),
+			Severity:   a.Severity,
 		}
 	}
 	channels := slices.Clone(b.Channels)
 	if channels == nil {
 		channels = []coreapi.SwarmChannel{}
+	}
+	visibleChannels := b.VisibleChannels()
+	if visibleChannels == nil {
+		visibleChannels = []coreapi.SwarmChannel{}
 	}
 	filter := strings.TrimSpace(member)
 	msgs := b.FilterMessages(filter)
@@ -202,6 +221,7 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]ch
 		Rev:               b.Rev,
 		ID:                b.ID,
 		Title:             b.Title,
+		Subtitle:          b.Subtitle(locale),
 		Backend:           b.Backend,
 		RemoteUnsupported: b.RemoteUnsupported,
 		RemoteNotice:      b.RemoteNotice(locale),
@@ -218,8 +238,11 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]ch
 		MemberFilter:      filter,
 		Plan:              b.Plan,
 		Channels:          channels,
+		VisibleChannels:   visibleChannels,
 		Alerts:            alerts,
 		Members:           members,
+		ActiveMembers:     active,
+		TerminatedMembers: terminated,
 		Messages:          msgs,
 	}
 }

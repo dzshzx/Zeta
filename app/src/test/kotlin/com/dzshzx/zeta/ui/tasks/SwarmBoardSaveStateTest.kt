@@ -23,40 +23,48 @@ import org.junit.Test
 
 /** 协同看板配置变更（转屏）后保留当前标签页、频道筛选、已结束成员展开状态和打开的成员详情。 */
 class SwarmBoardSaveStateTest : ShotTest() {
-    private fun sampleBoard(): SwarmPage =
-        SwarmPage(
+    private fun sampleBoard(): SwarmPage {
+        val workerA =
+            SwarmBoardMember(
+                name = "worker-a",
+                role = "worker",
+                roleText = "执行成员",
+                model = "sonnet",
+                status = "working",
+                statusText = "工作中",
+                displayStatusText = "工作中",
+                conversationId = "conv-a",
+            )
+        val workerDone =
+            SwarmBoardMember(
+                name = "worker-done",
+                role = "worker",
+                roleText = "执行成员",
+                model = "sonnet",
+                status = "killed",
+                statusText = "已终止",
+                displayStatusText = "已终止",
+                conversationId = "conv-done",
+                terminated = true,
+            )
+        val channels = listOf(SwarmChannel(name = "general"), SwarmChannel(name = "design"))
+        return SwarmPage(
             watched = true,
             loaded = true,
             rev = 1,
             id = "sw-save",
             title = "协同状态测试",
+            subtitle = "1 工作中 · 1 已终止",
             backend = "local",
             head = 2,
             boardEpoch = 1,
             workingCount = 1,
             total = 2,
-            members =
-                listOf(
-                    SwarmBoardMember(
-                        name = "worker-a",
-                        role = "worker",
-                        roleText = "执行成员",
-                        model = "sonnet",
-                        status = "working",
-                        statusText = "工作中",
-                        conversationId = "conv-a",
-                    ),
-                    SwarmBoardMember(
-                        name = "worker-done",
-                        role = "worker",
-                        roleText = "执行成员",
-                        model = "sonnet",
-                        status = "killed",
-                        statusText = "已终止",
-                        conversationId = "conv-done",
-                    ),
-                ),
-            channels = listOf(SwarmChannel(name = "general"), SwarmChannel(name = "design")),
+            members = listOf(workerA, workerDone),
+            activeMembers = listOf(workerA),
+            terminatedMembers = listOf(workerDone),
+            channels = channels,
+            visibleChannels = channels,
             messages =
                 listOf(
                     SwarmMessage(
@@ -64,6 +72,7 @@ class SwarmBoardSaveStateTest : ShotTest() {
                         agent = "worker-a",
                         text = "默认频道消息一",
                         time = "12:00:00",
+                        shortTime = "12:00",
                         kind = "post",
                         channel = "general",
                     ),
@@ -72,11 +81,13 @@ class SwarmBoardSaveStateTest : ShotTest() {
                         agent = "worker-a",
                         text = "设计频道消息二",
                         time = "12:01:00",
+                        shortTime = "12:01",
                         kind = "post",
                         channel = "design",
                     ),
                 ),
         )
+    }
 
     @Test
     fun saverRestoresAllUiStateFields() {

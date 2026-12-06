@@ -49,11 +49,10 @@ object ImageStore {
         allowed[ref.key] = true
     }
 
-    fun cached(ref: ImageRef, backend: String): ImageBitmap? = cache.get(resolvedKey(ref, backend))
+    fun cached(ref: ImageRef, backend: String): ImageBitmap? = cache.get(cacheKey(ref, backend))
 
     /** 取到过的这张图的原始字节；没取过、没取到或已被挤出缓存时为 null。 */
-    fun original(ref: ImageRef, backend: String): ByteArray? =
-        originals.get(resolvedKey(ref, backend))
+    fun original(ref: ImageRef, backend: String): ByteArray? = originals.get(cacheKey(ref, backend))
 
     /** 会话记录、文件里的图片按主机分开缓存；内嵌的、网络上的哪台主机都一样。 */
     private fun cacheKey(ref: ImageRef, backend: String): String =
@@ -63,12 +62,6 @@ object ImageStore {
             is CoreImage -> backend + "|" + ref.key
             else -> ref.key
         }
-
-    /** 取不到、改用了 [load] 的 fallback 的图：它的缓存键对代替它的那张图的缓存键（两处显示同一张图时共用一份缓存）。 */
-    private val substitutes = ConcurrentHashMap<String, String>()
-
-    private fun resolvedKey(ref: ImageRef, backend: String): String =
-        cacheKey(ref, backend).let { substitutes[it] ?: it }
 
     /** 正在取的图（按缓存键）：同一张图同时只取一次，几处一起显示时共用结果。 */
     private val loading = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
@@ -84,34 +77,18 @@ object ImageStore {
         cache.evictAll()
         originals.evictAll()
         failed.clear()
-        substitutes.clear()
     }
 
     /**
-     * 取一张图。取不到时改取 [fallback] 给的图，并记住这个替换（[cached]、[original] 也给那张）；取不到的记在 [failed] 里， 之后不再重取它本身。
+     * 取一张图。取不到的记在 [failed] 里，之后不再重取。加载 [FileImage] 时传入 [convId] 与 [subagentId]，由中枢统一在文件缺失时回退到
+     * ReadFrom 工具图。
      */
     suspend fun load(
         hub: ConversationHub,
         ref: ImageRef,
         backend: String,
-        fallback: () -> ImageRef? = { null },
-    ): ImageBitmap? {
-        val key = cacheKey(ref, backend)
-        substitutes[key]?.let(cache::get)?.let {
-            return it
-        }
-        loadOnce(hub, ref, backend)?.let {
-            return it
-        }
-        val other = fallback() ?: return null
-        substitutes[key] = cacheKey(other, backend)
-        return loadOnce(hub, other, backend)
-    }
-
-    private suspend fun loadOnce(
-        hub: ConversationHub,
-        ref: ImageRef,
-        backend: String,
+        convId: String = "",
+        subagentId: String = "",
     ): ImageBitmap? {
         val key = cacheKey(ref, backend)
         cache.get(key)?.let {
@@ -123,7 +100,7 @@ object ImageStore {
                 // 先放进表再开始：取完时把自己从表里拿掉，不会赶在放进去之前
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        fetchAndKeep(hub, ref, backend, key)
+                        fetchAndKeep(hub, ref, backend, key, convId, subagentId)
                     } finally {
                         loading.remove(key)
                     }
@@ -139,9 +116,11 @@ object ImageStore {
         ref: ImageRef,
         backend: String,
         key: String,
+        convId: String,
+        subagentId: String,
     ): ImageBitmap? {
         val loaded = runCatching {
-            fetchBytes(hub, ref, backend)?.let { it to decode(it) }
+            fetchBytes(hub, ref, backend, convId, subagentId)?.let { it to decode(it) }
         }
             .getOrNull()
         if (loaded == null) {
@@ -154,14 +133,20 @@ object ImageStore {
     }
 
     /** 取一张图的原始字节：网络图下载，会话记录和文件里的从主机取（[fetch]），内嵌的直接解 base64。阻塞。 */
-    private fun fetchBytes(hub: ConversationHub, ref: ImageRef, backend: String): ByteArray? {
+    private fun fetchBytes(
+        hub: ConversationHub,
+        ref: ImageRef,
+        backend: String,
+        convId: String,
+        subagentId: String,
+    ): ByteArray? {
         if (ref is RemoteImage) return download(ref.url)
         val data =
             when (ref) {
                 is InlineImage -> ref.base64
                 is SessionImage,
                 is FileImage,
-                is CoreImage -> fetch(hub, backend, ref)?.str("data")
+                is CoreImage -> fetch(hub, backend, ref, convId, subagentId)?.str("data")
                 is RemoteImage -> null
             } ?: return null
         return Base64.getMimeDecoder().decode(data)
@@ -196,12 +181,18 @@ object ImageStore {
 
     /**
      * 让主机 [backend] 取一张会话记录里的（[SessionImage]，核心的 `sessions.image`）、核心里对话条目中只带键的（[CoreImage]，核心的
-     * `conv.image`）或主机上文件里的（[FileImage]）图： 应答里有 media_type 和 base64 的 data；没取到、别的种类是 null。阻塞。
+     * `conv.image`）或主机上文件里的（[FileImage]）图：应答里有 base64 的 data；没取到、别的种类是 null。阻塞。
      *
-     * 手机本机的图片文件仍各起一次 zeta-helper 的 file-image：核心只看得到它启动时挂着的共享文件夹（/mnt/shared 下），增删后才换
-     * （core-takeover）；单起的进程进来时现挂，看到的总是现在的（docs/core.md「存储与文件」）。
+     * 手机本机文件先尝试 zeta-helper 的 `file-image`（实时挂载 `/mnt/shared` 共享目录），失败后经中枢 `image` RPC
+     * 统一读取并在文件缺失时回退到主对话或 [subagentId] 子代理的 ReadFrom 工具图；非本机后端直接走中枢 `image` RPC。
      */
-    fun fetch(hub: ConversationHub, backend: String, ref: ImageRef): JsonObject? =
+    fun fetch(
+        hub: ConversationHub,
+        backend: String,
+        ref: ImageRef,
+        convId: String = "",
+        subagentId: String = "",
+    ): JsonObject? =
         when (ref) {
             is SessionImage -> fromCore(hub, backend, "sessions.image", sessionImageParams(ref))
             is CoreImage ->
@@ -214,12 +205,34 @@ object ImageStore {
                         put("image", ref.image)
                     },
                 )
-            is FileImage ->
-                if (backend == Backends.LOCAL) fromHelper(hub, "file-image", listOf(ref.path))
-                else
-                    fromCore(hub, backend, "images.file", buildJsonObject { put("path", ref.path) })
+            is FileImage -> fetchFileImage(hub, backend, ref.path, convId, subagentId)
             else -> null
         }
+
+    private fun fetchFileImage(
+        hub: ConversationHub,
+        backend: String,
+        path: String,
+        convId: String,
+        subagentId: String,
+    ): JsonObject? {
+        if (backend == Backends.LOCAL) {
+            fromHelper(hub, "file-image", listOf(path))?.let {
+                return it
+            }
+        }
+        hub.conversationBridge
+            ?.fetchFileImage(
+                convId = convId.ifEmpty { null },
+                path = path,
+                subagentId = subagentId,
+            )
+            ?.let {
+                return it
+            }
+        return if (backend == Backends.LOCAL) null
+        else fromCore(hub, backend, "images.file", buildJsonObject { put("path", path) })
+    }
 
     /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时带 `max_edge`，原图不带（老核心照旧给原图）。 */
     internal fun sessionImageParams(ref: SessionImage): JsonObject = buildJsonObject {

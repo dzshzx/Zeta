@@ -619,6 +619,23 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         main.post { conversation.handoff.applyHubState(handing = false, problem = problem) }
     }
 
+    override fun convIdOf(conversation: Conversation): String? =
+        synchronized(ids) { ids[conversation] }
+
+    override fun fetchFileImage(
+        convId: String?,
+        path: String,
+        subagentId: String,
+    ): JsonObject? {
+        val params = buildJsonObject {
+            put("kind", "file")
+            put("path", path)
+            if (!convId.isNullOrEmpty()) put("conv_id", convId)
+            if (subagentId.isNotEmpty()) put("subagent_id", subagentId)
+        }
+        return dispatch("image", params) as? JsonObject
+    }
+
     /** 和中枢一样发 `chat.artifact_read`，按 [respond] 的应答读出正文；默认答 null（读不到）。 */
     override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? =
         (op(conversation, "chat.artifact_read") { put("name", name) }.getOrNull() as? JsonObject)

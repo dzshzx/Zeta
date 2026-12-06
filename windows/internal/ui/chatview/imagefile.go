@@ -37,7 +37,10 @@ type ImageFiles interface {
 
 // imageRef 是给 sessionproto.ImageFileName 的图的出处：回答里写的图是主机上的路径或网址，别的没有。
 func imageRef(im items.Image) string {
-	if im.Kind == items.Linked {
+	switch im.Kind {
+	case items.File:
+		return im.Path
+	case items.Remote, items.Linked:
 		return im.URL
 	}
 	return ""

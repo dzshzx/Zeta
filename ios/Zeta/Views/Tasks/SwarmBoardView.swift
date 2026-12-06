@@ -91,9 +91,8 @@ struct SwarmBoardView: View {
 
     private var headerSection: some View {
         Section {
-            let summary = SwarmFormatting.subtitle(for: activeBoard)
-            if !summary.isEmpty {
-                Text(summary)
+            if !activeBoard.subtitle.isEmpty {
+                Text(activeBoard.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

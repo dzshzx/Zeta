@@ -146,6 +146,7 @@ struct ChatState: Decodable, Sendable {
     let occupant: Occupancy?
     let handing: Bool?
     let handoffProblem: String?
+    var handoff: HandoffCard?
     let autoImages: Bool?
     /// 「更多」菜单里「复制会话链接」放进剪贴板的文字（中枢按对话状态给的）；还没有会话号的空白新对话和旧核心没有。
     let sessionLink: String?
@@ -202,7 +203,22 @@ struct ChatState: Decodable, Sendable {
         case canRewind = "can_rewind", earlierLoading = "earlier_loading", handoffProblem = "handoff_problem"
         case autoImages = "auto_images"
         case sessionLink = "session_link"
-        case rewinding, occupant, handing, recalled
+        case rewinding, occupant, handing, handoff, recalled
+    }
+}
+
+/// 「别处运行」接管卡片与结束确认说明（hub/chat.HandoffCard），由中枢按当前界面语言统一算出。
+struct HandoffCard: Decodable, Sendable, Hashable {
+    let title: String
+    let summary: String
+    let button: String
+    let enabled: Bool
+    let place: String?
+    let endSummary: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title, summary, button, enabled, place
+        case endSummary = "end_summary"
     }
 }
 

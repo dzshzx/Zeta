@@ -216,14 +216,14 @@ func TestSwarmLoadEarlierAndLocateSeq(t *testing.T) {
 }
 
 func TestSwarmFilterMessages(t *testing.T) {
-	msgs := []coreapi.SwarmMessage{
+	msgs := ToSwarmBoardMessages([]coreapi.SwarmMessage{
 		{Seq: 1, Agent: "coordinator", Text: "@all 开会", All: true},
 		{Seq: 2, Agent: "worker-1", Text: "我先做后端"},
 		{Seq: 3, Agent: "coordinator", Text: "@worker-2 写前端", Mentions: []string{"worker-2"}},
 		{Seq: 4, Agent: "coordinator", Text: "@#backend 同步接口", ChannelMentions: []string{"backend"}, ViaChannel: []string{"worker-1"}},
 		{Seq: 5, Agent: "worker-2", Text: "@worker-1 联调一下", Mentions: []string{"worker-1"}},
 		{Seq: 6, Agent: "coordinator", Text: "频道控制", Control: &coreapi.SwarmControl{Op: "create", Channel: "backend"}},
-	}
+	})
 
 	// 空串返回全部。
 	if got := swarmSeqs(FilterSwarmMessages(msgs, "")); !reflect.DeepEqual(got, []int{1, 2, 3, 4, 5, 6}) {
@@ -328,10 +328,113 @@ func TestSwarmAlertAndNoticeTexts(t *testing.T) {
 	}
 }
 
-func swarmSeqs(msgs []coreapi.SwarmMessage) []int {
+func swarmSeqs(msgs []SwarmBoardMessage) []int {
 	out := make([]int, len(msgs))
 	for i, m := range msgs {
 		out[i] = m.Seq
 	}
 	return out
+}
+
+func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
+	board := buildSwarmBoardFromPush(&SwarmBoard{}, coreapi.SwarmPush{
+		Full:         true,
+		ID:           "sw-1",
+		LastPostTime: "21:53:09",
+		Alerts: []coreapi.SwarmAlert{
+			{ID: "a1", Kind: "quota", Member: "beta"},
+			{ID: "a2", Kind: "error", Member: "beta"},
+			{ID: "a3", Kind: "quota", Member: "gamma"},
+			{ID: "a4", Kind: "error", Member: "dead"},
+			{ID: "a5", Kind: "stuck", Member: "alpha"},
+		},
+		Members: []coreapi.SwarmBoardMember{
+			{Name: "dead", Status: "killed", ConversationID: "c-dead"},
+			{Name: "beta", Role: "worker", Status: "waiting", ConversationID: "c-beta"},
+			{Name: "coord", Role: "coordinator", Status: "waiting", ConversationID: "c-coord"},
+			{Name: "stopped", Status: "stopped"},
+			{Name: "alpha", Role: "worker", Status: " Working ", ConversationID: "c-alpha"},
+			{Name: "gamma", Role: "worker", Status: "waiting"},
+			{Name: "other", Role: "worker", Status: "idle"},
+		},
+		Messages: []coreapi.SwarmMessage{
+			{Seq: 1, Agent: "coord", Text: "@alpha Run `echo #1 @ignored` then check #1 and #99 with @#hub @all", Time: "2026-12-03T19:24:05+08:00", SeqRefs: []int{1}},
+		},
+	})
+
+	// 活跃顺序：working -> waiting(coord first, then beta, gamma) -> other；已终止单独拆出
+	var activeNames, termNames []string
+	for _, m := range board.ActiveMembers {
+		activeNames = append(activeNames, m.Name)
+	}
+	for _, m := range board.TerminatedMembers {
+		termNames = append(termNames, m.Name)
+	}
+	if !reflect.DeepEqual(activeNames, []string{"alpha", "coord", "beta", "gamma", "other"}) {
+		t.Fatalf("活跃成员排序不对：%v", activeNames)
+	}
+	if !reflect.DeepEqual(termNames, []string{"dead", "stopped"}) {
+		t.Fatalf("已终止成员分组不对：%v", termNames)
+	}
+
+	// 告警严重度归并：beta 同时有 quota + error -> error；gamma -> warning；alpha 只有 stuck -> ""
+	byName := map[string]SwarmBoardMember{}
+	for _, m := range board.Members {
+		byName[m.Name] = m
+	}
+	if byName["beta"].AlertSeverity != SwarmAlertSeverityError || byName["beta"].DisplayStatusText("zh-Hans") != "出错" {
+		t.Fatalf("beta 严重度不对：%+v", byName["beta"])
+	}
+	if byName["gamma"].AlertSeverity != SwarmAlertSeverityWarning || byName["gamma"].DisplayStatusText("zh-Hans") != "额度用完" {
+		t.Fatalf("gamma 严重度不对：%+v", byName["gamma"])
+	}
+	if byName["alpha"].AlertSeverity != "" {
+		t.Fatalf("alpha stuck 不应标为成员告警：%+v", byName["alpha"])
+	}
+	// 告警自动补齐 ConversationID
+	if board.Alerts[4].ConversationID != "c-alpha" || board.Alerts[1].Severity != SwarmAlertSeverityError {
+		t.Fatalf("告警解析不对：%+v", board.Alerts)
+	}
+
+	// 顶栏副摘要：alpha(1 工作中) · coord(1 等待) · beta(1 出错) · gamma(1 额度用完) · dead+stopped(2 已终止，dead 的旧告警不算进出错) · 最新消息 21:53
+	zhSub := board.Subtitle("zh-Hans")
+	wantZh := "1 工作中 · 1 等待 · 1 出错 · 1 额度用完 · 2 已终止 · 最新消息 21:53"
+	if zhSub != wantZh {
+		t.Fatalf("zh Subtitle = %q, want %q", zhSub, wantZh)
+	}
+	enSub := board.Subtitle("en")
+	if !strings.Contains(enSub, "1 working") || !strings.Contains(enSub, "1 errored") || !strings.Contains(enSub, "1 out of quota") || !strings.Contains(enSub, "2 ended") || !strings.Contains(enSub, "Latest 21:53") {
+		t.Fatalf("en Subtitle = %q", enSub)
+	}
+
+	// 词法切分与短时间
+	if board.Messages[0].ShortTime != "12-03 19:24" {
+		t.Fatalf("ShortTime = %q", board.Messages[0].ShortTime)
+	}
+	wantTokens := []SwarmTextToken{
+		{Kind: SwarmTokenMention, Text: "@alpha"},
+		{Kind: SwarmTokenPlain, Text: " Run "},
+		{Kind: SwarmTokenInlineCode, Text: "echo #1 @ignored"},
+		{Kind: SwarmTokenPlain, Text: " then check "},
+		{Kind: SwarmTokenSeqRef, Text: "#1", Seq: 1},
+		{Kind: SwarmTokenPlain, Text: " and #99 with "},
+		{Kind: SwarmTokenMention, Text: "@#hub"},
+		{Kind: SwarmTokenPlain, Text: " "},
+		{Kind: SwarmTokenMention, Text: "@all"},
+	}
+	if !reflect.DeepEqual(board.Messages[0].Tokens, wantTokens) {
+		t.Fatalf("Tokens = %+v\nwant   = %+v", board.Messages[0].Tokens, wantTokens)
+	}
+	// @提及在句末标点前收尾
+	punct := TokenizeSwarmBody("mention @coordinator. ask @node-2.b-", nil)
+	wantPunct := []SwarmTextToken{
+		{Kind: SwarmTokenPlain, Text: "mention "},
+		{Kind: SwarmTokenMention, Text: "@coordinator"},
+		{Kind: SwarmTokenPlain, Text: ". ask "},
+		{Kind: SwarmTokenMention, Text: "@node-2.b"},
+		{Kind: SwarmTokenPlain, Text: "-"},
+	}
+	if !reflect.DeepEqual(punct, wantPunct) {
+		t.Fatalf("punct Tokens = %+v", punct)
+	}
 }
