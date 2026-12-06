@@ -435,7 +435,10 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 		nextOn := on
 		p.compactWorking = true
 		p.async(func(ctx context.Context) func() {
-			_, err := p.opts.Core.SetAutoCompactEnabled(ctx, nextOn)
+			var err error
+			if p.opts.Core != nil {
+				_, err = p.opts.Core.SetAutoCompactEnabled(ctx, nextOn)
+			}
 			return func() {
 				p.compactWorking = false
 				if err != nil {

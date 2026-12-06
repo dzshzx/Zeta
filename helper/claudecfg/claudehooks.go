@@ -158,18 +158,7 @@ func parseClaudeHookItem(event string, idx int, scope string, enabled bool, item
 }
 
 func (s *Store) claudeWritableHooksPath(cwd, scope string) (string, error) {
-	switch strings.TrimSpace(scope) {
-	case "", "user":
-		return settingsPath(s.Home()), nil
-	case "project":
-		p := claudeProjectSettingsPath(cwd, s.Home())
-		if p == "" {
-			return "", locales.Err("cfgHookNoCwd")
-		}
-		return p, nil
-	default:
-		return "", locales.Err("cfgHookPluginReadOnly")
-	}
+	return writableHooksPathFor(scope, settingsPath(s.Home()), claudeProjectSettingsPath(cwd, s.Home()))
 }
 
 func parseClaudeHookRef(name string) (event string, idx int, ok bool) {

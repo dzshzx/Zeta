@@ -227,9 +227,9 @@ final class DirPickerStore {
             pendingSync = true
             return
         }
-        pendingSync = false
         let params: [String: any Sendable] = ["picker_id": id, "input": inputText, "show_hidden": showHidden]
         guard let reply = try? model.callCore("dirpicker.set", params, as: DirPickerSnapshot.self) else { return }
+        pendingSync = false
         _ = apply(reply, fromSync: true)
     }
 

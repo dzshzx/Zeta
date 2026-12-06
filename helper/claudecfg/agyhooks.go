@@ -48,7 +48,6 @@ type AgyHookEntry struct {
 	Timeout        int              `json:"timeout,omitempty"`
 	Events         []string         `json:"events,omitempty"`
 	CommandCount   int              `json:"commandCount"`
-	RawEvents      map[string][]any `json:"-"`
 	PreToolUse     []AgyHookMatcher `json:"preToolUse,omitempty"`
 	PostToolUse    []AgyHookMatcher `json:"postToolUse,omitempty"`
 	SessionStart   []AgyHookCommand `json:"sessionStart,omitempty"`
@@ -147,17 +146,29 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 	}
 }
 
-func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
+func (s *Store) mutateAgyHooks(cwd, scope string, validate func() error, fn func(map[string]any) error) (AgyHooksView, error) {
 	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
 	path, err := s.writableHooksPath(wsRoot, scope)
 	if err != nil {
 		return AgyHooksView{}, err
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
+	if err := validate(); err != nil {
+		return AgyHooksView{}, err
 	}
-	err = s.mutateJSONMap(path, func(m map[string]any) error {
+	if err := s.mutateJSONMap(path, fn); err != nil {
+		return AgyHooksView{}, err
+	}
+	return s.agyReadHooksForRoot(wsRoot)
+}
+
+func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
+	name = strings.TrimSpace(name)
+	return s.mutateAgyHooks(cwd, scope, func() error {
+		if name == "" {
+			return locales.Err("cfgHookNameEmpty")
+		}
+		return nil
+	}, func(m map[string]any) error {
 		entry := subMap(m, name)
 		if entry == nil {
 			return locales.Err("cfgHookNotFound", "name", name)
@@ -165,10 +176,6 @@ func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHoo
 		entry["enabled"] = enabled
 		return nil
 	})
-	if err != nil {
-		return AgyHooksView{}, err
-	}
-	return s.agyReadHooksForRoot(wsRoot)
 }
 
 // SaveHook 按 harness 新建或更新 user 或 project 级钩子。
@@ -184,21 +191,18 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 }
 
 func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
-	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
-	path, err := s.writableHooksPath(wsRoot, draft.Scope)
-	if err != nil {
-		return AgyHooksView{}, err
-	}
 	name := strings.TrimSpace(draft.Name)
 	event := strings.TrimSpace(draft.Event)
 	cmd := strings.TrimSpace(draft.Command)
-	if name == "" || cmd == "" {
-		return AgyHooksView{}, locales.Err("cfgHookNameCmdEmpty")
-	}
-	if !slices.Contains(AgyHookEvents, event) {
-		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
-	}
-	err = s.mutateJSONMap(path, func(m map[string]any) error {
+	return s.mutateAgyHooks(cwd, draft.Scope, func() error {
+		if name == "" || cmd == "" {
+			return locales.Err("cfgHookNameCmdEmpty")
+		}
+		if !slices.Contains(AgyHookEvents, event) {
+			return locales.Err("cfgHookUnsupportedEvent", "event", event)
+		}
+		return nil
+	}, func(m map[string]any) error {
 		var existing map[string]any
 		if orig := strings.TrimSpace(draft.OriginalName); orig != "" && orig != name {
 			existing = subMap(m, orig)
@@ -210,10 +214,6 @@ func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error
 		m[name] = mergeHookDraft(existing, draft, event, cmd)
 		return nil
 	})
-	if err != nil {
-		return AgyHooksView{}, err
-	}
-	return s.agyReadHooksForRoot(wsRoot)
 }
 
 // DeleteHook 按 harness 删除 user 或 project 级钩子。
@@ -229,38 +229,34 @@ func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 }
 
 func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
-	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
-	path, err := s.writableHooksPath(wsRoot, scope)
-	if err != nil {
-		return AgyHooksView{}, err
-	}
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
-	}
-	err = s.mutateJSONMap(path, func(m map[string]any) error {
+	return s.mutateAgyHooks(cwd, scope, func() error {
+		if name == "" {
+			return locales.Err("cfgHookNameEmpty")
+		}
+		return nil
+	}, func(m map[string]any) error {
 		delete(m, name)
 		return nil
 	})
-	if err != nil {
-		return AgyHooksView{}, err
-	}
-	return s.agyReadHooksForRoot(wsRoot)
 }
 
-func (s *Store) writableHooksPath(wsRoot, scope string) (string, error) {
+func writableHooksPathFor(scope, userPath, projectPath string) (string, error) {
 	switch strings.TrimSpace(scope) {
 	case "", "user":
-		return agyUserHooksPath(s.home), nil
+		return userPath, nil
 	case "project":
-		p := agyProjectHooksPathForRoot(wsRoot)
-		if p == "" {
+		if projectPath == "" {
 			return "", locales.Err("cfgHookNoCwd")
 		}
-		return p, nil
+		return projectPath, nil
 	default:
 		return "", locales.Err("cfgHookPluginReadOnly")
 	}
+}
+
+func (s *Store) writableHooksPath(wsRoot, scope string) (string, error) {
+	return writableHooksPathFor(scope, agyUserHooksPath(s.home), agyProjectHooksPathForRoot(wsRoot))
 }
 
 func (s *Store) loadPluginHooks(wsRoot string) []AgyHookEntry {

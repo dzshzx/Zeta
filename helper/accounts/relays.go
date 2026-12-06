@@ -163,7 +163,7 @@ func SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
 		return false, err
 	}
 	model = strings.TrimSpace(model)
-	if err := validRelayModel(model); err != nil {
+	if err := ValidRelayModel(model); err != nil {
 		return true, err
 	}
 	unlock, err := lockRelayFiles(home)
@@ -274,11 +274,13 @@ func readRelay(home, name string, current bool) Relay {
 	switch {
 	case strings.TrimSpace(s.APIKeyHelper) == "":
 		r.HasKey, r.KeyEditable = envKey, !envKey
-	case keyFile(home, s.APIKeyHelper) != "":
-		info, err := os.Stat(keyFile(home, s.APIKeyHelper))
-		r.HasKey, r.KeyEditable = err == nil && info.Mode().IsRegular() && info.Size() > 0, true
 	default:
-		r.HasKey = true
+		if kf := keyFile(home, s.APIKeyHelper); kf != "" {
+			info, err := os.Stat(kf)
+			r.HasKey, r.KeyEditable = err == nil && info.Mode().IsRegular() && info.Size() > 0, true
+		} else {
+			r.HasKey = true
+		}
 	}
 	return r
 }
@@ -301,8 +303,6 @@ func ValidBaseURL(raw string) error {
 	return nil
 }
 
-func validBaseURL(raw string) error { return ValidBaseURL(raw) }
-
 // validRelay 核对名字、地址、密钥和模型；出错是给用户看的那句。
 func validRelay(in RelayInput) error {
 	if !account.Valid(in.Name) || in.Name == builtin {
@@ -324,8 +324,6 @@ func ValidRelayModel(model string) error {
 	}
 	return nil
 }
-
-func validRelayModel(model string) error { return ValidRelayModel(model) }
 
 // SaveRelay 添加或修改一个中转（见 RelayInput）。正在用的中转改了，之后起的对话进程才用上。
 func (h *Host) SaveRelay(ctx context.Context, in RelayInput) error {
@@ -450,14 +448,14 @@ func (h *Host) RemoveRelay(ctx context.Context, name string) error {
 		return ErrRelayInUse
 	}
 	s, _ := readTarget(h.Home, name)
-	if path := targetPath(h.Home, name); !removed(path) {
+	if path := targetPath(h.Home, name); !Removed(path) {
 		return locales.Err("errRelayWrite", "path", path)
 	}
 	key := keyFile(h.Home, s.APIKeyHelper)
 	if key == "" || key != filepath.Join(h.Home, defaultKeyFile(name)) || keyShared(h.Home, st.Relays, name, key) {
 		return nil
 	}
-	if !removed(key) {
+	if !Removed(key) {
 		return locales.Err("errRelayWrite", "path", key)
 	}
 	return nil
@@ -468,8 +466,6 @@ func Removed(path string) bool {
 	err := os.Remove(path)
 	return err == nil || errors.Is(err, fs.ErrNotExist)
 }
-
-func removed(path string) bool { return Removed(path) }
 
 // keyShared 是除 name 以外还有中转的 apiKeyHelper 读 key 这个文件。
 func keyShared(home string, relays []Relay, name, key string) bool {

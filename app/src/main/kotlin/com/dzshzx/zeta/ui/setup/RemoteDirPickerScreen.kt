@@ -206,6 +206,10 @@ internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: Str
         return id to input
     }
 
+    fun finishCheckingIfIgnored() {
+        checking = false
+    }
+
     /**
      * 应用一份快照。[fromSync] 为真表示是 `dirpicker.set` 的回包：用户可能已经又键入了，不拿它改输入框；
      * 其余回包在中枢那边没有未提交修改、且本地发起操作后没再改过输入框时，把输入框对齐到中枢的路径栏文本（前往、进入、核对被拒都会改它）。
@@ -460,7 +464,10 @@ private fun launchDirConfirm(
             }
             return@launch
         }
-        if (!state.applySnapshot(snap)) return@launch
+        if (!state.applySnapshot(snap)) {
+            state.finishCheckingIfIgnored()
+            return@launch
+        }
         when (snap.confirmOutcome) {
             RemoteDirConfirmOutcome.Accept -> {
                 if (state.mode == RemoteDirPickerMode.DefaultCwd) {

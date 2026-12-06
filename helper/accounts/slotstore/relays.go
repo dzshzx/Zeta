@@ -80,11 +80,41 @@ func (s *Store) RelayDefaultModel(_ context.Context, home string) (string, error
 	return strings.TrimSpace(rec.Model), nil
 }
 
+func (s *Store) syncActiveRelayModelLocked(home string, ds *DiskState, model string) error {
+	trimmed := strings.TrimSpace(model)
+	if trimmed != "" {
+		if s.spec.EnableRelaySettings == nil {
+			return nil
+		}
+		recordPrev := !ds.RelaySetModel
+		prevModel, setModel, err := s.spec.EnableRelaySettings(home, trimmed, recordPrev)
+		if err != nil {
+			return err
+		}
+		if recordPrev && setModel {
+			ds.RelaySetModel = true
+			ds.RelayPrevModel = prevModel
+			return s.saveDiskState(home, *ds)
+		}
+		return nil
+	}
+	if ds.RelaySetModel && s.spec.ClearRelaySettings != nil {
+		if err := s.spec.ClearRelaySettings(home, false, true, ds.RelayPrevModel); err != nil {
+			return err
+		}
+		ds.RelaySetModel = false
+		ds.RelayPrevModel = ""
+		return s.saveDiskState(home, *ds)
+	}
+	return nil
+}
+
 // SetRelayDefaultModel 修改当前生效中转的默认模型；未启用中转时返回 false。
 func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (bool, error) {
 	var active bool
 	err := s.withStateLock(home, func() error {
-		name := s.CurrentRelay(home)
+		snap := s.readStateLocked(home)
+		name := s.activeRelayFromState(home, snap.ds)
 		if name == "" {
 			return nil
 		}
@@ -107,11 +137,7 @@ func (s *Store) SetRelayDefaultModel(_ context.Context, home, model string) (boo
 		if err := s.writeRelayRecord(home, rec); err != nil {
 			return err
 		}
-		if s.spec.EnableRelaySettings != nil {
-			_, _, err := s.spec.EnableRelaySettings(home, rec.Model, false)
-			return err
-		}
-		return nil
+		return s.syncActiveRelayModelLocked(home, &snap.ds, rec.Model)
 	})
 	return active, err
 }
@@ -182,9 +208,8 @@ func (h *Host) SaveRelay(ctx context.Context, in accounts.RelayInput) error {
 		if err := h.Store.writeRelayRecord(h.Home, rec); err != nil {
 			return err
 		}
-		if snap.ds.CurrentRelay == in.Name && h.Store.spec.EnableRelaySettings != nil {
-			_, _, err := h.Store.spec.EnableRelaySettings(h.Home, rec.Model, false)
-			return err
+		if snap.ds.CurrentRelay == in.Name {
+			return h.Store.syncActiveRelayModelLocked(h.Home, &snap.ds, rec.Model)
 		}
 		return nil
 	})

@@ -115,6 +115,7 @@ class HubBridge private constructor(private val parts: Parts) {
 
         fun onClosed() {
             accountsOps.onClosed()
+            configOps.onClosed()
             conversationOps.onClosed()
         }
 

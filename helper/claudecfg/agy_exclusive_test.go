@@ -653,3 +653,20 @@ func TestAgySettingsCatalogLoadedLazily(t *testing.T) {
 		t.Fatalf("expected 1 memoized catalog load for orchestrator update, got %d", calls)
 	}
 }
+
+func TestAgyRejectsClaudeExclusivePermissionExtras(t *testing.T) {
+	home := t.TempDir()
+	s := New(home).ForHarness("agy")
+	if _, err := s.SetAutoModeView(PermissionsQuery{}, &AutoModeConfig{Allow: []string{"Bash"}}); err == nil {
+		t.Fatal("agy 不应允许写入 autoMode")
+	}
+	if _, err := s.SetAdditionalDirectoriesView(PermissionsQuery{}, []string{"/tmp"}); err == nil {
+		t.Fatal("agy 不应允许写入 additionalDirectories")
+	}
+	if _, err := s.SetDisableBypassPermissionsModeView(PermissionsQuery{}, "disable"); err == nil {
+		t.Fatal("agy 不应允许写入 disableBypassPermissionsMode")
+	}
+	if _, err := os.Stat(agySettingsPath(home)); !os.IsNotExist(err) {
+		t.Fatalf("被拒后不应写出 agy settings.json，err=%v", err)
+	}
+}
