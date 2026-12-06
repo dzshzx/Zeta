@@ -154,7 +154,7 @@ type bridge struct {
 	allowedTools        []permRule
 
 	prompts bridgekit.PromptRegistry[pendingPrompt]
-	ids     bridgekit.IDSource // 消息编号（见 bridgekit.IDSource）
+	ids     bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 
 	turnSeq        int
 	activeTurn     *turnState
@@ -260,7 +260,7 @@ func (b *bridge) start() error {
 		return err
 	}
 	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
-		relay, err := bridgekit.StartMCPRelay("agy-mcp-", b.EmitFromExternal)
+		relay, err := bridgekit.StartMCPRelay("agy-mcp-", &b.ids, b.EmitFromExternal)
 		if err != nil {
 			return fail(err)
 		}

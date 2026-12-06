@@ -65,7 +65,6 @@ func (b *bridge) canPreemptActiveTurn() bool {
 // startOutOfTurnStreamLocked 在没有进行中 session/prompt 时收到协调者推送事件，
 // 自动开启一段轮外流，让上层进入忙碌流式展示状态，并武装无活动收尾定时器。
 func (b *bridge) startOutOfTurnStreamLocked() *turnStream {
-	b.turnSeq++
 	ts := b.newTurnStream()
 	ts.outOfTurn = true
 	ts.startedAt = b.Now()
