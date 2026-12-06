@@ -79,7 +79,7 @@ rules=(
   "hub/hostname.go|$remote"
   "helper/host/*|$remote"
   "helper/hosts.go|$remote"
-  "helper/hostlink.go|$remote"
+  "helper/conversations.go|$remote"
   "$P/core/ssh/*|$remote"
   "$P/core/SshService.kt|$remote"
   "$P/core/NetworkChange.kt|$remote"
