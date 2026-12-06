@@ -1,23 +1,13 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +26,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -60,12 +49,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
@@ -101,11 +87,7 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
-import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -117,11 +99,8 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
-import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
-import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
@@ -371,8 +350,7 @@ fun SessionPane(
             )
         }
     val fadeColor = paneBaseColor()
-    val effectiveSearchExpanded =
-        canExpandSearch(searchExpanded, revealed, backHandlerEnabled, selecting, reordering)
+    val effectiveSearchExpanded = canExpandSearch(searchExpanded, revealed, selecting, reordering)
     Box(modifier = modifier.width(width).fillMaxSize()) {
         PaneListLayer(
             activeBackdrop = activeBackdrop,
@@ -453,7 +431,7 @@ fun SessionPane(
     }
 
     DismissEmptySearchOnImeHide(
-        active = effectiveSearchExpanded,
+        active = effectiveSearchExpanded && backHandlerEnabled,
         queryEmpty = query.isEmpty(),
         onDismiss = {
             focusManager.clearFocus()
@@ -461,7 +439,7 @@ fun SessionPane(
         },
     )
 
-    // 注册在 SearchBar 之后、多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
+    // 注册在多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
     SearchBackHandler(
         revealed = revealed,
         backHandlerEnabled = backHandlerEnabled,
@@ -1081,14 +1059,13 @@ private fun PaneTopHeader(
     }
 }
 
-/** 仅在侧栏露出、无上层覆盖页且未处于多选/调序态时，才允许搜索框保持展开，避免底层 SearchBar 拦截返回键。 */
+/** 仅在侧栏露出且未处于多选/调序态时才允许搜索框保持展开；上层覆盖页打开时保持原展开态，避免 Miuix InputField 在 100ms 后自动清空搜索词。 */
 private fun canExpandSearch(
     expanded: Boolean,
     revealed: Boolean,
-    backHandlerEnabled: Boolean,
     selecting: Boolean,
     reordering: Boolean,
-): Boolean = expanded && revealed && backHandlerEnabled && !selecting && !reordering
+): Boolean = expanded && revealed && !selecting && !reordering
 
 /** 搜索态的返回拦截：清空搜索词并收起搜索态、焦点与键盘。 */
 @Composable
@@ -1205,181 +1182,6 @@ private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit
                 SessionReveal.request = null
                 reveal(id)
             }
-    }
-}
-
-/** 侧栏底栏右侧变形胶囊内相邻图标的间距，与 `GlassActionPillGroup` 一致。 */
-private val PaneBottomActionGap = 4.dp
-
-/** 底栏右侧变形胶囊的宽度过渡时长（ms），单调无过冲，与图标错峰切换对齐。 */
-private const val PaneBottomActionWidthAnimMs = 200
-
-/** 底栏右侧图标切换的错峰淡出/淡入时长（ms）：旧图标先淡出后再淡入新图标，避免两套图标重叠。 */
-private const val PaneBottomActionFadeOutMs = 80
-private const val PaneBottomActionFadeInMs = 120
-
-/** 侧栏底部：搜索框与右侧统一的单块液态玻璃操作胶囊（搜索展开时为关闭，常态为归档+设置或单设置）。 */
-@Composable
-private fun PaneBottomBar(
-    query: String,
-    searchExpanded: Boolean,
-    onQueryChange: (String) -> Unit,
-    onSearchExpandedChange: (Boolean) -> Unit,
-    searching: Boolean,
-    showArchived: Boolean,
-    archivedCount: Int,
-    onShowArchived: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val hasArchiveAction = !searching && (showArchived || archivedCount > 0)
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchCapsule(
-            query = query,
-            expanded = searchExpanded,
-            onQueryChange = onQueryChange,
-            onExpandedChange = onSearchExpandedChange,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        PaneBottomActionPill(
-            searchExpanded = searchExpanded,
-            hasArchiveAction = hasArchiveAction,
-            showArchived = showArchived,
-            archivedCount = archivedCount,
-            onCancelSearch = {
-                onSearchExpandedChange(false)
-                onQueryChange("")
-                focusManager.clearFocus()
-                keyboard?.hide()
-            },
-            onShowArchived = onShowArchived,
-            onOpenSettings = onOpenSettings,
-        )
-    }
-}
-
-/** 侧栏底栏右侧统一玻璃胶囊：在单钮（关闭或仅设置）与双钮（归档+设置）之间沿单块液态玻璃平滑变形， 避免与 `SearchBar` 内置退出动画叠加导致三钮并排、阴影裁剪或双层玻璃叠影。 */
-@Composable
-private fun PaneBottomActionPill(
-    searchExpanded: Boolean,
-    hasArchiveAction: Boolean,
-    showArchived: Boolean,
-    archivedCount: Int,
-    onCancelSearch: () -> Unit,
-    onShowArchived: (Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val backdrop = currentGlassBackdrop()
-    val endInset = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
-    val targetWidth =
-        if (!searchExpanded && hasArchiveAction) {
-            GlassPillGroupHeight + IconButtonSize.Large.box + PaneBottomActionGap
-        } else {
-            GlassPillGroupHeight
-        }
-    val pillWidth by
-        animateDpAsState(
-            targetValue = targetWidth,
-            animationSpec =
-                tween(durationMillis = PaneBottomActionWidthAnimMs, easing = FastOutSlowInEasing),
-            label = "paneBottomActionWidth",
-        )
-    Box(
-        modifier =
-            Modifier.width(pillWidth)
-                .height(GlassPillGroupHeight)
-                .clearGlassCapsule(backdrop)
-                .pointerInput(Unit) { detectTapGestures {} },
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().clip(CircleShape),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            AnimatedContent(
-                targetState = searchExpanded,
-                transitionSpec = {
-                    fadeIn(
-                        animationSpec =
-                            tween(
-                                durationMillis = PaneBottomActionFadeInMs,
-                                delayMillis = PaneBottomActionFadeOutMs,
-                            ),
-                    ) togetherWith
-                        fadeOut(
-                            animationSpec = tween(durationMillis = PaneBottomActionFadeOutMs),
-                        ) using
-                        SizeTransform(clip = false)
-                },
-                contentAlignment = Alignment.CenterEnd,
-                label = "paneBottomActionIcons",
-            ) { expanded ->
-                if (expanded) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = endInset),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        FlatIconButton(
-                            icon = MiuixSymbolIcons.Close1,
-                            contentDescription = Strings.commonCancel(),
-                            size = IconButtonSize.Large,
-                            onClick = onCancelSearch,
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier =
-                            Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
-                                .padding(horizontal = endInset),
-                        horizontalArrangement = Arrangement.spacedBy(PaneBottomActionGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (hasArchiveAction) {
-                            ArchiveToggle(showArchived, archivedCount, onShowArchived)
-                        }
-                        FlatIconButton(
-                            icon = MiuixSymbolIcons.Settings,
-                            contentDescription = Strings.sidebarSettings(),
-                            size = IconButtonSize.Large,
-                            onClick = onOpenSettings,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 看归档时是返回全部对话的键，有归档的会话时是进归档的键，都没有时不显示。 */
-@Composable
-private fun ArchiveToggle(
-    showArchived: Boolean,
-    archivedCount: Int,
-    onShowArchived: (Boolean) -> Unit,
-) {
-    when {
-        showArchived -> {
-            FlatIconButton(
-                icon = MiuixSymbolIcons.ChevronBackward,
-                contentDescription = Strings.sidebarBackToAll(),
-                size = IconButtonSize.Large,
-                onClick = { onShowArchived(false) },
-            )
-        }
-        archivedCount > 0 -> {
-            FlatIconButton(
-                icon = ZetaIcons.Archive,
-                contentDescription = Strings.sidebarArchivedCount(archivedCount),
-                size = IconButtonSize.Large,
-                onClick = { onShowArchived(true) },
-            )
-        }
     }
 }
 
@@ -1502,35 +1304,6 @@ private fun BatchDeleteDialog(
         destructive = true,
         onConfirm = onConfirm,
         onDismissRequest = onDismiss,
-    )
-}
-
-/** 底部的搜索框：搜索胶囊，自带搜索图标和清空键；右侧关闭钮由 `PaneBottomActionPill` 统一承载。键盘上的“搜索”只收起键盘，结果随打字出来。 */
-@Composable
-private fun SearchCapsule(
-    query: String,
-    expanded: Boolean,
-    onQueryChange: (String) -> Unit,
-    onExpandedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    GlassSearchField(
-        query = query,
-        onQueryChange = onQueryChange,
-        expanded = expanded,
-        onExpandedChange = onExpandedChange,
-        modifier = modifier,
-        label = Strings.sidebarSearch(),
-        onSearch = {
-            keyboard?.hide()
-            focusManager.clearFocus()
-        },
-        color = paneFieldColor(),
-        glass = true,
-        insideMargin = DpSize.Zero,
-        showOutsideCancel = false,
     )
 }
 
