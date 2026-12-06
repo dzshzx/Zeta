@@ -1,6 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -452,5 +456,75 @@ class GlassBackdropContractTest : ShotTest() {
         compose.onNodeWithTag("glass-submit-btn").performClick()
         compose.waitForIdle()
         assertEquals(0, clicks)
+    }
+
+    @Test
+    fun disabledComposerSendButtonExposesDisabledSemanticsAndBlocksPassThrough() {
+        var underlayClicks = 0
+        var sends = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Box(Modifier.clickable { underlayClicks++ }) {
+                    Composer(
+                        state = TextFieldState(),
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        commands = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onPickFolder = null,
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSlashTyped = {},
+                        onSend = { sends++ },
+                        onStop = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val sendNode = compose.onNodeWithContentDescription(Strings.composerSend())
+        val semantics = sendNode.fetchSemanticsNode()
+        assertEquals(Role.Button, semantics.config[SemanticsProperties.Role])
+        assertTrue("禁用发送键应标记 Disabled 语义", SemanticsProperties.Disabled in semantics.config)
+        assertFalse("禁用发送键不应残留 OnClick 语义", SemanticsActions.OnClick in semantics.config)
+        sendNode.performClick()
+        compose.waitForIdle()
+        assertEquals("禁用发送键不应触发发送", 0, sends)
+        assertEquals("禁用发送键应拦截触摸不穿透到底层", 0, underlayClicks)
+    }
+
+    @Test
+    fun miuixPageBottomBarProvidesEdgeBackdropAndInGlassBarContext() {
+        var pageBackdrop: Backdrop? = null
+        var bottomEffectiveBackdrop: Backdrop? = null
+        var bottomInGlassBar = false
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                MiuixPage(
+                    title = "底栏串联验证",
+                    onBack = {},
+                    bottomBar = {
+                        bottomEffectiveBackdrop = currentGlassBackdrop()
+                        bottomInGlassBar = LocalInGlassTopBar.current
+                        Box(Modifier.fillMaxWidth().height(48.dp))
+                    },
+                ) {
+                    item { pageBackdrop = LocalPageBackdrop.current }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertNotNull("测试环境开启毛玻璃后应有页面背景", pageBackdrop)
+        assertNotNull("底栏应拿到边栏合成背景", bottomEffectiveBackdrop)
+        assertNotSame("底栏玻璃控件应串联采样边栏合成背景而非原始页面图", pageBackdrop, bottomEffectiveBackdrop)
+        assertTrue("底栏应下发 LocalInGlassTopBar 供栏内玻璃控件使用", bottomInGlassBar)
     }
 }

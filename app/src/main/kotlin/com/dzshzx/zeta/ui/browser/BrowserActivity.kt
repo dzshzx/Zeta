@@ -50,8 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -78,7 +76,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -95,7 +93,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
@@ -407,58 +405,48 @@ private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: 
 private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     val backdrop = LocalPageBackdrop.current
     val glass = backdrop?.let { rememberEdgeBarGlass(it) }
-    val surface = MiuixTheme.colorScheme.surface
-    val fallbackScrim =
-        remember(surface) {
-            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f)))
-        }
     Box(Modifier.fillMaxWidth()) {
         Box(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .then(
-                    if (glass != null) Modifier.bottomBarGlass(glass)
-                    else Modifier.background(fallbackScrim),
-                ),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomBarSurface(glass),
         ) {
             Column {
                 Spacer(Modifier.height(BottomBarBandHeight))
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
-        Row(
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                        ),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconActionButton(
-                icon = MiuixSymbolIcons.ChevronBackward,
-                contentDescription = Strings.browserBack(),
-                enabled = canGoBack,
-                glass = true,
-                backdrop = glass?.buttons,
-                onClick = onGoBack,
-            )
-            BrowserActionPill(url = url, glass = glass)
+        EdgeBarBackdropHost(glass?.buttons) {
+            Row(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            ),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconActionButton(
+                    icon = MiuixSymbolIcons.ChevronBackward,
+                    contentDescription = Strings.browserBack(),
+                    enabled = canGoBack,
+                    onClick = onGoBack,
+                )
+                BrowserActionPill(url = url)
+            }
         }
     }
 }
 
 /** 底栏右侧三合一玻璃胶囊：前进、刷新/停止、外部浏览器打开。 */
 @Composable
-private fun BrowserActionPill(url: String, glass: EdgeBarGlass?) {
+private fun BrowserActionPill(url: String) {
     val context = LocalContext.current
     val loading = AgentBrowser.loading
     val hasPage = AgentBrowser.hasPage()
-    GlassActionPillGroup(backdrop = glass?.buttons) {
+    GlassActionPillGroup {
         FlatIconButton(
             icon = MiuixSymbolIcons.ChevronForward,
             contentDescription = Strings.browserForward(),

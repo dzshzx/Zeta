@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -86,10 +85,7 @@ fun PageTopBar(
     val blurEnabled = edgeGlass != null
     val useCenteredTitle = centeredTitle || titleContent != null
     PageBlurHost(backdrop) {
-        CompositionLocalProvider(
-            LocalInGlassTopBar provides true,
-            LocalEdgeBarBackdrop provides edgeGlass?.buttons,
-        ) {
+        EdgeBarBackdropHost(edgeGlass?.buttons) {
             PageTopBarLayout(
                 modifier = modifier,
                 useCenteredTitle = useCenteredTitle,

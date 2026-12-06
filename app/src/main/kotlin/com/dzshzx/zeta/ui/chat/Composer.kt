@@ -11,8 +11,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +54,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -97,6 +94,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
+import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -110,7 +108,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 默认工具的权限模式值和本地化名字（从核心工具描述实时读取，随界面语言变化）。 */
@@ -718,7 +715,7 @@ private fun SendButton(
     }
 }
 
-/** 发送键交互修饰符：麦克风态挂按住说话手势，其余态挂玻璃按压反馈与点击。 */
+/** 发送键交互修饰符：麦克风态挂按住说话手势，其余态复用玻璃点击与禁用防穿透拦截。 */
 @Composable
 private fun sendButtonActionModifier(
     mic: Boolean,
@@ -732,15 +729,7 @@ private fun sendButtonActionModifier(
         return Modifier.semantics { contentDescription = Strings.composerHoldToTalk() }
             .holdToTalk(voice, haptics, onVoiceSend)
     }
-    val interaction = remember { MutableInteractionSource() }
-    return Modifier.then(if (actionable) Modifier.glassPress(interaction) else Modifier)
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            enabled = actionable,
-            role = Role.Button,
-            onClick = onClick,
-        )
+    return Modifier.glassClickable(enabled = actionable, onClick = onClick)
 }
 
 /** 说话时麦克风玻璃钮背后随音量放大的中性光晕。 */
