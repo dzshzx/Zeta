@@ -100,12 +100,16 @@ const (
 	PermissionsCommand = "permissions"
 )
 
-// SettingsCommandsFor 是对话所用工具 harness 的 /config 和 /permissions 的说明（工具名照工具描述）。
+// SettingsCommandsFor 是对话所用工具 harness 的本地设置命令说明；仅工具支持工具权限表（Caps.PermissionRules）时包含 /permissions。
 func SettingsCommandsFor(harness string) []Command {
-	return []Command{
-		{Name: ConfigCommand, Description: locales.ChatSlashConfig(harnessdef.For(harness).Info().Names.Title)},
-		{Name: PermissionsCommand, Description: locales.ChatSlashPermissions()},
+	info := harnessdef.For(harness).Info()
+	cmds := []Command{
+		{Name: ConfigCommand, Description: locales.ChatSlashConfig(info.Names.Title)},
 	}
+	if info.Caps.PermissionRules {
+		cmds = append(cmds, Command{Name: PermissionsCommand, Description: locales.ChatSlashPermissions()})
+	}
+	return cmds
 }
 
 // SettingsCommand 是 text 单独是哪条设置命令（前后的空白不算），不是时为空。
@@ -115,4 +119,13 @@ func SettingsCommand(text string) string {
 		return text[1:]
 	}
 	return ""
+}
+
+// SettingsCommandFor 是 text 在工具 harness 下单独对应的本地设置命令；工具不支持工具权限表时不拦截 /permissions。
+func SettingsCommandFor(harness, text string) string {
+	cmd := SettingsCommand(text)
+	if cmd == PermissionsCommand && !harnessdef.For(harness).Info().Caps.PermissionRules {
+		return ""
+	}
+	return cmd
 }

@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.chat.EffortChip
 import com.dzshzx.zeta.ui.chat.HostCpuButton
 import com.dzshzx.zeta.ui.chat.PermissionModeChip
 import com.dzshzx.zeta.ui.chat.UsageButton
+import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -331,7 +332,7 @@ class GlassBackdropContractTest : ShotTest() {
         val descriptions =
             listOf(
                 Strings.composerAttach(),
-                Strings.composerPermissionMode(Strings.composerModeBypass()),
+                Strings.composerPermissionMode(permissionModeLabel("bypassPermissions")),
                 Strings.composerContextUsagePercent(50),
                 Strings.chatDeviceLoadCpu(50),
                 Strings.composerStop(),

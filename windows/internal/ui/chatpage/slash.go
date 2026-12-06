@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// settingsCommand 只接管单独发送的裸命令（复用 hub/composer.ResolveSettingsCommand）；编辑旧消息时，文字仍是那条消息的内容。
+// settingsCommand 只接管当前工具支持且单独发送的裸命令；编辑旧消息时，文字仍是那条消息的内容。
 func settingsCommand(p *chatPane, text string) string {
-	return comp.ResolveSettingsCommand(text, p.acts.editing != nil)
+	return comp.ResolveSettingsCommandFor(p.tool(), text, p.acts.editing != nil)
 }
 
 // 斜杠命令（同 Composer.kt 的 SlashSuggestions）：光标前那个词是「/名字」（在开头或空白后面，见 chat.SlashAt）时，输入框上方列出

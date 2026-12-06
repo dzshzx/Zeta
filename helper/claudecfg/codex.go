@@ -30,72 +30,41 @@ func codexModelsCachePath(home string) string  { return codexDir(home) + "/model
 var codexAgentKnown = []string{"name", "description", "model", "tools"}
 
 func codexDefaultsOf(s *object) Defaults {
+	approval := nonBlank(s, "approval_policy")
+	sandbox := nonBlank(s, "sandbox_mode")
 	return Defaults{
 		Model:          nonBlank(s, "model"),
 		Effort:         nonBlank(s, "model_reasoning_effort"),
-		PermissionMode: codexModeToZeta(nonBlank(s, "approval_policy"), nonBlank(s, "sandbox_mode")),
+		PermissionMode: harnessdef.CodexPolicyToMode(approval, sandbox),
+		ApprovalPolicy: approval,
+		SandboxMode:    sandbox,
 		Efforts:        []ModelEffort{},
 	}
 }
 
-// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析 Zeta 权限模式；文件无效或未设时返回空串。
+// CodexDefaultModeFromConfig 从 ~/.codex/config.toml 原文解析 Codex 权限快捷档；文件无效或未设时返回空串。
 func CodexDefaultModeFromConfig(data []byte) string {
 	o, err := parseTOMLObject(data)
 	if err != nil {
 		return ""
 	}
-	return codexModeToZeta(nonBlank(o, "approval_policy"), nonBlank(o, "sandbox_mode"))
+	return harnessdef.CodexPolicyToMode(nonBlank(o, "approval_policy"), nonBlank(o, "sandbox_mode"))
 }
 
-func codexModeToZeta(approval, sandbox string) string {
-	approval = strings.TrimSpace(approval)
-	sandbox = strings.TrimSpace(sandbox)
-	if approval == "" && sandbox == "" {
-		return ""
-	}
-	switch {
-	case sandbox == "danger-full-access" && approval == "never":
-		return "bypassPermissions"
-	case sandbox == "read-only":
-		return "plan"
-	case approval == "never":
-		return "auto"
-	case approval == "on-request":
-		return "acceptEdits"
-	case approval == "untrusted":
-		return "default"
-	case sandbox == "danger-full-access":
-		return "bypassPermissions"
-	default:
-		return "default"
-	}
-}
-
-// applyCodexDefaultMode 把 Zeta 的 5 档权限模式映射为 Codex 的 approval_policy + sandbox_mode。
+// applyCodexDefaultMode 把 Codex 原生快捷档（含旧别名）映射为 ~/.codex/config.toml 的 approval_policy + sandbox_mode。
 // 空串表示清除两项，恢复 Codex 内置默认。
 func applyCodexDefaultMode(s *object, mode string) error {
-	switch mode {
-	case "":
+	if strings.TrimSpace(mode) == "" {
 		s.del("approval_policy")
 		s.del("sandbox_mode")
-	case "default":
-		s.set("approval_policy", "untrusted")
-		s.set("sandbox_mode", "workspace-write")
-	case "acceptEdits":
-		s.set("approval_policy", "on-request")
-		s.set("sandbox_mode", "workspace-write")
-	case "plan":
-		s.set("approval_policy", "on-request")
-		s.set("sandbox_mode", "read-only")
-	case "auto":
-		s.set("approval_policy", "never")
-		s.set("sandbox_mode", "workspace-write")
-	case "bypassPermissions":
-		s.set("approval_policy", "never")
-		s.set("sandbox_mode", "danger-full-access")
-	default:
+		return nil
+	}
+	approval, sandbox, ok := harnessdef.CodexModeToPolicy(mode)
+	if !ok {
 		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
 	}
+	s.set("approval_policy", approval)
+	s.set("sandbox_mode", sandbox)
 	return nil
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
@@ -263,15 +264,21 @@ private fun RuleEditor(
     val original = heldWhileLeaving(current)
     val initialDraft by rememberJsonState {
         original?.let(NotifyRules::draftOf)
-            ?: RuleDraft(
-                "",
-                "",
-                "",
-                "",
-                null,
-                "",
-                harness = Harnesses.normalize(defaultHarness),
-            )
+            ?: run {
+                val resolved = Harnesses.normalize(defaultHarness)
+                RuleDraft(
+                    "",
+                    "",
+                    "",
+                    "",
+                    null,
+                    "",
+                    permissionMode =
+                        Harnesses.normalizePermission(resolved, NotifyRules.DEFAULT_MODE, false)
+                            .first,
+                    harness = resolved,
+                )
+            }
     }
     var draft by rememberJsonState { initialDraft }
     val update: (RuleDraft.() -> RuleDraft) -> Unit = { change -> draft = draft.change() }
@@ -670,12 +677,16 @@ private fun RuleRunGroup(
 
 @Composable
 private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
-    // 自动接受编辑只放行改文件；完全放行与 Antigravity 的全部放行放行所有操作；自动判断由工具自己决定放行哪些。只给信得过的应用这样设
+    // 仅自动接受编辑的风险等级只放行改文件；其余高风险或全部放行均可能放行命令。只给信得过的应用这样设
     val allowAllOn = Harnesses.allowAll(harness, allowAll)
     val riskLabel =
-        if (allowAllOn) Strings.settingsFollowAgyAllowAll() else permissionModeLabel(mode)
+        if (allowAllOn) Strings.settingsFollowAgyAllowAll() else permissionModeLabel(mode, harness)
     val riskSummary =
-        if (!allowAllOn && mode == "acceptEdits") Strings.notifyRiskEdits()
+        if (
+            !allowAllOn &&
+                Harnesses.desc(harness).permissionModeRisk(mode) == HarnessOption.RISK_EDITS
+        )
+            Strings.notifyRiskEdits()
         else Strings.notifyRiskAll()
     NoticeRow(
         title = Strings.notifyModeRisk(riskLabel),

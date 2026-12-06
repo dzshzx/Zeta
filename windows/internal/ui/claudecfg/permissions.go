@@ -63,8 +63,11 @@ func choiceLabels() []string {
 	return out
 }
 
-// OpenPermissions 打开工具权限页，按 cwd 查 MCP 服务器和工具。
+// OpenPermissions 打开工具权限页，按 cwd 查 MCP 服务器和工具；工具不支持工具权限表时直接返回。
 func (p *Page) OpenPermissions(cwd string) {
+	if !p.harness().Caps.PermissionRules {
+		return
+	}
 	sc := p.push(viewPermissions)
 	p.perm = permState{cwd: cwd, slot: sc.Slot()}
 	p.reloadPermissions()

@@ -447,6 +447,9 @@ private data class TaskFormSnapshot(
     companion object {
         fun initialOf(original: ScheduledTask?, defaultHarness: String): TaskFormSnapshot {
             val rule = original?.rule
+            val resolvedHarness = Harnesses.normalize(original?.harness ?: defaultHarness)
+            val defaultMode =
+                Harnesses.normalizePermission(resolvedHarness, Schedules.DEFAULT_MODE, false).first
             return TaskFormSnapshot(
                 name = original?.name.orEmpty(),
                 prompt = original?.prompt.orEmpty(),
@@ -460,10 +463,10 @@ private data class TaskFormSnapshot(
                     },
                 days = (rule as? ScheduleRule.Weekly)?.days ?: Workdays,
                 hours = (rule as? ScheduleRule.Interval)?.hours ?: DefaultHours,
-                harness = Harnesses.normalize(original?.harness ?: defaultHarness),
+                harness = resolvedHarness,
                 cwd = original?.cwd.orEmpty(),
                 model = original?.model,
-                mode = original?.permissionMode ?: Schedules.DEFAULT_MODE,
+                mode = original?.permissionMode ?: defaultMode,
                 allowAll = original?.allowAll ?: false,
                 newSession = original?.newSession ?: true,
                 onlyOnChange = original?.onlyOnChange ?: false,

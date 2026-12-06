@@ -134,7 +134,7 @@ struct ComposerView: View {
                         enabled: enabled, pickPhotos: { pickingPhotos = true }, takePhoto: { takingPhoto = true },
                         pickFiles: { pickingFiles = true },
                         insert: insert, manage: { managingPrompts = true })
-                    ModeMenu(composer: state)
+                    ModeMenu(composer: state, harness: chat.harness, backend: chat.backend)
                     Spacer(minLength: 0)
                     ModelMenuButton(menu: state.model)
                     EffortMenu(composer: state)
@@ -180,7 +180,10 @@ struct ComposerView: View {
             if !sent.sent, chat.convID == originConvID, shownRev == revBefore, text.isEmpty {
                 text = draftText
             }
-            settingsPage = sent.open.flatMap(SettingsPage.init(rawValue:))
+            if let page = sent.open.flatMap(SettingsPage.init(rawValue:)),
+               page != .permissions || model.harness(chat.harness, on: chat.backend).caps.permissionRules {
+                settingsPage = page
+            }
         }
     }
 

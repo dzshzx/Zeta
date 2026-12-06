@@ -20,12 +20,14 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessCaps
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.setup.AgyHooksScreen
@@ -237,13 +239,27 @@ private fun hostDefaultsGroup(
                 )
             }
         }
-        item { DefaultPermissionModePreference(hub, backend, harness) }
-        if (desc.caps.toolPermission) {
-            item { DefaultToolPermissionPreference(hub, backend, harness) }
-        }
+        permissionDefaultItems(hub, backend, harness, desc)
         if (desc.caps.contextWindow) {
             item { CompactWindowPreference(hub, backend, harness) }
         }
+    }
+}
+
+private fun PreferenceGroupScope.permissionDefaultItems(
+    hub: ConversationHub,
+    backend: String,
+    harness: String,
+    desc: HarnessDesc,
+) {
+    if (desc.hasOrthogonalPermissions) {
+        item { DefaultApprovalPolicyPreference(hub, backend, harness) }
+        item { DefaultSandboxModePreference(hub, backend, harness) }
+    } else {
+        item { DefaultPermissionModePreference(hub, backend, harness) }
+    }
+    if (desc.caps.toolPermission) {
+        item { DefaultToolPermissionPreference(hub, backend, harness) }
     }
 }
 
@@ -299,7 +315,9 @@ private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HostPage) 
         entry("Skills", HostPage.Skills)
         entry(Strings.settingsHostMcpServers(), HostPage.Mcp)
         entry(Strings.settingsHostSubagents(), HostPage.Agents)
-        entry(Strings.settingsHostToolPermissions(), HostPage.ToolPermissions)
+        if (desc.caps.permissionRules) {
+            entry(Strings.settingsHostToolPermissions(), HostPage.ToolPermissions)
+        }
         extraConfigPages(desc.caps.pages).forEach { (title, page) -> entry(title, page) }
     }
 }

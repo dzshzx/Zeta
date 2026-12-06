@@ -50,6 +50,44 @@
         "dontAsk",
         "bypassPermissions"
       ],
+      "permission_mode_options": [
+        {
+          "value": "default",
+          "label": "逐项确认",
+          "label_code": "harnessModeDefault",
+          "risk": "safe"
+        },
+        {
+          "value": "acceptEdits",
+          "label": "自动接受编辑",
+          "label_code": "harnessModeAcceptEdits",
+          "risk": "edits"
+        },
+        {
+          "value": "plan",
+          "label": "计划模式",
+          "label_code": "harnessModePlan",
+          "risk": "plan"
+        },
+        {
+          "value": "auto",
+          "label": "自动判断",
+          "label_code": "harnessModeAuto",
+          "risk": "auto"
+        },
+        {
+          "value": "dontAsk",
+          "label": "不再询问",
+          "label_code": "harnessModeDontAsk",
+          "risk": "safe"
+        },
+        {
+          "value": "bypassPermissions",
+          "label": "完全放行",
+          "label_code": "harnessModeBypass",
+          "risk": "danger"
+        }
+      ],
       "default_mode": "default",
       "mode_unset": {
         "value": "",
@@ -231,6 +269,32 @@
         "acceptEdits",
         "plan",
         "auto"
+      ],
+      "permission_mode_options": [
+        {
+          "value": "default",
+          "label": "逐项确认",
+          "label_code": "harnessModeDefault",
+          "risk": "safe"
+        },
+        {
+          "value": "acceptEdits",
+          "label": "自动接受编辑",
+          "label_code": "harnessModeAcceptEdits",
+          "risk": "edits"
+        },
+        {
+          "value": "plan",
+          "label": "计划模式",
+          "label_code": "harnessModePlan",
+          "risk": "plan"
+        },
+        {
+          "value": "auto",
+          "label": "自动判断",
+          "label_code": "harnessModeAuto",
+          "risk": "auto"
+        }
       ],
       "default_mode": "auto",
       "mode_unset": {
@@ -467,18 +531,77 @@
         "effort": "per_model"
       },
       "permission_modes": [
-        "default",
-        "acceptEdits",
-        "plan",
-        "auto",
-        "bypassPermissions"
+        "read-only",
+        "on-request",
+        "full-auto",
+        "danger-full-access"
       ],
-      "default_mode": "default",
+      "permission_mode_options": [
+        {
+          "value": "read-only",
+          "label": "只读规划",
+          "label_code": "harnessModeCodexReadOnly",
+          "risk": "plan"
+        },
+        {
+          "value": "on-request",
+          "label": "按需询问",
+          "label_code": "harnessModeCodexOnRequest",
+          "risk": "safe"
+        },
+        {
+          "value": "full-auto",
+          "label": "全自动工作区",
+          "label_code": "harnessModeCodexFullAuto",
+          "risk": "auto"
+        },
+        {
+          "value": "danger-full-access",
+          "label": "完全放行",
+          "label_code": "harnessModeCodexFullAccess",
+          "risk": "danger"
+        }
+      ],
+      "default_mode": "on-request",
       "mode_unset": {
         "value": "",
         "label": "默认权限",
         "label_code": "harnessModeUnsetPermissions"
       },
+      "approval_policies": [
+        {
+          "value": "untrusted",
+          "label": "仅信任安全命令",
+          "label_code": "harnessCodexApprovalUntrusted"
+        },
+        {
+          "value": "on-request",
+          "label": "按需询问",
+          "label_code": "harnessCodexApprovalOnRequest"
+        },
+        {
+          "value": "never",
+          "label": "从不询问",
+          "label_code": "harnessCodexApprovalNever"
+        }
+      ],
+      "sandbox_modes": [
+        {
+          "value": "read-only",
+          "label": "只读",
+          "label_code": "harnessCodexSandboxReadOnly"
+        },
+        {
+          "value": "workspace-write",
+          "label": "工作区可写",
+          "label_code": "harnessCodexSandboxWorkspaceWrite"
+        },
+        {
+          "value": "danger-full-access",
+          "label": "完全访问",
+          "label_code": "harnessCodexSandboxDangerFullAccess"
+        }
+      ],
       "fallback_models": [
         {
           "value": "gpt-5.4",

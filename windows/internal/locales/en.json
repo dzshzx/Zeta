@@ -1106,6 +1106,8 @@
   "mcpLoginNoCallback": "After you finish signing in in your browser, come back and click Refresh",
   "claudecfgDefaultModeShort": "Default mode",
   "claudecfgDefaultToolPerm": "Default tool approval",
+  "claudecfgApprovalPolicy": "Approval policy",
+  "claudecfgSandboxMode": "Sandbox mode",
   "claudecfgToolPermReview": "Review each",
   "claudecfgToolPermSandbox": "Allow in sandbox",
   "claudecfgToolPermAlways": "Always allow",

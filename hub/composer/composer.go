@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -110,18 +111,24 @@ func ModeChoicesFor(harness string) []Choice {
 	return out
 }
 
-// ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
+// ModeLabelForInfo 从工具描述 info 返回权限模式 mode 按当前语言显示的标签；
 // 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
-func ModeLabelFor(harness, mode string) string {
-	for _, m := range chat.PermissionModesFor(harness) {
+func ModeLabelForInfo(info sessionproto.HarnessInfo, mode string) string {
+	for _, m := range chat.PermissionModesForInfo(info) {
 		if m.Value == mode {
 			return m.Label()
 		}
 	}
 	if mode == "" {
-		return harnessdef.For(harness).Info().ModeUnset.In(i18n.Locale()).Label
+		return info.ModeUnset.In(i18n.Locale()).Label
 	}
 	return mode
+}
+
+// ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
+// 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
+func ModeLabelFor(harness, mode string) string {
+	return ModeLabelForInfo(harnessdef.For(harness).Info(), mode)
 }
 
 // ---- 斜杠命令与光标换算 ----
@@ -186,6 +193,14 @@ func ResolveSettingsCommand(text string, editing bool) string {
 		return ""
 	}
 	return chat.SettingsCommand(text)
+}
+
+// ResolveSettingsCommandFor 按工具能力识别裸设置命令（工具不支持工具权限表时不拦截 /permissions）；正在编辑旧消息时不拦截。
+func ResolveSettingsCommandFor(harness, text string, editing bool) string {
+	if editing {
+		return ""
+	}
+	return chat.SettingsCommandFor(harness, text)
 }
 
 // ---- 草稿与撤回 ----

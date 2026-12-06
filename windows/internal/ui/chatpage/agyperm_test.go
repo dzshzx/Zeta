@@ -104,26 +104,28 @@ func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f.notSee(t, "工具放行")
 }
 
-// 按钮样子：开着本对话全部放行时不论模式都是完全放行的红色感叹号；关着或没有（Claude Code 对话）时按模式。
+// 按钮样子：开着本对话全部放行时不论风险等级都是完全放行的红色感叹号；关着或没有时按风险等级（跨工具通用）。
 func TestModeIconAllowAll(t *testing.T) {
 	k := widget.For(false)
 	cases := []struct {
-		mode     string
+		risk     string
 		allowAll *chat.AllowAll
 		icon     *ui.SVG
 		tint     ui.Color
 	}{
 		{"auto", &chat.AllowAll{On: true}, widget.IconShieldBypass, k.Error},
 		{"plan", &chat.AllowAll{On: true, Locked: true}, widget.IconShieldBypass, k.Error},
-		{"default", &chat.AllowAll{On: true}, widget.IconShieldBypass, k.Error},
+		{"safe", &chat.AllowAll{On: true}, widget.IconShieldBypass, k.Error},
 		{"auto", &chat.AllowAll{}, widget.IconShieldAuto, k.Blue},
 		{"plan", nil, widget.IconShieldPlan, k.Cyan},
-		{"bypassPermissions", nil, widget.IconShieldBypass, k.Error},
+		{"edits", nil, widget.IconShieldEdits, k.Purple},
+		{"danger", nil, widget.IconShieldBypass, k.Error},
+		{"safe", nil, widget.IconShieldDefault, ui.Color{}},
 	}
 	for _, tc := range cases {
-		icon, tint := modeIcon(k, tc.mode, tc.allowAll)
+		icon, tint := modeIcon(k, tc.risk, tc.allowAll)
 		if icon != tc.icon || tint != tc.tint {
-			t.Errorf("%s %+v：%v %v", tc.mode, tc.allowAll, icon, tint)
+			t.Errorf("%s %+v：%v %v", tc.risk, tc.allowAll, icon, tint)
 		}
 	}
 }

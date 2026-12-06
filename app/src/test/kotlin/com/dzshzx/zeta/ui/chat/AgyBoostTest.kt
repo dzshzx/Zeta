@@ -123,12 +123,12 @@ class AgyBoostTest : ShotTest() {
                 Strings.composerPermissionMode(permissionModeLabel("auto")),
             )
             .performClick()
-        compose.onNodeWithText(Strings.composerModeDefault()).performClick()
+        compose.onNodeWithText(permissionModeLabel("default")).performClick()
         assertEquals("default", core.next("conv.mode").str("value"))
         compose.waitForIdle()
         compose
             .onNodeWithContentDescription(
-                Strings.composerPermissionMode(Strings.composerModeDefault()),
+                Strings.composerPermissionMode(permissionModeLabel("default")),
             )
             .assertExists()
     }

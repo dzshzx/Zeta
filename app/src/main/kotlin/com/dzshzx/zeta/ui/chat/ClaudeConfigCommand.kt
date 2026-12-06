@@ -16,9 +16,13 @@ enum class ClaudeConfigCommand(val commandName: String) {
         }
 
     companion object {
-        internal fun from(text: String): ClaudeConfigCommand? {
+        internal fun availableFor(harness: String): List<ClaudeConfigCommand> = entries.filter {
+            it != Permissions || Harnesses.desc(harness).caps.permissionRules
+        }
+
+        internal fun from(text: String, harness: String = Harnesses.DEFAULT): ClaudeConfigCommand? {
             val command = text.trim()
-            return entries.firstOrNull { command == "/${it.commandName}" }
+            return availableFor(harness).firstOrNull { command == "/${it.commandName}" }
         }
 
         internal fun suggestions(
@@ -27,11 +31,11 @@ enum class ClaudeConfigCommand(val commandName: String) {
             harness: String = Harnesses.DEFAULT,
         ): List<SlashCommand> {
             if (!enabled) return commands
+            val local = availableFor(harness)
             val native = commands.filterNot { command ->
-                entries.any { it.commandName.equals(command.name, ignoreCase = true) }
+                local.any { it.commandName.equals(command.name, ignoreCase = true) }
             }
-            return native +
-                entries.map { SlashCommand(it.commandName, it.description(harness), "") }
+            return native + local.map { SlashCommand(it.commandName, it.description(harness), "") }
         }
     }
 }

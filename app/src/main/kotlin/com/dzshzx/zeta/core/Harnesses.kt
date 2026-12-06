@@ -49,9 +49,26 @@ object Harnesses {
 
     fun cliName(harness: String): String = desc(harness).cli
 
+    /** 查权限模式 [mode] 的本地化显示名：优先查 [harness] 自己的模式表，找不到时跨工具按值查，仍找不到返回原值。 */
+    fun permissionModeLabel(mode: String, harness: String? = null): String =
+        harness?.let { desc(it).permissionModeOption(mode)?.label }
+            ?: ALL.firstNotNullOfOrNull { desc(it).permissionModeOption(mode)?.label }
+            ?: mode
+
+    /** 查权限模式 [mode] 的风险等级：优先查 [harness] 自己的模式表，找不到时跨工具按值查。 */
+    fun permissionModeRisk(mode: String?, harness: String? = null): String {
+        if (mode.isNullOrEmpty()) return ""
+        return harness?.let { desc(it).permissionModeRisk(mode).ifEmpty { null } }
+            ?: ALL.firstNotNullOfOrNull { desc(it).permissionModeRisk(mode).ifEmpty { null } }
+            ?: ""
+    }
+
     /**
-     * 按工具规整存下来的权限模式与全部放行：没有「全部放行」的工具一律关掉；有全部放行、又不认 `bypassPermissions` 的工具（旧数据里会有）， 换成 `auto`
-     * 并开启全部放行。
+     * 按工具能力与风险等级规整存下来的权限模式与全部放行：
+     * - 没有「全部放行」的工具一律关掉 [allowAll]；
+     * - [mode] 已在目标工具的模式表中时直接保留；
+     * - 否则按原模式的风险等级映射：目标工具有全部放行且原模式是 danger 时拆成 auto + allowAll=true；
+     *   其他已识别风险映射到目标工具同风险档位或默认模式；无法识别的非法模式原样保留供校验报错。
      */
     fun normalizePermission(
         harness: String,
@@ -59,11 +76,18 @@ object Harnesses {
         allowAll: Boolean,
     ): Pair<String, Boolean> {
         val d = desc(harness)
-        return when {
-            !d.caps.allowAll -> mode to false
-            mode == BYPASS && mode !in d.permissionModes -> AUTO to true
-            else -> mode to allowAll
+        val effectiveAllowAll = allowAll && d.caps.allowAll
+        if (mode in d.permissionModes) return mode to effectiveAllowAll
+        val risk =
+            permissionModeRisk(mode).ifEmpty {
+                return mode to effectiveAllowAll
+            }
+        if (d.caps.allowAll && risk == HarnessOption.RISK_DANGER) {
+            val autoMode = d.modeForRisk(HarnessOption.RISK_AUTO) ?: d.defaultMode.ifEmpty { mode }
+            return autoMode to true
         }
+        val mapped = d.modeForRisk(risk) ?: d.defaultMode.ifEmpty { mode }
+        return mapped to effectiveAllowAll
     }
 
     /** 全部放行开着（[on]）、工具也有这一项时为真：没有全部放行的工具一律当关着。 */
@@ -75,14 +99,33 @@ object Harnesses {
         } ?: error("包里没有工具描述 $RESOURCE（app/build.gradle.kts 的 catalogResources 放进去）")
 
     private const val RESOURCE = "harnesses.json"
-    private const val BYPASS = "bypassPermissions"
-    private const val AUTO = "auto"
 }
 
-/** 表里的一个选项：[value] 是写进配置的值；叫法 [label] 按界面语言说（[labelCode] 是核心文字表的键，没有或不认识时用 [text]）。 */
-data class HarnessOption(val value: String, val text: String, val labelCode: String = "") {
+/**
+ * 表里的一个选项：[value] 是写进配置的值；叫法 [label] 与说明 [description] 按界面语言说（对应核心文字表的键，没有或不认识时用附带原文）； 权限模式选项另带
+ * [risk]（[RISK_SAFE]..[RISK_DANGER]）驱动图标、着色与风险提示。
+ */
+data class HarnessOption(
+    val value: String,
+    val text: String,
+    val labelCode: String = "",
+    val descriptionText: String = "",
+    val descriptionCode: String = "",
+    val risk: String = "",
+) {
     val label: String
         get() = coreSaid(labelCode, null, text)
+
+    val description: String
+        get() = coreSaid(descriptionCode, null, descriptionText)
+
+    companion object {
+        const val RISK_SAFE = "safe"
+        const val RISK_PLAN = "plan"
+        const val RISK_EDITS = "edits"
+        const val RISK_AUTO = "auto"
+        const val RISK_DANGER = "danger"
+    }
 }
 
 /** 一个工具调用名（Read、run_command）的叫法，规矩同 [HarnessOption]；[common] 的是 Subagent 编辑页上逐个勾选的常用工具。 */
@@ -107,6 +150,7 @@ data class HarnessCaps(
     val ruleFiles: Boolean = false,
     val skillToggle: Boolean = false,
     val toolPermission: Boolean = false,
+    val permissionRules: Boolean = false,
     val autoTitle: Boolean = false,
     /** Subagent 编辑页能设思考强度 */
     val subagentEffort: Boolean = false,
@@ -177,10 +221,15 @@ data class HarnessDesc(
     val caps: HarnessCaps = HarnessCaps(),
     /** 对话能用的权限模式，按菜单里的先后 */
     val permissionModes: List<String> = emptyList(),
+    /** 结构化权限模式选项（含本地化叫法、说明与风险等级）；缺失时回退 [permissionModes] */
+    val permissionModeOptions: List<HarnessOption> = emptyList(),
     /** 没设时的默认模式 */
     val defaultMode: String = "",
     /** 默认工具放行的几档（只有 [HarnessCaps.toolPermission] 的工具有） */
     val toolPermissions: List<String> = emptyList(),
+    /** 正交权限模型的审批策略与沙箱模式选项（Codex CLI） */
+    val approvalPolicies: List<HarnessOption> = emptyList(),
+    val sandboxModes: List<HarnessOption> = emptyList(),
     /** Subagent 定义里模型的选项，按菜单里的先后（值为空是不写，`inherit` 是跟随主对话） */
     val subagentModels: List<HarnessOption> = emptyList(),
     /** 给 Subagent 的工具起叫法用的表 */
@@ -193,6 +242,25 @@ data class HarnessDesc(
     /** 能粘贴授权后跳转到的网址 */
     val loginTakesUrl: Boolean
         get() = login == LOGIN_CODE_OR_URL
+
+    /** 是否采用审批策略 × 沙箱模式的正交权限模型（Codex） */
+    val hasOrthogonalPermissions: Boolean
+        get() = approvalPolicies.isNotEmpty() && sandboxModes.isNotEmpty()
+
+    /** 结构化模式选项；旧版核心未下发时从 [permissionModes] 构造兜底。 */
+    val resolvedPermissionModeOptions: List<HarnessOption>
+        get() = permissionModeOptions.ifEmpty { permissionModes.map { HarnessOption(it, it) } }
+
+    fun permissionModeOption(value: String?): HarnessOption? = value?.let { v ->
+        resolvedPermissionModeOptions.firstOrNull { it.value == v }
+    }
+
+    fun permissionModeLabel(value: String): String = permissionModeOption(value)?.label ?: value
+
+    fun permissionModeRisk(value: String?): String = permissionModeOption(value)?.risk.orEmpty()
+
+    fun modeForRisk(risk: String): String? =
+        resolvedPermissionModeOptions.firstOrNull { it.risk == risk }?.value
 
     val commonTools: List<HarnessTool>
         get() = tools.filter { it.common }
@@ -245,14 +313,12 @@ data class HarnessDesc(
                 ruleExample = o.str("rule_example").orEmpty(),
                 caps = capsOf(o.obj("caps") ?: EMPTY),
                 permissionModes = o.strings("permission_modes"),
+                permissionModeOptions = optionsOf(o, "permission_mode_options"),
                 defaultMode = o.str("default_mode").orEmpty(),
                 toolPermissions = o.strings("tool_permissions"),
-                subagentModels =
-                    o.objects("subagent_models").mapNotNull { m ->
-                        m.str("value")?.let {
-                            HarnessOption(it, m.str("label") ?: it, m.str("label_code").orEmpty())
-                        }
-                    },
+                approvalPolicies = optionsOf(o, "approval_policies"),
+                sandboxModes = optionsOf(o, "sandbox_modes"),
+                subagentModels = optionsOf(o, "subagent_models"),
                 tools =
                     o.objects("tools").mapNotNull { t ->
                         t.str("name")?.let {
@@ -267,6 +333,20 @@ data class HarnessDesc(
             )
         }
 
+        private fun optionsOf(o: JsonObject, key: String): List<HarnessOption> =
+            o.objects(key).mapNotNull { m ->
+                m.str("value")?.let {
+                    HarnessOption(
+                        value = it,
+                        text = m.str("label") ?: it,
+                        labelCode = m.str("label_code").orEmpty(),
+                        descriptionText = m.str("description").orEmpty(),
+                        descriptionCode = m.str("description_code").orEmpty(),
+                        risk = m.str("risk").orEmpty(),
+                    )
+                }
+            }
+
         private fun capsOf(c: JsonObject) =
             HarnessCaps(
                 mcpPanel = c.bool("mcp_panel") == true,
@@ -278,6 +358,7 @@ data class HarnessDesc(
                 ruleFiles = c.bool("rule_files") == true,
                 skillToggle = c.bool("skill_toggle") == true,
                 toolPermission = c.bool("tool_permission") == true,
+                permissionRules = c.bool("permission_rules") == true,
                 autoTitle = c.bool("auto_title") == true,
                 subagentEffort = c.bool("subagent_effort") == true,
                 effort = c.str("effort").orEmpty(),

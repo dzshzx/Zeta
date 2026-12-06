@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -26,6 +27,10 @@ type Defaults struct {
 	// ToolPermission 只有 agy 有：settings.json 的 toolPermission，没写时是 request-review；是 always-proceed 时各对话的
 	// 「本对话全部放行」开着且关不掉
 	ToolPermission string `json:"toolPermission,omitempty"`
+
+	// ApprovalPolicy 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 顶层的 approval_policy 与 sandbox_mode。
+	ApprovalPolicy string `json:"approvalPolicy,omitempty"`
+	SandboxMode    string `json:"sandboxMode,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -203,6 +208,41 @@ func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (De
 			return nil
 		})
 	})
+}
+
+// SetDefaultApprovalPolicy 设默认审批策略（~/.codex/config.toml 的 approval_policy；空串表示清除恢复内置默认）。
+func (st *Store) SetDefaultApprovalPolicy(ctx context.Context, value string) (Defaults, error) {
+	return st.setOrthogonalDefault(ctx, "approval_policy", st.spec.Info().ApprovalPolicies, value)
+}
+
+// SetDefaultSandboxMode 设默认沙箱模式（~/.codex/config.toml 的 sandbox_mode；空串表示清除恢复内置默认）。
+func (st *Store) SetDefaultSandboxMode(ctx context.Context, value string) (Defaults, error) {
+	return st.setOrthogonalDefault(ctx, "sandbox_mode", st.spec.Info().SandboxModes, value)
+}
+
+func (st *Store) setOrthogonalDefault(ctx context.Context, key string, opts []sessionproto.HarnessOption, value string) (Defaults, error) {
+	value = strings.TrimSpace(value)
+	if len(opts) == 0 {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
+	if value != "" && !hasOptionValue(opts, value) {
+		return Defaults{}, st.unsupportedConfigErr()
+	}
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			setOrDelete(s, key, optional(value))
+			return nil
+		})
+	})
+}
+
+func hasOptionValue(opts []sessionproto.HarnessOption, value string) bool {
+	for _, o := range opts {
+		if o.Value == value {
+			return true
+		}
+	}
+	return false
 }
 
 // SetDefaultEffort 设默认思考强度（level 为空是删掉）。model 是完整模型 ID 时改 modelSettings.<model>.effortLevel，和 /effort

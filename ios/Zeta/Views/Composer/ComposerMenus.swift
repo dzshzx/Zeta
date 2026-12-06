@@ -73,6 +73,8 @@ struct AttachMenu: View {
 struct ModeMenu: View {
     @Environment(AppModel.self) private var model
     let composer: ComposerState
+    let harness: String
+    let backend: String
 
     var body: some View {
         Menu {
@@ -115,28 +117,31 @@ struct ModeMenu: View {
         Binding(get: { composer.mode }, set: { model.choose("composer.mode", $0) })
     }
 
-    /// 按钮按哪一档画：Antigravity 开着本对话全部放行时和 Claude Code 的完全放行一样用红色警示，否则按模式。
-    private var shownMode: String {
-        composer.allowAll?.enabled == true ? "bypassPermissions" : composer.mode
+    /// 按钮按哪一档风险等级画：开着本对话全部放行时一律显示危险警示，否则按工具描述里的风险等级。
+    private var shownRisk: String {
+        if composer.allowAll?.enabled == true {
+            return HarnessInfo.Option.riskDanger
+        }
+        return model.harness(harness, on: backend).permissionModeRisk(composer.mode)
     }
 
-    /// 同桌面版 modeIcon：逐项确认和没指定时灰色，计划青色，自动接受编辑紫色，自动判断蓝色，完全放行红色。
+    /// 同桌面版 modeIcon：safe/未指定灰色，plan 青色，edits 紫色，auto 蓝色，danger 红色。
     private var icon: String {
-        switch shownMode {
-        case "plan": "map"
-        case "acceptEdits": "pencil.circle"
-        case "auto": "a.circle"
-        case "bypassPermissions": "exclamationmark.shield"
+        switch shownRisk {
+        case HarnessInfo.Option.riskPlan: "map"
+        case HarnessInfo.Option.riskEdits: "pencil.circle"
+        case HarnessInfo.Option.riskAuto: "a.circle"
+        case HarnessInfo.Option.riskDanger: "exclamationmark.shield"
         default: "checkmark.shield"
         }
     }
 
     private var tint: Color {
-        switch shownMode {
-        case "plan": .cyan
-        case "acceptEdits": .purple
-        case "auto": .blue
-        case "bypassPermissions": .red
+        switch shownRisk {
+        case HarnessInfo.Option.riskPlan: .cyan
+        case HarnessInfo.Option.riskEdits: .purple
+        case HarnessInfo.Option.riskAuto: .blue
+        case HarnessInfo.Option.riskDanger: .red
         default: .secondary
         }
     }

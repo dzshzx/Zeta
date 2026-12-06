@@ -261,38 +261,47 @@ func TestBuildAppServerArgsMCP(t *testing.T) {
 	}
 }
 
-func TestFiveTierPermissionModes(t *testing.T) {
-	pDef := buildTurnPolicy("default", "/repo", []string{"/extra"}, "gpt-5.4", "high", "", false)
-	if pDef.approvalPolicy != "on-request" || pDef.sandboxPolicy["type"] != "workspaceWrite" || pDef.collaborationMode != nil {
-		t.Fatalf("default policy mismatch: %+v", pDef)
+func TestCodexNativePermissionModes(t *testing.T) {
+	pOnReq := buildTurnPolicy("on-request", "/repo", []string{"/extra"}, "gpt-5.4", "high", "", false)
+	if pOnReq.approvalPolicy != "on-request" || pOnReq.sandboxPolicy["type"] != "workspaceWrite" || pOnReq.collaborationMode != nil {
+		t.Fatalf("on-request policy mismatch: %+v", pOnReq)
 	}
-	pAcc := buildTurnPolicy("acceptEdits", "/repo", nil, "gpt-5.4", "high", "", false)
-	if pAcc.approvalPolicy != "on-request" || pAcc.sandboxPolicy["type"] != "workspaceWrite" {
-		t.Fatalf("acceptEdits policy mismatch: %+v", pAcc)
+	pReadOnly := buildTurnPolicy("read-only", "/repo", nil, "gpt-5.4", "high", "be concise", false)
+	if pReadOnly.approvalPolicy != "on-request" || pReadOnly.sandboxPolicy["type"] != "readOnly" || pReadOnly.collaborationMode == nil || pReadOnly.collaborationMode["mode"] != "plan" {
+		t.Fatalf("read-only policy mismatch: %+v", pReadOnly)
 	}
-	pPlan := buildTurnPolicy("plan", "/repo", nil, "gpt-5.4", "high", "be concise", false)
-	if pPlan.sandboxPolicy["type"] != "readOnly" || pPlan.collaborationMode == nil || pPlan.collaborationMode["mode"] != "plan" {
-		t.Fatalf("plan policy mismatch: %+v", pPlan)
-	}
-	settings := pPlan.collaborationMode["settings"].(map[string]any)
+	settings := pReadOnly.collaborationMode["settings"].(map[string]any)
 	if settings["model"] != "gpt-5.4" || settings["reasoning_effort"] != "high" {
-		t.Fatalf("plan settings mismatch: %+v", settings)
+		t.Fatalf("read-only settings mismatch: %+v", settings)
 	}
-	pAuto := buildTurnPolicy("auto", "/repo", nil, "gpt-5.4", "", "", false)
-	if pAuto.approvalPolicy != "never" || pAuto.sandboxPolicy["type"] != "workspaceWrite" {
-		t.Fatalf("auto policy mismatch: %+v", pAuto)
+	pFullAuto := buildTurnPolicy("full-auto", "/repo", nil, "gpt-5.4", "", "", false)
+	if pFullAuto.approvalPolicy != "never" || pFullAuto.sandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("full-auto policy mismatch: %+v", pFullAuto)
 	}
-	pBypass := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "", false)
-	if pBypass.approvalPolicy != "never" || pBypass.sandboxPolicy["type"] != "dangerFullAccess" {
-		t.Fatalf("bypassPermissions policy mismatch: %+v", pBypass)
+	pFullAccess := buildTurnPolicy("danger-full-access", "/repo", nil, "gpt-5.4", "", "", false)
+	if pFullAccess.approvalPolicy != "never" || pFullAccess.sandboxPolicy["type"] != "dangerFullAccess" {
+		t.Fatalf("danger-full-access policy mismatch: %+v", pFullAccess)
 	}
-	// sandbox=true 时 bypassPermissions 强制收紧为 workspaceWrite
-	pBypassSandboxed := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "", true)
-	if pBypassSandboxed.approvalPolicy != "never" || pBypassSandboxed.sandboxPolicy["type"] != "workspaceWrite" {
-		t.Fatalf("sandboxed bypassPermissions mismatch: %+v", pBypassSandboxed)
+	// sandbox=true 时 danger-full-access 强制收紧为 workspaceWrite
+	pSandboxed := buildTurnPolicy("danger-full-access", "/repo", nil, "gpt-5.4", "", "", true)
+	if pSandboxed.approvalPolicy != "never" || pSandboxed.sandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("sandboxed danger-full-access mismatch: %+v", pSandboxed)
 	}
-	if got := threadSandboxMode("bypassPermissions", true); got != "workspace-write" {
-		t.Fatalf("threadSandboxMode(bypassPermissions, true) = %q, want workspace-write", got)
+	if got := threadSandboxMode("danger-full-access", true); got != "workspace-write" {
+		t.Fatalf("threadSandboxMode(danger-full-access, true) = %q, want workspace-write", got)
+	}
+	// 旧别名归一化到原生快捷档
+	for legacy, want := range map[string]string{
+		"":                  "on-request",
+		"default":           "on-request",
+		"acceptEdits":       "on-request",
+		"plan":              "read-only",
+		"auto":              "full-auto",
+		"bypassPermissions": "danger-full-access",
+	} {
+		if got := normalizePermissionMode(legacy); got != want {
+			t.Fatalf("normalizePermissionMode(%q) = %q, want %q", legacy, got, want)
+		}
 	}
 }
 
@@ -393,18 +402,36 @@ func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
 	}
 }
 
-func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "acceptEdits"}})
+func TestApprovalsAndUserInput(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
 
-	// 1. acceptEdits 下 fileChange 自动 accept（不向客户端弹 control_request）
-	fcReply := h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
-		"threadId": "thr-1", "turnId": "t-1", "itemId": "item-fc-1", "grantRoot": "/repo",
+	// 1. on-request 下 fileChange 同样走交互审批（不再伪造 acceptEdits 自动放行）
+	doneFC := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		doneFC <- h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
+			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-fc-1", "grantRoot": "/repo",
+		})
+	}()
+	fcReq := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_request" {
+			return false
+		}
+		req, _ := m["request"].(map[string]any)
+		return req["subtype"] == "can_use_tool" && req["tool_name"] == "file_change"
 	})
+	h.sendInbound(map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"request_id": fcReq["request_id"],
+			"response":   map[string]any{"behavior": "allow"},
+		},
+	})
+	fcReply := <-doneFC
 	var fcDec struct {
 		Decision string `json:"decision"`
 	}
 	if json.Unmarshal(fcReply.Result, &fcDec) != nil || fcDec.Decision != "accept" {
-		t.Fatalf("expected auto accept for fileChange in acceptEdits, got %s", string(fcReply.Result))
+		t.Fatalf("expected interactive accept for fileChange, got %s", string(fcReply.Result))
 	}
 
 	// 2. commandExecution 走交互审批

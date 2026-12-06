@@ -1717,6 +1717,70 @@
   "@harnessModeUnsetMode": {
     "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如 Antigravity）。"
   },
+  "harnessModeDefault": "逐项确认",
+  "@harnessModeDefault": {
+    "description": "权限模式选项：每次需要权限时逐项询问用户。"
+  },
+  "harnessModeAcceptEdits": "自动接受编辑",
+  "@harnessModeAcceptEdits": {
+    "description": "权限模式选项：自动放行文件编辑，其余操作仍询问。"
+  },
+  "harnessModePlan": "计划模式",
+  "@harnessModePlan": {
+    "description": "权限模式选项：只读规划，不修改文件。"
+  },
+  "harnessModeAuto": "自动判断",
+  "@harnessModeAuto": {
+    "description": "权限模式选项：由工具自动判断是否放行。"
+  },
+  "harnessModeDontAsk": "不再询问",
+  "@harnessModeDontAsk": {
+    "description": "权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。"
+  },
+  "harnessModeBypass": "完全放行",
+  "@harnessModeBypass": {
+    "description": "权限模式选项：跳过全部权限确认与沙箱限制。"
+  },
+  "harnessModeCodexReadOnly": "只读规划",
+  "@harnessModeCodexReadOnly": {
+    "description": "Codex 权限快捷档：approval_policy=on-request + sandbox_mode=read-only。"
+  },
+  "harnessModeCodexOnRequest": "按需询问",
+  "@harnessModeCodexOnRequest": {
+    "description": "Codex 权限快捷档：approval_policy=on-request + sandbox_mode=workspace-write。"
+  },
+  "harnessModeCodexFullAuto": "全自动工作区",
+  "@harnessModeCodexFullAuto": {
+    "description": "Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。"
+  },
+  "harnessModeCodexFullAccess": "完全放行",
+  "@harnessModeCodexFullAccess": {
+    "description": "Codex 权限快捷档：approval_policy=never + sandbox_mode=danger-full-access。"
+  },
+  "harnessCodexApprovalUntrusted": "仅信任安全命令",
+  "@harnessCodexApprovalUntrusted": {
+    "description": "Codex config.toml approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。"
+  },
+  "harnessCodexApprovalOnRequest": "按需询问",
+  "@harnessCodexApprovalOnRequest": {
+    "description": "Codex config.toml approval_policy=on-request：由模型在需要时请求用户审批。"
+  },
+  "harnessCodexApprovalNever": "从不询问",
+  "@harnessCodexApprovalNever": {
+    "description": "Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。"
+  },
+  "harnessCodexSandboxReadOnly": "只读",
+  "@harnessCodexSandboxReadOnly": {
+    "description": "Codex config.toml sandbox_mode=read-only：仅允许读取文件，不允许写入。"
+  },
+  "harnessCodexSandboxWorkspaceWrite": "工作区可写",
+  "@harnessCodexSandboxWorkspaceWrite": {
+    "description": "Codex config.toml sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。"
+  },
+  "harnessCodexSandboxDangerFullAccess": "完全访问",
+  "@harnessCodexSandboxDangerFullAccess": {
+    "description": "Codex config.toml sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。"
+  },
   "harnessToolRead": "读取文件",
   "@harnessToolRead": {
     "description": "Subagent 可用工具的叫法：读文件的工具。"

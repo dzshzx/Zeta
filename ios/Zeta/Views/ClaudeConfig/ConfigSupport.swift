@@ -115,17 +115,6 @@ enum ConfigLabels {
         }
     }
 
-    static func permissionMode(_ value: String) -> String {
-        switch value {
-        case "", "default": String(localized: "逐项确认")
-        case "acceptEdits": String(localized: "自动接受编辑")
-        case "plan": String(localized: "计划模式")
-        case "auto": String(localized: "自动判断")
-        case "bypassPermissions": String(localized: "完全放行")
-        default: value
-        }
-    }
-
     static func toolPermission(_ value: String) -> String {
         switch value {
         case "request-review": String(localized: "逐项审核")

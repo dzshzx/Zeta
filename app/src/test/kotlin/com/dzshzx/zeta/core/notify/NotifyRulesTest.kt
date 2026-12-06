@@ -288,7 +288,11 @@ class NotifyRulesTest {
         val draft = RuleDraft("快递", "com.example.express", "快递助手", "", null, "看看 {text}")
         val r = NotifyRules.toRule(draft, now = 1, backend = Backends.LOCAL)
         assertEquals("default", r.permissionMode)
-        assertTrue(r.permissionMode in NotifyRules.SAFE_MODES)
+        assertFalse(NotifyRules.hasRisk(r.harness, r.permissionMode, r.allowAll))
+        assertFalse(NotifyRules.hasRisk(Harnesses.CODEX, "on-request", false))
+        assertFalse(NotifyRules.hasRisk(Harnesses.CODEX, "read-only", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "full-auto", false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CODEX, "danger-full-access", false))
         assertEquals(5, r.cooldownMinutes)
         assertEquals(NotifyRules.DEFAULT_DAILY_LIMIT, r.dailyLimit)
     }

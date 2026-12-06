@@ -3,6 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import android.content.Context
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
@@ -418,12 +419,18 @@ internal object ScheduleTools : PhoneToolGroup {
         return mode
     }
 
-    /** permission_mode；没给或给了空字符串时是默认的（[Schedules.DEFAULT_MODE]）。 */
+    /** permission_mode；没给或给了空字符串时按工具取自动执行档位（Claude/Agy 为 auto，Codex 为 full-auto）。 */
     private fun mode(input: JsonObject, targetHarness: String): String {
         val raw =
             input.str("permission_mode")?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return Schedules.DEFAULT_MODE
+                ?: return defaultScheduleMode(targetHarness)
         return validateMode(raw, targetHarness)
+    }
+
+    private fun defaultScheduleMode(targetHarness: String): String {
+        val desc = Harnesses.desc(targetHarness)
+        return desc.modeForRisk(HarnessOption.RISK_AUTO)
+            ?: desc.defaultMode.ifEmpty { Schedules.DEFAULT_MODE }
     }
 
     private fun allowAll(input: JsonObject, targetHarness: String): Boolean {

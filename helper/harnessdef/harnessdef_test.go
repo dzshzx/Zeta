@@ -122,11 +122,30 @@ func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	}
 }
 
-// checkModes：默认模式在模式表里，有默认工具放行的才有它的档位。
+// checkModes：默认模式在模式表里，结构化选项与模式表顺序一致，有默认工具放行的才有它的档位。
 func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	t.Helper()
 	if !slices.Contains(info.PermissionModes, info.DefaultMode) {
 		t.Errorf("%s 的默认模式 %q 不在模式表里", info.Name, info.DefaultMode)
+	}
+	if len(info.PermissionModeOptions) != len(info.PermissionModes) {
+		t.Errorf("%s 的 PermissionModeOptions(%d) 与 PermissionModes(%d) 长度不一致",
+			info.Name, len(info.PermissionModeOptions), len(info.PermissionModes))
+	}
+	for i, opt := range info.PermissionModeOptions {
+		if i < len(info.PermissionModes) && opt.Value != info.PermissionModes[i] {
+			t.Errorf("%s 的模式选项[%d] %q 与 PermissionModes %q 不一致", info.Name, i, opt.Value, info.PermissionModes[i])
+		}
+		checkLabel(t, info.Name+" 的模式 "+opt.Value, opt.Label, opt.LabelCode)
+		if opt.Risk == "" {
+			t.Errorf("%s 的模式 %q 缺少风险等级", info.Name, opt.Value)
+		}
+	}
+	for _, opt := range info.ApprovalPolicies {
+		checkLabel(t, info.Name+" 的审批策略 "+opt.Value, opt.Label, opt.LabelCode)
+	}
+	for _, opt := range info.SandboxModes {
+		checkLabel(t, info.Name+" 的沙箱模式 "+opt.Value, opt.Label, opt.LabelCode)
 	}
 	if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
 		t.Errorf("%s 的工具放行档位和能力对不上", info.Name)
@@ -241,5 +260,27 @@ func TestPermissionRulesCapAndTracksTask(t *testing.T) {
 		if !ok || tool.TracksTask() {
 			t.Errorf("工具 %s 不应标记为可发起后台任务：ok=%v tool=%+v", name, ok, tool)
 		}
+	}
+}
+
+func TestCodexModeMappingSymmetry(t *testing.T) {
+	info := Codex.Info()
+	if !info.HasOrthogonalPermissions() {
+		t.Fatal("Codex 应声明正交权限选项")
+	}
+	if Claude.Info().HasOrthogonalPermissions() || Agy.Info().HasOrthogonalPermissions() {
+		t.Fatal("Claude/Agy 不应声明正交权限选项")
+	}
+	for _, mode := range info.PermissionModes {
+		ap, sb, ok := CodexModeToPolicy(mode)
+		if !ok || !ValidCodexApprovalPolicy(ap) || !ValidCodexSandboxMode(sb) {
+			t.Fatalf("CodexModeToPolicy(%q) = (%q, %q, %v)", mode, ap, sb, ok)
+		}
+		if back := CodexPolicyToMode(ap, sb); back != mode {
+			t.Fatalf("CodexPolicyToMode(%q, %q) = %q, want %q", ap, sb, back, mode)
+		}
+	}
+	if _, ok := NormalizeCodexMode("bogus"); ok {
+		t.Fatal("NormalizeCodexMode(bogus) 应失败")
 	}
 }

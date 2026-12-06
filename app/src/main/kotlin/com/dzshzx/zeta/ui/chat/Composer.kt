@@ -71,6 +71,7 @@ import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.InlineImage
@@ -112,16 +113,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 权限模式的值和按界面语言的名字；每次取时出字，界面语言变了也对。 */
+/** 默认工具的权限模式值和本地化名字（从核心工具描述实时读取，随界面语言变化）。 */
 val PermissionModes: List<Pair<String, String>>
-    get() =
-        listOf(
-            "default" to Strings.composerModeDefault(),
-            "acceptEdits" to Strings.composerModeAcceptEdits(),
-            "plan" to Strings.composerModePlan(),
-            "auto" to Strings.composerModeAuto(),
-            "bypassPermissions" to Strings.composerModeBypass(),
-        )
+    get() = permissionModesOf(Harnesses.DEFAULT)
 
 /**
  * 工具 [harness]
@@ -129,7 +123,7 @@ val PermissionModes: List<Pair<String, String>>
  * 配置页、定时任务、通知触发和中枢还没推来时用它。
  */
 fun permissionModesOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).permissionModes.map { it to permissionModeLabel(it) }
+    Harnesses.desc(harness).resolvedPermissionModeOptions.map { it.value to it.label }
 
 /** 工具 [harness] 默认工具放行的几档和名字，按工具描述里的先后；认不出的档位显示原值。 */
 fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
@@ -144,8 +138,8 @@ private fun toolPermissionLabel(value: String): String =
         else -> value
     }
 
-fun permissionModeLabel(mode: String): String =
-    PermissionModes.firstOrNull { it.first == mode }?.second ?: mode
+fun permissionModeLabel(mode: String, harness: String? = null): String =
+    Harnesses.permissionModeLabel(mode, harness)
 
 /**
  * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边仅放圆形发送/停止/语音键，空出来的地方在中间。
@@ -828,19 +822,22 @@ private enum class SendFace {
 /** 没有按住说话时的识别状态（一直空闲）。 */
 private val IdleTalk: StateFlow<SpeechState> = MutableStateFlow(SpeechState())
 
-/** 权限模式按钮上的盾牌：里面的记号看模式（M 逐项确认、P 计划模式、E 自动接受编辑、A 自动判断、! 完全放行），统一单色绘制。 模式名在读屏说明、长按提示和点开的单选菜单里。 */
-private fun permissionIcon(mode: String?): ImageVector =
-    when (mode) {
-        "auto" -> ZetaIcons.ShieldA
-        "plan" -> ZetaIcons.ShieldP
-        "acceptEdits" -> ZetaIcons.ShieldE
-        "bypassPermissions" -> ZetaIcons.ShieldAlert
+/**
+ * 权限模式按钮上的盾牌：按工具描述里的风险等级绘制（safe 逐项、plan 计划、edits 编辑、auto 自动、danger 危险），统一单色绘制。
+ * 模式名在读屏说明、长按提示和点开的单选菜单里。
+ */
+private fun permissionIcon(risk: String): ImageVector =
+    when (risk) {
+        HarnessOption.RISK_AUTO -> ZetaIcons.ShieldA
+        HarnessOption.RISK_PLAN -> ZetaIcons.ShieldP
+        HarnessOption.RISK_EDITS -> ZetaIcons.ShieldE
+        HarnessOption.RISK_DANGER -> ZetaIcons.ShieldAlert
         else -> ZetaIcons.ShieldM
     }
 
 /**
  * 对话的权限按钮：上面一组是 [modes]（中枢给的模式清单，没推来时按工具描述），工具有「本对话全部放行」时分隔线下多一项（只管这个对话，不改设置）。 全部放行开没开、锁没锁都照核心给的
- * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的感叹号盾牌，否则按模式。
+ * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用危险感叹号盾牌，否则按模式风险等级。
  */
 @Composable
 fun PermissionModeChip(
@@ -852,11 +849,13 @@ fun PermissionModeChip(
     onAllowAll: (Boolean) -> Unit = {},
     modeLabel: String = "",
 ) {
-    val hasAllowAll = Harnesses.desc(harness).caps.allowAll
+    val desc = Harnesses.desc(harness)
+    val hasAllowAll = desc.caps.allowAll
     val on = hasAllowAll && allowAll?.on == true
     val locked = allowAll?.locked == true
-    val icon = permissionIcon(if (on) "bypassPermissions" else mode)
-    val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
+    val risk = if (on) HarnessOption.RISK_DANGER else desc.permissionModeRisk(mode)
+    val icon = permissionIcon(risk)
+    val label = modeLabel.ifEmpty { mode?.let { permissionModeLabel(it, harness) }.orEmpty() }
     val modeItems =
         modes
             .ifEmpty { permissionModesOf(harness) }

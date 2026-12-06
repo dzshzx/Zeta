@@ -6132,6 +6132,254 @@ func (msgs Messages) HarnessModeUnsetMode() string {
 	return Catalog.Format(msgs.locale, "harnessModeUnsetMode", nil)
 }
 
+// HarnessModeDefault says "逐项确认"
+// in the language the app shows.
+//
+// 权限模式选项：每次需要权限时逐项询问用户。
+func HarnessModeDefault() string { return In(i18n.Locale()).HarnessModeDefault() }
+
+// HarnessModeDefault says "逐项确认"
+// in the language of msgs.
+//
+// 权限模式选项：每次需要权限时逐项询问用户。
+func (msgs Messages) HarnessModeDefault() string {
+	return Catalog.Format(msgs.locale, "harnessModeDefault", nil)
+}
+
+// HarnessModeAcceptEdits says "自动接受编辑"
+// in the language the app shows.
+//
+// 权限模式选项：自动放行文件编辑，其余操作仍询问。
+func HarnessModeAcceptEdits() string { return In(i18n.Locale()).HarnessModeAcceptEdits() }
+
+// HarnessModeAcceptEdits says "自动接受编辑"
+// in the language of msgs.
+//
+// 权限模式选项：自动放行文件编辑，其余操作仍询问。
+func (msgs Messages) HarnessModeAcceptEdits() string {
+	return Catalog.Format(msgs.locale, "harnessModeAcceptEdits", nil)
+}
+
+// HarnessModePlan says "计划模式"
+// in the language the app shows.
+//
+// 权限模式选项：只读规划，不修改文件。
+func HarnessModePlan() string { return In(i18n.Locale()).HarnessModePlan() }
+
+// HarnessModePlan says "计划模式"
+// in the language of msgs.
+//
+// 权限模式选项：只读规划，不修改文件。
+func (msgs Messages) HarnessModePlan() string {
+	return Catalog.Format(msgs.locale, "harnessModePlan", nil)
+}
+
+// HarnessModeAuto says "自动判断"
+// in the language the app shows.
+//
+// 权限模式选项：由工具自动判断是否放行。
+func HarnessModeAuto() string { return In(i18n.Locale()).HarnessModeAuto() }
+
+// HarnessModeAuto says "自动判断"
+// in the language of msgs.
+//
+// 权限模式选项：由工具自动判断是否放行。
+func (msgs Messages) HarnessModeAuto() string {
+	return Catalog.Format(msgs.locale, "harnessModeAuto", nil)
+}
+
+// HarnessModeDontAsk says "不再询问"
+// in the language the app shows.
+//
+// 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
+func HarnessModeDontAsk() string { return In(i18n.Locale()).HarnessModeDontAsk() }
+
+// HarnessModeDontAsk says "不再询问"
+// in the language of msgs.
+//
+// 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
+func (msgs Messages) HarnessModeDontAsk() string {
+	return Catalog.Format(msgs.locale, "harnessModeDontAsk", nil)
+}
+
+// HarnessModeBypass says "完全放行"
+// in the language the app shows.
+//
+// 权限模式选项：跳过全部权限确认与沙箱限制。
+func HarnessModeBypass() string { return In(i18n.Locale()).HarnessModeBypass() }
+
+// HarnessModeBypass says "完全放行"
+// in the language of msgs.
+//
+// 权限模式选项：跳过全部权限确认与沙箱限制。
+func (msgs Messages) HarnessModeBypass() string {
+	return Catalog.Format(msgs.locale, "harnessModeBypass", nil)
+}
+
+// HarnessModeCodexReadOnly says "只读规划"
+// in the language the app shows.
+//
+// Codex 权限快捷档：approval_policy=on-request +
+// sandbox_mode=read-only。
+func HarnessModeCodexReadOnly() string { return In(i18n.Locale()).HarnessModeCodexReadOnly() }
+
+// HarnessModeCodexReadOnly says "只读规划"
+// in the language of msgs.
+//
+// Codex 权限快捷档：approval_policy=on-request +
+// sandbox_mode=read-only。
+func (msgs Messages) HarnessModeCodexReadOnly() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexReadOnly", nil)
+}
+
+// HarnessModeCodexOnRequest says "按需询问"
+// in the language the app shows.
+//
+// Codex 权限快捷档：approval_policy=on-request +
+// sandbox_mode=workspace-write。
+func HarnessModeCodexOnRequest() string { return In(i18n.Locale()).HarnessModeCodexOnRequest() }
+
+// HarnessModeCodexOnRequest says "按需询问"
+// in the language of msgs.
+//
+// Codex 权限快捷档：approval_policy=on-request +
+// sandbox_mode=workspace-write。
+func (msgs Messages) HarnessModeCodexOnRequest() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexOnRequest", nil)
+}
+
+// HarnessModeCodexFullAuto says "全自动工作区"
+// in the language the app shows.
+//
+// Codex 权限快捷档：approval_policy=never +
+// sandbox_mode=workspace-write。
+func HarnessModeCodexFullAuto() string { return In(i18n.Locale()).HarnessModeCodexFullAuto() }
+
+// HarnessModeCodexFullAuto says "全自动工作区"
+// in the language of msgs.
+//
+// Codex 权限快捷档：approval_policy=never +
+// sandbox_mode=workspace-write。
+func (msgs Messages) HarnessModeCodexFullAuto() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexFullAuto", nil)
+}
+
+// HarnessModeCodexFullAccess says "完全放行"
+// in the language the app shows.
+//
+// Codex 权限快捷档：approval_policy=never +
+// sandbox_mode=danger-full-access。
+func HarnessModeCodexFullAccess() string { return In(i18n.Locale()).HarnessModeCodexFullAccess() }
+
+// HarnessModeCodexFullAccess says "完全放行"
+// in the language of msgs.
+//
+// Codex 权限快捷档：approval_policy=never +
+// sandbox_mode=danger-full-access。
+func (msgs Messages) HarnessModeCodexFullAccess() string {
+	return Catalog.Format(msgs.locale, "harnessModeCodexFullAccess", nil)
+}
+
+// HarnessCodexApprovalUntrusted says "仅信任安全命令"
+// in the language the app shows.
+//
+// Codex config.toml
+// approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
+func HarnessCodexApprovalUntrusted() string { return In(i18n.Locale()).HarnessCodexApprovalUntrusted() }
+
+// HarnessCodexApprovalUntrusted says "仅信任安全命令"
+// in the language of msgs.
+//
+// Codex config.toml
+// approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
+func (msgs Messages) HarnessCodexApprovalUntrusted() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalUntrusted", nil)
+}
+
+// HarnessCodexApprovalOnRequest says "按需询问"
+// in the language the app shows.
+//
+// Codex config.toml
+// approval_policy=on-request：由模型在需要时请求用户审批。
+func HarnessCodexApprovalOnRequest() string { return In(i18n.Locale()).HarnessCodexApprovalOnRequest() }
+
+// HarnessCodexApprovalOnRequest says "按需询问"
+// in the language of msgs.
+//
+// Codex config.toml
+// approval_policy=on-request：由模型在需要时请求用户审批。
+func (msgs Messages) HarnessCodexApprovalOnRequest() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalOnRequest", nil)
+}
+
+// HarnessCodexApprovalNever says "从不询问"
+// in the language the app shows.
+//
+// Codex config.toml
+// approval_policy=never：不弹窗审批，按沙箱策略直接执行。
+func HarnessCodexApprovalNever() string { return In(i18n.Locale()).HarnessCodexApprovalNever() }
+
+// HarnessCodexApprovalNever says "从不询问"
+// in the language of msgs.
+//
+// Codex config.toml
+// approval_policy=never：不弹窗审批，按沙箱策略直接执行。
+func (msgs Messages) HarnessCodexApprovalNever() string {
+	return Catalog.Format(msgs.locale, "harnessCodexApprovalNever", nil)
+}
+
+// HarnessCodexSandboxReadOnly says "只读"
+// in the language the app shows.
+//
+// Codex config.toml
+// sandbox_mode=read-only：仅允许读取文件，不允许写入。
+func HarnessCodexSandboxReadOnly() string { return In(i18n.Locale()).HarnessCodexSandboxReadOnly() }
+
+// HarnessCodexSandboxReadOnly says "只读"
+// in the language of msgs.
+//
+// Codex config.toml
+// sandbox_mode=read-only：仅允许读取文件，不允许写入。
+func (msgs Messages) HarnessCodexSandboxReadOnly() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxReadOnly", nil)
+}
+
+// HarnessCodexSandboxWorkspaceWrite says "工作区可写"
+// in the language the app shows.
+//
+// Codex config.toml
+// sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。
+func HarnessCodexSandboxWorkspaceWrite() string {
+	return In(i18n.Locale()).HarnessCodexSandboxWorkspaceWrite()
+}
+
+// HarnessCodexSandboxWorkspaceWrite says "工作区可写"
+// in the language of msgs.
+//
+// Codex config.toml
+// sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。
+func (msgs Messages) HarnessCodexSandboxWorkspaceWrite() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxWorkspaceWrite", nil)
+}
+
+// HarnessCodexSandboxDangerFullAccess says "完全访问"
+// in the language the app shows.
+//
+// Codex config.toml
+// sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。
+func HarnessCodexSandboxDangerFullAccess() string {
+	return In(i18n.Locale()).HarnessCodexSandboxDangerFullAccess()
+}
+
+// HarnessCodexSandboxDangerFullAccess says "完全访问"
+// in the language of msgs.
+//
+// Codex config.toml
+// sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。
+func (msgs Messages) HarnessCodexSandboxDangerFullAccess() string {
+	return Catalog.Format(msgs.locale, "harnessCodexSandboxDangerFullAccess", nil)
+}
+
 // HarnessToolRead says "读取文件"
 // in the language the app shows.
 //

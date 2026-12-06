@@ -111,6 +111,14 @@ class ClaudeConfigCore(
     fun setDefaultToolPermission(value: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setToolPermission") { put("value", value) })
 
+    /** Codex 的默认审批策略（approval_policy）；null 表示清除恢复内置默认。 */
+    fun setDefaultApprovalPolicy(value: String?): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setApprovalPolicy") { put("value", value.orEmpty()) })
+
+    /** Codex 的默认沙箱模式（sandbox_mode）；null 表示清除恢复内置默认。 */
+    fun setDefaultSandboxMode(value: String?): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setSandboxMode") { put("value", value.orEmpty()) })
+
     /** 默认思考强度：[model] 是完整模型 ID 时只改这个模型的，null 时改没单独设的模型用的那一档；[level] 为 null 是删掉。 */
     fun setDefaultEffort(model: String?, level: String?): ClaudeDefaults =
         parseDefaults(
@@ -446,6 +454,8 @@ private fun parseDefaults(o: JsonObject): ClaudeDefaults =
         effort = o.str("effort")?.ifEmpty { null },
         compactWindow = o.long("compactWindow")?.takeIf { it > 0 },
         toolPermission = o.str("toolPermission")?.ifEmpty { null },
+        approvalPolicy = o.str("approvalPolicy")?.ifEmpty { null },
+        sandboxMode = o.str("sandboxMode")?.ifEmpty { null },
     )
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {

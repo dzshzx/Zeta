@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
@@ -18,6 +19,8 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 输入栏的斜杠命令提示：句中空一格再打 / 也出（同 Claude Code 终端界面），点一条只换掉光标处那个词。借截图测试的 Robolectric 环境，不出图。 */
@@ -71,6 +74,25 @@ class SlashSuggestionsScreenTest : ShotTest() {
             compose.runOnIdle { assertEquals("s-a" to command, opened.last()) }
         }
         compose.runOnIdle { assertEquals(2, opened.size) }
+    }
+
+    @Test
+    fun permissionsCommandIsGatedByHarnessCapability() {
+        assertEquals(
+            ClaudeConfigCommand.Permissions,
+            ClaudeConfigCommand.from("/permissions", Harnesses.CLAUDE),
+        )
+        assertNull(ClaudeConfigCommand.from("/permissions", Harnesses.CODEX))
+        assertEquals(
+            ClaudeConfigCommand.Config,
+            ClaudeConfigCommand.from("/config", Harnesses.CODEX),
+        )
+        val codexSuggestions =
+            ClaudeConfigCommand.suggestions(emptyList(), enabled = true, harness = Harnesses.CODEX)
+        assertEquals(listOf("config"), codexSuggestions.map { it.name })
+        val claudeSuggestions =
+            ClaudeConfigCommand.suggestions(emptyList(), enabled = true, harness = Harnesses.CLAUDE)
+        assertTrue("permissions" in claudeSuggestions.map { it.name })
     }
 
     @Test

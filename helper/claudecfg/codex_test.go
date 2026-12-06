@@ -38,7 +38,8 @@ command = "echo hi"
 	if err != nil {
 		t.Fatalf("Defaults: %v", err)
 	}
-	if got.Model != "gpt-5.3-codex" || got.Effort != "high" || got.PermissionMode != "acceptEdits" {
+	if got.Model != "gpt-5.3-codex" || got.Effort != "high" ||
+		got.ApprovalPolicy != "on-request" || got.SandboxMode != "workspace-write" || got.PermissionMode != "on-request" {
 		t.Fatalf("Defaults mismatch: %+v", got)
 	}
 
@@ -58,31 +59,38 @@ command = "echo hi"
 		t.Fatalf("Effort=%q, want xhigh", got.Effort)
 	}
 
+	assertCodexOrthogonalDefaults(t, ctx, st)
+
 	for _, tc := range []struct {
 		mode     string
+		wantMode string
 		approval string
 		sandbox  string
 	}{
-		{"default", "untrusted", "workspace-write"},
-		{"acceptEdits", "on-request", "workspace-write"},
-		{"plan", "on-request", "read-only"},
-		{"auto", "never", "workspace-write"},
-		{"bypassPermissions", "never", "danger-full-access"},
-		{"", "", ""},
+		{"read-only", "read-only", "on-request", "read-only"},
+		{"on-request", "on-request", "on-request", "workspace-write"},
+		{"full-auto", "full-auto", "never", "workspace-write"},
+		{"danger-full-access", "danger-full-access", "never", "danger-full-access"},
+		// 旧别名向后兼容
+		{"default", "on-request", "on-request", "workspace-write"},
+		{"plan", "read-only", "on-request", "read-only"},
+		{"auto", "full-auto", "never", "workspace-write"},
+		{"bypassPermissions", "danger-full-access", "never", "danger-full-access"},
+		{"", "", "", ""},
 	} {
 		d, err := st.SetDefaultPermissionMode(ctx, tc.mode)
 		if err != nil {
 			t.Fatalf("SetDefaultPermissionMode(%q): %v", tc.mode, err)
 		}
-		if d.PermissionMode != tc.mode {
-			t.Fatalf("mode roundtrip %q -> %q", tc.mode, d.PermissionMode)
+		if d.PermissionMode != tc.wantMode || d.ApprovalPolicy != tc.approval || d.SandboxMode != tc.sandbox {
+			t.Fatalf("mode %q -> %+v, want (%q, %q, %q)", tc.mode, d, tc.wantMode, tc.approval, tc.sandbox)
 		}
 		rawBytes, err := os.ReadFile(cfgPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if gotFromHelper := CodexDefaultModeFromConfig(rawBytes); gotFromHelper != tc.mode {
-			t.Fatalf("CodexDefaultModeFromConfig(%q) = %q", tc.mode, gotFromHelper)
+		if gotFromHelper := CodexDefaultModeFromConfig(rawBytes); gotFromHelper != tc.wantMode {
+			t.Fatalf("CodexDefaultModeFromConfig(%q) = %q, want %q", tc.mode, gotFromHelper, tc.wantMode)
 		}
 		var doc map[string]any
 		if err := toml.Unmarshal(rawBytes, &doc); err != nil {
@@ -109,6 +117,33 @@ command = "echo hi"
 	}
 	if d.Model != "" || d.Effort != "" || d.PermissionMode != "" {
 		t.Fatalf("expected cleared defaults, got %+v", d)
+	}
+}
+
+func assertCodexOrthogonalDefaults(t *testing.T, ctx context.Context, st *Store) {
+	t.Helper()
+	got, err := st.SetDefaultApprovalPolicy(ctx, "untrusted")
+	if err != nil || got.ApprovalPolicy != "untrusted" || got.SandboxMode != "workspace-write" {
+		t.Fatalf("SetDefaultApprovalPolicy(untrusted) = %+v, err=%v", got, err)
+	}
+	got, err = st.SetDefaultSandboxMode(ctx, "read-only")
+	if err != nil || got.ApprovalPolicy != "untrusted" || got.SandboxMode != "read-only" || got.PermissionMode != "read-only" {
+		t.Fatalf("SetDefaultSandboxMode(read-only) = %+v, err=%v", got, err)
+	}
+	if _, err := st.SetDefaultApprovalPolicy(ctx, "bogus"); err == nil {
+		t.Fatal("SetDefaultApprovalPolicy(bogus) 应失败")
+	}
+	if _, err := st.SetDefaultSandboxMode(ctx, "bogus"); err == nil {
+		t.Fatal("SetDefaultSandboxMode(bogus) 应失败")
+	}
+	for _, h := range []string{"claude", "agy"} {
+		other := New(t.TempDir()).ForHarness(h)
+		if _, err := other.SetDefaultApprovalPolicy(ctx, "on-request"); err == nil {
+			t.Fatalf("%s SetDefaultApprovalPolicy 应失败", h)
+		}
+		if _, err := other.SetDefaultSandboxMode(ctx, "workspace-write"); err == nil {
+			t.Fatalf("%s SetDefaultSandboxMode 应失败", h)
+		}
 	}
 }
 

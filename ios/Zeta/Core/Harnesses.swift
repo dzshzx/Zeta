@@ -28,10 +28,15 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var caps = Caps()
     /// 对话能用的权限模式，按菜单里的先后
     @Zeroed var permissionModes: [String] = []
+    /// 结构化权限模式选项（含本地化叫法、说明与风险等级）；缺失时回退 permissionModes
+    @Zeroed var permissionModeOptions: [Option] = []
     /// 没设权限模式时工具用的那个
     @Zeroed var defaultMode = ""
     /// 新对话默认值里「默认工具放行」的几档（caps.toolPermission 为真时才有）
     @Zeroed var toolPermissions: [String] = []
+    /// 正交权限模型的审批策略与沙箱模式选项（Codex CLI）
+    @Zeroed var approvalPolicies: [Option] = []
+    @Zeroed var sandboxModes: [Option] = []
     /// Subagent 定义里模型的选项：值为空是不写（默认），inherit 是跟随主对话
     @Zeroed var subagentModels: [Option] = []
     /// 给 Subagent 的工具起叫法的表；common 为真的是编辑页上逐个勾选的常用工具
@@ -97,6 +102,7 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var ruleFiles = false
         @Zeroed var skillToggle = false
         @Zeroed var toolPermission = false
+        @Zeroed var permissionRules = false
         @Zeroed var subagentEffort = false
         @Zeroed var autoTitle = false
         /// 思考强度怎么分档：effortFixed 是固定的几档（effortLevels），effortPerModel 是每个模型各有几档，空是不能设
@@ -106,10 +112,18 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var pages: [String] = []
     }
 
-    /// 表里的一个选项：value 写进配置，label 是说好的叫法。
+    /// 表里的一个选项：value 写进配置，label/description 是说好的叫法与说明，权限模式另带 risk 标识风险等级。
     struct Option: Decodable, Sendable, Hashable {
         @Zeroed var value = ""
         @Zeroed var label = ""
+        @Zeroed var description = ""
+        @Zeroed var risk = ""
+
+        static let riskSafe = "safe"
+        static let riskPlan = "plan"
+        static let riskEdits = "edits"
+        static let riskAuto = "auto"
+        static let riskDanger = "danger"
     }
 
     struct Tool: Decodable, Sendable, Hashable {
@@ -126,6 +140,26 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
 
     /// 编辑页上逐个勾选的常用工具，按描述里的先后。
     var commonTools: [String] { tools.filter(\.common).map(\.name) }
+
+    /// 是否采用审批策略 × 沙箱模式的正交权限模型（Codex）。
+    var hasOrthogonalPermissions: Bool { !approvalPolicies.isEmpty && !sandboxModes.isEmpty }
+
+    /// 结构化权限模式选项；旧版核心未下发时回退 permissionModes。
+    var resolvedPermissionModeOptions: [Option] {
+        permissionModeOptions.isEmpty
+            ? permissionModes.map { Option(value: $0, label: $0) }
+            : permissionModeOptions
+    }
+
+    /// 权限模式的本地化叫法：优先查结构化模式表，找不到照原值。
+    func permissionModeLabel(_ mode: String) -> String {
+        resolvedPermissionModeOptions.first { $0.value == mode }?.label ?? mode
+    }
+
+    /// 权限模式的风险等级（Option.risk*）；未找到时为空。
+    func permissionModeRisk(_ mode: String) -> String {
+        resolvedPermissionModeOptions.first { $0.value == mode }?.risk ?? ""
+    }
 
     /// 工具调用名的叫法：表里有就用表里的，没有照名字。
     func toolLabel(_ tool: String) -> String {
@@ -163,8 +197,11 @@ extension HarnessInfo {
         case name, names, files, login, relay, caps, tools
         case ruleExample = "rule_example"
         case permissionModes = "permission_modes"
+        case permissionModeOptions = "permission_mode_options"
         case defaultMode = "default_mode"
         case toolPermissions = "tool_permissions"
+        case approvalPolicies = "approval_policies"
+        case sandboxModes = "sandbox_modes"
         case subagentModels = "subagent_models"
     }
 }
@@ -203,6 +240,7 @@ extension HarnessInfo.Caps: ZeroValue {
         case ruleFiles = "rule_files"
         case skillToggle = "skill_toggle"
         case toolPermission = "tool_permission"
+        case permissionRules = "permission_rules"
         case subagentEffort = "subagent_effort"
         case autoTitle = "auto_title"
         case effortLevels = "effort_levels"

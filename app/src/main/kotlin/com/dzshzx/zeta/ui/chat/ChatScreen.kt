@@ -1374,7 +1374,7 @@ private fun sendDraft(
     openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
 ) {
     if (openConfig != null) {
-        ClaudeConfigCommand.from(text)?.let {
+        ClaudeConfigCommand.from(text, conversation.harness)?.let {
             hub.drafts.save(draft)
             openConfig(conversation, it)
             return

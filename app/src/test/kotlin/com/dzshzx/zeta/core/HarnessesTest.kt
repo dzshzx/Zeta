@@ -23,8 +23,11 @@ class HarnessesTest {
         assertEquals("Claude Code", claude.cli)
         assertEquals("claude", claude.command)
         assertTrue(claude.caps.mcpPanel)
+        assertTrue(claude.caps.permissionRules)
+        assertFalse(claude.hasOrthogonalPermissions)
         assertTrue(claude.loginCodeHasState)
         assertTrue("bypassPermissions" in claude.permissionModes)
+        assertEquals(claude.permissionModes, claude.permissionModeOptions.map { it.value })
         assertTrue(claude.commonTools.isNotEmpty())
         assertEquals("claude.ai", claude.site)
         assertEquals("", claude.provider)
@@ -35,6 +38,8 @@ class HarnessesTest {
         assertEquals("Antigravity", Harnesses.title(Harnesses.AGY))
         assertEquals("Antigravity CLI", Harnesses.cliName(Harnesses.AGY))
         assertTrue(agy.caps.allowAll)
+        assertTrue(agy.caps.permissionRules)
+        assertFalse(agy.hasOrthogonalPermissions)
         assertTrue(agy.caps.sandbox)
         assertTrue(agy.caps.effortPerModel)
         assertTrue(agy.relayUrlOptional)
@@ -57,8 +62,24 @@ class HarnessesTest {
         assertEquals("OpenAI", codex.provider)
         assertTrue(codex.caps.sandbox)
         assertTrue(codex.caps.ruleFiles)
+        assertFalse(codex.caps.permissionRules)
+        assertTrue(codex.hasOrthogonalPermissions)
         assertEquals(HarnessCaps.EFFORT_PER_MODEL, codex.caps.effort)
-        assertTrue("bypassPermissions" in codex.permissionModes)
+        assertEquals(
+            listOf("read-only", "on-request", "full-auto", "danger-full-access"),
+            codex.permissionModes,
+        )
+        assertEquals("on-request", codex.defaultMode)
+        assertEquals(
+            listOf("untrusted", "on-request", "never"),
+            codex.approvalPolicies.map { it.value },
+        )
+        assertEquals(
+            listOf("read-only", "workspace-write", "danger-full-access"),
+            codex.sandboxModes.map { it.value },
+        )
+        assertEquals(HarnessOption.RISK_PLAN, codex.permissionModeRisk("read-only"))
+        assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("danger-full-access"))
         assertTrue(codex.relayUrlOptional)
         assertTrue(codex.loginTakesUrl)
         assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
@@ -128,6 +149,22 @@ class HarnessesTest {
             Harnesses.normalizePermission(Harnesses.AGY, "bypassPermissions", false),
         )
         assertEquals("plan" to true, Harnesses.normalizePermission(Harnesses.AGY, "plan", true))
+        assertEquals(
+            "full-auto" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "auto", false),
+        )
+        assertEquals(
+            "read-only" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "plan", false),
+        )
+        assertEquals(
+            "danger-full-access" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
+        )
+        assertEquals(
+            "bogus" to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "bogus", false),
+        )
         assertTrue(Harnesses.allowAll(Harnesses.AGY, true))
         assertFalse(Harnesses.allowAll(Harnesses.AGY, false))
         assertFalse(Harnesses.allowAll(Harnesses.CLAUDE, true))

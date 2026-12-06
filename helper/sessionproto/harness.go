@@ -23,14 +23,20 @@ type HarnessInfo struct {
 	// RuleExample 是工具权限规则的写法举例（Bash(npm run test:*)、command(git status)）
 	RuleExample string      `json:"rule_example"`
 	Caps        HarnessCaps `json:"caps"`
-	// PermissionModes 是对话能用的权限模式（--permission-mode 的值），按菜单里的先后
+	// PermissionModes 是对话能用的权限模式（--permission-mode 的值），按菜单里的先后；保留供旧客户端兼容解码
 	PermissionModes []string `json:"permission_modes"`
+	// PermissionModeOptions 是带叫法、说明与风险等级的结构化权限模式清单（顺序同 PermissionModes）
+	PermissionModeOptions []HarnessOption `json:"permission_mode_options,omitempty"`
 	// DefaultMode 是没设权限模式时工具用的那个
 	DefaultMode string `json:"default_mode"`
 	// ModeUnset 是还没选权限模式、进程也还没报时输入栏模式按钮上的叫法（Value 为空）
 	ModeUnset HarnessOption `json:"mode_unset"`
 	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后
 	ToolPermissions []string `json:"tool_permissions,omitempty"`
+	// ApprovalPolicies 与 SandboxModes 是原生采用正交「审批策略 + 沙箱模式」模型的工具（如 Codex CLI）的默认设置选项；
+	// 两者均非空时配置页直接展示这两个正交下拉，不复用单一默认权限模式下拉
+	ApprovalPolicies []HarnessOption `json:"approval_policies,omitempty"`
+	SandboxModes     []HarnessOption `json:"sandbox_modes,omitempty"`
 	// FallbackModels 是工具还没报模型清单、模型目录也不是清单（Caps.CatalogModels 为假）时，输入栏和设备设置的模型菜单列的
 	// 模型（别名），按菜单里的先后；没有时省略，菜单要等工具报了清单
 	FallbackModels []HarnessOption `json:"fallback_models,omitempty"`
@@ -136,11 +142,24 @@ type HarnessCaps struct {
 
 // HarnessOption 是表里的一个选项：Value 是写进配置的值，Label 是叫法。LabelCode 不为空时叫法要按界面语言说，
 // 是核心文字表（helper/locales）的键，Label 是源语言的那句，给不认识这个码的客户端；为空时 Label 不分语言（模型名）。
+// Description/DescriptionCode 同理用于补充说明；Risk 用于权限模式风险分级与图标着色。
 type HarnessOption struct {
-	Value     string `json:"value"`
-	Label     string `json:"label"`
-	LabelCode string `json:"label_code,omitempty"`
+	Value           string `json:"value"`
+	Label           string `json:"label"`
+	LabelCode       string `json:"label_code,omitempty"`
+	Description     string `json:"description,omitempty"`
+	DescriptionCode string `json:"description_code,omitempty"`
+	Risk            string `json:"risk,omitempty"`
 }
+
+// HarnessOption.Risk 的取值（权限模式风险等级与语义图标/色调）：
+const (
+	RiskSafe   = "safe"   // 安全确认（逐项确认 / 按需询问 / 仅按规则放行）
+	RiskPlan   = "plan"   // 只读规划（安全，不修改文件）
+	RiskEdits  = "edits"  // 自动放行文件编辑（改文件不问，命令仍需确认）
+	RiskAuto   = "auto"   // 自动放行（模型自动判断或工作区沙箱内免审批）
+	RiskDanger = "danger" // 完全放行（跳过确认与沙箱限制，高风险红色警示）
+)
 
 // HarnessModelEffort 是一类模型的思考强度档位（HarnessInfo.ModelEfforts）。
 type HarnessModelEffort struct {
@@ -185,9 +204,10 @@ type HarnessesReply struct {
 	Harnesses []HarnessInfo `json:"harnesses"`
 }
 
-// In 是选项按语言 lang 说好的：有 LabelCode 的换成那句话，没有的照原样。
+// In 是选项按语言 lang 说好的：有 LabelCode / DescriptionCode 的换成那句话，没有的照原样。
 func (o HarnessOption) In(lang string) HarnessOption {
 	o.Label = said(o.LabelCode, o.Label, lang)
+	o.Description = said(o.DescriptionCode, o.Description, lang)
 	return o
 }
 
@@ -199,11 +219,38 @@ func (t HarnessTool) In(lang string) HarnessTool {
 
 // In 是描述里的叫法都按语言 lang 说好的一份（不改 h）。
 func (h HarnessInfo) In(lang string) HarnessInfo {
-	h.SubagentModels = mapped(h.SubagentModels, func(o HarnessOption) HarnessOption { return o.In(lang) })
+	optIn := func(o HarnessOption) HarnessOption { return o.In(lang) }
+	h.PermissionModeOptions = mapped(h.PermissionModeOptions, optIn)
+	h.ApprovalPolicies = mapped(h.ApprovalPolicies, optIn)
+	h.SandboxModes = mapped(h.SandboxModes, optIn)
+	h.SubagentModels = mapped(h.SubagentModels, optIn)
 	h.ModeUnset = h.ModeUnset.In(lang)
-	h.FallbackModels = mapped(h.FallbackModels, func(o HarnessOption) HarnessOption { return o.In(lang) })
+	h.FallbackModels = mapped(h.FallbackModels, optIn)
 	h.Tools = mapped(h.Tools, func(t HarnessTool) HarnessTool { return t.In(lang) })
 	return h
+}
+
+// HasOrthogonalPermissions 报告该工具的配置页是否采用正交的「审批策略 + 沙箱模式」两个原生字段。
+func (h HarnessInfo) HasOrthogonalPermissions() bool {
+	return len(h.ApprovalPolicies) > 0 && len(h.SandboxModes) > 0
+}
+
+// PermissionModeOption 按值查找结构化权限模式选项；未找到时 ok 为假。
+func (h HarnessInfo) PermissionModeOption(value string) (HarnessOption, bool) {
+	for _, opt := range h.PermissionModeOptions {
+		if opt.Value == value {
+			return opt, true
+		}
+	}
+	return HarnessOption{}, false
+}
+
+// PermissionModeRisk 返回权限模式 value 的风险等级（RiskSafe..RiskDanger）；未找到时返回空串。
+func (h HarnessInfo) PermissionModeRisk(value string) string {
+	if opt, ok := h.PermissionModeOption(value); ok {
+		return opt.Risk
+	}
+	return ""
 }
 
 // FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字不归成默认工具（比自己新的核心下发的工具也找得到），

@@ -1135,41 +1135,6 @@ object Strings {
     fun chatNoMicPermission(): String = catalog.say("chatNoMicPermission")
 
     /**
-     * 「逐项确认」
-     *
-     * 权限模式：每次改动和命令都问用户（Claude Code 的 default）。输入栏权限菜单和设置里列。
-     */
-    fun composerModeDefault(): String = catalog.say("composerModeDefault")
-
-    /**
-     * 「自动接受编辑」
-     *
-     * 权限模式：改文件不问（acceptEdits）。
-     */
-    fun composerModeAcceptEdits(): String = catalog.say("composerModeAcceptEdits")
-
-    /**
-     * 「计划模式」
-     *
-     * 权限模式：只出计划不动手（plan）。
-     */
-    fun composerModePlan(): String = catalog.say("composerModePlan")
-
-    /**
-     * 「自动判断」
-     *
-     * 权限模式：由 Claude Code 自己判断要不要问（auto）。
-     */
-    fun composerModeAuto(): String = catalog.say("composerModeAuto")
-
-    /**
-     * 「完全放行」
-     *
-     * 权限模式：什么都不问（bypassPermissions）。
-     */
-    fun composerModeBypass(): String = catalog.say("composerModeBypass")
-
-    /**
      * 「本对话全部放行」
      *
      * Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。
@@ -1203,6 +1168,20 @@ object Strings {
      * 设备页 Antigravity「新对话默认」的一行：toolPermission。
      */
     fun settingsDefaultsAgyToolPerm(): String = catalog.say("settingsDefaultsAgyToolPerm")
+
+    /**
+     * 「审批策略」
+     *
+     * 设备页 Codex「新对话默认」的一行：approval_policy。
+     */
+    fun settingsDefaultsApprovalPolicy(): String = catalog.say("settingsDefaultsApprovalPolicy")
+
+    /**
+     * 「沙箱模式」
+     *
+     * 设备页 Codex「新对话默认」的一行：sandbox_mode。
+     */
+    fun settingsDefaultsSandboxMode(): String = catalog.say("settingsDefaultsSandboxMode")
 
     /**
      * 「逐项审核」

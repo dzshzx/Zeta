@@ -51,6 +51,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.json.buildJsonObject
@@ -228,7 +229,7 @@ class ChatScreenPartsShots : ShotTest() {
         compose.onNodeWithContentDescription(Strings.composerContextUsagePercent(53)).assertExists()
         compose
             .onNodeWithContentDescription(
-                Strings.composerPermissionMode(Strings.composerModeAuto()),
+                Strings.composerPermissionMode(permissionModeLabel("auto")),
             )
             .assertExists()
     }
