@@ -1,15 +1,14 @@
 package bridgekit
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 )
 
 // TurnStream 管理单轮对话中的 stream-json 消息分片 ID、内容块起止、thinking/text 增量缓冲与工具块合成。
 // 调用方须在事件循环上串行访问。
 type TurnStream struct {
-	prefix     string
-	turnSeq    int
+	turnID     string
 	msgPart    int
 	msgID      string
 	startedMsg bool
@@ -21,13 +20,13 @@ type TurnStream struct {
 	model func() string
 }
 
-// NewTurnStream 创建一轮新的块帧合成器，msgID 形如 "<prefix>-turn-<turnSeq>-<part>"。
-func NewTurnStream(prefix string, turnSeq int, emit func(any), model func() string) *TurnStream {
+// NewTurnStream 创建一轮新的块帧合成器，msgID 形如 "<turnID>-<part>"。turnID 由调用方从 [IDSource] 取，
+// 保证桥接进程重启、/clear 之后也不与用过的消息编号重复。
+func NewTurnStream(turnID string, emit func(any), model func() string) *TurnStream {
 	return &TurnStream{
-		prefix:  prefix,
-		turnSeq: turnSeq,
+		turnID:  turnID,
 		msgPart: 1,
-		msgID:   fmt.Sprintf("%s-turn-%d-1", prefix, turnSeq),
+		msgID:   turnID + "-1",
 		emit:    emit,
 		model:   model,
 	}
@@ -45,7 +44,7 @@ func (ts *TurnStream) AdvanceMsg() {
 	}
 	ts.startedMsg = false
 	ts.msgPart++
-	ts.msgID = fmt.Sprintf("%s-turn-%d-%d", ts.prefix, ts.turnSeq, ts.msgPart)
+	ts.msgID = ts.turnID + "-" + strconv.Itoa(ts.msgPart)
 	ts.blockIndex = 0
 }
 

@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,8 +85,8 @@ type MCPRelay struct {
 	ln               net.Listener
 	emit             func(any)
 
+	ids     IDSource
 	mu      sync.Mutex
-	seq     int
 	waiting map[string]chan json.RawMessage
 	denied  map[string]bool
 }
@@ -205,9 +204,8 @@ func (r *MCPRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 		return
 	}
 
+	reqID := r.ids.Next(r.reqPrefix)
 	r.mu.Lock()
-	r.seq++
-	reqID := r.reqPrefix + strconv.Itoa(r.seq)
 	ch := make(chan json.RawMessage, 1)
 	r.waiting[reqID] = ch
 	r.mu.Unlock()

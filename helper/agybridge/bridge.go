@@ -154,6 +154,7 @@ type bridge struct {
 	allowedTools        []permRule
 
 	prompts bridgekit.PromptRegistry[pendingPrompt]
+	ids     bridgekit.IDSource // 消息编号（见 bridgekit.IDSource）
 
 	turnSeq        int
 	activeTurn     *turnState

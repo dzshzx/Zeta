@@ -70,11 +70,10 @@ type bridge struct {
 	totalUsage    *tokenBreakdown
 	deniedTools   []string
 
-	planSeq     int
+	ids         bridgekit.IDSource // 消息编号与合成的计划步骤编号（见 bridgekit.IDSource）
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
 	activeTasks map[string]*bgTask
 
-	turnSeq    int
 	activeTurn *turnState
 	queue      bridgekit.PromptQueue[queuedPrompt]
 	curStream  *turnStream
@@ -647,17 +646,14 @@ func (b *bridge) scheduleNextLocked() {
 	b.activeTurn = t
 	switch {
 	case q.Clear:
-		b.turnSeq = 0
 		go b.runClearTurn(t)
 	case q.compact:
 		go b.runCompactTurn(t)
 	case q.review:
-		b.turnSeq++
-		t.stream = b.newTurnStream(b.turnSeq)
+		t.stream = b.newTurnStream()
 		go b.runReviewTurn(t)
 	default:
-		b.turnSeq++
-		t.stream = b.newTurnStream(b.turnSeq)
+		t.stream = b.newTurnStream()
 		go b.runPromptTurn(t)
 	}
 }

@@ -24,7 +24,7 @@ func newStopTestBridge(out *bytes.Buffer) *bridge {
 		stopTaskB: {id: stopTaskB, taskType: "local_agent", async: true},
 		stopTaskC: {id: stopTaskC, taskType: "local_agent", async: true},
 	}
-	b.curStream = b.newTurnStream(1)
+	b.curStream = b.newTurnStream()
 	return b
 }
 
