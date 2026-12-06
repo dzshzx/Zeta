@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.BackupFile
 import com.dzshzx.zeta.ui.settings.BackupWrite

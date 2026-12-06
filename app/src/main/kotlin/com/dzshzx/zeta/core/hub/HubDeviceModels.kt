@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
-import com.dzshzx.zeta.core.hub.wire.CwdCheckReplyWire
 import com.dzshzx.zeta.core.hub.wire.DeviceCheckReplyWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerSnapshotWire
@@ -87,7 +86,10 @@ enum class RemoteDirConfirmOutcome(val key: String) {
     }
 }
 
-/** `dirpicker.open`、`dirpicker.go`、`dirpicker.confirm` 的统一快照应答。 */
+/**
+ * `dirpicker.open`、`dirpicker.go`、`dirpicker.set`、`dirpicker.confirm` 的统一快照应答：[entries] 已按
+ * [showHidden] 过滤，[dirty]、[dimList]、[canConfirm] 由中枢 `hub/dirpicker.State` 算出。
+ */
 @Immutable
 data class RemoteDirPickerSnapshot(
     val pickerId: String,
@@ -108,18 +110,12 @@ data class RemoteDirPickerSnapshot(
     val unreachable: String = "",
     val shortcuts: List<RemoteDirShortcut> = emptyList(),
     val canConfirm: Boolean = false,
+    val dirty: Boolean = false,
+    val dimList: Boolean = false,
+    val showHidden: Boolean = false,
     val confirmOutcome: RemoteDirConfirmOutcome? = null,
     val confirmPath: String = "",
     val uncheckedReason: String = "",
-    val off: Boolean = false,
-)
-
-/** `device.checkcwd` 的结果：[problem] 进不去；[unchecked] 或 [off] 核对不了；均为空时通过。 */
-@Immutable
-data class RemoteCwdCheck(
-    val path: String,
-    val problem: String = "",
-    val unchecked: String = "",
     val off: Boolean = false,
 )
 
@@ -275,19 +271,12 @@ internal object HubDevicesDecoder {
             unreachable = wire.unreachable,
             shortcuts = toShortcuts(wire.shortcuts),
             canConfirm = wire.canConfirm,
+            dirty = wire.dirty,
+            dimList = wire.dimList,
+            showHidden = wire.showHidden,
             confirmOutcome = RemoteDirConfirmOutcome.fromKey(wire.confirmOutcome),
             confirmPath = wire.confirmPath,
             uncheckedReason = wire.uncheckedReason,
-            off = wire.off,
-        )
-    }
-
-    fun decodeCwdCheck(obj: JsonObject): RemoteCwdCheck {
-        val wire = HubWireJson.decode(CwdCheckReplyWire.serializer(), obj, "device.checkcwd")
-        return RemoteCwdCheck(
-            path = wire.path,
-            problem = wire.problem,
-            unchecked = wire.unchecked,
             off = wire.off,
         )
     }

@@ -28,6 +28,7 @@ import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.notify.NotifyTriggers
 import com.dzshzx.zeta.core.notify.PostedNotification
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import java.time.Duration
 import java.util.concurrent.CountDownLatch

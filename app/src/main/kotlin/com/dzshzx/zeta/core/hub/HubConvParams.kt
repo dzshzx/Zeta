@@ -91,10 +91,6 @@ internal object HubConvParams {
         text: String,
         images: List<ConvImage> = emptyList(),
         files: List<String> = emptyList(),
-        mode: String? = null,
-        rules: JsonObject? = null,
-        unattended: HubUnattendedSpec? = null,
-        allowAll: Boolean = false,
     ): JsonObject =
         HubWireJson.encodeObject(
             ConvSendParamsWire.serializer(),
@@ -102,10 +98,6 @@ internal object HubConvParams {
                 text = text,
                 images = images.map(::toWireImage),
                 files = files,
-                mode = mode?.ifEmpty { null },
-                allowAll = allowAll,
-                rules = rules,
-                unattended = unattended?.let(::toWireUnattended),
             ),
         )
 

@@ -63,14 +63,6 @@ internal data class DeviceCheckReplyWire(
     val codex: String = "",
 )
 
-@Serializable
-internal data class CwdCheckReplyWire(
-    val path: String = "",
-    val problem: String = "",
-    val unchecked: String = "",
-    val off: Boolean = false,
-)
-
 @Serializable internal data class LocalConfigHostsReplyWire(val hosts: List<String>? = null)
 
 @Serializable internal data class LocalEnsureHelperReplyWire(val path: String? = null)
@@ -91,6 +83,13 @@ internal data class DirPickerGoParamsWire(
     val path: String = "",
     val name: String = "",
     val input: String? = null,
+)
+
+@Serializable
+internal data class DirPickerSetParamsWire(
+    @SerialName("picker_id") val pickerId: String,
+    val input: String? = null,
+    @SerialName("show_hidden") val showHidden: Boolean? = null,
 )
 
 @Serializable
@@ -131,6 +130,9 @@ internal data class DirPickerSnapshotWire(
     val unreachable: String = "",
     val shortcuts: List<DirShortcutWire>? = null,
     @SerialName("can_confirm") val canConfirm: Boolean = false,
+    val dirty: Boolean = false,
+    @SerialName("dim_list") val dimList: Boolean = false,
+    @SerialName("show_hidden") val showHidden: Boolean = false,
     @SerialName("confirm_outcome") val confirmOutcome: String? = null,
     @SerialName("confirm_path") val confirmPath: String = "",
     @SerialName("unchecked_reason") val uncheckedReason: String = "",

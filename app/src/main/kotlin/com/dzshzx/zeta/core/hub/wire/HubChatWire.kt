@@ -202,10 +202,6 @@ internal data class ConvSendParamsWire(
     val text: String,
     val images: List<ConvImageWire> = emptyList(),
     val files: List<String> = emptyList(),
-    val mode: String? = null,
-    @SerialName("allow_all") val allowAll: Boolean = false,
-    val rules: JsonObject? = null,
-    val unattended: UnattendedWire? = null,
 )
 
 @Serializable

@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.updateRemoteHosts
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals

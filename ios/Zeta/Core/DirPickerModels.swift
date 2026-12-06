@@ -9,7 +9,6 @@ struct DirEntry: Decodable, Sendable, Identifiable, Hashable {
     let target: String?
 
     var id: String { name }
-    var isHidden: Bool { name.hasPrefix(".") }
     var linkTarget: String { target ?? "" }
 }
 
@@ -33,7 +32,7 @@ struct DirShortcut: Decodable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// dirpicker.open、dirpicker.go、dirpicker.confirm 的统一快照应答。
+/// dirpicker.open、dirpicker.go、dirpicker.set、dirpicker.confirm 的统一快照应答；entries 已按 showHidden 过滤。
 struct DirPickerSnapshot: Decodable, Sendable {
     let pickerID: String
     let stateSeq: UInt64
@@ -53,6 +52,10 @@ struct DirPickerSnapshot: Decodable, Sendable {
     let unreachable: String?
     let shortcuts: [DirShortcut]
     let canConfirm: Bool
+    /// 路径栏有未按「前往」提交的修改（中枢 hub/dirpicker.State 判断，含非法路径后的特例与首尾空白）。
+    let dirty: Bool
+    let dimList: Bool
+    let showHidden: Bool
     let confirmOutcome: String?
     let confirmPath: String?
     let uncheckedReason: String?
@@ -65,6 +68,9 @@ struct DirPickerSnapshot: Decodable, Sendable {
         case stateSeq = "state_seq"
         case problemKind = "problem_kind"
         case canConfirm = "can_confirm"
+        case dirty
+        case dimList = "dim_list"
+        case showHidden = "show_hidden"
         case confirmOutcome = "confirm_outcome"
         case confirmPath = "confirm_path"
         case uncheckedReason = "unchecked_reason"

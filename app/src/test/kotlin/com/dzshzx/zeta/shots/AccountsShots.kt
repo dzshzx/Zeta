@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.updateRemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.shots.Fixtures.force

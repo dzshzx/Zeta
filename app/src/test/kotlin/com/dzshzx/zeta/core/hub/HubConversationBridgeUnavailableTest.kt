@@ -64,10 +64,16 @@ class HubConversationBridgeUnavailableTest {
     @Test
     fun backgroundSendsWithoutHubReportFailure() {
         val conv = conversations.current
+        // 发送入口 send 在中枢起不来时回报「主机断开」，不再有单独的后台发送入口
         val sendErr = AtomicReference<String?>()
-        bridge.conversations.sendBackground(conv, "后台", null, null, null) {
-            sendErr.set(it ?: "ok")
-        }
+        bridge.conversations.send(
+            conv,
+            "后台",
+            emptyList(),
+            emptyList(),
+            onFailed = { sendErr.set(it) },
+            onDone = { sendErr.set("ok") },
+        )
         val openErr = AtomicReference<String?>()
         val openId = AtomicReference<String?>("unset")
         val spec =

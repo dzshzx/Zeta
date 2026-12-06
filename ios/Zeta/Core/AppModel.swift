@@ -127,9 +127,12 @@ final class AppModel {
                 ? DeltaParams(since: 0, cursor: nil)
                 : DeltaParams(since: lastSeq, cursor: lastCursor.isEmpty ? nil : lastCursor)
             let delta = try core.call("state.delta", params: params, as: StateDelta.self)
+            let previousForeground = state.foregroundConvID
             let (next, itemsOK) = state.applyDelta(delta)
             state = next
-            items = next.foregroundChat()?.resolvedItems ?? []
+            if Self.touchesForeground(delta, previous: previousForeground, next: next.foregroundConvID) {
+                items = next.foregroundChat()?.resolvedItems ?? []
+            }
             if !delta.full && !itemsOK {
                 resync()
                 return
@@ -145,6 +148,13 @@ final class AppModel {
         } catch {
             alert = error.localizedDescription
         }
+    }
+
+    /// 本次增量涉及前台对话（整份快照、前台切换、前台对话有变化或被移除）时才重算 items，后台对话变化不让前台列表失效。
+    private static func touchesForeground(_ delta: StateDelta, previous: String, next: String) -> Bool {
+        if delta.full || previous != next { return true }
+        return !next.isEmpty && (delta.conversations?.contains { $0.chat.convID == next } == true
+            || delta.removedConvIDs?.contains(next) == true)
     }
 
     /// 重置本地增量游标并拉取整份快照对齐（替代旧 resync 路由）。

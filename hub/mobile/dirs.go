@@ -17,8 +17,10 @@ import (
 // 远程主机目录选择器会话控制接口（托管 hub/dirpicker.State）：
 //   - dirpicker.open：纯本地即时创建会话并返回 picker_id、state_seq、初始路径、本地 shortcuts 与加载中态
 //   - dirpicker.go：驱动状态机前往路径/进入子目录/返回上级/刷新，拉取远端目录并返回最新快照
-//   - dirpicker.confirm：校验并确认当前目录（支持 StatusUnreachable 下传入本地最新 input）；默认工作目录模式通过时自动保存
+//   - dirpicker.set：同步路径栏文本与「显示隐藏文件夹」开关，返回带未提交标记、变淡与可确认判断的快照
+//   - dirpicker.confirm：先用传入的本地最新 input 同步路径栏，再校验并确认当前目录；默认工作目录模式通过时自动保存
 //   - dirpicker.close：关闭会话并取消在途请求
+// 快照里的 entries 已按「显示隐藏文件夹」开关过滤，dirty、dim_list、can_confirm 都由 hub/dirpicker.State 算出，各端直接读。
 // 非选择器路径仍保留既有的 device.checkcwd 与 device.setcwd。
 
 const (
@@ -31,7 +33,7 @@ const (
 )
 
 // DirPickerSnapshot 是 dirpicker.open、dirpicker.go、dirpicker.confirm 的统一快照应答。
-// Entries 与 Shortcuts 始终是非 nil 数组（编码为 []），包括 stale / closed 应答。
+// Entries（已按 ShowHidden 过滤）与 Shortcuts 始终是非 nil 数组（编码为 []），包括 stale / closed 应答。
 type DirPickerSnapshot struct {
 	PickerID string `json:"picker_id"`
 	StateSeq uint64 `json:"state_seq"`
@@ -52,6 +54,9 @@ type DirPickerSnapshot struct {
 	Unreachable string               `json:"unreachable,omitempty"`
 	Shortcuts   []dirpicker.Shortcut `json:"shortcuts"`
 	CanConfirm  bool                 `json:"can_confirm"`
+	Dirty       bool                 `json:"dirty"`
+	DimList     bool                 `json:"dim_list"`
+	ShowHidden  bool                 `json:"show_hidden"`
 
 	ConfirmOutcome  string `json:"confirm_outcome,omitempty"`
 	ConfirmPath     string `json:"confirm_path,omitempty"`
@@ -71,6 +76,12 @@ type dirPickerGoParams struct {
 	Path     string  `json:"path,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Input    *string `json:"input,omitempty"`
+}
+
+type dirPickerSetParams struct {
+	PickerID   string  `json:"picker_id"`
+	Input      *string `json:"input,omitempty"`
+	ShowHidden *bool   `json:"show_hidden,omitempty"`
 }
 
 type dirPickerConfirmParams struct {
@@ -180,7 +191,7 @@ func (s *dirPickerSession) cancelListLocked() {
 
 func (s *dirPickerSession) snapshotLocked(outcome, confirmPath, uncheckedReason string, off bool) DirPickerSnapshot {
 	st := s.state
-	entries := slices.Clone(st.Entries)
+	entries := slices.Clone(st.VisibleEntries())
 	if entries == nil {
 		entries = []dirpicker.Entry{}
 	}
@@ -205,6 +216,9 @@ func (s *dirPickerSession) snapshotLocked(outcome, confirmPath, uncheckedReason 
 		Unreachable:     st.Unreachable,
 		Shortcuts:       shortcuts,
 		CanConfirm:      st.CanConfirm(),
+		Dirty:           st.HasUncommittedInput(),
+		DimList:         st.DimList(),
+		ShowHidden:      st.ShowHidden,
 		ConfirmOutcome:  outcome,
 		ConfirmPath:     confirmPath,
 		UncheckedReason: uncheckedReason,
@@ -258,6 +272,7 @@ func parseDirPickerMode(raw string) (dirpicker.Mode, error) {
 func init() {
 	reading("dirpicker.open", func(c *Core, p dirPickerOpenParams) (any, error) { return c.dirPickerOpen(p) })
 	blocking("dirpicker.go", func(c *Core, p dirPickerGoParams) (any, error) { return c.dirPickerGo(p) })
+	blocking("dirpicker.set", func(c *Core, p dirPickerSetParams) (any, error) { return c.dirPickerSet(p), nil })
 	blocking("dirpicker.confirm", func(c *Core, p dirPickerConfirmParams) (any, error) { return c.dirPickerConfirm(p) })
 	blocking("dirpicker.close", func(c *Core, p dirPickerCloseParams) (any, error) { return c.dirPickerClose(p) })
 }
@@ -364,6 +379,27 @@ func (c *Core) dirPickerGo(p dirPickerGoParams) (DirPickerSnapshot, error) {
 	return sess.snapshotLocked("", "", "", false), nil
 }
 
+// dirPickerSet 把路径栏文本与「显示隐藏文件夹」开关交给状态机，不发起列目录。
+func (c *Core) dirPickerSet(p dirPickerSetParams) DirPickerSnapshot {
+	sess := c.dirPickers.get(p.PickerID)
+	if sess == nil {
+		return closedDirPickerSnapshot(p.PickerID)
+	}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.closed {
+		return closedDirPickerSnapshot(p.PickerID)
+	}
+	if p.Input != nil {
+		sess.state.SetInput(*p.Input)
+	}
+	if p.ShowHidden != nil {
+		sess.state.SetShowHidden(*p.ShowHidden)
+	}
+	sess.stateSeq++
+	return sess.snapshotLocked("", "", "", false)
+}
+
 type confirmStart struct {
 	target   string
 	seq      uint64
@@ -382,15 +418,18 @@ func (s *dirPickerSession) beginConfirm(input *string) confirmStart {
 	if s.state.Loading || s.state.Checking {
 		return confirmStart{done: true, reply: s.snapshotLocked("", "", "", false)}
 	}
-	if input != nil && s.state.Status() == dirpicker.StatusUnreachable {
+	if input != nil {
+		// 客户端点「使用」时带上路径栏的最新文本，免得 dirpicker.set 还在路上时按旧文本判断
 		s.state.SetInput(*input)
 	}
 	target, seq, ok := s.state.BeginCheck()
 	if !ok {
+		if input != nil {
+			s.stateSeq++
+		}
 		if input != nil && s.state.Status() == dirpicker.StatusUnreachable {
 			s.cancelListLocked()
 			s.state.BeginLoad(*input)
-			s.stateSeq++
 			return confirmStart{done: true, reply: s.snapshotLocked(dirConfirmBlocked, "", "", false)}
 		}
 		return confirmStart{done: true, reply: s.snapshotLocked("", "", "", false)}

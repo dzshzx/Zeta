@@ -23,7 +23,8 @@ enum DirPickerMode {
 }
 
 /// 远程目录选择器的极薄视图绑定适配器：状态机留在 Go 中枢 `hub/dirpicker.State`，
-/// 本类仅保留单调 `latestAppliedSeq` 去重、`dismissed` 保护、本地输入框 `dirty` 叠加与隐藏项本地过滤。
+/// 未提交标记、列表变淡、能否确认与隐藏文件夹过滤都直接读快照；本类只保留单调 `latestAppliedSeq` 去重、`dismissed` 保护，
+/// 并把输入框文本与「显示隐藏文件夹」开关经 `dirpicker.set` 交给中枢。
 @MainActor @Observable
 final class DirPickerStore {
     let mode: DirPickerMode
@@ -33,23 +34,24 @@ final class DirPickerStore {
 
     var currentPath = ""
     var inputText = "" {
-        didSet { updateDirty() }
+        didSet {
+            guard inputText != oldValue, !applyingServerInput else { return }
+            editedSinceAction = true
+            syncToHub()
+        }
     }
     var showHidden = false {
         didSet {
-            if showHidden != oldValue {
-                refreshVisibleEntries()
-            }
+            if showHidden != oldValue { syncToHub() }
         }
     }
     var unchecked: CwdCheck?
 
     private(set) var dirty = false
+    private(set) var dimList = false
     private(set) var parentPath = ""
     private(set) var shortcuts: [DirShortcut] = []
-    private(set) var entries: [DirEntry] = [] {
-        didSet { refreshVisibleEntries() }
-    }
+    /// 中枢已按「显示隐藏文件夹」开关过滤好的文件夹。
     private(set) var visibleEntries: [DirEntry] = []
     private(set) var truncated = false
     private(set) var problem = ""
@@ -57,10 +59,15 @@ final class DirPickerStore {
     private(set) var loading = true
     private(set) var checking = false
 
+    private weak var model: AppModel?
     private var pickerID: String?
     private var latestAppliedSeq: UInt64 = 0
     private var serverCanConfirm = false
-    private var invalidInput: String?
+    /// 中枢本身调不通（不是设备连不上）：这时问不到中枢，只能按输入是否为空放行。
+    private var transportFailed = false
+    /// 上次前往或确认之后用户又改过输入框：这时回包里的路径栏文本是旧的，不能盖掉用户正在输的内容。
+    private var editedSinceAction = false
+    private var applyingServerInput = false
     private var dismissed = false
 
     init(mode: DirPickerMode, deviceID: String, deviceName: String, initialPath: String) {
@@ -72,16 +79,12 @@ final class DirPickerStore {
 
     var isUnreachable: Bool { !unreachable.isEmpty }
     var hasProblem: Bool { !problem.isEmpty }
-    var dimList: Bool { !isUnreachable && dirty && problem.isEmpty }
     var canGoUp: Bool { !parentPath.isEmpty }
     var canSubmitInput: Bool { !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var canConfirm: Bool {
         guard !loading, !checking, pickerID != nil else { return false }
-        if isUnreachable {
-            return dirty ? canSubmitInput : serverCanConfirm
-        }
-        return serverCanConfirm && !dirty
+        return transportFailed ? canSubmitInput : serverCanConfirm
     }
 
     var uncheckedMessage: String {
@@ -92,6 +95,7 @@ final class DirPickerStore {
 
     func start(model: AppModel) async {
         guard !dismissed else { return }
+        self.model = model
         var params: [String: any Sendable] = ["id": deviceID, "mode": mode.wireValue]
         if !initialPath.isEmpty {
             params["current"] = initialPath
@@ -106,7 +110,7 @@ final class DirPickerStore {
         } catch {
             guard !dismissed else { return }
             loading = false
-            unreachable = error.localizedDescription
+            failTransport(error)
         }
     }
 
@@ -130,7 +134,7 @@ final class DirPickerStore {
 
     func reload(model: AppModel) async {
         var params: [String: any Sendable] = ["action": "reload"]
-        if isUnreachable, dirty {
+        if isUnreachable {
             params["input"] = inputText
         }
         await go(params, model: model)
@@ -144,13 +148,12 @@ final class DirPickerStore {
     }
 
     /// 选定当前目录并经 Go 中枢核对；返回非 nil 表示可以采用该路径并关闭选择器。
+    /// 带上路径栏最新文本，由中枢按它判断能否选定。
     func confirm(model: AppModel) async -> String? {
         guard !dismissed, canConfirm, let id = pickerID else { return nil }
         checking = true
-        var params: [String: any Sendable] = ["picker_id": id]
-        if isUnreachable {
-            params["input"] = inputText
-        }
+        editedSinceAction = false
+        let params: [String: any Sendable] = ["picker_id": id, "input": inputText]
         do {
             let reply = try await model.request("dirpicker.confirm", params, as: DirPickerSnapshot.self)
             guard apply(reply) else { return nil }
@@ -195,8 +198,7 @@ final class DirPickerStore {
     private func go(_ extra: [String: any Sendable], model: AppModel) async {
         guard !dismissed, !checking, let id = pickerID else { return }
         loading = true
-        dirty = false
-        invalidInput = nil
+        editedSinceAction = false
         var params = extra
         params["picker_id"] = id
         do {
@@ -206,11 +208,21 @@ final class DirPickerStore {
             if error is CancellationError || Task.isCancelled { return }
             guard !dismissed else { return }
             loading = false
-            unreachable = error.localizedDescription
+            failTransport(error)
         }
     }
 
-    private func apply(_ snap: DirPickerSnapshot) -> Bool {
+    /// 把输入框文本与「显示隐藏文件夹」开关交给中枢；dirpicker.set 只改本地状态、不等网络，直接在主线程上调。
+    private func syncToHub() {
+        guard !dismissed, let id = pickerID, let model else { return }
+        let params: [String: any Sendable] = ["picker_id": id, "input": inputText, "show_hidden": showHidden]
+        guard let reply = try? model.callCore("dirpicker.set", params, as: DirPickerSnapshot.self) else { return }
+        _ = apply(reply, fromSync: true)
+    }
+
+    /// 应用一份快照。`fromSync` 为真表示是 dirpicker.set 的回包，输入框以本地为准；
+    /// 其余回包在中枢那边没有未提交修改、且本地发起操作后没再改过输入框时，把输入框对齐到中枢的路径栏文本。
+    private func apply(_ snap: DirPickerSnapshot, fromSync: Bool = false) -> Bool {
         guard !dismissed, !snap.isStale, !snap.isClosed else { return false }
         if let id = pickerID, snap.pickerID != id { return false }
         guard snap.stateSeq >= latestAppliedSeq else { return false }
@@ -220,48 +232,34 @@ final class DirPickerStore {
         parentPath = snap.parent
         loading = snap.loading
         checking = snap.checking
-        entries = snap.entries
+        visibleEntries = snap.entries
         truncated = snap.truncated
         problem = snap.problemText
         unreachable = snap.unreachableText
+        transportFailed = false
         if !snap.shortcuts.isEmpty {
             shortcuts = snap.shortcuts
         }
         serverCanConfirm = snap.canConfirm
-        syncInput(from: snap)
+        dirty = snap.dirty
+        dimList = snap.dimList
+        if !fromSync, !editedSinceAction, !snap.dirty, !snap.input.isEmpty, snap.input != inputText {
+            applyingServerInput = true
+            inputText = snap.input
+            applyingServerInput = false
+        }
         return true
     }
 
-    private func syncInput(from snap: DirPickerSnapshot) {
-        if snap.problemKind == "invalid" {
-            if !snap.input.isEmpty { inputText = snap.input }
-            invalidInput = inputText
-            dirty = false
-            return
-        }
-        invalidInput = nil
-        let forceSync = snap.confirmOutcome == "blocked"
-        if !snap.path.isEmpty, !dirty || forceSync {
-            inputText = snap.path
-            dirty = false
-        }
-    }
-
-    private func updateDirty() {
-        if let invalidInput {
-            dirty = inputText != invalidInput
-        } else {
-            dirty = inputText.trimmingCharacters(in: .whitespacesAndNewlines) != currentPath
-        }
+    private func failTransport(_ error: Error) {
+        transportFailed = true
+        dimList = false
+        unreachable = error.localizedDescription
     }
 
     private func closeSession(model: AppModel) {
         guard let id = pickerID else { return }
         pickerID = nil
         model.perform("dirpicker.close", ["picker_id": id])
-    }
-
-    private func refreshVisibleEntries() {
-        visibleEntries = showHidden ? entries : entries.filter { !$0.isHidden }
     }
 }

@@ -628,9 +628,9 @@ class HubConversationBridgeTest {
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
         assertSame(fg, conversations.current)
 
-        // 还没有 conv_id 时 sendBackground 先经 bg.open_and_send 打开并登记 conv_id
+        // 还没有 conv_id 时发送入口先经 bg.open_and_send 打开并登记 conv_id
         var err1: String? = "pending"
-        env.bridge.conversations.sendBackground(unopened, "后台第一句", null, null, null) { err1 = it }
+        sendTo(env, unopened, "后台第一句") { err1 = it }
         awaitMain(20_000L) {
             err1 != "pending" && !unopened.busy && env.bridge.convIdOf(unopened) != null
         }
@@ -643,7 +643,7 @@ class HubConversationBridgeTest {
         val finishedBeforeSecond =
             env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
         var err2: String? = "pending"
-        env.bridge.conversations.sendBackground(unopened, "后台第二句", null, null, null) { err2 = it }
+        sendTo(env, unopened, "后台第二句") { err2 = it }
         awaitMain(20_000L) {
             err2 != "pending" &&
                 !unopened.busy &&
@@ -1044,12 +1044,24 @@ class HubConversationBridgeTest {
     private fun sendInBackground(env: TestEnv, conv: Conversation, text: String) {
         var done = false
         var err: String? = null
-        env.bridge.conversations.sendBackground(conv, text, null, null, null) {
+        sendTo(env, conv, text) {
             err = it
             done = true
         }
         awaitMain(20_000L) { done }
         assertEquals(null, err)
+    }
+
+    /** 经真实发送入口 [HubConversationOps.send] 发给 [conv]（前台或后台），成功时 [onDone] 收到 null。 */
+    private fun sendTo(env: TestEnv, conv: Conversation, text: String, onDone: (String?) -> Unit) {
+        env.bridge.conversations.send(
+            conv,
+            text,
+            emptyList(),
+            emptyList(),
+            onFailed = { onDone(it) },
+            onDone = { onDone(null) },
+        )
     }
 
     private fun answers(conv: Conversation): List<AnswerItem> =

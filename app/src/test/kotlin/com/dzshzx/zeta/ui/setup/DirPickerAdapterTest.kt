@@ -40,14 +40,35 @@ class DirPickerAdapterTest {
                     path = "/home/u/work",
                     parent = "/home/u",
                     input = "/home/u/work",
-                    entries = listOf(RemoteDirEntry(".git"), RemoteDirEntry("Zeta")),
+                    entries = listOf(RemoteDirEntry("Zeta")),
                     canConfirm = true,
                 ),
             ),
         )
         assertEquals(listOf("Zeta"), adapter.visibleEntries.map { it.name })
+        // 隐藏文件夹由中枢按开关过滤：本地只记勾选并同步，列表等回包
         adapter.toggleShowHidden()
+        assertTrue(adapter.showHidden)
+        val req = adapter.pendingSync()!!
+        assertEquals(DirPickerAdapter.SyncRequest("dp-1", null, true), req)
+        adapter.markSyncing(req)
+        assertNull(adapter.pendingSync())
+        assertTrue(
+            adapter.applySnapshot(
+                RemoteDirPickerSnapshot(
+                    pickerId = "dp-1",
+                    stateSeq = 3L,
+                    path = "/home/u/work",
+                    input = "/home/u/work",
+                    entries = listOf(RemoteDirEntry(".git"), RemoteDirEntry("Zeta")),
+                    showHidden = true,
+                    canConfirm = true,
+                ),
+                fromSync = true,
+            ),
+        )
         assertEquals(listOf(".git", "Zeta"), adapter.visibleEntries.map { it.name })
+        assertNull(adapter.pendingSync())
 
         // 乱序旧序号与 stale / closed 回包被丢弃，不覆盖当前状态也不误落 unreachable
         assertFalse(
@@ -86,73 +107,106 @@ class DirPickerAdapterTest {
     }
 
     @Test
-    fun localDirtyProblemInvalidAndUnreachableConfirmOverlay() {
+    fun dirtyDimAndConfirmComeFromHubSnapshot() {
         val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u/work")
-        adapter.applySnapshot(
-            RemoteDirPickerSnapshot(
-                pickerId = "dp-1",
-                stateSeq = 2L,
-                path = "/home/u/work",
-                parent = "/home/u",
-                input = "/home/u/work",
-                canConfirm = true,
-            ),
-        )
+        // 会话还没开：不同步、不能确认；开好后保留用户先输入的文本并补发同步
+        adapter.updateInput("/home/u/typed")
+        assertNull(adapter.pendingSync())
+        assertFalse(adapter.canConfirm)
+        adapter.applySnapshot(ready(seq = 2L))
+        assertEquals("/home/u/typed", adapter.input)
+        assertEquals("/home/u/typed", adapter.pendingSync()?.input)
+        adapter.updateInput("/home/u/work")
         assertTrue(adapter.canConfirm)
         assertFalse(adapter.dimList)
+        assertNull(adapter.pendingSync())
 
-        // 编辑输入标脏：列表变淡且禁用确认
+        // 键入只改本地文本，要同步的改动发出后不重复发；判断等中枢回包
         adapter.updateInput("/srv/other")
+        val req = adapter.pendingSync()
+        assertEquals(DirPickerAdapter.SyncRequest("dp-1", "/srv/other", null), req)
+        adapter.markSyncing(req!!)
+        assertNull(adapter.pendingSync())
+        adapter.updateInput("/srv/other2")
+        adapter.applySnapshot(
+            ready(seq = 3L)
+                .copy(
+                    input = "/srv/other",
+                    status = RemoteDirPickerStatus.Editing,
+                    dirty = true,
+                    dimList = true,
+                    canConfirm = false,
+                ),
+            fromSync = true,
+        )
+        // set 回包不覆盖用户之后又键入的文本，并接着同步最新一份
+        assertEquals("/srv/other2", adapter.input)
         assertTrue(adapter.dirty)
         assertTrue(adapter.dimList)
         assertFalse(adapter.canConfirm)
+        assertEquals("/srv/other2", adapter.pendingSync()?.input)
 
-        // 改回当前路径恢复可确认
-        adapter.updateInput("/home/u/work")
+        // 前往：中枢重设路径栏后输入框对齐到它
+        assertEquals("dp-1", adapter.beginGo())
+        assertNull(adapter.pendingSync())
+        adapter.applySnapshot(ready(seq = 4L, path = "/srv/other2"))
+        assertEquals("/srv/other2", adapter.input)
         assertFalse(adapter.dirty)
-        assertFalse(adapter.dimList)
-        assertTrue(adapter.canConfirm)
 
-        // ProblemInvalid 回包后，改回旧路径仍标脏以允许再次点「前往」
-        adapter.applySnapshot(
-            RemoteDirPickerSnapshot(
-                pickerId = "dp-1",
-                stateSeq = 3L,
-                path = "/home/u/work",
-                parent = "/home/u",
-                input = "relative",
-                status = RemoteDirPickerStatus.Problem,
-                problemKind = "invalid",
-                problem = "not absolute",
-                canConfirm = false,
-            ),
-        )
-        assertFalse(adapter.dirty)
-        assertFalse(adapter.canConfirm)
-        adapter.updateInput("/home/u/work")
-        assertTrue(adapter.dirty)
-        assertFalse(adapter.canConfirm)
-
-        // Unreachable 下编辑输入允许确认且 beginConfirm 携带本地最新输入
-        adapter.applySnapshot(
-            RemoteDirPickerSnapshot(
-                pickerId = "dp-1",
-                stateSeq = 4L,
-                path = "/home/u/work",
-                parent = "/home/u",
-                input = "/home/u/work",
-                status = RemoteDirPickerStatus.Unreachable,
-                unreachable = "offline",
-                canConfirm = true,
-            ),
-        )
-        assertTrue(adapter.canConfirm)
-        adapter.updateInput("~/next")
-        assertTrue(adapter.dirty)
-        assertFalse(adapter.dimList)
-        assertTrue(adapter.canConfirm)
-        assertEquals("dp-1" to "~/next", adapter.beginConfirm())
+        // 前往途中又改了输入框：旧回包不盖掉正在输的内容
+        adapter.beginGo()
+        adapter.updateInput("/opt")
+        adapter.applySnapshot(ready(seq = 5L, path = "/srv"))
+        assertEquals("/opt", adapter.input)
+        assertEquals("/opt", adapter.pendingSync()?.input)
     }
+
+    @Test
+    fun confirmCarriesLatestInputAndTransportFailureFallsBackToInput() {
+        val adapter = DirPickerAdapter(RemoteDirPickerMode.NewChat, "/home/u/work")
+        adapter.applySnapshot(
+            ready(seq = 2L)
+                .copy(
+                    status = RemoteDirPickerStatus.Unreachable,
+                    unreachable = "offline",
+                    canConfirm = true,
+                ),
+        )
+        adapter.updateInput("~/next")
+        assertFalse(adapter.dimList)
+        assertEquals("dp-1" to "~/next", adapter.beginConfirm())
+        assertNull(adapter.pendingSync())
+
+        // 核对被拒：中枢改回路径栏，输入框跟着对齐
+        adapter.applySnapshot(
+            ready(seq = 3L, path = "/home/u/next")
+                .copy(
+                    status = RemoteDirPickerStatus.Problem,
+                    problem = "denied",
+                    canConfirm = false,
+                    confirmOutcome = RemoteDirConfirmOutcome.Blocked,
+                ),
+        )
+        assertEquals("/home/u/next", adapter.input)
+        assertFalse(adapter.canConfirm)
+
+        // 中枢本身连不上时问不到它，按输入是否为空决定能否确认
+        adapter.applyTransportFailure(IllegalStateException("hub gone"))
+        assertTrue(adapter.isUnreachable)
+        assertTrue(adapter.canConfirm)
+        adapter.updateInput("  ")
+        assertFalse(adapter.canConfirm)
+    }
+
+    private fun ready(seq: Long, path: String = "/home/u/work") =
+        RemoteDirPickerSnapshot(
+            pickerId = "dp-1",
+            stateSeq = seq,
+            path = path,
+            parent = "/home/u",
+            input = path,
+            canConfirm = true,
+        )
 
     @Test
     fun decodesSnapshotJson() {
@@ -173,6 +227,9 @@ class DirPickerAdapterTest {
               "unreachable": "timeout",
               "shortcuts": [{"kind": "recent", "path": "/home/u/Zeta", "label": "Zeta"}],
               "can_confirm": true,
+              "dirty": true,
+              "dim_list": false,
+              "show_hidden": true,
               "confirm_outcome": "ask_save",
               "confirm_path": "/home/u/work",
               "unchecked_reason": "timeout",
@@ -190,6 +247,9 @@ class DirPickerAdapterTest {
         assertEquals("/mnt/notes", snap.entries.single().target)
         assertEquals(RemoteDirShortcutKind.Recent, snap.shortcuts.single().kind)
         assertEquals(RemoteDirConfirmOutcome.AskSave, snap.confirmOutcome)
+        assertTrue(snap.dirty)
+        assertFalse(snap.dimList)
+        assertTrue(snap.showHidden)
         assertTrue(snap.off)
     }
 }
