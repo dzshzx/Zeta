@@ -24,7 +24,7 @@ func newStopTestBridge(out *bytes.Buffer) *bridge {
 		stopTaskB: {id: stopTaskB, taskType: "local_agent", async: true},
 		stopTaskC: {id: stopTaskC, taskType: "local_agent", async: true},
 	}
-	b.curStream = newTurnStream(1)
+	b.curStream = b.newTurnStream(1)
 	return b
 }
 
@@ -109,7 +109,7 @@ func TestPollFinishesTaskOnParentErrorNotice(t *testing.T) {
 	var out bytes.Buffer
 	b := newStopTestBridge(&out)
 	b.agyDir = agyDir
-	b.sessionID = parent
+	b.SetSessionID(parent)
 	delete(b.activeTasks, stopTaskB)
 	delete(b.activeTasks, stopTaskC)
 	b.pollAsyncTasks()

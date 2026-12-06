@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 )
 
@@ -32,13 +32,11 @@ type acpElicitParams struct {
 }
 
 type pendingPrompt struct {
-	reqID           string
 	rpcID           json.RawMessage
 	kind            string // "permission" | "elicitation"
 	agentID         string
 	options         []acpPermOpt
 	elicitQuestions *elicitQuestionMap
-	wireLine        json.RawMessage
 }
 
 func (b *bridge) handleACPRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -48,14 +46,14 @@ func (b *bridge) handleACPRequest(rpcID json.RawMessage, method string, params j
 	case "elicitation/create":
 		b.onElicitationRequest(rpcID, params)
 	default:
-		_ = b.acp.replyError(rpcID, -32601, "Method not found: "+method)
+		_ = b.acp.ReplyError(rpcID, -32601, "Method not found: "+method)
 	}
 }
 
 func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p acpPermParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.acp.replyError(rpcID, -32602, "Invalid params")
+		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
 	toolName := inferToolName(p.ToolCall)
@@ -65,21 +63,20 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	allowAll := b.allowAll || b.allowAllLocked
 	inCache := lazyPermInput{raw: input}
 	denied := matchesParsedPermRules(toolName, &inCache, b.deniedTools)
-	b.promptSeq++
-	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
+	reqID := b.prompts.NextID("agy-perm-")
 
 	if denied {
 		if rejID := pickPermOption(p.Options, "reject_once", "reject_always"); rejID != "" {
-			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
+			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
 		} else {
-			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
 		}
 		return
 	}
 
 	if (allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools) {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
-			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
+			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
 		}
 	}
@@ -126,11 +123,10 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p acpElicitParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.acp.replyError(rpcID, -32602, "Invalid params")
+		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	b.promptSeq++
-	reqID := "agy-elicit-" + strconv.Itoa(b.promptSeq)
+	reqID := b.prompts.NextID("agy-elicit-")
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
 		reqBody := map[string]any{
@@ -162,21 +158,21 @@ func (b *bridge) registerPrompt(reqID, kind string, rpcID json.RawMessage, opts 
 
 func (b *bridge) registerPromptWithElicitMap(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, mapped *elicitQuestionMap, reqBody map[string]any) {
 	aid, _ := reqBody["agent_id"].(string)
-	wireMap := map[string]any{"type": "control_request", "request_id": reqID, "request": reqBody}
-	wireBytes, _ := json.Marshal(wireMap)
-	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, agentID: aid, options: opts, elicitQuestions: mapped, wireLine: wireBytes})
-	b.emitRaw(wireBytes)
+	b.prompts.Register(reqID, reqBody, pendingPrompt{
+		rpcID:           rpcID,
+		kind:            kind,
+		agentID:         aid,
+		options:         opts,
+		elicitQuestions: mapped,
+	}, b.EmitRaw)
 }
 
 func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
-	var pp *pendingPrompt
-	if idx := slices.IndexFunc(b.prompts, func(p *pendingPrompt) bool { return p.reqID == reqID }); idx >= 0 {
-		pp = b.prompts[idx]
-		b.prompts = slices.Delete(b.prompts, idx, idx+1)
-	}
-	if pp == nil {
+	reg, ok := b.prompts.Take(reqID)
+	if !ok {
 		return
 	}
+	pp := &reg.Data
 	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
 		b.touchOutOfTurnLocked()
 	}
@@ -190,7 +186,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		if len(el.Content) > 0 {
 			res["content"] = el.Content
 		}
-		_ = b.acp.reply(pp.rpcID, res)
+		_ = b.acp.Reply(pp.rpcID, res)
 		return
 	}
 
@@ -205,14 +201,14 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	if pp.elicitQuestions != nil {
 		if perm.Behavior == "allow" {
 			content := pp.elicitQuestions.buildContent(perm.UpdatedInput)
-			_ = b.acp.reply(pp.rpcID, map[string]any{"action": "accept", "content": content})
+			_ = b.acp.Reply(pp.rpcID, map[string]any{"action": "accept", "content": content})
 			return
 		}
 		action := "decline"
 		if perm.Interrupt {
 			action = "cancel"
 		}
-		_ = b.acp.reply(pp.rpcID, map[string]any{"action": action})
+		_ = b.acp.Reply(pp.rpcID, map[string]any{"action": action})
 		return
 	}
 	if perm.Behavior == "allow" {
@@ -223,7 +219,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 }
 
 func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.RawMessage, updatedInput json.RawMessage) {
-	setMode, hasAllowAlways := parseUpdatedPermissions(updatedPerms)
+	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(updatedPerms)
 	optID := matchAnswerOption(pp.options, updatedInput)
 	if optID == "" {
 		if hasAllowAlways {
@@ -240,16 +236,16 @@ func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.Raw
 		reply["_meta"] = map[string]any{"updatedInput": updatedInput}
 	}
 	if setMode != "" {
-		b.postConfigRPC(func() {
+		b.PostConfigRPC(func() {
 			b.applyPermissionModeRPC(setMode)
-			b.runOnLoop(func() {
+			b.RunOnLoop(func() {
 				b.emitModeStatus()
-				_ = b.acp.reply(pp.rpcID, reply)
+				_ = b.acp.Reply(pp.rpcID, reply)
 			})
 		})
 		return
 	}
-	_ = b.acp.reply(pp.rpcID, reply)
+	_ = b.acp.Reply(pp.rpcID, reply)
 }
 
 func (b *bridge) replyPermissionDeny(pp *pendingPrompt, interrupt bool, message string) {
@@ -265,25 +261,7 @@ func (b *bridge) replyPermissionDeny(pp *pendingPrompt, interrupt bool, message 
 	if msg := strings.TrimSpace(message); msg != "" {
 		reply["_meta"] = map[string]any{"message": msg}
 	}
-	_ = b.acp.reply(pp.rpcID, reply)
-}
-
-func parseUpdatedPermissions(raws []json.RawMessage) (setMode string, hasAllowAlways bool) {
-	for _, r := range raws {
-		var item struct {
-			Type string `json:"type"`
-			Mode string `json:"mode"`
-		}
-		if json.Unmarshal(r, &item) != nil {
-			continue
-		}
-		if item.Type == "setMode" && item.Mode != "" {
-			setMode = item.Mode
-		} else if item.Type != "" {
-			hasAllowAlways = true
-		}
-	}
-	return setMode, hasAllowAlways
+	_ = b.acp.Reply(pp.rpcID, reply)
 }
 
 func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {
@@ -635,46 +613,26 @@ func (b *bridge) cancelPendingPrompts(all bool) {
 
 // cancelPendingPromptsFor 撤回挂着的确认：all 为假时只撤协调者自己的（子代理发起的留着）；reason 非空时随撤回通知带上。
 func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
-	var kept []*pendingPrompt
-	var toCancel []*pendingPrompt
-	for _, pp := range b.prompts {
-		if all || pp.agentID == "" {
-			toCancel = append(toCancel, pp)
-		} else {
-			kept = append(kept, pp)
-		}
-	}
-	b.prompts = kept
-
-	for _, pp := range toCancel {
+	toCancel := b.prompts.TakeWhere(func(p pendingPrompt) bool {
+		return all || p.agentID == ""
+	})
+	for _, reg := range toCancel {
+		pp := reg.Data
 		if pp.kind == "elicitation" || pp.elicitQuestions != nil {
-			_ = b.acp.reply(pp.rpcID, map[string]any{"action": "cancel"})
+			_ = b.acp.Reply(pp.rpcID, map[string]any{"action": "cancel"})
 		} else {
-			_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+			_ = b.acp.Reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
 		}
-		ev := map[string]any{"type": "control_cancel_request", "request_id": pp.reqID}
+		ev := map[string]any{"type": "control_cancel_request", "request_id": reg.ReqID}
 		if reason != "" {
 			ev["reason"] = reason
 		}
-		b.emit(ev)
+		b.Emit(ev)
 	}
 }
 
 func (b *bridge) hasCoordinatorPendingPrompt() bool {
-	for _, pp := range b.prompts {
-		if pp.agentID == "" {
-			return true
-		}
-	}
-	return false
-}
-
-func (b *bridge) pendingPermissionSnapshot() []json.RawMessage {
-	out := []json.RawMessage{}
-	for _, pp := range b.prompts {
-		out = append(out, pp.wireLine)
-	}
-	return out
+	return b.prompts.Any(func(p pendingPrompt) bool { return p.agentID == "" })
 }
 
 func pickPermOption(opts []acpPermOpt, kinds ...string) string {

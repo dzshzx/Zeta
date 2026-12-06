@@ -1,121 +1,142 @@
 package agybridge
 
 import (
-	"bufio"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"time"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
-// 「本对话全部放行」开关的端到端测试：假 agy 每一轮先要确认一次改文件（edit_file），再问一次问题（AskUserQuestion），
-// 看哪些确认交到了 Zeta 这边（can_use_tool），哪些被桥自动批准。
+// 「本对话全部放行」开关测试：内存管道假 ACP 每一轮先要确认一次改文件（edit_file），再问一次问题（AskUserQuestion），
+// 验证哪些确认交到了 Zeta（can_use_tool），哪些被桥自动批准，且零子进程开销。
 
 const allowAllSID = "33333333-4444-5555-6666-777777777777"
 
-// writeAllowAllFakeACP 写一个假 agy：session/new、session/resume 记进 sessions.log；set_config_option 记进 config.log，
-// mode 的照请求的值答回去；每一轮先发 edit_file 的确认、再发提问的确认，各读一行答复。
-func writeAllowAllFakeACP(t *testing.T, dir string) (bin, sessionLog, configLog string) {
-	t.Helper()
-	bin = filepath.Join(dir, "fake-agy-allow-all.sh")
-	sessionLog = filepath.Join(dir, "sessions.log")
-	configLog = filepath.Join(dir, "config.log")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-sid=` + allowAllSID + `
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.20"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* || "$line" == *'"method":"session/resume"'* ]]; then
-    printf '%s\n' "$line" >> "` + sessionLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[{"id":"mode","currentValue":"default","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"},{"value":"plan","name":"Plan"},{"value":"auto","name":"Auto"}]}]}}\n' "$id" "$sid"
-  elif [[ "$line" == *'"method":"session/set_config_option"'* ]]; then
-    printf '%s\n' "$line" >> "` + configLog + `"
-    if [[ "$line" == *'"configId":"mode"'* ]]; then
-      val=$(printf '%s' "$line" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[{"id":"mode","currentValue":"%s"}]}}\n' "$id" "$val"
-    else
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
-    fi
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":901,"method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"tc-edit","title":"Edit a.go","kind":"edit","rawInput":{"Path":"a.go","Target":"old","Replacement":"new"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}\n' "$sid"
-    IFS= read -r reply
-    [[ "$reply" == *'"opt-allow"'* ]] || exit 2
-    printf '{"jsonrpc":"2.0","id":902,"method":"session/request_permission","params":{"sessionId":"%s","toolCall":{"toolCallId":"tc-ask","title":"Ask","kind":"other","rawInput":{"questions":[{"question":"继续吗？","options":[{"label":"是"}]}]}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}\n' "$sid"
-    IFS= read -r reply
-    [[ "$reply" == *'"opt-allow"'* ]] || exit 3
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return bin, sessionLog, configLog
-}
-
-// allowAllRun 是跑着的一个桥：send 往它的标准输入写一行，until 读它的输出直到 match 为真的那一行。
 type allowAllRun struct {
-	t    *testing.T
-	in   *io.PipeWriter
-	sc   *bufio.Scanner
-	done chan int
+	t           *testing.T
+	h           *inProcBridge
+	mu          sync.Mutex
+	sessionReqs []string
+	configModes []string
+	done        chan struct{}
 }
 
 func startAllowAllBridge(t *testing.T, home string, args ...string) *allowAllRun {
 	t.Helper()
-	bin, _, _ := writeAllowAllFakeACP(t, home)
-	t.Setenv("HOME", home)
-	t.Setenv("ZETA_AGY_BIN", bin)
 	t.Setenv("GEMINI_API_KEY", "")
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	r := &allowAllRun{t: t, in: inW, sc: bufio.NewScanner(outR), done: make(chan int, 1)}
-	r.sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	go func() {
-		r.done <- Run(append([]string{"--cwd", home}, args...), inR, outW, io.Discard)
-		_ = outW.Close()
-	}()
+	opts := RunOptions{Options: bridgekit.ParseFlags(append([]string{"--cwd", home}, args...))}
+	opts.Home = home
+	if _, ok := zetaModeToACP(opts.PermissionMode); !ok {
+		opts.PermissionMode = ""
+	}
+	h := startInProcBridgeWithOpts(t, "", opts)
+	r := &allowAllRun{t: t, h: h, done: make(chan struct{})}
+	go r.serveACP()
+	t.Cleanup(func() {
+		h.close()
+		<-r.done
+	})
 	return r
 }
 
-func (r *allowAllRun) send(v any) {
-	b, _ := json.Marshal(v)
-	_, _ = r.in.Write(append(b, '\n'))
+func (r *allowAllRun) serveACP() {
+	defer close(r.done)
+	for m := range r.h.acpInCh {
+		switch m.Method {
+		case "session/new", "session/resume":
+			r.mu.Lock()
+			r.sessionReqs = append(r.sessionReqs, m.Method)
+			r.mu.Unlock()
+			r.h.sendACP(map[string]any{
+				"jsonrpc": "2.0", "id": m.ID,
+				"result": map[string]any{
+					"sessionId": allowAllSID,
+					"configOptions": []any{
+						map[string]any{
+							"id": "mode", "currentValue": "default",
+							"options": []any{
+								map[string]any{"value": "default", "name": "Default"},
+								map[string]any{"value": "accept-edits", "name": "Accept edits"},
+								map[string]any{"value": "plan", "name": "Plan"},
+								map[string]any{"value": "auto", "name": "Auto"},
+							},
+						},
+					},
+				},
+			})
+		case "session/set_config_option":
+			var p struct {
+				ConfigID string `json:"configId"`
+				Value    string `json:"value"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			if p.ConfigID == "mode" {
+				r.mu.Lock()
+				r.configModes = append(r.configModes, p.Value)
+				r.mu.Unlock()
+				r.h.sendACP(map[string]any{
+					"jsonrpc": "2.0", "id": m.ID,
+					"result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": p.Value}}},
+				})
+			} else {
+				r.h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"configOptions": []any{}}})
+			}
+		case "session/prompt":
+			r.h.sendACP(map[string]any{
+				"jsonrpc": "2.0", "id": 901, "method": "session/request_permission",
+				"params": map[string]any{
+					"sessionId": allowAllSID,
+					"toolCall": map[string]any{
+						"toolCallId": "tc-edit", "title": "Edit a.go", "kind": "edit",
+						"rawInput": map[string]any{"Path": "a.go", "Target": "old", "Replacement": "new"},
+					},
+					"options": []any{
+						map[string]any{"optionId": "opt-allow", "name": "Allow", "kind": "allow_once"},
+						map[string]any{"optionId": "opt-deny", "name": "Deny", "kind": "reject_once"},
+					},
+				},
+			})
+			reply1, ok := <-r.h.acpInCh
+			if !ok || !strings.Contains(string(reply1.Result), `"opt-allow"`) {
+				return
+			}
+			r.h.sendACP(map[string]any{
+				"jsonrpc": "2.0", "id": 902, "method": "session/request_permission",
+				"params": map[string]any{
+					"sessionId": allowAllSID,
+					"toolCall": map[string]any{
+						"toolCallId": "tc-ask", "title": "Ask", "kind": "other",
+						"rawInput": map[string]any{"questions": []any{map[string]any{"question": "继续吗？", "options": []any{map[string]any{"label": "是"}}}}},
+					},
+					"options": []any{
+						map[string]any{"optionId": "opt-allow", "name": "Allow", "kind": "allow_once"},
+						map[string]any{"optionId": "opt-deny", "name": "Deny", "kind": "reject_once"},
+					},
+				},
+			})
+			reply2, ok := <-r.h.acpInCh
+			if !ok || !strings.Contains(string(reply2.Result), `"opt-allow"`) {
+				return
+			}
+			r.h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+		case "session/close":
+			r.h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+		}
+	}
 }
 
 func (r *allowAllRun) control(id string, req map[string]any) {
-	r.send(map[string]any{"type": "control_request", "request_id": id, "request": req})
+	r.h.sendStdin(map[string]any{"type": "control_request", "request_id": id, "request": req})
 }
 
-// until 读输出直到 match 为真，返回那一行解出来的对象；输出先结束了就判失败。
-func (r *allowAllRun) until(what string, match func(ev map[string]any) bool) map[string]any {
-	r.t.Helper()
-	for r.sc.Scan() {
-		var ev map[string]any
-		if json.Unmarshal(r.sc.Bytes(), &ev) == nil && match(ev) {
-			return ev
-		}
-	}
-	r.t.Fatalf("桥的输出结束了，没等到%s", what)
-	return nil
-}
-
-// controlReply 等 request_id 为 id 的应答，返回其中的 response。
 func (r *allowAllRun) controlReply(id string) map[string]any {
 	r.t.Helper()
-	ev := r.until("控制请求 "+id+" 的应答", func(ev map[string]any) bool {
-		resp, _ := ev["response"].(map[string]any)
-		return ev["type"] == "control_response" && resp["request_id"] == id
-	})
+	ev := r.h.waitControlReply(id)
 	resp, _ := ev["response"].(map[string]any)
 	body, _ := resp["response"].(map[string]any)
 	return body
@@ -124,8 +145,8 @@ func (r *allowAllRun) controlReply(id string) map[string]any {
 // turn 发一条消息，替用户批准交过来的每个确认，到这一轮结束；返回交过来的工具名和这一轮 system init 行。
 func (r *allowAllRun) turn(uuid string) (asked []string, init map[string]any) {
 	r.t.Helper()
-	r.send(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "改 a.go"}})
-	r.until("一轮结束", func(ev map[string]any) bool {
+	r.h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "改 a.go"}})
+	r.h.waitOut("一轮结束", func(ev map[string]any) bool {
 		switch {
 		case ev["type"] == "system" && ev["subtype"] == "init":
 			init = ev
@@ -133,8 +154,8 @@ func (r *allowAllRun) turn(uuid string) (asked []string, init map[string]any) {
 			req, _ := ev["request"].(map[string]any)
 			if req["subtype"] == "can_use_tool" {
 				asked = append(asked, req["tool_name"].(string))
-				r.send(map[string]any{"type": "control_response", "response": map[string]any{
-					"subtype": "success", "request_id": ev["request_id"], "response": map[string]any{"behavior": "allow"}}})
+				reqID, _ := ev["request_id"].(string)
+				r.h.sendStdin(allowResponseLine(reqID))
 			}
 		}
 		return ev["type"] == "result"
@@ -142,20 +163,24 @@ func (r *allowAllRun) turn(uuid string) (asked []string, init map[string]any) {
 	return asked, init
 }
 
-// finish 结束会话，等桥退出（读完剩下的输出，桥不会卡在写上）。
 func (r *allowAllRun) finish() {
 	r.t.Helper()
 	r.control("end-1", map[string]any{"subtype": "end_session"})
-	for r.sc.Scan() {
-	}
-	select {
-	case code := <-r.done:
-		if code != 0 {
-			r.t.Fatalf("桥退出码 %d", code)
-		}
-	case <-time.After(10 * time.Second):
-		r.t.Fatal("桥没有退出")
-	}
+	r.h.waitControlReply("end-1")
+	r.h.close()
+	<-r.done
+}
+
+func (r *allowAllRun) modes() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.configModes)
+}
+
+func (r *allowAllRun) sessions() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sessionReqs)
 }
 
 func wantAllowAll(t *testing.T, where string, gotOn, gotLocked any, on, locked bool) {
@@ -163,28 +188,6 @@ func wantAllowAll(t *testing.T, where string, gotOn, gotLocked any, on, locked b
 	if gotOn != on || gotLocked != locked {
 		t.Fatalf("%s：全部放行 = (%v, 锁定 %v)，应为 (%v, 锁定 %v)", where, gotOn, gotLocked, on, locked)
 	}
-}
-
-// configModes 是桥设给 ACP 的各个 mode 值，按先后。
-func configModes(t *testing.T, configLog string) []string {
-	t.Helper()
-	raw, err := os.ReadFile(configLog)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	var out []string
-	for line := range strings.Lines(string(raw)) {
-		var req struct {
-			Params struct {
-				ConfigID string `json:"configId"`
-				Value    string `json:"value"`
-			} `json:"params"`
-		}
-		if json.Unmarshal([]byte(line), &req) == nil && req.Params.ConfigID == "mode" {
-			out = append(out, req.Params.Value)
-		}
-	}
-	return out
 }
 
 func TestBridgeAllowAllWithEachMode(t *testing.T) {
@@ -212,7 +215,7 @@ func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], false, false)
 	if on {
 		r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": true})
-		status := r.until("开关后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
+		status := r.h.waitOut("开关后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
 		wantAllowAll(t, "status", status["allowAll"], status["allowAllLocked"], true, false)
 		if status["permissionMode"] != mode {
 			t.Fatalf("开了全部放行后模式变成了 %v，应仍是 %s", status["permissionMode"], mode)
@@ -239,7 +242,7 @@ func checkAllowAllWithMode(t *testing.T, mode string, on bool) {
 	if mode != "default" {
 		wantModes = []string{acpOf[mode]}
 	}
-	if got := configModes(t, filepath.Join(home, "config.log")); !slices.Equal(got, wantModes) {
+	if got := r.modes(); !slices.Equal(got, wantModes) {
 		t.Fatalf("设给 ACP 的模式 = %v，应为 %v", got, wantModes)
 	}
 }
@@ -291,7 +294,7 @@ func TestBridgeAllowAllKeptOnResumeAndToggledOff(t *testing.T) {
 	}
 
 	r.control("aa-1", map[string]any{"subtype": "set_allow_all", "allow_all": false})
-	status := r.until("关掉后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
+	status := r.h.waitOut("关掉后的 status 行", func(ev map[string]any) bool { return ev["subtype"] == "status" })
 	wantAllowAll(t, "关掉后的 status", status["allowAll"], status["allowAllLocked"], false, false)
 	r.controlReply("aa-1")
 	asked, turnInit := r.turn("u-2")
@@ -300,8 +303,8 @@ func TestBridgeAllowAllKeptOnResumeAndToggledOff(t *testing.T) {
 		t.Fatalf("关掉后交给 Zeta 的确认 = %v，应两个都有", asked)
 	}
 	wantAllowAll(t, "关掉后这一轮 init", turnInit["allowAll"], turnInit["allowAllLocked"], false, false)
-	if raw, _ := os.ReadFile(filepath.Join(home, "sessions.log")); !strings.Contains(string(raw), `"method":"session/resume"`) {
-		t.Fatalf("没有接着原会话：%s", raw)
+	if !slices.Contains(r.sessions(), "session/resume") {
+		t.Fatalf("没有接着原会话：%v", r.sessions())
 	}
 }
 
@@ -323,7 +326,7 @@ func TestBridgeIgnoresUnknownLaunchMode(t *testing.T) {
 	}
 	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], false, false)
 	r.finish()
-	if got := configModes(t, filepath.Join(home, "config.log")); !slices.Equal(got, []string{"plan"}) {
+	if got := r.modes(); !slices.Equal(got, []string{"plan"}) {
 		t.Fatalf("设给 ACP 的模式 = %v，应为 [plan]", got)
 	}
 }

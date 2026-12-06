@@ -7,10 +7,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
-)
 
-var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
-	".gif": "image/gif", ".bmp": "image/bmp", ".heic": "image/heic", ".avif": "image/avif"}
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
 
 const maxImageBytes = 30 * 1024 * 1024
 
@@ -124,7 +123,7 @@ func cmdFileImage(e *env, o *emitter, path string) error {
 // file-image 子命令和核心的 images.file 都用它。
 func fileImage(e *env, path string) (recordImage, error) {
 	path = e.expandUser(path)
-	kind := imageTypes[strings.ToLower(extension(path))]
+	kind := sessionproto.ImageMimeByExt(path)
 	fi, err := os.Stat(path)
 	if kind == "" || err != nil || !fi.Mode().IsRegular() || fi.Size() > maxImageBytes {
 		return recordImage{}, errors.New("not a readable image")
@@ -134,19 +133,4 @@ func fileImage(e *env, path string) (recordImage, error) {
 		return recordImage{}, err
 	}
 	return recordImage{MediaType: kind, Data: base64.StdEncoding.EncodeToString(data)}, nil
-}
-
-// extension 是文件名的扩展名（含点）；以点开头的名字（.png）没有扩展名。
-func extension(p string) string {
-	sep := strings.LastIndexByte(p, '/')
-	dot := strings.LastIndexByte(p, '.')
-	if dot <= sep {
-		return ""
-	}
-	for i := sep + 1; i < dot; i++ {
-		if p[i] != '.' {
-			return p[dot:]
-		}
-	}
-	return ""
 }

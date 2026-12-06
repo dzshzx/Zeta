@@ -228,10 +228,10 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 	if acpOut.Len() != 0 {
 		t.Fatalf("未命中规则的调用不应自动回复 ACP：%s", acpOut.String())
 	}
-	if len(b.prompts) != 1 {
-		t.Fatalf("未命中规则的调用应登记为待确认，当前 %d", len(b.prompts))
+	if len(b.prompts.Snapshot()) != 1 {
+		t.Fatalf("未命中规则的调用应登记为待确认，当前 %d", len(b.prompts.Snapshot()))
 	}
-	b.prompts = nil
+	b.prompts.DrainAll()
 	out.Reset()
 
 	// 2) permissions: null 撤回全部规则后，原来的 allow 规则不再自动放行
@@ -243,8 +243,8 @@ func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
 		"toolCall":{"toolCallId":"tc-4","name":"run_command","kind":"execute","rawInput":{"CommandLine":"git status"}},
 		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
 	}`))
-	if acpOut.Len() != 0 || len(b.prompts) != 1 {
-		t.Fatalf("撤回规则后应恢复人工确认：acpOut=%s prompts=%d", acpOut.String(), len(b.prompts))
+	if acpOut.Len() != 0 || len(b.prompts.Snapshot()) != 1 {
+		t.Fatalf("撤回规则后应恢复人工确认：acpOut=%s prompts=%d", acpOut.String(), len(b.prompts.Snapshot()))
 	}
 }
 
@@ -263,10 +263,11 @@ func TestAllowAllExemptsExitPlanMode(t *testing.T) {
 			if acpOut.Len() != 0 {
 				t.Fatalf("allowAll 开启时 %s 不得自动放行：%s", tool, acpOut.String())
 			}
-			if len(b.prompts) != 1 {
-				t.Fatalf("allowAll 开启时 %s 应交由用户审阅，prompts=%d", tool, len(b.prompts))
+			snap := b.prompts.Snapshot()
+			if len(snap) != 1 {
+				t.Fatalf("allowAll 开启时 %s 应交由用户审阅，prompts=%d", tool, len(snap))
 			}
-			p := prompt.Parse(b.prompts[0].wireLine)
+			p := prompt.Parse(snap[0])
 			if p == nil || !p.IsPlan {
 				t.Fatalf("发给客户端的请求应识别为计划审批：%+v", p)
 			}
@@ -289,11 +290,12 @@ func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
 		},
 		"options":[{"optionId":"opt-allow","name":"Submit","kind":"allow_once"},{"optionId":"opt-deny","name":"Cancel","kind":"reject_once"}]
 	}`))
-	if acpOut.Len() != 0 || len(b.prompts) != 1 {
-		t.Fatalf("ask_question 应交由用户回答：acpOut=%s prompts=%d", acpOut.String(), len(b.prompts))
+	snap := b.prompts.Snapshot()
+	if acpOut.Len() != 0 || len(snap) != 1 {
+		t.Fatalf("ask_question 应交由用户回答：acpOut=%s prompts=%d", acpOut.String(), len(snap))
 	}
 
-	p := prompt.Parse(b.prompts[0].wireLine)
+	p := prompt.Parse(snap[0])
 	if p == nil || len(p.Questions) != 1 || !p.Questions[0].MultiSelect || len(p.Questions[0].Options) != 2 {
 		t.Fatalf("prompt.Parse 未正确解析 agy ask_question：%+v", p)
 	}

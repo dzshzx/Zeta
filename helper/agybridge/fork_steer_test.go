@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
@@ -40,7 +41,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		"request":    map[string]any{"subtype": "initialize"},
 	})
 
-	forkReq := h.waitACP("session/fork", func(m rpcMsg) bool { return m.Method == "session/fork" })
+	forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 	var fp struct {
 		SessionID  string `json:"sessionId"`
 		Cwd        string `json:"cwd"`
@@ -103,7 +104,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 
 	// 直接发消息：应直接对新 sessionId 发 session/prompt，无需 session/load 或 session/resume
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-fork-1", "message": map[string]any{"content": "继续"}})
-	promptReq := h.waitACP("fork 后直接 session/prompt", func(m rpcMsg) bool {
+	promptReq := h.waitACP("fork 后直接 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/load" || m.Method == "session/resume" {
 			t.Fatalf("session/fork 后不应再调用 %s", m.Method)
 		}
@@ -153,7 +154,7 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 		"request_id": "init-clean",
 		"request":    map[string]any{"subtype": "initialize"},
 	})
-	forkReq := h.waitACP("session/fork", func(m rpcMsg) bool { return m.Method == "session/fork" })
+	forkReq := h.waitACP("session/fork", func(m bridgekit.RPCMessage) bool { return m.Method == "session/fork" })
 	h.sendACP(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      forkReq.ID,
@@ -176,7 +177,7 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 
 	// 1) 启动 P1，并让一个工具处于运行中
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "先跑工具"}})
-	p1Req := h.waitACP("P1 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
 	h.sendACP(map[string]any{
@@ -230,7 +231,7 @@ func TestSteerConcurrentPromptHandoff(t *testing.T) {
 			"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"},
 		},
 	)
-	p2Req := h.waitACP("P2 并发 session/prompt", func(m rpcMsg) bool {
+	p2Req := h.waitACP("P2 并发 session/prompt", func(m bridgekit.RPCMessage) bool {
 		if m.Method == "session/cancel" {
 			t.Fatal("并发 steering 不应退化为 session/cancel")
 		}
@@ -339,7 +340,7 @@ func TestSteerCancelDuringDualPrompt(t *testing.T) {
 	h := startInProcBridge(t, testQueueSID)
 
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "长任务"}})
-	p1Req := h.waitACP("P1 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p1Req := h.waitACP("P1 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
 	h.sendStdin(
@@ -350,7 +351,7 @@ func TestSteerCancelDuringDualPrompt(t *testing.T) {
 			"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"},
 		},
 	)
-	p2Req := h.waitACP("P2 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p2Req := h.waitACP("P2 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	// P1 先以 end_turn 交棒
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
@@ -361,7 +362,7 @@ func TestSteerCancelDuringDualPrompt(t *testing.T) {
 		"request_id": "cancel-1",
 		"request":    map[string]any{"subtype": "interrupt"},
 	})
-	h.waitACP("session/cancel", func(m rpcMsg) bool { return m.Method == "session/cancel" })
+	h.waitACP("session/cancel", func(m bridgekit.RPCMessage) bool { return m.Method == "session/cancel" })
 
 	// P2 返回 cancelled（正常 result）
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2Req.ID, "result": map[string]any{"stopReason": "cancelled"}})
@@ -373,7 +374,7 @@ func TestSteerCancelDuringDualPrompt(t *testing.T) {
 
 	// 取消收口后，后续新消息应正常启动新轮次
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "下一轮"}})
-	p3Req := h.waitACP("P3 session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 	h.waitOut("P3 result", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
@@ -400,20 +401,20 @@ func TestSteerChainedReverseOrderAndNothingWaiting(t *testing.T) {
 
 	// 连续交棒：P1 -> P2 -> P3，且另排队一条 P4；逆序返回 P3 -> P2 -> P1
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "P1"}})
-	p1Req := h.waitACP("P1", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p1Req := h.waitACP("P1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.waitOut("P1 init", func(ev map[string]any) bool { return ev["type"] == "system" && ev["subtype"] == "init" })
 
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "P2"}},
 		map[string]any{"type": "control_request", "request_id": "s2", "request": map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-2"}},
 	)
-	p2Req := h.waitACP("P2", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p2Req := h.waitACP("P2", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	h.sendStdin(
 		map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "P3"}},
 		map[string]any{"type": "control_request", "request_id": "s3", "request": map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-3"}},
 	)
-	p3Req := h.waitACP("P3", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p3Req := h.waitACP("P3", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 
 	// 排队 P4，不 steer；只有 P1/P2/P3 全部释放后才应发出 P4
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-4", "message": map[string]any{"content": "P4"}})
@@ -426,7 +427,7 @@ func TestSteerChainedReverseOrderAndNothingWaiting(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1Req.ID, "result": map[string]any{"stopReason": "end_turn"}})
 
 	// 全部释放后 P4 才启动，且期间不应再收到多余的 result
-	p4Req := h.waitACP("P4", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	p4Req := h.waitACP("P4", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	var extraResults int
 	h.waitOut("P4 init", func(ev map[string]any) bool {
 		if ev["type"] == "result" {

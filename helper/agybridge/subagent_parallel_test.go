@@ -61,8 +61,9 @@ func TestParallelSubagentsEachResolveOwnChild(t *testing.T) {
 
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
-	b.agyDir, b.sessionID = agyDir, parentID
-	b.curStream = newTurnStream(1)
+	b.agyDir = agyDir
+	b.SetSessionID(parentID)
+	b.curStream = b.newTurnStream(1)
 	b.asyncWatchRunning = true // 不起轮询协程，测试里直接调 resolveUnresolvedSubagents
 	invoke := func(callID, role, prompt, status string) {
 		in, _ := json.Marshal(map[string]string{"Role": role, "TypeName": "self", "Prompt": prompt})

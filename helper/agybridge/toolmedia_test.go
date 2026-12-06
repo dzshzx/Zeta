@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 // pngBytes 是一段按文件头认得出是 PNG 的数据，tail 让各张图互不相同。
@@ -126,7 +127,7 @@ func newMediaRig(t *testing.T) *mediaRig {
 	if err := os.MkdirAll(r.media, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h.b.runOnLoop(func() {
+	h.b.RunOnLoop(func() {
 		h.b.agyDir = agyDir
 		h.b.afterFunc = r.timers.afterFunc
 	})
@@ -136,7 +137,7 @@ func newMediaRig(t *testing.T) *mediaRig {
 
 // baseline 让桥把目录里现有的图都算作旧的（会话接上时做的那一步）。
 func (r *mediaRig) baseline() {
-	r.h.b.runOnLoop(func() { r.h.b.media.baseline(agystore.MediaFiles(r.agyDir, testSwarmCoordSID)) })
+	r.h.b.RunOnLoop(func() { r.h.b.media.baseline(agystore.MediaFiles(r.agyDir, testSwarmCoordSID)) })
 }
 
 // recheck 让排着的那次复查到点；没排着时算失败。撤掉了的不算排着。
@@ -240,14 +241,14 @@ func (r *mediaRig) resent(id, wantFile string) {
 }
 
 // prompt 发一条用户消息开始一轮，返回桥发给 agy 的 session/prompt。
-func (r *mediaRig) prompt(uuid string) rpcMsg {
+func (r *mediaRig) prompt(uuid string) bridgekit.RPCMessage {
 	r.t.Helper()
 	r.h.sendStdin(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"content": "看图"}})
-	return r.h.waitACP("session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+	return r.h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 }
 
 // endTurn 让 agy 结束 prompt 那一轮。
-func (r *mediaRig) endTurn(prompt rpcMsg) {
+func (r *mediaRig) endTurn(prompt bridgekit.RPCMessage) {
 	r.h.sendACP(map[string]any{"jsonrpc": "2.0", "id": prompt.ID, "result": map[string]any{"stopReason": "end_turn"}})
 }
 

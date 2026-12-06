@@ -2,6 +2,7 @@ package agybridge
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -15,17 +16,12 @@ type nopWriteCloser struct{ *bytes.Buffer }
 func (nopWriteCloser) Close() error { return nil }
 
 func newTestBridge(out, acpOut *bytes.Buffer) *bridge {
-	done := make(chan struct{})
-	close(done)
-	return &bridge{
-		out:       bridgekit.NewEmitter(out),
-		sessionID: "11111111-1111-1111-1111-111111111111",
-		acp: &acpClient{
-			stdin:   nopWriteCloser{acpOut},
-			pending: map[string]chan rpcMsg{},
-			done:    done,
-		},
+	b := &bridge{
+		Runtime: bridgekit.NewRuntime(context.Background(), out),
+		acp:     bridgekit.NewClient(nopWriteCloser{acpOut}, nil, acpClientConfig(nil, nil)),
 	}
+	b.SetSessionID("11111111-1111-1111-1111-111111111111")
+	return b
 }
 
 func decodeLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
@@ -48,15 +44,15 @@ func TestEmitInjectsSessionID(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 
-	b.emit(map[string]any{"type": "system", "subtype": "status"})
-	b.emit(map[string]any{"type": "system", "session_id": "explicit-id"})
+	b.Emit(map[string]any{"type": "system", "subtype": "status"})
+	b.Emit(map[string]any{"type": "system", "session_id": "explicit-id"})
 
 	lines := decodeLines(t, &out)
 	if len(lines) != 2 {
 		t.Fatalf("got %d lines, want 2", len(lines))
 	}
-	if lines[0]["session_id"] != b.sessionID {
-		t.Errorf("first event session_id = %v, want %q", lines[0]["session_id"], b.sessionID)
+	if lines[0]["session_id"] != b.SessionID() {
+		t.Errorf("first event session_id = %v, want %q", lines[0]["session_id"], b.SessionID())
 	}
 	if lines[1]["session_id"] != "explicit-id" {
 		t.Errorf("second event session_id = %v, want explicit-id", lines[1]["session_id"])
@@ -114,8 +110,8 @@ func TestHandleBashCommand(t *testing.T) {
 	b := newTestBridge(&out, &acpOut)
 	b.opts.Cwd = t.TempDir()
 
-	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": "u1", "state": "started"})
-	b.runBashCommand("u1", "echo hello-zeta")
+	b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": "u1", "state": "started"})
+	b.RunBash(b.opts.Cwd, "u1", "echo hello-zeta")
 
 	lines := decodeLines(t, &out)
 	if len(lines) < 3 {
@@ -165,7 +161,7 @@ func TestEmitPromptResultStopReason(t *testing.T) {
 	for _, tc := range cases {
 		var out, acpOut bytes.Buffer
 		b := newTestBridge(&out, &acpOut)
-		b.emitPromptResult(b.sessionID, acpPromptResult{StopReason: tc.stopReason}, 42)
+		b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: tc.stopReason}, 42)
 		lines := decodeLines(t, &out)
 		if len(lines) != 1 {
 			t.Fatalf("%s: got %d lines, want 1", tc.stopReason, len(lines))

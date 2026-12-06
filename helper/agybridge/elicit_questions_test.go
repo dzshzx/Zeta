@@ -42,10 +42,11 @@ func TestAgyQuestionElicitationRoundTrip(t *testing.T) {
 	}`
 
 	b.onElicitationRequest(json.RawMessage("31"), json.RawMessage(raw))
-	if len(b.prompts) != 1 {
-		t.Fatalf("prompts=%d, want 1", len(b.prompts))
+	snap := b.prompts.Snapshot()
+	if len(snap) != 1 {
+		t.Fatalf("prompts=%d, want 1", len(snap))
 	}
-	p := prompt.Parse(b.prompts[0].wireLine)
+	p := prompt.Parse(snap[0])
 	if p == nil || p.Kind != prompt.KindPermission || len(p.Questions) != 2 || !p.NoClarify {
 		t.Fatalf("应转换为 2 题且 no_clarify=true 的 ask_question，got %+v", p)
 	}
@@ -107,7 +108,7 @@ func TestAgyQuestionElicitationOtherAndDecline(t *testing.T) {
 		}
 	}`
 	b.onElicitationRequest(json.RawMessage("32"), json.RawMessage(raw))
-	p := prompt.Parse(b.prompts[0].wireLine)
+	p := prompt.Parse(b.prompts.Snapshot()[0])
 	resp, err := p.Respond(prompt.Reply{
 		Kind:    prompt.ReplyAnswer,
 		Answers: map[string]string{"怎么处理？": "我选自定义方案 C"},
@@ -134,7 +135,7 @@ func TestAgyQuestionElicitationOtherAndDecline(t *testing.T) {
 		"mode":"form",
 		"requestedSchema":{"type":"object","properties":{"region":{"type":"string","title":"地区","oneOf":[{"const":"cn","title":"中国"}]}}}
 	}`))
-	p2 := prompt.Parse(b.prompts[0].wireLine)
+	p2 := prompt.Parse(b.prompts.Snapshot()[0])
 	if p2 == nil || p2.Kind != prompt.KindElicitation {
 		t.Fatalf("普通 MCP 表单应保持 KindElicitation，got %+v", p2)
 	}

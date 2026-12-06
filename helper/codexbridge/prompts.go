@@ -3,9 +3,9 @@ package codexbridge
 import (
 	"cmp"
 	"encoding/json"
-	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 type cmdApprovalParams struct {
@@ -62,12 +62,10 @@ type mcpElicitationParams struct {
 }
 
 type pendingPrompt struct {
-	reqID       string
 	rpcID       json.RawMessage
 	kind        string // "command" | "fileChange" | "permissions" | "userInput" | "elicitation"
 	permissions json.RawMessage
 	questions   []userInputQuestion
-	wireLine    json.RawMessage
 }
 
 func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -83,13 +81,12 @@ func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, param
 	case "mcpServer/elicitation/request":
 		b.onElicitationRequest(rpcID, params)
 	default:
-		_ = b.rpc.replyError(rpcID, -32601, "Method not found: "+method)
+		_ = b.rpc.ReplyError(rpcID, -32601, "Method not found: "+method)
 	}
 }
 
 func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
-	b.promptSeq++
-	reqID := "codex-perm-" + strconv.Itoa(b.promptSeq)
+	reqID := b.prompts.NextID("codex-perm-")
 	reqBody := map[string]any{
 		"subtype":     "can_use_tool",
 		"tool_name":   toolName,
@@ -109,17 +106,17 @@ func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName,
 	if strings.TrimSpace(reason) != "" {
 		reqBody["decision_reason"] = reason
 	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, permissions: perms}, reqBody)
+	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: kind, permissions: perms}, b.EmitRaw)
 }
 
 func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p cmdApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
+		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
 	if isToolDenied("exec_command", b.deniedTools) {
-		_ = b.rpc.reply(rpcID, map[string]any{"decision": "decline"})
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
 	input := map[string]any{"command": p.Command}
@@ -132,16 +129,16 @@ func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMess
 func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p fileChangeApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
+		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
 	if isToolDenied("file_change", b.deniedTools) {
-		_ = b.rpc.reply(rpcID, map[string]any{"decision": "decline"})
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
 	// acceptEdits 模式下文件修改审批自动放行，命令执行仍走交互审批。
 	if normalizePermissionMode(b.userMode) == "acceptEdits" {
-		_ = b.rpc.reply(rpcID, map[string]any{"decision": "accept"})
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "accept"})
 		return
 	}
 	input := map[string]any{}
@@ -154,7 +151,7 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p permApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
+		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
 	input := map[string]any{"cwd": p.Cwd}
@@ -167,11 +164,10 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p userInputParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
+		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	b.promptSeq++
-	reqID := "codex-ask-" + strconv.Itoa(b.promptSeq)
+	reqID := b.prompts.NextID("codex-ask-")
 	qs := make([]map[string]any, 0, len(p.Questions))
 	for _, q := range p.Questions {
 		opts := make([]map[string]any, 0, len(q.Options))
@@ -196,17 +192,16 @@ func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMes
 		"no_clarify":  true,
 		"input":       map[string]any{"questions": qs},
 	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "userInput", questions: p.Questions}, reqBody)
+	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: "userInput", questions: p.Questions}, b.EmitRaw)
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p mcpElicitationParams
 	if json.Unmarshal(rawParams, &p) != nil {
-		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
+		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	b.promptSeq++
-	reqID := "codex-elicit-" + strconv.Itoa(b.promptSeq)
+	reqID := b.prompts.NextID("codex-elicit-")
 	reqBody := map[string]any{
 		"subtype":         "elicitation",
 		"mcp_server_name": cmp.Or(strings.TrimSpace(p.ServerName), "Codex"),
@@ -217,26 +212,15 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	if len(p.RequestedSchema) > 0 {
 		reqBody["requested_schema"] = p.RequestedSchema
 	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "elicitation"}, reqBody)
-}
-
-func (b *bridge) registerPrompt(pp *pendingPrompt, reqBody map[string]any) {
-	wireMap := map[string]any{"type": "control_request", "request_id": pp.reqID, "request": reqBody}
-	wireBytes, _ := json.Marshal(wireMap)
-	pp.wireLine = wireBytes
-	b.prompts = append(b.prompts, pp)
-	b.emitRaw(wireBytes)
+	b.prompts.Register(reqID, reqBody, pendingPrompt{rpcID: rpcID, kind: "elicitation"}, b.EmitRaw)
 }
 
 func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
-	var pp *pendingPrompt
-	if idx := slices.IndexFunc(b.prompts, func(p *pendingPrompt) bool { return p.reqID == reqID }); idx >= 0 {
-		pp = b.prompts[idx]
-		b.prompts = slices.Delete(b.prompts, idx, idx+1)
-	}
-	if pp == nil {
+	reg, ok := b.prompts.Take(reqID)
+	if !ok {
 		return
 	}
+	pp := &reg.Data
 	switch pp.kind {
 	case "elicitation":
 		var el struct {
@@ -248,7 +232,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		if len(el.Content) > 0 {
 			res["content"] = el.Content
 		}
-		_ = b.rpc.reply(pp.rpcID, res)
+		_ = b.rpc.Reply(pp.rpcID, res)
 		return
 	case "userInput":
 		b.replyUserInput(pp, resp)
@@ -261,7 +245,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		Interrupt          bool              `json:"interrupt"`
 	}
 	_ = json.Unmarshal(resp, &perm)
-	setMode, hasAllowAlways := parseUpdatedPermissions(perm.UpdatedPermissions)
+	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
 	if setMode != "" && validPermissionMode(setMode) {
 		b.userMode = setMode
 		b.emitModeStatus()
@@ -277,9 +261,9 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 			if len(pp.permissions) == 0 {
 				res["permissions"] = map[string]any{}
 			}
-			_ = b.rpc.reply(pp.rpcID, res)
+			_ = b.rpc.Reply(pp.rpcID, res)
 		} else {
-			_ = b.rpc.reply(pp.rpcID, map[string]any{"permissions": map[string]any{}})
+			_ = b.rpc.Reply(pp.rpcID, map[string]any{"permissions": map[string]any{}})
 		}
 		return
 	}
@@ -290,14 +274,14 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		if hasAllowAlways {
 			decision = "acceptForSession"
 		}
-		_ = b.rpc.reply(pp.rpcID, map[string]any{"decision": decision})
+		_ = b.rpc.Reply(pp.rpcID, map[string]any{"decision": decision})
 		return
 	}
 	decision := "decline"
 	if perm.Interrupt {
 		decision = "cancel"
 	}
-	_ = b.rpc.reply(pp.rpcID, map[string]any{"decision": decision})
+	_ = b.rpc.Reply(pp.rpcID, map[string]any{"decision": decision})
 }
 
 func (b *bridge) replyUserInput(pp *pendingPrompt, resp json.RawMessage) {
@@ -333,56 +317,25 @@ func (b *bridge) replyUserInput(pp *pendingPrompt, resp json.RawMessage) {
 			}
 		}
 	}
-	_ = b.rpc.reply(pp.rpcID, map[string]any{"answers": answers})
+	_ = b.rpc.Reply(pp.rpcID, map[string]any{"answers": answers})
 }
 
 func (b *bridge) cancelPendingPrompts() {
-	if len(b.prompts) == 0 {
-		return
-	}
-	list := b.prompts
-	b.prompts = nil
-	for _, pp := range list {
-		b.emit(map[string]any{"type": "control_cancel_request", "request_id": pp.reqID})
+	list := b.prompts.DrainAll()
+	for _, reg := range list {
+		pp := reg.Data
+		b.Emit(map[string]any{"type": "control_cancel_request", "request_id": reg.ReqID})
 		switch pp.kind {
 		case "elicitation":
-			_ = b.rpc.reply(pp.rpcID, map[string]any{"action": "cancel"})
+			_ = b.rpc.Reply(pp.rpcID, map[string]any{"action": "cancel"})
 		case "userInput":
-			_ = b.rpc.reply(pp.rpcID, map[string]any{"answers": map[string]any{}})
+			_ = b.rpc.Reply(pp.rpcID, map[string]any{"answers": map[string]any{}})
 		case "permissions":
-			_ = b.rpc.reply(pp.rpcID, map[string]any{"permissions": map[string]any{}})
+			_ = b.rpc.Reply(pp.rpcID, map[string]any{"permissions": map[string]any{}})
 		default:
-			_ = b.rpc.reply(pp.rpcID, map[string]any{"decision": "cancel"})
+			_ = b.rpc.Reply(pp.rpcID, map[string]any{"decision": "cancel"})
 		}
 	}
-}
-
-func (b *bridge) pendingPermissionSnapshot() []json.RawMessage {
-	out := make([]json.RawMessage, 0, len(b.prompts))
-	for _, pp := range b.prompts {
-		if len(pp.wireLine) > 0 {
-			out = append(out, pp.wireLine)
-		}
-	}
-	return out
-}
-
-func parseUpdatedPermissions(raws []json.RawMessage) (setMode string, hasAllowAlways bool) {
-	for _, r := range raws {
-		var item struct {
-			Type string `json:"type"`
-			Mode string `json:"mode"`
-		}
-		if json.Unmarshal(r, &item) != nil {
-			continue
-		}
-		if item.Type == "setMode" && item.Mode != "" {
-			setMode = item.Mode
-		} else if item.Type != "" {
-			hasAllowAlways = true
-		}
-	}
-	return setMode, hasAllowAlways
 }
 
 func isToolDenied(toolName string, denied []string) bool {

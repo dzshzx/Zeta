@@ -32,20 +32,20 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	if err != nil {
 		return agystore.ModelCatalog{}, err
 	}
-	stopWatch := context.AfterFunc(probeCtx, func() { acp.close() })
+	stopWatch := context.AfterFunc(probeCtx, func() { acp.Close() })
 	defer func() {
 		stopWatch()
-		acp.close()
+		acp.Close()
 	}()
 
-	if _, err := acp.initialize(ClientVersion, map[string]any{
+	if _, err := initializeACP(acp, ClientVersion, map[string]any{
 		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal": false,
 	}); err != nil {
 		return agystore.ModelCatalog{}, err
 	}
 
-	resRaw, err := acp.call("session/new", map[string]any{
+	resRaw, err := acp.Call("session/new", map[string]any{
 		"cwd":        cwd,
 		"mcpServers": []any{},
 	})
@@ -57,8 +57,8 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 		return agystore.ModelCatalog{}, errors.New("agy acp returned empty sessionId")
 	}
 	defer func() {
-		_, _ = acp.call("session/close", map[string]any{"sessionId": res.SessionID})
-		acp.close()
+		_, _ = acp.Call("session/close", map[string]any{"sessionId": res.SessionID})
+		acp.Close()
 		// 清理临时 session/new 落盘的空会话记录，避免污染会话列表。
 		_, _ = agystore.Delete(agystore.Dir(home), res.SessionID)
 	}()

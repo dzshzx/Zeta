@@ -1,17 +1,15 @@
 package agybridge
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const (
@@ -54,87 +52,26 @@ func seedBoostBridgeTranscripts(t *testing.T, home string) (coordPath, l0Path st
 	return coordPath, l0Path
 }
 
-func writeFakeBoostACP(t *testing.T, dir, coordPath, l0Path string) string {
+func appendLine(t *testing.T, path, line string) {
 	t.Helper()
-	fakeBin := filepath.Join(dir, "fake-agy-boost.sh")
-	script := `#!/usr/bin/env bash
-set -euo pipefail
-while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.20"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/new"'* ]]; then
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"boost","description":"Invoke the Boost multi-agent orchestrator for complex tasks."}]}}}\n'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"` + testBoostRootID + `","configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"}]}]}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"tool_call","toolCallId":"call_boost_1","name":"invoke_subagent","status":"in_progress","kind":"other","rawInput":{"Role":"Zeta Boost Adapter","TypeName":"DeepCoder","Prompt":"fix bug"}}}}\n'
-    printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_boost_1","name":"invoke_subagent","status":"completed","kind":"other","rawInput":{"Role":"Zeta Boost Adapter","TypeName":"DeepCoder","Prompt":"fix bug"},"content":[{"type":"content","content":{"type":"text","text":"Created the following subagent:\n{\"conversationId\":\"` + testBoostCoordID + `\"}"}}]}}}'
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"tool_call","toolCallId":"` + testBoostL0ID + `:call_cmd_1","name":"run_command","status":"pending","kind":"execute","rawInput":{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}}}}\n'
-    printf '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"` + testBoostRootID + `","toolCall":{"toolCallId":"` + testBoostL0ID + `:call_cmd_1","name":"run_command","kind":"execute","title":"go test ./...","rawInput":{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}},"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]}}\n'
-    IFS= read -r perm_reply
-    if [[ "$perm_reply" != *'"opt-allow"'* ]]; then
-      exit 2
-    fi
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"tool_call_update","toolCallId":"` + testBoostL0ID + `:call_cmd_1","name":"run_command","status":"completed","kind":"execute","rawOutput":{"output":"ok"}}}}\n'
-    printf '{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:51:00Z","model":"gemini-4-neon-high","content":"Pipeline finished."}\n' >> "` + coordPath + `"
-    printf '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","model":"gemini-4-neon-high","content":"Worker done."}\n' >> "` + l0Path + `"
-    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + testBoostRootID + `","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Boost done."}}}}\n'
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
-  elif [[ "$line" == *'"method":"session/close"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
-    exit 0
-  fi
-done
-`
-	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return fakeBin
+	defer f.Close()
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func (r *boostStreamResult) observe(t *testing.T, line string, ev map[string]any, send func(any)) {
+func (r *boostStreamResult) observe(t *testing.T, line string, ev map[string]any) {
 	t.Helper()
 	switch ev["type"] {
-	case "control_response":
-		r.observeControlResponse(line, send)
-	case "control_request":
-		r.observeControlRequest(ev, send)
 	case "assistant":
 		r.observeAssistant(t, line, ev)
 	case "system":
 		r.observeSystem(ev)
-	case "result":
-		send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
 	}
-}
-
-func (r *boostStreamResult) observeControlResponse(line string, send func(any)) {
-	if !strings.Contains(line, `"request_id":"init-1"`) {
-		return
-	}
-	r.sawBoostHint = strings.Contains(line, `"name":"boost"`) && strings.Contains(line, `"argumentHint":"\u003ctask\u003e"`)
-	send(map[string]any{
-		"type":    "user",
-		"uuid":    "u-boost",
-		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "/boost fix bug"}}},
-	})
-}
-
-func (r *boostStreamResult) observeControlRequest(ev map[string]any, send func(any)) {
-	req, _ := ev["request"].(map[string]any)
-	if req["subtype"] != "can_use_tool" {
-		return
-	}
-	r.sawPermAgent = req["agent_id"] == testBoostL0ID
-	r.sawPermLabel = req["agent_label"] == "Layer 0 Coding Worker"
-	send(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": ev["request_id"],
-			"response":   map[string]any{"behavior": "allow"},
-		},
-	})
 }
 
 func (r *boostStreamResult) observeAssistant(t *testing.T, line string, ev map[string]any) {
@@ -168,43 +105,96 @@ func (r *boostStreamResult) observeSystem(ev map[string]any) {
 func TestBoostCommandHintAndSubagentRoutingLifecycle(t *testing.T) {
 	tmp := t.TempDir()
 	coordPath, l0Path := seedBoostBridgeTranscripts(t, tmp)
-	fakeBin := writeFakeBoostACP(t, tmp, coordPath, l0Path)
-	t.Setenv("HOME", tmp)
-	t.Setenv("ZETA_AGY_BIN", fakeBin)
+	h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
 
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	var errBuf bytes.Buffer
-	done := make(chan int, 1)
-	go func() {
-		done <- Run([]string{"--cwd", tmp}, inR, outW, &errBuf)
-		_ = outW.Close()
-	}()
-
-	send := func(v any) {
-		b, _ := json.Marshal(v)
-		_, _ = inW.Write(append(b, '\n'))
-	}
-	send(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	newReq := h.waitACP("session/new", func(m bridgekit.RPCMessage) bool { return m.Method == "session/new" })
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate":     "available_commands_update",
+		"availableCommands": []any{map[string]any{"name": "boost", "description": "Invoke the Boost multi-agent orchestrator for complex tasks."}},
+	}))
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": newReq.ID,
+		"result": map[string]any{
+			"sessionId": testBoostRootID,
+			"configOptions": []any{
+				map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": []any{map[string]any{"value": "gemini-4-neon", "name": "Gemini 4 Neon"}}},
+			},
+		},
+	})
 
 	res := boostStreamResult{lastTasksCount: -1}
-	sc := bufio.NewScanner(outR)
-	for sc.Scan() {
-		line := sc.Text()
-		var ev map[string]any
-		if json.Unmarshal([]byte(line), &ev) == nil {
-			res.observe(t, line, ev, send)
-		}
+	initEv := h.waitControlReply("init-1")
+	initLine, _ := json.Marshal(initEv)
+	res.sawBoostHint = strings.Contains(string(initLine), `"name":"boost"`) && strings.Contains(string(initLine), `"argumentHint":"\u003ctask\u003e"`)
+
+	h.sendStdin(map[string]any{
+		"type":    "user",
+		"uuid":    "u-boost",
+		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "/boost fix bug"}}},
+	})
+	promptReq := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "call_boost_1", "name": "invoke_subagent",
+		"status": "in_progress", "kind": "other",
+		"rawInput": map[string]any{"Role": "Zeta Boost Adapter", "TypeName": "DeepCoder", "Prompt": "fix bug"},
+	}))
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "call_boost_1", "name": "invoke_subagent",
+		"status": "completed", "kind": "other",
+		"rawInput": map[string]any{"Role": "Zeta Boost Adapter", "TypeName": "DeepCoder", "Prompt": "fix bug"},
+		"content":  []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "Created the following subagent:\n{\"conversationId\":\"" + testBoostCoordID + "\"}"}}},
+	}))
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": testBoostL0ID + ":call_cmd_1", "name": "run_command",
+		"status": "pending", "kind": "execute",
+		"rawInput": map[string]any{"CommandLine": "go test ./...", "toolSummary": "Run unit tests"},
+	}))
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "id": 77, "method": "session/request_permission",
+		"params": map[string]any{
+			"sessionId": testBoostRootID,
+			"toolCall": map[string]any{
+				"toolCallId": testBoostL0ID + ":call_cmd_1", "name": "run_command",
+				"kind": "execute", "title": "go test ./...",
+				"rawInput": map[string]any{"CommandLine": "go test ./...", "toolSummary": "Run unit tests"},
+			},
+			"options": []any{map[string]any{"optionId": "opt-allow", "name": "Allow", "kind": "allow_once"}},
+		},
+	})
+
+	permEv := h.waitOut("subagent permission", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		res.observe(t, string(b), ev)
+		return ev["type"] == "control_request"
+	})
+	req, _ := permEv["request"].(map[string]any)
+	res.sawPermAgent = req["agent_id"] == testBoostL0ID
+	res.sawPermLabel = req["agent_label"] == "Layer 0 Coding Worker"
+	h.sendStdin(allowResponseLine(permEv["request_id"].(string)))
+
+	permReply := h.waitACP("perm reply", func(m bridgekit.RPCMessage) bool { return bridgekit.IDKey(m.ID) == "77" })
+	if !strings.Contains(string(permReply.Result), `"opt-allow"`) {
+		t.Fatalf("expected opt-allow, got %s", permReply.Result)
 	}
 
-	select {
-	case code := <-done:
-		if code != 0 {
-			t.Fatalf("Run exit=%d stderr=%s", code, errBuf.String())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("bridge did not exit")
-	}
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": testBoostL0ID + ":call_cmd_1", "name": "run_command",
+		"status": "completed", "kind": "execute", "rawOutput": map[string]any{"output": "ok"},
+	}))
+	appendLine(t, coordPath, `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:51:00Z","model":"gemini-4-neon-high","content":"Pipeline finished."}`)
+	appendLine(t, l0Path, `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","model":"gemini-4-neon-high","content":"Worker done."}`)
+	h.sendACP(acpUpdateMsg(testBoostRootID, map[string]any{
+		"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "Boost done."},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": promptReq.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	h.waitOut("result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		res.observe(t, string(b), ev)
+		return ev["type"] == "result"
+	})
 	if !res.sawBoostHint || !res.sawPermAgent || !res.sawPermLabel || !res.sawSubToolUse || !res.sawProgress || !res.sawTaskComplete || res.lastTasksCount != 0 {
 		t.Fatalf("boost lifecycle assertions failed: %+v", res)
 	}
@@ -242,7 +232,7 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
 	b.agyDir = agyDir
-	b.sessionID = testBoostRootID
+	b.SetSessionID(testBoostRootID)
 	b.activeTasks = map[string]*bgTask{
 		testBoostCoordID: {id: testBoostCoordID, taskType: "local_agent", async: true},
 		otherTaskID:      {id: otherTaskID, taskType: "local_agent", async: true},
