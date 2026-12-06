@@ -24,9 +24,9 @@
 | 3 | 待探讨 | 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝 | `Strong`（`local-substitutable`） | `helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`coreapi/system.go` | Claude 存储混在 1.17 万行根包、6 处绕缝硬编码三引擎，三家 store 经无类型 `[]map[string]any` 二次转译 | 对应延后「存储页」「`helper/` 迁 `internal/`」及排队 Codex 子代理 |
 | 4 | 待探讨 | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
 | 5 | **已定稿** | 收拢 `hub` 五套分裂活跃对话状态表，统一前后台寻址、并发与错误回传 | `Strong`（`in-process`） | `hub/`、`hub/mobile/`、`windows/internal/ui/chatpage/`、`app/.../core/hub/`、`ios/Zeta/Core/` | `chat`/`bg`/`opening`/`forking`/`convs` 五表分裂导致遍历漏项，`inChat` 在异步吞错与同步阻塞间语义撕裂 | 直接消化排队「断线重连发消息丢失与失败回传」，并前置 `#6` / `#8` |
-| 6 | 待探讨 | 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像 | `Strong`（`in-process`） | `hub/mobile/state.go`、`delta.go`、`watchconv.go`、`mobile.go`、`composer.go` | `state()` 夹带破坏性消费与草稿切换副作用，大字段增量和退后台节流手工镜像 7 遍 | 对应排队「前后台统一推送通道」「下发 `needsDebian`」 |
+| 6 | **已定稿** | 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像 | `Strong`（`in-process`） | `hub/chat/conv.go`、`hub/mobile/`、`app/.../core/`、`ios/Zeta/` | `state()` 夹带破坏性消费与草稿切换副作用，大字段增量和退后台节流手工镜像 7 遍 | 直接消化排队「前后台统一推送通道」「下发 `needsDebian`」 |
 | 7 | 待探讨 | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层 | 前置排队「两步 TOFU」与「本机目录拆开保存」 |
-| 8 | 待探讨 | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 承接排队「单处当前对话状态」与延后「`core/hub/` 迁 `@Serializable`」 |
+| 8 | **已定稿** | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 直接消化排队「单处当前对话状态」、先核实「`blankOpening`」与延后「`core/hub/` 迁 `@Serializable`」 |
 | 9 | 待探讨 | 深化 `hub/claudecfg` 并堵住 `"core"` 原始透传接缝，统一三端配置逻辑 | `Strong`（`ports & adapters`） | `hub/claudecfg/`、`hub/mobile/routes.go`、三端配置页面与 store | 无类型 `"core"` 透传导致 AgySettings diff、MCP 校验、权限单飞与 CLI 文案在三端重复超 1.4 万行且 iOS 已漂移 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
 | 10 | 待探讨 | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片、会话内 MCP）下沉进 `hub/chat` | `Strong`（`in-process`） | `hub/chat/` 及三端聊天/任务视图逻辑 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）、会话内 MCP 面板三端重复抄写 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
 | 11 | 待探讨 | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
@@ -90,3 +90,79 @@
 - **与 `TODO.md` 的销项与解锁关系**：
   - 落地合入后直接销掉 `TODO.md` 排队区「断线重连时发的消息被拒后丢掉，聊天操作的失败无法回传给调用方」；
   - 同步扫清排队区「聊天窗格对话与已订阅的后台对话统一走同一条推送通道」（`#6`）、「手机版对『聊天窗格当前是哪个对话』只保留一处状态维护」（`#8`）、「由中枢状态统一下发是否依赖 Debian 的标记」（`#6` / `#8`）以及先核实区「`new` 缺对话 ID 时 `blankOpening` 不复位」的上游阻塞。
+
+---
+
+### #6 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`hub/chat/conv.go`、`hub/mobile/`（`state.go`、`delta.go`、`mobile.go`、`sessions.go`、`composer.go`、`harnesses.go`，删除 `watchconv.go`）、`windows/internal/ui/chatpage/chat.go:127`（全仓唯一非 `mobile` 的 `Take()` 调用）、Android `HubChatDecoder.kt` / `HubConversationBridge.kt` / `Conversation.kt` / `ConversationHub.kt`、iOS `Models.swift` / `AppModel.swift` 及 21 处 `CoreState.chat` 访问点。
+- **本次明确不动**：
+  - 不拆除 Android 6 个宽 `Hub*Bridge` interface 与 2,500 行手写 JSON（留给紧随其后的 `#8`）；
+  - 100% 守住既有流式性能与省电成果（流式 `ItemsChange.Append`、9 大字段省略、退后台远端 2 秒节流与中枢非关键唤醒抑制）。
+
+#### 2. 现状根因与不改代价
+- `hub/chat.Conversation` 仅暴露破坏性 `Take()`/`TakeAll()` 与无语义盲通知 `notify func()`，迫使 `hub/mobile` 每次流式更新都重拼整份 `Chat`，再靠 `delta.go` 的 6 份 9 字段手工镜像 + `reflect.DeepEqual` 算省略，并靠 `mobile.go` 的第 7 份 18 字段 `awaySummary` 轮询猜测退后台是否唤醒。
+- 标为只读的 `state()` 实际夹带 4 类写副作用：`Take()` 消费游标、`c.comp().sync()` 切草稿存盘、`c.forgetRemovedHarnesses()` 改 map、以及 `c.side()` 清空瞬态槽位。
+- 前后台分走 `chat` 与 `background` 双通道，切入切出强制 `TakeAll()` 重推、`bg.watch` 失败不重试，Android 被迫用 `withFinalAnswer` 文本去重导致连答两轮相同文字漏显示。
+
+#### 3. 定稿架构形状
+
+1. **源头非破坏性游标与分块版本号（`hub/chat.Conversation` + `hub`）**
+   - 将破坏性 `Take()`/`TakeAll()` 替换为基于单调 `itemSeq` 的**非破坏性有界条目变更日志**（保留连续 `Append` 合并；消费者游标落后超出窗口或 `resync` 时自动回退 `Full: true` 完整副本）；Windows `chatpage/chat.go:127` 改为持本地 `itemSeq` 游标读取。
+   - 在 `applyState` 源头按补丁块维护单调版本号（`coreRev`、`commandsRev`、`usageRev`、`tasksRev`、`todosRev`、`artifactsRev`、`swarmRev`、`promptsRev`、`queuedRev`）及关键变化版本号 `urgentRev`；叠加 `hub.modelLists` 缓存、`accounts` 额度与 iOS 草稿的版本号元组覆盖跨来源依赖（`Composer` 与 `Swarm`），将流式增量判定降为 O(1) 整数比较。
+   - `hub/chat.Conversation` 的 `Turns` 与 `hub/mobile` 的 `Side` 瞬态事件（`Alerts`、`Failed`、`DraftsForgotten`）纳入同构的单调序号有界缓冲，由消费者按游标切片交付；iOS `AppModel.refresh()` 调 `state` 时显式传入上次 `seq`（首次或 `resync` 传 `0`），使 `state` / `state.snapshot` / `state.delta` 全部成为真正的无状态纯只读游标读。
+   - 将 `forgetRemovedHarnesses()` 移至删设备回调；将 `c.comp().sync()` 移出读路径，仅在焦点切换、`conv_rekey` 与草稿编辑时触发；`UIDrafts == true` 时不再误触发 iOS `composer.rowDraft` 懒打开 `zeta_drafts.json`。
+
+2. **全端统一 `conversations` 单通道与退后台省电闸门（`hub/mobile`）**
+   - 全端协议（`State` 与 `StateDelta`）统一取消 `chat` 与 `background` 双轨，改为 `foreground_conv_id` + 按 `conv_id` 索引的 `conversations`（增量另带 `removed_conv_ids` 保证集合移除自洽闭环）。
+   - 用源头分块版本号与统一 `OptionalField` 语义，彻底删除 `delta.go` 的 6 份 9 字段手工镜像、`Chat.MarshalJSON` 遮蔽结构、`reflect.DeepEqual` 以及 `mobile.go` 的 `awaySummary` / `backgroundAwayDigest`。
+   - 彻底删除 `hub/mobile/watchconv.go`、`bg.watch` 路由、Android `liveWatchers`/`sentLiveWatch`/`scheduleLiveWatchSync` 与 `Conversation.kt` 的 `withFinalAnswer` 文本去重（`EventTurnFinished` 保留 `answer` 给定时任务通知与结果卡，不再向条目列表拼假条目）。
+   - 为守住退后台省电底线，在 `away` 状态中携带极简 `watching` 布尔（悬浮胶囊或数字助理面板展开看流式时为真）驱动 `hub.SetBackgroundWatching(bool)`：退后台无人观看时，远端 2 秒节流照旧，中枢仅放行 `urgentRev` 关键变化，纯流式字追加静默留在有界日志中不唤醒 Android；切回前台或展开胶囊时按游标一次拉齐。
+   - `Device` 投影新增 `needs_debian`（销掉 `TODO.md` L72）：Android `needsDebian(backend)` 优先读中枢下发字段，仅在首份设备快照到达前保守按 `backend == Backends.LOCAL` 兜底，并删去多余的 `local.drop_conversations` 调用。
+   - 拆清 `hub/mobile/composer.go`：拆为双端共用的无状态控制投影与仅在 `!uiDrafts` 时挂载的独立 iOS 草稿状态机，消灭 `if m.core.uiDrafts` 半屏蔽分支。
+
+3. **三端同步承接**
+   - **Android**：全量 `#5` `convTable` 活跃对话统一走 `conversations` 投影；`applyOnMain` 遇到本地尚未建句柄的活跃 `conv_id`（如后台自动接回 `openRunning`）时直接按快照懒建登记，消除抢建竞态。
+   - **iOS**：`CoreState` 直接解码 `foreground_conv_id` + `conversations`（不留 `var chat` 计算属性），同步更新全仓 21 处 `CoreState.chat` 访问点（11 个文件），合入前过 `SwiftLint --strict`，合入后由维护者触发一次 `ios-ci.yml` 核对编译。
+   - **Windows**：仅 `windows/internal/ui/chatpage/chat.go:127` 切为游标读。
+
+#### 4. 二阶效应与测试替换策略
+- **测试替换**：在投影模块与 `hub/chat.Conversation` 新 **interface** 上验证连续读幂等性、游标断层自动回退 `Full`、9 大字段跨源版本号（含 `modelLists`/`accounts` 刷新不漏推）、`urgentRev` 退后台唤醒抑制与切回拉齐、全量快照与连续增量等价性；删除围绕 `bg.watch`、`withFinalAnswer`、`forgetShown` 与 `awaySummary` 的旧测试，同步更新 `hub/mobile/testdata/state_*.json` 与 Android `HubStateFixturesTest`。
+- **与 `TODO.md` 的销项关系**：落地后直接销掉排队区「聊天窗格对话与已订阅的后台对话统一走同一条推送通道」与「由中枢状态统一下发是否依赖 Debian 的标记」，为 `#8` 清零全部协议前置障碍。
+
+---
+
+### #8 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`app/.../core/hub/`（15 文件、7,619 行：6 个宽 `Hub*Bridge` interface ~130 方法、5 套桥接实现、7 条单线程执行器、9 个共 ~2,500 行手写 `JsonObject` 编解码器）、`HubHost.kt`（含跨桥 `flushPendingWrites` 屏障）、`ConversationHub.kt`（1,702 行）、`Conversation.kt`（1,175 行，含 4 个 `AtomicLong` epoch）、以及依赖 `FakeCore`/`Fake*Bridge` 的 62 个测试文件。
+- **本次明确不动**：不改 Go 中枢协议（完全消费 `#5` + `#6` 定型协议）；不动 `phone/`（`#12`）、配置透传 `ClaudeConfigCore`（`#9`）与 `ui/chat`/`ui/pane` 渲染层状态收口（`#15`）。
+
+#### 2. 现状根因与不改代价
+- 跨进程 **seam** 切在 6 个宽领域 **interface**（~130 透传方法）之上，导致 5 个桥接重复实现生命周期样板、7 条单线程执行器被迫靠 `HubHost` 手工 `flushPendingWrites` 拼顺序屏障、三处镜像状态堆出 4 个 `AtomicLong` epoch，且 `core/hub/` 启用了 `kotlin.serialization` 却 0 处使用 `@Serializable`。
+- `ConversationHub` 把对话管理、设备与设置缓存、Android 平台能力全揉在一处，成为 `LocalHub.current` 全局依赖黑洞。
+- 测试侧被迫维护 758 行 `FakeCore` 与多个 `Fake*Bridge` 重演假协议，62 个单测绕过真实桥接与解码逻辑。
+
+#### 3. 定稿架构形状
+
+1. **单一窄 `HubTransport` 接缝与 `@Serializable` 协议层**
+   - 将唯一 **seam** 下沉到 `ZetaHubClient` 边缘，定义极窄的 `HubTransport` **port**（同步/异步 `call`、`requestSnapshot`、订阅 `delta`/`event`/生命周期）；生产 **adapter** 驱动 `libzeta_hub.so`，测试 **adapter** 为内存 `InMemoryHubTransport`。
+   - 在 `core/hub/wire/` 用 `kotlinx.serialization`（`@Serializable` + 统一 `OptionalField` 补丁语义）取代 9 个手写编解码器与双份漂移的 `LocalEnvSpec`/`SharedFolderSpec`；合入前核对 `proguard-rules.pro` 伴生对象规则并跑 `ZETA_R8=1` smoke 检查。
+
+2. **合并桥接与「里面合着算、屏幕分开刷」的省电状态发布**
+   - 合并 5 个 `Hub*Bridge`；将设置修改、会话列表写操作与焦点控制收口到同一条有序控制写队列（配合 `#5` 已拆出的多会话并发通道），彻底删除 `HubHost.kt` 的手工 `flushPendingWrites` 跨桥屏障。
+   - 对话层建立单一有序不可变归约器（彻底消灭 `activeChatTarget`、`blankOpening` 与 4 个 `AtomicLong` epoch）；对外发布给界面时，在 `Conversation` 句柄上按字段比对写入独立的细粒度 `mutableStateOf`——**后台合着算保证不乱序、屏幕分开刷保证流式出字只重组消息列表**，靠机制守住流畅度与省电。
+
+3. **彻底拆散 `ConversationHub`（不留浅总门面）**
+   - 按第一性原理将 `ConversationHub` 拆为各自内聚的独立深度模块：**对话管理**、**设备与设置缓存**（统一单一写代次与类型化备份导入，消除 3 套防旧机制与无类型 `Map<String, Any?>`）、以及 **Android 平台协调**（Debian、手机工具、超级岛、定时任务）。
+   - 不保留 `ConversationHub` 浅透传总门面，只在应用启动处装配，各界面和后台任务按需取用真正依赖的模块（堵住 `LocalHub.current` 跨缝依赖，同步为后续拆分 Gradle 子模块与 `#15` 界面收口理顺依赖方向）。
+
+4. **分 3 步独立可合入推进（覆盖 62 个测试文件）**
+   - **第 1 步**：落地 `core/hub/wire/` `@Serializable` 协议模块与窄 `HubTransport` **seam**（保留过渡适配层，保证现有 62 个测试全绿）；
+   - **第 2 步**：合并 5 个桥接并拆出独立对话模块与设备设置模块，拆掉 4 个 `AtomicLong` epoch 与 `flushPendingWrites` 跨桥屏障；
+   - **第 3 步**：拆散 `ConversationHub` 总门面并按需接入 30+ 界面与后台调用点，分批将 62 个测试迁向 `InMemoryHubTransport`，删除 `FakeCore` 与全部 6 个宽 `Hub*Bridge` interface。
+
+#### 4. 二阶效应与测试替换策略
+- **测试替换（Replace, don't layer）**：撤掉 758 行 `FakeCore` 及 `Fake*Bridge` 协议模拟器，让 `core/`、`schedule/`、`ui/` 测试直接穿过真实投影与 `@Serializable` 解码层，在纯 JVM 上确定性验证乱序事件、增量合并、断连恢复与主机删除联动；设置页等单测不再需要挂载假 Debian 与假手机工具。
+- **与 `TODO.md` 的销项关系**：落地后直接销掉排队区「手机版对『聊天窗格当前是哪个对话』只保留一处状态维护」、先核实区「`new` 缺对话 ID 时 `blankOpening` 不复位」与延后区「Android 端 `core/hub/` 手写 JSON 解码迁向 `kotlinx-serialization`」，并直接为延后区「拆出 Gradle 内部子模块」与 `#15` 扫清上层依赖。
