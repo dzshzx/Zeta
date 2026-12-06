@@ -29,9 +29,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -247,7 +244,7 @@ fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius, smo
 
 /** 轮廓外侧 0.5dp 压暗细线：落在线外半个线宽，不遮盖玻璃内部高光边。 */
 @Composable
-internal fun Modifier.outerEdge(edgeShape: Shape): Modifier {
+private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
     val edge = if (MiuixTheme.colorScheme.isDark) DarkOuterEdge else LightOuterEdge
     return drawWithCache {
         val w = OuterEdgeWidth.toPx()
@@ -281,7 +278,9 @@ fun Modifier.clearGlass(
     shape: GlassShape,
     edgeShape: Shape = shape,
     style: GlassStyle = ClearGlass.style(),
-    fallback: @Composable () -> Modifier,
+    fallback: @Composable () -> Modifier = {
+        Modifier.background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
+    },
 ): Modifier {
     if (backdrop == null) return then(fallback())
     return glassPanel(
@@ -318,21 +317,18 @@ internal fun Modifier.glassClickable(
     onLongClick: (() -> Unit)? = null,
 ): Modifier {
     if (!enabled) {
-        return pointerInput(Unit) { detectTapGestures {} }
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                disabled()
-            }
+        return pointerInput(Unit) { detectTapGestures {} }.disabledButtonSemantics(active = false)
     }
     val interaction = remember { MutableInteractionSource() }
-    LaunchedEffect(holdDownState, interaction) {
-        if (!holdDownState) return@LaunchedEffect
-        val press = PressInteraction.Press(Offset.Zero)
-        interaction.emit(press)
-        try {
-            awaitCancellation()
-        } finally {
-            interaction.tryEmit(PressInteraction.Release(press))
+    if (holdDownState) {
+        LaunchedEffect(interaction) {
+            val press = PressInteraction.Press(Offset.Zero)
+            interaction.emit(press)
+            try {
+                awaitCancellation()
+            } finally {
+                interaction.tryEmit(PressInteraction.Release(press))
+            }
         }
     }
     val click =

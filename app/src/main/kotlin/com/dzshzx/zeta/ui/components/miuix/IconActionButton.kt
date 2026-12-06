@@ -62,6 +62,7 @@ fun IconActionButton(
 ) {
     val active = enabled && !busy
     val iconTint = if (active) tint else MiuixTheme.colorScheme.disabledOnSurface
+    val buttonModifier = modifier.disabledButtonSemantics(active, busy, contentDescription)
     val content: @Composable () -> Unit = {
         IconActionContent(
             icon = icon,
@@ -73,21 +74,19 @@ fun IconActionButton(
         )
     }
     if (glass) {
-        GlassIconActionButton(
-            modifier = modifier,
-            contentDescription = contentDescription,
-            active = active,
-            busy = busy,
-            holdDownState = holdDownState,
-            backdrop = backdrop,
+        ClearGlassButton(
             onClick = onClick,
+            backdrop = backdrop,
+            modifier = buttonModifier,
+            enabled = active,
+            holdDownState = holdDownState,
             content = content,
         )
         return
     }
     IconButton(
         onClick = onClick,
-        modifier = modifier.disabledButtonSemantics(active, busy, contentDescription),
+        modifier = buttonModifier,
         enabled = active,
         holdDownState = holdDownState,
         backgroundColor = backgroundColor,
@@ -98,10 +97,10 @@ fun IconActionButton(
     )
 }
 
-private fun Modifier.disabledButtonSemantics(
+internal fun Modifier.disabledButtonSemantics(
     active: Boolean,
-    busy: Boolean,
-    label: String,
+    busy: Boolean = false,
+    label: String = "",
 ): Modifier =
     if (active) this
     else
@@ -129,28 +128,6 @@ private fun IconActionContent(
             tint = iconTint,
         )
     }
-}
-
-/** 透明液态玻璃圆形操作钮：常驻显示玻璃轮廓与光边，不随顶栏滚动状态隐藏；不可点时同步读屏禁用状态并保留调用方语义。 */
-@Composable
-private fun GlassIconActionButton(
-    modifier: Modifier,
-    contentDescription: String,
-    active: Boolean,
-    busy: Boolean,
-    holdDownState: Boolean,
-    backdrop: Backdrop?,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    ClearGlassButton(
-        onClick = onClick,
-        backdrop = backdrop,
-        modifier = modifier.disabledButtonSemantics(active, busy, contentDescription),
-        enabled = active,
-        holdDownState = holdDownState,
-        content = content,
-    )
 }
 
 /** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */

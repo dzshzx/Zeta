@@ -229,9 +229,12 @@ private fun FieldBox(
 ) {
     val margin = insideMargin(compact)
     val textStyle = fieldTextStyle(compact)
-    var trailingWidthPx by remember { mutableIntStateOf(0) }
-    val measuredTrailingWidth = with(LocalDensity.current) { trailingWidthPx.toDp() }
+    val trailingWidthPx = remember { mutableIntStateOf(0) }
     val showCompactPlaceholder = compact && label.isNotEmpty() && value.text.isEmpty()
+    val onTrailingWidthChanged: ((Int) -> Unit)? =
+        if (showCompactPlaceholder) ({ trailingWidthPx.intValue = it }) else null
+    val trailingSlot: (@Composable () -> Unit)? =
+        if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
     // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框
     Box(modifier, propagateMinConstraints = true) {
         MiuixTextField(
@@ -247,9 +250,7 @@ private fun FieldBox(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             leadingIcon = leadingIcon?.let { { LeadingIcon(it, margin) } },
-            trailingIcon =
-                if (ends.isEmpty) null
-                else ({ TrailingIcons(ends, margin) { trailingWidthPx = it } }),
+            trailingIcon = trailingSlot,
             singleLine = lines.singleLine,
             maxLines = lines.maxLines,
             minLines = lines.minLines,
@@ -257,20 +258,41 @@ private fun FieldBox(
                 if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         )
         if (showCompactPlaceholder) {
-            SingleLinePlaceholder(
+            CompactPlaceholder(
                 text = label,
                 style = textStyle,
-                color = compactPlaceholderColor(enabled),
-                modifier =
-                    compactPlaceholderModifier(
-                        margin = margin,
-                        leading = leadingIcon != null,
-                        endPadding =
-                            compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
-                    ),
+                enabled = enabled,
+                margin = margin,
+                leading = leadingIcon != null,
+                ends = ends,
+                trailingWidthPx = { trailingWidthPx.intValue },
             )
         }
     }
+}
+
+@Composable
+private fun CompactPlaceholder(
+    text: String,
+    style: TextStyle,
+    enabled: Boolean,
+    margin: DpSize,
+    leading: Boolean,
+    ends: FieldEnds,
+    trailingWidthPx: () -> Int,
+) {
+    val measuredTrailingWidth = with(LocalDensity.current) { trailingWidthPx().toDp() }
+    SingleLinePlaceholder(
+        text = text,
+        style = style,
+        color = compactPlaceholderColor(enabled),
+        modifier =
+            compactPlaceholderModifier(
+                margin = margin,
+                leading = leading,
+                endPadding = compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
+            ),
+    )
 }
 
 @Composable
@@ -363,13 +385,16 @@ private fun LeadingIcon(icon: ImageVector, margin: DpSize) {
 private fun TrailingIcons(
     ends: FieldEnds,
     margin: DpSize,
-    onWidthChanged: (Int) -> Unit = {},
+    onWidthChanged: ((Int) -> Unit)? = null,
 ) {
     val end = if (ends.trailing != null) margin.width else margin.width - ButtonInset
-    Row(
-        Modifier.onSizeChanged { onWidthChanged(it.width) }.padding(end = end),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val rowModifier =
+        if (onWidthChanged != null) {
+            Modifier.onSizeChanged { onWidthChanged(it.width) }.padding(end = end)
+        } else {
+            Modifier.padding(end = end)
+        }
+    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
         ends.onClear?.let {
             SearchClearButton(
                 onClick = it,
