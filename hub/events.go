@@ -86,12 +86,8 @@ func (h *Hub) PhoneConfig() chat.OpenOptions {
 	}
 }
 
-// SetPhoneConfig 更新默认的手机工具与 MCP 配置，并动态下发到当前所有已打开的活跃对话。主线程上调用。
-func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
-	h.phoneCfg = chat.OpenOptions{
-		Phone:     opts.Phone,
-		MCPConfig: slices.Clone(opts.MCPConfig),
-	}
+// activeConvs 去重收集当前全部已打开的活跃对话（前台对话与后台会话）。主线程上调用。
+func (h *Hub) activeConvs() []*chat.Conversation {
 	var targets []*chat.Conversation
 	if h.chat != nil && h.chat.Conv != nil {
 		targets = append(targets, h.chat.Conv)
@@ -101,13 +97,23 @@ func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
 			targets = append(targets, bg.Conv)
 		}
 	}
-	o := h.PhoneConfig() // SetPhone 只读并自行复制，各对话共用一份
-	for _, conv := range targets {
+	return targets
+}
+
+// SetPhoneConfig 更新默认的手机工具与 MCP 配置，并动态下发到当前所有已打开的活跃对话。主线程上调用。
+func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
+	h.phoneCfg = chat.OpenOptions{
+		Phone:     opts.Phone,
+		MCPConfig: slices.Clone(opts.MCPConfig),
+	}
+	o := h.PhoneConfig() // SetDesiredPhone 自行复制，各对话共用一份只读快照
+	for _, conv := range h.activeConvs() {
 		c := conv
+		c.SetDesiredPhone(o)
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
-			if err := c.SetPhone(ctx, o); err != nil {
+			if err := c.FlushOptions(ctx); err != nil {
 				log.Printf("zeta: 更新对话手机工具配置失败：%v", err)
 			}
 		})

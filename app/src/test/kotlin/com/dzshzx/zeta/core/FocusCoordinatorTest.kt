@@ -49,6 +49,7 @@ class FocusCoordinatorTest {
         backend: String = Backends.LOCAL,
         active: Boolean = true,
         busy: Boolean = true,
+        backgroundTasks: Int = 0,
         offline: Boolean = false,
         quiet: Boolean = false,
         pending: UserPrompt? = null,
@@ -61,6 +62,7 @@ class FocusCoordinatorTest {
             backend = backend,
             active = active,
             busy = busy,
+            backgroundTasks = backgroundTasks,
             offline = offline,
             quiet = quiet,
             pending = pending,
@@ -261,17 +263,38 @@ class FocusCoordinatorTest {
         assertFalse(waitingOnly.service.wakeLock)
         assertNull(waitingOnly.liveTickDelayMs)
 
-        // 仅剩后台任务（active = true 但 busy = false）：保活、busy = true，不持唤醒锁
-        val bgTasks =
+        // 本机仅剩后台任务（active = true、busy = false、backgroundTasks = 1）：保活且持有唤醒锁防 Doze 挂起 proot 子进程
+        val localBgTasks =
             coordinator.reconcile(
                 FocusSnapshot(
-                    conversations = listOf(conv(active = true, busy = false)),
+                    conversations = listOf(conv(active = true, busy = false, backgroundTasks = 1)),
                 ),
             )
-        assertTrue(bgTasks.service.active)
-        assertTrue(bgTasks.service.busy)
-        assertFalse(bgTasks.service.wakeLock)
-        assertNull(bgTasks.liveTickDelayMs)
+        assertTrue(localBgTasks.service.active)
+        assertTrue(localBgTasks.service.busy)
+        assertTrue(localBgTasks.service.wakeLock)
+        assertNull(localBgTasks.liveTickDelayMs)
+
+        // 远程主机仅剩后台任务：照常保活但不持唤醒锁
+        val remoteBgTasks =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "remote-bg",
+                                backend = "r-1",
+                                active = true,
+                                busy = false,
+                                backgroundTasks = 1,
+                            ),
+                        ),
+                ),
+            )
+        assertTrue(remoteBgTasks.service.active)
+        assertTrue(remoteBgTasks.service.busy)
+        assertFalse(remoteBgTasks.service.wakeLock)
+        assertNull(remoteBgTasks.liveTickDelayMs)
 
         // 远程主机对话正在回答：照常保活并展示进度焦点，但不持唤醒锁
         val remoteBusy =

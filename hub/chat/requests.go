@@ -181,8 +181,9 @@ func (c *Conversation) keepChoice(field **string, value *string) {
 func (c *Conversation) SetOptions(ctx context.Context, o coreapi.Options) error {
 	c.mu.Lock()
 	c.spec.Options = o
+	c.optSeq++
 	c.mu.Unlock()
-	return c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) })
+	return c.FlushOptions(ctx)
 }
 
 // Prepare 只起好 Claude Code 进程、不发消息（conv.prepare；打 / 时、设置要设备的模型清单时）：起好后斜杠命令和模型清单随 conv.state 推来。

@@ -50,6 +50,10 @@ type Conversation struct {
 	wake chan struct{}
 	// closeNotified 确保每个对话只发一次关闭清理事件（即使主线程先同步通知、后台 Close 再触发 OnClose）。
 	closeNotified atomic.Bool
+	// optMu 串行化 conv.options 下发，配合 optSeq/sentOptSeq（受 mu 保护）保证并发切换时始终发出最新 Options 快照且失败可重试。
+	optMu      sync.Mutex
+	optSeq     uint64
+	sentOptSeq uint64
 }
 
 // ClaimCloseNotify 原子抢占本对话的关闭通知资格，仅首次调用返回 true。
@@ -213,6 +217,7 @@ func (c *Conversation) open(ctx context.Context) error {
 		key = cmp.Or(c.state.Key, spec.Key)
 	}
 	drops := c.drops
+	optSeq := c.optSeq
 	c.mu.Unlock()
 	opts := MergeOptions(spec.Options, OpenOptions{Phone: spec.Phone, MCPConfig: spec.MCPConfig})
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
@@ -232,8 +237,11 @@ func (c *Conversation) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.markOpened(drops) {
+	if c.markOpened(drops, optSeq) {
 		c.rewatch(ctx)
+		if c.hasPendingOptions() {
+			_ = c.FlushOptions(ctx)
+		}
 	}
 	c.client.notify()
 	return nil
@@ -242,7 +250,7 @@ func (c *Conversation) open(ctx context.Context) error {
 // markOpened 记下打开成了，drops 是发 conv.open 之前的 c.drops。这期间连接断过时应答是断掉的那条连接上的
 // （hostlink 断开时在途的请求出错返回、不重发；断开总是在重连之前报，重连至少隔一秒）：标成没连上、留给 Reconnected
 // 重新打开，返回 false。
-func (c *Conversation) markOpened(drops int) bool {
+func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.opened = true
@@ -250,8 +258,17 @@ func (c *Conversation) markOpened(drops int) bool {
 	c.connected = !c.stale
 	if c.connected {
 		c.needCloseBeforeReopen = false
+		if c.sentOptSeq < optSeq {
+			c.sentOptSeq = optSeq
+		}
 	}
 	return c.connected
+}
+
+func (c *Conversation) hasPendingOptions() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.optSeq > c.sentOptSeq
 }
 
 // disconnected 标成没连上；打开成过的要在重连后重新打开。
@@ -260,6 +277,7 @@ func (c *Conversation) disconnected() {
 	defer c.mu.Unlock()
 	c.connected = false
 	c.turnRunning = false
+	c.sentOptSeq = 0
 	c.drops++
 	c.stale = c.stale || c.opened
 	c.needCloseBeforeReopen = false

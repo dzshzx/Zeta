@@ -514,4 +514,67 @@ class HubChatDecoderTest {
         assertFalse(conv.applyHubProjection(bad))
         assertEquals("答案", (conv.items[0] as AnswerItem).text)
     }
+
+    /**
+     * 回归验证： 1. raw_queued 未变被省略而 composer 变化并携带 queued 预览时，不得用单行预览覆盖原完整 queued（正文与分段）； 2. 后台对话持续省略
+     * composer 时，顶层 chosen_model 清空与 conv_mode 变化应生效，不得被旧值覆盖。
+     */
+    @Test
+    fun deltaPreservesRawQueuedWhenComposerUpdatesAndAllowsBgModelModeChanges() {
+        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val init =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
+                            """"chosen_model":"opus","conv_mode":{"user":"plan","process":"default"},""" +
+                            """"raw_queued":[{"uuid":"q1","text":"第一行\n第二行","files":["/a/b.kt"]}],""" +
+                            """"composer":{"mode":"plan","mode_label":"规划","queued":[{"uuid":"q1","preview":"第一行"}]}}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(conv.applyHubProjection(init))
+        assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
+        assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
+
+        // composer 发生变化并附带 queued 预览，但 raw_queued 未变被省略 -> 完整 queued 保留不变
+        val composerOnlyDelta =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
+                            """"chosen_model":"opus","conv_mode":{"user":"plan","process":"default"},""" +
+                            """"composer":{"mode":"plan","mode_label":"规划","effort":"high","queued":[{"uuid":"q1","preview":"第一行"}]}}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(ChatOmittedField.RawQueued in composerOnlyDelta.omittedFields)
+        assertTrue(conv.applyHubProjection(composerOnlyDelta))
+        assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
+        assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
+
+        // 后台对话（composer 恒为 null 被省略）清空 chosen_model 并切换 conv_mode -> 新值生效
+        val bgConv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val bgInit =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w2","backend":"r1","key":"c2","connected":true,"busy":true,""" +
+                            """"chosen_model":"opus","conv_mode":{"user":"plan","process":"default"}}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(bgConv.applyHubProjection(bgInit))
+        assertEquals("opus", bgConv.view.state.model)
+        assertEquals("plan", bgConv.view.state.mode.shown)
+
+        val bgUpdated =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w2","backend":"r1","key":"c2","connected":true,"busy":true,""" +
+                            """"conv_mode":{"user":"default","process":"default"}}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(bgConv.applyHubProjection(bgUpdated))
+        assertNull(bgConv.view.state.model)
+        assertEquals("default", bgConv.view.state.mode.shown)
+    }
 }

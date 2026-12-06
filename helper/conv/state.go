@@ -205,12 +205,46 @@ func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly *item
 		appendOnly = tryItemAppend(head, p.snaps[head], changed[0])
 	}
 	d := &itemsMsg{At: head, Remove: remove, Items: nonNilSlice(changed)}
-	p.items = append(p.items[:0], now...)
-	p.snaps = p.snaps[:0]
-	for _, it := range now {
-		p.snaps = append(p.snaps, snapOf(it))
-	}
+	p.update(now, head, tail)
 	return d, appendOnly
+}
+
+// update 只重算变更区间 [head : len(now)-tail] 的快照，复用途中已确认未变的前后缀区间。
+func (p *publishedItems) update(now []*transcript.Item, head, tail int) {
+	oldLen, newLen := len(p.items), len(now)
+	if cap(p.items) < newLen || cap(p.snaps) < newLen {
+		items := make([]*transcript.Item, newLen)
+		copy(items, p.items[:head])
+		if tail > 0 {
+			copy(items[newLen-tail:], p.items[oldLen-tail:])
+		}
+		p.items = items
+		snaps := make([]publishedSnap, newLen)
+		copy(snaps, p.snaps[:head])
+		if tail > 0 {
+			copy(snaps[newLen-tail:], p.snaps[oldLen-tail:])
+		}
+		p.snaps = snaps
+	} else {
+		if newLen > oldLen {
+			p.items = p.items[:newLen]
+			p.snaps = p.snaps[:newLen]
+		}
+		if tail > 0 && newLen != oldLen {
+			copy(p.items[newLen-tail:], p.items[oldLen-tail:oldLen])
+			copy(p.snaps[newLen-tail:], p.snaps[oldLen-tail:oldLen])
+		}
+		if newLen < oldLen {
+			clear(p.items[newLen:oldLen])
+			clear(p.snaps[newLen:oldLen])
+			p.items = p.items[:newLen]
+			p.snaps = p.snaps[:newLen]
+		}
+	}
+	for i := head; i < newLen-tail; i++ {
+		p.items[i] = now[i]
+		p.snaps[i] = snapOf(now[i])
+	}
 }
 
 // usageView 是用量快照：Claude Code 报了上下文窗口就记进这台主机学到的那份（别的对话、下次进程还没报时用）。

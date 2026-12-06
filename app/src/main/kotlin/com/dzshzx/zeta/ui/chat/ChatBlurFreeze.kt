@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -131,22 +132,27 @@ internal fun isIndicatorItemInGlassBand(
     }
 }
 
-/** 收集可能渲染跳点提示的条目 key：末尾等待行以及尚无文字的流式回答/思考条目。 */
-internal fun activeIndicatorKeys(shown: List<ChatItem>, busy: Boolean): Set<Any> {
-    if (!busy) return emptySet()
-    val last = shown.lastOrNull()
-    val blankStreamingKey =
-        when (last) {
-            is AnswerItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
-            is ThoughtItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
-            else -> null
-        }
-    return if (blankStreamingKey != null) {
-        setOf(CHAT_WAITING_ITEM_KEY, blankStreamingKey)
-    } else {
-        setOf(CHAT_WAITING_ITEM_KEY)
+/** 收集正在执行周期动画的条目 key：末尾等待行、尚无文字的流式回答/思考条目、存在运行中步骤的工作组（呼吸标题与等宽秒表），以及加载更早记录时的顶部转圈行。 */
+internal fun activeIndicatorKeys(
+    shown: List<ChatItem>,
+    busy: Boolean,
+    earlierState: EarlierState = EarlierState.Idle,
+): Set<Any> = buildSet {
+    if (earlierState == EarlierState.Loading) add(EarlierRowKey)
+    shown.filterIsInstance<WorkItem>().forEach { item ->
+        if (item.steps.any { it.running }) add(item.id)
     }
+    if (!busy) return@buildSet
+    add(CHAT_WAITING_ITEM_KEY)
+    blankStreamingKey(shown.lastOrNull())?.let(::add)
 }
+
+private fun blankStreamingKey(last: ChatItem?): String? =
+    when (last) {
+        is AnswerItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
+        is ThoughtItem -> last.id.takeIf { last.streaming && last.text.isBlank() }
+        else -> null
+    }
 
 /**
  * 将视觉信号流转换为毛玻璃冻结状态流：
@@ -175,11 +181,46 @@ private data class ChatBlurComposeInputs(
     val items: List<ChatItem>,
     val shown: List<ChatItem>,
     val showEmpty: Boolean,
-    val overlayOpen: Boolean,
     val surfaceColor: Color,
     val isDark: Boolean,
     val containerSize: IntSize,
 )
+
+/** 前置阻断条件成立时复用的静态信号常量，避免滚动/流式显现期间反复读取 `layoutInfo` 并分配列表与重启协程。 */
+private val BlockedChatBlurFreezeSignal =
+    ChatBlurFreezeSignal(
+        isScrolling = true,
+        overlayOpen = false,
+        loadingHistory = false,
+        revealingMarkdown = false,
+        indicatorInGlassBand = false,
+        layout =
+            ChatLayoutSnapshot(
+                totalItemsCount = 0,
+                viewportStartOffset = 0,
+                viewportEndOffset = 0,
+                viewportWidth = 0,
+                viewportHeight = 0,
+                beforeContentPadding = 0,
+                afterContentPadding = 0,
+                visibleItems = emptyList(),
+            ),
+        items = emptyList(),
+        shown = emptyList(),
+        busy = false,
+        showEmpty = false,
+        earlier = null,
+        earlierState = EarlierState.Idle,
+        status = null,
+        surfaceColor = Color.Unspecified,
+        isDark = false,
+        containerSize = IntSize.Zero,
+        bottomBarHeightPx = 0,
+        findQuery = "",
+        findIndex = 0,
+        editingUserId = null,
+        resumeToken = 0,
+    )
 
 /** 计算聊天内容区是否可进入页面毛玻璃静止冻结态；毛玻璃关闭（[backdrop] 为 null）时恒为 false 且不启协程。 */
 @Composable
@@ -203,14 +244,14 @@ internal fun rememberChatBlurFrozen(
     if (backdrop == null) return false
     val resumeToken = rememberLifecycleResumeToken()
     val revealingMarkdown = rememberRevealingMarkdown(markdownCache)
+    val overlayOpenState = rememberUpdatedState(overlayOpen)
     val colors = MiuixTheme.colorScheme
-    val composeInputs by
+    val composeInputs =
         rememberUpdatedState(
             ChatBlurComposeInputs(
                 items = items,
                 shown = shown,
                 showEmpty = showEmpty,
-                overlayOpen = overlayOpen,
                 surfaceColor = colors.surface,
                 isDark = colors.isDark,
                 containerSize = containerSize,
@@ -229,15 +270,22 @@ internal fun rememberChatBlurFrozen(
         bottomBarHeightPx,
     ) {
         val signals = snapshotFlow {
-            val inputs = composeInputs
+            val preBlocked =
+                listState.isScrollInProgress ||
+                    overlayOpenState.value ||
+                    hasBodyOverlayOpen(actions, prompts, pathAttach, sink, find.active) ||
+                    conversation.loadingHistory ||
+                    revealingMarkdown.value
+            if (preBlocked) return@snapshotFlow BlockedChatBlurFreezeSignal
+            val inputs = composeInputs.value
             val layout = listState.layoutInfo.toChatLayoutSnapshot()
-            val bodyOverlay = hasBodyOverlayOpen(actions, prompts, pathAttach, sink, find.active)
-            val indicatorKeys = activeIndicatorKeys(inputs.shown, conversation.busy)
+            val indicatorKeys =
+                activeIndicatorKeys(inputs.shown, conversation.busy, conversation.earlierState)
             ChatBlurFreezeSignal(
-                isScrolling = listState.isScrollInProgress,
-                overlayOpen = inputs.overlayOpen || bodyOverlay,
-                loadingHistory = conversation.loadingHistory,
-                revealingMarkdown = revealingMarkdown.value,
+                isScrolling = false,
+                overlayOpen = false,
+                loadingHistory = false,
+                revealingMarkdown = false,
                 indicatorInGlassBand = isIndicatorItemInGlassBand(layout, indicatorKeys),
                 layout = layout,
                 items = inputs.items,

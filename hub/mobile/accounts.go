@@ -170,7 +170,11 @@ func onRemote[P remoteTarget](name string, f func(c *Core, svc *accounts.Service
 			return nil, err
 		}
 		h := sessionproto.NormalizeHarness(p.tool())
-		return ok, f(c, r.AccountsFor(h), r.QuotaFor(h), h, p)
+		if err := f(c, r.AccountsFor(h), r.QuotaFor(h), h, p); err != nil {
+			return nil, err
+		}
+		c.accountsSeq++
+		return ok, nil
 	})
 }
 
@@ -287,6 +291,7 @@ func init() {
 	})
 	onLoop("relay.close", func(c *Core, _ none) (any, error) {
 		c.relay = nil
+		c.accountsSeq++
 		return ok, nil
 	})
 }
@@ -431,6 +436,7 @@ func logoutAccount(c *Core, p deviceParams) (any, error) {
 			svc.Refresh()
 		}
 		r.QuotaFor(h).Refresh(true)
+		c.accountsSeq++
 	})
 	if err != nil {
 		return nil, err

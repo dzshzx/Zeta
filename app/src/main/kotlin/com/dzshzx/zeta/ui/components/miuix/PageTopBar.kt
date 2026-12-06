@@ -19,9 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,11 +32,10 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.SubcomposeMeasureScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +68,6 @@ fun PageTopBar(
     isContentScrolled: Boolean,
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
-    expandable: Boolean = false,
     centeredTitle: Boolean = false,
     scrollBehavior: ScrollBehavior? = null,
     navigationIcon: @Composable () -> Unit = {},
@@ -95,7 +91,6 @@ fun PageTopBar(
     val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
     val blurEnabled = edgeGlass != null && isRuntimeShaderSupported()
     val useCenteredTitle = centeredTitle || titleContent != null
-    val measurements = remember { TopBarBandMeasurements() }
     PageBlurHost(backdrop) {
         CompositionLocalProvider(
             LocalInGlassTopBar provides true,
@@ -105,15 +100,13 @@ fun PageTopBar(
                 modifier = modifier,
                 useCenteredTitle = useCenteredTitle,
                 progressiveBlur = blurEnabled,
-                measurements = measurements,
-                background = { bgModifier ->
+                background = { startFraction ->
                     PageTopBarBackground(
                         edgeGlass = edgeGlass.takeIf { blurEnabled },
                         contentScrolled = contentScrolled,
                         bandProgress = bandProgress,
                         band = band,
-                        measurements = measurements,
-                        modifier = bgModifier,
+                        startFraction = startFraction,
                     )
                 },
                 navigationIcon = navigationIcon,
@@ -135,17 +128,13 @@ private const val BandFadeDurationMs = 100
 private val CenteredTitleMinEdgePadding = 16.dp
 internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 
-private class TopBarBandMeasurements {
-    var progressiveStartFraction by mutableFloatStateOf(0f)
-}
-
 @Composable
 private fun PageTopBarBackground(
     edgeGlass: EdgeBarGlass?,
     contentScrolled: Boolean,
     bandProgress: State<Float>,
     band: Brush?,
-    measurements: TopBarBandMeasurements,
+    startFraction: Float,
     modifier: Modifier = Modifier,
 ) {
     val surface = MiuixTheme.colorScheme.surface
@@ -157,7 +146,7 @@ private fun PageTopBarBackground(
                     glass = edgeGlass,
                     surface = surface,
                     visible = contentScrolled,
-                    startFraction = measurements.progressiveStartFraction,
+                    startFraction = startFraction,
                 ),
         )
     } else {
@@ -229,8 +218,7 @@ private fun PageTopBarLayout(
     modifier: Modifier,
     useCenteredTitle: Boolean,
     progressiveBlur: Boolean,
-    measurements: TopBarBandMeasurements,
-    background: @Composable (Modifier) -> Unit,
+    background: @Composable (Float) -> Unit,
     navigationIcon: @Composable () -> Unit,
     title: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -239,29 +227,18 @@ private fun PageTopBarLayout(
     val topInsets = WindowInsets.systemBars
     val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
     val safeDrawing = WindowInsets.safeDrawing
-    Layout(
-        modifier = modifier,
-        content = {
-            background(Modifier.layoutId(SlotBackground))
-            Box(Modifier.layoutId(SlotNavigation)) { navigationIcon() }
-            Box(Modifier.layoutId(SlotTitle), contentAlignment = Alignment.Center) { title() }
-            Row(
-                modifier = Modifier.layoutId(SlotActions),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
-            Box(Modifier.layoutId(SlotBottom)) { bottomContent() }
-        },
-    ) { measurables, constraints ->
+    SubcomposeLayout(modifier = modifier) { constraints ->
         val insets = resolveBarInsets(topInsets, horizontalInsets, safeDrawing)
         measureTopBar(
-            measurables = measurables,
             constraints = constraints,
             insets = insets,
             useCenteredTitle = useCenteredTitle,
             progressiveBlur = progressiveBlur,
-            measurements = measurements,
+            background = background,
+            navigationIcon = navigationIcon,
+            title = title,
+            actions = actions,
+            bottomContent = bottomContent,
         )
     }
 }
@@ -293,23 +270,35 @@ private fun MeasureScope.resolveBarInsets(
     )
 }
 
-private fun MeasureScope.measureTopBar(
-    measurables: List<Measurable>,
+private fun SubcomposeMeasureScope.measureTopBar(
     constraints: Constraints,
     insets: TopBarInsets,
     useCenteredTitle: Boolean,
     progressiveBlur: Boolean,
-    measurements: TopBarBandMeasurements,
+    background: @Composable (Float) -> Unit,
+    navigationIcon: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    bottomContent: @Composable () -> Unit,
 ): MeasureResult {
     val horizontalPad = GlassTopAppBarDefaults.HorizontalPadding.roundToPx()
     val collapsedHeight = TopAppBarDefaults.CollapsedHeight.roundToPx()
     val contentTop = collapsedHeight + TopAppBarDefaults.LargeTitleBottomPadding.roundToPx()
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
-    val nav = measurables.first { it.layoutId == SlotNavigation }.measure(loose)
-    val actions = measurables.first { it.layoutId == SlotActions }.measure(loose)
+    val nav = subcompose(SlotNavigation) { Box { navigationIcon() } }.first().measure(loose)
+    val actionsPlaceable =
+        subcompose(SlotActions) {
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
+            }
+            .first()
+            .measure(loose)
     val width =
         if (constraints.hasBoundedWidth) constraints.maxWidth
-        else nav.width + actions.width + horizontalPad * 2 + insets.start + insets.end
+        else nav.width + actionsPlaceable.width + horizontalPad * 2 + insets.start + insets.end
     val titleSpec =
         computeTitlePlacement(
             width = width,
@@ -320,11 +309,11 @@ private fun MeasureScope.measureTopBar(
             titlePad = TopAppBarDefaults.TitlePadding.roundToPx(),
             minEdgePad = CenteredTitleMinEdgePadding.roundToPx(),
             navWidth = nav.width,
-            actionsWidth = actions.width,
+            actionsWidth = actionsPlaceable.width,
         )
-    val title =
-        measurables
-            .first { it.layoutId == SlotTitle }
+    val titlePlaceable =
+        subcompose(SlotTitle) { Box(contentAlignment = Alignment.Center) { title() } }
+            .first()
             .measure(
                 Constraints(
                     minWidth = 0,
@@ -334,8 +323,8 @@ private fun MeasureScope.measureTopBar(
                 ),
             )
     val bottom =
-        measurables
-            .first { it.layoutId == SlotBottom }
+        subcompose(SlotBottom) { Box { bottomContent() } }
+            .first()
             .measure(
                 constraints.copy(
                     minWidth = 0,
@@ -344,77 +333,47 @@ private fun MeasureScope.measureTopBar(
                 ),
             )
     val totalHeight = insets.top + contentTop + bottom.height
-    measurements.updateStartFraction(progressiveBlur, bottom.height, totalHeight)
-    val background =
-        measurables
-            .first { it.layoutId == SlotBackground }
+    val startFraction = computeStartFraction(progressiveBlur, bottom.height, totalHeight)
+    val backgroundPlaceable =
+        subcompose(SlotBackground) { background(startFraction) }
+            .first()
             .measure(Constraints.fixed(width, totalHeight))
-    val placed =
-        PlacedTopBar(
-            width = width,
-            horizontalPad = horizontalPad,
-            insets = insets,
-            verticalCenter = insets.top + collapsedHeight / 2,
-            bottomTop = insets.top + contentTop,
-            titleX = resolveTitleX(width, title.width, titleSpec),
-            background = background,
-            nav = nav,
-            actions = actions,
-            title = title,
-            bottom = bottom,
-        )
-    return layout(width, totalHeight) { placeTopBar(placed) }
+    val verticalCenter = insets.top + collapsedHeight / 2
+    val bottomTop = insets.top + contentTop
+    val titleX = resolveTitleX(width, titlePlaceable.width, titleSpec)
+    return layout(width, totalHeight) {
+        backgroundPlaceable.placeRelative(0, 0)
+        if (nav.width > 0) {
+            nav.placeRelative(x = insets.start + horizontalPad, y = verticalCenter - nav.height / 2)
+        }
+        if (actionsPlaceable.width > 0) {
+            actionsPlaceable.placeRelative(
+                x = width - insets.end - horizontalPad - actionsPlaceable.width,
+                y = verticalCenter - actionsPlaceable.height / 2,
+            )
+        }
+        if (titlePlaceable.width > 0) {
+            titlePlaceable.placeRelative(
+                x = titleX,
+                y = verticalCenter - titlePlaceable.height / 2,
+            )
+        }
+        if (bottom.height > 0) {
+            bottom.placeRelative(x = insets.start, y = bottomTop)
+        }
+    }
 }
 
-private fun TopBarBandMeasurements.updateStartFraction(
+private fun computeStartFraction(
     progressiveBlur: Boolean,
     bottomHeight: Int,
     totalHeight: Int,
-) {
-    val next =
-        if (progressiveBlur && totalHeight > 0 && bottomHeight > 0) {
-            (bottomHeight.toFloat() / totalHeight.toFloat()).coerceIn(0f, 0.95f)
-        } else {
-            0f
-        }
-    if (progressiveStartFraction != next) progressiveStartFraction = next
-}
-
-private class PlacedTopBar(
-    val width: Int,
-    val horizontalPad: Int,
-    val insets: TopBarInsets,
-    val verticalCenter: Int,
-    val bottomTop: Int,
-    val titleX: Int,
-    val background: Placeable,
-    val nav: Placeable,
-    val actions: Placeable,
-    val title: Placeable,
-    val bottom: Placeable,
-)
-
-private fun Placeable.PlacementScope.placeTopBar(bar: PlacedTopBar) {
-    bar.background.placeRelative(0, 0)
-    if (bar.nav.width > 0) {
-        bar.nav.placeRelative(
-            x = bar.insets.start + bar.horizontalPad,
-            y = bar.verticalCenter - bar.nav.height / 2,
-        )
+): Float =
+    if (progressiveBlur && totalHeight > 0 && bottomHeight > 0) {
+        (bottomHeight.toFloat() / totalHeight.toFloat()).coerceIn(0f, 0.95f)
+    } else {
+        0f
     }
-    if (bar.actions.width > 0) {
-        bar.actions.placeRelative(
-            x = bar.width - bar.insets.end - bar.horizontalPad - bar.actions.width,
-            y = bar.verticalCenter - bar.actions.height / 2,
-        )
-    }
-    if (bar.title.width > 0) {
-        bar.title.placeRelative(x = bar.titleX, y = bar.verticalCenter - bar.title.height / 2)
-    }
-    if (bar.bottom.height > 0) {
-        bar.bottom.placeRelative(x = bar.insets.start, y = bar.bottomTop)
-    }
-}
 
 private const val SlotBackground = "background"
 private const val SlotNavigation = "navigation"

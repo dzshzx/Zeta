@@ -276,15 +276,13 @@ fun ChatScreen(
                             find = find,
                             paneOpen = paneOpen,
                             overlayOpen =
-                                hasChatScreenOverlay(
-                                    paneOpen = paneOpen,
-                                    pendingPrompt = conversation.pending != null,
-                                    endSummaryOpen = endSummary != null,
-                                    viewingMcp = viewingMcp && mcpAvailable,
-                                    editingLaunch = editingLaunch,
-                                    pickingRemoteCwd = pickingRemoteCwd,
-                                    relogging = relogging,
-                                ),
+                                paneOpen ||
+                                    conversation.pending != null ||
+                                    endSummary != null ||
+                                    (viewingMcp && mcpAvailable) ||
+                                    editingLaunch ||
+                                    pickingRemoteCwd ||
+                                    relogging,
                             onOpenLogin = onOpenLogin,
                             onOpenInstall = onOpenInstall,
                             onOpenRemoteHosts = onOpenRemoteHosts,
@@ -330,23 +328,6 @@ fun ChatScreen(
         }
     }
 }
-
-private fun hasChatScreenOverlay(
-    paneOpen: Boolean,
-    pendingPrompt: Boolean,
-    endSummaryOpen: Boolean,
-    viewingMcp: Boolean,
-    editingLaunch: Boolean,
-    pickingRemoteCwd: Boolean,
-    relogging: Boolean,
-): Boolean =
-    paneOpen ||
-        pendingPrompt ||
-        endSummaryOpen ||
-        viewingMcp ||
-        editingLaunch ||
-        pickingRemoteCwd ||
-        relogging
 
 /** 聊天页主区域：可用时渲染对话正文与底栏，否则渲染录进页面背景的断连或环境不可用提示。 */
 @Composable

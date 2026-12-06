@@ -114,8 +114,11 @@ type Core struct {
 
 	// 退后台推送节流：hub.Away() 且无 bgWatch 时，非关键流式推送（conv.items 正文追加、last_activity、live_usage）
 	// 不唤醒界面；关键状态变化、工具步骤变化、关键事件、客户端主动请求或切回前台时立即推送。
-	awayUrgent atomic.Bool
-	awaySnap   awaySummary
+	awayUrgent    atomic.Bool
+	awaySnap      awaySummary
+	awaySnapValid bool
+	// accountsSeq 记录 mobile 侧同步触发的账号/中转/额度操作序号，与 hub.AccountsSeq() 合并驱动 state.delta 的 accounts_changed。
+	accountsSeq uint64
 }
 
 // job 是排给核心 goroutine 的一件事；quiet 的（界面自己来取状态）跑完不算有变化，不然界面每取一次就又被叫来取一次。
@@ -126,26 +129,30 @@ type job struct {
 	urgent bool
 }
 
-// awaySummary 是退后台节流时用于判断关键状态与当前步骤是否变化的零分配轻量快照。
+// awaySummary 是退后台节流时用于判断关键状态与当前步骤是否变化的轻量快照。
 type awaySummary struct {
-	hasChat      bool
-	conv         *chat.Conversation
-	backend      string
-	opening      bool
-	connected    bool
-	busy         bool
-	blocked      bool
-	rewinding    bool
-	status       string
-	statusCode   string
-	step         chat.StepSig
-	hasProblem   bool
-	prompts      int
-	runningTasks int
-	swarmWorking int
-	hasFailed    bool
-	sideAlerts   int
-	sideFailed   bool
+	hasChat        bool
+	conv           *chat.Conversation
+	backend        string
+	opening        bool
+	handing        bool
+	handoffProblem bool
+	connected      bool
+	busy           bool
+	blocked        bool
+	rewinding      bool
+	status         string
+	statusCode     string
+	step           chat.StepSig
+	hasProblem     bool
+	prompts        int
+	runningTasks   int
+	swarmWorking   int
+	hasFailed      bool
+	sideAlerts     int
+	sideFailed     bool
+	accountsSeq    uint64
+	bgDigest       uint64
 }
 
 type probed struct {
@@ -378,9 +385,11 @@ func (c *Core) loop() {
 
 func (c *Core) awaySummary() awaySummary {
 	s := awaySummary{
-		hasFailed:  c.problem != "",
-		sideAlerts: len(c.sidebar.alerts),
-		sideFailed: c.sidebar.failed != "",
+		hasFailed:   c.problem != "",
+		sideAlerts:  len(c.sidebar.alerts),
+		sideFailed:  c.sidebar.failed != "",
+		accountsSeq: c.accountsSeqValue(),
+		bgDigest:    c.backgroundAwayDigest(),
 	}
 	ch := c.hub.Chat()
 	if ch == nil {
@@ -390,6 +399,8 @@ func (c *Core) awaySummary() awaySummary {
 	s.conv = ch.Conv
 	s.backend = ch.Backend
 	s.opening = ch.Opening
+	s.handing = ch.Handoff.Handing
+	s.handoffProblem = ch.Handoff.Problem != nil
 	s.hasProblem = ch.Problem != nil || ch.CwdProblem != nil || c.hub.ChatLinkProblem() != ""
 	if ch.Conv != nil {
 		st := ch.Conv.State()
@@ -409,16 +420,80 @@ func (c *Core) awaySummary() awaySummary {
 	return s
 }
 
+func (c *Core) backgroundAwayDigest() uint64 {
+	const (
+		fnvOffset uint64 = 14695981039346656037
+		fnvPrime  uint64 = 1099511628211
+	)
+	mixU64 := func(h, v uint64) uint64 { return (h ^ v) * fnvPrime }
+	mixStr := func(h uint64, s string) uint64 {
+		for i := 0; i < len(s); i++ {
+			h = (h ^ uint64(s[i])) * fnvPrime
+		}
+		return (h ^ 0xff) * fnvPrime
+	}
+	mixBool := func(h uint64, b bool) uint64 {
+		if b {
+			return mixU64(h, 1)
+		}
+		return mixU64(h, 0)
+	}
+	h := fnvOffset
+	for _, bg := range c.hub.BackgroundSessions() {
+		h = mixStr(h, bg.ConvID)
+		h = mixBool(h, bg.Conv != nil)
+		if bg.Conv == nil {
+			continue
+		}
+		st := bg.Conv.State()
+		step := bg.Conv.StepSignature()
+		h = mixBool(h, bg.Conv.Connected())
+		h = mixBool(h, bg.Conv.Busy())
+		h = mixBool(h, st.Blocked)
+		h = mixStr(h, st.Status)
+		h = mixStr(h, st.StatusCode)
+		h = mixU64(h, uint64(len(st.Prompts)))
+		h = mixU64(h, uint64(st.RunningTasks()))
+		if st.Swarm != nil {
+			h = mixU64(h, uint64(st.Swarm.WorkingCount))
+		}
+		h = mixU64(h, uint64(step.ItemCount))
+		h = mixStr(h, string(step.LastKind))
+		h = mixStr(h, step.LastID)
+		h = mixU64(h, uint64(step.StepCount))
+		h = mixStr(h, step.StepID)
+		h = mixStr(h, string(step.StepKind))
+		h = mixStr(h, step.StepName)
+		h = mixStr(h, string(step.StepStatus))
+		h = mixBool(h, step.StepRun)
+	}
+	return h
+}
+
+func (c *Core) accountsSeqValue() uint64 {
+	return c.hub.AccountsSeq() + c.accountsSeq
+}
+
+func (c *Core) refreshAwaySnap() {
+	if c.hub.Away() && len(c.bgWatch) == 0 {
+		c.awaySnap = c.awaySummary()
+		c.awaySnapValid = true
+	} else {
+		c.awaySnapValid = false
+	}
+}
+
 func (c *Core) maybeNotifyChanged(urgent bool) {
-	snap := c.awaySummary()
 	if !c.hub.Away() || len(c.bgWatch) > 0 {
-		c.awaySnap = snap
+		c.awaySnapValid = false
 		c.awayUrgent.Store(false)
 		sshlink.RunSafe("mobile.changed", c.changed)
 		return
 	}
-	if urgent || c.awayUrgent.Swap(false) || snap != c.awaySnap {
+	snap := c.awaySummary()
+	if !c.awaySnapValid || urgent || c.awayUrgent.Swap(false) || snap != c.awaySnap {
 		c.awaySnap = snap
+		c.awaySnapValid = true
 		sshlink.RunSafe("mobile.changed", c.changed)
 		return
 	}
@@ -605,12 +680,12 @@ func init() {
 	})
 	reading("state.snapshot", func(c *Core, _ none) (any, error) {
 		st := c.stateSnapshot()
-		c.awaySnap = c.awaySummary()
+		c.refreshAwaySnap()
 		return st, nil
 	})
 	reading("state.delta", func(c *Core, p deltaParams) (any, error) {
 		d := c.stateDelta(p.Since)
-		c.awaySnap = c.awaySummary()
+		c.refreshAwaySnap()
 		return d, nil
 	})
 	onLoop("resync", func(c *Core, _ none) (any, error) {

@@ -554,3 +554,46 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 		t.Fatal("存在 bg.watch 观看者时，退后台不应抑制 changed")
 	}
 }
+
+// TestStateDeltaAccountsChangedFlag 验证 accounts_changed 仅在账号/额度变化时为 true，
+// 纯聊天/last_activity 更新保持 false，且与聊天增量合并时不会丢掉账号变更信号。
+func TestStateDeltaAccountsChangedFlag(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	waitHarnessesFetched(t, c, changed, id)
+	waitModelCatalogReady(t, c, changed)
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"你好","streaming":true}]}`)
+	c.Do(func() {})
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+
+	// 纯聊天更新：accounts_changed 为 false
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"啊"}}`)
+	c.Do(func() {})
+	dChat := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	if dChat.AccountsChanged {
+		t.Fatal("纯聊天更新不应置 accounts_changed")
+	}
+	cur = ApplyDelta(cur, dChat)
+
+	// 账号命令触发变更 + 同窗口聊天更新合并：accounts_changed 仍必须为 true
+	call[OKReply](t, c, "accounts.dismiss", map[string]any{"id": id})
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"世界"}}`)
+	c.Do(func() {})
+	dBoth := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	if !dBoth.AccountsChanged || dBoth.Chat == nil {
+		t.Fatalf("账号与聊天合并增量应同时带 accounts_changed=true 与 chat，实际 %+v", dBoth)
+	}
+	cur = ApplyDelta(cur, dBoth)
+
+	// 后续纯聊天更新再次恢复 false
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"!"}}`)
+	c.Do(func() {})
+	dNext := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	if dNext.AccountsChanged {
+		t.Fatal("账号变更交付后，后续纯聊天更新不应继续带 accounts_changed")
+	}
+}

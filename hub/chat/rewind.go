@@ -83,7 +83,7 @@ func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversati
 		return nil, err
 	}
 	// 新建的对话 drops 从零起，分支途中连接断过时留给 Reconnected 按 key 重新打开
-	fork.markOpened(0)
+	fork.markOpened(0, 0)
 	cl.notify()
 	return fork, nil
 }

@@ -12,6 +12,7 @@ internal data class ConversationStatus(
     /** 保活意义上的活跃：在回答、等确认、或有后台任务（对应 [Conversation.active]）。 */
     val active: Boolean,
     val busy: Boolean,
+    val backgroundTasks: Int = 0,
     val offline: Boolean = false,
     /** 用户正看着或由后台运行托管的对话保持静默，不上超级岛、不发通用完成通知。 */
     val quiet: Boolean = false,
@@ -342,7 +343,9 @@ internal class FocusCoordinator {
         snapshot.environmentWorking ||
             snapshot.phoneCallRunning ||
             snapshot.conversations.any {
-                it.backend == Backends.LOCAL && !it.offline && it.busy && it.pending == null
+                it.backend == Backends.LOCAL &&
+                    !it.offline &&
+                    ((it.busy && it.pending == null) || it.backgroundTasks > 0)
             }
 
     private fun runningLabels(snapshot: FocusSnapshot): List<String> =

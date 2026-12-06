@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"log"
-	"slices"
 
 	"github.com/dzshzx/Zeta/hub/chat"
 )
@@ -48,26 +47,27 @@ func (h *Hub) SetBackgroundWatching(watching bool) {
 
 // syncConvAway 把有效后台状态同步到所有开着的活跃对话。主线程上调用。
 func (h *Hub) syncConvAway() {
+	for _, c := range h.activeConvs() {
+		h.syncOneConvAway(c)
+	}
+}
+
+// syncOneConvAway 在主线程同步更新单条对话的 away 期望态，仅在状态变化或上次未对齐时异步冲刷 conv.options。主线程上调用。
+func (h *Hub) syncOneConvAway(c *chat.Conversation) {
+	if c == nil {
+		return
+	}
 	away := h.effectiveAway()
-	var targets []*chat.Conversation
-	if h.chat != nil && h.chat.Conv != nil {
-		targets = append(targets, h.chat.Conv)
+	if !c.SetDesiredAway(away) {
+		return
 	}
-	for _, bg := range h.bg {
-		if bg.Conv != nil && !slices.Contains(targets, bg.Conv) {
-			targets = append(targets, bg.Conv)
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		defer cancel()
+		if err := c.FlushOptions(ctx); err != nil {
+			log.Printf("zeta: sync conv away=%v: %v", away, err)
 		}
-	}
-	for _, conv := range targets {
-		c := conv
-		h.run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
-			defer cancel()
-			if err := c.SetAway(ctx, away); err != nil {
-				log.Printf("zeta: sync conv away=%v: %v", away, err)
-			}
-		})
-	}
+	})
 }
 
 // closeIdleConnsIfAway：界面不在眼前时，关掉没有对话或核心调用在用的对话连接。主线程上调用。
