@@ -112,6 +112,20 @@ mark() {
   mkdir -p "$1" && printf '%s\n' "installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$3" > "$1/$2"
 }
 
+run_install_script() {
+  label=$1 url=$2
+  shift 2
+  tmp=$(mktemp /tmp/zeta-install.XXXXXX.sh) || fail "建不了临时文件"
+  if ! curl -fsSL --connect-timeout 20 --retry 2 "$url" -o "$tmp"; then
+    rm -f "$tmp"
+    fail "下载 ${label} 安装脚本失败，请检查网络后重试"
+  fi
+  "$@" "$tmp"
+  code=$?
+  rm -f "$tmp"
+  [ "$code" = 0 ] || fail "${label} 安装脚本没有成功（退出码 $code）"
+}
+
 case "$cmd" in
 owners)
   for tool in go node python apk; do
@@ -157,12 +171,7 @@ user)
 claude)
   [ "$(id -u)" != 0 ] || fail "这一步要以普通用户执行"
   if ! [ -x "$HOME/.local/bin/claude" ]; then
-    curl -fsSL --connect-timeout 20 --retry 2 https://claude.ai/install.sh -o /tmp/zeta-claude-install.sh \
-      || fail "下载 Claude Code 安装脚本失败，请检查网络后重试"
-    bash /tmp/zeta-claude-install.sh
-    code=$?
-    rm -f /tmp/zeta-claude-install.sh
-    [ $code = 0 ] || fail "Claude Code 安装脚本没有成功（退出码 $code）"
+    run_install_script "Claude Code" https://claude.ai/install.sh bash
   fi
   "$HOME/.local/bin/claude" --version || fail "Claude Code 装上了但运行不起来"
   ;;
@@ -171,12 +180,7 @@ agy|install-agy)
   [ "$(id -u)" != 0 ] || fail "这一步要以普通用户执行"
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$cmd" = "install-agy" ] || ! command -v agy >/dev/null 2>&1; then
-    curl -fsSL --connect-timeout 20 --retry 2 https://antigravity.google/cli/install.sh -o /tmp/zeta-agy-install.sh \
-      || fail "下载 Antigravity CLI 安装脚本失败，请检查网络后重试"
-    bash /tmp/zeta-agy-install.sh
-    code=$?
-    rm -f /tmp/zeta-agy-install.sh
-    [ "$code" = 0 ] || fail "Antigravity CLI 安装脚本没有成功（退出码 $code）"
+    run_install_script "Antigravity CLI" https://antigravity.google/cli/install.sh bash
   fi
   { "$HOME/.local/bin/agy" --version || agy --version; } || fail "Antigravity CLI 装上了但运行不起来"
   agy_cfg="$HOME/.gemini/antigravity-cli/settings.json"
@@ -207,12 +211,7 @@ codex|install-codex)
   [ "$(id -u)" != 0 ] || fail "这一步要以普通用户执行"
   export PATH="$HOME/.local/bin:$PATH"
   if [ "$cmd" = "install-codex" ] || ! command -v codex >/dev/null 2>&1; then
-    curl -fsSL --connect-timeout 20 --retry 2 https://chatgpt.com/codex/install.sh -o /tmp/zeta-codex-install.sh \
-      || fail "下载 Codex CLI 安装脚本失败，请检查网络后重试"
-    CODEX_NON_INTERACTIVE=1 bash /tmp/zeta-codex-install.sh
-    code=$?
-    rm -f /tmp/zeta-codex-install.sh
-    [ "$code" = 0 ] || fail "Codex CLI 安装脚本没有成功（退出码 $code）"
+    run_install_script "Codex CLI" https://chatgpt.com/codex/install.sh env CODEX_NON_INTERACTIVE=1 bash
   fi
   { "$HOME/.local/bin/codex" --version || codex --version; } || fail "Codex CLI 装上了但运行不起来"
   ;;
@@ -226,13 +225,8 @@ python)
   if owned python; then
     uv self update || echo "uv 自身没有更新成功，继续"
   else
-    curl -LsSf --connect-timeout 20 --retry 2 https://astral.sh/uv/install.sh -o /tmp/zeta-uv-install.sh \
-      || fail "下载 uv 安装脚本失败，请检查网络后重试"
     # ~/.local/bin 本来就在登录 shell 的 PATH 里，不让它去改 .bashrc / .profile
-    UV_NO_MODIFY_PATH=1 sh /tmp/zeta-uv-install.sh
-    code=$?
-    rm -f /tmp/zeta-uv-install.sh
-    [ $code = 0 ] || fail "uv 安装脚本没有成功（退出码 $code）"
+    run_install_script "uv" https://astral.sh/uv/install.sh env UV_NO_MODIFY_PATH=1 sh
   fi
   mark "$USER_MARKS" python "uv=$HOME/.local/bin/uv"
   # --default：同时在 ~/.local/bin 放上 python、python3，登录 shell 里的 python3 就是它（带 pip）

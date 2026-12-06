@@ -97,9 +97,10 @@ object RemoteHosts {
      */
     val ProbeScript =
         """
+        PATH="${'$'}PATH:${'$'}HOME/.local/bin"
         printf 'zeta_home %s\n' "${'$'}HOME"
         printf 'zeta_claude %s\n' "${'$'}(claude --version 2>/dev/null | head -n 1)"
-        printf 'zeta_agy %s\n' "${'$'}({ agy --version 2>/dev/null || "${'$'}HOME/.local/bin/agy" --version 2>/dev/null; } | head -n 1)"
+        printf 'zeta_agy %s\n' "${'$'}(agy --version 2>/dev/null | head -n 1)"
         printf 'zeta_codex %s\n' "${'$'}(codex --version 2>/dev/null | head -n 1)"
         printf 'zeta_system %s\n' "${'$'}(uname -sm 2>/dev/null)"
         printf 'zeta_hostname %s\n' "${'$'}(uname -n 2>/dev/null)"

@@ -52,7 +52,7 @@ func init() {
 		name := h.Name()
 		tool := h.cli()
 		oneShots["system."+name] = func(e *env, _ oneShotParams) (any, error) { return tool.status(e), nil }
-		oneShots["system."+name+"_update"] = func(e *env, _ oneShotParams) (any, error) { return tool.update(e) }
+		oneShots["system."+name+"_update"] = func(e *env, p oneShotParams) (any, error) { return tool.update(e, p.lang) }
 		oneShots["system."+name+"_install"] = func(e *env, p oneShotParams) (any, error) { return tool.install(e, p.lang) }
 	}
 }

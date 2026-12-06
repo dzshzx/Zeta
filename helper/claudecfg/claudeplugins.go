@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -14,15 +13,12 @@ import (
 var runClaudePluginCmd = defaultRunClaudePluginCmd
 
 func defaultRunClaudePluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {
-	bin := cmp.Or(strings.TrimSpace(os.Getenv("ZETA_CLAUDE_BIN")), "claude")
-	cmd := exec.CommandContext(ctx, bin, append([]string{"plugin"}, args...)...)
-	env := make([]string, 0, len(os.Environ())+1)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") {
-			env = append(env, kv)
-		}
+	const script = `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CLAUDE_BIN:-claude}" plugin "$@"`
+	var extraEnv []string
+	if bin := strings.TrimSpace(os.Getenv("ZETA_CLAUDE_BIN")); bin != "" {
+		extraEnv = append(extraEnv, "ZETA_CLAUDE_BIN="+bin)
 	}
-	cmd.Env = append(env, "HOME="+home)
+	cmd := loginShellCommand(ctx, home, script, args, extraEnv, []string{"ZETA_CLAUDE_BIN"})
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
