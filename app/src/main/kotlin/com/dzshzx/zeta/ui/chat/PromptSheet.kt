@@ -2,9 +2,13 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -13,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
@@ -21,9 +26,12 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ChatStrip
+import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -31,19 +39,23 @@ import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Claude Code 等用户回应时从底部弹出，和终端版的几个对话框一一对应（选项和交回去的应答见 core/Prompts.kt）： 工具确认、计划审批、AskUserQuestion，以及
- * MCP 服务器的表单（[ElicitationSheet]）。一次只弹一个，答完弹下一个。 只有明确点按钮才算回应：误触外面或按返回不替用户做决定。要放在 Miuix 的 Scaffold
- * 里（聊天页的内容里），对话框才显示得出来。
+ * MCP 服务器的表单（[ElicitationSheet]）。一次只弹一个，答完弹下一个。提供 [onMinimize] 时支持点右上角向下钮、暗幕或返回键收起到聊天底栏以便翻看对话，
+ * 且保留已填写草稿，绝不替用户拒绝或跳过。要放在 Miuix 的 Scaffold 里（聊天页的内容里），对话框才显示得出来。
  */
 @Composable
 fun PromptSheet(
@@ -51,20 +63,117 @@ fun PromptSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onElicit: ElicitAnswer,
     harness: String = Harnesses.DEFAULT,
+    minimized: Boolean = false,
+    onMinimize: (() -> Unit)? = null,
 ) {
-    // 关闭动画期间仍要显示上一条请求的内容
+    // 关闭动画或临时收起期间保留当前请求及其填写草稿
     val current = rememberRetained(prompt) ?: return
-    val visible = prompt != null && prompt.requestId == current.requestId
+    val visible = prompt != null && prompt.requestId == current.requestId && !minimized
     when (current) {
-        is ElicitationRequest -> ElicitationSheet(visible, current, onElicit)
+        is ElicitationRequest -> ElicitationSheet(visible, current, onElicit, onMinimize)
         is PermissionRequest ->
             when {
-                current.questions.isNotEmpty() -> QuestionSheet(visible, current, onReply, harness)
-                current.isPlan -> PlanSheet(visible, current, onReply)
-                else -> ToolSheet(visible, current, onReply, current.agentLabelSaid(), harness)
+                current.questions.isNotEmpty() ->
+                    QuestionSheet(visible, current, onReply, harness, onMinimize)
+                current.isPlan -> PlanSheet(visible, current, onReply, onMinimize)
+                else ->
+                    ToolSheet(
+                        visible,
+                        current,
+                        onReply,
+                        current.agentLabelSaid(),
+                        harness,
+                        onMinimize,
+                    )
             }
     }
 }
+
+/** 待回应弹层统一外壳：共用无拖拽条悬浮卡片、右上角向下收起圆钮与按请求类型派生的标题，绝不替用户拒绝。 */
+@Composable
+internal fun PromptCardSheet(
+    visible: Boolean,
+    prompt: UserPrompt,
+    onMinimize: (() -> Unit)?,
+    bottomBar: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PageBottomSheet(
+        show = visible,
+        onDismissRequest = onMinimize ?: {},
+        title = pendingPromptTitle(prompt),
+        endAction = onMinimize?.let { { PromptMinimizeAction(it) } },
+        allowDismiss = onMinimize != null,
+        showCloseButton = false,
+        showDragHandle = false,
+        bottomBar = bottomBar,
+        content = content,
+    )
+}
+
+/** 待回应弹层右上角的向下收起圆钮：收起卡片查看对话正文，不触发拒绝或清空草稿。 */
+@Composable
+private fun PromptMinimizeAction(onMinimize: () -> Unit) {
+    IconActionButton(
+        icon = ZetaIcons.ChevronDown,
+        contentDescription = Strings.promptMinimize(),
+        onClick = onMinimize,
+    )
+}
+
+/** 待回应弹层收起后占位在原聊天输入框位置的玻璃悬浮条：等待回应期间输入框不可发消息，点整条立刻还原卡片并保留草稿。 */
+@Composable
+fun PendingPromptBar(
+    prompt: UserPrompt,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ChatStrip(
+        modifier = modifier,
+        onClick = onExpand,
+        onClickLabel = Strings.promptExpand(),
+    ) {
+        ChatStripStatusLines(
+            tone = StatusTone.AwaitingUser,
+            status = pendingPromptTitle(prompt),
+            detail = AnnotatedString(pendingPromptDetail(prompt)),
+            modifier = Modifier.weight(1f).padding(vertical = 3.dp),
+            breathing = true,
+        )
+        Icon(
+            imageVector = ZetaIcons.ChevronUp,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+        )
+        Spacer(Modifier.width(IconButtonSize.Small.inset))
+    }
+}
+
+private fun pendingPromptTitle(prompt: UserPrompt): String =
+    when (prompt) {
+        is ElicitationRequest ->
+            if (prompt.url != null) Strings.chatElicitUrl(prompt.server)
+            else Strings.chatElicitForm(prompt.server)
+        is PermissionRequest ->
+            when {
+                prompt.questions.isNotEmpty() -> Strings.composerQuestionTitle()
+                prompt.isPlan -> Strings.composerPlanTitle()
+                else -> Strings.composerAllowTitle()
+            }
+    }
+
+private fun pendingPromptDetail(prompt: UserPrompt): String =
+    when (prompt) {
+        is ElicitationRequest -> prompt.message.ifBlank { Strings.promptMinimizedHint() }
+        is PermissionRequest ->
+            when {
+                prompt.questions.isNotEmpty() ->
+                    prompt.questions.first().question.ifBlank { Strings.promptMinimizedHint() }
+                prompt.isPlan -> Strings.promptMinimizedHint()
+                else -> prompt.titleSaid().ifBlank { Strings.promptMinimizedHint() }
+            }
+    }
 
 /** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
 private fun denyHintFor(harness: String): String =
@@ -86,6 +195,7 @@ private fun ToolSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     agent: String?,
     harness: String = Harnesses.DEFAULT,
+    onMinimize: (() -> Unit)? = null,
 ) {
     val detail = rememberToolDetail(request.toolName, request.input).orEmpty()
     val always = request.suggestionLinesSaid()
@@ -96,11 +206,10 @@ private fun ToolSheet(
         listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
             .joinToString("\n")
             .ifEmpty { null }
-    PageBottomSheet(
-        show = visible,
-        onDismissRequest = {},
-        title = Strings.composerAllowTitle(),
-        allowDismiss = false,
+    PromptCardSheet(
+        visible = visible,
+        prompt = request,
+        onMinimize = onMinimize,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -144,16 +253,16 @@ private fun PlanSheet(
     visible: Boolean,
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
+    onMinimize: (() -> Unit)? = null,
 ) {
     // 计划审批的详情是整份计划
     val plan = rememberToolDetail(request.toolName, request.input).orEmpty()
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }
     var feedback by remember(request.requestId) { mutableStateOf("") }
-    PageBottomSheet(
-        show = visible,
-        onDismissRequest = {},
-        title = Strings.composerPlanTitle(),
-        allowDismiss = false,
+    PromptCardSheet(
+        visible = visible,
+        prompt = request,
+        onMinimize = onMinimize,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -242,6 +351,7 @@ private fun QuestionSheet(
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     harness: String = Harnesses.DEFAULT,
+    onMinimize: (() -> Unit)? = null,
 ) {
     val state =
         remember(request.requestId) { request.questions.indices.associateWith { QuestionAnswer() } }
@@ -259,11 +369,10 @@ private fun QuestionSheet(
             .withIndex()
             .associate { (i, q) -> q.question to answer(i).visibleNotes(q) }
             .filterValues { it.isNotBlank() }
-    PageBottomSheet(
-        show = visible,
-        onDismissRequest = {},
-        title = Strings.composerQuestionTitle(),
-        allowDismiss = false,
+    PromptCardSheet(
+        visible = visible,
+        prompt = request,
+        onMinimize = onMinimize,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(

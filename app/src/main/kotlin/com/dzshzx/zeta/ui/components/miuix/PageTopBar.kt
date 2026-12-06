@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -82,14 +81,9 @@ fun PageTopBar(
                 isContentScrolled || (scrollBehavior?.state?.overscrollOffset ?: 0f) < -1f
             }
         }
-    val bandProgress =
-        animateFloatAsState(
-            targetValue = if (contentScrolled) 1f else 0f,
-            animationSpec = tween(durationMillis = BandFadeDurationMs, easing = LinearEasing),
-            label = "pageTopBarBand",
-        )
-    val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
-    val blurEnabled = edgeGlass != null && isRuntimeShaderSupported()
+    val edgeGlass =
+        backdrop?.takeIf { isRuntimeShaderSupported() }?.let { rememberEdgeBarGlass(it) }
+    val blurEnabled = edgeGlass != null
     val useCenteredTitle = centeredTitle || titleContent != null
     PageBlurHost(backdrop) {
         CompositionLocalProvider(
@@ -102,9 +96,8 @@ fun PageTopBar(
                 progressiveBlur = blurEnabled,
                 background = { startFraction ->
                     PageTopBarBackground(
-                        edgeGlass = edgeGlass.takeIf { blurEnabled },
+                        edgeGlass = edgeGlass,
                         contentScrolled = contentScrolled,
-                        bandProgress = bandProgress,
                         band = band,
                         startFraction = startFraction,
                     )
@@ -132,7 +125,6 @@ internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 private fun PageTopBarBackground(
     edgeGlass: EdgeBarGlass?,
     contentScrolled: Boolean,
-    bandProgress: State<Float>,
     band: Brush?,
     startFraction: Float,
     modifier: Modifier = Modifier,
@@ -152,7 +144,7 @@ private fun PageTopBarBackground(
     } else {
         SolidTopBarBand(
             surface = surface,
-            bandProgress = bandProgress,
+            visible = contentScrolled,
             band = band,
             modifier = tagged,
         )
@@ -162,10 +154,16 @@ private fun PageTopBarBackground(
 @Composable
 private fun SolidTopBarBand(
     surface: Color,
-    bandProgress: State<Float>,
+    visible: Boolean,
     band: Brush?,
     modifier: Modifier = Modifier,
 ) {
+    val bandProgress =
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(durationMillis = BandFadeDurationMs, easing = LinearEasing),
+            label = "pageTopBarBand",
+        )
     val overhangPx = with(LocalDensity.current) { GlassTopAppBarDefaults.BandOverhang.toPx() }
     val solidBand = remember(surface, overhangPx) { SolidBandBrush(surface, overhangPx) }
     Box(

@@ -35,11 +35,10 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片上方那一叠条的形状：比输入卡片小一档。 */
-private val ChatStripShape = GlassShape(ZetaCorner.XL)
+private val ChatStripShape = clearGlassShape(ZetaCorner.XL)
 
 /** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp

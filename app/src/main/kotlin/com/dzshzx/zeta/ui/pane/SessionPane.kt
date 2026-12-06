@@ -469,11 +469,13 @@ fun SessionPane(
         selecting = selecting,
         reordering = reordering,
         canKeepReorder = groups.canReorder && !searching && !selecting,
+        queryEmpty = query.isEmpty(),
         pinned = groups.pinned,
         chats = groups.earlier,
         reorderState = reorderState,
         onExitSelection = exitSelection,
         onExitReorder = exitReorder,
+        onCollapseEmptySearch = { searchExpanded = false },
         onClearFarRevealed = { farRevealed = emptyList() },
     )
 
@@ -924,17 +926,20 @@ private fun PaneModeEffects(
     selecting: Boolean,
     reordering: Boolean,
     canKeepReorder: Boolean,
+    queryEmpty: Boolean,
     pinned: List<SessionSummary>,
     chats: List<SessionSummary>,
     reorderState: SessionReorderState,
     onExitSelection: () -> Unit,
     onExitReorder: () -> Unit,
+    onCollapseEmptySearch: () -> Unit,
     onClearFarRevealed: () -> Unit,
 ) {
     LaunchedEffect(revealed) {
         if (!revealed) {
             onExitSelection()
             onExitReorder()
+            if (queryEmpty) onCollapseEmptySearch()
             onClearFarRevealed()
         }
     }

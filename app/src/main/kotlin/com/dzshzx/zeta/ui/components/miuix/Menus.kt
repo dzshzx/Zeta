@@ -85,7 +85,6 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
@@ -692,7 +691,10 @@ fun DropdownPill(
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = remember(cornerRadius) { cornerRadius?.let(::SquircleShape) ?: CircleShape }
-    val glassShape = remember(cornerRadius) { cornerRadius?.let(::GlassShape) ?: CapsuleGlassShape }
+    val glassShape =
+        remember(cornerRadius) {
+            cornerRadius?.let(::clearGlassShape) ?: CapsuleGlassShape
+        }
     val clickModifier =
         if (showIndication) Modifier.clickable(onClick = onClick)
         else
@@ -711,7 +713,7 @@ fun DropdownPill(
             Modifier.clearGlass(
                 backdrop = currentGlassBackdrop(),
                 shape = glassShape,
-                edgeShape = shape,
+                edgeShape = if (cornerRadius == null) CircleShape else glassShape,
                 fallback = baseSurface,
             )
         } else {

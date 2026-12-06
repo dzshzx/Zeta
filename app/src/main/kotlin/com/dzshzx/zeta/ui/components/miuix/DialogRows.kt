@@ -116,11 +116,11 @@ fun DialogOptionRow(
                     ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (kind == DialogOptionKind.Radio) {
-                RadioIndicator(checked = checked, enabled = enabled)
-            } else {
-                CheckboxIndicator(checked = checked, enabled = enabled)
-            }
+            OptionIndicator(
+                radio = kind == DialogOptionKind.Radio,
+                checked = checked,
+                enabled = enabled,
+            )
             Spacer(Modifier.width(IndicatorGap))
             OptionRowLabels(title = title, summary = summary, checked = checked, enabled = enabled)
         }
@@ -149,33 +149,12 @@ private fun OptionRowLabels(title: String, summary: String?, checked: Boolean, e
     }
 }
 
-@Composable
-private fun RadioIndicator(checked: Boolean, enabled: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    val active = if (enabled) colors.primary else colors.disabledOnSurface
-    val border =
-        if (enabled) colors.onSurfaceVariantSummary.copy(alpha = 0.55f)
-        else colors.disabledOnSurface
-    Box(
-        modifier =
-            Modifier.size(IndicatorSize)
-                .clip(CircleShape)
-                .then(
-                    if (checked) Modifier.background(active, CircleShape)
-                    else Modifier.border(1.6.dp, border, CircleShape),
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(colors.onPrimary, CircleShape))
-        }
-    }
-}
+private val CheckboxShape = RoundedCornerShape(CheckboxCorner)
 
 @Composable
-private fun CheckboxIndicator(checked: Boolean, enabled: Boolean) {
+private fun OptionIndicator(radio: Boolean, checked: Boolean, enabled: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(CheckboxCorner)
+    val shape = if (radio) CircleShape else CheckboxShape
     val active = if (enabled) colors.primary else colors.disabledOnSurface
     val border =
         if (enabled) colors.onSurfaceVariantSummary.copy(alpha = 0.55f)
@@ -190,7 +169,10 @@ private fun CheckboxIndicator(checked: Boolean, enabled: Boolean) {
                 ),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) {
+        if (!checked) return
+        if (radio) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(colors.onPrimary, CircleShape))
+        } else {
             Icon(
                 imageVector = MiuixSymbolIcons.Ok,
                 contentDescription = null,

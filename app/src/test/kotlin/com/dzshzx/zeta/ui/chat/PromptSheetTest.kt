@@ -5,9 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
@@ -22,6 +27,8 @@ import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,5 +221,102 @@ class PromptSheetTest : ShotTest() {
         compose.waitForIdle()
         assertEquals("侧栏收起后由查找栏消费返回键", 1, outerBacks)
         assertFalse("侧栏收起后按返回应关闭查找栏", find.active)
+    }
+
+    /** 待回应弹层收起到原输入框位置：不触发拒绝、隐藏输入栏、保留已填草稿，点底栏卡片原样还原，新请求到来自动展开。 */
+    @Test
+    fun promptMinimizePreservesDraftAndReplacesComposer() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        hub.showChat(
+            "改构建命令",
+            listOf(UserItem("u1", "看一下构建命令"), AnswerItem("a1", "需要你选一下。", streaming = false)),
+        )
+        val q1 =
+            PermissionRequest(
+                requestId = "q1",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions =
+                    listOf(
+                        Question(
+                            question = "要一起改吗？",
+                            header = "构建命令",
+                            options =
+                                listOf(
+                                    QuestionOption("一起改", "保持一致", preview = "tools/gradle"),
+                                    QuestionOption("先不改", "只改一处"),
+                                ),
+                            multiSelect = false,
+                            takesNotes = true,
+                        ),
+                    ),
+            )
+        hub.current.core { it.copy(prompts = listOf(q1)) }
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                ChatScreen(
+                    hub = hub,
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // 选中选项并填备注，然后点右上角收起
+        compose.tap("一起改")
+        compose.onNode(hasSetTextAction()).performTextInput("顺便检查文档")
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+        compose.waitForIdle()
+
+        assertTrue("收起绝不能触发拒绝或提交", core.calls.none { it.method == "conv.answer" })
+        assertTrue(
+            "收起后待回应弹层隐藏",
+            compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            "等待回应期间不显示聊天输入框",
+            compose
+                .onAllNodesWithContentDescription(Strings.composerAttach())
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            "底栏显示收起占位条",
+            compose.onAllNodesWithText("要一起改吗？").fetchSemanticsNodes().isNotEmpty(),
+        )
+
+        // 点底栏占位条还原：选项和备注草稿均完好，提交后携带原草稿
+        compose.onNodeWithText("要一起改吗？").performClick()
+        compose.waitForIdle()
+        compose.tap(Strings.composerOk())
+        compose.waitForIdle()
+        val answerCall = core.calls.single { it.method == "conv.answer" }
+        assertEquals("q1", answerCall.str("request_id"))
+        val replyObj = answerCall.params["reply"]!!.jsonObject
+        assertEquals("一起改", replyObj["answers"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
+        assertEquals("顺便检查文档", replyObj["notes"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
+
+        // 收起当前请求后若换成了新请求（requestId 变化），应自动重新展开
+        val q2 = q1.copy(requestId = "q2")
+        hub.current.core { it.copy(prompts = listOf(q2)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+        compose.waitForIdle()
+        assertTrue(
+            "q2 已收起",
+            compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isEmpty(),
+        )
+
+        val q3 = q1.copy(requestId = "q3")
+        hub.current.core { it.copy(prompts = listOf(q3)) }
+        compose.waitForIdle()
+        assertTrue(
+            "新请求 q3 到来应自动展开",
+            compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isNotEmpty(),
+        )
     }
 }

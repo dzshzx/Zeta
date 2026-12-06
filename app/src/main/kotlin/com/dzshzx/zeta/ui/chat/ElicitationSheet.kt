@@ -24,7 +24,6 @@ import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
-import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 
@@ -44,6 +43,7 @@ fun ElicitationSheet(
     visible: Boolean,
     request: ElicitationRequest,
     onElicit: ElicitAnswer,
+    onMinimize: (() -> Unit)? = null,
 ) {
     val uris = LocalUriHandler.current
     val values =
@@ -54,13 +54,10 @@ fun ElicitationSheet(
         }
     var errors by remember(request.requestId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val url = request.url
-    PageBottomSheet(
-        show = visible,
-        onDismissRequest = {},
-        title =
-            if (url != null) Strings.chatElicitUrl(request.server)
-            else Strings.chatElicitForm(request.server),
-        allowDismiss = false,
+    PromptCardSheet(
+        visible = visible,
+        prompt = request,
+        onMinimize = onMinimize,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(

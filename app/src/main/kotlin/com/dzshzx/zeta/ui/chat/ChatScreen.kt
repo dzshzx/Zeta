@@ -101,6 +101,7 @@ import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
@@ -224,6 +225,10 @@ fun ChatScreen(
     var relogging by remember(conversation) { mutableStateOf(false) }
     // 不以 conversation 为键：切对话时退场动画沿用上一次实测底栏高度，避免瞬间归零下坠
     val backToBottom = remember { BackToBottomOverlayState() }
+    // 待回应弹层收起状态：按当前对话记住，换对话自动展开；新请求到来时因 requestId 变化自动展开
+    val promptMinimize = remember(conversation) { PromptMinimizeState() }
+    val promptOpen =
+        conversation.pending != null && !promptMinimize.isMinimized(conversation.pending)
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
     CompositionLocalProvider(LocalChatBottomBarHeightPx provides bottomBarHeightPx) {
         Box(Modifier.fillMaxSize()) {
@@ -277,7 +282,7 @@ fun ChatScreen(
                             paneOpen = paneOpen,
                             overlayOpen =
                                 paneOpen ||
-                                    conversation.pending != null ||
+                                    promptOpen ||
                                     endSummary != null ||
                                     (viewingMcp && mcpAvailable) ||
                                     editingLaunch ||
@@ -296,6 +301,7 @@ fun ChatScreen(
                                 remoteCwdOpenKey++
                                 pickingRemoteCwd = true
                             },
+                            promptMinimize = promptMinimize,
                             backToBottom = backToBottom,
                             pageBackdrop = pageBackdrop,
                         )
@@ -303,6 +309,7 @@ fun ChatScreen(
                             hub = hub,
                             conversation = conversation,
                             paneOpen = paneOpen,
+                            promptMinimize = promptMinimize,
                             endSummary = endSummary,
                             onClearEndSummary = { endSummary = null },
                             viewingMcp = viewingMcp && mcpAvailable,
@@ -350,6 +357,7 @@ private fun ChatMainContent(
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     onRelogin: () -> Unit,
     onPickRemoteCwd: () -> Unit,
+    promptMinimize: PromptMinimizeState,
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
@@ -378,6 +386,7 @@ private fun ChatMainContent(
                     onOpenClaudeConfig,
                     onRelogin = onRelogin,
                     onPickRemoteCwd = onPickRemoteCwd,
+                    promptMinimize = promptMinimize,
                     backToBottom = backToBottom,
                     pageBackdrop = pageBackdrop,
                 )
@@ -552,6 +561,7 @@ private fun ConversationBody(
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     onRelogin: () -> Unit,
     onPickRemoteCwd: () -> Unit,
+    promptMinimize: PromptMinimizeState,
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
@@ -738,6 +748,7 @@ private fun ConversationBody(
             composerFocus = composerFocus,
             onOpenClaudeConfig = onOpenClaudeConfig,
             onRelogin = onRelogin,
+            promptMinimize = promptMinimize,
             backToBottom = backToBottom,
             pageBackdrop = pageBackdrop,
         )
@@ -748,7 +759,7 @@ private fun ConversationBody(
     AttachPathDialogs(pathAttach, hub, conversation, onAttach = uploads::addPath)
 }
 
-/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
+/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
 @Composable
 private fun BoxScope.ConversationBottomOverlay(
     hub: ConversationHub,
@@ -768,9 +779,22 @@ private fun BoxScope.ConversationBottomOverlay(
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     onRelogin: () -> Unit,
+    promptMinimize: PromptMinimizeState,
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
+    val pending = conversation.pending
+    val promptMinimized = promptMinimize.isMinimized(pending)
+    // 待回应弹层展开且侧栏未遮挡时底栏退让，避免悬浮卡片底边缝隙露出一截收起条或无用输入框
+    if (
+        pending != null &&
+            !promptMinimized &&
+            !paneOpen &&
+            !find.active &&
+            !conversation.blockedByExternal
+    ) {
+        return
+    }
     val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
     val fallbackFade = if (bottomGlass == null) Modifier.bottomEdgeFade() else Modifier
     // 侧栏展开时忽略全局软键盘高度，避免侧栏搜索弹出键盘把右侧被推开的聊天输入栏一并顶起
@@ -805,6 +829,12 @@ private fun BoxScope.ConversationBottomOverlay(
                     )
                 conversation.blockedByExternal ->
                     ExternalSessionNotice(conversation, modifier = bottomModifier)
+                pending != null ->
+                    PendingPromptBar(
+                        prompt = pending,
+                        onExpand = promptMinimize::expand,
+                        modifier = bottomModifier,
+                    )
                 else ->
                     ConversationInput(
                         hub = hub,
@@ -952,6 +982,7 @@ private fun ChatScreenSheets(
     hub: ConversationHub,
     conversation: Conversation,
     paneOpen: Boolean,
+    promptMinimize: PromptMinimizeState,
     endSummary: String?,
     onClearEndSummary: () -> Unit,
     viewingMcp: Boolean,
@@ -966,6 +997,8 @@ private fun ChatScreenSheets(
         onReply = conversation::reply,
         onElicit = conversation::answerElicitation,
         harness = conversation.harness,
+        minimized = promptMinimize.isMinimized(conversation.pending),
+        onMinimize = { conversation.pending?.let(promptMinimize::minimize) },
     )
     val shownEndSummary = rememberRetained(endSummary)
     ConfirmDialog(
@@ -1010,6 +1043,24 @@ private class BackToBottomOverlayState {
     var visible by mutableStateOf(false)
     var onClick: () -> Unit by mutableStateOf({})
     var bottomBarHeightPx by mutableIntStateOf(0)
+}
+
+/** 记录用户主动收起哪一条待回应弹层；新请求（requestId 不同）到来时自动恢复展开。 */
+@Stable
+private class PromptMinimizeState {
+    var minimizedRequestId by mutableStateOf<String?>(null)
+        private set
+
+    fun isMinimized(prompt: UserPrompt?): Boolean =
+        prompt != null && minimizedRequestId == prompt.requestId
+
+    fun minimize(prompt: UserPrompt) {
+        minimizedRequestId = prompt.requestId
+    }
+
+    fun expand() {
+        minimizedRequestId = null
+    }
 }
 
 /** 不贴底时浮在列表底部的“回到底部”按钮：和顶栏按钮一样的玻璃圆钮（阴影、描边、按压回弹）。 */
