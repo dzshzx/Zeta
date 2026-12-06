@@ -6,7 +6,7 @@
 #   user <用户名>  （root）建一个普通用户，Claude Code 以它的身份运行
 #   claude         （那个用户）用官方安装脚本装 Claude Code
 #   install-agy    （那个用户）用官方安装脚本安装 Antigravity CLI，并合并 SessionStart hook
-#   install-codex  （那个用户）用 npm 安装 Codex CLI（@openai/codex@latest）
+#   install-codex  （那个用户）用官方安装脚本安装 Codex CLI
 #   python         （那个用户）可选：装 uv 和它管理的最新 Python，并设为这个用户的 python3
 #   node           （root）可选：装官方发布的最新 LTS 版 Node.js（带 npm）
 #   go             （root）可选：装官方发布的最新稳定版 Go
@@ -205,12 +205,16 @@ agy|install-agy)
 
 codex|install-codex)
   [ "$(id -u)" != 0 ] || fail "这一步要以普通用户执行"
-  export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+  export PATH="$HOME/.local/bin:$PATH"
   if [ "$cmd" = "install-codex" ] || ! command -v codex >/dev/null 2>&1; then
-    command -v npm >/dev/null 2>&1 || fail "未找到 npm，请先在可选工具中安装 Node.js"
-    npm install -g @openai/codex@latest || fail "安装 Codex CLI 失败，请检查网络与 npm 权限后重试"
+    curl -fsSL --connect-timeout 20 --retry 2 https://chatgpt.com/codex/install.sh -o /tmp/zeta-codex-install.sh \
+      || fail "下载 Codex CLI 安装脚本失败，请检查网络后重试"
+    CODEX_NON_INTERACTIVE=1 bash /tmp/zeta-codex-install.sh
+    code=$?
+    rm -f /tmp/zeta-codex-install.sh
+    [ "$code" = 0 ] || fail "Codex CLI 安装脚本没有成功（退出码 $code）"
   fi
-  codex --version || fail "Codex CLI 装上了但运行不起来"
+  { "$HOME/.local/bin/codex" --version || codex --version; } || fail "Codex CLI 装上了但运行不起来"
   ;;
 
 python)

@@ -849,8 +849,7 @@ func (codexHarness) debugLogs(e *env) (string, string) {
 var codexCLI = cliTool{
 	script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
 	argv0:           "zeta-codex",
-	updateScript:    codexNpmInstallScript,
-	installScript:   codexNpmInstallScript,
+	installURL:      "https://chatgpt.com/codex/install.sh",
 	busyErr:         func() error { return locales.Err("errCodexUpdating") },
 	installNoBinMsg: locales.M("errCodexInstallVerify"),
 	parseVersion:    parseAgyVersion,

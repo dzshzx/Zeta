@@ -66,6 +66,7 @@ func TestSystemCLIInstall(t *testing.T) {
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
 	t.Setenv("no_proxy", "127.0.0.1,localhost")
 	t.Setenv("ZETA_AGY_BIN", "")
+	t.Setenv("ZETA_CODEX_BIN", "")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -95,15 +96,37 @@ EOF
 chmod +x "$HOME/.local/bin/claude"
 echo "Installed claude 2.1.333"
 `))
+		case "/codex-ok.sh":
+			_, _ = w.Write([]byte(`#!/bin/bash
+set -e
+if [ "${CODEX_NON_INTERACTIVE:-}" != "1" ]; then
+  echo "expected CODEX_NON_INTERACTIVE=1" >&2
+  exit 1
+fi
+mkdir -p "$HOME/.local/bin"
+cat > "$HOME/.local/bin/codex" <<'EOF'
+#!/bin/bash
+v=$(cat "$HOME/codex-version" 2>/dev/null || echo "0.173.0")
+case $1 in
+--version) echo "codex-cli $v" ;;
+update)
+  echo "0.174.0" > "$HOME/codex-version"
+  echo "Codex CLI 0.174.0 installed successfully."
+  ;;
+esac
+EOF
+chmod +x "$HOME/.local/bin/codex"
+echo "Installed codex 0.173.0"
+`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
 
-	origAgyURL, origClaudeURL := agyCLI.installURL, claudeCLI.installURL
+	origAgyURL, origClaudeURL, origCodexURL := agyCLI.installURL, claudeCLI.installURL, codexCLI.installURL
 	t.Cleanup(func() {
-		agyCLI.installURL, claudeCLI.installURL = origAgyURL, origClaudeURL
+		agyCLI.installURL, claudeCLI.installURL, codexCLI.installURL = origAgyURL, origClaudeURL, origCodexURL
 	})
 
 	// 安装脚本退出失败时，ok 为 false 且带回错误输出。
@@ -140,6 +163,15 @@ echo "Installed claude 2.1.333"
 	if v := result(c, "system.claude", ""); v["version"] != "2.1.333" {
 		t.Fatalf("安装后 system.claude = %v", v)
 	}
+
+	// Codex 走官方独立版安装脚本（非交互模式）和 codex update 自更新。
+	codexCLI.installURL = srv.URL + "/codex-ok.sh"
+	if r := result(c, "system.cli_install", `"harness":"codex"`); r["ok"] != true || r["before"] != nil || r["version"] != "0.173.0" {
+		t.Fatalf("system.cli_install(codex) = %v", r)
+	}
+	if r := result(c, "system.cli_update", `"harness":"codex"`); r["ok"] != true || r["before"] != "0.173.0" || r["version"] != "0.174.0" {
+		t.Fatalf("system.cli_update(codex) = %v", r)
+	}
 	_ = e
 }
 
@@ -149,6 +181,7 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
 	t.Setenv("no_proxy", "127.0.0.1,localhost")
 	t.Setenv("ZETA_AGY_BIN", "")
+	t.Setenv("ZETA_CODEX_BIN", "")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
