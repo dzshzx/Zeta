@@ -5,27 +5,27 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 各 Bridge 共用的 [ZetaHubClient] 绑定：记住当前客户端，换客户端时把监听从旧客户端摘下、挂到新客户端上。
+ * 各 Bridge 共用的 [HubTransport] 绑定：记住当前传输实例，切换实例时把监听从旧实例摘下、挂到新实例上。
  *
- * [provider] 按需创建或返回共用客户端；[closed] 是所属 Bridge 的关闭标记，置位后不再绑定；Bridge 关闭时调用 [unbind] 摘掉全部监听。
+ * [provider] 按需创建或返回共用传输层；[closed] 是所属 Bridge 的关闭标记，置位后不再绑定；Bridge 关闭时调用 [unbind] 摘掉全部监听。
  */
 internal class HubClientBinding(
     private val closed: AtomicBoolean,
-    private val provider: () -> ZetaHubClient,
-    private val observer: ZetaHubClient.ChildObserver? = null,
+    private val provider: () -> HubTransport,
+    private val observer: HubTransport.LifecycleObserver? = null,
     private val deltaListener: ((HubDelta) -> Unit)? = null,
     private val eventListener: ((HubEvent) -> Unit)? = null,
 ) {
     @Volatile
-    var client: ZetaHubClient? = null
+    var client: HubTransport? = null
         private set
 
-    /** 已绑定且子进程正在运行的客户端。 */
-    val running: ZetaHubClient?
+    /** 已绑定且处于运行态的传输实例。 */
+    val running: HubTransport?
         get() = client?.takeIf { it.isRunning }
 
     /** 把监听挂到 [next] 上（幂等，不主动拉起子进程）。 */
-    fun bind(next: ZetaHubClient) {
+    fun bind(next: HubTransport) {
         synchronized(this) {
             if (closed.get() || client === next) return
             client?.let(::detach)
@@ -43,8 +43,8 @@ internal class HubClientBinding(
         }
     }
 
-    /** 经 [provider] 取得客户端并绑定；已关闭或取不到（记一条诊断日志）时返回 null。 */
-    fun obtain(): ZetaHubClient? {
+    /** 经 [provider] 取得传输实例并绑定；已关闭或取不到（记一条诊断日志）时返回 null。 */
+    fun obtain(): HubTransport? {
         if (closed.get()) return null
         val next =
             runCatching(provider).getOrElse { err ->
@@ -58,8 +58,8 @@ internal class HubClientBinding(
         return next
     }
 
-    /** 经 [obtain] 取得客户端并按需拉起子进程、触发一次初始全量快照；失败时回滚 [initialSynced] 并返回 null。 */
-    fun obtainSynced(initialSynced: AtomicBoolean, failureLabel: String): ZetaHubClient? {
+    /** 经 [obtain] 取得传输实例并按需启动、触发一次初始全量快照；失败时回滚 [initialSynced] 并返回 null。 */
+    fun obtainSynced(initialSynced: AtomicBoolean, failureLabel: String): HubTransport? {
         val client = obtain() ?: return null
         if (initialSynced.compareAndSet(false, true)) {
             runCatching {
@@ -78,7 +78,7 @@ internal class HubClientBinding(
         return client
     }
 
-    private fun detach(old: ZetaHubClient) {
+    private fun detach(old: HubTransport) {
         deltaListener?.let(old::removeDeltaListener)
         eventListener?.let(old::removeEventListener)
         observer?.let(old::removeObserver)

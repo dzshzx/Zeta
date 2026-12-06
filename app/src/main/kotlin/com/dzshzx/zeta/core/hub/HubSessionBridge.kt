@@ -13,26 +13,38 @@ import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.BackgroundChatWire
+import com.dzshzx.zeta.core.hub.wire.DeviceAddParamsWire
+import com.dzshzx.zeta.core.hub.wire.DeviceReplyWire
+import com.dzshzx.zeta.core.hub.wire.DeviceSetViaParamsWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerCloseParamsWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerConfirmParamsWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerGoParamsWire
+import com.dzshzx.zeta.core.hub.wire.DirPickerOpenParamsWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.LocalConfigHostsReplyWire
+import com.dzshzx.zeta.core.hub.wire.LocalEnsureHelperReplyWire
+import com.dzshzx.zeta.core.hub.wire.PinsImportParamsWire
+import com.dzshzx.zeta.core.hub.wire.PinsListReplyWire
+import com.dzshzx.zeta.core.hub.wire.SessionArchiveParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionBatchParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionRefWire
+import com.dzshzx.zeta.core.hub.wire.SessionRenameParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionWire
+import com.dzshzx.zeta.core.hub.wire.SideWire
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 
 /** 指向某台设备上一个会话的轻量引用（供 `hub/mobile` 的批量会话操作 RPC 使用）。 */
 data class SessionRef(val backend: String, val id: String)
@@ -103,7 +115,7 @@ internal data class HubSessionPatch(
 class HubSessionBridge(
     private val hub: ConversationHub,
     private val sessionList: SessionList,
-    private val clientProvider: () -> ZetaHubClient,
+    private val clientProvider: () -> HubTransport,
 ) : SessionHubBridge, DeviceHubBridge {
     private val main = MainHandler()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -115,7 +127,7 @@ class HubSessionBridge(
     private val pendingWrites = AtomicInteger(0)
 
     private val childObserver =
-        object : ZetaHubClient.ChildObserver {
+        object : HubTransport.LifecycleObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) {
                     runCatching { rpcExecutor.execute { ensureReadyClient() } }
@@ -126,7 +138,7 @@ class HubSessionBridge(
     private val binding = HubClientBinding(closed, clientProvider, childObserver, ::onDelta)
 
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) = binding.bind(client)
+    fun bindClient(client: HubTransport) = binding.bind(client)
 
     /** 显式激活桥接：绑定客户端并拉取首份全量状态快照投射到 [SessionList]。 */
     fun start(): Boolean {
@@ -193,18 +205,16 @@ class HubSessionBridge(
 
     override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
         if (closed.get()) return
-        val params = buildJsonObject {
-            put("backend", session.backend)
-            put("id", session.id)
-            put(
-                "target",
-                buildJsonObject {
-                    put("backend", target.backend)
-                    put("id", target.id)
-                },
+        val params =
+            HubWireJson.encodeObject(
+                SessionMoveParamsWire.serializer(),
+                SessionMoveParamsWire(
+                    backend = session.backend,
+                    id = session.id,
+                    target = SessionRefWire(target.backend, target.id),
+                    below = below,
+                ),
             )
-            put("below", below)
-        }
         pendingWrites.incrementAndGet()
         val submitted = runCatching {
             rpcExecutor.execute {
@@ -246,7 +256,13 @@ class HubSessionBridge(
     override fun listPins(): Set<String>? =
         runSync(null) { client ->
             runCatching {
-                client.call("pins.list").jsonObject.stringList("pins").toCollection(LinkedHashSet())
+                val reply =
+                    HubWireJson.decode(
+                        PinsListReplyWire.serializer(),
+                        client.call("pins.list").jsonObject,
+                        "pins.list",
+                    )
+                reply.pins.orEmpty().toCollection(LinkedHashSet())
             }
                 .onFailure { err ->
                     DiagLog.warn(DiagTopic.App, "zeta-hub 读取置顶列表失败：${err.message}")
@@ -255,9 +271,11 @@ class HubSessionBridge(
         }
 
     override fun importPins(pins: Collection<String>): Boolean {
-        val params = buildJsonObject {
-            putJsonArray("pins") { pins.forEach { add(JsonPrimitive(it)) } }
-        }
+        val params =
+            HubWireJson.encodeObject(
+                PinsImportParamsWire.serializer(),
+                PinsImportParamsWire(pins.toList()),
+            )
         return runSync(false, trackWrite = true) { client ->
             runCatching { client.call("pins.import", params) }
                 .onFailure { err ->
@@ -270,11 +288,10 @@ class HubSessionBridge(
     override fun rename(backend: String, id: String, title: String) =
         submitRpc(
             "rename",
-            buildJsonObject {
-                put("backend", backend)
-                put("id", id)
-                put("title", title)
-            },
+            HubWireJson.encodeObject(
+                SessionRenameParamsWire.serializer(),
+                SessionRenameParamsWire(backend, id, title),
+            ),
             notifyOnError = true,
         )
 
@@ -282,22 +299,36 @@ class HubSessionBridge(
         if (sessions.isEmpty()) return
         submitRpc(
             "archive",
-            buildJsonObject {
-                putSessionRefs(sessions)
-                put("archived", archived)
-            },
+            HubWireJson.encodeObject(
+                SessionArchiveParamsWire.serializer(),
+                SessionArchiveParamsWire(sessions.toWireRefs(), archived),
+            ),
             notifyOnError = true,
         )
     }
 
     override fun delete(sessions: List<SessionRef>) {
         if (sessions.isEmpty()) return
-        submitRpc("delete", buildJsonObject { putSessionRefs(sessions) }, notifyOnError = true)
+        submitRpc(
+            "delete",
+            HubWireJson.encodeObject(
+                SessionBatchParamsWire.serializer(),
+                SessionBatchParamsWire(sessions.toWireRefs()),
+            ),
+            notifyOnError = true,
+        )
     }
 
     override fun end(sessions: List<SessionRef>) {
         if (sessions.isEmpty()) return
-        submitRpc("end", buildJsonObject { putSessionRefs(sessions) }, notifyOnError = true)
+        submitRpc(
+            "end",
+            HubWireJson.encodeObject(
+                SessionBatchParamsWire.serializer(),
+                SessionBatchParamsWire(sessions.toWireRefs()),
+            ),
+            notifyOnError = true,
+        )
     }
 
     override fun search(query: String) {
@@ -328,18 +359,21 @@ class HubSessionBridge(
     ): Result<AddedHost> =
         callAddHost(
             "device.add",
-            buildJsonObject {
-                put("target", target)
-                put("via", via.key)
-                put("home", home)
-                if (!hostname.isNullOrEmpty()) put("hostname", hostname)
-                if (!hostKey.isNullOrEmpty()) put("host_key", hostKey)
-                if (!key.isNullOrEmpty()) put("key", key)
-                if (claude.isNotEmpty()) put("claude", claude)
-                if (agy.isNotEmpty()) put("agy", agy)
-                if (codex.isNotEmpty()) put("codex", codex)
-                if (system.isNotEmpty()) put("system", system)
-            },
+            HubWireJson.encodeObject(
+                DeviceAddParamsWire.serializer(),
+                DeviceAddParamsWire(
+                    target = target,
+                    via = via.key,
+                    home = home,
+                    hostname = hostname?.ifEmpty { null },
+                    hostKey = hostKey?.ifEmpty { null },
+                    key = key?.ifEmpty { null },
+                    claude = claude,
+                    agy = agy,
+                    codex = codex,
+                    system = system,
+                ),
+            ),
         )
 
     override fun removeDevice(id: String) =
@@ -411,13 +445,16 @@ class HubSessionBridge(
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
         client.call(
             "device.setvia",
-            buildJsonObject {
-                put("id", id)
-                put("via", via.key)
-                put("target", target)
-                if (!hostKey.isNullOrEmpty()) put("host_key", hostKey)
-                if (!key.isNullOrEmpty()) put("key", key)
-            },
+            HubWireJson.encodeObject(
+                DeviceSetViaParamsWire.serializer(),
+                DeviceSetViaParamsWire(
+                    id = id,
+                    via = via.key,
+                    target = target,
+                    hostKey = hostKey?.ifEmpty { null },
+                    key = key?.ifEmpty { null },
+                ),
+            ),
         )
     }
         .map {}
@@ -479,11 +516,10 @@ class HubSessionBridge(
             client
                 .call(
                     "dirpicker.open",
-                    buildJsonObject {
-                        put("id", id)
-                        put("mode", mode.key)
-                        if (current.isNotEmpty()) put("current", current)
-                    },
+                    HubWireJson.encodeObject(
+                        DirPickerOpenParamsWire.serializer(),
+                        DirPickerOpenParamsWire(id = id, mode = mode.key, current = current),
+                    ),
                 )
                 .jsonObject
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
@@ -501,13 +537,16 @@ class HubSessionBridge(
             client
                 .call(
                     "dirpicker.go",
-                    buildJsonObject {
-                        put("picker_id", pickerId)
-                        if (action.isNotEmpty()) put("action", action)
-                        if (path.isNotEmpty()) put("path", path)
-                        if (name.isNotEmpty()) put("name", name)
-                        if (input != null) put("input", input)
-                    },
+                    HubWireJson.encodeObject(
+                        DirPickerGoParamsWire.serializer(),
+                        DirPickerGoParamsWire(
+                            pickerId = pickerId,
+                            action = action,
+                            path = path,
+                            name = name,
+                            input = input,
+                        ),
+                    ),
                 )
                 .jsonObject
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
@@ -522,17 +561,23 @@ class HubSessionBridge(
             client
                 .call(
                     "dirpicker.confirm",
-                    buildJsonObject {
-                        put("picker_id", pickerId)
-                        if (input != null) put("input", input)
-                    },
+                    HubWireJson.encodeObject(
+                        DirPickerConfirmParamsWire.serializer(),
+                        DirPickerConfirmParamsWire(pickerId = pickerId, input = input),
+                    ),
                 )
                 .jsonObject
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
     }
 
     override fun closeDirPicker(pickerId: String) =
-        submitRpc("dirpicker.close", buildJsonObject { put("picker_id", pickerId) })
+        submitRpc(
+            "dirpicker.close",
+            HubWireJson.encodeObject(
+                DirPickerCloseParamsWire.serializer(),
+                DirPickerCloseParamsWire(pickerId),
+            ),
+        )
 
     override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
@@ -551,13 +596,24 @@ class HubSessionBridge(
 
     override fun configHosts(): Result<List<String>> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
-        client.call("local.config_hosts").jsonObject.stringList("hosts")
+        val reply =
+            HubWireJson.decode(
+                LocalConfigHostsReplyWire.serializer(),
+                client.call("local.config_hosts").jsonObject,
+                "local.config_hosts",
+            )
+        reply.hosts.orEmpty()
     }
 
     override fun ensureLocalHelper(): Result<String> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
-        client.call("local.ensure_helper").jsonObject.str("path")
-            ?: throw HubException("missing path in local.ensure_helper reply")
+        val reply =
+            HubWireJson.decode(
+                LocalEnsureHelperReplyWire.serializer(),
+                client.call("local.ensure_helper").jsonObject,
+                "local.ensure_helper",
+            )
+        reply.path ?: throw HubException("missing path in local.ensure_helper reply")
     }
 
     override fun ensureSynced(): Boolean = start()
@@ -570,9 +626,14 @@ class HubSessionBridge(
 
     private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
-        val reply = client.call(method, params).jsonObject
-        val devObj = reply["device"] as? JsonObject ?: throw HubException("missing device in reply")
-        HubDevicesDecoder.decodeAddedHost(devObj)
+        val reply =
+            HubWireJson.decode(
+                DeviceReplyWire.serializer(),
+                client.call(method, params).jsonObject,
+                method,
+            )
+        val device = reply.device ?: throw HubException("missing device in reply")
+        HubDevicesDecoder.decodeAddedHost(device)
             ?: throw HubException("invalid device in $method reply")
     }
 
@@ -621,7 +682,7 @@ class HubSessionBridge(
     private fun <T> runSync(
         fallback: T,
         trackWrite: Boolean = false,
-        block: (ZetaHubClient) -> T,
+        block: (HubTransport) -> T,
     ): T {
         if (closed.get()) return fallback
         if (trackWrite) pendingWrites.incrementAndGet()
@@ -664,7 +725,7 @@ class HubSessionBridge(
     }
 
     private fun handleRpcFailure(
-        client: ZetaHubClient,
+        client: HubTransport,
         method: String,
         err: Throwable,
         notifyOnError: Boolean,
@@ -679,57 +740,29 @@ class HubSessionBridge(
         }
     }
 
-    private fun ensureReadyClient(): ZetaHubClient? =
-        binding.obtainSynced(initialSynced, "sessions")
+    private fun ensureReadyClient(): HubTransport? = binding.obtainSynced(initialSynced, "sessions")
 
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putSessionRefs(
-        sessions: List<SessionRef>,
-    ) {
-        putJsonArray("sessions") {
-            sessions.forEach { ref ->
-                addJsonObject {
-                    put("backend", ref.backend)
-                    put("id", ref.id)
-                }
-            }
-        }
+    private fun List<SessionRef>.toWireRefs(): List<SessionRefWire> = map {
+        SessionRefWire(it.backend, it.id)
     }
 }
 
-/** 将 `hub/mobile` 的 `State` / `StateDelta` JSON 解码为 [HubSessionPatch]。 */
+/** 将 `hub/mobile` 的 `State` / `StateDelta` 经 `core/hub/wire` 解码为 [HubSessionPatch]。 */
 internal object HubSessionDecoder {
     fun decodeSnapshot(state: JsonObject): HubSessionPatch {
-        val decoded = decodeSessionArray(state.optArray("sessions"))
-        val sideObj = state["side"] as? JsonObject
-        val side = decodeSide(sideObj)
-        val problem = state.str("problem")?.takeIf { it.isNotEmpty() }
-        return HubSessionPatch(
-            full = true,
-            devices = HubDevicesDecoder.decodeSnapshot(state),
-            sessions = decoded.sessions,
-            pinnedKeys = decoded.pinnedKeys,
-            snippets = decoded.snippets,
-            sessionActivities = decoded.activities,
-            problemUpdated = true,
-            problem = problem,
-            sideUpdated = true,
-            sort = side.sort,
-            searching = side.searching,
-            searchProgress = side.searchProgress,
-            backgroundActivities = side.backgroundActivities,
-            failedMessage = side.failed,
-        )
+        val wire = HubWireJson.decode(StateWire.serializer(), state, "state")
+        return fromStateWire(wire)
     }
 
     fun decodeDelta(delta: HubDelta): HubSessionPatch {
-        if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
-        val raw = delta.raw
-        val hasSessions = "sessions" in raw && raw["sessions"] !is JsonNull
-        val decoded = if (hasSessions) decodeSessionArray(raw.optArray("sessions")) else null
-        val hasProblem = "problem" in raw && raw["problem"] !is JsonNull
-        val problem = if (hasProblem) raw.str("problem")?.takeIf { it.isNotEmpty() } else null
-        val hasSide = "side" in raw && raw["side"] is JsonObject
-        val side = if (hasSide) decodeSide(raw["side"] as? JsonObject) else null
+        val wire =
+            delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
+        if (wire.full && wire.state != null) return fromStateWire(wire.state)
+        val rawSessions = wire.sessions.valueOrNull()
+        val decoded = rawSessions?.let(::decodeSessionList)
+        val rawProblem = wire.problem.valueOrNull()
+        val rawSide = wire.side.valueOrNull()
+        val side = rawSide?.let(::decodeSide)
         return HubSessionPatch(
             full = false,
             devices = HubDevicesDecoder.decodeDelta(delta),
@@ -737,14 +770,35 @@ internal object HubSessionDecoder {
             pinnedKeys = decoded?.pinnedKeys,
             snippets = decoded?.snippets,
             sessionActivities = decoded?.activities,
-            problemUpdated = hasProblem,
-            problem = problem,
-            sideUpdated = hasSide,
+            problemUpdated = rawProblem != null,
+            problem = rawProblem?.ifEmpty { null },
+            sideUpdated = rawSide != null,
             sort = side?.sort,
             searching = side?.searching,
             searchProgress = side?.searchProgress,
             backgroundActivities = side?.backgroundActivities,
             failedMessage = side?.failed,
+        )
+    }
+
+    private fun fromStateWire(state: StateWire): HubSessionPatch {
+        val decoded = decodeSessionList(state.sessions)
+        val side = decodeSide(state.side)
+        return HubSessionPatch(
+            full = true,
+            devices = HubDevicesDecoder.fromStateWire(state),
+            sessions = decoded.sessions,
+            pinnedKeys = decoded.pinnedKeys,
+            snippets = decoded.snippets,
+            sessionActivities = decoded.activities,
+            problemUpdated = true,
+            problem = state.problem.ifEmpty { null },
+            sideUpdated = true,
+            sort = side.sort,
+            searching = side.searching,
+            searchProgress = side.searchProgress,
+            backgroundActivities = side.backgroundActivities,
+            failedMessage = side.failed,
         )
     }
 
@@ -763,75 +817,73 @@ internal object HubSessionDecoder {
         val failed: String?,
     )
 
-    private fun decodeSessionArray(array: JsonArray?): DecodedSessions {
-        val sessions = ArrayList<SessionSummary>(array?.size ?: 0)
+    private fun decodeSessionList(list: List<SessionWire>?): DecodedSessions {
+        val sessions = ArrayList<SessionSummary>(list?.size ?: 0)
         val pinnedKeys = LinkedHashSet<String>()
         val snippets = LinkedHashMap<String, String>()
         val activities = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
-        for (element in array.orEmpty()) {
-            val obj = element as? JsonObject ?: continue
-            val summary = decodeSession(obj) ?: continue
+        for (item in list.orEmpty()) {
+            val summary = toSessionSummary(item) ?: continue
             sessions += summary
             if (summary.pinned) pinnedKeys += summary.pinKey
-            obj.str("snippet")?.takeIf { it.isNotEmpty() }?.let { snippets[summary.id] = it }
-            recordSessionActivity(obj, summary, activities)
+            item.snippet.takeIf { it.isNotEmpty() }?.let { snippets[summary.id] = it }
+            recordSessionActivity(item, summary, activities)
         }
         return DecodedSessions(sessions, pinnedKeys, snippets, activities)
     }
 
-    private fun decodeSession(obj: JsonObject): SessionSummary? {
-        val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: return null
-        val backend = obj.str("backend")?.takeIf { it.isNotEmpty() } ?: return null
-        val cwd = obj.str("cwd")?.takeIf { it.isNotEmpty() } ?: obj.str("place").orEmpty()
+    private fun toSessionSummary(item: SessionWire): SessionSummary? {
+        val id = item.id.takeIf { it.isNotEmpty() } ?: return null
+        val backend = item.backend.takeIf { it.isNotEmpty() } ?: return null
+        val cwd = item.cwd.ifEmpty { item.place }
         return SessionSummary(
             id = id,
-            file = obj.str("file").orEmpty(),
+            file = item.file,
             cwd = cwd,
-            title = obj.str("title").orEmpty(),
-            preview = obj.str("preview").orEmpty(),
-            previewCode = obj.str("preview_code").orEmpty(),
-            updated = obj.long("updated") ?: 0L,
-            external = obj.flag("external"),
-            archived = obj.flag("archived"),
+            title = item.title,
+            preview = item.preview,
+            previewCode = item.previewCode,
+            updated = item.updated,
+            external = item.external,
+            archived = item.archived,
             backend = backend,
-            live = !obj.flag("ended"),
-            harness = Harnesses.normalize(obj.str("harness")),
-            pinned = obj.flag("pinned"),
-            today = obj.flag("today"),
-            sessionLink = obj.str("session_link").orEmpty(),
+            live = !item.ended,
+            harness = Harnesses.normalize(item.harness),
+            pinned = item.pinned,
+            today = item.today,
+            sessionLink = item.sessionLink,
         )
     }
 
     private fun recordSessionActivity(
-        obj: JsonObject,
+        item: SessionWire,
         summary: SessionSummary,
         activities: MutableMap<String, MutableMap<String, SessionActivity>>,
     ) {
-        val act = decodeActivity(obj.str("activity").orEmpty()) ?: return
-        val tasks = obj.int("tasks") ?: 0
+        val act = decodeActivity(item.activity) ?: return
         activities.getOrPut(summary.backend) { LinkedHashMap() }[summary.id] =
-            SessionActivity(activity = act, tasks = tasks)
+            SessionActivity(activity = act, tasks = item.tasks)
     }
 
-    private fun decodeSide(obj: JsonObject?): DecodedSide {
-        val sort = SessionSort.of(obj?.str("sort"))
-        val searching = obj?.flag("searching") == true
-        val progress = decodeSearchProgress(obj?.str("search"))
-        val background = decodeBackground(obj?.get("background") as? JsonArray)
-        val failed = obj?.str("failed")?.takeIf { it.isNotEmpty() }
-        return DecodedSide(sort, searching, progress, background, failed)
-    }
+    private fun decodeSide(side: SideWire?): DecodedSide =
+        DecodedSide(
+            sort = SessionSort.of(side?.sort),
+            searching = side?.searching == true,
+            searchProgress = decodeSearchProgress(side?.search),
+            backgroundActivities = decodeBackground(side?.background),
+            failed = side?.failed?.ifEmpty { null },
+        )
 
-    private fun decodeBackground(array: JsonArray?): Map<String, Map<String, SessionActivity>> {
+    private fun decodeBackground(
+        list: List<BackgroundChatWire>?,
+    ): Map<String, Map<String, SessionActivity>> {
         val out = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
-        for (element in array.orEmpty()) {
-            val obj = element as? JsonObject ?: continue
-            val backend = obj.str("backend")?.takeIf { it.isNotEmpty() } ?: continue
-            val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: continue
-            val act = decodeActivity(obj.str("activity").orEmpty()) ?: continue
-            val tasks = obj.int("tasks") ?: 0
+        for (item in list.orEmpty()) {
+            val backend = item.backend.takeIf { it.isNotEmpty() } ?: continue
+            val id = item.id.takeIf { it.isNotEmpty() } ?: continue
+            val act = decodeActivity(item.activity) ?: continue
             out.getOrPut(backend) { LinkedHashMap() }[id] =
-                SessionActivity(activity = act, tasks = tasks)
+                SessionActivity(activity = act, tasks = item.tasks)
         }
         return out
     }

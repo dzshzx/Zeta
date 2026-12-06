@@ -16,6 +16,10 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
+import com.dzshzx.zeta.core.hub.wire.AccountRowWire
+import com.dzshzx.zeta.core.hub.wire.AccountsWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.RelayRowWire
 import com.dzshzx.zeta.core.relayModel
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -132,7 +136,7 @@ private data class AccountTarget(val backend: String, val harness: String)
  */
 class HubAccountsBridge(
     private val hub: ConversationHub,
-    private val clientProvider: () -> ZetaHubClient,
+    private val clientProvider: () -> HubTransport,
 ) : AccountsHubBridge {
     private val main = MainHandler()
     private val deltaLock = ReentrantLock()
@@ -169,13 +173,15 @@ class HubAccountsBridge(
     /** 只对全量对齐、设备列表变化或中枢显式标记 `accounts_changed` 的增量触发账号页同步，跳过聊天/会话等无关增量。 */
     private fun mayAffectAccounts(delta: HubDelta): Boolean {
         if (delta.full) return true
+        val wire = delta.wire
+        if (wire != null) return wire.devices.isPresent || wire.accountsChanged
         return "devices" in delta.raw || delta.raw.flag("accounts_changed")
     }
 
     private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
 
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) = binding.bind(client)
+    fun bindClient(client: HubTransport) = binding.bind(client)
 
     /** 等待已排队的账号与中转 RPC 执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -464,7 +470,7 @@ class HubAccountsBridge(
             )
     }
 
-    private fun awaitRelaySaveDone(client: ZetaHubClient, target: AccountTarget): String? {
+    private fun awaitRelaySaveDone(client: HubTransport, target: AccountTarget): String? {
         val deadline = System.currentTimeMillis() + RELAY_OP_TIMEOUT_MS
         while (!closed.get()) {
             val epoch = deltaEpoch.get()
@@ -506,7 +512,7 @@ class HubAccountsBridge(
     }
 
     private fun awaitRelayRemoveDone(
-        client: ZetaHubClient,
+        client: HubTransport,
         target: AccountTarget,
         name: String,
     ): String? {
@@ -549,7 +555,7 @@ class HubAccountsBridge(
     }
 
     private fun awaitRelayModelsDone(
-        client: ZetaHubClient,
+        client: HubTransport,
         target: AccountTarget,
     ): List<RelayModel> {
         val deadline = System.currentTimeMillis() + RELAY_OP_TIMEOUT_MS
@@ -574,7 +580,7 @@ class HubAccountsBridge(
      * 等 accounts.open 发出的重读答回来（accounts 的 reading 变假），返回那时的账号页：账号已是重读到的（读失败时是原来的）。 读不到账号页时是 null；等了
      * [READ_TIMEOUT_MS] 还没读完时返回最后读到的。
      */
-    private fun awaitAccountsRead(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? {
+    private fun awaitAccountsRead(client: HubTransport, target: AccountTarget): HubAccountsPatch? {
         val deadline = System.currentTimeMillis() + READ_TIMEOUT_MS
         var last: HubAccountsPatch? = null
         while (!closed.get()) {
@@ -634,7 +640,7 @@ class HubAccountsBridge(
 
     private fun activeTargets(): List<AccountTarget> = watched.filter { it !in paused }
 
-    private fun fetchPatch(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? =
+    private fun fetchPatch(client: HubTransport, target: AccountTarget): HubAccountsPatch? =
         readAccounts(client, target)?.let(::decodeAccounts)
 
     /** 解账号页；格式不对时记一条诊断日志、这一份不用（不当成没有账号把界面清空），返回 null。 */
@@ -648,7 +654,7 @@ class HubAccountsBridge(
      * 读一次 [target] 的账号页；读不到时是 null。调用出错（设备断开等，中枢说了原因）照常跳过，应答格式不对（不是对象）记一条诊断日志：
      * 那是两边对不上，不当成没有账号页悄悄过去。
      */
-    private fun readAccounts(client: ZetaHubClient, target: AccountTarget): JsonObject? =
+    private fun readAccounts(client: HubTransport, target: AccountTarget): JsonObject? =
         runCatching {
             client.call("accounts", targetParams(target)).jsonObject
         }
@@ -700,67 +706,65 @@ class HubAccountsBridge(
     }
 }
 
-/** 将 `hub/mobile` 的 `accounts` JSON 解码为 [HubAccountsPatch]。 */
+/** 将 `hub/mobile` 的 `accounts` JSON 经 `core/hub/wire` 解码为 [HubAccountsPatch]。 */
 internal object HubAccountsDecoder {
     fun decode(obj: JsonObject): HubAccountsPatch {
-        val loaded = obj.flag("loaded")
-        val state = if (loaded) decodeState(obj) else null
-        val loginObj = obj.optObject("login")
-        val relay = obj.str("relay")?.ifBlank { null }
+        val wire = HubWireJson.decode(AccountsWire.serializer(), obj, "accounts")
+        val state = if (wire.loaded) toState(wire) else null
+        val relay = wire.relay.ifBlank { null }
         return HubAccountsPatch(
-            loaded = loaded,
+            loaded = wire.loaded,
             state = state,
-            working = obj.str("working")?.ifBlank { null },
-            problem = obj.str("problem")?.ifBlank { null },
-            loginUrl = loginObj?.str("url")?.ifBlank { null },
-            loginNotice = loginObj?.str("notice")?.ifBlank { null },
+            working = wire.working.ifBlank { null },
+            problem = wire.problem.ifBlank { null },
+            loginUrl = wire.login?.url?.ifBlank { null },
+            loginNotice = wire.login?.notice?.ifBlank { null },
             relay = relay,
-            quota = if (relay == null) Quota.fromHub(obj.optObject("quota")) else null,
-            reading = obj.flag("reading"),
+            quota = if (relay == null) Quota.fromHub(wire.quota) else null,
+            reading = wire.reading,
         )
     }
 
-    private fun decodeState(obj: JsonObject): AccountsState {
-        val rows = obj.objectList("accounts")
-        val accounts = rows.map(::decodeAccount)
+    private fun toState(wire: AccountsWire): AccountsState {
+        val rows = wire.accounts.orEmpty()
+        val accounts = rows.map(::toAccount)
         val currentRow =
-            rows.firstOrNull { it.flag("current") }?.let(::decodeAccount)
-                ?: obj.optObject("current_account")?.let(::decodeAccount)
-        val relays = obj.objectList("relays").mapNotNull(::decodeRelay)
+            rows.firstOrNull { it.current }?.let(::toAccount)
+                ?: wire.currentAccount?.let(::toAccount)
+        val relays = wire.relays.orEmpty().mapNotNull(::toRelay)
         return AccountsState(
             current = currentRow,
             all = accounts,
-            blocker = obj.str("blocker")?.ifBlank { null },
+            blocker = wire.blocker.ifBlank { null },
             relays = relays,
         )
     }
 
-    private fun decodeAccount(obj: JsonObject): ClaudeAccount {
-        val email = obj.str("email").orEmpty()
+    private fun toAccount(row: AccountRowWire): ClaudeAccount {
         val displayName =
-            obj.str("display_name")?.ifEmpty { null }
-                ?: obj.str("title").orEmpty().takeUnless { it == email || it == obj.str("name") }
+            row.displayName.ifEmpty { null }
+                ?: row.title.takeUnless { it == row.email || it == row.name }
                 ?: ""
         return ClaudeAccount(
-            id = obj.str("name").orEmpty(),
-            email = email,
-            organization = obj.str("organization").orEmpty(),
+            id = row.name,
+            email = row.email,
+            organization = row.organization,
             displayName = displayName,
-            subscription = obj.str("subscription").orEmpty(),
-            planName = obj.str("plan").orEmpty(),
-            expired = obj.flag("expired"),
+            subscription = row.subscription,
+            planName = row.plan,
+            expired = row.expired,
         )
     }
 
-    private fun decodeRelay(obj: JsonObject): ClaudeRelay? {
-        val name = obj.str("name")?.ifBlank { null } ?: return null
+    private fun toRelay(row: RelayRowWire): ClaudeRelay? {
+        val name = row.name.ifBlank { null } ?: return null
         return ClaudeRelay(
             name = name,
-            baseUrl = obj.str("baseUrl").orEmpty(),
-            model = obj.str("model").orEmpty(),
-            hasKey = obj.flag("hasKey"),
-            keyEditable = obj.flag("keyEditable"),
-            current = obj.flag("current"),
+            baseUrl = row.baseUrl,
+            model = row.model,
+            hasKey = row.hasKey,
+            keyEditable = row.keyEditable,
+            current = row.current,
         )
     }
 }

@@ -1,0 +1,254 @@
+package com.dzshzx.zeta.core.hub.wire
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * 活跃对话投影（对应 `hub/mobile.Chat`）。
+ *
+ * 9 个可省略大字段使用 [OptionalField]，严格区分键缺失（保留旧值）与显式 `[]`/`null`（替换或清空）； 尚待 `#10` 调整线格式的局部载荷（`occupant`、
+ * `swarm`、条目内容）保持 `JsonObject` 透传，避免与并行任务冲突。
+ */
+@Serializable
+internal data class ChatWire(
+    @SerialName("conv_id") val convId: String = "",
+    val backend: String = "",
+    val session: String = "",
+    val harness: String = "",
+    val title: String = "",
+    val cwd: String = "",
+    val opening: Boolean = false,
+    val problem: String = "",
+    @SerialName("link_problem") val linkProblem: String = "",
+    val connected: Boolean = false,
+    val busy: Boolean = false,
+    val blocked: Boolean = false,
+    val status: String = "",
+    val model: String = "",
+    val earlier: Int = 0,
+    val process: Boolean = false,
+    @SerialName("can_rewind") val canRewind: Boolean = false,
+    val rewinding: Boolean = false,
+    @SerialName("earlier_loading") val earlierLoading: Boolean = false,
+    val occupant: JsonObject? = null,
+    val handing: Boolean = false,
+    @SerialName("handoff_problem") val handoffProblem: String = "",
+    @SerialName("session_link") val sessionLink: String = "",
+    val key: String = "",
+    @SerialName("loading_history") val loadingHistory: Boolean = false,
+    @SerialName("chosen_model") val chosenModel: String = "",
+    @SerialName("model_from_session") val modelFromSession: Boolean = false,
+    @SerialName("conv_mode") val convMode: ConvModeWire? = null,
+    @SerialName("last_activity") val lastActivity: Long = 0L,
+    val recalled: ConvMessageWire? = null,
+    val items: List<ItemsChangeWire>? = null,
+    // 9 个可省略大字段（OptionalField 三态语义）
+    val commands: OptionalField<List<SlashCommandWire>?> = OptionalField.Absent,
+    val composer: OptionalField<ComposerWire?> = OptionalField.Absent,
+    @SerialName("raw_usage") val rawUsage: OptionalField<JsonObject?> = OptionalField.Absent,
+    val tasks: OptionalField<List<JsonObject>?> = OptionalField.Absent,
+    val todos: OptionalField<List<TodoWire>?> = OptionalField.Absent,
+    val artifacts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
+    val swarm: OptionalField<JsonObject?> = OptionalField.Absent,
+    val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
+    @SerialName("raw_queued")
+    val rawQueued: OptionalField<List<ConvMessageWire>?> = OptionalField.Absent,
+)
+
+@Serializable internal data class ConvModeWire(val user: String = "", val process: String = "")
+
+@Serializable
+internal data class SlashCommandWire(
+    val name: String? = null,
+    val description: String = "",
+    val argumentHint: String = "",
+)
+
+@Serializable
+internal data class TodoWire(
+    val key: String = "",
+    val content: String = "",
+    @SerialName("active_form") val activeForm: String = "",
+    val status: String = "",
+)
+
+@Serializable
+internal data class ConvImageWire(
+    @SerialName("media_type") val mediaType: String = "",
+    val data: String = "",
+    val original: String = "",
+)
+
+@Serializable
+internal data class ConvMessageWire(
+    val uuid: String = "",
+    val text: String = "",
+    val images: List<ConvImageWire>? = null,
+    val files: List<String>? = null,
+)
+
+@Serializable internal data class AllowAllWire(val on: Boolean = false, val locked: Boolean = false)
+
+@Serializable internal data class ComposerChoiceWire(val value: String = "", val name: String = "")
+
+@Serializable
+internal data class ComposerModelMenuWire(
+    val available: Boolean = false,
+    @SerialName("can_open") val canOpen: Boolean = false,
+    val harness: Boolean = false,
+    val chosen: String = "",
+    @SerialName("chosen_name") val chosenName: String = "",
+    @SerialName("in_use") val inUse: String = "",
+    @SerialName("in_use_default") val inUseDefault: Boolean = false,
+    val orchestrators: List<ComposerChoiceWire>? = null,
+    val latest: List<ComposerChoiceWire>? = null,
+    val older: List<ComposerChoiceWire>? = null,
+)
+
+@Serializable internal data class ComposerUsageSummaryWire(val model: String = "")
+
+@Serializable
+internal data class ComposerQueuedPreviewWire(val uuid: String = "", val preview: String = "")
+
+@Serializable
+internal data class ComposerWire(
+    val model: ComposerModelMenuWire? = null,
+    val effort: String = "",
+    @SerialName("effort_levels") val effortLevels: List<String>? = null,
+    val mode: String = "",
+    @SerialName("mode_label") val modeLabel: String = "",
+    val modes: List<ComposerChoiceWire>? = null,
+    @SerialName("allow_all") val allowAll: AllowAllWire? = null,
+    val usage: ComposerUsageSummaryWire? = null,
+    val agent: String = "",
+    @SerialName("extra_dirs") val extraDirs: List<String>? = null,
+    val sandbox: Boolean = false,
+    val steering: Boolean = false,
+    val queued: List<ComposerQueuedPreviewWire>? = null,
+)
+
+@Serializable
+internal data class ItemAppendWire(
+    val id: String? = null,
+    @SerialName("step_id") val stepId: String = "",
+    val text: String? = null,
+)
+
+@Serializable
+internal data class ItemsChangeWire(
+    val full: Boolean = false,
+    val at: Int = 0,
+    val remove: Int = 0,
+    val items: List<JsonObject>? = null,
+    val append: ItemAppendWire? = null,
+)
+
+/** `bg.open_and_send` 的应答载荷。 */
+@Serializable
+internal data class BackgroundInfoWire(
+    @SerialName("conv_id") val convId: String = "",
+    val backend: String = "",
+    @SerialName("session_id") val sessionId: String = "",
+    val key: String = "",
+    val title: String = "",
+    val cwd: String = "",
+    val harness: String = "",
+    val busy: Boolean = false,
+    val prompts: List<JsonObject>? = null,
+)
+
+// ---- 对话 RPC 参数 DTO ----
+
+@Serializable internal data class ConvRefParamsWire(@SerialName("conv_id") val convId: String)
+
+@Serializable
+internal data class McpReplyParamsWire(
+    @SerialName("conv_id") val convId: String,
+    @SerialName("request_id") val requestId: String,
+    val response: JsonElement,
+)
+
+@Serializable
+internal data class ConvOpenParamsWire(
+    val backend: String,
+    val id: String,
+    val file: String? = null,
+    val cwd: String = "",
+    val title: String = "",
+    val harness: String = "",
+)
+
+@Serializable
+internal data class ConvNewParamsWire(
+    val backend: String,
+    val cwd: String = "",
+    val harness: String = "",
+    val key: String = "",
+)
+
+@Serializable
+internal data class UnattendedWire(
+    @SerialName("run_id") val runId: String = "",
+    val name: String = "",
+    val source: String = "",
+    @SerialName("only_on_change") val onlyOnChange: Boolean = false,
+)
+
+@Serializable
+internal data class ConvSendParamsWire(
+    val text: String,
+    val images: List<ConvImageWire> = emptyList(),
+    val files: List<String> = emptyList(),
+    val mode: String? = null,
+    @SerialName("allow_all") val allowAll: Boolean = false,
+    val rules: JsonObject? = null,
+    val unattended: UnattendedWire? = null,
+)
+
+@Serializable
+internal data class BgOpenAndSendParamsWire(
+    val backend: String,
+    val cwd: String = "",
+    @SerialName("session_id") val sessionId: String = "",
+    val key: String = "",
+    val file: String = "",
+    val title: String = "",
+    val harness: String = "",
+    val model: String = "",
+    val effort: String = "",
+    val hint: String = "",
+    val text: String = "",
+    val images: List<ConvImageWire> = emptyList(),
+    val mode: String = "",
+    @SerialName("allow_all") val allowAll: Boolean = false,
+    val rules: JsonObject? = null,
+    val unattended: UnattendedWire? = null,
+)
+
+@Serializable
+internal data class AnswerPromptParamsWire(
+    @SerialName("request_id") val requestId: String,
+    val reply: JsonObject,
+)
+
+@Serializable
+internal data class ElicitPromptParamsWire(
+    @SerialName("request_id") val requestId: String,
+    val action: String,
+    val values: Map<String, List<String>>? = null,
+)
+
+@Serializable internal data class RewriteImageWire(val data: String, val original: String = "")
+
+@Serializable
+internal data class RewriteParamsWire(
+    val target: String,
+    val text: String,
+    val images: List<RewriteImageWire> = emptyList(),
+    val files: List<String> = emptyList(),
+)
+
+/** `composer.model` / `composer.effort` / `composer.mode` 参数（显式写出 `null` 表示恢复默认）。 */
+@Serializable internal data class ChoiceParamsWire(val value: String?)

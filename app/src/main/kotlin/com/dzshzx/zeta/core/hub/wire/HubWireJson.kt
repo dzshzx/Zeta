@@ -1,0 +1,64 @@
+package com.dzshzx.zeta.core.hub.wire
+
+import com.dzshzx.zeta.core.hub.HubFormatException
+import java.util.Base64
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * `core/hub/wire/` 共用的 `kotlinx.serialization` 编解码入口：
+ * - `ignoreUnknownKeys = true` 保证中枢新增字段向前兼容；
+ * - `encodeDefaults = false` 使带默认值的字段（含 [OptionalField.Absent]）在编码时自动省略，而显式传入的
+ *   [OptionalField.Present]（含 `null` / `[]`）照常写出；
+ * - 解码遇到字段类型不匹配时统一抛出 [HubFormatException]，供上层记诊断日志并触发整份重同步。
+ */
+internal object HubWireJson {
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+    fun parseObject(line: String): JsonObject = json.parseToJsonElement(line).jsonObject
+
+    fun <T> decode(serializer: KSerializer<T>, element: JsonElement, field: String): T =
+        try {
+            json.decodeFromJsonElement(serializer, element)
+        } catch (err: SerializationException) {
+            throw HubFormatException(
+                field,
+                "valid $field (${err.message ?: err.javaClass.simpleName})",
+            )
+        } catch (err: IllegalArgumentException) {
+            throw HubFormatException(
+                field,
+                "valid $field (${err.message ?: err.javaClass.simpleName})",
+            )
+        }
+
+    fun <T> decodeString(serializer: KSerializer<T>, text: String, field: String): T =
+        try {
+            json.decodeFromString(serializer, text)
+        } catch (err: SerializationException) {
+            throw HubFormatException(
+                field,
+                "valid $field (${err.message ?: err.javaClass.simpleName})",
+            )
+        } catch (err: IllegalArgumentException) {
+            throw HubFormatException(
+                field,
+                "valid $field (${err.message ?: err.javaClass.simpleName})",
+            )
+        }
+
+    fun <T> encodeObject(serializer: KSerializer<T>, value: T): JsonObject =
+        json.encodeToJsonElement(serializer, value).jsonObject
+
+    fun encodeBase64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+
+    fun decodeBase64(text: String?): ByteArray =
+        if (text.isNullOrEmpty()) ByteArray(0) else Base64.getDecoder().decode(text)
+}

@@ -15,17 +15,33 @@ import com.dzshzx.zeta.core.Uploads
 import com.dzshzx.zeta.core.cleanName
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.ComposerCheckPathsParamsWire
+import com.dzshzx.zeta.core.hub.wire.ComposerCheckPathsReplyWire
+import com.dzshzx.zeta.core.hub.wire.ComposerRemoveUploadParamsWire
+import com.dzshzx.zeta.core.hub.wire.ComposerUploadParamsWire
+import com.dzshzx.zeta.core.hub.wire.ComposerUploadReplyWire
+import com.dzshzx.zeta.core.hub.wire.DraftFileWire
+import com.dzshzx.zeta.core.hub.wire.DraftForgetParamsWire
+import com.dzshzx.zeta.core.hub.wire.DraftImageReplyWire
+import com.dzshzx.zeta.core.hub.wire.DraftImageWire
+import com.dzshzx.zeta.core.hub.wire.DraftRecordWire
+import com.dzshzx.zeta.core.hub.wire.DraftRekeyParamsWire
+import com.dzshzx.zeta.core.hub.wire.DraftSaveImageWire
+import com.dzshzx.zeta.core.hub.wire.DraftSaveParamsWire
+import com.dzshzx.zeta.core.hub.wire.DraftsReplyWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PromptAddParamsWire
+import com.dzshzx.zeta.core.hub.wire.PromptMoveParamsWire
+import com.dzshzx.zeta.core.hub.wire.PromptUpdateParamsWire
+import com.dzshzx.zeta.core.hub.wire.PromptsReplaceParamsWire
+import com.dzshzx.zeta.core.hub.wire.PromptsReplyWire
+import com.dzshzx.zeta.core.hub.wire.SavedPromptWire
+import com.dzshzx.zeta.core.hub.wire.SessionWire
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -35,12 +51,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 
 /** 输入栏、草稿、常用指令与附件/路径校验的 Go 共用中枢（`zeta-hub`）桥接抽象，便于生产接真进程、单测替换。 */
 interface ComposerHubBridge {
@@ -97,7 +110,7 @@ interface ComposerHubBridge {
 class HubComposerBridge(
     private val drafts: ComposerDrafts,
     private val tempUploadDir: File,
-    private val clientProvider: () -> ZetaHubClient,
+    private val clientProvider: () -> HubTransport,
 ) : ComposerHubBridge {
     private val main = MainHandler()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -120,7 +133,7 @@ class HubComposerBridge(
         get() = promptsState
 
     private val childObserver =
-        object : ZetaHubClient.ChildObserver {
+        object : HubTransport.LifecycleObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) syncDrafts()
             }
@@ -129,7 +142,7 @@ class HubComposerBridge(
     private val binding = HubClientBinding(closed, clientProvider, childObserver, ::onDelta)
 
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) = binding.bind(client)
+    fun bindClient(client: HubTransport) = binding.bind(client)
 
     /** 等待已排队的草稿 RPC 任务执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -161,19 +174,22 @@ class HubComposerBridge(
 
     override fun rekeyDraft(from: String, to: String) {
         if (from.isEmpty() || to.isEmpty() || from == to) return
-        val params = buildJsonObject {
-            put("from", from)
-            put("to", to)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                DraftRekeyParamsWire.serializer(),
+                DraftRekeyParamsWire(from, to),
+            )
         mutateDrafts("drafts.rekey", listOf(from, to)) { params }
     }
 
     override fun forgetDrafts(keys: Collection<String>) {
         val clean = keys.filter { it.isNotEmpty() }.distinct()
         if (clean.isEmpty()) return
-        val params = buildJsonObject {
-            putJsonArray("keys") { clean.forEach { add(JsonPrimitive(it)) } }
-        }
+        val params =
+            HubWireJson.encodeObject(
+                DraftForgetParamsWire.serializer(),
+                DraftForgetParamsWire(clean),
+            )
         mutateDrafts("drafts.forget", clean) { params }
     }
 
@@ -197,9 +213,13 @@ class HubComposerBridge(
         val client = binding.obtain() ?: return null
         val params = buildJsonObject { put("id", id) }
         return runCatching {
-            val raw = client.call("drafts.image", params).jsonObject
-            val encoded = raw.str("data").orEmpty()
-            if (encoded.isEmpty()) null else Base64.getDecoder().decode(encoded)
+            val reply =
+                HubWireJson.decode(
+                    DraftImageReplyWire.serializer(),
+                    client.call("drafts.image", params).jsonObject,
+                    "drafts.image",
+                )
+            if (reply.data.isEmpty()) null else HubWireJson.decodeBase64(reply.data)
         }
             .getOrNull()
     }
@@ -229,11 +249,11 @@ class HubComposerBridge(
         dedupe: Boolean,
     ): Result<List<SavedPrompt>> {
         val client = binding.obtain() ?: return Result.failure(HubException("zeta-hub unavailable"))
-        val params = buildJsonObject {
-            put("name", name)
-            put("text", text)
-            if (dedupe) put("dedupe", true)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                PromptAddParamsWire.serializer(),
+                PromptAddParamsWire(name, text, dedupe),
+            )
         return runCatching {
             val list =
                 HubComposerDecoder.decodePrompts(client.call("prompts.add", params).jsonObject)
@@ -244,11 +264,11 @@ class HubComposerBridge(
 
     override fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>> {
         val client = binding.obtain() ?: return Result.failure(HubException("zeta-hub unavailable"))
-        val params = buildJsonObject {
-            put("id", id)
-            put("name", name)
-            put("text", text)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                PromptUpdateParamsWire.serializer(),
+                PromptUpdateParamsWire(id, name, text),
+            )
         return runCatching {
             val list =
                 HubComposerDecoder.decodePrompts(client.call("prompts.update", params).jsonObject)
@@ -271,10 +291,11 @@ class HubComposerBridge(
 
     override fun movePrompt(id: String, delta: Int): List<SavedPrompt> {
         val client = binding.obtain() ?: return promptsState
-        val params = buildJsonObject {
-            put("id", id)
-            put("delta", delta)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                PromptMoveParamsWire.serializer(),
+                PromptMoveParamsWire(id, delta),
+            )
         return runCatching {
             val list =
                 HubComposerDecoder.decodePrompts(client.call("prompts.move", params).jsonObject)
@@ -306,15 +327,24 @@ class HubComposerBridge(
         if (staged.tooLarge) return Uploads.Copied(null, tooLarge = true)
         val file = staged.file ?: return Uploads.Copied(null)
         return try {
-            val params = buildJsonObject {
-                put("backend", backend)
-                put("local", file.path)
-                put("name", Uploads.cleanName(name))
-                put("limit", limit)
-            }
-            val raw = client.call("composer.upload", params, UPLOAD_TIMEOUT_MS).jsonObject
-            if (raw.flag("too_large")) Uploads.Copied(null, tooLarge = true)
-            else Uploads.Copied(raw.str("path")?.takeIf { it.isNotEmpty() })
+            val params =
+                HubWireJson.encodeObject(
+                    ComposerUploadParamsWire.serializer(),
+                    ComposerUploadParamsWire(
+                        backend = backend,
+                        local = file.path,
+                        name = Uploads.cleanName(name),
+                        limit = limit,
+                    ),
+                )
+            val reply =
+                HubWireJson.decode(
+                    ComposerUploadReplyWire.serializer(),
+                    client.call("composer.upload", params, UPLOAD_TIMEOUT_MS).jsonObject,
+                    "composer.upload",
+                )
+            if (reply.tooLarge) Uploads.Copied(null, tooLarge = true)
+            else Uploads.Copied(reply.path.ifEmpty { null })
         } catch (err: Throwable) {
             DiagLog.warn(DiagTopic.App, "zeta-hub 上传附件失败：${err.message}")
             Uploads.Copied(null)
@@ -325,14 +355,23 @@ class HubComposerBridge(
 
     override fun uploadBytes(backend: String, name: String, bytes: ByteArray): String? {
         val client = binding.obtain() ?: return null
-        val params = buildJsonObject {
-            put("backend", backend)
-            put("name", Uploads.cleanName(name))
-            put("data", Base64.getEncoder().encodeToString(bytes))
-        }
+        val params =
+            HubWireJson.encodeObject(
+                ComposerUploadParamsWire.serializer(),
+                ComposerUploadParamsWire(
+                    backend = backend,
+                    name = Uploads.cleanName(name),
+                    data = HubWireJson.encodeBase64(bytes),
+                ),
+            )
         return runCatching {
-            val raw = client.call("composer.upload", params, UPLOAD_TIMEOUT_MS).jsonObject
-            raw.str("path")?.takeIf { it.isNotEmpty() }
+            val reply =
+                HubWireJson.decode(
+                    ComposerUploadReplyWire.serializer(),
+                    client.call("composer.upload", params, UPLOAD_TIMEOUT_MS).jsonObject,
+                    "composer.upload",
+                )
+            reply.path.ifEmpty { null }
         }
             .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 上传字节附件失败：${err.message}") }
             .getOrNull()
@@ -341,23 +380,30 @@ class HubComposerBridge(
     override fun removeUpload(backend: String, path: String) {
         if (path.isEmpty() || closed.get()) return
         val client = binding.obtain() ?: return
-        val params = buildJsonObject {
-            put("backend", backend)
-            put("path", path)
-        }
+        val params =
+            HubWireJson.encodeObject(
+                ComposerRemoveUploadParamsWire.serializer(),
+                ComposerRemoveUploadParamsWire(backend, path),
+            )
         runCatching { client.call("composer.remove_upload", params) }
     }
 
     override fun checkPaths(backend: String, paths: List<String>): List<PathKind> {
         if (paths.isEmpty()) return emptyList()
         val client = binding.obtain() ?: return List(paths.size) { PathKind.Unknown }
-        val params = buildJsonObject {
-            put("backend", backend)
-            putJsonArray("paths") { paths.forEach { add(JsonPrimitive(it)) } }
-        }
+        val params =
+            HubWireJson.encodeObject(
+                ComposerCheckPathsParamsWire.serializer(),
+                ComposerCheckPathsParamsWire(backend, paths),
+            )
         return runCatching {
-            val raw = client.call("composer.check_paths", params).jsonObject
-            val kinds = HubComposerDecoder.decodePathKinds(raw.optArray("kinds"))
+            val reply =
+                HubWireJson.decode(
+                    ComposerCheckPathsReplyWire.serializer(),
+                    client.call("composer.check_paths", params).jsonObject,
+                    "composer.check_paths",
+                )
+            val kinds = HubComposerDecoder.decodePathKindStrings(reply.kinds)
             check(kinds.size == paths.size) {
                 "composer.check_paths answered ${kinds.size} kinds for ${paths.size} paths"
             }
@@ -380,32 +426,31 @@ class HubComposerBridge(
 
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        val source = if (delta.full && delta.state != null) delta.state else delta.raw
-        applySessionPreviewsFromObject(source)
-        applyForgottenDraftsFromObject(source)
+        decodeDeltaWire(delta)?.let(::applyDeltaWire)
         // 开头没读成草稿簿（中枢忙、刚起来时出错）：中枢有了变化就再读一次
         if (!initialSynced.get()) syncDrafts()
     }
 
-    private fun applySessionPreviewsFromObject(obj: JsonObject) {
-        val previews =
-            runCatching {
-                obj.optArray("sessions")?.let(HubComposerDecoder::decodeSessionDraftPreviews)
-            }
-                .getOrElse { err ->
-                    DiagLog.warn(DiagTopic.App, "zeta-hub 推来的会话列表格式不对，草稿预览没更新：${err.message}")
-                    null
-                } ?: return
-        main.post {
-            if (!closed.get()) drafts.applyHubSessionPreviews(previews)
+    private fun decodeDeltaWire(delta: HubDelta): StateDeltaWire? = runCatching {
+        delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
+    }
+        .onFailure { err ->
+            DiagLog.warn(DiagTopic.App, "zeta-hub 推来的会话列表格式不对，草稿预览没更新：${err.message}")
         }
+        .getOrNull()
+
+    private fun applyDeltaWire(wire: StateDeltaWire) {
+        val state = if (wire.full) wire.state else null
+        val sessions = state?.sessions ?: wire.sessions.valueOrNull()
+        if (sessions != null) {
+            val previews = HubComposerDecoder.decodeSessionDraftPreviews(sessions)
+            main.post { if (!closed.get()) drafts.applyHubSessionPreviews(previews) }
+        }
+        val side = state?.side ?: wire.side.valueOrNull()
+        applyForgottenDrafts(side?.draftsForgotten.orEmpty())
     }
 
-    private fun applyForgottenDraftsFromObject(obj: JsonObject) {
-        val forgotten = runCatching {
-            HubComposerDecoder.decodeForgottenDrafts(obj)
-        }
-            .getOrElse { emptyList() }
+    private fun applyForgottenDrafts(forgotten: List<String>) {
         if (forgotten.isEmpty()) return
         runCatching {
             rpcExecutor.execute {
@@ -443,7 +488,7 @@ class HubComposerBridge(
     }
 
     /** 在草稿 RPC 线程上执行 [block]；取不到客户端或 [block] 抛错时调 [onFailed]（桥已关闭时不调）。 */
-    private fun submitDraftTask(onFailed: () -> Unit = {}, block: (ZetaHubClient) -> Unit) {
+    private fun submitDraftTask(onFailed: () -> Unit = {}, block: (HubTransport) -> Unit) {
         if (closed.get()) return
         runCatching {
             rpcExecutor.execute {
@@ -517,143 +562,133 @@ internal data class HubDraftsReply(
     val previews: Map<String, String>,
 )
 
-/** `zeta-hub` 输入栏与草稿协议编解码器。 */
+/** `zeta-hub` 输入栏与草稿协议编解码器（经 `core/hub/wire` `@Serializable` DTO 实现）。 */
 internal object HubComposerDecoder {
     fun decodeDraftsReply(obj: JsonObject): HubDraftsReply {
-        val records = obj.objectList("drafts").mapNotNull(::decodeDraftRecord)
+        val wire = HubWireJson.decode(DraftsReplyWire.serializer(), obj, "drafts")
+        val records = wire.drafts.orEmpty().mapNotNull(::toDraftRecord)
         val previews = LinkedHashMap<String, String>()
-        val rawPreviews = obj.optObject("previews")
-        if (rawPreviews != null) {
-            for ((k, v) in rawPreviews) {
-                val text = (v as? JsonPrimitive)?.takeIf { it.isString }?.content
-                if (!text.isNullOrEmpty()) previews[k] = text
-            }
-        }
+        wire.previews.orEmpty().forEach { (k, v) -> if (v.isNotEmpty()) previews[k] = v }
         return HubDraftsReply(records, previews)
     }
 
-    fun decodeSessionDraftPreviews(sessions: JsonArray): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        for (element in sessions) {
-            val obj = element as? JsonObject ?: continue
-            val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: continue
-            val preview = obj.str("draft").orEmpty()
-            out[id] = preview
+    internal fun decodeSessionDraftPreviews(sessions: List<SessionWire>): Map<String, String> {
+        val out = LinkedHashMap<String, String>(sessions.size)
+        for (session in sessions) {
+            val id = session.id.takeIf { it.isNotEmpty() } ?: continue
+            out[id] = session.draft
         }
         return out
     }
 
+    fun decodeSessionDraftPreviews(sessions: JsonArray): Map<String, String> {
+        val list = sessions.map { HubWireJson.decode(SessionWire.serializer(), it, "sessions[]") }
+        return decodeSessionDraftPreviews(list)
+    }
+
     fun decodeForgottenDrafts(obj: JsonObject): List<String> =
-        obj.optObject("side")?.stringList("drafts_forgotten").orEmpty()
+        HubWireJson.decode(StateWire.serializer(), obj, "state").side?.draftsForgotten.orEmpty()
 
     fun encodeSaveParams(
         key: String,
         record: DraftRecord?,
         images: Map<String, String>,
         persistedImageIds: Set<String> = emptySet(),
-    ): JsonObject = buildJsonObject {
-        put("key", key)
-        if (record == null) {
-            put("text", "")
-            putJsonArray("selection") {
-                add(0)
-                add(0)
+    ): JsonObject {
+        val wire =
+            if (record == null) {
+                DraftSaveParamsWire(
+                    key = key,
+                    text = "",
+                    selection = listOf(0, 0),
+                    images = emptyList(),
+                    files = emptyList(),
+                )
+            } else {
+                DraftSaveParamsWire(
+                    key = key,
+                    text = record.text,
+                    selection = listOf(record.selectionStart, record.selectionEnd),
+                    images =
+                        record.images.map { img ->
+                            val data =
+                                if (img.id !in persistedImageIds) {
+                                    images[img.id]?.takeIf { it.isNotEmpty() }
+                                } else null
+                            DraftSaveImageWire(
+                                id = img.id,
+                                type = img.mediaType,
+                                bytes = img.bytes,
+                                data = data,
+                            )
+                        },
+                    files = record.files.map { DraftFileWire(it.entry, it.label) },
+                    at = record.at,
+                )
             }
-            putJsonArray("images") {}
-            putJsonArray("files") {}
-            return@buildJsonObject
-        }
-        put("text", record.text)
-        putJsonArray("selection") {
-            add(record.selectionStart)
-            add(record.selectionEnd)
-        }
-        putJsonArray("images") {
-            for (img in record.images) addJsonObject {
-                put("id", img.id)
-                put("type", img.mediaType)
-                put("bytes", img.bytes)
-                if (img.id !in persistedImageIds) {
-                    images[img.id]?.takeIf { it.isNotEmpty() }?.let { put("data", it) }
-                }
-            }
-        }
-        putJsonArray("files") {
-            for (file in record.files) addJsonObject {
-                put("entry", file.entry)
-                put("label", file.label)
-            }
-        }
-        put("at", record.at)
+        return HubWireJson.encodeObject(DraftSaveParamsWire.serializer(), wire)
     }
 
-    fun decodePrompts(obj: JsonObject): List<SavedPrompt> =
-        obj.objectList("list").mapNotNull { item ->
-            val text = item.str("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val id = item.str("id")?.takeIf { it.isNotEmpty() } ?: "p${text.hashCode()}"
-            SavedPrompt(id = id, name = item.str("name").orEmpty(), text = text)
-        }
-
-    fun encodeReplacePromptsParams(list: List<SavedPrompt>): JsonObject = buildJsonObject {
-        putJsonArray("list") {
-            for (p in list) addJsonObject {
-                put("id", p.id)
-                put("name", p.name)
-                put("text", p.text)
-            }
+    fun decodePrompts(obj: JsonObject): List<SavedPrompt> {
+        val wire = HubWireJson.decode(PromptsReplyWire.serializer(), obj, "prompts")
+        return wire.list.orEmpty().mapNotNull { item ->
+            val text = item.text.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val id = item.id.ifEmpty { "p${text.hashCode()}" }
+            SavedPrompt(id = id, name = item.name, text = text)
         }
     }
+
+    fun encodeReplacePromptsParams(list: List<SavedPrompt>): JsonObject =
+        HubWireJson.encodeObject(
+            PromptsReplaceParamsWire.serializer(),
+            PromptsReplaceParamsWire(list.map { SavedPromptWire(it.id, it.name, it.text) }),
+        )
+
+    fun decodePathKindStrings(list: List<String?>?): List<PathKind> =
+        list.orEmpty().map(::toPathKind)
 
     fun decodePathKinds(array: JsonArray?): List<PathKind> =
         array.orEmpty().map { element ->
             val raw = (element as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
-            when (raw) {
-                "folder" -> PathKind.Folder
-                "file" -> PathKind.File
-                "missing" -> PathKind.Missing
-                "denied" -> PathKind.Denied
-                else -> PathKind.Unknown
-            }
+            toPathKind(raw)
         }
 
-    private fun decodeDraftRecord(obj: JsonObject): DraftRecord? {
-        val key = obj.str("key")?.takeIf { it.isNotEmpty() } ?: return null
-        val text = obj.str("text").orEmpty()
-        val sel =
-            (obj["selection"] as? JsonArray).orEmpty().mapNotNull {
-                (it as? JsonPrimitive)?.content?.toIntOrNull()
-            }
-        val images = decodeDraftImages(obj["images"] as? JsonArray)
-        val files = decodeDraftFiles(obj["files"] as? JsonArray)
+    private fun toPathKind(raw: String?): PathKind =
+        when (raw) {
+            "folder" -> PathKind.Folder
+            "file" -> PathKind.File
+            "missing" -> PathKind.Missing
+            "denied" -> PathKind.Denied
+            else -> PathKind.Unknown
+        }
+
+    private fun toDraftRecord(wire: DraftRecordWire): DraftRecord? {
+        val key = wire.key.takeIf { it.isNotEmpty() } ?: return null
+        val text = wire.text
+        val sel = wire.selection.orEmpty()
         return DraftRecord(
                 key = key,
                 text = text,
                 selectionStart = (sel.getOrNull(0) ?: text.length).coerceIn(0, text.length),
                 selectionEnd = (sel.getOrNull(1) ?: text.length).coerceIn(0, text.length),
-                images = images,
-                files = files,
-                at = obj.long("at") ?: 0L,
+                images = toDraftImages(wire.images),
+                files = toDraftFiles(wire.files),
+                at = wire.at,
             )
             .takeUnless { it.isEmpty }
     }
 
-    private fun decodeDraftImages(array: JsonArray?): List<DraftImage> =
-        array.orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
-            val id = item.str("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            DraftImage(
-                id = id,
-                mediaType = item.str("type") ?: "image/jpeg",
-                bytes = item.long("bytes") ?: 0L,
-            )
+    private fun toDraftImages(list: List<DraftImageWire>?): List<DraftImage> =
+        list.orEmpty().mapNotNull { item ->
+            val id = item.id.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            DraftImage(id = id, mediaType = item.type ?: "image/jpeg", bytes = item.bytes)
         }
 
-    private fun decodeDraftFiles(array: JsonArray?): List<DraftFile> =
-        array.orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
+    private fun toDraftFiles(list: List<DraftFileWire>?): List<DraftFile> =
+        list.orEmpty().mapNotNull { item ->
             val entry =
-                item.str("entry")?.takeIf { it.startsWith("/") || AttachedPaths.isReference(it) }
+                item.entry.takeIf { it.startsWith("/") || AttachedPaths.isReference(it) }
                     ?: return@mapNotNull null
-            DraftFile(entry = entry, label = item.str("label") ?: AttachedPaths.label(entry))
+            DraftFile(entry = entry, label = item.label ?: AttachedPaths.label(entry))
         }
 }

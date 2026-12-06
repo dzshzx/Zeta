@@ -1,0 +1,103 @@
+package com.dzshzx.zeta.core.hub.wire
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+// ---- 账号、中转与额度（对应 `hub/mobile/accounts.go`）----
+
+@Serializable internal data class AccountLoginWire(val url: String = "", val notice: String = "")
+
+@Serializable
+internal data class AccountRowWire(
+    val name: String = "",
+    val email: String = "",
+    val organization: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val title: String = "",
+    val subscription: String = "",
+    val plan: String = "",
+    val current: Boolean = false,
+    val expired: Boolean = false,
+)
+
+@Serializable
+internal data class RelayRowWire(
+    val name: String = "",
+    val baseUrl: String = "",
+    val model: String = "",
+    val hasKey: Boolean = false,
+    val keyEditable: Boolean = false,
+    val current: Boolean = false,
+)
+
+@Serializable
+internal data class AccountsWire(
+    val loaded: Boolean = false,
+    val accounts: List<AccountRowWire>? = null,
+    @SerialName("current_account") val currentAccount: AccountRowWire? = null,
+    val blocker: String = "",
+    val relays: List<RelayRowWire>? = null,
+    val working: String = "",
+    val problem: String = "",
+    val login: AccountLoginWire? = null,
+    val relay: String = "",
+    val quota: JsonObject? = null,
+    val reading: Boolean = false,
+)
+
+// ---- 偏好、本地 Claude 选项与模型清单（对应 `hub/mobile/devices.go`、`claudecfg.go`）----
+
+@Serializable
+internal data class PrefsWire(
+    val dark: Boolean? = null,
+    @SerialName("auto_load_remote_images") val autoLoadRemoteImages: Boolean = false,
+    @SerialName("auto_update_check") val autoUpdateCheck: Boolean = true,
+    @SerialName("update_checked_at") val updateCheckedAt: Long = 0L,
+    @SerialName("update_notified") val updateNotified: Int = 0,
+    @SerialName("session_sort") val sessionSort: String = "",
+)
+
+/** `prefs.set` 局部更新补丁；`dark` 用 [OptionalField] 区分未修改、显式 `null`（跟随系统）与 `true`/`false`。 */
+@Serializable
+internal data class PrefsPatchWire(
+    val dark: OptionalField<Boolean?> = OptionalField.Absent,
+    @SerialName("auto_load_remote_images") val autoLoadRemoteImages: Boolean? = null,
+    @SerialName("auto_update_check") val autoUpdateCheck: Boolean? = null,
+    @SerialName("update_checked_at") val updateCheckedAt: Long? = null,
+    @SerialName("update_notified") val updateNotified: Int? = null,
+)
+
+@Serializable
+internal data class ClaudeLocalWire(
+    val autoCompact: Boolean = false,
+    val compactPercent: Int = 0,
+    val autoTitle: Boolean = false,
+    val cwd: String = "",
+)
+
+@Serializable
+internal data class ClaudeLocalSetParamsWire(
+    val backend: String,
+    val autoCompact: Boolean? = null,
+    val compactPercent: Int? = null,
+    val autoTitle: Boolean? = null,
+)
+
+@Serializable
+internal data class ModelChoiceWire(
+    val value: String = "",
+    val label: String = "",
+    val id: String = "",
+    val idName: String = "",
+    val older: Boolean = false,
+    val effortLevels: List<String>? = null,
+    val orchestrator: Boolean = false,
+    val preset: String = "",
+)
+
+@Serializable
+internal data class ModelChoicesWire(
+    val source: String = "",
+    val models: List<ModelChoiceWire>? = null,
+)

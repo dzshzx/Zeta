@@ -21,6 +21,8 @@ import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.IdentityHashMap
@@ -242,7 +244,7 @@ interface ConversationHubBridge {
 /** 将 Go 共用中枢 `zeta-hub` 的对话状态、实时事件流、手机工具往返、后台无界面运行与本机 Debian 门控桥接到 Android。 */
 class HubConversationBridge(
     private val hub: ConversationHub,
-    private val clientProvider: () -> ZetaHubClient,
+    private val clientProvider: () -> HubTransport,
     private val flushSettingsSync: () -> Unit = {},
 ) : ConversationHubBridge {
     private val main = MainHandler()
@@ -311,7 +313,7 @@ class HubConversationBridge(
         )
 
     private val childObserver =
-        object : ZetaHubClient.ChildObserver {
+        object : HubTransport.LifecycleObserver {
             override fun onStarted(pid: Long) {
                 synchronized(mapLock) { knownServerConvIds.clear() }
                 if (!closed.get() && !initialSynced.get()) {
@@ -326,7 +328,7 @@ class HubConversationBridge(
         HubClientBinding(closed, clientProvider, childObserver, ::onDelta, ::onEvent)
 
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) = binding.bind(client)
+    fun bindClient(client: HubTransport) = binding.bind(client)
 
     /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
@@ -518,7 +520,7 @@ class HubConversationBridge(
     }
 
     private fun deliverBackgroundSend(
-        client: ZetaHubClient,
+        client: HubTransport,
         conversation: Conversation,
         text: String,
         mode: String?,
@@ -560,7 +562,7 @@ class HubConversationBridge(
     }
 
     private fun openBackgroundFor(
-        client: ZetaHubClient,
+        client: HubTransport,
         conversation: Conversation,
         spec: HubBackgroundSendSpec,
         snapshot: Conversation.HubBackgroundEpoch = conversation.captureBackgroundEpoch(),
@@ -611,7 +613,7 @@ class HubConversationBridge(
     }
 
     private fun ensureBackgroundConvId(
-        client: ZetaHubClient,
+        client: HubTransport,
         conversation: Conversation,
     ): String? {
         convIdOf(conversation)
@@ -1071,11 +1073,12 @@ class HubConversationBridge(
 
     override fun syncTimeZone(timeZone: String) {
         val client = binding.running ?: return
-        submitControl {
-            runCatching {
-                client.call("local.set_timezone", buildJsonObject { put("timezone", timeZone) })
-            }
-        }
+        val params =
+            HubWireJson.encodeObject(
+                SetTimeZoneParamsWire.serializer(),
+                SetTimeZoneParamsWire(timeZone),
+            )
+        submitControl { runCatching { client.call("local.set_timezone", params) } }
     }
 
     override fun close() {
@@ -1283,7 +1286,7 @@ class HubConversationBridge(
         if (watchedSwarm === target) scheduleSwarmRefresh(client)
     }
 
-    private fun scheduleSwarmRefresh(client: ZetaHubClient) {
+    private fun scheduleSwarmRefresh(client: HubTransport) {
         if (closed.get() || !swarmRefreshPending.compareAndSet(false, true)) return
         val target = watchedSwarm
         if (target == null) {
@@ -1387,7 +1390,7 @@ class HubConversationBridge(
             }
     }
 
-    private fun fetchTaskOutput(client: ZetaHubClient, conv: Conversation, taskId: String) {
+    private fun fetchTaskOutput(client: HubTransport, conv: Conversation, taskId: String) {
         val params = buildJsonObject { put("task", taskId) }.onConv(optionalConvId(conv))
         val res =
             runCatching { client.call("taskoutput", params) as? JsonObject }.getOrNull() ?: return
@@ -1396,7 +1399,7 @@ class HubConversationBridge(
         main.post { conv.coreTaskOutput(taskId, output) }
     }
 
-    private fun fetchSubagent(client: ZetaHubClient, conv: Conversation, toolUseId: String) {
+    private fun fetchSubagent(client: HubTransport, conv: Conversation, toolUseId: String) {
         val params = buildJsonObject { put("tool_use_id", toolUseId) }.onConv(optionalConvId(conv))
         val res =
             runCatching { client.call("subagent", params) as? JsonObject }.getOrNull() ?: return
@@ -1408,7 +1411,7 @@ class HubConversationBridge(
         main.post { conv.coreSubagent(sub) }
     }
 
-    private fun fetchSwarmNow(client: ZetaHubClient, conv: Conversation, member: String) {
+    private fun fetchSwarmNow(client: HubTransport, conv: Conversation, member: String) {
         val params = buildJsonObject {
             if (member.isNotEmpty()) put("member", member)
         }
@@ -1469,7 +1472,7 @@ class HubConversationBridge(
     }
 
     private fun openChat(
-        client: ZetaHubClient,
+        client: HubTransport,
         conversation: Conversation,
         method: String,
         params: JsonObject,
@@ -1569,7 +1572,7 @@ class HubConversationBridge(
      * 对 [conversation] 调按对话寻址的方法前定下落点：先等待同对话在途打开完成；聊天页上的对话（[isForeground]）确保中枢聊天窗打开它，
      * 其余对话在后台打开或接回；只要已知中枢编号就显式返回该 `conv_id`，避免切对话并发窗口中空 `conv_id` 串台到新前台。
      */
-    private fun chatTarget(client: ZetaHubClient, conversation: Conversation): String? {
+    private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
         awaitPendingOpen(conversation)
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
@@ -1598,7 +1601,7 @@ class HubConversationBridge(
     private fun JsonObject.onConv(convId: String?): JsonObject =
         if (convId == null) this else JsonObject(this + ("conv_id" to JsonPrimitive(convId)))
 
-    private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
+    private fun ensureCurrentOpened(client: HubTransport, conversation: Conversation) {
         val alreadyOpen =
             synchronized(mapLock) {
                 activeChatTarget === conversation && !idByConv[conversation].isNullOrEmpty()
@@ -1609,7 +1612,7 @@ class HubConversationBridge(
     }
 
     /** 让中枢的聊天窗格打开 [conversation]：有会话号按会话号，否则按核心 key 接回（没有 key 时是新对话）。 */
-    private fun openCurrent(client: ZetaHubClient, conversation: Conversation) {
+    private fun openCurrent(client: HubTransport, conversation: Conversation) {
         val ticket = beginOpenTicket(conversation)
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
@@ -1708,19 +1711,19 @@ class HubConversationBridge(
     private fun submitControl(
         flushSettings: Boolean = false,
         onUnavailable: (() -> Unit)? = null,
-        block: (ZetaHubClient) -> Unit,
+        block: (HubTransport) -> Unit,
     ) = submitOn(controlExecutor, flushSettings, onUnavailable, block)
 
     private fun submitConvWrite(
         conversation: Conversation,
         flushSettings: Boolean = false,
         onUnavailable: (() -> Unit)? = null,
-        block: (ZetaHubClient) -> Unit,
+        block: (HubTransport) -> Unit,
     ) = submitOn(laneFor(conversation), flushSettings, onUnavailable, block)
 
     private fun submitUrgent(
         onUnavailable: (() -> Unit)? = null,
-        block: (ZetaHubClient) -> Unit,
+        block: (HubTransport) -> Unit,
     ) = submitOn(workerPool, flushSettings = false, onUnavailable = onUnavailable, block = block)
 
     /**
@@ -1731,7 +1734,7 @@ class HubConversationBridge(
         dispatcher: java.util.concurrent.Executor,
         flushSettings: Boolean = false,
         onUnavailable: (() -> Unit)? = null,
-        block: (ZetaHubClient) -> Unit,
+        block: (HubTransport) -> Unit,
     ) {
         if (closed.get()) {
             onUnavailable?.invoke()
@@ -1790,7 +1793,7 @@ class HubConversationBridge(
         }
     }
 
-    private fun ensureReadyClient(): ZetaHubClient? = binding.obtainSynced(initialSynced, "chat")
+    private fun ensureReadyClient(): HubTransport? = binding.obtainSynced(initialSynced, "chat")
 
     override fun mcpStatus(conversation: Conversation): List<McpServer> =
         mcpServersOf(callMcp(conversation, "chat.mcp_status", JsonObject(emptyMap())))

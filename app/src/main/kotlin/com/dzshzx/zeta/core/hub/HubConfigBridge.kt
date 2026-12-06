@@ -12,11 +12,13 @@ import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.claude.toJsonObject
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
+import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ModelChoicesWire
+import com.dzshzx.zeta.core.hub.wire.OptionalField
+import com.dzshzx.zeta.core.hub.wire.PrefsPatchWire
+import com.dzshzx.zeta.core.hub.wire.PrefsWire
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -24,12 +26,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -203,7 +202,7 @@ interface ConfigHubBridge {
  */
 class HubConfigBridge(
     private val hub: ConversationHub,
-    private val clientProvider: () -> ZetaHubClient,
+    private val clientProvider: () -> HubTransport,
 ) : ConfigHubBridge {
     private val main = MainHandler()
     private val closed = AtomicBoolean(false)
@@ -216,7 +215,7 @@ class HubConfigBridge(
     }
 
     private val childObserver =
-        object : ZetaHubClient.ChildObserver {
+        object : HubTransport.LifecycleObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get()) refreshPrefs()
             }
@@ -225,7 +224,7 @@ class HubConfigBridge(
     private val binding = HubClientBinding(closed, clientProvider, childObserver)
 
     /** 记下已创建的 [client]（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) = binding.bind(client)
+    fun bindClient(client: HubTransport) = binding.bind(client)
 
     /** 等待已排队的异步配置 RPC 执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -395,7 +394,7 @@ class HubConfigBridge(
         }
 
     private fun writeDefaultHarness(
-        client: ZetaHubClient,
+        client: HubTransport,
         backend: String,
         params: JsonObject,
     ): Boolean = runCatching {
@@ -451,7 +450,7 @@ class HubConfigBridge(
     private fun submitAsync(
         trackWrite: Boolean = false,
         onFinish: (() -> Unit)? = null,
-        block: (ZetaHubClient) -> Unit,
+        block: (HubTransport) -> Unit,
     ) {
         if (closed.get()) {
             onFinish?.invoke()
@@ -479,7 +478,7 @@ class HubConfigBridge(
     private fun <T> runSync(
         fallback: T,
         trackWrite: Boolean = false,
-        block: (ZetaHubClient) -> T,
+        block: (HubTransport) -> T,
     ): T {
         if (closed.get()) return fallback
         if (trackWrite) pendingWrites.incrementAndGet()
@@ -505,7 +504,7 @@ class HubConfigBridge(
             }
     }
 
-    private fun fetchPrefs(client: ZetaHubClient, sync: Boolean = false): HubPrefs? = runCatching {
+    private fun fetchPrefs(client: HubTransport, sync: Boolean = false): HubPrefs? = runCatching {
         HubConfigDecoder.decodePrefs(client.call("prefs").jsonObject)
     }
         .onFailure { err ->
@@ -517,7 +516,7 @@ class HubConfigBridge(
         .getOrNull()
 
     private fun writePrefs(
-        client: ZetaHubClient,
+        client: HubTransport,
         params: JsonObject,
         sync: Boolean = false,
     ): Boolean = runCatching {
@@ -532,7 +531,7 @@ class HubConfigBridge(
         .isSuccess
 
     private fun fetchLocalClaude(
-        client: ZetaHubClient,
+        client: HubTransport,
         backend: String,
         sync: Boolean = false,
     ): HubClaudeLocal? = runCatching {
@@ -548,7 +547,7 @@ class HubConfigBridge(
         .getOrNull()
 
     private fun writeLocalClaude(
-        client: ZetaHubClient,
+        client: HubTransport,
         backend: String,
         params: JsonObject,
         sync: Boolean = false,
@@ -589,17 +588,18 @@ class HubConfigBridge(
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
-    ): JsonObject = buildJsonObject {
-        put("backend", backend)
-        autoCompact?.let { put("autoCompact", it) }
-        when {
-            clearCompactPercent -> put("compactPercent", 0)
-            compactPercent != null -> put("compactPercent", compactPercent)
-        }
-        autoTitle?.let { put("autoTitle", it) }
-    }
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            ClaudeLocalSetParamsWire.serializer(),
+            ClaudeLocalSetParamsWire(
+                backend = backend,
+                autoCompact = autoCompact,
+                compactPercent = if (clearCompactPercent) 0 else compactPercent,
+                autoTitle = autoTitle,
+            ),
+        )
 
-    private fun readyClient(): ZetaHubClient {
+    private fun readyClient(): HubTransport {
         if (closed.get()) throw ServeError("zeta-hub config bridge is closed")
         val client =
             runCatching(clientProvider).getOrElse { err ->
@@ -616,67 +616,60 @@ class HubConfigBridge(
     }
 }
 
-/** 解码 `prefs`、`claudecfg.local` 与 `claudecfg.models` 中的配置相关字段。 */
+/** 解码 `prefs`、`claudecfg.local` 与 `claudecfg.models` 中的配置相关字段（经 `core/hub/wire` 实现）。 */
 internal object HubConfigDecoder {
     fun decodePrefs(obj: JsonObject): HubPrefs {
-        val dark = (obj["dark"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-        val autoUpdate =
-            (obj["auto_update_check"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-                ?: true
+        val wire = HubWireJson.decode(PrefsWire.serializer(), obj, "prefs")
         return HubPrefs(
-            dark = dark,
-            autoLoadRemoteImages = obj.flag("auto_load_remote_images"),
-            autoUpdateCheck = autoUpdate,
-            updateCheckedAt = obj.long("update_checked_at") ?: 0L,
-            updateNotified = obj.int("update_notified") ?: 0,
-            sessionSort = SessionSort.of(obj.str("session_sort")),
+            dark = wire.dark,
+            autoLoadRemoteImages = wire.autoLoadRemoteImages,
+            autoUpdateCheck = wire.autoUpdateCheck,
+            updateCheckedAt = wire.updateCheckedAt,
+            updateNotified = wire.updateNotified,
+            sessionSort = SessionSort.of(wire.sessionSort),
         )
     }
 
-    fun encodePrefsPatch(patch: HubPrefsPatch): JsonObject = buildJsonObject {
-        if (patch.darkSet) {
-            if (patch.dark == null) put("dark", JsonNull) else put("dark", patch.dark)
-        }
-        patch.autoLoadRemoteImages?.let { put("auto_load_remote_images", it) }
-        patch.autoUpdateCheck?.let { put("auto_update_check", it) }
-        patch.updateCheckedAt?.let { put("update_checked_at", it) }
-        patch.updateNotified?.let { put("update_notified", it) }
-    }
+    fun encodePrefsPatch(patch: HubPrefsPatch): JsonObject =
+        HubWireJson.encodeObject(
+            PrefsPatchWire.serializer(),
+            PrefsPatchWire(
+                dark =
+                    if (patch.darkSet) OptionalField.Present(patch.dark) else OptionalField.Absent,
+                autoLoadRemoteImages = patch.autoLoadRemoteImages,
+                autoUpdateCheck = patch.autoUpdateCheck,
+                updateCheckedAt = patch.updateCheckedAt,
+                updateNotified = patch.updateNotified,
+            ),
+        )
 
     fun decodeLocal(obj: JsonObject): HubClaudeLocal {
-        val rawPercent = obj.int("compactPercent") ?: 0
+        val wire = HubWireJson.decode(ClaudeLocalWire.serializer(), obj, "claudecfg.local")
         return HubClaudeLocal(
-            autoCompact = obj.flag("autoCompact"),
-            compactPercent = rawPercent.takeIf { it in 1..100 },
-            autoTitle = obj.flag("autoTitle"),
-            cwd = obj.str("cwd").orEmpty(),
+            autoCompact = wire.autoCompact,
+            compactPercent = wire.compactPercent.takeIf { it in 1..100 },
+            autoTitle = wire.autoTitle,
+            cwd = wire.cwd,
         )
     }
 
     fun decodeModels(obj: JsonObject): HubModelChoices {
-        val source = obj.str("source").orEmpty().ifEmpty { HubModelChoices.SOURCE_UNKNOWN }
-        val array = obj["models"] as? JsonArray
-        val models = ArrayList<HubModelChoice>(array?.size ?: 0)
-        for (item in array.orEmpty()) {
-            val row = item as? JsonObject ?: continue
-            val value = row.str("value").orEmpty()
-            val id = row.str("id").orEmpty()
-            if (value.isEmpty() && id.isEmpty()) continue
-            val label = row.str("label").orEmpty().ifEmpty { id.ifEmpty { value } }
-            val effortLevels =
-                if (row["effortLevels"] is JsonArray) row.stringList("effortLevels") else null
-            models +=
+        val wire = HubWireJson.decode(ModelChoicesWire.serializer(), obj, "claudecfg.models")
+        val source = wire.source.ifEmpty { HubModelChoices.SOURCE_UNKNOWN }
+        val models =
+            wire.models.orEmpty().mapNotNull { row ->
+                if (row.value.isEmpty() && row.id.isEmpty()) return@mapNotNull null
                 HubModelChoice(
-                    value = value.ifEmpty { id },
-                    label = label,
-                    id = id,
-                    idName = row.str("idName").orEmpty(),
-                    older = row.flag("older"),
-                    effortLevels = effortLevels,
-                    orchestrator = row.flag("orchestrator"),
-                    preset = row.str("preset").orEmpty(),
+                    value = row.value.ifEmpty { row.id },
+                    label = row.label.ifEmpty { row.id.ifEmpty { row.value } },
+                    id = row.id,
+                    idName = row.idName,
+                    older = row.older,
+                    effortLevels = row.effortLevels,
+                    orchestrator = row.orchestrator,
+                    preset = row.preset,
                 )
-        }
+            }
         return HubModelChoices(source = source, models = models)
     }
 }

@@ -7,6 +7,8 @@ import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools
 import kotlin.concurrent.thread
@@ -45,10 +47,10 @@ internal class HubPhoneBridge(
     /** 构造 `phone.set_config` RPC 参数。 */
     fun buildSetConfigParams(): JsonObject {
         val spec = currentPhoneConfig()
-        return buildJsonObject {
-            put("phone", spec.phone)
-            spec.mcpConfig?.let { put("mcp_config", it) }
-        }
+        return HubWireJson.encodeObject(
+            PhoneSetConfigParamsWire.serializer(),
+            PhoneSetConfigParamsWire(phone = spec.phone, mcpConfig = spec.mcpConfig),
+        )
     }
 
     /** 处理来自 `zeta-hub` 的手机工具相关事件；已处理返回 true。 */
