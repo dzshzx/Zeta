@@ -686,13 +686,13 @@ private fun SendButton(
             onClick = { sendOrStop(state, showStop, onSend, onStop) },
         )
     Box(
-        modifier = Modifier.size(BarButtonSize).then(actionModifier),
+        modifier = Modifier.size(IconButtonSize.Medium.box).then(actionModifier),
         contentAlignment = Alignment.Center,
     ) {
         if (talking) TalkHalo(talk)
         Box(
             modifier =
-                Modifier.size(BarButtonSize)
+                Modifier.size(IconButtonSize.Medium.box)
                     .graphicsLayer {
                         scaleX = grow
                         scaleY = grow
@@ -742,7 +742,7 @@ private fun TalkHalo(talk: SpeechState) {
             label = "talk-level",
         )
     Box(
-        Modifier.size(BarButtonSize)
+        Modifier.size(IconButtonSize.Medium.box)
             .graphicsLayer {
                 val scale = 1f + 0.45f * level
                 scaleX = scale
@@ -792,7 +792,7 @@ private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
                 SendFace.Stop -> Strings.composerStop()
                 SendFace.Send -> Strings.composerSend()
             },
-        modifier = Modifier.size(BarIconSize),
+        modifier = Modifier.size(IconButtonSize.Medium.icon),
         tint =
             when {
                 shown == SendFace.Send && !canSend -> colors.disabledOnSurface

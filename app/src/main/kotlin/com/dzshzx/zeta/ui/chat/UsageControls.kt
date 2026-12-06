@@ -44,6 +44,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
@@ -144,14 +145,14 @@ fun UsageButton(usage: ChatUsage, onClick: () -> Unit) {
 }
 
 /**
- * 上下文圆环：Miuix 的定量圆环，画在底栏图标位（[BarIconSize]）正中，外径按 [ZetaIcons.ROUND_OUTER] 折算，和思考强度的刻度表一样大、一样和按钮同心；
- * 前景取底栏统一单色（[LocalContentColor]），轨道用半透明字色；[fraction] 不知道时只画轨道。
+ * 上下文圆环：Miuix 的定量圆环，画在底栏图标位（[IconButtonSize.Medium.icon]）正中，外径按 [ZetaIcons.ROUND_OUTER]
+ * 折算，和思考强度的刻度表一样大、一样和按钮同心； 前景取底栏统一单色（[LocalContentColor]），轨道用半透明字色；[fraction] 不知道时只画轨道。
  */
 @Composable
 private fun ContextRing(fraction: Float?) {
     val colors = MiuixTheme.colorScheme
     val ink = LocalContentColor.current
-    Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(IconButtonSize.Medium.icon), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = fraction ?: 0f,
             colors =
@@ -161,7 +162,7 @@ private fun ContextRing(fraction: Float?) {
                         colors.onBackground.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
                 ),
             strokeWidth = RING_STROKE,
-            size = BarIconSize * ZetaIcons.ROUND_OUTER / 24f,
+            size = IconButtonSize.Medium.icon * ZetaIcons.ROUND_OUTER / 24f,
         )
     }
 }

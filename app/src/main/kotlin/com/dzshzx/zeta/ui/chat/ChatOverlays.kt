@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +37,10 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
@@ -51,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项、本机目录编辑）：挂在 PageBlurHost 内以复用页面背景。 */
 @Composable
@@ -177,7 +173,7 @@ internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOv
     )
 }
 
-/** 不贴底时浮在列表底部的“回到底部”按钮：与底栏圆钮同尺寸（36dp）、同透明液态玻璃材质。 */
+/** 不贴底时浮在列表底部的“回到底部”按钮：就是一个底栏圆钮（[BarButton]），尺寸、材质、长按说明都和底栏一样。 */
 @Composable
 internal fun BackToBottomButton(
     visible: Boolean,
@@ -190,17 +186,8 @@ internal fun BackToBottomButton(
         enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
         exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
     ) {
-        ClearGlassButton(
-            onClick = onClick,
-            backdrop = currentGlassBackdrop(),
-            size = BarButtonSize,
-        ) {
-            Icon(
-                imageVector = ZetaIcons.ArrowDown,
-                contentDescription = Strings.chatScrollToBottom(),
-                modifier = Modifier.size(BarIconSize),
-                tint = MiuixTheme.colorScheme.onBackground,
-            )
+        BarButton(description = Strings.chatScrollToBottom(), onClick = onClick) {
+            Icon(imageVector = ZetaIcons.ArrowDown, contentDescription = null)
         }
     }
 }

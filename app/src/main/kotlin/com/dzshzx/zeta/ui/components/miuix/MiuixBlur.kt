@@ -224,6 +224,11 @@ fun EdgeBarBackdropHost(
     )
 }
 
+/** 弹层、对话框里的内容不在任何边栏里：一次清掉 [LocalInGlassTopBar] 和 [LocalEdgeBarBackdrop]，从顶栏或底栏里弹出时不继承栏内的玻璃样式与背景。 */
+@Composable
+fun OutsideEdgeBar(content: @Composable () -> Unit) =
+    EdgeBarBackdropHost(edgeBackdrop = null, inGlassBar = false, content = content)
+
 /**
  * 顶/底边栏的毛玻璃状态，由 [rememberEdgeBarGlass] 创建：[page] 是页面背景图，[buttons] 是「页面背景 + 本栏渐进模糊与蒙版」
  * 合成后的局部背景，栏内所有玻璃控件一律拿它串联取样，保证物理因果一致。

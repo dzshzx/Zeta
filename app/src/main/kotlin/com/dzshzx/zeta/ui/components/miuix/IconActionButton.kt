@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -11,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -36,11 +38,11 @@ val LocalInGlassTopBar = staticCompositionLocalOf { false }
 private val GlassTopBarIconSize = IconButtonSize.Large.icon
 
 /**
- * 只放一个图标的按钮（顶栏的新建、刷新，侧栏的圆钮，回到底部）；图标按钮都从它建，不在页面里各自写一份。[glass] 时画成 Miuix 的玻璃圆钮（在玻璃顶栏里默认如此， 见
+ * 只放一个图标的按钮（顶栏的新建、刷新，侧栏的圆钮）；图标按钮都从它建，不在页面里各自写一份。[glass] 时画成 Miuix 的玻璃圆钮（在玻璃顶栏里默认如此， 见
  * [LocalInGlassTopBar]），否则是 Miuix 的 IconButton，参数照它原样转发；[tint] 是能点时图标的颜色。
  *
- * 不能点时图标换成禁用色，并补上按钮角色和不可用状态：Miuix 的 IconButton 不能点时不加 clickable，读屏只看到一张图片（`MiuixGapsTest`
- * 断言这个缺口还在，上游修好后删掉这段 semantics）。
+ * 不能点时图标换成禁用色，并经 [disabledButton] 接住点按、补上按钮角色和不可用状态：Miuix 的 IconButton 不能点时不加 clickable，
+ * 点按会穿到下面那层，读屏只看到一张图片（`MiuixGapsTest` 断言这个缺口还在）。
  */
 @Composable
 fun IconActionButton(
@@ -62,7 +64,7 @@ fun IconActionButton(
 ) {
     val active = enabled && !busy
     val iconTint = if (active) tint else MiuixTheme.colorScheme.disabledOnSurface
-    val buttonModifier = modifier.disabledButtonSemantics(active, busy, contentDescription)
+    val buttonModifier = modifier.disabledButton(active, busy, contentDescription)
     val content: @Composable () -> Unit = {
         IconActionContent(
             icon = icon,
@@ -97,18 +99,23 @@ fun IconActionButton(
     )
 }
 
-internal fun Modifier.disabledButtonSemantics(
+/**
+ * 不能点（[active] 为 false）的按钮：接住点按，不让它落到下面那层（Miuix 的 IconButton 不能点时不加 clickable，点按会穿下去），
+ * 再补上按钮角色和不可用状态；[busy] 时读屏念 [label]。所有不能点的按钮都走它，不各自手写拦截。
+ */
+internal fun Modifier.disabledButton(
     active: Boolean,
     busy: Boolean = false,
     label: String = "",
 ): Modifier =
     if (active) this
     else
-        semantics(mergeDescendants = true) {
-            role = Role.Button
-            disabled()
-            if (busy) contentDescription = label
-        }
+        pointerInput(Unit) { detectTapGestures {} }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                disabled()
+                if (busy) contentDescription = label
+            }
 
 @Composable
 private fun IconActionContent(
@@ -138,7 +145,7 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
     /** 消息下方、代码块标题栏、卡片里、提示条上、侧栏分组标题行里的小按钮。 */
     Small(30.dp, 16.dp),
 
-    /** 查找栏、列表行尾、输入框尾部、悬浮胶囊上的按钮。 */
+    /** 查找栏、列表行尾、输入框尾部、悬浮胶囊上的按钮，输入栏底栏的玻璃圆钮（[com.dzshzx.zeta.ui.chat.BarButton]）。 */
     Medium(36.dp, 20.dp),
 
     /** 侧栏顶部和底部的圆钮、行尾的「更多」、看图底栏。 */

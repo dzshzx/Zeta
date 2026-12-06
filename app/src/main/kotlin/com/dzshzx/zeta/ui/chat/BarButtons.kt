@@ -14,23 +14,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
 import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 底栏圆形玻璃按钮的直径：输入栏所有操作按钮与发送/停止键共用同一尺寸。 */
-internal val BarButtonSize = 36.dp
-
-/** 底栏按钮里图标的位置（20dp，超出的裁掉）：底栏上自己画的图形（上下文圆环、负载数字、发送键、回到底部键）按它对齐。 */
-val BarIconSize = 20.dp
-
 /**
- * 输入栏底栏的透明液态玻璃圆钮：36dp 见方的圆、20dp 单色图标，底栏上不写字。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
+ * 输入栏底栏的透明液态玻璃圆钮：[IconButtonSize.Medium] 档（36dp 的圆、20dp
+ * 单色图标位），底栏上不写字；底栏上自己画的图形（上下文圆环、负载数字、发送键）按这个图标位对齐。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
  * 图标自己的读屏说明给 null，颜色经 LocalContentColor 给。
  */
 @Composable
@@ -52,10 +47,10 @@ fun BarButton(
             backdrop = currentGlassBackdrop(),
             modifier = Modifier.semantics { contentDescription = description },
             enabled = enabled,
-            size = BarButtonSize,
+            size = IconButtonSize.Medium.box,
             onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
         ) {
-            Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(IconButtonSize.Medium.icon), contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalContentColor provides content) { icon() }
             }
         }

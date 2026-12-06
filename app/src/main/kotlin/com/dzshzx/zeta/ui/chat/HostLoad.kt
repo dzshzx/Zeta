@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -70,7 +71,7 @@ fun rememberHostCpu(backend: String, active: Boolean): State<HostCpu?> {
 fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
     val percent = cpu()?.percent ?: return
     BarButton(description = Strings.chatDeviceLoadCpu(percent), onClick = onClick) {
-        Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(IconButtonSize.Medium.icon), contentAlignment = Alignment.Center) {
             Text(
                 // 文字按行高居中时数字偏下（行里下面留着降部的位置），往上挪回到字形的正中
                 modifier = Modifier.offset(y = DIGIT_RAISE),
