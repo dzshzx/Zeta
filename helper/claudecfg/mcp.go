@@ -100,7 +100,7 @@ func (s *Store) mcpEntries(cwd string) []mcpEntry {
 }
 
 func (s *Store) scanMcp(cwd string) ([]mcpEntry, error) {
-	return s.spec.scanMcp(s, cwd)
+	return s.spec.mcp.scan(s, cwd)
 }
 
 func (s *Store) claudeScanMcp(cwd string) ([]mcpEntry, error) {
@@ -434,7 +434,7 @@ func mcpTarget(e mcpEntry) string {
 
 // McpStatus 逐个连接做健康检查（claude mcp list），可能要十几秒；它会把配置里的 stdio 服务器都起一遍（和每次开对话时一样）。
 func (s *Store) McpStatus(ctx context.Context, cwd string) (McpStatus, error) {
-	return s.spec.mcpStatus(s, ctx, cwd)
+	return s.spec.mcp.status(s, ctx, cwd)
 }
 
 func (s *Store) claudeMcpStatus(ctx context.Context, cwd string) (McpStatus, error) {
@@ -508,7 +508,7 @@ func secretsOf(cfg *object) []string {
 }
 
 func (s *Store) addJSON(ctx context.Context, cwd, scope, name string, cfg *object) error {
-	return s.spec.addMcpJSON(s, ctx, cwd, scope, name, cfg)
+	return s.spec.mcp.addJSON(s, ctx, cwd, scope, name, cfg)
 }
 
 func (s *Store) claudeAddJSON(ctx context.Context, cwd, scope, name string, cfg *object) error {
@@ -576,7 +576,7 @@ func (s *Store) RemoveMcp(ctx context.Context, scope, name, cwd string) error {
 	if !slices.Contains(mcpScopes, scope) {
 		return locales.Err("cfgMcpBadScope")
 	}
-	return s.spec.removeMcp(s, ctx, scope, name, cwd)
+	return s.spec.mcp.remove(s, ctx, scope, name, cwd)
 }
 
 func (s *Store) claudeRemoveMcp(ctx context.Context, scope, name, cwd string) error {
@@ -603,7 +603,7 @@ func (s *Store) SetMcpToken(ctx context.Context, scope, name, cwd, token string)
 	if scope != "user" && scope != "local" {
 		return locales.Err("cfgMcpNotEditable")
 	}
-	return s.spec.setMcpToken(s, ctx, scope, name, cwd, token)
+	return s.spec.mcp.setToken(s, ctx, scope, name, cwd, token)
 }
 
 func (s *Store) claudeSetMcpToken(ctx context.Context, scope, name, cwd, token string) error {

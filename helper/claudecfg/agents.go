@@ -52,12 +52,12 @@ var (
 )
 
 // agentKeys 是这个工具的 Subagent 前言里 Zeta 改写的键。
-func (s *Store) agentKeys() []string { return s.spec.agentKeys }
+func (s *Store) agentKeys() []string { return s.spec.paths.agentKeys }
 
 // ValidAgentName：小写字母、数字和连字符，以字母或数字开头，最长 64。
 func ValidAgentName(name string) bool { return agentNamePattern.MatchString(name) }
 
-func (s *Store) agentsRoot() string { return s.spec.agentsDir(s.Home()) }
+func (s *Store) agentsRoot() string { return s.spec.paths.agentsDir(s.Home()) }
 
 // Agents 列出 ~/.claude/agents（或 ~/.gemini/config/agents）下（含子目录，跟着符号链接走）的 Subagent，按路径排。
 func (s *Store) Agents() []Subagent { return s.AgentsIn("") }
@@ -67,14 +67,14 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
 	known := s.agentKeys()
 	out := readAgentDir(dir, "", "user", false, known)
-	if cwd != "" && s.spec.workspaceRoot != nil && s.spec.workspaceAgentsRel != "" {
-		wsRoot := s.spec.workspaceRoot(cwd, s.Home())
+	if cwd != "" && s.spec.paths.workspaceRoot != nil && s.spec.paths.workspaceAgentsRel != "" {
+		wsRoot := s.spec.paths.workspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
 			seen := map[string]bool{}
 			for _, a := range out {
 				seen[a.Name] = true
 			}
-			rel := s.spec.workspaceAgentsRel
+			rel := s.spec.paths.workspaceAgentsRel
 			for _, a := range readAgentDir(wsRoot+"/"+rel, rel+"/", "project", true, known) {
 				if !seen[a.Name] {
 					out = append(out, a)

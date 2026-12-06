@@ -1289,6 +1289,15 @@
   "@errAgyConfigUnsupported": {
     "description": "配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。"
   },
+  "errConfigUnsupported": "{tool} 不支持该配置项",
+  "@errConfigUnsupported": {
+    "description": "配置页出错：当前工具不支持这项配置或该取值。",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "cfgToolPermissionAgyOnly": "仅 Antigravity 有默认工具放行",
   "@cfgToolPermissionAgyOnly": {
     "description": "配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。"

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -25,33 +26,6 @@ func codexRulesDir(home string) string         { return codexDir(home) + "/rules
 func codexSkillsDir(home string) string        { return codexDir(home) + "/skills" }
 func codexAgentsDir(home string) string        { return codexDir(home) + "/agents" }
 func codexModelsCachePath(home string) string  { return codexDir(home) + "/models_cache.json" }
-
-// CodexCommonTools 与 CodexOtherTools 是 Codex CLI 的内置工具列表（供工具权限页展示）。
-var CodexCommonTools = []ToolInfo{
-	tool("exec_command", locales.M("toolAgyCommand"), "exec_command(git status)"),
-	tool("apply_patch", locales.M("toolAgyWriteFile"), "apply_patch(src/)"),
-	tool("web_search", locales.M("toolAgyReadUrl"), "web_search(golang)"),
-	tool("view_image", locales.M("toolAgyReadFile"), "view_image(screenshot.png)"),
-	tool("mcp", locales.M("toolAgyMcp"), "mcp(github/*)"),
-}
-
-var CodexOtherTools = []ToolInfo{
-	tool("shell", locales.M("toolAgyCommand"), "shell(npm test)"),
-	tool("file_change", locales.M("toolAgyWriteFile"), "file_change(README.md)"),
-	tool("spawn_agent", locales.M("toolAgent"), "spawn_agent(reviewer)"),
-}
-
-// CodexBuiltinGroup 返回 Codex 全部内置工具组成的权限分组（不含 mcp）。
-func CodexBuiltinGroup() PermissionGroup {
-	var names []string
-	for _, t := range append(slices.Clone(CodexCommonTools), CodexOtherTools...) {
-		if t.Name == "mcp" {
-			continue
-		}
-		names = append(names, t.Name)
-	}
-	return PermissionGroup{Tools: names}
-}
 
 var codexAgentKnown = []string{"name", "description", "model", "tools"}
 
@@ -120,7 +94,7 @@ func applyCodexDefaultMode(s *object, mode string) error {
 		s.set("approval_policy", "never")
 		s.set("sandbox_mode", "danger-full-access")
 	default:
-		return locales.Err("errAgyConfigUnsupported")
+		return locales.Err("errConfigUnsupported", "tool", harnessdef.Codex.DisplayName())
 	}
 	return nil
 }

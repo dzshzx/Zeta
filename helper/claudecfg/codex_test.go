@@ -321,3 +321,60 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
 		t.Fatalf("ModelCatalog=%+v", cat)
 	}
 }
+
+func TestCodexRefusesToolPermissionTableAndUsesCodexErrorWording(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	initial := "model = \"gpt-5.4\"\napproval_policy = \"on-request\"\nsandbox_mode = \"workspace-write\"\n"
+	write(t, cfgPath, initial)
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	assertCodexUnsupported := func(what string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s 应拒绝执行", what)
+		}
+		if !strings.Contains(err.Error(), "Codex") || strings.Contains(err.Error(), "Antigravity") {
+			t.Fatalf("%s 报错应指明 Codex 且不含 Antigravity，实际为：%v", what, err)
+		}
+	}
+
+	_, err := st.Permissions()
+	assertCodexUnsupported("Permissions", err)
+	_, err = st.SetToolPermission("exec_command", Allow)
+	assertCodexUnsupported("SetToolPermission", err)
+	_, err = st.AddPermissionRule(Rule{Allow, "exec_command(git status)"})
+	assertCodexUnsupported("AddPermissionRule", err)
+	_, err = st.RemovePermissionRule(Rule{Allow, "exec_command(git status)"})
+	assertCodexUnsupported("RemovePermissionRule", err)
+	_, err = st.ReplacePermissionRule(Rule{Allow, "a"}, Rule{Deny, "b"})
+	assertCodexUnsupported("ReplacePermissionRule", err)
+	_, err = st.SetGroupPermission(PermissionGroup{Tools: []string{"exec_command"}}, true)
+	assertCodexUnsupported("SetGroupPermission", err)
+	_, err = st.AutoMode()
+	assertCodexUnsupported("AutoMode", err)
+	_, err = st.SetAutoMode(&AutoModeConfig{Allow: []string{"ok"}})
+	assertCodexUnsupported("SetAutoMode", err)
+	_, err = st.AdditionalDirectories()
+	assertCodexUnsupported("AdditionalDirectories", err)
+	_, err = st.SetAdditionalDirectories([]string{"/tmp"})
+	assertCodexUnsupported("SetAdditionalDirectories", err)
+	_, err = st.DisableBypassPermissionsMode()
+	assertCodexUnsupported("DisableBypassPermissionsMode", err)
+	_, err = st.SetDisableBypassPermissionsMode("disable")
+	assertCodexUnsupported("SetDisableBypassPermissionsMode", err)
+	_, err = st.SetDefaultPermissionMode(ctx, "unknown-mode")
+	assertCodexUnsupported("SetDefaultPermissionMode(unknown)", err)
+
+	view := st.PermissionsView(nil, home, "gh", []string{"list"})
+	if len(view.Builtin) != 0 || len(view.Rules) != 0 || len(view.Servers) != 0 || view.Focus != nil {
+		t.Fatalf("Codex PermissionsView 应为空视图：%+v", view)
+	}
+
+	got := read(t, cfgPath)
+	if got != initial || strings.Contains(got, "[permissions]") || strings.Contains(got, "[autoMode]") {
+		t.Fatalf("Codex config.toml 不应被写入非原生权限表：\n%s", got)
+	}
+}

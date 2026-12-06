@@ -131,7 +131,7 @@ func (claude) DisplayName() string { return "Claude Code" }
 func (claude) Caps() Caps {
 	return Caps{Rewind: true, Fork: true, ShellContext: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
-		SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
+		PermissionRules: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 	}}
 }
 
@@ -171,7 +171,7 @@ func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
 	return Caps{Fork: true, HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
+		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort: sessionproto.EffortPerModel,
 		Pages:  []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
 	}}

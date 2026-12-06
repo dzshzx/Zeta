@@ -117,6 +117,9 @@ func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	if (info.Files.MemoryIndex != "") != info.Caps.AutoMemory {
 		t.Errorf("%s 的记忆索引和自动记忆对不上", info.Name)
 	}
+	if (info.RuleExample != "") != info.Caps.PermissionRules {
+		t.Errorf("%s 的规则举例（%q）和工具权限表能力（%v）对不上", info.Name, info.RuleExample, info.Caps.PermissionRules)
+	}
 }
 
 // checkModes：默认模式在模式表里，有默认工具放行的才有它的档位。
@@ -218,6 +221,25 @@ func TestClaude21337Capabilities(t *testing.T) {
 	for _, name := range newTools {
 		if _, ok := ToolNamed(name); !ok {
 			t.Errorf("claudeTools 缺少内置工具 %s", name)
+		}
+	}
+}
+
+func TestPermissionRulesCapAndTracksTask(t *testing.T) {
+	if !Claude.Caps().PermissionRules || !Agy.Caps().PermissionRules || Codex.Caps().PermissionRules {
+		t.Fatalf("PermissionRules 能力位异常：claude=%v agy=%v codex=%v",
+			Claude.Caps().PermissionRules, Agy.Caps().PermissionRules, Codex.Caps().PermissionRules)
+	}
+	for _, name := range []string{"Bash", "Monitor", "Agent", "Task", "Workflow", "run_command", "invoke_subagent", "run_workflow", "exec_command", "shell", "spawn_agent"} {
+		tool, ok := ToolNamed(name)
+		if !ok || !tool.TracksTask() {
+			t.Errorf("工具 %s 应标记为可发起后台任务：ok=%v tool=%+v", name, ok, tool)
+		}
+	}
+	for _, name := range []string{"Read", "read_file", "apply_patch", "view_image"} {
+		tool, ok := ToolNamed(name)
+		if !ok || tool.TracksTask() {
+			t.Errorf("工具 %s 不应标记为可发起后台任务：ok=%v tool=%+v", name, ok, tool)
 		}
 	}
 }

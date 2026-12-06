@@ -47,14 +47,14 @@ type Skills struct {
 	Commands []Command     `json:"commands,omitempty"` // 用户级 ~/.claude/commands/ 与项目级 .claude/commands/
 }
 
-func (s *Store) skillsRoot() string { return s.spec.skillsDir(s.Home()) }
+func (s *Store) skillsRoot() string { return s.spec.paths.skillsDir(s.Home()) }
 
 // Skills 读 Skills 页。
 func (s *Store) Skills() Skills { return s.SkillsIn("") }
 
 // SkillsIn 读 Skills 页（agy 下同时扫描 cwd 所属工作区的 .agents/skills）。
 func (s *Store) SkillsIn(cwd string) Skills {
-	return s.spec.skills(s, cwd)
+	return s.spec.memorySkills.skills(s, cwd)
 }
 
 func (s *Store) claudeSkills(cwd string) Skills {
@@ -137,7 +137,7 @@ func readCommandDir(dir, scope string) []Command {
 }
 
 func (st *Store) checkSkillName(name string) error {
-	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || slices.Contains(st.spec.reservedSkills, name) || hasControl(name) {
+	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || slices.Contains(st.spec.memorySkills.reservedSkills, name) || hasControl(name) {
 		return locales.Err("cfgSkillBadName")
 	}
 	return nil
@@ -147,7 +147,7 @@ func (st *Store) checkSkillName(name string) error {
 // 下的 "off" 去掉，别的取值（name-only 之类）不动。
 func (st *Store) SetSkillEnabled(s Skill, enabled bool) error {
 	if !st.spec.Caps().SkillToggle {
-		return locales.Err("errAgyConfigUnsupported")
+		return st.unsupportedConfigErr()
 	}
 	if err := st.checkSkillName(s.Name); err != nil {
 		return err

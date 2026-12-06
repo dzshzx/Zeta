@@ -4752,6 +4752,20 @@ func (msgs Messages) ErrAgyConfigUnsupported() string {
 	return Catalog.Format(msgs.locale, "errAgyConfigUnsupported", nil)
 }
 
+// ErrConfigUnsupported says "{tool} 不支持该配置项"
+// in the language the app shows.
+//
+// 配置页出错：当前工具不支持这项配置或该取值。
+func ErrConfigUnsupported(tool string) string { return In(i18n.Locale()).ErrConfigUnsupported(tool) }
+
+// ErrConfigUnsupported says "{tool} 不支持该配置项"
+// in the language of msgs.
+//
+// 配置页出错：当前工具不支持这项配置或该取值。
+func (msgs Messages) ErrConfigUnsupported(tool string) string {
+	return Catalog.Format(msgs.locale, "errConfigUnsupported", map[string]any{"tool": tool})
+}
+
 // CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
 // in the language the app shows.
 //
