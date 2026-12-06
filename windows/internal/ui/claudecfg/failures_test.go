@@ -212,3 +212,38 @@ func uiShowsPart(f *fixture, part string) bool {
 	f.tt.Frame()
 	return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, part) })
 }
+
+// 切换自动压缩时后台只改远端，本机这项设置回到界面线程才写：本机这几项（自动压缩、压缩时机、自动标题）存在同一串里，
+// 读改写整串，后台写会和界面线程上改自动标题交错，丢掉其中一项。
+func TestAutoCompactWritesLocalOnTheUIThread(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		if method == "config.defaults.setAutoCompact" {
+			on, _ := params["value"].(bool)
+			return coreapi.Defaults{AutoCompactEnabled: &on}, true, nil
+		}
+		return nil, false, nil
+	})
+	var background, posted []func()
+	f.page.opts.Run = func(fn func()) { background = append(background, fn) }
+	f.page.opts.Post = func(fn func()) { posted = append(posted, fn) }
+	if !f.page.opts.Device.AutoCompact() {
+		t.Fatal("自动压缩默认应开着")
+	}
+	f.press(locales.ClaudecfgAutoCompact())
+	f.press(locales.ClaudecfgAutoTitle()) // 后台在改时，界面上关掉自动标题
+	if len(background) != 1 {
+		t.Fatalf("应有 1 件后台的事，实际 %d", len(background))
+	}
+	background[0]()
+	if !f.page.opts.Device.AutoCompact() {
+		t.Fatal("后台线程不应写本机设置")
+	}
+	for _, fn := range posted {
+		fn()
+	}
+	f.tt.Frame()
+	if f.page.opts.Device.AutoCompact() || f.page.opts.Device.AutoTitle() {
+		t.Fatalf("回到界面线程后：自动压缩 %v，自动标题 %v，都应已关", f.page.opts.Device.AutoCompact(), f.page.opts.Device.AutoTitle())
+	}
+}

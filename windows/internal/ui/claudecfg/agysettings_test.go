@@ -3,7 +3,6 @@ package claudecfg
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -67,26 +66,27 @@ func TestAgySettingsDraftAndOrchestratorEffortRules(t *testing.T) {
 		t.Fatalf("不应清空 executorEffort，实际 %q", p.agySet.executorEffort)
 	}
 
-	// 只改 executorEffort：生成完整 draft，未知 planner 保持原样，ToolPermission 为 nil，密码留空不变
+	// 只改 executorEffort：只发 executor 的思考强度；未知 planner、按 ID 写的 executor 模型、密码与信任工作区都不发
 	p.agySet.executorEffort = "high"
 	if !p.agySettingsDirty() {
 		t.Fatal("改了 executorEffort 后应为脏")
 	}
-	draft := p.agySettingsDraft()
-	if draft.ToolPermission != nil {
-		t.Fatalf("ToolPermission 应为 nil，实际 %v", *draft.ToolPermission)
+	patch, ok := p.agySettingsPatch()
+	if !ok || patch.ToolPermission != nil || patch.SandboxProxy != nil || patch.TrustedWorkspaces != nil || patch.GCP != nil {
+		t.Fatalf("只改思考强度时 patch 不符预期：%+v", patch)
 	}
-	if draft.Orchestrator.PlannerModel != "custom-unknown-raw" || draft.Orchestrator.PlannerEffort != "" {
-		t.Fatalf("未知 planner 应原样保留：%+v", draft.Orchestrator)
+	if o := patch.Orchestrator; o == nil || o.PlannerModel != nil || o.PlannerEffort != nil || o.ExecutorModel != nil || o.ExecutorEffort == nil || *o.ExecutorEffort != "high" {
+		t.Fatalf("orchestrator patch 不符预期：%+v", patch.Orchestrator)
 	}
-	if draft.Orchestrator.ExecutorModel != "gemini-4-neon" || draft.Orchestrator.ExecutorEffort != "high" {
-		t.Fatalf("executor draft 不符预期：%+v", draft.Orchestrator)
-	}
-	if draft.SandboxProxy.Password != "" || draft.SandboxProxy.ClearPassword {
-		t.Fatalf("未改密码时不应清空或带密码：%+v", draft.SandboxProxy)
-	}
-	if !slices.Equal(draft.TrustedWorkspaces, []string{"/w/a"}) {
-		t.Fatalf("trustedWorkspaces 不符预期：%v", draft.TrustedWorkspaces)
+
+	// 换模型：发选中的模型和对应档位；换成跟随默认只发空模型
+	p.applyAgySettingsData(base)
+	p.agySet.executorModel, p.agySet.executorEffort = "claude-sonnet", "low"
+	p.agySet.plannerModel = ""
+	patch, _ = p.agySettingsPatch()
+	if o := patch.Orchestrator; o == nil || o.ExecutorModel == nil || *o.ExecutorModel != "claude-sonnet" || o.ExecutorEffort == nil || *o.ExecutorEffort != "low" ||
+		o.PlannerModel == nil || *o.PlannerModel != "" || o.PlannerEffort != nil {
+		t.Fatalf("换模型 patch 不符预期：%+v", patch.Orchestrator)
 	}
 
 	// 仅标记清除密码
@@ -95,52 +95,55 @@ func TestAgySettingsDraftAndOrchestratorEffortRules(t *testing.T) {
 	if !p.agySettingsDirty() {
 		t.Fatal("标记清除密码后应为脏")
 	}
-	draft = p.agySettingsDraft()
-	if !draft.SandboxProxy.ClearPassword || draft.SandboxProxy.Password != "" {
-		t.Fatalf("仅清除密码 draft 不符预期：%+v", draft.SandboxProxy)
+	patch, _ = p.agySettingsPatch()
+	if sp := patch.SandboxProxy; sp == nil || !sp.ClearPassword || sp.Password != nil || sp.HTTP != nil {
+		t.Fatalf("仅清除密码 patch 不符预期：%+v", patch.SandboxProxy)
+	}
+	if patch.Orchestrator != nil || patch.TrustedWorkspaces != nil {
+		t.Fatalf("仅清除密码不应带别的字段：%+v", patch)
 	}
 }
 
-func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]coreapi.AgySettingsDraft) {
+func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]coreapi.AgySettingsPatch) {
 	t.Helper()
-	var drafts []coreapi.AgySettingsDraft
+	var patches []coreapi.AgySettingsPatch
 	f := newFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {
 		case "config.agy.settings.read":
 			return initial, true, nil
 		case "config.agy.settings.update":
-			b, err := json.Marshal(params["draft"])
+			if params["draft"] != nil {
+				return nil, true, errors.New("不应发整页草稿")
+			}
+			b, err := json.Marshal(params["patch"])
 			if err != nil {
 				return nil, true, err
 			}
-			var got coreapi.AgySettingsDraft
+			var got coreapi.AgySettingsPatch
 			if err := json.Unmarshal(b, &got); err != nil {
 				return nil, true, err
 			}
-			drafts = append(drafts, got)
-			initial.EnableTerminalSandbox = got.EnableTerminalSandbox
-			initial.AllowNonWorkspaceAccess = got.AllowNonWorkspaceAccess
-			initial.ArtifactReviewPolicy = got.ArtifactReviewPolicy
-			initial.UseG1Credits = got.UseG1Credits
-			initial.QueuedMessages = got.QueuedMessages
-			initial.SandboxProxy.HTTP = got.SandboxProxy.HTTP
-			initial.SandboxProxy.HTTPS = got.SandboxProxy.HTTPS
-			initial.SandboxProxy.NoProxy = got.SandboxProxy.NoProxy
-			initial.SandboxProxy.Username = got.SandboxProxy.Username
-			if got.SandboxProxy.ClearPassword {
-				initial.SandboxProxy.HasPassword = false
-			} else if got.SandboxProxy.Password != "" {
-				initial.SandboxProxy.HasPassword = true
+			patches = append(patches, got)
+			set := func(dst *bool, v *bool) {
+				if v != nil {
+					*dst = *v
+				}
 			}
-			initial.TrustedWorkspaces = got.TrustedWorkspaces
-			initial.CustomModelsConfig = got.CustomModelsConfig
-			initial.GCP = got.GCP
+			set(&initial.EnableTerminalSandbox, got.EnableTerminalSandbox)
+			set(&initial.AllowNonWorkspaceAccess, got.AllowNonWorkspaceAccess)
+			if sp := got.SandboxProxy; sp != nil {
+				if sp.ClearPassword {
+					initial.SandboxProxy.HasPassword = false
+				} else if sp.Password != nil {
+					initial.SandboxProxy.HasPassword = true
+				}
+			}
 			return initial, true, nil
 		}
 		return nil, false, nil
 	})
-	return f, &drafts
+	return f, &patches
 }
 
 func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
@@ -177,20 +180,20 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	}
 	f.clickButtonN(locales.CommonDelete(), 0)
 
-	// 点击顶部保存：直接提交整页草稿
+	// 点击顶部保存：只提交改过的开关与清除密码
 	f.click(locales.CommonSave())
 	if len(*drafts) != 1 {
-		t.Fatalf("点保存应发送 1 次 draft，实际 %d 次", len(*drafts))
+		t.Fatalf("点保存应发送 1 次 patch，实际 %d 次", len(*drafts))
 	}
 	got := (*drafts)[0]
-	if got.ToolPermission != nil || !got.EnableTerminalSandbox {
+	if got.ToolPermission != nil || got.EnableTerminalSandbox == nil || !*got.EnableTerminalSandbox {
 		t.Fatalf("应包含 enableTerminalSandbox=true 且 toolPermission=nil：%+v", got)
 	}
-	if !got.SandboxProxy.ClearPassword || got.SandboxProxy.Password != "" || got.SandboxProxy.HTTP != "http://127.0.0.1:7890" {
-		t.Fatalf("proxy draft 不符预期：%+v", got.SandboxProxy)
+	if sp := got.SandboxProxy; sp == nil || !sp.ClearPassword || sp.Password != nil || sp.HTTP != nil {
+		t.Fatalf("proxy patch 不符预期：%+v", got.SandboxProxy)
 	}
-	if got.GCP.Project != "p1" || got.GCP.Location != "us-central1" || f.page.agySettingsDirty() {
-		t.Fatalf("保存后未改动字段应保留且不再为脏：%+v", got)
+	if got.GCP != nil || got.ArtifactReviewPolicy != nil || got.QueuedMessages != nil || f.page.agySettingsDirty() {
+		t.Fatalf("未改动字段不应发送，保存后不再为脏：%+v", got)
 	}
 }
 

@@ -149,15 +149,16 @@ func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
 	cf := &confirm{kind: kind, user: user, later: later, open: true, code: true}
 	p.prepareModal()
 	p.dialog.openConfirm(cf)
+	done := func(changes *coreapi.CodeChanges, err error) {
+		cf.asked, cf.changes = true, changes
+		if err != nil {
+			cf.failed = err.Error()
+		}
+	}
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		changes, err := conv.CodeChanges(ctx, user.ID)
-		return func() {
-			cf.asked, cf.changes = true, changes
-			if err != nil {
-				cf.failed = err.Error()
-			}
-		}
-	})
+		return func() { done(changes, err) }
+	}, func(err error) { done(nil, err) })
 }
 
 // confirmed 照确认框里选的做。
@@ -267,21 +268,22 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	editing.submitting = true
 	p.list.ScrollToEnd()
 	p.failed = nil
+	done := func(err error) {
+		if p.acts.editing != editing {
+			return
+		}
+		editing.submitting = false
+		if err != nil {
+			p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
+			p.putBack(m)
+			return
+		}
+		p.acts.editing = nil
+	}
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		err := conv.Rewrite(ctx, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
-		return func() {
-			if p.acts.editing != editing {
-				return
-			}
-			editing.submitting = false
-			if err != nil {
-				p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
-				p.putBack(m)
-				return
-			}
-			p.acts.editing = nil
-		}
-	})
+		return func() { done(err) }
+	}, done)
 	return true
 }
 

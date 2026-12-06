@@ -98,6 +98,25 @@ type modelMenuCacheKey struct {
 	chosenSet      bool
 	reportedModel  string
 	process        bool
+	// models 是对话报来的模型清单（BuildModelMenu 用它解析显示名）的哈希：中转时它不进模型来源、来源代数不变。
+	models uint64
+}
+
+// modelsHash 是模型清单里解析名字要用的各项的 FNV-1a 哈希（每帧都算，不分配内存）。
+func modelsHash(list []chat.ModelOption) uint64 {
+	h := uint64(14695981039346656037)
+	add := func(s string) {
+		for i := 0; i < len(s); i++ {
+			h = (h ^ uint64(s[i])) * 1099511628211
+		}
+		h = (h ^ 0xff) * 1099511628211 // 各项之间的分隔，"ab"+"c" 与 "a"+"bc" 不同
+	}
+	for _, m := range list {
+		add(m.Value)
+		add(m.DisplayName)
+		add(m.ResolvedModel)
+	}
+	return h
 }
 
 type modelMenuCache struct {
@@ -118,6 +137,7 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		tool:          tool,
 		reportedModel: p.state.ReportedModel,
 		process:       p.state.Process,
+		models:        modelsHash(p.state.Models),
 	}
 	if p.state.Model != nil {
 		cacheKey.chosen = *p.state.Model

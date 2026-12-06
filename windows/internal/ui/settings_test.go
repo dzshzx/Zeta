@@ -240,11 +240,12 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f.see(t, "连接", "检查连接", "新对话默认", "默认模型", "Claude Code", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限", "删除设备")
 
 	// 关掉自动压缩：存在这台的设置里，离开设备页时交给开着的对话（这里没有对话，只看存上了）
+	// 先改远端 settings.json，成了回到界面线程再存本机这一项
 	f.press(t, "自动压缩上下文")
-	entries, _ := f.hub.Settings().Store().Strings("remoteClaude")
-	if !strings.Contains(strings.Join(entries, ","), x.ID+"/autoCompact=false") {
-		t.Fatalf("自动压缩没存上：%v", entries)
-	}
+	f.until(t, "自动压缩存上", func() bool {
+		entries, _ := f.hub.Settings().Store().Strings("remoteClaude")
+		return strings.Contains(strings.Join(entries, ","), x.ID+"/autoCompact=false")
+	})
 
 	// 点进记忆是设备页里的子页，返回与 Esc 都回到设备页；子页开着时侧栏不标 Esc
 	f.click(t, "记忆")
