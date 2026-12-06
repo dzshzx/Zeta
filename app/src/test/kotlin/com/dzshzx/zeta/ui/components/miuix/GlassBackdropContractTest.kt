@@ -4,14 +4,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.ChatUsage
@@ -364,5 +368,62 @@ class GlassBackdropContractTest : ShotTest() {
         val disabledNode = compose.onNodeWithContentDescription("测试底栏钮").fetchSemanticsNode()
         assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in disabledNode.config)
         assertFalse("玻璃底栏钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
+    }
+
+    @Test
+    fun glassDropdownPillAndSearchInputAlignWithGlassPillHeight() {
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Column {
+                    DropdownPill(
+                        text = "本机",
+                        chevronDescription = "切换设备",
+                        onClick = {},
+                        glass = true,
+                        modifier = Modifier.testTag("dropdown-glass"),
+                    )
+                    DropdownPill(
+                        text = "非玻璃",
+                        chevronDescription = "切换选项",
+                        onClick = {},
+                        glass = false,
+                        modifier = Modifier.testTag("dropdown-plain"),
+                    )
+                    GlassSearchInputField(
+                        query = "",
+                        onQueryChange = {},
+                        expanded = false,
+                        onExpandedChange = {},
+                        label = "搜索",
+                        glass = true,
+                        backdrop = null,
+                        modifier = Modifier.testTag("search-glass"),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val glassDropdownHeight = compose.onNodeWithTag("dropdown-glass").getBoundsInRoot().height
+        val plainDropdownHeight = compose.onNodeWithTag("dropdown-plain").getBoundsInRoot().height
+        val glassSearchHeight = compose.onNodeWithTag("search-glass").getBoundsInRoot().height
+        assertEquals(
+            "玻璃态 DropdownPill 高度应对齐 GlassPillGroupHeight",
+            GlassPillGroupHeight.value,
+            glassDropdownHeight.value,
+            0.5f,
+        )
+        assertEquals(
+            "非玻璃态 DropdownPill 高度应保持 38dp",
+            38.dp.value,
+            plainDropdownHeight.value,
+            0.5f,
+        )
+        assertEquals(
+            "GlassSearchInputField 高度应对齐 GlassPillGroupHeight",
+            GlassPillGroupHeight.value,
+            glassSearchHeight.value,
+            0.5f,
+        )
     }
 }

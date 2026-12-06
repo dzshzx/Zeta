@@ -33,8 +33,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
 val LocalInGlassTopBar = staticCompositionLocalOf { false }
 
-/** 玻璃圆钮里图标的大小（在 44dp 圆钮中留出透气留白）。 */
-private val GlassTopBarIconSize = 22.dp
+/** 44dp 玻璃圆钮内图标尺寸，与 [GlassActionPillGroup] 内的 [IconButtonSize.Large]（24dp）统一基准。 */
+private val GlassTopBarIconSize = IconButtonSize.Large.icon
 
 /**
  * 只放一个图标的按钮（顶栏的新建、刷新，侧栏的圆钮，回到底部）；图标按钮都从它建，不在页面里各自写一份。[glass] 时画成 Miuix 的玻璃圆钮（在玻璃顶栏里默认如此， 见
