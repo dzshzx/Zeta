@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // runClaudePluginCmd 可在单元测试中替换，避免依赖宿主真实 `claude` 命令。
 var runClaudePluginCmd = defaultRunClaudePluginCmd
 
 func defaultRunClaudePluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {
-	const script = `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CLAUDE_BIN:-claude}" plugin "$@"`
+	const script = harnessdef.ShellPath + `exec ` + harnessdef.ClaudeBin + ` plugin "$@"`
 	var extraEnv []string
 	if bin := strings.TrimSpace(os.Getenv("ZETA_CLAUDE_BIN")); bin != "" {
 		extraEnv = append(extraEnv, "ZETA_CLAUDE_BIN="+bin)

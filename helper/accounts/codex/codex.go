@@ -305,29 +305,14 @@ func scanProcCodex(home string, seenPID map[int]bool, seenMark map[string]bool) 
 }
 
 func inspectCodexProc(pid int, cleanHome, cleanCodexDir string, seenMark map[string]bool) (accounts.Proc, bool) {
-	if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
-		return accounts.Proc{}, false
-	}
-	argv := accounts.ReadCmdline(pid)
-	if len(argv) == 0 || !codexstore.IsCodexSessionCmdline(argv) {
-		return accounts.Proc{}, false
-	}
-	if accounts.ReadProcEnv(pid, codexQuotaProbeEnv) == "1" {
-		return accounts.Proc{}, false
-	}
-	if !codexProcMatchesHome(pid, cleanHome, cleanCodexDir) {
-		return accounts.Proc{}, false
-	}
-	mark := accounts.ReadProcEnv(pid, "ZETA_HOST")
-	if mark != "" && seenMark[mark] {
-		return accounts.Proc{}, false
-	}
-	return accounts.Proc{
-		PID:    pid,
-		Owner:  accounts.OwnerFromMark(mark),
-		Status: "idle",
-		Kind:   "codex",
-	}, true
+	return accounts.InspectSessionProc(pid, accounts.SessionProcMatch{
+		Kind:    "codex",
+		Cmdline: codexstore.IsCodexSessionCmdline,
+		Env: func(pid int) bool {
+			return accounts.ReadProcEnv(pid, codexQuotaProbeEnv) != "1" && codexProcMatchesHome(pid, cleanHome, cleanCodexDir)
+		},
+		SkipMark: func(mark string) bool { return mark != "" && seenMark[mark] },
+	})
 }
 
 func codexProcMatchesHome(pid int, cleanHome, cleanCodexDir string) bool {

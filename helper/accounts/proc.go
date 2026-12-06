@@ -23,3 +23,29 @@ func ReadProcEnv(pid int, key string) string {
 func ReadCmdline(pid int) []string {
 	return fsutil.ProcCmdline(pid)
 }
+
+// SessionProcMatch 是按 /proc 认出某个工具会话进程的规则。
+// Cmdline 判断命令行是不是该工具的会话进程；Env 按进程环境变量核对它属于当前账号目录；
+// SkipMark 非空时，对宿主标记（ZETA_HOST）返回真的进程不算。
+type SessionProcMatch struct {
+	Kind     string
+	Cmdline  func(argv []string) bool
+	Env      func(pid int) bool
+	SkipMark func(mark string) bool
+}
+
+// InspectSessionProc 按 m 检查 pid：排除读不到或已成僵尸的进程，命令行与环境变量都对上时返回空闲状态的 Proc。
+func InspectSessionProc(pid int, m SessionProcMatch) (Proc, bool) {
+	if _, state, ok := ReadProcStat(pid); !ok || state == 'Z' {
+		return Proc{}, false
+	}
+	argv := ReadCmdline(pid)
+	if len(argv) == 0 || !m.Cmdline(argv) || !m.Env(pid) {
+		return Proc{}, false
+	}
+	mark := ReadProcEnv(pid, "ZETA_HOST")
+	if m.SkipMark != nil && m.SkipMark(mark) {
+		return Proc{}, false
+	}
+	return Proc{PID: pid, Owner: OwnerFromMark(mark), Status: "idle", Kind: m.Kind}, true
+}

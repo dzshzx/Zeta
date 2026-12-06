@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -244,9 +245,7 @@ func readStopGrace() time.Duration {
 func buildChildEnv(base []string, home, name, key, harness, lang string) []string {
 	env := make([]string, 0, len(base)+4)
 	hasTodoTools := false
-	hasPath := false
-	localBin := filepath.Join(home, ".local", "bin")
-	for _, kv := range base {
+	for _, kv := range harnessdef.EnvWithLocalBin(base, home) {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
 			continue
@@ -260,17 +259,8 @@ func buildChildEnv(base []string, home, name, key, harness, lang string) []strin
 			} else {
 				continue
 			}
-		case "PATH":
-			hasPath = true
-			if !pathContains(v, localBin) {
-				v = v + ":" + localBin
-			}
-			kv = "PATH=" + v
 		}
 		env = append(env, kv)
-	}
-	if !hasPath {
-		env = append(env, "PATH="+localBin)
 	}
 	env = append(env, "LANG="+lang)
 	env = append(env, "ZETA_HOST="+cmp.Or(name, "zeta")+"/"+key)
@@ -278,13 +268,4 @@ func buildChildEnv(base []string, home, name, key, harness, lang string) []strin
 		env = append(env, "CLAUDE_CODE_ENABLE_TODO_TOOLS=1")
 	}
 	return env
-}
-
-func pathContains(pathVal, dir string) bool {
-	for _, p := range filepath.SplitList(pathVal) {
-		if p == dir {
-			return true
-		}
-	}
-	return false
 }

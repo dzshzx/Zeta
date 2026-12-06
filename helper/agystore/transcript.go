@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/conv"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -84,7 +84,7 @@ func SessionIDFromTranscript(agyDir, p string) (string, bool) {
 }
 
 // IsSessionID 判断 id 是否是合法的会话标识。
-func IsSessionID(id string) bool { return harnessdef.IsSessionID(id) }
+func IsSessionID(id string) bool { return fsutil.IsSessionID(id) }
 
 func toolCallID(stepIndex, idx int, tc rawTool) string {
 	return toolCallIDFor("", stepIndex, idx, tc)
@@ -410,16 +410,6 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 	}
 }
 
-func marshalRawNoEscape(v any) json.RawMessage {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(v) != nil {
-		return nil
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-}
-
 func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64) {
 	var blocks []transcript.Block
 	if strings.TrimSpace(st.Thinking) != "" {
@@ -437,7 +427,7 @@ func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64)
 			Type:    "tool_use",
 			ID:      callID,
 			Name:    name,
-			Input:   marshalRawNoEscape(clipped),
+			Input:   fsutil.MarshalRaw(clipped),
 			Clipped: wasClipped,
 		})
 	}
@@ -464,7 +454,7 @@ func plannerEventFor(st rawStep, sessionID string) (conv.HistoryEvent, bool) {
 		Message:   &msg,
 	}
 	if msg.Model != "" || usage != nil {
-		ev.Raw = marshalRawNoEscape(map[string]any{
+		ev.Raw = fsutil.MarshalRaw(map[string]any{
 			"type": "assistant",
 			"message": map[string]any{
 				"id":    msg.ID,

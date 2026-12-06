@@ -10,13 +10,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 const (
@@ -57,7 +57,8 @@ type ClientConfig struct {
 	OnRequest func(id json.RawMessage, method string, params json.RawMessage)
 }
 
-// StartConfig 描述启动子进程 JSON-RPC 服务端的参数。
+// StartConfig 描述启动子进程 JSON-RPC 服务端的参数。Bin 按 exec.Command 的规则查找，调用方要先解析好（见 harnessdef.LookCLI）；
+// Home 非空时子进程的 HOME 换成它，PATH 末尾补上它的 .local/bin。
 type StartConfig struct {
 	Bin    string
 	Args   []string
@@ -94,23 +95,14 @@ type Client struct {
 
 // StartClient 在独立进程组（Setpgid）中启动子进程并创建对应的 JSON-RPC 客户端。
 func StartClient(cfg StartConfig) (*Client, error) {
-	bin := cfg.Bin
-	if cfg.Home != "" && !strings.ContainsRune(bin, os.PathSeparator) {
-		if _, err := exec.LookPath(bin); err != nil {
-			cand := filepath.Join(cfg.Home, ".local", "bin", bin)
-			if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-				bin = cand
-			}
-		}
-	}
-	cmd := exec.Command(bin, cfg.Args...)
+	cmd := exec.Command(cfg.Bin, cfg.Args...)
 	if cfg.Cwd != "" {
 		cmd.Dir = cfg.Cwd
 	}
 	env := append(os.Environ(), cfg.Env...)
 	if cfg.Home != "" {
 		env = ReplaceEnvHome(env, cfg.Home)
-		env = appendLocalBinPath(env, cfg.Home)
+		env = harnessdef.EnvWithLocalBin(env, cfg.Home)
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}

@@ -3,6 +3,8 @@ package agystore
 import (
 	"path/filepath"
 	"sync"
+
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 const usageCacheMaxEntries = 1024
@@ -13,14 +15,6 @@ type SessionUsage struct {
 	MainTotal       [3]int64
 	MainLatestModel string
 	ChildModels     map[string][3]int64
-}
-
-// SessionHistoryUsage 是历史回放时统计出的子会话用量及全量落盘基线。
-type SessionHistoryUsage struct {
-	ByCall      map[string]map[string][3]int64
-	Unmatched   map[string][3]int64
-	MainTotal   [3]int64
-	ChildModels map[string][3]int64
 }
 
 type invokedChildCall struct {
@@ -250,7 +244,7 @@ func mergeModelTokens(dst, src map[string][3]int64) {
 }
 
 // HistoryUsage 统计父会话历史回放所需的子代理/swarm 用量与全量落盘基线。
-func HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
+func HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 	steps, err := readSteps(parentTranscript)
 	if err != nil {
 		return emptyHistoryUsage()
@@ -259,22 +253,22 @@ func HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
 }
 
 // HistoryUsage 复用 ReadTimeline 已读解的父会话步骤统计子代理/swarm 用量与全量落盘基线，避免二次读解父记录。
-func (tl *Timeline) HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
+func (tl *Timeline) HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 	if tl == nil || tl.steps == nil {
 		return HistoryUsage(agyDir, parentTranscript)
 	}
 	return historyUsageFromSteps(agyDir, parentTranscript, tl.steps)
 }
 
-func emptyHistoryUsage() SessionHistoryUsage {
-	return SessionHistoryUsage{
+func emptyHistoryUsage() conv.SessionHistoryUsage {
+	return conv.SessionHistoryUsage{
 		ByCall:      map[string]map[string][3]int64{},
 		Unmatched:   map[string][3]int64{},
 		ChildModels: map[string][3]int64{},
 	}
 }
 
-func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) SessionHistoryUsage {
+func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) conv.SessionHistoryUsage {
 	out := emptyHistoryUsage()
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	dbChildren := readDBChildren(agyDir)

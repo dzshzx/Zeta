@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -539,7 +540,7 @@ func (s *Store) claudeMcpStatus(ctx context.Context, cwd string) (McpStatus, err
 }
 
 // claudeScript 在 $1 里跑 claude，其余参数交给它；cwd 不在时在家目录里跑。
-const claudeScript = `PATH="$PATH:$HOME/.local/bin"; cd -- "$1" 2>/dev/null || cd; shift; exec "${ZETA_CLAUDE_BIN:-claude}" "$@"`
+const claudeScript = harnessdef.ShellPath + `cd -- "$1" 2>/dev/null || cd; shift; exec ` + harnessdef.ClaudeBin + ` "$@"`
 
 // claude 经登录 shell 在 cwd 里跑 claude 的子命令，返回它的输出；secrets 里的值不会出现在报错里。
 func (s *Store) claude(ctx context.Context, timeout time.Duration, cwd string, args []string, stdin []byte, secrets []string) (string, error) {

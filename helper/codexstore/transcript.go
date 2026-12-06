@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -267,16 +268,6 @@ type tokenUsageSnapshot struct {
 	OutputTokens         int64 `json:"output_tokens"`
 }
 
-func marshalRawNoEscape(v any) json.RawMessage {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(v) != nil {
-		return nil
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-}
-
 func (b *timelineBuilder) addEvent(ev conv.HistoryEvent) {
 	b.seq++
 	uid := fmt.Sprintf("codex-%d", b.seq)
@@ -299,7 +290,7 @@ func (b *timelineBuilder) addToolUse(ts int64, callID, name string, input map[st
 					Type:  "tool_use",
 					ID:    callID,
 					Name:  name,
-					Input: marshalRawNoEscape(input),
+					Input: fsutil.MarshalRaw(input),
 				}},
 			},
 		},
@@ -414,7 +405,7 @@ func (b *timelineBuilder) consumeMessage(ts int64, ri responseItemPayload) {
 			},
 		}
 		if b.currentModel != "" || b.lastUsage != nil {
-			ev.Raw = marshalRawNoEscape(map[string]any{
+			ev.Raw = fsutil.MarshalRaw(map[string]any{
 				"type": "assistant",
 				"message": map[string]any{
 					"id":    msgID,

@@ -92,7 +92,7 @@ func (claudeHarness) DebugLogs(e *Env) (string, string) {
 }
 
 var claudeCLI = sysops.CLITool{
-	Script:          `PATH="$PATH:$HOME/.local/bin"; exec claude "$@"`,
+	Script:          harnessdef.ShellPath + `exec ` + harnessdef.ClaudeBin + ` "$@"`,
 	Argv0:           "zeta-claude",
 	CLIName:         "Claude Code",
 	Command:         "claude",

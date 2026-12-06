@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -75,7 +76,7 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 		agyBin = "agy"
 	}
 	return bridgekit.StartClient(bridgekit.StartConfig{
-		Bin:    agyBin,
+		Bin:    harnessdef.LookCLI(agyBin, home),
 		Args:   buildACPArgs(extraDirs, agent, sandbox),
 		Cwd:    cwd,
 		Home:   home,

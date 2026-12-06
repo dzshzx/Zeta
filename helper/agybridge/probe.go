@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // ProbeModels 起一次临时 ACP 会话获取当前账号的 Antigravity 模型目录并写入磁盘缓存，退出前关闭并删除临时会话文件。
@@ -80,7 +81,7 @@ func resolveAgyBin(ctx context.Context, home string) string {
 	if p, err := exec.LookPath("agy"); err == nil && p != "" {
 		return p
 	}
-	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; command -v agy`)
+	cmd := exec.CommandContext(ctx, "bash", "-lc", harnessdef.ShellPath+`command -v agy`)
 	if home != "" {
 		cmd.Env = bridgekit.ReplaceEnvHome(os.Environ(), home)
 		cmd.Dir = home

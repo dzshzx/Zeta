@@ -70,7 +70,7 @@ func (codexHarness) DebugLogs(e *Env) (string, string) {
 }
 
 var codexCLI = sysops.CLITool{
-	Script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
+	Script:          harnessdef.ShellPath + `exec ` + harnessdef.CodexBin + ` "$@"`,
 	Argv0:           "zeta-codex",
 	CLIName:         "Codex CLI",
 	Command:         "codex",
@@ -263,7 +263,7 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
 		Usages: func(*Env) SubagentUsages {
-			return SubagentUsages{NewCodexSubagents(tl.HistoryUsage(r.codexDir, r.path))}
+			return SubagentUsages{NewModelSubagents("codex-children", tl.HistoryUsage(r.codexDir, r.path))}
 		},
 	}, nil
 }
@@ -305,7 +305,7 @@ func (r codexRecord) Image(string) (files.RecordImage, error) {
 }
 
 func (r codexRecord) SubagentUsages(*Env) SubagentUsages {
-	return SubagentUsages{NewCodexSubagents(codexstore.HistoryUsage(r.codexDir, r.path))}
+	return SubagentUsages{NewModelSubagents("codex-children", codexstore.HistoryUsage(r.codexDir, r.path))}
 }
 
 func (r codexRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudestore.SubagentRead, error) {

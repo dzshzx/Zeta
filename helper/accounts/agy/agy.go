@@ -347,21 +347,12 @@ func scanAgyBridgeProcs(home string) []accounts.Proc {
 }
 
 func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
-	if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
-		return accounts.Proc{}, false
-	}
-	argv := accounts.ReadCmdline(pid)
-	if len(argv) == 0 || !agystore.IsAgySessionCmdline(argv) {
-		return accounts.Proc{}, false
-	}
-	pHome := accounts.ReadProcEnv(pid, "HOME")
-	if pHome == "" || filepath.Clean(pHome) != cleanHome {
-		return accounts.Proc{}, false
-	}
-	return accounts.Proc{
-		PID:    pid,
-		Owner:  accounts.OwnerFromMark(accounts.ReadProcEnv(pid, "ZETA_HOST")),
-		Status: "idle",
-		Kind:   "agy",
-	}, true
+	return accounts.InspectSessionProc(pid, accounts.SessionProcMatch{
+		Kind:    "agy",
+		Cmdline: agystore.IsAgySessionCmdline,
+		Env: func(pid int) bool {
+			pHome := accounts.ReadProcEnv(pid, "HOME")
+			return pHome != "" && filepath.Clean(pHome) == cleanHome
+		},
+	})
 }

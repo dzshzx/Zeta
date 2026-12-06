@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -49,7 +50,7 @@ func QueryUsage(ctx context.Context, home, pkg string) (json.RawMessage, error) 
 	if home == "" {
 		home = "/"
 	}
-	args := append([]string{"-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude "$@"`, "zeta-claude"}, usageProbeArgs...)
+	args := append([]string{"-lc", harnessdef.ShellPath + `exec ` + harnessdef.ClaudeBin + ` "$@"`, "zeta-claude"}, usageProbeArgs...)
 	cmd := exec.Command("bash", args...)
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home, "ZETA_HOST="+pkg+"/quota")

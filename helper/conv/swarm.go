@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -576,7 +577,7 @@ func earlierStartIndex(msgs []sessionproto.SwarmMessage, endIdx, beforeSeq, limi
 
 // lookupMember 严格核对会话号 convID 是否属于当前对话的本地 swarm 名册。
 func (s *swarmObserver) lookupMember(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool) {
-	if s.host.session == nil || s.host.reader == nil || !harnessdef.IsSessionID(convID) {
+	if s.host.session == nil || s.host.reader == nil || !fsutil.IsSessionID(convID) {
 		return nil, sessionproto.SwarmMemberDetail{}, false
 	}
 	session, read := s.host.session(), s.host.reader()

@@ -24,7 +24,7 @@ type AgyPlugin struct {
 var runAgyPluginCmd = defaultRunAgyPluginCmd
 
 func defaultRunAgyPluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {
-	const script = `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" plugin "$@"`
+	const script = harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` plugin "$@"`
 	extraEnv := []string{"BROWSER=true"}
 	if bin := strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")); bin != "" {
 		extraEnv = append(extraEnv, "ZETA_AGY_BIN="+bin)

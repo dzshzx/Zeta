@@ -19,15 +19,6 @@ type SubagentFound struct {
 	Meta conv.SubagentMeta
 }
 
-// SessionHistoryUsage 是历史回放时统计出的 Codex 子线程用量及主会话基线。
-// 每个 [3]int64 依次为未缓存输入、输出、缓存读取。
-type SessionHistoryUsage struct {
-	ByCall      map[string]map[string][3]int64
-	Unmatched   map[string][3]int64
-	MainTotal   [3]int64
-	ChildModels map[string][3]int64
-}
-
 type subagentCallSpec struct {
 	agentType   string
 	description string
@@ -374,7 +365,7 @@ func seedSubagentState(b *timelineBuilder, path string, stopLine int64) bool {
 }
 
 // HistoryUsage 统计父会话历史回放所需的 Codex 子线程用量。
-func HistoryUsage(codexDir, parentPath string) SessionHistoryUsage {
+func HistoryUsage(codexDir, parentPath string) conv.SessionHistoryUsage {
 	tl, err := ReadTimeline(parentPath)
 	if err != nil {
 		return emptyHistoryUsage()
@@ -383,7 +374,7 @@ func HistoryUsage(codexDir, parentPath string) SessionHistoryUsage {
 }
 
 // HistoryUsage 复用 ReadTimeline 已读解的父会话信息统计子线程用量。
-func (tl *Timeline) HistoryUsage(codexDir, parentPath string) SessionHistoryUsage {
+func (tl *Timeline) HistoryUsage(codexDir, parentPath string) conv.SessionHistoryUsage {
 	if tl == nil {
 		return HistoryUsage(codexDir, parentPath)
 	}
@@ -409,8 +400,8 @@ func (tl *Timeline) HistoryUsage(codexDir, parentPath string) SessionHistoryUsag
 	return out
 }
 
-func emptyHistoryUsage() SessionHistoryUsage {
-	return SessionHistoryUsage{
+func emptyHistoryUsage() conv.SessionHistoryUsage {
+	return conv.SessionHistoryUsage{
 		ByCall:      map[string]map[string][3]int64{},
 		Unmatched:   map[string][3]int64{},
 		ChildModels: map[string][3]int64{},

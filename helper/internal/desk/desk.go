@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -20,13 +21,12 @@ const (
 	Stale        = 7 * 24 * time.Hour
 	FirstRecord  = 10 * time.Minute
 	ReleaseWait  = 30 * time.Minute
-	resumeScript = `export PATH="$PATH:$HOME/.local/bin"; if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then claude --resume "$1" --settings "$2"; else claude --resume "$1"; fi`
-	agyScript    = `export PATH="$PATH:$HOME/.local/bin"
-if [ -n "$2" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
+	resumeScript = harnessdef.ShellPath + `if [ -n "$2" ] && [ -z "${ANTHROPIC_BASE_URL:-}" ]; then ` + harnessdef.ClaudeBin + ` --resume "$1" --settings "$2"; else ` + harnessdef.ClaudeBin + ` --resume "$1"; fi`
+	agyScript    = harnessdef.ShellPath + `if [ -n "$2" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
   export GEMINI_API_KEY="$2"
   [ -n "$3" ] && export GOOGLE_GEMINI_BASE_URL="$3"
 fi
-agy --conversation "$1"`
+` + harnessdef.AgyBin + ` --conversation "$1"`
 )
 
 // Tick 是窗口闲着时多久看一次会话还在不在、旧没旧、标题变没变（测试可改短）。
@@ -244,7 +244,7 @@ func ResumeCodex(w io.Writer, id, cwd string) {
 	if shell == "" {
 		shell = "/bin/bash"
 	}
-	cmd := exec.Command(shell, "-ic", `export PATH="$PATH:$HOME/.local/bin"; codex resume "$1"`, "zeta-desk", id)
+	cmd := exec.Command(shell, "-ic", harnessdef.ShellPath+harnessdef.CodexBin+` resume "$1"`, "zeta-desk", id)
 	cmd.Dir = cwd
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

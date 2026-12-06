@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -26,7 +27,7 @@ func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {
 		home = "/"
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
-		`export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" usage --json`)
+		harnessdef.ShellPath+`exec `+harnessdef.AgyBin+` usage --json`)
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

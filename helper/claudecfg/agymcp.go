@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -139,7 +140,7 @@ func (s *Store) agyMcpStatus(ctx context.Context, cwd string) (McpStatus, error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	const script = `cd -- "$1" 2>/dev/null || cd; PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" mcp list`
+	const script = `cd -- "$1" 2>/dev/null || cd; ` + harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` mcp list`
 	text, code, err := run(ctx, s.loginCommand(ctx, script, []string{cwd}, nil), nil)
 	if err != nil || code != 0 {
 		for _, e := range entries {
