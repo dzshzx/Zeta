@@ -127,18 +127,32 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     fun isPromptOpen(pending: UserPrompt?): Boolean = pending != null && !isPromptMinimized(pending)
 
-    fun isMcpOpen(mcpAvailable: Boolean): Boolean = mcpAvailable && overlay is ChatOverlay.McpPanel
+    fun visibleOverlay(usable: Boolean, hasItems: Boolean, mcpAvailable: Boolean): ChatOverlay =
+        when (val current = overlay) {
+            ChatOverlay.McpPanel -> if (mcpAvailable) current else ChatOverlay.None
+            ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
+            is ChatOverlay.LocalCwd -> if (usable && !hasItems) current else ChatOverlay.None
+            else -> current
+        }
 
-    fun isLaunchOpen(usable: Boolean): Boolean = usable && overlay is ChatOverlay.LaunchOptions
+    fun isMcpOpen(mcpAvailable: Boolean): Boolean =
+        visibleOverlay(usable = true, hasItems = false, mcpAvailable = mcpAvailable) is
+            ChatOverlay.McpPanel
 
-    fun hasOverlayOpen(paneOpen: Boolean, pending: UserPrompt?, mcpAvailable: Boolean): Boolean =
+    fun isLaunchOpen(usable: Boolean): Boolean =
+        visibleOverlay(usable = usable, hasItems = false, mcpAvailable = true) is
+            ChatOverlay.LaunchOptions
+
+    fun hasOverlayOpen(
+        paneOpen: Boolean,
+        pending: UserPrompt?,
+        usable: Boolean,
+        hasItems: Boolean,
+        mcpAvailable: Boolean,
+    ): Boolean =
         paneOpen ||
             isPromptOpen(pending) ||
-            when (overlay) {
-                ChatOverlay.None -> false
-                ChatOverlay.McpPanel -> mcpAvailable
-                else -> true
-            }
+            visibleOverlay(usable, hasItems, mcpAvailable) != ChatOverlay.None
 }
 
 /** 跨出 pageBlurSource 给外层回到底部按钮同步显示状态和底部栏高度。 */

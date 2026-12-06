@@ -74,8 +74,8 @@ func (c *Core) rowDraft(id, activeKey string) string {
 
 func draftKey(ch *hub.Chat, s chat.State) string {
 	count := 0
-	if ch.Session.ID == "" && s.Session == "" {
-		count = len(ch.Conv.Items())
+	if ch.Session.ID == "" && s.Session == "" && ch.Conv.HasItems() {
+		count = 1
 	}
 	return comp.DraftKey(ch.Session.ID, s.Session, count)
 }

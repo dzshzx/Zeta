@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -64,6 +66,7 @@ internal val RowHorizontalPadding = 16.dp
 internal val SessionRowVerticalMargin = 1.5.dp
 
 /** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */
+@Immutable
 internal class RowActions(
     val open: (SessionSummary) -> Unit,
     val select: (SessionSummary) -> Unit,
@@ -79,7 +82,8 @@ internal class RowActions(
 )
 
 /** 画一行会话要的：正看着哪个、哪个在闪、谁在跑、置顶、搜索词、交互模式和各项操作。 */
-internal class RowContext(
+@Stable
+internal data class RowContext(
     val currentSessionId: String?,
     val flash: String?,
     val statusOf: (String) -> SessionStatus?,

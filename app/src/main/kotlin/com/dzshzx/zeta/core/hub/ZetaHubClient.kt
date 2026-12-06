@@ -85,12 +85,6 @@ class ZetaHubClient(
     /** Zeta 自身 Keystore 密钥（首次需要时按需取，签名不出 Keystore）。 */
     override val key: SshKey by lazy(ownKey)
 
-    /** 收到 `changed` 并拉取完 `state.delta`（或全量回退）后的回调。 */
-    @Volatile var onStateDelta: ((HubDelta) -> Unit)? = null
-
-    /** 收到 `event` 推送后的回调。 */
-    @Volatile var onEvent: ((HubEvent) -> Unit)? = null
-
     private val stateLock = Any()
     private val startLock = Any()
 
@@ -785,9 +779,8 @@ class ZetaHubClient(
      */
     private fun dispatchDelta(delta: HubDelta) {
         val failure =
-            (listOfNotNull(onStateDelta) + deltaListeners)
-                .mapNotNull { runCatching { it(delta) }.exceptionOrNull() }
-                .firstOrNull() ?: return
+            deltaListeners.mapNotNull { runCatching { it(delta) }.exceptionOrNull() }.firstOrNull()
+                ?: return
         DiagLog.warn(
             DiagTopic.App,
             "zeta-hub 推来的状态没处理成${if (delta.full) "" else "，请它整份重发"}：${failure.message ?: failure.javaClass.simpleName}",
@@ -796,7 +789,6 @@ class ZetaHubClient(
     }
 
     private fun deliverEvent(event: HubEvent) {
-        runCatching { onEvent?.invoke(event) }
         eventListeners.forEach { runCatching { it(event) } }
     }
 

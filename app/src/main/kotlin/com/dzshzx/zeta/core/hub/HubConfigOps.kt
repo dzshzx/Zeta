@@ -194,8 +194,6 @@ internal constructor(
         }
     }
 
-    fun close() = runtime.close()
-
     private fun defaultHarnessParams(backend: String, harness: String, ifUnset: Boolean) =
         buildJsonObject {
             put("id", backend)

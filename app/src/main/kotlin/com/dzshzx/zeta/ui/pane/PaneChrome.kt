@@ -70,7 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 internal fun BoxScope.PaneTopOverlay(
     backdrop: PageLayerBackdrop?,
     blurEnabled: Boolean,
-    scrolled: Boolean,
+    isScrolled: () -> Boolean,
     surface: Color,
     onHeightChanged: (Int) -> Unit,
     bar: @Composable () -> Unit,
@@ -84,7 +84,7 @@ internal fun BoxScope.PaneTopOverlay(
                 onHeightChanged(it.height)
             },
         overhangPx = overhangPx,
-        background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, scrolled, surface)) },
+        background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, isScrolled(), surface)) },
         foreground = {
             EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
                 Box(

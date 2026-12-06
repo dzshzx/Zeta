@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -75,11 +76,13 @@ fun rememberSessionExporter(onSavedMany: () -> Unit = {}): SessionExporter {
         runCatching { saveLauncher.launch(exportName(sessions)) }
             .onFailure { savingSessions = null }
     }
-    return SessionExporter(
-        save = { session -> launch(listOf(session), batch = false) },
-        share = { session -> scope.launch { shareExport(context, bridge, session) } },
-        saveAll = { sessions -> launch(sessions, batch = true) },
-    )
+    return remember(context, bridge, scope, saveLauncher) {
+        SessionExporter(
+            save = { session -> launch(listOf(session), batch = false) },
+            share = { session -> scope.launch { shareExport(context, bridge, session) } },
+            saveAll = { sessions -> launch(sessions, batch = true) },
+        )
+    }
 }
 
 /** 导出完的提示：[saved] 个导出成了，一共 [total] 个。 */

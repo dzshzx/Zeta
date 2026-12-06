@@ -226,36 +226,27 @@ func (c *Core) runFork(p forkParams, deliver func(any, error)) {
 func (c *Core) loadImage(p imageParams) (any, error) {
 	var data []byte
 	var err error
-	switch items.ImageKind(p.Kind) {
+	kind := items.ImageKind(p.Kind)
+	switch kind {
 	case items.Inline:
-		var load func(string) ([]byte, error)
-		c.Do(func() {
-			id := p.ConvID
-			if id == "" {
-				id = c.hub.ForegroundID()
+		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
+			if ch.Conv == nil {
+				return nil
 			}
-			if ch := c.hub.Conv(id); ch != nil && ch.Conv != nil {
-				load = c.hub.InlineImageLoader(ch.Backend, ch.Conv)
-			}
+			return c.hub.InlineImageLoader(ch.Backend, ch.Conv)
 		})
-		if load == nil {
-			return nil, locales.Err(locales.MobileChatNotOpen)
+		if cerr != nil {
+			return nil, cerr
 		}
-		data, err = load(p.Key)
+		data, err = load.(func(string) ([]byte, error))(p.Key)
 	case items.Session:
-		load, cerr := c.chatLoader(p.ConvID, func(backend string) any { return c.hub.ImageLoader(backend) })
+		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
+			return c.hub.ImageLoader(ch.Backend)
+		})
 		if cerr != nil {
 			return nil, cerr
 		}
 		data, err = load.(func(string, string, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge)
-	case items.File:
-		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
-			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)
-		})
-		if cerr != nil {
-			return nil, cerr
-		}
-		data, err = load.(func(string) ([]byte, error))(cmp.Or(p.Path, p.URL))
 	default:
 		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
 			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)
@@ -263,17 +254,16 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		if cerr != nil {
 			return nil, cerr
 		}
-		data, err = load.(func(string) ([]byte, error))(cmp.Or(p.URL, p.Path))
+		target := cmp.Or(p.URL, p.Path)
+		if kind == items.File {
+			target = cmp.Or(p.Path, p.URL)
+		}
+		data, err = load.(func(string) ([]byte, error))(target)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return Picture{Data: base64.StdEncoding.EncodeToString(data)}, nil
-}
-
-// chatLoader 在核心 goroutine 上按目标对话所在的设备建取图的办法。
-func (c *Core) chatLoader(convID string, build func(backend string) any) (any, error) {
-	return c.chatConvLoader(convID, func(ch *hub.Chat) any { return build(ch.Backend) })
 }
 
 func (c *Core) chatConvLoader(convID string, build func(ch *hub.Chat) any) (any, error) {

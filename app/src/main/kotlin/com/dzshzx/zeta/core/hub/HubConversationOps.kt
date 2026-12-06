@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -75,6 +76,8 @@ internal constructor(
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
+    private val extrasRefreshPending = AtomicBoolean(false)
+    private val pendingExtrasTarget = AtomicReference<Conversation?>(null)
     @Volatile private var watchedSwarm: Conversation? = null
     @Volatile private var watchedSwarmMember: String = ""
     private val swarmRefreshPending = AtomicBoolean(false)
@@ -139,7 +142,7 @@ internal constructor(
         title: String,
         harness: String,
     ) {
-        val ticket = prepareOpen(conversation) ?: return
+        val ticket = issueOpenTicket(conversation, requireForeground = true) ?: return
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
         submitControl(onUnavailable = { finishOpenTicket(conversation, ticket) }) { client ->
             openChat(client, conversation, "open", params, ticket)
@@ -155,7 +158,7 @@ internal constructor(
     ) {
         val fail = { runtime.main.post(onFailed) }
         val ticket =
-            prepareOpen(conversation)
+            issueOpenTicket(conversation, requireForeground = true)
                 ?: run {
                     fail()
                     return
@@ -196,7 +199,14 @@ internal constructor(
             if (source !== conversations?.current) return@submitConvWrite
             val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
             runCatching {
-                client.call("fork", params) { result -> registerForkResult(result, source, child) }
+                client.call("fork", params) { result ->
+                    registerOpenResult(
+                        result = result,
+                        conversation = child,
+                        foreground = true,
+                        foregroundTarget = source,
+                    )
+                }
             }
                 .onSuccess { runtime.main.post(onForked) }
                 .onFailure { err ->
@@ -788,22 +798,12 @@ internal constructor(
         return obj?.let(::artifactContentOf)
     }
 
-    fun syncPhoneConfig() {
-        val client = runtime.binding.running ?: return
-        val params = phoneBridge.buildSetConfigParams()
-        submitControl { runCatching { client.call("phone.set_config", params) } }
-    }
+    fun syncPhoneConfig() = callIfRunning("phone.set_config", phoneBridge.buildSetConfigParams())
 
-    fun syncLocalEnv(env: LocalEnvSpec) {
-        val client = runtime.binding.running ?: return
-        val params = HubConvParams.localEnvParams(env)
-        submitControl { runCatching { client.call("local.set_env", params) } }
-    }
+    fun syncLocalEnv(env: LocalEnvSpec) =
+        callIfRunning("local.set_env", HubConvParams.localEnvParams(env))
 
-    fun clearLocalEnv() {
-        val client = runtime.binding.running ?: return
-        submitControl { runCatching { client.call("local.clear_env") } }
-    }
+    fun clearLocalEnv() = callIfRunning("local.clear_env")
 
     fun detachBackend(backend: String) = detachWhere { it.backend == backend }
 
@@ -837,23 +837,22 @@ internal constructor(
         droppedFutures.forEach { it.complete(Unit) }
     }
 
-    fun syncSharedFolders(folders: List<SharedFolderSpec>) {
-        val client = runtime.binding.running ?: return
-        val params = HubConvParams.sharedFoldersParams(folders)
-        submitControl { runCatching { client.call("local.set_shared_folders", params) } }
-    }
+    fun syncSharedFolders(folders: List<SharedFolderSpec>) =
+        callIfRunning("local.set_shared_folders", HubConvParams.sharedFoldersParams(folders))
 
-    fun syncTimeZone(timeZone: String) {
-        val client = runtime.binding.running ?: return
-        val params =
+    fun syncTimeZone(timeZone: String) =
+        callIfRunning(
+            "local.set_timezone",
             HubWireJson.encodeObject(
                 SetTimeZoneParamsWire.serializer(),
                 SetTimeZoneParamsWire(timeZone),
-            )
-        submitControl { runCatching { client.call("local.set_timezone", params) } }
-    }
+            ),
+        )
 
-    fun close() = runtime.close()
+    private fun callIfRunning(method: String, params: JsonObject = JsonObject(emptyMap())) {
+        val client = runtime.binding.running ?: return
+        submitControl { runCatching { client.call(method, params) } }
+    }
 
     fun mcpStatus(conversation: Conversation): List<McpServer> =
         mcpServersOf(callMcp(conversation, "chat.mcp_status", JsonObject(emptyMap())))
@@ -928,7 +927,11 @@ internal constructor(
             patch.hasForegroundConvId
 
     internal fun refreshExtrasWhenNoChatChanges() {
-        conversations?.current?.let(::refreshWatchedExtras)
+        if (runtime.closed.get()) return
+        runtime.main.post {
+            if (runtime.closed.get()) return@post
+            conversations?.current?.let(::refreshWatchedExtras)
+        }
     }
 
     internal fun applyOnMain(seq: Long, patch: HubChatPatch) {
@@ -1086,14 +1089,53 @@ internal constructor(
     private fun refreshWatchedExtras(target: Conversation) {
         val client = runtime.binding.running ?: return
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
-            val tasks = watchedTasks.toList()
-            val agents = watchedSubagents.toList()
-            runtime.executeTracked(laneFor(target)) {
-                tasks.forEach { fetchTaskOutput(client, target, it) }
-                agents.forEach { fetchSubagent(client, target, it) }
-            }
+            scheduleExtrasRefresh(target)
         }
         if (watchedSwarm === target) scheduleSwarmRefresh(client)
+    }
+
+    private fun scheduleExtrasRefresh(target: Conversation) {
+        if (runtime.closed.get()) return
+        pendingExtrasTarget.set(target)
+        if (!extrasRefreshPending.compareAndSet(false, true)) return
+        dispatchNextExtrasRefresh()
+    }
+
+    private fun dispatchNextExtrasRefresh() {
+        val target = pendingExtrasTarget.getAndSet(null)
+        if (target == null || runtime.closed.get()) {
+            extrasRefreshPending.set(false)
+            return
+        }
+        val queued = runtime.executeTracked(laneFor(target)) { runExtrasRefreshOnce(target) }
+        if (!queued) extrasRefreshPending.set(false)
+    }
+
+    private fun runExtrasRefreshOnce(target: Conversation) {
+        try {
+            if (runtime.closed.get()) return
+            val client = runtime.binding.running ?: return
+            watchedTasks.toList().forEach { fetchTaskOutput(client, target, it) }
+            watchedSubagents.toList().forEach { fetchSubagent(client, target, it) }
+        } finally {
+            val hasPending =
+                pendingExtrasTarget.get() != null &&
+                    !runtime.closed.get() &&
+                    (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty())
+            if (hasPending) {
+                dispatchNextExtrasRefresh()
+            } else {
+                extrasRefreshPending.set(false)
+                if (
+                    pendingExtrasTarget.get() != null &&
+                        !runtime.closed.get() &&
+                        (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) &&
+                        extrasRefreshPending.compareAndSet(false, true)
+                ) {
+                    dispatchNextExtrasRefresh()
+                }
+            }
+        }
     }
 
     private fun scheduleSwarmRefresh(client: HubTransport) {
@@ -1234,11 +1276,14 @@ internal constructor(
 
     private data class DetachForegroundResult(val wasForeground: Boolean, val convId: String?)
 
-    private fun prepareOpen(conversation: Conversation): OpenTicket? {
+    private fun issueOpenTicket(
+        conversation: Conversation,
+        requireForeground: Boolean,
+    ): OpenTicket? {
         var replaced: CompletableFuture<Unit>? = null
         val ticket =
             synchronized(mapLock) {
-                if (conversation !== conversations?.current) {
+                if (requireForeground && conversation !== conversations?.current) {
                     null
                 } else {
                     val future = CompletableFuture<Unit>()
@@ -1247,20 +1292,6 @@ internal constructor(
                     pendingOpenIds[conversation] = token
                     OpenTicket(token, future)
                 }
-            }
-        replaced?.complete(Unit)
-        return ticket
-    }
-
-    private fun beginOpenTicket(conversation: Conversation): OpenTicket {
-        var replaced: CompletableFuture<Unit>? = null
-        val ticket =
-            synchronized(mapLock) {
-                val future = CompletableFuture<Unit>()
-                replaced = pendingOpenFutures.put(conversation, future)
-                val token = ++nextOpenSeq
-                pendingOpenIds[conversation] = token
-                OpenTicket(token, future)
             }
         replaced?.complete(Unit)
         return ticket
@@ -1327,6 +1358,7 @@ internal constructor(
         result: JsonElement,
         conversation: Conversation,
         foreground: Boolean,
+        foregroundTarget: Conversation = conversation,
         token: Long? = null,
     ): Boolean {
         val convId = (result as? JsonObject)?.str("conv_id").orEmpty()
@@ -1339,7 +1371,7 @@ internal constructor(
                 }
                 val existedOnServer = convId in knownServerConvIds
                 val prev = bindConvLocked(convId, conversation)
-                if (foreground && conversation === conversations?.current) {
+                if (foreground && conversations?.current === foregroundTarget) {
                     hubForegroundConvId = convId
                 }
                 val needsResync = prev != null || existedOnServer
@@ -1349,28 +1381,6 @@ internal constructor(
         replaced?.let { runtime.main.post { conversations?.unpark(it) } }
         if (needsResync) requestResync()
         return true
-    }
-
-    private fun registerForkResult(
-        result: JsonElement,
-        source: Conversation,
-        child: Conversation,
-    ) {
-        val convId = (result as? JsonObject)?.str("conv_id").orEmpty()
-        if (convId.isEmpty()) return
-        val (replaced, needsResync) =
-            synchronized(mapLock) {
-                val existedOnServer = convId in knownServerConvIds
-                val prev = bindConvLocked(convId, child)
-                if (conversations?.current === source) {
-                    hubForegroundConvId = convId
-                }
-                val needsResync = prev != null || existedOnServer
-                if (needsResync) awaitingFullSyncConvs.add(child)
-                prev to needsResync
-            }
-        replaced?.let { runtime.main.post { conversations?.unpark(it) } }
-        if (needsResync) requestResync()
     }
 
     private fun detachCurrentForeground(): DetachForegroundResult {
@@ -1440,7 +1450,7 @@ internal constructor(
     }
 
     private fun openCurrent(client: HubTransport, conversation: Conversation) {
-        val ticket = beginOpenTicket(conversation)
+        val ticket = issueOpenTicket(conversation, requireForeground = false) ?: return
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
             openChat(
@@ -1544,18 +1554,7 @@ internal constructor(
             return
         }
         runtime.executeOnControl(onRejected = onUnavailable) {
-            val client = if (runtime.closed.get()) null else runtime.ensureReadyClient("chat")
-            if (client == null) {
-                onUnavailable?.invoke()
-                return@executeOnControl
-            }
-            runCatching { block(client) }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "zeta-hub 对话调用失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                }
+            runWithClient(awaitControl = false, onUnavailable = onUnavailable, block = block)
         }
     }
 
@@ -1583,21 +1582,33 @@ internal constructor(
         }
         val queued =
             runtime.executeTracked(dispatcher) {
-                val client = if (runtime.closed.get()) null else runtime.ensureReadyClient("chat")
-                if (client == null) {
-                    onUnavailable?.invoke()
-                    return@executeTracked
-                }
-                if (awaitControl) runtime.awaitControlSettled()
-                runCatching { block(client) }
-                    .onFailure { err ->
-                        DiagLog.warn(
-                            DiagTopic.App,
-                            "zeta-hub 对话调用失败：${err.message ?: err.javaClass.simpleName}",
-                        )
-                    }
+                runWithClient(
+                    awaitControl = awaitControl,
+                    onUnavailable = onUnavailable,
+                    block = block,
+                )
             }
         if (!queued) onUnavailable?.invoke()
+    }
+
+    private fun runWithClient(
+        awaitControl: Boolean,
+        onUnavailable: (() -> Unit)?,
+        block: (HubTransport) -> Unit,
+    ) {
+        val client = if (runtime.closed.get()) null else runtime.ensureReadyClient("chat")
+        if (client == null) {
+            onUnavailable?.invoke()
+            return
+        }
+        if (awaitControl) runtime.awaitControlSettled()
+        runCatching { block(client) }
+            .onFailure { err ->
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "zeta-hub 对话调用失败：${err.message ?: err.javaClass.simpleName}",
+                )
+            }
     }
 
     companion object {

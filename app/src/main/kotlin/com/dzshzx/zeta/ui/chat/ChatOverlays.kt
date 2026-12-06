@@ -64,6 +64,12 @@ internal fun ChatScreenSheets(
     usable: Boolean,
 ) {
     val conversations = LocalConversations.current
+    val visible =
+        flow.visibleOverlay(
+            usable = usable,
+            hasItems = conversation.hasItems,
+            mcpAvailable = mcpAvailable,
+        )
     LaunchedEffect(conversation.hasItems) {
         if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
     }
@@ -75,7 +81,7 @@ internal fun ChatScreenSheets(
         minimized = flow.isPromptMinimized(conversation.pending),
         onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
     )
-    val endConfirm = flow.overlay as? ChatOverlay.EndConfirm
+    val endConfirm = visible as? ChatOverlay.EndConfirm
     val shownEndSummary = rememberRetained(endConfirm?.summary)
     ConfirmDialog(
         show = endConfirm != null,
@@ -90,21 +96,21 @@ internal fun ChatScreenSheets(
         onDismissRequest = { flow.dismissIf<ChatOverlay.EndConfirm>() },
     )
     McpSheet(
-        show = flow.isMcpOpen(mcpAvailable),
+        show = visible is ChatOverlay.McpPanel,
         state = mcp,
         onDismissRequest = { flow.dismissIf<ChatOverlay.McpPanel>() },
     )
     ConversationLaunchDialog(
         conversation = conversation,
-        open = flow.isLaunchOpen(usable),
+        open = visible is ChatOverlay.LaunchOptions,
         available = usable,
         onDismiss = { flow.dismissIf<ChatOverlay.LaunchOptions>() },
     )
-    val localCwd = flow.overlay as? ChatOverlay.LocalCwd
+    val localCwd = visible as? ChatOverlay.LocalCwd
     val retainedCwdDraft = rememberRetained(localCwd?.draft) ?: ""
     CwdEditDialog(
         backend = conversation.backend,
-        show = usable && !conversation.hasItems && localCwd != null,
+        show = localCwd != null,
         cwd = conversation.cwd,
         draft = localCwd?.draft ?: retainedCwdDraft,
         onDraftChange = flow::updateLocalCwdDraft,

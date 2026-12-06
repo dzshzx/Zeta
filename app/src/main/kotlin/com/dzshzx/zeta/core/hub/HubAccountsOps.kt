@@ -258,8 +258,6 @@ internal constructor(
         watched.remove(target)
     }
 
-    fun close() = runtime.close()
-
     fun logout(backend: String, harness: String) {
         val client = runtime.obtainClient() ?: throw HubException(Strings.coreNoLinuxEnv())
         client.call("accounts.logout", targetParams(track(backend, harness)), LOGOUT_TIMEOUT_MS)

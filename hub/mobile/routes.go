@@ -237,6 +237,29 @@ func (c *Core) runConvBlocking(
 	onLoopSetup func(resolvedID string),
 	do func(ctx context.Context, conv *chat.Conversation) (any, error),
 ) (any, error) {
+	return c.runConvCall(convID, timeout, quiet, true, onLoopSetup, do)
+}
+
+// runConvSync 按 convID（空解析为 ForegroundID）等待对话就绪后，在核心主循环同步执行 read（用于只读快照读取）。
+func (c *Core) runConvSync(
+	convID string,
+	timeout time.Duration,
+	quiet bool,
+	read func(conv *chat.Conversation) (any, error),
+) (any, error) {
+	return c.runConvCall(convID, timeout, quiet, false, nil, func(_ context.Context, conv *chat.Conversation) (any, error) {
+		return read(conv)
+	})
+}
+
+func (c *Core) runConvCall(
+	convID string,
+	timeout time.Duration,
+	quiet bool,
+	async bool,
+	onLoopSetup func(resolvedID string),
+	do func(ctx context.Context, conv *chat.Conversation) (any, error),
+) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
@@ -267,68 +290,15 @@ func (c *Core) runConvBlocking(
 				sendRes(nil, ctx.Err())
 				return
 			}
-			sshlink.Go("mobile.conv", func() {
+			run := func() {
 				res, rerr := do(ctx, conv)
 				sendRes(res, rerr)
-			})
-		})
-	}, quiet)
-	if panicked != nil {
-		return nil, fmt.Errorf("internal panic: %v", panicked)
-	}
-	if !started {
-		return nil, errClosed
-	}
-
-	select {
-	case r := <-resCh:
-		return r.res, r.err
-	case <-c.loopDone:
-		select {
-		case r := <-resCh:
-			return r.res, r.err
-		default:
-			return nil, errClosed
-		}
-	}
-}
-
-// runConvSync 按 convID（空解析为 ForegroundID）等待对话就绪后，在核心主循环同步执行 read（用于只读快照读取）。
-func (c *Core) runConvSync(
-	convID string,
-	timeout time.Duration,
-	quiet bool,
-	read func(conv *chat.Conversation) (any, error),
-) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	resCh := make(chan convCallResult, 1)
-	sendRes := func(res any, err error) {
-		select {
-		case resCh <- convCallResult{res: res, err: err}:
-		default:
-		}
-	}
-
-	started := false
-	panicked := c.wait(func() {
-		started = true
-		resolvedID := convID
-		if resolvedID == "" {
-			resolvedID = c.hub.ForegroundID()
-		}
-		c.hub.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
-			if err != nil {
-				sendRes(nil, err)
+			}
+			if async {
+				sshlink.Go("mobile.conv", run)
 				return
 			}
-			if ctx.Err() != nil {
-				sendRes(nil, ctx.Err())
-				return
-			}
-			res, rerr := read(conv)
-			sendRes(res, rerr)
+			run()
 		})
 	}, quiet)
 	if panicked != nil {

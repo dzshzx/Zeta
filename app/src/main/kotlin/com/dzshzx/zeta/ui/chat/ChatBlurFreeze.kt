@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
@@ -178,8 +179,6 @@ internal fun observeChatBlurFrozen(
 
 /** 供 [rememberChatBlurFrozen] 聚合组合期参数的不可变快照，避免 [LaunchedEffect] 频繁重启。 */
 private data class ChatBlurComposeInputs(
-    val items: List<ChatItem>,
-    val shown: List<ChatItem>,
     val showEmpty: Boolean,
     val surfaceColor: Color,
     val isDark: Boolean,
@@ -228,8 +227,6 @@ internal fun rememberChatBlurFrozen(
     backdrop: PageLayerBackdrop?,
     conversation: Conversation,
     listState: LazyListState,
-    items: List<ChatItem>,
-    shown: List<ChatItem>,
     showEmpty: Boolean,
     overlayOpen: Boolean,
     find: ChatFindState,
@@ -249,17 +246,17 @@ internal fun rememberChatBlurFrozen(
     val composeInputs =
         rememberUpdatedState(
             ChatBlurComposeInputs(
-                items = items,
-                shown = shown,
                 showEmpty = showEmpty,
                 surfaceColor = colors.surface,
                 isDark = colors.isDark,
                 containerSize = containerSize,
             ),
         )
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var frozen by remember(backdrop, conversation, listState) { mutableStateOf(false) }
     LaunchedEffect(
         backdrop,
+        lifecycle,
         conversation,
         listState,
         find,
@@ -278,9 +275,11 @@ internal fun rememberChatBlurFrozen(
                     revealingMarkdown.value
             if (preBlocked) return@snapshotFlow BlockedChatBlurFreezeSignal
             val inputs = composeInputs.value
+            val items = conversation.items
+            val shown = actions.visible(items)
             val layout = listState.layoutInfo.toChatLayoutSnapshot()
             val indicatorKeys =
-                activeIndicatorKeys(inputs.shown, conversation.busy, conversation.earlierState)
+                activeIndicatorKeys(shown, conversation.busy, conversation.earlierState)
             ChatBlurFreezeSignal(
                 isScrolling = false,
                 overlayOpen = false,
@@ -288,8 +287,8 @@ internal fun rememberChatBlurFrozen(
                 revealingMarkdown = false,
                 indicatorInGlassBand = isIndicatorItemInGlassBand(layout, indicatorKeys),
                 layout = layout,
-                items = inputs.items,
-                shown = inputs.shown,
+                items = items,
+                shown = shown,
                 busy = conversation.busy,
                 showEmpty = inputs.showEmpty,
                 earlier = conversation.earlier,
@@ -305,7 +304,13 @@ internal fun rememberChatBlurFrozen(
                 resumeToken = resumeToken.value,
             )
         }
-        observeChatBlurFrozen(signals).collect { frozen = it }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                observeChatBlurFrozen(signals).collect { frozen = it }
+            } finally {
+                frozen = false
+            }
+        }
     }
     return frozen
 }

@@ -175,8 +175,8 @@ class Conversation(
     val skippedHistory: Int
         get() = slots.earlier
 
-    var earlierState: EarlierState by mutableStateOf(EarlierState.Idle)
-        private set
+    val earlierState: EarlierState
+        get() = slots.earlierState
 
     /** Claude 当前的任务清单（核心归并好的，连同没载入的更早历史）；没有清单时为 null。 */
     val todos: TodoList?
@@ -766,6 +766,10 @@ class Conversation(
         }
     }
 
+    internal fun setEarlierState(state: EarlierState) {
+        reduceAndPublish(ConversationEvent.EarlierStateUpdated(state))
+    }
+
     /** 子代理查看页要看的那个子代理此刻的样子；还没推来时为 null。可观察。 */
     fun subagent(toolUseId: String): ConvSubagent? = subagents[toolUseId]
 
@@ -927,9 +931,6 @@ class Conversation(
         val before = snapshot
         val result = ConversationReducer.reduce(before, event)
         snapshot = result.snapshot
-        if (earlierState != result.snapshot.earlierState) {
-            earlierState = result.snapshot.earlierState
-        }
         slots.publish(before, result.snapshot)
         applyEffects(result.effects, suppressStateBroadcast)
         return result.effects
@@ -984,6 +985,7 @@ class Conversation(
         var sending by mutableStateOf(initial.sending)
         var turnRunning by mutableStateOf(initial.turnRunning)
         var initialHarness by mutableStateOf(initial.initialHarness)
+        var earlierState by mutableStateOf(initial.earlierState)
 
         var cwd by mutableStateOf(initial.view.state.cwd)
         var session by mutableStateOf(initial.view.state.session)
@@ -1051,6 +1053,7 @@ class Conversation(
             setIfChanged(sending, next.sending) { sending = it }
             setIfChanged(turnRunning, next.turnRunning) { turnRunning = it }
             setIfChanged(initialHarness, next.initialHarness) { initialHarness = it }
+            setIfChanged(earlierState, next.earlierState) { earlierState = it }
         }
 
         private fun publishIdentityAndRuntime(st: ConvState) {

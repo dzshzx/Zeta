@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -30,19 +29,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
@@ -50,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -63,7 +61,6 @@ private const val DraftSaveDelayMs = 600L
 @Composable
 internal fun BoxScope.ConversationBottomOverlay(
     conversation: Conversation,
-    items: List<ChatItem>,
     draft: ComposerDraft,
     actions: MessageActions,
     follow: FollowBottom,
@@ -136,7 +133,6 @@ internal fun BoxScope.ConversationBottomOverlay(
                 else ->
                     ConversationInput(
                         conversation = conversation,
-                        items = items,
                         draft = draft,
                         actions = actions,
                         follow = follow,
@@ -162,7 +158,6 @@ internal fun BoxScope.ConversationBottomOverlay(
 @Composable
 private fun ConversationInput(
     conversation: Conversation,
-    items: List<ChatItem>,
     draft: ComposerDraft,
     actions: MessageActions,
     follow: FollowBottom,
@@ -186,7 +181,7 @@ private fun ConversationInput(
     val uploads = draft.uploads
     Column(modifier = modifier) {
         // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
-        val hasMessages = items.isNotEmpty()
+        val hasMessages = whileStarted { conversation.hasItems }
         val hostCpu = rememberHostCpu(conversation.backend, active = hasMessages)
         AgentDisplayRow(conversation, Modifier.padding(bottom = 6.dp))
         BackgroundTaskStrip(
@@ -278,7 +273,7 @@ private fun ConversationInput(
             visible = viewingUsage,
             usage = conversation.usage,
             skippedHistory = conversation.skippedHistory,
-            canCompact = !conversation.busy && !conversation.loadingHistory && items.isNotEmpty(),
+            canCompact = !conversation.busy && !conversation.loadingHistory && hasMessages,
             onCompact = conversation::compact,
             onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
             supportsAutoCompact = Harnesses.desc(conversation.harness).caps.autoCompact,
@@ -330,28 +325,14 @@ internal fun rememberBottomBarPadding(
 ): PaddingValues {
     val density = LocalDensity.current
     return remember(base, topExtra, bottomExtra, bottomPx, density) {
-        DynamicBottomPadding(base, topExtra, bottomExtra, bottomPx, density)
+        DynamicInsetPadding(
+            density = density,
+            base = base,
+            topExtra = topExtra,
+            bottomExtra = bottomExtra,
+            bottomPx = bottomPx,
+        )
     }
-}
-
-/** 在测量阶段才读取动态底栏像素高度的留白，避免键盘动画或输入增高时触发列表与空状态页逐帧重组。 */
-@Stable
-private class DynamicBottomPadding(
-    private val base: PaddingValues,
-    private val topExtra: Dp,
-    private val bottomExtra: Dp,
-    private val bottomPx: () -> Int,
-    private val density: Density,
-) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateLeftPadding(layoutDirection)
-
-    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + topExtra
-
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateRightPadding(layoutDirection)
-
-    override fun calculateBottomPadding(): Dp = with(density) { bottomPx().toDp() } + bottomExtra
 }
 
 /** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；还不能改写时内容留在输入框里。发出去了就清空附件，马上存草稿。 */

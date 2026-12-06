@@ -144,27 +144,121 @@ class ChatFlowStateTest {
     }
 
     @Test
-    fun hasOverlayOpenRespectsMcpAvailabilityAndPromptState() {
+    fun hasOverlayOpenRespectsAvailabilityHasItemsAndPromptState() {
         val state = ChatFlowState()
         val req = prompt("req-1")
 
-        assertFalse(state.hasOverlayOpen(paneOpen = false, pending = null, mcpAvailable = true))
-        assertTrue(state.hasOverlayOpen(paneOpen = true, pending = null, mcpAvailable = true))
-        assertTrue(state.hasOverlayOpen(paneOpen = false, pending = req, mcpAvailable = true))
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = null,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
+        assertTrue(
+            state.hasOverlayOpen(
+                paneOpen = true,
+                pending = null,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
+        assertTrue(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
 
         state.minimizePrompt(req)
-        assertFalse(state.hasOverlayOpen(paneOpen = false, pending = req, mcpAvailable = true))
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
 
         state.openMcp()
         assertFalse(state.isMcpOpen(mcpAvailable = false))
-        assertFalse(state.hasOverlayOpen(paneOpen = false, pending = req, mcpAvailable = false))
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = false,
+            ),
+        )
         assertTrue(state.isMcpOpen(mcpAvailable = true))
-        assertTrue(state.hasOverlayOpen(paneOpen = false, pending = req, mcpAvailable = true))
+        assertTrue(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
 
         state.openLaunch()
         assertFalse(state.isLaunchOpen(usable = false))
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = false,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
         assertTrue(state.isLaunchOpen(usable = true))
-        assertTrue(state.hasOverlayOpen(paneOpen = false, pending = req, mcpAvailable = false))
+        assertTrue(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = false,
+            ),
+        )
+
+        state.openLocalCwd("/workspace")
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = true,
+                mcpAvailable = true,
+            ),
+        )
+        assertFalse(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = false,
+                hasItems = false,
+                mcpAvailable = true,
+            ),
+        )
+        assertTrue(
+            state.hasOverlayOpen(
+                paneOpen = false,
+                pending = req,
+                usable = true,
+                hasItems = false,
+                mcpAvailable = false,
+            ),
+        )
     }
 
     @Test
