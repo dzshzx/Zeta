@@ -20,7 +20,7 @@
 | # | 状态 | 深化候选 | 强度（依赖类别） | 核心涉及路径 | 一句话问题 | `TODO.md` 对应关系 |
 |---|---|---|---|---|---|---|
 | 1 | **已定稿** | 收口三引擎账号槽位、中转与额度缓存为深度 `accounts` 模块 | `Strong`（`local-substitutable`） | `helper/accounts/`（合并删除 `agyacct/`、`codexacct/`）、`helper/harness.go` | `agyacct` 与 `codexacct` 逐行克隆状态机、中转与额度缓存，已在 `codexacct` 出现 4 处真实分叉缺陷且未接 `accountGate` | 已补登记至排队区 |
-| 2 | 待探讨 | 深化 `bridgekit` 为 `agybridge` 与 `codexbridge` 共用的协议桥接内核 | `Strong`（`ports & adapters`） | `helper/bridgekit/`、`helper/agybridge/`、`helper/codexbridge/` | 双向 JSON-RPC stdio 传输、`turnStream` 与提示调度双份维护，`codexbridge` 漏掉进程组强杀与超时 | 覆盖排队「拆分 `agybridge/bridge.go`」并根治跨桥漂移 |
+| 2 | **已定稿** | 深化 `bridgekit` 为 `agybridge` 与 `codexbridge` 共用的协议桥接内核 | `Strong`（`ports & adapters`） | `helper/bridgekit/`、`helper/agybridge/`、`helper/codexbridge/` | 双向 JSON-RPC stdio 传输、`turnStream`、入站消息/提示骨架双份维护，`codexbridge` 漏掉进程组强杀与超时 | 直接消化排队「拆分 `agybridge/bridge.go`」并协同「合并重复测试辅助」 |
 | 3 | 待探讨 | 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝 | `Strong`（`local-substitutable`） | `helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`coreapi/system.go` | Claude 存储混在 1.17 万行根包、6 处绕缝硬编码三引擎，三家 store 经无类型 `[]map[string]any` 二次转译 | 对应延后「存储页」「`helper/` 迁 `internal/`」及排队 Codex 子代理 |
 | 4 | 待探讨 | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
 | 5 | **已定稿** | 收拢 `hub` 五套分裂活跃对话状态表，统一前后台寻址、并发与错误回传 | `Strong`（`in-process`） | `hub/`、`hub/mobile/`、`windows/internal/ui/chatpage/`、`app/.../core/hub/`、`ios/Zeta/Core/` | `chat`/`bg`/`opening`/`forking`/`convs` 五表分裂导致遍历漏项，`inChat` 在异步吞错与同步阻塞间语义撕裂 | 直接消化排队「断线重连发消息丢失与失败回传」，并前置 `#6` / `#8` |
@@ -202,3 +202,33 @@
 #### 4. 二阶效应与测试替换策略
 - **测试替换（Replace, don't layer）**：在 `helper/accounts/slotstore` 与统一账号 **interface** 上基于临时 `HOME` 编写一套共享契约测试，覆盖全部槽位切换、指纹同步、保留名校验、中转密钥读写、双槽额度迁移、`Gate` 并发保护与 `Blocker` 阻断；删除两包中逐行重复的状态机单测，薄子包仅保留各自凭据格式、配置钩子与上游解析的针对性测试。
 - **长期杠杆**：后续接入新引擎的账号、中转与额度管理时只需实现极薄的差异适配器，并自动获得完整状态机、锁、`Gate` 与进程冲突保护；同时 `TODO.md` 先核实「切换 Antigravity 账号后核对 `agy` 缓存」可直接落入 `agy` 适配器的切换钩子。
+
+---
+
+### #2 深化 `bridgekit` 为 `agybridge` 与 `codexbridge` 共用的协议桥接内核
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`helper/bridgekit/`（778 行）、`helper/agybridge/`（5,114 行，含顺势按职责拆分瘦身后的 `bridge.go`）、`helper/codexbridge/`（3,076 行，含补齐进程组优雅强杀与控制 RPC 超时）。
+- **本次明确不动**：
+  - 不强行抽象两桥本质不同的**轮次执行与打断模型**（ACP 的 `session/prompt` 同步阻塞到整轮结束并支持并发抢占插话；Codex `app-server` 的 `turn/start` 立即返回并靠异步 `turn/completed` 收尾）；
+  - 不搬动两桥各自的协议翻译与专属补全（`agybridge` 的 `subagent_tasks`、`toolmedia`、`swarm`、`compactwindow`；`codexbridge` 的 `item/*`、`loadModels`、`modes`，其中 `modes` 交由 `#14` 归入 `harnessdef`）；
+  - 动手时与 `TODO.md` 排队区「Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容」及先核实区 `agybridge` 取样项错开顺序，避免合并冲突。
+
+#### 2. 现状根因与不改代价
+- `bridgekit` 仅收了队列、输出器与参数解析，4 块完全同构的核心基础设施仍在 `agybridge` 与 `codexbridge` 中双份维护，并已在 `codexbridge/rpc.go:81, 210-251, 277-284` 造成真实缺陷漂移：缺少 `Setpgid: true` 进程组隔离、优雅停机 `SIGTERM`→等待→`SIGKILL`、`closeOnce`/`closedCh` 与 RPC 超时/迟到应答回收。
+- 两包测试区各自堆叠了 14 份手工假子进程脚本，难以确定性覆盖超时与迟到回收；若直接按 `TODO.md` L76 机械拆分 1,907 行的 `agybridge/bridge.go`，后续深化 `bridgekit` 时还得二次搬迁。
+
+#### 3. 定稿架构形状
+
+1. **`bridgekit` 深化吸收 4 块 100% 同构内核**
+   - **双向 JSON-RPC stdio 传输**：合并 `agybridge/acp.go` 与 `codexbridge/rpc.go`，通过可选开关兼容发包是否携带 `"jsonrpc":"2.0"`；内置 `Setpgid` 进程组强杀、`closeOnce`/`closedCh`、调用超时与 `lateHandlers` 迟到应答清理，并暴露内存管道构造 `NewClient(stdin, stdout)` 供纯进程内测试。
+   - **`TurnStream` 块帧合成器 + 统一 `PatchHunk` diff 编码**：合并两份 `stream.go` 的消息分片 ID、块起止、`thinking`/`text` 增量缓冲与工具块合成，以及两份 `diff.go` 的统一差异切块编码。
+   - **标准 stream-json 入站协议与运行时骨架**：合并双队列调度（`events`/`configRPC`）、`readStdin`/`handleInboundLine`/`handleControlResponse`（MCP 与 prompt 分流）、入站用户消息解析（`parseInboundUserContent`、旁注 `contextNotes`、排队与按 `uuid` 撤回、`!` 命令）、`controlContextUsage`、待确认提示快照（`pendingPermissionSnapshot`）与退出协调。
+2. **两桥退化为清晰协议适配层并完成收尾**
+   - `agybridge` 与 `codexbridge` 仅保留各自的后端会话生命周期（`ensureSession` vs `ensureThread`）、轮次执行与打断状态机及事件翻译。
+   - 为 `codexbridge` 的关键控制 RPC（`initialize`、`thread/start`、`thread/resume`、`turn/interrupt` 等）统一启用 `bridgekit` 调用超时与进程组优雅强杀。
+   - 瘦身后顺势将 `helper/agybridge/bridge.go` 按职责拆分为 2–3 个同包小文件，一步销掉 `TODO.md` L76。
+
+#### 4. 二阶效应与测试替换策略
+- **测试替换（Replace, don't layer）**：在 `bridgekit` 内存管道 **interface** 上一次性覆盖 RPC 超时、迟到应答清理、进程组强杀、入站排队撤回、待确认提示快照与 `TurnStream` 帧合成；同步删减两桥重复的假子进程脚本（直接协同 `TODO.md`「合并各处重复的测试辅助代码」中点名的 12 份重复假 `agy` 脚本）。
+- **与 `TODO.md` 的销项关系**：落地后直接销掉排队区「按职责拆分 `helper/agybridge/bridge.go`」，并大幅降低未来接入新 stdio JSON-RPC Agent 桥的成本。
