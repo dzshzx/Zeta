@@ -15,7 +15,7 @@ struct SubagentView: View {
 
     /// 它在后台任务清单里的那一项；不在清单里时没有。
     private var task: TaskInfo? {
-        model.state.chat?.tasks.first { $0.kind == "agent" && $0.toolUseID == toolUseID }
+        model.state.foregroundChat()?.tasks.first { $0.kind == "agent" && $0.toolUseID == toolUseID }
     }
 
     private var title: String {
@@ -70,10 +70,10 @@ struct SubagentView: View {
             facts
             if let openChat {
                 Button(action: openChat) {
-                    chatRow(model.state.chat?.title ?? "")
+                    chatRow(model.state.foregroundChat()?.title ?? "")
                 }
                 .foregroundStyle(.primary)
-            } else if let chatTitle = model.state.chat?.title, !chatTitle.isEmpty {
+            } else if let chatTitle = model.state.foregroundChat()?.title, !chatTitle.isEmpty {
                 chatRow(chatTitle)
             }
             if let task, task.running { StopTaskButton(task: task) }

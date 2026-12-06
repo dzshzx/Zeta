@@ -62,8 +62,22 @@ type convEntry struct {
 	cwdProblem    error
 	lastIdent     string
 	lastPrompts   []string
+	metaRev       uint64
+	urgentRev     uint64
 	openWaiters   []func(conv *chat.Conversation, convID string, err error)
 	readyWaiters  []*readyWaiter
+}
+
+func (e *convEntry) touchMeta() {
+	e.metaRev++
+}
+
+func (e *convEntry) touchUrgent(t *convTable) {
+	e.metaRev++
+	e.urgentRev++
+	if t != nil {
+		t.urgentRev++
+	}
 }
 
 func (e *convEntry) sessionID() string {
@@ -134,20 +148,32 @@ func (e *convEntry) setUnattended(u *Unattended) {
 }
 
 func (e *convEntry) syncBackgroundState(next chat.State) {
-	if next.Session != "" {
+	changed := false
+	if next.Session != "" && e.session.ID != next.Session {
 		e.session.ID = next.Session
+		changed = true
 	}
-	if next.Title != "" {
+	if next.Title != "" && e.session.Title != next.Title {
 		e.session.Title = next.Title
+		changed = true
 	}
-	if next.Cwd != "" {
+	if next.Cwd != "" && e.session.Cwd != next.Cwd {
 		e.session.Cwd = next.Cwd
+		changed = true
 	}
 	if next.Harness != "" {
-		e.session.Harness = sessionproto.NormalizeHarness(next.Harness)
+		nh := sessionproto.NormalizeHarness(next.Harness)
+		if e.session.Harness != nh {
+			e.session.Harness = nh
+			changed = true
+		}
 	}
-	if next.Key != "" {
+	if next.Key != "" && e.key != next.Key {
 		e.key = next.Key
+		changed = true
+	}
+	if changed {
+		e.metaRev++
 	}
 }
 
@@ -167,11 +193,19 @@ func (e *convEntry) snapshot(foreground bool) *Chat {
 		Unattended: cloneUnattended(e.unattended),
 		KeepAlive:  e.keepAlive,
 		Foreground: foreground,
+		MetaRev:    e.metaRev,
 	}
 }
 
+const maxConvTombstones = 256
+
+type convTombstone struct {
+	seq    uint64
+	convID string
+}
+
 // convTable 是 Hub 唯一的活跃对话注册表：以稳定 convID 为主键，解耦视图焦点（foregroundID）与保活策略（keepAlive），
-// 统一管理打开中、已就绪与失败占位对话的索引、焦点代次、就绪等待者及全量遍历。
+// 统一管理打开中、已就绪与失败占位对话的索引、焦点代次、有界墓碑日志、就绪等待者及全量遍历。
 type convTable struct {
 	mu           sync.Mutex                        // 保护 seq 与 byConv（BeforeOpen/BeforeFork 在后台 goroutine 写入）
 	seq          uint64                            // 已分配的 convID 计数
@@ -180,6 +214,10 @@ type convTable struct {
 	foregroundID string                            // 当前聊天窗格看着的 convID（仅主线程读写）
 	focusGen     uint64                            // 焦点变更代次，防在途 fork 抢切（仅主线程读写）
 	forking      map[string]int                    // 各 backend 在途 fork 数量（供 connInUse 判断，仅主线程读写）
+	urgentRev    uint64                            // 对话集合或关键元信息变更版本号（供退后台唤醒判定）
+	tombSeq      uint64                            // 墓碑日志单调头序号
+	tombBase     uint64                            // 墓碑日志最小可增量序号下限
+	tombstones   []convTombstone                   // 有界移除墓碑日志
 }
 
 func newConvTable() *convTable {
@@ -219,32 +257,66 @@ func (t *convTable) foreground() *convEntry {
 	return t.get(t.foregroundID)
 }
 
-func (t *convTable) setForeground(id string) {
+func (t *convTable) setForeground(id string) bool {
 	if t.foregroundID == id {
-		return
+		return false
 	}
 	t.foregroundID = id
 	t.focusGen++
+	return true
 }
 
 func (t *convTable) add(e *convEntry) {
 	t.entries[e.id] = e
+	e.touchUrgent(t)
 	if e.conv != nil {
 		t.bindConv(e.conv, e)
 	}
 }
 
-func (t *convTable) remove(id string) *convEntry {
+func (t *convTable) remove(id string) (removed *convEntry, fgCleared bool) {
 	e := t.entries[id]
 	if e == nil {
-		return nil
+		return nil, false
 	}
 	delete(t.entries, id)
+	t.urgentRev++
+	t.tombSeq++
+	t.tombstones = append(t.tombstones, convTombstone{seq: t.tombSeq, convID: id})
+	if len(t.tombstones) > maxConvTombstones {
+		drop := len(t.tombstones) - maxConvTombstones
+		t.tombBase = t.tombstones[drop-1].seq
+		t.tombstones = slices.Clone(t.tombstones[drop:])
+	}
 	if t.foregroundID == id {
 		t.foregroundID = ""
 		t.focusGen++
+		fgCleared = true
 	}
-	return e
+	return e, fgCleared
+}
+
+func (t *convTable) removedSince(since uint64) (ids []string, head uint64, ok bool) {
+	if since < t.tombBase || since > t.tombSeq {
+		return nil, t.tombSeq, false
+	}
+	if since == t.tombSeq {
+		return nil, t.tombSeq, true
+	}
+	var out []string
+	for _, tb := range t.tombstones {
+		if tb.seq <= since {
+			continue
+		}
+		if _, alive := t.entries[tb.convID]; alive {
+			continue
+		}
+		if !slices.Contains(out, tb.convID) {
+			out = append(out, tb.convID)
+		}
+	}
+	slices.Sort(out)
+	return out, t.tombSeq, true
 }
 
 func (t *convTable) bindConv(conv *chat.Conversation, e *convEntry) {

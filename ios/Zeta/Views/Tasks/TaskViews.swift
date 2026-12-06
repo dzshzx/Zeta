@@ -100,7 +100,7 @@ struct BackgroundTasksView: View {
             } footer: {
                 Text("各设备上正在回复、等待回应或仍有后台任务的对话。")
             }
-            if let chat = model.state.chat {
+            if let chat = model.state.foregroundChat() {
                 if let swarm = chat.swarm {
                     SwarmSection(swarm: swarm)
                 }
@@ -136,7 +136,7 @@ struct ChatTasksView: View {
 
     var body: some View {
         List {
-            if let chat = model.state.chat {
+            if let chat = model.state.foregroundChat() {
                 if let swarm = chat.swarm {
                     SwarmSection(swarm: swarm)
                 }
@@ -222,7 +222,7 @@ struct TaskDetailView: View {
     @State private var output: TaskOutput?
     @State private var failed = ""
 
-    private var task: TaskInfo? { model.state.chat?.tasks.first { $0.id == taskID } }
+    private var task: TaskInfo? { model.state.foregroundChat()?.tasks.first { $0.id == taskID } }
 
     static func icon(_ kind: String) -> String {
         switch kind {
@@ -307,7 +307,9 @@ struct TaskDetailView: View {
     private func outputText(_ task: TaskInfo) -> String {
         if !failed.isEmpty { return String(localized: "无法读取输出：\(failed)") }
         guard let output, output.got else {
-            return model.state.chat?.process == false ? String(localized: "进程已结束，无法读取输出") : String(localized: "正在读取")
+            return model.state.foregroundChat()?.process == false
+                ? String(localized: "进程已结束，无法读取输出")
+                : String(localized: "正在读取")
         }
         if !output.error.isEmpty { return String(localized: "无法读取输出：\(output.error)") }
         return output.text.isEmpty ? String(localized: "暂无输出") : output.text
@@ -353,7 +355,7 @@ struct StopTaskButton: View {
             task.stopping == true ? LocalizedStringKey("正在停止…") : LocalizedStringKey("停止这个任务"),
             role: .destructive
         ) { asked = true }
-        .disabled(task.stopping == true || model.state.chat?.process == false)
+        .disabled(task.stopping == true || model.state.foregroundChat()?.process == false)
         .confirmationDialog("停止这个任务？", isPresented: $asked, titleVisibility: .visible) {
             Button("停止", role: .destructive) { model.perform("stoptask", ["task": task.id]) }
         }

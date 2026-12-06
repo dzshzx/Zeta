@@ -24,7 +24,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		t.Fatalf("RegisteredMethods() must be sorted: %v", methods)
 	}
 	for _, mustHave := range []string{
-		"state", "state.snapshot", "state.delta", "resync",
+		"state.delta",
 		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
@@ -41,6 +41,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	}
 	for _, deleted := range []string{
 		"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt",
+		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
 		"device.listdir", "device.dirshortcuts", "device.checkdir",
 	} {
 		if slices.Contains(methods, deleted) {
@@ -83,13 +84,18 @@ func TestJSONContractFixtures(t *testing.T) {
 				Updated: 1700000000000, Pinned: true, Activity: "answering", Tasks: 1,
 			},
 		},
-		Problem: "",
-		Chat: &Chat{
-			Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug", Device: "box",
+		Problem:          "",
+		ForegroundConvID: "c-1",
+		Conversations: []Chat{{
+			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug", Device: "box",
 			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "claude-opus-4-6",
-			Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{},
-			Todos: []Todo{}, Artifacts: []coreapi.ArtifactInfo{}, Process: true, Finished: []string{},
-			Composer: &Composer{
+			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
+			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
+			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+			Process: true, Finished: []string{},
+			Commands: SomeSlice[chat.Command](nil), RawUsage: SomeField[*usage.Usage](nil),
+			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
+			Composer: SomeField(&Composer{
 				Rev: 1, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
 				Model: ModelMenu{
 					Available: true, CanOpen: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
@@ -106,8 +112,8 @@ func TestJSONContractFixtures(t *testing.T) {
 						Detail: "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
 					}},
 				},
-			},
-		},
+			}),
+		}},
 		Side: Side{
 			Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{},
 		},
@@ -118,6 +124,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
+		ForegroundConvID: "", Conversations: []Chat{},
 		Side: Side{Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{}},
 	}
 
@@ -169,12 +176,17 @@ func TestJSONContractFixtures(t *testing.T) {
 	}
 }
 
-// androidBackgroundChat 是 state_android.json 里订阅着的后台对话：会话号来自会话记录（model_from_session）。
+// androidBackgroundChat 是 state_android.json 里统一 conversations 通道中的后台对话：会话号来自会话记录（model_from_session）。
 func androidBackgroundChat() Chat {
 	return Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Device: "pc", Cwd: "/home/me/notes",
-		Connected: true, Busy: true, Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{}, Todos: []Todo{},
-		Artifacts: []coreapi.ArtifactInfo{}, Finished: []string{}, ModelFromSession: true,
+		Connected: true, Busy: true,
+		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
+		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
+		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
+		RawUsage: SomeField[*usage.Usage](nil), RawQueued: SomeSlice[coreapi.Message](nil),
+		Finished: []string{}, ModelFromSession: true,
 	}
 }
 
@@ -186,11 +198,52 @@ func androidState() State {
 	fraction, compactFraction := float32(0.25), float32(0.8)
 	tokens := usage.Tokens{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40}
 	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
+	fg := Chat{
+		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
+		Connected: true, Model: "gemini-3-pro",
+		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
+		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
+		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+		Process: true, Finished: []string{},
+		Composer: SomeField(&Composer{
+			Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
+			Model: ModelMenu{
+				Available: true, CanOpen: true, Harness: true, InUse: "Gemini 3 Pro", InUseDefault: true,
+				Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
+				Latest:        []Choice{{Value: "gemini-3-flash", Name: "Gemini 3 Flash"}}, Older: []Choice{},
+			},
+			EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
+			Modes: []Choice{{Value: "plan", Name: "计划"}, {Value: "default", Name: "默认"}},
+			Agent: "reviewer", ExtraDirs: []string{"/home/me/lib"}, Sandbox: true, CanEditLaunch: true,
+			Queued:   []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
+			Usage:    UsageView{Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0", Cost: "—", Turns: []TurnView{}},
+			AllowAll: &chat.AllowAll{On: true, Locked: true},
+		}),
+		SessionLink:    notes,
+		Key:            "k-7",
+		LoadingHistory: true,
+		ChosenModel:    "gemini-3-pro",
+		ConvMode:       &chat.Mode{User: "plan", Process: "default"},
+		Commands:       SomeSlice([]chat.Command{{Name: "review", Description: "审查改动", ArgumentHint: "[文件]"}}),
+		RawUsage: SomeField(&usage.Usage{
+			ContextTokens: &contextTokens, ContextEstimated: true, ContextWindow: &contextWindow, Model: "gemini-3-pro",
+			Turns:       []usage.Turn{{Tokens: tokens, CostUSD: &cost, DurationMs: &durationMs, CostEstimated: true}},
+			Compactions: 1, AppliedEffort: "medium", AutoCompact: &autoCompact, CompactAt: &compactAt,
+			Total: tokens, TotalCost: &cost, CostPartial: true, CostEstimated: true,
+			Fraction: &fraction, CompactFraction: &compactFraction, Level: usage.LevelWarning,
+		}),
+		LastActivity: 1700000003000,
+		RawQueued: SomeSlice([]coreapi.Message{{
+			UUID: "q2", Text: "再跑一遍", Files: []string{"/home/me/a.png"},
+			Images: []coreapi.Image{{MediaType: "image/png", Data: []byte("png"), Original: "/home/me/a.png"}},
+		}}),
+		Recalled: &coreapi.Message{UUID: "r1", Text: "撤回的那条", Images: []coreapi.Image{}, Files: []string{}},
+	}
 	return State{
 		Seq: 7,
 		Devices: []Device{
-			{ID: "local", Name: "本机", CustomName: "手机 Debian", Home: "/home/zeta", DefaultCwd: "/workspace", DefaultHarness: "claude"},
-			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "debian", DefaultHarness: "agy"},
+			{ID: "local", Name: "本机", CustomName: "手机 Debian", Home: "/home/zeta", DefaultCwd: "/workspace", DefaultHarness: "claude", NeedsDebian: true},
+			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "debian", DefaultHarness: "agy", NeedsDebian: true},
 		},
 		LocalName: "我的手机",
 		Listed:    "",
@@ -200,60 +253,32 @@ func androidState() State {
 			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
 			Preview: "[图片]", PreviewCode: "previewImage", Today: true, SessionLink: notes,
 		}},
-		Chat: &Chat{
-			ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
-			Connected: true, Model: "gemini-3-pro", Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{},
-			Todos: []Todo{}, Artifacts: []coreapi.ArtifactInfo{}, Process: true, Finished: []string{},
-			Composer: &Composer{
-				Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
-				Model: ModelMenu{
-					Available: true, CanOpen: true, Harness: true, InUse: "Gemini 3 Pro", InUseDefault: true,
-					Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
-					Latest:        []Choice{{Value: "gemini-3-flash", Name: "Gemini 3 Flash"}}, Older: []Choice{},
-				},
-				EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
-				Modes: []Choice{{Value: "plan", Name: "计划"}, {Value: "default", Name: "默认"}},
-				Agent: "reviewer", ExtraDirs: []string{"/home/me/lib"}, Sandbox: true, CanEditLaunch: true,
-				Queued:   []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
-				Usage:    UsageView{Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0", Cost: "—", Turns: []TurnView{}},
-				AllowAll: &chat.AllowAll{On: true, Locked: true},
-			},
-			SessionLink:    notes,
-			Key:            "k-7",
-			LoadingHistory: true,
-			ChosenModel:    "gemini-3-pro",
-			ConvMode:       &chat.Mode{User: "plan", Process: "default"},
-			Commands:       []chat.Command{{Name: "review", Description: "审查改动", ArgumentHint: "[文件]"}},
-			RawUsage: &usage.Usage{
-				ContextTokens: &contextTokens, ContextEstimated: true, ContextWindow: &contextWindow, Model: "gemini-3-pro",
-				Turns:       []usage.Turn{{Tokens: tokens, CostUSD: &cost, DurationMs: &durationMs, CostEstimated: true}},
-				Compactions: 1, AppliedEffort: "medium", AutoCompact: &autoCompact, CompactAt: &compactAt,
-				Total: tokens, TotalCost: &cost, CostPartial: true, CostEstimated: true,
-				Fraction: &fraction, CompactFraction: &compactFraction, Level: usage.LevelWarning,
-			},
-			LastActivity: 1700000003000,
-			RawQueued: []coreapi.Message{{
-				UUID: "q2", Text: "再跑一遍", Files: []string{"/home/me/a.png"},
-				Images: []coreapi.Image{{MediaType: "image/png", Data: []byte("png"), Original: "/home/me/a.png"}},
-			}},
-			Recalled: &coreapi.Message{UUID: "r1", Text: "撤回的那条", Images: []coreapi.Image{}, Files: []string{}},
-		},
+		ForegroundConvID: "c-7",
+		Conversations:    []Chat{fg, androidBackgroundChat()},
 		Side: Side{
 			Sort:            "created",
 			Background:      []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
 			Alerts:          []Alert{},
 			DraftsForgotten: []string{"s-old"},
 		},
-		Background: []Chat{androidBackgroundChat()},
 	}
 }
 
-// androidDelta 是 state_delta_android.json：增量里单独带的本机名和后台对话的变化。
+// androidDelta 是 state_delta_android.json：增量里单独带的本机名、统一 conversations 补丁（省略未变大字段）与移除墓碑。
 func androidDelta() StateDelta {
 	localName := "新手机名"
-	bg := androidBackgroundChat()
-	bg.Busy = false
-	return StateDelta{Seq: 8, BaseSeq: 7, LocalName: &localName, Background: []Chat{bg}}
+	bg := Chat{
+		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Device: "pc", Cwd: "/home/me/notes",
+		Connected: true, Busy: false, Items: []chat.ItemsChange{}, Finished: []string{}, ModelFromSession: true,
+	}
+	return StateDelta{
+		Seq:            8,
+		BaseSeq:        7,
+		Cursor:         "eyJzIjo4fQ",
+		LocalName:      &localName,
+		Conversations:  []Chat{bg},
+		RemovedConvIDs: []string{"c-9"},
+	}
 }
 
 func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
@@ -283,7 +308,7 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 
 	// 4. 后续正常请求照常工作
 	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
-	st := call[State](t, c, "state", nil)
+	st := fullState(t, c)
 	if st.Side.Sort != "created" || st.Seq == 0 {
 		t.Fatalf("core did not recover cleanly: %+v", st)
 	}

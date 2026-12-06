@@ -105,7 +105,7 @@ final class LiveActivities {
             }
         }
         // 聊天页开着的对话照它自己的状态，盖过列表里那一行（还没有会话号的新对话不显示）
-        if let chat = state.chat, !chat.session.isEmpty {
+        if let chat = state.foregroundChat(), !chat.session.isEmpty {
             let key = chat.backend + "/" + chat.session
             if let prompt = chat.prompts.first {
                 add(chat.backend, chat.session, chat.title, .waiting, Notifier.waitingText(prompt))

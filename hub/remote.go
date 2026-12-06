@@ -188,7 +188,9 @@ func (h *Hub) HasDefaultHarness(backend string) bool {
 
 // SetDefaultHarness 设设备 backend 上新对话默认用的 CLI 工具（"claude" 或 "agy"）。
 func (h *Hub) SetDefaultHarness(backend, harness string) error {
-	return claudecfg.DeviceSettings(h.settings.Store(), backend).SetDefaultHarness(harness)
+	err := claudecfg.DeviceSettings(h.settings.Store(), backend).SetDefaultHarness(harness)
+	h.revs.Devices++
+	return err
 }
 
 // options 是在设备 backend 上起进程用的设置：那台的自动标题、自动压缩和压缩时机（设置里各台各设各的，

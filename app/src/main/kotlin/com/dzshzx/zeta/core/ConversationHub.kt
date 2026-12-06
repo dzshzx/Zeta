@@ -172,6 +172,7 @@ internal constructor(
     private var hubUpdateNotified by mutableStateOf(0)
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
+    private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
 
     /** 挂载设备清单中枢桥接（替换旧桥接时会关闭旧实例）。 */
     fun attachDeviceBridge(bridge: DeviceHubBridge) {
@@ -375,9 +376,12 @@ internal constructor(
     /** 远程主机 [id]；手机本机、已经删掉的是 null。 */
     fun remoteHost(id: String): RemoteHost? = remoteHosts.firstOrNull { it.id == id }
 
-    /** 主机 [backend] 要靠手机的 Debian：手机本机，和经 Debian 连的远程主机。 */
-    private fun needsDebian(backend: String): Boolean =
-        backend == Backends.LOCAL || remoteHost(backend)?.via == RemoteHost.Via.Debian
+    /**
+     * 主机 [backend] 是否依赖手机本机 Debian 环境：优先读中枢下发的 `needs_debian`，未收到设备快照或缺失时回退 `backend ==
+     * Backends.LOCAL`。
+     */
+    internal fun needsDebian(backend: String): Boolean =
+        hubNeedsDebian[backend] ?: (backend == Backends.LOCAL)
 
     /**
      * 主机 [backend] 现在能用：要靠手机 Debian 的，等环境检查完、就绪；Zeta 直连的远程主机随时能用。删掉的、「连接」关着的 （[setConnected]）主机不能用。
@@ -466,6 +470,7 @@ internal constructor(
         }
         val before = defaultHarness(host.id)
         hubDefaultHarnesses[host.id] = added.defaultHarness
+        hubNeedsDebian[host.id] = added.needsDebian
         if (before != added.defaultHarness && current.backend == host.id) renewBlank()
         if (!usable(current.backend)) selectBackend(host.id)
     }
@@ -512,6 +517,7 @@ internal constructor(
                 key = key?.takeIf { via == RemoteHost.Via.Direct && it.isNotEmpty() },
             )
         hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
+        hubNeedsDebian[id] = via == RemoteHost.Via.Debian
         Harnesses.ALL.forEach { h -> resetModels(id, h) }
         return true
     }
@@ -1200,6 +1206,7 @@ internal constructor(
                 hubLocalCustomName = patch.localCustomName
             }
             syncDefaultHarnessesFromHub(patch.defaultHarnesses)
+            syncNeedsDebianFromHub(patch.needsDebianByBackend)
         }
         if (patch.localNameUpdated) hubLocalCustomName = patch.localName
         applyHubSelection(patch)
@@ -1225,6 +1232,11 @@ internal constructor(
     private fun syncDefaultHarnessesFromHub(harnesses: Map<String, String>) {
         if (harnesses.isEmpty()) return
         harnesses.forEach { (id, harness) -> hubDefaultHarnesses[id] = harness }
+    }
+
+    private fun syncNeedsDebianFromHub(needsDebian: Map<String, Boolean>) {
+        hubNeedsDebian.clear()
+        hubNeedsDebian.putAll(needsDebian)
     }
 
     private fun reconcileHubHostChanges(
@@ -1273,6 +1285,9 @@ internal constructor(
     internal fun updateRemoteHosts(hosts: List<RemoteHost>) {
         val before = hubRemoteHosts.associateBy { it.id }
         hubRemoteHosts = hosts
+        hubNeedsDebian.clear()
+        hubNeedsDebian[Backends.LOCAL] = true
+        hosts.forEach { hubNeedsDebian[it.id] = it.via == RemoteHost.Via.Debian }
         resetChangedHostModels(before, hosts)
         cleanupRemovedHosts()
     }
@@ -1479,6 +1494,11 @@ internal constructor(
     /** 放进切走的对话（定时任务在后台起的、切走时还在进行的）：不切换界面上的当前对话，跑完照常收掉。在主线程上调用。 */
     fun park(conversation: Conversation) {
         if (conversation !in parked) parked += conversation
+    }
+
+    /** 将已停放的后台对话从后台列表移出（中枢已移除或被新句柄接管时调用）。在主线程上调用。 */
+    internal fun unpark(conversation: Conversation) {
+        if (conversation !== current) parked.remove(conversation)
     }
 
     /** 正在被后台运行（定时任务、通知触发、数字助理等）观察的对话及其监听集合。只在主线程上读写。 */

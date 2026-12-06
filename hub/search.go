@@ -67,6 +67,8 @@ func (h *Hub) SetQuery(q string) {
 		h.search.cancel()
 	}
 	h.search.hits, h.search.extra, h.search.cancel = map[string]string{}, map[string]hostlink.Session{}, nil
+	h.revs.Sessions++
+	h.revs.Side++
 	if needle == "" {
 		h.search.progress = SearchIdle
 		return
@@ -115,6 +117,7 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 							s.Harness = sessionproto.NormalizeHarness(s.Harness)
 							h.search.extra[key] = s
 						}
+						h.revs.Sessions++
 					}
 				}:
 				case <-done:
@@ -141,6 +144,7 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 	h.post(func() {
 		if ctx.Err() == nil {
 			h.search.progress = progress
+			h.revs.Side++
 		}
 	})
 }

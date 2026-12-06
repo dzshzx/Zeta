@@ -25,10 +25,13 @@ type chatFixture struct {
 	devices *hubtest.Devices
 	hub     *Hub
 	id      string
-	// shown 是像界面那样把 Take 交来的变化依次套上拼出来的条目，turns 是收到的一轮的起止。
-	shown []items.Item
-	turns []chat.Turn
-	state chat.State
+	// shown 是像界面那样把 ReadSince 游标读出的变化依次套上拼出来的条目，turns 是收到的一轮的起止。
+	conv    *chat.Conversation
+	itemSeq uint64
+	turnSeq uint64
+	shown   []items.Item
+	turns   []chat.Turn
+	state   chat.State
 }
 
 func newChatFixture(t *testing.T) *chatFixture {
@@ -68,11 +71,25 @@ func (f *chatFixture) replay(name string) {
 
 func (f *chatFixture) take() {
 	f.t.Helper()
-	u := f.hub.Conv(f.hub.ForegroundID()).Conv.Take()
+	conv := f.hub.Conv(f.hub.ForegroundID()).Conv
+	if f.conv != conv {
+		f.conv = conv
+		f.itemSeq, f.turnSeq = 0, 0
+	}
+	u := conv.ReadSince(f.itemSeq, f.turnSeq, false)
+	f.itemSeq, f.turnSeq = u.ItemSeq, u.TurnSeq
 	f.state = u.State
 	for _, ch := range u.Items {
 		if ch.Full {
 			f.shown = ch.Items
+			continue
+		}
+		if ch.Append != nil {
+			next, err := items.ApplyAppend(f.shown, ch.At, *ch.Append)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			f.shown = next
 			continue
 		}
 		next, err := items.Splice(f.shown, ch.At, ch.Remove, ch.Items)
@@ -315,7 +332,7 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 		t.Fatalf("重连后：%+v", calls)
 	}
 	f.take()
-	if f.hub.ConvLinkProblem(f.hub.ForegroundID()) != "" || !f.hub.Conv(f.hub.ForegroundID()).Conv.Take().Connected || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
+	if f.hub.ConvLinkProblem(f.hub.ForegroundID()) != "" || !f.hub.Conv(f.hub.ForegroundID()).Conv.Connected() || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
 		t.Fatalf("重新打开后：%q %s", f.hub.ConvLinkProblem(f.hub.ForegroundID()), f.texts())
 	}
 }

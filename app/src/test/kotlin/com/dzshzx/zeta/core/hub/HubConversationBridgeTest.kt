@@ -485,8 +485,11 @@ class HubConversationBridgeTest {
         // 等到第一个对话正在回答的增量已到客户端：桥把它排进了主线程，还没照到对话上
         val streaming = CountDownLatch(1)
         env.client.addDeltaListener { delta ->
-            val chat = HubChatDecoder.decodeDelta(delta).chat
-            if (chat != null && chat.state.busy && chat.convId.isNotEmpty()) streaming.countDown()
+            val busy =
+                HubChatDecoder.decodeDelta(delta).conversations.any {
+                    it.state.busy && it.convId.isNotEmpty()
+                }
+            if (busy) streaming.countDown()
         }
         first.send("开始")
         assertTrue("第一个对话应开始回答", streaming.await(20, TimeUnit.SECONDS))
@@ -576,7 +579,7 @@ class HubConversationBridgeTest {
         // 未在中枢开过：leaveBackground 不调 bg.open_and_send，也不影响前台与后台列表
         env.bridge.leaveBackground(unopened)
         env.bridge.flush()
-        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
         assertSame(fg, hub.current)
 
         // 还没有 conv_id 时 sendBackground 先经 bg.open_and_send 打开并登记 conv_id
@@ -588,12 +591,7 @@ class HubConversationBridgeTest {
         assertEquals(null, err1)
         val bgConvId = env.bridge.convIdOf(unopened)!!
         assertTrue(unopened.items.any { it is AnswerItem && it.text.contains("后台初次发送") })
-        val bgList = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
-        assertEquals(1, bgList.size)
-        assertEquals(
-            bgConvId,
-            (bgList.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
-        )
+        assertEquals(listOf(bgConvId), backgroundConvIds(env.client))
 
         // 已有 conv_id 时继续走统一的 chat.send，沿用同一个 conv_id
         val finishedBeforeSecond =
@@ -612,7 +610,7 @@ class HubConversationBridgeTest {
         env.bridge.leaveBackground(unopened)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(unopened))
-        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
 
         fg.send("前台测试")
         awaitMain(20_000L) { fg.items.any { it is AnswerItem && it.text.contains("前台仍可用") } }
@@ -644,12 +642,7 @@ class HubConversationBridgeTest {
         env.bridge.leaveBackground(permConv)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(permConv))
-        val bgAfterFirstLeave = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
-        assertEquals(1, bgAfterFirstLeave.size)
-        assertEquals(
-            origConvId,
-            (bgAfterFirstLeave.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
-        )
+        assertEquals(listOf(origConvId), backgroundConvIds(env.client))
 
         val bgAnswer =
             Conversation(
@@ -670,12 +663,7 @@ class HubConversationBridgeTest {
         env.bridge.leaveBackground(bgAnswer)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(bgAnswer))
-        val bgAfterSecondLeave = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
-        assertEquals(1, bgAfterSecondLeave.size)
-        assertEquals(
-            origConvId,
-            (bgAfterSecondLeave.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
-        )
+        assertEquals(listOf(origConvId), backgroundConvIds(env.client))
 
         val bgStop =
             Conversation(
@@ -719,7 +707,7 @@ class HubConversationBridgeTest {
         env.sessionBridge!!.flush(10_000L)
         assertEquals(null, env.bridge.convIdOf(conv))
         assertFalse(hub.hostWorking(env.host.id))
-        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
 
         hub.setConnected(env.host.id, true)
         env.sessionBridge.flush(10_000L)
@@ -733,7 +721,7 @@ class HubConversationBridgeTest {
                 reopened.view.connected &&
                 env.bridge.convIdOf(reopened)?.isNotEmpty() == true
         }
-        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
 
         reopened.interrupt()
         awaitMain(20_000L) { !reopened.busy }
@@ -867,22 +855,22 @@ class HubConversationBridgeTest {
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
                     *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"state.snapshot"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
                     *'"call":"new"'*)
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c1"}}'
                       echo '{"type":"changed","seq":2}' ;;
                     *'"call":"emit_race"'*)
                       echo '{"type":"changed","seq":5}'
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
                     *'"call":"state.delta"'*)
                       since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
                       if [ "${'$'}since" = "1" ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":false,"key":"k1","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}'
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c1","conversations":[{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":false,"key":"k1","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}'
                       else
                         echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"r-conv0001","outcome":"done"}}'
                         echo '{"type":"event","seq":4,"event":{"type":"pendingChanged","conv_id":"c1","backend":"r-conv0001","prompts":[{"request_id":"p-old","kind":"permission","tool_name":"OldTool"}]}}'
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":2,"chat":{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":true,"key":"k1","prompts":[{"request_id":"p-new","kind":"permission","tool_name":"NewTool"}]}}}'
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":2,"cursor":"c5","conversations":[{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":true,"key":"k1","prompts":[{"request_id":"p-new","kind":"permission","tool_name":"NewTool"}]}]}}'
                       fi ;;
                     *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
                   esac
@@ -917,8 +905,6 @@ class HubConversationBridgeTest {
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
                     *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"state.snapshot"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
                     *'"call":"new"'*)
                       if [ ! -e "${'$'}0.openedA" ]; then
                         touch "${'$'}0.openedA"
@@ -930,12 +916,14 @@ class HubConversationBridgeTest {
                         echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"cB"}}'
                         echo '{"type":"changed","seq":5}'
                       fi ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
                     *'"call":"state.delta"'*)
                       since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
                       case "${'$'}since" in
-                        1) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}' ;;
-                        2) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"chat":{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":false,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-a","text":"来自A"}]}]}}}' ;;
-                        *) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":3,"chat":{"conv_id":"cB","backend":"r-conv0001","connected":true,"busy":false,"title":"对话B","key":"kB","items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-b","text":"来自B"}]}]}}}' ;;
+                        1) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"cA","conversations":[{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}' ;;
+                        2) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"cursor":"c3","conversations":[{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":false,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-a","text":"来自A"}]}]}]}}' ;;
+                        *) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":3,"cursor":"c5","foreground_conv_id":"cB","conversations":[{"conv_id":"cB","backend":"r-conv0001","connected":true,"busy":false,"title":"对话B","key":"kB","items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-b","text":"来自B"}]}]}]}}' ;;
                       esac ;;
                     *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
                   esac
@@ -974,8 +962,6 @@ class HubConversationBridgeTest {
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
                     *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"state.snapshot"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
                     *'"call":"new"'*)
                       new_count=${'$'}((new_count + 1))
                       echo "new:${'$'}new_count" >> "${callsFile.path}"
@@ -990,8 +976,10 @@ class HubConversationBridgeTest {
                     *'"call":"chat.send"'*)
                       echo "chat.send" >> "${callsFile.path}"
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
                     *'"call":"state.delta"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"c-cold-1","backend":"r-conv0001","connected":true,"busy":false,"key":"k-cold","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}' ;;
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c-cold-1","conversations":[{"conv_id":"c-cold-1","backend":"r-conv0001","connected":true,"busy":false,"key":"k-cold","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}' ;;
                     *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
                   esac
                 done
@@ -1052,6 +1040,17 @@ class HubConversationBridgeTest {
     private fun answers(conv: Conversation): List<AnswerItem> =
         conv.items.filterIsInstance<AnswerItem>()
 
+    private fun backgroundConvIds(client: ZetaHubClient): List<String> {
+        val delta =
+            ZetaHubProtocol.decodeDelta(
+                client.call("state.delta", buildJsonObject { put("since", 0L) }).jsonObject,
+            )
+        val fgId = delta.foregroundConvId.orEmpty()
+        return delta.conversations.orEmpty().filterIsInstance<JsonObject>().mapNotNull {
+            it.str("conv_id")?.takeIf { id -> id.isNotEmpty() && id != fgId }
+        }
+    }
+
     @Test
     fun watchedBackgroundConversationGetsLiveItemsForEveryTurn() {
         val env =
@@ -1065,7 +1064,7 @@ class HubConversationBridgeTest {
         conv.watchLive(true)
         startInBackground(env, conv, "一")
         awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
-        // 推来的是整份条目：有问题、工具步骤和推来的回答；一轮结束时不再另补一条回答
+        // 推来的是整份条目：有问题、工具步骤和推来的回答；一轮结束时不再另补假条目
         assertTrue(conv.items.any { it is UserItem })
         assertTrue(conv.items.any { it is WorkItem })
         assertEquals(listOf("第一轮回答"), answers(conv).map { it.text })
@@ -1077,7 +1076,7 @@ class HubConversationBridgeTest {
     }
 
     @Test
-    fun unwatchedBackgroundConversationShowsEachTurnsFinalAnswer() {
+    fun unwatchedBackgroundConversationReceivesUnifiedLiveItemsForEveryTurn() {
         val env =
             buildTestEnv(
                 listOf(
@@ -1091,7 +1090,103 @@ class HubConversationBridgeTest {
         sendInBackground(env, conv, "二")
         awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
         assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
-        assertTrue(conv.items.none { it is UserItem })
+        assertEquals(2, conv.items.count { it is UserItem })
+    }
+
+    @Test
+    fun unregisteredActiveConversationLazilyCreatesHandleAndRemovedConvIdsCleansUp() {
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"emit_open_running"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"emit_removed"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":3}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
+                    *'"call":"state.delta"'*)
+                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
+                      if [ "${'$'}since" = "1" ]; then
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","conversations":[{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}]}}'
+                      else
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"cursor":"c3","removed_conv_ids":["c-auto"]}}'
+                      fi ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        env.bridge.bindClient(env.client)
+        env.client.start()
+        env.client.ensureInitialSnapshot()
+        env.client.call("emit_open_running")
+        awaitMain(10_000L) { env.hub.parkedConversations.any { it.sessionId == "s-auto" } }
+
+        val lazyConv = env.hub.parkedConversations.single { it.sessionId == "s-auto" }
+        assertEquals("c-auto", env.bridge.convIdOf(lazyConv))
+        assertTrue(lazyConv.busy)
+        assertEquals("进行中", (lazyConv.items.single() as AnswerItem).text)
+
+        env.client.call("emit_removed")
+        awaitMain(10_000L) {
+            env.bridge.convIdOf(lazyConv) == null &&
+                !lazyConv.busy &&
+                lazyConv !in env.hub.parkedConversations
+        }
+    }
+
+    @Test
+    fun watchLiveDrivesAwayWatchingRpcWithRefCount() {
+        val awayLog = File(tempDir, "away-watch-${System.nanoTime()}.log")
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
+                    *'"call":"away"'*)
+                      echo "${'$'}line" >> "${awayLog.path}"
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        val conv1 = parkedConversation(env)
+        val conv2 = parkedConversation(env)
+
+        conv1.watchLive(true)
+        conv2.watchLive(true)
+        env.bridge.flush()
+        assertTrue(env.bridge.isWatchingLive)
+        assertEquals(1, awayLog.readLines().size)
+        assertTrue(awayLog.readLines()[0].contains("\"watching\":true"))
+
+        // 只剩一个观察者时不取消 watching
+        conv1.watchLive(false)
+        env.bridge.flush()
+        assertTrue(env.bridge.isWatchingLive)
+        assertEquals(1, awayLog.readLines().size)
+
+        // 最后一个观察者退出时才发 watching=false
+        conv2.watchLive(false)
+        env.bridge.flush()
+        assertFalse(env.bridge.isWatchingLive)
+        assertEquals(2, awayLog.readLines().size)
+        assertTrue(awayLog.readLines()[1].contains("\"watching\":false"))
     }
 
     @Test
@@ -1149,5 +1244,103 @@ class HubConversationBridgeTest {
             env.alerts.events.any { it.kind == "finished" && it.conversation === current }
         }
         assertTrue(env.alerts.events.last { it.conversation === current }.stopped)
+    }
+
+    @Test
+    fun reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields() {
+        val fullCountFile = File(tempDir, "reuse-full-${System.nanoTime()}.log")
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                opened=0
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"open"'*)
+                      opened=1
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c-idle"}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo "full" >> "${fullCountFile.path}"
+                      if [ "${'$'}opened" = "0" ]; then
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}}'
+                      else
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":0,"full":true,"cursor":"c2","state":{"seq":2,"foreground_conv_id":"c-idle","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}}'
+                      fi ;;
+                    *'"call":"state.delta"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c-idle","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"items":[]}]}}' ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        env.bridge.bindClient(env.client)
+        env.client.start()
+        env.client.ensureInitialSnapshot()
+        // 首份全量里的 c-idle 因空闲未被懒创建，但已在服务端游标中
+        awaitMain(10_000L) { fullCountFile.exists() && fullCountFile.readLines().size == 1 }
+        assertTrue(env.hub.parkedConversations.none { it.sessionId == "s-idle" })
+
+        val opened = env.hub.current
+        env.bridge.openSession(opened, "r-conv0001", "s-idle", null, "/w", "空闲后台", Harnesses.CLAUDE)
+        env.bridge.flush()
+
+        awaitMain(10_000L) {
+            opened.items.any { it is AnswerItem && it.text == "历史回复" } &&
+                opened.view.state.commands.any { it.name == "review" }
+        }
+        assertTrue(fullCountFile.readLines().size >= 2)
+    }
+
+    @Test
+    fun incrementalLazyCreateWithoutFullHistoryTriggersResync() {
+        val fullCountFile = File(tempDir, "lazy-resync-${System.nanoTime()}.log")
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                woke=0
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"wake_bg"'*)
+                      woke=1
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo "full" >> "${fullCountFile.path}"
+                      if [ "${'$'}woke" = "0" ]; then
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}}'
+                      else
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":0,"full":true,"cursor":"c2","state":{"seq":2,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}}'
+                      fi ;;
+                    *'"call":"state.delta"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"items":[]}]}}' ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        env.bridge.bindClient(env.client)
+        env.client.start()
+        env.client.ensureInitialSnapshot()
+        awaitMain(10_000L) { fullCountFile.exists() && fullCountFile.readLines().size == 1 }
+        assertTrue(env.hub.parkedConversations.none { it.sessionId == "s-bg-idle" })
+
+        // 增量里 c-bg-idle 从空闲变忙（无 Full 条目且大字段省略）：懒创建后必须触发整份重同步补齐先前历史与命令
+        env.client.call("wake_bg")
+        awaitMain(10_000L) {
+            val conv = env.hub.parkedConversations.firstOrNull { it.sessionId == "s-bg-idle" }
+            conv != null &&
+                conv.busy &&
+                conv.items.any { it is AnswerItem && it.text == "先前历史" } &&
+                conv.view.state.commands.any { it.name == "compact" }
+        }
+        assertTrue(fullCountFile.readLines().size >= 2)
     }
 }

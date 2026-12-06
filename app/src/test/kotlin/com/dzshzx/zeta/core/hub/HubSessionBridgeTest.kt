@@ -31,6 +31,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -133,11 +134,11 @@ class HubSessionBridgeTest {
                         *'"call":"push_bad"'*)
                           echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
                           echo '{"type":"changed","seq":2}' ;;
+                        *'"call":"state.delta"'*'"since":0'*)
+                          echo x >> "${'$'}0.snap"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c-1","state":{"seq":1,"sessions":[]}}}' ;;
                         *'"call":"state.delta"'*)
                           echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"sessions":{}}}' ;;
-                        *'"call":"state.snapshot"'*)
-                          echo x >> "${'$'}0.snap"
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"sessions":[]}}' ;;
                       esac
                     done
                     """
@@ -745,5 +746,50 @@ class HubSessionBridgeTest {
         assertTrue("未配本机环境应返回失败：$result", result.isFailure)
         val msg = result.exceptionOrNull()?.message.orEmpty()
         assertTrue("失败原因应可读：$msg", msg.isNotBlank())
+    }
+
+    @Test
+    fun needsDebianUsesHubDevicesPatchWithLocalFallback() {
+        val hub = newOfflineHub()
+        // 收到设备快照前，仅 local 回退为 true，其余回退为 false
+        assertTrue(hub.needsDebian(Backends.LOCAL))
+        assertFalse(hub.needsDebian("dev-direct"))
+        assertFalse(hub.needsDebian("dev-debian"))
+
+        hub.applyHubDevices(
+            HubDevicesPatch(
+                full = true,
+                remoteHosts =
+                    listOf(
+                        RemoteHost(
+                            id = "dev-direct",
+                            customName = "直连",
+                            target = "u@direct",
+                            home = "/home/u",
+                            defaultCwd = "/home/u",
+                            via = RemoteHost.Via.Direct,
+                        ),
+                        RemoteHost(
+                            id = "dev-debian",
+                            customName = "经 Debian",
+                            target = "deb-alias",
+                            home = "/home/u",
+                            defaultCwd = "/home/u",
+                            via = RemoteHost.Via.Debian,
+                        ),
+                    ),
+                hasLocalDevice = true,
+                needsDebianByBackend =
+                    mapOf(
+                        Backends.LOCAL to true,
+                        "dev-direct" to false,
+                        "dev-debian" to true,
+                    ),
+            ),
+        )
+        assertTrue(hub.needsDebian(Backends.LOCAL))
+        assertFalse(hub.needsDebian("dev-direct"))
+        assertTrue(hub.needsDebian("dev-debian"))
+        assertFalse(hub.needsDebian("dev-unknown"))
     }
 }

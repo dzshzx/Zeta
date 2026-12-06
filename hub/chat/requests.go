@@ -123,6 +123,8 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Sandbox = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
+		c.revs.Core++
+		c.revs.Composer++
 	}
 	c.mu.Unlock()
 	c.changed()
@@ -219,6 +221,12 @@ func (c *Conversation) Close(ctx context.Context) error {
 		prevSession = c.spec.Session
 	}
 	c.connected, c.opened, c.stale, c.turnRunning = false, false, false, false
+	if connected {
+		c.revs.Connected++
+		c.revs.Core++
+		c.revs.Composer++
+		c.revs.StateUrgent++
+	}
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnClose; fn != nil && c.ClaimCloseNotify() {
 		fn(c, prevKey, prevSession)

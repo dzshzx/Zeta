@@ -91,7 +91,7 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 			if !req.keepChat {
 				h.defocusCurrent()
 			}
-			h.convs.setForeground(e.id)
+			h.setForeground(e.id)
 		}
 		if e.conv != nil {
 			if !req.foreground || wasBg {
@@ -108,7 +108,7 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 			if !req.keepChat {
 				h.defocusCurrent()
 			}
-			h.convs.setForeground(e.id)
+			h.setForeground(e.id)
 		}
 		if req.done != nil {
 			e.openWaiters = append(e.openWaiters, req.done)
@@ -179,7 +179,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 				status:  convFailed,
 			}
 			h.convs.add(e)
-			h.convs.setForeground(convID)
+			h.setForeground(convID)
 		}
 		notify(nil, "", errors.New(h.Unavailable(req.backend)))
 		if req.foreground {
@@ -200,7 +200,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 				problem: why,
 			}
 			h.convs.add(e)
-			h.convs.setForeground(convID)
+			h.setForeground(convID)
 		}
 		notify(nil, "", why)
 		if req.foreground {
@@ -230,11 +230,12 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	e.closeWhenIdle = req.closeWhenIdle
 	e.setUnattended(req.unattended)
 	e.lastIdent = cmp.Or(sess.ID, req.key, e.lastIdent)
+	e.touchUrgent(h.convs)
 	if req.done != nil {
 		e.openWaiters = append(e.openWaiters, req.done)
 	}
 	if req.foreground {
-		h.convs.setForeground(convID)
+		h.setForeground(convID)
 	}
 
 	h.launchOpenAttempt(e, x, req.phone, req.mcpConfig)
@@ -334,11 +335,14 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	e.cwdProblem = cwdProblem
 	e.problem = nil
 	e.key = cmp.Or(conv.Key(), e.key)
+	e.touchUrgent(h.convs)
 
 	// 若该对话既不在前台也不带 keepAlive，且也不是开启 trackRunning 后的进行中对话：静默释放。
 	inForeground := h.convs.foregroundID == e.id
 	if !inForeground {
 		e.syncBackgroundState(conv.State())
+	} else {
+		h.notifyForegroundChange()
 	}
 	if !inForeground && !e.keepAlive && !(h.trackRunning && (isConvActive(conv) || h.activityInProgress(e.backend, e.session.ID))) && len(e.openWaiters) == 0 && len(e.readyWaiters) == 0 {
 		done("dropped")
@@ -431,6 +435,7 @@ func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error
 	e.status = convFailed
 	e.problem = wrapped
 	e.cwdProblem = cwdProblem
+	e.touchUrgent(h.convs)
 	h.closeIdleConnsIfAway()
 }
 
@@ -529,6 +534,7 @@ func (h *Hub) reopenEntry(e *convEntry) {
 			e.key = key
 			e.status = convFailed
 			e.problem = why
+			e.touchUrgent(h.convs)
 			notifyOpenWaiters(e, nil, "", why)
 			notifyReadyWaiters(e, nil, why)
 		} else {
@@ -548,5 +554,6 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	e.status = convOpening
 	e.problem = nil
 	e.cwdProblem = nil
+	e.touchUrgent(h.convs)
 	h.launchOpenAttempt(e, x, nil, nil)
 }

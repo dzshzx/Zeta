@@ -9,7 +9,8 @@
     "backend": "",
     "sessions": [],
     "problem": "",
-    "chat": null,
+    "foreground_conv_id": "",
+    "conversations": [],
     "side": {
       "sort": "replied",
       "searching": false,

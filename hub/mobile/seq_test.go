@@ -44,15 +44,15 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[OKReply](t, c, "add", map[string]string{"token": p.Token})
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 
-	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	dc := newDeltaClient(t, c)
 	openRep := call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	if !openRep.OK || openRep.ConvID == "" {
 		t.Fatalf("openRep = %+v", openRep)
 	}
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
-	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+	dc.pull(t, c)
 
 	l := d.Chat(id)
 	convName := ""
@@ -87,10 +87,10 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 		t.Fatalf("last event seq %d exceeded Core.Seq %d", prev, c.Seq())
 	}
 
-	// 事件消耗了部分序号后，客户端仍以旧 since=cur.Seq 拉取 state.delta，不得破坏 baseline.seq 对齐而误回退全量。
-	delta := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	// 事件消耗了部分序号后，客户端仍以旧 since + cursor 拉取 state.delta，不得误回退全量。
+	delta := dc.pull(t, c)
 	if delta.Full {
-		t.Fatalf("emitEvent must not force full delta fallback: since=%d delta=%+v", cur.Seq, delta)
+		t.Fatalf("emitEvent must not force full delta fallback: delta=%+v", delta)
 	}
 	if delta.Seq < prev {
 		t.Fatalf("delta.Seq=%d < last event seq=%d", delta.Seq, prev)
@@ -126,7 +126,7 @@ func newGatedSeqEnv(t *testing.T) *gatedSeqEnv {
 	}
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[OKReply](t, c, "add", map[string]string{"token": p.Token})
-	env.hostID = call[State](t, c, "state", nil).Devices[0].ID
+	env.hostID = fullState(t, c).Devices[0].ID
 	return env
 }
 
@@ -184,9 +184,9 @@ func (e *gatedSeqEnv) waitMethods(t *testing.T, want ...string) map[string]hubte
 
 func assertOpeningConvID(t *testing.T, c *Core, wantConvID string) {
 	t.Helper()
-	st := call[State](t, c, "state", nil)
-	if st.Chat == nil || !st.Chat.Opening || st.Chat.ConvID != wantConvID {
-		t.Fatalf("opening state chat = %+v, want ConvID=%q", st.Chat, wantConvID)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || !fg.Opening || fg.ConvID != wantConvID {
+		t.Fatalf("opening state chat = %+v, want ConvID=%q", fg, wantConvID)
 	}
 }
 
@@ -224,8 +224,8 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 		forkCh <- forkRes{rep: rep, err: fail.Error}
 	}()
 	env.waitMethods(t, "conv.fork")
-	if st := call[State](t, env.c, "state", nil); st.Chat == nil || st.Chat.ConvID != newRep.ConvID || st.Chat.Opening {
-		t.Fatalf("while fork in flight, foreground must stay on original conv %q, got %+v", newRep.ConvID, st.Chat)
+	if fg := fullState(t, env.c).ForegroundChat(); fg == nil || fg.ConvID != newRep.ConvID || fg.Opening {
+		t.Fatalf("while fork in flight, foreground must stay on original conv %q, got %+v", newRep.ConvID, fg)
 	}
 	close(env.releaseFork)
 	fr := <-forkCh
@@ -247,19 +247,19 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 	if why := failure(env.c, "fork", `{"last":"a2"}`); !strings.Contains(why, "fork denied") {
 		t.Fatalf("expected fork failure error, got %q", why)
 	}
-	if st := call[State](t, env.c, "state", nil); st.Chat == nil || st.Chat.ConvID != fr.rep.ConvID {
-		t.Fatalf("after failed fork, foreground should stay on %q, got %+v", fr.rep.ConvID, st.Chat)
+	if fg := fullState(t, env.c).ForegroundChat(); fg == nil || fg.ConvID != fr.rep.ConvID {
+		t.Fatalf("after failed fork, foreground should stay on %q, got %+v", fr.rep.ConvID, fg)
 	}
 
 	// 3. open 失败时 WaitReady 返回打开错误，而不是 MobileChatNotOpen
 	verifyOpenFailurePropagates(t, env)
 
-	// 4. 离线设备打开仍分配确定性 conv_id 并出现在 OpenReply 与 state.Chat 中
+	// 4. 离线设备打开仍分配确定性 conv_id 并出现在 OpenReply 与 state 前台对话中
 	call[OKReply](t, env.c, "connect", map[string]any{"id": env.hostID, "on": false})
 	offRep := call[OpenReply](t, env.c, "new", map[string]string{"backend": env.hostID})
-	st := call[State](t, env.c, "state", nil)
-	if offRep.ConvID == "" || st.Chat == nil || !st.Chat.Off || st.Chat.ConvID != offRep.ConvID {
-		t.Fatalf("offline open: rep=%+v chat=%+v", offRep, st.Chat)
+	fg := fullState(t, env.c).ForegroundChat()
+	if offRep.ConvID == "" || fg == nil || !fg.Off || fg.ConvID != offRep.ConvID {
+		t.Fatalf("offline open: rep=%+v chat=%+v", offRep, fg)
 	}
 }
 

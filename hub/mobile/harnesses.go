@@ -45,12 +45,3 @@ func (c *Core) harnesses(backend string) *[]sessionproto.HarnessInfo {
 	c.said[backend] = saidHarnesses{src: head, lang: lang, out: &out}
 	return &out
 }
-
-// forgetRemovedHarnesses 丢掉已经删掉的设备的缓存（state 里调）。
-func (c *Core) forgetRemovedHarnesses() {
-	for id := range c.said {
-		if _, ok := c.hub.Host(id); id != "" && !ok {
-			delete(c.said, id)
-		}
-	}
-}

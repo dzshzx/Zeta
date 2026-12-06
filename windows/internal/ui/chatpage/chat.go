@@ -24,13 +24,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// chatPane 是聊天窗格的界面状态：跟着中枢的一个对话（src），换了对话就换一个新的。对话的状态和条目每一帧开头从
-// 协议层 Take 下来（主线程上），条目的变化依次套给聊天列表。
+// chatPane 是聊天窗格的界面状态：跟着中枢的一个对话（src），换了对话就换一个新的。对话的状态和条目每一帧开头按本地游标
+// 从协议层 ReadSince 读出（主线程上），条目的变化依次套给聊天列表。
 type chatPane struct {
-	convID string
-	src    *hub.Chat
-	list   *chatview.Chat
-	state  chat.State
+	convID  string
+	src     *hub.Chat
+	conv    *chat.Conversation
+	itemSeq uint64
+	turnSeq uint64
+	synced  bool
+	list    *chatview.Chat
+	state   chat.State
 	// harness 是第一次看到这份对话状态时那台设备的工具模型清单；还是它时才拿对话报的清单去更新。
 	harness *hub.ModelHarness
 	// modelMenu 缓存按当前模型来源与对话状态算好的 ModelMenuSpec，输入不变时每帧直接复用。
@@ -127,7 +131,12 @@ func (a *Page) Sync() {
 	if p.list.LoadInlineImage == nil {
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 	}
-	u := c.Conv.Take()
+	if p.conv != c.Conv {
+		p.conv = c.Conv
+		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
+	}
+	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
+	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	p.state, p.connected = u.State, u.Connected
 	p.list.WaitingPrompt = len(u.State.Prompts) > 0
 	// 回答里图片的相对路径按对话现在的工作目录解析；还没收到时按会话记录的

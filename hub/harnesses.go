@@ -51,6 +51,7 @@ func (h *Hub) fetchHarnesses(ctx context.Context, c *chatConn, api *coreapi.Clie
 	h.post(func() {
 		if h.conns[c.id] == c && c.isCurrentGen(gen) {
 			c.harnesses = list
+			h.revs.Devices++
 		}
 	})
 }

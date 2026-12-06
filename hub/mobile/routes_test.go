@@ -23,7 +23,7 @@ func TestCoreForwardsOnlyListedGroups(t *testing.T) {
 	}
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 
 	got := call[map[string]string](t, c, "core", map[string]any{"backend": id, "method": "config.memory.read",
 		"params": map[string]string{"scope": "user"}})
@@ -47,7 +47,7 @@ func TestRegisterTwicePanics(t *testing.T) {
 			t.Fatal("重名没有 panic")
 		}
 	}()
-	reading("state", func(*Core, none) (any, error) { return nil, nil })
+	reading("state.delta", func(*Core, none) (any, error) { return nil, nil })
 }
 
 // 慢的方法（连 MCP 服务器、跑 claude update）经 core 转发时也能用，结果原样交回。
@@ -75,14 +75,14 @@ func TestCallValueWithTypedResultAndError(t *testing.T) {
 
 	var gotVal any
 	var gotErr error
-	c.CallValueWith("state", nil, func(v any, err error) {
+	c.CallValueWith("state.delta", []byte(`{"since":0}`), func(v any, err error) {
 		gotVal, gotErr = v, err
 	})
 	if gotErr != nil {
-		t.Fatalf("state 返回错误：%v", gotErr)
+		t.Fatalf("state.delta 返回错误：%v", gotErr)
 	}
-	if _, ok := gotVal.(State); !ok {
-		t.Fatalf("state 应返回类型化 State，实际 %T", gotVal)
+	if _, ok := gotVal.(StateDelta); !ok {
+		t.Fatalf("state.delta 应返回类型化 StateDelta，实际 %T", gotVal)
 	}
 
 	c.CallValueWith("no.such.method", nil, func(v any, err error) {

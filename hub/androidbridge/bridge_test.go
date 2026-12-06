@@ -293,6 +293,15 @@ func decodeAs[T any](t *testing.T, raw json.RawMessage) T {
 	return v
 }
 
+func (h *harness) fullState() (mobile.State, string) {
+	h.t.Helper()
+	d := decodeAs[mobile.StateDelta](h.t, h.call("state.delta", map[string]any{"since": 0}))
+	if !d.Full || d.State == nil {
+		h.t.Fatalf("state.delta(since=0) did not return full state: %+v", d)
+	}
+	return *d.State, d.Cursor
+}
+
 func (h *harness) waitEvent(pred func(mobile.Event) bool) mobile.Event {
 	h.t.Helper()
 	deadline := time.After(5 * time.Second)
@@ -380,7 +389,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	// 添加直连设备并拉取全量快照
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	snap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	snap, cursor := h.fullState()
 	if len(snap.Devices) != 1 || snap.Devices[0].Target != "me@box" {
 		t.Fatalf("snapshot devices: %+v", snap.Devices)
 	}
@@ -392,7 +401,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 		Upsert: []hostlink.Session{{ID: "s1", Title: "首个会话", Cwd: "/home/me/app", Updated: 100}},
 	})
 	seq := h.waitChangedAfter(snap.Seq)
-	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap.Seq}))
+	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap.Seq, "cursor": cursor}))
 	if delta.Full || delta.Seq < seq || delta.Sessions == nil || len(*delta.Sessions) != 1 {
 		t.Fatalf("unexpected delta: %+v", delta)
 	}
@@ -417,15 +426,16 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	st0, _ := h.fullState()
+	hostID := st0.Devices[0].ID
 
 	h.call("new", map[string]any{"backend": hostID})
-	// 等对话在后台打开完成并出现在 state.snapshot 中
+	// 等对话在后台打开完成并出现在 state.delta 全量中
 	var convID string
 	for range 50 {
-		st := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID != "" {
-			convID = st.Chat.ConvID
+		st, _ := h.fullState()
+		if fg := st.ForegroundChat(); fg != nil && !fg.Opening && fg.ConvID != "" {
+			convID = fg.ConvID
 			break
 		}
 		h.waitChangedAfter(st.Seq)
@@ -511,7 +521,8 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	st0, _ := h.fullState()
+	hostID := st0.Devices[0].ID
 
 	bg := decodeAs[mobile.BackgroundInfo](t, h.call("bg.open_and_send", map[string]any{
 		"backend": hostID,
@@ -562,7 +573,8 @@ func TestBridgeLocalEnvStatus(t *testing.T) {
 	bp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-host", "via": sshlink.ViaDebian}))
 	h.call("add", map[string]any{"token": bp.Token})
 	var directID, debID string
-	for _, d := range decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices {
+	st0, _ := h.fullState()
+	for _, d := range st0.Devices {
 		switch d.Target {
 		case "me@direct":
 			directID = d.ID
@@ -708,11 +720,11 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		"via":    sshlink.ViaDirect,
 		"home":   "/home/alice",
 	}))
-	snapBefore := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	snapBefore, _ := h.fullState()
 	openedBefore := h.dev.Opened(added.ID)
 	onKeyMatched(added.ID, "k-imp")
 	h.waitChangedAfter(snapBefore.Seq)
-	snapAfter := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	snapAfter, _ := h.fullState()
 	if len(snapAfter.Devices) != 1 || snapAfter.Devices[0].Key != "k-imp" {
 		t.Fatalf("onKeyMatched did not persist key into hub state: %+v", snapAfter.Devices)
 	}
@@ -730,11 +742,11 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 
 	// device.setkey 与 device.clear_key 经反向回调 list_keys 校验与清理导入密钥缓存。
 	h.call("device.clear_key", map[string]any{"key": "k-imp"})
-	if snapCleared := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); snapCleared.Devices[0].Key != "" {
+	if snapCleared, _ := h.fullState(); snapCleared.Devices[0].Key != "" {
 		t.Fatalf("device.clear_key did not clear host key: %+v", snapCleared.Devices)
 	}
 	h.call("device.setkey", map[string]any{"id": added.ID, "key": "k-imp"})
-	if snapSet := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); snapSet.Devices[0].Key != "k-imp" {
+	if snapSet, _ := h.fullState(); snapSet.Devices[0].Key != "k-imp" {
 		t.Fatalf("device.setkey did not set imported key via list_keys: %+v", snapSet.Devices)
 	}
 }
@@ -794,10 +806,11 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 		t.Fatal("drop_all did not enter Devices.DropAll")
 	}
 
-	// DropAll 正在阻塞中，此时调 state.snapshot（需进 mobile.Core.loop()）必须立即完成
+	// DropAll 正在阻塞中，此时调 state.delta（需进 mobile.Core.loop()）必须立即完成
 	snapDone := make(chan mobile.State, 1)
 	go func() {
-		snapDone <- decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+		st, _ := h.fullState()
+		snapDone <- st
 	}()
 	select {
 	case snap := <-snapDone:
@@ -922,18 +935,19 @@ func (h *harness) wireSnapshot() []json.RawMessage {
 	return slices.Clone(h.wireLog)
 }
 
-func (h *harness) waitChatOpened(convID string) mobile.State {
+func (h *harness) waitChatOpened(convID string) (mobile.State, string) {
 	h.t.Helper()
 	var st mobile.State
+	var cursor string
 	for range 50 {
-		st = decodeAs[mobile.State](h.t, h.call("state.snapshot", nil))
-		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID == convID {
-			return st
+		st, cursor = h.fullState()
+		if fg := st.ForegroundChat(); fg != nil && !fg.Opening && fg.ConvID == convID {
+			return st, cursor
 		}
 		h.waitChangedAfter(st.Seq)
 	}
-	h.t.Fatalf("chat %q did not finish opening: %+v", convID, st.Chat)
-	return st
+	h.t.Fatalf("chat %q did not finish opening: %+v", convID, st.ForegroundChat())
+	return st, cursor
 }
 
 func (h *harness) sendChatAsync(text string) <-chan error {
@@ -1100,7 +1114,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	snap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	snap, _ := h.fullState()
 	hostID := snap.Devices[0].ID
 
 	// 1. new 在阻塞的 conv.open 返回前立即带回 conv_id，且 Opening 期间 chat.send 等待完成后发出
@@ -1118,7 +1132,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	}
 	waitSignal(t, gate.sendSeen, "conv.send")
 
-	h.waitChatOpened(newRep.ConvID)
+	_, _ = h.waitChatOpened(newRep.ConvID)
 	link := h.dev.Chat(hostID)
 	if findMethodArg(link.Took(), "conv.open", "") == "" {
 		t.Fatal("missing conv.open")
@@ -1130,7 +1144,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	if !forkRep.OK || forkRep.ConvID == "" || forkRep.ConvID == newRep.ConvID {
 		t.Fatalf("fork reply = %+v", forkRep)
 	}
-	snap2 := h.waitChatOpened(forkRep.ConvID)
+	snap2, cursor2 := h.waitChatOpened(forkRep.ConvID)
 	assertReplyBeforePush(t, h.wireSnapshot(), forkRep.ConvID)
 
 	// 3. 推一轮事件与状态，核对顶层 seq 单调递增且与 changed 共用同一条序号线
@@ -1153,7 +1167,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	}
 	assertMonotonicPushSeqs(t, h.wireSnapshot())
 
-	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap2.Seq}))
+	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap2.Seq, "cursor": cursor2}))
 	if delta.Full || delta.Seq < lastEvSeq {
 		t.Fatalf("expected incremental delta after events, got %+v", delta)
 	}
@@ -1166,9 +1180,10 @@ func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	h.initDefault(nil)
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	st0, _ := h.fullState()
+	hostID := st0.Devices[0].ID
 	opened := decodeAs[mobile.OpenReply](t, h.call("new", map[string]any{"backend": hostID}))
-	h.waitChatOpened(opened.ConvID)
+	_, _ = h.waitChatOpened(opened.ConvID)
 
 	h.call("drafts.save", map[string]any{
 		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
@@ -1176,7 +1191,11 @@ func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	})
 	link := h.dev.Chat(hostID)
 	link.Push(`{"type":"conv.state","conv":"` + findMethodArg(link.Took(), "conv.open", "") + `","session":"s1"}`)
-	for st := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); st.Chat == nil || st.Chat.Session != "s1"; st = decodeAs[mobile.State](t, h.call("state.snapshot", nil)) {
+	for {
+		st, _ := h.fullState()
+		if fg := st.ForegroundChat(); fg != nil && fg.Session == "s1" {
+			break
+		}
 		h.waitChangedAfter(st.Seq)
 	}
 	got := decodeAs[mobile.DraftsReply](t, h.call("drafts.list", nil))
@@ -1214,7 +1233,8 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 	h.initDefault(map[string]any{"timezone": "Asia/Shanghai"})
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	st0, _ := h.fullState()
+	hostID := st0.Devices[0].ID
 
 	h.call("accounts.open", map[string]any{"id": hostID})
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
@@ -1256,7 +1276,8 @@ func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *test
 	h.initDefault(nil)
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": p.Token})
-	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	st0, _ := h.fullState()
+	hostID := st0.Devices[0].ID
 
 	got := decodeAs[map[string]any](t, h.call("core", map[string]any{
 		"backend": hostID,

@@ -77,6 +77,55 @@ func failure(c *Core, method string, params string) string {
 	return failed.Error
 }
 
+// fullState 经 state.delta(since=0) 拉取全量快照（只读无副作用）。
+func fullState(t *testing.T, c *Core) State {
+	t.Helper()
+	d := call[StateDelta](t, c, "state.delta", map[string]any{"since": 0})
+	if !d.Full || d.State == nil {
+		t.Fatalf("state.delta(since=0) 未返回全量：%+v", d)
+	}
+	return *d.State
+}
+
+// deltaClient 模拟持游标的增量客户端，用于验证 state.delta 增量流。
+type deltaClient struct {
+	state  State
+	cursor string
+}
+
+func newDeltaClient(t *testing.T, c *Core) *deltaClient {
+	t.Helper()
+	d := call[StateDelta](t, c, "state.delta", map[string]any{"since": 0})
+	if !d.Full || d.State == nil {
+		t.Fatalf("initial state.delta(since=0) = %+v", d)
+	}
+	return &deltaClient{state: *d.State, cursor: d.Cursor}
+}
+
+func (dc *deltaClient) pull(t *testing.T, c *Core) StateDelta {
+	t.Helper()
+	d := call[StateDelta](t, c, "state.delta", map[string]any{"since": dc.state.Seq, "cursor": dc.cursor})
+	dc.state = ApplyDelta(dc.state, d)
+	if d.Cursor != "" {
+		dc.cursor = d.Cursor
+	}
+	return d
+}
+
+func (dc *deltaClient) pullRaw(t *testing.T, c *Core) ([]byte, StateDelta) {
+	t.Helper()
+	raw := c.Call("state.delta", mustJSON(map[string]any{"since": dc.state.Seq, "cursor": dc.cursor}))
+	var d StateDelta
+	if err := json.Unmarshal(raw, &d); err != nil {
+		t.Fatalf("unmarshal state.delta: %v (%s)", err, raw)
+	}
+	dc.state = ApplyDelta(dc.state, d)
+	if d.Cursor != "" {
+		dc.cursor = d.Cursor
+	}
+	return raw, d
+}
+
 // 加设备要先探测，探测的凭据只能用一次；加上以后列着它的会话，点开一个就是聊天页里正在打开的对话。
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
@@ -91,42 +140,42 @@ func TestProbeAddListOpen(t *testing.T) {
 	if why := failure(c, "add", `{"token":"`+p.Token+`"}`); why != locales.MobileProbeFirst() {
 		t.Errorf("凭据用了第二次：%q", why)
 	}
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s1", Title: "第一个", Cwd: "/home/me/w", Updated: 2}}})
 	c.Do(func() {}) // 推送经 post 排进核心的 goroutine，等它跑完
-	st := call[State](t, c, "state", nil)
+	st := fullState(t, c)
 	if len(st.Devices) != 1 || st.Devices[0].Target != "me@box" || st.Backend != id || st.Listed != id {
 		t.Fatalf("设备 %+v，backend %q，listed %q", st.Devices, st.Backend, st.Listed)
 	}
-	if len(st.Sessions) != 1 || st.Sessions[0].Title != "第一个" || st.Sessions[0].Place != "w" || st.Chat != nil {
-		t.Fatalf("会话 %+v，对话 %+v", st.Sessions, st.Chat)
+	if len(st.Sessions) != 1 || st.Sessions[0].Title != "第一个" || st.Sessions[0].Place != "w" || st.ForegroundChat() != nil {
+		t.Fatalf("会话 %+v，对话 %+v", st.Sessions, st.ForegroundChat())
 	}
 	if why := failure(c, "open", `{"backend":"gone","id":"s1"}`); why != locales.MobileSessionGone() {
 		t.Errorf("点开没有的设备上的：%q", why)
 	}
 	// 列表里没有的（点通知打开另一台上的）只带设备和会话号去开
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "elsewhere"})
-	if st := call[State](t, c, "state", nil); st.Chat == nil || st.Chat.Session != "elsewhere" || st.Chat.Backend != id {
-		t.Fatalf("列表外的会话 %+v", st.Chat)
+	if fg := fullState(t, c).ForegroundChat(); fg == nil || fg.Session != "elsewhere" || fg.Backend != id {
+		t.Fatalf("列表外的会话 %+v", fg)
 	}
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "s1"})
-	st = call[State](t, c, "state", nil)
-	if st.Chat == nil || st.Chat.Session != "s1" || st.Chat.Backend != id || st.Chat.Title != "第一个" {
-		t.Fatalf("对话 %+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || fg.Session != "s1" || fg.Backend != id || fg.Title != "第一个" {
+		t.Fatalf("对话 %+v", fg)
 	}
-	if want := "Claude Code session s1\ncwd: /home/me/w\nhost: me@box\ntitle: 第一个"; st.Chat.SessionLink != want {
-		t.Fatalf("会话链接 %q，要的是 %q", st.Chat.SessionLink, want)
+	if want := "Claude Code session s1\ncwd: /home/me/w\nhost: me@box\ntitle: 第一个"; fg.SessionLink != want {
+		t.Fatalf("会话链接 %q，要的是 %q", fg.SessionLink, want)
 	}
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	if st = call[State](t, c, "state", nil); st.Chat == nil || st.Chat.SessionLink != "" {
-		t.Fatalf("空白新对话有会话链接 %+v", st.Chat)
+	if fg = fullState(t, c).ForegroundChat(); fg == nil || fg.SessionLink != "" {
+		t.Fatalf("空白新对话有会话链接 %+v", fg)
 	}
 	call[map[string]bool](t, c, "close", nil)
-	if st = call[State](t, c, "state", nil); st.Chat != nil {
-		t.Errorf("关掉后还有对话 %+v", st.Chat)
+	if fg = fullState(t, c).ForegroundChat(); fg != nil {
+		t.Errorf("关掉后还有对话 %+v", fg)
 	}
 	call[map[string]bool](t, c, "remove", map[string]string{"id": id})
-	if st = call[State](t, c, "state", nil); len(st.Devices) != 0 {
+	if st = fullState(t, c); len(st.Devices) != 0 {
 		t.Errorf("删掉后还有设备 %+v", st.Devices)
 	}
 }
@@ -136,7 +185,7 @@ func TestBadCalls(t *testing.T) {
 	if why := failure(c, "nope", ""); !strings.Contains(why, "unknown method") {
 		t.Errorf("没有的方法：%q", why)
 	}
-	if why := failure(c, "state", "[1]"); !strings.Contains(why, "JSON object") {
+	if why := failure(c, "state.delta", "[1]"); !strings.Contains(why, "JSON object") {
 		t.Errorf("参数不是对象：%q", why)
 	}
 	if why := failure(c, "interrupt", ""); why != locales.MobileChatNotOpen() {

@@ -14,6 +14,7 @@
       "fingerprint": "SHA256:abc",
       "key": "zeta",
       "default_harness": "claude",
+      "needs_debian": false,
       "harnesses": [
         {
           "name": "claude",
@@ -64,123 +65,137 @@
     }
   ],
   "problem": "",
-  "chat": {
-    "backend": "dev-1",
-    "session": "s1",
-    "harness": "claude",
-    "can_switch_harness": false,
-    "title": "修 Bug",
-    "device": "box",
-    "cwd": "/home/me/proj",
-    "opening": false,
-    "problem": "",
-    "link_problem": "",
-    "connected": true,
-    "busy": true,
-    "blocked": false,
-    "status": "",
-    "model": "claude-opus-4-6",
-    "earlier": 0,
-    "prompts": [],
-    "items": [],
-    "tasks": [],
-    "todos": [],
-    "artifacts": [],
-    "swarm": null,
-    "process": true,
-    "finished": [],
-    "composer": {
-      "text": "",
-      "rev": 1,
-      "ready": true,
-      "uploading": false,
-      "attachments": [],
-      "problems": [],
-      "too_large": false,
+  "foreground_conv_id": "c-1",
+  "conversations": [
+    {
+      "conv_id": "c-1",
+      "backend": "dev-1",
+      "session": "s1",
+      "harness": "claude",
+      "can_switch_harness": false,
+      "title": "修 Bug",
+      "device": "box",
+      "cwd": "/home/me/proj",
+      "opening": false,
+      "problem": "",
+      "link_problem": "",
+      "connected": true,
+      "busy": true,
+      "blocked": false,
+      "status": "",
+      "model": "claude-opus-4-6",
+      "earlier": 0,
+      "prompts": [],
+      "items": [],
+      "tasks": [],
+      "todos": [],
+      "artifacts": [],
+      "swarm": null,
       "process": true,
-      "model": {
-        "available": true,
-        "can_open": true,
-        "harness": true,
-        "chosen": "opus",
-        "chosen_name": "Opus 4.6",
-        "in_use": "Opus 4.6",
-        "in_use_default": false,
-        "latest": [
+      "finished": [],
+      "composer": {
+        "text": "",
+        "rev": 1,
+        "ready": true,
+        "uploading": false,
+        "attachments": [],
+        "problems": [],
+        "too_large": false,
+        "process": true,
+        "model": {
+          "available": true,
+          "can_open": true,
+          "harness": true,
+          "chosen": "opus",
+          "chosen_name": "Opus 4.6",
+          "in_use": "Opus 4.6",
+          "in_use_default": false,
+          "latest": [
+            {
+              "value": "opus",
+              "name": "Opus 4.6"
+            }
+          ],
+          "older": []
+        },
+        "effort": "high",
+        "applied_effort": "high",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "mode": "default",
+        "mode_label": "默认",
+        "modes": [
           {
-            "value": "opus",
-            "name": "Opus 4.6"
+            "value": "default",
+            "name": "默认"
           }
         ],
-        "older": []
+        "queued": [
+          {
+            "uuid": "q1",
+            "preview": "接着检查测试",
+            "images": 0,
+            "extra": 0
+          }
+        ],
+        "steering": false,
+        "usage": {
+          "fraction": null,
+          "level": "",
+          "context": "",
+          "context_known": false,
+          "context_estimated": false,
+          "auto_compact_off": false,
+          "compact_at": "",
+          "compact_percent": null,
+          "compactions": 0,
+          "model": "",
+          "applied_effort": "high",
+          "show_totals": true,
+          "show_cache_read": true,
+          "show_cache_write": true,
+          "cache_hit_rate": "80.0%",
+          "input": "10",
+          "cache_read": "80",
+          "cache_write": "10",
+          "output": "20",
+          "cost": "$0.0100",
+          "cost_partial": false,
+          "earlier": false,
+          "turn_count": 1,
+          "turns": [
+            {
+              "n": 1,
+              "duration": "3 秒",
+              "cost": "$0.0100",
+              "detail": "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20"
+            }
+          ]
+        },
+        "quota": null
       },
-      "effort": "high",
-      "applied_effort": "high",
-      "effort_levels": [
-        "low",
-        "medium",
-        "high"
-      ],
-      "mode": "default",
-      "mode_label": "默认",
-      "modes": [
-        {
-          "value": "default",
-          "name": "默认"
-        }
-      ],
-      "queued": [
+      "can_rewind": false,
+      "rewinding": false,
+      "earlier_loading": false,
+      "occupant": null,
+      "handing": false,
+      "handoff_problem": "",
+      "auto_images": false,
+      "commands": [],
+      "raw_usage": null,
+      "raw_queued": [
         {
           "uuid": "q1",
-          "preview": "接着检查测试",
-          "images": 0,
-          "extra": 0
+          "text": "接着检查测试",
+          "images": [],
+          "files": []
         }
-      ],
-      "steering": false,
-      "usage": {
-        "fraction": null,
-        "level": "",
-        "context": "",
-        "context_known": false,
-        "context_estimated": false,
-        "auto_compact_off": false,
-        "compact_at": "",
-        "compact_percent": null,
-        "compactions": 0,
-        "model": "",
-        "applied_effort": "high",
-        "show_totals": true,
-        "show_cache_read": true,
-        "show_cache_write": true,
-        "cache_hit_rate": "80.0%",
-        "input": "10",
-        "cache_read": "80",
-        "cache_write": "10",
-        "output": "20",
-        "cost": "$0.0100",
-        "cost_partial": false,
-        "earlier": false,
-        "turn_count": 1,
-        "turns": [
-          {
-            "n": 1,
-            "duration": "3 秒",
-            "cost": "$0.0100",
-            "detail": "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20"
-          }
-        ]
-      },
-      "quota": null
-    },
-    "can_rewind": false,
-    "rewinding": false,
-    "earlier_loading": false,
-    "occupant": null,
-    "handing": false,
-    "handoff_problem": "",
-    "auto_images": false
-  },
+      ]
+    }
+  ],
   "side": {
     "sort": "replied",
     "searching": false,

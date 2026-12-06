@@ -20,8 +20,11 @@ struct CoreTests {
         struct Key: Decodable { let `public`: String }
         let key = try core.call("key", as: Key.self)
         #expect(key.public.hasPrefix("ssh-ed25519 "))
-        let state = try core.call("state", as: CoreState.self)
-        #expect(state.chat == nil)
+        let delta = try core.call("state.delta", ["since": 0], as: StateDelta.self)
+        #expect(delta.full)
+        let state = CoreState.empty.applying(delta)
+        #expect(state.foregroundChat() == nil)
+        #expect(state.conversations.isEmpty)
     }
 
     @Test func refusalsThrow() throws {
@@ -58,5 +61,205 @@ struct CoreTests {
             .text("面积 "), .math(#"\pi r^2"#), .text(#" 和 `\(x\)`"#)
         ])
         #expect(MathText.segments(#"没配上 \(x"#) == [.text(#"没配上 \(x"#)])
+    }
+}
+
+/// state.delta 增量协议解码与状态合并：全量快照、6 个可省略大字段三态语义、对话移除与流式条目追加。
+@Suite struct StateDeltaTests {
+    private func decodeDelta(_ json: String) throws -> StateDelta {
+        try JSONDecoder().decode(StateDelta.self, from: Data(json.utf8))
+    }
+
+    private func chatJSON(
+        convID: String,
+        title: String = "标题",
+        busy: Bool = false,
+        items: String = "[]",
+        finished: String = "[]",
+        extra: String = ""
+    ) -> String {
+        """
+        {"conv_id":"\(convID)","backend":"dev-1","session":"s-\(convID)","title":"\(title)",\
+        "device":"box","cwd":"/w","opening":false,"problem":"","link_problem":"","connected":true,\
+        "busy":\(busy),"blocked":false,"status":"","model":"","earlier":0,"items":\(items),\
+        "process":true,"finished":\(finished)\(extra)}
+        """
+    }
+
+    private var sampleComposerJSON: String {
+        let usage = """
+            {"level":"ok","context":"","context_known":false,"context_estimated":false,"auto_compact_off":false,\
+            "compact_at":"","compactions":0,"model":"","applied_effort":"","show_totals":false,\
+            "show_cache_read":false,"show_cache_write":false,"cache_hit_rate":"","input":"","cache_read":"",\
+            "cache_write":"","output":"","cost":"","cost_partial":false,"earlier":false,"turn_count":0,"turns":[]}
+            """
+        let model = """
+            {"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus",\
+            "in_use":"Opus","in_use_default":false,"latest":[],"older":[]}
+            """
+        return """
+            {"text":"草稿","rev":1,"ready":true,"uploading":false,"attachments":[],"problems":[],"too_large":false,\
+            "process":true,"model":\(model),"effort":"high","applied_effort":"high","mode":"default",\
+            "mode_label":"默认","modes":[],"queued":[],"steering":false,"usage":\(usage)}
+            """
+    }
+
+    private var populatedLargeFields: String {
+        """
+        ,"prompts":[{"kind":"permission","request_id":"req-1"}],\
+        "tasks":[{"id":"t1","kind":"command","description":"跑测试","started_at":1,"state":"running",\
+        "running":true,"readable":true}],\
+        "todos":[{"key":"td-1","content":"修协议","active_form":"正在修协议","status":"in_progress"}],\
+        "artifacts":[{"name":"plan.md","size":64}],\
+        "swarm":{"title":"协同组","members":[]},\
+        "composer":\(sampleComposerJSON)
+        """
+    }
+
+    private func fullSnapshotJSON(
+        seq: UInt64 = 3,
+        foreground: String = "c-1",
+        conversations: String
+    ) -> String {
+        let devices = """
+            [{"id":"dev-1","name":"box","target":"u@box","home":"/home/u","off":false,\
+            "fingerprint":"fp1","needs_debian":true},\
+            {"id":"dev-2","name":"old","target":"u@old","home":"/home/u","off":false,"fingerprint":"fp2"}]
+            """
+        let side = """
+            {"sort":"replied","searching":false,"search":"","background":[],\
+            "alerts":[{"backend":"dev-1","id":"s-c-2","title":"后台","kind":"finished"}],\
+            "failed":"临时失败"}
+            """
+        return """
+            {"seq":\(seq),"base_seq":0,"full":true,"cursor":"cur-3","state":{\
+            "seq":\(seq),"devices":\(devices),"local_name":"工作机","listed":"","backend":"dev-1",\
+            "sessions":[],"problem":"","foreground_conv_id":"\(foreground)",\
+            "conversations":[\(conversations)],"side":\(side)}}
+            """
+    }
+
+    /// 全量快照解码 devices.needs_debian、foreground_conv_id 与 conversations，经 foregroundChat() 查找前台对话。
+    @Test func fullSnapshotAndDeviceNeedsDebian() throws {
+        let conv1 = chatJSON(convID: "c-1", title: "前台", extra: populatedLargeFields)
+        let conv2 = chatJSON(convID: "c-2", title: "后台", finished: #"["已完成"]"#)
+        let delta = try decodeDelta(fullSnapshotJSON(conversations: "\(conv1),\(conv2)"))
+        #expect(delta.full)
+        #expect(delta.cursor == "cur-3")
+
+        let state = CoreState.empty.applying(delta)
+        #expect(state.seq == 3)
+        #expect(state.localName == "工作机")
+        #expect(state.devices.count == 2)
+        #expect(state.devices[0].needsDebian)
+        #expect(!state.devices[1].needsDebian)
+        #expect(state.foregroundConvID == "c-1")
+        let fgChat = try #require(state.foregroundChat())
+        #expect(fgChat.title == "前台")
+        #expect(fgChat.prompts.count == 1)
+        #expect(fgChat.tasks.count == 1)
+        #expect(fgChat.todos.count == 1)
+        #expect(fgChat.artifacts?.count == 1)
+        #expect(fgChat.swarm?.title == "协同组")
+        #expect(fgChat.composer?.text == "草稿")
+    }
+
+    /// 增量补丁省略 6 个大字段时保留旧值，显式写出 [] 或 null 时清空，且未携带的瞬态事件自动清零。
+    @Test func patchOmittedPreservesAndExplicitClears() throws {
+        let conv1 = chatJSON(convID: "c-1", title: "前台", busy: true, extra: populatedLargeFields)
+        let conv2 = chatJSON(convID: "c-2", title: "后台", finished: #"["已完成"]"#)
+        let initial = CoreState.empty.applying(try decodeDelta(fullSnapshotJSON(conversations: "\(conv1),\(conv2)")))
+
+        // 增量 1：只改 c-1 标量字段，6 个大字段全部省略，不带 side。
+        let patchOmitted = chatJSON(convID: "c-1", title: "前台-更新", busy: false)
+        let delta1 = try decodeDelta("""
+            {"seq":4,"base_seq":3,"full":false,"cursor":"cur-4","conversations":[\(patchOmitted)]}
+            """)
+        let afterOmitted = initial.applying(delta1)
+        let kept = try #require(afterOmitted.foregroundChat())
+        #expect(kept.title == "前台-更新")
+        #expect(!kept.busy)
+        #expect(kept.prompts.count == 1)
+        #expect(kept.tasks.count == 1)
+        #expect(kept.todos.count == 1)
+        #expect(kept.artifacts?.count == 1)
+        #expect(kept.swarm?.title == "协同组")
+        #expect(kept.composer?.text == "草稿")
+        #expect(afterOmitted.side.alerts.isEmpty)
+        #expect(afterOmitted.side.failed.isEmpty)
+        #expect(afterOmitted.conversation(id: "c-2")?.finished.isEmpty == true)
+
+        // 增量 2：6 个大字段全部显式清空（[] / null）。
+        let clearedFields = #","prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null"#
+        let patchCleared = chatJSON(convID: "c-1", title: "前台-清空", extra: clearedFields)
+        let delta2 = try decodeDelta("""
+            {"seq":5,"base_seq":4,"full":false,"cursor":"cur-5","conversations":[\(patchCleared)]}
+            """)
+        let afterClear = afterOmitted.applying(delta2)
+        let cleared = try #require(afterClear.foregroundChat())
+        #expect(cleared.prompts.isEmpty)
+        #expect(cleared.tasks.isEmpty)
+        #expect(cleared.todos.isEmpty)
+        #expect(cleared.artifacts?.isEmpty == true)
+        #expect(cleared.swarm == nil)
+        #expect(cleared.composer == nil)
+    }
+
+    /// removed_conv_ids 移除已关闭对话，foreground_conv_id 切空后 foregroundChat() 返回 nil。
+    @Test func removedConversationsAndForegroundSwitch() throws {
+        let conv1 = chatJSON(convID: "c-1", title: "一")
+        let conv2 = chatJSON(convID: "c-2", title: "二")
+        let initial = CoreState.empty.applying(try decodeDelta(fullSnapshotJSON(conversations: "\(conv1),\(conv2)")))
+
+        let switchDelta = try decodeDelta("""
+            {"seq":4,"base_seq":3,"full":false,"foreground_conv_id":"c-2","removed_conv_ids":["c-1"]}
+            """)
+        let switched = initial.applying(switchDelta)
+        #expect(switched.conversations.map(\.convID) == ["c-2"])
+        #expect(switched.foregroundChat()?.title == "二")
+
+        let closeDelta = try decodeDelta("""
+            {"seq":5,"base_seq":4,"full":false,"foreground_conv_id":"","removed_conv_ids":["c-2"]}
+            """)
+        let closed = switched.applying(closeDelta)
+        #expect(closed.conversations.isEmpty)
+        #expect(closed.foregroundChat() == nil)
+    }
+
+    /// ItemsChange 增量支持回答正文 append、工作组思考步骤 append、splice，以及越界时报告需重同步。
+    @Test func itemsChangeAppendSpliceAndMismatch() throws {
+        let fullItems = """
+            [{"full":true,"at":0,"remove":0,"items":[\
+            {"kind":"answer","id":"a1","text":"你好"},\
+            {"kind":"work","id":"w1","text":"","steps":[\
+            {"kind":"thinking","id":"st1","text":"思","running":true,"name":"","status":"","result":""}]}]}]
+            """
+        let conv = chatJSON(convID: "c-1", items: fullItems)
+        let initial = CoreState.empty.applying(try decodeDelta(fullSnapshotJSON(conversations: conv)))
+        #expect(initial.foregroundChat()?.resolvedItems.count == 2)
+
+        let appendItems = """
+            [{"full":false,"at":0,"remove":0,"append":{"id":"a1","text":"世界"}},\
+            {"full":false,"at":1,"remove":0,"append":{"id":"w1","step_id":"st1","text":"考"}},\
+            {"full":false,"at":2,"remove":0,"items":[{"kind":"notice","id":"n1","text":"完成"}]}]
+            """
+        let patch = chatJSON(convID: "c-1", items: appendItems)
+        let delta = try decodeDelta("""
+            {"seq":4,"base_seq":3,"full":false,"conversations":[\(patch)]}
+            """)
+        let applied = initial.applyDelta(delta)
+        #expect(applied.itemsOK)
+        let items = applied.state.foregroundChat()?.resolvedItems ?? []
+        #expect(items.count == 3)
+        #expect(items[0].text == "你好世界")
+        #expect(items[1].steps?.first?.text == "思考")
+        #expect(items[2].text == "完成")
+
+        let badItems = #"[{"full":false,"at":9,"remove":0,"append":{"id":"a1","text":"!"}}]"#
+        let badPatch = chatJSON(convID: "c-1", items: badItems)
+        let badDelta = try decodeDelta("""
+            {"seq":5,"base_seq":4,"full":false,"conversations":[\(badPatch)]}
+            """)
+        #expect(!applied.state.applyDelta(badDelta).itemsOK)
     }
 }

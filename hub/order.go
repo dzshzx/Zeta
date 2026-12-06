@@ -28,6 +28,7 @@ func (h *Hub) SetSort(mode settings.SessionSort) {
 		return
 	}
 	h.settings.SetSessionSort(mode)
+	h.revs.Side++
 	h.changed()
 }
 

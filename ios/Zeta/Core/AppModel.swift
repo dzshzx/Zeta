@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UIKit
 
-/// 界面读的状态：核心说有变化时（在 Go 的线程上）排一次刷新，攒 50 毫秒取一次 state，把条目的变化套到 items 上。
+/// 界面读的状态：核心说有变化时（在 Go 的线程上）排一次刷新，攒 50 毫秒经 state.delta 拉取增量并套到本地状态与前台条目上。
 /// 操作都转给核心；没成的原因放进 alert。
 @MainActor @Observable
 final class AppModel {
@@ -31,6 +31,8 @@ final class AppModel {
     private var core: Core?
     private var starting = false
     private var refreshing = false
+    @ObservationIgnored private var lastSeq: UInt64 = 0
+    @ObservationIgnored private var lastCursor = ""
     /// 核心尚未就绪时挂起的打开目标，核心启动后立即执行。
     private var pendingRoute: Route?
     /// 按对话编号分桶的串行异步任务链：避免慢对话阻塞主线程或别的对话，同时保持同一对话写操作有序。
@@ -113,12 +115,27 @@ final class AppModel {
         }
     }
 
+    private struct DeltaParams: Encodable, Sendable {
+        let since: UInt64
+        let cursor: String?
+    }
+
     private func refresh() {
         guard let core else { return }
         do {
-            let next = try core.call("state", as: CoreState.self)
-            apply(next.chat)
+            let params = lastSeq == 0
+                ? DeltaParams(since: 0, cursor: nil)
+                : DeltaParams(since: lastSeq, cursor: lastCursor.isEmpty ? nil : lastCursor)
+            let delta = try core.call("state.delta", params: params, as: StateDelta.self)
+            let (next, itemsOK) = state.applyDelta(delta)
             state = next
+            items = next.foregroundChat()?.resolvedItems ?? []
+            if !delta.full && !itemsOK {
+                resync()
+                return
+            }
+            lastSeq = delta.seq
+            lastCursor = delta.cursor ?? ""
             revision &+= 1
             Notifier.shared.observe(next)
             LiveActivities.shared.observe(next) { self.deviceName($0) }
@@ -130,32 +147,11 @@ final class AppModel {
         }
     }
 
-    /// 把条目的变化依次套上；对不上时让核心下一次整份交。
-    private func apply(_ chat: ChatState?) {
-        guard let chat else {
-            items = []
-            return
-        }
-        for change in chat.items {
-            let added = change.items ?? []
-            if change.full {
-                items = added
-            } else if let append = change.append {
-                if change.start >= 0, change.start < items.count,
-                   let updated = items[change.start].appending(append) {
-                    items[change.start] = updated
-                } else {
-                    perform("resync")
-                    return
-                }
-            } else if change.start >= 0, change.remove >= 0, change.start + change.remove <= items.count {
-                items.replaceSubrange(change.start..<(change.start + change.remove), with: added)
-            } else {
-                // 对不上（不该发生）：叫核心下一次整份交
-                perform("resync")
-                return
-            }
-        }
+    /// 重置本地增量游标并拉取整份快照对齐（替代旧 resync 路由）。
+    private func resync() {
+        lastSeq = 0
+        lastCursor = ""
+        scheduleRefresh()
     }
 
     /// 打开或切换聊天页路由；核心还没起好时先记下，起好后立即执行，不丢弃冷启动的打开意图。
@@ -185,7 +181,7 @@ final class AppModel {
             return
         }
         if Self.queuedChatMethods.contains(method) {
-            let key = (params["conv_id"] as? String) ?? state.chat?.convID ?? ""
+            let key = (params["conv_id"] as? String) ?? state.foregroundConvID
             let previous = convQueues[key]
             convQueues[key] = Task {
                 await previous?.value

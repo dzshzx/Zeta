@@ -76,5 +76,7 @@ func (h *Hub) DropDebianConversations() {
 	h.sessions = slices.DeleteFunc(h.sessions, func(s hostlink.Session) bool {
 		return slices.Contains(debianIDs, s.Backend)
 	})
+	h.revs.Problem++
+	h.revs.Side++
 	h.changed()
 }

@@ -103,11 +103,11 @@ class HubAccountsBridgeSyncGuardTest {
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 连续到达聊天、会话列表、后台对话与无载荷（如 last_activity 剥离）增量：不触发任何 accounts RPC
+        // 连续到达对话、会话列表与无载荷（如 last_activity 剥离）增量：不触发任何 accounts RPC
         val beforeStreaming = accountsCallCount()
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
+        emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
         emitDelta("""{"sessions":[]}""")
-        emitDelta("""{"background":[{"conv_id":"c2","busy":true}]}""")
+        emitDelta("""{"conversations":[{"conv_id":"c2","busy":true}]}""")
         emitDelta("{}")
         advanceAndFlush(3_000L)
         assertEquals(
@@ -136,23 +136,23 @@ class HubAccountsBridgeSyncGuardTest {
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 账号/被动额度刷新与 chat 流式更新在同一增量合并：accounts_changed=true 立即触发同步，无需定时器
+        // 账号/被动额度刷新与对话流式更新在同一增量合并：accounts_changed=true 立即触发同步，无需定时器
         writeSettledAccountsReply("b@example.com")
         val beforeCoalesced = accountsCallCount()
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true},"accounts_changed":true}""")
+        emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}],"accounts_changed":true}""")
         drainAll()
         assertTrue(
-            "合并的 accounts_changed+chat 增量应立即拉取 accounts",
+            "合并的 accounts_changed+conversations 增量应立即拉取 accounts",
             accountsCallCount() > beforeCoalesced,
         )
         awaitMain(5_000L) { hub.accounts(Backends.LOCAL).state?.current?.email == "b@example.com" }
 
-        // 后续纯 chat 增量不再触发 accounts RPC
+        // 后续纯对话增量不再触发 accounts RPC
         val afterSynced = accountsCallCount()
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
+        emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
+        emitDelta("""{"conversations":[{"conv_id":"c1","busy":true}]}""")
         advanceAndFlush(3_000L)
-        assertEquals("后续纯 chat 增量不应触发 accounts RPC", afterSynced, accountsCallCount())
+        assertEquals("后续纯对话增量不应触发 accounts RPC", afterSynced, accountsCallCount())
     }
 
     @Test
@@ -262,12 +262,12 @@ class HubAccountsBridgeSyncGuardTest {
               case "${'$'}line" in
                 *'"method":"init"'*)
                   echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                *'"call":"state.snapshot"'*)
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","chat":null,"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""},"background":[]}}' ;;
                 *'"call":"test.emit"'*)
                   seq=$((seq + 1))
                   echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":'${'$'}seq'}}'
                   echo '{"type":"changed","seq":'${'$'}seq'}' ;;
+                *'"call":"state.delta"'*'"since":0'*)
+                  echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":0,"full":true,"cursor":"c-'${'$'}seq'","state":{"seq":'${'$'}seq',"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","foreground_conv_id":"","conversations":[],"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""}}}}' ;;
                 *'"call":"state.delta"'*)
                   extra=$(cat "${nextDelta.path}")
                   if [ "${'$'}extra" = "{}" ] || [ -z "${'$'}extra" ]; then

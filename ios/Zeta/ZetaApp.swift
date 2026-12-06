@@ -15,7 +15,9 @@ struct ZetaApp: App {
                     model.start()
                 }
                 .onChange(of: phase) { _, now in
-                    if now == .background { Notifier.shared.enteredBackground(busy: model.state.chat?.busy == true) }
+                    if now == .background {
+                        Notifier.shared.enteredBackground(busy: model.state.foregroundChat()?.busy == true)
+                    }
                 }
         }
     }
@@ -34,7 +36,7 @@ struct RootView: View {
             NavigationSplitView {
                 SessionListView(selection: $selection, settingsShown: $settingsShown)
             } detail: {
-                if selection != nil, model.state.chat != nil {
+                if selection != nil, model.state.foregroundChat() != nil {
                     ChatView()
                 } else {
                     ContentUnavailableView("选择一个对话", systemImage: "bubble.left.and.text.bubble.right",

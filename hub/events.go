@@ -179,6 +179,19 @@ func (h *Hub) handlePhoneEvent(backend string, conv *chat.Conversation, kind str
 	})
 }
 
+func (h *Hub) syncForegroundState(e *convEntry, prev, next chat.State) {
+	if next.Key != "" && e.key != next.Key {
+		e.key = next.Key
+		e.touchMeta()
+	}
+	if prev.Session != next.Session || ((next.Session != "" || e.session.ID != "") && LocalFromState(prev) != LocalFromState(next)) {
+		h.revs.Sessions++
+	}
+	if prev.Session != next.Session {
+		h.notifyForegroundChange()
+	}
+}
+
 func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, next chat.State) {
 	e := h.convs.ensureTracked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.Prompts)
 	convID := e.id
@@ -208,8 +221,8 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 
 	if e.id != h.convs.foregroundID {
 		e.syncBackgroundState(next)
-	} else if next.Key != "" {
-		e.key = next.Key
+	} else {
+		h.syncForegroundState(e, prev, next)
 	}
 
 	gainedSession := prev.Session == "" && next.Session != ""
@@ -296,6 +309,9 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 
 	// 2. 清 busy（从 true 变为 false）
 	clearBusy()
+	if convID == h.convs.foregroundID && sid != "" {
+		h.revs.Sessions++
+	}
 
 	// 3. 紧随清 busy 之后发出 turnFinished
 	ev.Type = EventTurnFinished

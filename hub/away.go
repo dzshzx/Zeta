@@ -16,6 +16,9 @@ import (
 // Away 报告界面当前是否不在眼前（可在任意 goroutine 调用）。
 func (h *Hub) Away() bool { return h.away.Load() }
 
+// BackgroundWatching 报告当前是否有悬浮胶囊/数字助理面板正在后台观看流式输出。主线程上调用。
+func (h *Hub) BackgroundWatching() bool { return h.bgWatching }
+
 // effectiveAway 报告当前是否既不在前台、又没有后台观看者（悬浮胶囊/助理面板）。主线程上调用。
 func (h *Hub) effectiveAway() bool { return h.away.Load() && !h.bgWatching }
 
@@ -33,7 +36,7 @@ func (h *Hub) SetAway(away bool) {
 	}
 }
 
-// SetBackgroundWatching 设当前是否有悬浮胶囊/数字助理正在后台观看对话（bg.watch 非空）。主线程上调用。
+// SetBackgroundWatching 设当前是否有悬浮胶囊/数字助理正在后台观看对话（away.watching 为真）。主线程上调用。
 func (h *Hub) SetBackgroundWatching(watching bool) {
 	if h.bgWatching == watching {
 		return

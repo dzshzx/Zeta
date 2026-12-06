@@ -30,10 +30,13 @@ func TestTasks(t *testing.T) {
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"` + conv + `","tasks":[{"id":"t1","type":"local_bash","kind":"command","description":"跑测试","started_at":1,"state":"running"}],` +
 		`"todos":[{"key":"1","content":"写代码","active_form":"在写代码","status":"in_progress"}]}`)
-	var st State
-	until(t, c, changed, func() bool { st = c.state(); return st.Chat != nil && len(st.Chat.Tasks) == 1 })
-	if st.Chat.Tasks[0].ID != "t1" || len(st.Chat.Todos) != 1 || st.Chat.Todos[0].ActiveForm != "在写代码" {
-		t.Fatalf("任务 %+v 清单 %+v", st.Chat.Tasks, st.Chat.Todos)
+	var fg *Chat
+	until(t, c, changed, func() bool {
+		fg = c.stateDelta(0, "").State.ForegroundChat()
+		return fg != nil && len(fg.Tasks.Value) == 1
+	})
+	if fg.Tasks.Value[0].ID != "t1" || len(fg.Todos.Value) != 1 || fg.Todos.Value[0].ActiveForm != "在写代码" {
+		t.Fatalf("任务 %+v 清单 %+v", fg.Tasks.Value, fg.Todos.Value)
 	}
 	if out := call[TaskOutput](t, c, "taskoutput", map[string]string{"task": "t1"}); out.Got {
 		t.Fatalf("没看着就有输出 %+v", out)

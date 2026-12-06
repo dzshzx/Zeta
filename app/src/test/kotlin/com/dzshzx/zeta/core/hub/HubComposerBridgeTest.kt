@@ -558,10 +558,10 @@ class HubComposerBridgeTest {
                       seq=$((seq + 1))
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
                       echo '{"type":"changed","seq":'${'$'}seq'}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":0,"full":true,"cursor":"c-'${'$'}seq'","state":{"seq":'${'$'}seq',"foreground_conv_id":"","conversations":[]}}}' ;;
                     *'"call":"state.delta"'*)
                       echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":1,"full":false}}' ;;
-                    *'"call":"state.snapshot"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq'}}' ;;
                     *'"method":"shutdown"'*) exit 0 ;;
                   esac
                 done

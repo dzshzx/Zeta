@@ -55,15 +55,15 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 		{ID: "s-agy", Title: "Agy 会话", Cwd: "/w", Harness: "agy", Updated: 10},
 	}})
 	c.Do(func() {})
-	st := call[State](t, c, "state", nil)
+	st := fullState(t, c)
 	if len(st.Sessions) != 1 || st.Sessions[0].Harness != "agy" {
 		t.Fatalf("sessions: %+v", st.Sessions)
 	}
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil })
-	st = call[State](t, c, "state", nil)
-	if st.Chat == nil || st.Chat.Harness != "agy" || !st.Chat.CanSwitchHarness {
-		t.Fatalf("new agy chat: %+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || fg.Harness != "agy" || !fg.CanSwitchHarness {
+		t.Fatalf("new agy chat: %+v", fg)
 	}
 }
 
@@ -85,9 +85,9 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		}
 		return nil, nil
 	})
-	st := call[State](t, x.c, "state", nil)
-	if st.Chat == nil || st.Chat.Harness != "claude" || !st.Chat.CanSwitchHarness {
-		t.Fatalf("initial chat: %+v", st.Chat)
+	fg := fullState(t, x.c).ForegroundChat()
+	if fg == nil || fg.Harness != "claude" || !fg.CanSwitchHarness {
+		t.Fatalf("initial chat: %+v", fg)
 	}
 	call[map[string]bool](t, x.c, "composer.harness", map[string]string{"value": "agy"})
 	hCall := x.waitCall(t, "conv.harness")
@@ -95,12 +95,12 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		t.Fatalf("conv.harness: %s", hCall.JSON())
 	}
 	x.push(t, `"harness":"agy"`)
-	id := call[State](t, x.c, "state", nil).Devices[0].ID // 触发 modelMenu 启动 agy 的 ModelCatalog 查询
+	id := fullState(t, x.c).Devices[0].ID // 触发 modelMenu 启动 agy 的 ModelCatalog 查询
 	until(t, x.c, x.changed, func() bool {
 		s := x.c.hub.CachedModelSource(id, "agy")
 		return s != nil && s.Ready()
 	})
-	rawState := string(x.c.Call("state", nil))
+	rawState := string(x.c.Call("state.delta", []byte(`{"since":0}`)))
 	if !strings.Contains(rawState, `"effort_levels":[]`) {
 		t.Fatalf("不可调默认模型在空白对话上必须显式序列化 effort_levels:[]，实际：%s", rawState)
 	}
@@ -131,7 +131,7 @@ func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
 	})
 	call[map[string]bool](t, x.c, "composer.harness", map[string]string{"value": "agy"})
 	x.push(t, `"harness":"agy","model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
-	id := call[State](t, x.c, "state", nil).Devices[0].ID
+	id := fullState(t, x.c).Devices[0].ID
 	until(t, x.c, x.changed, func() bool {
 		s := x.c.hub.CachedModelSource(id, "agy")
 		return s != nil && s.Ready()

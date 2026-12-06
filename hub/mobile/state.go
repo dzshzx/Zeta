@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -15,10 +16,44 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/egoist/mygo/i18n"
 )
 
-// State 是方法 state 的结果：界面要画的全部，字都已按界面语言出好。
+// OptionalField 表示增量补丁中的一个可省略字段：
+//   - Set 为假（零值）：经 omitzero 在 JSON 中完全省略，表示未变化，客户端保留旧值；
+//   - Set 为真：无论 Value 为空切片还是 nil，均显式写出到 JSON（[] 或 null），通知客户端替换或清空。
+type OptionalField[T any] struct {
+	Set   bool
+	Value T
+}
+
+// SomeField 构造显式写出的 OptionalField。
+func SomeField[T any](v T) OptionalField[T] {
+	return OptionalField[T]{Set: true, Value: v}
+}
+
+// SomeSlice 构造显式写出的切片 OptionalField（nil 规范为空切片 []，保证 JSON 写出 [] 而非 null）。
+func SomeSlice[T any](v []T) OptionalField[[]T] {
+	if v == nil {
+		v = []T{}
+	}
+	return OptionalField[[]T]{Set: true, Value: v}
+}
+
+// IsZero 供 encoding/json 的 omitzero 判定是否省略本字段。
+func (o OptionalField[T]) IsZero() bool { return !o.Set }
+
+// MarshalJSON 直接按 Value 编码（omitzero 仅在 Set 为真时调用）。
+func (o OptionalField[T]) MarshalJSON() ([]byte, error) {
+	return json.Marshal(o.Value)
+}
+
+// UnmarshalJSON 在 JSON 键出现时置 Set 为真并解码 Value（包括显式 [] 或 null）。
+func (o *OptionalField[T]) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	return json.Unmarshal(data, &o.Value)
+}
+
+// State 是全量状态快照（state.delta 在 full:true 时的 state 字段）：界面要画的全部，字都已按界面语言出好。
 type State struct {
 	// Seq 是单调递增的状态序号，供增量拉取（state.delta）与全量对齐使用。
 	Seq     uint64   `json:"seq"`
@@ -31,12 +66,38 @@ type State struct {
 	// Sessions 照所选的排序排好（置顶的不提前），界面照这个先后画、按置顶和 Session.Today 分组，不自己排；Problem 是没读成会话列表的原因。
 	Sessions []Session `json:"sessions"`
 	Problem  string    `json:"problem"`
-	// Chat 是聊天页里的对话，没有时为 null。
-	Chat *Chat `json:"chat"`
+	// ForegroundConvID 是聊天窗格当前看着的对话编号，空表示没有前台对话。
+	ForegroundConvID string `json:"foreground_conv_id"`
+	// Conversations 是中枢当前全部活跃对话（前台与后台统一走同一通道，按 ConvID 排序）。
+	Conversations []Chat `json:"conversations"`
 	// Side 是侧栏的其余部分（sessions.go）：排序、搜索、后台对话、提醒。
 	Side Side `json:"side"`
-	// Background 是订阅着的后台对话（bg.watch，watchconv.go），没订阅的时候省略。
-	Background []Chat `json:"background,omitempty"`
+}
+
+// ForegroundChat 返回当前前台对话指针；无前台对话或不在 Conversations 中时返回 nil。
+func (s State) ForegroundChat() *Chat {
+	if s.ForegroundConvID == "" {
+		return nil
+	}
+	for i := range s.Conversations {
+		if s.Conversations[i].ConvID == s.ForegroundConvID {
+			return &s.Conversations[i]
+		}
+	}
+	return nil
+}
+
+// ConvByID 按 convID 查找活跃对话；找不到时返回 nil。
+func (s State) ConvByID(id string) *Chat {
+	if id == "" {
+		return nil
+	}
+	for i := range s.Conversations {
+		if s.Conversations[i].ConvID == id {
+			return &s.Conversations[i]
+		}
+	}
+	return nil
 }
 
 // Device 是一台设备。
@@ -55,7 +116,9 @@ type Device struct {
 	Key            string `json:"key,omitempty"`
 	DefaultHarness string `json:"default_harness,omitempty"`
 	Unavailable    string `json:"unavailable,omitempty"`
-	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）
+	// NeedsDebian 报告这台设备是否依赖手机本机 Debian 环境（local 本身或经 Debian 连接的远程主机）。
+	NeedsDebian bool `json:"needs_debian"`
+	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）。
 	Harnesses *[]sessionproto.HarnessInfo `json:"harnesses"`
 }
 
@@ -87,65 +150,78 @@ type Session struct {
 	SessionLink string `json:"session_link,omitempty"`
 }
 
-// Chat 是聊天页的样子。Items 是上次 state 以后条目的变化：Full 时第一项是整份，界面依次套上（同桌面版的 Take）。
+// Chat 是一条活跃对话的投影（前台与后台共用）。Items 是按游标切片的条目增量：Full 时第一项是整份，界面依次套上。
+// 9 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、Composer、Commands、RawUsage、RawQueued）
+// 统一使用 OptionalField + omitzero：全量快照与发生变更时显式写出（清空写出 [] 或 null），未变化时从 JSON 中省略。
 type Chat struct {
-	ConvID           string             `json:"conv_id,omitempty"`
-	Backend          string             `json:"backend"`
-	Session          string             `json:"session"`
-	Harness          string             `json:"harness"`
-	CanSwitchHarness bool               `json:"can_switch_harness"`
-	Title            string             `json:"title"`
-	Device           string             `json:"device"`
-	Cwd              string             `json:"cwd"`
-	Off              bool               `json:"off,omitempty"`
-	Opening          bool               `json:"opening"`
-	Problem          string             `json:"problem"`
-	LinkProblem      string             `json:"link_problem"`
-	Connected        bool               `json:"connected"`
-	Busy             bool               `json:"busy"`
-	Blocked          bool               `json:"blocked"`
-	Status           string             `json:"status"`
-	Model            string             `json:"model"`
-	Earlier          int                `json:"earlier"`
-	Prompts          []prompt.Prompt    `json:"prompts"`
-	Items            []chat.ItemsChange `json:"items"`
-	// Tasks、Todos、Process 同 conv.state；Finished 是上次 state 以后答完的各轮的结局（通知用，tasks.go）。
-	Tasks     []tasks.Task           `json:"tasks"`
-	Todos     []Todo                 `json:"todos"`
-	Artifacts []coreapi.ArtifactInfo `json:"artifacts"`
-	Swarm     *ChatSwarm             `json:"swarm"`
-	Process   bool                   `json:"process"`
-	Finished  []string               `json:"finished"`
-	// Composer 是输入栏（composer.go），对话还没打开成时为 null。
-	Composer *Composer `json:"composer"`
-	// 下面是聊天页的操作要的（chat 块）：现在能不能改写、分支（CanRewind）、正在剪会话、正在载入更早的；
-	// 会话被别处占着时那边的样子（Occupant）、正在接管、上次没接管成的原因；回答里的网络图片是否不等点击就加载。
-	CanRewind      bool                    `json:"can_rewind"`
-	Rewinding      bool                    `json:"rewinding"`
-	EarlierLoading bool                    `json:"earlier_loading"`
-	Occupant       *sessionproto.Occupancy `json:"occupant"`
-	Handing        bool                    `json:"handing"`
-	HandoffProblem string                  `json:"handoff_problem"`
-	AutoImages     bool                    `json:"auto_images"`
-	// SessionLink 是「更多」菜单里「复制会话链接」放进剪贴板的文字（hub.ChatLink），还没有会话号时省略，菜单不显示这一项。
-	SessionLink string `json:"session_link,omitempty"`
-	// 以下可选字段供 Android 端直接投射到现有 Conversation 状态（零值省略，保持 iOS 协议与契约样例兼容）。
-	Key              string            `json:"key,omitempty"`
-	LoadingHistory   bool              `json:"loading_history,omitempty"`
-	ChosenModel      string            `json:"chosen_model,omitempty"`
-	ModelFromSession bool              `json:"model_from_session,omitempty"`
-	ConvMode         *chat.Mode        `json:"conv_mode,omitempty"`
-	Commands         []chat.Command    `json:"commands,omitempty"`
-	RawUsage         *usage.Usage      `json:"raw_usage,omitempty"`
-	LastActivity     int64             `json:"last_activity,omitempty"`
-	RawQueued        []coreapi.Message `json:"raw_queued,omitempty"`
-	// Recalled 是撤回放回输入框、还没取走的那条：Android 经 chat.take_recalled 取进自己的输入框，iOS 经 composer.take_recalled 取进中枢输入栏。
-	Recalled *coreapi.Message `json:"recalled,omitempty"`
+	ConvID           string                                `json:"conv_id,omitempty"`
+	Backend          string                                `json:"backend"`
+	Session          string                                `json:"session"`
+	Harness          string                                `json:"harness"`
+	CanSwitchHarness bool                                  `json:"can_switch_harness"`
+	Title            string                                `json:"title"`
+	Device           string                                `json:"device"`
+	Cwd              string                                `json:"cwd"`
+	Off              bool                                  `json:"off,omitempty"`
+	Opening          bool                                  `json:"opening"`
+	Problem          string                                `json:"problem"`
+	LinkProblem      string                                `json:"link_problem"`
+	Connected        bool                                  `json:"connected"`
+	Busy             bool                                  `json:"busy"`
+	Blocked          bool                                  `json:"blocked"`
+	Status           string                                `json:"status"`
+	Model            string                                `json:"model"`
+	Earlier          int                                   `json:"earlier"`
+	Prompts          OptionalField[[]prompt.Prompt]        `json:"prompts,omitzero"`
+	Items            []chat.ItemsChange                    `json:"items"`
+	Tasks            OptionalField[[]tasks.Task]           `json:"tasks,omitzero"`
+	Todos            OptionalField[[]Todo]                 `json:"todos,omitzero"`
+	Artifacts        OptionalField[[]coreapi.ArtifactInfo] `json:"artifacts,omitzero"`
+	Swarm            OptionalField[*ChatSwarm]             `json:"swarm,omitzero"`
+	Process          bool                                  `json:"process"`
+	Finished         []string                              `json:"finished"`
+	Composer         OptionalField[*Composer]              `json:"composer,omitzero"`
+	CanRewind        bool                                  `json:"can_rewind"`
+	Rewinding        bool                                  `json:"rewinding"`
+	EarlierLoading   bool                                  `json:"earlier_loading"`
+	Occupant         *sessionproto.Occupancy               `json:"occupant"`
+	Handing          bool                                  `json:"handing"`
+	HandoffProblem   string                                `json:"handoff_problem"`
+	AutoImages       bool                                  `json:"auto_images"`
+	SessionLink      string                                `json:"session_link,omitempty"`
+	Key              string                                `json:"key,omitempty"`
+	LoadingHistory   bool                                  `json:"loading_history,omitempty"`
+	ChosenModel      string                                `json:"chosen_model,omitempty"`
+	ModelFromSession bool                                  `json:"model_from_session,omitempty"`
+	ConvMode         *chat.Mode                            `json:"conv_mode,omitempty"`
+	Commands         OptionalField[[]chat.Command]         `json:"commands,omitzero"`
+	RawUsage         OptionalField[*usage.Usage]           `json:"raw_usage,omitzero"`
+	LastActivity     int64                                 `json:"last_activity,omitempty"`
+	RawQueued        OptionalField[[]coreapi.Message]      `json:"raw_queued,omitzero"`
+	Recalled         *coreapi.Message                      `json:"recalled,omitempty"`
+}
 
-	// delta 为真表示本 Chat 作为非全量 state.delta 发出（MarshalJSON 按 omit 显式写出未省略的大字段，即便为空也输出 [] / null）；
-	// omit 记录因未变化而省略编码的大字段位掩码；全量快照与对外结构体中两者始终为零值。
-	delta bool
-	omit  chatOmit
+// chatFieldMask 控制单次 Chat 投影中哪几个可省略大字段需要显式填充输出。
+type chatFieldMask struct {
+	commands  bool
+	composer  bool
+	rawUsage  bool
+	tasks     bool
+	todos     bool
+	artifacts bool
+	swarm     bool
+	prompts   bool
+	rawQueued bool
+}
+
+var allChatFields = chatFieldMask{
+	commands: true, composer: true, rawUsage: true, tasks: true, todos: true,
+	artifacts: true, swarm: true, prompts: true, rawQueued: true,
+}
+
+func (m chatFieldMask) any() bool {
+	return m.commands || m.composer || m.rawUsage || m.tasks || m.todos ||
+		m.artifacts || m.swarm || m.prompts || m.rawQueued
 }
 
 func (c *Core) device(x sshlink.Host) Device {
@@ -165,43 +241,41 @@ func (c *Core) device(x sshlink.Host) Device {
 		Key:            x.Key,
 		DefaultHarness: h.DefaultHarness(x.ID),
 		Unavailable:    h.Unavailable(x.ID),
+		NeedsDebian:    h.NeedsDebian(x.ID),
 		Harnesses:      c.harnesses(x.ID),
 	}
 }
 
-func (c *Core) state() State {
+func (c *Core) buildDevices() []Device {
+	hosts := c.hub.Hosts()
+	out := make([]Device, 0, len(hosts))
+	for _, x := range hosts {
+		out = append(out, c.device(x))
+	}
+	return out
+}
+
+func (c *Core) buildSessions(locale string) []Session {
 	h := c.hub
-	locale := i18n.Locale()
-	st := State{
-		Seq:       c.seq.Load(),
-		LocalName: h.Settings().LocalName(),
-		Backend:   h.Backend(),
-		Problem:   h.Problem(),
-		Devices:   []Device{},
-		Sessions:  []Session{},
-	}
-	if !h.AllHosts() {
-		st.Listed = h.Backend()
-	}
-	for _, x := range h.Hosts() {
-		st.Devices = append(st.Devices, c.device(x))
-	}
-	c.forgetRemovedHarnesses()
 	var current hostlink.Session
 	var local hub.Local
-	ch := c.comp().sync()
-	if ch != nil {
+	var activeDraftKey string
+	if ch := h.Conv(h.ForegroundID()); ch != nil {
 		current = ch.Session
 		if ch.Conv != nil {
-			local = hub.LocalFromState(ch.Conv.State())
+			s := ch.Conv.State()
+			local = hub.LocalFromState(s)
+			if c.uiDrafts && c.draftBook != nil {
+				activeDraftKey = draftKey(ch, s)
+			}
 		}
 	}
 	rows := h.SessionRows(c.Now(), current, local, locale, func(id string) string {
-		draft, _ := c.comp().rowDraft(id)
-		return draft
+		return c.rowDraft(id, activeDraftKey)
 	})
+	out := make([]Session, 0, len(rows))
 	for _, r := range rows {
-		st.Sessions = append(st.Sessions, Session{
+		out = append(out, Session{
 			Backend:     r.Backend,
 			ID:          r.ID,
 			Harness:     r.Harness,
@@ -224,72 +298,64 @@ func (c *Core) state() State {
 			SessionLink: h.RowLink(r.Session),
 		})
 	}
-	st.Side = c.side()
-	st.Chat = c.chatState(locale)
-	c.fillComposer(st.Chat, ch, locale)
-	st.Background = c.backgroundState(locale)
-	return st
-}
-
-func (c *Core) chatState(locale string) *Chat {
-	h := c.hub
-	fgID := h.ForegroundID()
-	ch := h.Conv(fgID)
-	if ch == nil {
-		c.shown = nil
-		return nil
-	}
-	out := &Chat{ConvID: ch.ConvID, Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
-		Title: hub.SessionLabel(ch.Session, locale), Device: h.Name(ch.Backend),
-		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), locales.ErrorText(ch.CwdProblem)),
-		LinkProblem: h.ConvLinkProblem(fgID), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}}
-	out.Handing, out.HandoffProblem = ch.Handoff.Handing, locales.ErrorText(ch.Handoff.Problem)
-	out.AutoImages = h.Settings().AutoLoadRemoteImages()
-	out.SessionLink = h.ChatLink(ch)
-	if ch.Conv == nil {
-		c.shown = nil
-		out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
-		return out
-	}
-	var u chat.Update
-	if c.shown != ch.Conv {
-		c.shown = ch.Conv
-		u = ch.Conv.TakeAll()
-	} else {
-		u = ch.Conv.Take()
-	}
-	c.fillConv(out, ch.Conv, u, locale)
-	out.CanSwitchHarness = ch.Session.ID == "" && u.State.CanSwitchHarness() && ch.Conv.CanSwitchHarness()
 	return out
 }
 
-// fillConv 把对话 conv 此刻的状态和取走的变化 u 填进 out（聊天窗格里的对话和订阅着的后台对话共用）。
-func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, locale string) {
-	c.chatExtras(out, u, locale)
+func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatFieldMask, fullItems bool, locale string) Chat {
+	h := c.hub
+	out := Chat{
+		ConvID:         ch.ConvID,
+		Backend:        ch.Backend,
+		Session:        ch.Session.ID,
+		Harness:        ch.Harness(),
+		Title:          hub.SessionLabel(ch.Session, locale),
+		Device:         h.Name(ch.Backend),
+		Cwd:            ch.Session.Cwd,
+		Off:            h.Off(ch.Backend),
+		Opening:        ch.Opening,
+		Problem:        cmp.Or(locales.ErrorText(ch.Problem), locales.ErrorText(ch.CwdProblem)),
+		LinkProblem:    h.ConvLinkProblem(ch.ConvID),
+		Handing:        ch.Handoff.Handing,
+		HandoffProblem: locales.ErrorText(ch.Handoff.Problem),
+		AutoImages:     h.Settings().AutoLoadRemoteImages(),
+		SessionLink:    h.ChatLink(ch),
+		Items:          []chat.ItemsChange{},
+		Finished:       []string{},
+	}
+	if ch.Conv == nil || u == nil {
+		if fullItems {
+			out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
+		}
+		fillEmptyChatFields(&out, mask)
+		return out
+	}
+
 	s := u.State
+	out.Process = s.Process
 	out.Harness = sessionproto.NormalizeHarness(s.Harness)
-	out.Artifacts = s.Artifacts
-	if out.Artifacts == nil {
-		out.Artifacts = []coreapi.ArtifactInfo{}
-	}
-	if s.Swarm != nil && len(s.Swarm.Members) > 0 {
-		out.Swarm = chatSwarm(s.Swarm, locale, c.modelLists(out.Backend, s)...)
-	} else {
-		out.Swarm = chatSwarm(s.Swarm, locale)
-	}
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.Title, out.Title)
 	if out.Title == "" {
 		out.Title = locales.ChatNewTitle()
 	}
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
-	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, conv.Busy(), s.Blocked, s.Earlier
+	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, u.Busy, s.Blocked, s.Earlier
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
-	fillAndroidChatFields(out, s)
-	if s.Prompts != nil {
-		out.Prompts = promptsSaid(s.Prompts, locale)
+	out.CanSwitchHarness = ch.Session.ID == "" && u.CanSwitchHarness
+
+	fillAndroidScalarFields(&out, s)
+	appendChatDeltas(&out, u, locale)
+	c.fillChatLargeFields(&out, ch, isFG, u, mask, locale)
+	return out
+}
+
+func appendChatDeltas(out *Chat, u *chat.Update, locale string) {
+	for _, t := range u.Turns {
+		if t.Phase == chat.TurnFinished {
+			out.Finished = append(out.Finished, t.Said(locale))
+		}
 	}
 	for _, change := range u.Items {
 		if len(change.Items) > 0 {
@@ -299,7 +365,99 @@ func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, local
 	}
 }
 
-func fillAndroidChatFields(out *Chat, s chat.State) {
+func fillEmptyChatFields(out *Chat, mask chatFieldMask) {
+	if mask.prompts {
+		out.Prompts = SomeSlice[prompt.Prompt](nil)
+	}
+	if mask.tasks {
+		out.Tasks = SomeSlice[tasks.Task](nil)
+	}
+	if mask.todos {
+		out.Todos = SomeSlice[Todo](nil)
+	}
+	if mask.artifacts {
+		out.Artifacts = SomeSlice[coreapi.ArtifactInfo](nil)
+	}
+	if mask.swarm {
+		out.Swarm = SomeField[*ChatSwarm](nil)
+	}
+	if mask.composer {
+		out.Composer = SomeField[*Composer](nil)
+	}
+	if mask.commands {
+		out.Commands = SomeSlice[chat.Command](nil)
+	}
+	if mask.rawUsage {
+		out.RawUsage = SomeField[*usage.Usage](nil)
+	}
+	if mask.rawQueued {
+		out.RawQueued = SomeSlice[coreapi.Message](nil)
+	}
+}
+
+func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.Update, mask chatFieldMask, locale string) {
+	s := u.State
+	if mask.prompts {
+		var list []prompt.Prompt
+		if s.Prompts != nil {
+			list = promptsSaid(s.Prompts, locale)
+		}
+		out.Prompts = SomeSlice(list)
+	}
+	if mask.tasks {
+		out.Tasks = SomeSlice(s.Tasks)
+	}
+	if mask.todos {
+		out.Todos = SomeSlice(projectTodos(s.Todos, locale))
+	}
+	if mask.artifacts {
+		out.Artifacts = SomeSlice(s.Artifacts)
+	}
+	if mask.swarm {
+		out.Swarm = SomeField(c.projectSwarm(out.Backend, s, locale))
+	}
+	if mask.commands {
+		out.Commands = SomeSlice(s.Commands)
+	}
+	if mask.rawUsage {
+		out.RawUsage = SomeField(projectRawUsage(s.Usage))
+	}
+	if mask.rawQueued {
+		out.RawQueued = SomeSlice(s.Queued)
+	}
+	if mask.composer {
+		var comp *Composer
+		if isFG {
+			comp = c.projectComposer(ch, s, out.Connected, u.CanSwitchHarness, locale)
+		}
+		out.Composer = SomeField(comp)
+	}
+}
+
+func projectTodos(src []sessionproto.Todo, locale string) []Todo {
+	todos := make([]Todo, 0, len(src))
+	for _, t := range src {
+		todos = append(todos, Todo{Key: t.Key, Content: t.ContentIn(locale), ActiveForm: t.ActiveFormIn(locale), Status: t.Status})
+	}
+	return todos
+}
+
+func (c *Core) projectSwarm(backend string, s chat.State, locale string) *ChatSwarm {
+	if s.Swarm != nil && len(s.Swarm.Members) > 0 {
+		return chatSwarm(s.Swarm, locale, c.modelLists(backend, s)...)
+	}
+	return chatSwarm(s.Swarm, locale)
+}
+
+func projectRawUsage(u usage.Usage) *usage.Usage {
+	if !hasUsageData(u) {
+		return nil
+	}
+	cp := u
+	return &cp
+}
+
+func fillAndroidScalarFields(out *Chat, s chat.State) {
 	out.Key = s.Key
 	out.LoadingHistory = s.LoadingHistory
 	if s.Model != nil {
@@ -310,11 +468,6 @@ func fillAndroidChatFields(out *Chat, s chat.State) {
 	if s.Mode.User != "" || s.Mode.Process != "" {
 		m := s.Mode
 		out.ConvMode = &m
-	}
-	out.Commands, out.RawQueued = s.Commands, s.Queued // 都是 omitempty，空的不出现
-	if hasUsageData(s.Usage) {
-		u := s.Usage
-		out.RawUsage = &u
 	}
 	out.LastActivity = s.LastActivity
 	out.Recalled = s.Recalled

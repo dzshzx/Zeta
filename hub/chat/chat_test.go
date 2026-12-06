@@ -104,7 +104,7 @@ func TestOpenSendsSpecAndKeepsPushesBeforeReply(t *testing.T) {
 	if got := link.took(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("请求 %v，要 %v", got, want)
 	}
-	if v := conv.Take(); v.State.Session != "s9" || !v.Connected {
+	if v := conv.ReadSince(0, 0, false); v.State.Session != "s9" || !v.Connected {
 		t.Fatalf("应答前推来的状态丢了：%+v", v)
 	}
 }
@@ -124,7 +124,7 @@ func TestStateMergesPartialAndReplacesFull(t *testing.T) {
 	_, client, conv, notified := opened(t)
 	before := *notified
 	client.Handle(line(`{"type":"conv.state","conv":"w1","busy":true,"status":"正在重试","model":"opus"}`))
-	s := conv.Take().State
+	s := conv.State()
 	if !s.Busy || s.Status != "正在重试" || s.Title != "修 bug" || s.Session != "s1" || s.Model == nil || *s.Model != "opus" {
 		t.Fatalf("部分更新没合进去或丢了别的字段：%+v", s)
 	}
@@ -132,11 +132,11 @@ func TestStateMergesPartialAndReplacesFull(t *testing.T) {
 		t.Fatalf("合并后没通知界面")
 	}
 	client.Handle(line(`{"type":"conv.state","conv":"w1","model":null}`))
-	if s := conv.Take().State; s.Model != nil {
+	if s := conv.State(); s.Model != nil {
 		t.Fatalf("model 推成 null 后还是 %v", *s.Model)
 	}
 	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"session":"s1"}`))
-	if s := conv.Take().State; s.Busy || s.Title != "" {
+	if s := conv.State(); s.Busy || s.Title != "" {
 		t.Fatalf("整份没替掉旧字段：%+v", s)
 	}
 }
@@ -150,20 +150,29 @@ func TestItemsAreACopy(t *testing.T) {
 	}
 }
 
-// 界面按 Take 交来的变化依次套上，和协议层的整份一样；整份的那次之前的变化丢掉。
-func TestTakeHandsOverChangesInOrder(t *testing.T) {
+// 界面按 ReadSince 游标读出的变化依次套上，和协议层的整份一样；整份的那次之前的变化自动截断，重复按同一游标读取完全幂等。
+func TestReadSinceHandsOverChangesInOrderAndIsIdempotent(t *testing.T) {
 	_, client, conv, _ := opened(t)
-	first := conv.Take()
+	first := conv.ReadSince(0, 0, false)
 	if len(first.Items) != 1 || !first.Items[0].Full || ids(t, first.Items[0].Items) != "a,b" {
 		t.Fatalf("打开后的第一份：%+v", first.Items)
 	}
+	// 相同游标再读一次完全幂等
+	if again := conv.ReadSince(0, 0, false); !reflect.DeepEqual(again.Items, first.Items) || again.ItemSeq != first.ItemSeq {
+		t.Fatalf("重复读取不幂等：%+v vs %+v", again, first)
+	}
+	curSeq := first.ItemSeq
 	shown := first.Items[0].Items
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":1,"items":[{"kind":"answer","id":"b2"}]}`))
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":2,"remove":0,"items":[{"kind":"work","id":"c"}]}`))
-	u := conv.Take()
+	u := conv.ReadSince(curSeq, 0, false)
 	if len(u.Items) != 2 {
 		t.Fatalf("两次增量交来 %d 次", len(u.Items))
 	}
+	if u2 := conv.ReadSince(curSeq, 0, false); !reflect.DeepEqual(u2.Items, u.Items) {
+		t.Fatalf("增量重读不幂等：%+v", u2.Items)
+	}
+	curSeq = u.ItemSeq
 	for _, ch := range u.Items {
 		var err error
 		if shown, err = items.Splice(shown, ch.At, ch.Remove, ch.Items); err != nil {
@@ -175,11 +184,53 @@ func TestTakeHandsOverChangesInOrder(t *testing.T) {
 	}
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"id":"z"}]}`))
 	client.Handle(line(`{"type":"conv.items","conv":"w1","full":true,"items":[{"id":"x"}]}`))
-	if u := conv.Take(); len(u.Items) != 1 || !u.Items[0].Full {
-		t.Fatalf("整份之前的增量没丢：%+v", u.Items)
+	uFull := conv.ReadSince(curSeq, 0, false)
+	if len(uFull.Items) != 1 || !uFull.Items[0].Full {
+		t.Fatalf("整份之前的增量没丢：%+v", uFull.Items)
 	}
-	if u := conv.Take(); u.Items != nil || u.State.Session != "s1" {
-		t.Fatalf("取走后：%+v", u)
+	if uEmpty := conv.ReadSince(uFull.ItemSeq, uFull.TurnSeq, false); uEmpty.Items != nil || uEmpty.State.Session != "s1" {
+		t.Fatalf("对齐后还有变化：%+v", uEmpty)
+	}
+}
+
+// TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs 验证连续 Append 读侧合并、超窗自动回退 Full，以及 9 块与正交退后台版本号。
+func TestReadSinceMergesAppendsFallsBackOnOverflowAndTracksRevs(t *testing.T) {
+	_, client, conv, _ := opened(t)
+	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":1,"items":[{"kind":"answer","id":"b","text":"起","streaming":true}]}`))
+	u0 := conv.ReadSince(0, 0, true)
+	urgent0, struct0, conn0 := conv.AwayRevs()
+
+	// 连续流式 Append：读侧合并、原日志不消费、ItemsStruct 与 StateUrgent 不递增
+	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"A"}}`))
+	client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"B"}}`))
+	u1 := conv.ReadSince(u0.ItemSeq, u0.TurnSeq, false)
+	if len(u1.Items) != 1 || u1.Items[0].Append == nil || u1.Items[0].Append.Text != "AB" {
+		t.Fatalf("连续 Append 应合并为 AB：%+v", u1.Items)
+	}
+	urgent1, struct1, conn1 := conv.AwayRevs()
+	if urgent1 != urgent0 || struct1 != struct0 || conn1 != conn0 {
+		t.Fatalf("纯 Append 不应推进退后台正交版本号：got (%d,%d,%d) want (%d,%d,%d)", urgent1, struct1, conn1, urgent0, struct0, conn0)
+	}
+
+	// 仅 last_activity 不推进任何 Revs；commands 只推进 Commands
+	revsBefore := u1.Revs
+	client.Handle(line(`{"type":"conv.state","conv":"w1","last_activity":123456}`))
+	if got := conv.ReadSince(u1.ItemSeq, u1.TurnSeq, false).Revs; got != revsBefore {
+		t.Fatalf("仅 last_activity 不应推进 Revs：%+v vs %+v", got, revsBefore)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","commands":[{"name":"review"}]}`))
+	revsCmd := conv.ReadSince(u1.ItemSeq, u1.TurnSeq, false).Revs
+	if revsCmd.Commands <= revsBefore.Commands || revsCmd.Tasks != revsBefore.Tasks || revsCmd.StateUrgent != revsBefore.StateUrgent {
+		t.Fatalf("commands 应仅推进 Commands 版本号：%+v vs %+v", revsCmd, revsBefore)
+	}
+
+	// 超过有界日志上限后，旧游标自动回退 Full: true
+	for range maxItemLogEntries + 5 {
+		client.Handle(line(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[],"append":{"id":"b","text":"."}}`))
+	}
+	uOverflow := conv.ReadSince(u0.ItemSeq, u0.TurnSeq, false)
+	if len(uOverflow.Items) != 1 || !uOverflow.Items[0].Full {
+		t.Fatalf("超窗游标应自动回退 Full: true，实际 %+v", uOverflow.Items)
 	}
 }
 
@@ -235,11 +286,12 @@ func TestTurns(t *testing.T) {
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
 	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","text":"已完成"}`))
 	want := []Turn{{Phase: TurnStarted}, {Phase: TurnFinished, Outcome: OutcomeDone, Text: "已完成"}}
-	if got := conv.Take().Turns; !reflect.DeepEqual(got, want) {
-		t.Fatalf("一轮的起止 %+v，要 %+v", got, want)
+	u := conv.ReadSince(0, 0, false)
+	if !reflect.DeepEqual(u.Turns, want) {
+		t.Fatalf("一轮的起止 %+v，要 %+v", u.Turns, want)
 	}
-	if got := conv.Take().Turns; got != nil {
-		t.Fatalf("取走后还有 %+v", got)
+	if got := conv.ReadSince(u.ItemSeq, u.TurnSeq, false).Turns; got != nil {
+		t.Fatalf("游标推进后还有 %+v", got)
 	}
 }
 
@@ -256,7 +308,7 @@ func TestDisconnectAndReconnect(t *testing.T) {
 	link, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","session":"s2"}`)) // 比如压缩后换了会话号
 	client.Disconnected()
-	if conv.Take().Connected {
+	if conv.Connected() {
 		t.Fatal("断线后还标着连上")
 	}
 	if err := conv.Interrupt(context.Background()); !errors.Is(err, errNotConnected) {
@@ -273,7 +325,7 @@ func TestDisconnectAndReconnect(t *testing.T) {
 		!strings.Contains(calls[0].params, `"conv":"w1"`) || !strings.Contains(calls[0].params, `"compact_percent":80`) {
 		t.Fatalf("重连后的打开：%v", calls)
 	}
-	if !conv.Take().Connected {
+	if !conv.Connected() {
 		t.Fatal("重连后没标回连上")
 	}
 }
@@ -398,7 +450,7 @@ func TestStateDecodesHelperTypes(t *testing.T) {
 		`"prompts":[{"kind":"permission","request_id":"r1","tool_name":"Bash","input":{"command":"ls"},"notice":"要运行命令"}],` +
 		`"tasks":[{"id":"t1","type":"local_bash","kind":"bash","description":"跑测试","started_at":1,"state":"running","running":true,"readable":true}],` +
 		`"usage":{"context_tokens":1000,"context_window":200000,"total":{"input":1,"output":2,"cache_read":0,"cache_write":0,"total":3},"level":"normal"}}`))
-	s := conv.Take().State
+	s := conv.State()
 	if len(s.Prompts) != 1 || s.Prompts[0].Kind != prompt.KindPermission || s.Prompts[0].ToolName != "Bash" {
 		t.Fatalf("确认没解对：%+v", s.Prompts)
 	}
@@ -464,7 +516,7 @@ func TestFirstConnectHandledAfterOpenLeavesConversation(t *testing.T) {
 	if calls := link.took(); len(calls) != 0 {
 		t.Fatalf("第一次连上的处理又打开了一次：%v", calls)
 	}
-	if !conv.Take().Connected {
+	if !conv.Connected() {
 		t.Fatal("在这条连接上打开成的对话被标成了没连上")
 	}
 }
@@ -485,7 +537,7 @@ func TestDropBetweenOpenReplyAndBookkeepingReopens(t *testing.T) {
 		t.Fatal(err)
 	}
 	link.took()
-	if conv.Take().Connected {
+	if conv.Connected() {
 		t.Fatal("应答在断掉的连接上，却标成了连着")
 	}
 	for i, want := range []int{1, 0} {
@@ -496,7 +548,7 @@ func TestDropBetweenOpenReplyAndBookkeepingReopens(t *testing.T) {
 			t.Fatalf("第 %d 次连上后发了 %v，要 %d 个 conv.open", i+1, calls, want)
 		}
 	}
-	if !conv.Take().Connected {
+	if !conv.Connected() {
 		t.Fatal("重连后重新打开了却没标成连着")
 	}
 }
@@ -516,7 +568,7 @@ func TestLoadEarlier(t *testing.T) {
 	// 新的一页从 0 起插进来，状态里是还剩多少、在不在读
 	client.Handle(line(`{"type":"conv.state","conv":"w1","earlier":120,"earlier_loading":true}`))
 	client.Handle(line(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"user","id":"old"}]}`))
-	if u := conv.Take(); u.State.Earlier != 120 || !u.State.EarlierLoading || ids(t, conv.Items()) != "old,a,b" {
+	if u := conv.ReadSince(0, 0, false); u.State.Earlier != 120 || !u.State.EarlierLoading || ids(t, conv.Items()) != "old,a,b" {
 		t.Fatalf("更早的一页：%+v %s", u.State, ids(t, conv.Items()))
 	}
 	if !IsEarlierStale(codeErr{sessionproto.CodeHistoryChanged}) || IsEarlierStale(errors.New("会话记录在别处改过")) {
@@ -529,10 +581,10 @@ func TestStateIncrementsDoNotTouchTakenStates(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","model":"opus","mode":{"user":"plan","process":"default"},
 		"queued":[{"uuid":"q1","text":"一"},{"uuid":"q2","text":"二"}],"todos":[{"key":"1","content":"读代码","active_form":"读代码","status":"pending"}]}`))
-	old := conv.Take().State
+	old := conv.State()
 	client.Handle(line(`{"type":"conv.state","conv":"w1","model":"haiku","mode":{"user":"default"},
 		"queued":[{"uuid":"q3","text":"三"}],"todos":[{"key":"1","content":"读代码","active_form":"读代码","status":"completed"}]}`))
-	s := conv.Take().State
+	s := conv.State()
 	if *old.Model != "opus" || old.Mode.User != "plan" || len(old.Queued) != 2 || old.Queued[0].Text != "一" || old.Todos[0].Status != "pending" {
 		t.Fatalf("拿走的那份被改了：%+v", old)
 	}
@@ -628,7 +680,7 @@ func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 	if err := <-firstErr; err == nil {
 		t.Fatal("第一次应返回失败")
 	}
-	if !client.HasStale() || conv.Take().Connected {
+	if !client.HasStale() || conv.Connected() {
 		t.Fatal("失败后应仍保持 stale 且未连上")
 	}
 	link.took()
@@ -645,7 +697,7 @@ func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
 	if len(calls) != 2 || calls[0].method != "conv.close" || calls[1].method != "conv.open" {
 		t.Fatalf("同连接重试应先 close 再 open：%v", calls)
 	}
-	if client.HasStale() || !conv.Take().Connected {
+	if client.HasStale() || !conv.Connected() {
 		t.Fatal("重试成功后应恢复 connected 且不再 stale")
 	}
 }

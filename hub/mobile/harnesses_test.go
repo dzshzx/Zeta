@@ -38,7 +38,7 @@ func TestHarnesses(t *testing.T) {
 	call[[]DeviceInfo](t, c, "devices", nil) // 设置页读设备时连上那台
 	var first *[]sessionproto.HarnessInfo
 	until(t, c, changed, func() bool {
-		first = c.state().Devices[0].Harnesses
+		first = c.stateDelta(0, "").State.Devices[0].Harnesses
 		return len(*first) == 1
 	})
 	if got := (*first)[0].Tools[0].Label; got != "Read files" {
@@ -48,12 +48,19 @@ func TestHarnesses(t *testing.T) {
 		t.Errorf("按设备取：%+v", got)
 	}
 	c.Do(func() {
-		if again := c.state().Devices[0].Harnesses; again != first {
+		if again := c.stateDelta(0, "").State.Devices[0].Harnesses; again != first {
 			t.Error("描述和语言都没变，设备项该是同一个指针")
 		}
 		i18n.SetLocaleFunc(func() string { return "zh-Hans" })
-		if zh := c.state().Devices[0].Harnesses; zh == first || (*zh)[0].Tools[0].Label != "读取文件" {
+		if zh := c.stateDelta(0, "").State.Devices[0].Harnesses; zh == first || (*zh)[0].Tools[0].Label != "读取文件" {
 			t.Errorf("换了语言：%+v", *zh)
 		}
 	})
+	// 删设备后 OnHostRemoved 清理 said 缓存，不留在读路径
+	call[OKReply](t, c, "remove", map[string]string{"id": id})
+	var residual bool
+	c.Do(func() { _, residual = c.said[id] })
+	if residual {
+		t.Error("删设备后 c.said 仍残留已删除设备的缓存")
+	}
 }

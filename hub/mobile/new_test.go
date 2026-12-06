@@ -33,7 +33,7 @@ func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 		call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	}
 	var id string
-	for _, dev := range call[State](t, c, "state", nil).Devices {
+	for _, dev := range fullState(t, c).Devices {
 		if dev.ID != c.hub.Backend() && dev.ID != "local" {
 			id = dev.ID
 		}

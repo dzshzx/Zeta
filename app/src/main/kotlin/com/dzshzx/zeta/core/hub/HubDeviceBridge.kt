@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.int
@@ -25,9 +26,13 @@ sealed interface DeviceCheckResult {
 
 /**
  * 中枢加好的远程设备 [host]（`add`、`device.add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的
- * `default_harness`）。
+ * `default_harness`）；[needsDebian] 是中枢判定的 Debian 环境依赖标记（`needs_debian`）。
  */
-data class AddedHost(val host: RemoteHost, val defaultHarness: String = Harnesses.DEFAULT)
+data class AddedHost(
+    val host: RemoteHost,
+    val defaultHarness: String = Harnesses.DEFAULT,
+    val needsDebian: Boolean = host.via == RemoteHost.Via.Debian,
+)
 
 /** 远程目录选择器里的一个子文件夹（含指向目录的符号链接，[target] 非空时副标题显示 `→ target`）。 */
 @Immutable data class RemoteDirEntry(val name: String, val target: String = "")
@@ -215,7 +220,7 @@ interface DeviceHubBridge {
     fun close()
 }
 
-/** 从 `zeta-hub` 的 `state.snapshot` / `state.delta` 解码出的设备清单与本机信息补丁。 */
+/** 从 `zeta-hub` 的 `state.delta` 解码出的设备清单与本机信息补丁。 */
 internal data class HubDevicesPatch(
     val full: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
@@ -223,6 +228,7 @@ internal data class HubDevicesPatch(
     val localCustomName: String? = null,
     val localDefaultCwd: String? = null,
     val defaultHarnesses: Map<String, String> = emptyMap(),
+    val needsDebianByBackend: Map<String, Boolean> = emptyMap(),
     val localNameUpdated: Boolean = false,
     val localName: String? = null,
     val backendUpdated: Boolean = false,
@@ -242,6 +248,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded.localCustomName,
             localDefaultCwd = decoded.localDefaultCwd,
             defaultHarnesses = decoded.defaultHarnesses,
+            needsDebianByBackend = decoded.needsDebianByBackend,
             localNameUpdated = true,
             localName = topLocalName ?: decoded.localCustomName,
             backendUpdated = true,
@@ -268,6 +275,7 @@ internal object HubDevicesDecoder {
             localCustomName = decoded?.localCustomName,
             localDefaultCwd = decoded?.localDefaultCwd,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
+            needsDebianByBackend = decoded?.needsDebianByBackend.orEmpty(),
             localNameUpdated = hasLocalName,
             localName = raw.str("local_name")?.trim()?.ifEmpty { null }.takeIf { hasLocalName },
             backendUpdated = hasBackend,
@@ -279,7 +287,11 @@ internal object HubDevicesDecoder {
     /** `add`、`device.add` 答的 `device`：远程设备和中枢给它定的默认工具。 */
     fun decodeAddedHost(obj: JsonObject): AddedHost? =
         decodeRemoteHost(obj)?.let {
-            AddedHost(it, Harnesses.normalize(obj.str("default_harness")))
+            AddedHost(
+                host = it,
+                defaultHarness = Harnesses.normalize(obj.str("default_harness")),
+                needsDebian = obj.bool("needs_debian") ?: (it.via == RemoteHost.Via.Debian),
+            )
         }
 
     fun decodeRemoteHost(obj: JsonObject): RemoteHost? {
@@ -376,11 +388,13 @@ internal object HubDevicesDecoder {
         val localCustomName: String?,
         val localDefaultCwd: String?,
         val defaultHarnesses: Map<String, String>,
+        val needsDebianByBackend: Map<String, Boolean>,
     )
 
     private fun decodeDevices(array: JsonArray?): DecodedDevices {
         val remotes = ArrayList<RemoteHost>(array?.size ?: 0)
         val harnesses = LinkedHashMap<String, String>()
+        val needsDebian = LinkedHashMap<String, Boolean>()
         var hasLocal = false
         var localCustomName: String? = null
         var localDefaultCwd: String? = null
@@ -390,6 +404,7 @@ internal object HubDevicesDecoder {
             obj.str("default_harness")
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { harnesses[id] = Harnesses.normalize(it) }
+            obj.bool("needs_debian")?.let { needsDebian[id] = it }
             if (id == Backends.LOCAL) {
                 hasLocal = true
                 localCustomName = obj.str("custom_name")?.trim()?.ifEmpty { null }
@@ -398,6 +413,13 @@ internal object HubDevicesDecoder {
                 decodeRemoteHost(obj)?.let(remotes::add)
             }
         }
-        return DecodedDevices(remotes, hasLocal, localCustomName, localDefaultCwd, harnesses)
+        return DecodedDevices(
+            remotes,
+            hasLocal,
+            localCustomName,
+            localDefaultCwd,
+            harnesses,
+            needsDebian,
+        )
     }
 }

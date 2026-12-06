@@ -2,8 +2,9 @@
   "seq": 8,
   "base_seq": 7,
   "full": false,
+  "cursor": "eyJzIjo4fQ",
   "local_name": "新手机名",
-  "background": [
+  "conversations": [
     {
       "conv_id": "c-8",
       "backend": "dev-2",
@@ -22,15 +23,9 @@
       "status": "",
       "model": "",
       "earlier": 0,
-      "prompts": [],
       "items": [],
-      "tasks": [],
-      "todos": [],
-      "artifacts": [],
-      "swarm": null,
       "process": false,
       "finished": [],
-      "composer": null,
       "can_rewind": false,
       "rewinding": false,
       "earlier_loading": false,
@@ -40,5 +35,8 @@
       "auto_images": false,
       "model_from_session": true
     }
+  ],
+  "removed_conv_ids": [
+    "c-9"
   ]
 }

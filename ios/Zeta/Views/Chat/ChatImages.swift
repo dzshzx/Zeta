@@ -59,7 +59,7 @@ struct ChatImageView: View {
     @State private var viewing = false
 
     private var store: ImageStore { ImageStore.shared }
-    private var autoLoad: Bool { !image.remote || model.state.chat?.autoImages == true }
+    private var autoLoad: Bool { !image.remote || model.state.foregroundChat()?.autoImages == true }
 
     var body: some View {
         Group {

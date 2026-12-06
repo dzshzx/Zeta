@@ -100,7 +100,10 @@ func (h *Hub) ModelSourceFor(backend, tool string, r *Remote, reopen bool) *Mode
 	tool = sessionproto.NormalizeHarness(tool)
 	k := modelKey{backend: backend, harness: tool}
 	if r == nil {
-		delete(h.modelLists, k)
+		if _, ok := h.modelLists[k]; ok {
+			delete(h.modelLists, k)
+			h.revs.Models++
+		}
 		return nil
 	}
 	s := h.modelLists[k]
@@ -120,11 +123,13 @@ func (h *Hub) ModelSourceFor(backend, tool string, r *Remote, reopen bool) *Mode
 			h.modelLists = map[modelKey]*ModelSource{}
 		}
 		h.modelLists[k] = s
+		h.revs.Models++
 	case s.reuse(h.nowTime(), reopen):
 		return s
 	case s.catalog.Relay != "":
 		s.harness = &ModelHarness{}
 		s.gen++
+		h.revs.Models++
 	}
 	h.readModelCatalog(s)
 	return s
@@ -155,10 +160,15 @@ func (h *Hub) ModelsPending() bool {
 
 // ForgetModels 丢掉设备 backend 下所有工具的模型来源缓存。仅在主线程调用。
 func (h *Hub) ForgetModels(backend string) {
+	removed := false
 	for k := range h.modelLists {
 		if k.backend == backend {
 			delete(h.modelLists, k)
+			removed = true
 		}
+	}
+	if removed {
+		h.revs.Models++
 	}
 }
 
@@ -167,6 +177,7 @@ func (h *Hub) SetDefaultModel(backend, tool string, r *Remote, model string) {
 	if s := h.CachedModelSource(backend, tool); s.Current(r) && s.catalog.Model != model {
 		s.catalog.Model = model
 		s.gen++
+		h.revs.Models++
 	}
 }
 
@@ -290,6 +301,9 @@ func (s *ModelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at tim
 		}
 	}
 	s.gen++
+	if s.hub != nil {
+		s.hub.revs.Models++
+	}
 }
 
 func (s *ModelSource) setHarness(list []chat.ModelOption) {
@@ -302,6 +316,9 @@ func (s *ModelSource) setHarness(list []chat.ModelOption) {
 	}
 	h.list = list
 	s.gen++
+	if s.hub != nil {
+		s.hub.revs.Models++
+	}
 }
 
 // ObserveConversation 在对话工具与当前来源匹配时绑定 token，并在非中转且 token 仍指向当前来源时采纳工具自报的模型清单。

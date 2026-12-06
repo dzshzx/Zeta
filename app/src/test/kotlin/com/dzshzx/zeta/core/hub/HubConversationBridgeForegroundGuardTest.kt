@@ -236,8 +236,8 @@ class HubConversationBridgeForegroundGuardTest {
                       case "${'$'}line" in
                         *'"method":"init"'*)
                           echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                        *'"call":"state.snapshot"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","chat":null,"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""},"background":[]}}' ;;
+                        *'"call":"state.delta"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","foreground_conv_id":"","conversations":[],"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""}}}}' ;;
                         *'"call":"open"'*|*'"call":"new"'*)
                           fg=$((fg + 1))
                           echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fg-'${'$'}fg'"}}' ;;
@@ -472,8 +472,8 @@ class HubConversationBridgeForegroundGuardTest {
               case "${'$'}line" in
                 *'"method":"init"'*)
                   echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                *'"call":"state.snapshot"'*)
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","chat":null,"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""},"background":[]}}' ;;
+                *'"call":"state.delta"'*)
+                  echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","foreground_conv_id":"","conversations":[],"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""}}}}' ;;
                 *'"call":"open"'*|*'"call":"new"'*|*'"call":"fork"'*)
                   fg=$((fg + 1))
                   echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fg-'${'$'}fg'"}}' ;;

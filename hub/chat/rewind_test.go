@@ -81,7 +81,7 @@ func TestForkHoldsTheNewConversation(t *testing.T) {
 	if got := link.took(); len(got) != 1 || got[0].method != "conv.fork" || got[0].params != `{"as":"w2","conv":"w1","last":"b"}` {
 		t.Fatalf("请求：%v", got)
 	}
-	u := fork.Take()
+	u := fork.ReadSince(0, 0, false)
 	if !u.Connected || u.State.Title != "分支 · 修 bug" || !u.State.CanRewind || len(u.Items) != 1 || fork.Session() != "" {
 		t.Fatalf("新对话：%+v", u)
 	}

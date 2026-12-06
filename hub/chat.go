@@ -42,6 +42,8 @@ type Chat struct {
 	KeepAlive bool
 	// Foreground 为真表示聊天窗格当前正看着这条对话。
 	Foreground bool
+	// MetaRev 是该活跃对话在 Hub 侧元信息（Opening、Problem、CwdProblem、Handoff、Session 等）的单调变更版本号。
+	MetaRev uint64
 }
 
 // Fresh：新对话（不是接着已有的会话打开的）。
@@ -171,7 +173,10 @@ func (h *Hub) UseBackend(id string) bool {
 	}
 	if id != h.Backend() {
 		logSave(h.settings.SetBackend(id))
+		h.revs.Backend++
 		if !h.AllHosts() {
+			h.revs.Listed++
+			h.revs.Side++
 			h.Refresh()
 		}
 	}
@@ -225,7 +230,7 @@ func (h *Hub) Focus(convID string) bool {
 		return true
 	}
 	h.defocusCurrent()
-	h.convs.setForeground(convID)
+	h.setForeground(convID)
 	return true
 }
 
@@ -254,7 +259,7 @@ func (h *Hub) Leave(convID string, force bool, done func(error)) {
 	}
 	e.keepAlive = false
 	if h.convs.foregroundID == convID {
-		h.convs.setForeground("")
+		h.setForeground("")
 	}
 	if !force && h.trackRunning && e.conv != nil && isConvActive(e.conv) {
 		e.closeWhenIdle = true
@@ -381,7 +386,7 @@ func (h *Hub) defocusCurrent() {
 	if e == nil {
 		return
 	}
-	h.convs.setForeground("")
+	h.setForeground("")
 	if e.keepAlive {
 		return
 	}
@@ -400,7 +405,13 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 		}
 		return
 	}
-	h.convs.remove(e.id)
+	_, fgCleared := h.convs.remove(e.id)
+	if fgCleared {
+		h.revs.Foreground++
+		h.revs.Sessions++
+		h.revs.Side++
+		h.notifyForegroundChange()
+	}
 	log.Printf("chat: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
 	if e.opening != nil {
 		e.opening.abandoned = true
@@ -606,7 +617,11 @@ func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
 		c.client.Disconnected()
 	}
 	h.post(func() {
-		c.problem = why
+		if c.problem != why {
+			c.problem = why
+			h.connProblemRev[c.id]++
+			h.convs.urgentRev++
+		}
 		c.ever = c.ever || why == ""
 	})
 }
@@ -663,6 +678,10 @@ func (h *Hub) dropDeadConn(id string, c *chatConn) {
 // closeConn 关掉设备 id 上给对话用的连接。
 func (h *Hub) closeConn(id string) {
 	if c := h.conns[id]; c != nil {
+		if c.problem != "" {
+			h.connProblemRev[id]++
+			h.convs.urgentRev++
+		}
 		delete(h.conns, id)
 		h.abandonConnOpenings(c)
 		c.cancelReconnect()

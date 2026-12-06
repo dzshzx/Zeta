@@ -30,6 +30,7 @@ func (h *Hub) HandOver(convID string) {
 	}
 	ho := &e.handoff
 	ho.Handing, ho.Problem = true, nil
+	e.touchUrgent(h.convs)
 	core := h.sessionsCall(e.backend)
 	h.background(sessionsTimeout, func(ctx context.Context) func() {
 		r, err := core.HandOffSession(ctx, session)
@@ -41,6 +42,7 @@ func (h *Hub) HandOver(convID string) {
 			case !r.Handed && r.Status != nil && *r.Status == sessionproto.StatusStuck:
 				ho.Problem = errHandoffStuck
 			}
+			e.touchUrgent(h.convs)
 		}
 	})
 }

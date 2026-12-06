@@ -129,6 +129,20 @@ func (l *localDevice) host() sshlink.Host {
 	}
 }
 
+// StateRevs 是中枢各顶层状态块的单调变更版本号（仅主线程读写），在真实写点推进，
+// 供上层增量投影直接判定变更而无需全量深比较。
+type StateRevs struct {
+	Devices    uint64 `json:"dv,omitempty"`
+	LocalName  uint64 `json:"ln,omitempty"`
+	Listed     uint64 `json:"ls,omitempty"`
+	Backend    uint64 `json:"bk,omitempty"`
+	Sessions   uint64 `json:"ss,omitempty"`
+	Problem    uint64 `json:"pb,omitempty"`
+	Side       uint64 `json:"sd,omitempty"`
+	Foreground uint64 `json:"fg,omitempty"`
+	Models     uint64 `json:"md,omitempty"`
+}
+
 // Hub 见包的说明。
 type Hub struct {
 	settings  *settings.Settings
@@ -150,6 +164,11 @@ type Hub struct {
 	unread   map[string]bool                         // 不在眼前时答完了一轮、还没点开看的会话（按 Key）
 	search   search                                  // 侧栏的搜索（search.go）
 	view     view                                    // 侧栏的分组和归档，算好的（Groups）
+
+	revs               StateRevs         // 各顶层块真实写点版本号（仅主线程读写）
+	connProblemRev     map[string]uint64 // 各设备对话连接问题变更版本号（仅主线程读写）
+	onForegroundChange func()            // 前台对话切换、就绪或改号时的回调（仅主线程调用）
+	onHostRemoved      func(id string)   // 设备移除或停用本机 Debian 时的回调（仅主线程调用）
 
 	convs       *convTable                // 唯一的活跃对话注册表（convtable.go）
 	conns       map[string]*chatConn      // 各台给对话用的 serve 连接
@@ -184,27 +203,88 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		panic("hub.New: Conn and Files ports are required")
 	}
 	return &Hub{
-		settings:    s,
-		conn:        gatedConn{p.Conn},
-		files:       gatedFiles{p.Files},
-		sshConfig:   p.SSHConfig,
-		localEnv:    p.Local,
-		run:         safeWrap("hub.run", run),
-		post:        safeWrap("hub.post", post),
-		hosts:       s.Hosts(),
-		pins:        loadPins(s),
-		watches:     map[string]io.Closer{},
-		problems:    map[string]func() string{},
-		conns:       map[string]*chatConn{},
-		remotes:     map[string]*Remote{},
-		modelLists:  map[modelKey]*ModelSource{},
-		activity:    map[string]map[string]hostlink.Activity{},
-		unread:      map[string]bool{},
-		SearchDelay: searchDelay,
-		bulks:       map[string]*bulkLink{},
-		bulkIdle:    bulkIdle,
-		convs:       newConvTable(),
+		settings:       s,
+		conn:           gatedConn{p.Conn},
+		files:          gatedFiles{p.Files},
+		sshConfig:      p.SSHConfig,
+		localEnv:       p.Local,
+		run:            safeWrap("hub.run", run),
+		post:           safeWrap("hub.post", post),
+		hosts:          s.Hosts(),
+		pins:           loadPins(s),
+		watches:        map[string]io.Closer{},
+		problems:       map[string]func() string{},
+		conns:          map[string]*chatConn{},
+		remotes:        map[string]*Remote{},
+		connProblemRev: map[string]uint64{},
+		modelLists:     map[modelKey]*ModelSource{},
+		activity:       map[string]map[string]hostlink.Activity{},
+		unread:         map[string]bool{},
+		SearchDelay:    searchDelay,
+		bulks:          map[string]*bulkLink{},
+		bulkIdle:       bulkIdle,
+		convs:          newConvTable(),
 	}
+}
+
+// StateRevs 返回当前各顶层块的真实写点版本号快照。主线程上调用。
+func (h *Hub) StateRevs() StateRevs { return h.revs }
+
+// ConvProblemRev 返回设备 backend 对话连接问题（LinkProblem）的版本号。主线程上调用。
+func (h *Hub) ConvProblemRev(backend string) uint64 { return h.connProblemRev[backend] }
+
+// TombstoneHead 返回活跃对话墓碑日志的当前头序号。主线程上调用。
+func (h *Hub) TombstoneHead() uint64 { return h.convs.tombSeq }
+
+// RemovedConvsSince 返回自序号 since 以来从活跃对话表移除的 convID 列表与最新墓碑头序号。
+// 当 since 落后于墓碑保留下限或超前时 ok 为 false，调用方应回退全量对齐。主线程上调用。
+func (h *Hub) RemovedConvsSince(since uint64) (ids []string, head uint64, ok bool) {
+	return h.convs.removedSince(since)
+}
+
+// OnForegroundChange 设置前台对话切换、就绪或改号时的同步回调（仅主线程调用）。
+func (h *Hub) OnForegroundChange(fn func()) { h.onForegroundChange = fn }
+
+// OnHostRemoved 设置设备删除或停用本机 Debian 时的同步回调（仅主线程调用）。
+func (h *Hub) OnHostRemoved(fn func(id string)) { h.onHostRemoved = fn }
+
+func (h *Hub) notifyForegroundChange() {
+	if h.onForegroundChange != nil {
+		h.onForegroundChange()
+	}
+}
+
+func (h *Hub) setForeground(id string) {
+	if !h.convs.setForeground(id) {
+		return
+	}
+	h.revs.Foreground++
+	h.revs.Sessions++
+	h.revs.Side++
+	h.notifyForegroundChange()
+}
+
+// AwayUrgentHash 汇总所有活跃对话的正交唤醒版本号（StateUrgent、ItemsStruct、Connected）
+// 与 Hub 级对话变更序号（增删、opening、handoff、problem、连接问题），供退后台省电唤醒判定。主线程上调用。
+func (h *Hub) AwayUrgentHash() uint64 {
+	const (
+		fnvOffset uint64 = 14695981039346656037
+		fnvPrime  uint64 = 1099511628211
+	)
+	mix := func(acc, v uint64) uint64 { return (acc ^ v) * fnvPrime }
+	acc := mix(fnvOffset, h.convs.urgentRev)
+	for _, e := range h.convs.list() {
+		acc = mix(acc, e.urgentRev)
+		acc = mix(acc, h.connProblemRev[e.backend])
+		if e.conv != nil {
+			su, is, cn := e.conv.AwayRevs()
+			acc = mix(acc, e.conv.Gen())
+			acc = mix(acc, su)
+			acc = mix(acc, is)
+			acc = mix(acc, cn)
+		}
+	}
+	return acc
 }
 
 func safeWrap(where string, sched func(func())) func(func()) {
@@ -281,6 +361,17 @@ func (h *Hub) clearLocal() {
 		h.localEnv.SetLocal(nil)
 	}
 	h.DropDebianConversations()
+	if had {
+		h.revs.Devices++
+		h.revs.LocalName++
+		h.revs.Listed++
+		h.revs.Backend++
+		h.revs.Problem++
+		h.revs.Side++
+		if h.onHostRemoved != nil {
+			h.onHostRemoved(settings.Local)
+		}
+	}
 	if had && h.started {
 		h.Refresh()
 	}
@@ -295,6 +386,12 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	}
 	dev.effectiveCwd = dev.resolveCwd()
 	h.local = dev
+	h.revs.Devices++
+	h.revs.LocalName++
+	h.revs.Listed++
+	h.revs.Backend++
+	h.revs.Problem++
+	h.revs.Side++
 	if changedConn {
 		h.DropDebianConversations()
 	}
@@ -391,8 +488,17 @@ func (h *Hub) ListOnly(id string) {
 	if _, ok := h.Host(id); !ok {
 		return
 	}
+	prevListed := h.AllHosts()
+	prevBackend := h.Backend()
 	logSave(h.settings.SetPaneAll(false))
 	logSave(h.settings.SetBackend(id))
+	if prevListed || prevBackend != id {
+		h.revs.Listed++
+		if prevBackend != id {
+			h.revs.Backend++
+		}
+		h.revs.Side++
+	}
 	h.Refresh()
 }
 
@@ -400,6 +506,10 @@ func (h *Hub) ListOnly(id string) {
 func (h *Hub) ListAll() {
 	if len(h.Hosts()) == 0 {
 		return
+	}
+	if !h.AllHosts() {
+		h.revs.Listed++
+		h.revs.Side++
 	}
 	logSave(h.settings.SetPaneAll(true))
 	h.Refresh()
@@ -409,6 +519,8 @@ func (h *Hub) ListAll() {
 // 「连接」关着的不订阅，留着上次的会话，问题那一行不提它（断开是用户自己关的）；界面不在眼前时（SetAway）各台都这样。
 func (h *Hub) Refresh() {
 	listed := h.Listed()
+	prevProb := h.Problem()
+	prevSessions := len(h.sessions)
 	for id := range h.watches {
 		if !slices.Contains(listed, id) {
 			h.unwatch(id)
@@ -430,7 +542,11 @@ func (h *Hub) Refresh() {
 			delete(h.activity, id)
 		}
 	}
-	h.changed()
+	if len(h.sessions) != prevSessions {
+		h.changed()
+	} else {
+		h.view.fresh = false
+	}
 	for _, id := range listed {
 		if h.away.Load() || h.Off(id) {
 			h.unwatch(id) // 会话留着上次的
@@ -448,6 +564,9 @@ func (h *Hub) Refresh() {
 		}
 		h.unwatch(id)
 		h.watch(id)
+	}
+	if h.Problem() != prevProb {
+		h.revs.Problem++
 	}
 }
 
@@ -483,10 +602,14 @@ func (h *Hub) watch(id string) {
 				if !current() {
 					return
 				}
+				prevProb := h.Problem()
 				if why == "" {
 					delete(h.problems, id)
 				} else {
 					h.problems[id] = func() string { return locales.HubListFailed(why) }
+				}
+				if h.Problem() != prevProb {
+					h.revs.Problem++
 				}
 			})
 		},
@@ -582,7 +705,10 @@ type view struct {
 }
 
 // changed：列表、置顶、排序或列哪几台变了，侧栏的分组要重算。
-func (h *Hub) changed() { h.view.fresh = false }
+func (h *Hub) changed() {
+	h.view.fresh = false
+	h.revs.Sessions++
+}
 
 // Groups 把列着的会话分组。current 是聊天窗格里开着的会话（没有会话号时不算）：列表里还没有它（新对话刚有了会话号、
 // 那边的列表还没推来，或在最近 100 个之外）时也放进来，正开着的那个一直找得到。结果只读。
@@ -722,8 +848,11 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	first := h.Backend() == ""
 	// 没存上时内存里已经有这台（见 setHosts）：后面的照做，这次运行里它能用，原因最后交回去
 	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))
+	h.revs.Devices++
 	if first {
 		logSave(h.settings.SetBackend(x.ID))
+		h.revs.Listed++
+		h.revs.Backend++
 	}
 	// 只装了别的工具时（探测说的不是默认工具），新对话默认用它
 	if d := f.DefaultHarness(); d != harnessdef.Default.Name() {
@@ -737,8 +866,13 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 func (h *Hub) RenameHost(id, name string) error {
 	clean := strings.TrimSpace(name)
 	if id == settings.Local {
+		prevLocalName := h.settings.LocalName()
 		if h.local != nil {
 			h.local.customName = clean
+			h.revs.Devices++
+		}
+		if clean != prevLocalName {
+			h.revs.LocalName++
 		}
 		return h.settings.SetLocalName(clean)
 	}
@@ -748,6 +882,7 @@ func (h *Hub) RenameHost(id, name string) error {
 	}
 	hosts := slices.Clone(h.hosts)
 	hosts[i].CustomName = clean
+	h.revs.Devices++
 	return h.setHosts(hosts)
 }
 
@@ -759,6 +894,7 @@ func (h *Hub) SetHostCwd(id, cwd string) error {
 		if h.local != nil {
 			h.local.userCwd = clean
 			h.local.effectiveCwd = h.local.resolveCwd()
+			h.revs.Devices++
 		}
 		return h.settings.SetLocalCwd(clean)
 	}
@@ -768,6 +904,7 @@ func (h *Hub) SetHostCwd(id, cwd string) error {
 	}
 	hosts := slices.Clone(h.hosts)
 	hosts[i].DefaultCwd = clean
+	h.revs.Devices++
 	return h.setHosts(hosts)
 }
 
@@ -786,6 +923,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	hosts[i] = x
 	// 没存上时内存里已经换成新的（见 setHosts）：连接照新的重连，不然清单写着新连法、连着的还是旧的
 	saveErr := h.setHosts(hosts)
+	h.revs.Devices++
 	if hostConnChanged(old, x) {
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
@@ -823,6 +961,7 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 	}
 	hosts := slices.Clone(h.hosts)
 	hosts[i].Key = keyID
+	h.revs.Devices++
 	return h.setHosts(hosts)
 }
 
@@ -833,9 +972,22 @@ func (h *Hub) RemoveHost(id string) error {
 		return nil
 	}
 	removed := h.hosts[idx]
+	prevBackend := h.Backend()
+	prevAll := h.AllHosts()
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
 	// 没存上时内存里已经删掉这台（见 setHosts）：订阅、对话和连接照样收掉
 	saveErr := h.setHosts(hosts)
+	h.revs.Devices++
+	if h.Backend() != prevBackend {
+		h.revs.Backend++
+	}
+	if h.AllHosts() != prevAll || (!h.AllHosts() && h.Backend() != prevBackend) {
+		h.revs.Listed++
+	}
+	h.revs.Side++
+	if h.onHostRemoved != nil {
+		h.onHostRemoved(id)
+	}
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()
