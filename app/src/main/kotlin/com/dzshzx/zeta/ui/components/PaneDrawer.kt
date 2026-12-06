@@ -7,13 +7,16 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -23,8 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.Layout
@@ -157,20 +163,42 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
 }
 
 /**
- * 摆放两个槽位：侧栏固定为「侧栏宽 × 容器高」，聊天页固定铺满容器，两者由同一位移平推；聊天页先摆在下层，侧栏后摆在上层，以便侧栏右缘圆角与阴影压在聊天页上。
- * 位移只在摆放阶段读，拖动和动画时两个槽位只重新摆放，不重新测量、不重组。按物理方向摆放，RTL 下也是侧栏在左。
+ * 摆放并绘制抽屉两个槽位：侧栏固定为「侧栏宽 × 容器高」，聊天页固定铺满容器，两者由同一位移平推；聊天页先摆在下层并独立压暗，侧栏后摆在上层并随进度收右侧圆角与投影，
+ * 底层仅在侧栏上下圆角外侧补齐与压暗聊天页同色的角部底板。位移与进度只在摆放与绘制阶段读，拖动和动画时不重新测量、不重组。按物理方向摆放，RTL 下也是侧栏在左。
  */
 @Composable
 internal fun PaneDrawerLayout(
     drawer: PaneDrawerState,
     paneWidthPx: Int,
+    paneColor: Color,
+    stageColor: Color,
+    dark: Boolean,
     modifier: Modifier,
     pane: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Layout(contents = listOf(pane, content), modifier = modifier) {
-        (paneMeasurables, contentMeasurables),
-        constraints ->
+    val offsetPx: () -> Float = { paneOffset(drawer.anchored.offset, paneWidthPx.toFloat()) }
+    Layout(
+        contents =
+            listOf(
+                {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .paneTopSheet(drawer::progress, dark)
+                            .background(paneColor),
+                    ) {
+                        pane()
+                    }
+                },
+                {
+                    Box(Modifier.fillMaxSize().background(stageColor)) {
+                        content()
+                        Box(Modifier.fillMaxSize().paneDimScrim(drawer::progress, dark))
+                    }
+                },
+            ),
+        modifier = modifier.paneDimBackdrop(stageColor, offsetPx, drawer::progress, dark),
+    ) { (paneMeasurables, contentMeasurables), constraints ->
         drawer.updateWidth(paneWidthPx)
         val width = constraints.maxWidth
         val height = constraints.maxHeight
@@ -179,7 +207,7 @@ internal fun PaneDrawerLayout(
         val panes = paneMeasurables.map { it.measure(paneConstraints) }
         val contents = contentMeasurables.map { it.measure(contentConstraints) }
         layout(width, height) {
-            val d = paneOffset(drawer.anchored.offset, paneWidthPx.toFloat()).roundToInt()
+            val d = offsetPx().roundToInt()
             contents.forEach { it.place(d, 0) }
             panes.forEach { it.place(d - paneWidthPx, 0) }
         }
@@ -193,11 +221,11 @@ private val PaneSheetMaxCorner = 26.dp
 private val PaneShadowBlur = 14.dp
 private val PaneShadowOffsetX = 3.dp
 
-/** 聊天页与底层容器共用的最深压暗透明度，确保侧栏上下圆角外侧与右侧聊天页颜色一致。 */
+/** 聊天页与底层角部底板共用的最深压暗透明度，确保侧栏上下圆角外侧与右侧聊天页颜色一致。 */
 private fun paneScrimMaxAlpha(dark: Boolean): Float = if (dark) 0.32f else 0.18f
 
 /** 侧栏在上层时：沿侧栏右缘（含上下向内收圆角）向下方的压暗聊天页投出柔和阴影，并在图形层把侧栏裁成右侧圆角；合上时保持直角不裁切。进度只在绘制与图形层阶段读，不触发重组。 */
-internal fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
+private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
     val blurPx = PaneShadowBlur.toPx().coerceAtLeast(1f)
     val offsetXPx = PaneShadowOffsetX.toPx()
     val paint =
@@ -207,16 +235,22 @@ internal fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifi
         }
     val maxShadowAlpha = if (dark) 0.42f else 0.16f
     val path = AndroidPath()
+    val radii = FloatArray(8)
     onDrawBehind {
         val p = progress()
         if (p > 0f) {
             val r = PaneSheetMaxCorner.toPx() * p
             paint.color =
                 android.graphics.Color.argb((255 * maxShadowAlpha * p).roundToInt(), 0, 0, 0)
+            radii[2] = r
+            radii[3] = r
+            radii[4] = r
+            radii[5] = r
+            // 左侧被不透明侧栏完全盖住，只保留右侧圆角与两倍模糊半径宽的窄带以减少高斯模糊光栅面积
+            val shadowLeft = (size.width - r - blurPx * 2f).coerceAtLeast(0f)
             path.rewind()
-            val radii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
             path.addRoundRect(
-                0f,
+                shadowLeft,
                 0f,
                 size.width + offsetXPx,
                 size.height,
@@ -232,11 +266,11 @@ internal fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifi
         if (p > 0f) {
             val radius = PaneSheetMaxCorner.toPx() * p
             shape =
-                RoundedCornerShape(
-                    topStart = 0f,
-                    topEnd = radius,
-                    bottomEnd = radius,
-                    bottomStart = 0f,
+                AbsoluteRoundedCornerShape(
+                    topLeft = 0f,
+                    topRight = radius,
+                    bottomRight = radius,
+                    bottomLeft = 0f,
                 )
             clip = true
         } else {
@@ -245,11 +279,10 @@ internal fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifi
         }
     }
 
-/** 抽屉打开过程中画在底层聊天页上的纯黑压暗遮罩（随打开进度线性渐变）。进度只在绘制时读。 */
-internal fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
+/** 抽屉打开过程中盖在底层聊天页上的纯黑压暗遮罩（单独叶节点绘制，避免每帧使聊天页内容与底色重绘）。进度只在绘制时读。 */
+private fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
     val maxAlpha = paneScrimMaxAlpha(dark)
-    onDrawWithContent {
-        drawContent()
+    onDrawBehind {
         val p = progress()
         if (p > 0f) {
             drawRect(Color.Black, alpha = maxAlpha * p)
@@ -257,9 +290,10 @@ internal fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifi
     }
 }
 
-/** 抽屉容器底板：展开时铺上与聊天页压暗后同色的背景，让侧栏右上/右下圆角外侧与右侧平推聊天页无缝衔接；收起时不画。 */
-internal fun Modifier.paneDimBackdrop(
+/** 抽屉容器角部底板：仅在侧栏右上/右下圆角外侧补画两小块与压暗聊天页同色的底色，避免全屏重复绘制并消除角部接缝。 */
+private fun Modifier.paneDimBackdrop(
     stageBase: Color,
+    offsetPx: () -> Float,
     progress: () -> Float,
     dark: Boolean,
 ): Modifier = drawWithCache {
@@ -267,8 +301,20 @@ internal fun Modifier.paneDimBackdrop(
     onDrawBehind {
         val p = progress()
         if (p > 0f) {
-            drawRect(stageBase)
-            drawRect(Color.Black, alpha = maxAlpha * p)
+            val r = PaneSheetMaxCorner.toPx() * p
+            val d = offsetPx()
+            val left = (d - r - 1f).coerceAtLeast(0f)
+            val patchW = (d + 1f - left).coerceAtLeast(0f)
+            val patchH = (r + 1f).coerceAtMost(size.height)
+            if (patchW > 0f && patchH > 0f) {
+                val color = Color.Black.copy(alpha = maxAlpha * p).compositeOver(stageBase)
+                drawRect(color, topLeft = Offset(left, 0f), size = Size(patchW, patchH))
+                drawRect(
+                    color,
+                    topLeft = Offset(left, (size.height - patchH).coerceAtLeast(0f)),
+                    size = Size(patchW, patchH),
+                )
+            }
         }
     }
 }

@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -112,14 +111,15 @@ private fun SidePaneDrawer(
     val backdrop = rememberPageBackdrop()
     val recording = rememberBlurRecording(drawer, visible)
     val indicatorsActive = LocalIndicatorsActive.current
-    val dark = MiuixTheme.colorScheme.isDark
     RecordedArea(backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
         PaneDrawerLayout(
             drawer = drawer,
             paneWidthPx = paneWidthPx,
+            paneColor = paneBaseColor(),
+            stageColor = baseSurfaceColor(),
+            dark = MiuixTheme.colorScheme.isDark,
             modifier =
                 Modifier.fillMaxSize()
-                    .paneDimBackdrop(baseSurfaceColor(), drawer::progress, dark)
                     .anchoredDraggable(
                         state = drawer.anchored,
                         reverseDirection = false,
@@ -129,37 +129,23 @@ private fun SidePaneDrawer(
                         flingBehavior = rememberTrackedFling(drawer, report),
                     ),
             pane = {
-                Box(
-                    Modifier.fillMaxSize()
-                        .paneTopSheet(drawer::progress, dark)
-                        .background(paneBaseColor()),
-                ) {
-                    PageBlurHost(backdrop) {
-                        CompositionLocalProvider(
-                            LocalIndicatorsActive provides (indicatorsActive && revealed),
-                        ) {
-                            pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
-                        }
+                PageBlurHost(backdrop) {
+                    CompositionLocalProvider(
+                        LocalIndicatorsActive provides (indicatorsActive && revealed),
+                    ) {
+                        pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
                     }
                 }
             },
-            content = { ChatStage(drawer, revealed, dark, dismiss, content) },
+            content = { ChatStage(revealed, dismiss, content) },
         )
     }
 }
 
-/** 聊天页槽位：底色与压暗遮罩；侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
+/** 聊天页槽位：侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
 @Composable
-private fun ChatStage(
-    drawer: PaneDrawerState,
-    revealed: Boolean,
-    dark: Boolean,
-    dismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier.fillMaxSize().background(baseSurfaceColor()).paneDimScrim(drawer::progress, dark),
-    ) {
+private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().shieldedWhen(revealed)) { content() }
         if (revealed) {
             Box(

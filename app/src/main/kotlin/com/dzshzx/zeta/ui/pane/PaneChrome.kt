@@ -46,30 +46,26 @@ internal fun BoxScope.PaneTopOverlay(
     val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
     val overhangPx = with(LocalDensity.current) { TopBarBlurOverhang.roundToPx() }
     val topInsets = WindowInsetsSides.Top + WindowInsetsSides.Start
-    Box(
+    TopBarWithOverhang(
         modifier =
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
                 onHeightChanged(it.height)
             },
-    ) {
-        TopBarWithOverhang(
-            modifier = Modifier.fillMaxWidth(),
-            overhangPx = overhangPx,
-            background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, scrolled, surface)) },
-            foreground = {
-                CompositionLocalProvider(
-                    LocalEdgeBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
+        overhangPx = overhangPx,
+        background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, scrolled, surface)) },
+        foreground = {
+            CompositionLocalProvider(
+                LocalEdgeBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
+            ) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(topInsets)),
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(topInsets)),
-                    ) {
-                        bar()
-                    }
+                    bar()
                 }
-            },
-        )
-    }
+            }
+        },
+    )
 }
 
 /** 侧栏底部浮层容器：渐进模糊贴齐底栏上沿，并向搜索胶囊与操作胶囊组下发 [LocalEdgeBarBackdrop]。 */
