@@ -119,8 +119,8 @@ private val LightOuterEdge = Color(0f, 0f, 0f, 0.10f)
 private val DarkOuterEdge = Color(0f, 0f, 0f, 0.25f)
 private val OuterEdgeWidth = 0.5.dp
 
-private val LightShadow = GlassShadow(Color(0f, 0f, 0f, 0.045f), 0f, 18f, 66f, 0.5f)
-private val DarkShadow = GlassShadow(Color(0f, 0f, 0f, 0.28f), 0f, 18f, 66f, 0.5f)
+// 零扩散透明阴影：不铺向外扩散的灰晕，避免削弱玻璃通透感
+private val NoShadow = GlassShadow(Color.Transparent, 0f, 0f, 0f, 0f)
 
 private fun overlayMaterial(blur: Dp, dark: Boolean) =
     if (dark) {
@@ -154,23 +154,19 @@ object ClearGlass {
     @ReadOnlyComposable
     fun stroke(): EdgeStroke = if (MiuixTheme.colorScheme.isDark) DarkStroke else LightStroke
 
-    @Composable
-    @ReadOnlyComposable
-    fun shadow(): GlassShadow = if (MiuixTheme.colorScheme.isDark) DarkShadow else LightShadow
-
     /** 对话框与半屏弹层的透明玻璃材质（背后已有暗幕）。 */
     @Composable
     @ReadOnlyComposable
     fun panelMaterial(): GlassMaterial =
         if (MiuixTheme.colorScheme.isDark) DarkPanelMaterial else LightPanelMaterial
 
-    /** 弹出菜单的透明玻璃外观（含折射、高光边、轻投影与轻模糊）。 */
+    /** 弹出菜单的透明玻璃外观（含折射、高光边与轻模糊，不铺扩散阴影）。 */
     @Composable
     fun popupVisuals(): GlassPopupVisuals =
         GlassPopupDefaults.visuals(
             style = style(),
             stroke = stroke(),
-            shadow = shadow(),
+            shadow = NoShadow,
             material = if (MiuixTheme.colorScheme.isDark) DarkMenuMaterial else LightMenuMaterial,
         )
 }
@@ -180,7 +176,7 @@ val CapsuleGlassShape: GlassShape =
     GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
 
 /**
- * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射、内高光边与轻投影， 并在轮廓外侧描一道 0.5dp
+ * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射与内高光边（不铺扩散阴影）， 并在轮廓外侧描一道 0.5dp
  * 压暗细线以保证浅色底上的轮廓清晰度；[backdrop] 为 null 时退回 [fallback]。
  */
 @Composable
@@ -196,7 +192,7 @@ fun Modifier.clearGlass(
             shape = shape,
             style = ClearGlass.style(),
             stroke = ClearGlass.stroke(),
-            shadow = ClearGlass.shadow(),
+            shadow = null,
             fallback = fallback,
         )
     if (backdrop == null) return glass
