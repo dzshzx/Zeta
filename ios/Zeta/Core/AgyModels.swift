@@ -190,4 +190,6 @@ struct SwarmMember: Decodable, Sendable, Identifiable {
 struct SwarmState: Decodable, Sendable {
     let title: String?
     let members: [SwarmMember]
+    /// 后端读不了这个协同工作板（远程设备不支持）：这时成员为空不是还在读取。
+    let remoteUnsupported: Bool?
 }

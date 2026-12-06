@@ -209,8 +209,15 @@ struct SwarmPage: Decodable, Sendable {
     /// 首次推送尚未到达时，用 `conv.state.swarm` 构出初始占位看板。
     static func fallback(from swarm: SwarmState?) -> SwarmPage {
         var page = SwarmPage()
-        guard let swarm else { return page }
+        let loading = String(localized: "正在读取…")
+        guard let swarm else {
+            page.subtitle = loading
+            return page
+        }
         page.title = swarm.title ?? ""
+        if !(swarm.remoteUnsupported ?? false), swarm.members.isEmpty {
+            page.subtitle = loading
+        }
         let mapped = swarm.members.map { member in
             var boardMember = SwarmBoardMember()
             boardMember.name = member.name
