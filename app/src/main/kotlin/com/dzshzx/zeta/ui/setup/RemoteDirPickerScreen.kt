@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -40,12 +39,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.RemoteDirConfirmOutcome
-import com.dzshzx.zeta.core.RemoteDirPickerMode
-import com.dzshzx.zeta.core.RemoteDirPickerState
-import com.dzshzx.zeta.core.RemoteDirRequest
-import com.dzshzx.zeta.core.RemoteDirStatus
+import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
 import com.dzshzx.zeta.core.hub.RemoteDirEntry
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
+import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
 import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
@@ -88,6 +85,166 @@ import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 默认工作目录核对不了时弹窗询问「仍然保存」所需信息。 */
+internal data class AskSavePrompt(val path: String, val reason: String, val off: Boolean)
+
+/**
+ * 远程目录选择器的极薄视图绑定适配器：状态机留在 Go 中枢 `hub/dirpicker.State`，本类仅维护单调 `latestAppliedSeq` 去重、`dismissed`
+ * 保护、原生输入框本地 `dirty`（含 `ProblemInvalid` 编辑标脏）与隐藏项本地过滤。
+ */
+internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: String) {
+    var pickerId: String? = null
+        private set
+
+    var latestAppliedSeq: Long = 0L
+        private set
+
+    var dismissed: Boolean = false
+        private set
+
+    var snapshot: RemoteDirPickerSnapshot by
+        mutableStateOf(RemoteDirPickerSnapshot(pickerId = "", stateSeq = 0L, loading = true))
+        private set
+
+    var input: String by mutableStateOf(initialInput)
+        private set
+
+    var dirty: Boolean by mutableStateOf(false)
+        private set
+
+    private var invalidInput: String? = null
+
+    var showHidden: Boolean by mutableStateOf(false)
+        private set
+
+    var loading: Boolean by mutableStateOf(true)
+        private set
+
+    var checking: Boolean by mutableStateOf(false)
+        private set
+
+    var transportError: String by mutableStateOf("")
+        private set
+
+    val visibleEntries: List<RemoteDirEntry> by derivedStateOf {
+        if (showHidden) snapshot.entries else snapshot.entries.filterNot { it.name.startsWith(".") }
+    }
+
+    val unreachableReason: String
+        get() = snapshot.unreachable.ifEmpty { transportError }
+
+    val isUnreachable: Boolean
+        get() = unreachableReason.isNotEmpty()
+
+    val dimList: Boolean
+        get() = !isUnreachable && dirty && snapshot.problem.isEmpty()
+
+    val parent: String?
+        get() = snapshot.parent.takeIf { it.isNotEmpty() }
+
+    val canConfirm: Boolean
+        get() =
+            when {
+                loading || checking || pickerId == null -> false
+                isUnreachable -> if (dirty) input.trim().isNotEmpty() else snapshot.canConfirm
+                else -> snapshot.canConfirm && !dirty
+            }
+
+    fun toggleShowHidden() {
+        showHidden = !showHidden
+    }
+
+    fun updateInput(text: String) {
+        input = text
+        dirty =
+            if (invalidInput != null) {
+                text != invalidInput
+            } else {
+                text.trim() != snapshot.path
+            }
+    }
+
+    fun beginGo(): String? {
+        if (dismissed || checking) return null
+        val id = pickerId ?: return null
+        loading = true
+        dirty = false
+        invalidInput = null
+        transportError = ""
+        return id
+    }
+
+    fun beginConfirm(): Pair<String, String?>? {
+        if (dismissed || !canConfirm) return null
+        val id = pickerId ?: return null
+        checking = true
+        return id to (if (isUnreachable) input else null)
+    }
+
+    fun applySnapshot(next: RemoteDirPickerSnapshot): Boolean {
+        if (dismissed || next.stale || next.closed) return false
+        if (pickerId != null && next.pickerId != pickerId) return false
+        if (next.stateSeq < latestAppliedSeq) return false
+        pickerId = next.pickerId
+        latestAppliedSeq = next.stateSeq
+        snapshot = next
+        loading = next.loading
+        checking = next.checking
+        transportError = ""
+        syncInput(next)
+        return true
+    }
+
+    private fun syncInput(next: RemoteDirPickerSnapshot) {
+        if (next.problemKind == "invalid") {
+            if (next.input.isNotEmpty()) input = next.input
+            invalidInput = input
+            dirty = false
+            return
+        }
+        invalidInput = null
+        val forceSync = next.confirmOutcome == RemoteDirConfirmOutcome.Blocked
+        if (next.path.isNotEmpty() && (!dirty || forceSync)) {
+            input = next.path
+            dirty = false
+        }
+    }
+
+    fun applyTransportFailure(err: Throwable) {
+        if (dismissed) return
+        loading = false
+        checking = false
+        transportError = err.message?.takeIf { it.isNotEmpty() } ?: Strings.coreNotConnected()
+    }
+
+    fun confirmTransportError(err: Throwable): AskSavePrompt? {
+        if (dismissed) return null
+        checking = false
+        val reason = err.message?.takeIf { it.isNotEmpty() } ?: Strings.coreNotConnected()
+        return AskSavePrompt(
+            path = input.trim().ifEmpty { snapshot.path },
+            reason = reason,
+            off = false,
+        )
+    }
+
+    fun dismiss(): String? {
+        dismissed = true
+        loading = false
+        checking = false
+        val id = pickerId
+        pickerId = null
+        return id
+    }
+}
+
+private data class PickerGoRequest(
+    val action: String = "",
+    val path: String = "",
+    val name: String = "",
+    val input: String? = null,
+)
+
 /**
  * 远程主机目录选择器全屏滑入页（样式照 `LinuxFilesScreen`）：
  * - 顶部玻璃大标题 + 副标题；右上角菜单含「显示隐藏文件夹」（默认关不保存）与「刷新」；
@@ -109,50 +266,67 @@ internal fun RemoteDirPickerScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val deviceName = hub.backendName(backend)
-    val state = rememberPickerState(hub, backend, mode, initialPath, openKey)
+    val state = remember(backend, mode, openKey) { DirPickerAdapter(mode, initialPath) }
     val listState = rememberLazyListState()
-    var askSave by remember(state) { mutableStateOf<RemoteDirConfirmOutcome.AskSaveAnyway?>(null) }
+    var askSave by remember(state) { mutableStateOf<AskSavePrompt?>(null) }
 
-    val load: (RemoteDirRequest?) -> Unit = { request ->
-        if (request != null) {
+    val closeSession: () -> Unit = { state.dismiss()?.let(hub::closeDirPicker) }
+    val go: (PickerGoRequest) -> Unit = { req ->
+        val id = state.beginGo()
+        if (id != null) {
             focusManager.clearFocus()
-            launchDirLoad(scope, hub, backend, state, listState, request)
+            launchDirGo(scope, hub, state, listState, id, req)
         }
     }
+    val reload: () -> Unit = {
+        val rawInput = if (state.isUnreachable && state.dirty) state.input else null
+        go(PickerGoRequest(action = "reload", input = rawInput))
+    }
     val confirm: () -> Unit = {
-        val request = state.beginCheck()
-        if (request != null) {
+        val pair = state.beginConfirm()
+        if (pair != null) {
             focusManager.clearFocus()
             launchDirConfirm(
                 scope = scope,
                 hub = hub,
                 backend = backend,
                 state = state,
-                request = request,
-                onSelected = onSelected,
+                pickerId = pair.first,
+                rawInput = pair.second,
+                onSelected = { path ->
+                    closeSession()
+                    onSelected(path)
+                },
                 onAskSave = { askSave = it },
             )
         }
     }
     val close: () -> Unit = {
-        state.cancel()
+        closeSession()
         onBack()
     }
 
     LaunchedEffect(active) {
         if (!active) {
-            state.cancel()
+            closeSession()
             askSave = null
         }
     }
-    DisposableEffect(state) { onDispose { state.cancel() } }
+    DisposableEffect(state) { onDispose { closeSession() } }
 
     LaunchedEffect(state) {
-        launch {
-            val got = withContext(Dispatchers.IO) { hub.remoteDirShortcuts(backend) }
-            got.onSuccess(state::applyShortcuts)
+        val opened = withContext(Dispatchers.IO) { hub.openDirPicker(backend, mode, initialPath) }
+        val snap = opened.getOrElse {
+            state.applyTransportFailure(it)
+            return@LaunchedEffect
         }
-        load(state.beginLoad(state.path))
+        if (!state.applySnapshot(snap)) {
+            hub.closeDirPicker(snap.pickerId)
+            return@LaunchedEffect
+        }
+        val listed =
+            withContext(Dispatchers.IO) { hub.goDirPicker(snap.pickerId, action = "reload") }
+        listed.fold(state::applySnapshot, state::applyTransportFailure)
     }
 
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -165,9 +339,8 @@ internal fun RemoteDirPickerScreen(
                 MiuixSymbolIcons.Refresh,
                 Strings.setupLinuxFilesRefresh(),
                 enabled = !state.checking,
-            ) {
-                load(state.reload())
-            }
+                onClick = reload,
+            )
             PickerMenu(
                 showHidden = state.showHidden,
                 checking = state.checking,
@@ -183,7 +356,8 @@ internal fun RemoteDirPickerScreen(
                 listState = listState,
                 subtitle = pickerSubtitle(mode, deviceName),
                 state = state,
-                onLoad = load,
+                onGo = go,
+                onRetry = reload,
             )
             UncheckedCwdDialog(
                 hub = hub,
@@ -193,6 +367,7 @@ internal fun RemoteDirPickerScreen(
                 onDismiss = { askSave = null },
                 onSaved = { path ->
                     askSave = null
+                    closeSession()
                     onSelected(path)
                 },
             )
@@ -200,38 +375,27 @@ internal fun RemoteDirPickerScreen(
     }
 }
 
-@Composable
-private fun rememberPickerState(
-    hub: ConversationHub,
-    backend: String,
-    mode: RemoteDirPickerMode,
-    initialPath: String,
-    openKey: Int,
-): RemoteDirPickerState {
-    val defaultCwd = hub.defaultCwd(backend)
-    val home = hub.home(backend) ?: "/"
-    return remember(backend, mode, openKey) {
-        RemoteDirPickerState(
-            mode = mode,
-            initialCurrent = initialPath,
-            defaultCwd = defaultCwd,
-            initialHome = home,
-        )
-    }
-}
-
-private fun launchDirLoad(
+private fun launchDirGo(
     scope: CoroutineScope,
     hub: ConversationHub,
-    backend: String,
-    state: RemoteDirPickerState,
+    state: DirPickerAdapter,
     listState: LazyListState,
-    request: RemoteDirRequest,
+    pickerId: String,
+    req: PickerGoRequest,
 ) {
     scope.launch {
         listState.scrollToItem(0)
-        val result = withContext(Dispatchers.IO) { hub.listRemoteDirs(backend, request.path) }
-        state.applyList(request.seq, result)
+        val result =
+            withContext(Dispatchers.IO) {
+                hub.goDirPicker(
+                    pickerId = pickerId,
+                    action = req.action,
+                    path = req.path,
+                    name = req.name,
+                    input = req.input,
+                )
+            }
+        result.fold(state::applySnapshot, state::applyTransportFailure)
     }
 }
 
@@ -239,28 +403,33 @@ private fun launchDirConfirm(
     scope: CoroutineScope,
     hub: ConversationHub,
     backend: String,
-    state: RemoteDirPickerState,
-    request: RemoteDirRequest,
+    state: DirPickerAdapter,
+    pickerId: String,
+    rawInput: String?,
     onSelected: (String) -> Unit,
-    onAskSave: (RemoteDirConfirmOutcome.AskSaveAnyway) -> Unit,
+    onAskSave: (AskSavePrompt) -> Unit,
 ) {
     scope.launch {
-        val result =
-            withContext(Dispatchers.IO) {
-                if (state.mode == RemoteDirPickerMode.DefaultCwd) {
-                    hub.checkRemoteCwd(backend, request.path)
-                } else {
-                    hub.checkRemoteDir(backend, request.path)
-                }
+        val result = withContext(Dispatchers.IO) { hub.confirmDirPicker(pickerId, rawInput) }
+        val snap = result.getOrElse { err ->
+            val fallback = state.confirmTransportError(err) ?: return@launch
+            if (state.mode == RemoteDirPickerMode.DefaultCwd) {
+                onAskSave(fallback)
+            } else if (fallback.path.isNotEmpty()) {
+                onSelected(fallback.path)
             }
-        when (val outcome = state.applyCheck(request.seq, request.path, result)) {
-            is RemoteDirConfirmOutcome.Accepted -> {
+            return@launch
+        }
+        if (!state.applySnapshot(snap)) return@launch
+        when (snap.confirmOutcome) {
+            RemoteDirConfirmOutcome.Accept -> {
                 if (state.mode == RemoteDirPickerMode.DefaultCwd) {
-                    hub.applyDefaultCwdLocally(backend, outcome.path)
+                    hub.applyDefaultCwdLocally(backend, snap.confirmPath)
                 }
-                onSelected(outcome.path)
+                onSelected(snap.confirmPath)
             }
-            is RemoteDirConfirmOutcome.AskSaveAnyway -> onAskSave(outcome)
+            RemoteDirConfirmOutcome.AskSave ->
+                onAskSave(AskSavePrompt(snap.confirmPath, snap.uncheckedReason, snap.off))
             RemoteDirConfirmOutcome.Blocked,
             null -> Unit
         }
@@ -272,8 +441,9 @@ private fun PickerScaffoldBody(
     pageScope: MiuixPageContentScope,
     listState: LazyListState,
     subtitle: String,
-    state: RemoteDirPickerState,
-    onLoad: (RemoteDirRequest?) -> Unit,
+    state: DirPickerAdapter,
+    onGo: (PickerGoRequest) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val dir = LocalLayoutDirection.current
     val listPadding =
@@ -296,23 +466,23 @@ private fun PickerScaffoldBody(
                     dirty = state.dirty,
                     enabled = !state.checking,
                     onValueChange = state::updateInput,
-                    onSubmit = { onLoad(state.submitInput()) },
+                    onSubmit = { onGo(PickerGoRequest(path = state.input)) },
                 )
             }
-            if (state.shortcuts.isNotEmpty()) {
+            if (state.snapshot.shortcuts.isNotEmpty()) {
                 item(key = "shortcuts") {
                     ShortcutChipsRow(
-                        shortcuts = state.shortcuts,
+                        shortcuts = state.snapshot.shortcuts,
                         enabled = !state.checking,
-                        onSelect = { onLoad(state.beginLoad(it)) },
+                        onSelect = { onGo(PickerGoRequest(path = it)) },
                     )
                 }
             }
             pickerBodyItems(
                 state = state,
-                onGoUp = { onLoad(state.goUp()) },
-                onEnter = { name -> onLoad(state.enter(name)) },
-                onRetry = { onLoad(state.reload()) },
+                onGoUp = { onGo(PickerGoRequest(action = "up")) },
+                onEnter = { name -> onGo(PickerGoRequest(action = "enter", name = name)) },
+                onRetry = onRetry,
             )
         }
         VerticalScrollBar(
@@ -328,7 +498,7 @@ private fun UncheckedCwdDialog(
     hub: ConversationHub,
     backend: String,
     deviceName: String,
-    askSave: RemoteDirConfirmOutcome.AskSaveAnyway?,
+    askSave: AskSavePrompt?,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit,
 ) {
@@ -356,10 +526,7 @@ private fun pickerSubtitle(mode: RemoteDirPickerMode, deviceName: String): Strin
     if (mode == RemoteDirPickerMode.DefaultCwd) Strings.dirPickerDefaultCwdSubtitle(deviceName)
     else Strings.chatCwdRemote(deviceName)
 
-private fun uncheckedDialogSummary(
-    deviceName: String,
-    pending: RemoteDirConfirmOutcome.AskSaveAnyway,
-): String {
+private fun uncheckedDialogSummary(deviceName: String, pending: AskSavePrompt): String {
     val path = noBreakPath(pending.path)
     return if (pending.off) Strings.dirPickerOffMessage(deviceName, path)
     else Strings.dirPickerUncheckedMessage(deviceName, path, pending.reason)
@@ -465,7 +632,7 @@ private fun shortcutLabel(item: RemoteDirShortcut): String =
     }
 
 private fun LazyListScope.pickerBodyItems(
-    state: RemoteDirPickerState,
+    state: DirPickerAdapter,
     onGoUp: () -> Unit,
     onEnter: (String) -> Unit,
     onRetry: () -> Unit,
@@ -473,9 +640,10 @@ private fun LazyListScope.pickerBodyItems(
     when {
         state.loading ->
             item(key = "loading") { CardListSegment(index = 0, count = 1) { LoadingRow() } }
-        state.status == RemoteDirStatus.Unreachable ->
-            item(key = "unreachable") { UnreachableGroup(state.unreachable, onRetry) }
-        state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp, onRetry)
+        state.isUnreachable ->
+            item(key = "unreachable") { UnreachableGroup(state.unreachableReason, onRetry) }
+        state.snapshot.problem.isNotEmpty() ->
+            problemItems(state.parent, state.snapshot.problem, onGoUp, onRetry)
         else -> folderListItems(state, onGoUp, onEnter)
     }
 }
@@ -486,7 +654,6 @@ private fun LazyListScope.problemItems(
     onGoUp: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    // 读不出的原因是卡片里上级目录下面的一行：标题说进不去，原因放说明，出路是上级目录、快捷目录、重试和直接输入路径
     val offset = if (parent != null) 1 else 0
     if (parent != null) {
         item(key = "..") {
@@ -507,7 +674,7 @@ private fun LazyListScope.problemItems(
 }
 
 private fun LazyListScope.folderListItems(
-    state: RemoteDirPickerState,
+    state: DirPickerAdapter,
     onGoUp: () -> Unit,
     onEnter: (String) -> Unit,
 ) {
@@ -516,10 +683,8 @@ private fun LazyListScope.folderListItems(
     val offset = if (parent != null) 1 else 0
     val count = offset + maxOf(entries.size, 1)
     val dimAlpha = if (state.dimList) DIM_LIST_ALPHA else 1f
-    // 只调淡行里的字和图标，卡片底照常：深色下整张卡片调淡会和黑色页面连成一片
     val dimModifier = Modifier.graphicsLayer {
         alpha = dimAlpha
-        // 逐笔乘透明度，不另开离屏图层：开了图层时截图里头一行（超椭圆卡片底）整行空白
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 
@@ -545,7 +710,7 @@ private fun LazyListScope.folderListItems(
             }
         }
     }
-    if (state.truncated) {
+    if (state.snapshot.truncated) {
         item(key = "truncated") {
             FooterHint(summary = Strings.dirPickerTruncated(), modifier = dimModifier)
         }
@@ -572,7 +737,6 @@ private fun FolderDirRow(entry: RemoteDirEntry, onClick: () -> Unit) {
     )
 }
 
-/** 主机连不上：在目录列表的位置放一行出错说明和重试；路径栏还能用，提一句可以直接填路径。 */
 @Composable
 private fun UnreachableGroup(reason: String, onRetry: () -> Unit) {
     PreferenceGroup {

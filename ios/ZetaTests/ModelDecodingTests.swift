@@ -205,37 +205,40 @@ struct ModelDecodingTests {
         #expect(HarnessInfo.find(list, "nope") == nil)
     }
 
-    /// 远程目录选择器的列目录与快捷入口 JSON 解码及路径规整。
+    /// 远程目录选择器的会话快照 JSON 解码与尾段显示。
     @Test func dirPickerModelsAndPaths() throws {
-        let listJSON = #"""
-            {"path":"/home/u/work","parent":"/home/u",
+        let snapJSON = #"""
+            {"picker_id":"dp-1","state_seq":2,"path":"/home/u/work","parent":"/home/u",
+             "input":"/home/u/work","status":"ready","loading":false,"checking":false,
              "entries":[{"name":".git"},{"name":"Zeta"},{"name":"notes","target":"/mnt/data/notes"}],
-             "total":3,"truncated":true,"problem_kind":"","problem":"","unreachable":"","off":false,
+             "total":3,"truncated":true,"can_confirm":true,
              "shortcuts":[{"kind":"default","path":"/home/u/work"},{"kind":"home","path":"/home/u"},
               {"kind":"root","path":"/"},{"kind":"recent","path":"/home/u/work/Zeta","label":"Zeta"}]}
             """#
-        let reply = try JSONDecoder().decode(DirListReply.self, from: Data(listJSON.utf8))
-        #expect(reply.path == "/home/u/work")
-        #expect(reply.parent == "/home/u")
-        #expect(reply.truncated)
-        #expect(reply.entries.count == 3)
-        #expect(reply.entries[0].isHidden)
-        #expect(reply.entries[2].linkTarget == "/mnt/data/notes")
-        #expect(reply.shortcuts.count == 4)
-        #expect(reply.shortcuts[3].isRecent)
-        #expect(reply.shortcuts[3].title == "Zeta")
+        let snap = try JSONDecoder().decode(DirPickerSnapshot.self, from: Data(snapJSON.utf8))
+        #expect(snap.pickerID == "dp-1")
+        #expect(snap.stateSeq == 2)
+        #expect(snap.path == "/home/u/work")
+        #expect(snap.parent == "/home/u")
+        #expect(snap.truncated)
+        #expect(snap.canConfirm)
+        #expect(!snap.isStale && !snap.isClosed)
+        #expect(snap.entries.count == 3)
+        #expect(snap.entries[0].isHidden)
+        #expect(snap.entries[2].linkTarget == "/mnt/data/notes")
+        #expect(snap.shortcuts.count == 4)
+        #expect(snap.shortcuts[3].isRecent)
+        #expect(snap.shortcuts[3].title == "Zeta")
 
-        let shortcutsJSON = #"{"default_cwd":"/home/u/work","home":"/home/u","shortcuts":[{"kind":"root","path":"/"}]}"#
-        let shortcuts = try JSONDecoder().decode(DirShortcutsReply.self, from: Data(shortcutsJSON.utf8))
-        #expect(shortcuts.defaultCwd == "/home/u/work")
-        #expect(shortcuts.home == "/home/u")
+        let closedJSON = #"""
+            {"picker_id":"dp-1","state_seq":0,"closed":true,"path":"","parent":"","input":"",
+             "status":"","loading":false,"checking":false,"entries":[],"total":0,"truncated":false,
+             "shortcuts":[],"can_confirm":false}
+            """#
+        let closed = try JSONDecoder().decode(DirPickerSnapshot.self, from: Data(closedJSON.utf8))
+        #expect(closed.isClosed)
+        #expect(closed.entries.isEmpty)
 
-        #expect(DirPath.normalize("~", home: "/home/u") == "/home/u")
-        #expect(DirPath.normalize("~/work/../Zeta/", home: "/home/u") == "/home/u/Zeta")
-        #expect(DirPath.normalize("relative", home: "/home/u") == nil)
-        #expect(DirPath.parent(of: "/") == "")
-        #expect(DirPath.parent(of: "/home/u") == "/home")
-        #expect(DirPath.child(of: "/", name: "etc") == "/etc")
         #expect(DirPath.lastSegment("/home/u/Zeta") == "Zeta")
         #expect(DirPath.lastSegment("/") == "/")
     }

@@ -28,7 +28,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
-		"device.listdir", "device.dirshortcuts", "device.checkdir", "device.checkcwd", "device.setcwd",
+		"dirpicker.open", "dirpicker.go", "dirpicker.confirm", "dirpicker.close", "device.checkcwd", "device.setcwd",
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
@@ -39,7 +39,10 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
 		}
 	}
-	for _, deleted := range []string{"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt"} {
+	for _, deleted := range []string{
+		"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt",
+		"device.listdir", "device.dirshortcuts", "device.checkdir",
+	} {
 		if slices.Contains(methods, deleted) {
 			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
 		}

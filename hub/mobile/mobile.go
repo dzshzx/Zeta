@@ -86,8 +86,9 @@ type Core struct {
 	stopOnce sync.Once
 	loopDone chan struct{}
 
-	mu     sync.Mutex
-	probes map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
+	mu         sync.Mutex
+	probes     map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
+	dirPickers dirPickerPool     // 移动端目录选择器托管的 hub/dirpicker.State 会话（dirs.go）
 
 	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
 
@@ -298,6 +299,7 @@ func (c *Core) DropAll() {
 // Close 优雅关闭核心：关闭当前对话、断开连接、停止核心循环并等待底层回收器与草稿写盘收尾，幂等安全。
 func (c *Core) Close() {
 	c.stopOnce.Do(func() {
+		c.dirPickers.closeAll()
 		c.Do(func() {
 			c.hub.CloseChat()
 			c.hub.DropAll()

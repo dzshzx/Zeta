@@ -107,6 +107,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `device.setharness` | `id`、`harness`（`"claude"` \| `"agy"`） | 改这台设备新建对话默认用的工具 |
 | `device.checkcwd` | `id`、`path` | 改默认工作目录：先到设备上核对，进得去就存；答 `{path, problem, unchecked, off}`（进不去的原因、连不上的原因、「连接」关着），后两种不存；阻塞 |
 | `device.setcwd` | `id`、`path` | 核对不了时用户选「仍然保存」 |
+| `dirpicker.open`、`dirpicker.go`、`dirpicker.confirm`、`dirpicker.close` | `open`：`id`、`mode`（`"new_chat"` \| `"default_cwd"`）、可选 `current`；`go`：`picker_id`、`action`（`""`/`"path"`/`"enter"`/`"up"`/`"reload"`）、`path`/`name`/`input`；`confirm`：`picker_id`、可选 `input`；`close`：`picker_id` | 托管 `hub/dirpicker.State` 的目录选择器会话：`open` 本地即时返回初始快照与加载中态，`go`/`confirm` 阻塞拉取远端目录或核对选定路径（`default_cwd` 通过时直接保存，过期/已关返回 `stale`/`closed` 标记），`close` 关闭会话并取消在途请求 |
 | `prefs`、`prefs.set` | `auto_load_remote_images` | 「常规」里存在设置文件的几项 |
 | `accounts` | `id`、可选 `harness` | 一台的账号页（`mobile.Accounts`，默认 `"claude"`）：账号、中转、正在做的事、出错、谁挡着换号、正在进行的登录、在用的中转；订阅额度只在中枢说显示（`Quota.Shown`）时有，正在编辑的中转草稿 |
 | `accounts.open`、`accounts.refresh` | `id`、可选 `harness`（`refresh` 另有 `force`） | 读一遍账号和额度；`force` 时向对应工具要最新的额度 |
