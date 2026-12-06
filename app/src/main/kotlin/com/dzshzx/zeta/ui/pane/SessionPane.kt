@@ -49,9 +49,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -99,6 +96,7 @@ import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LocalBottomBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -111,11 +109,14 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
+import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
@@ -388,6 +389,9 @@ fun SessionPane(
             PaneOverlayBar(
                 alignment = Alignment.TopCenter,
                 insetsSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
+                backdrop = activeBackdrop,
+                surface = fadeColor,
+                fromTop = true,
                 onHeightChanged = { headerHeightPx = it },
             ) {
                 PaneHeader(
@@ -408,6 +412,9 @@ fun SessionPane(
             PaneOverlayBar(
                 alignment = Alignment.BottomCenter,
                 insetsSides = WindowInsetsSides.Bottom + WindowInsetsSides.Start,
+                backdrop = activeBackdrop,
+                surface = fadeColor,
+                fromTop = false,
                 onHeightChanged = { footerHeightPx = it },
             ) {
                 PaneFooter(
@@ -972,8 +979,7 @@ private fun PaneListLayer(
                     Modifier.fillMaxSize()
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-                        )
-                        .paneListEdgeFade(listState, fadeColor),
+                        ),
                 state = listState,
                 userScrollEnabled = !reorderDragging,
                 contentPadding = listPadding,
@@ -1011,22 +1017,40 @@ private fun PaneListLayer(
     }
 }
 
-/** 侧栏顶/底浮层容器：统一处理对齐、高度上报与安全区留白。 */
+/** 侧栏顶/底浮层容器：统一处理对齐、独立兄弟层渐进模糊、高度上报与安全区留白。 */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.PaneOverlayBar(
     alignment: Alignment,
     insetsSides: WindowInsetsSides,
+    backdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
+    surface: Color,
+    fromTop: Boolean,
     onHeightChanged: (Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Column(
+    val edgeGlass = backdrop?.let { rememberBottomBarGlass(it) }
+    Box(
         modifier =
-            Modifier.align(alignment)
-                .fillMaxWidth()
-                .onSizeChanged { onHeightChanged(it.height) }
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(insetsSides)),
+            Modifier.align(alignment).fillMaxWidth().onSizeChanged { onHeightChanged(it.height) },
     ) {
-        content()
+        if (edgeGlass != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .then(
+                        if (fromTop) Modifier.topBarGlass(edgeGlass, surface)
+                        else Modifier.bottomBarGlass(edgeGlass, surface),
+                    ),
+            )
+        }
+        CompositionLocalProvider(LocalBottomBarBackdrop provides edgeGlass?.buttons) {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(insetsSides)),
+            ) {
+                content()
+            }
+        }
     }
 }
 
@@ -1449,39 +1473,6 @@ private fun BatchDeleteDialog(
         onDismissRequest = onDismiss,
     )
 }
-
-/** 列表上下边缘渐隐高度。 */
-private val PaneListEdgeFadeHeight = 16.dp
-
-/** 会话列表上下边缘渐隐收边：存在可滚内容的一侧用底板色渐变收淡，仅在绘制阶段读滚动状态，不触发重组。 */
-private fun Modifier.paneListEdgeFade(listState: LazyListState, fadeColor: Color): Modifier =
-    drawWithCache {
-        val fadePx = PaneListEdgeFadeHeight.toPx()
-        val topBrush =
-            Brush.verticalGradient(
-                0f to fadeColor,
-                1f to Color.Transparent,
-                startY = 0f,
-                endY = fadePx,
-            )
-        val bottomBrush =
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                1f to fadeColor,
-                startY = (size.height - fadePx).coerceAtLeast(0f),
-                endY = size.height,
-            )
-        onDrawWithContent {
-            drawContent()
-            if (listState.canScrollBackward) {
-                drawRect(topBrush, size = Size(size.width, fadePx))
-            }
-            if (listState.canScrollForward) {
-                val top = (size.height - fadePx).coerceAtLeast(0f)
-                drawRect(bottomBrush, topLeft = Offset(0f, top), size = Size(size.width, fadePx))
-            }
-        }
-    }
 
 /** 底部的搜索框：搜索胶囊，自带搜索图标和清空键。键盘上的“搜索”只收起键盘，结果随打字出来。 */
 @Composable

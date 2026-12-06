@@ -98,25 +98,56 @@ fun rememberBottomBarGlass(page: Backdrop): BottomBarGlass {
  * GlassTopAppBar）。铺在录制范围之外的栏后面（铺在里面会模糊到自己）。
  */
 @Composable
-fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
-    val surface = MiuixTheme.colorScheme.surface
+fun Modifier.bottomBarGlass(
+    glass: BottomBarGlass,
+    surface: Color = MiuixTheme.colorScheme.surface,
+): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = false)
+
+/**
+ * 从屏幕顶边往下渐渐淡掉的毛玻璃，与 [bottomBarGlass] 镜像对称，供侧栏顶部等非 [PageTopBar] 悬浮头栏铺底，防止滚动列表穿透标题叠字。
+ * 必须铺在录制范围之外的独立兄弟背景层上。
+ */
+@Composable
+fun Modifier.topBarGlass(
+    glass: BottomBarGlass,
+    surface: Color = MiuixTheme.colorScheme.surface,
+): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = true)
+
+@Composable
+private fun Modifier.edgeBarGlass(
+    glass: BottomBarGlass,
+    surface: Color,
+    fromTop: Boolean,
+): Modifier {
     val scrim =
-        remember(surface) {
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.1f to surface.copy(alpha = 0.05f),
-                0.25f to surface.copy(alpha = 0.16f),
-                0.5f to surface.copy(alpha = 0.34f),
-                0.75f to surface.copy(alpha = 0.48f),
-                1f to surface.copy(alpha = 0.56f),
-            )
+        remember(surface, fromTop) {
+            if (fromTop) {
+                Brush.verticalGradient(
+                    0f to surface.copy(alpha = 0.56f),
+                    0.25f to surface.copy(alpha = 0.48f),
+                    0.5f to surface.copy(alpha = 0.34f),
+                    0.75f to surface.copy(alpha = 0.16f),
+                    0.9f to surface.copy(alpha = 0.05f),
+                    1f to Color.Transparent,
+                )
+            } else {
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.1f to surface.copy(alpha = 0.05f),
+                    0.25f to surface.copy(alpha = 0.16f),
+                    0.5f to surface.copy(alpha = 0.34f),
+                    0.75f to surface.copy(alpha = 0.48f),
+                    1f to surface.copy(alpha = 0.56f),
+                )
+            }
         }
+    val gradient = if (fromTop) TopBarGradient else BottomBarGradient
     return onGloballyPositioned { glass.coordinates = it }
         .layerBackdrop(glass.buttons)
         .progressiveTextureBlur(
             backdrop = glass.page,
             shape = RectangleShape,
-            gradient = BottomBarGradient,
+            gradient = gradient,
             blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
         )
         .drawWithContent {
@@ -127,6 +158,9 @@ fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
 
 /** 和玻璃顶栏同一条曲线，方向朝上。 */
 private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
+
+/** 和玻璃顶栏同一条曲线，方向朝下。 */
+private val TopBarGradient = ProgressiveBlur.Top.copy(curve = 0.6f)
 
 /** 底部渐变毛玻璃在导航栏以上的高度，和玻璃顶栏在状态栏以下的高度对称：小顶栏高度加往下淡出的那一截。 */
 val BottomBarBandHeight: Dp =

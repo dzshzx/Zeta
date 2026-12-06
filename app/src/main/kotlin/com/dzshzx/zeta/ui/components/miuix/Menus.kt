@@ -709,7 +709,7 @@ fun DropdownPill(
     val surfaceModifier =
         if (glass) {
             Modifier.clearGlass(
-                backdrop = LocalPageBackdrop.current,
+                backdrop = currentGlassBackdrop(),
                 shape = glassShape,
                 edgeShape = shape,
                 fallback = baseSurface,

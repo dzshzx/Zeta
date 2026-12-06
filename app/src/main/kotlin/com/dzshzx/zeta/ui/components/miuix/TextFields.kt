@@ -392,7 +392,7 @@ fun GlassSearchField(
             LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
-    val backdrop = if (glass) LocalPageBackdrop.current else null
+    val backdrop = if (glass) currentGlassBackdrop() else null
     val handleCancel =
         onCancel
             ?: {

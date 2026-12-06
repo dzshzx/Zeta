@@ -182,6 +182,12 @@ object ClearGlass {
         )
 }
 
+/** 当前玻璃控件应采样的背景：在渐进模糊顶/底栏内优先取栏背景，否则取整页背景。 */
+@Composable
+@ReadOnlyComposable
+internal fun currentGlassBackdrop(): Backdrop? =
+    LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current
+
 /** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =
     GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
