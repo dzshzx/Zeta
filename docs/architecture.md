@@ -28,6 +28,7 @@ Zeta 是面向多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）的跨
 | `windows/`（Go + mygo） | Windows 桌面端，在 Linux 上开发与测试，详见 `docs/desktop.md` |
 | `ios/`（Swift + SwiftUI） | iOS 客户端（仅存在代码，无任何可用性验证；CI 仅手动触发），见 `docs/ios.md` |
 | `docs/core.md` | Go 核心协议、`zeta-helper` 方法清单与 `zeta-hub` 接入说明 |
+| `docs/usage-pricing.md` | 三家工具官方价格来源、单套订阅等值美元口径与倍率实测依据 |
 | `docs/claude-protocol.md` | Claude Code `stream-json` 控制协议与终端交接实测细节 |
 | `docs/i18n.md` | 多语言文字表、核心错误码与出字约定 |
 | `docs/testing.md` | 模拟器搭建、假 Claude、`tools/vd` 与设备回归细则 |

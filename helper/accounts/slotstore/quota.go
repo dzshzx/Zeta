@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 const quotaRelDir = ".cache/zeta-quota"
@@ -100,7 +102,7 @@ func (q QuotaStore) normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) 
 	return s
 }
 
-// Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式）。
+// Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式），并同步写入结构化读数日志。
 func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, error) {
 	parsed, err := accounts.ParseUsage(raw, now)
 	if err != nil {
@@ -108,51 +110,81 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	}
 	q.Store.ensureMigrated(q.Home)
 	q.Store.quotaMu.Lock()
-	defer q.Store.quotaMu.Unlock()
 	key, plan, ok := q.activeEligible()
 	parsed = q.normalizeSnapshot(parsed, plan)
 	if !ok {
+		q.Store.quotaMu.Unlock()
 		return parsed.At(now), true, nil
 	}
 	prev, err := q.getForKey(key, plan)
 	if err != nil {
+		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, err
 	}
 	merged, fresh := accounts.MergeUsage(prev, parsed, now)
 	if !fresh {
+		q.Store.quotaMu.Unlock()
 		return merged, false, nil
 	}
 	if err := q.save(key, merged); err != nil {
+		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, err
 	}
+	q.Store.quotaMu.Unlock()
+	q.recordReadings(key, merged, now)
 	return merged, true, nil
 }
 
-// Event 将一条 rate_limit_event 并入当前账号额度。
+// Event 将一条 rate_limit_event 并入当前账号额度，并同步写入结构化读数日志。
 func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
 	q.Store.ensureMigrated(q.Home)
 	q.Store.quotaMu.Lock()
-	defer q.Store.quotaMu.Unlock()
 	key, plan, ok := q.activeEligible()
 	if !ok {
+		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, nil
 	}
 	prev, err := q.getForKey(key, plan)
 	if err != nil {
+		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, err
 	}
 	snap, changed, err := accounts.ApplyEvent(prev, info, now)
 	if err != nil {
+		q.Store.quotaMu.Unlock()
 		return snap, changed, err
 	}
 	snap = q.normalizeSnapshot(snap, plan)
 	if !changed || (prev != nil && snapshotUnchanged(*prev, snap)) {
+		q.Store.quotaMu.Unlock()
 		if prev != nil {
 			return *prev, false, nil
 		}
 		return snap, false, nil
 	}
-	return snap, true, q.save(key, snap)
+	saveErr := q.save(key, snap)
+	q.Store.quotaMu.Unlock()
+	if saveErr == nil {
+		q.recordReadings(key, snap, now)
+	}
+	return snap, true, saveErr
+}
+
+func (q QuotaStore) recordReadings(accountID string, snap accounts.Snapshot, now time.Time) {
+	if q.Home == "" || snap.Unavailable || len(snap.Windows) == 0 {
+		return
+	}
+	acctName, _, isRelay := q.Store.CurrentAccount(q.Home)
+	if isRelay || acctName == "" {
+		return
+	}
+	tool := q.Store.spec.QuotaPrefix
+	dir := reading.Dir(q.Home)
+	for _, entry := range accounts.SnapshotReadingEntries(tool, acctName, accountID, snap) {
+		if _, err := reading.Append(dir, entry, now); err != nil {
+			log.Printf("写入 %s 额度读数日志失败：%v", tool, err)
+		}
+	}
 }
 
 func snapshotUnchanged(a, b accounts.Snapshot) bool {
@@ -163,6 +195,7 @@ func snapshotUnchanged(a, b accounts.Snapshot) bool {
 		a.BlockedUntil.Equal(b.BlockedUntil) &&
 		slices.EqualFunc(a.Windows, b.Windows, func(x, y accounts.Window) bool {
 			return x.Kind == y.Kind && x.Group == y.Group && x.Scope == y.Scope &&
+				x.LimitID == y.LimitID && x.WindowMinutes == y.WindowMinutes && x.Step == y.Step &&
 				x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt) && x.Severity == y.Severity &&
 				x.Active == y.Active && x.Label == y.Label && x.LabelCode == y.LabelCode
 		})

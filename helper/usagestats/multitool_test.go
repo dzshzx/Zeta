@@ -1,0 +1,458 @@
+// 阶段三多工具集成测试：Codex（含 .jsonl.zst 与归档去重）、Antigravity（含子代理与 /swarm）、
+// Claude 订阅倍率与 fast 非订阅池隔离、显式步长读数与 5h/周限隔离、多账号拆分、syncVersion = 5 跨机映射与 JSON/--text 一致性。
+package usagestats
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/reading"
+	"github.com/klauspost/compress/zstd"
+)
+
+func writeZstFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	if err := os.WriteFile(path, enc.EncodeAll([]byte(content), nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
+	ctx := newTestContext(t)
+	sidMain := "11111111-1111-4111-8111-111111111111"
+	sidWork := "22222222-2222-4222-8222-222222222222"
+	sidSpark := "33333333-3333-4333-8333-333333333333"
+	sidAuto := "44444444-4444-4444-8444-444444444444"
+
+	// 登记多账号会话归属与切换日志：sidWork 归 work，其余归默认 codex
+	tsBase := mustParseTs(t, "2026-12-05T10:00:00Z")
+	if err := acctlog.AppendSession(ctx.Args.DataDir, acctlog.SessionEntry{
+		TS: tsBase - 60, Tool: acctlog.ToolCodex, SessionID: sidWork, Account: "work", AccountID: "codex-id-work",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 普通 .jsonl：GPT-6 Astra fast 档（2.5x）+ 超过 272K 长上下文（Codex 免长上下文加价，免缓存写费）
+	mainPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+sidMain+".jsonl")
+	writeFile(t, mainPath, strings.Join([]string{
+		`{"timestamp":"2026-12-05T10:00:00Z","type":"session_meta","payload":{"id":"` + sidMain + `","session_id":"` + sidMain + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-05T10:00:01Z","type":"turn_context","payload":{"model":"gpt-6-astra","effort":"high"}}`,
+		`{"timestamp":"2026-12-05T10:00:02Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"fast"}}}`,
+		`{"timestamp":"2026-12-05T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":300000,"cached_input_tokens":200000,"output_tokens":10000,"reasoning_output_tokens":4000,"total_tokens":310000},"last_token_usage":{"input_tokens":300000,"cached_input_tokens":200000,"output_tokens":10000,"reasoning_output_tokens":4000,"total_tokens":310000}}}}`,
+	}, "\n")+"\n")
+
+	// 2. .jsonl.zst 归档文件：归属 work 账号，且验证归档后不重复入库
+	workPath := filepath.Join(ctx.Args.CodexHome, "archived_sessions", "rollout-2026-12-05T10-01-00-"+sidWork+".jsonl.zst")
+	writeZstFile(t, workPath, strings.Join([]string{
+		`{"timestamp":"2026-12-05T10:01:00Z","type":"session_meta","payload":{"id":"` + sidWork + `","session_id":"` + sidWork + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-05T10:01:01Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"medium"}}`,
+		`{"timestamp":"2026-12-05T10:01:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":10000,"total_tokens":110000}}}}`,
+	}, "\n")+"\n")
+
+	// 3. Spark 独立桶（codex_bengalfox）
+	sparkPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-02-00-"+sidSpark+".jsonl")
+	writeFile(t, sparkPath, strings.Join([]string{
+		`{"timestamp":"2026-12-05T10:02:00Z","type":"session_meta","payload":{"id":"` + sidSpark + `","session_id":"` + sidSpark + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-05T10:02:01Z","type":"turn_context","payload":{"model":"gpt-5.3-codex-spark"}}`,
+		`{"timestamp":"2026-12-05T10:02:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":10000,"total_tokens":110000}}}}`,
+	}, "\n")+"\n")
+
+	// 4. 自动审批免费（guardian_review）
+	autoPath := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-03-00-"+sidAuto+".jsonl")
+	writeFile(t, autoPath, strings.Join([]string{
+		`{"timestamp":"2026-12-05T10:03:00Z","type":"session_meta","payload":{"id":"` + sidAuto + `","session_id":"` + sidAuto + `","thread_source":"guardian_review"}}`,
+		`{"timestamp":"2026-12-05T10:03:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
+		`{"timestamp":"2026-12-05T10:03:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"output_tokens":10000,"total_tokens":110000}}}}`,
+	}, "\n")+"\n")
+
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// 验证 Codex 4 条事件分别落到正确账号、额度池、正交 token 与等值美元
+	rows := mustQuery(t, ctx, "SELECT source, account_id, model, tier, fresh_input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost FROM events WHERE tool='codex' ORDER BY ts")
+	if len(rows) != 4 {
+		t.Fatalf("codex 事件数 = %d，期望 4: %+v", len(rows), rows)
+	}
+	// 1) GPT-6 Astra fast 2.5x: fresh=100K, cached=200K, output=10K, reasoning=4K (不重复计价)
+	r0 := rows[0]
+	if r0.Str("source") != "codex:codex" || r0.Str("tier") != "fast" || r0.Str("limit_id") != "codex" ||
+		r0.Int("fresh_input_tokens") != 100000 || r0.Int("cached_input_tokens") != 200000 ||
+		r0.Int("output_tokens") != 10000 || r0.Int("reasoning_tokens") != 4000 {
+		t.Errorf("GPT-6 Astra fast 事件不符: %+v", r0)
+	}
+	// 验证 fast 2.5x 确实生效（相对 standard 价的 2.5 倍，且超 272K 免长上下文加价）
+	stdBook, _ := ctx.Book(codexPrimary, false)
+	stdEv := eventFromRow(mustQuery(t, ctx, "SELECT * FROM events WHERE tool='codex' ORDER BY ts LIMIT 1")[0])
+	stdEv.Tier = "standard"
+	stdCost, _ := stdBook.Cost(stdEv)
+	// standard: 0.1M*$10 + 0.2M*$1 + 0.01M*$50 = $1.00 + $0.20 + $0.50 = $1.70；fast 2.5x = $4.25
+	if stdCost == nil || !approx(*stdCost, 1.70) || !approx(r0.Float("cost"), 4.25) {
+		t.Errorf("GPT-6 Astra fast cost=%v, standard=%v（期望 4.25 / 1.70）", r0.Float("cost"), stdCost)
+	}
+	// 2) .jsonl.zst 归属 work 账号且带稳定 account_id
+	r1 := rows[1]
+	if r1.Str("source") != "codex:work" || r1.Str("account_id") != "codex-id-work" || r1.Str("limit_id") != "codex" || r1.Float("cost") <= 0 {
+		t.Errorf("Codex zst work 事件不符: %+v", r1)
+	}
+	// 3) Spark 独立桶 codex_bengalfox
+	r2 := rows[2]
+	if r2.Str("limit_id") != "codex_bengalfox" {
+		t.Errorf("Spark limit_id = %q，期望 codex_bengalfox", r2.Str("limit_id"))
+	}
+	// 4) 自动审批免费归零
+	r3 := rows[3]
+	if r3.Int("auto_approved") != 1 || r3.Float("cost") != 0 {
+		t.Errorf("自动审批应免费: auto_approved=%d cost=%v", r3.Int("auto_approved"), r3.Float("cost"))
+	}
+
+	// 将 sessions 下的 mainPath 移动到 archived_sessions 再扫，不应重复入库
+	moved := filepath.Join(ctx.Args.CodexHome, "archived_sessions", filepath.Base(mainPath))
+	if err := os.Rename(mainPath, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, ctx, "events", "tool='codex'"); n != 4 {
+		t.Errorf("归档移动后重复入库: %d 条，期望 4", n)
+	}
+}
+
+func TestAgyIngestSubagentsSwarmCarbonDateAndPools(t *testing.T) {
+	ctx := newTestContext(t)
+	rootID := "aaaa1111-1111-4111-8111-111111111111"
+	subID := "bbbb2222-2222-4222-8222-222222222222"
+	swarmID := "cccc3333-3333-4333-8333-333333333333"
+	claudeGPTID := "dddd4444-4444-4444-8444-444444444444"
+
+	// 根会话登记归属 work 账号，后代会话自动继承根会话归属
+	tsRoot := mustParseTs(t, "2026-11-30T10:00:00Z")
+	if err := acctlog.AppendSession(ctx.Args.DataDir, acctlog.SessionEntry{
+		TS: tsRoot - 10, Tool: acctlog.ToolAgy, SessionID: rootID, Account: "work", AccountID: "agy-id-work",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	writeAgy := func(sid string, lines ...string) {
+		p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+		writeFile(t, p, strings.Join(lines, "\n")+"\n")
+	}
+	// 2026-11-30 的 Carbon（1.5x）调用 subagent
+	writeAgy(rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T10:00:00Z","model":"gemini-4-carbon-high","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000,"thought_tokens":3000,"tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-30T10:00:05Z","content":"conversationId: `+subID+`"}`,
+	)
+	// 2026-12-01 的 Carbon（3.0x，恰好是 11-30 的 2 倍！）
+	writeAgy(subID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T10:00:00Z","model":"gemini-4-carbon-high","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000,"thought_tokens":3000}`,
+	)
+	// /swarm 成员：output_tokens 为 0 时回退取 thought_tokens
+	writeAgy(swarmID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T10:05:00Z","model":"gemini-4-hydrogen-low","input_tokens":50000,"cache_read_tokens":0,"output_tokens":0,"thought_tokens":5000}`,
+	)
+	writeFile(t, filepath.Join(ctx.Args.AgyHome, "brain", rootID, ".system_generated", "swarm", "members.json"),
+		`{"title":"Demo","members":{"coordinator":{"name":"coordinator","conversation_id":"`+rootID+`"},"worker":{"name":"worker","conversation_id":"`+swarmID+`"}}}`)
+	// Claude/GPT 独立池会话（未登记归属时回退默认 agy）
+	writeAgy(claudeGPTID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T10:00:00Z","model":"claude-sonnet-5-5","input_tokens":100000,"cache_read_tokens":0,"output_tokens":10000}`,
+	)
+
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx, "SELECT source, account_id, model, output_tokens, reasoning_tokens, limit_id, cost, agent FROM events WHERE tool='agy' ORDER BY ts")
+	if len(rows) != 4 {
+		t.Fatalf("agy 事件数 = %d，期望 4: %+v", len(rows), rows)
+	}
+	// 1) 2026-11-30 Carbon 1.5x，OutputTokens=10000（已含 thought 3000，不重复计价）
+	rBefore, rAfter := rows[0], rows[1]
+	if rBefore.Str("source") != "agy:work" || rAfter.Str("source") != "agy:work" || rBefore.Str("limit_id") != "gemini" {
+		t.Errorf("根与子代理归属不符: before=%+v after=%+v", rBefore, rAfter)
+	}
+	if rBefore.Int("output_tokens") != 10000 || rBefore.Int("reasoning_tokens") != 3000 {
+		t.Errorf("OutputTokens 不应重复叠加 ThoughtTokens: %+v", rBefore)
+	}
+	if !approx(rAfter.Float("cost"), rBefore.Float("cost")*2.0) {
+		t.Errorf("Carbon 2026-12-01 (3x) cost=%v 应为 2026-11-30 (1.5x) cost=%v 的 2 倍", rAfter.Float("cost"), rBefore.Float("cost"))
+	}
+	// 2) /swarm 成员：归属根会话 agy:work，OutputTokens==0 回退为 5000
+	rSwarm := rows[2]
+	if rSwarm.Str("source") != "agy:work" || rSwarm.Int("output_tokens") != 5000 || rSwarm.Int("reasoning_tokens") != 5000 {
+		t.Errorf("/swarm 成员不符: %+v", rSwarm)
+	}
+	// 3) claude_gpt 独立额度池
+	rCG := rows[3]
+	if rCG.Str("source") != "agy:agy" || rCG.Str("limit_id") != "claude_gpt" {
+		t.Errorf("claude_gpt 池不符: %+v", rCG)
+	}
+}
+
+func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
+	ctx := newTestContext(t)
+	var resets int64 = 1_790_000_000
+	begin := resets - cycWeek
+	ts := isoOf(float64(begin + 3600))
+
+	// 写入 Opus 5.5 (1x)、Sonnet 5.5 (1.35x)、Fable 5.2 (1.75x) 与 Opus 5.5 fast (extra_usage 非订阅池)
+	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
+	mkMsg := func(id, model, speed string, in, cached, out int64) obj {
+		return obj{
+			"type": "assistant", "timestamp": ts,
+			"message": obj{
+				"id": id, "model": model,
+				"usage": obj{"input_tokens": in, "cache_read_input_tokens": cached, "output_tokens": out, "speed": speed},
+			},
+		}
+	}
+	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
+		mkMsg("m_opus55", "claude-opus-5-5", "standard", 1_000_000, 1_000_000, 0), // $4 + $0.20 = $4.20 × 1.0 = $4.20
+		mkMsg("m_sonnet55", "claude-sonnet-5-5", "standard", 1_000_000, 0, 0),     // $2 × 1.35 = $2.70
+		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),       // $8 × 1.75 = $14.00
+		mkMsg("m_fast", "claude-opus-5-5", "fast", 1_000_000, 0, 0),               // extra_usage: $8.00，不进 seven_day 周期
+	)
+	mustSync(t, ctx, "claude")
+
+	costs := map[string]float64{}
+	limits := map[string]string{}
+	for _, r := range mustQuery(t, ctx, "SELECT ukey, limit_id, cost FROM events") {
+		costs[r.Str("ukey")] = r.Float("cost")
+		limits[r.Str("ukey")] = r.Str("limit_id")
+	}
+	if !approx(costs["m_opus55"], 4.20) || !approx(costs["m_sonnet55"], 2.70) ||
+		!approx(costs["m_fable52"], 14.00) || !approx(costs["m_fast"], 8.00) {
+		t.Fatalf("Claude 订阅等值美元不符: %+v", costs)
+	}
+	if limits["m_fast"] != "extra_usage" || limits["m_opus55"] != "seven_day" {
+		t.Fatalf("额度池标记不符: %+v", limits)
+	}
+
+	// 加入一条 0.1% 精度但恰为整数的读数，确认周期报告只含 seven_day（$20.90，不含 fast $8.00）且 RatioRange 按 +0.1 计算
+	if _, err := ctx.AddReadingFull("claude", "claude", "claude", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	cycles, err := listCycles(ctx.DB, sources["claude"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cycles) != 1 || cycles[0].LimitID != "seven_day" {
+		t.Fatalf("cycles 应只有 seven_day（不含 extra_usage）: %+v", cycles)
+	}
+	rep := cycReport(t, ctx, sources["claude"], cycles[0], false, false)
+	if !approx(rep.Cost, 20.90) {
+		t.Errorf("seven_day 周期金额 = %v，期望 20.90（排除 fast $8.00）", rep.Cost)
+	}
+	if rep.QuotaEstimate == nil || len(rep.QuotaEstimate.RatioRange) != 2 || !approx(rep.QuotaEstimate.RatioRange[0], 103.98) {
+		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 20.90/20.1*100≈103.98）", rep.QuotaEstimate)
+	}
+	// 日报与 segments 仍保留 fast 请求（$20.90 + $8.00 = $28.90）
+	book, _ := ctx.Book(sources["claude"], false)
+	segs, err := segmentsReport(ctx.DB, book, sources["claude"], []float64{float64(begin), float64(resets)})
+	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 28.90) {
+		t.Errorf("segments 应包含 fast 请求总额 28.90，实际 %+v (%v)", segs, err)
+	}
+}
+
+func TestWeeklyReadingsFilter5hWindowAndContinuousStep(t *testing.T) {
+	ctx := newTestContext(t)
+	nowT := time.Unix(1790000100, 0)
+	// 同时写入 5h（300m）与周限（10080m）到 agy:agy 的读数文件（连续精度 step=0，恰为整数 20%）
+	for _, entry := range []reading.Entry{
+		{Tool: acctlog.ToolAgy, Account: "agy", LimitID: "gemini", WindowMinutes: 300, Used: 50, ResetsAt: 1790018000, Step: 0},
+		{Tool: acctlog.ToolAgy, Account: "agy", LimitID: "gemini", WindowMinutes: 10080, Used: 20, ResetsAt: 1790442000, Step: 0},
+	} {
+		if _, err := reading.Append(ctx.Args.DataDir, entry, nowT); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := toolSource(acctlog.ToolAgy, "agy")
+	if err := src.CollectReadings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx, "SELECT limit_id, window_minutes, used_percent, step FROM readings WHERE source='agy:agy'")
+	if len(rows) != 1 || rows[0].Int("window_minutes") != 10080 || rows[0].Float("step") != 0 {
+		t.Fatalf("应仅入库周限读数且保留 step=0，实际 %+v", rows)
+	}
+	mustAddEvent(t, ctx, src, testEvent("agy_e1", 1790000050, "f", "gemini-4-neon-high", "gemini", 1_000_000))
+	cycles, err := listCycles(ctx.DB, src)
+	if err != nil || len(cycles) != 1 {
+		t.Fatalf("cycles = %+v (%v)", cycles, err)
+	}
+	rep := cycReport(t, ctx, src, cycles[0], false, false)
+	if rep.QuotaEstimate == nil || rep.QuotaEstimate.RatioRange != nil {
+		t.Errorf("连续精度 step=0 落在整数点不应出 RatioRange: %+v", rep.QuotaEstimate)
+	}
+}
+
+func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
+	a := newTestContext(t)
+	b := newTestContext(t)
+
+	// 1. 拒绝旧版 syncVersion = 4
+	var v4 bytes.Buffer
+	fw := newFrameWriter(&v4)
+	_ = writeJSONLine(fw, map[string]any{"t": "hello", "format": syncFormat, "version": 4, "instance": "old", "vector": map[string]int64{}})
+	_ = fw.end()
+	if _, _, err := readMessage(b, newFrameReader(&v4)); err == nil || !strings.Contains(err.Error(), "同步格式版本 4") {
+		t.Fatalf("应拒绝 syncVersion=4，实际 err=%v", err)
+	}
+
+	// 2. 跨机不同名同号对齐：机器 A 叫 codex:work（id=k-shared），机器 B 叫 codex:codex-b（id=k-shared）
+	if err := acctlog.AppendSwitch(a.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: "k-shared", Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := acctlog.AppendSwitch(b.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "codex-b", AccountID: "k-shared", Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	ev := testEvent("codex:m1", 1790000010, "r.jsonl", "gpt-5.4", "codex", 50000)
+	ev.AccountID = "k-shared"
+	mustAddEvent(t, a, toolSource(acctlog.ToolCodex, "work"), ev)
+	if _, err := a.AddReadingFull("codex:work", acctlog.ToolCodex, "work", "k-shared", "codex", weekMinutes, 1790000100, 15, 1, 1790442000, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ := syncMessage(t, a, map[string]int64{})
+	stats := syncImport(t, b, data.Bytes())
+	if stats.EventsAdded != 1 || stats.ReadingsAdded != 1 {
+		t.Fatalf("跨机导入失败: %+v", stats)
+	}
+	evRows := mustQuery(t, b, "SELECT source, account, account_id, limit_id FROM events WHERE ukey='codex:m1'")
+	if len(evRows) != 1 || evRows[0].Str("source") != "codex:codex-b" || evRows[0].Str("account") != "codex-b" || evRows[0].Str("account_id") != "k-shared" {
+		t.Errorf("跨机事件未按 AccountID 对齐到本机槽位 codex:codex-b: %+v", evRows)
+	}
+	rdRows := mustQuery(t, b, "SELECT source, account, limit_id, step FROM readings WHERE tool='codex'")
+	if len(rdRows) != 1 || rdRows[0].Str("source") != "codex:codex-b" || rdRows[0].Float("step") != 1 {
+		t.Errorf("跨机读数未对齐或丢失 step: %+v", rdRows)
+	}
+
+	// 3. 拒绝同名异号：机器 C 的 codex:work 绑了不同 account_id（k-other），导入机器 B 已有同槽名但不同账号时报错
+	c := newTestContext(t)
+	if err := acctlog.AppendSwitch(c.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: "k-other", Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readMessage(c, newFrameReader(bytes.NewReader(data.Bytes()))); err == nil {
+		t.Fatalf("同名异号应拒绝导入，实际成功")
+	}
+	if n := count(t, c, "events", "tool='codex'"); n != 0 {
+		t.Errorf("拒绝导入后不应写入任何事件，实际 %d", n)
+	}
+}
+
+func TestRecordIrrelevantStatusJSONReturnsErrNotReading(t *testing.T) {
+	ctx := newTestContext(t)
+	args := &Args{DataDir: ctx.Args.DataDir, Account: "claude"}
+	if err := runRecord(args, strings.NewReader(`{"status":"ok"}`), time.Unix(1790000000, 0)); !errors.Is(err, reading.ErrNotReading) {
+		t.Fatalf("非额度 status JSON 应返回 reading.ErrNotReading，实际 %v", err)
+	}
+}
+
+func TestCodexCreatorAccountIDUsesSlotstoreShortHashAndSyncs(t *testing.T) {
+	a := newTestContext(t)
+	b := newTestContext(t)
+
+	const rawCreatorID = "acct_raw_codex_creator_9f8e7d6c"
+	wantKey := slotstore.AccountKey(rawCreatorID, "")
+	sid := "55555555-5555-4555-8555-555555555555"
+	rolloutPath := filepath.Join(a.Args.CodexHome, "sessions", "2026", "12", "05", "rollout-2026-12-05T11-00-00-"+sid+".jsonl")
+	writeFile(t, rolloutPath, strings.Join([]string{
+		`{"timestamp":"2026-12-05T11:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `","creator_account_id":"` + rawCreatorID + `","thread_source":"user"}}`,
+		`{"timestamp":"2026-12-05T11:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
+		`{"timestamp":"2026-12-05T11:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"cached_input_tokens":0,"output_tokens":5000,"total_tokens":55000}}}}`,
+	}, "\n")+"\n")
+
+	if _, err := codexPrimary.Sync(a); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, a, "SELECT source, account_id FROM events WHERE tool='codex'")
+	if len(rows) != 1 || rows[0].Str("source") != "codex:codex" || rows[0].Str("account_id") != wantKey {
+		t.Fatalf("CreatorAccountID 未按 slotstore.AccountKey 归一: %+v (want %q)", rows, wantKey)
+	}
+
+	// 机器 B 经 slotstore/acctlog 写入的是同一短哈希（且挂在槽位 work 下），跨机同步应无冲突对齐到 codex:work
+	if err := acctlog.AppendSwitch(b.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolCodex, Account: "work", AccountID: wantKey, Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := syncMessage(t, a, map[string]int64{})
+	stats := syncImport(t, b, data.Bytes())
+	if stats.EventsAdded != 1 {
+		t.Fatalf("跨机导入失败: %+v", stats)
+	}
+	bRows := mustQuery(t, b, "SELECT source, account, account_id FROM events WHERE tool='codex'")
+	if len(bRows) != 1 || bRows[0].Str("source") != "codex:work" || bRows[0].Str("account_id") != wantKey {
+		t.Fatalf("跨机导入后未对齐到 codex:work: %+v", bRows)
+	}
+}
+
+func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
+	ctx := newTestContext(t)
+	var resets int64 = 1_790_000_000
+	begin := resets - cycWeek
+
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolClaude, "claude"), testEvent("c1", float64(begin+1000), "c.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolCodex, "codex"), testEvent("x1", float64(begin+1000), "x.jsonl", "gpt-5.4", "codex", 1_000_000))
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolAgy, "agy"), testEvent("a1", float64(begin+1000), "a.jsonl", "gemini-4-neon-high", "gemini", 1_000_000))
+	if _, err := ctx.AddReadingFull("claude", "claude", "claude", "", "seven_day", weekMinutes, float64(begin+2000), 10, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("codex:codex", "codex", "codex", "", "codex", weekMinutes, float64(begin+2000), 20, 1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("agy:agy", "agy", "agy", "", "gemini", weekMinutes, float64(begin+2000), 25, 0, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctx.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	baseArgs := append([]string{"history", "--offline", "--no-sync"}, cliPathArgs(ctx)...)
+	var jsonOut, textOut, errBuf bytes.Buffer
+	if code := run(baseArgs, &jsonOut, &errBuf); code != 0 {
+		t.Fatalf("JSON history 退出 %d: %s", code, errBuf.String())
+	}
+	errBuf.Reset()
+	if code := run(append(baseArgs, "--text"), &textOut, &errBuf); code != 0 {
+		t.Fatalf("text history 退出 %d: %s", code, errBuf.String())
+	}
+	var parsed Result
+	if err := json.Unmarshal(jsonOut.Bytes(), &parsed); err != nil {
+		t.Fatalf("JSON 解析失败: %v", err)
+	}
+	text := textOut.String()
+	for _, want := range []string{"━━ claude (USD)", "━━ codex:codex (USD)", "━━ agy:agy (USD)", "seven_day", "codex", "gemini"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("--text 缺少 %q:\n%s", want, text)
+		}
+	}
+	if len(parsed.Sources) != 3 {
+		t.Errorf("JSON sources = %d，期望 3", len(parsed.Sources))
+	}
+	for _, key := range []string{"claude", "codex:codex", "agy:agy"} {
+		if b := parsed.Sources[key]; b == nil || len(b.Cycles) != 1 || b.Cycles[0].Cost <= 0 {
+			t.Errorf("JSON source %s 周期异常: %+v", key, b)
+		}
+	}
+}

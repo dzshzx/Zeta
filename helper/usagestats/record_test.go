@@ -58,13 +58,15 @@ func TestRecordWritesToTheCurrentAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := readLines(t, ctx.Args.rateLimitLog("claude-b"))
-	want := []string{
-		`{"ts":1795300000,"window":"seven_day","used_percentage":90,"resets_at":1795313110}`,
-		`{"ts":1795300000,"window":"seven_day","used_percentage":91,"resets_at":1795313110}`,
+	lines, bad, err := reading.ReadLog(ctx.Args.rateLimitLog("claude-b"))
+	if err != nil || bad != 0 || len(lines) != 2 {
+		t.Fatalf("ReadLog = %+v (bad=%d, err=%v)，期望 2 行", lines, bad, err)
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("claude-b 的读数 = %q，期望 %q（第二份没变，不记）", got, want)
+	if lines[0].TS != 1795300000 || lines[0].EffectiveLimitID() != "seven_day" || lines[0].Used != 90 || lines[0].ResetsAt != 1795313110 || lines[0].EffectiveStep() != 1 {
+		t.Errorf("第 1 行读数 = %+v", lines[0])
+	}
+	if lines[1].Used != 91 || lines[1].ResetsAt != 1795313110 || lines[1].EffectiveStep() != 1 {
+		t.Errorf("第 2 行读数 = %+v", lines[1])
 	}
 	if lines := readLines(t, ctx.Args.rateLimitLog("claude")); lines != nil {
 		t.Errorf("主号不该有读数：%q", lines)

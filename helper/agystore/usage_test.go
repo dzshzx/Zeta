@@ -2,7 +2,10 @@ package agystore
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +129,244 @@ func TestUsageReaderResolvesWorkerModelAndSkipsZeroTokens(t *testing.T) {
 	}
 	if len(live.ChildModels) != 0 {
 		t.Fatalf("零 token 子代理不应写入 ChildModels: %+v", live.ChildModels)
+	}
+}
+
+func TestWalkUsageStepsTreeWorkerModelAndThoughtTokens(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "11111111-1111-1111-1111-111111111111"
+	subID := "22222222-2222-2222-2222-222222222222"
+	nestedID := "33333333-3333-3333-3333-333333333333"
+	alphaID := "44444444-4444-4444-4444-444444444444"
+	betaID := "55555555-5555-5555-5555-555555555555"
+	zetaChildID := "66666666-6666-6666-6666-666666666666"
+	bareWorkerID := "77777777-7777-7777-7777-777777777777"
+
+	// 顶层会话通过 ZetaMeta 设定模型 gemini-pro-orchestrator-neon，并含 worker 步骤、普通步骤与 invoke_subagent
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-02T01:00:00Z","content":"<USER_REQUEST>\n跑任务\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:01Z","model":"gemini-flash-worker-agy","input_tokens":100,"cache_read_tokens":200,"output_tokens":30,"thought_tokens":10}`,
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:02Z","model":"gemini-4-carbon-high","input_tokens":1000,"cache_read_tokens":3000,"output_tokens":413,"thought_tokens":95,"tool_calls":[{"id":"call-sub","name":"invoke_subagent","args":{"TypeName":"\"research\""}}]}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-02T01:00:07Z","content":"conversationId: `+subID+`"}`,
+	)
+	WriteZetaMeta(agyDir, rootID, ZetaMeta{Model: "gemini-pro-orchestrator-neon", Effort: "high"})
+
+	// 一级子代理又派二级子代理，且 output_tokens == 0 时回退取 thought_tokens
+	writeTestTranscript(t, agyDir, subID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:03Z","model":"gemini-4-hydrogen-high","input_tokens":600,"cache_read_tokens":1500,"output_tokens":0,"thought_tokens":80,"tool_calls":[{"id":"call-nested","name":"invoke_subagent","args":{"Role":"\"reviewer\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-02T01:00:05Z","content":"conversationId: `+nestedID+`"}`,
+	)
+	writeTestTranscript(t, agyDir, nestedID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:04Z","model":"claude-opus-5-5-high","input_tokens":-5,"cache_read_tokens":1000,"cache_write_5m_tokens":120,"cache_write_1h_tokens":30,"output_tokens":50}`,
+		// 零 token 步骤必须跳过
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:04.5Z","model":"claude-opus-5-5-high","input_tokens":0,"cache_read_tokens":0,"output_tokens":0}`,
+	)
+
+	// /swarm 成员（含 killed）
+	writeTestTranscript(t, agyDir, alphaID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:06Z","model":"gemini-4-neon-medium","input_tokens":700,"cache_read_tokens":2000,"output_tokens":70}`,
+	)
+	writeTestTranscript(t, agyDir, betaID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:06.5Z","model":"gemini-4-hydrogen-low","input_tokens":800,"cache_read_tokens":2500,"output_tokens":80}`,
+	)
+	membersJSON := `{"title":"Demo","members":{` +
+		`"coordinator":{"name":"coordinator","role":"coordinator","conversation_id":"` + rootID + `"},` +
+		`"alpha":{"name":"alpha","role":"worker","conversation_id":"` + alphaID + `"},` +
+		`"beta":{"name":"beta","conversation_id":"` + betaID + `","killed":true}` +
+		`}}`
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, rootID), "members.json"), membersJSON)
+
+	// 仅靠 .zeta_meta.json Parent 挂接的后代会话
+	writeTestTranscript(t, agyDir, zetaChildID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:08Z","model":"gemini-4-neon-high","input_tokens":200,"output_tokens":20}`,
+	)
+	WriteZetaMeta(agyDir, zetaChildID, ZetaMeta{Parent: rootID})
+
+	// 无 ZetaMeta 与前序非 worker 模型的独立顶层会话，worker 模型应原样保留
+	writeTestTranscript(t, agyDir, bareWorkerID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:09Z","model":"gemini-flash-worker-agy","input_tokens":300,"output_tokens":30}`,
+	)
+
+	if files := AllTranscriptFiles(agyDir); len(files) != 7 {
+		t.Fatalf("AllTranscriptFiles = %d, want 7", len(files))
+	}
+
+	treeSteps, err := ReadSessionTreeUsage(agyDir, rootID)
+	if err != nil {
+		t.Fatalf("ReadSessionTreeUsage: %v", err)
+	}
+	if len(treeSteps) != 7 {
+		t.Fatalf("ReadSessionTreeUsage len = %d, want 7: %+v", len(treeSteps), treeSteps)
+	}
+
+	byKey := map[string]StepUsage{}
+	var allSteps []StepUsage
+	if err := WalkUsageSteps(agyDir, func(su StepUsage) error {
+		allSteps = append(allSteps, su)
+		byKey[su.Ukey] = su
+		return nil
+	}); err != nil {
+		t.Fatalf("WalkUsageSteps: %v", err)
+	}
+	if len(allSteps) != 8 || len(byKey) != 8 {
+		t.Fatalf("WalkUsageSteps got %d steps (%d unique keys), want 8", len(allSteps), len(byKey))
+	}
+
+	// 验证 worker 模型从 ZetaMeta 继承且不重复叠加 ThoughtTokens
+	s1 := byKey["agy:"+rootID+":1"]
+	if s1.Model != "gemini-pro-orchestrator-neon" || s1.RawModel != "gemini-flash-worker-agy" || !s1.IsWorkerModel ||
+		s1.Agent != "main" || s1.RootSessionID != rootID || s1.ParentSessionID != "" ||
+		s1.OutputTokens != 30 || s1.ReasoningTokens != 10 {
+		t.Fatalf("root step 1 = %+v", s1)
+	}
+	// OutputTokens 已包含 ThoughtTokens（413 != 413+95）
+	s2 := byKey["agy:"+rootID+":2"]
+	if s2.Model != "gemini-4-carbon-high" || s2.OutputTokens != 413 || s2.ReasoningTokens != 95 || s2.Effort != "high" {
+		t.Fatalf("root step 2 = %+v", s2)
+	}
+	// OutputTokens == 0 回退取 ThoughtTokens
+	sSub := byKey["agy:"+subID+":0"]
+	if sSub.RootSessionID != rootID || sSub.ParentSessionID != rootID || sSub.Agent != "research" ||
+		sSub.OutputTokens != 80 || sSub.ReasoningTokens != 80 {
+		t.Fatalf("sub step = %+v", sSub)
+	}
+	// 嵌套子代理归属到 rootID，负输入归零，保留 5m/1h cache write
+	sNested := byKey["agy:"+nestedID+":0"]
+	if sNested.RootSessionID != rootID || sNested.ParentSessionID != subID || sNested.Agent != "reviewer" ||
+		sNested.FreshInputTokens != 0 || sNested.CachedInputTokens != 1000 ||
+		sNested.CacheWrite5mTokens != 120 || sNested.CacheWrite1hTokens != 30 || sNested.CacheWriteTokens != 150 {
+		t.Fatalf("nested step = %+v", sNested)
+	}
+	// swarm 成员与 ZetaMeta 子会话归属到 rootID
+	if got := byKey["agy:"+alphaID+":0"]; got.RootSessionID != rootID || got.Agent != "worker" {
+		t.Fatalf("swarm alpha = %+v", got)
+	}
+	if got := byKey["agy:"+betaID+":0"]; got.RootSessionID != rootID || got.Agent != "beta" {
+		t.Fatalf("swarm beta = %+v", got)
+	}
+	if got := byKey["agy:"+zetaChildID+":0"]; got.RootSessionID != rootID || got.ParentSessionID != rootID {
+		t.Fatalf("zeta child = %+v", got)
+	}
+	// 无 ZetaMeta 的裸 worker 会话保留原模型名
+	if got := byKey["agy:"+bareWorkerID+":0"]; got.RootSessionID != bareWorkerID || got.Model != "gemini-flash-worker-agy" || !got.IsWorkerModel {
+		t.Fatalf("bare worker = %+v", got)
+	}
+}
+
+func TestScanTranscriptUsageIncrementalAndSessionGraph(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "aaaaaaaa-1111-2222-3333-444444444444"
+	childID := "bbbbbbbb-1111-2222-3333-444444444444"
+
+	rootPath := TranscriptPath(agyDir, rootID)
+	if err := os.MkdirAll(filepath.Dir(rootPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 第一批：PLANNER_RESPONSE 发出 invoke_subagent，尾行未带换行符暂不消费
+	chunk1 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-03T01:00:00Z","model":"gemini-4-neon-high","input_tokens":500,"output_tokens":50,"tool_calls":[{"id":"call-1","name":"invoke_subagent","args":{"Role":"\"builder\""}}]}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-1"`
+	if err := os.WriteFile(rootPath, []byte(chunk1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res1, err := ScanTranscriptUsage(agyDir, rootPath, TranscriptUsageState{})
+	if err != nil {
+		t.Fatalf("ScanTranscriptUsage 1: %v", err)
+	}
+	if !res1.FilesRead || len(res1.Steps) != 1 || len(res1.State.InvokedChildren) != 0 ||
+		res1.Steps[0].RootSessionID != "" || res1.Steps[0].Agent != "" {
+		t.Fatalf("res1 = %+v", res1)
+	}
+	if StableFileKey(rootPath) != rootID+"/transcript.jsonl" {
+		t.Fatalf("StableFileKey = %q", StableFileKey(rootPath))
+	}
+
+	// 补全第二批：GENERIC 结果补全并新增一步 worker 模型步骤（须延续上一批的 RealModel）
+	f, err := os.OpenFile(rootPath, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk2 := `,"created_at":"2026-12-03T01:00:01Z","content":"Created the following subagent: ` + childID + `"}` + "\n" +
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-03T01:00:02Z","model":"gemini-flash-worker-agy","input_tokens":100,"output_tokens":10}` + "\n"
+	_, werr := f.WriteString(chunk2)
+	_ = f.Close()
+	if werr != nil {
+		t.Fatal(werr)
+	}
+
+	res2, err := ScanTranscriptUsage(agyDir, rootPath, res1.State)
+	if err != nil {
+		t.Fatalf("ScanTranscriptUsage 2: %v", err)
+	}
+	if !res2.FilesRead || len(res2.Steps) != 1 || len(res2.State.InvokedChildren) != 1 {
+		t.Fatalf("res2 = %+v", res2)
+	}
+	if res2.Steps[0].Model != "gemini-4-neon-high" || !res2.Steps[0].IsWorkerModel {
+		t.Fatalf("incremental worker model = %+v", res2.Steps[0])
+	}
+
+	// 未变化再次扫描直接跳过
+	resIdle, err := ScanTranscriptUsage(agyDir, rootPath, res2.State)
+	if err != nil || resIdle.FilesRead || len(resIdle.Steps) != 0 {
+		t.Fatalf("unchanged resIdle = (%+v, %v)", resIdle, err)
+	}
+
+	// 仅传入缓存的 invokedByParent 给 BuildSessionGraph（不重读 transcript）也能解析拓扑
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-03T01:00:01Z","model":"gemini-4-hydrogen-high","input_tokens":50,"output_tokens":5}`,
+	)
+	g := BuildSessionGraph(agyDir, map[string][]ChildSessionRef{rootID: res2.State.InvokedChildren})
+	if g.RootOf(childID) != rootID || g.ParentOf(childID) != rootID || g.AgentOf(childID) != "builder" {
+		t.Fatalf("graph mismatch: root=%s parent=%s agent=%s", g.RootOf(childID), g.ParentOf(childID), g.AgentOf(childID))
+	}
+	if !slices.Equal(g.DescendantsOf(rootID), []string{childID}) {
+		t.Fatalf("DescendantsOf = %v", g.DescendantsOf(rootID))
+	}
+}
+
+func TestBuildSessionGraphSQLiteDBChildrenAndCycleGuard(t *testing.T) {
+	if sqlite3Path() == "" {
+		t.Skip("sqlite3 not installed")
+	}
+	agyDir := t.TempDir()
+	rootID := "11111111-aaaa-bbbb-cccc-000000000001"
+	dbChildID := "22222222-aaaa-bbbb-cccc-000000000002"
+	cycA := "33333333-aaaa-bbbb-cccc-000000000003"
+	cycB := "44444444-aaaa-bbbb-cccc-000000000004"
+
+	writeTestTranscript(t, agyDir, rootID, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:00Z","model":"gemini-4-neon","input_tokens":10,"output_tokens":1}`)
+	writeTestTranscript(t, agyDir, dbChildID, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:01Z","model":"gemini-4-neon","input_tokens":20,"output_tokens":2}`)
+	writeTestTranscript(t, agyDir, cycA, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:02Z","model":"gemini-4-neon","input_tokens":30,"output_tokens":3}`)
+	writeTestTranscript(t, agyDir, cycB, `{"step_index":0,"type":"PLANNER_RESPONSE","created_at":"2026-12-03T00:00:03Z","model":"gemini-4-neon","input_tokens":40,"output_tokens":4}`)
+
+	// 写入互为父子的 ZetaMeta 环，验证不死循环
+	WriteZetaMeta(agyDir, cycA, ZetaMeta{Parent: cycB})
+	WriteZetaMeta(agyDir, cycB, ZetaMeta{Parent: cycA})
+
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+	sql := `
+CREATE TABLE conversation_summaries (
+  conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL DEFAULT "",
+  workspace_uris text NOT NULL DEFAULT "", status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "", not_fully_idle numeric NOT NULL DEFAULT 0,
+  killed numeric NOT NULL DEFAULT 0, last_user_input_time datetime NOT NULL DEFAULT ""
+);
+INSERT INTO conversation_summaries (conversation_id, step_count, parent_conversation_id) VALUES
+  ('` + rootID + `', 1, ''),
+  ('` + dbChildID + `', 1, '` + rootID + `');`
+	if out, err := exec.Command(sqlite3Path(), dbPath, sql).CombinedOutput(); err != nil {
+		t.Fatalf("init sqlite: %v %s", err, out)
+	}
+
+	g := BuildSessionGraph(agyDir, nil)
+	if g.RootOf(dbChildID) != rootID || g.ParentOf(dbChildID) != rootID {
+		t.Fatalf("dbChild graph = root:%s parent:%s", g.RootOf(dbChildID), g.ParentOf(dbChildID))
+	}
+	if !strings.Contains(strings.Join(g.DescendantsOf(rootID), ","), dbChildID) {
+		t.Fatalf("root descendants = %v", g.DescendantsOf(rootID))
+	}
+	// cycA -> cycB 形成后，cycB -> cycA 的反向环边被拦截，确保存在明确根
+	if g.RootOf(cycA) != g.RootOf(cycB) {
+		t.Fatalf("cycle guard failed: cycA root=%s cycB root=%s", g.RootOf(cycA), g.RootOf(cycB))
 	}
 }

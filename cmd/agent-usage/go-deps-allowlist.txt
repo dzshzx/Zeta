@@ -1,12 +1,15 @@
 # agent-usage（linux/amd64、CGO_ENABLED=0）链接的第三方 Go 模块，一行一个、按字典序。
 # 检查 gate_go_deps 按本清单核对，多一个少一个都失败。新增模块先在这里用注释写明用途与来源。
-# klauspost/compress：sync、export 的 zstd 压缩。
+# egoist/mygo 与 golang.org/x/text：helper/locales（由 helper/usage、helper/accounts、helper/codexstore、helper/agystore 传递引入）。
+# klauspost/compress：sync、export 与 Codex .jsonl.zst 的 zstd 压缩。
 # modernc.org/sqlite 与其余各行：纯 Go 的 SQLite（不需要 cgo），其余是它的依赖。
 github.com/dustin/go-humanize
+github.com/egoist/mygo
 github.com/google/uuid
 github.com/klauspost/compress
 github.com/remyoudompheng/bigfft
 golang.org/x/sys
+golang.org/x/text
 modernc.org/libc
 modernc.org/mathutil
 modernc.org/memory

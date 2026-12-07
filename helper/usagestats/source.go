@@ -1,25 +1,35 @@
-// 来源接口、公共属性与来源注册表；请求与价格行的数据结构。
+// 来源接口、多工具来源标识与注册表；请求与价格行的数据结构。
 package usagestats
 
 import (
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
-// Event 是一次模型请求（events 表的一行）。指针字段为 NULL 时是 nil。
+// Event 是一次模型请求（events 表的一行），按 5 类正交 token 与辅助 reasoning_tokens 存储。
+// 指针字段为 NULL 时是 nil。
 type Event struct {
 	Source             string
+	Tool               string
+	Account            string
+	AccountID          string
 	Ukey               string
 	Ts                 float64
 	File               string
 	Model              *string
 	Tier               string
-	InputTokens        int64
+	FreshInputTokens   int64
 	CachedInputTokens  int64
 	CacheWrite5mTokens int64
 	CacheWrite1hTokens int64
 	OutputTokens       int64
-	ReasoningTokens    int64
+	ReasoningTokens    int64 // 仅辅助展示，不与 OutputTokens 重复计价
+	AutoApproved       bool
 	LimitID            *string
 	CycleResets        *int64
 	Cost               *float64
@@ -28,6 +38,11 @@ type Event struct {
 	Effort             *string
 	Origin             *string // 从别的机器同步来的请求是那台机器的库编号；本机日志入库的为 nil
 	Seq                int64   // 出处内的序号：同步来的请求带着出处给的值，本机入库时写入前现发
+}
+
+// TotalInputTokens 返回本次请求的总输入 token（5 类正交输入之和），用于长上下文阈值与上下文分桶。
+func (e *Event) TotalInputTokens() int64 {
+	return e.FreshInputTokens + e.CachedInputTokens + e.CacheWrite5mTokens + e.CacheWrite1hTokens
 }
 
 // PriceRow 是价格页解析出的一行（单位为每 1M tokens）。
@@ -82,12 +97,30 @@ func nullableStr(p *string) any {
 	return *p
 }
 
-// Source 是一个用量来源（Claude Code 的一个账号）。
+func nullableNonEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func boolToInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Source 是一个用量来源（某家工具的一个账号）。
 type Source interface {
 	Name() string
+	Tool() string
+	AccountName() string
 	Currency() string
 	Symbol() string
 	PricingURL() string
+	// BuiltInPricing 为真表示使用内建单价与订阅倍率，不抓取外部价格页。
+	BuiltInPricing() bool
 	// 超过长上下文阈值的请求是否按长上下文价计
 	LongContextPremium() bool
 	// 与另一来源共用价格表时为那个来源名：价格只按它抓取、落库、对齐与计价
@@ -109,25 +142,98 @@ type SyncStats struct {
 // baseSource 提供各来源共用的默认属性。
 type baseSource struct {
 	name               string
+	tool               string
+	account            string
 	currency           string
 	symbol             string
 	pricingURL         string
+	builtInPricing     bool
 	longContextPremium bool
 	priceFrom          string
 }
 
 func (b *baseSource) Name() string                 { return b.name }
+func (b *baseSource) Tool() string                 { return b.tool }
+func (b *baseSource) AccountName() string          { return b.account }
 func (b *baseSource) Currency() string             { return b.currency }
 func (b *baseSource) Symbol() string               { return b.symbol }
 func (b *baseSource) PricingURL() string           { return b.pricingURL }
+func (b *baseSource) BuiltInPricing() bool         { return b.builtInPricing }
 func (b *baseSource) LongContextPremium() bool     { return b.longContextPremium }
 func (b *baseSource) PriceFrom() string            { return b.priceFrom }
 func (b *baseSource) ModelKey(model string) string { return model }
 
+// slotNamePattern 与 slotstore.ValidAccountName 一致，用于校验 Codex / Antigravity 槽位名。
+var slotNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+
+// validToolAccount 校验 tool 下的账号名格式：Claude 沿用 account.Valid，Codex / Agy 用槽位名规则。
+func validToolAccount(tool, name string) bool {
+	switch tool {
+	case "", acctlog.ToolClaude:
+		return account.Valid(name)
+	case acctlog.ToolCodex, acctlog.ToolAgy:
+		return slotNamePattern.MatchString(name)
+	default:
+		return false
+	}
+}
+
+// sourceKey 返回 (tool, acct) 对应的规范来源名：
+// Claude 账号直接使用 acct（如 claude、claude-b，不含冒号），Codex / Agy 带 "<tool>:" 前缀（如 codex:codex、agy:work），
+// 从而彻底避免与允许命名为 codex / agy 的 Claude 账号产生命名冲突。
+func sourceKey(tool, acct string) string {
+	switch tool {
+	case "", acctlog.ToolClaude:
+		return acct
+	default:
+		return tool + ":" + acct
+	}
+}
+
+// parseSourceKey 解析来源名为 (tool, account, ok)。
+// 支持裸 Claude 账号名（如 claude-b）及带前缀写法（claude:claude-b、codex:codex、agy:work）。
+func parseSourceKey(src string) (tool, acct string, ok bool) {
+	if head, rest, hasColon := strings.Cut(src, ":"); hasColon {
+		switch head {
+		case acctlog.ToolClaude, acctlog.ToolCodex, acctlog.ToolAgy:
+			return head, rest, validToolAccount(head, rest)
+		default:
+			return "", "", false
+		}
+	}
+	return acctlog.ToolClaude, src, validToolAccount(acctlog.ToolClaude, src)
+}
+
+// isValidSourceName 报告 src 是否为合法的报表来源名（含三家工具）。
+func isValidSourceName(src string) bool {
+	_, _, ok := parseSourceKey(src)
+	return ok
+}
+
+// targetSourceFor 返回工具对应的非账号/中转目标来源名（以 @ 开头，不进报表与同步）。
+func targetSourceFor(tool string) string {
+	if tool == "" || tool == acctlog.ToolClaude {
+		return targetSource
+	}
+	return targetSource + ":" + tool
+}
+
+// isTargetSource 报告来源名是否为任意工具的非账号/中转目标。
+func isTargetSource(src string) bool {
+	return src == targetSource || strings.HasPrefix(src, targetSource+":")
+}
+
+// isSubscriptionPool 报告 limit_id 是否属于订阅额度池（非订阅池如 extra_usage 不进入周期报告与额度估算）。
+func isSubscriptionPool(limitID string) bool {
+	return limitID != "" && limitID != "extra_usage"
+}
+
 // priceOwner 返回负责价格表的来源；价格相关的读写一律经它。
 func priceOwner(src Source) Source {
 	if from := src.PriceFrom(); from != "" {
-		return sources[from]
+		if owner, ok := sources[from]; ok {
+			return owner
+		}
 	}
 	return src
 }
@@ -140,7 +246,7 @@ func sourceNames() []string { return slices.Sorted(maps.Keys(sources)) }
 
 func init() { resetSources() }
 
-// resetSources 把账号表清回只有主号；各账号随后由 discoverAccounts 与入库重新登记。
+// resetSources 把账号表清回只有主号；各工具与账号随后由 discoverAccounts 与入库重新登记。
 func resetSources() {
 	clear(sources)
 	sources[primaryAccount] = primary

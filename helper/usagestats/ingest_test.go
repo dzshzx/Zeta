@@ -31,9 +31,9 @@ func TestClaudeCountsEachMessageOnce(t *testing.T) {
 		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
 	}
 	row := rows[0]
-	got := [5]int64{row.Int("input_tokens"), row.Int("cached_input_tokens"), row.Int("cache_write_5m_tokens"),
+	got := [5]int64{row.Int("fresh_input_tokens"), row.Int("cached_input_tokens"), row.Int("cache_write_5m_tokens"),
 		row.Int("cache_write_1h_tokens"), row.Int("output_tokens")}
-	if want := [5]int64{1302, 1000, 100, 200, 90}; got != want {
+	if want := [5]int64{2, 1000, 100, 200, 90}; got != want {
 		t.Errorf("token 计数 = %v, want %v", got, want)
 	}
 	if row.IsNull("cost") || row.Str("limit_id") != "seven_day" {
@@ -68,9 +68,9 @@ func TestClaudeCacheWrite5mDefaultsToTotalMinus1h(t *testing.T) {
 		t.Fatalf("claude 请求 %d 行, want 1", len(rows))
 	}
 	row := rows[0]
-	got := [3]int64{row.Int("input_tokens"), row.Int("cache_write_5m_tokens"), row.Int("cache_write_1h_tokens")}
-	if want := [3]int64{1302, 100, 200}; got != want {
-		t.Errorf("input、5m、1h = %v, want %v", got, want)
+	got := [3]int64{row.Int("fresh_input_tokens"), row.Int("cache_write_5m_tokens"), row.Int("cache_write_1h_tokens")}
+	if want := [3]int64{2, 100, 200}; got != want {
+		t.Errorf("fresh_input、5m、1h = %v, want %v", got, want)
 	}
 }
 
@@ -199,34 +199,6 @@ func TestSubagentMetaThatIsNotAnObjectCountsAsNoMeta(t *testing.T) {
 				t.Errorf("warnings = %q, want 无", ctx.Warnings)
 			}
 		})
-	}
-}
-
-// 缺 addedColumns 里的列的库打开时补上这一列，已有的行原样保留；再开一次不重复补。
-func TestMissingAddedColumnIsAppended(t *testing.T) {
-	dir := t.TempDir()
-	old, err := openSQLite(filepath.Join(dir, "usage.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := old.ExecScript(schema + "ALTER TABLE prices DROP COLUMN long_cache_write_1h;" +
-		"INSERT INTO prices (source, model, tier, valid_from, input, output, url) VALUES ('claude', 'm', 'standard', 0, 1, 2, 'u');"); err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-	for range 2 {
-		db, err := openDB(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows, err := db.Query("SELECT model, input, long_cache_write_1h FROM prices")
-		db.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(rows) != 1 || rows[0].Str("model") != "m" || rows[0].Float("input") != 1 || !rows[0].IsNull("long_cache_write_1h") {
-			t.Fatalf("补列后的行 = %v，期望原有一行、新列为空", rows)
-		}
 	}
 }
 

@@ -4,6 +4,7 @@ package usagestats
 import (
 	"errors"
 	"fmt"
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/reading"
 	"io"
 	"os"
@@ -60,6 +61,8 @@ Claude Code 各账号（主号 claude 与 claude-switch 管理的其他号）在
                         auto_sync_minutes 是 status、history、daily、segments 顺带同步的最短间隔（0 关闭），
                         archived 是不再使用的账号与归档日期
   --claude-home CLAUDE_HOME
+  --codex-home CODEX_HOME
+  --agy-home AGY_HOME
   --claude-switch-dir CLAUDE_SWITCH_STATE_DIR
   --data-dir DATA_DIR
 
@@ -74,6 +77,8 @@ func defaultArgs() *Args {
 		Days:           14,
 		MaxPriceAge:    defaultMaxPriceAgeDays,
 		ClaudeHome:     envPath("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
+		CodexHome:      envPath("CODEX_HOME", filepath.Join(home, ".codex")),
+		AgyHome:        envPath("AGY_HOME", agystore.Dir(home)),
 		SwitchStateDir: envPath("CLAUDE_SWITCH_STATE_DIR", filepath.Join(home, ".local/state/claude-switch")),
 		DataDir:        reading.Dir(home),
 		RemoteCommand:  envPath("AGENT_USAGE_REMOTE_COMMAND", "~/.local/bin/agent-usage"),
@@ -90,8 +95,9 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 		return nil, 2
 	}
 	valued := map[string]*string{
-		"--claude-home": &args.ClaudeHome, "--claude-switch-dir": &args.SwitchStateDir,
-		"--data-dir": &args.DataDir, "--pricing-url": &args.PricingURL, "--since": &args.Since, "--until": &args.Until,
+		"--claude-home": &args.ClaudeHome, "--codex-home": &args.CodexHome, "--agy-home": &args.AgyHome,
+		"--claude-switch-dir": &args.SwitchStateDir,
+		"--data-dir":          &args.DataDir, "--pricing-url": &args.PricingURL, "--since": &args.Since, "--until": &args.Until,
 		"--remote-command": &args.RemoteCommand, "--config": &args.ConfigPath,
 		"--account": &args.Account,
 	}
@@ -171,10 +177,11 @@ func setCommand(args *Args, arg string, positional int) error {
 func setValueOption(args *Args, valued map[string]*string, name, value string) error {
 	switch name {
 	case "--source":
-		if !isAccountName(value) {
+		tool, acct, ok := parseSourceKey(value)
+		if !ok {
 			return fmt.Errorf("参数 --source 不是账号名：%q", value)
 		}
-		args.Sources = append(args.Sources, value)
+		args.Sources = append(args.Sources, sourceKey(tool, acct))
 	case "--split":
 		args.Splits = append(args.Splits, value)
 	case "--days":
@@ -200,7 +207,7 @@ func checkOptionCombos(args *Args) error {
 	if args.Command == "hook" && args.HookEvent == "" {
 		return errors.New("参数 hook 需要指定事件名（session-start）")
 	}
-	if args.Account != "" && (args.Command != "record" || !isAccountName(args.Account)) {
+	if args.Account != "" && (args.Command != "record" || !isValidSourceName(args.Account)) {
 		return fmt.Errorf("参数 --account 只用于 record，且须为账号名：%q", args.Account)
 	}
 	if args.PricingURL != "" && len(args.Sources) != 1 {

@@ -59,10 +59,10 @@ func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 	ctx := newTestContext(t)
 	src := sources["claude"]
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
-	main := testEvent("a", base, "p/s.jsonl", "claude-opus-5", "", 150_000)
+	main := testEvent("a", base, "p/s.jsonl", "claude-opus-5", "", 10_000)
 	main.CachedInputTokens, main.CacheWrite5mTokens, main.OutputTokens = 100_000, 40_000, 1_000
 	main.Agent, main.Effort = strp("main"), strp("high")
-	sub := testEvent("b", base+60, "p/s/subagents/agent-x.jsonl", "claude-opus-5", "", 600_000)
+	sub := testEvent("b", base+60, "p/s/subagents/agent-x.jsonl", "claude-opus-5", "", 0)
 	sub.CachedInputTokens, sub.OutputTokens = 600_000, 2_000
 	sub.Agent = strp("general-purpose")
 	unpriced := testEvent("c", base+7200, "p/t.jsonl", "mystery-model", "", 50_000)

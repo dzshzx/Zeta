@@ -7,11 +7,21 @@ import (
 	"math"
 	"os"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
 // fileState 是一个会话文件的解析状态，随读取进度存在 files.state 里（JSON）。
 type fileState struct {
-	Agent *string `json:"agent,omitempty"`
+	Agent         *string  `json:"agent,omitempty"`
+	Lines         int64    `json:"lines,omitempty"`         // 不可 Seek 文件（如 .jsonl.zst）已处理行数
+	ModUnixNano   int64    `json:"mod_unix_nano,omitempty"` // 文件修改时间（用于 .zst 等非追加偏移变更检测）
+	Size          int64    `json:"size,omitempty"`          // 文件字节大小
+	LastTotals    [3]int64 `json:"last_totals,omitempty"`   // Codex 累计 token 游标（增量计算）
+	HasLastTotals bool     `json:"has_last_totals,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	ServiceTier   string   `json:"service_tier,omitempty"`
+	SessionID     string   `json:"session_id,omitempty"`
 }
 
 type cycleEntry struct {
@@ -79,8 +89,10 @@ func abs64(x int64) int64 {
 }
 
 type accountRow struct {
-	ts      float64
-	account string
+	ts        float64
+	account   string
+	accountID string
+	target    bool
 }
 
 // Context 是一次运行的同步上下文：数据库、参数、警告与跨来源共享的状态。
@@ -93,14 +105,16 @@ type Context struct {
 	// 本次运行已尝试过对齐的价格表来源 → 是否刷新成功：同一次运行里不再抓第二次（见 ensurePrices）
 	priceAttempts map[string]bool
 	localSynced   bool // 本次运行已把本机的用量入库（见 syncLocal）
-	// 主号本轮会话日志扫描的统计与会话账号登记；别的账号复用，不再扫一遍日志
-	claudeSync      *claudeSyncStats
+	// 各工具本轮会话日志扫描结果缓存（按工具只扫一次，多账号复用）
+	toolSync        map[string]*toolSyncStats
 	sessionAccounts map[string][]accountRow
 	claudeAdded     map[string]int
 	claudeDeferred  []*Event
+	// 多工具统一账号归属索引（session-accounts.jsonl + account-switches.jsonl）
+	attrib map[string]*toolAttribution
 }
 
-type claudeSyncStats struct {
+type toolSyncStats struct {
 	SyncStats
 	added map[string]int
 }
@@ -110,8 +124,16 @@ func newContext(db *DB, args *Args) (*Context, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Context{DB: db, Args: args, Cycles: cycles, books: map[string]*PriceBook{}, priceAttempts: map[string]bool{},
-		claudeAdded: map[string]int{}}, nil
+	return &Context{
+		DB:            db,
+		Args:          args,
+		Cycles:        cycles,
+		books:         map[string]*PriceBook{},
+		priceAttempts: map[string]bool{},
+		toolSync:      map[string]*toolSyncStats{},
+		claudeAdded:   map[string]int{},
+		attrib:        map[string]*toolAttribution{},
+	}, nil
 }
 
 func (ctx *Context) warn(msg string) { ctx.Warnings = append(ctx.Warnings, msg) }
@@ -130,7 +152,7 @@ func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
 	if book, ok := ctx.books[owner.Name()]; ok && !reload {
 		return book, nil
 	}
-	book, err := newPriceBook(ctx.DB, src)
+	book, err := newPriceBook(ctx.DB, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +164,7 @@ func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
 var testHookAddEvent func(ev *Event) error
 
 // AddEvent 写入一次请求；同一请求再次出现时，只在后到的记录 output 计数更完整时覆盖计数与金额，
-// 角色与 effort 只补空值，旧库重扫时借此回填。返回是否写入或更新了行。
+// 角色与 effort 只补空值。返回是否写入或更新了行。
 func (ctx *Context) AddEvent(src Source, ev *Event) (bool, error) {
 	if testHookAddEvent != nil {
 		if err := testHookAddEvent(ev); err != nil {
@@ -150,14 +172,23 @@ func (ctx *Context) AddEvent(src Source, ev *Event) (bool, error) {
 		}
 	}
 	ev.Source = src.Name()
+	if ev.Tool == "" {
+		ev.Tool = src.Tool()
+	}
+	if ev.Account == "" {
+		ev.Account = src.AccountName()
+	}
 	n, err := ctx.writeEvents([]*Event{ev}, true)
 	return n > 0, err
 }
 
 // eventFields 是 events 表除 id 以外的全部列，顺序与 eventValues 一致。
-var eventFields = []string{"source", "ukey", "ts", "file", "model", "tier", "input_tokens", "cached_input_tokens",
-	"cache_write_5m_tokens", "cache_write_1h_tokens", "output_tokens", "reasoning_tokens", "limit_id", "cycle_resets", "cost",
-	"price_id", "agent", "effort", "origin", "seq"}
+var eventFields = []string{
+	"source", "tool", "account", "account_id", "ukey", "ts", "file", "model", "tier",
+	"fresh_input_tokens", "cached_input_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens",
+	"output_tokens", "reasoning_tokens", "auto_approved", "limit_id", "cycle_resets", "cost",
+	"price_id", "agent", "effort", "origin", "seq",
+}
 
 var eventColumns = strings.Join(eventFields, ", ")
 
@@ -189,25 +220,69 @@ func eventValues(args []any, ev *Event, boxed map[string]any) []any {
 		}
 		return v
 	}
-	return append(args, text(&ev.Source), ev.Ukey, ev.Ts, text(&ev.File), text(ev.Model), text(&ev.Tier), ev.InputTokens,
-		ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens, ev.OutputTokens, ev.ReasoningTokens,
-		text(ev.LimitID), nullableInt(ev.CycleResets), nullable(ev.Cost), nullableInt(ev.PriceID), text(ev.Agent),
-		text(ev.Effort), text(ev.Origin), ev.Seq)
+	var acctID *string
+	if ev.AccountID != "" {
+		acctID = &ev.AccountID
+	}
+	return append(args,
+		text(&ev.Source), text(&ev.Tool), text(&ev.Account), text(acctID), ev.Ukey, ev.Ts,
+		text(&ev.File), text(ev.Model), text(&ev.Tier),
+		ev.FreshInputTokens, ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens,
+		ev.OutputTokens, ev.ReasoningTokens, boolToInt(ev.AutoApproved),
+		text(ev.LimitID), nullableInt(ev.CycleResets), nullable(ev.Cost), nullableInt(ev.PriceID),
+		text(ev.Agent), text(ev.Effort), text(ev.Origin), ev.Seq,
+	)
 }
 
-// writeEvents 用一条语句写入一批来源已定的请求：按价格表算金额，本机入库的（没有出处）现发序号。返回新增或补全的条数。
-// 同步导入几十万条时按批写，比逐条执行快几倍。merge 为假时直接追加、不按 eventUpsert 合并（批量导入删了索引时用）。
+func fillEventToolAccount(ev *Event) {
+	if ev.Tool != "" && ev.Account != "" {
+		return
+	}
+	if isTargetSource(ev.Source) {
+		if ev.Tool == "" {
+			if rest, ok := strings.CutPrefix(ev.Source, targetSource+":"); ok && rest != "" {
+				ev.Tool = rest
+			} else {
+				ev.Tool = acctlog.ToolClaude
+			}
+		}
+		if ev.Account == "" {
+			ev.Account = targetSource
+		}
+		return
+	}
+	tool, acct, ok := parseSourceKey(ev.Source)
+	if ok {
+		if ev.Tool == "" {
+			ev.Tool = tool
+		}
+		if ev.Account == "" {
+			ev.Account = acct
+		}
+		return
+	}
+	if ev.Tool == "" {
+		ev.Tool = acctlog.ToolClaude
+	}
+	if ev.Account == "" {
+		ev.Account = ev.Source
+	}
+}
+
+// writeEvents 用一条语句写入一批来源已定的请求：按对应工具价格表与订阅倍率算等值美元金额，
+// 本机入库的（没有出处）现发序号。返回新增或补全的条数。
 func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 	if len(evs) == 0 {
 		return 0, nil
 	}
-	book, err := ctx.Book(primary, false) // 各账号都用主号的价格表（见 priceOwner），一批里来源不同也是同一本
-	if err != nil {
-		return 0, err
-	}
 	args := make([]any, 0, len(evs)*len(eventFields))
 	boxed := map[string]any{}
 	for _, ev := range evs {
+		fillEventToolAccount(ev)
+		book, err := ctx.bookForTool(ev.Tool)
+		if err != nil {
+			return 0, err
+		}
 		ev.Cost, ev.PriceID = book.Cost(ev)
 		if ev.Origin == nil {
 			if ev.Seq, err = ctx.DB.nextSeq(); err != nil {
@@ -229,14 +304,37 @@ func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 	return int(n), err
 }
 
-// AddReading 写入一条额度读数，resets 先归并到已知周期。droppedFrom 非空表示这条是
-// 同一周期内的回落（官方中途清零或重算档位），值是回落前的百分比。
-func (ctx *Context) AddReading(source, limitID string, window int64, ts, used float64, resets int64, droppedFrom *float64) (bool, error) {
-	return ctx.addReading(source, limitID, window, ts, used, resets, droppedFrom, nil, 0)
+func (ctx *Context) bookForTool(tool string) (*PriceBook, error) {
+	switch tool {
+	case acctlog.ToolCodex:
+		return ctx.Book(codexPrimary, false)
+	case acctlog.ToolAgy:
+		return ctx.Book(agyPrimary, false)
+	default:
+		return ctx.Book(primary, false)
+	}
 }
 
-// addReading 同 AddReading；origin 与 seq 是从别的机器同步来的读数的出处与出处内序号，本机的（origin 为 nil）现发序号。
-func (ctx *Context) addReading(source, limitID string, window int64, ts, used float64, resets int64, droppedFrom *float64, origin *string, seq int64) (bool, error) {
+// AddReading 写入一条额度读数（默认推断 Claude 整数步长兼容旧测试辅助）；完整字段走 AddReadingFull。
+func (ctx *Context) AddReading(source, limitID string, window int64, ts, used float64, resets int64, droppedFrom *float64) (bool, error) {
+	tool, acct, ok := parseSourceKey(source)
+	if !ok {
+		tool, acct = acctlog.ToolClaude, source
+	}
+	step := 0.0
+	if used == math.Trunc(used) {
+		step = 1.0
+	}
+	return ctx.addReading(source, tool, acct, "", limitID, window, ts, used, step, resets, droppedFrom, nil, 0)
+}
+
+// AddReadingFull 写入一条显式携带工具、账号 ID 与精度步长的本机额度读数。
+func (ctx *Context) AddReadingFull(source, tool, account, accountID, limitID string, window int64, ts, used, step float64, resets int64, droppedFrom *float64) (bool, error) {
+	return ctx.addReading(source, tool, account, accountID, limitID, window, ts, used, step, resets, droppedFrom, nil, 0)
+}
+
+// addReading 同 AddReadingFull；origin 与 seq 是从别的机器同步来的读数的出处与出处内序号，本机的（origin 为 nil）现发序号。
+func (ctx *Context) addReading(source, tool, account, accountID, limitID string, window int64, ts, used, step float64, resets int64, droppedFrom *float64, origin *string, seq int64) (bool, error) {
 	resets, err := ctx.Cycles.Canonical(source, limitID, window, resets, used)
 	if err != nil {
 		return false, err
@@ -247,8 +345,9 @@ func (ctx *Context) addReading(source, limitID string, window int64, ts, used fl
 		}
 	}
 	res, err := ctx.DB.Exec(
-		"INSERT OR IGNORE INTO readings (source, limit_id, window_minutes, ts, used_percent, resets_at, dropped_from, origin, seq) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", source, limitID, window, ts, used, resets, nullable(droppedFrom), nullableStr(origin), seq)
+		"INSERT OR IGNORE INTO readings (source, tool, account, account_id, limit_id, window_minutes, ts, used_percent, step, resets_at, dropped_from, origin, seq) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		source, tool, account, nullableNonEmpty(accountID), limitID, window, ts, used, step, resets, nullable(droppedFrom), nullableStr(origin), seq)
 	if err != nil {
 		return false, err
 	}
@@ -294,7 +393,7 @@ func (ctx *Context) syncFiles(src Source, paths []string, nameOf func(string) st
 				}
 			}
 		}
-		if size == offset {
+		if size == offset && (state.ModUnixNano == 0 || state.ModUnixNano == info.ModTime().UnixNano()) {
 			continue
 		}
 		if size < offset { // 文件被重写，从头再读；唯一键保证不重复计数
@@ -326,12 +425,15 @@ func (ctx *Context) syncFiles(src Source, paths []string, nameOf func(string) st
 
 func eventFromRow(r Row) *Event {
 	return &Event{
-		Source: r.Str("source"), Ukey: r.Str("ukey"), Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"),
-		Tier: r.Str("tier"), InputTokens: r.Int("input_tokens"), CachedInputTokens: r.Int("cached_input_tokens"),
-		CacheWrite5mTokens: r.Int("cache_write_5m_tokens"), CacheWrite1hTokens: r.Int("cache_write_1h_tokens"),
-		OutputTokens: r.Int("output_tokens"), ReasoningTokens: r.Int("reasoning_tokens"), LimitID: r.StrP("limit_id"),
-		CycleResets: r.IntP("cycle_resets"), Cost: r.FloatP("cost"), PriceID: r.IntP("price_id"),
-		Agent: r.StrP("agent"), Effort: r.StrP("effort"), Origin: r.StrP("origin"), Seq: r.Int("seq"),
+		Source: r.Str("source"), Tool: r.Str("tool"), Account: r.Str("account"), AccountID: r.Str("account_id"),
+		Ukey: r.Str("ukey"), Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"),
+		Tier: r.Str("tier"), FreshInputTokens: r.Int("fresh_input_tokens"),
+		CachedInputTokens: r.Int("cached_input_tokens"), CacheWrite5mTokens: r.Int("cache_write_5m_tokens"),
+		CacheWrite1hTokens: r.Int("cache_write_1h_tokens"), OutputTokens: r.Int("output_tokens"),
+		ReasoningTokens: r.Int("reasoning_tokens"), AutoApproved: r.Int("auto_approved") != 0,
+		LimitID: r.StrP("limit_id"), CycleResets: r.IntP("cycle_resets"), Cost: r.FloatP("cost"),
+		PriceID: r.IntP("price_id"), Agent: r.StrP("agent"), Effort: r.StrP("effort"),
+		Origin: r.StrP("origin"), Seq: r.Int("seq"),
 	}
 }
 

@@ -139,7 +139,7 @@ func TestCostSplitsCacheTiers(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := &Event{
-		Model: strp("claude-fable-5"), Tier: "standard", Ts: 1.0, InputTokens: 216124, CachedInputTokens: 198530,
+		Model: strp("claude-fable-5"), Tier: "standard", Ts: 1.0, FreshInputTokens: 2, CachedInputTokens: 198530,
 		CacheWrite1hTokens: 17592, OutputTokens: 5960,
 	}
 	// 2 个新输入 ×$10 + 198530 缓存命中 ×$1 + 17592 一小时缓存写入 ×$20 + 5960 输出 ×$50
@@ -198,7 +198,7 @@ func TestPriceChangeCreatesNewVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	event := func(ts float64, input int64) *Event {
-		return &Event{Model: strp("claude-opus-5"), Tier: "standard", Ts: ts, InputTokens: input}
+		return &Event{Model: strp("claude-opus-5"), Tier: "standard", Ts: ts, FreshInputTokens: input}
 	}
 	if got := priceCost(t, book, event(1.0, 100_000)); !approx(got, 0.5) { // 变价前的请求仍按 $5
 		t.Errorf("变价前金额 = %v，期望 0.5", got)
@@ -294,18 +294,18 @@ func TestPromptLengthPricesWholeRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := func(input int64) *Event {
+	event := func(fresh int64) *Event {
 		return &Event{
-			Model: strp("claude-haiku-5-5"), Tier: "standard", Ts: 1.0, InputTokens: input, CachedInputTokens: 60_000,
+			Model: strp("claude-haiku-5-5"), Tier: "standard", Ts: 1.0, FreshInputTokens: fresh, CachedInputTokens: 60_000,
 			CacheWrite5mTokens: 10_000, CacheWrite1hTokens: 30_000, OutputTokens: 1_000,
 		}
 	}
-	// 0 新输入 + 60000 读缓存 ×$0.01 + 10000 五分钟写入 ×$0.125 + 30000 一小时写入 ×$0.20 + 1000 输出 ×$0.50
-	if got := priceCost(t, book, event(100_000)); !approx(got, 0.00835) {
+	// 0 新输入 + 60000 读缓存 ×$0.01 + 10000 五分钟写入 ×$0.125 + 30000 一小时写入 ×$0.20 + 1000 输出 ×$0.50（总输入恰好 100,000）
+	if got := priceCost(t, book, event(0)); !approx(got, 0.00835) {
 		t.Errorf("等于阈值的金额 = %v，期望 0.00835", got)
 	}
-	// 1 新输入 ×$0.50 + 60000 ×$0.05 + 10000 ×$0.625 + 30000 ×$1 + 1000 ×$2.50
-	if got := priceCost(t, book, event(100_001)); !approx(got, 0.0417505) {
+	// 1 新输入 ×$0.50 + 60000 ×$0.05 + 10000 ×$0.625 + 30000 ×$1 + 1000 ×$2.50（总输入 100,001 超阈值）
+	if got := priceCost(t, book, event(1)); !approx(got, 0.0417505) {
 		t.Errorf("超过阈值的金额 = %v，期望 0.0417505", got)
 	}
 }

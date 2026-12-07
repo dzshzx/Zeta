@@ -17,6 +17,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 const fakeProcEnv = "ZETA_SLOTSTORE_TEST_FAKE_PROC"
@@ -919,5 +920,96 @@ func TestQuotaStoreMultiBucketEventAndDedup(t *testing.T) {
 	// 即使事件携带不同 plan_name，归一化后快照未变时重复事件不应再报 changed=true。
 	if _, changed, err := rig.quota.Event(scopedEvent, now.Add(2*time.Minute)); err != nil || changed {
 		t.Fatalf("重复多桶事件不应误报变化：changed=%v err=%v", changed, err)
+	}
+}
+
+func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
+	rig := newAccountIDTestRig(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+
+	rig.writeCred(t, `{"account_id":"acct-read-1","access_token":"tok-1"}`)
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	resets5h := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	resets7d := now.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	stepZero := 0.0
+	raw, err := accounts.MarshalUsagePayload("testsub", "Pro", []accounts.UsageRow{
+		accounts.NewUsageRow("session_scoped", "session", "PoolA", 18000, 12.5, resets5h).WithMeta("pool_a", stepZero),
+		accounts.NewUsageRow("weekly_scoped", "weekly", "PoolA", 604800, 40, resets7d).WithMeta("pool_a", stepZero),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh, err := rig.quota.Usage(raw, now); err != nil || !fresh {
+		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
+	}
+
+	// Event 写入第二个独立桶
+	ev := []byte(`{"limits":[{"kind":"weekly_scoped","group":"weekly","limit_id":"pool_b","window_seconds":604800,"percent":55,"step":1,"resets_at":"` + resets7d + `","scope":{"model":{"display_name":"PoolB"}}}]}`)
+	if _, changed, err := rig.quota.Event(ev, now.Add(time.Minute)); err != nil || !changed {
+		t.Fatalf("Event: changed=%v err=%v", changed, err)
+	}
+
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng"))
+	if err != nil || bad != 0 || len(lines) != 3 {
+		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
+	}
+	wantKey := AccountKey("acct-read-1", "")
+	if lines[0].Tool != "eng" || lines[0].Account != "eng" || lines[0].AccountID != wantKey ||
+		lines[0].EffectiveLimitID() != "pool_a" || lines[0].EffectiveWindowMinutes() != 300 || lines[0].EffectiveStep() != 0 {
+		t.Fatalf("line[0] 不符：%+v", lines[0])
+	}
+	if lines[1].EffectiveLimitID() != "pool_a" || lines[1].EffectiveWindowMinutes() != 10080 || lines[1].EffectiveStep() != 0 {
+		t.Fatalf("line[1]（显式 step=0 整数 40%%）不符：%+v", lines[1])
+	}
+	if lines[2].EffectiveLimitID() != "pool_b" || lines[2].EffectiveWindowMinutes() != 10080 || lines[2].EffectiveStep() != 1 {
+		t.Fatalf("line[2] 不符：%+v", lines[2])
+	}
+}
+
+func TestQuotaStoreEventUpgradesLegacyCacheStep(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
+	rig := newAccountIDTestRig(t)
+	ctx := context.Background()
+	rig.writeCred(t, `{"account_id":"acct-legacy-1","access_token":"tok-1"}`)
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	resets := now.Add(3 * time.Hour).UTC()
+	key := AccountKey("acct-legacy-1", "")
+	legacySnap := accounts.Snapshot{
+		Subscription: "eng",
+		Plan:         "Pro",
+		UpdatedAt:    now.Add(-time.Minute),
+		Windows: []accounts.Window{{
+			Kind: "session", Group: "session", Used: 0.25, ResetsAt: resets,
+			Severity: accounts.Normal, Label: "5 小时", LabelCode: "quotaSession",
+		}},
+	}
+	if err := rig.quota.save(key, legacySnap); err != nil {
+		t.Fatal(err)
+	}
+
+	ev := []byte(`{"limits":[{"kind":"session","group":"session","limit_id":"eng","window_seconds":18000,"percent":25,"step":1,"resets_at":"` + resets.Format(time.RFC3339) + `"}]}`)
+	snap, changed, err := rig.quota.Event(ev, now)
+	if err != nil || !changed {
+		t.Fatalf("旧缓存补全步长应视为变更：changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	if len(snap.Windows) != 1 || snap.Windows[0].Step != 1 || snap.Windows[0].LimitID != "eng" || snap.Windows[0].WindowMinutes != 300 {
+		t.Fatalf("升级后的快照元数据不对：%+v", snap.Windows)
+	}
+
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(rig.home), "eng", "eng"))
+	if err != nil || bad != 0 || len(lines) != 1 {
+		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
+	}
+	if lines[0].Step == nil || *lines[0].Step != 1 || lines[0].EffectiveLimitID() != "eng" {
+		t.Fatalf("升级后写入读数日志的步长不对：%+v", lines[0])
 	}
 }

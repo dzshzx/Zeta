@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 // Severity 是一个额度窗口有多紧张。
@@ -64,6 +67,12 @@ type Window struct {
 	Group string `json:"group"`
 	// Scope 是按模型或入口分的窗口的显示名，不分的为空。
 	Scope string `json:"scope,omitempty"`
+	// LimitID 是额度池标识（如 seven_day、five_hour、codex、codex_bengalfox、gemini、claude_gpt）。
+	LimitID string `json:"limitId,omitempty"`
+	// WindowMinutes 是窗口时长（分钟，如 5h 为 300、7d 为 10080）；未知时为 0。
+	WindowMinutes int `json:"windowMinutes,omitempty"`
+	// Step 是上游读数精度步长（百分点）：1% 整数为 1、0.1% 精确读数为 0.1、连续浮点为 0。
+	Step float64 `json:"step,omitempty"`
 	// Used 是已用比例，通常 0～1，超过上限后偶尔大于 1。
 	Used float64 `json:"used"`
 	// ResetsAt 是重置时刻，不知道时为零值。
@@ -237,8 +246,11 @@ type usageExtraWindow struct {
 type usageRow struct {
 	Kind           string   `json:"kind"`
 	Group          string   `json:"group"`
+	LimitID        string   `json:"limit_id"`
+	WindowSeconds  int      `json:"window_seconds"`
 	Percent        *float64 `json:"percent"`
 	PercentPrecise *float64 `json:"percent_precise"`
+	Step           *float64 `json:"step"`
 	Severity       string   `json:"severity"`
 	ResetsAt       string   `json:"resets_at"`
 	Active         bool     `json:"is_active"`
@@ -320,14 +332,19 @@ func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {
 func serverRows(rows []usageRow) []Window {
 	var out []Window
 	for _, r := range rows {
-		pct := r.PercentPrecise
-		if pct == nil {
-			pct = r.Percent
-		}
+		pct, step := resolveRowPercent(r)
 		if pct == nil {
 			continue
 		}
-		w := Window{Kind: r.Kind, Group: r.Group, Used: *pct / 100, ResetsAt: parseTime(r.ResetsAt), Active: r.Active}
+		w := Window{
+			Kind:          r.Kind,
+			Group:         r.Group,
+			Step:          step,
+			Used:          *pct / 100,
+			ResetsAt:      parseTime(r.ResetsAt),
+			Active:        r.Active,
+			WindowMinutes: windowMinutesFromRow(r),
+		}
 		if r.Scope != nil {
 			switch {
 			case r.Scope.Model != nil:
@@ -336,46 +353,127 @@ func serverRows(rows []usageRow) []Window {
 				w.Scope = r.Scope.Surface.DisplayName
 			}
 		}
-		switch r.Severity {
-		case "critical":
-			w.Severity = Critical
-		case "warning":
-			w.Severity = Warning
-		case "normal":
-			w.Severity = Normal
-		default:
-			w.Severity = SeverityOf(w.Used)
-		}
+		w.LimitID = cmp.Or(strings.TrimSpace(r.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
+		w.Severity = parseSeverity(r.Severity, w.Used)
 		out = append(out, w)
 	}
 	return out
 }
 
+func resolveRowPercent(r usageRow) (pct *float64, step float64) {
+	if r.PercentPrecise != nil {
+		pct = r.PercentPrecise
+		step = 0.1
+	} else if r.Percent != nil {
+		pct = r.Percent
+		step = 1
+	}
+	if r.Step != nil {
+		step = *r.Step
+	}
+	return pct, step
+}
+
+func windowMinutesFromRow(r usageRow) int {
+	if r.WindowSeconds > 0 {
+		return r.WindowSeconds / 60
+	}
+	return defaultWindowMinutes(r.Kind, r.Group)
+}
+
+func defaultWindowMinutes(kind, group string) int {
+	switch {
+	case group == "session" || strings.HasPrefix(kind, "session"):
+		return reading.FiveHourMinutes
+	case group == "weekly" || strings.HasPrefix(kind, "weekly"):
+		return reading.WeeklyMinutes
+	default:
+		return 0
+	}
+}
+
+func inferLimitID(kind, group, scope string) string {
+	switch {
+	case kind == "weekly_all" && scope == "":
+		return reading.Window
+	case kind == "session" && scope == "":
+		return "five_hour"
+	case (group == "weekly" || strings.HasPrefix(kind, "weekly")) && scope != "":
+		return "seven_day_" + normalizeIDToken(scope)
+	case (group == "session" || strings.HasPrefix(kind, "session")) && scope != "":
+		return "five_hour_" + normalizeIDToken(scope)
+	default:
+		return cmp.Or(strings.TrimSpace(kind), strings.TrimSpace(group))
+	}
+}
+
+func normalizeIDToken(s string) string {
+	var b strings.Builder
+	prevUnderscore := false
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevUnderscore = false
+		} else if !prevUnderscore && b.Len() > 0 {
+			b.WriteByte('_')
+			prevUnderscore = true
+		}
+	}
+	return strings.TrimRight(b.String(), "_")
+}
+
+func parseSeverity(raw string, used float64) Severity {
+	switch raw {
+	case "critical":
+		return Critical
+	case "warning":
+		return Warning
+	case "normal":
+		return Normal
+	default:
+		return SeverityOf(used)
+	}
+}
+
 func fixedWindows(five, seven, opus, sonnet *usageWindow, scoped []usageWindow) []Window {
 	var out []Window
-	add := func(u *usageWindow, kind, group, scope string) {
+	add := func(u *usageWindow, kind, group, scope, limitID string, winMins int) {
 		if u == nil {
 			return
 		}
-		pct := u.UtilizationPrecise
-		if pct == nil {
+		var pct *float64
+		step := 1.0
+		if u.UtilizationPrecise != nil {
+			pct = u.UtilizationPrecise
+			step = 0.1
+		} else if u.Utilization != nil {
 			pct = u.Utilization
 		}
 		if pct == nil {
 			return
 		}
 		used := *pct / 100
-		out = append(out, Window{Kind: kind, Group: group, Scope: scope, Used: used, ResetsAt: parseTime(u.ResetsAt), Severity: SeverityOf(used)})
+		out = append(out, Window{
+			Kind:          kind,
+			Group:         group,
+			Scope:         scope,
+			LimitID:       limitID,
+			WindowMinutes: winMins,
+			Step:          step,
+			Used:          used,
+			ResetsAt:      parseTime(u.ResetsAt),
+			Severity:      SeverityOf(used),
+		})
 	}
-	add(five, "session", "session", "")
-	add(seven, "weekly_all", "weekly", "")
-	add(opus, "weekly_scoped", "weekly", "Opus")
-	add(sonnet, "weekly_scoped", "weekly", "Sonnet")
+	add(five, "session", "session", "", "five_hour", reading.FiveHourMinutes)
+	add(seven, "weekly_all", "weekly", "", reading.Window, reading.WeeklyMinutes)
+	add(opus, "weekly_scoped", "weekly", "Opus", "seven_day_opus", reading.WeeklyMinutes)
+	add(sonnet, "weekly_scoped", "weekly", "Sonnet", "seven_day_sonnet", reading.WeeklyMinutes)
 	for _, m := range scoped {
 		if m.DisplayName == "" || slices.ContainsFunc(out, func(w Window) bool { return w.Scope == m.DisplayName }) {
 			continue
 		}
-		add(&m, "weekly_scoped", "weekly", m.DisplayName)
+		add(&m, "weekly_scoped", "weekly", m.DisplayName, "seven_day_"+normalizeIDToken(m.DisplayName), reading.WeeklyMinutes)
 	}
 	return out
 }
@@ -429,8 +527,13 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 		for _, it := range []struct {
 			w           *eventWindow
 			kind, group string
-		}{{u.FiveHour, "session", "session"}, {u.SevenDay, "weekly_all", "weekly"}} {
-			if w, ok := eventToWindow(it.w, it.kind, it.group); ok {
+			limitID     string
+			winMins     int
+		}{
+			{u.FiveHour, "session", "session", "five_hour", reading.FiveHourMinutes},
+			{u.SevenDay, "weekly_all", "weekly", reading.Window, reading.WeeklyMinutes},
+		} {
+			if w, ok := eventToWindow(it.w, it.kind, it.group, it.limitID, it.winMins); ok {
 				hasWindow = true
 				windows, cloned = mergeWindow(windows, w, cloned)
 			}
@@ -465,7 +568,7 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 	return base, true, nil
 }
 
-func eventToWindow(w *eventWindow, kind, group string) (Window, bool) {
+func eventToWindow(w *eventWindow, kind, group, limitID string, winMins int) (Window, bool) {
 	if w == nil || w.Utilization == nil {
 		return Window{}, false
 	}
@@ -477,9 +580,120 @@ func eventToWindow(w *eventWindow, kind, group string) (Window, bool) {
 	case "allowed_warning":
 		sev = max(sev, Warning)
 	}
-	nw := Window{Kind: kind, Group: group, Used: used, ResetsAt: seconds(w.ResetsAt), Severity: sev}
+	nw := Window{
+		Kind:          kind,
+		Group:         group,
+		LimitID:       limitID,
+		WindowMinutes: winMins,
+		Step:          1,
+		Used:          used,
+		ResetsAt:      seconds(w.ResetsAt),
+		Severity:      sev,
+	}
 	nw.setLabel()
 	return nw, true
+}
+
+func cleanPercent(p float64) float64 {
+	if math.IsNaN(p) || math.IsInf(p, 0) || math.Abs(p) >= 1e6 {
+		return p
+	}
+	return math.Round(p*1e9) / 1e9
+}
+
+// ParseQuotaPayload 统一解析 get_usage 应答、rate_limit_event 整行或裸 rate_limit_info JSON 为 Snapshot。
+// 非额度 JSON（如普通消息、null、数组或空对象）返回 ErrNotUsage。
+func ParseQuotaPayload(raw []byte, now time.Time) (Snapshot, error) {
+	obj, ok := parseJSONObject(raw)
+	if !ok {
+		return Snapshot{}, ErrNotUsage
+	}
+	if infoRaw, has := obj["rate_limit_info"]; has {
+		inner, ok := parseJSONObject(infoRaw)
+		if !ok {
+			return Snapshot{}, ErrNotUsage
+		}
+		raw, obj = infoRaw, inner
+	}
+	if avail, has := obj["rate_limits_available"]; has && !isJSONNull(avail) {
+		return ParseUsage(raw, now)
+	}
+	if !isQuotaEventObject(obj) {
+		return Snapshot{}, ErrNotUsage
+	}
+	snap, _, err := ApplyEvent(nil, raw, now)
+	return snap, err
+}
+
+func parseJSONObject(raw []byte) (map[string]json.RawMessage, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(trimmed, &obj) != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func isQuotaEventObject(obj map[string]json.RawMessage) bool {
+	if uw, has := obj["unifiedWindows"]; has && !isJSONNull(uw) {
+		_, ok := parseJSONObject(uw)
+		return ok
+	}
+	if limits, has := obj["limits"]; has && !isJSONNull(limits) {
+		trimmed := bytes.TrimSpace(limits)
+		return len(trimmed) > 0 && trimmed[0] == '['
+	}
+	if status, has := obj["status"]; has && !isJSONNull(status) {
+		var s string
+		if json.Unmarshal(status, &s) != nil {
+			return false
+		}
+		switch s {
+		case "allowed", "allowed_warning", "rejected":
+			return true
+		}
+	}
+	return false
+}
+
+// SnapshotReadingEntries 将快照中的有效额度窗口转换为结构化 reading.Entry 列表。
+func SnapshotReadingEntries(tool, acctName, acctID string, snap Snapshot) []reading.Entry {
+	if len(snap.Windows) == 0 {
+		return nil
+	}
+	out := make([]reading.Entry, 0, len(snap.Windows))
+	for _, w := range snap.Windows {
+		if w.ResetsAt.IsZero() || math.IsNaN(w.Used) || math.IsInf(w.Used, 0) {
+			continue
+		}
+		limitID := cmp.Or(strings.TrimSpace(w.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
+		if limitID == "" {
+			continue
+		}
+		winMins := w.WindowMinutes
+		if winMins <= 0 {
+			winMins = defaultWindowMinutes(w.Kind, w.Group)
+		}
+		out = append(out, reading.Entry{
+			Tool:          tool,
+			Account:       acctName,
+			AccountID:     acctID,
+			LimitID:       limitID,
+			WindowMinutes: winMins,
+			Used:          cleanPercent(w.Used * 100),
+			ResetsAt:      w.ResetsAt.Unix(),
+			Step:          w.Step,
+		})
+	}
+	return out
 }
 
 // mergeWindow 用 w 换掉 windows 里同 Kind 且同 Scope 的窗口，保留它的 Active；还没有就加上（默认 5 小时窗口放最前，
@@ -510,6 +724,7 @@ func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 
 func windowEqual(a, b Window) bool {
 	return a.Kind == b.Kind && a.Group == b.Group && a.Scope == b.Scope &&
+		a.LimitID == b.LimitID && a.WindowMinutes == b.WindowMinutes && a.Step == b.Step &&
 		a.Used == b.Used && a.ResetsAt.Equal(b.ResetsAt) && a.Severity == b.Severity &&
 		a.Active == b.Active && a.Label == b.Label && a.LabelCode == b.LabelCode
 }

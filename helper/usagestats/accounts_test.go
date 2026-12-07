@@ -148,7 +148,7 @@ func TestSessionAccountAttribution(t *testing.T) {
 			},
 			want: map[string]string{"m_b": "claude-b", "m_target": targetSource, "m_target_sub": targetSource, "m_mix_target": targetSource},
 			check: func(t *testing.T, ctx *Context) {
-				if got, want := ctx.claudeSync.added, map[string]int{"claude-b": 1, targetSource: 3}; !reflect.DeepEqual(got, want) {
+				if got, want := ctx.toolSync["claude"].added, map[string]int{"claude-b": 1, targetSource: 3}; !reflect.DeepEqual(got, want) {
 					t.Errorf("新增计数 = %v, want %v", got, want)
 				}
 				if _, ok := sources[targetSource]; ok {
@@ -421,10 +421,10 @@ func TestMainUsesSharedPriceTableForClaudeB(t *testing.T) {
 	for _, q := range []string{
 		"UPDATE price_checks SET checked_at = checked_at - 7200",
 		// claude-b 里有个对齐之前就入库的未知模型：不应触发提前对齐
-		"INSERT INTO events (source, ukey, ts, file, model, tier, input_tokens, cached_input_tokens, " +
+		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, " +
 			"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id) " +
-			"VALUES ('claude-b', 'u', 1000, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')",
-		"PRAGMA user_version=1",
+			"VALUES ('claude-b', 'claude', 'claude-b', 'u', 1000, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')",
+		"PRAGMA user_version=2",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -485,16 +485,18 @@ func TestDeferredCopySurvivesFailureDuringFinish(t *testing.T) {
 	}
 }
 
-// 报表列出的账号：主号、读数目录里每个 rate-limits.<账号>.jsonl、库里有 7 天窗口数据的来源；
-// 非账号目标与旧库里别的限额名（Codex）的来源不列。
+// 报表列出的账号：主号、各工具读数文件、库里有数据的多工具来源；
+// 非账号目标不列，且命名为 codex 的 Claude 账号与 Codex 的 codex:codex 互不冲突。
 func TestReportListsDiscoveredAccounts(t *testing.T) {
 	ctx := newTestContext(t)
 	writeJSONL(t, ctx.Args.rateLimitLog("work"), obj{"ts": 1790000100, "window": "seven_day", "used_percentage": 5.0, "resets_at": 1790442000})
+	writeJSONL(t, ctx.Args.rateLimitLogFor("agy", "agy"), obj{"ts": 1790000100, "tool": "agy", "account": "agy", "limit_id": "gemini", "window_minutes": 10080, "used_percentage": 12.5, "step": 0, "resets_at": 1790442000})
 	syncAddEvent(t, ctx, "claude-b", "m_b", 7200)
+	syncAddEvent(t, ctx, "codex", "m_claude_named_codex", 7200)
 	syncAddEvent(t, ctx, targetSource, "m_target", 7200)
-	mustAddEvent(t, ctx, accountSource("codex"), testEvent("m_codex", now()-7200, "f", "gpt", "codex", 10))
+	mustAddEvent(t, ctx, accountSource("codex:codex"), testEvent("m_codex", now()-7200, "f", "gpt-5.4", "codex", 10))
 	out := cliRun(t, ctx, "history", "--offline")
-	if got := strings.Join(slices.Sorted(maps.Keys(cliSources(t, out))), ","); got != "claude,claude-b,work" {
-		t.Errorf("来源 = %s，want claude,claude-b,work", got)
+	if got := strings.Join(slices.Sorted(maps.Keys(cliSources(t, out))), ","); got != "agy:agy,claude,claude-b,codex,codex:codex,work" {
+		t.Errorf("来源 = %s，want agy:agy,claude,claude-b,codex,codex:codex,work", got)
 	}
 }

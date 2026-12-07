@@ -1,4 +1,4 @@
-// Claude Code 来源：各账号共用会话日志，按会话账号登记分到各账号的来源。
+// Claude Code 来源与多工具来源注册发现：各账号共用会话日志，按统一账号归属日志分到各账号。
 package usagestats
 
 import (
@@ -15,17 +15,17 @@ import (
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/reading"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// primaryAccount 是主号：会话没有登记时归它，会话日志由它扫描、价格表由它抓取，其余账号共用。
+// primaryAccount 是 Claude 主号：会话没有登记时归它，会话日志由它扫描、价格表由它抓取，其余 Claude 账号共用。
 const primaryAccount = reading.PrimaryAccount
 
-// targetSource 收 claude-switch 非账号目标（不登录 claude.ai、改用一份设置文件，比如经 API 网关用 API Key）的会话，
-// 即登记里带 "target": true 的那几段。它们照常入库，但不登记在 sources 里，报表与额度估算都看不到，也不同步给对端；
-// 留在库里是为了 resume 复制件能查到原件、不被归到主号。名字带 @，不符合账号名规则，不会和真的账号撞上。
+// targetSource 收非账号目标（中转/API Key）的会话，不登记在 sources 里，报表与额度估算看不到，也不同步给对端；
+// 留在库里是为了 resume 复制件能查到原件、不被归到订阅账号。名字带 @，不与任何真实账号冲突。
 const targetSource = "@target"
 
-// isAccountName：能当报表来源的账号名，即 claude-switch 的名字规则（account.Valid；targetSource 不符合）。
+// isAccountName：能当 Claude 报表来源的账号名（account.Valid；targetSource 不符合）。
 func isAccountName(name string) bool { return account.Valid(name) }
 
 var (
@@ -33,44 +33,86 @@ var (
 	targetSrc = primary.cloneAs(targetSource)
 )
 
-// accountSource 返回账号 name 的来源，第一次见到时新建并登记进 sources；targetSource 返回不登记的 targetSrc。
+// toolSource 返回 (tool, acct) 对应的来源实例，首次见到时新建并登记进 sources；非账号目标不登记。
+func toolSource(tool, acct string) Source {
+	if isTargetSource(acct) {
+		switch tool {
+		case acctlog.ToolCodex:
+			return codexTargetSrc
+		case acctlog.ToolAgy:
+			return agyTargetSrc
+		default:
+			return targetSrc
+		}
+	}
+	key := sourceKey(tool, acct)
+	if s, ok := sources[key]; ok {
+		return s
+	}
+	var s Source
+	switch tool {
+	case acctlog.ToolCodex:
+		if acct == codexDefaultAccount {
+			s = codexPrimary
+		} else {
+			s = codexPrimary.cloneAs(acct)
+		}
+	case acctlog.ToolAgy:
+		if acct == agyDefaultAccount {
+			s = agyPrimary
+		} else {
+			s = agyPrimary.cloneAs(acct)
+		}
+	default:
+		if acct == primaryAccount {
+			s = primary
+		} else {
+			s = primary.cloneAs(acct)
+		}
+	}
+	sources[key] = s
+	return s
+}
+
+// accountSource 按规范来源名（如 claude、claude-b、codex:codex、agy:work 或 @target*）返回来源实例。
 func accountSource(name string) Source {
-	if name == targetSource {
+	if isTargetSource(name) {
+		if rest, ok := strings.CutPrefix(name, targetSource+":"); ok {
+			return toolSource(rest, targetSource)
+		}
 		return targetSrc
 	}
 	if s, ok := sources[name]; ok {
 		return s
 	}
-	s := primary.cloneAs(name)
-	sources[name] = s
-	return s
+	tool, acct, ok := parseSourceKey(name)
+	if !ok {
+		return primary.cloneAs(name)
+	}
+	return toolSource(tool, acct)
 }
 
-// discoverAccounts 把已知的账号都登记进 sources：读数目录里每个 rate-limits.<账号>.jsonl，
-// 以及库里有 7 天窗口请求或读数的来源（旧库里 Codex 等别的限额名的行不算）。会话日志里新出现的账号在入库时登记。
+// discoverAccounts 把已知的各工具账号登记进 sources：
+// 读数目录里每个 rate-limits*.jsonl（覆盖 claude/codex/agy），以及库里已有请求或读数的非目标来源。
 func discoverAccounts(ctx *Context) error {
-	matches, err := filepath.Glob(filepath.Join(ctx.Args.DataDir, "rate-limits.*.jsonl"))
+	logs, err := reading.ListLogs(ctx.Args.DataDir)
 	if err != nil {
 		return err
 	}
-	for _, m := range matches {
-		name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "rate-limits."), ".jsonl")
-		if isAccountName(name) {
-			accountSource(name)
+	for _, lf := range logs {
+		if validToolAccount(lf.Tool, lf.Account) {
+			toolSource(lf.Tool, lf.Account)
 		}
 	}
-	// events 按 source 跳着取不同的值（每个值一次索引查找），不逐行扫几十万行
-	rows, err := ctx.DB.Query(`WITH RECURSIVE s(name) AS (
-    SELECT MIN(source) FROM events
-    UNION ALL SELECT (SELECT MIN(source) FROM events WHERE source > s.name) FROM s WHERE s.name IS NOT NULL)
-SELECT name FROM s WHERE name IS NOT NULL AND EXISTS (SELECT 1 FROM events WHERE source=s.name AND limit_id=?)
-UNION SELECT DISTINCT source FROM readings WHERE limit_id=?`, weekLimitID, weekLimitID)
+	rows, err := ctx.DB.Query(`SELECT DISTINCT tool, account FROM events
+UNION SELECT DISTINCT tool, account FROM readings`)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		if name := r.Str("name"); isAccountName(name) {
-			accountSource(name)
+		tool, acct := r.Str("tool"), r.Str("account")
+		if validToolAccount(tool, acct) {
+			toolSource(tool, acct)
 		}
 	}
 	return nil
@@ -86,6 +128,8 @@ func newClaudeSource() *claudeSource {
 	return &claudeSource{
 		baseSource: baseSource{
 			name:               primaryAccount,
+			tool:               acctlog.ToolClaude,
+			account:            primaryAccount,
 			currency:           "USD",
 			symbol:             "$",
 			pricingURL:         "https://platform.claude.com/docs/en/about-claude/pricing.md",
@@ -95,10 +139,6 @@ func newClaudeSource() *claudeSource {
 }
 
 var (
-	modelSuffixRe  = regexp.MustCompile(`[\[(].*$`)
-	modelDateRe    = regexp.MustCompile(`-\d{8}$`)
-	lettersRe      = regexp.MustCompile(`[a-z]+`)
-	digitsRe       = regexp.MustCompile(`\d+`)
 	modelBracketRe = regexp.MustCompile(`\[.*$`)
 	retiredLinkRe  = regexp.MustCompile(`\s*\(\[.*$`)
 	// 按提示长度分档的模型在价格表里占两行，名字后带「(for prompts up to 100,000 tokens)」或「(… over …)」
@@ -107,18 +147,9 @@ var (
 	fastModeHeaders = []string{"model", "input", "output"}
 )
 
-// ModelKey：价格页用展示名（Claude Opus 4.1），日志用 API id（claude-opus-4-1-20250805）；
-// 两边都归一成「家族名 + 版本数字」再比对，例如 opus41。
+// ModelKey 复用 helper/usage 的统一模型名归一，将价格页展示名与 API id 归一为同一键。
 func (s *claudeSource) ModelKey(model string) string {
-	model = modelSuffixRe.ReplaceAllString(strings.ToLower(model), "")
-	model = modelDateRe.ReplaceAllString(strings.TrimSpace(model), "")
-	var letters strings.Builder
-	for _, w := range lettersRe.FindAllString(model, -1) {
-		if w != "claude" {
-			letters.WriteString(w)
-		}
-	}
-	return letters.String() + strings.Join(digitsRe.FindAllString(model, -1), "")
+	return usage.ModelKey(acctlog.ToolClaude, model)
 }
 
 type fastPrice struct {
@@ -275,7 +306,7 @@ func (s *claudeSource) Sync(ctx *Context) (SyncStats, error) {
 	root := filepath.Join(ctx.Args.ClaudeHome, "projects")
 	if !isDir(root) {
 		ctx.warn(fmt.Sprintf("claude: 找不到目录 %s", root))
-		ctx.claudeSync = &claudeSyncStats{added: map[string]int{}}
+		ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{added: map[string]int{}}
 		return SyncStats{}, nil
 	}
 	paths := globRecursive(root, "*.jsonl")
@@ -301,24 +332,35 @@ func (s *claudeSource) Sync(ctx *Context) (SyncStats, error) {
 	if err != nil {
 		return stats, err
 	}
-	ctx.claudeSync = &claudeSyncStats{SyncStats: stats, added: ctx.claudeAdded}
+	ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{SyncStats: stats, added: ctx.claudeAdded}
 	stats.EventsAdded = ctx.claudeAdded[s.name]
 	return stats, nil
 }
 
-// sessionStats：本轮会话日志扫描里记到 src 的统计；本轮还没扫过时先由主号扫一遍。
+// sessionStats：本轮会话日志扫描里记到 src 的统计；同工具本轮还没扫过时先由该工具主来源扫一遍。
 func sessionStats(ctx *Context, src Source) (SyncStats, error) {
-	if ctx.claudeSync == nil {
-		if _, err := primary.Sync(ctx); err != nil {
+	tool := src.Tool()
+	if _, ok := ctx.toolSync[tool]; !ok {
+		var root Source
+		switch tool {
+		case acctlog.ToolCodex:
+			root = codexPrimary
+		case acctlog.ToolAgy:
+			root = agyPrimary
+		default:
+			root = primary
+		}
+		if _, err := root.Sync(ctx); err != nil {
 			return SyncStats{}, err
 		}
 	}
-	stats := ctx.claudeSync.SyncStats
-	stats.EventsAdded = ctx.claudeSync.added[src.Name()]
+	cached := ctx.toolSync[tool]
+	stats := cached.SyncStats
+	stats.EventsAdded = cached.added[src.Name()]
 	return stats, nil
 }
 
-// loadSessionAccounts：hook session-start 在每次会话启动（含 resume）时追加 {"ts", "session_id", "account"[, "target"]}；按会话分组、按时间排序。
+// loadSessionAccounts：读取 session-accounts.jsonl 中的 Claude 会话登记（兼容旧无 tool 行）；按会话分组、按时间排序。
 func (s *claudeSource) loadSessionAccounts(ctx *Context) (map[string][]accountRow, error) {
 	out := map[string][]accountRow{}
 	path := ctx.Args.sessionAccountLog()
@@ -342,12 +384,7 @@ func (s *claudeSource) loadSessionAccounts(ctx *Context) (map[string][]accountRo
 		ctx.warn(fmt.Sprintf("claude: 会话账号登记 %s 有 %d 行无法解析，已跳过", path, bad))
 	}
 	for _, rows := range out {
-		sort.SliceStable(rows, func(i, j int) bool {
-			if rows[i].ts != rows[j].ts {
-				return rows[i].ts < rows[j].ts
-			}
-			return rows[i].account < rows[j].account
-		})
+		sortAccountRows(rows)
 	}
 	return out, nil
 }
@@ -385,24 +422,29 @@ func (s *claudeSource) loadAccountLine(line []byte, out map[string][]accountRow)
 	if err != nil {
 		return err
 	}
-	// 会话号与会话日志里的 sessionId 用同一个 jsonText 写成文本再比对
 	key := jsonText(sessionID)
-	out[key] = append(out[key], accountRow{ts: ts, account: name})
+	out[key] = append(out[key], accountRow{
+		ts:        ts,
+		account:   name,
+		accountID: strOr(rec, "account_id"),
+		target:    name == targetSource,
+	})
 	return nil
 }
 
 // accountOf：该会话在 ts 及之前的最后一条登记；会话没有登记（含登记开始前的会话）归主号。
 // 会话有登记但都晚于 ts 时返回 nil：这条只可能是 resume 从别的会话复制来的旧消息。
-func accountOf(ctx *Context, sessionID string, ts float64) *string {
+func accountOf(ctx *Context, sessionID string, ts float64) (*accountRow, bool) {
 	rows := ctx.sessionAccounts[sessionID]
 	i := sort.Search(len(rows), func(i int) bool { return rows[i].ts > ts })
 	if i > 0 {
-		return strp(rows[i-1].account)
+		row := rows[i-1]
+		return &row, true
 	}
 	if len(rows) > 0 {
-		return nil
+		return nil, false
 	}
-	return strp(primaryAccount)
+	return &accountRow{account: primaryAccount}, true
 }
 
 // settleDeferred：复制件等到本轮全部文件扫完再定归属：原件一定比复制件先写，同一轮里看得到复制件就看得到原件。
@@ -435,7 +477,7 @@ func recordedAccount(ctx *Context, ukey string) (*string, error) {
 	if err != nil || v == nil {
 		return nil, err
 	}
-	if name := jsonText(v); sources[name] != nil || name == targetSource {
+	if name := jsonText(v); sources[name] != nil || isTargetSource(name) {
 		return &name, nil
 	}
 	return nil, nil
@@ -467,7 +509,7 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 	if strOr(rec, "type") != "assistant" || !truthy(msg["usage"]) || !truthy(msg["id"]) || model == "" || strings.HasPrefix(model, "<") {
 		return 0, nil
 	}
-	usage, err := objOrEmpty(msg, "usage")
+	usageMap, err := objOrEmpty(msg, "usage")
 	if err != nil {
 		return 0, err
 	}
@@ -475,11 +517,11 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 	if !ok {
 		return 0, wrongType("id", "字符串", msg["id"])
 	}
-	read, write1h, write5m, err := claudeCacheTokens(usage)
+	read, write1h, write5m, err := claudeCacheTokens(usageMap)
 	if err != nil {
 		return 0, err
 	}
-	details, err := objOrEmpty(usage, "output_tokens_details")
+	details, err := objOrEmpty(usageMap, "output_tokens_details")
 	if err != nil {
 		return 0, err
 	}
@@ -495,11 +537,11 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 	if sidechain && state.Agent == nil {
 		state.Agent = strp(subagentType(path))
 	}
-	input, err := numOrZero(usage, "input_tokens")
+	input, err := numOrZero(usageMap, "input_tokens")
 	if err != nil {
 		return 0, err
 	}
-	output, err := numOrZero(usage, "output_tokens")
+	output, err := numOrZero(usageMap, "output_tokens")
 	if err != nil {
 		return 0, err
 	}
@@ -512,27 +554,30 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 		return 0, err
 	}
 	tier := "standard"
-	if strOr(usage, "speed") == "fast" {
+	if strOr(usageMap, "speed") == "fast" {
 		tier = "fast"
 	}
 	agent := strp(mainAgent)
 	if sidechain {
 		agent = state.Agent
 	}
+	cleanModel := modelBracketRe.ReplaceAllString(model, "")
+	pool := usage.PoolOf(acctlog.ToolClaude, cleanModel, tier)
 	ev := &Event{
+		Tool: acctlog.ToolClaude,
 		// 同一条消息按内容块拆成多行，子代理文件里也会再出现，按消息 id 只计一次
 		Ukey:               msgID,
 		Ts:                 ts,
 		File:               name,
-		Model:              strp(modelBracketRe.ReplaceAllString(model, "")),
+		Model:              strp(cleanModel),
 		Tier:               tier,
-		InputTokens:        int64(input) + read + write5m + write1h,
+		FreshInputTokens:   int64(input),
 		CachedInputTokens:  read,
 		CacheWrite5mTokens: write5m,
 		CacheWrite1hTokens: write1h,
 		OutputTokens:       int64(output),
 		ReasoningTokens:    int64(thinking),
-		LimitID:            strp(weekLimitID),
+		LimitID:            strp(pool.LimitID),
 		Agent:              agent,
 		Effort:             effort,
 	}
@@ -541,16 +586,16 @@ func (s *claudeSource) ingestLine(ctx *Context, path, name string, line []byte, 
 
 // claudeCacheTokens 从 usage 取缓存读取、1 小时缓存写入与 5 分钟缓存写入的 token，小数向零截断。
 // cache_creation 没有 5 分钟分项时，5 分钟写入取 cache_creation_input_tokens 减去 1 小时部分，不低于 0。
-func claudeCacheTokens(usage map[string]any) (read, write1h, write5m int64, err error) {
-	readN, err := numOrZero(usage, "cache_read_input_tokens")
+func claudeCacheTokens(usageMap map[string]any) (read, write1h, write5m int64, err error) {
+	readN, err := numOrZero(usageMap, "cache_read_input_tokens")
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	written, err := numOrZero(usage, "cache_creation_input_tokens")
+	written, err := numOrZero(usageMap, "cache_creation_input_tokens")
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	split, err := objOrEmpty(usage, "cache_creation")
+	split, err := objOrEmpty(usageMap, "cache_creation")
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -573,27 +618,29 @@ func claudeCacheTokens(usage map[string]any) (read, write1h, write5m int64, err 
 // 同一消息已记在某账号下时沿用该账号，否则按会话登记定归属；
 // 定不了（resume 复制来的旧消息）的放进 ctx.claudeDeferred，由 settleDeferred 在本轮扫完后再定。
 func addClaudeEvent(ctx *Context, rec map[string]any, msgID string, ts float64, ev *Event) (int, error) {
-	account, err := recordedAccount(ctx, msgID)
+	acctName, err := recordedAccount(ctx, msgID)
 	if err != nil {
 		return 0, err
 	}
-	if account == nil {
+	if acctName == nil {
 		var sessionID string
 		if v, ok := rec["sessionId"]; ok && v != nil {
 			sessionID = jsonText(v)
 		}
-		account = accountOf(ctx, sessionID, ts)
+		row, ok := accountOf(ctx, sessionID, ts)
+		if !ok {
+			ctx.claudeDeferred = append(ctx.claudeDeferred, ev)
+			return 0, nil
+		}
+		acctName = strp(row.account)
+		ev.AccountID = row.accountID
 	}
-	if account == nil {
-		ctx.claudeDeferred = append(ctx.claudeDeferred, ev)
-		return 0, nil
-	}
-	added, err := ctx.AddEvent(accountSource(*account), ev)
+	added, err := ctx.AddEvent(accountSource(*acctName), ev)
 	if err != nil {
 		return 0, err
 	}
 	if added {
-		ctx.claudeAdded[*account]++
+		ctx.claudeAdded[*acctName]++
 		return 1, nil
 	}
 	return 0, nil
@@ -618,54 +665,17 @@ func subagentType(path string) string {
 	return "subagent"
 }
 
-// CollectReadings：agent-usage record 把 7 天窗口的读数追加到这个文件（Claude Code 自己不把额度写进文件）。
-// 每个账号一个文件，路径见 Args.rateLimitLog。
+// CollectReadings 读取本账号的 rate-limits*.jsonl 并增量入库。
 func (s *claudeSource) CollectReadings(ctx *Context) error {
-	path := ctx.Args.rateLimitLog(s.name)
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil
-	}
-	_, err = ctx.SyncFiles(s, []string{path}, func(string) string { return "@rate-limits" }, s.ingestReadings, nil)
-	return err
-}
-
-func (s *claudeSource) ingestReadings(ctx *Context, path, name string, offset int64, state *fileState) (int64, int, error) {
-	return readJSONL(ctx, s.name, path, offset, func(line []byte) (int, error) {
-		rec, err := decodeObject(line)
-		if err != nil {
-			return 0, err
-		}
-		ts, err := requireNum(rec, "ts")
-		if err != nil {
-			return 0, err
-		}
-		used, err := requireNum(rec, "used_percentage")
-		if err != nil {
-			return 0, err
-		}
-		resets, err := requireNum(rec, "resets_at")
-		if err != nil {
-			return 0, err
-		}
-		var droppedFrom *float64
-		if from, present, err := numField(rec, "dropped_from"); err != nil {
-			return 0, err
-		} else if present {
-			droppedFrom = floatp(from)
-		}
-		added, err := ctx.AddReading(s.name, weekLimitID, weekMinutes, ts, used, int64(resets), droppedFrom)
-		if err != nil || !added {
-			return 0, err
-		}
-		return 1, nil
-	})
+	return collectReadingsFor(ctx, s)
 }
 
 // cloneAs：共用这份会话日志扫描、价格沿用本来源价格表的另一个账号来源。
 func (s *claudeSource) cloneAs(name string) *claudeSource {
 	own := *s
 	own.baseSource.name = name
+	own.baseSource.tool = acctlog.ToolClaude
+	own.baseSource.account = name
 	own.baseSource.priceFrom = s.name
 	return &own
 }

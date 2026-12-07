@@ -59,20 +59,40 @@ func TestEstimateQuota(t *testing.T) {
 		wantRange []float64 // nil 表示期望没有取整区间
 	}{
 		{
-			// 周期开头已有 10% 不在本机日志里：比值口径会被带偏，增量口径不受影响
-			name:      "读数跨度足够时取增量口径",
-			points:    []readingPoint{{used: 10, cost: 0}, {used: 11, cost: 10}, {used: 12, cost: 20}, {used: 15, cost: 50}},
+			// 周期开头已有 10% 不在本机日志里：比值口径会被带偏，增量口径不受影响；显式 step=1 给出 1% 区间
+			name: "读数跨度足够时取增量口径",
+			points: []readingPoint{
+				{used: 10, cost: 0, step: 1}, {used: 11, cost: 10, step: 1},
+				{used: 12, cost: 20, step: 1}, {used: 15, cost: 50, step: 1},
+			},
 			method:    "delta",
 			estimate:  1000.0,
 			ratio:     ratio(333.33),
 			wantRange: []float64{312.5, 333.33},
 		},
 		{
-			name:      "上跳跨度不足 3 点时只用比值口径",
-			points:    []readingPoint{{used: 10, cost: 0}, {used: 11, cost: 10}, {used: 12, cost: 20}},
+			name: "上跳跨度不足 3 点时只用比值口径",
+			points: []readingPoint{
+				{used: 10, cost: 0, step: 1}, {used: 11, cost: 10, step: 1}, {used: 12, cost: 20, step: 1},
+			},
 			method:    "ratio",
 			estimate:  166.67,
 			wantRange: []float64{153.85, 166.67},
+		},
+		{
+			// 0.1% 精度读数恰落在整数点：按 [used, used+0.1) 计算，不误出 1% 区间
+			name:      "0.1% 精度落在整数点不误出 1% 区间",
+			points:    []readingPoint{{used: 20, cost: 100, step: 0.1}},
+			method:    "ratio",
+			estimate:  500.0,
+			wantRange: []float64{497.51, 500.0},
+		},
+		{
+			// 连续浮点精度（step=0）恰落在整数点：无取整区间，不误出 1% 区间
+			name:     "连续精度落在整数点无取整区间",
+			points:   []readingPoint{{used: 20, cost: 100, step: 0}},
+			method:   "ratio",
+			estimate: 500.0,
 		},
 		{
 			// 两段的上跳跨度各是 1 和 2 点，加起来满 3 点

@@ -1,24 +1,23 @@
-// Package reading 记 Claude Code 交出的每周额度读数，是 agent-usage record 的实现，也给跑着 Claude Code 的 Go 程序
-// （比如 Zeta 的主机端）在进程内直接调用，不必为每条额度起一个 agent-usage 进程。
+// Package reading 是纯结构化的多工具额度读数记录器，供 accounts.QuotaStore、slotstore.QuotaStore、
+// `zeta-helper usage record` 与状态栏调用方统一落盘额度读数。
 //
-// Claude Code 只把额度交给它的调用方：stream-json 输出里的 rate_limit_event，和 control 请求 get_usage 的应答。
-// Parse 认下列写法：
-//
-//   - stream-json 的一整行：{"type":"rate_limit_event","rate_limit_info":{…}}
-//   - 只有 rate_limit_info：{"unifiedWindows":{"seven_day":{"utilization":0.4,"resetsAt":1790442000}},…}，
-//     utilization 是 0～1 的比例，resetsAt 是 epoch 秒
-//   - get_usage 的应答：{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"resets_at":"…"}},…}，
-//     utilization 是 0～100 的百分比，resets_at 是 ISO-8601 时间
-//
-// 只记 7 天窗口。读数追加在数据目录的 rate-limits[.<账号>].jsonl（LogPath），agent-usage 入库时按行读。
+// 读数按 (tool, account) 追加在数据目录的 rate-limits*.jsonl（Claude 主号 rate-limits.jsonl，
+// Claude 其余账号 rate-limits.<account>.jsonl，Codex / Antigravity 为 rate-limits.<tool>.<account>.jsonl，
+// 因 account.Valid 禁止 '.' 故与 Claude 账号名绝不冲突）；去重状态 .state 按
+// (tool, account, limit_id, window_minutes) 独立拆分，避免同账号多桶或多窗口互相覆盖。
 package reading
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,33 +27,88 @@ import (
 )
 
 const (
-	// PrimaryAccount 是主号：没装 claude-switch、或它没有切换记录时的账号名。
+	// PrimaryAccount 是 Claude 默认主号名。
 	PrimaryAccount = account.Default
-	// Window 是读数记的窗口：7 天限额。
+	// ToolClaude 是 Claude Code 工具标识。
+	ToolClaude = "claude"
+	// Window 是 Claude 7 天全模型限额的默认标识。
 	Window = "seven_day"
+	// FiveHourMinutes 与 WeeklyMinutes 是 5 小时与 7 天窗口的标准时长（分钟）。
+	FiveHourMinutes = 300
+	WeeklyMinutes   = 10080
 	// ResetsJitter 是同一个窗口的重置时刻在各次响应之间的误差（秒），差这么多以内算同一个周期。
 	ResetsJitter = 120
-	// DropMin：同一窗口里读数比上一条低这么多个百分点才算回落（官方中途清零、重算档位）；
-	// 几个对话的响应乱序到达只会差一个点。
+	// DropMin：同一窗口里读数比上一条低这么多个百分点才算回落（官方中途清零、重算档位）。
 	DropMin = 3.0
 )
 
-// ErrNotReading 是交来的 JSON 不是认得的额度写法。
+// ErrNotReading 是交来的 JSON 不是认得的额度写法（供 CLI usage record 返回）。
 var ErrNotReading = errors.New("不是认得的额度 JSON（rate_limit_event、rate_limit_info 或 get_usage 的应答）")
 
-// Reading 是一份 7 天窗口读数：已用百分比（0～100）与重置时刻（epoch 秒）。
-type Reading struct {
-	Used     float64
-	ResetsAt int64
+// Entry 是一条结构化额度窗口读数，交由 Append 去重并写入读数日志。
+type Entry struct {
+	Tool          string
+	Account       string
+	AccountID     string
+	LimitID       string
+	WindowMinutes int
+	Used          float64
+	ResetsAt      int64
+	Step          float64
 }
 
-// Line 是读数文件里的一行，也是旁边 .state 文件的内容（上一条记下的读数）。
+// Line 是读数文件（rate-limits*.jsonl）与去重状态文件（.state）中的一行。
+// 兼容缺省字段的历史 Claude 行：空 Tool 视为 claude，空 LimitID 回退 Window（再回退 seven_day），
+// 零 WindowMinutes 按 LimitID 推断，缺 Step（nil）按历史口径推断。
 type Line struct {
-	TS          int64    `json:"ts"`
-	Window      string   `json:"window"`
-	Used        float64  `json:"used_percentage"`
-	ResetsAt    int64    `json:"resets_at"`
-	DroppedFrom *float64 `json:"dropped_from,omitempty"`
+	TS            int64    `json:"ts"`
+	Tool          string   `json:"tool,omitempty"`
+	Account       string   `json:"account,omitempty"`
+	AccountID     string   `json:"account_id,omitempty"`
+	Window        string   `json:"window,omitempty"`
+	LimitID       string   `json:"limit_id,omitempty"`
+	WindowMinutes int      `json:"window_minutes,omitempty"`
+	Used          float64  `json:"used_percentage"`
+	ResetsAt      int64    `json:"resets_at"`
+	Step          *float64 `json:"step,omitempty"`
+	DroppedFrom   *float64 `json:"dropped_from,omitempty"`
+}
+
+// EffectiveTool 返回归属工具名；历史记录省略 tool 时返回 claude。
+func (l Line) EffectiveTool() string {
+	return cmp.Or(strings.TrimSpace(l.Tool), ToolClaude)
+}
+
+// EffectiveLimitID 返回额度池标识；历史记录省略 limit_id 时回退 window，再回退 seven_day。
+func (l Line) EffectiveLimitID() string {
+	return cmp.Or(strings.TrimSpace(l.LimitID), strings.TrimSpace(l.Window), Window)
+}
+
+// EffectiveWindowMinutes 返回窗口时长（分钟）；历史记录省略时按 limit_id 推断。
+func (l Line) EffectiveWindowMinutes() int {
+	if l.WindowMinutes > 0 {
+		return l.WindowMinutes
+	}
+	return inferWindowMinutes(l.EffectiveLimitID())
+}
+
+// EffectiveStep 返回读数精度步长（百分点）；显式写入的 Step（含连续浮点 0）原样返回，
+// 历史未写 step 的行若含小数视为 0、否则视为 1。
+func (l Line) EffectiveStep() float64 {
+	if l.Step != nil {
+		return *l.Step
+	}
+	if math.Abs(l.Used-math.Round(l.Used)) > 1e-9 {
+		return 0
+	}
+	return 1
+}
+
+// LogFile 是数据目录下识别出的单个读数日志文件及其归属工具与账号名。
+type LogFile struct {
+	Path    string
+	Tool    string
+	Account string
 }
 
 // Dir 是 home 下的数据目录：环境变量 AGENT_USAGE_DATA_DIR 非空时取它，否则是 home/.local/share/agent-usage。
@@ -65,120 +119,136 @@ func Dir(home string) string {
 	return filepath.Join(home, ".local/share/agent-usage")
 }
 
-// LogPath 是账号的读数文件：主号 rate-limits.jsonl，其余 rate-limits.<账号>.jsonl。
+// LogPath 是 Claude 账号的读数文件：主号 rate-limits.jsonl，其余 rate-limits.<账号>.jsonl。
 func LogPath(dir, name string) string {
-	if name == PrimaryAccount {
-		return filepath.Join(dir, "rate-limits.jsonl")
-	}
-	return filepath.Join(dir, "rate-limits."+name+".jsonl")
+	return LogPathFor(dir, ToolClaude, name)
 }
 
-// payload 一次装下认得的写法；rate_limit_info 包着的那层再解一次。
-type payload struct {
-	Info      json.RawMessage           `json:"rate_limit_info"`
-	Windows   map[string]*unifiedWindow `json:"unifiedWindows"`
-	Available *bool                     `json:"rate_limits_available"`
-	Limits    *rateLimitsPayload        `json:"rate_limits"`
-}
-
-type unifiedWindow struct {
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    *float64 `json:"resetsAt"`
-}
-
-type rateLimitsPayload struct {
-	SevenDay *struct {
-		Utilization        *float64 `json:"utilization"`
-		UtilizationPrecise *float64 `json:"utilization_precise"`
-		ResetsAt           string   `json:"resets_at"`
-	} `json:"seven_day"`
-	Rows []rateLimitRow `json:"limits"`
-}
-
-type rateLimitRow struct {
-	Kind           string   `json:"kind"`
-	Percent        *float64 `json:"percent"`
-	PercentPrecise *float64 `json:"percent_precise"`
-	ResetsAt       string   `json:"resets_at"`
-}
-
-// Parse 从额度 JSON 里取 7 天窗口读数；认得写法但没带 7 天窗口时 ok 为 false，不认得时是 ErrNotReading。
-func Parse(data []byte) (r Reading, ok bool, err error) {
-	var p payload
-	if json.Unmarshal(data, &p) != nil {
-		return r, false, ErrNotReading
-	}
-	if p.Info != nil {
-		inner := p.Info
-		if p = (payload{}); json.Unmarshal(inner, &p) != nil {
-			return r, false, ErrNotReading
+// LogPathFor 返回 (tool, acct) 对应的读数日志路径。
+// Claude 主号为 rate-limits.jsonl、其余 Claude 账号为 rate-limits.<account>.jsonl；
+// 非 Claude 工具为 rate-limits.<tool>.<account>.jsonl，与 Claude 账号名互不冲突。
+func LogPathFor(dir, tool, acct string) string {
+	tool = normalizeTool(tool)
+	acct = strings.TrimSpace(acct)
+	if tool == ToolClaude {
+		if acct == "" || acct == PrimaryAccount {
+			return filepath.Join(dir, "rate-limits.jsonl")
 		}
+		return filepath.Join(dir, "rate-limits."+acct+".jsonl")
 	}
-	switch {
-	case p.Windows != nil:
-		return parseUnifiedWindow(p.Windows[Window])
-	case p.Available != nil:
-		if !*p.Available || p.Limits == nil {
-			return r, false, nil
+	if acct == "" {
+		acct = tool
+	}
+	return filepath.Join(dir, "rate-limits."+tool+"."+acct+".jsonl")
+}
+
+// ParseLogFileName 解析读数日志文件名，返回归属工具与账号名。
+func ParseLogFileName(base string) (tool, acct string, ok bool) {
+	if base == "rate-limits.jsonl" {
+		return ToolClaude, PrimaryAccount, true
+	}
+	stem, hasPrefix := strings.CutPrefix(base, "rate-limits.")
+	if !hasPrefix {
+		return "", "", false
+	}
+	stem, hasSuffix := strings.CutSuffix(stem, ".jsonl")
+	if !hasSuffix || stem == "" {
+		return "", "", false
+	}
+	if t, a, hasDot := strings.Cut(stem, "."); hasDot {
+		if t == "" || a == "" || strings.Contains(a, ".") {
+			return "", "", false
 		}
-		return parseRateLimits(p.Limits)
+		return t, a, true
 	}
-	return r, false, ErrNotReading
+	return ToolClaude, stem, true
 }
 
-func parseUnifiedWindow(w *unifiedWindow) (Reading, bool, error) {
-	if w == nil || w.Utilization == nil || w.ResetsAt == nil {
-		return Reading{}, false, nil
+// ListLogs 列出 dir 下所有合法的 rate-limits*.jsonl 读数文件（按路径升序）。
+func ListLogs(dir string) ([]LogFile, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
-	used := cleanRatioPercent(*w.Utilization * 100)
-	if !isFinite(used) || !isFinite(*w.ResetsAt) {
-		return Reading{}, false, nil
-	}
-	return Reading{Used: used, ResetsAt: int64(*w.ResetsAt)}, true, nil
-}
-
-// parseRateLimits 优先读取高精度字段（seven_day.utilization_precise 或 limits[].percent_precise），缺省时回退常规读数。
-func parseRateLimits(limits *rateLimitsPayload) (Reading, bool, error) {
-	if sd := limits.SevenDay; sd != nil && sd.UtilizationPrecise != nil {
-		return parsePercentReading(*sd.UtilizationPrecise, sd.ResetsAt)
-	}
-	weekly := findWeeklyAllRow(limits.Rows)
-	if weekly != nil && weekly.PercentPrecise != nil {
-		return parsePercentReading(*weekly.PercentPrecise, weekly.ResetsAt)
-	}
-	if sd := limits.SevenDay; sd != nil && sd.Utilization != nil {
-		return parsePercentReading(*sd.Utilization, sd.ResetsAt)
-	}
-	if weekly != nil && weekly.Percent != nil {
-		return parsePercentReading(*weekly.Percent, weekly.ResetsAt)
-	}
-	return Reading{}, false, nil
-}
-
-func findWeeklyAllRow(rows []rateLimitRow) *rateLimitRow {
-	for i := range rows {
-		if rows[i].Kind == "weekly_all" {
-			return &rows[i]
-		}
-	}
-	return nil
-}
-
-func parsePercentReading(percent float64, resetsAt string) (Reading, bool, error) {
-	at, err := time.Parse(time.RFC3339Nano, resetsAt)
 	if err != nil {
-		return Reading{}, false, nil
+		return nil, err
 	}
-	if !isFinite(percent) {
-		return Reading{}, false, nil
+	var out []LogFile
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		tool, acct, ok := ParseLogFileName(e.Name())
+		if !ok {
+			continue
+		}
+		out = append(out, LogFile{
+			Path:    filepath.Join(dir, e.Name()),
+			Tool:    tool,
+			Account: acct,
+		})
 	}
-	return Reading{Used: percent, ResetsAt: at.Unix()}, true, nil
+	slices.SortFunc(out, func(a, b LogFile) int { return strings.Compare(a.Path, b.Path) })
+	return out, nil
+}
+
+// StatePath 返回 (tool, acct, limitID, windowMinutes) 独立的去重状态文件路径。
+func StatePath(dir, tool, acct, limitID string, windowMinutes int) string {
+	tool = normalizeTool(tool)
+	acct = normalizeAccount(tool, acct)
+	limitID = cmp.Or(strings.TrimSpace(limitID), Window)
+	if windowMinutes <= 0 {
+		windowMinutes = inferWindowMinutes(limitID)
+	}
+	name := fmt.Sprintf("rate-limits.%s.%s.%s.%dm.state",
+		sanitizeSegment(tool), sanitizeSegment(acct), sanitizeSegment(limitID), windowMinutes)
+	return filepath.Join(dir, name)
+}
+
+func legacyStatePath(dir, acct string) string {
+	return strings.TrimSuffix(LogPath(dir, acct), ".jsonl") + ".state"
+}
+
+func normalizeTool(tool string) string {
+	return cmp.Or(strings.ToLower(strings.TrimSpace(tool)), ToolClaude)
+}
+
+func normalizeAccount(tool, acct string) string {
+	if s := strings.TrimSpace(acct); s != "" {
+		return s
+	}
+	if tool == ToolClaude {
+		return PrimaryAccount
+	}
+	return tool
+}
+
+func inferWindowMinutes(limitID string) int {
+	switch strings.ToLower(strings.TrimSpace(limitID)) {
+	case "five_hour", "session":
+		return FiveHourMinutes
+	default:
+		return WeeklyMinutes
+	}
+}
+
+func sanitizeSegment(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
 }
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-// cleanRatioPercent 清理比例换算或减法带来的二进制浮点尾差（如 0.9×100 = 90.00000000000001），
-// 保留足够小数位以避免截断高精度读数。
+// cleanRatioPercent 清理比例换算或减法带来的二进制浮点尾差（如 10.2 - 7.2 = 3.000000000000001）。
 func cleanRatioPercent(p float64) float64 {
 	if !isFinite(p) || math.Abs(p) >= 1e6 {
 		return p
@@ -186,22 +256,44 @@ func cleanRatioPercent(p float64) float64 {
 	return math.Round(p*1e9) / 1e9
 }
 
-// Next 返回读数 r 该追加的一行；ok 为 false 时不记。last 是上一条记下的读数（零值表示还没有）。
-// 记的是：更晚的窗口；同一窗口里更高的百分比；同一窗口里比上一条低 DropMin 个点以上（带 dropped_from）。
-// 更早的窗口迟到了、或同一窗口里没变或只小幅回落时不记。
-func Next(r Reading, now int64, last Line) (line Line, ok bool) {
-	if r.ResetsAt < last.ResetsAt-ResetsJitter {
+// Next 返回结构化读数 e 该追加的一行；ok 为 false 时不记。last 是同窗口上一条记下的读数（零值表示还没有）。
+// 记的是：更晚的周期；同一周期里更高的百分比；同一周期里比上一条低 DropMin 个点以上（带 dropped_from）。
+// 更早的周期迟到了、重置时刻无效或同一周期内未变/仅小幅回落时不记。
+func Next(e Entry, now int64, last Line) (line Line, ok bool) {
+	if e.ResetsAt <= 0 || !isFinite(e.Used) || !isFinite(e.Step) || e.Step < 0 {
 		return line, false
 	}
-	line = Line{TS: now, Window: Window, Used: r.Used, ResetsAt: r.ResetsAt}
-	if r.ResetsAt-last.ResetsAt > ResetsJitter {
+	if last.ResetsAt > 0 && e.ResetsAt < last.ResetsAt-ResetsJitter {
+		return line, false
+	}
+	tool := normalizeTool(e.Tool)
+	acct := normalizeAccount(tool, e.Account)
+	limitID := cmp.Or(strings.TrimSpace(e.LimitID), Window)
+	winMins := e.WindowMinutes
+	if winMins <= 0 {
+		winMins = inferWindowMinutes(limitID)
+	}
+	step := e.Step
+	line = Line{
+		TS:            now,
+		Tool:          tool,
+		Account:       acct,
+		AccountID:     strings.TrimSpace(e.AccountID),
+		Window:        limitID,
+		LimitID:       limitID,
+		WindowMinutes: winMins,
+		Used:          e.Used,
+		ResetsAt:      e.ResetsAt,
+		Step:          &step,
+	}
+	if last.ResetsAt == 0 || e.ResetsAt-last.ResetsAt > ResetsJitter {
 		return line, true
 	}
 	line.ResetsAt = last.ResetsAt
-	if r.Used > last.Used {
+	if e.Used > last.Used {
 		return line, true
 	}
-	if cleanRatioPercent(last.Used-r.Used) >= DropMin {
+	if cleanRatioPercent(last.Used-e.Used) >= DropMin {
 		from := last.Used
 		line.DroppedFrom = &from
 		return line, true
@@ -209,14 +301,19 @@ func Next(r Reading, now int64, last Line) (line Line, ok bool) {
 	return line, false
 }
 
-// statePath 是读数文件旁边记上一条读数的 .state。
-func statePath(dir, name string) string {
-	return strings.TrimSuffix(LogPath(dir, name), ".jsonl") + ".state"
-}
-
-// Append 按 Next 把读数追加进 dir 下账号 name 的读数文件，并更新旁边的 .state；记了一行时 recorded 为真。
-// 几个程序同时记时由 dir 里的 rate-limits.lock 排队（flock），读 .state、追加、写 .state 是一整步。
-func Append(dir, name string, r Reading, now time.Time) (recorded bool, err error) {
+// Append 按 Next 将结构化读数 e 追加进 dir 下对应账号的读数文件，并更新独立 .state；记了一行时 recorded 为真。
+// 并发写入由 dir 里的 rate-limits.lock 排队（flock），读 .state、追加、写 .state 为原子一步。
+func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
+	if dir == "" || e.ResetsAt <= 0 || !isFinite(e.Used) {
+		return false, nil
+	}
+	tool := normalizeTool(e.Tool)
+	acct := normalizeAccount(tool, e.Account)
+	limitID := cmp.Or(strings.TrimSpace(e.LimitID), Window)
+	winMins := e.WindowMinutes
+	if winMins <= 0 {
+		winMins = inferWindowMinutes(limitID)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
@@ -228,16 +325,13 @@ func Append(dir, name string, r Reading, now time.Time) (recorded bool, err erro
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return false, err
 	}
-	state := statePath(dir, name)
-	var last Line
-	if data, err := os.ReadFile(state); err == nil {
-		if json.Unmarshal(data, &last) != nil {
-			last = Line{} // 读不懂的 .state 当作没有上一条：多记一行无害
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	state := StatePath(dir, tool, acct, limitID, winMins)
+	last, err := readLastState(dir, state, tool, acct, limitID, winMins)
+	if err != nil {
 		return false, err
 	}
-	line, ok := Next(r, now.Unix(), last)
+	e.Tool, e.Account, e.LimitID, e.WindowMinutes = tool, acct, limitID, winMins
+	line, ok := Next(e, now.Unix(), last)
 	if !ok {
 		return false, nil
 	}
@@ -245,7 +339,8 @@ func Append(dir, name string, r Reading, now time.Time) (recorded bool, err erro
 	if err != nil {
 		return false, err
 	}
-	f, err := os.OpenFile(LogPath(dir, name), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	logPath := LogPathFor(dir, tool, acct)
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 	if err != nil {
 		return false, err
 	}
@@ -259,16 +354,44 @@ func Append(dir, name string, r Reading, now time.Time) (recorded bool, err erro
 	return true, atomicfile.WriteAtomic(state, encoded)
 }
 
-// Record 是给别的程序用的一步：从额度 JSON 取读数，记到 home 下 claude-switch 当前的账号名下（数据目录见 Dir）。
-// 没带 7 天窗口、读数没变、当前是 claude-switch 的非账号目标时什么都不记；不认得的 JSON 返回 ErrNotReading。
-func Record(home string, data []byte, now time.Time) (recorded bool, err error) {
-	r, ok, err := Parse(data)
-	if err != nil || !ok {
-		return false, err
+func readLastState(dir, state, tool, acct, limitID string, winMins int) (Line, error) {
+	data, err := os.ReadFile(state)
+	if errors.Is(err, os.ErrNotExist) && tool == ToolClaude && limitID == Window && winMins == WeeklyMinutes {
+		data, err = os.ReadFile(legacyStatePath(dir, acct))
 	}
-	name := account.Current(home)
-	if account.IsTarget(home, name) {
-		return false, nil
+	if errors.Is(err, os.ErrNotExist) {
+		return Line{}, nil
 	}
-	return Append(Dir(home), name, r, now)
+	if err != nil {
+		return Line{}, err
+	}
+	var last Line
+	if json.Unmarshal(data, &last) != nil {
+		return Line{}, nil
+	}
+	return last, nil
+}
+
+// ReadLog 读取单份 rate-limits*.jsonl 文件，兼容缺少新字段的历史行；坏行计入 badLines 并跳过。
+func ReadLog(path string) (lines []Line, badLines int, err error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	for raw := range bytes.SplitSeq(data, []byte{'\n'}) {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 {
+			continue
+		}
+		var l Line
+		if json.Unmarshal(trimmed, &l) != nil || l.TS <= 0 || l.ResetsAt <= 0 || !isFinite(l.Used) {
+			badLines++
+			continue
+		}
+		lines = append(lines, l)
+	}
+	return lines, badLines, nil
 }

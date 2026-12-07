@@ -5,148 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
-// rate_limit_info 与 get_usage 应答的写法取自 Claude Code 2.1.328 的 stream-json 输出（Zeta 的 helper/accounts 实测）。
-const (
-	sampleInfo  = `{"status":"allowed","resetsAt":1795057510,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1795057510,"status":"allowed"},"seven_day":{"utilization":0.9,"resetsAt":1795313110,"status":"allowed"}}}`
-	sampleUsage = `{"rate_limits_available":true,"subscription_type":"max","rate_limits":{"five_hour":{"utilization":25,"resets_at":"2026-11-19T03:05:10.000Z"},"seven_day":{"utilization":40,"resets_at":"2026-11-22T02:05:10.000Z"}}}`
-	// sampleLive 是 Claude Code 2.1.330 的 stream-json 实录（uuid 与 session_id 换成了假值）。
-	sampleLive = `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1795885200,"rateLimitType":"seven_day","utilization":0.9,"overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"surpassedThreshold":0.75,"unifiedWindows":{"seven_day":{"utilization":0.9,"resetsAt":1795885200,"status":"allowed_warning","surpassedThreshold":0.75}},"overageEnabled":false},"uuid":"00000000-0000-4000-8000-000000000001","session_id":"00000000-0000-4000-8000-000000000002"}`
-)
-
-func TestParseReadingAcceptsTheThreeShapes(t *testing.T) {
-	usageReset, _ := time.Parse(time.RFC3339, "2026-11-22T02:05:10Z")
-	for _, c := range []struct {
-		name, in string
-		want     Reading
-	}{
-		{"stream-json 整行", `{"type":"rate_limit_event","rate_limit_info":` + sampleInfo + `,"session_id":"s"}`, Reading{Used: 90, ResetsAt: 1795313110}},
-		{"只有 rate_limit_info", sampleInfo, Reading{Used: 90, ResetsAt: 1795313110}},
-		{"get_usage 应答", sampleUsage, Reading{Used: 40, ResetsAt: usageReset.Unix()}},
-		{"2.1.330 实录：只带 7 天窗口、额度告警", sampleLive, Reading{Used: 90, ResetsAt: 1795885200}},
-	} {
-		got, ok, err := Parse([]byte(c.in))
-		if err != nil || !ok || got != c.want {
-			t.Errorf("%s: = %+v, %v, %v，期望 %+v", c.name, got, ok, err, c.want)
-		}
-	}
-}
-
-func TestParseReadingWithoutWeekWindowRecordsNothing(t *testing.T) {
-	for _, in := range []string{
-		`{"unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1795057510}}}`,
-		`{"rate_limits_available":false}`,
-		`{"rate_limits_available":true,"rate_limits":{"seven_day":null}}`,
-		`{"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":25,"resets_at":"2026-11-19T03:05:10.000Z"},{"kind":"weekly_scoped","percent":78,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-	} {
-		if _, ok, err := Parse([]byte(in)); ok || err != nil {
-			t.Errorf("%s: ok=%v err=%v，期望不记也不报错", in, ok, err)
-		}
-	}
-}
-
-func TestParseReadingFromLimitsArray(t *testing.T) {
-	usageReset, _ := time.Parse(time.RFC3339, "2026-11-22T02:05:10Z")
-	for _, c := range []struct {
-		name, in string
-		want     Reading
-	}{
-		{
-			"仅含 limits 数组（percent）",
-			`{"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":25,"resets_at":"2026-11-19T03:05:10.000Z"},{"kind":"weekly_all","percent":62,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-			Reading{Used: 62, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"仅含 limits 数组（优先 percent_precise 且不截断）",
-			`{"rate_limits_available":true,"rate_limits":{"seven_day":null,"limits":[{"kind":"weekly_all","percent":62,"percent_precise":62.456,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-			Reading{Used: 62.456, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"limits 高精度连续浮点不截断",
-			`{"rate_limits_available":true,"rate_limits":{"seven_day":null,"limits":[{"kind":"weekly_all","percent":12.345679,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-			Reading{Used: 12.345679, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"seven_day 优先取 utilization_precise",
-			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"utilization_precise":40.3,"resets_at":"2026-11-22T02:05:10.000Z"}}}`,
-			Reading{Used: 40.3, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"seven_day 仅有 utilization_precise",
-			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization_precise":40.75,"resets_at":"2026-11-22T02:05:10.000Z"}}}`,
-			Reading{Used: 40.75, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"seven_day 为整数时优先取 limits 的 percent_precise",
-			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"resets_at":"2026-11-22T02:05:10.000Z"},"limits":[{"kind":"weekly_all","percent":40,"percent_precise":40.4,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-			Reading{Used: 40.4, ResetsAt: usageReset.Unix()},
-		},
-		{
-			"unifiedWindows 比例换算清理浮点尾差且不截断高精度小数",
-			`{"unifiedWindows":{"seven_day":{"utilization":0.62456,"resetsAt":1795313110}}}`,
-			Reading{Used: 62.456, ResetsAt: 1795313110},
-		},
-	} {
-		got, ok, err := Parse([]byte(c.in))
-		if err != nil || !ok || got != c.want {
-			t.Errorf("%s: = %+v, %v, %v，期望 %+v", c.name, got, ok, err, c.want)
-		}
-	}
-}
-
-func TestParseReadingRejectsOtherJSON(t *testing.T) {
-	for _, in := range []string{`{"type":"assistant"}`, `[1]`, `not json`, `null`, `{"rate_limit_info":3}`, `{"unifiedWindows":null}`} {
-		if _, _, err := Parse([]byte(in)); !errors.Is(err, ErrNotReading) {
-			t.Errorf("%s: err = %v，期望 ErrNotReading", in, err)
-		}
-	}
-}
-
-func TestNextReadingKeepsOnlyChanges(t *testing.T) {
-	const resets = 1_790_442_000
-	last := Line{TS: 1, Window: "seven_day", Used: 50, ResetsAt: resets}
-	drop := 50.0
-	for _, c := range []struct {
-		name    string
-		r       Reading
-		last    Line
-		ok      bool
-		used    float64
-		resets  int64
-		dropped *float64
-	}{
-		{"头一份", Reading{Used: 10, ResetsAt: resets}, Line{}, true, 10, resets, nil},
-		{"同一窗口升高", Reading{Used: 51, ResetsAt: resets + 1}, last, true, 51, resets, nil},
-		{"同一窗口没变", Reading{Used: 50, ResetsAt: resets}, last, false, 0, 0, nil},
-		{"乱序到达小幅回落", Reading{Used: 48, ResetsAt: resets}, last, false, 0, 0, nil},
-		{"中途清零", Reading{Used: 2, ResetsAt: resets}, last, true, 2, resets, &drop},
-		{"新窗口", Reading{Used: 1, ResetsAt: resets + 7*86400}, last, true, 1, resets + 7*86400, nil},
-		{"旧窗口迟到", Reading{Used: 99, ResetsAt: resets - 7*86400}, last, false, 0, 0, nil},
-		{"浮点边界恰好回落3个点", Reading{Used: 7.2, ResetsAt: resets}, Line{Used: 10.2, ResetsAt: resets}, true, 7.2, resets, new(10.2)},
-	} {
-		got, ok := Next(c.r, 100, c.last)
-		if ok != c.ok {
-			t.Errorf("%s: ok = %v，期望 %v", c.name, ok, c.ok)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if got.Used != c.used || got.ResetsAt != c.resets || got.TS != 100 || got.Window != "seven_day" ||
-			(got.DroppedFrom == nil) != (c.dropped == nil) || (c.dropped != nil && *got.DroppedFrom != *c.dropped) {
-			t.Errorf("%s: = %+v", c.name, got)
-		}
-	}
-}
-
-func readLines(t *testing.T, path string) []string {
+func readRawLines(t *testing.T, path string) []string {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -158,25 +24,224 @@ func readLines(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// 几个程序同时 record：读 .state、追加、写 .state 由锁串成一整步，所以每一行都按它的上一行判断：要么比上一行高、
-// 不带 dropped_from，要么 dropped_from 正是上一行的百分比；.state 是最后一行。没有锁时会有两次 record 读到同一份
-// .state，记下的行就对不上它的上一行。
+func TestNextStructuredReadingKeepsOnlyChanges(t *testing.T) {
+	const resets = 1_790_442_000
+	step1 := 1.0
+	last := Line{
+		TS:            1,
+		Tool:          "claude",
+		Account:       "claude",
+		Window:        "seven_day",
+		LimitID:       "seven_day",
+		WindowMinutes: WeeklyMinutes,
+		Used:          50,
+		ResetsAt:      resets,
+		Step:          &step1,
+	}
+	drop := 50.0
+	dropEdge := 10.2
+	for _, c := range []struct {
+		name    string
+		e       Entry
+		last    Line
+		ok      bool
+		used    float64
+		resets  int64
+		step    float64
+		dropped *float64
+	}{
+		{"头一份连续精度", Entry{Tool: "agy", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: resets, Step: 0}, Line{}, true, 10, resets, 0, nil},
+		{"同一窗口升高", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: resets + 1, Step: 1}, last, true, 51, resets, 1, nil},
+		{"同一窗口没变", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
+		{"乱序到达小幅回落", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 48, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
+		{"中途清零", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 2, ResetsAt: resets, Step: 1}, last, true, 2, resets, 1, &drop},
+		{"新窗口", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 1, ResetsAt: resets + 7*86400, Step: 0.1}, last, true, 1, resets + 7*86400, 0.1, nil},
+		{"旧窗口迟到", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 99, ResetsAt: resets - 7*86400, Step: 1}, last, false, 0, 0, 0, nil},
+		{"浮点边界恰好回落3个点", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 7.2, ResetsAt: resets, Step: 0.1}, Line{Used: 10.2, ResetsAt: resets}, true, 7.2, resets, 0.1, &dropEdge},
+		{"无效重置时刻不记", Entry{Tool: "agy", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 0, ResetsAt: 0, Step: 0}, Line{}, false, 0, 0, 0, nil},
+	} {
+		got, ok := Next(c.e, 100, c.last)
+		if ok != c.ok {
+			t.Errorf("%s: ok = %v，期望 %v", c.name, ok, c.ok)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if got.Used != c.used || got.ResetsAt != c.resets || got.TS != 100 || got.Step == nil || *got.Step != c.step ||
+			(got.DroppedFrom == nil) != (c.dropped == nil) || (c.dropped != nil && *got.DroppedFrom != *c.dropped) {
+			t.Errorf("%s: = %+v", c.name, got)
+		}
+	}
+}
+
+func TestLogPathAndParseLogFileNameNoCollision(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		tool, acct, wantBase string
+	}{
+		{"claude", "claude", "rate-limits.jsonl"},
+		{"claude", "work", "rate-limits.work.jsonl"},
+		// 允许 Claude 账号命名为 codex / agy，绝不与 Codex / Agy 的 rate-limits.<tool>.<acct>.jsonl 冲突
+		{"claude", "codex", "rate-limits.codex.jsonl"},
+		{"claude", "agy", "rate-limits.agy.jsonl"},
+		{"codex", "codex", "rate-limits.codex.codex.jsonl"},
+		{"codex", "codex-b", "rate-limits.codex.codex-b.jsonl"},
+		{"agy", "agy", "rate-limits.agy.agy.jsonl"},
+	}
+	for _, tc := range cases {
+		p := LogPathFor(dir, tc.tool, tc.acct)
+		if filepath.Base(p) != tc.wantBase {
+			t.Fatalf("LogPathFor(%s, %s) = %s, want %s", tc.tool, tc.acct, filepath.Base(p), tc.wantBase)
+		}
+		gotTool, gotAcct, ok := ParseLogFileName(tc.wantBase)
+		if !ok || gotTool != tc.tool || gotAcct != tc.acct {
+			t.Fatalf("ParseLogFileName(%s) = (%q, %q, %v), want (%q, %q, true)", tc.wantBase, gotTool, gotAcct, ok, tc.tool, tc.acct)
+		}
+		if err := os.WriteFile(p, []byte("\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 无关文件与 .state 文件应被 ListLogs 忽略
+	for _, ignore := range []string{"rate-limits.state", "rate-limits.codex.codex.codex.300m.state", "rate-limits.lock", "other.jsonl"} {
+		if err := os.WriteFile(filepath.Join(dir, ignore), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs, err := ListLogs(dir)
+	if err != nil || len(logs) != len(cases) {
+		t.Fatalf("ListLogs = %+v (%v), want %d", logs, err, len(cases))
+	}
+}
+
+func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1_795_000_000, 0)
+	entries := []Entry{
+		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex", WindowMinutes: FiveHourMinutes, Used: 15, ResetsAt: 1_795_010_000, Step: 1},
+		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 30, ResetsAt: 1_795_500_000, Step: 1},
+		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: FiveHourMinutes, Used: 50, ResetsAt: 1_795_010_000, Step: 1},
+		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: WeeklyMinutes, Used: 80, ResetsAt: 1_795_500_000, Step: 1},
+	}
+	for _, e := range entries {
+		rec, err := Append(dir, e, now)
+		if err != nil || !rec {
+			t.Fatalf("首次 Append(%s/%dm) = (%v, %v)", e.LimitID, e.WindowMinutes, rec, err)
+		}
+		// 重复相同读数应被对应 4 元组 .state 去重
+		rec2, err := Append(dir, e, now.Add(time.Second))
+		if err != nil || rec2 {
+			t.Fatalf("重复 Append(%s/%dm) = (%v, %v), want false", e.LimitID, e.WindowMinutes, rec2, err)
+		}
+	}
+
+	// 同账号各窗口的 .state 路径互不相同且均已落盘
+	seenStates := map[string]bool{}
+	for _, e := range entries {
+		sp := StatePath(dir, e.Tool, e.Account, e.LimitID, e.WindowMinutes)
+		if seenStates[sp] {
+			t.Fatalf("重复的 state 路径：%s", sp)
+		}
+		seenStates[sp] = true
+		if _, err := os.Stat(sp); err != nil {
+			t.Fatalf("缺少独立 state 文件 %s: %v", sp, err)
+		}
+	}
+
+	got, bad, err := ReadLog(LogPathFor(dir, "codex", "codex"))
+	if err != nil || bad != 0 || len(got) != 4 {
+		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v)", len(got), bad, err)
+	}
+	var keys []string
+	for _, l := range got {
+		keys = append(keys, l.EffectiveLimitID())
+	}
+	if !slices.Equal(keys, []string{"codex", "codex", "codex_bengalfox", "codex_bengalfox"}) {
+		t.Fatalf("limit_ids = %v", keys)
+	}
+}
+
+func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
+	dir := t.TempDir()
+	path := LogPath(dir, "claude")
+	raw := strings.Join([]string{
+		`{"ts":1795000000,"window":"seven_day","used_percentage":40,"resets_at":1795500000}`,
+		`{"ts":1795000010,"window":"seven_day","used_percentage":40.3,"resets_at":1795500000}`,
+		`{"ts":1795000020,"tool":"agy","account":"agy","account_id":"aid-1","window":"gemini","limit_id":"gemini","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0}`,
+		`{"ts":1795000030,"tool":"claude","account":"claude","limit_id":"seven_day","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0.1}`,
+		`not json`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	lines, bad, err := ReadLog(path)
+	if err != nil || bad != 1 || len(lines) != 4 {
+		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v)", len(lines), bad, err)
+	}
+	// 历史缺省行：默认 claude / seven_day / 10080m / 整数步长 1
+	if lines[0].EffectiveTool() != "claude" || lines[0].EffectiveLimitID() != "seven_day" ||
+		lines[0].EffectiveWindowMinutes() != WeeklyMinutes || lines[0].EffectiveStep() != 1 {
+		t.Fatalf("历史整数行兼容失败：%+v", lines[0])
+	}
+	// 历史缺省小数行：EffectiveStep 为 0
+	if lines[1].EffectiveStep() != 0 {
+		t.Fatalf("历史小数行 step = %v, want 0", lines[1].EffectiveStep())
+	}
+	// 显式 step=0 且值恰为整数 40：保持 0，不误判为 1
+	if lines[2].EffectiveTool() != "agy" || lines[2].EffectiveLimitID() != "gemini" || lines[2].EffectiveStep() != 0 {
+		t.Fatalf("显式 step=0 行解析失败：%+v", lines[2])
+	}
+	// 显式 step=0.1 且值恰为整数 40：保持 0.1
+	if lines[3].EffectiveStep() != 0.1 {
+		t.Fatalf("显式 step=0.1 行解析失败：%+v", lines[3])
+	}
+}
+
+func TestLegacyStateFallbackForClaudeSevenDay(t *testing.T) {
+	dir := t.TempDir()
+	// 升级前落盘的旧 rate-limits.state
+	legacy := `{"ts":1795000000,"window":"seven_day","used_percentage":50,"resets_at":1795500000}`
+	if err := os.WriteFile(filepath.Join(dir, "rate-limits.state"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 相同 50% 读数应命中旧 state 去重，不重复追加
+	rec, err := Append(dir, Entry{
+		Tool: "claude", Account: "claude", LimitID: "seven_day",
+		WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: 1795500000, Step: 1,
+	}, time.Unix(1795000010, 0))
+	if err != nil || rec {
+		t.Fatalf("同值读数应命中旧 state 去重：rec=%v err=%v", rec, err)
+	}
+	// 升高至 51% 后追加并写入新 4 元组 state
+	rec, err = Append(dir, Entry{
+		Tool: "claude", Account: "claude", LimitID: "seven_day",
+		WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: 1795500000, Step: 1,
+	}, time.Unix(1795000020, 0))
+	if err != nil || !rec {
+		t.Fatalf("升高读数应写入：rec=%v err=%v", rec, err)
+	}
+}
+
 func TestConcurrentRecordsStayOrdered(t *testing.T) {
 	dir := t.TempDir()
 	const n = 20
 	var wg sync.WaitGroup
 	for i := 1; i <= n; i++ {
 		wg.Add(1)
-		go func() {
+		go func(v int) {
 			defer wg.Done()
-			r := Reading{Used: float64(i), ResetsAt: 1_790_442_000}
-			if _, err := Append(dir, "claude", r, time.Unix(1790000000, 0)); err != nil {
+			e := Entry{
+				Tool: "claude", Account: "claude", LimitID: Window,
+				WindowMinutes: WeeklyMinutes, Used: float64(v), ResetsAt: 1_790_442_000, Step: 1,
+			}
+			if _, err := Append(dir, e, time.Unix(1790000000, 0)); err != nil {
 				t.Error(err)
 			}
-		}()
+		}(i)
 	}
 	wg.Wait()
-	lines := readLines(t, LogPath(dir, "claude"))
+	lines := readRawLines(t, LogPath(dir, "claude"))
 	prev := 0.0
 	for i, l := range lines {
 		var r Line
@@ -191,47 +256,8 @@ func TestConcurrentRecordsStayOrdered(t *testing.T) {
 		}
 		prev = r.Used
 	}
-	state, err := os.ReadFile(strings.TrimSuffix(LogPath(dir, "claude"), ".jsonl") + ".state")
+	state, err := os.ReadFile(StatePath(dir, "claude", "claude", Window, WeeklyMinutes))
 	if err != nil || string(state) != lines[len(lines)-1] {
 		t.Errorf(".state = %q，期望最后一行 %q", state, lines[len(lines)-1])
-	}
-}
-
-// Record 按 home 下 claude-switch 的切换记录选账号，记进 home 下的数据目录；非账号目标不记。
-func TestRecordFollowsTheSwitchRecordUnderHome(t *testing.T) {
-	t.Setenv("AGENT_USAGE_DATA_DIR", "")
-	home := t.TempDir()
-	now := time.Unix(1795300000, 0)
-	if ok, err := Record(home, []byte(sampleInfo), now); !ok || err != nil {
-		t.Fatalf("没有切换记录：Record = %v, %v，期望记到主号", ok, err)
-	}
-	writeFile(t, filepath.Join(home, account.StateDir, "current"), "claude-b\n")
-	if ok, err := Record(home, []byte(sampleUsage), now); !ok || err != nil {
-		t.Fatalf("claude-b：Record = %v, %v", ok, err)
-	}
-	writeFile(t, filepath.Join(home, account.StateDir, "current"), "gateway\n")
-	writeFile(t, filepath.Join(home, account.TargetsDir, "gateway.json"), "{}")
-	if ok, err := Record(home, []byte(sampleInfo), now); ok || err != nil {
-		t.Fatalf("非账号目标：Record = %v, %v，期望不记", ok, err)
-	}
-	if _, err := Record(home, []byte(`{"type":"assistant"}`), now); !errors.Is(err, ErrNotReading) {
-		t.Errorf("不认得的 JSON：err = %v，期望 ErrNotReading", err)
-	}
-	dir := filepath.Join(home, ".local/share/agent-usage")
-	if n, m := len(readLines(t, LogPath(dir, "claude"))), len(readLines(t, LogPath(dir, "claude-b"))); n != 1 || m != 1 {
-		t.Errorf("主号 %d 行、claude-b %d 行，期望各 1 行", n, m)
-	}
-	if _, err := os.Stat(LogPath(dir, "gateway")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("非账号目标不该有读数文件：%v", err)
-	}
-}
-
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }

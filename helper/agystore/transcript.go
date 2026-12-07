@@ -107,22 +107,26 @@ func (st rawStep) genericOutput() string {
 
 // rawStep 是 agy transcript.jsonl 里的一行。
 type rawStep struct {
-	StepIndex       int       `json:"step_index"`
-	Source          string    `json:"source"`
-	Type            string    `json:"type"`
-	Status          string    `json:"status"`
-	CreatedAt       string    `json:"created_at"`
-	Model           string    `json:"model"`
-	Thinking        string    `json:"thinking"`
-	Content         string    `json:"content"`
-	Output          string    `json:"output"`
-	InputTokens     int64     `json:"input_tokens"`
-	CacheReadTokens int64     `json:"cache_read_tokens"`
-	OutputTokens    int64     `json:"output_tokens"`
-	ThoughtTokens   int64     `json:"thought_tokens"`
-	ToolCallID      string    `json:"tool_call_id"`
-	ToolCalls       []rawTool `json:"tool_calls"`
-	TruncatedFields []string  `json:"truncated_fields"`
+	StepIndex          int       `json:"step_index"`
+	Source             string    `json:"source"`
+	Type               string    `json:"type"`
+	Status             string    `json:"status"`
+	CreatedAt          string    `json:"created_at"`
+	Model              string    `json:"model"`
+	Effort             string    `json:"effort"`
+	Thinking           string    `json:"thinking"`
+	Content            string    `json:"content"`
+	Output             string    `json:"output"`
+	InputTokens        int64     `json:"input_tokens"`
+	CacheReadTokens    int64     `json:"cache_read_tokens"`
+	CacheWriteTokens   int64     `json:"cache_write_tokens"`
+	CacheWrite5mTokens int64     `json:"cache_write_5m_tokens"`
+	CacheWrite1hTokens int64     `json:"cache_write_1h_tokens"`
+	OutputTokens       int64     `json:"output_tokens"`
+	ThoughtTokens      int64     `json:"thought_tokens"`
+	ToolCallID         string    `json:"tool_call_id"`
+	ToolCalls          []rawTool `json:"tool_calls"`
+	TruncatedFields    []string  `json:"truncated_fields"`
 	// Media 是这一步结果带的媒体文件（工具读到的图片），文件在会话的 logs/media 目录里。
 	Media []rawMedia `json:"media"`
 }

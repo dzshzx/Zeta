@@ -1,4 +1,4 @@
-// 多台机器之间同步用量时传的数据：版本向量、消息格式与导出导入，以及 sync 两端各自的一边（与对端的编排在 sync.go）。
+// 多台机器之间同步用量时传的数据：版本向量、syncVersion = 5 消息格式与导出导入，以及 sync 两端各自的一边（编排在 sync.go）。
 //
 // 每行（请求或读数）只由它的出处机器产生和修改，所以每个出处就是一条序号单调递增的日志：本机入库的行 origin 为空、
 // 带本机序号 seq（请求与读数共用一个序号空间，请求补全时换新序号）；同步来的行保留出处的库编号与出处内序号。
@@ -7,23 +7,22 @@
 // 第三台机器的行经中间一台照样传过去，同一行不会来回传。
 //
 // 消息：一串帧，每帧是 4 字节大端长度加一段 zstd 压缩的 JSON Lines，长度 0 的帧表示消息结束；没收到结束帧就断开的消息
-// 视为不完整，整份不入库。各行：
+// 视为不完整，整份不入库。各行（syncVersion = 5）：
 //
-//	{"t":"hello",…}  首行：格式、版本、库编号、claude-switch 记下的账号编号、版本向量
-//	["s", 文本]      字符串表的下一项（编号从 0 起）。来源、文件、模型、档位、角色、effort、出处只在第一次出现时写全文
-//	["e", 来源, 消息 id, 时间差, 文件, 模型, 档位, 新输入, 读缓存, 5 分钟写缓存, 1 小时写缓存, 输出, 推理, 角色, effort, 出处, 序号]
-//	["r", 来源, ts, 已用百分比, 重置时刻, 回落前的百分比, 出处, 序号]
+//	{"t":"hello",…}  首行：格式、版本（5）、库编号、多工具账号映射表 (tool, account, account_id)、版本向量
+//	["s", 文本]      字符串表的下一项（编号从 0 起）
+//	["e", 工具, 账号, 账号id, 消息id, 时间差ms, 文件, 模型, 档位, 新输入, 读缓存, 5m写缓存, 1h写缓存, 输出, 推理, 自动审批, limit_id, 角色, effort, 出处, 序号差]
+//	["r", 工具, 账号, 账号id, limit_id, 窗口分钟, ts, 已用百分比, 精度步长, 重置时刻, 回落前百分比, 出处, 序号差]
 //
-// 字符串字段是字符串表编号，可空的字段（模型、角色、effort、回落前的百分比）空值写 null。时间差是这一行与上一行请求时刻之差
-// （毫秒），序号写与上一行（请求、读数不分）之差；新输入是输入减去读缓存与写缓存，收方加回去。导入时请求按消息 id 去重
-// （与本机入库同一规则，各账号之间只计一次），金额按收方自己的价格表重算；读数按值去重。
-// 两边以账号名对应；两边的 claude-switch 都记了同一个名字、账号编号却不同时，整份拒绝导入。
-// sync 的最后一条消息是对端回的导入结果：只有一行 JSON（importStats）。
+// 跨机导入时优先按 (tool, account_id) 稳定账号标识映射至接收方本地槽位（支持不同名同号对齐）；
+// 若远端某 (tool, account_id) 在本机无对应槽位且与本机同名槽位指向不同账号，则拒绝导入。
+// 请求不再按 limit_id 过滤，全量同步（含 Claude fast extra_usage 与三家工具各额度池），金额按收方价格与订阅倍率重算。
 package usagestats
 
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -40,23 +39,31 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/klauspost/compress/zstd"
 )
 
 const (
 	syncFormat  = "agent-usage-sync"
-	syncVersion = 4
+	syncVersion = 5
 	importBatch = 1000    // 导入时一条语句写入的请求数
 	frameSize   = 1 << 20 // 每帧压缩前的字节数：收方收完一帧就能开始入库
 )
 
+// syncAccount 是 hello 里声明的一条多工具账号身份映射。
+type syncAccount struct {
+	Tool      string `json:"tool"`
+	Account   string `json:"account"`
+	AccountID string `json:"account_id"`
+}
+
 type hello struct {
-	T        string            `json:"t"`
-	Format   string            `json:"format"`
-	Version  int               `json:"version"`
-	Instance string            `json:"instance"`
-	Accounts map[string]string `json:"accounts"`
-	Vector   map[string]int64  `json:"vector"`
+	T        string           `json:"t"`
+	Format   string           `json:"format"`
+	Version  int              `json:"version"`
+	Instance string           `json:"instance"`
+	Accounts []syncAccount    `json:"accounts"`
+	Vector   map[string]int64 `json:"vector"`
 }
 
 // importStats 是一次导入的结果；sync 的输出里每个方向一份。
@@ -95,6 +102,60 @@ func writeJSONLine(w io.Writer, v any) error {
 func switchAccounts(args *Args) (map[string]string, error) {
 	out := map[string]string{}
 	return out, readJSONFile(filepath.Join(args.SwitchStateDir, "accounts.json"), &out)
+}
+
+// localSyncAccounts 汇总本机各工具已知的 (tool, account, account_id) 映射表，供同步握手与跨机槽位对齐。
+func localSyncAccounts(ctx *Context) ([]syncAccount, error) {
+	byKey := map[[2]string]string{}
+	set := func(tool, acct, id string) {
+		if id == "" || !validToolAccount(tool, acct) {
+			return
+		}
+		byKey[[2]string{tool, acct}] = id
+	}
+	// 1. 库中已有事件与读数里记下的 account_id（优先级最低）
+	rows, err := ctx.DB.Query(`SELECT DISTINCT tool, account, account_id FROM events WHERE account_id IS NOT NULL AND account_id != ''
+UNION SELECT DISTINCT tool, account, account_id FROM readings WHERE account_id IS NOT NULL AND account_id != ''`)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		set(r.Str("tool"), r.Str("account"), r.Str("account_id"))
+	}
+	// 2. 统一会话日志与切换日志（较新记录覆盖旧记录）
+	if sessions, _, err := acctlog.ReadSessions(ctx.Args.DataDir, ""); err == nil {
+		for _, e := range sessions {
+			if !e.Target {
+				set(e.EffectiveTool(), e.Account, e.AccountID)
+			}
+		}
+	}
+	if switches, _, err := acctlog.ReadSwitches(ctx.Args.DataDir, ""); err == nil {
+		for _, e := range switches {
+			if !e.Target {
+				set(e.Tool, e.Account, e.AccountID)
+			}
+		}
+	}
+	// 3. Claude 切号状态表（权威优先）
+	claudeAccts, err := switchAccounts(ctx.Args)
+	if err != nil {
+		return nil, err
+	}
+	for name, id := range claudeAccts {
+		set(acctlog.ToolClaude, name, id)
+	}
+	out := make([]syncAccount, 0, len(byKey))
+	for k, id := range byKey {
+		out = append(out, syncAccount{Tool: k[0], Account: k[1], AccountID: id})
+	}
+	slices.SortFunc(out, func(a, b syncAccount) int {
+		if c := cmp.Compare(a.Tool, b.Tool); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Account, b.Account)
+	})
+	return out, nil
 }
 
 // instanceID 是本库的编号：首次用到时随机生成，删库重建后是新编号。
@@ -138,13 +199,15 @@ func vector(db *DB) (string, map[string]int64, error) {
 	return instance, vec, nil
 }
 
-// syncLocal：本机会话日志与各账号的读数先入库，发出去的才是最新的用量。一次运行只做一次。
+// syncLocal：本机三家工具会话日志与各账号的读数先入库，发出去的才是最新的用量。一次运行只做一次。
 func (ctx *Context) syncLocal() error {
 	if ctx.localSynced {
 		return nil
 	}
-	if _, err := primary.Sync(ctx); err != nil {
-		return err
+	for _, src := range []Source{primary, codexPrimary, agyPrimary} {
+		if _, err := src.Sync(ctx); err != nil {
+			return err
+		}
 	}
 	for _, name := range sourceNames() {
 		if err := sources[name].CollectReadings(ctx); err != nil {
@@ -176,7 +239,6 @@ func runImport(args *Args, r io.Reader) (*importStats, error) {
 }
 
 // runPeer 是 sync 在对端执行的一边：收发起方的向量，发它缺的行，再收它发来的、本机缺的行，最后回导入结果。
-// 两段是先后的，同一时刻只有一个方向在传、只读或只写库，全程流式：收方收完一帧就入库。
 func runPeer(args *Args, r io.Reader, w io.Writer) error {
 	db, ctx, err := openContext(args, !args.NoSync)
 	if err != nil {
@@ -207,7 +269,6 @@ func servePeer(ctx *Context, r io.Reader, w io.Writer) error {
 }
 
 // exchange 是 sync 发起方的一边：先报本机的向量，收对端发来的、本机缺的行，再发对端缺的行，最后收对端的导入结果。
-// 出错时已经拉回的那份照样返回。
 func exchange(ctx *Context, r io.Reader, w io.Writer) (pulled, pushed *importStats, err error) {
 	fr, fw := newFrameReader(r), newFrameWriter(w)
 	if err := writeMessage(ctx, fw, nil, false); err != nil {
@@ -220,7 +281,6 @@ func exchange(ctx *Context, r io.Reader, w io.Writer) (pulled, pushed *importSta
 	if err := writeMessage(ctx, fw, theirs, true); err != nil {
 		return pulled, nil, err
 	}
-	// 读到结束帧为止：对端写完结束帧才退出，提前断开它会写失败
 	reply, err := io.ReadAll(fr.message())
 	pushed = &importStats{}
 	if err != nil || json.Unmarshal(reply, pushed) != nil {
@@ -235,7 +295,7 @@ func writeMessage(ctx *Context, fw *frameWriter, theirs map[string]int64, rows b
 	if err != nil {
 		return err
 	}
-	accounts, err := switchAccounts(ctx.Args)
+	accounts, err := localSyncAccounts(ctx)
 	if err != nil {
 		return err
 	}
@@ -244,9 +304,9 @@ func writeMessage(ctx *Context, fw *frameWriter, theirs map[string]int64, rows b
 		return err
 	}
 	if rows {
-		x := &rowWriter{w: fw, strs: map[string]int{}, accounts: map[string]bool{}}
+		x := &rowWriter{w: fw, strs: map[string]int{}}
 		for origin := range mine {
-			var o *string // 本机的行 origin 为空
+			var o *string
 			if origin != instance {
 				o = &origin
 			}
@@ -263,26 +323,16 @@ func writeMessage(ctx *Context, fw *frameWriter, theirs map[string]int64, rows b
 
 // rowWriter 拼数组行并维护字符串表；时间差相对上一行请求，序号差相对上一行。
 type rowWriter struct {
-	w        *frameWriter
-	strs     map[string]int
-	accounts map[string]bool // 来源名 → 是不是账号名：只发账号的行，每个名字只判断一次
-	line     []byte
-	prevMs   int64
-	prevSeq  int64
+	w       *frameWriter
+	strs    map[string]int
+	line    []byte
+	prevMs  int64
+	prevSeq int64
 }
 
 func (x *rowWriter) flushLine() error {
 	_, err := x.w.Write(x.line)
 	return err
-}
-
-func (x *rowWriter) account(name string) bool {
-	ok, seen := x.accounts[name]
-	if !seen {
-		ok = isAccountName(name)
-		x.accounts[name] = ok
-	}
-	return ok
 }
 
 // ref 返回字符串在表里的编号，第一次出现时先写一行 ["s", 文本]；nil 为 -1（写成 null）。
@@ -308,7 +358,6 @@ func appendRef(b []byte, i int) []byte {
 	return strconv.AppendInt(b, int64(i), 10)
 }
 
-// appendJSONString 写一个 JSON 字符串；可打印 ASCII 且不含引号、反斜杠时直接加引号，否则交给 encoding/json。
 func appendJSONString(b []byte, s string) []byte {
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c < 0x20 || c >= 0x7f || c == '"' || c == '\\' {
@@ -319,43 +368,54 @@ func appendJSONString(b []byte, s string) []byte {
 	return append(append(append(b, '"'), s...), '"')
 }
 
-// events 写出出处 o（nil 为本机）序号大于 from 的请求。
+// events 写出出处 o（nil 为本机）序号大于 from 的全量非目标请求（不再按 limit_id 过滤，5 类正交 token 直传）。
 func (x *rowWriter) events(db *DB, o *string, origin string, from int64) error {
-	const q = "SELECT source, ukey, ts, file, model, tier, input_tokens, cached_input_tokens, cache_write_5m_tokens, " +
-		"cache_write_1h_tokens, output_tokens, reasoning_tokens, agent, effort, seq FROM events " +
-		"WHERE origin IS ? AND seq > ? AND limit_id = ? ORDER BY seq"
+	const q = "SELECT source, tool, account, account_id, ukey, ts, file, model, tier, " +
+		"fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, " +
+		"output_tokens, reasoning_tokens, auto_approved, limit_id, agent, effort, seq " +
+		"FROM events WHERE origin IS ? AND seq > ? ORDER BY seq"
 	originRef, err := x.ref(&origin)
 	if err != nil {
 		return err
 	}
-	refs := make([]int, 6)
-	return db.Each(q, []any{nullableStr(o), from, weekLimitID}, func(scan func(...any) error) error {
+	refs := make([]int, 9)
+	return db.Each(q, []any{nullableStr(o), from}, func(scan func(...any) error) error {
 		var ev Event
-		if err := scan(&ev.Source, &ev.Ukey, &ev.Ts, &ev.File, &ev.Model, &ev.Tier, &ev.InputTokens, &ev.CachedInputTokens,
-			&ev.CacheWrite5mTokens, &ev.CacheWrite1hTokens, &ev.OutputTokens, &ev.ReasoningTokens, &ev.Agent, &ev.Effort, &ev.Seq); err != nil {
+		var acctID *string
+		var autoInt int64
+		if err := scan(&ev.Source, &ev.Tool, &ev.Account, &acctID, &ev.Ukey, &ev.Ts, &ev.File, &ev.Model, &ev.Tier,
+			&ev.FreshInputTokens, &ev.CachedInputTokens, &ev.CacheWrite5mTokens, &ev.CacheWrite1hTokens,
+			&ev.OutputTokens, &ev.ReasoningTokens, &autoInt, &ev.LimitID, &ev.Agent, &ev.Effort, &ev.Seq); err != nil {
 			return err
 		}
-		if !x.account(ev.Source) {
+		if isTargetSource(ev.Source) || !validToolAccount(ev.Tool, ev.Account) {
 			return nil
 		}
-		for i, s := range []*string{&ev.Source, &ev.File, ev.Model, &ev.Tier, ev.Agent, ev.Effort} {
+		strs := []*string{&ev.Tool, &ev.Account, acctID, &ev.File, ev.Model, &ev.Tier, ev.LimitID, ev.Agent, ev.Effort}
+		for i, s := range strs {
 			if refs[i], err = x.ref(s); err != nil {
 				return err
 			}
 		}
 		ms := int64(math.Round(ev.Ts * 1000))
-		b := appendRef(append(x.line[:0], `["e",`...), refs[0])
+		b := append(x.line[:0], `["e",`...)
+		b = appendRef(b, refs[0])
+		b = appendRef(append(b, ','), refs[1])
+		b = appendRef(append(b, ','), refs[2])
 		b = appendJSONString(append(b, ','), ev.Ukey)
 		b = strconv.AppendInt(append(b, ','), ms-x.prevMs, 10)
-		for _, r := range refs[1:4] {
+		for _, r := range refs[3:6] {
 			b = appendRef(append(b, ','), r)
 		}
-		for _, n := range []int64{ev.InputTokens - ev.CachedInputTokens - ev.CacheWrite5mTokens - ev.CacheWrite1hTokens,
-			ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens, ev.OutputTokens, ev.ReasoningTokens} {
+		for _, n := range []int64{
+			ev.FreshInputTokens, ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens,
+			ev.OutputTokens, ev.ReasoningTokens, autoInt,
+		} {
 			b = strconv.AppendInt(append(b, ','), n, 10)
 		}
-		b = appendRef(append(b, ','), refs[4])
-		b = appendRef(append(b, ','), refs[5])
+		for _, r := range refs[6:9] {
+			b = appendRef(append(b, ','), r)
+		}
 		b = appendRef(append(b, ','), originRef)
 		b = strconv.AppendInt(append(b, ','), ev.Seq-x.prevSeq, 10)
 		x.line, x.prevMs, x.prevSeq = append(b, "]\n"...), ms, ev.Seq
@@ -363,32 +423,43 @@ func (x *rowWriter) events(db *DB, o *string, origin string, from int64) error {
 	})
 }
 
-// readings 写出出处 o（nil 为本机）序号大于 from 的读数。
+// readings 写出出处 o（nil 为本机）序号大于 from 的全量非目标读数（携带 limit_id、window_minutes 与 step）。
 func (x *rowWriter) readings(db *DB, o *string, origin string, from int64) error {
-	const q = "SELECT source, ts, used_percent, resets_at, dropped_from, seq FROM readings " +
-		"WHERE origin IS ? AND seq > ? AND limit_id = ? ORDER BY seq"
+	const q = "SELECT source, tool, account, account_id, limit_id, window_minutes, ts, used_percent, step, resets_at, dropped_from, seq " +
+		"FROM readings WHERE origin IS ? AND seq > ? ORDER BY seq"
 	originRef, err := x.ref(&origin)
 	if err != nil {
 		return err
 	}
-	return db.Each(q, []any{nullableStr(o), from, weekLimitID}, func(scan func(...any) error) error {
-		var source string
-		var ts, used float64
-		var resets, seq int64
+	refs := make([]int, 4)
+	return db.Each(q, []any{nullableStr(o), from}, func(scan func(...any) error) error {
+		var source, tool, acct, limitID string
+		var acctID *string
+		var windowMins, resets, seq int64
+		var ts, used, step float64
 		var dropped *float64
-		if err := scan(&source, &ts, &used, &resets, &dropped, &seq); err != nil {
+		if err := scan(&source, &tool, &acct, &acctID, &limitID, &windowMins, &ts, &used, &step, &resets, &dropped, &seq); err != nil {
 			return err
 		}
-		if !x.account(source) {
+		if isTargetSource(source) || !validToolAccount(tool, acct) {
 			return nil
 		}
-		src, err := x.ref(&source)
-		if err != nil {
-			return err
+		for i, s := range []*string{&tool, &acct, acctID, &limitID} {
+			if refs[i], err = x.ref(s); err != nil {
+				return err
+			}
 		}
-		b := appendRef(append(x.line[:0], `["r",`...), src)
+		b := append(x.line[:0], `["r",`...)
+		for i, r := range refs {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = appendRef(b, r)
+		}
+		b = strconv.AppendInt(append(b, ','), windowMins, 10)
 		b = strconv.AppendFloat(append(b, ','), ts, 'f', -1, 64)
 		b = strconv.AppendFloat(append(b, ','), used, 'f', -1, 64)
+		b = strconv.AppendFloat(append(b, ','), step, 'f', -1, 64)
 		b = strconv.AppendInt(append(b, ','), resets, 10)
 		if b = append(b, ','); dropped == nil {
 			b = append(b, "null"...)
@@ -400,6 +471,64 @@ func (x *rowWriter) readings(db *DB, o *string, origin string, from int64) error
 		x.line, x.prevSeq = append(b, "]\n"...), seq
 		return x.flushLine()
 	})
+}
+
+// accountMapper 负责跨机 (tool, account_id) 到本地槽位名的映射及同名异号冲突校验。
+type accountMapper struct {
+	localByID    map[[2]string]string
+	localByName  map[[2]string]string
+	remoteByName map[[2]string]string
+}
+
+func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
+	m := &accountMapper{
+		localByID:    make(map[[2]string]string, len(ours)),
+		localByName:  make(map[[2]string]string, len(ours)),
+		remoteByName: make(map[[2]string]string, len(theirs)),
+	}
+	for _, a := range ours {
+		if a.AccountID == "" {
+			continue
+		}
+		m.localByID[[2]string{a.Tool, a.AccountID}] = a.Account
+		m.localByName[[2]string{a.Tool, a.Account}] = a.AccountID
+	}
+	var conflicts []string
+	for _, a := range theirs {
+		if a.AccountID == "" {
+			continue
+		}
+		m.remoteByName[[2]string{a.Tool, a.Account}] = a.AccountID
+		// 本机已有相同 (tool, account_id) 时可直接对齐至本机槽位，不视为命名冲突。
+		if _, ok := m.localByID[[2]string{a.Tool, a.AccountID}]; ok {
+			continue
+		}
+		if myID, ok := m.localByName[[2]string{a.Tool, a.Account}]; ok && myID != a.AccountID {
+			conflicts = append(conflicts, sourceKey(a.Tool, a.Account))
+		}
+	}
+	if len(conflicts) > 0 {
+		slices.Sort(conflicts)
+		return nil, fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识，没有导入；先在一边改名对齐后重试",
+			strings.Join(conflicts, "、"))
+	}
+	return m, nil
+}
+
+func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string) (localAcct, acctID string, err error) {
+	acctID = rowAcctID
+	if acctID == "" {
+		acctID = m.remoteByName[[2]string{tool, remoteAcct}]
+	}
+	if acctID != "" {
+		if mapped, ok := m.localByID[[2]string{tool, acctID}]; ok {
+			return mapped, acctID, nil
+		}
+		if myID, ok := m.localByName[[2]string{tool, remoteAcct}]; ok && myID != acctID {
+			return "", "", fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识，没有导入", sourceKey(tool, remoteAcct))
+		}
+	}
+	return remoteAcct, acctID, nil
 }
 
 // readMessage 读一条消息合并进库，返回导入结果与发送方的版本向量。整条消息在一个事务里，出错或不完整时什么都不写。
@@ -414,52 +543,44 @@ func readMessage(ctx *Context, fr *frameReader) (*importStats, map[string]int64,
 		return nil, nil, errors.New("收到的不是 agent-usage 的同步数据")
 	}
 	if h.Version != syncVersion {
-		return nil, nil, fmt.Errorf("同步格式版本 %d，本机只认 %d：两边的 agent-usage 版本不同，先更新到同一版", h.Version, syncVersion)
+		return nil, nil, fmt.Errorf("同步格式版本 %d，本机只认 %d：两边版本不同，先更新到同一版", h.Version, syncVersion)
 	}
 	own, err := ctx.DB.instanceID()
 	if err != nil {
 		return nil, nil, err
 	}
-	// 编号相同时两边会把对方的行都当成自己的，同步照样成功却什么也没合并
 	if h.Instance == own {
 		return nil, nil, fmt.Errorf("两边的库编号相同（%s，库是从另一台拷贝来的），没有导入；在其中一台上执行 "+
 			`sqlite3 %s "DELETE FROM meta WHERE key='instance'" 换一个编号后重试`, own, filepath.Join(ctx.Args.DataDir, "usage.db"))
 	}
-	if err := checkAccounts(ctx.Args, h.Accounts); err != nil {
+	ours, err := localSyncAccounts(ctx)
+	if err != nil {
 		return nil, nil, err
 	}
-	in := &importer{ctx: ctx, own: own, existing: -1, seen: map[string]int64{}, accounts: map[string]bool{},
-		stats: &importStats{From: h.Instance}}
+	mapper, err := newAccountMapper(ours, h.Accounts)
+	if err != nil {
+		return nil, nil, err
+	}
+	in := &importer{
+		ctx:      ctx,
+		own:      own,
+		mapper:   mapper,
+		existing: -1,
+		seen:     map[string]int64{},
+		accounts: map[string]bool{},
+		stats:    &importStats{From: h.Instance},
+	}
 	if err := ctx.DB.Tx(func() error { return in.lines(br) }); err != nil {
 		return nil, nil, err
 	}
 	return in.stats, h.Vector, nil
 }
 
-// checkAccounts：两边 claude-switch 都记了的账号名，账号编号须相同，否则按名合并会把两个号的用量混在一起。
-func checkAccounts(args *Args, theirs map[string]string) error {
-	ours, err := switchAccounts(args)
-	if err != nil {
-		return err
-	}
-	var conflicts []string
-	for name, id := range theirs {
-		if mine, ok := ours[name]; ok && mine != id {
-			conflicts = append(conflicts, name)
-		}
-	}
-	if len(conflicts) == 0 {
-		return nil
-	}
-	slices.Sort(conflicts)
-	return fmt.Errorf("账号 %s 在两台机器上是不同的 claude.ai 账号（claude-switch 记下的账号编号不同），没有导入；"+
-		"先在一边用 claude-switch 改成一致的账号名", strings.Join(conflicts, "、"))
-}
-
 type importer struct {
 	ctx      *Context
 	own      string // 本库编号
-	existing int64  // 导入前库里的请求数；第一次写请求时才数，-1 为还没数
+	mapper   *accountMapper
+	existing int64 // 导入前库里的请求数；第一次写请求时才数，-1 为还没数
 	strs     []string
 	prevMs   int64
 	prevSeq  int64
@@ -468,17 +589,15 @@ type importer struct {
 	batch    []*Event
 	seen     map[string]int64 // 各出处这条消息里出现过的最大序号，含没写入的
 	stats    *importStats
-	// 批量写入：bulk 非空时 events 按消息 id 的唯一索引已删，里面是库里已有的消息 id 的哈希；later 是撞上它们、
-	// 等索引重建后再合并的行，条数不超过库里原有的行数（批量写入时它少于这条消息的行数）
-	bulk  map[uint64]struct{}
-	later []*Event
+	bulk     map[uint64]struct{}
+	later    []*Event
 }
 
 // lines 逐行处理 hello 之后的内容，读到结束帧为止。
 func (in *importer) lines(br *bufio.Reader) error {
 	var cols [][]byte
 	for n := 2; ; n++ {
-		line, err := br.ReadSlice('\n') // 只在下一次读之前有效：row 里用到的文本都已复制
+		line, err := br.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
 			return fmt.Errorf("第 %d 行太长", n)
 		}
@@ -500,72 +619,111 @@ func (in *importer) lines(br *bufio.Reader) error {
 	}
 }
 
-// row 处理一个数组行；类型、列数或列的类型不对时报错。
+// row 处理一个 syncVersion = 5 数组行；类型、列数或列的类型不对时报错。
 func (in *importer) row(cols [][]byte) error {
 	c := columns{cols: cols, strs: in.strs}
 	switch kind := c.text(0); {
 	case kind == "s" && len(cols) == 2:
 		in.strs = append(in.strs, c.text(1))
 		return c.err
-	case kind == "e" && len(cols) == 17:
-		in.stats.Received++
-		in.prevMs += c.int(3)
-		in.prevSeq += c.int(16)
-		ev := &Event{
-			Source: c.strOr(1), Ukey: c.text(2), Ts: float64(in.prevMs) / 1000, File: c.strOr(4), Model: c.str(5), Tier: c.strOr(6),
-			CachedInputTokens: c.int(8), CacheWrite5mTokens: c.int(9), CacheWrite1hTokens: c.int(10),
-			OutputTokens: c.int(11), ReasoningTokens: c.int(12), LimitID: strp(weekLimitID),
-			Agent: c.str(13), Effort: c.str(14), Origin: c.ref(15), Seq: in.prevSeq,
-		}
-		ev.InputTokens = c.int(7) + ev.CachedInputTokens + ev.CacheWrite5mTokens + ev.CacheWrite1hTokens
-		if c.err != nil {
-			return c.err
-		}
-		return in.event(ev)
-	case kind == "r" && len(cols) == 8:
-		in.stats.Received++
-		in.prevSeq += c.int(7)
-		source, origin := c.strOr(1), c.ref(6)
-		ts, used, resets := c.num(2), c.num(3), c.int(4)
-		var dropped *float64
-		if !c.null(5) {
-			dropped = floatp(c.num(5))
-		}
-		if c.err != nil {
-			return c.err
-		}
-		return in.reading(source, ts, used, resets, dropped, origin, in.prevSeq)
+	case kind == "e" && len(cols) == 21:
+		return in.parseEventRow(&c)
+	case kind == "r" && len(cols) == 13:
+		return in.parseReadingRow(&c)
 	default:
 		return fmt.Errorf("不认识的行（类型 %q，%d 列）", kind, len(cols))
 	}
 }
 
-// accept 核对来源名、记下出处见过的序号，返回这一行入库时的出处。出处是本库的行（本库从备份恢复后，对端发回
-// 本库已经没有的、本机写过的行）按本机的行收下：出处为空，入库时现发序号。
-func (in *importer) accept(source string, origin *string, seq int64) (*string, error) {
-	if !in.accounts[source] {
-		if !isAccountName(source) {
-			return nil, fmt.Errorf("来源 %q 不是账号名", source)
-		}
-		in.accounts[source] = true
-		accountSource(source)
+func (in *importer) parseEventRow(c *columns) error {
+	in.stats.Received++
+	in.prevMs += c.int(5)
+	in.prevSeq += c.int(20)
+	acctID := ""
+	if p := c.str(3); p != nil {
+		acctID = *p
+	}
+	ev := &Event{
+		Tool:               c.strOr(1),
+		Account:            c.strOr(2),
+		AccountID:          acctID,
+		Ukey:               c.text(4),
+		Ts:                 float64(in.prevMs) / 1000,
+		File:               c.strOr(6),
+		Model:              c.str(7),
+		Tier:               c.strOr(8),
+		FreshInputTokens:   c.int(9),
+		CachedInputTokens:  c.int(10),
+		CacheWrite5mTokens: c.int(11),
+		CacheWrite1hTokens: c.int(12),
+		OutputTokens:       c.int(13),
+		ReasoningTokens:    c.int(14),
+		AutoApproved:       c.int(15) != 0,
+		LimitID:            c.str(16),
+		Agent:              c.str(17),
+		Effort:             c.str(18),
+		Origin:             c.ref(19),
+		Seq:                in.prevSeq,
+	}
+	if c.err != nil {
+		return c.err
+	}
+	return in.event(ev)
+}
+
+func (in *importer) parseReadingRow(c *columns) error {
+	in.stats.Received++
+	in.prevSeq += c.int(12)
+	tool, acct := c.strOr(1), c.strOr(2)
+	acctID := ""
+	if p := c.str(3); p != nil {
+		acctID = *p
+	}
+	limitID := c.strOr(4)
+	winMins := c.int(5)
+	ts, used, step := c.num(6), c.num(7), c.num(8)
+	resets := c.int(9)
+	var dropped *float64
+	if !c.null(10) {
+		dropped = floatp(c.num(10))
+	}
+	origin := c.ref(11)
+	if c.err != nil {
+		return c.err
+	}
+	return in.reading(tool, acct, acctID, limitID, winMins, ts, used, step, resets, dropped, origin, in.prevSeq)
+}
+
+// accept 核对工具与账号名、按 (tool, account_id) 映射本地槽位并记下出处见过的序号。
+func (in *importer) accept(tool, remoteAcct, rowAcctID string, origin *string, seq int64) (srcKey, localAcct, acctID string, outOrigin *string, err error) {
+	if !validToolAccount(tool, remoteAcct) {
+		return "", "", "", nil, fmt.Errorf("来源 (%q, %q) 不是合法账号名", tool, remoteAcct)
+	}
+	localAcct, acctID, err = in.mapper.resolve(tool, remoteAcct, rowAcctID)
+	if err != nil {
+		return "", "", "", nil, err
+	}
+	srcKey = sourceKey(tool, localAcct)
+	if !in.accounts[srcKey] {
+		in.accounts[srcKey] = true
+		toolSource(tool, localAcct)
 	}
 	if *origin == in.own {
-		return nil, nil
+		return srcKey, localAcct, acctID, nil, nil
 	}
 	in.seen[*origin] = max(in.seen[*origin], seq)
-	return origin, nil
+	return srcKey, localAcct, acctID, origin, nil
 }
 
 func (in *importer) event(ev *Event) error {
-	origin, err := in.accept(ev.Source, ev.Origin, ev.Seq)
+	srcKey, localAcct, acctID, origin, err := in.accept(ev.Tool, ev.Account, ev.AccountID, ev.Origin, ev.Seq)
 	if err != nil {
 		return err
 	}
 	if ev.Ukey == "" {
 		return errors.New("消息 id 是空的")
 	}
-	ev.Origin = origin
+	ev.Source, ev.Account, ev.AccountID, ev.Origin = srcKey, localAcct, acctID, origin
 	in.events++
 	if in.batch = append(in.batch, ev); len(in.batch) >= importBatch {
 		return in.flush()
@@ -573,24 +731,21 @@ func (in *importer) event(ev *Event) error {
 	return nil
 }
 
-func (in *importer) reading(source string, ts, used float64, resets int64, dropped *float64, origin *string, seq int64) error {
-	origin, err := in.accept(source, origin, seq)
+func (in *importer) reading(tool, remoteAcct, rowAcctID, limitID string, winMins int64, ts, used, step float64, resets int64, dropped *float64, origin *string, seq int64) error {
+	srcKey, localAcct, acctID, outOrigin, err := in.accept(tool, remoteAcct, rowAcctID, origin, seq)
 	if err != nil {
 		return err
 	}
-	added, err := in.ctx.addReading(source, weekLimitID, weekMinutes, ts, used, resets, dropped, origin, seq)
+	if winMins < minWeeklyWindowMinutes || !isSubscriptionPool(limitID) {
+		return nil
+	}
+	added, err := in.ctx.addReading(srcKey, tool, localAcct, acctID, limitID, winMins, ts, used, step, resets, dropped, outOrigin, seq)
 	if added {
 		in.stats.ReadingsAdded++
 	}
 	return err
 }
 
-// flush 写入攒下的一批请求，按 eventUpsert 与库里已有的合并。
-//
-// 收的请求比库里原有的还多时改成批量写入：逐行维护按消息 id 等几个索引（随机插入）在手机上要 20 秒以上，
-// 删掉它们直接追加、最后一次排序重建只要一半；「比原有的多」保证重建的代价与逐行维护相当或更小，所以从第一批起就可以切换。
-// 没有唯一索引时合并不了，已有的消息 id 记成哈希放在内存里，撞上的行（含哈希碰撞）留到索引重建后照常合并，
-// 结果与逐批合并相同。
 func (in *importer) flush() error {
 	batch := in.batch
 	in.batch = nil
@@ -648,7 +803,6 @@ func (in *importer) startBulk() error {
 	})
 }
 
-// endBulk 重建索引，再合并批量写入时留下的行。
 func (in *importer) endBulk() error {
 	if err := createEventIndexes(in.ctx.DB); err != nil {
 		return err
@@ -664,7 +818,6 @@ func (in *importer) endBulk() error {
 	return nil
 }
 
-// finish 写完最后一批（批量写入时重建索引），并把各出处见过的序号记进 origins。
 func (in *importer) finish() error {
 	if err := in.flush(); err != nil {
 		return err
@@ -684,7 +837,6 @@ func (in *importer) finish() error {
 }
 
 // splitArray 拆开一个只含数、null 与字符串的 JSON 数组行，把各元素的原文（字符串带引号）追加到 out 后返回。
-// 同步格式只有这几种值，专门拆比 encoding/json 解成 []any 快得多。
 func splitArray(line []byte, out [][]byte) ([][]byte, error) {
 	if len(line) < 2 || line[0] != '[' || line[len(line)-1] != ']' {
 		return nil, errors.New("不是数组行")
@@ -765,7 +917,6 @@ func (c *columns) int(i int) int64 {
 	return n
 }
 
-// str 取字符串表编号对应的文本；null 为 nil。
 func (c *columns) str(i int) *string {
 	if c.null(i) {
 		return nil
@@ -778,7 +929,6 @@ func (c *columns) str(i int) *string {
 	return &c.strs[n]
 }
 
-// ref 同 str，但这一列不能为空：为空时记错误，返回 nil。
 func (c *columns) ref(i int) *string {
 	s := c.str(i)
 	if s == nil {
@@ -797,8 +947,8 @@ func (c *columns) strOr(i int) string {
 // frameWriter 把写入的字节攒成帧：攒够 frameSize 压一帧发出；end 发完剩下的并写长度 0 的结束帧。
 type frameWriter struct {
 	w   io.Writer
-	buf []byte // 还没压缩的内容
-	out []byte // 长度加压缩后的帧，各帧复用
+	buf []byte
+	out []byte
 	enc *zstd.Encoder
 }
 
@@ -838,8 +988,8 @@ func (f *frameWriter) end() error {
 type frameReader struct {
 	r     io.Reader
 	dec   *zstd.Decoder
-	raw   []byte // 压缩的帧，各帧复用
-	plain []byte // 解压后的帧，各帧复用
+	raw   []byte
+	plain []byte
 }
 
 func newFrameReader(r io.Reader) *frameReader {
@@ -851,7 +1001,7 @@ func (f *frameReader) message() io.Reader { return &messageReader{f: f} }
 
 type messageReader struct {
 	f    *frameReader
-	buf  []byte // 当前帧还没读走的部分
+	buf  []byte
 	done bool
 }
 

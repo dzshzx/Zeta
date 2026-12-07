@@ -41,8 +41,11 @@ func cliRun(t *testing.T, ctx *Context, argv ...string) map[string]any {
 // cliPathArgs 是把 run 指到 ctx 的库与各目录的参数；加了新的路径参数时只改这里。
 func cliPathArgs(ctx *Context) []string {
 	a := ctx.Args
-	return []string{"--data-dir", a.DataDir, "--claude-home", a.ClaudeHome,
-		"--claude-switch-dir", a.SwitchStateDir, "--config", a.ConfigPath}
+	return []string{
+		"--data-dir", a.DataDir, "--claude-home", a.ClaudeHome,
+		"--codex-home", a.CodexHome, "--agy-home", a.AgyHome,
+		"--claude-switch-dir", a.SwitchStateDir, "--config", a.ConfigPath,
+	}
 }
 
 // cliWriteSession 在 Claude 项目目录下写一个只含一条消息的会话日志。
@@ -204,39 +207,34 @@ func TestPriceFetchFailureNotRetried(t *testing.T) {
 	}
 }
 
-func TestPricingRuleChangeRepricesAndBumpsVersion(t *testing.T) {
+func TestOldSchemaRebuildsAndReingestsLocalLogs(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "claude-opus-5")
-	mustSync(t, ctx, "claude")
-	cliMustExec(t, ctx, "UPDATE events SET cost = -1")
-	if err := ctx.DB.setUserVersion(0); err != nil {
+	if err := ctx.DB.setUserVersion(1); err != nil {
 		t.Fatal(err)
 	}
 	dir := ctx.Args.DataDir
-	cliRun(t, ctx, "prices", "--offline", "--no-sync", "--source", "claude")
+	cliRun(t, ctx, "history", "--offline", "--source", "claude")
 	db, err := openSQLite(filepath.Join(dir, "usage.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if v, err := db.userVersion(); err != nil || v != pricingRulesVersion {
-		t.Errorf("user_version = %d (err=%v)，期望 %d", v, err, pricingRulesVersion)
+	if v, err := db.userVersion(); err != nil || v != schemaVersion {
+		t.Errorf("user_version = %d (err=%v)，期望 %d", v, err, schemaVersion)
 	}
-	cost, err := db.Scalar("SELECT cost FROM events")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cost != nil && toFloat(cost) == -1 {
-		t.Errorf("cost 仍为 -1，未按新规则重算")
+	n, err := db.Scalar("SELECT COUNT(*) FROM events WHERE source='claude'")
+	if err != nil || toInt(n) != 1 {
+		t.Errorf("删旧库重建后应从本地日志重新入库 1 条，实际 n=%v err=%v", n, err)
 	}
 }
 
 func TestNewUnknownModelAfterAlignmentTriggersRefresh(t *testing.T) {
 	ctx := newTestContext(t)
 	cliMustExec(t, ctx, "UPDATE price_checks SET checked_at = checked_at - 7200")
-	cliMustExec(t, ctx, "INSERT INTO events (source, ukey, ts, file, model, tier, input_tokens, cached_input_tokens, "+
+	cliMustExec(t, ctx, "INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, "+
 		"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id) "+
-		"VALUES ('claude', 'u', 4102444800, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')")
+		"VALUES ('claude', 'claude', 'claude', 'u', 4102444800, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')")
 	var fetched []string
 	orig := fetchText
 	fetchText = func(url string) (string, error) {
@@ -313,9 +311,9 @@ func TestDailyModelsOrderedByCostDescending(t *testing.T) {
 		model string
 		cost  any
 	}{{"cheap", 0.5}, {"unpriced", nil}, {"dear", 7.25}, {"mid", 2.0}} {
-		if _, err := ctx.DB.Exec("INSERT INTO events (source, ukey, ts, file, model, tier, input_tokens, cached_input_tokens, "+
+		if _, err := ctx.DB.Exec("INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, "+
 			"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, cost) "+
-			"VALUES ('claude', ?, ?, 'f', ?, 'standard', 1, 0, 0, 0, 1, 0, ?)", "u"+strconv.Itoa(i), ts, row.model, row.cost); err != nil {
+			"VALUES ('claude', 'claude', 'claude', ?, ?, 'f', ?, 'standard', 1, 0, 0, 0, 1, 0, ?)", "u"+strconv.Itoa(i), ts, row.model, row.cost); err != nil {
 			t.Fatal(err)
 		}
 	}
