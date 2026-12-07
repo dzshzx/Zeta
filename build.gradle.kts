@@ -37,8 +37,8 @@ val versionFields =
 val commitCount by extra(versionFields[0].toInt())
 val versionLabel by extra(versionFields[1])
 
-// zeta-helper 的构建序号：helper/、cmd/ 与仓根 go.mod/go.sum 最后一次提交的时刻（Unix
+// zeta-helper 的构建序号：helper/ 与仓根 go.mod/go.sum 最后一次提交的时刻（Unix
 // 秒），编进程序（main.build）。主机上同一个包只留一个核心，
 // 构建序号大的 serve 让旧核心交班（见 docs/core.md「架构」）；手机版和桌面版从同一个提交编出来的相同。
 val helperBuild by
-    extra(git("log", "-1", "--format=%ct", "--", "helper", "cmd", "go.mod", "go.sum") ?: "0")
+    extra(git("log", "-1", "--format=%ct", "--", "helper", "go.mod", "go.sum") ?: "0")

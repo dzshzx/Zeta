@@ -286,7 +286,7 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 		if args != nil || code != 2 {
 			t.Errorf("%v: args = %+v、退出码 %d，期望 nil 与 2", c.argv, args, code)
 		}
-		if want := usageLine + "agent-usage: error: " + c.msg + "\n"; stderr.String() != want {
+		if want := usageLine + "zeta-helper usage: error: " + c.msg + "\n"; stderr.String() != want {
 			t.Errorf("%v: stderr = %q，期望 %q", c.argv, stderr.String(), want)
 		}
 	}
@@ -350,11 +350,11 @@ func TestSourcesListedByName(t *testing.T) {
 
 func TestVersionPrintsTheInjectedVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"version"}, "v1.2.3", nil, &stdout, &stderr); code != 0 || stdout.String() != "agent-usage v1.2.3\n" {
-		t.Errorf("退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "agent-usage v1.2.3\n")
+	if code := Run([]string{"version"}, "v1.2.3", nil, &stdout, &stderr); code != 0 || stdout.String() != "zeta-helper usage v1.2.3\n" {
+		t.Errorf("退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "zeta-helper usage v1.2.3\n")
 	}
 	stdout.Reset()
-	if code := Run([]string{"version"}, "", nil, &stdout, &stderr); code != 0 || stdout.String() != "agent-usage dev\n" {
-		t.Errorf("未传版本时：退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "agent-usage dev\n")
+	if code := Run([]string{"version"}, "", nil, &stdout, &stderr); code != 0 || stdout.String() != "zeta-helper usage dev\n" {
+		t.Errorf("未传版本时：退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "zeta-helper usage dev\n")
 	}
 }

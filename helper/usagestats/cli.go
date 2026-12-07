@@ -1,11 +1,10 @@
-// 命令行解析：子命令与选项可任意先后（agent-usage status --text），选项值可写成 --opt v 或 --opt=v；用法错误退出码 2。
+// 命令行解析：子命令与选项可任意先后（zeta-helper usage status --text），选项值可写成 --opt v 或 --opt=v；用法错误退出码 2。
 package usagestats
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
-	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/reading"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,15 +12,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 var commands = []string{"status", "history", "daily", "prices", "segments", "time", "sync", "export", "import", "peer", "record", "hook", "version"}
 
-const usageLine = "usage: agent-usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|hook session-start|version] [选项]\n"
+const usageLine = "usage: zeta-helper usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|hook session-start|version] [选项]\n"
 
 func helpText() string {
 	return usageLine + `
-Claude Code 各账号（主号 claude 与 claude-switch 管理的其他号）在 7 天限额周期内各模型的 token 用量、按官方价格折算的金额，以及由已用百分比反推的周期总额度。各来源独立报告。默认输出 JSON。
+Claude Code、Codex 与 Antigravity 各账号在限额周期内各模型的 token 用量、按官方单价与订阅倍率折算的订阅等值美元，以及由已用百分比反推的周期总额度。各来源独立报告。默认输出 JSON。
 
 子命令（最多一个，可写在选项前后）：
   status                进行中的周期（默认）
@@ -55,7 +57,7 @@ Claude Code 各账号（主号 claude 与 claude-switch 管理的其他号）在
   --since TIME          segments、time 的起点（本地时间 YYYY-MM-DD[ HH:MM] 或 RFC 3339；默认 --until 前 7 天）
   --until TIME          segments、time 的终点（默认现在）
   --split TIME          segments、time 的切点，可重复；不给则整段一段
-  --remote-command CMD  sync 在对端执行的 agent-usage（默认 ~/.local/bin/agent-usage）
+  --remote-command CMD  sync 在对端执行的 zeta-helper（默认 ~/.cache/<ZETA_NAME>/bin/zeta-helper）
   --config AGENT_USAGE_CONFIG
                         配置（默认 ~/.config/agent-usage/config.json）：peers 是对端主机，
                         auto_sync_minutes 是 status、history、daily、segments 顺带同步的最短间隔（0 关闭），
@@ -70,6 +72,11 @@ Claude Code 各账号（主号 claude 与 claude-switch 管理的其他号）在
 `
 }
 
+// defaultRemoteCommand 返回对端同步默认执行的 zeta-helper 路径（由 client/hostlink 原子刷新的符号链接）。
+func defaultRemoteCommand() string {
+	return "~/.cache/" + cmp.Or(strings.TrimSpace(os.Getenv("ZETA_NAME")), "zeta") + "/bin/zeta-helper"
+}
+
 func defaultArgs() *Args {
 	home, _ := os.UserHomeDir()
 	return &Args{
@@ -81,7 +88,7 @@ func defaultArgs() *Args {
 		AgyHome:        envPath("AGY_HOME", agystore.Dir(home)),
 		SwitchStateDir: envPath("CLAUDE_SWITCH_STATE_DIR", filepath.Join(home, ".local/state/claude-switch")),
 		DataDir:        reading.Dir(home),
-		RemoteCommand:  envPath("AGENT_USAGE_REMOTE_COMMAND", "~/.local/bin/agent-usage"),
+		RemoteCommand:  envPath("AGENT_USAGE_REMOTE_COMMAND", defaultRemoteCommand()),
 		ConfigPath:     envPath("AGENT_USAGE_CONFIG", filepath.Join(home, ".config/agent-usage/config.json")),
 	}
 }
@@ -91,7 +98,7 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 	args := defaultArgs()
 	fail := func(msg string) (*Args, int) {
 		fmt.Fprint(stderr, usageLine)
-		fmt.Fprintf(stderr, "agent-usage: error: %s\n", msg)
+		fmt.Fprintf(stderr, "zeta-helper usage: error: %s\n", msg)
 		return nil, 2
 	}
 	valued := map[string]*string{

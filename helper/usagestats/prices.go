@@ -26,7 +26,7 @@ var fetchText = func(url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (agent-usage)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (zeta-helper)")
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return "", err

@@ -2,7 +2,7 @@
 # 把桌面版和 iOS 版要带到主机上的程序和资源放进 hub/assets/gen（go:embed 读它，不进 Git）：
 # zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
 # 所以和 APK 里的逐字节一样，主机上按内容哈希装的是同一份；排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）；还有关于页列的开源许可全文（见文件末尾）。
-# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、它链接的 cmd/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
+# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
@@ -19,8 +19,8 @@ wait_all() {
   return "$fail"
 }
 
-# zeta-helper 的构建序号（main.build）：helper/、cmd/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
-build=$(git -C "$root" log -1 --format=%ct -- helper cmd go.mod go.sum 2>/dev/null || true)
+# zeta-helper 的构建序号（main.build）：helper/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
+build=$(git -C "$root" log -1 --format=%ct -- helper go.mod go.sum 2>/dev/null || true)
 
 # 排公式的 RaTeX（同手机版的 ratex-android，版本取 gradle/libs.versions.toml 的 ratex）：npm 包 ratex-wasm 里编好的 wasm 和 KaTeX 的 TTF 字体，
 # 桌面版和 iOS 版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
@@ -68,7 +68,7 @@ pids+=("$!")
 wait_all "${pids[@]}"
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
-# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cmd/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
+# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 cp "$root/LICENSE" "$lic/Zeta"

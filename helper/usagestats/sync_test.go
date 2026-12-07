@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -339,8 +340,8 @@ func (f *fakePeers) install(t *testing.T) {
 		if f.down[host] {
 			return &unreachableError{msg: "ssh: connect to host " + host + ": No route to host"}
 		}
-		if args[0] != "peer" {
-			return errors.New("sync 只该调用 peer")
+		if !slices.Equal(args, []string{"usage", "peer"}) {
+			return errors.New("sync 只该调用 usage peer")
 		}
 		inR, inW := io.Pipe()
 		outR, outW := io.Pipe()
@@ -491,11 +492,32 @@ func TestSyncCommandExitCodes(t *testing.T) {
 	}
 	saved := remoteRun
 	remoteRun = func(*Args, string, []string, func(io.WriteCloser, io.Reader) error) error {
-		return errors.New("对端 agent-usage peer 失败（exit status 1）：agent-usage: database is locked")
+		return errors.New("对端 zeta-helper usage peer 失败（exit status 1）：zeta-helper usage: database is locked")
 	}
 	defer func() { remoteRun = saved }()
 	stdout.Reset()
 	if code := run(append([]string{"sync", "b"}, base...), &stdout, &stderr); code != 1 {
 		t.Errorf("对端报错时退出码 %d，want 1\n%s", code, stdout.String())
+	}
+}
+
+func TestDefaultRemoteCommandRespectsZetaNameAndOverrides(t *testing.T) {
+	t.Setenv("AGENT_USAGE_REMOTE_COMMAND", "")
+	t.Setenv("ZETA_NAME", "")
+	if got := defaultArgs().RemoteCommand; got != "~/.cache/zeta/bin/zeta-helper" {
+		t.Errorf("默认 RemoteCommand = %q，期望 ~/.cache/zeta/bin/zeta-helper", got)
+	}
+	t.Setenv("ZETA_NAME", "zeta-dev")
+	if got := defaultArgs().RemoteCommand; got != "~/.cache/zeta-dev/bin/zeta-helper" {
+		t.Errorf("ZETA_NAME=zeta-dev 时 RemoteCommand = %q，期望 ~/.cache/zeta-dev/bin/zeta-helper", got)
+	}
+	t.Setenv("AGENT_USAGE_REMOTE_COMMAND", "/opt/bin/zeta-helper")
+	if got := defaultArgs().RemoteCommand; got != "/opt/bin/zeta-helper" {
+		t.Errorf("环境变量覆写 RemoteCommand = %q，期望 /opt/bin/zeta-helper", got)
+	}
+	var stdout, stderr bytes.Buffer
+	args, code := parseArgs([]string{"sync", "--remote-command", "/cli/zeta-helper", "b"}, &stdout, &stderr)
+	if code != 0 || args == nil || args.RemoteCommand != "/cli/zeta-helper" {
+		t.Errorf("--remote-command 覆写失败: args=%+v code=%d stderr=%s", args, code, stderr.String())
 	}
 }

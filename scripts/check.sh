@@ -2,7 +2,7 @@
 # Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
 # （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数不超过基线（scripts/harness-count.sh）；检查仓根 Go 模块，
-# 覆盖 cmd/ 的 claude-switch 与 agent-usage 两个命令行工具、helper/ 的 zeta-helper、tools/release 的发版工具、
+# 覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
@@ -22,7 +22,7 @@ before=$(tracked_state)
 source scripts/changed-files.sh
 
 # Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：outside_app 的那些，加上只有设备流程用的。
-# 构建读 app/、helper/、cmd/（zeta-helper 链接它）、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
+# 构建读 app/、helper/、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
 # 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-claude/、THIRD_PARTY.md。
 # 各仓共用的 scripts/gatelib.sh、scripts/format.sh 也读不到：它们的函数只用在上面的排版、lint 和 Go 模块检查里（那些
 # 每次都跑），下面起 Gradle 的那一段只经 tools/gradle。本文件不算：它决定 Gradle 怎么起。
@@ -113,13 +113,13 @@ par_start scripts/harness-count.sh --check
 par_start hub/scripts/assets.sh
 par_wait
 
-# 2. 仓根主模块（cmd、helper、tools/release、tools/vdisplay、client、hub、windows）：
+# 2. 仓根主模块（helper、tools/release、tools/vdisplay、client、hub、windows）：
 # 静态检查、分目录依赖核对与两组测试互不写同一文件，并行执行。
 gate_go_version .
 go_root=$(go env GOROOT)
 main_mod=$(go list -m)
-main_dirs=(cmd helper tools/release tools/vdisplay client hub windows)
-main_pkgs=(./cmd/... ./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
+main_dirs=(helper tools/release tools/vdisplay client hub windows)
+main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
 unformatted=$("$go_root/bin/gofmt" -l "${main_dirs[@]}")
 if [[ -n $unformatted ]]; then
   printf 'gate: 这些 Go 文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
@@ -141,7 +141,7 @@ check_main_deps() {
       index($0, prefix) == 1 {
         rest = substr($0, length(prefix) + 1)
         n = split(rest, p, "/")
-        if ((p[1] == "tools" || p[1] == "cmd") && n >= 2) print p[1] "/" p[2]
+        if (p[1] == "tools" && n >= 2) print p[1] "/" p[2]
         else if (n >= 1) print p[1]
       }
     ' | LC_ALL=C sort -u)
@@ -155,13 +155,11 @@ par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
 par_start gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
 # linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
 par_start gate_go_goos windows ./client/... ./hub/... ./windows/...
-# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 cmd、helper、client、hub 开：命令行工具、核心、连接和中枢的并发代码都在这四个目录里。
+# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 helper、client、hub 开：核心、连接和中枢的并发代码都在这三个目录里。
 # -timeout=3m：测试卡住时尽快失败并打出各 goroutine 的栈，不白等默认的 10 分钟。
-par_start gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./cmd/... ./helper/... ./client/... ./hub/...
+par_start gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
-par_start check_main_deps cmd/claude-switch linux cmd/claude-switch cmd/internal helper
-par_start check_main_deps cmd/agent-usage linux cmd/agent-usage cmd/internal helper
 par_start check_main_deps helper linux helper
 par_start check_main_deps tools/release linux tools/release
 par_start check_main_deps tools/vdisplay linux tools/vdisplay

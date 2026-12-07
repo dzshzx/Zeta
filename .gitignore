@@ -17,6 +17,3 @@ windows/cmd/zeta/dist/
 /ios/Zeta.xcodeproj/
 # windows/ 下 go build ./cmd/zeta 编出的本机程序
 /windows/zeta
-# 在 cmd/ 的两个工具目录里 go build 编出的程序
-/cmd/claude-switch/claude-switch
-/cmd/agent-usage/agent-usage

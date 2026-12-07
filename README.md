@@ -114,9 +114,9 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
 - **Windows**：在 Linux 上执行 `hub/scripts/assets.sh && windows/installer/build.sh` 生成 `Zeta-v<版本>.msi`（见 [docs/desktop.md](docs/desktop.md)）。
 - **iOS**：通过 GitHub Actions 手动工作流 `ios-ci.yml`（编译测试）与 `ios-build.yml`（未签名 ipa）在 macOS 上构建（见 [docs/ios.md](docs/ios.md)）。
 
-## 附带命令行工具与社区
+## 命令行能力与社区
 
-- **独立工具**（`cmd/`，可单独使用）：[claude-switch](cmd/claude-switch/README.md)（Claude Code 多账号冷切换）、[agent-usage](cmd/agent-usage/README.md)（用量与额度统计）。
+- **主机命令行入口**（随 `zeta-helper` 自动部署至 `~/.cache/<ZETA_NAME>/bin/zeta-helper`）：`zeta-helper switch`（Claude Code / Codex / Antigravity 多账号与中转冷切换）、`zeta-helper usage`（三家工具用量统计、订阅等值美元折算与跨机同步，计价口径见 [docs/usage-pricing.md](docs/usage-pricing.md)）。
 - **反馈与参与**：Bug / 建议请提 [Issue](https://github.com/dzshzx/Zeta/issues)，安全问题见 [SECURITY.md](SECURITY.md)，参与方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - **鸣谢**：[Eta](https://github.com/Mangi-11/Eta)、[Miuix](https://github.com/compose-miuix-ui/miuix)、[mygo](https://github.com/egoist/mygo)、[COUI 2](https://github.com/suqi8/coui)、[Claude Code](https://github.com/anthropics/claude-code)、[Antigravity CLI](https://antigravity.google) 与 [Codex CLI](https://github.com/openai/codex)。
 - **许可证**：[Apache License 2.0](LICENSE)（[NOTICE](NOTICE)）。Android APK 第三方许可见 [THIRD_PARTY.md](THIRD_PARTY.md)；Windows 与 iOS 端的许可清单由 `hub/scripts/assets.sh` 在构建时生成，可在应用内 设置 › 关于 › 开源许可 查看。
