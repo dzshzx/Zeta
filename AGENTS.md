@@ -37,7 +37,7 @@
 
 ## 合入与发版
 
-- 待办的工作项在 `TODO.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；即将逐文件改造的模块或集中审计出的未复现清单先留在方案或报告里，改造收尾再将确认未修的转入 `TODO.md`。分节和 GitHub issue 的分工见该文件开头，完工标准见 `docs/testing.md`「完工标准」。
+- `TODO.md` 是待办看板，只记要做什么，做完在同一次合入里删掉；需要详细方案或跨会话跟踪的任务放 `docs/task/`，由维护者按需发起创建、完成后移入 `docs/task/archive/`（格式见 `docs/task/README.md`）。完工标准见 `docs/testing.md`「完工标准」。
 - 合入主分支用 `wt land`；涉及设备行为的改动按 `docs/testing.md`「完工标准」跑 `tools/acceptance` 并汇报命中的手动验项。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（流程与选项见 `docs/release.md`）。
 

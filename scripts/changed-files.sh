@@ -16,7 +16,7 @@ changed_files() {
 # 发版工具和截图工具。合入前检查和成套验收都先问它，各自另外读不到的路径再各自列。拿不准的不往这里加。
 outside_app() {
   case $1 in
-    AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | docs/*) ;;
+    AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | docs/*) ;;
     .github/* | .gitignore | .gitleaks-test-values.toml) ;;
     windows/* | ios/*) ;;
     tools/release/* | tools/shots) ;;
