@@ -41,13 +41,26 @@ func todoSummary(l []sessionproto.Todo) string {
 	return locales.TodoAllDone()
 }
 
-// todoPosition 是「第几项/共几项」：做完的加上正在做的那一项。
-func todoPosition(l []sessionproto.Todo) string {
+// todoPositionCount 是当前做到第几项：做完的加上正在做的那一项。
+func todoPositionCount(l []sessionproto.Todo) int {
 	n := todosDone(l)
 	if todoAt(l, sessionproto.TodoInProgress) >= 0 {
 		n++
 	}
-	return strconv.Itoa(min(n, len(l))) + "/" + strconv.Itoa(len(l))
+	return min(n, len(l))
+}
+
+// todoPosition 是「第几项/共几项」：做完的加上正在做的那一项。
+func todoPosition(l []sessionproto.Todo) string {
+	return strconv.Itoa(todoPositionCount(l)) + "/" + strconv.Itoa(len(l))
+}
+
+// todoRingFraction 是进度环比例，与 todoPosition 的当前项口径一致。
+func todoRingFraction(l []sessionproto.Todo) float32 {
+	if len(l) == 0 {
+		return 0
+	}
+	return float32(todoPositionCount(l)) / float32(len(l))
 }
 
 // todoStrip 画任务清单条，样子照排队条（输入栏一带的面板）。
@@ -140,14 +153,13 @@ func todoMark(c *ui.Context, s string) {
 	}
 }
 
-// todoRing 是完成比例的小圆环（16）；全部做完时是完成对勾。
+// todoRing 是当前进度比例的小圆环（16，与 todoPosition 对齐）；全部做完时是完成对勾。
 func todoRing(c *ui.Context, l []sessionproto.Todo) {
-	done := todosDone(l)
-	if done == len(l) {
+	if todosDone(l) == len(l) {
 		todoMark(c, sessionproto.TodoCompleted)
 		return
 	}
-	widget.RingArc(c, 16, float32(done)/float32(len(l)), widget.StatusColor(widget.Of(c), widget.StatusRunning)).Shrink(0)
+	widget.RingArc(c, 16, todoRingFraction(l), widget.StatusColor(widget.Of(c), widget.StatusRunning)).Shrink(0)
 }
 
 // todosDone 是清单里做完了几项。
