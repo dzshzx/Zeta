@@ -53,7 +53,7 @@
 
 ## 多工具用量统计与单套订阅等值美元计价
 
-> 代码框架、Codex 与 Antigravity 计价接入可立即推进；Claude 模型纯输入倍率待当前实测完成落表，Claude **缓存读权重**需另做一轮实测后再定稿（落表前先沿用官方 API 0.05 并在文档标明待实测）。
+> 代码框架、Codex、Antigravity 与 Claude 模型倍率（Opus 5.5 ×1、Sonnet 5.5 ×1.35、Fable 5.2 ×1.75）均已定案，可直接推进；Claude **缓存读权重**需另做一轮实测后再定稿（落表前先沿用官方 API 0.05 并在文档标明待实测）。
 
 - **现状**：
   - 现有统计写死 Claude Code 的 7 天窗口与单一主号假设；Codex 与 Antigravity 的会话日志读取、多额度池建模与多账号归属尚未实现。
@@ -64,7 +64,7 @@
   - **单套订阅等值美元计价**：按 5 类 token（`fresh_input`、`cached_input`、`cache_write_5m`、`cache_write_1h`、`output`，其中推理 token 按各家规则归入 `output`）乘以「带生效日期的官方单价 × 订阅倍率/覆盖表」一步算出订阅等值美元，直接用于跨周期、跨工具对比与额度估算：
     - **Antigravity**：Gemini 组 Neon ×1、Hydrogen ×1（含 `hydrogen-tiered`；`flash-worker` 未测暂按 ×1）、Carbon ×3（2026-12-01 起，此前 ×1.5）；Claude/GPT 组独立额度池。已核实 `helper/agystore/transcript.go`（`NormalizeUsage`）中 `step.InputTokens` 为**已扣除 `CacheReadTokens` 的未缓存新输入**、`OutputTokens` 已包含 `ThoughtTokens`（为 0 时回退用 `ThoughtTokens`）；而 `prices.go` 的 `Event.InputTokens` 为总输入且会再扣减 `CachedInputTokens`，因此入库构造 `Event` 时必须将 `Event.InputTokens` 设为 `inTok + cacheRead`，避免重复扣减。
     - **Codex**：standard 档各模型按官方 API 价 ×1（订阅 credit 25× 缩放为全局常数，在美元估算中约去）；订阅免长上下文加价（`LongContextPremium = false`）与缓存写入费（`cache_write = 0`）；ChatGPT 登录下自动审批免费；6/6.1 代模型 `fast` 档按 ×2.5 计；Spark 模型归独立桶 `codex_bengalfox`。
-    - **Claude Code**：`tier = "fast"` 不占订阅额度（走按量额外用量），在入库时不分配 `seven_day` `limit_id`（或直接从订阅额度统计中排除）；模型倍率待当前纯新输入实测（跳格边界卡点法）完成后按实测落表；**缓存读权重缺口**（社区反馈约 0.031 vs API 0.05，而真实会话缓存读占输入 80%～95%）单列后续实测，测完后通过 `cached_input` 系数项落表。
+    - **Claude Code**：`tier = "fast"` 不占订阅额度（走按量额外用量），在入库时不分配 `seven_day` `limit_id`（或直接从订阅额度统计中排除）；模型倍率已按纯新输入实测与社区数据综合定案（以 Opus 5.5 ×1 为基准）：**Opus 5.5 ×1、Sonnet 5.5 ×1.35、Fable 5.2 ×1.75**；**缓存读权重缺口**（社区反馈约 0.031 vs API 0.05，而真实会话缓存读占输入 80%～95%）单列后续实测，测完后通过 `cached_input` 系数项落表。
     - 在仓内文档完整记录各家价格页来源、订阅倍率实测依据与生效日期。
   - **按顺序接入日志与账号归属**：
     1. Codex 日志读取（参考历史 `toolbox` `82b1b51^` 实现，识别 `thread_settings_applied` 的 `service_tier` 与去重键）。
@@ -74,8 +74,8 @@
     - 升级数据库 `PRAGMA user_version` / schema 版本时直接删除旧 `usage.db`（含 `-wal`/`-shm`）并从本地日志与读数文件重建，不维护旧口径迁移分支；新库生成空版本向量，下次 `sync` 会自动从对端补拉远端历史。
     - 跨机同步协议 `syncVersion` 从 `4` 升至 `5`，在传输帧中携带 `limit_id`、`window_minutes`、读数精度及多工具稳定账号 ID 映射，避免与旧版混传。
 - **验收**：
-  - 三家工具的日志入库、单套订阅等值美元折算（含 Codex 免长上下文/免写缓存/fast 2.5×、Claude 排除 fast、agy Carbon 3×）、多额度池周期估算、多账号拆分与 `syncVersion = 5` 跨机增量同步均通过确定性单测；JSON 与 `--text` 报表口径一致。
-  - Claude 纯输入与缓存读两轮实测数据全部核对落表并在仓内文档留证。
+  - 三家工具的日志入库、单套订阅等值美元折算（含 Codex 免长上下文/免写缓存/fast 2.5×、Claude 排除 fast 且 Opus ×1 / Sonnet ×1.35 / Fable ×1.75、agy Carbon 3×）、多额度池周期估算、多账号拆分与 `syncVersion = 5` 跨机增量同步均通过确定性单测；JSON 与 `--text` 报表口径一致。
+  - Claude 模型倍率（纯输入实测）与后续缓存读实测数据全部核对落表并在仓内文档留证。
 
 ## 清理独立分发与文档
 
