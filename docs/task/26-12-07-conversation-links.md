@@ -2,8 +2,6 @@
 
 目标：在真实 `agy` 上取样确认 `conversation://` 链接格式，并在核心与三端支持点击直接打开对应会话，目标缺失时优雅回退为带 8 位短会话 ID 的纯文本。
 
-> 所需样本可与 `docs/task/26-12-07-agy-subagent-and-swarm-sync.md` 同次真实 `agy` 取样一起收集。
-
 ## 进度
 
 - [ ] 取样 `conversation://` 回答链接并支持三端点击直接打开对应会话（见「支持 conversation:// 会话链接」）
