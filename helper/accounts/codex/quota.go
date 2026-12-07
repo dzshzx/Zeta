@@ -7,18 +7,22 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const usageQueryTimeout = 20 * time.Second
+const (
+	usageQueryTimeout = 20 * time.Second
+	defaultBucketID   = "codex"
+)
 
 // AppServerSnapshot 是经 `codex app-server` 只读查询 account/read 与 account/rateLimits/read 的结构化结果。
 type AppServerSnapshot struct {
@@ -27,6 +31,16 @@ type AppServerSnapshot struct {
 	PlanType    string
 	Primary     *RateLimitWindow
 	Secondary   *RateLimitWindow
+	Buckets     []RateLimitBucket
+}
+
+// RateLimitBucket 对应 app-server 中的单个额度桶（默认桶 codex 或独立模型桶如 codex_bengalfox）。
+type RateLimitBucket struct {
+	LimitID   string           `json:"limitId,omitempty"`
+	LimitName string           `json:"limitName,omitempty"`
+	Primary   *RateLimitWindow `json:"primary,omitempty"`
+	Secondary *RateLimitWindow `json:"secondary,omitempty"`
+	PlanType  string           `json:"planType,omitempty"`
 }
 
 // RateLimitWindow 对应 app-server `account/rateLimits/read` 中的 primary / secondary 限额窗口。
@@ -64,11 +78,11 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 
 // FormatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
 func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
-	rows := buildUsageRows(snap)
+	rows := buildUsageRows(snap, true)
 	if len(rows) == 0 {
 		return nil, locales.Err("errNoSubscription")
 	}
-	return marshalUsagePayload(rows, formatPlanType(snap.PlanType))
+	return accounts.MarshalUsagePayload("codex", formatPlanType(snap.PlanType), rows)
 }
 
 // FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
@@ -84,25 +98,126 @@ func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMess
 	return FormatUsageSnapshot(snap)
 }
 
+// FormatRateLimitEventInfo 将 codex app-server `account/rateLimits/updated` 通知的参数转为
+// `accounts.ApplyEvent` 可消费的 `rate_limit_info` JSON（采用多桶 limits 载荷、不设置外层 status）。
+// 通知里不含有效窗口时返回 nil, nil。
+func FormatRateLimitEventInfo(rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
+	var snap AppServerSnapshot
+	if err := applyRateLimitsResult(&snap, rateLimitsRaw); err != nil {
+		return nil, err
+	}
+	rows := buildUsageRows(snap, false)
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	payload := map[string]any{"limits": rows}
+	if plan := formatPlanType(snap.PlanType); plan != "" {
+		payload["plan_name"] = plan
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}
+
 func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
 	var rlResp struct {
-		RateLimits *struct {
-			Primary   *RateLimitWindow `json:"primary"`
-			Secondary *RateLimitWindow `json:"secondary"`
-			PlanType  string           `json:"planType"`
-		} `json:"rateLimits"`
+		RateLimits          *RateLimitBucket            `json:"rateLimits"`
+		RateLimitsByLimitID map[string]*RateLimitBucket `json:"rateLimitsByLimitId"`
 	}
 	if err := json.Unmarshal(raw, &rlResp); err != nil {
 		return err
 	}
+	byID := map[string]RateLimitBucket{}
+	addBucket := func(mapKey string, b *RateLimitBucket) {
+		if b == nil || (b.Primary == nil && b.Secondary == nil) {
+			return
+		}
+		id := canonicalBucketID(cmp.Or(strings.TrimSpace(b.LimitID), strings.TrimSpace(mapKey)))
+		cp := *b
+		cp.LimitID = id
+		byID[id] = cp
+	}
 	if rlResp.RateLimits != nil {
+		addBucket("", rlResp.RateLimits)
+	}
+	if len(rlResp.RateLimitsByLimitID) > 0 {
+		keys := make([]string, 0, len(rlResp.RateLimitsByLimitID))
+		for k := range rlResp.RateLimitsByLimitID {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			addBucket(k, rlResp.RateLimitsByLimitID[k])
+		}
+	}
+	snap.Buckets = orderedBuckets(byID)
+	if def, ok := byID[defaultBucketID]; ok {
+		snap.Primary = def.Primary
+		snap.Secondary = def.Secondary
+	} else if rlResp.RateLimits != nil {
 		snap.Primary = rlResp.RateLimits.Primary
 		snap.Secondary = rlResp.RateLimits.Secondary
-		if snap.PlanType == "" {
+	}
+	if snap.PlanType == "" {
+		if rlResp.RateLimits != nil && rlResp.RateLimits.PlanType != "" {
 			snap.PlanType = rlResp.RateLimits.PlanType
+		} else {
+			for _, b := range snap.Buckets {
+				if b.PlanType != "" {
+					snap.PlanType = b.PlanType
+					break
+				}
+			}
 		}
 	}
 	return nil
+}
+
+func isDefaultBucket(limitID string) bool {
+	id := strings.TrimSpace(limitID)
+	return id == "" || strings.EqualFold(id, defaultBucketID)
+}
+
+func canonicalBucketID(limitID string) string {
+	if isDefaultBucket(limitID) {
+		return defaultBucketID
+	}
+	return strings.TrimSpace(limitID)
+}
+
+func bucketScope(limitID, limitName string) string {
+	if isDefaultBucket(limitID) {
+		return ""
+	}
+	return cmp.Or(strings.TrimSpace(limitName), strings.TrimSpace(limitID))
+}
+
+func orderedBuckets(byID map[string]RateLimitBucket) []RateLimitBucket {
+	if len(byID) == 0 {
+		return nil
+	}
+	out := make([]RateLimitBucket, 0, len(byID))
+	for _, b := range byID {
+		out = append(out, b)
+	}
+	return sortBuckets(out)
+}
+
+func sortBuckets(in []RateLimitBucket) []RateLimitBucket {
+	out := slices.Clone(in)
+	slices.SortStableFunc(out, func(a, b RateLimitBucket) int {
+		aDef, bDef := isDefaultBucket(a.LimitID), isDefaultBucket(b.LimitID)
+		if aDef != bDef {
+			if aDef {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(canonicalBucketID(a.LimitID), canonicalBucketID(b.LimitID))
+	})
+	return out
 }
 
 func formatPlanType(raw string) string {
@@ -126,64 +241,90 @@ func formatPlanType(raw string) string {
 	}
 }
 
-type outUsageRow struct {
-	Kind          string  `json:"kind"`
-	Group         string  `json:"group"`
-	WindowSeconds int     `json:"window_seconds,omitempty"`
-	Percent       float64 `json:"percent"`
-	ResetsAt      string  `json:"resets_at"`
-	Active        bool    `json:"is_active,omitempty"`
-}
-
-func buildUsageRows(snap AppServerSnapshot) []outUsageRow {
-	var rows []outUsageRow
-	if snap.Primary != nil {
-		rows = append(rows, windowToOutRow(*snap.Primary, "session", 18000))
+func buildUsageRows(snap AppServerSnapshot, markActive bool) []accounts.UsageRow {
+	buckets := snap.Buckets
+	if len(buckets) == 0 && (snap.Primary != nil || snap.Secondary != nil) {
+		buckets = []RateLimitBucket{{
+			LimitID:   defaultBucketID,
+			Primary:   snap.Primary,
+			Secondary: snap.Secondary,
+			PlanType:  snap.PlanType,
+		}}
+	} else if len(buckets) > 1 {
+		buckets = sortBuckets(buckets)
 	}
-	if snap.Secondary != nil {
-		rows = append(rows, windowToOutRow(*snap.Secondary, "weekly_all", 604800))
-	}
-	if len(rows) == 1 {
-		rows[0].Active = true
-	} else if len(rows) > 1 {
-		// 优先展示周限（若有），与 Antigravity 习惯一致
-		activeIdx := 0
-		for i := range rows {
-			if rows[i].Group == "weekly" {
-				activeIdx = i
-				break
-			}
+	var rows []accounts.UsageRow
+	for _, b := range buckets {
+		scope := bucketScope(b.LimitID, b.LimitName)
+		if b.Primary != nil {
+			rows = append(rows, windowToOutRow(*b.Primary, "session", 18000, scope))
 		}
-		rows[activeIdx].Active = true
+		if b.Secondary != nil {
+			rows = append(rows, windowToOutRow(*b.Secondary, "weekly", 604800, scope))
+		}
+	}
+	if markActive {
+		markDefaultActive(rows)
 	}
 	return rows
 }
 
-func windowToOutRow(w RateLimitWindow, defaultKind string, defaultSec int) outUsageRow {
+// markDefaultActive 优先将默认桶周限标为默认展示窗口，其次默认桶会话窗口；仅在无默认桶时才回落到独立模型桶。
+func markDefaultActive(rows []accounts.UsageRow) {
+	if len(rows) == 0 {
+		return
+	}
+	bestDefault, bestWeekly := -1, -1
+	for i := range rows {
+		if rows[i].Kind == "weekly_all" && rows[i].ScopeName() == "" {
+			rows[i].Active = true
+			return
+		}
+		if rows[i].ScopeName() == "" && bestDefault < 0 {
+			bestDefault = i
+		}
+		if rows[i].Group == "weekly" && bestWeekly < 0 {
+			bestWeekly = i
+		}
+	}
+	if bestDefault >= 0 {
+		rows[bestDefault].Active = true
+		return
+	}
+	if bestWeekly >= 0 {
+		rows[bestWeekly].Active = true
+		return
+	}
+	rows[0].Active = true
+}
+
+func windowToOutRow(w RateLimitWindow, fallbackGroup string, defaultSec int, scope string) accounts.UsageRow {
 	winSec := defaultSec
 	if w.WindowDurationMins > 0 {
 		winSec = w.WindowDurationMins * 60
 	}
-	kind, group := classifyWindow(winSec, defaultKind)
-	pct := math.Round(max(0.0, min(100.0, w.UsedPercent))*100) / 100
-	return outUsageRow{
-		Kind:          kind,
-		Group:         group,
-		WindowSeconds: winSec,
-		Percent:       pct,
-		ResetsAt:      formatResetAt(w.ResetsAt),
-	}
+	kind, group := classifyWindow(winSec, fallbackGroup, scope != "")
+	return accounts.NewUsageRow(kind, group, scope, winSec, w.UsedPercent, formatResetAt(w.ResetsAt))
 }
 
-func classifyWindow(sec int, fallbackKind string) (kind, group string) {
-	if sec >= 5*24*3600 {
+func classifyWindow(sec int, fallbackGroup string, scoped bool) (kind, group string) {
+	isWeekly := false
+	switch {
+	case sec >= 5*24*3600:
+		isWeekly = true
+	case sec > 0 && sec <= 24*3600:
+		isWeekly = false
+	default:
+		isWeekly = fallbackGroup == "weekly"
+	}
+	if isWeekly {
+		if scoped {
+			return "weekly_scoped", "weekly"
+		}
 		return "weekly_all", "weekly"
 	}
-	if sec > 0 && sec <= 24*3600 {
-		return "session", "session"
-	}
-	if fallbackKind == "weekly_all" {
-		return "weekly_all", "weekly"
+	if scoped {
+		return "session_scoped", "session"
 	}
 	return "session", "session"
 }
@@ -220,22 +361,6 @@ func formatResetAt(v any) string {
 	default:
 		return ""
 	}
-}
-
-func marshalUsagePayload(rows []outUsageRow, plan string) (json.RawMessage, error) {
-	payload := map[string]any{
-		"rate_limits_available": true,
-		"subscription_type":     "codex",
-		"rate_limits":           map[string]any{"limits": rows},
-	}
-	if plan != "" {
-		payload["plan_name"] = plan
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(b), nil
 }
 
 // queryCodexAppServer 启动隔离的 `codex app-server --listen stdio://`，执行握手并只读查询 account/read 与 account/rateLimits/read。

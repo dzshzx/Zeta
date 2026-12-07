@@ -10,13 +10,15 @@ import (
 
 // QuotaEstimate 是一个周期的总额度估算。
 type QuotaEstimate struct {
-	Readings   int       `json:"readings"`
-	Ticks      int       `json:"ticks"`
-	Ratio      float64   `json:"ratio"`
-	RatioRange []float64 `json:"ratio_range"`
-	Delta      *float64  `json:"delta"`
-	Method     string    `json:"method"`
-	Estimate   float64   `json:"estimate"`
+	Readings     int       `json:"readings"`
+	Ticks        int       `json:"ticks"`
+	Ratio        float64   `json:"ratio"`
+	RatioRange   []float64 `json:"ratio_range"`
+	Delta        *float64  `json:"delta"`
+	Method       string    `json:"method"`
+	Estimate     float64   `json:"estimate"`
+	observedSpan float64
+	tickUsed     float64
 }
 
 // readingPoint 是 (used_percent, 读数时刻的周期累计金额)；drop 为真表示这条读数是周期内的回落。
@@ -27,10 +29,11 @@ type readingPoint struct {
 }
 
 // quotaSegment 是两次回落之间的一段读数：base 是段的起点（第一段是周期起点，金额与百分比都从零算；
-// 之后各段是那条回落读数），last 是段内最后一条，ticks 是段内每次读数上跳那一刻。
+// 之后各段是那条回落读数），first 是段内实际出现的第一条读数，last 是段内最后一条，ticks 是段内每次读数上跳那一刻。
 type quotaSegment struct {
-	base, last readingPoint
-	ticks      []readingPoint
+	base, first, last readingPoint
+	hasPoints         bool
+	ticks             []readingPoint
 }
 
 // splitSegments 在回落读数处把按时间排序的读数切段。首条就是回落时第一段为空，不贡献任何增量；
@@ -41,13 +44,18 @@ func splitSegments(points []readingPoint) []quotaSegment {
 	for i, p := range points {
 		switch {
 		case p.drop && (i == 0 || p.used <= points[i-1].used):
-			segs = append(segs, quotaSegment{base: p})
+			segs = append(segs, quotaSegment{base: p, first: p, hasPoints: true})
 			top = p.used
 		case p.used > top:
 			segs[len(segs)-1].ticks = append(segs[len(segs)-1].ticks, p)
 			top = p.used
 		}
-		segs[len(segs)-1].last = p
+		cur := &segs[len(segs)-1]
+		if !cur.hasPoints {
+			cur.first = p
+			cur.hasPoints = true
+		}
+		cur.last = p
 	}
 	return segs
 }
@@ -73,13 +81,16 @@ func estimateQuota(points []readingPoint) *QuotaEstimate {
 		return nil
 	}
 	segs := splitSegments(points)
-	var cost, used, tickCost, tickUsed float64
+	var cost, used, observedSpan, tickCost, tickUsed float64
 	ticks := 0
 	for _, s := range segs {
 		ticks += len(s.ticks)
 		if s.last.used > s.base.used {
 			cost += s.last.cost - s.base.cost
 			used += s.last.used - s.base.used
+		}
+		if s.hasPoints && s.last.used > s.first.used {
+			observedSpan += s.last.used - s.first.used
 		}
 		if len(s.ticks) >= 2 {
 			tickCost += s.ticks[len(s.ticks)-1].cost - s.ticks[0].cost
@@ -89,7 +100,13 @@ func estimateQuota(points []readingPoint) *QuotaEstimate {
 	if used <= 0 {
 		return nil
 	}
-	out := &QuotaEstimate{Readings: len(points), Ticks: ticks, Ratio: roundTo(cost/used*100, 2)}
+	out := &QuotaEstimate{
+		Readings:     len(points),
+		Ticks:        ticks,
+		Ratio:        roundTo(cost/used*100, 2),
+		observedSpan: observedSpan,
+		tickUsed:     tickUsed,
+	}
 	if len(segs) == 1 && allIntegers(points) {
 		// 读数按整数取整：真实占比落在 [used, used+1) 内；有回落时起点不是零，不给区间
 		out.RatioRange = []float64{roundTo(cost/(used+1)*100, 2), out.Ratio}
@@ -424,9 +441,18 @@ type QuotaReference struct {
 	MinUsedPercent int     `json:"min_used_percent"`
 }
 
-// reference：有额度估算、用得够多（已用百分比够高，估算才稳）的周期才进参考，返回它的估算；推断周期没有读数，不进参考。
+// reference：有额度估算且有效观测跨度不低于阈值的周期才进参考，返回它的估算。
+// delta 口径看各段上跳跨度之和 tickUsed，ratio 口径看各段首尾实际观测跨度之和；推断周期没有读数，不进参考。
 func (q *cycleQuota) reference() (float64, bool) {
-	if q.estimate == nil || q.used == nil || *q.used < referenceMinUsedPercent {
+	if q.estimate == nil || q.used == nil {
+		return 0, false
+	}
+	span := q.estimate.observedSpan
+	if q.estimate.Method == "delta" {
+		span = q.estimate.tickUsed
+	}
+	// 容差 1e-9 避免浮点减法（如 40.3 - 10.3）产生微小负尾差而误拒刚好达标的跨度。
+	if span+1e-9 < referenceMinUsedPercent {
 		return 0, false
 	}
 	return q.estimate.Estimate, true

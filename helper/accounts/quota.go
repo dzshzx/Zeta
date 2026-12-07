@@ -235,13 +235,14 @@ type usageExtraWindow struct {
 }
 
 type usageRow struct {
-	Kind     string   `json:"kind"`
-	Group    string   `json:"group"`
-	Percent  *float64 `json:"percent"`
-	Severity string   `json:"severity"`
-	ResetsAt string   `json:"resets_at"`
-	Active   bool     `json:"is_active"`
-	Scope    *struct {
+	Kind           string   `json:"kind"`
+	Group          string   `json:"group"`
+	Percent        *float64 `json:"percent"`
+	PercentPrecise *float64 `json:"percent_precise"`
+	Severity       string   `json:"severity"`
+	ResetsAt       string   `json:"resets_at"`
+	Active         bool     `json:"is_active"`
+	Scope          *struct {
 		Model *struct {
 			DisplayName string `json:"display_name"`
 		} `json:"model"`
@@ -252,9 +253,10 @@ type usageRow struct {
 }
 
 type usageWindow struct {
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    string   `json:"resets_at"`
-	DisplayName string   `json:"display_name"`
+	Utilization        *float64 `json:"utilization"`
+	UtilizationPrecise *float64 `json:"utilization_precise"`
+	ResetsAt           string   `json:"resets_at"`
+	DisplayName        string   `json:"display_name"`
 }
 
 // ErrNotUsage 是交来的 JSON 不是 get_usage 的应答。
@@ -318,10 +320,14 @@ func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {
 func serverRows(rows []usageRow) []Window {
 	var out []Window
 	for _, r := range rows {
-		if r.Percent == nil {
+		pct := r.PercentPrecise
+		if pct == nil {
+			pct = r.Percent
+		}
+		if pct == nil {
 			continue
 		}
-		w := Window{Kind: r.Kind, Group: r.Group, Used: *r.Percent / 100, ResetsAt: parseTime(r.ResetsAt), Active: r.Active}
+		w := Window{Kind: r.Kind, Group: r.Group, Used: *pct / 100, ResetsAt: parseTime(r.ResetsAt), Active: r.Active}
 		if r.Scope != nil {
 			switch {
 			case r.Scope.Model != nil:
@@ -348,10 +354,17 @@ func serverRows(rows []usageRow) []Window {
 func fixedWindows(five, seven, opus, sonnet *usageWindow, scoped []usageWindow) []Window {
 	var out []Window
 	add := func(u *usageWindow, kind, group, scope string) {
-		if u == nil || u.Utilization == nil {
+		if u == nil {
 			return
 		}
-		used := *u.Utilization / 100
+		pct := u.UtilizationPrecise
+		if pct == nil {
+			pct = u.Utilization
+		}
+		if pct == nil {
+			return
+		}
+		used := *pct / 100
 		out = append(out, Window{Kind: kind, Group: group, Scope: scope, Used: used, ResetsAt: parseTime(u.ResetsAt), Severity: SeverityOf(used)})
 	}
 	add(five, "session", "session", "")
@@ -377,16 +390,19 @@ func parseTime(s string) time.Time {
 
 // ---------- rate_limit_event ----------
 
-// rateLimitInfo 是 stream-json 里 rate_limit_event 的 rate_limit_info（2.1.328 实测）：unifiedWindows 里 five_hour、
-// seven_day 是 0～1 的比例和秒级的重置时刻；顶层 status 为 rejected 表示请求被拒了。
+// rateLimitInfo 是 stream-json 里 rate_limit_event 的 rate_limit_info：
+//   - Claude Code 发出 unifiedWindows（five_hour / seven_day 为 0～1 比例）与顶层 status（rejected 表示请求被拒）；
+//   - Codex 等多桶工具发出 limits（与 get_usage 的 rate_limits.limits 同构，可携带多桶及 Scope），外层 status 可为空。
 type rateLimitInfo struct {
 	Status         string   `json:"status"`
 	ResetsAt       *float64 `json:"resetsAt"`
 	UsingOverage   bool     `json:"isUsingOverage"`
+	Plan           string   `json:"plan_name"`
 	UnifiedWindows *struct {
 		FiveHour *eventWindow `json:"five_hour"`
 		SevenDay *eventWindow `json:"seven_day"`
 	} `json:"unifiedWindows"`
+	Limits []usageRow `json:"limits"`
 }
 
 type eventWindow struct {
@@ -396,7 +412,7 @@ type eventWindow struct {
 }
 
 // ApplyEvent 把一条 rate_limit_event 的 rate_limit_info 并进 prev（nil 是还没有数）：只更新事件里带的窗口，别的
-// （按模型分的每周窗口、额外用量）照旧。没有变化时 changed 为 false。
+// （其他桶、按模型分的窗口、额外用量）照旧。没有变化时 changed 为 false。
 func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, changed bool, err error) {
 	var ev rateLimitInfo
 	if err := json.Unmarshal(info, &ev); err != nil {
@@ -420,6 +436,13 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 			}
 		}
 	}
+	if len(ev.Limits) > 0 {
+		for _, w := range serverRows(ev.Limits) {
+			w.setLabel()
+			hasWindow = true
+			windows, cloned = mergeWindow(windows, w, cloned)
+		}
+	}
 	clearedUnavailable := hasWindow && base.Unavailable
 	if !cloned && !clearedUnavailable && ev.Status == "" {
 		return base, false, nil
@@ -428,10 +451,15 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 	if clearedUnavailable {
 		base.Unavailable = false
 	}
-	base.Blocked = ev.Status == "rejected" && !ev.UsingOverage
-	base.BlockedUntil = time.Time{}
-	if base.Blocked {
-		base.BlockedUntil = seconds(ev.ResetsAt)
+	if base.Plan == "" && ev.Plan != "" {
+		base.Plan = ev.Plan
+	}
+	if ev.Status != "" {
+		base.Blocked = ev.Status == "rejected" && !ev.UsingOverage
+		base.BlockedUntil = time.Time{}
+		if base.Blocked {
+			base.BlockedUntil = seconds(ev.ResetsAt)
+		}
 	}
 	base.UpdatedAt = now
 	return base, true, nil
@@ -454,10 +482,10 @@ func eventToWindow(w *eventWindow, kind, group string) (Window, bool) {
 	return nw, true
 }
 
-// mergeWindow 用 w 换掉 windows 里同一种（不分模型的）窗口，保留它的 Active；还没有就加上，5 小时的放在最前。
-// cloned 表示 windows 已是独立拷贝，无需再克隆；窗口与已有值语义相同时不克隆。
+// mergeWindow 用 w 换掉 windows 里同 Kind 且同 Scope 的窗口，保留它的 Active；还没有就加上（默认 5 小时窗口放最前，
+// 已有活跃窗口时不让新窗口抢占 Active）。cloned 表示 windows 已是独立拷贝，无需再克隆；窗口与已有值语义相同时不克隆。
 func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
-	if i := slices.IndexFunc(windows, func(o Window) bool { return o.Kind == w.Kind && o.Scope == "" }); i >= 0 {
+	if i := slices.IndexFunc(windows, func(o Window) bool { return o.Kind == w.Kind && o.Scope == w.Scope }); i >= 0 {
 		w.Active = windows[i].Active
 		if windowEqual(windows[i], w) {
 			return windows, cloned
@@ -468,10 +496,13 @@ func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 		windows[i] = w
 		return windows, true
 	}
+	if w.Active && slices.ContainsFunc(windows, func(o Window) bool { return o.Active }) {
+		w.Active = false
+	}
 	if !cloned {
 		windows = slices.Clone(windows)
 	}
-	if w.Kind == "session" {
+	if w.Kind == "session" && w.Scope == "" {
 		return append([]Window{w}, windows...), true
 	}
 	return append(windows, w), true

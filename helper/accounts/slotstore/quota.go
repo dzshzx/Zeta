@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -16,7 +18,7 @@ import (
 const quotaRelDir = ".cache/zeta-quota"
 
 // QuotaStore 读写一台主机上单引擎账号的双槽额度缓存：
-// ~/.cache/zeta-quota/<prefix>.json（活跃镜像）与 ~/.cache/zeta-quota/<prefix>-<fp>.json（按账号槽位）。
+// ~/.cache/zeta-quota/<prefix>.json（活跃镜像）与 ~/.cache/zeta-quota/<prefix>-<accountKey>.json（按稳定账号键）。
 type QuotaStore struct {
 	Store *Store
 	Home  string
@@ -31,46 +33,46 @@ func (q QuotaStore) activePath() string {
 	return filepath.Join(q.Home, quotaRelDir, q.Store.spec.QuotaPrefix+".json")
 }
 
-func (q QuotaStore) slotPath(fp string) string {
-	return filepath.Join(q.Home, quotaRelDir, q.Store.spec.QuotaPrefix+"-"+PlanKey(fp)+".json")
+func (q QuotaStore) slotPathByKey(key string) string {
+	return filepath.Join(q.Home, quotaRelDir, q.Store.spec.QuotaPrefix+"-"+key+".json")
 }
 
 // LoginStamp 返回当前在用可查询额度登录的稳定标识；在中转、未登录或非订阅认证时为空。
 func (q QuotaStore) LoginStamp() string {
-	fp, _, ok := q.activeEligible()
+	key, _, ok := q.activeEligible()
 	if !ok {
 		return ""
 	}
-	return PlanKey(fp)
+	return key
 }
 
-func (q QuotaStore) activeEligible() (fp, plan string, ok bool) {
+func (q QuotaStore) activeEligible() (key, plan string, ok bool) {
 	ds := q.Store.LoadDiskState(q.Home)
 	if q.Store.activeRelayFromState(q.Home, ds) != "" {
 		return "", "", false
 	}
-	fp, info := q.Store.inspectActiveCred(q.Home)
-	if !info.Valid || !info.QuotaEligible {
+	ref, info := q.Store.inspectActiveCred(q.Home)
+	if !info.Valid || !info.QuotaEligible || ref.key == "" {
 		return "", "", false
 	}
-	return fp, ds.Plans[PlanKey(fp)], true
+	return ref.key, ds.Plans[ref.key], true
 }
 
-func (q QuotaStore) getForFP(fp, fallbackPlan string) (*accounts.Snapshot, error) {
-	key := PlanKey(fp)
+func (q QuotaStore) getForKey(key, fallbackPlan string) (*accounts.Snapshot, error) {
 	if snap, err := q.loadCachedQuota(q.activePath(), key, fallbackPlan); snap != nil || err != nil {
 		return snap, err
 	}
-	return q.loadCachedQuota(q.slotPath(fp), key, fallbackPlan)
+	return q.loadCachedQuota(q.slotPathByKey(key), key, fallbackPlan)
 }
 
 // Get 读取当前在用账号最近一次缓存的额度；在中转、未登录或尚无读数时返回 nil。
 func (q QuotaStore) Get() (*accounts.Snapshot, error) {
-	fp, plan, ok := q.activeEligible()
+	q.Store.ensureMigrated(q.Home)
+	key, plan, ok := q.activeEligible()
 	if !ok {
 		return nil, nil
 	}
-	return q.getForFP(fp, plan)
+	return q.getForKey(key, plan)
 }
 
 func (q QuotaStore) loadCachedQuota(path, wantAccount, fallbackPlan string) (*accounts.Snapshot, error) {
@@ -104,14 +106,15 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
+	q.Store.ensureMigrated(q.Home)
 	q.Store.quotaMu.Lock()
 	defer q.Store.quotaMu.Unlock()
-	fp, plan, ok := q.activeEligible()
+	key, plan, ok := q.activeEligible()
 	parsed = q.normalizeSnapshot(parsed, plan)
 	if !ok {
 		return parsed.At(now), true, nil
 	}
-	prev, err := q.getForFP(fp, plan)
+	prev, err := q.getForKey(key, plan)
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
@@ -119,7 +122,7 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	if !fresh {
 		return merged, false, nil
 	}
-	if err := q.save(fp, merged); err != nil {
+	if err := q.save(key, merged); err != nil {
 		return accounts.Snapshot{}, false, err
 	}
 	return merged, true, nil
@@ -127,13 +130,14 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 
 // Event 将一条 rate_limit_event 并入当前账号额度。
 func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
+	q.Store.ensureMigrated(q.Home)
 	q.Store.quotaMu.Lock()
 	defer q.Store.quotaMu.Unlock()
-	fp, plan, ok := q.activeEligible()
+	key, plan, ok := q.activeEligible()
 	if !ok {
 		return accounts.Snapshot{}, false, nil
 	}
-	prev, err := q.getForFP(fp, plan)
+	prev, err := q.getForKey(key, plan)
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
@@ -142,54 +146,177 @@ func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, 
 		return snap, changed, err
 	}
 	snap = q.normalizeSnapshot(snap, plan)
-	if !changed {
+	if !changed || (prev != nil && snapshotUnchanged(*prev, snap)) {
+		if prev != nil {
+			return *prev, false, nil
+		}
 		return snap, false, nil
 	}
-	return snap, true, q.save(fp, snap)
+	return snap, true, q.save(key, snap)
 }
 
-func (q QuotaStore) save(fp string, snap accounts.Snapshot) error {
-	data, err := json.Marshal(cachedQuota{Account: PlanKey(fp), Snapshot: snap})
+func snapshotUnchanged(a, b accounts.Snapshot) bool {
+	return a.Subscription == b.Subscription &&
+		a.Plan == b.Plan &&
+		a.Unavailable == b.Unavailable &&
+		a.Blocked == b.Blocked &&
+		a.BlockedUntil.Equal(b.BlockedUntil) &&
+		slices.EqualFunc(a.Windows, b.Windows, func(x, y accounts.Window) bool {
+			return x.Kind == y.Kind && x.Group == y.Group && x.Scope == y.Scope &&
+				x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt) && x.Severity == y.Severity &&
+				x.Active == y.Active && x.Label == y.Label && x.LabelCode == y.LabelCode
+		})
+}
+
+func (q QuotaStore) save(key string, snap accounts.Snapshot) error {
+	data, err := json.Marshal(cachedQuota{Account: key, Snapshot: snap})
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(q.slotPath(fp), data, 0o600); err != nil {
+	if err := atomicfile.Write(q.slotPathByKey(key), data, 0o600); err != nil {
 		return err
 	}
 	return atomicfile.Write(q.activePath(), data, 0o600)
 }
 
-func (s *Store) migrateQuotaSlot(home, oldFP, newFP string) {
-	oldKey, newKey := PlanKey(oldFP), PlanKey(newFP)
+func (s *Store) migrateQuotaSlot(home, oldKey, newKey string) {
 	if oldKey == "" || newKey == "" || oldKey == newKey {
 		return
 	}
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 	q := QuotaStore{Store: s, Home: home}
-	oldPath := q.slotPath(oldFP)
-	data, err := os.ReadFile(oldPath)
+	migrateQuotaKeyLocked(q, oldKey, newKey, true)
+}
+
+// migrateQuotaKeyLocked 将旧键对应的槽位缓存迁至新键；若新键已有更新的有效快照则保留新键并清理旧键。
+func migrateQuotaKeyLocked(q QuotaStore, oldKey, newKey string, removeOld bool) {
+	oldPath := q.slotPathByKey(oldKey)
+	oldData, err := os.ReadFile(oldPath)
 	if err != nil {
 		return
 	}
-	var c cachedQuota
-	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
-		return
-	}
-	c.Account = newKey
-	if updated, err := json.Marshal(c); err == nil {
-		if atomicfile.Write(q.slotPath(newFP), updated, 0o600) == nil {
+	var oldC cachedQuota
+	if json.Unmarshal(oldData, &oldC) != nil || oldC.UpdatedAt.IsZero() {
+		if removeOld {
 			_ = accounts.Removed(oldPath)
 		}
+		return
 	}
+	newPath := q.slotPathByKey(newKey)
+	var newC cachedQuota
+	hasValidNew := false
+	if newData, err := os.ReadFile(newPath); err == nil {
+		if json.Unmarshal(newData, &newC) == nil && !newC.UpdatedAt.IsZero() {
+			hasValidNew = true
+		}
+	}
+	if !hasValidNew || oldC.UpdatedAt.After(newC.UpdatedAt) {
+		oldC.Account = newKey
+		updated, err := json.Marshal(oldC)
+		if err != nil || atomicfile.Write(newPath, updated, 0o600) != nil {
+			return
+		}
+	} else if newC.Account != newKey {
+		newC.Account = newKey
+		if updated, err := json.Marshal(newC); err == nil {
+			_ = atomicfile.Write(newPath, updated, 0o600)
+		}
+	}
+	if removeOld {
+		_ = accounts.Removed(oldPath)
+	}
+}
+
+func migrateActiveQuotaMirrorLocked(q QuotaStore, oldKey, newKey string) {
+	activePath := q.activePath()
+	data, err := os.ReadFile(activePath)
+	if err != nil {
+		return
+	}
+	var activeC cachedQuota
+	if json.Unmarshal(data, &activeC) != nil || activeC.UpdatedAt.IsZero() || activeC.Account != oldKey {
+		return
+	}
+	slotPath := q.slotPathByKey(newKey)
+	chosen := activeC
+	if slotData, err := os.ReadFile(slotPath); err == nil {
+		var slotC cachedQuota
+		if json.Unmarshal(slotData, &slotC) == nil && !slotC.UpdatedAt.IsZero() && !activeC.UpdatedAt.After(slotC.UpdatedAt) {
+			chosen = slotC
+		}
+	}
+	chosen.Account = newKey
+	if updated, err := json.Marshal(chosen); err == nil {
+		_ = atomicfile.Write(slotPath, updated, 0o600)
+		_ = atomicfile.Write(activePath, updated, 0o600)
+	}
+}
+
+func activeMirrorHasAccount(path, want string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var c cachedQuota
+	return json.Unmarshal(data, &c) == nil && !c.UpdatedAt.IsZero() && c.Account == want
+}
+
+func (s *Store) removeQuotaSlot(home, key string) {
+	if key == "" {
+		return
+	}
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	q := QuotaStore{Store: s, Home: home}
+	_ = accounts.Removed(q.slotPathByKey(key))
+}
+
+// cleanOrphanQuotaCache 清理同前缀下已不属于任何归档槽位或活跃凭据的历史 16 位十六进制缓存文件。
+func (s *Store) cleanOrphanQuotaCache(home string, validKeys map[string]bool) {
+	dir := filepath.Join(home, quotaRelDir)
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	prefix := s.spec.QuotaPrefix + "-"
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		stem, ok := strings.CutPrefix(e.Name(), prefix)
+		if !ok {
+			continue
+		}
+		stem, ok = strings.CutSuffix(stem, ".json")
+		if !ok || !isShortHexKey(stem) || validKeys[stem] {
+			continue
+		}
+		_ = accounts.Removed(filepath.Join(dir, e.Name()))
+	}
+}
+
+func isShortHexKey(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) syncQuotaCache(home string) {
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 	q := QuotaStore{Store: s, Home: home}
-	if fp, _, ok := q.activeEligible(); ok {
-		if data, err := os.ReadFile(q.slotPath(fp)); err == nil {
+	if key, _, ok := q.activeEligible(); ok {
+		if data, err := os.ReadFile(q.slotPathByKey(key)); err == nil {
 			_ = atomicfile.Write(q.activePath(), data, 0o600)
 			return
 		}

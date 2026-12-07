@@ -2,6 +2,8 @@ package codex
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -23,6 +25,7 @@ type AuthStatus struct {
 	Mode        AuthMode
 	HasAPIKey   bool
 	HasTokens   bool
+	AccountID   string
 	LastRefresh string
 }
 
@@ -35,10 +38,18 @@ func authFilePath(home string) string {
 	return filepath.Join(CodexDir(home), "auth.json")
 }
 
-// ReadAuthStatus 安全读取 ~/.codex/auth.json 的登录状态：仅判断键是否存在与认证模式，绝不保留或输出任何密钥或令牌原文。
+// ReadAuthStatus 安全读取 ~/.codex/auth.json 的登录状态：仅判断键是否存在、认证模式与稳定账号标识，绝不保留或输出任何密钥或令牌原文。
 func ReadAuthStatus(home string) AuthStatus {
 	data, err := os.ReadFile(authFilePath(home))
-	if err != nil || len(bytes.TrimSpace(data)) == 0 {
+	if err != nil {
+		return AuthStatus{}
+	}
+	return ParseAuthStatus(data)
+}
+
+// ParseAuthStatus 从 auth.json 字节内容解析登录状态与稳定账号标识（OAuth 取 tokens.account_id，API Key 取密钥哈希，绝不保留密钥或令牌原文）。
+func ParseAuthStatus(data []byte) AuthStatus {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return AuthStatus{}
 	}
 	var raw struct {
@@ -53,13 +64,36 @@ func ReadAuthStatus(home string) AuthStatus {
 	hasKey := isNonEmptyJSONValue(raw.APIKey)
 	hasTokens := isNonEmptyJSONValue(raw.Tokens)
 	mode := parseAuthMode(raw.AuthMode, hasTokens, hasKey)
+	accountID := parseAccountID(mode, raw.Tokens, raw.APIKey)
 	return AuthStatus{
 		LoggedIn:    mode != AuthNone,
 		Mode:        mode,
 		HasAPIKey:   hasKey,
 		HasTokens:   hasTokens,
+		AccountID:   accountID,
 		LastRefresh: strings.TrimSpace(raw.LastRefresh),
 	}
+}
+
+func parseAccountID(mode AuthMode, rawTokens, rawAPIKey json.RawMessage) string {
+	switch mode {
+	case AuthChatGPT:
+		var tokens struct {
+			AccountID string `json:"account_id"`
+		}
+		if json.Unmarshal(rawTokens, &tokens) == nil {
+			return strings.TrimSpace(tokens.AccountID)
+		}
+	case AuthAPIKey:
+		var key string
+		if json.Unmarshal(rawAPIKey, &key) == nil {
+			if key = strings.TrimSpace(key); key != "" {
+				sum := sha256.Sum256([]byte(key))
+				return "apikey:" + hex.EncodeToString(sum[:])
+			}
+		}
+	}
+	return ""
 }
 
 func parseAuthMode(raw string, hasTokens, hasKey bool) AuthMode {

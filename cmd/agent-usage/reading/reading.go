@@ -82,8 +82,9 @@ type payload struct {
 	Available *bool `json:"rate_limits_available"`
 	Limits    *struct {
 		SevenDay *struct {
-			Utilization *float64 `json:"utilization"`
-			ResetsAt    string   `json:"resets_at"`
+			Utilization        *float64 `json:"utilization"`
+			UtilizationPrecise *float64 `json:"utilization_precise"`
+			ResetsAt           string   `json:"resets_at"`
 		} `json:"seven_day"`
 		Rows []struct {
 			Kind           string   `json:"kind"`
@@ -112,7 +113,7 @@ func Parse(data []byte) (r Reading, ok bool, err error) {
 		if w == nil || w.Utilization == nil || w.ResetsAt == nil {
 			return r, false, nil
 		}
-		used := roundPercent(*w.Utilization * 100)
+		used := cleanRatioPercent(*w.Utilization * 100)
 		if !isFinite(used) || !isFinite(*w.ResetsAt) {
 			return r, false, nil
 		}
@@ -121,21 +122,34 @@ func Parse(data []byte) (r Reading, ok bool, err error) {
 		if !*p.Available || p.Limits == nil {
 			return r, false, nil
 		}
-		if sd := p.Limits.SevenDay; sd != nil && sd.Utilization != nil {
-			return parsePercentReading(*sd.Utilization, sd.ResetsAt)
+		// 优先读取高精度字段（seven_day.utilization_precise 或 limits[].percent_precise），不截断小数位；缺省时回退常规读数。
+		if sd := p.Limits.SevenDay; sd != nil && sd.UtilizationPrecise != nil {
+			return parsePercentReading(*sd.UtilizationPrecise, sd.ResetsAt)
+		}
+		var fallbackRow *struct {
+			percent  float64
+			resetsAt string
 		}
 		for _, row := range p.Limits.Rows {
 			if row.Kind != "weekly_all" {
 				continue
 			}
-			pct := row.PercentPrecise
-			if pct == nil {
-				pct = row.Percent
+			if row.PercentPrecise != nil {
+				return parsePercentReading(*row.PercentPrecise, row.ResetsAt)
 			}
-			if pct == nil {
-				return r, false, nil
+			if row.Percent != nil && fallbackRow == nil {
+				fallbackRow = &struct {
+					percent  float64
+					resetsAt string
+				}{percent: *row.Percent, resetsAt: row.ResetsAt}
 			}
-			return parsePercentReading(*pct, row.ResetsAt)
+			break
+		}
+		if sd := p.Limits.SevenDay; sd != nil && sd.Utilization != nil {
+			return parsePercentReading(*sd.Utilization, sd.ResetsAt)
+		}
+		if fallbackRow != nil {
+			return parsePercentReading(fallbackRow.percent, fallbackRow.resetsAt)
 		}
 		return r, false, nil
 	}
@@ -147,17 +161,22 @@ func parsePercentReading(percent float64, resetsAt string) (Reading, bool, error
 	if err != nil {
 		return Reading{}, false, nil
 	}
-	used := roundPercent(percent)
-	if !isFinite(used) {
+	if !isFinite(percent) {
 		return Reading{}, false, nil
 	}
-	return Reading{Used: used, ResetsAt: at.Unix()}, true, nil
+	return Reading{Used: percent, ResetsAt: at.Unix()}, true, nil
 }
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-// roundPercent 去掉比例换算带来的浮点尾巴（0.9×100 = 90.00000000000001）。
-func roundPercent(p float64) float64 { return math.Round(p*100) / 100 }
+// cleanRatioPercent 清理比例换算或减法带来的二进制浮点尾差（如 0.9×100 = 90.00000000000001），
+// 保留足够小数位以避免截断高精度读数。
+func cleanRatioPercent(p float64) float64 {
+	if !isFinite(p) || math.Abs(p) >= 1e6 {
+		return p
+	}
+	return math.Round(p*1e9) / 1e9
+}
 
 // Next 返回读数 r 该追加的一行；ok 为 false 时不记。last 是上一条记下的读数（零值表示还没有）。
 // 记的是：更晚的窗口；同一窗口里更高的百分比；同一窗口里比上一条低 DropMin 个点以上（带 dropped_from）。
@@ -174,7 +193,7 @@ func Next(r Reading, now int64, last Line) (line Line, ok bool) {
 	if r.Used > last.Used {
 		return line, true
 	}
-	if roundPercent(last.Used-r.Used) >= DropMin {
+	if cleanRatioPercent(last.Used-r.Used) >= DropMin {
 		from := last.Used
 		line.DroppedFrom = &from
 		return line, true

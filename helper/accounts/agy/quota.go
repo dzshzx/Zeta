@@ -6,13 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -71,7 +71,7 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return marshalUsagePayload(rows)
+	return accounts.MarshalUsagePayload("antigravity", "", rows)
 }
 
 type agyUsageEnvelope struct {
@@ -97,24 +97,6 @@ type agyUsageBucket struct {
 	ResetTime         string   `json:"reset_time"`
 }
 
-type outUsageRow struct {
-	Kind          string    `json:"kind"`
-	Group         string    `json:"group"`
-	WindowSeconds int       `json:"window_seconds,omitempty"`
-	Percent       float64   `json:"percent"`
-	ResetsAt      string    `json:"resets_at"`
-	Active        bool      `json:"is_active,omitempty"`
-	Scope         *outScope `json:"scope,omitempty"`
-}
-
-type outScope struct {
-	Model *outScopeName `json:"model,omitempty"`
-}
-
-type outScopeName struct {
-	DisplayName string `json:"display_name"`
-}
-
 func isAgyAuthRequired(raw []byte, runErr error) bool {
 	for _, marker := range []string{"Please sign in", "Authentication required", "accounts.google.com/o/oauth2"} {
 		if bytes.Contains(raw, []byte(marker)) {
@@ -127,7 +109,7 @@ func isAgyAuthRequired(raw []byte, runErr error) bool {
 	return false
 }
 
-func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
+func parseAgyUsageRows(raw []byte, runErr error) ([]accounts.UsageRow, error) {
 	if isAgyAuthRequired(raw, runErr) {
 		return nil, locales.Err("errNoSubscription")
 	}
@@ -152,8 +134,8 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
 	return rows, nil
 }
 
-func buildOutRows(groups []agyUsageGroup) []outUsageRow {
-	rows := []outUsageRow{}
+func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
+	rows := []accounts.UsageRow{}
 	for _, g := range groups {
 		scope := mapAgyGroupScope(cmp.Or(g.Name, g.Label, g.Title, g.Group))
 		for _, b := range g.Buckets {
@@ -163,35 +145,24 @@ func buildOutRows(groups []agyUsageGroup) []outUsageRow {
 	return rows
 }
 
-func bucketToOutRow(scope string, b agyUsageBucket) outUsageRow {
+func bucketToOutRow(scope string, b agyUsageBucket) accounts.UsageRow {
 	rem := 1.0
 	if b.RemainingFraction != nil {
 		rem = *b.RemainingFraction
 	}
-	pct := math.Round(max(0.0, min(100.0, (1.0-rem)*100.0))*100) / 100
 	kind, group, winSec := mapAgyBucketWindow(b.Window, scope)
-	row := outUsageRow{
-		Kind:          kind,
-		Group:         group,
-		WindowSeconds: winSec,
-		Percent:       pct,
-		ResetsAt:      cleanAgyResetTime(b.ResetTime),
-	}
-	if scope != "" {
-		row.Scope = &outScope{Model: &outScopeName{DisplayName: scope}}
-	}
-	return row
+	return accounts.NewUsageRow(kind, group, scope, winSec, (1.0-rem)*100.0, cleanAgyResetTime(b.ResetTime))
 }
 
 // markDefaultActive 标出 Antigravity 默认展示的额度窗口：优先 Gemini 周限，其次任意周限中用量最高的，最后退回全部窗口中最高的。
-func markDefaultActive(rows []outUsageRow) {
+func markDefaultActive(rows []accounts.UsageRow) {
 	if len(rows) == 0 {
 		return
 	}
 	bestWeekly, bestAll := -1, 0
 	for i := range rows {
 		if rows[i].Group == "weekly" {
-			if rowScope(rows[i]) == "Gemini" {
+			if rows[i].ScopeName() == "Gemini" {
 				rows[i].Active = true
 				return
 			}
@@ -208,13 +179,6 @@ func markDefaultActive(rows []outUsageRow) {
 		return
 	}
 	rows[bestAll].Active = true
-}
-
-func rowScope(r outUsageRow) string {
-	if r.Scope == nil || r.Scope.Model == nil {
-		return ""
-	}
-	return r.Scope.Model.DisplayName
 }
 
 func mapAgyGroupScope(raw string) string {
@@ -273,17 +237,4 @@ func decodeJSONEnvelope(raw []byte, dst any) error {
 		}
 	}
 	return errors.New("invalid json")
-}
-
-func marshalUsagePayload(rows []outUsageRow) (json.RawMessage, error) {
-	payload := map[string]any{
-		"rate_limits_available": true,
-		"subscription_type":     "antigravity",
-		"rate_limits":           map[string]any{"limits": rows},
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(b), nil
 }
