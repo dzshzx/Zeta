@@ -189,6 +189,7 @@ type Chat struct {
 	HandoffProblem   string                                `json:"handoff_problem"`
 	Handoff          *chat.HandoffCard                     `json:"handoff,omitempty"`
 	AutoImages       bool                                  `json:"auto_images"`
+	BusySendMode     string                                `json:"busy_send_mode,omitempty"`
 	SessionLink      string                                `json:"session_link,omitempty"`
 	Key              string                                `json:"key,omitempty"`
 	LoadingHistory   bool                                  `json:"loading_history,omitempty"`
@@ -319,6 +320,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		Handing:        ch.Handoff.Handing,
 		HandoffProblem: locales.ErrorText(ch.Handoff.Problem),
 		AutoImages:     h.Settings().AutoLoadRemoteImages(),
+		BusySendMode:   string(h.Settings().BusySendMode()),
 		SessionLink:    h.ChatLink(ch),
 		Items:          []chat.ItemsChange{},
 		Finished:       []string{},

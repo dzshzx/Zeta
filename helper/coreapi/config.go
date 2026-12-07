@@ -601,7 +601,6 @@ type AgySettings struct {
 	AllowNonWorkspaceAccess bool            `json:"allowNonWorkspaceAccess"`
 	ArtifactReviewPolicy    string          `json:"artifactReviewPolicy"`
 	UseG1Credits            bool            `json:"useG1Credits"`
-	QueuedMessages          string          `json:"queuedMessages"`
 	Orchestrator            AgyOrchestrator `json:"orchestrator"`
 	SandboxProxy            AgySandboxProxy `json:"sandboxProxy"`
 	TrustedWorkspaces       []string        `json:"trustedWorkspaces"`
@@ -626,7 +625,6 @@ type AgySettingsPatch struct {
 	AllowNonWorkspaceAccess *bool                 `json:"allowNonWorkspaceAccess,omitempty"`
 	ArtifactReviewPolicy    *string               `json:"artifactReviewPolicy,omitempty"`
 	UseG1Credits            *bool                 `json:"useG1Credits,omitempty"`
-	QueuedMessages          *string               `json:"queuedMessages,omitempty"`
 	Orchestrator            *AgyOrchestratorPatch `json:"orchestrator,omitempty"`
 	SandboxProxy            *AgySandboxProxyPatch `json:"sandboxProxy,omitempty"`
 	TrustedWorkspaces       *[]string             `json:"trustedWorkspaces,omitempty"`
@@ -659,7 +657,6 @@ type AgySettingsDraft struct {
 	AllowNonWorkspaceAccess bool                 `json:"allowNonWorkspaceAccess"`
 	ArtifactReviewPolicy    string               `json:"artifactReviewPolicy"`
 	UseG1Credits            bool                 `json:"useG1Credits"`
-	QueuedMessages          string               `json:"queuedMessages"`
 	Orchestrator            AgyOrchestratorDraft `json:"orchestrator"`
 	SandboxProxy            AgySandboxProxyDraft `json:"sandboxProxy"`
 	TrustedWorkspaces       []string             `json:"trustedWorkspaces"`

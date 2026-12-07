@@ -429,6 +429,31 @@ func TestSteerWithSendNow(t *testing.T) {
 	}
 }
 
+func TestSendWithAutoSteer(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1", "interrupt_send_now_v1"))
+
+	// 不带 steer 时只排队，不发 interrupt
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先排队"})
+	if reqs := l.lines("control_request/interrupt"); len(reqs) != 0 {
+		t.Fatalf("未带 steer 不应触发插话：%v", reqs)
+	}
+
+	// 带 steer 时发出后立刻触发针对该条消息的 send_now 插话
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "直接插话", "steer": true})
+	reqs := l.lines("control_request/interrupt")
+	if len(reqs) != 1 {
+		t.Fatalf("带 steer 应触发 1 次插话，实际 %d：%v", len(reqs), reqs)
+	}
+	body := reqs[0]["request"].(map[string]any)
+	if body["send_now"] != true || body["message_uuid"] == nil {
+		t.Fatalf("插话请求缺少 send_now 或 message_uuid：%v", reqs[0])
+	}
+}
+
 func TestPermissionPrompt(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

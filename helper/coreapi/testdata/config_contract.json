@@ -143,7 +143,6 @@
     "allowNonWorkspaceAccess": false,
     "artifactReviewPolicy": "agent-decides",
     "useG1Credits": true,
-    "queuedMessages": "queue",
     "orchestrator": {
       "planner": "Gemini 3 Pro (High)",
       "executor": "Gemini 3 Flash",
@@ -170,7 +169,6 @@
     "allowNonWorkspaceAccess": false,
     "artifactReviewPolicy": "agent-decides",
     "useG1Credits": true,
-    "queuedMessages": "queue",
     "orchestrator": {
       "plannerModel": "gemini-3-pro",
       "plannerEffort": "high",

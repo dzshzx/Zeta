@@ -188,7 +188,12 @@ struct ComposerView: View {
     }
 
     private var placeholder: String {
-        chat.busy ? String(localized: "正在回复，新消息将排队发送") : String(localized: "发消息")
+        if chat.busy {
+            return chat.busySendMode == "steer"
+                ? String(localized: "正在回复，新消息将立即插话")
+                : String(localized: "正在回复，新消息将排队发送")
+        }
+        return String(localized: "发消息")
     }
 
     private var sendIcon: String { stopping ? "stop.fill" : "arrow.up" }

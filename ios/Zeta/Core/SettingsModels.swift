@@ -81,9 +81,11 @@ struct CwdCheck: Decodable, Sendable {
 
 struct Prefs: Decodable, Sendable {
     let autoLoadRemoteImages: Bool
+    let busySendMode: String?
 
     enum CodingKeys: String, CodingKey {
         case autoLoadRemoteImages = "auto_load_remote_images"
+        case busySendMode = "busy_send_mode"
     }
 }
 

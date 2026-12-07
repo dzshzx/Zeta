@@ -45,12 +45,6 @@ private val AgyReviewPols: List<Pair<String, String>>
             "agent-decides" to Strings.setupAgyReviewAgent(),
             "always-proceed" to Strings.setupAgyReviewProceed(),
         )
-private val AgyQueuePols: List<Pair<String, String>>
-    get() =
-        listOf(
-            "queue" to Strings.setupAgyQueueWait(),
-            "send-immediately" to Strings.setupAgyQueueSend(),
-        )
 
 @Serializable
 internal data class AgySettingsDraft(
@@ -58,7 +52,6 @@ internal data class AgySettingsDraft(
     val allowNonWorkspaceAccess: Boolean = false,
     val artifactReviewPolicy: String = "",
     val useG1Credits: Boolean = false,
-    val queuedMessages: String = "",
     val plannerModel: String = "",
     val plannerEffort: String = "",
     val executorModel: String = "",
@@ -81,7 +74,6 @@ internal data class AgySettingsDraft(
                 allowNonWorkspaceAccess = s.allowNonWorkspaceAccess,
                 artifactReviewPolicy = s.artifactReviewPolicy,
                 useG1Credits = s.useG1Credits,
-                queuedMessages = s.queuedMessages,
                 plannerModel = s.orchestrator.plannerModel.ifBlank { s.orchestrator.planner },
                 plannerEffort = s.orchestrator.plannerEffort,
                 executorModel = s.orchestrator.executorModel.ifBlank { s.orchestrator.executor },
@@ -113,7 +105,6 @@ internal fun AgySettingsDraft.toSaveDraft(hasSavedPassword: Boolean): AgySetting
         allowNonWorkspaceAccess = allowNonWorkspaceAccess,
         artifactReviewPolicy = artifactReviewPolicy,
         useG1Credits = useG1Credits,
-        queuedMessages = queuedMessages,
         orchestrator =
             AgyOrchestratorDraft(
                 plannerModel = plannerModel,
@@ -315,16 +306,6 @@ private fun AgyPolicyGroup(
                 enabled = !working,
                 onCheckedChange = { onDraft(draft.copy(useG1Credits = it)) },
             )
-        }
-        item {
-            AgyDropdown(
-                title = Strings.setupAgyQueuedMessages(),
-                values = AgyQueuePols,
-                selected = draft.queuedMessages,
-                enabled = !working,
-            ) {
-                onDraft(draft.copy(queuedMessages = it))
-            }
         }
     }
 }

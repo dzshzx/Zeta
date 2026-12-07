@@ -18,6 +18,7 @@ var (
 )
 
 // Message 是 conv.send 的参数。Mode、AllowAll、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式、全部放行开关和叠加的规则，用户自己发的不带。
+// Steer 为真且当前正在回复时，发出后立即插话。
 type Message struct {
 	Text     string          `json:"text"`
 	Images   []Image         `json:"images"`
@@ -25,6 +26,7 @@ type Message struct {
 	Mode     string          `json:"mode"`
 	AllowAll bool            `json:"allow_all,omitempty"`
 	Rules    json.RawMessage `json:"rules"`
+	Steer    bool            `json:"steer,omitempty"`
 }
 
 // empty：没有字（只有空白也算没有）、没有图、没有文件。
@@ -68,7 +70,12 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	if p == nil {
 		return nil
 	}
-	c.deliver(p, c.stage(text, m.Images, m.Files))
+	wasBusy := c.busy
+	out := c.stage(text, m.Images, m.Files)
+	c.deliver(p, out)
+	if wasBusy && m.Steer && !c.forkPending() {
+		c.steerMessage(out.uuid)
+	}
 	return nil
 }
 
@@ -238,11 +245,20 @@ func (c *Conversation) cancelPhone() {
 // Claude Code 认 send_now 时由它决定怎么交：正在跑的工具能挪到后台就挪走，消息并进这一轮，这一轮不停（delivering）；
 // 挪不了就停下这一轮，排队的消息接着开始（stopped、interrupted），这时才提示「已打断」。不认的只能发普通的 interrupt。
 func (c *Conversation) steer() {
-	p := c.proc
-	if p == nil || !c.busy || len(c.queued) == 0 || c.steeringUUID != "" {
+	if len(c.queued) == 0 {
 		return
 	}
-	targetUUID := c.queued[0].uuid
+	c.steerMessage(c.queued[0].uuid)
+}
+
+func (c *Conversation) steerMessage(targetUUID string) {
+	p := c.proc
+	if p == nil || !c.busy || targetUUID == "" || c.steeringUUID != "" {
+		return
+	}
+	if !slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.uuid == targetUUID }) {
+		return
+	}
 	c.steeringUUID = targetUUID
 	c.changed()
 	if !c.sendNow {

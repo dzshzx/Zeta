@@ -291,11 +291,12 @@ private struct ImportedKeySheet: View {
     }
 }
 
-/// 常规：自动加载网络图片；界面语言跟随系统（跳到系统设置里本 App 的语言），外观跟随系统。
+/// 常规：自动加载网络图片、回复中发新消息；界面语言跟随系统（跳到系统设置里本 App 的语言），外观跟随系统。
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var autoLoad = false
+    @State private var busySendMode = "queue"
     @State private var loaded = false
 
     var body: some View {
@@ -307,8 +308,17 @@ struct GeneralSettingsView: View {
                         guard loaded else { return }
                         model.perform("prefs.set", ["auto_load_remote_images": enabled])
                     }
+                Picker("回复中发新消息", selection: $busySendMode) {
+                    Text("排队等待").tag("queue")
+                    Text("立即插话").tag("steer")
+                }
+                .disabled(!loaded)
+                .onChange(of: busySendMode) { _, mode in
+                    guard loaded else { return }
+                    model.perform("prefs.set", ["busy_send_mode": mode])
+                }
             } footer: {
-                Text("关闭时，回复中的网络图片需点击后加载。")
+                Text("关闭自动加载时，回复中的网络图片需点击后加载。")
             }
             Section {
                 Button("界面语言", systemImage: "globe") {
@@ -322,6 +332,7 @@ struct GeneralSettingsView: View {
         .task {
             if let prefs = try? await model.request("prefs", as: Prefs.self) {
                 autoLoad = prefs.autoLoadRemoteImages
+                busySendMode = prefs.busySendMode == "steer" ? "steer" : "queue"
             }
             loaded = true
         }

@@ -64,6 +64,8 @@ type Outgoing struct {
 	Mode     string
 	AllowAll bool
 	Rules    json.RawMessage
+	// Steer：回答进行中发送时是否立即插话（触发 send_now），由客户端按用户的全局发送偏好设置；后台运行不带。
+	Steer bool
 }
 
 // put 把消息的各项加进 p（文字总是带，别的有才带），返回 p。
@@ -83,6 +85,9 @@ func (m Outgoing) put(p params) params {
 	}
 	if len(m.Rules) > 0 {
 		p["rules"] = m.Rules
+	}
+	if m.Steer {
+		p["steer"] = true
 	}
 	return p
 }

@@ -16178,25 +16178,25 @@ object Strings {
     fun setupAgyUseG1Credits(): String = catalog.say("setupAgyUseG1Credits")
 
     /**
-     * 「排队消息处理」
+     * 「回复中发新消息」
      *
-     * Antigravity queuedMessages。
+     * 设置首页「通用」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
      */
-    fun setupAgyQueuedMessages(): String = catalog.say("setupAgyQueuedMessages")
+    fun settingsHomeBusySendMode(): String = catalog.say("settingsHomeBusySendMode")
 
     /**
      * 「排队等待」
      *
-     * Antigravity 排队消息处理 queue：回答进行中发的消息等这一轮结束再发。
+     * 回复中发新消息选项 queue：先进排队条，需要时手动点立即插话。
      */
-    fun setupAgyQueueWait(): String = catalog.say("setupAgyQueueWait")
+    fun settingsBusySendQueue(): String = catalog.say("settingsBusySendQueue")
 
     /**
-     * 「立即发送」
+     * 「立即插话」
      *
-     * Antigravity 排队消息处理 send-immediately。
+     * 回复中发新消息选项 steer：发出后自动触发立即插话。
      */
-    fun setupAgyQueueSend(): String = catalog.say("setupAgyQueueSend")
+    fun settingsBusySendSteer(): String = catalog.say("settingsBusySendSteer")
 
     /**
      * 「双模型编排（Orchestrator）」

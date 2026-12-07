@@ -22,7 +22,6 @@ type agySettingsState struct {
 	allowNonWorkspaceAccess bool
 	artifactReviewPolicy    string
 	useG1Credits            bool
-	queuedMessages          string
 	plannerModel            string
 	plannerEffort           string
 	executorModel           string
@@ -46,11 +45,6 @@ var (
 		{"asks-for-review", locales.ClaudecfgAgyReviewAsk},
 		{"agent-decides", locales.ClaudecfgAgyReviewAgent},
 		{"always-proceed", locales.ClaudecfgAgyReviewProceed},
-	}
-	agyQueuePolicies = []option{
-		{"", locales.ComposerDefault},
-		{"queue", locales.ClaudecfgAgyQueueWait},
-		{"send-immediately", locales.ClaudecfgAgyQueueSend},
 	}
 )
 
@@ -81,7 +75,6 @@ func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s.allowNonWorkspaceAccess = d.AllowNonWorkspaceAccess
 	s.artifactReviewPolicy = d.ArtifactReviewPolicy
 	s.useG1Credits = d.UseG1Credits
-	s.queuedMessages = d.QueuedMessages
 	s.plannerModel = cmp.Or(d.Orchestrator.PlannerModel, d.Orchestrator.Planner)
 	s.plannerEffort = d.Orchestrator.PlannerEffort
 	s.executorModel = cmp.Or(d.Orchestrator.ExecutorModel, d.Orchestrator.Executor)
@@ -137,7 +130,6 @@ func (p *Page) agySettingsDirty() bool {
 		s.allowNonWorkspaceAccess != base.AllowNonWorkspaceAccess ||
 		s.artifactReviewPolicy != base.ArtifactReviewPolicy ||
 		s.useG1Credits != base.UseG1Credits ||
-		s.queuedMessages != base.QueuedMessages ||
 		s.plannerModel != cmp.Or(base.Orchestrator.PlannerModel, base.Orchestrator.Planner) ||
 		s.plannerEffort != base.Orchestrator.PlannerEffort ||
 		s.executorModel != cmp.Or(base.Orchestrator.ExecutorModel, base.Orchestrator.Executor) ||
@@ -164,7 +156,6 @@ func (p *Page) agySettingsDraft() coreapi.AgySettingsDraft {
 		AllowNonWorkspaceAccess: s.allowNonWorkspaceAccess,
 		ArtifactReviewPolicy:    s.artifactReviewPolicy,
 		UseG1Credits:            s.useG1Credits,
-		QueuedMessages:          s.queuedMessages,
 		Orchestrator: coreapi.AgyOrchestratorDraft{
 			PlannerModel:   s.plannerModel,
 			PlannerEffort:  s.plannerEffort,
@@ -252,7 +243,6 @@ func (p *Page) agyPolicyGroup(c *ui.Context) {
 		l.SwitchRow("agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), "", &s.allowNonWorkspaceAccess, s.working)
 		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), agyArtifactPols, &s.artifactReviewPolicy)
 		l.SwitchRow("agy-g1", locales.ClaudecfgAgyUseG1Credits(), "", &s.useG1Credits, s.working)
-		p.agyChoice(c, l, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), agyQueuePolicies, &s.queuedMessages)
 	})
 }
 

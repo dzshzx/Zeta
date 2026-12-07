@@ -175,7 +175,6 @@ func TestCoreConfigContractFixtures(t *testing.T) {
 			EnableTerminalSandbox: true,
 			ArtifactReviewPolicy:  "agent-decides",
 			UseG1Credits:          true,
-			QueuedMessages:        "queue",
 			Orchestrator: AgyOrchestrator{
 				Planner: "Gemini 3 Pro (High)", Executor: "Gemini 3 Flash",
 				PlannerModel: "gemini-3-pro", PlannerEffort: "high", ExecutorModel: "gemini-3-flash",
@@ -191,7 +190,6 @@ func TestCoreConfigContractFixtures(t *testing.T) {
 			EnableTerminalSandbox: true,
 			ArtifactReviewPolicy:  "agent-decides",
 			UseG1Credits:          true,
-			QueuedMessages:        "queue",
 			Orchestrator: AgyOrchestratorDraft{
 				PlannerModel: "gemini-3-pro", PlannerEffort: "high", ExecutorModel: "gemini-3-flash",
 			},

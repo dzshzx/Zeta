@@ -55,7 +55,6 @@ type AgySettings struct {
 	AllowNonWorkspaceAccess bool            `json:"allowNonWorkspaceAccess"`
 	ArtifactReviewPolicy    string          `json:"artifactReviewPolicy"`
 	UseG1Credits            bool            `json:"useG1Credits"`
-	QueuedMessages          string          `json:"queuedMessages"`
 	Orchestrator            AgyOrchestrator `json:"orchestrator"`
 	SandboxProxy            AgySandboxProxy `json:"sandboxProxy"`
 	TrustedWorkspaces       []string        `json:"trustedWorkspaces"`
@@ -80,7 +79,6 @@ type AgySettingsPatch struct {
 	AllowNonWorkspaceAccess *bool                 `json:"allowNonWorkspaceAccess,omitempty"`
 	ArtifactReviewPolicy    *string               `json:"artifactReviewPolicy,omitempty"`
 	UseG1Credits            *bool                 `json:"useG1Credits,omitempty"`
-	QueuedMessages          *string               `json:"queuedMessages,omitempty"`
 	Orchestrator            *AgyOrchestratorPatch `json:"orchestrator,omitempty"`
 	SandboxProxy            *AgySandboxProxyPatch `json:"sandboxProxy,omitempty"`
 	TrustedWorkspaces       *[]string             `json:"trustedWorkspaces,omitempty"`
@@ -114,7 +112,6 @@ type AgySettingsDraft struct {
 	AllowNonWorkspaceAccess bool                 `json:"allowNonWorkspaceAccess"`
 	ArtifactReviewPolicy    string               `json:"artifactReviewPolicy"`
 	UseG1Credits            bool                 `json:"useG1Credits"`
-	QueuedMessages          string               `json:"queuedMessages"`
 	Orchestrator            AgyOrchestratorDraft `json:"orchestrator"`
 	SandboxProxy            AgySandboxProxyDraft `json:"sandboxProxy"`
 	TrustedWorkspaces       []string             `json:"trustedWorkspaces"`
@@ -253,7 +250,6 @@ func parseAgySettings(m map[string]any, loadCatalog catalogLoader) AgySettings {
 		AllowNonWorkspaceAccess: mapBool(m, "allowNonWorkspaceAccess"),
 		ArtifactReviewPolicy:    mapString(m, "artifactReviewPolicy"),
 		UseG1Credits:            mapBool(m, "useG1Credits"),
-		QueuedMessages:          mapString(m, "queuedMessages"),
 		TrustedWorkspaces:       mapStringSlice(m, "trustedWorkspaces"),
 		CustomModelsConfig:      mapString(m, "customModelsConfig"),
 	}
@@ -300,7 +296,6 @@ func applyAgySettingsPatch(m map[string]any, loadCatalog catalogLoader, p AgySet
 	setOptionalBool(m, "allowNonWorkspaceAccess", p.AllowNonWorkspaceAccess)
 	setOptionalString(m, "artifactReviewPolicy", p.ArtifactReviewPolicy)
 	setOptionalBool(m, "useG1Credits", p.UseG1Credits)
-	setOptionalString(m, "queuedMessages", p.QueuedMessages)
 	setOptionalString(m, "customModelsConfig", p.CustomModelsConfig)
 	if p.TrustedWorkspaces != nil {
 		clean := cleanStringList(*p.TrustedWorkspaces)
@@ -330,7 +325,6 @@ func applyAgySettingsDraft(m map[string]any, loadCatalog catalogLoader, d AgySet
 	m["allowNonWorkspaceAccess"] = d.AllowNonWorkspaceAccess
 	setTrimmedOrDelete(m, "artifactReviewPolicy", d.ArtifactReviewPolicy)
 	m["useG1Credits"] = d.UseG1Credits
-	setTrimmedOrDelete(m, "queuedMessages", d.QueuedMessages)
 	setTrimmedOrDelete(m, "customModelsConfig", d.CustomModelsConfig)
 	clean := cleanStringList(d.TrustedWorkspaces)
 	if len(clean) == 0 {

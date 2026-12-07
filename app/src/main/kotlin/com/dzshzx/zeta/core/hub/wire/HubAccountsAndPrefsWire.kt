@@ -56,6 +56,7 @@ internal data class PrefsWire(
     @SerialName("update_checked_at") val updateCheckedAt: Long = 0L,
     @SerialName("update_notified") val updateNotified: Int = 0,
     @SerialName("session_sort") val sessionSort: String = "",
+    @SerialName("busy_send_mode") val busySendMode: String = "",
 )
 
 /** `prefs.set` 局部更新补丁；`dark` 用 [OptionalField] 区分未修改、显式 `null`（跟随系统）与 `true`/`false`。 */
@@ -66,6 +67,7 @@ internal data class PrefsPatchWire(
     @SerialName("auto_update_check") val autoUpdateCheck: Boolean? = null,
     @SerialName("update_checked_at") val updateCheckedAt: Long? = null,
     @SerialName("update_notified") val updateNotified: Int? = null,
+    @SerialName("busy_send_mode") val busySendMode: String? = null,
 )
 
 @Serializable

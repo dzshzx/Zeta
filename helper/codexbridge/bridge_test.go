@@ -563,11 +563,21 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
 	}
 
-	// 运行中发新消息走 turn/steer
+	// 运行中发新消息先进排队，不自动 steer；收到 interrupt(send_now=true) 才走 turn/steer。
 	h.sendInbound(map[string]any{
 		"type":    "user",
 		"uuid":    "u-steer",
 		"message": map[string]any{"content": "also check edge cases"},
+	})
+	select {
+	case st := <-steeredCh:
+		t.Fatalf("queued message should wait before send_now, got premature steer: %v", st)
+	case <-time.After(100 * time.Millisecond):
+	}
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "steer-1",
+		"request":    map[string]any{"subtype": "interrupt", "send_now": true, "message_uuid": "u-steer"},
 	})
 	select {
 	case st := <-steeredCh:
@@ -576,6 +586,18 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for turn/steer")
+	}
+	steerResp := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_response" {
+			return false
+		}
+		resp, _ := m["response"].(map[string]any)
+		return resp != nil && resp["request_id"] == "steer-1"
+	})
+	respBody, _ := steerResp["response"].(map[string]any)
+	inner, _ := respBody["response"].(map[string]any)
+	if inner["send_now"] != "delivering" {
+		t.Fatalf("expected send_now=delivering, got %v", steerResp)
 	}
 
 	// 发送 interrupt 控制请求

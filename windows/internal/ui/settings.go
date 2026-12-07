@@ -13,6 +13,7 @@ import (
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
@@ -397,11 +398,27 @@ func (a *App) updateBar(c *ui.Context) {
 	})
 }
 
-// chatSection 是对话一组：自动加载网络图片（键同手机版设置首页的同名开关，聊天列表每帧照它）。
+// chatSection 是对话一组：自动加载网络图片与回复中发新消息的默认行为（键同手机版设置首页）。
 func (a *App) chatSection(c *ui.Context) {
 	s := a.hub.Settings()
 	widget.Group(c, locales.SettingsChat(), "", func(l *widget.List) {
 		a.switchRow(c, l, "auto-load-images", widget.Row{Icon: widget.IconImage, Title: locales.SettingsAutoLoadImages(),
 			Summary: locales.SettingsAutoLoadImagesSummary()}, s.AutoLoadRemoteImages(), s.SetAutoLoadRemoteImages)
+		l.Row(widget.Row{Icon: widget.IconBolt, Title: locales.SettingsBusySendMode(), End: func() {
+			labels := []string{locales.SettingsBusySendQueue(), locales.SettingsBusySendSteer()}
+			selected := 0
+			if s.BusySendMode() == settings.BusySendSteer {
+				selected = 1
+			}
+			widget.SelectMenu(c, "busy-send-mode", locales.SettingsBusySendMode(), labels, selected, false, func(i int) {
+				mode := settings.BusySendQueue
+				if i == 1 {
+					mode = settings.BusySendSteer
+				}
+				if err := s.SetBusySendMode(mode); err != nil {
+					a.say(locales.CommonSaveFailed(), err.Error())
+				}
+			})
+		}})
 	})
 }

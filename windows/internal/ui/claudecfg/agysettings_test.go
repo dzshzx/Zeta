@@ -42,7 +42,6 @@ func TestAgySettingsDraftAndOrchestratorEffortRules(t *testing.T) {
 
 	base := coreapi.AgySettings{
 		ArtifactReviewPolicy: "asks-for-review",
-		QueuedMessages:       "queue",
 		Orchestrator: coreapi.AgyOrchestrator{
 			Planner:        "custom-unknown-raw",
 			Executor:       "Gemini 4 Neon (Medium)",
@@ -156,14 +155,12 @@ func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture,
 func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	f, saves := newAgySettingsFixture(t, coreapi.AgySettings{
 		ArtifactReviewPolicy: "asks-for-review",
-		QueuedMessages:       "queue",
 		SandboxProxy:         coreapi.AgySandboxProxy{HTTP: "http://127.0.0.1:7890", HasPassword: true},
 		GCP:                  coreapi.AgyGCP{Project: "p1", Location: "us-central1"},
 	})
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
 	f.see(
 		locales.ClaudecfgAgyReviewAsk(),
-		locales.ClaudecfgAgyQueueWait(),
 		locales.ClaudecfgAgyGCPProject(),
 		locales.ClaudecfgAgyGCPLocation(),
 		locales.ClaudecfgAgyProxyHTTP(),

@@ -27,7 +27,6 @@ func AgySettingsDraftPatch(base AgySettings, d AgySettingsDraft) AgySettingsPatc
 		AllowNonWorkspaceAccess: changedValue(d.AllowNonWorkspaceAccess, base.AllowNonWorkspaceAccess),
 		ArtifactReviewPolicy:    changedText(d.ArtifactReviewPolicy, base.ArtifactReviewPolicy),
 		UseG1Credits:            changedValue(d.UseG1Credits, base.UseG1Credits),
-		QueuedMessages:          changedText(d.QueuedMessages, base.QueuedMessages),
 		Orchestrator:            orchestratorDraftPatch(base.Orchestrator, d.Orchestrator),
 		SandboxProxy:            proxyDraftPatch(base.SandboxProxy, d.SandboxProxy),
 		CustomModelsConfig:      changedText(d.CustomModelsConfig, base.CustomModelsConfig),

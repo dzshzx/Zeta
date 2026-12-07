@@ -29,6 +29,7 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -259,6 +260,7 @@ private fun SettingsHome(
                         onCheckedChange = { deviceSettings.setAutoLoadRemoteImages(it) },
                     )
                 }
+                item { BusySendModeRow(deviceSettings) }
                 item {
                     // 一轮回答完了用系统的朗读引擎念出来，锁屏也接着读
                     SwitchPreference(
@@ -280,6 +282,20 @@ private fun SettingsHome(
         }
         item(key = "about") { AboutGroup(onOpenSubPage) }
     }
+}
+
+@Composable
+private fun BusySendModeRow(deviceSettings: DeviceSettingsStore) {
+    val modes = listOf("queue", "steer")
+    val labels = listOf(Strings.settingsBusySendQueue(), Strings.settingsBusySendSteer())
+    val selected = if (deviceSettings.busySendMode == "steer") 1 else 0
+    DropdownPreference(
+        title = Strings.settingsHomeBusySendMode(),
+        startAction = { SettingsIcon(ZetaIcons.Bolt) },
+        items = labels,
+        selectedIndex = selected,
+        onSelectedIndexChange = { index -> deviceSettings.setBusySendMode(modes[index]) },
+    )
 }
 
 /**
