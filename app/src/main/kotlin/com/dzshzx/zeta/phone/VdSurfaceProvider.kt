@@ -64,7 +64,7 @@ class VdSurfaceProvider : ContentProvider() {
         val AUTHORITY = AppVariant.current.authority("background")
         const val METHOD = "surface"
         const val EXTRA_SURFACE = "surface"
-        private const val TTL_MS = 15_000L
+        private const val TTL_MS = 35_000L
 
         private class Entry(val surface: Surface, val at: Long = SystemClock.elapsedRealtime())
 

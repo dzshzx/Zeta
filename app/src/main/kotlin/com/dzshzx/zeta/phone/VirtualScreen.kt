@@ -364,6 +364,45 @@ private constructor(
         callback()
     }
 
+    internal class StartupMonitor(
+        private val t0: Long,
+        val screen: AtomicReference<VirtualScreen?> = AtomicReference(null),
+        private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    ) {
+        val ready = CountDownLatch(1)
+        @Volatile var displayId: Int? = null
+        private val output = StringBuilder()
+        private val stages = ArrayList<String>()
+
+        fun onLine(line: String) {
+            when {
+                line.startsWith(VdHelper.READY) -> {
+                    displayId = line.removePrefix(VdHelper.READY).trim().toIntOrNull()
+                    ready.countDown()
+                }
+                displayId == null && line.startsWith(VdHelper.STAGE) -> {
+                    val mark = line.removePrefix(VdHelper.STAGE).trim() + "@${nowMs() - t0}ms"
+                    synchronized(stages) { stages += mark }
+                }
+                displayId == null -> synchronized(output) { output.appendLine(line) }
+                else -> screen.get()?.onReply(line.trim())
+            }
+        }
+
+        fun stageSummary(): String =
+            synchronized(stages) { stages.joinToString("->").ifEmpty { "尚未进入 main" } }
+
+        fun errorDetail(suMs: Long, totalMs: Long, stagesText: String): String {
+            val raw = synchronized(output) { output.toString() }
+            return raw.lines()
+                .firstOrNull { it.startsWith(VdHelper.ERROR) }
+                ?.removePrefix(VdHelper.ERROR)
+                ?: raw.trim().takeLast(300).ifBlank {
+                    "辅助进程 $READY_TIMEOUT_SEC 秒内没有回应（起 su 用了 $suMs 毫秒，共等 $totalMs 毫秒，阶段：$stagesText）"
+                }
+        }
+    }
+
     companion object {
         private const val HELPER = "com.dzshzx.zeta.phone.VdHelper"
         private const val TAG = "ZetaBackground"
@@ -371,8 +410,8 @@ private constructor(
         /** 唤醒最多等这么久（实测几十毫秒出第一帧）。 */
         private const val WAKE_TIMEOUT_MS = 1500L
 
-        /** 等辅助进程报屏号最多这么久，等不到就当建屏失败。 */
-        private const val READY_TIMEOUT_SEC = 10L
+        /** 等辅助进程报屏号最多这么久，等不到就当建屏失败。debug 包约 92MB 且无 oat，高负载下冷起 app_process 到进 main 可达数秒。 */
+        internal const val READY_TIMEOUT_SEC = 20L
 
         private const val SNAPSHOT_EDGE = 640f
 
@@ -397,50 +436,34 @@ private constructor(
                 val started = RootExec.start(script)
                 val suMs = SystemClock.elapsedRealtime() - t0
                 process = started
-                val ready = CountDownLatch(1)
-                var displayId: Int? = null
-                val output = StringBuilder()
-                val screen = AtomicReference<VirtualScreen?>(null)
+                val monitor = StartupMonitor(t0, AtomicReference(null))
                 thread(name = "zeta-background-helper", isDaemon = true) {
-                    runCatching {
-                        started.inputStream.bufferedReader().forEachLine { line ->
-                            when {
-                                line.startsWith(VdHelper.READY) -> {
-                                    displayId =
-                                        line.removePrefix(VdHelper.READY).trim().toIntOrNull()
-                                    ready.countDown()
-                                }
-                                displayId == null ->
-                                    synchronized(output) { output.appendLine(line) }
-                                else -> screen.get()?.onReply(line.trim())
-                            }
-                        }
-                    }
-                    ready.countDown()
+                    try {
+                        started.inputStream.bufferedReader().forEachLine(monitor::onLine)
+                    } catch (_: Throwable) {}
+                    monitor.ready.countDown()
                     // 读到头说明辅助进程退出了
-                    screen.get()?.onHelperExit()
+                    monitor.screen.get()?.onHelperExit()
                 }
-                ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
-                val id = displayId
+                monitor.ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
+                val totalMs = SystemClock.elapsedRealtime() - t0
+                val stageSummary = monitor.stageSummary()
+                val id = monitor.displayId
                 if (id == null || id <= 0 || !started.isAlive) {
-                    val detail =
-                        synchronized(output) { output.toString() }
-                            .lines()
-                            .firstOrNull { it.startsWith(VdHelper.ERROR) }
-                            ?.removePrefix(VdHelper.ERROR)
-                            ?: synchronized(output) { output.toString() }
-                                .trim()
-                                .takeLast(300)
-                                .ifBlank { "辅助进程 $READY_TIMEOUT_SEC 秒内没有回应（起 su 用了 $suMs 毫秒）" }
-                    // 偶发等不到屏号时，起 su 的耗时和辅助进程是否还活着用来分辨是起得慢还是卡住
+                    val detail = monitor.errorDetail(suMs, totalMs, stageSummary)
+                    // 偶发等不到屏号时，起 su 的耗时、已到达阶段和辅助进程是否还活着用来分辨是起得慢还是卡住
                     Log.w(
                         TAG,
-                        "helper not ready: su ${suMs}ms, alive ${started.isAlive}, display $id",
+                        "helper not ready: su ${suMs}ms, total ${totalMs}ms, alive ${started.isAlive}, display $id, stages=$stageSummary",
                     )
                     throw IllegalStateException(detail)
                 }
+                Log.i(
+                    TAG,
+                    "helper ready: display=$id su=${suMs}ms total=${totalMs}ms stages=$stageSummary",
+                )
                 val created = VirtualScreen(id, width, height, reader, worker, handler, started)
-                screen.set(created)
+                monitor.screen.set(created)
                 if (!started.isAlive) {
                     created.release()
                     throw IllegalStateException("辅助进程刚建好屏就退出了")

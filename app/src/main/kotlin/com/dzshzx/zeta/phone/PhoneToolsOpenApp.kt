@@ -115,7 +115,10 @@ private fun PhoneTools.intentHandler(
     return Checked.ok(OpenHandler(handler, label))
 }
 
-/** display 不是 main 时开在哪块后台屏幕上：不该开后台屏时返回 ok(null)（在主屏打开），建屏失败时真主屏回退主屏、测试屏直接报错不盖住 Zeta。 */
+/**
+ * display 不是 main 时开在哪块后台屏幕上：不该开后台屏时返回 ok(null)（在主屏打开）；建屏失败时，只有调用方传的 `"auto"` 且当前主屏是真主屏才回退主屏，点名要
+ * `"background"` 或主屏指到了测试屏直接报错不盖住 Zeta。
+ */
 private fun PhoneTools.backgroundFor(
     requested: String,
     handled: OpenHandler,
@@ -129,13 +132,16 @@ private fun PhoneTools.backgroundFor(
     return runCatching { Checked.ok<AgentDisplay?>(slot.ensure(::lostAgentDisplay)) }
         .getOrElse {
             val detail = it.message ?: it.javaClass.simpleName
-            if (mainDisplay != Display.DEFAULT_DISPLAY) {
-                Checked.bad(
-                    "后台屏幕没能建起来（$detail）；主屏现在指到了 display $mainDisplay（测试屏），不回退到测试屏",
-                )
-            } else {
-                notes += "后台屏幕没能建起来（$detail），改在主屏上打开"
-                Checked.ok(null)
+            when {
+                mainDisplay != Display.DEFAULT_DISPLAY ->
+                    Checked.bad(
+                        "后台屏幕没能建起来（$detail）；主屏现在指到了 display $mainDisplay（测试屏），不回退到测试屏",
+                    )
+                requested == "background" -> Checked.bad("后台屏幕没能建起来（$detail）")
+                else -> {
+                    notes += "后台屏幕没能建起来（$detail），改在主屏上打开"
+                    Checked.ok(null)
+                }
             }
         }
 }

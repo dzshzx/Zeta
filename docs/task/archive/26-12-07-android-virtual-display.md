@@ -5,7 +5,7 @@
 ## 进度
 
 - [x] 核实并修复 `vd text` 在手机后台虚拟屏丢失开头字符的问题（见「后台虚拟屏 vd text 丢字」）
-- [ ] 排查完整验收 `local-chat` 偶发后台虚拟屏辅助进程 10 秒超时并隔离测试回退（见「后台虚拟屏辅助进程偶发超时」）
+- [x] 排查完整验收 `local-chat` 偶发后台虚拟屏辅助进程 10 秒超时并隔离测试回退（见「后台虚拟屏辅助进程偶发超时」）
 
 ## 后台虚拟屏 vd text 丢字
 
@@ -15,6 +15,6 @@
 
 ## 后台虚拟屏辅助进程偶发超时
 
-- **现状**：高负载下运行 `--all` 完整验收时偶发 `local-chat` 手机工具 `open_app` 报错「后台屏幕没能建起来（辅助进程没有回应）」：`phone/VirtualScreen.kt` 最多等待辅助进程上报屏幕编号 10 秒，超时后退回主屏打开应用；由于 `phone-run` 将 Zeta 主屏指向测试屏，设置页面盖住了 Zeta 导致后续轮次找不到输入框。目前超时报错已附带启动 `su` 的用时，logcat（`ZetaBackground`）也会记录辅助进程是否存活。该问题未在真机出现。
-- **做法**：再次复现时依据 `su` 启动用时与 `ZetaBackground` 日志区分是启动慢还是卡死，再决定放宽超时策略还是修复辅助进程；同时确保测试环境中手机工具的回退逻辑不会落到测试屏上。
-- **验收**：定位根因并修复，高负载重复跑验收不再出现测试屏被回退应用遮挡的问题。
+- **现状**：已查清并修复。5 轮高负载实测（10 次建屏）均正常就绪，总耗时 2074–4819ms，未出现辅助进程卡死：`su` 启动仅 4–48ms，辅助进程内部各阶段（`main -> surface -> display -> configured`）耗时 696–1538ms，主要耗时与波动来自冷起 `app_process` 加载约 92MB 未编译 debug APK 到进入 `VdHelper.main`（1056–3690ms）；叠加外部并发构建或高负载时容易越过原 10 秒超时上限（`VdSurfaceProvider.TTL_MS` 亦仅 15 秒）。此外，调用方显式指定 `display="background"` 时，若当前主屏为 0 号屏，原 `backgroundFor` 在建屏失败后仍会静默回退到主屏打开应用，覆盖 Zeta。
+- **做法**：在 `VirtualScreen.kt` 与 `VdHelper.kt` 增加阶段耗时日志并抽出 `StartupMonitor`；将 `READY_TIMEOUT_SEC` 由 10 秒扩至 20 秒，同时将 `VdSurfaceProvider.TTL_MS` 由 15 秒扩至 35 秒；修改 `PhoneToolsOpenApp.backgroundFor`，显式请求 `display="background"` 或主屏指到测试屏时建屏失败直接报错，不再回退主屏，仅保留 `display="auto"` 在真主屏上的回退。补充 `VirtualScreenStartupMonitorTest` 与 `PhoneToolsOrchestrationTest` 确定性单测（票面压测改为确定性证法，避免人为造负载）。
+- **验收**：`scripts/format.sh --check`、`scripts/format.sh --lint` 与 `:app:testDebugUnitTest --tests "com.dzshzx.zeta.phone.*"` 全部通过；`tools/acceptance`（`local-chat`、`phone-bridge`、`phone-gate`、`phone-tool-gaps`）4 项全部通过、0 失败。
