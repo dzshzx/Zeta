@@ -55,6 +55,13 @@ func (r *Reducer) nextID(kind string) string {
 
 func touch(it *Item) { it.rev++ }
 
+func touchStep(it *Item, s *Step) {
+	if s != nil {
+		s.rev++
+	}
+	it.rev++
+}
+
 func touchAppend(it *Item) {
 	it.rev++
 	it.appendRev++
@@ -175,6 +182,7 @@ func (r *Reducer) deltaBlock(e StreamEvent) {
 			r.toThought(lb)
 			return
 		}
+		lb.step.rev++
 	default:
 		return
 	}
@@ -188,13 +196,14 @@ func (r *Reducer) stopBlock(e StreamEvent, now int64) {
 		return
 	case lb.kind == "text", lb.kind == "thinking" && lb.step == nil:
 		lb.item.Streaming = false
+		touch(lb.item)
 	case lb.kind == "thinking" && lb.step.Running:
 		lb.step.Running = false
 		lb.step.Seconds = max(int((now-lb.started)/1000), 1)
+		touchStep(lb.item, lb.step)
 	default:
 		return
 	}
-	touch(lb.item)
 }
 
 // ApplyAssistant 处理一条完整的 assistant 消息（实时会话里每个内容块各来一条）。history 表示来自会话记录：
@@ -275,7 +284,7 @@ func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock) {
 		}
 		if b.Thinking != "" || lb.step.Running {
 			lb.step.Running = false
-			touch(lb.item)
+			touchStep(lb.item, lb.step)
 		}
 	case lb == nil && strings.TrimSpace(b.Thinking) != "":
 		if b.Fold {
@@ -330,7 +339,7 @@ func (r *Reducer) finalizeServerToolResult(b Block, at int64) {
 	s.Result = b.Content.Flatten()
 	s.ResultCode, s.ResultArgs = "", nil
 	s.deriveResult()
-	touch(ref.item)
+	touchStep(ref.item, s)
 }
 
 func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
@@ -344,7 +353,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
 		}
 		lb.step.Input, lb.step.Clipped = input, b.Clipped
 		lb.step.derive()
-		touch(lb.item)
+		touchStep(lb.item, lb.step)
 		return
 	}
 	stepID := b.ID
@@ -368,7 +377,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
 		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
 		ref.step.derive()
-		touch(ref.item)
+		touchStep(ref.item, ref.step)
 	}
 }
 
@@ -423,7 +432,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 			s.Status = ToolFailed
 		}
 		s.deriveResult()
-		touch(ref.item)
+		touchStep(ref.item, s)
 	}
 }
 
@@ -466,7 +475,7 @@ func (r *Reducer) MarkSubagent(toolUseID, agent string) bool {
 	changed := !ref.step.Subagent
 	ref.step.Subagent, ref.step.agent = true, agent
 	if changed {
-		touch(ref.item)
+		touchStep(ref.item, ref.step)
 	}
 	return changed
 }
@@ -531,9 +540,10 @@ func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 			touch(it)
 		case it.Kind == KindWork && it.Running():
 			for _, s := range it.Steps {
-				finishStep(s, keepRunningTools, at)
+				if finishStep(s, keepRunningTools, at) {
+					touchStep(it, s)
+				}
 			}
-			touch(it)
 		}
 		if it.Kind == KindAnswer && strings.TrimSpace(it.Text) == "" {
 			continue
@@ -544,10 +554,12 @@ func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 	r.Items = kept
 }
 
-// finishStep 收口一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。
-func finishStep(s *Step, keepRunningTools bool, at int64) {
+// finishStep 收口一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。返回这步是否改过。
+func finishStep(s *Step, keepRunningTools bool, at int64) bool {
+	changed := s.Running
 	s.Running = false
 	if s.Status == ToolRunning && !keepRunningTools {
+		changed = true
 		s.Status = ToolFailed
 		if at > 0 && s.StartedAt > 0 && s.EndedAt == 0 {
 			s.EndedAt = at
@@ -557,6 +569,7 @@ func finishStep(s *Step, keepRunningTools bool, at int64) {
 		}
 		s.derive()
 	}
+	return changed
 }
 
 // Remove 从列表里去掉 it。

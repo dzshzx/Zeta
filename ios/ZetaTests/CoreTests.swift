@@ -262,4 +262,50 @@ struct CoreTests {
             """)
         #expect(!applied.state.applyDelta(badDelta).itemsOK)
     }
+
+    /// ItemsChange 的 step_patch 支持更新工作组已有单步与尾部追加新步骤，并正确解码 Step.hasDetail。
+    @Test func itemsChangeStepPatchAndHasDetail() throws {
+        let fullItems = """
+            [{"full":true,"at":0,"remove":0,"items":[\
+            {"kind":"work","id":"w1","text":"","steps":[\
+            {"kind":"tool","id":"t1","text":"","running":false,\
+            "name":"Read","status":"running","result":"","has_detail":true}]}]}]
+            """
+        let fullChat = chatJSON(convID: "c-1", items: fullItems)
+        let initial = CoreState.empty.applying(try decodeDelta(fullSnapshotJSON(conversations: fullChat)))
+        let firstStep = initial.foregroundChat()?.resolvedItems.first?.steps?.first
+        #expect(firstStep?.hasDetail == true)
+        #expect(firstStep?.hasExpandableContent == true)
+
+        let patchItems = """
+            [{"full":false,"at":0,"remove":0,"step_patch":{\
+            "id":"w1",\
+            "updates":[{"index":0,"step":{\
+            "kind":"tool","id":"t1","text":"","running":false,\
+            "name":"Read","status":"success","result":"ok","has_detail":true}}],\
+            "append":[{\
+            "kind":"tool","id":"t2","text":"","running":false,"name":"Bash","status":"running","result":""}]}}]
+            """
+        let patchDelta = try decodeDelta("""
+            {"seq":4,"base_seq":3,"full":false,"conversations":[\(chatJSON(convID: "c-1", items: patchItems))]}
+            """)
+        let patched = initial.applyDelta(patchDelta)
+        #expect(patched.itemsOK)
+        let steps = patched.state.foregroundChat()?.resolvedItems.first?.steps ?? []
+        #expect(steps.count == 2)
+        #expect(steps[0].status == "success")
+        #expect(steps[0].result == "ok")
+        #expect(steps[1].id == "t2")
+        #expect(steps[1].hasExpandableContent == false)
+
+        let badStepPatch = """
+            [{"full":false,"at":0,"remove":0,"step_patch":{"id":"w1",\
+            "updates":[{"index":9,"step":{\
+            "kind":"tool","id":"t1","text":"","running":false,"name":"Read","status":"success","result":""}}]}}]
+            """
+        let badDelta = try decodeDelta("""
+            {"seq":5,"base_seq":4,"full":false,"conversations":[\(chatJSON(convID: "c-1", items: badStepPatch))]}
+            """)
+        #expect(!patched.state.applyDelta(badDelta).itemsOK)
+    }
 }

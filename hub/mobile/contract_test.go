@@ -436,6 +436,7 @@ func TestCoreForwardContract(t *testing.T) {
 		"sessions.export",
 		"sessions.lookup",
 		"conv.image",
+		"conv.tool_detail",
 	} {
 		if !forwardable(allowed) {
 			t.Errorf("%q 必须允许经 core 透传", allowed)

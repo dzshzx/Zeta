@@ -166,6 +166,8 @@ type Step struct {
 	PhoneArgs map[string]any `json:"phone_args"`
 	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。
 	Path string `json:"path"`
+	// HasDetail 为真表示核心里保留着展开后的详情文本，客户端点开时再按 conv.tool_detail 懒加载。
+	HasDetail bool `json:"has_detail,omitempty"`
 }
 
 // FilePath 返回这一步关联的文件路径：优先核心 Look 下发的 Path，旧核心没带时回退到 Diff.Path。
@@ -425,6 +427,49 @@ func ApplyAppend(list []Item, at int, ap Append) ([]Item, error) {
 		steps[idx].Text += ap.Text
 		target.Steps = steps
 	}
+	out := slices.Clone(list)
+	out[at] = target
+	return out, nil
+}
+
+// StepPatchUpdate 描述工作组里单步的整步更新：用 Index 定位已有 Steps 下标并替换为 Step。
+type StepPatchUpdate struct {
+	Index int  `json:"index"`
+	Step  Step `json:"step"`
+}
+
+// StepPatch 描述单个工作组条目的增量变更：先按 Updates 替换已有步骤，再把 Append 追加到尾部。
+type StepPatch struct {
+	ID      string            `json:"id"`
+	Updates []StepPatchUpdate `json:"updates,omitempty"`
+	Append  []Step            `json:"append,omitempty"`
+}
+
+// ApplyStepPatch 把工作组条目内的单步更新与尾部追加 sp 套到 list[at] 上，返回新列表；不改 list 本身。
+// 下标越界、条目不是 work、ID 不一致或任一步骤下标越界时在修改前返回错误（调用方整份重取）。
+func ApplyStepPatch(list []Item, at int, sp StepPatch) ([]Item, error) {
+	if at < 0 || at >= len(list) {
+		return nil, fmt.Errorf("step patch out of range: at=%d len=%d", at, len(list))
+	}
+	target := list[at]
+	if target.Kind != Work {
+		return nil, fmt.Errorf("step patch target not work: %q", target.Kind)
+	}
+	if target.ID != sp.ID {
+		return nil, fmt.Errorf("step patch id mismatch at %d: got %q want %q", at, target.ID, sp.ID)
+	}
+	for _, u := range sp.Updates {
+		if u.Index < 0 || u.Index >= len(target.Steps) {
+			return nil, fmt.Errorf("step patch update index out of range: index=%d len=%d", u.Index, len(target.Steps))
+		}
+	}
+	steps := make([]Step, len(target.Steps), len(target.Steps)+len(sp.Append))
+	copy(steps, target.Steps)
+	for _, u := range sp.Updates {
+		steps[u.Index] = u.Step
+	}
+	steps = append(steps, sp.Append...)
+	target.Steps = steps
 	out := slices.Clone(list)
 	out[at] = target
 	return out, nil

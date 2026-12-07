@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -33,6 +35,7 @@ type promptForm struct {
 	kind promptKind
 	// sending：回应发出去了，等核心收起这个请求。
 	sending  bool
+	detail   *promptDetailState
 	tool     *toolPromptState
 	plan     *planPromptState
 	question *questionPromptState
@@ -187,8 +190,14 @@ func cardButton(c *ui.Context, label string, primary, disabled bool, do func()) 
 // toolCard 是工具确认（ToolSheet）：命令或参数；Claude Code 给了「以后不再问」的建议时可以勾「以后不再询问」；
 // 拒绝时可以写理由让 Claude 换个做法。
 func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
-	var input map[string]any
-	_ = json.Unmarshal(pr.Input, &input)
+	detail := ""
+	if pr.HasDetail && (len(pr.Input) == 0 || pr.PhoneTool != "") {
+		detail = a.promptDetail(c, p, pr)
+	} else if len(pr.Input) > 0 {
+		var input map[string]any
+		_ = json.Unmarshal(pr.Input, &input)
+		detail = chatview.ToolDetail(pr.ToolName, input, c.Locale())
+	}
 	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {
 		summary = append(summary, locales.PromptFromSubagent(cmp.Or(pr.AgentLabelIn(c.Locale()), locales.PromptBackgroundSubagent())))
@@ -198,7 +207,7 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ts *toolPr
 	}
 	f := &p.form
 	widget.Panel(c, locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, chatview.ToolDetail(pr.ToolName, input, c.Locale()))
+		detailBlock(c, detail)
 		if len(pr.SuggestionLines) > 0 {
 			widget.Choice(c, locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
 				OnClick(func() { ts.remember = !ts.remember })
@@ -253,11 +262,15 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 		Plan string `json:"plan"`
 	}
 	_ = json.Unmarshal(pr.Input, &input)
+	planText := input.Plan
+	if planText == "" && pr.HasDetail {
+		planText = a.promptDetail(c, p, pr)
+	}
 	f := &p.form
 	widget.Panel(c, locales.PromptPlanTitle(), "", 520, func() {
 		ui.Box(c).FillWidth().Padding(4, widget.DialogPadding).Children(func() {
 			stylePlan(c)
-			markdown.View(c, input.Plan, &planMarkdown).FillWidth()
+			markdown.View(c, planText, &planMarkdown).FillWidth()
 		})
 		for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {
 			widget.Choice(c.Key(m.value), m.label, "", widget.MarkRadio, ps.mode == m.value).OnClick(func() { ps.mode = m.value })
@@ -273,4 +286,63 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 			a.answer(p, pr, ps.approveReply())
 		})
 	})
+}
+
+const promptDetailRetryDelay = 2 * time.Second
+
+type promptDetailState struct {
+	mu      sync.Mutex
+	id      string
+	locale  string
+	text    string
+	done    bool
+	err     error
+	retryAt time.Time
+}
+
+func (a *Page) promptDetail(c *ui.Context, p *chatPane, pr prompt.Prompt) string {
+	if p == nil || p.src == nil || p.src.Conv == nil || pr.RequestID == "" {
+		return ""
+	}
+	nowFn := a.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	locale := c.Locale()
+	d := p.form.detail
+	if d != nil {
+		d.mu.Lock()
+		id, loc, text, done, err, retryAt := d.id, d.locale, d.text, d.done, d.err, d.retryAt
+		d.mu.Unlock()
+		if id == pr.RequestID && loc == locale {
+			if !done {
+				return ""
+			}
+			if err == nil {
+				return text
+			}
+			if now := nowFn(); now.Before(retryAt) {
+				c.After(retryAt.Sub(now))
+				return ""
+			}
+		}
+	}
+	load := a.hub.PromptDetailLoader(p.src.Backend, p.src.Conv)
+	if load == nil {
+		return ""
+	}
+	d = &promptDetailState{id: pr.RequestID, locale: locale}
+	p.form.detail = d
+	services, id := c.Services(), pr.RequestID
+	go func() {
+		text, err := load(id, locale)
+		d.mu.Lock()
+		d.text, d.err, d.done = text, err, true
+		if err != nil {
+			d.retryAt = nowFn().Add(promptDetailRetryDelay)
+		}
+		d.mu.Unlock()
+		services.Invalidate()
+	}()
+	return ""
 }

@@ -52,6 +52,10 @@ type Options struct {
 	ItemAppend bool `json:"item_append,omitempty"`
 	// Away：这个客户端当前不在前台观看对话；所有持有者都 Away 时，核心放宽流式推送间隔并暂停落盘实时用量轮询。
 	Away bool `json:"away,omitempty"`
+	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
+	LeanSteps bool `json:"lean_steps,omitempty"`
+	// StepPatch：工作组内已有步骤变更或追加新步骤时，通过 step_patch 仅下发变化的单步而非整组重推。
+	StepPatch bool `json:"step_patch,omitempty"`
 }
 
 // Outgoing 是要发的一条消息（conv.send；conv.rewrite、conv.restore_code 带的新消息只看 Text、Images、Files）。

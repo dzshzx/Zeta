@@ -736,6 +736,116 @@ func TestUserMessageDeduplicatesFilesBeyondFourImages(t *testing.T) {
 	}
 }
 
+func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
+	ch := New()
+	var mu sync.Mutex
+	var calls int
+	var nextText = "echo first"
+	var nextErr error
+	now := time.Unix(100, 0)
+	ch.Now = func() time.Time { return now }
+	ch.LoadToolDetail = func(stepID, locale string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		if nextErr != nil {
+			err := nextErr
+			nextErr = nil
+			return "", err
+		}
+		if nextText == "" {
+			return "", nil
+		}
+		return nextText + " (" + stepID + "," + locale + ")", nil
+	}
+	getCalls := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls
+	}
+	setReply := func(text string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		nextText, nextErr = text, err
+	}
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w1",
+		Steps: []items.Step{
+			{Kind: items.Tool, ID: "s1", Name: "Bash", Status: items.ToolRunning, Title: "运行一", HasDetail: true},
+			{Kind: items.Tool, ID: "s2", Name: "Read", Status: items.ToolSuccess, Title: "读取文件"},
+		},
+	}})
+
+	tt := newTester(ch, 900, 800, false)
+	mustClick(t, tt, "正在处理第 2 步 · 运行一")
+	tt.Frame()
+	if !tt.HasText("运行一") || !tt.HasText("读取文件") {
+		t.Fatalf("步骤标题未显示：%q", tt.Texts())
+	}
+	// 运行中拿回空串时，变为完成后应允许重新拉取详情；先测报错重试与正常缓存。
+	setReply("", nil)
+	mustClick(t, tt, "运行一")
+	ch.detailPending.Wait()
+	tt.Frame()
+	if getCalls() != 1 {
+		t.Fatalf("首次展开 calls = %d，want 1", getCalls())
+	}
+
+	// PatchSteps 更新 s1 为成功并追加 s3（HasDetail: true）
+	setReply("/tmp/final.txt", nil)
+	err := ch.PatchSteps(0, items.StepPatch{
+		ID: "w1",
+		Updates: []items.StepPatchUpdate{{
+			Index: 0,
+			Step:  items.Step{Kind: items.Tool, ID: "s1", Name: "Bash", Status: items.ToolSuccess, Title: "运行一", Result: "ok", HasDetail: true},
+		}},
+		Append: []items.Step{
+			{Kind: items.Tool, ID: "s3", Name: "Write", Status: items.ToolSuccess, Title: "写入新文件", HasDetail: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PatchSteps failed: %v", err)
+	}
+	tt.Frame()
+	ch.detailPending.Wait()
+	tt.Frame()
+	if getCalls() != 2 || !tt.HasText("/tmp/final.txt (s1,") || !tt.HasText("ok") {
+		t.Fatalf("完成后应重取并显示详情与结果：calls=%d texts=%q", getCalls(), tt.Texts())
+	}
+
+	// 再次渲染 s1 不再重复发请求（会话内缓存生效）
+	tt.Frame()
+	if getCalls() != 2 {
+		t.Fatalf("已缓存详情不应重复请求：calls=%d", getCalls())
+	}
+
+	// 失败后 2 秒内不重发，超过 2 秒后重试成功
+	setReply("", contextErr("timeout"))
+	mustClick(t, tt, "写入新文件")
+	ch.detailPending.Wait()
+	tt.Frame()
+	if getCalls() != 3 {
+		t.Fatalf("s3 首次拉取 calls = %d，want 3", getCalls())
+	}
+	tt.Frame()
+	if getCalls() != 3 {
+		t.Fatalf("退避期内不应立即重试：calls=%d", getCalls())
+	}
+	now = now.Add(3 * time.Second)
+	setReply("written body", nil)
+	tt.Frame()
+	ch.detailPending.Wait()
+	tt.Frame()
+	if getCalls() != 4 || !tt.HasText("written body (s3,") {
+		t.Fatalf("超过退避期应重试成功：calls=%d texts=%q", getCalls(), tt.Texts())
+	}
+}
+
+type contextErr string
+
+func (e contextErr) Error() string { return string(e) }
+
 // firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
 func firstLine(text string, limit int) string {
 	for line := range strings.Lines(text) {

@@ -198,7 +198,14 @@ internal constructor(
         if (bridge == null) {
             if (coordinator.onToolDetail(fetch.requestId, null)) fetchedSync = true
         } else {
-            bridge.toolDetail(fetch.toolName, fetch.input) { detail ->
+            val conversation =
+                conversations.liveConversations.firstOrNull { it.openKey == fetch.key }
+            bridge.toolDetail(
+                conversation = conversation,
+                promptId = fetch.requestId,
+                name = fetch.toolName,
+                input = fetch.input,
+            ) { detail ->
                 if (!coordinator.onToolDetail(fetch.requestId, detail)) return@toolDetail
                 if (inSync) fetchedSync = true else sync()
             }

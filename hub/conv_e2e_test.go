@@ -268,6 +268,14 @@ func (e *e2e) take(t *testing.T) {
 			e.fulls++
 			continue
 		}
+		if ch.StepPatch != nil {
+			next, err := items.ApplyStepPatch(e.shown, ch.At, *ch.StepPatch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.shown = next
+			continue
+		}
 		if ch.Append != nil {
 			next, err := items.ApplyAppend(e.shown, ch.At, *ch.Append)
 			if err != nil {
@@ -405,25 +413,7 @@ func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string
 		}
 		u := conv.ReadSince(itemSeq, 0, false)
 		itemSeq = u.ItemSeq
-		for _, ch := range u.Items {
-			if ch.Full {
-				shown = ch.Items
-				continue
-			}
-			if ch.Append != nil {
-				next, err := items.ApplyAppend(shown, ch.At, *ch.Append)
-				if err != nil {
-					t.Fatalf("stage %s append: %v", stage, err)
-				}
-				shown = next
-				continue
-			}
-			next, err := items.Splice(shown, ch.At, ch.Remove, ch.Items)
-			if err != nil {
-				t.Fatalf("stage %s splice: %v", stage, err)
-			}
-			shown = next
-		}
+		shown = applyRecordedItemChanges(t, stage, shown, u.Items)
 		snap := normalizeStageSnapshot(stage, u.State, shown)
 		raw, err := json.Marshal(snap)
 		if err != nil {
@@ -435,6 +425,27 @@ func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string
 		out[stage] = norm
 	}
 	return out
+}
+
+func applyRecordedItemChanges(t *testing.T, stage string, shown []items.Item, changes []chat.ItemsChange) []items.Item {
+	t.Helper()
+	for _, ch := range changes {
+		var err error
+		switch {
+		case ch.Full:
+			shown = ch.Items
+		case ch.StepPatch != nil:
+			shown, err = items.ApplyStepPatch(shown, ch.At, *ch.StepPatch)
+		case ch.Append != nil:
+			shown, err = items.ApplyAppend(shown, ch.At, *ch.Append)
+		default:
+			shown, err = items.Splice(shown, ch.At, ch.Remove, ch.Items)
+		}
+		if err != nil {
+			t.Fatalf("stage %s change: %v", stage, err)
+		}
+	}
+	return shown
 }
 
 func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {

@@ -36,6 +36,7 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.Now = a.now
 	v.list.LoadImage, v.list.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
 	v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, toolUseID)
+	v.list.LoadToolDetail = a.hub.ToolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
@@ -123,6 +124,7 @@ func (a *Page) subagentPage(c *ui.Context, p *chatPane, v *subagentView) {
 			v.conv = p.src.Conv
 			v.list.LoadInlineImage = p.list.LoadInlineImage
 			v.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			v.list.LoadToolDetail = a.hub.ToolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
 		s, _ = p.src.Conv.Subagent(v.toolUseID)
 	}

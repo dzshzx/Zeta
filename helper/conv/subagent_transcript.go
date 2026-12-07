@@ -301,19 +301,28 @@ func (t *subagentTranscript) toolUses() int {
 	return n
 }
 
-// findToolInput 倒序查找已读入事件中对应 toolUseID 的原始工具参数。
-func (t *subagentTranscript) findToolInput(toolUseID string) json.RawMessage {
+// findToolStep 倒序查找已读入事件中对应 toolUseID 的工具调用名与原始参数。
+func (t *subagentTranscript) findToolStep(toolUseID string) (name string, input json.RawMessage, ok bool) {
 	for _, list := range [2][]SubagentEvent{t.liveEvents, t.fileEvents} {
 		for i := len(list) - 1; i >= 0; i-- {
 			if list[i].Type != "assistant" {
 				continue
 			}
 			for _, b := range list[i].Message.Content.Blocks {
-				if b.Type == "tool_use" && b.ID == toolUseID && len(b.Input) > 0 {
-					return b.Input
+				if (b.Type == "tool_use" || b.Type == "server_tool_use") && b.ID == toolUseID {
+					return b.Name, b.Input, true
 				}
 			}
 		}
 	}
-	return nil
+	return "", nil, false
+}
+
+// findToolInput 倒序查找已读入事件中对应 toolUseID 的原始工具参数。
+func (t *subagentTranscript) findToolInput(toolUseID string) json.RawMessage {
+	_, input, ok := t.findToolStep(toolUseID)
+	if !ok || len(input) == 0 {
+		return nil
+	}
+	return input
 }

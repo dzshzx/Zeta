@@ -104,6 +104,7 @@
   "errEarlierStale": "The transcript was changed elsewhere. Reopen this conversation to see earlier messages.",
   "errEarlierReadFailed": "Couldn't read earlier messages: {detail}",
   "errNoImage": "This image isn't in the conversation",
+  "errNoToolDetail": "This tool step isn't in the conversation",
   "errResendImage": "Couldn't get the images of the original message: {reason}",
   "errResendEmpty": "This message has nothing to resend",
   "errSessionImageUnsupported": "This host can't get images from the transcript",

@@ -11,13 +11,6 @@
 
 ## 先核实
 
-### 在真实 agy 上取样
-
-下面各条所需样本可在同一次真实 `agy` 实测中一起收集。
-
-- [ ] **核实并统一同一次 `call_mcp_tool` 调用在实时与历史中的工具名。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
-- [ ] **核实实时经 `call_mcp_tool` 调用手机工具时参数的实际形态，避免丢失手机工具详情与图标。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
-
 ### 在真实 Claude Code 上取样
 
 - [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
@@ -35,8 +28,6 @@
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
-- [ ] **插件和工作区配置的 MCP 服务器纳入工具名切分清单。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
-- [ ] **精简工具步骤的推送数据量并消除长工具组重复全量推送。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
 - [ ] **补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与三端弹窗。** [docs/task/26-12-07-codex-device-auth.md](docs/task/26-12-07-codex-device-auth.md)
 - [ ] **Codex 权限模型按沙箱与审批分离适配（设置页原生三项 + 聊天页审批三档）。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)

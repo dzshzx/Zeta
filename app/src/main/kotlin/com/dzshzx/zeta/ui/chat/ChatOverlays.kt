@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,14 +72,18 @@ internal fun ChatScreenSheets(
     LaunchedEffect(conversation.hasItems) {
         if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
     }
-    PromptSheet(
-        prompt = conversation.pending.takeUnless { paneOpen },
-        onReply = conversation::reply,
-        onElicit = conversation::answerElicitation,
-        harness = conversation.harness,
-        minimized = flow.isPromptMinimized(conversation.pending),
-        onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
-    )
+    CompositionLocalProvider(
+        LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
+    ) {
+        PromptSheet(
+            prompt = conversation.pending.takeUnless { paneOpen },
+            onReply = conversation::reply,
+            onElicit = conversation::answerElicitation,
+            harness = conversation.harness,
+            minimized = flow.isPromptMinimized(conversation.pending),
+            onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
+        )
+    }
     val endConfirm = visible as? ChatOverlay.EndConfirm
     val shownEndSummary = rememberRetained(endConfirm?.summary)
     ConfirmDialog(

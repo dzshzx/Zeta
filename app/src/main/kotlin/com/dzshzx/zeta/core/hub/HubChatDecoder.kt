@@ -23,6 +23,8 @@ import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemAppend
 import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.conv.StepPatch
+import com.dzshzx.zeta.core.conv.StepPatchUpdate
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
@@ -44,7 +46,9 @@ import com.dzshzx.zeta.core.hub.wire.ItemsChangeWire
 import com.dzshzx.zeta.core.hub.wire.SlashCommandWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
+import com.dzshzx.zeta.core.hub.wire.StepPatchWire
 import com.dzshzx.zeta.core.hub.wire.TodoWire
+import com.dzshzx.zeta.core.workStepOf
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -364,17 +368,52 @@ internal object HubChatDecoder {
      */
     private fun toItemChanges(list: List<ItemsChangeWire>?, coreKey: String): List<ItemsChange> =
         list.orEmpty().map { change ->
+            val stepPatch = change.stepPatch?.let { toStepPatch(it, coreKey) }
             val append = change.append?.let(::toItemAppend)
             ItemsChange(
                 full = change.full,
                 at = change.at,
                 remove = change.remove,
                 items =
-                    if (append != null) emptyList()
+                    if (stepPatch != null || append != null) emptyList()
                     else change.items.orEmpty().map { chatItemOf(it, coreKey) },
                 append = append,
+                stepPatch = stepPatch,
             )
         }
+
+    private fun toStepPatch(wire: StepPatchWire, coreKey: String): StepPatch {
+        val id =
+            wire.id?.takeIf { it.isNotEmpty() }
+                ?: throw HubFormatException("items[].step_patch.id", "a non-empty string")
+        val updates =
+            wire.updates.orEmpty().map { u ->
+                if (u.index < 0)
+                    throw HubFormatException(
+                        "items[].step_patch.updates[].index",
+                        "non-negative int",
+                    )
+                val obj =
+                    u.step
+                        ?: throw HubFormatException(
+                            "items[].step_patch.updates[].step",
+                            "an object",
+                        )
+                val step =
+                    workStepOf(obj, coreKey)
+                        ?: throw HubFormatException(
+                            "items[].step_patch.updates[].step",
+                            "valid work step",
+                        )
+                StepPatchUpdate(u.index, step)
+            }
+        val append =
+            wire.append.orEmpty().map { obj ->
+                workStepOf(obj, coreKey)
+                    ?: throw HubFormatException("items[].step_patch.append[]", "valid work step")
+            }
+        return StepPatch(id = id, updates = updates, append = append)
+    }
 
     private fun toItemAppend(wire: ItemAppendWire): ItemAppend {
         val id =

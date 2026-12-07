@@ -160,6 +160,10 @@ type Options struct {
 	ItemAppend bool `json:"item_append"`
 	// Away：这个客户端当前不在前台观看对话；全部持有者都 Away 时放宽流式推送间隔并暂停落盘实时用量轮询
 	Away bool `json:"away"`
+	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
+	LeanSteps bool `json:"lean_steps"`
+	// StepPatch：工作组内步骤变更与追加改为 step_patch 单步增量推送
+	StepPatch bool `json:"step_patch"`
 }
 
 // Spec 是打开一个对话时给的。
@@ -256,6 +260,7 @@ func (c *Conversation) initObservers() {
 			name, ok := c.holders[client]
 			return name, ok
 		},
+		holderOpts: func(client int) Options { return c.options[client] },
 		mainItems:  func() []*transcript.Item { return c.r.Items },
 		subagentID: func(toolUseID string) string { return c.r.SubagentID(toolUseID) },
 		hasTask: func(id string) bool {
@@ -397,14 +402,17 @@ func (c *Conversation) flush() {
 	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {
 		fields["type"] = raw("conv.state")
-		c.broadcast(func(name string) any { fields["conv"] = raw(name); return fields }, false)
+		c.broadcastState(fields)
 	}
-	if d, ap := c.published.delta(c.r.Items); d != nil {
+	if d, ap, sp := c.published.delta(c.r.Items); d != nil {
 		d.Type = "conv.items"
 		if ap != nil {
 			ap.Type = "conv.items"
 		}
-		c.broadcastItems(d, ap)
+		if sp != nil {
+			sp.Type = "conv.items"
+		}
+		c.broadcastItems(d, ap, sp)
 	}
 }
 
@@ -415,6 +423,9 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.flush()
 		state := maps.Clone(c.lastState)
 		state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
+		if opts.LeanSteps && len(c.prompts) > 0 {
+			state["prompts"] = raw(leanPrompts(c.prompts))
+		}
 		c.send(client, state)
 		c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
 		c.holders[client] = name
@@ -427,6 +438,23 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 	return err
 }
 
+func (c *Conversation) broadcastState(fields map[string]json.RawMessage) {
+	var leanFields map[string]json.RawMessage
+	_, hasPrompts := fields["prompts"]
+	for client, name := range c.holders {
+		out := fields
+		if hasPrompts && len(c.prompts) > 0 && c.options[client].LeanSteps {
+			if leanFields == nil {
+				leanFields = maps.Clone(fields)
+				leanFields["prompts"] = raw(leanPrompts(c.prompts))
+			}
+			out = leanFields
+		}
+		out["conv"] = raw(name)
+		c.send(client, out)
+	}
+}
+
 // broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。phoneOnly 时只发给声明了处理手机工具的。
 func (c *Conversation) broadcast(msg func(name string) any, phoneOnly bool) {
 	for client, name := range c.holders {
@@ -436,25 +464,32 @@ func (c *Conversation) broadcast(msg func(name string) any, phoneOnly bool) {
 	}
 }
 
-// broadcastItems 把条目的一次变化 d 发给拿着这个对话的各个客户端：
-// 声明了 item_append 且这次是纯文本追加（ap != nil）时发 ap；否则声明了 image_refs 的收到去掉实时图片原文的那份（只做一次）。
-func (c *Conversation) broadcastItems(d, ap *itemsMsg) {
-	var lean *itemsMsg
+// broadcastItems 把条目的一次变化发给拿着这个对话的各个客户端：
+// 优先向 item_append 客户端发 ap；其次向 step_patch 客户端发 sp；否则发 d；并按各客户端的 image_refs / lean_steps 做一次共享浅裁剪。
+func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg) {
+	type cacheKey struct {
+		isPatch   bool
+		imageRefs bool
+		leanSteps bool
+	}
+	cache := map[cacheKey]*itemsMsg{}
 	for client, name := range c.holders {
 		opts := c.options[client]
-		var msg *itemsMsg
-		switch {
-		case ap != nil && opts.ItemAppend:
-			msg = ap
-		case opts.ImageRefs:
-			if lean == nil {
-				copied := *d
-				copied.Items = withoutImageData(d.Items)
-				lean = &copied
+		if ap != nil && opts.ItemAppend {
+			ap.Conv = name
+			c.send(client, ap)
+			continue
+		}
+		usePatch := sp != nil && opts.StepPatch
+		k := cacheKey{isPatch: usePatch, imageRefs: opts.ImageRefs, leanSteps: opts.LeanSteps}
+		msg := cache[k]
+		if msg == nil {
+			if usePatch {
+				msg = stepPatchFor(opts, sp)
+			} else {
+				msg = itemsMsgFor(opts, d)
 			}
-			msg = lean
-		default:
-			msg = d
+			cache[k] = msg
 		}
 		msg.Conv = name
 		c.send(client, msg)

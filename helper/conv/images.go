@@ -14,69 +14,23 @@ import (
 
 var errNoImage = locales.Err("errNoImage")
 
-// itemsFor 是推给 opts 这个客户端的条目：声明了 image_refs 时去掉实时图片的原文（见 withoutImageData）。
+// itemsFor 是推给 opts 这个客户端的条目：按 image_refs 剥离实时图片原文，按 lean_steps 裁剪工具调用完整参数。
+// 不改原来的条目，核心那份还要留着原文给 conv.image 与 conv.tool_detail。
 func itemsFor(opts Options, list []*transcript.Item) []*transcript.Item {
-	if opts.ImageRefs {
-		return withoutImageData(list)
+	if !opts.ImageRefs && !opts.LeanSteps {
+		return list
 	}
-	return list
-}
-
-// withoutImageData 是去掉了实时图片原文的条目：带原文的那几项换成浅拷贝（图和步骤另拷一份），别的项原样共用。
-// 不改原来的条目，核心那份还要留着原文给 conv.image。
-func withoutImageData(list []*transcript.Item) []*transcript.Item {
 	out := list
 	copied := false
 	for i, it := range list {
-		if !carriesImageData(it) {
+		lean := transcript.LeanItem(it, opts.ImageRefs, opts.LeanSteps)
+		if lean == it {
 			continue
 		}
 		if !copied {
 			out, copied = append([]*transcript.Item(nil), list...), true
 		}
-		lean := *it
-		lean.Images = leanImages(it.Images)
-		if it.Steps != nil {
-			lean.Steps = make([]*transcript.Step, len(it.Steps))
-			for j, s := range it.Steps {
-				if len(s.Images) == 0 {
-					lean.Steps[j] = s
-					continue
-				}
-				step := *s
-				step.Images = leanImages(s.Images)
-				lean.Steps[j] = &step
-			}
-		}
-		out[i] = &lean
-	}
-	return out
-}
-
-func carriesImageData(it *transcript.Item) bool {
-	for _, im := range it.Images {
-		if im.Data != "" {
-			return true
-		}
-	}
-	for _, s := range it.Steps {
-		for _, im := range s.Images {
-			if im.Data != "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func leanImages(list []transcript.Image) []transcript.Image {
-	if list == nil {
-		return nil
-	}
-	out := make([]transcript.Image, len(list))
-	for i, im := range list {
-		im.Data = ""
-		out[i] = im
+		out[i] = lean
 	}
 	return out
 }

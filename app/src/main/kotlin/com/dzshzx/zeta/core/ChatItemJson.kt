@@ -61,7 +61,7 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
 }
 
 /** 一步；认不出的种类是 null（工作组里少一步不影响别的）。 */
-private fun workStepOf(o: JsonObject, conv: String): WorkStep? {
+internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
     val id = o.str("id").orEmpty()
     return when (o.str("kind")) {
         "thinking" ->

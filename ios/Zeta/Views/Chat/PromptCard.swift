@@ -57,28 +57,61 @@ struct DetailBlock: View {
     }
 }
 
-/// 工具调用展开后的详情（命令、整份参数、Write 的整个文件）：不随推送下发，出现时经 tool.detail 按步骤或确认请求里的
-/// 名字和参数取，按界面语言出好（docs/core.md「工具调用的样子」）；没有详情时不占地方。
+/// 工具调用展开后的详情（命令、整份参数、Write 的整个文件）：不随推送下发，出现时经 tool.detail 按会话与步骤/请求编号取并缓存在会话内。
 struct ToolDetailBlock: View {
     @Environment(AppModel.self) private var model
+    var stepID = ""
+    var subagentID = ""
+    var promptID = ""
     let name: String
     let input: JSONValue?
+    var hasDetail = true
+    var running = false
     @State private var text: String?
 
     var body: some View {
-        let query = ToolDetailQuery(name: name, input: input)
+        let convID = model.state.foregroundConvID
+        let cached = hasDetail
+            ? model.cachedToolDetail(convID: convID, stepID: stepID, subagentID: subagentID, promptID: promptID)
+            : nil
+        let shown = cached ?? text
+        let taskKey = ToolDetailTaskKey(
+            convID: convID,
+            stepID: stepID,
+            subagentID: subagentID,
+            promptID: promptID,
+            name: name,
+            input: input,
+            hasDetail: hasDetail,
+            running: running
+        )
         VStack(alignment: .leading, spacing: 0) {
-            if let text, !text.isEmpty {
-                DetailBlock(text: text)
+            if let shown, !shown.isEmpty {
+                DetailBlock(text: shown)
             } else {
                 Color.clear.frame(height: 0)
             }
         }
-        .task(id: query) {
-            // 参数换了先清掉旧的；取不到（核心没起、出错）时隔一会儿再取，不把失败当成没有详情。任务被换掉后晚到的结果不用
+        .task(id: taskKey) {
+            guard hasDetail else {
+                text = ""
+                return
+            }
+            if let cached {
+                text = cached
+                return
+            }
             text = nil
             while !Task.isCancelled {
-                if let got = try? await model.request("tool.detail", params: query, as: TextResult.self).text {
+                if let got = await model.loadToolDetail(
+                    convID: convID,
+                    stepID: stepID,
+                    subagentID: subagentID,
+                    promptID: promptID,
+                    name: name,
+                    input: input,
+                    running: running
+                ) {
                     if !Task.isCancelled { text = got }
                     return
                 }
@@ -88,10 +121,15 @@ struct ToolDetailBlock: View {
     }
 }
 
-/// tool.detail 的参数：步骤的 name、input，或确认请求的 tool_name、input，原样交回。
-private struct ToolDetailQuery: Encodable, Hashable, Sendable {
+private struct ToolDetailTaskKey: Hashable, Sendable {
+    let convID: String
+    let stepID: String
+    let subagentID: String
+    let promptID: String
     let name: String
     let input: JSONValue?
+    let hasDetail: Bool
+    let running: Bool
 }
 
 /// 工具确认：核心给的标题和详情（命令、参数）；Claude Code 给了「以后不再问」的建议时可以勾上；拒绝时可以写理由让 Claude 换个做法。
@@ -103,7 +141,12 @@ private struct ToolPrompt: View {
 
     var body: some View {
         Text("允许 \(prompt.toolLabel)？").font(.headline)
-        ToolDetailBlock(name: prompt.toolName ?? "", input: prompt.input)
+        ToolDetailBlock(
+            promptID: prompt.requestID,
+            name: prompt.toolName ?? "",
+            input: prompt.input,
+            hasDetail: prompt.hasDetail == true || prompt.input != nil
+        )
         if let reason = prompt.reason, !reason.isEmpty {
             Text(reason).font(.footnote).foregroundStyle(.secondary)
         }
@@ -132,17 +175,43 @@ private struct ToolPrompt: View {
 }
 
 private struct PlanPrompt: View {
+    @Environment(AppModel.self) private var model
     let prompt: Prompt
     let answer: ([String: any Sendable]) -> Void
     @State private var feedback = ""
+    @State private var loadedPlan: String?
 
     var body: some View {
+        let inlinePlan = prompt.input?["plan"]?.string.nonEmpty
+        let needsRemote = inlinePlan == nil && (prompt.hasDetail == true || prompt.input != nil)
+        let convID = model.state.foregroundConvID
+        let cached = needsRemote ? model.cachedToolDetail(convID: convID, promptID: prompt.requestID) : nil
+        let planText = inlinePlan ?? cached ?? loadedPlan ?? ""
         Text("批准这个计划？").font(.headline)
         ScrollView {
-            MarkdownView(text: prompt.input?["plan"]?.string ?? "")
+            MarkdownView(text: planText)
                 .font(.footnote)
         }
         .frame(maxHeight: 240)
+        .task(id: prompt.requestID) {
+            guard needsRemote, cached == nil else {
+                loadedPlan = cached
+                return
+            }
+            loadedPlan = nil
+            while !Task.isCancelled {
+                if let got = await model.loadToolDetail(
+                    convID: convID,
+                    promptID: prompt.requestID,
+                    name: prompt.toolName ?? "",
+                    input: prompt.input
+                ) {
+                    if !Task.isCancelled { loadedPlan = got }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         TextField("拒绝时可说明修改意见", text: $feedback, axis: .vertical)
             .lineLimit(1...4)
             .textFieldStyle(.roundedBorder)

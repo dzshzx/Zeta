@@ -38,6 +38,7 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
@@ -222,7 +223,7 @@ private fun ToolSheet(
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
 ) {
-    val detail = rememberToolDetail(request.toolName, request.input).orEmpty()
+    val detail = rememberPromptDetail(request).orEmpty()
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
@@ -280,8 +281,10 @@ private fun PlanSheet(
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onMinimize: (() -> Unit)? = null,
 ) {
-    // 计划审批的详情是整份计划
-    val plan = rememberToolDetail(request.toolName, request.input).orEmpty()
+    // 计划审批的详情是整份计划；精简推送无内联 plan 时按请求编号按需取
+    val inlinePlan = request.input.str("plan").orEmpty()
+    val loadedPlan = rememberPromptDetail(request, load = inlinePlan.isEmpty()).orEmpty()
+    val plan = inlinePlan.ifEmpty { loadedPlan }
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }
     var feedback by remember(request.requestId) { mutableStateOf("") }
     PromptCardSheet(

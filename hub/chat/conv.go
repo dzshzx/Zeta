@@ -127,13 +127,14 @@ type Update struct {
 	Turns []Turn
 }
 
-// ItemsChange 是条目的一次变化（conv.items）：Full 时 Items 是整份，Append 非空时是单条流式文本追加，否则从 At 起去掉 Remove 项、换成 Items。
+// ItemsChange 是条目的一次变化（conv.items）：Full 时 Items 是整份，Append 非空时是单条流式文本追加，StepPatch 非空时是单个工作组单步变更，否则从 At 起去掉 Remove 项、换成 Items。
 type ItemsChange struct {
-	Full   bool          `json:"full"`
-	At     int           `json:"at"`
-	Remove int           `json:"remove"`
-	Items  []items.Item  `json:"items"`
-	Append *items.Append `json:"append,omitempty"`
+	Full      bool             `json:"full"`
+	At        int              `json:"at"`
+	Remove    int              `json:"remove"`
+	Items     []items.Item     `json:"items"`
+	Append    *items.Append    `json:"append,omitempty"`
+	StepPatch *items.StepPatch `json:"step_patch,omitempty"`
 }
 
 // Turn 是 conv.turn：一轮的起止，界面据此提醒（比如回答完了而窗口不在前台时发通知）。
@@ -693,6 +694,23 @@ func (c *Conversation) applyItems(line []byte) bool {
 		c.items = next
 		c.state.hasItems = len(c.items) > 0
 		c.appendItemLogLocked(msg)
+		if c.state.hasItems != prevHasItems {
+			c.revs.Core++
+			c.revs.Composer++
+		}
+		return true
+	}
+	if msg.StepPatch != nil {
+		next, err := items.ApplyStepPatch(c.items, msg.At, *msg.StepPatch)
+		if err != nil {
+			log.Printf("chat: %s：%v，重新打开", c.name, err)
+			go c.resync()
+			return false
+		}
+		c.items = next
+		c.state.hasItems = len(c.items) > 0
+		c.appendItemLogLocked(msg)
+		c.revs.ItemsStruct++
 		if c.state.hasItems != prevHasItems {
 			c.revs.Core++
 			c.revs.Composer++

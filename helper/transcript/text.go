@@ -67,7 +67,7 @@ func finishShell(ref *stepRef, text string, at int64) {
 	if said.Key != "" {
 		ref.step.setResult(said)
 	}
-	touch(ref.item)
+	touchStep(ref.item, ref.step)
 }
 
 // tagged 是 <tag> 之后到 </tag> 之前的文字（没有 </tag> 就到结尾）；没有 <tag> 时 ok 为假。

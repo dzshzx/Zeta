@@ -310,6 +310,21 @@ class ChatItemJsonTest {
         assertEquals(dropZero(thoughtObj), dropZero(chatItemJson(thought)))
     }
 
+    @Test
+    fun toolLookHasDetailRoundTrip() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w-d","steps":[""" +
+                        """{"kind":"tool","id":"t1","name":"Bash","status":"success","has_detail":true},""" +
+                        """{"kind":"tool","id":"t2","name":"Read","status":"success"}]}""",
+                )
+                .jsonObject
+        val work = chatItemOf(o) as WorkItem
+        assertTrue((work.steps[0] as ToolStep).look.hasDetail)
+        assertEquals(false, (work.steps[1] as ToolStep).look.hasDetail)
+        assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
     /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数
      * input 是原样转来的，里面不动。

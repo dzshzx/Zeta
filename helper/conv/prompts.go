@@ -55,6 +55,29 @@ func (c *Conversation) subagentLabel(agentID string) (label, code string) {
 	return fallback.String(), fallback.Key
 }
 
+// leanPrompts 生成仅用于 options.lean_steps 推送的精简请求副本（不修改 c.prompts）：
+// 直连手机工具保留紧凑 Input 供客户端拼标题，其余工具确认将 Input 置空，由客户端按需经 conv.tool_detail 取。
+func leanPrompts(src []*prompt.Prompt) []*prompt.Prompt {
+	if len(src) == 0 {
+		return src
+	}
+	out := make([]*prompt.Prompt, len(src))
+	for i, p := range src {
+		if p == nil || p.Kind != prompt.KindPermission || len(p.Input) == 0 {
+			out[i] = p
+			continue
+		}
+		cp := *p
+		if cp.Look.PhoneTool != "" && len(cp.Look.PhoneArgs) == 0 {
+			cp.Input = transcript.CompactPhoneInput(cp.Input)
+		} else {
+			cp.Input = nil
+		}
+		out[i] = &cp
+	}
+	return out
+}
+
 // CancelReasonNewMessage 是 control_cancel_request 的 reason：Antigravity 的协调者自己醒来输出时用户发了新消息，桥撤回当时挂着的确认。
 const CancelReasonNewMessage = "new_message"
 

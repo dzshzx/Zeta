@@ -335,3 +335,51 @@ func TestThumbnailMinEdgeAndCacheKey(t *testing.T) {
 		t.Fatalf("非 session 图不应修改缩略图字段：%+v", inline)
 	}
 }
+
+func TestApplyStepPatch(t *testing.T) {
+	list := []Item{
+		{Kind: User, ID: "u1", Text: "hi"},
+		{Kind: Work, ID: "w1", Steps: []Step{
+			{Kind: Tool, ID: "t1", Name: "Read", Status: ToolRunning, HasDetail: true},
+			{Kind: Tool, ID: "t2", Name: "Write", Status: ToolRunning, HasDetail: true},
+		}},
+	}
+	got, err := ApplyStepPatch(list, 1, StepPatch{
+		ID: "w1",
+		Updates: []StepPatchUpdate{
+			{Index: 0, Step: Step{Kind: Tool, ID: "t1", Name: "Read", Status: ToolSuccess, Result: "done", HasDetail: true}},
+		},
+	})
+	if err != nil || len(got[1].Steps) != 2 || got[1].Steps[0].Status != ToolSuccess || got[1].Steps[0].Result != "done" ||
+		list[1].Steps[0].Status != ToolRunning {
+		t.Fatalf("仅更新步骤失败：got=%+v orig=%+v err=%v", got, list, err)
+	}
+	got, err = ApplyStepPatch(got, 1, StepPatch{
+		ID: "w1",
+		Updates: []StepPatchUpdate{
+			{Index: 1, Step: Step{Kind: Tool, ID: "t2", Name: "Write", Status: ToolSuccess}},
+		},
+		Append: []Step{
+			{Kind: Tool, ID: "t3", Name: "Bash", Status: ToolRunning, HasDetail: true},
+		},
+	})
+	if err != nil || len(got[1].Steps) != 3 || got[1].Steps[1].Status != ToolSuccess || got[1].Steps[2].ID != "t3" ||
+		len(list[1].Steps) != 2 {
+		t.Fatalf("更新并追加步骤失败：got=%+v orig=%+v err=%v", got, list, err)
+	}
+	for _, tc := range []struct {
+		at int
+		sp StepPatch
+	}{
+		{-1, StepPatch{ID: "w1"}},
+		{5, StepPatch{ID: "w1"}},
+		{0, StepPatch{ID: "u1"}},
+		{1, StepPatch{ID: "wrong"}},
+		{1, StepPatch{ID: "w1", Updates: []StepPatchUpdate{{Index: -1}}}},
+		{1, StepPatch{ID: "w1", Updates: []StepPatchUpdate{{Index: 2}}}},
+	} {
+		if _, err := ApplyStepPatch(list, tc.at, tc.sp); err == nil {
+			t.Errorf("预期失败却成功：at=%d sp=%+v", tc.at, tc.sp)
+		}
+	}
+}

@@ -203,6 +203,22 @@ func (c *fakeClient) receive(t *testing.T, m map[string]any) {
 			c.items = items
 			return
 		}
+		if sp, ok := m["step_patch"].(map[string]any); ok {
+			at := int(m["at"].(float64))
+			item := c.items[at].(map[string]any)
+			steps := append([]any{}, item["steps"].([]any)...)
+			if updates, ok := sp["updates"].([]any); ok {
+				for _, u := range updates {
+					um := u.(map[string]any)
+					steps[int(um["index"].(float64))] = um["step"]
+				}
+			}
+			if appended, ok := sp["append"].([]any); ok {
+				steps = append(steps, appended...)
+			}
+			item["steps"] = steps
+			return
+		}
 		at, remove := int(m["at"].(float64)), int(m["remove"].(float64))
 		if at+remove > len(c.items) {
 			t.Errorf("增量越界：at %d remove %d，手里 %d 项", at, remove, len(c.items))

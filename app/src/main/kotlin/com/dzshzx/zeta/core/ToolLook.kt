@@ -27,6 +27,8 @@ data class ToolLook(
     val phoneArgs: JsonObject? = null,
     /** 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。 */
     val path: String = "",
+    /** 核心是否保存着该步骤/确认的展开详情文本，点开时按 `conv.tool_detail` 懒加载。 */
+    val hasDetail: Boolean = false,
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -46,20 +48,69 @@ data class ToolLook(
                 phoneTool = o.str("phone_tool").orEmpty(),
                 phoneArgs = o.obj("phone_args"),
                 path = o.str("path").orEmpty(),
+                hasDetail = o.bool("has_detail") == true,
             )
     }
 }
 
+/** 会话级工具详情缓存键（按界面语言、子代理与步骤/请求编号隔离）。 */
+internal data class ToolDetailCacheKey(
+    val langTag: String,
+    val subagentId: String,
+    val stepId: String,
+    val promptId: String,
+)
+
+/** 单个会话内缓存按需取回的工具展开详情文本，退出或重连清理对话时清空。 */
+internal class ToolDetailCache {
+    private val lock = Any()
+    private val entries = HashMap<ToolDetailCacheKey, String>()
+
+    fun get(key: ToolDetailCacheKey): String? = synchronized(lock) { entries[key] }
+
+    fun put(key: ToolDetailCacheKey, text: String) {
+        synchronized(lock) { entries[key] = text }
+    }
+
+    fun clear() {
+        synchronized(lock) { entries.clear() }
+    }
+}
+
 /**
- * 工具调用展开后的详情（整份参数、命令、Write 的整个文件……），经中枢的 `tool.detail` 按界面语言算，[onResult] 在主线程上拿到。 [name]、[input]
- * 是步骤的 `name`、`input` 或工具确认的 `tool_name`、`input`，原样交回。取不到（没接上中枢、出错）时是 null； 没接上中枢时当场答。
+ * 工具调用展开后的详情（整份参数、命令、Write 的整个文件、计划正文……），经中枢的 `tool.detail` 按界面语言算，[onResult] 在主线程上拿到。 当绑定到已打开对话且给出
+ * [stepId] 或 [promptId] 时仅上传会话与编号，不回传完整 [input]；离线或兼容场景回退 [name]、[input]。
  */
+fun HubBridge.toolDetail(
+    conversation: Conversation?,
+    stepId: String = "",
+    subagentId: String = "",
+    promptId: String = "",
+    name: String = "",
+    input: JsonObject? = null,
+    onResult: (String?) -> Unit,
+) {
+    conversations.toolDetail(conversation, stepId, subagentId, promptId, name, input, onResult)
+}
+
+/** 同上，挂起等结果。 */
+suspend fun HubBridge.toolDetail(
+    conversation: Conversation?,
+    stepId: String = "",
+    subagentId: String = "",
+    promptId: String = "",
+    name: String = "",
+    input: JsonObject? = null,
+): String? = suspendCancellableCoroutine { cont ->
+    toolDetail(conversation, stepId, subagentId, promptId, name, input) {
+        if (cont.isActive) cont.resume(it)
+    }
+}
+
 fun HubBridge.toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
-    conversations.toolDetail(name, input, onResult)
+    toolDetail(conversation = null, name = name, input = input, onResult = onResult)
 }
 
 /** 同上，挂起等结果。 */
 suspend fun HubBridge.toolDetail(name: String, input: JsonObject?): String? =
-    suspendCancellableCoroutine { cont ->
-        toolDetail(name, input) { if (cont.isActive) cont.resume(it) }
-    }
+    toolDetail(conversation = null, name = name, input = input)

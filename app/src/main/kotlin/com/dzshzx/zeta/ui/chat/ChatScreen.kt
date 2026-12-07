@@ -213,6 +213,8 @@ private fun ChatMainContent(
                 LocalBackend provides conversation.backend,
                 LocalImageContext provides
                     remember(conversation) { ImageLoadContext(conversation) },
+                LocalToolDetailContext provides
+                    remember(conversation) { ToolDetailContext(conversation) },
                 LocalOpenConversationLink provides
                     remember(conversation, conversations, context) {
                         { targetId ->

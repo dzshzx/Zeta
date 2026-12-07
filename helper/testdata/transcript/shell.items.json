@@ -19,7 +19,8 @@
           "output": "out\nerr"
         },
         "icon": "terminal",
-        "title": "! ls -la"
+        "title": "! ls -la",
+        "has_detail": true
       }
     ]
   },
@@ -58,7 +59,8 @@
         "status": "success",
         "result": "ok",
         "icon": "terminal",
-        "title": "! true"
+        "title": "! true",
+        "has_detail": true
       }
     ]
   },

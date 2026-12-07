@@ -500,6 +500,12 @@ func mergeChatItems(prevChanges, deltaChanges []chat.ItemsChange) []chat.ItemsCh
 			current = slices.Clone(ch.Items)
 			continue
 		}
+		if ch.StepPatch != nil {
+			if next, err := items.ApplyStepPatch(current, ch.At, *ch.StepPatch); err == nil {
+				current = next
+			}
+			continue
+		}
 		if ch.Append != nil {
 			if next, err := items.ApplyAppend(current, ch.At, *ch.Append); err == nil {
 				current = next

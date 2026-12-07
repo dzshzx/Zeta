@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -166,7 +167,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	rowStyle(p.Trigger).Cursor(ui.CursorPointer).Children(func() { header(p.Progress(), true) })
 	panel := p.Panel(func() {
-		ch.stepDetailView(c, s, ch.stepBody(s, locale))
+		ch.stepDetailView(c, s, ch.stepBody(c, s, locale))
 	})
 	if panel.Valid() {
 		panel.FillWidth().Gap(8).Padding(0, 0, 8, 25)
@@ -186,17 +187,48 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, s.Text != ""
 	}
-	return lookOf(s, locale).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
+	return lookOf(s, locale).title, s.HasDetail || len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
 }
+
+const toolDetailRetryDelay = 2 * time.Second
 
 // detailText 是按界面语言 locale 算好的展开后的文字。
 type detailText struct{ locale, text string }
 
-// stepBody 是留着结果的 stepBody：工具调用展开后的文字要整理整份参数（Write 是整个文件），展开着时每帧都画，
-// 所以算过一次就留着，条目换掉时丢掉（见 Chat.forget）。
-func (ch *Chat) stepBody(s items.Step, locale string) string {
+// detailEntry 是一步工具调用按需拉取核心详情的异步缓存项。
+type detailEntry struct {
+	mu         sync.Mutex
+	locale     string
+	text       string
+	done       bool
+	err        error
+	retryAt    time.Time
+	wasRunning bool
+}
+
+func (e *detailEntry) snapshot() (locale, text string, done bool, retryAt time.Time, wasRunning bool, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.locale, e.text, e.done, e.retryAt, e.wasRunning, e.err
+}
+
+func (e *detailEntry) staleWhenUpdated() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.done && (e.err != nil || (e.wasRunning && e.text == ""))
+}
+
+// stepBody 缓存单步展开文本：当存在 LoadToolDetail 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
+// 离线或旧核心场景保留同步计算与 ch.details 缓存。
+func (ch *Chat) stepBody(c *ui.Context, s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
+	}
+	if ch.LoadToolDetail != nil && s.ID != "" && s.HasDetail {
+		return stepDetail(ch.asyncToolDetail(c, s, locale), s.ResultSaid(locale))
+	}
+	if !s.HasDetail && len(s.Input) == 0 {
+		return stepDetail("", s.ResultSaid(locale))
 	}
 	if d, ok := ch.details[s.ID]; ok && d.locale == locale {
 		return d.text
@@ -204,6 +236,69 @@ func (ch *Chat) stepBody(s items.Step, locale string) string {
 	text := stepBody(s, locale)
 	ch.details[s.ID] = detailText{locale, text}
 	return text
+}
+
+func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) string {
+	nowFn := ch.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	now := nowFn()
+	if e := ch.toolDetails[s.ID]; e != nil {
+		loc, text, done, retryAt, wasRunning, err := e.snapshot()
+		if ready, reuse := detailEntryState(c, loc, text, done, err, retryAt, wasRunning, locale, now, s.Status); reuse {
+			return ready
+		}
+	}
+	e := &detailEntry{locale: locale, wasRunning: s.Status == items.ToolRunning}
+	if ch.toolDetails == nil {
+		ch.toolDetails = map[string]*detailEntry{}
+	}
+	ch.toolDetails[s.ID] = e
+	services, load, stepID := c.Services(), ch.LoadToolDetail, s.ID
+	ch.detailPending.Add(1)
+	go func() {
+		defer ch.detailPending.Done()
+		text, err := load(stepID, locale)
+		e.mu.Lock()
+		e.text, e.err, e.done = text, err, true
+		if err != nil {
+			e.retryAt = nowFn().Add(toolDetailRetryDelay)
+		}
+		e.mu.Unlock()
+		services.Invalidate()
+	}()
+	return ""
+}
+
+func detailEntryState(
+	c *ui.Context,
+	loc, text string,
+	done bool,
+	err error,
+	retryAt time.Time,
+	wasRunning bool,
+	locale string,
+	now time.Time,
+	status items.ToolStatus,
+) (string, bool) {
+	if loc != locale {
+		return "", false
+	}
+	if !done {
+		return "", true
+	}
+	if err != nil {
+		if !now.Before(retryAt) {
+			return "", false
+		}
+		c.After(retryAt.Sub(now))
+		return "", true
+	}
+	if text == "" && wasRunning && status != items.ToolRunning {
+		return "", false
+	}
+	return text, true
 }
 
 // stepBody 是一步展开后的文字：思考的正文；工具调用的参数说明接结果，展开时才算。

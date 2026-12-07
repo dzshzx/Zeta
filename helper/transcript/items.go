@@ -171,7 +171,12 @@ type Step struct {
 	Look
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
+	// rev 是这步被归约器改动过几次，供 work 工作组按单步增量推送。
+	rev int
 }
+
+// Rev 返回这步被归约器改动过的次数。
+func (s *Step) Rev() int { return s.rev }
 
 // Image 是聊天里的一张图：实时收到的带着数据，会话记录里的只有位置。
 type Image struct {

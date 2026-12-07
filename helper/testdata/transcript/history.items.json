@@ -53,7 +53,8 @@
         "title_args": {
           "name": "x.png"
         },
-        "path": "/work/x.png"
+        "path": "/work/x.png",
+        "has_detail": true
       }
     ]
   },
@@ -92,7 +93,8 @@
         "title_code": "chatToolGrep",
         "title_args": {
           "pattern": "x"
-        }
+        },
+        "has_detail": true
       }
     ]
   },

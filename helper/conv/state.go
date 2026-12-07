@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -99,15 +100,29 @@ type itemAppend struct {
 	Text   string `json:"text"`
 }
 
-// itemsMsg 是 conv.items：Full 时 Items 是整份，Append 非空时是单条文本追加，否则从 At 起去掉 Remove 项、换成 Items。
+// stepPatchUpdate 描述工作组里一个已有下标位置的单步变更。
+type stepPatchUpdate struct {
+	Index int              `json:"index"`
+	Step  *transcript.Step `json:"step"`
+}
+
+// stepPatch 描述单个工作组条目的增量变更：修改若干已有下标步骤与/或尾部追加新步骤。
+type stepPatch struct {
+	ID      string             `json:"id"`
+	Updates []stepPatchUpdate  `json:"updates,omitempty"`
+	Append  []*transcript.Step `json:"append,omitempty"`
+}
+
+// itemsMsg 是 conv.items：Full 时 Items 是整份，Append 非空时是单条文本追加，StepPatch 非空时是单个工作组单步变更，否则从 At 起去掉 Remove 项、换成 Items。
 type itemsMsg struct {
-	Type   string             `json:"type"`
-	Conv   string             `json:"conv"`
-	Full   bool               `json:"full,omitempty"`
-	At     int                `json:"at"`
-	Remove int                `json:"remove"`
-	Items  []*transcript.Item `json:"items"`
-	Append *itemAppend        `json:"append,omitempty"`
+	Type      string             `json:"type"`
+	Conv      string             `json:"conv"`
+	Full      bool               `json:"full,omitempty"`
+	At        int                `json:"at"`
+	Remove    int                `json:"remove"`
+	Items     []*transcript.Item `json:"items"`
+	Append    *itemAppend        `json:"append,omitempty"`
+	StepPatch *stepPatch         `json:"step_patch,omitempty"`
 }
 
 type publishedSnap struct {
@@ -120,6 +135,8 @@ type publishedSnap struct {
 	lastStep   *transcript.Step
 	lastStepID string
 	lastText   string
+	stepPtrs   []*transcript.Step
+	stepRevs   []int
 }
 
 func snapOf(it *transcript.Item) publishedSnap {
@@ -136,6 +153,12 @@ func snapOf(it *transcript.Item) publishedSnap {
 		s.lastStep = last
 		s.lastStepID = last.ID
 		s.lastText = last.Text
+		s.stepPtrs = make([]*transcript.Step, n)
+		s.stepRevs = make([]int, n)
+		for i, st := range it.Steps {
+			s.stepPtrs[i] = st
+			s.stepRevs[i] = st.Rev()
+		}
 	}
 	return s
 }
@@ -178,15 +201,86 @@ func tryItemAppend(idx int, prev publishedSnap, it *transcript.Item) *itemsMsg {
 	return nil
 }
 
-// publishedItems 记着上次推出去的条目（哪一项、改到第几次与文本快照），下次只推变了的那一段或流式追加增量。
+func tryStepPatch(idx int, prev publishedSnap, it *transcript.Item) *itemsMsg {
+	if it.Kind != transcript.KindWork || prev.kind != transcript.KindWork || it.ID != prev.id {
+		return nil
+	}
+	prevLen, curLen := len(prev.stepPtrs), len(it.Steps)
+	if prevLen == 0 || curLen < prevLen {
+		return nil
+	}
+	for i := range prevLen {
+		if it.Steps[i] != prev.stepPtrs[i] {
+			return nil
+		}
+	}
+	var updates []stepPatchUpdate
+	for i := range prevLen {
+		if it.Steps[i].Rev() != prev.stepRevs[i] {
+			updates = append(updates, stepPatchUpdate{Index: i, Step: it.Steps[i]})
+		}
+	}
+	var appended []*transcript.Step
+	if curLen > prevLen {
+		appended = slices.Clone(it.Steps[prevLen:])
+	}
+	total := len(updates) + len(appended)
+	if total == 0 || total >= curLen {
+		return nil
+	}
+	return &itemsMsg{
+		At:        idx,
+		Items:     []*transcript.Item{},
+		StepPatch: &stepPatch{ID: it.ID, Updates: updates, Append: appended},
+	}
+}
+
+func itemsMsgFor(opts Options, d *itemsMsg) *itemsMsg {
+	if !opts.ImageRefs && !opts.LeanSteps {
+		return d
+	}
+	copied := *d
+	copied.Items = itemsFor(opts, d.Items)
+	return &copied
+}
+
+func stepPatchFor(opts Options, sp *itemsMsg) *itemsMsg {
+	if !opts.ImageRefs && !opts.LeanSteps {
+		return sp
+	}
+	wrap := transcript.Item{Kind: transcript.KindWork}
+	leanStep := func(s *transcript.Step) *transcript.Step {
+		wrap.Steps = []*transcript.Step{s}
+		return transcript.LeanItem(&wrap, opts.ImageRefs, opts.LeanSteps).Steps[0]
+	}
+	patch := &stepPatch{ID: sp.StepPatch.ID}
+	if len(sp.StepPatch.Updates) > 0 {
+		patch.Updates = make([]stepPatchUpdate, len(sp.StepPatch.Updates))
+		for i, u := range sp.StepPatch.Updates {
+			patch.Updates[i] = stepPatchUpdate{Index: u.Index, Step: leanStep(u.Step)}
+		}
+	}
+	if len(sp.StepPatch.Append) > 0 {
+		patch.Append = make([]*transcript.Step, len(sp.StepPatch.Append))
+		for i, s := range sp.StepPatch.Append {
+			patch.Append[i] = leanStep(s)
+		}
+	}
+	copied := *sp
+	copied.StepPatch = patch
+	return &copied
+}
+
+// publishedItems 记着上次推出去的条目（哪一项、改到第几次与文本快照），下次只推变了的那一段、流式追加增量或单步增量。
 type publishedItems struct {
 	items []*transcript.Item
 	snaps []publishedSnap
 }
 
 // delta 是从上次推出去的到 now 的一次替换：前后都没变的部分不动，中间这段换掉。没变时为 nil。
-// 当本次变更完全等价于单条条目的纯流式文本追加时，第二个返回值给出极小的追加增量，供声明了 item_append 的客户端使用。
-func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly *itemsMsg) {
+// 当本次变更完全等价于单条条目的纯流式文本追加时，第二个返回值给出极小的追加增量；
+// 当本次变更属于已有工作组的单步更新/尾部追加时，第三个返回值给出 step_patch 增量。
+func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly, stepPatchMsg *itemsMsg) {
 	same := func(i, j int) bool { return now[i] == p.items[j] && now[i].Rev() == p.snaps[j].rev }
 	head := 0
 	for head < len(now) && head < len(p.items) && same(head, head) {
@@ -197,16 +291,17 @@ func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly *item
 		tail++
 	}
 	if head == len(now) && head == len(p.items) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	remove := len(p.items) - head - tail
 	changed := now[head : len(now)-tail]
 	if remove == 1 && len(changed) == 1 && changed[0] == p.items[head] {
 		appendOnly = tryItemAppend(head, p.snaps[head], changed[0])
+		stepPatchMsg = tryStepPatch(head, p.snaps[head], changed[0])
 	}
 	d := &itemsMsg{At: head, Remove: remove, Items: nonNilSlice(changed)}
 	p.update(now, head, tail)
-	return d, appendOnly
+	return d, appendOnly, stepPatchMsg
 }
 
 // update 只重算变更区间 [head : len(now)-tail] 的快照，复用途中已确认未变的前后缀区间。

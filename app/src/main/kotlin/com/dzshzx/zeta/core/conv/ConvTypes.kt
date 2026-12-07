@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.WorkStep
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,23 +40,56 @@ data class ConvView(
 /** 单条流式文本/思考的追加增量（`conv.items` 的 `append`）：[stepId] 为空时追加到条目正文，否则追加到工作组对应思考步骤。 */
 internal data class ItemAppend(val id: String, val stepId: String = "", val text: String)
 
-/** 条目的一次变化：[full] 时 [items] 是整份，[append] 非空时为单条文本追加，否则从 [at] 起去掉 [remove] 项、换成 [items]。 */
+/** 工作组单步更新：用 [index] 定位已有步骤并替换为 [step]。 */
+internal data class StepPatchUpdate(val index: Int, val step: WorkStep)
+
+/** 单个工作组条目的增量变更（`conv.items` 的 `step_patch`）：先替换已有步骤再尾部追加新步骤。 */
+internal data class StepPatch(
+    val id: String,
+    val updates: List<StepPatchUpdate> = emptyList(),
+    val append: List<WorkStep> = emptyList(),
+)
+
+/**
+ * 条目的一次变化：[full] 时 [items] 是整份，[stepPatch] 非空时为工作组单步变更，[append] 非空时为单条文本追加，否则从 [at] 起去掉 [remove]
+ * 项、换成 [items]。
+ */
 internal class ItemsChange(
     val full: Boolean,
     val at: Int,
     val remove: Int,
     val items: List<ChatItem>,
     val append: ItemAppend? = null,
+    val stepPatch: StepPatch? = null,
 ) {
     /** 套到 [list] 上；不是整份又越界或不匹配时是 null。 */
     fun applyTo(list: List<ChatItem>): List<ChatItem>? {
         if (full) return items
+        if (stepPatch != null) return applyStepPatchTo(list, stepPatch)
         if (append != null) return applyAppendTo(list, append)
         if (at < 0 || remove < 0 || at + remove > list.size) return null
         return buildList(list.size - remove + items.size) {
             addAll(list.subList(0, at))
             addAll(items)
             addAll(list.subList(at + remove, list.size))
+        }
+    }
+
+    private fun applyStepPatchTo(list: List<ChatItem>, sp: StepPatch): List<ChatItem>? {
+        if (at !in list.indices) return null
+        val work = list[at] as? WorkItem ?: return null
+        if (work.id != sp.id) return null
+        if (sp.updates.any { it.index !in work.steps.indices }) return null
+        val updatedSteps = ArrayList<WorkStep>(work.steps.size + sp.append.size)
+        updatedSteps.addAll(work.steps)
+        for (u in sp.updates) {
+            updatedSteps[u.index] = u.step
+        }
+        updatedSteps.addAll(sp.append)
+        return buildList(list.size) {
+            addAll(list.subList(0, at))
+            add(work.copy(steps = updatedSteps))
+            addAll(list.subList(at + 1, list.size))
         }
     }
 
