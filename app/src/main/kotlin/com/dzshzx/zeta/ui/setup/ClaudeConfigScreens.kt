@@ -70,6 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -810,19 +811,21 @@ private fun SaveBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UnsavedHint(overLimit, Modifier.weight(1f))
-            ActionPill(
-                text = Strings.setupClaudeDiscard(),
-                enabled = !saving,
-                onClick = onDiscard,
-            )
-            ActionPill(
-                text = if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
-                enabled = !overLimit,
-                loading = saving,
-                primary = true,
-                onClick = onSave,
-            )
+            OnGlassPanel {
+                UnsavedHint(overLimit, Modifier.weight(1f))
+                ActionPill(
+                    text = Strings.setupClaudeDiscard(),
+                    enabled = !saving,
+                    onClick = onDiscard,
+                )
+                ActionPill(
+                    text = if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
+                    enabled = !overLimit,
+                    loading = saving,
+                    primary = true,
+                    onClick = onSave,
+                )
+            }
         }
     }
 }

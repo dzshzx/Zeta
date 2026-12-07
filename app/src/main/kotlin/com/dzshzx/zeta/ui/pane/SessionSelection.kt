@@ -31,6 +31,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -270,15 +271,17 @@ fun SelectionActions(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items.forEachIndexed { index, item ->
-            if (index > 0) {
-                Box(
-                    Modifier.width(0.5.dp)
-                        .height(18.dp)
-                        .background(colors.dividerLine.copy(alpha = 0.6f)),
-                )
+        OnGlassPanel {
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    Box(
+                        Modifier.width(0.5.dp)
+                            .height(18.dp)
+                            .background(colors.dividerLine.copy(alpha = 0.6f)),
+                    )
+                }
+                SelectionActionItem(item, Modifier.weight(1f))
             }
-            SelectionActionItem(item, Modifier.weight(1f))
         }
     }
 }

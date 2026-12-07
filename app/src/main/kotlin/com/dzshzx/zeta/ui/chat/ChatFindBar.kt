@@ -30,6 +30,7 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -211,61 +212,66 @@ fun ChatFindBar(
         modifier =
             modifier.fillMaxWidth().chatPanelSurface().padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
-            InputField(
-                query = find.input,
-                onQueryChange = { find.input = it },
-                onSearch = { find.next() },
-                expanded = true,
-                onExpandedChange = {},
-                modifier = Modifier.weight(1f),
-                label = Strings.chatFindInChat(),
-                color = colors.tonalFill,
-            )
-            if (find.query.isNotEmpty()) {
-                Text(
-                    text = matchCountText(find.index, count, earlierLeft, earlierProblem),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color =
-                        if (count == 0) colors.onSurfaceVariantActions
-                        else colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 96.dp).padding(start = 8.dp, end = 2.dp),
+        OnGlassPanel {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
+                InputField(
+                    query = find.input,
+                    onQueryChange = { find.input = it },
+                    onSearch = { find.next() },
+                    expanded = true,
+                    onExpandedChange = {},
+                    modifier = Modifier.weight(1f),
+                    label = Strings.chatFindInChat(),
+                    color = colors.tonalFill,
+                )
+                if (find.query.isNotEmpty()) {
+                    Text(
+                        text = matchCountText(find.index, count, earlierLeft, earlierProblem),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color =
+                            if (count == 0) colors.onSurfaceVariantActions
+                            else colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 96.dp).padding(start = 8.dp, end = 2.dp),
+                    )
+                }
+                BarButton(
+                    ZetaIcons.ChevronUp,
+                    Strings.chatPrevious(),
+                    enabled = count > 0,
+                    onClick = find::previous,
+                )
+                BarButton(
+                    ZetaIcons.ChevronDown,
+                    Strings.chatNext(),
+                    enabled = count > 0,
+                    onClick = find::next,
+                )
+                BarButton(
+                    MiuixSymbolIcons.Close1,
+                    Strings.chatCloseFind(),
+                    enabled = true,
+                    onClick = find::close,
                 )
             }
-            BarButton(
-                ZetaIcons.ChevronUp,
-                Strings.chatPrevious(),
-                enabled = count > 0,
-                onClick = find::previous,
-            )
-            BarButton(
-                ZetaIcons.ChevronDown,
-                Strings.chatNext(),
-                enabled = count > 0,
-                onClick = find::next,
-            )
-            BarButton(
-                MiuixSymbolIcons.Close1,
-                Strings.chatCloseFind(),
-                enabled = true,
-                onClick = find::close,
+            Text(
+                text =
+                    // 载入更早记录的进度不写在这里：列表顶上的胶囊和命中计数（「正在查找」）已经说了；这行平时只有一行，
+                    // 不因为载入中变成两行把搜索框顶上去
+                    if (earlierProblem != null)
+                        Strings.chatFindHintEarlierFailed(earlierProblem, earlierLeft)
+                    else Strings.chatFindHint(),
+                style = MiuixTheme.textStyles.footnote2,
+                color = colors.onSurfaceVariantSummary,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
             )
         }
-        Text(
-            text =
-                // 载入更早记录的进度不写在这里：列表顶上的胶囊和命中计数（「正在查找」）已经说了；这行平时只有一行，
-                // 不因为载入中变成两行把搜索框顶上去
-                if (earlierProblem != null)
-                    Strings.chatFindHintEarlierFailed(earlierProblem, earlierLeft)
-                else Strings.chatFindHint(),
-            style = MiuixTheme.textStyles.footnote2,
-            color = colors.onSurfaceVariantSummary,
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
-        )
     }
 }
 

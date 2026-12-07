@@ -85,6 +85,7 @@ import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
@@ -508,24 +509,26 @@ private fun StatusPill(modifier: Modifier = Modifier) {
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(if (controlling) StatusTone.UserControl else StatusTone.Running)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text =
-                if (controlling) Strings.browserUserControlling()
-                else Strings.browserClaudeActing(action.orEmpty()),
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
-        )
-        if (controlling) {
-            ActionPill(
-                text = Strings.browserHandBack(),
-                onClick = { AgentBrowser.handBackByUser() },
-                primary = true,
+        OnGlassPanel {
+            StatusDot(if (controlling) StatusTone.UserControl else StatusTone.Running)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text =
+                    if (controlling) Strings.browserUserControlling()
+                    else Strings.browserClaudeActing(action.orEmpty()),
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
             )
+            if (controlling) {
+                ActionPill(
+                    text = Strings.browserHandBack(),
+                    onClick = { AgentBrowser.handBackByUser() },
+                    primary = true,
+                )
+            }
         }
     }
 }

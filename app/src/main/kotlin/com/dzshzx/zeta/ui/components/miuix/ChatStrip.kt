@@ -68,21 +68,28 @@ fun ChatStrip(
                 .fillMaxWidth()
                 .chatPanelSurface(shape = ChatStripShape, glassShape = ChatStripShape),
     ) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .then(
-                        if (onClick != null)
-                            Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
-                        else Modifier,
-                    )
-                    .then(headerModifier)
-                    .heightIn(min = ChatStripLine + 6.dp)
-                    .padding(start = ChatStripStart, end = ChatStripEnd, top = 3.dp, bottom = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-        below?.invoke(this)
+        OnGlassPanel {
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .then(
+                            if (onClick != null)
+                                Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                            else Modifier,
+                        )
+                        .then(headerModifier)
+                        .heightIn(min = ChatStripLine + 6.dp)
+                        .padding(
+                            start = ChatStripStart,
+                            end = ChatStripEnd,
+                            top = 3.dp,
+                            bottom = 3.dp,
+                        ),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+            below?.invoke(this)
+        }
     }
 }
 
