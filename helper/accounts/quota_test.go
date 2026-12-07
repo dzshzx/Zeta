@@ -274,3 +274,139 @@ func TestExtraUsageExtendedFields(t *testing.T) {
 		t.Fatalf("extra 扩展字段 round-trip 变了：\n%s\n%s", data, again)
 	}
 }
+
+func TestParseUsagePrefersPreciseReadings(t *testing.T) {
+	t.Run("limits 优先取 percent_precise 且保留完整精度", func(t *testing.T) {
+		raw := `{
+			"subscription_type": "max",
+			"rate_limits_available": true,
+			"rate_limits": {
+				"limits": [
+					{"kind": "session", "group": "session", "percent": 12, "percent_precise": 12.345679, "severity": "normal", "resets_at": "2026-11-21T17:00:00Z"},
+					{"kind": "weekly_all", "group": "weekly", "percent": 86, "percent_precise": 86.4, "severity": "warning", "resets_at": "2026-11-21T17:00:00Z", "is_active": true}
+				]
+			}
+		}`
+		s, err := ParseUsage([]byte(raw), now)
+		if err != nil || len(s.Windows) != 2 {
+			t.Fatalf("ParseUsage = %+v (%v)", s, err)
+		}
+		if math.Abs(s.Windows[0].Used-0.12345679) > 1e-12 {
+			t.Fatalf("session Used = %.12f, want 0.12345679", s.Windows[0].Used)
+		}
+		if math.Abs(s.Windows[1].Used-0.864) > 1e-12 {
+			t.Fatalf("weekly_all Used = %.12f, want 0.864", s.Windows[1].Used)
+		}
+	})
+
+	t.Run("固定窗口优先取 utilization_precise", func(t *testing.T) {
+		raw := `{
+			"subscription_type": "max",
+			"rate_limits_available": true,
+			"rate_limits": {
+				"five_hour": {"utilization": 25, "utilization_precise": 25.3, "resets_at": "2026-11-19T03:05:10Z"},
+				"seven_day": {"utilization": 40, "utilization_precise": 40.75, "resets_at": "2026-11-22T02:05:10Z"},
+				"model_scoped": [{"display_name": "Fable", "utilization": 10, "utilization_precise": 10.125, "resets_at": "2026-11-22T02:05:10Z"}]
+			}
+		}`
+		s, err := ParseUsage([]byte(raw), now)
+		if err != nil || len(s.Windows) != 3 {
+			t.Fatalf("ParseUsage = %+v (%v)", s, err)
+		}
+		if math.Abs(s.Windows[0].Used-0.253) > 1e-12 ||
+			math.Abs(s.Windows[1].Used-0.4075) > 1e-12 ||
+			math.Abs(s.Windows[2].Used-0.10125) > 1e-12 {
+			t.Fatalf("fixed windows Used 不符：%+v", s.Windows)
+		}
+	})
+
+	t.Run("共用 UsageRow 构造与序列化保留原始浮点精度", func(t *testing.T) {
+		rows := []UsageRow{
+			NewUsageRow("session_scoped", "session", "Gemini", 18000, 0.00456789, "2026-11-21T17:00:00Z"),
+			NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 120.5, "2026-11-28T17:00:00Z"),
+			NewUsageRow("session", "session", "", 18000, math.NaN(), ""),
+		}
+		raw, err := MarshalUsagePayload("antigravity", "", rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ParseUsage(raw, now)
+		if err != nil || len(s.Windows) != 3 {
+			t.Fatalf("ParseUsage = %+v (%v)", s, err)
+		}
+		if math.Abs(s.Windows[0].Used-0.0000456789) > 1e-12 {
+			t.Fatalf("高精度读数被截断：%.12f", s.Windows[0].Used)
+		}
+		if s.Windows[1].Used != 1.0 || s.Windows[2].Used != 0 {
+			t.Fatalf("钳位结果不对：%+v", s.Windows)
+		}
+	})
+}
+
+func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
+	initialRaw, err := MarshalUsagePayload("codex", "ChatGPT Pro", []UsageRow{
+		NewUsageRow("session", "session", "", 18000, 20, "2026-11-21T17:00:00Z"),
+		{Kind: "weekly_all", Group: "weekly", WindowSeconds: 604800, Percent: 35, ResetsAt: "2026-11-28T17:00:00Z", Active: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := ParseUsage(initialRaw, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 空外层 status 携带独立模型桶 limits：应新增桶窗口且不覆盖默认桶、不抢占 Active
+	sparkEvent := []byte(`{"limits":[
+		{"kind":"session_scoped","group":"session","percent":15.25,"resets_at":"2026-11-21T18:00:00Z","scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}},
+		{"kind":"weekly_scoped","group":"weekly","percent":90.5,"resets_at":"2026-11-28T18:00:00Z","is_active":true,"scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}}
+	]}`)
+	afterSpark, changed, err := ApplyEvent(&base, sparkEvent, now.Add(time.Second))
+	if err != nil || !changed || len(afterSpark.Windows) != 4 {
+		t.Fatalf("并入独立桶：changed=%v err=%v wins=%+v", changed, err, afterSpark.Windows)
+	}
+	if afterSpark.Windows[0].Kind != "session" || afterSpark.Windows[0].Used != 0.2 ||
+		afterSpark.Windows[1].Kind != "weekly_all" || afterSpark.Windows[1].Used != 0.35 || !afterSpark.Windows[1].Active {
+		t.Fatalf("默认桶被意外改动：%+v", afterSpark.Windows[:2])
+	}
+	if afterSpark.Windows[2].Scope != "GPT-5.3-Codex-Spark" || afterSpark.Windows[2].Label != "5 小时 · GPT-5.3-Codex-Spark" ||
+		afterSpark.Windows[3].Scope != "GPT-5.3-Codex-Spark" || afterSpark.Windows[3].Active || afterSpark.Windows[3].Label != "每周 · GPT-5.3-Codex-Spark" {
+		t.Fatalf("独立桶字段或 Active 不符：%+v", afterSpark.Windows[2:])
+	}
+
+	// 同值重复事件：空外层 status 且窗口未变时 changed 应为 false
+	if _, changed, err := ApplyEvent(&afterSpark, sparkEvent, now.Add(2*time.Second)); err != nil || changed {
+		t.Fatalf("同值多桶事件不应触发变更：changed=%v err=%v", changed, err)
+	}
+
+	// 再次更新独立桶：原地更新，不产生重复窗口，不改动默认桶
+	sparkUpdated := []byte(`{"limits":[
+		{"kind":"session_scoped","group":"session","percent":22.5,"resets_at":"2026-11-21T18:00:00Z","scope":{"model":{"display_name":"GPT-5.3-Codex-Spark"}}}
+	]}`)
+	afterSpark2, changed, err := ApplyEvent(&afterSpark, sparkUpdated, now.Add(3*time.Second))
+	if err != nil || !changed || len(afterSpark2.Windows) != 4 || afterSpark2.Windows[2].Used != 0.225 {
+		t.Fatalf("独立桶原地更新失败：changed=%v err=%v wins=%+v", changed, err, afterSpark2.Windows)
+	}
+
+	// 空外层 status 更新窗口时，不得误清已有的 Blocked 状态
+	blockedPrev := afterSpark2
+	blockedPrev.Blocked = true
+	blockedPrev.BlockedUntil = now.Add(time.Hour)
+	defaultUpdated := []byte(`{"limits":[
+		{"kind":"weekly_all","group":"weekly","percent":40,"resets_at":"2026-11-28T17:00:00Z"}
+	]}`)
+	afterDefault, changed, err := ApplyEvent(&blockedPrev, defaultUpdated, now.Add(4*time.Second))
+	if err != nil || !changed || !afterDefault.Blocked || !afterDefault.BlockedUntil.Equal(blockedPrev.BlockedUntil) {
+		t.Fatalf("空外层 status 不应清除既有 Blocked：changed=%v err=%v snap=%+v", changed, err, afterDefault)
+	}
+	if afterDefault.Windows[1].Used != 0.4 || !afterDefault.Windows[1].Active || afterDefault.Windows[2].Used != 0.225 {
+		t.Fatalf("更新默认桶后窗口状态不对：%+v", afterDefault.Windows)
+	}
+
+	// 收到有效 limits 窗口且外层 status 为空时，应清除旧的 Unavailable
+	unavail := Snapshot{Unavailable: true, UpdatedAt: now}
+	recovered, changed, err := ApplyEvent(&unavail, defaultUpdated, now.Add(5*time.Second))
+	if err != nil || !changed || recovered.Unavailable || len(recovered.Windows) != 1 {
+		t.Fatalf("空 status 有效 limits 应清除 Unavailable：changed=%v err=%v snap=%+v", changed, err, recovered)
+	}
+}

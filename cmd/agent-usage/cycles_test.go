@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -262,18 +263,18 @@ func TestListCyclesFromReadingsOrEventsAlone(t *testing.T) {
 }
 
 func TestQuotaReferenceUsesWellUsedCycles(t *testing.T) {
-	quota := func(used, estimate *float64) *cycleQuota {
+	quota := func(used, span, estimate *float64) *cycleQuota {
 		q := &cycleQuota{used: used}
 		if estimate != nil {
-			q.estimate = &QuotaEstimate{Estimate: *estimate}
+			q.estimate = &QuotaEstimate{Method: "ratio", Estimate: *estimate, observedSpan: *span}
 		}
 		return q
 	}
 	f := floatp
 	var picked []float64
-	// 用量不足 30% 的、没有读数的（推断周期）不进参考
-	for _, q := range []*cycleQuota{quota(f(16), f(1386)), quota(f(91), f(1169)), quota(f(91), f(1317)),
-		quota(f(41), f(1307)), quota(nil, nil), quota(f(5), f(100))} {
+	// 观测跨度不足 30% 的、没有读数的（推断周期）不进参考
+	for _, q := range []*cycleQuota{quota(f(16), f(16), f(1386)), quota(f(91), f(91), f(1169)), quota(f(91), f(91), f(1317)),
+		quota(f(41), f(41), f(1307)), quota(nil, nil, nil), quota(f(5), f(5), f(100))} {
 		if est, ok := q.reference(); ok {
 			picked = append(picked, est)
 		}
@@ -285,6 +286,155 @@ func TestQuotaReferenceUsesWellUsedCycles(t *testing.T) {
 	}
 	if got := quotaReference(nil); got != nil {
 		t.Fatalf("没有够格的周期时应为 nil: %+v", got)
+	}
+}
+
+func TestQuotaReferenceObservedSpan(t *testing.T) {
+	cases := []struct {
+		name     string
+		points   []readingPoint
+		wantOK   bool
+		wantEst  float64
+		wantMeth string
+	}{
+		{
+			name:     "高已用但首尾跨度仅5点不进参考",
+			points:   []readingPoint{{used: 75, cost: 10}, {used: 80, cost: 20}},
+			wantOK:   false,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "单条高已用读数不进参考",
+			points:   []readingPoint{{used: 80, cost: 100}},
+			wantOK:   false,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "delta上跳跨度不足30点不进参考",
+			points:   []readingPoint{{used: 50, cost: 100}, {used: 70, cost: 300}, {used: 80, cost: 400}},
+			wantOK:   false,
+			wantMeth: "delta",
+		},
+		{
+			name:     "从零开始但delta上跳跨度仅25点不进参考",
+			points:   []readingPoint{{used: 0, cost: 0}, {used: 10, cost: 100}, {used: 35, cost: 350}},
+			wantOK:   false,
+			wantMeth: "delta",
+		},
+		{
+			name:     "未达回落的小幅下跌使观测跨度为0不进参考",
+			points:   []readingPoint{{used: 40, cost: 100}, {used: 35, cost: 110}},
+			wantOK:   false,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "首段单条读数后回落且次段跨度不足不进参考",
+			points:   []readingPoint{{used: 40, cost: 100}, {used: 2, cost: 300, drop: true}, {used: 22, cost: 500}},
+			wantOK:   false,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "ratio首尾跨度恰好30点进入参考",
+			points:   []readingPoint{{used: 0, cost: 0}, {used: 30, cost: 300}},
+			wantOK:   true,
+			wantEst:  1000.0,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "ratio浮点读数跨度30点不受减法尾差误拒",
+			points:   []readingPoint{{used: 10.3, cost: 103}, {used: 40.3, cost: 403}},
+			wantOK:   true,
+			wantEst:  1000.0,
+			wantMeth: "ratio",
+		},
+		{
+			name:     "delta上跳跨度恰好30点进入参考",
+			points:   []readingPoint{{used: 10, cost: 0}, {used: 11, cost: 10}, {used: 41, cost: 310}},
+			wantOK:   true,
+			wantEst:  1000.0,
+			wantMeth: "delta",
+		},
+		{
+			name: "ratio跨回落多段累计跨度满30点进入参考",
+			points: []readingPoint{
+				{used: 10, cost: 0}, {used: 25, cost: 150},
+				{used: 2, cost: 300, drop: true}, {used: 17, cost: 450},
+			},
+			wantOK:   true,
+			wantEst:  750.0,
+			wantMeth: "ratio",
+		},
+		{
+			name: "delta跨回落多段上跳累计满30点进入参考",
+			points: []readingPoint{
+				{used: 10, cost: 0}, {used: 15, cost: 50}, {used: 30, cost: 200},
+				{used: 2, cost: 400, drop: true}, {used: 5, cost: 430}, {used: 20, cost: 580},
+			},
+			wantOK:   true,
+			wantEst:  1000.0,
+			wantMeth: "delta",
+		},
+		{
+			name:     "跨零重置后无新进展但首段跨度达标进入参考",
+			points:   []readingPoint{{used: 0, cost: 0}, {used: 50, cost: 500}, {used: 0, cost: 600, drop: true}},
+			wantOK:   true,
+			wantEst:  1000.0,
+			wantMeth: "ratio",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			est := estimateQuota(tc.points)
+			if est == nil {
+				t.Fatal("estimateQuota 返回 nil")
+			}
+			if est.Method != tc.wantMeth {
+				t.Fatalf("method = %q，期望 %q", est.Method, tc.wantMeth)
+			}
+			last := tc.points[len(tc.points)-1].used
+			q := &cycleQuota{used: &last, estimate: est}
+			got, ok := q.reference()
+			if ok != tc.wantOK {
+				t.Fatalf("reference() ok = %v，期望 %v（est=%+v）", ok, tc.wantOK, est)
+			}
+			if tc.wantOK && !approx(got, tc.wantEst) {
+				t.Fatalf("reference() = %v，期望 %v", got, tc.wantEst)
+			}
+		})
+	}
+}
+
+func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
+	ctx := newTestContext(t)
+	resets := int64(now()) + 3*86400
+	begin := resets - cycWeek
+	cycAddEvent(t, ctx, "claude", begin+3600)
+	cycAddEvent(t, ctx, "claude", begin+7200)
+	// 中途才开始记读数：75% -> 80%，末条读数高但观测跨度仅 5%
+	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+5000), 75, resets)
+	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+8000), 80, resets)
+
+	out := cliRun(t, ctx, "history", "--offline", "--source", "claude")
+	block := cliSources(t, out)["claude"].(map[string]any)
+	if block["quota_reference"] != nil {
+		t.Fatalf("小观测跨度周期不应进入 quota_reference: %v", block["quota_reference"])
+	}
+	cycles := block["cycles"].([]any)
+	if len(cycles) != 1 {
+		t.Fatalf("cycles 数量 = %d，期望 1", len(cycles))
+	}
+	estRaw, err := json.Marshal(cycles[0].(map[string]any)["quota_estimate"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var estKeys map[string]any
+	if err := json.Unmarshal(estRaw, &estKeys); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"observedSpan", "observed_span", "tickUsed", "tick_used"} {
+		if _, exists := estKeys[k]; exists {
+			t.Errorf("quota_estimate JSON 不应新增无关字段 %q: %s", k, estRaw)
+		}
 	}
 }
 

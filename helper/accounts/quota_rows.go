@@ -1,0 +1,82 @@
+package accounts
+
+import (
+	"encoding/json"
+	"math"
+)
+
+// UsageRow 是各工具构造 get_usage 兼容载荷与多桶 rate_limit_event 时共用的单条额度窗口行，
+// JSON 结构与 ParseUsage / ApplyEvent 读取的 rate_limits.limits 对齐。
+type UsageRow struct {
+	Kind          string         `json:"kind"`
+	Group         string         `json:"group"`
+	WindowSeconds int            `json:"window_seconds,omitempty"`
+	Percent       float64        `json:"percent"`
+	ResetsAt      string         `json:"resets_at"`
+	Active        bool           `json:"is_active,omitempty"`
+	Scope         *UsageRowScope `json:"scope,omitempty"`
+}
+
+// UsageRowScope 是额度行的模型范围。
+type UsageRowScope struct {
+	Model *UsageRowScopeName `json:"model,omitempty"`
+}
+
+// UsageRowScopeName 是额度行模型范围的展示名。
+type UsageRowScopeName struct {
+	DisplayName string `json:"display_name"`
+}
+
+// ClampPercent 将百分比钳位到 [0, 100]（NaN 归零），保留原始浮点精度不做小数位截断。
+func ClampPercent(p float64) float64 {
+	if math.IsNaN(p) || p <= 0 {
+		return 0
+	}
+	if p >= 100 {
+		return 100
+	}
+	return p
+}
+
+// NewUsageRow 构造一条兼容 ParseUsage 的额度行，将百分比钳位到 [0, 100] 并保留完整浮点精度。
+func NewUsageRow(kind, group, scope string, windowSeconds int, percent float64, resetsAt string) UsageRow {
+	row := UsageRow{
+		Kind:          kind,
+		Group:         group,
+		WindowSeconds: windowSeconds,
+		Percent:       ClampPercent(percent),
+		ResetsAt:      resetsAt,
+	}
+	if scope != "" {
+		row.Scope = &UsageRowScope{Model: &UsageRowScopeName{DisplayName: scope}}
+	}
+	return row
+}
+
+// ScopeName 返回额度行的模型范围名，未分范围时为空。
+func (r UsageRow) ScopeName() string {
+	if r.Scope == nil || r.Scope.Model == nil {
+		return ""
+	}
+	return r.Scope.Model.DisplayName
+}
+
+// MarshalUsagePayload 将额度行列表序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
+func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow) (json.RawMessage, error) {
+	if rows == nil {
+		rows = []UsageRow{}
+	}
+	payload := map[string]any{
+		"rate_limits_available": true,
+		"subscription_type":     subscriptionType,
+		"rate_limits":           map[string]any{"limits": rows},
+	}
+	if planName != "" {
+		payload["plan_name"] = planName
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}

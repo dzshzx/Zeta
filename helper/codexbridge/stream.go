@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
@@ -70,6 +71,8 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		b.onThreadNameUpdated(params)
 	case "thread/compacted":
 		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
+	case "account/rateLimits/updated":
+		b.onRateLimitsUpdated(params)
 	case "error":
 		b.onErrorNotification(params)
 	}
@@ -759,4 +762,19 @@ func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
 	}
 	b.title = title
 	b.Emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
+}
+
+func (b *bridge) onRateLimitsUpdated(raw json.RawMessage) {
+	info, err := codexacct.FormatRateLimitEventInfo(raw)
+	if err != nil || len(info) == 0 {
+		return
+	}
+	ev := map[string]any{
+		"type":            "rate_limit_event",
+		"rate_limit_info": info,
+	}
+	if sid := b.SessionID(); sid != "" {
+		ev["session_id"] = sid
+	}
+	b.Emit(ev)
 }

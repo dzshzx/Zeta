@@ -64,9 +64,34 @@ func TestParseReadingFromLimitsArray(t *testing.T) {
 			Reading{Used: 62, ResetsAt: usageReset.Unix()},
 		},
 		{
-			"仅含 limits 数组（优先 percent_precise）",
+			"仅含 limits 数组（优先 percent_precise 且不截断）",
 			`{"rate_limits_available":true,"rate_limits":{"seven_day":null,"limits":[{"kind":"weekly_all","percent":62,"percent_precise":62.456,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
-			Reading{Used: 62.46, ResetsAt: usageReset.Unix()},
+			Reading{Used: 62.456, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"limits 高精度连续浮点不截断",
+			`{"rate_limits_available":true,"rate_limits":{"seven_day":null,"limits":[{"kind":"weekly_all","percent":12.345679,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
+			Reading{Used: 12.345679, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"seven_day 优先取 utilization_precise",
+			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"utilization_precise":40.3,"resets_at":"2026-11-22T02:05:10.000Z"}}}`,
+			Reading{Used: 40.3, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"seven_day 仅有 utilization_precise",
+			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization_precise":40.75,"resets_at":"2026-11-22T02:05:10.000Z"}}}`,
+			Reading{Used: 40.75, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"seven_day 为整数时优先取 limits 的 percent_precise",
+			`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"resets_at":"2026-11-22T02:05:10.000Z"},"limits":[{"kind":"weekly_all","percent":40,"percent_precise":40.4,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
+			Reading{Used: 40.4, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"unifiedWindows 比例换算清理浮点尾差且不截断高精度小数",
+			`{"unifiedWindows":{"seven_day":{"utilization":0.62456,"resetsAt":1795313110}}}`,
+			Reading{Used: 62.456, ResetsAt: 1795313110},
 		},
 	} {
 		got, ok, err := Parse([]byte(c.in))

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -632,5 +633,69 @@ func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
 	}
 	if got, err := os.ReadFile(outsideScope); err != nil || string(got) != "xdg-scope-outside" {
 		t.Fatalf("HOME != home 时不得删改外部 %s: got=%q err=%v", outsideScope, got, err)
+	}
+}
+
+func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 提取顶层 id_token_email（忽略大小写），OAuth access_token 刷新后写回槽位且身份键、套餐与额度不漂移。
+	home1, h1 := setupAgyHost(t)
+	tok1 := `{"id_token_email":"User@Example.com","access_token":"agy-access-v1","refresh_token":"agy-rt"}`
+	tok2 := `{"id_token_email":"user@example.com","access_token":"agy-access-v2","refresh_token":"agy-rt"}`
+	writeFakeToken(t, home1, tok1)
+	name, err := h1.Save(ctx)
+	if err != nil || name != "agy" {
+		t.Fatalf("Save = (%q, %v)", name, err)
+	}
+	SaveCurrentPlan(home1, "Google AI Ultra")
+
+	wantID := slotstore.AccountKey("user@example.com", "")
+	if got := ActiveAccountID(home1); got != wantID {
+		t.Fatalf("ActiveAccountID = %q, want %q", got, wantID)
+	}
+	if got := SlotAccountID(home1, name); got != wantID {
+		t.Fatalf("SlotAccountID = %q, want %q", got, wantID)
+	}
+
+	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	qs1 := NewQuotaStore(home1)
+	if _, fresh, err := qs1.Usage(payload, time.Now()); err != nil || !fresh {
+		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
+	}
+
+	writeFakeToken(t, home1, tok2)
+	st, err := h1.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Name != name || st.Current.Plan != "Google AI Ultra" {
+		t.Fatalf("刷新后 List = %+v (%v)", st.Current, err)
+	}
+	if slotRaw, err := os.ReadFile(store.SlotPath(home1, name)); err != nil || string(slotRaw) != tok2 {
+		t.Fatalf("刷新后的 agy 令牌未写回槽位：%q (%v)", string(slotRaw), err)
+	}
+	if snap, err := qs1.Get(); err != nil || snap == nil || snap.Plan != "Google AI Ultra" || snap.Windows[0].Percent() != 20 {
+		t.Fatalf("刷新后额度缓存异常：%+v (%v)", snap, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(home1, ".cache/zeta-quota"))
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("刷新后不应产生孤立缓存文件：len=%d err=%v", len(entries), err)
+	}
+
+	// 跨机使用不同访问令牌与不同大小写邮箱，产出相同账号 ID。
+	home2, _ := setupAgyHost(t)
+	writeFakeToken(t, home2, `{"id_token_email":"  USER@example.com ","access_token":"agy-other-host"}`)
+	if got := ActiveAccountID(home2); got != wantID {
+		t.Fatalf("跨机 ActiveAccountID = %q, want %q", got, wantID)
+	}
+
+	// 2. 缺失 id_token_email 时回退完整文件指纹前 16 位。
+	homeFallback, _ := setupAgyHost(t)
+	writeFakeToken(t, homeFallback, `{"access_token":"opaque-without-email"}`)
+	fp, ok := store.FileFingerprint(oauthTokenPath(homeFallback))
+	if !ok {
+		t.Fatal("missing fallback fp")
+	}
+	if got, want := ActiveAccountID(homeFallback), slotstore.PlanKey(fp); got != want {
+		t.Fatalf("缺失 id_token_email 回退键 = %q, want %q", got, want)
 	}
 }

@@ -348,3 +348,63 @@ func TestScanCodexProcsBlocksAndWaits(t *testing.T) {
 		t.Fatalf("CurrentRelay = %q, want r1", CurrentRelay(home))
 	}
 }
+
+func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
+	ctx := context.Background()
+	const fakeKey = "sk-dummy-stable-key-123456"
+
+	// 1. ParseAuthStatus：OAuth 取 tokens.account_id；API Key 取哈希且不泄漏原文；缺少 account_id 时为空。
+	stOAuth := ParseAuthStatus([]byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-1"}}`))
+	if !stOAuth.LoggedIn || stOAuth.Mode != AuthChatGPT || stOAuth.AccountID != "acct-codex-01" {
+		t.Fatalf("OAuth ParseAuthStatus = %+v", stOAuth)
+	}
+	stKey := ParseAuthStatus([]byte(`{"auth_mode":"api_key","OPENAI_API_KEY":"` + fakeKey + `","tokens":null}`))
+	if !stKey.LoggedIn || stKey.Mode != AuthAPIKey || !strings.HasPrefix(stKey.AccountID, "apikey:") || strings.Contains(stKey.AccountID, fakeKey) {
+		t.Fatalf("APIKey ParseAuthStatus = %+v", stKey)
+	}
+	stLegacy := ParseAuthStatus([]byte(`{"auth_mode":"chatgpt","tokens":{"access_token":"tok-no-id"}}`))
+	if !stLegacy.LoggedIn || stLegacy.AccountID != "" {
+		t.Fatalf("legacy ParseAuthStatus = %+v", stLegacy)
+	}
+
+	// 2. OAuth access_token 刷新后写回槽位、保留套餐且跨机账号 ID 一致。
+	home1 := t.TempDir()
+	host1 := NewHost(home1, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	v1 := `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-v1"}}`
+	v2 := `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-v2-refreshed"}}`
+	writeAuthFile(t, home1, v1)
+	name1, err := host1.Save(ctx)
+	if err != nil || name1 != "codex" {
+		t.Fatalf("Save = (%q, %v)", name1, err)
+	}
+	SaveCurrentMeta(home1, "dev@example.com", "ChatGPT Pro")
+	idBefore := ActiveAccountID(home1)
+	wantID := slotstore.AccountKey("acct-codex-01", "")
+	if idBefore != wantID || NewQuotaStore(home1).LoginStamp() != wantID {
+		t.Fatalf("AccountID=%q stamp=%q, want %q", idBefore, NewQuotaStore(home1).LoginStamp(), wantID)
+	}
+
+	writeAuthFile(t, home1, v2)
+	listed, err := host1.List(ctx)
+	if err != nil || listed.Current == nil || listed.Current.Name != name1 || listed.Current.Plan != "ChatGPT Pro" {
+		t.Fatalf("刷新后 List = %+v (%v)", listed.Current, err)
+	}
+	if slotRaw, err := os.ReadFile(store.SlotPath(home1, name1)); err != nil || string(slotRaw) != v2 {
+		t.Fatalf("刷新后的 Codex 凭据未写回槽位：%q (%v)", string(slotRaw), err)
+	}
+
+	// 第二台主机以不同令牌、不同格式登录同一账号与同一 API Key，账号 ID 保持稳定。
+	home2 := t.TempDir()
+	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-other-host","refresh_token":"rt-2"}}`)
+	if got := ActiveAccountID(home2); got != wantID {
+		t.Fatalf("跨机 OAuth ActiveAccountID = %q, want %q", got, wantID)
+	}
+
+	homeKey1, homeKey2 := t.TempDir(), t.TempDir()
+	writeAuthFile(t, homeKey1, `{"auth_mode":"api_key","OPENAI_API_KEY":"`+fakeKey+`","last_refresh":"2026-12-01T00:00:00Z"}`)
+	writeAuthFile(t, homeKey2, `{"OPENAI_API_KEY":"`+fakeKey+`","auth_mode":"apikey"}`)
+	keyID1, keyID2 := ActiveAccountID(homeKey1), ActiveAccountID(homeKey2)
+	if keyID1 == "" || keyID1 != keyID2 || strings.Contains(keyID1, fakeKey) {
+		t.Fatalf("跨机 API Key AccountID 异常：%q vs %q", keyID1, keyID2)
+	}
+}

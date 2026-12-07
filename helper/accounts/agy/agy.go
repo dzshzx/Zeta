@@ -55,12 +55,30 @@ var store = slotstore.New(slotstore.Spec{
 	RelayBaseURLEnv:     "GOOGLE_GEMINI_BASE_URL",
 	FetchModels:         fetchGeminiModels,
 	ActiveCredPath:      oauthTokenPath,
+	ParseCred:           parseAgyCred,
 	CheckRelaySettings:  checkAgySettings,
 	EnableRelaySettings: enableRelaySettings,
 	ClearRelaySettings:  clearRelaySettings,
 	OnAuthChanged:       onAuthChanged,
 	ScanProcs:           scanAgyProcs,
 })
+
+func parseAgyCred(data []byte) slotstore.CredInfo {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return slotstore.CredInfo{}
+	}
+	var raw struct {
+		IDTokenEmail string `json:"id_token_email"`
+	}
+	_ = json.Unmarshal(data, &raw)
+	return slotstore.CredInfo{
+		Valid:         true,
+		QuotaEligible: true,
+		AccountID:     strings.ToLower(strings.TrimSpace(raw.IDTokenEmail)),
+		DisplayName:   "Google OAuth",
+		DefaultPlan:   "Antigravity",
+	}
+}
 
 // AgyDir 返回家目录 home 下的 Antigravity CLI 数据目录。
 func AgyDir(home string) string { return agystore.Dir(home) }
@@ -187,8 +205,14 @@ func ReadModelCatalog(ctx context.Context, home string) (accounts.ModelCatalog, 
 	return store.ReadModelCatalog(ctx, home)
 }
 
-// SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按令牌指纹持久化到 state.json。
+// SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按稳定账号键持久化到 state.json。
 func SaveCurrentPlan(home, plan string) { store.SaveCurrentMeta(home, "", plan) }
+
+// ActiveAccountID 返回当前活跃非中转 Antigravity 登录的稳定账号身份键；处于中转或未登录时返回空串。
+func ActiveAccountID(home string) string { return store.ActiveAccountID(home) }
+
+// SlotAccountID 返回归档槽位 name 的稳定账号身份键；槽位不存在或无效时返回空串。
+func SlotAccountID(home, name string) string { return store.SlotAccountID(home, name) }
 
 // ---------- Gemini 模型拉取 ----------
 

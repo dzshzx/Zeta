@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -31,7 +30,7 @@ var accountNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9]
 // ValidAccountName 校验账号或中转名称格式（小写字母、数字与连字符，首尾为字母或数字，最长 32 字符）。
 func ValidAccountName(name string) bool { return accountNamePattern.MatchString(name) }
 
-// PlanKey 取指纹前 16 位十六进制字符作为套餐与额度槽位键。
+// PlanKey 取指纹前 16 位十六进制字符作为历史套餐与额度槽位键（也是缺少稳定账号标识时的回退键）。
 func PlanKey(fp string) string {
 	if len(fp) > 16 {
 		return fp[:16]
@@ -39,10 +38,21 @@ func PlanKey(fp string) string {
 	return fp
 }
 
-// CredInfo 描述活跃凭据文件的安全摘要（不含任何令牌或密钥原文）。
+// AccountKey 对稳定账号标识做 16 位十六进制 SHA-256 短哈希，作为槽位匹配键、套餐键、额度缓存键与跨机账号 ID。
+// 凭据未提供稳定账号标识时回退到完整文件指纹的前 16 位。
+func AccountKey(accountID, fileFP string) string {
+	if id := strings.TrimSpace(accountID); id != "" {
+		sum := sha256.Sum256([]byte(id))
+		return hex.EncodeToString(sum[:8])
+	}
+	return PlanKey(fileFP)
+}
+
+// CredInfo 描述凭据文件的安全摘要（不含任何令牌或密钥原文）。
 type CredInfo struct {
 	Valid         bool
 	QuotaEligible bool
+	AccountID     string
 	AuthMode      string
 	DisplayName   string
 	DefaultPlan   string
@@ -73,6 +83,7 @@ type Spec struct {
 	FetchModels         func(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error)
 
 	ActiveCredPath func(home string) string
+	ParseCred      func(data []byte) CredInfo
 	InspectCred    func(home string) CredInfo
 	MetaDefaults   func(authMode string) (displayName, planLabel string)
 
@@ -165,33 +176,51 @@ func (s *Store) SlotPath(home, name string) string {
 
 // FileFingerprint 计算文件内容的 SHA-256 十六进制指纹，绝不返回原文。
 func (s *Store) FileFingerprint(path string) (string, bool) {
-	if s.spec.TrimFingerprint {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", false
-		}
-		trimmed := bytes.TrimSpace(data)
-		if len(trimmed) == 0 {
-			return "", false
-		}
-		sum := sha256.Sum256(trimmed)
-		return hex.EncodeToString(sum[:]), true
-	}
 	fi, err := os.Stat(path)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
 		return "", false
 	}
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", false
 	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil || n == 0 {
+	return s.fingerprintBytes(data)
+}
+
+func (s *Store) fingerprintBytes(data []byte) (string, bool) {
+	if s.spec.TrimFingerprint {
+		data = bytes.TrimSpace(data)
+	}
+	if len(data) == 0 {
 		return "", false
 	}
-	return hex.EncodeToString(h.Sum(nil)), true
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), true
+}
+
+// ActiveAccountID 返回当前活跃非中转登录的稳定账号身份键；处于中转或未登录时返回空串。
+func (s *Store) ActiveAccountID(home string) string {
+	ds := s.LoadDiskState(home)
+	if s.activeRelayFromState(home, ds) != "" {
+		return ""
+	}
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid {
+		return ""
+	}
+	return ref.key
+}
+
+// SlotAccountID 返回归档槽位 name 的稳定账号身份键；槽位不存在或无效时返回空串。
+func (s *Store) SlotAccountID(home, name string) string {
+	if !ValidAccountName(name) {
+		return ""
+	}
+	ref, info := s.inspectCredFile(s.SlotPath(home, name))
+	if !info.Valid {
+		return ""
+	}
+	return ref.key
 }
 
 // LoadDiskState 读取 state.json；不存在或损坏时返回初始化好的空状态。
@@ -261,33 +290,71 @@ func (h *Host) begin(ctx context.Context) (context.Context, func(), error) {
 	}, nil
 }
 
-func (s *Store) inspectActiveCred(home string) (fp string, info CredInfo) {
-	path := s.spec.ActiveCredPath(home)
-	if s.spec.InspectCred != nil {
-		info = s.spec.InspectCred(home)
+type slotRef struct {
+	key          string // 稳定身份键（AccountKey）
+	fileFP       string // 完整凭据文件 SHA-256（用于检测令牌刷新等文件内容变更）
+	hasAccountID bool   // 身份键是否源自稳定的 CredInfo.AccountID（而非文件指纹回退）
+}
+
+func (s *Store) inspectCredFile(path string) (slotRef, CredInfo) {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return slotRef{}, CredInfo{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return slotRef{}, CredInfo{}
+	}
+	fileFP, ok := s.fingerprintBytes(data)
+	if !ok {
+		return slotRef{}, CredInfo{}
+	}
+	var info CredInfo
+	if s.spec.ParseCred != nil {
+		info = s.spec.ParseCred(data)
 		if !info.Valid {
-			return "", info
+			return slotRef{}, info
 		}
-		var ok bool
-		fp, ok = s.FileFingerprint(path)
+	} else {
+		info = CredInfo{
+			Valid:         true,
+			QuotaEligible: true,
+			DisplayName:   s.spec.DefaultDisplay,
+			DefaultPlan:   s.spec.DefaultPlan,
+		}
+	}
+	id := strings.TrimSpace(info.AccountID)
+	return slotRef{
+		key:          AccountKey(id, fileFP),
+		fileFP:       fileFP,
+		hasAccountID: id != "",
+	}, info
+}
+
+func (s *Store) inspectActiveCred(home string) (slotRef, CredInfo) {
+	path := s.spec.ActiveCredPath(home)
+	if s.spec.ParseCred != nil {
+		return s.inspectCredFile(path)
+	}
+	if s.spec.InspectCred != nil {
+		info := s.spec.InspectCred(home)
+		if !info.Valid {
+			return slotRef{}, info
+		}
+		fileFP, ok := s.FileFingerprint(path)
 		if !ok {
 			info.Valid = false
 			info.QuotaEligible = false
-			return "", info
+			return slotRef{}, info
 		}
-		return fp, info
+		id := strings.TrimSpace(info.AccountID)
+		return slotRef{
+			key:          AccountKey(id, fileFP),
+			fileFP:       fileFP,
+			hasAccountID: id != "",
+		}, info
 	}
-	var ok bool
-	fp, ok = s.FileFingerprint(path)
-	if !ok {
-		return "", CredInfo{}
-	}
-	return fp, CredInfo{
-		Valid:         true,
-		QuotaEligible: true,
-		DisplayName:   s.spec.DefaultDisplay,
-		DefaultPlan:   s.spec.DefaultPlan,
-	}
+	return s.inspectCredFile(path)
 }
 
 func (s *Store) metaDefaults(authMode string) (display, plan string) {
@@ -315,15 +382,15 @@ type stateSnapshot struct {
 	accounts.State
 	ds    DiskState
 	taken map[string]bool
-	slots map[string]string // name -> sha256 hex
+	slots map[string]slotRef // name -> 稳定身份键与完整文件指纹
 }
 
-func (s *Store) readSlots(home string) map[string]string {
+func (s *Store) readSlots(home string) (map[string]slotRef, bool) {
 	entries, err := os.ReadDir(s.SlotsDirPath(home))
 	if err != nil {
-		return map[string]string{}
+		return map[string]slotRef{}, errors.Is(err, fs.ErrNotExist)
 	}
-	slots := make(map[string]string, len(entries))
+	slots := make(map[string]slotRef, len(entries))
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -332,20 +399,23 @@ func (s *Store) readSlots(home string) map[string]string {
 		if !ok || !ValidAccountName(name) {
 			continue
 		}
-		if fp, ok := s.FileFingerprint(filepath.Join(s.SlotsDirPath(home), e.Name())); ok {
-			slots[name] = fp
+		if ref, info := s.inspectCredFile(filepath.Join(s.SlotsDirPath(home), e.Name())); info.Valid && ref.key != "" {
+			slots[name] = ref
 		}
 	}
-	return slots
+	return slots, true
 }
 
-func matchSlot(fp, preferred string, slots map[string]string) string {
-	if preferred != "" && slots[preferred] == fp {
+func matchSlot(key, preferred string, slots map[string]slotRef) string {
+	if key == "" {
+		return ""
+	}
+	if preferred != "" && slots[preferred].key == key {
 		return preferred
 	}
 	var names []string
-	for name, sfp := range slots {
-		if sfp == fp {
+	for name, ref := range slots {
+		if ref.key == key {
 			names = append(names, name)
 		}
 	}
@@ -356,9 +426,22 @@ func matchSlot(fp, preferred string, slots map[string]string) string {
 	return ""
 }
 
+func collectValidKeys(slots map[string]slotRef, activeRef slotRef, activeValid bool) map[string]bool {
+	keys := make(map[string]bool, len(slots)+1)
+	for _, ref := range slots {
+		if ref.key != "" {
+			keys[ref.key] = true
+		}
+	}
+	if activeValid && activeRef.key != "" {
+		keys[activeRef.key] = true
+	}
+	return keys
+}
+
 func (s *Store) readStateLocked(home string) stateSnapshot {
 	ds := s.LoadDiskState(home)
-	slots := s.readSlots(home)
+	slots, slotsOK := s.readSlots(home)
 	relayNames := s.listRelayNames(home)
 	taken := make(map[string]bool, len(slots)+len(relayNames))
 	for name := range slots {
@@ -371,11 +454,20 @@ func (s *Store) readStateLocked(home string) stateSnapshot {
 	if slices.Contains(relayNames, ds.CurrentRelay) {
 		activeRelay = ds.CurrentRelay
 	}
+	var activeRef slotRef
+	var activeInfo CredInfo
 	if activeRelay == "" {
-		s.syncRefreshedCredLocked(home, &ds, slots)
+		activeRef, activeInfo = s.inspectActiveCred(home)
+	}
+	s.migrateLegacyIdentityLocked(home, &ds, slots, activeRef, activeInfo.Valid)
+	if activeRelay == "" {
+		s.syncRefreshedCredLocked(home, &ds, slots, activeRef, activeInfo)
+	}
+	if slotsOK {
+		s.cleanOrphanQuotaCache(home, collectValidKeys(slots, activeRef, activeInfo.Valid))
 	}
 	relays := s.loadRelays(home, relayNames, activeRelay)
-	cur, list := s.buildAccountList(home, ds, slots, activeRelay != "")
+	cur, list := s.buildAccountList(ds, slots, activeRelay != "", activeRef, activeInfo)
 	return stateSnapshot{
 		State: accounts.State{
 			Current:  cur,
@@ -389,37 +481,35 @@ func (s *Store) readStateLocked(home string) stateSnapshot {
 	}
 }
 
-func (s *Store) buildAccountList(home string, ds DiskState, slots map[string]string, onRelay bool) (*accounts.Account, []accounts.Account) {
+func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay bool, activeRef slotRef, activeInfo CredInfo) (*accounts.Account, []accounts.Account) {
 	var cur *accounts.Account
-	if !onRelay {
-		if fp, info := s.inspectActiveCred(home); info.Valid {
-			plan := ds.Plans[PlanKey(fp)]
-			if matched := matchSlot(fp, ds.Current, slots); matched != "" {
-				meta := ds.Accounts[matched]
-				if meta.AuthMode == "" {
-					meta.AuthMode = info.AuthMode
-				}
-				live := s.makeAccount(matched, meta, plan, true, true)
-				cur = &live
-			} else {
-				defDisplay, defPlan := s.metaDefaults(info.AuthMode)
-				live := accounts.Account{
-					Name:         "",
-					DisplayName:  cmp.Or(info.DisplayName, defDisplay),
-					Subscription: s.spec.Subscription,
-					Plan:         cmp.Or(plan, info.DefaultPlan, defPlan),
-					Current:      true,
-				}
-				cur = &live
+	if !onRelay && activeInfo.Valid {
+		plan := ds.Plans[activeRef.key]
+		if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
+			meta := ds.Accounts[matched]
+			if meta.AuthMode == "" {
+				meta.AuthMode = activeInfo.AuthMode
 			}
+			live := s.makeAccount(matched, meta, plan, true, true)
+			cur = &live
+		} else {
+			defDisplay, defPlan := s.metaDefaults(activeInfo.AuthMode)
+			live := accounts.Account{
+				Name:         "",
+				DisplayName:  cmp.Or(activeInfo.DisplayName, defDisplay),
+				Subscription: s.spec.Subscription,
+				Plan:         cmp.Or(plan, activeInfo.DefaultPlan, defPlan),
+				Current:      true,
+			}
+			cur = &live
 		}
 	}
 	var saved []accounts.Account
-	for name, sfp := range slots {
+	for name, ref := range slots {
 		if cur != nil && cur.Name == name {
 			continue
 		}
-		saved = append(saved, s.makeAccount(name, ds.Accounts[name], ds.Plans[PlanKey(sfp)], false, true))
+		saved = append(saved, s.makeAccount(name, ds.Accounts[name], ds.Plans[ref.key], false, true))
 	}
 	slices.SortStableFunc(saved, func(a, b accounts.Account) int {
 		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
@@ -432,56 +522,186 @@ func (s *Store) buildAccountList(home string, ds DiskState, slots map[string]str
 	return cur, out
 }
 
-// syncRefreshedCredLocked 在活跃凭据被引擎自动刷新后保留原账号身份：覆盖原槽位并迁移套餐键与额度槽位。
-func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[string]string) {
-	if ds.Current == "" || ds.PendingLogin != "" {
+type legacyKeyPair struct {
+	oldKey string
+	newKey string
+}
+
+// migrateLegacyIdentityLocked 将旧文件指纹键下的套餐记录与额度缓存迁至稳定身份键。
+func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots map[string]slotRef, activeRef slotRef, activeValid bool) {
+	slotNames := make([]string, 0, len(slots))
+	for name := range slots {
+		slotNames = append(slotNames, name)
+	}
+	slices.Sort(slotNames)
+
+	var pairs []legacyKeyPair
+	seen := make(map[legacyKeyPair]bool, len(slots)+1)
+	addPair := func(ref slotRef) {
+		oldKey := PlanKey(ref.fileFP)
+		if oldKey == "" || ref.key == "" || oldKey == ref.key {
+			return
+		}
+		p := legacyKeyPair{oldKey: oldKey, newKey: ref.key}
+		if !seen[p] {
+			seen[p] = true
+			pairs = append(pairs, p)
+		}
+	}
+	for _, name := range slotNames {
+		addPair(slots[name])
+	}
+	if activeValid {
+		addPair(activeRef)
+	}
+	if len(pairs) == 0 {
 		return
 	}
-	oldFP, hasSlot := slots[ds.Current]
-	if !hasSlot {
-		return
-	}
-	fp, info := s.inspectActiveCred(home)
-	if !info.Valid || matchSlot(fp, ds.Current, slots) != "" {
-		return
-	}
-	data, err := os.ReadFile(s.spec.ActiveCredPath(home))
-	if err != nil || len(bytes.TrimSpace(data)) == 0 {
-		return
-	}
-	if err := atomicfile.Write(s.SlotPath(home, ds.Current), data, 0o600); err != nil {
-		return
-	}
-	slots[ds.Current] = fp
-	oldKey, newKey := PlanKey(oldFP), PlanKey(fp)
-	if plan := ds.Plans[oldKey]; plan != "" && oldKey != newKey {
+
+	validKeys := collectValidKeys(slots, activeRef, activeValid)
+	dsChanged := false
+	for _, p := range pairs {
+		plan := ds.Plans[p.oldKey]
+		if plan == "" {
+			continue
+		}
 		if ds.Plans == nil {
 			ds.Plans = map[string]string{}
 		}
-		ds.Plans[newKey] = plan
-		delete(ds.Plans, oldKey)
+		if ds.Plans[p.newKey] == "" {
+			ds.Plans[p.newKey] = plan
+		}
+		if !validKeys[p.oldKey] {
+			delete(ds.Plans, p.oldKey)
+		}
+		dsChanged = true
+	}
+	if dsChanged {
 		_ = s.saveDiskState(home, *ds)
 	}
-	s.migrateQuotaSlot(home, oldFP, fp)
-	s.syncQuotaCache(home)
+
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
+	q := QuotaStore{Store: s, Home: home}
+	for _, p := range pairs {
+		migrateQuotaKeyLocked(q, p.oldKey, p.newKey, !validKeys[p.oldKey])
+		if activeValid && p.newKey == activeRef.key {
+			migrateActiveQuotaMirrorLocked(q, p.oldKey, activeRef.key)
+		}
+	}
 }
 
-// SaveCurrentMeta 将上游报出的真实邮箱与套餐名按活跃凭据指纹持久化到 state.json。
-func (s *Store) SaveCurrentMeta(home, email, plan string) {
-	email = strings.TrimSpace(email)
-	plan = strings.TrimSpace(plan)
-	if home == "" || (email == "" && plan == "") {
+func (s *Store) ensureMigrated(home string) {
+	if home == "" {
 		return
 	}
 	ds := s.LoadDiskState(home)
 	if s.activeRelayFromState(home, ds) != "" {
 		return
 	}
-	fp, ok := s.FileFingerprint(s.spec.ActiveCredPath(home))
-	if !ok {
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid || ref.key == "" {
 		return
 	}
-	key := PlanKey(fp)
+	q := QuotaStore{Store: s, Home: home}
+	needsOldKey := func(oldKey string) bool {
+		if oldKey == "" || oldKey == ref.key {
+			return false
+		}
+		if ds.Plans[oldKey] != "" {
+			return true
+		}
+		if _, err := os.Stat(q.slotPathByKey(oldKey)); err == nil {
+			return true
+		}
+		return activeMirrorHasAccount(q.activePath(), oldKey)
+	}
+	need := needsOldKey(PlanKey(ref.fileFP))
+	if !need && ds.Current != "" {
+		if slotFP, ok := s.FileFingerprint(s.SlotPath(home, ds.Current)); ok {
+			need = needsOldKey(PlanKey(slotFP))
+		}
+	}
+	if !need {
+		return
+	}
+	_ = s.withStateLock(home, func() error {
+		_ = s.readStateLocked(home)
+		return nil
+	})
+}
+
+func (s *Store) writeActiveCredToSlot(home, name string) bool {
+	data, err := os.ReadFile(s.spec.ActiveCredPath(home))
+	if err != nil || len(bytes.TrimSpace(data)) == 0 {
+		return false
+	}
+	return atomicfile.Write(s.SlotPath(home, name), data, 0o600) == nil
+}
+
+// syncRefreshedCredLocked 在活跃凭据被引擎自动刷新后保留原账号身份：将刷新后的凭据写回对应槽位，
+// 并在文件指纹回退模式下同步迁移套餐键与额度槽位。
+func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[string]slotRef, activeRef slotRef, activeInfo CredInfo) {
+	if ds.PendingLogin != "" || !activeInfo.Valid {
+		return
+	}
+	// 身份键已命中归档槽位：仅当完整文件内容变化（如 OAuth access token 刷新）时写回新令牌。
+	if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
+		if slots[matched].fileFP == activeRef.fileFP {
+			return
+		}
+		if s.writeActiveCredToSlot(home, matched) {
+			slots[matched] = activeRef
+		}
+		return
+	}
+	if ds.Current == "" {
+		return
+	}
+	oldSlot, hasSlot := slots[ds.Current]
+	if !hasSlot {
+		return
+	}
+	// 双方均具备稳定的 AccountID 且身份键不同，属于另一账号而非令牌刷新，不覆盖原槽位。
+	if oldSlot.hasAccountID && activeRef.hasAccountID {
+		return
+	}
+	if !s.writeActiveCredToSlot(home, ds.Current) {
+		return
+	}
+	slots[ds.Current] = activeRef
+	oldKey, newKey := oldSlot.key, activeRef.key
+	if plan := ds.Plans[oldKey]; plan != "" && oldKey != newKey {
+		if ds.Plans == nil {
+			ds.Plans = map[string]string{}
+		}
+		if ds.Plans[newKey] == "" {
+			ds.Plans[newKey] = plan
+		}
+		delete(ds.Plans, oldKey)
+		_ = s.saveDiskState(home, *ds)
+	}
+	s.migrateQuotaSlot(home, oldKey, newKey)
+	s.syncQuotaCache(home)
+}
+
+// SaveCurrentMeta 将上游报出的真实邮箱与套餐名按活跃凭据的稳定身份键持久化到 state.json。
+func (s *Store) SaveCurrentMeta(home, email, plan string) {
+	email = strings.TrimSpace(email)
+	plan = strings.TrimSpace(plan)
+	if home == "" || (email == "" && plan == "") {
+		return
+	}
+	s.ensureMigrated(home)
+	ds := s.LoadDiskState(home)
+	if s.activeRelayFromState(home, ds) != "" {
+		return
+	}
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid || ref.key == "" {
+		return
+	}
+	key := ref.key
 	if (plan == "" || ds.Plans[key] == plan) && (email == "" || ds.Current == "" || ds.Accounts[ds.Current].Email == email) {
 		return
 	}
@@ -490,12 +710,20 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 		if s.activeRelayFromState(home, cur) != "" {
 			return nil
 		}
+		ref, info := s.inspectActiveCred(home)
+		if !info.Valid || ref.key == "" {
+			return nil
+		}
+		key := ref.key
 		changed := false
 		if plan != "" && cur.Plans[key] != plan {
 			if cur.Plans == nil {
 				cur.Plans = map[string]string{}
 			}
 			cur.Plans[key] = plan
+			if oldKey := PlanKey(ref.fileFP); oldKey != "" && oldKey != key {
+				delete(cur.Plans, oldKey)
+			}
 			changed = true
 		}
 		if email != "" && cur.Current != "" {
@@ -560,11 +788,22 @@ func (h *Host) Save(ctx context.Context) (string, error) {
 }
 
 func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, preferred string) (string, error) {
-	fp, info := s.inspectActiveCred(home)
+	ref, info := s.inspectActiveCred(home)
 	if !info.Valid {
 		return "", nil
 	}
-	if matched := matchSlot(fp, snap.ds.Current, snap.slots); matched != "" {
+	if matched := matchSlot(ref.key, snap.ds.Current, snap.slots); matched != "" {
+		// 身份键命中同一槽位但凭据文件内容已变化（令牌刷新或重新登录同一账号）时，仍须将新凭据写回槽位。
+		if snap.slots[matched].fileFP != ref.fileFP {
+			data, err := os.ReadFile(s.spec.ActiveCredPath(home))
+			if err != nil || len(bytes.TrimSpace(data)) == 0 {
+				return "", err
+			}
+			if err := atomicfile.Write(s.SlotPath(home, matched), data, 0o600); err != nil {
+				return "", err
+			}
+			snap.slots[matched] = ref
+		}
 		snap.ds.Current = matched
 		_ = s.saveDiskState(home, snap.ds)
 		return matched, nil
@@ -581,7 +820,7 @@ func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, prefer
 		return "", err
 	}
 	snap.taken[name] = true
-	snap.slots[name] = fp
+	snap.slots[name] = ref
 	if snap.ds.Accounts == nil {
 		snap.ds.Accounts = map[string]SavedMeta{}
 	}
@@ -895,11 +1134,27 @@ func (h *Host) Remove(ctx context.Context, name string) error {
 		if !accounts.Removed(slot) {
 			return locales.Err("errRelayWrite", "path", slot)
 		}
+		removed := snap.slots[name]
+		delete(snap.slots, name)
 		delete(snap.ds.Accounts, name)
 		if snap.ds.Current == name {
 			snap.ds.Current = ""
 		}
-		return h.Store.saveDiskState(h.Home, snap.ds)
+		if err := h.Store.saveDiskState(h.Home, snap.ds); err != nil {
+			return err
+		}
+		if removed.key != "" {
+			var activeRef slotRef
+			var activeInfo CredInfo
+			if h.Store.activeRelayFromState(h.Home, snap.ds) == "" {
+				activeRef, activeInfo = h.Store.inspectActiveCred(h.Home)
+			}
+			valid := collectValidKeys(snap.slots, activeRef, activeInfo.Valid)
+			if !valid[removed.key] {
+				h.Store.removeQuotaSlot(h.Home, removed.key)
+			}
+		}
+		return nil
 	})
 }
 

@@ -54,13 +54,13 @@ var store = slotstore.New(slotstore.Spec{
 	RelayBaseURLEnv:     "OPENAI_BASE_URL",
 	FetchModels:         fetchOpenAIModels,
 	ActiveCredPath:      authFilePath,
-	InspectCred:         inspectCodexCred,
+	ParseCred:           parseCodexCred,
 	MetaDefaults:        codexMetaDefaults,
 	ScanProcs:           scanCodexProcs,
 })
 
-func inspectCodexCred(home string) slotstore.CredInfo {
-	st := ReadAuthStatus(home)
+func parseCodexCred(data []byte) slotstore.CredInfo {
+	st := ParseAuthStatus(data)
 	if !st.LoggedIn {
 		return slotstore.CredInfo{}
 	}
@@ -68,6 +68,7 @@ func inspectCodexCred(home string) slotstore.CredInfo {
 	return slotstore.CredInfo{
 		Valid:         true,
 		QuotaEligible: st.Mode != AuthAPIKey && st.HasTokens,
+		AccountID:     st.AccountID,
 		AuthMode:      string(st.Mode),
 		DisplayName:   display,
 		DefaultPlan:   plan,
@@ -159,8 +160,14 @@ func ReadModelCatalog(ctx context.Context, home string) (accounts.ModelCatalog, 
 	return store.ReadModelCatalog(ctx, home)
 }
 
-// SaveCurrentMeta 将 account/read 报出的真实邮箱与套餐名按凭据指纹持久化到 state.json。
+// SaveCurrentMeta 将 account/read 报出的真实邮箱与套餐名按稳定账号键持久化到 state.json。
 func SaveCurrentMeta(home, email, plan string) { store.SaveCurrentMeta(home, email, plan) }
+
+// ActiveAccountID 返回当前活跃非中转 Codex 登录的稳定账号身份键；处于中转或未登录时返回空串。
+func ActiveAccountID(home string) string { return store.ActiveAccountID(home) }
+
+// SlotAccountID 返回归档槽位 name 的稳定账号身份键；槽位不存在或无效时返回空串。
+func SlotAccountID(home, name string) string { return store.SlotAccountID(home, name) }
 
 // ---------- OpenAI 模型拉取 ----------
 
