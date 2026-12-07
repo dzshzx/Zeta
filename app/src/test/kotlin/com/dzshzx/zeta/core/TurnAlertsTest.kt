@@ -338,19 +338,30 @@ class TurnAlertsTest {
      */
     @Test
     fun replyFromTheAlert() {
+        lateinit var conversation: Conversation
         val transport =
             InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") { params ->
+                val promptId = params.str("prompt_id")
                 val text =
-                    params
-                        .obj("input")
-                        ?.str("command")
-                        ?.takeIf { params.str("name") == "Bash" }
-                        .orEmpty()
+                    if (!params.str("conv_id").isNullOrEmpty() && !promptId.isNullOrEmpty()) {
+                        val req = conversation.pending as? PermissionRequest
+                        if (req?.requestId == promptId && params["input"] == null) {
+                            req.input.str("command").orEmpty()
+                        } else {
+                            ""
+                        }
+                    } else {
+                        params
+                            .obj("input")
+                            ?.str("command")
+                            ?.takeIf { params.str("name") == "Bash" }
+                            .orEmpty()
+                    }
                 buildJsonObject { put("text", text) }
             }
         val (rt, _) = newRuntime(transport)
         rt.conversations.foreground = false
-        val conversation = rt.conversations.current
+        conversation = rt.conversations.current
         conversation.ask(bash("r1"))
         rt.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()

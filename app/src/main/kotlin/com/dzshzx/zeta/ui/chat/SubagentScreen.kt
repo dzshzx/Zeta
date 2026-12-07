@@ -102,6 +102,8 @@ fun SubagentScreen(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
             remember(conversation, toolUseId) { ImageLoadContext(conversation, toolUseId) },
+        LocalToolDetailContext provides
+            remember(conversation, toolUseId) { ToolDetailContext(conversation, toolUseId) },
         LocalOpenConversationLink provides
             remember(conversation, conversations, context, onBack) {
                 { targetId ->

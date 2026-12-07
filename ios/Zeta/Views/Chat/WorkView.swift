@@ -66,12 +66,14 @@ private struct StepView: View {
             } label: {
                 Label(thinkingTitle, systemImage: "brain").font(.footnote)
             }
-        } else {
+        } else if step.hasExpandableContent {
             DisclosureGroup {
                 detail
             } label: {
                 stepLabel(showDiff: true).copyPathContextMenu(step.filePath)
             }
+        } else {
+            stepLabel(showDiff: true).copyPathContextMenu(step.filePath)
         }
     }
 
@@ -105,7 +107,14 @@ private struct StepView: View {
                 if let path = step.filePath {
                     FilePathBar(path: path)
                 }
-                ToolDetailBlock(name: step.name, input: step.input)
+                ToolDetailBlock(
+                    stepID: step.id,
+                    subagentID: subagentID ?? "",
+                    name: step.name,
+                    input: step.input,
+                    hasDetail: step.hasDetail == true || step.input != nil,
+                    running: step.isRunning
+                )
                 if step.clipped == true {
                     Text("参数过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
                 }

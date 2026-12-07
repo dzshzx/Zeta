@@ -72,6 +72,23 @@ struct Item: Decodable, Sendable, Identifiable {
         copy.text += append.text
         return copy
     }
+
+    /// 套上工作组单步增量（step_patch）；条目不是工作组、编号不匹配或更新下标越界时返回 nil。
+    func patchingSteps(_ patch: StepPatch) -> Item? {
+        guard kind == .work, id == patch.id else { return nil }
+        var list = steps ?? []
+        let updates = patch.updates ?? []
+        guard updates.allSatisfy({ list.indices.contains($0.index) }) else { return nil }
+        for update in updates {
+            list[update.index] = update.step
+        }
+        if let appended = patch.append, !appended.isEmpty {
+            list.append(contentsOf: appended)
+        }
+        var copy = self
+        copy.steps = list
+        return copy
+    }
 }
 
 struct Step: Decodable, Sendable, Identifiable {
@@ -99,17 +116,23 @@ struct Step: Decodable, Sendable, Identifiable {
     let title: String?
     /// 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。
     let path: String?
+    let hasDetail: Bool?
 
     enum CodingKeys: String, CodingKey {
         case kind, id, text, running, seconds, name, input, status, result, images, diff, clipped, subagent
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case icon, title, path
+        case hasDetail = "has_detail"
     }
 
     var isThinking: Bool { kind == "thinking" }
     var isRunning: Bool { isThinking ? running : status == "running" }
     var failed: Bool { status == "failed" }
+    var hasExpandableContent: Bool {
+        diff != nil || hasDetail == true || input != nil ||
+            !result.isEmpty || filePath != nil || !(images ?? []).isEmpty
+    }
 
     /// 工具调用的已执行或总耗时；还在跑时算到 now，已完成时算到 endedAt，缺少起止时刻时为 nil。
     func elapsed(now: Date) -> Duration? {
@@ -216,6 +239,7 @@ struct Prompt: Decodable, Sendable, Identifiable {
     let fields: [Field]?
     /// 要批准的这次工具调用的一行标题（同 Step.title，核心算、中枢按界面语言出字）。
     let title: String?
+    let hasDetail: Bool?
 
     var id: String { requestID }
     /// 工具确认里说的是哪个工具：核心给的标题，没有时是工具名。
@@ -232,6 +256,7 @@ struct Prompt: Decodable, Sendable, Identifiable {
         case agentLabel = "agent_label"
         case isPlan = "is_plan"
         case noClarify = "no_clarify"
+        case hasDetail = "has_detail"
     }
 }
 

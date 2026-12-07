@@ -485,7 +485,7 @@ func withoutCodes(t *testing.T, got []byte) []byte {
 	delete(m, "notice_code")
 	delete(m, "notice_args")
 	delete(m, "suggestion_msgs")
-	for _, k := range []string{"icon", "title", "title_code", "title_args", "phone_tool", "phone_args"} {
+	for _, k := range []string{"icon", "title", "title_code", "title_args", "phone_tool", "phone_args", "path", "has_detail"} {
 		delete(m, k)
 	}
 	return marshal(t, m)

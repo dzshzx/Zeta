@@ -424,6 +424,10 @@
   "@errNoImage": {
     "description": "出错应答：按 key 取图时找不到。"
   },
+  "errNoToolDetail": "该对话中没有这一步工具调用",
+  "@errNoToolDetail": {
+    "description": "出错应答：按 step_id 取工具详情时找不到。"
+  },
   "errResendImage": "无法获取原消息中的图片：{reason}",
   "@errResendImage": {
     "description": "出错应答：重新生成时取不回原消息里的图。"

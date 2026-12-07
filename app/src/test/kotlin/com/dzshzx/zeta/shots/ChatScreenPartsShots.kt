@@ -766,13 +766,21 @@ class ChatScreenPartsShots : ShotTest() {
 
     /** 接上内存传输，照核心的写法答 tool.detail：命令行的详情是命令，计划的是计划正文。 */
     private fun chatRuntimeWithToolDetail(): ZetaRuntime {
+        lateinit var runtime: ZetaRuntime
         val transport =
             InMemoryHubTransport().onCall("tool.detail") { params ->
-                val input = params["input"] as? JsonObject
+                val promptId = params.str("prompt_id")
+                val input =
+                    (params["input"] as? JsonObject)
+                        ?: (runtime.conversations.current.pending as? PermissionRequest)
+                            ?.takeIf { it.requestId == promptId }
+                            ?.input
                 val text = input?.str("command") ?: input?.str("plan")
                 buildJsonObject { if (text != null) put("text", text) }
             }
-        return Fixtures.readyRuntime(app, transport = transport).also { it.showChat(TITLE, chat) }
+        runtime =
+            Fixtures.readyRuntime(app, transport = transport).also { it.showChat(TITLE, chat) }
+        return runtime
     }
 
     /** 不经 root 的后台屏幕：只有画面接收端，没有真的虚拟屏，缩略图是黑的。 */

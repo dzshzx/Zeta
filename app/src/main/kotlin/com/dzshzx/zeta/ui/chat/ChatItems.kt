@@ -619,7 +619,7 @@ private fun rememberWorkStepDetail(step: WorkStep, expanded: Boolean): String =
         is ThinkingStep -> step.text
         // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
         is ToolStep -> {
-            val presented = rememberToolDetail(step.name, step.input, load = expanded)
+            val presented = rememberToolDetail(step, load = expanded)
             if (expanded || presented != null) toolDetail(presented.orEmpty(), step.resultSaid())
             else ""
         }
@@ -641,7 +641,9 @@ private fun stepSummary(step: WorkStep): StepSummary =
             StepSummary(
                 step.look.iconVector(),
                 step.titleSaid(),
-                !step.input.isNullOrEmpty() || !step.resultSaid().isNullOrBlank(),
+                step.look.hasDetail ||
+                    !step.input.isNullOrEmpty() ||
+                    !step.resultSaid().isNullOrBlank(),
                 step.status,
             )
     }

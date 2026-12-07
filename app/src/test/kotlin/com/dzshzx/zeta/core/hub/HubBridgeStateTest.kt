@@ -8,6 +8,10 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.ToolDetailCacheKey
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
@@ -16,12 +20,16 @@ import com.dzshzx.zeta.core.hub.wire.ItemsChangeWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
+import com.dzshzx.zeta.core.hub.wire.StepPatchUpdateWire
+import com.dzshzx.zeta.core.hub.wire.StepPatchWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.core.toolDetail
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
@@ -442,5 +450,170 @@ class HubBridgeStateTest {
         assertTrue("harness 应在 setlocal 后：$methods", harnessIdx > localIdx)
         assertTrue("setcwd 应在 setharness 后：$methods", cwdIdx > harnessIdx)
         assertTrue("new 必须在所有前置控制写之后执行：$methods", newIdx > cwdIdx)
+    }
+
+    @Test
+    fun wireStepPatchAndToolDetailOmitInputWhenBoundAndClearCacheOnLeave() {
+        transport.onCall("new") { buildJsonObject { put("conv_id", "c-step") } }
+        val capturedDetailParams = AtomicReference<kotlinx.serialization.json.JsonObject?>(null)
+        transport.onCall("tool.detail") { params ->
+            capturedDetailParams.set(params)
+            buildJsonObject { put("text", "remote body") }
+        }
+        assertTrue(bridge.start())
+        drain()
+
+        val conv = runtime.conversations.current
+        conv.ensureOpened()
+        drain()
+        assertEquals("c-step", bridge.convIdOf(conv))
+
+        transport.pushDelta(
+            StateDeltaWire(
+                seq = 2L,
+                baseSeq = 1L,
+                full = false,
+                conversations =
+                    OptionalField.Present(
+                        listOf(
+                            ChatWire(
+                                convId = "c-step",
+                                backend = Backends.LOCAL,
+                                connected = true,
+                                items =
+                                    listOf(
+                                        ItemsChangeWire(
+                                            full = true,
+                                            items =
+                                                listOf(
+                                                    buildJsonObject {
+                                                        put("kind", "work")
+                                                        put("id", "w1")
+                                                        put(
+                                                            "steps",
+                                                            kotlinx.serialization.json
+                                                                .buildJsonArray {
+                                                                    add(
+                                                                        buildJsonObject {
+                                                                            put("kind", "tool")
+                                                                            put("id", "s1")
+                                                                            put("name", "Read")
+                                                                            put("status", "running")
+                                                                            put("has_detail", true)
+                                                                        },
+                                                                    )
+                                                                },
+                                                        )
+                                                    },
+                                                ),
+                                        ),
+                                    ),
+                            ),
+                        ),
+                    ),
+            ),
+        )
+        idle()
+
+        transport.pushDelta(
+            StateDeltaWire(
+                seq = 3L,
+                baseSeq = 2L,
+                full = false,
+                conversations =
+                    OptionalField.Present(
+                        listOf(
+                            ChatWire(
+                                convId = "c-step",
+                                backend = Backends.LOCAL,
+                                connected = true,
+                                items =
+                                    listOf(
+                                        ItemsChangeWire(
+                                            at = 0,
+                                            stepPatch =
+                                                StepPatchWire(
+                                                    id = "w1",
+                                                    updates =
+                                                        listOf(
+                                                            StepPatchUpdateWire(
+                                                                index = 0,
+                                                                step =
+                                                                    buildJsonObject {
+                                                                        put("kind", "tool")
+                                                                        put("id", "s1")
+                                                                        put("name", "Read")
+                                                                        put("status", "success")
+                                                                        put("result", "ok")
+                                                                        put("has_detail", true)
+                                                                    },
+                                                            ),
+                                                        ),
+                                                    append =
+                                                        listOf(
+                                                            buildJsonObject {
+                                                                put("kind", "tool")
+                                                                put("id", "s2")
+                                                                put("name", "Bash")
+                                                                put("status", "running")
+                                                                put("has_detail", true)
+                                                            },
+                                                        ),
+                                                ),
+                                        ),
+                                    ),
+                            ),
+                        ),
+                    ),
+            ),
+        )
+        idle()
+        val work = conv.items.single() as WorkItem
+        assertEquals(2, work.steps.size)
+        val s1 = work.steps[0] as ToolStep
+        val s2 = work.steps[1] as ToolStep
+        assertEquals(ToolStatus.Success, s1.status)
+        assertEquals("ok", s1.result)
+        assertTrue(s1.look.hasDetail)
+        assertEquals("s2", s2.id)
+        assertTrue(s2.look.hasDetail)
+
+        val latch = CountDownLatch(1)
+        val detailGot = AtomicReference<String?>(null)
+        bridge.toolDetail(
+            conversation = conv,
+            stepId = "s1",
+            subagentId = "sub1",
+            name = "Read",
+            input = buildJsonObject { put("file_path", "/tmp/big") },
+        ) { text ->
+            detailGot.set(text)
+            latch.countDown()
+        }
+        for (attempt in 0 until 20) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (latch.await(50, TimeUnit.MILLISECONDS)) break
+        }
+        assertEquals("remote body", detailGot.get())
+        val sent = capturedDetailParams.get()!!
+        assertEquals(
+            "c-step",
+            sent["conv_id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content },
+        )
+        assertEquals(
+            "s1",
+            sent["step_id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content },
+        )
+        assertEquals(
+            "sub1",
+            sent["subagent_id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content },
+        )
+        assertNull("绑定会话时不回传 input", sent["input"])
+
+        val cacheKey = ToolDetailCacheKey("ZH_HANS", "sub1", "s1", "")
+        conv.toolDetailCache.put(cacheKey, "cached")
+        assertEquals("cached", conv.toolDetailCache.get(cacheKey))
+        conv.leave()
+        assertNull("会话离开后应清空详情缓存", conv.toolDetailCache.get(cacheKey))
     }
 }

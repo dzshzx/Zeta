@@ -2,12 +2,18 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.ToolDetailCacheKey
 import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.toolDetail
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.PhoneToolCatalog
@@ -56,24 +62,158 @@ fun ToolStep.titleSaid(): String = look.titleFor(input)
 /** 这次要确认的工具调用的一行标题（确认卡、提醒）。 */
 fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 
+/** 工具详情按需拉取所需的会话上下文（含子代理编号；离线或无会话时回退直接传参）。 */
+data class ToolDetailContext(
+    val conversation: Conversation? = null,
+    val subagentId: String = "",
+)
+
+val LocalToolDetailContext = staticCompositionLocalOf { ToolDetailContext() }
+
+/** 按步骤编号从当前会话拉取并缓存工具展开详情，运行中空详情不永久占位；[load] 为假且未命中缓存时暂不发请求。 */
+@Composable
+fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
+    rememberCachedToolDetail(
+        stepId = step.id,
+        promptId = "",
+        name = step.name,
+        input = step.input,
+        hasDetail = step.look.hasDetail,
+        running = step.status == ToolStatus.Running,
+        load = load,
+    )
+
+/** 按请求编号从当前会话拉取并缓存待确认/计划卡片的详情文本，[load] 为假且未命中缓存时不发请求。 */
+@Composable
+fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): String? =
+    rememberCachedToolDetail(
+        stepId = "",
+        promptId = request.requestId,
+        name = request.toolName,
+        input = request.input,
+        hasDetail = request.look.hasDetail,
+        running = false,
+        load = load,
+    )
+
 /**
  * 工具调用展开后的详情：[load] 为真时经中枢取（[toolDetail]），按界面语言算。还没取到时是 null；取不到（中枢正在重连、出错）时隔 [DETAIL_RETRY_MS]
  * 再取，不把失败当成没有详情留着。取到的留着，收起再展开不再取。[name]、[input] 是步骤或工具确认里的，原样交回。
  */
 @Composable
-fun rememberToolDetail(name: String, input: JsonObject?, load: Boolean = true): String? {
-    val detail = remember(name, input, UiLanguage.current) { mutableStateOf<String?>(null) }
-    if (load) {
+fun rememberToolDetail(name: String, input: JsonObject?, load: Boolean = true): String? =
+    rememberCachedToolDetail(
+        stepId = "",
+        promptId = "",
+        name = name,
+        input = input,
+        hasDetail = input != null,
+        running = false,
+        load = load,
+    )
+
+@Composable
+private fun rememberCachedToolDetail(
+    stepId: String,
+    promptId: String,
+    name: String,
+    input: JsonObject?,
+    hasDetail: Boolean,
+    running: Boolean,
+    load: Boolean,
+): String? {
+    val ctx = LocalToolDetailContext.current
+    val langTag = UiLanguage.current
+    val cacheKey = toolDetailCacheKey(langTag, ctx.subagentId, stepId, promptId)
+    val cached = cacheKey?.let { ctx.conversation?.toolDetailCache?.get(it) }
+    val noDetail = !hasDetail && input.isNullOrEmpty()
+    val detail =
+        remember(ctx.conversation, cacheKey, name, input, running, hasDetail, langTag) {
+            mutableStateOf(initialToolDetail(cached, noDetail))
+        }
+    if (cached != null && detail.value == null) detail.value = cached
+    if (load && !noDetail && detail.value == null) {
         val bridge = LocalHubBridge.current
-        LaunchedEffect(detail, bridge) {
-            if (bridge == null) return@LaunchedEffect
-            while (detail.value == null) {
-                val text = bridge.toolDetail(name, input)
-                if (text != null) detail.value = text else delay(DETAIL_RETRY_MS)
+        LaunchedEffect(
+            detail,
+            bridge,
+            ctx,
+            stepId,
+            promptId,
+            name,
+            input,
+            running,
+            hasDetail,
+            langTag,
+        ) {
+            if (bridge != null) {
+                loadToolDetailLoop(
+                    bridge = bridge,
+                    detail = detail,
+                    ctx = ctx,
+                    cacheKey = cacheKey,
+                    stepId = stepId,
+                    promptId = promptId,
+                    name = name,
+                    input = input,
+                    running = running,
+                )
             }
         }
     }
     return detail.value
+}
+
+private fun toolDetailCacheKey(
+    langTag: String,
+    subagentId: String,
+    stepId: String,
+    promptId: String,
+): ToolDetailCacheKey? =
+    if (stepId.isEmpty() && promptId.isEmpty()) {
+        null
+    } else {
+        ToolDetailCacheKey(langTag, subagentId, stepId, promptId)
+    }
+
+private fun initialToolDetail(cached: String?, noDetail: Boolean): String? =
+    when {
+        cached != null -> cached
+        noDetail -> ""
+        else -> null
+    }
+
+private suspend fun loadToolDetailLoop(
+    bridge: HubBridge,
+    detail: MutableState<String?>,
+    ctx: ToolDetailContext,
+    cacheKey: ToolDetailCacheKey?,
+    stepId: String,
+    promptId: String,
+    name: String,
+    input: JsonObject?,
+    running: Boolean,
+) {
+    while (detail.value == null) {
+        val text =
+            bridge.toolDetail(
+                conversation = ctx.conversation,
+                stepId = stepId,
+                subagentId = ctx.subagentId,
+                promptId = promptId,
+                name = name,
+                input = input,
+            )
+        if (text == null) {
+            delay(DETAIL_RETRY_MS)
+            continue
+        }
+        val shouldCache = cacheKey != null && (!running || text.isNotEmpty())
+        if (shouldCache) {
+            ctx.conversation?.toolDetailCache?.put(cacheKey, text)
+        }
+        detail.value = text
+    }
 }
 
 private const val DETAIL_RETRY_MS = 2_000L

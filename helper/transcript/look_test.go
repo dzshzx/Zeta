@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -136,5 +137,155 @@ func TestReducerFillsStepLook(t *testing.T) {
 	shell := r.Items[len(r.Items)-1].Steps[0]
 	if shell.Title != "! git status" || shell.Icon != IconTerminal {
 		t.Errorf("! 命令的样子 = %+v", shell.Look)
+	}
+}
+
+func TestLookHasDetailMatchesPresentTool(t *testing.T) {
+	check := func(name string, in map[string]any) {
+		t.Helper()
+		look := PresentLookMap(name, in, "")
+		full := PresentToolMap(name, in, "")
+		want := strings.TrimSpace(full.Detail) != ""
+		if look.HasDetail != want || full.HasDetail != want {
+			t.Errorf("%s (%#v): PresentLook.HasDetail=%v, PresentTool.HasDetail=%v, want=%v (detail=%q)",
+				name, in, look.HasDetail, full.HasDetail, want, full.Detail)
+		}
+	}
+
+	sampleInputs := []map[string]any{
+		nil,
+		{},
+		{"file_path": "/a/b.go", "Path": "/a/b.go", "path": "/a/b.go"},
+		{"file_path": "/a/b.txt", "content": "hello", "Path": "/a/b.txt", "Content": "hello", "CodeContent": "hello"},
+		{"file_path": "/a/b.go", "old_string": "a", "new_string": "b", "Target": "a", "Replacement": "b", "TargetContent": "a", "ReplacementContent": "b"},
+		{"command": "echo ok", "CommandLine": "echo ok"},
+		{"command": "   ", "CommandLine": "   "},
+		{"pattern": "foo", "Query": "foo"},
+		{"query": "golang"},
+		{"query": "   ", "allowed_domains": "example.com"},
+		{"url": "https://example.com", "Url": "https://example.com", "prompt": "read"},
+		{"url": "   ", "prompt": "   "},
+		{"prompt": "do it", "Prompt": "do it"},
+		{"prompt": "   ", "Prompt": "   "},
+		{"plan": "   "},
+		{"steps": []any{map[string]any{"title": "step 1", "status": "in_progress"}}},
+		{"steps": []any{}},
+		{"channel": "ops", "text": "hello"},
+		{"channel": "", "text": "   "},
+		{"channel": "   "},
+	}
+
+	for _, h := range harnessdef.All {
+		for _, tool := range h.Tools() {
+			for _, in := range sampleInputs {
+				check(tool.Name, in)
+			}
+		}
+	}
+	for _, name := range []string{
+		"mcp__phone__shell",
+		"mcp__phone__tap",
+		"mcp__phone__open_app",
+		"call_mcp_tool",
+		"mcp__github__create_issue",
+		"CustomTool",
+	} {
+		for _, in := range []map[string]any{
+			nil,
+			{},
+			{"command": "id"},
+			{"command": "   "},
+			{"node": 3, "uri": "tel:10086"},
+			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "id"}},
+			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "   "}},
+			{"ServerName": "phone", "ToolName": "tap", "Arguments": map[string]any{"node": 1}},
+			{"ServerName": "github", "ToolName": "create_issue", "Arguments": map[string]any{"title": "t"}},
+		} {
+			check(name, in)
+		}
+	}
+}
+
+func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
+	writeStep := &Step{
+		Kind:  StepTool,
+		ID:    "w1",
+		Name:  "Write",
+		Input: rawJSON(`{"file_path":"/a/b.txt","content":"very long file content"}`),
+		Look:  PresentLook("Write", rawJSON(`{"file_path":"/a/b.txt","content":"very long file content"}`), ""),
+	}
+	leanWrite := LeanStep(writeStep)
+	if leanWrite == writeStep || leanWrite.Input != nil {
+		t.Fatalf("Write step should be shallow-copied with nil Input, got %+v", leanWrite)
+	}
+	if len(writeStep.Input) == 0 {
+		t.Fatal("original writeStep.Input must remain intact")
+	}
+
+	// call_mcp_tool 手机调用已有 PhoneArgs，外层 Input 应置空，保留 PhoneArgs。
+	callMcpRaw := rawJSON(`{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`)
+	callMcpStep := &Step{
+		Kind:  StepTool,
+		ID:    "p1",
+		Name:  "mcp__phone__open_app",
+		Input: callMcpRaw,
+		Look:  PresentLook("mcp__phone__open_app", callMcpRaw, ""),
+	}
+	leanCallMcp := LeanStep(callMcpStep)
+	if leanCallMcp.Input != nil || leanCallMcp.Look.PhoneArgs["uri"] != "tel:10086" {
+		t.Fatalf("call_mcp_tool phone step = %+v", leanCallMcp)
+	}
+
+	// 直连手机工具应保留紧凑 Input（<= 4KB）以便客户端拼标题。
+	directRaw := rawJSON(`{"uri":"tel:10086","match":"呼叫"}`)
+	directStep := &Step{
+		Kind:  StepTool,
+		ID:    "p2",
+		Name:  "mcp__phone__open_app",
+		Input: directRaw,
+		Look:  PresentLook("mcp__phone__open_app", directRaw, ""),
+	}
+	leanDirect := LeanStep(directStep)
+	if string(leanDirect.Input) != string(directRaw) {
+		t.Fatalf("direct phone step input = %s, want %s", leanDirect.Input, directRaw)
+	}
+
+	// 超大直连手机工具字段被截断且总体积 <= 4096 字节，同时原步骤不被修改。
+	longText := strings.Repeat("字", 2000)
+	hugeRaw, _ := json.Marshal(map[string]any{"text": longText, "node": 5})
+	hugeStep := &Step{
+		Kind:  StepTool,
+		ID:    "p3",
+		Name:  "mcp__phone__type",
+		Input: hugeRaw,
+		Look:  PresentLook("mcp__phone__type", hugeRaw, ""),
+	}
+	leanHuge := LeanStep(hugeStep)
+	if len(leanHuge.Input) == 0 || len(leanHuge.Input) > MaxCompactPhoneInputBytes {
+		t.Fatalf("leanHuge.Input len = %d, want (0, %d]", len(leanHuge.Input), MaxCompactPhoneInputBytes)
+	}
+	if len(hugeStep.Input) <= MaxCompactPhoneInputBytes {
+		t.Fatal("hugeStep.Input must remain unmodified")
+	}
+}
+
+func TestStepRevIncrementsOnStepMutation(t *testing.T) {
+	r := New("")
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+		{Type: "tool_use", ID: "t1", Name: "Bash"},
+		{Type: "tool_use", ID: "t2", Name: "Read", Input: rawJSON(`{"file_path":"/a.go"}`)},
+	}}}, false)
+	s1 := r.Items[0].Steps[0]
+	s2 := r.Items[0].Steps[1]
+	r1Before, r2Before := s1.Rev(), s2.Rev()
+
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+		{Type: "tool_use", ID: "t1", Name: "Bash", Input: rawJSON(`{"command":"ls"}`)},
+	}}}, false)
+	if s1.Rev() <= r1Before {
+		t.Fatalf("t1 rev should advance on late input: before=%d after=%d", r1Before, s1.Rev())
+	}
+	if s2.Rev() != r2Before {
+		t.Fatalf("t2 rev should not change when t1 updated: before=%d after=%d", r2Before, s2.Rev())
 	}
 }

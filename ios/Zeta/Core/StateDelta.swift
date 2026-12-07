@@ -96,7 +96,7 @@ struct ChatPatch: Decodable, Sendable {
             merged.items = prev?.items ?? []
             return (merged, false)
         }
-        merged.items = [ItemsChange(full: true, start: 0, remove: 0, items: nextItems, append: nil)]
+        merged.items = [ItemsChange(full: true, start: 0, remove: 0, items: nextItems, append: nil, stepPatch: nil)]
         return (merged, true)
     }
 }
@@ -124,6 +124,8 @@ extension ItemsChange {
         for change in changes {
             if change.full {
                 result = change.items ?? []
+            } else if let stepPatch = change.stepPatch {
+                guard applyStepPatch(stepPatch, at: change.start, to: &result) else { return nil }
             } else if let append = change.append {
                 guard applyAppend(append, at: change.start, to: &result) else { return nil }
             } else {
@@ -131,6 +133,14 @@ extension ItemsChange {
             }
         }
         return result
+    }
+
+    private static func applyStepPatch(_ patch: StepPatch, at index: Int, to list: inout [Item]) -> Bool {
+        guard list.indices.contains(index), let updated = list[index].patchingSteps(patch) else {
+            return false
+        }
+        list[index] = updated
+        return true
     }
 
     private static func applyAppend(_ append: ItemAppend, at index: Int, to list: inout [Item]) -> Bool {
@@ -195,7 +205,7 @@ extension CoreState {
             guard !conv.items.isEmpty else { return conv }
             var copy = conv
             if let applied = ItemsChange.apply(conv.items, to: []) {
-                copy.items = [ItemsChange(full: true, start: 0, remove: 0, items: applied, append: nil)]
+                copy.items = [ItemsChange(full: true, start: 0, remove: 0, items: applied, append: nil, stepPatch: nil)]
             } else {
                 allOK = false
             }

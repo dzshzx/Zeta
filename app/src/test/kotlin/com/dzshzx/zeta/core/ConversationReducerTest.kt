@@ -3,6 +3,8 @@ package com.dzshzx.zeta.core
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ItemAppend
 import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.conv.StepPatch
+import com.dzshzx.zeta.core.conv.StepPatchUpdate
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubChatState
@@ -275,5 +277,126 @@ class ConversationReducerTest {
             )
         assertTrue(afterReleaseLate.snapshot.released)
         assertFalse(afterReleaseLate.snapshot.busy)
+    }
+
+    @Test
+    fun stepPatchUpdatesAndAppendsWorkStepsWithBoundsGuard() {
+        val w0 =
+            WorkItem(
+                id = "w1",
+                steps =
+                    listOf(
+                        ToolStep(
+                            id = "s1",
+                            name = "Read",
+                            input = null,
+                            status = ToolStatus.Running,
+                            result = "",
+                            look = ToolLook(icon = "file", title = "读取", hasDetail = true),
+                        ),
+                    ),
+            )
+        val r1 =
+            ConversationReducer.reduce(
+                initialSnapshot(),
+                ConversationEvent.HubProjection(
+                    chat =
+                        chatState(
+                            busy = true,
+                            items =
+                                listOf(
+                                    ItemsChange(
+                                        full = true,
+                                        at = 0,
+                                        remove = 0,
+                                        items = listOf(w0),
+                                    ),
+                                ),
+                        ),
+                    seq = 1L,
+                    full = true,
+                ),
+            )
+        val patch =
+            ItemsChange(
+                full = false,
+                at = 0,
+                remove = 0,
+                items = emptyList(),
+                stepPatch =
+                    StepPatch(
+                        id = "w1",
+                        updates =
+                            listOf(
+                                StepPatchUpdate(
+                                    index = 0,
+                                    step =
+                                        ToolStep(
+                                            id = "s1",
+                                            name = "Read",
+                                            input = null,
+                                            status = ToolStatus.Success,
+                                            result = "done",
+                                            look =
+                                                ToolLook(
+                                                    icon = "file",
+                                                    title = "读取",
+                                                    hasDetail = true,
+                                                ),
+                                        ),
+                                ),
+                            ),
+                        append =
+                            listOf(
+                                ToolStep(
+                                    id = "s2",
+                                    name = "Bash",
+                                    input = null,
+                                    status = ToolStatus.Running,
+                                    result = "",
+                                    look =
+                                        ToolLook(icon = "terminal", title = "执行", hasDetail = true),
+                                ),
+                            ),
+                    ),
+            )
+        val r2 =
+            ConversationReducer.reduce(
+                r1.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, items = listOf(patch)),
+                    seq = 2L,
+                    full = false,
+                ),
+            )
+        assertTrue(r2.effects.itemsFit)
+        val patchedWork = r2.snapshot.view.items.single() as WorkItem
+        assertEquals(2, patchedWork.steps.size)
+        assertEquals(ToolStatus.Success, (patchedWork.steps[0] as ToolStep).status)
+        assertEquals("s2", patchedWork.steps[1].id)
+
+        val badPatch =
+            ItemsChange(
+                full = false,
+                at = 0,
+                remove = 0,
+                items = emptyList(),
+                stepPatch =
+                    StepPatch(
+                        id = "w1",
+                        updates = listOf(StepPatchUpdate(index = 9, step = patchedWork.steps[0])),
+                    ),
+            )
+        val r3 =
+            ConversationReducer.reduce(
+                r2.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, items = listOf(badPatch)),
+                    seq = 3L,
+                    full = false,
+                ),
+            )
+        assertFalse(r3.effects.itemsFit)
+        assertTrue(r3.snapshot.hubItemsStale)
     }
 }

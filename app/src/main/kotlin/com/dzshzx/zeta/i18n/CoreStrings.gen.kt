@@ -736,6 +736,13 @@ object CoreStrings {
     fun errNoImage(): String = catalog.say("errNoImage")
 
     /**
+     * 「该对话中没有这一步工具调用」
+     *
+     * 出错应答：按 step_id 取工具详情时找不到。
+     */
+    fun errNoToolDetail(): String = catalog.say("errNoToolDetail")
+
+    /**
      * 「无法获取原消息中的图片：{reason}」
      *
      * 出错应答：重新生成时取不回原消息里的图。

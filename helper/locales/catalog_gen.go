@@ -1622,6 +1622,20 @@ func (msgs Messages) ErrNoImage() string {
 	return Catalog.Format(msgs.locale, "errNoImage", nil)
 }
 
+// ErrNoToolDetail says "该对话中没有这一步工具调用"
+// in the language the app shows.
+//
+// 出错应答：按 step_id 取工具详情时找不到。
+func ErrNoToolDetail() string { return In(i18n.Locale()).ErrNoToolDetail() }
+
+// ErrNoToolDetail says "该对话中没有这一步工具调用"
+// in the language of msgs.
+//
+// 出错应答：按 step_id 取工具详情时找不到。
+func (msgs Messages) ErrNoToolDetail() string {
+	return Catalog.Format(msgs.locale, "errNoToolDetail", nil)
+}
+
 // ErrResendImage says "无法获取原消息中的图片：{reason}"
 // in the language the app shows.
 //

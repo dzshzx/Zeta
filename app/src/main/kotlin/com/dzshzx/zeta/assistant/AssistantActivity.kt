@@ -49,6 +49,8 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
+import com.dzshzx.zeta.ui.chat.ToolDetailContext
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +108,8 @@ class AssistantActivity : ComponentActivity() {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
             ZetaTheme(darkTheme = deviceSettings.darkTheme) {
                 CompositionLocalProvider(
+                    LocalToolDetailContext provides
+                        remember(chat.conversation) { ToolDetailContext(chat.conversation) },
                     LocalOpenConversationLink provides
                         remember(conversations, deviceSettings) {
                             { targetId ->

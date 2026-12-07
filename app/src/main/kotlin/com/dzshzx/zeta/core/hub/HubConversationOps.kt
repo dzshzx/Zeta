@@ -543,18 +543,66 @@ internal constructor(
         }
     }
 
-    fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
+    fun toolDetail(
+        conversation: Conversation? = null,
+        stepId: String = "",
+        subagentId: String = "",
+        promptId: String = "",
+        name: String = "",
+        input: JsonObject? = null,
+        onResult: (String?) -> Unit,
+    ) {
         submitOn(detailLane, onUnavailable = { runtime.main.post { onResult(null) } }) { client ->
-            val text = runCatching {
-                val params = buildJsonObject {
-                    put("name", name)
-                    put("input", input ?: JsonObject(emptyMap()))
-                }
-                (client.call("tool.detail", params) as? JsonObject)?.str("text")
-            }
-                .getOrNull()
+            val params =
+                buildToolDetailParams(
+                    convId = conversation?.let(::optionalConvId),
+                    stepId = stepId,
+                    subagentId = subagentId,
+                    promptId = promptId,
+                    name = name,
+                    input = input,
+                )
+            val text = params?.let { fetchToolDetail(client, it) }
             runtime.main.post { onResult(text) }
         }
+    }
+
+    private fun fetchToolDetail(client: HubTransport, params: JsonObject): String? = runCatching {
+        (client.call("tool.detail", params) as? JsonObject)?.str("text")
+    }
+        .getOrNull()
+
+    private fun buildToolDetailParams(
+        convId: String?,
+        stepId: String,
+        subagentId: String,
+        promptId: String,
+        name: String,
+        input: JsonObject?,
+    ): JsonObject? {
+        val hasTarget = stepId.isNotEmpty() || promptId.isNotEmpty()
+        if (hasTarget) {
+            if (!convId.isNullOrEmpty()) {
+                return buildIdToolDetailParams(convId, stepId, subagentId, promptId)
+            }
+            if (input.isNullOrEmpty()) return null
+        }
+        return buildJsonObject {
+            put("name", name)
+            put("input", input ?: JsonObject(emptyMap()))
+        }
+    }
+
+    private fun buildIdToolDetailParams(
+        convId: String,
+        stepId: String,
+        subagentId: String,
+        promptId: String,
+    ): JsonObject = buildJsonObject {
+        put("conv_id", convId)
+        if (stepId.isNotEmpty()) put("step_id", stepId)
+        if (subagentId.isNotEmpty()) put("subagent_id", subagentId)
+        if (promptId.isNotEmpty()) put("prompt_id", promptId)
     }
 
     fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =

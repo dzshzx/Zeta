@@ -62,6 +62,8 @@ type Look struct {
 	PhoneArgs map[string]any `json:"phone_args,omitempty"`
 	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填；客户端据此提供复制路径。
 	Path string `json:"path,omitempty"`
+	// HasDetail 指示该工具调用是否存在可展开的详情正文（由核心与 Detail 生成规则同口径计算），供精简推送后客户端判断是否可展开。
+	HasDetail bool `json:"has_detail,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -173,10 +175,75 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 		}
 		return formatted
 	}
-	if t, ok := harnessdef.ToolNamed(name); ok {
-		return presentKnown(t, input, pretty, lang, needDetail)
+	var out ToolPresentation
+	t, known := harnessdef.ToolNamed(name)
+	if known {
+		out = presentKnown(t, input, pretty, lang, needDetail)
+	} else {
+		out = presentMcpOrGenericTool(name, input, pretty, lang)
 	}
-	return presentMcpOrGenericTool(name, input, pretty, lang)
+	if needDetail {
+		out.HasDetail = strings.TrimSpace(out.Detail) != ""
+	} else {
+		out.HasDetail = hasDetailFor(t, known, name, input)
+	}
+	return out
+}
+
+func hasDetailFor(t harnessdef.Tool, known bool, name string, in map[string]any) bool {
+	if !known {
+		if tool, ok := PhoneToolSuffix(name); ok {
+			return hasDetailPhone(tool, in)
+		}
+		return len(in) > 0
+	}
+	path, text := firstNonEmpty(in, t.Path...), firstNonEmpty(in, t.Text...)
+	switch t.Kind {
+	case harnessdef.ToolRead:
+		return strings.TrimSpace(path) != ""
+	case harnessdef.ToolWrite:
+		return strings.TrimSpace(path) != "" || strings.TrimSpace(firstNonEmpty(in, t.Content...)) != ""
+	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
+		if _, _, ok := editPair(in, t.Edits); ok {
+			return true
+		}
+		return strings.TrimSpace(path) != ""
+	case harnessdef.ToolCommand:
+		return strings.TrimSpace(text) != ""
+	case harnessdef.ToolWebSearch:
+		return strings.TrimSpace(text) != "" || strings.TrimSpace(firstNonEmpty(in, t.Extra...)) != ""
+	case harnessdef.ToolWebFetch:
+		if strings.TrimSpace(text) != "" {
+			return true
+		}
+		return len(t.Extra) > 0 && strings.TrimSpace(firstNonEmpty(in, t.Extra...)) != ""
+	case harnessdef.ToolSubagent, harnessdef.ToolManageSubagent, harnessdef.ToolPlan, harnessdef.ToolSendMessage, harnessdef.ToolWorkflow:
+		if text != "" {
+			return strings.TrimSpace(text) != ""
+		}
+		return len(in) > 0
+	case harnessdef.ToolPostMessage:
+		msg := firstNonEmpty(in, "text", "message", "Message")
+		if msg == "" {
+			return len(in) > 0
+		}
+		return strings.TrimSpace(strOf(in, "channel")) != "" || strings.TrimSpace(msg) != ""
+	case harnessdef.ToolCallMcp:
+		if strOf(in, "ServerName") == "phone" && strOf(in, "ToolName") != "" {
+			return hasDetailPhone(strOf(in, "ToolName"), in)
+		}
+		return len(in) > 0
+	default:
+		return len(in) > 0
+	}
+}
+
+func hasDetailPhone(tool string, in map[string]any) bool {
+	args, _ := phoneToolArgs(in)
+	if tool == "shell" {
+		return strings.TrimSpace(strOf(args, "command")) != ""
+	}
+	return len(in) > 0
 }
 
 // lookMsg 是标题为核心文字表里一句话 m 的展示：Title 按 lang 出字，另带种类码和参数。
@@ -518,14 +585,17 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 	return lookText(IconWrench, name, pretty())
 }
 
+func phoneToolArgs(in map[string]any) (args, nested map[string]any) {
+	if a, ok := in["Arguments"].(map[string]any); ok && strOf(in, "ToolName") != "" {
+		return a, a
+	}
+	return in, nil
+}
+
 // presentPhoneTool 是手机工具 tool 的展示。in 是这次调用的整份参数：Antigravity 经 call_mcp_tool 调的（名字是 call_mcp_tool，
 // 或已规范成 mcp__phone__<工具>）手机工具自己的参数在 Arguments 里，记进 PhoneArgs。
 func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
-	args := in
-	var nested map[string]any
-	if a, ok := in["Arguments"].(map[string]any); ok && strOf(in, "ToolName") != "" {
-		args, nested = a, a
-	}
+	args, nested := phoneToolArgs(in)
 	title := locales.M("chatToolPhone", "tool", tool)
 	detail := pretty()
 	if tool == "shell" {

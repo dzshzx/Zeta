@@ -130,6 +130,7 @@ final class AppModel {
             let previousForeground = state.foregroundConvID
             let (next, itemsOK) = state.applyDelta(delta)
             state = next
+            ToolDetailCache.shared.prune(keeping: Set(next.conversations.compactMap(\.convID)))
             if Self.touchesForeground(delta, previous: previousForeground, next: next.foregroundConvID) {
                 items = next.foregroundChat()?.resolvedItems ?? []
             }
@@ -142,9 +143,7 @@ final class AppModel {
             revision &+= 1
             Notifier.shared.observe(next)
             LiveActivities.shared.observe(next) { self.deviceName($0) }
-            if !next.side.failed.isEmpty {
-                alert = next.side.failed
-            }
+            if !next.side.failed.isEmpty { alert = next.side.failed }
         } catch {
             alert = error.localizedDescription
         }

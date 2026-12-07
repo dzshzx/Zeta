@@ -130,23 +130,14 @@ func (a *Page) Sync() {
 		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		p.list.LoadMarkdownImage = a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
+		p.list.LoadToolDetail = a.hub.ToolDetailLoader(c.Backend, c.Conv, "")
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)
 	p.itemSeq, p.turnSeq, p.synced = u.ItemSeq, u.TurnSeq, true
 	p.state, p.connected = u.State, u.Connected
 	p.list.WaitingPrompt = len(u.State.Prompts) > 0
 	a.trackDraft(p)
-	for _, ch := range u.Items {
-		if ch.Full {
-			p.list.SetItems(ch.Items)
-		} else if ch.Append != nil {
-			if p.list.Append(ch.At, *ch.Append) != nil {
-				p.list.SetItems(c.Conv.Items()) // 对不上了（不该发生）：整份重来
-			}
-		} else if p.list.Splice(ch.At, ch.Remove, ch.Items) != nil {
-			p.list.SetItems(c.Conv.Items()) // 对不上了（不该发生）：整份重来
-		}
-	}
+	applyConvItemChanges(p, c.Conv, u.Items)
 	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
@@ -171,6 +162,26 @@ func (a *Page) Sync() {
 			p.taking, p.took = false, ""
 			p.fail(err)
 		})
+	}
+}
+
+func applyConvItemChanges(p *chatPane, conv *chat.Conversation, changes []chat.ItemsChange) {
+	for _, ch := range changes {
+		var err error
+		switch {
+		case ch.Full:
+			p.list.SetItems(ch.Items)
+			continue
+		case ch.StepPatch != nil:
+			err = p.list.PatchSteps(ch.At, *ch.StepPatch)
+		case ch.Append != nil:
+			err = p.list.Append(ch.At, *ch.Append)
+		default:
+			err = p.list.Splice(ch.At, ch.Remove, ch.Items)
+		}
+		if err != nil {
+			p.list.SetItems(conv.Items()) // 对不上了（不该发生）：整份重来
+		}
 	}
 }
 

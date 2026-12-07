@@ -242,17 +242,30 @@ struct ItemAppend: Decodable, Sendable {
     }
 }
 
-/// 条目的一次变化：full 时 items 是整份，append 非空时为单条文本追加，否则从 start（JSON 的 at）起去掉 remove 项、换成 items。
+struct StepPatchUpdate: Decodable, Sendable {
+    let index: Int
+    let step: Step
+}
+
+struct StepPatch: Decodable, Sendable {
+    let id: String
+    let updates: [StepPatchUpdate]?
+    let append: [Step]?
+}
+
+/// 条目的一次变化：full 时 items 是整份，stepPatch 非空时为工作组单步变更，append 非空时为单条文本追加，否则从 start（JSON 的 at）起去掉 remove 项、换成 items。
 struct ItemsChange: Decodable, Sendable {
     let full: Bool
     let start: Int
     let remove: Int
     let items: [Item]?
     let append: ItemAppend?
+    let stepPatch: StepPatch?
 
     enum CodingKeys: String, CodingKey {
         case full, remove, items, append
         case start = "at"
+        case stepPatch = "step_patch"
     }
 }
 

@@ -375,6 +375,9 @@ func appendChatDeltas(out *Chat, u *chat.Update, owned bool, locale string) {
 				change.Items = said(change.Items, locale)
 			}
 		}
+		if change.StepPatch != nil {
+			change.StepPatch = saidStepPatch(change.StepPatch, locale)
+		}
 		out.Items = append(out.Items, change)
 	}
 }
@@ -520,4 +523,31 @@ func saidInPlace(list []items.Item, locale string) {
 			it.Steps[j].Result, it.Steps[j].Title = result, title
 		}
 	}
+}
+
+// saidStepPatch 按界面语言出字一份 StepPatch 副本，避免就地改写对话变更日志里的步骤原件。
+func saidStepPatch(sp *items.StepPatch, locale string) *items.StepPatch {
+	if sp == nil {
+		return nil
+	}
+	out := *sp
+	if len(sp.Updates) > 0 {
+		out.Updates = slices.Clone(sp.Updates)
+		for i := range out.Updates {
+			out.Updates[i].Step = stepSaid(out.Updates[i].Step, locale)
+		}
+	}
+	if len(sp.Append) > 0 {
+		out.Append = slices.Clone(sp.Append)
+		for i := range out.Append {
+			out.Append[i] = stepSaid(out.Append[i], locale)
+		}
+	}
+	return &out
+}
+
+func stepSaid(s items.Step, locale string) items.Step {
+	s.Result = s.ResultSaid(locale)
+	s.Title = s.TitleSaid(locale)
+	return s
 }

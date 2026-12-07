@@ -5,6 +5,7 @@ package chatview
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -65,6 +66,9 @@ type Chat struct {
 	// LoadMarkdownImage 取回答的 Markdown 里写的图片（核心拆解进 AnswerImages 的 file 路径或 remote 网址）：
 	// 返回图片文件的内容。在单独的 goroutine 里调，同一缓存键只调一次。没给时这些图显示为取不到。
 	LoadMarkdownImage func(url string) ([]byte, error)
+	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情（在后台 goroutine 调，同一会话缓存）。
+	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
+	LoadToolDetail func(stepID, locale string) (string, error)
 	// Earlier 是更早记录的情况。
 	Earlier Earlier
 	// Top 是列表顶上被浮着的东西（标题栏）盖住的高度：内容从它下面开始排，往上翻时从它底下滚过去。
@@ -98,7 +102,10 @@ type Chat struct {
 	changes map[string]*changeView
 	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
 	details map[string]detailText
-	images  imageCache
+	// toolDetails 按步骤编号缓存经 LoadToolDetail 异步取回的工具核心详情，在同一会话内复用。
+	toolDetails   map[string]*detailEntry
+	detailPending sync.WaitGroup
+	images        imageCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -129,7 +136,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, toolDetails: map[string]*detailEntry{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -204,12 +211,33 @@ func (ch *Chat) Append(at int, ap items.Append) error {
 	return nil
 }
 
+// PatchSteps 把工作组条目的单步更新与尾部追加套到下标 at 上。越界或不匹配时返回错误，调用方整份重取。
+func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
+	next, err := items.ApplyStepPatch(ch.items, at, sp)
+	if err != nil {
+		return err
+	}
+	for _, u := range sp.Updates {
+		ch.forgetStep(ch.items[at].Steps[u.Index])
+	}
+	ch.find.dirty = true
+	ch.items = next
+	return nil
+}
+
 // forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，用户消息的着色），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.marks, it.ID)
 	for _, s := range it.Steps {
-		delete(ch.changes, s.ID)
-		delete(ch.details, s.ID)
+		ch.forgetStep(s)
+	}
+}
+
+func (ch *Chat) forgetStep(s items.Step) {
+	delete(ch.changes, s.ID)
+	delete(ch.details, s.ID)
+	if e := ch.toolDetails[s.ID]; e != nil && e.staleWhenUpdated() {
+		delete(ch.toolDetails, s.ID)
 	}
 }
 

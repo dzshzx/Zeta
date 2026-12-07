@@ -138,12 +138,26 @@ internal data class ItemAppendWire(
 )
 
 @Serializable
+internal data class StepPatchUpdateWire(
+    val index: Int = -1,
+    val step: JsonObject? = null,
+)
+
+@Serializable
+internal data class StepPatchWire(
+    val id: String? = null,
+    val updates: List<StepPatchUpdateWire>? = null,
+    val append: List<JsonObject>? = null,
+)
+
+@Serializable
 internal data class ItemsChangeWire(
     val full: Boolean = false,
     val at: Int = 0,
     val remove: Int = 0,
     val items: List<JsonObject>? = null,
     val append: ItemAppendWire? = null,
+    @SerialName("step_patch") val stepPatch: StepPatchWire? = null,
 )
 
 /** `bg.open_and_send` 的应答载荷。 */

@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -86,5 +88,94 @@ func TestToolDetail(t *testing.T) {
 	}
 	if got := call(`{"name":"Read"}`); got != "" {
 		t.Errorf("没有参数时详情为空：%q", got)
+	}
+}
+
+func TestToolDetailFromConvRPC(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	backend := added.ID
+
+	var gotCalls []string
+	d.Handle("conv.tool_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		gotCalls = append(gotCalls, req.JSON())
+		return json.RawMessage(`{"text":"remote detail"}`), nil
+	})
+
+	opened := call[OpenReply](t, c, "new", map[string]string{"backend": backend})
+	var convName string
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(opened.ConvID)
+		if ch == nil || ch.Conv == nil {
+			return false
+		}
+		convName = ch.Conv.Name()
+		return d.Chat(backend) != nil
+	})
+	d.Chat(backend).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"key":"k-mob"}`)
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(opened.ConvID)
+		return ch != nil && ch.Conv != nil && ch.Conv.Key() == "k-mob"
+	})
+
+	reply := call[TextReply](t, c, "tool.detail", map[string]any{
+		"conv_id":     opened.ConvID,
+		"step_id":     "s1",
+		"subagent_id": "sub1",
+	})
+	if reply.Text != "remote detail" {
+		t.Fatalf("tool.detail = %q", reply.Text)
+	}
+	if len(gotCalls) != 1 || !strings.Contains(gotCalls[0], `"step_id":"s1"`) || !strings.Contains(gotCalls[0], `"subagent_id":"sub1"`) {
+		t.Fatalf("conv.tool_detail 请求：%v", gotCalls)
+	}
+}
+
+func TestStepPatchLocalizationAndDeltaMerge(t *testing.T) {
+	u := &chat.Update{
+		Items: []chat.ItemsChange{
+			{
+				At:    0,
+				Items: []items.Item{},
+				StepPatch: &items.StepPatch{
+					ID: "w1",
+					Updates: []items.StepPatchUpdate{{
+						Index: 0,
+						Step: items.Step{
+							Kind: items.Tool, ID: "t1", Name: "Write", Status: items.ToolSuccess,
+							Title: "写入 a.txt", TitleCode: "chatToolWrite", TitleArgs: map[string]any{"name": "a.txt"},
+							Result: "已中断", ResultCode: "stepInterrupted",
+						},
+					}},
+					Append: []items.Step{{
+						Kind: items.Tool, ID: "t2", Name: "Read", Status: items.ToolRunning,
+						Title: "读取 b.txt", TitleCode: "chatToolRead", TitleArgs: map[string]any{"name": "b.txt"},
+						HasDetail: true,
+					}},
+				},
+			},
+		},
+	}
+	var out Chat
+	appendChatDeltas(&out, u, false, "en")
+	patched := out.Items[0].StepPatch
+	if patched.Updates[0].Step.Title != "Write a.txt" || patched.Updates[0].Step.Result != "Interrupted" {
+		t.Fatalf("StepPatch Updates 未本地化：%#v", patched.Updates[0].Step)
+	}
+	if patched.Append[0].Title != "Read b.txt" {
+		t.Fatalf("StepPatch Append 未本地化：%#v", patched.Append[0])
+	}
+	if u.Items[0].StepPatch.Updates[0].Step.Title != "写入 a.txt" {
+		t.Fatalf("appendChatDeltas 不应修改原日志：%q", u.Items[0].StepPatch.Updates[0].Step.Title)
+	}
+	merged := mergeChatItems(
+		[]chat.ItemsChange{{Full: true, Items: []items.Item{{Kind: items.Work, ID: "w1", Steps: []items.Step{{Kind: items.Tool, ID: "t1", Status: items.ToolRunning}}}}}},
+		out.Items,
+	)
+	gotSteps := merged[0].Items[0].Steps
+	if len(gotSteps) != 2 || gotSteps[0].Status != items.ToolSuccess || gotSteps[1].ID != "t2" || !gotSteps[1].HasDetail {
+		t.Fatalf("mergeChatItems StepPatch 结果不对：%#v", gotSteps)
 	}
 }

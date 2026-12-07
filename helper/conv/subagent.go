@@ -56,6 +56,7 @@ type subagentHost struct {
 	reader           func() func(SubagentRequest) (SubagentResult, error)
 	sessions         func() []string
 	holderName       func(client int) (string, bool)
+	holderOpts       func(client int) Options
 	mainItems        func() []*transcript.Item
 	subagentID       func(toolUseID string) string
 	hasTask          func(id string) bool
@@ -502,12 +503,24 @@ func (s *subagentObserver) publish(l *subagentLog) {
 	status.State = subagentState(status)
 	s.fillStatus(l, &status)
 	encoded := raw(status)
+	var leanItems []json.RawMessage
 	for client, w := range l.watchers {
 		name, ok := s.host.holderName(client)
 		if !ok {
 			continue
 		}
-		if msg := w.next(l.items, encoded); msg != nil {
+		watchItems := l.items
+		if s.host.holderOpts != nil && s.host.holderOpts(client).LeanSteps {
+			if leanItems == nil {
+				lean := itemsFor(Options{LeanSteps: true}, items)
+				leanItems = make([]json.RawMessage, len(lean))
+				for i, it := range lean {
+					leanItems[i] = raw(it)
+				}
+			}
+			watchItems = leanItems
+		}
+		if msg := w.next(watchItems, encoded); msg != nil {
 			msg.Type, msg.Conv, msg.ToolUseID, msg.subagentStatus = "conv.subagent", name, l.toolUseID, status
 			s.host.send(client, msg)
 		}

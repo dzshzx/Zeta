@@ -82,6 +82,9 @@ class Conversation(
 
     private val slots = PublishedSlots(snapshot)
 
+    /** 单个会话内按需拉取工具详情的缓存（退出或重连清理时清空）。 */
+    internal val toolDetailCache = ToolDetailCache()
+
     /** 核心推来的、合并到现在的样子（只读快照，供后台线程与测试读取）。 */
     val view: ConvView
         get() = snapshot.view
@@ -940,6 +943,7 @@ class Conversation(
         if (effects.clearSubagentsAndSwarm) {
             subagents = emptyMap()
             swarmBoard = null
+            toolDetailCache.clear()
         }
         effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
         effects.sessionChanged?.let { (from, to) -> store.sessionChanged(this, from, to) }
