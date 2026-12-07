@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const (
@@ -658,7 +660,7 @@ func buildRolloutEvent(
 		Originator:        state.Originator,
 		ThreadSource:      state.ThreadSource,
 		Model:             state.Model,
-		Tier:              normalizeCodexTier(state.ServiceTier),
+		Tier:              usage.NormalizeTier(state.ServiceTier),
 		RawServiceTier:    state.ServiceTier,
 		Effort:            state.Effort,
 		Agent:             cmp.Or(state.Agent, "main"),
@@ -670,18 +672,6 @@ func buildRolloutEvent(
 		OutputTokens:      tok[1],
 		ReasoningTokens:   reasoning,
 		RateLimit:         rl,
-	}
-}
-
-func normalizeCodexTier(raw string) string {
-	t := strings.ToLower(strings.TrimSpace(raw))
-	switch t {
-	case "", "default", "auto", "standard":
-		return "standard"
-	case "priority", "fast", "fast mode":
-		return "fast"
-	default:
-		return t
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -207,7 +208,7 @@ func (r *Runner) Run(ctx context.Context, args []string, stdout, stderr io.Write
 			fmt.Fprintln(stderr, usageText)
 			return 2
 		}
-		if s := accounts.Settings(r.Home); s != "" {
+		if s := account.Environ().Settings(r.Home); s != "" {
 			fmt.Fprintln(stdout, s)
 		}
 		return 0

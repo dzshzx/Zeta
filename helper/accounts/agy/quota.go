@@ -166,18 +166,7 @@ func mapAgyGroupLimitID(rawName, scope string) string {
 	case strings.Contains(lower, "claude") || strings.Contains(lower, "gpt"):
 		return "claude_gpt"
 	}
-	var b strings.Builder
-	prevSep := false
-	for _, r := range lower {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			prevSep = false
-		} else if !prevSep && b.Len() > 0 {
-			b.WriteByte('_')
-			prevSep = true
-		}
-	}
-	return strings.TrimRight(b.String(), "_")
+	return accounts.NormalizeIDToken(lower)
 }
 
 // markDefaultActive 标出 Antigravity 默认展示的额度窗口：优先 Gemini 周限，其次任意周限中用量最高的，最后退回全部窗口中最高的。

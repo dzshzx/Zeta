@@ -83,6 +83,7 @@ var eventIndexes = []struct {
 	{"events_ts", "CREATE INDEX IF NOT EXISTS events_ts ON events (source, ts)", true},
 	{"events_unpriced", "CREATE INDEX IF NOT EXISTS events_unpriced ON events (source, model) WHERE cost IS NULL", false},
 	{"events_origin_seq", "CREATE INDEX IF NOT EXISTS events_origin_seq ON events (origin, seq)", false},
+	{"events_account_id", "CREATE INDEX IF NOT EXISTS events_account_id ON events (tool, account, account_id) WHERE account_id IS NOT NULL AND account_id != ''", false},
 }
 
 const schema = `

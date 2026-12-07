@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	_ "modernc.org/sqlite"
 )
@@ -59,15 +60,46 @@ func openDB(dataDir string) (*DB, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dataDir, "usage.db")
-	if _, err := os.Stat(path); err == nil {
-		if stale, err := dbVersionMismatch(path); err != nil || stale {
-			removeDBFiles(path)
-		}
-	}
-	db, err := openSQLite(path)
+	lock, err := os.OpenFile(filepath.Join(dataDir, "usage.lock"), os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dataDir, "usage.db")
+	_, existedErr := os.Stat(path)
+	existed := existedErr == nil
+	db, err := openSQLite(path)
+	if err != nil {
+		if !existed || !isCorruptSQLiteErr(err) {
+			return nil, err
+		}
+		removeDBFiles(path)
+		if db, err = openSQLite(path); err != nil {
+			return nil, err
+		}
+		existed = false
+	}
+	if existed {
+		ver, verr := db.userVersion()
+		if verr != nil {
+			db.Close()
+			if !isCorruptSQLiteErr(verr) {
+				return nil, verr
+			}
+			removeDBFiles(path)
+			if db, err = openSQLite(path); err != nil {
+				return nil, err
+			}
+		} else if ver != schemaVersion {
+			db.Close()
+			removeDBFiles(path)
+			if db, err = openSQLite(path); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
@@ -84,17 +116,14 @@ func openDB(dataDir string) (*DB, error) {
 	return db, nil
 }
 
-func dbVersionMismatch(path string) (bool, error) {
-	db, err := openSQLite(path)
-	if err != nil {
-		return true, err
+func isCorruptSQLiteErr(err error) bool {
+	if err == nil {
+		return false
 	}
-	defer db.Close()
-	ver, err := db.userVersion()
-	if err != nil {
-		return true, err
-	}
-	return ver != schemaVersion, nil
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not a database") ||
+		strings.Contains(msg, "malformed") ||
+		strings.Contains(msg, "corrupt")
 }
 
 func removeDBFiles(path string) {

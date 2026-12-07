@@ -166,11 +166,12 @@ func samePrices(cur Row, vals []any) bool {
 
 // PriceBook 是一个价格表来源的价格版本；传入共用价格表的来源时按其 price owner 读取。
 type PriceBook struct {
-	src      Source
-	versions map[[2]string][]priceVersion
-	byKey    map[string]string
-	byLength []string
-	resolved map[string]resolvedModel // Resolve 的结果按模型名记下：同步导入几十万行时模型名只有几种
+	src       Source
+	versions  map[[2]string][]priceVersion
+	byKey     map[string]string
+	byLength  []string
+	resolved  map[string]resolvedModel // Resolve 的结果按模型名记下：同步导入几十万行时模型名只有几种
+	normModel map[[2]string]string     // (tool, rawModel) -> NormalizeModel 缓存，避免每条请求重复执行正则
 }
 
 type resolvedModel struct {
@@ -184,7 +185,13 @@ func newPriceBook(db *DB, src Source) (*PriceBook, error) {
 	if err != nil {
 		return nil, err
 	}
-	book := &PriceBook{src: src, versions: map[[2]string][]priceVersion{}, byKey: map[string]string{}, resolved: map[string]resolvedModel{}}
+	book := &PriceBook{
+		src:       src,
+		versions:  map[[2]string][]priceVersion{},
+		byKey:     map[string]string{},
+		resolved:  map[string]resolvedModel{},
+		normModel: map[[2]string]string{},
+	}
 	seen := map[string]bool{}
 	for _, r := range rows {
 		k := [2]string{r.Str("model"), r.Str("tier")}
@@ -305,6 +312,16 @@ func evTime(ts float64) time.Time {
 	return time.Unix(int64(sec), int64(frac*1e9)).UTC()
 }
 
+func (b *PriceBook) normalizedModel(tool, raw string) string {
+	k := [2]string{tool, raw}
+	if norm, ok := b.normModel[k]; ok {
+		return norm
+	}
+	norm := usage.NormalizeModel(tool, raw)
+	b.normModel[k] = norm
+	return norm
+}
+
 // lookup 查请求当时生效的基础单价与订阅折算规则；价格库命中时返回 price_id，内建价目返回 nil。
 func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.SubscriptionRule, priceID *int64, ok bool) {
 	if ev.Model == nil || *ev.Model == "" {
@@ -315,10 +332,11 @@ func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.Subscri
 		tool = b.src.Tool()
 	}
 	at := evTime(ev.Ts)
-	rule = usage.SubscriptionRuleFor(tool, *ev.Model, ev.Tier, at)
+	norm := b.normalizedModel(tool, *ev.Model)
+	rule = usage.SubscriptionRuleForNormalized(tool, norm, ev.Tier, at)
 
 	if b.src.BuiltInPricing() {
-		base, ok = usage.LookupBasePrice(tool, *ev.Model, at)
+		base, ok = usage.LookupBasePriceNormalized(norm, at)
 		return base, rule, nil, ok
 	}
 	name, _ := b.Resolve(ev.Model)

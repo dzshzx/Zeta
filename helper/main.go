@@ -85,12 +85,6 @@ func main() {
 		e := harness.NewEnv()
 		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "usage" {
-		os.Exit(usagestats.Run(os.Args[2:], buildInfo().Version, os.Stdin, os.Stdout, os.Stderr))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "switch" {
-		os.Exit(switchcli.Run(os.Args[2:], os.Stdout, os.Stderr))
-	}
 	os.Exit(runWithIO(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
@@ -211,10 +205,6 @@ func dispatch(e *harness.Env, o *fsutil.Emitter, args []string) error {
 	}
 	rest := args[1:]
 	switch args[0] {
-	case "session-start":
-		if len(rest) == 0 {
-			return sessions.CmdSessionStart(e, o, os.Stdin)
-		}
 	case "desk":
 		if len(rest) == 2 && fsutil.IsSessionID(rest[0]) {
 			return sessions.CmdDesk(e, os.Stdout, rest[0], rest[1])

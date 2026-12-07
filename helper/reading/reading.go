@@ -248,8 +248,8 @@ func sanitizeSegment(s string) string {
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-// cleanRatioPercent 清理比例换算或减法带来的二进制浮点尾差（如 10.2 - 7.2 = 3.000000000000001）。
-func cleanRatioPercent(p float64) float64 {
+// CleanPercent 清理比例换算或减法带来的二进制浮点尾差（如 10.2 - 7.2 = 3.000000000000001）。
+func CleanPercent(p float64) float64 {
 	if !isFinite(p) || math.Abs(p) >= 1e6 {
 		return p
 	}
@@ -293,7 +293,7 @@ func Next(e Entry, now int64, last Line) (line Line, ok bool) {
 	if e.Used > last.Used {
 		return line, true
 	}
-	if cleanRatioPercent(last.Used-e.Used) >= DropMin {
+	if CleanPercent(last.Used-e.Used) >= DropMin {
 		from := last.Used
 		line.DroppedFrom = &from
 		return line, true

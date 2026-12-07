@@ -301,7 +301,11 @@ func inferTool(model string) string {
 
 // LookupBasePrice 查询模型在时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
 func LookupBasePrice(tool, model string, at time.Time) (ModelPrice, bool) {
-	norm := NormalizeModel(tool, model)
+	return LookupBasePriceNormalized(NormalizeModel(tool, model), at)
+}
+
+// LookupBasePriceNormalized 按已归一化的模型名查询时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
+func LookupBasePriceNormalized(norm string, at time.Time) (ModelPrice, bool) {
 	versions, ok := basePrices[norm]
 	if !ok || len(versions) == 0 {
 		return ModelPrice{}, false

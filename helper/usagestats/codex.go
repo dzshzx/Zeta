@@ -3,66 +3,30 @@
 package usagestats
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/reading"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const codexDefaultAccount = acctlog.ToolCodex
 
 var (
-	codexPrimary   = newCodexSource(codexDefaultAccount)
+	codexPrimary   = newBuiltInToolSource(acctlog.ToolCodex, codexDefaultAccount, false, nil)
 	codexTargetSrc = codexPrimary.cloneAs(targetSource)
 )
 
-type codexSource struct {
-	baseSource
-}
+func init() { codexPrimary.syncFn = syncCodexSource }
 
-func newCodexSource(acct string) *codexSource {
-	name := sourceKey(acctlog.ToolCodex, acct)
-	if isTargetSource(acct) {
-		name = targetSourceFor(acctlog.ToolCodex)
-	}
-	return &codexSource{
-		baseSource: baseSource{
-			name:               name,
-			tool:               acctlog.ToolCodex,
-			account:            acct,
-			currency:           "USD",
-			symbol:             "$",
-			builtInPricing:     true,
-			longContextPremium: false,
-		},
-	}
-}
-
-func (s *codexSource) cloneAs(acct string) *codexSource {
-	own := newCodexSource(acct)
-	own.priceFrom = codexPrimary.name
-	return own
-}
-
-func (s *codexSource) ParsePrices(string) []PriceRow { return nil }
-
-func (s *codexSource) ModelKey(model string) string {
-	return usage.ModelKey(acctlog.ToolCodex, model)
-}
-
-func (s *codexSource) CollectReadings(ctx *Context) error {
-	return collectReadingsFor(ctx, s)
-}
-
-// Sync 扫描 Codex 的 sessions 与 archived_sessions，所有 Codex 账号共用同一轮扫描结果。
-func (s *codexSource) Sync(ctx *Context) (SyncStats, error) {
-	if s != codexPrimary {
-		return sessionStats(ctx, s)
-	}
+// syncCodexSource 扫描 Codex 的 sessions 与 archived_sessions，所有 Codex 账号共用同一轮扫描结果。
+func syncCodexSource(ctx *Context) (SyncStats, error) {
 	root := ctx.Args.CodexHome
 	if root == "" || !isDir(root) {
 		ctx.toolSync[acctlog.ToolCodex] = &toolSyncStats{added: map[string]int{}}
@@ -82,7 +46,7 @@ func (s *codexSource) Sync(ctx *Context) (SyncStats, error) {
 		return stats, err
 	}
 	ctx.toolSync[acctlog.ToolCodex] = &toolSyncStats{SyncStats: stats, added: addedBySource}
-	stats.EventsAdded = addedBySource[s.name]
+	stats.EventsAdded = addedBySource[codexPrimary.name]
 	return stats, nil
 }
 
@@ -91,6 +55,7 @@ func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, added
 	if err != nil {
 		return err
 	}
+	var pendingReadings []pendingCodexReading
 	for _, path := range paths {
 		stats.FilesScanned++
 		key := codexstore.StableFileKey(path)
@@ -110,7 +75,7 @@ func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, added
 				len(res.BadLines), path, res.BadLines[0].Line, truncateRunes(res.BadLines[0].Err, 160)))
 		}
 		for _, re := range res.Events {
-			if err := ingestCodexEvent(ctx, attrib, re, addedBySource); err != nil {
+			if err := ingestCodexEvent(ctx, attrib, re, addedBySource, &pendingReadings); err != nil {
 				return err
 			}
 		}
@@ -125,10 +90,22 @@ func syncCodexFiles(ctx *Context, paths []string, attrib *toolAttribution, added
 			}
 		}
 	}
-	return nil
+	return flushCodexRolloutReadings(ctx, pendingReadings)
 }
 
-func ingestCodexEvent(ctx *Context, attrib *toolAttribution, re codexstore.RolloutUsageEvent, addedBySource map[string]int) error {
+type pendingCodexReading struct {
+	source        string
+	tool          string
+	account       string
+	accountID     string
+	limitID       string
+	windowMinutes int64
+	ts            float64
+	usedPercent   float64
+	resetsAt      int64
+}
+
+func ingestCodexEvent(ctx *Context, attrib *toolAttribution, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
 	acct, acctID, isTarget := attrib.resolve(re.ThreadID, re.RootSessionID, re.Ts)
 	if acctID == "" && re.CreatorAccountID != "" {
 		// rollout 里的 creator_account_id 是原始账号 ID，须按 slotstore.AccountKey 归一为 16 位短哈希，
@@ -196,33 +173,101 @@ func ingestCodexEvent(ctx *Context, attrib *toolAttribution, re codexstore.Rollo
 		addedBySource[dst.Name()]++
 	}
 	if !isTarget && re.RateLimit != nil {
-		return ingestCodexRolloutRateLimit(ctx, dst, acctID, re.Ts, re.RateLimit)
+		collectCodexRolloutRateLimit(dst, acctID, re.Ts, re.RateLimit, pending)
 	}
 	return nil
 }
 
-func ingestCodexRolloutRateLimit(ctx *Context, dst Source, acctID string, ts float64, rl *codexstore.RolloutRateLimit) error {
+func collectCodexRolloutRateLimit(dst Source, acctID string, ts float64, rl *codexstore.RolloutRateLimit, pending *[]pendingCodexReading) {
 	limitID := strings.TrimSpace(rl.LimitID)
 	if limitID == "" {
 		limitID = "codex"
 	}
 	if !isSubscriptionPool(limitID) {
-		return nil
+		return
 	}
 	for _, w := range rl.Windows {
 		if w.WindowMinutes < minWeeklyWindowMinutes || w.ResetsAt <= 0 {
 			continue
 		}
-		// Codex rollout 的 used_percent 固定为 1% 整数步进。
-		const codexStep = 1.0
+		*pending = append(*pending, pendingCodexReading{
+			source:        dst.Name(),
+			tool:          dst.Tool(),
+			account:       dst.AccountName(),
+			accountID:     acctID,
+			limitID:       limitID,
+			windowMinutes: w.WindowMinutes,
+			ts:            ts,
+			usedPercent:   w.UsedPercent,
+			resetsAt:      w.ResetsAt,
+		})
+	}
+}
+
+// flushCodexRolloutReadings 按时间顺序对 Codex rollout 读数应用 reading.Next 去重与同周期回落检测后再入库。
+func flushCodexRolloutReadings(ctx *Context, pending []pendingCodexReading) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(pending, func(a, b pendingCodexReading) int {
+		if c := cmp.Compare(a.source, b.source); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.limitID, b.limitID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ts, b.ts)
+	})
+	const codexStep = 1.0
+	lastByPool := map[[2]string]reading.Line{}
+	for _, r := range pending {
+		k := [2]string{r.source, r.limitID}
+		last, loaded := lastByPool[k]
+		if !loaded {
+			var err error
+			last, err = loadLatestReading(ctx.DB, r.source, r.limitID)
+			if err != nil {
+				return err
+			}
+			lastByPool[k] = last
+		}
+		line, ok := reading.Next(reading.Entry{
+			Tool:          r.tool,
+			Account:       r.account,
+			AccountID:     r.accountID,
+			LimitID:       r.limitID,
+			WindowMinutes: int(r.windowMinutes),
+			Used:          r.usedPercent,
+			ResetsAt:      r.resetsAt,
+			Step:          codexStep,
+		}, int64(r.ts), last)
+		if !ok {
+			continue
+		}
 		if _, err := ctx.AddReadingFull(
-			dst.Name(), dst.Tool(), dst.AccountName(), acctID,
-			limitID, w.WindowMinutes, ts, w.UsedPercent, codexStep, w.ResetsAt, nil,
+			r.source, r.tool, r.account, r.accountID,
+			r.limitID, r.windowMinutes, r.ts, line.Used, codexStep, line.ResetsAt, line.DroppedFrom,
 		); err != nil {
 			return err
 		}
+		lastByPool[k] = line
 	}
 	return nil
+}
+
+func loadLatestReading(db *DB, source, limitID string) (reading.Line, error) {
+	rows, err := db.Query(
+		"SELECT ts, used_percent, resets_at FROM readings WHERE source=? AND limit_id=? ORDER BY ts DESC LIMIT 1",
+		source, limitID,
+	)
+	if err != nil || len(rows) == 0 {
+		return reading.Line{}, err
+	}
+	return reading.Line{
+		TS:       int64(rows[0].Float("ts")),
+		Used:     rows[0].Float("used_percent"),
+		ResetsAt: rows[0].Int("resets_at"),
+	}, nil
 }
 
 func loadToolFileStates(db *DB, source string) (map[string]string, error) {

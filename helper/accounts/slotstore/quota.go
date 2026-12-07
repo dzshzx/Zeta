@@ -54,7 +54,11 @@ func (q QuotaStore) activeEligible() (key, plan string, ok bool) {
 		return "", "", false
 	}
 	ref, info := q.Store.inspectActiveCred(q.Home)
-	if !info.Valid || !info.QuotaEligible || ref.key == "" {
+	return q.eligibleFrom(ds, ref, info, false)
+}
+
+func (q QuotaStore) eligibleFrom(ds DiskState, ref slotRef, info CredInfo, isRelay bool) (key, plan string, ok bool) {
+	if isRelay || !info.Valid || !info.QuotaEligible || ref.key == "" {
 		return "", "", false
 	}
 	return ref.key, ds.Plans[ref.key], true
@@ -69,8 +73,8 @@ func (q QuotaStore) getForKey(key, fallbackPlan string) (*accounts.Snapshot, err
 
 // Get 读取当前在用账号最近一次缓存的额度；在中转、未登录或尚无读数时返回 nil。
 func (q QuotaStore) Get() (*accounts.Snapshot, error) {
-	q.Store.ensureMigrated(q.Home)
-	key, plan, ok := q.activeEligible()
+	ds, ref, info, isRelay := q.Store.ensureMigratedInspect(q.Home)
+	key, plan, ok := q.eligibleFrom(ds, ref, info, isRelay)
 	if !ok {
 		return nil, nil
 	}
@@ -108,9 +112,9 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
-	q.Store.ensureMigrated(q.Home)
+	ds, ref, info, isRelay := q.Store.ensureMigratedInspect(q.Home)
 	q.Store.quotaMu.Lock()
-	key, plan, ok := q.activeEligible()
+	key, plan, ok := q.eligibleFrom(ds, ref, info, isRelay)
 	parsed = q.normalizeSnapshot(parsed, plan)
 	if !ok {
 		q.Store.quotaMu.Unlock()
@@ -131,15 +135,15 @@ func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 		return accounts.Snapshot{}, false, err
 	}
 	q.Store.quotaMu.Unlock()
-	q.recordReadings(key, merged, now)
+	q.recordReadings(q.Store.resolveAccountName(q.Home, ds, ref), key, merged, now)
 	return merged, true, nil
 }
 
 // Event 将一条 rate_limit_event 并入当前账号额度，并同步写入结构化读数日志。
 func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	q.Store.ensureMigrated(q.Home)
+	ds, ref, credInfo, isRelay := q.Store.ensureMigratedInspect(q.Home)
 	q.Store.quotaMu.Lock()
-	key, plan, ok := q.activeEligible()
+	key, plan, ok := q.eligibleFrom(ds, ref, credInfo, isRelay)
 	if !ok {
 		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, nil
@@ -165,17 +169,13 @@ func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, 
 	saveErr := q.save(key, snap)
 	q.Store.quotaMu.Unlock()
 	if saveErr == nil {
-		q.recordReadings(key, snap, now)
+		q.recordReadings(q.Store.resolveAccountName(q.Home, ds, ref), key, snap, now)
 	}
 	return snap, true, saveErr
 }
 
-func (q QuotaStore) recordReadings(accountID string, snap accounts.Snapshot, now time.Time) {
-	if q.Home == "" || snap.Unavailable || len(snap.Windows) == 0 {
-		return
-	}
-	acctName, _, isRelay := q.Store.CurrentAccount(q.Home)
-	if isRelay || acctName == "" {
+func (q QuotaStore) recordReadings(acctName, accountID string, snap accounts.Snapshot, now time.Time) {
+	if q.Home == "" || acctName == "" || snap.Unavailable || len(snap.Windows) == 0 {
 		return
 	}
 	tool := q.Store.spec.QuotaPrefix
@@ -193,12 +193,7 @@ func snapshotUnchanged(a, b accounts.Snapshot) bool {
 		a.Unavailable == b.Unavailable &&
 		a.Blocked == b.Blocked &&
 		a.BlockedUntil.Equal(b.BlockedUntil) &&
-		slices.EqualFunc(a.Windows, b.Windows, func(x, y accounts.Window) bool {
-			return x.Kind == y.Kind && x.Group == y.Group && x.Scope == y.Scope &&
-				x.LimitID == y.LimitID && x.WindowMinutes == y.WindowMinutes && x.Step == y.Step &&
-				x.Used == y.Used && x.ResetsAt.Equal(y.ResetsAt) && x.Severity == y.Severity &&
-				x.Active == y.Active && x.Label == y.Label && x.LabelCode == y.LabelCode
-		})
+		slices.EqualFunc(a.Windows, b.Windows, accounts.Window.Equal)
 }
 
 func (q QuotaStore) save(key string, snap accounts.Snapshot) error {

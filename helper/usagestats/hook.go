@@ -20,11 +20,18 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 )
 
-// currentAccount 返回本进程所属的名字（account.Name）与它是不是非账号目标。
-func currentAccount() (name string, target bool) {
-	name = account.Name()
+// currentAccount 返回本进程所属的名字（account.NameAt）、稳定账号 ID（非目标时）与是否为非账号目标。
+func currentAccount() (name, accountID string, target bool) {
 	home, err := os.UserHomeDir()
-	return name, err == nil && account.IsTarget(home, name)
+	name = account.NameAt(home)
+	if err != nil {
+		return name, "", false
+	}
+	target = account.IsTarget(home, name)
+	if !target {
+		accountID = claudeswitch.CurrentAccountIDForEnv(home)
+	}
+	return name, accountID, target
 }
 
 // runHook 是 hook <事件>，目前只有 session-start。
@@ -49,13 +56,7 @@ func registerSession(args *Args, stdin io.Reader, now time.Time) error {
 	if payload.SessionID == "" {
 		return fmt.Errorf("hook 输入里没有 session_id")
 	}
-	name, target := currentAccount()
-	accountID := ""
-	if !target {
-		if home, err := os.UserHomeDir(); err == nil {
-			accountID = claudeswitch.CurrentAccountID(home)
-		}
-	}
+	name, accountID, target := currentAccount()
 	return acctlog.AppendSession(args.DataDir, acctlog.SessionEntry{
 		Tool:      acctlog.ToolClaude,
 		SessionID: payload.SessionID,

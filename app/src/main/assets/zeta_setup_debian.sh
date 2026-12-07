@@ -186,7 +186,7 @@ agy|install-agy)
   agy_cfg="$HOME/.gemini/antigravity-cli/settings.json"
   mkdir -p "$HOME/.gemini/antigravity-cli"
   # shellcheck disable=SC2016
-  hook_cmd='h=~/.cache/zeta/bin/zeta-helper; [ -x "$h" ] || h=~/.cache/zeta-dev/bin/zeta-helper; [ -x "$h" ] && exec "$h" session-start; exit 0'
+  hook_cmd='h=~/.cache/"${ZETA_NAME:-zeta}"/bin/zeta-helper; [ -x "$h" ] || h=~/.cache/zeta-dev/bin/zeta-helper; [ -x "$h" ] && exec "$h" session-start; exit 0'
   existing='{}'
   if [ -f "$agy_cfg" ] && jq -e 'type == "object"' "$agy_cfg" >/dev/null 2>&1; then
     existing=$(cat "$agy_cfg")

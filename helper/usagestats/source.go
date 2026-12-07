@@ -3,12 +3,13 @@ package usagestats
 
 import (
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // Event 是一次模型请求（events 表的一行），按 5 类正交 token 与辅助 reasoning_tokens 存储。
@@ -163,8 +164,50 @@ func (b *baseSource) LongContextPremium() bool     { return b.longContextPremium
 func (b *baseSource) PriceFrom() string            { return b.priceFrom }
 func (b *baseSource) ModelKey(model string) string { return model }
 
-// slotNamePattern 与 slotstore.ValidAccountName 一致，用于校验 Codex / Antigravity 槽位名。
-var slotNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
+// builtInToolSource 承载采用内建价目表的工具来源（Codex / Antigravity），消除各工具对称空包装。
+type builtInToolSource struct {
+	baseSource
+	primary *builtInToolSource
+	syncFn  func(*Context) (SyncStats, error)
+}
+
+func newBuiltInToolSource(tool, acct string, longContextPremium bool, syncFn func(*Context) (SyncStats, error)) *builtInToolSource {
+	name := sourceKey(tool, acct)
+	if isTargetSource(acct) {
+		name = targetSourceFor(tool)
+	}
+	s := &builtInToolSource{
+		baseSource: baseSource{
+			name:               name,
+			tool:               tool,
+			account:            acct,
+			currency:           "USD",
+			symbol:             "$",
+			builtInPricing:     true,
+			longContextPremium: longContextPremium,
+		},
+		syncFn: syncFn,
+	}
+	s.primary = s
+	return s
+}
+
+func (s *builtInToolSource) cloneAs(acct string) *builtInToolSource {
+	own := newBuiltInToolSource(s.tool, acct, s.longContextPremium, s.syncFn)
+	own.primary = s.primary
+	own.priceFrom = s.primary.name
+	return own
+}
+
+func (s *builtInToolSource) ParsePrices(string) []PriceRow    { return nil }
+func (s *builtInToolSource) ModelKey(model string) string     { return usage.ModelKey(s.tool, model) }
+func (s *builtInToolSource) CollectReadings(c *Context) error { return collectReadingsFor(c, s) }
+func (s *builtInToolSource) Sync(ctx *Context) (SyncStats, error) {
+	if s != s.primary {
+		return sessionStats(ctx, s)
+	}
+	return s.syncFn(ctx)
+}
 
 // validToolAccount 校验 tool 下的账号名格式：Claude 沿用 account.Valid，Codex / Agy 用槽位名规则。
 func validToolAccount(tool, name string) bool {
@@ -172,7 +215,7 @@ func validToolAccount(tool, name string) bool {
 	case "", acctlog.ToolClaude:
 		return account.Valid(name)
 	case acctlog.ToolCodex, acctlog.ToolAgy:
-		return slotNamePattern.MatchString(name)
+		return slotstore.ValidAccountName(name)
 	default:
 		return false
 	}

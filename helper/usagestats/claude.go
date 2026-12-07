@@ -33,42 +33,52 @@ var (
 	targetSrc = primary.cloneAs(targetSource)
 )
 
+type toolSpec struct {
+	primary       Source
+	target        Source
+	defaultAcct   string
+	cloneAsSource func(acct string) Source
+}
+
+func specForTool(tool string) toolSpec {
+	switch tool {
+	case acctlog.ToolCodex:
+		return toolSpec{
+			primary:       codexPrimary,
+			target:        codexTargetSrc,
+			defaultAcct:   codexDefaultAccount,
+			cloneAsSource: func(acct string) Source { return codexPrimary.cloneAs(acct) },
+		}
+	case acctlog.ToolAgy:
+		return toolSpec{
+			primary:       agyPrimary,
+			target:        agyTargetSrc,
+			defaultAcct:   agyDefaultAccount,
+			cloneAsSource: func(acct string) Source { return agyPrimary.cloneAs(acct) },
+		}
+	default:
+		return toolSpec{
+			primary:       primary,
+			target:        targetSrc,
+			defaultAcct:   primaryAccount,
+			cloneAsSource: func(acct string) Source { return primary.cloneAs(acct) },
+		}
+	}
+}
+
 // toolSource 返回 (tool, acct) 对应的来源实例，首次见到时新建并登记进 sources；非账号目标不登记。
 func toolSource(tool, acct string) Source {
+	sp := specForTool(tool)
 	if isTargetSource(acct) {
-		switch tool {
-		case acctlog.ToolCodex:
-			return codexTargetSrc
-		case acctlog.ToolAgy:
-			return agyTargetSrc
-		default:
-			return targetSrc
-		}
+		return sp.target
 	}
 	key := sourceKey(tool, acct)
 	if s, ok := sources[key]; ok {
 		return s
 	}
-	var s Source
-	switch tool {
-	case acctlog.ToolCodex:
-		if acct == codexDefaultAccount {
-			s = codexPrimary
-		} else {
-			s = codexPrimary.cloneAs(acct)
-		}
-	case acctlog.ToolAgy:
-		if acct == agyDefaultAccount {
-			s = agyPrimary
-		} else {
-			s = agyPrimary.cloneAs(acct)
-		}
-	default:
-		if acct == primaryAccount {
-			s = primary
-		} else {
-			s = primary.cloneAs(acct)
-		}
+	s := sp.primary
+	if acct != sp.defaultAcct {
+		s = sp.cloneAsSource(acct)
 	}
 	sources[key] = s
 	return s
@@ -104,14 +114,20 @@ func discoverAccounts(ctx *Context) error {
 			toolSource(lf.Tool, lf.Account)
 		}
 	}
-	rows, err := ctx.DB.Query(`SELECT DISTINCT tool, account FROM events
-UNION SELECT DISTINCT tool, account FROM readings`)
+	// 利用 events_ts(source, ts) 前缀索引按不同 source 跳跃扫描，避免每次打开库都全表扫 events。
+	rows, err := ctx.DB.Query(`WITH RECURSIVE s(source) AS (
+	SELECT MIN(source) FROM events
+	UNION ALL
+	SELECT (SELECT MIN(source) FROM events WHERE source > s.source)
+	FROM s WHERE s.source IS NOT NULL
+)
+SELECT source FROM s WHERE source IS NOT NULL
+UNION SELECT DISTINCT source FROM readings`)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		tool, acct := r.Str("tool"), r.Str("account")
-		if validToolAccount(tool, acct) {
+		if tool, acct, ok := parseSourceKey(r.Str("source")); ok && validToolAccount(tool, acct) {
 			toolSource(tool, acct)
 		}
 	}
@@ -341,16 +357,7 @@ func (s *claudeSource) Sync(ctx *Context) (SyncStats, error) {
 func sessionStats(ctx *Context, src Source) (SyncStats, error) {
 	tool := src.Tool()
 	if _, ok := ctx.toolSync[tool]; !ok {
-		var root Source
-		switch tool {
-		case acctlog.ToolCodex:
-			root = codexPrimary
-		case acctlog.ToolAgy:
-			root = agyPrimary
-		default:
-			root = primary
-		}
-		if _, err := root.Sync(ctx); err != nil {
+		if _, err := specForTool(tool).primary.Sync(ctx); err != nil {
 			return SyncStats{}, err
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -513,13 +512,6 @@ func readTranscriptStepsFrom(path string, offset, size int64) ([]rawStep, int64,
 	if size == 0 {
 		return nil, 0, nil
 	}
-	if offset == 0 && fileEndsWithNewline(path, size) {
-		steps, err := readSteps(path)
-		if err != nil {
-			return nil, offset, err
-		}
-		return steps, size, nil
-	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, offset, err
@@ -550,22 +542,6 @@ func readTranscriptStepsFrom(path string, offset, size int64) ([]rawStep, int64,
 		}
 	}
 	return steps, nextOffset, nil
-}
-
-func fileEndsWithNewline(path string, size int64) bool {
-	if size <= 0 {
-		return false
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	var buf [1]byte
-	if _, err := f.ReadAt(buf[:], size-1); err != nil {
-		return false
-	}
-	return buf[0] == '\n'
 }
 
 func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) TranscriptUsageResult {
@@ -712,17 +688,8 @@ func variantEffort(model string) string {
 }
 
 func parseAgyTimestampSeconds(s string) float64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	for _, layout := range agyTimeLayouts {
-		if t, err := time.Parse(layout, s); err == nil {
-			if t.Year() <= 1971 {
-				return 0
-			}
-			return float64(t.UnixMicro()) / 1e6
-		}
+	if t, ok := parseAgyTime(s); ok {
+		return float64(t.UnixMicro()) / 1e6
 	}
 	return 0
 }
@@ -814,14 +781,11 @@ func collectSessionIDs(agyDir string, invokedByParent map[string][]ChildSessionR
 		seen[id] = true
 		ordered = append(ordered, id)
 	}
-	for _, p := range AllTranscriptFiles(agyDir) {
-		if _, sid, ok := ParseTranscriptPath(p); ok {
-			hasTranscript[sid] = true
-			add(sid)
-		}
-	}
 	entries, _ := os.ReadDir(filepath.Join(agyDir, "brain"))
 	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
 		add(e.Name())
 	}
 	for id := range readDBRows(agyDir) {
@@ -831,6 +795,12 @@ func collectSessionIDs(agyDir string, invokedByParent map[string][]ChildSessionR
 		add(pid)
 		for _, r := range refs {
 			add(r.ChildID)
+		}
+	}
+	slices.Sort(ordered)
+	for _, id := range ordered {
+		if info, err := os.Stat(TranscriptPath(agyDir, id)); err == nil && !info.IsDir() {
+			hasTranscript[id] = true
 		}
 	}
 	return ordered, hasTranscript
@@ -1001,26 +971,18 @@ func WalkUsageSteps(agyDir string, fn func(StepUsage) error) error {
 	if agyDir == "" || fn == nil {
 		return nil
 	}
-	g := BuildSessionGraph(agyDir, nil)
+	stepsByID, invokedByParent, fileOrder, err := scanAllTranscriptSteps(agyDir)
+	if err != nil {
+		return err
+	}
+	g := BuildSessionGraph(agyDir, invokedByParent)
 	visited := map[string]bool{}
 	visit := func(sid string) error {
 		if visited[sid] {
 			return nil
 		}
 		visited[sid] = true
-		steps, err := readWholeSessionUsage(agyDir, sid, g)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return err
-		}
-		for _, su := range steps {
-			if err := fn(su); err != nil {
-				return err
-			}
-		}
-		return nil
+		return emitSessionSteps(stepsByID[sid], g.ParentOf(sid), g.RootOf(sid), g.AgentOf(sid), fn)
 	}
 	for _, root := range g.RootSessions() {
 		if err := visit(root); err != nil {
@@ -1032,11 +994,48 @@ func WalkUsageSteps(agyDir string, fn func(StepUsage) error) error {
 			}
 		}
 	}
-	for _, p := range AllTranscriptFiles(agyDir) {
-		if _, sid, ok := ParseTranscriptPath(p); ok {
-			if err := visit(sid); err != nil {
-				return err
+	for _, sid := range fileOrder {
+		if err := visit(sid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanAllTranscriptSteps(agyDir string) (map[string][]StepUsage, map[string][]ChildSessionRef, []string, error) {
+	files := AllTranscriptFiles(agyDir)
+	stepsByID := make(map[string][]StepUsage, len(files))
+	invokedByParent := make(map[string][]ChildSessionRef, len(files))
+	fileOrder := make([]string, 0, len(files))
+	for _, p := range files {
+		_, sid, ok := ParseTranscriptPath(p)
+		if !ok {
+			continue
+		}
+		steps, err := readSteps(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
 			}
+			return nil, nil, nil, err
+		}
+		res := extractStepsUsage(agyDir, sid, p, steps, TranscriptUsageState{})
+		stepsByID[sid] = res.Steps
+		if len(res.State.InvokedChildren) > 0 {
+			invokedByParent[sid] = res.State.InvokedChildren
+		}
+		fileOrder = append(fileOrder, sid)
+	}
+	return stepsByID, invokedByParent, fileOrder, nil
+}
+
+func emitSessionSteps(steps []StepUsage, parent, root, agent string, fn func(StepUsage) error) error {
+	for _, su := range steps {
+		su.ParentSessionID = parent
+		su.RootSessionID = root
+		su.Agent = agent
+		if err := fn(su); err != nil {
+			return err
 		}
 	}
 	return nil
