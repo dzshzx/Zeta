@@ -765,6 +765,9 @@ internal constructor(
     fun claudeDefaults(backend: String, harness: String = Harnesses.DEFAULT): ClaudeDefaults? =
         modelStates[harnessKey(backend, harness)]?.defaults
 
+    fun claudeDefaultsError(backend: String, harness: String = Harnesses.DEFAULT): String? =
+        modelStates[harnessKey(backend, harness)]?.defaultsError
+
     fun defaultPermissionMode(backend: String, harness: String = Harnesses.DEFAULT): String? =
         claudeDefaults(backend, harness)?.let {
             it.permissionMode ?: Harnesses.desc(harness).defaultMode.ifEmpty { "default" }
@@ -777,7 +780,15 @@ internal constructor(
     ) {
         val state = modelState(backend, harness)
         state.readingDefaults = null
+        state.defaultsError = null
         state.defaults = defaults
+    }
+
+    fun ensureClaudeDefaults(
+        backend: String,
+        harness: String = defaultHarness(backend),
+    ) {
+        if (claudeDefaults(backend, harness) == null) refreshClaudeDefaults(backend, harness)
     }
 
     fun refreshClaudeDefaults(
@@ -793,6 +804,7 @@ internal constructor(
         if (modelStates[key]?.readingDefaults != null) return
         val activeBridge = bridgeProvider()?.config ?: return
         if (!usable(backend)) return
+        modelState(backend, harness).defaultsError = null
         val localGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
         readOnce(
             backend,
@@ -800,7 +812,11 @@ internal constructor(
             "zeta-defaults",
             { activeBridge.fetchDeviceDefaults(backend, harness) },
             DeviceModelState::readingDefaults,
+            onFailure = { err ->
+                defaultsError = err.message?.trim().orEmpty().ifEmpty { err.javaClass.simpleName }
+            },
         ) { merged ->
+            defaultsError = null
             defaults = merged.defaults
             merged.local?.let { applyHubClaudeLocal(backend, it, localGen) }
         }
@@ -892,6 +908,7 @@ internal constructor(
         name: String,
         read: (ClaudeConfigCore) -> T,
         pending: KMutableProperty1<DeviceModelState, Any?>,
+        onFailure: DeviceModelState.(Throwable) -> Unit = {},
         accept: DeviceModelState.(T) -> Unit,
     ) {
         val domain = SettingsWriteGenerations.model(backend, harness)
@@ -901,11 +918,14 @@ internal constructor(
         pending.set(state, request)
         val config = configCoreProvider(backend, harness)
         thread(name = name, isDaemon = true) {
-            val result = runCatching { read(config) }.getOrNull()
+            val result = runCatching { read(config) }
             main.post {
                 if (writeGens.isCurrent(domain, gen) && pending.get(state) === request) {
                     pending.set(state, null)
-                    if (result != null) state.accept(result)
+                    result.fold(
+                        onSuccess = { state.accept(it) },
+                        onFailure = { state.onFailure(it) },
+                    )
                 }
             }
         }
@@ -913,6 +933,7 @@ internal constructor(
 
     private class DeviceModelState {
         var defaults by mutableStateOf<ClaudeDefaults?>(null)
+        var defaultsError by mutableStateOf<String?>(null)
         var choices by mutableStateOf<HubModelChoices?>(null)
         var readingDefaults by mutableStateOf<Any?>(null)
         var readingChoices by mutableStateOf<Any?>(null)

@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -464,6 +465,59 @@ class ClaudeDefaultsTest {
             // 空着的新对话换到导入的默认工作目录
             h.conversations.renewBlank()
             assertEquals("/workspace/other", h.conversations.current.cwd)
+        }
+    }
+
+    /** 读取默认值失败时记录错误并允许经 ensureClaudeDefaults 重读恢复；已有默认值时 ensureClaudeDefaults 不重复发请求。 */
+    @Test
+    fun defaultsErrorRecordsFailureAndEnsureRetriesUntilLoaded() {
+        val calls = AtomicInteger(0)
+        val shouldFail = AtomicBoolean(true)
+        val transport =
+            InMemoryHubTransport()
+                .onCall("claudecfg.models") {
+                    Json.parseToJsonElement("""{"source":"harness","models":[]}""")
+                }
+                .onCall("claudecfg.defaults") {
+                    calls.incrementAndGet()
+                    if (shouldFail.get()) error("settings.json 损坏")
+                    Json.parseToJsonElement(
+                        """{"defaults":{"model":"sonnet","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[0,50,70,90],"autoTitle":true,"cwd":"/work"}}""",
+                    )
+                }
+        testDeviceHarness(app, transport = transport).use { h ->
+            h.bridge.start()
+            h.flush()
+            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
+            awaitCore {
+                h.deviceSettings.claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE) != null
+            }
+            assertNull(h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE))
+            assertTrue(
+                h.deviceSettings
+                    .claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE)!!
+                    .contains(
+                        "settings.json 损坏",
+                    ),
+            )
+            val afterFailCalls = calls.get()
+
+            shouldFail.set(false)
+            h.deviceSettings.ensureClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
+            awaitCore { h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE) != null }
+            assertNull(h.deviceSettings.claudeDefaultsError(Backends.LOCAL, Harnesses.CLAUDE))
+            assertEquals(
+                "sonnet",
+                h.deviceSettings.claudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)?.model,
+            )
+            val afterSuccessCalls = calls.get()
+            assertTrue(afterSuccessCalls > afterFailCalls)
+
+            // 已有默认值后再调用 ensureClaudeDefaults 不重复向中枢发请求
+            h.deviceSettings.ensureClaudeDefaults(Backends.LOCAL, Harnesses.CLAUDE)
+            h.flush()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(afterSuccessCalls, calls.get())
         }
     }
 }

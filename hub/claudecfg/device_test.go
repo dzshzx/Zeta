@@ -9,7 +9,10 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/claudecfg"
@@ -211,5 +214,107 @@ func TestDeviceSettingsConcurrentWritesKeepEveryItem(t *testing.T) {
 		if d.AutoTitle() {
 			t.Errorf("h%d 的自动标题丢了", i)
 		}
+	}
+}
+
+func TestReadDefaultsRetriesTransientErrorsWithBackoff(t *testing.T) {
+	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := claudecfg.DeviceSettings(p, "h1")
+	var waited []time.Duration
+	restore := claudecfg.OverrideDefaultsRetryWaitForTest(func(_ context.Context, d time.Duration) bool {
+		waited = append(waited, d)
+		return true
+	})
+	defer restore()
+
+	calls := 0
+	core := coreapi.New(stubCaller(func(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
+		if method != "config.defaults.read" {
+			return nil, errors.New("unexpected " + method)
+		}
+		calls++
+		if calls < 3 {
+			return nil, errors.New("temporary dial reset")
+		}
+		return json.RawMessage(`{"model":"sonnet","permissionMode":"default","efforts":[],"effort":"medium","compactWindow":0}`), nil
+	}))
+
+	got, err := claudecfg.ReadDefaults(context.Background(), core, dev, "/work")
+	if err != nil {
+		t.Fatalf("ReadDefaults 应在重试后成功: %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("calls = %d, want 3", calls)
+	}
+	wantWaited := []time.Duration{300 * time.Millisecond, 800 * time.Millisecond}
+	if !slices.Equal(waited, wantWaited) {
+		t.Fatalf("waited = %v, want %v", waited, wantWaited)
+	}
+	if got.Defaults.Model != "sonnet" {
+		t.Fatalf("model = %q, want sonnet", got.Defaults.Model)
+	}
+
+	// 连续 3 次瞬态失败时不再无限重试，返回最后一次错误。
+	waited = nil
+	calls = 0
+	coreFail := coreapi.New(stubCaller(func(_ context.Context, _ string, _ map[string]any) (json.RawMessage, error) {
+		calls++
+		return nil, fmt.Errorf("transient #%d", calls)
+	}))
+	_, err = claudecfg.ReadDefaults(context.Background(), coreFail, dev, "/work")
+	if err == nil || err.Error() != "transient #3" {
+		t.Fatalf("err = %v, want transient #3", err)
+	}
+	if calls != 3 || !slices.Equal(waited, wantWaited) {
+		t.Fatalf("exhausted retries calls=%d waited=%v", calls, waited)
+	}
+}
+
+func TestReadDefaultsDoesNotRetryPermanentOrCancelledErrors(t *testing.T) {
+	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := claudecfg.DeviceSettings(p, "h1")
+	var waited []time.Duration
+	restore := claudecfg.OverrideDefaultsRetryWaitForTest(func(_ context.Context, d time.Duration) bool {
+		waited = append(waited, d)
+		return true
+	})
+	defer restore()
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+	}{
+		{"reply", context.Background(), &hostlink.ReplyError{Message: "bad json"}},
+		{"noresult", context.Background(), coreapi.ErrNoResult},
+		{"hostkey", context.Background(), &sshlink.HostKeyChangedError{Seen: "abc"}},
+		{"passphrase", context.Background(), sshlink.ErrPassphraseMissing},
+		{"canceled", canceledCtx, errors.New("canceled")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			waited = nil
+			calls := 0
+			core := coreapi.New(stubCaller(func(_ context.Context, _ string, _ map[string]any) (json.RawMessage, error) {
+				calls++
+				return nil, tc.err
+			}))
+			_, err := claudecfg.ReadDefaults(tc.ctx, core, dev, "/work")
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if calls != 1 || len(waited) != 0 {
+				t.Fatalf("should not retry %s: calls=%d waited=%v", tc.name, calls, waited)
+			}
+		})
 	}
 }

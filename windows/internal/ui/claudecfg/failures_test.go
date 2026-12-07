@@ -2,10 +2,9 @@ package claudecfg
 
 import (
 	"errors"
-	"slices"
-	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -61,14 +60,17 @@ func TestAddCommandServer(t *testing.T) {
 	f.see("files", "/opt/mcp/files --root /home/me/my docs -v")
 }
 
-// 核心读不到时说出来：新对话默认一组的说明里写读取失败和原因，MCP 服务器页初次失败原地显示错误与重试，重试成功后恢复。
+// 核心读不到时说出来：新对话默认初次失败原地显示错误与重试按钮，点重试恢复，MCP 服务器页同理。
 func TestLoadFailuresAreShown(t *testing.T) {
 	f := newFixture(t, Options{})
+	failDefaults := true
 	failMcp := true
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
 		switch method {
 		case "config.defaults.read":
-			return nil, true, errors.New("设备上的 settings.json 读不出来")
+			if failDefaults {
+				return nil, true, &hostlink.ReplyError{Message: "设备上的 settings.json 读不出来"}
+			}
 		case "config.mcp.list":
 			if failMcp {
 				return nil, true, errors.New("claude mcp list 退出码 1")
@@ -78,9 +80,14 @@ func TestLoadFailuresAreShown(t *testing.T) {
 	})
 	f.page.RefreshDefaults()
 	f.tt.Frame()
-	if !uiShowsPart(f, locales.ClaudecfgLoadFailed("设备上的 settings.json 读不出来")) {
-		t.Errorf("没写读取失败：%q", f.tt.Texts())
+	f.see(locales.ClaudecfgNotRead("Claude Code"), "设备上的 settings.json 读不出来", locales.CommonRetry())
+	failDefaults = false
+	f.click(locales.CommonRetry())
+	f.tt.Frame()
+	if f.tt.HasText("设备上的 settings.json 读不出来") {
+		t.Errorf("默认值重试成功后还显示错误：%q", f.tt.Texts())
 	}
+	f.see(locales.ClaudecfgDefaultModel(), locales.ClaudecfgDefaultEffort())
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
 	f.see(locales.ClaudecfgMcpLoadFailed(), "claude mcp list 退出码 1", locales.CommonRetry())
 	failMcp = false
@@ -205,12 +212,6 @@ func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
 	if !f.page.opts.Device.AutoCompact() {
 		t.Fatal("远端同步成功后本地 autoCompact 应变为 true")
 	}
-}
-
-// uiShowsPart：界面上有一段字含着 part（说明这类把几句拼在一起的字）。
-func uiShowsPart(f *fixture, part string) bool {
-	f.tt.Frame()
-	return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, part) })
 }
 
 // 切换自动压缩时后台只改远端，本机这项设置回到界面线程才写：本机这几项（自动压缩、压缩时机、自动标题）存在同一串里，

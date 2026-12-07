@@ -5,7 +5,9 @@ import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +25,7 @@ import com.dzshzx.zeta.shots.FixedMotion
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.settings.SettingsLink
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -200,5 +203,38 @@ class AppPagesTest {
         on(settingsHome, hostPage)
         back()
         on(greeting, settingsHome)
+    }
+
+    /** 主机页读取默认值失败时原地显示错误原因与重试按钮，不退出页面点重试即可恢复显示默认值行。 */
+    @Test
+    fun hostDefaultsFailureShowsErrorAndRetriesInPlace() {
+        val hostPage = Strings.settingsHostDefaultHarness()
+        val notRead = Strings.settingsDefaultsNotRead(Harnesses.title(Harnesses.CLAUDE))
+        await(greeting)
+        compose.runOnIdle {
+            runtime.deviceSettings.resetModels(Backends.LOCAL, Harnesses.CLAUDE, reread = false)
+        }
+        link("Phone")
+        back()
+        on(settingsHome)
+        compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
+        on(hostPage)
+
+        await(notRead)
+        assertTrue(
+            compose
+                .onAllNodesWithText("offline", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+
+        transport.onCall("claudecfg.defaults") {
+            Json.parseToJsonElement(
+                """{"defaults":{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[0,50,70,90],"autoTitle":true,"cwd":"/work"}}""",
+            )
+        }
+        compose.onAllNodesWithContentDescription(Strings.commonRetry()).onFirst().performClick()
+        await(Strings.settingsDefaultsEffort())
+        await(notRead, present = false)
     }
 }
