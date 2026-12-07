@@ -78,9 +78,6 @@ type Spec struct {
 	Harness string
 	// Options 是起进程用的设置，打开以后可以用 SetOptions 改。
 	Options coreapi.Options
-	// Phone 与 MCPConfig 是手机工具能力与 MCP 配置（会在 conv.open 时合并进 Options；运行期可用 SetPhone 动态修改）。
-	Phone     bool
-	MCPConfig json.RawMessage
 	// Choices 是用户在这个对话里选的模型、思考强度、权限模式、工具及新对话启动项，Set* 记下，每次打开都带上。
 	Choices coreapi.Choices
 	// BeforeOpen 在新建 *Conversation 后、发出 conv.open 之前同步调用（可为 nil），
@@ -222,9 +219,17 @@ func (c *Client) Handle(line []byte) bool {
 	return true
 }
 
+// ConversationByName 按连接内对话名（如 w1）查找当前打开的对话。
+func (c *Client) ConversationByName(name string) *Conversation {
+	if name == "" {
+		return nil
+	}
+	return c.find(name)
+}
+
 func isConvPush(t string) bool {
 	switch t {
-	case "conv.state", "conv.items", "conv.turn", "conv.subagent", "conv.task_output", coreapi.EventConvSwarm, "conv.mcp", "conv.reply", "conv.phone_cancel":
+	case "conv.state", "conv.items", "conv.turn", "conv.subagent", "conv.task_output", coreapi.EventConvSwarm:
 		return true
 	}
 	return false

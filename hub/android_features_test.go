@@ -162,13 +162,10 @@ func assertBgOpenAndSendCalls(t *testing.T, calls []hubtest.Call, convName strin
 		}
 		if c.Method == "conv.open" {
 			sawOpen = true
-			if !strings.Contains(c.JSON(), `"phone":true`) || !strings.Contains(c.JSON(), `"mcp_config"`) {
-				t.Fatalf("bg conv.open missing phone/mcp_config: %s", c.JSON())
-			}
 		}
 		if c.Method == "conv.send" {
 			sawSend = true
-			if c.Str("mode") != "bypassPermissions" || !strings.Contains(c.JSON(), "schedule_create") {
+			if c.Str("mode") != "bypassPermissions" || !strings.Contains(c.JSON(), "create_scheduled_task") {
 				t.Fatalf("bg conv.send missing mode/rules: %s", c.JSON())
 			}
 		}
@@ -193,9 +190,9 @@ func assertTurnEventSequence(t *testing.T, got []observedEvent, bgConvID string)
 		case EventPendingChanged:
 			sawPendingNonEmpty = sawPendingNonEmpty || (len(ev.Prompts) == 1 && ev.Prompts[0].RequestID == "p1")
 			sawPendingEmpty = sawPendingEmpty || len(ev.Prompts) == 0
-		case EventPhoneMCP:
+		case EventPhoneCall:
 			sawMCP = sawMCP || strings.Contains(string(ev.Payload), `"mcp-7"`)
-		case EventPhoneReply:
+		case EventPhoneReplyStarted:
 			sawReply = sawReply || strings.Contains(string(ev.Payload), `"m-1"`)
 		case EventPhoneCancel:
 			sawCancel = true
@@ -276,16 +273,13 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 		got = append(got, observedEvent{ev: ev, convBusy: busy})
 	})
 
-	phoneTrue := true
 	bgConvID := mustOpenBackground(t, h, BackgroundOpenSpec{
 		Backend:    remote.ID,
 		Cwd:        "/srv/app",
 		Text:       "检查服务状态",
 		Mode:       "bypassPermissions",
-		Rules:      json.RawMessage(`{"deny":["mcp__phone__schedule_create"]}`),
+		Rules:      json.RawMessage(`{"deny":["mcp__zeta-phone-use__create_scheduled_task"]}`),
 		Unattended: &Unattended{RunID: "run-42", Name: "每日巡检", Source: "schedule", OnlyOnChange: true},
-		Phone:      &phoneTrue,
-		MCPConfig:  json.RawMessage(`{"mcpServers":{"phone":{"type":"sdk"}}}`),
 	})
 	if h.ForegroundID() != currentID {
 		t.Fatal("OpenBackground must not replace foreground conversation")
@@ -302,13 +296,13 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	link.Push(`{"type":"conv.state","conv":"` + name + `","full":true,"key":"tmp-1","title":"巡检中","busy":true,"prompts":[]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + name + `","phase":"started"}`)
 	link.Push(`{"type":"conv.state","conv":"` + name + `","session":"sid-real-1","prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
-	link.Push(`{"type":"conv.mcp","conv":"` + name + `","request_id":"mcp-7","message":{"method":"tools/call"}}`)
-	link.Push(`{"type":"conv.reply","conv":"` + name + `","message_id":"m-1"}`)
-	link.Push(`{"type":"conv.phone_cancel","conv":"` + name + `"}`)
+	link.Push(`{"type":"phone.call","conv":"` + name + `","request_id":"mcp-7","message":{"method":"tools/call"}}`)
+	link.Push(`{"type":"phone.reply_started","conv":"` + name + `","message_id":"m-1"}`)
+	link.Push(`{"type":"phone.cancel","conv":"` + name + `"}`)
 
-	h.MCPReply(bgConvID, "mcp-7", json.RawMessage(`{"ok":true}`), func(err error) {
+	h.PhoneReply(remote.ID, "mcp-7", json.RawMessage(`{"ok":true}`), func(err error) {
 		if err != nil {
-			t.Errorf("MCPReply: %v", err)
+			t.Errorf("PhoneReply: %v", err)
 		}
 	})
 	h.RunOnConv(context.Background(), bgConvID, func(ctx context.Context, conv *chat.Conversation) error {
@@ -352,14 +346,28 @@ func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 	}
 
 	d.Chat(remote.ID).Took()
-	h.SetPhoneConfig(chat.OpenOptions{Phone: true, MCPConfig: json.RawMessage(`{"mcpServers":{"phone":{"type":"sdk"}}}`)})
-	foundOptions := false
+	h.SetPhoneProvider(PhoneProviderConfig{
+		Enabled:      true,
+		Tools:        []json.RawMessage{json.RawMessage(`{"name":"screen"}`)},
+		Instructions: "phone instructions",
+	})
+	foundRegister := false
 	for _, c := range d.Chat(remote.ID).Took() {
-		if c.Method == "conv.options" && strings.Contains(c.JSON(), `"phone":true`) {
-			foundOptions = true
+		if c.Method == "phone.register" && strings.Contains(c.JSON(), `"phone instructions"`) {
+			foundRegister = true
 		}
 	}
-	if !foundOptions {
-		t.Fatal("SetPhoneConfig did not update active conversation via conv.options")
+	if !foundRegister {
+		t.Fatal("SetPhoneProvider did not send phone.register to connected core")
+	}
+	h.SetPhoneProvider(PhoneProviderConfig{Enabled: false})
+	foundUnregister := false
+	for _, c := range d.Chat(remote.ID).Took() {
+		if c.Method == "phone.unregister" {
+			foundUnregister = true
+		}
+	}
+	if !foundUnregister {
+		t.Fatal("SetPhoneProvider(false) did not send phone.unregister to connected core")
 	}
 }

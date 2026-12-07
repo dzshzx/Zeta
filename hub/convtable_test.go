@@ -222,14 +222,13 @@ func TestFullTraversalCoversInFlightOpeningConversations(t *testing.T) {
 	})
 	<-openEntered
 
-	// 在 conv.open 仍在途期间同时更新手机工具配置与 away 状态
+	// 在 conv.open 仍在途期间更新 away 状态
 	ah.do(func() {
-		ah.hub.SetPhoneConfig(chat.OpenOptions{Phone: true, MCPConfig: json.RawMessage(`{"mcpServers":{"phone":{"type":"sdk"}}}`)})
 		ah.hub.SetAway(true)
 	})
 	close(releaseOpen)
 
-	ah.waitFor(t, 3*time.Second, "in-flight conv receives updated options", func() bool {
+	ah.waitFor(t, 3*time.Second, "in-flight conv receives updated away option", func() bool {
 		ch := ah.hub.Conv(convID)
 		if ch == nil || ch.Conv == nil {
 			return false
@@ -237,8 +236,7 @@ func TestFullTraversalCoversInFlightOpeningConversations(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, c := range optionsCalls {
-			raw := c.JSON()
-			if strings.Contains(raw, `"phone":true`) && strings.Contains(raw, `"away":true`) {
+			if strings.Contains(c.JSON(), `"away":true`) {
 				return true
 			}
 		}

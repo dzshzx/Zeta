@@ -557,6 +557,49 @@ func (cl *Client) SetMcpToken(ctx context.Context, cwd string, s McpServer, toke
 	return call(ctx, cl.c, "config.mcp.setToken", p)
 }
 
+// PhoneMcpHarnessStatus 是单个工具上独立手机工具 MCP（zeta-phone-use）的配置与安装状态。
+type PhoneMcpHarnessStatus struct {
+	Harness          string `json:"harness"`
+	CLIInstalled     bool   `json:"cliInstalled"`
+	Configured       bool   `json:"configured"`
+	Command          string `json:"command,omitempty"`
+	UpToDate         bool   `json:"upToDate"`
+	LegacyRulesCount int    `json:"legacyRulesCount,omitempty"`
+	Action           string `json:"action,omitempty"`
+	Error            string `json:"error,omitempty"`
+}
+
+// PhoneMcpStatus 是主机级 zeta-phone-use 安装与配置总览（config.phone_mcp.*）。
+type PhoneMcpStatus struct {
+	Command     string                  `json:"command"`
+	BinaryReady bool                    `json:"binaryReady"`
+	CachedTools int                     `json:"cachedTools"`
+	Harnesses   []PhoneMcpHarnessStatus `json:"harnesses"`
+}
+
+// PhoneMcpStatus 查询这台主机上 zeta-phone-use 的软链接、缓存工具数及各工具配置状态（config.phone_mcp.status）。
+func (cl *Client) PhoneMcpStatus(ctx context.Context) (PhoneMcpStatus, error) {
+	return get[PhoneMcpStatus](ctx, cl.c, "config.phone_mcp.status", nil)
+}
+
+// InstallPhoneMcp 在指定（或全部已安装）的工具用户级配置中幂等安装 zeta-phone-use（慢；config.phone_mcp.install）。
+func (cl *Client) InstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneMcpStatus, error) {
+	p := params{}
+	if len(harnesses) > 0 {
+		p["harnesses"] = harnesses
+	}
+	return get[PhoneMcpStatus](ctx, cl.c, "config.phone_mcp.install", p)
+}
+
+// UninstallPhoneMcp 从指定（或全部已配置）的工具用户级配置中幂等移除 zeta-phone-use（慢；config.phone_mcp.uninstall）。
+func (cl *Client) UninstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneMcpStatus, error) {
+	p := params{}
+	if len(harnesses) > 0 {
+		p["harnesses"] = harnesses
+	}
+	return get[PhoneMcpStatus](ctx, cl.c, "config.phone_mcp.uninstall", p)
+}
+
 // ---------- Antigravity 专有配置 ----------
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型设置。

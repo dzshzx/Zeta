@@ -117,7 +117,9 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 		c.switchMode(p, mode)
 		c.switchAllowAll(p, allow)
 	}
-	// 后台运行的权限规则走 apply_flag_settings 的 permissions：和用户 settings.json 里的规则叠加，撤时只撤这一层
+	// 后台运行的权限规则走 apply_flag_settings 的 permissions：和用户 settings.json 里的规则叠加，撤时只撤这一层；
+	// 同时在核心侧同步记录手机工具拒绝表，供独立 MCP 入口实时拦截。
+	c.setPhoneDenied(rules)
 	if len(rules) == 0 {
 		rules = json.RawMessage("null")
 	}
@@ -243,7 +245,9 @@ func (c *Conversation) interrupt() {
 
 // cancelPhone：暂停、接管着的手机操作一并作废，否则放开后它会接着点下去。
 func (c *Conversation) cancelPhone() {
-	c.broadcast(func(name string) any { return map[string]string{"type": "conv.phone_cancel", "conv": name} }, true)
+	if c.deps.Coord.PhoneCancel != nil {
+		c.deps.Coord.PhoneCancel(c.phoneHostEvent(""))
+	}
 }
 
 // steer 立即插话，同终端里排队提示上的 send now：排队的消息马上交给 Claude Code，不必等手上的工具跑完。

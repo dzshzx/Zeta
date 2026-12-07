@@ -244,20 +244,11 @@ func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
 	return nil
 }
 
-func TestBuildAppServerArgsMCP(t *testing.T) {
-	base := buildAppServerArgs("", "")
+func TestBuildAppServerArgs(t *testing.T) {
+	base := buildAppServerArgs()
 	wantBase := []string{"app-server", "--listen", "stdio://"}
 	if !slices.Equal(base, wantBase) {
 		t.Fatalf("base args = %v, want %v", base, wantBase)
-	}
-	withMCP := buildAppServerArgs("/tmp/z.sock", "/usr/local/bin/zeta-helper")
-	want := []string{
-		"app-server", "--listen", "stdio://",
-		"-c", `mcp_servers.phone.command="/usr/local/bin/zeta-helper"`,
-		"-c", `mcp_servers.phone.args=["mcp-sock","/tmp/z.sock"]`,
-	}
-	if !slices.Equal(withMCP, want) {
-		t.Fatalf("mcp args = %v, want %v", withMCP, want)
 	}
 }
 
@@ -633,7 +624,7 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 func TestLiveCodexAppServerHandshake(t *testing.T) {
 	codexBin := harness.RequireLiveCLI(t, "codex", "ZETA_CODEX_VERSION")
 	tmpHome := t.TempDir()
-	client, err := startAppServer(codexBin, tmpHome, tmpHome, "", "", io.Discard, nil, nil)
+	client, err := startAppServer(codexBin, tmpHome, tmpHome, io.Discard, nil, nil)
 	if err != nil {
 		t.Fatalf("startAppServer: %v", err)
 	}
@@ -776,7 +767,7 @@ exec sleep 60
 	}
 
 	readyCh := make(chan struct{}, 1)
-	client, err := startAppServer(fakeBin, tmp, tmp, "", "", io.Discard, func(method string, _ json.RawMessage) {
+	client, err := startAppServer(fakeBin, tmp, tmp, io.Discard, func(method string, _ json.RawMessage) {
 		if method == "ready" {
 			select {
 			case readyCh <- struct{}{}:

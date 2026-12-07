@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -378,5 +379,46 @@ func TestSummarizeFormatsShellPreview(t *testing.T) {
 	role, txt, hit := SearchTranscript(context.Background(), p, "! git")
 	if !hit || role != "user" || txt != "! git status" {
 		t.Fatalf("SearchTranscript = (%q, %q, %v), want (user, ! git status, true)", role, txt, hit)
+	}
+}
+
+func TestReadTimelinePhoneMCPForms(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(Dir(home), "sessions", "2026", "12", "07", "rollout-2026-12-07T10-00-00-"+testSID1+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`{"ordinal":1,"timestamp":"2026-12-07T10:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"fc-1","name":"mcp__zeta_phone_use__tap","arguments":"{\"match\":\"确定\"}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-07T10:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"fc-1","output":"ok"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-07T10:00:02Z","type":"response_item","payload":{"type":"mcp_tool_call","call_id":"mc-1","server":"zeta-phone-use","tool":"open_app","arguments":"{\"uri\":\"https://example.com\"}","output":"opened"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(p)
+	if err != nil {
+		t.Fatalf("ReadTimeline: %v", err)
+	}
+	if len(tl.Events) != 4 {
+		t.Fatalf("got %d events, want 4: %+v", len(tl.Events), tl.Events)
+	}
+
+	b0 := tl.Events[0].Message.Content.Blocks[0]
+	if b0.Name != "mcp__zeta_phone_use__tap" {
+		t.Fatalf("function_call name = %q, want mcp__zeta_phone_use__tap", b0.Name)
+	}
+	look0 := transcript.PresentLook(b0.Name, b0.Input, "zh-Hans")
+	if look0.PhoneTool != "tap" || look0.Icon != transcript.IconTap {
+		t.Fatalf("function_call look = %+v, want PhoneTool=tap Icon=tap", look0)
+	}
+
+	b2 := tl.Events[2].Message.Content.Blocks[0]
+	if b2.Name != "mcp__zeta-phone-use__open_app" {
+		t.Fatalf("mcp_tool_call name = %q, want mcp__zeta-phone-use__open_app", b2.Name)
+	}
+	look2 := transcript.PresentLook(b2.Name, b2.Input, "zh-Hans")
+	if look2.PhoneTool != "open_app" || look2.Icon != transcript.IconLink {
+		t.Fatalf("mcp_tool_call look = %+v, want PhoneTool=open_app Icon=link", look2)
 	}
 }

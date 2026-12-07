@@ -90,8 +90,8 @@ class ScheduleToolsTest {
                 .jsonObject
         assertEquals(sharedRules, ScheduleTools.unattendedRules)
         assertEquals(
-            """{"deny":["mcp__phone__create_scheduled_task","mcp__phone__list_scheduled_tasks","mcp__phone__update_scheduled_task",""" +
-                """"mcp__phone__delete_scheduled_task","mcp__phone__run_scheduled_task"],"allow":["mcp__phone__report_scheduled_run"]}""",
+            """{"deny":["mcp__zeta-phone-use__create_scheduled_task","mcp__zeta-phone-use__list_scheduled_tasks","mcp__zeta-phone-use__update_scheduled_task",""" +
+                """"mcp__zeta-phone-use__delete_scheduled_task","mcp__zeta-phone-use__run_scheduled_task"],"allow":["mcp__zeta-phone-use__report_scheduled_run"]}""",
             ScheduleTools.unattendedRules.toString(),
         )
         // 规则之外 Zeta 自己也拦：后台运行期间调到了管理工具不执行；上报、平常的对话照常

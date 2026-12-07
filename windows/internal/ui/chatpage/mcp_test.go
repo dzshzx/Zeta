@@ -13,17 +13,19 @@ import (
 )
 
 // mcpSample 是一个 Claude 对话连着的几台 MCP 服务器，照核心（helper/conv 的 parseMCPStatus）给的样子、用语言 lang 出小字：
-// 五种状态各一台，加上 Zeta 自己挂的手机工具。
+// 五种状态各一台、用户级 stdio 手机工具（zeta-phone-use），加上一台 Zeta 内置服务器（builtin）。
 func mcpSample(lang string) []coreapi.MCPServer {
 	say := func(key string, args ...any) string { return corelocales.M(key, args...).In(lang) }
 	return []coreapi.MCPServer{
 		{Name: "github", Status: "connected", Action: coreapi.MCPActionToggle, CanLogout: true,
 			Summary: say("mcpRowConnected", "tools", 3, "scope", corelocales.M("mcpScopeUser"))},
 		{Name: "playwright", Status: "disabled", Action: coreapi.MCPActionToggle, Summary: say("mcpRowDisabled", "scope", corelocales.M("mcpScopeProject"))},
+		{Name: "zeta-phone-use", Status: "connected", Action: coreapi.MCPActionToggle,
+			Summary: say("mcpRowConnected", "tools", 28, "scope", corelocales.M("mcpScopeUser"))},
 		{Name: "notion", Status: "needs-auth", Action: coreapi.MCPActionLogin, Summary: say("mcpRowNeedsAuth", "transport", "http")},
 		{Name: "local-db", Status: "failed", Action: coreapi.MCPActionReconnect, Summary: "ECONNREFUSED: Unable to connect"},
 		{Name: "ctx7", Status: "pending", Summary: say("mcpRowPending")},
-		{Name: "phone", Status: "connected", Builtin: true, Summary: say("mcpRowPhone")},
+		{Name: "zeta-builtin", Status: "connected", Builtin: true, Summary: say("mcpRowPhone")},
 	}
 }
 
@@ -89,21 +91,23 @@ func TestMCPPanelListsAndActs(t *testing.T) {
 		t.Fatalf("conv.mcp_status：%v", got)
 	}
 	f.see(t, "只对这个对话生效；要长期增删服务器，去「设置 → box → MCP 服务器」。",
-		"github", "已连接 · 3 个工具 · 用户级", "已关闭 · 项目级", "需要登录 · http", "ECONNREFUSED: Unable to connect", "连接中",
-		"phone", "已连接 · 手机工具 · Zeta 提供", "登录", "重连")
-	// 手机工具没有开关：开关只有 github、playwright 两个
+		"github", "已连接 · 3 个工具 · 用户级", "已关闭 · 项目级",
+		"zeta-phone-use", "已连接 · 28 个工具 · 用户级",
+		"需要登录 · http", "ECONNREFUSED: Unable to connect", "连接中",
+		"zeta-builtin", "已连接 · 手机工具 · Zeta 提供", "登录", "重连")
+	// 用户级 stdio 的 zeta-phone-use 归入普通可操作组带开关；builtin 服务器没有开关
 	var switches []string
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleSwitch {
 			switches = append(switches, a.Name)
 		}
 	}
-	if !slices.Equal(switches, []string{"github", "playwright"}) {
+	if !slices.Equal(switches, []string{"github", "playwright", "zeta-phone-use"}) {
 		t.Errorf("开关：%v", switches)
 	}
-	// 手机工具排在最后一组
-	if g, p := f.tt.Texts(), "phone"; slices.Index(g, p) < slices.Index(g, "ctx7") {
-		t.Errorf("phone 不在最后：%q", g)
+	// builtin 服务器排在最后一组
+	if g, b := f.tt.Texts(), "zeta-builtin"; slices.Index(g, b) < slices.Index(g, "ctx7") {
+		t.Errorf("builtin 服务器不在最后：%q", g)
 	}
 
 	m.answers["conv.mcp_toggle"] = mcpWith("github", coreapi.MCPServer{Name: "github", Status: "disabled", Action: coreapi.MCPActionToggle, Summary: "已关闭 · 用户级"})

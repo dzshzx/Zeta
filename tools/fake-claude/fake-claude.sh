@@ -12,8 +12,8 @@
 # 步骤是下面几种之一：
 #   {"text":"回答","chunk":8,"delay":40}         流式文字：每段 chunk 个字（默认 8），段间隔 delay 毫秒（默认 40）
 #   {"thinking":"思考内容"}                       思考块，同样分段流出
-#   {"phone":"open_app","input":{…},"ask":false}  调一次手机工具：经控制通道向 Zeta 的 phone 服务器发 tools/call，
-#                                                 等 Zeta 应答，把结果写回 tool_result。ask 为 true 时先发 can_use_tool 等批准
+#   {"phone":"open_app","input":{…},"ask":false}  调一次手机工具：经 stdio JSON-RPC 向 zeta-phone-use 进程发 tools/call，
+#                                                 等应答后把结果写回 tool_result。ask 为 true 时先发 can_use_tool 等批准
 #   {"tool":"Bash","input":{…},"result":"输出","is_error":false,"ms":0,"ask":false}
 #                                                 Claude Code 自己的工具：结果照剧本写，不经 Zeta；ms 是工具跑多久
 #   {"pause":1500}                                停顿（毫秒）
@@ -40,14 +40,15 @@ MODEL=claude-fake
 WINDOW=200000
 
 SESSION='' FORK='' MODE='' EFFORT=medium PHONE=''
+PHONE_SERVER=zeta-phone-use
+PHONE_BIN=${FAKE_CLAUDE_PHONE_BIN:-${HOME:-/nonexistent}/.cache/${ZETA_NAME:-zeta-dev}/bin/zeta-phone-use}
 while [ $# -gt 0 ]; do
   case $1 in
     --resume | --session-id) SESSION=${2:-}; shift ;;
     --fork-session) FORK=1 ;;
     --permission-mode) MODE=${2:-default}; shift ;;
     --effort) EFFORT=${2:-medium}; shift ;;
-    --mcp-config) case ${2:-} in *'"phone"'*) PHONE=1 ;; esac; shift ;;
-    --model | --name | --append-system-prompt | --system-prompt | --input-format | --output-format | --permission-prompt-tool | \
+    --mcp-config | --model | --name | --append-system-prompt | --system-prompt | --input-format | --output-format | --permission-prompt-tool | \
       --max-turns | --allowedTools | --disallowedTools | --add-dir | --settings) shift ;;
   esac
   shift
@@ -269,11 +270,93 @@ await_zeta() {
   unset "AWAIT[$ASKED]" "RESP[$ASKED]"
 }
 
-# 发给 Zeta 的 phone 服务器一条 MCP 消息，不等应答
-mcp_tell() { tell_zeta "{\"subtype\":\"mcp_message\",\"server_name\":\"phone\",\"message\":$1}"; }
+# ---- stdio 手机 MCP 子进程（zeta-phone-use） ----
 
-# 发给 Zeta 的 phone 服务器一条 MCP 消息并等应答
-mcp() { mcp_tell "$1" && await_zeta "${2:-}"; }
+PHONE_MCP_PID='' PHONE_MCP_IN='' PHONE_MCP_OUT='' MCP_BUF='' MCP_ANSWER=''
+
+stop_phone_mcp() {
+  if [ -n "${PHONE_MCP_IN:-}" ]; then
+    eval "exec ${PHONE_MCP_IN}>&-" 2>/dev/null || true
+    PHONE_MCP_IN=''
+  fi
+  if [ -n "${PHONE_MCP_OUT:-}" ]; then
+    eval "exec ${PHONE_MCP_OUT}<&-" 2>/dev/null || true
+    PHONE_MCP_OUT=''
+  fi
+  if [ -n "${PHONE_MCP_PID:-}" ]; then
+    kill "$PHONE_MCP_PID" 2>/dev/null || true
+    wait "$PHONE_MCP_PID" 2>/dev/null || true
+    PHONE_MCP_PID=''
+  fi
+}
+trap stop_phone_mcp EXIT
+
+mcp_send() {
+  [ -n "${PHONE_MCP_IN:-}" ] || return 1
+  printf '%s\n' "$1" >&"$PHONE_MCP_IN" 2>/dev/null
+}
+
+# 等 stdio MCP 子进程返回 id 为 $1 的应答，放进 MCP_ANSWER；$2 是最多等几毫秒（默认一直等）。
+# 返回 0 收到应答，返回 1 被打断/stdin EOF/剧本删除/超时，返回 2 子进程提前退出。
+await_mcp() {
+  local want_id=$1 line got_id
+  now
+  local until=$((NOW + ${2:-999999999}))
+  while :; do
+    if [ -n "$INTERRUPTED" ] || [ -n "$EOF" ] || [ ! -f "$SCENARIO" ] || { now; ((NOW >= until)); }; then
+      return 1
+    fi
+    if [ -z "${PHONE_MCP_OUT:-}" ]; then
+      MCP_ANSWER='{"error":{"message":"MCP server not running"}}'
+      return 2
+    fi
+    if IFS= read -r -t 0.05 -u "$PHONE_MCP_OUT" line; then
+      line=$MCP_BUF$line MCP_BUF=''
+      if [ -n "$line" ]; then
+        got_id=$(jq -r 'if has("id") and .id != null then (.id | tostring) else "" end' <<<"$line" 2>/dev/null)
+        if [ "$got_id" = "$want_id" ]; then
+          MCP_ANSWER=$line
+          return 0
+        fi
+      fi
+    elif (($? > 128)); then
+      MCP_BUF+=$line
+      poll 50
+    else
+      line=$MCP_BUF$line MCP_BUF=''
+      if [ -n "$line" ]; then
+        got_id=$(jq -r 'if has("id") and .id != null then (.id | tostring) else "" end' <<<"$line" 2>/dev/null)
+        if [ "$got_id" = "$want_id" ]; then
+          MCP_ANSWER=$line
+          return 0
+        fi
+      fi
+      stop_phone_mcp
+      MCP_ANSWER='{"error":{"message":"MCP server closed"}}'
+      return 2
+    fi
+  done
+}
+
+mcp_call() {
+  mcp_send "$2" && await_mcp "$1" "${3:-}"
+}
+
+start_phone_mcp() {
+  [ -x "$PHONE_BIN" ] || return 1
+  coproc PHONE_MCP { "$PHONE_BIN" 2>/dev/null; }
+  PHONE_MCP_OUT=${PHONE_MCP[0]}
+  PHONE_MCP_IN=${PHONE_MCP[1]}
+  if mcp_call 0 "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"$VERSION\"}},\"jsonrpc\":\"2.0\",\"id\":0}" 30000 &&
+    mcp_send '{"jsonrpc":"2.0","method":"notifications/initialized"}' &&
+    mcp_call 1 '{"method":"tools/list","jsonrpc":"2.0","id":1}' 30000; then
+    PHONE_TOOLS=$(jq -c '[.result.tools[]?.name]' <<<"$MCP_ANSWER")
+    PHONE=1
+    return 0
+  fi
+  stop_phone_mcp
+  return 1
+}
 
 # ---- 事件 ----
 
@@ -421,21 +504,22 @@ permission() {
   return 2
 }
 
-# 手机工具：真的经控制通道交给 Zeta 执行
+# 手机工具：经 stdio JSON-RPC 交给 zeta-phone-use 执行
 step_phone() {
   local f name display ask
   mapfile -t f < <(jq -r '.phone, (.input // {} | tojson), (.input // {} | tojson | tojson), (.ask // false),
     (.phone | split("_") | map((.[:1] | ascii_upcase) + .[1:]) | join(" "))' <<<"$1")
   name=${f[0]//[!A-Za-z0-9_]/} INPUT=${f[1]} ask=${f[3]} display=${f[4]//\"/}
-  local tool=mcp__phone__$name
+  local tool=mcp__${PHONE_SERVER}__$name
   tool_use "$tool" "$INPUT" "${f[2]}" \
-    ",\"tool_use_meta\":[{\"id\":\"@ID@\",\"display_name\":\"$display\",\"server_display_name\":\"phone\",\"tool_name\":\"$name\"}]"
+    ",\"tool_use_meta\":[{\"id\":\"@ID@\",\"display_name\":\"$display\",\"server_display_name\":\"$PHONE_SERVER\",\"tool_name\":\"$name\"}]"
   DECIDED='{"decision":"accept","source":"config","reason_type":"mode"}'
   if [ "$ask" = true ]; then
-    permission "$tool" "$INPUT" ",\"mcp_server\":{\"name\":\"phone\",\"source\":\"sdk\"},\"display_name\":\"$display\""
+    permission "$tool" "$INPUT" ",\"mcp_server\":{\"name\":\"$PHONE_SERVER\",\"source\":\"user\"},\"display_name\":\"$display\""
     case $? in 1) return 1 ;; 2) return 0 ;; esac
     close_message '"tool_use"'
   fi
+  [ -n "$PHONE" ] || start_phone_mcp || true
   if ! jq -e --arg n "$name" 'any(.[]; . == $n)' <<<"$PHONE_TOOLS" >/dev/null; then
     close_message '"tool_use"'
     user "[{\"type\":\"tool_result\",\"content\":\"<tool_use_error>Error: No such tool available: $tool</tool_use_error>\",\"is_error\":true,\"tool_use_id\":\"$TOOL_ID\"}]" \
@@ -445,16 +529,17 @@ step_phone() {
   # 不用问的工具，真 Claude Code 在这条回复收尾（message_delta）之前就开始调用
   PHASE=tool MCP_CALL=$MCP_NEXT
   MCP_NEXT=$((MCP_NEXT + 1))
-  mcp_tell "{\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$INPUT,\"_meta\":{\"claudecode/toolUseId\":\"$TOOL_ID\",\"progressToken\":$MCP_CALL}},\"jsonrpc\":\"2.0\",\"id\":$MCP_CALL}"
+  mcp_send "{\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$INPUT,\"_meta\":{\"claudecode/toolUseId\":\"$TOOL_ID\",\"progressToken\":$MCP_CALL}},\"jsonrpc\":\"2.0\",\"id\":$MCP_CALL}" || true
   close_message '"tool_use"'
-  await_zeta || return 1
+  local rc=0
+  await_mcp "$MCP_CALL" || rc=$?
+  ((rc == 1)) && return 1
   PHASE=''
   # 出错的结果（isError）和真 Claude Code 一样：内容拼成一段文字，tool_use_result 前面加 Error:
-  mapfile -t f < <(jq -c --arg id "$TOOL_ID" '.response.response.mcp_response
-    | (.result // {content: [{type: "text", text: (.error.message // "MCP error")}], isError: true})
+  mapfile -t f < <(jq -c --arg id "$TOOL_ID" '(.result // {content: [{type: "text", text: (.error.message // "MCP error")}], isError: true})
     | ([.content[]? | .text // empty] | join("\n")) as $text
     | if .isError then [{type: "tool_result", content: $text, is_error: true, tool_use_id: $id}], "Error: " + $text
-      else [{tool_use_id: $id, type: "tool_result", content: (.content // [])}], (.content // []) end' <<<"$ANSWER")
+      else [{tool_use_id: $id, type: "tool_result", content: (.content // [])}], (.content // []) end' <<<"$MCP_ANSWER")
   user "${f[0]}" ",\"tool_use_result\":${f[1]},\"tool_result_meta\":[{\"id\":\"$TOOL_ID\",\"permission_decision\":$DECIDED}]"
 }
 
@@ -515,8 +600,7 @@ interrupted() {
         close_message '"tool_use"'
       else
         if [ -n "$MCP_CALL" ]; then
-          uuid
-          out "{\"type\":\"control_request\",\"request_id\":\"$U\",\"request\":{\"subtype\":\"mcp_message\",\"server_name\":\"phone\",\"message\":{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$MCP_CALL,\"reason\":\"AbortError: remote-cancel\"}}}}"
+          mcp_send "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":$MCP_CALL,\"reason\":\"AbortError: remote-cancel\"}}" || true
         fi
         out "$answer"
       fi
@@ -590,11 +674,11 @@ turn() {
   lifecycle "$CMD" started
   uuid
   jq -nc --arg cwd "$PWD" --arg s "$SESSION" --arg m "$MODEL" --arg mode "$MODE" --arg v "$VERSION" --arg u "$U" --arg cmd "$CMD" \
-    --argjson phone "$PHONE_TOOLS" --arg sdk "$PHONE" \
+    --argjson phone "$PHONE_TOOLS" --arg has_phone "$PHONE" --arg srv "$PHONE_SERVER" \
     '{type: "system", subtype: "init", cwd: $cwd, session_id: $s,
       tools: (["Task", "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "Read", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate",
-               "WebFetch", "WebSearch", "Write"] + ($phone | map("mcp__phone__" + .))),
-      mcp_servers: (if $sdk == "" then [] else [{name: "phone", status: "connected", source: "sdk"}] end),
+               "WebFetch", "WebSearch", "Write"] + ($phone | map("mcp__" + $srv + "__" + .))),
+      mcp_servers: (if $has_phone == "" then [] else [{name: $srv, status: "connected", source: "user"}] end),
       model: $m, permissionMode: $mode, slash_commands: [], apiKeySource: "none", claude_code_version: $v, output_style: "default",
       agents: [], skills: [], plugins: [], uuid: $u, fast_mode_state: "off", user_message_uuids: [$cmd], fake_claude: true}'
   local line='' steps=() kinds=() i
@@ -646,15 +730,11 @@ turn() {
   [ -z "$END_REPLY" ] || exit 1
 }
 
-# ---- 启动：和真 Claude Code 一样先跟 Zeta 的 phone 服务器握手、取工具清单 ----
+# ---- 启动：若本机已有 zeta-phone-use，和真 Claude Code 一样先经 stdio 握手、取工具清单 ----
 
 CTX=12000 SUM_IN=0 SUM_OUT=0 MCP_NEXT=2 PHONE_TOOLS='[]' MSG='' CMD=''
-if [ -n "$PHONE" ]; then
-  if mcp "{\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"claude-code\",\"title\":\"Claude Code\",\"version\":\"$VERSION\"}},\"jsonrpc\":\"2.0\",\"id\":0}" 30000 &&
-    mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}' 30000 &&
-    mcp '{"method":"tools/list","jsonrpc":"2.0","id":1}' 30000; then
-    PHONE_TOOLS=$(jq -c '[.response.response.mcp_response.result.tools[]?.name]' <<<"$ANSWER")
-  fi
+if [ -x "$PHONE_BIN" ]; then
+  start_phone_mcp || true
 fi
 
 while :; do

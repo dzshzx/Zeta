@@ -75,7 +75,10 @@ func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	installed := filepath.Join(home, p.RelativePath(testName))
 	dir := filepath.Dir(installed)
 	if link, err := os.Readlink(filepath.Join(dir, ZetaHelper)); err != nil || link != filepath.Base(installed) {
-		t.Errorf("链接：%q %v", link, err)
+		t.Errorf("zeta-helper 链接：%q %v", link, err)
+	}
+	if link, err := os.Readlink(filepath.Join(dir, ZetaPhoneUse)); err != nil || link != filepath.Base(installed) {
+		t.Errorf("zeta-phone-use 链接：%q %v", link, err)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -85,7 +88,7 @@ func TestConcurrentInstallsAllSucceed(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if want := []string{ZetaHelper, filepath.Base(installed)}; !slices.Equal(names, want) {
+	if want := []string{ZetaHelper, filepath.Base(installed), ZetaPhoneUse}; !slices.Equal(names, want) {
 		t.Errorf("装完留下 %q，要 %q（临时文件、临时链接都不留）", names, want)
 	}
 }

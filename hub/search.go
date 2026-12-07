@@ -176,6 +176,17 @@ func (c *chatConn) received(line []byte) {
 			return
 		}
 	}
+	if bytes.Contains(line, []byte(`"phone.`)) {
+		var ph struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &ph) == nil && isHostPhonePush(ph.Type) {
+			if c.onPhonePush != nil {
+				c.onPhonePush(ph.Type, line)
+			}
+			return
+		}
+	}
 	var m struct {
 		Type    string            `json:"type"`
 		Search  int64             `json:"search"`

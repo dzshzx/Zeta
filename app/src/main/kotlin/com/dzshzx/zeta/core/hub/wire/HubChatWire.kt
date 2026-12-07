@@ -179,8 +179,8 @@ internal data class BackgroundInfoWire(
 @Serializable internal data class ConvRefParamsWire(@SerialName("conv_id") val convId: String)
 
 @Serializable
-internal data class McpReplyParamsWire(
-    @SerialName("conv_id") val convId: String,
+internal data class PhoneReplyParamsWire(
+    val backend: String,
     @SerialName("request_id") val requestId: String,
     val response: JsonElement,
 )

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"path/filepath"
+
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
@@ -18,8 +22,24 @@ func coreHandler(e *harness.Env) core.Handler {
 func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	var m core.Mux
 	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
-	convs := sessions.NewConversations(e, quota)
+
+	var convs *sessions.Conversations
+	phone := phonehub.New(phonehub.Options{
+		ZetaName:  e.Name,
+		CachePath: phoneCacheFile(e),
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			if convs == nil {
+				return conv.PhoneBinding{}, false
+			}
+			return convs.Manager.LookupByHostKey(hostKey, providerClient)
+		},
+	})
+	convs = sessions.NewConversations(e, quota, sessions.PhoneHooks{
+		ReplyStarted: phone.OnReplyStarted,
+		Cancel:       phone.OnCancel,
+	})
 	m.Handle("conv.", convs)
+	m.Handle("phone.", phone)
 
 	sessWatch := sessions.NewSessionsHandler(e, watch)
 	m.Handle("sessions.watch", sessWatch)
@@ -39,9 +59,17 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.HandleAsync("accounts.", accts)
 	m.HandleAsync("quota.", accts)
 
-	cfgStore := configrpc.NewStore(e.Home, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	cfgStore := configrpc.NewStoreFor(e.Home, e.Name, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 	m.HandleAsync("config.", configrpc.Handler{Store: cfgStore})
 	return &m
+}
+
+func phoneCacheFile(e *harness.Env) string {
+	p, err := core.Locate(e.Home, e.Name)
+	if err != nil {
+		return phonehub.CachePath(filepath.Join(e.Home, ".cache", e.Name, "core"))
+	}
+	return phonehub.CachePath(filepath.Dir(p.Socket))
 }

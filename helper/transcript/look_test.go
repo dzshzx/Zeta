@@ -38,18 +38,24 @@ func TestPhonePrefixedServerIsNotPhoneTool(t *testing.T) {
 // Antigravity 经 call_mcp_tool 调的手机工具，名字规范成 mcp__phone__<工具> 后参数仍是 call_mcp_tool 那份，手机工具自己的参数
 // 在 Arguments 里：图标照里面的参数挑，参数另记进 PhoneArgs。直接调的手机工具不带 PhoneArgs。
 func TestPhoneArgsNestedInCallMcpTool(t *testing.T) {
-	wrapped := `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`
-	for _, name := range []string{"mcp__phone__open_app", "call_mcp_tool"} {
-		p := PresentTool(name, rawJSON(wrapped), "zh-Hans")
-		if p.PhoneTool != "open_app" || p.Icon != IconLink {
-			t.Errorf("%s：phone_tool = %q，icon = %q", name, p.PhoneTool, p.Icon)
-		}
-		if want := map[string]any{"uri": "tel:10086"}; !reflect.DeepEqual(p.PhoneArgs, want) {
-			t.Errorf("%s：phone_args = %v，want %v", name, p.PhoneArgs, want)
+	for _, wrapped := range []string{
+		`{"ServerName":"zeta-phone-use","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`,
+		`{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`,
+	} {
+		for _, name := range []string{"mcp__zeta-phone-use__open_app", "mcp__phone__open_app", "call_mcp_tool"} {
+			p := PresentTool(name, rawJSON(wrapped), "zh-Hans")
+			if p.PhoneTool != "open_app" || p.Icon != IconLink {
+				t.Errorf("%s (%s)：phone_tool = %q，icon = %q", name, wrapped, p.PhoneTool, p.Icon)
+			}
+			if want := map[string]any{"uri": "tel:10086"}; !reflect.DeepEqual(p.PhoneArgs, want) {
+				t.Errorf("%s (%s)：phone_args = %v，want %v", name, wrapped, p.PhoneArgs, want)
+			}
 		}
 	}
-	if p := PresentTool("mcp__phone__open_app", rawJSON(`{"uri":"tel:10086"}`), "en"); p.PhoneArgs != nil || p.Icon != IconLink {
-		t.Errorf("直接调的手机工具：phone_args = %v，icon = %q", p.PhoneArgs, p.Icon)
+	for _, name := range []string{"mcp__zeta-phone-use__open_app", "mcp__zeta_phone_use__open_app", "mcp__phone__open_app"} {
+		if p := PresentTool(name, rawJSON(`{"uri":"tel:10086"}`), "en"); p.PhoneArgs != nil || p.Icon != IconLink || p.PhoneTool != "open_app" {
+			t.Errorf("直接调的手机工具 %s：phone_tool=%q phone_args=%v icon=%q", name, p.PhoneTool, p.PhoneArgs, p.Icon)
+		}
 	}
 }
 
@@ -216,6 +222,9 @@ func TestLookHasDetailMatchesPresentTool(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
+		"mcp__zeta-phone-use__shell",
+		"mcp__zeta-phone-use__tap",
+		"mcp__zeta_phone_use__shell",
 		"mcp__phone__shell",
 		"mcp__phone__tap",
 		"mcp__phone__open_app",
@@ -229,6 +238,9 @@ func TestLookHasDetailMatchesPresentTool(t *testing.T) {
 			{"command": "id"},
 			{"command": "   "},
 			{"node": 3, "uri": "tel:10086"},
+			{"ServerName": "zeta-phone-use", "ToolName": "shell", "Arguments": map[string]any{"command": "id"}},
+			{"ServerName": "zeta-phone-use", "ToolName": "shell", "Arguments": map[string]any{"command": "   "}},
+			{"ServerName": "zeta-phone-use", "ToolName": "tap", "Arguments": map[string]any{"node": 1}},
 			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "id"}},
 			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "   "}},
 			{"ServerName": "phone", "ToolName": "tap", "Arguments": map[string]any{"node": 1}},

@@ -120,8 +120,8 @@ private fun ToolRow(
 /**
  * “工具权限”：Claude Code 自己的 permissions 规则（~/.claude/settings.json 的 allow / ask / deny）。 列出内置工具、Zeta
  * 的手机工具、配置里的 MCP 服务器，每个都能整体设成允许、询问、拒绝；带参数的规则和认不出的写法列在“规则”里， 可以改、删、加。每改一处就写回文件，只动那一条规则，别的设置原样保留。
- * 项目里的 .claude/settings.json 也能写规则，这里不显示。手机工具是 Zeta 自己接给 Claude 的 MCP 服务器 phone， 规则里写
- * mcp__phone（整个服务器）或 mcp__phone__工具名；别的 MCP 服务器同样写
+ * 项目里的 .claude/settings.json 也能写规则，这里不显示。手机工具是独立的用户级 MCP 服务器 zeta-phone-use， 规则里写
+ * mcp__zeta-phone-use（整个服务器）或 mcp__zeta-phone-use__工具名；别的 MCP 服务器同样写
  * mcp__服务器名。读、改和每一行的状态都由那台的核心算好（config.permissions.*）。
  */
 @Composable
@@ -134,7 +134,7 @@ internal fun ToolPermissionsScreen(
     val settings = LocalSettings.current
     val client = rememberConfigClient(backend, harness)
     val phoneTools = remember { PhoneToolCatalog.labels }
-    // 这一页另要核心算手机工具 phone 整体和它每个工具的状态
+    // 这一页另要核心算手机工具 zeta-phone-use 整体和它每个工具的状态
     val query =
         remember(cwd, phoneTools) {
             PermissionsQuery(cwd, PhoneTools.SERVER, phoneTools.map { it.first })
@@ -249,7 +249,10 @@ internal fun ToolPermissionsScreen(
             )
         }
         item(key = "mcp") {
-            McpServersGroup(current?.servers, onOpen = { detail = it })
+            McpServersGroup(
+                current?.servers?.filter { it.name != PhoneTools.SERVER },
+                onOpen = { detail = it },
+            )
         }
         item(key = "rules") {
             RulesGroup(
@@ -347,7 +350,7 @@ private fun PreferenceGroupScope.toolRows(
     }
 }
 
-/** 「手机工具」一组：一键开关、整个 phone 服务器的设置、每个手机工具的设置（状态都是核心按查询里的 phone 算的）。 */
+/** 「手机工具」一组：一键开关、整个 zeta-phone-use 服务器的设置、每个手机工具的设置（状态都是核心按查询里的服务器名算的）。 */
 @Composable
 private fun PhoneToolsGroup(
     phoneToolsOn: Boolean,

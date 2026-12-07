@@ -73,6 +73,9 @@ type responseItemPayload struct {
 	CallID        string          `json:"call_id"`
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
+	Server        string          `json:"server"`
+	ServerLabel   string          `json:"server_label"`
+	Tool          string          `json:"tool"`
 	Arguments     string          `json:"arguments"`
 	Input         json.RawMessage `json:"input"`
 	Output        json.RawMessage `json:"output"`
@@ -474,6 +477,26 @@ func (b *timelineBuilder) consumeResponseItem(ts int64, raw json.RawMessage) {
 		b.consumeLocalShellCall(ts, ri)
 	case "image_generation_call":
 		b.consumeImageGenCall(ts, ri)
+	case "mcp_call", "mcp_tool_call":
+		b.consumeMCPCall(ts, ri)
+	}
+}
+
+func (b *timelineBuilder) consumeMCPCall(ts int64, ri responseItemPayload) {
+	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-mcp-%d", b.seq+1))
+	server := cmp.Or(ri.Server, ri.ServerLabel)
+	tool := cmp.Or(ri.Tool, ri.Name)
+	name := tool
+	if server != "" && tool != "" {
+		name = "mcp__" + server + "__" + tool
+	}
+	if name == "" {
+		name = "mcp_tool"
+	}
+	in := decodeToolInputFor(name, ri.Arguments, ri.Input)
+	b.addToolUse(ts, callID, name, in)
+	if outText := cmp.Or(decodeToolOutput(ri.Output), ri.Result); outText != "" {
+		b.addToolResult(ts, callID, outText, nil)
 	}
 }
 

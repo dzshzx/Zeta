@@ -37,7 +37,8 @@ class McpPanelStateTest {
     private val notion = server("notion", McpServerStatus.NeedsAuth, McpServer.ACTION_LOGIN)
     private val db = server("local-db", McpServerStatus.Failed, McpServer.ACTION_RECONNECT)
     private val starting = server("slow", McpServerStatus.Pending)
-    private val phone = server("phone", McpServerStatus.Connected, builtin = true)
+    private val phone = server("zeta-phone-use", McpServerStatus.Connected, McpServer.ACTION_TOGGLE)
+    private val builtIn = server("internal", McpServerStatus.Connected, builtin = true)
 
     /** 假的操作：按方法给定好的结果或异常，记下调用。 */
     private class FakeActions : McpActions {
@@ -89,9 +90,10 @@ class McpPanelStateTest {
                 McpRowAction.Login,
                 McpRowAction.Reconnect,
                 McpRowAction.None,
+                McpRowAction.Switch,
                 McpRowAction.None,
             ),
-            listOf(github, playwright, notion, db, starting, phone).map { it.rowAction() },
+            listOf(github, playwright, notion, db, starting, phone, builtIn).map { it.rowAction() },
         )
         // 认不出的操作不给
         assertEquals(McpRowAction.None, server("x", McpServerStatus.Connected, "dance").rowAction())
@@ -99,10 +101,10 @@ class McpPanelStateTest {
 
     @Test
     fun refreshSplitsZetasOwnIntoTheLastGroup() = runBlocking {
-        actions.servers = listOf(phone, github, notion)
+        actions.servers = listOf(builtIn, phone, github, notion)
         state.refresh()
-        assertEquals(listOf(github, notion), state.configured)
-        assertEquals(listOf(phone), state.builtin)
+        assertEquals(listOf(phone, github, notion), state.configured)
+        assertEquals(listOf(builtIn), state.builtin)
         assertNull(state.error)
         assertTrue(!state.loading)
 
@@ -110,7 +112,7 @@ class McpPanelStateTest {
         actions.failure = ServeError("Claude Code 未能完成：boom")
         state.refresh()
         assertEquals("Claude Code 未能完成：boom", state.error)
-        assertEquals(listOf(github, notion), state.configured)
+        assertEquals(listOf(phone, github, notion), state.configured)
     }
 
     @Test

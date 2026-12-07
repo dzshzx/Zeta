@@ -11,7 +11,7 @@ struct ConvMcpServer: Decodable, Sendable, Identifiable {
     let action: String?
     /// 能退出登录（chat.mcp_logout）。
     let canLogout: Bool?
-    /// Zeta 自己挂的（如手机工具），放最后一组，不给操作。
+    /// Zeta 自己挂的内置服务器，放最后一组，不给操作。
     let builtin: Bool?
     /// 那一行的小字，核心已按界面语言写好（出错时是 Claude Code 原文），照原样显示。
     let summary: String

@@ -21,7 +21,7 @@ func TestFor(t *testing.T) {
 // 两种工具各自的参数写法：同一份 Launch，只取自己认的项，顺序固定。
 func TestLaunchArgs(t *testing.T) {
 	l := Launch{Cwd: "/w", Title: "标题", Session: "s1", Model: "m", Mode: "plan", Effort: "high", SystemPrompt: " extra ",
-		Agent: "rev", ExtraDirs: []string{"/a"}, Sandbox: true, AllowAll: true, Phone: true, MCPConfig: "{}"}
+		Agent: "rev", ExtraDirs: []string{"/a"}, Sandbox: true, AllowAll: true}
 	prompt := func(args []string) string {
 		for i, a := range args {
 			if a == "--append-system-prompt" {
@@ -35,7 +35,7 @@ func TestLaunchArgs(t *testing.T) {
 	want := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--resume", "s1",
 		"--allow-dangerously-skip-permissions", "--model", "m", "--permission-mode", "plan", "--effort", "high",
-		"--append-system-prompt", prompt(got), "--agent", "rev", "--add-dir", "/a", "--mcp-config", "{}"}
+		"--append-system-prompt", prompt(got), "--agent", "rev", "--add-dir", "/a"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Claude Code 的参数：\n%q\n应为\n%q", got, want)
 	}
@@ -44,16 +44,16 @@ func TestLaunchArgs(t *testing.T) {
 	}
 
 	fork := l
-	fork.Session, fork.ForkSource, fork.Phone = "", "src", false
+	fork.Session, fork.ForkSource = "", "src"
 	got = Claude.LaunchArgs(fork)
-	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session --name 标题") || strings.Contains(s, "--mcp-config") {
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session --name 标题") {
 		t.Errorf("分支的参数：%q", got)
 	}
 
 	got = Agy.LaunchArgs(l)
 	want = []string{"--cwd", "/w", "--resume", "s1", "--model", "m", "--permission-mode", "plan", "--effort", "high",
 		"--append-system-prompt", prompt(got), "--title", "标题", "--agent", "rev", "--add-dir", "/a",
-		"--sandbox", "--allow-all", "--phone-mcp"}
+		"--sandbox", "--allow-all"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Antigravity 的参数：\n%q\n应为\n%q", got, want)
 	}
@@ -62,7 +62,7 @@ func TestLaunchArgs(t *testing.T) {
 	}
 
 	got = Agy.LaunchArgs(fork)
-	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") || strings.Contains(s, "--phone-mcp") {
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") {
 		t.Errorf("Antigravity 分支的参数：%q", got)
 	}
 	if !Agy.Caps().Fork || Agy.Caps().Rewind {
@@ -75,7 +75,7 @@ func TestLaunchArgs(t *testing.T) {
 	got = Codex.LaunchArgs(l)
 	want = []string{"--cwd", "/w", "--resume", "s1", "--model", "m", "--permission-mode", "plan", "--effort", "high",
 		"--append-system-prompt", prompt(got), "--title", "标题", "--agent", "rev", "--add-dir", "/a",
-		"--sandbox", "--phone-mcp"}
+		"--sandbox"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Codex 的参数：\n%q\n应为\n%q", got, want)
 	}

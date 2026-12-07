@@ -15,6 +15,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,7 +24,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -183,13 +183,14 @@ type Hub struct {
 	modelSeq    uint64                    // 模型来源唯一键序号
 	alerted     func(Alert)               // 收提醒的（notify.go）
 
-	phoneCfg        chat.OpenOptions // 新开对话默认的手机工具与 MCP 配置（events.go）
-	phoneGen        uint64           // phoneCfg 变更代次，供打开中对话在就绪时补齐配置（主线程读写）
-	onConvEvent     func(ConvEvent)  // 全部活跃对话的结构化事件回调（events.go）
-	hasEventHandler atomic.Bool      // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
-	trackRunning    bool             // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
-	away            atomic.Bool      // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
-	bgWatching      bool             // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
+	phoneMu         sync.RWMutex        // 保护手机工具提供端快照（runConnected 后台读，主线程写）
+	phoneProvider   PhoneProviderConfig // 手机提供端注册快照（events.go）
+	phoneGen        atomic.Uint64       // 手机提供端快照版本，用于每条连接在首次对话前确保已同步注册
+	onConvEvent     func(ConvEvent)     // 全部活跃对话与主机级手机工具的结构化事件回调（events.go）
+	hasEventHandler atomic.Bool         // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
+	trackRunning    bool                // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
+	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
+	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration

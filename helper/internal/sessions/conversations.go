@@ -25,7 +25,13 @@ type Conversations struct {
 	clients map[int]*core.Client
 }
 
-func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch) *Conversations {
+// PhoneHooks 把对话里的手机事件回调转给核心层的 phonehub。
+type PhoneHooks struct {
+	ReplyStarted func(conv.PhoneHostEvent)
+	Cancel       func(conv.PhoneHostEvent)
+}
+
+func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHooks) *Conversations {
 	h := &Conversations{clients: map[int]*core.Client{}}
 	windows, err := ctxusage.LoadWindows(e.Home + "/.config/" + e.Name + "/context-windows.json")
 	if err != nil {
@@ -82,6 +88,8 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch) *Conversations 
 					log.Print("开 tmux 窗口：", err)
 				}
 			},
+			PhoneReplyStarted: phone.ReplyStarted,
+			PhoneCancel:       phone.Cancel,
 		},
 		Harnesses: tools,
 	}, h.send)

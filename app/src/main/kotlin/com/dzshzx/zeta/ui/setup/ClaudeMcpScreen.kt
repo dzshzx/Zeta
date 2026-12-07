@@ -109,9 +109,9 @@ private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
         ?: if (failed || this != null) McpState("unknown", "") else null
 
 /**
- * “MCP 服务器”：Claude Code 自己的 MCP 配置，经 `claude mcp` 增删，和终端里 claude mcp 看到的一样。 列出用户配置，加上默认工作目录的本地配置和
- * .mcp.json；新加的放在用户配置里。 状态来自 claude mcp list，它会把命令行启动的服务器都起一遍来检查，所以慢，和读配置分两步。 Zeta 运行时另外塞给 Claude
- * 的手机工具（SDK 类型的 phone 服务器）不在配置里，这里不显示。
+ * “MCP 服务器”：工具自己的 MCP 配置，经对应工具的配置或 `claude mcp` 增删，和终端里看到的一样。 列出用户配置，加上默认工作目录的本地配置和
+ * .mcp.json；新加的放在用户配置里。 状态来自 claude mcp list，它会把命令行启动的服务器都起一遍来检查，所以慢，和读配置分两步。 已安装的独立手机工具服务器（用户级
+ * stdio 的 zeta-phone-use）也会按常规用户级服务器列在这里，并可在主机设置页的「手机工具（zeta-phone-use）」一键管理。
  */
 @Composable
 internal fun ClaudeMcpScreen(

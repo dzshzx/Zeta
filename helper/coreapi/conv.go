@@ -37,9 +37,6 @@ type Options struct {
 	Env map[string]string `json:"env,omitempty"`
 	// SystemPrompt 是 --append-system-prompt。
 	SystemPrompt string `json:"system_prompt,omitempty"`
-	// MCPConfig 是 --mcp-config（手机工具）；Phone：这个客户端处理手机工具的调用。
-	MCPConfig string `json:"mcp_config,omitempty"`
-	Phone     bool   `json:"phone,omitempty"`
 	// AutoTitle：一轮以后请 Claude Code 起标题。
 	AutoTitle bool `json:"auto_title,omitempty"`
 	// CompactPercent 是自动压缩的百分比，用量条用；0 是没设。
@@ -340,11 +337,6 @@ func (v Conv) Occupant(ctx context.Context) (sessionproto.Occupancy, error) {
 // Handoff 把会话从别处接过来（conv.handoff），要等那边退出，最多十几秒。
 func (v Conv) Handoff(ctx context.Context) (sessionproto.Handoff, error) {
 	return get[sessionproto.Handoff](ctx, v.c, "conv.handoff", v.p(nil))
-}
-
-// MCPReply 是手机工具的应答（conv.mcp_reply），response 原样交给 Claude Code。
-func (v Conv) MCPReply(ctx context.Context, requestID string, response json.RawMessage) error {
-	return call(ctx, v.c, "conv.mcp_reply", v.p(params{"request_id": requestID, "response": response}))
 }
 
 // LoadEarlier 载入更早的一页接到最前面，rest 时载完剩下的全部（conv.earlier）；读完才返回。

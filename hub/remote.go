@@ -210,7 +210,7 @@ func (h *Hub) options(backend, harness string) coreapi.Options {
 		Away:       h.effectiveAway(),
 	}
 	o.Env, o.CompactPercent = d.CompactEnv(h.Harness(backend, harness).Caps.AutoCompact)
-	return chat.MergeOptions(o, h.phoneCfg)
+	return o
 }
 
 // ApplyOptions 扫单表把设备 backend 改过的自动标题、自动压缩交给该设备上所有已打开的对话（conv.options），下次起进程时生效。离开设备页时调。

@@ -326,32 +326,6 @@ func ReadMessagesRequest(w http.ResponseWriter, r *http.Request) (map[string]any
 	return body, true
 }
 
-// MCPResponse 按 JSON-RPC 2.0 规则构造 mcp_message 的 control_response 载荷。
-// 若消息无 id（通知）返回空 mcp_response；否则处理 initialize 或交给 handler 产生 result。
-func MCPResponse(msg map[string]any, handler func(method string) map[string]any) map[string]any {
-	mid, hasID := msg["id"]
-	if !hasID || mid == nil {
-		return map[string]any{"mcp_response": map[string]any{}}
-	}
-	var result map[string]any
-	if method := Str(msg, "method"); method == "initialize" {
-		result = map[string]any{
-			"protocolVersion": "2025-06-18",
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "phone", "version": "1"},
-		}
-	} else {
-		result = handler(method)
-	}
-	return map[string]any{
-		"mcp_response": map[string]any{
-			"jsonrpc": "2.0",
-			"id":      mid,
-			"result":  result,
-		},
-	}
-}
-
 // ControlResponse 构造成功回复 control_request 的消息信封。
 func ControlResponse(requestID string, response map[string]any) map[string]any {
 	return map[string]any{

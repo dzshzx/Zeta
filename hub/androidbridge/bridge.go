@@ -27,7 +27,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/assets"
-	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
@@ -136,17 +135,18 @@ type request struct {
 }
 
 type initParams struct {
-	Dir           string                  `json:"dir"`
-	Device        string                  `json:"device"`
-	Lang          string                  `json:"lang"`
-	AssetsDir     string                  `json:"assets_dir"`
-	AssetFiles    map[string]string       `json:"asset_files"`
-	LocalEnv      *mobile.LocalEnvParams  `json:"local_env"`
-	SharedFolders []hostlink.SharedFolder `json:"shared_folders"`
-	TimeZone      string                  `json:"timezone"`
-	TrackRunning  *bool                   `json:"track_running"`
-	Phone         bool                    `json:"phone"`
-	MCPConfig     json.RawMessage         `json:"mcp_config"`
+	Dir               string                  `json:"dir"`
+	Device            string                  `json:"device"`
+	Lang              string                  `json:"lang"`
+	AssetsDir         string                  `json:"assets_dir"`
+	AssetFiles        map[string]string       `json:"asset_files"`
+	LocalEnv          *mobile.LocalEnvParams  `json:"local_env"`
+	SharedFolders     []hostlink.SharedFolder `json:"shared_folders"`
+	TimeZone          string                  `json:"timezone"`
+	TrackRunning      *bool                   `json:"track_running"`
+	Phone             bool                    `json:"phone"`
+	PhoneTools        []json.RawMessage       `json:"phone_tools"`
+	PhoneInstructions string                  `json:"phone_instructions"`
 	// Away：起来时界面就不在眼前（应用在后台被拉起），先不订阅会话列表，见 hub.SetAway。
 	Away bool `json:"away"`
 }
@@ -381,9 +381,14 @@ func (s *server) handleInit(r request) {
 		cfg := p.LocalEnv.ToDebianConfig()
 		c.Do(func() { c.Hub().SetLocal(cfg) })
 	}
-	if p.Phone || len(bytes.TrimSpace(p.MCPConfig)) > 0 {
-		opts := chat.OpenOptions{Phone: p.Phone, MCPConfig: p.MCPConfig}
-		c.Do(func() { c.Hub().SetPhoneConfig(opts) })
+	if p.Phone || len(p.PhoneTools) > 0 || p.PhoneInstructions != "" {
+		cfg := hub.PhoneProviderConfig{
+			Enabled:      p.Phone,
+			Tools:        p.PhoneTools,
+			Instructions: p.PhoneInstructions,
+			Device:       p.Device,
+		}
+		c.Do(func() { c.Hub().SetPhoneProvider(cfg) })
 	}
 
 	s.sendReply(r.ID, initResult{OK: true, Seq: c.Seq()}, nil)

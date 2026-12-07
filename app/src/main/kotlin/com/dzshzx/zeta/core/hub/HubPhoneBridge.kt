@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
@@ -10,7 +11,11 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
 import com.dzshzx.zeta.core.str
-import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.PhoneToolCatalog
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -20,8 +25,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 桥接 `zeta-hub` 推送的手机工具事件（`conv.mcp` / `conv.reply` / `conv.phone_cancel`）与生命周期清理 （`conv_rekey` /
- * `conv_closed` / `phone_cleanup`），并将 `phone.set_config` 配置同步给中枢。
+ * 桥接 `zeta-hub` 推送的主机级手机工具事件（`phone.call` / `phone.reply_started` / `phone.cancel` /
+ * `phone.client_closed`）与对话生命周期清理（`conv_rekey` / `conv_closed` / `phone_cleanup`），并将
+ * `phone.set_config` 提供端快照同步给中枢。
  */
 internal class HubPhoneBridge(
     private val phoneToolsEnabled: () -> Boolean,
@@ -31,18 +37,26 @@ internal class HubPhoneBridge(
     private val sendMcpReply: (event: HubEvent, requestId: String, response: JsonElement) -> Unit,
     private val onConvClosed: (String) -> Unit = {},
 ) {
-    /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机工具配置。 */
+    /** 记录按 `(backend, externalKey)` 在途的外部调用次数，供 `PhoneHost.openBridged` 的 `busy` 回调判定。 */
+    private val bridgedInFlight = HashMap<String, AtomicInteger>()
+
+    /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */
     fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(phoneToolsEnabled())
 
     companion object {
-        /** 按 [enabled] 构造手机工具配置：关闭时同时置 `phone = false` 并清空 `mcpConfig`。 */
-        fun phoneConfigFor(enabled: Boolean): PhoneConfigSpec {
-            val mcpJson =
-                if (enabled)
-                    runCatching { ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG) }.getOrNull()
-                else null
-            return PhoneConfigSpec(phone = enabled, mcpConfig = mcpJson)
-        }
+        private const val MAIN_OPEN_WAIT_SECONDS = 5L
+
+        /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`。 */
+        fun phoneConfigFor(enabled: Boolean): PhoneConfigSpec =
+            if (enabled) {
+                PhoneConfigSpec(
+                    phone = true,
+                    tools = PhoneToolCatalog.definitions,
+                    instructions = PhoneToolCatalog.INSTRUCTIONS,
+                )
+            } else {
+                PhoneConfigSpec(phone = false)
+            }
     }
 
     /** 构造 `phone.set_config` RPC 参数。 */
@@ -50,23 +64,31 @@ internal class HubPhoneBridge(
         val spec = currentPhoneConfig()
         return HubWireJson.encodeObject(
             PhoneSetConfigParamsWire.serializer(),
-            PhoneSetConfigParamsWire(phone = spec.phone, mcpConfig = spec.mcpConfig),
+            PhoneSetConfigParamsWire(
+                enabled = spec.phone,
+                tools = spec.tools,
+                instructions = spec.instructions,
+            ),
         )
     }
 
-    /** 处理来自 `zeta-hub` 的手机工具相关事件；已处理返回 true。 */
+    /** 处理来自 `zeta-hub` 的手机工具与生命周期事件；已处理返回 true。 */
     fun handleEvent(event: HubEvent): Boolean =
         when (event.type) {
-            "conv.mcp" -> {
-                handleMcpCall(event)
+            "phone.call" -> {
+                handlePhoneCall(event)
                 true
             }
-            "conv.reply" -> {
-                handleReply(event)
+            "phone.reply_started" -> {
+                handleReplyStarted(event)
                 true
             }
-            "conv.phone_cancel" -> {
+            "phone.cancel" -> {
                 handleCancel(event)
+                true
+            }
+            "phone.client_closed" -> {
+                handleClientClosed(event)
                 true
             }
             "conv_rekey" -> {
@@ -84,30 +106,88 @@ internal class HubPhoneBridge(
             else -> false
         }
 
-    private fun handleMcpCall(event: HubEvent) {
+    private fun handlePhoneCall(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val requestId = payload.str("request_id")?.takeIf { it.isNotEmpty() } ?: return
         val message = payload["message"] as? JsonObject ?: return
         val conv = resolveConversation(event)
-        val phone = conv?.phoneSession ?: resolvePhoneFallback(event)
-        val harness = conv?.harness ?: Harnesses.DEFAULT
+        val harness =
+            payload.str("harness").orEmpty().ifEmpty { conv?.harness ?: Harnesses.DEFAULT }
+        val backend = event.backend.ifEmpty { Backends.LOCAL }
+        val externalKey = externalKeyOf(event, payload)
+
         thread(name = "zeta-hub-phone", isDaemon = true) {
-            val reply: JsonElement =
-                if (phone == null) {
-                    mcpErrorReply(message, "Phone tools unavailable")
-                } else {
-                    runCatching { phone.handle(message, harness) }
-                        .getOrElse { err ->
-                            DiagLog.warn(
-                                DiagTopic.App,
-                                "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
-                            )
-                            mcpErrorReply(message, "Phone tool execution failed")
-                        }
-                }
+            val bridged = conv == null
+            val phone: PhoneSession? =
+                if (conv != null) conv.phoneSession else openBridgedSession(backend, externalKey)
+            val reply = executeCall(phone, message, harness, bridged, backend, externalKey)
             sendMcpReply(event, requestId, reply)
         }
     }
+
+    private fun executeCall(
+        phone: PhoneSession?,
+        message: JsonObject,
+        harness: String,
+        bridged: Boolean,
+        backend: String,
+        externalKey: String,
+    ): JsonElement {
+        if (phone == null) {
+            return mcpErrorReply(message, "Phone tools unavailable")
+        }
+        return try {
+            runCatching { phone.handle(message, harness) }
+                .getOrElse { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
+                    )
+                    mcpErrorReply(message, "Phone tool execution failed")
+                }
+        } finally {
+            if (bridged) {
+                finishBridgedCall(backend, externalKey)
+            }
+        }
+    }
+
+    private fun openBridgedSession(backend: String, externalKey: String): PhoneSession? {
+        val registry = phoneRegistry ?: return null
+        val counter = bridgedCounter(backend, externalKey)
+        counter.incrementAndGet()
+        val ref = AtomicReference<PhoneSession?>()
+        val latch = CountDownLatch(1)
+        main.post {
+            try {
+                val session = registry.openBridged(externalKey, backend) { counter.get() > 0 }
+                if (session != null) {
+                    registry.onBridgeCall(externalKey, started = true, backend = backend)
+                }
+                ref.set(session)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(MAIN_OPEN_WAIT_SECONDS, TimeUnit.SECONDS)
+        val opened = ref.get()
+        if (opened == null) {
+            counter.decrementAndGet()
+        }
+        return opened
+    }
+
+    private fun finishBridgedCall(backend: String, externalKey: String) {
+        bridgedCounter(backend, externalKey).decrementAndGet()
+        main.post {
+            phoneRegistry?.onBridgeCall(externalKey, started = false, backend = backend)
+        }
+    }
+
+    private fun bridgedCounter(backend: String, externalKey: String): AtomicInteger =
+        synchronized(bridgedInFlight) {
+            bridgedInFlight.getOrPut("$backend/$externalKey") { AtomicInteger(0) }
+        }
 
     private fun mcpErrorReply(message: JsonObject, reason: String): JsonObject {
         val id = message["id"]?.takeUnless { it is JsonNull } ?: return JsonObject(emptyMap())
@@ -121,14 +201,33 @@ internal class HubPhoneBridge(
         }
     }
 
-    private fun handleReply(event: HubEvent) {
+    private fun handleReplyStarted(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() } ?: return
-        main.post { resolvePhoneOnMain(event)?.onReply(messageId) }
+        val externalKey = externalKeyOf(event, payload)
+        main.post {
+            val session =
+                resolveConversation(event)?.phoneSession
+                    ?: phoneRegistry?.bridgeSession(externalKey, event.backend)
+            session?.onReply(messageId)
+        }
     }
 
     private fun handleCancel(event: HubEvent) {
-        main.post { resolvePhoneOnMain(event)?.cancelWaiting() }
+        val payload = HubChatDecoder.decodeEventPayload(event)
+        val externalKey = externalKeyOf(event, payload)
+        main.post {
+            val session =
+                resolveConversation(event)?.phoneSession
+                    ?: phoneRegistry?.bridgeSession(externalKey, event.backend)
+            session?.cancelWaiting()
+        }
+    }
+
+    private fun handleClientClosed(event: HubEvent) {
+        val payload = HubChatDecoder.decodeEventPayload(event)
+        val externalKey = externalKeyOf(event, payload)
+        main.post { phoneRegistry?.onBridgeClosed(externalKey, event.backend) }
     }
 
     private fun handleRekey(event: HubEvent) {
@@ -150,22 +249,20 @@ internal class HubPhoneBridge(
     private fun closeOnMain(event: HubEvent, prune: Boolean) {
         main.post {
             val conv = resolveConversation(event)
-            (conv?.phoneSession ?: resolvePhoneFallback(event))?.detach()
+            conv?.phoneSession?.detach()
             conv?.applyHubClosed()
             if (event.convId.isNotEmpty()) onConvClosed(event.convId)
             if (prune) phoneRegistry?.prune()
         }
     }
 
-    private fun resolvePhoneOnMain(event: HubEvent): PhoneSession? =
-        resolveConversation(event)?.phoneSession ?: resolvePhoneFallback(event)
-
-    private fun resolvePhoneFallback(event: HubEvent): PhoneSession? {
-        val key =
-            event.sessionId
-                .ifEmpty { event.key }
-                .ifEmpty { event.convId }
-                .takeIf { it.isNotEmpty() } ?: return null
-        return phoneRegistry?.phoneFor(key, event.backend)
-    }
+    private fun externalKeyOf(event: HubEvent, payload: JsonObject?): String =
+        payload
+            ?.str("conv_key")
+            .orEmpty()
+            .ifEmpty { payload?.str("host_key").orEmpty() }
+            .ifEmpty { payload?.str("client_key").orEmpty() }
+            .ifEmpty { event.sessionId }
+            .ifEmpty { event.key }
+            .ifEmpty { "external" }
 }

@@ -1,13 +1,28 @@
 package com.dzshzx.zeta.core.hub
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
+import com.dzshzx.zeta.core.Unattended
+import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.testRuntime
+import com.dzshzx.zeta.phone.PhoneToolCatalog
+import com.dzshzx.zeta.shots.Fixtures
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -16,28 +31,114 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 找不到对应 [PhoneSession] 时，[HubPhoneBridge] 仍回送 JSON-RPC 错误应答，不静默丢弃请求。 */
+/**
+ * [HubPhoneBridge] 协议适配测试：
+ * - `phone.call` 命中本地对话 vs 未命中回退 `openBridged`（含真实 `backend` 与 `onBridgeCall` 胶囊驱动）
+ * - 找不到对应 [PhoneSession] 时回送 JSON-RPC 错误应答，不静默丢弃请求
+ * - `phone.reply_started` / `phone.cancel` / `phone.client_closed` 路由
+ * - `phoneConfigFor` 与 `buildSetConfigParams` 携带工具定义和说明
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubPhoneBridgeTest {
-    private val emptyRegistry =
-        object : PhoneRegistry {
-            override fun phoneFor(key: String, backend: String): PhoneSession? = null
+    private val app = ApplicationProvider.getApplicationContext<Application>()
 
-            override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+    private class RecordingSession(
+        private val onHandle: (JsonObject, String) -> Unit = { _, _ -> },
+    ) : PhoneSession {
+        override var unattended: Unattended? = null
+        override val agentDisplayApp: String? = null
+        val handled = CopyOnWriteArrayList<Pair<String, String>>()
+        val replies = CopyOnWriteArrayList<String>()
+        var cancelled = 0
 
-            override fun prune(ids: Set<String>) = Unit
-
-            override fun dropExcept(kept: Set<PhoneSession>) = Unit
+        override fun handle(message: JsonObject, harness: String): JsonObject {
+            val method = message.str("method").orEmpty()
+            handled += method to harness
+            onHandle(message, harness)
+            return buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("id", message["id"] ?: JsonPrimitive(1))
+                putJsonObject("result") { put("ok", true) }
+            }
         }
+
+        override fun onReply(messageId: String) {
+            replies += messageId
+        }
+
+        override fun cancelWaiting() {
+            cancelled++
+        }
+
+        override fun onTurnEnded() = Unit
+
+        override fun detach() = Unit
+    }
+
+    private class RecordingRegistry(
+        private val bridged: PhoneSession? = null,
+    ) : PhoneRegistry {
+        val opened = CopyOnWriteArrayList<Triple<String, String, () -> Boolean>>()
+        val calls = CopyOnWriteArrayList<Triple<String, Boolean, String>>()
+        val closed = CopyOnWriteArrayList<Pair<String, String>>()
+
+        override fun phoneFor(key: String, backend: String): PhoneSession? = null
+
+        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+        override fun prune(ids: Set<String>) = Unit
+
+        override fun dropExcept(kept: Set<PhoneSession>) = Unit
+
+        override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneSession? {
+            opened += Triple(key, backend, busy)
+            return bridged
+        }
+
+        override fun bridgeSession(key: String, backend: String): PhoneSession? = bridged
+
+        override fun onBridgeCall(key: String, started: Boolean, backend: String) {
+            calls += Triple(key, started, backend)
+        }
+
+        override fun onBridgeClosed(key: String, backend: String) {
+            closed += key to backend
+        }
+    }
+
+    private fun phoneCallEvent(
+        requestId: String = "req-1",
+        convId: String = "r-1/8",
+        backend: String = "r-1",
+        harness: String = "",
+        convKey: String = "",
+        method: String = "initialize",
+    ): HubEvent =
+        HubEvent(
+            type = "phone.call",
+            convId = convId,
+            backend = backend,
+            raw =
+                buildJsonObject {
+                    putJsonObject("payload") {
+                        put("request_id", requestId)
+                        if (harness.isNotEmpty()) put("harness", harness)
+                        if (convKey.isNotEmpty()) put("conv_key", convKey)
+                        putJsonObject("message") {
+                            put("jsonrpc", "2.0")
+                            put("id", 2)
+                            put("method", method)
+                        }
+                    }
+                },
+        )
 
     @Test
     fun missingPhoneSessionRepliesWithJsonRpcError() {
@@ -47,7 +148,7 @@ class HubPhoneBridgeTest {
         val bridge =
             HubPhoneBridge(
                 phoneToolsEnabled = { true },
-                phoneRegistry = emptyRegistry,
+                phoneRegistry = RecordingRegistry(bridged = null),
                 main = MainHandler(),
                 resolveConversation = { null },
                 sendMcpReply = { _, requestId, response ->
@@ -57,24 +158,8 @@ class HubPhoneBridgeTest {
                 },
             )
 
-        val payload = buildJsonObject {
-            put("request_id", "agy-mcp-1")
-            putJsonObject("message") {
-                put("jsonrpc", "2.0")
-                put("id", 2)
-                put("method", "initialize")
-            }
-        }
-        val event =
-            HubEvent(
-                type = "conv.mcp",
-                convId = "r-1/8",
-                backend = "r-1",
-                raw = buildJsonObject { put("payload", payload) },
-            )
-
-        assertTrue(bridge.handleEvent(event))
-        assertTrue("未收到 conv.mcp_reply 回调", latch.await(5, TimeUnit.SECONDS))
+        assertTrue(bridge.handleEvent(phoneCallEvent(requestId = "agy-mcp-1")))
+        awaitMain(5_000L) { latch.count == 0L }
         assertEquals("agy-mcp-1", reqIdRef.get())
         val obj = replyRef.get() as JsonObject
         assertEquals("2.0", obj["jsonrpc"]?.jsonPrimitive?.content)
@@ -83,13 +168,195 @@ class HubPhoneBridgeTest {
     }
 
     @Test
+    fun phoneCallHitsLocalConversationWithoutOpeningBridged() {
+        val localSession = RecordingSession()
+        val rt =
+            testRuntime(
+                app = app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                phoneRegistry =
+                    object : PhoneRegistry {
+                        override fun phoneFor(key: String, backend: String): PhoneSession =
+                            localSession
+
+                        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                        override fun prune(ids: Set<String>) = Unit
+
+                        override fun dropExcept(kept: Set<PhoneSession>) = Unit
+                    },
+            )
+        try {
+            val conv =
+                Conversation(
+                    store = rt.conversations,
+                    cwd = "/tmp",
+                    sessionId = "s-local",
+                    title = "本地对话",
+                    backend = "r-1",
+                    harness = Harnesses.AGY,
+                )
+            val registry = RecordingRegistry(bridged = RecordingSession())
+            val latch = CountDownLatch(1)
+            val replyRef = AtomicReference<JsonElement>()
+            val bridge =
+                HubPhoneBridge(
+                    phoneToolsEnabled = { true },
+                    phoneRegistry = registry,
+                    main = MainHandler(),
+                    resolveConversation = { conv },
+                    sendMcpReply = { _, _, response ->
+                        replyRef.set(response)
+                        latch.countDown()
+                    },
+                )
+
+            assertTrue(
+                bridge.handleEvent(
+                    phoneCallEvent(requestId = "conv-1", backend = "r-1", method = "tools/call"),
+                ),
+            )
+            assertTrue("应收到 phone.reply 回调", latch.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("tools/call" to Harnesses.AGY), localSession.handled)
+            assertTrue("命中本地对话时不得走 openBridged", registry.opened.isEmpty())
+            assertTrue("命中本地对话时不得触发外部胶囊", registry.calls.isEmpty())
+            assertEquals(true, (replyRef.get() as JsonObject)["result"]?.jsonObject?.bool("ok"))
+        } finally {
+            rt.host.shutdown()
+        }
+    }
+
+    @Test
+    fun phoneCallFallsBackToOpenBridgedWithBackendAndDrivesCapsule() {
+        val busyDuringHandle = AtomicReference<Boolean>()
+        lateinit var registry: RecordingRegistry
+        val bridgedSession = RecordingSession { _, _ ->
+            busyDuringHandle.set(registry.opened.last().third.invoke())
+        }
+        registry = RecordingRegistry(bridged = bridgedSession)
+
+        val latch = CountDownLatch(1)
+        val replyRef = AtomicReference<JsonElement>()
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = registry,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, response ->
+                    replyRef.set(response)
+                    latch.countDown()
+                },
+            )
+
+        assertTrue(
+            bridge.handleEvent(
+                phoneCallEvent(
+                    requestId = "ext-1",
+                    convId = "",
+                    backend = "r-workstation",
+                    harness = Harnesses.CODEX,
+                    convKey = "term-42",
+                    method = "tools/call",
+                ),
+            ),
+        )
+        awaitMain(5_000L) { latch.count == 0L && registry.calls.size >= 2 }
+
+        assertEquals(1, registry.opened.size)
+        assertEquals("term-42", registry.opened.single().first)
+        assertEquals("r-workstation", registry.opened.single().second)
+        assertEquals(true, busyDuringHandle.get())
+        assertFalse("调用结束后 busy 应复位", registry.opened.single().third.invoke())
+        assertEquals(
+            listOf(
+                Triple("term-42", true, "r-workstation"),
+                Triple("term-42", false, "r-workstation"),
+            ),
+            registry.calls,
+        )
+        assertEquals(listOf("tools/call" to Harnesses.CODEX), bridgedSession.handled)
+        assertEquals(true, (replyRef.get() as JsonObject)["result"]?.jsonObject?.bool("ok"))
+    }
+
+    @Test
+    fun replyStartedCancelAndClientClosedRouteToBridgedSession() {
+        val bridgedSession = RecordingSession()
+        val registry = RecordingRegistry(bridged = bridgedSession)
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = registry,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> },
+            )
+
+        val replyStarted =
+            HubEvent(
+                type = "phone.reply_started",
+                convId = "",
+                backend = "r-2",
+                raw =
+                    buildJsonObject {
+                        putJsonObject("payload") {
+                            put("conv_key", "term-9")
+                            put("message_id", "msg-123")
+                        }
+                    },
+            )
+        val cancel =
+            HubEvent(
+                type = "phone.cancel",
+                convId = "",
+                backend = "r-2",
+                raw = buildJsonObject { putJsonObject("payload") { put("conv_key", "term-9") } },
+            )
+        val clientClosed =
+            HubEvent(
+                type = "phone.client_closed",
+                convId = "",
+                backend = "r-2",
+                raw = buildJsonObject { putJsonObject("payload") { put("client_key", "term-9") } },
+            )
+
+        assertTrue(bridge.handleEvent(replyStarted))
+        assertTrue(bridge.handleEvent(cancel))
+        assertTrue(bridge.handleEvent(clientClosed))
+        awaitMain(5_000L) {
+            bridgedSession.replies == listOf("msg-123") &&
+                bridgedSession.cancelled == 1 &&
+                registry.closed == listOf("term-9" to "r-2")
+        }
+    }
+
+    @Test
     fun phoneConfigFollowsPhoneToolsToggle() {
         val disabled = HubPhoneBridge.phoneConfigFor(false)
         assertFalse(disabled.phone)
-        assertNull(disabled.mcpConfig)
+        assertTrue(disabled.tools.isEmpty())
+        assertEquals("", disabled.instructions)
 
         val enabled = HubPhoneBridge.phoneConfigFor(true)
         assertTrue(enabled.phone)
-        assertNotNull(enabled.mcpConfig)
+        assertEquals(PhoneToolCatalog.definitions, enabled.tools)
+        assertTrue(enabled.tools.isNotEmpty())
+        assertEquals(PhoneToolCatalog.INSTRUCTIONS, enabled.instructions)
+        assertTrue(enabled.instructions.isNotBlank())
+
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = null,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> },
+            )
+        val params = bridge.buildSetConfigParams()
+        assertEquals(true, params.bool("enabled"))
+        assertEquals(PhoneToolCatalog.definitions.size, (params["tools"] as JsonArray).size)
+        assertEquals(PhoneToolCatalog.INSTRUCTIONS, params.str("instructions"))
     }
 }

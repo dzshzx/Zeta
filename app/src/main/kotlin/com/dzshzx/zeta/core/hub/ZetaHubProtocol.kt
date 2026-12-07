@@ -135,7 +135,8 @@ internal object ZetaHubProtocol {
                         trackRunning = config.trackRunning,
                         away = config.away,
                         phone = config.phoneConfig?.phone == true,
-                        mcpConfig = config.phoneConfig?.mcpConfig,
+                        phoneTools = config.phoneConfig?.tools.orEmpty(),
+                        phoneInstructions = config.phoneConfig?.instructions.orEmpty(),
                     ),
             ),
         )

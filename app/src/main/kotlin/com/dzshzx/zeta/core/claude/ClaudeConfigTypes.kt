@@ -166,6 +166,28 @@ data class McpStatus(val statuses: Map<String, McpState>, val connectors: List<M
 
 data class McpTool(val name: String, val description: String)
 
+// ---------- 主机级手机工具 MCP（zeta-phone-use） ----------
+
+/** 单个工具（Claude Code / Antigravity / Codex）上独立手机工具 MCP（zeta-phone-use）的安装与配置状态。 */
+data class PhoneMcpHarnessStatus(
+    val harness: String,
+    val cliInstalled: Boolean,
+    val configured: Boolean,
+    val command: String = "",
+    val upToDate: Boolean = false,
+    val legacyRulesCount: Int = 0,
+    val action: String = "",
+    val error: String = "",
+)
+
+/** 主机级 zeta-phone-use 可执行入口、本地工具缓存与三家工具配置的汇总状态（config.phone_mcp.*）。 */
+data class PhoneMcpStatus(
+    val command: String,
+    val binaryReady: Boolean,
+    val cachedTools: Int,
+    val harnesses: List<PhoneMcpHarnessStatus>,
+)
+
 // ---------- 工具权限 ----------
 
 /** settings.json 里 permissions 的三张表。 */
@@ -232,7 +254,7 @@ data class ServerView(
     val name: String,
     /** 整个服务器的规则名 mcp__服务器。 */
     val rule: String,
-    /** 配置里的范围；不在配置里的（手机工具 phone）为空。 */
+    /** 配置里的范围；不在配置里的为空。 */
     val scope: String,
     val oauth: Boolean,
     val state: ToolState,

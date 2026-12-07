@@ -51,13 +51,18 @@ class HelperInstallTest {
                         it != OLD && it.matches(Regex("zeta-helper-[0-9a-f]{16}"))
                     }
             }
-        // 装的那条命令删旧版本、换链接在改名之后，等链接指过来再看
-        waitUntil("链接 zeta-helper 指向 $installed", 10_000) {
-            Device.run("readlink $bin/zeta-helper").out.trim() == installed
+        // 装的那条命令删旧版本、换链接在改名之后，等两条链接都指过来再看
+        waitUntil("链接 zeta-helper 与 zeta-phone-use 均指向 $installed", 10_000) {
+            Device.run("readlink $bin/zeta-helper").out.trim() == installed &&
+                Device.run("readlink $bin/zeta-phone-use").out.trim() == installed
         }
         val left =
             Device.sh("ls -A $bin").lines().map { it.trim() }.filter { it.isNotEmpty() }.sorted()
-        assertEquals("$bin 里应是最近两份加链接", listOf("zeta-helper", OLD, installed).sorted(), left)
+        assertEquals(
+            "$bin 里应是最近两份加两条链接",
+            listOf("zeta-helper", "zeta-phone-use", OLD, installed).sorted(),
+            left,
+        )
         assertTrue("$installed 没有执行权限", Device.run("test -x $bin/$installed").ok)
 
         val user = Zeta.linuxUser

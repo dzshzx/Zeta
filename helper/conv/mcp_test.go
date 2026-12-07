@@ -286,6 +286,9 @@ func TestMCPRows(t *testing.T) {
 		`{"name":"bad","status":"failed","transport":"sse","scope":"local"},`+
 		`{"name":"wait","status":"pending","transport":"http","scope":"project"},`+
 		`{"name":"odd","status":"rebooting"},`+
+		`{"name":"zeta-phone-use","status":"connected","transport":"stdio","scope":"user","tools":[{"name":"screen"}]},`+
+		`{"name":"zeta-phone-use","status":"disabled","transport":"stdio","scope":"user"},`+
+		`{"name":"zeta-phone-use","status":"failed","transport":"stdio","scope":"user"},`+
 		`{"name":"phone","status":"connected","transport":"sdk","scope":"dynamic"},`+
 		`{"name":"other-sdk","status":"connected","transport":"sdk"}]}`), "")
 	type row struct {
@@ -298,6 +301,9 @@ func TestMCPRows(t *testing.T) {
 		{"reconnect", "连接失败", false, false},
 		{"", "连接中", false, false},
 		{"", "rebooting", false, false},
+		{"toggle", "已连接 · 手机工具 · Zeta 提供", false, false},
+		{"toggle", "已关闭 · 用户级", false, false},
+		{"reconnect", "连接失败", false, false},
 		{"", "已连接 · 手机工具 · Zeta 提供", false, true},
 		{"", "已连接 · Zeta 提供", false, true},
 	}
@@ -306,30 +312,15 @@ func TestMCPRows(t *testing.T) {
 			t.Errorf("%s：%+v，想要 %+v", srv.Name, got, want[i])
 		}
 	}
-	en := parseMCPStatus(json.RawMessage(`{"mcpServers":[{"name":"x","status":"connected","transport":"stdio","scope":"claudeai","tools":[{"name":"a"}]}]}`), "en")
+	en := parseMCPStatus(json.RawMessage(`{"mcpServers":[`+
+		`{"name":"x","status":"connected","transport":"stdio","scope":"claudeai","tools":[{"name":"a"}]},`+
+		`{"name":"zeta-phone-use","status":"connected","transport":"stdio","scope":"user","tools":[{"name":"screen"}]}]}`), "en")
 	if got := en.Servers[0].Summary; got != "Connected · 1 tool · claude.ai connector" {
 		t.Errorf("英文：%q", got)
 	}
-}
-
-func TestPendingMCPFailsWhenPhoneDisconnects(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "options": map[string]any{"phone": true}})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
-	l := h.waitLink(0)
-	c := h.conv(1, "a")
-
-	// 进程发出手机工具 MCP 请求，但手机端还没来得及回复就断开了。
-	h.feed(c, l, `{"type":"control_request","request_id":"agy-mcp-1","request":{"subtype":"mcp_message","message":{"jsonrpc":"2.0","id":2,"method":"initialize"}}}`)
-	h.m.Gone(1)
-
-	for _, resp := range l.lines("control_response") {
-		b, _ := json.Marshal(resp)
-		if strings.Contains(string(b), `"request_id":"agy-mcp-1"`) && strings.Contains(string(b), `-32000`) {
-			return
-		}
+	if got := en.Servers[1]; got.Builtin || got.Action != "toggle" || got.Summary != "Connected · Phone tools · Provided by Zeta" {
+		t.Errorf("英文手机工具：%#v", got)
 	}
-	t.Fatalf("手机断开后未给挂起的 mcp_message 补回不可用应答：%v", l.lines("control_response"))
 }
 
 func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {

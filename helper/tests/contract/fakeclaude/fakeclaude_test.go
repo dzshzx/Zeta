@@ -2,6 +2,7 @@
 package fakeclaude
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,9 +18,15 @@ import (
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
+func TestMain(m *testing.M) {
+	harness.MaybeRunStdioMCP()
+	os.Exit(m.Run())
+}
+
 const (
-	helloStep   = `{"text":"Hello from the fake API.","chunk":6,"delay":50}`
-	openAppStep = `{"phone":"open_app","input":{"app":"com.android.traceur"}`
+	phoneServerName = "zeta-phone-use"
+	helloStep       = `{"text":"Hello from the fake API.","chunk":6,"delay":50}`
+	openAppStep     = `{"phone":"open_app","input":{"app":"com.android.traceur"}`
 )
 
 var allowedExtraPaths = map[string]bool{
@@ -42,13 +49,12 @@ var requiredCorePaths = map[string][]string{
 	"stream_event:content_block_start:tool_use": {
 		"event.type", "event.index", "event.content_block.type", "event.content_block.id", "event.content_block.name",
 	},
-	"assistant:text":                         {"message.content[].type", "message.content[].text"},
-	"assistant:tool_use":                     {"message.content[].type", "message.content[].id", "message.content[].name", "message.content[].input"},
-	"user:tool_result":                       {"message.content[].type", "message.content[].tool_use_id", "message.content[].content"},
-	"result:success:false:completed":         {"subtype", "is_error", "terminal_reason", "session_id"},
-	"control_request:can_use_tool":           {"request_id", "request.subtype", "request.tool_name", "request.input"},
-	"control_request:mcp_message:tools/call": {"request_id", "request.subtype", "request.message.method", "request.message.params.name"},
-	"control_response:success:initialize":    {"response.subtype", "response.request_id"},
+	"assistant:text":                      {"message.content[].type", "message.content[].text"},
+	"assistant:tool_use":                  {"message.content[].type", "message.content[].id", "message.content[].name", "message.content[].input"},
+	"user:tool_result":                    {"message.content[].type", "message.content[].tool_use_id", "message.content[].content"},
+	"result:success:false:completed":      {"subtype", "is_error", "terminal_reason", "session_id"},
+	"control_request:can_use_tool":        {"request_id", "request.subtype", "request.tool_name", "request.input"},
+	"control_response:success:initialize": {"response.subtype", "response.request_id"},
 }
 
 type scenarioCase struct {
@@ -256,11 +262,7 @@ func userShape(o map[string]any) string {
 }
 
 func controlRequestShape(r map[string]any) string {
-	sub := harness.Str(r, "subtype")
-	if sub == "mcp_message" {
-		return "control_request:mcp_message:" + harness.Str(harness.Obj(r, "message"), "method")
-	}
-	return "control_request:" + sub
+	return "control_request:" + harness.Str(r, "subtype")
 }
 
 type driver struct {
@@ -271,6 +273,11 @@ type driver struct {
 	events   []map[string]any
 	requests map[string]string
 	seq      int
+
+	listOnce    sync.Once
+	toolsListed chan struct{}
+	callOnce    sync.Once
+	toolsCalled chan struct{}
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -285,11 +292,21 @@ func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[stri
 	scenarioPath := filepath.Join(home, "scenario.jsonl")
 	harness.WriteFile(t, scenarioPath, strings.Join(tc.scenario, "\n")+"\n", 0o644)
 
+	d := &driver{
+		mode:        tc.mode,
+		rules:       rules,
+		requests:    make(map[string]string),
+		toolsListed: make(chan struct{}),
+		toolsCalled: make(chan struct{}),
+		stopCh:      make(chan struct{}),
+	}
+	mcpBin := harness.StartStdioMCP(t, phoneServerName, d.handleStdioMCP)
+	harness.InstallClaudeUserMCP(t, home, phoneServerName, mcpBin)
+
 	args := []string{
 		"--include-partial-messages",
 		"--permission-prompt-tool", "stdio",
 		"--append-system-prompt", "test",
-		"--mcp-config", `{"mcpServers":{"phone":{"type":"sdk","name":"phone"}}}`,
 	}
 	if tc.permissionMode != "" {
 		args = append(args, "--permission-mode", tc.permissionMode)
@@ -301,18 +318,13 @@ func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[stri
 		Env: map[string]string{
 			"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
 			"FAKE_CLAUDE_SCENARIO":          scenarioPath,
+			"FAKE_CLAUDE_PHONE_BIN":         mcpBin,
 		},
 	}
 	if useFake {
 		opts.Bin = fakeScript
 	}
-	d := &driver{
-		claude:   harness.StartClaude(t, opts),
-		mode:     tc.mode,
-		rules:    rules,
-		requests: make(map[string]string),
-		stopCh:   make(chan struct{}),
-	}
+	d.claude = harness.StartClaude(t, opts)
 	defer d.close()
 	return d.play(), home
 }
@@ -356,14 +368,6 @@ func (d *driver) answer(id string, resp map[string]any) {
 func (d *driver) handle(o map[string]any) {
 	if asked := harness.AskedOf(o); asked != nil {
 		d.handleCanUseTool(asked)
-		return
-	}
-	if harness.Str(o, "type") != "control_request" {
-		return
-	}
-	req := harness.Obj(o, "request")
-	if harness.Str(req, "subtype") == "mcp_message" {
-		d.handleMCP(harness.Str(o, "request_id"), harness.Obj(req, "message"))
 	}
 }
 
@@ -378,64 +382,56 @@ func (d *driver) handleCanUseTool(asked *harness.Asked) {
 	}
 }
 
-func (d *driver) handleMCP(id string, m map[string]any) {
-	mid, hasID := m["id"]
-	if !hasID || mid == nil {
-		d.answer(id, map[string]any{"mcp_response": map[string]any{}})
-		return
-	}
-	if harness.Str(m, "method") == "tools/call" {
-		d.handleToolsCall(func(result map[string]any) {
-			d.answer(id, map[string]any{
-				"mcp_response": map[string]any{
-					"jsonrpc": "2.0",
-					"id":      mid,
-					"result":  result,
+func (d *driver) handleStdioMCP(ctx context.Context, method string, _ map[string]any) map[string]any {
+	switch method {
+	case "tools/list":
+		d.listOnce.Do(func() { close(d.toolsListed) })
+		return map[string]any{
+			"tools": []map[string]any{{
+				"name":        "open_app",
+				"description": "Open an app",
+				"inputSchema": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"app": map[string]any{"type": "string"}},
 				},
-			})
-		})
-		return
-	}
-	d.answer(id, harness.MCPResponse(m, func(method string) map[string]any {
-		if method == "tools/list" {
-			return map[string]any{
-				"tools": []map[string]any{{
-					"name":        "open_app",
-					"description": "Open an app",
-					"inputSchema": map[string]any{
-						"type":       "object",
-						"properties": map[string]any{"app": map[string]any{"type": "string"}},
-					},
-				}},
-			}
+			}},
 		}
-		return map[string]any{}
-	}))
-}
-
-func (d *driver) handleToolsCall(reply func(map[string]any)) {
-	okRes := map[string]any{
-		"content": []map[string]any{harness.TextBlock("Opened Traceur on the background screen.")},
-	}
-	switch d.mode {
-	case "toolint", "endtool":
-		go func() {
+	case "tools/call":
+		d.callOnce.Do(func() { close(d.toolsCalled) })
+		okRes := map[string]any{
+			"content": []map[string]any{harness.TextBlock("Opened Traceur on the background screen.")},
+		}
+		switch d.mode {
+		case "toolint", "endtool":
 			timer := time.NewTimer(3 * time.Second)
 			defer timer.Stop()
 			select {
 			case <-timer.C:
-				reply(okRes)
+				return okRes
+			case <-ctx.Done():
+				return nil
 			case <-d.stopCh:
+				return nil
 			}
-		}()
-	case "toolerr":
-		reply(map[string]any{
-			"content": []map[string]any{harness.TextBlock("No such app")},
-			"isError": true,
-		})
+		case "toolerr":
+			return map[string]any{
+				"content": []map[string]any{harness.TextBlock("No such app")},
+				"isError": true,
+			}
+		default:
+			timer := time.NewTimer(300 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				return okRes
+			case <-ctx.Done():
+				return nil
+			case <-d.stopCh:
+				return nil
+			}
+		}
 	default:
-		time.Sleep(300 * time.Millisecond)
-		reply(okRes)
+		return map[string]any{}
 	}
 }
 
@@ -486,20 +482,6 @@ func isMessageStop(o map[string]any) bool {
 	return harness.Str(o, "type") == "stream_event" && harness.Str(harness.Obj(o, "event"), "type") == "message_stop"
 }
 
-func isToolsCall(o map[string]any) bool {
-	return harness.Str(harness.Obj(harness.Obj(o, "request"), "message"), "method") == "tools/call"
-}
-
-func isMCPMethod(method string) func(map[string]any) bool {
-	return func(o map[string]any) bool {
-		if harness.Str(o, "type") != "control_request" {
-			return false
-		}
-		req := harness.Obj(o, "request")
-		return harness.Str(req, "subtype") == "mcp_message" && harness.Str(harness.Obj(req, "message"), "method") == method
-	}
-}
-
 func isLifecycle(uuid, state string) func(map[string]any) bool {
 	return func(o map[string]any) bool {
 		return harness.Str(o, "type") == "command_lifecycle" &&
@@ -540,9 +522,14 @@ func (d *driver) play() runResult {
 
 	startup := []string{initID, ctxID, setID}
 	if err := d.until(60*time.Second, func(map[string]any) bool {
-		return d.allResponded(startup) && d.hasEvent(isMCPMethod("tools/list"))
+		return d.allResponded(startup)
 	}); err != nil {
 		return runResult{err: err}
+	}
+	select {
+	case <-d.toolsListed:
+	case <-time.After(30 * time.Second):
+		return runResult{err: fmt.Errorf("30s 内没等到 stdio MCP tools/list")}
 	}
 	const firstUUID = "11111111-2222-4333-8444-555555555555"
 	d.user(firstUUID, "hi")
@@ -581,23 +568,25 @@ func (d *driver) allResponded(ids []string) bool {
 
 func (d *driver) runModeAction() error {
 	type action struct {
-		wait    func(map[string]any) bool
-		after   func(map[string]any) bool
-		subtype string
+		wait        func(map[string]any) bool
+		waitToolMCP bool
+		subtype     string
 	}
 	actions := map[string]action{
 		"slow":    {wait: isFirstDelta, subtype: "interrupt"},
-		"toolint": {wait: isToolsCall, after: isMessageStop, subtype: "interrupt"},
+		"toolint": {wait: isMessageStop, waitToolMCP: true, subtype: "interrupt"},
 		"endslow": {wait: isFirstDelta, subtype: "end_session"},
-		"endtool": {wait: isToolsCall, after: isMessageStop, subtype: "end_session"},
+		"endtool": {wait: isMessageStop, waitToolMCP: true, subtype: "end_session"},
 	}
 	if act, ok := actions[d.mode]; ok {
 		if err := d.until(30*time.Second, act.wait); err != nil {
 			return err
 		}
-		if act.after != nil {
-			if err := d.until(15*time.Second, act.after); err != nil {
-				return err
+		if act.waitToolMCP {
+			select {
+			case <-d.toolsCalled:
+			case <-time.After(15 * time.Second):
+				return fmt.Errorf("15s 内没等到 stdio MCP tools/call")
 			}
 		}
 		d.control(map[string]any{"subtype": act.subtype})

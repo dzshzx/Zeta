@@ -30,7 +30,6 @@ import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.phone.PhoneToolCatalog
-import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -66,7 +65,7 @@ import org.robolectric.annotation.Config
  * Claude（`tools/fake-claude`），及经 [InMemoryHubTransport] 确定性验证协议与竞态边界：
  * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished`
  * - 等确认请求的回答（`pendingChanged` + `reply`）与打断（`interrupt`）
- * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`），工具步骤带着手机工具名和参数
+ * - 手机工具一次调用往返（`phone.call` -> `PhoneSession.handle` -> `phone.reply`），工具步骤带着手机工具名和参数
  * - 后台 `bg.open_and_send` 不切走界面当前对话
  * - 换本机 Debian 环境保留直连对话
  */
@@ -279,7 +278,6 @@ class HubConversationBridgeTest {
         val phoneCalls = CopyOnWriteArrayList<String>()
         val fakePhone = FakePhoneSession(phoneCalls)
         val helperBin = TestHelper.binary
-        val mcpJson = ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG)
         val client =
             ZetaHubClient(
                     ownKey = { key },
@@ -297,7 +295,7 @@ class HubConversationBridgeTest {
                                 ),
                             timeZone = "UTC",
                             trackRunning = trackRunning,
-                            phoneConfig = PhoneConfigSpec(phone = true, mcpConfig = mcpJson),
+                            phoneConfig = HubPhoneBridge.phoneConfigFor(true),
                         )
                     },
                     program = ::hubBinary,

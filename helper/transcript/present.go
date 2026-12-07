@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// BrowserTool 是手机浏览器工具去掉前缀后的名字（mcp__phone__browser）。
+// BrowserTool 是手机浏览器工具去掉前缀后的名字（mcp__zeta-phone-use__browser）。
 const BrowserTool = "browser"
 
 // ToolIcon 是工具卡片的图标类别标识，各端按它映射到本平台图标。
@@ -78,12 +78,23 @@ type ToolPresentation struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// PhoneToolSuffix 识别手机工具名 mcp__phone__<工具>，返回去掉前缀后的工具名。
-// Antigravity 的 MCP 工具名是 mcp_<服务器>_<工具>，只凭名字分不出服务器名在哪结束（服务器 phone_x 的工具 y 和手机工具 x_y
-// 同名），所以不认这种写法；Antigravity 的工具名由 helper/agystore 按配的服务器名规范成 mcp__<服务器>__<工具> 后才到这里。
+// isPhoneMCPServer 识别手机工具 MCP 服务器名：当前名 zeta-phone-use、Codex 转写后的 zeta_phone_use 与旧历史 phone。
+func isPhoneMCPServer(srv string) bool {
+	switch srv {
+	case "zeta-phone-use", "zeta_phone_use", "phone":
+		return true
+	}
+	return false
+}
+
+// PhoneToolSuffix 识别手机工具名（mcp__zeta-phone-use__<工具>、mcp__zeta_phone_use__<工具> 与旧历史 mcp__phone__<工具>），
+// 返回去掉前缀后的工具名。Antigravity 的 MCP 工具名是 mcp_<服务器>_<工具>，只凭名字分不出服务器名在哪结束（服务器 phone_x 的工具 y
+// 和手机工具 x_y 同名），所以不认这种写法；Antigravity 的工具名由 helper/agystore 按配的服务器名规范成 mcp__<服务器>__<工具> 后才到这里。
 func PhoneToolSuffix(name string) (string, bool) {
-	if rest, ok := strings.CutPrefix(name, "mcp__phone__"); ok && rest != "" {
-		return rest, true
+	for _, prefix := range []string{"mcp__zeta-phone-use__", "mcp__zeta_phone_use__", "mcp__phone__"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok && rest != "" {
+			return rest, true
+		}
 	}
 	return "", false
 }
@@ -335,7 +346,7 @@ func textOr(text string, pretty func() string) string {
 func presentCallMcpTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
 	srv := strOf(in, "ServerName")
 	tool := strOf(in, "ToolName")
-	if srv == "phone" && tool != "" {
+	if isPhoneMCPServer(srv) && tool != "" {
 		return presentPhoneTool(tool, in, pretty, lang)
 	}
 	switch {

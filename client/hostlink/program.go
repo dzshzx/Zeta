@@ -17,6 +17,9 @@ import (
 // ZetaHelper 是程序名，也是装好的文件名的前缀（装新版时按前缀删旧版，所以程序名彼此不能是对方的前缀）。
 const ZetaHelper = "zeta-helper"
 
+// ZetaPhoneUse 是独立手机工具 MCP 服务器软链接名，与 zeta-helper 指向同一份最新可执行文件。
+const ZetaPhoneUse = "zeta-phone-use"
+
 // KeptVersions 是装新版时每个程序留几份（连刚装的在内，按装的先后留最近的，见 InstallCommand）。
 const KeptVersions = 2
 
@@ -101,7 +104,9 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 	file := p.file(linuxName)
 	link := ""
 	if p.Name == ZetaHelper {
-		link = `l="$d/.` + p.Name + `.link.$$"; ln -sfn "` + p.Name + "-" + p.Version + `" "$l" && mv -f "$l" "$d/` + p.Name + `"; `
+		target := p.Name + "-" + p.Version
+		link = `l="$d/.` + p.Name + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + p.Name + `"; ` +
+			`l="$d/.` + ZetaPhoneUse + `.link.$$"; ln -sfn "` + target + `" "$l" && mv -f "$l" "$d/` + ZetaPhoneUse + `"; `
 	}
 	return "d=" + p.dir(linuxName) + `; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
 		`trap 'rm -f "$t"' EXIT; trap 'exit 1' HUP INT TERM; ` +

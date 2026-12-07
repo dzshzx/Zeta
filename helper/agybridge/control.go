@@ -14,7 +14,6 @@ import (
 func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 	return bridgekit.InboundHandler{
 		Cwd:               b.opts.Cwd,
-		MCP:               b.mcp,
 		OnControlRequest:  b.handleControlRequest,
 		OnPromptResponse:  b.handlePromptResponse,
 		BeforeBashCommand: func() { b.prompted = true },
@@ -254,7 +253,6 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				Deny  []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
-				b.mcp.SetDeniedTools(bridgekit.ExtractDeniedPhoneTools(p.Deny))
 				b.deniedTools = parsePermRules(p.Deny)
 				b.allowedTools = parsePermRules(p.Allow)
 			}

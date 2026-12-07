@@ -30,8 +30,6 @@ type BackgroundOpenSpec struct {
 	AllowAll   bool            `json:"allow_all,omitempty"`
 	Rules      json.RawMessage `json:"rules,omitempty"`
 	Unattended *Unattended     `json:"unattended,omitempty"`
-	Phone      *bool           `json:"phone,omitempty"`
-	MCPConfig  json.RawMessage `json:"mcp_config,omitempty"`
 	// Images 是随 Text 一起发出的图（数字助理带的截图）。
 	Images []coreapi.Image `json:"images,omitempty"`
 }
@@ -80,8 +78,6 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 		},
 		key:        spec.Key,
 		keyOnly:    spec.SessionID == "" && spec.Key != "",
-		phone:      spec.Phone,
-		mcpConfig:  spec.MCPConfig,
 		unattended: spec.Unattended,
 		done: func(conv *chat.Conversation, convID string, err error) {
 			if err != nil {
@@ -134,17 +130,6 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 		AllowAll: spec.AllowAll,
 		Rules:    spec.Rules,
 	})
-}
-
-// MCPReply 回送活跃对话的手机工具调用结果（conv.mcp_reply）；convID 为空时解析为 ForegroundID，
-// 非空时严格按 convID 寻址并等待就绪。主线程上调用。
-func (h *Hub) MCPReply(convID, requestID string, response json.RawMessage, done func(error)) {
-	if convID == "" {
-		convID = h.ForegroundID()
-	}
-	h.RunOnConv(context.Background(), convID, func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.MCPReply(ctx, requestID, response)
-	}, done)
 }
 
 // openRunningFromActivity 按核心推来的忙闲在后台接回尚未打开的进行中会话（判重和未命名暂缓统一在 openConv）。

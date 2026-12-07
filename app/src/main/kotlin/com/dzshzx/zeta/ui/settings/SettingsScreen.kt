@@ -91,7 +91,14 @@ internal fun SettingsScreen(
                         onBack = closePage,
                         onOpenLinux = onOpenLinux,
                     )
-                SettingsSubPage.Phone -> PhoneScreen(onBack = closePage)
+                SettingsSubPage.Phone ->
+                    PhoneScreen(
+                        onBack = closePage,
+                        onOpenHost = { id ->
+                            clearSubPages()
+                            host = id
+                        },
+                    )
                 SettingsSubPage.RemoteHosts ->
                     RemoteHostsScreen(
                         onBack = closePage,

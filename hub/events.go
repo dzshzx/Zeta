@@ -4,28 +4,47 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/i18n"
 )
 
-// 结构化对话事件种类（面向 Android 等需要监听全部活跃对话与手机工具事件的宿主）。
+// 结构化对话与主机级手机工具事件种类（面向 Android 等需要监听全部活跃对话与手机工具事件的宿主）。
 const (
-	EventTurnEnding     = "turnEnding"
-	EventTurnFinished   = "turnFinished"
-	EventPendingChanged = "pendingChanged"
-	EventPhoneMCP       = "conv.mcp"
-	EventPhoneReply     = "conv.reply"
-	EventPhoneCancel    = "conv.phone_cancel"
-	EventConvRekey      = "conv_rekey"
-	EventConvClosed     = "conv_closed"
-	EventPhoneCleanup   = "phone_cleanup"
+	EventTurnEnding        = "turnEnding"
+	EventTurnFinished      = "turnFinished"
+	EventPendingChanged    = "pendingChanged"
+	EventPhoneCall         = "phone.call"
+	EventPhoneReplyStarted = "phone.reply_started"
+	EventPhoneCancel       = "phone.cancel"
+	EventPhoneClientClosed = "phone.client_closed"
+	EventConvRekey         = "conv_rekey"
+	EventConvClosed        = "conv_closed"
+	EventPhoneCleanup      = "phone_cleanup"
 )
+
+func isHostPhonePush(t string) bool {
+	switch t {
+	case EventPhoneCall, EventPhoneReplyStarted, EventPhoneCancel, EventPhoneClientClosed:
+		return true
+	}
+	return false
+}
+
+// PhoneProviderConfig 是手机提供端向每台已连接主机核心登记的快照（phone.register / phone.unregister）。
+type PhoneProviderConfig struct {
+	Enabled      bool              `json:"enabled"`
+	Tools        []json.RawMessage `json:"tools,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Device       string            `json:"device,omitempty"`
+}
 
 // Unattended 标识一次后台无界面运行（定时任务或通知触发）的运行元数据。
 type Unattended struct {
@@ -67,41 +86,92 @@ func (h *Hub) SetTrackRunning(on bool) {
 	h.trackRunning = on
 }
 
-// PhoneConfig 返回当前新开对话默认的手机工具配置副本。
-func (h *Hub) PhoneConfig() chat.OpenOptions {
-	return chat.OpenOptions{
-		Phone:     h.phoneCfg.Phone,
-		MCPConfig: slices.Clone(h.phoneCfg.MCPConfig),
+// PhoneProvider 返回当前手机工具提供端配置快照的深拷贝。可在任意 goroutine 调用。
+func (h *Hub) PhoneProvider() PhoneProviderConfig {
+	h.phoneMu.RLock()
+	cfg := h.phoneProvider
+	tools := make([]json.RawMessage, len(cfg.Tools))
+	for i, t := range cfg.Tools {
+		tools[i] = slices.Clone(t)
 	}
+	h.phoneMu.RUnlock()
+	cfg.Tools = tools
+	return cfg
 }
 
-// SetPhoneConfig 更新默认的手机工具与 MCP 配置，并单表遍历动态下发到全部活跃对话（含正在打开中的对话）。主线程上调用。
-func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
-	h.phoneCfg = chat.OpenOptions{
-		Phone:     opts.Phone,
-		MCPConfig: slices.Clone(opts.MCPConfig),
+// SetPhoneProvider 更新手机提供端开关与工具清单快照，并同步到当前所有已连接的设备核心。主线程上调用。
+func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
+	tools := make([]json.RawMessage, len(cfg.Tools))
+	for i, t := range cfg.Tools {
+		tools[i] = slices.Clone(t)
 	}
-	h.phoneGen++
-	o := h.PhoneConfig() // SetDesiredPhone 自行复制，各对话共用一份只读快照
-	for _, e := range h.convs.entries {
-		conv := e.activeOrPendingConv()
-		if conv == nil {
-			continue
-		}
-		conv.SetDesiredPhone(o)
-		if e.conv == nil {
-			// 尚在打开中：finishOpening 会统一 FlushOptions
-			continue
-		}
-		c := conv
+	cfg.Tools = tools
+	h.phoneMu.Lock()
+	h.phoneProvider = cfg
+	h.phoneMu.Unlock()
+	gen := h.phoneGen.Add(1)
+
+	for _, c := range h.conns {
+		conn := c
+		snap := h.PhoneProvider()
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
-			if err := c.FlushOptions(ctx); err != nil {
-				log.Printf("zeta: 更新对话手机工具配置失败：%v", err)
+			api := coreapi.New(conn)
+			conn.phoneRegMu.Lock()
+			defer conn.phoneRegMu.Unlock()
+			if snap.Enabled {
+				if err := api.PhoneRegister(ctx, coreapi.PhoneRegisterParams{
+					Tools:        snap.Tools,
+					Instructions: snap.Instructions,
+					Device:       snap.Device,
+				}); err != nil {
+					log.Printf("zeta: phone.register[%s]: %v", conn.id, err)
+					return
+				}
+				conn.phoneRegGen = gen
+				return
 			}
+			if err := api.PhoneUnregister(ctx); err != nil {
+				log.Printf("zeta: phone.unregister[%s]: %v", conn.id, err)
+				return
+			}
+			conn.phoneRegGen = gen
 		})
 	}
+}
+
+// PhoneReply 回送主机级 phone.call 的执行结果给对应设备核心，并在在途调用归零后复查退后台收连接。主线程上调用。
+func (h *Hub) PhoneReply(backend, requestID string, response json.RawMessage, done func(error)) {
+	finish := func(err error) {
+		if done != nil {
+			done(err)
+		}
+	}
+	if requestID == "" {
+		finish(errors.New("missing request_id"))
+		return
+	}
+	c := h.conns[backend]
+	if c == nil {
+		finish(errors.New("host not connected"))
+		return
+	}
+	if len(strings.TrimSpace(string(response))) == 0 {
+		response = json.RawMessage(`{}`)
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		defer cancel()
+		err := coreapi.New(c).PhoneReply(ctx, requestID, response)
+		if c.phoneInFlight.Add(-1) < 0 {
+			c.phoneInFlight.Store(0)
+		}
+		h.post(func() {
+			finish(err)
+			h.closeIdleConnsIfAway()
+		})
+	})
 }
 
 // ConvID 返回设备 backend 上对话 conv 的稳定标识（未登记时补登）；conv 为 nil 时返回空串。
@@ -142,12 +212,6 @@ func (h *Hub) emitConvEvent(ev ConvEvent) {
 // wireClientEvents 把一台设备 chat.Client 的推送与生命周期钩子接到 Hub 事件流。
 func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 	cl.SetEvents(chat.Events{
-		OnPhone: func(conv *chat.Conversation, kind string, raw json.RawMessage) {
-			if !h.hasEventHandler.Load() {
-				return
-			}
-			h.post(func() { h.handlePhoneEvent(backend, conv, kind, raw) })
-		},
 		OnState: func(conv *chat.Conversation, prev, next chat.State) {
 			h.post(func() { h.handleStateEvent(backend, conv, prev, next) })
 		},
@@ -164,19 +228,61 @@ func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 	})
 }
 
-func (h *Hub) handlePhoneEvent(backend string, conv *chat.Conversation, kind string, raw json.RawMessage) {
-	convID, u := h.metaSnapshot(backend, conv)
-	st := conv.State()
-	h.emitConvEvent(ConvEvent{
-		Type:       kind,
-		ConvID:     convID,
-		Backend:    backend,
-		SessionID:  conv.Session(),
-		Key:        st.Key,
-		Title:      h.convTitle(backend, conv, st),
-		Unattended: u,
-		Payload:    raw,
-	})
+func (h *Hub) handleHostPhonePush(backend string, c *chatConn, kind string, raw []byte) {
+	var head struct {
+		Conv      string `json:"conv"`
+		ConvKey   string `json:"conv_key"`
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(raw, &head)
+
+	var conv *chat.Conversation
+	if head.Conv != "" && c != nil {
+		conv = c.client.ConversationByName(head.Conv)
+	}
+	if conv == nil {
+		conv = h.findTrackedConv(backend, head.SessionID, head.ConvKey)
+	}
+
+	ev := ConvEvent{
+		Type:      kind,
+		Backend:   backend,
+		SessionID: head.SessionID,
+		Key:       head.ConvKey,
+		Payload:   json.RawMessage(raw),
+	}
+	if conv != nil {
+		convID, u := h.metaSnapshot(backend, conv)
+		st := conv.State()
+		ev.ConvID = convID
+		ev.SessionID = cmp.Or(conv.Session(), head.SessionID)
+		ev.Key = cmp.Or(st.Key, head.ConvKey)
+		ev.Title = h.convTitle(backend, conv, st)
+		ev.Unattended = u
+	}
+	h.emitConvEvent(ev)
+}
+
+func (h *Hub) findTrackedConv(backend, sessionID, convKey string) *chat.Conversation {
+	if sessionID == "" && convKey == "" {
+		return nil
+	}
+	for _, e := range h.convs.entries {
+		if e.backend != backend {
+			continue
+		}
+		conv := e.activeOrPendingConv()
+		if conv == nil {
+			continue
+		}
+		if sessionID != "" && (conv.Session() == sessionID || e.session.ID == sessionID) {
+			return conv
+		}
+		if convKey != "" && (conv.State().Key == convKey || e.key == convKey) {
+			return conv
+		}
+	}
+	return nil
 }
 
 func (h *Hub) syncForegroundState(e *convEntry, prev, next chat.State) {

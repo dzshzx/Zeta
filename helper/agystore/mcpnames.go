@@ -9,10 +9,10 @@ import (
 
 // Antigravity 给直接调的 MCP 工具起名是 mcp_<服务器>_<工具>，服务器名照原样拼进去（它的程序里是 "mcp_%s_%s"），
 // 服务器名和工具名都可能带下划线，只凭名字分不出服务器名在哪结束。这里按这台主机与工作区里生效的服务器名切：
-// 用户级配置 ~/.gemini/config/mcp_config.json、未停用的用户级插件、工作区 .agents/plugins/*/mcp_config.json，加上 Zeta 自己给的 phone。
+// 用户级配置 ~/.gemini/config/mcp_config.json、未停用的用户级插件、工作区 .agents/plugins/*/mcp_config.json，加上内置保留的 zeta-phone-use 与旧 phone。
 
-// phoneServer 是 Zeta 给 Antigravity 的手机工具 MCP 服务器名。
-const phoneServer = "phone"
+// builtinPhoneServers 同时保留当前名 zeta-phone-use 与旧历史名 phone，即使已卸载配置，历史日志仍能正确切分。
+var builtinPhoneServers = []string{"zeta-phone-use", "phone"}
 
 // configuredMCPServers 返回家目录 home（为空时取当前用户主目录）与工作区 cwd 下生效的 MCP 服务器名列表。
 func configuredMCPServers(home, cwd string) []string {
@@ -52,6 +52,9 @@ func (r *mcpNameResolver) normalizeMCP(name string) string {
 			return "mcp__" + srv + "__" + tool
 		}
 	}
+	if rest, ok := strings.CutPrefix(name, "zeta-phone-use:"); ok && rest != "" {
+		return "mcp__zeta-phone-use__" + rest
+	}
 	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
 		return "mcp__phone__" + rest
 	}
@@ -72,7 +75,10 @@ func (r *mcpNameResolver) normalize(name string, args map[string]any) string {
 // splitMCPName 把 mcp_ 之后的部分 rest 按已知的服务器名切成服务器和工具：取对得上的最长服务器名，
 // 所以服务器 phone_notes 的工具 search（rest 是 phone_notes_search）不会被当成手机工具 notes_search。
 func splitMCPName(rest string, servers []string) (srv, tool string, ok bool) {
-	for _, s := range append([]string{phoneServer}, servers...) {
+	candidates := make([]string, 0, len(builtinPhoneServers)+len(servers))
+	candidates = append(candidates, builtinPhoneServers...)
+	candidates = append(candidates, servers...)
+	for _, s := range candidates {
 		if len(s) > len(srv) && len(rest) > len(s)+1 && strings.HasPrefix(rest, s+"_") {
 			srv = s
 		}

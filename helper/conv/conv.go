@@ -131,9 +131,10 @@ type Conversation struct {
 		device   Device
 		valid    bool
 	}
-	holders    map[int]string             // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
-	pendingMCP map[string]json.RawMessage // 正在等手机端回执的 mcp_message（request_id → 预构造的不可用应答）
-	idleFrom   time.Time                  // 没人拿着、又闲着的起点；不是这样时为零
+	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
+	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具
+	deniedPhone    map[string]bool // 当前回合 conv.send 的 rules 禁用的手机工具短名集合
+	idleFrom       time.Time       // 没人拿着、又闲着的起点；不是这样时为零
 
 	turnEnd         int64    // 最后一轮结束的时刻（Unix 毫秒）
 	reported        Activity // 上次报给对话表的忙闲（conv.activity）
@@ -149,8 +150,6 @@ type Conversation struct {
 type Options struct {
 	Env            map[string]string `json:"env"`
 	SystemPrompt   string            `json:"system_prompt"`
-	MCPConfig      string            `json:"mcp_config"`
-	Phone          bool              `json:"phone"`
 	AutoTitle      bool              `json:"auto_title"`
 	CompactPercent int               `json:"compact_percent"`
 	// Desk：这台主机是远程主机（不是客户端所在的设备），核心给会话在远程的「Zeta」tmux 会话里开窗口，回到电脑前在终端里接着
@@ -187,8 +186,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
-		pendingMCP: map[string]json.RawMessage{},
-		usage:      usage.New(), tasks: tasks.New(),
+		usage: usage.New(), tasks: tasks.New(),
 	}
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
@@ -456,12 +454,10 @@ func (c *Conversation) broadcastState(fields map[string]json.RawMessage) {
 	}
 }
 
-// broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。phoneOnly 时只发给声明了处理手机工具的。
-func (c *Conversation) broadcast(msg func(name string) any, phoneOnly bool) {
+// broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。
+func (c *Conversation) broadcast(msg func(name string) any) {
 	for client, name := range c.holders {
-		if !phoneOnly || c.options[client].Phone {
-			c.send(client, msg(name))
-		}
+		c.send(client, msg(name))
 	}
 }
 

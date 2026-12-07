@@ -43,6 +43,7 @@ import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
 import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
+import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -50,6 +51,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 主机页往下的一层：这台主机上的默认思考强度、账号、定时任务、通知触发和各工具自己的配置。 */
 private enum class HostPage {
+    PhoneMcp,
     DefaultEffort,
     Accounts,
     Schedules,
@@ -128,7 +130,18 @@ internal fun HostSettingsScreen(
             }
         SlideInPage(page, onBack = close) { shown ->
             CompositionLocalProvider(LocalHostSetup provides setup) {
-                HostSubPage(backend, harness, problem, shown, close, onShowChat)
+                HostSubPage(
+                    backend = backend,
+                    harness = harness,
+                    problem = problem,
+                    shown = shown,
+                    close = close,
+                    onShowChat = onShowChat,
+                    onOpenToolPermissions = { targetHarness ->
+                        harness = Harnesses.normalize(targetHarness)
+                        page = HostPage.ToolPermissions
+                    },
+                )
             }
         }
     }
@@ -142,8 +155,15 @@ private fun HostSubPage(
     shown: HostPage,
     close: () -> Unit,
     onShowChat: () -> Unit,
+    onOpenToolPermissions: (String) -> Unit,
 ) {
     when (shown) {
+        HostPage.PhoneMcp ->
+            PhoneMcpScreen(
+                backend = backend,
+                onBack = close,
+                onOpenToolPermissions = onOpenToolPermissions,
+            )
         HostPage.DefaultEffort ->
             DefaultEffortScreen(
                 backend = backend,
@@ -206,6 +226,14 @@ private fun LazyListScope.hostCliItems(
     item(key = "default-harness") {
         PreferenceGroup {
             item { DefaultHarnessPreference(backend, onSelectHarness) }
+            item {
+                ArrowPreference(
+                    title = Strings.setupPhoneMcpTitle(),
+                    summary = Strings.setupPhoneMcpEntrySummary(),
+                    enabled = ready,
+                    onClick = { onOpen(HostPage.PhoneMcp) },
+                )
+            }
         }
     }
     item(key = "harness-tabs") {

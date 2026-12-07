@@ -13,7 +13,6 @@ import (
 // InboundHandler 是 Runtime 处理标准 stream-json 入站帧时交给具体桥接的回调集合。
 type InboundHandler struct {
 	Cwd               string
-	MCP               *MCPRelay
 	OnControlRequest  func(reqID string, rawReq json.RawMessage)
 	OnPromptResponse  func(reqID string, resp json.RawMessage)
 	BeforeBashCommand func()
@@ -165,7 +164,7 @@ func (r *Runtime) Emit(v any) {
 	}
 }
 
-// EmitFromExternal 从外部 goroutine（如 MCPRelay）安全投递一条输出帧到主事件队列。
+// EmitFromExternal 从外部 goroutine 安全投递一条输出帧到主事件队列。
 func (r *Runtime) EmitFromExternal(v any) {
 	r.PostToLoop(func() {
 		r.Emit(v)
@@ -267,7 +266,7 @@ func (r *Runtime) HandleInboundLine(line []byte, h InboundHandler) {
 			h.OnControlRequest(hdr.RequestID, hdr.Request)
 		}
 	case "control_response":
-		r.HandleControlResponse(hdr.Response, h.MCP, h.OnPromptResponse)
+		r.HandleControlResponse(hdr.Response, h.OnPromptResponse)
 	case "bash_command":
 		if h.BeforeBashCommand != nil {
 			h.BeforeBashCommand()
@@ -281,13 +280,10 @@ func (r *Runtime) HandleInboundLine(line []byte, h InboundHandler) {
 	}
 }
 
-// HandleControlResponse 解析 control_response 并在 MCP 中继与待确认提示之间分流。
-func (r *Runtime) HandleControlResponse(rawResp json.RawMessage, mcp *MCPRelay, onPrompt func(reqID string, resp json.RawMessage)) {
+// HandleControlResponse 解析 control_response 并交给待确认提示回调。
+func (r *Runtime) HandleControlResponse(rawResp json.RawMessage, onPrompt func(reqID string, resp json.RawMessage)) {
 	reqID, resp, ok := ParseControlResponse(rawResp)
 	if !ok {
-		return
-	}
-	if mcp.HandleControlResponse(reqID, resp) {
 		return
 	}
 	if onPrompt != nil {

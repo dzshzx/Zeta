@@ -8,8 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.PermissionId
+import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -20,10 +22,14 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-/** “手机操作”：要不要把手机工具交给 Claude，以及它依赖的无障碍服务的状态。 */
+/** “手机操作”：要不要把手机工具交给各工具使用、各设备 MCP 安装入口，以及它依赖的无障碍服务的状态。 */
 @Composable
-internal fun PhoneScreen(onBack: () -> Unit) {
+internal fun PhoneScreen(
+    onBack: () -> Unit,
+    onOpenHost: ((String) -> Unit)? = null,
+) {
     val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
     val context = LocalContext.current
     var connected by remember { mutableStateOf(AccessibilityGuard.connected) }
     var working by remember { mutableStateOf(false) }
@@ -62,6 +68,18 @@ internal fun PhoneScreen(onBack: () -> Unit) {
                     )
                 }
             }
+        }
+        item(key = "phone-mcp-hosts") {
+            PhoneMcpHostsGroup(
+                backends = deviceSettings.backends,
+                nameOf = deviceSettings::backendName,
+                summaryOf = { backend ->
+                    deviceSettings.remoteHost(backend)?.let {
+                        RemoteHosts.displayTarget(it.target) + " · " + it.via.label
+                    } ?: RemoteHosts.LOCAL_SUMMARY
+                },
+                onOpenHost = onOpenHost,
+            )
         }
         // Zeta 只在 Claude 调用手机工具时才用到无障碍服务，要用而没连上时经 root 自动打开（AccessibilityGuard.enable），
         // 在这里关掉的也一样。「被系统关掉后自动打开」是另一回事（AccessibilityGuard）：Zeta 被强行停止等情况下系统会停用它，
@@ -131,6 +149,37 @@ internal fun PhoneScreen(onBack: () -> Unit) {
                             },
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 各设备 MCP 安装入口：列出本机与远程主机，点击跳往对应设备页安装或卸载 `zeta-phone-use`。 */
+@Composable
+private fun PhoneMcpHostsGroup(
+    backends: List<String>,
+    nameOf: (String) -> String,
+    summaryOf: (String) -> String,
+    onOpenHost: ((String) -> Unit)?,
+) {
+    PreferenceGroup(
+        title = Strings.settingsPhoneMcpGroup(),
+        footer = Strings.settingsPhoneMcpFooter(),
+    ) {
+        backends.forEach { backend ->
+            item(key = "host-$backend") {
+                if (onOpenHost != null) {
+                    ArrowPreference(
+                        title = nameOf(backend),
+                        summary = summaryOf(backend),
+                        onClick = { onOpenHost(backend) },
+                    )
+                } else {
+                    BasicComponent(
+                        title = nameOf(backend),
+                        summary = summaryOf(backend),
+                    )
                 }
             }
         }

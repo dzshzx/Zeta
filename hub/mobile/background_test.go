@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 统一对话方法（chat.send / interrupt / answer / conv.mcp_reply）带 conv_id 时落到对应后台对话上，
+// 统一对话方法（chat.send / interrupt / answer）带 conv_id 时落到对应后台对话上，
 // 聊天窗格不动；已删除的 bg.send / bg.stop / bg.reply_prompt / bg.list / bg.watch 返回 unknown method。
 func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
@@ -48,9 +48,9 @@ func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	if x := tookCall(t, c, changed, l, "conv.interrupt"); x.Conv() != bgName {
 		t.Fatalf("interrupt with conv_id went to %q, want %q", x.Conv(), bgName)
 	}
-	call[map[string]bool](t, c, "conv.mcp_reply", map[string]any{"conv_id": bg.ConvID, "request_id": "mcp-bg", "response": map[string]bool{"ok": true}})
-	if x := tookCall(t, c, changed, l, "conv.mcp_reply"); x.Conv() != bgName || x.Str("request_id") != "mcp-bg" {
-		t.Fatalf("conv.mcp_reply = %s, want on %q", x.JSON(), bgName)
+	call[map[string]bool](t, c, "phone.reply", map[string]any{"backend": id, "request_id": "mcp-bg", "response": map[string]bool{"ok": true}})
+	if x := tookCall(t, c, changed, l, "phone.reply"); x.Str("request_id") != "mcp-bg" {
+		t.Fatalf("phone.reply = %s, want request_id mcp-bg", x.JSON())
 	}
 	call[map[string]bool](t, c, "bg.leave", map[string]string{"conv_id": bg.ConvID})
 	if x := tookCall(t, c, changed, l, "conv.close"); x.Conv() != bgName {
