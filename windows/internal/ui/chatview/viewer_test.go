@@ -52,7 +52,7 @@ func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Te
 func TestImageViewer(t *testing.T) {
 	shot := testPNG(t, 300, 200)
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	files := newFakeFiles(t)
 	ch.SetItems(decodeItems(t, `[
 		{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"},{"kind":"session","file":"/s.jsonl","ref":"3"}]}
@@ -142,7 +142,7 @@ func TestImageViewer(t *testing.T) {
 // 工具结果里的图不收在工作组卡片里，折叠着也画在卡片下面，能看大图；没给 Save 时保存是灰的；取不到时说一声，保存、复制都是灰的。
 func TestImageViewerOfToolImages(t *testing.T) {
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) {
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		return nil, errors.New("记录里没有这张图")
 	}
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
@@ -173,7 +173,7 @@ func TestImageViewerOfToolImages(t *testing.T) {
 func TestToolImagesOfAGroup(t *testing.T) {
 	shot := testPNG(t, 60, 40)
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[
 		{"kind":"tool","id":"a","name":"Read","status":"success","input":{"file_path":"/a.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"1.0"}]},
 		{"kind":"tool","id":"b","name":"Read","status":"success","input":{"file_path":"/b.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]}]`))
@@ -240,7 +240,7 @@ func TestPNGOf(t *testing.T) {
 // 没接 OpenImages 的列表里，图点不开。
 func TestImagesNeedOpener(t *testing.T) {
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return testPNG(t, 30, 20), nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 30, 20), nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]`))
 	tt := newTester(ch, 900, 700, false)
 	settleImages(ch, tt)
@@ -255,7 +255,7 @@ func TestImagesNeedOpener(t *testing.T) {
 
 func TestImageBytes(t *testing.T) {
 	shot := testPNG(t, 2, 2)
-	load := func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
+	load := func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	if got, err := ImageBytes(items.Image{Kind: items.Session, File: "/s.jsonl", Ref: "1"}, load, nil); err != nil || !bytes.Equal(got, shot) {
 		t.Fatalf("会话记录里的：%d 字节 %v", len(got), err)
 	}
@@ -290,7 +290,7 @@ func waitText(t *testing.T, tt *ui.Tester, prefix string) {
 // 双击在原大和放大之间切换；翻页回到原大。
 func TestViewerZoom(t *testing.T) {
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
 	ch.SetItems(decodeItems(t, `[
 		{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"}]}
 	]`))
@@ -396,7 +396,7 @@ func TestZoomSnapsToFit(t *testing.T) {
 // 系统要求减少透明（Windows 关了透明效果）时也一样，只有设置里关了半透明（widget.SetTranslucent）时是不透明的深色。
 func TestViewerBackdropCloses(t *testing.T) {
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]`))
 	tt, w := viewerTester(ch, false, nil)
 	settleImages(ch, tt)
@@ -454,7 +454,7 @@ func TestViewerBackdropCloses(t *testing.T) {
 // 快捷键缩放（Ctrl+= / Ctrl+- / Ctrl+0）与平移边界限制：拖出很远时被夹在合理范围内，不会把图拖出屏幕。
 func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
 	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]`))
 	tt, w := viewerTester(ch, false, nil)
 	settleImages(ch, tt)

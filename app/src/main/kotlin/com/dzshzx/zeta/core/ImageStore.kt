@@ -20,8 +20,9 @@ import kotlinx.serialization.json.put
 
 /** 聊天里图片的按需载入与缓存。会话记录和 Linux 里的图片从对话所在的主机（[Backends]）取回（[fetch]），缓存按主机分开：两台主机上同一个路径是两张图。 */
 object ImageStore {
-    /** 显示用的长边上限；原图再大也只解到这么大。 */
+    /** 显示用的长边上限；带 min_edge 的超长竖图缩略图允许解到 [MAX_DECODE_EDGE]，避免又被 2048 压糊。 */
     private const val MAX_EDGE = 2048
+    private const val MAX_DECODE_EDGE = 4096
     private const val MAX_DOWNLOAD = 12L * 1024 * 1024
 
     private val cache =
@@ -124,7 +125,7 @@ object ImageStore {
     ): ImageBitmap? {
         val loaded = runCatching {
             fetchBytes(bridge, platform, ref, backend, convId, subagentId)?.let {
-                it to decode(it)
+                it to decode(it, ref)
             }
         }
             .getOrNull()
@@ -244,11 +245,12 @@ object ImageStore {
         else fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
     }
 
-    /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时带 `max_edge`，原图不带（老核心照旧给原图）。 */
+    /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时按需带 `max_edge` / `min_edge`，原图不带（老核心照旧给原图）。 */
     internal fun sessionImageParams(ref: SessionImage): JsonObject = buildJsonObject {
         put("file", ref.file)
         put("ref", ref.ref)
         if (ref.maxEdge > 0) put("max_edge", ref.maxEdge)
+        if (ref.minEdge > 0) put("min_edge", ref.minEdge)
     }
 
     private fun fromCore(
@@ -272,6 +274,13 @@ object ImageStore {
         return json.parseToJsonElement(line) as? JsonObject
     }
 
-    private fun decode(bytes: ByteArray): ImageBitmap =
-        Images.decodeWithin(bytes, MAX_EDGE).bitmap.asImageBitmap()
+    private fun decode(bytes: ByteArray, ref: ImageRef): ImageBitmap {
+        val edge =
+            if (ref is SessionImage && ref.minEdge > 0 && ref.maxEdge > MAX_EDGE) {
+                minOf(ref.maxEdge, MAX_DECODE_EDGE)
+            } else {
+                MAX_EDGE
+            }
+        return Images.decodeWithin(bytes, edge).bitmap.asImageBitmap()
+    }
 }

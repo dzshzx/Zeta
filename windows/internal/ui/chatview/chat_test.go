@@ -488,7 +488,7 @@ func TestImages(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) {
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		mu.Lock()
 		asked = append(asked, file+"#"+ref)
 		mu.Unlock()

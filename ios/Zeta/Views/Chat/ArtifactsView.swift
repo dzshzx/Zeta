@@ -86,8 +86,9 @@ private struct ArtifactImageCard: View {
 
     var body: some View {
         if let image = item.image {
+            let minEdge = Int((Self.height * displayScale).rounded())
             ChatImageView(
-                image: image.thumbnail(maxEdge: Int((Self.height * 1.5 * displayScale).rounded())),
+                image: image.thumbnail(minEdge: minEdge, maxEdge: minEdge * 3),
                 maxHeight: Self.height, full: image)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 1) {

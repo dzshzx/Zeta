@@ -149,7 +149,7 @@ func (s *sessionsE2E) image(t *testing.T) {
 	var imageErr error
 	load := s.h.ImageLoader(s.id)
 	done := make(chan struct{})
-	go func() { image, imageErr = load(s.byID(e2eLogin).File, "0.1", 0); close(done) }()
+	go func() { image, imageErr = load(s.byID(e2eLogin).File, "0.1", 0, 0); close(done) }()
 	s.until(t, "取到图", func() bool {
 		select {
 		case <-done:

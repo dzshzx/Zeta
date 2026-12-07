@@ -94,7 +94,7 @@ func (ic *imageCache) keep(key string) {
 
 // ImageBytes 是一张图的原始数据（阻塞，在后台调用）：实时收到的带着 base64 时就地解开，只带了 key 的经 loadInline 取；
 // 会话记录里的经 load 取。
-func ImageBytes(im items.Image, load func(file, ref string, maxEdge int) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]byte, error) {
+func ImageBytes(im items.Image, load func(file, ref string, maxEdge, minEdge int) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]byte, error) {
 	switch im.Kind {
 	case items.Inline:
 		if im.Data != "" {
@@ -108,7 +108,7 @@ func ImageBytes(im items.Image, load func(file, ref string, maxEdge int) ([]byte
 		if load == nil {
 			return nil, errNoLoader
 		}
-		return load(im.File, im.Ref, im.MaxEdge)
+		return load(im.File, im.Ref, im.MaxEdge, im.MinEdge)
 	}
 	return nil, fmt.Errorf("不认识的图片种类 %q", im.Kind)
 }
@@ -170,10 +170,10 @@ func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 
 // Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
 // 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（对话产物）。
-// 格子里画的是最长边 TileEdge 的缩略图，看大图时才取原图。
+// 格子里画的是短边 TileMinEdge、长边上限 TileMaxEdge 的缩略图（见 TileThumbnail），看大图时才取原图。
 // Tile 画一格缩略图并支持点开看大图；copyPath 不为空时悬停显示路径并在右键菜单附带「复制路径」。
 func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
-	shown := list[index].Thumbnail(TileEdge)
+	shown := TileThumbnail(list[index])
 	return ch.opensShown(c, ui.Box(c), list, index, shown, copyPath).Radius(thumbRadius).Clip().Children(func() {
 		ch.cover(c, shown, w, h, 0)
 		if over != nil {
@@ -182,8 +182,17 @@ func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32,
 	})
 }
 
-// TileEdge 是 Tile 的格子里画的缩略图最长边多少像素：格子最大约 320×200，高分屏上放大两三倍也够。
-const TileEdge = 1024
+const (
+	// TileMinEdge 是 Tile 格缩略图的短边目标像素：200dp 高的格子在 300% DPI 下需 600px 短边才不放大模糊。
+	TileMinEdge = 600
+	// TileMaxEdge 是 Tile 格缩略图的最长边安全上限（TileMinEdge 的 3 倍），避免超长图体积失控。
+	TileMaxEdge = 1800
+)
+
+// TileThumbnail 把会话图片 im 转成 Tile 格子使用的缩略图引用：与 Aspect 共用同一缓存键，只取一次。
+func TileThumbnail(im items.Image) items.Image {
+	return im.ThumbnailMinEdge(TileMinEdge, TileMaxEdge)
+}
 
 // Aspect 是图 im 的宽比高；还没取到、取不到时是 0（第一次问时开始取）。
 func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {

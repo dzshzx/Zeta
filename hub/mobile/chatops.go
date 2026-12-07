@@ -50,7 +50,7 @@ type (
 		Action    string              `json:"action"`
 		Values    map[string][]string `json:"values"`
 	}
-	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge）、
+	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge / min_edge）、
 	// file（path，缺失时回退主对话或 subagent_id 子代理中最近一次 ReadFrom 同路径的图）、remote / linked（url）。
 	imageParams struct {
 		ConvID     string `json:"conv_id,omitempty"`
@@ -60,6 +60,7 @@ type (
 		File       string `json:"file"`
 		Ref        string `json:"ref"`
 		MaxEdge    int    `json:"max_edge"`
+		MinEdge    int    `json:"min_edge"`
 		URL        string `json:"url"`
 		Path       string `json:"path"`
 	}
@@ -260,7 +261,7 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		if cerr != nil {
 			return nil, cerr
 		}
-		data, err = load.(func(string, string, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge)
+		data, err = load.(func(string, string, int, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge, p.MinEdge)
 	default:
 		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
 			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)

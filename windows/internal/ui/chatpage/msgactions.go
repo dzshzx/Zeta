@@ -188,7 +188,7 @@ func (a *Page) confirmed(cf *confirm) {
 
 // reattach 把消息里的图还原成能再发出去的附件（几张同时取，顺序照旧，图片文件的缩小图带着 Original），返回取回来的和
 // 取不回来的张数。阻塞，在后台调用。
-func reattach(list []items.Image, load func(file, ref string, maxEdge int) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]coreapi.Image, int) {
+func reattach(list []items.Image, load func(file, ref string, maxEdge, minEdge int) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]coreapi.Image, int) {
 	got := make([]*coreapi.Image, len(list))
 	var wg sync.WaitGroup
 	for i, im := range list {

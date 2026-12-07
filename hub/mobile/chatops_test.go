@@ -191,7 +191,10 @@ func TestElicit(t *testing.T) {
 // image 按图的种类取：会话记录里的经 sessions.image，回答里写的主机路径经 images.file。
 func TestImage(t *testing.T) {
 	c, d, _, _ := openChat(t, nil)
-	d.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+	d.Handle("sessions.image", func(_ *hubtest.ChatLink, call hubtest.Call) (json.RawMessage, error) {
+		if call.Str("ref") == "thumb" && (fmt.Sprint(call.Params["min_edge"]) != "600" || fmt.Sprint(call.Params["max_edge"]) != "1800") {
+			return nil, fmt.Errorf("unexpected thumbnail params: min=%v max=%v", call.Params["min_edge"], call.Params["max_edge"])
+		}
 		return hubtest.PNG([]byte("png1"))
 	})
 	d.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
@@ -200,6 +203,10 @@ func TestImage(t *testing.T) {
 		}
 		return nil, nil
 	})
+	thumbGot := call[Picture](t, c, "image", map[string]any{"kind": "session", "file": "/p/s.jsonl", "ref": "thumb", "min_edge": 600, "max_edge": 1800})
+	if data, _ := base64.StdEncoding.DecodeString(thumbGot.Data); string(data) != "png1" {
+		t.Fatalf("会话记录里的缩略图 %q", data)
+	}
 	got := call[Picture](t, c, "image", map[string]string{"kind": "session", "file": "/p/s.jsonl", "ref": "3.0"})
 	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "png1" {
 		t.Fatalf("会话记录里的图 %q", data)

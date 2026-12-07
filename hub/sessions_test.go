@@ -346,12 +346,12 @@ func TestImagesComeFromTheCore(t *testing.T) {
 	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
 		return hubtest.PNG([]byte("png!"))
 	})
-	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0)
+	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0, 0)
 	if err != nil || string(data) != "png!" {
 		t.Fatalf("取到 %q、%v", data, err)
 	}
 	f.devices.Handle("sessions.image", nil)
-	if _, err := f.hub.ImageLoader(f.id)("/f", "0.0", 0); err == nil {
+	if _, err := f.hub.ImageLoader(f.id)("/f", "0.0", 0, 0); err == nil {
 		t.Error("没有的图也取到了")
 	}
 }

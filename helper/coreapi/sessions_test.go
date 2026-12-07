@@ -96,6 +96,11 @@ func TestSessionsMethods(t *testing.T) {
 		{"thumbnail", func(cl *Client) (any, error) { return cl.SessionImage(ctx, "/p/s1.jsonl", "agy-artifact:a.png", 512) },
 			"sessions.image", `{"file":"/p/s1.jsonl","max_edge":512,"ref":"agy-artifact:a.png"}`, `{"media_type":"image/jpeg","data":"/9j/"}`,
 			Image{MediaType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}},
+		{"thumbnail min_edge", func(cl *Client) (any, error) {
+			return cl.SessionImageSized(ctx, "/p/s1.jsonl", "agy-artifact:a.png", 1800, 600)
+		},
+			"sessions.image", `{"file":"/p/s1.jsonl","max_edge":1800,"min_edge":600,"ref":"agy-artifact:a.png"}`, `{"media_type":"image/jpeg","data":"/9j/"}`,
+			Image{MediaType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}},
 		{"handoff", func(cl *Client) (any, error) { return cl.HandOffSession(ctx, "s1") },
 			"sessions.handoff", `{"session":"s1"}`, `{"handed":false,"status":"stuck"}`,
 			sessionproto.Handoff{Status: &stuck}},

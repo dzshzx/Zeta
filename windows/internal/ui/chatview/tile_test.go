@@ -11,22 +11,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 对话产物的格子（Tile）只取缩略图（最长边 TileEdge）；右键另存为、点开看大图时才取原图，存下的是原图。
+// 对话产物的格子（Tile）只取缩略图（短边 TileMinEdge、长边上限 TileMaxEdge）；右键另存为、点开看大图时才取原图，存下的是原图。
 func TestTileShowsThumbnail(t *testing.T) {
 	full, small := testPNG(t, 300, 200), testPNG(t, 30, 20)
+	type edgeReq struct{ max, min int }
 	var mu sync.Mutex
-	var asked []int
+	var asked []edgeReq
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) {
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		asked = append(asked, maxEdge)
-		if maxEdge > 0 {
+		asked = append(asked, edgeReq{maxEdge, minEdge})
+		if maxEdge > 0 || minEdge > 0 {
 			return small, nil
 		}
 		return full, nil
 	}
-	loads := func() []int {
+	loads := func() []edgeReq {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Clone(asked)
@@ -46,7 +47,7 @@ func TestTileShowsThumbnail(t *testing.T) {
 		}
 	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	settleImages(ch, tt)
-	if got := loads(); !slices.Equal(got, []int{TileEdge}) {
+	if got := loads(); !slices.Equal(got, []edgeReq{{TileMaxEdge, TileMinEdge}}) {
 		t.Fatalf("格子取图：%v，应只取一次缩略图", got)
 	}
 
@@ -67,5 +68,5 @@ func TestTileShowsThumbnail(t *testing.T) {
 	if w.v == nil {
 		t.Fatal("点格子没打开看大图")
 	}
-	waitFor(t, tt, func() bool { return slices.Contains(loads(), 0) })
+	waitFor(t, tt, func() bool { return slices.Contains(loads(), edgeReq{}) })
 }

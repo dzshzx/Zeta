@@ -21,5 +21,14 @@ class SessionImageThumbnailTest {
         assertEquals(full.key, full.copy().key)
         assertNotEquals(full.key, full.copy(ref = "agy-artifact:b.png/1").key)
         assertNotEquals(full.key, full.copy(file = "/brain/t/transcript.jsonl").key)
+
+        // 按短边 min_edge + 安全上限 max_edge 取缩略图时同时透传两个参数，且四种缓存键互不冲突
+        val minOnly = full.copy(minEdge = 754)
+        val both = full.copy(minEdge = 754, maxEdge = 2262)
+        val bothParams = ImageStore.sessionImageParams(both)
+        assertEquals(754, bothParams["min_edge"]!!.jsonPrimitive.int)
+        assertEquals(2262, bothParams["max_edge"]!!.jsonPrimitive.int)
+        assertFalse(ImageStore.sessionImageParams(full).containsKey("min_edge"))
+        assertEquals(4, setOf(full.key, thumb.key, minOnly.key, both.key).size)
     }
 }

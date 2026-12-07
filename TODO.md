@@ -26,7 +26,6 @@
 
 ### 在设备上看
 
-- [ ] **真机核实产物页裁切铺满的长条形缩略图清晰度并优化取图尺寸。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **真机核实手机控制悬浮胶囊展开收起动画是否改为全应用统一时长。** [docs/task/26-12-07-status-capsule-animation.md](docs/task/26-12-07-status-capsule-animation.md)
 
 ### 其他
