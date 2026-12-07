@@ -4,14 +4,14 @@
 
 ## 进度
 
-- [ ] 核实并修复 `vd text` 在手机后台虚拟屏丢失开头字符的问题（见「后台虚拟屏 vd text 丢字」）
+- [x] 核实并修复 `vd text` 在手机后台虚拟屏丢失开头字符的问题（见「后台虚拟屏 vd text 丢字」）
 - [ ] 排查完整验收 `local-chat` 偶发后台虚拟屏辅助进程 10 秒超时并隔离测试回退（见「后台虚拟屏辅助进程偶发超时」）
 
 ## 后台虚拟屏 vd text 丢字
 
-- **现状**：实机上执行 `vd text /tmp/zeta-rd-cwd` 时，输入框只收到 `mp/zeta-rd-cwd`，接着再输入一段又丢前三个字符；改为逐字输入（每次间隔 0.25 秒）则不丢字。模拟器未复现。原因尚未查明，推断与 `input -d <屏幕编号> text` 注入时的焦点或输入法连接状态有关。
-- **做法**：先在真机上实测具体丢字数量、是否与虚拟屏编号或输入框类型相关，再确定在 `tools/vdisplay` 中采用分段输入还是等待焦点就绪的修法。
-- **验收**：真机后台虚拟屏执行 `vd text` 连续输入路径与文本不再丢失开头字符。
+- **现状**：已查实并修复。真机 `ViewRootImpl` 完整收到 `input -d` 注入的所有 `KeyEvent`；普通页输入框不丢字，丢字与乱序仅出现在 Miuix 弹层（`GlassDialog` / `PageBottomSheet`）内的 `TextField(String)` 中。根因是 Miuix `ScaffoldLayout` 将 `Popup` 子组合置于 `MainContent` 之前且 `DialogLayout` 经 `SideEffect` 传递内容，导致弹窗内看到的外部 `value: String` 恒滞后 1 帧；原 `TextFields.kt` 的 `shownValue` 在这滞后 1 帧内见到 `beforeEdit.text == value` 就误判调用方拒收并将缓冲区回滚为旧值，打断连续输入并引发丢字/乱序。
+- **做法**：在 `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/TextFields.kt` 引入 `StringFieldSync` 待确认队列，仅当滞后的外部 `value` 变化时按顺序消费队列，并对真正拒收输入的调用方改为等两 Compose 帧（`withFrameNanos`）后再回滚；在 `TextFieldCursorTest.kt` 补充弹层快速输入及拒收恢复回归单测（`tools/vdisplay` 无需加延迟补丁）。
+- **验收**：`TextFieldCursorTest`（7 项）与 `MiuixGapsTest`（3 项）通过；真机小米 17 后台虚拟屏上对 `CwdEditDialog`、`TypeAddressDialog` 与 `ComposerField` 连续执行 11 组清零即输、分段注入及混合字符 `vd text` 测试，均 0 丢字 0 乱序。
 
 ## 后台虚拟屏辅助进程偶发超时
 
