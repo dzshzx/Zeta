@@ -17,10 +17,6 @@
 - [ ] **复测 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
 - [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/usage-pricing.md](docs/usage-pricing.md)
 
-### 其他
-
-- [ ] **评估 `ci.yml` 中安装上游 `claude` 的每日契约测试迁至 GitHub 托管 runner 的可行性与耗时。** [docs/task/26-12-07-ci-claude-contract-runner.md](docs/task/26-12-07-ci-claude-contract-runner.md)
-
 ## 排队
 
 ### 会话、桥接与工具链
