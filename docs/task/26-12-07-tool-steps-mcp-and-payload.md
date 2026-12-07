@@ -2,7 +2,7 @@
 
 目标：统一 `call_mcp_tool` 在实时流与历史记录中的工具名及手机工具参数形态，补全插件与工作区 MCP 服务器切分清单，并在此基础上精简工具步骤推送数据量、改为按需拉取详情与单步粒度推送。
 
-> 协同与顺序约束：前两项需先在真实 `agy` 上取样确认（可与 `docs/task/26-12-07-agy-subagent-and-swarm-sync.md` 及 `docs/task/26-12-07-conversation-links.md` 同次取样）；「`call_mcp_tool` 实时与历史工具名一致化」与「插件和工作区 MCP 服务器纳入切分清单」均涉及 `NormalizeMCPToolName`，修改时须错开；前三项共同作为「精简工具步骤推送数据量」的前置，避免并行修改 `helper/transcript/present.go`。
+> 顺序约束：「`call_mcp_tool` 工具名一致化」与「扩展 MCP 服务器切分清单」均涉及 `NormalizeMCPToolName`，修改时须错开；前三项共同作为「精简工具步骤推送数据量」的前置，避免并行修改 `helper/transcript/present.go`。
 
 ## 进度
 

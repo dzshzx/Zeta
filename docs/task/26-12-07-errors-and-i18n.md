@@ -9,7 +9,7 @@
 
 ## 连接层与设置层报错进文字表
 
-- **现状**：中文字面量扫描（`hub/locales/literals_test.go`）的目录清单未包含 `client/hostlink`、`client/drafts`、`hub/settings`，加入后扫出 36 处：`client/hostlink` 29 处（几乎都是给用户看的报错，分布在 `attach.go`、`program.go`、`serve.go`、`shell.go`、`upload.go`）、`hub/settings` 4 处报错加 1 行日志（`drafts.go`、`settings.go`、`store.go`）、`client/drafts` 2 处（`drafts.go` 的「N 张图片」「等 N 个文件」预览文字）。英文界面下这些位置仍显示中文。
+- **现状**：中文字面量扫描（`hub/locales/literals_test.go`）的目录清单未包含 `client/hostlink`、`client/drafts`、`hub/settings`，加入后扫出 35 处：`client/hostlink` 28 处（几乎都是给用户看的报错，分布在 `attach.go`、`program.go`、`serve.go`、`shell.go`、`upload.go`）、`hub/settings` 4 处报错加 1 行日志（`drafts.go`、`settings.go`、`store.go`）、`client/drafts` 2 处（`drafts.go` 的「N 张图片」「等 N 个文件」预览文字）。英文界面下这些位置仍显示中文。
 - **做法**：因 `client` 不能引用 `hub/locales`，参照 `client/sshlink` 的做法将报错与预览改为错误代号加参数，由中枢按代号查表生成文案，三端同步适配；完成后将这三个目录加入 `hub/locales/literals_test.go` 扫描清单。
 - **验收**：三个目录纳入 `literals_test.go` 后检查通过，英文界面下连接层报错、设置报错与草稿预览均显示英文。
 
