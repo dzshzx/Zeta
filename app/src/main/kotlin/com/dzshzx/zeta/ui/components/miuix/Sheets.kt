@@ -199,11 +199,7 @@ fun PageBottomSheet(
     val resolvedHeaderBottom =
         remember(headerBottomContent) {
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
-                {
-                    OutsideEdgeBar {
-                        OnGlassPanel(header)
-                    }
-                }
+                { OnGlassPanel(header) }
             }
         }
     // Miuix BottomSheetOverlayLayout 无条件绘制顶部灰色拖拽条（并强制覆写 alpha=0.2f）；
@@ -379,62 +375,59 @@ private fun SheetBody(
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OutsideEdgeBar {
-        OnGlassPanel {
-            val layoutDirection = LocalLayoutDirection.current
-            val startPad = padding.calculateStartPadding(layoutDirection)
-            val endPad = padding.calculateEndPadding(layoutDirection)
-            val topPad = padding.calculateTopPadding()
-            val scrollMod =
-                if (scrollable) {
-                    val scroll = rememberScrollState()
-                    Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
-                } else {
-                    Modifier
-                }
-            if (bottomBar == null) {
+    OnGlassPanel {
+        val layoutDirection = LocalLayoutDirection.current
+        val startPad = padding.calculateStartPadding(layoutDirection)
+        val endPad = padding.calculateEndPadding(layoutDirection)
+        val topPad = padding.calculateTopPadding()
+        val scrollMod =
+            if (scrollable) {
+                val scroll = rememberScrollState()
+                Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
+            } else {
+                Modifier
+            }
+        if (bottomBar == null) {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .then(scrollMod)
+                        .padding(
+                            start = startPad,
+                            top = topPad,
+                            end = endPad,
+                            bottom = maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
+                        ),
+                verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                content = content,
+            )
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier =
                         Modifier.fillMaxWidth()
+                            .weight(1f, fill = false)
                             .then(scrollMod)
                             .padding(
                                 start = startPad,
                                 top = topPad,
                                 end = endPad,
-                                bottom =
-                                    maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
+                                bottom = SheetBlockGap,
                             ),
                     verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
                     content = content,
                 )
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .then(scrollMod)
-                                .padding(
-                                    start = startPad,
-                                    top = topPad,
-                                    end = endPad,
-                                    bottom = SheetBlockGap,
-                                ),
-                        verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-                        content = content,
-                    )
-                    Box(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(
-                                    start = startPad,
-                                    end = endPad,
-                                    top = SheetBlockGap,
-                                    bottom = SheetBottomPadding,
-                                ),
-                    ) {
-                        bottomBar()
-                    }
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(
+                                start = startPad,
+                                end = endPad,
+                                top = SheetBlockGap,
+                                bottom = SheetBottomPadding,
+                            ),
+                ) {
+                    bottomBar()
                 }
             }
         }

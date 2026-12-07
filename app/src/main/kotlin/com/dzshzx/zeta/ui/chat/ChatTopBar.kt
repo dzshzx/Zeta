@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
@@ -99,19 +100,34 @@ internal fun ChatTopBar(
             }
         },
         actions = {
+            val lang = UiLanguage.current
             val entries =
-                overflowEntries(
-                    onNewChat = onNewChat,
-                    onEnd = onEnd,
-                    onOpenSettings = onOpenSettings,
-                    onFind = onFind,
-                    onLaunch = onLaunch,
-                    launchActive = launchActive,
-                    onMcp = onMcp,
-                    artifactCount = artifactCount,
-                    onArtifacts = onArtifacts,
-                    onCopyLink = onCopyLink,
-                )
+                remember(
+                    lang,
+                    onNewChat,
+                    onEnd,
+                    onOpenSettings,
+                    onFind,
+                    onLaunch,
+                    launchActive,
+                    onMcp,
+                    artifactCount,
+                    onArtifacts,
+                    onCopyLink,
+                ) {
+                    overflowEntries(
+                        onNewChat = onNewChat,
+                        onEnd = onEnd,
+                        onOpenSettings = onOpenSettings,
+                        onFind = onFind,
+                        onLaunch = onLaunch,
+                        launchActive = launchActive,
+                        onMcp = onMcp,
+                        artifactCount = artifactCount,
+                        onArtifacts = onArtifacts,
+                        onCopyLink = onCopyLink,
+                    )
+                }
             TopBarMoreMenu(entries)
         },
         titleContent = title,
@@ -125,7 +141,7 @@ internal fun ChatTopBar(
 @Composable
 private fun ChatHeader(conversation: Conversation) {
     if (conversation.title.isBlank()) {
-        AgentModelPill(conversation = conversation, belowAnchor = true)
+        AgentModelPill(conversation = conversation)
         return
     }
     val deviceSettings = LocalDeviceSettings.current
@@ -136,7 +152,7 @@ private fun ChatHeader(conversation: Conversation) {
             conversation.backend != Backends.LOCAL
         }
     val modelName = conversation.shownModelName
-    AgentModelMenuBox(conversation = conversation, belowAnchor = true) { openMenu ->
+    AgentModelMenuBox(conversation = conversation) { openMenu ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
@@ -183,7 +199,6 @@ internal fun AgentModelPill(
     conversation: Conversation,
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
-    belowAnchor: Boolean = false,
     glass: Boolean = LocalInGlassTopBar.current,
 ) {
     val harness = conversation.harness
@@ -191,7 +206,6 @@ internal fun AgentModelPill(
     AgentModelMenuBox(
         conversation = conversation,
         modifier = modifier,
-        belowAnchor = belowAnchor,
     ) { openMenu ->
         DropdownPill(
             text = "${Harnesses.shortTitle(harness)} · $modelName",
@@ -209,7 +223,6 @@ internal fun AgentModelPill(
 private fun AgentModelMenuBox(
     conversation: Conversation,
     modifier: Modifier = Modifier,
-    belowAnchor: Boolean = false,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     var expanded by remember(conversation) { mutableStateOf(false) }
@@ -224,7 +237,6 @@ private fun AgentModelMenuBox(
             entries = entries,
             onDismiss = { expanded = false },
             coverAnchor = true,
-            belowAnchor = belowAnchor,
             bottomMarginPx = bottomBarHeightPx,
         )
     }

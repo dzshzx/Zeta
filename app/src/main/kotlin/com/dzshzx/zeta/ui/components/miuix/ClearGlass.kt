@@ -133,11 +133,13 @@ private val DarkStyle =
         darkerEnd = 0.72f,
     )
 
-// 输入浮岛面板（聊天输入栏、查找栏、外部会话卡）：微增厚柔糊（约 6.5dp）与雾底，保证多行输入不与背后正文叠字
+private val DarkGlassBase = Color(0xFF1B1D20)
+
+// 输入浮岛面板（聊天输入栏、查找栏、外部会话卡与操作浮条）：14dp 高模糊配轻雾底，保持通透感同时把背后正文打散防叠字
 private val LightInputStyle =
-    clearStyle(lift = 0.48f, rimLight = 1.2f, tint = Color.White, blurSmall = 20f)
+    clearStyle(lift = 0.48f, rimLight = 1.2f, tint = Color.White, blurSmall = 42f)
 private val DarkInputStyle =
-    clearStyle(lift = 0.54f, rimLight = 1.25f, tint = Color(0xFF1C1E22), blurSmall = 20f)
+    clearStyle(lift = 0.54f, rimLight = 1.25f, tint = DarkGlassBase, blurSmall = 42f)
 
 private val LightStroke =
     EdgeStroke(
@@ -157,49 +159,46 @@ private val DarkStroke =
         secondary = EdgeLightSource(0.5f, 0.95f, -0.5f, Color(1f, 1f, 1f, 0.30f)),
     )
 
-private val LightOuterEdge = Color(0f, 0f, 0f, 0.08f)
+private val LightOuterEdge = Color(0f, 0f, 0f, 0.11f)
 private val DarkOuterEdge = Color(0f, 0f, 0f, 0.24f)
 private val OuterEdgeWidth = 0.5.dp
 
-// 紧贴下缘的极短微托影（半径约 4.5dp、下移 1.3dp）：只托出玻璃立体感，不向外扩散灰晕
+// 小控件微托影（半径约 4.5dp、下移 1.3dp）：只托出玻璃立体感，不向外扩散灰晕
 private val LightTightShadow = GlassShadow(Color(0f, 0f, 0f, 0.055f), 0f, 4f, 14f, 0.35f)
 private val DarkTightShadow = GlassShadow(Color(0f, 0f, 0f, 0.24f), 0f, 4f, 14f, 0.35f)
 
-private fun overlayMaterial(blur: Dp, dark: Boolean) =
-    if (dark) {
-        GlassMaterial(
-            blurRadius = blur,
-            first = GlassColorLayer(Color(0x14000000), GlassColorBlendMode.PlusDarker),
-            second = GlassColorLayer(Color(0x406C6C6C), GlassColorBlendMode.Luminosity),
-            third = GlassColorLayer(Color(0x80060606), GlassColorBlendMode.SoftLight),
-        )
-    } else {
-        GlassMaterial(
-            blurRadius = blur,
-            first = GlassColorLayer(Color(0x05000000), GlassColorBlendMode.PlusDarker),
-            second = GlassColorLayer(Color(0x48FFFFFF), GlassColorBlendMode.SoftLight),
-            third = GlassColorLayer(Color(0x28FFFFFF), GlassColorBlendMode.HardLight),
-        )
-    }
+// 浮层悬浮托影（弹出菜单与输入浮岛共用）：在正文上清晰浮起一层
+private val LightFloatingShadow = GlassShadow(Color(0f, 0f, 0f, 0.11f), 0f, 8f, 26f, 0.52f)
+private val DarkFloatingShadow = GlassShadow(Color(0f, 0f, 0f, 0.34f), 0f, 8f, 26f, 0.52f)
 
-private val LightMenuMaterial = overlayMaterial(12.dp, dark = false)
-private val DarkMenuMaterial = overlayMaterial(12.dp, dark = true)
+private fun frostedMaterial(
+    blur: Dp,
+    base: Color,
+    baseAlpha: Float,
+    highlightAlpha: Float,
+) =
+    GlassMaterial(
+        blurRadius = blur,
+        first = GlassColorLayer(base.copy(alpha = baseAlpha), GlassColorBlendMode.SrcOver),
+        second =
+            GlassColorLayer(
+                Color.White.copy(alpha = highlightAlpha),
+                GlassColorBlendMode.SoftLight,
+            ),
+    )
+
+// 弹出菜单：26dp 高模糊 + 约 50% 轻雾底，消除背后黑字/彩块花斑的同时保留轻盈透光感
+private val LightMenuMaterial =
+    frostedMaterial(blur = 26.dp, base = Color.White, baseAlpha = 0.48f, highlightAlpha = 0.16f)
+private val DarkMenuMaterial =
+    frostedMaterial(blur = 26.dp, base = DarkGlassBase, baseAlpha = 0.50f, highlightAlpha = 0.08f)
 
 // 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字
 private val LightPanelBase = Color(0xFFF6F7F9)
-private val DarkPanelBase = Color(0xFF1B1D20)
 private val LightPanelMaterial =
-    GlassMaterial(
-        blurRadius = 28.dp,
-        first = GlassColorLayer(LightPanelBase.copy(alpha = 0.85f), GlassColorBlendMode.SrcOver),
-        second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
-    )
+    frostedMaterial(blur = 28.dp, base = LightPanelBase, baseAlpha = 0.85f, highlightAlpha = 0.094f)
 private val DarkPanelMaterial =
-    GlassMaterial(
-        blurRadius = 28.dp,
-        first = GlassColorLayer(DarkPanelBase.copy(alpha = 0.87f), GlassColorBlendMode.SrcOver),
-        second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
-    )
+    frostedMaterial(blur = 28.dp, base = DarkGlassBase, baseAlpha = 0.87f, highlightAlpha = 0.094f)
 
 /** 全应用统一的透明液态玻璃参数出口。 */
 object ClearGlass {
@@ -222,6 +221,12 @@ object ClearGlass {
     fun shadow(): GlassShadow =
         if (MiuixTheme.colorScheme.isDark) DarkTightShadow else LightTightShadow
 
+    /** 浮层面板（输入浮岛、弹出菜单）共用的悬浮托影。 */
+    @Composable
+    @ReadOnlyComposable
+    fun floatingShadow(): GlassShadow =
+        if (MiuixTheme.colorScheme.isDark) DarkFloatingShadow else LightFloatingShadow
+
     /** 对话框与半屏弹层的透明玻璃材质（背后已有暗幕）。 */
     @Composable
     @ReadOnlyComposable
@@ -232,15 +237,15 @@ object ClearGlass {
     @Composable
     @ReadOnlyComposable
     fun panelFallbackColor(): Color =
-        if (MiuixTheme.colorScheme.isDark) DarkPanelBase else LightPanelBase
+        if (MiuixTheme.colorScheme.isDark) DarkGlassBase else LightPanelBase
 
-    /** 弹出菜单的透明玻璃外观（含折射、高光边、紧贴微托影与轻模糊）。 */
+    /** 弹出菜单的透明玻璃外观（含折射、高光边、悬浮托影与 26dp 轻雾模糊）。 */
     @Composable
     fun popupVisuals(): GlassPopupVisuals =
         GlassPopupDefaults.visuals(
             style = style(),
             stroke = stroke(),
-            shadow = shadow(),
+            shadow = floatingShadow(),
             material = if (MiuixTheme.colorScheme.isDark) DarkMenuMaterial else LightMenuMaterial,
         )
 }
@@ -311,8 +316,8 @@ private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
 }
 
 /**
- * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射、内高光边与紧贴微托影， 并在轮廓外侧描一道 0.5dp 压暗细线；[backdrop] 为
- * null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回 [fallback]，避免玻璃套玻璃穿透外层模糊。
+ * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射、内高光边与托影， 并在轮廓外侧描一道 0.5dp 压暗细线；[backdrop] 为
+ * null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回 [fallback]（未给时用默认按钮浅底），避免玻璃套玻璃穿透外层模糊。
  */
 @Composable
 fun Modifier.clearGlass(
@@ -320,17 +325,19 @@ fun Modifier.clearGlass(
     shape: GlassShape,
     edgeShape: Shape = shape,
     style: GlassStyle? = null,
-    fallback: @Composable () -> Modifier = {
-        Modifier.background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
-    },
+    shadow: GlassShadow? = null,
+    fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
-    if (backdrop == null || LocalOnGlassPanel.current) return then(fallback())
+    if (backdrop == null || LocalOnGlassPanel.current) {
+        return if (fallback != null) then(fallback())
+        else background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
+    }
     return glassPanel(
             backdrop = backdrop,
             shape = shape,
             style = style ?: ClearGlass.style(),
             stroke = ClearGlass.stroke(),
-            shadow = ClearGlass.shadow(),
+            shadow = shadow ?: ClearGlass.shadow(),
             fallback = null,
         )
         .outerEdge(edgeShape)

@@ -135,6 +135,7 @@ private fun PageTopBarBackground(
                     surface = surface,
                     visible = contentScrolled,
                     startFraction = startFraction,
+                    thickScrim = band == null,
                 ),
         )
     } else {
@@ -219,7 +220,10 @@ private fun PageTopBarLayout(
     bottomContent: @Composable () -> Unit,
 ) {
     val topInsets = WindowInsets.systemBars
-    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+    val displayCutout = WindowInsets.displayCutout
+    val navigationBars = WindowInsets.navigationBars
+    val horizontalInsets =
+        remember(displayCutout, navigationBars) { displayCutout.union(navigationBars) }
     val safeDrawing = WindowInsets.safeDrawing
     SubcomposeLayout(modifier = modifier) { constraints ->
         val insets = resolveBarInsets(topInsets, horizontalInsets, safeDrawing)
