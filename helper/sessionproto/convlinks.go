@@ -3,15 +3,14 @@ package sessionproto
 import (
 	"regexp"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const conversationSchemePrefix = "conversation://"
 
-var (
-	convIDRe = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
-	// convLinkRe 匹配 Markdown 链接 `[标签](conversation://<id>)` 或自动链接 `<conversation://<id>>`。
-	convLinkRe = regexp.MustCompile(`(?i)\[([^\]\r\n]*)\]\((conversation://([0-9a-fA-F-]{8,64}))\)|<(conversation://([0-9a-fA-F-]{8,64}))>`)
-)
+// convLinkRe 匹配 Markdown 链接 `[标签](conversation://<id>)` 或自动链接 `<conversation://<id>>`。
+var convLinkRe = regexp.MustCompile(`(?i)\[([^\]\r\n]*)\]\((conversation://([0-9a-fA-F-]{8,64}))\)|<(conversation://([0-9a-fA-F-]{8,64}))>`)
 
 // ConversationLink 记录回答或思考中解析出的一条会话题外/跳转引用。
 type ConversationLink struct {
@@ -27,7 +26,7 @@ func ParseConversationURL(raw string) (string, bool) {
 		return "", false
 	}
 	id := s[len(conversationSchemePrefix):]
-	if !convIDRe.MatchString(id) {
+	if !fsutil.IsSessionID(id) {
 		return "", false
 	}
 	return id, true
@@ -48,7 +47,7 @@ func ExtractConversationLinkIDs(text string) []string {
 	}
 	var ids []string
 	seen := map[string]bool{}
-	walkConversationLinks(text, func(_ string, match linkMatch) string {
+	walkConversationLinks(text, false, func(match linkMatch) string {
 		if !seen[match.id] {
 			seen[match.id] = true
 			ids = append(ids, match.id)
@@ -68,7 +67,7 @@ func RewriteConversationLinks(text string, exists func(id string) bool) (string,
 	}
 	var links []ConversationLink
 	linkIdx := map[string]int{}
-	out := walkConversationLinks(text, func(raw string, m linkMatch) string {
+	out := walkConversationLinks(text, true, func(m linkMatch) string {
 		ok := exists != nil && exists(m.id)
 		if idx, seen := linkIdx[m.id]; !seen {
 			linkIdx[m.id] = len(links)
@@ -77,7 +76,7 @@ func RewriteConversationLinks(text string, exists func(id string) bool) (string,
 			links[idx].Label = m.label
 		}
 		if ok {
-			return formatExistingLink(raw, m)
+			return formatExistingLink(m)
 		}
 		return formatMissingLink(m)
 	})
@@ -87,7 +86,7 @@ func RewriteConversationLinks(text string, exists func(id string) bool) (string,
 	return out, links
 }
 
-func formatExistingLink(_ string, m linkMatch) string {
+func formatExistingLink(m linkMatch) string {
 	if !m.autolink && m.label != "" {
 		return "[" + m.label + "](" + conversationSchemePrefix + m.id + ")"
 	}
@@ -107,8 +106,19 @@ func formatMissingLink(m linkMatch) string {
 }
 
 func hasConversationScheme(text string) bool {
-	return len(text) > len(conversationSchemePrefix) &&
-		(strings.Contains(text, "://") && (strings.Contains(text, "conversation") || strings.Contains(strings.ToLower(text), conversationSchemePrefix)))
+	const schemeLen = len("conversation")
+	for i := 0; i < len(text); {
+		idx := strings.Index(text[i:], "://")
+		if idx < 0 {
+			return false
+		}
+		pos := i + idx
+		if pos >= schemeLen && pos+3 < len(text) && strings.EqualFold(text[pos-schemeLen:pos], "conversation") {
+			return true
+		}
+		i = pos + 3
+	}
+	return false
 }
 
 type linkMatch struct {
@@ -117,24 +127,35 @@ type linkMatch struct {
 	autolink bool
 }
 
-func walkConversationLinks(text string, visit func(raw string, m linkMatch) string) string {
+func walkConversationLinks(text string, rewrite bool, visit func(m linkMatch) string) string {
 	fences := codeFenceRe.FindAllStringIndex(text, -1)
 	var b strings.Builder
 	at := 0
 	for _, f := range fences {
 		if f[0] > at {
-			b.WriteString(walkProseConversationLinks(text[at:f[0]], visit))
+			seg := walkProseConversationLinks(text[at:f[0]], rewrite, visit)
+			if rewrite {
+				b.WriteString(seg)
+			}
 		}
-		b.WriteString(text[f[0]:f[1]])
+		if rewrite {
+			b.WriteString(text[f[0]:f[1]])
+		}
 		at = f[1]
 	}
 	if at < len(text) {
-		b.WriteString(walkProseConversationLinks(text[at:], visit))
+		seg := walkProseConversationLinks(text[at:], rewrite, visit)
+		if rewrite {
+			b.WriteString(seg)
+		}
+	}
+	if !rewrite {
+		return ""
 	}
 	return b.String()
 }
 
-func walkProseConversationLinks(seg string, visit func(raw string, m linkMatch) string) string {
+func walkProseConversationLinks(seg string, rewrite bool, visit func(m linkMatch) string) string {
 	matches := convLinkRe.FindAllStringSubmatchIndex(seg, -1)
 	if len(matches) == 0 {
 		return seg
@@ -155,16 +176,20 @@ func walkProseConversationLinks(seg string, visit func(raw string, m linkMatch) 
 		if !ok {
 			continue
 		}
-		b.WriteString(seg[at:start])
-		repl := visit(seg[start:end], m)
-		if repl != "" {
-			b.WriteString(repl)
-		} else {
-			b.WriteString(seg[start:end])
+		if rewrite {
+			b.WriteString(seg[at:start])
+		}
+		repl := visit(m)
+		if rewrite {
+			if repl != "" {
+				b.WriteString(repl)
+			} else {
+				b.WriteString(seg[start:end])
+			}
 		}
 		at = end
 	}
-	if at == 0 {
+	if !rewrite || at == 0 {
 		return seg
 	}
 	b.WriteString(seg[at:])

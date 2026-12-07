@@ -425,15 +425,12 @@ func (b *bridge) pollAsyncTasks() {
 	}
 }
 
-func (b *bridge) inReviveGrace(t *bgTask, prog agystore.SubagentProgress) bool {
-	if t.revivedAt.IsZero() || b.Now().Sub(t.revivedAt) >= subagentReviveGrace {
+func inReviveGrace(now, revivedAt time.Time, prog agystore.SubagentProgress) bool {
+	if revivedAt.IsZero() || now.Sub(revivedAt) >= subagentReviveGrace {
 		return false
 	}
 	// 如果报错时间戳明显晚于唤醒时刻，说明唤醒后又新报了一次错，直接退出宽限按新错计数。
-	if prog.Stopped == agystore.SubagentFailed && prog.ErrorAt.After(t.revivedAt.Add(time.Second)) {
-		return false
-	}
-	return true
+	return prog.Stopped == "" || (prog.Stopped == agystore.SubagentFailed && !prog.ErrorAt.After(revivedAt.Add(time.Second)))
 }
 
 func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) {
@@ -441,27 +438,22 @@ func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) 
 	if t == nil {
 		return
 	}
-	if !prog.Running && prog.Stopped == agystore.SubagentKilled {
-		b.finishActiveTask(id, "stopped", prog.Summary)
-		return
-	}
-	if !prog.Running && prog.Stopped == agystore.SubagentFailed {
-		if b.inReviveGrace(t, prog) {
+	if !prog.Running {
+		if prog.Stopped == agystore.SubagentKilled {
+			b.finishActiveTask(id, "stopped", prog.Summary)
+			return
+		}
+		if inReviveGrace(b.Now(), t.revivedAt, prog) {
 			t.idlePolls = 0
 			t.failPolls = 0
 			return
 		}
-		t.idlePolls = 0
-		t.failPolls++
-		if t.failPolls >= asyncFailConfirmPolls {
-			b.finishActiveTask(id, "failed", stoppedTaskSummary(prog))
-		}
-		return
-	}
-	if !prog.Running {
-		if b.inReviveGrace(t, prog) {
+		if prog.Stopped == agystore.SubagentFailed {
 			t.idlePolls = 0
-			t.failPolls = 0
+			t.failPolls++
+			if t.failPolls >= asyncFailConfirmPolls {
+				b.finishActiveTask(id, "failed", stoppedTaskSummary(prog))
+			}
 			return
 		}
 		t.failPolls = 0
@@ -560,8 +552,7 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 			if prog.Running || (snap.async && !prog.Known) {
 				continue
 			}
-			if !snap.revivedAt.IsZero() && now.Sub(snap.revivedAt) < subagentReviveGrace &&
-				(prog.Stopped == "" || (prog.Stopped == agystore.SubagentFailed && !prog.ErrorAt.After(snap.revivedAt.Add(time.Second)))) {
+			if inReviveGrace(now, snap.revivedAt, prog) {
 				continue
 			}
 			item.summary = prog.Summary

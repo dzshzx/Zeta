@@ -106,17 +106,11 @@ func fallbackToolDetail(conv *chat.Conversation, stepID, subagentID, promptID, l
 				if len(s.Input) > 0 {
 					return transcript.PresentToolMap(s.Name, s.Input, lang).Detail, true
 				}
-				if oldCore && !s.HasDetail {
-					return "", true
-				}
-				return "", false
+				return "", oldCore && !s.HasDetail
 			}
 		}
 	}
-	if oldCore {
-		return "", true
-	}
-	return "", false
+	return "", oldCore
 }
 
 func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string, oldCore bool) (string, bool) {
@@ -125,14 +119,8 @@ func fallbackPromptDetail(conv *chat.Conversation, promptID, lang string, oldCor
 			if len(p.Input) > 0 {
 				return transcript.PresentTool(p.ToolName, p.Input, lang).Detail, true
 			}
-			if oldCore {
-				return "", true
-			}
-			return "", false
+			break
 		}
 	}
-	if oldCore {
-		return "", true
-	}
-	return "", false
+	return "", oldCore
 }

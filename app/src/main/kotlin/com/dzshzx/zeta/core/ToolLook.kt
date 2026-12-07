@@ -82,7 +82,7 @@ internal class ToolDetailCache {
  * [stepId] 或 [promptId] 时仅上传会话与编号，不回传完整 [input]；离线或兼容场景回退 [name]、[input]。
  */
 fun HubBridge.toolDetail(
-    conversation: Conversation?,
+    conversation: Conversation? = null,
     stepId: String = "",
     subagentId: String = "",
     promptId: String = "",
@@ -95,7 +95,7 @@ fun HubBridge.toolDetail(
 
 /** 同上，挂起等结果。 */
 suspend fun HubBridge.toolDetail(
-    conversation: Conversation?,
+    conversation: Conversation? = null,
     stepId: String = "",
     subagentId: String = "",
     promptId: String = "",
@@ -106,11 +106,3 @@ suspend fun HubBridge.toolDetail(
         if (cont.isActive) cont.resume(it)
     }
 }
-
-fun HubBridge.toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
-    toolDetail(conversation = null, name = name, input = input, onResult = onResult)
-}
-
-/** 同上，挂起等结果。 */
-suspend fun HubBridge.toolDetail(name: String, input: JsonObject?): String? =
-    toolDetail(conversation = null, name = name, input = input)

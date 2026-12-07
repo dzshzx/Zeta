@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -35,7 +33,7 @@ type promptForm struct {
 	kind promptKind
 	// sending：回应发出去了，等核心收起这个请求。
 	sending  bool
-	detail   *promptDetailState
+	detail   *chatview.DetailEntry
 	tool     *toolPromptState
 	plan     *planPromptState
 	question *questionPromptState
@@ -288,61 +286,15 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 	})
 }
 
-const promptDetailRetryDelay = 2 * time.Second
-
-type promptDetailState struct {
-	mu      sync.Mutex
-	id      string
-	locale  string
-	text    string
-	done    bool
-	err     error
-	retryAt time.Time
-}
-
 func (a *Page) promptDetail(c *ui.Context, p *chatPane, pr prompt.Prompt) string {
 	if p == nil || p.src == nil || p.src.Conv == nil || pr.RequestID == "" {
 		return ""
-	}
-	nowFn := a.now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	locale := c.Locale()
-	d := p.form.detail
-	if d != nil {
-		d.mu.Lock()
-		id, loc, text, done, err, retryAt := d.id, d.locale, d.text, d.done, d.err, d.retryAt
-		d.mu.Unlock()
-		if id == pr.RequestID && loc == locale {
-			if !done {
-				return ""
-			}
-			if err == nil {
-				return text
-			}
-			if now := nowFn(); now.Before(retryAt) {
-				c.After(retryAt.Sub(now))
-				return ""
-			}
-		}
 	}
 	load := a.hub.PromptDetailLoader(p.src.Backend, p.src.Conv)
 	if load == nil {
 		return ""
 	}
-	d = &promptDetailState{id: pr.RequestID, locale: locale}
-	p.form.detail = d
-	services, id := c.Services(), pr.RequestID
-	go func() {
-		text, err := load(id, locale)
-		d.mu.Lock()
-		d.text, d.err, d.done = text, err, true
-		if err != nil {
-			d.retryAt = nowFn().Add(promptDetailRetryDelay)
-		}
-		d.mu.Unlock()
-		services.Invalidate()
-	}()
-	return ""
+	text, entry := p.form.detail.Resolve(c, pr.RequestID, c.Locale(), false, a.now, nil, load)
+	p.form.detail = entry
+	return text
 }

@@ -160,13 +160,7 @@ func (c *Conversation) loadHistory(file string) {
 		} else {
 			maps.Copy(c.answerImages, stamps)
 		}
-		if linkStamps := applyHistoryConversationLinks(read.reducer.Items, res.SessionExists); linkStamps != nil {
-			if c.convLinks == nil {
-				c.convLinks = linkStamps
-			} else {
-				maps.Copy(c.convLinks, linkStamps)
-			}
-		}
+		c.mergeHistoryConversationLinks(read.reducer.Items, res.SessionExists)
 		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)

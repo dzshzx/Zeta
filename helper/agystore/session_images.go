@@ -181,7 +181,6 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 	if err != nil {
 		return nil
 	}
-	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	var found []pairedToolResult
 	var out []MediaStep
 	truncated := map[int]bool{}
@@ -199,10 +198,15 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 			truncated[plannerStep.StepIndex] = true
 		}
 		found = append(found, pairedToolResult{call: call, plannerStep: plannerStep})
-		out = append(out, MediaStep{Images: images, callID: call.id, tool: call.tool, home: home, cwd: cwd})
+		out = append(out, MediaStep{Images: images, callID: call.id, tool: call.tool})
 	})
+	if len(found) == 0 {
+		return nil
+	}
+	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	full := readFullStepsFor(path, truncated, toolOutputFullTailBytes)
 	for i, c := range found {
+		out[i].home, out[i].cwd = home, cwd
 		out[i].args, out[i].argsComplete = resolvePairedToolArgs(c, func(st rawStep) rawStep {
 			if fullStep, ok := full[st.StepIndex]; ok && c.call.idx < len(fullStep.ToolCalls) {
 				return mergeFullStep(st, fullStep)

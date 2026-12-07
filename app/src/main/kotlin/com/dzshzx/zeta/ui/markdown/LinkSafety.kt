@@ -1,10 +1,10 @@
 package com.dzshzx.zeta.ui.markdown
 
+import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.fileUrlPath
 
 private val AllowedSchemes = setOf("http", "https", "mailto")
 private const val CONVERSATION_SCHEME = "conversation://"
-private val ConversationIdRegex = Regex("^[0-9a-fA-F-]{8,64}$")
 
 /** 解析并校验 `conversation://<id>` 链接中的会话号，非法或非该协议时返回 null。 */
 fun conversationLinkId(url: String): String? {
@@ -16,7 +16,7 @@ fun conversationLinkId(url: String): String? {
         return null
     }
     val id = trimmed.substring(CONVERSATION_SCHEME.length)
-    return id.takeIf { ConversationIdRegex.matches(it) }
+    return id.takeIf { SessionIdPattern.matches(it) }
 }
 
 /**

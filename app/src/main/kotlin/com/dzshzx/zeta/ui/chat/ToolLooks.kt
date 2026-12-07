@@ -101,18 +101,6 @@ fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): Stri
  * 再取，不把失败当成没有详情留着。取到的留着，收起再展开不再取。[name]、[input] 是步骤或工具确认里的，原样交回。
  */
 @Composable
-fun rememberToolDetail(name: String, input: JsonObject?, load: Boolean = true): String? =
-    rememberCachedToolDetail(
-        stepId = "",
-        promptId = "",
-        name = name,
-        input = input,
-        hasDetail = input != null,
-        running = false,
-        load = load,
-    )
-
-@Composable
 private fun rememberCachedToolDetail(
     stepId: String,
     promptId: String,

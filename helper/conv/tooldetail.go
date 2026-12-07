@@ -54,15 +54,8 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 	if subagentID != "" {
 		return c.subagentToolDetail(subagentID, stepID, lang)
 	}
-	for _, it := range slices.Backward(c.r.Items) {
-		if it.Kind != transcript.KindWork {
-			continue
-		}
-		for _, s := range slices.Backward(it.Steps) {
-			if s.Kind == transcript.StepTool && s.ID == stepID {
-				return s.Present(lang).Detail, nil
-			}
-		}
+	if s, ok := findWorkToolStep(c.r.Items, stepID); ok {
+		return s.Present(lang).Detail, nil
 	}
 	return "", errNoToolStep
 }
@@ -75,15 +68,22 @@ func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (stri
 	if name, input, ok := l.t.findToolStep(stepID); ok {
 		return transcript.PresentTool(name, input, lang).Detail, nil
 	}
-	for _, it := range slices.Backward(l.t.items(l.running)) {
+	if s, ok := findWorkToolStep(l.t.items(l.running), stepID); ok {
+		return s.Present(lang).Detail, nil
+	}
+	return "", errNoToolStep
+}
+
+func findWorkToolStep(list []*transcript.Item, stepID string) (*transcript.Step, bool) {
+	for _, it := range slices.Backward(list) {
 		if it.Kind != transcript.KindWork {
 			continue
 		}
 		for _, s := range slices.Backward(it.Steps) {
 			if s.Kind == transcript.StepTool && s.ID == stepID {
-				return s.Present(lang).Detail, nil
+				return s, true
 			}
 		}
 	}
-	return "", errNoToolStep
+	return nil, false
 }

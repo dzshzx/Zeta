@@ -229,9 +229,10 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 	if !force && s.hasLastStat && st == s.lastStat {
 		return
 	}
+	tail := agystore.ReadToolOutputTail(b.agyDir, sid)
 	kept := s.awaiting[:0]
 	for _, a := range s.awaiting {
-		out, stepIdx, ok := agystore.FindToolOutputAfter(b.agyDir, sid, a.tr.name, a.callID, a.tr.rawInput, s.minStep, s.claimed)
+		out, stepIdx, ok := tail.FindAfter(a.tr.name, a.callID, a.tr.rawInput, s.minStep, s.claimed)
 		if !ok {
 			kept = append(kept, a)
 			continue

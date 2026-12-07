@@ -159,10 +159,16 @@ func PresentToolMap(name string, input map[string]any, lang string) ToolPresenta
 }
 
 func presentToolMap(name string, input map[string]any, lang string, needDetail bool) ToolPresentation {
-	var formatted string
-	var formattedDone bool
+	var (
+		formatted      string
+		formattedDone  bool
+		prettyHasInput bool
+	)
 	pretty := func() string {
 		if !needDetail {
+			if len(input) > 0 {
+				prettyHasInput = true
+			}
 			return ""
 		}
 		if !formattedDone {
@@ -176,74 +182,27 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 		return formatted
 	}
 	var out ToolPresentation
-	t, known := harnessdef.ToolNamed(name)
-	if known {
+	if t, known := harnessdef.ToolNamed(name); known {
 		out = presentKnown(t, input, pretty, lang, needDetail)
 	} else {
 		out = presentMcpOrGenericTool(name, input, pretty, lang)
 	}
-	if needDetail {
-		out.HasDetail = strings.TrimSpace(out.Detail) != ""
-	} else {
-		out.HasDetail = hasDetailFor(t, known, name, input)
-	}
+	out.HasDetail = out.HasDetail || prettyHasInput || strings.TrimSpace(out.Detail) != ""
 	return out
 }
 
-func hasDetailFor(t harnessdef.Tool, known bool, name string, in map[string]any) bool {
-	if !known {
-		if tool, ok := PhoneToolSuffix(name); ok {
-			return hasDetailPhone(tool, in)
-		}
-		return len(in) > 0
-	}
-	path, text := firstNonEmpty(in, t.Path...), firstNonEmpty(in, t.Text...)
-	switch t.Kind {
-	case harnessdef.ToolRead:
-		return strings.TrimSpace(path) != ""
-	case harnessdef.ToolWrite:
-		return strings.TrimSpace(path) != "" || strings.TrimSpace(firstNonEmpty(in, t.Content...)) != ""
-	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
-		if _, _, ok := editPair(in, t.Edits); ok {
-			return true
-		}
-		return strings.TrimSpace(path) != ""
-	case harnessdef.ToolCommand:
-		return strings.TrimSpace(text) != ""
-	case harnessdef.ToolWebSearch:
-		return strings.TrimSpace(text) != "" || strings.TrimSpace(firstNonEmpty(in, t.Extra...)) != ""
-	case harnessdef.ToolWebFetch:
-		if strings.TrimSpace(text) != "" {
-			return true
-		}
-		return len(t.Extra) > 0 && strings.TrimSpace(firstNonEmpty(in, t.Extra...)) != ""
-	case harnessdef.ToolSubagent, harnessdef.ToolManageSubagent, harnessdef.ToolPlan, harnessdef.ToolSendMessage, harnessdef.ToolWorkflow:
-		if text != "" {
-			return strings.TrimSpace(text) != ""
-		}
-		return len(in) > 0
-	case harnessdef.ToolPostMessage:
-		msg := firstNonEmpty(in, "text", "message", "Message")
-		if msg == "" {
-			return len(in) > 0
-		}
-		return strings.TrimSpace(strOf(in, "channel")) != "" || strings.TrimSpace(msg) != ""
-	case harnessdef.ToolCallMcp:
-		if strOf(in, "ServerName") == "phone" && strOf(in, "ToolName") != "" {
-			return hasDetailPhone(strOf(in, "ToolName"), in)
-		}
-		return len(in) > 0
-	default:
-		return len(in) > 0
-	}
+// lookMsgDetail 同 lookMsg，额外带上精简模式下预计算的 HasDetail 标志。
+func lookMsgDetail(icon ToolIcon, m locales.Msg, detail string, hasDetail bool, lang string) ToolPresentation {
+	p := lookMsg(icon, m, detail, lang)
+	p.HasDetail = hasDetail
+	return p
 }
 
-func hasDetailPhone(tool string, in map[string]any) bool {
-	args, _ := phoneToolArgs(in)
-	if tool == "shell" {
-		return strings.TrimSpace(strOf(args, "command")) != ""
-	}
-	return len(in) > 0
+// lookFileMsgDetail 同 lookFileMsg，额外带上精简模式下预计算的 HasDetail 标志。
+func lookFileMsgDetail(icon ToolIcon, m locales.Msg, path, detail string, hasDetail bool, lang string) ToolPresentation {
+	p := lookFileMsg(icon, m, path, detail, lang)
+	p.HasDetail = hasDetail
+	return p
 }
 
 // lookMsg 是标题为核心文字表里一句话 m 的展示：Title 按 lang 出字，另带种类码和参数。
@@ -278,9 +237,11 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolRead:
 		return lookFileMsg(FileIcon(path), locales.M("chatToolRead", "name", baseName(path)), path, path, lang)
 	case harnessdef.ToolWrite:
-		return lookFileMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, writeDetail(path, in, t.Content, needDetail), lang)
+		detail, hasDetail := writeDetail(path, in, t.Content, needDetail)
+		return lookFileMsgDetail(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, detail, hasDetail, lang)
 	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
-		return lookFileMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), path, editDetail(path, in, t.Edits, needDetail), lang)
+		detail, hasDetail := editDetail(path, in, t.Edits, needDetail)
+		return lookFileMsgDetail(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), path, detail, hasDetail, lang)
 	case harnessdef.ToolCommand:
 		return presentCommandTool(firstNonEmpty(in, t.Label...), text, lang)
 	case harnessdef.ToolGrep:
@@ -290,7 +251,8 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolWebSearch:
 		return presentWebSearchTool(text, firstNonEmpty(in, t.Extra...), lang)
 	case harnessdef.ToolWebFetch:
-		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(text)), webFetchDetail(text, in, t.Extra, needDetail), lang)
+		detail, hasDetail := webFetchDetail(text, in, t.Extra, needDetail)
+		return lookMsgDetail(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(text)), detail, hasDetail, lang)
 	case harnessdef.ToolSubagent:
 		return presentSubagentTool(firstNonEmpty(in, t.Label...), text, pretty, lang)
 	case harnessdef.ToolManageSubagent:
@@ -329,32 +291,37 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	return presentMcpOrGenericTool(t.Name, in, pretty, lang)
 }
 
-func writeDetail(path string, in map[string]any, contentKeys []string, needDetail bool) string {
-	if !needDetail {
-		return ""
-	}
+func writeDetail(path string, in map[string]any, contentKeys []string, needDetail bool) (string, bool) {
 	content, _ := firstStrPresent(in, contentKeys...)
-	return path + "\n\n" + content
+	if !needDetail {
+		return "", strings.TrimSpace(path) != "" || strings.TrimSpace(content) != ""
+	}
+	return path + "\n\n" + content, false
 }
 
-func editDetail(path string, in map[string]any, edits [][2]string, needDetail bool) string {
+func editDetail(path string, in map[string]any, edits [][2]string, needDetail bool) (string, bool) {
+	oldText, newText, ok := editPair(in, edits)
 	if !needDetail {
-		return ""
+		return "", ok || strings.TrimSpace(path) != ""
 	}
-	if oldText, newText, ok := editPair(in, edits); ok {
-		return path + "\n\n- " + oldText + "\n+ " + newText
+	if ok {
+		return path + "\n\n- " + oldText + "\n+ " + newText, false
 	}
-	return path
+	return path, false
 }
 
-func webFetchDetail(text string, in map[string]any, extraKeys []string, needDetail bool) string {
+func webFetchDetail(text string, in map[string]any, extraKeys []string, needDetail bool) (string, bool) {
+	extra := ""
+	if len(extraKeys) > 0 {
+		extra = firstNonEmpty(in, extraKeys...)
+	}
 	if !needDetail {
-		return ""
+		return "", strings.TrimSpace(text) != "" || strings.TrimSpace(extra) != ""
 	}
 	if len(extraKeys) > 0 {
-		return text + "\n\n" + firstNonEmpty(in, extraKeys...)
+		return text + "\n\n" + extra, false
 	}
-	return text
+	return text, false
 }
 
 // textOr 是详情：参数里的那段文字 text，没有时是整份参数。
@@ -428,7 +395,7 @@ func presentUpdateStepsTool(in map[string]any, pretty func() string, lang string
 	}
 	title := locales.M("chatToolUpdateStepsCount", "count", len(steps))
 	if !needDetail {
-		return lookMsg(IconChecklist, title, "", lang)
+		return lookMsgDetail(IconChecklist, title, "", true, lang)
 	}
 	lines := make([]string, len(steps))
 	for i, step := range steps {
@@ -480,15 +447,18 @@ func presentPostMessageTool(in map[string]any, pretty func() string, lang string
 	if channel != "" {
 		suffix = "#" + firstLine(channel, 30)
 	}
-	detail := ""
-	if needDetail {
-		detail = text
-		if detail != "" && channel != "" {
-			detail = "#" + channel + "\n\n" + detail
+	if !needDetail {
+		if text == "" {
+			pretty()
 		}
-		if detail == "" {
-			detail = pretty()
-		}
+		return lookMsgDetail(IconAgent, withDetail(locales.M("chatToolPostMessage"), suffix), "", text != "" && (channel != "" || strings.TrimSpace(text) != ""), lang)
+	}
+	detail := text
+	if detail != "" && channel != "" {
+		detail = "#" + channel + "\n\n" + detail
+	}
+	if detail == "" {
+		detail = pretty()
 	}
 	return lookMsg(IconAgent, withDetail(locales.M("chatToolPostMessage"), suffix), detail, lang)
 }
@@ -597,10 +567,12 @@ func phoneToolArgs(in map[string]any) (args, nested map[string]any) {
 func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
 	args, nested := phoneToolArgs(in)
 	title := locales.M("chatToolPhone", "tool", tool)
-	detail := pretty()
+	var detail string
 	if tool == "shell" {
 		title = locales.M("chatToolPhoneShell")
 		detail = strOf(args, "command")
+	} else {
+		detail = pretty()
 	}
 	p := lookMsg(phoneToolIcon(tool, args), title, detail, lang)
 	p.PhoneTool, p.PhoneArgs = tool, nested

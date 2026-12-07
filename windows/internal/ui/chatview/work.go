@@ -195,27 +195,83 @@ const toolDetailRetryDelay = 2 * time.Second
 // detailText 是按界面语言 locale 算好的展开后的文字。
 type detailText struct{ locale, text string }
 
-// detailEntry 是一步工具调用按需拉取核心详情的异步缓存项。
-type detailEntry struct {
+// DetailEntry 是步骤或待确认请求按需拉取核心详情的异步缓存项（含按界面语言失效与失败退避重试）。
+type DetailEntry struct {
 	mu         sync.Mutex
+	id         string
 	locale     string
 	text       string
 	done       bool
-	err        error
 	retryAt    time.Time
 	wasRunning bool
+	err        error
 }
 
-func (e *detailEntry) snapshot() (locale, text string, done bool, retryAt time.Time, wasRunning bool, err error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.locale, e.text, e.done, e.retryAt, e.wasRunning, e.err
-}
-
-func (e *detailEntry) staleWhenUpdated() bool {
+func (e *DetailEntry) staleWhenUpdated() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.done && (e.err != nil || (e.wasRunning && e.text == ""))
+}
+
+func (e *DetailEntry) reuse(c *ui.Context, id, locale string, running bool, now time.Time) (string, bool) {
+	e.mu.Lock()
+	eid, loc, text, done, retryAt, wasRunning, err := e.id, e.locale, e.text, e.done, e.retryAt, e.wasRunning, e.err
+	e.mu.Unlock()
+	if eid != id || loc != locale {
+		return "", false
+	}
+	if !done {
+		return "", true
+	}
+	if err != nil {
+		if !now.Before(retryAt) {
+			return "", false
+		}
+		c.After(retryAt.Sub(now))
+		return "", true
+	}
+	if text == "" && wasRunning && !running {
+		return "", false
+	}
+	return text, true
+}
+
+// Resolve 复用兼容当前请求与语言的缓存项，或在未命中、退避到期、运行中空结果已结束时发起异步拉取，返回当前正文与应持有的缓存项。
+func (e *DetailEntry) Resolve(
+	c *ui.Context,
+	id, locale string,
+	running bool,
+	nowFn func() time.Time,
+	wg *sync.WaitGroup,
+	load func(id, locale string) (string, error),
+) (string, *DetailEntry) {
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	if e != nil {
+		if ready, ok := e.reuse(c, id, locale, running, nowFn()); ok {
+			return ready, e
+		}
+	}
+	next := &DetailEntry{id: id, locale: locale, wasRunning: running}
+	services := c.Services()
+	if wg != nil {
+		wg.Add(1)
+	}
+	go func() {
+		if wg != nil {
+			defer wg.Done()
+		}
+		text, err := load(id, locale)
+		next.mu.Lock()
+		next.text, next.err, next.done = text, err, true
+		if err != nil {
+			next.retryAt = nowFn().Add(toolDetailRetryDelay)
+		}
+		next.mu.Unlock()
+		services.Invalidate()
+	}()
+	return "", next
 }
 
 // stepBody 缓存单步展开文本：当存在 LoadToolDetail 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
@@ -239,66 +295,12 @@ func (ch *Chat) stepBody(c *ui.Context, s items.Step, locale string) string {
 }
 
 func (ch *Chat) asyncToolDetail(c *ui.Context, s items.Step, locale string) string {
-	nowFn := ch.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	now := nowFn()
-	if e := ch.toolDetails[s.ID]; e != nil {
-		loc, text, done, retryAt, wasRunning, err := e.snapshot()
-		if ready, reuse := detailEntryState(c, loc, text, done, err, retryAt, wasRunning, locale, now, s.Status); reuse {
-			return ready
-		}
-	}
-	e := &detailEntry{locale: locale, wasRunning: s.Status == items.ToolRunning}
 	if ch.toolDetails == nil {
-		ch.toolDetails = map[string]*detailEntry{}
+		ch.toolDetails = map[string]*DetailEntry{}
 	}
-	ch.toolDetails[s.ID] = e
-	services, load, stepID := c.Services(), ch.LoadToolDetail, s.ID
-	ch.detailPending.Add(1)
-	go func() {
-		defer ch.detailPending.Done()
-		text, err := load(stepID, locale)
-		e.mu.Lock()
-		e.text, e.err, e.done = text, err, true
-		if err != nil {
-			e.retryAt = nowFn().Add(toolDetailRetryDelay)
-		}
-		e.mu.Unlock()
-		services.Invalidate()
-	}()
-	return ""
-}
-
-func detailEntryState(
-	c *ui.Context,
-	loc, text string,
-	done bool,
-	err error,
-	retryAt time.Time,
-	wasRunning bool,
-	locale string,
-	now time.Time,
-	status items.ToolStatus,
-) (string, bool) {
-	if loc != locale {
-		return "", false
-	}
-	if !done {
-		return "", true
-	}
-	if err != nil {
-		if !now.Before(retryAt) {
-			return "", false
-		}
-		c.After(retryAt.Sub(now))
-		return "", true
-	}
-	if text == "" && wasRunning && status != items.ToolRunning {
-		return "", false
-	}
-	return text, true
+	text, entry := ch.toolDetails[s.ID].Resolve(c, s.ID, locale, s.Status == items.ToolRunning, ch.Now, &ch.detailPending, ch.LoadToolDetail)
+	ch.toolDetails[s.ID] = entry
+	return text
 }
 
 // stepBody 是一步展开后的文字：思考的正文；工具调用的参数说明接结果，展开时才算。

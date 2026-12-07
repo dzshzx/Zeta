@@ -1,14 +1,15 @@
 package agybridge
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 type acpPermParams struct {
@@ -657,32 +658,27 @@ func pickPermOption(opts []acpPermOpt, kinds ...string) string {
 }
 
 func normalizeInputObj(raw json.RawMessage) json.RawMessage {
-	trimmed := strings.TrimSpace(string(raw))
-	if !strings.HasPrefix(trimmed, "{") {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return json.RawMessage(`{}`)
 	}
-	var m map[string]any
-	dec := json.NewDecoder(strings.NewReader(trimmed))
-	dec.UseNumber()
-	if err := dec.Decode(&m); err != nil || m == nil {
+	if !bytes.Contains(trimmed, []byte(`"Arguments"`)) {
+		return raw
+	}
+	m, ok := fsutil.ParseObject(trimmed)
+	if !ok || m == nil {
 		return raw
 	}
 	argStr, ok := m["Arguments"].(string)
 	if !ok {
 		return raw
 	}
-	argTrimmed := strings.TrimSpace(argStr)
-	if !strings.HasPrefix(argTrimmed, "{") {
+	argTrimmed := bytes.TrimSpace([]byte(argStr))
+	if len(argTrimmed) == 0 || argTrimmed[0] != '{' {
 		return raw
 	}
-	var argObj map[string]any
-	argDec := json.NewDecoder(strings.NewReader(argTrimmed))
-	argDec.UseNumber()
-	if err := argDec.Decode(&argObj); err != nil || argObj == nil {
-		return raw
-	}
-	var trailing any
-	if argDec.Decode(&trailing) == nil {
+	argObj, ok := fsutil.ParseObject(argTrimmed)
+	if !ok || argObj == nil {
 		return raw
 	}
 	m["Arguments"] = argObj
@@ -697,15 +693,9 @@ func jsonValueEqual(a, b json.RawMessage) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
 	}
-	var va, vb any
-	decA := json.NewDecoder(strings.NewReader(string(a)))
-	decA.UseNumber()
-	decB := json.NewDecoder(strings.NewReader(string(b)))
-	decB.UseNumber()
-	if decA.Decode(&va) != nil || decB.Decode(&vb) != nil {
-		return false
-	}
-	return reflect.DeepEqual(va, vb)
+	va, okA := fsutil.ParseJSON(a)
+	vb, okB := fsutil.ParseJSON(b)
+	return okA && okB && fsutil.SameValue(va, vb)
 }
 
 // formatAutoReviewReason 从 agy 1.5.25+ 的 _meta.antigravity.autoReview 中提取升级确认原因。

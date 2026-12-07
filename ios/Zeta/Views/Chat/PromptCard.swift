@@ -102,21 +102,15 @@ struct ToolDetailBlock: View {
                 return
             }
             text = nil
-            while !Task.isCancelled {
-                if let got = await model.loadToolDetail(
-                    convID: convID,
-                    stepID: stepID,
-                    subagentID: subagentID,
-                    promptID: promptID,
-                    name: name,
-                    input: input,
-                    running: running
-                ) {
-                    if !Task.isCancelled { text = got }
-                    return
-                }
-                try? await Task.sleep(for: .seconds(2))
-            }
+            text = await model.loadToolDetailWithRetry(
+                convID: convID,
+                stepID: stepID,
+                subagentID: subagentID,
+                promptID: promptID,
+                name: name,
+                input: input,
+                running: running
+            )
         }
     }
 }
@@ -199,18 +193,12 @@ private struct PlanPrompt: View {
                 return
             }
             loadedPlan = nil
-            while !Task.isCancelled {
-                if let got = await model.loadToolDetail(
-                    convID: convID,
-                    promptID: prompt.requestID,
-                    name: prompt.toolName ?? "",
-                    input: prompt.input
-                ) {
-                    if !Task.isCancelled { loadedPlan = got }
-                    return
-                }
-                try? await Task.sleep(for: .seconds(2))
-            }
+            loadedPlan = await model.loadToolDetailWithRetry(
+                convID: convID,
+                promptID: prompt.requestID,
+                name: prompt.toolName ?? "",
+                input: prompt.input
+            )
         }
         TextField("拒绝时可说明修改意见", text: $feedback, axis: .vertical)
             .lineLimit(1...4)

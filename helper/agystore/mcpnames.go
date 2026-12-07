@@ -26,6 +26,49 @@ func configuredMCPServers(home, cwd string) []string {
 	return agycfg.MCPServerNames(home, cwd)
 }
 
+// mcpNameResolver 惰性加载并在同一次会话/归约循环内复用生效的 MCP 服务器列表，避免每遇到一个工具调用都重复探测路径与配置签名。
+type mcpNameResolver struct {
+	home    string
+	cwd     string
+	loaded  bool
+	servers []string
+}
+
+func (r *mcpNameResolver) configured() []string {
+	if !r.loaded {
+		r.loaded = true
+		r.servers = configuredMCPServers(r.home, r.cwd)
+	}
+	return r.servers
+}
+
+func (r *mcpNameResolver) normalizeMCP(name string) string {
+	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
+		if srv, tool, ok := splitMCPName(rest, r.configured()); ok {
+			return "mcp__" + srv + "__" + tool
+		}
+		// 没配的服务器：剩下的部分恰好一个下划线时只有一种分法
+		if srv, tool, ok := strings.Cut(rest, "_"); ok && srv != "" && tool != "" && !strings.Contains(tool, "_") {
+			return "mcp__" + srv + "__" + tool
+		}
+	}
+	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
+		return "mcp__phone__" + rest
+	}
+	return name
+}
+
+func (r *mcpNameResolver) normalize(name string, args map[string]any) string {
+	if name == "call_mcp_tool" {
+		srv, _ := args["ServerName"].(string)
+		tl, _ := args["ToolName"].(string)
+		if srv != "" && tl != "" {
+			return "mcp__" + srv + "__" + tl
+		}
+	}
+	return r.normalizeMCP(name)
+}
+
 // splitMCPName 把 mcp_ 之后的部分 rest 按已知的服务器名切成服务器和工具：取对得上的最长服务器名，
 // 所以服务器 phone_notes 的工具 search（rest 是 phone_notes_search）不会被当成手机工具 notes_search。
 func splitMCPName(rest string, servers []string) (srv, tool string, ok bool) {

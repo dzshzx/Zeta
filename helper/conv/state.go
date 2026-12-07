@@ -248,22 +248,17 @@ func stepPatchFor(opts Options, sp *itemsMsg) *itemsMsg {
 	if !opts.ImageRefs && !opts.LeanSteps {
 		return sp
 	}
-	wrap := transcript.Item{Kind: transcript.KindWork}
-	leanStep := func(s *transcript.Step) *transcript.Step {
-		wrap.Steps = []*transcript.Step{s}
-		return transcript.LeanItem(&wrap, opts.ImageRefs, opts.LeanSteps).Steps[0]
-	}
 	patch := &stepPatch{ID: sp.StepPatch.ID}
 	if len(sp.StepPatch.Updates) > 0 {
 		patch.Updates = make([]stepPatchUpdate, len(sp.StepPatch.Updates))
 		for i, u := range sp.StepPatch.Updates {
-			patch.Updates[i] = stepPatchUpdate{Index: u.Index, Step: leanStep(u.Step)}
+			patch.Updates[i] = stepPatchUpdate{Index: u.Index, Step: transcript.LeanStepWith(u.Step, opts.ImageRefs, opts.LeanSteps)}
 		}
 	}
 	if len(sp.StepPatch.Append) > 0 {
 		patch.Append = make([]*transcript.Step, len(sp.StepPatch.Append))
 		for i, s := range sp.StepPatch.Append {
-			patch.Append[i] = leanStep(s)
+			patch.Append[i] = transcript.LeanStepWith(s, opts.ImageRefs, opts.LeanSteps)
 		}
 	}
 	copied := *sp

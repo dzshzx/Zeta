@@ -106,4 +106,31 @@ extension AppModel {
         }
         return got
     }
+
+    /// 带 2 秒退避重试地按需取回工具或确认详情；任务被取消时返回 `nil`。
+    func loadToolDetailWithRetry(
+        convID: String?,
+        stepID: String = "",
+        subagentID: String = "",
+        promptID: String = "",
+        name: String = "",
+        input: JSONValue? = nil,
+        running: Bool = false
+    ) async -> String? {
+        while !Task.isCancelled {
+            if let got = await loadToolDetail(
+                convID: convID,
+                stepID: stepID,
+                subagentID: subagentID,
+                promptID: promptID,
+                name: name,
+                input: input,
+                running: running
+            ) {
+                return Task.isCancelled ? nil : got
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        return nil
+    }
 }
