@@ -17,10 +17,6 @@
 
 - [ ] **核实并统一同一次 `call_mcp_tool` 调用在实时与历史中的工具名。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
 - [ ] **核实实时经 `call_mcp_tool` 调用手机工具时参数的实际形态，避免丢失手机工具详情与图标。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
-- [ ] **核实 Antigravity 协同工具完成通知早于记录落盘导致输出为空的现象。** [docs/task/26-12-07-agy-subagent-and-swarm-sync.md](docs/task/26-12-07-agy-subagent-and-swarm-sync.md)
-- [ ] **核实子代理报错或答完后被重新唤醒时的事件，修复后台任务列表漏显与提前清理问题。** [docs/task/26-12-07-agy-subagent-and-swarm-sync.md](docs/task/26-12-07-agy-subagent-and-swarm-sync.md)
-- [ ] **核实同一步骤多次终止子代理的记录样本，修正终止结果错配问题。** [docs/task/26-12-07-agy-subagent-and-swarm-sync.md](docs/task/26-12-07-agy-subagent-and-swarm-sync.md)
-- [ ] **核实协同工作板成员停止状态在父会话与摘要库的写入，避免成员停止后仍显示工作中。** [docs/task/26-12-07-agy-subagent-and-swarm-sync.md](docs/task/26-12-07-agy-subagent-and-swarm-sync.md)
 - [ ] **取样 `conversation://` 回答链接并支持三端点击直接打开对应会话。** [docs/task/26-12-07-conversation-links.md](docs/task/26-12-07-conversation-links.md)
 
 ### 在真实 Claude Code 上取样

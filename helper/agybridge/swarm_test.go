@@ -662,6 +662,139 @@ func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 	}
 }
 
+// TestSwarmOutputDelayedBackfill 验证协同工具完成通知早于记录落盘时，不误拿历史同名调用输出，
+// 而在记录落盘后经延迟复查定时器与轮次结束兜底正确补发带输出的结果。
+func TestSwarmOutputDelayedBackfill(t *testing.T) {
+	tmp := t.TempDir()
+	agyDir := agystore.Dir(tmp)
+	path := agystore.TranscriptPath(agyDir, testSwarmCoordSID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 先写入一次已完成的历史 swarm_wait（step 2），随后开始当前调用（step 4 尚未落盘）
+	initialLines := []string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/swarm</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"status\":\"parked\",\"head\":1}"}`,
+		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}},{"name":"read_board","args":{"since":"1"}}]}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(initialLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := startInProcBridgeWithOpts(t, testSwarmCoordSID, RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+	tc := newFakeTimerController(timerSwarmOutputRecheck)
+	h.b.RunOnLoop(func() { h.b.afterFunc = tc.afterFunc })
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-delay", "message": map[string]any{"content": "wait-board"}})
+	p1 := h.waitACP("session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+
+	// 1. 先让历史调用 c-wait-old 认领 step 2
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "c-wait-old", "name": "swarm_wait",
+		"kind": "other", "status": "in_progress", "rawInput": map[string]any{},
+	}))
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "c-wait-old", "name": "swarm_wait", "status": "completed",
+	}))
+	h.waitOut("old swarm_wait backfilled", func(ev map[string]any) bool {
+		if ev["type"] != "user" {
+			return false
+		}
+		got := map[string]string{}
+		collectToolResultStrings(ev, got)
+		return strings.Contains(got["c-wait-old"], `"head":1`)
+	})
+
+	// 2. 新调用 c-wait-new 与 c-read-new 完成通知早于落盘到达：首次结果为空，但排队定时器
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "c-wait-new", "name": "swarm_wait",
+		"kind": "other", "status": "in_progress", "rawInput": map[string]any{},
+	}))
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "c-wait-new", "name": "swarm_wait", "status": "completed",
+	}))
+	timer1 := tc.waitArmed(t)
+	h.waitOut("initial empty c-wait-new", func(ev map[string]any) bool {
+		if ev["type"] != "user" {
+			return false
+		}
+		got := map[string]string{}
+		collectToolResultStrings(ev, got)
+		v, ok := got["c-wait-new"]
+		if ok && v != "" {
+			t.Fatalf("未落盘时不应错拿旧输出：%q", v)
+		}
+		return ok
+	})
+
+	// 3. step 4 落盘后触发复查定时器，应重发带新输出的 tool_result
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"status\":\"woke\",\"head\":2}"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	if !timer1.fire() {
+		t.Fatal("timer1 fire failed")
+	}
+	h.waitOut("delayed c-wait-new backfilled", func(ev map[string]any) bool {
+		if ev["type"] != "user" {
+			return false
+		}
+		got := map[string]string{}
+		collectToolResultStrings(ev, got)
+		return strings.Contains(got["c-wait-new"], `"head":2`)
+	})
+
+	// 4. c-read-new 通知先于 step 5 落盘，随后 step 5 在轮次结束前落盘，由 settleSwarmOutputs 兜底补齐
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "c-read-new", "name": "read_board",
+		"kind": "other", "status": "in_progress", "rawInput": map[string]any{"since": 1},
+	}))
+	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "c-read-new", "name": "read_board", "status": "completed",
+	}))
+	_ = tc.waitArmed(t)
+	h.waitOut("initial empty c-read-new", func(ev map[string]any) bool {
+		if ev["type"] != "user" {
+			return false
+		}
+		got := map[string]string{}
+		collectToolResultStrings(ev, got)
+		_, ok := got["c-read-new"]
+		return ok
+	})
+
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"messages\":[{\"seq\":2}],\"head\":2}"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	var settledRead string
+	h.waitOut("turn end after settleSwarmOutputs", func(ev map[string]any) bool {
+		if ev["type"] == "user" {
+			got := map[string]string{}
+			collectToolResultStrings(ev, got)
+			if v, ok := got["c-read-new"]; ok && v != "" {
+				settledRead = v
+			}
+		}
+		return ev["type"] == "result"
+	})
+	if !strings.Contains(settledRead, `"seq":2`) {
+		t.Fatalf("一轮结束前应由 settleSwarmOutputs 补齐 read_board 输出，实际 %q", settledRead)
+	}
+}
+
 func collectToolResultStrings(ev map[string]any, dst map[string]string) {
 	msg, _ := ev["message"].(map[string]any)
 	blocks, _ := msg["content"].([]any)

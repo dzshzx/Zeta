@@ -100,6 +100,21 @@ type derivedBoardState struct {
 	posts      map[string]memberPostStats
 }
 
+type swarmExternalStat struct {
+	db     fileStat
+	wal    fileStat
+	parent fileStat
+}
+
+func readSwarmExternalStat(agyDir, sessionID string) swarmExternalStat {
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+	return swarmExternalStat{
+		db:     statFile(dbPath),
+		wal:    statFile(dbPath + "-wal"),
+		parent: statFile(TranscriptPath(agyDir, sessionID)),
+	}
+}
+
 type swarmCacheEntry struct {
 	anchorStat  fileStat
 	anchorValid bool
@@ -117,18 +132,20 @@ type swarmCacheEntry struct {
 	lastGoodEpoch int
 	derived       *derivedBoardState
 
-	lastGood            *SwarmSnapshot
-	lastGoodAnchorStat  fileStat
-	lastGoodMembersStat fileStat
-	lastGoodPlanStat    fileStat
-	lastGoodDerived     *derivedBoardState
-	lastGoodTranscripts []*transcriptSummary
-	lastGoodNow         time.Time
-	nextAlertAt         time.Time
+	lastGood             *SwarmSnapshot
+	lastGoodAnchorStat   fileStat
+	lastGoodMembersStat  fileStat
+	lastGoodPlanStat     fileStat
+	lastGoodExternalStat swarmExternalStat
+	lastGoodDerived      *derivedBoardState
+	lastGoodTranscripts  []*transcriptSummary
+	lastGoodNow          time.Time
+	nextAlertAt          time.Time
 }
 
 func (e *swarmCacheEntry) canReuseLastGood(
 	anchorStat, membersStat, planStat fileStat,
+	extStat swarmExternalStat,
 	derived *derivedBoardState,
 	trs []*transcriptSummary,
 	now time.Time,
@@ -137,7 +154,7 @@ func (e *swarmCacheEntry) canReuseLastGood(
 		return false
 	}
 	if e.lastGoodAnchorStat != anchorStat || e.lastGoodMembersStat != membersStat ||
-		e.lastGoodPlanStat != planStat || e.lastGoodDerived != derived {
+		e.lastGoodPlanStat != planStat || e.lastGoodExternalStat != extStat || e.lastGoodDerived != derived {
 		return false
 	}
 	if !slices.Equal(e.lastGoodTranscripts, trs) {
@@ -279,13 +296,16 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	names := sortedRosterNames(roster)
 	derived := r.computeDerivedBoard(entry, roster, names, rawMsgs, boardStat, boardEpoch)
 	trs := r.readMemberTranscripts(agyDir, roster, names)
+	extStat := readSwarmExternalStat(agyDir, sessionID)
 	now := r.now()
-	if len(errs) == 0 && entry.canReuseLastGood(anchorRes.stat, membersRes.stat, entry.planStat, derived, trs, now) {
+	if len(errs) == 0 && entry.canReuseLastGood(anchorRes.stat, membersRes.stat, entry.planStat, extStat, derived, trs, now) {
 		return entry.lastGood
 	}
 
+	rows := readDBRows(agyDir)
+	parentEnds := parentSubagentEnds(agyDir, sessionID)
 	head := boardHeadSeq(rawMsgs)
-	members, alerts, workingCount, nextAlertAt := buildMemberDetails(roster, names, rawMsgs, derived, trs, head, now)
+	members, alerts, workingCount, nextAlertAt := buildMemberDetails(roster, names, rawMsgs, derived, trs, rows, parentEnds, head, now)
 
 	snap := &SwarmSnapshot{
 		SessionID:    sessionID,
@@ -311,6 +331,7 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	entry.lastGoodAnchorStat = anchorRes.stat
 	entry.lastGoodMembersStat = membersRes.stat
 	entry.lastGoodPlanStat = entry.planStat
+	entry.lastGoodExternalStat = extStat
 	entry.lastGoodDerived = derived
 	entry.lastGoodTranscripts = trs
 	entry.lastGoodNow = now
@@ -458,6 +479,8 @@ func buildMemberDetails(
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
 	trs []*transcriptSummary,
+	rows map[string]dbSummaryRow,
+	parentEnds subagentEnds,
 	head int,
 	now time.Time,
 ) ([]SwarmMemberDetail, []SwarmAlert, int, time.Time) {
@@ -476,7 +499,7 @@ func buildMemberDetails(
 			continue
 		}
 		tr := trs[i]
-		detail, trMtimeNs, failNextAt := buildMemberDetail(name, m, tr, rawMsgs, derived, head, now)
+		detail, trMtimeNs, failNextAt := buildMemberDetail(name, m, tr, rows, parentEnds, rawMsgs, derived, head, now)
 		members = append(members, detail)
 		if !detail.Killed && !detail.IsRoleWorker && detail.Role != "coordinator" && detail.Status == "working" {
 			workingCount++
@@ -503,15 +526,22 @@ func buildMemberDetail(
 	name string,
 	m *rawSwarmMember,
 	tr *transcriptSummary,
+	rows map[string]dbSummaryRow,
+	parentEnds subagentEnds,
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
 	head int,
 	now time.Time,
 ) (SwarmMemberDetail, int64, time.Time) {
-	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED"
+	lastStepAt := ""
+	if tr != nil {
+		lastStepAt = tr.LastStepAt
+	}
+	stop := resolveSubagentStop(rows, parentEnds, m.ConversationID, lastStepAt)
+	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED" || stop.stopped == SubagentKilled
 	role := SwarmRoleOf(name, m.Role)
 	roleWorker := IsSwarmRoleWorker(name, m.Role)
-	status := memberStatusOf(killed, m.WakeMode, tr)
+	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr)
 
 	unread := max(0, head-m.LastReadSeq)
 	var effChannels []string
@@ -534,7 +564,7 @@ func buildMemberDetail(
 	}
 
 	ps := derived.posts[name]
-	failure, failNextAt := memberStepFailure(tr, now)
+	failure, failNextAt := resolveMemberFailure(tr, stop, killed, now)
 	return SwarmMemberDetail{
 		Name:               name,
 		ConversationID:     m.ConversationID,
@@ -903,10 +933,14 @@ func resolveChannelMentions(
 	return res.channels, viaChannel
 }
 
-// memberStatusOf 是成员的状态：记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
-func memberStatusOf(killed bool, wakeMode string, tr *transcriptSummary) string {
+// memberStatusOf 是成员的状态：已终止为 killed；父会话收到报错通知且之后无新步骤时不计为工作中（waiting）；
+// 记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
+func memberStatusOf(killed bool, stopped, wakeMode string, tr *transcriptSummary) string {
 	if killed {
 		return "killed"
+	}
+	if stopped == SubagentFailed {
+		return "waiting"
 	}
 	if tr != nil && !tr.Unreadable {
 		if tr.Idle {
@@ -918,6 +952,25 @@ func memberStatusOf(killed bool, wakeMode string, tr *transcriptSummary) string 
 		return "waiting"
 	}
 	return "working"
+}
+
+func resolveMemberFailure(tr *transcriptSummary, stop subagentStopState, killed bool, now time.Time) (*SwarmFailure, time.Time) {
+	if killed {
+		return nil, time.Time{}
+	}
+	failure, failNextAt := memberStepFailure(tr, now)
+	if failure != nil || stop.stopped != SubagentFailed {
+		return failure, failNextAt
+	}
+	text := cmp.Or(stop.reason, "model error")
+	return &SwarmFailure{Kind: classifySwarmFailure(text), Text: text}, time.Time{}
+}
+
+func classifySwarmFailure(text string) string {
+	if swarmQuotaRe.MatchString(text) {
+		return "quota"
+	}
+	return "error"
 }
 
 func memberStepFailure(tr *transcriptSummary, now time.Time) (*SwarmFailure, time.Time) {
@@ -942,11 +995,7 @@ func memberStepFailure(tr *transcriptSummary, now time.Time) (*SwarmFailure, tim
 			text = "step failed"
 		}
 	}
-	kind := "error"
-	if swarmQuotaRe.MatchString(text) {
-		kind = "quota"
-	}
-	return &SwarmFailure{Kind: kind, Text: text}, time.Time{}
+	return &SwarmFailure{Kind: classifySwarmFailure(text), Text: text}, time.Time{}
 }
 
 func parseBoardTimeMs(s string) int64 {

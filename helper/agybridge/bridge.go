@@ -142,6 +142,8 @@ type bridge struct {
 	cumCacheWrite int64
 
 	activeTasks map[string]*bgTask
+	// knownSubagents：本会话派发过（或登记过）的子代理元信息，正常/报错结束后仍保留以便 send_message 唤醒时恢复跟踪。
+	knownSubagents map[string]knownSubagent
 	// claimedSubagents：本会话里已认给某次 invoke_subagent 的子代理会话号，按参数反查时不再认给别的调用。
 	claimedSubagents map[string]bool
 	// unresolvedSubagents：完成时还没认出子代理的 invoke_subagent（结果还没写进父会话记录），由异步轮询接着找。
@@ -167,6 +169,7 @@ type bridge struct {
 	curStream            *turnStream
 	subTools             map[string]*trackedTool
 	swarmReader          *agystore.SwarmReader
+	swarmOutputs         swarmOutputBackfill
 	outOfTurnIdleTimeout time.Duration
 	afterFunc            func(timerKind, time.Duration, func()) func() bool
 	outOfTurnStop        func() bool
@@ -176,8 +179,9 @@ type bridge struct {
 type timerKind int
 
 const (
-	timerOutOfTurnIdle timerKind = iota // 轮外流没有新事件满了时限
-	timerMediaRecheck                   // 工具完成后复查落盘的图
+	timerOutOfTurnIdle      timerKind = iota // 轮外流没有新事件满了时限
+	timerMediaRecheck                        // 工具完成后复查落盘的图
+	timerSwarmOutputRecheck                  // 协同工具完成后延迟补读记录输出
 )
 
 // afterOnLoop 过 d 之后把 fn 投到桥的事件队列上跑，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
@@ -318,6 +322,7 @@ func (b *bridge) cleanupSession(closeRemote bool) {
 		unpromptedNew = sid != "" && !b.resumed && !b.prompted
 		b.SetSessionID("")
 		b.media.reset()
+		b.swarmOutputs.reset()
 	})
 	if sid == "" {
 		return
@@ -392,6 +397,10 @@ func (b *bridge) openSessionOnce() error {
 	inherited := resume != ""
 	resumed := resume != "" && (!forkSession || res.SessionID == resume)
 	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
+	swarmBaseline := 0
+	if resumed {
+		swarmBaseline = agystore.MaxTranscriptStepIndex(b.agyDir, res.SessionID) + 1
+	}
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
 	if len(cat.Models) > 0 && !relay {
@@ -407,6 +416,7 @@ func (b *bridge) openSessionOnce() error {
 		b.SetSessionID(res.SessionID)
 		b.resumed = resumed
 		b.media.baseline(mediaBefore)
+		b.swarmOutputs.baseline(swarmBaseline)
 		b.opts.Resume = ""
 		b.opts.ForkSession = false
 		if b.defaultModel == "" {

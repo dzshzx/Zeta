@@ -1,13 +1,20 @@
 package agybridge
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
-const defaultOutOfTurnIdleTimeout = 3 * time.Second
+const (
+	defaultOutOfTurnIdleTimeout = 3 * time.Second
+	swarmOutputLookupTries      = 5
+	swarmOutputRecheckDelay     = 50 * time.Millisecond
+	swarmOutputAwaitingMax      = 32
+)
 
 func (b *bridge) outOfTurnTimeout() time.Duration {
 	if b.outOfTurnIdleTimeout > 0 {
@@ -115,13 +122,157 @@ func (b *bridge) finishOutOfTurnLocked(stopReason string) {
 	b.emitPromptResult(b.SessionID(), acpPromptResult{StopReason: stopReason}, durMs)
 }
 
-// fillSwarmToolFromTranscript：agy 1.5.20 的 ACP 在 swarm/post_message/read_board/swarm_wait 完成时不带输出，
-// 从协调者 transcript.jsonl 回填对应调用的输出文字。
+type awaitingSwarmTool struct {
+	callID string
+	tr     *trackedTool
+}
+
+type transcriptFileStat struct {
+	exists  bool
+	size    int64
+	mtimeNs int64
+}
+
+func statTranscriptFile(path string) transcriptFileStat {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return transcriptFileStat{}
+	}
+	return transcriptFileStat{exists: true, size: fi.Size(), mtimeNs: fi.ModTime().UnixNano()}
+}
+
+// swarmOutputBackfill 记着哪些协同工具完成时输出还没落盘，与已认领过的步骤下标，
+// 在记录落盘后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
+type swarmOutputBackfill struct {
+	minStep     int
+	claimed     map[int]bool
+	awaiting    []awaitingSwarmTool
+	rechecks    int
+	lastStat    transcriptFileStat
+	hasLastStat bool
+	stopRecheck func() bool
+}
+
+func (s *swarmOutputBackfill) baseline(minStep int) {
+	s.reset()
+	s.minStep = minStep
+}
+
+func (s *swarmOutputBackfill) reset() {
+	s.stopWaiting()
+	*s = swarmOutputBackfill{}
+}
+
+func (s *swarmOutputBackfill) stopWaiting() {
+	if s.stopRecheck != nil {
+		s.stopRecheck()
+	}
+	s.awaiting, s.rechecks, s.stopRecheck, s.hasLastStat = nil, 0, nil, false
+}
+
+func (s *swarmOutputBackfill) claimStep(stepIdx int) {
+	if stepIdx < 0 {
+		return
+	}
+	if s.claimed == nil {
+		s.claimed = map[int]bool{}
+	}
+	s.claimed[stepIdx] = true
+}
+
+func (s *swarmOutputBackfill) await(callID string, tr *trackedTool) {
+	for _, a := range s.awaiting {
+		if a.callID == callID {
+			return
+		}
+	}
+	if len(s.awaiting) >= swarmOutputAwaitingMax {
+		s.awaiting = slices.Delete(s.awaiting, 0, len(s.awaiting)-swarmOutputAwaitingMax+1)
+	}
+	s.awaiting = append(s.awaiting, awaitingSwarmTool{callID: callID, tr: tr})
+}
+
+// fillSwarmToolFromTranscript：agy 的 ACP 在 swarm/post_message/read_board/swarm_wait 完成时不带输出，
+// 且完成通知可能比记录落盘早几毫秒；若此刻还没写进记录，先记入等待队列并延迟复查补全。
 func (b *bridge) fillSwarmToolFromTranscript(callID string, tr *trackedTool, u acpToolUpdate) {
 	if toolResultText(tr, u.RawOutput) != "" {
 		return
 	}
-	if out := agystore.FindToolOutput(b.agyDir, b.SessionID(), tr.name, callID, tr.rawInput); out != "" {
-		tr.texts = []string{out}
+	sid := b.SessionID()
+	if b.agyDir == "" || !agystore.IsSessionID(sid) {
+		return
 	}
+	s := &b.swarmOutputs
+	stBefore := statTranscriptFile(agystore.TranscriptPath(b.agyDir, sid))
+	if out, stepIdx, ok := agystore.FindToolOutputAfter(b.agyDir, sid, tr.name, callID, tr.rawInput, s.minStep, s.claimed); ok {
+		s.claimStep(stepIdx)
+		tr.texts = []string{out}
+		return
+	}
+	s.await(callID, tr)
+	s.lastStat = stBefore
+	s.hasLastStat = true
+	s.rechecks = swarmOutputLookupTries
+	b.scheduleSwarmOutputRecheck()
+}
+
+func (b *bridge) claimSwarmOutputs(force bool) {
+	s := &b.swarmOutputs
+	if len(s.awaiting) == 0 {
+		return
+	}
+	sid := b.SessionID()
+	if b.agyDir == "" || !agystore.IsSessionID(sid) {
+		return
+	}
+	st := statTranscriptFile(agystore.TranscriptPath(b.agyDir, sid))
+	if !force && s.hasLastStat && st == s.lastStat {
+		return
+	}
+	kept := s.awaiting[:0]
+	for _, a := range s.awaiting {
+		out, stepIdx, ok := agystore.FindToolOutputAfter(b.agyDir, sid, a.tr.name, a.callID, a.tr.rawInput, s.minStep, s.claimed)
+		if !ok {
+			kept = append(kept, a)
+			continue
+		}
+		s.claimStep(stepIdx)
+		a.tr.texts = []string{out}
+		if a.tr.done {
+			b.emitToolResult(a.callID, a.tr)
+		}
+	}
+	s.awaiting = kept
+	if len(s.awaiting) == 0 {
+		s.stopWaiting()
+		return
+	}
+	s.lastStat = st
+	s.hasLastStat = true
+}
+
+func (b *bridge) scheduleSwarmOutputRecheck() {
+	s := &b.swarmOutputs
+	if s.stopRecheck != nil || s.rechecks <= 0 || len(s.awaiting) == 0 {
+		return
+	}
+	s.stopRecheck = b.afterOnLoop(timerSwarmOutputRecheck, swarmOutputRecheckDelay, b.onSwarmOutputRecheck)
+}
+
+func (b *bridge) onSwarmOutputRecheck() {
+	s := &b.swarmOutputs
+	if s.stopRecheck == nil || b.Closing.Load() {
+		return
+	}
+	s.stopRecheck = nil
+	s.rechecks--
+	b.claimSwarmOutputs(false)
+	if len(s.awaiting) > 0 {
+		b.scheduleSwarmOutputRecheck()
+	}
+}
+
+func (b *bridge) settleSwarmOutputs() {
+	b.claimSwarmOutputs(true)
+	b.swarmOutputs.stopWaiting()
 }

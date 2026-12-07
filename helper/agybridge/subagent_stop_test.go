@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const (
@@ -43,8 +46,13 @@ func taskNotifications(t *testing.T, out *bytes.Buffer) map[string]map[string]an
 func TestPolledStoppedSubagentFinishesAtOnce(t *testing.T) {
 	var out bytes.Buffer
 	b := newStopTestBridge(&out)
+	// killed 立即收口，failed 先留一次确认窗口再收口，避免刚报错就被 send_message 唤醒或写入新步骤时误判
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "NOT_FOUND (code 404): Requested entity was not found."})
 	b.applyPolledProgress(stopTaskB, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentKilled})
+	if b.activeTasks[stopTaskA] == nil {
+		t.Fatalf("首次报错轮询后应仍在确认窗口内保持活跃：%v", b.activeTasks)
+	}
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "NOT_FOUND (code 404): Requested entity was not found."})
 	got := taskNotifications(t, &out)
 	if ev := got[stopTaskA]; ev == nil || ev["status"] != "failed" || ev["summary"] != "NOT_FOUND (code 404): Requested entity was not found." {
 		t.Errorf("errored task notification = %v", ev)
@@ -113,6 +121,10 @@ func TestPollFinishesTaskOnParentErrorNotice(t *testing.T) {
 	delete(b.activeTasks, stopTaskB)
 	delete(b.activeTasks, stopTaskC)
 	b.pollAsyncTasks()
+	if ev := taskNotifications(t, &out)[stopTaskA]; ev != nil {
+		t.Fatalf("首次轮询不应跳过确认窗口结束任务：%v", ev)
+	}
+	b.pollAsyncTasks()
 	if ev := taskNotifications(t, &out)[stopTaskA]; ev == nil || ev["status"] != "failed" {
 		t.Fatalf("notification = %v, want failed; active = %v", ev, b.activeTasks)
 	}
@@ -141,4 +153,135 @@ func TestManageSubagentsKillNeedsSuccessAndRightTool(t *testing.T) {
 	if b.activeTasks[stopTaskA] != nil || len(b.activeTasks) != 2 {
 		t.Fatalf("成了的终止应结束那一个任务：%v", b.activeTasks)
 	}
+}
+
+func TestSubagentFailConfirmationWindowRecovery(t *testing.T) {
+	var out bytes.Buffer
+	b := newStopTestBridge(&out)
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "rate limit"})
+	if b.activeTasks[stopTaskA] == nil || len(taskNotifications(t, &out)) != 0 {
+		t.Fatalf("首次报错应保留在窗口内：%v", b.activeTasks)
+	}
+	// 子代理写入新步骤恢复运行后，failPolls 应清零；随后再见到一次报错也不应直接失败
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Running: true, Progress: "retrying"})
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "rate limit"})
+	if b.activeTasks[stopTaskA] == nil {
+		t.Fatalf("恢复后再报错应重新开始计数：%v", b.activeTasks)
+	}
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "rate limit"})
+	if ev := taskNotifications(t, &out)[stopTaskA]; ev == nil || ev["status"] != "failed" {
+		t.Fatalf("连续两次报错后应结束：%v", ev)
+	}
+}
+
+func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
+	const (
+		coordID = "aaaaaaaa-0000-4000-8000-000000000099"
+		childID = "99999999-8888-7777-6666-555555555599"
+	)
+	tmp := t.TempDir()
+	agyDir := agystore.Dir(tmp)
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+
+	h := startInProcBridgeWithOpts(t, coordID, RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+	h.b.SetNowFunc(func() time.Time { return now })
+	h.b.RunOnLoop(func() { h.b.asyncPollInterval = time.Hour })
+
+	// 预先写入子代理已完成的记录，确保第 1 轮结束后任务会正常收口为 completed
+	childTranscript := agystore.TranscriptPath(agyDir, childID)
+	if err := os.MkdirAll(filepath.Dir(childTranscript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(childTranscript, []byte(
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T11:59:50Z","content":"go"}`+"\n"+
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T11:59:55Z","content":"DONE_1"}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 第 1 轮：invoke_subagent 启动并正常结束
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "run"}})
+	p1 := h.waitACP("p1", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
+	h.sendACP(acpUpdateMsg(coordID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "sub-invoke-1", "name": "invoke_subagent",
+		"kind": "other", "status": "in_progress",
+		"rawInput": map[string]any{"TypeName": "research", "Role": "Worker One", "Prompt": "go"},
+	}))
+	h.sendACP(acpUpdateMsg(coordID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "sub-invoke-1", "name": "invoke_subagent",
+		"status":  "completed",
+		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "Created the following subagent:\n{\"conversationId\":\"" + childID + "\"}"}}},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p1.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	h.waitOut("p1 result", func(ev map[string]any) bool { return ev["type"] == "result" })
+
+	var activeAfterTurn1 int
+	h.b.RunOnLoop(func() { activeAfterTurn1 = len(h.b.activeTasks) })
+	if activeAfterTurn1 != 0 {
+		t.Fatalf("第 1 轮结束且子代理已答完时 activeTasks 应清空，实际 %d", activeAfterTurn1)
+	}
+
+	// 第 2 轮：send_message 唤醒已完成的子代理，协调者随后 end_turn；宽限窗口内不应被 reconcile 误收口
+	now = now.Add(5 * time.Second)
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "wake"}})
+	p2 := h.waitACP("p2", func(m bridgekit.RPCMessage) bool {
+		return m.Method == "session/prompt" && bridgekit.IDKey(m.ID) != bridgekit.IDKey(p1.ID)
+	})
+	h.sendACP(acpUpdateMsg(coordID, map[string]any{
+		"sessionUpdate": "tool_call", "toolCallId": "call-send-1", "name": "send_message",
+		"kind": "other", "status": "in_progress",
+		"rawInput": map[string]any{"Recipient": childID, "Message": "continue"},
+	}))
+	h.sendACP(acpUpdateMsg(coordID, map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "call-send-1", "name": "send_message",
+		"status":   "completed",
+		"rawInput": map[string]any{"Recipient": childID, "Message": "continue"},
+	}))
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p2.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
+	var sawRevivedChanged, sawRevivedStarted bool
+	h.waitOut("p2 result", func(ev map[string]any) bool {
+		b, _ := json.Marshal(ev)
+		line := string(b)
+		if ev["subtype"] == "background_tasks_changed" && strings.Contains(line, childID) {
+			sawRevivedChanged = true
+		}
+		if ev["subtype"] == "task_started" && ev["task_id"] == childID && ev["tool_use_id"] == "sub-invoke-1" {
+			sawRevivedStarted = true
+		}
+		return ev["type"] == "result"
+	})
+	if !sawRevivedChanged || !sawRevivedStarted {
+		t.Fatalf("send_message 唤醒后应补发 background_tasks_changed 与沿用原 tool_use_id 的 task_started: changed=%v started=%v", sawRevivedChanged, sawRevivedStarted)
+	}
+	var activeAfterWake bool
+	h.b.RunOnLoop(func() { activeAfterWake = h.b.activeTasks[childID] != nil })
+	if !activeAfterWake {
+		t.Fatalf("send_message 唤醒后在宽限窗口内应保持活跃跟踪")
+	}
+
+	// 验证旧报错在唤醒宽限窗口内不误判失败，超过宽限期仍无新步骤时再收口为 failed
+	oldErrAt := now.Add(-2 * time.Second)
+	h.b.RunOnLoop(func() {
+		h.b.applyPolledProgress(childID, agystore.SubagentProgress{
+			Known: true, Stopped: agystore.SubagentFailed, Error: "old 429", ErrorAt: oldErrAt,
+		})
+	})
+	h.b.RunOnLoop(func() { activeAfterWake = h.b.activeTasks[childID] != nil })
+	if !activeAfterWake {
+		t.Fatalf("宽限窗口内不应因旧报错立刻标 failed")
+	}
+
+	now = now.Add(subagentReviveGrace + time.Second)
+	h.b.RunOnLoop(func() {
+		h.b.applyPolledProgress(childID, agystore.SubagentProgress{
+			Known: true, Stopped: agystore.SubagentFailed, Error: "old 429", ErrorAt: oldErrAt,
+		})
+		h.b.applyPolledProgress(childID, agystore.SubagentProgress{
+			Known: true, Stopped: agystore.SubagentFailed, Error: "old 429", ErrorAt: oldErrAt,
+		})
+	})
+	h.waitOut("revive grace expired failed", func(ev map[string]any) bool {
+		return ev["subtype"] == "task_notification" && ev["task_id"] == childID && ev["status"] == "failed"
+	})
 }

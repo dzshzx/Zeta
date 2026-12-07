@@ -40,9 +40,14 @@ type subagentEnds struct {
 // endsScan 是 parentSubagentEnds 对一份父会话记录的增量扫描状态：offset 之前的整行已读过。
 type endsScan struct {
 	offset   int64
-	kills    []killCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的 manage_subagents 终止调用
-	children []string   // 至今以后台方式派发出去的子代理（kill_all 的对象）
+	calls    []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
+	children []string         // 至今以后台方式派发出去的子代理（kill_all 的对象）
 	ends     subagentEnds
+}
+
+type pendingEndCall struct {
+	id   string
+	kill *killCall
 }
 
 type killCall struct {
@@ -107,9 +112,10 @@ func (sc *endsScan) readFrom(path string) {
 }
 
 var (
+	markUserInput    = []byte(`"type":"USER_INPUT"`)
 	markPlanner      = []byte(`"type":"PLANNER_RESPONSE"`)
+	markGeneric      = []byte(`"type":"GENERIC"`)
 	markManage       = []byte(`manage_subagents`)
-	markKilled       = []byte(killSucceededMark)
 	markErrored      = []byte(`encountered an error`)
 	markAsyncReceipt = []byte(`Created the following subagent:`)
 )
@@ -117,40 +123,62 @@ var (
 // apply 处理一行记录。大多数行和子代理停下无关，先按字面筛掉，不做 JSON 解码。
 func (sc *endsScan) apply(line []byte) {
 	isPlanner := bytes.Contains(line, markPlanner)
-	if isPlanner {
-		// manage_subagents 的结果紧跟在发起它的 PLANNER_RESPONSE 后面，到下一个 PLANNER_RESPONSE 还没见到就是没成功
-		sc.kills = sc.kills[:0]
+	if isPlanner || bytes.Contains(line, markUserInput) {
+		// manage_subagents 的结果紧跟在发起它的 PLANNER_RESPONSE 后面，到下一轮或下一个 PLANNER_RESPONSE 还没见到就是没成功
+		sc.calls = sc.calls[:0]
 	}
 	switch {
 	case isPlanner && bytes.Contains(line, markManage):
 		var st rawStep
-		if json.Unmarshal(line, &st) == nil {
+		if json.Unmarshal(line, &st) == nil && st.Type == "PLANNER_RESPONSE" {
 			for _, tc := range st.ToolCalls {
+				var kp *killCall
 				if kc, ok := parseKillCall(tc); ok {
-					sc.kills = append(sc.kills, kc)
+					kp = &kc
 				}
+				sc.calls = append(sc.calls, pendingEndCall{id: tc.ID, kill: kp})
 			}
 		}
-	case bytes.Contains(line, markKilled) && len(sc.kills) > 0:
+	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt)):
 		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" && KillSucceeded(st.genericOutput()) {
-			sc.applyKill(sc.kills[0])
-			sc.kills = sc.kills[1:]
+		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" {
+			out := st.genericOutput()
+			sc.consumeGenericCall(st, out)
+			if strings.Contains(out, "Created the following subagent:") {
+				if id := FindUUID(out); id != "" {
+					sc.children = append(sc.children, id)
+				}
+			}
 		}
 	case bytes.Contains(line, markErrored):
 		var st rawStep
 		if json.Unmarshal(line, &st) == nil && st.Type == "SYSTEM_MESSAGE" {
 			sc.applyErrors(st)
 		}
-	case bytes.Contains(line, markAsyncReceipt):
-		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" {
-			if out := st.genericOutput(); strings.Contains(out, "Created the following subagent:") {
-				if id := FindUUID(out); id != "" {
-					sc.children = append(sc.children, id)
-				}
+	}
+}
+
+func (sc *endsScan) consumeGenericCall(st rawStep, out string) {
+	if st.Source != "MODEL" || len(sc.calls) == 0 {
+		return
+	}
+	idx := 0
+	if st.ToolCallID != "" {
+		idx = -1
+		for i, c := range sc.calls {
+			if c.id == st.ToolCallID {
+				idx = i
+				break
 			}
 		}
+		if idx < 0 {
+			return
+		}
+	}
+	call := sc.calls[idx]
+	sc.calls = append(sc.calls[:idx], sc.calls[idx+1:]...)
+	if call.kill != nil && st.Status != "ERROR" && KillSucceeded(out) {
+		sc.applyKill(*call.kill)
 	}
 }
 
@@ -239,27 +267,39 @@ func parseKillCall(tc rawTool) (killCall, bool) {
 	return killCall{}, false
 }
 
-// subagentStop 判断子代理 nid 是否已经停下，返回停下的原因（SubagentFailed、SubagentKilled）与报错原因；还可能在跑时返回空。
-// parentID 是派发它的父会话（不知道时为空，只看摘要库）。
-// 报错通知只在子代理之后没有再写新步骤时算数：父会话可以再给它发消息让它接着跑，接着跑了的那次报错就不算。
-func subagentStop(agyDir string, rows map[string]dbSummaryRow, parentID, nid string, snap transcriptProgressSnap) (stop, reason string) {
+type subagentStopState struct {
+	stopped string
+	reason  string
+	errorAt time.Time
+}
+
+// resolveSubagentStop 根据摘要库行 rows、父会话结束记录 ends 与目标成员最近步骤时刻 lastStepAt，
+// 汇总判断子代理或协同工作板成员 nid 的停止原因；仍在跑或已恢复写入新步骤时返回空状态。
+func resolveSubagentStop(rows map[string]dbSummaryRow, ends subagentEnds, nid, lastStepAt string) subagentStopState {
 	row, hasRow := rows[nid]
 	if hasRow && bool(row.Killed) {
-		return SubagentKilled, ""
+		return subagentStopState{stopped: SubagentKilled}
 	}
-	if parentID == "" {
-		return "", ""
-	}
-	ends := parentSubagentEnds(agyDir, parentID)
 	if ends.killed[nid] {
-		return SubagentKilled, ""
+		return subagentStopState{stopped: SubagentKilled}
 	}
 	e, ok := ends.errors[nid]
 	if !ok || (hasRow && isRowRunning(row)) {
-		return "", ""
+		return subagentStopState{}
 	}
-	if last, err := time.Parse(time.RFC3339, snap.lastStepAt); err == nil && last.After(e.at) {
-		return "", ""
+	if last, err := time.Parse(time.RFC3339, lastStepAt); err == nil && last.After(e.at) {
+		return subagentStopState{}
 	}
-	return SubagentFailed, e.text
+	return subagentStopState{stopped: SubagentFailed, reason: e.text, errorAt: e.at}
+}
+
+// subagentStop 判断子代理 nid 是否已经停下，返回停下的原因（SubagentFailed、SubagentKilled）、报错原因与报错时刻；还可能在跑时返回空。
+// parentID 是派发它的父会话（不知道时为空，只看摘要库）。
+// 报错通知只在子代理之后没有再写新步骤时算数：父会话可以再给它发消息让它接着跑，接着跑了的那次报错就不算。
+func subagentStop(agyDir string, rows map[string]dbSummaryRow, parentID, nid string, snap transcriptProgressSnap) subagentStopState {
+	var ends subagentEnds
+	if parentID != "" {
+		ends = parentSubagentEnds(agyDir, parentID)
+	}
+	return resolveSubagentStop(rows, ends, nid, snap.lastStepAt)
 }

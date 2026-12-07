@@ -91,6 +91,8 @@ type bgTask struct {
 	agentType    string
 	async        bool
 	idlePolls    int
+	failPolls    int
+	revivedAt    time.Time
 	lastProgress string
 	lastToolUses int
 }
@@ -287,6 +289,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if finished && !tr.done {
 		b.fillToolImagesFromDisk(callID, tr)
+		b.claimSwarmOutputs(false)
 	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
@@ -300,6 +303,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	b.emitFinishedToolResult(callID, tr, u)
 	b.applySubagentKill(tr, u)
+	if tr.name == "send_message" && !tr.failed {
+		b.reviveSubagentOnSendMessage(callID, tr)
+	}
 	ts.AdvanceMsg()
 }
 
@@ -337,6 +343,14 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	b.activeTasks[tr.subagentID] = &bgTask{
 		id:          tr.subagentID,
 		taskType:    "local_agent",
+		description: tr.subagentDesc,
+		agentType:   tr.subagentType,
+	}
+	if b.knownSubagents == nil {
+		b.knownSubagents = map[string]knownSubagent{}
+	}
+	b.knownSubagents[tr.subagentID] = knownSubagent{
+		toolUseID:   callID,
 		description: tr.subagentDesc,
 		agentType:   tr.subagentType,
 	}
@@ -642,6 +656,8 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "exit_plan_mode"
 	case in["TypeName"] != nil && in["Prompt"] != nil:
 		return "invoke_subagent"
+	case in["Recipient"] != nil && in["Message"] != nil:
+		return "send_message"
 	case in["TaskId"] == nil && isManageSubagentsAction(in["Action"]):
 		// manage_task（管后台任务的）也有 Action，它带 TaskId
 		return "manage_subagents"

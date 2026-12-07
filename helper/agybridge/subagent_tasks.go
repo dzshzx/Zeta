@@ -16,9 +16,17 @@ import (
 const (
 	defaultAsyncPollInterval = 1500 * time.Millisecond
 	asyncIdleConfirmPolls    = 2
+	asyncFailConfirmPolls    = 2
+	subagentReviveGrace      = 10 * time.Second
 	// maxUnresolvedPolls：完成时没认出子代理的 invoke_subagent 最多再找这么多轮（约 30 秒），仍没有就不再找。
 	maxUnresolvedPolls = 20
 )
+
+type knownSubagent struct {
+	toolUseID   string
+	description string
+	agentType   string
+}
 
 // unresolvedSubagent 是一次完成时还没认出子代理的 invoke_subagent。
 type unresolvedSubagent struct {
@@ -198,10 +206,80 @@ func (b *bridge) markAsyncSubagent(id string) {
 }
 
 func (b *bridge) ensureAsyncWatch() {
-	if !b.asyncWatchRunning {
+	if !b.asyncWatchRunning && b.Events != nil && b.acp != nil {
 		b.asyncWatchRunning = true
 		go b.watchAsyncSubagents()
 	}
+}
+
+func recipientFromSendMessage(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var in map[string]any
+	if json.Unmarshal(raw, &in) != nil {
+		return ""
+	}
+	decoded := agystore.DecodeToolArgs(in)
+	s, _ := decoded["Recipient"].(string)
+	return strings.TrimSpace(s)
+}
+
+// reviveSubagentOnSendMessage 在父会话通过 send_message 唤醒已完成或已报错停下的子代理时，
+// 重新将其登记入后台任务并补发 task_started，避免任务栏漏显或在空闲后被误收。
+func (b *bridge) reviveSubagentOnSendMessage(callID string, tr *trackedTool) {
+	id := recipientFromSendMessage(tr.rawInput)
+	if !agystore.IsSessionID(id) || id == b.SessionID() {
+		return
+	}
+	now := b.Now()
+	if t := b.activeTasks[id]; t != nil {
+		t.idlePolls = 0
+		t.failPolls = 0
+		t.revivedAt = now
+		return
+	}
+	meta, known := b.knownSubagents[id]
+	if !known {
+		if b.agyDir == "" || !agystore.IsSessionID(b.SessionID()) {
+			return
+		}
+		desc, agentType, ok := agystore.FindChildSubagentMeta(b.agyDir, b.SessionID(), id)
+		if !ok {
+			return
+		}
+		meta = knownSubagent{description: desc, agentType: agentType}
+	}
+	if b.activeTasks == nil {
+		b.activeTasks = map[string]*bgTask{}
+	}
+	b.activeTasks[id] = &bgTask{
+		id:          id,
+		taskType:    "local_agent",
+		description: meta.description,
+		agentType:   meta.agentType,
+		async:       true,
+		revivedAt:   now,
+	}
+	if lbl := cmp.Or(strings.TrimSpace(meta.description), strings.TrimSpace(meta.agentType)); lbl != "" {
+		b.cacheSubagentLabel(id, lbl)
+	}
+	b.emitBackgroundTasksChanged()
+	ev := map[string]any{
+		"type":        "system",
+		"subtype":     "task_started",
+		"task_id":     id,
+		"tool_use_id": cmp.Or(meta.toolUseID, callID),
+		"task_type":   "local_agent",
+	}
+	if meta.description != "" {
+		ev["description"] = meta.description
+	}
+	if meta.agentType != "" {
+		ev["subagent_type"] = meta.agentType
+	}
+	b.Emit(ev)
+	b.ensureAsyncWatch()
 }
 
 // deferSubagentCall 把完成时没认出子代理的 invoke_subagent 交给异步轮询接着找：
@@ -347,17 +425,46 @@ func (b *bridge) pollAsyncTasks() {
 	}
 }
 
+func (b *bridge) inReviveGrace(t *bgTask, prog agystore.SubagentProgress) bool {
+	if t.revivedAt.IsZero() || b.Now().Sub(t.revivedAt) >= subagentReviveGrace {
+		return false
+	}
+	// 如果报错时间戳明显晚于唤醒时刻，说明唤醒后又新报了一次错，直接退出宽限按新错计数。
+	if prog.Stopped == agystore.SubagentFailed && prog.ErrorAt.After(t.revivedAt.Add(time.Second)) {
+		return false
+	}
+	return true
+}
+
 func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) {
 	t := b.activeTasks[id]
 	if t == nil {
 		return
 	}
-	if !prog.Running && prog.Stopped != "" {
-		// 报错停下或被终止有父会话记录（或摘要库的 killed）为凭，不必再等一轮确认
-		b.finishActiveTask(id, stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog))
+	if !prog.Running && prog.Stopped == agystore.SubagentKilled {
+		b.finishActiveTask(id, "stopped", prog.Summary)
+		return
+	}
+	if !prog.Running && prog.Stopped == agystore.SubagentFailed {
+		if b.inReviveGrace(t, prog) {
+			t.idlePolls = 0
+			t.failPolls = 0
+			return
+		}
+		t.idlePolls = 0
+		t.failPolls++
+		if t.failPolls >= asyncFailConfirmPolls {
+			b.finishActiveTask(id, "failed", stoppedTaskSummary(prog))
+		}
 		return
 	}
 	if !prog.Running {
+		if b.inReviveGrace(t, prog) {
+			t.idlePolls = 0
+			t.failPolls = 0
+			return
+		}
+		t.failPolls = 0
 		t.idlePolls++
 		if t.idlePolls >= asyncIdleConfirmPolls {
 			b.finishActiveTask(id, "completed", prog.Summary)
@@ -365,6 +472,8 @@ func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) 
 		return
 	}
 	t.idlePolls = 0
+	t.failPolls = 0
+	t.revivedAt = time.Time{}
 	changed := false
 	if prog.Progress != "" && prog.Progress != t.lastProgress {
 		t.lastProgress = prog.Progress
@@ -406,23 +515,26 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 }
 
 type activeTaskSnap struct {
-	id    string
-	async bool
+	id        string
+	async     bool
+	revivedAt time.Time
 }
 
 // reconcileActiveTasksAfterTurn 在 session/prompt 结束后收口仍停留在 activeTasks 中的子代理任务，
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
-// 对刚派发尚未落盘或仍在后台运行的异步子代理保持跟踪，由异步轮询负责收口。
+// 对刚派发尚未落盘、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责收口。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {
 	var (
 		snaps  []activeTaskSnap
 		parent string
+		now    time.Time
 	)
 	if !b.RunOnLoop(func() {
 		parent = b.SessionID()
+		now = b.Now()
 		snaps = make([]activeTaskSnap, 0, len(b.activeTasks))
 		for id, t := range b.activeTasks {
-			snaps = append(snaps, activeTaskSnap{id: id, async: t.async})
+			snaps = append(snaps, activeTaskSnap{id: id, async: t.async, revivedAt: t.revivedAt})
 		}
 	}) || len(snaps) == 0 {
 		return
@@ -446,6 +558,10 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		if status == "completed" && b.agyDir != "" {
 			prog := agystore.InspectSubagentProgress(b.agyDir, parent, snap.id)
 			if prog.Running || (snap.async && !prog.Known) {
+				continue
+			}
+			if !snap.revivedAt.IsZero() && now.Sub(snap.revivedAt) < subagentReviveGrace &&
+				(prog.Stopped == "" || (prog.Stopped == agystore.SubagentFailed && !prog.ErrorAt.After(snap.revivedAt.Add(time.Second)))) {
 				continue
 			}
 			item.summary = prog.Summary

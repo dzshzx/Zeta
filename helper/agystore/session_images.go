@@ -200,14 +200,11 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 	})
 	full := readFullStepsFor(path, truncated, toolOutputFullTailBytes)
 	for i, c := range found {
-		out[i].argsComplete = true
-		out[i].args = resolvePairedToolArgs(c, func(st rawStep) rawStep {
-			fullStep, ok := full[st.StepIndex]
-			if !ok || c.call.idx >= len(fullStep.ToolCalls) {
-				out[i].argsComplete = false
-				return st
+		out[i].args, out[i].argsComplete = resolvePairedToolArgs(c, func(st rawStep) rawStep {
+			if fullStep, ok := full[st.StepIndex]; ok && c.call.idx < len(fullStep.ToolCalls) {
+				return mergeFullStep(st, fullStep)
 			}
-			return mergeFullStep(st, fullStep)
+			return st
 		})
 	}
 	return out
