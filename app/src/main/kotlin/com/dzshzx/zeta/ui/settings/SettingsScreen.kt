@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
@@ -286,9 +287,9 @@ private fun SettingsHome(
 
 @Composable
 private fun BusySendModeRow(deviceSettings: DeviceSettingsStore) {
-    val modes = listOf("queue", "steer")
+    val modes = listOf(BusySendModes.QUEUE, BusySendModes.STEER)
     val labels = listOf(Strings.settingsBusySendQueue(), Strings.settingsBusySendSteer())
-    val selected = if (deviceSettings.busySendMode == "steer") 1 else 0
+    val selected = if (deviceSettings.busySendMode == BusySendModes.STEER) 1 else 0
     DropdownPreference(
         title = Strings.settingsHomeBusySendMode(),
         startAction = { SettingsIcon(ZetaIcons.Bolt) },

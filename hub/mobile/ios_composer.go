@@ -23,7 +23,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 type iosComposer struct {
@@ -381,8 +380,7 @@ func (c *Core) sendComposerBlocking(convID, text string) (any, error) {
 		return *p.sent, nil
 	}
 
-	steer := c.hub.Settings().BusySendMode() == settings.BusySendSteer
-	err = p.conv.Send(ctx, coreapi.Outgoing{Text: p.msg.Text, Images: p.msg.Images, Files: p.msg.Files, Steer: steer})
+	err = c.hub.SendUser(ctx, p.conv, coreapi.Outgoing{Text: p.msg.Text, Images: p.msg.Images, Files: p.msg.Files})
 	if err != nil {
 		c.revertComposerSend(p.conv, p.draftKey, p.msg)
 		return nil, err

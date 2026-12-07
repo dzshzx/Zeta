@@ -75,8 +75,17 @@ type bridge struct {
 	activeTasks map[string]*bgTask
 
 	activeTurn *turnState
+	steering   *steeringPrompt
 	queue      bridgekit.PromptQueue[queuedPrompt]
 	curStream  *turnStream
+}
+
+var bridgeCapabilities = []string{"interrupt_send_now_v1"}
+
+type steeringPrompt struct {
+	q         queuedPrompt
+	turnID    string
+	cancelled bool
 }
 
 func (b *bridge) rpcDone() <-chan struct{} {
@@ -422,7 +431,9 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "interrupt":
 		b.controlInterrupt(reqID, req.SendNow, req.MessageUUID)
 	case "cancel_async_message":
-		b.queue.Cancel(req.MessageUUID, b.Emit)
+		if !b.cancelSteeringLocked(req.MessageUUID) {
+			b.queue.Cancel(req.MessageUUID, b.Emit)
+		}
 		b.ReplyControlSuccess(reqID, map[string]any{})
 	case "rename_session":
 		b.controlRename(reqID, req.Title)
@@ -456,7 +467,7 @@ func (b *bridge) controlInitialize(reqID string) {
 			"models":                  models,
 			"commands":                cmds,
 			"current_permission_mode": normalizePermissionMode(b.userMode),
-			"capabilities":            []string{"interrupt_send_now_v1"},
+			"capabilities":            bridgeCapabilities,
 		}
 		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
 	})
@@ -539,8 +550,28 @@ func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
 	}()
 }
 
+func (b *bridge) cancelSteeringLocked(uuid string) bool {
+	if b.steering == nil || b.steering.cancelled || uuid == "" || b.steering.q.UUID != uuid {
+		return false
+	}
+	b.steering.cancelled = true
+	b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "cancelled"})
+	return true
+}
+
+func (b *bridge) cancelActiveSteeringLocked() {
+	if b.steering == nil || b.steering.cancelled {
+		return
+	}
+	b.steering.cancelled = true
+	if b.steering.q.UUID != "" {
+		b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": b.steering.q.UUID, "state": "cancelled"})
+	}
+}
+
 func (b *bridge) controlSteer(reqID, msgUUID string) {
-	if b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.turnID == "" || b.SessionID() == "" {
+	if b.steering != nil || b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.interrupted ||
+		b.activeTurn.q.Clear || b.activeTurn.turnID == "" || b.SessionID() == "" || b.queue.HasClear() {
 		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
 		return
 	}
@@ -555,6 +586,8 @@ func (b *bridge) controlSteer(reqID, msgUUID string) {
 		return
 	}
 	sid, tid := b.SessionID(), b.activeTurn.turnID
+	st := &steeringPrompt{q: q, turnID: tid}
+	b.steering = st
 	go func() {
 		inputs := b.buildUserInputs(q.blocks, nil)
 		_, err := b.rpc.Call("turn/steer", map[string]any{
@@ -563,15 +596,23 @@ func (b *bridge) controlSteer(reqID, msgUUID string) {
 			"input":          inputs,
 		})
 		b.PostToLoop(func() {
-			if err != nil {
-				// 旧 turn 恰好刚结束导致 steer 失败时，回退为正常排队发新 turn。
-				b.queue.Push(q)
+			if b.steering == st {
+				b.steering = nil
+			}
+			if st.cancelled {
+				b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+				return
+			}
+			turnEnded := b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.turnID != st.turnID
+			if err != nil || turnEnded {
+				// 旧 turn 已结束或 steer 失败时，放回队首保持原始顺序并调度新 turn。
+				b.queue.PushFront(st.q)
 				b.scheduleNextLocked()
 				b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
 				return
 			}
-			if q.UUID != "" {
-				b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
+			if st.q.UUID != "" {
+				b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": st.q.UUID, "state": "started"})
 			}
 			b.ReplyControlSuccess(reqID, map[string]any{"send_now": "delivering"})
 		})
@@ -639,6 +680,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 }
 
 func (b *bridge) enqueueClear(uuid string) {
+	b.cancelActiveSteeringLocked()
 	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, Clear: true}}, b.Emit)
 	if b.activeTurn == nil {
 		b.scheduleNextLocked()
@@ -729,6 +771,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 			"session_id":     sid,
 			"model":          model,
 			"permissionMode": normalizePermissionMode(mode),
+			"capabilities":   bridgeCapabilities,
 		})
 		b.curStream = t.stream
 	}) {
@@ -892,6 +935,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 			"session_id":     newID,
 			"model":          b.currentModel,
 			"permissionMode": normalizePermissionMode(b.userMode),
+			"capabilities":   bridgeCapabilities,
 		})
 		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})

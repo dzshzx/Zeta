@@ -101,6 +101,7 @@ type Core struct {
 	relay         *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
 	said          map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
 	autoImagesRev uint64                   // prefs.set 修改 auto_load_remote_images 时递增
+	busySendRev   uint64                   // prefs.set 修改 busy_send_mode 时递增
 	draftsRowRev  uint64                   // 草稿预览变化时递增
 
 	// 退后台省电唤醒闸门：hub.Away() && !hub.BackgroundWatching() 时，仅当任一活跃对话的

@@ -454,6 +454,35 @@ func TestSendWithAutoSteer(t *testing.T) {
 	}
 }
 
+func TestSendWithAutoSteerWaitsForInit(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+	c, l := h.conv(1, "a"), h.link(0)
+
+	// 冷启动 initialize 尚未返回时，发带 steer 的消息不应误降级为普通 interrupt。
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话", "steer": true})
+	if reqs := l.lines("control_request/interrupt"); len(reqs) != 0 {
+		t.Fatalf("initialize 返回前不应提前发 interrupt：%v", reqs)
+	}
+
+	// initialize 返回带 interrupt_send_now_v1 后，应自动补发 send_now 插话。
+	initReqs := l.lines("control_request/initialize")
+	if len(initReqs) == 0 {
+		t.Fatal("missing initialize control_request")
+	}
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqs[0]["request_id"].(string)+
+		`","response":{"capabilities":["interrupt_send_now_v1"]}}}`)
+	reqs := l.lines("control_request/interrupt")
+	if len(reqs) != 1 {
+		t.Fatalf("initialize 后应自动触发 1 次插话，实际 %d：%v", len(reqs), reqs)
+	}
+	body := reqs[0]["request"].(map[string]any)
+	if body["send_now"] != true {
+		t.Fatalf("initialize 后应走 send_now 插话，实际：%v", reqs[0])
+	}
+}
+
 func TestPermissionPrompt(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

@@ -582,10 +582,15 @@ func (c *Core) setPrefs(p prefsParams) error {
 		s.SetUpdateNotified(*p.UpdateNotified)
 	}
 	if p.BusySendMode != nil {
-		if err := s.SetBusySendMode(settings.ParseBusySendMode(*p.BusySendMode)); err != nil {
+		parsed := settings.ParseBusySendMode(*p.BusySendMode)
+		prev := s.BusySendMode()
+		err := s.SetBusySendMode(parsed)
+		if parsed != prev {
+			c.busySendRev++
+		}
+		if err != nil {
 			return err
 		}
-		c.autoImagesRev++
 	}
 	return nil
 }

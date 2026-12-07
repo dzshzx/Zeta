@@ -9,7 +9,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -153,9 +152,8 @@ func (a *Page) sendWith(text string, clear func()) bool {
 	p.att.Clear()
 	p.list.ScrollToEnd()
 	p.failed = nil
-	steer := a.hub.Settings().BusySendMode() == settings.BusySendSteer
 	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Send(ctx, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files, Steer: steer})
+		return a.hub.SendUser(ctx, conv, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 	}, func(err error) {
 		p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
 		p.putBack(m)

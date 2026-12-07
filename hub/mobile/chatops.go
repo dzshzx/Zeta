@@ -18,7 +18,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // 聊天页的对话操作（同桌面版 msgactions.go、handoff.go、prompts.go 的 MCP 表单）和取图（hub/images.go）。
@@ -154,18 +153,22 @@ func init() {
 				c.hub.MarkKeepAlive(resolvedID, u)
 			}
 		}
-		steer := p.Mode == "" && !p.AllowAll && len(p.Rules) == 0 && p.Unattended == nil &&
-			c.hub.Settings().BusySendMode() == settings.BusySendSteer
+		interactive := p.Mode == "" && !p.AllowAll && len(p.Rules) == 0 && p.Unattended == nil
 		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, setup, func(ctx context.Context, conv *chat.Conversation) (any, error) {
-			err := conv.Send(ctx, coreapi.Outgoing{
+			msg := coreapi.Outgoing{
 				Text:     p.Text,
 				Images:   imgs,
 				Files:    p.Files,
 				Mode:     p.Mode,
 				AllowAll: p.AllowAll,
 				Rules:    p.Rules,
-				Steer:    steer,
-			})
+			}
+			var err error
+			if interactive {
+				err = c.hub.SendUser(ctx, conv, msg)
+			} else {
+				err = conv.Send(ctx, msg)
+			}
 			if err != nil {
 				return nil, err
 			}

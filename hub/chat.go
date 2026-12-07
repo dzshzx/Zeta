@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // Chat 是 convTable 中一条活跃对话的只读视图（前台或后台共用）。界面只读它的字段；条目、状态从 Conv 的 Take 取。
@@ -280,6 +281,12 @@ func (h *Hub) MarkKeepAlive(convID string, u *Unattended) bool {
 	e.closeWhenIdle = false
 	e.setUnattended(u)
 	return true
+}
+
+// SendUser 发送用户主动发出的消息，并按中枢全局设置 BusySendMode 填写 Outgoing.Steer。
+func (h *Hub) SendUser(ctx context.Context, conv *chat.Conversation, m coreapi.Outgoing) error {
+	m.Steer = h.Settings().BusySendMode() == settings.BusySendSteer
+	return conv.Send(ctx, m)
 }
 
 // WaitReady 等待编号为 convID 的活跃对话就绪：

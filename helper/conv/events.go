@@ -490,7 +490,13 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 		c.modes.reportedAtStart(lf.PermissionMode)
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
-	c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")
+	if e.Capabilities != nil {
+		c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")
+	}
+	if !c.inited {
+		c.inited = true
+		c.steerNextPending()
+	}
 	// 每一轮开头都有 init。闲着时来的是 Claude Code 自己起的一轮：后台任务跑完（或后台子代理交回结果）后
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
@@ -586,6 +592,7 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 func (c *Conversation) clearSteeringIfDone(id string) {
 	if len(c.queued) == 0 || id == c.steeringUUID {
 		c.steeringUUID = ""
+		c.steerNextPending()
 	}
 }
 

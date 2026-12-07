@@ -45,6 +45,7 @@ type outgoing struct {
 	images []Image
 	files  []string // 主机上的路径（附件行，见 transcript.WithAttachedFiles）
 	item   *transcript.Item
+	steer  bool // 标记该排队消息需要自动插话（待初始化完成或前一条插话落定后触发）
 }
 
 func (m *outgoing) view() messageView {

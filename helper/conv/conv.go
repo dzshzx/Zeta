@@ -107,6 +107,7 @@ type Conversation struct {
 	// openedSession 是打开时接着的会话号：接着已有会话时选默认模型要明说 default
 	openedSession string
 	sendNow       bool // 这个进程的 Claude Code 认 interrupt 的 send_now
+	inited        bool // 这个进程是否已收到 initialize 应答或首帧 system/init
 	autoName      autoTitle
 	userRenamed   bool                        // 用户已手动改名，不再被自动标题覆盖
 	subagents     subagentObserver            // 子代理观察器与查看页（subagent.go）

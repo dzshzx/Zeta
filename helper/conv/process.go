@@ -252,6 +252,7 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 // carried 是它带着的累计用量，不知道时为 nil。
 func (c *Conversation) processStarted(p *process, carried *usage.Carried, compactPercent int) {
 	c.sendNow = false
+	c.inited = false
 	c.openDesk()
 	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
 	if !c.def().Caps().AutoCompact {
@@ -313,6 +314,7 @@ func (c *Conversation) initialized(r controlResponse) {
 		}
 		c.observeAllowAllLocked(body.AllowAllLocked)
 	}
+	c.inited = true
 	// 接回进程时：还在等的工具确认与 MCP 表单以 Claude Code 报的为准（输出里看不出答没答过）
 	if r.PendingPermissionRequests != nil {
 		c.reconcilePrompts(prompt.KindPermission, r.PendingPermissionRequests)
@@ -320,6 +322,7 @@ func (c *Conversation) initialized(r controlResponse) {
 	if r.PendingElicitationRequests != nil {
 		c.reconcilePrompts(prompt.KindElicitation, r.PendingElicitationRequests)
 	}
+	c.steerNextPending()
 	c.changed()
 }
 

@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.ParsedBackup
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SettingsBackupCore
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
@@ -106,6 +107,14 @@ internal object SettingsBackup {
                 },
             "keepScreenOn" to boolPresentation(Strings::settingsBackupKeepScreenOn),
             "autoLoadRemoteImages" to boolPresentation(Strings::settingsHomeAutoLoadImages),
+            "busySendMode" to
+                Presentation(Strings::settingsHomeBusySendMode) { v ->
+                    if (BusySendModes.normalize(v.text()) == BusySendModes.STEER) {
+                        Strings.settingsBusySendSteer()
+                    } else {
+                        Strings.settingsBusySendQueue()
+                    }
+                },
             "autoReadAnswers" to boolPresentation(Strings::settingsHomeAutoRead),
             "autoTitle" to boolPresentation(Strings::settingsCompactAutoTitle),
             "phoneTools" to boolPresentation(Strings::settingsTitlePhone),

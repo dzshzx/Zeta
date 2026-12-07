@@ -296,7 +296,9 @@ struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var autoLoad = false
+    @State private var syncedAutoLoad = false
     @State private var busySendMode = "queue"
+    @State private var syncedBusySendMode = "queue"
     @State private var loaded = false
 
     var body: some View {
@@ -305,7 +307,8 @@ struct GeneralSettingsView: View {
                 Toggle("自动加载网络图片", isOn: $autoLoad)
                     .disabled(!loaded)
                     .onChange(of: autoLoad) { _, enabled in
-                        guard loaded else { return }
+                        guard loaded, enabled != syncedAutoLoad else { return }
+                        syncedAutoLoad = enabled
                         model.perform("prefs.set", ["auto_load_remote_images": enabled])
                     }
                 Picker("回复中发新消息", selection: $busySendMode) {
@@ -314,7 +317,8 @@ struct GeneralSettingsView: View {
                 }
                 .disabled(!loaded)
                 .onChange(of: busySendMode) { _, mode in
-                    guard loaded else { return }
+                    guard loaded, mode != syncedBusySendMode else { return }
+                    syncedBusySendMode = mode
                     model.perform("prefs.set", ["busy_send_mode": mode])
                 }
             } footer: {
@@ -331,8 +335,11 @@ struct GeneralSettingsView: View {
         .navigationTitle("常规")
         .task {
             if let prefs = try? await model.request("prefs", as: Prefs.self) {
+                syncedAutoLoad = prefs.autoLoadRemoteImages
                 autoLoad = prefs.autoLoadRemoteImages
-                busySendMode = prefs.busySendMode == "steer" ? "steer" : "queue"
+                let mode = prefs.busySendMode == "steer" ? "steer" : "queue"
+                syncedBusySendMode = mode
+                busySendMode = mode
             }
             loaded = true
         }

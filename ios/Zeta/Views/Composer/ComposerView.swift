@@ -189,7 +189,7 @@ struct ComposerView: View {
 
     private var placeholder: String {
         if chat.busy {
-            return chat.busySendMode == "steer"
+            return model.state.busySendMode == "steer"
                 ? String(localized: "正在回复，新消息将立即插话")
                 : String(localized: "正在回复，新消息将排队发送")
         }

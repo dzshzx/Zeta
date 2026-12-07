@@ -13,6 +13,14 @@ import com.dzshzx.zeta.core.hub.wire.PrefsPatchWire
 import com.dzshzx.zeta.core.hub.wire.PrefsWire
 import kotlinx.serialization.json.JsonObject
 
+/** 回复进行中发新消息的默认行为常量与规整。 */
+object BusySendModes {
+    const val QUEUE = "queue"
+    const val STEER = "steer"
+
+    fun normalize(value: String?): String = if (value == STEER) STEER else QUEUE
+}
+
 /** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项（含只读的当前排序，写排序走 `sort`）。 */
 data class HubPrefs(
     val dark: Boolean?,
@@ -21,7 +29,7 @@ data class HubPrefs(
     val updateCheckedAt: Long,
     val updateNotified: Int,
     val sessionSort: SessionSort,
-    val busySendMode: String = "queue",
+    val busySendMode: String = BusySendModes.QUEUE,
 )
 
 /** 发往 `zeta-hub` `prefs.set` 的局部更新补丁；[darkSet]=true 且 [dark]=null 表示清空回跟随系统。 */
@@ -133,7 +141,7 @@ internal object HubConfigDecoder {
             updateCheckedAt = wire.updateCheckedAt,
             updateNotified = wire.updateNotified,
             sessionSort = SessionSort.of(wire.sessionSort),
-            busySendMode = if (wire.busySendMode == "steer") "steer" else "queue",
+            busySendMode = BusySendModes.normalize(wire.busySendMode),
         )
     }
 
