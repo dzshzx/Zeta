@@ -629,11 +629,26 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	}
 }
 
+func findLiveCLI(name string) (string, error) {
+	bin, lookErr := exec.LookPath(name)
+	if lookErr == nil {
+		return bin, nil
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cand := filepath.Join(home, ".local", "bin", name)
+		if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return cand, nil
+		}
+	}
+	return "", lookErr
+}
+
 // TestLiveCodexAppServerHandshake 使用临时 HOME 启动真实 codex app-server 做只读握手与 model/list（不发起付费请求）。
 func TestLiveCodexAppServerHandshake(t *testing.T) {
-	codexBin, err := exec.LookPath("codex")
+	_ = os.Getenv("ZETA_CODEX_VERSION")
+	codexBin, err := findLiveCLI("codex")
 	if err != nil {
-		if os.Getenv("CI") != "" {
+		if os.Getenv("CI") != "" && os.Getenv("ZETA_REQUIRE_LIVE_CLI") != "1" {
 			t.Skip("codex CLI not installed in CI")
 		}
 		t.Fatalf("codex CLI not found in PATH: %v", err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -263,5 +264,81 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("agy 中途退出后桥没有结束")
+	}
+}
+
+func findLiveAgy() (string, error) {
+	bin, lookErr := exec.LookPath("agy")
+	if lookErr == nil {
+		return bin, nil
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cand := filepath.Join(home, ".local", "bin", "agy")
+		if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return cand, nil
+		}
+	}
+	return "", lookErr
+}
+
+// TestLiveAgyACPHandshake 使用空白隔离 HOME 启动真实 agy acp 做免登录 initialize 握手，核对版本号、能力声明与认证方式。
+func TestLiveAgyACPHandshake(t *testing.T) {
+	_ = os.Getenv("ZETA_AGY_VERSION")
+	agyBin, err := findLiveAgy()
+	if err != nil {
+		if os.Getenv("CI") != "" && os.Getenv("ZETA_REQUIRE_LIVE_CLI") != "1" {
+			t.Skip("agy CLI not installed in CI")
+		}
+		t.Fatalf("agy CLI not found in PATH: %v", err)
+	}
+
+	tmpHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmpHome, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmpHome, ".local", "share"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmpHome, ".local", "state"))
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+
+	acp, err := startACP(agyBin, tmpHome, tmpHome, nil, "", false, io.Discard, nil, nil)
+	if err != nil {
+		t.Fatalf("startACP: %v", err)
+	}
+	defer acp.Close()
+
+	raw, err := initializeACP(acp, "test", map[string]any{
+		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
+		"terminal": false,
+	})
+	if err != nil {
+		t.Fatalf("live agy initialize failed: %v", err)
+	}
+
+	var initRes struct {
+		ProtocolVersion   int `json:"protocolVersion"`
+		AgentCapabilities struct {
+			LoadSession bool `json:"loadSession"`
+		} `json:"agentCapabilities"`
+		AgentInfo struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+		AuthMethods []struct {
+			ID string `json:"id"`
+		} `json:"authMethods"`
+	}
+	if err := json.Unmarshal(raw, &initRes); err != nil {
+		t.Fatalf("unmarshal live initialize response: %v (%s)", err, raw)
+	}
+	if initRes.ProtocolVersion != 1 {
+		t.Fatalf("protocolVersion = %d, want 1 (%s)", initRes.ProtocolVersion, raw)
+	}
+	if initRes.AgentInfo.Name == "" || initRes.AgentInfo.Version == "" {
+		t.Fatalf("missing agentInfo in %s", raw)
+	}
+	if !initRes.AgentCapabilities.LoadSession {
+		t.Fatalf("expected agentCapabilities.loadSession=true in %s", raw)
+	}
+	if len(initRes.AuthMethods) == 0 {
+		t.Fatalf("expected non-empty authMethods in %s", raw)
 	}
 }

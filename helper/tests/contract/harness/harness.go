@@ -61,13 +61,16 @@ func OnPath(command string) bool {
 	return ok
 }
 
-// Require 缺依赖时本机失败，CI（环境变量 CI 非空）跳过并打印一行。
+// RequireLiveCLIEnv 设为 1 时强制运行依赖真实上游 CLI 的测试；缺命令时即使在 CI 下也不跳过。
+const RequireLiveCLIEnv = "ZETA_REQUIRE_LIVE_CLI"
+
+// Require 缺依赖时本机失败；在 CI 环境下且未设 ZETA_REQUIRE_LIVE_CLI=1 时跳过并打印一行。
 func Require(t *testing.T, what string, present bool) {
 	t.Helper()
 	if present {
 		return
 	}
-	if os.Getenv("CI") != "" {
+	if os.Getenv("CI") != "" && os.Getenv(RequireLiveCLIEnv) != "1" {
 		t.Skipf("CI 上缺 %s", what)
 	}
 	t.Fatalf("缺 %s：本机测试要它，装上再跑（只在 CI 里跳过）", what)
