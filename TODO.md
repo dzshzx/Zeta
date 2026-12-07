@@ -31,7 +31,6 @@
 ### 其他
 
 - [ ] **经维护者同意后实测切换 Antigravity 账号时 `agy` 是否残留旧账号缓存并按需清理。** [docs/task/26-12-07-agy-switch-cache-check.md](docs/task/26-12-07-agy-switch-cache-check.md)
-- [ ] **排查完整验收 `local-chat` 偶发后台虚拟屏辅助进程 10 秒超时并隔离测试回退。** [docs/task/26-12-07-android-virtual-display.md](docs/task/26-12-07-android-virtual-display.md)
 - [ ] **评估 `ci.yml` 中安装上游 `claude` 的每日契约测试迁至 GitHub 托管 runner 的可行性与耗时。** [docs/task/26-12-07-ci-claude-contract-runner.md](docs/task/26-12-07-ci-claude-contract-runner.md)
 - [ ] **在设备上确认读取配置失败后的实际表现，改善失败后的重试与恢复体验。** [docs/task/26-12-07-config-read-retry.md](docs/task/26-12-07-config-read-retry.md)
 

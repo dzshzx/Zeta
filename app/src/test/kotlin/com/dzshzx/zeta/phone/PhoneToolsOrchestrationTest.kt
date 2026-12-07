@@ -347,6 +347,35 @@ class PhoneToolsOrchestrationTest {
     }
 
     @Test
+    fun explicitBackgroundDisplayFailureDoesNotFallBackToNormalMainDisplay() {
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val observer = FakeScreenObserver(apps = listOf(settingsApp))
+        val phone =
+            testPhoneTools(
+                settings = testSettings(mapOf("phoneDisplay" to 0)),
+                shell = shell,
+                observer = observer,
+                createDisplay = { throw IllegalStateException("辅助进程 20 秒内没有回应") },
+            )
+
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("display", "background")
+                    },
+                ),
+            )
+        val text = toolTextOf(reply)
+        assertTrue("显式要求 background 且建屏失败时不应回退到主屏：$text", toolIsError(reply))
+        assertTrue("应包含失败原因：$text", "后台屏幕没能建起来" in text)
+        assertFalse(phone.onAgentDisplay)
+        assertTrue("不应改在主屏启动应用：${shell.commands}", shell.commands.none { "am start" in it })
+    }
+
+    @Test
     fun openAppUsesInjectedSleepAndNeverBlocksWallTime() {
         val slept = ArrayList<Long>()
         val display = FakeAgentDisplay(displayId = 9)

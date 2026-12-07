@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import android.view.Surface
@@ -36,6 +37,7 @@ import kotlin.system.exitProcess
  */
 object VdHelper {
     const val READY = "VD_READY:"
+    const val STAGE = "VD_STAGE:"
     const val ERROR = "VD_ERR:"
     const val ASLEEP = "VD_ASLEEP"
     const val AWAKE = "VD_AWAKE"
@@ -72,6 +74,12 @@ object VdHelper {
     fun main(args: Array<String>) {
         try {
             if (args.size < 5) fail("usage: authority token width height dpi")
+            val t0 = SystemClock.elapsedRealtime()
+            fun stage(name: String) {
+                println("$STAGE$name(${SystemClock.elapsedRealtime() - t0}ms)")
+                System.out.flush()
+            }
+            stage("main")
             val uid = Process.myUid()
             if (uid != Process.ROOT_UID && uid != Process.SYSTEM_UID) fail("needs root, uid=$uid")
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
@@ -81,9 +89,11 @@ object VdHelper {
 
             val target = acquireSurface(args[0], args[1]) ?: fail("surface unavailable")
             surface = target
+            stage("surface")
             // system 身份才过得了 ADD_TRUSTED_DISPLAY 的校验
             if (Process.myUid() == Process.ROOT_UID) Os.setuid(Process.SYSTEM_UID)
             val created = create(target, width, height, dpi)
+            stage("display")
             display = created
             val id = created.display.displayId
             val flags = created.display.flags
@@ -98,6 +108,7 @@ object VdHelper {
                 fail(problem)
             }
             lockPortrait(id)
+            stage("configured")
             println(READY + id)
             System.out.flush()
         } catch (t: Throwable) {
