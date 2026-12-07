@@ -328,6 +328,15 @@ func (t *convTable) bindConv(conv *chat.Conversation, e *convEntry) {
 	t.mu.Unlock()
 }
 
+func (t *convTable) findByConv(conv *chat.Conversation) *convEntry {
+	if conv == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.byConv[conv]
+}
+
 // ensureTracked 查找 conv 对应的条目；若尚未登记（测试直接注入或外部对话）则按当前状态补登一条元数据。
 func (t *convTable) ensureTracked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convEntry {
 	if conv == nil {

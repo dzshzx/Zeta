@@ -708,3 +708,62 @@ func TestOpenBackgroundUnknownHarnessDoesNotForceDefault(t *testing.T) {
 		t.Fatalf("后台新开的对话没照设备默认的工具：%v", opened[1])
 	}
 }
+
+// 置顶已归档会话时一并取消归档（串行先 pin 后 archive），使其立刻出现在侧栏置顶区；
+// pin 失败时两者都回滚，archive 失败时只回滚归档标记。
+func TestTogglePinUnarchivesArchivedSession(t *testing.T) {
+	f := newChatFixture(t)
+	f.listed()
+	now := time.Now()
+	var failures []error
+	failed := func(err error) { failures = append(failures, err) }
+
+	// 1. 置顶已归档会话 s2：串行发 sessions.pin 与 sessions.archive(false)，s2 移入置顶区且不在归档中
+	f.hub.TogglePin(find(f.hub, "s2"), failed)
+	if len(failures) != 0 {
+		t.Fatalf("意外报错：%v", failures)
+	}
+	s2 := find(f.hub, "s2")
+	if !f.hub.Pinned(s2) || s2.Archived {
+		t.Fatalf("置顶已归档会话后状态不对：%+v (pinned=%v)", s2, f.hub.Pinned(s2))
+	}
+	groups := f.hub.Groups(now, hostlink.Session{})
+	if !slices.ContainsFunc(groups.Pinned, func(s hostlink.Session) bool { return s.ID == "s2" }) {
+		t.Fatalf("s2 未进入置顶分组：%+v", groups.Pinned)
+	}
+	if len(f.hub.Archived(now, hostlink.Session{})) != 0 {
+		t.Fatalf("s2 仍留在归档分组：%+v", f.hub.Archived(now, hostlink.Session{}))
+	}
+	wantCalls := []string{
+		f.id + ` sessions.pin {"pinned":true,"session":"s2"}`,
+		f.id + ` sessions.archive {"archived":false,"session":"s2"}`,
+	}
+	if got := f.devices.TakeCallStrings("sessions."); !reflect.DeepEqual(got, wantCalls) {
+		t.Fatalf("核心调用 = %v, want %v", got, wantCalls)
+	}
+
+	// 2. sessions.archive 失败：Pinned 保留，Archived 回滚为 true
+	f.hub.TogglePin(find(f.hub, "s2"), failed)
+	f.hub.SetArchived([]hostlink.Session{find(f.hub, "s2")}, true, failed)
+	f.devices.TakeCallStrings("sessions.")
+	f.devices.FailMethod("sessions.archive", errors.New("disk full"))
+	f.hub.TogglePin(find(f.hub, "s2"), failed)
+	s2 = find(f.hub, "s2")
+	if !f.hub.Pinned(s2) || !s2.Archived || len(failures) != 1 {
+		t.Fatalf("取消归档失败后状态不对：%+v pinned=%v failures=%v", s2, f.hub.Pinned(s2), failures)
+	}
+	f.devices.FailMethod("sessions.archive", nil)
+
+	// 3. sessions.pin 失败：Pinned 与 Archived 都回滚，不发 sessions.archive
+	f.hub.TogglePin(find(f.hub, "s2"), failed)
+	f.devices.TakeCallStrings("sessions.")
+	f.devices.FailMethod("sessions.pin", errors.New("offline"))
+	f.hub.TogglePin(find(f.hub, "s2"), failed)
+	s2 = find(f.hub, "s2")
+	if f.hub.Pinned(s2) || !s2.Archived || len(failures) != 2 {
+		t.Fatalf("置顶失败后状态不对：%+v pinned=%v failures=%v", s2, f.hub.Pinned(s2), failures)
+	}
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], "sessions.pin") {
+		t.Fatalf("置顶失败后不应发 sessions.archive：%v", got)
+	}
+}

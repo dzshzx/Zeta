@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -445,5 +446,66 @@ func TestRunOnConvThenReportsTheOpenFailure(t *testing.T) {
 	h.RunOnConvThen(id, func(context.Context, *chat.Conversation) func() { did = true; return nil }, func(err error) { got = err })
 	if did || got == nil || !strings.Contains(got.Error(), "connection refused") {
 		t.Fatalf("打开失败：did=%v err=%v", did, got)
+	}
+}
+
+// 给已归档会话发送用户消息后自动取消归档，使其回到侧栏主列表（含不在最近 100 条中的搜索旧会话）；
+// 发送失败或未归档会话发送时不触发取消归档。
+func TestSendUserUnarchivesArchivedSession(t *testing.T) {
+	f := newChatFixture(t)
+	f.listed()
+	now := time.Now()
+
+	// 1. 列表中的已归档会话 s2：发送失败时不取消归档
+	s2 := find(f.hub, "s2")
+	s2ID := f.hub.OpenSession(s2)
+	f.devices.FailMethod("conv.send", errors.New("busy"))
+	if err := f.hub.SendUser(context.Background(), f.hub.Conv(s2ID).Conv, coreapi.Outgoing{Text: "继续"}); err == nil {
+		t.Fatal("预期发送失败")
+	}
+	if !find(f.hub, "s2").Archived || len(f.devices.TakeCallStrings("sessions.")) != 0 {
+		t.Fatalf("发送失败不应取消归档：%+v", find(f.hub, "s2"))
+	}
+
+	// 发送成功：自动发 sessions.archive(false)，s2 离开归档并出现在主列表
+	f.devices.FailMethod("conv.send", nil)
+	if err := f.hub.SendUser(context.Background(), f.hub.Conv(s2ID).Conv, coreapi.Outgoing{Text: "继续"}); err != nil {
+		t.Fatalf("SendUser: %v", err)
+	}
+	if find(f.hub, "s2").Archived {
+		t.Fatal("发送成功后 s2 仍处于已归档状态")
+	}
+	if len(f.hub.Archived(now, f.hub.Conv(s2ID).Session)) != 0 {
+		t.Fatalf("s2 仍留在归档分组：%+v", f.hub.Archived(now, f.hub.Conv(s2ID).Session))
+	}
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"s2"}` {
+		t.Fatalf("核心调用 = %v", got)
+	}
+
+	// 2. 未归档会话 s1 发送时不触发 sessions.archive
+	s1ID := f.hub.OpenSession(find(f.hub, "s1"))
+	if err := f.hub.SendUser(context.Background(), f.hub.Conv(s1ID).Conv, coreapi.Outgoing{Text: "普通消息"}); err != nil {
+		t.Fatalf("SendUser s1: %v", err)
+	}
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 0 {
+		t.Fatalf("未归档会话不应发 sessions.archive：%v", got)
+	}
+
+	// 3. 超出最近列表的旧归档会话（从搜索打开后关掉搜索框，只存在于当前聊天窗格）：发送后同样取消归档并显示在主列表
+	older := hostlink.Session{ID: "old-archived", File: "/f/old", Cwd: "/w", Backend: f.id, Title: "旧归档", Archived: true, Replied: now.UnixMilli()}
+	oldID := f.hub.OpenSession(older)
+	if err := f.hub.SendUser(context.Background(), f.hub.Conv(oldID).Conv, coreapi.Outgoing{Text: "复活"}); err != nil {
+		t.Fatalf("SendUser old-archived: %v", err)
+	}
+	cur := f.hub.Conv(oldID).Session
+	if cur.Archived {
+		t.Fatal("超限旧归档会话发送后仍为 Archived")
+	}
+	groups := f.hub.Groups(now, cur)
+	if !slices.ContainsFunc(groups.Today, func(s hostlink.Session) bool { return s.ID == "old-archived" }) {
+		t.Fatalf("old-archived 未出现在主列表 Today 分组：%+v", groups.Today)
+	}
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"old-archived"}` {
+		t.Fatalf("超限旧归档核心调用 = %v", got)
 	}
 }
