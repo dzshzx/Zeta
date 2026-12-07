@@ -7,7 +7,6 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.ToolDetailCacheKey
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -381,7 +380,6 @@ class HubBridgeStateTest {
                 put("dark", false)
                 put("auto_load_remote_images", false)
                 put("auto_update_check", true)
-                put("session_sort", "replied")
             }
         }
 
@@ -398,7 +396,6 @@ class HubBridgeStateTest {
                 autoCompactPercentSet = true,
                 autoCompactPercent = 75,
                 localCwd = "/workspace/imported",
-                sessionSort = SessionSort.Manual,
             ),
         )
         releasePrefsRead.countDown()
@@ -410,7 +407,6 @@ class HubBridgeStateTest {
         assertEquals(false, runtime.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
         assertEquals(75, runtime.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
         assertEquals("/workspace/imported", runtime.deviceSettings.defaultCwd(Backends.LOCAL))
-        assertEquals(SessionSort.Manual, runtime.sessionList.sort)
     }
 
     @Test

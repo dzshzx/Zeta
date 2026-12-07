@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSearchProgress
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.conv.SessionActivity
@@ -28,7 +27,6 @@ internal data class HubSessionPatch(
     val problemUpdated: Boolean = false,
     val problem: String? = null,
     val sideUpdated: Boolean = false,
-    val sort: SessionSort? = null,
     val searching: Boolean? = null,
     val searchProgress: SessionSearchProgress? = null,
     val backgroundActivities: Map<String, Map<String, SessionActivity>>? = null,
@@ -61,7 +59,6 @@ internal object HubSessionDecoder {
             problemUpdated = rawProblem != null,
             problem = rawProblem?.ifEmpty { null },
             sideUpdated = rawSide != null,
-            sort = side?.sort,
             searching = side?.searching,
             searchProgress = side?.searchProgress,
             backgroundActivities = side?.backgroundActivities,
@@ -82,7 +79,6 @@ internal object HubSessionDecoder {
             problemUpdated = true,
             problem = state.problem.ifEmpty { null },
             sideUpdated = true,
-            sort = side.sort,
             searching = side.searching,
             searchProgress = side.searchProgress,
             backgroundActivities = side.backgroundActivities,
@@ -98,7 +94,6 @@ internal object HubSessionDecoder {
     )
 
     private class DecodedSide(
-        val sort: SessionSort,
         val searching: Boolean,
         val searchProgress: SessionSearchProgress,
         val backgroundActivities: Map<String, Map<String, SessionActivity>>,
@@ -138,7 +133,6 @@ internal object HubSessionDecoder {
             live = !item.ended,
             harness = Harnesses.normalize(item.harness),
             pinned = item.pinned,
-            today = item.today,
             sessionLink = item.sessionLink,
         )
     }
@@ -155,7 +149,6 @@ internal object HubSessionDecoder {
 
     private fun decodeSide(side: SideWire?): DecodedSide =
         DecodedSide(
-            sort = SessionSort.of(side?.sort),
             searching = side?.searching == true,
             searchProgress = decodeSearchProgress(side?.search),
             backgroundActivities = decodeBackground(side?.background),

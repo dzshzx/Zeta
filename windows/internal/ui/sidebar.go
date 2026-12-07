@@ -13,8 +13,8 @@ import (
 )
 
 // sidebar 是左边的侧栏（布局照 ChatGPT 的 Windows 客户端）：灰底铺到窗口顶边，顶上一行品牌和收起侧栏的按钮同时是
-// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索框、设备切换，几组会话（照所选的排序分组，排序按钮在第一组标题的右边，
-// 见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是「设置」和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
+// 标题栏（空白处拖动窗口）；然后是「新对话」、搜索框、设备切换，固定分「置顶 / 对话」两组的会话列表
+// （支持常态左键拖拽改顺序与跨组置顶，见 sidebarsort.go；搜索时换成结果，看归档时换成归档的）；底下是「设置」和归档的入口。宽度能拖（App.View 里的 ui.Split）。多选照资源管理器，操作在右键菜单里（sessionops.go）。
 func (a *App) sidebar(c *ui.Context) {
 	if a.inSettings() {
 		a.settingsNav(c)
@@ -23,7 +23,6 @@ func (a *App) sidebar(c *ui.Context) {
 	k := widget.Of(c)
 	hosts := len(a.hub.Hosts()) > 0
 	pane := ui.Column(c).Fill().Background(k.Sidebar)
-	a.order.hovered = pane.Hovered() // 排序按钮只在鼠标在侧栏上时显示
 	pane.Children(func() {
 		a.sidebarTop(c)
 		if hosts {
@@ -101,8 +100,8 @@ func (a *App) hostSwitcher(c *ui.Context) {
 	})
 }
 
-// sessionGroups 是侧栏的会话：列不出来时说原因，没有时说一声；否则照所选的排序分几组（置顶、今天、更早，手动排序时是置顶和
-// 「对话」，见 hub.Groups）。正开着的会话一直在里面。手动排序时各行能拖动改位置（sidebarsort.go）。
+// sessionGroups 是侧栏的会话：列不出来时说原因，没有时说一声；否则固定分「置顶」与「对话」两组（见 hub.Groups）。
+// 正开着的会话一直在里面；常态下各行可拖动改位置或跨组置顶/取消置顶（sidebarsort.go）。
 func (a *App) sessionGroups(c *ui.Context, add addRow) {
 	h := a.hub
 	if len(h.Hosts()) == 0 {
@@ -120,10 +119,12 @@ func (a *App) sessionGroups(c *ui.Context, add addRow) {
 		return
 	}
 	movable := a.canDrag()
+	hasPinned := groups[0].Kind == hub.GroupPinned
 	for i, group := range groups {
-		title := groupKindTitle(group.Kind)
+		kind := group.Kind
+		title := groupKindTitle(kind)
 		isFirst := i == 0
-		add("group:"+title, func() { a.groupTitle(c, title, isFirst) })
+		add("group:"+title, func() { a.groupTitle(c, kind, title, isFirst, hasPinned, movable) })
 		for _, s := range group.Sessions {
 			add(hub.Key(s), func() { a.sessionRow(c, s, "", movable) })
 		}
@@ -134,10 +135,6 @@ func groupKindTitle(kind hub.SessionGroupKind) string {
 	switch kind {
 	case hub.GroupPinned:
 		return locales.SidebarGroupPinned()
-	case hub.GroupToday:
-		return locales.SidebarGroupToday()
-	case hub.GroupEarlier:
-		return locales.SidebarGroupEarlier()
 	default:
 		return locales.SidebarGroupChats()
 	}
@@ -181,12 +178,7 @@ func sectionTitle(c *ui.Context, title string, first bool) {
 	if first {
 		top = 6
 	}
-	sectionText(c, title).Padding(top, 20, 4, 20)
-}
-
-// sectionText 是会话分组小标题的字（sectionTitle、带排序按钮的 groupTitle 共用）。
-func sectionText(c *ui.Context, title string) ui.Element {
-	return widget.SectionHeading(c, title)
+	widget.SectionHeading(c, title).Padding(top, 20, 4, 20)
 }
 
 // currentSession 是聊天窗格里开着的会话；新对话有了会话号以后也算，标题用核心报的。还没有会话号时是零值。
@@ -205,7 +197,7 @@ func (a *App) currentSession() hostlink.Session {
 // 前面是设备名）放在悬停提示里；搜索时标题下面多一行对话内容里命中的片段。有没发出的草稿时行尾标「草稿」，草稿的开头
 // 接在悬停提示里（正开着的那个草稿就在输入框里，不标）。行尾是状态（回答中、等你确认……），
 // 没有状态时置顶的标个图钉；鼠标移上去或正开着时多一个「…」，点开和右键一样是会话操作（sessionMenu）。
-// 正开着的那个和多选选中的是选中的底色；点击带 Ctrl、Shift 是多选（clickRow）。movable 时能拖动改位置（手动排序，sidebarsort.go）。
+// 正开着的那个和多选选中的是选中的底色；点击带 Ctrl、Shift 是多选（clickRow）。movable 时能拖动改位置或跨组置顶（sidebarsort.go）。
 func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, movable bool) {
 	k := widget.Of(c)
 	pinned := a.hub.Pinned(s)

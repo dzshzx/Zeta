@@ -2382,41 +2382,9 @@
   "@sidebarPinned": {
     "description": "侧栏会话列表一组的标题。"
   },
-  "sidebarToday": "今天",
-  "@sidebarToday": {
-    "description": "侧栏会话列表一组的标题。"
-  },
-  "sidebarEarlier": "更早",
-  "@sidebarEarlier": {
-    "description": "侧栏会话列表一组的标题。"
-  },
-  "sidebarSort": "排序",
-  "@sidebarSort": {
-    "description": "侧栏会话列表第一组标题右边的排序按钮的无障碍说明。"
-  },
-  "sidebarSortReplied": "最新回答",
-  "@sidebarSortReplied": {
-    "description": "侧栏排序菜单的一项：按最后一次回答完的时间排（默认）；也是备份确认清单里这一项的值。"
-  },
-  "sidebarSortCreated": "发起时间",
-  "@sidebarSortCreated": {
-    "description": "侧栏排序菜单的一项：按会话发起的时间排；也是备份确认清单里这一项的值。"
-  },
-  "sidebarSortManual": "手动排序",
-  "@sidebarSortManual": {
-    "description": "侧栏排序菜单的一项：按手动拖动的位置排；也是备份确认清单里这一项的值。"
-  },
   "sidebarChats": "对话",
   "@sidebarChats": {
-    "description": "侧栏手动排序时非置顶会话那组的标题。"
-  },
-  "sidebarReorder": "调整顺序",
-  "@sidebarReorder": {
-    "description": "侧栏手动排序时，第一组标题右侧进入调整顺序态的图标按钮无障碍说明，以及排序菜单里的入口。"
-  },
-  "sidebarReorderRow": "长按拖动调整顺序",
-  "@sidebarReorderRow": {
-    "description": "侧栏调整顺序态下可拖动会话行的无障碍状态说明。"
+    "description": "侧栏非置顶会话那组的标题。"
   },
   "sidebarCopyLink": "复制链接",
   "@sidebarCopyLink": {
@@ -8645,10 +8613,6 @@
   "@settingsBackupPinned": {
     "description": "备份确认清单里的设置项名。"
   },
-  "settingsBackupSessionSort": "侧栏对话排序",
-  "@settingsBackupSessionSort": {
-    "description": "备份确认清单里的设置项名。"
-  },
   "settingsBackupPinnedCount": "{count, plural, other {{count} 个}}",
   "@settingsBackupPinnedCount": {
     "description": "备份确认清单里置顶的对话有几个。",
@@ -12809,11 +12773,11 @@
   },
   "sidebarMoveUp": "上移",
   "@sidebarMoveUp": {
-    "description": "侧栏调整顺序态下会话行给读屏用户提供的上移自定义操作标签。"
+    "description": "侧栏会话行给读屏用户提供的上移自定义操作标签。"
   },
   "sidebarMoveDown": "下移",
   "@sidebarMoveDown": {
-    "description": "侧栏调整顺序态下会话行给读屏用户提供的下移自定义操作标签。"
+    "description": "侧栏会话行给读屏用户提供的下移自定义操作标签。"
   },
   "promptMinimize": "收起查看对话",
   "@promptMinimize": {

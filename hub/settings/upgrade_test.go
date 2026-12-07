@@ -68,7 +68,6 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 		{"backend", s.Backend(), settings.Local},
 		{"paneAll", s.PaneAll(), true},
 		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},
-		{"desktopSessionSort", s.SessionSort(), settings.SortCreated},
 		{"autoLoadRemoteImages", s.AutoLoadRemoteImages(), true},
 		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
 		{"updateCheckedAt", s.UpdateCheckedAt().UnixMilli(), int64(1767225600000)},

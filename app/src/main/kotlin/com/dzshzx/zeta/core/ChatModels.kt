@@ -288,8 +288,6 @@ data class SessionSummary(
     val harness: String = Harnesses.DEFAULT,
     /** 会话是否已置顶（由 Go 共用中枢投影时直接携带，未启用中枢桥时默认为 false）。 */
     val pinned: Boolean = false,
-    /** 按时间排序时归「今天」那组（中枢按所选的时间算好推来）；单独取来的、手动排序时为假。 */
-    val today: Boolean = false,
     /** 侧栏「复制链接」的文本（由 Go 共用中枢按会话状态生成）；没有会话号时为空。 */
     val sessionLink: String = "",
 ) {

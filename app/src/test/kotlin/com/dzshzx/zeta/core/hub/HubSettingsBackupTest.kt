@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPromptStore
 import com.dzshzx.zeta.core.SavedPrompts
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -133,7 +132,6 @@ class HubSettingsBackupTest {
             autoTitle = false,
         )
         deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
-        runtime.sessionList.setSort(SessionSort.Created)
         val pinUuid = "0a1b2c3d-0000-4000-8000-000000000001"
         assertTrue(runtime.bridge.sessions.importPins(listOf(pinUuid)))
         runtime.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展"))).getOrThrow()
@@ -168,7 +166,6 @@ class HubSettingsBackupTest {
             autoTitle = true,
         )
         deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
-        runtime.sessionList.setSort(SessionSort.Replied)
         assertTrue(runtime.bridge.sessions.importPins(emptyList()))
         runtime.prompts.replace(emptyList()).getOrThrow()
         runtime.settings.keepScreenOn = true
@@ -186,7 +183,6 @@ class HubSettingsBackupTest {
                 "autoCompactPercent",
                 "autoTitle",
                 "defaultHarness",
-                "sessionSort",
                 "pinnedSessions",
                 "savedPrompts",
                 "keepScreenOn",
@@ -206,7 +202,6 @@ class HubSettingsBackupTest {
         assertEquals(true, runtime.settings.darkThemeCache)
         assertTrue(prefsAfter.autoLoadRemoteImages)
         assertFalse(prefsAfter.autoUpdateCheck)
-        assertEquals(SessionSort.Created, prefsAfter.sessionSort)
         val claudeAfter = runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!
         assertFalse(claudeAfter.autoCompact)
         assertEquals(70, claudeAfter.compactPercent)
@@ -481,9 +476,8 @@ class HubSettingsBackupTest {
         assertTrue(realClient.start() > 0L)
         deviceSettings.setAutoUpdateCheck(true)
         deviceSettings.setLocalClaude(Backends.LOCAL, autoCompact = true)
-        runtime.sessionList.setSort(SessionSort.Replied)
         runtime.host.flushSync()
-        // 偏好、本机 Claude 配置、会话排序依次经真 zeta-hub 写成，常用指令那步没写成，工作目录那步没走到
+        // 偏好、本机 Claude 配置依次经真 zeta-hub 写成，常用指令那步没写成，工作目录那步没走到
         failPromptsReplace = true
         val cwd = deviceSettings.defaultCwd(Backends.LOCAL)
         val keep = runtime.settings.keepScreenOn
@@ -492,7 +486,6 @@ class HubSettingsBackupTest {
             mapOf(
                 "autoUpdateCheck" to false,
                 "autoCompact" to false,
-                "sessionSort" to SessionSort.Created.key,
                 SavedPrompts.KEY to SavedPrompts.encode(prompts),
                 "cwd" to "/workspace/other",
                 "keepScreenOn" to !keep,
@@ -518,8 +511,6 @@ class HubSettingsBackupTest {
         assertFalse(deviceSettings.autoUpdateCheck)
         assertFalse(runtime.bridge.config.readLocalClaude(Backends.LOCAL)!!.autoCompact)
         assertFalse(deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(SessionSort.Created, runtime.bridge.config.readPrefs()!!.sessionSort)
-        assertEquals(SessionSort.Created, runtime.sessionList.sort)
         assertEquals(cwd, deviceSettings.defaultCwd(Backends.LOCAL))
         assertEquals(keep, runtime.settings.keepScreenOn)
     }

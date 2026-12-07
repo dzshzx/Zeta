@@ -157,10 +157,10 @@ func (a *App) visible() []hostlink.Session {
 		return h.Archived(a.now(), a.currentSession())
 	}
 	g := h.Groups(a.now(), a.currentSession())
-	return slices.Concat(g.Pinned, g.Today, g.Earlier, g.Chats)
+	return slices.Concat(g.Pinned, g.Chats)
 }
 
-// chosen 是选中的会话，照侧栏所选的排序（正在搜索时从搜索结果里取，含最新 100 个之外的命中；否则从 Ordered 里取，置顶的不提前；开着的会话不在列着的设备上时排在最后）；已经不在的不算。侧栏每帧算一次，传给要用的地方。
+// chosen 是选中的会话，照侧栏列表顺序（正在搜索时从搜索结果里取，含最新 100 个之外的命中；否则从 Ordered 里取，置顶的不提前；开着的会话不在列着的设备上时排在最后）；已经不在的不算。侧栏每帧算一次，传给要用的地方。
 func (a *App) chosen() []hostlink.Session {
 	var out []hostlink.Session
 	seen := map[string]bool{}
@@ -314,7 +314,7 @@ func (a *App) archiveToggle(c *ui.Context) {
 	}
 }
 
-// archivedGroup 是看归档时的列表：一组「已归档 · N」，照常按时间排。
+// archivedGroup 是看归档时的列表：一组「已归档 · N」，照常按手动顺序排。
 func (a *App) archivedGroup(c *ui.Context, add addRow) {
 	list := a.hub.Archived(a.now(), a.currentSession())
 	if len(list) == 0 {

@@ -510,8 +510,8 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatal("超限旧归档会话发送后仍为 Archived")
 	}
 	groups := f.hub.Groups(now, cur)
-	if !slices.ContainsFunc(groups.Today, func(s hostlink.Session) bool { return s.ID == "old-archived" }) {
-		t.Fatalf("old-archived 未出现在主列表 Today 分组：%+v", groups.Today)
+	if !slices.ContainsFunc(groups.Chats, func(s hostlink.Session) bool { return s.ID == "old-archived" }) {
+		t.Fatalf("old-archived 未出现在主列表 Chats 分组：%+v", groups.Chats)
 	}
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"old-archived"}` {
 		t.Fatalf("超限旧归档核心调用 = %v", got)

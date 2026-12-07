@@ -1,117 +1,107 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionWire
+import com.dzshzx.zeta.core.hub.wire.SideWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.shots.PaneShot
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.yukonga.miuix.kmp.basic.Text
+import org.robolectric.Shadows.shadowOf
 
-/** 会话调序行给读屏用户的上移/下移自定义操作。 */
+/** 侧栏读屏无障碍调序操作测试：常态主列表下各行通过自定义动作支持上移/下移，且保留已结束状态说明。 */
 class SessionReorderA11yTest : ShotTest() {
-    private fun session(id: String) =
-        SessionSummary(
-            id = id,
-            file = "/home/u/.claude/projects/-w/$id.jsonl",
-            cwd = "/w",
-            title = "会话-$id",
-            preview = "",
-            updated = 0L,
-        )
-
     @Test
-    fun reorderRowsExposeMoveUpAndMoveDownActions() {
-        val group = listOf(session("a"), session("b"), session("c"))
-        val commits = ArrayList<Pair<Int, Int>>()
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                val listState = rememberLazyListState()
-                val state =
-                    rememberSessionReorderState(listState) { _, from, to ->
-                        commits += from to to
-                    }
-                Column {
-                    for (item in group) {
-                        ReorderableRowFrame(
-                            state = state,
-                            groupKey = "chats",
-                            group = group,
-                            sessionKey = item.pinKey,
-                            canDrag = true,
-                            selected = false,
-                            modifier = Modifier.testTag("row-${item.id}"),
-                        ) { _ ->
-                            Text(item.title)
-                        }
-                    }
+    fun customActionsMoveSessionsAndPreserveEndedState() {
+        val sessions =
+            listOf(
+                SessionSummary("a", "/p/a.jsonl", "/w", "第一条活跃", "", 3, live = true),
+                SessionSummary("b", "/p/b.jsonl", "/w", "第二条活跃", "", 2, live = true),
+                SessionSummary("c", "/p/c.jsonl", "/w", "第三条已结束", "", 1, live = false),
+            )
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val transport =
+            InMemoryHubTransport()
+                .setSnapshot(
+                    StateWire(
+                        seq = 1L,
+                        sessions =
+                            sessions.map {
+                                SessionWire(
+                                    backend = it.backend,
+                                    id = it.id,
+                                    harness = it.harness,
+                                    title = it.title,
+                                    place = it.cwd,
+                                    updated = it.updated,
+                                    ended = !it.live,
+                                    file = it.file,
+                                    cwd = it.cwd,
+                                )
+                            },
+                        side = SideWire(),
+                    ),
+                )
+                .onCall("move") { params ->
+                    moves += HubWireJson.decode(SessionMoveParamsWire.serializer(), params, "move")
+                    InMemoryHubTransport.OK_REPLY
                 }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.sessionList.listed(sessions)
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ProvideAppModules(runtime) { PaneShot(runtime.sessionList.sessions) }
             }
         }
-        compose.waitForIdle()
+        settle()
 
-        val firstActions = findCustomActions("row-a")
-        assertEquals(listOf(Strings.sidebarMoveDown()), firstActions.map { it.label })
-
-        val middleActions = findCustomActions("row-b")
+        val firstNode = compose.onNodeWithText("第一条活跃").fetchSemanticsNode()
         assertEquals(
-            listOf(Strings.sidebarMoveUp(), Strings.sidebarMoveDown()),
-            middleActions.map { it.label },
+            listOf(Strings.sidebarMoveDown()),
+            firstNode.config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
         )
 
-        val lastActions = findCustomActions("row-c")
-        assertEquals(listOf(Strings.sidebarMoveUp()), lastActions.map { it.label })
+        val endedNode = compose.onNodeWithText("第三条已结束").fetchSemanticsNode()
+        assertEquals(
+            Strings.sidebarEnded(),
+            endedNode.config.getOrNull(SemanticsProperties.StateDescription),
+        )
+        val actions = endedNode.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+        assertEquals(listOf(Strings.sidebarMoveUp()), actions.map { it.label })
 
-        assertTrue(middleActions[0].action())
-        assertTrue(middleActions[1].action())
-        assertEquals(listOf(1 to 0, 1 to 2), commits)
-        val surface = compose.onNodeWithTag("row-a").fetchSemanticsNode().children.single()
-        assertNull(surface.config.getOrNull(SemanticsActions.OnLongClick))
+        val moveUpAction = actions.firstOrNull { it.label == Strings.sidebarMoveUp() }
+        assertNotNull(moveUpAction)
+        compose.runOnIdle { moveUpAction!!.action() }
+        settle()
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            listOf("a", "c", "b"),
+            runtime.sessionList.sessions.map { it.id },
+        )
+        assertEquals(1, moves.size)
+        assertEquals("c", moves.single().id)
+        assertEquals("b", moves.single().target?.id)
+        assertEquals(false, moves.single().targetPinned)
+        assertEquals(false, moves.single().below)
     }
-
-    @Test
-    fun nonDraggableRowOmitsReorderCustomActions() {
-        val group = listOf(session("only"))
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                val listState = rememberLazyListState()
-                val state = rememberSessionReorderState(listState) { _, _, _ -> }
-                ReorderableRowFrame(
-                    state = state,
-                    groupKey = "chats",
-                    group = group,
-                    sessionKey = group[0].pinKey,
-                    canDrag = false,
-                    selected = false,
-                    modifier = Modifier.testTag("row-only"),
-                ) { _ ->
-                    Text(group[0].title)
-                }
-            }
-        }
-        compose.waitForIdle()
-        val node = compose.onNodeWithTag("row-only").fetchSemanticsNode()
-        val surface = node.children.single()
-        assertNull(surface.config.getOrNull(SemanticsActions.CustomActions))
-    }
-
-    private fun findCustomActions(tag: String) =
-        compose
-            .onNodeWithTag(tag)
-            .fetchSemanticsNode()
-            .children
-            .single()
-            .config
-            .getOrNull(SemanticsActions.CustomActions)
-            .also { assertNotNull(it) }!!
 }

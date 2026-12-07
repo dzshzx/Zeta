@@ -7,18 +7,15 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/i18n"
 )
 
 // 会话列表的管理（同桌面版 sessionops.go、search.go、sidebarsort.go、alltasks.go、notify.go 调中枢的方式）：
-// 置顶、改名、归档、删除、结束、导出、搜索、排序、手动拖动，后台对话和别的会话的提醒。逻辑都在中枢里，这里只转。
+// 置顶、改名、归档、删除、结束、导出、搜索、手动拖动，后台对话和别的会话的提醒。逻辑都在中枢里，这里只转。
 // 没成的原因放进下一次 state 的 side.failed（交出去一次就清掉）。
 
 // Side 是 state 里侧栏的其余部分。
 type Side struct {
-	// Sort 是排序：replied、created、manual（settings.SessionSort）。
-	Sort string `json:"sort"`
 	// Searching：在搜，sessions 换成了搜索结果；Search 是对话内容搜到哪了：running、done、partial、failed，不在搜时为空。
 	Searching bool   `json:"searching"`
 	Search    string `json:"search"`
@@ -131,7 +128,6 @@ func (s *sidebar) recordForgotten(ids []string) {
 func (c *Core) sideSince(since uint64, full bool) Side {
 	h := c.hub
 	out := Side{
-		Sort:       string(h.Sort()),
 		Searching:  h.Searching(),
 		Search:     h.SearchProgress().String(),
 		Background: []BackgroundChat{},
@@ -190,13 +186,11 @@ type (
 	queryParams struct {
 		Query string `json:"query"`
 	}
-	sortParams struct {
-		Sort string `json:"sort"`
-	}
 	moveParams struct {
 		sessionRef
-		Target sessionRef `json:"target"`
-		Below  bool       `json:"below"`
+		Target       *sessionRef `json:"target,omitempty"`
+		TargetPinned *bool       `json:"target_pinned,omitempty"`
+		Below        bool        `json:"below"`
 	}
 )
 
@@ -281,16 +275,26 @@ func init() {
 		c.hub.SetQuery("")
 		return ok, nil
 	})
-	onLoop("sort", func(c *Core, p sortParams) (any, error) {
-		c.hub.SetSort(settings.SessionSort(p.Sort))
-		return ok, nil
-	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {
-		s, t, err := c.pair(p)
+		s, err := c.find(p.sessionRef)
 		if err != nil {
 			return nil, err
 		}
-		return OKReply{OK: c.hub.Move(s, t, p.Below, c.failed(""))}, nil
+		var target *hostlink.Session
+		if p.Target != nil && p.Target.ID != "" {
+			t, terr := c.find(*p.Target)
+			if terr != nil {
+				return nil, terr
+			}
+			target = &t
+		}
+		targetPinned := c.hub.Pinned(s)
+		if p.TargetPinned != nil {
+			targetPinned = *p.TargetPinned
+		} else if target != nil {
+			targetPinned = c.hub.Pinned(*target)
+		}
+		return OKReply{OK: c.hub.Move(s, target, targetPinned, p.Below, c.failed(""))}, nil
 	})
 }
 
@@ -341,12 +345,4 @@ func (c *Core) findAll(refs []sessionRef) ([]hostlink.Session, error) {
 		}
 	}
 	return list, nil
-}
-
-func (c *Core) pair(p moveParams) (s, t hostlink.Session, err error) {
-	if s, err = c.find(p.sessionRef); err != nil {
-		return
-	}
-	t, err = c.find(p.Target)
-	return
 }

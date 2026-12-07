@@ -108,8 +108,7 @@ internal constructor(
             onCurrentBackend = { conversations.current.backend },
             onRelistBackend = { sessionList.listOnly(it) },
             onListAllSessions = { sessionList.listAll() },
-            onApplyImportedSessionState = { sort, pins ->
-                sort?.let(sessionList::applyHubSort)
+            onApplyImportedSessionState = { pins ->
                 pins?.let(sessionList::replacePinnedKeys)
             },
             onDirectStartedQuery = { host.directStarted },

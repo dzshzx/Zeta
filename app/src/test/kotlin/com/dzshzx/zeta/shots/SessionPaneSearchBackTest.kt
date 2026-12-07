@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -44,7 +43,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                 preview = "",
                 updated = 1_700_000_000_000L,
                 backend = "local",
-                today = true,
             ),
         )
 
@@ -142,9 +140,8 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
     }
 
     @Test
-    fun selectionAndReorderBackRespectBackHandlerEnabled() {
+    fun selectionBackRespectsBackHandlerEnabled() {
         val runtime = Fixtures.readyRuntime(app)
-        runtime.sessionList.setSort(SessionSort.Manual)
         val twoSessions =
             sessions +
                 SessionSummary(
@@ -155,7 +152,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                     preview = "",
                     updated = 1_699_500_000_000L,
                     backend = "local",
-                    today = true,
                 )
         var backEnabled by mutableStateOf(true)
         var outerBack = 0
@@ -185,26 +181,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
         }
         compose.waitForIdle()
 
-        // 进入调序态后，上层有覆盖页（backHandlerEnabled = false）时不拦截返回
-        compose.onNodeWithContentDescription(Strings.sidebarReorder()).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription(Strings.commonDone()).assertExists()
-
-        backEnabled = false
-        compose.waitForIdle()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        assertEquals(1, outerBack)
-        compose.onNodeWithContentDescription(Strings.commonDone()).assertExists()
-
-        // 恢复 backHandlerEnabled = true 后，返回键正常退出调序态
-        backEnabled = true
-        compose.waitForIdle()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-        assertEquals(1, outerBack)
-        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertExists()
-
         // 进入多选态后，backHandlerEnabled = false 时不拦截返回
         compose.onNodeWithText("编译报错排查").performTouchInput { longClick() }
         compose.waitForIdle()
@@ -216,8 +192,16 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
         compose.waitForIdle()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        assertEquals(2, outerBack)
+        assertEquals(1, outerBack)
         compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertExists()
+
+        // 恢复 backHandlerEnabled = true 后，返回键正常退出多选态
+        backEnabled = true
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, outerBack)
+        compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertDoesNotExist()
     }
 
     private val sessionsWithArchived =
@@ -230,7 +214,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                 preview = "",
                 updated = 1_699_000_000_000L,
                 backend = "local",
-                today = false,
                 archived = true,
             )
 

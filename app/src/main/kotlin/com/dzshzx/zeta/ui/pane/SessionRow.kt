@@ -26,9 +26,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
@@ -38,7 +41,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.ConversationStore
@@ -49,6 +51,7 @@ import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.LongPressDragHandler
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -101,9 +104,6 @@ internal data class RowContext(
 
     val selected: Set<String>
         get() = (mode as? SessionPaneMode.Selecting)?.selectedIds.orEmpty()
-
-    val reordering: Boolean
-        get() = mode is SessionPaneMode.Reordering
 }
 
 /** 列着全部设备时各行要注明的设备名（主机 → 名字）；只列一台时是 null，不注明。 */
@@ -123,8 +123,29 @@ internal fun SessionItem(
     modifier: Modifier = Modifier,
     snippet: String? = null,
     showPinMark: Boolean = true,
+    draggable: Boolean = false,
+    inPinnedGroup: Boolean = false,
+    moveUp: (() -> Unit)? = null,
+    moveDown: (() -> Unit)? = null,
 ) {
     val current = session.id == rows.currentSessionId
+    val reorder = rows.reorderState
+    val dragging = draggable && reorder.isDragging(session.pinKey)
+    val dragHandler =
+        if (draggable) {
+            remember(reorder, session, inPinnedGroup) {
+                LongPressDragHandler(
+                    onStart = { grabY -> reorder.start(session, inPinnedGroup, grabY) },
+                    onDrag = { dy -> reorder.dragBy(dy, session.pinKey) },
+                    onEnd = { commit ->
+                        if (commit) reorder.finish(session.pinKey)
+                        else reorder.cancelIfDragging(session.pinKey)
+                    },
+                )
+            }
+        } else {
+            null
+        }
     SessionRow(
         session = session,
         selected = current || session.id == rows.flash,
@@ -137,6 +158,10 @@ internal fun SessionItem(
         selecting = rows.selecting,
         checked = session.id in rows.selected,
         actions = rows.actions,
+        dragging = dragging,
+        dragHandler = dragHandler,
+        moveUp = moveUp,
+        moveDown = moveDown,
         modifier = modifier,
     )
 }
@@ -174,6 +199,10 @@ private fun SessionRow(
     selecting: Boolean,
     checked: Boolean,
     actions: RowActions,
+    dragging: Boolean,
+    dragHandler: LongPressDragHandler?,
+    moveUp: (() -> Unit)?,
+    moveDown: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -182,38 +211,41 @@ private fun SessionRow(
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
     // 玻璃底标出被选中的那一行：平时是正看着的，多选时是勾上的
     val glass = if (selecting) checked else selected
+    val showPin = showPinMark && pinned && !selecting
+    val surfaceModifier =
+        if (glass) Modifier.rowGlass() else Modifier.cardSurface(Color.Transparent)
+    val a11yReorder = reorderSemantics(moveUp, moveDown)
+    val clickModifier =
+        a11yReorder.combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = LocalIndication.current,
+            onClick = { rowClick(session, selecting, actions) },
+            onLongClick =
+                if (selecting) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actions.toggle(session)
+                    }
+                } else {
+                    null
+                },
+        )
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
+                .graphicsLayer { alpha = if (dragging) 0f else 1f }
                 .padding(horizontal = PaneHorizontalPadding, vertical = SessionRowVerticalMargin),
     ) {
-        // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单
-        LongPressMenu(entries = menu, enabled = !selecting) {
-            SessionRowSurface(
-                background = if (glass) null else Color.Transparent,
-                modifier =
-                    Modifier.combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = LocalIndication.current,
-                        onClick = { rowClick(session, selecting, actions) },
-                        onLongClick =
-                            if (selecting) {
-                                {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    actions.toggle(session)
-                                }
-                            } else {
-                                null
-                            },
-                    ),
-            ) {
+        // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单；主列表里长按后不松手直接拖即收起菜单进入排序
+        LongPressMenu(entries = menu, enabled = !selecting, drag = dragHandler) {
+            SessionRowSurface(surfaceModifier = surfaceModifier, modifier = clickModifier) {
                 SessionRowContent(
                     session = session,
                     highlighted = glass,
                     status = status,
                     draft = draft,
-                    showPin = showPinMark && pinned && !selecting,
+                    showPin = showPin,
                     ringColor = rowRingColor(filled = glass),
                     snippet = snippet,
                     highlight = highlight,
@@ -228,25 +260,18 @@ private fun SessionRow(
     }
 }
 
-/**
- * 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式。[background] 为 null 时是透明玻璃底（[rowGlass]），
- * 否则铺这个颜色的卡片，[elevation] 大于 0 时绘制与超椭圆一致的投影。
- */
+/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；列表行与拖动浮卡共用同一套几何样式。 */
 @Composable
 internal fun SessionRowSurface(
-    background: Color?,
+    surfaceModifier: Modifier,
     modifier: Modifier = Modifier,
-    elevation: Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .then(
-                    if (background == null) Modifier.rowGlass()
-                    else Modifier.cardSurface(background, elevation),
-                )
+                .then(surfaceModifier)
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -517,6 +542,33 @@ private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
                 modifier = Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+        }
+    }
+}
+
+/** 读屏用户的无障碍调序动作：常态主列表的各行支持上移/下移，无需拖动即可排序。 */
+private fun reorderSemantics(moveUp: (() -> Unit)?, moveDown: (() -> Unit)?): Modifier {
+    if (moveUp == null && moveDown == null) return Modifier
+    val upLabel = Strings.sidebarMoveUp()
+    val downLabel = Strings.sidebarMoveDown()
+    return Modifier.semantics {
+        customActions = buildList {
+            if (moveUp != null) {
+                add(
+                    CustomAccessibilityAction(upLabel) {
+                        moveUp()
+                        true
+                    },
+                )
+            }
+            if (moveDown != null) {
+                add(
+                    CustomAccessibilityAction(downLabel) {
+                        moveDown()
+                        true
+                    },
+                )
+            }
         }
     }
 }

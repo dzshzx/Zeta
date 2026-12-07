@@ -12,11 +12,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -31,21 +35,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** 宿主是否允许挂 Miuix 长按菜单；没有 Miuix `Scaffold` 的浮窗环境设为 false。 */
 val LocalLongPressMenuEnabled = staticCompositionLocalOf { true }
 
+/** 长按弹出菜单后，手指不松开继续滑动时无缝接管拖动的回调。 */
+class LongPressDragHandler(
+    /** 返回 true 表示接管本次拖动并立即收起菜单；[grabY] 是按下点相对本元素的纵坐标（像素）。 */
+    val onStart: (grabY: Float) -> Boolean,
+    /** 拖动中每帧的垂直位移（像素）。 */
+    val onDrag: (deltaY: Float) -> Unit,
+    /** 拖动结束：[commit] 为 true 表示正常松手提交，false 表示手势被取消。 */
+    val onEnd: (commit: Boolean) -> Unit,
+)
+
 /**
  * 长按 [content] 弹出 [entries] 的菜单（鼠标右键也弹），点一项就收起。手势在 Initial 阶段看，不吃掉普通的点按：内容自己的点击照常，按住不动满长按时长才弹菜单，
- * 这时整串触摸都归菜单，内容不会再收到点击。[enabled] 为 false 时（多选模式）不拦长按。
+ * 这时整串触摸都归菜单，内容不会再收到点击。提供 [drag] 时，长按弹菜单后若手指不松开继续拖动，立即收起菜单并转入拖动。[enabled] 为 false 时（多选模式）不拦长按。
  */
 @Composable
 fun LongPressMenu(
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    drag: LongPressDragHandler? = null,
     content: @Composable () -> Unit,
 ) {
     val active = enabled && LocalLongPressMenuEnabled.current
     var expanded by remember { mutableStateOf(false) }
     // 手势处理活得比重组久，经 State 读这些
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
+    val currentDrag by rememberUpdatedState(drag)
     val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
     val canShow = active && nonEmpty.isNotEmpty()
     if (expanded && !canShow) {
@@ -54,10 +70,15 @@ fun LongPressMenu(
     val moreActionsLabel = Strings.commonMoreActions()
     Box(
         modifier
-            .contextMenuGesture(enabled = canShow) { longPress ->
-                if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                expanded = true
-            }
+            .contextMenuGesture(
+                enabled = canShow,
+                onOpen = { longPress ->
+                    if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    expanded = true
+                },
+                onDismissForDrag = { expanded = false },
+                dragProvider = { currentDrag },
+            )
             .then(
                 if (canShow) {
                     Modifier.semantics {
@@ -85,6 +106,8 @@ fun LongPressMenu(
 private fun Modifier.contextMenuGesture(
     enabled: Boolean,
     onOpen: (longPress: Boolean) -> Unit,
+    onDismissForDrag: () -> Unit,
+    dragProvider: () -> LongPressDragHandler?,
 ): Modifier {
     if (!enabled) return this
     return pointerInput(Unit) {
@@ -96,27 +119,91 @@ private fun Modifier.contextMenuGesture(
                 consumeUntilUp()
                 return@awaitEachGesture
             }
-            // 超时（返回 null）说明手指一直按着、没移出触摸容差，和 View 的长按条件一样
-            val released =
-                withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                    var ended = false
-                    while (!ended) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        ended =
-                            change == null ||
-                                !change.pressed ||
-                                change.isConsumed ||
-                                (change.position - down.position).getDistance() >
-                                    viewConfiguration.touchSlop
-                    }
-                    true
-                }
-            if (released == null) {
-                onOpen(true)
+            if (!awaitLongPress(down)) return@awaitEachGesture
+            onOpen(true)
+            if (dragProvider() == null) {
                 consumeUntilUp()
+            } else {
+                trackLongPressOrDrag(down.id, down.position, dragProvider, onDismissForDrag)
             }
         }
+    }
+}
+
+/** 等待长按超时：期间手指未抬起、未被消费且未移出触摸容差则返回 true。 */
+private suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean =
+    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        val slop = viewConfiguration.touchSlop
+        var ended = false
+        while (!ended) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            ended =
+                change == null ||
+                    !change.pressed ||
+                    change.isConsumed ||
+                    (change.position - down.position).getDistance() > slop
+        }
+        true
+    } == null
+
+private suspend fun AwaitPointerEventScope.trackLongPressOrDrag(
+    pointerId: PointerId,
+    downPos: Offset,
+    dragProvider: () -> LongPressDragHandler?,
+    onDismissForDrag: () -> Unit,
+) {
+    val startPos = awaitDragStart(pointerId, downPos) ?: return
+    val drag = dragProvider()
+    if (drag == null || !drag.onStart(downPos.y)) {
+        consumeUntilUp()
+        return
+    }
+    onDismissForDrag()
+    val initialDy = startPos.y - downPos.y
+    if (initialDy != 0f) drag.onDrag(initialDy)
+    trackDrag(pointerId, drag)
+}
+
+/** 长按菜单弹出后等待手指继续移动超过触摸容差；若直接松手或被取消则返回 null。 */
+private suspend fun AwaitPointerEventScope.awaitDragStart(
+    pointerId: PointerId,
+    downPos: Offset,
+): Offset? {
+    val slop = viewConfiguration.touchSlop
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.firstOrNull { it.id == pointerId }
+        val canceled = change == null || change.isConsumed || !change.pressed
+        val pos = change?.position
+        event.changes.forEach { it.consume() }
+        if (canceled || pos == null) return null
+        if ((pos - downPos).getDistance() > slop) return pos
+    }
+}
+
+/** 拖动开始后持续追踪垂直位移，松手时提交，取消或协程中断时回滚。 */
+private suspend fun AwaitPointerEventScope.trackDrag(
+    pointerId: PointerId,
+    drag: LongPressDragHandler,
+) {
+    var committed = false
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == pointerId }
+            val canceled = change == null || change.isConsumed
+            val stepDy = change?.positionChange()?.y ?: 0f
+            event.changes.forEach { it.consume() }
+            if (canceled) return
+            if (!change.pressed) {
+                committed = true
+                return
+            }
+            if (stepDy != 0f) drag.onDrag(stepDy)
+        }
+    } finally {
+        drag.onEnd(committed)
     }
 }
 

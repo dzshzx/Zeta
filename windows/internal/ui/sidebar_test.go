@@ -8,7 +8,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,7 +29,10 @@ func TestSidebarSearch(t *testing.T) {
 	f.tt.Frame()
 	// 标题里有的、内容里找到的（归档的也算，注明）；别的不列
 	f.see(t, "搜索结果", "修登录页", "部署脚本", "…部署前先跑登录的测试…")
-	f.notSee(t, "看看日志", "今天")
+	f.notSee(t, "看看日志")
+	if _, ok := f.tt.Find("对话"); ok {
+		t.Errorf("搜索结果下不应显示「对话」分组标题：%q", f.tt.Texts())
+	}
 	if got := f.devices.TakeCalls("sessions.search"); len(got) != 1 || got[0].Host != f.id || got[0].Str("query") != "登录" {
 		t.Errorf("searched %v", got)
 	}
@@ -41,7 +43,7 @@ func TestSidebarSearch(t *testing.T) {
 	// 清除键：回到分组
 	f.clickButton(t, "清除", 0)
 	f.tt.Frame()
-	f.see(t, "今天", "看看日志")
+	f.see(t, "对话", "看看日志")
 	f.notSee(t, "搜索结果")
 	// 点开一个结果：搜索框清空
 	f.app.query = "日志"
@@ -102,29 +104,11 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.tt.Type("登录按钮再大一点，颜色换成")
 		f.click(t, "改 README 的构建命令")
 	},
-	// 排序菜单开着（最新回答）
-	"sidebar-sort-menu": func(t *testing.T, f *chatFixture) {
-		f.openChat(t)
-		f.sortSample()
-		f.push(`"session":"s1"`)
-		f.tt.Move(120, 500)
-		f.tt.Frame()
-		b, ok := f.tt.AccessByRole(ui.RoleMenuButton, "排序")
-		if !ok {
-			t.Fatalf("没有排序按钮：%q", f.tt.Texts())
-		}
-		f.tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-		f.tt.Frame()
-		if r, ok := f.tt.Find("手动排序"); ok {
-			f.tt.Move(r.X+r.W/2, r.Y+r.H/2) // 鼠标停在菜单上，按钮的悬停提示不挡着
-		}
-	},
-	// 手动排序：按住「部署脚本」拖到「修登录页」的下半，还没松手
+	// 全局手动排序：按住「部署脚本」拖到「修登录页」的下半，还没松手
 	"sidebar-manual-drag": func(t *testing.T, f *chatFixture) {
 		f.openChat(t)
 		f.sortSample()
 		f.push(`"session":"s1"`)
-		f.hub.SetSort(settings.SortManual)
 		f.tt.Frame()
 		a, b := f.rowBox(t, "部署脚本"), f.rowBox(t, "修登录页")
 		x, y := a.X+a.W/2, a.Y+a.H/2

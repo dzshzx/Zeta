@@ -290,26 +290,6 @@ func TestDirName(t *testing.T) {
 	}
 }
 
-// 侧栏的排序：桌面版自己的键，存的是字符串；没设过、存的不认识时是最新回答。
-func TestSessionSortKey(t *testing.T) {
-	dir := t.TempDir()
-	s, _ := Load(dir)
-	if s.SessionSort() != SortReplied {
-		t.Fatalf("没设过：%q", s.SessionSort())
-	}
-	s.SetSessionSort(SortManual)
-	if got := string(readRaw(t, dir)["desktopSessionSort"]); got != `{"t":"s","v":"manual"}` {
-		t.Fatalf("写出来的：%s", got)
-	}
-	if again, _ := Load(dir); again.SessionSort() != SortManual {
-		t.Fatalf("重新读回来：%q", again.SessionSort())
-	}
-	s.SetSessionSort("sideways")
-	if s.SessionSort() != SortReplied {
-		t.Fatalf("不认识的值：%q", s.SessionSort())
-	}
-}
-
 func TestLocalNameAndCwdPersistence(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Load(dir)

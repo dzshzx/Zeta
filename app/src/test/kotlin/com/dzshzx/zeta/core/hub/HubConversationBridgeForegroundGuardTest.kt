@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.SessionList
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -136,7 +135,7 @@ class HubConversationBridgeForegroundGuardTest {
         val gate = CountDownLatch(1)
         val entered = CountDownLatch(1)
         val gatedTransport = InMemoryHubTransport()
-        gatedTransport.onCall("sort") {
+        gatedTransport.onCall("refresh") {
             entered.countDown()
             gate.await(5, TimeUnit.SECONDS)
             InMemoryHubTransport.OK_REPLY
@@ -163,7 +162,7 @@ class HubConversationBridgeForegroundGuardTest {
         try {
             val first = gConvs.current
             // 先占住同一条有序控制写队列，确保随后的 openSession 排队在后
-            gatedBridge.sessions.setSort(SessionSort.Manual)
+            gatedBridge.sessions.refresh()
             assertTrue("前置控制写应已进入执行", entered.await(5, TimeUnit.SECONDS))
 
             gatedBridge.conversations.openSession(

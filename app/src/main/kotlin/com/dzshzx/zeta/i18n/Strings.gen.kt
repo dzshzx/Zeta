@@ -3088,67 +3088,11 @@ object Strings {
     fun sidebarPinned(): String = catalog.say("sidebarPinned")
 
     /**
-     * 「今天」
-     *
-     * 侧栏会话列表一组的标题。
-     */
-    fun sidebarToday(): String = catalog.say("sidebarToday")
-
-    /**
-     * 「更早」
-     *
-     * 侧栏会话列表一组的标题。
-     */
-    fun sidebarEarlier(): String = catalog.say("sidebarEarlier")
-
-    /**
-     * 「排序」
-     *
-     * 侧栏会话列表第一组标题右边的排序按钮的无障碍说明。
-     */
-    fun sidebarSort(): String = catalog.say("sidebarSort")
-
-    /**
-     * 「最新回答」
-     *
-     * 侧栏排序菜单的一项：按最后一次回答完的时间排（默认）；也是备份确认清单里这一项的值。
-     */
-    fun sidebarSortReplied(): String = catalog.say("sidebarSortReplied")
-
-    /**
-     * 「发起时间」
-     *
-     * 侧栏排序菜单的一项：按会话发起的时间排；也是备份确认清单里这一项的值。
-     */
-    fun sidebarSortCreated(): String = catalog.say("sidebarSortCreated")
-
-    /**
-     * 「手动排序」
-     *
-     * 侧栏排序菜单的一项：按手动拖动的位置排；也是备份确认清单里这一项的值。
-     */
-    fun sidebarSortManual(): String = catalog.say("sidebarSortManual")
-
-    /**
      * 「对话」
      *
-     * 侧栏手动排序时非置顶会话那组的标题。
+     * 侧栏非置顶会话那组的标题。
      */
     fun sidebarChats(): String = catalog.say("sidebarChats")
-
-    /**
-     * 「调整顺序」
-     *
-     * 侧栏手动排序时，第一组标题右侧进入调整顺序态的图标按钮无障碍说明，以及排序菜单里的入口。
-     */
-    fun sidebarReorder(): String = catalog.say("sidebarReorder")
-
-    /**
-     * 「长按拖动调整顺序」
-     *
-     * 侧栏调整顺序态下可拖动会话行的无障碍状态说明。
-     */
-    fun sidebarReorderRow(): String = catalog.say("sidebarReorderRow")
 
     /**
      * 「复制链接」
@@ -11551,13 +11495,6 @@ object Strings {
     fun settingsBackupPinned(): String = catalog.say("settingsBackupPinned")
 
     /**
-     * 「侧栏对话排序」
-     *
-     * 备份确认清单里的设置项名。
-     */
-    fun settingsBackupSessionSort(): String = catalog.say("settingsBackupSessionSort")
-
-    /**
      * 「{count, plural, other {{count} 个}}」
      *
      * 备份确认清单里置顶的对话有几个。
@@ -17468,14 +17405,14 @@ object Strings {
     /**
      * 「上移」
      *
-     * 侧栏调整顺序态下会话行给读屏用户提供的上移自定义操作标签。
+     * 侧栏会话行给读屏用户提供的上移自定义操作标签。
      */
     fun sidebarMoveUp(): String = catalog.say("sidebarMoveUp")
 
     /**
      * 「下移」
      *
-     * 侧栏调整顺序态下会话行给读屏用户提供的下移自定义操作标签。
+     * 侧栏会话行给读屏用户提供的下移自定义操作标签。
      */
     fun sidebarMoveDown(): String = catalog.say("sidebarMoveDown")
 

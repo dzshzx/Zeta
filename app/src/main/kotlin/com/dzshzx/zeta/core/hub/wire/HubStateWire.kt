@@ -81,14 +81,12 @@ internal data class SessionWire(
     val cwd: String = "",
     val preview: String = "",
     @SerialName("preview_code") val previewCode: String = "",
-    val today: Boolean = false,
     @SerialName("session_link") val sessionLink: String = "",
 )
 
 /** 侧栏辅助状态（对应 `hub/mobile.Side`）。 */
 @Serializable
 internal data class SideWire(
-    val sort: String = "",
     val searching: Boolean = false,
     val search: String = "",
     val background: List<BackgroundChatWire>? = null,
@@ -115,8 +113,9 @@ internal data class BackgroundChatWire(
 internal data class SessionMoveParamsWire(
     val backend: String,
     val id: String,
-    val target: SessionRefWire,
-    val below: Boolean,
+    val target: SessionRefWire? = null,
+    @SerialName("target_pinned") val targetPinned: Boolean? = null,
+    val below: Boolean = false,
 )
 
 @Serializable

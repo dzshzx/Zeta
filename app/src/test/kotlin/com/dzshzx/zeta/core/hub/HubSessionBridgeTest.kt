@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.Settings
@@ -54,7 +53,7 @@ import org.robolectric.annotation.Config
 /**
  * 端到端验证 [HubSessionOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
  * - `state.snapshot` / `state.delta` 投射到 `SessionList`（多设备、`pinned`、排序、搜索、`problem`、活动状态）
- * - 会话列表写操作与查询 RPC（`list`、`sort`、`pin`、`rename`、`archive`、`delete`、`end`、`search`、`search.clear`）
+ * - 会话列表写操作与查询 RPC（`list`、`move`、`pin`、`rename`、`archive`、`delete`、`end`、`search`、`search.clear`）
  * - `SessionList` 由 Go 中枢 `zeta-hub` 统一维护订阅连接并推送增量状态
  */
 @RunWith(RobolectricTestRunner::class)
@@ -256,17 +255,12 @@ class HubSessionBridgeTest {
                 deviceSettings.remoteHosts.map { it.id } == listOf(host1.id, host2.id) &&
                 sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2)
         }
-        assertEquals(SessionSort.Replied, sessionList.sort)
 
         // 2. 切全部设备：多设备会话汇聚到 SessionList
         deviceSettings.selectAllHosts()
         awaitMain { sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3) }
 
-        // 3. 切排序：经中枢改了、推回来。各种排序的先后和「今天」由 hub/mobile 的 TestSessionsOrderAndToday 锁定
-        sessionList.setSort(SessionSort.Created)
-        awaitMain { sessionList.sort == SessionSort.Created }
-
-        // 4. 置顶 RPC：pin 同步到远端核心并投射 pinnedKeys 与 SessionSummary.pinned
+        // 3. 置顶 RPC：pin 同步到远端核心并投射 pinnedKeys 与 SessionSummary.pinned
         val s2Summary = sessionList.sessions.first { it.id == s2 }
         sessionList.togglePin(s2Summary)
         awaitMain {
@@ -527,7 +521,7 @@ class HubSessionBridgeTest {
                         {
                           "backend": "r-1", "id": "s-wait", "harness": "claude",
                           "title": "等确认", "place": "proj", "cwd": "/home/me/proj",
-                          "file": "/home/me/s-wait.jsonl", "updated": 1000, "today": true,
+                          "file": "/home/me/s-wait.jsonl", "updated": 1000,
                           "pinned": true, "external": false, "ended": false, "archived": false,
                           "activity": "waiting", "tasks": 2, "snippet": "", "draft": ""
                         },
@@ -540,7 +534,6 @@ class HubSessionBridgeTest {
                         }
                       ],
                       "side": {
-                        "sort": "created",
                         "searching": false,
                         "search": "",
                         "background": [
@@ -566,11 +559,9 @@ class HubSessionBridgeTest {
         sessionList.applyHubPatch(HubSessionDecoder.decodeSnapshot(snapshotJson))
 
         assertEquals(SessionStatus.Activity.Unread, HubSessionDecoder.decodeActivity("unread"))
-        assertEquals(SessionSort.Created, sessionList.sort)
         assertEquals(setOf("r-1/s-wait"), sessionList.pinnedKeys)
-        // 先后和「今天」照中枢推来的
+        // 先后照中枢推来的
         assertEquals(listOf("s-wait", "s-unread"), sessionList.sessions.map { it.id })
-        assertEquals(listOf(true, false), sessionList.sessions.map { it.today })
         assertEquals(
             SessionStatus(SessionStatus.Activity.Waiting, tasks = 2),
             sessionList.sessionStatus("s-wait"),
@@ -617,7 +608,6 @@ class HubSessionBridgeTest {
                     """
                     {
                       "side": {
-                        "sort": "created",
                         "searching": true,
                         "search": "done",
                         "background": [],

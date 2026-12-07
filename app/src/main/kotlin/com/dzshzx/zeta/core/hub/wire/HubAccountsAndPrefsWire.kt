@@ -55,7 +55,6 @@ internal data class PrefsWire(
     @SerialName("auto_update_check") val autoUpdateCheck: Boolean = true,
     @SerialName("update_checked_at") val updateCheckedAt: Long = 0L,
     @SerialName("update_notified") val updateNotified: Int = 0,
-    @SerialName("session_sort") val sessionSort: String = "",
     @SerialName("busy_send_mode") val busySendMode: String = "",
 )
 

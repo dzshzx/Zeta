@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"slices"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -66,7 +65,6 @@ type convCursor struct {
 type deltaCursor struct {
 	Seq       uint64                `json:"s"`
 	Locale    string                `json:"l"`
-	Today     int64                 `json:"d"`
 	FGID      string                `json:"f,omitempty"`
 	Hub       hub.StateRevs         `json:"h"`
 	AutoImg   uint64                `json:"ai,omitempty"`
@@ -102,18 +100,12 @@ func decodeCursor(raw string) (deltaCursor, bool) {
 	return cur, true
 }
 
-func startOfDay(now time.Time) int64 {
-	y, m, d := now.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
-}
-
 // stateDelta 是完全无副作用、可重复幂等调用的纯游标状态投影：
 // 绝不修改 Core、Hub 或 Conversation 的任何状态与游标。
 func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	h := c.hub
 	seq := c.seq.Load()
 	locale := i18n.Locale()
-	today := startOfDay(c.Now())
 	fgID := h.ForegroundID()
 	hubRevs := h.StateRevs()
 	tombHead := h.TombstoneHead()
@@ -127,7 +119,6 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	nextCur := deltaCursor{
 		Seq:       seq,
 		Locale:    locale,
-		Today:     today,
 		FGID:      fgID,
 		Hub:       hubRevs,
 		AutoImg:   autoImg,
@@ -226,7 +217,7 @@ func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed 
 		backend := h.Backend()
 		d.Backend = &backend
 	}
-	if next.Hub.Sessions != prev.Hub.Sessions || next.Today != prev.Today || next.DraftsRow != prev.DraftsRow {
+	if next.Hub.Sessions != prev.Hub.Sessions || next.DraftsRow != prev.DraftsRow {
 		sessions := c.buildSessions(locale)
 		d.Sessions = &sessions
 	}

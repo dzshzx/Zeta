@@ -8,13 +8,11 @@ import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ParsedBackup
 import com.dzshzx.zeta.core.SavedPrompts
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SettingsBackupCore
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.pane.sessionSortLabel
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -69,8 +67,7 @@ internal data class ImportPlan(
 )
 
 /**
- * Zeta 设置备份与恢复的界面适配层：白名单、校验与导入计划在 [SettingsBackupCore]， 这里只负责各项的名称与展示文字（包括
- * `sessionSortLabel`、`compactPercentLabel`）。
+ * Zeta 设置备份与恢复的界面适配层：白名单、校验与导入计划在 [SettingsBackupCore]， 这里只负责各项的名称与展示文字（包括 `compactPercentLabel`）。
  */
 internal object SettingsBackup {
     const val FORMAT = SettingsBackupCore.FORMAT
@@ -156,10 +153,6 @@ internal object SettingsBackup {
                         ?.size
                         ?.takeIf { it > 0 }
                         ?.let(Strings::settingsBackupPinnedCount) ?: Strings.commonNone()
-                },
-            "sessionSort" to
-                Presentation(Strings::settingsBackupSessionSort) { v ->
-                    sessionSortLabel(SessionSort.of(v.text()))
                 },
             "sharedFolders" to
                 Presentation(Strings::settingsBackupSharedFolders) { v ->

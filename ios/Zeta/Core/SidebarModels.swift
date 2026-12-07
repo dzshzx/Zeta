@@ -4,8 +4,6 @@ import Foundation
 
 /// state 里侧栏的其余部分。
 struct Side: Decodable, Sendable {
-    /// replied、created、manual。
-    var sort = "replied"
     var searching = false
     /// 对话内容搜到哪了：running、done、partial、failed，不在搜时为空。
     var search = ""

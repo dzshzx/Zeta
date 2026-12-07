@@ -3644,46 +3644,6 @@
         }
       }
     },
-    "排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sort"
-          }
-        }
-      }
-    },
-    "最新回答": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Latest reply"
-          }
-        }
-      }
-    },
-    "发起时间": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Date started"
-          }
-        }
-      }
-    },
-    "手动排序": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manual"
-          }
-        }
-      }
-    },
     "选择": {
       "localizations": {
         "en": {

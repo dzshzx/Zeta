@@ -59,17 +59,12 @@ class SessionList(
         private set
 
     private var hubPinnedKeys by mutableStateOf<Set<String>>(emptySet())
-    private var hubSort by mutableStateOf(SessionSort.Replied)
     private var hubSessionActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
     private var hubBackgroundActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
 
     /** 当前生效的置顶会话键集合（由中枢投影并随本端操作乐观更新）。可观察。 */
     val pinnedKeys: Set<String>
         get() = hubPinnedKeys
-
-    /** 当前生效的排序方式（由中枢投影并随本端操作乐观更新）。可观察。 */
-    val sort: SessionSort
-        get() = hubSort
 
     /** 刚自动起好、列表可能还没读到的标题，按会话。在主线程上用。 */
     private val freshTitles = HashMap<String, String>()
@@ -117,33 +112,26 @@ class SessionList(
         sessionOps?.listAll()
     }
 
-    /** 切换侧栏会话排序方式，仅经共用中枢 `sort` 请求同步与落盘。在主线程上调用。 */
-    fun setSort(next: SessionSort) {
-        hubSort = next
-        sessionOps?.setSort(next)
-    }
-
     /**
-     * 手动排序时在同组 [group] 内把第 [fromIndex] 项移到第 [toIndex] 项：列表里先把它挪到落点那一行的上面或下面，再经中枢 `move`
-     * 改位置；新位置由中枢算、 记下，排好的列表随后推来。
+     * 移动会话 [session] 到目标组（[targetPinned] 决定置顶或对话组）里 [target] 的上面或下面（[target]
+     * 为空表示移入当前为空的目标组，或放到目标组首位）。 先乐观更新本地列表与置顶集合，再经中枢 `move` 落盘；新顺序由中枢算好推来。
      */
-    fun move(group: List<SessionSummary>, fromIndex: Int, toIndex: Int) {
-        if (hubSort != SessionSort.Manual || fromIndex == toIndex) return
-        if (fromIndex !in group.indices || toIndex !in group.indices) return
-        val moved = group[fromIndex]
-        val target = group[toIndex]
-        val below = toIndex > fromIndex
-        sessions = sessions.movedNextTo(moved.pinKey, target.pinKey, below)
+    fun move(
+        session: SessionSummary,
+        target: SessionSummary?,
+        targetPinned: Boolean,
+        below: Boolean,
+    ) {
+        if (target != null && session.pinKey == target.pinKey) return
+        hubPinnedKeys =
+            if (targetPinned) hubPinnedKeys + session.pinKey else hubPinnedKeys - session.pinKey
+        sessions = sessions.movedTo(session.pinKey, target?.pinKey, targetPinned, below)
         sessionOps?.move(
-            SessionRef(moved.backend, moved.id),
-            SessionRef(target.backend, target.id),
+            SessionRef(session.backend, session.id),
+            target?.let { SessionRef(it.backend, it.id) },
+            targetPinned,
             below,
         )
-    }
-
-    /** 仅更新本端投影排序（用于中枢偏好读取或备份同步回显，不再发 `sort` 请求）。 */
-    internal fun applyHubSort(next: SessionSort) {
-        hubSort = next
     }
 
     /** 置顶或取消置顶 [summary]：乐观更新本地投影并经 `pin` RPC 同步到中枢。在主线程上调用。 */
@@ -206,7 +194,6 @@ class SessionList(
     }
 
     private fun applyHubSide(patch: HubSessionPatch) {
-        patch.sort?.let { hubSort = it }
         val nowSearching = patch.searching == true
         searching = nowSearching
         searchProgress = patch.searchProgress ?: SessionSearchProgress.Idle
@@ -447,14 +434,21 @@ class SessionList(
     }
 }
 
-/** 把键为 [key] 的会话挪到键为 [target] 的那一行的上面（[below] 为真时是下面）；两个有一个不在列表里时原样返回。 */
-internal fun List<SessionSummary>.movedNextTo(
+/**
+ * 把键为 [key] 的会话移到目标组（[targetPinned]）里 [target] 的上面（[below] 为真时是下面），[target] 为空时放到列表最前；找不到被移会话时原样返回。
+ */
+internal fun List<SessionSummary>.movedTo(
     key: String,
-    target: String,
+    target: String?,
+    targetPinned: Boolean,
     below: Boolean,
 ): List<SessionSummary> {
-    val moving = firstOrNull { it.pinKey == key } ?: return this
+    val moving = firstOrNull { it.pinKey == key }?.copy(pinned = targetPinned) ?: return this
     val rest = filterNot { it.pinKey == key }.toMutableList()
+    if (target == null) {
+        rest.add(0, moving)
+        return rest
+    }
     val at = rest.indexOfFirst { it.pinKey == target }
     if (at < 0) return this
     rest.add(if (below) at + 1 else at, moving)

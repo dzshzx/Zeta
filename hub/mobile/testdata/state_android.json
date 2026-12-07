@@ -51,7 +51,6 @@
       "cwd": "/home/me/notes",
       "preview": "[图片]",
       "preview_code": "previewImage",
-      "today": true,
       "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记"
     }
   ],
@@ -301,7 +300,6 @@
     }
   ],
   "side": {
-    "sort": "created",
     "searching": false,
     "search": "",
     "background": [

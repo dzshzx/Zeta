@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
@@ -87,16 +86,12 @@ internal constructor(
 
     fun listAll() = submitRpc("list", buildJsonObject { put("id", "") })
 
-    fun setSort(sort: SessionSort) = submitRpc("sort", buildJsonObject { put("sort", sort.key) })
-
-    fun setSortSync(sort: SessionSort): Boolean =
-        runtime.runSyncOnControl(false) { client ->
-            runCatching { client.call("sort", buildJsonObject { put("sort", sort.key) }) }
-                .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 同步排序失败：${err.message}") }
-                .isSuccess
-        }
-
-    fun move(session: SessionRef, target: SessionRef, below: Boolean) {
+    fun move(
+        session: SessionRef,
+        target: SessionRef?,
+        targetPinned: Boolean,
+        below: Boolean,
+    ) {
         if (runtime.closed.get()) return
         val params =
             HubWireJson.encodeObject(
@@ -104,7 +99,8 @@ internal constructor(
                 SessionMoveParamsWire(
                     backend = session.backend,
                     id = session.id,
-                    target = SessionRefWire(target.backend, target.id),
+                    target = target?.let { SessionRefWire(it.backend, it.id) },
+                    targetPinned = targetPinned,
                     below = below,
                 ),
             )

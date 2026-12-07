@@ -49,7 +49,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 ## 会话列表、后台任务与通知
 
-- 会话列表（`Views/Sidebar/`）：支持右滑置顶、左滑归档/删除、长按菜单、List `EditMode` 多选批量操作与手动排序拖拽、`.searchable` 搜索，导出 Markdown 写入临时目录后经系统分享面板交出。
+- 会话列表（`Views/Sidebar/`）：固定分「置顶 / 对话」两组按全局手动顺序排列，支持右滑置顶、左滑归档/删除、长按菜单、List `EditMode` 多选批量操作与拖拽排序、`.searchable` 搜索，导出 Markdown 写入临时目录后经系统分享面板交出。
 - 后台任务面板（`Views/Tasks/`）：展示后台对话与当前对话后台任务，聊天页输入栏上方挂载 `ChatTaskBar`；打开任务详情或子代理页时启动 `watch`，离开时停看。
 - 通知（`Core/Notifier.swift`）：App 不在前台或当前打开的不是目标会话时，按会话编号 `zeta-<设备>/<会话>` 发送通知（新通知覆盖旧通知，请求处理后撤回）。当前聊天页的工具确认附带「允许」「拒绝」动作（「允许」需先解锁），后台静默响应并申请 `beginBackgroundTask`；事件同步派发至 `Notifier.onEvent`。
 

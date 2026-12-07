@@ -126,7 +126,7 @@ func TestDeviceCwd(t *testing.T) {
 func TestPrefs(t *testing.T) {
 	c, _ := newCore(t)
 	init := call[Prefs](t, c, "prefs", nil)
-	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 || init.SessionSort != string(settings.SortReplied) {
+	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 {
 		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
 
@@ -158,12 +158,6 @@ func TestPrefs(t *testing.T) {
 	}
 	if _, set := c.hub.Settings().Dark(); set {
 		t.Fatal("dark 清除后不应仍为已设置")
-	}
-
-	// sort 写入后 prefs 只读返回最新排序。
-	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
-	if got := call[Prefs](t, c, "prefs", nil).SessionSort; got != "created" {
-		t.Fatalf("prefs.session_sort = %q, want created", got)
 	}
 }
 

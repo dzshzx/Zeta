@@ -3,18 +3,25 @@ package com.dzshzx.zeta.shots
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.SessionSummary
@@ -28,6 +35,7 @@ import com.dzshzx.zeta.core.hub.wire.SideWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.pane.SessionPane
@@ -147,20 +155,19 @@ class SessionPaneShots : ShotTest() {
             file = file,
             cwd = cwd,
             preview = preview,
-            today = today,
             sessionLink = sessionLink,
         )
 
     /** s4、s6 有没发出的草稿（一份是文字，一份只有图片）；正看着的 s2 也有，但不标。 */
-    private fun runtime(sort: SessionSort = SessionSort.Replied): ZetaRuntime {
-        val wireSessions = sessions.map { it.toWire() }
+    private fun runtime(pinnedIds: Set<String> = setOf("s4")): ZetaRuntime {
+        val wireSessions = sessions.map { it.toWire().copy(pinned = it.id in pinnedIds) }
         val transport =
             InMemoryHubTransport()
                 .setSnapshot(
                     StateWire(
                         seq = 1L,
                         sessions = wireSessions,
-                        side = SideWire(sort = sort.key),
+                        side = SideWire(),
                     ),
                 )
                 .onCall("drafts.list") {
@@ -178,14 +185,14 @@ class SessionPaneShots : ShotTest() {
                             it.preview.lowercase().contains(q) ||
                             it.cwd.lowercase().contains(q)
                     }
-                    .map { it.toWire() }
+                    .map { it.toWire().copy(pinned = it.id in pinnedIds) }
             transport.pushDelta(
                 StateDeltaWire(
                     seq = transport.nextSeq(),
                     sessions = OptionalField.Present(matched),
                     side =
                         OptionalField.Present(
-                            SideWire(sort = sort.key, searching = true, search = "done"),
+                            SideWire(searching = true, search = "done"),
                         ),
                 ),
             )
@@ -193,8 +200,7 @@ class SessionPaneShots : ShotTest() {
         }
         return Fixtures.readyRuntime(app, transport = transport).also {
             it.drafts.applyHubDrafts(draftRecords, draftPreviews)
-            it.sessionList.replacePinnedKeys(setOf("s4"))
-            if (sort != SessionSort.Replied) it.sessionList.setSort(sort)
+            it.sessionList.replacePinnedKeys(pinnedIds)
         }
     }
 
@@ -246,28 +252,97 @@ class SessionPaneShots : ShotTest() {
         }
     }
 
-    /** 第一组标题右边的排序按钮点开：三种排法，当前的「最新回答」打勾。 */
-    @Test
-    fun sort() {
-        val runtime = runtime()
-        shoot(
-            "pane-sort",
-            prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarSort())) },
-        ) {
-            Pane(runtime)
+    /** 在浅色、深色两种真实玻璃模式下模拟长按不松手直接拖动，拍完后取消手势防止污染下一轮。 */
+    private fun shootDragging(
+        name: String,
+        fromText: String,
+        pinnedIds: Set<String> = setOf("s4"),
+        deltaPx: AndroidComposeTestRule<*, *>.() -> Float,
+    ) {
+        var dark by mutableStateOf(false)
+        var currentRuntime by mutableStateOf(runtime(pinnedIds))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            key(dark) {
+                ZetaTheme(darkTheme = dark, windowBackdrop = true) { Pane(currentRuntime) }
+            }
+        }
+        for (mode in listOf(false, true)) {
+            currentRuntime = runtime(pinnedIds)
+            dark = mode
+            settle(500)
+            val dy = compose.deltaPx()
+            val node = compose.onAllNodesWithText(fromText).onFirst()
+            node.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(500)
+            settle(120)
+            val steps = 8
+            repeat(steps) {
+                node.performTouchInput { moveBy(Offset(0f, dy / steps), delayMillis = 16L) }
+                compose.mainClock.advanceTimeBy(24)
+            }
+            settle(150)
+            capture(compose.onRoot(), "$name-${if (mode) "dark" else "light"}")
+            compose.onRoot().performTouchInput { cancel() }
+            settle(100)
         }
     }
 
-    /** 手动排序下的原地调序态：顶栏、底栏与行尾状态保持原样，分组标题右侧调序图标原地变为对勾。 */
+    /** 同组内拖动：长按不松手往上拖到「对话」组第一行位置，整行液态玻璃卡浮起，其余行实时下移让位。 */
     @Test
-    fun reorder() {
-        val runtime = runtime(SessionSort.Manual)
-        shoot(
-            "pane-reorder",
-            prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarReorder())) },
-        ) {
-            Pane(runtime)
-        }
+    fun dragSameGroup() {
+        shootDragging(
+            name = "pane-drag-same",
+            fromText = "整理下载目录",
+            deltaPx = {
+                val fromCenter =
+                    onNodeWithText("整理下载目录").getUnclippedBoundsInRoot().let {
+                        (it.top + it.bottom) / 2
+                    }
+                val toCenter =
+                    onNodeWithText("侧栏迁到 Miuix").getUnclippedBoundsInRoot().let {
+                        (it.top + it.bottom) / 2
+                    }
+                with(density) { (toCenter - fromCenter).toPx() }
+            },
+        )
+    }
+
+    /** 跨组拖进置顶区：普通对话拖过「对话」标题进入「置顶」组第二位，底下「对话」标题与列表平滑下移让位。 */
+    @Test
+    fun dragIntoPinned() {
+        shootDragging(
+            name = "pane-drag-pin",
+            fromText = "整理下载目录",
+            deltaPx = {
+                val fromCenter =
+                    onNodeWithText("整理下载目录").getUnclippedBoundsInRoot().let {
+                        (it.top + it.bottom) / 2
+                    }
+                val chatsHeaderTop =
+                    onNodeWithText(Strings.sidebarChats()).getUnclippedBoundsInRoot().top
+                with(density) { (chatsHeaderTop - fromCenter).toPx() - 12f }
+            },
+        )
+    }
+
+    /** 还没有置顶会话时拖起普通会话：拖到「对话」标题上方现出「置顶」标题，落入「置顶」组首位。 */
+    @Test
+    fun dragIntoEmptyPinned() {
+        shootDragging(
+            name = "pane-drag-pin-empty",
+            fromText = "整理下载目录",
+            pinnedIds = emptySet(),
+            deltaPx = {
+                val fromCenter =
+                    onNodeWithText("整理下载目录").getUnclippedBoundsInRoot().let {
+                        (it.top + it.bottom) / 2
+                    }
+                val headerTop =
+                    onNodeWithText(Strings.sidebarChats()).getUnclippedBoundsInRoot().top
+                with(density) { (headerTop - fromCenter).toPx() - 24f }
+            },
+        )
     }
 
     @Test

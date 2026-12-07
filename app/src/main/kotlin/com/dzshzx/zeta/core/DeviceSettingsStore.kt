@@ -31,7 +31,6 @@ data class HubImportedSettings(
     val autoLoadRemoteImages: Boolean? = null,
     val busySendMode: String? = null,
     val autoUpdateCheck: Boolean? = null,
-    val sessionSort: SessionSort? = null,
     val pinnedSessions: Set<String>? = null,
     val autoCompact: Boolean? = null,
     val autoCompactPercentSet: Boolean = false,
@@ -59,7 +58,6 @@ data class HubImportedSettings(
                 autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
                 busySendMode = (writes["busySendMode"] as? String)?.let(BusySendModes::normalize),
                 autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
-                sessionSort = (writes["sessionSort"] as? String)?.let(SessionSort::of),
                 pinnedSessions =
                     if ("pinnedSessions" in writes) {
                         (writes["pinnedSessions"] as? Set<*>)
@@ -137,9 +135,7 @@ internal constructor(
     private val onCurrentBackend: () -> String = { Backends.LOCAL },
     private val onRelistBackend: (String) -> Unit = {},
     private val onListAllSessions: () -> Unit = {},
-    private val onApplyImportedSessionState: (sort: SessionSort?, pins: Set<String>?) -> Unit =
-        { _, _ ->
-        },
+    private val onApplyImportedSessionState: (pins: Set<String>?) -> Unit = {},
     private val onDirectStartedQuery: () -> Boolean = { false },
     private val onDeleteImportedKeyFromStore: (String) -> Unit = {},
 ) {
@@ -389,7 +385,7 @@ internal constructor(
         imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
         imported.busySendMode?.let { hubBusySendMode = BusySendModes.normalize(it) }
         imported.autoUpdateCheck?.let { hubAutoUpdateCheck = it }
-        onApplyImportedSessionState(imported.sessionSort, imported.pinnedSessions)
+        onApplyImportedSessionState(imported.pinnedSessions)
         if (imported.hasLocalClaudeChanges) {
             writeGens.advance(SettingsWriteGenerations.localClaude(Backends.LOCAL))
             val cur = claudeLocal(Backends.LOCAL)
