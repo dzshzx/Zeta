@@ -46,33 +46,55 @@ type shapeKey struct {
 	w, h float32
 }
 
-// paths 按形状和尺寸缓存算好的路径（原点在左上角），画的时候平移过去。
-var paths = struct {
+// shapes 按形状和尺寸缓存算好的顶点序列（原点在左上角），画的时候直接平移到元素位置，避免对整块轮廓做帧内平移动作，
+// 以免大卡片在触发瓦片缓存时因小数位移产生瓦片接缝。
+var shapes = struct {
 	sync.Mutex
-	m map[shapeKey]*ui.Path
-}{m: map[shapeKey]*ui.Path{}}
+	m map[shapeKey][][2]float32
+}{m: map[shapeKey][][2]float32{}}
 
 // cornerSteps 是一个角分几段折线：半径 45 时每段不到 5 DIP，画出来看不出折角。
 const cornerSteps = 16
 
-// path 返回这个形状在 w×h 的框里的轮廓，原点在框的左上角。
-func (s Shape) path(w, h float32) *ui.Path {
+// points 返回这个形状在 w×h 的框里的闭合轮廓顶点（原点在框的左上角）。
+func (s Shape) points(w, h float32) [][2]float32 {
+	if w <= 0 || h <= 0 {
+		return nil
+	}
 	key := shapeKey{s, w, h}
-	paths.Lock()
-	defer paths.Unlock()
-	if p, ok := paths.m[key]; ok {
-		return p
+	shapes.Lock()
+	defer shapes.Unlock()
+	if pts, ok := shapes.m[key]; ok {
+		return pts
 	}
-	if len(paths.m) > 512 { // 窗口拖来拖去时尺寸很多，满了就从头记
-		clear(paths.m)
+	if len(shapes.m) > 512 { // 窗口拖来拖去时尺寸很多，满了就从头记
+		clear(shapes.m)
 	}
-	p := s.build(w, h)
-	paths.m[key] = p
-	return p
+	pts := s.buildPoints(w, h)
+	shapes.m[key] = pts
+	return pts
 }
 
-func (s Shape) build(w, h float32) *ui.Path {
-	p := &ui.Path{}
+// pathAt 返回平移到 (x, y) 处的 w×h 轮廓路径。
+func (s Shape) pathAt(x, y, w, h float32) *ui.Path {
+	pts := s.points(w, h)
+	var p ui.Path
+	if len(pts) == 0 {
+		return &p
+	}
+	p.MoveTo(x+pts[0][0], y+pts[0][1])
+	for _, pt := range pts[1:] {
+		p.LineTo(x+pt[0], y+pt[1])
+	}
+	p.Close()
+	return &p
+}
+
+func (s Shape) buildPoints(w, h float32) [][2]float32 {
+	pts := make([][2]float32, 0, 4*(cornerSteps+1)+1)
+	lineTo := func(x, y float32) {
+		pts = append(pts, [2]float32{x, y})
+	}
 	limit := min(w, h) / 2
 	var r [4]float32
 	for i, v := range s.Radii {
@@ -82,28 +104,27 @@ func (s Shape) build(w, h float32) *ui.Path {
 	// 一个角：从第一个切点走到第二个切点。center 是角的圆心，(ux, uy) 指向第一条边外侧，(vx, vy) 指向第二条边外侧。
 	corner := func(cx, cy, rad, ux, uy, vx, vy float32) {
 		if rad <= 0 {
-			p.LineTo(cx+rad*(ux+vx), cy+rad*(uy+vy))
+			lineTo(cx+rad*(ux+vx), cy+rad*(uy+vy))
 			return
 		}
 		for i := 1; i <= cornerSteps; i++ {
 			t := float64(i) / cornerSteps * math.Pi / 2
 			a := float32(math.Pow(math.Sin(t), 2/n)) // 往第二条边走
 			b := float32(math.Pow(math.Cos(t), 2/n)) // 离第一条边
-			p.LineTo(cx+rad*(a*vx+b*ux), cy+rad*(a*vy+b*uy))
+			lineTo(cx+rad*(a*vx+b*ux), cy+rad*(a*vy+b*uy))
 		}
 	}
 	// 顺时针，从上边开始（同 SquirclePath.kt 的 appendSquircleRect）
-	p.MoveTo(r[0], 0)
-	p.LineTo(w-r[1], 0)
+	lineTo(r[0], 0)
+	lineTo(w-r[1], 0)
 	corner(w-r[1], r[1], r[1], 0, -1, 1, 0)
-	p.LineTo(w, h-r[2])
+	lineTo(w, h-r[2])
 	corner(w-r[2], h-r[2], r[2], 1, 0, 0, 1)
-	p.LineTo(r[3], h)
+	lineTo(r[3], h)
 	corner(r[3], h-r[3], r[3], 0, 1, -1, 0)
-	p.LineTo(0, r[0])
+	lineTo(0, r[0])
 	corner(r[0], r[0], r[0], -1, 0, 0, -1)
-	p.Close()
-	return p
+	return pts
 }
 
 // Surface 是一块平滑圆角的面：底色、可选的细边和毛玻璃。它是 mygo 的 Material，用 Paint 挂到元素上。
@@ -120,23 +141,20 @@ type Surface struct {
 
 // PaintMaterial 画这块面：铺底色（有 Blur 时是按轮廓裁的毛玻璃），再描边。
 func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
-	path := s.Shape.path(box.W, box.H)
-	p.Transform(ui.Translation(box.X, box.Y), 0, 0, func() {
-		local := ui.Rect{W: box.W, H: box.H}
-		switch {
-		case s.Blur > 0:
-			p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, local, [4]float32{}) })
-		case s.Fill.A > 0:
-			p.FillPath(path, s.Fill)
+	path := s.Shape.pathAt(box.X, box.Y, box.W, box.H)
+	switch {
+	case s.Blur > 0:
+		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })
+	case s.Fill.A > 0:
+		p.FillPath(path, s.Fill)
+	}
+	if s.Edge.A > 0 {
+		width := s.Width
+		if width == 0 {
+			width = 1
 		}
-		if s.Edge.A > 0 {
-			width := s.Width
-			if width == 0 {
-				width = 1
-			}
-			p.StrokePath(path, width, s.Edge)
-		}
-	})
+		p.StrokePath(path, width, s.Edge)
+	}
 }
 
 // Paint 给元素 e 挂上这块面，并把元素的圆角设成同样的大小：mygo 按它裁里面的内容（Clip 时）、画阴影和焦点框。
