@@ -2,8 +2,6 @@ package acctrpc
 
 import (
 	"cmp"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,8 +25,8 @@ func NormalizeTool(name string) string {
 	}
 }
 
-// CurrentAccount 返回家目录 home 下 tool 当前生效的账号或中转名称、稳定账号 ID 与是否为中转。
-// Claude 在默认配置目录外另设 CLAUDE_CONFIG_DIR 时沿用其目录名语义。
+// CurrentAccount 返回家目录 home 下 tool 默认槽位当前生效的账号或中转名称、稳定账号 ID 与是否为中转。
+// 供切号、归档与客户端 RPC 路径使用：Claude 固定读取默认配置目录（不看 CLAUDE_CONFIG_DIR）。
 func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 	switch NormalizeTool(tool) {
 	case acctlog.ToolCodex:
@@ -36,7 +34,7 @@ func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 	case acctlog.ToolAgy:
 		return agy.CurrentAccount(home)
 	default:
-		name = currentClaudeName(home)
+		name = account.Current(home)
 		isTarget = account.IsTarget(home, name)
 		if !isTarget {
 			accountID = claudeswitch.CurrentAccountID(home)
@@ -45,14 +43,22 @@ func CurrentAccount(home, tool string) (name, accountID string, isTarget bool) {
 	}
 }
 
-func currentClaudeName(home string) string {
-	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
-		resolved := account.ConfigDir(raw, home)
-		if resolved != account.ConfigDir(filepath.Join(home, ".claude"), home) {
-			return strings.TrimLeft(filepath.Base(resolved), ".")
+// CurrentSessionAccount 返回当前会话进程（结合 CLAUDE_CONFIG_DIR）所属的账号或中转名称、稳定账号 ID 与是否为中转。
+// 供 SessionStart hook 登记会话归属使用；独立 CLAUDE_CONFIG_DIR 会从该目录读取对应账号 ID，不混用主号。
+func CurrentSessionAccount(home, tool string) (name, accountID string, isTarget bool) {
+	switch NormalizeTool(tool) {
+	case acctlog.ToolCodex:
+		return codex.CurrentAccount(home)
+	case acctlog.ToolAgy:
+		return agy.CurrentAccount(home)
+	default:
+		name = account.NameAt(home)
+		isTarget = account.IsTarget(home, name)
+		if !isTarget {
+			accountID = claudeswitch.CurrentAccountIDForEnv(home)
 		}
+		return name, accountID, isTarget
 	}
-	return account.Current(home)
 }
 
 // RecordSwitch 在切号、归档或完成登录后向统一账号切换日志追加一条记录。

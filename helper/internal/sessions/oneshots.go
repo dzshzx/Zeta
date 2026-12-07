@@ -218,7 +218,7 @@ func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, 
 
 func registerSessionAccount(home string, target harness.SessionStartInfo, now time.Time) error {
 	tool := acctrpc.NormalizeTool(target.Harness)
-	name, accountID, isTarget := acctrpc.CurrentAccount(home, tool)
+	name, accountID, isTarget := acctrpc.CurrentSessionAccount(home, tool)
 	name = cmp.Or(name, tool)
 	return acctlog.AppendSession(acctlog.DataDir(home), acctlog.SessionEntry{
 		Tool:      tool,

@@ -98,3 +98,55 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 		t.Fatalf("登记失败应写 stderr：%q", stderr.String())
 	}
 }
+
+func TestCmdSessionStartUsesConfigDirAccountID(t *testing.T) {
+	home := t.TempDir()
+	dataDir := filepath.Join(home, "usage-data")
+	t.Setenv("HOME", home)
+	t.Setenv("AGENT_USAGE_DATA_DIR", dataDir)
+
+	// 主目录登录主号 uuid-main。
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-main"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 独立配置目录 .claude-batch 登录另一个账号 uuid-batch。
+	batchDir := filepath.Join(home, ".claude-batch")
+	if err := os.MkdirAll(batchDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, ".claude.json"), []byte(`{"oauthAccount":{"accountUuid":"uuid-batch"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 独立配置目录 .claude-empty 未登录（无 .claude.json），不得串用主号 uuid-main。
+	emptyDir := filepath.Join(home, ".claude-empty")
+	if err := os.MkdirAll(emptyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	e := &harness.Env{Home: home, Name: "zeta-test"}
+	s1 := "33333333-3333-3333-3333-333333333331"
+	s2 := "33333333-3333-3333-3333-333333333332"
+
+	t.Setenv("CLAUDE_CONFIG_DIR", batchDir)
+	var out, errBuf bytes.Buffer
+	o := fsutil.NewEmitter(&out)
+	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"session_id":"`+s1+`","source":"startup"}`), &errBuf); err != nil {
+		t.Fatalf("batch session-start err=%v", err)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", emptyDir)
+	if err := CmdSessionStartWithStderr(e, o, strings.NewReader(`{"session_id":"`+s2+`","source":"startup"}`), &errBuf); err != nil {
+		t.Fatalf("empty session-start err=%v", err)
+	}
+
+	entries, bad, err := acctlog.ReadSessions(dataDir, acctlog.ToolClaude)
+	if err != nil || bad != 0 || len(entries) != 2 {
+		t.Fatalf("ReadSessions = %d (bad=%d err=%v): %+v", len(entries), bad, err, entries)
+	}
+	if entries[0].Account != "claude-batch" || entries[0].AccountID != "uuid-batch" {
+		t.Fatalf("独立目录应读自身 accountUuid：%+v", entries[0])
+	}
+	if entries[1].Account != "claude-empty" || entries[1].AccountID != "" {
+		t.Fatalf("未登录独立目录不得串用主号 accountUuid：%+v", entries[1])
+	}
+}

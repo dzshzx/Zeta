@@ -399,15 +399,16 @@ func inferLimitID(kind, group, scope string) string {
 	case kind == "session" && scope == "":
 		return "five_hour"
 	case (group == "weekly" || strings.HasPrefix(kind, "weekly")) && scope != "":
-		return "seven_day_" + normalizeIDToken(scope)
+		return "seven_day_" + NormalizeIDToken(scope)
 	case (group == "session" || strings.HasPrefix(kind, "session")) && scope != "":
-		return "five_hour_" + normalizeIDToken(scope)
+		return "five_hour_" + NormalizeIDToken(scope)
 	default:
 		return cmp.Or(strings.TrimSpace(kind), strings.TrimSpace(group))
 	}
 }
 
-func normalizeIDToken(s string) string {
+// NormalizeIDToken 将模型或额度组名称规范化为小写字母数字与单下划线标识。
+func NormalizeIDToken(s string) string {
 	var b strings.Builder
 	prevUnderscore := false
 	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
@@ -473,7 +474,7 @@ func fixedWindows(five, seven, opus, sonnet *usageWindow, scoped []usageWindow) 
 		if m.DisplayName == "" || slices.ContainsFunc(out, func(w Window) bool { return w.Scope == m.DisplayName }) {
 			continue
 		}
-		add(&m, "weekly_scoped", "weekly", m.DisplayName, "seven_day_"+normalizeIDToken(m.DisplayName), reading.WeeklyMinutes)
+		add(&m, "weekly_scoped", "weekly", m.DisplayName, "seven_day_"+NormalizeIDToken(m.DisplayName), reading.WeeklyMinutes)
 	}
 	return out
 }
@@ -594,13 +595,6 @@ func eventToWindow(w *eventWindow, kind, group, limitID string, winMins int) (Wi
 	return nw, true
 }
 
-func cleanPercent(p float64) float64 {
-	if math.IsNaN(p) || math.IsInf(p, 0) || math.Abs(p) >= 1e6 {
-		return p
-	}
-	return math.Round(p*1e9) / 1e9
-}
-
 // ParseQuotaPayload 统一解析 get_usage 应答、rate_limit_event 整行或裸 rate_limit_info JSON 为 Snapshot。
 // 非额度 JSON（如普通消息、null、数组或空对象）返回 ErrNotUsage。
 func ParseQuotaPayload(raw []byte, now time.Time) (Snapshot, error) {
@@ -688,7 +682,7 @@ func SnapshotReadingEntries(tool, acctName, acctID string, snap Snapshot) []read
 			AccountID:     acctID,
 			LimitID:       limitID,
 			WindowMinutes: winMins,
-			Used:          cleanPercent(w.Used * 100),
+			Used:          reading.CleanPercent(w.Used * 100),
 			ResetsAt:      w.ResetsAt.Unix(),
 			Step:          w.Step,
 		})
@@ -701,7 +695,7 @@ func SnapshotReadingEntries(tool, acctName, acctID string, snap Snapshot) []read
 func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 	if i := slices.IndexFunc(windows, func(o Window) bool { return o.Kind == w.Kind && o.Scope == w.Scope }); i >= 0 {
 		w.Active = windows[i].Active
-		if windowEqual(windows[i], w) {
+		if windows[i].Equal(w) {
 			return windows, cloned
 		}
 		if !cloned {
@@ -722,11 +716,12 @@ func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 	return append(windows, w), true
 }
 
-func windowEqual(a, b Window) bool {
-	return a.Kind == b.Kind && a.Group == b.Group && a.Scope == b.Scope &&
-		a.LimitID == b.LimitID && a.WindowMinutes == b.WindowMinutes && a.Step == b.Step &&
-		a.Used == b.Used && a.ResetsAt.Equal(b.ResetsAt) && a.Severity == b.Severity &&
-		a.Active == b.Active && a.Label == b.Label && a.LabelCode == b.LabelCode
+// Equal 比较两个额度窗口的全部导出字段是否语义相同。
+func (w Window) Equal(other Window) bool {
+	return w.Kind == other.Kind && w.Group == other.Group && w.Scope == other.Scope &&
+		w.LimitID == other.LimitID && w.WindowMinutes == other.WindowMinutes && w.Step == other.Step &&
+		w.Used == other.Used && w.ResetsAt.Equal(other.ResetsAt) && w.Severity == other.Severity &&
+		w.Active == other.Active && w.Label == other.Label && w.LabelCode == other.LabelCode
 }
 
 func seconds(v *float64) time.Time {

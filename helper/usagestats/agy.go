@@ -14,53 +14,14 @@ import (
 const agyDefaultAccount = acctlog.ToolAgy
 
 var (
-	agyPrimary   = newAgySource(agyDefaultAccount)
+	agyPrimary   = newBuiltInToolSource(acctlog.ToolAgy, agyDefaultAccount, true, nil)
 	agyTargetSrc = agyPrimary.cloneAs(targetSource)
 )
 
-type agySource struct {
-	baseSource
-}
+func init() { agyPrimary.syncFn = syncAgySource }
 
-func newAgySource(acct string) *agySource {
-	name := sourceKey(acctlog.ToolAgy, acct)
-	if isTargetSource(acct) {
-		name = targetSourceFor(acctlog.ToolAgy)
-	}
-	return &agySource{
-		baseSource: baseSource{
-			name:               name,
-			tool:               acctlog.ToolAgy,
-			account:            acct,
-			currency:           "USD",
-			symbol:             "$",
-			builtInPricing:     true,
-			longContextPremium: true,
-		},
-	}
-}
-
-func (s *agySource) cloneAs(acct string) *agySource {
-	own := newAgySource(acct)
-	own.priceFrom = agyPrimary.name
-	return own
-}
-
-func (s *agySource) ParsePrices(string) []PriceRow { return nil }
-
-func (s *agySource) ModelKey(model string) string {
-	return usage.ModelKey(acctlog.ToolAgy, model)
-}
-
-func (s *agySource) CollectReadings(ctx *Context) error {
-	return collectReadingsFor(ctx, s)
-}
-
-// Sync 扫描 Antigravity 全部会话（含 invoke_subagent 与 /swarm 后代），所有 Agy 账号共用同一轮扫描结果。
-func (s *agySource) Sync(ctx *Context) (SyncStats, error) {
-	if s != agyPrimary {
-		return sessionStats(ctx, s)
-	}
+// syncAgySource 扫描 Antigravity 全部会话（含 invoke_subagent 与 /swarm 后代），所有 Agy 账号共用同一轮扫描结果。
+func syncAgySource(ctx *Context) (SyncStats, error) {
 	root := ctx.Args.AgyHome
 	if root == "" || !isDir(root) {
 		ctx.toolSync[acctlog.ToolAgy] = &toolSyncStats{added: map[string]int{}}
@@ -80,7 +41,7 @@ func (s *agySource) Sync(ctx *Context) (SyncStats, error) {
 		return stats, err
 	}
 	ctx.toolSync[acctlog.ToolAgy] = &toolSyncStats{SyncStats: stats, added: addedBySource}
-	stats.EventsAdded = addedBySource[s.name]
+	stats.EventsAdded = addedBySource[agyPrimary.name]
 	return stats, nil
 }
 

@@ -233,9 +233,20 @@ func (s *Store) CurrentAccount(home string) (name, accountID string, isRelay boo
 	if !info.Valid {
 		return "", "", false
 	}
+	return s.resolveAccountName(home, ds, ref), ref.key, false
+}
+
+// resolveAccountName 先检验 ds.Current 对应单个槽位，未命中时再回退扫描 slots/ 目录。
+func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef) string {
+	if ValidAccountName(ds.Current) {
+		slotRef, info := s.inspectCredFile(s.SlotPath(home, ds.Current))
+		if info.Valid && slotRef.key == activeRef.key {
+			return ds.Current
+		}
+	}
 	slots, _ := s.readSlots(home)
-	matched := matchSlot(ref.key, ds.Current, slots)
-	return cmp.Or(matched, s.spec.Builtin), ref.key, false
+	matched := matchSlot(activeRef.key, ds.Current, slots)
+	return cmp.Or(matched, s.spec.Builtin)
 }
 
 // LoadDiskState 读取 state.json；不存在或损坏时返回初始化好的空状态。
@@ -607,16 +618,20 @@ func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots ma
 }
 
 func (s *Store) ensureMigrated(home string) {
+	_, _, _, _ = s.ensureMigratedInspect(home)
+}
+
+func (s *Store) ensureMigratedInspect(home string) (ds DiskState, ref slotRef, info CredInfo, isRelay bool) {
 	if home == "" {
-		return
+		return DiskState{}, slotRef{}, CredInfo{}, false
 	}
-	ds := s.LoadDiskState(home)
+	ds = s.LoadDiskState(home)
 	if s.activeRelayFromState(home, ds) != "" {
-		return
+		return ds, slotRef{}, CredInfo{}, true
 	}
-	ref, info := s.inspectActiveCred(home)
+	ref, info = s.inspectActiveCred(home)
 	if !info.Valid || ref.key == "" {
-		return
+		return ds, ref, info, false
 	}
 	q := QuotaStore{Store: s, Home: home}
 	needsOldKey := func(oldKey string) bool {
@@ -638,20 +653,25 @@ func (s *Store) ensureMigrated(home string) {
 		}
 	}
 	if !need {
-		return
+		return ds, ref, info, false
 	}
 	_ = s.withStateLock(home, func() error {
 		_ = s.readStateLocked(home)
 		return nil
 	})
+	ds = s.LoadDiskState(home)
+	return ds, ref, info, s.activeRelayFromState(home, ds) != ""
 }
 
-func (s *Store) writeActiveCredToSlot(home, name string) bool {
+func (s *Store) writeActiveCredToSlot(home, name string) (bool, error) {
 	data, err := os.ReadFile(s.spec.ActiveCredPath(home))
 	if err != nil || len(bytes.TrimSpace(data)) == 0 {
-		return false
+		return false, err
 	}
-	return atomicfile.Write(s.SlotPath(home, name), data, 0o600) == nil
+	if err := atomicfile.Write(s.SlotPath(home, name), data, 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // syncRefreshedCredLocked 在活跃凭据被引擎自动刷新后保留原账号身份：将刷新后的凭据写回对应槽位，
@@ -665,7 +685,7 @@ func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[st
 		if slots[matched].fileFP == activeRef.fileFP {
 			return
 		}
-		if s.writeActiveCredToSlot(home, matched) {
+		if ok, _ := s.writeActiveCredToSlot(home, matched); ok {
 			slots[matched] = activeRef
 		}
 		return
@@ -681,7 +701,7 @@ func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[st
 	if oldSlot.hasAccountID && activeRef.hasAccountID {
 		return
 	}
-	if !s.writeActiveCredToSlot(home, ds.Current) {
+	if ok, _ := s.writeActiveCredToSlot(home, ds.Current); !ok {
 		return
 	}
 	slots[ds.Current] = activeRef
@@ -830,11 +850,8 @@ func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, prefer
 	if matched := matchSlot(ref.key, snap.ds.Current, snap.slots); matched != "" {
 		// 身份键命中同一槽位但凭据文件内容已变化（令牌刷新或重新登录同一账号）时，仍须将新凭据写回槽位。
 		if snap.slots[matched].fileFP != ref.fileFP {
-			data, err := os.ReadFile(s.spec.ActiveCredPath(home))
-			if err != nil || len(bytes.TrimSpace(data)) == 0 {
-				return "", err
-			}
-			if err := atomicfile.Write(s.SlotPath(home, matched), data, 0o600); err != nil {
+			ok, err := s.writeActiveCredToSlot(home, matched)
+			if !ok {
 				return "", err
 			}
 			snap.slots[matched] = ref

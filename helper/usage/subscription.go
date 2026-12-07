@@ -82,8 +82,13 @@ var agyCarbonIncreaseAt = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 // SubscriptionRuleFor 返回 (工具, 模型, 档位) 在时刻 at 生效的订阅折算规则。
 func SubscriptionRuleFor(tool, model, tier string, at time.Time) SubscriptionRule {
 	t := normTool(tool)
-	norm := NormalizeModel(t, model)
-	normTier := normTierName(tier)
+	return SubscriptionRuleForNormalized(t, NormalizeModel(t, model), tier, at)
+}
+
+// SubscriptionRuleForNormalized 按已归一化的模型名返回 (工具, 模型, 档位) 在时刻 at 生效的订阅折算规则。
+func SubscriptionRuleForNormalized(tool, norm, tier string, at time.Time) SubscriptionRule {
+	t := normTool(tool)
+	normTier := NormalizeTier(tier)
 
 	rule := SubscriptionRule{
 		ModelFactor:       1.0,
@@ -103,7 +108,8 @@ func SubscriptionRuleFor(tool, model, tier string, at time.Time) SubscriptionRul
 	}
 }
 
-func normTierName(tier string) string {
+// NormalizeTier 将各家日志中的服务档位名归一为 standard / fast / batch / flex。
+func NormalizeTier(tier string) string {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
 	case "", "default", "auto", "standard":
 		return "standard"

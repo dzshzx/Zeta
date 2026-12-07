@@ -45,6 +45,11 @@ func Valid(name string) bool {
 // Name 返回本进程（按 HOME 与 CLAUDE_CONFIG_DIR）所属的名字。
 func Name() string {
 	home, _ := os.UserHomeDir()
+	return NameAt(home)
+}
+
+// NameAt 返回指定家目录 home（结合当前 CLAUDE_CONFIG_DIR）所属的账号或非账号目标名。
+func NameAt(home string) string {
 	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
 		resolved := ConfigDir(raw, home)
 		if resolved != ConfigDir(filepath.Join(home, ".claude"), home) {

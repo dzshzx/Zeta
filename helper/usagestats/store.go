@@ -13,15 +13,7 @@ import (
 
 // fileState 是一个会话文件的解析状态，随读取进度存在 files.state 里（JSON）。
 type fileState struct {
-	Agent         *string  `json:"agent,omitempty"`
-	Lines         int64    `json:"lines,omitempty"`         // 不可 Seek 文件（如 .jsonl.zst）已处理行数
-	ModUnixNano   int64    `json:"mod_unix_nano,omitempty"` // 文件修改时间（用于 .zst 等非追加偏移变更检测）
-	Size          int64    `json:"size,omitempty"`          // 文件字节大小
-	LastTotals    [3]int64 `json:"last_totals,omitempty"`   // Codex 累计 token 游标（增量计算）
-	HasLastTotals bool     `json:"has_last_totals,omitempty"`
-	Model         string   `json:"model,omitempty"`
-	ServiceTier   string   `json:"service_tier,omitempty"`
-	SessionID     string   `json:"session_id,omitempty"`
+	Agent *string `json:"agent,omitempty"`
 }
 
 type cycleEntry struct {
@@ -112,6 +104,10 @@ type Context struct {
 	claudeDeferred  []*Event
 	// 多工具统一账号归属索引（session-accounts.jsonl + account-switches.jsonl）
 	attrib map[string]*toolAttribution
+	// 单次双向同步握手期间的本机账号映射缓存，导入远端新行或握手结束时失效
+	syncAccounts       []syncAccount
+	syncAccountsCache  bool
+	syncAccountsLoaded bool
 }
 
 type toolSyncStats struct {
@@ -305,14 +301,7 @@ func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 }
 
 func (ctx *Context) bookForTool(tool string) (*PriceBook, error) {
-	switch tool {
-	case acctlog.ToolCodex:
-		return ctx.Book(codexPrimary, false)
-	case acctlog.ToolAgy:
-		return ctx.Book(agyPrimary, false)
-	default:
-		return ctx.Book(primary, false)
-	}
+	return ctx.Book(specForTool(tool).primary, false)
 }
 
 // AddReading 写入一条额度读数（默认推断 Claude 整数步长兼容旧测试辅助）；完整字段走 AddReadingFull。
@@ -393,7 +382,7 @@ func (ctx *Context) syncFiles(src Source, paths []string, nameOf func(string) st
 				}
 			}
 		}
-		if size == offset && (state.ModUnixNano == 0 || state.ModUnixNano == info.ModTime().UnixNano()) {
+		if size == offset {
 			continue
 		}
 		if size < offset { // 文件被重写，从头再读；唯一键保证不重复计数

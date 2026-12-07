@@ -101,7 +101,23 @@ func loginEnded(oauth *object) bool {
 
 // CurrentAccountID 轻量读取 home/.claude.json 的 oauthAccount.accountUuid；未登录或文件不可读时返回空串。
 func CurrentAccountID(home string) string {
-	data, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	return readAccountUUID(filepath.Join(home, ".claude.json"))
+}
+
+// CurrentAccountIDForEnv 按当前进程的 CLAUDE_CONFIG_DIR 轻量读取对应 .claude.json 的 oauthAccount.accountUuid；
+// 当 CLAUDE_CONFIG_DIR 指向 ~/.claude 之外的独立配置目录时，只读该目录下的 .claude.json，不回退到主目录。
+func CurrentAccountIDForEnv(home string) string {
+	if raw := os.Getenv("CLAUDE_CONFIG_DIR"); raw != "" {
+		resolved := account.ConfigDir(raw, home)
+		if resolved != account.ConfigDir(filepath.Join(home, ".claude"), home) {
+			return readAccountUUID(filepath.Join(resolved, ".claude.json"))
+		}
+	}
+	return CurrentAccountID(home)
+}
+
+func readAccountUUID(path string) string {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}

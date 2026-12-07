@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/acctlog"
-	"github.com/dzshzx/Zeta/helper/claudeswitch"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -51,15 +49,12 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, er
 		}
 		return t, a, "", false, nil
 	}
-	name, target = currentAccount()
+	name, acctID, target = currentAccount()
 	if target {
 		return acctlog.ToolClaude, name, "", true, nil
 	}
 	if !isAccountName(name) {
 		return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", name)
-	}
-	if home, herr := os.UserHomeDir(); herr == nil {
-		acctID = claudeswitch.CurrentAccountID(home)
 	}
 	return acctlog.ToolClaude, name, acctID, false, nil
 }

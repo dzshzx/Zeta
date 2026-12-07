@@ -105,7 +105,11 @@ func switchAccounts(args *Args) (map[string]string, error) {
 }
 
 // localSyncAccounts 汇总本机各工具已知的 (tool, account, account_id) 映射表，供同步握手与跨机槽位对齐。
+// 在单次 exchange / servePeer 握手期间复用缓存，避免同一轮握手重复扫表与重读 JSONL 日志。
 func localSyncAccounts(ctx *Context) ([]syncAccount, error) {
+	if ctx.syncAccountsCache && ctx.syncAccountsLoaded {
+		return ctx.syncAccounts, nil
+	}
 	byKey := map[[2]string]string{}
 	set := func(tool, acct, id string) {
 		if id == "" || !validToolAccount(tool, acct) {
@@ -155,6 +159,10 @@ UNION SELECT DISTINCT tool, account, account_id FROM readings WHERE account_id I
 		}
 		return cmp.Compare(a.Account, b.Account)
 	})
+	if ctx.syncAccountsCache {
+		ctx.syncAccounts = out
+		ctx.syncAccountsLoaded = true
+	}
 	return out, nil
 }
 
@@ -215,6 +223,7 @@ func (ctx *Context) syncLocal() error {
 		}
 	}
 	ctx.localSynced = true
+	ctx.syncAccountsLoaded = false
 	return nil
 }
 
@@ -250,6 +259,8 @@ func runPeer(args *Args, r io.Reader, w io.Writer) error {
 
 // servePeer 是 peer 的本体，与发起方的 exchange 一问一答。
 func servePeer(ctx *Context, r io.Reader, w io.Writer) error {
+	ctx.syncAccountsCache, ctx.syncAccountsLoaded = true, false
+	defer func() { ctx.syncAccountsCache, ctx.syncAccountsLoaded = false, false }()
 	fr, fw := newFrameReader(r), newFrameWriter(w)
 	_, theirs, err := readMessage(ctx, fr)
 	if err != nil {
@@ -270,6 +281,8 @@ func servePeer(ctx *Context, r io.Reader, w io.Writer) error {
 
 // exchange 是 sync 发起方的一边：先报本机的向量，收对端发来的、本机缺的行，再发对端缺的行，最后收对端的导入结果。
 func exchange(ctx *Context, r io.Reader, w io.Writer) (pulled, pushed *importStats, err error) {
+	ctx.syncAccountsCache, ctx.syncAccountsLoaded = true, false
+	defer func() { ctx.syncAccountsCache, ctx.syncAccountsLoaded = false, false }()
 	fr, fw := newFrameReader(r), newFrameWriter(w)
 	if err := writeMessage(ctx, fw, nil, false); err != nil {
 		return nil, nil, err
@@ -572,6 +585,9 @@ func readMessage(ctx *Context, fr *frameReader) (*importStats, map[string]int64,
 	}
 	if err := ctx.DB.Tx(func() error { return in.lines(br) }); err != nil {
 		return nil, nil, err
+	}
+	if in.stats.EventsAdded > 0 || in.stats.ReadingsAdded > 0 {
+		ctx.syncAccountsLoaded = false
 	}
 	return in.stats, h.Vector, nil
 }

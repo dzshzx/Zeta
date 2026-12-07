@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -454,5 +455,73 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 		if b := parsed.Sources[key]; b == nil || len(b.Cycles) != 1 || b.Cycles[0].Cost <= 0 {
 			t.Errorf("JSON source %s 周期异常: %+v", key, b)
 		}
+	}
+}
+
+func TestCodexRolloutReadingsDedupeAndDetectDrop(t *testing.T) {
+	ctx := newTestContext(t)
+	var resets int64 = 1_795_000_000
+	sessionDir := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "07")
+	rollout := filepath.Join(sessionDir, "rollout-2026-12-07T10-00-00-11111111-1111-1111-1111-111111111111.jsonl")
+
+	writeLines := []string{
+		`{"timestamp":"2026-12-07T02:00:00Z","type":"session_meta","payload":{"id":"11111111-1111-1111-1111-111111111111","model_provider":"openai"}}`,
+		`{"timestamp":"2026-12-07T02:00:01Z","type":"turn_context","payload":{"model":"gpt-5.4"}}`,
+		fmt.Sprintf(`{"timestamp":"2026-12-07T02:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":0,"output_tokens":100,"reasoning_output_tokens":0,"total_tokens":1100}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":40,"window_minutes":10080,"resets_at":%d}}}}`, resets),
+		// 同百分比重复事件：应被 reading.Next 去重，不重复写读数行。
+		fmt.Sprintf(`{"timestamp":"2026-12-07T02:02:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2000,"cached_input_tokens":0,"output_tokens":200,"reasoning_output_tokens":0,"total_tokens":2200}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":40,"window_minutes":10080,"resets_at":%d}}}}`, resets),
+		// 同周期显著回落（40 -> 5）：应写入带 dropped_from=40 的读数行。
+		fmt.Sprintf(`{"timestamp":"2026-12-07T02:03:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3000,"cached_input_tokens":0,"output_tokens":300,"reasoning_output_tokens":0,"total_tokens":3300}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":5,"window_minutes":10080,"resets_at":%d}}}}`, resets),
+		// 回落后升高（5 -> 15）：正常写入且 dropped_from 为空。
+		fmt.Sprintf(`{"timestamp":"2026-12-07T02:04:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":4000,"cached_input_tokens":0,"output_tokens":400,"reasoning_output_tokens":0,"total_tokens":4400}},"rate_limits":{"limit_id":"codex","secondary":{"used_percent":15,"window_minutes":10080,"resets_at":%d}}}}`, resets),
+	}
+	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rollout, []byte(strings.Join(writeLines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatalf("codex sync: %v", err)
+	}
+	rows, err := ctx.DB.Query("SELECT used_percent, dropped_from FROM readings WHERE source='codex:codex' AND limit_id='codex' ORDER BY ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("期望去重后共 3 条读数（40, 5<-40, 15），实际 %d 条: %+v", len(rows), rows)
+	}
+	if rows[0].Float("used_percent") != 40 || !rows[0].IsNull("dropped_from") {
+		t.Errorf("第 1 条异常: %+v", rows[0])
+	}
+	if rows[1].Float("used_percent") != 5 || rows[1].IsNull("dropped_from") || rows[1].Float("dropped_from") != 40 {
+		t.Errorf("第 2 条应记 dropped_from=40: %+v", rows[1])
+	}
+	if rows[2].Float("used_percent") != 15 || !rows[2].IsNull("dropped_from") {
+		t.Errorf("第 3 条异常: %+v", rows[2])
+	}
+}
+
+func TestOpenDBRebuildsCorruptAndKeepsLocked(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "usage.db")
+	if err := os.WriteFile(dbPath, []byte("not a sqlite file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDB(dir)
+	if err != nil {
+		t.Fatalf("损坏文件应自动重建: %v", err)
+	}
+	ver, err := db.userVersion()
+	db.Close()
+	if err != nil || ver != schemaVersion {
+		t.Fatalf("重建后 user_version = %d (err=%v), want %d", ver, err, schemaVersion)
+	}
+	if isCorruptSQLiteErr(errors.New("database is locked (SQLITE_BUSY)")) {
+		t.Errorf("SQLITE_BUSY 不应被判为损坏")
+	}
+	if !isCorruptSQLiteErr(errors.New("file is not a database")) {
+		t.Errorf("file is not a database 应被判为损坏")
 	}
 }

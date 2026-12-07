@@ -849,18 +849,25 @@ var agyTimeLayouts = []string{
 	"2006-01-02 15:04:05.999999999Z07:00",
 }
 
-func parseISOMillis(s string) int64 {
+func parseAgyTime(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return 0
+		return time.Time{}, false
 	}
 	for _, layout := range agyTimeLayouts {
 		if t, err := time.Parse(layout, s); err == nil {
 			if t.Year() <= 1971 {
-				return 0
+				return time.Time{}, false
 			}
-			return t.UnixMilli()
+			return t, true
 		}
+	}
+	return time.Time{}, false
+}
+
+func parseISOMillis(s string) int64 {
+	if t, ok := parseAgyTime(s); ok {
+		return t.UnixMilli()
 	}
 	return 0
 }

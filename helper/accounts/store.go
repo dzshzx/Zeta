@@ -201,7 +201,9 @@ func (s QuotaStore) Event(info []byte, now time.Time) (snap Snapshot, changed bo
 		err = s.save(in.UUID, snap)
 	}
 	quotaMu.Unlock()
-	recordClaudeReadings(s.Home, in.UUID, snap, now)
+	if changed {
+		recordClaudeReadings(s.Home, in.UUID, snap, now)
+	}
 	return snap, changed, err
 }
 
