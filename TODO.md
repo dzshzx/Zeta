@@ -69,7 +69,7 @@
 - [ ] **Codex 权限模型按沙箱与审批分离适配（设置页原生三项 + 聊天页审批三档）。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **补齐 Codex 历史用户图片恢复与敏感提问（`isSecret`）遮罩输入。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
+- [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **后台任务入口汇总收口到 `helper`/`hub/mobile` 并补齐 iOS 侧栏缺口。** 做法：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，四端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`；同步补齐 `ios/Zeta/` 侧栏分组、行尾状态与归档前结束运行中会话的校验。
 - [ ] **Android 侧栏会话操作全面切复合键 `pinKey` 并迁移导出至中枢 RPC。** 做法：将 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionPane.kt`、`app/src/main/kotlin/com/dzshzx/zeta/core/SessionList.kt` 与 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubSessionOps.kt` 中以裸 `id` 索引的会话操作统一改为复合键 `pinKey`，删除会话不再提前 `closeSessions`，移除 `hubPinnedKeys`/`mergeActivities` 本地镜像；将 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionExporter.kt` 迁移至 `hub/mobile` 的 `export` RPC；同步补齐三处依赖中枢投影的侧栏口径细节（删除弹窗摘要无标题兜底、重命名默认草稿在线模式 40 字截断、结束确认框透传 `occupant`）。
 - [ ] **三端侧栏与后台任务文案表收敛。** 做法：合并 `helper/locales/`、`app/src/main/locales/` 与 `windows/` 中重复的 `tasks*` 条目以及 Android 内部重复键；修正 Windows 侧栏 `searchStatus*` 命名、`Monitor` 文案与英文复数形式；补齐 `ios/Zeta/` 的 `Localizable.xcstrings` 缺项并统一「置顶」的英文动词。
@@ -83,3 +83,4 @@
 - [ ] **Skills 页支持识别带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 结构的目录只会加载一个版本：有 `stable` 时用 `stable`，否则取 SemVer 最高的版本。`helper/claudecfg/agy.go` 的 `readSkillDir` 目前只扫一层目录，导致这类包在用户级目录里显示为缺少 `SKILL.md` 的技能，在工作区、插件等目录里只有包名、没有说明。仅通过读代码发现，手头暂时没有这种目录结构的技能。做法：按 `agy` 的规则选出对应版本并读取其 `SKILL.md`。等手头有这类技能时再做。
 - [ ] **给 iOS 补界面和状态模型的测试。** `ios/ZetaTests/` 现有 17 个用例：真起 Go 核心核对 C 接口和 JSON 两头对得上、模型 JSON 编解码、子代理、Markdown 与公式各一组。相比另两端缺的是界面和状态模型（`AppModel`、会话操作、输入栏）的测试、和 Go 共用的 testdata（`hub/mobile/testdata` 的状态样例、`client/mdmarks/testdata` 的 Markdown 用例）、文字表检查。等 iOS 版不再是试验阶段、`ios-ci.yml` 进了日常流程以后再做：现在写了也没有地方跑。
 - [ ] **Android 端将手机自动化、数字助理与 LSPosed 拆出 Gradle 内部子模块。** `app/` 目前混放了核心 SSH/聊天客户端与 `phone/`（约 1.86 万行）、`assistant/`（约 4,200 行）、`xposed/`（约 570 行）等本机设备控制子系统，单模块超 10 万行。做法：在 Gradle 内部将本机设备控制子系统拆为独立子模块（仍打入同一 APK），在编译期约束依赖方向。等核心逻辑向 Go 中枢收敛告一段落、模块边界稳定后再拆。
+- [ ] **Codex 敏感提问（`isSecret`）支持三端遮罩输入。** `helper/codexbridge/prompts.go` 已读取 `isSecret` 但未透传，核心 `helper/prompt/prompt.go` 与三端提问弹窗均无保密遮罩字段；目前仍可明文提交且实际触发极少。等实际遇到 Codex 在提问弹窗索要密码或密钥的场景时再扩展协议与三端界面。
