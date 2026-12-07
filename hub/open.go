@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -277,6 +278,7 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 		defer cancel()
+		conn.syncPhoneProvider(ctx, h, 10*time.Second)
 		conv, err := conn.client.Open(ctx, chatSpec)
 		h.post(func() {
 			h.finishOpening(att, conv, cwdProblem, err)

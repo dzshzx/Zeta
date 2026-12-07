@@ -371,3 +371,16 @@ func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 		t.Fatal("SetPhoneProvider(false) did not send phone.unregister to connected core")
 	}
 }
+
+func TestPhoneInFlightCASDoesNotZeroOnResetRace(t *testing.T) {
+	c := &chatConn{id: "r-1"}
+	c.decPhoneInFlight()
+	if got := c.phoneInFlight.Load(); got != 0 {
+		t.Fatalf("dec from 0 = %d, want 0", got)
+	}
+	c.phoneInFlight.Store(2)
+	c.decPhoneInFlight()
+	if got := c.phoneInFlight.Load(); got != 1 {
+		t.Fatalf("dec from 2 = %d, want 1", got)
+	}
+}

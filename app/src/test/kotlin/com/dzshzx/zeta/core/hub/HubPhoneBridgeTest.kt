@@ -359,4 +359,109 @@ class HubPhoneBridgeTest {
         assertEquals(PhoneToolCatalog.definitions.size, (params["tools"] as JsonArray).size)
         assertEquals(PhoneToolCatalog.INSTRUCTIONS, params.str("instructions"))
     }
+
+    @Test
+    fun phoneCallResolvesConversationRegisteredOnMainBeforeOpeningBridged() {
+        val localSession = RecordingSession()
+        val rt =
+            testRuntime(
+                app = app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                phoneRegistry =
+                    object : PhoneRegistry {
+                        override fun phoneFor(key: String, backend: String): PhoneSession =
+                            localSession
+
+                        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                        override fun prune(ids: Set<String>) = Unit
+
+                        override fun dropExcept(kept: Set<PhoneSession>) = Unit
+                    },
+            )
+        try {
+            val conv =
+                Conversation(
+                    store = rt.conversations,
+                    cwd = "/tmp",
+                    sessionId = "s-main",
+                    title = "主线程注册对话",
+                    backend = "r-1",
+                    harness = Harnesses.CLAUDE,
+                )
+            val main = MainHandler()
+            val registered = AtomicReference<Conversation?>()
+            val registry = RecordingRegistry(bridged = RecordingSession())
+            val latch = CountDownLatch(1)
+            val bridge =
+                HubPhoneBridge(
+                    phoneToolsEnabled = { true },
+                    phoneRegistry = registry,
+                    main = main,
+                    resolveConversation = { registered.get() },
+                    sendMcpReply = { _, _, _ -> latch.countDown() },
+                )
+
+            // 模拟 applyOnMain 仍在主线程队列中、尚未写入 convById 时就收到 phone.call
+            main.post { registered.set(conv) }
+            assertTrue(
+                bridge.handleEvent(
+                    phoneCallEvent(
+                        requestId = "main-race-1",
+                        convId = "r-1/9",
+                        method = "tools/call",
+                    ),
+                ),
+            )
+            awaitMain(5_000L) { latch.count == 0L }
+            assertEquals(listOf("tools/call" to Harnesses.CLAUDE), localSession.handled)
+            assertTrue("主线程注册完成后不得回退 openBridged", registry.opened.isEmpty())
+            assertTrue("主线程注册完成后不得触发外部胶囊", registry.calls.isEmpty())
+        } finally {
+            rt.host.shutdown()
+        }
+    }
+
+    @Test
+    fun openBridgedTimeoutDoesNotLeakCapsuleCall() {
+        val main = MainHandler()
+        val registry = RecordingRegistry(bridged = RecordingSession())
+        val replyLatch = CountDownLatch(1)
+        val replyRef = AtomicReference<JsonElement>()
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = registry,
+                main = main,
+                resolveConversation = { null },
+                sendMcpReply = { _, _, response ->
+                    replyRef.set(response)
+                    replyLatch.countDown()
+                },
+                mainOpenWaitMs = 30L,
+            )
+
+        assertTrue(
+            bridge.handleEvent(
+                phoneCallEvent(
+                    requestId = "timeout-1",
+                    convId = "",
+                    backend = "r-1",
+                    convKey = "term-timeout",
+                    method = "tools/call",
+                ),
+            ),
+        )
+        // 不推进主线程队列，等工作线程因 mainOpenWaitMs 超时并回送错误
+        assertTrue("超时应回送错误应答", replyLatch.await(5, TimeUnit.SECONDS))
+        assertEquals(
+            -32000,
+            (replyRef.get() as JsonObject)["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int,
+        )
+        // 超时之后主线程队列才执行，不得泄漏 onBridgeCall(started = true)
+        awaitMain(1_000L) { true }
+        assertTrue("超时后主线程延迟执行不得触发 onBridgeCall", registry.calls.isEmpty())
+    }
 }

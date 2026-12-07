@@ -76,13 +76,13 @@ type responseItemPayload struct {
 	Server        string          `json:"server"`
 	ServerLabel   string          `json:"server_label"`
 	Tool          string          `json:"tool"`
-	Arguments     string          `json:"arguments"`
+	Arguments     json.RawMessage `json:"arguments"`
 	Input         json.RawMessage `json:"input"`
 	Output        json.RawMessage `json:"output"`
 	Action        json.RawMessage `json:"action"`
 	Query         string          `json:"query"`
 	RevisedPrompt string          `json:"revised_prompt"`
-	Result        string          `json:"result"`
+	Result        json.RawMessage `json:"result"`
 }
 
 type eventMsgPayload struct {
@@ -495,7 +495,7 @@ func (b *timelineBuilder) consumeMCPCall(ts int64, ri responseItemPayload) {
 	}
 	in := decodeToolInputFor(name, ri.Arguments, ri.Input)
 	b.addToolUse(ts, callID, name, in)
-	if outText := cmp.Or(decodeToolOutput(ri.Output), ri.Result); outText != "" {
+	if outText := cmp.Or(decodeToolOutput(ri.Output), decodeToolOutput(ri.Result)); outText != "" {
 		b.addToolResult(ts, callID, outText, nil)
 	}
 }
@@ -542,8 +542,8 @@ func (b *timelineBuilder) consumeImageGenCall(ts int64, ri responseItemPayload) 
 		in["revisedPrompt"] = ri.RevisedPrompt
 	}
 	b.addToolUse(ts, callID, "image_generation", in)
-	if ri.Result != "" {
-		b.addToolResult(ts, callID, ri.Result, nil)
+	if outText := decodeToolOutput(ri.Result); outText != "" {
+		b.addToolResult(ts, callID, outText, nil)
 	}
 }
 
@@ -659,27 +659,29 @@ func extractContentText(raw json.RawMessage) string {
 	return strings.TrimSpace(strings.Join(texts, "\n"))
 }
 
-func decodeToolInputFor(name, arguments string, rawInput json.RawMessage) map[string]any {
-	out := map[string]any{}
+func decodeToolInputFor(name string, rawArgs, rawInput json.RawMessage) map[string]any {
 	var rawStr string
-	if len(rawInput) > 0 {
-		if json.Unmarshal(rawInput, &out) == nil {
+	for _, raw := range []json.RawMessage{rawInput, rawArgs} {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+			continue
+		}
+		out := map[string]any{}
+		if json.Unmarshal(trimmed, &out) == nil {
 			return out
 		}
-		if json.Unmarshal(rawInput, &rawStr) == nil && rawStr != "" {
-			if json.Unmarshal([]byte(rawStr), &out) == nil {
+		var s string
+		if json.Unmarshal(trimmed, &s) == nil && s != "" {
+			if json.Unmarshal([]byte(s), &out) == nil {
 				return out
+			}
+			if rawStr == "" {
+				rawStr = s
 			}
 		}
 	}
-	if rawStr == "" && arguments != "" {
-		if json.Unmarshal([]byte(arguments), &out) == nil {
-			return out
-		}
-		rawStr = arguments
-	}
 	if rawStr == "" {
-		return out
+		return map[string]any{}
 	}
 	switch name {
 	case "exec":
@@ -708,14 +710,15 @@ func extractApplyPatchPath(patch string) string {
 }
 
 func decodeToolOutput(raw json.RawMessage) string {
-	if len(raw) == 0 {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return ""
 	}
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if json.Unmarshal(trimmed, &s) == nil {
 		return s
 	}
-	return strings.TrimSpace(string(raw))
+	return string(trimmed)
 }
 
 func isInternalUserContext(text string) bool {

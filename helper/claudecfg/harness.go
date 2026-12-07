@@ -32,11 +32,13 @@ type harnessDefaults struct {
 
 // harnessMCP 是一种工具的 MCP 服务器扫描、健康检查与增删改适配器。
 type harnessMCP struct {
-	scan     func(s *Store, cwd string) ([]mcpEntry, error)
-	status   func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
-	addJSON  func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
-	remove   func(s *Store, ctx context.Context, scope, name, cwd string) error
-	setToken func(s *Store, ctx context.Context, scope, name, cwd, token string) error
+	scan         func(s *Store, cwd string) ([]mcpEntry, error)
+	status       func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
+	addJSON      func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
+	upsertUser   func(s *Store, ctx context.Context, name string, cfg *object) error
+	remove       func(s *Store, ctx context.Context, scope, name, cwd string) error
+	setToken     func(s *Store, ctx context.Context, scope, name, cwd, token string) error
+	phoneEnvVars []string // 安装 zeta-phone-use 时写入配置以透传的环境变量名列表
 }
 
 // harnessMemorySkills 是一种工具的记忆/规则文件与 Skill 适配器。
@@ -84,11 +86,12 @@ var (
 			compactWindowKey: "autoCompactWindow",
 		},
 		mcp: harnessMCP{
-			scan:     (*Store).claudeScanMcp,
-			status:   (*Store).claudeMcpStatus,
-			addJSON:  (*Store).claudeAddJSON,
-			remove:   (*Store).claudeRemoveMcp,
-			setToken: (*Store).claudeSetMcpToken,
+			scan:       (*Store).claudeScanMcp,
+			status:     (*Store).claudeMcpStatus,
+			addJSON:    (*Store).claudeAddJSON,
+			upsertUser: (*Store).claudeUpsertUserMcp,
+			remove:     (*Store).claudeRemoveMcp,
+			setToken:   (*Store).claudeSetMcpToken,
 		},
 		memorySkills: harnessMemorySkills{
 			memory:        (*Store).claudeMemory,
@@ -130,6 +133,9 @@ var (
 			// agy 的 MCP 配置直接改文件，不经命令行，用不到 ctx
 			addJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
 				return s.addAgyJSON(scope, name, cfg)
+			},
+			upsertUser: func(s *Store, _ context.Context, name string, cfg *object) error {
+				return s.addAgyJSON("user", name, cfg)
 			},
 			remove: func(s *Store, _ context.Context, scope, name, _ string) error { return s.removeAgyMcp(scope, name) },
 			setToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
@@ -175,12 +181,16 @@ var (
 			addJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
 				return s.addCodexMcpJSON(scope, name, cfg)
 			},
+			upsertUser: func(s *Store, _ context.Context, name string, cfg *object) error {
+				return s.addCodexMcpJSON("user", name, cfg)
+			},
 			remove: func(s *Store, _ context.Context, scope, name, _ string) error {
 				return s.removeCodexMcp(scope, name)
 			},
 			setToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
 				return s.setCodexMcpToken(scope, name, cwd, token)
 			},
+			phoneEnvVars: PhoneMcpEnvVars,
 		},
 		memorySkills: harnessMemorySkills{
 			memory:        (*Store).codexMemory,

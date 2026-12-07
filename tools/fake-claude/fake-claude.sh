@@ -293,7 +293,11 @@ trap stop_phone_mcp EXIT
 
 mcp_send() {
   [ -n "${PHONE_MCP_IN:-}" ] || return 1
-  printf '%s\n' "$1" >&"$PHONE_MCP_IN" 2>/dev/null
+  local rc=0
+  trap '' PIPE
+  { printf '%s\n' "$1" >&"$PHONE_MCP_IN"; } 2>/dev/null || rc=$?
+  trap - PIPE
+  return "$rc"
 }
 
 # 等 stdio MCP 子进程返回 id 为 $1 的应答，放进 MCP_ANSWER；$2 是最多等几毫秒（默认一直等）。

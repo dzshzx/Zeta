@@ -36,7 +36,14 @@ internal class HubPhoneBridge(
     private val resolveConversation: (HubEvent) -> Conversation?,
     private val sendMcpReply: (event: HubEvent, requestId: String, response: JsonElement) -> Unit,
     private val onConvClosed: (String) -> Unit = {},
+    private val mainOpenWaitMs: Long = MAIN_OPEN_WAIT_MS,
 ) {
+    private data class ResolvedPhoneCall(
+        val phone: PhoneSession?,
+        val harness: String,
+        val bridged: Boolean,
+    )
+
     /** 记录按 `(backend, externalKey)` 在途的外部调用次数，供 `PhoneHost.openBridged` 的 `busy` 回调判定。 */
     private val bridgedInFlight = HashMap<String, AtomicInteger>()
 
@@ -44,7 +51,10 @@ internal class HubPhoneBridge(
     fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(phoneToolsEnabled())
 
     companion object {
-        private const val MAIN_OPEN_WAIT_SECONDS = 5L
+        private const val MAIN_OPEN_WAIT_MS = 5_000L
+        private const val OPEN_PENDING = 0
+        private const val OPEN_OWNED = 1
+        private const val OPEN_ABANDONED = 2
 
         /** 按 [enabled] 构造手机工具提供端快照：关闭时清空工具清单以触发 `phone.unregister`。 */
         fun phoneConfigFor(enabled: Boolean): PhoneConfigSpec =
@@ -110,34 +120,36 @@ internal class HubPhoneBridge(
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val requestId = payload.str("request_id")?.takeIf { it.isNotEmpty() } ?: return
         val message = payload["message"] as? JsonObject ?: return
-        val conv = resolveConversation(event)
-        val harness =
-            payload.str("harness").orEmpty().ifEmpty { conv?.harness ?: Harnesses.DEFAULT }
+        val directConv = resolveConversation(event)
+        val explicitHarness = payload.str("harness").orEmpty()
         val backend = event.backend.ifEmpty { Backends.LOCAL }
         val externalKey = externalKeyOf(event, payload)
 
         thread(name = "zeta-hub-phone", isDaemon = true) {
-            val bridged = conv == null
-            val phone: PhoneSession? =
-                if (conv != null) conv.phoneSession else openBridgedSession(backend, externalKey)
-            val reply = executeCall(phone, message, harness, bridged, backend, externalKey)
+            val resolved =
+                if (directConv != null) {
+                    ResolvedPhoneCall(
+                        phone = directConv.phoneSession,
+                        harness = explicitHarness.ifEmpty { directConv.harness },
+                        bridged = false,
+                    )
+                } else {
+                    resolveOnMainOrOpenBridged(event, explicitHarness, backend, externalKey)
+                }
+            val reply = executeCall(resolved, message, backend, externalKey)
             sendMcpReply(event, requestId, reply)
         }
     }
 
     private fun executeCall(
-        phone: PhoneSession?,
+        resolved: ResolvedPhoneCall,
         message: JsonObject,
-        harness: String,
-        bridged: Boolean,
         backend: String,
         externalKey: String,
     ): JsonElement {
-        if (phone == null) {
-            return mcpErrorReply(message, "Phone tools unavailable")
-        }
+        val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
         return try {
-            runCatching { phone.handle(message, harness) }
+            runCatching { phone.handle(message, resolved.harness) }
                 .getOrElse { err ->
                     DiagLog.warn(
                         DiagTopic.App,
@@ -146,35 +158,79 @@ internal class HubPhoneBridge(
                     mcpErrorReply(message, "Phone tool execution failed")
                 }
         } finally {
-            if (bridged) {
+            if (resolved.bridged) {
                 finishBridgedCall(backend, externalKey)
             }
         }
     }
 
-    private fun openBridgedSession(backend: String, externalKey: String): PhoneSession? {
-        val registry = phoneRegistry ?: return null
+    private class PendingMainOpen(
+        val event: HubEvent,
+        val explicitHarness: String,
+        val backend: String,
+        val externalKey: String,
+        val counter: AtomicInteger,
+    ) {
+        val fallbackHarness: String = explicitHarness.ifEmpty { Harnesses.DEFAULT }
+        val ref = AtomicReference<ResolvedPhoneCall?>()
+        val state = AtomicInteger(OPEN_PENDING)
+    }
+
+    private fun resolveOnMainOrOpenBridged(
+        event: HubEvent,
+        explicitHarness: String,
+        backend: String,
+        externalKey: String,
+    ): ResolvedPhoneCall {
         val counter = bridgedCounter(backend, externalKey)
         counter.incrementAndGet()
-        val ref = AtomicReference<PhoneSession?>()
+        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, counter)
         val latch = CountDownLatch(1)
         main.post {
             try {
-                val session = registry.openBridged(externalKey, backend) { counter.get() > 0 }
-                if (session != null) {
-                    registry.onBridgeCall(externalKey, started = true, backend = backend)
-                }
-                ref.set(session)
+                resolveOnMainStep(pending)
             } finally {
                 latch.countDown()
             }
         }
-        latch.await(MAIN_OPEN_WAIT_SECONDS, TimeUnit.SECONDS)
-        val opened = ref.get()
-        if (opened == null) {
+        latch.await(mainOpenWaitMs, TimeUnit.MILLISECONDS)
+        if (pending.state.compareAndSet(OPEN_PENDING, OPEN_ABANDONED)) {
             counter.decrementAndGet()
+            return ResolvedPhoneCall(null, pending.fallbackHarness, bridged = false)
         }
-        return opened
+        return pending.ref.get()
+            ?: ResolvedPhoneCall(null, pending.fallbackHarness, bridged = false)
+    }
+
+    private fun resolveOnMainStep(pending: PendingMainOpen) {
+        if (pending.state.get() != OPEN_PENDING) return
+        val mainConv =
+            if (pending.event.convId.isNotEmpty()) resolveConversation(pending.event) else null
+        if (mainConv != null) {
+            pending.ref.set(
+                ResolvedPhoneCall(
+                    phone = mainConv.phoneSession,
+                    harness = pending.explicitHarness.ifEmpty { mainConv.harness },
+                    bridged = false,
+                ),
+            )
+            if (pending.state.compareAndSet(OPEN_PENDING, OPEN_OWNED)) {
+                pending.counter.decrementAndGet()
+            }
+            return
+        }
+        val session =
+            phoneRegistry?.openBridged(pending.externalKey, pending.backend) {
+                pending.counter.get() > 0
+            } ?: return
+        pending.ref.set(ResolvedPhoneCall(session, pending.fallbackHarness, bridged = true))
+        if (pending.state.compareAndSet(OPEN_PENDING, OPEN_OWNED)) {
+            phoneRegistry.onBridgeCall(
+                pending.externalKey,
+                started = true,
+                backend = pending.backend,
+            )
+        }
     }
 
     private fun finishBridgedCall(backend: String, externalKey: String) {
