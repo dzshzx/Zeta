@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -57,7 +58,7 @@ var store = slotstore.New(slotstore.Spec{
 	CheckRelaySettings:  checkAgySettings,
 	EnableRelaySettings: enableRelaySettings,
 	ClearRelaySettings:  clearRelaySettings,
-	OnAuthChanged:       agystore.InvalidateModelCatalog,
+	OnAuthChanged:       onAuthChanged,
 	ScanProcs:           scanAgyProcs,
 })
 
@@ -70,6 +71,42 @@ func oauthTokenPath(home string) string {
 
 func agySettingsPath(home string) string {
 	return agystore.SettingsPath(AgyDir(home))
+}
+
+func onAuthChanged(home string) {
+	agystore.InvalidateModelCatalog(home)
+	clearAccountCaches(home)
+}
+
+// clearAccountCaches 在账号或中转切换、登录、退出时移除 agy 不按账号区分的单文件缓存，
+// 避免新账号沿用上一账号的凭据作用域、ACP 认证方式或首次引导完成标记；
+// 不触碰 plugin-secrets.json 等凭据库以及会话记录。
+func clearAccountCaches(home string) {
+	if home == "" {
+		return
+	}
+	agyDir := AgyDir(home)
+	_ = os.Remove(filepath.Join(agyDir, "cache", "onboarding.json"))
+	_ = os.Remove(filepath.Join(agyDir, "cache", "acp-auth-state.json"))
+	for _, dir := range antigravityConfigDirs(home) {
+		_ = os.Remove(filepath.Join(dir, "credential-user-scope"))
+	}
+}
+
+func antigravityConfigDirs(home string) []string {
+	dirs := []string{filepath.Join(home, ".config", "antigravity")}
+	if runtime.GOOS == "darwin" {
+		dirs = append(dirs, filepath.Join(home, "Library", "Application Support", "antigravity"))
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); filepath.IsAbs(xdg) {
+		if userHome, err := os.UserHomeDir(); err == nil && filepath.Clean(home) == filepath.Clean(userHome) {
+			xdgDir := filepath.Join(xdg, "antigravity")
+			if filepath.Clean(xdgDir) != filepath.Clean(dirs[0]) {
+				dirs = append(dirs, xdgDir)
+			}
+		}
+	}
+	return dirs
 }
 
 // Host 是一台主机上的 Antigravity 账号与中转管理器。

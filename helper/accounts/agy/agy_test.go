@@ -504,3 +504,133 @@ func TestActiveRelayModelSyncAndRestore(t *testing.T) {
 		t.Fatalf("切回账号后 model = %q, want oauth-orig-model", got)
 	}
 }
+
+func TestAuthChangesClearAccountCachesAndKeepSecrets(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+
+	// 准备第二个已归档账号 agy-b 与中转 r1。
+	if pending, err := h.PrepareLogin(ctx); err != nil || pending != "agy-b" {
+		t.Fatalf("PrepareLogin = %q, %v", pending, err)
+	}
+	writeFakeToken(t, home, "opaque-oauth-token-beta")
+	if got, err := h.FinishLogin(ctx, ""); err != nil || got != "agy-b" {
+		t.Fatalf("FinishLogin = %q, %v", got, err)
+	}
+	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
+
+	writeFile := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clearedPaths := []string{
+		filepath.Join(AgyDir(home), "cache", "onboarding.json"),
+		filepath.Join(AgyDir(home), "cache", "acp-auth-state.json"),
+		filepath.Join(home, ".config", "antigravity", "credential-user-scope"),
+	}
+	keptPaths := []string{
+		filepath.Join(home, ".config", "antigravity", "plugin-secrets.json"),
+		filepath.Join(AgyDir(home), "jetski_state.pbtxt"),
+		filepath.Join(AgyDir(home), "cache", "conversation_metadata.json"),
+	}
+
+	seedAll := func(t *testing.T) {
+		t.Helper()
+		writeFile(clearedPaths[0], `{"consumerOnboardingComplete":true,"onboardingComplete":true}`)
+		writeFile(clearedPaths[1], `{"methodId":"oauth-personal"}`)
+		writeFile(clearedPaths[2], "test-scope-value")
+		writeFile(keptPaths[0], `{"sample":{}}`)
+		writeFile(keptPaths[1], "post_onboarding {}")
+		writeFile(keptPaths[2], `{"conversations":{}}`)
+	}
+	assertState := func(t *testing.T, step string) {
+		t.Helper()
+		for _, p := range clearedPaths {
+			if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s 后应清理缓存 %s (err=%v)", step, p, err)
+			}
+		}
+		for _, p := range keptPaths {
+			if _, err := os.Stat(p); err != nil {
+				t.Fatalf("%s 后不应删掉保留文件 %s: %v", step, p, err)
+			}
+		}
+	}
+
+	// 1. 账号切账号：agy-b -> agy
+	seedAll(t)
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatalf("Switch agy: %v", err)
+	}
+	assertState(t, "Switch agy-b -> agy")
+
+	// 2. 账号切中转：agy -> r1
+	seedAll(t)
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatalf("Switch r1: %v", err)
+	}
+	assertState(t, "Switch agy -> r1")
+
+	// 3. PrepareLogin 与 FinishLogin
+	seedAll(t)
+	pending, err := h.PrepareLogin(ctx)
+	if err != nil {
+		t.Fatalf("PrepareLogin 2: %v", err)
+	}
+	assertState(t, "PrepareLogin")
+
+	seedAll(t)
+	writeFakeToken(t, home, "opaque-oauth-token-gamma")
+	if _, err := h.FinishLogin(ctx, pending); err != nil {
+		t.Fatalf("FinishLogin 2: %v", err)
+	}
+	assertState(t, "FinishLogin")
+
+	// 4. Logout
+	seedAll(t)
+	if err := h.Logout(ctx); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	assertState(t, "Logout")
+
+	// 5. XDG_CONFIG_HOME 边界：仅当 HOME == home 时才清理 XDG_CONFIG_HOME 下的作用域文件，且保留其 plugin-secrets.json
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatalf("Switch agy before XDG checks: %v", err)
+	}
+	customXDG := filepath.Join(t.TempDir(), "custom-xdg")
+	customScope := filepath.Join(customXDG, "antigravity", "credential-user-scope")
+	customSecrets := filepath.Join(customXDG, "antigravity", "plugin-secrets.json")
+	writeFile(customScope, "xdg-scope-match")
+	writeFile(customSecrets, `{"keep":true}`)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", customXDG)
+	if err := h.Switch(ctx, "agy-b"); err != nil {
+		t.Fatalf("Switch agy-b (HOME==home): %v", err)
+	}
+	if _, err := os.Stat(customScope); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("HOME == home 时应清理 %s (err=%v)", customScope, err)
+	}
+	if _, err := os.Stat(customSecrets); err != nil {
+		t.Fatalf("HOME == home 时应保留 %s: %v", customSecrets, err)
+	}
+
+	// HOME != home 时不得触碰外部 XDG_CONFIG_HOME
+	outsideHome := t.TempDir()
+	outsideXDG := filepath.Join(t.TempDir(), "outside-xdg")
+	outsideScope := filepath.Join(outsideXDG, "antigravity", "credential-user-scope")
+	writeFile(outsideScope, "xdg-scope-outside")
+	t.Setenv("HOME", outsideHome)
+	t.Setenv("XDG_CONFIG_HOME", outsideXDG)
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatalf("Switch agy (HOME!=home): %v", err)
+	}
+	if got, err := os.ReadFile(outsideScope); err != nil || string(got) != "xdg-scope-outside" {
+		t.Fatalf("HOME != home 时不得删改外部 %s: got=%q err=%v", outsideScope, got, err)
+	}
+}
