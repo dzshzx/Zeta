@@ -80,6 +80,7 @@ func (m *Manager) attached(key string) bool {
 // 在 New 里、对话的 goroutine 开始之前调用。
 func (c *Conversation) adopt(h *Hosted) {
 	c.busy = h.Busy
+	c.turnActive = h.Busy
 	c.backgroundTasks = h.Tasks
 	now := c.deps.now()
 	c.lastActivity = now

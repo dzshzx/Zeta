@@ -22,6 +22,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()},
 		blocks:     blocks,
 		text:       text,
+		notes:      b.TakeContextNotes(),
 	}
 	b.enqueuePrompt(q)
 }
@@ -148,7 +149,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 
 	var (
 		sid       string
-		notes     []string
 		sysPrompt string
 		cancelled bool
 	)
@@ -158,7 +158,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		t.sid = sid
 		b.beginTurnToolMedia()
 		model := b.currentModel
-		notes = b.TakeContextNotes()
 		sysPrompt = strings.TrimSpace(b.opts.SystemPrompt)
 		if t.seq > 1 || b.supportsAppendSystemPrompt {
 			sysPrompt = ""
@@ -175,7 +174,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		return
 	}
 
-	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), notes, sysPrompt)
+	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, sysPrompt)
 	b.savePromptImages(sid, t.q.blocks)
 	resRaw, err := b.acp.Call("session/prompt", map[string]any{
 		"sessionId": sid,
@@ -194,14 +193,12 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	}
 	var (
 		sid       string
-		notes     []string
 		cancelled bool
 	)
 	if !b.RunOnLoop(func() {
 		b.prompted = true
 		sid = b.SessionID()
 		t.sid = sid
-		notes = b.TakeContextNotes()
 		if b.queue.HasClear() {
 			cancelled = true
 		}
@@ -212,7 +209,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil)
 		return
 	}
-	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), notes, "")
+	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, "")
 	b.savePromptImages(sid, t.q.blocks)
 	resRaw, err := b.acp.Call("session/prompt", map[string]any{
 		"sessionId": sid,

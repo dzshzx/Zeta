@@ -75,6 +75,7 @@ type queuedPrompt struct {
 	bridgekit.PromptMeta
 	blocks []bridgekit.InboundBlock
 	text   string
+	notes  []string
 }
 
 type turnState struct {

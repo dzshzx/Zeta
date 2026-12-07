@@ -806,13 +806,20 @@ exec sleep 60
 func TestBashCommandFollowedByShellContextSendsOnce(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: t.TempDir(), PermissionMode: "default"}})
 
-	var gotInputs []map[string]any
+	var (
+		mu        sync.Mutex
+		turnCount int
+		gotInputs []map[string]any
+	)
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
 		var p struct {
 			Input []map[string]any `json:"input"`
 		}
 		if err := json.Unmarshal(params, &p); err == nil {
+			mu.Lock()
+			turnCount++
 			gotInputs = p.Input
+			mu.Unlock()
 		}
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-sh-1", "status": "inProgress"}})
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-sh-1", "itemId": "m-1", "delta": "看到了"})
@@ -842,10 +849,14 @@ func TestBashCommandFollowedByShellContextSendsOnce(t *testing.T) {
 		return m["type"] == "result" && m["stop_reason"] == "end_turn"
 	})
 
-	if len(gotInputs) != 2 {
-		t.Fatalf("turn/start 应只带命令和输出两项（不重复），实得 %d 项：%v", len(gotInputs), gotInputs)
+	mu.Lock()
+	gotTurnCount := turnCount
+	inputs := gotInputs
+	mu.Unlock()
+	if gotTurnCount != 1 || len(inputs) != 2 {
+		t.Fatalf("turn/start 应触发 1 次且只带命令和输出两项，实得 %d 次 / %d 项：%v", gotTurnCount, len(inputs), inputs)
 	}
-	if gotInputs[0]["text"] != "<bash-input>echo hi-codex</bash-input>" || gotInputs[1]["text"] != "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>" {
-		t.Fatalf("turn/start 输入不对：%v", gotInputs)
+	if inputs[0]["text"] != "<bash-input>echo hi-codex</bash-input>" || inputs[1]["text"] != "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>" {
+		t.Fatalf("turn/start 输入不对：%v", inputs)
 	}
 }

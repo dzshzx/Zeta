@@ -175,7 +175,9 @@ func (c *Conversation) stage(text string, images []Image, files []string) *outgo
 	c.status = locales.Msg{}
 	// 回答进行中排队的也算有动静（setBusy 只管一轮开始）
 	c.lastActivity = c.deps.now()
-	c.setBusy()
+	if !c.busy {
+		c.startTurn()
+	}
 	c.changed()
 	return m
 }
@@ -582,7 +584,7 @@ func (c *Conversation) compact(client int) error {
 	}
 	c.interruptRequested = false
 	c.status = locales.M("statusCompacting")
-	c.setBusy()
+	c.startTurn()
 	p.link.Send(userLine(newUUID(), []map[string]string{{"type": "text", "text": "/compact"}}))
 	c.changed()
 	return nil

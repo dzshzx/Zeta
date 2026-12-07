@@ -10,7 +10,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -174,7 +173,7 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 	}
 	text := extractContentText(ri.Content)
 	if ri.Role == "user" && a.preview == "" && text != "" && !isInternalUserContext(text) {
-		a.preview = previewText(text)
+		a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(text)), 200)
 	} else if ri.Role == "assistant" && text != "" && ts > a.replied {
 		a.replied = ts
 	}
@@ -188,7 +187,7 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 	switch ev.Type {
 	case "user_message":
 		if a.preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
-			a.preview = previewText(ev.Message)
+			a.preview = fsutil.RunePrefix(fsutil.Squash(transcript.FormatShellPreview(ev.Message)), 200)
 		}
 	case "agent_message", "task_complete":
 		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
@@ -576,28 +575,41 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 		if rerr != nil {
 			return "", "", false
 		}
-		if !bytes.Contains(raw, []byte(`"response_item"`)) || !bytes.Contains(raw, []byte(`"message"`)) {
-			continue
-		}
-		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" {
-			continue
-		}
-		var ri responseItemPayload
-		if json.Unmarshal(rl.Payload, &ri) != nil || ri.Type != "message" {
-			continue
-		}
-		if ri.Role != "user" && ri.Role != "assistant" {
-			continue
-		}
-		t := extractContentText(ri.Content)
-		if t == "" || (ri.Role == "user" && isInternalUserContext(t)) {
-			continue
-		}
-		if strings.Contains(strings.ToLower(t), needle) {
-			return ri.Role, t, true
+		if r, txt, hit := matchRolloutSearchLine(raw, needle); hit {
+			return r, txt, true
 		}
 	}
+}
+
+func matchRolloutSearchLine(raw []byte, needle string) (role, text string, ok bool) {
+	if !bytes.Contains(raw, []byte(`"response_item"`)) || !bytes.Contains(raw, []byte(`"message"`)) {
+		return "", "", false
+	}
+	var rl rolloutLine
+	if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" {
+		return "", "", false
+	}
+	var ri responseItemPayload
+	if json.Unmarshal(rl.Payload, &ri) != nil || ri.Type != "message" {
+		return "", "", false
+	}
+	if ri.Role != "user" && ri.Role != "assistant" {
+		return "", "", false
+	}
+	t := extractContentText(ri.Content)
+	if t == "" {
+		return "", "", false
+	}
+	if ri.Role == "user" {
+		if isInternalUserContext(t) || strings.HasPrefix(t, "<bash-stdout>") || strings.HasPrefix(t, "<bash-stderr>") {
+			return "", "", false
+		}
+		t = transcript.FormatShellPreview(t)
+	}
+	if strings.Contains(strings.ToLower(t), needle) {
+		return ri.Role, t, true
+	}
+	return "", "", false
 }
 
 func extractContentText(raw json.RawMessage) string {
@@ -701,23 +713,4 @@ func parseTimestampMillis(s string) int64 {
 		return t.UnixMilli()
 	}
 	return 0
-}
-
-func previewText(text string) string {
-	if cmd, _, ok := transcript.SplitShellInput(text); ok {
-		text = "! " + cmd
-	}
-	return truncateRunes(squashSpaces(text), 200)
-}
-
-func squashSpaces(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	if utf8.RuneCountInString(s) <= maxRunes {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:maxRunes])
 }

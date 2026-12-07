@@ -31,6 +31,7 @@ type queuedPrompt struct {
 	bridgekit.PromptMeta
 	blocks  []bridgekit.InboundBlock
 	text    string
+	notes   []string
 	compact bool
 	review  bool
 }
@@ -675,6 +676,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()},
 		blocks:     blocks,
 		text:       text,
+		notes:      b.TakeContextNotes(),
 	})
 	b.scheduleNextLocked()
 }
@@ -763,7 +765,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		effort = b.currentEffort
 		mode = b.userMode
 		if !t.q.review {
-			notes = b.TakeContextNotes()
+			notes = t.q.notes
 		}
 		b.Emit(map[string]any{
 			"type":           "system",

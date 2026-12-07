@@ -53,6 +53,8 @@ type LifecycleFrame struct {
 
 	// UserMessageUUIDs：init / result / session_state_changed 关联的用户消息 UUID（用于识别仅进上下文的 ! 命令）。
 	UserMessageUUIDs []string
+	// ContextNote 标志该 init / result 属于桥接仅进上下文的旁注帧（shouldQuery=false），不算模型回答轮。
+	ContextNote bool
 
 	// 后台任务字段：background_tasks_changed 的任务数与 ID 列表，task_started 的 TaskID/ToolUseID，task_progress 的 TaskID。
 	TaskCount int
@@ -118,6 +120,7 @@ type rawLifecycleLine struct {
 	CommandUUID       string               `json:"command_uuid"`
 	State             string               `json:"state"`
 	UserMessageUUIDs  []string             `json:"user_message_uuids"`
+	ContextNote       bool                 `json:"zeta_context_note"`
 	TaskID            string               `json:"task_id"`
 	ToolUseID         string               `json:"tool_use_id"`
 	Tasks             []json.RawMessage    `json:"tasks"`
@@ -164,7 +167,7 @@ func ParseLifecycleFrame(line []byte) (LifecycleFrame, bool) {
 	if err := json.Unmarshal(trimmed, &raw); err != nil {
 		return LifecycleFrame{}, false
 	}
-	f := LifecycleFrame{SessionID: raw.SessionID}
+	f := LifecycleFrame{SessionID: raw.SessionID, ContextNote: raw.ContextNote}
 	switch raw.Type {
 	case "system":
 		parseSystemLifecycle(&f, &raw)

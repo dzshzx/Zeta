@@ -233,8 +233,8 @@ func (r *Runtime) HandleContextNote(uuid string, shouldQuery *bool, text string)
 	}
 	if strings.TrimSpace(text) != "" {
 		r.AddContextNote(text)
-		r.Emit(map[string]any{"type": "system", "subtype": "init", "session_id": r.sessionID, "user_message_uuids": []string{uuid}})
-		r.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": r.sessionID, "num_turns": 0, "user_message_uuids": []string{uuid}})
+		r.Emit(map[string]any{"type": "system", "subtype": "init", "session_id": r.sessionID, "user_message_uuids": []string{uuid}, "zeta_context_note": true})
+		r.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": r.sessionID, "num_turns": 0, "user_message_uuids": []string{uuid}, "zeta_context_note": true})
 	}
 	return true
 }
