@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // writeAgyMCPConfig 在临时家目录里写 Antigravity 的用户级 MCP 配置，只带服务器名。
@@ -93,5 +95,63 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	}
 	if got := NormalizeMCPToolName("mcp_gitlab-ee_create_issue"); got != "mcp_gitlab-ee_create_issue" {
 		t.Errorf("删了配置以后 = %q", got)
+	}
+}
+
+func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "ws")
+	sub := filepath.Join(ws, "a", "b")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(MCPConfigPath(home), `{"mcpServers":{"user_one":{}}}`)
+	write(filepath.Join(ConfigDir(home), "config.json"), `{"plugins":{"off_plug":{"enabled":false},"on_plug":{"enabled":true}}}`)
+	write(filepath.Join(ConfigDir(home), "plugins", "on_plug", "mcp_config.json"),
+		`{"mcpServers":{"plug_srv":{},"phone_plug":{}}}`)
+	write(filepath.Join(ConfigDir(home), "plugins", "off_plug", "mcp_config.json"),
+		`{"mcpServers":{"off_srv":{}}}`)
+	// 工作区插件不受用户级 disabled list 屏蔽，并从子目录向上找 git 根。
+	write(filepath.Join(ws, ".agents", "plugins", "off_plug", "mcp_config.json"),
+		`{"mcpServers":{"ws_srv":{},"phone_work":{}}}`)
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"mcp_user_one_ping", "mcp__user_one__ping"},
+		{"mcp_plug_srv_run_job", "mcp__plug_srv__run_job"},
+		{"mcp_phone_plug_tap_item", "mcp__phone_plug__tap_item"},
+		{"mcp_ws_srv_build_all", "mcp__ws_srv__build_all"},
+		{"mcp_phone_work_list_notes", "mcp__phone_work__list_notes"},
+		// 已停用用户插件不纳入切分清单（超过一个下划线时原样保留）。
+		{"mcp_off_srv_do_thing", "mcp_off_srv_do_thing"},
+		// 手机本机工具仍按 phone 切分，且不被误并入 phone_plug / phone_work。
+		{"mcp_phone_long_press", "mcp__phone__long_press"},
+	}
+	for _, tc := range cases {
+		if got := NormalizeMCPToolNameFor(tc.in, home, sub); got != tc.want {
+			t.Errorf("NormalizeMCPToolNameFor(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub); got != "mcp__phone_plug__tap" {
+		t.Fatalf("expected plugin phone_plug server not treated as phone tool, got %q", got)
+	}
+	// PhoneToolSuffix 核对：插件的 phone_plug 不能被识别成 zeta 手机工具。
+	if _, ok := transcript.PhoneToolSuffix(NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub)); ok {
+		t.Fatal("phone_plug tool must not satisfy PhoneToolSuffix")
 	}
 }

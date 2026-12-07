@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -25,7 +26,7 @@ func agySettingsPath(home string) string {
 }
 
 func agyConfigDir(home string) string {
-	return agystore.ConfigDir(home)
+	return agycfg.ConfigDir(home)
 }
 
 func agyRulesDir(home string) string {
@@ -41,7 +42,7 @@ func agyAgentsDir(home string) string {
 }
 
 func agyMcpConfigPath(home string) string {
-	return agystore.MCPConfigPath(home)
+	return agycfg.MCPConfigPath(home)
 }
 
 // AgyCommonTools 与 AgyOtherTools 是 Antigravity CLI 的权限资源动作列表（供工具权限页展示）。
@@ -299,11 +300,7 @@ func agyWorkspaceRulesDir(wsRoot string) string {
 }
 
 func agyWorkspaceRoot(cwd, home string) string {
-	real, g := probeGit(cwd)
-	if real == "" {
-		return resolve(home, cwd)
-	}
-	return cmp.Or(canonicalRoot(g), real)
+	return agycfg.WorkspaceRoot(cwd, home)
 }
 
 func (s *Store) workspaceInstructionsFile(wsRoot string) ConfigFile {
@@ -410,25 +407,7 @@ func (s *Store) agySkills(cwd string) Skills {
 }
 
 func (s *Store) agyDisabledPlugins() map[string]bool {
-	out := map[string]bool{}
-	data, _, ok := readHead(agyConfigDir(s.Home())+"/config.json", 512*1024)
-	if !ok {
-		return out
-	}
-	var cfg struct {
-		Plugins map[string]struct {
-			Enabled *bool `json:"enabled"`
-		} `json:"plugins"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return out
-	}
-	for name, p := range cfg.Plugins {
-		if p.Enabled != nil && !*p.Enabled {
-			out[name] = true
-		}
-	}
-	return out
+	return agycfg.DisabledPlugins(s.Home())
 }
 
 func (s *Store) enabledPluginSubdirs(sub string) []string {

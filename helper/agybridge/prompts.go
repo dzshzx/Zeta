@@ -3,6 +3,7 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -37,6 +38,8 @@ type pendingPrompt struct {
 	agentID         string
 	options         []acpPermOpt
 	elicitQuestions *elicitQuestionMap
+	origRawInput    json.RawMessage
+	normInput       json.RawMessage
 }
 
 func (b *bridge) handleACPRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -56,7 +59,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	toolName := inferToolName(p.ToolCall)
+	toolName := b.inferToolName(p.ToolCall)
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
 	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）与计划审批（ExitPlanMode、exit_plan_mode）照常交给用户
@@ -117,7 +120,14 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 			},
 		}
 	}
-	b.registerPrompt(reqID, "permission", rpcID, p.Options, reqBody)
+	b.prompts.Register(reqID, reqBody, pendingPrompt{
+		rpcID:        rpcID,
+		kind:         "permission",
+		agentID:      aid,
+		options:      p.Options,
+		origRawInput: slices.Clone(p.ToolCall.RawInput),
+		normInput:    slices.Clone(input),
+	}, b.EmitRaw)
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -233,7 +243,11 @@ func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.Raw
 	}
 	reply := map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optID}}
 	if len(updatedInput) > 0 && string(updatedInput) != "null" {
-		reply["_meta"] = map[string]any{"updatedInput": updatedInput}
+		wireInput := updatedInput
+		if len(pp.origRawInput) > 0 && jsonValueEqual(updatedInput, pp.normInput) {
+			wireInput = pp.origRawInput
+		}
+		reply["_meta"] = map[string]any{"updatedInput": wireInput}
 	}
 	if setMode != "" {
 		b.PostConfigRPC(func() {
@@ -644,10 +658,54 @@ func pickPermOption(opts []acpPermOpt, kinds ...string) string {
 
 func normalizeInputObj(raw json.RawMessage) json.RawMessage {
 	trimmed := strings.TrimSpace(string(raw))
-	if strings.HasPrefix(trimmed, "{") {
+	if !strings.HasPrefix(trimmed, "{") {
+		return json.RawMessage(`{}`)
+	}
+	var m map[string]any
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil || m == nil {
 		return raw
 	}
-	return json.RawMessage(`{}`)
+	argStr, ok := m["Arguments"].(string)
+	if !ok {
+		return raw
+	}
+	argTrimmed := strings.TrimSpace(argStr)
+	if !strings.HasPrefix(argTrimmed, "{") {
+		return raw
+	}
+	var argObj map[string]any
+	argDec := json.NewDecoder(strings.NewReader(argTrimmed))
+	argDec.UseNumber()
+	if err := argDec.Decode(&argObj); err != nil || argObj == nil {
+		return raw
+	}
+	var trailing any
+	if argDec.Decode(&trailing) == nil {
+		return raw
+	}
+	m["Arguments"] = argObj
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func jsonValueEqual(a, b json.RawMessage) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	var va, vb any
+	decA := json.NewDecoder(strings.NewReader(string(a)))
+	decA.UseNumber()
+	decB := json.NewDecoder(strings.NewReader(string(b)))
+	decB.UseNumber()
+	if decA.Decode(&va) != nil || decB.Decode(&vb) != nil {
+		return false
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 // formatAutoReviewReason 从 agy 1.5.25+ 的 _meta.antigravity.autoReview 中提取升级确认原因。

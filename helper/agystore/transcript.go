@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -40,12 +41,12 @@ func Dir(home string) string {
 
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
 func ConfigDir(home string) string {
-	return filepath.Join(homeDir(home), ".gemini", "config")
+	return agycfg.ConfigDir(home)
 }
 
 // MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。
 func MCPConfigPath(home string) string {
-	return filepath.Join(ConfigDir(home), "mcp_config.json")
+	return agycfg.MCPConfigPath(home)
 }
 
 // SettingsPath 是 agy 用户设置文件 settings.json 的路径。
@@ -259,9 +260,12 @@ func ReadTimeline(path string) (*Timeline, error) {
 		zmeta := ReadZetaMeta(agyDir, sid)
 		tb.tl.Model = zmeta.Model
 		tb.tl.Effort = zmeta.Effort
+		tb.home, tb.cwd = resolveSessionContext(agyDir, sid, steps)
 		for _, img := range ReadUserImages(agyDir, sid) {
 			tb.imagesByIdx[img.Turn] = append(tb.imagesByIdx[img.Turn], img)
 		}
+	} else {
+		tb.home, tb.cwd = resolveSessionContext("", "", steps)
 	}
 	for _, st := range steps {
 		tb.apply(st)
@@ -271,6 +275,8 @@ func ReadTimeline(path string) (*Timeline, error) {
 
 type timelineBuilder struct {
 	sessionID    string
+	home         string
+	cwd          string
 	tl           *Timeline
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
@@ -311,7 +317,7 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 		st.Model = tb.tl.Model
 	}
 	tb.pendingCalls.push(tb.sessionID, st)
-	ev, ok := plannerEventFor(st, tb.sessionID)
+	ev, ok := plannerEventFor(st, tb.sessionID, tb.home, tb.cwd)
 	if !ok {
 		return
 	}
@@ -414,7 +420,7 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 	}
 }
 
-func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64) {
+func plannerMessageFor(st rawStep, sessionID, home, cwd string) (transcript.Message, int64) {
 	var blocks []transcript.Block
 	if strings.TrimSpace(st.Thinking) != "" {
 		blocks = append(blocks, transcript.Block{Type: "thinking", Thinking: clipString(st.Thinking), Fold: true})
@@ -425,7 +431,7 @@ func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64)
 	for i, tc := range st.ToolCalls {
 		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)
 		decoded := DecodeToolArgs(tc.Args)
-		name := NormalizeToolName(tc.Name, decoded)
+		name := NormalizeToolNameFor(tc.Name, decoded, home, cwd)
 		clipped, wasClipped := clipMap(decoded)
 		blocks = append(blocks, transcript.Block{
 			Type:    "tool_use",
@@ -446,8 +452,8 @@ func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64)
 	}, ts
 }
 
-func plannerEventFor(st rawStep, sessionID string) (conv.HistoryEvent, bool) {
-	msg, ts := plannerMessageFor(st, sessionID)
+func plannerEventFor(st rawStep, sessionID, home, cwd string) (conv.HistoryEvent, bool) {
+	msg, ts := plannerMessageFor(st, sessionID, home, cwd)
 	usage := stepUsage(st)
 	if len(msg.Content.Blocks) == 0 && usage == nil {
 		return conv.HistoryEvent{}, false
@@ -470,14 +476,59 @@ func plannerEventFor(st rawStep, sessionID string) (conv.HistoryEvent, bool) {
 	return ev, true
 }
 
+func homeFromAgyDir(agyDir string) string {
+	clean := filepath.Clean(agyDir)
+	if filepath.Base(clean) == "antigravity-cli" {
+		parent := filepath.Dir(clean)
+		if filepath.Base(parent) == ".gemini" {
+			return filepath.Dir(parent)
+		}
+	}
+	return ""
+}
+
+func resolveSessionContext(agyDir, sessionID string, steps []rawStep) (home, cwd string) {
+	home = homeFromAgyDir(agyDir)
+	var metaCwd, dbCwd, stepCwd string
+	if agyDir != "" && IsSessionID(sessionID) {
+		zmeta := ReadZetaMeta(agyDir, sessionID)
+		metaCwd = zmeta.Cwd
+		rows := readDBRows(agyDir)
+		if row, ok := rows[sessionID]; ok {
+			dbCwd = firstWorkspacePath(row.WorkspaceURIs)
+		}
+		if metaCwd == "" && dbCwd == "" && IsSessionID(zmeta.Parent) {
+			if pm := ReadZetaMeta(agyDir, zmeta.Parent); pm.Cwd != "" {
+				metaCwd = pm.Cwd
+			} else if prow, ok := rows[zmeta.Parent]; ok {
+				dbCwd = firstWorkspacePath(prow.WorkspaceURIs)
+			}
+		}
+	}
+	for _, st := range steps {
+		if st.Type == "USER_INPUT" {
+			if d := ExtractWorkspaceFromContent(st.Content); d != "" {
+				stepCwd = d
+				break
+			}
+		}
+	}
+	return home, cmp.Or(metaCwd, dbCwd, stepCwd)
+}
+
 // NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
 // 配的服务器名切（mcpnames.go）；对不上已知服务器名的，恰好分得出两段才切，否则原样留着。
 func NormalizeMCPToolName(name string) string {
+	return NormalizeMCPToolNameFor(name, "", "")
+}
+
+// NormalizeMCPToolNameFor 在家目录 home 和工作区 cwd 的有效 MCP 配置范围（用户级、启用插件、工作区插件）内规范化 MCP 工具名。
+func NormalizeMCPToolNameFor(name, home, cwd string) string {
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
-		if srv, tool, ok := splitMCPName(rest, configuredMCPServers()); ok {
+		if srv, tool, ok := splitMCPName(rest, configuredMCPServers(home, cwd)); ok {
 			return "mcp__" + srv + "__" + tool
 		}
-		// 没配的服务器（插件、工作区里配的）：剩下的部分恰好一个下划线时只有一种分法
+		// 没配的服务器：剩下的部分恰好一个下划线时只有一种分法
 		if srv, tool, ok := strings.Cut(rest, "_"); ok && srv != "" && tool != "" && !strings.Contains(tool, "_") {
 			return "mcp__" + srv + "__" + tool
 		}
@@ -490,6 +541,11 @@ func NormalizeMCPToolName(name string) string {
 
 // NormalizeToolName 结合工具参数（如 call_mcp_tool 的 ServerName/ToolName）规范化工具名。
 func NormalizeToolName(name string, args map[string]any) string {
+	return NormalizeToolNameFor(name, args, "", "")
+}
+
+// NormalizeToolNameFor 同 NormalizeToolName，并按家目录 home 与工作区 cwd 解析生效的插件和工作区 MCP 服务器名。
+func NormalizeToolNameFor(name string, args map[string]any, home, cwd string) string {
 	if name == "call_mcp_tool" {
 		srv, _ := args["ServerName"].(string)
 		tl, _ := args["ToolName"].(string)
@@ -497,7 +553,7 @@ func NormalizeToolName(name string, args map[string]any) string {
 			return "mcp__" + srv + "__" + tl
 		}
 	}
-	return NormalizeMCPToolName(name)
+	return NormalizeMCPToolNameFor(name, home, cwd)
 }
 
 // NormalizeUsage 按 agy 口径整理原始用量字段：input 已扣掉缓存读取，output 已包含思考 token（为 0 时回退用 thought），负数归零。

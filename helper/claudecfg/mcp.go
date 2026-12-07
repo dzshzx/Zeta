@@ -196,7 +196,7 @@ func (s *Store) claudeScanMcp(cwd string) ([]mcpEntry, error) {
 	}
 	// 本地配置按项目路径存：cwd 本身，或者它所在的 git 仓库的根
 	real, g := probeGit(cwd)
-	keys := []string{cwd, real, g.root, canonicalRoot(g)}
+	keys := []string{cwd, real, g.Root, canonicalRoot(g)}
 	var files [][]byte
 	for p := real; p != ""; p = parentDir(p) {
 		if data, _, ok := readHead(strings.TrimSuffix(p, "/")+"/.mcp.json", 4<<20); ok {
