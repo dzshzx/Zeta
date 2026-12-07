@@ -1,0 +1,49 @@
+# Codex 权限模型重整与桥接缺陷修复
+
+目标：将 Codex 权限适配拆清为「设置页原生三项 + 聊天页审批三档」，消除有损归约导致关闭审批的问题，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。远程设备码登录已由 `TODO.md` 独立跟踪，不在此重复。
+
+## 进度
+
+- [ ] 权限模型按沙箱与审批分离适配（见「权限模型分离」）
+- [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
+- [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
+- [ ] 补齐历史用户图片恢复与敏感提问遮罩输入（见「历史图片与敏感提问」）
+
+## 权限模型分离
+
+- **现状**：`helper/harnessdef/codex_modes.go` 将 `approval_policy` 与 `sandbox_mode` 有损归约为 4 个快捷档，导致 `on-request + danger-full-access` 被归约为 `danger-full-access`、再展开为 `never + danger-full-access` 并关闭用户要求的审批；`helper/codexbridge/bridge.go` 与 `modes.go` 在未显式切换模式时也会用默认档覆盖 `config.toml` 的沙箱配置；Codex 协议新增的 `approvals_reviewer`（`user` / `auto_review`，对应 `--approve-for-me`）尚未接入。
+- **做法**：
+  - **设置页**：独立暴露 Codex 原生 3 项配置，直接读写 `~/.codex/config.toml` 原值——`sandbox_mode`（`read-only` / `workspace-write` / `danger-full-access`）、`approval_policy`（`on-request` / `never`，兼容 `untrusted`）、`approvals_reviewer`（`user` / `auto_review`）。
+  - **聊天页**：只保留 1 个 3 档模式选择器，**只切换审批方式、不改动沙箱范围**，移除只读档：
+    1. **按需询问**：`approvalPolicy = on-request`、`approvalsReviewer = user`
+    2. **自动审批**：`approvalPolicy = on-request`、`approvalsReviewer = auto_review`
+    3. **完全放行**：`approvalPolicy = never`
+  - **桥接与会话层**：`helper/codexbridge` 以 `config.toml` 的 `sandbox_mode` 为基线（再叠加 `--sandbox` 收紧与 `--add-dir` 可写目录），仅按聊天页审批模式覆盖 `approvalPolicy` / `approvalsReviewer`；旧会话或外部传入的 `read-only` / `plan` / `full-auto` / `danger-full-access` 等旧模式名在桥接层做兼容映射，不再出现在界面选项中；后台运行切回用户默认时恢复配置基线，不再经有损快捷档展开。
+- **验收**：单测覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页三端可独立读写三项，聊天页只展示 3 档并正确下发。
+
+## 控制应答与通知隔离
+
+- **现状**：
+  - `helper/codexbridge/bridge.go` 的 `controlInterrupt`（`turn/interrupt`）与 `controlRename`（`thread/name/set`）丢弃 RPC 错误并无条件向客户端回复成功；改名失败时本地 `b.title` 已被改写。
+  - `helper/codexbridge/stream.go` 的 `onErrorNotification` 未解析或校验 `threadId` 与 `turnId`（`ErrorNotification` 协议必填字段），收到其他线程或轮次的非重试错误通知时会错误结束当前活跃轮次。
+- **做法**：`controlInterrupt` 与 `controlRename` 在 RPC 返回错误时回复控制错误，改名仅在成功后更新本地标题；`onErrorNotification` 校验 `threadId` 与 `turnId` 匹配当前会话与活跃轮次后再结束轮次，并同步核查 `onTurnStarted` / `onTurnCompleted` 等通知的 `threadId` 过滤。
+- **验收**：模拟 Codex 服务拒绝 `turn/interrupt` 与 `thread/name/set` 时桥接返回错误且不污染本地标题；投递其他线程或轮次的 `error` 通知不影响当前轮次。
+
+## 命令、输入与模型列表
+
+- **现状**：
+  - `helper/codexbridge/bridge.go` 的 `runReviewTurn` 忽略 `/review` 后的目标参数，始终写死 `target: {type: "uncommittedChanges"}`（协议 `ReviewStartParams.target` 支持 `uncommittedChanges` / `baseBranch` / `commit` / `custom`）。
+  - `runCompactTurn` 在 `thread/compact/start` 返回空对象后立即发送 `compact_boundary` 与 `result` 并释放轮次，后续 `thread/compacted` 或 `contextCompaction` 通知还会再次发出 `compact_boundary`。
+  - `buildUserInputs` 在图片解码或写临时文件失败时静默跳过图片并继续提交文字，用户收不到失败原因。
+  - `finishActiveTurnLocked` 只要 `b.lastUsage != nil` 就写入本轮 `usage`，但 `b.lastUsage` 仅在 `/clear` 清零，后续轮次若无新用量通知会重复上报前一轮用量。
+  - `loadModels` 只请求第一页 `model/list`，未读取 `nextCursor` 继续翻页。
+- **做法**：解析 `/review` 参数并映射到对应的 `ReviewStartParams.target`；`/compact` 等待压缩完成通知再结束轮次且避免重复发送 `compact_boundary`；图片准备失败时中止本轮并向用户返回错误；每轮开始或结束时重置 `b.lastUsage`；`loadModels` 按 `nextCursor` 循环拉取全部模型页。
+- **验收**：使用模拟 Codex 服务逐项覆盖上述 5 个场景的单元测试全部通过。
+
+## 历史图片与敏感提问
+
+- **现状**：
+  - `helper/codexstore/transcript.go` 的 `consumeMessage` 与 `extractContentText` 只提取 `text` 字段，图文消息恢复后丢图、纯图片消息被整条跳过；`helper/internal/harness/codex.go` 的 `codexRecord.Image` 直接返回未实现错误。
+  - `helper/codexbridge/prompts.go` 读取了 `userInputQuestion.IsSecret` 但未在 `onRequestUserInput` 中透传；`helper/prompt/prompt.go` 的 `Question` 与三端界面尚无保密遮罩字段。
+- **做法**：核对 Codex rollout 记录中用户图片的存储格式，补齐 `codexstore` 图片块解析与 `codexRecord.Image` 读取；扩展核心 `prompt.Question` 协议与三端提问界面支持 `isSecret` 遮罩输入，并由 `codexbridge` 透传。
+- **验收**：含图与纯图的 Codex 历史会话重开后可正常展示图片；带 `isSecret: true` 的提问在三端以遮罩输入框呈现。
