@@ -606,6 +606,18 @@ func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsuti
 		}
 	}
 	text := strings.TrimSpace(ev.Message.Content.Flatten())
+	if images == 0 {
+		if cmd, rest, ok := transcript.SplitShellInput(text); ok {
+			blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: "! " + cmd})
+			if out := claudestore.BashOutputExport(rest); out != "" {
+				blocks = append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+			}
+			return blocks
+		}
+		if out := claudestore.BashOutputExport(text); out != "" {
+			return append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		}
+	}
 	if text != "" || images > 0 {
 		blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: text, Images: images})
 	}

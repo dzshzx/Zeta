@@ -36,8 +36,6 @@ type Caps struct {
 	Rewind bool
 	// Fork：从对话分支出新会话
 	Fork bool
-	// ShellContext：! 命令的输出交回给进程，进上下文
-	ShellContext bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
 	CarriedUsage bool
 }
@@ -129,7 +127,7 @@ func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, Fork: true, ShellContext: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Rewind: true, Fork: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		PermissionRules: true, SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 	}}

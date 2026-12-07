@@ -140,6 +140,39 @@ func TestReducerFillsStepLook(t *testing.T) {
 	}
 }
 
+func TestApplyShellAtCombinedMessage(t *testing.T) {
+	r := New("")
+	combined := "<bash-input>echo hi</bash-input>\n<bash-stdout>hi\n</bash-stdout><bash-stderr>warn</bash-stderr><bash-exit-code>2</bash-exit-code>"
+	if !r.ApplyShellAt(combined, 1000) {
+		t.Fatal("ApplyShellAt 未识别合并形态的 ! 命令")
+	}
+	if len(r.Items) != 1 || len(r.Items[0].Steps) != 1 {
+		t.Fatalf("items = %+v", r.Items)
+	}
+	step := r.Items[0].Steps[0]
+	if step.Title != "! echo hi" || step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
+		t.Fatalf("合并命令步骤不对：%+v", step)
+	}
+	// 已完成步骤不应再被后续孤立的 stdout 覆盖
+	r.ApplyShellAt("<bash-stdout>stale</bash-stdout>", 2000)
+	if step.Status != ToolFailed || step.ResultCode != "stepShellExit" {
+		t.Fatalf("后续孤立输出误改了已完成步骤：%+v", step)
+	}
+
+	okMsg := "<bash-input>pwd</bash-input>\n\n<bash-stdout>/tmp\n</bash-stdout><bash-stderr></bash-stderr>"
+	if !r.ApplyShellAt(okMsg, 3000) {
+		t.Fatal("ApplyShellAt 未识别空行分隔的合并 ! 命令")
+	}
+	step2 := r.Items[1].Steps[0]
+	if step2.Title != "! pwd" || step2.Status != ToolSuccess || step2.Result != "/tmp" {
+		t.Fatalf("成功命令步骤不对：%+v", step2)
+	}
+
+	if cmd, rest, ok := SplitShellInput(okMsg); !ok || cmd != "pwd" || !strings.HasPrefix(rest, "<bash-stdout>") {
+		t.Fatalf("SplitShellInput = (%q, %q, %v)", cmd, rest, ok)
+	}
+}
+
 func TestLookHasDetailMatchesPresentTool(t *testing.T) {
 	check := func(name string, in map[string]any) {
 		t.Helper()

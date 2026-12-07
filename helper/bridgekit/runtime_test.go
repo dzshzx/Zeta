@@ -204,15 +204,20 @@ func TestRuntimeInboundNoteBashContextUsageAndControlRouting(t *testing.T) {
 		t.Fatalf("pending_permission_requests missing: %v", initResp)
 	}
 
-	// 4) RunBash 直接同步验证生命周期与 contextNotes
+	// 4) RunBash 直接同步验证回放与生命周期，不重复写入 contextNotes（由上层 shouldQuery=false 统一写入）
 	out.Reset()
 	rt.RunBash(t.TempDir(), "cmd-1", "echo hi-bridgekit")
 	lines = decodeJSONLines(t, &out)
-	if len(lines) != 3 || lines[2]["type"] != "command_lifecycle" || lines[2]["state"] != "completed" {
+	if len(lines) != 3 || lines[0]["type"] != "user" || lines[1]["type"] != "user" || lines[2]["type"] != "command_lifecycle" || lines[2]["state"] != "completed" {
 		t.Fatalf("unexpected bash frames: %v", lines)
 	}
-	if gotNotes := rt.TakeContextNotes(); len(gotNotes) != 1 || !strings.Contains(gotNotes[0], "hi-bridgekit") {
-		t.Fatalf("bash context note missing: %v", gotNotes)
+	inContent, _ := lines[0]["message"].(map[string]any)["content"].(string)
+	outContent, _ := lines[1]["message"].(map[string]any)["content"].(string)
+	if inContent != "<bash-input>echo hi-bridgekit</bash-input>" || !strings.HasPrefix(outContent, "<bash-stdout>hi-bridgekit") {
+		t.Fatalf("bash replay mismatch: in=%q out=%q", inContent, outContent)
+	}
+	if gotNotes := rt.TakeContextNotes(); len(gotNotes) != 0 {
+		t.Fatalf("RunBash should not duplicate contextNotes, got %v", gotNotes)
 	}
 
 	// 5) ReadStdin EOF 触发退出码 0

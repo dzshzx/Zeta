@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
-
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // Summary 是 agy 会话的概要信息，对应 Zeta 列表里的一项。
@@ -359,7 +359,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 	if hasRow && row.ParentID != "" {
 		return Summary{}, false, nil
 	}
-	preview = cmp.Or(preview, strings.TrimSpace(row.Preview))
+	preview = cmp.Or(preview, formatPreviewText(strings.TrimSpace(row.Preview)))
 	previewCode := ""
 	if preview == "" {
 		if !hasUserInput {
@@ -487,7 +487,7 @@ func (hs *headState) observeUserInput(content string) {
 	if hs.cwd == "" {
 		hs.cwd = ExtractWorkspaceFromContent(content)
 	}
-	txt := ExtractUserRequest(content)
+	txt := formatPreviewText(ExtractUserRequest(content))
 	if txt == "" {
 		return
 	}
@@ -497,6 +497,13 @@ func (hs *headState) observeUserInput(content string) {
 	if !strings.HasPrefix(txt, "/") {
 		hs.preview = txt
 	}
+}
+
+func formatPreviewText(txt string) string {
+	if cmd, _, ok := transcript.SplitShellInput(txt); ok {
+		return "! " + cmd
+	}
+	return txt
 }
 
 func scanTailReply(data []byte) int64 {

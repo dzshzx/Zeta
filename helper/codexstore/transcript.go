@@ -174,7 +174,7 @@ func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
 	}
 	text := extractContentText(ri.Content)
 	if ri.Role == "user" && a.preview == "" && text != "" && !isInternalUserContext(text) {
-		a.preview = truncateRunes(squashSpaces(text), 200)
+		a.preview = previewText(text)
 	} else if ri.Role == "assistant" && text != "" && ts > a.replied {
 		a.replied = ts
 	}
@@ -188,7 +188,7 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 	switch ev.Type {
 	case "user_message":
 		if a.preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
-			a.preview = truncateRunes(squashSpaces(ev.Message), 200)
+			a.preview = previewText(ev.Message)
 		}
 	case "agent_message", "task_complete":
 		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
@@ -701,6 +701,13 @@ func parseTimestampMillis(s string) int64 {
 		return t.UnixMilli()
 	}
 	return 0
+}
+
+func previewText(text string) string {
+	if cmd, _, ok := transcript.SplitShellInput(text); ok {
+		text = "! " + cmd
+	}
+	return truncateRunes(squashSpaces(text), 200)
 }
 
 func squashSpaces(s string) string {

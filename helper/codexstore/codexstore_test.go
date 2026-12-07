@@ -352,3 +352,27 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 		t.Fatalf("grandchild usage = %v, want [200 20 50]", got)
 	}
 }
+
+func TestSummarizeFormatsShellPreview(t *testing.T) {
+	codexDir := t.TempDir()
+	const sid = "019c8e12-3456-7000-8000-000000000099"
+	p := filepath.Join(codexDir, "sessions", "2026", "12", "07", "rollout-2026-12-07T10-00-00-"+sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Join([]string{
+		`{"ordinal":0,"timestamp":"2026-12-07T10:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","cwd":"/w"}}`,
+		`{"ordinal":1,"timestamp":"2026-12-07T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<bash-input>git status</bash-input>"},{"type":"input_text","text":"<bash-stdout>clean\n</bash-stdout><bash-stderr></bash-stderr>"}]}}`,
+		`{"ordinal":2,"timestamp":"2026-12-07T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"干净"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum, ok, err := Summarize(codexDir, p)
+	if err != nil || !ok {
+		t.Fatalf("Summarize = %+v, %v, %v", sum, ok, err)
+	}
+	if sum.Preview != "! git status" {
+		t.Fatalf("Preview = %q, want %q", sum.Preview, "! git status")
+	}
+}

@@ -295,13 +295,13 @@ func (r *Runtime) HandleControlResponse(rawResp json.RawMessage, mcp *MCPRelay, 
 	}
 }
 
-// RunBash 执行本地 `!` 命令，把输入输出作为 isReplay 消息回放、记入 contextNotes 并完成生命周期。
+// RunBash 执行本地 `!` 命令，把输入输出作为 isReplay 消息回放并完成生命周期。
+// 命令入上下文与触发后续回答由上层 conv.shellIntoContext 统一经 shouldQuery=false 与普通用户消息驱动，此处不重复写入 contextNotes。
 func (r *Runtime) RunBash(cwd, uuid, command string) {
 	inText, outText := RunBashCommand(r.Ctx, cwd, command)
 	r.RunOnLoop(func() {
 		r.Emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": inText}})
 		r.Emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": outText}})
-		r.AddContextNote(inText + "\n" + outText)
 		r.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 	})
 }
