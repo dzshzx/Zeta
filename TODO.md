@@ -24,10 +24,6 @@
 - [ ] **复测 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
 - [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
 
-### 在设备上看
-
-- [ ] **真机核实手机控制悬浮胶囊展开收起动画是否改为全应用统一时长。** [docs/task/26-12-07-status-capsule-animation.md](docs/task/26-12-07-status-capsule-animation.md)
-
 ### 其他
 
 - [ ] **经维护者同意后实测切换 Antigravity 账号时 `agy` 是否残留旧账号缓存并按需清理。** [docs/task/26-12-07-agy-switch-cache-check.md](docs/task/26-12-07-agy-switch-cache-check.md)

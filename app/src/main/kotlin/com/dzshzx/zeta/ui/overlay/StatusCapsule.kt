@@ -15,10 +15,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -43,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
@@ -87,6 +87,8 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
+import com.dzshzx.zeta.ui.components.foldFadeSpec
+import com.dzshzx.zeta.ui.components.foldSpec
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -99,6 +101,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -204,32 +207,58 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 collapsedWidth = collapsedWidth,
                 controls = controls,
             )
-            AnimatedVisibility(
-                visible = expanded,
-                enter =
-                    expandVertically(
-                        spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
-                        clip = true,
-                    ) + fadeIn(tween(180, delayMillis = 40)),
-                exit =
-                    shrinkVertically(
-                        spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
-                        clip = true,
-                    ) + fadeOut(tween(90)),
-            ) {
-                CapsulePanel(
-                    state = state,
-                    focus = focus,
-                    motion = motion,
-                    touch = touch,
-                    accent = accent,
-                    supplement = supplement,
-                    controls = controls,
-                    onCancelInput = { leaveInput() },
-                    onSendInput = { text -> leaveInput { focus.supplement(text) } },
-                )
-            }
+            CapsulePanelFold(
+                expanded = expanded,
+                state = state,
+                focus = focus,
+                motion = motion,
+                touch = touch,
+                accent = accent,
+                supplement = supplement,
+                controls = controls,
+                onCancelInput = { leaveInput() },
+                onSendInput = { text -> leaveInput { focus.supplement(text) } },
+            )
         }
+    }
+}
+
+/** 控制区的单轴纵向展开/收起容器：不用 AnimatedVisibility(FoldEnter/FoldExit)，避免其二维 IntSize 动画被外框宽度逐帧变化重置计时而拖尾。 */
+@Composable
+private fun CapsulePanelFold(
+    expanded: Boolean,
+    state: CapsuleState,
+    focus: OverlayFocus,
+    motion: CapsuleMotion,
+    touch: State<TouchMark?>,
+    accent: State<Color>,
+    supplement: MutableState<String>,
+    controls: CapsuleControls,
+    onCancelInput: () -> Unit,
+    onSendInput: (String) -> Unit,
+) {
+    val panelAlpha =
+        animateFloatAsState(
+            targetValue = if (expanded) 1f else 0f,
+            animationSpec = foldFadeSpec(expanded),
+            label = "capsule_panel_alpha",
+        )
+    val keepPanel by remember(motion) { derivedStateOf { motion.expansion > 0f } }
+    if (!expanded && !keepPanel) return
+    Box(
+        modifier = Modifier.capsuleFoldReveal({ motion.expansion }, { panelAlpha.value }),
+    ) {
+        CapsulePanel(
+            state = state,
+            focus = focus,
+            motion = motion,
+            touch = touch,
+            accent = accent,
+            supplement = supplement,
+            controls = controls,
+            onCancelInput = onCancelInput,
+            onSendInput = onSendInput,
+        )
     }
 }
 
@@ -246,7 +275,7 @@ private fun rememberAgentDisplayTouch(focus: OverlayFocus): State<TouchMark?> {
     return touch
 }
 
-/** 胶囊的几个动画值；都是状态，在用到的地方才读（宽度在测量阶段，其余在绘制层），动画途中不重组。 */
+/** 胶囊的几个动画值；都是状态，在用到的地方才读（宽度和展开度在测量阶段，其余在绘制层），动画途中不重组。 */
 private class CapsuleMotion(
     clearance: State<Float>,
     expansion: State<Float>,
@@ -256,7 +285,7 @@ private class CapsuleMotion(
     /** 为 Claude 的手势让路的进度：上移、收小、淡出。 */
     val clearance by clearance
 
-    /** 展开进度，只驱动绘制层的透明度和位移，不参与测量。 */
+    /** 展开进度，驱动控制区单轴纵向裁切、位移与微压回弹，与宽度、圆角共用 [foldSpec]。 */
     val expansion by expansion
     val width by width
     private val corner by corner
@@ -275,8 +304,8 @@ private class CapsuleMotion(
 }
 
 /**
- * 为 Claude 的手势让路时快速上移、收小、淡出，回来时弹簧落回；展开、收起时宽度和圆角跟着变（后台屏幕展开时是画廊的外框圆角）。收起时的宽度是
- * [collapsedWidth]，内容变宽变窄时也弹簧过去；第一次量出来时直接就位，不从零长出来。收起放完调 [onCollapsedSettled]。
+ * 为 Claude 的手势让路时快速上移、收小、淡出，回来时弹簧落回；展开、收起及 [collapsedWidth] 变化时，展开度、宽度和圆角共用全应用统一的 [foldSpec]
+ * 固定时长（后台屏幕展开时是画廊的外框圆角）；第一次量出宽度时直接就位，不从零长出来。收起放完调 [onCollapsedSettled]。
  */
 @Composable
 private fun rememberCapsuleMotion(
@@ -294,36 +323,39 @@ private fun rememberCapsuleMotion(
                 else spring(0.82f, Spring.StiffnessMediumLow),
             label = "capsule_clearance",
         )
-    // 下面的控制区用 AnimatedVisibility，只在两头各测一次
+    // 展开度、宽度与圆角同用 foldSpec(expanded)，确保展开(180ms)/收起(150ms)同帧到位且无过冲回弹
     val expansion =
         animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
-            animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+            animationSpec = foldSpec(expanded),
             label = "capsule_expansion",
             finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
         )
     val width =
         rememberCapsuleWidth(
-            if (expanded) CapsuleLayout.capsuleWidth(true, hasScreen, 0f).dp else collapsedWidth,
+            target =
+                if (expanded) CapsuleLayout.capsuleWidth(true, hasScreen, 0f).dp
+                else collapsedWidth,
+            expanding = expanded,
         )
     val corner =
         animateDpAsState(
             targetValue = if (expanded && hasScreen) StageOuterCorner else CapsuleCorner,
-            animationSpec = spring(0.86f, Spring.StiffnessMediumLow),
+            animationSpec = foldSpec(expanded),
             label = "capsule_corner",
         )
     return remember { CapsuleMotion(clearance, expansion, width, corner) }
 }
 
-/** 胶囊宽度的弹簧动画；[target] 为 null 时还没量出来，先不动。第一次有宽度时直接就位，不从零长出来。 */
+/** 胶囊宽度的动画；[target] 为 null 时还没量出来，先不动。第一次有宽度时直接就位，不从零长出来。 */
 @Composable
-private fun rememberCapsuleWidth(target: Dp?): State<Dp> {
+private fun rememberCapsuleWidth(target: Dp?, expanding: Boolean): State<Dp> {
     // 0dp 表示还没有过宽度
     val width = remember { Animatable(0.dp, Dp.VectorConverter) }
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
         if (width.value == 0.dp) width.snapTo(target)
-        else width.animateTo(target, spring(0.86f, Spring.StiffnessMediumLow))
+        else width.animateTo(target, foldSpec(expanding))
     }
     return width.asState()
 }
@@ -343,6 +375,21 @@ private fun capsuleToggle(
             else Strings.overlayCapsuleExpand(step)
     }
 
+/** 按展开进度纵向裁切并淡入淡出（底边对齐，与 [FoldEnter]/[FoldExit] 一致），不受外框宽度逐帧变化干扰。 */
+private fun Modifier.capsuleFoldReveal(
+    expansion: () -> Float,
+    alpha: () -> Float,
+): Modifier =
+    clipToBounds()
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val height = (placeable.height * expansion()).roundToInt().coerceAtLeast(0)
+            layout(placeable.width, height) {
+                placeable.placeRelative(0, height - placeable.height)
+            }
+        }
+        .graphicsLayer { this.alpha = alpha() }
+
 /**
  * 胶囊本身：浮层面板的底色、阴影和描边，宽度和圆角跟着展开变；收起时点按整个下沉，让路时上移收小淡出。胶囊在窗口里水平居中，左右留一样宽的阴影边距（窗口本身在屏幕上居中，见
  * [CapsuleLayout]）。收起时 [toggle] 接在含阴影边距的外层上。
@@ -356,7 +403,7 @@ private fun CapsuleCard(
     controls: CapsuleControls,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 宽度在测量阶段读，弹簧动画途中只重新测量、不重组
+    // 宽度在测量阶段读，宽度动画途中只重新测量、不重组
     val sized =
         Modifier.padding(horizontal = CapsuleLayout.SIDE_MARGIN_DP.dp, vertical = 6.dp).layout {
             measurable,
