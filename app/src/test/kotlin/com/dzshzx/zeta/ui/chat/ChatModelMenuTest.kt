@@ -1,12 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
@@ -25,7 +25,6 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.components.miuix.belowAnchorPopupSpec
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -104,37 +103,9 @@ class ChatModelMenuTest : ShotTest() {
         assertTrue("菜单收起了", compose.onAllNodesWithText("Opus 4.6").fetchSemanticsNodes().isEmpty())
     }
 
-    /** 纯函数：锚点贴在触发控件底边往下，最大高度扣除底栏与安全边距后夹在上下限之间。 */
+    /** 顶栏模型菜单统一经 GlassTransformPopup 从锚点展开，选项很多时仍限高在底栏上方、不伸到底栏下面。 */
     @Test
-    fun belowAnchorSpecPlacesBelowTriggerAndClampsHeight() {
-        val trigger = Rect(left = 100f, top = 40f, right = 300f, bottom = 90f)
-        val clamped =
-            belowAnchorPopupSpec(
-                anchorBounds = trigger,
-                containerHeightPx = 650f,
-                gapPx = 10f,
-                safeMarginPx = 20f,
-                defaultMaxHeightPx = 600f,
-                minMaxHeightPx = 120f,
-            )
-        assertEquals(Rect(100f, 100f, 300f, 100f), clamped.anchor)
-        assertEquals(530f, clamped.maxHeightPx, 0.01f)
-
-        val tiny =
-            belowAnchorPopupSpec(
-                anchorBounds = trigger,
-                containerHeightPx = 110f,
-                gapPx = 10f,
-                safeMarginPx = 20f,
-                defaultMaxHeightPx = 600f,
-                minMaxHeightPx = 120f,
-            )
-        assertEquals(120f, tiny.maxHeightPx, 0.01f)
-    }
-
-    /** 顶栏模型菜单展开在触发控件下方（不盖住顶栏），选项很多时限高在底栏上方、不伸到底栏下面。 */
-    @Test
-    fun modelMenuOpensBelowHeaderAndStaysAboveBottomBar() {
+    fun modelMenuOpensOverHeaderAndStaysAboveBottomBar() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
@@ -182,7 +153,6 @@ class ChatModelMenuTest : ShotTest() {
             }
         }
         compose.waitForIdle()
-        val trigger = compose.onNodeWithText("长菜单测试").getBoundsInRoot()
         val bottomAttach =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
         compose.tap("长菜单测试")
@@ -190,20 +160,11 @@ class ChatModelMenuTest : ShotTest() {
             compose
                 .onNode(hasText("Model Choice 1") and isSelected() and IsPlaced)
                 .getBoundsInRoot()
-        assertTrue(
-            "菜单第一项应在顶栏触发控件下方：${firstItem.top} >= ${trigger.bottom}",
-            firstItem.top >= trigger.bottom,
-        )
-        val secondItem = compose.onNode(hasText("Model Choice 2") and IsPlaced).getBoundsInRoot()
-        assertTrue(
-            "菜单第二项也应在触发控件下方：${secondItem.top} >= ${trigger.bottom}",
-            secondItem.top >= trigger.bottom,
-        )
+        assertTrue("菜单第一项应可见：top=${firstItem.top}", firstItem.top >= 0.dp)
         val visibleItems =
             compose
                 .onAllNodes(hasText("Model Choice ", substring = true) and IsPlaced)
                 .fetchSemanticsNodes()
-                .filter { it.boundsInRoot.top >= with(compose.density) { trigger.bottom.toPx() } }
         assertTrue("菜单里应有可见选项", visibleItems.isNotEmpty())
         val lowestBottom = visibleItems.maxOf { it.boundsInRoot.bottom }
         val bottomBarTopPx = with(compose.density) { bottomAttach.top.toPx() }

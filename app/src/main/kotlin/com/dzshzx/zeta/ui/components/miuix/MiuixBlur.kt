@@ -276,13 +276,14 @@ fun Modifier.bottomBarGlass(
     visible: Boolean = true,
 ): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = false, visible = visible)
 
-/** 从屏幕顶边往下渐渐淡掉的轻柔毛玻璃，与 [bottomBarGlass] 镜像对称，供 [PageTopBar] 与侧栏首行顶栏共用铺底。 必须铺在录制范围之外的独立兄弟背景层上。 */
+/** 从屏幕顶边往下渐渐淡掉的轻柔毛玻璃，供 [PageTopBar] 与侧栏首行顶栏共用铺底。 必须铺在录制范围之外的独立兄弟背景层上。 */
 @Composable
 fun Modifier.topBarGlass(
     glass: EdgeBarGlass,
     surface: Color = MiuixTheme.colorScheme.surface,
     visible: Boolean = true,
     startFraction: Float = 0f,
+    thickScrim: Boolean = true,
 ): Modifier =
     edgeBarGlass(
         glass = glass,
@@ -290,6 +291,7 @@ fun Modifier.topBarGlass(
         fromTop = true,
         visible = visible,
         startFraction = startFraction,
+        thickScrim = thickScrim,
     )
 
 /** 顶栏无毛玻璃时的降级渐隐铺底：从顶边 [surface] 向下渐隐至透明。 */
@@ -361,6 +363,7 @@ private fun Modifier.edgeBarGlass(
     fromTop: Boolean,
     visible: Boolean,
     startFraction: Float = 0f,
+    thickScrim: Boolean = false,
 ): Modifier {
     val alphaState =
         animateFloatAsState(
@@ -371,20 +374,27 @@ private fun Modifier.edgeBarGlass(
     val blurActive by
         remember(alphaState) { derivedStateOf { alphaState.value > EdgeBarActiveAlphaThreshold } }
     val scrim =
-        remember(surface, fromTop) {
+        remember(surface, fromTop, thickScrim) {
             val stops =
-                if (fromTop) {
-                    EdgeScrimStops.asReversed().map { (stop, a) ->
-                        (1f - stop) to surface.copy(alpha = a)
-                    }
-                } else {
-                    EdgeScrimStops.map { (stop, a) -> stop to surface.copy(alpha = a) }
+                when {
+                    fromTop && thickScrim ->
+                        TopBarScrimStops.map { (stop, a) -> stop to surface.copy(alpha = a) }
+                    fromTop ->
+                        EdgeScrimStops.asReversed().map { (stop, a) ->
+                            (1f - stop) to surface.copy(alpha = a)
+                        }
+                    else -> EdgeScrimStops.map { (stop, a) -> stop to surface.copy(alpha = a) }
                 }
             Brush.verticalGradient(*stops.toTypedArray())
         }
     val gradient =
-        remember(fromTop, startFraction) {
-            if (fromTop) TopBarGradient.copy(startFraction = startFraction) else BottomBarGradient
+        remember(fromTop, startFraction, thickScrim) {
+            when {
+                !fromTop -> BottomBarGradient
+                thickScrim && startFraction <= TopBarBlurStartFraction -> TopBarThickGradient
+                startFraction > 0f -> TopBarGradient.copy(startFraction = startFraction)
+                else -> TopBarGradient
+            }
         }
     return onGloballyPositioned { glass.coordinates = it }
         .layerBackdrop(glass.buttons)
@@ -412,7 +422,20 @@ val EdgeBarBlurRadius: Dp = 16.dp
 /** 顶栏按钮下沿向下微探的柔和尾迹高度：托住副标题防叠字，同时不波及下方正常正文。 */
 val TopBarBlurOverhang: Dp = 12.dp
 
-/** 清晰端拉平缓出、屏幕边缘上限 34% 的表面色蒙版：避免清晰边界折点硬切，也避免栏内玻璃二次叠白。 */
+/** 顶栏紧凑高蒙版（从顶边 90% 上厚下薄过渡到下沿 0%）：在不拉长顶栏高度、不侵占下方正文的前提下托住标题与副标题，防止滚动正文叠字。 */
+private val TopBarScrimStops =
+    listOf(
+        0f to 0.90f,
+        0.45f to 0.78f,
+        0.72f to 0.52f,
+        0.90f to 0.18f,
+        1f to 0f,
+    )
+
+/** 顶栏渐进模糊的顶部平台期起点：让标题与副标题落在较饱满的模糊带内，下沿再平滑收束。 */
+private const val TopBarBlurStartFraction = 0.28f
+
+/** 底栏清晰端拉平缓出、屏幕边缘上限 34% 的表面色蒙版：避免清晰边界折点硬切，也避免栏内玻璃二次叠白。 */
 private val EdgeScrimStops =
     listOf(
         0f to 0f,
@@ -426,6 +449,7 @@ private val EdgeScrimStops =
 /** 渐进模糊衰减曲线（较平缓的 0.5 幂次配合 16dp 轻半径压低清晰端斜率）。 */
 private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.5f)
 private val TopBarGradient = ProgressiveBlur.Top.copy(curve = 0.5f)
+private val TopBarThickGradient = TopBarGradient.copy(startFraction = TopBarBlurStartFraction)
 
 /** 底部渐变毛玻璃在导航栏以上的标准高度，与单行玻璃顶栏在状态栏以下的高度对称。 */
 val BottomBarBandHeight: Dp = TopAppBarDefaults.CollapsedHeight + TopBarBlurOverhang

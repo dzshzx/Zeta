@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
@@ -62,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -199,14 +199,16 @@ private fun AgentDisplayTopBar(
     modifier: Modifier = Modifier,
 ) {
     val backdrop = LocalPageBackdrop.current
-    val fallbackScrim =
-        Brush.verticalGradient(
-            listOf(MiuixTheme.colorScheme.surface.copy(alpha = 0.7f), Color.Transparent),
-        )
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (backdrop == null) Modifier.background(fallbackScrim) else Modifier),
+            .then(
+                if (backdrop == null) {
+                    Modifier.topBarFallbackScrim(midAlpha = 0.35f, edgeAlpha = 0.7f)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         PageTopBar(
             title = title,

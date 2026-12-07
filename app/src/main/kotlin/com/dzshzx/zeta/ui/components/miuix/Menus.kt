@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -76,7 +75,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassMotion
-import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -115,11 +113,11 @@ data class MenuItem(
 
 /**
  * 挂在旁边元素（胶囊、按钮、标题、设置行）上的下拉菜单，点一项就收起。和那个元素放进同一个 Box：`Box { 元素; AnchoredMenu(show, entries,
- * onDismiss) }`，菜单以那个 Box 为锚弹出。项可以带二级菜单（[MenuItem.children]），点那一项在旁边弹出下一层。 对齐由锚定（MenuPopup）：调用方不选。
+ * onDismiss) }`，菜单以那个 Box 为锚弹出。项可以带二级菜单（[MenuItem.children]），点那一项在旁边弹出下一层。
+ * 对齐由锚定（anchoredMenu）：调用方不选。
  *
  * [coverAnchor] 给带下拉箭头的入口（[DropdownPill]）用：菜单至少和入口一样宽（不超过菜单最宽），盖住整个入口，入口两头不从菜单两边露出来。
- * 长按的内容（对话行、气泡）不用：菜单只是从它旁边长出来，不必和它一样宽。 [belowAnchor] 为 true 时菜单锚在触发控件正下方（不盖住控件和顶栏），并按宿主剩余高度与
- * [bottomMarginPx] 限制最大高度。
+ * 长按的内容（对话行、气泡）不用：菜单只是从它旁边长出来，不必和它一样宽。[bottomMarginPx] 预留底部栏高度，避免长菜单伸到底栏下面。
  */
 @Composable
 fun BoxScope.AnchoredMenu(
@@ -127,7 +125,6 @@ fun BoxScope.AnchoredMenu(
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
     coverAnchor: Boolean = false,
-    belowAnchor: Boolean = false,
     bottomMarginPx: () -> Int = { 0 },
 ) =
     anchoredMenu(
@@ -136,7 +133,6 @@ fun BoxScope.AnchoredMenu(
         onDismiss = onDismiss,
         alignEnd = false,
         coverAnchor = coverAnchor,
-        belowAnchor = belowAnchor,
         bottomMarginPx = bottomMarginPx,
     )
 
@@ -151,7 +147,6 @@ private fun BoxScope.anchoredMenu(
     onDismiss: () -> Unit,
     alignEnd: Boolean,
     coverAnchor: Boolean = false,
-    belowAnchor: Boolean = false,
     bottomMarginPx: () -> Int = { 0 },
 ) {
     // 锚是叠在控件上的一层透明的 Box，不挂在控件本身上：Miuix 的锚在菜单开着时会把挂着它的元素藏起来，控件要照样看得见（被菜单盖住）
@@ -169,7 +164,7 @@ private fun BoxScope.anchoredMenu(
         onDismissFinished = {},
         materialAnchor = glass,
         bottomReservedPx = bottomMarginPx,
-    ) { visible, backdrop, stacked, hostHeightPx, content ->
+    ) { visible, backdrop, stacked, content ->
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
         val anchorWidth = with(density) { anchorBounds.width.toDp() }
@@ -184,80 +179,23 @@ private fun BoxScope.anchoredMenu(
                     minWidth = anchorWidth.coerceIn(MenuSizing.minWidth, MenuSizing.maxWidth),
                 )
             else MenuSizing
-        if (belowAnchor) {
-            val spec =
-                with(density) {
-                    belowAnchorPopupSpec(
-                        anchorBounds = anchorBounds,
-                        containerHeightPx = hostHeightPx,
-                        gapPx = MenuBelowAnchorGap.toPx(),
-                        safeMarginPx = PopupSafeMargin.toPx(),
-                        defaultMaxHeightPx = sizing.maxHeight.toPx(),
-                        minMaxHeightPx = MenuMinMaxHeight.toPx(),
-                    )
-                }
-            GlassPopup(
-                show = visible,
-                onDismissRequest = onDismiss,
-                anchorBounds = spec.anchor,
-                backdrop = backdrop,
-                visuals = ClearGlass.popupVisuals(),
-                sizing = sizing.copy(maxHeight = with(density) { spec.maxHeightPx.toDp() }),
-                horizontalAlignment = alignment,
-            ) {
-                StackedMask(stacked, content)
-            }
-        } else {
-            // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
-            // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样。
-            // 不传 stacked：它把一级菜单朝锚那一角缩小 5%，二级菜单按一级原来的大小摆，两层的左缘、文字起点就错开了，缩小后
-            // 一级的角上还露出被盖住的入口。蒙层由 StackedMask 照样画（和下拉行的菜单一样），二级菜单开着时点一级的地方由二级的点外面收起接住
-            GlassTransformPopup(
-                show = visible,
-                onDismissRequest = onDismiss,
-                anchor = glass,
-                backdrop = backdrop,
-                anchorContent = {},
-                visuals = ClearGlass.popupVisuals(),
-                sizing = sizing,
-                horizontalAlignment = alignment,
-            ) {
-                StackedMask(stacked, content)
-            }
+        // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
+        // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样。
+        // 不传 stacked：它把一级菜单朝锚那一角缩小 5%，二级菜单按一级原来的大小摆，两层的左缘、文字起点就错开了，缩小后
+        // 一级的角上还露出被盖住的入口。蒙层由 StackedMask 照样画（和下拉行的菜单一样），二级菜单开着时点一级的地方由二级的点外面收起接住
+        GlassTransformPopup(
+            show = visible,
+            onDismissRequest = onDismiss,
+            anchor = glass,
+            backdrop = backdrop,
+            anchorContent = {},
+            visuals = ClearGlass.popupVisuals(),
+            sizing = sizing,
+            horizontalAlignment = alignment,
+        ) {
+            StackedMask(stacked, content)
         }
     }
-}
-
-/** 锚在触发控件下方时的弹窗锚点与最大高度计算结果。 */
-internal data class BelowAnchorPopupSpec(val anchor: Rect, val maxHeightPx: Float)
-
-/**
- * 计算锚在触发控件下方时的弹窗锚点与最大高度：顶边落在触发控件底边往下 [gapPx]，避免盖住顶栏； 高度限制在可用空间（扣除 [safeMarginPx]）与
- * [defaultMaxHeightPx] 之间，避免伸到底栏下面。
- */
-internal fun belowAnchorPopupSpec(
-    anchorBounds: Rect,
-    containerHeightPx: Float,
-    gapPx: Float,
-    safeMarginPx: Float,
-    defaultMaxHeightPx: Float,
-    minMaxHeightPx: Float,
-): BelowAnchorPopupSpec {
-    val top = anchorBounds.bottom + gapPx
-    val ceiling = defaultMaxHeightPx.coerceAtLeast(minMaxHeightPx)
-    val maxHeight =
-        if (containerHeightPx > 0f) {
-            (containerHeightPx - top - safeMarginPx).coerceIn(
-                minMaxHeightPx,
-                ceiling,
-            )
-        } else {
-            defaultMaxHeightPx
-        }
-    return BelowAnchorPopupSpec(
-        anchor = Rect(anchorBounds.left, top, anchorBounds.right, top),
-        maxHeightPx = maxHeight,
-    )
 }
 
 /** 锚的布局坐标。会话列表、聊天气泡每一行都挂着菜单，位置不写进 Compose 状态（滚动时每帧都会变，写进状态就每帧重组一遍），菜单打开时才算一次窗口坐标。 */
@@ -285,7 +223,6 @@ internal fun GlassDropdownMenu(
         visible,
         backdrop,
         stacked,
-        _,
         content ->
         GlassDropdownPopup(
             show = visible,
@@ -349,7 +286,6 @@ private fun MenuPopup(
             visible: Boolean,
             backdrop: Backdrop?,
             stacked: Boolean,
-            hostHeightPx: Float,
             content: @Composable ColumnScope.() -> Unit,
         ) -> Unit,
 ) {
@@ -408,14 +344,13 @@ private fun MenuPopup(
             remember(backdrop, primaryBackdrop) {
                 backdrop?.let { StackedBackdrop(it, primaryBackdrop) }
             }
-        BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
-            val hostHeightPx = constraints.maxHeight.toFloat()
+        Box(Modifier.fillMaxSize().imePadding().padding(bottom = extraBottom)) {
             // 二级菜单在的时候才把一级菜单录下来给它做毛玻璃；录进二级菜单自己就成了自己采自己
             Box(
                 if (child != null) Modifier.matchParentSize().layerBackdrop(primaryBackdrop)
                 else Modifier.matchParentSize(),
             ) {
-                primary(show && entered, backdrop, show && childOpen, hostHeightPx) {
+                primary(show && entered, backdrop, show && childOpen) {
                     // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
                     // 量的是撑满面板的这一列，给二级菜单定最小宽度
                     Column(
@@ -600,12 +535,6 @@ private fun MenuDivider() {
 
 /** 菜单最高 600dp（Miuix 默认 416dp）：Zeta 最长的菜单（会话的九项、模型清单）放得下就整个展开，不用滚；屏幕不够时弹层自己收在窗口里。 */
 private val MenuSizing = GlassPopupSizing(maxHeight = 600.dp)
-
-/** 锚在触发控件下方时，弹窗顶边与控件底边之间的间距。 */
-private val MenuBelowAnchorGap = 6.dp
-
-/** 锚在触发控件下方时的最小限高，避免极端矮屏或大键盘下弹窗被压扁到无法交互。 */
-private val MenuMinMaxHeight = 120.dp
 
 /** 菜单收回锚上时的圆角。 */
 private val MenuAnchorCorner = ZetaCorner.L
@@ -799,7 +728,7 @@ private fun dropdownPillSurface(
 }
 
 /** 弹层、长按说明与屏幕左右边缘保持的安全距离（同 Miuix 玻璃弹窗）。 */
-val PopupSafeMargin: Dp = GlassPopupDefaults.SafeMargin
+private val PopupSafeMargin: Dp = GlassPopupDefaults.SafeMargin
 
 /**
  * 锚在控件旁的长按说明（基于 Miuix `TooltipBox`），并把横向位置收进离窗口左右边各 [PopupSafeMargin] 的安全范围内，
