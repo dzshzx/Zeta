@@ -693,6 +693,41 @@ class GlassBackdropContractTest : ShotTest() {
             drawCount > drawsBefore,
         )
     }
+
+    @Test
+    fun edgeBarGlassPreservesGeometryWhenPageBackdropRebuildsWithoutRelayout() {
+        val useSecondPage = mutableStateOf(false)
+        var currentGlass: EdgeBarGlass? = null
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val pageA = rememberPageBackdrop()!!
+                val pageB = rememberPageBackdrop()!!
+                val activePage = if (useSecondPage.value) pageB else pageA
+                Box(Modifier.size(320.dp, 600.dp)) {
+                    Box(Modifier.fillMaxSize().pageBlurSource(activePage))
+                    val bottomGlass = rememberEdgeBarGlass(activePage)
+                    currentGlass = bottomGlass
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(80.dp)) {
+                        Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val first = checkNotNull(currentGlass)
+        assertNotNull("初始定位后应记录边栏坐标", first.geometry.coordinates)
+        assertTrue("初始定位后应记录非零边栏高度", first.bounds.size.height > 0)
+
+        useSecondPage.value = true
+        compose.waitForIdle()
+
+        val second = checkNotNull(currentGlass)
+        assertNotSame("页面背景换新实例时应返回新的不可变 EdgeBarGlass", first, second)
+        assertSame("页面背景换新实例且布局未变时应复用既有几何状态", first.geometry, second.geometry)
+        assertNotNull("换新实例后底层绘制坐标不应重置为 null", second.geometry.coordinates)
+        assertEquals("换新实例后边栏边界快照应保持一致", first.bounds, second.bounds)
+    }
 }
 
 @Composable
@@ -703,19 +738,7 @@ private fun CollapsibleEdgeBarSpacer(expanded: () -> Boolean) {
 private class CountingBackdrop(
     private val delegate: Backdrop,
     private val onDraw: () -> Unit,
-) : Backdrop {
-    override val isCoordinatesDependent: Boolean
-        get() = delegate.isCoordinatesDependent
-
-    override val offsetResidualX: Float
-        get() = delegate.offsetResidualX
-
-    override val offsetResidualY: Float
-        get() = delegate.offsetResidualY
-
-    override val backdropCoordinates: LayoutCoordinates?
-        get() = delegate.backdropCoordinates
-
+) : Backdrop by delegate {
     override fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,
