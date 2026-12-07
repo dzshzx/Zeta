@@ -405,3 +405,18 @@ func TestPathsUnderRootHome(t *testing.T) {
 		}
 	}
 }
+
+func TestSummarizeFormatsShellPreview(t *testing.T) {
+	agyDir := t.TempDir()
+	path := writeTestTranscript(t, agyDir, "11111111-1111-4111-8111-111111111199",
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:00Z","content":"<USER_REQUEST>\n<bash-input>git status</bash-input>\n<bash-stdout>clean\n</bash-stdout><bash-stderr></bash-stderr>\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:00:02Z","model":"gemini-4-neon","content":"工作区干净"}`,
+	)
+	sum, ok, err := Summarize(agyDir, path)
+	if err != nil || !ok {
+		t.Fatalf("Summarize = %+v, %v, %v", sum, ok, err)
+	}
+	if sum.Preview != "! git status" {
+		t.Fatalf("Preview = %q, want %q", sum.Preview, "! git status")
+	}
+}

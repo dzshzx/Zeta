@@ -394,6 +394,7 @@ func (c *Conversation) endTurnState() {
 	clear(c.recalling)
 	c.steeringUUID = ""
 	c.busy = false
+	c.turnActive = false
 	c.backgroundTasks = 0
 	c.tasks.ProcessEnded(c.deps.now())
 	c.status = locales.Msg{}

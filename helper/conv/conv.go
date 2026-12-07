@@ -58,6 +58,7 @@ type Conversation struct {
 	flushTimer   *time.Timer
 
 	busy               bool
+	turnActive         bool                    // 模型回答轮正在进行（区分仅在跑 ! 命令与已有模型回答轮）
 	status             locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
 	blocked            bool                    // 会话正被 Zeta 之外的 Claude Code 占着
 	occupant           *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）

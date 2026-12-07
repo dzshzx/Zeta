@@ -352,6 +352,7 @@ func (c *Conversation) handleElicitationComplete(e event, lf host.LifecycleFrame
 
 func (c *Conversation) handleSessionStateChanged(lf host.LifecycleFrame) {
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
+		c.turnActive = true
 		c.setBusy()
 		return
 	}
@@ -501,6 +502,7 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
+		c.turnActive = true
 		c.setBusy()
 	}
 	c.changed()
@@ -514,14 +516,12 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	if fromSubagent {
 		return false
 	}
-	// Zeta 不让 Claude Code 回放用户消息，回放出来的只有 ! 命令和它的输出
+	// Zeta 不让进程回放普通用户消息，回放出来的只有 ! 命令和它的输出
 	if e.IsReplay {
 		if e.Message.Content.Blocks != nil || !c.r.ApplyShellAt(e.Message.Content.Text, c.deps.now()) {
 			return false
 		}
-		if c.def().Caps().ShellContext {
-			c.shellIntoContext(e.Message.Content.Text)
-		}
+		c.shellIntoContext(e.Message.Content.Text)
 		return true
 	}
 	opts := transcript.UserOptions{Result: e.ToolUseResult, At: c.deps.now()}
@@ -560,6 +560,9 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == id })
 	switch {
 	case lf.StartsTurn(false):
+		if !c.shellCommands[id] {
+			c.turnActive = true
+		}
 		c.setBusy()
 		if i < 0 {
 			return false
@@ -596,9 +599,9 @@ func (c *Conversation) clearSteeringIfDone(id string) {
 	}
 }
 
-// shellIntoContext 照终端版把 ! 命令的两行交回去：命令那行 shouldQuery 为假，只进上下文，不算一轮；输出那行是普通的
-// 用户消息，模型照它回一轮。stream-json 的 bash_command 自己不做这些（helper/tests/contract/interaction 的 TestShellCommand 固定，
-// 那个用例失败时这段连同 contextNotes 一起删掉）。
+// shellIntoContext 把 ! 命令的两行交回给进程（Claude Code、Antigravity、Codex 统一）：命令那行 shouldQuery 为假，
+// 只进上下文、不算一轮；输出那行是普通用户消息，模型照它回一轮。
+// stream-json 的 bash_command 自己不进上下文也不请求模型（helper/tests/contract/interaction 的 TestShellCommand 固定）。
 func (c *Conversation) shellIntoContext(text string) {
 	if strings.HasPrefix(strings.TrimSpace(text), "<bash-input>") {
 		c.shellInput = text
@@ -623,9 +626,9 @@ func (c *Conversation) onlyContextNotes(ids []string) bool {
 	return len(ids) > 0 && !slices.ContainsFunc(ids, func(id string) bool { return !c.contextNotes[id] })
 }
 
-// finishShell：! 命令做完了。它没有 result，做完就算这一条结束。
+// finishShell：! 命令做完了。它没有 result，做完且没有排队或进行中的模型轮时结束忙态。
 func (c *Conversation) finishShell() {
-	if len(c.queued) > 0 {
+	if len(c.queued) > 0 || c.turnActive {
 		return
 	}
 	c.busy = false
@@ -776,6 +779,7 @@ func (c *Conversation) setBusy() {
 }
 
 func (c *Conversation) endTurn(outcome string) {
+	c.turnActive = false
 	c.busy = false
 	if outcome == outcomeDone {
 		c.requestTitle()

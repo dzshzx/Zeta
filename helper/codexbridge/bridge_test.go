@@ -802,3 +802,50 @@ exec sleep 60
 		t.Fatal("client.Close returned before stubborn process exited")
 	}
 }
+
+func TestBashCommandFollowedByShellContextSendsOnce(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: t.TempDir(), PermissionMode: "default"}})
+
+	var gotInputs []map[string]any
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p struct {
+			Input []map[string]any `json:"input"`
+		}
+		if err := json.Unmarshal(params, &p); err == nil {
+			gotInputs = p.Input
+		}
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-sh-1", "status": "inProgress"}})
+		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-sh-1", "itemId": "m-1", "delta": "看到了"})
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-sh-1", "item": map[string]any{"id": "m-1", "type": "agentMessage", "text": "看到了"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-sh-1", "status": "completed", "durationMs": 12}})
+	})
+
+	h.sendInbound(map[string]any{"type": "bash_command", "uuid": "sh-1", "command": "echo hi-codex"})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "sh-1" && m["state"] == "completed"
+	})
+
+	// 模拟 conv.shellIntoContext：命令作 shouldQuery=false 旁注，输出作普通用户消息触发模型回复
+	h.sendInbound(map[string]any{
+		"type":        "user",
+		"uuid":        "note-1",
+		"shouldQuery": false,
+		"message":     map[string]any{"role": "user", "content": "<bash-input>echo hi-codex</bash-input>"},
+	})
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "ask-1",
+		"message": map[string]any{"role": "user", "content": "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>"},
+	})
+
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["stop_reason"] == "end_turn"
+	})
+
+	if len(gotInputs) != 2 {
+		t.Fatalf("turn/start 应只带命令和输出两项（不重复），实得 %d 项：%v", len(gotInputs), gotInputs)
+	}
+	if gotInputs[0]["text"] != "<bash-input>echo hi-codex</bash-input>" || gotInputs[1]["text"] != "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>" {
+		t.Fatalf("turn/start 输入不对：%v", gotInputs)
+	}
+}

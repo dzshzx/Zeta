@@ -138,3 +138,103 @@ func TestSecondShellWhileRunning(t *testing.T) {
 		t.Fatalf("上一条出了输出以后还发不出去：%d 条 bash_command", n)
 	}
 }
+
+// Antigravity 和 Codex 经桥接执行 ! 命令时（先回放输入输出、再报 completed），同样由 shellIntoContext
+// 交回命令旁注与输出用户消息，自动激活模型回一轮，与 Claude Code 行为一致。
+func TestShellCommandAutoContinuesAcrossBridges(t *testing.T) {
+	for _, harnessName := range []string{"agy", "codex"} {
+		t.Run(harnessName, func(t *testing.T) {
+			assertBridgeShellAutoContinues(t, harnessName)
+		})
+	}
+}
+
+func assertBridgeShellAutoContinues(t *testing.T, harnessName string) {
+	t.Helper()
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": harnessName})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "!echo hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.settle(c)
+	cmds := l.lines("bash_command")
+	if len(cmds) != 1 || cmds[0]["command"] != "echo hi" {
+		t.Fatalf("bash_command：%v", cmds)
+	}
+	id := cmds[0]["uuid"].(string)
+	input, output := `<bash-input>echo hi</bash-input>`, "<bash-stdout>hi\n</bash-stdout><bash-stderr></bash-stderr>"
+	// bridgekit 顺序：started -> replay input -> replay output -> completed
+	h.feed(c, l, lifecycle(id, "started"), replayLine(input), replayLine(output), lifecycle(id, "completed"))
+	note, ask := requireShellFollowupUsers(t, l, input, output)
+	assertShellNoteIgnored(t, h, c, l, note["uuid"].(string))
+	assertShellAskCompletes(t, h, c, l, ask["uuid"].(string), "s-"+harnessName)
+}
+
+func requireShellFollowupUsers(t *testing.T, l *fakeLink, input, output string) (note, ask map[string]any) {
+	t.Helper()
+	users := l.lines("user")
+	if len(users) != 2 {
+		t.Fatalf("交回去的：%v", users)
+	}
+	note, ask = users[0], users[1]
+	if note["shouldQuery"] != false || note["message"].(map[string]any)["content"] != input {
+		t.Fatalf("命令那行：%v", note)
+	}
+	if _, set := ask["shouldQuery"]; set || ask["message"].(map[string]any)["content"] != output {
+		t.Fatalf("输出那行：%v", ask)
+	}
+	return note, ask
+}
+
+func assertShellNoteIgnored(t *testing.T, h *harness, c *Conversation, l *fakeLink, noteID string) {
+	t.Helper()
+	// 新会话在旁注阶段还没有 session_id，桥接发出的 init/result（num_turns=0）不应改忙闲或推轮次
+	turns, items := len(h.client(1).turns), h.texts(1)
+	h.feed(c, l, noteEvents("", noteID)...)
+	if h.state(1, "busy") != false || len(h.client(1).turns) != turns || !reflect.DeepEqual(h.texts(1), items) {
+		t.Fatalf("命令旁注不应触发一轮：busy=%v turns=%v", h.state(1, "busy"), h.client(1).turns[turns:])
+	}
+}
+
+func assertShellAskCompletes(t *testing.T, h *harness, c *Conversation, l *fakeLink, askID, session string) {
+	t.Helper()
+	h.feed(c, l, lifecycle(askID, "started"), initLine(session))
+	if h.state(1, "busy") != true || h.state(1, "session") != session {
+		t.Fatalf("输出交回后未开始回答：busy=%v session=%v", h.state(1, "busy"), h.state(1, "session"))
+	}
+	h.feed(c, l, answerLines("m1", "看到了")...)
+	h.feed(c, l, resultFor(askID))
+	if h.state(1, "busy") != false {
+		t.Fatal("回答完了还在忙")
+	}
+	if ts := h.client(1).turns; ts[len(ts)-1]["outcome"] != "done" {
+		t.Fatalf("一轮的起止：%v", ts)
+	}
+	if got := h.texts(1); got[len(got)-1] != "answer:看到了" {
+		t.Fatalf("条目：%v", got)
+	}
+	if v, _ := c.Call(func() (any, error) { return len(c.contextNotes), nil }); v != 0 {
+		t.Fatalf("记号没收掉：%v", v)
+	}
+}
+
+// 桥接跑 ! 命令期间用户又发了普通消息且该轮已经开始时，! 命令随后报 completed 不应把进行中的忙态清掉。
+func TestShellCompletedDoesNotClearActiveTurnBusy(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "!sleep 5"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.settle(c)
+	cmdID := l.lines("bash_command")[0]["uuid"].(string)
+	h.feed(c, l, lifecycle(cmdID, "started"))
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "顺便问一句"})
+	h.settle(c)
+	msgID := l.lines("user")[0]["uuid"].(string)
+	h.feed(c, l, lifecycle(msgID, "started"), initLine("s1"))
+
+	// ! 命令此时结束，不能误清正在进行的模型轮忙态
+	h.feed(c, l, replayLine(`<bash-input>sleep 5</bash-input>`), replayLine(`<bash-stdout></bash-stdout><bash-stderr></bash-stderr>`), lifecycle(cmdID, "completed"))
+	if h.state(1, "busy") != true {
+		t.Fatal("! 命令结束把正在进行的回答忙态误清了")
+	}
+}

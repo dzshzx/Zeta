@@ -129,6 +129,9 @@ func TestHandleBashCommand(t *testing.T) {
 			t.Errorf("bash command must not emit result event: %v", lines)
 		}
 	}
+	if notes := b.TakeContextNotes(); len(notes) != 0 {
+		t.Errorf("RunBash should not duplicate contextNotes, got %v", notes)
+	}
 }
 
 func TestReadAgySettingsDefaultModeAndCompactPrompt(t *testing.T) {

@@ -10,14 +10,15 @@ import (
 	"unicode"
 )
 
-// ApplyShellAt 处理用户在输入栏执行的命令（终端版的 !）：Claude Code 把它记成两条用户消息，
-// <bash-input>命令</bash-input> 和 <bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr><bash-exit-code>N</bash-exit-code>，
+// ApplyShellAt 处理用户在输入栏执行的命令（!）：
+// 支持两条独立用户消息（<bash-input>命令</bash-input> 与 <bash-stdout>…</bash-stdout>…），
+// 也支持同一条用户消息里紧接着出现两者的合并形态（Antigravity / Codex 落盘记录）。
 // 这里画成单独一组里的一个命令步骤。at 是这条消息的时刻（Unix 毫秒，0 表示未知）。不是这两种时返回 false。
 func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 	text = strings.TrimSpace(text)
 	switch {
 	case strings.HasPrefix(text, "<bash-input>"):
-		command, _ := tagged(text, "bash-input")
+		command, tail, _ := cutTagged(text, "bash-input")
 		first, _, _ := strings.Cut(strings.ReplaceAll(command, "\r", "\n"), "\n")
 		input, _ := json.Marshal(map[string]string{"command": command, "description": "! " + first})
 		id := r.nextID("sh")
@@ -25,7 +26,13 @@ func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 		s.derive()
 		it := &Item{Kind: KindWork, ID: "w:" + id, Steps: []*Step{s}}
 		r.Items = append(r.Items, it)
-		r.shell = &stepRef{it, s}
+		ref := &stepRef{it, s}
+		if rest := strings.TrimSpace(tail); strings.HasPrefix(rest, "<bash-stdout>") || strings.HasPrefix(rest, "<bash-stderr>") {
+			r.shell = nil
+			finishShell(ref, rest, at)
+		} else {
+			r.shell = ref
+		}
 	case strings.HasPrefix(text, "<bash-stdout>"), strings.HasPrefix(text, "<bash-stderr>"):
 		if ref := r.shell; ref != nil {
 			r.shell = nil
@@ -35,6 +42,19 @@ func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 		return false
 	}
 	return true
+}
+
+// SplitShellInput 拆分以 <bash-input>…</bash-input> 开头的用户文本，返回去掉首尾空白后的命令原文与紧随其后的剩余文本（常见为输出标记）。
+func SplitShellInput(text string) (command, rest string, ok bool) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "<bash-input>") {
+		return "", "", false
+	}
+	inner, tail, found := cutTagged(trimmed, "bash-input")
+	if !found {
+		return "", "", false
+	}
+	return strings.TrimSpace(inner), strings.TrimSpace(tail), true
 }
 
 func finishShell(ref *stepRef, text string, at int64) {
@@ -72,9 +92,21 @@ func finishShell(ref *stepRef, text string, at int64) {
 
 // tagged 是 <tag> 之后到 </tag> 之前的文字（没有 </tag> 就到结尾）；没有 <tag> 时 ok 为假。
 func tagged(text, tag string) (string, bool) {
-	_, after, ok := strings.Cut(text, "<"+tag+">")
-	before, _, _ := strings.Cut(after, "</"+tag+">")
-	return before, ok
+	inner, _, ok := cutTagged(text, tag)
+	return inner, ok
+}
+
+// cutTagged 取 <tag> 与 </tag> 之间的文字，以及 </tag> 之后的剩余部分；没有 </tag> 时剩余为空串。
+func cutTagged(text, tag string) (inner, rest string, ok bool) {
+	_, after, found := strings.Cut(text, "<"+tag+">")
+	if !found {
+		return "", "", false
+	}
+	before, tail, closed := strings.Cut(after, "</"+tag+">")
+	if !closed {
+		return after, "", true
+	}
+	return before, tail, true
 }
 
 // 附件行：客户端把复制进来的文件、引用的路径写在消息开头，一行一个（见 WithAttachedFiles）。
