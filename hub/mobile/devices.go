@@ -19,7 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」（见 docs/ios.md「设置」）。连接开关和删除是 mobile.go 的
+// 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」（见 docs/ios.md「设置与工具配置」）。连接开关和删除是 mobile.go 的
 // connect、remove。
 
 // DeviceInfo 是设置里的一台设备：设备页要的全部，和首页那一行右边写的（额度已用比例或在用的中转）。

@@ -1,6 +1,6 @@
 // Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）与 iOS（经 cmd/zeta-ios）共用的移动端核心桥：
 // 把桌面版的中枢（hub）跑在移动端，使用自身 Ed25519 密钥或导入私钥认证（不读 ~/.ssh），向上层只露按方法名调用的 JSON
-// Call 和「有变化了」回调；协议写在 docs/ios.md「核心桥」与 docs/core.md。
+// Call 和「有变化了」回调；协议写在 docs/core.md「移动端共用中枢（hub/mobile）」与 docs/ios.md「核心桥」。
 //
 // 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次 Call
 // 都排进它，逐个跑完后通知界面一次。会阻塞的（探测）不进这个 goroutine，在调用方的线程上跑。
@@ -459,7 +459,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
-// 方法见 docs/ios.md「核心桥」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
+// 方法见 docs/core.md「移动端共用中枢（hub/mobile）」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
 	c.CallWith(method, params, func(b []byte) { out = b })
 	return out
@@ -515,7 +515,7 @@ var errUnknown = errors.New("unknown method")
 // errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、key.load、key.import、key.delete 答的。
 var errNoKeyMgmt = errors.New("key management not available in this mode")
 
-// 聊天页和设备的方法（见 docs/ios.md「核心桥」）。别的领域在各自的文件里登记。
+// 聊天页和设备的方法（见 docs/core.md「移动端共用中枢（hub/mobile）」）。别的领域在各自的文件里登记。
 type (
 	probeParams struct {
 		Target string `json:"target"`

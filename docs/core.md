@@ -11,7 +11,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 - 协议只做加法：新方法、新字段可以加，已有的不改不删；客户端忽略不认识的字段，核心对缺的字段按零值处理。非改不可的不兼容改动提升 `protocol`，比核心旧的客户端连上时明说「主机上的 Zeta 服务比这个客户端新，请更新」。
 - 托管层：`zeta-helper host-run`（`helper/host/`）托管对话子进程与进程内桥接，serve/core 重启、升级或崩溃都不结束进行中的对话；core 里存的只是能重建的状态。
 - 三端接入：Windows 桌面端直接链接 `hub/`，iOS 经 XCFramework 链接 `hub/`，Android 经独立子进程 `zeta-hub` 接入（详见后文「移动端共用中枢（hub/mobile）」与「Android 共用中枢（zeta-hub）」）。
-- 模块边界：`helper/accounts/slotstore` 收口 Agy 与 Codex 共用的文件槽位状态机、文件锁、中转与额度缓存内核（Claude 沿用零依赖的 `cmd/claude-switch/claudeswitch`）；`helper/bridgekit` 为 `agybridge` 与 `codexbridge` 提供共用的 stdio JSON-RPC 传输、`TurnStream` 帧合成与入站协议内核；`helper/claudestore` 与 `agystore`、`codexstore` 对等，三家统一经 `harness` 接缝提供强类型历史、子代理与存储清理；`helper/conv` 通过 `conv.Deps` 三个内聚端口（`HostRuntime`、`SessionStore`、`SessionCoord`）与外围解耦并直接消费 `host.Event`；中枢 `hub.Devices` 按平台能力拆为连接与探测、文件传输、平台扩展三个内聚端口（Windows 注入本机 OpenSSH 配置，Android 注入本机 Debian 环境，iOS 仅用前两个必选端口）。
+- 模块边界：`helper/accounts/slotstore` 收口 Agy 与 Codex 共用的文件槽位状态机、文件锁、中转与额度缓存内核（Claude 沿用零依赖的 `cmd/claude-switch/claudeswitch`）；`helper/bridgekit` 为 `agybridge` 与 `codexbridge` 提供共用的 stdio JSON-RPC 传输、`TurnStream` 帧合成与入站协议内核；`helper/claudestore` 与 `agystore`、`codexstore` 对等，三家统一经 `harness` 接缝提供强类型历史、子代理与存储清理；`helper/conv` 通过 `conv.Deps` 三个内聚端口（`HostRuntime`、`SessionStore`、`SessionCoord`）与外围解耦并直接消费 `host.Event`；中枢 `hub.Ports` 按平台能力注入必选核心端口（`Connector`、`Files`）与可选平台端口（Windows 注入 `SSHConfig`，Android 注入 `LocalEnv`，iOS 仅用必选端口；均由 `host.Devices` 实现）。
 - 手机工具：Claude 调手机工具时，serve 把请求转给给这个对话登记了手机能力的客户端（`PhoneBridge`）。
 - 测试：核心与中枢逻辑由 Go 测试覆盖；Android 界面测试经 `InMemoryHubTransport` 与录制状态数据驱动（见 `docs/testing.md`）。
 
@@ -77,7 +77,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `conv.mcp_toggle`、`conv.mcp_reconnect`、`conv.mcp_logout` | `name`，`mcp_toggle` 另有 `enabled` | 开关、重连一台服务器，或清掉它的登录（`mcp_toggle`、`mcp_reconnect`、`mcp_clear_auth`），只对这个进程生效，不改配置文件；成了再取一次状态，`result` 同 `conv.mcp_status` |
 | `conv.mcp_login` | `name` | 登录一台要 OAuth 的服务器（`mcp_authenticate`）。要用户去登录时 `result` 是 `{auth_url, callback_expected}`：客户端打开 `auth_url`，`callback_expected` 为真时登录后让用户把浏览器最后跳到的网址（`localhost` 回调，远程主机上打不开也不要紧）交给 `conv.mcp_login_callback`。不用用户登录时 `auth_url` 为空，核心已重连，`servers` 是状态 |
 | `conv.mcp_login_callback` | `name`、`callback_url` | 交回登录后浏览器最后跳到的网址（`mcp_oauth_callback_url`）。网址不对（不是这次登录的、没有授权码）时答出错，这次登录还等着，可以再交；交对了核心接着重连这台（Claude Code 换到令牌后不自己重连）再取状态，`result` 同 `conv.mcp_status` |
-| `conv.subagent` | `tool_use_id`、`watch` | 子代理查看页：`watch` 为真时开始给这个客户端推这个子代理（`tool_use_id` 是发起它的 Agent 调用；若不是普通子代理且为合法会话号，核心严格核对它位于本对话当前 Antigravity swarm 名册中后再按成员会话号读取，不在名册中时拒绝）的 `conv.subagent`，为假时停；放开对话、断开时也停。有人看着时核心增量读它的记录。哪一步能这样看由核心定：`conv.items` 里工具那一步带 `subagent` 为真（发起子代理的工具一开始就带；在子代理里跑的技能，等输出流的 `task_started` 或结果里的 `agentId` 报了才带；用户直接输入、在子代理里跑的斜杠命令没有调用（Claude Code 2.1.333 起只报不带 `tool_use_id` 的 `task_started`，记录里是 `local_command`），核心补出 Skill 那一步和带 `agentId` 的结果，`tool_use_id` 是 `zeta-fork-<子代理 id>`，见 `helper/transcript/forked.go`），客户端按该字段展示 |
+| `conv.subagent` | `tool_use_id`、`watch` | 子代理查看页：`watch` 为真时开始推送该子代理的 `conv.subagent`，为假、放开对话或断开连接时停止。`tool_use_id` 为发起子代理的 Agent 调用；若传入合法会话号，核心先核对其属于本对话当前 Antigravity swarm 名册再按成员会话号读取，不在名册中则拒绝。有客户端观看时核心增量读记录。可查看的步骤由核心在 `conv.items` 上标记 `subagent: true`（发起子代理的工具一开始即带；在子代理中运行的技能等输出流 `task_started` 或结果 `agentId` 到达后补标；用户直接输入、在子代理中运行的斜杠命令在 Claude Code 2.1.333 起仅报无 `tool_use_id` 的 `task_started` 且记录为 `local_command`，核心会补出 Skill 步骤与带 `agentId` 的结果，其 `tool_use_id` 为 `zeta-fork-<子代理 id>`，见 `helper/transcript/forked.go`），客户端按该字段展示 |
 | `conv.swarm` | `watch` | 协同工作板看板订阅：`watch` 为真时先推整份 `conv.swarm`（默认最新 200 条帖子、省略条数 `omitted`、总条数 `total` 与全部快变字段），之后在有人看着时按轮询节奏检查落盘并推变化；`watch` 为假、放开对话或断开连接时自动停看。再发一次 `watch: true` 从整份重推 |
 | `conv.swarm_earlier` | `beforeSeq`、`limit`（可省，默认 200、上限 500）、`fromSeq`（可省）、`boardEpoch`（可省） | 取协同工作板中严格早于 `beforeSeq` 的更早帖子（升序）。指定 `fromSeq` 时拉取覆盖 `[fromSeq, beforeSeq)` 的全部帖子，供 `#序号` 引用一次定位；`result` 为 `{messages, omitted, total, boardEpoch, stale}`，其中 `omitted` 为本次返回之前还剩多少更早帖子，落盘读取出错或与传入 `boardEpoch` 不一致时 `stale` 为真 |
 | `conv.image` | `key`（`conv.state` 的 `key`）、`image`（图的 `key`） | 取核心里那个对话条目中一张实时收到的图（`kind` 为 `inline`）的原文，`result` 同 `sessions.image`（`{media_type, data}`）。声明了 `options.image_refs` 的客户端收到的条目里这些图只有 `key`，画到时用它取。不带 `conv`、不要求这条连接拿着那个对话：客户端从取大块数据的那条连接上取，几百 KB 的应答不挡对话的推送。对话已经不在核心里时答出错，`code` 为 `conversation_gone`；没有这张图时答出错 |
@@ -268,10 +268,10 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 ## 工具描述
 
-Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关与配置表由核心经 `system.harnesses` 统一下发，中枢与各端数据驱动渲染。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/internal/harness/harness.go` 的 `All` 逐个答。每一项：
+Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关与配置表由核心经 `system.harnesses` 统一下发，中枢与各端数据驱动渲染。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/harnessdef/harnessdef.go` 的 `All`（`harnessdef.Infos`）逐个答。每一项：
 
-- `name`：协议里的工具名（`claude`、`agy`）。
-- 名称与文案：`names`（`title` 界面上的名字、`short` 位置紧时的短名、`cli` 说命令行工具本身时的名字、`command` 终端里的命令、`site` 账号的网站（`claude.ai`：账号同步来的 Skill、账号的 MCP 连接器在那里管）、`provider` 登录用的账号是哪家的（`Google`），后两个没有时省略）；`files`（项目指令文件 `instructions`：`CLAUDE.md` 或 `AGENTS.md`，`instructions_alt` 是也认的另一个名字；所有项目通用的用户级指令或规则文件 `global_rules`；工作区里放规则文件的目录 `rules_dir`；自动记忆的索引 `memory_index`；`config_dir`、`settings`、`agents`、`skills`；`skills` 之外也加载、Zeta 只读的 Skill 目录 `readonly_skills`；钩子页的用户级、项目级钩子文件 `hooks`、`project_hooks`，Sidecars 页的配置文件 `sidecars`。都是给人看的路径，家目录写成 `~`，工作区里的写相对路径；配置页的说明照这些字段拼，不按能力字段选整段某个工具的说法）；`login` 是登录时粘贴的东西（`code_with_state`：带 # 的授权码；`code_or_url`：回调网址或授权码）；`relay`（中转讲的接口 `protocol`、密钥框的占位 `key_hint`、地址可以不填 `url_optional`）；`rule_example` 是工具权限规则的写法举例；`effort_command` 是终端中保存默认思考强度的斜杠命令（如 Claude Code 的 `/effort`，无对应命令时省略）。
+- `name`：协议里的工具名（`claude`、`agy`、`codex`）。
+- 名称与文案：`names` 含界面名称 `title`、短名 `short`、命令行工具名 `cli`、终端命令 `command`，以及可选的账号网站 `site`（如 `claude.ai`，用于管理账号同步的 Skill 与 MCP 连接器）和登录账号提供商 `provider`（如 `Google`）。`files` 含给人看的配置路径（家目录写 `~`，工作区写相对路径）：项目指令 `instructions`（如 `CLAUDE.md`/`AGENTS.md`）及备用名 `instructions_alt`、用户级通用规则 `global_rules`、工作区规则目录 `rules_dir`、自动记忆索引 `memory_index`、`config_dir`、`settings`、`agents`、`skills`、只读技能目录 `readonly_skills`、用户级与项目级钩子 `hooks`/`project_hooks`、Sidecars 配置 `sidecars`，配置页说明按这些字段直接拼接。其余字段：`login` 为登录粘贴类型（`code_with_state` 带 `#` 授权码；`code_or_url` 回调网址或授权码）；`relay` 含中转协议 `protocol`、密钥占位 `key_hint` 与地址可选 `url_optional`；`rule_example` 为权限规则示例；`effort_command` 为终端保存默认思考强度的斜杠命令（如 `/effort`，无则省略）。
 - 能力 `caps`（为假的省略）：`mcp_panel` 对话里的 MCP 面板、`sandbox` 启动沙箱、`allow_all` 本对话全部放行、`auto_compact` 自动压缩（设备设置的自动压缩和压缩时机只对它起作用）、`context_window` 新对话默认值里的上下文窗口、`auto_memory` 自动记忆和它的开关、`rule_files` 记忆页列的是规则文件、`skill_toggle` Skill 单独启停、`tool_permission` 默认工具放行、`subagent_effort` Subagent 定义里的思考强度、`auto_title` 自动标题、`in_process_quota` 额度经对话进程问（`conv.quota`）、`catalog_models` 模型目录（`config.models.read`）就是工具自己的模型清单（对话还没报清单时先拿它当清单，中枢的 `chat.CatalogModels`）；`effort` 是思考强度怎么分档（`fixed`：固定的几档 `effort_levels`；`per_model`：每个模型各有几档，见模型清单）；`pages` 是这种工具另有的配置页（`agy_settings`、`agy_plugins`、`agy_hooks`、`agy_sidecars`）。协同工作板的入口不在这里：各端看对话状态里有没有 `swarm`。
 - 数据表：`permission_modes` 是对话能用的权限模式（按菜单先后），`default_mode` 是没设时工具用的那个，`mode_unset` 是还没选、进程也还没报时模式按钮上的叫法；`fallback_models` 是工具还没报模型清单、模型目录也不是清单时模型菜单列的模型（别名）；`model_efforts` 是模型清单没说档位时按模型 ID 认的限定（`{match, levels}`：ID 不分大小写含 `match` 的只有 `levels` 这几档）；`tool_permissions` 是默认工具放行的几档；`subagent_models` 是 Subagent 的模型选项（`value` 为空是不写，`inherit` 是跟随主对话）；`tools` 是给 Subagent 的工具起叫法的表（核心那张工具调用名表里有叫法的那些），`common` 为真的是编辑页上逐个勾选的常用工具，不在表里的工具照工具名显示。
 
@@ -294,11 +294,11 @@ Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关�
 
 ## 移动端共用中枢（hub/mobile）
 
-Android 与 iOS 共用 `hub/mobile`（路由登记在 `hub/mobile/routes.go`，各领域文件各自解参）。中枢方法在 Go 侧单 goroutine 顺序执行，网络阻塞方法（如 `probe`、`core`、`key`、`export`）在调用方线程等待；读取类路由（如 `state.delta`、`composer.draft`、`tool.detail`）不触发状态变更通知。
+Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.go`，下表列出主要共用路由）。中枢方法在 Go 侧单 goroutine 顺序执行，网络阻塞方法（如 `probe`、`core`、`key`、`export`）在调用方线程等待；读取类路由（如 `state.delta`、`composer.draft`、`tool.detail`）不触发状态变更通知。
 
 - **单一活跃对话表与并发寻址**：中枢在单一 `convTable` 中按唯一 `conv_id`（形如 `<设备>/<序号>`）管理全部活跃对话，前台焦点（`foreground_conv_id`）与后台保活（`keepAlive`）相互独立。`open`/`new` 在核心循环上立即返回 `{ok, conv_id}`，`fork` 阻塞等待远端成功后再切前台并返回新 `{ok, conv_id}`。`chat.send`、`interrupt`、`answer`、`earlier`、`rewrite`、`regenerate`、`drop`、`restorecode`、`fork` 等对话操作统一按 `conv_id`（空则解析为当前聊天窗格）经 `Hub.WaitReady` 在共享超时预算内阻塞执行，失败直接经 RPC 错误回传。
-- **统一活跃对话单通道与无副作用游标增量**：`State` 与 `StateDelta` 使用 `foreground_conv_id` + `conversations`（增量附带 `removed_conv_ids` 墓碑）统一承载前台与后台活跃对话（仅前台对话带 `composer`），`Device` 统一携带 `needs_debian` 与按语言本地化的 `harnesses`。Android 与 iOS 统一调用 `state.delta {since, cursor}`（首次或重同步传 `since: 0`）：中枢在 `conv.mu` 锁内以非破坏性有界日志（`Conversation.ReadSince`）原子锚定每条活跃对话的 `itemSeq`/`turnSeq` 与各块版本号，未变化的 9 个大字段经 `OptionalField` 自动省略，读操作无副作用且幂等。
-- **中枢预处理展示字段**：推送条目与确认请求的 `title` 已按界面语言经 `title_code` 重填（详情按需调 `tool.detail`）；协同工作板成员另带本地化 `statusText`（`hub/chat` 的 `SwarmStatusText`）；`accounts` 的 `quota`（`hub/mobile/accounts.go` 的 `QuotaView`）由中枢按读取时刻生成相对时间与 `headline`，在用中转或非订阅账号时为 `null`。
+- **统一活跃对话单通道与无副作用游标增量**：`State` 与 `StateDelta` 使用 `foreground_conv_id` + `conversations`（仅前台对话带 `composer`）统一承载前后台活跃对话，`Device` 统一携带 `needs_debian` 与按语言本地化的 `harnesses`。内部在 `conv.mu` 锁内以非破坏性有界日志（`Conversation.ReadSince`）原子锚定每条活跃对话的 `itemSeq`/`turnSeq` 与各块版本号，未变化的 9 个大字段经 `OptionalField` 自动省略（调用参数与返回规则见下表 `state.delta`）。
+- **中枢预处理展示字段**：推送条目与确认请求的 `title` 已按界面语言经 `title_code` 重填（详情按需调 `tool.detail`）；协同工作板成员另带本地化 `statusText`（`hub/chat` 的 `SwarmStatusText`）；`accounts` 的 `quota`（`hub/mobile/accounts.go` 的 `QuotaView`）由中枢按读取时刻生成相对时间与 `headline`（在用中转或非订阅账号时为 `null`），Android 展示额度时每分钟经 `QuotaService.reread` 重读一次 `accounts`。
 
 | 路由 | 参数 | 结果 |
 |---|---|---|
@@ -312,7 +312,7 @@ Android 与 iOS 共用 `hub/mobile`（路由登记在 `hub/mobile/routes.go`，�
 | `remove`、`connect` | `id`（`connect` 另有 `on`） | 删设备；切换设备「连接」开关 |
 | `list` | `id` | 会话列表筛选设备，空为全部设备 |
 | `refresh` | | 重新订阅当前列出的设备 |
-| `away` | `away`、可选 `watching` | 同步前后台状态（`hub.SetAway`）与外部观看状态（`hub.SetBackgroundWatching`）：退后台无 `watching` 时纯流式追加不唤醒界面，关键变化或 `watching: true` 立即放行（Android 调用） |
+| `away` | `away`、可选 `watching` | 同步前后台状态（`hub.SetAway`）与外部观看状态（`hub.SetBackgroundWatching`），控制退后台流式唤醒闸门（见下文「退到后台」，Android 调用） |
 | `open`、`new`、`close` | `backend`、`id`（或 `key`）；`backend` | 打开会话、新建对话（带 `key` 时接回核心未落盘对话）、关闭聊天页 |
 | `bg.open_and_send`、`bg.leave` | `backend`、`id`/`key`、`text`、`images`、`model`、`effort`、`hint`、`unattended`；`conv_id` | 在后台打开或接回对话并发送首条消息（置 `keepAlive = true`）；释放后台对话 |
 | `chat.send` | `conv_id`、`text`、可选 `images`/`files`/`unattended` | 按 `conv_id` 发送消息（带 `unattended` 时同步置 `keepAlive = true`） |
@@ -366,10 +366,9 @@ Android 与 iOS 共用 `hub/mobile`（路由登记在 `hub/mobile/routes.go`，�
 Android 端通过独立 Go 子进程 `zeta-hub`（`hub/cmd/zeta-hub`，协议桥接在 `hub/androidbridge` 与 `app/.../core/hub/`）接入上述 `hub/mobile` 与 `client/` 逻辑层。
 
 - 打包与启动：Gradle 任务 `zetaHub` 以 `CGO_ENABLED=0`、`-tags "no_embed_assets no_mathtex"` 将其编译为 `android/arm64` 原生可执行库 `lib/arm64-v8a/libzeta_hub.so`（段对齐 64 KB，`useLegacyPackaging = true` 安装时解至 `nativeLibraryDir`）。测试版（debug 变体）另带 `linux/amd64` 的 `libzeta_hub_x86_64.so` 供 x86_64 模拟器运行，正式版由 `mergeReleaseNativeLibs` 校验仅包含 `libzeta_hub.so`。JVM 单元测试使用宿主机版 `zetaHubHost`。
-- 单一接缝与分层：Kotlin 侧以 `HubTransport` 为唯一跨进程接缝（生产实现驱动 `libzeta_hub.so`，单测使用 `InMemoryHubTransport`），协议载荷定义在 `core/hub/wire/` 的 `@Serializable` DTO 中。状态管理与写操作拆分为内聚模块：`ConversationStore` 经单一有序归约器维护活跃对话态、前台状态与 `retireWhenIdle`，并按字段发布细粒度 Compose 状态；`HubConversationOps` 按 `conv_id` 分发对话指令与推送事件（按 `(seq, arrivalOrder)` 顺序落地并校验 `lastProjectionSeq`）；`HubSessionOps` 承接会话列表操作；设备与设置缓存独立成模块。
+- 单一接缝与分层：Kotlin 侧以 `HubTransport` 为唯一跨进程接缝（生产实现驱动 `libzeta_hub.so`，单测使用 `InMemoryHubTransport`），协议载荷定义在 `core/hub/wire/` 的 `@Serializable` DTO 中。状态管理与写操作拆分为内聚模块：`ConversationStore` 经单一有序归约器维护活跃对话态、前台状态与 `retireWhenIdle`，并按字段发布细粒度 Compose 状态；`ZetaHubClient` 在 `zeta-hub-push` 线程按 `(seq, arrival)` 顺序排队派发推送事件，`HubConversationOps` 按 `conv_id` 分发对话指令与推送事件并校验 `lastProjectionSeq`；`HubSessionOps` 承接会话列表操作；设备与设置缓存独立成模块。
 - Android 回调：Ed25519 主密钥存放在 Android Keystore，`zeta-hub` 经 JSON-RPC 反向回调请求应用提供公钥（`key`）、签名（`sign`）与系统 DNS 解析（`resolve`）；手机工具调用与界面语言变更（`set_lang`）也经同一进程通道往返。
 - 本机 Debian 单次命令：手机本机文件浏览、共享文件夹校验（`ls`/`read`/`mounts`/`file-image`/`core-takeover`）与本机 Debian 环境安装维护（`EnvController`）保留 `EnvShell` / `LocalHelper` 单次进 Debian 执行，确保每次反映最新挂载状态；`zeta-helper` 由中枢经 `local.ensure_helper` 安装（同 `client/hostlink.Program.Ensure`）。
 - 子进程意外退出：一个应用进程里至多有一个就绪过的 `zeta-hub`，`ZetaHubClient` 不重启它。每次意外退出（`shutdown` 关掉的不算）记一条退出记录（`files/diag/hub-exits.json`：原因、退出码或信号、已运行多久、标准错误末尾；诊断页「zeta-hub 子进程」一组与诊断包的 `hub-exits.txt`）。就绪过的子进程意外退出时，记录落盘、运行日志写完后结束应用进程（`Process.killProcess`），系统因绑定无障碍服务与数字助理重新拉起应用，主机核心不受影响；启动未满 30 秒（`ZetaHubClient.STABLE_UPTIME_MS`）退出记为一次连续启动失败，达到 3 次（`ZetaHubClient.MAX_START_FAILURES`）时停止重启应用并弹出提示，稳定运行满 30 秒后计数归零。就绪前失败不结束应用，下次调用重试。设备测试见 `HubExitTest`（`devicetest/`）。
 - 退到后台：界面不在眼前时（`ConversationStore` 前台状态为假，`SessionList.pause`）经 `away {away, watching}` 通知中枢（`hub/away.go`），中枢断开会话列表订阅并关闭无活跃对话的对话连接，设备侧对应 `zeta-helper serve` 随之退出；仍有活跃对话的连接保留至对话结束。`Conversation.watchLive` 维护观看引用计数，无观看且退后台时纯流式文本追加不唤醒界面，关键状态变化、切回前台或 `watching: true` 立即放行。中枢未运行时退后台不为此拉起，`init` 携带启动时的前后台状态。测试见 `hub/away_e2e_test.go` 与 `SessionListAwayTest`。
 - 从最近任务划掉之后：HyperOS 会结束应用进程（退出原因为 `SwipeUpClean`），随后因绑定数字助理、无障碍服务和通知使用权约一秒后拉起进程。此类拉起不主动启动 `zeta-hub`（`core/SwipedAway.kt`），不连远程主机并撤掉残留的进行中通知，主机对话照常运行；待用户重新打开界面或有定时任务、通知触发、数字助理、本机手机工具调用时再启动 `zeta-hub`。
-- 订阅额度刷新：相对时间文案由中枢按读取时刻生成，Android 展示额度时每分钟经 `QuotaService.reread` 重读一次 `accounts`。

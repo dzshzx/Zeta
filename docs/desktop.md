@@ -12,7 +12,7 @@
   - exe 的版本资源：名字 Zeta Dev、identifier `com.dzshzx.zeta.desktop.dev`（同 mygo dev 给开发版的身份）。mygo 在 Windows 上从这里读名字和 identifier，单实例锁（两个能同时开着）、mygo 自己存窗口位置和所选语言的目录 `%APPDATA%\Zeta Dev` 都按它们分开；通知、任务栏分组跟着 exe 的路径，本来就分开。
   - Zeta 自己：设置目录 `%APPDATA%\Zeta Dev`（第一次打开是空的，设备要重新加，或者把正式版的 `zeta.json` 拷过去），更新下载目录 `%LOCALAPPDATA%\Zeta Dev\update`（测试版不查更新），窗口标题、托盘的提示文字是 Zeta Dev、托盘图标橙色。
   - 在主机上是 `zeta-dev` 包，见下一条。
-- 主机侧与移动端共用同一套包名（正式版 `zeta`、测试版 `zeta-dev`）及 `zeta-helper` 分发机制（构建时经 `hub/assets` 编入程序，由 `client/hostlink` 的 `Program.Ensure` 按内容哈希由主机直下或经 SSH 传输安装，详见 `docs/core.md`）。
+- 主机侧与移动端共用同一套包名（正式版 `zeta`、测试版 `zeta-dev`）及 `zeta-helper` 分发机制（构建时经 `hub/assets` 编入程序，由 `client/hostlink/program.go` 的 `Program.Ensure` 按内容哈希由主机直下或经 SSH 传输安装）。
 - 和 Claude Code、Antigravity CLI、Codex CLI 说话（起进程的参数、stream-json 输入或 `host-run` 进程内桥接、控制请求、确认的应答格式）由核心与 `host-run` 做，桌面版不直接碰底层流协议。
 
 ## 结构
@@ -76,7 +76,7 @@ windows/
 - **后台任务面板**：侧栏「后台任务」在右侧主区展示「后台对话」（来自各设备 `conv.activity` 的活跃会话）与当前对话后台任务，行尾角标统计在跑总数。
 - **设置、诊断与关于**：
   - 常规设置包含外观、半透明开关（`desktopTranslucent`，默认开启，控制 `widget.Frost` 遮罩与顶栏模糊）、界面语言（切语言即时同步核心）、界面缩放（`desktopZoom`）、自动加载网络图片与快捷键一览。
-  - 设备页顶部提供「连接」开关（`hub.SetConnected`），包含新对话默认工具与模型/思考强度/闲置超时、CLI 安装更新、双工具配置页（记忆与规则文件默认先以 `chatview.Document` 预览再切编辑）以及账号与额度页（中转表单占整页，Esc 返回）。
+  - 设备页顶部提供「连接」开关（`hub.SetConnected`），包含新对话默认工具与模型/思考强度/闲置超时、CLI 安装更新、各工具配置页（记忆与规则文件默认先以 `chatview.Document` 预览再切编辑）以及账号与额度页（中转表单占整页，Esc 返回）。
   - 诊断页包含 `hub/runlog` 运行日志（`diag/zeta.log`，满 512 KB 轮转，内存留 1000 条）、环境摘要、远程设备日志（最后 64 KB）与一键导出打码诊断包（含 `crash.log` 与安装记录）。
   - 关于页列出版本、源码 tag/提交、桌面端鸣谢与开源许可，由 `about` 测试核对与 `go.mod` 依赖一致；启动时自动检查更新并在窗口底部提示。
 

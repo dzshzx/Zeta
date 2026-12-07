@@ -38,7 +38,7 @@
 ## 合入与发版
 
 - 待办的工作项在 `TODO.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；即将逐文件改造的模块或集中审计出的未复现清单先留在方案或报告里，改造收尾再将确认未修的转入 `TODO.md`。分节和 GitHub issue 的分工见该文件开头，完工标准见 `docs/testing.md`「完工标准」。
-- 合入主分支用 `wt land`，按 `docs/testing.md`「完工标准」完成验收。
+- 合入主分支用 `wt land`；涉及设备行为的改动按 `docs/testing.md`「完工标准」跑 `tools/acceptance` 并汇报命中的手动验项。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（流程与选项见 `docs/release.md`）。
 
 ## 操作规范
