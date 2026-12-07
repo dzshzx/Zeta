@@ -93,6 +93,7 @@ func ClaudeLoginEnded(home string) bool {
 
 // Resolver 按引擎名解析账号主机、额度后端与登录活跃态。
 type Resolver struct {
+	Home           string
 	Accounts       func(harness, lang string) Host
 	Quota          func(harness string) QuotaBackend
 	AnyLoginActive func() bool
@@ -127,14 +128,21 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 	}
 	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
 	defer cancel()
-	return dispatchAccounts(ctx, method, p, r.Accounts(p.Harness, lang))
+	return dispatchAccounts(ctx, r.Home, method, p, r.Accounts(p.Harness, lang))
 }
 
-func dispatchAccounts(ctx context.Context, method string, p accountsParams, h Host) (any, error) {
+func dispatchAccounts(ctx context.Context, home, method string, p accountsParams, h Host) (any, error) {
 	var (
-		result any
-		err    error
+		result     any
+		err        error
+		beforeName string
 	)
+	if home != "" {
+		switch method {
+		case "accounts.switch", "accounts.save", "accounts.login_code":
+			beforeName, _, _ = CurrentAccount(home, p.Harness)
+		}
+	}
 	switch method {
 	case "accounts.list":
 		result, err = h.List(ctx)
@@ -178,7 +186,36 @@ func dispatchAccounts(ctx context.Context, method string, p accountsParams, h Ho
 	if err != nil {
 		return nil, accountsError(err)
 	}
+	if home != "" {
+		recordAccountRPC(home, method, p, result, beforeName)
+	}
 	return result, nil
+}
+
+func recordAccountRPC(home, method string, p accountsParams, result any, beforeName string) {
+	var action, target string
+	switch method {
+	case "accounts.switch":
+		action, target = "switch", p.Name
+	case "accounts.save":
+		if m, ok := result.(map[string]string); ok && m["name"] != "" {
+			action, target = "save", m["name"]
+		}
+	case "accounts.login_code":
+		if m, ok := result.(map[string]string); ok && m["name"] != "" {
+			action, target = "login", m["name"]
+		} else if m, ok := result.(map[string]any); ok {
+			if name, _ := m["name"].(string); name != "" {
+				action, target = "login", name
+			}
+		}
+	}
+	if action == "" {
+		return
+	}
+	if err := RecordSwitch(home, p.Harness, target, beforeName, action, time.Now()); err != nil {
+		log.Printf("记录账号切换日志失败（%s/%s）：%v", NormalizeTool(p.Harness), action, err)
+	}
 }
 
 func accountsError(err error) error {

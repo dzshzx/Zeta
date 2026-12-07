@@ -567,15 +567,46 @@ func readCachedQuotaFile(t *testing.T, path string) cachedQuota {
 	return c
 }
 
+func assertSlotContent(t *testing.T, rig *testRig, name, want string) {
+	t.Helper()
+	got, err := os.ReadFile(rig.store.SlotPath(rig.home, name))
+	if err != nil || string(got) != want {
+		t.Fatalf("槽位 %s 内容 = %q (%v), want %q", name, string(got), err, want)
+	}
+}
+
+func writeCachedQuotaFile(t *testing.T, cacheDir, name, acct string, used float64, ts time.Time) {
+	t.Helper()
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(cachedQuota{
+		Account: acct,
+		Snapshot: accounts.Snapshot{
+			Subscription: "testsub",
+			Windows:      []accounts.Window{{Kind: "session", Group: "session", Used: used}},
+			UpdatedAt:    ts,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 	rig := newAccountIDTestRig(t)
 	ctx := context.Background()
 
-	credA1 := `{"account_id":"acct-alpha","access_token":"tok-a-v1"}`
-	credA2 := `{"account_id":"acct-alpha","access_token":"tok-a-v2"}`
-	credA3 := `{"account_id":"acct-alpha","access_token":"tok-a-v3"}`
-	credB1 := `{"account_id":"acct-beta","access_token":"tok-b-v1"}`
-	credC1 := `{"account_id":"acct-gamma","access_token":"tok-c-v1"}`
+	const (
+		credA1 = `{"account_id":"acct-alpha","access_token":"tok-a-v1"}`
+		credA2 = `{"account_id":"acct-alpha","access_token":"tok-a-v2"}`
+		credA3 = `{"account_id":"acct-alpha","access_token":"tok-a-v3"}`
+		credB1 = `{"account_id":"acct-beta","access_token":"tok-b-v1"}`
+		credC1 = `{"account_id":"acct-gamma","access_token":"tok-c-v1"}`
+	)
 	keyA := AccountKey("acct-alpha", "")
 
 	rig.writeCred(t, credA1)
@@ -590,32 +621,21 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 	if _, fresh, err := rig.quota.Usage(usageA, time.Now()); err != nil || !fresh {
 		t.Fatalf("Usage A: fresh=%v err=%v", fresh, err)
 	}
-	if stamp := rig.quota.LoginStamp(); stamp != keyA {
-		t.Fatalf("LoginStamp = %q, want %q", stamp, keyA)
-	}
-	if got := rig.store.ActiveAccountID(rig.home); got != keyA {
-		t.Fatalf("ActiveAccountID = %q, want %q", got, keyA)
-	}
-	if got := rig.store.SlotAccountID(rig.home, nameA); got != keyA {
-		t.Fatalf("SlotAccountID = %q, want %q", got, keyA)
+	if rig.quota.LoginStamp() != keyA || rig.store.ActiveAccountID(rig.home) != keyA || rig.store.SlotAccountID(rig.home, nameA) != keyA {
+		t.Fatalf("初始身份键异常：stamp=%q active=%q slot=%q want=%q",
+			rig.quota.LoginStamp(), rig.store.ActiveAccountID(rig.home), rig.store.SlotAccountID(rig.home, nameA), keyA)
 	}
 
-	// 1. OAuth access token 刷新后，syncRefreshedCredLocked 必须将新令牌写回槽位，身份键与缓存均保持稳定且无孤立文件。
+	// 1. OAuth access token 刷新后写回槽位，身份键与缓存均保持稳定且无孤立文件。
 	rig.writeCred(t, credA2)
 	st, err := rig.host.List(ctx)
 	if err != nil || st.Current == nil || st.Current.Name != nameA || st.Current.Plan != "Pro Plan" || st.Current.Email != "alpha@example.com" {
 		t.Fatalf("List after refresh = %+v (%v)", st.Current, err)
 	}
-	slotData, err := os.ReadFile(rig.store.SlotPath(rig.home, nameA))
-	if err != nil || string(slotData) != credA2 {
-		t.Fatalf("刷新后的令牌未写回槽位：%q (%v)", string(slotData), err)
-	}
-	if stamp := rig.quota.LoginStamp(); stamp != keyA {
-		t.Fatalf("刷新后 LoginStamp 变化：%q != %q", stamp, keyA)
-	}
+	assertSlotContent(t, rig, nameA, credA2)
 	wantCacheFiles := []string{"eng-" + keyA + ".json", "eng.json"}
-	if got := quotaCacheFileNames(t, rig.home); !slices.Equal(got, wantCacheFiles) {
-		t.Fatalf("刷新后额度缓存文件 = %v, want %v", got, wantCacheFiles)
+	if got := quotaCacheFileNames(t, rig.home); !slices.Equal(got, wantCacheFiles) || rig.quota.LoginStamp() != keyA {
+		t.Fatalf("刷新后缓存或 stamp 异常：files=%v stamp=%q", got, rig.quota.LoginStamp())
 	}
 	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(keyA)); c.Account != keyA {
 		t.Fatalf("cachedQuota.Account = %q, want %q", c.Account, keyA)
@@ -627,8 +647,7 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 		t.Fatal(err)
 	}
 	rig.writeCred(t, credB1)
-	nameB, err := rig.host.FinishLogin(ctx, pending)
-	if err != nil || nameB != "eng-b" {
+	if nameB, err := rig.host.FinishLogin(ctx, pending); err != nil || nameB != "eng-b" {
 		t.Fatalf("FinishLogin B = (%q, %v)", nameB, err)
 	}
 	if err := rig.host.Switch(ctx, nameA); err != nil {
@@ -641,245 +660,191 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 		t.Fatalf("切回 A 后额度丢失：%+v (%v)", snap, err)
 	}
 
-	// 3. 重新登录同一账号 A（挂起登录期间跳过 syncRefreshedCredLocked）：archiveActiveCredLocked 命中同一槽位仍须写回新令牌。
+	verifyReloginAndExternalSwitch(t, rig, nameA, credA3, credC1)
+}
+
+func verifyReloginAndExternalSwitch(t *testing.T, rig *testRig, nameA, credA3, credC1 string) {
+	t.Helper()
+	ctx := context.Background()
+
+	// 3. 重新登录同一账号 A：archiveActiveCredLocked 命中同一槽位仍须写回新令牌且不新建重复槽位。
 	if _, err := rig.host.PrepareLogin(ctx); err != nil {
 		t.Fatal(err)
 	}
 	rig.writeCred(t, credA3)
-	relogged, err := rig.host.FinishLogin(ctx, "")
-	if err != nil || relogged != nameA {
+	if relogged, err := rig.host.FinishLogin(ctx, ""); err != nil || relogged != nameA {
 		t.Fatalf("FinishLogin relogin A = (%q, %v), want %q", relogged, err, nameA)
 	}
-	slotData, err = os.ReadFile(rig.store.SlotPath(rig.home, nameA))
-	if err != nil || string(slotData) != credA3 {
-		t.Fatalf("重登同一账号后新令牌未写回槽位：%q (%v)", string(slotData), err)
-	}
+	assertSlotContent(t, rig, nameA, credA3)
 	if st, err := rig.host.List(ctx); err != nil || len(st.Accounts) != 2 {
 		t.Fatalf("重登同一账号不应新增重复槽位：%+v (%v)", st.Accounts, err)
 	}
 
 	// 4. 外部替换为另一稳定 AccountID 的未归档账号时，不得覆盖当前槽位 A。
 	rig.writeCred(t, credC1)
-	st, err = rig.host.List(ctx)
-	if err != nil || st.Current == nil || st.Current.Name != "" {
+	if st, err := rig.host.List(ctx); err != nil || st.Current == nil || st.Current.Name != "" {
 		t.Fatalf("不同 AccountID 应识别为未归档活跃账号：%+v (%v)", st.Current, err)
 	}
-	slotData, err = os.ReadFile(rig.store.SlotPath(rig.home, nameA))
-	if err != nil || string(slotData) != credA3 {
-		t.Fatalf("槽位 A 不应被外部另一账号覆盖：%q (%v)", string(slotData), err)
+	assertSlotContent(t, rig, nameA, credA3)
+}
+
+func TestUpgradeMigrationMigratesPlansQuotaAndCleansOrphans(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	rig := newAccountIDTestRig(t)
+	credA1 := `{"account_id":"acct-alpha","access_token":"tok-a-legacy"}`
+	credA2 := `{"account_id":"acct-alpha","access_token":"tok-a-refreshed"}`
+	credB1 := `{"account_id":"acct-beta","access_token":"tok-b-legacy"}`
+
+	if err := os.MkdirAll(rig.store.SlotsDirPath(rig.home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rig.store.SlotPath(rig.home, "eng"), []byte(credA1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rig.store.SlotPath(rig.home, "eng-b"), []byte(credB1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 活跃凭据在升级前已刷新为 credA2，验证 QuotaStore.Get 先于 List 调用时也能迁移旧键并写回新令牌。
+	rig.writeCred(t, credA2)
+
+	fpA1, okA := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
+	fpB1, okB := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng-b"))
+	if !okA || !okB {
+		t.Fatalf("missing fps: okA=%v okB=%v", okA, okB)
+	}
+	oldKeyA, oldKeyB := PlanKey(fpA1), PlanKey(fpB1)
+	newKeyA, newKeyB := AccountKey("acct-alpha", fpA1), AccountKey("acct-beta", fpB1)
+
+	ds := DiskState{
+		Current: "eng",
+		Accounts: map[string]SavedMeta{
+			"eng":   {DisplayName: "Test OAuth", Email: "a@example.com"},
+			"eng-b": {DisplayName: "Test OAuth", Email: "b@example.com"},
+		},
+		Plans: map[string]string{oldKeyA: "Alpha Pro", oldKeyB: "Beta Ultra"},
+	}
+	if err := rig.store.saveDiskState(rig.home, ds); err != nil {
+		t.Fatal(err)
+	}
+
+	cacheDir := filepath.Join(rig.home, quotaRelDir)
+	writeCachedQuotaFile(t, cacheDir, "eng-"+oldKeyA+".json", oldKeyA, 0.42, now)
+	writeCachedQuotaFile(t, cacheDir, "eng.json", oldKeyA, 0.42, now)
+	writeCachedQuotaFile(t, cacheDir, "eng-"+oldKeyB+".json", oldKeyB, 0.77, now)
+	writeCachedQuotaFile(t, cacheDir, "eng-0000111122223333.json", "0000111122223333", 0.10, now.Add(-time.Hour))
+	writeCachedQuotaFile(t, cacheDir, "eng-deadbeefcafebabe.json", "deadbeefcafebabe", 0.20, now.Add(-2*time.Hour))
+	for _, keep := range []string{
+		"other-0000111122223333.json",
+		"abcdef0123456789.json",
+		"eng-custom.json",
+		"eng-sub-0000111122223333.json",
+	} {
+		if err := os.WriteFile(filepath.Join(cacheDir, keep), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 升级后首次直接调用 QuotaStore.Get 即完成迁移与清理。
+	snap, err := rig.quota.Get()
+	if err != nil || snap == nil || snap.Plan != "Alpha Pro" || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 42 {
+		t.Fatalf("首次 Get 迁移失败：%+v (%v)", snap, err)
+	}
+
+	verifyMigratedState(t, rig, oldKeyA, oldKeyB, newKeyA, newKeyB)
+}
+
+func verifyMigratedState(t *testing.T, rig *testRig, oldKeyA, oldKeyB, newKeyA, newKeyB string) {
+	t.Helper()
+	gotDS := rig.store.LoadDiskState(rig.home)
+	if gotDS.Plans[newKeyA] != "Alpha Pro" || gotDS.Plans[newKeyB] != "Beta Ultra" ||
+		gotDS.Plans[oldKeyA] != "" || gotDS.Plans[oldKeyB] != "" {
+		t.Fatalf("迁移后 plans = %+v", gotDS.Plans)
+	}
+	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyA)); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
+		t.Fatalf("新键 A 缓存异常：%+v", c)
+	}
+	if c := readCachedQuotaFile(t, rig.quota.activePath()); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
+		t.Fatalf("活跃镜像缓存未更新 Account：%+v", c)
+	}
+	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyB)); c.Account != newKeyB || c.Windows[0].Percent() != 77 {
+		t.Fatalf("新键 B 缓存异常：%+v", c)
+	}
+	wantFiles := []string{
+		"abcdef0123456789.json",
+		"eng-" + newKeyA + ".json",
+		"eng-" + newKeyB + ".json",
+		"eng-custom.json",
+		"eng-sub-0000111122223333.json",
+		"eng.json",
+		"other-0000111122223333.json",
+	}
+	slices.Sort(wantFiles)
+	if got := quotaCacheFileNames(t, rig.home); !slices.Equal(got, wantFiles) {
+		t.Fatalf("迁移清理后缓存目录 = %v, want %v", got, wantFiles)
+	}
+	if err := rig.host.Switch(context.Background(), "eng-b"); err != nil {
+		t.Fatal(err)
+	}
+	if snapB, err := rig.quota.Get(); err != nil || snapB == nil || snapB.Plan != "Beta Ultra" || snapB.Windows[0].Percent() != 77 {
+		t.Fatalf("切到 B 后额度异常：%+v (%v)", snapB, err)
 	}
 }
 
-func TestUpgradeMigrationAndOrphanCacheCleanup(t *testing.T) {
+func TestUpgradeMigrationExistingNewKey(t *testing.T) {
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name        string
+		oldTime     time.Time
+		newTime     time.Time
+		wantPercent int
+	}{
+		{"keep_newer_new_key", now.Add(-time.Minute), now, 60},
+		{"prefer_newer_old_key", now.Add(time.Minute), now, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verifyExistingNewKeyMigration(t, tc.oldTime, tc.newTime, tc.wantPercent)
+		})
+	}
+}
 
-	t.Run("migrates_plans_quota_active_mirror_and_cleans_orphans", func(t *testing.T) {
-		rig := newAccountIDTestRig(t)
-		credA1 := `{"account_id":"acct-alpha","access_token":"tok-a-legacy"}`
-		credA2 := `{"account_id":"acct-alpha","access_token":"tok-a-refreshed"}`
-		credB1 := `{"account_id":"acct-beta","access_token":"tok-b-legacy"}`
+func verifyExistingNewKeyMigration(t *testing.T, oldTime, newTime time.Time, wantPercent int) {
+	t.Helper()
+	rig := newAccountIDTestRig(t)
+	rig.writeCred(t, `{"account_id":"acct-conflict","access_token":"tok-1"}`)
+	if _, err := rig.host.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fp, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
+	if !ok {
+		t.Fatal("missing fp")
+	}
+	oldKey := PlanKey(fp)
+	newKey := AccountKey("acct-conflict", fp)
 
-		// 构造升级前落盘状态：槽位与活跃凭据均已存在，但 plans 与额度缓存仍以旧 FileFingerprint 键保存。
-		if err := os.MkdirAll(rig.store.SlotsDirPath(rig.home), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(rig.store.SlotPath(rig.home, "eng"), []byte(credA1), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(rig.store.SlotPath(rig.home, "eng-b"), []byte(credB1), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		// 活跃凭据在升级前已刷新为 credA2，验证 QuotaStore.Get 先于 List 调用时也能迁移槽位旧键并写回新令牌。
-		rig.writeCred(t, credA2)
+	ds := rig.store.LoadDiskState(rig.home)
+	ds.Plans = map[string]string{oldKey: "Old Plan", newKey: "Existing Plan"}
+	if err := rig.store.saveDiskState(rig.home, ds); err != nil {
+		t.Fatal(err)
+	}
 
-		fpA1, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
-		if !ok {
-			t.Fatal("missing fpA1")
-		}
-		fpB1, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng-b"))
-		if !ok {
-			t.Fatal("missing fpB1")
-		}
-		oldKeyA, oldKeyB := PlanKey(fpA1), PlanKey(fpB1)
-		newKeyA, newKeyB := AccountKey("acct-alpha", fpA1), AccountKey("acct-beta", fpB1)
+	cacheDir := filepath.Join(rig.home, quotaRelDir)
+	writeCachedQuotaFile(t, cacheDir, "eng-"+oldKey+".json", oldKey, 0.25, oldTime)
+	writeCachedQuotaFile(t, cacheDir, "eng-"+newKey+".json", newKey, 0.60, newTime)
 
-		ds := DiskState{
-			Current: "eng",
-			Accounts: map[string]SavedMeta{
-				"eng":   {DisplayName: "Test OAuth", Email: "a@example.com"},
-				"eng-b": {DisplayName: "Test OAuth", Email: "b@example.com"},
-			},
-			Plans: map[string]string{
-				oldKeyA: "Alpha Pro",
-				oldKeyB: "Beta Ultra",
-			},
-		}
-		if err := rig.store.saveDiskState(rig.home, ds); err != nil {
-			t.Fatal(err)
-		}
-
-		cacheDir := filepath.Join(rig.home, quotaRelDir)
-		if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		writeCache := func(name, acct string, used float64, ts time.Time) {
-			t.Helper()
-			data, err := json.Marshal(cachedQuota{
-				Account: acct,
-				Snapshot: accounts.Snapshot{
-					Subscription: "testsub",
-					Windows:      []accounts.Window{{Kind: "session", Group: "session", Used: used}},
-					UpdatedAt:    ts,
-				},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(cacheDir, name), data, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		writeCache("eng-"+oldKeyA+".json", oldKeyA, 0.42, now)
-		writeCache("eng.json", oldKeyA, 0.42, now)
-		writeCache("eng-"+oldKeyB+".json", oldKeyB, 0.77, now)
-		// 历史孤立缓存文件（同前缀 16 位十六进制）应被清理。
-		writeCache("eng-0000111122223333.json", "0000111122223333", 0.10, now.Add(-time.Hour))
-		writeCache("eng-deadbeefcafebabe.json", "deadbeefcafebabe", 0.20, now.Add(-2*time.Hour))
-		// 不同前缀、Claude 缓存、非 16 位十六进制后缀均不得误删。
-		for _, keep := range []string{
-			"other-0000111122223333.json",
-			"abcdef0123456789.json",
-			"eng-custom.json",
-			"eng-sub-0000111122223333.json",
-		} {
-			if err := os.WriteFile(filepath.Join(cacheDir, keep), []byte(`{}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		// 升级后首次直接调用 QuotaStore.Get（未先调 List）即完成迁移与清理。
-		snap, err := rig.quota.Get()
-		if err != nil || snap == nil || snap.Plan != "Alpha Pro" || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 42 {
-			t.Fatalf("首次 Get 迁移失败：%+v (%v)", snap, err)
-		}
-
-		gotDS := rig.store.LoadDiskState(rig.home)
-		if gotDS.Plans[newKeyA] != "Alpha Pro" || gotDS.Plans[newKeyB] != "Beta Ultra" {
-			t.Fatalf("迁移后 plans = %+v", gotDS.Plans)
-		}
-		if _, ok := gotDS.Plans[oldKeyA]; ok {
-			t.Fatalf("旧 plan 键 %s 未清理", oldKeyA)
-		}
-		if _, ok := gotDS.Plans[oldKeyB]; ok {
-			t.Fatalf("旧 plan 键 %s 未清理", oldKeyB)
-		}
-
-		if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyA)); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
-			t.Fatalf("新键 A 缓存异常：%+v", c)
-		}
-		if c := readCachedQuotaFile(t, rig.quota.activePath()); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
-			t.Fatalf("活跃镜像缓存未更新 Account：%+v", c)
-		}
-		if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyB)); c.Account != newKeyB || c.Windows[0].Percent() != 77 {
-			t.Fatalf("新键 B 缓存异常：%+v", c)
-		}
-
-		wantFiles := []string{
-			"abcdef0123456789.json",
-			"eng-" + newKeyA + ".json",
-			"eng-" + newKeyB + ".json",
-			"eng-custom.json",
-			"eng-sub-0000111122223333.json",
-			"eng.json",
-			"other-0000111122223333.json",
-		}
-		slices.Sort(wantFiles)
-		if got := quotaCacheFileNames(t, rig.home); !slices.Equal(got, wantFiles) {
-			t.Fatalf("迁移清理后缓存目录 = %v, want %v", got, wantFiles)
-		}
-
-		// 切到 B 后仍能读到迁移后的 Beta Ultra 与 77% 额度。
-		if err := rig.host.Switch(context.Background(), "eng-b"); err != nil {
-			t.Fatal(err)
-		}
-		if snapB, err := rig.quota.Get(); err != nil || snapB == nil || snapB.Plan != "Beta Ultra" || snapB.Windows[0].Percent() != 77 {
-			t.Fatalf("切到 B 后额度异常：%+v (%v)", snapB, err)
-		}
-	})
-
-	t.Run("existing_new_key_preserves_newer_and_upgrades_older", func(t *testing.T) {
-		for _, tc := range []struct {
-			name        string
-			oldTime     time.Time
-			newTime     time.Time
-			wantPercent int
-		}{
-			{"keep_newer_new_key", now.Add(-time.Minute), now, 60},
-			{"prefer_newer_old_key", now.Add(time.Minute), now, 25},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				rig := newAccountIDTestRig(t)
-				cred := `{"account_id":"acct-conflict","access_token":"tok-1"}`
-				rig.writeCred(t, cred)
-				if _, err := rig.host.Save(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				fp, ok := rig.store.FileFingerprint(rig.store.SlotPath(rig.home, "eng"))
-				if !ok {
-					t.Fatal("missing fp")
-				}
-				oldKey := PlanKey(fp)
-				newKey := AccountKey("acct-conflict", fp)
-
-				ds := rig.store.LoadDiskState(rig.home)
-				ds.Plans = map[string]string{
-					oldKey: "Old Plan",
-					newKey: "Existing Plan",
-				}
-				if err := rig.store.saveDiskState(rig.home, ds); err != nil {
-					t.Fatal(err)
-				}
-
-				cacheDir := filepath.Join(rig.home, quotaRelDir)
-				if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				writeOne := func(key, acct string, used float64, ts time.Time) {
-					data, _ := json.Marshal(cachedQuota{
-						Account: acct,
-						Snapshot: accounts.Snapshot{
-							Subscription: "testsub",
-							Windows:      []accounts.Window{{Kind: "session", Group: "session", Used: used}},
-							UpdatedAt:    ts,
-						},
-					})
-					if err := os.WriteFile(filepath.Join(cacheDir, "eng-"+key+".json"), data, 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				writeOne(oldKey, oldKey, 0.25, tc.oldTime)
-				writeOne(newKey, newKey, 0.60, tc.newTime)
-
-				if _, err := rig.host.List(context.Background()); err != nil {
-					t.Fatal(err)
-				}
-				gotDS := rig.store.LoadDiskState(rig.home)
-				if gotDS.Plans[newKey] != "Existing Plan" {
-					t.Fatalf("已有新键 plan 不应被旧键覆盖：%v", gotDS.Plans)
-				}
-				if _, exists := gotDS.Plans[oldKey]; exists {
-					t.Fatalf("旧键 %s 未清理", oldKey)
-				}
-				if _, err := os.Stat(rig.quota.slotPathByKey(oldKey)); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("旧缓存文件未删除：%v", err)
-				}
-				gotC := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKey))
-				if gotC.Account != newKey || gotC.Windows[0].Percent() != tc.wantPercent {
-					t.Fatalf("合并后新键缓存 = %+v, want account=%s percent=%d", gotC, newKey, tc.wantPercent)
-				}
-			})
-		}
-	})
+	if _, err := rig.host.List(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gotDS := rig.store.LoadDiskState(rig.home)
+	if gotDS.Plans[newKey] != "Existing Plan" || gotDS.Plans[oldKey] != "" {
+		t.Fatalf("plans 合并结果异常：%v", gotDS.Plans)
+	}
+	if _, err := os.Stat(rig.quota.slotPathByKey(oldKey)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("旧缓存文件未删除：%v", err)
+	}
+	gotC := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKey))
+	if gotC.Account != newKey || gotC.Windows[0].Percent() != wantPercent {
+		t.Fatalf("合并后新键缓存 = %+v, want account=%s percent=%d", gotC, newKey, wantPercent)
+	}
 }
 
 func TestCrossMachineStableAccountID(t *testing.T) {

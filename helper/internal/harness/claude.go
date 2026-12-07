@@ -110,12 +110,15 @@ func (claudeHarness) CLI() *sysops.CLITool { return &claudeCLI }
 
 func (claudeHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 	sid := fsutil.AsString(input["session_id"])
-	if sid == "" || !fsutil.IsSessionID(sid) || fsutil.AsString(input["source"]) != "resume" {
+	if !fsutil.IsSessionID(sid) {
 		return SessionStartInfo{}, false
 	}
+	src := fsutil.AsString(input["source"])
 	return SessionStartInfo{
 		Harness:   sessionproto.HarnessClaude,
 		ID:        sid,
+		Source:    src,
+		Release:   src == "resume",
 		ResumeCmd: "claude --resume",
 		BusyReply: func(msg string) fsutil.Obj { return fsutil.Obj{"systemMessage": msg} },
 	}, true

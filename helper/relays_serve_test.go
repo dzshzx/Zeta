@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )

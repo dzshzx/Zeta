@@ -85,13 +85,15 @@ func (codexHarness) CLI() *sysops.CLITool { return &codexCLI }
 
 func (codexHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 	tid := cmp.Or(fsutil.AsString(input["thread_id"]), fsutil.AsString(input["threadId"]))
-	src := fsutil.AsString(input["source"])
-	if !fsutil.IsSessionID(tid) || (src != "" && src != "resume") {
+	if !fsutil.IsSessionID(tid) {
 		return SessionStartInfo{}, false
 	}
+	src := fsutil.AsString(input["source"])
 	return SessionStartInfo{
 		Harness:   sessionproto.HarnessCodex,
 		ID:        tid,
+		Source:    src,
+		Release:   src == "" || src == "resume",
 		ResumeCmd: "codex resume",
 		BusyReply: func(msg string) fsutil.Obj { return fsutil.Obj{"systemMessage": msg} },
 	}, true

@@ -88,24 +88,31 @@ list_licenses() { # <模块目录> <GOOS> <包模式...>
 declare -A license_file_cache=()
 
 write_licenses() { # <用在哪> <列表文件>
-  local where=$1 list=$2 path version from kind file name notice
+  local where=$1 list=$2 path version from kind files f first name notice
   while read -r path version from kind; do
     if [[ -v license_file_cache[$from] ]]; then
-      file=${license_file_cache[$from]}
+      files=${license_file_cache[$from]}
     else
-      file=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) | LC_ALL=C sort | head -1)
-      license_file_cache[$from]=$file
+      files=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) ! -name 'LICENSE-LOGO*' | LC_ALL=C sort)
+      license_file_cache[$from]=$files
     fi
-    if [[ -z $file ]]; then
+    if [[ -z $files ]]; then
       [[ $kind == package ]] && continue
       echo "assets.sh: $path $version 里没有许可证文件" >&2
       exit 1
     fi
     name=$(tr / _ <<<"$path@$version")
-    # 两边用同一个模块的同一个版本时文件只放一份；模块根目录带 NOTICE 的（如 wazero）接在许可证后面，Apache-2.0 第 4(d) 条要求随分发附上
+    # 两边用同一个模块的同一个版本时文件只放一份；同目录带其余适用 LICENSE*（排除 LICENSE-LOGO）或 NOTICE*（如 wazero）一并接在主许可证后面，Apache-2.0 第 4(d) 条要求随分发附上
     if [[ ! -e $lic/$name ]]; then
+      : >"$lic/$name"
+      first=1
+      while IFS= read -r f; do
+        [[ -z $f ]] && continue
+        ((first)) || printf '\n\n' >>"$lic/$name"
+        cat "$f" >>"$lic/$name"
+        first=0
+      done <<<"$files"
       notice=$(find "$from" -maxdepth 1 -type f -name 'NOTICE*' | LC_ALL=C sort | head -1)
-      cat "$file" >"$lic/$name"
       if [[ -n $notice ]]; then
         printf '\n\n' >>"$lic/$name"
         cat "$notice" >>"$lic/$name"

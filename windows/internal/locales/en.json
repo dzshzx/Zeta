@@ -339,6 +339,7 @@
   "aboutCreditWazero": "Runs RaTeX's WebAssembly (Apache-2.0)",
   "aboutCreditCompress": "Decompresses Codex zstd session transcripts (BSD-3-Clause)",
   "aboutCreditGoToml": "Reads and writes Codex config.toml (MIT)",
+  "aboutCreditSqlite": "Pure-Go SQLite database engine for storing and syncing usage records (BSD-3-Clause)",
   "trayOpen": "Open Zeta",
   "commonDelete": "Delete",
   "commonOk": "OK",

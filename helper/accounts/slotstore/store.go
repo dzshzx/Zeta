@@ -223,6 +223,21 @@ func (s *Store) SlotAccountID(home, name string) string {
 	return ref.key
 }
 
+// CurrentAccount 返回当前活跃账号或中转的名字、稳定账号身份键与是否为中转；未登录且未启用中转时均为空。
+func (s *Store) CurrentAccount(home string) (name, accountID string, isRelay bool) {
+	ds := s.LoadDiskState(home)
+	if relay := s.activeRelayFromState(home, ds); relay != "" {
+		return relay, "", true
+	}
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid {
+		return "", "", false
+	}
+	slots, _ := s.readSlots(home)
+	matched := matchSlot(ref.key, ds.Current, slots)
+	return cmp.Or(matched, s.spec.Builtin), ref.key, false
+}
+
 // LoadDiskState 读取 state.json；不存在或损坏时返回初始化好的空状态。
 func (s *Store) LoadDiskState(home string) DiskState {
 	var ds DiskState
@@ -701,47 +716,67 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 	if !info.Valid || ref.key == "" {
 		return
 	}
-	key := ref.key
-	if (plan == "" || ds.Plans[key] == plan) && (email == "" || ds.Current == "" || ds.Accounts[ds.Current].Email == email) {
+	if !metaNeedsUpdate(ds, ref.key, email, plan) {
 		return
 	}
 	_ = s.withStateLock(home, func() error {
-		cur := s.LoadDiskState(home)
-		if s.activeRelayFromState(home, cur) != "" {
-			return nil
-		}
-		ref, info := s.inspectActiveCred(home)
-		if !info.Valid || ref.key == "" {
-			return nil
-		}
-		key := ref.key
-		changed := false
-		if plan != "" && cur.Plans[key] != plan {
-			if cur.Plans == nil {
-				cur.Plans = map[string]string{}
-			}
-			cur.Plans[key] = plan
-			if oldKey := PlanKey(ref.fileFP); oldKey != "" && oldKey != key {
-				delete(cur.Plans, oldKey)
-			}
-			changed = true
-		}
-		if email != "" && cur.Current != "" {
-			if cur.Accounts == nil {
-				cur.Accounts = map[string]SavedMeta{}
-			}
-			meta := cur.Accounts[cur.Current]
-			if meta.Email != email {
-				meta.Email = email
-				cur.Accounts[cur.Current] = meta
-				changed = true
-			}
-		}
-		if !changed {
-			return nil
-		}
-		return s.saveDiskState(home, cur)
+		return s.saveCurrentMetaLocked(home, email, plan)
 	})
+}
+
+func metaNeedsUpdate(ds DiskState, key, email, plan string) bool {
+	planChanged := plan != "" && ds.Plans[key] != plan
+	emailChanged := email != "" && ds.Current != "" && ds.Accounts[ds.Current].Email != email
+	return planChanged || emailChanged
+}
+
+func (s *Store) saveCurrentMetaLocked(home, email, plan string) error {
+	cur := s.LoadDiskState(home)
+	if s.activeRelayFromState(home, cur) != "" {
+		return nil
+	}
+	ref, info := s.inspectActiveCred(home)
+	if !info.Valid || ref.key == "" {
+		return nil
+	}
+	changed := applyPlanMeta(&cur, ref, plan)
+	if applyEmailMeta(&cur, email) {
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveDiskState(home, cur)
+}
+
+func applyPlanMeta(cur *DiskState, ref slotRef, plan string) bool {
+	if plan == "" || cur.Plans[ref.key] == plan {
+		return false
+	}
+	if cur.Plans == nil {
+		cur.Plans = map[string]string{}
+	}
+	cur.Plans[ref.key] = plan
+	if oldKey := PlanKey(ref.fileFP); oldKey != "" && oldKey != ref.key {
+		delete(cur.Plans, oldKey)
+	}
+	return true
+}
+
+func applyEmailMeta(cur *DiskState, email string) bool {
+	if email == "" || cur.Current == "" {
+		return false
+	}
+	if cur.Accounts == nil {
+		cur.Accounts = map[string]SavedMeta{}
+	}
+	meta := cur.Accounts[cur.Current]
+	if meta.Email == email {
+		return false
+	}
+	meta.Email = email
+	cur.Accounts[cur.Current] = meta
+	return true
 }
 
 // List 列出当前主机上的账号、中转、运行中进程与换号阻碍。

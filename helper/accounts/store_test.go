@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
-	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 func storeHome(t *testing.T) (*testHost, QuotaStore) {

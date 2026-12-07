@@ -1,33 +1,31 @@
-// claude-switch 在本机多个 claude.ai 账号与非账号目标之间给 Claude Code 冷切换。用法见 README.md，换号的规矩见
-// claudeswitch 的包注释，退出码见 claudeswitch/cli.go。
-//
-//	claude-switch [--json]              显示当前账号或目标、已存档的账号与非账号目标
-//	claude-switch <名字>                换到这个账号或非账号目标
-//	claude-switch add|remove <账号名>   加一个账号，或删掉一个不在用的账号的存档
-//	claude-switch settings              打印这次起 claude 该带的 --settings 文件（不该带时不打）
-//	claude-switch version               打印版本
+// claude-switch 是 Claude 账号冷切换命令行入口的过渡薄壳，直接路由至 helper/claudeswitch。
 package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 
-	"github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch"
 	"github.com/dzshzx/Zeta/cmd/internal/buildver"
+	"github.com/dzshzx/Zeta/helper/claudeswitch"
 )
 
 // version 可在构建时经 -ldflags "-X main.version=…" 注入；没注入时取构建信息里本模块的版本。
 var version = ""
 
-func main() {
-	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println("claude-switch", buildver.Resolve(version))
-		return
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Fprintln(stdout, "claude-switch", buildver.Resolve(version))
+		return 0
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "claude-switch: 取不到 HOME：", err)
-		os.Exit(2)
+		fmt.Fprintln(stderr, "claude-switch: 取不到 HOME：", err)
+		return 2
 	}
-	os.Exit(claudeswitch.New(home).Run(os.Args[1:], os.Stdout, os.Stderr))
+	return claudeswitch.New(home).Run(args, stdout, stderr)
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
