@@ -37,6 +37,32 @@ class TextFieldCursorTest : ShotTest() {
         }
     }
 
+    private fun showDialogField(
+        initial: String,
+        title: String = "默认工作目录",
+        rewrite: (String) -> String = { it },
+    ) {
+        text = initial
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(
+                    title = "设置",
+                    dialogs = {
+                        TextInputDialog(
+                            show = true,
+                            title = title,
+                            value = text,
+                            onValueChange = { text = rewrite(it) },
+                            confirmText = "确定",
+                            onConfirm = {},
+                            onDismissRequest = {},
+                        )
+                    },
+                ) {}
+            }
+        }
+    }
+
     @Test
     fun typedTextGoesAfterInitialText() {
         showField("/workspace")
@@ -55,25 +81,7 @@ class TextFieldCursorTest : ShotTest() {
 
     @Test
     fun dialogOpensFocusedWithCursorAtEnd() {
-        text = "/workspace"
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                MiuixPage(
-                    title = "设置",
-                    dialogs = {
-                        TextInputDialog(
-                            show = true,
-                            title = "默认工作目录",
-                            value = text,
-                            onValueChange = { text = it },
-                            confirmText = "确定",
-                            onConfirm = {},
-                            onDismissRequest = {},
-                        )
-                    },
-                ) {}
-            }
-        }
+        showDialogField("/workspace")
         field().assertIsFocused()
         field().performTextInput("/claude")
         assertEquals("/workspace/claude", text)
@@ -102,27 +110,9 @@ class TextFieldCursorTest : ShotTest() {
     /** 弹窗内关闭自动推进帧并逐字快速注入时，不因 Miuix DialogLayout 跨帧延迟误回滚而丢字或乱序。 */
     @Test
     fun dialogRapidTypingKeepsAllCharactersInOrder() {
-        text = ""
         compose.mainClock.autoAdvance = false
         try {
-            compose.setContent {
-                ZetaTheme(windowBackdrop = false) {
-                    MiuixPage(
-                        title = "设置",
-                        dialogs = {
-                            TextInputDialog(
-                                show = true,
-                                title = "默认工作目录",
-                                value = text,
-                                onValueChange = { text = it },
-                                confirmText = "确定",
-                                onConfirm = {},
-                                onDismissRequest = {},
-                            )
-                        },
-                    ) {}
-                }
-            }
+            showDialogField("")
             repeat(4) { compose.mainClock.advanceTimeByFrame() }
             field().assertIsFocused()
             val expected = "/tmp/zeta-rd-cwd"
@@ -140,29 +130,54 @@ class TextFieldCursorTest : ShotTest() {
     /** 弹窗内调用方拒收输入时，跨过滞后帧后仍会把拒收前的文字与光标恢复，再输入有效字符位置正确。 */
     @Test
     fun dialogRejectingCallerStillReverts() {
-        text = "19"
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                MiuixPage(
-                    title = "设置",
-                    dialogs = {
-                        TextInputDialog(
-                            show = true,
-                            title = "大小",
-                            value = text,
-                            onValueChange = { text = it.filter(Char::isDigit) },
-                            confirmText = "确定",
-                            onConfirm = {},
-                            onDismissRequest = {},
-                        )
-                    },
-                ) {}
-            }
-        }
+        showDialogField("19", title = "大小") { it.filter(Char::isDigit) }
         field().assertIsFocused()
         field().performTextInputSelection(TextRange(1))
         field().performTextInput("a")
         field().performTextInput("0")
         assertEquals("109", text)
+    }
+
+    /** 弹窗内调用方改写文字且连续快速输入时，不丢后续字符也不把光标跳到末尾。 */
+    @Test
+    fun dialogRapidTypingWithRewriteKeepsCursorAndOrder() {
+        compose.mainClock.autoAdvance = false
+        try {
+            showDialogField("XY") { it.uppercase() }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            field().assertIsFocused()
+            field().performTextInputSelection(TextRange(1))
+            compose.mainClock.advanceTimeByFrame()
+            for (ch in "abc") {
+                field().performTextInput(ch.toString())
+                compose.mainClock.advanceTimeByFrame()
+            }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            assertEquals("XABCY", text)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /** 弹窗内两帧滞后窗口里先输入被拒收字符再紧接输入有效字符时，光标仍按原后缀位置对齐。 */
+    @Test
+    fun dialogRejectedCharFollowedImmediatelyByValidCharKeepsCursor() {
+        compose.mainClock.autoAdvance = false
+        try {
+            showDialogField("19", title = "大小") { it.filter(Char::isDigit) }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            field().assertIsFocused()
+            field().performTextInputSelection(TextRange(1))
+            compose.mainClock.advanceTimeByFrame()
+            field().performTextInput("a")
+            compose.mainClock.advanceTimeByFrame()
+            field().performTextInput("0")
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            field().performTextInput("5")
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            assertEquals("1059", text)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

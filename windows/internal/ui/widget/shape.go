@@ -75,19 +75,22 @@ func (s Shape) points(w, h float32) [][2]float32 {
 	return pts
 }
 
-// pathAt 返回平移到 (x, y) 处的 w×h 轮廓路径。
-func (s Shape) pathAt(x, y, w, h float32) *ui.Path {
+// shapePaths 复用绘制期间临时平移出的 ui.Path（mygo 的 ClipPath/FillPath/StrokePath 均同步展平，不持有引用）。
+var shapePaths = sync.Pool{New: func() any { return new(ui.Path) }}
+
+// fillPathAt 把 w×h 轮廓平移到 (x, y) 后写入已重置的 p。
+func (s Shape) fillPathAt(p *ui.Path, x, y, w, h float32) *ui.Path {
+	p.Reset()
 	pts := s.points(w, h)
-	var p ui.Path
 	if len(pts) == 0 {
-		return &p
+		return p
 	}
 	p.MoveTo(x+pts[0][0], y+pts[0][1])
 	for _, pt := range pts[1:] {
 		p.LineTo(x+pt[0], y+pt[1])
 	}
 	p.Close()
-	return &p
+	return p
 }
 
 func (s Shape) buildPoints(w, h float32) [][2]float32 {
@@ -141,7 +144,9 @@ type Surface struct {
 
 // PaintMaterial 画这块面：铺底色（有 Blur 时是按轮廓裁的毛玻璃），再描边。
 func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
-	path := s.Shape.pathAt(box.X, box.Y, box.W, box.H)
+	path := shapePaths.Get().(*ui.Path)
+	defer shapePaths.Put(path)
+	s.Shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
 	switch {
 	case s.Blur > 0:
 		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })

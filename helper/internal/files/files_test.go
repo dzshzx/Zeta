@@ -35,7 +35,7 @@ func TestDecodeTextFallsBackFromUTF8ToGB18030(t *testing.T) {
 
 func TestShrinkImageKeepsOriginal(t *testing.T) {
 	webp := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 64)...)
-	if out, _ := ShrinkImage(webp, 10); out != nil {
+	if out, _ := ShrinkImage(webp, 10, 0); out != nil {
 		t.Fatal("WebP 不该缩")
 	}
 	stripes := image.NewPaletted(image.Rect(0, 0, 1000, 1000), color.Palette{color.Black, color.White})
@@ -48,7 +48,7 @@ func TestShrinkImageKeepsOriginal(t *testing.T) {
 	if err := png.Encode(&buf, stripes); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ := ShrinkImage(buf.Bytes(), 990); out != nil {
+	if out, _ := ShrinkImage(buf.Bytes(), 990, 0); out != nil {
 		t.Fatalf("缩完 %d 字节，不比原图 %d 字节小，应给原图", len(out), buf.Len())
 	}
 }

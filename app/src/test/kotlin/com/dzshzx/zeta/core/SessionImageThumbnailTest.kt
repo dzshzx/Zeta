@@ -31,4 +31,14 @@ class SessionImageThumbnailTest {
         assertFalse(ImageStore.sessionImageParams(full).containsKey("min_edge"))
         assertEquals(4, setOf(full.key, thumb.key, minOnly.key, both.key).size)
     }
+
+    @Test
+    fun decodeMaxEdgeHonorsMinEdgeWithOrWithoutMaxEdge() {
+        assertEquals(2048, ImageStore.decodeMaxEdge(full))
+        assertEquals(2048, ImageStore.decodeMaxEdge(full.copy(maxEdge = 1044)))
+        assertEquals(2048, ImageStore.decodeMaxEdge(full.copy(minEdge = 754, maxEdge = 1500)))
+        assertEquals(2262, ImageStore.decodeMaxEdge(full.copy(minEdge = 754, maxEdge = 2262)))
+        assertEquals(4096, ImageStore.decodeMaxEdge(full.copy(minEdge = 754, maxEdge = 0)))
+        assertEquals(4096, ImageStore.decodeMaxEdge(full.copy(minEdge = 1800, maxEdge = 6000)))
+    }
 }

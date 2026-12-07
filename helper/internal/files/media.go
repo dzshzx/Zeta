@@ -55,13 +55,8 @@ func CmdFileImage(expandUser func(string) string, o *fsutil.Emitter, path string
 	return nil
 }
 
-// Thumbnail 把取回的图 img 缩到最长边不超过 maxEdge 像素（sessions.image 的 max_edge）。maxEdge 不大于 0 时原样给。
-func Thumbnail(img RecordImage, maxEdge int) RecordImage {
-	return ThumbnailSized(img, maxEdge, 0)
-}
-
-// ThumbnailSized 把取回的图 img 按短边不低于 minEdge、最长边不超过 maxEdge 像素等比缩小（不放大）；两者都不大于 0 时原样给。
-func ThumbnailSized(img RecordImage, maxEdge, minEdge int) RecordImage {
+// Thumbnail 把取回的图 img 按短边不低于 minEdge、最长边不超过 maxEdge 像素等比缩小（不放大）；两者都不大于 0 时原样给。
+func Thumbnail(img RecordImage, maxEdge, minEdge int) RecordImage {
 	data, _ := img.Data.(string)
 	if (maxEdge <= 0 && minEdge <= 0) || data == "" {
 		return img
@@ -70,20 +65,15 @@ func ThumbnailSized(img RecordImage, maxEdge, minEdge int) RecordImage {
 	if err != nil {
 		return img
 	}
-	small, mediaType := ShrinkImageSized(raw, maxEdge, minEdge)
+	small, mediaType := ShrinkImage(raw, maxEdge, minEdge)
 	if small == nil {
 		return img
 	}
 	return RecordImage{MediaType: mediaType, Data: base64.StdEncoding.EncodeToString(small)}
 }
 
-// ShrinkImage 把 raw 按比例缩到最长边不超过 maxEdge 像素，重新编码：没有透明的编成 JPEG，有透明的编成 PNG。
-func ShrinkImage(raw []byte, maxEdge int) ([]byte, string) {
-	return ShrinkImageSized(raw, maxEdge, 0)
-}
-
-// ShrinkImageSized 按短边下限 minEdge 与长边上限 maxEdge 等比缩小图片 raw；不放大，变大则退回 nil。
-func ShrinkImageSized(raw []byte, maxEdge, minEdge int) ([]byte, string) {
+// ShrinkImage 按短边下限 minEdge 与长边上限 maxEdge 等比缩小图片 raw 并重新编码（无透明用 JPEG，有透明用 PNG）；不放大，变大则退回 nil。
+func ShrinkImage(raw []byte, maxEdge, minEdge int) ([]byte, string) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width*cfg.Height > maxThumbnailPixels {
 		return nil, ""
@@ -120,14 +110,10 @@ func thumbnailSize(w, h, maxEdge, minEdge int) (int, int) {
 		if s := min(w, h); s > minEdge {
 			scale = float64(minEdge) / float64(s)
 		}
-		if maxEdge > 0 {
-			if l := max(w, h); l > maxEdge {
-				scale = min(scale, float64(maxEdge)/float64(l))
-			}
-		}
-	} else if maxEdge > 0 {
+	}
+	if maxEdge > 0 {
 		if l := max(w, h); l > maxEdge {
-			scale = float64(maxEdge) / float64(l)
+			scale = min(scale, float64(maxEdge)/float64(l))
 		}
 	}
 	if scale >= 1.0 {

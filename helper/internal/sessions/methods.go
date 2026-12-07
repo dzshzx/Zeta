@@ -383,7 +383,7 @@ func (h SessionOps) image(q sessionParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return files.ThumbnailSized(img, q.MaxEdge, q.MinEdge), nil
+	return files.Thumbnail(img, q.MaxEdge, q.MinEdge), nil
 }
 
 func (h SessionOps) handoff(q sessionParams) (any, error) {

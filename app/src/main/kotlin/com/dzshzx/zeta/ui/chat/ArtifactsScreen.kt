@@ -229,7 +229,7 @@ internal fun artifactThumbnailEdges(
 ): Pair<Int, Int> {
     val minEdge =
         if (count == 1) {
-            maxOf((containerWidthPx - horizontalInsetPx).coerceAtLeast(cardHeightPx), cardHeightPx)
+            maxOf(containerWidthPx - horizontalInsetPx, cardHeightPx)
         } else {
             cardHeightPx
         }
@@ -242,26 +242,41 @@ private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit)
     val density = LocalDensity.current
     val heightPx = with(density) { ImageCardHeight.roundToPx() }
     val insetPx = with(density) { (PageInset * 2).roundToPx() }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val (minEdge, maxEdge) =
-            artifactThumbnailEdges(images.size, constraints.maxWidth, insetPx, heightPx)
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            contentPadding = PaddingValues(horizontal = PageInset),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
-                val loaded = rememberChatImage(thumbnailOf(image.ref, minEdge, maxEdge))
-                val width =
-                    if (images.size == 1) Modifier.fillParentMaxWidth()
-                    else Modifier.width(imageCardWidth(loaded?.bitmap))
-                ArtifactImageCard(
-                    image = image,
-                    loaded = loaded,
-                    onOpen = { onOpen(index) },
-                    modifier = width.height(ImageCardHeight),
-                )
-            }
+    if (images.size == 1) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val (minEdge, maxEdge) =
+                artifactThumbnailEdges(images.size, constraints.maxWidth, insetPx, heightPx)
+            ArtifactImageList(images, minEdge, maxEdge, onOpen)
+        }
+    } else {
+        val (minEdge, maxEdge) = artifactThumbnailEdges(images.size, 0, insetPx, heightPx)
+        ArtifactImageList(images, minEdge, maxEdge, onOpen)
+    }
+}
+
+@Composable
+private fun ArtifactImageList(
+    images: List<ArtifactImage>,
+    minEdge: Int,
+    maxEdge: Int,
+    onOpen: (Int) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        contentPadding = PaddingValues(horizontal = PageInset),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
+            val loaded = rememberChatImage(thumbnailOf(image.ref, minEdge, maxEdge))
+            val width =
+                if (images.size == 1) Modifier.fillParentMaxWidth()
+                else Modifier.width(imageCardWidth(loaded?.bitmap))
+            ArtifactImageCard(
+                image = image,
+                loaded = loaded,
+                onOpen = { onOpen(index) },
+                modifier = width.height(ImageCardHeight),
+            )
         }
     }
 }
