@@ -118,3 +118,26 @@ func TestLifecycleFramesSessionResetStateAndElicitation(t *testing.T) {
 		t.Fatalf("result 后待确认应仅保留后台子代理请求，实际：%v", ids)
 	}
 }
+
+func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
+	tr := NewTracker("s1")
+	// 空闲时旁注帧不应把 busy 置真
+	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n1"],"zeta_context_note":true}`))
+	if tr.Active() {
+		t.Fatal("空闲时旁注 init 不应标忙")
+	}
+	tr.Observe([]byte(`{"type":"result","subtype":"success","session_id":"s1","num_turns":0,"user_message_uuids":["n1"],"zeta_context_note":true}`))
+	if tr.Active() {
+		t.Fatal("空闲时旁注 result 不应标忙")
+	}
+
+	// 进行中轮次 + 主对话待确认期间收到旁注帧，不应误清 busy 或 pending
+	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1"}`))
+	tr.Observe([]byte(`{"type":"control_request","request_id":"m1","request":{"subtype":"can_use_tool","tool_use_id":"u1"}}`))
+	tr.Observe([]byte(`{"type":"system","subtype":"init","session_id":"s1","user_message_uuids":["n2"],"zeta_context_note":true}`))
+	tr.Observe([]byte(`{"type":"result","subtype":"success","session_id":"s1","num_turns":0,"user_message_uuids":["n2"],"zeta_context_note":true}`))
+	snap := tr.Snapshot("k", Meta{}, 0)
+	if !snap.Busy || len(snap.Pending) != 1 {
+		t.Fatalf("旁注帧误清了进行中轮次状态：busy=%v pending=%d", snap.Busy, len(snap.Pending))
+	}
+}

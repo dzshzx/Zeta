@@ -352,8 +352,7 @@ func (c *Conversation) handleElicitationComplete(e event, lf host.LifecycleFrame
 
 func (c *Conversation) handleSessionStateChanged(lf host.LifecycleFrame) {
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
-		c.turnActive = true
-		c.setBusy()
+		c.startTurn()
 		return
 	}
 	if lf.State == "idle" || lf.State == "requires_action" {
@@ -502,8 +501,7 @@ func (c *Conversation) handleInit(e event, lf host.LifecycleFrame) {
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。
 	// 交回去只进上下文的 ! 命令那一行也有一个 init（带它的 uuid），它不算一轮
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
-		c.turnActive = true
-		c.setBusy()
+		c.startTurn()
 	}
 	c.changed()
 }
@@ -552,18 +550,18 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 	if id == "" || c.contextNotes[id] {
 		return false
 	}
-	if (lf.State == "completed" || lf.State == "cancelled") && c.shellCommands[id] {
-		delete(c.shellCommands, id)
-		c.finishShell()
-		return true
+	if c.shellCommands[id] {
+		if lf.State == "completed" || lf.State == "cancelled" {
+			delete(c.shellCommands, id)
+			c.finishShell()
+			return true
+		}
+		return false
 	}
 	i := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == id })
 	switch {
 	case lf.StartsTurn(false):
-		if !c.shellCommands[id] {
-			c.turnActive = true
-		}
-		c.setBusy()
+		c.startTurn()
 		if i < 0 {
 			return false
 		}
@@ -587,6 +585,9 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(id)
+		if !c.turnActive && len(c.queued) == 0 && len(c.shellCommands) == 0 && c.busy {
+			c.finishShell()
+		}
 		c.changed()
 	}
 	return false
@@ -618,6 +619,15 @@ func (c *Conversation) shellIntoContext(text string) {
 	m["shouldQuery"] = false
 	b, _ := json.Marshal(m)
 	c.proc.link.Send(b)
+	if c.interruptRequested {
+		outID := newUUID()
+		c.contextNotes[outID] = true
+		outMsg := userMessage(outID, text)
+		outMsg["shouldQuery"] = false
+		ob, _ := json.Marshal(outMsg)
+		c.proc.link.Send(ob)
+		return
+	}
 	c.proc.link.Send(userLine(newUUID(), text))
 }
 
@@ -632,6 +642,7 @@ func (c *Conversation) finishShell() {
 		return
 	}
 	c.busy = false
+	c.interruptRequested = false
 	c.r.FinishTurnAt(false, c.deps.now())
 	c.changed()
 }
@@ -762,6 +773,12 @@ type turnMsg struct {
 	// Text 是结局那一句的源语言，给不认 Code 的旧客户端；Code 是它的种类码，客户端按自己的语言出字
 	Text string `json:"text,omitempty"`
 	Code string `json:"code,omitempty"`
+}
+
+// startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。
+func (c *Conversation) startTurn() {
+	c.turnActive = true
+	c.setBusy()
 }
 
 // setBusy：这一轮开始了（没在进行时才算开始）。

@@ -359,7 +359,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 	if hasRow && row.ParentID != "" {
 		return Summary{}, false, nil
 	}
-	preview = cmp.Or(preview, formatPreviewText(strings.TrimSpace(row.Preview)))
+	preview = cmp.Or(preview, transcript.FormatShellPreview(strings.TrimSpace(row.Preview)))
 	previewCode := ""
 	if preview == "" {
 		if !hasUserInput {
@@ -487,7 +487,7 @@ func (hs *headState) observeUserInput(content string) {
 	if hs.cwd == "" {
 		hs.cwd = ExtractWorkspaceFromContent(content)
 	}
-	txt := formatPreviewText(ExtractUserRequest(content))
+	txt := transcript.FormatShellPreview(ExtractUserRequest(content))
 	if txt == "" {
 		return
 	}
@@ -497,13 +497,6 @@ func (hs *headState) observeUserInput(content string) {
 	if !strings.HasPrefix(txt, "/") {
 		hs.preview = txt
 	}
-}
-
-func formatPreviewText(txt string) string {
-	if cmd, _, ok := transcript.SplitShellInput(txt); ok {
-		return "! " + cmd
-	}
-	return txt
 }
 
 func scanTailReply(data []byte) int64 {
@@ -718,8 +711,12 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 	}
 	switch st.Type {
 	case "USER_INPUT":
-		u := ExtractUserRequest(st.Content)
-		if strings.Contains(strings.ToLower(u), needle) {
+		u := strings.TrimSpace(ExtractUserRequest(st.Content))
+		if strings.HasPrefix(u, "<bash-stdout>") || strings.HasPrefix(u, "<bash-stderr>") {
+			return "", "", false
+		}
+		u = transcript.FormatShellPreview(u)
+		if u != "" && strings.Contains(strings.ToLower(u), needle) {
 			return "user", u, true
 		}
 	case "PLANNER_RESPONSE":

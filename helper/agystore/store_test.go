@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -418,5 +419,9 @@ func TestSummarizeFormatsShellPreview(t *testing.T) {
 	}
 	if sum.Preview != "! git status" {
 		t.Fatalf("Preview = %q, want %q", sum.Preview, "! git status")
+	}
+	role, txt, hit := SearchTranscript(context.Background(), path, "! git")
+	if !hit || role != "user" || txt != "! git status" {
+		t.Fatalf("SearchTranscript = (%q, %q, %v), want (user, ! git status, true)", role, txt, hit)
 	}
 }

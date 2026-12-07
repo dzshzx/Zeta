@@ -190,6 +190,7 @@ func (c *Conversation) recall(m Message) {
 
 // abandon：没能发出的消息，这一轮作罢，文字和附件放回输入框。reason 是原因：一句话（locales.Msg）或原文。
 func (c *Conversation) abandon(m *outgoing, reason any) {
+	c.turnActive = false
 	c.busy = false
 	c.recalled = merge(c.recalled, m)
 	c.r.AddNoticeMsg(locales.M("noticeNotSent", "reason", reason), true)

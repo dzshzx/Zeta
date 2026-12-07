@@ -108,10 +108,10 @@ func (t *Tracker) applyFrame(f LifecycleFrame, raw []byte) bool {
 	if f.PermissionMode != "" {
 		t.mode = f.PermissionMode
 	}
-	if f.StartsTurn(false) {
+	if f.StartsTurn(f.ContextNote) {
 		t.busy = true
 	}
-	if f.EndsTurn(false) {
+	if f.EndsTurn(f.ContextNote) {
 		t.busy = false
 		t.dropWaiting(func(w waitingItem) bool { return w.agentID == "" })
 	}

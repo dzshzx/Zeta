@@ -607,21 +607,41 @@ func appendExportUser(blocks []claudestore.ExportBlock, results map[string]fsuti
 	}
 	text := strings.TrimSpace(ev.Message.Content.Flatten())
 	if images == 0 {
-		if cmd, rest, ok := transcript.SplitShellInput(text); ok {
-			blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: "! " + cmd})
-			if out := claudestore.BashOutputExport(rest); out != "" {
-				blocks = append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
-			}
-			return blocks
-		}
-		if out := claudestore.BashOutputExport(text); out != "" {
-			return append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		if out, handled := appendExportShell(blocks, text); handled {
+			return out
 		}
 	}
 	if text != "" || images > 0 {
 		blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: text, Images: images})
 	}
 	return blocks
+}
+
+func appendExportShell(blocks []claudestore.ExportBlock, text string) ([]claudestore.ExportBlock, bool) {
+	if cmd, rest, ok := transcript.SplitShellInput(text); ok {
+		blocks = append(blocks, claudestore.ExportBlock{Kind: "user", Text: "! " + cmd})
+		return appendExportShellTail(blocks, rest), true
+	}
+	if strings.HasPrefix(text, "<bash-stdout>") || strings.HasPrefix(text, "<bash-stderr>") {
+		if out := claudestore.BashOutputExport(text); out != "" {
+			blocks = append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		}
+		return blocks, true
+	}
+	return blocks, false
+}
+
+func appendExportShellTail(blocks []claudestore.ExportBlock, rest string) []claudestore.ExportBlock {
+	if rest == "" {
+		return blocks
+	}
+	if strings.HasPrefix(rest, "<bash-stdout>") || strings.HasPrefix(rest, "<bash-stderr>") {
+		if out := claudestore.BashOutputExport(rest); out != "" {
+			return append(blocks, claudestore.ExportBlock{Kind: "text", Text: out})
+		}
+		return blocks
+	}
+	return append(blocks, claudestore.ExportBlock{Kind: "user", Text: rest})
 }
 
 func appendExportAssistant(blocks []claudestore.ExportBlock, results map[string]fsutil.Obj, ev conv.HistoryEvent) []claudestore.ExportBlock {

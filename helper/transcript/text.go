@@ -46,15 +46,20 @@ func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 
 // SplitShellInput 拆分以 <bash-input>…</bash-input> 开头的用户文本，返回去掉首尾空白后的命令原文与紧随其后的剩余文本（常见为输出标记）。
 func SplitShellInput(text string) (command, rest string, ok bool) {
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "<bash-input>") {
-		return "", "", false
-	}
-	inner, tail, found := cutTagged(trimmed, "bash-input")
+	after, found := strings.CutPrefix(strings.TrimSpace(text), "<bash-input>")
 	if !found {
 		return "", "", false
 	}
+	inner, tail, _ := strings.Cut(after, "</bash-input>")
 	return strings.TrimSpace(inner), strings.TrimSpace(tail), true
+}
+
+// FormatShellPreview 把以 <bash-input> 开头的用户文本转成 "! <命令>" 供会话列表预览，不是命令时原样返回。
+func FormatShellPreview(text string) string {
+	if cmd, _, ok := SplitShellInput(text); ok {
+		return "! " + cmd
+	}
+	return text
 }
 
 func finishShell(ref *stepRef, text string, at int64) {
@@ -102,10 +107,7 @@ func cutTagged(text, tag string) (inner, rest string, ok bool) {
 	if !found {
 		return "", "", false
 	}
-	before, tail, closed := strings.Cut(after, "</"+tag+">")
-	if !closed {
-		return after, "", true
-	}
+	before, tail, _ := strings.Cut(after, "</"+tag+">")
 	return before, tail, true
 }
 
