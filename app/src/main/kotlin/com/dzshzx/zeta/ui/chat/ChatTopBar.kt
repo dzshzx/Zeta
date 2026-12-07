@@ -225,13 +225,17 @@ private fun AgentModelMenuBox(
     modifier: Modifier = Modifier,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     var expanded by remember(conversation) { mutableStateOf(false) }
     val menu = conversation.composerModel
     val showMenu = expanded && (menu.canOpen || conversation.canSwitchHarness)
     val entries = rememberAgentModelEntries(conversation, menu, showMenu)
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     Box(modifier) {
-        content { expanded = true }
+        content {
+            deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
+            expanded = true
+        }
         AnchoredMenu(
             show = showMenu,
             entries = entries,

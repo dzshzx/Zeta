@@ -27,7 +27,7 @@ struct EffortView: View {
                         .disabled(store.working)
                     }
                 } else {
-                    LoadingRow()
+                    DefaultsPendingRow(store: store)
                 }
             } footer: {
                 Text(footerText)

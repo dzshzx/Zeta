@@ -65,6 +65,26 @@ private struct ClaudeConfigForm: View {
     }
 }
 
+/// 尚未读到新对话默认设置时的占位行（读取中 / 失败提示与重试），供设置页与默认思考强度子页共用。
+struct DefaultsPendingRow: View {
+    let store: ClaudeConfigStore
+
+    var body: some View {
+        if store.defaultsProblem.isEmpty {
+            LoadingRow()
+        } else {
+            HStack {
+                TitledRow(
+                    title: String(localized: "暂未读取到 \(store.info.names.title) 设置"),
+                    summary: store.defaultsProblem)
+                Spacer()
+                Button("重试") { Task { await store.retryDefaults() } }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
 /// 新对话默认：默认模型、默认思考强度、默认权限模式（Antigravity 是默认模式和默认工具放行两行）、上下文窗口。
 private struct DefaultsSection: View {
     let store: ClaudeConfigStore
@@ -109,12 +129,8 @@ private struct DefaultsSection: View {
                     }
                     .disabled(store.working)
                 }
-            } else if store.defaultsProblem.isEmpty {
-                LoadingRow()
             } else {
-                TitledRow(
-                    title: String(localized: "暂未读取到 \(info.names.title) 设置"),
-                    summary: store.defaultsProblem)
+                DefaultsPendingRow(store: store)
             }
         } header: {
             Text("新对话默认设置")

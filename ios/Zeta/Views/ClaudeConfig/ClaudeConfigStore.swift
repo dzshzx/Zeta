@@ -60,6 +60,7 @@ final class ClaudeConfigStore {
     }
 
     func refreshDefaults() async {
+        defaultsProblem = ""
         do {
             let loaded = try await calls.hub(
                 "claudecfg.defaults",
@@ -73,6 +74,13 @@ final class ClaudeConfigStore {
             if local == nil {
                 await loadLocal()
             }
+        }
+    }
+
+    func retryDefaults() async {
+        await refreshDefaults()
+        if models.source == "unknown" {
+            await loadModels()
         }
     }
 

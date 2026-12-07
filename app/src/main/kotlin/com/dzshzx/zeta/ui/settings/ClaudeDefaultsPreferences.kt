@@ -25,6 +25,7 @@ import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.chat.toolPermissionsOf
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -481,8 +482,17 @@ internal fun DefaultsGroupPending(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val shown = problem ?: hostProblem(deviceSettings, backend)
-    if (shown == null) LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
-    else EmptyRow(notReadFor(harness), shown.text)
+    val error = deviceSettings.claudeDefaultsError(backend, harness)
+    when {
+        shown != null -> EmptyRow(notReadFor(harness), shown.text)
+        error != null ->
+            ErrorRow(
+                title = notReadFor(harness),
+                summary = error,
+                onRetry = { deviceSettings.refreshClaudeDefaults(backend, harness) },
+            )
+        else -> LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
+    }
 }
 
 /** 模型下拉还没拿到清单、只能灰着时副标题写的原因：设备能用就是正在读取，用不了是设备的状态（[hostProblem]）。 */

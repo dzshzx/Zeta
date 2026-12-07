@@ -99,19 +99,24 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 	})
 }
 
+func (p *Page) defaultsPendingRow(l *widget.List, title string) {
+	if p.defaultsErr != "" {
+		widget.ErrorRow(l, locales.ClaudecfgNotRead(title), p.defaultsErr, p.RefreshDefaults)
+		return
+	}
+	loadingRow(l, locales.CommonLoading())
+}
+
 func (p *Page) defaultsSection(c *ui.Context) {
 	d := p.defaults
 	h := p.harness()
 	footer := defaultsFooter(h)
-	if p.defaultsErr != "" {
-		footer = locales.ClaudecfgLoadFailed(p.defaultsErr) + "\n\n" + footer
-	}
 	if p.modelsPending {
 		footer = locales.ClaudecfgModelsPending() + "\n\n" + footer
 	}
 	widget.Group(c, locales.ClaudecfgDefaultsTitle(), footer, func(l *widget.List) {
 		if d == nil {
-			emptyRow(l, locales.ClaudecfgNotRead(h.Names.Title), "")
+			p.defaultsPendingRow(l, h.Names.Title)
 			return
 		}
 		disabled := p.working
@@ -565,7 +570,7 @@ func (p *Page) effortPage(c *ui.Context) {
 	body(c, "effort", func() {
 		widget.Group(c, "", effortFooter(p.harness()), func(l *widget.List) {
 			if p.defaults == nil {
-				emptyRow(l, locales.ClaudecfgNotRead(p.harness().Names.Title), p.defaultsErr)
+				p.defaultsPendingRow(l, p.harness().Names.Title)
 				return
 			}
 			levels := p.harness().Caps.EffortLevels

@@ -28,6 +28,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -272,6 +275,13 @@ private fun SyncChatEntry(
     LaunchedEffect(conversation, usable) { if (usable) conversation.ensureOpened() }
     LaunchedEffect(deviceSettings, conversation.backend, conversation.harness, usable) {
         if (usable) deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, deviceSettings, conversation.backend, conversation.harness, usable) {
+        if (!usable) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
+        }
     }
 }
 
