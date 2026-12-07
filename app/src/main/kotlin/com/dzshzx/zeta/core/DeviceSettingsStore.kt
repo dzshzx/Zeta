@@ -788,7 +788,9 @@ internal constructor(
         backend: String,
         harness: String = defaultHarness(backend),
     ) {
-        if (claudeDefaults(backend, harness) == null) refreshClaudeDefaults(backend, harness)
+        if (claudeDefaults(backend, harness) != null) return
+        ensureModelChoices(backend, harness)
+        readClaudeDefaults(backend, harness)
     }
 
     fun refreshClaudeDefaults(

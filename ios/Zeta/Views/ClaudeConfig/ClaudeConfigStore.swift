@@ -24,6 +24,8 @@ final class ClaudeConfigStore {
     /// 正在改新对话默认。
     var working = false
     var failure: ConfigFailure?
+    @ObservationIgnored private var defaultsGen = 0
+    @ObservationIgnored private var defaultsTask: Task<Void, Never>?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
     /// 这台这个工具的描述。
@@ -60,34 +62,55 @@ final class ClaudeConfigStore {
     }
 
     func refreshDefaults() async {
-        defaultsProblem = ""
-        do {
-            let loaded = try await calls.hub(
-                "claudecfg.defaults",
-                ["harness": calls.harness],
-                as: DeviceDefaults.self)
-            defaults = loaded.defaults
-            local = loaded.local
+        if let existing = defaultsTask {
+            await existing.value
+            return
+        }
+        defaultsGen += 1
+        let gen = defaultsGen
+        let task = Task {
+            defer {
+                if defaultsGen == gen { defaultsTask = nil }
+            }
             defaultsProblem = ""
-        } catch {
-            defaultsProblem = error.localizedDescription
-            if local == nil {
-                await loadLocal()
+            do {
+                let loaded = try await calls.hub(
+                    "claudecfg.defaults",
+                    ["harness": calls.harness],
+                    as: DeviceDefaults.self)
+                guard defaultsGen == gen else { return }
+                defaults = loaded.defaults
+                local = loaded.local
+                defaultsProblem = ""
+            } catch {
+                guard defaultsGen == gen else { return }
+                defaultsProblem = error.localizedDescription
+                if local == nil {
+                    await loadLocal(gen: gen)
+                }
             }
         }
+        defaultsTask = task
+        await task.value
     }
 
     func retryDefaults() async {
-        await refreshDefaults()
-        if models.source == "unknown" {
-            await loadModels()
+        guard models.source == "unknown" else {
+            await refreshDefaults()
+            return
         }
+        async let defaults: Void = refreshDefaults()
+        async let modelChoices: Void = loadModels()
+        _ = await (defaults, modelChoices)
     }
 
-    private func loadLocal() async {
+    private func loadLocal(gen: Int) async {
         do {
-            local = try await calls.hub("claudecfg.local", as: ClaudeLocal.self)
+            let loaded = try await calls.hub("claudecfg.local", as: ClaudeLocal.self)
+            guard defaultsGen == gen else { return }
+            local = loaded
         } catch {
+            guard defaultsGen == gen else { return }
             failure = ConfigFailure(String(localized: "读取失败"), error)
         }
     }
@@ -126,10 +149,15 @@ final class ClaudeConfigStore {
     func setDefault(_ method: String, _ params: [String: any Sendable]) {
         guard !working, defaults != nil else { return }
         working = true
+        defaultsGen += 1
+        defaultsTask = nil
         Task {
             defer { working = false }
             do {
-                defaults = try await calls.get(method, params, as: ConfigDefaults.self)
+                let updated = try await calls.get(method, params, as: ConfigDefaults.self)
+                defaultsGen += 1
+                defaultsTask = nil
+                defaults = updated
             } catch {
                 failure = ConfigFailure(String(localized: "修改失败"), error)
             }

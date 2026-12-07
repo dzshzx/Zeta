@@ -120,7 +120,7 @@ jobs:
             mkdir -p "$tmp/out"
             if gh release download --repo openai/codex --pattern 'codex-x86_64-unknown-linux-musl.tar.gz' --dir "$tmp" &&
                tar -xzf "$tmp/codex-x86_64-unknown-linux-musl.tar.gz" -C "$tmp/out"; then
-              bin=$(find "$tmp/out" -type f -name 'codex-*' | head -n 1)
+              bin=$(find "$tmp/out" -type f -name 'codex-*' -print -quit)
               if [[ -n $bin ]]; then
                 install -m 0755 "$bin" "$HOME/.local/bin/codex"
                 break
@@ -155,21 +155,9 @@ jobs:
           done
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
-          run_suite() {
-            local out
-            out=$(mktemp)
-            set +e
-            "$@" >"$out" 2>&1
-            local rc=$?
-            set -e
-            cat "$out"
-            cat "$out" >> "$log"
-            rm -f "$out"
-            return "$rc"
-          }
-          run_suite go test -race -count=1 -timeout=5m -v ./helper/tests/contract/...
-          run_suite go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge
-          run_suite go test -race -count=1 -timeout=3m -v -run '^TestLiveAgyACPHandshake$' ./helper/agybridge
+          go test -race -count=1 -timeout=5m -v ./helper/tests/contract/... 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=3m -v -run '^TestLiveAgyACPHandshake$' ./helper/agybridge 2>&1 | tee -a "$log"
           if grep -Eq '(^| )--- SKIP:|\[no tests to run\]' "$log"; then
             echo "上游 CLI 契约与握手测试存在被跳过或未匹配到的用例，判为失败" >&2
             exit 1

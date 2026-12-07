@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
 func TestAgyVersionAtLeast(t *testing.T) {
@@ -267,30 +267,9 @@ func TestBridgeExitsWhenAgyDiesMidTurn(t *testing.T) {
 	}
 }
 
-func findLiveAgy() (string, error) {
-	bin, lookErr := exec.LookPath("agy")
-	if lookErr == nil {
-		return bin, nil
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		cand := filepath.Join(home, ".local", "bin", "agy")
-		if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return cand, nil
-		}
-	}
-	return "", lookErr
-}
-
 // TestLiveAgyACPHandshake 使用空白隔离 HOME 启动真实 agy acp 做免登录 initialize 握手，核对版本号、能力声明与认证方式。
 func TestLiveAgyACPHandshake(t *testing.T) {
-	_ = os.Getenv("ZETA_AGY_VERSION")
-	agyBin, err := findLiveAgy()
-	if err != nil {
-		if os.Getenv("CI") != "" && os.Getenv("ZETA_REQUIRE_LIVE_CLI") != "1" {
-			t.Skip("agy CLI not installed in CI")
-		}
-		t.Fatalf("agy CLI not found in PATH: %v", err)
-	}
+	agyBin := harness.RequireLiveCLI(t, "agy", "ZETA_AGY_VERSION")
 
 	tmpHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))

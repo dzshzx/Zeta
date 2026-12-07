@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
 // fakeAppServer 在内存中用 io.Pipe 模拟 codex app-server 的 JSONL stdio 协议（不含 "jsonrpc":"2.0" 字段）。
@@ -629,30 +629,9 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	}
 }
 
-func findLiveCLI(name string) (string, error) {
-	bin, lookErr := exec.LookPath(name)
-	if lookErr == nil {
-		return bin, nil
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		cand := filepath.Join(home, ".local", "bin", name)
-		if info, statErr := os.Stat(cand); statErr == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return cand, nil
-		}
-	}
-	return "", lookErr
-}
-
 // TestLiveCodexAppServerHandshake 使用临时 HOME 启动真实 codex app-server 做只读握手与 model/list（不发起付费请求）。
 func TestLiveCodexAppServerHandshake(t *testing.T) {
-	_ = os.Getenv("ZETA_CODEX_VERSION")
-	codexBin, err := findLiveCLI("codex")
-	if err != nil {
-		if os.Getenv("CI") != "" && os.Getenv("ZETA_REQUIRE_LIVE_CLI") != "1" {
-			t.Skip("codex CLI not installed in CI")
-		}
-		t.Fatalf("codex CLI not found in PATH: %v", err)
-	}
+	codexBin := harness.RequireLiveCLI(t, "codex", "ZETA_CODEX_VERSION")
 	tmpHome := t.TempDir()
 	client, err := startAppServer(codexBin, tmpHome, tmpHome, "", "", io.Discard, nil, nil)
 	if err != nil {

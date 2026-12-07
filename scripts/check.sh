@@ -98,12 +98,14 @@ par_wait() {
 # 全量（ZETA_GATE_FULL=1）不用缓存，全部重跑。
 go_test_count=()
 [[ ${ZETA_GATE_FULL:-} == 1 ]] && go_test_count=(-count=1)
-# 契约与握手测试会起本机的真 claude、codex 与 agy，它们在模块目录外、缓存认不到；把各自版本放进环境变量，
-# 由对应测试读一次，任一工具升级后对应测试才会重跑。找可执行文件的路径均把 ~/.local/bin 纳入范围。
-ZETA_CLAUDE_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 claude --version 2>/dev/null || true)
-ZETA_CODEX_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 codex --version 2>/dev/null || true)
-ZETA_AGY_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 agy --version 2>/dev/null || true)
-export ZETA_CLAUDE_VERSION ZETA_CODEX_VERSION ZETA_AGY_VERSION
+# 契约与握手测试会起本机的真 claude、codex 与 agy，它们在模块目录外、缓存认不到；
+# 仅在会使用 Go 测试缓存且需要运行真实 CLI 测试时才探测各自版本，任一工具升级后对应测试才会重跑。
+if [[ ${ZETA_GATE_FULL:-} != 1 && ( -z ${CI:-} || ${ZETA_REQUIRE_LIVE_CLI:-} == 1 ) ]]; then
+  ZETA_CLAUDE_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 claude --version 2>/dev/null || true)
+  ZETA_CODEX_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 codex --version 2>/dev/null || true)
+  ZETA_AGY_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 agy --version 2>/dev/null || true)
+  export ZETA_CLAUDE_VERSION ZETA_CODEX_VERSION ZETA_AGY_VERSION
+fi
 
 # 1. 独立只读检查与 hub 内嵌资源生成并行：
 # Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找；

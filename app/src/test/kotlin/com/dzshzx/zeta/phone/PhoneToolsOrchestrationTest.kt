@@ -509,4 +509,48 @@ class PhoneToolsOrchestrationTest {
         assertFalse(toolTextOf(waitReply), toolIsError(waitReply))
         assertEquals("wait 首轮应复用初次 roots，不重复查询", 1, observer.rootsCalls)
     }
+
+    @Test
+    fun disabledAgentDisplayOpensOnMainWithoutCreatingBackgroundDisplay() {
+        var created = 0
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val observer = FakeScreenObserver(apps = listOf(settingsApp))
+        val phone =
+            testPhoneTools(
+                settings = testSettings(mapOf("backgroundScreen" to false, "phoneDisplay" to 0)),
+                shell = shell,
+                observer = observer,
+                createDisplay = {
+                    created++
+                    FakeAgentDisplay(displayId = 7)
+                },
+            )
+
+        for (displayArg in listOf("auto", "background")) {
+            shell.commands.clear()
+            val reply =
+                phone.handle(
+                    mcpToolCall(
+                        "open_app",
+                        buildJsonObject {
+                            put("app", "设置")
+                            put("display", displayArg)
+                        },
+                    ),
+                )
+            val text = toolTextOf(reply)
+            assertFalse("display=$displayArg 不应失败：$text", toolIsError(reply))
+            assertEquals("关闭后台屏开关时不应建后台虚拟屏", 0, created)
+            assertFalse(phone.onAgentDisplay)
+            assertTrue(
+                "应在主屏启动应用：${shell.commands}",
+                shell.commands.any { it.startsWith("am start --user 0 --display 0 ") },
+            )
+            if (displayArg == "background") {
+                assertTrue("显式要求 background 时应附带提示：$text", "关掉了「在后台屏幕上操作」" in text)
+            } else {
+                assertFalse("默认 auto 不应附带关闭提示：$text", "关掉了「在后台屏幕上操作」" in text)
+            }
+        }
+    }
 }

@@ -58,7 +58,7 @@ emu_root_warn_only=0
 check_zeta_root() { # check_zeta_root [包名]
   local pkg=${1:-com.dzshzx.zeta.dev} uid out
   uid=$(adb shell "pm list packages -U '$pkg' 2>/dev/null" </dev/null | tr -d '\r' |
-    awk -v p="package:$pkg" '$1 == p && $2 ~ /^uid:[0-9]+$/ { sub(/^uid:/, "", $2); print $2; exit }')
+    awk -v p="package:$pkg" '$1 == p && $2 ~ /^uid:[0-9]+$/ && !seen { sub(/^uid:/, "", $2); print $2; seen=1 }') || uid=''
   [[ $uid =~ ^[0-9]+$ ]] || return 0
   out=$(adb shell "
     bb=''
@@ -67,7 +67,7 @@ check_zeta_root() { # check_zeta_root [包名]
     done
     [ -n \"\$bb\" ] || { echo NO_BUSYBOX; exit 0; }
     \"\$bb\" nsenter -t 1 -m -S $uid -G $uid -- /system/bin/sh -c 'su -c \"id -u\"' 2>/dev/null || true
-  " </dev/null | tr -d '\r' | tr -d '[:space:]')
+  " </dev/null | tr -d '\r' | tr -d '[:space:]') || out=''
   [[ $out == 0 ]] && return 0
   if [[ $out == NO_BUSYBOX ]]; then
     echo "模拟器中 $pkg（uid $uid）拿不到 root：找不到 root 管理器的 busybox（/data/adb/ksu/bin/busybox 等）" >&2
