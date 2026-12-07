@@ -1,6 +1,6 @@
 # Android 界面写法
 
-Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.kmp`，HyperOS 风格），顶栏、对话框用 `miuix-glass` 的 HyperOS 4 玻璃样式。Windows 桌面端用 Go + mygo（见 `docs/desktop.md`「界面」），iOS 端用 Swift + SwiftUI（见 `docs/ios.md`），各端独立。
+Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.kmp`，HyperOS 风格），顶栏与对话框采用 `miuix-glass` 的 HyperOS 4 玻璃样式。
 
 ## 照什么写
 
@@ -10,12 +10,12 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ## Zeta 的补充件
 
-这一节是全部共用零件的清单。共用零件放在 `ui/components/`，照 Miuix 的样子画、补 Miuix 没有的组件放在其下 `ui/components/miuix/`；每种零件只有一个实现，页面文件里不各写一份。要加新的共用件就加在这里，并在这一节登记。下面没写目录的文件都在 `ui/components/miuix/`。
+本节是全部共用零件的清单：通用零件位于 `ui/components/`，Miuix 扩展零件位于 `ui/components/miuix/`，每种零件保持单一实现。新增共用件统一放在此处并在本节登记。以下未注明目录的文件均位于 `ui/components/miuix/`。
 
 ### 页面骨架与表面
 
-- `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是共用的 `PageTopBar`（手机上默认收窄或配合滚动显示渐进模糊，页面滚离顶部时柔和渐显），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
-- `PageTopBar`（`PageTopBar.kt`）：页面骨架、聊天页与看图页共用的玻璃顶栏（看图页只用 `band` 把底换成透明），不在页面里直接用 `GlassTopAppBar`。直接组合自控渐进模糊背景带（`topBarGlass`）与标题/按钮单次测量布局，经 `LocalEdgeBarBackdrop` 供按钮串联采样（按钮与外侧边栏严格同源模糊，同时保留 `LocalPageBackdrop` 给弹出菜单）；毛玻璃用不了时页面滚离顶部后铺一条不透明页面底色，下缘外柔化淡出。容器本身不拦截触摸，只有按钮槽、`bottomContent` 和 `titleContent` 里的可点击件接触摸，空白处和纯文本标题直接透给下面的页面，不需要整条顶栏的离屏重录图层（`TopBarTouchTest` 验）。
+- `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架，内嵌共用 `PageTopBar`，自动录制页面背景供顶栏与弹层做毛玻璃，宽屏时内容居中，键盘弹出时让位；顶栏按钮槽放 `IconActionButton`（自动渲染为玻璃圆钮，`LocalInGlassTopBar`）。
+- `PageTopBar`（`PageTopBar.kt`）：页面骨架、聊天页与看图页共用的玻璃顶栏（看图页用 `band` 切为透明底）。直接组合自控渐进模糊背景带（`topBarGlass`，滚离顶部时柔和渐显）与标题/按钮单次测量布局，经 `LocalEdgeBarBackdrop` 供按钮串联采样（同时保留 `LocalPageBackdrop` 给弹出菜单）；毛玻璃停用时滚离顶部铺一条不透明页面底色并柔化下缘。容器本身透传触摸，仅按钮槽、`bottomContent` 和 `titleContent` 里的可点击件拦截触摸（`TopBarTouchTest` 校验）。
 - `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（支持静止冻结，录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop, frozen)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面的顶/底渐进模糊边栏统一用 `rememberEdgeBarGlass(backdrop)` 加 `Modifier.topBarGlass(glass)` / `Modifier.bottomBarGlass(glass)`，边栏上的玻璃控件通过 `LocalEdgeBarBackdrop`（`glass.buttons`）串联采样；`LocalMiuixBlurEnabled`（默认开启，含 JVM 截图测试；悬浮窗与无需毛玻璃的行为单测按需关闭）。
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
@@ -92,18 +92,16 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：与发送/停止键同尺寸（36dp）、同透明液态玻璃材质的单色圆形图标按钮，一句说明同时当读屏说明和长按提示。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools`（右侧固定只留发送/停止/语音键），间距由 `Composer` 统一给。
 
-输入框里的 Markdown 只改显示（`ui/chat/ComposerMarkdown.kt`，接在 `outputTransformation` 上）：标记符号留在文字里、调淡，内容显示成加粗、斜体、删除线、等宽代码（行内的连两头的反引号画回答里那样的圆角底块，输入框跟着自己的滚动画；代码块只换字体）、标题、引用、列表，发出去的还是原文。认哪些写法和桌面版共用 `client/mdmarks` 的规则与用例（`testdata/cases.json`），改规则时两边一起改。用户自己的消息气泡照同一套样式显示原文（`markdownSourceText`，输入框和气泡共用），查找高亮叠在上面；另一个会话发来的消息不是在输入框里写的，不着色。
+输入框的 Markdown 实时着色在 `ui/chat/ComposerMarkdown.kt`（接入 `outputTransformation`）：保留原文发送，显示时淡化标记符号并应用加粗、斜体、删除线、等宽代码（行内代码绘制圆角底块随输入框滚动）、标题、引用与列表样式；识别规则与用例共用 `client/mdmarks`。用户消息气泡复用同一套 `markdownSourceText` 样式并叠加查找高亮。
 
 ## 设置页
 
 照 Eta 的设置页：首页是一张按「管什么」分组的入口清单，说明文字放进子页。
 
 - 首页的组和顺序：设备 → 手机与工具 → 通用 → 关于。界面上手机和远程主机都叫「设备」（SSH 的术语照旧：主机指纹、主机密钥、地址里的「用户@主机」）。
-  - 设备：手机和各台远程主机各一行（标题是设备的名字，右边是它新对话的默认模型和思考强度，用不了时写原因），最后一行「添加远程设备」。点进去是那台设备的页面（`HostSettingsScreen`）：新对话默认（模型、思考强度、权限模式，读写那台 Claude Code 自己的设置。默认模型随当前来源：账号用设备设置，中转用中转设置；清除中转模型后继承设备设置。模型清单的取法见 `docs/core.md` 的 `config.models.read`；对话里选的只管那个对话；还没读到那台的设置时这一组只有一行「正在读取…」，用不了时写原因）、Claude（账号与额度、自动压缩、压缩时机、自动标题，以及在这台上跑的定时任务和通知触发）、Claude Code 配置（记忆、Skills、MCP、Subagent、工具权限），手机还有「自定义设备名」和 Linux 环境的入口，远程主机还有连接（「自定义设备名」在第一行）。自定义设备名留空就用设备自己的名字。凡是每台主机各是各的设置都放这里，读写的是点开的那台，和侧栏正看着哪台无关。
-    - 账号与额度页（`AccountsScreen`）：订阅额度、账号、中转三组。中转一行写名字和地址（有默认模型时附上），在用的标「当前」；点行确认后切换过去（和换号一样先收闲着的对话进程，忙时说原因），行尾的编辑钮和最后一行「添加中转」进编辑页（`RelayScreen`，改动先放在草稿 `RelayDraft` 里，点顶栏「保存」才交给核心）：名称（保存后不能改）、地址（框下一句：只接 Anthropic Messages，OpenAI 协议的上游经能翻译的中转接入）、密钥（遮着，可显示；修改时留空不改；用户自己放的、核心说改不了的不放输入框，和保存后的名称一样是一行只读的「已设置」，组下说明去哪里改）、默认模型（手填，或「获取模型列表」拉到后在弹框里选一个，也可选「不设」；没拉成时组下写核心给的原因）、删除（在用的不能删，组下说明）。
-    - 这台在用中转时没有订阅额度，界面只看核心推来的 `relay`（`QuotaService.relay`），不各自判断：额度组只说一句没有订阅额度，设备页「账号与额度」一行右侧不写百分比、摘要写中转名，聊天页用量弹窗里没有额度段，也不去问额度。换回账号后照常显示。
-  - 手机与工具（手机操作、数字助理、浏览器、权限健康）、通用（外观、屏幕常亮、网络图片、朗读、存储、备份）、关于：Zeta 自己的设置，哪台主机都一样。
-  - 新入口按管什么归进这几组，不为一两行另开一组。同一个设置项只放一处，别的页面用得到时在说明里指过去，不再放一份能改的。
+  - 设备：手机和各台远程主机各一行（右侧展示默认模型与思考强度或不可用原因），末尾为「添加远程设备」。点入对应设备页（`HostSettingsScreen`，配置与账号规则见 `docs/core.md`）：包含新对话默认、账号与额度（`AccountsScreen` 及草稿式编辑页 `RelayScreen`）、自动压缩与自动标题、该设备上的定时任务与通知触发、以及各工具配置页；手机端另含「自定义设备名」与 Linux 环境入口，远程主机另含「连接」开关与自定义设备名。
+  - 手机与工具（手机操作、数字助理、浏览器、权限健康）、通用（外观、屏幕常亮、网络图片、朗读、存储、备份）、关于：Zeta 自身的应用级设置。
+  - 新入口按职责归入上述分组；每个设置项只在单一位置提供修改入口，其他页面需要时在说明文字中指引跳转。
 - 首页每行行首一个 `SettingsIcon`。
 - 首页的行只写当前状态：右侧值（`PreferenceValue`，出错时红字）或一行状态摘要（账号、下次运行时间），不写这一项是干什么的；也不加组下说明，只有「关于」组下留一行非官方声明（Claude 是 Anthropic 的商标，Zeta 不是 Anthropic 的产品，`Strings.aboutUnofficial`）。
 - 子页的行不放图标。摘要最多一行，说这一项是什么或当前状态；要讲清楚的放组下说明（`PreferenceGroup(footer = …)`），一段两三句。
@@ -112,25 +110,22 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ## 侧栏的会话列表
 
-- 主列表在「最新回答」（默认）或「发起时间」下分「置顶 / 今天 / 更早」三组，切到「手动排序」（`manual`）后分「置顶 / 对话」两组；看归档时只有「已归档」一组。排序规则只在中枢（`hub/order.go`，见 `docs/desktop.md`「界面」）：`state` 推来的 `sessions` 已经排好，每行的 `today` 标着归不归「今天」，手机照这个先后和标记分组，不自己排、不自己比时间。
+- 主列表按中枢下发的已排序列表与 `today` 标记直接分组展示（排序规则见 `docs/core.md`「会话」）：最新回答与发起时间下分「置顶 / 今天 / 更早」，手动排序下分「置顶 / 对话」，归档视图下为「已归档」。
 - 换排法的入口是列表第一组标题那一行右边的排序按钮（`ui/pane/SessionSortButton.kt`，常显，读屏念「排序」和当前的排法），点开玻璃菜单列三种，当前的打勾。处于手动排序且至少有一组包含两条及以上会话时，排序按钮左侧出现同尺寸的线性调序图标（菜单底部未在调序态时也列出「调整顺序」）：点击原地开启调序态（`ui/pane/SessionReorder.kt`），页面顶栏、底栏与行内状态均保持原样，行上没有把手，列表开头多一句怎么拖、怎么结束，图标原地变为中性浅灰圆底的对勾，短长按任意可拖动会话行即可浮起并在同组内拖动换位（轻滑照常滚动列表），松手时列表先把它挪到落点，再经中枢 `move` 改位置（新位置由中枢算、记到对应主机，排好的列表随后推来）；再次点击对勾、按返回键、搜索或收起侧栏自动退出。排序偏好随设置备份保存。
 - 被选中的那一行用透明玻璃底加主色字（`ui/pane/SessionRowGlass.kt`，和顶栏玻璃圆钮同一种材质）：平时是正看着的对话，多选时换成勾上的那些，正看着的不再单独标出；调序态里正看着的也是玻璃。玻璃取样的是列表下面单独录的一层侧栏底色（`RowGlassHost`），列表本身在侧栏毛玻璃的录制范围里，不能拿它取样，否则会自己采自己；毛玻璃关着时退回 `paneCardColor()` 实底。
 - 长按会话行弹出精简菜单：第一组为「置顶 / 取消置顶」「选择」「结束」（仅运行中显示）和「归档 / 取消归档」，分隔线下为「更多」二级菜单（含「重命名」「复制链接」「导出」「分享」及分隔线下的红色「删除」）。「复制链接」复用中枢生成的侧栏会话链接（`session_link`）。
 
 ## 聊天页的图片
 
-- 回答里用 Markdown 引用的图片（本机路径、网络地址、内嵌的 data:）由 `answerImages`（`ui/chat/ChatImage.kt`）从正文里取出，排在正文下面，每段回答最多 12 张，同一张只显示一次。取出时按原文分组：只隔着空白的几张连成一组，被正文隔开的各成一组。分组只管显示：聊天内查找用的是取掉图片后的正文，复制、朗读用的是原文。
+- 回答内图片分组由核心与中枢拆解下发（见 `docs/core.md`），Android 端将其排在正文下方；对话内查找使用去除图片标记的正文，复制与朗读使用原文。
 - 一组只有一张时照原样铺开（`ChatImage`）。两张及以上是图片组（`ImageGallery`，`ui/chat/ImageGallery.kt`）：和思考与工具调用的一组（`WorkGroup`）是同一张卡片（`WorkCard`），标题写「N 张图片」，点了收起或展开，默认展开。展开后横向翻页，一次一张，高度跟着当前这张的比例，最高 360dp，更高的等比缩进去；右下角标「2 / 6」。组按第一张图认，流式输出时组里多了图，翻到的页和展开与否都留着。
 - 点图全屏看（`ImageViewer`，`ui/chat/ImageViewer.kt`，单张、图片组和用户消息里的缩略图共用）：Miuix 没有现成的看图页，用 Compose 的 Dialog 搭。黑底铺满整屏，铺进刘海区域，状态栏和导航栏透明、图标浅色；里面固定用 Miuix 的深色配色（`darkColorScheme`，主色跟着外面），不随外面的深浅色变。图片层是毛玻璃的录制范围（`pageBlurSource`），上面两条栏包在 `PageBlurHost` 里，后面都是往图片中间渐渐淡掉的毛玻璃，没有分明的边：顶栏是和聊天页一样的玻璃顶栏（渐进模糊），底栏是 `bottomBarGlass`（顶栏那条渐进模糊倒过来，同样的压暗；胶囊透出来的是压暗后的画面，所以浅色的图上也看得清）；毛玻璃关着时（无着色器环境或显式关闭）是从屏幕边往中间淡掉的渐变压暗。顶上是共用的 `PageTopBar`（不折叠），底换成透明，只有返回钮接点按，顶栏后面的图照样能点、能拖：左边玻璃返回钮（`IconActionButton` 加 `MiuixSymbolIcons.ChevronBackward`，和别的页一样），多张时标题是「2 / 6」。底部是「保存到相册」「分享」两个图标（不带文字，名字念给读屏），装在一个玻璃胶囊里（Miuix 的 `GlassFloatingToolbar`），胶囊的中线在导航栏以上 60dp 再加半个导航栏高，底部渐变的毛玻璃和顶栏那条一样高（导航栏以上 62dp），和返回圆钮一套：一样的材质和描边，高 52dp（比返回圆钮大一号），多张时上方是圆点页码（看图页自己画的 `PageDots`）。点一下图，两条栏一起淡出或淡入，打开时露着；双指缩放、双击放大、放大后拖动；没放大时左右滑换一张，放大时不翻页。进出都淡入淡出（关掉了系统的窗口动画）。从图片组打开时从点的那张开始，关掉后组停在最后看的那张。
 - 保存和分享用的是查看器显示这张图的那份原始字节：`ImageStore` 取图时把解码前的字节和解码后的图按同一个键各缓存一份（`ImageStore.original`），不重新下载或再找主机要。字节拿不到（还没取到、取不到、已被挤出缓存）或按文件头认不出类型时，两项置灰。类型、文件名在 `core/ImageExport.kt`：文件名用原文件名或网络地址里的文件名，扩展名跟着内容走，取不出名字时是 `Zeta_年月日_时分秒`。保存写进系统相册的 Pictures/Zeta（MediaStore，自己建的条目不用存储权限），成没成都弹一句 Toast；分享把图写到缓存的 `shared_images/`，经本包的 FileProvider（authority `<包名>.images`，只开放这一个目录）交给系统分享面板。
-- 网络图片在没开「自动加载网络图片」时，单张和组里的每一页都是「加载图片」按钮，点了才取。
-- 回答里写的图片文件读不到（被删了、挪走了）时，改显示 Claude 用 Read 读这个文件时工具结果里的那张图（`readImage`）；没读过的照样显示「图片无法显示」。
+- 网络图片在未开启「自动加载网络图片」时，单张和组内各页显示「加载图片」按钮，点击后加载；加载失败且无回退图时显示「图片无法显示」。
 
 ## 回答的流式 Markdown
 
-- 手机版：每次更新都把整条回答从头完整解析一遍（`StreamingGfmParserSession.parse`，`ui/markdown/ParserSession.kt`），在 `Dispatchers.Default` 上做，来不及处理的更新合并成最新一版（`StreamingMarkdownState` 的解析目标通道是 `CONFLATED`），所以不卡界面；块是 `@Immutable` 的不可变对象、按在原文里的起始偏移标识，同一会话里没变的顶层块复用同一个对象，Compose 跳过重画。代价是解析耗时随回答长度增长，长回答流式输出时画面更新变稀、多耗电。
-- 三端对照：桌面版只解析上一帧之后追加的那段（mygo 的 `markdown.View`）；iOS 版在 `body` 里、界面线程上整条解析（见 `docs/ios.md` 的 Markdown 一条）。
-- 改成增量解析时可参考 DSH Go（github `ccch1mneyyy/dsh-Go` 的 `app/lib/ui/chat/render/markdown_split.dart`）：前面已经定下来的块原样沿用，只从倒数第二块起重新解析；只在不会改变结果的边界切块（不切在围栏代码、块公式、HTML 块里和列表项之间，表格、引用、图片前后不切），回答里有链接或脚注定义时整条解析。手机版动手前先在真机上量长回答的解析耗时。
+Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfmParserSession.parse`，`ui/markdown/ParserSession.kt`），通过 `CONFLATED` 通道合并积压更新避免阻塞主线程；顶层块为按起始偏移标识的 `@Immutable` 对象，未变化块直接复用以跳过重组。
 
 ## 补上游缺口
 

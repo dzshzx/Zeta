@@ -51,13 +51,13 @@
 - 每台设备的每个包名（模拟器测试版、手机测试版、手机正式版）各有一把独占的设备占用锁（`tools/phone-lock`）：
   - `tools/phone-run` 按先来先到排队获取占用锁，脚本内调用的 `vd` 继承该锁。
   - 主会话在 `phone-run` 外直接运行 `tools/install.sh` 或 `tools/vd` 时，工具会先尝试加锁，若已被占用则以退出码 75 失败（15 分钟无操作自动过期），用完跑 `tools/phone-lock --release` 释放。
-  - 占用者名称取 `ZETA_PHONE_OWNER`（默认 `main`），非 `main` 的子代理不得在 `phone-run` 外直接操作设备。
+  - 占用者名称取 `ZETA_PHONE_OWNER`（默认 `main`）；子代理一律使用独立的 `ZETA_PHONE_OWNER=<任务名>`，经 `tools/devicetest` 或 `tools/phone-run` 排队操作设备。
 
 ## 3. 测试版与正式版隔离
 
 - 正式版（`com.dzshzx.zeta`）与测试版（`com.dzshzx.zeta.dev`）可在手机上共存，互不替换。两个包共用同一个 Debian 与 Linux 用户，Claude Code 会话和登录态共享，测试版创建的测试会话须在测完后删除。
 - Zeta 自身在 Linux 里的目录按包隔离（正式版 `~/.cache/zeta`、`~/.config/zeta`，测试版 `zeta-dev`，经环境变量 `ZETA_NAME` 传入），两包不会互相接管或清理后台对话。包名相关组件一律从 `AppVariant` 读取，不写死包名。
-- `am force-stop <包名>` 会导致系统从无障碍启用列表中移除该包（AOSP `onPackagesForceStoppedLocked`），因此**禁止对正式版执行 `force-stop`**（`vd stop` 对正式版也只关虚拟屏）。测试版测完后由 `vd stop` 停止并恢复 `prefs-set` 修改过的设置。
+- `am force-stop <包名>` 会触发 AOSP `onPackagesForceStoppedLocked` 将该包从无障碍启用列表中移除，正式版操作红线见 `AGENTS.md`（`vd stop` 对正式版也只关虚拟屏）。测试版测完后由 `vd stop` 停止并恢复 `prefs-set` 修改过的设置。
 
 ## 4. 测量脚本（`tools/phone-run`）
 
@@ -82,7 +82,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 ### 验收测试
 - 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。`devicetest/` 里的每个仪器测试类（文件名以 `Test.kt` 结尾）是一项，项目名是类名去掉 `Test` 的短横线写法（`LocalChatTest` 是 `local-chat`）。规则表里改了仪器测试类只影响它那一项，改了 `devicetest/` 的辅助库和构建配置影响全部仪器测试类。其中 `local-chat`（本机 Debian 对话：假 Claude 答三轮，其中一轮真调手机工具）是所有对话主干改动都跑的一项。
 - 不带参数时只跑这次改动影响得到的项：改动的文件（相对 `origin/master` 的分叉点，和合入前检查用同一份算法，`scripts/changed-files.sh`）对着 `tools/acceptance` 里的规则表挑。文档、别的端、测试代码影响不到任何一项，这时不构建、不碰设备；Antigravity 和界面的改动只跑 `local-chat`；对话主干（核心、中枢、Android 其余代码）跑 `local-chat`、`remote-host`；远程连接、进程与启动、存在设备上的数据、悬浮层、数字助理、手机工具、输入栏、磁盘镜像各加跑自己那几项；设备工具、构建配置和规则表里没写的路径全部都跑。改动为空（在 master 自己的提交上）时也全部都跑。`--list` 只打印会跑哪几项、各因为哪个文件。
-- 同时列出这次改动碰到的手动验证项（规则表 `manual_rules`，步骤在 `docs/manual-checks.md`）。这几项交维护者在手机上验，不自动跑；规则里的标识和清单的三级标题对不上时 `tools/acceptance` 报错。
+- 同时按规则表 `manual_rules` 列出本次改动命中的手动验证项（步骤见 `docs/manual-checks.md`）；若规则里的标识与清单三级标题对不上，`tools/acceptance` 直接报错。
 - `--all` 不看改动跑全部各项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
 - 每晚核对：`tools/nightly-acceptance` 在专用的 worktree（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
 - 测试版和测试包只构建一次，选中的类一起交给一次 `tools/devicetest --no-build`（一个类里的测试都过才算这一项通过，用时是这些测试之和），不在第一个失败处停。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，完整输出在同目录的 `devicetest.log`），有失败时退出码为 1。
@@ -157,7 +157,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 
 写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `app/src/shared/kotlin/com/dzshzx/zeta/core/TestTimer.kt` 加一项（应用和设备测试两边都编进这一份），用处改成 `TestTimer.<名字>.ms(默认值)`。
 
-**新写一个测试**：失败信息写清楚在等什么、看到的是什么；截图这类只为看现场的步骤不用写，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
+**新写一个测试**：失败信息写清楚在等什么、看到的是什么；失败现场由 `ZetaRule` 自动保存，测试只需断言结果。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
 
 ## 6. 虚拟屏工具（`tools/vd`）
 
@@ -178,10 +178,9 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 每一个工作项都按下面几条验收提交：
 
 - `wt land` 通过。
-- 新写的检查放在它该在的那一层（见「测试分层」）：能在 Go 或 Robolectric 里测的不写成仪器测试。
+- 新写的测试按「测试分层」归位。
 - 验收测试里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「验收测试」），说影响不到任何一项时不用跑。
 - `tools/acceptance` 列出了要维护者手动验的项时，在汇报里写明是哪几项（标识和 `docs/manual-checks.md` 里的步骤），交维护者在手机上验；不自己在手机上跑。
 - 动了存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）的格式时：升级固定样例里补上对应字段和断言（见上文「升级测试」）；没挑出升级测试时把那个路径补进 `tools/acceptance` 的规则表。
-- 动了 `ios/`：过 SwiftLint。
 - 用新的一份替换旧的一份时，旧的在同一次合入里删掉，没删不算完成。
 - 一项在一个会话里做完；做不完就先拆成几项写回它所在的清单。

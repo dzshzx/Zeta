@@ -13,24 +13,22 @@ Zeta 的正式版（包名 `com.dzshzx.zeta`）只经 GitHub Release 发布。�
 
 ```sh
 tools/rollout/rollout release Zeta                  # 升 patch；用户说了才加 --bump minor
-tools/rollout/rollout release Zeta --gate           # 发版前先跑全量检查，没过就不发布
+tools/rollout/rollout release Zeta --gate           # 发版前先跑全量检查
 tools/rollout/rollout release Zeta --dry-run        # 完整构建、签名、核对，写运行摘要；不打 tag、不发布
 ```
 
-发版默认不跑全量检查，直接构建、发布：每个提交合入时已过 `wt land` 的检查，每晚（或手动触发）的 `ci.yml` 跑全量检查。
-用户要时加 `--gate`，工作流先跑全量检查，没过就不构建、不发布。
-用户说上线时直接发，不先 dry run：发布是最后一步，前面任何一步失败都不会发出去。dry run 只在要提前确认能走通时用。
+发版默认直接构建、发布（提交合入时已过 `wt land`，每晚 `ci.yml` 跑全量检查）；需要发版前加跑全量检查时传 `--gate`（未通过则中止）。用户要求上线时直接执行 `rollout release Zeta`；仅在需要提前验证流程是否走通时使用 `--dry-run`。
 
 正式版经 R8，R8 误删运行时才按类名找的类只有正式版出错，这一风险在开发时兜住：改了
 `app/proguard-rules.pro`、加了这类入口或升级依赖的分支，合入前用 `ZETA_R8=1 tools/phone-run` 跑相关的设备脚本（见 AGENTS.md「构建、检查与测试」的「正式版与 R8」）。
 
 工作流的输入（`rollout release` 按它的参数和本机 runner 在不在线来传）：
 
-- `bump`：`patch`（默认）、`minor` 或 `major`。版本长期停在 0.x.x，平常只升 patch；minor 要维护者先同意，不发 1.0。
+- `bump`：`patch`（默认）、`minor` 或 `major`（版本递进策略见 `AGENTS.md`）。
 - `dry_run`：默认 `false`。设为 `true` 时完整构建、签名、核对、打包（任何分支都能跑，但 environment `release`
   只放 `master`，别的分支到签名就停），运行摘要列出将要发布的版本、
   源提交、各资产的 sha256 和 Release 说明，但不打 tag、不发布。资产留在这次运行的 `release` 构件里（保留 7 天）。
-- `gate`：默认 `false`，不跑全量检查。设为 `true` 时先跑，没过就不往下走。
+- `gate`：默认 `false`，对应 `--gate`。
 - `hosted_gate`：默认 `false`，检查（打开 `gate` 时）和构建跑在维护者的本机 runner 上；`true` 时改到 GitHub 托管机
   （`ubuntu-latest`）。`rollout release` 派发前查本机 runner，不在线才传 `true`。签名、发布不受它影响，总在 GitHub 托管机上。
 
@@ -88,21 +86,6 @@ lineage 与登记的逐行相同、`zipalign -c -P 16 4` 通过（未压缩的 `
 versionCode。
 
 测试版（`com.dzshzx.zeta.dev`）和 debug 包仍用调试密钥签名，不参与发版。
-
-### 轮换实验
-
-上面的做法先在模拟器（Android 15，x86_64）上用两把临时 RSA 密钥和一个只有清单、包名与 Zeta 不同的最小 APK
-（minSdk 35）验过：
-
-| 装上的 | 再装的 | 结果 |
-| --- | --- | --- |
-| 旧密钥签、只有 v2（同 AGP 的默认） | 新密钥加 lineage、只有 v3 | `Success`，数据目录里的文件还在 |
-| 同上 | 新密钥、没有 lineage | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` |
-| 新密钥加 lineage 的版本 | 下一版，仍是新密钥加 lineage（签名时没给旧密钥） | `Success` |
-| 新密钥加 lineage 的版本 | 旧密钥签的更高版本 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` |
-
-带 lineage 而开着 v2（或 v1）时，只给新密钥 apksigner 直接报错 `v2 signing enabled but the oldest signer in the
-SigningCertificateLineage is missing`。
 
 ## 生成正式发版密钥
 
@@ -269,8 +252,7 @@ android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity 
 
 ## 出错后怎么办
 
-- 任何一步失败，修好后用同一条触发命令重跑。打 tag 之前失败时，重跑按同一个 `bump` 算出同一个版本，并替换上次
-  留下的草稿；打 tag 之后失败时，重跑认出这个提交上的 tag，沿用这个版本继续发布。不用手工删 tag、删草稿或发布草稿。
+- 任何一步失败，修好后用同一条触发命令重跑即可：打 tag 前失败会按同一 `bump` 重新计算版本并覆盖旧草稿；打 tag 后失败会识别已有 tag 并沿用该版本继续发布，无需手工处理 tag 或草稿。
 - 签名一步报 lineage 或证书对不上：`release/lineage.bin`、`release/signing-certs.txt` 和 Secrets 里的密钥不是同一套，
   按上面「生成正式发版密钥」核对。
 
@@ -283,7 +265,7 @@ ZETA_PHONE_OWNER=main tools/install.sh --release          # 最新的 Release
 ZETA_PHONE_OWNER=main tools/install.sh --release v0.7.1   # 指定版本
 ```
 
-正式版是日常在用的那一份，脚本只在命令前写明 `ZETA_PHONE_OWNER=main` 时才装；没设时不装，免得没设占用者名字的测试流程碰到它。
+安装正式版须显式传入 `ZETA_PHONE_OWNER=main`，以防未指定占用者的测试流程误触正式版。
 
 它用 `gh release download` 取 APK、`.sha256` 和 `update.json`，经 `tools/release check-download` 核对 sha256、
 签名证书（本仓 `release/signing-certs.txt` 的最后一行）、lineage、包名和版本，再按 `pm install -r` 装到手机。
