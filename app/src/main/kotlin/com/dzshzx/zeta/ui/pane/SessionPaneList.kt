@@ -103,7 +103,6 @@ internal fun PaneListLayer(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
-    farKeys: Set<String>,
     rows: RowContext,
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
@@ -142,7 +141,6 @@ internal fun PaneListLayer(
                     hits = hits,
                     searchProgress = searchProgress,
                     groups = groups,
-                    farKeys = farKeys,
                     problem = sessionList.problem,
                     rows = rows,
                 )
@@ -158,12 +156,11 @@ private fun LazyListScope.paneItems(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
-    farKeys: Set<String>,
     problem: String?,
     rows: RowContext,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, farKeys, problem, rows)
+    else groupItems(groups, problem, rows)
 }
 
 /** 一组会话：标题一行，下面各个会话；空的不列。[draggable] 决定各行是否允许长按直接拖动排序。 */
@@ -172,25 +169,26 @@ private fun LazyListScope.sessionGroup(
     label: String,
     first: Boolean,
     list: List<SessionSummary>,
-    farKeys: Set<String>,
     rows: RowContext,
     draggable: Boolean,
     inPinnedGroup: Boolean,
-    showPinMark: Boolean = true,
 ) {
     if (list.isEmpty()) return
+    val reorder = rows.reorderState
     item(key = headerKey) { SectionHeader(label, first = first) }
     itemsIndexed(list, key = { _, it -> it.pinKey }) { index, session ->
-        val rowDraggable = draggable && session.pinKey !in farKeys
-        val dragging = rowDraggable && rows.reorderState.isDragging(session.pinKey)
+        val rowDraggable = draggable && reorder.canReorder(session.pinKey)
+        val dragging = rowDraggable && reorder.isDragging(session.pinKey)
         val itemModifier =
             Modifier.animateItem(
                 fadeInSpec = null,
                 placementSpec = if (dragging) null else SessionItemPlacementSpec,
                 fadeOutSpec = null,
             )
-        val above = list.getOrNull(index - 1)?.takeIf { rowDraggable && it.pinKey !in farKeys }
-        val belowItem = list.getOrNull(index + 1)?.takeIf { rowDraggable && it.pinKey !in farKeys }
+        val above =
+            list.getOrNull(index - 1)?.takeIf { rowDraggable && reorder.canReorder(it.pinKey) }
+        val belowItem =
+            list.getOrNull(index + 1)?.takeIf { rowDraggable && reorder.canReorder(it.pinKey) }
         val moveUp =
             remember(rows.sessionList, session, above, inPinnedGroup) {
                 above?.let { target ->
@@ -207,7 +205,7 @@ private fun LazyListScope.sessionGroup(
             session = session,
             rows = rows,
             modifier = itemModifier,
-            showPinMark = showPinMark,
+            showPinMark = false,
             draggable = rowDraggable,
             inPinnedGroup = inPinnedGroup,
             moveUp = moveUp,
@@ -263,7 +261,6 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
 /** 平时的列表：固定分「置顶 / 对话」两组（看归档时为「已归档」），常态直接长按拖动排序，支持拖进/拖出置顶。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
-    farKeys: Set<String>,
     problem: String?,
     rows: RowContext,
 ) {
@@ -288,19 +285,16 @@ private fun LazyListScope.groupItems(
     }
     val draggable = !groups.showArchived && !rows.selecting
     val reorder = rows.reorderState
-    val dragging = draggable && reorder.draggingKey != null
-    val pinned = displayGroup(groups.pinned, farKeys, dragging, reorder::displayPinned)
-    val chats = displayGroup(groups.chats, farKeys, dragging, reorder::displayChats)
+    val pinned = if (draggable) reorder.displayPinned(groups.pinned) else groups.pinned
+    val chats = if (draggable) reorder.displayChats(groups.chats) else groups.chats
     sessionGroup(
         headerKey = PinnedHeaderKey,
         label = Strings.sidebarPinned(),
         first = true,
         list = pinned,
-        farKeys = farKeys,
         rows = rows,
         draggable = draggable,
         inPinnedGroup = true,
-        showPinMark = false,
     )
     val restLabel =
         if (groups.showArchived) Strings.sidebarArchivedCount(groups.archived.size)
@@ -310,23 +304,10 @@ private fun LazyListScope.groupItems(
         label = restLabel,
         first = pinned.isEmpty(),
         list = chats,
-        farKeys = farKeys,
         rows = rows,
         draggable = draggable,
         inPinnedGroup = false,
-        showPinMark = false,
     )
-}
-
-private fun displayGroup(
-    source: List<SessionSummary>,
-    farKeys: Set<String>,
-    dragging: Boolean,
-    previewOf: (List<SessionSummary>) -> List<SessionSummary>,
-): List<SessionSummary> {
-    if (!dragging) return source
-    val preview = previewOf(source)
-    return if (farKeys.isEmpty()) preview else preview + source.filter { it.pinKey in farKeys }
 }
 
 /** 分组标题。 */

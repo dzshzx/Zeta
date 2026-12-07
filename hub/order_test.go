@@ -262,8 +262,8 @@ func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 	if !h3.Move(session(id3, "s0"), sessionPtr(id3, "s1"), false, false, func(err error) { unpinFailed = append(unpinFailed, err) }) {
 		t.Fatal("跨组取消置顶没挪")
 	}
-	if len(unpinFailed) != 1 || !h3.Pinned(session(id3, "s0")) {
-		t.Errorf("本地待迁置顶失败未回滚：err=%v pinned=%v", unpinFailed, h3.Pinned(session(id3, "s0")))
+	if len(unpinFailed) != 1 || !h3.Pinned(session(id3, "s0")) || find(h3, "s0").Pinned {
+		t.Errorf("本地待迁置顶失败未正确回滚：err=%v pinned=%v corePinned=%v", unpinFailed, h3.Pinned(session(id3, "s0")), find(h3, "s0").Pinned)
 	}
 }
 

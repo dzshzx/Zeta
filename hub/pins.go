@@ -51,11 +51,25 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if s.ID == "" {
 		return
 	}
-	pinned := !h.Pinned(s)
-	if !pinned {
-		h.dropLocalPins(s.Backend, []string{s.ID})
+	h.setPinned(s, !h.Pinned(s), true, nil, failed)
+}
+
+// setPinned 统一处理置顶状态变更、本机待迁置顶的乐观移除/落盘/回滚，以及可选的取消归档；供 TogglePin 与跨组 Move 共用。
+func (h *Hub) setPinned(s hostlink.Session, pinned, allowUnarchive bool, onSuccess func(), onFail func(error)) {
+	hadCorePin := s.Pinned
+	if cur, ok := h.Session(s.Backend, s.ID); ok {
+		hadCorePin = cur.Pinned
 	}
-	unarchive, gen := h.beginUnarchiveOnPin(s, pinned)
+	var localPinKey string
+	if !pinned && h.pins.has(s) {
+		localPinKey = settings.PinKey(s.Backend, s.ID)
+		delete(h.pins.keys, localPinKey)
+	}
+	var unarchive bool
+	var gen uint64
+	if allowUnarchive {
+		unarchive, gen = h.beginUnarchiveOnPin(s, pinned)
+	}
 	h.patch(s, func(x *hostlink.Session) {
 		x.Pinned = pinned
 		if unarchive {
@@ -69,10 +83,9 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 		if err == nil && unarchive {
 			err = core.ArchiveSession(ctx, s.ID, false)
 		}
-		if err == nil && !unarchive {
-			return nil
+		return func() {
+			h.finishSetPinned(s, pinned, hadCorePin, localPinKey, unarchive, gen, pinErr, err, onSuccess, onFail)
 		}
-		return func() { h.finishTogglePin(s, pinned, unarchive, gen, pinErr, err, failed) }
 	})
 }
 
@@ -93,7 +106,16 @@ func (h *Hub) beginUnarchiveOnPin(s hostlink.Session, pinned bool) (bool, uint64
 	return true, h.archiveGen[key]
 }
 
-func (h *Hub) finishTogglePin(s hostlink.Session, pinned, unarchive bool, gen uint64, pinErr, err error, failed func(error)) {
+func (h *Hub) finishSetPinned(
+	s hostlink.Session,
+	pinned, hadCorePin bool,
+	localPinKey string,
+	unarchive bool,
+	gen uint64,
+	pinErr, err error,
+	onSuccess func(),
+	onFail func(error),
+) {
 	key := Key(s)
 	if unarchive {
 		h.unarchiving[key]--
@@ -101,20 +123,29 @@ func (h *Hub) finishTogglePin(s hostlink.Session, pinned, unarchive bool, gen ui
 			delete(h.unarchiving, key)
 		}
 	}
+	if pinErr == nil && localPinKey != "" {
+		logSave(h.settings.SetPins(slices.DeleteFunc(h.settings.Pins(), func(k string) bool { return k == localPinKey })))
+	}
 	if err == nil {
+		if onSuccess != nil {
+			onSuccess()
+		}
 		return
+	}
+	if pinErr != nil && localPinKey != "" {
+		h.pins.keys[localPinKey] = true
 	}
 	revertArchive := unarchive && h.archiveGen[key] == gen
 	h.patch(s, func(x *hostlink.Session) {
-		if pinErr != nil && x.Pinned == pinned { // 这期间又改过的不动
-			x.Pinned = !pinned
+		if pinErr != nil && x.Pinned == pinned && x.Pinned != hadCorePin { // 这期间又改过的不动，且不把仅本地置顶误写成核心置顶
+			x.Pinned = hadCorePin
 		}
 		if revertArchive && !x.Archived {
 			x.Archived = true
 		}
 	})
-	if failed != nil {
-		failed(err)
+	if onFail != nil {
+		onFail(err)
 	}
 }
 

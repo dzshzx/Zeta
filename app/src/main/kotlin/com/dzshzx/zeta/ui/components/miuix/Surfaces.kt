@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @ReadOnlyComposable
 fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 
-private val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
+internal val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
 
 /** 按当前深浅色主题为 [shape] 绘制投影；[elevation] 不大于 0 时跳过。 */
 @Composable
