@@ -2,12 +2,12 @@ package claudecfg
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -49,134 +49,17 @@ func projectKey(path string) string {
 }
 
 // resolve 词法归一化成绝对路径（.、..、重复的 /），不碰文件系统；相对路径接在 base 上。
-func resolve(base, path string) string {
-	full := path
-	if !strings.HasPrefix(path, "/") {
-		full = base + "/" + path
-	}
-	var parts []string
-	for _, seg := range strings.Split(full, "/") {
-		switch seg {
-		case "", ".":
-		case "..":
-			if len(parts) > 0 {
-				parts = parts[:len(parts)-1]
-			}
-		default:
-			parts = append(parts, seg)
-		}
-	}
-	return "/" + strings.Join(parts, "/")
-}
+func resolve(base, path string) string { return agycfg.Resolve(base, path) }
 
-func parentDir(path string) string {
-	i := strings.LastIndexByte(path, '/')
-	if i <= 0 {
-		return "/"
-	}
-	return path[:i]
-}
+func parentDir(path string) string { return agycfg.ParentDir(path) }
 
-func baseName(path string) string { return path[strings.LastIndexByte(path, '/')+1:] }
+func baseName(path string) string { return agycfg.BaseName(path) }
 
-// gitInfo 是 cwd 往上找到的第一个 .git，以及它是 worktree 时顺着读到的几个文件（脚本 gitProbe 的 G 记录原样的内容）。
-type gitInfo struct {
-	root         string // .git 所在的目录；不在 git 仓库里时为空
-	dotGitFile   bool   // .git 是文件（worktree、submodule）
-	gitFile      string // .git 文件的内容
-	gitDir       string // gitdir 指向的目录（相对路径已接到 root 上，未归一化）
-	commonDir    *string
-	backLink     *string
-	backLinkReal string
-	commonHasGit bool // 共用的 git 目录下面还有 .git（判断裸仓库用）
-}
+type gitInfo = agycfg.GitInfo
 
-// probeGit 从 cwd 往上找第一个 .git；是文件（worktree、submodule）时顺着读 gitdir、commondir，交给 canonicalRoot 判断。
-// real 是 cwd 解析过符号链接的真实路径，cwd 不在时为空。
-func probeGit(cwd string) (real string, g gitInfo) {
-	real, err := filepath.EvalSymlinks(cwd)
-	if err != nil || !filepath.IsAbs(real) {
-		return "", gitInfo{}
-	}
-	for p := real; ; p = parentDir(p) {
-		dotGit := strings.TrimSuffix(p, "/") + "/.git"
-		if st, err := os.Stat(dotGit); err == nil && st.IsDir() {
-			return real, gitInfo{root: p}
-		} else if err == nil && st.Mode().IsRegular() {
-			return real, gitFileInfo(p, dotGit)
-		}
-		if p == "/" {
-			return real, gitInfo{}
-		}
-	}
-}
+func probeGit(cwd string) (real string, g gitInfo) { return agycfg.ProbeGit(cwd) }
 
-func gitFileInfo(root, dotGit string) gitInfo {
-	head := func(path string) (string, bool) {
-		b, _, ok := readHead(path, 4096)
-		return string(b), ok
-	}
-	content, _ := head(dotGit)
-	g := gitInfo{root: root, dotGitFile: true, gitFile: content}
-	d := strings.TrimSpace(strings.TrimPrefix(content, "gitdir:"))
-	g.gitDir = d
-	if !strings.HasPrefix(d, "/") {
-		g.gitDir = root + "/" + d
-	}
-	common := ""
-	if c, ok := head(g.gitDir + "/commondir"); ok {
-		g.commonDir, common = &c, c
-	}
-	if b, ok := head(g.gitDir + "/gitdir"); ok {
-		g.backLink = &b
-		g.backLinkReal = realpathMissing(g.gitDir, strings.TrimSpace(b))
-	}
-	first, _, _ := strings.Cut(common, "\n")
-	u := first
-	if !strings.HasPrefix(first, "/") {
-		u = g.gitDir + "/" + first
-	}
-	_, err := os.Stat(u + "/.git")
-	g.commonHasGit = err == nil
-	return g
-}
-
-// realpathMissing 和 realpath -m 一样：相对路径接在 base 上，存在的部分解析符号链接，不存在的按词法归一化。
-func realpathMissing(base, path string) string {
-	p := resolve(base, path)
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return real
-	}
-	if real, err := filepath.EvalSymlinks(parentDir(p)); err == nil {
-		return resolve(real, baseName(p))
-	}
-	return p
-}
-
-// canonicalRoot：同一个仓库的各个 worktree 共用一份自动记忆，.git 是文件时顺着 gitdir → commondir 找到主仓库。
-// 照 Claude Code 的做法逐项核对，任何一项对不上就当普通目录，用 .git 所在的目录。不在仓库里时为空。
-func canonicalRoot(g gitInfo) string {
-	if g.root == "" || !g.dotGitFile {
-		return g.root
-	}
-	content := strings.TrimSpace(g.gitFile)
-	rest, ok := strings.CutPrefix(content, "gitdir:")
-	if !ok || g.commonDir == nil || g.backLink == nil {
-		return g.root
-	}
-	gitDir := resolve(g.root, strings.TrimSpace(rest))
-	commonDir := resolve(gitDir, strings.TrimSpace(*g.commonDir))
-	if parentDir(gitDir) != resolve(commonDir, "worktrees") || g.backLinkReal != resolve(g.root, ".git") {
-		return g.root
-	}
-	if baseName(commonDir) != ".git" {
-		if g.commonHasGit {
-			return g.root
-		}
-		return commonDir
-	}
-	return parentDir(commonDir)
-}
+func canonicalRoot(g gitInfo) string { return g.CanonicalRoot() }
 
 // labelFor 给项目目录找回原来的路径：目录名把 / 换成了 -，还原不了，只能拿会话记录里的 cwd 去对。cwd 或它的某一级上层
 // 算出来正好是 key 就用它（会话常在仓库的子目录里开）；都对不上返回空。

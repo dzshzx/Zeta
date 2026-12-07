@@ -134,6 +134,8 @@ type MediaStep struct {
 	Images       []ToolImage // 这一步的 media 字段指的图里，要找的那几张
 	callID       string
 	tool         rawTool
+	home         string
+	cwd          string
 	args         map[string]any // 那次调用的入参；记录里被截断的已照 transcript_full.jsonl 补全
 	argsComplete bool           // 为假：入参被截断，完整的那份里也读不到，没法比
 }
@@ -153,7 +155,7 @@ func (s MediaStep) Match(toolName, callID string, rawInput json.RawMessage) Call
 	if callID != "" && s.callID == callID {
 		return SameCallID
 	}
-	if toolName == "" || !rawToolMatchesName(s.tool, toolName) {
+	if toolName == "" || !rawToolMatchesName(s.tool, toolName, s.home, s.cwd) {
 		return NoMatch
 	}
 	want := marshalJSONFieldValues(rawInput)
@@ -179,6 +181,7 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 	if err != nil {
 		return nil
 	}
+	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	var found []pairedToolResult
 	var out []MediaStep
 	truncated := map[int]bool{}
@@ -196,7 +199,7 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 			truncated[plannerStep.StepIndex] = true
 		}
 		found = append(found, pairedToolResult{call: call, plannerStep: plannerStep})
-		out = append(out, MediaStep{Images: images, callID: call.id, tool: call.tool})
+		out = append(out, MediaStep{Images: images, callID: call.id, tool: call.tool, home: home, cwd: cwd})
 	})
 	full := readFullStepsFor(path, truncated, toolOutputFullTailBytes)
 	for i, c := range found {

@@ -190,7 +190,7 @@ func pairToolResultsInTail(agyDir, sessionID, toolName, callID string) (path str
 	if err != nil || len(steps) == 0 {
 		return path, nil, nil
 	}
-	matchedID, candidates = collectPairedToolResults(sessionID, toolName, callID, steps, head)
+	matchedID, candidates = collectPairedToolResults(agyDir, sessionID, toolName, callID, steps, head)
 	return path, matchedID, candidates
 }
 
@@ -219,7 +219,8 @@ func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(
 }
 
 // collectPairedToolResults 在配好对的工具结果里（见 eachPairedToolResult）找调用号是 callID 的那一步，和工具名是 toolName 的各次结果。
-func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
+func collectPairedToolResults(agyDir, sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
+	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	var (
 		matchedID  *rawStep
 		candidates []pairedToolResult
@@ -228,7 +229,7 @@ func collectPairedToolResults(sessionID, toolName, callID string, steps []rawSte
 		if callID != "" && call.id == callID && (st.genericOutput() != "" || len(st.TruncatedFields) > 0) {
 			matchedID = st
 		}
-		if toolName != "" && rawToolMatchesName(call.tool, toolName) {
+		if toolName != "" && rawToolMatchesName(call.tool, toolName, home, cwd) {
 			candidates = append(candidates, pairedToolResult{call: call, plannerStep: plannerStep, res: *st})
 		}
 	})
@@ -324,12 +325,12 @@ func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) (m
 	return DecodeToolArgs(args), complete
 }
 
-func rawToolMatchesName(tc rawTool, wantName string) bool {
-	if tc.Name == wantName || NormalizeMCPToolName(tc.Name) == wantName {
+func rawToolMatchesName(tc rawTool, wantName, home, cwd string) bool {
+	if tc.Name == wantName || NormalizeMCPToolNameFor(tc.Name, home, cwd) == wantName {
 		return true
 	}
 	if tc.Name == "call_mcp_tool" {
-		return NormalizeToolName(tc.Name, DecodeToolArgs(tc.Args)) == wantName
+		return NormalizeToolNameFor(tc.Name, DecodeToolArgs(tc.Args), home, cwd) == wantName
 	}
 	return false
 }
@@ -452,7 +453,8 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 		}
 	}
 	if hasLastTool {
-		snap.lastTool = formatBriefToolCall(lastTool)
+		home, cwd := resolveSessionContext(agyDir, sessionID, steps)
+		snap.lastTool = formatBriefToolCall(lastTool, home, cwd)
 	}
 	return snap, collectSubagentCalls(agyDir, sessionID, steps, false)
 }
@@ -852,9 +854,9 @@ func applyProgressStep(snap *transcriptProgressSnap, st rawStep) (rawTool, bool)
 	return rawTool{}, false
 }
 
-func formatBriefToolCall(tc rawTool) string {
+func formatBriefToolCall(tc rawTool, home, cwd string) string {
 	args := DecodeToolArgs(tc.Args)
-	name := NormalizeToolName(tc.Name, args)
+	name := NormalizeToolNameFor(tc.Name, args, home, cwd)
 	switch name {
 	case "run_command":
 		if s, _ := args["toolSummary"].(string); strings.TrimSpace(s) != "" {
@@ -1016,22 +1018,24 @@ func ExtractSystemMessageBody(content string) (string, bool) {
 
 // SubagentChunkEventsWithSeed 将读取到的 transcript.jsonl 整行块转为子代理查看页的强类型事件流；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
 func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
-	_, sid, _ := ParseTranscriptPath(path)
+	agyDir, sid, _ := ParseTranscriptPath(path)
 	var seed callQueue
 	hasPrompt := false
+	seedCwd := ""
 	if startLine > 0 && path != "" {
-		seed, hasPrompt = pendingStateBeforeLine(path, sid, startLine)
+		seed, hasPrompt, seedCwd = pendingStateBeforeLine(path, sid, startLine)
 	}
-	return subagentChunkEvents(path, sid, data, startLine, seed, hasPrompt)
+	return subagentChunkEvents(path, agyDir, sid, seedCwd, data, startLine, seed, hasPrompt)
 }
 
-func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, bool) {
+func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, bool, string) {
 	steps, err := readSteps(path)
 	if err != nil {
-		return nil, false
+		return nil, false, ""
 	}
 	var pending callQueue
 	hasPrompt := false
+	cwd := ""
 	for i, st := range steps {
 		if int64(i) >= stopLine {
 			break
@@ -1039,6 +1043,9 @@ func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, 
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
+			if cwd == "" {
+				cwd = ExtractWorkspaceFromContent(st.Content)
+			}
 			if ExtractUserRequest(st.Content) != "" {
 				hasPrompt = true
 			}
@@ -1054,7 +1061,7 @@ func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, 
 			pending.pop(st)
 		}
 	}
-	return pending, hasPrompt
+	return pending, hasPrompt, cwd
 }
 
 func parseChunkSteps(data []byte, startLine int64) ([]rawStep, int64) {
@@ -1081,12 +1088,14 @@ func parseChunkSteps(data []byte, startLine int64) ([]rawStep, int64) {
 	return steps, line
 }
 
-func subagentChunkEvents(path, sessionID string, data []byte, startLine int64, pendingCalls callQueue, hasPrompt bool) ([]conv.SubagentEvent, int64) {
+func subagentChunkEvents(path, agyDir, sessionID, seedCwd string, data []byte, startLine int64, pendingCalls callQueue, hasPrompt bool) ([]conv.SubagentEvent, int64) {
 	steps, line := parseChunkSteps(data, startLine)
 	hydrateFullSteps(path, steps)
+	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
+	cwd = cmp.Or(cwd, seedCwd)
 	var events []conv.SubagentEvent
 	for _, st := range steps {
-		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, events, pendingCalls, st, hasPrompt)
+		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, home, cwd, events, pendingCalls, st, hasPrompt)
 	}
 	return events, line
 }
@@ -1107,7 +1116,7 @@ func appendSubagentUserText(events []conv.SubagentEvent, txt string, hasPrompt b
 	return append(events, ev), hasPrompt
 }
 
-func appendSubagentStep(sessionID string, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
+func appendSubagentStep(sessionID, home, cwd string, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		pending = nil
@@ -1124,7 +1133,7 @@ func appendSubagentStep(sessionID string, events []conv.SubagentEvent, pending c
 		return events, pending, hasPrompt
 	case "PLANNER_RESPONSE":
 		pending.push(sessionID, st)
-		msg, ts := plannerMessageFor(st, sessionID)
+		msg, ts := plannerMessageFor(st, sessionID, home, cwd)
 		if len(msg.Content.Blocks) > 0 {
 			events = append(events, conv.SubagentEvent{
 				Type:      "assistant",

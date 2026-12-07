@@ -1,0 +1,225 @@
+package agycfg
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+const (
+	maxConfigJSONBytes = 512 << 10
+	maxMCPJSONBytes    = 4 << 20
+	maxMCPCacheEntries = 32
+)
+
+func homeDir(home string) string {
+	if home == "" {
+		return "/"
+	}
+	return home
+}
+
+// ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config。
+func ConfigDir(home string) string {
+	return filepath.Join(homeDir(home), ".gemini", "config")
+}
+
+// MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。
+func MCPConfigPath(home string) string {
+	return filepath.Join(ConfigDir(home), "mcp_config.json")
+}
+
+// DisabledPlugins 读取 ~/.gemini/config/config.json 里显式停用（enabled=false）的插件名集合。
+func DisabledPlugins(home string) map[string]bool {
+	out := map[string]bool{}
+	data, _, ok := ReadHead(filepath.Join(ConfigDir(home), "config.json"), maxConfigJSONBytes)
+	if !ok {
+		return out
+	}
+	var cfg struct {
+		Plugins map[string]struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"plugins"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return out
+	}
+	for name, p := range cfg.Plugins {
+		if p.Enabled != nil && !*p.Enabled {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// MCPConfigFile 描述一份待扫描的 Antigravity MCP 配置文件及其作用域。
+type MCPConfigFile struct {
+	Path  string
+	Scope string // "user" | "plugin"
+}
+
+// MCPConfigFiles 列出家目录 home 和工作区 cwd 下应生效的 MCP 配置文件：
+// 用户级 ~/.gemini/config/mcp_config.json、未停用的用户级插件、以及工作区 <wsRoot>/.agents/plugins/*/mcp_config.json（不受停用名单过滤）。
+func MCPConfigFiles(home, cwd string) []MCPConfigFile {
+	files := []MCPConfigFile{{Path: MCPConfigPath(home), Scope: "user"}}
+	disabled := DisabledPlugins(home)
+	files = appendPluginMCPFiles(files, filepath.Join(ConfigDir(home), "plugins", "*", "mcp_config.json"), disabled)
+	if strings.TrimSpace(cwd) != "" {
+		if ws := WorkspaceRoot(cwd, home); ws != "" {
+			files = appendPluginMCPFiles(files, filepath.Join(ws, ".agents", "plugins", "*", "mcp_config.json"), nil)
+		}
+	}
+	return files
+}
+
+func appendPluginMCPFiles(dst []MCPConfigFile, pattern string, skip map[string]bool) []MCPConfigFile {
+	paths, _ := filepath.Glob(pattern)
+	slices.Sort(paths)
+	for _, p := range paths {
+		if skip[filepath.Base(filepath.Dir(p))] {
+			continue
+		}
+		dst = append(dst, MCPConfigFile{Path: p, Scope: "plugin"})
+	}
+	return dst
+}
+
+type mcpCacheKey struct {
+	home   string
+	wsRoot string
+}
+
+type pathSig struct {
+	path    string
+	exists  bool
+	modNano int64
+	size    int64
+}
+
+type mcpCacheEntry struct {
+	sigs  []pathSig
+	names []string
+}
+
+var mcpServerCache struct {
+	mu      sync.Mutex
+	entries map[mcpCacheKey]mcpCacheEntry
+}
+
+// MCPServerNames 返回家目录 home 和工作区 cwd 下全部生效的 MCP 服务器名（已排序去重），并按多文件 stat 签名缓存。
+func MCPServerNames(home, cwd string) []string {
+	wsRoot := ""
+	if strings.TrimSpace(cwd) != "" {
+		wsRoot = WorkspaceRoot(cwd, home)
+	}
+	sigs := collectMCPSigs(home, wsRoot)
+	key := mcpCacheKey{home: home, wsRoot: wsRoot}
+
+	mcpServerCache.mu.Lock()
+	if c, ok := mcpServerCache.entries[key]; ok && sigsEqual(c.sigs, sigs) {
+		names := slices.Clone(c.names)
+		mcpServerCache.mu.Unlock()
+		return names
+	}
+	mcpServerCache.mu.Unlock()
+
+	names := readMCPServerNames(home, cwd)
+	sigs = collectMCPSigs(home, wsRoot)
+
+	mcpServerCache.mu.Lock()
+	if mcpServerCache.entries == nil {
+		mcpServerCache.entries = map[mcpCacheKey]mcpCacheEntry{}
+	} else if len(mcpServerCache.entries) >= maxMCPCacheEntries {
+		clear(mcpServerCache.entries)
+	}
+	mcpServerCache.entries[key] = mcpCacheEntry{sigs: sigs, names: names}
+	mcpServerCache.mu.Unlock()
+	return slices.Clone(names)
+}
+
+func readMCPServerNames(home, cwd string) []string {
+	seen := map[string]bool{}
+	for _, f := range MCPConfigFiles(home, cwd) {
+		data, _, ok := ReadHead(f.Path, maxMCPJSONBytes)
+		if !ok {
+			continue
+		}
+		var cfg struct {
+			Servers map[string]json.RawMessage `json:"mcpServers"`
+		}
+		if json.Unmarshal(data, &cfg) != nil {
+			continue
+		}
+		for name := range cfg.Servers {
+			if name != "" {
+				seen[name] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func collectMCPSigs(home, wsRoot string) []pathSig {
+	var sigs []pathSig
+	sigs = append(sigs, statPath(MCPConfigPath(home)))
+	sigs = append(sigs, statPath(filepath.Join(ConfigDir(home), "config.json")))
+	sigs = appendPluginDirSigs(sigs, filepath.Join(ConfigDir(home), "plugins"))
+	if wsRoot != "" {
+		sigs = appendPluginDirSigs(sigs, filepath.Join(wsRoot, ".agents", "plugins"))
+	}
+	return sigs
+}
+
+func appendPluginDirSigs(dst []pathSig, pluginsDir string) []pathSig {
+	dst = append(dst, statPath(pluginsDir))
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return dst
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		sub := filepath.Join(pluginsDir, name)
+		dst = append(dst, statPath(sub), statPath(filepath.Join(sub, "mcp_config.json")))
+	}
+	return dst
+}
+
+func statPath(path string) pathSig {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return pathSig{path: path}
+	}
+	return pathSig{
+		path:    path,
+		exists:  true,
+		modNano: fi.ModTime().UnixNano(),
+		size:    fi.Size(),
+	}
+}
+
+func sigsEqual(a, b []pathSig) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

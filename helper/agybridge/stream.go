@@ -263,7 +263,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 
 	tr, exists := ts.tools[u.ToolCallID]
 	if !exists {
-		tr = &trackedTool{name: inferToolName(u)}
+		tr = &trackedTool{name: b.inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr
 		ts.StartToolBlock(u.ToolCallID, tr.name)
 	} else {
@@ -273,7 +273,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 }
 
 func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate) {
-	absorbToolUpdate(tr, u)
+	b.absorbToolUpdate(tr, u)
 	if agystore.IsSwarmTool(tr.name) {
 		ts.usedSwarm = true
 	}
@@ -371,10 +371,10 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	b.Emit(ev)
 }
 
-func absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
+func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
 	if hasNonEmptyJSONObject(u.RawInput) {
 		tr.rawInput = u.RawInput
-		if name := inferToolName(u); name != "" && tr.name == "tool" {
+		if name := b.inferToolName(u); name != "" && (tr.name == "tool" || tr.name == "call_mcp_tool") {
 			tr.name = name
 		}
 	} else if len(tr.rawInput) == 0 && len(u.Locations) > 0 && strings.TrimSpace(u.Locations[0].Path) != "" {
@@ -610,23 +610,31 @@ func toolResultText(tr *trackedTool, rawOutput json.RawMessage) string {
 	return resText
 }
 
+func (b *bridge) inferToolName(u acpToolUpdate) string {
+	return inferToolNameFor(u, b.home, b.opts.Cwd)
+}
+
 func inferToolName(u acpToolUpdate) string {
+	return inferToolNameFor(u, "", "")
+}
+
+func inferToolNameFor(u acpToolUpdate, home, cwd string) string {
+	var in map[string]any
+	_ = json.Unmarshal(u.RawInput, &in)
 	if s := strings.TrimSpace(u.Name); s != "" {
-		return agystore.NormalizeMCPToolName(s)
+		return agystore.NormalizeToolNameFor(s, in, home, cwd)
 	}
 	for _, k := range []string{"toolName", "name", "tool_name"} {
 		if s, ok := u.Meta[k].(string); ok && s != "" {
-			return agystore.NormalizeMCPToolName(s)
+			return agystore.NormalizeToolNameFor(s, in, home, cwd)
 		}
 	}
-	var in map[string]any
-	_ = json.Unmarshal(u.RawInput, &in)
-	if n := inferFromInputKeys(in, u.Kind); n != "" {
+	if n := inferFromInputKeysFor(in, u.Kind, home, cwd); n != "" {
 		return n
 	}
 	t := strings.TrimSpace(u.Title)
 	if t != "" && !strings.ContainsAny(t, " \t\n/") {
-		return agystore.NormalizeMCPToolName(t)
+		return agystore.NormalizeToolNameFor(t, in, home, cwd)
 	}
 	switch u.Kind {
 	case "execute":
@@ -643,7 +651,7 @@ func inferToolName(u acpToolUpdate) string {
 	return cmp.Or(t, "tool")
 }
 
-func inferFromInputKeys(in map[string]any, kind string) string {
+func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 	if len(in) == 0 {
 		return ""
 	}
@@ -672,7 +680,7 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 	case in["SearchDirectory"] != nil && in["Pattern"] != nil:
 		return "find_by_name"
 	case in["ServerName"] != nil && in["ToolName"] != nil:
-		if n := agystore.NormalizeToolName("call_mcp_tool", in); n != "call_mcp_tool" {
+		if n := agystore.NormalizeToolNameFor("call_mcp_tool", in, home, cwd); n != "call_mcp_tool" {
 			return n
 		}
 	case in["Path"] != nil && kind == "read":

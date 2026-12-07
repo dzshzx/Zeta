@@ -118,10 +118,10 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	}
 	tr, exists := b.subTools[u.ToolCallID]
 	if !exists {
-		tr = &trackedTool{name: inferToolName(u)}
+		tr = &trackedTool{name: b.inferToolName(u)}
 		b.subTools[u.ToolCallID] = tr
 	}
-	absorbToolUpdate(tr, u)
+	b.absorbToolUpdate(tr, u)
 	finished := u.Status == "completed" || u.Status == "failed"
 
 	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
@@ -607,10 +607,10 @@ func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {
 	if out := toolResultText(tr, u.RawOutput); out != "" && !agystore.KillSucceeded(out) {
 		return
 	}
-	// 按参数认是不是 manage_subagents（见 inferFromInputKeys）；ACP 给的名字是 manage_task 的不算，它的参数也有 Action
+	// 按参数认是不是 manage_subagents（见 inferFromInputKeysFor）；ACP 给的名字是 manage_task 的不算，它的参数也有 Action
 	var args map[string]any
 	if json.Unmarshal(tr.rawInput, &args) != nil || tr.name == "manage_task" ||
-		inferFromInputKeys(args, "") != "manage_subagents" {
+		inferFromInputKeysFor(args, "", b.home, b.opts.Cwd) != "manage_subagents" {
 		return
 	}
 	ids, all, ok := agystore.ParseKillCall(args)

@@ -3,13 +3,13 @@ package claudecfg
 import (
 	"cmp"
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -17,27 +17,20 @@ var agyMcpMu sync.Mutex
 
 func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 	cwd = cmp.Or(cwd, s.Home())
-	userBytes, size, _ := readHead(agyMcpConfigPath(s.Home()), 4<<20)
-	if int64(len(userBytes)) < size {
-		return nil, locales.Err("cfgFileTooBig", "mib", 4)
-	}
-	found := appendAgyMcpFromBytes(nil, userBytes, "user")
-
-	// 用户级插件按停用名单跳过；工作区插件不受名单管。
-	addPlugins := func(glob string, skip map[string]bool) {
-		paths, _ := filepath.Glob(glob)
-		slices.Sort(paths)
-		for _, p := range paths {
-			if skip[filepath.Base(filepath.Dir(p))] {
-				continue
+	var found []mcpEntry
+	for _, f := range agycfg.MCPConfigFiles(s.Home(), cwd) {
+		if f.Scope == "user" {
+			userBytes, size, _ := readHead(f.Path, 4<<20)
+			if int64(len(userBytes)) < size {
+				return nil, locales.Err("cfgFileTooBig", "mib", 4)
 			}
-			if data, _, ok := readHead(p, 2<<20); ok {
-				found = appendAgyMcpFromBytes(found, data, "plugin")
-			}
+			found = appendAgyMcpFromBytes(found, userBytes, "user")
+			continue
+		}
+		if data, _, ok := readHead(f.Path, 2<<20); ok {
+			found = appendAgyMcpFromBytes(found, data, f.Scope)
 		}
 	}
-	addPlugins(agyConfigDir(s.Home())+"/plugins/*/mcp_config.json", s.agyDisabledPlugins())
-	addPlugins(agyWorkspaceRoot(cwd, s.Home())+"/.agents/plugins/*/mcp_config.json", nil)
 	return found, nil
 }
 

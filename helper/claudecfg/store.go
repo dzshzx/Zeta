@@ -13,7 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/agycfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -144,20 +144,7 @@ type Document struct {
 
 // readHead 读一个普通文件的开头最多 limit 个字节；不存在、不是普通文件或读不了时 ok 为 false。
 func readHead(path string, limit int64) (head []byte, size int64, ok bool) {
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() {
-		return nil, 0, false
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, false
-	}
-	defer f.Close()
-	head, err = io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
-		return nil, 0, false
-	}
-	return head, st.Size(), true
+	return agycfg.ReadHead(path, limit)
 }
 
 // load 读整个文本文件；超过 limit 报错。
