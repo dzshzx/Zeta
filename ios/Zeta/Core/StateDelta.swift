@@ -22,6 +22,7 @@ struct StateDelta: Decodable, Sendable {
     let state: CoreState?
     let devices: [Device]?
     let localName: String?
+    let busySendMode: String?
     let listed: String?
     let backend: String?
     let sessions: [SessionRow]?
@@ -36,6 +37,7 @@ struct StateDelta: Decodable, Sendable {
         case seq, full, cursor, state, devices, listed, backend, sessions, problem, conversations, side
         case baseSeq = "base_seq"
         case localName = "local_name"
+        case busySendMode = "busy_send_mode"
         case foregroundConvID = "foreground_conv_id"
         case removedConvIDs = "removed_conv_ids"
         case accountsChanged = "accounts_changed"
@@ -176,6 +178,7 @@ extension CoreState {
         next.seq = delta.seq
         if let devices = delta.devices { next.devices = devices }
         if let localName = delta.localName { next.localName = localName }
+        if let mode = delta.busySendMode { next.busySendMode = mode }
         if let listed = delta.listed { next.listed = listed }
         if let backend = delta.backend { next.backend = backend }
         if let sessions = delta.sessions { next.sessions = sessions }

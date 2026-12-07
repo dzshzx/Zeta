@@ -81,6 +81,11 @@ func (q *PromptQueue[T]) Push(item T) {
 	q.items = append(q.items, item)
 }
 
+// PushFront 把一条提示插回队首（用于插话失败后保持原始顺序）。
+func (q *PromptQueue[T]) PushFront(item T) {
+	q.items = slices.Insert(q.items, 0, item)
+}
+
 // Pop 取出队首提示；队列为空时 ok 为 false。
 func (q *PromptQueue[T]) Pop() (T, bool) {
 	if len(q.items) == 0 {

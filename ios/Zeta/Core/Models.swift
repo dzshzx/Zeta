@@ -8,6 +8,7 @@ struct CoreState: Sendable {
     var seq: UInt64 = 0
     var devices: [Device] = []
     var localName = ""
+    var busySendMode = ""
     var listed = ""
     var backend = ""
     var sessions: [SessionRow] = []
@@ -35,6 +36,7 @@ extension CoreState: Decodable {
     enum CodingKeys: String, CodingKey {
         case seq, devices, listed, backend, sessions, problem, conversations, side
         case localName = "local_name"
+        case busySendMode = "busy_send_mode"
         case foregroundConvID = "foreground_conv_id"
     }
 
@@ -43,6 +45,7 @@ extension CoreState: Decodable {
         seq = try box.decodeOr(.seq, default: 0)
         devices = try box.decodeOr(.devices, default: [])
         localName = try box.decodeOr(.localName, default: "")
+        busySendMode = try box.decodeOr(.busySendMode, default: "")
         listed = try box.decodeOr(.listed, default: "")
         backend = try box.decodeOr(.backend, default: "")
         sessions = try box.decodeOr(.sessions, default: [])
@@ -148,7 +151,6 @@ struct ChatState: Decodable, Sendable {
     let handoffProblem: String?
     var handoff: HandoffCard?
     let autoImages: Bool?
-    let busySendMode: String?
     /// 「更多」菜单里「复制会话链接」放进剪贴板的文字（中枢按对话状态给的）；还没有会话号的空白新对话和旧核心没有。
     let sessionLink: String?
     /// 撤回放回输入框、还没取走的那条；换了一条时输入栏调 composer.take_recalled 取进来。
@@ -203,7 +205,6 @@ struct ChatState: Decodable, Sendable {
         case linkProblem = "link_problem"
         case canRewind = "can_rewind", earlierLoading = "earlier_loading", handoffProblem = "handoff_problem"
         case autoImages = "auto_images"
-        case busySendMode = "busy_send_mode"
         case sessionLink = "session_link"
         case rewinding, occupant, handing, handoff, recalled
     }

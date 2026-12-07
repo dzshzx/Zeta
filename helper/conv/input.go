@@ -74,7 +74,10 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	out := c.stage(text, m.Images, m.Files)
 	c.deliver(p, out)
 	if wasBusy && m.Steer && !c.forkPending() {
-		c.steerMessage(out.uuid)
+		out.steer = true
+		if c.inited {
+			c.steerMessage(out.uuid)
+		}
 	}
 	return nil
 }
@@ -251,14 +254,28 @@ func (c *Conversation) steer() {
 	c.steerMessage(c.queued[0].uuid)
 }
 
+func (c *Conversation) steerNextPending() {
+	if !c.inited || !c.busy || c.steeringUUID != "" {
+		return
+	}
+	for _, m := range c.queued {
+		if m.steer {
+			c.steerMessage(m.uuid)
+			return
+		}
+	}
+}
+
 func (c *Conversation) steerMessage(targetUUID string) {
 	p := c.proc
 	if p == nil || !c.busy || targetUUID == "" || c.steeringUUID != "" {
 		return
 	}
-	if !slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.uuid == targetUUID }) {
+	idx := slices.IndexFunc(c.queued, func(m *outgoing) bool { return m.uuid == targetUUID })
+	if idx < 0 {
 		return
 	}
+	c.queued[idx].steer = false
 	c.steeringUUID = targetUUID
 	c.changed()
 	if !c.sendNow {
@@ -279,7 +296,10 @@ func (c *Conversation) steerMessage(targetUUID string) {
 				c.stopForSteer()
 			}
 		default: // nothing_waiting（已经开始了，或已被撤回）、出错
-			c.steeringUUID = ""
+			if c.steeringUUID == targetUUID {
+				c.steeringUUID = ""
+				c.steerNextPending()
+			}
 		}
 		c.changed()
 	})

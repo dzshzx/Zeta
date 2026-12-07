@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.AddedHost
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubClaudeLocal
@@ -28,6 +29,7 @@ data class HubImportedSettings(
     val darkSet: Boolean = false,
     val dark: Boolean? = null,
     val autoLoadRemoteImages: Boolean? = null,
+    val busySendMode: String? = null,
     val autoUpdateCheck: Boolean? = null,
     val sessionSort: SessionSort? = null,
     val pinnedSessions: Set<String>? = null,
@@ -39,7 +41,11 @@ data class HubImportedSettings(
     val defaultHarness: String? = null,
 ) {
     val hasPrefsChanges: Boolean
-        get() = darkSet || autoLoadRemoteImages != null || autoUpdateCheck != null
+        get() =
+            darkSet ||
+                autoLoadRemoteImages != null ||
+                busySendMode != null ||
+                autoUpdateCheck != null
 
     val hasLocalClaudeChanges: Boolean
         get() = autoCompact != null || autoCompactPercentSet || autoTitle != null
@@ -51,6 +57,7 @@ data class HubImportedSettings(
                 darkSet = "dark" in writes,
                 dark = writes["dark"] as? Boolean,
                 autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+                busySendMode = (writes["busySendMode"] as? String)?.let(BusySendModes::normalize),
                 autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
                 sessionSort = (writes["sessionSort"] as? String)?.let(SessionSort::of),
                 pinnedSessions =
@@ -161,7 +168,7 @@ internal constructor(
     private var hubAutoUpdateCheck by mutableStateOf(true)
     private var hubUpdateCheckedAt by mutableStateOf(0L)
     private var hubUpdateNotified by mutableStateOf(0)
-    private var hubBusySendMode by mutableStateOf("queue")
+    private var hubBusySendMode by mutableStateOf(BusySendModes.QUEUE)
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
@@ -278,7 +285,7 @@ internal constructor(
     }
 
     fun setBusySendMode(mode: String) {
-        val normalized = if (mode == "steer") "steer" else "queue"
+        val normalized = BusySendModes.normalize(mode)
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubBusySendMode = normalized
         bridgeProvider()?.config?.setPrefs(HubPrefsPatch(busySendMode = normalized))
@@ -297,7 +304,7 @@ internal constructor(
         hubAutoUpdateCheck = prefs.autoUpdateCheck
         hubUpdateCheckedAt = prefs.updateCheckedAt
         hubUpdateNotified = prefs.updateNotified
-        hubBusySendMode = if (prefs.busySendMode == "steer") "steer" else "queue"
+        hubBusySendMode = prefs.busySendMode
         prefsSynced = true
     }
 
@@ -380,6 +387,7 @@ internal constructor(
             settings.updateDarkThemeCache(imported.dark)
         }
         imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
+        imported.busySendMode?.let { hubBusySendMode = BusySendModes.normalize(it) }
         imported.autoUpdateCheck?.let { hubAutoUpdateCheck = it }
         onApplyImportedSessionState(imported.sessionSort, imported.pinnedSessions)
         if (imported.hasLocalClaudeChanges) {

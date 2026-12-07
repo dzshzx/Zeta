@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
@@ -104,6 +105,7 @@ object SettingsBackupCore {
         setOf(
             "dark",
             "autoLoadRemoteImages",
+            "busySendMode",
             "autoTitle",
             "autoCompact",
             "autoUpdateCheck",
@@ -174,6 +176,14 @@ object SettingsBackupCore {
             ),
             boolSpec("keepScreenOn", default = true),
             boolSpec("autoLoadRemoteImages", default = false),
+            BackupKeySpec(
+                key = "busySendMode",
+                read = { prefs ->
+                    JsonPrimitive(BusySendModes.normalize(prefs["busySendMode"] as? String))
+                },
+                check = { v -> choice(v, listOf(BusySendModes.QUEUE, BusySendModes.STEER)) },
+                write = { v -> BusySendModes.normalize(v.text()) },
+            ),
             boolSpec("autoReadAnswers", default = false),
             boolSpec("autoTitle", default = true),
             boolSpec("phoneTools", default = true),
