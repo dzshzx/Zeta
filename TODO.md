@@ -26,7 +26,6 @@
 
 ### 其他
 
-- [ ] **经维护者同意后实测切换 Antigravity 账号时 `agy` 是否残留旧账号缓存并按需清理。** [docs/task/26-12-07-agy-switch-cache-check.md](docs/task/26-12-07-agy-switch-cache-check.md)
 - [ ] **评估 `ci.yml` 中安装上游 `claude` 的每日契约测试迁至 GitHub 托管 runner 的可行性与耗时。** [docs/task/26-12-07-ci-claude-contract-runner.md](docs/task/26-12-07-ci-claude-contract-runner.md)
 
 ## 排队
