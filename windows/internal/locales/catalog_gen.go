@@ -14347,48 +14347,48 @@ func (msgs Messages) ClaudecfgAgyUseG1Credits() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyUseG1Credits", nil)
 }
 
-// ClaudecfgAgyQueuedMessages says "排队消息处理"
+// SettingsBusySendMode says "回复中发新消息"
 // in the language the app shows.
 //
-// Antigravity queuedMessages 选项。
-func ClaudecfgAgyQueuedMessages() string { return In(i18n.Locale()).ClaudecfgAgyQueuedMessages() }
+// 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
+func SettingsBusySendMode() string { return In(i18n.Locale()).SettingsBusySendMode() }
 
-// ClaudecfgAgyQueuedMessages says "排队消息处理"
+// SettingsBusySendMode says "回复中发新消息"
 // in the language of msgs.
 //
-// Antigravity queuedMessages 选项。
-func (msgs Messages) ClaudecfgAgyQueuedMessages() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyQueuedMessages", nil)
+// 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
+func (msgs Messages) SettingsBusySendMode() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendMode", nil)
 }
 
-// ClaudecfgAgyQueueWait says "排队等待"
+// SettingsBusySendQueue says "排队等待"
 // in the language the app shows.
 //
-// Antigravity 排队消息处理
-// queue：回答进行中发的消息等这一轮结束再发。
-func ClaudecfgAgyQueueWait() string { return In(i18n.Locale()).ClaudecfgAgyQueueWait() }
+// 回复中发新消息选项
+// queue：先进排队条，需要时手动点立即插话。
+func SettingsBusySendQueue() string { return In(i18n.Locale()).SettingsBusySendQueue() }
 
-// ClaudecfgAgyQueueWait says "排队等待"
+// SettingsBusySendQueue says "排队等待"
 // in the language of msgs.
 //
-// Antigravity 排队消息处理
-// queue：回答进行中发的消息等这一轮结束再发。
-func (msgs Messages) ClaudecfgAgyQueueWait() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyQueueWait", nil)
+// 回复中发新消息选项
+// queue：先进排队条，需要时手动点立即插话。
+func (msgs Messages) SettingsBusySendQueue() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendQueue", nil)
 }
 
-// ClaudecfgAgyQueueSend says "立即发送"
+// SettingsBusySendSteer says "立即插话"
 // in the language the app shows.
 //
-// Antigravity 排队消息处理 send-immediately。
-func ClaudecfgAgyQueueSend() string { return In(i18n.Locale()).ClaudecfgAgyQueueSend() }
+// 回复中发新消息选项 steer：发出后自动触发立即插话。
+func SettingsBusySendSteer() string { return In(i18n.Locale()).SettingsBusySendSteer() }
 
-// ClaudecfgAgyQueueSend says "立即发送"
+// SettingsBusySendSteer says "立即插话"
 // in the language of msgs.
 //
-// Antigravity 排队消息处理 send-immediately。
-func (msgs Messages) ClaudecfgAgyQueueSend() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyQueueSend", nil)
+// 回复中发新消息选项 steer：发出后自动触发立即插话。
+func (msgs Messages) SettingsBusySendSteer() string {
+	return Catalog.Format(msgs.locale, "settingsBusySendSteer", nil)
 }
 
 // ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"

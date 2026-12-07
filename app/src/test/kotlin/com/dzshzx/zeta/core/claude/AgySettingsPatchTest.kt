@@ -116,7 +116,6 @@ class AgySettingsPatchTest {
                       "allowNonWorkspaceAccess": true,
                       "artifactReviewPolicy": "agent-decides",
                       "useG1Credits": true,
-                      "queuedMessages": "queue",
                       "sandboxProxy": {"http": "http://127.0.0.1:7890", "hasPassword": true},
                       "customModelsConfig": "/etc/models.json",
                       "gcp": {"project": "my-proj", "location": "us-central1"}
@@ -130,7 +129,6 @@ class AgySettingsPatchTest {
         assertTrue(parsed.allowNonWorkspaceAccess)
         assertEquals("agent-decides", parsed.artifactReviewPolicy)
         assertTrue(parsed.useG1Credits)
-        assertEquals("queue", parsed.queuedMessages)
         assertEquals("http://127.0.0.1:7890", parsed.sandboxProxy.http)
         assertTrue(parsed.sandboxProxy.hasPassword)
         assertEquals(emptyList<String>(), parsed.trustedWorkspaces)
@@ -191,7 +189,7 @@ class AgySettingsPatchTest {
             assertEquals(
                 Json.parseToJsonElement(
                     """{"enableTerminalSandbox":false,"allowNonWorkspaceAccess":false,""" +
-                        """"artifactReviewPolicy":"","useG1Credits":false,"queuedMessages":"",""" +
+                        """"artifactReviewPolicy":"","useG1Credits":false,""" +
                         """"orchestrator":{"planner":"","executor":"gemini-4-neon-low",""" +
                         """"plannerModel":"","plannerEffort":"","executorModel":"gemini-4-neon",""" +
                         """"executorEffort":"low"},"sandboxProxy":{"http":"","https":"",""" +

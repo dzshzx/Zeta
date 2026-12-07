@@ -346,3 +346,30 @@ func TestLocalNameAndCwdPersistence(t *testing.T) {
 		t.Fatalf("empty localCwd should be removed from file: %s", raw[keyLocalCwd])
 	}
 }
+
+func TestBusySendMode(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.BusySendMode(); got != BusySendQueue {
+		t.Fatalf("default BusySendMode = %q, want %q", got, BusySendQueue)
+	}
+	if err := s.SetBusySendMode(BusySendSteer); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.BusySendMode(); got != BusySendSteer {
+		t.Fatalf("reloaded BusySendMode = %q, want %q", got, BusySendSteer)
+	}
+	if err := again.SetBusySendMode(BusySendMode("unknown")); err != nil {
+		t.Fatal(err)
+	}
+	if got := again.BusySendMode(); got != BusySendQueue {
+		t.Fatalf("invalid BusySendMode = %q, want %q", got, BusySendQueue)
+	}
+}

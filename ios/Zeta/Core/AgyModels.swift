@@ -71,7 +71,6 @@ struct AgySettings: Codable, Sendable {
     let allowNonWorkspaceAccess: Bool
     let artifactReviewPolicy: String
     let useG1Credits: Bool
-    let queuedMessages: String
     let orchestrator: AgyOrchestrator
     let sandboxProxy: AgySandboxProxy
     @OrEmpty var trustedWorkspaces: [String]
@@ -85,7 +84,6 @@ struct AgySettingsPatch: Encodable, Sendable {
     var allowNonWorkspaceAccess: Bool?
     var artifactReviewPolicy: String?
     var useG1Credits: Bool?
-    var queuedMessages: String?
     var orchestrator: AgyOrchestratorPatch?
     var sandboxProxy: AgySandboxProxyPatch?
     var trustedWorkspaces: [String]?
@@ -117,7 +115,6 @@ struct AgySettingsDraft: Encodable, Sendable {
     var allowNonWorkspaceAccess: Bool
     var artifactReviewPolicy: String
     var useG1Credits: Bool
-    var queuedMessages: String
     var orchestrator: Orchestrator
     var sandboxProxy: SandboxProxy
     var trustedWorkspaces: [String]
@@ -131,7 +128,6 @@ struct AgySettingsDraft: Encodable, Sendable {
         allowNonWorkspaceAccess = settings.allowNonWorkspaceAccess
         artifactReviewPolicy = settings.artifactReviewPolicy
         useG1Credits = settings.useG1Credits
-        queuedMessages = settings.queuedMessages
         orchestrator = Orchestrator(
             plannerModel: Self.model(orch.plannerModel, raw: orch.planner),
             plannerEffort: orch.plannerEffort ?? "",

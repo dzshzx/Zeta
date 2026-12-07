@@ -2,7 +2,6 @@ import SwiftUI
 
 private enum AgyPolicyLabels {
     static let reviewPols = ["", "asks-for-review", "agent-decides", "always-proceed"]
-    static let queuePols = ["", "queue", "send-immediately"]
 
     static func review(_ value: String) -> String {
         switch value {
@@ -10,15 +9,6 @@ private enum AgyPolicyLabels {
         case "asks-for-review": String(localized: "每次请你审查")
         case "agent-decides": String(localized: "由模型自行判断")
         case "always-proceed": String(localized: "不审查，直接继续")
-        default: value
-        }
-    }
-
-    static func queue(_ value: String) -> String {
-        switch value {
-        case "": String(localized: "默认")
-        case "queue": String(localized: "排队等待")
-        case "send-immediately": String(localized: "立即发送")
         default: value
         }
     }
@@ -88,12 +78,6 @@ struct AgySettingsView: View {
             Toggle(
                 "使用 Google One AI Credits",
                 isOn: binding(cur.useG1Credits) { AgySettingsPatch(useG1Credits: $0) })
-            policyPicker(
-                "排队消息处理",
-                AgyPolicyLabels.queuePols,
-                current: cur.queuedMessages,
-                label: AgyPolicyLabels.queue,
-                selection: binding(cur.queuedMessages) { AgySettingsPatch(queuedMessages: $0) })
         }
         .disabled(working)
     }

@@ -139,6 +139,7 @@ type (
 		AutoUpdateCheck      *bool   `json:"auto_update_check,omitempty"`
 		UpdateCheckedAt      *int64  `json:"update_checked_at,omitempty"`
 		UpdateNotified       *int    `json:"update_notified,omitempty"`
+		BusySendMode         *string `json:"busy_send_mode,omitempty"`
 	}
 	pinsImportParams struct {
 		Pins []string `json:"pins"`
@@ -182,6 +183,7 @@ type Prefs struct {
 	UpdateCheckedAt      int64  `json:"update_checked_at"`
 	UpdateNotified       int    `json:"update_notified"`
 	SessionSort          string `json:"session_sort"`
+	BusySendMode         string `json:"busy_send_mode"`
 }
 
 // PinsReply 是 pins.list 的结果。
@@ -553,6 +555,7 @@ func (c *Core) prefs() Prefs {
 		UpdateCheckedAt:      checkedAt,
 		UpdateNotified:       s.UpdateNotified(),
 		SessionSort:          string(s.SessionSort()),
+		BusySendMode:         string(s.BusySendMode()),
 	}
 }
 
@@ -577,6 +580,12 @@ func (c *Core) setPrefs(p prefsParams) error {
 	}
 	if p.UpdateNotified != nil {
 		s.SetUpdateNotified(*p.UpdateNotified)
+	}
+	if p.BusySendMode != nil {
+		if err := s.SetBusySendMode(settings.ParseBusySendMode(*p.BusySendMode)); err != nil {
+			return err
+		}
+		c.autoImagesRev++
 	}
 	return nil
 }

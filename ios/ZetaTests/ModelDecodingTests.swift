@@ -125,7 +125,7 @@ struct ModelDecodingTests {
     @Test func agySettingsDecodesNullWorkspaces() throws {
         let json = #"""
             {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
-            "useG1Credits":false,"queuedMessages":"","orchestrator":{"planner":"","executor":""},\#
+            "useG1Credits":false,"orchestrator":{"planner":"","executor":""},\#
             "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":false},\#
             "trustedWorkspaces":null,"customModelsConfig":"","gcp":{"project":"","location":""}}
             """#
@@ -138,7 +138,7 @@ struct ModelDecodingTests {
     @Test func agySettingsSaveSendsBaseAndDraft() throws {
         let json = #"""
             {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
-            "useG1Credits":false,"queuedMessages":"","orchestrator":{"planner":"","executor":"gemini-4-neon-low",\#
+            "useG1Credits":false,"orchestrator":{"planner":"","executor":"gemini-4-neon-low",\#
             "executorModel":"gemini-4-neon","executorEffort":"low"},\#
             "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":true},\#
             "trustedWorkspaces":["/w/a"],"customModelsConfig":"","gcp":{"project":"","location":""}}

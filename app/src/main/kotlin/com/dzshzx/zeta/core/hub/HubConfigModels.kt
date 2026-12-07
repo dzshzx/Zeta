@@ -21,6 +21,7 @@ data class HubPrefs(
     val updateCheckedAt: Long,
     val updateNotified: Int,
     val sessionSort: SessionSort,
+    val busySendMode: String = "queue",
 )
 
 /** 发往 `zeta-hub` `prefs.set` 的局部更新补丁；[darkSet]=true 且 [dark]=null 表示清空回跟随系统。 */
@@ -31,6 +32,7 @@ data class HubPrefsPatch(
     val autoUpdateCheck: Boolean? = null,
     val updateCheckedAt: Long? = null,
     val updateNotified: Int? = null,
+    val busySendMode: String? = null,
 ) {
     val isEmpty: Boolean
         get() =
@@ -38,7 +40,8 @@ data class HubPrefsPatch(
                 autoLoadRemoteImages == null &&
                 autoUpdateCheck == null &&
                 updateCheckedAt == null &&
-                updateNotified == null
+                updateNotified == null &&
+                busySendMode == null
 }
 
 /** 从 `zeta-hub` 的 `claudecfg.local` 返回的单台设备本地 Claude 设置。 */
@@ -130,6 +133,7 @@ internal object HubConfigDecoder {
             updateCheckedAt = wire.updateCheckedAt,
             updateNotified = wire.updateNotified,
             sessionSort = SessionSort.of(wire.sessionSort),
+            busySendMode = if (wire.busySendMode == "steer") "steer" else "queue",
         )
     }
 
@@ -143,6 +147,7 @@ internal object HubConfigDecoder {
                 autoUpdateCheck = patch.autoUpdateCheck,
                 updateCheckedAt = patch.updateCheckedAt,
                 updateNotified = patch.updateNotified,
+                busySendMode = patch.busySendMode,
             ),
         )
 

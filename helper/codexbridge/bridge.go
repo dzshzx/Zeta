@@ -381,6 +381,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		Mode        string          `json:"mode"`
 		Title       string          `json:"title"`
 		MessageUUID string          `json:"message_uuid"`
+		SendNow     bool            `json:"send_now"`
 		Settings    json.RawMessage `json:"settings"`
 	}
 	if json.Unmarshal(rawReq, &req) != nil {
@@ -419,7 +420,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "apply_flag_settings":
 		b.controlApplyFlagSettings(reqID, req.Settings)
 	case "interrupt":
-		b.controlInterrupt(reqID)
+		b.controlInterrupt(reqID, req.SendNow, req.MessageUUID)
 	case "cancel_async_message":
 		b.queue.Cancel(req.MessageUUID, b.Emit)
 		b.ReplyControlSuccess(reqID, map[string]any{})
@@ -455,7 +456,7 @@ func (b *bridge) controlInitialize(reqID string) {
 			"models":                  models,
 			"commands":                cmds,
 			"current_permission_mode": normalizePermissionMode(b.userMode),
-			"capabilities":            []string{},
+			"capabilities":            []string{"interrupt_send_now_v1"},
 		}
 		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
 	})
@@ -516,7 +517,11 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 	b.ReplyControlSuccess(reqID, map[string]any{})
 }
 
-func (b *bridge) controlInterrupt(reqID string) {
+func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
+	if sendNow {
+		b.controlSteer(reqID, msgUUID)
+		return
+	}
 	b.cancelPendingPrompts()
 	sid := b.SessionID()
 	var turnID string
@@ -531,6 +536,45 @@ func (b *bridge) controlInterrupt(reqID string) {
 	go func() {
 		_, _ = b.rpc.Call("turn/interrupt", map[string]any{"threadId": sid, "turnId": turnID})
 		b.PostToLoop(func() { b.ReplyControlSuccess(reqID, map[string]any{}) })
+	}()
+}
+
+func (b *bridge) controlSteer(reqID, msgUUID string) {
+	if b.activeTurn == nil || b.activeTurn.finished || b.activeTurn.turnID == "" || b.SessionID() == "" {
+		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+		return
+	}
+	q, ok := b.queue.TakeMatch(func(item queuedPrompt) bool {
+		if item.Clear || item.compact || item.review {
+			return false
+		}
+		return msgUUID == "" || item.UUID == msgUUID
+	})
+	if !ok {
+		b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+		return
+	}
+	sid, tid := b.SessionID(), b.activeTurn.turnID
+	go func() {
+		inputs := b.buildUserInputs(q.blocks, nil)
+		_, err := b.rpc.Call("turn/steer", map[string]any{
+			"threadId":       sid,
+			"expectedTurnId": tid,
+			"input":          inputs,
+		})
+		b.PostToLoop(func() {
+			if err != nil {
+				// 旧 turn 恰好刚结束导致 steer 失败时，回退为正常排队发新 turn。
+				b.queue.Push(q)
+				b.scheduleNextLocked()
+				b.ReplyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+				return
+			}
+			if q.UUID != "" {
+				b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
+			}
+			b.ReplyControlSuccess(reqID, map[string]any{"send_now": "delivering"})
+		})
 	}()
 }
 
@@ -583,30 +627,6 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 	if (trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(blocks) <= 1 {
 		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid}, text: trimmed, review: true})
 		b.scheduleNextLocked()
-		return
-	}
-
-	// 若当前已有进行中的 turn 且拿到了 turnID，优先走 turn/steer 原生插话。
-	if b.activeTurn != nil && !b.activeTurn.finished && b.activeTurn.turnID != "" && b.SessionID() != "" {
-		sid, tid := b.SessionID(), b.activeTurn.turnID
-		if uuid != "" {
-			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
-		}
-		go func() {
-			inputs := b.buildUserInputs(blocks, nil)
-			_, err := b.rpc.Call("turn/steer", map[string]any{
-				"threadId":       sid,
-				"expectedTurnId": tid,
-				"input":          inputs,
-			})
-			if err != nil {
-				// 若旧 turn 恰好刚结束导致 steer 失败，回退为正常排队发新 turn。
-				b.PostToLoop(func() {
-					b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid}, blocks: blocks, text: text})
-					b.scheduleNextLocked()
-				})
-			}
-		}()
 		return
 	}
 

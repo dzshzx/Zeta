@@ -218,6 +218,6 @@ class AgyPermissionShots : ShotTest() {
         const val AGY_SETTINGS =
             """{"toolPermission":"request-review","enableTerminalSandbox":true,""" +
                 """"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"agent-decides",""" +
-                """"useG1Credits":false,"queuedMessages":"queue"}"""
+                """"useG1Credits":false}"""
     }
 }

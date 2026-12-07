@@ -263,14 +263,14 @@ class AgySettingsScreenTest : ShotTest() {
     private companion object {
         const val INITIAL_SETTINGS =
             """{"enableTerminalSandbox":false,"allowNonWorkspaceAccess":false,""" +
-                """"artifactReviewPolicy":"","useG1Credits":false,"queuedMessages":"",""" +
+                """"artifactReviewPolicy":"","useG1Credits":false,""" +
                 """"sandboxProxy":{"http":"http://127.0.0.1:7890","hasPassword":true},""" +
                 """"trustedWorkspaces":[],"customModelsConfig":"",""" +
                 """"gcp":{"project":"p1","location":"us-central1"}}"""
 
         const val UPDATED_SETTINGS =
             """{"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,""" +
-                """"artifactReviewPolicy":"","useG1Credits":false,"queuedMessages":"",""" +
+                """"artifactReviewPolicy":"","useG1Credits":false,""" +
                 """"sandboxProxy":{"http":"http://127.0.0.1:7890","hasPassword":false},""" +
                 """"trustedWorkspaces":[],"customModelsConfig":"",""" +
                 """"gcp":{"project":"p1","location":"us-central1"}}"""

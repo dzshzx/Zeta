@@ -234,7 +234,6 @@ func TestSaveAgySettingsDraft(t *testing.T) {
 		AllowNonWorkspaceAccess: true,
 		ArtifactReviewPolicy:    "agent-decides",
 		UseG1Credits:            true,
-		QueuedMessages:          "queue",
 		Orchestrator: AgyOrchestratorDraft{
 			PlannerModel:  "gemini-3-pro",
 			PlannerEffort: "low",

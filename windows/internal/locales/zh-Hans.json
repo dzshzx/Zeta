@@ -5645,17 +5645,17 @@
   "@claudecfgAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"
   },
-  "claudecfgAgyQueuedMessages": "排队消息处理",
-  "@claudecfgAgyQueuedMessages": {
-    "description": "Antigravity queuedMessages 选项。"
+  "settingsBusySendMode": "回复中发新消息",
+  "@settingsBusySendMode": {
+    "description": "设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。"
   },
-  "claudecfgAgyQueueWait": "排队等待",
-  "@claudecfgAgyQueueWait": {
-    "description": "Antigravity 排队消息处理 queue：回答进行中发的消息等这一轮结束再发。"
+  "settingsBusySendQueue": "排队等待",
+  "@settingsBusySendQueue": {
+    "description": "回复中发新消息选项 queue：先进排队条，需要时手动点立即插话。"
   },
-  "claudecfgAgyQueueSend": "立即发送",
-  "@claudecfgAgyQueueSend": {
-    "description": "Antigravity 排队消息处理 send-immediately。"
+  "settingsBusySendSteer": "立即插话",
+  "@settingsBusySendSteer": {
+    "description": "回复中发新消息选项 steer：发出后自动触发立即插话。"
   },
   "claudecfgAgyOrchestratorGroup": "双模型编排（Orchestrator）",
   "@claudecfgAgyOrchestratorGroup": {

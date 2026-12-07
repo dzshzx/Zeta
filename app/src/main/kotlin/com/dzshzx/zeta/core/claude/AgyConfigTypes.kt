@@ -65,7 +65,6 @@ data class AgySettings(
     val allowNonWorkspaceAccess: Boolean = false,
     val artifactReviewPolicy: String = "",
     val useG1Credits: Boolean = false,
-    val queuedMessages: String = "",
     val orchestrator: AgyOrchestrator = AgyOrchestrator(),
     val sandboxProxy: AgySandboxProxy = AgySandboxProxy(),
     val trustedWorkspaces: List<String> = emptyList(),
@@ -86,7 +85,6 @@ data class AgySettingsSaveDraft(
     val allowNonWorkspaceAccess: Boolean = false,
     val artifactReviewPolicy: String = "",
     val useG1Credits: Boolean = false,
-    val queuedMessages: String = "",
     val orchestrator: AgyOrchestratorDraft = AgyOrchestratorDraft(),
     val sandboxProxy: AgySandboxProxyDraft = AgySandboxProxyDraft(),
     val trustedWorkspaces: List<String> = emptyList(),
@@ -278,7 +276,6 @@ internal fun parseAgySettings(o: JsonObject): AgySettings {
         allowNonWorkspaceAccess = o.bool("allowNonWorkspaceAccess") == true,
         artifactReviewPolicy = o.str("artifactReviewPolicy").orEmpty(),
         useG1Credits = o.bool("useG1Credits") == true,
-        queuedMessages = o.str("queuedMessages").orEmpty(),
         orchestrator =
             AgyOrchestrator(
                 planner = orch?.str("planner").orEmpty(),

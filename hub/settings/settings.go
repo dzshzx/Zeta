@@ -311,3 +311,32 @@ func (s *Settings) Zoom() int {
 
 // SetZoom 存界面缩放的百分数。
 func (s *Settings) SetZoom(percent int) { logSave(s.store.SetInt(keyZoom, percent)) }
+
+// keyBusySendMode 是回复进行中发新消息的默认行为（跨端跨引擎统一）：queue（排队等待，默认）或 steer（立即插话）。
+const keyBusySendMode = "busySendMode"
+
+// BusySendMode 是回复进行中发新消息的默认行为。
+type BusySendMode string
+
+const (
+	BusySendQueue BusySendMode = "queue" // 排队等待（默认）
+	BusySendSteer BusySendMode = "steer" // 立即插话
+)
+
+// ParseBusySendMode 规整字符串为合法的 BusySendMode；不认识或为空时回退为 BusySendQueue。
+func ParseBusySendMode(v string) BusySendMode {
+	if BusySendMode(strings.TrimSpace(v)) == BusySendSteer {
+		return BusySendSteer
+	}
+	return BusySendQueue
+}
+
+// BusySendMode 返回回复进行中发新消息的默认行为，没存过或存的不认识时是排队等待。
+func (s *Settings) BusySendMode() BusySendMode {
+	return ParseBusySendMode(s.store.StringOr(keyBusySendMode, ""))
+}
+
+// SetBusySendMode 存回复进行中发新消息的默认行为。
+func (s *Settings) SetBusySendMode(v BusySendMode) error {
+	return s.store.SetString(keyBusySendMode, string(ParseBusySendMode(string(v))))
+}

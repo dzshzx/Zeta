@@ -18,7 +18,6 @@ func draftOf(base AgySettings) AgySettingsDraft {
 		AllowNonWorkspaceAccess: base.AllowNonWorkspaceAccess,
 		ArtifactReviewPolicy:    base.ArtifactReviewPolicy,
 		UseG1Credits:            base.UseG1Credits,
-		QueuedMessages:          base.QueuedMessages,
 		Orchestrator: AgyOrchestratorDraft{
 			PlannerModel: cmp.Or(o.PlannerModel, o.Planner), PlannerEffort: o.PlannerEffort,
 			ExecutorModel: cmp.Or(o.ExecutorModel, o.Executor), ExecutorEffort: o.ExecutorEffort,

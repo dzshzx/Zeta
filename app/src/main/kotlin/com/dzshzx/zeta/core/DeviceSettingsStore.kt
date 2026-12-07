@@ -161,6 +161,7 @@ internal constructor(
     private var hubAutoUpdateCheck by mutableStateOf(true)
     private var hubUpdateCheckedAt by mutableStateOf(0L)
     private var hubUpdateNotified by mutableStateOf(0)
+    private var hubBusySendMode by mutableStateOf("queue")
     private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
@@ -189,6 +190,10 @@ internal constructor(
     /** 最近已发通知的新版本 versionCode。 */
     val updateNotified: Int
         get() = hubUpdateNotified
+
+    /** 回复进行中发新消息的默认行为（queue 排队等待 / steer 立即插话）。 */
+    val busySendMode: String
+        get() = hubBusySendMode
 
     /** 侧栏正看着的主机；已删除时回退第一台可用主机。 */
     val backend: String
@@ -272,6 +277,13 @@ internal constructor(
         bridgeProvider()?.config?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
     }
 
+    fun setBusySendMode(mode: String) {
+        val normalized = if (mode == "steer") "steer" else "queue"
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubBusySendMode = normalized
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(busySendMode = normalized))
+    }
+
     /** 接收中枢 `prefs` 快照并单向刷新冷启动主题缓存；若 [expectedGen] 已过期则忽略。在主线程调用。 */
     internal fun applyHubPrefs(prefs: HubPrefs, expectedGen: Long? = null) {
         if (
@@ -285,6 +297,7 @@ internal constructor(
         hubAutoUpdateCheck = prefs.autoUpdateCheck
         hubUpdateCheckedAt = prefs.updateCheckedAt
         hubUpdateNotified = prefs.updateNotified
+        hubBusySendMode = if (prefs.busySendMode == "steer") "steer" else "queue"
         prefsSynced = true
     }
 
