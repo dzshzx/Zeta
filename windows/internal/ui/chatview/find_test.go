@@ -194,3 +194,26 @@ func TestFindExtractsOnlyWhileSearching(t *testing.T) {
 		t.Errorf("关掉查找后又切了：一共 %d 次", ch.find.extracted)
 	}
 }
+
+func TestFindHighlightsRewrittenThoughtLinks(t *testing.T) {
+	ch := New()
+	thought := items.Item{
+		Kind:         items.Thought,
+		ID:           "t1",
+		Text:         "先看 <conversation://deadbeef-1111-2222-3333-444455556666>",
+		RenderedText: "先看 deadbeef",
+	}
+	ch.SetItems([]items.Item{thought})
+	ch.SetFind("deadbeef")
+	if _, count := ch.FindCount(); count != 1 {
+		t.Fatalf("思考条目改写后的短 ID 查找命中 = %d，want 1", count)
+	}
+	shown := thought
+	shown.Text = thought.DisplayText()
+	var got string
+	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, shown) }, 400, 300)
+	tt.Frame()
+	if got != "先看 <mark><u>deadbeef</u></mark>" {
+		t.Fatalf("思考条目改写文本高亮 = %q", got)
+	}
+}

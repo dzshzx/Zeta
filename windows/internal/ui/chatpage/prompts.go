@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
@@ -233,11 +234,13 @@ var (
 	planMarkdown markdown.Options
 	planTheme    markdown.Theme
 	planCtx      *ui.Context
+	planOpenConv func(string)
 )
 
-func stylePlan(c *ui.Context) {
+func stylePlan(c *ui.Context, openConv func(string)) {
 	k := widget.Of(c)
 	planCtx = c
+	planOpenConv = openConv
 	planTheme = *markdown.DefaultTheme(c.Theme())
 	planTheme.FontSize, planTheme.Text, planTheme.Strong, planTheme.Link = widget.SizeBodyS, k.Text, k.Text, k.PrimaryText
 	if k.Dark {
@@ -250,7 +253,16 @@ func stylePlan(c *ui.Context) {
 	}
 	planMarkdown.Theme = &planTheme
 	if planMarkdown.OnLink == nil {
-		planMarkdown.OnLink = chatview.DocumentLinkHandler(&planMarkdown, &planCtx)
+		docLink := chatview.DocumentLinkHandler(&planMarkdown, &planCtx)
+		planMarkdown.OnLink = func(raw string) {
+			if id, ok := sessionproto.ParseConversationURL(raw); ok {
+				if planOpenConv != nil {
+					planOpenConv(id)
+				}
+				return
+			}
+			docLink(raw)
+		}
 	}
 }
 
@@ -267,7 +279,7 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt, ps *planPr
 	f := &p.form
 	widget.Panel(c, locales.PromptPlanTitle(), "", 520, func() {
 		ui.Box(c).FillWidth().Padding(4, widget.DialogPadding).Children(func() {
-			stylePlan(c)
+			stylePlan(c, func(id string) { a.openConversationLink(p, id) })
 			markdown.View(c, planText, &planMarkdown).FillWidth()
 		})
 		for _, m := range []struct{ value, label string }{{"acceptEdits", locales.PromptPlanAcceptEdits()}, {"default", locales.PromptPlanAskEach()}} {

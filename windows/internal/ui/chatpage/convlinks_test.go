@@ -92,3 +92,49 @@ func TestOpenConversationLink(t *testing.T) {
 		t.Fatalf("应直接打开缓存会话：%v", opens3)
 	}
 }
+
+func TestPlanCardOpenConversationLink(t *testing.T) {
+	const (
+		cachedID  = "cafef00d-1111-2222-3333-444455556666"
+		missingID = "deadbeef-aaaa-bbbb-cccc-1234567890ab"
+	)
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+		{ID: cachedID, File: "/home/box/.claude/projects/-w/" + cachedID + ".jsonl", Title: "缓存会话", Cwd: "/home/box/web", Updated: at(15)},
+	}})
+	f.tt.Frame()
+
+	f.click(t, "修登录页")
+	opens := f.sent("conv.open")
+	if len(opens) != 1 {
+		t.Fatalf("conv.open = %v", opens)
+	}
+	var openParams struct {
+		Conv string `json:"conv"`
+	}
+	if err := json.Unmarshal([]byte(opens[0]), &openParams); err != nil || openParams.Conv == "" {
+		t.Fatalf("bad conv.open params: %v (%v)", opens[0], err)
+	}
+
+	plan := "参考 [缺失计划](conversation://" + missingID + ") 与 [缓存计划](conversation://" + cachedID + ")"
+	planJSON, _ := json.Marshal(plan)
+	f.link().Push(`{"type":"conv.state","conv":"` + openParams.Conv + `","busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":` + string(planJSON) + `},"is_plan":true}]}`)
+	f.tt.Frame()
+	f.see(t, locales.PromptPlanTitle(), "缺失计划", "缓存计划")
+	f.devices.TakeCallStrings("sessions.")
+
+	f.answers["sessions.lookup"] = `[]`
+	clickLink(t, f.tt, "缺失计划")
+	if calls := f.devices.TakeCallStrings("sessions.lookup"); len(calls) != 1 || !strings.Contains(calls[0], missingID) {
+		t.Fatalf("计划卡缺失会话应先查 sessions.lookup：%v", calls)
+	}
+	if got := f.sent("conv.open"); len(got) != 0 {
+		t.Fatalf("计划卡缺失会话不应打开：%v", got)
+	}
+	f.see(t, locales.ChatConversationNotFound())
+
+	clickLink(t, f.tt, "缓存计划")
+	if opens2 := f.sent("conv.open"); len(opens2) != 1 || !strings.Contains(opens2[0], `"session":"`+cachedID+`"`) {
+		t.Fatalf("计划卡应直接打开缓存会话：%v", opens2)
+	}
+}

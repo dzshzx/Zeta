@@ -102,7 +102,13 @@ fun ChatScreen(
     // 不以 conversation 为键：切对话时退场动画沿用上一次实测底栏高度，避免瞬间归零下坠
     val backToBottom = remember { BackToBottomOverlayState() }
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
-    CompositionLocalProvider(LocalChatBottomBarHeightPx provides bottomBarHeightPx) {
+    // 挂在 Scaffold 外侧：Miuix 弹层（OverlayDialog / BottomSheetOverlayLayout，含计划审批页）
+    // 在 Scaffold 的 MiuixPopupHost 内渲染，放内侧会收不到这些会话级上下文。
+    CompositionLocalProvider(
+        LocalChatBottomBarHeightPx provides bottomBarHeightPx,
+        LocalToolDetailContext provides remember(conversation) { ToolDetailContext(conversation) },
+        LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
+    ) {
         Box(Modifier.fillMaxSize()) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -203,8 +209,6 @@ private fun ChatMainContent(
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
-    val context = LocalContext.current
-    val conversations = LocalConversations.current
     if (usable) {
         // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
         key(conversation) {
@@ -213,20 +217,6 @@ private fun ChatMainContent(
                 LocalBackend provides conversation.backend,
                 LocalImageContext provides
                     remember(conversation) { ImageLoadContext(conversation) },
-                LocalToolDetailContext provides
-                    remember(conversation) { ToolDetailContext(conversation) },
-                LocalOpenConversationLink provides
-                    remember(conversation, conversations, context) {
-                        { targetId ->
-                            conversations.openConversationLink(
-                                backend = conversation.backend,
-                                sessionId = targetId,
-                                onMissing = {
-                                    context.showToast(Strings.chatConversationNotFound())
-                                },
-                            )
-                        }
-                    },
             ) {
                 ConversationBody(
                     conversation = conversation,
@@ -254,6 +244,21 @@ private fun ChatMainContent(
             DisconnectedMessage(conversation.backend, padding)
         } else {
             PhoneUnavailable(padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
+        }
+    }
+}
+
+@Composable
+private fun rememberOpenConversationLink(conversation: Conversation): (String) -> Unit {
+    val context = LocalContext.current
+    val conversations = LocalConversations.current
+    return remember(conversation, conversations, context) {
+        { targetId ->
+            conversations.openConversationLink(
+                backend = conversation.backend,
+                sessionId = targetId,
+                onMissing = { context.showToast(Strings.chatConversationNotFound()) },
+            )
         }
     }
 }

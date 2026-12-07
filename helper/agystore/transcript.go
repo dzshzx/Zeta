@@ -421,6 +421,22 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 	}
 }
 
+// unpackMCPArguments 把 call_mcp_tool 参数里二次序列化的 JSON 对象字符串 Arguments 还原成对象，
+// 与实时桥（agybridge.normalizeInputObj）保持同一嵌套结构。
+func unpackMCPArguments(m map[string]any) {
+	argStr, ok := m["Arguments"].(string)
+	if !ok {
+		return
+	}
+	trimmed := bytes.TrimSpace([]byte(argStr))
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return
+	}
+	if argObj, ok := fsutil.ParseObject(trimmed); ok && argObj != nil {
+		m["Arguments"] = argObj
+	}
+}
+
 func plannerMessageFor(st rawStep, sessionID string, mcp *mcpNameResolver) (transcript.Message, int64) {
 	var blocks []transcript.Block
 	if strings.TrimSpace(st.Thinking) != "" {
@@ -432,6 +448,9 @@ func plannerMessageFor(st rawStep, sessionID string, mcp *mcpNameResolver) (tran
 	for i, tc := range st.ToolCalls {
 		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)
 		decoded := DecodeToolArgs(tc.Args)
+		if tc.Name == "call_mcp_tool" {
+			unpackMCPArguments(decoded)
+		}
 		name := mcp.normalize(tc.Name, decoded)
 		clipped, wasClipped := clipMap(decoded)
 		blocks = append(blocks, transcript.Block{

@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -153,5 +154,51 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 	// PhoneToolSuffix 核对：插件的 phone_plug 不能被识别成 zeta 手机工具。
 	if _, ok := transcript.PhoneToolSuffix(NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub)); ok {
 		t.Fatal("phone_plug tool must not satisfy PhoneToolSuffix")
+	}
+}
+
+func TestReadTimelineUnpacksCallMCPPhoneArguments(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "11111111-2222-3333-4444-555555555555"
+	line := `{"type":"PLANNER_RESPONSE","step_index":0,"content":"","tool_calls":[` +
+		`{"id":"c1","name":"call_mcp_tool","args":{"ServerName":"\"phone\"","ToolName":"\"open_app\"","Arguments":"\"{\\\"uri\\\":\\\"tel:10086\\\"}\""}},` +
+		`{"id":"c2","name":"call_mcp_tool","args":{"ServerName":"\"phone\"","ToolName":"\"shell\"","Arguments":"\"{\\\"command\\\":\\\"id\\\"}\""}}` +
+		`]}`
+	path := writeTestTranscript(t, agyDir, sid, line)
+
+	tl, err := ReadTimeline(path)
+	if err != nil {
+		t.Fatalf("ReadTimeline failed: %v", err)
+	}
+	if len(tl.Events) != 1 || tl.Events[0].Message == nil || len(tl.Events[0].Message.Content.Blocks) != 2 {
+		t.Fatalf("unexpected events: %+v", tl.Events)
+	}
+	blocks := tl.Events[0].Message.Content.Blocks
+	if blocks[0].Name != "mcp__phone__open_app" || blocks[1].Name != "mcp__phone__shell" {
+		t.Fatalf("normalized names = [%q %q]", blocks[0].Name, blocks[1].Name)
+	}
+
+	var rawOpen map[string]any
+	if err := json.Unmarshal(blocks[0].Input, &rawOpen); err != nil {
+		t.Fatalf("unmarshal open_app input: %v", err)
+	}
+	argsMap, ok := rawOpen["Arguments"].(map[string]any)
+	if !ok || argsMap["uri"] != "tel:10086" {
+		t.Fatalf("open_app Arguments not unpacked: %#v", rawOpen["Arguments"])
+	}
+
+	openLook := transcript.PresentLook(blocks[0].Name, blocks[0].Input, "")
+	if openLook.PhoneTool != "open_app" || openLook.Icon != transcript.IconLink || openLook.PhoneArgs["uri"] != "tel:10086" || !openLook.HasDetail {
+		t.Fatalf("open_app look = %+v", openLook)
+	}
+	leanOpen := transcript.LeanStep(&transcript.Step{Kind: transcript.StepTool, Name: blocks[0].Name, Input: blocks[0].Input, Look: openLook})
+	if leanOpen.Input != nil || leanOpen.Look.PhoneArgs["uri"] != "tel:10086" {
+		t.Fatalf("lean open_app = %+v", leanOpen)
+	}
+
+	shellLook := transcript.PresentLook(blocks[1].Name, blocks[1].Input, "")
+	shellFull := transcript.PresentTool(blocks[1].Name, blocks[1].Input, "")
+	if shellLook.PhoneTool != "shell" || shellLook.PhoneArgs["command"] != "id" || !shellLook.HasDetail || shellFull.Detail != "id" {
+		t.Fatalf("shell look=%+v full=%+v", shellLook, shellFull)
 	}
 }

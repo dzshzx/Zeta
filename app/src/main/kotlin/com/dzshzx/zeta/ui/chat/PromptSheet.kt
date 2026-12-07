@@ -223,7 +223,7 @@ private fun ToolSheet(
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
 ) {
-    val detail = rememberPromptDetail(request).orEmpty()
+    val detail = rememberPromptDetail(request, load = visible).orEmpty()
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
@@ -283,7 +283,7 @@ private fun PlanSheet(
 ) {
     // 计划审批的详情是整份计划；精简推送无内联 plan 时按请求编号按需取
     val inlinePlan = request.input.str("plan").orEmpty()
-    val loadedPlan = rememberPromptDetail(request, load = inlinePlan.isEmpty()).orEmpty()
+    val loadedPlan = rememberPromptDetail(request, load = visible && inlinePlan.isEmpty()).orEmpty()
     val plan = inlinePlan.ifEmpty { loadedPlan }
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }
     var feedback by remember(request.requestId) { mutableStateOf("") }
