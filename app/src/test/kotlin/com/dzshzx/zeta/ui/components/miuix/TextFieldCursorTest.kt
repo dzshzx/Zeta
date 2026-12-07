@@ -98,4 +98,71 @@ class TextFieldCursorTest : ShotTest() {
         field().performTextInput("0")
         assertEquals("109", text)
     }
+
+    /** 弹窗内关闭自动推进帧并逐字快速注入时，不因 Miuix DialogLayout 跨帧延迟误回滚而丢字或乱序。 */
+    @Test
+    fun dialogRapidTypingKeepsAllCharactersInOrder() {
+        text = ""
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                ZetaTheme(windowBackdrop = false) {
+                    MiuixPage(
+                        title = "设置",
+                        dialogs = {
+                            TextInputDialog(
+                                show = true,
+                                title = "默认工作目录",
+                                value = text,
+                                onValueChange = { text = it },
+                                confirmText = "确定",
+                                onConfirm = {},
+                                onDismissRequest = {},
+                            )
+                        },
+                    ) {}
+                }
+            }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            field().assertIsFocused()
+            val expected = "/tmp/zeta-rd-cwd"
+            for (ch in expected) {
+                field().performTextInput(ch.toString())
+                compose.mainClock.advanceTimeByFrame()
+            }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            assertEquals(expected, text)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /** 弹窗内调用方拒收输入时，跨过滞后帧后仍会把拒收前的文字与光标恢复，再输入有效字符位置正确。 */
+    @Test
+    fun dialogRejectingCallerStillReverts() {
+        text = "19"
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(
+                    title = "设置",
+                    dialogs = {
+                        TextInputDialog(
+                            show = true,
+                            title = "大小",
+                            value = text,
+                            onValueChange = { text = it.filter(Char::isDigit) },
+                            confirmText = "确定",
+                            onConfirm = {},
+                            onDismissRequest = {},
+                        )
+                    },
+                ) {}
+            }
+        }
+        field().assertIsFocused()
+        field().performTextInputSelection(TextRange(1))
+        field().performTextInput("a")
+        field().performTextInput("0")
+        assertEquals("109", text)
+    }
 }

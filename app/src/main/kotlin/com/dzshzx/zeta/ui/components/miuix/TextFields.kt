@@ -10,14 +10,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,24 +88,10 @@ fun TextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
 ) {
-    var typed by remember { mutableStateOf(atEnd(value)) }
-    // 把打的字交给调用方时记下打字前的样子；下一次组合看到的 value 就是调用方的回应，看完清掉。
-    // 那次组合本来就由 typed 的写入引起，所以这里用普通引用，不用 State：清掉时不必再重组一次
-    val beforeEdit = remember { arrayOfNulls<TextFieldValue>(1) }
-    val shown = shownValue(value, typed, beforeEdit[0])
-    SideEffect {
-        beforeEdit[0] = null
-        typed = shown
-    }
+    val (shown, handleChange) = rememberSyncedFieldValue(value, onValueChange)
     TextField(
         value = shown,
-        onValueChange = { new ->
-            typed = new
-            if (new.text != value) {
-                beforeEdit[0] = shown
-                onValueChange(new.text)
-            }
-        },
+        onValueChange = handleChange,
         modifier = modifier,
         title = title,
         label = label,
@@ -416,19 +405,101 @@ private fun TrailingIcons(
     }
 }
 
-/** 这一次组合给输入框的文字和光标。[typed] 是自己上次打出来的，[beforeEdit] 不为空时 [value] 是调用方对刚打的字的回应。 */
-private fun shownValue(
+/** 将外部 [String] 值与本地 `TextFieldValue` 光标/待确认队列对齐，避免弹层跨帧延迟引发误回滚。 */
+@Composable
+private fun rememberSyncedFieldValue(
     value: String,
-    typed: TextFieldValue,
-    beforeEdit: TextFieldValue?,
-): TextFieldValue =
-    when {
-        // 和自己上次打出来的一样：沿用那时的光标和输入法的组合区
-        typed.text == value -> typed
-        beforeEdit == null -> atEnd(value) // 调用方自己换了文字：光标放到末尾
-        beforeEdit.text == value -> beforeEdit // 调用方没收下刚打的字（滤掉、到了上限）：回到打字前
-        else -> TextFieldValue(value, typed.selection) // 调用方改写了刚打的字（比如转大写）：光标留在原处
+    onValueChange: (String) -> Unit,
+): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
+    var typed by remember { mutableStateOf(atEnd(value)) }
+    val sync = remember { StringFieldSync(value) }
+    val res = sync.resolve(value, typed)
+    SideEffect {
+        sync.commit(value, res)
+        typed = res.shown
     }
+    val currentValue by rememberUpdatedState(value)
+    LaunchedEffect(typed) {
+        if (sync.pending.isEmpty()) return@LaunchedEffect
+        // Miuix DialogLayout 在 MainContent 之后的 SideEffect 才写入弹窗状态，外部 value 最多滞后一帧；按 Compose
+        // 帧等两帧再判是否真被调用方拒收。
+        withFrameNanos {}
+        withFrameNanos {}
+        sync.settleStale(currentValue, typed.text)?.let { typed = it }
+    }
+    val handleChange: (TextFieldValue) -> Unit = { next ->
+        val prev = typed
+        typed = next
+        sync.enqueueIfChanged(prev, next)?.let(onValueChange)
+    }
+    return res.shown to handleChange
+}
+
+/** 跟踪尚未被调用方 [value] 追平的本地输入，避免 Miuix 弹层跨帧延迟期间把刚打出的字误回滚。 */
+private class StringFieldSync(initial: String) {
+    var lastValue: String = initial
+    val pending: ArrayDeque<TextFieldValue> = ArrayDeque()
+    var beforeEdit: TextFieldValue? = null
+
+    fun resolve(value: String, typed: TextFieldValue): SyncResolution {
+        if (value == lastValue) {
+            return SyncResolution(shown = typed)
+        }
+        val matchIdx = pending.indexOfFirst { it.text == value }
+        if (matchIdx >= 0) {
+            return if (matchIdx == pending.lastIndex) {
+                SyncResolution(shown = typed, clearPending = true)
+            } else {
+                SyncResolution(shown = typed, consumeUpTo = matchIdx)
+            }
+        }
+        if (beforeEdit != null) {
+            val sel =
+                TextRange(
+                    typed.selection.start.coerceIn(0, value.length),
+                    typed.selection.end.coerceIn(0, value.length),
+                )
+            return SyncResolution(shown = TextFieldValue(value, sel), clearPending = true)
+        }
+        return SyncResolution(shown = atEnd(value), clearPending = true)
+    }
+
+    fun commit(value: String, res: SyncResolution) {
+        lastValue = value
+        if (res.clearPending) {
+            pending.clear()
+            beforeEdit = null
+        } else if (res.consumeUpTo >= 0) {
+            repeat(res.consumeUpTo + 1) { beforeEdit = pending.removeFirst() }
+        }
+    }
+
+    fun enqueueIfChanged(prev: TextFieldValue, next: TextFieldValue): String? {
+        if (next.text == prev.text) return null
+        if (pending.isEmpty()) beforeEdit = prev
+        pending.addLast(next)
+        return next.text
+    }
+
+    fun settleStale(currentValue: String, typedText: String): TextFieldValue? {
+        if (pending.isEmpty()) return null
+        val revert =
+            if (currentValue != typedText) {
+                beforeEdit?.takeIf { it.text == currentValue } ?: atEnd(currentValue)
+            } else {
+                null
+            }
+        pending.clear()
+        beforeEdit = null
+        return revert
+    }
+}
+
+private data class SyncResolution(
+    val shown: TextFieldValue,
+    val consumeUpTo: Int = -1,
+    val clearPending: Boolean = false,
+)
 
 private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
 
