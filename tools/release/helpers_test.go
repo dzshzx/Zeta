@@ -16,7 +16,7 @@ const (
 	publicKey = "d471617fb254631b77b088195c45684905f00d72a1331b0f51d5118ca49c2235"
 )
 
-// apksigner verify -v --print-certs 对「新密钥加 lineage、只签 v3」的包的输出（取自 docs/release.md 的轮换实验）
+// apksigner verify -v --print-certs 对「新密钥加 lineage、只签 v3」的包的输出（签名规则见 docs/release.md「签名」）
 const verifyRotated = `Verifies
 Verified using v1 scheme (JAR signing): false
 Verified using v2 scheme (APK Signature Scheme v2): false

@@ -36,7 +36,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - `ZetaCall(method, params, n)`：参数和结果都是 JSON；出错时结果是 `{"error": "原因"}`。
 - `ZetaFree(p)`：释放上面两个返回的字符串。
 
-`ZetaCall` 调用的全部路由与状态增量协议与 Android 共用，定义在 `hub/mobile/routes.go`，完整路由表与调度规则见 `docs/core.md`「移动端共用中枢（hub/mobile）」。中枢方法在 Go 侧单 goroutine 顺序执行，网络阻塞方法由 Swift 经 `AppModel.request` 在后台线程调用；读取类方法（如 `state.delta`）不触发 `changed` 回调。
+`ZetaCall` 调用的全部路由与状态增量协议与 Android 共用，完整注册见 `hub/mobile/routes.go`，主要共用路由与调度规则见 `docs/core.md`「移动端共用中枢（hub/mobile）」。中枢方法在 Go 侧单 goroutine 顺序执行，网络阻塞方法由 Swift 经 `AppModel.request` 在后台线程调用；读取类方法（如 `state.delta`）不触发 `changed` 回调。
 
 ## 聊天
 
@@ -55,7 +55,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 ## 输入栏
 
-界面位于 `ios/Zeta/Views/Composer/`，数据来自中枢 `chat.composer`（共享的草稿、模型菜单、斜杠命令、排队与用量规则见 `docs/core.md`）：
+界面位于 `ios/Zeta/Views/Composer/`，数据来自中枢 `conversations` 中前台对话（`foreground_conv_id`）的 `composer`（共享的草稿、模型菜单、斜杠命令、排队与用量规则见 `docs/core.md`）：
 
 - 文本与光标：输入框文本由 Swift 托管，每次修改经 `composer.draft` 同步给中枢（光标按 UTF-16 计算）；中枢回写文本时递增 `rev`，界面据此刷新。草稿约每秒自动保存，切换对话或退后台时立即落盘。
 - 附件与拍照：通过 `PhotosPicker`（进程外选择，无需相册权限，HEIC 等格式先转 JPEG）、`fileImporter` 与 `UIImagePickerController`（需相机权限）写入 App 临时目录后交给 `composer.attach`。
