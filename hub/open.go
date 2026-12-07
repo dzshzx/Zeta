@@ -145,6 +145,9 @@ func mergeSession(base, incoming hostlink.Session) hostlink.Session {
 	if incoming.Harness != "" {
 		out.Harness = sessionproto.NormalizeHarness(incoming.Harness)
 	}
+	if incoming.Archived && (base.ID == "" || base.ID == incoming.ID) {
+		out.Archived = true
+	}
 	return out
 }
 

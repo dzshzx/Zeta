@@ -25,6 +25,7 @@ import (
 
 type (
 	roundParams struct {
+		ConvID string   `json:"conv_id,omitempty"`
 		Target string   `json:"target"`
 		Text   string   `json:"text"`
 		Files  []string `json:"files"`
@@ -93,15 +94,21 @@ type Picture struct {
 const chatOpTimeout = 60 * time.Second
 
 func init() {
-	inChat("rewrite", func(p roundParams) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.Rewrite(ctx, p.Target, coreapi.Outgoing{Text: p.Text, Images: p.pictures(), Files: p.Files})
-		}, nil
+	blocking("rewrite", func(c *Core, p roundParams) (any, error) {
+		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			if err := c.hub.RewriteUser(ctx, conv, p.Target, coreapi.Outgoing{Text: p.Text, Images: p.pictures(), Files: p.Files}); err != nil {
+				return nil, err
+			}
+			return ok, nil
+		})
 	})
-	inChat("regenerate", func(p roundParams) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.Regenerate(ctx, p.Target, p.Code)
-		}, nil
+	blocking("regenerate", func(c *Core, p roundParams) (any, error) {
+		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			if err := c.hub.RegenerateUser(ctx, conv, p.Target, p.Code); err != nil {
+				return nil, err
+			}
+			return ok, nil
+		})
 	})
 	inChat("drop", func(p roundParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {

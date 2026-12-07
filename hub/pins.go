@@ -5,10 +5,8 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -57,39 +55,67 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if !pinned {
 		h.dropLocalPins(s.Backend, []string{s.ID})
 	}
-	archived := s.Archived
-	if cur, ok := h.Session(s.Backend, s.ID); ok {
-		archived = cur.Archived
-	}
-	unarchive := pinned && archived
+	unarchive, gen := h.beginUnarchiveOnPin(s, pinned)
 	h.patch(s, func(x *hostlink.Session) {
 		x.Pinned = pinned
 		if unarchive {
 			x.Archived = false
 		}
 	})
-	var pinDone atomic.Bool
-	h.each([]hostlink.Session{s}, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
-		if err := core.PinSession(ctx, s.ID, pinned); err != nil {
-			return err
+	core := h.sessionsCall(s.Backend)
+	h.background(sessionsTimeout, func(ctx context.Context) func() {
+		pinErr := core.PinSession(ctx, s.ID, pinned)
+		err := pinErr
+		if err == nil && unarchive {
+			err = core.ArchiveSession(ctx, s.ID, false)
 		}
-		pinDone.Store(true)
-		if unarchive {
-			return core.ArchiveSession(ctx, s.ID, false)
+		if err == nil && !unarchive {
+			return nil
 		}
-		return nil
-	}, func(s hostlink.Session, err error) {
-		if err != nil {
-			h.patch(s, func(x *hostlink.Session) {
-				if !pinDone.Load() && x.Pinned == pinned { // 这期间又改过的不动
-					x.Pinned = !pinned
-				}
-				if unarchive && !x.Archived {
-					x.Archived = true
-				}
-			})
+		return func() { h.finishTogglePin(s, pinned, unarchive, gen, pinErr, err, failed) }
+	})
+}
+
+func (h *Hub) beginUnarchiveOnPin(s hostlink.Session, pinned bool) (bool, uint64) {
+	if !pinned {
+		return false, 0
+	}
+	archived := s.Archived
+	if cur, ok := h.Session(s.Backend, s.ID); ok {
+		archived = cur.Archived
+	}
+	key := Key(s)
+	if !archived && h.unarchiving[key] <= 0 {
+		return false, 0
+	}
+	h.archiveGen[key]++
+	h.unarchiving[key]++
+	return true, h.archiveGen[key]
+}
+
+func (h *Hub) finishTogglePin(s hostlink.Session, pinned, unarchive bool, gen uint64, pinErr, err error, failed func(error)) {
+	key := Key(s)
+	if unarchive {
+		h.unarchiving[key]--
+		if h.unarchiving[key] <= 0 {
+			delete(h.unarchiving, key)
 		}
-	}, failed)
+	}
+	if err == nil {
+		return
+	}
+	revertArchive := unarchive && h.archiveGen[key] == gen
+	h.patch(s, func(x *hostlink.Session) {
+		if pinErr != nil && x.Pinned == pinned { // 这期间又改过的不动
+			x.Pinned = !pinned
+		}
+		if revertArchive && !x.Archived {
+			x.Archived = true
+		}
+	})
+	if failed != nil {
+		failed(err)
+	}
 }
 
 // 本机待同步置顶：置顶以核心侧记录为准，本机设置（settings.Pins，键是 settings.PinKey）暂存尚未同步到核心的置顶

@@ -766,4 +766,23 @@ func TestTogglePinUnarchivesArchivedSession(t *testing.T) {
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], "sessions.pin") {
 		t.Fatalf("置顶失败后不应发 sessions.archive：%v", got)
 	}
+
+	// 4. 在途 TogglePin 失败前，若核心已推来 Archived=false，则失败回滚不得把它强行改回 Archived=true
+	f.devices.FailMethod("sessions.pin", nil)
+	f.devices.FailMethod("sessions.archive", nil)
+	s2 = find(f.hub, "s2")
+	var bg []func()
+	origRun := f.hub.run
+	f.hub.run = func(fn func()) { bg = append(bg, fn) }
+	f.devices.FailMethod("sessions.pin", errors.New("offline"))
+	f.hub.TogglePin(s2, failed)
+	// 在途期间另一客户端已取消归档并推来列表
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s2", Title: "旧的", Updated: 25, Archived: false}}})
+	f.hub.run = origRun
+	for _, fn := range bg {
+		fn()
+	}
+	if find(f.hub, "s2").Archived {
+		t.Fatal("核心已推来未归档后，旧 TogglePin 失败不应把 Archived 回滚为 true")
+	}
 }
