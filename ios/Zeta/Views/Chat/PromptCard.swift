@@ -102,7 +102,7 @@ struct ToolDetailBlock: View {
                 return
             }
             text = nil
-            text = await model.loadToolDetailWithRetry(
+            if let got = await model.loadToolDetailWithRetry(
                 convID: convID,
                 stepID: stepID,
                 subagentID: subagentID,
@@ -110,7 +110,9 @@ struct ToolDetailBlock: View {
                 name: name,
                 input: input,
                 running: running
-            )
+            ), !Task.isCancelled {
+                text = got
+            }
         }
     }
 }
@@ -181,24 +183,36 @@ private struct PlanPrompt: View {
         let convID = model.state.foregroundConvID
         let cached = needsRemote ? model.cachedToolDetail(convID: convID, promptID: prompt.requestID) : nil
         let planText = inlinePlan ?? cached ?? loadedPlan ?? ""
+        let taskKey = ToolDetailTaskKey(
+            convID: convID,
+            stepID: "",
+            subagentID: "",
+            promptID: prompt.requestID,
+            name: prompt.toolName ?? "",
+            input: prompt.input,
+            hasDetail: needsRemote,
+            running: false
+        )
         Text("批准这个计划？").font(.headline)
         ScrollView {
             MarkdownView(text: planText)
                 .font(.footnote)
         }
         .frame(maxHeight: 240)
-        .task(id: prompt.requestID) {
+        .task(id: taskKey) {
             guard needsRemote, cached == nil else {
                 loadedPlan = cached
                 return
             }
             loadedPlan = nil
-            loadedPlan = await model.loadToolDetailWithRetry(
+            if let got = await model.loadToolDetailWithRetry(
                 convID: convID,
                 promptID: prompt.requestID,
                 name: prompt.toolName ?? "",
                 input: prompt.input
-            )
+            ), !Task.isCancelled {
+                loadedPlan = got
+            }
         }
         TextField("拒绝时可说明修改意见", text: $feedback, axis: .vertical)
             .lineLimit(1...4)

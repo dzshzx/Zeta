@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
@@ -21,8 +24,10 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
+import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
@@ -32,6 +37,7 @@ import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -40,6 +46,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 聊天页上等用户回应的请求什么时候弹。借截图测试的 Robolectric 环境，不出图；请求的样子见 ChatScreenPartsShots。 */
@@ -475,5 +482,133 @@ class PromptSheetTest : ShotTest() {
         compose.runOnIdle {
             assertEquals(mapOf("name" to listOf("api"), "region" to listOf("cn")), submitted)
         }
+    }
+
+    /** 详情拉取失败的确认卡被收起或切走对话后停止轮询 `tool.detail`，不再向后端空转请求。 */
+    @Test
+    fun minimizedToolSheetStopsPollingDetail() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val detailCalls = AtomicInteger(0)
+        transport.onCall("tool.detail") {
+            detailCalls.incrementAndGet()
+            throw IllegalStateException("offline")
+        }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.conversations.current.ensureOpened()
+        runtime.bridge.flush()
+        awaitMain { runtime.bridge.convIdOf(runtime.conversations.current) != null }
+        runtime.showChat(
+            "工具确认",
+            listOf(UserItem("u1", "跑命令"), AnswerItem("a1", "先确认。", streaming = false)),
+        )
+        runtime.conversations.current.core {
+            it.copy(
+                prompts =
+                    listOf(
+                        PermissionRequest(
+                            requestId = "p-min",
+                            toolName = "Bash",
+                            input = buildJsonObject {},
+                            look = ToolLook("terminal", "ls", hasDetail = true),
+                        ),
+                    ),
+            )
+        }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        awaitMain(5_000) { detailCalls.get() > 0 }
+
+        // 收起后即使虚拟时间经过多个 2 秒退避窗口也不应再轮询 tool.detail
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+        compose.waitForIdle()
+        runtime.bridge.flush()
+        shadowOf(Looper.getMainLooper()).idle()
+        val countAfterMinimize = detailCalls.get()
+        compose.mainClock.advanceTimeBy(5_000L)
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        runtime.bridge.flush()
+        assertEquals("收起后不应再发 tool.detail", countAfterMinimize, detailCalls.get())
+
+        // 切换到新对话也不应因旧 rememberRetained 恢复或触发轮询
+        compose.runOnIdle { runtime.conversations.startNew("/workspace/other") }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(5_000L)
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        runtime.bridge.flush()
+        assertEquals("切换对话后不应再为旧请求轮询 tool.detail", countAfterMinimize, detailCalls.get())
+    }
+
+    /** ChatScreen 上弹出的 PlanSheet 应继承 `LocalOpenConversationLink`，可点击计划中的会话链接跳转到目标会话。 */
+    @Test
+    fun planSheetOpenedInChatScreenNavigatesConversationLink() {
+        val targetId = "11112222-aaaa-bbbb-cccc-1234567890ab"
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.sessionList.listed(
+            listOf(
+                SessionSummary(
+                    id = targetId,
+                    file = "/home/dzshzx/.claude/projects/-w/$targetId.jsonl",
+                    cwd = "/workspace/claude",
+                    title = "目标会话",
+                    preview = "",
+                    updated = 100L,
+                ),
+            ),
+        )
+        runtime.showChat(
+            "计划审批",
+            listOf(UserItem("u1", "出个计划"), AnswerItem("a1", "看计划。", streaming = false)),
+        )
+        runtime.conversations.current.core {
+            it.copy(
+                prompts =
+                    listOf(
+                        PermissionRequest(
+                            requestId = "p-plan-link",
+                            toolName = "ExitPlanMode",
+                            input =
+                                buildJsonObject {
+                                    put("plan", "[打开目标会话](conversation://$targetId)")
+                                },
+                            isPlan = true,
+                            look = ToolLook("checklist", "计划"),
+                        ),
+                    ),
+            )
+        }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        awaitUi(5_000) {
+            compose.onAllNodesWithText("打开目标会话").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("打开目标会话").performTouchInput { click(center) }
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(targetId, runtime.conversations.current.sessionId)
     }
 }
