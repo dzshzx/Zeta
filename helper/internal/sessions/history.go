@@ -34,20 +34,25 @@ func appendLinkCandidate(out []string, s string) []string {
 	return out
 }
 
+func appendAssistantLinkTexts(out []string, msg transcript.Message) []string {
+	for _, b := range msg.Content.Blocks {
+		switch b.Type {
+		case "text":
+			out = appendLinkCandidate(out, b.Text)
+		case "thinking":
+			out = appendLinkCandidate(out, b.Thinking)
+		}
+	}
+	return out
+}
+
 func assistantLinkTextsFromHistory(events []conv.HistoryEvent) []string {
 	var texts []string
 	for _, ev := range events {
 		if ev.Type != "assistant" || ev.Message == nil {
 			continue
 		}
-		for _, b := range ev.Message.Content.Blocks {
-			switch b.Type {
-			case "text":
-				texts = appendLinkCandidate(texts, b.Text)
-			case "thinking":
-				texts = appendLinkCandidate(texts, b.Thinking)
-			}
-		}
+		texts = appendAssistantLinkTexts(texts, *ev.Message)
 	}
 	return texts
 }

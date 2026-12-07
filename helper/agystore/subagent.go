@@ -167,31 +167,81 @@ func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.Ra
 	return out
 }
 
-// FindToolOutputAfter 同 FindToolOutput，但过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，
-// 防止新调用落盘滞后时错把历史同名调用的输出顶替返回。
-func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
-	path, matchedID, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
+type sessionContextLoader struct {
+	agyDir    string
+	sessionID string
+	steps     []rawStep
+	loaded    bool
+	resolver  mcpNameResolver
+}
+
+func (l *sessionContextLoader) get() *mcpNameResolver {
+	if !l.loaded {
+		l.loaded = true
+		home, cwd := resolveSessionContext(l.agyDir, l.sessionID, l.steps)
+		l.resolver = mcpNameResolver{home: home, cwd: cwd}
+	}
+	return &l.resolver
+}
+
+// ToolOutputTail 缓存同一次会话 transcript.jsonl 尾部窗口配对后的工具调用与结果，供单次或批量补读复用。
+type ToolOutputTail struct {
+	path  string
+	pairs []pairedToolResult
+	ctx   sessionContextLoader
+}
+
+// ReadToolOutputTail 读会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes）并完成调用与结果配对。
+func ReadToolOutputTail(agyDir, sessionID string) *ToolOutputTail {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return nil
+	}
+	path := TranscriptPath(agyDir, sessionID)
+	steps, head, err := readStepsTail(path, toolOutputTailBytes)
+	if err != nil || len(steps) == 0 {
+		return nil
+	}
+	var pairs []pairedToolResult
+	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
+		pairs = append(pairs, pairedToolResult{call: call, plannerStep: plannerStep, res: *st})
+	})
+	return &ToolOutputTail{
+		path:  path,
+		pairs: pairs,
+		ctx:   sessionContextLoader{agyDir: agyDir, sessionID: sessionID, steps: steps},
+	}
+}
+
+// FindAfter 在已配对的尾部窗口结果中查找调用 ID 或工具名与入参匹配、且未在 claimed 中认领过的输出。
+func (t *ToolOutputTail) FindAfter(toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
+	if t == nil || len(t.pairs) == 0 || (toolName == "" && callID == "") {
+		return "", -1, false
+	}
+	var (
+		matchedID  *rawStep
+		candidates []pairedToolResult
+	)
+	for i := range t.pairs {
+		p := &t.pairs[i]
+		if callID != "" && p.call.id == callID && (p.res.genericOutput() != "" || len(p.res.TruncatedFields) > 0) {
+			matchedID = &p.res
+		}
+		if toolName != "" && rawToolMatchesNameWith(p.call.tool, toolName, t.ctx.get) {
+			candidates = append(candidates, *p)
+		}
+	}
 	if matchedID != nil && matchedID.StepIndex >= minStep && !claimed[matchedID.StepIndex] {
-		if out := resolveRawStepOutput(path, *matchedID); out != "" {
+		if out := resolveRawStepOutput(t.path, *matchedID); out != "" {
 			return out, matchedID.StepIndex, true
 		}
 	}
-	return pickCandidateToolOutputAfter(path, candidates, marshalJSONFieldValues(rawInput), minStep, claimed)
+	return pickCandidateToolOutputAfter(t.path, candidates, marshalJSONFieldValues(rawInput), minStep, claimed)
 }
 
-// pairToolResultsInTail 读会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes）并把里面的工具结果和调用配对
-// （见 collectPairedToolResults），path 是那份记录。参数不全、读不出时后两项为空。
-func pairToolResultsInTail(agyDir, sessionID, toolName, callID string) (path string, matchedID *rawStep, candidates []pairedToolResult) {
-	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
-		return "", nil, nil
-	}
-	path = TranscriptPath(agyDir, sessionID)
-	steps, head, err := readStepsTail(path, toolOutputTailBytes)
-	if err != nil || len(steps) == 0 {
-		return path, nil, nil
-	}
-	matchedID, candidates = collectPairedToolResults(agyDir, sessionID, toolName, callID, steps, head)
-	return path, matchedID, candidates
+// FindToolOutputAfter 同 FindToolOutput，但过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，
+// 防止新调用落盘滞后时错把历史同名调用的输出顶替返回。
+func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
+	return ReadToolOutputTail(agyDir, sessionID).FindAfter(toolName, callID, rawInput, minStep, claimed)
 }
 
 // eachPairedToolResult 把 steps 里的 GENERIC 结果和发起它的调用配对，每配上一对调一次 fn（plannerStep 是发起调用的那一步）。
@@ -216,24 +266,6 @@ func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(
 			}
 		}
 	}
-}
-
-// collectPairedToolResults 在配好对的工具结果里（见 eachPairedToolResult）找调用号是 callID 的那一步，和工具名是 toolName 的各次结果。
-func collectPairedToolResults(agyDir, sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
-	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
-	var (
-		matchedID  *rawStep
-		candidates []pairedToolResult
-	)
-	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
-		if callID != "" && call.id == callID && (st.genericOutput() != "" || len(st.TruncatedFields) > 0) {
-			matchedID = st
-		}
-		if toolName != "" && rawToolMatchesName(call.tool, toolName, home, cwd) {
-			candidates = append(candidates, pairedToolResult{call: call, plannerStep: plannerStep, res: *st})
-		}
-	})
-	return matchedID, candidates
 }
 
 func pickCandidateToolOutputAfter(path string, candidates []pairedToolResult, wantInput map[string]string, minStep int, claimed map[int]bool) (string, int, bool) {
@@ -325,14 +357,22 @@ func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) (m
 	return DecodeToolArgs(args), complete
 }
 
-func rawToolMatchesName(tc rawTool, wantName, home, cwd string) bool {
-	if tc.Name == wantName || NormalizeMCPToolNameFor(tc.Name, home, cwd) == wantName {
+func rawToolMatchesNameWith(tc rawTool, wantName string, get func() *mcpNameResolver) bool {
+	if tc.Name == wantName {
 		return true
 	}
+	if strings.HasPrefix(tc.Name, "mcp_") || strings.HasPrefix(tc.Name, "phone:") {
+		return get().normalizeMCP(tc.Name) == wantName
+	}
 	if tc.Name == "call_mcp_tool" {
-		return NormalizeToolNameFor(tc.Name, DecodeToolArgs(tc.Args), home, cwd) == wantName
+		return get().normalize(tc.Name, DecodeToolArgs(tc.Args)) == wantName
 	}
 	return false
+}
+
+func rawToolMatchesName(tc rawTool, wantName, home, cwd string) bool {
+	r := mcpNameResolver{home: home, cwd: cwd}
+	return rawToolMatchesNameWith(tc, wantName, func() *mcpNameResolver { return &r })
 }
 
 func resolveRawStepOutput(transcriptPath string, st rawStep) string {
@@ -1093,9 +1133,10 @@ func subagentChunkEvents(path, agyDir, sessionID, seedCwd string, data []byte, s
 	hydrateFullSteps(path, steps)
 	home, cwd := resolveSessionContext(agyDir, sessionID, steps)
 	cwd = cmp.Or(cwd, seedCwd)
+	mcp := &mcpNameResolver{home: home, cwd: cwd}
 	var events []conv.SubagentEvent
 	for _, st := range steps {
-		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, home, cwd, events, pendingCalls, st, hasPrompt)
+		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, mcp, events, pendingCalls, st, hasPrompt)
 	}
 	return events, line
 }
@@ -1116,7 +1157,7 @@ func appendSubagentUserText(events []conv.SubagentEvent, txt string, hasPrompt b
 	return append(events, ev), hasPrompt
 }
 
-func appendSubagentStep(sessionID, home, cwd string, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
+func appendSubagentStep(sessionID string, mcp *mcpNameResolver, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		pending = nil
@@ -1133,7 +1174,7 @@ func appendSubagentStep(sessionID, home, cwd string, events []conv.SubagentEvent
 		return events, pending, hasPrompt
 	case "PLANNER_RESPONSE":
 		pending.push(sessionID, st)
-		msg, ts := plannerMessageFor(st, sessionID, home, cwd)
+		msg, ts := plannerMessageFor(st, sessionID, mcp)
 		if len(msg.Content.Blocks) > 0 {
 			events = append(events, conv.SubagentEvent{
 				Type:      "assistant",

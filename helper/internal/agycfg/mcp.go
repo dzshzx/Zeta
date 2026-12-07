@@ -64,13 +64,22 @@ type MCPConfigFile struct {
 // MCPConfigFiles 列出家目录 home 和工作区 cwd 下应生效的 MCP 配置文件：
 // 用户级 ~/.gemini/config/mcp_config.json、未停用的用户级插件、以及工作区 <wsRoot>/.agents/plugins/*/mcp_config.json（不受停用名单过滤）。
 func MCPConfigFiles(home, cwd string) []MCPConfigFile {
+	return mcpConfigFiles(home, resolvedWorkspaceRoot(home, cwd))
+}
+
+func resolvedWorkspaceRoot(home, cwd string) string {
+	if strings.TrimSpace(cwd) == "" {
+		return ""
+	}
+	return WorkspaceRoot(cwd, home)
+}
+
+func mcpConfigFiles(home, wsRoot string) []MCPConfigFile {
 	files := []MCPConfigFile{{Path: MCPConfigPath(home), Scope: "user"}}
 	disabled := DisabledPlugins(home)
 	files = appendPluginMCPFiles(files, filepath.Join(ConfigDir(home), "plugins", "*", "mcp_config.json"), disabled)
-	if strings.TrimSpace(cwd) != "" {
-		if ws := WorkspaceRoot(cwd, home); ws != "" {
-			files = appendPluginMCPFiles(files, filepath.Join(ws, ".agents", "plugins", "*", "mcp_config.json"), nil)
-		}
+	if wsRoot != "" {
+		files = appendPluginMCPFiles(files, filepath.Join(wsRoot, ".agents", "plugins", "*", "mcp_config.json"), nil)
 	}
 	return files
 }
@@ -111,22 +120,19 @@ var mcpServerCache struct {
 
 // MCPServerNames 返回家目录 home 和工作区 cwd 下全部生效的 MCP 服务器名（已排序去重），并按多文件 stat 签名缓存。
 func MCPServerNames(home, cwd string) []string {
-	wsRoot := ""
-	if strings.TrimSpace(cwd) != "" {
-		wsRoot = WorkspaceRoot(cwd, home)
-	}
+	wsRoot := resolvedWorkspaceRoot(home, cwd)
 	sigs := collectMCPSigs(home, wsRoot)
 	key := mcpCacheKey{home: home, wsRoot: wsRoot}
 
 	mcpServerCache.mu.Lock()
-	if c, ok := mcpServerCache.entries[key]; ok && sigsEqual(c.sigs, sigs) {
+	if c, ok := mcpServerCache.entries[key]; ok && slices.Equal(c.sigs, sigs) {
 		names := slices.Clone(c.names)
 		mcpServerCache.mu.Unlock()
 		return names
 	}
 	mcpServerCache.mu.Unlock()
 
-	names := readMCPServerNames(home, cwd)
+	names := readMCPServerNames(home, wsRoot)
 	sigs = collectMCPSigs(home, wsRoot)
 
 	mcpServerCache.mu.Lock()
@@ -140,9 +146,9 @@ func MCPServerNames(home, cwd string) []string {
 	return slices.Clone(names)
 }
 
-func readMCPServerNames(home, cwd string) []string {
+func readMCPServerNames(home, wsRoot string) []string {
 	seen := map[string]bool{}
-	for _, f := range MCPConfigFiles(home, cwd) {
+	for _, f := range mcpConfigFiles(home, wsRoot) {
 		data, _, ok := ReadHead(f.Path, maxMCPJSONBytes)
 		if !ok {
 			continue
@@ -210,16 +216,4 @@ func statPath(path string) pathSig {
 		modNano: fi.ModTime().UnixNano(),
 		size:    fi.Size(),
 	}
-}
-
-func sigsEqual(a, b []pathSig) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

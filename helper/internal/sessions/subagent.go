@@ -93,14 +93,7 @@ func assistantLinkTextsFromSubagent(events []conv.SubagentEvent) []string {
 		if ev.Type != "assistant" {
 			continue
 		}
-		for _, b := range ev.Message.Content.Blocks {
-			switch b.Type {
-			case "text":
-				texts = appendLinkCandidate(texts, b.Text)
-			case "thinking":
-				texts = appendLinkCandidate(texts, b.Thinking)
-			}
-		}
+		texts = appendAssistantLinkTexts(texts, ev.Message)
 	}
 	return texts
 }

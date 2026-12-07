@@ -515,7 +515,11 @@ func (s *subagentObserver) publish(l *subagentLog) {
 				lean := itemsFor(Options{LeanSteps: true}, items)
 				leanItems = make([]json.RawMessage, len(lean))
 				for i, it := range lean {
-					leanItems[i] = raw(it)
+					if it == items[i] {
+						leanItems[i] = l.items[i]
+					} else {
+						leanItems[i] = raw(it)
+					}
 				}
 			}
 			watchItems = leanItems

@@ -1,6 +1,8 @@
 package conv
 
 import (
+	"maps"
+
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -60,12 +62,21 @@ func applyHistoryConversationLinks(items []*transcript.Item, sessionExists map[s
 			continue
 		}
 		stamps[it] = convLinkStamp{text: base}
-		if ids := sessionproto.ExtractConversationLinkIDs(base); len(ids) > 0 {
-			rendered, links := rewriteLinksWithMap(base, sessionExists)
+		if rendered, links := rewriteLinksWithMap(base, sessionExists); len(links) > 0 {
 			it.SetConversationLinks(rendered, links)
 		}
 	}
 	return stamps
+}
+
+func (c *Conversation) mergeHistoryConversationLinks(items []*transcript.Item, sessionExists map[string]bool) {
+	if linkStamps := applyHistoryConversationLinks(items, sessionExists); linkStamps != nil {
+		if c.convLinks == nil {
+			c.convLinks = linkStamps
+		} else {
+			maps.Copy(c.convLinks, linkStamps)
+		}
+	}
 }
 
 // syncConversationLinks 在每次 flush 时检查新定稿且正文含 conversation:// 链接的回答与思考条目，
