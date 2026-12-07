@@ -204,10 +204,19 @@ fun Modifier.pageBlurSource(
     frozen: Boolean = false,
 ): Modifier = backdrop?.let { this then PageBlurSourceElement(it, frozen) } ?: this
 
-/** 里面弹出的对话框、底部面板、菜单拿 [backdrop] 做毛玻璃。可以在录制范围之外（比如顶栏：它的菜单模糊下面的页面）。 */
+/**
+ * 里面弹出的对话框、底部面板、菜单拿 [backdrop] 做毛玻璃。可以在录制范围之外（比如顶栏：它的菜单模糊下面的页面）。
+ * 同时重置外层可能继承来的面板与边栏上下文（如从输入浮岛打开的全屏看图页），避免独立页面被外层 [OnGlassPanel] 误判为面板内。
+ */
 @Composable
 fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalPageBackdrop provides backdrop, content = content)
+    CompositionLocalProvider(
+        LocalPageBackdrop provides backdrop,
+        LocalOnGlassPanel provides false,
+        LocalInGlassTopBar provides false,
+        LocalEdgeBarBackdrop provides null,
+        content = content,
+    )
 }
 
 /** 顶/底玻璃边栏内容容器：统一下发 [LocalInGlassTopBar] 与边栏合成背景 [LocalEdgeBarBackdrop]，避免各边栏漏下发导致玻璃控件退化。 */

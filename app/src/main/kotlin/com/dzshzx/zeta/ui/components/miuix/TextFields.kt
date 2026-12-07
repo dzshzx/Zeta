@@ -51,7 +51,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -542,7 +541,6 @@ fun GlassSearchInputField(
     val fallbackColor =
         when {
             color != Color.Unspecified -> color
-            glass -> GlassTopAppBarDefaults.buttonFill()
             LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
@@ -550,7 +548,7 @@ fun GlassSearchInputField(
     val fieldModifier =
         Modifier.height(GlassPillGroupHeight)
             .then(
-                if (glass) Modifier.clearGlassCapsule(backdrop, fallbackColor) else Modifier,
+                if (glass) Modifier.clearGlassCapsule(backdrop, fallbackFill = color) else Modifier,
             )
             .semantics { if (showPlaceholder) contentDescription = label }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {

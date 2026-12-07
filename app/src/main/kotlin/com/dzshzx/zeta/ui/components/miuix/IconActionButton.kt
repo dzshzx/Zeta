@@ -64,7 +64,6 @@ fun IconActionButton(
 ) {
     val active = enabled && !busy
     val iconTint = if (active) tint else MiuixTheme.colorScheme.disabledOnSurface
-    val buttonModifier = modifier.disabledButton(active, busy, contentDescription)
     val content: @Composable () -> Unit = {
         IconActionContent(
             icon = icon,
@@ -79,8 +78,10 @@ fun IconActionButton(
         ClearGlassButton(
             onClick = onClick,
             backdrop = backdrop,
-            modifier = buttonModifier,
+            modifier = modifier,
             enabled = active,
+            busy = busy,
+            busyLabel = contentDescription,
             holdDownState = holdDownState,
             content = content,
         )
@@ -88,7 +89,7 @@ fun IconActionButton(
     }
     IconButton(
         onClick = onClick,
-        modifier = buttonModifier,
+        modifier = modifier.disabledButton(active, busy, contentDescription),
         enabled = active,
         holdDownState = holdDownState,
         backgroundColor = backgroundColor,

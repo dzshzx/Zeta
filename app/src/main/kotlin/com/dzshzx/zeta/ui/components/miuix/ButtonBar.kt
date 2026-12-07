@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -25,15 +23,6 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 按钮在不在玻璃面板（对话框、玻璃底部面板）上：面板给它的内容提供 true，[ButtonBar] 据此画玻璃按钮，否则画 Miuix 的普通文字按钮。 调用处不选表面。 */
-val LocalOnGlassPanel = staticCompositionLocalOf { false }
-
-/** 把 [content] 当作玻璃面板上的内容：里面的 [ButtonBar] 画成玻璃按钮。对话框、玻璃底部面板包它们的内容。 */
-@Composable
-fun OnGlassPanel(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalOnGlassPanel provides true, content = content)
-}
 
 /** 按钮的角色：普通、主操作（主题色）、危险操作（红字）。 */
 enum class ButtonRole {

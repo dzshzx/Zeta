@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -289,24 +290,8 @@ class GlassBackdropContractTest : ShotTest() {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
                 Column {
-                    Composer(
-                        state = TextFieldState(),
+                    TestComposer(
                         busy = true,
-                        enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
-                        commands = emptyList(),
-                        onPickImages = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onPickFolder = null,
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSlashTyped = {},
-                        onSend = {},
-                        onStop = {},
                         tools = {
                             PermissionModeChip(
                                 harness = Harnesses.CLAUDE,
@@ -466,25 +451,7 @@ class GlassBackdropContractTest : ShotTest() {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
                 Box(Modifier.clickable { underlayClicks++ }) {
-                    Composer(
-                        state = TextFieldState(),
-                        busy = false,
-                        enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
-                        commands = emptyList(),
-                        onPickImages = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onPickFolder = null,
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSlashTyped = {},
-                        onSend = { sends++ },
-                        onStop = {},
-                    )
+                    TestComposer(onSend = { sends++ })
                 }
             }
         }
@@ -534,11 +501,16 @@ class GlassBackdropContractTest : ShotTest() {
         var outsideBackdrop: Backdrop? = null
         var insideBackdrop: Backdrop? = null
         var insidePageBackdrop: Backdrop? = null
+        var insideEdgeBackdrop: Backdrop? = null
+        var insideGlassTopBar = true
+        var modalOnGlassPanel = true
+        var modalBackdrop: Backdrop? = null
         var composerToolsBackdrop: Backdrop? = null
         var composerInGlassPanel = false
         compose.setContent {
             ZetaTheme(windowBackdrop = true) {
                 val page = rememberPageBackdrop()
+                val modalPage = rememberPageBackdrop()
                 PageBlurHost(page) {
                     val edge = rememberEdgeBarGlass(page!!)
                     EdgeBarBackdropHost(edge.buttons) {
@@ -546,25 +518,15 @@ class GlassBackdropContractTest : ShotTest() {
                         OnGlassPanel {
                             insideBackdrop = currentGlassBackdrop()
                             insidePageBackdrop = LocalPageBackdrop.current
+                            insideEdgeBackdrop = LocalEdgeBarBackdrop.current
+                            insideGlassTopBar = LocalInGlassTopBar.current
+                            // 模拟从输入浮岛打开全屏看图页（PageBlurHost 需隔断外层 OnGlassPanel）
+                            PageBlurHost(modalPage) {
+                                modalOnGlassPanel = LocalOnGlassPanel.current
+                                modalBackdrop = currentGlassBackdrop()
+                            }
                         }
-                        Composer(
-                            state = TextFieldState(),
-                            busy = false,
-                            enabled = true,
-                            attachments = emptyList(),
-                            files = emptyList(),
-                            commands = emptyList(),
-                            onPickImages = {},
-                            onTakePhoto = {},
-                            onPickFiles = {},
-                            onPickFolder = null,
-                            onEnterPath = {},
-                            onOpenPrompts = {},
-                            onRemoveAttachment = {},
-                            onRemoveFile = {},
-                            onSlashTyped = {},
-                            onSend = {},
-                            onStop = {},
+                        TestComposer(
                             tools = {
                                 composerInGlassPanel = LocalOnGlassPanel.current
                                 composerToolsBackdrop = currentGlassBackdrop()
@@ -578,9 +540,66 @@ class GlassBackdropContractTest : ShotTest() {
 
         assertNotNull("玻璃面板外应能取到边栏合成背景", outsideBackdrop)
         assertNull("OnGlassPanel 内应禁止二次采样底层背景", insideBackdrop)
+        assertNull("OnGlassPanel 内应清除 LocalEdgeBarBackdrop", insideEdgeBackdrop)
+        assertFalse("OnGlassPanel 内应清除 LocalInGlassTopBar 防止边栏样式泄漏", insideGlassTopBar)
         assertNotNull("OnGlassPanel 内仍应保留 LocalPageBackdrop 供弹出菜单取样", insidePageBackdrop)
+        assertFalse("OnGlassPanel 内开启的新 PageBlurHost 应重置 LocalOnGlassPanel", modalOnGlassPanel)
+        assertNotNull("新 PageBlurHost 内的玻璃按钮应能正常取到新页面背景", modalBackdrop)
         assertTrue("Composer 内部工具槽应位于 OnGlassPanel 内", composerInGlassPanel)
         assertNull("Composer 内部按钮不应绕过输入浮岛二次采样底栏背景", composerToolsBackdrop)
+    }
+
+    @Test
+    fun busyClearGlassButtonBlocksClicksEvenWhenEnabledIsTrue() {
+        var clicks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                ClearGlassButton(
+                    onClick = { clicks++ },
+                    backdrop = null,
+                    busy = true,
+                    busyLabel = "处理中",
+                ) {
+                    Icon(ZetaIcons.Plus, contentDescription = null)
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val node = compose.onNodeWithContentDescription("处理中").fetchSemanticsNode()
+        assertTrue("busy=true 时应标记 Disabled 语义", SemanticsProperties.Disabled in node.config)
+        assertFalse("busy=true 时不应残留 OnClick 语义", SemanticsActions.OnClick in node.config)
+        compose.onNodeWithContentDescription("处理中").performClick()
+        compose.waitForIdle()
+        assertEquals("busy=true 时不应触发点击", 0, clicks)
+    }
+
+    @Composable
+    private fun TestComposer(
+        busy: Boolean = false,
+        onSend: (String) -> Unit = {},
+        tools: @Composable () -> Unit = {},
+    ) {
+        Composer(
+            state = TextFieldState(),
+            busy = busy,
+            enabled = true,
+            attachments = emptyList(),
+            files = emptyList(),
+            commands = emptyList(),
+            onPickImages = {},
+            onTakePhoto = {},
+            onPickFiles = {},
+            onPickFolder = null,
+            onEnterPath = {},
+            onOpenPrompts = {},
+            onRemoveAttachment = {},
+            onRemoveFile = {},
+            onSlashTyped = {},
+            onSend = onSend,
+            onStop = {},
+            tools = tools,
+        )
     }
 
     @Test

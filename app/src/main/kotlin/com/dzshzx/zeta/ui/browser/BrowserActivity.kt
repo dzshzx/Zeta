@@ -92,7 +92,6 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
@@ -504,7 +503,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
         modifier =
             modifier
                 .fillMaxWidth()
-                .glassFloatSurface(cornerRadius = ZetaCorner.XXL)
+                .glassFloatSurface()
                 .padding(start = 16.dp, end = 6.dp)
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,

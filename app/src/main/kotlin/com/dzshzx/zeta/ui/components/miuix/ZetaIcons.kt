@@ -16,7 +16,9 @@ import kotlin.math.sin
 /**
  * Miuix 没有的图标，照它的画法自己画，和 Miuix 图标放在一起粗细、大小一致。规格只写在这里：
  * - 24×24 的画布，图形落在 2–22 之内（四周留 2，算描边中线，不算线宽）；`IconsShots` 逐个核对。
- * - 描边一律用 [line]（线宽 1.7，圆头圆角），实心部分用 [solid]；圆角按部件大小取，大框 2.5–3.5，小部件可以更小。
+ * - 描边默认用 [line]（线宽 1.7，圆头圆角；工具标识等个别图形可按需指定线宽），实心部分用 [solid]；圆角按部件大小取，大框 2.5–3.5，小部件可以更小。
+ * - 工具标识（[HarnessClaude]、[HarnessAgy]、[HarnessCodex]）与 Windows
+ *   `windows/internal/ui/widget/icons/harness-*.svg`、iOS `HarnessMark.swift` 保持同一套 24×24 路径。
  * - 路径用 SVG 的写法。颜色由 Icon 的 tint 决定；淡的部分（刻度表没亮的格）用半透明，tint 以后仍是淡的。 新图标写成 `val 名字 by lazy { icon { …
  *   } }`，`IconsShots` 按反射列出来，不用登记。
  */

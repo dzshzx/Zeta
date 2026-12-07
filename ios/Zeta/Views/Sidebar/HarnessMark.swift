@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 工具的图标：界面上按工具名区分的只有这一处（图标不随核心下发），不认识的工具用默认工具的。
+/// 工具的图标：界面上按工具名区分的只有这一处（图标不随核心下发，路径与 Android ZetaIcons.kt、Windows icons/harness-*.svg 一致），不认识的工具用默认工具的。
 enum HarnessIcon {
     case claude
     case agy
@@ -42,23 +42,23 @@ struct HarnessMark: View {
     var body: some View {
         let icon = HarnessIcon(harness)
         let style = live ? AnyShapeStyle(.primary.opacity(0.85)) : AnyShapeStyle(.tertiary)
-        ZStack(alignment: .bottomTrailing) {
-            ZStack(alignment: .bottomTrailing) {
-                glyphView(icon: icon, style: style)
-                    .frame(width: 16, height: 16)
-                    .frame(width: 22, height: 22)
-                if live {
-                    Circle()
-                        .frame(width: 8, height: 8)
-                        .blendMode(.destinationOut)
-                }
-            }
-            .compositingGroup()
+        Group {
             if live {
-                Circle()
-                    .fill(.green)
-                    .frame(width: 5.5, height: 5.5)
-                    .padding(1.25)
+                ZStack(alignment: .bottomTrailing) {
+                    ZStack(alignment: .bottomTrailing) {
+                        glyphView(icon: icon, style: style)
+                        Circle()
+                            .frame(width: 8, height: 8)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 5.5, height: 5.5)
+                        .padding(1.25)
+                }
+            } else {
+                glyphView(icon: icon, style: style)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -67,14 +67,18 @@ struct HarnessMark: View {
 
     @ViewBuilder
     private func glyphView(icon: HarnessIcon, style: AnyShapeStyle) -> some View {
-        if icon.isFilled {
-            HarnessGlyphShape(icon: icon).fill(style)
-        } else {
-            HarnessGlyphShape(icon: icon).stroke(
-                style,
-                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
-            )
+        Group {
+            if icon.isFilled {
+                HarnessGlyphShape(icon: icon).fill(style)
+            } else {
+                HarnessGlyphShape(icon: icon).stroke(
+                    style,
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+                )
+            }
         }
+        .frame(width: 16, height: 16)
+        .frame(width: 22, height: 22)
     }
 }
 
@@ -82,55 +86,56 @@ private struct HarnessGlyphShape: Shape {
     let icon: HarnessIcon
 
     func path(in rect: CGRect) -> Path {
-        let scaleX = rect.width / 24
-        let scaleY = rect.height / 24
-        func point(_ posX: CGFloat, _ posY: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + posX * scaleX, y: rect.minY + posY * scaleY)
+        let base: Path = switch icon {
+        case .agy: Self.agyPath
+        case .codex: Self.codexPath
+        case .claude: Self.claudePath
         }
+        let transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 24, y: rect.height / 24)
+        return base.applying(transform)
+    }
+
+    private static func pt(_ posX: CGFloat, _ posY: CGFloat) -> CGPoint {
+        CGPoint(x: posX, y: posY)
+    }
+
+    private static let agyPath: Path = {
         var path = Path()
-        switch icon {
-        case .agy:
-            addAgyPath(to: &path, point: point)
-        case .codex:
-            addCodexPath(to: &path, point: point)
-        case .claude:
-            addClaudePath(to: &path, point: point)
-        }
+        path.move(to: pt(12, 3.45))
+        path.addCurve(to: pt(6.50, 12.15), control1: pt(8.75, 3.45), control2: pt(7.45, 7.40))
+        path.addCurve(to: pt(2.75, 19.55), control1: pt(5.60, 16.45), control2: pt(4.15, 18.25))
+        path.addCurve(to: pt(3.45, 20.55), control1: pt(2.30, 19.98), control2: pt(2.68, 20.55))
+        path.addCurve(to: pt(8.55, 15.10), control1: pt(5.60, 20.55), control2: pt(7.20, 17.55))
+        path.addCurve(to: pt(12, 12.55), control1: pt(9.60, 13.25), control2: pt(10.65, 12.55))
+        path.addCurve(to: pt(15.45, 15.10), control1: pt(13.35, 12.55), control2: pt(14.40, 13.25))
+        path.addCurve(to: pt(20.55, 20.55), control1: pt(16.80, 17.55), control2: pt(18.40, 20.55))
+        path.addCurve(to: pt(21.25, 19.55), control1: pt(21.32, 20.55), control2: pt(21.70, 19.98))
+        path.addCurve(to: pt(17.50, 12.15), control1: pt(19.85, 18.25), control2: pt(18.40, 16.45))
+        path.addCurve(to: pt(12, 3.45), control1: pt(16.55, 7.40), control2: pt(15.25, 3.45))
+        path.closeSubpath()
         return path
-    }
+    }()
 
-    private func addAgyPath(to path: inout Path, point: (CGFloat, CGFloat) -> CGPoint) {
-        path.move(to: point(12, 3.45))
-        path.addCurve(to: point(6.50, 12.15), control1: point(8.75, 3.45), control2: point(7.45, 7.40))
-        path.addCurve(to: point(2.75, 19.55), control1: point(5.60, 16.45), control2: point(4.15, 18.25))
-        path.addCurve(to: point(3.45, 20.55), control1: point(2.30, 19.98), control2: point(2.68, 20.55))
-        path.addCurve(to: point(8.55, 15.10), control1: point(5.60, 20.55), control2: point(7.20, 17.55))
-        path.addCurve(to: point(12, 12.55), control1: point(9.60, 13.25), control2: point(10.65, 12.55))
-        path.addCurve(to: point(15.45, 15.10), control1: point(13.35, 12.55), control2: point(14.40, 13.25))
-        path.addCurve(to: point(20.55, 20.55), control1: point(16.80, 17.55), control2: point(18.40, 20.55))
-        path.addCurve(to: point(21.25, 19.55), control1: point(21.32, 20.55), control2: point(21.70, 19.98))
-        path.addCurve(to: point(17.50, 12.15), control1: point(19.85, 18.25), control2: point(18.40, 16.45))
-        path.addCurve(to: point(12, 3.45), control1: point(16.55, 7.40), control2: point(15.25, 3.45))
+    private static let codexPath: Path = {
+        var path = Path()
+        path.move(to: pt(19.43, 10.01))
+        path.addCurve(to: pt(17.44, 17.44), control1: pt(21.72, 12.46), control2: pt(20.65, 16.46))
+        path.addCurve(to: pt(10.01, 19.43), control1: pt(16.46, 20.65), control2: pt(12.46, 21.72))
+        path.addCurve(to: pt(4.57, 13.99), control1: pt(6.74, 20.19), control2: pt(3.81, 17.26))
+        path.addCurve(to: pt(6.56, 6.56), control1: pt(2.28, 11.54), control2: pt(3.35, 7.54))
+        path.addCurve(to: pt(13.99, 4.57), control1: pt(7.54, 3.35), control2: pt(11.54, 2.28))
+        path.addCurve(to: pt(19.43, 10.01), control1: pt(17.26, 3.81), control2: pt(20.19, 6.74))
         path.closeSubpath()
-    }
+        path.move(to: pt(8.8, 9.6))
+        path.addLine(to: pt(10.7, 12))
+        path.addLine(to: pt(8.8, 14.4))
+        path.move(to: pt(12.8, 14.4))
+        path.addLine(to: pt(15.8, 14.4))
+        return path
+    }()
 
-    private func addCodexPath(to path: inout Path, point: (CGFloat, CGFloat) -> CGPoint) {
-        path.move(to: point(19.43, 10.01))
-        path.addCurve(to: point(17.44, 17.44), control1: point(21.72, 12.46), control2: point(20.65, 16.46))
-        path.addCurve(to: point(10.01, 19.43), control1: point(16.46, 20.65), control2: point(12.46, 21.72))
-        path.addCurve(to: point(4.57, 13.99), control1: point(6.74, 20.19), control2: point(3.81, 17.26))
-        path.addCurve(to: point(6.56, 6.56), control1: point(2.28, 11.54), control2: point(3.35, 7.54))
-        path.addCurve(to: point(13.99, 4.57), control1: point(7.54, 3.35), control2: point(11.54, 2.28))
-        path.addCurve(to: point(19.43, 10.01), control1: point(17.26, 3.81), control2: point(20.19, 6.74))
-        path.closeSubpath()
-        path.move(to: point(8.8, 9.6))
-        path.addLine(to: point(10.7, 12))
-        path.addLine(to: point(8.8, 14.4))
-        path.move(to: point(12.8, 14.4))
-        path.addLine(to: point(15.8, 14.4))
-    }
-
-    private func addClaudePath(to path: inout Path, point: (CGFloat, CGFloat) -> CGPoint) {
+    private static let claudePath: Path = {
         let coords: [(CGFloat, CGFloat)] = [
             (7.81, 2.60), (8.64, 2.70), (8.93, 2.99), (12.10, 9.81), (12.73, 3.96), (13.02, 3.28),
             (13.46, 2.94), (14.05, 3.09), (14.39, 3.57), (13.46, 9.22), (17.41, 4.79), (18.33, 4.69),
@@ -144,8 +149,9 @@ private struct HarnessGlyphShape: Shape {
             (2.60, 11.85), (2.99, 11.32), (10.10, 11.81), (4.16, 7.47), (4.06, 6.64), (4.40, 6.25),
             (5.38, 6.20), (9.71, 9.52), (10.00, 9.47), (7.13, 4.45), (6.93, 3.53), (7.47, 2.75)
         ]
+        var path = Path()
         for (index, coord) in coords.enumerated() {
-            let dest = point(coord.0, coord.1)
+            let dest = CGPoint(x: coord.0, y: coord.1)
             if index == 0 {
                 path.move(to: dest)
             } else {
@@ -153,5 +159,6 @@ private struct HarnessGlyphShape: Shape {
             }
         }
         path.closeSubpath()
-    }
+        return path
+    }()
 }

@@ -121,15 +121,11 @@ fun Modifier.glassFloatSurface(
     backdrop: Backdrop? = currentGlassBackdrop(),
     fallbackShape: Shape =
         if (cornerRadius == ZetaCorner.XXL) ChatPanelShape else SquircleShape(cornerRadius),
-    style: GlassStyle = ClearGlass.style(),
-): Modifier =
-    clearGlass(
-        backdrop = backdrop,
-        shape = shape,
-        edgeShape = shape,
-        style = style,
-        fallback = { Modifier.floatSurface(fallbackShape) },
-    )
+    style: GlassStyle? = null,
+): Modifier {
+    if (backdrop == null || LocalOnGlassPanel.current) return floatSurface(fallbackShape)
+    return clearGlass(backdrop = backdrop, shape = shape, edgeShape = shape, style = style)
+}
 
 /** 输入区浮在聊天列表上的液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）：微增厚磨砂防多行文字与正文叠字。 */
 @Composable
