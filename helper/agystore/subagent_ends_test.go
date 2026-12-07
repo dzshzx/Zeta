@@ -153,3 +153,67 @@ func TestSubagentEndsHandedOutSnapshotStaysPut(t *testing.T) {
 		t.Fatalf("交出去的那份被原地改了：%+v", before)
 	}
 }
+
+func TestManageSubagentsParallelKillPairing(t *testing.T) {
+	const (
+		parentNoID  = "aaaaaaaa-0000-4000-8000-000000000011"
+		parentHasID = "aaaaaaaa-0000-4000-8000-000000000012"
+		parentMix   = "aaaaaaaa-0000-4000-8000-000000000013"
+		subA        = "a1a1a1a1-0000-4000-8000-000000000001"
+		subB        = "b2b2b2b2-0000-4000-8000-000000000002"
+	)
+
+	t.Run("无id同一步骤先失败后成功按顺序消费不串位", func(t *testing.T) {
+		agyDir := t.TempDir()
+		writeTestTranscript(t, agyDir, parentNoID,
+			`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"清理"}`,
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"update_steps","args":{"steps":"[]"}},{"name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"`+subA+`\"]"}},{"name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"`+subB+`\"]"}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-07T19:29:16+08:00\nCompleted At: 2026-12-07T19:29:16+08:00\nOK"}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"ERROR","error":"not an active subagent","content":"Created At: 2026-12-07T19:29:16+08:00\nCompleted At: 2026-12-07T19:29:16+08:00\nEncountered error in step execution: not an active subagent"}`,
+			`{"step_index":4,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-07T19:29:16+08:00\nCompleted At: 2026-12-07T19:29:16+08:00\nSuccessfully killed 1 subagent(s) and their descendants.\nKilled roles: Probe Worker"}`,
+		)
+		ends := parentSubagentEnds(agyDir, parentNoID)
+		if ends.killed[subA] {
+			t.Fatalf("失败的第一次 kill 不应误标 A 为 killed: %+v", ends.killed)
+		}
+		if !ends.killed[subB] {
+			t.Fatalf("成功的第二次 kill 应标 B 为 killed: %+v", ends.killed)
+		}
+	})
+
+	t.Run("带id同一步骤乱序返回按调用ID精确配对", func(t *testing.T) {
+		agyDir := t.TempDir()
+		writeTestTranscript(t, agyDir, parentHasID,
+			`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"清理"}`,
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"call-a","name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"`+subA+`\"]"}},{"id":"call-b","name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"`+subB+`\"]"}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-b","content":"Created At: 2026-12-07T19:29:16+08:00\nSuccessfully killed 1 subagent(s) and their descendants."}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"ERROR","tool_call_id":"call-a","error":"not active","content":"Encountered error: not active"}`,
+		)
+		ends := parentSubagentEnds(agyDir, parentHasID)
+		if ends.killed[subA] {
+			t.Fatalf("call-a 失败不应标 A 为 killed: %+v", ends.killed)
+		}
+		if !ends.killed[subB] {
+			t.Fatalf("call-b 成功应按 ID 精确标 B 为 killed: %+v", ends.killed)
+		}
+	})
+
+	t.Run("同一步骤混排invoke_subagent与manage_subagents仍收集children", func(t *testing.T) {
+		agyDir := t.TempDir()
+		writeTestTranscript(t, agyDir, parentMix,
+			`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"混合"}`,
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"invoke_subagent","args":{"Prompt":"\"p\""}},{"name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"`+subA+`\"]"}}]}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created the following subagent:\n{\"conversationId\":\"`+subB+`\"}"}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"ERROR","content":"failed"}`,
+			`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"manage_subagents","args":{"Action":"\"kill_all\""}}]}`,
+			`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Successfully killed 1 subagent(s) and their descendants."}`,
+		)
+		ends := parentSubagentEnds(agyDir, parentMix)
+		if ends.killed[subA] {
+			t.Fatalf("失败的 kill 不应标 A 为 killed: %+v", ends.killed)
+		}
+		if !ends.killed[subB] {
+			t.Fatalf("同一步骤 invoke_subagent 产出的 B 应在 kill_all 后被标为 killed: %+v", ends.killed)
+		}
+	})
+}

@@ -423,6 +423,7 @@ type transcriptSummary struct {
 	ActivityKind string
 	HasLast      bool
 	Last         transcriptLastStep
+	LastStepAt   string
 	Idle         bool
 	MtimeNs      int64
 	// Unreadable：记录在，但读不出内容（超过 swarmTranscriptMaxFullBytes 且尾窗推断不出，或读文件出错），只有 MtimeNs 是准的
@@ -445,6 +446,7 @@ type swarmTranscriptStep struct {
 	StepIndex *int                  `json:"step_index"`
 	Type      string                `json:"type"`
 	Status    string                `json:"status"`
+	CreatedAt string                `json:"created_at"`
 	Error     string                `json:"error"`
 	Thinking  string                `json:"thinking"`
 	Content   string                `json:"content"`
@@ -625,6 +627,7 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 	activityKind := ""
 	hasLast := false
 	var last transcriptLastStep
+	lastStepAt := ""
 	bounded := !isPartial
 	var turn turnEndedTracker
 
@@ -633,6 +636,9 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 		if json.Unmarshal([]byte(lines[i]), &step) != nil {
 			turn.decided = true
 			continue
+		}
+		if lastStepAt == "" && step.CreatedAt != "" {
+			lastStepAt = step.CreatedAt
 		}
 		turn.feed(step)
 		if !hasLast {
@@ -668,6 +674,7 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 		ActivityKind: activityKind,
 		HasLast:      hasLast,
 		Last:         last,
+		LastStepAt:   lastStepAt,
 		Idle:         turn.idle,
 		MtimeNs:      mtimeNs,
 	}

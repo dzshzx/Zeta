@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -36,6 +37,8 @@ type SubagentProgress struct {
 	Stopped string
 	// Error 是 Stopped 为 SubagentFailed 时父会话收到的报错原因。
 	Error string
+	// ErrorAt 是父会话最近一次报错通知的时间戳。
+	ErrorAt time.Time
 }
 
 // FindSubagent 按发起它的 invoke_subagent 调用 toolUse（或已知的会话号 hint）在父会话 sessions 及其后代子代理树下找子代理记录。
@@ -139,16 +142,41 @@ const (
 	toolOutputFullTailBytes = 8 << 20
 )
 
+// MaxTranscriptStepIndex 返回会话记录尾部窗口里最大的 step_index，读不到或为空时返回 -1。
+func MaxTranscriptStepIndex(agyDir, sessionID string) int {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return -1
+	}
+	steps, _, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
+	if err != nil || len(steps) == 0 {
+		return -1
+	}
+	maxIdx := -1
+	for _, st := range steps {
+		if st.StepIndex > maxIdx {
+			maxIdx = st.StepIndex
+		}
+	}
+	return maxIdx
+}
+
 // FindToolOutput 扫描会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes），按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
 // 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl 的尾部窗口，跳过完整时间线构建与元信息读取。
 func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
+	out, _, _ := FindToolOutputAfter(agyDir, sessionID, toolName, callID, rawInput, 0, nil)
+	return out
+}
+
+// FindToolOutputAfter 同 FindToolOutput，但过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，
+// 防止新调用落盘滞后时错把历史同名调用的输出顶替返回。
+func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
 	path, matchedID, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
-	if matchedID != nil {
+	if matchedID != nil && matchedID.StepIndex >= minStep && !claimed[matchedID.StepIndex] {
 		if out := resolveRawStepOutput(path, *matchedID); out != "" {
-			return out
+			return out, matchedID.StepIndex, true
 		}
 	}
-	return pickCandidateToolOutput(path, candidates, marshalJSONFieldValues(rawInput))
+	return pickCandidateToolOutputAfter(path, candidates, marshalJSONFieldValues(rawInput), minStep, claimed)
 }
 
 // pairToolResultsInTail 读会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes）并把里面的工具结果和调用配对
@@ -207,7 +235,7 @@ func collectPairedToolResults(sessionID, toolName, callID string, steps []rawSte
 	return matchedID, candidates
 }
 
-func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInput map[string]string) string {
+func pickCandidateToolOutputAfter(path string, candidates []pairedToolResult, wantInput map[string]string, minStep int, claimed map[int]bool) (string, int, bool) {
 	// 首次遇到截断候选时按需一次性扫描 transcript_full.jsonl，确保整次匹配至多读一遍全量文件。
 	var fullSteps map[int]rawStep
 	fullLoaded := false
@@ -241,28 +269,33 @@ func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInp
 
 	fallbackIdx := -1
 	var fallbackOut string
+	var fallbackStep int
 	for i := len(candidates) - 1; i >= 0; i-- {
 		c := candidates[i]
+		if c.res.StepIndex < minStep || claimed[c.res.StepIndex] {
+			continue
+		}
 		ok, out := candidateHasOutput(c.res, func(st rawStep) rawStep { return hydrate(i, st) })
 		if !ok {
 			continue
 		}
 		if len(wantInput) == 0 {
-			return out
+			return out, c.res.StepIndex, true
 		}
-		if fallbackIdx < 0 {
+		args, complete := resolvePairedToolArgs(c, func(st rawStep) rawStep { return hydrate(i, st) })
+		if toolInputMatchesMarshaled(wantInput, args) {
+			return out, c.res.StepIndex, true
+		}
+		if (!complete || len(args) == 0) && fallbackIdx < 0 {
 			fallbackIdx = i
 			fallbackOut = out
-		}
-		args := resolvePairedToolArgs(c, func(st rawStep) rawStep { return hydrate(i, st) })
-		if toolInputMatchesMarshaled(wantInput, args) {
-			return out
+			fallbackStep = c.res.StepIndex
 		}
 	}
 	if fallbackIdx >= 0 {
-		return fallbackOut
+		return fallbackOut, fallbackStep, true
 	}
-	return ""
+	return "", -1, false
 }
 
 func candidateHasOutput(res rawStep, hydrate func(rawStep) rawStep) (bool, string) {
@@ -278,15 +311,17 @@ func toolCallsTruncated(plannerStep *rawStep) bool {
 	return plannerStep != nil && slices.Contains(plannerStep.TruncatedFields, "tool_calls")
 }
 
-func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) map[string]any {
+func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) (map[string]any, bool) {
 	args := c.call.tool.Args
-	if toolCallsTruncated(c.plannerStep) {
+	complete := !toolCallsTruncated(c.plannerStep)
+	if !complete {
 		full := hydrate(*c.plannerStep)
-		if c.call.idx < len(full.ToolCalls) {
+		if !toolCallsTruncated(&full) && c.call.idx < len(full.ToolCalls) {
 			args = full.ToolCalls[c.call.idx].Args
+			complete = true
 		}
 	}
-	return DecodeToolArgs(args)
+	return DecodeToolArgs(args), complete
 }
 
 func rawToolMatchesName(tc rawTool, wantName string) bool {
@@ -621,9 +656,30 @@ func inspectSubagentProgressWithRows(agyDir, parentID, rootID string, rows map[s
 		Summary:  truncateRunes(strings.TrimSpace(rootSummary), 200),
 	}
 	if !running {
-		prog.Stopped, prog.Error = tree.stopOf(rows, rootID)
+		st := tree.stopState(rows, rootID)
+		prog.Stopped, prog.Error, prog.ErrorAt = st.stopped, st.reason, st.errorAt
 	}
 	return prog
+}
+
+// FindChildSubagentMeta 验证 childID 是否属于父会话 parentID 及其后代树，并返回可读描述与类型供重新唤醒跟踪使用。
+func FindChildSubagentMeta(agyDir, parentID, childID string) (description, agentType string, ok bool) {
+	if agyDir == "" || !IsSessionID(parentID) || !IsSessionID(childID) || parentID == childID {
+		return "", "", false
+	}
+	rows := readDBRows(agyDir)
+	tree := collectSubagentTreeWith(agyDir, rows, childrenMapFromRows(rows), childID, parentID)
+	if !slices.Contains(tree.order, childID) {
+		return "", "", false
+	}
+	args := findCallArgsInTree(tree, "", childID)
+	if args != nil {
+		agentType, _ = args["TypeName"].(string)
+		description = cmp.Or(labelFromCallArgs(args), tree.labels[childID])
+	} else {
+		description = tree.labels[childID]
+	}
+	return strings.TrimSpace(description), strings.TrimSpace(agentType), true
 }
 
 // isSubagentNodeRunning 只按子代理自己的记录与摘要库那一行判断它是否仍在运行（父会话记下的报错、终止见 subagentTree.nodeRunning）：
@@ -649,28 +705,28 @@ type subagentTree struct {
 	dbChildren map[string][]string
 	// parents 是各节点的父会话：树里的节点是派发它的那个，根是摘要库记的
 	parents map[string]string
-	stops   map[string][2]string
+	stops   map[string]subagentStopState
 }
 
-// stopOf 是节点 nid 停下的原因与报错原因（见 subagentStop），按节点缓存。
-func (t *subagentTree) stopOf(rows map[string]dbSummaryRow, nid string) (stop, reason string) {
+// stopState 是节点 nid 停下的状态（见 subagentStop），按节点缓存。
+func (t *subagentTree) stopState(rows map[string]dbSummaryRow, nid string) subagentStopState {
 	if s, ok := t.stops[nid]; ok {
-		return s[0], s[1]
+		return s
 	}
-	stop, reason = subagentStop(t.agyDir, rows, t.parents[nid], nid, t.snaps[nid])
-	t.stops[nid] = [2]string{stop, reason}
-	return stop, reason
+	s := subagentStop(t.agyDir, rows, t.parents[nid], nid, t.snaps[nid])
+	t.stops[nid] = s
+	return s
 }
 
 // nodeRunning 判断节点 nid 是否仍在运行：自己或上层被终止（kill 连同后代一起终止）、报错停下的不算，其余看 isSubagentNodeRunning。
 func (t *subagentTree) nodeRunning(rows map[string]dbSummaryRow, nid string) bool {
-	if stop, _ := t.stopOf(rows, nid); stop != "" {
+	if t.stopState(rows, nid).stopped != "" {
 		return false
 	}
 	seen := map[string]bool{nid: true}
 	for p := t.parents[nid]; p != "" && !seen[p]; p = t.parents[p] {
 		seen[p] = true
-		if stop, _ := t.stopOf(rows, p); stop == SubagentKilled {
+		if t.stopState(rows, p).stopped == SubagentKilled {
 			return false
 		}
 	}
@@ -689,7 +745,7 @@ func collectSubagentTreeWith(agyDir string, rows map[string]dbSummaryRow, dbChil
 		calls:      map[string][]subagentCall{},
 		dbChildren: dbChildren,
 		parents:    map[string]string{},
-		stops:      map[string][2]string{},
+		stops:      map[string]subagentStopState{},
 	}
 	seen := map[string]bool{}
 	add := func(ch, parent, lbl string) {

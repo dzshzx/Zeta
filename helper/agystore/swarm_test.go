@@ -733,3 +733,96 @@ func TestSwarmMemberBriefOnlyCountsLeadingMention(t *testing.T) {
 		}
 	}
 }
+
+func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
+	requireSQLite(t)
+	const (
+		coordID  = "59484fb8-e546-44ff-bcc3-b24e1c5cbf91"
+		alphaID  = "b7bf66b7-9073-48c4-9f85-40ebeb98eb91"
+		betaID   = "053cc6a0-0011-482d-8186-067e768c0091"
+		gammaID  = "153cc6a0-0011-482d-8186-067e768c0092"
+		swarmDir = "sw-stop"
+	)
+	agyDir := t.TempDir()
+	sdir := swarmDirPath(agyDir, coordID)
+	writeTestFile(t, filepath.Join(sdir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+swarmDir+`"}`)
+	writeTestFile(t, filepath.Join(sdir, "members.json"), `{
+		"title": "Stop Sync",
+		"members": {
+			"coordinator": {"conversation_id":"`+coordID+`","role":"coordinator","wake_mode":"mentions"},
+			"alpha": {"conversation_id":"`+alphaID+`","role":"worker","wake_mode":"working"},
+			"beta": {"conversation_id":"`+betaID+`","role":"worker","wake_mode":"working"},
+			"gamma": {"conversation_id":"`+gammaID+`","role":"worker","wake_mode":"working"}
+		}
+	}`)
+	// alpha 自己记录仍停在 tool_calls（看似工作中），实际已被父会话报错停止；beta 尚无自身记录，随后会被 kill/报错
+	writeTestFile(t, TranscriptPath(agyDir, alphaID),
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:00Z","content":"hi"}`+"\n"+
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:00:05Z","tool_calls":[{"name":"read_file","args":{}}]}`+"\n")
+	writeTestFile(t, TranscriptPath(agyDir, coordID),
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:00Z","content":"/swarm"}`+"\n"+
+			`{"step_index":1,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-07T10:01:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-07T10:01:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Swarm Worker (alpha) (worker) with id \"`+alphaID+`\" encountered an error and has either stopped or failed to start execution: RESOURCE_EXHAUSTED (code 429): quota reached\n</SYSTEM_MESSAGE>"}`+"\n")
+
+	r := NewSwarmReader(nil)
+	byName := func(snap *SwarmSnapshot) map[string]SwarmMemberDetail {
+		out := map[string]SwarmMemberDetail{}
+		for _, m := range snap.Members {
+			out[m.Name] = m
+		}
+		return out
+	}
+
+	s0 := r.Read(agyDir, coordID)
+	m0 := byName(s0)
+	if m0["alpha"].Status != "waiting" || m0["alpha"].Failure == nil || m0["alpha"].Failure.Kind != "quota" {
+		t.Fatalf("alpha 报错停止后应脱离 working 并带 quota 告警：%#v", m0["alpha"])
+	}
+	if s0.WorkingCount != 2 || s0.AlertCount != 1 {
+		t.Fatalf("WorkingCount=%d AlertCount=%d，应为 2 / 1", s0.WorkingCount, s0.AlertCount)
+	}
+
+	// 仅更新父会话记录（manage_subagents kill gamma）时缓存应失效并立刻将 gamma 标为 killed
+	f, err := os.OpenFile(TranscriptPath(agyDir, coordID), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:02:00Z","tool_calls":[{"name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"` + gammaID + `\"]"}}]}` + "\n" +
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-07T10:02:01Z","content":"Successfully killed 1 subagent(s) and their descendants."}` + "\n")
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s1 := r.Read(agyDir, coordID)
+	m1 := byName(s1)
+	if m1["gamma"].Status != "killed" || !m1["gamma"].Killed || s1.WorkingCount != 1 {
+		t.Fatalf("gamma 被 kill 后应标 killed 且 WorkingCount=1：gamma=%#v working=%d", m1["gamma"], s1.WorkingCount)
+	}
+
+	// 仅更新摘要库记 beta killed=1 时缓存同样失效
+	seedBoostDB(t, agyDir,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+betaID+`','beta','',1,'2026-12-07T10:03:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,1,'');`)
+	s2 := r.Read(agyDir, coordID)
+	m2 := byName(s2)
+	if m2["beta"].Status != "killed" || !m2["beta"].Killed || s2.WorkingCount != 0 {
+		t.Fatalf("beta 在摘要库 killed=1 时应标 killed 且 WorkingCount=0：beta=%#v working=%d", m2["beta"], s2.WorkingCount)
+	}
+
+	// alpha 写入时间戳晚于报错的新步骤后，应自动清除报错恢复为 working
+	fa, err := os.OpenFile(TranscriptPath(agyDir, alphaID), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fa.WriteString(
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:04:00Z","tool_calls":[{"name":"read_file","args":{}}]}` + "\n")
+	fa.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3 := r.Read(agyDir, coordID)
+	m3 := byName(s3)
+	if m3["alpha"].Status != "working" || m3["alpha"].Failure != nil || s3.WorkingCount != 1 {
+		t.Fatalf("alpha 写入新步骤后应清除报错恢复 working：alpha=%#v working=%d", m3["alpha"], s3.WorkingCount)
+	}
+}

@@ -49,6 +49,46 @@ func TestFindToolOutputReadsOnlyTheTail(t *testing.T) {
 	}
 }
 
+func TestFindToolOutputAfterFiltersMinStepClaimedAndInputMismatch(t *testing.T) {
+	agyDir := t.TempDir()
+	const sid = "12345678-1234-4234-8234-123456789abf"
+	if got := MaxTranscriptStepIndex(agyDir, sid); got != -1 {
+		t.Fatalf("无记录时 MaxTranscriptStepIndex = %d, want -1", got)
+	}
+	writeTestTranscript(t, agyDir, sid,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/swarm</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm","args":{"action":"\"title\"","title":"\"p\""}},{"name":"swarm_wait","args":{}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"title\":\"p\"}"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"head\":1}"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}}]}`,
+		`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","content":"{\"head\":2}"}`,
+	)
+	if got := MaxTranscriptStepIndex(agyDir, sid); got != 5 {
+		t.Fatalf("MaxTranscriptStepIndex = %d, want 5", got)
+	}
+	// 非截断入参不匹配时，不回退错拿历史同名调用的输出
+	if out, _, ok := FindToolOutputAfter(agyDir, sid, "swarm", "c-status", []byte(`{"action":"status"}`), 0, nil); ok || out != "" {
+		t.Fatalf("入参不匹配不应错退旧输出：ok=%v out=%q", ok, out)
+	}
+	// claimed 过滤掉 step 5 后再查无参 swarm_wait，命中 step 3；再把 step 3 也标 claimed 则不返回
+	claimed := map[int]bool{5: true}
+	out, idx, ok := FindToolOutputAfter(agyDir, sid, "swarm_wait", "c-w1", nil, 0, claimed)
+	if !ok || idx != 3 || out != `{"head":1}` {
+		t.Fatalf("claimed 过滤后应命中小步骤 3：ok=%v idx=%d out=%q", ok, idx, out)
+	}
+	claimed[3] = true
+	if out, _, ok := FindToolOutputAfter(agyDir, sid, "swarm_wait", "c-w2", nil, 0, claimed); ok || out != "" {
+		t.Fatalf("全部已认领后不应再返回旧输出：ok=%v out=%q", ok, out)
+	}
+	// minStep 过滤：minStep=6 时跳过 0..5；minStep=5 时允许 5
+	if out, _, ok := FindToolOutputAfter(agyDir, sid, "swarm_wait", "c-w3", nil, 6, nil); ok || out != "" {
+		t.Fatalf("minStep=6 应跳过步骤 5：ok=%v out=%q", ok, out)
+	}
+	if out, idx, ok := FindToolOutputAfter(agyDir, sid, "swarm_wait", "c-w4", nil, 5, nil); !ok || idx != 5 || out != `{"head":2}` {
+		t.Fatalf("minStep=5 闭区间应命中步骤 5：ok=%v idx=%d out=%q", ok, idx, out)
+	}
+}
+
 // FindSubagentsByCalls 在 invoke_subagent 刚完成时调用，同样只看尾部窗口：窗口前派发的子代理找不到，
 // 窗口前发起、窗口里才出结果的调用不配给窗口里的 invoke_subagent。
 func TestFindSubagentsByCallsReadsOnlyTheTail(t *testing.T) {

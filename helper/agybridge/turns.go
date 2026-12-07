@@ -419,6 +419,7 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
 	b.settleToolMedia()
+	b.settleSwarmOutputs()
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.contextWindow()
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
@@ -487,6 +488,7 @@ func (b *bridge) runClear(uuid string) {
 		b.ResetContextNotes()
 		b.subagentTask = nil
 		b.subagentLabels = nil
+		b.knownSubagents = nil
 		b.claimedSubagents = nil
 		b.unresolvedSubagents = nil
 		b.subTools = nil
