@@ -134,7 +134,11 @@ fun SessionPane(
                 deviceSettings.allHosts,
             )
         }
-    val farKeys = remember(sessions, flow.farRevealed) { farKeysOf(sessions, flow.farRevealed) }
+    val farKeys =
+        remember(all, sessions.size) {
+            if (all.size <= sessions.size) emptySet()
+            else all.subList(sessions.size, all.size).mapTo(HashSet()) { it.pinKey }
+        }
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnArchive by rememberUpdatedState(onArchive)
     val actions =
@@ -248,7 +252,6 @@ fun SessionPane(
                 hits = paneSearch.hits,
                 searchProgress = paneSearch.progress,
                 groups = groups,
-                farKeys = farKeys,
                 rows = rows,
                 onCancelDrag = cancelDrag,
                 onOpenBackgroundTasks = onOpenBackgroundTasks,
@@ -346,8 +349,9 @@ fun SessionPane(
         revealed = revealed,
         backHandlerEnabled = backHandlerEnabled,
         selecting = flow.selecting,
-        pinned = remember(groups.pinned, farKeys) { excludeFar(groups.pinned, farKeys) },
-        chats = remember(groups.chats, farKeys) { excludeFar(groups.chats, farKeys) },
+        pinned = groups.pinned,
+        chats = groups.chats,
+        farKeys = farKeys,
         reorderState = reorderState,
         onPaneHidden = {
             reorderState.cancel()
@@ -370,19 +374,6 @@ fun SessionPane(
         onDismiss = { flow = flow.dismissDialog() },
     )
 }
-
-/** 仅在本地定位缓存 [farRevealed] 中、尚未进入中枢主列表 [sessions] 的会话键集合。 */
-private fun farKeysOf(
-    sessions: List<SessionSummary>,
-    farRevealed: List<SessionSummary>,
-): Set<String> {
-    if (farRevealed.isEmpty()) return emptySet()
-    val base = sessions.mapTo(HashSet(sessions.size)) { it.pinKey }
-    return farRevealed.mapNotNullTo(HashSet()) { it.pinKey.takeIf { k -> k !in base } }
-}
-
-private fun excludeFar(list: List<SessionSummary>, farKeys: Set<String>): List<SessionSummary> =
-    if (farKeys.isEmpty()) list else list.filterNot { it.pinKey in farKeys }
 
 /** 构造单行会话的操作集合，把归档判定与流转更新集中收口。 */
 private fun paneRowActions(
@@ -557,12 +548,13 @@ private fun PaneModeEffects(
     selecting: Boolean,
     pinned: List<SessionSummary>,
     chats: List<SessionSummary>,
+    farKeys: Set<String>,
     reorderState: SessionReorderState,
     onPaneHidden: () -> Unit,
     onExitSelection: () -> Unit,
 ) {
     LaunchedEffect(revealed) { if (!revealed) onPaneHidden() }
-    LaunchedEffect(pinned, chats) { reorderState.syncGroups(pinned, chats) }
+    LaunchedEffect(pinned, chats, farKeys) { reorderState.syncGroups(pinned, chats, farKeys) }
     BackHandler(
         enabled = selecting && revealed && backHandlerEnabled,
         onBack = onExitSelection,

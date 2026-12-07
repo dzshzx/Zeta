@@ -113,8 +113,15 @@ internal fun rowHostName(deviceSettings: DeviceSettingsStore): ((String) -> Stri
     if (deviceSettings.allHosts) deviceSettings::backendName else null
 
 /** 非当前对话的草稿预览（正看着的对话草稿就在输入框里，不标）。 */
+internal fun rowDraft(
+    drafts: ComposerDrafts,
+    sessionId: String,
+    currentSessionId: String?,
+): String? = if (sessionId != currentSessionId) drafts.preview(sessionId) else null
+
+/** 非当前对话的草稿预览（[RowContext] 便捷重载）。 */
 internal fun rowDraft(rows: RowContext, session: SessionSummary): String? =
-    if (session.id != rows.currentSessionId) rows.drafts.preview(session.id) else null
+    rowDraft(rows.drafts, session.id, rows.currentSessionId)
 
 @Composable
 internal fun SessionItem(
@@ -135,8 +142,8 @@ internal fun SessionItem(
         if (draggable) {
             remember(reorder, session, inPinnedGroup) {
                 LongPressDragHandler(
-                    onStart = { grabY -> reorder.start(session, inPinnedGroup, grabY) },
-                    onDrag = { dy -> reorder.dragBy(dy, session.pinKey) },
+                    onStart = { grabOffset -> reorder.start(session, inPinnedGroup, grabOffset.y) },
+                    onDrag = { delta -> reorder.dragBy(delta.y, session.pinKey) },
                     onEnd = { commit ->
                         if (commit) reorder.finish(session.pinKey)
                         else reorder.cancelIfDragging(session.pinKey)
@@ -214,7 +221,7 @@ private fun SessionRow(
     val showPin = showPinMark && pinned && !selecting
     val surfaceModifier =
         if (glass) Modifier.rowGlass() else Modifier.cardSurface(Color.Transparent)
-    val a11yReorder = reorderSemantics(moveUp, moveDown)
+    val a11yReorder = rememberReorderSemantics(moveUp, moveDown)
     val clickModifier =
         a11yReorder.combinedClickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -547,27 +554,30 @@ private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
 }
 
 /** 读屏用户的无障碍调序动作：常态主列表的各行支持上移/下移，无需拖动即可排序。 */
-private fun reorderSemantics(moveUp: (() -> Unit)?, moveDown: (() -> Unit)?): Modifier {
+@Composable
+private fun rememberReorderSemantics(moveUp: (() -> Unit)?, moveDown: (() -> Unit)?): Modifier {
     if (moveUp == null && moveDown == null) return Modifier
-    val upLabel = Strings.sidebarMoveUp()
-    val downLabel = Strings.sidebarMoveDown()
-    return Modifier.semantics {
-        customActions = buildList {
-            if (moveUp != null) {
-                add(
-                    CustomAccessibilityAction(upLabel) {
-                        moveUp()
-                        true
-                    },
-                )
-            }
-            if (moveDown != null) {
-                add(
-                    CustomAccessibilityAction(downLabel) {
-                        moveDown()
-                        true
-                    },
-                )
+    val upLabel = if (moveUp != null) Strings.sidebarMoveUp() else ""
+    val downLabel = if (moveDown != null) Strings.sidebarMoveDown() else ""
+    return remember(moveUp, moveDown, upLabel, downLabel) {
+        Modifier.semantics {
+            customActions = buildList {
+                if (moveUp != null) {
+                    add(
+                        CustomAccessibilityAction(upLabel) {
+                            moveUp()
+                            true
+                        },
+                    )
+                }
+                if (moveDown != null) {
+                    add(
+                        CustomAccessibilityAction(downLabel) {
+                            moveDown()
+                            true
+                        },
+                    )
+                }
             }
         }
     }

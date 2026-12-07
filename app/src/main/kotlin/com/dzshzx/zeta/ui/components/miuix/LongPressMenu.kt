@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,10 +38,10 @@ val LocalLongPressMenuEnabled = staticCompositionLocalOf { true }
 
 /** 长按弹出菜单后，手指不松开继续滑动时无缝接管拖动的回调。 */
 class LongPressDragHandler(
-    /** 返回 true 表示接管本次拖动并立即收起菜单；[grabY] 是按下点相对本元素的纵坐标（像素）。 */
-    val onStart: (grabY: Float) -> Boolean,
-    /** 拖动中每帧的垂直位移（像素）。 */
-    val onDrag: (deltaY: Float) -> Unit,
+    /** 返回 true 表示接管本次拖动并立即收起菜单；[grabOffset] 是按下点相对本元素的坐标（像素）。 */
+    val onStart: (grabOffset: Offset) -> Boolean,
+    /** 拖动中每帧的位移增量（像素）。 */
+    val onDrag: (delta: Offset) -> Unit,
     /** 拖动结束：[commit] 为 true 表示正常松手提交，false 表示手势被取消。 */
     val onEnd: (commit: Boolean) -> Unit,
 )
@@ -59,9 +60,17 @@ fun LongPressMenu(
 ) {
     val active = enabled && LocalLongPressMenuEnabled.current
     var expanded by remember { mutableStateOf(false) }
-    // 手势处理活得比重组久，经 State 读这些
-    val haptic by rememberUpdatedState(LocalHapticFeedback.current)
-    val currentDrag by rememberUpdatedState(drag)
+    // 手势处理活得比重组久，经 State 读这些并固定回调引用，避免每次重组分配闭包
+    val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
+    val dragState = rememberUpdatedState(drag)
+    val onOpen =
+        remember(hapticState) {
+            { longPress: Boolean ->
+                if (longPress) hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                expanded = true
+            }
+        }
+    val onDismiss = remember { { expanded = false } }
     val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
     val canShow = active && nonEmpty.isNotEmpty()
     if (expanded && !canShow) {
@@ -72,12 +81,9 @@ fun LongPressMenu(
         modifier
             .contextMenuGesture(
                 enabled = canShow,
-                onOpen = { longPress ->
-                    if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    expanded = true
-                },
-                onDismissForDrag = { expanded = false },
-                dragProvider = { currentDrag },
+                onOpen = onOpen,
+                onDismissForDrag = onDismiss,
+                dragState = dragState,
             )
             .then(
                 if (canShow) {
@@ -98,7 +104,7 @@ fun LongPressMenu(
     ) {
         content()
         if (canShow) {
-            AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = { expanded = false })
+            AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = onDismiss)
         }
     }
 }
@@ -107,7 +113,7 @@ private fun Modifier.contextMenuGesture(
     enabled: Boolean,
     onOpen: (longPress: Boolean) -> Unit,
     onDismissForDrag: () -> Unit,
-    dragProvider: () -> LongPressDragHandler?,
+    dragState: State<LongPressDragHandler?>,
 ): Modifier {
     if (!enabled) return this
     return pointerInput(Unit) {
@@ -121,10 +127,10 @@ private fun Modifier.contextMenuGesture(
             }
             if (!awaitLongPress(down)) return@awaitEachGesture
             onOpen(true)
-            if (dragProvider() == null) {
+            if (dragState.value == null) {
                 consumeUntilUp()
             } else {
-                trackLongPressOrDrag(down.id, down.position, dragProvider, onDismissForDrag)
+                trackLongPressOrDrag(down.id, down.position, dragState, onDismissForDrag)
             }
         }
     }
@@ -150,18 +156,18 @@ private suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChan
 private suspend fun AwaitPointerEventScope.trackLongPressOrDrag(
     pointerId: PointerId,
     downPos: Offset,
-    dragProvider: () -> LongPressDragHandler?,
+    dragState: State<LongPressDragHandler?>,
     onDismissForDrag: () -> Unit,
 ) {
     val startPos = awaitDragStart(pointerId, downPos) ?: return
-    val drag = dragProvider()
-    if (drag == null || !drag.onStart(downPos.y)) {
+    val drag = dragState.value
+    if (drag == null || !drag.onStart(downPos)) {
         consumeUntilUp()
         return
     }
     onDismissForDrag()
-    val initialDy = startPos.y - downPos.y
-    if (initialDy != 0f) drag.onDrag(initialDy)
+    val initialDelta = startPos - downPos
+    if (initialDelta != Offset.Zero) drag.onDrag(initialDelta)
     trackDrag(pointerId, drag)
 }
 
@@ -182,7 +188,7 @@ private suspend fun AwaitPointerEventScope.awaitDragStart(
     }
 }
 
-/** 拖动开始后持续追踪垂直位移，松手时提交，取消或协程中断时回滚。 */
+/** 拖动开始后持续追踪位移增量，松手时提交，取消或协程中断时回滚。 */
 private suspend fun AwaitPointerEventScope.trackDrag(
     pointerId: PointerId,
     drag: LongPressDragHandler,
@@ -193,14 +199,14 @@ private suspend fun AwaitPointerEventScope.trackDrag(
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == pointerId }
             val canceled = change == null || change.isConsumed
-            val stepDy = change?.positionChange()?.y ?: 0f
+            val delta = change?.positionChange() ?: Offset.Zero
             event.changes.forEach { it.consume() }
             if (canceled) return
             if (!change.pressed) {
                 committed = true
                 return
             }
-            if (stepDy != 0f) drag.onDrag(stepDy)
+            if (delta != Offset.Zero) drag.onDrag(delta)
         }
     } finally {
         drag.onEnd(committed)

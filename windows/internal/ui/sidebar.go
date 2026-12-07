@@ -119,12 +119,11 @@ func (a *App) sessionGroups(c *ui.Context, add addRow) {
 		return
 	}
 	movable := a.canDrag()
-	hasPinned := groups[0].Kind == hub.GroupPinned
 	for i, group := range groups {
 		kind := group.Kind
 		title := groupKindTitle(kind)
 		isFirst := i == 0
-		add("group:"+title, func() { a.groupTitle(c, kind, title, isFirst, hasPinned, movable) })
+		add("group:"+title, func() { a.groupTitle(c, kind, title, isFirst, movable) })
 		for _, s := range group.Sessions {
 			add(hub.Key(s), func() { a.sessionRow(c, s, "", movable) })
 		}
@@ -172,13 +171,16 @@ func paneMessage(c *ui.Context, text string) {
 	ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary).TextAlign(ui.Center).FillWidth().Padding(24, 24, 8, 24)
 }
 
+func sectionTopPadding(first bool) float32 {
+	if first {
+		return 6
+	}
+	return 16
+}
+
 // sectionTitle 是一组会话的小标题（第一组离上面 6，别的 16）。
 func sectionTitle(c *ui.Context, title string, first bool) {
-	top := float32(16)
-	if first {
-		top = 6
-	}
-	widget.SectionHeading(c, title).Padding(top, 20, 4, 20)
+	widget.SectionHeading(c, title).Padding(sectionTopPadding(first), 20, 4, 20)
 }
 
 // currentSession 是聊天窗格里开着的会话；新对话有了会话号以后也算，标题用核心报的。还没有会话号时是零值。

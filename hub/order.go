@@ -8,7 +8,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // 侧栏全局手动排序（docs/core.md「会话」）：列表固定分「置顶」与「对话」两组，均按核心 sessions.order 记下的位置 Rank 降序排
@@ -50,11 +49,6 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 	if !crossGroup && len(changes) == 0 {
 		return false
 	}
-	var localPinKey string
-	if crossGroup && !targetPinned && h.pins.has(s) {
-		localPinKey = settings.PinKey(s.Backend, s.ID)
-		delete(h.pins.keys, localPinKey)
-	}
 	ranks := map[string]float64{}
 	oldRanks := map[string]float64{}
 	var moved []hostlink.Session
@@ -65,8 +59,16 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
 	if crossGroup {
-		h.patch(s, func(x *hostlink.Session) { x.Pinned = targetPinned })
-		h.moveCrossGroup(s, targetPinned, localPinKey, moved, ranks, oldRanks, failed)
+		h.setPinned(s, targetPinned, false, func() {
+			h.orderMoved(moved, ranks, oldRanks, failed)
+		}, func(err error) {
+			for _, m := range moved {
+				h.revertRank(m, ranks[Key(m)], oldRanks[Key(m)])
+			}
+			if failed != nil {
+				failed(err)
+			}
+		})
 		return true
 	}
 	h.orderMoved(moved, ranks, oldRanks, failed)
@@ -84,36 +86,6 @@ func (h *Hub) orderMoved(moved []hostlink.Session, ranks, oldRanks map[string]fl
 			h.revertRank(s, ranks[Key(s)], oldRanks[Key(s)])
 		}
 	}, failed)
-}
-
-func (h *Hub) moveCrossGroup(s hostlink.Session, targetPinned bool, localPinKey string, moved []hostlink.Session, ranks, oldRanks map[string]float64, failed func(error)) {
-	core := h.sessionsCall(s.Backend)
-	h.background(sessionsTimeout, func(ctx context.Context) func() {
-		if err := core.PinSession(ctx, s.ID, targetPinned); err != nil {
-			return func() {
-				if localPinKey != "" {
-					h.pins.keys[localPinKey] = true
-				}
-				h.patch(s, func(x *hostlink.Session) {
-					if x.Pinned == targetPinned {
-						x.Pinned = !targetPinned
-					}
-				})
-				for _, m := range moved {
-					h.revertRank(m, ranks[Key(m)], oldRanks[Key(m)])
-				}
-				if failed != nil {
-					failed(err)
-				}
-			}
-		}
-		return func() {
-			if localPinKey != "" {
-				logSave(h.settings.SetPins(slices.DeleteFunc(h.settings.Pins(), func(k string) bool { return k == localPinKey })))
-			}
-			h.orderMoved(moved, ranks, oldRanks, failed)
-		}
-	})
 }
 
 func (h *Hub) revertRank(s hostlink.Session, expected, old float64) {

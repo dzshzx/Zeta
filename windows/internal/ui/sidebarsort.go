@@ -26,35 +26,24 @@ const (
 )
 
 // groupTitle 是一组会话的小标题；普通列表的「对话」标题行同时作为跨组拖放接收区：
-// 当还没有置顶会话时，把普通对话拖到该标题行松手可直接置顶；把置顶会话拖到该标题行松手可取消置顶并置于对话组首位。
-func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string, first, hasPinned, movable bool) {
+// 当还没有置顶会话时（即「对话」是第一组），把普通对话拖到该标题行松手可直接置顶；把置顶会话拖到该标题行松手可取消置顶并置于对话组首位。
+func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string, first, movable bool) {
 	if !movable || kind != hub.GroupChats {
 		sectionTitle(c, title, first)
 		return
 	}
-	top := float32(16)
-	if first {
-		top = 6
-	}
-	header := ui.Box(c.Key("group:"+string(kind))).FillWidth().Padding(top, 20, 4, 20)
-	line := a.chatsHeaderDrop(header, hasPinned)
+	header := ui.Box(c.Key("group:"+string(kind))).FillWidth().Padding(sectionTopPadding(first), 20, 4, 20)
+	line := a.chatsHeaderDrop(header, first)
 	header.Children(func() {
 		widget.SectionHeading(c, title)
 		line.draw(c)
 	})
 }
 
-func (a *App) chatsHeaderDrop(header ui.Element, hasPinned bool) dropLine {
+func (a *App) chatsHeaderDrop(header ui.Element, canPin bool) dropLine {
 	targetPinned := func(s hostlink.Session) (bool, bool) {
-		if !a.hub.Pinned(s) {
-			// 无置顶会话时，把普通会话拖到「对话」标题上直接置顶
-			if !hasPinned {
-				return true, true
-			}
-			return false, false
-		}
-		// 置顶会话拖到「对话」标题上取消置顶并排到对话组首位
-		return false, true
+		dstPinned := !a.hub.Pinned(s)
+		return dstPinned, !dstPinned || canPin
 	}
 	if m, ok := ui.Drop[movingRow](header); ok {
 		if dstPinned, allow := targetPinned(m.s); allow {

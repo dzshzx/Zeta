@@ -24,12 +24,10 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
+import com.dzshzx.zeta.ui.components.miuix.CardSurfaceShape
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.CardDefaults
 
 // 侧栏全局手动排序拖动状态与视觉：
 // 长按弹出菜单后，手指不松开直接上下拖动即收起菜单并浮起完整一行的液态玻璃卡片，原槽位留空、其余会话实时平滑让位；
@@ -41,8 +39,6 @@ internal const val ChatsHeaderKey = "h-chats"
 private val EdgeScrollZone = 56.dp
 private const val EdgeScrollMaxPxPerFrame = 18f
 private const val DragOverlayScale = 1.02f
-private val DragCardGlassShape = clearGlassShape(CardDefaults.CornerRadius)
-private val DragCardFallbackShape = SquircleShape(CardDefaults.CornerRadius)
 
 private data class SessionHit(
     val item: LazyListItemInfo,
@@ -50,7 +46,7 @@ private data class SessionHit(
     val index: Int,
 )
 
-/** 侧栏全局手动排序拖动状态：维护「置顶」与「对话」两组的实时让位预览，支持同组调序与跨组拖进/拖出置顶。 */
+/** 侧栏全局手动排序拖动状态：维护「置顶」与「对话」两组的实时让位预览，支持同组调序与跨组拖进/拖出置顶，并排除仅存于本地的远端定位会话。 */
 internal class SessionReorderState(
     private val listState: LazyListState,
     private val onMove:
@@ -89,7 +85,7 @@ internal class SessionReorderState(
     private var currentInPinned = false
     private var currentIndex = -1
     private var allKeys: Set<String> = emptySet()
-    private var trackedKeys: Set<String> = emptySet()
+    private var excludedKeys by mutableStateOf<Set<String>>(emptySet())
     private var previewKeys: List<String> = emptyList()
     private var pinnedIndex: Map<String, Int> = emptyMap()
     private var chatsIndex: Map<String, Int> = emptyMap()
@@ -98,32 +94,52 @@ internal class SessionReorderState(
     private var previewChats by mutableStateOf<List<SessionSummary>>(emptyList())
     private var sourcePinned: List<SessionSummary> = emptyList()
     private var sourceChats: List<SessionSummary> = emptyList()
+    private var farPinned: List<SessionSummary> = emptyList()
+    private var farChats: List<SessionSummary> = emptyList()
 
     /** 上次手指移动时列表排版尚未跟上实时预览，需在下一帧排版落稳后补算落位。 */
     val hasPendingPlacement: Boolean
         get() = placementDirty
 
-    /** 渲染「置顶」组时使用的列表：拖动中返回实时预览，常态原样返回 [source]。 */
-    fun displayPinned(source: List<SessionSummary>): List<SessionSummary> =
-        if (draggingSession != null) previewPinned else source
+    /** [pinKey] 是否属于中枢主列表、允许参与拖动和无障碍调序（仅存于本地定位的会话返回 false）。 */
+    fun canReorder(pinKey: String): Boolean = pinKey !in excludedKeys
 
-    /** 渲染「对话」组时使用的列表：拖动中返回实时预览，常态原样返回 [source]。 */
+    /** 渲染「置顶」组时使用的列表：拖动中返回实时预览（保留尾部的不可重排定位项），常态原样返回 [source]。 */
+    fun displayPinned(source: List<SessionSummary>): List<SessionSummary> =
+        if (draggingSession == null) source
+        else if (farPinned.isEmpty()) previewPinned else previewPinned + farPinned
+
+    /** 渲染「对话」组时使用的列表：拖动中返回实时预览（保留尾部的不可重排定位项），常态原样返回 [source]。 */
     fun displayChats(source: List<SessionSummary>): List<SessionSummary> =
-        if (draggingSession != null) previewChats else source
+        if (draggingSession == null) source
+        else if (farChats.isEmpty()) previewChats else previewChats + farChats
 
     /** [sessionKey] 是否正被手指拖着（原槽位隐身留空，由顶层液态玻璃卡片承载视觉）。 */
     fun isDragging(sessionKey: String): Boolean = draggingKey == sessionKey
 
-    /** 同步当前渲染中的可排序置顶组与对话组快照；拖动中成员集合发生外部变化时取消拖动，避免拿着陈旧快照提交。 */
-    fun syncGroups(pinned: List<SessionSummary>, chats: List<SessionSummary>) {
-        sourcePinned = pinned
-        sourceChats = chats
+    /** 同步当前置顶组、对话组与仅存于本地的远端定位键集合；拖动中可排序成员集合发生外部变化时取消拖动，避免拿着陈旧快照提交。 */
+    fun syncGroups(
+        pinned: List<SessionSummary>,
+        chats: List<SessionSummary>,
+        farKeys: Set<String> = emptySet(),
+    ) {
+        excludedKeys = farKeys
+        val (farP, reorderPinned) =
+            if (farKeys.isEmpty()) emptyList<SessionSummary>() to pinned
+            else pinned.partition { it.pinKey in farKeys }
+        val (farC, reorderChats) =
+            if (farKeys.isEmpty()) emptyList<SessionSummary>() to chats
+            else chats.partition { it.pinKey in farKeys }
+        sourcePinned = reorderPinned
+        sourceChats = reorderChats
+        farPinned = farP
+        farChats = farC
         if (draggingSession == null) return
-        val total = pinned.size + chats.size
+        val total = reorderPinned.size + reorderChats.size
         val sameMembers =
             total == allKeys.size &&
-                pinned.all { it.pinKey in allKeys } &&
-                chats.all { it.pinKey in allKeys }
+                reorderPinned.all { it.pinKey in allKeys } &&
+                reorderChats.all { it.pinKey in allKeys }
         if (!sameMembers) cancel()
     }
 
@@ -146,12 +162,6 @@ internal class SessionReorderState(
             HashSet<String>(sourcePinned.size + sourceChats.size).apply {
                 sourcePinned.forEach { add(it.pinKey) }
                 sourceChats.forEach { add(it.pinKey) }
-            }
-        trackedKeys =
-            HashSet<String>(allKeys.size + 2).apply {
-                addAll(allKeys)
-                add(PinnedHeaderKey)
-                add(ChatsHeaderKey)
             }
         rebuildPreviewMeta()
         grabOffsetY = grabY.coerceIn(0f, item.size.toFloat())
@@ -236,7 +246,6 @@ internal class SessionReorderState(
         currentInPinned = false
         currentIndex = -1
         allKeys = emptySet()
-        trackedKeys = emptySet()
         previewKeys = emptyList()
         pinnedIndex = emptyMap()
         chatsIndex = emptyMap()
@@ -258,7 +267,7 @@ internal class SessionReorderState(
     }
 
     private fun shouldUnpinBelow(visible: List<LazyListItemInfo>, contentY: Float): Boolean {
-        if (previewChats.isNotEmpty()) {
+        if (previewChats.isNotEmpty() || farChats.isNotEmpty()) {
             val chatsHeader = visible.firstOrNull { it.key == ChatsHeaderKey } ?: return false
             return contentY > chatsHeader.offset + chatsHeader.size * 0.75f
         }
@@ -280,20 +289,26 @@ internal class SessionReorderState(
         }
     }
 
+    private fun groupOf(pinned: Boolean): List<SessionSummary> =
+        if (pinned) previewPinned else previewChats
+
+    private fun setGroup(pinned: Boolean, value: List<SessionSummary>) {
+        if (pinned) previewPinned = value else previewChats = value
+    }
+
     private fun moveActiveTo(targetPinned: Boolean, targetIndex: Int) {
         val active = draggingSession ?: return
-        val nextPinned = previewPinned.toMutableList()
-        val nextChats = previewChats.toMutableList()
-        if (currentInPinned) {
-            nextPinned.removeAll { it.pinKey == active.pinKey }
+        val dst = groupOf(targetPinned).toMutableList()
+        if (currentInPinned == targetPinned) {
+            removeActive(dst, active.pinKey)
         } else {
-            nextChats.removeAll { it.pinKey == active.pinKey }
+            val src = groupOf(currentInPinned).toMutableList()
+            removeActive(src, active.pinKey)
+            setGroup(currentInPinned, src)
         }
-        val dest = if (targetPinned) nextPinned else nextChats
-        val clamped = targetIndex.coerceIn(0, dest.size)
-        dest.add(clamped, active)
-        previewPinned = nextPinned
-        previewChats = nextChats
+        val clamped = targetIndex.coerceIn(0, dst.size)
+        dst.add(clamped, active)
+        setGroup(targetPinned, dst)
         currentInPinned = targetPinned
         currentIndex = clamped
         rebuildPreviewMeta()
@@ -304,10 +319,18 @@ internal class SessionReorderState(
         )
     }
 
+    private fun removeActive(group: MutableList<SessionSummary>, activeKey: String) {
+        if (currentIndex in group.indices && group[currentIndex].pinKey == activeKey) {
+            group.removeAt(currentIndex)
+        } else {
+            group.removeAll { it.pinKey == activeKey }
+        }
+    }
+
     private fun rebuildPreviewMeta() {
         val keys = ArrayList<String>(previewPinned.size + previewChats.size + 2)
         val pinMap = HashMap<String, Int>(previewPinned.size)
-        if (previewPinned.isNotEmpty()) {
+        if (previewPinned.isNotEmpty() || farPinned.isNotEmpty()) {
             keys += PinnedHeaderKey
             previewPinned.forEachIndexed { idx, s ->
                 keys += s.pinKey
@@ -315,7 +338,7 @@ internal class SessionReorderState(
             }
         }
         val chatMap = HashMap<String, Int>(previewChats.size)
-        if (previewChats.isNotEmpty()) {
+        if (previewChats.isNotEmpty() || farChats.isNotEmpty()) {
             keys += ChatsHeaderKey
             previewChats.forEachIndexed { idx, s ->
                 keys += s.pinKey
@@ -327,30 +350,53 @@ internal class SessionReorderState(
         chatsIndex = chatMap
     }
 
+    private fun lookupHit(item: LazyListItemInfo): SessionHit? {
+        val key = item.key as? String ?: return null
+        pinnedIndex[key]?.let {
+            return SessionHit(item, pinned = true, index = it)
+        }
+        chatsIndex[key]?.let {
+            return SessionHit(item, pinned = false, index = it)
+        }
+        return null
+    }
+
     private fun findHitSession(
         visible: List<LazyListItemInfo>,
         contentY: Float,
         activeKey: String,
     ): SessionHit? {
+        var first: SessionHit? = null
+        var last: SessionHit? = null
         for (item in visible) {
-            if (contentY < item.offset || contentY > item.offset + item.size) continue
-            val key = item.key as? String ?: continue
-            if (key == activeKey) continue
-            pinnedIndex[key]?.let {
-                return SessionHit(item, pinned = true, index = it)
-            }
-            chatsIndex[key]?.let {
-                return SessionHit(item, pinned = false, index = it)
-            }
+            val hit = lookupHit(item) ?: continue
+            if (first == null) first = hit
+            last = hit
+            val hitBounds = contentY >= item.offset && contentY <= item.offset + item.size
+            if (item.key != activeKey && hitBounds) return hit
         }
-        return null
+        return boundaryFallback(first, last, contentY, activeKey)
     }
+
+    private fun boundaryFallback(
+        first: SessionHit?,
+        last: SessionHit?,
+        contentY: Float,
+        activeKey: String,
+    ): SessionHit? =
+        when {
+            first != null && first.item.key != activeKey && contentY < first.item.offset -> first
+            last != null &&
+                last.item.key != activeKey &&
+                contentY > last.item.offset + last.item.size -> last
+            else -> null
+        }
 
     private fun layoutMatchesPreview(visible: List<LazyListItemInfo>): Boolean {
         var cursor = -1
         for (item in visible) {
             val key = item.key as? String ?: continue
-            if (key !in trackedKeys) continue
+            if (key !in allKeys && key != PinnedHeaderKey && key != ChatsHeaderKey) continue
             if (cursor < 0) {
                 cursor = previewKeys.indexOf(key)
                 if (cursor < 0) return false
@@ -384,7 +430,6 @@ internal fun rememberSessionReorderState(
         }
     val edgeZonePx = with(LocalDensity.current) { EdgeScrollZone.toPx() }
     LaunchedEffect(state.draggingKey) {
-        if (state.draggingKey == null) return@LaunchedEffect
         while (state.draggingKey != null) {
             withFrameNanos {}
             val step = state.edgeScrollStep(edgeZonePx)
@@ -414,7 +459,7 @@ internal fun DraggedSessionOverlay(
     val session = state.draggingSession ?: return
     val headerReservePx = with(LocalDensity.current) { 36.dp.roundToPx() }
     val highlighted = session.id == currentSessionId
-    val draft = if (highlighted) null else drafts.preview(session.id)
+    val draft = rowDraft(drafts, session.id, currentSessionId)
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -431,8 +476,8 @@ internal fun DraggedSessionOverlay(
         SessionRowSurface(
             surfaceModifier =
                 Modifier.glassFloatSurface(
-                    shape = DragCardGlassShape,
-                    fallbackShape = DragCardFallbackShape,
+                    shape = RowGlassShape,
+                    fallbackShape = CardSurfaceShape,
                 ),
         ) {
             SessionRowContent(

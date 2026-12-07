@@ -23,7 +23,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 /** 会话行玻璃取样的底板：只录列表下面那层侧栏底色，行本身不在里面（录进去就成了自己采自己）；毛玻璃关掉时为 null。 */
 private val LocalRowGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 
-private val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
+internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
 
 /**
  * 侧栏列表的底色层：铺 [base]，[enabled]（侧栏毛玻璃生效）时再把这层单独录下来给会话行玻璃取样，[content]（列表）画在它上面、不进这份录制。
