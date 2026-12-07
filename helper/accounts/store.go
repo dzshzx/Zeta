@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
@@ -151,23 +152,28 @@ func (s QuotaStore) Usage(raw []byte, now time.Time) (snap Snapshot, fresh bool,
 	if err != nil {
 		return Snapshot{}, false, err
 	}
-	recordReading(s.Home, raw, now)
 	quotaMu.Lock()
-	defer quotaMu.Unlock()
 	in, err := s.login()
 	parsed = parsed.withPlan(in.Plan)
 	if err != nil || in.UUID == "" {
+		quotaMu.Unlock()
+		recordClaudeReadings(s.Home, in.UUID, parsed, now)
 		return parsed, true, err
 	}
 	prev, err := s.load(in.UUID)
 	if err != nil {
+		quotaMu.Unlock()
 		return Snapshot{}, false, err
 	}
 	merged, fresh := MergeUsage(prev, parsed, now)
 	if !fresh {
+		quotaMu.Unlock()
 		return merged.withPlan(in.Plan), false, nil
 	}
-	return merged, true, s.save(in.UUID, merged)
+	saveErr := s.save(in.UUID, merged)
+	quotaMu.Unlock()
+	recordClaudeReadings(s.Home, in.UUID, merged, now)
+	return merged, true, saveErr
 }
 
 // Event 收下对话里一条 rate_limit_event 的 rate_limit_info，并进已有的额度。没有变化时 changed 为 false。
@@ -195,15 +201,24 @@ func (s QuotaStore) Event(info []byte, now time.Time) (snap Snapshot, changed bo
 		err = s.save(in.UUID, snap)
 	}
 	quotaMu.Unlock()
-	recordReading(s.Home, info, now)
+	recordClaudeReadings(s.Home, in.UUID, snap, now)
 	return snap, changed, err
 }
 
-// recordReading 把这份额度同步交给 helper/reading 记进 home 下的数据目录，供用量统计与周期额度估算读取：
-// Claude Code 只把额度交给调用方，Zeta 落盘后用量统计才能拿到读数。
-// 只在每周读数有变化时追加一行，按 home 下切换记录记到对应账号。记不下只写日志，不影响额度本身。
-func recordReading(home string, raw []byte, now time.Time) {
-	if _, err := reading.Record(home, raw, now); err != nil {
-		log.Print("交给 agent-usage 的额度读数没记下：", err)
+// recordClaudeReadings 将有效窗口读数写入 home 下的数据目录，供用量统计与周期额度估算读取。
+// 非账号目标或空 home 跳过；写失败只记日志，不影响主额度快照更新。
+func recordClaudeReadings(home, accountID string, snap Snapshot, now time.Time) {
+	if home == "" || snap.Unavailable || len(snap.Windows) == 0 {
+		return
+	}
+	acct := account.Current(home)
+	if account.IsTarget(home, acct) {
+		return
+	}
+	dir := reading.Dir(home)
+	for _, entry := range SnapshotReadingEntries(reading.ToolClaude, acct, accountID, snap) {
+		if _, err := reading.Append(dir, entry, now); err != nil {
+			log.Print("写入额度读数日志失败：", err)
+		}
 	}
 }

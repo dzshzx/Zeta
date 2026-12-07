@@ -10,8 +10,10 @@ import (
 type UsageRow struct {
 	Kind          string         `json:"kind"`
 	Group         string         `json:"group"`
+	LimitID       string         `json:"limit_id,omitempty"`
 	WindowSeconds int            `json:"window_seconds,omitempty"`
 	Percent       float64        `json:"percent"`
+	Step          *float64       `json:"step,omitempty"`
 	ResetsAt      string         `json:"resets_at"`
 	Active        bool           `json:"is_active,omitempty"`
 	Scope         *UsageRowScope `json:"scope,omitempty"`
@@ -51,6 +53,13 @@ func NewUsageRow(kind, group, scope string, windowSeconds int, percent float64, 
 		row.Scope = &UsageRowScope{Model: &UsageRowScopeName{DisplayName: scope}}
 	}
 	return row
+}
+
+// WithMeta 为额度行补充额度池标识 LimitID 与显式读数精度步长 Step（连续浮点为 0）。
+func (r UsageRow) WithMeta(limitID string, step float64) UsageRow {
+	r.LimitID = limitID
+	r.Step = &step
+	return r
 }
 
 // ScopeName 返回额度行的模型范围名，未分范围时为空。

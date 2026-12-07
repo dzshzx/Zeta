@@ -17,10 +17,13 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	for k, v := range map[string]string{
+		"HOME":                    dir,
 		"CLAUDE_SWITCH_STATE_DIR": filepath.Join(dir, "claude-switch"),
 		"AGENT_USAGE_CONFIG":      filepath.Join(dir, "config.json"),
 		"AGENT_USAGE_DATA_DIR":    filepath.Join(dir, "data"),
 		"CLAUDE_CONFIG_DIR":       filepath.Join(dir, "claude"),
+		"CODEX_HOME":              filepath.Join(dir, "codex"),
+		"AGY_HOME":                filepath.Join(dir, "agy"),
 	} {
 		os.Setenv(k, v)
 	}
@@ -88,6 +91,8 @@ func newTestContext(t *testing.T) *Context {
 		MaxPriceAge:    defaultMaxPriceAgeDays,
 		Offline:        true,
 		ClaudeHome:     filepath.Join(dir, "claude"),
+		CodexHome:      filepath.Join(dir, "codex"),
+		AgyHome:        filepath.Join(dir, "agy"),
 		SwitchStateDir: filepath.Join(dir, "claude-switch"),
 		ConfigPath:     filepath.Join(dir, "config.json"),
 		DataDir:        dir,
@@ -219,8 +224,8 @@ func absFloat(x float64) float64 {
 }
 
 // testEvent 构造一条测试用请求，未给的字段取默认值。
-func testEvent(ukey string, ts float64, file, model, limitID string, inputTokens int64) *Event {
-	ev := &Event{Ukey: ukey, Ts: ts, File: file, Model: strp(model), Tier: "standard", InputTokens: inputTokens}
+func testEvent(ukey string, ts float64, file, model, limitID string, freshInputTokens int64) *Event {
+	ev := &Event{Ukey: ukey, Ts: ts, File: file, Model: strp(model), Tier: "standard", FreshInputTokens: freshInputTokens}
 	if limitID != "" {
 		ev.LimitID = strp(limitID)
 	}

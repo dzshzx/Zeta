@@ -1,82 +1,328 @@
 package usage
 
 import (
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// price 是一个模型每百万 token 的美元数；writeFactor 是 usage 未分档时缓存写入相对输入价的倍率（0 表示默认 2 倍，即 1 小时档）。
-type price struct {
-	input, output, cacheRead float64
-	writeFactor              float64
+// ModelPrice 描述一个模型按每百万 token 计的官方 API 基础单价（美元）。
+// LongThreshold 大于 0 时，总输入超过该阈值按 Long* 单价计。
+type ModelPrice struct {
+	Input            float64
+	CachedInput      float64
+	CacheWrite5m     float64
+	CacheWrite1h     float64
+	Output           float64
+	LongThreshold    int64
+	LongInput        float64
+	LongCachedInput  float64
+	LongCacheWrite5m float64
+	LongCacheWrite1h float64
+	LongOutput       float64
 }
 
-// prices 是 Anthropic 与 Gemini 4 API 的公开标价，用来给没有费用数据的轮次估个数（会话记录里只有 token，Antigravity 不上报美元；Claude Code 实时报的费用以它报的为准）。
-// 键是不带日期、思考档位与窗口标记的模型号。照官方价目表手工维护：出了新模型或调了价要改这张表，表里没有的模型算不出来。
-//
-// Anthropic 缓存写入按存多久分两档：5 分钟的是输入价的 1.25 倍，1 小时的是 2 倍；usage 里没分档时按 1 小时算（Claude Code 写的是这一档）。
-// Gemini 4 采用隐式缓存（当前无单独缓存写入计数，带 TTL 的缓存写入默认 1.25 倍），输出价含思考 token。
-// 快速模式（usage.speed 为 fast）整体按 2 倍。Haiku 5.5 提示词超过 100K 时的加价不算。
-var prices = map[string]price{
-	"claude-fable-5-2":  {input: 8.0, output: 40.0, cacheRead: 0.20},
-	"claude-mythos-5-2": {input: 8.0, output: 40.0, cacheRead: 0.20},
-	"claude-fable-5-1":  {input: 10.0, output: 50.0, cacheRead: 0.25},
-	"claude-mythos-5-1": {input: 10.0, output: 50.0, cacheRead: 0.25},
-	"claude-fable-5":    {input: 10.0, output: 50.0, cacheRead: 1.0},
-	"claude-mythos-5":   {input: 10.0, output: 50.0, cacheRead: 1.0},
-	"claude-opus-5-5":   {input: 4.0, output: 20.0, cacheRead: 0.20},
-	"claude-opus-5":     {input: 5.0, output: 25.0, cacheRead: 0.5},
-	"claude-opus-4-8":   {input: 5.0, output: 25.0, cacheRead: 0.5},
-	"claude-opus-4-7":   {input: 5.0, output: 25.0, cacheRead: 0.5},
-	"claude-opus-4-6":   {input: 5.0, output: 25.0, cacheRead: 0.5},
-	"claude-sonnet-5-5": {input: 2.0, output: 10.0, cacheRead: 0.10},
-	"claude-sonnet-5":   {input: 2.0, output: 10.0, cacheRead: 0.2},
-	"claude-sonnet-4-6": {input: 3.0, output: 15.0, cacheRead: 0.3},
-	"claude-haiku-5-5":  {input: 0.1, output: 0.5, cacheRead: 0.01},
-	"claude-haiku-4-5":  {input: 1.0, output: 5.0, cacheRead: 0.1},
-
-	"gemini-4-carbon":               {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-4-argon":                {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-4-neon":                 {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
-	"gemini-4-hydrogen":             {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
-	"gemini-4-hydrogen-tiered":      {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
-	"gemini-flash-worker-agy":       {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
-	"gemini-3.5-flash-lite":         {input: 0.30, output: 2.50, cacheRead: 0.03, writeFactor: 1.25},
-	"gemini-pro-orchestrator":       {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-pro-orchestrator-argon": {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-pro-orchestrator-neon":  {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
+type versionedPrice struct {
+	validFrom time.Time
+	price     ModelPrice
 }
 
-// priceOf 查模型号的价格：模型号后面可能带方括号里的窗口标记（[1m]）、思考档位后缀（-low/-medium/-high/-xhigh/-max）或 8 位日期（-20261001）。
-func priceOf(model string) (price, bool) {
-	name, _, _ := strings.Cut(model, "[")
-	if p, ok := prices[name]; ok {
-		return p, true
+var (
+	reBracketSuffix = regexp.MustCompile(`[\[(].*$`)
+	reTrailingDate  = regexp.MustCompile(`-(\d{8}|\d{4}-\d{2}-\d{2})$`)
+	reDigits        = regexp.MustCompile(`\d+`)
+	reLetters       = regexp.MustCompile(`[a-z]+`)
+)
+
+func claudePrice(in, cached, out float64) ModelPrice {
+	return ModelPrice{
+		Input:        in,
+		CachedInput:  cached,
+		CacheWrite5m: in * 1.25,
+		CacheWrite1h: in * 2.0,
+		Output:       out,
 	}
+}
+
+func geminiPrice(in, cached, out float64) ModelPrice {
+	return ModelPrice{
+		Input:        in,
+		CachedInput:  cached,
+		CacheWrite5m: in * 1.25,
+		CacheWrite1h: in * 1.25,
+		Output:       out,
+	}
+}
+
+func openaiPrice(in, cached, out float64) ModelPrice {
+	return ModelPrice{
+		Input:       in,
+		CachedInput: cached,
+		Output:      out,
+	}
+}
+
+func openaiLongPrice(in, cached, write, out float64, thresh int64, lin, lcached, lwrite, lout float64) ModelPrice {
+	return ModelPrice{
+		Input:            in,
+		CachedInput:      cached,
+		CacheWrite5m:     write,
+		CacheWrite1h:     write,
+		Output:           out,
+		LongThreshold:    thresh,
+		LongInput:        lin,
+		LongCachedInput:  lcached,
+		LongCacheWrite5m: lwrite,
+		LongCacheWrite1h: lwrite,
+		LongOutput:       lout,
+	}
+}
+
+// basePrices 为 Anthropic、Gemini（Antigravity）与 OpenAI（Codex）各模型的官方 API 基础单价。
+// 键为 NormalizeModel 返回的归一模型名；历史生效日期条目按时间升序排列。
+var basePrices = map[string][]versionedPrice{
+	// Anthropic（来源：https://platform.claude.com/docs/en/about-claude/pricing.md）
+	"claude-fable-5-2":  {{price: claudePrice(8.0, 0.20, 40.0)}},
+	"claude-mythos-5-2": {{price: claudePrice(8.0, 0.20, 40.0)}},
+	"claude-fable-5-1":  {{price: claudePrice(10.0, 0.25, 50.0)}},
+	"claude-mythos-5-1": {{price: claudePrice(10.0, 0.25, 50.0)}},
+	"claude-fable-5":    {{price: claudePrice(10.0, 1.0, 50.0)}},
+	"claude-mythos-5":   {{price: claudePrice(10.0, 1.0, 50.0)}},
+	"claude-opus-5-5":   {{price: claudePrice(4.0, 0.20, 20.0)}},
+	"claude-opus-5":     {{price: claudePrice(5.0, 0.50, 25.0)}},
+	"claude-opus-4-8":   {{price: claudePrice(5.0, 0.50, 25.0)}},
+	"claude-opus-4-7":   {{price: claudePrice(5.0, 0.50, 25.0)}},
+	"claude-opus-4-6":   {{price: claudePrice(5.0, 0.50, 25.0)}},
+	"claude-opus-4-5":   {{price: claudePrice(5.0, 0.50, 25.0)}},
+	"claude-opus-4-1":   {{price: claudePrice(15.0, 1.50, 75.0)}},
+	"claude-opus-4":     {{price: claudePrice(15.0, 1.50, 75.0)}},
+	"claude-sonnet-5-5": {{price: claudePrice(2.0, 0.10, 10.0)}},
+	"claude-sonnet-5":   {{price: claudePrice(2.0, 0.20, 10.0)}},
+	"claude-sonnet-4-6": {{price: claudePrice(3.0, 0.30, 15.0)}},
+	"claude-sonnet-4-5": {{price: claudePrice(3.0, 0.30, 15.0)}},
+	"claude-sonnet-4":   {{price: claudePrice(3.0, 0.30, 15.0)}},
+	"claude-haiku-5-5": {{price: ModelPrice{
+		Input: 0.10, CachedInput: 0.01, CacheWrite5m: 0.125, CacheWrite1h: 0.20, Output: 0.50,
+		LongThreshold: 100_000, LongInput: 0.50, LongCachedInput: 0.05, LongCacheWrite5m: 0.625, LongCacheWrite1h: 1.0, LongOutput: 2.50,
+	}}},
+	"claude-haiku-4-5": {{price: claudePrice(1.0, 0.10, 5.0)}},
+
+	// Gemini / Antigravity（输出价含思考 token，隐式缓存写入默认 1.25 倍；hydrogen-tiered 与 flash-worker 基础单价按 Gemini 4 Hydrogen）
+	"gemini-4-carbon":               {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-argon":                {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-4-neon":                 {{price: geminiPrice(3.0, 0.15, 15.0)}},
+	"gemini-4-hydrogen":             {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-4-hydrogen-tiered":      {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-flash-worker-agy":       {{price: geminiPrice(1.5, 0.075, 7.5)}},
+	"gemini-3.5-flash-lite":         {{price: geminiPrice(0.30, 0.03, 2.50)}},
+	"gemini-pro-orchestrator":       {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-pro-orchestrator-argon": {{price: geminiPrice(4.0, 0.20, 20.0)}},
+	"gemini-pro-orchestrator-neon":  {{price: geminiPrice(3.0, 0.15, 15.0)}},
+
+	// OpenAI / Codex（来源：https://developers.openai.com/api/docs/pricing.md）
+	// gpt-5.6-sol 已于 2026-12-02 下架，下架前价格按实测修正为 5 / 0.5 / 30（非旧促销价 4 / 0.4 / 20）。
+	// gpt-5.2-codex / gpt-5.1-codex / gpt-5-codex 分别沿用同代 gpt-5.2 / gpt-5.1 / gpt-5 公开单价。
+	// gpt-5.3-codex-spark（codex_bengalfox 独立桶）在官方 API 价目表无公开单价，暂不强行估算。
+	"gpt-6-astra":       {{price: openaiLongPrice(10.0, 1.0, 12.5, 50.0, 272_000, 20.0, 2.0, 25.0, 75.0)}},
+	"gpt-5.6-sol":       {{price: openaiLongPrice(5.0, 0.50, 6.25, 30.0, 272_000, 10.0, 1.0, 12.5, 45.0)}},
+	"gpt-5.6-terra":     {{price: openaiLongPrice(2.0, 0.20, 2.50, 12.0, 272_000, 4.0, 0.40, 5.0, 18.0)}},
+	"gpt-5.6-luna":      {{price: openaiLongPrice(0.20, 0.02, 0.25, 1.20, 272_000, 0.40, 0.04, 0.50, 1.80)}},
+	"gpt-5.6-cyber":     {{price: openaiLongPrice(12.5, 1.25, 15.625, 75.0, 0, 0, 0, 0, 0)}},
+	"gpt-5.5":           {{price: openaiLongPrice(5.0, 0.50, 0, 30.0, 272_000, 10.0, 1.0, 0, 45.0)}},
+	"gpt-5.5-pro":       {{price: openaiLongPrice(30.0, 30.0, 0, 180.0, 272_000, 60.0, 60.0, 0, 270.0)}},
+	"gpt-5.5-cyber":     {{price: openaiPrice(12.5, 1.25, 75.0)}},
+	"gpt-5.4":           {{price: openaiLongPrice(2.50, 0.25, 0, 15.0, 272_000, 5.0, 0.50, 0, 22.5)}},
+	"gpt-5.4-mini":      {{price: openaiPrice(0.75, 0.075, 4.50)}},
+	"gpt-5.4-nano":      {{price: openaiPrice(0.20, 0.02, 1.25)}},
+	"gpt-5.4-pro":       {{price: openaiLongPrice(30.0, 30.0, 0, 180.0, 272_000, 60.0, 60.0, 0, 270.0)}},
+	"gpt-5.3-codex":     {{price: openaiPrice(1.75, 0.175, 14.0)}},
+	"gpt-5.2-codex":     {{price: openaiPrice(1.75, 0.175, 14.0)}},
+	"gpt-5.2":           {{price: openaiPrice(1.75, 0.175, 14.0)}},
+	"gpt-5.2-pro":       {{price: openaiPrice(21.0, 21.0, 168.0)}},
+	"gpt-5.1":           {{price: openaiPrice(1.25, 0.125, 10.0)}},
+	"gpt-5.1-codex":     {{price: openaiPrice(1.25, 0.125, 10.0)}},
+	"gpt-5":             {{price: openaiPrice(1.25, 0.125, 10.0)}},
+	"gpt-5-codex":       {{price: openaiPrice(1.25, 0.125, 10.0)}},
+	"gpt-5-mini":        {{price: openaiPrice(0.25, 0.025, 2.0)}},
+	"gpt-5-nano":        {{price: openaiPrice(0.05, 0.005, 0.40)}},
+	"gpt-5-pro":         {{price: openaiPrice(15.0, 15.0, 120.0)}},
+	"gpt-4.1":           {{price: openaiPrice(2.0, 0.50, 8.0)}},
+	"gpt-4.1-mini":      {{price: openaiPrice(0.40, 0.10, 1.60)}},
+	"gpt-4.1-nano":      {{price: openaiPrice(0.10, 0.025, 0.40)}},
+	"gpt-4o":            {{price: openaiPrice(2.50, 1.25, 10.0)}},
+	"gpt-4o-2024-05-13": {{price: openaiPrice(5.0, 5.0, 15.0)}},
+	"gpt-4o-mini":       {{price: openaiPrice(0.15, 0.075, 0.60)}},
+	"o3":                {{price: openaiPrice(2.0, 0.50, 8.0)}},
+	"o3-pro":            {{price: openaiPrice(20.0, 20.0, 80.0)}},
+	"o4-mini":           {{price: openaiPrice(1.10, 0.275, 4.40)}},
+	"o3-mini":           {{price: openaiPrice(1.10, 0.55, 4.40)}},
+	"o1":                {{price: openaiPrice(15.0, 7.50, 60.0)}},
+	"o1-pro":            {{price: openaiPrice(150.0, 150.0, 600.0)}},
+}
+
+var modelAliases = map[string]string{
+	"codex-auto-review":        "gpt-5.4",
+	"gpt-daybreak-blue-latest": "gpt-5.6-sol",
+	"gpt-daybreak-red-latest":  "gpt-5.6-cyber",
+	"hydrogen-tiered":          "gemini-4-hydrogen-tiered",
+	"flash-worker":             "gemini-flash-worker-agy",
+	"orchestrator-carbon":      "gemini-pro-orchestrator",
+	"orchestrator-neon":        "gemini-pro-orchestrator-neon",
+	"orchestrator-argon":       "gemini-pro-orchestrator-argon",
+}
+
+func normTool(tool string) string {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "antigravity", "agy":
+		return "agy"
+	case "codex", "openai":
+		return "codex"
+	case "claude", "anthropic":
+		return "claude"
+	default:
+		return strings.ToLower(strings.TrimSpace(tool))
+	}
+}
+
+func stripEffortSuffix(name string) string {
 	for _, lv := range sessionproto.EffortLevels {
 		if trimmed, ok := strings.CutSuffix(name, "-"+lv); ok && trimmed != "" {
-			name = trimmed
-			break
+			return trimmed
 		}
 	}
-	if n := len(name); n > 9 && name[n-9] == '-' && allDigits(name[n-8:]) {
-		name = name[:n-9]
-	}
-	p, ok := prices[name]
-	return p, ok
+	return name
 }
 
-func allDigits(s string) bool {
-	for _, c := range []byte(s) {
-		if c < '0' || c > '9' {
-			return false
+func collapseHyphens(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\t' || r == '_' {
+			return '-'
+		}
+		return r
+	}, s)
+	for strings.Contains(s, "--") {
+		s = strings.ReplaceAll(s, "--", "-")
+	}
+	return strings.Trim(s, "-")
+}
+
+// NormalizeModel 将不同来源（价格页展示名、API ID、带思考档位或日期后缀）的模型名归一为标准 ID。
+func NormalizeModel(tool, model string) string {
+	raw := strings.Trim(strings.TrimSpace(model), "`")
+	if raw == "" {
+		return ""
+	}
+	t := normTool(tool)
+	if t == "" {
+		t = inferTool(raw)
+	}
+	lower := strings.ToLower(raw)
+	// 先处理 Antigravity 原生 Orchestrator 展示名（括号里是系列名，不能按后缀剥掉）
+	switch lower {
+	case "orchestrator (carbon)":
+		return "gemini-pro-orchestrator"
+	case "orchestrator (neon)":
+		return "gemini-pro-orchestrator-neon"
+	case "orchestrator (argon)":
+		return "gemini-pro-orchestrator-argon"
+	}
+	if t == "agy" && strings.Contains(lower, "claude") {
+		t = "claude"
+	}
+	stripped := strings.TrimSpace(reBracketSuffix.ReplaceAllString(lower, ""))
+	if t == "claude" {
+		return normalizeClaudeModel(stripped)
+	}
+	name := collapseHyphens(stripped)
+	if alias, ok := modelAliases[name]; ok {
+		return alias
+	}
+	if _, ok := basePrices[name]; ok {
+		return name
+	}
+	name = stripEffortSuffix(name)
+	if alias, ok := modelAliases[name]; ok {
+		return alias
+	}
+	if _, ok := basePrices[name]; ok {
+		return name
+	}
+	if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
+		name = trimmed
+	}
+	if alias, ok := modelAliases[name]; ok {
+		return alias
+	}
+	return name
+}
+
+func normalizeClaudeModel(stripped string) string {
+	name := collapseHyphens(strings.ReplaceAll(stripped, ".", "-"))
+	name = stripEffortSuffix(name)
+	name = reTrailingDate.ReplaceAllString(name, "")
+	return stripEffortSuffix(name)
+}
+
+// ModelKey 返回用于价格表匹配与跨写法对齐的模型对比键。
+// claude 将展示名与 API ID 同归为「家族+数字」（如 opus41）；其余工具返回归一模型名。
+func ModelKey(tool, model string) string {
+	norm := NormalizeModel(tool, model)
+	if norm == "" {
+		return ""
+	}
+	if normTool(tool) == "claude" || strings.HasPrefix(norm, "claude-") {
+		var letters strings.Builder
+		for _, w := range reLetters.FindAllString(norm, -1) {
+			if w != "claude" {
+				letters.WriteString(w)
+			}
+		}
+		return letters.String() + strings.Join(reDigits.FindAllString(norm, -1), "")
+	}
+	return norm
+}
+
+func inferTool(model string) string {
+	lower := strings.ToLower(model)
+	switch {
+	case strings.Contains(lower, "claude"):
+		return "claude"
+	case strings.Contains(lower, "gemini"),
+		strings.Contains(lower, "orchestrator"),
+		strings.Contains(lower, "hydrogen"),
+		strings.Contains(lower, "flash-worker"):
+		return "agy"
+	default:
+		return "codex"
+	}
+}
+
+// LookupBasePrice 查询模型在时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
+func LookupBasePrice(tool, model string, at time.Time) (ModelPrice, bool) {
+	norm := NormalizeModel(tool, model)
+	versions, ok := basePrices[norm]
+	if !ok || len(versions) == 0 {
+		return ModelPrice{}, false
+	}
+	if at.IsZero() {
+		return versions[len(versions)-1].price, true
+	}
+	picked := versions[0].price
+	for _, v := range versions {
+		if !v.validFrom.After(at) {
+			picked = v.price
 		}
 	}
-	return true
+	return picked, true
 }
 
-// estimateCost 是模型 model 的一次请求按标价要多少美元。模型不在表里、usage 是空的时 ok 为 false。
+func priceOf(model string) (ModelPrice, bool) {
+	return LookupBasePrice(inferTool(model), model, time.Time{})
+}
+
+// estimateCost 是模型 model 的一次请求按官方标价估算的美元数。模型不在表里或 usage 为空时 ok 为 false。
 func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
 	p, ok := priceOf(model)
 	if !ok {
@@ -102,18 +348,14 @@ func estimateTokensCost(model string, t Tokens) (float64, bool) {
 	return costOfTokens(p, t, 0, false), true
 }
 
-func costOfTokens(p price, t Tokens, shortLived int64, fast bool) float64 {
+func costOfTokens(p ModelPrice, t Tokens, shortLived int64, fast bool) float64 {
 	write5m := min(max(shortLived, 0), t.CacheWrite)
 	writeRest := t.CacheWrite - write5m
-	writeFactor := p.writeFactor
-	if writeFactor == 0 {
-		writeFactor = 2
-	}
-	standard := float64(t.Input)*p.input +
-		float64(t.Output)*p.output +
-		float64(t.CacheRead)*p.cacheRead +
-		float64(write5m)*p.input*1.25 +
-		float64(writeRest)*p.input*writeFactor
+	standard := float64(t.Input)*p.Input +
+		float64(t.Output)*p.Output +
+		float64(t.CacheRead)*p.CachedInput +
+		float64(write5m)*p.CacheWrite5m +
+		float64(writeRest)*p.CacheWrite1h
 	if fast {
 		standard *= 2
 	}

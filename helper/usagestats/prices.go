@@ -4,11 +4,14 @@ package usagestats
 import (
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
@@ -211,6 +214,12 @@ func (b *PriceBook) Resolve(model *string) (*string, bool) {
 }
 
 func (b *PriceBook) resolve(model string) resolvedModel {
+	if b.src.BuiltInPricing() {
+		if _, ok := usage.LookupBasePrice(b.src.Tool(), model, time.Time{}); ok {
+			return resolvedModel{strp(usage.NormalizeModel(b.src.Tool(), model)), true}
+		}
+		return resolvedModel{}
+	}
 	if hit, ok := b.byKey[b.src.ModelKey(model)]; ok {
 		return resolvedModel{strp(hit), true}
 	}
@@ -233,6 +242,22 @@ type priceVersion struct {
 	validFrom     float64
 	longThreshold int64 // 0 表示没有长上下文价
 	normal, long  unitRates
+}
+
+func (p *priceVersion) modelPrice() usage.ModelPrice {
+	return usage.ModelPrice{
+		Input:            p.normal.in,
+		CachedInput:      p.normal.cached,
+		CacheWrite5m:     p.normal.write5m,
+		CacheWrite1h:     p.normal.write1h,
+		Output:           p.normal.out,
+		LongThreshold:    p.longThreshold,
+		LongInput:        p.long.in,
+		LongCachedInput:  p.long.cached,
+		LongCacheWrite5m: p.long.write5m,
+		LongCacheWrite1h: p.long.write1h,
+		LongOutput:       p.long.out,
+	}
 }
 
 func newPriceVersion(p Row) priceVersion {
@@ -261,49 +286,52 @@ func newPriceVersion(p Row) priceVersion {
 	return v
 }
 
-// priceRates 是一次请求适用的各类单价与按单价切开的 token 数。
-type priceRates struct {
-	unitRates
-	fresh, cachedN, write5mN, write1hN, outN int64
-}
-
-// Cost 按请求当时生效的价格版本计算金额；没有价格时两者都为 nil。
-func (b *PriceBook) Cost(ev *Event) (*float64, *int64) {
-	r, id, ok := b.rates(ev)
-	if !ok {
-		return nil, nil
-	}
-	amount := (float64(r.fresh)*r.in + float64(r.cachedN)*r.cached + float64(r.write5mN)*r.write5m +
-		float64(r.write1hN)*r.write1h + float64(r.outN)*r.out) / 1_000_000
-	return floatp(amount), intp(id)
-}
-
-// Parts 把一次请求的金额拆成新输入、读缓存、写缓存与输出四部分；没有价格时为 nil。
-func (b *PriceBook) Parts(ev *Event) *CostParts {
-	r, _, ok := b.rates(ev)
-	if !ok {
-		return nil
-	}
-	return &CostParts{
-		FreshInput: float64(r.fresh) * r.in / 1_000_000,
-		CacheRead:  float64(r.cachedN) * r.cached / 1_000_000,
-		CacheWrite: (float64(r.write5mN)*r.write5m + float64(r.write1hN)*r.write1h) / 1_000_000,
-		Output:     float64(r.outN) * r.out / 1_000_000,
+func evTokens(ev *Event) usage.TokenCounts {
+	return usage.TokenCounts{
+		FreshInput:   ev.FreshInputTokens,
+		CachedInput:  ev.CachedInputTokens,
+		CacheWrite5m: ev.CacheWrite5mTokens,
+		CacheWrite1h: ev.CacheWrite1hTokens,
+		Output:       ev.OutputTokens,
+		Reasoning:    ev.ReasoningTokens,
 	}
 }
 
-// rates 取请求当时生效的价格版本，算出各类单价与对应 token 数，并返回该版本的编号；没有价格时 ok 为假。
-func (b *PriceBook) rates(ev *Event) (r priceRates, id int64, ok bool) {
+func evTime(ts float64) time.Time {
+	if ts <= 0 {
+		return time.Time{}
+	}
+	sec, frac := math.Modf(ts)
+	return time.Unix(int64(sec), int64(frac*1e9)).UTC()
+}
+
+// lookup 查请求当时生效的基础单价与订阅折算规则；价格库命中时返回 price_id，内建价目返回 nil。
+func (b *PriceBook) lookup(ev *Event) (base usage.ModelPrice, rule usage.SubscriptionRule, priceID *int64, ok bool) {
+	if ev.Model == nil || *ev.Model == "" {
+		return base, rule, nil, false
+	}
+	tool := ev.Tool
+	if tool == "" {
+		tool = b.src.Tool()
+	}
+	at := evTime(ev.Ts)
+	rule = usage.SubscriptionRuleFor(tool, *ev.Model, ev.Tier, at)
+
+	if b.src.BuiltInPricing() {
+		base, ok = usage.LookupBasePrice(tool, *ev.Model, at)
+		return base, rule, nil, ok
+	}
 	name, _ := b.Resolve(ev.Model)
 	if name == nil {
-		return r, 0, false
+		return base, rule, nil, false
 	}
 	versions := b.versions[[2]string{*name, ev.Tier}]
-	if len(versions) == 0 {
+	exactTier := len(versions) > 0
+	if !exactTier {
 		versions = b.versions[[2]string{*name, "standard"}]
 	}
 	if len(versions) == 0 {
-		return r, 0, false
+		return base, rule, nil, false
 	}
 	p := &versions[0]
 	for i := range versions {
@@ -311,16 +339,36 @@ func (b *PriceBook) rates(ev *Event) (r priceRates, id int64, ok bool) {
 			p = &versions[i]
 		}
 	}
-	r.unitRates = p.normal
-	if b.src.LongContextPremium() && p.longThreshold != 0 && ev.InputTokens > p.longThreshold {
-		r.unitRates = p.long
+	// 数据库价格行已包含档位价（如官方 fast 价表）时，不再重复乘以 TierFactor。
+	if exactTier && ev.Tier != "" && ev.Tier != "standard" {
+		rule.TierFactor = 1.0
 	}
-	r.cachedN = min(ev.CachedInputTokens, ev.InputTokens)
-	r.write5mN = min(ev.CacheWrite5mTokens, ev.InputTokens-r.cachedN)
-	r.write1hN = min(ev.CacheWrite1hTokens, ev.InputTokens-r.cachedN-r.write5mN)
-	r.fresh = ev.InputTokens - r.cachedN - r.write5mN - r.write1hN
-	r.outN = ev.OutputTokens
-	return r, p.id, true
+	return p.modelPrice(), rule, intp(p.id), true
+}
+
+// Cost 按请求当时生效的官方单价 × 订阅规则计算订阅等值美元；没有价格时两者都为 nil。
+func (b *PriceBook) Cost(ev *Event) (*float64, *int64) {
+	base, rule, id, ok := b.lookup(ev)
+	if !ok {
+		return nil, nil
+	}
+	amount := usage.ApplySubscriptionCost(base, rule, evTokens(ev), ev.AutoApproved)
+	return floatp(amount), id
+}
+
+// Parts 把一次请求的订阅等值美元拆成新输入、读缓存、写缓存与输出四部分；没有价格时为 nil。
+func (b *PriceBook) Parts(ev *Event) *CostParts {
+	base, rule, _, ok := b.lookup(ev)
+	if !ok {
+		return nil
+	}
+	p := usage.ApplySubscriptionParts(base, rule, evTokens(ev), ev.AutoApproved)
+	return &CostParts{
+		FreshInput: p.FreshInput,
+		CacheRead:  p.CacheRead,
+		CacheWrite: p.CacheWrite,
+		Output:     p.Output,
+	}
 }
 
 // lastAlignedAt 返回价格表来源上次对齐成功的时间（epoch 秒）；从未成功时为 nil。
@@ -419,6 +467,9 @@ func priceState(db *DB, src Source) (*PriceState, error) {
 // 从没对齐成功过的库也一样：连不上价格页时，不让每次运行（包括作为同步对端被调起）都等一次超时。
 func (ctx *Context) ensurePrices(src Source, newModel bool) (bool, error) {
 	src = priceOwner(src)
+	if src.BuiltInPricing() {
+		return false, nil
+	}
 	db, args := ctx.DB, ctx.Args
 	if args.Offline {
 		return false, nil

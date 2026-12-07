@@ -255,12 +255,13 @@ func buildUsageRows(snap AppServerSnapshot, markActive bool) []accounts.UsageRow
 	}
 	var rows []accounts.UsageRow
 	for _, b := range buckets {
-		scope := bucketScope(b.LimitID, b.LimitName)
+		limitID := canonicalBucketID(b.LimitID)
+		scope := bucketScope(limitID, b.LimitName)
 		if b.Primary != nil {
-			rows = append(rows, windowToOutRow(*b.Primary, "session", 18000, scope))
+			rows = append(rows, windowToOutRow(*b.Primary, "session", 18000, scope, limitID))
 		}
 		if b.Secondary != nil {
-			rows = append(rows, windowToOutRow(*b.Secondary, "weekly", 604800, scope))
+			rows = append(rows, windowToOutRow(*b.Secondary, "weekly", 604800, scope, limitID))
 		}
 	}
 	if markActive {
@@ -298,13 +299,15 @@ func markDefaultActive(rows []accounts.UsageRow) {
 	rows[0].Active = true
 }
 
-func windowToOutRow(w RateLimitWindow, fallbackGroup string, defaultSec int, scope string) accounts.UsageRow {
+func windowToOutRow(w RateLimitWindow, fallbackGroup string, defaultSec int, scope, limitID string) accounts.UsageRow {
 	winSec := defaultSec
 	if w.WindowDurationMins > 0 {
 		winSec = w.WindowDurationMins * 60
 	}
 	kind, group := classifyWindow(winSec, fallbackGroup, scope != "")
-	return accounts.NewUsageRow(kind, group, scope, winSec, w.UsedPercent, formatResetAt(w.ResetsAt))
+	// Codex 接口 usedPercent 固定按 1% 整数步进回报，显式标为步长 1。
+	return accounts.NewUsageRow(kind, group, scope, winSec, w.UsedPercent, formatResetAt(w.ResetsAt)).
+		WithMeta(limitID, 1)
 }
 
 func classifyWindow(sec int, fallbackGroup string, scoped bool) (kind, group string) {

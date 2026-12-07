@@ -1,4 +1,4 @@
-// SQLite 连接封装：单连接、显式事务、按列名取值的行，拒绝迁移前的旧库，给已有的库补新列。
+// SQLite 连接封装：单连接、显式事务、按列名取值的行；schema 版本不匹配时删除旧库（含 WAL/SHM）重建。
 package usagestats
 
 import (
@@ -52,12 +52,19 @@ func (d *DB) stmt(query string) (*sql.Stmt, error) {
 	return s, nil
 }
 
-// openDB 打开（必要时新建）数据目录里的 usage.db：给旧库补列、升级表结构，再建表与索引。
+// openDB 打开（必要时新建）数据目录里的 usage.db。
+// 若已有库的 PRAGMA user_version 与当前 schemaVersion 不符，直接删除旧库（含 -wal/-shm）并新建空库，
+// 由调用方随后从本地日志与读数重新入库，下次 sync 自动从对端补拉远端历史。
 func openDB(dataDir string) (*DB, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dataDir, "usage.db")
+	if _, err := os.Stat(path); err == nil {
+		if stale, err := dbVersionMismatch(path); err != nil || stale {
+			removeDBFiles(path)
+		}
+	}
 	db, err := openSQLite(path)
 	if err != nil {
 		return nil, err
@@ -66,13 +73,34 @@ func openDB(dataDir string) (*DB, error) {
 		db.Close()
 		return nil, err
 	}
-	for _, step := range []func(*DB) error{addColumns, migrateEventKey, createSchema} {
-		if err := step(db); err != nil {
-			db.Close()
-			return nil, err
-		}
+	if err := createSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := db.setUserVersion(schemaVersion); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return db, nil
+}
+
+func dbVersionMismatch(path string) (bool, error) {
+	db, err := openSQLite(path)
+	if err != nil {
+		return true, err
+	}
+	defer db.Close()
+	ver, err := db.userVersion()
+	if err != nil {
+		return true, err
+	}
+	return ver != schemaVersion, nil
+}
+
+func removeDBFiles(path string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(path + suffix)
+	}
 }
 
 // createSchema 建表与索引，已有的跳过。
@@ -102,28 +130,6 @@ func dropBulkIndexes(db *DB) error {
 		}
 	}
 	return nil
-}
-
-// migrateEventKey：旧库的唯一约束 (source, ukey) 写在表定义里，删不掉；重建一次 events 表，改由 eventIndexes 里的唯一索引
-// 保证一条消息只记一次（同一消息记了不止一行的留最早的一行）。还没有序号的行（旧版本写入的）顺带编上序号，排在已有的之后；
-// 旧表上的索引随旧表删掉，按对端记游标的旧表也一并删掉（进度改由各出处的序号推出）。重建在一个事务里，中途出错时库保持原样；
-// 索引由之后的 createSchema 建。
-func migrateEventKey(db *DB) error {
-	old, err := db.Scalar("SELECT 1 FROM sqlite_master WHERE name='sqlite_autoindex_events_1'")
-	if err != nil || old == nil {
-		return err
-	}
-	sel := make([]string, len(eventFields))
-	for i, f := range eventFields {
-		if sel[i] = f; f == "seq" {
-			sel[i] = "COALESCE(seq, (SELECT COALESCE(MAX(seq), 0) FROM events_old) + id)"
-		}
-	}
-	return db.Tx(func() error {
-		return db.ExecScript("ALTER TABLE events RENAME TO events_old;" + eventsTable +
-			"INSERT INTO events (id, " + eventColumns + ") SELECT id, " + strings.Join(sel, ", ") + " FROM events_old " +
-			"WHERE id IN (SELECT MIN(id) FROM events_old GROUP BY ukey); DROP TABLE events_old; DROP TABLE IF EXISTS sync_peers;")
-	})
 }
 
 // ownSeq 是本机已发出的最大序号：本机入库（origin 为空）的请求与读数共用一个序号空间。
@@ -397,38 +403,4 @@ func tableColumns(db *DB, table string) (map[string]bool, error) {
 		cols[r.Str("name")] = true
 	}
 	return cols, nil
-}
-
-// addedColumns 是打开已有的库时补上的列；fill 非空时在补上列之后执行一次回填，否则空值就是正确的初始值。
-// schema 里它们排在表的末尾，与 ALTER TABLE 补出来的位置一致。events 的序号由 migrateEventKey 重建表时补上。
-// 补上的序号都远小于混合逻辑时钟（见 nextSeq）之后发的号：旧版本同步来的行在这里编的是本机序号，
-// 对端按序号判断缺不缺时，这些行只在对端完全没见过对应出处时才会再传。
-var addedColumns = []struct{ table, column, decl, fill string }{
-	{"prices", "long_cache_write_1h", "REAL", ""},
-	{"events", "origin", "TEXT", ""},
-	{"events", "seq", "INTEGER", ""},
-	{"readings", "origin", "TEXT", ""},
-	{"readings", "seq", "INTEGER", "UPDATE readings SET seq = id"},
-}
-
-// addColumns 给缺 addedColumns 里的列的库补上这些列；还没有的表跳过，之后由 createSchema 按完整定义建。
-func addColumns(db *DB) error {
-	for _, c := range addedColumns {
-		cols, err := tableColumns(db, c.table)
-		if err != nil {
-			return err
-		}
-		if len(cols) == 0 || cols[c.column] {
-			continue
-		}
-		if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", c.table, c.column, c.decl)); err != nil {
-			return err
-		}
-		if c.fill != "" {
-			if _, err := db.Exec(c.fill); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

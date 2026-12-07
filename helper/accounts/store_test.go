@@ -3,7 +3,6 @@ package accounts
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -131,7 +130,7 @@ func TestStoreUsageKeepsWindowsWhenAnswerIsEmpty(t *testing.T) {
 	}
 }
 
-// 收到的每周额度也记给 agent-usage：家目录下它的数据目录里按 claude-switch 的切换记录分账号，读数没变不重记。
+// 收到的额度快照同步写入结构化读数日志：按 claude-switch 切换记录分账号，非账号目标不写，同窗口重复值不重记。
 func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	h, s := storeHome(t)
@@ -139,20 +138,25 @@ func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 	if _, _, err := s.Usage([]byte(usageAnswer), now); err != nil {
 		t.Fatal(err)
 	}
-	// 事件的每周窗口（0.4，即 40%）重置得比 get_usage 那份晚：算新的周期，记一行
+	// 事件的每周窗口（0.4，即 40%）重置得比 get_usage 那份晚：算新的周期，记一行；重复事件去重不记
 	if _, _, err := s.Event(event(0.25, "allowed", "allowed"), now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Event(event(0.25, "allowed", "allowed"), now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(reading.LogPath(reading.Dir(h.home), "claude"))
-	if err != nil {
-		t.Fatal(err)
+	lines, bad, err := reading.ReadLog(reading.LogPath(reading.Dir(h.home), "claude"))
+	if err != nil || bad != 0 {
+		t.Fatalf("ReadLog err=%v bad=%d", err, bad)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], `"used_percentage":86`) || !strings.Contains(lines[1], `"used_percentage":40`) {
-		t.Errorf("读数 = %q，期望 86%% 一行、40%% 一行（第二个事件没变，不记）", lines)
+	var weekly []reading.Line
+	for _, l := range lines {
+		if l.EffectiveLimitID() == reading.Window && l.EffectiveWindowMinutes() == reading.WeeklyMinutes {
+			weekly = append(weekly, l)
+		}
+	}
+	if len(weekly) != 2 || weekly[0].Used != 86 || weekly[1].Used != 40 || weekly[0].AccountID != "uuid-a" || weekly[0].EffectiveStep() != 1 {
+		t.Fatalf("seven_day 读数 = %+v，期望 86%% 与 40%%（带 uuid-a 与 step=1）", weekly)
 	}
 
 	h.writeBytes(account.StateDir+"/current", []byte("claude-b\n"), 0o644)
@@ -161,6 +165,16 @@ func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 	}
 	if _, err := os.Stat(reading.LogPath(reading.Dir(h.home), "claude-b")); err != nil {
 		t.Errorf("换到 claude-b 后读数要记在它名下：%v", err)
+	}
+
+	// 非账号目标（中转）不记读数
+	h.writeBytes(account.StateDir+"/current", []byte("gw\n"), 0o644)
+	h.writeBytes(account.TargetsDir+"/gw.json", []byte("{}"), 0o600)
+	if _, _, err := s.Event(event(0.35, "allowed", "allowed"), now.Add(4*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(reading.LogPath(reading.Dir(h.home), "gw")); !os.IsNotExist(err) {
+		t.Errorf("非账号目标不该写读数文件：%v", err)
 	}
 }
 

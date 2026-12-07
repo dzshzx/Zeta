@@ -181,8 +181,8 @@ func groupRows(groups map[string]*groupAcc, missing *groupAcc, total float64) []
 // cost_parts 按同一价格版本重新拆分，未定价的请求不进拆分。
 func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*SegmentReport, error) {
 	rows, err := db.Query(
-		"SELECT ts, file, model, tier, input_tokens, cached_input_tokens, cache_write_5m_tokens, "+
-			"cache_write_1h_tokens, output_tokens, cost, agent, effort FROM events WHERE source=? AND ts>=? AND ts<?",
+		"SELECT ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, "+
+			"cache_write_1h_tokens, output_tokens, auto_approved, cost, agent, effort FROM events WHERE source=? AND ts>=? AND ts<?",
 		src.Name(), start, end)
 	if err != nil {
 		return nil, err
@@ -199,11 +199,12 @@ func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*Se
 	noAgent, noEffort := newGroupAcc(), newGroupAcc()
 	for _, r := range rows {
 		ev := &Event{
-			Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"), Tier: r.Str("tier"),
-			InputTokens: r.Int("input_tokens"), CachedInputTokens: r.Int("cached_input_tokens"),
+			Tool: src.Tool(), Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"), Tier: r.Str("tier"),
+			FreshInputTokens: r.Int("fresh_input_tokens"), CachedInputTokens: r.Int("cached_input_tokens"),
 			CacheWrite5mTokens: r.Int("cache_write_5m_tokens"), CacheWrite1hTokens: r.Int("cache_write_1h_tokens"),
-			OutputTokens: r.Int("output_tokens"),
+			OutputTokens: r.Int("output_tokens"), AutoApproved: r.Int("auto_approved") != 0,
 		}
+		totalIn := ev.TotalInputTokens()
 		amount := 0.0
 		if c := r.FloatP("cost"); c != nil {
 			amount = *c
@@ -215,7 +216,7 @@ func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*Se
 		}
 		rep.Requests++
 		rep.Cost += amount
-		input += ev.InputTokens
+		input += totalIn
 		cached += ev.CachedInputTokens
 		hours[int64(ev.Ts)/3600]++
 		name, sub := sessionOf(ev.File)
@@ -224,7 +225,7 @@ func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*Se
 			subFiles[ev.File] = true
 			subAmount += amount
 		}
-		b := sort.Search(len(contextBucketEdges), func(i int) bool { return ev.InputTokens < contextBucketEdges[i] })
+		b := sort.Search(len(contextBucketEdges), func(i int) bool { return totalIn < contextBucketEdges[i] })
 		buckets[b].Requests++
 		buckets[b].Cost += amount
 		for _, grp := range []struct {

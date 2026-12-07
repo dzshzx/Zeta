@@ -27,33 +27,39 @@ const (
 	resetsJitterSeconds = reading.ResetsJitter
 	// 周期以 7 天窗口为单位；请求与读数都挂在这个限额名上
 	weekMinutes = 10080
-	weekLimitID = reading.Window
+	// 周限窗口最小分钟数（5 天）：同一 limit_id 下含 5h 与周限窗口时，仅周限读数入库参与周期估算
+	minWeeklyWindowMinutes = 5 * 24 * 60
+	weekLimitID            = reading.Window
 	// 近期参考值：取最近若干个用得够多的周期的估算中位数
 	referenceMinUsedPercent = 30
 	referenceCycles         = 8
-	// 计价规则版本，记在数据库的 user_version；变更时递增，旧库会整体重算金额
-	// 1：Codex 不再按长上下文价计（Codex 来源已删，这一版只剩旧库升级时整体重算一次）
-	pricingRulesVersion = 1
+	// 数据库 schema 版本（PRAGMA user_version）；升级时删旧库重建并从本地日志与读数重新入库
+	schemaVersion = 2
 	// 主会话在 agent 列里的取值；子代理记日志里的角色名
 	mainAgent = "main"
 )
 
-// eventsTable 建 events 表。索引另列在 eventIndexes 里，不写进表定义：导入大批数据时要先删后建。
+// eventsTable 建 events 表（5 类正交 token + 辅助展示的 reasoning_tokens）。
+// 索引另列在 eventIndexes 里，不写进表定义：导入大批数据时要先删后建。
 const eventsTable = `
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     source TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    account TEXT NOT NULL,
+    account_id TEXT,
     ukey TEXT NOT NULL,
     ts REAL NOT NULL,
     file TEXT NOT NULL,
     model TEXT,
     tier TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL,
+    fresh_input_tokens INTEGER NOT NULL,
     cached_input_tokens INTEGER NOT NULL,
     cache_write_5m_tokens INTEGER NOT NULL,
     cache_write_1h_tokens INTEGER NOT NULL,
     output_tokens INTEGER NOT NULL,
     reasoning_tokens INTEGER NOT NULL,
+    auto_approved INTEGER NOT NULL DEFAULT 0,
     limit_id TEXT,
     cycle_resets INTEGER,
     cost REAL,
@@ -90,10 +96,14 @@ CREATE TABLE IF NOT EXISTS files (
 ` + eventsTable + `CREATE TABLE IF NOT EXISTS readings (
     id INTEGER PRIMARY KEY,
     source TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    account TEXT NOT NULL,
+    account_id TEXT,
     limit_id TEXT NOT NULL,
     window_minutes INTEGER NOT NULL,
     ts REAL NOT NULL,
     used_percent REAL NOT NULL,
+    step REAL NOT NULL DEFAULT 0,
     resets_at INTEGER NOT NULL,
     plan TEXT,
     dropped_from REAL,

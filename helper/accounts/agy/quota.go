@@ -137,21 +137,47 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]accounts.UsageRow, error) {
 func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
 	rows := []accounts.UsageRow{}
 	for _, g := range groups {
-		scope := mapAgyGroupScope(cmp.Or(g.Name, g.Label, g.Title, g.Group))
+		rawName := cmp.Or(g.Name, g.Label, g.Title, g.Group)
+		scope := mapAgyGroupScope(rawName)
+		limitID := mapAgyGroupLimitID(rawName, scope)
 		for _, b := range g.Buckets {
-			rows = append(rows, bucketToOutRow(scope, b))
+			rows = append(rows, bucketToOutRow(scope, limitID, b))
 		}
 	}
 	return rows
 }
 
-func bucketToOutRow(scope string, b agyUsageBucket) accounts.UsageRow {
+func bucketToOutRow(scope, limitID string, b agyUsageBucket) accounts.UsageRow {
 	rem := 1.0
 	if b.RemainingFraction != nil {
 		rem = *b.RemainingFraction
 	}
 	kind, group, winSec := mapAgyBucketWindow(b.Window, scope)
-	return accounts.NewUsageRow(kind, group, scope, winSec, (1.0-rem)*100.0, cleanAgyResetTime(b.ResetTime))
+	// Antigravity remaining_fraction 为连续浮点比例，显式步长为 0。
+	return accounts.NewUsageRow(kind, group, scope, winSec, (1.0-rem)*100.0, cleanAgyResetTime(b.ResetTime)).
+		WithMeta(limitID, 0)
+}
+
+func mapAgyGroupLimitID(rawName, scope string) string {
+	lower := strings.ToLower(strings.TrimSpace(cmp.Or(scope, rawName)))
+	switch {
+	case strings.Contains(lower, "gemini"):
+		return "gemini"
+	case strings.Contains(lower, "claude") || strings.Contains(lower, "gpt"):
+		return "claude_gpt"
+	}
+	var b strings.Builder
+	prevSep := false
+	for _, r := range lower {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevSep = false
+		} else if !prevSep && b.Len() > 0 {
+			b.WriteByte('_')
+			prevSep = true
+		}
+	}
+	return strings.TrimRight(b.String(), "_")
 }
 
 // markDefaultActive 标出 Antigravity 默认展示的额度窗口：优先 Gemini 周限，其次任意周限中用量最高的，最后退回全部窗口中最高的。

@@ -32,8 +32,10 @@ type Args struct {
 	ByAgent        bool
 	BySession      bool
 	ClaudeHome     string
+	CodexHome      string
+	AgyHome        string
 	SwitchStateDir string // claude-switch 的状态目录，同步时核对账号编号
-	DataDir        string // 数据库 usage.db、读数 rate-limits[.<账号>].jsonl 与会话账号登记 session-accounts.jsonl 所在目录
+	DataDir        string // 数据库 usage.db、读数 rate-limits*.jsonl 与统一账号日志所在目录
 	PricingURL     string
 	Since          string
 	Until          string
@@ -49,6 +51,11 @@ type Args struct {
 // rateLimitLog 是账号的 7 天窗口读数文件（reading.LogPath）。
 func (a *Args) rateLimitLog(account string) string { return reading.LogPath(a.DataDir, account) }
 
+// rateLimitLogFor 返回 (tool, account) 对应的读数文件路径。
+func (a *Args) rateLimitLogFor(tool, account string) string {
+	return reading.LogPathFor(a.DataDir, tool, account)
+}
+
 // sessionAccountLog 是会话账号登记文件。
 func (a *Args) sessionAccountLog() string {
 	return acctlog.SessionLogPath(a.DataDir)
@@ -62,26 +69,20 @@ func envPath(name, def string) string {
 	return def
 }
 
-// repriceOnRuleChange：计价规则变更后，已入库的请求按新规则重算一次。新库里还没有请求，重算是空的，直接记上当前版本。
-func repriceOnRuleChange(ctx *Context) error {
-	db := ctx.DB
-	version, err := db.userVersion()
-	if err != nil {
-		return err
-	}
-	if version >= pricingRulesVersion {
-		return nil
-	}
-	for _, name := range sourceNames() {
-		if err := ctx.RepriceAll(sources[name]); err != nil {
-			return err
-		}
-	}
-	return db.setUserVersion(pricingRulesVersion)
-}
-
 // alignPrices 补齐价格并重算缺价请求；返回本次是否刷新过价格。
 func alignPrices(db *DB, ctx *Context, src Source, refreshed bool) (bool, error) {
+	if src.BuiltInPricing() {
+		unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
+		if err != nil {
+			return false, err
+		}
+		if unpriced != nil {
+			if err := ctx.RepriceMissing(src); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	}
 	// 上次对齐之后才出现的新模型触发提前对齐；一直查不到价的旧模型不反复重试
 	aligned, err := lastAlignedAt(db, src)
 	if err != nil {
@@ -203,7 +204,7 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 	}
 	state.RefreshedNow = refreshed
 	block.Prices = state
-	if state.LastAlignedAt == nil {
+	if !src.BuiltInPricing() && state.LastAlignedAt == nil {
 		ctx.warn(fmt.Sprintf("%s: 尚无已采集价格，金额无法计算；联网后加 --refresh-prices 重跑（不加时距上次尝试满一小时才再抓）", name))
 	}
 	switch args.Command {
@@ -307,9 +308,6 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 	}
 	if err == nil {
 		err = ensureFirstPrices(ctx)
-	}
-	if err == nil {
-		err = repriceOnRuleChange(ctx)
 	}
 	if err == nil && local {
 		err = ctx.syncLocal()

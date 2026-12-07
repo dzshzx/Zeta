@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/reading"
 )
 
 func toCoreAPISnapshot(t *testing.T, s accounts.Snapshot) coreapi.QuotaSnapshot {
@@ -140,6 +141,7 @@ func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T)
 }
 
 func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	home := t.TempDir()
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-tok","account_id":"acct-codex-multi"}}`)
 	qs := NewQuotaStore(home)
@@ -204,5 +206,17 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 	emptyInfo, err := FormatRateLimitEventInfo(json.RawMessage(`{"rateLimits":{}}`))
 	if err != nil || emptyInfo != nil {
 		t.Fatalf("空窗口通知应忽略：info=%s err=%v", emptyInfo, err)
+	}
+
+	// 6. 核对默认桶与 Spark 桶的 LimitID / WindowMinutes / 显式步长 1 及自动落盘读数日志
+	if stored.Windows[0].LimitID != "codex" || stored.Windows[0].WindowMinutes != 300 || stored.Windows[0].Step != 1 ||
+		stored.Windows[1].LimitID != "codex" || stored.Windows[1].WindowMinutes != 10080 || stored.Windows[1].Step != 1 ||
+		stored.Windows[2].LimitID != "codex_bengalfox" || stored.Windows[2].WindowMinutes != 300 || stored.Windows[2].Step != 1 ||
+		stored.Windows[3].LimitID != "codex_bengalfox" || stored.Windows[3].WindowMinutes != 10080 || stored.Windows[3].Step != 1 {
+		t.Fatalf("Codex 窗口元数据不符：%+v", stored.Windows)
+	}
+	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "codex", "codex"))
+	if err != nil || bad != 0 || len(lines) != 4 {
+		t.Fatalf("Codex ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
 	}
 }

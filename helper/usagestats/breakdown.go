@@ -25,7 +25,9 @@ type ModelRow struct {
 
 func modelBreakdown(db *DB, book *PriceBook, key []any) ([]ModelRow, error) {
 	rows, err := db.Query(
-		"SELECT model, tier, COUNT(*) n, SUM(input_tokens) i, SUM(cached_input_tokens) c, "+
+		"SELECT model, tier, COUNT(*) n, "+
+			"SUM(fresh_input_tokens + cached_input_tokens + cache_write_5m_tokens + cache_write_1h_tokens) i, "+
+			"SUM(cached_input_tokens) c, "+
 			"SUM(cache_write_5m_tokens) w5, SUM(cache_write_1h_tokens) w1, SUM(output_tokens) o, "+
 			"SUM(reasoning_tokens) r, SUM(cost) amount, SUM(cost IS NULL) unpriced FROM "+memberSQL+" "+
 			"GROUP BY model, tier ORDER BY amount DESC", key...)
@@ -66,7 +68,8 @@ type AgentRow struct {
 
 func agentBreakdown(db *DB, key []any, total float64) ([]AgentRow, error) {
 	rows, err := db.Query(
-		"SELECT agent, model, effort, tier, COUNT(*) n, COUNT(DISTINCT file) sessions, SUM(input_tokens) i, "+
+		"SELECT agent, model, effort, tier, COUNT(*) n, COUNT(DISTINCT file) sessions, "+
+			"SUM(fresh_input_tokens + cached_input_tokens + cache_write_5m_tokens + cache_write_1h_tokens) i, "+
 			"SUM(cached_input_tokens) c, SUM(output_tokens) o, SUM(cost) amount FROM "+memberSQL+" "+
 			"GROUP BY agent, model, effort, tier ORDER BY amount DESC", key...)
 	if err != nil {
@@ -98,7 +101,9 @@ func sessionOf(file string) (string, bool) {
 	if head, _, ok := strings.Cut(file, "/subagents/"); ok {
 		return head, true
 	}
-	return strings.TrimSuffix(file, ".jsonl"), false
+	name := strings.TrimSuffix(file, ".jsonl.zst")
+	name = strings.TrimSuffix(name, ".jsonl")
+	return name, false
 }
 
 // SessionRow 是 --by-session 的一个会话。
@@ -132,7 +137,8 @@ type sessionAcc struct {
 // quota_percent（没有估算时为 nil）。按金额降序。
 func sessionBreakdown(db *DB, key []any, total float64, quota *float64) ([]SessionRow, error) {
 	rows, err := db.Query(
-		"SELECT file, MIN(agent) agent, COUNT(*) n, MIN(ts) first, MAX(ts) last, SUM(input_tokens) i, "+
+		"SELECT file, MIN(agent) agent, COUNT(*) n, MIN(ts) first, MAX(ts) last, "+
+			"SUM(fresh_input_tokens + cached_input_tokens + cache_write_5m_tokens + cache_write_1h_tokens) i, "+
 			"SUM(cached_input_tokens) c, SUM(output_tokens) o, SUM(cost) amount FROM "+memberSQL+" GROUP BY file", key...)
 	if err != nil {
 		return nil, err

@@ -21,11 +21,12 @@ type QuotaEstimate struct {
 	tickUsed     float64
 }
 
-// readingPoint 是 (used_percent, 读数时刻的周期累计金额)；drop 为真表示这条读数是周期内的回落。
+// readingPoint 是 (used_percent, 读数时刻的周期累计金额, 显式精度步长)；drop 为真表示这条读数是周期内的回落。
 type readingPoint struct {
 	used float64
 	cost float64
 	drop bool
+	step float64
 }
 
 // quotaSegment 是两次回落之间的一段读数：base 是段的起点（第一段是周期起点，金额与百分比都从零算；
@@ -60,15 +61,6 @@ func splitSegments(points []readingPoint) []quotaSegment {
 	return segs
 }
 
-func allIntegers(points []readingPoint) bool {
-	for _, p := range points {
-		if p.used != math.Trunc(p.used) {
-			return false
-		}
-	}
-	return true
-}
-
 // estimateQuota 的 points 按时间排序。
 //
 // ratio 用读数直接相除；delta 用两次读数上跳之间的金额增量，能抵消周期里
@@ -76,6 +68,7 @@ func allIntegers(points []readingPoint) bool {
 // 周期内的回落（官方中途清零或重算档位）把读数切成几段：ratio 取各段金额增量之和
 // 除以各段百分比增量之和，delta 的上跳只在段内配对；跨过回落的那段金额两边都不计。
 // 没有回落时只有一段，两种口径与按整个周期算相同。
+// 仅当末条读数显式携带步长 step > 0 时按 [used, used+step) 计算 RatioRange；连续精度（step == 0）不给区间。
 func estimateQuota(points []readingPoint) *QuotaEstimate {
 	if len(points) == 0 {
 		return nil
@@ -107,9 +100,10 @@ func estimateQuota(points []readingPoint) *QuotaEstimate {
 		observedSpan: observedSpan,
 		tickUsed:     tickUsed,
 	}
-	if len(segs) == 1 && allIntegers(points) {
-		// 读数按整数取整：真实占比落在 [used, used+1) 内；有回落时起点不是零，不给区间
-		out.RatioRange = []float64{roundTo(cost/(used+1)*100, 2), out.Ratio}
+	if len(segs) == 1 && segs[0].last.step > 0 {
+		// 显式步长 > 0 时真实占比落在 [used, used+step) 内；有回落时起点不是零，不给区间
+		step := segs[0].last.step
+		out.RatioRange = []float64{roundTo(cost/(used+step)*100, 2), out.Ratio}
 	}
 	if tickUsed >= 3 {
 		out.Delta = floatp(roundTo(tickCost/tickUsed*100, 2))
@@ -145,9 +139,11 @@ ORDER BY 1`, src.Name())
 	if err != nil {
 		return nil, err
 	}
-	limitIDs := make([]string, len(rows))
-	for i, r := range rows {
-		limitIDs[i] = r.Str("lid")
+	limitIDs := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if lid := r.Str("lid"); isSubscriptionPool(lid) {
+			limitIDs = append(limitIDs, lid)
+		}
 	}
 	var cycles []Cycle
 	for _, lid := range limitIDs {
@@ -398,7 +394,7 @@ func cycleReadings(db *DB, src Source, c Cycle) ([]Row, error) {
 		return nil, nil
 	}
 	return db.Query(
-		"SELECT ts, used_percent, plan, dropped_from FROM readings WHERE source=? AND limit_id=? AND resets_at=? ORDER BY ts",
+		"SELECT ts, used_percent, step, plan, dropped_from FROM readings WHERE source=? AND limit_id=? AND resets_at=? ORDER BY ts",
 		src.Name(), c.LimitID, c.ResetsAt)
 }
 
@@ -411,7 +407,12 @@ func readingPoints(readings []Row, events []costEvent) []readingPoint {
 			running += events[i].cost
 			i++
 		}
-		points = append(points, readingPoint{rd.Float("used_percent"), running, !rd.IsNull("dropped_from")})
+		points = append(points, readingPoint{
+			used: rd.Float("used_percent"),
+			cost: running,
+			drop: !rd.IsNull("dropped_from"),
+			step: rd.Float("step"),
+		})
 	}
 	return points
 }
@@ -482,7 +483,8 @@ func dailyReport(db *DB, src Source, days int) ([]*DayReport, error) {
 	start := float64(time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()).Unix())
 	start -= float64(days-1) * 86400
 	rows, err := db.Query(
-		"SELECT date(ts, 'unixepoch', 'localtime') day, model, COUNT(*) n, SUM(input_tokens) i, "+
+		"SELECT date(ts, 'unixepoch', 'localtime') day, model, COUNT(*) n, "+
+			"SUM(fresh_input_tokens + cached_input_tokens + cache_write_5m_tokens + cache_write_1h_tokens) i, "+
 			"SUM(cached_input_tokens) c, SUM(output_tokens) o, SUM(cost) amount FROM events "+
 			"WHERE source=? AND ts>=? GROUP BY day, model ORDER BY day, amount DESC", src.Name(), start)
 	if err != nil {

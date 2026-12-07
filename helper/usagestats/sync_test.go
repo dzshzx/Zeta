@@ -84,34 +84,36 @@ func syncUkeys(t *testing.T, ctx *Context, account string) string {
 	return strings.Join(keys, ",")
 }
 
-// 整份往返：各账号（含 claude-switch add 加的号）的请求与读数原样过去，字段逐一还原，金额由收方重算；
-// 非账号目标与旧库别的限额名不发；同一份再收一次不重复计数。
+// 整份往返：各账号（含多工具与非订阅池 fast 请求）的请求与读数原样过去，字段逐一还原，金额由收方重算；
+// 非账号目标不发；同一份再收一次不重复计数。
 func TestMessageRoundTrip(t *testing.T) {
 	a := newTestContext(t)
-	ev := testEvent("m1", 1790000000.123, "proj/s.jsonl", "claude-opus-5", weekLimitID, 1500)
+	ev := testEvent("m1", 1790000000.123, "proj/s.jsonl", "claude-opus-5", weekLimitID, 200)
 	ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens = 1000, 100, 200
 	ev.OutputTokens, ev.ReasoningTokens, ev.Agent, ev.Effort = 30, 7, strp("Explore"), strp("high")
 	mustAddEvent(t, a, accountSource("claude"), ev)
 	syncAddEvent(t, a, "work", "m2", 7200)
 	syncAddEvent(t, a, targetSource, "m_target", 7200)
-	mustAddEvent(t, a, accountSource("claude"), testEvent("m_codex", now()-7200, "f", "gpt", "codex", 10))
-	if _, err := a.AddReading("work", weekLimitID, weekMinutes, 1790000100, 12.5, 1790442000, floatp(40)); err != nil {
+	fastEv := testEvent("m_fast", now()-7200, "f", "claude-opus-5", "extra_usage", 500)
+	fastEv.Tier = "fast"
+	mustAddEvent(t, a, accountSource("claude"), fastEv)
+	if _, err := a.AddReadingFull("work", "claude", "work", "", weekLimitID, weekMinutes, 1790000100, 12.5, 0.1, 1790442000, floatp(40)); err != nil {
 		t.Fatal(err)
 	}
 	data, end := syncMessage(t, a, map[string]int64{})
-	if end.Events != 2 || end.Readings != 1 {
-		t.Fatalf("发出 %d 条请求、%d 条读数，want 2 与 1", end.Events, end.Readings)
+	if end.Events != 3 || end.Readings != 1 {
+		t.Fatalf("发出 %d 条请求、%d 条读数，want 3 与 1", end.Events, end.Readings)
 	}
 
 	b := newTestContext(t)
 	stats := syncImport(t, b, data.Bytes())
-	if stats.EventsAdded != 2 || stats.ReadingsAdded != 1 || stats.Received != 3 {
+	if stats.EventsAdded != 3 || stats.ReadingsAdded != 1 || stats.Received != 4 {
 		t.Errorf("导入结果 %+v", stats)
 	}
 	got := mustQuery(t, b, "SELECT * FROM events WHERE ukey='m1'")[0]
-	for col, want := range map[string]any{"ts": 1790000000.123, "file": "proj/s.jsonl", "input_tokens": int64(1500),
+	for col, want := range map[string]any{"ts": 1790000000.123, "file": "proj/s.jsonl", "fresh_input_tokens": int64(200),
 		"cached_input_tokens": int64(1000), "cache_write_5m_tokens": int64(100), "cache_write_1h_tokens": int64(200),
-		"output_tokens": int64(30), "reasoning_tokens": int64(7), "agent": "Explore", "effort": "high"} {
+		"output_tokens": int64(30), "reasoning_tokens": int64(7), "agent": "Explore", "effort": "high", "limit_id": weekLimitID} {
 		if got[col] != want {
 			t.Errorf("m1.%s = %v，want %v", col, got[col], want)
 		}
@@ -120,14 +122,17 @@ func TestMessageRoundTrip(t *testing.T) {
 		t.Errorf("m1 没有按收方价格表算金额或没记出处: %v", got)
 	}
 	r := mustQuery(t, b, "SELECT * FROM readings")[0]
-	if r.Str("source") != "work" || r.Float("used_percent") != 12.5 || r.Float("dropped_from") != 40 {
+	if r.Str("source") != "work" || r.Float("used_percent") != 12.5 || r.Float("step") != 0.1 || r.Float("dropped_from") != 40 {
 		t.Errorf("读数 = %v", r)
 	}
-	if n := count(t, b, "events", "source='@target' OR ukey='m_codex'"); n != 0 {
-		t.Errorf("非账号目标或别的限额名的请求被发了 %d 条", n)
+	if n := count(t, b, "events", "source='@target'"); n != 0 {
+		t.Errorf("非账号目标被发了 %d 条", n)
+	}
+	if n := count(t, b, "events", "ukey='m_fast' AND limit_id='extra_usage'"); n != 1 {
+		t.Errorf("extra_usage fast 请求未全量同步: %d", n)
 	}
 	again := syncImport(t, b, data.Bytes())
-	if again.EventsAdded != 0 || again.ReadingsAdded != 0 || count(t, b, "events", "") != 2 {
+	if again.EventsAdded != 0 || again.ReadingsAdded != 0 || count(t, b, "events", "") != 3 {
 		t.Errorf("再收一次: %+v，库里 %d 条", again, count(t, b, "events", ""))
 	}
 }

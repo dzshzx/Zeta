@@ -24,11 +24,11 @@ func claudeLine(t *testing.T, edit func(rec, msg, usage obj)) string {
 	return string(b)
 }
 
-// eventTokens 是一条请求入库后的 input、cached、5m、1h、output、reasoning。
+// eventTokens 是一条请求入库后的 fresh_input、cached、5m、1h、output、reasoning。
 type eventTokens [6]int64
 
 func TestClaudeLineAcceptanceRules(t *testing.T) {
-	base := eventTokens{1302, 1000, 100, 200, 10, 0}
+	base := eventTokens{2, 1000, 100, 200, 10, 0}
 	usage := func(key, value string) func(rec, msg, usage obj) {
 		return func(_, _, u obj) { u[key] = raw(value) }
 	}
@@ -46,12 +46,12 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 		bad  bool         // 不入库时是否按坏行跳过
 	}{
 		{name: "原样", edit: func(_, _, _ obj) {}, want: &base},
-		{name: "input 空串当 0", edit: usage("input_tokens", `""`), want: &eventTokens{1300, 1000, 100, 200, 10, 0}},
-		{name: "input false 当 0", edit: usage("input_tokens", `false`), want: &eventTokens{1300, 1000, 100, 200, 10, 0}},
-		{name: "input true 当 1", edit: usage("input_tokens", `true`), want: &eventTokens{1301, 1000, 100, 200, 10, 0}},
-		{name: "input null 当 0", edit: usage("input_tokens", `null`), want: &eventTokens{1300, 1000, 100, 200, 10, 0}},
-		{name: "input 空数组当 0", edit: usage("input_tokens", `[]`), want: &eventTokens{1300, 1000, 100, 200, 10, 0}},
-		{name: "input 空对象当 0", edit: usage("input_tokens", `{}`), want: &eventTokens{1300, 1000, 100, 200, 10, 0}},
+		{name: "input 空串当 0", edit: usage("input_tokens", `""`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
+		{name: "input false 当 0", edit: usage("input_tokens", `false`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
+		{name: "input true 当 1", edit: usage("input_tokens", `true`), want: &eventTokens{1, 1000, 100, 200, 10, 0}},
+		{name: "input null 当 0", edit: usage("input_tokens", `null`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
+		{name: "input 空数组当 0", edit: usage("input_tokens", `[]`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
+		{name: "input 空对象当 0", edit: usage("input_tokens", `{}`), want: &eventTokens{0, 1000, 100, 200, 10, 0}},
 		{name: "input 小数向零截断", edit: usage("input_tokens", `2.9`), want: &base},
 		{name: "input 指数写法", edit: usage("input_tokens", `2e0`), want: &base},
 		{name: "output 带 .0", edit: usage("output_tokens", `10.0`), want: &base},
@@ -60,11 +60,11 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 		{name: "5m 为 null 时取总写入减 1h", edit: func(_, _, u obj) {
 			u["cache_creation_input_tokens"] = 500
 			u["cache_creation"] = raw(`{"ephemeral_5m_input_tokens": null, "ephemeral_1h_input_tokens": 200}`)
-		}, want: &eventTokens{1502, 1000, 300, 200, 10, 0}},
+		}, want: &eventTokens{2, 1000, 300, 200, 10, 0}},
 		{name: "5m 为数字字符串", edit: usage("cache_creation", `{"ephemeral_5m_input_tokens": "7"}`), bad: true},
-		{name: "cache_creation 空数组当空对象", edit: usage("cache_creation", `[]`), want: &eventTokens{1302, 1000, 300, 0, 10, 0}},
+		{name: "cache_creation 空数组当空对象", edit: usage("cache_creation", `[]`), want: &eventTokens{2, 1000, 300, 0, 10, 0}},
 		{name: "cache_creation 是字符串", edit: usage("cache_creation", `"x"`), bad: true},
-		{name: "thinking 计入 reasoning", edit: usage("output_tokens_details", `{"thinking_tokens": 7}`), want: &eventTokens{1302, 1000, 100, 200, 10, 7}},
+		{name: "thinking 计入 reasoning", edit: usage("output_tokens_details", `{"thinking_tokens": 7}`), want: &eventTokens{2, 1000, 100, 200, 10, 7}},
 		{name: "output_tokens_details 是数字", edit: usage("output_tokens_details", `5`), bad: true},
 		{name: "usage 空数组", edit: message("usage", `[]`)},
 		{name: "usage 非空数组", edit: message("usage", `[1]`), bad: true},
@@ -110,7 +110,7 @@ func TestClaudeLineAcceptanceRules(t *testing.T) {
 				t.Fatalf("入库 %d 条、表里 %d 行，期望 1", n, len(rows))
 			}
 			r := rows[0]
-			got := eventTokens{r.Int("input_tokens"), r.Int("cached_input_tokens"), r.Int("cache_write_5m_tokens"),
+			got := eventTokens{r.Int("fresh_input_tokens"), r.Int("cached_input_tokens"), r.Int("cache_write_5m_tokens"),
 				r.Int("cache_write_1h_tokens"), r.Int("output_tokens"), r.Int("reasoning_tokens")}
 			if got != *c.want {
 				t.Errorf("计数 = %v，期望 %v", got, *c.want)

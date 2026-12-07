@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -181,7 +182,7 @@ func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
 	// ParseUsage 产出 UTC 时间，随后同值 rate_limit_event 不因时区 Location 不同误判 changed=true
 	prev := Snapshot{
 		Windows: []Window{{
-			Kind: "session", Group: "session", Used: 0.29,
+			Kind: "session", Group: "session", LimitID: "five_hour", WindowMinutes: 300, Step: 1, Used: 0.29,
 			ResetsAt: time.Unix(1_795_057_510, 0).In(time.FixedZone("CST", 8*3600)),
 			Severity: Normal, Label: "5 小时", LabelCode: "quotaSession",
 		}},
@@ -408,5 +409,110 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 	recovered, changed, err := ApplyEvent(&unavail, defaultUpdated, now.Add(5*time.Second))
 	if err != nil || !changed || recovered.Unavailable || len(recovered.Windows) != 1 {
 		t.Fatalf("空 status 有效 limits 应清除 Unavailable：changed=%v err=%v snap=%+v", changed, err, recovered)
+	}
+}
+
+func TestWindowMetadataAndExplicitStep(t *testing.T) {
+	// 1. Claude fixedWindows：utilization_precise 即使恰为整数 40.0 也标为步长 0.1；普通 utilization 标为 1。
+	raw := []byte(`{
+		"subscription_type": "max",
+		"rate_limits_available": true,
+		"rate_limits": {
+			"five_hour": {"utilization": 25, "resets_at": "2026-11-19T03:05:10Z"},
+			"seven_day": {"utilization": 40, "utilization_precise": 40.0, "resets_at": "2026-11-22T02:05:10Z"},
+			"seven_day_opus": {"utilization": 10, "resets_at": "2026-11-22T02:05:10Z"}
+		}
+	}`)
+	s, err := ParseUsage(raw, now)
+	if err != nil || len(s.Windows) != 3 {
+		t.Fatalf("ParseUsage = %+v (%v)", s, err)
+	}
+	if s.Windows[0].LimitID != "five_hour" || s.Windows[0].WindowMinutes != 300 || s.Windows[0].Step != 1 {
+		t.Fatalf("five_hour 元数据不对：%+v", s.Windows[0])
+	}
+	if s.Windows[1].LimitID != "seven_day" || s.Windows[1].WindowMinutes != 10080 || s.Windows[1].Step != 0.1 {
+		t.Fatalf("seven_day 元数据不对：%+v", s.Windows[1])
+	}
+	if s.Windows[2].LimitID != "seven_day_opus" || s.Windows[2].WindowMinutes != 10080 || s.Windows[2].Step != 1 {
+		t.Fatalf("seven_day_opus 元数据不对：%+v", s.Windows[2])
+	}
+
+	// 2. UsageRow.WithMeta 显式透传 limit_id 与 step=0（连续浮点）
+	rowsRaw, err := MarshalUsagePayload("antigravity", "", []UsageRow{
+		NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 40, "2026-11-22T02:05:10Z").WithMeta("gemini", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := ParseUsage(rowsRaw, now)
+	if err != nil || len(s2.Windows) != 1 {
+		t.Fatalf("ParseUsage(agy) = %+v (%v)", s2, err)
+	}
+	if s2.Windows[0].LimitID != "gemini" || s2.Windows[0].WindowMinutes != 10080 || s2.Windows[0].Step != 0 {
+		t.Fatalf("显式 step=0 透传失败：%+v", s2.Windows[0])
+	}
+}
+
+func TestParseQuotaPayloadShapesAndErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		raw       string
+		wantCount int
+	}{
+		{"rate_limit_event", `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"seven_day":{"utilization":0.9,"resetsAt":1795313110}}}}`, 1},
+		{"bare_info", `{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1795057510},"seven_day":{"utilization":0.4,"resetsAt":1795313110}}}`, 2},
+		{"get_usage", `{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":40,"utilization_precise":40.3,"resets_at":"2026-11-22T02:05:10Z"}}}`, 1},
+		{"unavailable", `{"rate_limits_available":false}`, 0},
+		{"status_allowed", `{"status":"allowed"}`, 0},
+		{"status_warning", `{"status":"allowed_warning"}`, 0},
+		{"status_rejected", `{"status":"rejected","resetsAt":1795057510}`, 0},
+	} {
+		snap, err := ParseQuotaPayload([]byte(tc.raw), now)
+		if err != nil || len(snap.Windows) != tc.wantCount {
+			t.Fatalf("%s: snap=%+v err=%v, want %d windows", tc.name, snap, err, tc.wantCount)
+		}
+	}
+
+	for _, bad := range []string{
+		`{"type":"assistant"}`,
+		`{"status":"ok"}`,
+		`{"type":"assistant","status":"completed"}`,
+		`{"status":"SUCCESS","command":{}}`,
+		`[1]`,
+		`not json`,
+		`null`,
+		`{}`,
+		`{"rate_limit_info":3}`,
+		`{"unifiedWindows":null}`,
+	} {
+		if _, err := ParseQuotaPayload([]byte(bad), now); !errors.Is(err, ErrNotUsage) {
+			t.Errorf("%s: err = %v, want ErrNotUsage", bad, err)
+		}
+	}
+}
+
+func TestApplyEventUpgradesLegacyWindowMetadata(t *testing.T) {
+	// 磁盘残留旧缓存缺少 limit_id / window_minutes / step（反序列化后 Step=0）；
+	// 收到同值 rate_limit_event 时应视为变更并补全 Step=1，避免读数日志误写 step=0。
+	legacy := Snapshot{
+		Windows: []Window{{
+			Kind: "session", Group: "session", Used: 0.29,
+			ResetsAt: time.Unix(1_795_057_510, 0).UTC(),
+			Severity: Normal, Label: "5 小时", LabelCode: "quotaSession",
+		}},
+		UpdatedAt: now,
+	}
+	ev := []byte(`{"unifiedWindows":{"five_hour":{"utilization":0.29,"resetsAt":1795057510}}}`)
+	next, changed, err := ApplyEvent(&legacy, ev, now.Add(time.Second))
+	if err != nil || !changed || len(next.Windows) != 1 {
+		t.Fatalf("旧缓存升级应返回 changed=true：changed=%v err=%v wins=%+v", changed, err, next.Windows)
+	}
+	w := next.Windows[0]
+	if w.LimitID != "five_hour" || w.WindowMinutes != 300 || w.Step != 1 {
+		t.Fatalf("升级后的窗口元数据不对：%+v", w)
+	}
+	entries := SnapshotReadingEntries("claude", "work", "acct-1", next)
+	if len(entries) != 1 || entries[0].Step != 1 || entries[0].LimitID != "five_hour" || entries[0].WindowMinutes != 300 {
+		t.Fatalf("读数条目步长不对：%+v", entries)
 	}
 }
