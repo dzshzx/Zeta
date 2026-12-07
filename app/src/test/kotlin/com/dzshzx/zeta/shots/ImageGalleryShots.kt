@@ -138,6 +138,45 @@ class ImageGalleryShots : ShotTest() {
         shoot("chat-image-viewer", prepare = { openSecondInViewer() }) { Answer(item) }
     }
 
+    /** 纯白浅色竖图下的全屏看图：核对深色玻璃顶栏返回钮与底栏胶囊在纯白背景上的压暗与白色图标可读性。 */
+    @Test
+    fun viewerOnWhiteImage() {
+        Fixtures.readyRuntime(app)
+        val whiteImage =
+            InlineImage(
+                "shot:white",
+                testPicture(600, 1400, 0xFFF8F9FA.toInt(), "").substringAfter(";base64,"),
+            )
+        val body = "纯白图："
+        val item =
+            AnswerItem(
+                id = "a-white",
+                text = body,
+                streaming = false,
+                answerImages = AnswerImages(text = body, groups = listOf(listOf(whiteImage))),
+            )
+        shoot(
+            "chat-image-viewer-white",
+            prepare = {
+                awaitImages()
+                onAllNodesWithContentDescription(Strings.chatImage()).onLast().performClick()
+                awaitMain(5_000) {
+                    mainClock.advanceTimeByFrame()
+                    onAllNodesWithContentDescription(Strings.chatBack())
+                        .fetchSemanticsNodes()
+                        .isNotEmpty() &&
+                        listOf("保存到相册", "分享").all {
+                            onAllNodes(hasContentDescription(it) and isEnabled())
+                                .fetchSemanticsNodes()
+                                .isNotEmpty()
+                        }
+                }
+            },
+        ) {
+            Answer(item)
+        }
+    }
+
     /** 全屏看图时点一下图：顶栏、页码和保存、分享一起收起，只剩图。 */
     @Test
     fun viewerImmersive() {

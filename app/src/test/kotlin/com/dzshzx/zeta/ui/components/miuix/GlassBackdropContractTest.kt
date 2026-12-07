@@ -40,6 +40,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -526,5 +527,81 @@ class GlassBackdropContractTest : ShotTest() {
         assertNotNull("底栏应拿到边栏合成背景", bottomEffectiveBackdrop)
         assertNotSame("底栏玻璃控件应串联采样边栏合成背景而非原始页面图", pageBackdrop, bottomEffectiveBackdrop)
         assertTrue("底栏应下发 LocalInGlassTopBar 供栏内玻璃控件使用", bottomInGlassBar)
+    }
+
+    @Test
+    fun glassPanelSuppressesNestedBackdropSamplingWhileKeepingPageBackdropForPopups() {
+        var outsideBackdrop: Backdrop? = null
+        var insideBackdrop: Backdrop? = null
+        var insidePageBackdrop: Backdrop? = null
+        var composerToolsBackdrop: Backdrop? = null
+        var composerInGlassPanel = false
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val page = rememberPageBackdrop()
+                PageBlurHost(page) {
+                    val edge = rememberEdgeBarGlass(page!!)
+                    EdgeBarBackdropHost(edge.buttons) {
+                        outsideBackdrop = currentGlassBackdrop()
+                        OnGlassPanel {
+                            insideBackdrop = currentGlassBackdrop()
+                            insidePageBackdrop = LocalPageBackdrop.current
+                        }
+                        Composer(
+                            state = TextFieldState(),
+                            busy = false,
+                            enabled = true,
+                            attachments = emptyList(),
+                            files = emptyList(),
+                            commands = emptyList(),
+                            onPickImages = {},
+                            onTakePhoto = {},
+                            onPickFiles = {},
+                            onPickFolder = null,
+                            onEnterPath = {},
+                            onOpenPrompts = {},
+                            onRemoveAttachment = {},
+                            onRemoveFile = {},
+                            onSlashTyped = {},
+                            onSend = {},
+                            onStop = {},
+                            tools = {
+                                composerInGlassPanel = LocalOnGlassPanel.current
+                                composerToolsBackdrop = currentGlassBackdrop()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        assertNotNull("玻璃面板外应能取到边栏合成背景", outsideBackdrop)
+        assertNull("OnGlassPanel 内应禁止二次采样底层背景", insideBackdrop)
+        assertNotNull("OnGlassPanel 内仍应保留 LocalPageBackdrop 供弹出菜单取样", insidePageBackdrop)
+        assertTrue("Composer 内部工具槽应位于 OnGlassPanel 内", composerInGlassPanel)
+        assertNull("Composer 内部按钮不应绕过输入浮岛二次采样底栏背景", composerToolsBackdrop)
+    }
+
+    @Test
+    fun clearGlassStylesGuardContrastAgainstOppositeToneBackdrops() {
+        var lightBrightness = 0f
+        var lightColorWhite = 0f
+        var darkDarker = 0f
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                val light = ClearGlass.style()
+                lightBrightness = light.blend.brightness
+                lightColorWhite = light.inner.colorWhite
+            }
+            ZetaTheme(darkTheme = true, windowBackdrop = true) {
+                val dark = ClearGlass.style()
+                darkDarker = dark.blend.darker
+            }
+        }
+        compose.waitForIdle()
+
+        assertTrue("浅色玻璃应配置暗背景托亮避免黑底黑图标", lightBrightness > 0f && lightColorWhite > 0f)
+        assertTrue("深色玻璃应开启亮背景自适应压暗避免白底白图标", darkDarker > 0f)
     }
 }

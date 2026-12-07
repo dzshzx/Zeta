@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.awaitCancellation
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -65,6 +66,11 @@ private fun clearStyle(
     rimLight: Float,
     tint: Color = Color.White,
     blurSmall: Float = 4.5f,
+    brightness: Float = 0f,
+    colorWhite: Float = 0f,
+    darker: Float = 0f,
+    darkerStart: Float = 0.6f,
+    darkerEnd: Float = 0.8f,
 ) =
     GlassStyle(
         blend =
@@ -75,17 +81,17 @@ private fun clearStyle(
                 curveD = 1.0f,
                 amount = 0f,
                 saturation = 1.12f,
-                brightness = 0f,
-                darker = 0f,
-                darkerStart = 0.6f,
-                darkerEnd = 0.8f,
+                brightness = brightness,
+                darker = darker,
+                darkerStart = darkerStart,
+                darkerEnd = darkerEnd,
             ),
         inner =
             GlassInner(
                 bottom = 0f,
                 tint = tint,
                 tintStrength = 1f,
-                colorWhite = 0f,
+                colorWhite = colorWhite,
                 colorMix = lift,
                 colorPow = 1f,
                 alpha = 1f,
@@ -107,9 +113,23 @@ private fun clearStyle(
         blur = GlassBlur(small = blurSmall, big = 300f),
     )
 
-// 小操作控件（圆钮、胶囊、搜索框）：高通透、约 1.5dp 极轻模糊，保留折射层次
-private val LightStyle = clearStyle(lift = 0.24f, rimLight = 1.25f)
-private val DarkStyle = clearStyle(lift = 0.18f, rimLight = 1.3f)
+// 小操作控件（圆钮、胶囊、搜索框）：高通透、约 1.5dp 极轻模糊，保留折射层次；
+// 浅色补暗底托亮、深色补亮底压暗，避免浮在反色图片或网页上时图标隐身
+private val LightStyle =
+    clearStyle(
+        lift = 0.52f,
+        rimLight = 1.25f,
+        brightness = 0.12f,
+        colorWhite = 1f,
+    )
+private val DarkStyle =
+    clearStyle(
+        lift = 0.18f,
+        rimLight = 1.3f,
+        darker = 0.68f,
+        darkerStart = 0.28f,
+        darkerEnd = 0.72f,
+    )
 
 // 输入浮岛面板（聊天输入栏、查找栏、外部会话卡）：微增厚柔糊（约 6.5dp）与雾底，保证多行输入不与背后正文叠字
 private val LightInputStyle =
@@ -223,11 +243,14 @@ object ClearGlass {
         )
 }
 
-/** 当前玻璃控件应采样的背景：在渐进模糊顶/底栏内优先取边栏合成背景，否则取整页背景。 */
+/**
+ * 当前玻璃控件应采样的背景：已在玻璃面板内（[LocalOnGlassPanel]）时返回 null，禁止二次采样底层绕过外层模糊； 否则在渐进模糊顶/底栏内优先取边栏合成背景，再退回整页背景。
+ */
 @Composable
 @ReadOnlyComposable
 internal fun currentGlassBackdrop(): Backdrop? =
-    LocalEdgeBarBackdrop.current ?: LocalPageBackdrop.current
+    if (LocalOnGlassPanel.current) null
+    else LocalEdgeBarBackdrop.current ?: LocalPageBackdrop.current
 
 /** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =
@@ -268,7 +291,7 @@ private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
 
 /**
  * 透明液态玻璃表面：取样 [backdrop]（必须录在当前玻璃元素之外），按 [shape] 渲染折射、内高光边与紧贴微托影， 并在轮廓外侧描一道 0.5dp 压暗细线；[backdrop] 为
- * null 时按需退回 [fallback]。
+ * null 或处于玻璃面板内（[LocalOnGlassPanel]）时退回 [fallback]，避免玻璃套玻璃穿透外层模糊。
  */
 @Composable
 fun Modifier.clearGlass(
@@ -280,7 +303,7 @@ fun Modifier.clearGlass(
         Modifier.background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
     },
 ): Modifier {
-    if (backdrop == null) return then(fallback())
+    if (backdrop == null || LocalOnGlassPanel.current) return then(fallback())
     return glassPanel(
             backdrop = backdrop,
             shape = shape,
@@ -292,11 +315,13 @@ fun Modifier.clearGlass(
         .outerEdge(edgeShape)
 }
 
-/** 胶囊/圆形透明液态玻璃表面：圆钮、操作胶囊组、搜索胶囊共用，无背景图时退回带外沿细线的实底胶囊。 */
+/** 胶囊/圆形透明液态玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；无背景图或处于玻璃面板内时退回带外沿细线的柔和浅底。 */
 @Composable
 fun Modifier.clearGlassCapsule(
     backdrop: Backdrop?,
-    fallbackFill: Color = GlassTopAppBarDefaults.buttonFill(),
+    fallbackFill: Color =
+        if (LocalOnGlassPanel.current) MiuixTheme.colorScheme.tonalFill
+        else GlassTopAppBarDefaults.buttonFill(),
 ): Modifier =
     clearGlass(
         backdrop = backdrop,

@@ -87,6 +87,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
@@ -202,44 +203,46 @@ fun Composer(
                 .border(1.dp, talkBorder, ChatPanelShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)
-        if (attachments.isNotEmpty() || files.isNotEmpty()) {
-            ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
-        }
-        ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
-        val lang = com.dzshzx.zeta.i18n.UiLanguage.current
-        val attachEntries =
-            remember(
-                onTakePhoto,
-                onPickImages,
-                onPickFiles,
-                onPickFolder,
-                onEnterPath,
-                onOpenPrompts,
-                lang,
-            ) {
-                attachmentMenuEntries(
-                    onTakePhoto = onTakePhoto,
-                    onPickImages = onPickImages,
-                    onPickFiles = onPickFiles,
-                    onPickFolder = onPickFolder,
-                    onEnterPath = onEnterPath,
-                    onOpenPrompts = onOpenPrompts,
-                )
+        OnGlassPanel {
+            ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)
+            if (attachments.isNotEmpty() || files.isNotEmpty()) {
+                ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
             }
-        ComposerActionRow(
-            state = state,
-            talk = talk,
-            cancelling = cancelling,
-            busy = busy,
-            canSend = canSend,
-            enabled = enabled,
-            attachEntries = attachEntries,
-            tools = tools,
-            voice = voice,
-            onSend = onSend,
-            onStop = onStop,
-        )
+            ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
+            val lang = com.dzshzx.zeta.i18n.UiLanguage.current
+            val attachEntries =
+                remember(
+                    onTakePhoto,
+                    onPickImages,
+                    onPickFiles,
+                    onPickFolder,
+                    onEnterPath,
+                    onOpenPrompts,
+                    lang,
+                ) {
+                    attachmentMenuEntries(
+                        onTakePhoto = onTakePhoto,
+                        onPickImages = onPickImages,
+                        onPickFiles = onPickFiles,
+                        onPickFolder = onPickFolder,
+                        onEnterPath = onEnterPath,
+                        onOpenPrompts = onOpenPrompts,
+                    )
+                }
+            ComposerActionRow(
+                state = state,
+                talk = talk,
+                cancelling = cancelling,
+                busy = busy,
+                canSend = canSend,
+                enabled = enabled,
+                attachEntries = attachEntries,
+                tools = tools,
+                voice = voice,
+                onSend = onSend,
+                onStop = onStop,
+            )
+        }
     }
 }
 
