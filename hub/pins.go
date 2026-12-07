@@ -5,6 +5,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -45,8 +46,9 @@ func (h *Hub) PinnedKeys() []string {
 	return out
 }
 
-// TogglePin 置顶或取消置顶会话 s（sessions.pin）：只是标记，会话记录不动。界面先改，核心改完经 sessions.watch 推来；
-// 没改成时改回去，原因交给 failed（主线程上）。取消置顶时本机设置里还没迁过去的那一项也删掉。
+// TogglePin 置顶或取消置顶会话 s（sessions.pin）：只是标记，会话记录不动。置顶已归档会话时会一并取消归档，
+// 使其显示在侧栏置顶区。界面先改，核心改完经 sessions.watch 推来；没改成时改回去，原因交给 failed（主线程上）。
+// 取消置顶时本机设置里还没迁过去的那一项也删掉。
 func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if s.ID == "" {
 		return
@@ -55,14 +57,35 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if !pinned {
 		h.dropLocalPins(s.Backend, []string{s.ID})
 	}
-	h.patch(s, func(x *hostlink.Session) { x.Pinned = pinned })
+	archived := s.Archived
+	if cur, ok := h.Session(s.Backend, s.ID); ok {
+		archived = cur.Archived
+	}
+	unarchive := pinned && archived
+	h.patch(s, func(x *hostlink.Session) {
+		x.Pinned = pinned
+		if unarchive {
+			x.Archived = false
+		}
+	})
+	var pinDone atomic.Bool
 	h.each([]hostlink.Session{s}, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
-		return core.PinSession(ctx, s.ID, pinned)
+		if err := core.PinSession(ctx, s.ID, pinned); err != nil {
+			return err
+		}
+		pinDone.Store(true)
+		if unarchive {
+			return core.ArchiveSession(ctx, s.ID, false)
+		}
+		return nil
 	}, func(s hostlink.Session, err error) {
 		if err != nil {
 			h.patch(s, func(x *hostlink.Session) {
-				if x.Pinned == pinned { // 这期间又改过的不动
+				if !pinDone.Load() && x.Pinned == pinned { // 这期间又改过的不动
 					x.Pinned = !pinned
+				}
+				if unarchive && !x.Archived {
+					x.Archived = true
 				}
 			})
 		}

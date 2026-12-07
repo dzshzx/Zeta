@@ -283,10 +283,38 @@ func (h *Hub) MarkKeepAlive(convID string, u *Unattended) bool {
 	return true
 }
 
-// SendUser 发送用户主动发出的消息，并按中枢全局设置 BusySendMode 填写 Outgoing.Steer。
+// SendUser 发送用户主动发出的消息，并按中枢全局设置 BusySendMode 填写 Outgoing.Steer；
+// 发送成功后，若该会话处于已归档状态则自动取消归档，使其回到侧栏主列表。
 func (h *Hub) SendUser(ctx context.Context, conv *chat.Conversation, m coreapi.Outgoing) error {
 	m.Steer = h.Settings().BusySendMode() == settings.BusySendSteer
-	return conv.Send(ctx, m)
+	if err := conv.Send(ctx, m); err != nil {
+		return err
+	}
+	h.post(func() { h.unarchiveOnSend(conv) })
+	return nil
+}
+
+func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {
+	e := h.convs.findByConv(conv)
+	if e == nil {
+		return
+	}
+	sid := e.sessionID()
+	if sid == "" {
+		return
+	}
+	s, ok := h.Session(e.backend, sid)
+	if !ok {
+		s = e.session
+		s.Backend = e.backend
+		s.ID = sid
+	}
+	if !s.Archived {
+		return
+	}
+	h.SetArchived([]hostlink.Session{s}, false, func(err error) {
+		log.Printf("chat: auto-unarchive %s/%s failed: %v", s.Backend, s.ID, err)
+	})
 }
 
 // WaitReady 等待编号为 convID 的活跃对话就绪：
