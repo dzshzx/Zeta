@@ -79,6 +79,13 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	} else {
 		maps.Copy(c.answerImages, stamps)
 	}
+	if linkStamps := applyHistoryConversationLinks(read.reducer.Items, res.SessionExists); linkStamps != nil {
+		if c.convLinks == nil {
+			c.convLinks = linkStamps
+		} else {
+			maps.Copy(c.convLinks, linkStamps)
+		}
+	}
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
 	c.todoSeed = res.TodoSeed

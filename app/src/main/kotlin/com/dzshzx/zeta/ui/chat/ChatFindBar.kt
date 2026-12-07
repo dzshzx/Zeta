@@ -74,7 +74,7 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
             val written =
                 when {
                     item is AnswerItem && !item.streaming -> item.displayText
-                    item is ThoughtItem && !item.streaming -> item.text
+                    item is ThoughtItem && !item.streaming -> item.displayText
                     else -> null
                 }
             if (written != null) {

@@ -79,6 +79,9 @@ type HistoryResult struct {
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string
+	// SessionExists 是读历史时在 I/O 边界核对过的 conversation:// 会话存在性表（会话 ID → 是否存在）；
+	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复查盘。
+	SessionExists map[string]bool
 }
 
 // historyRead 是读出来并归约好的一段历史。
@@ -157,6 +160,13 @@ func (c *Conversation) loadHistory(file string) {
 		} else {
 			maps.Copy(c.answerImages, stamps)
 		}
+		if linkStamps := applyHistoryConversationLinks(read.reducer.Items, res.SessionExists); linkStamps != nil {
+			if c.convLinks == nil {
+				c.convLinks = linkStamps
+			} else {
+				maps.Copy(c.convLinks, linkStamps)
+			}
+		}
 		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)
@@ -209,6 +219,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	}
 	read := readHistory(fresh.res, fresh.file, "h", false)
 	c.answerImages = applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, fresh.res.FileVersions)
+	c.convLinks = applyHistoryConversationLinks(read.reducer.Items, fresh.res.SessionExists)
 	c.r = read.reducer
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)

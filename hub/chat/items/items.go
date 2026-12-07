@@ -53,6 +53,17 @@ type Item struct {
 	Steps []Step `json:"steps"`
 	// AnswerImages：answer 定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
 	AnswerImages *AnswerImages `json:"answer_images,omitempty"`
+	// RenderedText：answer / thought 定稿后经核心改写 conversation:// 链接得到的展示正文；无改写时为空。
+	RenderedText string `json:"rendered_text,omitempty"`
+	// ConversationLinks：answer / thought 定稿后核心识别出的 conversation:// 会话引用及存在性标记。
+	ConversationLinks []ConversationLink `json:"conversation_links,omitempty"`
+}
+
+// ConversationLink 记录核心从回答或思考中提取的一条 conversation:// 会话引用（对应 helper/sessionproto.ConversationLink）。
+type ConversationLink struct {
+	ID     string `json:"id"`
+	Label  string `json:"label,omitempty"`
+	Exists bool   `json:"exists"`
 }
 
 // AnswerImages 是回答正文里用 Markdown 引用的图片拆解结果（对应 helper/sessionproto.MarkdownImages）。
@@ -73,8 +84,12 @@ func (a *AnswerImages) Flat() []Image {
 	return all
 }
 
-// DisplayText 返回回答在界面上排版的正文：有拆出的 Markdown 图片时返回去图后的正文，否则返回原 Text。
+// DisplayText 返回回答或思考在界面上排版的正文：优先返回经核心解析改写后的 RenderedText，
+// 其次返回拆出 Markdown 图片后的正文，否则返回原 Text。
 func (it Item) DisplayText() string {
+	if it.RenderedText != "" {
+		return it.RenderedText
+	}
 	if it.AnswerImages != nil {
 		return it.AnswerImages.Text
 	}

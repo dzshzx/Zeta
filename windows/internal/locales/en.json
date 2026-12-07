@@ -884,6 +884,7 @@
   "chatUnwrapLines": "Don't wrap lines",
   "chatCopyAll": "Copy all",
   "chatFromSession": "From conversation {peer}",
+  "chatConversationNotFound": "Conversation not found on this host",
   "chatToggleFullText": "Expand or collapse the full text",
   "chatViewer": "Image viewer",
   "chatPreviousImage": "Previous image",

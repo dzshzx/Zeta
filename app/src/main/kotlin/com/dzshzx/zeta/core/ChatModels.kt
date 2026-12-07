@@ -129,6 +129,14 @@ fun withAttachedFiles(text: String, files: List<String>): String =
         files.joinToString("\n") { AttachedPaths.header(it) } +
             if (text.isEmpty()) "" else "\n\n$text"
 
+/** 回答或思考里解析出的一条 `conversation://` 会话引用（核心 `conversation_links`）。 */
+@Immutable
+data class ConversationLink(
+    val id: String,
+    val label: String = "",
+    val exists: Boolean = true,
+)
+
 /** 一段回答拆出的 Markdown 图片结果（核心 `answer_images`）：[text] 是去掉已提取图片语法后的展示正文，[groups] 是按原文空白/正文分组后的图片列表。 */
 @Immutable data class AnswerImages(val text: String, val groups: List<List<ImageRef>>)
 
@@ -138,10 +146,12 @@ data class AnswerItem(
     val text: String,
     val streaming: Boolean,
     val answerImages: AnswerImages? = null,
+    val renderedText: String? = null,
+    val conversationLinks: List<ConversationLink> = emptyList(),
 ) : ChatItem {
-    /** 界面上排版的正文：有拆出的 Markdown 图片时返回去图后的正文，否则返回原 [text]。 */
+    /** 界面上排版的正文：优先使用核心改写链接后的正文，其次使用拆出的 Markdown 图片去图后正文，否则返回原 [text]。 */
     val displayText: String
-        get() = answerImages?.text ?: text
+        get() = renderedText?.takeIf { it.isNotEmpty() } ?: answerImages?.text ?: text
 }
 
 /**
@@ -149,7 +159,17 @@ data class AnswerItem(
  * helper/transcript 的 KindThought）。
  */
 @Immutable
-data class ThoughtItem(override val id: String, val text: String, val streaming: Boolean) : ChatItem
+data class ThoughtItem(
+    override val id: String,
+    val text: String,
+    val streaming: Boolean,
+    val renderedText: String? = null,
+    val conversationLinks: List<ConversationLink> = emptyList(),
+) : ChatItem {
+    /** 界面上排版的正文：优先使用核心改写链接后的正文，否则返回原 [text]。 */
+    val displayText: String
+        get() = renderedText?.takeIf { it.isNotEmpty() } ?: text
+}
 
 /** 连续的思考与工具调用折叠成一组，对应 Eta 的“已完成 N 个步骤”。 */
 @Immutable

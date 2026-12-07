@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -45,6 +46,8 @@ type Chat struct {
 	LoadInlineImage func(key string) ([]byte, error)
 	// OpenSubagent：给了时，发起子代理的那一步点了调它（参数是那一步的 tool_use id），不在原地展开。
 	OpenSubagent func(toolUseID string)
+	// OpenConversation：给了时，回答或思考里点击了 conversation://<id> 链接，传给它验证并在当前主机打开该会话。
+	OpenConversation func(sessionID string)
 	// ExpandWork：思考与工具调用的卡片默认展开（子代理页看它的步骤时）。
 	ExpandWork bool
 	// WaitingPrompt：当前对话正在等待用户回应权限确认或提问；为真时暂停待批工具的呼吸动画与每秒耗时刷新。
@@ -139,9 +142,16 @@ func New() *Chat {
 	ch.answer.CodeBlock = codeBlockFor(&ch.answer)
 	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking)
 	onLink := func(raw string) {
-		if ch.linkCtx != nil {
-			OpenMarkdownLink(ch.linkCtx, raw, ch.OpenLink)
+		if ch.linkCtx == nil {
+			return
 		}
+		if id, ok := sessionproto.ParseConversationURL(raw); ok {
+			if ch.OpenConversation != nil {
+				ch.OpenConversation(id)
+			}
+			return
+		}
+		OpenMarkdownLink(ch.linkCtx, raw, ch.OpenLink)
 	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink

@@ -30,8 +30,17 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
                 text = o.str("text").orEmpty(),
                 streaming = o.bool("streaming") == true,
                 answerImages = o.obj("answer_images")?.let { answerImagesOf(it, conv) },
+                renderedText = o.str("rendered_text")?.ifEmpty { null },
+                conversationLinks = conversationLinksOf(o.arr("conversation_links")),
             )
-        "thought" -> ThoughtItem(id, o.str("text").orEmpty(), o.bool("streaming") == true)
+        "thought" ->
+            ThoughtItem(
+                id = id,
+                text = o.str("text").orEmpty(),
+                streaming = o.bool("streaming") == true,
+                renderedText = o.str("rendered_text")?.ifEmpty { null },
+                conversationLinks = conversationLinksOf(o.arr("conversation_links")),
+            )
         "work" ->
             WorkItem(
                 id,
@@ -121,6 +130,17 @@ private fun answerImagesOf(o: JsonObject, conv: String): AnswerImages {
         }
     return AnswerImages(text = o.str("text").orEmpty(), groups = groups)
 }
+
+private fun conversationLinksOf(arr: JsonArray?): List<ConversationLink> =
+    arr.orEmpty().mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        ConversationLink(
+            id = id,
+            label = o.str("label").orEmpty(),
+            exists = o.bool("exists") == true,
+        )
+    }
 
 private fun fileDiffOf(o: JsonObject): FileDiff =
     FileDiff(

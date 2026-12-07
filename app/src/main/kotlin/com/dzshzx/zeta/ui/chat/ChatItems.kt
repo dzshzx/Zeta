@@ -437,7 +437,13 @@ fun ThoughtBlock(
     inset: Dp = 20.dp,
 ) {
     AnswerBlock(
-        AnswerItem(item.id, item.text, item.streaming),
+        AnswerItem(
+            id = item.id,
+            text = item.text,
+            streaming = item.streaming,
+            renderedText = item.renderedText,
+            conversationLinks = item.conversationLinks,
+        ),
         cache,
         modifier,
         inset = inset,

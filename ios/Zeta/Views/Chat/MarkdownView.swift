@@ -4,6 +4,7 @@ import SwiftUI
 /// 行内的样式交给 AttributedString(markdown:)。每块是一个 Equatable 的视图，流式输出时只有内容变了的那块（一般是最后一块）重排。
 /// 公式照核心排（MathView）：先经 math.source 认出哪些 $ 是公式，块公式（$$…$$、\[…\]、math 代码块）居中，行内的 \( \) 跟着文字折行。
 struct MarkdownView: View {
+    @Environment(AppModel.self) private var model
     let text: String
 
     var body: some View {
@@ -21,6 +22,12 @@ struct MarkdownView: View {
                     return .handled
                 }
                 return .discarded
+            }
+            if url.scheme?.lowercased() == "conversation" {
+                if let id = conversationLinkID(url) {
+                    model.openConversationLink(id: id)
+                }
+                return .handled
             }
             return .systemAction
         })

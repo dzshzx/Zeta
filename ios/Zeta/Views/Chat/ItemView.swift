@@ -28,7 +28,7 @@ struct ItemView: View {
         case .answer:
             AnswerView(item: item, subagentID: subagentID)
         case .thought:
-            MarkdownView(text: item.text)
+            MarkdownView(text: item.displayText)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         case .notice:

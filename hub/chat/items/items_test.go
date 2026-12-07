@@ -222,6 +222,38 @@ func TestDecodeAnswerImages(t *testing.T) {
 	}
 }
 
+func TestDecodeConversationLinks(t *testing.T) {
+	list, err := Decode([]byte(`[
+		{
+			"kind":"answer","id":"a1","text":"看 [新](conversation://11112222-aaaa) 与 [旧](conversation://deadbeef-bbbb)",
+			"rendered_text":"看 [新](conversation://11112222-aaaa) 与 旧 (deadbeef)",
+			"conversation_links":[
+				{"id":"11112222-aaaa","label":"新","exists":true},
+				{"id":"deadbeef-bbbb","label":"旧","exists":false}
+			]
+		},
+		{
+			"kind":"thought","id":"t1","text":"思考 <conversation://deadbeef-bbbb>",
+			"rendered_text":"思考 deadbeef"
+		}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("len = %d", len(list))
+	}
+	if got := list[0].DisplayText(); got != "看 [新](conversation://11112222-aaaa) 与 旧 (deadbeef)" {
+		t.Fatalf("answer DisplayText = %q", got)
+	}
+	if len(list[0].ConversationLinks) != 2 || !list[0].ConversationLinks[0].Exists || list[0].ConversationLinks[1].Exists {
+		t.Fatalf("ConversationLinks = %+v", list[0].ConversationLinks)
+	}
+	if got := list[1].DisplayText(); got != "思考 deadbeef" {
+		t.Fatalf("thought DisplayText = %q", got)
+	}
+}
+
 // 用户条目上核心算好的这一轮能做什么照原样解出来。
 func TestRounds(t *testing.T) {
 	list, err := Decode([]byte(`[{"kind":"notice","id":"n0"},

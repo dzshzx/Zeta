@@ -27,15 +27,26 @@ struct Item: Decodable, Sendable, Identifiable {
     let roundLast: String?
     /// 回答定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
     let answerImages: AnswerImages?
+    /// 回答或思考定稿后经核心改写 conversation:// 链接得到的展示正文；无改写时为 nil。
+    let renderedText: String?
+    /// 回答或思考定稿后识别出的 conversation:// 会话引用及存在性标记。
+    let conversationLinks: [ConversationLink]?
 
     enum CodingKeys: String, CodingKey {
         case kind, id, text, images, files, peer, streaming, error, steps, rewindable, forkable
         case roundLast = "round_last"
         case answerImages = "answer_images"
+        case renderedText = "rendered_text"
+        case conversationLinks = "conversation_links"
     }
 
-    /// 回答在界面上排版的正文：有核心拆出的 Markdown 图片时返回去图后的正文，否则返回原正文。
-    var displayText: String { answerImages?.text ?? text }
+    /// 回答或思考在界面上排版的正文：优先使用核心改写链接后的正文，其次使用拆出的 Markdown 图片去图后正文，否则返回原正文。
+    var displayText: String {
+        if let renderedText, !renderedText.isEmpty {
+            return renderedText
+        }
+        return answerImages?.text ?? text
+    }
 
     /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、标题、参数里的文字（命令、路径……）和结果。
     var searchable: String {

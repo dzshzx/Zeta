@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
@@ -41,11 +43,13 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.offerIntake
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -101,33 +105,66 @@ class AssistantActivity : ComponentActivity() {
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
             ZetaTheme(darkTheme = deviceSettings.darkTheme) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AssistantScreen(
-                        screen = chat.screenChip,
-                        reply = chat.reply,
-                        draft = chat.draft,
-                        suggestions = chat.suggestions,
-                        sending = chat.sending,
-                        problem = chat.problem,
-                        visible = panelVisible,
-                        onSend = { chat.send(it, lifecycleScope) },
-                        onToggleScreen = chat::toggleScreen,
-                        onOpen = ::openInZeta,
-                        onDismiss = ::dismiss,
-                        autoFocus = onMainScreen,
-                        onStop = { chat.conversation?.interrupt() },
-                        bottomCornerRadius = bottomCorner,
-                        inputHint = chat.inputHint,
-                    )
-                    // Claude 还没开口时屏幕边缘流光，和 Zeta 操作手机时同一种光（照 Eta 的助理光效）
-                    EdgeGlow(
-                        phase = OverlayPhase.RUNNING,
-                        visible = panelVisible && chat.thinking,
-                        hidden = false,
-                        cornerRadius = corner,
-                    )
+                CompositionLocalProvider(
+                    LocalOpenConversationLink provides
+                        remember(conversations, deviceSettings) {
+                            { targetId ->
+                                val backend = chat.conversation?.backend ?: deviceSettings.backend
+                                conversations.openConversationLink(
+                                    backend = backend,
+                                    sessionId = targetId,
+                                    onOpened = {
+                                        val intent =
+                                            MainActivity.conversationIntent(
+                                                this@AssistantActivity,
+                                                conversations.current.openKey,
+                                            )
+                                        val options =
+                                            ActivityOptions.makeBasic().apply {
+                                                displayId()
+                                                    .takeIf { it != 0 }
+                                                    ?.let {
+                                                        launchDisplayId = it
+                                                    }
+                                            }
+                                        runCatching { startActivity(intent, options.toBundle()) }
+                                        close()
+                                    },
+                                    onMissing = {
+                                        showToast(Strings.chatConversationNotFound())
+                                    },
+                                )
+                            }
+                        },
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AssistantScreen(
+                            screen = chat.screenChip,
+                            reply = chat.reply,
+                            draft = chat.draft,
+                            suggestions = chat.suggestions,
+                            sending = chat.sending,
+                            problem = chat.problem,
+                            visible = panelVisible,
+                            onSend = { chat.send(it, lifecycleScope) },
+                            onToggleScreen = chat::toggleScreen,
+                            onOpen = ::openInZeta,
+                            onDismiss = ::dismiss,
+                            autoFocus = onMainScreen,
+                            onStop = { chat.conversation?.interrupt() },
+                            bottomCornerRadius = bottomCorner,
+                            inputHint = chat.inputHint,
+                        )
+                        // Claude 还没开口时屏幕边缘流光，和 Zeta 操作手机时同一种光（照 Eta 的助理光效）
+                        EdgeGlow(
+                            phase = OverlayPhase.RUNNING,
+                            visible = panelVisible && chat.thinking,
+                            hidden = false,
+                            cornerRadius = corner,
+                        )
+                    }
+                    BackHandler(onBack = ::dismiss)
                 }
-                BackHandler(onBack = ::dismiss)
             }
         }
     }

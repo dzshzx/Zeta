@@ -48,6 +48,11 @@ type Item struct {
 	// AnswerImages：answer 定稿后拆出的 Markdown 图片（去掉图片语法后的展示正文与分组图片，含文件版本）；无图或流式输出中为 nil。
 	AnswerImages *sessionproto.MarkdownImages `json:"answer_images,omitempty"`
 
+	// RenderedText：answer / thought 定稿后经主机解析 conversation:// 链接改写后的展示正文；与展示原串相同时省略。
+	RenderedText string `json:"rendered_text,omitempty"`
+	// ConversationLinks：answer / thought 定稿后提取出的 conversation:// 会话引用及存在性标记。
+	ConversationLinks []sessionproto.ConversationLink `json:"conversation_links,omitempty"`
+
 	// notice：核心文字表里的种类码和参数（docs/i18n.md），客户端按自己的语言出字；Text 是源语言，给不认这个码的旧客户端。
 	Code string         `json:"code,omitempty"`
 	Args map[string]any `json:"args,omitempty"`
@@ -87,6 +92,17 @@ func (it *Item) SetAnswerImages(m *sessionproto.MarkdownImages) bool {
 		return false
 	}
 	it.AnswerImages = m
+	touch(it)
+	return true
+}
+
+// SetConversationLinks 写入已定稿条目的 conversation:// 链接解析与改写结果；有变化时推进修订号以便增量推送，返回是否发生变化。
+func (it *Item) SetConversationLinks(rendered string, links []sessionproto.ConversationLink) bool {
+	if it.RenderedText == rendered && reflect.DeepEqual(it.ConversationLinks, links) {
+		return false
+	}
+	it.RenderedText = rendered
+	it.ConversationLinks = links
 	touch(it)
 	return true
 }

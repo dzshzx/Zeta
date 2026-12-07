@@ -10,6 +10,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -686,6 +688,54 @@ func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
 		return e.session, true
 	}
 	return hostlink.Session{}, false
+}
+
+// LookupSession 先在本地已知会话里查找 backend 上的 id；未命中且设备连接可用时，向该台核心发 sessions.lookup 核对。
+func (h *Hub) LookupSession(ctx context.Context, backend, id string) (hostlink.Session, bool, error) {
+	if s, ok := h.Session(backend, id); ok {
+		return s, true, nil
+	}
+	return LookupRemoteSession(ctx, h.Remote(backend), backend, id)
+}
+
+// LookupRemoteSession 经已取到的远端核心句柄 r 向 backend 发起 sessions.lookup 查询单个会话 id，供界面后台 goroutine 调用。
+func LookupRemoteSession(ctx context.Context, r *Remote, backend, id string) (hostlink.Session, bool, error) {
+	if r == nil || backend == "" || id == "" {
+		return hostlink.Session{}, false, nil
+	}
+	list, err := r.Core.LookupSessions(ctx, []string{id})
+	if err != nil {
+		return hostlink.Session{}, false, err
+	}
+	for _, sum := range list {
+		if sum.ID == id && sum.File != "" {
+			return sessionSummaryToHostlink(backend, sum), true, nil
+		}
+	}
+	return hostlink.Session{}, false, nil
+}
+
+func sessionSummaryToHostlink(backend string, sum coreapi.SessionSummary) hostlink.Session {
+	cwd, _ := sum.Cwd.(string)
+	if cwd == "" && sum.Cwd != nil {
+		if raw, err := json.Marshal(sum.Cwd); err == nil && string(raw) != "null" {
+			cwd = string(raw)
+		}
+	}
+	return hostlink.Session{
+		ID:       sum.ID,
+		File:     sum.File,
+		Cwd:      cwd,
+		Title:    sum.Title,
+		Preview:  sum.Preview,
+		Harness:  sessionproto.NormalizeHarness(sum.Harness),
+		Updated:  sum.Updated,
+		External: sum.External,
+		Archived: sum.Archived,
+		Pinned:   sum.Pinned,
+		Ended:    !sum.Live,
+		Backend:  backend,
+	}
 }
 
 // Problem 是没读成会话列表的原因；都读成了是空。列着几台时每条前面注明是哪台。

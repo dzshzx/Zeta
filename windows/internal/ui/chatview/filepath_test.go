@@ -110,3 +110,36 @@ func TestStepAndDiffCopyFilePath(t *testing.T) {
 		t.Fatalf("Edit 步骤复制路径 = %q, want %q", got, "/workspace/src/main.go")
 	}
 }
+
+// 思考条目与回答一样优先渲染 RenderedText，点击合法的 conversation:// 链接只走 OpenConversation，不交给 OpenLink。
+func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
+	const targetID = "11112222-aaaa-bbbb-cccc-1234567890ab"
+	var openedLinks, openedConvs []string
+	ch := New()
+	ch.OpenLink = func(url string) { openedLinks = append(openedLinks, url) }
+	ch.OpenConversation = func(id string) { openedConvs = append(openedConvs, id) }
+	ch.SetItems([]items.Item{
+		{
+			Kind:         items.Thought,
+			ID:           "t1",
+			Text:         "先参考 [原会话](conversation://" + targetID + ")",
+			RenderedText: "先参考 [原会话](conversation://" + targetID + ") 与 deadbeef",
+		},
+		{
+			Kind:         items.Answer,
+			ID:           "a1",
+			Text:         "详情见 [目标对话](conversation://" + targetID + ")",
+			RenderedText: "详情见 [目标对话](conversation://" + targetID + ")",
+		},
+	})
+	tt := newTester(ch, 700, 500, false)
+
+	mustClick(t, tt, "原会话")
+	mustClick(t, tt, "目标对话")
+	if len(openedLinks) != 0 {
+		t.Fatalf("conversation:// 不应走 OpenLink：%v", openedLinks)
+	}
+	if len(openedConvs) != 2 || openedConvs[0] != targetID || openedConvs[1] != targetID {
+		t.Fatalf("OpenConversation = %v, want [%s %s]", openedConvs, targetID, targetID)
+	}
+}
