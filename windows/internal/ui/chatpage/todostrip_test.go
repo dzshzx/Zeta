@@ -78,16 +78,17 @@ func TestTodoSummaryAndPosition(t *testing.T) {
 	for _, c := range []struct {
 		list              []sessionproto.Todo
 		summary, position string
+		ring              float32
 	}{
-		{[]sessionproto.Todo{todo("completed"), todo("in_progress"), todo("pending")}, "正在 in_progress", "2/3"},
-		{[]sessionproto.Todo{todo("completed"), todo("pending")}, "下一项：pending", "1/2"},
-		{[]sessionproto.Todo{todo("completed"), todo("completed")}, "全部完成", "2/2"},
+		{[]sessionproto.Todo{todo("completed"), todo("in_progress"), todo("pending")}, "正在 in_progress", "2/3", float32(2) / 3},
+		{[]sessionproto.Todo{todo("completed"), todo("pending")}, "下一项：pending", "1/2", 0.5},
+		{[]sessionproto.Todo{todo("completed"), todo("completed")}, "全部完成", "2/2", 1},
 	} {
-		if s, p := todoSummary(c.list), todoPosition(c.list); s != c.summary || p != c.position {
-			t.Errorf("%+v：%q %q", c.list, s, p)
+		if s, p, r := todoSummary(c.list), todoPosition(c.list), todoRingFraction(c.list); s != c.summary || p != c.position || r != c.ring {
+			t.Errorf("%+v：%q %q %v", c.list, s, p, r)
 		}
 	}
-	if todosDone(nil) != 0 || todoAt(nil, sessionproto.TodoPending) != -1 {
+	if todosDone(nil) != 0 || todoAt(nil, sessionproto.TodoPending) != -1 || todoRingFraction(nil) != 0 {
 		t.Error("空清单")
 	}
 }

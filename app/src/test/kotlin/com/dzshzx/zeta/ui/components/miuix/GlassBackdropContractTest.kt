@@ -3,13 +3,22 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -20,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -622,5 +632,97 @@ class GlassBackdropContractTest : ShotTest() {
 
         assertTrue("浅色玻璃应配置暗背景托亮避免黑底黑图标", lightBrightness > 0f && lightColorWhite > 0f)
         assertTrue("深色玻璃应开启亮背景自适应压暗避免白底白图标", darkDarker > 0f)
+    }
+
+    @Test
+    fun bottomBarShrinkInvalidatesPinnedGlassPanelBackdropDraw() {
+        val expanded = mutableStateOf(true)
+        var drawCount = 0
+        var panelTopY = Float.NaN
+        var edgeGlass: EdgeBarGlass? = null
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val page = rememberPageBackdrop()
+                Box(Modifier.size(320.dp, 600.dp)) {
+                    Box(Modifier.fillMaxSize().pageBlurSource(page))
+                    val bottomGlass = rememberEdgeBarGlass(page!!)
+                    edgeGlass = bottomGlass
+                    val countingBackdrop =
+                        remember(bottomGlass.buttons) {
+                            CountingBackdrop(bottomGlass.buttons) { drawCount++ }
+                        }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
+                        EdgeBarBackdropHost(countingBackdrop) {
+                            Column(Modifier.fillMaxWidth()) {
+                                CollapsibleEdgeBarSpacer(expanded::value)
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .height(80.dp)
+                                        .onGloballyPositioned {
+                                            panelTopY = it.positionInWindow().y
+                                        }
+                                        .chatPanelSurface(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val glass = edgeGlass!!
+        val boundsBefore = glass.bounds
+        val topBefore = panelTopY
+        val drawsBefore = drawCount
+        assertTrue("初始绘制应采样边栏背景", drawsBefore > 0)
+
+        expanded.value = false
+        compose.waitForIdle()
+
+        val boundsAfter = glass.bounds
+        assertEquals("贴底浮岛自身窗口纵坐标应保持不变", topBefore, panelTopY, 0.5f)
+        assertTrue("收起上方条后底栏背景应明显变矮", boundsAfter.size.height < boundsBefore.size.height)
+        assertTrue(
+            "收起上方条后底栏背景顶边应下移",
+            boundsAfter.positionInWindow.y > boundsBefore.positionInWindow.y,
+        )
+        assertTrue(
+            "底栏缩高但贴底浮岛位置未变时仍应重录采样偏移（前=$drawsBefore，后=$drawCount）",
+            drawCount > drawsBefore,
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleEdgeBarSpacer(expanded: () -> Boolean) {
+    if (expanded()) Box(Modifier.fillMaxWidth().height(160.dp))
+}
+
+private class CountingBackdrop(
+    private val delegate: Backdrop,
+    private val onDraw: () -> Unit,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = delegate.isCoordinatesDependent
+
+    override val offsetResidualX: Float
+        get() = delegate.offsetResidualX
+
+    override val offsetResidualY: Float
+        get() = delegate.offsetResidualY
+
+    override val backdropCoordinates: LayoutCoordinates?
+        get() = delegate.backdropCoordinates
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        onDraw()
+        with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
     }
 }

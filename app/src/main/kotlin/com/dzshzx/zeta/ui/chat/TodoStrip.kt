@@ -82,7 +82,7 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
             }
         },
     ) {
-        ProgressRing(done = list.done, total = list.total, allDone = list.allDone)
+        ProgressRing(position = position, total = list.total, allDone = list.allDone)
         Spacer(Modifier.width(8.dp))
         Text(
             text = "$position/${list.total}",
@@ -153,16 +153,16 @@ private fun todoMark(status: TodoStatus): StatusMarkKind =
         TodoStatus.Pending -> StatusMarkKind.Idle
     }
 
-/** 完成比例的小圆环；全部完成时是完成记号。 */
+/** 当前进度比例的小圆环（与数字 `position/total` 对齐）；全部完成时是完成记号。 */
 @Composable
-private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
+private fun ProgressRing(position: Int, total: Int, allDone: Boolean) {
     if (allDone) {
         StatusMark(StatusMarkKind.Done, StatusMarkSize.Regular)
         return
     }
     val fraction by
         animateFloatAsState(
-            if (total == 0) 0f else done.toFloat() / total,
+            todoProgressFraction(position, total),
             tween(300),
             label = "todo-progress",
         )
@@ -173,3 +173,6 @@ private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
         size = StatusMarkSize.Regular.diameter,
     )
 }
+
+internal fun todoProgressFraction(position: Int, total: Int): Float =
+    if (total <= 0) 0f else (position.toFloat() / total).coerceIn(0f, 1f)

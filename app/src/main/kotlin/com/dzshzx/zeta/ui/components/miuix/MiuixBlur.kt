@@ -238,6 +238,16 @@ fun EdgeBarBackdropHost(
 fun OutsideEdgeBar(content: @Composable () -> Unit) =
     EdgeBarBackdropHost(edgeBackdrop = null, inGlassBar = false, content = content)
 
+/** 边栏背景层在窗口中的位置与尺寸值快照：用于检测 `NodeCoordinator` 引用未变但位置或高度变化的情形。 */
+internal data class EdgeBarBounds(
+    val positionInWindow: Offset,
+    val size: IntSize,
+) {
+    companion object {
+        val Zero = EdgeBarBounds(Offset.Zero, IntSize.Zero)
+    }
+}
+
 /**
  * 顶/底边栏的毛玻璃状态，由 [rememberEdgeBarGlass] 创建：[page] 是页面背景图，[buttons] 是「页面背景 + 本栏渐进模糊与蒙版」
  * 合成后的局部背景，栏内所有玻璃控件一律拿它串联取样，保证物理因果一致。
@@ -245,8 +255,49 @@ fun OutsideEdgeBar(content: @Composable () -> Unit) =
 @Stable
 class EdgeBarGlass internal constructor(internal val page: Backdrop) {
     internal var coordinates by mutableStateOf<LayoutCoordinates?>(null)
-    lateinit var buttons: LayerBackdrop
+    internal var bounds by mutableStateOf(EdgeBarBounds.Zero)
+    internal lateinit var layer: LayerBackdrop
+    lateinit var buttons: Backdrop
         internal set
+
+    internal fun updateCoordinates(coords: LayoutCoordinates) {
+        coordinates = coords
+        if (coords.isAttached) {
+            val next = EdgeBarBounds(coords.positionInWindow(), coords.size)
+            if (bounds != next) bounds = next
+        }
+    }
+}
+
+@Stable
+private class EdgeBarButtonsBackdrop(
+    private val glass: EdgeBarGlass,
+    private val delegate: LayerBackdrop,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = delegate.isCoordinatesDependent
+
+    override val offsetResidualX: Float
+        get() = delegate.offsetResidualX
+
+    override val offsetResidualY: Float
+        get() = delegate.offsetResidualY
+
+    override val backdropCoordinates: LayoutCoordinates?
+        get() = delegate.backdropCoordinates
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        // 读取边栏几何值状态：底栏上方浮条收起导致边栏缩高、贴底浮岛自身窗口坐标未变时，
+        // 通过该状态失效通知栏内玻璃面板重录相对偏移，避免旧偏移采样到变矮后的图层外透明区域。
+        if (glass.bounds.size.width >= 0) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+        }
+    }
 }
 
 /** 创建一条顶/底边栏的毛玻璃状态；[page] 取 [LocalPageBackdrop]，毛玻璃关闭时由调用方画替代底色。 */
@@ -254,17 +305,17 @@ class EdgeBarGlass internal constructor(internal val page: Backdrop) {
 fun rememberEdgeBarGlass(page: Backdrop): EdgeBarGlass {
     val glass = remember(page) { EdgeBarGlass(page) }
     // 栏只录一遍：屏幕上画这一份，栏内玻璃取样的图是「页面背景 + 这一份」，页面背景只垫在录下的图里。
-    glass.buttons =
+    val layer =
         rememberLayerBackdrop(
             onDrawUnderlay = {
-                with(glass.page) {
-                    drawBackdrop(
-                        this@rememberLayerBackdrop,
-                        glass.coordinates?.takeIf { it.isAttached },
-                    )
+                val target = glass.coordinates?.takeIf { it.isAttached }
+                if (target != null && glass.bounds.size.width >= 0) {
+                    with(glass.page) { drawBackdrop(this@rememberLayerBackdrop, target) }
                 }
             },
         )
+    glass.layer = layer
+    glass.buttons = remember(glass, layer) { EdgeBarButtonsBackdrop(glass, layer) }
     return glass
 }
 
@@ -396,8 +447,8 @@ private fun Modifier.edgeBarGlass(
                 else -> TopBarGradient
             }
         }
-    return onGloballyPositioned { glass.coordinates = it }
-        .layerBackdrop(glass.buttons)
+    return onGloballyPositioned(glass::updateCoordinates)
+        .layerBackdrop(glass.layer)
         .graphicsLayer { alpha = alphaState.value }
         .progressiveTextureBlur(
             backdrop = glass.page,
