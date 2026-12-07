@@ -3,8 +3,6 @@ package claudecfg
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -98,17 +96,7 @@ func (s *Store) EnsurePhoneMcpSymlink() (string, error) {
 
 // PhoneMcpStatus 查询本主机上 zeta-phone-use 入口与三家工具（Claude / Antigravity / Codex）的配置状态。
 func (s *Store) PhoneMcpStatus(ctx context.Context) (PhoneMcpStatus, error) {
-	cmdPath := s.PhoneMcpCommand()
-	st := PhoneMcpStatus{
-		Command:     cmdPath,
-		BinaryReady: isExecutableFile(cmdPath),
-		CachedTools: countCachedPhoneTools(s.phoneCachePath()),
-		Harnesses:   make([]PhoneMcpHarnessStatus, 0, len(harnessdef.All)),
-	}
-	for _, h := range harnessdef.All {
-		st.Harnesses = append(st.Harnesses, s.inspectPhoneMcpHarness(ctx, h, cmdPath))
-	}
-	return st, nil
+	return s.phoneMcpStatusWithInstalled(ctx, s.detectInstalledCLIs(ctx)), nil
 }
 
 // InstallPhoneMcp 在指定（或全部已安装）的 Agent 工具用户级配置中幂等安装 zeta-phone-use。
@@ -119,16 +107,12 @@ func (s *Store) InstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneM
 		return PhoneMcpStatus{}, fmt.Errorf("准备 %s 入口失败: %w", PhoneMcpServerName, err)
 	}
 	targets, explicit := resolvePhoneMcpTargets(harnesses)
+	installedMap := s.detectInstalledCLIs(ctx)
 	actions := map[harnessdef.Harness]string{}
 	errs := map[harnessdef.Harness]string{}
 
 	for _, h := range targets {
-		installed := s.isCLIInstalled(ctx, h)
-		if !explicit && !installed {
-			actions[h] = "skipped"
-			continue
-		}
-		if h == harnessdef.Claude && !installed {
+		if !installedMap[h] && (!explicit || h == harnessdef.Claude) {
 			actions[h] = "skipped"
 			continue
 		}
@@ -139,30 +123,19 @@ func (s *Store) InstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneM
 		}
 		actions[h] = "installed"
 	}
-
-	st, err := s.PhoneMcpStatus(ctx)
-	if err != nil {
-		return PhoneMcpStatus{}, err
-	}
-	for i := range st.Harnesses {
-		h := harnessdef.For(st.Harnesses[i].Harness)
-		if act, ok := actions[h]; ok {
-			st.Harnesses[i].Action = act
-			st.Harnesses[i].Error = errs[h]
-		}
-	}
-	return st, nil
+	return s.statusWithActions(ctx, installedMap, actions, errs), nil
 }
 
 // UninstallPhoneMcp 从指定（或全部已配置）的 Agent 工具用户级配置中幂等移除 zeta-phone-use。
 func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (PhoneMcpStatus, error) {
 	targets, _ := resolvePhoneMcpTargets(harnesses)
+	installedMap := s.detectInstalledCLIs(ctx)
 	actions := map[harnessdef.Harness]string{}
 	errs := map[harnessdef.Harness]string{}
 
 	for _, h := range targets {
 		sub := s.ForHarness(h.Name())
-		entry, found, err := sub.findUserPhoneMcp()
+		_, found, err := sub.findUserPhoneMcp()
 		if err != nil {
 			actions[h] = "error"
 			errs[h] = err.Error()
@@ -172,8 +145,7 @@ func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (Phon
 			actions[h] = "skipped"
 			continue
 		}
-		_ = entry
-		if h == harnessdef.Claude && !s.isCLIInstalled(ctx, h) {
+		if h == harnessdef.Claude && !installedMap[h] {
 			actions[h] = "error"
 			errs[h] = "未找到 claude 命令，无法移除用户级 MCP 配置"
 			continue
@@ -185,11 +157,30 @@ func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (Phon
 		}
 		actions[h] = "uninstalled"
 	}
+	return s.statusWithActions(ctx, installedMap, actions, errs), nil
+}
 
-	st, err := s.PhoneMcpStatus(ctx)
-	if err != nil {
-		return PhoneMcpStatus{}, err
+func (s *Store) phoneMcpStatusWithInstalled(_ context.Context, installedMap map[harnessdef.Harness]bool) PhoneMcpStatus {
+	cmdPath := s.PhoneMcpCommand()
+	st := PhoneMcpStatus{
+		Command:     cmdPath,
+		BinaryReady: isExecutableFile(cmdPath),
+		CachedTools: countCachedPhoneTools(s.phoneCachePath()),
+		Harnesses:   make([]PhoneMcpHarnessStatus, 0, len(harnessdef.All)),
 	}
+	for _, h := range harnessdef.All {
+		st.Harnesses = append(st.Harnesses, s.inspectPhoneMcpHarness(h, installedMap[h], cmdPath))
+	}
+	return st
+}
+
+func (s *Store) statusWithActions(
+	ctx context.Context,
+	installedMap map[harnessdef.Harness]bool,
+	actions map[harnessdef.Harness]string,
+	errs map[harnessdef.Harness]string,
+) PhoneMcpStatus {
+	st := s.phoneMcpStatusWithInstalled(ctx, installedMap)
 	for i := range st.Harnesses {
 		h := harnessdef.For(st.Harnesses[i].Harness)
 		if act, ok := actions[h]; ok {
@@ -197,7 +188,7 @@ func (s *Store) UninstallPhoneMcp(ctx context.Context, harnesses []string) (Phon
 			st.Harnesses[i].Error = errs[h]
 		}
 	}
-	return st, nil
+	return st
 }
 
 func resolvePhoneMcpTargets(names []string) ([]harnessdef.Harness, bool) {
@@ -216,12 +207,12 @@ func resolvePhoneMcpTargets(names []string) ([]harnessdef.Harness, bool) {
 	return out, true
 }
 
-func (s *Store) inspectPhoneMcpHarness(ctx context.Context, h harnessdef.Harness, wantCmd string) PhoneMcpHarnessStatus {
+func (s *Store) inspectPhoneMcpHarness(h harnessdef.Harness, cliInstalled bool, wantCmd string) PhoneMcpHarnessStatus {
 	sub := s.ForHarness(h.Name())
 	st := PhoneMcpHarnessStatus{
 		Harness:          h.Name(),
-		CLIInstalled:     s.isCLIInstalled(ctx, h),
-		LegacyRulesCount: sub.countLegacyPhoneRules(h),
+		CLIInstalled:     cliInstalled,
+		LegacyRulesCount: sub.countLegacyPhoneRules(),
 	}
 	entry, found, err := sub.findUserPhoneMcp()
 	if err != nil {
@@ -234,18 +225,18 @@ func (s *Store) inspectPhoneMcpHarness(ctx context.Context, h harnessdef.Harness
 	st.Configured = true
 	cmd, _ := entry.config.str("command")
 	st.Command = cmd
-	st.UpToDate = phoneMcpEntryUpToDate(h, entry.config, wantCmd)
+	st.UpToDate = phoneMcpEntryUpToDate(sub.spec.mcp.phoneEnvVars, entry.config, wantCmd)
 	return st
 }
 
-func phoneMcpEntryUpToDate(h harnessdef.Harness, cfg *object, wantCmd string) bool {
+func phoneMcpEntryUpToDate(requiredEnvVars []string, cfg *object, wantCmd string) bool {
 	cmd, _ := cfg.str("command")
 	if cmd != wantCmd {
 		return false
 	}
-	if h == harnessdef.Codex {
+	if len(requiredEnvVars) > 0 {
 		gotVars := stringItems(cfg.vals["env_vars"])
-		for _, want := range PhoneMcpEnvVars {
+		for _, want := range requiredEnvVars {
 			if !slices.Contains(gotVars, want) {
 				return false
 			}
@@ -270,60 +261,47 @@ func (s *Store) findUserPhoneMcp() (mcpEntry, bool, error) {
 func (s *Store) installPhoneMcpForHarness(ctx context.Context, h harnessdef.Harness, cmdPath string) error {
 	sub := s.ForHarness(h.Name())
 	cfg := newObject()
+	cfg.set("type", "stdio")
 	cfg.set("command", cmdPath)
 	cfg.set("args", []any{})
-
-	switch h {
-	case harnessdef.Claude:
-		cfg.set("type", "stdio")
-		return sub.claudeUpsertUserMcp(ctx, PhoneMcpServerName, cfg)
-	case harnessdef.Agy:
-		return sub.addAgyJSON("user", PhoneMcpServerName, cfg)
-	case harnessdef.Codex:
-		envVars := make([]any, len(PhoneMcpEnvVars))
-		for i, k := range PhoneMcpEnvVars {
-			envVars[i] = k
-		}
-		cfg.set("env_vars", envVars)
-		return sub.addCodexMcpJSON("user", PhoneMcpServerName, cfg)
-	default:
-		return fmt.Errorf("不支持的工具: %s", h)
+	if len(sub.spec.mcp.phoneEnvVars) > 0 {
+		cfg.set("env_vars", toAnySlice(sub.spec.mcp.phoneEnvVars))
 	}
+	return sub.spec.mcp.upsertUser(sub, ctx, PhoneMcpServerName, cfg)
 }
 
-// claudeUpsertUserMcp 幂等覆盖 Claude Code 用户级 MCP 配置：
-// 若已存在同名条目则先删再加，重加失败时把原配置写回回滚。
-func (s *Store) claudeUpsertUserMcp(ctx context.Context, name string, cfg *object) error {
-	orig, found, err := s.findUserPhoneMcp()
-	if err != nil {
-		return err
-	}
-	if found {
-		if err := s.claudeRemoveMcp(ctx, "user", name, s.Home()); err != nil {
-			return err
-		}
-		if err := s.claudeAddJSON(ctx, s.Home(), "user", name, cfg); err != nil {
-			_ = s.claudeAddJSON(ctx, s.Home(), "user", name, orig.config)
-			return err
-		}
-		return nil
-	}
-	return s.claudeAddJSON(ctx, s.Home(), "user", name, cfg)
-}
-
-func (s *Store) isCLIInstalled(ctx context.Context, h harnessdef.Harness) bool {
+// detectInstalledCLIs 通过单次登录 shell 批量探测全部工具的 CLI 二进制，避免串行拉起多次 bash -lc。
+func (s *Store) detectInstalledCLIs(ctx context.Context) map[harnessdef.Harness]bool {
+	out := make(map[harnessdef.Harness]bool, len(harnessdef.All))
 	if s.opts.CLIInstalled != nil {
-		return s.opts.CLIInstalled(ctx, h)
+		for _, h := range harnessdef.All {
+			out[h] = s.opts.CLIInstalled(ctx, h)
+		}
+		return out
 	}
-	bin := cliBinaryFor(h)
-	if bin == "" {
-		return false
+	var b strings.Builder
+	b.WriteString(harnessdef.ShellPath)
+	for _, h := range harnessdef.All {
+		if bin := cliBinaryFor(h); bin != "" {
+			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s; ", bin, h.Name())
+		}
 	}
+	b.WriteString("true")
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	script := harnessdef.ShellPath + `command -v ` + bin + ` >/dev/null 2>&1`
-	_, code, err := run(checkCtx, s.loginCommand(checkCtx, script, nil, nil), nil)
-	return err == nil && code == 0
+	text, code, err := run(checkCtx, s.loginCommand(checkCtx, b.String(), nil, nil), nil)
+	if err != nil || code != 0 {
+		return out
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		name := strings.TrimSpace(line)
+		for _, h := range harnessdef.All {
+			if h.Name() == name {
+				out[h] = true
+			}
+		}
+	}
+	return out
 }
 
 func cliBinaryFor(h harnessdef.Harness) string {
@@ -339,8 +317,8 @@ func cliBinaryFor(h harnessdef.Harness) string {
 	}
 }
 
-func (s *Store) countLegacyPhoneRules(h harnessdef.Harness) int {
-	if h == harnessdef.Codex {
+func (s *Store) countLegacyPhoneRules() int {
+	if s.spec.permissions == nil {
 		return 0
 	}
 	rules, err := s.Permissions()
@@ -350,7 +328,7 @@ func (s *Store) countLegacyPhoneRules(h harnessdef.Harness) int {
 	count := 0
 	for _, r := range rules {
 		text := strings.TrimSpace(r.Text)
-		if text == "mcp__phone" || strings.HasPrefix(text, "mcp__phone__") || strings.HasPrefix(text, "mcp(phone/") {
+		if text == "mcp__phone" || strings.HasPrefix(text, "mcp__phone__") || text == "mcp(phone)" || strings.HasPrefix(text, "mcp(phone/") {
 			count++
 		}
 	}
@@ -368,12 +346,7 @@ func isExecutableFile(path string) bool {
 func countCachedPhoneTools(cachePath string) int {
 	c, err := phonehub.ReadCache(cachePath)
 	if err != nil {
-		var pathErr *os.PathError
-		_ = errors.As(err, &pathErr)
 		return 0
 	}
 	return len(c.Tools)
 }
-
-// decodeRawPhoneTools 确保 JSON 序列化字段完整（编译期验证导出类型）。
-var _ = json.RawMessage(nil)

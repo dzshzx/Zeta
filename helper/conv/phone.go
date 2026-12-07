@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"maps"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // PhoneBinding 是核心里当前绑定了某个托管进程的对话快照，供手机工具中转识别归属并拦截本回合被禁用的工具。
@@ -99,17 +101,17 @@ func matchAllPhoneRule(s string) bool {
 	case "mcp__zeta-phone-use", "mcp__zeta-phone-use__*",
 		"mcp__zeta_phone_use", "mcp__zeta_phone_use__*",
 		"mcp__phone", "mcp__phone__*",
-		"mcp(zeta-phone-use/*)", "mcp(zeta_phone_use/*)", "mcp(phone/*)":
+		"mcp(zeta-phone-use)", "mcp(zeta-phone-use/*)",
+		"mcp(zeta_phone_use)", "mcp(zeta_phone_use/*)",
+		"mcp(phone)", "mcp(phone/*)":
 		return true
 	}
 	return false
 }
 
 func extractPhoneToolRule(s string) (string, bool) {
-	for _, prefix := range []string{"mcp__zeta-phone-use__", "mcp__zeta_phone_use__", "mcp__phone__"} {
-		if name, ok := strings.CutPrefix(s, prefix); ok && name != "" && !strings.Contains(name, "*") {
-			return name, true
-		}
+	if name, ok := transcript.PhoneToolSuffix(s); ok && !strings.Contains(name, "*") {
+		return name, true
 	}
 	for _, prefix := range []string{"mcp(zeta-phone-use/", "mcp(zeta_phone_use/", "mcp(phone/"} {
 		if rest, ok := strings.CutPrefix(s, prefix); ok {

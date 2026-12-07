@@ -422,3 +422,34 @@ func TestReadTimelinePhoneMCPForms(t *testing.T) {
 		t.Fatalf("mcp_tool_call look = %+v, want PhoneTool=open_app Icon=link", look2)
 	}
 }
+
+func TestReadTimelineMCPToolCallObjectArgumentsAndResult(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(Dir(home), "sessions", "2026", "12", "07", "rollout-2026-12-07T11-00-00-"+testSID1+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := `{"ordinal":1,"timestamp":"2026-12-07T11:00:00Z","type":"response_item","payload":{"type":"mcp_tool_call","call_id":"mc-obj","server":"zeta-phone-use","tool":"tap","arguments":{"match":"允许"},"result":{"ok":true}}}` + "\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(p)
+	if err != nil {
+		t.Fatalf("ReadTimeline: %v", err)
+	}
+	if len(tl.Events) != 2 {
+		t.Fatalf("got %d events, want 2: %+v", len(tl.Events), tl.Events)
+	}
+	b0 := tl.Events[0].Message.Content.Blocks[0]
+	var in map[string]any
+	if err := json.Unmarshal(b0.Input, &in); err != nil {
+		t.Fatalf("unmarshal tool_use input %s: %v", b0.Input, err)
+	}
+	if b0.Name != "mcp__zeta-phone-use__tap" || in["match"] != "允许" {
+		t.Fatalf("unexpected tool_use block: name=%q in=%+v", b0.Name, in)
+	}
+	b1 := tl.Events[1].Message.Content.Blocks[0]
+	if !strings.Contains(b1.Content.Text, `"ok":true`) {
+		t.Fatalf("unexpected tool_result block: %+v", b1)
+	}
+}

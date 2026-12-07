@@ -98,21 +98,14 @@ func (h *Hub) Gone(c *core.Client) {
 
 	h.mu.Lock()
 	if h.provider == c {
-		h.provider = nil
-		h.device = ""
-		for id, p := range h.pending {
-			if p.provider == c {
-				failCalls = append(failCalls, p)
-				delete(h.pending, id)
-			}
-		}
+		failCalls = h.detachProviderLocked(c)
 	} else {
 		for id, p := range h.pending {
 			if p.caller == c {
 				delete(h.pending, id)
 				if h.provider != nil && p.provider == h.provider {
 					provForCancel = h.provider
-					cancelPushes = append(cancelPushes, cancelPushForCall(p))
+					cancelPushes = append(cancelPushes, p.pushBase("phone.cancel"))
 				}
 			}
 		}
@@ -232,18 +225,24 @@ func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
 	return map[string]any{}, nil
 }
 
+func (h *Hub) detachProviderLocked(c *core.Client) []*pendingCall {
+	h.provider = nil
+	h.device = ""
+	var failCalls []*pendingCall
+	for id, call := range h.pending {
+		if call.provider == c {
+			failCalls = append(failCalls, call)
+			delete(h.pending, id)
+		}
+	}
+	return failCalls
+}
+
 func (h *Hub) handleUnregister(c *core.Client) (any, error) {
 	var failCalls []*pendingCall
 	h.mu.Lock()
 	if h.provider == c {
-		h.provider = nil
-		h.device = ""
-		for id, call := range h.pending {
-			if call.provider == c {
-				failCalls = append(failCalls, call)
-				delete(h.pending, id)
-			}
-		}
+		failCalls = h.detachProviderLocked(c)
 	}
 	h.mu.Unlock()
 
@@ -363,33 +362,19 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 	h.pending[reqID] = call
 	h.mu.Unlock()
 
-	push := map[string]any{
-		"type":       "phone.call",
-		"request_id": reqID,
-		"message":    p.Message,
-	}
-	if call.conv != "" {
-		push["conv"] = call.conv
-	}
-	if call.convKey != "" {
-		push["conv_key"] = call.convKey
-	}
-	if call.hostKey != "" {
-		push["host_key"] = call.hostKey
-	}
-	if call.sessionID != "" {
-		push["session_id"] = call.sessionID
-	}
-	if call.harness != "" {
-		push["harness"] = call.harness
-	}
-	if call.clientKey != "" {
-		push["client_key"] = call.clientKey
-	}
+	push := call.pushBase("phone.call")
+	push["request_id"] = reqID
+	push["message"] = p.Message
 	if err := prov.Send(push); err != nil {
 		h.mu.Lock()
-		delete(h.pending, reqID)
+		_, stillPending := h.pending[reqID]
+		if stillPending {
+			delete(h.pending, reqID)
+		}
 		h.mu.Unlock()
+		if !stillPending {
+			return core.Later, nil
+		}
 		return nil, errors.New("手机端连接已断开，无法发送手机工具调用")
 	}
 	return core.Later, nil
@@ -459,8 +444,8 @@ func (h *Hub) extractHostKey(hostEnv string) string {
 	return key
 }
 
-func cancelPushForCall(p *pendingCall) map[string]any {
-	msg := map[string]any{"type": "phone.cancel"}
+func (p *pendingCall) pushBase(typ string) map[string]any {
+	msg := map[string]any{"type": typ}
 	if p.conv != "" {
 		msg["conv"] = p.conv
 	}

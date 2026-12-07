@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"net/url"
 	"regexp"
@@ -725,6 +726,30 @@ func (s *Store) SetMcpToken(ctx context.Context, scope, name, cwd, token string)
 	return s.spec.mcp.setToken(s, ctx, scope, name, cwd, token)
 }
 
+func (s *Store) claudeReplaceJSON(ctx context.Context, cwd, scope, name string, original, updated *object) error {
+	if _, err := s.claude(ctx, defaultTimeout, cwd, []string{"mcp", "remove", "-s", scope, name}, nil, nil); err != nil {
+		return err
+	}
+	if err := s.claudeAddJSON(ctx, cwd, scope, name, updated); err != nil {
+		_ = s.claudeAddJSON(ctx, cwd, scope, name, original)
+		return err
+	}
+	return nil
+}
+
+// claudeUpsertUserMcp 幂等写入 Claude Code 用户级 MCP 配置：已存在时先删再加，重加失败时回滚原配置。
+func (s *Store) claudeUpsertUserMcp(ctx context.Context, name string, cfg *object) error {
+	orig, err := s.entry("user", name, s.Home())
+	if err == nil {
+		return s.claudeReplaceJSON(ctx, s.Home(), "user", name, orig.config, cfg)
+	}
+	var locErr *locales.Error
+	if errors.As(err, &locErr) && locErr.Key == "cfgMcpNotFound" {
+		return s.claudeAddJSON(ctx, s.Home(), "user", name, cfg)
+	}
+	return err
+}
+
 func (s *Store) claudeSetMcpToken(ctx context.Context, scope, name, cwd, token string) error {
 	cwd = cmp.Or(cwd, s.Home())
 	original, err := s.entry(scope, name, cwd)
@@ -735,14 +760,7 @@ func (s *Store) claudeSetMcpToken(ctx context.Context, scope, name, cwd, token s
 		return locales.Err("cfgMcpStdioNoToken")
 	}
 	updated := withToken(original.config, strings.TrimSpace(token))
-	if _, err := s.claude(ctx, defaultTimeout, cwd, []string{"mcp", "remove", "-s", scope, name}, nil, nil); err != nil {
-		return err
-	}
-	if err := s.addJSON(ctx, cwd, scope, name, updated); err != nil {
-		_ = s.addJSON(ctx, cwd, scope, name, original.config)
-		return err
-	}
-	return nil
+	return s.claudeReplaceJSON(ctx, cwd, scope, name, original.config, updated)
 }
 
 // withToken 换掉 Authorization 请求头（token 为空是去掉），别的请求头照旧；返回新的配置，原来的不动。

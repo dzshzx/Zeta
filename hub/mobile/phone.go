@@ -9,8 +9,7 @@ import (
 
 type (
 	phoneConfigParams struct {
-		Enabled      *bool             `json:"enabled"`
-		Phone        bool              `json:"phone"`
+		Enabled      bool              `json:"enabled"`
 		Tools        []json.RawMessage `json:"tools"`
 		Instructions string            `json:"instructions"`
 		Device       string            `json:"device"`
@@ -24,12 +23,8 @@ type (
 
 func init() {
 	onLoop("phone.set_config", func(c *Core, p phoneConfigParams) (any, error) {
-		enabled := p.Phone
-		if p.Enabled != nil {
-			enabled = *p.Enabled
-		}
 		c.hub.SetPhoneProvider(hub.PhoneProviderConfig{
-			Enabled:      enabled,
+			Enabled:      p.Enabled,
 			Tools:        p.Tools,
 			Instructions: p.Instructions,
 			Device:       p.Device,

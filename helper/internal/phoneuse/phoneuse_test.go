@@ -2,10 +2,12 @@ package phoneuse
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -379,5 +381,113 @@ func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("did not receive phone.client_closed on EOF")
+	}
+}
+
+type emptyPhoneReplyHandler struct{}
+
+func (emptyPhoneReplyHandler) Request(_ *core.Client, _ core.Request) (any, error) {
+	return map[string]any{"response": json.RawMessage(`{}`)}, nil
+}
+
+func (emptyPhoneReplyHandler) Gone(_ *core.Client) {}
+func (emptyPhoneReplyHandler) Idle() bool          { return true }
+
+func TestEmptyObjectPhoneReplyTurnsIntoToolError(t *testing.T) {
+	coreDir := t.TempDir()
+	p, err := core.Locate(coreDir, "zeta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mux core.Mux
+	mux.Handle("phone.", emptyPhoneReplyHandler{})
+	srv, err := core.Listen(p, core.Info{Build: 1, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version: "1.0",
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			HandoverRetryDelay: 10 * time.Millisecond,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tap"}}`+"\n")
+	line, err := bufio.NewReader(outR).ReadBytes('\n')
+	if err != nil {
+		t.Fatalf("read reply: %v", err)
+	}
+	_ = inW.Close()
+	<-done
+
+	var got map[string]any
+	if err := json.Unmarshal(line, &got); err != nil {
+		t.Fatalf("invalid json %q: %v", line, err)
+	}
+	if got["id"] != float64(7) {
+		t.Fatalf("reply missing matching id: %v", got)
+	}
+	res, _ := got["result"].(map[string]any)
+	if res["isError"] != true {
+		t.Fatalf("expected isError=true for empty {} response, got %v", got)
+	}
+}
+
+func TestUnregisteredEmptyPhoneToolsNotCached(t *testing.T) {
+	coreDir := t.TempDir()
+	p, err := core.Locate(coreDir, "zeta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := phonehub.New(phonehub.Options{ZetaName: "zeta", CachePath: phonehub.CachePath(coreDir)})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	srv, err := core.Listen(p, core.Info{Build: 1, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
+
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")
+	var out bytes.Buffer
+	code := Run(Options{
+		Version: "1.0",
+		Getenv: func(k string) string {
+			if k == core.DirEnv {
+				return coreDir
+			}
+			return ""
+		},
+		ToolsFetchTimeout: 500 * time.Millisecond,
+	}, in, &out, io.Discard)
+	if code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+	if _, err := os.Stat(phonehub.CachePath(coreDir)); !os.IsNotExist(err) {
+		t.Fatalf("unregistered core should not persist empty tools cache, stat err=%v", err)
+	}
+}
+
+func TestReadLineRejectsOversizedLine(t *testing.T) {
+	huge := strings.Repeat("a", maxJSONRPCLineBytes+1024) + "\n"
+	_, err := readLine(bufio.NewReaderSize(strings.NewReader(huge), 4096))
+	if err == nil {
+		t.Fatal("expected error for oversized line")
 	}
 }

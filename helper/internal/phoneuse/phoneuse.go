@@ -98,9 +98,6 @@ func ResolveCorePaths(getenv func(string) string, argv0, exe string) (core.Paths
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	if dir := strings.TrimSpace(getenv(core.DirEnv)); dir != "" {
-		return pathsFromDir(dir)
-	}
 	home := strings.TrimSpace(getenv("HOME"))
 	if home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -108,17 +105,7 @@ func ResolveCorePaths(getenv func(string) string, argv0, exe string) (core.Paths
 		}
 	}
 	name := resolveZetaName(getenv, argv0, exe)
-	dir := filepath.Join(home, ".cache", name, "core")
-	return pathsFromDir(dir)
-}
-
-func pathsFromDir(dir string) (core.Paths, error) {
-	base := filepath.Join(dir, "core")
-	p := core.Paths{Socket: base + ".sock", Lock: base + ".lock", Log: base + ".log"}
-	if len(p.Socket) > 107 {
-		return core.Paths{}, fmt.Errorf("core socket path %s exceeds 107 bytes", p.Socket)
-	}
-	return p, nil
+	return core.LocateIn(getenv, home, name)
 }
 
 func resolveZetaName(getenv func(string) string, argv0, exe string) string {
@@ -216,6 +203,13 @@ type server struct {
 	writeMu sync.Mutex
 	stdout  io.Writer
 
+	cacheMu     sync.Mutex
+	cacheLoaded bool
+	cacheMod    time.Time
+	cacheSize   int64
+	cachedTools phonehub.ToolCache
+	fetchedOnce bool
+
 	mu       sync.Mutex
 	inFlight map[string]*activeCall
 	wg       sync.WaitGroup
@@ -254,12 +248,12 @@ func (s *server) serve(stdin io.Reader) int {
 func readLine(br *bufio.Reader) ([]byte, error) {
 	var buf []byte
 	for {
-		chunk, err := br.ReadBytes('\n')
-		buf = append(buf, chunk...)
-		if len(buf) > maxJSONRPCLineBytes {
-			return buf, errors.New("line too long")
+		chunk, err := br.ReadSlice('\n')
+		if len(buf)+len(chunk) > maxJSONRPCLineBytes {
+			return nil, errors.New("line too long")
 		}
-		if err == nil || len(chunk) == 0 || err != bufio.ErrBufferFull {
+		buf = append(buf, chunk...)
+		if err != bufio.ErrBufferFull {
 			return buf, err
 		}
 	}
@@ -340,12 +334,36 @@ func (s *server) handleToolsList(id json.RawMessage) {
 }
 
 func (s *server) loadToolCache() phonehub.ToolCache {
-	if cached, err := phonehub.ReadCache(s.cachePath); err == nil {
-		return cached
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+
+	if info, err := os.Stat(s.cachePath); err == nil {
+		if s.cacheLoaded && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize {
+			return s.cachedTools
+		}
+		if cached, rerr := phonehub.ReadCache(s.cachePath); rerr == nil {
+			s.cachedTools = cached
+			s.cacheMod = info.ModTime()
+			s.cacheSize = info.Size()
+			s.cacheLoaded = true
+			return cached
+		}
 	}
-	if fetched, ok := s.fetchToolsOnce(); ok {
-		_ = phonehub.WriteCache(s.cachePath, fetched)
-		return fetched
+	if !s.fetchedOnce {
+		s.fetchedOnce = true
+		if fetched, ok := s.fetchToolsOnce(); ok {
+			_ = phonehub.WriteCache(s.cachePath, fetched)
+			s.cachedTools = fetched
+			s.cacheLoaded = true
+			if info, err := os.Stat(s.cachePath); err == nil {
+				s.cacheMod = info.ModTime()
+				s.cacheSize = info.Size()
+			}
+			return fetched
+		}
+	}
+	if s.cacheLoaded {
+		return s.cachedTools
 	}
 	return phonehub.ToolCache{
 		Tools:        []json.RawMessage{},
@@ -381,7 +399,7 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 	if json.Unmarshal(reply.Result, &res) != nil {
 		return phonehub.ToolCache{}, false
 	}
-	if !res.Registered && len(res.Tools) == 0 && res.Instructions == "" {
+	if !res.Registered && len(res.Tools) == 0 {
 		return phonehub.ToolCache{}, false
 	}
 	if res.Tools == nil {
@@ -467,11 +485,26 @@ func (s *server) runToolCall(ac *activeCall, id json.RawMessage, rawMsg []byte) 
 	var res struct {
 		Response json.RawMessage `json:"response"`
 	}
-	if err := json.Unmarshal(reply.Result, &res); err != nil || len(bytes.TrimSpace(res.Response)) == 0 {
+	if err := json.Unmarshal(reply.Result, &res); err != nil || !hasJSONRPCResponseID(res.Response) {
 		s.writeToolError(id, "手机端返回了空结果")
 		return
 	}
 	s.writeRaw(bytes.TrimSpace(res.Response))
+}
+
+func hasJSONRPCResponseID(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	var head struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if json.Unmarshal(trimmed, &head) != nil {
+		return false
+	}
+	id := bytes.TrimSpace(head.ID)
+	return len(id) > 0 && string(id) != "null"
 }
 
 // dialForCall 在 phone.call 发出前连接已有核心：建连或 core_hello 握手阶段遇短暂断连（如 core.handover 交班）
@@ -559,19 +592,11 @@ func readCoreReply(conn net.Conn) (coreReply, error) {
 	br := bufio.NewReaderSize(conn, 64*1024)
 	for {
 		line, err := readLine(br)
-		if err != nil && len(bytes.TrimSpace(line)) == 0 {
-			return coreReply{}, err
-		}
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
-			if err != nil {
-				return coreReply{}, err
+		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+			var rep coreReply
+			if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" {
+				return rep, nil
 			}
-			continue
-		}
-		var rep coreReply
-		if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" {
-			return rep, nil
 		}
 		if err != nil {
 			return coreReply{}, err

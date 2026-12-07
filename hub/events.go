@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"slices"
 	"strings"
 
@@ -109,34 +108,12 @@ func (h *Hub) SetPhoneProvider(cfg PhoneProviderConfig) {
 	h.phoneMu.Lock()
 	h.phoneProvider = cfg
 	h.phoneMu.Unlock()
-	gen := h.phoneGen.Add(1)
+	h.phoneGen.Add(1)
 
 	for _, c := range h.conns {
 		conn := c
-		snap := h.PhoneProvider()
 		h.run(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
-			defer cancel()
-			api := coreapi.New(conn)
-			conn.phoneRegMu.Lock()
-			defer conn.phoneRegMu.Unlock()
-			if snap.Enabled {
-				if err := api.PhoneRegister(ctx, coreapi.PhoneRegisterParams{
-					Tools:        snap.Tools,
-					Instructions: snap.Instructions,
-					Device:       snap.Device,
-				}); err != nil {
-					log.Printf("zeta: phone.register[%s]: %v", conn.id, err)
-					return
-				}
-				conn.phoneRegGen = gen
-				return
-			}
-			if err := api.PhoneUnregister(ctx); err != nil {
-				log.Printf("zeta: phone.unregister[%s]: %v", conn.id, err)
-				return
-			}
-			conn.phoneRegGen = gen
+			conn.syncPhoneProvider(context.Background(), h, closeTimeout)
 		})
 	}
 }
@@ -164,9 +141,7 @@ func (h *Hub) PhoneReply(backend, requestID string, response json.RawMessage, do
 		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 		defer cancel()
 		err := coreapi.New(c).PhoneReply(ctx, requestID, response)
-		if c.phoneInFlight.Add(-1) < 0 {
-			c.phoneInFlight.Store(0)
-		}
+		c.decPhoneInFlight()
 		h.post(func() {
 			finish(err)
 			h.closeIdleConnsIfAway()
