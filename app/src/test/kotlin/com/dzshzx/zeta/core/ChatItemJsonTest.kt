@@ -278,6 +278,39 @@ class ChatItemJsonTest {
     }
 
     /**
+     * 回答与思考中的 `rendered_text` 与 `conversation_links` 解码、优先级（[AnswerItem.displayText] /
+     * [ThoughtItem.displayText]）与往返。
+     */
+    @Test
+    fun conversationLinksRoundTrip() {
+        val ansObj =
+            Json.parseToJsonElement(
+                    """{"kind":"answer","id":"a2","text":"看 [A](conversation://11112222) 与 [B](conversation://deadbeef)\n\n![g](/a.png)",""" +
+                        """"answer_images":{"text":"看 [A](conversation://11112222) 与 [B](conversation://deadbeef)"},""" +
+                        """"rendered_text":"看 [A](conversation://11112222) 与 B (deadbeef)",""" +
+                        """"conversation_links":[{"id":"11112222","label":"A","exists":true},{"id":"deadbeef","label":"B"}]}""",
+                )
+                .jsonObject
+        val ans = chatItemOf(ansObj) as AnswerItem
+        assertEquals("看 [A](conversation://11112222) 与 B (deadbeef)", ans.displayText)
+        assertEquals(2, ans.conversationLinks.size)
+        assertTrue(ans.conversationLinks[0].exists)
+        assertEquals(false, ans.conversationLinks[1].exists)
+        assertEquals(dropZero(ansObj), dropZero(chatItemJson(ans)))
+
+        val thoughtObj =
+            Json.parseToJsonElement(
+                    """{"kind":"thought","id":"t1","text":"参考 <conversation://deadbeef>",""" +
+                        """"rendered_text":"参考 deadbeef",""" +
+                        """"conversation_links":[{"id":"deadbeef"}]}""",
+                )
+                .jsonObject
+        val thought = chatItemOf(thoughtObj) as ThoughtItem
+        assertEquals("参考 deadbeef", thought.displayText)
+        assertEquals(dropZero(thoughtObj), dropZero(chatItemJson(thought)))
+    }
+
+    /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数
      * input 是原样转来的，里面不动。
      */

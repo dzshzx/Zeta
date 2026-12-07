@@ -3974,6 +3974,16 @@
         }
       }
     },
+    "当前主机上找不到该会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation not found on this host"
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "localizations": {
         "en": {

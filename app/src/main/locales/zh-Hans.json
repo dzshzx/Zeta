@@ -504,6 +504,10 @@
   "@chatChatClosed": {
     "description": "子代理查看页：所在的对话已经不在了。"
   },
+  "chatConversationNotFound": "当前主机上找不到该会话",
+  "@chatConversationNotFound": {
+    "description": "点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。"
+  },
   "chatSteps": "步骤",
   "@chatSteps": {
     "description": "子代理查看页的分组标题。"

@@ -624,6 +624,13 @@ object Strings {
     fun chatChatClosed(): String = catalog.say("chatChatClosed")
 
     /**
+     * 「当前主机上找不到该会话」
+     *
+     * 点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。
+     */
+    fun chatConversationNotFound(): String = catalog.say("chatConversationNotFound")
+
+    /**
      * 「步骤」
      *
      * 子代理查看页的分组标题。

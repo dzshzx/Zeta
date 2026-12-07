@@ -5047,6 +5047,10 @@
       }
     }
   },
+  "chatConversationNotFound": "当前主机上找不到该会话",
+  "@chatConversationNotFound": {
+    "description": "点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。"
+  },
   "chatToggleFullText": "展开、收起全文",
   "@chatToggleFullText": {
     "description": "别的会话发来的长消息，顶上一行点了展开、收起（读屏说明）。"

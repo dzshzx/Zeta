@@ -77,6 +77,8 @@ type Page struct {
 
 	// waitingNotes 是正显示着「等你回应」的系统通知的编号（notify.go）：那个请求处理掉了就撤掉。
 	waitingNotes map[string]bool
+	// toast 是后台异步操作结束后排队待下一帧在窗口底部弹出的一句轻提示。
+	toast string
 }
 
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；

@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.hub.HubConversationOps
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import java.util.IdentityHashMap
+import kotlin.concurrent.thread
 
 /** 空实现 [PhoneRegistry]，供不挂载 Android 手机工具宿主的纯逻辑与设置单测复用。 */
 internal object NoOpPhoneRegistry : PhoneRegistry {
@@ -265,6 +266,56 @@ internal constructor(
             title = next.title,
             harness = summary.harness,
         )
+    }
+
+    /**
+     * 通过 `conversation://` 链接打开指定主机上的已有会话：先查本地列表缓存，未命中再调 `sessions.lookup` 向主机核实； 绝不直接凭空调用
+     * `conv.open` 避免建立空对话。目标找到时打开会话并回调 [onOpened]，找不到时在主线程回调 [onMissing]。
+     */
+    fun openConversationLink(
+        backend: String,
+        sessionId: String,
+        onOpened: () -> Unit = {},
+        onMissing: () -> Unit = {},
+    ) {
+        if (backend.isBlank() || sessionId.isBlank()) {
+            onMissing()
+            return
+        }
+        if (current.backend == backend && current.sessionId == sessionId) {
+            onOpened()
+            return
+        }
+        val sessionList = sessionListProvider()
+        if (sessionList == null) {
+            onMissing()
+            return
+        }
+        sessionList.sessions
+            .firstOrNull { it.backend == backend && it.id == sessionId }
+            ?.let {
+                open(it)
+                onOpened()
+                return
+            }
+        if (!deviceSettings.usable(backend)) {
+            onMissing()
+            return
+        }
+        thread(name = "zeta-conv-link", isDaemon = true) {
+            val found =
+                sessionList.find(listOf(sessionId), backend)?.firstOrNull {
+                    it.id == sessionId && it.file.isNotBlank()
+                }
+            main.post {
+                if (found != null) {
+                    open(found)
+                    onOpened()
+                } else {
+                    onMissing()
+                }
+            }
+        }
     }
 
     private fun conversationOf(summary: SessionSummary) =

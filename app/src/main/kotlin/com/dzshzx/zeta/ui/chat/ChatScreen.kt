@@ -33,7 +33,9 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
@@ -45,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -197,6 +200,8 @@ private fun ChatMainContent(
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
+    val context = LocalContext.current
+    val conversations = LocalConversations.current
     if (usable) {
         // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
         key(conversation) {
@@ -205,6 +210,18 @@ private fun ChatMainContent(
                 LocalBackend provides conversation.backend,
                 LocalImageContext provides
                     remember(conversation) { ImageLoadContext(conversation) },
+                LocalOpenConversationLink provides
+                    remember(conversation, conversations, context) {
+                        { targetId ->
+                            conversations.openConversationLink(
+                                backend = conversation.backend,
+                                sessionId = targetId,
+                                onMissing = {
+                                    context.showToast(Strings.chatConversationNotFound())
+                                },
+                            )
+                        }
+                    },
             ) {
                 ConversationBody(
                     conversation = conversation,

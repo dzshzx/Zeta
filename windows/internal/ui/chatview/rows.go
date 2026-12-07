@@ -108,12 +108,14 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 // thoughtBlock 是一段中间说明（Claude 在工具调用之间说它在做什么）：同回答一样排正文，不带复制键和回答的操作；
 // 一轮的操作排挂在它下面时照样画（核心定的 round_last）。
 func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
+	shown := it
+	shown.Text = it.DisplayText()
 	ui.Column(c).FillWidth().Padding(4, 0, 6, 0).Children(func() {
 		var md ui.Element
 		if it.Streaming {
-			md = markdown.Stream(c, mathtex.Source(it.Text), &ch.answer)
+			md = markdown.Stream(c, mathtex.Source(shown.Text), &ch.answer)
 		} else {
-			md = markdown.View(c, mathtex.Source(ch.answerSource(c, it)), &ch.answer)
+			md = markdown.View(c, mathtex.Source(ch.answerSource(c, shown)), &ch.answer)
 		}
 		md.FillWidth()
 	})

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.ui.markdown.conversationLinkId
 import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,5 +43,15 @@ class FileUrlPathTest {
         assertNull(safeLinkUrl("file://"))
         assertNull(safeLinkUrl("file://localhost"))
         assertNull(safeLinkUrl("javascript:alert(1)"))
+        assertEquals(
+            "conversation://11112222-aaaa-bbbb-cccc-1234567890ab",
+            safeLinkUrl("conversation://11112222-aaaa-bbbb-cccc-1234567890ab"),
+        )
+        assertEquals(
+            "11112222-aaaa-bbbb-cccc-1234567890ab",
+            conversationLinkId("CONVERSATION://11112222-aaaa-bbbb-cccc-1234567890ab"),
+        )
+        assertNull(safeLinkUrl("conversation://bad"))
+        assertNull(safeLinkUrl("conversation://../x"))
     }
 }

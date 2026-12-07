@@ -42,6 +42,21 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                         },
                     )
                 }
+                put("rendered_text", item.renderedText)
+                if (item.conversationLinks.isNotEmpty()) {
+                    put(
+                        "conversation_links",
+                        JsonArray(
+                            item.conversationLinks.map { l ->
+                                buildJsonObject {
+                                    put("id", l.id)
+                                    put("label", l.label)
+                                    put("exists", l.exists)
+                                }
+                            },
+                        ),
+                    )
+                }
             }
         is ThoughtItem ->
             buildJsonObject {
@@ -49,6 +64,21 @@ internal fun chatItemJson(item: ChatItem): JsonObject =
                 put("id", item.id)
                 put("text", item.text)
                 put("streaming", item.streaming)
+                put("rendered_text", item.renderedText)
+                if (item.conversationLinks.isNotEmpty()) {
+                    put(
+                        "conversation_links",
+                        JsonArray(
+                            item.conversationLinks.map { l ->
+                                buildJsonObject {
+                                    put("id", l.id)
+                                    put("label", l.label)
+                                    put("exists", l.exists)
+                                }
+                            },
+                        ),
+                    )
+                }
             }
         is NoticeItem ->
             buildJsonObject {

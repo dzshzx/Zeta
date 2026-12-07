@@ -52,6 +52,7 @@ type subagentHost struct {
 	cwd              func() string
 	home             string
 	fileVersion      func(path string) string
+	sessionFile      func(session string) string
 	reader           func() func(SubagentRequest) (SubagentResult, error)
 	sessions         func() []string
 	holderName       func(client int) (string, bool)
@@ -107,6 +108,14 @@ type subagentLog struct {
 	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
 	answerImages  map[string]*sessionproto.MarkdownImages
 	answerStatted map[string]bool
+	// convLinks / convLinkStatted 缓存已定稿子代理回答与思考的 conversation:// 链接改写结果与异步核对状态。
+	convLinks       map[string]cachedConvLinks
+	convLinkStatted map[string]bool
+}
+
+type cachedConvLinks struct {
+	rendered string
+	links    []sessionproto.ConversationLink
 }
 
 // subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
@@ -407,6 +416,8 @@ func (s *subagentObserver) read(l *subagentLog) {
 				if res.Reset || (l.t.file != "" && res.File != l.t.file) {
 					l.answerImages = nil
 					l.answerStatted = nil
+					l.convLinks = nil
+					l.convLinkStatted = nil
 				}
 				l.t.applyRead(res)
 			}
@@ -478,6 +489,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 	}
 	items := l.t.items(l.running)
 	s.applyAnswerImages(l, items)
+	s.applyConversationLinks(l, items)
 	l.items = make([]json.RawMessage, len(items))
 	for i, it := range items {
 		l.items[i] = raw(it)
@@ -666,6 +678,76 @@ func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key string, p
 		parsed.ApplyVersions(statFileVersions(paths, statFn))
 		s.host.do(func() {
 			cacheSubagentAnswerImages(l, key, parsed)
+			if len(l.watchers) > 0 {
+				s.publish(l)
+			}
+		})
+	}()
+}
+
+func (s *subagentObserver) applyConversationLinks(l *subagentLog, list []*transcript.Item) {
+	for _, it := range list {
+		s.applySubagentConvLinkItem(l, it)
+	}
+}
+
+func (s *subagentObserver) applySubagentConvLinkItem(l *subagentLog, it *transcript.Item) {
+	base, ok := convLinkBaseText(it)
+	if !ok {
+		return
+	}
+	key := string(it.Kind) + "\x00" + it.ID + "\x00" + base
+	if cached, hit := l.convLinks[key]; hit {
+		it.RenderedText = cached.rendered
+		it.ConversationLinks = cached.links
+		return
+	}
+	ids := sessionproto.ExtractConversationLinkIDs(base)
+	if len(ids) == 0 {
+		return
+	}
+	if s.host.sessionFile == nil {
+		rendered, links := rewriteLinksWithMap(base, nil)
+		cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
+		it.RenderedText, it.ConversationLinks = rendered, links
+		return
+	}
+	if l.t.sessionExistsKnown && len(l.t.liveEvents) == 0 {
+		rendered, links := rewriteLinksWithMap(base, l.t.sessionExists)
+		cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
+		it.RenderedText, it.ConversationLinks = rendered, links
+		return
+	}
+	s.statSubagentLinksAsync(l, key, base, ids)
+}
+
+func cacheSubagentConvLinks(l *subagentLog, key string, res cachedConvLinks) {
+	if l.convLinks == nil {
+		l.convLinks = map[string]cachedConvLinks{}
+	}
+	l.convLinks[key] = res
+}
+
+func (s *subagentObserver) statSubagentLinksAsync(l *subagentLog, key, base string, ids []string) {
+	if l.convLinkStatted[key] {
+		return
+	}
+	if l.convLinkStatted == nil {
+		l.convLinkStatted = map[string]bool{}
+	}
+	l.convLinkStatted[key] = true
+	sessionFileFn := s.host.sessionFile
+	if s.host.bgAdd != nil {
+		s.host.bgAdd(1)
+	}
+	go func() {
+		if s.host.bgDone != nil {
+			defer s.host.bgDone()
+		}
+		exists := statSessionExists(ids, sessionFileFn)
+		rendered, links := rewriteLinksWithMap(base, exists)
+		s.host.do(func() {
+			cacheSubagentConvLinks(l, key, cachedConvLinks{rendered: rendered, links: links})
 			if len(l.watchers) > 0 {
 				s.publish(l)
 			}

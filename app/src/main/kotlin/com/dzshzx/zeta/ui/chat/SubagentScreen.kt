@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
@@ -28,6 +29,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -45,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
@@ -94,10 +97,22 @@ fun SubagentScreen(
         deviceSettings.ensureModelChoices(conversation.backend, conversation.harness)
     }
     val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
+    val context = LocalContext.current
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
             remember(conversation, toolUseId) { ImageLoadContext(conversation, toolUseId) },
+        LocalOpenConversationLink provides
+            remember(conversation, conversations, context, onBack) {
+                { targetId ->
+                    conversations.openConversationLink(
+                        backend = conversation.backend,
+                        sessionId = targetId,
+                        onOpened = onBack,
+                        onMissing = { context.showToast(Strings.chatConversationNotFound()) },
+                    )
+                }
+            },
     ) {
         SubagentPage(
             conversation.subagent(toolUseId) ?: ConvSubagent(toolUseId),

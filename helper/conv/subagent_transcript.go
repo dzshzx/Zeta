@@ -57,17 +57,18 @@ type SubagentEvent struct {
 
 // SubagentResult 是 Deps.Store.Subagent 一次增量读的结果。
 type SubagentResult struct {
-	Missing      bool
-	File         string
-	Meta         SubagentMeta
-	Offset       int64
-	Line         int64
-	More         bool
-	Skipped      int
-	Reset        bool
-	IdleMs       int64
-	Events       []SubagentEvent
-	FileVersions map[string]string
+	Missing       bool
+	File          string
+	Meta          SubagentMeta
+	Offset        int64
+	Line          int64
+	More          bool
+	Skipped       int
+	Reset         bool
+	IdleMs        int64
+	Events        []SubagentEvent
+	FileVersions  map[string]string
+	SessionExists map[string]bool
 }
 
 // subagentTranscript 是一个子代理归约前的内容和读记录的进度。
@@ -88,9 +89,12 @@ type subagentTranscript struct {
 	fileEvents []SubagentEvent
 	liveEvents []SubagentEvent
 
-	// fileVersions 是读子代理记录时在 I/O 边界采集的回答内本地图片版本表；fileVersionsKnown 为真表示最近一次读盘已采集过。
-	fileVersions      map[string]string
-	fileVersionsKnown bool
+	// fileVersions / sessionExists 是读子代理记录时在 I/O 边界采集的图片版本与 conversation:// 会话存在性表；
+	// *Known 为真表示最近一次读盘已采集过。
+	fileVersions       map[string]string
+	fileVersionsKnown  bool
+	sessionExists      map[string]bool
+	sessionExistsKnown bool
 
 	// 文件里已经有的 assistant 消息、工具调用、工具结果：输出流里同样的据此丢掉
 	fileMessages map[string]bool
@@ -119,6 +123,14 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 			maps.Copy(t.fileVersions, res.FileVersions)
 		}
 	}
+	if res.SessionExists != nil {
+		t.sessionExistsKnown = true
+		if t.sessionExists == nil {
+			t.sessionExists = maps.Clone(res.SessionExists)
+		} else {
+			maps.Copy(t.sessionExists, res.SessionExists)
+		}
+	}
 	t.appendFileEvents(res.Events)
 	// 文件追上了的输出流事件不再要
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
@@ -143,6 +155,8 @@ func (t *subagentTranscript) reset() {
 	t.fileMessages, t.fileToolUses, t.fileResults = nil, nil, nil
 	t.fileVersions = nil
 	t.fileVersionsKnown = false
+	t.sessionExists = nil
+	t.sessionExistsKnown = false
 	t.prompt = ""
 	t.skipped = 0
 	t.model, t.effort = "", ""

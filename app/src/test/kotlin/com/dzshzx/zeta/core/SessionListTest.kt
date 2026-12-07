@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.i18n.UiLanguage
 import kotlinx.serialization.json.Json
@@ -12,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /** [SessionList]：列表在界面上马上变，开着的对话跟着改名、删除时先收掉。读写会话记录要 root，这里不验。 */
@@ -147,5 +149,39 @@ class SessionListTest {
         assertEquals(setOf("b"), list.pinnedKeys)
         assertNotSame(opened, conversations.current)
         assertTrue(conversations.current.sessionId == null && conversations.current.items.isEmpty())
+    }
+
+    @Test
+    fun openConversationLinkRequiresFoundSession() {
+        val (list, conversations) = pair()
+        val exist = summary("11112222-aaaa-bbbb-cccc-1234567890ab", "旧会话")
+        list.listed(listOf(exist))
+
+        var missingCount = 0
+        var openedCount = 0
+        conversations.openConversationLink(
+            backend = Backends.LOCAL,
+            sessionId = "deadbeef-aaaa-bbbb-cccc-1234567890ab",
+            onOpened = { openedCount++ },
+            onMissing = { missingCount++ },
+        )
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (missingCount == 0 && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertEquals(0, openedCount)
+        assertEquals(1, missingCount)
+        assertEquals(null, conversations.current.sessionId)
+
+        conversations.openConversationLink(
+            backend = Backends.LOCAL,
+            sessionId = exist.id,
+            onOpened = { openedCount++ },
+            onMissing = { missingCount++ },
+        )
+        assertEquals(1, openedCount)
+        assertEquals(1, missingCount)
+        assertEquals(exist.id, conversations.current.sessionId)
     }
 }

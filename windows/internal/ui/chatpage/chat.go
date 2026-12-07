@@ -3,6 +3,7 @@ package chatpage
 import (
 	"context"
 	"strings"
+	"time"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
@@ -110,6 +111,7 @@ func (a *Page) Sync() {
 		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
+		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
 		p.list.Files = a.images
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
@@ -229,6 +231,10 @@ func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 
 // View 是聊天窗格：中间聊天列表，顶上浮着标题栏（列表从它底下滚过去，透出来的是模糊的），底下输入栏一带。
 func (a *Page) View(c *ui.Context) {
+	if a.toast != "" {
+		c.Toast(a.toast)
+		a.toast = ""
+	}
 	p := a.pane
 	if a.chatSubpage(c, p) {
 		return
@@ -473,4 +479,34 @@ func (p *chatPane) hasRunningTasks() bool {
 		}
 	}
 	return false
+}
+
+// openConversationLink 处理回答或思考里点击的 conversation://<id> 链接：先查本地列表缓存，
+// 未命中则向当前主机核心发 sessions.lookup 核对，确认存在后再打开目标会话；缺失时弹出轻提示。
+func (a *Page) openConversationLink(p *chatPane, id string) {
+	if p == nil || id == "" {
+		return
+	}
+	backend := p.src.Backend
+	if s, ok := a.hub.Session(backend, id); ok {
+		a.openListed(s)
+		return
+	}
+	r := a.hub.Remote(backend)
+	if r == nil {
+		a.toast = locales.ChatConversationNotFound()
+		return
+	}
+	a.async(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s, ok, _ := hub.LookupRemoteSession(ctx, r, backend, id)
+		return func() {
+			if ok {
+				a.openListed(s)
+			} else {
+				a.toast = locales.ChatConversationNotFound()
+			}
+		}
+	})
 }

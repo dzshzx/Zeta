@@ -4,7 +4,7 @@
 
 ## 进度
 
-- [ ] 取样 `conversation://` 回答链接并支持三端点击直接打开对应会话（见「支持 conversation:// 会话链接」）
+- [x] 取样 `conversation://` 回答链接并支持三端点击直接打开对应会话（见「支持 conversation:// 会话链接」）
 
 ## 支持 conversation:// 会话链接
 

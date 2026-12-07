@@ -12785,6 +12785,22 @@ func (msgs Messages) ChatFromSession(peer string) string {
 	return Catalog.Format(msgs.locale, "chatFromSession", map[string]any{"peer": peer})
 }
 
+// ChatConversationNotFound says "当前主机上找不到该会话"
+// in the language the app shows.
+//
+// 点击回答里的 conversation://
+// 会话链接，但当前主机上查不到该会话时的提示。
+func ChatConversationNotFound() string { return In(i18n.Locale()).ChatConversationNotFound() }
+
+// ChatConversationNotFound says "当前主机上找不到该会话"
+// in the language of msgs.
+//
+// 点击回答里的 conversation://
+// 会话链接，但当前主机上查不到该会话时的提示。
+func (msgs Messages) ChatConversationNotFound() string {
+	return Catalog.Format(msgs.locale, "chatConversationNotFound", nil)
+}
+
 // ChatToggleFullText says "展开、收起全文"
 // in the language the app shows.
 //

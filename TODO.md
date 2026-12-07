@@ -17,7 +17,6 @@
 
 - [ ] **核实并统一同一次 `call_mcp_tool` 调用在实时与历史中的工具名。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
 - [ ] **核实实时经 `call_mcp_tool` 调用手机工具时参数的实际形态，避免丢失手机工具详情与图标。** [docs/task/26-12-07-tool-steps-mcp-and-payload.md](docs/task/26-12-07-tool-steps-mcp-and-payload.md)
-- [ ] **取样 `conversation://` 回答链接并支持三端点击直接打开对应会话。** [docs/task/26-12-07-conversation-links.md](docs/task/26-12-07-conversation-links.md)
 
 ### 在真实 Claude Code 上取样
 

@@ -13,6 +13,45 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
+// collectSessionExists 从候选文本块中提取 conversation:// 会话 ID，并在 I/O 边界统一检查目标会话文件是否存在。
+// 始终返回非 nil 映射，表示本次读盘已完成存在性采集。
+func collectSessionExists(e *harness.Env, texts []string) map[string]bool {
+	exists := map[string]bool{}
+	for _, text := range texts {
+		for _, id := range sessionproto.ExtractConversationLinkIDs(text) {
+			if _, seen := exists[id]; !seen {
+				exists[id] = e.SessionFile(id) != ""
+			}
+		}
+	}
+	return exists
+}
+
+func appendLinkCandidate(out []string, s string) []string {
+	if strings.Contains(s, "://") {
+		return append(out, s)
+	}
+	return out
+}
+
+func assistantLinkTextsFromHistory(events []conv.HistoryEvent) []string {
+	var texts []string
+	for _, ev := range events {
+		if ev.Type != "assistant" || ev.Message == nil {
+			continue
+		}
+		for _, b := range ev.Message.Content.Blocks {
+			switch b.Type {
+			case "text":
+				texts = appendLinkCandidate(texts, b.Text)
+			case "thinking":
+				texts = appendLinkCandidate(texts, b.Thinking)
+			}
+		}
+	}
+	return texts
+}
+
 // FileVersionOf 在主机文件系统上读取 path 的修改时刻与大小版本串；读不到或非常规文件时返回空串。
 func FileVersionOf(path string) string {
 	fi, err := os.Stat(path)
@@ -141,6 +180,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 	}
 	res.Events = events
 	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(events))
+	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(events))
 	return res, nil
 }
 

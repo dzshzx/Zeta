@@ -1,0 +1,195 @@
+package conv
+
+import (
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
+)
+
+// TestLiveConversationLinksAsyncCheckAndCombinedImages 验证：
+// 1. 流式期间不触发 SessionFile 检查；
+// 2. 回答与思考定稿后在后台异步检查目标会话存在性（不阻塞 conv.loop）；
+// 3. 当回答同时包含 AnswerImages 与缺失的 conversation:// 链接时，RenderedText 在去图正文的基础上改写。
+func TestLiveConversationLinksAsyncCheckAndCombinedImages(t *testing.T) {
+	const (
+		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"
+		idMissing = "deadbeef-aaaa-bbbb-cccc-1234567890ab"
+	)
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "pic.png")
+	if err := os.WriteFile(imgPath, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var checkCount atomic.Int32
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+
+	h := newHarness(t)
+	h.m.deps.Store.Home = dir
+	h.m.deps.Store.FileVersion = func(string) string { return "v1" }
+	h.m.deps.Store.SessionFile = func(id string) string {
+		checkCount.Add(1)
+		<-gate
+		if id == idExist {
+			return "/sessions/" + id + ".jsonl"
+		}
+		return ""
+	}
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": dir})
+	c := h.conv(1, "a")
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "查会话"})
+	l := h.link(0)
+	h.feed(c, l, initLine("s1"))
+
+	// 流式输出中：不应触发 SessionFile 检查。
+	h.feed(c, l,
+		`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"先看 <conversation://`+idMissing+`>"}}}`,
+	)
+	if n := checkCount.Load(); n != 0 {
+		t.Fatalf("流式思考期间不应调用 SessionFile，实际 %d", n)
+	}
+
+	// 思考定稿，再推流式回答并定稿（同时带图片与现存/缺失两种链接）。
+	h.feed(c, l,
+		`{"type":"stream_event","event":{"type":"content_block_stop","index":0}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"参考 [旧话](conversation://`+idExist+`) 和 [已删](conversation://`+idMissing+`)\n\n![图](pic.png)"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_stop","index":1}}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"先看 <conversation://`+idMissing+`>"},{"type":"text","text":"参考 [旧话](conversation://`+idExist+`) 和 [已删](conversation://`+idMissing+`)\n\n![图](pic.png)"}]}}`,
+		resultOK,
+	)
+
+	waitFor(t, "异步会话存在性检查启动", func() bool { return checkCount.Load() >= 2 })
+	if _, err := c.Call(func() (any, error) { return nil, nil }); err != nil {
+		t.Fatalf("异步检查期间 conv.loop 被阻塞：%v", err)
+	}
+	gateOnce.Do(func() { close(gate) })
+	c.bg.Wait()
+	h.settle(c)
+
+	thought := h.item(1, "thought", "先看 <conversation://"+idMissing+">")
+	if thought["rendered_text"] != "先看 deadbeef" {
+		t.Fatalf("思考条目的 rendered_text 不对：%#v", thought)
+	}
+
+	ans := h.item(1, "answer", "参考 [旧话](conversation://"+idExist+") 和 [已删](conversation://"+idMissing+")\n\n![图](pic.png)")
+	ai, _ := ans["answer_images"].(map[string]any)
+	if ai == nil || ai["text"] != "参考 [旧话](conversation://"+idExist+") 和 [已删](conversation://"+idMissing+")" {
+		t.Fatalf("回答 answer_images 不对：%#v", ans)
+	}
+	wantRendered := "参考 [旧话](conversation://" + idExist + ") 和 已删 (deadbeef)"
+	if ans["rendered_text"] != wantRendered {
+		t.Fatalf("回答 rendered_text = %v, want %q (item=%#v)", ans["rendered_text"], wantRendered, ans)
+	}
+	links, _ := ans["conversation_links"].([]any)
+	if len(links) != 2 {
+		t.Fatalf("conversation_links len = %d, want 2: %#v", len(links), ans)
+	}
+}
+
+// TestHistoryConversationLinksUsesPrecollectedExists 验证读历史与更早一页已采集好的 SessionExists 会直接填入且不重复查盘。
+func TestHistoryConversationLinksUsesPrecollectedExists(t *testing.T) {
+	const (
+		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"
+		idMissing = "deadbeef-aaaa-bbbb-cccc-1234567890ab"
+	)
+	var calls atomic.Int32
+	h := newHarness(t)
+	h.m.deps.Store.SessionFile = func(string) string {
+		calls.Add(1)
+		return "/should/not/call"
+	}
+	h.history = HistoryResult{
+		Events: []HistoryEvent{
+			histUser("u1", "历史"),
+			{
+				Type: "assistant",
+				Message: &transcript.Message{
+					ID: "m1",
+					Content: transcript.Content{Blocks: []transcript.Block{
+						{Type: "text", Text: "见 <conversation://" + idExist + "> 与 [没了](conversation://" + idMissing + ")"},
+					}},
+				},
+			},
+		},
+		SessionExists: map[string]bool{idExist: true, idMissing: false},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	c.bg.Wait()
+	h.settle(c)
+
+	if calls.Load() != 0 {
+		t.Fatalf("历史已带 SessionExists 时不应再调 SessionFile，实际调用 %d 次", calls.Load())
+	}
+	it := h.item(1, "answer", "见 <conversation://"+idExist+"> 与 [没了](conversation://"+idMissing+")")
+	want := "见 [11112222](conversation://" + idExist + ") 与 没了 (deadbeef)"
+	if it["rendered_text"] != want {
+		t.Fatalf("历史 rendered_text = %v, want %q", it["rendered_text"], want)
+	}
+}
+
+// TestSubagentConversationLinksFileAndLive 验证子代理查看页（读盘与实时流定稿）都解析与改写 conversation:// 链接。
+func TestSubagentConversationLinksFileAndLive(t *testing.T) {
+	const (
+		idExist   = "11112222-aaaa-bbbb-cccc-1234567890ab"
+		idMissing = "deadbeef-aaaa-bbbb-cccc-1234567890ab"
+	)
+	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
+		if n == 0 {
+			return SubagentResult{
+				File: "/s/subagents/agent-a1.jsonl",
+				Meta: SubagentMeta{AgentID: "a1", Finished: true},
+				Events: []SubagentEvent{{
+					Type: "assistant",
+					Message: transcript.Message{
+						ID:      "sm1",
+						Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "已删 [目标](conversation://" + idMissing + ")"}}},
+					},
+				}},
+				SessionExists: map[string]bool{idMissing: false},
+			}, nil
+		}
+		return SubagentResult{File: "/s/subagents/agent-a1.jsonl", Meta: SubagentMeta{AgentID: "a1", Finished: true}}, nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	h.m.deps.Store.SessionFile = func(id string) string {
+		if id == idExist {
+			return "/s/" + id + ".jsonl"
+		}
+		return ""
+	}
+	_, _ = c.Call(func() (any, error) {
+		c.subagents.host.sessionFile = h.m.deps.Store.SessionFile
+		return nil, nil
+	})
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
+	waitFor(t, "子代理读盘结果带 rendered_text", func() bool {
+		items, _ := h.subagentView(1, "toolu_1")
+		if len(items) != 1 {
+			return false
+		}
+		m, _ := items[0].(map[string]any)
+		return m["rendered_text"] == "已删 目标 (deadbeef)"
+	})
+
+	h.feed(c, l, `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"id":"sm2","content":[{"type":"text","text":"实时 <conversation://`+idExist+`>"}]}}`)
+	c.bg.Wait()
+	waitFor(t, "子代理实时回答异步改写链接", func() bool {
+		items, _ := h.subagentView(1, "toolu_1")
+		if len(items) < 2 {
+			return false
+		}
+		m1, _ := items[1].(map[string]any)
+		return m1["rendered_text"] == "实时 [11112222](conversation://"+idExist+")"
+	})
+}

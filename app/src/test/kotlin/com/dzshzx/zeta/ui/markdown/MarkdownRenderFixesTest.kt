@@ -194,6 +194,24 @@ class MarkdownRenderFixesTest : ShotTest() {
         assertNull(shadowOf(app).nextStartedActivity)
     }
 
+    /** `conversation://` 链接只交给会话点击回调，无论合法与否都不交给外层系统浏览器处理器。 */
+    @Test
+    fun conversationLinksStayInApp() {
+        val outerOpened = ArrayList<String>()
+        val convOpened = ArrayList<String>()
+        val outer =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    outerOpened += uri
+                }
+            }
+        val handler = MarkdownUriHandler(outer, app) { convOpened += it }
+        handler.openUri("conversation://11112222-aaaa-bbbb-cccc-1234567890ab")
+        handler.openUri("conversation://bad")
+        assertEquals(listOf("11112222-aaaa-bbbb-cccc-1234567890ab"), convOpened)
+        assertEquals(emptyList<String>(), outerOpened)
+    }
+
     /** 行内公式的 LaTeX 原文不参与查找：计数和高亮经同一个函数，偏移不变。 */
     @Test
     fun findSkipsInlineMathSource() {

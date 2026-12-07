@@ -1,17 +1,22 @@
 package chatview
 
 import (
+	"strings"
+
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
-// OpenMarkdownLink 处理 Markdown 里的链接点击：file:// 链接直接复制文件路径，其余交给 fallback；
-// 未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
+// OpenMarkdownLink 处理 Markdown 里的链接点击：file:// 链接直接复制文件路径，conversation: 协议留给会话跳转不走外部浏览器，
+// 其余交给 fallback；未给 fallback 时仅对 ui.SafeToOpen 放行的安全网址（http、https、mailto）调用系统打开。
 func OpenMarkdownLink(c *ui.Context, raw string, fallback func(string)) {
 	if path, ok := hostlink.FileURLPath(raw); ok {
 		CopyFilePath(c, path)
+		return
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "conversation:") {
 		return
 	}
 	if fallback != nil {

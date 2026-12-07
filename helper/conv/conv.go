@@ -52,6 +52,7 @@ type Conversation struct {
 	r            *transcript.Reducer
 	published    publishedItems
 	answerImages map[*transcript.Item]answerImageStamp
+	convLinks    map[*transcript.Item]convLinkStamp
 	lastState    map[string]json.RawMessage
 	dirty        bool
 	flushTimer   *time.Timer
@@ -240,6 +241,7 @@ func (c *Conversation) initObservers() {
 		cwd:         func() string { return c.cwd },
 		home:        c.deps.Store.Home,
 		fileVersion: c.deps.Store.FileVersion,
+		sessionFile: c.deps.Store.sessionFile,
 		reader:      func() func(SubagentRequest) (SubagentResult, error) { return c.deps.Store.Subagent },
 		sessions: func() []string {
 			var out []string
@@ -390,6 +392,7 @@ func (c *Conversation) flush() {
 	c.dirty = false
 	c.syncHostMeta()
 	c.syncAnswerImages()
+	c.syncConversationLinks()
 	c.markRounds()
 	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {

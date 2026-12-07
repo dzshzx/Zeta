@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -476,5 +477,43 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	}
 	if found, err := hIOS.ProbeVerified(t.Context(), "me@box", info.HostKey, ""); err != nil || found.HostKey != info.HostKey {
 		t.Fatalf("ProbeVerified = %+v, %v", found, err)
+	}
+}
+
+func TestLookupSession(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	h.Start()
+	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "cached-1", File: "/tmp/cached-1.jsonl", Title: "本地已有"},
+	}})
+
+	if got, ok, err := h.LookupSession(t.Context(), a.ID, "cached-1"); err != nil || !ok || got.Title != "本地已有" {
+		t.Fatalf("缓存命中失败：got=%+v ok=%v err=%v", got, ok, err)
+	}
+	if calls := d.TakeCallStrings("sessions.lookup"); len(calls) != 0 {
+		t.Fatalf("缓存命中不应发起远端 lookup：%v", calls)
+	}
+
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "sessions.lookup" {
+				if raw, ok := c.Params["sessions"].([]string); ok && len(raw) == 1 && raw[0] == "remote-2" {
+					return json.RawMessage(`[{"id":"remote-2","file":"/tmp/r2.jsonl","harness":"agy","cwd":"/w","title":"远端命中","live":true}]`), nil
+				}
+				return json.RawMessage(`[]`), nil
+			}
+			return nil, nil
+		})
+	}
+
+	got, ok, err := h.LookupSession(t.Context(), a.ID, "remote-2")
+	if err != nil || !ok || got.ID != "remote-2" || got.Backend != a.ID || got.Harness != "agy" || got.Title != "远端命中" {
+		t.Fatalf("远端 lookup 失败：got=%+v ok=%v err=%v", got, ok, err)
+	}
+	if _, ok, err := h.LookupSession(t.Context(), a.ID, "missing-3"); err != nil || ok {
+		t.Fatalf("缺失会话不应命中：ok=%v err=%v", ok, err)
 	}
 }

@@ -39,6 +39,7 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
+	v.list.OpenConversation = p.list.OpenConversation
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
 	v.list.Files = a.images
 	v.list.ExpandWork = true
