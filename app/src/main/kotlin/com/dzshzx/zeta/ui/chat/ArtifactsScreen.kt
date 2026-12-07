@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -215,37 +216,59 @@ private val PageInset = 12.dp
 private val ImageCardHeight = 232.dp
 private const val ImageMinRatio = 0.62f
 private const val ImageMaxRatio = 1.5f
+private const val ThumbnailMaxAspect = 3
 
 /** 图还没取到时卡片先按这个比例占位。 */
 private const val ImagePendingRatio = 0.75f
 
-/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。卡片里画的是缩略图（最长边是卡片最宽时的像素数），点开看大图时才取原图。 */
+internal fun artifactThumbnailEdges(
+    count: Int,
+    containerWidthPx: Int,
+    horizontalInsetPx: Int,
+    cardHeightPx: Int,
+): Pair<Int, Int> {
+    val minEdge =
+        if (count == 1) {
+            maxOf((containerWidthPx - horizontalInsetPx).coerceAtLeast(cardHeightPx), cardHeightPx)
+        } else {
+            cardHeightPx
+        }
+    return minEdge to minEdge * ThumbnailMaxAspect
+}
+
+/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。卡片里画的是按格子短边要求的缩略图，点开看大图时才取原图。 */
 @Composable
 private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit) {
-    val thumbEdge = with(LocalDensity.current) { (ImageCardHeight * ImageMaxRatio).roundToPx() }
-    LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        contentPadding = PaddingValues(horizontal = PageInset),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
-            val loaded = rememberChatImage(thumbnailOf(image.ref, thumbEdge))
-            val width =
-                if (images.size == 1) Modifier.fillParentMaxWidth()
-                else Modifier.width(imageCardWidth(loaded?.bitmap))
-            ArtifactImageCard(
-                image = image,
-                loaded = loaded,
-                onOpen = { onOpen(index) },
-                modifier = width.height(ImageCardHeight),
-            )
+    val density = LocalDensity.current
+    val heightPx = with(density) { ImageCardHeight.roundToPx() }
+    val insetPx = with(density) { (PageInset * 2).roundToPx() }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val (minEdge, maxEdge) =
+            artifactThumbnailEdges(images.size, constraints.maxWidth, insetPx, heightPx)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            contentPadding = PaddingValues(horizontal = PageInset),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
+                val loaded = rememberChatImage(thumbnailOf(image.ref, minEdge, maxEdge))
+                val width =
+                    if (images.size == 1) Modifier.fillParentMaxWidth()
+                    else Modifier.width(imageCardWidth(loaded?.bitmap))
+                ArtifactImageCard(
+                    image = image,
+                    loaded = loaded,
+                    onOpen = { onOpen(index) },
+                    modifier = width.height(ImageCardHeight),
+                )
+            }
         }
     }
 }
 
-/** 会话记录里的图 [ref] 最长边不超过 [edge] 像素的缩略图；别的种类原样。 */
-private fun thumbnailOf(ref: ImageRef, edge: Int): ImageRef =
-    if (ref is SessionImage) ref.copy(maxEdge = edge) else ref
+/** 会话记录里的图 [ref] 短边不低于 [minEdge]、最长边不超过 [maxEdge] 像素的缩略图；别的种类原样。 */
+private fun thumbnailOf(ref: ImageRef, minEdge: Int, maxEdge: Int): ImageRef =
+    if (ref is SessionImage) ref.copy(maxEdge = maxEdge, minEdge = minEdge) else ref
 
 private fun imageCardWidth(bitmap: ImageBitmap?): Dp {
     val ratio =

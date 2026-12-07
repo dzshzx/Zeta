@@ -9,6 +9,7 @@ import (
 	_ "image/gif" // 让 image.Decode 认得 GIF（缩略图只取第一帧）
 	"image/jpeg"
 	"image/png"
+	"math"
 	"os"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -56,15 +57,20 @@ func CmdFileImage(expandUser func(string) string, o *fsutil.Emitter, path string
 
 // Thumbnail 把取回的图 img 缩到最长边不超过 maxEdge 像素（sessions.image 的 max_edge）。maxEdge 不大于 0 时原样给。
 func Thumbnail(img RecordImage, maxEdge int) RecordImage {
+	return ThumbnailSized(img, maxEdge, 0)
+}
+
+// ThumbnailSized 把取回的图 img 按短边不低于 minEdge、最长边不超过 maxEdge 像素等比缩小（不放大）；两者都不大于 0 时原样给。
+func ThumbnailSized(img RecordImage, maxEdge, minEdge int) RecordImage {
 	data, _ := img.Data.(string)
-	if maxEdge <= 0 || data == "" {
+	if (maxEdge <= 0 && minEdge <= 0) || data == "" {
 		return img
 	}
 	raw, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return img
 	}
-	small, mediaType := ShrinkImage(raw, maxEdge)
+	small, mediaType := ShrinkImageSized(raw, maxEdge, minEdge)
 	if small == nil {
 		return img
 	}
@@ -73,15 +79,24 @@ func Thumbnail(img RecordImage, maxEdge int) RecordImage {
 
 // ShrinkImage 把 raw 按比例缩到最长边不超过 maxEdge 像素，重新编码：没有透明的编成 JPEG，有透明的编成 PNG。
 func ShrinkImage(raw []byte, maxEdge int) ([]byte, string) {
+	return ShrinkImageSized(raw, maxEdge, 0)
+}
+
+// ShrinkImageSized 按短边下限 minEdge 与长边上限 maxEdge 等比缩小图片 raw；不放大，变大则退回 nil。
+func ShrinkImageSized(raw []byte, maxEdge, minEdge int) ([]byte, string) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || max(cfg.Width, cfg.Height) <= maxEdge || cfg.Width*cfg.Height > maxThumbnailPixels {
+	if err != nil || cfg.Width*cfg.Height > maxThumbnailPixels {
+		return nil, ""
+	}
+	dw, dh := thumbnailSize(cfg.Width, cfg.Height, maxEdge, minEdge)
+	if dw >= cfg.Width && dh >= cfg.Height {
 		return nil, ""
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, ""
 	}
-	small := boxShrink(src, maxEdge)
+	small := boxShrink(src, dw, dh)
 	var out bytes.Buffer
 	mediaType := "image/jpeg"
 	if small.Opaque() {
@@ -96,12 +111,36 @@ func ShrinkImage(raw []byte, maxEdge int) ([]byte, string) {
 	return out.Bytes(), mediaType
 }
 
-func boxShrink(src image.Image, maxEdge int) *image.RGBA {
+func thumbnailSize(w, h, maxEdge, minEdge int) (int, int) {
+	if w <= 0 || h <= 0 || (maxEdge <= 0 && minEdge <= 0) {
+		return w, h
+	}
+	scale := 1.0
+	if minEdge > 0 {
+		if s := min(w, h); s > minEdge {
+			scale = float64(minEdge) / float64(s)
+		}
+		if maxEdge > 0 {
+			if l := max(w, h); l > maxEdge {
+				scale = min(scale, float64(maxEdge)/float64(l))
+			}
+		}
+	} else if maxEdge > 0 {
+		if l := max(w, h); l > maxEdge {
+			scale = float64(maxEdge) / float64(l)
+		}
+	}
+	if scale >= 1.0 {
+		return w, h
+	}
+	return max(1, int(math.Round(float64(w)*scale))), max(1, int(math.Round(float64(h)*scale)))
+}
+
+func boxShrink(src image.Image, dw, dh int) *image.RGBA {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
-	dw, dh := maxEdge, max(1, sh*maxEdge/sw)
-	if sh > sw {
-		dw, dh = max(1, sw*maxEdge/sh), maxEdge
+	if dw <= 0 || dh <= 0 {
+		dw, dh = sw, sh
 	}
 	rgba, ok := src.(*image.RGBA)
 	if !ok || b.Min != (image.Point{}) {

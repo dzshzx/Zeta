@@ -33,10 +33,13 @@ struct ChatImage: Decodable, Sendable, Hashable {
     let original: String?
     /// 会话记录里的图只要缩略图时最长边最多多少像素（同 items.Image.MaxEdge，核心推来的条目里没有）；nil 是原图。
     var maxEdge: Int?
+    /// 会话记录里的图只要缩略图时短边至少多少像素（同 items.Image.MinEdge，核心推来的条目里没有）；nil 不按短边限制。
+    var minEdge: Int?
 
     enum CodingKeys: String, CodingKey {
         case kind, key, data, file, ref, path, url, version, original
         case maxEdge = "max_edge"
+        case minEdge = "min_edge"
     }
 
     /// 同一张图只取一次（同 items.Image.CacheKey）；file 带 version 时纳入缓存键，文件覆写后自动刷新。
@@ -59,8 +62,19 @@ struct ChatImage: Decodable, Sendable, Hashable {
                 "linked:" + (url ?? "")
             }
         default:
-            "session:" + (file ?? "") + "#" + (ref ?? "") + (maxEdge.map { "@\($0)" } ?? "")
+            sessionCacheKey
         }
+    }
+
+    private var sessionCacheKey: String {
+        let base = "session:" + (file ?? "") + "#" + (ref ?? "")
+        if let min = minEdge, min > 0 {
+            if let max = maxEdge, max > 0 {
+                return base + "@min\(min)-max\(max)"
+            }
+            return base + "@min\(min)"
+        }
+        return base + (maxEdge.map { "@\($0)" } ?? "")
     }
 
     /// 网络上的图：取它会把 IP 交给对方，等用户点一下（或设置里开了自动加载）。
@@ -78,6 +92,7 @@ struct ChatImage: Decodable, Sendable, Hashable {
             out["file"] = file ?? ""
             out["ref"] = ref ?? ""
             out["max_edge"] = maxEdge ?? 0
+            out["min_edge"] = minEdge ?? 0
         case "file":
             out["path"] = path ?? ""
         case "remote":
@@ -92,11 +107,12 @@ struct ChatImage: Decodable, Sendable, Hashable {
         return out
     }
 
-    /// 这张会话记录里的图最长边不超过 edge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
-    func thumbnail(maxEdge edge: Int) -> ChatImage {
+    /// 这张会话记录里的图短边不少于 minEdge、最长边不超过 maxEdge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
+    func thumbnail(minEdge: Int = 0, maxEdge: Int) -> ChatImage {
         guard kind == "session" else { return self }
         var small = self
-        small.maxEdge = edge
+        small.minEdge = minEdge > 0 ? minEdge : nil
+        small.maxEdge = maxEdge
         return small
     }
 }

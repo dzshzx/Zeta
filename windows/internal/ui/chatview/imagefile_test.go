@@ -136,7 +136,7 @@ func oneImage(t *testing.T, files *fakeFiles, still bool) (ch *Chat, tt *ui.Test
 	t.Helper()
 	shot = testPNG(t, 300, 200)
 	ch = New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) { return shot, nil }
 	ch.SetItems(userImages(t, 1))
 	tt, w = viewerTesterWith(ch, false, files, still)
 	settleImages(ch, tt)
@@ -390,7 +390,7 @@ func TestViewerLoadedImageFetchedOnce(t *testing.T) {
 	var mu sync.Mutex
 	fetches := 0
 	ch := New()
-	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) {
+	ch.LoadImage = func(file, ref string, maxEdge, minEdge int) ([]byte, error) {
 		<-gate
 		mu.Lock()
 		fetches++

@@ -81,7 +81,7 @@ type chatPane struct {
 }
 
 // newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取。
-func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge int) ([]byte, error)) *chatPane {
+func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage = loadImage
 	return &chatPane{convID: c.ConvID, src: c, list: list}

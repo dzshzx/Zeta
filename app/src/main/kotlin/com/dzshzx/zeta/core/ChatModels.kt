@@ -78,8 +78,8 @@ data class CoreImage(
 }
 
 /**
- * 存在会话记录里的图片，[ref] 是助手脚本给出的位置。[maxEdge] 大于 0 时要的是最长边不超过这么多像素的缩略图（核心的 `sessions.image` 的
- * `max_edge`），和原图分开取、分开缓存。
+ * 存在会话记录里的图片，[ref] 是助手脚本给出的位置。[minEdge] 大于 0 时要的是短边不少于这么多像素的缩略图（`sessions.image` 的
+ * `min_edge`），[maxEdge] 大于 0 时限制最长边上限（`max_edge`）；两者都为 0 时取原图，不同取法分开缓存。
  */
 @Immutable
 data class SessionImage(
@@ -88,9 +88,16 @@ data class SessionImage(
     override val original: String? = null,
     val maxEdge: Int = 0,
     override val readFrom: String? = null,
+    val minEdge: Int = 0,
 ) : ImageRef {
     override val key: String
-        get() = if (maxEdge > 0) "s:$file:$ref@$maxEdge" else "s:$file:$ref"
+        get() =
+            when {
+                minEdge > 0 && maxEdge > 0 -> "s:$file:$ref@min$minEdge-max$maxEdge"
+                minEdge > 0 -> "s:$file:$ref@min$minEdge"
+                maxEdge > 0 -> "s:$file:$ref@$maxEdge"
+                else -> "s:$file:$ref"
+            }
 }
 
 /** Linux 环境里的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。 */

@@ -253,11 +253,22 @@ type Image struct {
 	ReadFrom string `json:"read_from,omitempty"`
 	// MaxEdge：session 图只要缩略图时最长边最多多少像素（sessions.image 的 max_edge），核心推来的条目里没有；0 是原图。
 	MaxEdge int `json:"max_edge,omitempty"`
+	// MinEdge：session 图只要缩略图时短边至少多少像素（sessions.image 的 min_edge），核心推来的条目里没有；0 表示不按短边限制。
+	MinEdge int `json:"min_edge,omitempty"`
 }
 
 // Thumbnail 是这张会话记录里的图最长边不超过 maxEdge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
 func (im Image) Thumbnail(maxEdge int) Image {
 	if im.Kind == Session {
+		im.MaxEdge = maxEdge
+	}
+	return im
+}
+
+// ThumbnailMinEdge 是这张会话记录里的图短边不少于 minEdge、最长边不超过 maxEdge 像素的缩略图（别的种类原样）。
+func (im Image) ThumbnailMinEdge(minEdge, maxEdge int) Image {
+	if im.Kind == Session {
+		im.MinEdge = minEdge
 		im.MaxEdge = maxEdge
 	}
 	return im
@@ -282,10 +293,17 @@ func (im Image) CacheKey() string {
 		}
 		return "linked:" + im.URL
 	}
-	if im.MaxEdge > 0 {
-		return "session:" + im.File + "#" + im.Ref + "@" + strconv.Itoa(im.MaxEdge)
+	base := "session:" + im.File + "#" + im.Ref
+	if im.MinEdge > 0 {
+		if im.MaxEdge > 0 {
+			return base + "@min" + strconv.Itoa(im.MinEdge) + "-max" + strconv.Itoa(im.MaxEdge)
+		}
+		return base + "@min" + strconv.Itoa(im.MinEdge)
 	}
-	return "session:" + im.File + "#" + im.Ref
+	if im.MaxEdge > 0 {
+		return base + "@" + strconv.Itoa(im.MaxEdge)
+	}
+	return base
 }
 
 // Remote：网络上的图（remote，或 linked 的 http、https 网址）。取它会把这台设备的 IP 交给对方服务器，显示前先等用户点一下。

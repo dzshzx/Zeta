@@ -68,3 +68,44 @@ func TestSessionsImageMaxEdge(t *testing.T) {
 		t.Fatalf("有透明的图缩成 %d×%d %s（%v），应为 24×60 的 PNG", w, h, format, img["media_type"])
 	}
 }
+
+// sessions.image 带 min_edge 时保证短边不低于 min_edge，同时受 max_edge 上限约束；不放大原本短边已小于 min_edge 的图。
+func TestSessionsImageMinEdge(t *testing.T) {
+	e := testEnv(t)
+	path := e.Root + "/-w/" + sessionA + ".jsonl"
+	tall := base64.StdEncoding.EncodeToString(noisyPNG(t, 240, 520, 255))
+	wide := base64.StdEncoding.EncodeToString(noisyPNG(t, 640, 300, 255))
+	ultraTall := base64.StdEncoding.EncodeToString(noisyPNG(t, 240, 1000, 255))
+	small := base64.StdEncoding.EncodeToString(noisyPNG(t, 120, 260, 255))
+	writeLines(t, path,
+		`{"type":"user","cwd":"/w","message":{"content":[`+
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+tall+`"}},`+
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+wide+`"}},`+
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+ultraTall+`"}},`+
+			`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+small+`"}}]}}`)
+	c := startSessions(t, e)
+	get := func(ref, extra string) obj {
+		t.Helper()
+		return asObj(c.ok("sessions.image", `"file":`+quote(path)+`,"ref":"`+ref+`"`+extra))
+	}
+
+	// 长竖图：按短边 min_edge=150 缩成 150×325（不因长边上限过小而模糊）
+	img := get("0.0", `,"min_edge":150,"max_edge":450`)
+	if w, h, _ := decodedSize(t, img["data"].(string)); w != 150 || h != 325 {
+		t.Fatalf("长竖图缩成 %d×%d，期望 150×325", w, h)
+	}
+	// 宽横图：按短边 min_edge=150 缩成 320×150
+	img = get("0.1", `,"min_edge":150,"max_edge":450`)
+	if w, h, _ := decodedSize(t, img["data"].(string)); w != 320 || h != 150 {
+		t.Fatalf("宽横图缩成 %d×%d，期望 320×150", w, h)
+	}
+	// 超长图：min_edge=150 算得高 625 > max_edge=450，被上限钳到 108×450
+	img = get("0.2", `,"min_edge":150,"max_edge":450`)
+	if w, h, _ := decodedSize(t, img["data"].(string)); w != 108 || h != 450 {
+		t.Fatalf("超长图缩成 %d×%d，期望 108×450", w, h)
+	}
+	// 原图短边已低于 min_edge 且长边低于 max_edge：直接给原图，不放大
+	if got := get("0.3", `,"min_edge":150,"max_edge":450`); got["data"] != small {
+		t.Fatal("短边低于 min_edge 时不应重编码放大")
+	}
+}

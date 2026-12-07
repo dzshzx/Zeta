@@ -246,3 +246,27 @@ func TestArtifactGroupsFollowCore(t *testing.T) {
 		}
 	}
 }
+
+// 打开产物页时按 TileMinEdge / TileMaxEdge 取缩略图，Aspect 与 Tile 共用同一缓存键、每张图只取一次。
+func TestArtifactsImageRequestsMinAndMaxEdgeOnce(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	shot := picture(600, 1300, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	type req struct{ min, max any }
+	got := map[string][]req{}
+	f.devices.Handle("sessions.image", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		got[c.Str("ref")] = append(got[c.Str("ref")], req{c.Params["min_edge"], c.Params["max_edge"]})
+		return hubtest.PNG(shot)
+	})
+	f.push(artifactsStateJSON)
+	f.click(t, "对话操作")
+	f.clickMenuItem(t, "产物 (6)")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
+	f.tt.Frame()
+	for _, ref := range []string{"agy-artifact:mockup_android.png", "agy-artifact:mockup_windows.png"} {
+		reqs := got[ref]
+		if len(reqs) != 1 || reqs[0] != (req{min: 600, max: 1800}) {
+			t.Errorf("%s 取图参数 = %+v，期望只取一次 {min:600 max:1800}", ref, reqs)
+		}
+	}
+}

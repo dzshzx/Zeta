@@ -125,9 +125,17 @@ type Image struct {
 // SessionImage 取会话记录 file 里 ref 处的图片（sessions.image）。maxEdge 大于 0 时要缩略图：最长边不超过这么多像素
 // （核心按比例缩小，缩不了的给原图）。记录已经不在时 code 为 sessionproto.CodeNoSession。
 func (cl *Client) SessionImage(ctx context.Context, file, ref string, maxEdge int) (Image, error) {
+	return cl.SessionImageSized(ctx, file, ref, maxEdge, 0)
+}
+
+// SessionImageSized 同 SessionImage，可同时指定短边下限 minEdge 与最长边上限 maxEdge。
+func (cl *Client) SessionImageSized(ctx context.Context, file, ref string, maxEdge, minEdge int) (Image, error) {
 	p := params{"file": file, "ref": ref}
 	if maxEdge > 0 {
 		p["max_edge"] = maxEdge
+	}
+	if minEdge > 0 {
+		p["min_edge"] = minEdge
 	}
 	return get[Image](ctx, cl.c, "sessions.image", p)
 }

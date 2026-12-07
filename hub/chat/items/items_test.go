@@ -312,3 +312,26 @@ func TestApplyAppend(t *testing.T) {
 		}
 	}
 }
+
+func TestThumbnailMinEdgeAndCacheKey(t *testing.T) {
+	full := Image{Kind: Session, File: "/brain/s/transcript.jsonl", Ref: "agy-artifact:a.png"}
+	maxOnly := full.Thumbnail(1024)
+	minOnly := full.ThumbnailMinEdge(600, 0)
+	both := full.ThumbnailMinEdge(600, 1800)
+
+	keys := map[string]bool{
+		full.CacheKey():    true,
+		maxOnly.CacheKey(): true,
+		minOnly.CacheKey(): true,
+		both.CacheKey():    true,
+	}
+	if len(keys) != 4 {
+		t.Fatalf("四种取法缓存键应互不相同：%q, %q, %q, %q", full.CacheKey(), maxOnly.CacheKey(), minOnly.CacheKey(), both.CacheKey())
+	}
+	if both.MinEdge != 600 || both.MaxEdge != 1800 {
+		t.Fatalf("ThumbnailMinEdge = (%d, %d)，期望 (600, 1800)", both.MinEdge, both.MaxEdge)
+	}
+	if inline := (Image{Kind: Inline, Key: "k"}).ThumbnailMinEdge(600, 1800); inline.MinEdge != 0 || inline.MaxEdge != 0 {
+		t.Fatalf("非 session 图不应修改缩略图字段：%+v", inline)
+	}
+}

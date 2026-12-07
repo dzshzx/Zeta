@@ -35,6 +35,7 @@ type sessionParams struct {
 	File      string   `json:"file"`
 	Ref       string   `json:"ref"`
 	MaxEdge   int      `json:"max_edge"`
+	MinEdge   int      `json:"min_edge"`
 	UTCOffset *int     `json:"utc_offset"`
 
 	lang string
@@ -382,7 +383,7 @@ func (h SessionOps) image(q sessionParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return files.Thumbnail(img, q.MaxEdge), nil
+	return files.ThumbnailSized(img, q.MaxEdge, q.MinEdge), nil
 }
 
 func (h SessionOps) handoff(q sessionParams) (any, error) {
