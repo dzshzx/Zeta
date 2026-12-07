@@ -30,7 +30,6 @@
 
 ### 在设备上看
 
-- [ ] **复查桌面版深色模式预览图与实机大块圆角背景的 1 像素竖向暗缝。** [docs/task/26-12-07-windows-ui-polish.md](docs/task/26-12-07-windows-ui-polish.md)
 - [ ] **真机核实产物页裁切铺满的长条形缩略图清晰度并优化取图尺寸。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **真机排查 `vd text` 在手机后台虚拟屏上丢失开头字符的原因并修复。** [docs/task/26-12-07-android-virtual-display.md](docs/task/26-12-07-android-virtual-display.md)
 - [ ] **真机核实手机控制悬浮胶囊展开收起动画是否改为全应用统一时长。** [docs/task/26-12-07-status-capsule-animation.md](docs/task/26-12-07-status-capsule-animation.md)
