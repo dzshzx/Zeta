@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,9 +11,13 @@ import (
 
 func startLegacyWaitProc(t *testing.T, mark string) int {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", "read -r _")
+	cmd := exec.Command("bash", "-c", "printf 'ready\\n'; read -r _")
 	cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
 	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,6 +29,10 @@ func startLegacyWaitProc(t *testing.T, mark string) int {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+	// 等子进程完成 execve 并输出就绪行，避免立刻读 /proc/<pid>/environ 时仍看到父进程环境
+	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatalf("等待旧版测试子进程就绪失败: %v", err)
+	}
 	return cmd.Process.Pid
 }
 
