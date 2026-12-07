@@ -42,14 +42,14 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
   apksigner verify --print-certs Zeta-vX.Y.Z.apk
   ```
 
-  `Signer #1 certificate SHA-256 digest` 应为 `1b89b1ab1d2274b98847c466b19bbf51f9ef997cb08956d9ed4b4caa7fba2403`（v0.7.0 及更早版本可直接覆盖升级）。
+  `Signer #1 certificate SHA-256 digest` 应为 `1b89b1ab1d2274b98847c466b19bbf51f9ef997cb08956d9ed4b4caa7fba2403`（支持直接覆盖升级）。
 
 <details>
 <summary>终端接回时自动让出会话（可选 hook 配置）</summary>
 
-在远程主机对应配置文件的 `hooks` 中加入以下条目（Zeta 连过该主机后即自动安装 `zeta-helper`）：
+在远程主机对应配置文件中加入以下条目（Zeta 连过该主机后即自动安装 `zeta-helper`）：
 
-- **Claude Code**（`~/.claude/settings.json`）：
+- **Claude Code**（`~/.claude/settings.json` 的 `hooks` 中）：
 
   ```json
   "SessionStart": [
@@ -66,16 +66,21 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
   ]
   ```
 
-- **Antigravity CLI**（`~/.gemini/antigravity-cli/settings.json`）：
+- **Antigravity CLI**（`~/.gemini/config/hooks.json`）：
 
   ```json
-  "SessionStart": [
-    {
-      "type": "command",
-      "command": "h=~/.cache/zeta/bin/zeta-helper; [ -x \"$h\" ] || h=~/.cache/zeta-dev/bin/zeta-helper; [ -x \"$h\" ] && exec \"$h\" session-start; exit 0",
-      "timeout": 30
+  {
+    "zeta-handoff": {
+      "enabled": true,
+      "SessionStart": [
+        {
+          "type": "command",
+          "command": "h=~/.cache/zeta/bin/zeta-helper; [ -x \"$h\" ] || h=~/.cache/zeta-dev/bin/zeta-helper; [ -x \"$h\" ] && exec \"$h\" session-start; exit 0",
+          "timeout": 30
+        }
+      ]
     }
-  ]
+  }
   ```
 
 </details>
@@ -86,7 +91,7 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
 | 权限 | 用途 |
 |---|---|
 | root | 本机 Debian 环境、后台虚拟屏及一键授予其余权限（仅连远程主机时不需要） |
-| 无障碍服务 | 手机读屏与点按；绘制顶部胶囊、边缘流光与结果卡片（不需要悬浮窗权限） |
+| 无障碍服务 | 手机读屏与点按；经无障碍叠加层绘制顶部胶囊、边缘流光与结果卡片 |
 | 通知 | 展示对话进度、等待确认与保活；通知上可直接允许/拒绝确认（HyperOS 配合 LSPosed 上超级岛） |
 | 通知使用权 / 通知历史 | 通知触发定时任务；查询已划掉的通知（如验证码） |
 | 后台运行 / 精确闹钟 / 自启动 | 息屏保活与定时任务准时触发 |
