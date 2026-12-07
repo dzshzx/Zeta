@@ -393,10 +393,15 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	dc.pull(t, c)
 
 	// 退后台（无 watching）
-	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
-	for len(changed) > 0 {
-		<-changed
+	drainChanged := func() {
+		// reading("prompts") 在下一批 loop 跑，确保上一批的 maybeNotifyChanged 已执行完再清通道。
+		_ = call[Prompts](t, c, "prompts", nil)
+		for len(changed) > 0 {
+			<-changed
+		}
 	}
+	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": false})
+	drainChanged()
 
 	// 推送流式文本追加 + last_activity：不应触发 changed 唤醒
 	for i := range 3 {
@@ -428,9 +433,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	}
 
 	// 退后台期间切换工具步骤（itemsStructRev）或 status 变化（stateUrgentRev）必须立即唤醒 changed
-	for len(changed) > 0 {
-		<-changed
-	}
+	drainChanged()
 	l.Push(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[{"kind":"work","id":"w:t1","steps":[{"kind":"tool","id":"t1","name":"Bash","status":"running"}]}]}`)
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
@@ -440,9 +443,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	}
 	dc.pull(t, c)
 
-	for len(changed) > 0 {
-		<-changed
-	}
+	drainChanged()
 	l.Push(`{"type":"conv.state","conv":"w1","status":"正在压缩"}`)
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
@@ -453,9 +454,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	dc.pull(t, c)
 
 	// 再推流式被抑制，切回前台（away=false）后立即唤醒并一次拉齐
-	for len(changed) > 0 {
-		<-changed
-	}
+	drainChanged()
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}`)
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
@@ -476,9 +475,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 
 	// away{away:true, watching:true} 时退后台不抑制 changed
 	call[OKReply](t, c, "away", map[string]any{"away": true, "watching": true})
-	for len(changed) > 0 {
-		<-changed
-	}
+	drainChanged()
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"!"}}`)
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
