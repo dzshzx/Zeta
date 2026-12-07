@@ -22,7 +22,7 @@
 
 - [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
 - [ ] **复测 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
-- [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
+- [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/usage-pricing.md](docs/usage-pricing.md)
 
 ### 其他
 
@@ -42,10 +42,6 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **修复用量与账号底座缺陷（账号标识漂移、周期估算观测跨度校验、精确额度读数、Codex 多桶与实时推送）。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
-- [ ] **将 `agent-usage` 与 `claude-switch` 收口进 `zeta-helper` 子命令并统一三家工具命令行切号。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
-- [ ] **接入 Codex 与 Antigravity 多工具用量统计、单套订阅等值美元计价及跨机同步协议升级。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
-- [ ] **切换外部调用方至 `zeta-helper` 并清理独立 `cmd/` 分发入口与文档。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
 
 ### 跨端界面、侧栏与交互
 

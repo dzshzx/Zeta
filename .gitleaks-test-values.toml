@@ -60,3 +60,47 @@ value = "sk-dummy-key-sentinel-123456"
 [[values]]
 kind = "Codex 中转测试里的假 API Key（accounts/codex/codex_test.go）"
 value = "sk-relay-dummy-999888777"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/agy/agy_test.go）"
+value = "agy-access-v1"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/agy/agy_test.go）"
+value = "agy-access-v2"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "machine-1-token"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "machine-2-refreshed-token"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/switchcli/switchcli_test.go）"
+value = "sk-relay-secret-never-echo-999"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "tok-a-v1"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "tok-a-v2"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "tok-a-v3"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "tok-b-v1"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/slotstore/slotstore_test.go）"
+value = "tok-c-v1"
+
+[[values]]
+kind = "多工具账号切换与槽位测试里的假凭据（helper/accounts/codex/codex_test.go）"
+value = "tok-v2-refreshed"

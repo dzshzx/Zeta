@@ -139,7 +139,7 @@ rules=(
   # 界面
   "$P/ui/*|local-chat"
   # 账号逻辑：起 claude 时带不带中转设置由它定，本机和远程主机上各起一次
-  'cmd/*|local-chat remote-host'
+  'helper/claudeswitch/*|local-chat remote-host'
   # 对话主干：核心、中枢、Android 一侧其余的代码
   "helper/*|$main"
   "hub/*|$main"

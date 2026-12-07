@@ -30,7 +30,7 @@ func currentAccount() (name string, target bool) {
 // runHook 是 hook <事件>，目前只有 session-start。
 func runHook(args *Args, stdin io.Reader, stderr io.Writer, now time.Time) {
 	if err := registerSession(args, stdin, now); err != nil {
-		fmt.Fprintf(stderr, "agent-usage hook session-start: %s\n", err)
+		fmt.Fprintf(stderr, "zeta-helper usage hook session-start: %s\n", err)
 	}
 }
 

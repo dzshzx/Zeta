@@ -2,7 +2,7 @@
 //
 // 各机器的库只从本机的会话日志入库。同一账号在几台机器上用时，额度读数是账号全局的，本机的金额却只含本机的请求，
 // 额度估算就偏低。sync 与对端交换版本向量，各自补齐对方缺的行（见 transfer.go），合并后两边都是全部机器的用量。
-// 一个对端只开一次 ssh，对端只启动一次 agent-usage（peer）；进度就在数据里，不按对端另记游标。
+// 一个对端只开一次 ssh，对端只启动一次 zeta-helper usage peer；进度就在数据里，不按对端另记游标。
 package usagestats
 
 import (
@@ -31,7 +31,7 @@ type peerSync struct {
 	Error  string       `json:"error,omitempty"`
 }
 
-// remoteRun 经 ssh 在对端执行 agent-usage 的子命令，session 拿到它的标准输入与标准输出；测试替换它。
+// remoteRun 经 ssh 在对端执行 zeta-helper 的子命令，session 拿到它的标准输入与标准输出；测试替换它。
 var remoteRun = func(args *Args, host string, remoteArgs []string, session func(stdin io.WriteCloser, stdout io.Reader) error) error {
 	quoted := []string{args.RemoteCommand}
 	for _, a := range remoteArgs {
@@ -65,7 +65,7 @@ var remoteRun = func(args *Args, host string, remoteArgs []string, session func(
 	if errors.As(waitErr, &exitErr) && exitErr.ExitCode() == 255 {
 		return &unreachableError{msg: "ssh: " + msg}
 	}
-	return fmt.Errorf("对端 agent-usage %s 失败（%v）：%s", remoteArgs[0], waitErr, msg)
+	return fmt.Errorf("对端 zeta-helper %s 失败（%v）：%s", strings.Join(remoteArgs, " "), waitErr, msg)
 }
 
 // config 是配置文件（Args.ConfigPath，JSON）。没有这个文件时没有对端、不自动同步，也没有归档账号。
@@ -87,7 +87,7 @@ func loadConfig(args *Args) (*config, error) {
 	return &cfg, readJSONFile(args.ConfigPath, &cfg)
 }
 
-// unreachableError：ssh 本身失败（退出码 255：连不上、认证失败），对端的 agent-usage 没有跑起来。
+// unreachableError：ssh 本身失败（退出码 255：连不上、认证失败），对端的 zeta-helper 没有跑起来。
 type unreachableError struct{ msg string }
 
 func (e *unreachableError) Error() string { return e.msg }
@@ -180,7 +180,7 @@ func syncPeer(ctx *Context, host string) (*peerSync, error) {
 		return nil, err
 	}
 	result := &peerSync{}
-	err := remoteRun(ctx.Args, host, []string{"peer"}, func(stdin io.WriteCloser, stdout io.Reader) error {
+	err := remoteRun(ctx.Args, host, []string{"usage", "peer"}, func(stdin io.WriteCloser, stdout io.Reader) error {
 		if !ctx.Args.NoSync {
 			if err := ctx.syncLocal(); err != nil {
 				return err

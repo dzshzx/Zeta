@@ -222,12 +222,9 @@ abstract class GoProgramTask : DefaultTask() {
 val rootGoMod = rootProject.layout.projectDirectory.files("go.mod", "go.sum")
 val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 
-/** 仓根 cmd/：claude-switch 与 agent-usage 两个命令行工具，zeta-helper 链接其中管账号、记读数的包。 */
-val cmdDir: Directory = rootProject.layout.projectDirectory.dir("cmd")
-
 /**
  * APK 里带的 Linux 程序，程序名 → 编它的任务：
- * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。它链接 cmd/ 里的包，所以也读 cmd/ 的源码。
+ * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录、管理账号与统计用量用。
  */
 val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
     mapOf(
@@ -235,7 +232,7 @@ val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
             tasks.register<GoProgramTask>("zetaHelper") {
                 pkg.set(".")
                 module.set(helperModule)
-                sources.from(helperModule, cmdDir, rootGoMod)
+                sources.from(helperModule, rootGoMod)
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
             },
     )

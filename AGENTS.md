@@ -26,7 +26,7 @@
 ## 构建、检查与测试
 
 - **构建**：统一使用 `tools/gradle <任务>`，不直接运行 `./gradlew`。手机 Debian（arm64）同一时间只跑一个 Gradle 进程。
-- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、仓根 Go 模块（含 `cmd/`）、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
+- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、仓根 Go 模块、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **测试分层**：分三层——Go/Robolectric 单元测试（逻辑与界面）、模拟器仪器测试（`devicetest/`，原生 Android 系统行为，跑测试版 `com.dzshzx.zeta.dev`）、真机手动验证（`docs/manual-checks.md`，查实过的 HyperOS 差异）；手机仅用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。

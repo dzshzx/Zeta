@@ -1,4 +1,4 @@
-// Package usagestats 实现用量统计、价格对齐、跨机同步与报表输出（zeta-helper usage 与 agent-usage 共用）。
+// Package usagestats 实现用量统计、价格对齐、跨机同步与报表输出（zeta-helper usage）。
 //
 // 数据流：会话日志 → 增量入库 (SQLite) → 按价格表折算 → 按限额周期汇总。
 // 每个来源（账号）独立报告。默认输出 JSON 到 stdout；警告同时写进 JSON 的 warnings 字段。
@@ -42,7 +42,7 @@ type Args struct {
 	Splits         []string
 	Bounds         []float64 // segments、time 的各段边界，parseArgs 算好
 	Hosts          []string  // sync 的对端（ssh 主机名）；不给时取配置里的 peers
-	RemoteCommand  string    // sync 在对端执行的 agent-usage
+	RemoteCommand  string    // sync 在对端执行的 zeta-helper
 	ConfigPath     string    // 同步配置：对端与自动同步间隔，见 sync.go 的 syncConfig
 	Account        string    // record 记到哪个账号；空时按 claude-switch 的切换记录
 	HookEvent      string    // hook 的事件名（session-start）
@@ -260,7 +260,7 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 		if ver == "" {
 			ver = "dev"
 		}
-		fmt.Fprintln(stdout, "agent-usage", ver)
+		fmt.Fprintln(stdout, "zeta-helper usage", ver)
 	case "sync":
 		var r *syncResult
 		if r, err = runSync(args); err == nil {
@@ -270,7 +270,7 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 		result, err = execute(args)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "agent-usage: %s\n", err)
+		fmt.Fprintf(stderr, "zeta-helper usage: %s\n", err)
 		return 1
 	}
 	if result == nil {
@@ -281,7 +281,7 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 	} else {
 		out, err := marshalIndent(result)
 		if err != nil {
-			fmt.Fprintf(stderr, "agent-usage: %s\n", err)
+			fmt.Fprintf(stderr, "zeta-helper usage: %s\n", err)
 			return 1
 		}
 		fmt.Fprintln(stdout, out)
