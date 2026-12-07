@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 var selfStart = procStartTime(os.Getpid())
@@ -85,6 +87,18 @@ func RequireClaude(t *testing.T) {
 	t.Helper()
 	_ = os.Getenv(ClaudeVersionEnv)
 	Require(t, "claude 命令", OnPath("claude"))
+}
+
+// RequireLiveCLI 按 PATH 与 ~/.local/bin 查找真实上游 CLI，并读一次版本环境变量以在升级后失效 Go 测试缓存；
+// 在 CI 环境下且未设 ZETA_REQUIRE_LIVE_CLI=1 时跳过，否则缺少命令即失败。
+func RequireLiveCLI(t *testing.T, name, versionEnv string) string {
+	t.Helper()
+	if versionEnv != "" {
+		_ = os.Getenv(versionEnv)
+	}
+	bin, err := harnessdef.FindCLI(name)
+	Require(t, name+" CLI", err == nil)
+	return bin
 }
 
 // RequireJq 要求本机有可执行 jq 命令。

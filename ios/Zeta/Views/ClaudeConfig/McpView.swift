@@ -325,11 +325,7 @@ struct ToolsSection<Row: View>: View {
             if busy {
                 LoadingRow(text: "正在连接…")
             } else if !problem.isEmpty {
-                HStack {
-                    TitledRow(title: String(localized: "无法获取工具列表"), summary: problem)
-                    Spacer()
-                    Button("重试", action: load).buttonStyle(.bordered)
-                }
+                RetryRow(title: String(localized: "无法获取工具列表"), summary: problem, retry: load)
             } else if let tools {
                 if tools.isEmpty { Text("暂无工具").foregroundStyle(.secondary) }
                 ForEach(tools, id: \.name) { row($0) }

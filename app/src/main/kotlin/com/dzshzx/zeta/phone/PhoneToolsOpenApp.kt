@@ -124,7 +124,13 @@ private fun PhoneTools.backgroundFor(
     handled: OpenHandler,
     notes: MutableList<String>,
 ): Checked<AgentDisplay?> {
-    val reason = mainScreenReason(requested, handled)
+    if (!settings.agentDisplay) {
+        if (requested == "background") {
+            notes += "用户在 Zeta 的设置里关掉了「在后台屏幕上操作」，在主屏上打开"
+        }
+        return Checked.ok(null)
+    }
+    val reason = mainScreenReason(handled)
     if (reason != null) {
         notes += reason
         return Checked.ok(null)
@@ -147,12 +153,10 @@ private fun PhoneTools.backgroundFor(
 }
 
 /** 这次不开到后台屏幕上的原因，没有时为 null。 */
-private fun PhoneTools.mainScreenReason(requested: String, handled: OpenHandler): String? {
+private fun PhoneTools.mainScreenReason(handled: OpenHandler): String? {
     val handler = handled.packageName
     val label = handled.label
     return when {
-        !settings.agentDisplay ->
-            if (requested == "background") "用户在 Zeta 的设置里关掉了「在后台屏幕上操作」，在主屏上打开" else null
         handler != null && handler in OpenRequest.mainOnly(homePackage(), context.packageName) ->
             "$label 只在主屏上打开"
         // 在后台屏幕上启动会把它从主屏抽走，打断用户正在做的事

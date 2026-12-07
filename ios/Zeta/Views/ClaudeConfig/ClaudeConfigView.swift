@@ -73,14 +73,10 @@ struct DefaultsPendingRow: View {
         if store.defaultsProblem.isEmpty {
             LoadingRow()
         } else {
-            HStack {
-                TitledRow(
-                    title: String(localized: "暂未读取到 \(store.info.names.title) 设置"),
-                    summary: store.defaultsProblem)
-                Spacer()
-                Button("重试") { Task { await store.retryDefaults() } }
-                    .buttonStyle(.bordered)
-            }
+            RetryRow(
+                title: String(localized: "暂未读取到 \(store.info.names.title) 设置"),
+                summary: store.defaultsProblem,
+                retry: { Task { await store.retryDefaults() } })
         }
     }
 }

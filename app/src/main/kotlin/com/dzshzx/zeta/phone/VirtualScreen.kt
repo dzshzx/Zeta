@@ -366,9 +366,9 @@ private constructor(
 
     internal class StartupMonitor(
         private val t0: Long,
-        val screen: AtomicReference<VirtualScreen?> = AtomicReference(null),
         private val nowMs: () -> Long = SystemClock::elapsedRealtime,
     ) {
+        val screen = AtomicReference<VirtualScreen?>(null)
         val ready = CountDownLatch(1)
         @Volatile var displayId: Int? = null
         private val output = StringBuilder()
@@ -436,7 +436,7 @@ private constructor(
                 val started = RootExec.start(script)
                 val suMs = SystemClock.elapsedRealtime() - t0
                 process = started
-                val monitor = StartupMonitor(t0, AtomicReference(null))
+                val monitor = StartupMonitor(t0)
                 thread(name = "zeta-background-helper", isDaemon = true) {
                     try {
                         started.inputStream.bufferedReader().forEachLine(monitor::onLine)

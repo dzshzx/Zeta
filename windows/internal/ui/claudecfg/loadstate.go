@@ -58,15 +58,20 @@ func (s *loadState) hasError() bool {
 	return !s.loaded && s.err != ""
 }
 
+// pendingRow 在尚未读到数据时画失败行（带重试）或加载行。
+func pendingRow(l *widget.List, failTitle, errMsg string, onRetry func()) {
+	if errMsg != "" {
+		widget.ErrorRow(l, failTitle, errMsg, onRetry)
+		return
+	}
+	loadingRow(l, locales.CommonLoading())
+}
+
 // render 在尚未读到数据时画加载行或原地失败行（带重试），返回 true 表示已画完占位。
 func (s *loadState) render(l *widget.List, failTitle string, onRetry func()) bool {
 	if s.loaded {
 		return false
 	}
-	if s.err != "" {
-		widget.ErrorRow(l, failTitle, s.err, onRetry)
-		return true
-	}
-	loadingRow(l, locales.CommonLoading())
+	pendingRow(l, failTitle, s.err, onRetry)
 	return true
 }

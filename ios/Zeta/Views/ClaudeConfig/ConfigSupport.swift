@@ -226,6 +226,21 @@ struct TitledRow: View {
     }
 }
 
+/// 左边标题摘要、右边「重试」按钮的一行。
+struct RetryRow: View {
+    let title: String
+    let summary: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack {
+            TitledRow(title: title, summary: summary)
+            Spacer()
+            Button("重试", action: retry).buttonStyle(.bordered)
+        }
+    }
+}
+
 extension String {
     /// 按行拆开、去掉首尾空白后不空的各行：多行输入框里一行一项的值（目录、环境变量）都这样读。
     var nonEmptyLines: [String] {

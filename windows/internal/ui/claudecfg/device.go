@@ -100,11 +100,7 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 }
 
 func (p *Page) defaultsPendingRow(l *widget.List, title string) {
-	if p.defaultsErr != "" {
-		widget.ErrorRow(l, locales.ClaudecfgNotRead(title), p.defaultsErr, p.RefreshDefaults)
-		return
-	}
-	loadingRow(l, locales.CommonLoading())
+	pendingRow(l, locales.ClaudecfgNotRead(title), p.defaultsErr, p.RefreshDefaults)
 }
 
 func (p *Page) defaultsSection(c *ui.Context) {

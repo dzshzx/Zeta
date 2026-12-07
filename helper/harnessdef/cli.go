@@ -50,6 +50,18 @@ func pathWithDir(pathVal, dir string) string {
 	return pathVal + string(os.PathListSeparator) + dir
 }
 
+func localCLICand(bin, home string) (string, bool) {
+	if home == "" {
+		return "", false
+	}
+	cand := filepath.Join(LocalBin(home), bin)
+	info, err := os.Stat(cand)
+	if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		return cand, true
+	}
+	return "", false
+}
+
 // LookCLI 给直接起进程（不经 shell）的调用方找 CLI：bin 是裸命令名、本进程的 PATH 里找不到时，
 // 取 <home>/.local/bin 下同名的可执行文件（与 EnvWithLocalBin 补齐后的 PATH 查找顺序一致）；其余情况原样返回 bin。
 func LookCLI(bin, home string) string {
@@ -59,9 +71,22 @@ func LookCLI(bin, home string) string {
 	if _, err := exec.LookPath(bin); err == nil {
 		return bin
 	}
-	cand := filepath.Join(LocalBin(home), bin)
-	if info, err := os.Stat(cand); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+	if cand, ok := localCLICand(bin, home); ok {
 		return cand
 	}
 	return bin
+}
+
+// FindCLI 按 PATH 优先、否则回退到当前用户 ~/.local/bin 的顺序查找可执行 CLI。
+func FindCLI(name string) (string, error) {
+	bin, lookErr := exec.LookPath(name)
+	if lookErr == nil {
+		return bin, nil
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if cand, ok := localCLICand(name, home); ok {
+			return cand, nil
+		}
+	}
+	return "", lookErr
 }
