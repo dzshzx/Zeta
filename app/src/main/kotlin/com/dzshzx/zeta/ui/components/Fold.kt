@@ -42,3 +42,11 @@ val FoldHorizontalExit: ExitTransition =
 
 /** 给 animateContentSize 用，和 [FoldExit] 一样快。 */
 val FoldResize: FiniteAnimationSpec<IntSize> = tween(FoldShrinkMs)
+
+/** 与 [FoldEnter]、[FoldExit] 同曲线同时长的补间参数，供外框尺寸、圆角与展开度同步。 */
+fun <T> foldSpec(expanding: Boolean): FiniteAnimationSpec<T> =
+    tween(if (expanding) FoldExpandMs else FoldShrinkMs)
+
+/** 与 [FoldEnter]、[FoldExit] 的淡入淡出段同时长。 */
+fun foldFadeSpec(entering: Boolean): FiniteAnimationSpec<Float> =
+    tween(if (entering) FoldFadeInMs else FoldFadeOutMs)
