@@ -70,6 +70,10 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
+- [ ] **修复用量与账号底座缺陷（`slotstore` 稳定账号 ID、`reports.go` 估算与精度、`reading` 精确读数与多池、Codex 多桶与实时推送）。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
+- [ ] **将 `agent-usage` 与 `claude-switch` 收口进 `zeta-helper` 子命令并统一三家工具命令行切号。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
+- [ ] **接入 Codex 与 Antigravity 多工具用量统计、单套订阅等值美元计价及 `syncVersion` 升级。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
+- [ ] **切换外部调用方至 `zeta-helper` 并清理独立 `cmd/` 分发入口与文档。** [docs/task/26-12-07-internalize-usage-and-switch.md](docs/task/26-12-07-internalize-usage-and-switch.md)
 - [ ] **后台任务入口汇总收口到 `helper`/`hub/mobile` 并补齐 iOS 侧栏缺口。** 做法：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，四端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`；同步补齐 `ios/Zeta/` 侧栏分组、行尾状态与归档前结束运行中会话的校验。
 - [ ] **Android 侧栏会话操作全面切复合键 `pinKey` 并迁移导出至中枢 RPC。** 做法：将 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionPane.kt`、`app/src/main/kotlin/com/dzshzx/zeta/core/SessionList.kt` 与 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubSessionOps.kt` 中以裸 `id` 索引的会话操作统一改为复合键 `pinKey`，删除会话不再提前 `closeSessions`，移除 `hubPinnedKeys`/`mergeActivities` 本地镜像；将 `app/src/main/kotlin/com/dzshzx/zeta/ui/pane/SessionExporter.kt` 迁移至 `hub/mobile` 的 `export` RPC；同步补齐三处依赖中枢投影的侧栏口径细节（删除弹窗摘要无标题兜底、重命名默认草稿在线模式 40 字截断、结束确认框透传 `occupant`）。
 - [ ] **三端侧栏与后台任务文案表收敛。** 做法：合并 `helper/locales/`、`app/src/main/locales/` 与 `windows/` 中重复的 `tasks*` 条目以及 Android 内部重复键；修正 Windows 侧栏 `searchStatus*` 命名、`Monitor` 文案与英文复数形式；补齐 `ios/Zeta/` 的 `Localizable.xcstrings` 缺项并统一「置顶」的英文动词。
