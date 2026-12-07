@@ -508,4 +508,36 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"old-archived"}` {
 		t.Fatalf("超限旧归档核心调用 = %v", got)
 	}
+
+	// 4. /exit、/quit 与空白消息不取消归档
+	s2Arch := find(f.hub, "s2")
+	f.hub.SetArchived([]hostlink.Session{s2Arch}, true, func(err error) { t.Fatal(err) })
+	f.devices.TakeCallStrings("sessions.")
+	s2ID = f.hub.OpenSession(find(f.hub, "s2"))
+	for _, txt := range []string{"", "   ", "/exit", " /quit "} {
+		if err := f.hub.SendUser(context.Background(), f.hub.Conv(s2ID).Conv, coreapi.Outgoing{Text: txt}); err != nil {
+			t.Fatalf("SendUser(%q): %v", txt, err)
+		}
+	}
+	if !find(f.hub, "s2").Archived || len(f.devices.TakeCallStrings("sessions.")) != 0 {
+		t.Fatalf("/exit 或空白不应取消归档：%+v", find(f.hub, "s2"))
+	}
+
+	// 5. RewriteUser 与 RegenerateUser 成功后同样自动取消归档
+	if err := f.hub.RewriteUser(context.Background(), f.hub.Conv(s2ID).Conv, "u1", coreapi.Outgoing{Text: "改写"}); err != nil {
+		t.Fatalf("RewriteUser: %v", err)
+	}
+	if find(f.hub, "s2").Archived {
+		t.Fatal("RewriteUser 后 s2 仍为 Archived")
+	}
+	f.devices.TakeCallStrings("sessions.")
+	f.hub.SetArchived([]hostlink.Session{find(f.hub, "s2")}, true, func(err error) { t.Fatal(err) })
+	f.devices.TakeCallStrings("sessions.")
+	s2ID = f.hub.OpenSession(find(f.hub, "s2"))
+	if err := f.hub.RegenerateUser(context.Background(), f.hub.Conv(s2ID).Conv, "u1", false); err != nil {
+		t.Fatalf("RegenerateUser: %v", err)
+	}
+	if find(f.hub, "s2").Archived {
+		t.Fatal("RegenerateUser 后 s2 仍为 Archived")
+	}
 }

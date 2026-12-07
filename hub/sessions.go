@@ -173,6 +173,7 @@ func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(er
 		if archived && h.showing(s.Backend, s.ID) {
 			h.defocusCurrent()
 		}
+		h.archiveGen[Key(s)]++
 		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
 	}
 	h.each(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {

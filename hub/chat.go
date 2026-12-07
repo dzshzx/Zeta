@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -284,14 +285,42 @@ func (h *Hub) MarkKeepAlive(convID string, u *Unattended) bool {
 }
 
 // SendUser 发送用户主动发出的消息，并按中枢全局设置 BusySendMode 填写 Outgoing.Steer；
-// 发送成功后，若该会话处于已归档状态则自动取消归档，使其回到侧栏主列表。
+// 发送成功后，若实际发出了新内容且该会话处于已归档状态，则自动取消归档使其回到侧栏主列表。
 func (h *Hub) SendUser(ctx context.Context, conv *chat.Conversation, m coreapi.Outgoing) error {
 	m.Steer = h.Settings().BusySendMode() == settings.BusySendSteer
 	if err := conv.Send(ctx, m); err != nil {
 		return err
 	}
+	if shouldUnarchiveOnSend(m) {
+		h.post(func() { h.unarchiveOnSend(conv) })
+	}
+	return nil
+}
+
+// RewriteUser 改写一条历史用户消息并重发；成功后若该会话已归档则自动取消归档。
+func (h *Hub) RewriteUser(ctx context.Context, conv *chat.Conversation, target string, m coreapi.Outgoing) error {
+	if err := conv.Rewrite(ctx, target, m); err != nil {
+		return err
+	}
 	h.post(func() { h.unarchiveOnSend(conv) })
 	return nil
+}
+
+// RegenerateUser 重新生成指定轮次的回答；成功后若该会话已归档则自动取消归档。
+func (h *Hub) RegenerateUser(ctx context.Context, conv *chat.Conversation, target string, withCode bool) error {
+	if err := conv.Regenerate(ctx, target, withCode); err != nil {
+		return err
+	}
+	h.post(func() { h.unarchiveOnSend(conv) })
+	return nil
+}
+
+func shouldUnarchiveOnSend(m coreapi.Outgoing) bool {
+	if len(m.Images) > 0 || len(m.Files) > 0 {
+		return true
+	}
+	text := strings.TrimSpace(m.Text)
+	return text != "" && text != "/exit" && text != "/quit"
 }
 
 func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {
@@ -304,13 +333,19 @@ func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {
 		return
 	}
 	s, ok := h.Session(e.backend, sid)
-	if !ok {
+	if !ok || s.ID != sid {
+		if e.session.ID != sid {
+			return
+		}
 		s = e.session
 		s.Backend = e.backend
 		s.ID = sid
 	}
 	if !s.Archived {
-		return
+		if h.unarchiving[Key(s)] <= 0 {
+			return
+		}
+		s.Archived = true
 	}
 	h.SetArchived([]hostlink.Session{s}, false, func(err error) {
 		log.Printf("chat: auto-unarchive %s/%s failed: %v", s.Backend, s.ID, err)

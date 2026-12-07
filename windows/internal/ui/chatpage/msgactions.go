@@ -181,7 +181,7 @@ func (a *Page) confirmed(cf *confirm) {
 	case confirmRegenerate:
 		// 原样重发这一轮的提问：文字、图片和附件路径都由核心从那条消息取
 		a.act(func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.Regenerate(ctx, target, withCode)
+			return a.hub.RegenerateUser(ctx, conv, target, withCode)
 		})
 	}
 }
@@ -281,7 +281,7 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 		p.acts.editing = nil
 	}
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
-		err := conv.Rewrite(ctx, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
+		err := a.hub.RewriteUser(ctx, conv, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 		return func() { done(err) }
 	}, done)
 	return true
