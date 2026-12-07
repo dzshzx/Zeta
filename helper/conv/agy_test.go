@@ -136,7 +136,7 @@ func TestAgyLaunchArgsAndNoClaudeHints(t *testing.T) {
 		"cwd":     "/w",
 		"title":   "测试标题",
 		"harness": "agy",
-		"options": map[string]any{"system_prompt": "遵守规范", "phone": true},
+		"options": map[string]any{"system_prompt": "遵守规范"},
 	})
 	h.call(1, "conv.preset", map[string]any{"conv": "a", "model": "gemini-4-pro", "effort": "high", "hint": "额外提示"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "你好"})
@@ -151,7 +151,7 @@ func TestAgyLaunchArgsAndNoClaudeHints(t *testing.T) {
 	if _, has := st.Env["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]; has {
 		t.Fatalf("agy 不应注入 Claude 文件快照环境变量：%v", st.Env)
 	}
-	for _, want := range []string{"--cwd", "/w", "--model", "gemini-4-pro", "--effort", "high", "--title", "测试标题", "--phone-mcp", "--append-system-prompt"} {
+	for _, want := range []string{"--cwd", "/w", "--model", "gemini-4-pro", "--effort", "high", "--title", "测试标题", "--append-system-prompt"} {
 		if !slices.Contains(st.Args, want) {
 			t.Fatalf("缺少启动参数 %q：%v", want, st.Args)
 		}

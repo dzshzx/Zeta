@@ -7,7 +7,7 @@ import (
 )
 
 // 对话里的 MCP 服务器管理：问 Claude Code 进程自己（mcp_status 等控制请求），不跑 `claude mcp list`，
-// 看到的就是这个进程连着的那些（含 --mcp-config 传进来的），开关、重连只对这个进程生效，不改配置文件。
+// 看到的就是这个进程连着的那些，开关、重连只对这个进程生效，不改配置文件。
 // 登录（OAuth）照 Claude Code 的两步：mcp_authenticate 给登录网址，用户在浏览器里登录后，
 // 把浏览器最后跳到的网址（localhost 回调，远程主机上打不开也不要紧）交回 mcp_oauth_callback_url。
 // Claude Code 换到令牌后不会自己重连，核心接着发 mcp_reconnect 再取一次状态（2.1.332 上实测）。
@@ -44,8 +44,11 @@ type MCPLogin struct {
 
 var errMCPClaudeOnly = locales.Err("errMcpClaudeOnly")
 
-// phoneServer 是 Zeta 挂的手机工具那台的名字（Android 的 PhoneTools 写进 --mcp-config 的）。
-const phoneServer = "phone"
+// phoneServer 是 Zeta 提供的手机工具 MCP 服务器名；legacyPhoneServer 兼容旧历史 sdk 条目。
+const (
+	phoneServer       = "zeta-phone-use"
+	legacyPhoneServer = "phone"
+)
 
 // parseMCPStatus 读 mcp_status 应答的 response，定好每台怎么显示，小字用语言 lang。
 func parseMCPStatus(raw json.RawMessage, lang string) MCPStatus {
@@ -63,16 +66,21 @@ func parseMCPStatus(raw json.RawMessage, lang string) MCPStatus {
 	out := MCPStatus{Servers: []MCPServer{}}
 	for _, s := range r.MCPServers {
 		srv := MCPServer{Name: s.Name, Status: s.Status, Builtin: s.Transport == "sdk"}
+		isPhone := s.Name == phoneServer || s.Name == legacyPhoneServer
 		var line locales.Msg
 		switch {
-		case srv.Builtin && s.Name == phoneServer:
+		case srv.Builtin && isPhone:
 			line = locales.M("mcpRowPhone")
 		case srv.Builtin:
 			line = locales.M("mcpRowBuiltin")
 		case s.Status == "connected":
 			srv.Action = "toggle"
 			srv.CanLogout = s.Transport == "http" || s.Transport == "sse"
-			line = locales.M("mcpRowConnected", "tools", len(s.Tools), "scope", scopeArg(s.Scope))
+			if isPhone {
+				line = locales.M("mcpRowPhone")
+			} else {
+				line = locales.M("mcpRowConnected", "tools", len(s.Tools), "scope", scopeArg(s.Scope))
+			}
 		case s.Status == "disabled":
 			srv.Action = "toggle"
 			line = locales.M("mcpRowDisabled", "scope", scopeArg(s.Scope))

@@ -417,11 +417,12 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	}
 }
 
-func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
+func TestBridgePhoneEventsAndPhoneReply(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(map[string]any{
-		"phone":      true,
-		"mcp_config": json.RawMessage(`{"mcpServers":{"phone":{"type":"sdk"}}}`),
+		"phone":              true,
+		"phone_tools":        []map[string]any{{"name": "screen"}},
+		"phone_instructions": "Use phone",
 	})
 
 	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
@@ -445,51 +446,59 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 	}
 	link := h.dev.Chat(hostID)
 
-	// 验证 conv.open 携带 phone 与 mcp_config
+	// 验证连上时自动发出了 phone.register，且拿到核心侧对话名
 	var openCall hubtest.Call
+	var sawRegister bool
 	for _, c := range link.Took() {
-		if c.Method == "conv.open" {
+		switch c.Method {
+		case "conv.open":
 			openCall = c
+		case "phone.register":
+			sawRegister = true
 		}
 	}
-	// 核心那边的对话名是 conv.open 带的名字，和交给客户端的 ConvID 无关
 	convName := openCall.Conv()
-	if !strings.Contains(openCall.JSON(), `"phone":true`) || !strings.Contains(openCall.JSON(), `"mcp_config"`) {
-		t.Fatalf("conv.open missing phone config: %s", openCall.JSON())
+	if !sawRegister {
+		t.Fatal("phone.register was not sent on connect")
 	}
 
-	// 推送手机工具事件：conv.mcp、conv.reply、conv.phone_cancel
-	link.Push(`{"type":"conv.mcp","conv":"` + convName + `","request_id":"req-99","message":{"method":"tools/call"}}`)
-	link.Push(`{"type":"conv.reply","conv":"` + convName + `","message_id":"msg-5"}`)
-	link.Push(`{"type":"conv.phone_cancel","conv":"` + convName + `"}`)
+	// 推送主机级手机工具事件：phone.call、phone.reply_started、phone.cancel、phone.client_closed
+	link.Push(`{"type":"phone.call","conv":"` + convName + `","request_id":"req-99","message":{"method":"tools/call"}}`)
+	link.Push(`{"type":"phone.reply_started","conv":"` + convName + `","message_id":"msg-5"}`)
+	link.Push(`{"type":"phone.cancel","conv":"` + convName + `"}`)
+	link.Push(`{"type":"phone.client_closed","client_key":"ext-1"}`)
 
-	evMCP := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneMCP })
-	if evMCP.ConvID != convID || !strings.Contains(string(evMCP.Payload), `"req-99"`) {
-		t.Fatalf("conv.mcp event unexpected: %+v", evMCP)
+	evCall := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneCall })
+	if evCall.ConvID != convID || evCall.Backend != hostID || !strings.Contains(string(evCall.Payload), `"req-99"`) {
+		t.Fatalf("phone.call event unexpected: %+v", evCall)
 	}
-	evReply := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneReply })
+	evReply := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneReplyStarted })
 	if evReply.ConvID != convID || !strings.Contains(string(evReply.Payload), `"msg-5"`) {
-		t.Fatalf("conv.reply event unexpected: %+v", evReply)
+		t.Fatalf("phone.reply_started event unexpected: %+v", evReply)
 	}
 	evCancel := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneCancel })
 	if evCancel.ConvID != convID {
-		t.Fatalf("conv.phone_cancel event unexpected: %+v", evCancel)
+		t.Fatalf("phone.cancel event unexpected: %+v", evCancel)
+	}
+	evClosed := h.waitEvent(func(e mobile.Event) bool { return e.Type == hub.EventPhoneClientClosed })
+	if evClosed.Backend != hostID || !strings.Contains(string(evClosed.Payload), `"ext-1"`) {
+		t.Fatalf("phone.client_closed event unexpected: %+v", evClosed)
 	}
 
-	// 回送 conv.mcp_reply
-	h.call("conv.mcp_reply", map[string]any{
-		"conv_id":    convID,
+	// 回送 phone.reply
+	h.call("phone.reply", map[string]any{
+		"backend":    hostID,
 		"request_id": "req-99",
 		"response":   map[string]any{"ok": true},
 	})
 	var sawReplyRPC bool
 	for _, c := range link.Took() {
-		if c.Method == "conv.mcp_reply" && c.Str("request_id") == "req-99" {
+		if c.Method == "phone.reply" && c.Str("request_id") == "req-99" {
 			sawReplyRPC = true
 		}
 	}
 	if !sawReplyRPC {
-		t.Fatal("conv.mcp_reply did not reach core")
+		t.Fatal("phone.reply did not reach core")
 	}
 }
 

@@ -49,6 +49,17 @@ func TestMapItemToToolExtended(t *testing.T) {
 		t.Fatalf("webSearch findInPage = (%q, %+v)", name, in)
 	}
 
+	// mcpToolCall with hyphenated server name
+	name, in = mapItemToTool(codexItem{
+		Type:      "mcpToolCall",
+		Server:    "zeta-phone-use",
+		Tool:      "screen",
+		Arguments: json.RawMessage(`{"screenshot":true}`),
+	})
+	if name != "mcp__zeta-phone-use__screen" || in["screenshot"] != true {
+		t.Fatalf("mcpToolCall = (%q, %+v)", name, in)
+	}
+
 	// dynamicToolCall
 	name, in = mapItemToTool(codexItem{
 		Type:      "dynamicToolCall",

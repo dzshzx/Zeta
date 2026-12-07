@@ -4,17 +4,19 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub"
 )
 
 type (
 	phoneConfigParams struct {
-		Phone     bool            `json:"phone"`
-		MCPConfig json.RawMessage `json:"mcp_config"`
+		Enabled      *bool             `json:"enabled"`
+		Phone        bool              `json:"phone"`
+		Tools        []json.RawMessage `json:"tools"`
+		Instructions string            `json:"instructions"`
+		Device       string            `json:"device"`
 	}
-	// mcpReplyParams 的对话：按 conv_id 找；conv_id 为空时是聊天窗格里的当前对话。
-	mcpReplyParams struct {
-		ConvID    string          `json:"conv_id"`
+	phoneReplyParams struct {
+		Backend   string          `json:"backend"`
 		RequestID string          `json:"request_id"`
 		Response  json.RawMessage `json:"response"`
 	}
@@ -22,13 +24,25 @@ type (
 
 func init() {
 	onLoop("phone.set_config", func(c *Core, p phoneConfigParams) (any, error) {
-		c.hub.SetPhoneConfig(chat.OpenOptions{Phone: p.Phone, MCPConfig: p.MCPConfig})
+		enabled := p.Phone
+		if p.Enabled != nil {
+			enabled = *p.Enabled
+		}
+		c.hub.SetPhoneProvider(hub.PhoneProviderConfig{
+			Enabled:      enabled,
+			Tools:        p.Tools,
+			Instructions: p.Instructions,
+			Device:       p.Device,
+		})
 		return ok, nil
 	})
-	blocking("conv.mcp_reply", func(c *Core, p mcpReplyParams) (any, error) {
+	blocking("phone.reply", func(c *Core, p phoneReplyParams) (any, error) {
+		if p.Backend == "" {
+			return nil, fmt.Errorf("missing backend")
+		}
 		if p.RequestID == "" {
 			return nil, fmt.Errorf("missing request_id")
 		}
-		return c.await(func(done func(error)) { c.hub.MCPReply(p.ConvID, p.RequestID, p.Response, done) })
+		return c.await(func(done func(error)) { c.hub.PhoneReply(p.Backend, p.RequestID, p.Response, done) })
 	})
 }

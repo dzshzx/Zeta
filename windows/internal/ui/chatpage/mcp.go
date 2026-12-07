@@ -270,7 +270,7 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
 	})
 }
 
-// splitMCP 把 Zeta 自己挂的（builtin，比如手机工具 phone）分出来放在最后一组，别的照核心给的先后。服务器只有几台，每帧分一次就够。
+// splitMCP 把 Zeta 自己挂的（builtin）分出来放在最后一组，别的照核心给的先后。服务器只有几台，每帧分一次就够。
 func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 	for _, srv := range all {
 		if srv.Builtin {

@@ -395,9 +395,8 @@ func (c *Conversation) open(ctx context.Context) error {
 	drops := c.drops
 	optSeq := c.optSeq
 	c.mu.Unlock()
-	opts := MergeOptions(spec.Options, OpenOptions{Phone: spec.Phone, MCPConfig: spec.MCPConfig})
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
-		Harness: spec.Harness, Options: opts, Choices: spec.Choices}
+		Harness: spec.Harness, Options: spec.Options, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
 		// 按 key 接回的对话核心里已经没有了（没人拿着、闲着时被收掉）：照新对话打开，核心推来新的 key 后以后按新的接回
@@ -499,11 +498,6 @@ func (c *Conversation) apply(kind string, line []byte) bool {
 		return c.applySwarm(line)
 	case "conv.turn":
 		return c.applyTurn(line)
-	case "conv.mcp", "conv.reply", "conv.phone_cancel":
-		if fn := c.client.eventsSnapshot().OnPhone; fn != nil {
-			fn(c, kind, slices.Clone(line))
-		}
-		return false
 	}
 	return false
 }

@@ -792,7 +792,7 @@ func (c *Conversation) setBusy() {
 	c.swarm.syncPoll()
 	c.syncLiveUsagePoll()
 	c.flush()
-	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} }, false)
+	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} })
 }
 
 func (c *Conversation) endTurn(outcome string) {
@@ -811,18 +811,18 @@ func (c *Conversation) turnFinished(outcome string) {
 	c.broadcast(func(name string) any {
 		return &turnMsg{Type: "conv.turn", Conv: name, Phase: "finished", Outcome: outcome,
 			Text: outcomeSaid[outcome].String(), Code: outcomeSaid[outcome].Key}
-	}, false)
+	})
 }
 
-// replyStarted：新的一条回复开始（子代理的也算）。手机工具的控件编号从这里起换成上一批结果里的那份，告诉处理手机工具的客户端。
+// replyStarted：新的一条回复开始（子代理的也算）。手机工具的控件编号从这里起换成上一批结果里的那份，通知主机级手机提供端。
 func (c *Conversation) replyStarted(id string) {
 	if id == "" || id == c.lastReply {
 		return
 	}
 	c.lastReply = id
-	c.broadcast(func(name string) any {
-		return map[string]string{"type": "conv.reply", "conv": name, "message_id": id}
-	}, true)
+	if c.deps.Coord.PhoneReplyStarted != nil {
+		c.deps.Coord.PhoneReplyStarted(c.phoneHostEvent(id))
+	}
 }
 
 // setSession：Claude Code 报了会话号（新对话第一次、/clear 换了新会话）。核心按会话号找对话的地方跟着换。
@@ -845,60 +845,13 @@ func (c *Conversation) setSession(id string) {
 	c.changed()
 }
 
-// handleControlRequest：要用户回应的请求进队；手机工具的调用转给处理手机工具的客户端。
-func (c *Conversation) handleControlRequest(e event, lf host.LifecycleFrame, line []byte) {
+// handleControlRequest：要用户回应的请求进队。
+func (c *Conversation) handleControlRequest(_ event, lf host.LifecycleFrame, line []byte) {
 	if lf.IsPromptRequest() {
 		if p := prompt.Parse(line); p != nil {
 			c.enqueuePrompt(p)
 		}
-		return
 	}
-	var req struct {
-		Subtype string          `json:"subtype"`
-		Message json.RawMessage `json:"message"`
-	}
-	if json.Unmarshal(e.Request, &req) != nil || req.Subtype != "mcp_message" || e.RequestID == "" {
-		return
-	}
-	if !c.phoneHolder() {
-		c.mcpReply(e.RequestID, mcpUnavailable(req.Message))
-		return
-	}
-	c.pendingMCP[e.RequestID] = mcpUnavailable(req.Message)
-	c.broadcast(func(name string) any {
-		return map[string]any{"type": "conv.mcp", "conv": name, "request_id": e.RequestID, "message": req.Message}
-	}, true)
-}
-
-// failPendingMCP 在失去所有能处理手机工具的客户端时，给仍在等待的 mcp_message 补回不可用应答，避免拖死对端握手。
-func (c *Conversation) failPendingMCP() {
-	if c.phoneHolder() || len(c.pendingMCP) == 0 {
-		return
-	}
-	for reqID, fallback := range c.pendingMCP {
-		c.mcpReply(reqID, fallback)
-	}
-}
-
-// mcpUnavailable 是没有客户端能处理手机工具时给 Claude Code 的 JSON-RPC 出错应答（通知不用应答，给空的）。
-func mcpUnavailable(message json.RawMessage) json.RawMessage {
-	var m struct {
-		ID json.RawMessage `json:"id"`
-	}
-	if json.Unmarshal(message, &m) != nil || len(m.ID) == 0 {
-		return json.RawMessage(`{}`)
-	}
-	return raw(map[string]any{"jsonrpc": "2.0", "id": m.ID,
-		"error": map[string]any{"code": -32000, "message": "手机现在没连着，用不了手机工具"}})
-}
-
-// mcpReply 把手机工具的应答交回 Claude Code。
-func (c *Conversation) mcpReply(requestID string, response json.RawMessage) {
-	delete(c.pendingMCP, requestID)
-	if c.proc == nil {
-		return
-	}
-	c.proc.link.Send(controlSuccess(requestID, map[string]any{"mcp_response": response}))
 }
 
 // controlSuccess 是答 Claude Code 发来的控制请求的那一行。

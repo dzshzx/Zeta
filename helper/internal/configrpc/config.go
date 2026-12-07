@@ -20,8 +20,14 @@ var ProbeAgyModels = agybridge.ProbeModels
 
 // NewStore 构造带中转回调与 Antigravity 模型探测注入的 claudecfg.Store。
 func NewStore(home string, relay func(harnessdef.Harness, string) claudecfg.RelayOps) *claudecfg.Store {
+	return NewStoreFor(home, "", relay)
+}
+
+// NewStoreFor 构造绑定指定 ZETA_NAME（正式版 zeta、测试版 zeta-dev）的 claudecfg.Store。
+func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) claudecfg.RelayOps) *claudecfg.Store {
 	return claudecfg.NewWithOptions(home, claudecfg.Options{
-		Relay: relay,
+		Relay:    relay,
+		ZetaName: zetaName,
 		ProbeAgyModels: func(ctx context.Context, home string) (agystore.ModelCatalog, error) {
 			return ProbeAgyModels(ctx, home)
 		},
@@ -108,6 +114,10 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.mcp.addStdio": withParams(addStdioMcp),
 	"config.mcp.remove":   withParams(removeMcp),
 	"config.mcp.setToken": withParams(setMcpToken),
+
+	"config.phone_mcp.status":    noParams(phoneMcpStatus),
+	"config.phone_mcp.install":   withParams(installPhoneMcp),
+	"config.phone_mcp.uninstall": withParams(uninstallPhoneMcp),
 
 	"config.agy.settings.read": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
 		return s.ReadAgySettings(ctx)
@@ -492,4 +502,20 @@ func setMcpToken(ctx context.Context, s *claudecfg.Store, p struct {
 	Token string `json:"token"`
 }) (any, error) {
 	return nil, s.SetMcpToken(ctx, p.Scope, p.Name, p.Cwd, p.Token)
+}
+
+type phoneMcpHarnessesParams struct {
+	Harnesses []string `json:"harnesses"`
+}
+
+func phoneMcpStatus(ctx context.Context, s *claudecfg.Store) (any, error) {
+	return s.PhoneMcpStatus(ctx)
+}
+
+func installPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+	return s.InstallPhoneMcp(ctx, p.Harnesses)
+}
+
+func uninstallPhoneMcp(ctx context.Context, s *claudecfg.Store, p phoneMcpHarnessesParams) (any, error) {
+	return s.UninstallPhoneMcp(ctx, p.Harnesses)
 }

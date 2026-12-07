@@ -126,6 +126,6 @@ func (h *Hub) finishFork(
 	if wantFocus {
 		h.Focus(entry.id)
 	}
-	h.syncOpenedConvConfig(fork, false)
+	h.syncOpenedConvConfig(fork)
 	finish(entry.id, nil)
 }

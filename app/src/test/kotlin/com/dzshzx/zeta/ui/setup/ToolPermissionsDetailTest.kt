@@ -6,11 +6,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.claude.McpNames
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -18,6 +20,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSettings
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -107,9 +110,37 @@ class ToolPermissionsDetailTest : ShotTest() {
         }
     }
 
+    /** `zeta-phone-use` 已在「手机工具」分组单独管理，「MCP 服务器」分组应将其过滤掉避免重复展示。 */
+    @Test
+    fun phoneMcpServerIsFilteredFromMcpServersGroup() {
+        val transport =
+            InMemoryHubTransport().onCore("config.permissions.read") {
+                Json.parseToJsonElement(SERVERS_WITH_PHONE)
+            }
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+            compose.scrollListTo(SERVER)
+            assertTrue(present(hasText(SERVER)))
+            assertFalse(present(hasText(PhoneTools.SERVER)))
+            compose.scrollListTo(McpNames.server(PhoneTools.SERVER))
+            assertTrue(present(hasText(McpNames.server(PhoneTools.SERVER))))
+        }
+    }
+
     private companion object {
         const val SERVER = "gh"
         const val SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"project"}]}"""
+        const val SERVERS_WITH_PHONE =
+            """{"servers":[{"name":"zeta-phone-use","rule":"mcp__zeta-phone-use","scope":"user"},{"name":"gh","rule":"mcp__gh","scope":"user"}],"focus":{"name":"zeta-phone-use","rule":"mcp__zeta-phone-use","scope":"user"}}"""
         const val FOCUS = """{"focus":{"name":"gh","rule":"mcp__gh","scope":"project"}}"""
         const val USER_SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"user"}]}"""
         const val USER_FOCUS = """{"focus":{"name":"gh","rule":"mcp__gh","scope":"user"}}"""

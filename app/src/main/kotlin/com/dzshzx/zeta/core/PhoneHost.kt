@@ -44,6 +44,18 @@ interface PhoneRegistry {
 
     /** 要靠手机 Debian 的对话都收掉了（换环境）：只留 [kept] 里的手机工具，别的一并收掉。 */
     fun dropExcept(kept: Set<PhoneSession>)
+
+    /** 打开或复用一个按 `(backend, key)` 隔离的外部客户端手机工具会话（带外部胶囊）。需在主线程上调用。 */
+    fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneSession? = null
+
+    /** 查询已登记的外部客户端手机工具会话；不存在时返回 null。需在主线程上调用。 */
+    fun bridgeSession(key: String, backend: String): PhoneSession? = null
+
+    /** 通知外部客户端工具调用开始或结束，驱动外部胶囊展示与停留收起。需在主线程上调用。 */
+    fun onBridgeCall(key: String, started: Boolean, backend: String = Backends.LOCAL) {}
+
+    /** 通知外部客户端已断开，允许其后台虚拟屏闲置休眠。需在主线程上调用。 */
+    fun onBridgeClosed(key: String, backend: String = Backends.LOCAL) {}
 }
 
 /**
@@ -65,9 +77,9 @@ internal class PhoneHost(
     private val bridge by lazy {
         PhoneBridge(
             PhoneBridge.socketName(app.packageName),
-            ::openBridged,
-            ::onBridgeClosed,
-            ::onBridgeCall,
+            { key, busy -> openBridged(key, Backends.LOCAL, busy) },
+            { key -> onBridgeClosed(key, Backends.LOCAL) },
+            { key, started -> onBridgeCall(key, started, Backends.LOCAL) },
         )
     }
 
@@ -86,17 +98,21 @@ internal class PhoneHost(
     /** 启动外部客户端监听。 */
     fun start() = bridge.start()
 
-    /** [PhoneBridge] 的客户端 [key] 连上了：给它那一份手机工具，[busy] 时（有调用在处理）后台屏幕不休眠、不被腾掉。在主线程上调用。 */
-    fun openBridged(key: String, busy: () -> Boolean): PhoneTools {
+    /** 外部客户端（`PhoneBridge` 或远程/终端 `zeta-phone-use`）[key] 接入：按 `(backend, key)` 隔离，在主线程上调用。 */
+    fun openBridged(key: String, busy: () -> Boolean): PhoneTools =
+        openBridged(key, Backends.LOCAL, busy)
+
+    override fun openBridged(key: String, backend: String, busy: () -> Boolean): PhoneTools {
+        val resolvedBackend = backend.ifEmpty { Backends.LOCAL }
+        val focusKey = bridgeKey(resolvedBackend, key)
         val focus =
-            bridgeFoci.firstOrNull { it.key == key }
+            bridgeFoci.firstOrNull { it.key == focusKey }
                 ?: BridgeFocus(
-                        key,
+                        focusKey,
                         PhoneTools(
                             app,
                             settings,
-                            // Zeta 之外的客户端都在手机本机上
-                            Backends.LOCAL,
+                            resolvedBackend,
                             beforeCreate = ::makeRoom,
                             isBusy = { busy() },
                             onChanged = { conversationsProvider().onActivityChanged() },
@@ -107,20 +123,26 @@ internal class PhoneHost(
         return focus.phone
     }
 
-    /** [PhoneBridge] 的客户端 [key] 的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。在主线程上调用。 */
-    fun onBridgeCall(key: String, started: Boolean) {
-        val focus = bridgeFoci.firstOrNull { it.key == key } ?: return
+    override fun bridgeSession(key: String, backend: String): PhoneSession? =
+        bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) }?.phone
+
+    /** 外部客户端 [key] 的一个工具调用开始（[started]）或结束了：胶囊据此显示、停留、收起。在主线程上调用。 */
+    override fun onBridgeCall(key: String, started: Boolean, backend: String) {
+        val focus = bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) } ?: return
         if (started) focus.callStarted() else focus.callEnded()
     }
 
     /**
-     * [PhoneBridge] 的客户端 [key] 断开了一条连接：和对话的一轮结束一样，后台屏幕闲置满时间就休眠（这期间又有调用就不睡）。
+     * 外部客户端 [key] 断开了一条连接：和对话的一轮结束一样，后台屏幕闲置满时间就休眠（这期间又有调用就不睡）。
      * 只碰后台屏幕，不复位手机工具的暂停与接管：同一个客户端可能还有别的连接在调用。在主线程上调用。
      */
-    private fun onBridgeClosed(key: String) {
-        bridgeFoci.firstOrNull { it.key == key }?.phone?.slot?.onTurnEnded()
+    override fun onBridgeClosed(key: String, backend: String) {
+        bridgeFoci.firstOrNull { it.key == bridgeKey(backend, key) }?.phone?.slot?.onTurnEnded()
         conversationsProvider().onActivityChanged()
     }
+
+    private fun bridgeKey(backend: String, key: String): String =
+        if (backend.isEmpty() || backend == Backends.LOCAL) key else "$backend/$key"
 
     override fun phoneFor(key: String, backend: String): PhoneTools =
         synchronized(phones) {

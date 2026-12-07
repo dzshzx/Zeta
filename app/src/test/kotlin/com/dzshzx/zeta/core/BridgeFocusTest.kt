@@ -185,4 +185,25 @@ class BridgeFocusTest {
             }
         assertSame("接管着的优先", controlling, choose(controlling))
     }
+
+    /** 跨主机同名外部客户端按 `(backend, key)` 隔离，调用驱动各自胶囊并传递真实 backend。 */
+    @Test
+    fun isolatesSameKeyAcrossBackendsInCapsule() {
+        val rt = newRuntime()
+        val localPhone = rt.platform.phoneHost.openBridged("shared", Backends.LOCAL) { false }
+        val remotePhone = rt.platform.phoneHost.openBridged("shared", "r-1") { false }
+        assertEquals(Backends.LOCAL, localPhone.backend)
+        assertEquals("r-1", remotePhone.backend)
+        assertEquals(listOf("shared", "r-1/shared"), rt.platform.bridgeFoci.map { it.key })
+
+        val localFocus = rt.platform.bridgeFoci.single { it.key == "shared" }
+        val remoteFocus = rt.platform.bridgeFoci.single { it.key == "r-1/shared" }
+        rt.platform.phoneHost.onBridgeCall("shared", started = true, backend = "r-1")
+        assertFalse(localFocus.shown)
+        assertSame("仅远程主机对应的外部胶囊被驱动", remoteFocus, rt.platform.alerts.overlayFocus)
+
+        rt.platform.phoneHost.onBridgeCall("shared", started = false, backend = "r-1")
+        idle(BridgeFocus.LINGER_MS + 1_000)
+        assertNull(rt.platform.alerts.overlayFocus)
+    }
 }

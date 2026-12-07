@@ -1,0 +1,635 @@
+// Package phoneuse 实现独立手机工具 MCP 服务器（zeta-phone-use / zeta-helper phone-use）：
+// 通过标准输入输出（stdio JSON-RPC）服务 Antigravity、Claude Code、Codex 等客户端；
+// 本地缓存无阻塞应答 initialize / tools/list / ping，对未实现方法返回 -32601，
+// 仅在 tools/call 时按需短连 zeta-helper core 反向中转至手机端。
+package phoneuse
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/phonehub"
+)
+
+const (
+	defaultProtocolVersion    = "2024-11-05"
+	defaultToolsFetchTimeout  = 800 * time.Millisecond
+	defaultHandoverRetryDelay = 150 * time.Millisecond
+	defaultCloseNotifyTimeout = 500 * time.Millisecond
+	maxJSONRPCLineBytes       = 16 << 20
+)
+
+// Options 是启动 zeta-phone-use 时的运行选项，便于单测注入环境变量、路径与重试时长。
+type Options struct {
+	Version            string
+	Argv0              string
+	Executable         string
+	Getenv             func(string) string
+	ToolsFetchTimeout  time.Duration
+	HandoverRetryDelay time.Duration
+	CloseNotifyTimeout time.Duration
+	ClientKey          string
+}
+
+// Run 以 stdio JSON-RPC 运行 zeta-phone-use，直到 stdin 结束，返回进程退出码。
+func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
+	if opts.Getenv == nil {
+		opts.Getenv = os.Getenv
+	}
+	if opts.Argv0 == "" && len(os.Args) > 0 {
+		opts.Argv0 = os.Args[0]
+	}
+	if opts.Executable == "" {
+		opts.Executable, _ = os.Executable()
+	}
+	if opts.Version == "" {
+		opts.Version = "0.1"
+	}
+	if opts.ToolsFetchTimeout <= 0 {
+		opts.ToolsFetchTimeout = defaultToolsFetchTimeout
+	}
+	if opts.HandoverRetryDelay <= 0 {
+		opts.HandoverRetryDelay = defaultHandoverRetryDelay
+	}
+	if opts.CloseNotifyTimeout <= 0 {
+		opts.CloseNotifyTimeout = defaultCloseNotifyTimeout
+	}
+	if opts.ClientKey == "" {
+		opts.ClientKey = newClientKey()
+	}
+
+	paths, err := ResolveCorePaths(opts.Getenv, opts.Argv0, opts.Executable)
+	if err != nil {
+		if stderr != nil {
+			fmt.Fprintln(stderr, "zeta-phone-use:", err)
+		}
+		return 1
+	}
+
+	s := &server{
+		opts:      opts,
+		paths:     paths,
+		cachePath: phonehub.CachePath(filepath.Dir(paths.Socket)),
+		hostEnv:   strings.TrimSpace(opts.Getenv("ZETA_HOST")),
+		stdout:    stdout,
+		inFlight:  map[string]*activeCall{},
+	}
+	return s.serve(stdin)
+}
+
+// ResolveCorePaths 按优先级解析核心套接字与目录：
+// ZETA_CORE_DIR -> ZETA_NAME -> ZETA_HOST 前缀 -> 自身软链接/可执行文件路径 -> "zeta"。
+func ResolveCorePaths(getenv func(string) string, argv0, exe string) (core.Paths, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if dir := strings.TrimSpace(getenv(core.DirEnv)); dir != "" {
+		return pathsFromDir(dir)
+	}
+	home := strings.TrimSpace(getenv("HOME"))
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	name := resolveZetaName(getenv, argv0, exe)
+	dir := filepath.Join(home, ".cache", name, "core")
+	return pathsFromDir(dir)
+}
+
+func pathsFromDir(dir string) (core.Paths, error) {
+	base := filepath.Join(dir, "core")
+	p := core.Paths{Socket: base + ".sock", Lock: base + ".lock", Log: base + ".log"}
+	if len(p.Socket) > 107 {
+		return core.Paths{}, fmt.Errorf("core socket path %s exceeds 107 bytes", p.Socket)
+	}
+	return p, nil
+}
+
+func resolveZetaName(getenv func(string) string, argv0, exe string) string {
+	if n := strings.TrimSpace(getenv("ZETA_NAME")); n != "" {
+		return n
+	}
+	if h := strings.TrimSpace(getenv("ZETA_HOST")); h != "" {
+		if prefix, _, ok := strings.Cut(h, "/"); ok && prefix != "" {
+			return prefix
+		}
+	}
+	for _, candidate := range expandCandidates(argv0, exe) {
+		if name, ok := inferZetaNameFromPath(candidate); ok {
+			return name
+		}
+	}
+	return "zeta"
+}
+
+func expandCandidates(argv0, exe string) []string {
+	var out []string
+	if argv0 != "" {
+		if filepath.IsAbs(argv0) {
+			out = append(out, filepath.Clean(argv0))
+		} else if strings.ContainsRune(argv0, filepath.Separator) {
+			if abs, err := filepath.Abs(argv0); err == nil {
+				out = append(out, abs)
+			}
+		} else if found, err := exec.LookPath(argv0); err == nil {
+			if abs, err := filepath.Abs(found); err == nil {
+				out = append(out, abs)
+			}
+		}
+	}
+	if exe != "" {
+		out = append(out, filepath.Clean(exe))
+	}
+	return out
+}
+
+// inferZetaNameFromPath 从形如 <home>/.cache/<ZETA_NAME>/bin/<binary> 的路径推导 <ZETA_NAME>。
+func inferZetaNameFromPath(p string) (string, bool) {
+	binDir := filepath.Dir(filepath.Clean(p))
+	if filepath.Base(binDir) != "bin" {
+		return "", false
+	}
+	nameDir := filepath.Dir(binDir)
+	name := filepath.Base(nameDir)
+	cacheDir := filepath.Dir(nameDir)
+	if filepath.Base(cacheDir) != ".cache" || name == "" || name == "." || name == "/" {
+		return "", false
+	}
+	return name, true
+}
+
+type activeCall struct {
+	mu       sync.Mutex
+	conn     net.Conn
+	canceled bool
+}
+
+func (a *activeCall) setConn(c net.Conn) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.canceled {
+		return false
+	}
+	a.conn = c
+	return true
+}
+
+func (a *activeCall) cancel() {
+	a.mu.Lock()
+	a.canceled = true
+	c := a.conn
+	a.conn = nil
+	a.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func (a *activeCall) isCanceled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.canceled
+}
+
+type server struct {
+	opts      Options
+	paths     core.Paths
+	cachePath string
+	hostEnv   string
+
+	writeMu sync.Mutex
+	stdout  io.Writer
+
+	mu       sync.Mutex
+	inFlight map[string]*activeCall
+	wg       sync.WaitGroup
+
+	usedAsExternal atomic.Bool
+}
+
+type rpcEnvelope struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+func (s *server) serve(stdin io.Reader) int {
+	br := bufio.NewReaderSize(stdin, 64*1024)
+	for {
+		line, err := readLine(br)
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			s.handleLine(trimmed)
+		}
+		if err != nil {
+			break
+		}
+	}
+	// stdin 结束：先取消所有仍在等待的 calls（关闭到 core.sock 的短连接，触发手机端取消），再等 goroutine 收尾。
+	s.cancelAll()
+	s.wg.Wait()
+	if s.hostEnv == "" && s.usedAsExternal.Load() {
+		s.notifyClientClosed()
+	}
+	return 0
+}
+
+func readLine(br *bufio.Reader) ([]byte, error) {
+	var buf []byte
+	for {
+		chunk, err := br.ReadBytes('\n')
+		buf = append(buf, chunk...)
+		if len(buf) > maxJSONRPCLineBytes {
+			return buf, errors.New("line too long")
+		}
+		if err == nil || len(chunk) == 0 || err != bufio.ErrBufferFull {
+			return buf, err
+		}
+	}
+}
+
+func (s *server) handleLine(line []byte) {
+	var req rpcEnvelope
+	if err := json.Unmarshal(line, &req); err != nil {
+		return
+	}
+	if req.Method == "notifications/cancelled" {
+		s.handleCancelled(req.Params)
+		return
+	}
+	trimmedID := bytes.TrimSpace(req.ID)
+	if len(trimmedID) == 0 || string(trimmedID) == "null" {
+		// JSON-RPC 通知（如 notifications/initialized），无需应答
+		return
+	}
+
+	switch req.Method {
+	case "initialize":
+		s.handleInitialize(trimmedID, req.Params)
+	case "tools/list":
+		s.handleToolsList(trimmedID)
+	case "ping":
+		s.writeJSON(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(trimmedID), "result": map[string]any{}})
+	case "tools/call":
+		rawCopy := append([]byte(nil), line...)
+		idCopy := append([]byte(nil), trimmedID...)
+		s.startToolCall(idCopy, rawCopy)
+	default:
+		// server/discover、resources/list、resources/templates/list 等均返回 -32601 Method not found
+		s.writeRPCError(trimmedID, -32601, "Method not found")
+	}
+}
+
+func (s *server) handleInitialize(id json.RawMessage, params json.RawMessage) {
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(params, &p)
+	proto := strings.TrimSpace(p.ProtocolVersion)
+	if proto == "" {
+		proto = defaultProtocolVersion
+	}
+	cache := s.loadToolCache()
+	instructions := cache.Instructions
+	if instructions == "" {
+		instructions = phonehub.DefaultInstructions
+	}
+	s.writeJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result": map[string]any{
+			"protocolVersion": proto,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{
+				"name":    phonehub.ServerName,
+				"version": s.opts.Version,
+			},
+			"instructions": instructions,
+		},
+	})
+}
+
+func (s *server) handleToolsList(id json.RawMessage) {
+	cache := s.loadToolCache()
+	tools := cache.Tools
+	if tools == nil {
+		tools = []json.RawMessage{}
+	}
+	s.writeJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result":  map[string]any{"tools": tools},
+	})
+}
+
+func (s *server) loadToolCache() phonehub.ToolCache {
+	if cached, err := phonehub.ReadCache(s.cachePath); err == nil {
+		return cached
+	}
+	if fetched, ok := s.fetchToolsOnce(); ok {
+		_ = phonehub.WriteCache(s.cachePath, fetched)
+		return fetched
+	}
+	return phonehub.ToolCache{
+		Tools:        []json.RawMessage{},
+		Instructions: phonehub.DefaultInstructions,
+	}
+}
+
+// fetchToolsOnce 仅在缓存文件尚未落盘且核心恰好在线时，用短超时拉取一次工具定义并落盘，不拉起孤立核心。
+func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
+	conn, _, err := core.DialExisting(s.paths)
+	if err != nil {
+		return phonehub.ToolCache{}, false
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(s.opts.ToolsFetchTimeout))
+
+	reqLine, _ := json.Marshal(map[string]any{
+		"id":     "t1",
+		"method": "phone.tools",
+	})
+	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
+		return phonehub.ToolCache{}, false
+	}
+	reply, err := readCoreReply(conn)
+	if err != nil || !reply.OK {
+		return phonehub.ToolCache{}, false
+	}
+	var res struct {
+		Tools        []json.RawMessage `json:"tools"`
+		Instructions string            `json:"instructions"`
+		Registered   bool              `json:"registered"`
+	}
+	if json.Unmarshal(reply.Result, &res) != nil {
+		return phonehub.ToolCache{}, false
+	}
+	if !res.Registered && len(res.Tools) == 0 && res.Instructions == "" {
+		return phonehub.ToolCache{}, false
+	}
+	if res.Tools == nil {
+		res.Tools = []json.RawMessage{}
+	}
+	return phonehub.ToolCache{
+		Tools:        res.Tools,
+		Instructions: res.Instructions,
+	}, true
+}
+
+func (s *server) startToolCall(id json.RawMessage, rawMsg []byte) {
+	if s.hostEnv == "" {
+		s.usedAsExternal.Store(true)
+	}
+	key := canonicalID(id)
+	ac := &activeCall{}
+	s.mu.Lock()
+	s.inFlight[key] = ac
+	s.mu.Unlock()
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			s.mu.Lock()
+			if s.inFlight[key] == ac {
+				delete(s.inFlight, key)
+			}
+			s.mu.Unlock()
+		}()
+		s.runToolCall(ac, id, rawMsg)
+	}()
+}
+
+func (s *server) runToolCall(ac *activeCall, id json.RawMessage, rawMsg []byte) {
+	conn, err := s.dialForCall(ac)
+	if err != nil {
+		if ac.isCanceled() {
+			return
+		}
+		s.writeToolError(id, "Zeta 手机服务当前未连接，请确认手机端 Zeta 已打开并连上这台主机。")
+		return
+	}
+	defer conn.Close()
+
+	reqLine, err := json.Marshal(map[string]any{
+		"id":         "call",
+		"method":     "phone.call",
+		"host":       s.hostEnv,
+		"client_key": s.opts.ClientKey,
+		"message":    json.RawMessage(rawMsg),
+	})
+	if err != nil {
+		s.writeToolError(id, "构造手机工具请求失败："+err.Error())
+		return
+	}
+	// phone.call 一旦开始写入即进入在途状态；此后若遭遇 core.handover 或断连，严禁自动重发（非幂等）。
+	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
+		if ac.isCanceled() {
+			return
+		}
+		s.writeToolError(id, "发送手机工具请求时连接已断开，请确认手机状态后重试。")
+		return
+	}
+
+	reply, err := readCoreReply(conn)
+	if err != nil {
+		if ac.isCanceled() {
+			return
+		}
+		s.writeToolError(id, "手机工具调用途中与 Zeta 核心断开连接，执行结果未知，请先检查手机状态再决定是否重试。")
+		return
+	}
+	if !reply.OK {
+		msg := strings.TrimSpace(reply.Error)
+		if msg == "" {
+			msg = "手机工具调用失败"
+		}
+		s.writeToolError(id, msg)
+		return
+	}
+	var res struct {
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(reply.Result, &res); err != nil || len(bytes.TrimSpace(res.Response)) == 0 {
+		s.writeToolError(id, "手机端返回了空结果")
+		return
+	}
+	s.writeRaw(bytes.TrimSpace(res.Response))
+}
+
+// dialForCall 在 phone.call 发出前连接已有核心：建连或 core_hello 握手阶段遇短暂断连（如 core.handover 交班）
+// 允许短退避重试一次；不拉起孤立核心。
+func (s *server) dialForCall(ac *activeCall) (net.Conn, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ac.isCanceled() {
+			return nil, errors.New("canceled")
+		}
+		conn, _, err := core.DialExisting(s.paths)
+		if err == nil {
+			if !ac.setConn(conn) {
+				_ = conn.Close()
+				return nil, errors.New("canceled")
+			}
+			return conn, nil
+		}
+		lastErr = err
+		if attempt == 0 {
+			time.Sleep(s.opts.HandoverRetryDelay)
+		}
+	}
+	return nil, lastErr
+}
+
+func (s *server) handleCancelled(params json.RawMessage) {
+	var p struct {
+		RequestID json.RawMessage `json:"requestId"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return
+	}
+	key := canonicalID(p.RequestID)
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	ac := s.inFlight[key]
+	s.mu.Unlock()
+	if ac != nil {
+		ac.cancel()
+	}
+}
+
+func (s *server) cancelAll() {
+	s.mu.Lock()
+	calls := make([]*activeCall, 0, len(s.inFlight))
+	for _, ac := range s.inFlight {
+		calls = append(calls, ac)
+	}
+	s.mu.Unlock()
+	for _, ac := range calls {
+		ac.cancel()
+	}
+}
+
+func (s *server) notifyClientClosed() {
+	conn, _, err := core.DialExisting(s.paths)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(s.opts.CloseNotifyTimeout))
+	reqLine, _ := json.Marshal(map[string]any{
+		"id":         "closed",
+		"method":     "phone.client_closed",
+		"host":       s.hostEnv,
+		"client_key": s.opts.ClientKey,
+	})
+	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
+		return
+	}
+	_, _ = readCoreReply(conn)
+}
+
+type coreReply struct {
+	Type   string          `json:"type"`
+	OK     bool            `json:"ok"`
+	Result json.RawMessage `json:"result"`
+	Error  string          `json:"error"`
+}
+
+func readCoreReply(conn net.Conn) (coreReply, error) {
+	br := bufio.NewReaderSize(conn, 64*1024)
+	for {
+		line, err := readLine(br)
+		if err != nil && len(bytes.TrimSpace(line)) == 0 {
+			return coreReply{}, err
+		}
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 {
+			if err != nil {
+				return coreReply{}, err
+			}
+			continue
+		}
+		var rep coreReply
+		if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" {
+			return rep, nil
+		}
+		if err != nil {
+			return coreReply{}, err
+		}
+	}
+}
+
+func (s *server) writeJSON(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	s.writeRaw(b)
+}
+
+func (s *server) writeRaw(b []byte) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_, _ = s.stdout.Write(append(b, '\n'))
+}
+
+func (s *server) writeRPCError(id json.RawMessage, code int, msg string) {
+	s.writeJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"error":   map[string]any{"code": code, "message": msg},
+	})
+}
+
+func (s *server) writeToolError(id json.RawMessage, msg string) {
+	s.writeJSON(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"result": map[string]any{
+			"isError": true,
+			"content": []any{map[string]any{"type": "text", "text": msg}},
+		},
+	})
+}
+
+func canonicalID(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return ""
+	}
+	var v any
+	if json.Unmarshal(trimmed, &v) != nil {
+		return string(trimmed)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(trimmed)
+	}
+	return string(b)
+}
+
+func newClientKey() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return "ext-" + hex.EncodeToString(b[:])
+}

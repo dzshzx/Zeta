@@ -357,64 +357,57 @@ func testLeaveTrackRunningDisabledClosesActiveBg(t *testing.T) {
 	}
 }
 
-// 后台还没有会话号的对话也只认编号：假编号不按 key 回退，真编号送到后台对话，conv.mcp_reply 空编号送到聊天窗格。
+// 后台还没有会话号的对话也只认编号：假编号不按 key 回退，真编号送到后台对话。
 func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
 	h.Start()
-	fgID := h.NewChatOn(remote.ID)
-	current := h.Conv(fgID).Conv
+	_ = h.NewChatOn(remote.ID)
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, Text: "第一条"})
 	bg := h.Conv(bgID)
 	link := d.Chat(remote.ID)
 	link.Push(`{"type":"conv.state","conv":"` + bg.Conv.Name() + `","full":true,"key":"k-unnamed","busy":true}`)
 	link.Took()
 
-	var staleStopErr, staleMcpErr error
+	var staleStopErr error
 	h.RunOnConv(context.Background(), "stale", func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Interrupt(ctx)
 	}, func(err error) { staleStopErr = err })
-	h.MCPReply("stale", "mcp-0", json.RawMessage(`{}`), func(err error) { staleMcpErr = err })
-	if staleStopErr == nil || staleMcpErr == nil || len(link.Took()) != 0 {
-		t.Fatalf("stale ops should fail cleanly: stop=%v mcp=%v calls=%v", staleStopErr, staleMcpErr, methodsOf(link.Took()))
+	if staleStopErr == nil || len(link.Took()) != 0 {
+		t.Fatalf("stale ops should fail cleanly: stop=%v calls=%v", staleStopErr, methodsOf(link.Took()))
 	}
 
-	var stopErr, bgMcpErr, fgMcpErr error
+	var stopErr error
 	h.RunOnConv(context.Background(), bgID, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Interrupt(ctx)
 	}, func(err error) { stopErr = err })
-	h.MCPReply(bgID, "mcp-1", json.RawMessage(`{"ok":true}`), func(err error) { bgMcpErr = err })
-	h.MCPReply("", "mcp-2", json.RawMessage(`{"ok":true}`), func(err error) { fgMcpErr = err })
 	calls := link.Took()
 	stop := findCall(calls, "conv.interrupt")
-	replies := callsOf(calls, "conv.mcp_reply")
-	if stopErr != nil || bgMcpErr != nil || fgMcpErr != nil || stop == nil || len(replies) != 2 ||
-		stop.Conv() != bg.Conv.Name() || replies[0].Conv() != bg.Conv.Name() || replies[1].Conv() != current.Name() {
-		t.Fatalf("stop=%v bgMcp=%v fgMcp=%v calls=%v", stopErr, bgMcpErr, fgMcpErr, methodsOf(calls))
+	if stopErr != nil || stop == nil || stop.Conv() != bg.Conv.Name() {
+		t.Fatalf("stop=%v calls=%v", stopErr, methodsOf(calls))
 	}
 }
 
-// 手机工具应答只有空编号会送到聊天窗格，非空假编号直接失败；显式带 key 后台打开仍能按 key 接回核心里那一个。
-func TestMCPReplyEmptyHitsForegroundAndKeyOnlyOpenWorks(t *testing.T) {
+// 主机级 phone.reply 直接路由到目标设备连接；显式带 key 后台打开仍能按 key 接回核心里那一个。
+func TestPhoneReplyAndKeyOnlyOpenWorks(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
 	h.Start()
-	fgID := h.NewChatOn(remote.ID)
-	current := h.Conv(fgID).Conv
+	_ = h.NewChatOn(remote.ID)
 	link := d.Chat(remote.ID)
 	link.Took()
 
-	var mcpErr error
-	h.MCPReply("stale", "mcp-1", json.RawMessage(`{"ok":true}`), func(err error) { mcpErr = err })
-	if mcpErr == nil || len(link.Took()) != 0 {
-		t.Fatalf("stale MCPReply: err=%v", mcpErr)
+	var replyErr error
+	h.PhoneReply("missing-backend", "mcp-1", json.RawMessage(`{"ok":true}`), func(err error) { replyErr = err })
+	if replyErr == nil || len(link.Took()) != 0 {
+		t.Fatalf("missing backend PhoneReply: err=%v", replyErr)
 	}
 
-	h.MCPReply("", "mcp-fg", json.RawMessage(`{"ok":true}`), func(err error) { mcpErr = err })
+	h.PhoneReply(remote.ID, "mcp-fg", json.RawMessage(`{"ok":true}`), func(err error) { replyErr = err })
 	calls := link.Took()
-	reply := findCall(calls, "conv.mcp_reply")
-	if mcpErr != nil || reply == nil || reply.Conv() != current.Name() {
-		t.Fatalf("empty convID MCPReply: err=%v calls=%v", mcpErr, methodsOf(calls))
+	reply := findCall(calls, "phone.reply")
+	if replyErr != nil || reply == nil || reply.Str("request_id") != "mcp-fg" {
+		t.Fatalf("PhoneReply: err=%v calls=%v", replyErr, methodsOf(calls))
 	}
 
 	var openID string

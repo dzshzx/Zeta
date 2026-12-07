@@ -56,9 +56,6 @@ type Launch struct {
 	ExtraDirs    []string
 	Sandbox      bool
 	AllowAll     bool
-	// Phone：拿着对话的客户端里有声明了手机工具的；MCPConfig 是给 Claude Code 的手机工具 MCP 配置
-	Phone     bool
-	MCPConfig string
 }
 
 // Claude、Agy、Codex 是三种工具。
@@ -151,10 +148,6 @@ func (claude) LaunchArgs(l Launch) []string {
 	args = append(args, "--allow-dangerously-skip-permissions")
 	args = common(args, l, imagesNote("the Read tool"))
 	args = choices(args, l)
-	// 手机工具：一个不开端口的 MCP 服务器，消息走控制通道，由声明了 phone 的客户端应答
-	if l.MCPConfig != "" && l.Phone {
-		args = append(args, "--mcp-config", l.MCPConfig)
-	}
 	return args
 }
 
@@ -199,9 +192,6 @@ func (agy) LaunchArgs(l Launch) []string {
 	if l.AllowAll {
 		args = append(args, "--allow-all")
 	}
-	if l.Phone {
-		args = append(args, "--phone-mcp")
-	}
 	return args
 }
 
@@ -238,9 +228,6 @@ func (codex) LaunchArgs(l Launch) []string {
 	args = choices(args, l)
 	if l.Sandbox {
 		args = append(args, "--sandbox")
-	}
-	if l.Phone {
-		args = append(args, "--phone-mcp")
 	}
 	return args
 }

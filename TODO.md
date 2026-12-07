@@ -21,7 +21,6 @@
 
 ### 会话、桥接与工具链
 
-- [ ] **将手机工具重构为独立 MCP 服务器 `zeta-phone-use`（按需安装至远程主机与手机本体三家 Agent 工具、经 `core.sock` 反向中转并退役旧对话级注入通道）。** [docs/task/26-12-07-zeta-phone-use-mcp.md](docs/task/26-12-07-zeta-phone-use-mcp.md)
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)

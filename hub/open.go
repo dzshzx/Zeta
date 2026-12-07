@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 
@@ -24,8 +23,6 @@ type openRequest struct {
 	key           string
 	keyOnly       bool
 	checkCwd      bool
-	phone         *bool
-	mcpConfig     json.RawMessage
 	unattended    *Unattended
 	reuseConvID   string
 	keepChat      bool
@@ -241,40 +238,30 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 		h.setForeground(convID)
 	}
 
-	h.launchOpenAttempt(e, x, req.phone, req.mcpConfig)
+	h.launchOpenAttempt(e, x)
 	return convID
 }
 
-func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host, phone *bool, mcpConfig json.RawMessage) {
+func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 	conn := h.chatConn(e.backend)
 	att := &openAttempt{
-		entry:    e,
-		conn:     conn,
-		phoneGen: h.phoneGen,
+		entry: e,
+		conn:  conn,
 	}
 	e.opening = att
 	log.Printf("chat: open start conv=%s backend=%s session=%s key=%s foreground=%v keepAlive=%v",
 		e.id, e.backend, e.session.ID, e.key, h.convs.foregroundID == e.id, e.keepAlive)
 
 	opts := h.options(e.backend, e.session.Harness)
-	if phone != nil {
-		opts.Phone = *phone
-	}
-	mcpCfg := h.phoneCfg.MCPConfig
-	if len(mcpConfig) > 0 {
-		mcpCfg = mcpConfig
-	}
 	chatSpec := chat.Spec{
-		Session:   e.session.ID,
-		Key:       e.key,
-		KeyOnly:   e.keyOnly,
-		File:      e.session.File,
-		Cwd:       e.session.Cwd,
-		Title:     e.session.Title,
-		Harness:   e.session.Harness,
-		Options:   opts,
-		Phone:     opts.Phone,
-		MCPConfig: mcpCfg,
+		Session: e.session.ID,
+		Key:     e.key,
+		KeyOnly: e.keyOnly,
+		File:    e.session.File,
+		Cwd:     e.session.Cwd,
+		Title:   e.session.Title,
+		Harness: e.session.Harness,
+		Options: opts,
 		BeforeOpen: func(conv *chat.Conversation) {
 			att.conv.Store(conv)
 			h.convs.bindConv(conv, e)
@@ -368,7 +355,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	// 将最新手机工具配置、away 状态与按实际 harness 刷新的 options 同步到刚就绪的对话，补齐打开途中变化的配置。
 	openedHarness := sessionproto.NormalizeHarness(cmp.Or(conv.State().Harness, e.session.Harness))
 	h.refreshOpenedOptions(e, conv, openedHarness)
-	h.syncOpenedConvConfig(conv, att.phoneGen != h.phoneGen)
+	h.syncOpenedConvConfig(conv)
 
 	notifyReadyWaiters(e, conv, nil)
 	notifyOpenWaiters(e, conv, e.id, nil)
@@ -378,12 +365,9 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	h.reapIfIdle(e.id)
 }
 
-func (h *Hub) syncOpenedConvConfig(conv *chat.Conversation, phoneChanged bool) {
+func (h *Hub) syncOpenedConvConfig(conv *chat.Conversation) {
 	if conv == nil {
 		return
-	}
-	if phoneChanged {
-		conv.SetDesiredPhone(h.PhoneConfig())
 	}
 	if !conv.SetDesiredAway(h.effectiveAway()) {
 		return
@@ -422,7 +406,7 @@ func (h *Hub) finishFailedOpening(e *convEntry, conn *chatConn, cwdProblem error
 		e.status = convOpening
 		x, ok := h.Host(e.backend)
 		if ok && h.Usable(e.backend) {
-			h.launchOpenAttempt(e, x, nil, nil)
+			h.launchOpenAttempt(e, x)
 			return
 		}
 	}
@@ -572,5 +556,5 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	e.problem = nil
 	e.cwdProblem = nil
 	e.touchUrgent(h.convs)
-	h.launchOpenAttempt(e, x, nil, nil)
+	h.launchOpenAttempt(e, x)
 }

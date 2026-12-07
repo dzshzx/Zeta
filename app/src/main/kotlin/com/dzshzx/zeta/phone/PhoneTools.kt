@@ -485,6 +485,9 @@ internal constructor(
 
     // ---- MCP ----
 
+    /** 是否已在首次 tools/call 触发过无障碍守卫检查（initialize 改由主机本地缓存应答后需在此补检）。 */
+    @Volatile private var accessibilityChecked = false
+
     /** 处理一条 MCP 消息，返回要送回去的应答（通知类消息没有应答，返回空对象）。 */
     override fun handle(message: JsonObject, harness: String): JsonObject {
         val id = message["id"] ?: return JsonObject(emptyMap())
@@ -494,6 +497,7 @@ internal constructor(
                 "initialize" ->
                     buildJsonObject {
                         // 对话开始用手机工具：无障碍服务要是被系统关了，趁这时加回去
+                        accessibilityChecked = true
                         AccessibilityGuard.checkSoon("对话开始用手机工具")
                         put(
                             "protocolVersion",
@@ -512,6 +516,10 @@ internal constructor(
                     val params = message.obj("params")
                     val name = params?.str("name").orEmpty()
                     val arguments = params?.obj("arguments") ?: JsonObject(emptyMap())
+                    if (!accessibilityChecked && name in ENGAGING) {
+                        accessibilityChecked = true
+                        AccessibilityGuard.checkSoon("对话调用手机工具")
+                    }
                     // 从 _meta 或参数里取调用标识（兼容 Claude Code 与 agy/通用 MCP），胶囊据此把描述对到聊天里正在跑的那一步
                     val toolUseId = extractToolUseId(params)
                     if (name in ENGAGING) engage()
@@ -600,7 +608,7 @@ internal constructor(
     }
 
     companion object {
-        const val SERVER = "phone"
+        const val SERVER = "zeta-phone-use"
 
         internal val DEFAULT_SLEEP: (Long) -> Unit = { Thread.sleep(it) }
 
@@ -638,17 +646,6 @@ internal constructor(
                 Thread(runnable, "zeta-phone-user").apply { isDaemon = true }
             }
         }
-
-        /** 传给 `claude --mcp-config` 的声明。 */
-        val MCP_CONFIG: String = buildJsonObject {
-            putJsonObject("mcpServers") {
-                putJsonObject(SERVER) {
-                    put("type", "sdk")
-                    put("name", SERVER)
-                }
-            }
-        }
-            .toString()
     }
 }
 

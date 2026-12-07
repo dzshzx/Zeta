@@ -51,7 +51,6 @@ type bridge struct {
 	opts   RunOptions
 	home   string
 	rpc    *bridgekit.Client
-	mcp    *bridgekit.MCPRelay
 	stderr io.Writer
 	imgMu  sync.Mutex
 	imgDir string
@@ -96,7 +95,6 @@ func (b *bridge) rpcDone() <-chan struct{} {
 func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 	return bridgekit.InboundHandler{
 		Cwd:              b.opts.Cwd,
-		MCP:              b.mcp,
 		OnControlRequest: b.handleControlRequest,
 		OnPromptResponse: b.handlePromptResponse,
 		OnUserMessage:    b.handleUserMessage,
@@ -142,19 +140,8 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 func (b *bridge) start() error {
 	b.StartQueues()
 
-	var mcpSock string
-	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
-		relay, err := bridgekit.StartMCPRelay("codex-mcp-", &b.ids, b.EmitFromExternal)
-		if err != nil {
-			b.shutdown()
-			return fmt.Errorf("start mcp relay: %w", err)
-		}
-		b.mcp = relay
-		mcpSock = relay.SockPath()
-	}
-
 	codexBin := cmp.Or(strings.TrimSpace(b.opts.CodexBin), strings.TrimSpace(os.Getenv("ZETA_CODEX_BIN")))
-	client, err := startAppServer(codexBin, b.home, b.opts.Cwd, mcpSock, b.opts.HelperBin, b.stderr,
+	client, err := startAppServer(codexBin, b.home, b.opts.Cwd, b.stderr,
 		func(method string, params json.RawMessage) {
 			b.PostToLoop(func() { b.handleServerNotify(method, params) })
 		},
@@ -179,10 +166,6 @@ func (b *bridge) shutdown() {
 	b.Closing.Store(true)
 	b.rpc.Close()
 	b.CloseQueues()
-	if b.mcp != nil {
-		b.mcp.Close()
-		b.mcp = nil
-	}
 	b.imgMu.Lock()
 	if b.imgDir != "" {
 		_ = os.RemoveAll(b.imgDir)
@@ -521,8 +504,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				Deny []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
-				b.mcp.SetDeniedTools(bridgekit.ExtractDeniedPhoneTools(p.Deny))
-				b.deniedTools = extractDeniedNonPhoneTools(p.Deny)
+				b.deniedTools = normalizeDeniedTools(p.Deny)
 			}
 		}
 	}
@@ -1032,11 +1014,11 @@ func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
 	return path, nil
 }
 
-func extractDeniedNonPhoneTools(rules []string) []string {
+func normalizeDeniedTools(rules []string) []string {
 	var denied []string
 	for _, r := range rules {
 		r = strings.TrimSpace(r)
-		if r != "" && !strings.HasPrefix(r, "mcp__phone__") {
+		if r != "" {
 			denied = append(denied, r)
 		}
 	}

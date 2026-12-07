@@ -17499,4 +17499,221 @@ object Strings {
      * 待回应弹层收起到底部悬浮条时没有额外摘要时的副标题提示。
      */
     fun promptMinimizedHint(): String = catalog.say("promptMinimizedHint")
+
+    /**
+     * 「手机工具（zeta-phone-use）」
+     *
+     * 主机设置页与子页标题：在该设备上管理独立手机工具 MCP（zeta-phone-use）的安装与卸载。
+     */
+    fun setupPhoneMcpTitle(): String = catalog.say("setupPhoneMcpTitle")
+
+    /**
+     * 「为 Claude Code、Antigravity 与 Codex 安装手机工具 MCP」
+     *
+     * 主机设置页里「手机工具（zeta-phone-use）」入口行的副标题说明。
+     */
+    fun setupPhoneMcpEntrySummary(): String = catalog.say("setupPhoneMcpEntrySummary")
+
+    /**
+     * 「读不到手机工具安装状态」
+     *
+     * 主机级手机工具 MCP 页读取 config.phone_mcp.status 失败时的错误行标题。
+     */
+    fun setupPhoneMcpLoadFailed(): String = catalog.say("setupPhoneMcpLoadFailed")
+
+    /**
+     * 「概览」
+     *
+     * 手机工具 MCP 页第一张卡片标题：可执行入口、已缓存工具数与一键操作。
+     */
+    fun setupPhoneMcpOverviewGroup(): String = catalog.say("setupPhoneMcpOverviewGroup")
+
+    /**
+     * 「安装后会写入对应工具的用户级 MCP 配置，在 Zeta 对话和终端会话中均生效。」
+     *
+     * 手机工具 MCP 页概览分组的底部说明。
+     */
+    fun setupPhoneMcpOverviewFooter(): String = catalog.say("setupPhoneMcpOverviewFooter")
+
+    /**
+     * 「可执行入口」
+     *
+     * 手机工具 MCP 页显示 zeta-phone-use 软链接是否就绪的行标题。
+     */
+    fun setupPhoneMcpBinary(): String = catalog.say("setupPhoneMcpBinary")
+
+    /**
+     * 「已就绪」
+     *
+     * zeta-phone-use 可执行入口已就绪时的状态值。
+     */
+    fun setupPhoneMcpReady(): String = catalog.say("setupPhoneMcpReady")
+
+    /**
+     * 「未就绪」
+     *
+     * zeta-phone-use 可执行入口尚未创建或不可执行时的状态值。
+     */
+    fun setupPhoneMcpNotReady(): String = catalog.say("setupPhoneMcpNotReady")
+
+    /**
+     * 「已缓存工具」
+     *
+     * 手机工具 MCP 页显示本地缓存的手机工具定义数量的行标题。
+     */
+    fun setupPhoneMcpCachedTools(): String = catalog.say("setupPhoneMcpCachedTools")
+
+    /**
+     * 「{count} 个」
+     *
+     * 手机工具 MCP 页已缓存手机工具数量的格式化文案。
+     */
+    fun setupPhoneMcpCachedToolsCount(count: Int): String = catalog.say("setupPhoneMcpCachedToolsCount", mapOf("count" to count))
+
+    /**
+     * 「尚未同步」
+     *
+     * 主机尚未从手机收到手机工具清单缓存时的状态值。
+     */
+    fun setupPhoneMcpCachedToolsNone(): String = catalog.say("setupPhoneMcpCachedToolsNone")
+
+    /**
+     * 「一键安装 / 更新」
+     *
+     * 手机工具 MCP 页为本机所有已安装工具安装或更新 zeta-phone-use 的主按钮。
+     */
+    fun setupPhoneMcpInstallAll(): String = catalog.say("setupPhoneMcpInstallAll")
+
+    /**
+     * 「全部卸载」
+     *
+     * 手机工具 MCP 页从本机所有已配置工具移除 zeta-phone-use 的按钮。
+     */
+    fun setupPhoneMcpUninstallAll(): String = catalog.say("setupPhoneMcpUninstallAll")
+
+    /**
+     * 「命令行工具」
+     *
+     * 手机工具 MCP 页按工具列出 Claude Code / Antigravity / Codex 状态的分组标题。
+     */
+    fun setupPhoneMcpHarnessesGroup(): String = catalog.say("setupPhoneMcpHarnessesGroup")
+
+    /**
+     * 「已安装 · 最新」
+     *
+     * 单个命令行工具已配置 zeta-phone-use 且命令与环境变量均为最新时的副标题。
+     */
+    fun setupPhoneMcpInstalledLatest(): String = catalog.say("setupPhoneMcpInstalledLatest")
+
+    /**
+     * 「已安装 · 需更新」
+     *
+     * 单个命令行工具已配置 zeta-phone-use 但指向旧路径或缺少透传环境变量时的副标题。
+     */
+    fun setupPhoneMcpNeedsUpdate(): String = catalog.say("setupPhoneMcpNeedsUpdate")
+
+    /**
+     * 「未配置」
+     *
+     * 命令行工具已安装但尚未配置 zeta-phone-use 时的副标题。
+     */
+    fun setupPhoneMcpNotConfigured(): String = catalog.say("setupPhoneMcpNotConfigured")
+
+    /**
+     * 「未检测到命令行工具」
+     *
+     * 该主机上未检测到对应命令行工具可执行文件时的副标题。
+     */
+    fun setupPhoneMcpCliMissing(): String = catalog.say("setupPhoneMcpCliMissing")
+
+    /**
+     * 「安装」
+     *
+     * 单行安装 zeta-phone-use 的小胶囊按钮。
+     */
+    fun setupPhoneMcpInstall(): String = catalog.say("setupPhoneMcpInstall")
+
+    /**
+     * 「更新」
+     *
+     * 单行更新 zeta-phone-use 配置的小胶囊按钮。
+     */
+    fun setupPhoneMcpUpdate(): String = catalog.say("setupPhoneMcpUpdate")
+
+    /**
+     * 「卸载」
+     *
+     * 单行卸载 zeta-phone-use 的小胶囊按钮，以及卸载确认框的确认按钮。
+     */
+    fun setupPhoneMcpUninstall(): String = catalog.say("setupPhoneMcpUninstall")
+
+    /**
+     * 「卸载全部手机工具 MCP？」
+     *
+     * 确认全部卸载 zeta-phone-use 的弹窗标题。
+     */
+    fun setupPhoneMcpUninstallAllTitle(): String = catalog.say("setupPhoneMcpUninstallAllTitle")
+
+    /**
+     * 「将从这台设备上所有已配置工具的用户级 MCP 配置中移除 zeta-phone-use，不影响其他 MCP 服务器。」
+     *
+     * 确认全部卸载 zeta-phone-use 的弹窗说明。
+     */
+    fun setupPhoneMcpUninstallAllSummary(): String = catalog.say("setupPhoneMcpUninstallAllSummary")
+
+    /**
+     * 「从 {tool} 卸载手机工具？」
+     *
+     * 确认从单个命令行工具卸载 zeta-phone-use 的弹窗标题。
+     */
+    fun setupPhoneMcpUninstallOneTitle(tool: String): String = catalog.say("setupPhoneMcpUninstallOneTitle", mapOf("tool" to tool))
+
+    /**
+     * 「将从 {tool} 的用户级 MCP 配置中移除 zeta-phone-use。」
+     *
+     * 确认从单个命令行工具卸载 zeta-phone-use 的弹窗说明。
+     */
+    fun setupPhoneMcpUninstallOneSummary(tool: String): String = catalog.say("setupPhoneMcpUninstallOneSummary", mapOf("tool" to tool))
+
+    /**
+     * 「权限规则迁移」
+     *
+     * 检测到旧版 mcp__phone 规则时在手机工具 MCP 页展示的迁移提示分组标题。
+     */
+    fun setupPhoneMcpLegacyGroup(): String = catalog.say("setupPhoneMcpLegacyGroup")
+
+    /**
+     * 「{tool} 仍有旧版手机工具规则」
+     *
+     * 某个工具存在旧版 mcp__phone 权限规则时的提示行标题。
+     */
+    fun setupPhoneMcpLegacyTitle(tool: String): String = catalog.say("setupPhoneMcpLegacyTitle", mapOf("tool" to tool))
+
+    /**
+     * 「检测到 {count} 条旧版 mcp__phone 规则，请前往工具权限页改为 mcp__zeta-phone-use。」
+     *
+     * 旧版 mcp__phone 规则数量与迁移引导说明。
+     */
+    fun setupPhoneMcpLegacySummary(count: Int): String = catalog.say("setupPhoneMcpLegacySummary", mapOf("count" to count))
+
+    /**
+     * 「前往工具权限」
+     *
+     * 旧版规则提示行尾跳转至工具权限页的小胶囊按钮。
+     */
+    fun setupPhoneMcpGoPermissions(): String = catalog.say("setupPhoneMcpGoPermissions")
+
+    /**
+     * 「各设备 MCP 安装」
+     *
+     * 手机操作页里列出本机和远程设备、引导前往设备设置页安装 zeta-phone-use 的分组标题。
+     */
+    fun settingsPhoneMcpGroup(): String = catalog.say("settingsPhoneMcpGroup")
+
+    /**
+     * 「进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Claude Code、Antigravity 与 Codex 安装或卸载手机工具 MCP。」
+     *
+     * 手机操作页里各设备 MCP 安装分组的底部说明。
+     */
+    fun settingsPhoneMcpFooter(): String = catalog.say("settingsPhoneMcpFooter")
 }

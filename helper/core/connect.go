@@ -16,6 +16,16 @@ var startWait = 5 * time.Second
 // maxLog：日志超过这么大时，下次拉起核心前清空（核心起不来、反复拉起时不至于一直长）。
 const maxLog = 1 << 20
 
+// DialExisting 连上已在运行的 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。
+// 没人在听时直接返回错误，不拉起新核心进程。
+func DialExisting(p Paths) (net.Conn, Info, error) {
+	c, err := net.Dial("unix", p.Socket)
+	if err != nil {
+		return nil, Info{}, err
+	}
+	return greeted(c)
+}
+
 // Connect 连上 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。没人在听时拉起一个（exe core：新会话 setsid，
 // 标准输入输出接 /dev/null，标准错误追加到 p.Log），等它听上，最多等 startWait。几个 serve 同时拉起时由核心的锁保证只留一个，
 // 其余的看到有人在听就退出，大家连上的是同一个。

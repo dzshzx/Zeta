@@ -1300,12 +1300,12 @@ internal constructor(
 
     private fun sendMcpReply(event: HubEvent, requestId: String, response: JsonElement) {
         val client = runtime.binding.running ?: return
-        val params = HubConvParams.mcpReplyParams(event.convId, requestId, response)
-        runCatching { client.call("conv.mcp_reply", params) }
+        val params = HubConvParams.phoneReplyParams(event.backend, requestId, response)
+        runCatching { client.call("phone.reply", params) }
             .onFailure { err ->
                 DiagLog.warn(
                     DiagTopic.App,
-                    "回送 conv.mcp_reply 失败：${err.message ?: err.javaClass.simpleName}",
+                    "回送 phone.reply 失败：${err.message ?: err.javaClass.simpleName}",
                 )
             }
     }

@@ -62,4 +62,30 @@ class BridgeClientsTest {
             rt.host.shutdown()
         }
     }
+
+    @Test
+    fun isolatesSameKeyAcrossBackendsAndPassesBackendToPhoneTools() {
+        val rt = newRuntime()
+        try {
+            val local = rt.platform.phoneHost.openBridged("term-1", Backends.LOCAL) { false }
+            val remoteA = rt.platform.phoneHost.openBridged("term-1", "r-a") { false }
+            val remoteB = rt.platform.phoneHost.openBridged("term-1", "r-b") { false }
+
+            assertEquals(Backends.LOCAL, local.backend)
+            assertEquals("r-a", remoteA.backend)
+            assertEquals("r-b", remoteB.backend)
+            assertNotSame(local, remoteA)
+            assertNotSame(remoteA, remoteB)
+            assertSame(remoteA, rt.platform.phoneHost.openBridged("term-1", "r-a") { false })
+            assertSame(local, rt.platform.phoneHost.bridgeSession("term-1", Backends.LOCAL))
+            assertSame(remoteA, rt.platform.phoneHost.bridgeSession("term-1", "r-a"))
+            assertSame(remoteB, rt.platform.phoneHost.bridgeSession("term-1", "r-b"))
+            assertEquals(
+                listOf("term-1", "r-a/term-1", "r-b/term-1"),
+                rt.platform.bridgeFoci.map { it.key },
+            )
+        } finally {
+            rt.host.shutdown()
+        }
+    }
 }

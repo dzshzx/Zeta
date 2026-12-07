@@ -130,16 +130,6 @@ func (c *Conversation) openDesk() {
 	go c.deps.Coord.Desk(c.session, c.cwd)
 }
 
-// phoneHolder：有声明处理手机工具的客户端拿着这个对话。
-func (c *Conversation) phoneHolder() bool {
-	for client := range c.holders {
-		if c.options[client].Phone {
-			return true
-		}
-	}
-	return false
-}
-
 // launchArgs 是起进程的参数（harnessdef.Harness.LaunchArgs）。没指定模型时不指定：接着已有会话时照记录用原来的模型；
 // 终端里换过模型、之后还没有回答的指定换成的那个。
 func (c *Conversation) launchArgs(mode string, o Options) []string {
@@ -151,7 +141,6 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource,
 		Model: model, Mode: mode, Effort: c.effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
 		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
-		Phone: c.phoneHolder(), MCPConfig: o.MCPConfig,
 	})
 }
 
@@ -399,7 +388,6 @@ func (c *Conversation) endTurnState() {
 	c.tasks.ProcessEnded(c.deps.now())
 	c.status = locales.Msg{}
 	c.prompts = nil
-	clear(c.pendingMCP)
 	clear(c.shellCommands)
 	clear(c.contextNotes)
 	c.shellInput = ""

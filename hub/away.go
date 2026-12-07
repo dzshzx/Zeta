@@ -97,7 +97,7 @@ func (h *Hub) closeIdleConnsIfAway() {
 
 // connInUse 扫单表判断设备 id 的对话连接 c 是否仍在被核心 RPC、活跃/打开中对话或在途分支使用。
 func (h *Hub) connInUse(id string, c *chatConn) bool {
-	if c.remoteInFlight.Load() > 0 {
+	if c.remoteInFlight.Load() > 0 || c.phoneInFlight.Load() > 0 {
 		return true
 	}
 	if len(c.client.Conversations()) > 0 {

@@ -1,12 +1,12 @@
 {
   "deny": [
-    "mcp__phone__create_scheduled_task",
-    "mcp__phone__list_scheduled_tasks",
-    "mcp__phone__update_scheduled_task",
-    "mcp__phone__delete_scheduled_task",
-    "mcp__phone__run_scheduled_task"
+    "mcp__zeta-phone-use__create_scheduled_task",
+    "mcp__zeta-phone-use__list_scheduled_tasks",
+    "mcp__zeta-phone-use__update_scheduled_task",
+    "mcp__zeta-phone-use__delete_scheduled_task",
+    "mcp__zeta-phone-use__run_scheduled_task"
   ],
   "allow": [
-    "mcp__phone__report_scheduled_run"
+    "mcp__zeta-phone-use__report_scheduled_run"
   ]
 }

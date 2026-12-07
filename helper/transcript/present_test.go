@@ -156,17 +156,25 @@ func TestPresentAntigravityTools(t *testing.T) {
 }
 
 func TestPhoneToolsAndMCPFallback(t *testing.T) {
-	if tool, ok := PhoneToolSuffix("mcp__phone__tap"); !ok || tool != "tap" {
-		t.Fatalf("PhoneToolSuffix mcp__phone__tap = (%q, %v)", tool, ok)
+	for _, name := range []string{"mcp__zeta-phone-use__tap", "mcp__zeta_phone_use__tap", "mcp__phone__tap"} {
+		if tool, ok := PhoneToolSuffix(name); !ok || tool != "tap" {
+			t.Fatalf("PhoneToolSuffix(%q) = (%q, %v)", name, tool, ok)
+		}
 	}
-	if _, ok := PhoneToolSuffix("mcp__phone__"); ok {
-		t.Fatalf("empty phone suffix should not match")
+	for _, empty := range []string{"mcp__zeta-phone-use__", "mcp__zeta_phone_use__", "mcp__phone__"} {
+		if _, ok := PhoneToolSuffix(empty); ok {
+			t.Fatalf("empty phone suffix %q should not match", empty)
+		}
 	}
 	if _, ok := PhoneToolSuffix("mcp__github__issue"); ok {
 		t.Fatalf("non-phone mcp tool should not match")
 	}
 
 	runPresentCases(t, []presentCase{
+		{"zeta-phone-use-shell-zh", "mcp__zeta-phone-use__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
+		{"zeta-phone-use-codex-tap", "mcp__zeta_phone_use__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
+		{"call-mcp-zeta-phone-use-uri", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
+		{"call-mcp-zeta-phone-use-shell", "call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
 		{"phone-shell-zh", "mcp__phone__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
 		{"phone-shell-en", "mcp__phone__shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
 		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},

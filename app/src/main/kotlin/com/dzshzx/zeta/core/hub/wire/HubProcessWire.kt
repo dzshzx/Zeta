@@ -23,11 +23,12 @@ data class LocalEnvSpec(
 /** `zeta-hub` `init` 与 `local.set_shared_folders` 共用的共享文件夹条目（对应 `client/hostlink.SharedFolder`）。 */
 @Serializable data class SharedFolderSpec(val name: String, val source: String)
 
-/** `zeta-hub` `init` 与 `phone.set_config` 共用的手机工具配置（对应 `hub/mobile.phoneConfigParams`）。 */
+/** `zeta-hub` `init` 与 `phone.set_config` 共用的手机工具提供端配置（对应 `hub/mobile.phoneConfigParams`）。 */
 @Serializable
 data class PhoneConfigSpec(
     val phone: Boolean = false,
-    @SerialName("mcp_config") val mcpConfig: JsonElement? = null,
+    val tools: List<JsonElement> = emptyList(),
+    val instructions: String = "",
 )
 
 /** `local.set_shared_folders` RPC 参数。 */
@@ -36,11 +37,12 @@ data class PhoneConfigSpec(
 /** `local.set_timezone` RPC 参数。 */
 @Serializable internal data class SetTimeZoneParamsWire(val timezone: String)
 
-/** `phone.set_config` RPC 参数（`phone` 始终显式写出，关闭时通知中枢停用）。 */
+/** `phone.set_config` RPC 参数（`enabled` 始终显式写出，关闭时通知中枢取消提供端注册）。 */
 @Serializable
 internal data class PhoneSetConfigParamsWire(
-    val phone: Boolean,
-    @SerialName("mcp_config") val mcpConfig: JsonElement? = null,
+    val enabled: Boolean,
+    val tools: List<JsonElement> = emptyList(),
+    val instructions: String = "",
 )
 
 /** `away` RPC 参数。 */
@@ -64,7 +66,8 @@ internal data class InitParamsWire(
     @SerialName("track_running") val trackRunning: Boolean? = null,
     val away: Boolean = false,
     val phone: Boolean = false,
-    @SerialName("mcp_config") val mcpConfig: JsonElement? = null,
+    @SerialName("phone_tools") val phoneTools: List<JsonElement> = emptyList(),
+    @SerialName("phone_instructions") val phoneInstructions: String = "",
 )
 
 @Serializable

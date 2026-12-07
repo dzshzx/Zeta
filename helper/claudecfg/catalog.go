@@ -33,6 +33,14 @@ type Options struct {
 	Relay func(harness harnessdef.Harness, home string) RelayOps
 	// ProbeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；nil 时只读磁盘缓存。
 	ProbeAgyModels func(ctx context.Context, home string) (agystore.ModelCatalog, error)
+	// ZetaName 是当前核心的目录名（正式版 zeta、测试版 zeta-dev），用于定位固定路径 zeta-phone-use 与缓存目录。
+	ZetaName string
+	// HelperExe 是当前 zeta-helper 可执行文件路径，安装手机 MCP 时防御性原子补链；为空时取 os.Executable()。
+	HelperExe string
+	// CoreDir 可选覆盖核心目录（测试用），用于读取 phone-tools-cache.json。
+	CoreDir string
+	// CLIInstalled 可选检测指定工具 CLI 是否安装；为空时通过登录 shell 的 command -v 检测。
+	CLIInstalled func(ctx context.Context, h harnessdef.Harness) bool
 }
 
 const (

@@ -44,8 +44,8 @@ func TestConvRequests(t *testing.T) {
 			return nil, v.Open(ctx, OpenSpec{Session: "s1", Cwd: "/h/p", Options: Options{AutoTitle: true, CompactPercent: 80}})
 		}, "conv.open", `{"conv":"w1","cwd":"/h/p","options":{"auto_title":true,"compact_percent":80},"session":"s1"}`, nil},
 		{"按 key 重开", "", func(v Conv) (any, error) {
-			return nil, v.Open(ctx, OpenSpec{Key: "c7", File: "/h/s.jsonl", Title: "修 bug", Options: Options{Env: map[string]string{"A": "1"}, SystemPrompt: "p", MCPConfig: "{}", Phone: true, Desk: true}})
-		}, "conv.open", `{"conv":"w1","file":"/h/s.jsonl","key":"c7","options":{"env":{"A":"1"},"system_prompt":"p","mcp_config":"{}","phone":true,"desk":true},"title":"修 bug"}`, nil},
+			return nil, v.Open(ctx, OpenSpec{Key: "c7", File: "/h/s.jsonl", Title: "修 bug", Options: Options{Env: map[string]string{"A": "1"}, SystemPrompt: "p", Desk: true}})
+		}, "conv.open", `{"conv":"w1","file":"/h/s.jsonl","key":"c7","options":{"env":{"A":"1"},"system_prompt":"p","desk":true},"title":"修 bug"}`, nil},
 		{"放开", "", func(v Conv) (any, error) { return nil, v.Close(ctx) }, "conv.close", `{"conv":"w1"}`, nil},
 		{"改设置", "", func(v Conv) (any, error) { return nil, v.SetOptions(ctx, Options{AutoTitle: true}) },
 			"conv.options", `{"conv":"w1","options":{"auto_title":true}}`, nil},
@@ -93,8 +93,6 @@ func TestConvRequests(t *testing.T) {
 			"conv.occupant", `{"conv":"w1"}`, sessionproto.Occupancy{Status: convPtr("busy")}},
 		{"接管", `{"handed":false,"status":"stuck"}`, func(v Conv) (any, error) { return v.Handoff(ctx) },
 			"conv.handoff", `{"conv":"w1"}`, sessionproto.Handoff{Status: convPtr(sessionproto.StatusStuck)}},
-		{"手机工具应答", "", func(v Conv) (any, error) { return nil, v.MCPReply(ctx, "m1", json.RawMessage(`{"content":[]}`)) },
-			"conv.mcp_reply", `{"conv":"w1","request_id":"m1","response":{"content":[]}}`, nil},
 		{"更早一页", "", func(v Conv) (any, error) { return nil, v.LoadEarlier(ctx, false) }, "conv.earlier", `{"conv":"w1"}`, nil},
 		{"载完全部", "", func(v Conv) (any, error) { return nil, v.LoadEarlier(ctx, true) }, "conv.earlier", `{"conv":"w1","rest":true}`, nil},
 		{"编辑", "", func(v Conv) (any, error) {

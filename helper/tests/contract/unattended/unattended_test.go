@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +18,16 @@ import (
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
-const noSuchTool = "No such tool available"
+func TestMain(m *testing.M) {
+	harness.MaybeRunStdioMCP()
+	os.Exit(m.Run())
+}
+
+const (
+	noSuchTool      = "No such tool available"
+	phoneServerName = "zeta-phone-use"
+	phoneToolPrefix = "mcp__" + phoneServerName + "__"
+)
 
 var scheduleToolNames = []string{
 	"create_scheduled_task",
@@ -65,7 +75,7 @@ func newFixture(t *testing.T) *fixture {
 	harness.WriteFile(
 		t,
 		filepath.Join(home, ".claude", "settings.json"),
-		`{"permissions":{"allow":["mcp__phone__run_scheduled_task"],"deny":["WebSearch"]}}`,
+		`{"permissions":{"allow":["`+phoneToolPrefix+`run_scheduled_task"],"deny":["WebSearch"]}}`,
 		0o644,
 	)
 	f := &fixture{
@@ -166,7 +176,7 @@ func (f *fixture) nextLocked(messages []any) (map[string]any, string) {
 		f.seq++
 		id := fmt.Sprintf("toolu_rules_%d", f.seq)
 		f.awaiting = &awaitingCall{id: id, name: name}
-		return harness.ToolUseBlock(id, "mcp__phone__"+name, map[string]any{}), "tool_use"
+		return harness.ToolUseBlock(id, phoneToolPrefix+name, map[string]any{}), "tool_use"
 	}
 	return harness.TextBlock("done"), "end_turn"
 }
@@ -190,6 +200,7 @@ type driver struct {
 	claude    *harness.Claude
 	seq       int
 	asks      []string
+	mcpMu     sync.Mutex
 	calls     []string
 	toolLists int
 	modes     []string
@@ -199,9 +210,32 @@ type driver struct {
 
 func (f *fixture) startDriver(mode string, allowBypass bool) *driver {
 	f.t.Helper()
+	d := &driver{
+		t:         f.t,
+		f:         f,
+		responses: make(map[string]map[string]any),
+	}
+	mcpBin := harness.StartStdioMCP(f.t, phoneServerName, func(_ context.Context, method string, params map[string]any) map[string]any {
+		switch method {
+		case "tools/list":
+			d.mcpMu.Lock()
+			d.toolLists++
+			d.mcpMu.Unlock()
+			return map[string]any{"tools": scheduleToolDefs()}
+		case "tools/call":
+			name := harness.Str(params, "name")
+			d.mcpMu.Lock()
+			d.calls = append(d.calls, name)
+			d.mcpMu.Unlock()
+			return map[string]any{"content": []map[string]any{harness.TextBlock("called " + name)}}
+		default:
+			return map[string]any{}
+		}
+	})
+	harness.InstallClaudeUserMCP(f.t, f.home, phoneServerName, mcpBin)
+
 	args := []string{
 		"--permission-prompt-tool", "stdio",
-		"--mcp-config", `{"mcpServers":{"phone":{"type":"sdk","name":"phone"}}}`,
 	}
 	if mode != "" {
 		args = append(args, "--permission-mode", mode)
@@ -209,17 +243,26 @@ func (f *fixture) startDriver(mode string, allowBypass bool) *driver {
 	if allowBypass {
 		args = append(args, "--allow-dangerously-skip-permissions")
 	}
-	c := harness.StartClaude(f.t, harness.ClaudeOptions{
+	d.claude = harness.StartClaude(f.t, harness.ClaudeOptions{
 		Home:    f.home,
 		BaseURL: f.server.URL,
 		Args:    args,
 	})
-	return &driver{
-		t:         f.t,
-		f:         f,
-		claude:    c,
-		responses: make(map[string]map[string]any),
-	}
+	return d
+}
+
+func (d *driver) calledTools() []string {
+	d.mcpMu.Lock()
+	defer d.mcpMu.Unlock()
+	out := make([]string, len(d.calls))
+	copy(out, d.calls)
+	return out
+}
+
+func (d *driver) toolListCount() int {
+	d.mcpMu.Lock()
+	defer d.mcpMu.Unlock()
+	return d.toolLists
 }
 
 func (d *driver) close() { d.claude.Close() }
@@ -320,33 +363,9 @@ func (d *driver) observe(o map[string]any) {
 
 func (d *driver) answer(o map[string]any) {
 	if asked := harness.AskedOf(o); asked != nil {
-		d.asks = append(d.asks, strings.TrimPrefix(asked.ToolName, "mcp__phone__"))
+		d.asks = append(d.asks, strings.TrimPrefix(asked.ToolName, phoneToolPrefix))
 		d.claude.Respond(asked.RequestID, harness.Allow(asked))
-		return
 	}
-	if harness.Str(o, "type") != "control_request" {
-		return
-	}
-	req := harness.Obj(o, "request")
-	if harness.Str(req, "subtype") == "mcp_message" {
-		d.claude.Respond(harness.Str(o, "request_id"), d.handleMCP(harness.Obj(req, "message")))
-	}
-}
-
-func (d *driver) handleMCP(m map[string]any) map[string]any {
-	return harness.MCPResponse(m, func(method string) map[string]any {
-		switch method {
-		case "tools/list":
-			d.toolLists++
-			return map[string]any{"tools": scheduleToolDefs()}
-		case "tools/call":
-			name := harness.Str(harness.Obj(m, "params"), "name")
-			d.calls = append(d.calls, name)
-			return map[string]any{"content": []map[string]any{harness.TextBlock("called " + name)}}
-		default:
-			return map[string]any{}
-		}
-	})
 }
 
 func scheduleToolDefs() []map[string]any {
@@ -434,14 +453,14 @@ func TestUnattendedRulesBlockOnlyThisLayer(t *testing.T) {
 	assertNoSuchTool(t, first[1])
 	assertNoSuchTool(t, first[2])
 	assertStringSlice(t, "asks", d.asks, nil)
-	assertStringSlice(t, "calls", d.calls, []string{"report_scheduled_run"})
+	assertStringSlice(t, "calls", d.calledTools(), []string{"report_scheduled_run"})
 
 	// 单独改 effortLevel 不动这一层
 	d.response(d.request(map[string]any{
 		"subtype":  "apply_flag_settings",
 		"settings": map[string]any{"effortLevel": "low"},
 	}))
-	assertEffectiveSettings(t, d.effective(), "low", append([]string{"WebSearch"}, denied...), append([]string{"mcp__phone__run_scheduled_task"}, allowed...))
+	assertEffectiveSettings(t, d.effective(), "low", append([]string{"WebSearch"}, denied...), append([]string{phoneToolPrefix + "run_scheduled_task"}, allowed...))
 	still := d.turn("run 2", "list_scheduled_tasks")
 	if len(still) != 1 {
 		t.Fatalf("run 2 结果数 = %d, want 1", len(still))
@@ -450,11 +469,11 @@ func TestUnattendedRulesBlockOnlyThisLayer(t *testing.T) {
 
 	// 撤掉这一层：settings.json 规则和 effortLevel 照旧，被拒工具恢复正常
 	d.response(d.applyRules(nil))
-	assertEffectiveSettings(t, d.effective(), "low", []string{"WebSearch"}, []string{"mcp__phone__run_scheduled_task"})
+	assertEffectiveSettings(t, d.effective(), "low", []string{"WebSearch"}, []string{phoneToolPrefix + "run_scheduled_task"})
 	lifted := d.turn("by hand", "create_scheduled_task", "run_scheduled_task", "report_scheduled_run")
 	assertAllSucceeded(t, lifted)
 	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "report_scheduled_run"})
-	assertStringSlice(t, "calls", d.calls, []string{"report_scheduled_run", "create_scheduled_task", "run_scheduled_task", "report_scheduled_run"})
+	assertStringSlice(t, "calls", d.calledTools(), []string{"report_scheduled_run", "create_scheduled_task", "run_scheduled_task", "report_scheduled_run"})
 
 	// 已开着的进程再加上规则、紧接着发消息，本轮生效
 	d.applyRules(rules)
@@ -464,8 +483,8 @@ func TestUnattendedRulesBlockOnlyThisLayer(t *testing.T) {
 	}
 	assertNoSuchTool(t, again[0])
 	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "report_scheduled_run"})
-	if d.toolLists != 1 {
-		t.Fatalf("toolLists = %d, want 1", d.toolLists)
+	if got := d.toolListCount(); got != 1 {
+		t.Fatalf("toolLists = %d, want 1", got)
 	}
 }
 
@@ -498,10 +517,10 @@ func TestRevokingWithoutRulesChangesNothing(t *testing.T) {
 
 	lifted := f.resultsFrom(1)
 	assertPromptEqual(t, f.promptAt(0), f.promptAt(seen))
-	assertEffectiveSettings(t, d.effective(), "low", []string{"WebSearch"}, []string{"mcp__phone__run_scheduled_task"})
+	assertEffectiveSettings(t, d.effective(), "low", []string{"WebSearch"}, []string{phoneToolPrefix + "run_scheduled_task"})
 	assertAllSucceeded(t, lifted)
 	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "create_scheduled_task"})
-	assertStringSlice(t, "calls", d.calls, []string{"create_scheduled_task", "create_scheduled_task", "run_scheduled_task"})
+	assertStringSlice(t, "calls", d.calledTools(), []string{"create_scheduled_task", "create_scheduled_task", "run_scheduled_task"})
 }
 
 func TestModeFollowsTheSender(t *testing.T) {
@@ -532,7 +551,7 @@ func TestModeFollowsTheSender(t *testing.T) {
 	}
 	assertStringSlice(t, "modes", d.modes, []string{"acceptEdits", "bypassPermissions", "acceptEdits"})
 	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "create_scheduled_task"})
-	assertStringSlice(t, "calls", d.calls, []string{"create_scheduled_task", "report_scheduled_run", "create_scheduled_task"})
+	assertStringSlice(t, "calls", d.calledTools(), []string{"create_scheduled_task", "report_scheduled_run", "create_scheduled_task"})
 	assertPromptEqual(t, f.promptAt(mine), f.promptAt(byHand))
 }
 
@@ -542,7 +561,7 @@ func TestLaunchWithoutModeReportsTheSettingsDefault(t *testing.T) {
 	harness.WriteFile(
 		t,
 		filepath.Join(f.home, ".claude", "settings.json"),
-		`{"permissions":{"defaultMode":"acceptEdits","allow":["mcp__phone__run_scheduled_task"],"deny":["WebSearch"]}}`,
+		`{"permissions":{"defaultMode":"acceptEdits","allow":["`+phoneToolPrefix+`run_scheduled_task"],"deny":["WebSearch"]}}`,
 		0o644,
 	)
 	d := f.startDriver("", true)
@@ -564,7 +583,7 @@ func TestDefaultsLiveWhereZetaReadsThem(t *testing.T) {
 	harness.WriteFile(
 		t,
 		filepath.Join(f.home, ".claude", "settings.json"),
-		`{"model":"claude-opus-5-5","permissions":{"allow":["mcp__phone__run_scheduled_task"],"deny":["WebSearch"]}}`,
+		`{"model":"claude-opus-5-5","permissions":{"allow":["`+phoneToolPrefix+`run_scheduled_task"],"deny":["WebSearch"]}}`,
 		0o644,
 	)
 	d := f.startDriver("", true)
@@ -598,7 +617,7 @@ func TestDefaultsLiveWhereZetaReadsThem(t *testing.T) {
 	}
 	wantRules := claudecfg.Rules{
 		{Behavior: claudecfg.Deny, Text: "WebSearch"},
-		{Behavior: claudecfg.Allow, Text: "mcp__phone__run_scheduled_task"},
+		{Behavior: claudecfg.Allow, Text: phoneToolPrefix + "run_scheduled_task"},
 	}
 	if !slices.Equal(rules, wantRules) {
 		t.Fatalf("Permissions = %+v, want %+v", rules, wantRules)

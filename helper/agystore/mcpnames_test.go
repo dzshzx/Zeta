@@ -45,6 +45,10 @@ func TestNormalizeMCPToolNameByConfiguredServers(t *testing.T) {
 		"mcp_migrated-claude_codebase-memory-mcp_search_graph": "mcp__migrated-claude_codebase-memory-mcp__search_graph",
 		"mcp_github_create_issue":                              "mcp__github__create_issue",
 		"mcp_windows-mcp_Click":                                "mcp__windows-mcp__Click",
+		"mcp_zeta-phone-use_tap":                               "mcp__zeta-phone-use__tap",
+		"mcp_zeta-phone-use_long_press":                        "mcp__zeta-phone-use__long_press",
+		"mcp__zeta-phone-use__tap":                             "mcp__zeta-phone-use__tap",
+		"zeta-phone-use:tap":                                   "mcp__zeta-phone-use__tap",
 		"mcp_phone_tap":                                        "mcp__phone__tap",
 		// 没配的服务器：恰好一个下划线时只有一种分法，多了分不出，原样留着
 		"mcp_linear_search":      "mcp__linear__search",
@@ -66,6 +70,9 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	writeAgyMCPConfig(t, "")
 	if got := NormalizeMCPToolName("mcp_github_create_issue"); got != "mcp_github_create_issue" {
 		t.Errorf("没有配置时 = %q", got)
+	}
+	if got := NormalizeMCPToolName("mcp_zeta-phone-use_long_press"); got != "mcp__zeta-phone-use__long_press" {
+		t.Errorf("没有配置时新手机工具 = %q", got)
 	}
 	if got := NormalizeMCPToolName("mcp_phone_tap"); got != "mcp__phone__tap" {
 		t.Errorf("没有配置时手机工具 = %q", got)

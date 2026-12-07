@@ -31,7 +31,6 @@ const (
 type openAttempt struct {
 	entry     *convEntry
 	conn      *chatConn
-	phoneGen  uint64
 	conv      atomic.Pointer[chat.Conversation]
 	abandoned bool
 }

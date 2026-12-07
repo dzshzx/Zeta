@@ -401,6 +401,65 @@ class ClaudeConfigCoreTest {
     fun mcpNamesFollowClaudeCode() {
         assertEquals("mcp__phone", McpNames.server("phone"))
         assertEquals("mcp__phone__schedule_list", McpNames.tool("phone", "schedule_list"))
+        assertEquals("mcp__zeta-phone-use", McpNames.server("zeta-phone-use"))
+        assertEquals(
+            "mcp__zeta-phone-use__schedule_list",
+            McpNames.tool("zeta-phone-use", "schedule_list"),
+        )
         assertEquals("mcp__my_server__ping", McpNames.tool("my.server", "ping"))
+    }
+
+    @Test
+    fun phoneMcpStatusInstallAndUninstallEncodeAndDecode() {
+        val (client, transport) = setup(Harnesses.AGY)
+        val statusJson =
+            """
+            {
+              "command": "/home/u/.cache/zeta/bin/zeta-phone-use",
+              "binaryReady": true,
+              "cachedTools": 28,
+              "harnesses": [
+                {"harness": "claude", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "legacyRulesCount": 2, "action": "installed"},
+                {"harness": "agy", "cliInstalled": true, "configured": false, "upToDate": false},
+                {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false, "error": "cli missing"}
+              ]
+            }
+            """
+                .trimIndent()
+        transport.replyCore { _, _ -> statusJson }
+
+        val status = client.phoneMcpStatus()
+        assertEquals("/home/u/.cache/zeta/bin/zeta-phone-use", status.command)
+        assertTrue(status.binaryReady)
+        assertEquals(28, status.cachedTools)
+        assertEquals(3, status.harnesses.size)
+        assertEquals(2, status.harnesses[0].legacyRulesCount)
+        assertEquals("installed", status.harnesses[0].action)
+        assertEquals("cli missing", status.harnesses[2].error)
+        val (statusMethod, statusParams) = transport.lastCore()
+        assertEquals("config.phone_mcp.status", statusMethod)
+        assertNull("主机级 RPC 不得附加 harness 参数", statusParams.str("harness"))
+
+        client.installPhoneMcp()
+        val (installAllMethod, installAllParams) = transport.lastCore()
+        assertEquals("config.phone_mcp.install", installAllMethod)
+        assertNull(installAllParams["harnesses"])
+        assertNull(installAllParams.str("harness"))
+
+        client.installPhoneMcp(listOf(Harnesses.CLAUDE, Harnesses.CODEX))
+        val (installSomeMethod, installSomeParams) = transport.lastCore()
+        assertEquals("config.phone_mcp.install", installSomeMethod)
+        assertEquals(
+            listOf(Harnesses.CLAUDE, Harnesses.CODEX),
+            installSomeParams["harnesses"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
+
+        client.uninstallPhoneMcp(listOf(Harnesses.AGY))
+        val (uninstallMethod, uninstallParams) = transport.lastCore()
+        assertEquals("config.phone_mcp.uninstall", uninstallMethod)
+        assertEquals(
+            listOf(Harnesses.AGY),
+            uninstallParams["harnesses"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
     }
 }

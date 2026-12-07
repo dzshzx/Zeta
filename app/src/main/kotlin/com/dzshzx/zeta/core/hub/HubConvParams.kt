@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.hub.wire.ConvRefParamsWire
 import com.dzshzx.zeta.core.hub.wire.ConvSendParamsWire
 import com.dzshzx.zeta.core.hub.wire.ElicitPromptParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.hub.wire.McpReplyParamsWire
+import com.dzshzx.zeta.core.hub.wire.PhoneReplyParamsWire
 import com.dzshzx.zeta.core.hub.wire.RewriteImageWire
 import com.dzshzx.zeta.core.hub.wire.RewriteParamsWire
 import com.dzshzx.zeta.core.hub.wire.SetSharedFoldersParamsWire
@@ -54,10 +54,10 @@ internal object HubConvParams {
     fun refParams(convId: String): JsonObject =
         HubWireJson.encodeObject(ConvRefParamsWire.serializer(), ConvRefParamsWire(convId))
 
-    fun mcpReplyParams(convId: String, requestId: String, response: JsonElement): JsonObject =
+    fun phoneReplyParams(backend: String, requestId: String, response: JsonElement): JsonObject =
         HubWireJson.encodeObject(
-            McpReplyParamsWire.serializer(),
-            McpReplyParamsWire(convId, requestId, response),
+            PhoneReplyParamsWire.serializer(),
+            PhoneReplyParamsWire(backend, requestId, response),
         )
 
     fun openParams(

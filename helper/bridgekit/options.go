@@ -22,7 +22,6 @@ type Options struct {
 	ExtraDirs      []string
 	Sandbox        bool
 	AllowAll       bool
-	PhoneMCP       bool
 	HelperBin      string
 	Home           string
 	ClientVersion  string
@@ -68,8 +67,6 @@ func ParseFlags(args []string) Options {
 			o.Sandbox = true
 		case "--allow-all":
 			o.AllowAll = true
-		case "--phone-mcp":
-			o.PhoneMCP = true
 		case "--mcp-config", "--settings", "--name":
 			_ = next()
 		}

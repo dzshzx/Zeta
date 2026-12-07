@@ -23,7 +23,6 @@ func TestParseFlagsAndDefaults(t *testing.T) {
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 		"--allow-all",
-		"--phone-mcp",
 		"--mcp-config", "ignored.json",
 		"--settings", "ignored-settings",
 		"--name", "ignored-name",
@@ -32,7 +31,7 @@ func TestParseFlagsAndDefaults(t *testing.T) {
 	if opts.Cwd != "/work/app" || opts.Resume != "src-sid" || !opts.ForkSession ||
 		opts.Model != "m1" || opts.PermissionMode != "plan" || opts.Effort != "high" ||
 		opts.SystemPrompt != "extra" || opts.Title != "my chat" || opts.Agent != "reviewer" ||
-		!opts.Sandbox || !opts.AllowAll || !opts.PhoneMCP {
+		!opts.Sandbox || !opts.AllowAll {
 		t.Fatalf("unexpected opts: %+v", opts)
 	}
 	wantDirs := []string{"/extra/one", "/extra/two with space"}

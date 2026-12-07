@@ -98,7 +98,6 @@ type request struct {
 	Values      map[string][]string `json:"values"`
 	Value       *string             `json:"value"`
 	Task        string              `json:"task"`
-	Response    json.RawMessage     `json:"response"`
 	Model       string              `json:"model"`
 	Effort      string              `json:"effort"`
 	Hint        string              `json:"hint"`
@@ -302,7 +301,6 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		if r.Options != nil {
 			wasAway := c.allHoldersAway()
 			c.options[client] = *r.Options
-			c.failPendingMCP()
 			c.syncLiveUsagePoll()
 			if wasAway && !c.allHoldersAway() {
 				if c.dirty {
@@ -357,10 +355,6 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		return nil, c.restoreCode(client, r.Target, r.Drop, r.Message)
 	},
 	"conv.end": func(c *Conversation, _ int, _ request) (any, error) { c.end(); return nil, nil },
-	"conv.mcp_reply": func(c *Conversation, _ int, r request) (any, error) {
-		c.mcpReply(r.RequestID, r.Response)
-		return nil, nil
-	},
 	"conv.subagent": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.subagents.watch(client, r.ToolUseID, r.Watch)
 	},
@@ -492,7 +486,6 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 	_, _ = c.Call(func() (any, error) {
 		delete(c.holders, client)
 		delete(c.options, client)
-		c.failPendingMCP()
 		c.subagents.unwatchClient(client)
 		c.unwatchTaskOutputs(client)
 		c.swarm.unwatch(client)

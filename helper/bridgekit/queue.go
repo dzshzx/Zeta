@@ -1,7 +1,6 @@
 // Package bridgekit 提供 agybridge 与 codexbridge 共用的协议桥接内核：
 // 串行事件队列、双向 JSON-RPC stdio 传输（含超时、迟到应答回收与进程组优雅强杀）、
-// TurnStream 块帧合成器与 structuredPatch 包装、标准 stream-json 运行时与入站/提示骨架、
-// Unix 套接字手机工具 MCP 中继（含 mcp-sock）与通用选项解析。
+// TurnStream 块帧合成器与 structuredPatch 包装、标准 stream-json 运行时与入站/提示骨架及通用选项解析。
 package bridgekit
 
 import "sync"

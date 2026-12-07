@@ -106,7 +106,6 @@ type bridge struct {
 	home   string
 	agyDir string
 	acp    *bridgekit.Client
-	mcp    *bridgekit.MCPRelay
 	stderr io.Writer
 
 	openMu       sync.Mutex
@@ -259,17 +258,9 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 func (b *bridge) start() error {
 	b.StartQueues()
 	fail := func(err error) error {
-		b.mcp.Close()
 		b.acp.Close()
 		b.CloseQueues()
 		return err
-	}
-	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
-		relay, err := bridgekit.StartMCPRelay("agy-mcp-", &b.ids, b.EmitFromExternal)
-		if err != nil {
-			return fail(err)
-		}
-		b.mcp = relay
 	}
 	agyBin := cmp.Or(strings.TrimSpace(b.opts.AgyBin), strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")))
 	acp, err := startACP(agyBin, b.home, b.opts.Cwd, b.opts.ExtraDirs, b.opts.Agent, b.opts.Sandbox, b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
@@ -310,7 +301,6 @@ func (b *bridge) shutdown() {
 		b.stopOutOfTurnTimerLocked()
 	})
 	b.cleanupSession(false)
-	b.mcp.Close()
 	b.acp.Close()
 	b.CloseQueues()
 }
@@ -466,7 +456,7 @@ func (b *bridge) reapLateOpenedSession(m bridgekit.RPCMessage, method, resume st
 func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, map[string]any) {
 	params := map[string]any{
 		"cwd":        b.opts.Cwd,
-		"mcpServers": b.mcpServersParam(),
+		"mcpServers": []any{},
 	}
 	if sysPrompt := strings.TrimSpace(b.opts.SystemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
 		params["_meta"] = map[string]any{
@@ -586,20 +576,6 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 		if cur, _ := zetaModeToACP(curMode); acpMode != cur {
 			b.setConfigOption("mode", acpMode)
 		}
-	}
-}
-
-func (b *bridge) mcpServersParam() []any {
-	if b.mcp == nil || b.opts.HelperBin == "" {
-		return []any{}
-	}
-	return []any{
-		map[string]any{
-			"name":    "phone",
-			"command": b.opts.HelperBin,
-			"args":    []string{"mcp-sock", b.mcp.SockPath()},
-			"env":     []any{},
-		},
 	}
 }
 

@@ -96,7 +96,7 @@ func (a *fakeAPI) streamReply(w http.ResponseWriter, r *http.Request, flusher ht
 		writeBlock(w, flusher, 0, harness.TextBlock(""), map[string]any{"type": "text_delta", "text": "Opening it."})
 		writeBlock(
 			w, flusher, 1,
-			harness.ToolUseBlock("toolu_fake1", "mcp__phone__open_app", map[string]any{}),
+			harness.ToolUseBlock("toolu_fake1", "mcp__zeta-phone-use__open_app", map[string]any{}),
 			map[string]any{"type": "input_json_delta", "partial_json": `{"app":"com.android.traceur"}`},
 		)
 		endMessage(w, flusher, "tool_use")

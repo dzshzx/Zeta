@@ -66,10 +66,14 @@ func (c *Chat) Harness() string {
 
 // chatConn 是一台设备上给对话用的 serve 连接，和它上面的对话协议层。
 type chatConn struct {
-	id      string
-	link    host.ChatLink
-	client  *chat.Client
-	onQuota func(coreapi.QuotaState)
+	id          string
+	hub         *Hub
+	link        host.ChatLink
+	client      *chat.Client
+	onQuota     func(coreapi.QuotaState)
+	onPhonePush func(kind string, raw []byte)
+	phoneRegMu  sync.Mutex
+	phoneRegGen uint64
 	// problem 是连接现在的问题（断了、连不上），空是连着；ever：连上过。只在主线程上读写。
 	problem string
 	ever    bool
@@ -88,6 +92,8 @@ type chatConn struct {
 	// 在途的 Remote.Core RPC 数量（含 system.*_update 等长时核心调用）：> 0 时 SetAway 不关连接，归零且仍 away 时再收。
 	// 只由 remoteCaller.Call 计入，避免连接初始化探针（system.harnesses）把空闲连接拖着不关。
 	remoteInFlight atomic.Int32
+	// 在途的手机工具调用数量（phone.call 到达至 phone.reply 发完）：> 0 时 SetAway 不关连接。
+	phoneInFlight atomic.Int32
 }
 
 // slowCall：一个请求等应答超过这么久就记进运行日志。
@@ -97,12 +103,49 @@ const slowCall = 2 * time.Second
 // 对话卡在「正在载入」时从运行日志里看得出在等哪个请求。很快就出错的不记：有些本来就会出错（主机上没有那个工具时订阅它的额度、
 // 断开时还在途中的请求），出的错调用方自己处理。
 func (c *chatConn) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	if c.hub != nil && method == "conv.open" {
+		c.ensurePhoneRegistered(ctx, c.hub)
+	}
 	start := time.Now()
 	result, err := c.link.Call(ctx, method, params)
 	if took := time.Since(start); took >= slowCall {
 		log.Printf("chat: conn[%s] call %s took=%v err=%v", c.id, method, took.Round(time.Millisecond), err)
 	}
 	return result, err
+}
+
+func (c *chatConn) ensurePhoneRegistered(ctx context.Context, h *Hub) {
+	wantGen := h.phoneGen.Load()
+	if wantGen == 0 {
+		return
+	}
+	c.phoneRegMu.Lock()
+	defer c.phoneRegMu.Unlock()
+	if c.phoneRegGen == wantGen {
+		return
+	}
+	cfg := h.PhoneProvider()
+	if !cfg.Enabled {
+		c.phoneRegGen = wantGen
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := coreapi.New(c).PhoneRegister(rctx, coreapi.PhoneRegisterParams{
+		Tools:        cfg.Tools,
+		Instructions: cfg.Instructions,
+		Device:       cfg.Device,
+	}); err != nil {
+		log.Printf("zeta: phone.register[%s]: %v", c.id, err)
+		return
+	}
+	c.phoneRegGen = wantGen
+}
+
+func (c *chatConn) resetPhoneRegistered() {
+	c.phoneRegMu.Lock()
+	c.phoneRegGen = 0
+	c.phoneRegMu.Unlock()
 }
 
 // ForegroundID 返回聊天窗格当前看着的对话稳定编号；没有前台对话时返回空串。主线程上调用。
@@ -624,6 +667,8 @@ func (c *chatConn) handleConnected(h *Hub) {
 
 func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	api := coreapi.New(c)
+	// 若本端已启用手机提供端，第一时间同步注册到核心（排在重开对话与首条 tools/call 之前，避免冷启动竞态）。
+	c.ensurePhoneRegistered(ctx, h)
 	// 工具描述另起一路取，不挡重开对话和订阅额度（没取到之前用编进去的那份），重开一直不成时也照样取到。
 	// 不用 ctx：这一轮做完它就取消了
 	h.run(func() {
@@ -697,6 +742,8 @@ func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
 		}
 	} else {
 		log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
+		c.phoneInFlight.Store(0)
+		c.resetPhoneRegistered()
 		c.cancelReconnect()
 		c.client.Disconnected()
 	}
@@ -715,8 +762,18 @@ func (h *Hub) chatConn(id string) *chatConn {
 		return c
 	}
 	x, _ := h.Host(id)
-	c := &chatConn{id: id}
+	c := &chatConn{id: id, hub: h}
 	c.onQuota = h.quotaUpdater(id, c)
+	c.onPhonePush = func(kind string, raw []byte) {
+		if !h.hasEventHandler.Load() {
+			return
+		}
+		if kind == EventPhoneCall {
+			c.phoneInFlight.Add(1)
+		}
+		cp := append([]byte(nil), raw...)
+		h.post(func() { h.handleHostPhonePush(id, c, kind, cp) })
+	}
 	c.client = chat.NewClient(c, func() { h.post(func() {}) })
 	h.wireClientEvents(id, c.client)
 	var mu sync.Mutex

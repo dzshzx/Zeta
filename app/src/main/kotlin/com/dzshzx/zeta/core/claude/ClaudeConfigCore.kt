@@ -81,6 +81,15 @@ class ClaudeConfigCore(
             timeoutMs,
         )
 
+    /** 发主机级请求（不附加 harness 参数），结果须是 JSON 对象。 */
+    private fun hostResult(
+        method: String,
+        timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
+        params: JsonObjectBuilder.() -> Unit = {},
+    ): JsonObject =
+        call(method, buildJsonObject(params), timeoutMs) as? JsonObject
+            ?: throw ServeError(Strings.coreConfigBadReply(method))
+
     /** 发 [method]，结果须是 JSON 对象（[AgyConfigCore] 也用它）。 */
     internal fun result(
         method: String,
@@ -380,12 +389,34 @@ class ClaudeConfigCore(
         put("name", name)
     }
 
+    // ---------- 主机级手机工具 MCP（zeta-phone-use） ----------
+
+    /** 查询这台主机上 zeta-phone-use 的软链接、缓存工具数及三家工具配置状态（config.phone_mcp.status）。 */
+    fun phoneMcpStatus(): PhoneMcpStatus =
+        parsePhoneMcpStatus(hostResult("config.phone_mcp.status"))
+
+    /** 在指定（或全部已安装）工具用户级配置中幂等安装/更新 zeta-phone-use（config.phone_mcp.install）。 */
+    fun installPhoneMcp(harnesses: List<String> = emptyList()): PhoneMcpStatus =
+        parsePhoneMcpStatus(
+            hostResult("config.phone_mcp.install") {
+                if (harnesses.isNotEmpty()) put("harnesses", jsonStrings(harnesses))
+            },
+        )
+
+    /** 从指定（或全部已配置）工具用户级配置中幂等卸载 zeta-phone-use（config.phone_mcp.uninstall）。 */
+    fun uninstallPhoneMcp(harnesses: List<String> = emptyList()): PhoneMcpStatus =
+        parsePhoneMcpStatus(
+            hostResult("config.phone_mcp.uninstall") {
+                if (harnesses.isNotEmpty()) put("harnesses", jsonStrings(harnesses))
+            },
+        )
+
     // ---------- 工具权限 ----------
 
     fun permissions(query: PermissionsQuery): PermissionsView =
         permissionsCall("config.permissions.read", query) {}
 
-    /** 整个工具（内置工具、mcp__phone__xxx，或整个 MCP 服务器 mcp__xxx）设成允许、询问、拒绝，null 是去掉。 */
+    /** 整个工具（内置工具、mcp__zeta-phone-use__xxx，或整个 MCP 服务器 mcp__xxx）设成允许、询问、拒绝，null 是去掉。 */
     fun setToolPermission(
         query: PermissionsQuery,
         rule: String,
@@ -528,6 +559,26 @@ private fun agentJson(agent: Subagent): JsonObject = buildJsonObject {
 
 private fun mcpState(o: JsonObject?): McpState =
     McpState(o?.str("state").orEmpty(), o?.str("issue").orEmpty())
+
+private fun parsePhoneMcpStatus(o: JsonObject): PhoneMcpStatus =
+    PhoneMcpStatus(
+        command = o.str("command").orEmpty(),
+        binaryReady = o.bool("binaryReady") == true,
+        cachedTools = o.int("cachedTools") ?: 0,
+        harnesses =
+            o.arr("harnesses").objects().map {
+                PhoneMcpHarnessStatus(
+                    harness = it.str("harness").orEmpty(),
+                    cliInstalled = it.bool("cliInstalled") == true,
+                    configured = it.bool("configured") == true,
+                    command = it.str("command").orEmpty(),
+                    upToDate = it.bool("upToDate") == true,
+                    legacyRulesCount = it.int("legacyRulesCount") ?: 0,
+                    action = it.str("action").orEmpty(),
+                    error = it.str("error").orEmpty(),
+                )
+            },
+    )
 
 private fun rule(o: JsonObject): PermissionRule? {
     val behavior = PermissionBehavior.of(o.str("behavior")) ?: return null

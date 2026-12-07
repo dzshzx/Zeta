@@ -13,7 +13,6 @@
 //	mounts <名字…>        共享文件夹：/mnt/shared 下各项有没有挂上、当前用户能不能读写
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
 //	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
-//	mcp-sock <套接字>     agy / codex 的 MCP 服务器：把标准输入输出转到桥接进程听的这个套接字
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
 //	core                 常驻的核心进程：在 ~/.cache/<ZETA_NAME>/core/core.sock 上听，管对话、会话列表、配置、账号与额度（见 helper/core、corehandlers.go）；
 //	                     由 serve 拉起，不用手动起。已有核心在听时直接退出（退出码 0）
@@ -32,6 +31,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"syscall"
 	"time"
@@ -46,7 +46,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
+	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/switchcli"
@@ -56,7 +58,7 @@ import (
 const usageText = "usage: session-start | desk <id> <cwd> | file-image <path>" +
 	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
 	" | usage [...] | switch [...]" +
-	" | phone-mcp <package> [<client key>] | host-run [flags] -- [args] | mcp-sock <sock> | serve | core | core-takeover"
+	" | phone-mcp <package> [<client key>] | phone-use | host-run [flags] -- [args] | serve | core | core-takeover"
 
 var (
 	mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,48}$`)
@@ -64,18 +66,19 @@ var (
 )
 
 func main() {
-	agybridge.ClientVersion = buildInfo().Version
+	info := buildInfo()
+	agybridge.ClientVersion = info.Version
+	if len(os.Args) > 0 && filepath.Base(os.Args[0]) == phonehub.ServerName {
+		os.Exit(phoneuse.Run(phoneuse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "phone-use" {
+		os.Exit(phoneuse.Run(phoneuse.Options{Version: info.Version}, os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
 		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "mcp-sock" {
-		if len(os.Args) < 3 {
-			os.Exit(1)
-		}
-		os.Exit(bridgekit.RunMCPSock(os.Args[2], os.Stdin, os.Stdout))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "serve" {
 		_ = cmdServe(harness.NewEnv(), serveIdle, os.Stdin, os.Stdout)
