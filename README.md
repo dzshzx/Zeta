@@ -54,7 +54,6 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
   ```json
   "SessionStart": [
     {
-      "matcher": "resume",
       "hooks": [
         {
           "type": "command",

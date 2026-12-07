@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
@@ -117,5 +118,79 @@ func TestArchiveConcurrentWritersKeepAll(t *testing.T) {
 	wg.Wait()
 	if got := sessions.ArchivedSessions(e); len(got) != len(ids) {
 		t.Fatalf("归档了 %d 个，文件里只有 %d 个", len(ids), len(got))
+	}
+}
+
+func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENT_USAGE_DATA_DIR", home+"/usage-data")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	// 1. zeta-helper usage version
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"usage", "version"}, &stdout, &stderr); code != 0 || stdout.Len() == 0 || stderr.Len() != 0 {
+		t.Fatalf("usage version: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	// 2. zeta-helper switch --json
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"switch", "--json"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"codex"`) || stderr.Len() != 0 {
+		t.Fatalf("switch --json: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	// 3. zeta-helper session-start：非 resume 仅登记不释放托管进程，resume 既登记又释放，登记失败仍静默退出 0。
+	e := harness.NewEnvAt(home, "zeta")
+	writeFile(t, home+"/.codex/auth.json", `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-s","access_token":"tok-1"}}`)
+	writeFile(t, home+"/.gemini/antigravity-cli/antigravity-oauth-token", `{"id_token_email":"u@agy.example","access_token":"tok-2"}`)
+
+	for _, tc := range []struct {
+		name  string
+		tool  string
+		field string
+	}{
+		{"claude", acctlog.ToolClaude, "session_id"},
+		{"codex", acctlog.ToolCodex, "thread_id"},
+		{"agy", acctlog.ToolAgy, "conversationId"},
+	} {
+		t.Run("session_start_"+tc.name, func(t *testing.T) {
+			_, _, done := hosted(t, e, "zeta", handoffID, turnDone...)
+			for _, src := range []string{"startup", "clear", "compact"} {
+				stdout.Reset()
+				stderr.Reset()
+				payload := fmt.Sprintf(`{%q:%q,"source":%q}`, tc.field, handoffID, src)
+				if code := runWithIO([]string{"session-start"}, strings.NewReader(payload), &stdout, &stderr); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+					t.Fatalf("%s/%s: code=%d stdout=%q stderr=%q", tc.name, src, code, stdout.String(), stderr.String())
+				}
+				if !stillUp(done) {
+					t.Fatalf("%s/%s 不应释放 Zeta 托管进程", tc.name, src)
+				}
+			}
+			stdout.Reset()
+			stderr.Reset()
+			resumePayload := fmt.Sprintf(`{%q:%q,"source":"resume"}`, tc.field, handoffID)
+			if code := runWithIO([]string{"session-start"}, strings.NewReader(resumePayload), &stdout, &stderr); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("%s/resume: code=%d stdout=%q stderr=%q", tc.name, code, stdout.String(), stderr.String())
+			}
+			if !exited(done) {
+				t.Fatalf("%s/resume 应释放空闲的 Zeta 托管进程", tc.name)
+			}
+		})
+	}
+
+	entries, bad, err := acctlog.ReadSessions(home+"/usage-data", "")
+	if err != nil || bad != 0 || len(entries) != 12 {
+		t.Fatalf("三家工具各 4 种 source 应登记 12 条：got %d (bad=%d err=%v)", len(entries), bad, err)
+	}
+
+	// 登记目录不可写时仍返回退出码 0、stdout 为空、stderr 有诊断
+	blocker := home + "/not-a-dir"
+	writeFile(t, blocker, "x")
+	t.Setenv("AGENT_USAGE_DATA_DIR", blocker)
+	stdout.Reset()
+	stderr.Reset()
+	if code := runWithIO([]string{"session-start"}, strings.NewReader(`{"session_id":"`+handoffID+`","source":"startup"}`), &stdout, &stderr); code != 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "zeta-helper session-start:") {
+		t.Fatalf("登记失败行为不符：code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }

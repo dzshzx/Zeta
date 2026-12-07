@@ -4991,6 +4991,20 @@ func (msgs Messages) AboutCreditGoToml() string {
 	return Catalog.Format(msgs.locale, "aboutCreditGoToml", nil)
 }
 
+// AboutCreditSqlite says "纯 Go SQLite 数据库引擎，用于存储与同步用量记录（BSD-3-Clause）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 modernc.org/sqlite 的介绍。
+func AboutCreditSqlite() string { return In(i18n.Locale()).AboutCreditSqlite() }
+
+// AboutCreditSqlite says "纯 Go SQLite 数据库引擎，用于存储与同步用量记录（BSD-3-Clause）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 modernc.org/sqlite 的介绍。
+func (msgs Messages) AboutCreditSqlite() string {
+	return Catalog.Format(msgs.locale, "aboutCreditSqlite", nil)
+}
+
 // TrayOpen says "打开 Zeta"
 // in the language the app shows.
 //

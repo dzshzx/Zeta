@@ -11367,6 +11367,14 @@
   "@thirdPartyMygoNote": {
     "description": "开源许可页 mygo 一条的说明：它是什么、在 APK 的哪里。"
   },
+  "thirdPartyGoHumanizeNote": "格式化可读大小的辅助库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyGoHumanizeNote": {
+    "description": "开源许可页 go-humanize 一条的说明。"
+  },
+  "thirdPartyGoogleUuidNote": "UUID 生成库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyGoogleUuidNote": {
+    "description": "开源许可页 google/uuid 一条的说明。"
+  },
   "thirdPartyCompressNote": "压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
   "@thirdPartyCompressNote": {
     "description": "开源许可页 klauspost/compress 一条的说明：它是什么、在 APK 的哪里。"
@@ -11375,9 +11383,33 @@
   "@thirdPartyGoTomlNote": {
     "description": "开源许可页 go-toml 一条的说明：它是什么、在 APK 的哪里。"
   },
+  "thirdPartyBigfftNote": "大整数乘法库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyBigfftNote": {
+    "description": "开源许可页 bigfft 一条的说明。"
+  },
+  "thirdPartyXSysNote": "Go 团队维护的系统调用库，zeta-helper 链接的 SQLite 运行时与文件锁用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyXSysNote": {
+    "description": "开源许可页 golang.org/x/sys 一条的说明。"
+  },
   "thirdPartyXTextNote": "Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
   "@thirdPartyXTextNote": {
     "description": "开源许可页 golang.org/x/text 一条的说明。"
+  },
+  "thirdPartyModerncLibcNote": "纯 Go 的 C 标准库实现，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyModerncLibcNote": {
+    "description": "开源许可页 modernc.org/libc 一条的说明。"
+  },
+  "thirdPartyModerncMathutilNote": "数值与位运算辅助库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyModerncMathutilNote": {
+    "description": "开源许可页 modernc.org/mathutil 一条的说明。"
+  },
+  "thirdPartyModerncMemoryNote": "纯 Go 内存分配器，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyModerncMemoryNote": {
+    "description": "开源许可页 modernc.org/memory 一条的说明。"
+  },
+  "thirdPartyModerncSqliteNote": "纯 Go 实现的 SQLite 数据库引擎（不依赖 cgo），zeta-helper 存储与同步用量记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "@thirdPartyModerncSqliteNote": {
+    "description": "开源许可页 modernc.org/sqlite 一条的说明。"
   },
   "thirdPartyXCryptoNote": "Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_hub.so。",
   "@thirdPartyXCryptoNote": {

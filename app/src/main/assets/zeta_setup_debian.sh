@@ -196,7 +196,7 @@ agy|install-agy)
       .SessionStart = (
         ((.SessionStart | if type == "array" then . else [] end)
           | map(select(((.hooks // []) | map(.command // "") | any(contains("session-start"))) | not)))
-        + [{"matcher": "resume", "hooks": [{"type": "command", "command": $cmd, "timeout": 30}]}]
+        + [{"hooks": [{"type": "command", "command": $cmd, "timeout": 30}]}]
       )
     )
   ' > "$agy_cfg.tmp"; then

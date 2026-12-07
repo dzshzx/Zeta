@@ -3,7 +3,9 @@
 //
 // 用法 zeta-helper <命令> [参数]，输出一行一个 JSON：
 //
-//	session-start        终端 CLI 的 SessionStart hook：终端里接着一个会话时让 Zeta 那边放手
+//	session-start        终端 CLI 的 SessionStart hook：登记会话归属并在终端接回时让 Zeta 放手
+//	usage [...]          多工具用量统计、周期估算与跨机同步
+//	switch [...]         统一管理 claude / codex / agy 账号与中转冷切换
 //	desk <id> <工作目录>   电脑那边 tmux 窗口里跑的提示与接续循环
 //	file-image <路径>     读取 Linux 环境里的一个图片文件
 //	ls <目录>             文件浏览：列出一个目录（第一行概要，之后一行一项）
@@ -47,10 +49,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/switchcli"
+	"github.com/dzshzx/Zeta/helper/usagestats"
 )
 
 const usageText = "usage: session-start | desk <id> <cwd> | file-image <path>" +
 	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
+	" | usage [...] | switch [...]" +
 	" | phone-mcp <package> [<client key>] | host-run [flags] -- [args] | mcp-sock <sock> | serve | core | core-takeover"
 
 var (
@@ -80,7 +85,13 @@ func main() {
 		e := harness.NewEnv()
 		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	if len(os.Args) > 1 && os.Args[1] == "usage" {
+		os.Exit(usagestats.Run(os.Args[2:], buildInfo().Version, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "switch" {
+		os.Exit(switchcli.Run(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	os.Exit(runWithIO(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // runHostDaemon 运行独立的托管守护进程，并在进程内直接接入 agy 与 codex 桥接。
@@ -150,6 +161,26 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWithIO(args, os.Stdin, stdout, stderr)
+}
+
+func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "usage":
+			return usagestats.Run(args[1:], buildInfo().Version, stdin, stdout, stderr)
+		case "switch":
+			return switchcli.Run(args[1:], stdout, stderr)
+		case "session-start":
+			if len(args) == 1 {
+				e := harness.NewEnv()
+				o := fsutil.NewEmitter(stdout)
+				_ = sessions.CmdSessionStartWithStderr(e, o, stdin, stderr)
+				o.Flush()
+				return 0
+			}
+		}
+	}
 	e := harness.NewEnv()
 	o := fsutil.NewEmitter(stdout)
 	err := runCommand(e, o, args)

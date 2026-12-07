@@ -103,6 +103,16 @@ zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/z
 
     Copyright 2009 The Go Authors.
 
+### github.com/dustin/go-humanize
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.1.0 | MIT | https://github.com/dustin/go-humanize |
+
+格式化可读大小的辅助库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net>
+
 ### github.com/egoist/mygo
 
 | 版本 | 许可证 | 上游 |
@@ -112,6 +122,16 @@ zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/z
 zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言出字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
 
     Copyright (c) 2026 MyGo contributors
+
+### github.com/google/uuid
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.6.0 | BSD-3-Clause | https://github.com/google/uuid |
+
+UUID 生成库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2009,2014 Google Inc. All rights reserved.
 
 ### github.com/klauspost/compress
 
@@ -134,6 +154,26 @@ TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，�
 
     Copyright (c) 2021 - 2023 Thomas Pelletier
 
+### github.com/remyoudompheng/bigfft
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | https://github.com/remyoudompheng/bigfft |
+
+大整数乘法库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2012 The Go Authors. All rights reserved.
+
+### golang.org/x/sys
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v0.50.0 | BSD-3-Clause | https://go.googlesource.com/sys |
+
+Go 团队维护的系统调用库，zeta-helper 链接的 SQLite 运行时与文件锁用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright 2009 The Go Authors.
+
 ### golang.org/x/text
 
 | 版本 | 许可证 | 上游 |
@@ -143,6 +183,48 @@ TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，�
 Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
 
     Copyright 2009 The Go Authors.
+
+### modernc.org/libc
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.80.1 | BSD-3-Clause | https://gitlab.com/cznic/libc |
+
+纯 Go 的 C 标准库实现，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2017 The Libc Authors. All rights reserved.
+
+### modernc.org/mathutil
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.7.1 | BSD-3-Clause | https://gitlab.com/cznic/mathutil |
+
+数值与位运算辅助库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2014 The mathutil Authors. All rights reserved.
+
+### modernc.org/memory
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.12.1 | BSD-3-Clause | https://gitlab.com/cznic/memory |
+
+纯 Go 内存分配器，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2017 The Memory Authors. All rights reserved.
+    Copyright (c) 2009 The Go Authors. All rights reserved.
+    Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com>
+
+### modernc.org/sqlite
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.64.0 | BSD-3-Clause | https://gitlab.com/cznic/sqlite |
+
+纯 Go 实现的 SQLite 数据库引擎（不依赖 cgo），zeta-helper 存储与同步用量记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
 ### golang.org/x/crypto
 

@@ -264,7 +264,35 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
     sources.from(
         fileTree(hubModule) { exclude("assets/gen/**", "**/testdata/**") },
         fileTree(clientModule) { exclude("**/testdata/**") },
-        fileTree(helperModule) { exclude("**/testdata/**") },
+        fileTree(helperModule) {
+            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除 internal/** 与纯宿主包，避免改动触发无关重编。
+            exclude(
+                "*.go",
+                "go-deps-allowlist.txt",
+                "**/testdata/**",
+                "accounts/**",
+                "acctlog/**",
+                "agybridge/**",
+                "agystore/**",
+                "bridgekit/**",
+                "claudecfg/**",
+                "claudestore/**",
+                "claudeswitch/**",
+                "clilogin/**",
+                "cmd/**",
+                "codexbridge/**",
+                "codexstore/**",
+                "conv/**",
+                "core/**",
+                "hosttest/**",
+                "internal/**",
+                "occupancy/**",
+                "reading/**",
+                "switchcli/**",
+                "tests/**",
+                "usagestats/**",
+            )
+        },
         rootGoMod,
     )
     targets.put(target, path)

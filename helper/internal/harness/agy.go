@@ -135,13 +135,15 @@ func (agyHarness) CLI() *sysops.CLITool { return &agyCLI }
 
 func (agyHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 	cid := cmp.Or(fsutil.AsString(input["conversationId"]), fsutil.AsString(input["conversation_id"]))
-	src := fsutil.AsString(input["source"])
-	if !fsutil.IsSessionID(cid) || (src != "" && src != "resume") {
+	if !fsutil.IsSessionID(cid) {
 		return SessionStartInfo{}, false
 	}
+	src := fsutil.AsString(input["source"])
 	return SessionStartInfo{
 		Harness:   sessionproto.HarnessAgy,
 		ID:        cid,
+		Source:    src,
+		Release:   src == "" || src == "resume",
 		ResumeCmd: "agy --conversation",
 		BusyReply: func(msg string) fsutil.Obj {
 			return fsutil.Obj{"injectSteps": []fsutil.Obj{{"systemMessage": fsutil.Obj{"systemMessage": msg}}}}

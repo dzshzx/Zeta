@@ -1,13 +1,20 @@
 package sessions
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"strings"
+	"time"
 
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -171,23 +178,62 @@ func diagTailMethod(e *harness.Env, p OneShotParams) (any, error) {
 	return sysops.ReadDiagTail(p.Path, p.Redact)
 }
 
-// CmdSessionStart 是终端 CLI 的 SessionStart hook 子命令。
+// CmdSessionStart 是终端 CLI 的 SessionStart hook 子命令：
+// 登记三家工具（claude / codex / agy）的会话账号归属，并仅在 resume 时释放 Zeta 托管进程。
+// 登记失败只写 stderr、不污染 stdout、退出码保持 0。
 func CmdSessionStart(e *harness.Env, o *fsutil.Emitter, in io.Reader) error {
+	return CmdSessionStartWithStderr(e, o, in, os.Stderr)
+}
+
+// CmdSessionStartWithStderr 是可指定 stderr 输出目标的 SessionStart hook 实现。
+func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, stderr io.Writer) error {
 	data, err := io.ReadAll(io.LimitReader(in, 1<<20))
 	if err != nil {
+		writeSessionStartErr(stderr, err)
 		return nil
 	}
-	input, _ := fsutil.ParseObject(data)
+	input, ok := fsutil.ParseObject(data)
+	if !ok {
+		if len(bytes.TrimSpace(data)) > 0 {
+			writeSessionStartErr(stderr, errors.New("stdin 不是 hook JSON"))
+		}
+		return nil
+	}
 	target, ok := harness.SessionStartTarget(input)
 	if !ok {
 		return nil
 	}
-	if _, busy := e.ReleaseSession(target.ID, 0); busy {
-		msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
-			"结束后重新运行 " + target.ResumeCmd + "，Zeta 那边会自动退出。"
-		o.Out(target.BusyReply(msg))
+	if err := registerSessionAccount(e.Tilde(), target, time.Now()); err != nil {
+		writeSessionStartErr(stderr, err)
+	}
+	if target.Release {
+		if _, busy := e.ReleaseSession(target.ID, 0); busy {
+			msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
+				"结束后重新运行 " + target.ResumeCmd + "，Zeta 那边会自动退出。"
+			o.Out(target.BusyReply(msg))
+		}
 	}
 	return nil
+}
+
+func registerSessionAccount(home string, target harness.SessionStartInfo, now time.Time) error {
+	tool := acctrpc.NormalizeTool(target.Harness)
+	name, accountID, isTarget := acctrpc.CurrentAccount(home, tool)
+	name = cmp.Or(name, tool)
+	return acctlog.AppendSession(acctlog.DataDir(home), acctlog.SessionEntry{
+		Tool:      tool,
+		SessionID: target.ID,
+		Account:   name,
+		AccountID: accountID,
+		Target:    isTarget,
+		Source:    target.Source,
+	}, now)
+}
+
+func writeSessionStartErr(stderr io.Writer, err error) {
+	if stderr != nil && err != nil {
+		fmt.Fprintf(stderr, "zeta-helper session-start: %v\n", err)
+	}
 }
 
 // CmdDesk 运行 tmux 里的 desk 接续循环。

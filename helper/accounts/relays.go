@@ -1,7 +1,7 @@
 package accounts
 
 // 中转：claude-switch 的非账号目标（~/.config/claude-switch/targets/<名字>.json，一份 Claude Code 设置文件）。切到它时
-// 账号逻辑（cmd/claude-switch 的 claudeswitch 包）把在用的号存档并退出登录，之后 Claude Code 照这份设置里的
+// 账号逻辑（helper/claudeswitch 包）把在用的号存档并退出登录，之后 Claude Code 照这份设置里的
 // env.ANTHROPIC_BASE_URL、apiKeyHelper 和 model 连中转，起 claude 时要带 --settings <这份文件>（Settings）。协议只有
 // Claude Code 自己会说的 Anthropic Messages，Zeta 不做协议翻译，只读写这份设置和它指向的密钥文件，另外替界面拉中转的模型列表（models.go）。
 //
@@ -30,8 +30,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 

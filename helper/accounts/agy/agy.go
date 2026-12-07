@@ -214,6 +214,11 @@ func ActiveAccountID(home string) string { return store.ActiveAccountID(home) }
 // SlotAccountID 返回归档槽位 name 的稳定账号身份键；槽位不存在或无效时返回空串。
 func SlotAccountID(home, name string) string { return store.SlotAccountID(home, name) }
 
+// CurrentAccount 返回当前活跃 Antigravity 账号或中转的名字、稳定账号身份键与是否为中转。
+func CurrentAccount(home string) (name, accountID string, isRelay bool) {
+	return store.CurrentAccount(home)
+}
+
 // ---------- Gemini 模型拉取 ----------
 
 func fetchGeminiModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {

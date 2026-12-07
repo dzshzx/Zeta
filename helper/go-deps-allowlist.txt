@@ -1,6 +1,15 @@
-# zeta-helper 链接的第三方模块：Go 团队维护的扩展库 x/text（read 解 GB18030 用），mygo 的 i18n 包（核心的文字表 locales，按客户端的语言出字；
-# 只链接 i18n 和它的文字数据，不带界面）。它链接的仓内 cmd/ 下管账号、记读数的包只用标准库。检查 gate_go_deps 按本清单核对，多一个都失败。
+# zeta-helper 链接的第三方模块：Go 团队维护的扩展库 x/text（read 解 GB18030 用）与 x/sys，mygo 的 i18n 包（核心的文字表 locales，
+# 按客户端的语言出字；只链接 i18n 和它的文字数据，不带界面），zstd 压缩库，TOML 解析库，以及纯 Go 的 SQLite（modernc.org/sqlite 及其依赖）。
+# 检查 gate_go_deps 按本清单核对，多一个都失败。
+github.com/dustin/go-humanize
 github.com/egoist/mygo
+github.com/google/uuid
 github.com/klauspost/compress
 github.com/pelletier/go-toml/v2
+github.com/remyoudompheng/bigfft
+golang.org/x/sys
 golang.org/x/text
+modernc.org/libc
+modernc.org/mathutil
+modernc.org/memory
+modernc.org/sqlite

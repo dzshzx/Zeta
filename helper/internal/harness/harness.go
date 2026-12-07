@@ -141,10 +141,12 @@ type SearchQuery struct {
 	Lang    string
 }
 
-// SessionStartInfo 是终端 SessionStart hook 识别出的释放目标和忙时回复构造。
+// SessionStartInfo 是终端 SessionStart hook 识别出的会话归属与释放目标。
 type SessionStartInfo struct {
 	Harness   string
 	ID        string
+	Source    string
+	Release   bool
 	ResumeCmd string
 	BusyReply func(msg string) fsutil.Obj
 }
@@ -290,7 +292,12 @@ func QuotaBackends(e *Env) []acctrpc.QuotaBackend {
 
 // AccountsResolver 构造绑定到 e 的账号/额度解析器。
 func AccountsResolver(e *Env) acctrpc.Resolver {
+	home := ""
+	if e != nil {
+		home = e.Tilde()
+	}
 	return acctrpc.Resolver{
+		Home:     home,
 		Accounts: func(name, lang string) acctrpc.Host { return For(name).Accounts(e, lang) },
 		Quota:    func(name string) acctrpc.QuotaBackend { return For(name).Quota(e) },
 		AnyLoginActive: func() bool {

@@ -12,7 +12,7 @@ type credit struct {
 }
 
 // credits 是桌面版参照和依靠的项目（同手机版的「鸣谢」，只列桌面版用到的）：
-// Eta 是整个项目的参考来源；mygo、x/crypto、x/image、x/text、wazero 是仓根 go.mod 直接依赖的第三方模块；
+// Eta 是整个项目的参考来源；mygo、x/crypto、x/image、x/text、wazero、klauspost/compress、go-toml、modernc.org/sqlite 是仓根 go.mod 直接依赖的第三方模块；
 // 图标的路径数据有一部分照搬 COUI 2 的 coui-icons（见 widget/icons.go）；公式用 RaTeX 的 wasm 和 KaTeX 字体（见 mathtex）。
 var credits = []credit{
 	{fixed("Eta"), locales.AboutCreditEta, "https://github.com/Mangi-11/Eta", ""},
@@ -29,6 +29,7 @@ var credits = []credit{
 	{fixed("wazero"), locales.AboutCreditWazero, "https://github.com/tetratelabs/wazero", "github.com/tetratelabs/wazero"},
 	{fixed("klauspost/compress"), locales.AboutCreditCompress, "https://github.com/klauspost/compress", "github.com/klauspost/compress"},
 	{fixed("go-toml"), locales.AboutCreditGoToml, "https://github.com/pelletier/go-toml", "github.com/pelletier/go-toml/v2"},
+	{fixed("modernc.org/sqlite"), locales.AboutCreditSqlite, "https://gitlab.com/cznic/sqlite", "modernc.org/sqlite"},
 }
 
 // fixed 是不分语言的名字（项目名）。

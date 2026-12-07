@@ -1935,6 +1935,10 @@
   "@aboutCreditGoToml": {
     "description": "关于页鸣谢里 go-toml 的介绍。"
   },
+  "aboutCreditSqlite": "纯 Go SQLite 数据库引擎，用于存储与同步用量记录（BSD-3-Clause）",
+  "@aboutCreditSqlite": {
+    "description": "关于页鸣谢里 modernc.org/sqlite 的介绍。"
+  },
   "trayOpen": "打开 Zeta",
   "@trayOpen": {
     "description": "托盘图标右键菜单里把窗口叫回来的那一项。"

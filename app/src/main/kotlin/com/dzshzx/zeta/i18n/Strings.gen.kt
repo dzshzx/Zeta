@@ -15366,6 +15366,20 @@ object Strings {
     fun thirdPartyMygoNote(): String = catalog.say("thirdPartyMygoNote")
 
     /**
+     * 「格式化可读大小的辅助库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 go-humanize 一条的说明。
+     */
+    fun thirdPartyGoHumanizeNote(): String = catalog.say("thirdPartyGoHumanizeNote")
+
+    /**
+     * 「UUID 生成库，modernc.org/libc 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 google/uuid 一条的说明。
+     */
+    fun thirdPartyGoogleUuidNote(): String = catalog.say("thirdPartyGoogleUuidNote")
+
+    /**
      * 「压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
      *
      * 开源许可页 klauspost/compress 一条的说明：它是什么、在 APK 的哪里。
@@ -15380,11 +15394,53 @@ object Strings {
     fun thirdPartyGoTomlNote(): String = catalog.say("thirdPartyGoTomlNote")
 
     /**
+     * 「大整数乘法库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 bigfft 一条的说明。
+     */
+    fun thirdPartyBigfftNote(): String = catalog.say("thirdPartyBigfftNote")
+
+    /**
+     * 「Go 团队维护的系统调用库，zeta-helper 链接的 SQLite 运行时与文件锁用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 golang.org/x/sys 一条的说明。
+     */
+    fun thirdPartyXSysNote(): String = catalog.say("thirdPartyXSysNote")
+
+    /**
      * 「Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
      *
      * 开源许可页 golang.org/x/text 一条的说明。
      */
     fun thirdPartyXTextNote(): String = catalog.say("thirdPartyXTextNote")
+
+    /**
+     * 「纯 Go 的 C 标准库实现，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 modernc.org/libc 一条的说明。
+     */
+    fun thirdPartyModerncLibcNote(): String = catalog.say("thirdPartyModerncLibcNote")
+
+    /**
+     * 「数值与位运算辅助库，modernc.org/sqlite 及其底层库依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 modernc.org/mathutil 一条的说明。
+     */
+    fun thirdPartyModerncMathutilNote(): String = catalog.say("thirdPartyModerncMathutilNote")
+
+    /**
+     * 「纯 Go 内存分配器，modernc.org/sqlite 依赖，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 modernc.org/memory 一条的说明。
+     */
+    fun thirdPartyModerncMemoryNote(): String = catalog.say("thirdPartyModerncMemoryNote")
+
+    /**
+     * 「纯 Go 实现的 SQLite 数据库引擎（不依赖 cgo），zeta-helper 存储与同步用量记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 modernc.org/sqlite 一条的说明。
+     */
+    fun thirdPartyModerncSqliteNote(): String = catalog.say("thirdPartyModerncSqliteNote")
 
     /**
      * 「Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_hub.so。」

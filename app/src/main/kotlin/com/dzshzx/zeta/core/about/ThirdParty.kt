@@ -172,11 +172,19 @@ internal object ThirdParty {
 
     /**
      * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go-deps-allowlist.txt、仓根 go.mod 一一对应、版本相同
-     * （ThirdPartyTest 核对）。它链接的仓根 cmd/ 里管账号、记读数的包只用标准库。
+     * （ThirdPartyTest 核对）。
      */
     val GO_MODULES: List<Component>
         get() =
             listOf(
+                Component(
+                    name = "github.com/dustin/go-humanize",
+                    version = "v1.1.0",
+                    license = "MIT",
+                    url = "https://github.com/dustin/go-humanize",
+                    copyright = listOf("Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net>"),
+                    note = Strings.thirdPartyGoHumanizeNote(),
+                ),
                 Component(
                     name = "github.com/egoist/mygo",
                     version = "v0.11.1",
@@ -184,6 +192,14 @@ internal object ThirdParty {
                     url = "https://github.com/egoist/mygo",
                     copyright = listOf("Copyright (c) 2026 MyGo contributors"),
                     note = Strings.thirdPartyMygoNote(),
+                ),
+                Component(
+                    name = "github.com/google/uuid",
+                    version = "v1.6.0",
+                    license = "BSD-3-Clause",
+                    url = "https://github.com/google/uuid",
+                    copyright = listOf("Copyright (c) 2009,2014 Google Inc. All rights reserved."),
+                    note = Strings.thirdPartyGoogleUuidNote(),
                 ),
                 Component(
                     name = "github.com/klauspost/compress",
@@ -206,12 +222,67 @@ internal object ThirdParty {
                     note = Strings.thirdPartyGoTomlNote(),
                 ),
                 Component(
+                    name = "github.com/remyoudompheng/bigfft",
+                    version = "v0.0.0-20230129092748-24d4a6f8daec",
+                    license = "BSD-3-Clause",
+                    url = "https://github.com/remyoudompheng/bigfft",
+                    copyright = listOf("Copyright (c) 2012 The Go Authors. All rights reserved."),
+                    note = Strings.thirdPartyBigfftNote(),
+                ),
+                Component(
+                    name = "golang.org/x/sys",
+                    version = "v0.50.0",
+                    license = "BSD-3-Clause",
+                    url = "https://go.googlesource.com/sys",
+                    copyright = listOf("Copyright 2009 The Go Authors."),
+                    note = Strings.thirdPartyXSysNote(),
+                ),
+                Component(
                     name = "golang.org/x/text",
                     version = "v0.44.0",
                     license = "BSD-3-Clause",
                     url = "https://go.googlesource.com/text",
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyXTextNote(),
+                ),
+                Component(
+                    name = "modernc.org/libc",
+                    version = "v1.80.1",
+                    license = "BSD-3-Clause",
+                    url = "https://gitlab.com/cznic/libc",
+                    copyright = listOf("Copyright (c) 2017 The Libc Authors. All rights reserved."),
+                    note = Strings.thirdPartyModerncLibcNote(),
+                ),
+                Component(
+                    name = "modernc.org/mathutil",
+                    version = "v1.7.1",
+                    license = "BSD-3-Clause",
+                    url = "https://gitlab.com/cznic/mathutil",
+                    copyright =
+                        listOf("Copyright (c) 2014 The mathutil Authors. All rights reserved."),
+                    note = Strings.thirdPartyModerncMathutilNote(),
+                ),
+                Component(
+                    name = "modernc.org/memory",
+                    version = "v1.12.1",
+                    license = "BSD-3-Clause",
+                    url = "https://gitlab.com/cznic/memory",
+                    copyright =
+                        listOf(
+                            "Copyright (c) 2017 The Memory Authors. All rights reserved.",
+                            "Copyright (c) 2009 The Go Authors. All rights reserved.",
+                            "Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com>",
+                        ),
+                    note = Strings.thirdPartyModerncMemoryNote(),
+                ),
+                Component(
+                    name = "modernc.org/sqlite",
+                    version = "v1.64.0",
+                    license = "BSD-3-Clause",
+                    url = "https://gitlab.com/cznic/sqlite",
+                    copyright =
+                        listOf("Copyright (c) 2017 The Sqlite Authors. All rights reserved."),
+                    note = Strings.thirdPartyModerncSqliteNote(),
                 ),
             )
 
