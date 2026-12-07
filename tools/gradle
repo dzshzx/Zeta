@@ -6,13 +6,12 @@ cd "$(dirname "$0")/.."
 JAVA_HOME=$(tools/java-home)
 export JAVA_HOME
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
-# 并行开发时几棵工作树会同时构建：最多同时跑 ZETA_GRADLE_SLOTS 个（默认 2），其余排队，免得内存撑爆。
-# 一次检查构建（assembleDebug 加 testDebugUnitTest）内存峰值约 6G（守护进程约 2.5G，4 个测试进程各约 1.1G）；
-# 两个构建加上共用的模拟器（约 7G）和各会话自身，放得进 agent 会话合计的内存上限。
+# 并行开发时几棵工作树会同时构建：默认串行执行（ZETA_GRADLE_SLOTS=1），其余排队，避免并发 Gradle 跑满 CPU 与内存；需要并发时可设 ZETA_GRADLE_SLOTS。
+# 一次检查构建（assembleDebug 加 testDebugUnitTest）内存峰值约 6G（守护进程约 2.5G，4 个测试进程各约 1.1G）。
 # 先来先得：拿名额前先拿队列锁。拿着队列锁的那个轮流试各个名额，哪个先空出来就拿哪个，拿到后放开队列锁，下一个再上来；
 # 后来的拿不到队列锁，插不到排着的前面（合入前检查就不会被后到的本地构建一再挤掉）。
 # 名额的锁挂在 gradlew 进程上，它结束就释放；Gradle 守护进程不继承这个文件描述符。
-slots=${ZETA_GRADLE_SLOTS:-2}
+slots=${ZETA_GRADLE_SLOTS:-1}
 lockdir=${XDG_RUNTIME_DIR:-/tmp}/zeta-gradle
 mkdir -p "$lockdir"
 waiting=

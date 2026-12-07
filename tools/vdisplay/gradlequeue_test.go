@@ -35,15 +35,23 @@ func gradleRepo(t *testing.T) string {
 	return dir
 }
 
-// startGradle 在假仓里起一个名叫 name 的构建（两个名额），标准错误写到 err-<名字>。
-func startGradle(t *testing.T, dir, name string) *exec.Cmd {
+// startGradle 在假仓里起一个名叫 name 的构建，标准错误写到 err-<名字>；slots 为空时使用脚本默认值。
+func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 	t.Helper()
 	stderr, err := os.Create(filepath.Join(dir, "err-"+name))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(filepath.Join(dir, "tools/gradle"), name)
-	cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+filepath.Join(dir, "run"), "ZETA_GRADLE_SLOTS=2", "ZETA_TEST_DIR="+dir)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "ZETA_GRADLE_SLOTS=") && !strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") && !strings.HasPrefix(kv, "ZETA_TEST_DIR=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+filepath.Join(dir, "run"), "ZETA_TEST_DIR="+dir)
+	if slots != "" {
+		cmd.Env = append(cmd.Env, "ZETA_GRADLE_SLOTS="+slots)
+	}
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -94,12 +102,12 @@ func TestGradleQueueFirstComeFirstServed(t *testing.T) {
 			}
 			started := func(name string) func() bool { return func() bool { return exists(at("started-" + name)) } }
 
-			startGradle(t, dir, "a")
-			startGradle(t, dir, "b")
+			startGradle(t, dir, "a", "2")
+			startGradle(t, dir, "b", "2")
 			awaitGradle(t, "a、b 拿到名额", func() bool { return started("a")() && started("b")() })
-			startGradle(t, dir, "c")
+			startGradle(t, dir, "c", "2")
 			awaitGradle(t, "c 排上队", queued(dir, "c"))
-			startGradle(t, dir, "d")
+			startGradle(t, dir, "d", "2")
 			awaitGradle(t, "d 排上队", queued(dir, "d"))
 
 			release(freed)
@@ -114,4 +122,28 @@ func TestGradleQueueFirstComeFirstServed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 未设 ZETA_GRADLE_SLOTS 时默认只留 1 个名额，第二个构建排队等待直到第一个结束。
+func TestGradleQueueDefaultsToSingleSlot(t *testing.T) {
+	dir := gradleRepo(t)
+	at := func(f string) string { return filepath.Join(dir, f) }
+	release := func(name string) {
+		if err := os.WriteFile(at("release-"+name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := func(name string) func() bool { return func() bool { return exists(at("started-" + name)) } }
+
+	startGradle(t, dir, "a", "")
+	awaitGradle(t, "a 拿到唯一名额", started("a"))
+	startGradle(t, dir, "b", "")
+	awaitGradle(t, "b 排上队", queued(dir, "b"))
+	if started("b")() {
+		t.Fatal("a 未结束前 b 不应启动")
+	}
+
+	release("a")
+	awaitGradle(t, "a 释放后 b 启动", started("b"))
+	release("b")
 }
