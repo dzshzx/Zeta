@@ -33,7 +33,6 @@
 
 ### 其他
 
-- [ ] **排查模拟器重启后 SukiSU root 授权名单被清空的原因，避免需要 root 的测试白跑。** [docs/task/26-12-07-emu-sukisu-allowlist.md](docs/task/26-12-07-emu-sukisu-allowlist.md)
 - [ ] **经维护者同意后实测切换 Antigravity 账号时 `agy` 是否残留旧账号缓存并按需清理。** [docs/task/26-12-07-agy-switch-cache-check.md](docs/task/26-12-07-agy-switch-cache-check.md)
 - [ ] **排查完整验收 `local-chat` 偶发后台虚拟屏辅助进程 10 秒超时并隔离测试回退。** [docs/task/26-12-07-android-virtual-display.md](docs/task/26-12-07-android-virtual-display.md)
 - [ ] **评估 `ci.yml` 中安装上游 `claude` 的每日契约测试迁至 GitHub 托管 runner 的可行性与耗时。** [docs/task/26-12-07-ci-claude-contract-runner.md](docs/task/26-12-07-ci-claude-contract-runner.md)

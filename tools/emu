@@ -5,7 +5,7 @@
 #   start [--hold-pid <进程号>]
 #           登记并开机：没开就开（AVD 取 ZETA_AVD 或 git config zeta.avd，没配时用本机唯一的那个；窗口开在 ZETA_EMU_DISPLAY
 #           或 zeta.emuDisplay 这个 X 显示上，没配时不开窗口；联网经宿主的代理，用 -http-proxy 交给模拟器），等开机完成，
-#           再把 adbd 切成 root。登记记到 15 分钟后，再调一次就顺延；--hold-pid 时改为记这个进程，进程结束登记就失效
+#           再把 adbd 切成 root；若已安装 Zeta 测试版（com.dzshzx.zeta.dev），一并核对 SukiSU root 授权。登记记到 15 分钟后，再调一次就顺延；--hold-pid 时改为记这个进程，进程结束登记就失效
 #           （phone-run 用）。phone-run 里的调用（有 ZETA_PHONE_TICKET）不另登记，用 phone-run 那一份。
 #   hold [-- <命令…>]
 #           登记本进程并开机，带命令时跑完命令就撤登记，不带时一直等到 Ctrl-C（人看着模拟器、扫码登录时用）
@@ -51,6 +51,37 @@ emu_pid() {
 }
 booted() { [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; }
 is_root() { [[ $(adb shell id -u 2>/dev/null | tr -d '\r') == 0 ]]; }
+
+# 模拟器已装 Zeta 测试版时，按它的 uid 核对 SukiSU root 授权，避免名单被清空后需要 root 的测试白跑。
+# 未安装时跳过（模拟器各项目共用）。
+emu_root_warn_only=0
+check_zeta_root() { # check_zeta_root [包名]
+  local pkg=${1:-com.dzshzx.zeta.dev} uid out
+  uid=$(adb shell "pm list packages -U '$pkg' 2>/dev/null" </dev/null | tr -d '\r' |
+    awk -v p="package:$pkg" '$1 == p && $2 ~ /^uid:[0-9]+$/ { sub(/^uid:/, "", $2); print $2; exit }')
+  [[ $uid =~ ^[0-9]+$ ]] || return 0
+  out=$(adb shell "
+    bb=''
+    for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/busybox; do
+      [ -x \"\$b\" ] && bb=\$b && break
+    done
+    [ -n \"\$bb\" ] || { echo NO_BUSYBOX; exit 0; }
+    \"\$bb\" nsenter -t 1 -m -S $uid -G $uid -- /system/bin/sh -c 'su -c \"id -u\"' 2>/dev/null || true
+  " </dev/null | tr -d '\r' | tr -d '[:space:]')
+  [[ $out == 0 ]] && return 0
+  if [[ $out == NO_BUSYBOX ]]; then
+    echo "模拟器中 $pkg（uid $uid）拿不到 root：找不到 root 管理器的 busybox（/data/adb/ksu/bin/busybox 等）" >&2
+  else
+    echo "模拟器中 Zeta 测试版（$pkg，uid $uid）缺少 SukiSU root 授权（.allowlist 可能被清空）" >&2
+  fi
+  cat >&2 <<'EOF'
+恢复方法：
+  1. 在配好显示（zeta.emuDisplay）的环境运行 tools/emu hold（无命令模式会保留模拟器不退出）
+  2. 在模拟器窗口打开「SukiSU Nova」，为「Zeta 测试」重新开启超级用户授权
+  3. 回到终端按 Ctrl-C 结束 hold，再执行 tools/emu stop 保存新快照
+EOF
+  return 1
+}
 
 host_proxy=${https_proxy:-${http_proxy:-}}
 # 开着的模拟器带的代理；别的项目（比如抓包）用别的 -http-proxy 开它时，Zeta 的联网都经那个代理
@@ -260,6 +291,9 @@ start() { # start [<登记的名字> <进程号>]
     is_root || { echo "adbd 切不成 root" >&2; exit 1; }
   fi
   schedule_stop
+  if ! check_zeta_root; then
+    ((emu_root_warn_only)) || return 1
+  fi
   ours ||
     echo "注意：模拟器开机时带的代理是「$(running_proxy)」，不是宿主的「${host_proxy:-无}」（多半是别的项目开的）；Zeta 要正常联网先 tools/emu stop 再开" >&2
 }
@@ -270,6 +304,7 @@ hold() { # hold [-- <命令…>]
   held="hold-$(hold_name)-$$"
   trap 'release "$held"' EXIT
   trap 'exit 130' INT TERM
+  (($#)) || emu_root_warn_only=1
   start "$held" "$$"
   if (($#)); then
     "$@"

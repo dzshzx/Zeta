@@ -37,7 +37,8 @@
 ### SukiSU Root 补丁
 - 模拟器 root 采用 SukiSU（KernelSU 分支）LKM 模式，使用对应架构（`x86_64`）的 `ksud` 与 `android16-6.12` 内核模块（`.ko`）。
 - 始终以原始 `system-images/android-37.0/google_apis/x86_64/ramdisk.img.stock` 为输入源执行 `ksud boot-patch --ramdisk`（未内嵌模块时附 `-m <lkm.ko>`）输出覆盖 `ramdisk.img`；仅在 SDK 更新系统镜像后重新备份 `ramdisk.img.stock`。更换管理器分支或切换版本重启前，先删除模拟器内的 `/data/adb/ksud`（防止旧版本号导致卡第二屏）并清理旧的 `default_boot` 快照，冷启动验证后再执行 `tools/emu stop` 立即保存新快照。
-- 在 SukiSU 管理器中为「Zeta 测试」授予一次超级用户，后续重装测试版无需再次授权。
+- 在 SukiSU 管理器中为「Zeta 测试」授予一次超级用户，后续重装测试版无需再次授权。SukiSU-Nova 内核模块在 `on_boot_completed` 前触发 `packages.list` 变动会跳过按包清理（`boot not completed, skip prune`），但开机完成后若 `packages.list` 读取异常或未包含授权包，仍可能将 `/data/adb/ksu/.allowlist` 写回为仅含 8 字节文件头的空名单。
+- 模拟器上已安装 `com.dzshzx.zeta.dev` 时，`tools/emu start` 开机后会自动以该应用的 uid 校验 `su -c "id -u"`；缺失授权时报错并打印恢复步骤（不带命令的 `tools/emu hold` 仅警告，便于开窗进 SukiSU 管理器重新授权后执行 `tools/emu stop` 保存快照）。
 
 ### MiSans 字体配置
 - 模拟器语言设为简体中文（`persist.sys.locale=zh-Hans-CN`），字体通过 KernelSU 模块替换为手机的 `MiSansVF.ttf`。
