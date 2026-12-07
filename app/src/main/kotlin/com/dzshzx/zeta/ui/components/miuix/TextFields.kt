@@ -412,6 +412,7 @@ private fun rememberSyncedFieldValue(
     onValueChange: (String) -> Unit,
 ): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
     var typed by remember { mutableStateOf(atEnd(value)) }
+    var pendingSeq by remember { mutableIntStateOf(0) }
     val sync = remember { StringFieldSync(value) }
     val res = sync.resolve(value, typed)
     SideEffect {
@@ -419,18 +420,21 @@ private fun rememberSyncedFieldValue(
         typed = res.shown
     }
     val currentValue by rememberUpdatedState(value)
-    LaunchedEffect(typed) {
-        if (sync.pending.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(pendingSeq) {
+        if (pendingSeq == 0 || sync.pending.isEmpty()) return@LaunchedEffect
         // Miuix DialogLayout 在 MainContent 之后的 SideEffect 才写入弹窗状态，外部 value 最多滞后一帧；按 Compose
         // 帧等两帧再判是否真被调用方拒收。
         withFrameNanos {}
         withFrameNanos {}
-        sync.settleStale(currentValue, typed.text)?.let { typed = it }
+        sync.settleStale(currentValue, typed)?.let { typed = it }
     }
     val handleChange: (TextFieldValue) -> Unit = { next ->
         val prev = typed
         typed = next
-        sync.enqueueIfChanged(prev, next)?.let(onValueChange)
+        sync.enqueueIfChanged(prev, next)?.let {
+            pendingSeq++
+            onValueChange(it)
+        }
     }
     return res.shown to handleChange
 }
@@ -454,12 +458,13 @@ private class StringFieldSync(initial: String) {
             }
         }
         if (beforeEdit != null) {
-            val sel =
-                TextRange(
-                    typed.selection.start.coerceIn(0, value.length),
-                    typed.selection.end.coerceIn(0, value.length),
-                )
-            return SyncResolution(shown = TextFieldValue(value, sel), clearPending = true)
+            if (pending.size > 1) {
+                return SyncResolution(shown = typed, consumeUpTo = 0, rewriteBeforeEdit = true)
+            }
+            return SyncResolution(
+                shown = TextFieldValue(value, adjustedSelection(value, typed)),
+                clearPending = true,
+            )
         }
         return SyncResolution(shown = atEnd(value), clearPending = true)
     }
@@ -470,7 +475,14 @@ private class StringFieldSync(initial: String) {
             pending.clear()
             beforeEdit = null
         } else if (res.consumeUpTo >= 0) {
-            repeat(res.consumeUpTo + 1) { beforeEdit = pending.removeFirst() }
+            var lastRemoved = beforeEdit
+            repeat(res.consumeUpTo + 1) { lastRemoved = pending.removeFirst() }
+            beforeEdit =
+                if (res.rewriteBeforeEdit && lastRemoved != null) {
+                    TextFieldValue(value, adjustedSelection(value, lastRemoved))
+                } else {
+                    lastRemoved
+                }
         }
     }
 
@@ -481,11 +493,12 @@ private class StringFieldSync(initial: String) {
         return next.text
     }
 
-    fun settleStale(currentValue: String, typedText: String): TextFieldValue? {
+    fun settleStale(currentValue: String, typed: TextFieldValue): TextFieldValue? {
         if (pending.isEmpty()) return null
         val revert =
-            if (currentValue != typedText) {
-                beforeEdit?.takeIf { it.text == currentValue } ?: atEnd(currentValue)
+            if (currentValue != typed.text) {
+                beforeEdit?.takeIf { it.text == currentValue }
+                    ?: TextFieldValue(currentValue, adjustedSelection(currentValue, typed))
             } else {
                 null
             }
@@ -499,7 +512,22 @@ private data class SyncResolution(
     val shown: TextFieldValue,
     val consumeUpTo: Int = -1,
     val clearPending: Boolean = false,
+    val rewriteBeforeEdit: Boolean = false,
 )
+
+/** 调用方改写或滤掉光标前字符时保留未改动后缀对应的光标位置，其余情况夹紧到新文本范围。 */
+private fun adjustedSelection(value: String, typed: TextFieldValue): TextRange {
+    if (typed.selection.collapsed && value.length < typed.text.length) {
+        val suffix = typed.text.substring(typed.selection.end)
+        if (suffix.isNotEmpty() && value.endsWith(suffix)) {
+            return TextRange(value.length - suffix.length)
+        }
+    }
+    return TextRange(
+        typed.selection.start.coerceIn(0, value.length),
+        typed.selection.end.coerceIn(0, value.length),
+    )
+}
 
 private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
 

@@ -274,13 +274,14 @@ object ImageStore {
         return json.parseToJsonElement(line) as? JsonObject
     }
 
-    private fun decode(bytes: ByteArray, ref: ImageRef): ImageBitmap {
-        val edge =
-            if (ref is SessionImage && ref.minEdge > 0 && ref.maxEdge > MAX_EDGE) {
-                minOf(ref.maxEdge, MAX_DECODE_EDGE)
-            } else {
-                MAX_EDGE
-            }
-        return Images.decodeWithin(bytes, edge).bitmap.asImageBitmap()
-    }
+    internal fun decodeMaxEdge(ref: ImageRef): Int =
+        if (ref is SessionImage && ref.minEdge > 0) {
+            if (ref.maxEdge > 0) ref.maxEdge.coerceIn(MAX_EDGE, MAX_DECODE_EDGE)
+            else MAX_DECODE_EDGE
+        } else {
+            MAX_EDGE
+        }
+
+    private fun decode(bytes: ByteArray, ref: ImageRef): ImageBitmap =
+        Images.decodeWithin(bytes, decodeMaxEdge(ref)).bitmap.asImageBitmap()
 }
