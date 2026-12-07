@@ -199,7 +199,7 @@ fun Composer(
         modifier =
             modifier
                 .fillMaxWidth()
-                .chatPanelSurface(ChatPanelShape)
+                .chatPanelSurface()
                 .border(1.dp, talkBorder, ChatPanelShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {

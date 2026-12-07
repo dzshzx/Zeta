@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -243,6 +245,25 @@ object ClearGlass {
         )
 }
 
+/** 当前内容是否处于玻璃面板容器（对话框、半屏弹层、输入浮岛等）内部：内部控件改用面板内样式且禁止二次采样底层背景。 */
+val LocalOnGlassPanel = staticCompositionLocalOf { false }
+
+/**
+ * 玻璃面板容器内部作用域：
+ * - 标记 [LocalOnGlassPanel] 为 true，通知内部按钮、输入框与卡片改用面板内样式且禁止二次采样底层背景；
+ * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]、[LocalEdgeBarBackdrop]），防止边栏样式泄漏进面板；
+ * - 保留 [LocalPageBackdrop]，供面板内弹出的菜单或对话框正常取样整页背景。
+ */
+@Composable
+fun OnGlassPanel(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalOnGlassPanel provides true,
+        LocalInGlassTopBar provides false,
+        LocalEdgeBarBackdrop provides null,
+        content = content,
+    )
+}
+
 /**
  * 当前玻璃控件应采样的背景：已在玻璃面板内（[LocalOnGlassPanel]）时返回 null，禁止二次采样底层绕过外层模糊； 否则在渐进模糊顶/底栏内优先取边栏合成背景，再退回整页背景。
  */
@@ -298,7 +319,7 @@ fun Modifier.clearGlass(
     backdrop: Backdrop?,
     shape: GlassShape,
     edgeShape: Shape = shape,
-    style: GlassStyle = ClearGlass.style(),
+    style: GlassStyle? = null,
     fallback: @Composable () -> Modifier = {
         Modifier.background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
     },
@@ -307,7 +328,7 @@ fun Modifier.clearGlass(
     return glassPanel(
             backdrop = backdrop,
             shape = shape,
-            style = style,
+            style = style ?: ClearGlass.style(),
             stroke = ClearGlass.stroke(),
             shadow = ClearGlass.shadow(),
             fallback = null,
@@ -319,16 +340,20 @@ fun Modifier.clearGlass(
 @Composable
 fun Modifier.clearGlassCapsule(
     backdrop: Backdrop?,
-    fallbackFill: Color =
-        if (LocalOnGlassPanel.current) MiuixTheme.colorScheme.tonalFill
-        else GlassTopAppBarDefaults.buttonFill(),
-): Modifier =
-    clearGlass(
-        backdrop = backdrop,
-        shape = CapsuleGlassShape,
-        edgeShape = CircleShape,
-        fallback = { Modifier.background(fallbackFill, CircleShape).outerEdge(CircleShape) },
-    )
+    fallbackFill: Color = Color.Unspecified,
+): Modifier {
+    val onPanel = LocalOnGlassPanel.current
+    if (backdrop == null || onPanel) {
+        val fill =
+            when {
+                fallbackFill != Color.Unspecified -> fallbackFill
+                onPanel -> MiuixTheme.colorScheme.tonalFill
+                else -> GlassTopAppBarDefaults.buttonFill()
+            }
+        return background(fill, CircleShape).outerEdge(CircleShape)
+    }
+    return clearGlass(backdrop = backdrop, shape = CapsuleGlassShape, edgeShape = CircleShape)
+}
 
 /** 玻璃胶囊共用的按压缩放、点击/长按与禁用穿透拦截修饰符。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -337,10 +362,12 @@ internal fun Modifier.glassClickable(
     enabled: Boolean,
     onClick: () -> Unit,
     holdDownState: Boolean = false,
+    busy: Boolean = false,
+    busyLabel: String = "",
     onLongClick: (() -> Unit)? = null,
 ): Modifier {
-    if (!enabled) {
-        return disabledButton(active = false)
+    if (!enabled || busy) {
+        return disabledButton(active = false, busy = busy, label = busyLabel)
     }
     val interaction = remember { MutableInteractionSource() }
     if (holdDownState) {
@@ -381,27 +408,29 @@ fun ClearGlassButton(
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    busy: Boolean = false,
+    busyLabel: String = "",
     holdDownState: Boolean = false,
     size: Dp = GlassTopAppBarDefaults.ButtonSize,
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val pressedOverlay =
-        if (holdDownState && enabled) GlassTopAppBarDefaults.buttonPressedOverlay()
-        else Color.Transparent
+    val active = enabled && !busy
     Box(
         modifier
             .size(size)
             .glassClickable(
-                enabled = enabled,
+                enabled = active,
                 onClick = onClick,
                 holdDownState = holdDownState,
+                busy = busy,
+                busyLabel = busyLabel,
                 onLongClick = onLongClick,
             )
             .clearGlassCapsule(backdrop)
             .then(
-                if (pressedOverlay != Color.Transparent) {
-                    Modifier.background(pressedOverlay, CircleShape)
+                if (holdDownState && active) {
+                    Modifier.background(GlassTopAppBarDefaults.buttonPressedOverlay(), CircleShape)
                 } else {
                     Modifier
                 },

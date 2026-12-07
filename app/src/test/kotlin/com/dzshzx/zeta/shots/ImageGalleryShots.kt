@@ -35,24 +35,29 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 一张纯色、中间写着 [label] 的 PNG，写成回答里能直接引用的 data: 地址（截图测试里没有 Linux 环境可取文件）。 */
 internal fun testPicture(width: Int, height: Int, color: Int, label: String): String {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val paint =
-        Paint().apply {
-            this.color = android.graphics.Color.WHITE
-            textSize = minOf(width, height) / 3f
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
+    try {
+        Canvas(bitmap).apply {
+            drawColor(color)
+            if (label.isNotEmpty()) {
+                val paint =
+                    Paint().apply {
+                        this.color = android.graphics.Color.WHITE
+                        textSize = minOf(width, height) / 3f
+                        textAlign = Paint.Align.CENTER
+                        isAntiAlias = true
+                    }
+                drawText(label, width / 2f, height / 2f + paint.textSize / 3, paint)
+            }
         }
-    Canvas(bitmap).apply {
-        drawColor(color)
-        drawText(label, width / 2f, height / 2f + paint.textSize / 3, paint)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray())
+    } finally {
+        bitmap.recycle()
     }
-    val out = ByteArrayOutputStream()
-    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-    return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray())
 }
 
-/** 三张比例不同的图（横、竖、方）连在一起的一段回答。 */
-internal fun galleryAnswerItem(): AnswerItem {
+private val cachedGalleryAnswerItem: AnswerItem by lazy {
     val images =
         listOf(
             InlineImage(
@@ -69,13 +74,16 @@ internal fun galleryAnswerItem(): AnswerItem {
             ),
         )
     val body = "截了三张图：\n\n第一张是首页，第二张是设置页。"
-    return AnswerItem(
+    AnswerItem(
         id = "a1",
         text = body,
         streaming = false,
         answerImages = AnswerImages(text = body, groups = listOf(images)),
     )
 }
+
+/** 三张比例不同的图（横、竖、方）连在一起的一段回答。 */
+internal fun galleryAnswerItem(): AnswerItem = cachedGalleryAnswerItem
 
 /** 等回答里的图取出来（在后台线程上解码）：每轮时钟走一帧，5 秒内等不到就失败。 */
 internal fun AndroidComposeTestRule<*, *>.awaitImages() =
@@ -159,18 +167,7 @@ class ImageGalleryShots : ShotTest() {
             "chat-image-viewer-white",
             prepare = {
                 awaitImages()
-                onAllNodesWithContentDescription(Strings.chatImage()).onLast().performClick()
-                awaitMain(5_000) {
-                    mainClock.advanceTimeByFrame()
-                    onAllNodesWithContentDescription(Strings.chatBack())
-                        .fetchSemanticsNodes()
-                        .isNotEmpty() &&
-                        listOf("保存到相册", "分享").all {
-                            onAllNodes(hasContentDescription(it) and isEnabled())
-                                .fetchSemanticsNodes()
-                                .isNotEmpty()
-                        }
-                }
+                openViewer()
             },
         ) {
             Answer(item)
@@ -215,20 +212,25 @@ class ImageGalleryShots : ShotTest() {
         }
     }
 
-    /** 在图片组里翻到第二张，点开全屏看，等顶栏的返回钮出来、保存和分享拿到这张图的字节可以点。 */
-    private fun AndroidComposeTestRule<*, *>.openSecondInViewer() {
-        swipeToSecond()
+    /** 点开当前显示的图片进入全屏看图，等顶栏返回钮与保存、分享按钮就绪。 */
+    private fun AndroidComposeTestRule<*, *>.openViewer() {
         onAllNodesWithContentDescription(Strings.chatImage()).onLast().performClick()
         awaitMain(5_000) {
             mainClock.advanceTimeByFrame()
             onAllNodesWithContentDescription(Strings.chatBack())
                 .fetchSemanticsNodes()
                 .isNotEmpty() &&
-                listOf("保存到相册", "分享").all {
+                listOf(Strings.chatSaveToGallery(), Strings.chatShare()).all {
                     onAllNodes(hasContentDescription(it) and isEnabled())
                         .fetchSemanticsNodes()
                         .isNotEmpty()
                 }
         }
+    }
+
+    /** 在图片组里翻到第二张，点开全屏看，等顶栏的返回钮出来、保存和分享拿到这张图的字节可以点。 */
+    private fun AndroidComposeTestRule<*, *>.openSecondInViewer() {
+        swipeToSecond()
+        openViewer()
     }
 }
