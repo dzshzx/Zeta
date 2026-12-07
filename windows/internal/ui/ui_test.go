@@ -127,7 +127,7 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 		{ID: "s3", Title: "归档的", Updated: at(13), Archived: true},
 	}})
 	f.tt.Frame()
-	f.see(t, "今天", "修登录页", "更早", "看看日志", "别处运行中") // 目录在悬停提示里，别处运行的标在标题后面
+	f.see(t, "对话", "修登录页", "看看日志", "别处运行中") // 目录在悬停提示里，别处运行的标在标题后面
 	f.notSee(t, "置顶", "归档的")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
@@ -135,15 +135,15 @@ func TestSidebarGroupsAndPins(t *testing.T) {
 	if err := f.tt.ChooseMenuItem("置顶"); err != nil {
 		t.Fatalf("menu %v: %v", f.tt.Menu(), err)
 	}
-	f.see(t, "置顶")
-	f.notSee(t, "更早")
+	f.see(t, "置顶", "对话")
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.tt.ChooseMenuItem("取消置顶"); err != nil {
 		t.Fatalf("menu %v: %v", f.tt.Menu(), err)
 	}
-	f.see(t, "更早")
+	f.notSee(t, "置顶")
+	f.see(t, "对话")
 }
 
 func TestHostSwitcherListsAllDevices(t *testing.T) {

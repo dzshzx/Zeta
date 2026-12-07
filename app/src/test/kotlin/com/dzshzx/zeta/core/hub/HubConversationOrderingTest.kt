@@ -7,7 +7,6 @@ import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionList
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -255,14 +254,14 @@ class HubConversationOrderingTest {
     fun staleBlankOpenDoesNotReportFailure() {
         val sortEntered = CountDownLatch(1)
         val sortGate = gate()
-        transport.onCall("sort") {
+        transport.onCall("refresh") {
             sortEntered.countDown()
             sortGate.await(5, TimeUnit.SECONDS)
             InMemoryHubTransport.OK_REPLY
         }
         val blank = conversations.current
         // 先占住控制队列，让随后的 new 排在后面
-        bridge.sessions.setSort(SessionSort.Manual)
+        bridge.sessions.refresh()
         assertTrue(sortEntered.await(5, TimeUnit.SECONDS))
         var failed = false
         bridge.conversations.startNew(blank, "local", "/workspace", Harnesses.CLAUDE) {

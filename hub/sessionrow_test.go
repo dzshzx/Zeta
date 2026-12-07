@@ -71,7 +71,7 @@ func TestSessionRowAndGroupsRules(t *testing.T) {
 	}
 
 	groups := h.VisibleGroups(now, current)
-	if len(groups) != 2 || groups[0].Kind != GroupToday || groups[1].Kind != GroupEarlier {
+	if len(groups) != 1 || groups[0].Kind != GroupChats || len(groups[0].Sessions) != 2 {
 		t.Fatalf("VisibleGroups = %+v", groups)
 	}
 }

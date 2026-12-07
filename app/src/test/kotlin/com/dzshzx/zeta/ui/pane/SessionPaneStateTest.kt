@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.pane
 
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +14,6 @@ class SessionPaneStateTest {
         title: String = "标题-$id",
         preview: String = "",
         archived: Boolean = false,
-        today: Boolean = false,
     ) =
         SessionSummary(
             id = id,
@@ -25,7 +23,6 @@ class SessionPaneStateTest {
             preview = preview,
             updated = 0L,
             archived = archived,
-            today = today,
         )
 
     private val a = session("a")
@@ -89,11 +86,10 @@ class SessionPaneStateTest {
     }
 
     @Test
-    fun selectionAndReorderModesAreMutuallyExclusive() {
+    fun selectionModeTogglesAndExitsCleanly() {
         var state = SessionPaneFlowState().openConfirm(prompt).enterSelection("a")
         assertEquals(SessionPaneDialog.None, state.dialog)
         assertTrue(state.selecting)
-        assertFalse(state.reordering)
         assertEquals(setOf("a"), state.selectedIds)
 
         state = state.toggleSelected("b")
@@ -105,42 +101,15 @@ class SessionPaneStateTest {
         assertEquals(setOf("a", "b"), state.selectedIds)
         state = state.toggleSelectAll(listOf(a, b))
         assertEquals(emptySet<String>(), state.selectedIds)
-
-        // 从多选切换到调序：自动清除多选集合、残留弹窗、远端定位项与空搜索展开态
-        state =
-            state
-                .toggleSelected("a")
-                .addFarRevealed(c)
-                .setSearchExpanded(true)
-                .openConfirm(prompt)
-                .enterReorder(queryBlank = true)
-        assertEquals(SessionPaneMode.Reordering, state.mode)
-        assertTrue(state.reordering)
-        assertFalse(state.selecting)
-        assertEquals(emptySet<String>(), state.selectedIds)
-        assertEquals(SessionPaneDialog.None, state.dialog)
-        assertEquals(emptyList<SessionSummary>(), state.farRevealed)
-        assertFalse(state.searchExpanded)
-
-        // 调序态下忽略多选操作，并可通过 toggleReorder / exitActiveMode 退回常态
-        assertSame(state, state.toggleSelected("a"))
-        assertSame(state, state.toggleSelectAll(listOf(a, b)))
-        val exited = state.toggleReorder(queryBlank = true)
-        assertEquals(SessionPaneMode.Browse, exited.mode)
-        assertEquals(SessionPaneMode.Reordering, exited.toggleReorder(queryBlank = false).mode)
-        assertEquals(
-            SessionPaneMode.Browse,
-            SessionPaneFlowState().enterSelection("a").exitActiveMode().mode,
-        )
+        assertEquals(SessionPaneMode.Browse, state.exitSelection().mode)
     }
 
     @Test
-    fun searchExpansionIsBlockedWhileHiddenSelectingOrReordering() {
+    fun searchExpansionIsBlockedWhileHiddenOrSelecting() {
         val expanded = SessionPaneFlowState().setSearchExpanded(true)
         assertTrue(expanded.canExpandSearch(revealed = true))
         assertFalse(expanded.canExpandSearch(revealed = false))
         assertFalse(expanded.enterSelection("a").canExpandSearch(revealed = true))
-        assertFalse(expanded.enterReorder(queryBlank = false).canExpandSearch(revealed = true))
 
         // 退出多选后原搜索展开态自动恢复
         assertTrue(expanded.enterSelection("a").exitSelection().canExpandSearch(revealed = true))
@@ -183,19 +152,13 @@ class SessionPaneStateTest {
     }
 
     @Test
-    fun sortAndArchiveTransitionsExitReorderWithoutDisturbingSelection() {
-        val reordering = SessionPaneFlowState().enterReorder(queryBlank = true)
-        assertEquals(SessionPaneMode.Reordering, reordering.onSortChanged(SessionSort.Manual).mode)
-        assertEquals(SessionPaneMode.Browse, reordering.onSortChanged(SessionSort.Replied).mode)
-
-        val archived = reordering.setShowArchived(true)
+    fun archiveTransitionsResetWhenEmptyWithoutDisturbingSelection() {
+        val archived = SessionPaneFlowState().setShowArchived(true)
         assertTrue(archived.showArchived)
-        assertEquals(SessionPaneMode.Browse, archived.mode)
         assertFalse(archived.resetArchivedIfEmpty(archivedEmpty = true).showArchived)
 
-        // 多选态切排序不退出多选
         val selecting = SessionPaneFlowState().enterSelection("a")
-        assertSame(selecting, selecting.onSortChanged(SessionSort.Created))
+        assertTrue(selecting.setShowArchived(true).selecting)
     }
 
     @Test

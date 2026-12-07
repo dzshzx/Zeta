@@ -175,14 +175,13 @@ type CwdCheck struct {
 	Off       bool   `json:"off"`
 }
 
-// Prefs 是由中枢统一保存的用户偏好（外加只读的当前排序，写排序走 sort）。
+// Prefs 是由中枢统一保存的用户偏好。
 type Prefs struct {
 	Dark                 *bool  `json:"dark"`
 	AutoLoadRemoteImages bool   `json:"auto_load_remote_images"`
 	AutoUpdateCheck      bool   `json:"auto_update_check"`
 	UpdateCheckedAt      int64  `json:"update_checked_at"`
 	UpdateNotified       int    `json:"update_notified"`
-	SessionSort          string `json:"session_sort"`
 	BusySendMode         string `json:"busy_send_mode"`
 }
 
@@ -554,7 +553,6 @@ func (c *Core) prefs() Prefs {
 		AutoUpdateCheck:      s.AutoUpdateCheck(),
 		UpdateCheckedAt:      checkedAt,
 		UpdateNotified:       s.UpdateNotified(),
-		SessionSort:          string(s.SessionSort()),
 		BusySendMode:         string(s.BusySendMode()),
 	}
 }

@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionSearchProgress
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TokenCounts
@@ -65,7 +64,6 @@ class HubStateFixturesTest {
         assertTrue(patch.problemUpdated)
         assertNull(patch.problem)
         assertTrue(patch.sideUpdated)
-        assertEquals(SessionSort.Replied, patch.sort)
         assertEquals(false, patch.searching)
         assertEquals(SessionSearchProgress.Idle, patch.searchProgress)
         assertEquals(emptyMap<String, Any>(), patch.backgroundActivities)
@@ -206,7 +204,6 @@ class HubStateFixturesTest {
         assertEquals("cwd 优先于 place", "/home/me/notes", session.cwd)
         assertEquals("preview", "[图片]", session.preview)
         assertEquals("preview_code", "previewImage", session.previewCode)
-        assertTrue("today", session.today)
         assertEquals("session_link", NOTES_LINK, session.sessionLink)
         assertEquals(
             "side.background",

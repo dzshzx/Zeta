@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
@@ -21,14 +20,13 @@ object BusySendModes {
     fun normalize(value: String?): String = if (value == STEER) STEER else QUEUE
 }
 
-/** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项（含只读的当前排序，写排序走 `sort`）。 */
+/** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项。 */
 data class HubPrefs(
     val dark: Boolean?,
     val autoLoadRemoteImages: Boolean,
     val autoUpdateCheck: Boolean,
     val updateCheckedAt: Long,
     val updateNotified: Int,
-    val sessionSort: SessionSort,
     val busySendMode: String = BusySendModes.QUEUE,
 )
 
@@ -140,7 +138,6 @@ internal object HubConfigDecoder {
             autoUpdateCheck = wire.autoUpdateCheck,
             updateCheckedAt = wire.updateCheckedAt,
             updateNotified = wire.updateNotified,
-            sessionSort = SessionSort.of(wire.sessionSort),
             busySendMode = BusySendModes.normalize(wire.busySendMode),
         )
     }

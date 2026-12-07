@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubChatDecoder
@@ -267,7 +266,7 @@ class HubWireTest {
         val decodedPrefs =
             HubConfigDecoder.decodePrefs(
                 HubWireJson.parseObject(
-                    """{"dark":null,"auto_load_remote_images":true,"auto_update_check":false,"update_checked_at":42,"update_notified":3,"session_sort":"manual"}""",
+                    """{"dark":null,"auto_load_remote_images":true,"auto_update_check":false,"update_checked_at":42,"update_notified":3}""",
                 ),
             )
         assertNull(decodedPrefs.dark)
@@ -275,7 +274,6 @@ class HubWireTest {
         assertFalse(decodedPrefs.autoUpdateCheck)
         assertEquals(42L, decodedPrefs.updateCheckedAt)
         assertEquals(3, decodedPrefs.updateNotified)
-        assertEquals(SessionSort.Manual, decodedPrefs.sessionSort)
     }
 
     @Test

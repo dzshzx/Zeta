@@ -115,13 +115,13 @@ func TestStateDeltaEmptyAndSingleBlockUpdates(t *testing.T) {
 		t.Fatalf("only sessions should be sent: %+v", dSess)
 	}
 
-	// 改排序：下发 side 与重新排序的 sessions，不重发 devices/conversations
-	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
+	// 触发搜索：下发 side 与过滤后的 sessions，不重发 devices/conversations
+	call[OKReply](t, c, "search", map[string]string{"query": "one"})
 	prevSeq = dc.state.Seq
 	dSide := dc.pull(t, c)
-	if dSide.Full || dSide.Seq <= prevSeq || dSide.Side == nil || dSide.Side.Sort != "created" ||
+	if dSide.Full || dSide.Seq <= prevSeq || dSide.Side == nil || !dSide.Side.Searching ||
 		dSide.Devices != nil || len(dSide.Conversations) != 0 {
-		t.Fatalf("unexpected blocks on sort change: %+v", dSide)
+		t.Fatalf("unexpected blocks on search change: %+v", dSide)
 	}
 }
 

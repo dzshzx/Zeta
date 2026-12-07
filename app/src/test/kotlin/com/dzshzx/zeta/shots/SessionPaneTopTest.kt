@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
@@ -37,7 +36,6 @@ class SessionPaneTopTest : ShotTest() {
         title: String,
         updated: Long,
         backend: String,
-        today: Boolean = false,
     ) =
         SessionSummary(
             id,
@@ -47,17 +45,16 @@ class SessionPaneTopTest : ShotTest() {
             "",
             updated,
             backend = backend,
-            today = today,
         )
 
     /** 手机本机先到：只有几天前的会话，多到占满一屏多。 */
     private val earlier =
         (1..30).map { session("e$it", "较早的对话 $it", todayStart - it * 86_400_000L, "local") }
 
-    /** 远程设备后到：今天的会话。 */
-    private val today =
+    /** 远程设备后到：更新的会话。 */
+    private val newer =
         (1..3).map {
-            session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1", today = true)
+            session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1")
         }
 
     private fun show(): Pair<ZetaRuntime, (List<SessionSummary>) -> Unit> {
@@ -76,10 +73,10 @@ class SessionPaneTopTest : ShotTest() {
     @Test
     fun newSessionsAboveShowWhenAtTop() {
         val (_, update) = show()
-        compose.onNodeWithText(Strings.sidebarEarlier()).assertIsDisplayed()
-        update((today + earlier).sortedByDescending { it.updated })
+        compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
+        update((newer + earlier).sortedByDescending { it.updated })
         settle()
-        compose.onNodeWithText(Strings.sidebarToday()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
         compose.onNodeWithText("今天的对话 1").assertIsDisplayed()
     }
 
@@ -91,24 +88,9 @@ class SessionPaneTopTest : ShotTest() {
         compose.mainClock.autoAdvance = false
         settle()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
-        update((today + earlier).sortedByDescending { it.updated })
+        update((newer + earlier).sortedByDescending { it.updated })
         settle()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarToday()).assertIsNotDisplayed()
-    }
-
-    @Test
-    fun switchingSortScrollsBackToTop() {
-        val (runtime, _) = show()
-        compose.mainClock.autoAdvance = true
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
-        compose.mainClock.autoAdvance = false
-        settle()
-        compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
-
-        runtime.sessionList.setSort(SessionSort.Manual)
-        settle()
-        compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
-        compose.onNodeWithText("较早的对话 1").assertIsDisplayed()
+        compose.onNodeWithText("今天的对话 1").assertIsNotDisplayed()
     }
 }

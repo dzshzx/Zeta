@@ -127,7 +127,7 @@ struct CoreTests {
             {"id":"dev-2","name":"old","target":"u@old","home":"/home/u","off":false,"fingerprint":"fp2"}]
             """
         let side = """
-            {"sort":"replied","searching":false,"search":"","background":[],\
+            {"searching":false,"search":"","background":[],\
             "alerts":[{"backend":"dev-1","id":"s-c-2","title":"后台","kind":"finished"}],\
             "failed":"临时失败"}
             """

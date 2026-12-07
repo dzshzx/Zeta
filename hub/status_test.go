@@ -22,24 +22,24 @@ func TestCurrentSessionStaysListed(t *testing.T) {
 	h.ListOnly(a.ID)
 	now := time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "old", Updated: now.Add(-48 * time.Hour).UnixMilli()}}})
-	// 新对话有了会话号、那边的列表还没推来：放在今天最前
+	// 新对话有了会话号、那边的列表还没推来：放在对话组最前
 	fresh := hostlink.Session{ID: "fresh", Backend: a.ID, Title: "新对话"}
 	g := h.Groups(now, fresh)
-	if !reflect.DeepEqual(ids(g.Today), []string{"fresh"}) || !reflect.DeepEqual(ids(g.Earlier), []string{"old"}) {
-		t.Errorf("groups %v %v", ids(g.Today), ids(g.Earlier))
+	if !reflect.DeepEqual(ids(g.Chats), []string{"fresh", "old"}) {
+		t.Errorf("groups %v", ids(g.Chats))
 	}
 	// 推来以后用那边的，不重复
 	d.Push(a.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "fresh", Title: "起好的标题", Updated: now.UnixMilli()}}})
 	g = h.Groups(now, fresh)
-	if len(g.Today) != 1 || g.Today[0].Title != "起好的标题" {
-		t.Errorf("today %+v", g.Today)
+	if len(g.Chats) != 2 || g.Chats[0].Title != "起好的标题" {
+		t.Errorf("chats %+v", g.Chats)
 	}
 	// 还没有会话号的、不在列着的设备上的不加
-	if g := h.Groups(now, hostlink.Session{Backend: a.ID}); len(g.Today) != 1 {
-		t.Errorf("no id: %v", ids(g.Today))
+	if g := h.Groups(now, hostlink.Session{Backend: a.ID}); len(g.Chats) != 2 {
+		t.Errorf("no id: %v", ids(g.Chats))
 	}
-	if g := h.Groups(now, hostlink.Session{ID: "x", Backend: b.ID}); len(g.Today) != 1 {
-		t.Errorf("other host: %v", ids(g.Today))
+	if g := h.Groups(now, hostlink.Session{ID: "x", Backend: b.ID}); len(g.Chats) != 2 {
+		t.Errorf("other host: %v", ids(g.Chats))
 	}
 }
 
@@ -210,8 +210,8 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 	h.ListOnly(a.ID)
 	now := time.Now()
 	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "recent", Title: "needle recent", Replied: 100, Created: 100, Updated: 100},
-		{ID: "other", Title: "unrelated", Replied: 50, Created: 50, Updated: 50},
+		{ID: "recent", Title: "needle recent", Replied: 100, Created: 100, Updated: 100, Rank: 100},
+		{ID: "other", Title: "unrelated", Replied: 50, Created: 50, Updated: 50, Rank: 50},
 	}})
 	hits := map[string]map[string]string{
 		a.ID: {"recent": "needle in recent", "old-agy": "needle in older agy", "old-mid": "needle in older mid"},
@@ -219,11 +219,11 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 	}
 	items := map[string]map[string]hostlink.Session{
 		a.ID: {
-			"old-agy": {ID: "old-agy", Title: "Older Agy", Harness: "agy", Archived: true, Replied: 200, Created: 200, Updated: 200},
-			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "claude", Replied: 80, Created: 80, Updated: 80},
-			"recent":  {ID: "recent", Title: "stale copy", Replied: 10},
+			"old-agy": {ID: "old-agy", Title: "Older Agy", Harness: "agy", Archived: true, Replied: 200, Created: 200, Updated: 200, Rank: 200},
+			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "claude", Replied: 80, Created: 80, Updated: 80, Rank: 80},
+			"recent":  {ID: "recent", Title: "stale copy", Replied: 10, Rank: 10},
 		},
-		b.ID: {"b-old": {ID: "b-old", Title: "B Older", Replied: 300}},
+		b.ID: {"b-old": {ID: "b-old", Title: "B Older", Replied: 300, Rank: 300}},
 	}
 	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		q := strings.ToLower(c.Str("query"))

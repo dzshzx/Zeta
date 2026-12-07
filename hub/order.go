@@ -5,62 +5,22 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 侧栏的排序（docs/desktop.md「界面」）：最新回答（Replied）、发起时间（Created）、手动排序（Rank，核心的 sessions.order 记的位置，
-// 没拖过的同 Created，见 docs/core.md「会话」）。选哪种存在这台电脑的设置里；三种都是新的、大的在上，相同时按 Key，先后不跳。
-// 手动排序时用鼠标拖动一行改位置（Move）：只在同一组里（置顶组内、其余组内）挪，新位置取落点上下两行的中间。
+// 侧栏全局手动排序（docs/core.md「会话」）：列表固定分「置顶」与「对话」两组，均按核心 sessions.order 记下的位置 Rank 降序排
+// （没拖过的会话默认以发起时间 Created 为初始位置，所以新会话自然排在最上面）；Rank 相同时按主机与会话号，先后不跳。
+// 任意时刻可直接拖动会话调整顺序：支持同组内换位，也支持跨组拖进置顶区置顶或拖回对话区取消置顶。
 
 // rankGap 是拖到一组的最上面、最下面时比挨着的那行大、小多少。
 const rankGap = 1000
 
-// Sort 是侧栏会话列表的排序。
-func (h *Hub) Sort() settings.SessionSort { return h.settings.SessionSort() }
-
-// SetSort 换侧栏会话列表的排序，存进这台电脑的设置。
-func (h *Hub) SetSort(mode settings.SessionSort) {
-	if mode == h.Sort() {
-		return
-	}
-	h.settings.SetSessionSort(mode)
-	h.revs.Side++
-	h.changed()
-}
-
-// compareIn 是排序 mode 下 a、b 的先后：所选的那个值大的在前，相同时按主机、会话号。
-func compareIn(mode settings.SessionSort, a, b hostlink.Session) int {
-	var by int
-	if mode == settings.SortManual {
-		by = cmp.Compare(b.Rank, a.Rank)
-	} else {
-		by = cmp.Compare(sortTime(mode, b), sortTime(mode, a))
-	}
-	return cmp.Or(by, strings.Compare(a.Backend, b.Backend), strings.Compare(a.ID, b.ID))
-}
-
-// startOfDay 是 now 所在时区当天零点的时刻（毫秒），「今天」那组从它算起。
-func startOfDay(now time.Time) int64 {
-	y, m, d := now.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
-}
-
-// inToday：按时间排序时会话 s 所选的那个时间不早于 today（startOfDay），归「今天」那组（置顶的另成一组，这里不看）；
-// 手动排序没有这一组，为假。
-func inToday(mode settings.SessionSort, s hostlink.Session, today int64) bool {
-	return mode != settings.SortManual && sortTime(mode, s) >= today
-}
-
-// sortTime 是排序 mode 下分「今天 / 更早」、排先后用的时间（毫秒）：发起时间或最新回答。
-func sortTime(mode settings.SessionSort, s hostlink.Session) int64 {
-	if mode == settings.SortCreated {
-		return s.Created
-	}
-	return s.Replied
+// compareRank 是 a、b 的先后：Rank 大的在前，相同时按主机、会话号。
+func compareRank(a, b hostlink.Session) int {
+	return cmp.Or(cmp.Compare(b.Rank, a.Rank), strings.Compare(a.Backend, b.Backend), strings.Compare(a.ID, b.ID))
 }
 
 // rankChange 是挪动时要改位置的一行：会话和它的新位置。
@@ -69,77 +29,166 @@ type rankChange struct {
 	rank float64
 }
 
-// CanMove：手动排序时，把会话 s 拖到 target 那一行的上半（below 为假）或下半落下能挪动它：两行在同一组里，挪完先后变了。
-// 不在手动排序、不在同一组（置顶和其余之间）、落回原处时为假。用的是上一次 Groups 算的分组。
-func (h *Hub) CanMove(s, target hostlink.Session, below bool) bool {
-	_, _, ok := h.placement(s, target, below)
+// CanMove：把会话 s 移到目标分组（targetPinned 决定是否置顶）里 target 的上方或下方是否有效：
+// 同组内挪完顺序变了，或跨组改变了置顶状态。target 为 nil 时仅允许跨组（例如拖入原本为空的置顶区，或拖到目标组首/尾）。
+// 使用上一次 Groups 计算的分组快照。
+func (h *Hub) CanMove(s hostlink.Session, target *hostlink.Session, targetPinned, below bool) bool {
+	_, _, _, ok := h.placement(s, target, targetPinned, below)
 	return ok
 }
 
-// Move 同 CanMove 那样把会话 s 挪到 target 的上面或下面，返回挪没挪：新位置取落点上下两行 Rank 的中间，拖到组的最上面、
-// 最下面时比挨着的那行大、小 rankGap；中间没有余地了（浮点数分不开）时，落点往下挨着的几行一起均匀重排。
-// 界面先改，各行的新位置经各自那台的 sessions.order 记下（核心改完经 sessions.watch 推来）；没改成的改回去，原因交给 failed（主线程上）。
-func (h *Hub) Move(s, target hostlink.Session, below bool, failed func(error)) bool {
-	list, at, ok := h.placement(s, target, below)
+// Move 同 CanMove 那样把会话 s 移到目标分组与位置，返回是否执行了移动：
+// 新位置取落点上下两行 Rank 的中间（首/尾比邻居大/小 rankGap，浮点数分不开时均匀重排）；
+// 跨组时一并变更置顶状态（sessions.pin）并同步写入新位置（sessions.order）。
+// 界面先乐观更新，失败时回滚并将原因交给 failed（主线程上）。
+func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, below bool, failed func(error)) bool {
+	list, at, crossGroup, ok := h.placement(s, target, targetPinned, below)
 	if !ok {
 		return false
 	}
 	changes := placeRanks(list, at)
-	if len(changes) == 0 {
+	if !crossGroup && len(changes) == 0 {
 		return false
 	}
+	var localPinKey string
+	if crossGroup && !targetPinned && h.pins.has(s) {
+		localPinKey = settings.PinKey(s.Backend, s.ID)
+		delete(h.pins.keys, localPinKey)
+	}
 	ranks := map[string]float64{}
-	old := map[string]float64{}
+	oldRanks := map[string]float64{}
 	var moved []hostlink.Session
 	for _, c := range changes {
 		key := Key(c.s)
-		ranks[key], old[key] = c.rank, c.s.Rank
+		ranks[key], oldRanks[key] = c.rank, c.s.Rank
 		moved = append(moved, c.s)
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
+	}
+	if crossGroup {
+		h.patch(s, func(x *hostlink.Session) { x.Pinned = targetPinned })
+		h.moveCrossGroup(s, targetPinned, localPinKey, moved, ranks, oldRanks, failed)
+		return true
+	}
+	h.orderMoved(moved, ranks, oldRanks, failed)
+	return true
+}
+
+func (h *Hub) orderMoved(moved []hostlink.Session, ranks, oldRanks map[string]float64, failed func(error)) {
+	if len(moved) == 0 {
+		return
 	}
 	h.each(moved, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		return core.OrderSession(ctx, s.ID, ranks[Key(s)])
 	}, func(s hostlink.Session, err error) {
 		if err != nil {
-			h.patch(s, func(x *hostlink.Session) {
-				if x.Rank == ranks[Key(s)] { // 这期间又改过的不动
-					x.Rank = old[Key(s)]
-				}
-			})
+			h.revertRank(s, ranks[Key(s)], oldRanks[Key(s)])
 		}
 	}, failed)
-	return true
 }
 
-// placement 是把 s 拖到 target 上半或下半落下后 s 那一组的先后（list，已经把 s 放到新位置）和 s 在里面的下标；挪不了时 ok 为假。
-func (h *Hub) placement(s, target hostlink.Session, below bool) (list []hostlink.Session, at int, ok bool) {
+func (h *Hub) moveCrossGroup(s hostlink.Session, targetPinned bool, localPinKey string, moved []hostlink.Session, ranks, oldRanks map[string]float64, failed func(error)) {
+	core := h.sessionsCall(s.Backend)
+	h.background(sessionsTimeout, func(ctx context.Context) func() {
+		if err := core.PinSession(ctx, s.ID, targetPinned); err != nil {
+			return func() {
+				if localPinKey != "" {
+					h.pins.keys[localPinKey] = true
+				}
+				h.patch(s, func(x *hostlink.Session) {
+					if x.Pinned == targetPinned {
+						x.Pinned = !targetPinned
+					}
+				})
+				for _, m := range moved {
+					h.revertRank(m, ranks[Key(m)], oldRanks[Key(m)])
+				}
+				if failed != nil {
+					failed(err)
+				}
+			}
+		}
+		return func() {
+			if localPinKey != "" {
+				logSave(h.settings.SetPins(slices.DeleteFunc(h.settings.Pins(), func(k string) bool { return k == localPinKey })))
+			}
+			h.orderMoved(moved, ranks, oldRanks, failed)
+		}
+	})
+}
+
+func (h *Hub) revertRank(s hostlink.Session, expected, old float64) {
+	h.patch(s, func(x *hostlink.Session) {
+		if x.Rank == expected { // 这期间又改过的不动
+			x.Rank = old
+		}
+	})
+}
+
+// placement 计算把会话 s 放到目标分组（targetPinned）中 target 上方或下方后的目标组顺序 list、s 在其中的下标 at 与是否跨组。
+func (h *Hub) placement(s hostlink.Session, target *hostlink.Session, targetPinned, below bool) (list []hostlink.Session, at int, crossGroup, ok bool) {
+	if s.ID == "" {
+		return nil, 0, false, false
+	}
 	v := &h.view
 	if !v.fresh {
 		v = h.sorted(v.now, v.current)
 	}
-	if h.Sort() != settings.SortManual || sameSession(s, target) {
-		return nil, 0, false
+	srcPinned, from := findInGroups(v.groups, s)
+	if from < 0 {
+		return nil, 0, false, false
 	}
-	for _, group := range [][]hostlink.Session{v.groups.Pinned, v.groups.Chats} {
-		from := slices.IndexFunc(group, func(x hostlink.Session) bool { return sameSession(x, s) })
-		to := slices.IndexFunc(group, func(x hostlink.Session) bool { return sameSession(x, target) })
-		if from < 0 || to < 0 {
-			continue
-		}
-		moving := group[from]
-		list = slices.Delete(slices.Clone(group), from, from+1)
-		if to > from {
-			to--
-		}
+	srcGroup := groupSlice(v.groups, srcPinned)
+	moving := srcGroup[from]
+	if target != nil && sameSession(s, *target) {
+		return nil, 0, false, false
+	}
+	crossGroup = srcPinned != targetPinned
+	if !crossGroup && target == nil {
+		return nil, 0, false, false
+	}
+	dstGroup := slices.Clone(groupSlice(v.groups, targetPinned))
+	if !crossGroup {
+		dstGroup = slices.Delete(dstGroup, from, from+1)
+	}
+	to, found := insertIndex(dstGroup, target, below)
+	if !found || (!crossGroup && to == from) {
+		return nil, 0, false, false
+	}
+	return slices.Insert(dstGroup, to, moving), to, crossGroup, true
+}
+
+func insertIndex(list []hostlink.Session, target *hostlink.Session, below bool) (int, bool) {
+	if target == nil {
 		if below {
-			to++
+			return len(list), true
 		}
-		if to == from {
-			return nil, 0, false // 落回原处
-		}
-		return slices.Insert(list, to, moving), to, true
+		return 0, true
 	}
-	return nil, 0, false // 不在同一组
+	to := slices.IndexFunc(list, func(x hostlink.Session) bool { return sameSession(x, *target) })
+	if to < 0 {
+		return 0, false
+	}
+	if below {
+		to++
+	}
+	return to, true
+}
+
+func findInGroups(g Groups, s hostlink.Session) (pinned bool, index int) {
+	if i := slices.IndexFunc(g.Pinned, func(x hostlink.Session) bool { return sameSession(x, s) }); i >= 0 {
+		return true, i
+	}
+	if i := slices.IndexFunc(g.Chats, func(x hostlink.Session) bool { return sameSession(x, s) }); i >= 0 {
+		return false, i
+	}
+	return false, -1
+}
+
+func groupSlice(g Groups, pinned bool) []hostlink.Session {
+	if pinned {
+		return g.Pinned
+	}
+	return g.Chats
 }
 
 // placeRanks 给 list（挪完的先后）里第 at 行定新位置，返回要改的行：取上下两行的中间，在最上面、最下面时比挨着的大、小 rankGap。
@@ -172,8 +221,10 @@ func between(list []hostlink.Session, at int, r float64) bool {
 // spread 是 placeRanks 没有余地时的重排：上界 hi 是 at 上面那行（在最上面时是下面那行加 rankGap），从 at 往下一行行加进来，
 // 直到在 hi 和下一行（到底了是 hi 往下每行 rankGap）之间均匀排得开。排不开（数太大，加减 rankGap 也分不开）时什么也不改。
 func spread(list []hostlink.Session, at int) []rankChange {
-	hi := list[at+1].Rank + rankGap
-	if at > 0 {
+	var hi float64
+	if at == 0 {
+		hi = list[1].Rank + rankGap
+	} else {
 		hi = list[at-1].Rank
 	}
 	for end := at + 1; end <= len(list); end++ {

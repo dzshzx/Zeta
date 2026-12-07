@@ -7,7 +7,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
@@ -90,7 +89,6 @@ class UpgradeFixtureTest : ShotTest() {
         awaitMain { deviceSettings.darkTheme == true }
         assertEquals(Backends.LOCAL, deviceSettings.backend)
         assertTrue(deviceSettings.allHosts)
-        assertEquals(SessionSort.Created, runtime.sessionList.sort)
         assertTrue(deviceSettings.autoLoadRemoteImages)
         assertFalse(deviceSettings.autoUpdateCheck)
         assertEquals(1_767_225_600_000L, deviceSettings.updateCheckedAt)

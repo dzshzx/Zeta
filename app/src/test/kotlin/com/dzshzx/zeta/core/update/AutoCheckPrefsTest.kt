@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.update
 
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.hub.HubPrefs
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -19,7 +18,6 @@ class AutoCheckPrefsTest {
             autoUpdateCheck = autoCheck,
             updateCheckedAt = 7L,
             updateNotified = 3,
-            sessionSort = SessionSort.Replied,
         )
 
     @Test

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,14 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -34,10 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
@@ -62,10 +58,9 @@ private class SeenContent {
 }
 
 /**
- * 列表停在最顶上时，内容一变也仍从最顶上显示，新插到上面的会话（今天的、置顶的）露出来。LazyColumn 默认按 key 盯住第一个可见项：
- * 「全部设备」下各台主机的列表先后到，先到的那台只有较早的会话时第一项是「更早」，另一台今天的会话插到它上面后，视野还钉在「更早」上。 用户往下翻过（第一个可见项不是第 0 项，或第 0
- * 项露了一部分）时不管，照 LazyColumn 的停在原来看的那一项。[content] 是眼前这份列表
- * （分组或搜索结果），换了对象才算变；在新内容排版之前（同一帧）requestScrollToItem，看的是上次排版的位置。
+ * 列表停在最顶上时，内容一变也仍从最顶上显示，新插到上面的会话（新建的、置顶的）露出来。LazyColumn 默认按 key 盯住第一个可见项：
+ * 「全部设备」下各台主机的列表先后到，后到主机里排在前面的会话插到上面后，视野仍停在旧首项上。用户往下翻过（第一个可见项不是第 0 项，或第 0 项露了一部分）时不管，照 LazyColumn
+ * 的停在原来看的那一项。[content] 是眼前这份列表（分组或搜索结果），换了对象才算变；在新内容排版之前（同一帧） requestScrollToItem，看的是上次排版的位置。
  */
 @Composable
 internal fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean = true) {
@@ -98,7 +93,6 @@ internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, ski
 internal fun PaneListLayer(
     activeBackdrop: PageLayerBackdrop?,
     fadeColor: Color,
-    deviceSettings: DeviceSettingsStore,
     sessionList: SessionList,
     listState: LazyListState,
     reorderDragging: Boolean,
@@ -109,53 +103,49 @@ internal fun PaneListLayer(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
+    farKeys: Set<String>,
     rows: RowContext,
-    onExitReorder: () -> Unit,
+    onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
-    onSort: (SessionSort) -> Unit,
-    onToggleReorder: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop)) {
         RowGlassHost(enabled = activeBackdrop != null, base = fadeColor) {
-            CompositionLocalProvider(LocalHostName provides rowHostName(deviceSettings)) {
-                LazyColumn(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-                            ),
-                    state = listState,
-                    userScrollEnabled = !reorderDragging,
-                    contentPadding = listPadding,
-                ) {
-                    if (!selecting && !searching) {
-                        item(key = "pane_background_tasks") {
-                            BackgroundTasksEntry(
-                                onOpen = {
-                                    onExitReorder()
-                                    onOpenBackgroundTasks()
-                                },
-                                modifier =
-                                    Modifier.padding(
-                                        start = PaneHorizontalPadding,
-                                        end = PaneHorizontalPadding,
-                                        bottom = 6.dp,
-                                    ),
-                            )
-                        }
+            LazyColumn(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                        ),
+                state = listState,
+                userScrollEnabled = !reorderDragging,
+                contentPadding = listPadding,
+            ) {
+                if (!selecting && !searching) {
+                    item(key = "pane_background_tasks") {
+                        BackgroundTasksEntry(
+                            onOpen = {
+                                onCancelDrag()
+                                onOpenBackgroundTasks()
+                            },
+                            modifier =
+                                Modifier.padding(
+                                    start = PaneHorizontalPadding,
+                                    end = PaneHorizontalPadding,
+                                    bottom = 6.dp,
+                                ),
+                        )
                     }
-                    paneItems(
-                        searching = searching,
-                        results = results,
-                        hits = hits,
-                        searchProgress = searchProgress,
-                        groups = groups,
-                        problem = sessionList.problem,
-                        rows = rows,
-                        onSort = onSort,
-                        onToggleReorder = onToggleReorder,
-                    )
                 }
+                paneItems(
+                    searching = searching,
+                    results = results,
+                    hits = hits,
+                    searchProgress = searchProgress,
+                    groups = groups,
+                    farKeys = farKeys,
+                    problem = sessionList.problem,
+                    rows = rows,
+                )
             }
         }
     }
@@ -168,64 +158,61 @@ private fun LazyListScope.paneItems(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
+    farKeys: Set<String>,
     problem: String?,
     rows: RowContext,
-    onSort: (SessionSort) -> Unit,
-    onToggleReorder: () -> Unit,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, problem, rows, onSort, onToggleReorder)
+    else groupItems(groups, farKeys, problem, rows)
 }
 
-/** 一组会话：标题一行，下面各个会话；空的不列。由 [trailing] 决定标题右边是否挂排序控件，[showPinMark] 决定行尾是否显示置顶图钉。 */
+/** 一组会话：标题一行，下面各个会话；空的不列。[draggable] 决定各行是否允许长按直接拖动排序。 */
 private fun LazyListScope.sessionGroup(
-    key: String,
+    headerKey: String,
     label: String,
     first: Boolean,
     list: List<SessionSummary>,
+    farKeys: Set<String>,
     rows: RowContext,
-    reordering: Boolean,
-    trailing: (@Composable () -> Unit)? = null,
+    draggable: Boolean,
+    inPinnedGroup: Boolean,
     showPinMark: Boolean = true,
 ) {
     if (list.isEmpty()) return
-    item(key = "h-$key") { SectionHeader(label, first = first, trailing = trailing) }
-    val displayed = if (reordering) rows.reorderState.displayList(key, list) else list
-    val canDrag = list.size >= 2
-    items(displayed, key = { it.pinKey }) { session ->
-        val dragging = reordering && rows.reorderState.isDragging(session.pinKey)
+    item(key = headerKey) { SectionHeader(label, first = first) }
+    itemsIndexed(list, key = { _, it -> it.pinKey }) { index, session ->
+        val rowDraggable = draggable && session.pinKey !in farKeys
+        val dragging = rowDraggable && rows.reorderState.isDragging(session.pinKey)
         val itemModifier =
             Modifier.animateItem(
                 fadeInSpec = null,
                 placementSpec = if (dragging) null else SessionItemPlacementSpec,
                 fadeOutSpec = null,
             )
-        if (reordering) {
-            val current = session.id == rows.currentSessionId
-            val selected = current || session.id == rows.flash
-            ReorderableRowFrame(
-                state = rows.reorderState,
-                groupKey = key,
-                group = list,
-                sessionKey = session.pinKey,
-                canDrag = canDrag,
-                selected = selected,
-                modifier = itemModifier,
-            ) { ringColor ->
-                SessionRowContent(
-                    session = session,
-                    highlighted = selected,
-                    status = rows.statusOf(session.id),
-                    draft = rowDraft(rows, session),
-                    showPin = showPinMark && session.pinKey in rows.pins,
-                    snippet = null,
-                    highlight = "",
-                    ringColor = ringColor,
-                )
+        val above = list.getOrNull(index - 1)?.takeIf { rowDraggable && it.pinKey !in farKeys }
+        val belowItem = list.getOrNull(index + 1)?.takeIf { rowDraggable && it.pinKey !in farKeys }
+        val moveUp =
+            remember(rows.sessionList, session, above, inPinnedGroup) {
+                above?.let { target ->
+                    { rows.sessionList.move(session, target, inPinnedGroup, below = false) }
+                }
             }
-        } else {
-            SessionItem(session, rows, modifier = itemModifier, showPinMark = showPinMark)
-        }
+        val moveDown =
+            remember(rows.sessionList, session, belowItem, inPinnedGroup) {
+                belowItem?.let { target ->
+                    { rows.sessionList.move(session, target, inPinnedGroup, below = true) }
+                }
+            }
+        SessionItem(
+            session = session,
+            rows = rows,
+            modifier = itemModifier,
+            showPinMark = showPinMark,
+            draggable = rowDraggable,
+            inPinnedGroup = inPinnedGroup,
+            moveUp = moveUp,
+            moveDown = moveDown,
+        )
     }
 }
 
@@ -273,26 +260,15 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
         else -> null
     }
 
-/** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；非置顶首组的标题右边是排序控件，仅置顶非空时兜底挂在置顶组。 */
+/** 平时的列表：固定分「置顶 / 对话」两组（看归档时为「已归档」），常态直接长按拖动排序，支持拖进/拖出置顶。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
+    farKeys: Set<String>,
     problem: String?,
     rows: RowContext,
-    onSort: (SessionSort) -> Unit,
-    onToggleReorder: () -> Unit,
 ) {
-    val sortButton: @Composable () -> Unit = {
-        SessionSortButton(
-            sort = groups.sort,
-            onSort = onSort,
-            canReorder = groups.canReorder && !rows.selecting,
-            reordering = rows.reordering,
-            onToggleReorder = onToggleReorder,
-        )
-    }
     if (problem != null) {
         item(key = "problem") {
-            // 列不出来是一句出错提醒（和别处页面上的出错同一个样子），点它重读
             NoticeBlock(
                 text = problem,
                 tone = StatusTone.Error,
@@ -310,64 +286,58 @@ private fun LazyListScope.groupItems(
             PageMessage(message = Strings.sidebarEmpty(), modifier = emptyModifier)
         }
     }
-    val pinned = groups.pinned
-    val today = groups.today
-    val canReorderRows = rows.reordering && groups.manual
-    val hasUnpinned = today.isNotEmpty() || groups.earlier.isNotEmpty()
+    val draggable = !groups.showArchived && !rows.selecting
+    val reorder = rows.reorderState
+    val dragging = draggable && reorder.draggingKey != null
+    val pinned = displayGroup(groups.pinned, farKeys, dragging, reorder::displayPinned)
+    val chats = displayGroup(groups.chats, farKeys, dragging, reorder::displayChats)
     sessionGroup(
-        "pinned",
-        Strings.sidebarPinned(),
+        headerKey = PinnedHeaderKey,
+        label = Strings.sidebarPinned(),
         first = true,
         list = pinned,
+        farKeys = farKeys,
         rows = rows,
-        reordering = canReorderRows,
-        trailing = sortButton.takeIf { !hasUnpinned },
+        draggable = draggable,
+        inPinnedGroup = true,
         showPinMark = false,
     )
-    sessionGroup(
-        "today",
-        Strings.sidebarToday(),
-        first = pinned.isEmpty(),
-        list = today,
-        rows = rows,
-        reordering = canReorderRows,
-        trailing = sortButton,
-    )
-    val restKey = if (groups.manual) "chats" else "earlier"
     val restLabel =
-        when {
-            groups.showArchived -> Strings.sidebarArchivedCount(groups.archived.size)
-            groups.manual -> Strings.sidebarChats()
-            else -> Strings.sidebarEarlier()
-        }
+        if (groups.showArchived) Strings.sidebarArchivedCount(groups.archived.size)
+        else Strings.sidebarChats()
     sessionGroup(
-        restKey,
-        restLabel,
-        first = pinned.isEmpty() && today.isEmpty(),
-        list = groups.earlier,
+        headerKey = ChatsHeaderKey,
+        label = restLabel,
+        first = pinned.isEmpty(),
+        list = chats,
+        farKeys = farKeys,
         rows = rows,
-        reordering = canReorderRows,
-        trailing = sortButton.takeIf { today.isEmpty() },
+        draggable = draggable,
+        inPinnedGroup = false,
+        showPinMark = false,
     )
 }
 
-/** 分组标题；[trailing]（排序按钮）靠右与标题文字垂直居中对齐，图标右缘对齐会话行文字缩进。 */
+private fun displayGroup(
+    source: List<SessionSummary>,
+    farKeys: Set<String>,
+    dragging: Boolean,
+    previewOf: (List<SessionSummary>) -> List<SessionSummary>,
+): List<SessionSummary> {
+    if (!dragging) return source
+    val preview = previewOf(source)
+    return if (farKeys.isEmpty()) preview else preview + source.filter { it.pinKey in farKeys }
+}
+
+/** 分组标题。 */
 @Composable
-private fun SectionHeader(
-    label: String,
-    first: Boolean,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    // 按钮比图标每边多出一圈，往外让出这一圈，图标的边才落在会话行文字的缩进上
-    val endPadding =
-        if (trailing != null) PaneHorizontalPadding + RowHorizontalPadding - SortButtonSize.inset
-        else PaneHorizontalPadding + RowHorizontalPadding
+private fun SectionHeader(label: String, first: Boolean) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(
                     start = PaneHorizontalPadding + RowHorizontalPadding,
-                    end = endPadding,
+                    end = PaneHorizontalPadding + RowHorizontalPadding,
                     top = if (first) 8.dp else 20.dp,
                     bottom = 6.dp,
                 ),
@@ -378,9 +348,5 @@ private fun SectionHeader(
             modifier = Modifier.weight(1f),
             insideMargin = PaddingValues(0.dp),
         )
-        if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            trailing()
-        }
     }
 }

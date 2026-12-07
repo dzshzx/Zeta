@@ -266,8 +266,7 @@ func (h *Hub) Results(current hostlink.Session, now time.Time) []hostlink.Sessio
 		added = true
 	}
 	if added {
-		mode := h.Sort()
-		slices.SortFunc(out, func(a, b hostlink.Session) int { return compareIn(mode, a, b) })
+		slices.SortFunc(out, compareRank)
 	}
 	return out
 }

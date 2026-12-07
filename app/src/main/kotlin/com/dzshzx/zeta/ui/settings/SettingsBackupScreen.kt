@@ -27,7 +27,6 @@ import com.dzshzx.zeta.core.SavedPromptStore
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionList
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.hub.HubBridge
@@ -376,7 +375,6 @@ internal fun backupSnapshot(
     out["autoLoadRemoteImages"] = prefs?.autoLoadRemoteImages ?: deviceSettings.autoLoadRemoteImages
     out["busySendMode"] = prefs?.busySendMode ?: deviceSettings.busySendMode
     out["autoUpdateCheck"] = prefs?.autoUpdateCheck ?: deviceSettings.autoUpdateCheck
-    out["sessionSort"] = (prefs?.sessionSort ?: sessionList.sort).key
 
     val localClaude =
         bridge?.config?.readLocalClaude(Backends.LOCAL)
@@ -592,7 +590,6 @@ private val HUB_STEPS =
         HubStep(setOf("defaultHarness")) { _, bridge, writes ->
             restoreHubDefaultHarness(bridge, writes)
         },
-        HubStep(setOf("sessionSort")) { _, bridge, writes -> restoreHubSort(bridge, writes) },
         HubStep(setOf("pinnedSessions")) { _, bridge, writes -> restoreHubPins(bridge, writes) },
         HubStep(setOf(SavedPrompts.KEY)) { prompts, _, writes ->
             restoreHubPrompts(prompts, writes)
@@ -649,11 +646,6 @@ private fun restoreHubClaude(bridge: HubBridge?, writes: Map<String, Any?>): Boo
             clearCompactPercent = "autoCompactPercent" in writes && pct == null,
             autoTitle = writes["autoTitle"] as? Boolean,
         ) != null
-}
-
-private fun restoreHubSort(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val sortKey = writes["sessionSort"] as? String ?: return true
-    return bridge?.sessions?.setSortSync(SessionSort.of(sortKey)) == true
 }
 
 private fun restoreHubPins(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {

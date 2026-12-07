@@ -134,8 +134,6 @@ type SessionRow struct {
 	Tasks    int
 	Snippet  string
 	Draft    string
-	// Today：按时间排序时它归「今天」那组（置顶了也照算）；只有 SessionRows 填，手动排序时为假。
-	Today bool
 }
 
 // SessionRow 计算单行会话的展示状态，供 Windows 与 iOS/Android 核心桥共用。
@@ -165,7 +163,7 @@ func (h *Hub) SessionRow(s, current hostlink.Session, local Local, locale, draft
 	}
 }
 
-// SessionRows 按当前搜索或排序状态一次性生成所有可见会话行的展示状态。列表已照所选的排序排好，各端照这个先后画。
+// SessionRows 按当前搜索或手动排序状态一次性生成所有可见会话行的展示状态。列表已按 Rank 排好，各端照这个先后画。
 func (h *Hub) SessionRows(now time.Time, current hostlink.Session, local Local, locale string, draftOf func(sessionID string) string) []SessionRow {
 	var list []hostlink.Session
 	if h.Searching() {
@@ -173,16 +171,13 @@ func (h *Hub) SessionRows(now time.Time, current hostlink.Session, local Local, 
 	} else {
 		list = h.Ordered(now, current)
 	}
-	mode, today := h.Sort(), startOfDay(now)
 	rows := make([]SessionRow, 0, len(list))
 	for _, s := range list {
 		draft := ""
 		if draftOf != nil {
 			draft = draftOf(s.ID)
 		}
-		row := h.SessionRow(s, current, local, locale, draft)
-		row.Today = inToday(mode, s, today)
-		rows = append(rows, row)
+		rows = append(rows, h.SessionRow(s, current, local, locale, draft))
 	}
 	return rows
 }
@@ -191,10 +186,8 @@ func (h *Hub) SessionRows(now time.Time, current hostlink.Session, local Local, 
 type SessionGroupKind string
 
 const (
-	GroupPinned  SessionGroupKind = "pinned"
-	GroupToday   SessionGroupKind = "today"
-	GroupEarlier SessionGroupKind = "earlier"
-	GroupChats   SessionGroupKind = "chats"
+	GroupPinned SessionGroupKind = "pinned"
+	GroupChats  SessionGroupKind = "chats"
 )
 
 // SessionGroup 是侧栏的一个非空会话分组。
@@ -203,13 +196,11 @@ type SessionGroup struct {
 	Sessions []hostlink.Session
 }
 
-// VisibleGroups 返回按统一展示顺序排列的所有非空会话分组（置顶 → 今天 → 更早 → 对话）。
+// VisibleGroups 返回按统一展示顺序排列的所有非空会话分组（置顶 → 对话）。
 func (h *Hub) VisibleGroups(now time.Time, current hostlink.Session) []SessionGroup {
 	g := h.Groups(now, current)
 	all := []SessionGroup{
 		{Kind: GroupPinned, Sessions: g.Pinned},
-		{Kind: GroupToday, Sessions: g.Today},
-		{Kind: GroupEarlier, Sessions: g.Earlier},
 		{Kind: GroupChats, Sessions: g.Chats},
 	}
 	out := make([]SessionGroup, 0, len(all))

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,7 +40,6 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
@@ -66,8 +66,8 @@ import kotlinx.coroutines.withContext
 internal val PaneHorizontalPadding = 16.dp
 
 /**
- * 侧栏：设备切换 + 新对话；“置顶 / 今天 / 更早”分组的历史会话；底部搜索框、归档入口和设置。 搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
- * 长按菜单里的“选择”进入多选（见 SessionSelection.kt），[revealed] 是侧栏是否正露在外面，收起时退出多选。
+ * 侧栏：设备切换 + 新对话；“置顶 / 对话”两组手动排序的历史会话；底部搜索框、归档入口和设置。搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
+ * 长按菜单里的“选择”进入多选（见 SessionSelection.kt），长按后不松手上下拖动即可排序或拖进/拖出置顶，[revealed] 是侧栏是否正露在外面，收起时退出多选。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -104,10 +104,7 @@ fun SessionPane(
     val reorderState = rememberSessionReorderState(listState, sessionList::move)
 
     val exitSelection: () -> Unit = { flow = flow.exitSelection() }
-    val exitReorder: () -> Unit = {
-        reorderState.cancel()
-        flow = flow.exitReorder()
-    }
+    val cancelDrag: () -> Unit = reorderState::cancel
     val dropFar: (Collection<SessionSummary>) -> Unit = { flow = flow.dropFarRevealed(it) }
     val exporter = rememberSessionExporter(onSavedMany = exitSelection)
     val pins = sessionList.pinnedKeys
@@ -122,26 +119,24 @@ fun SessionPane(
     val paneSearch = rememberPaneSearch(sessionList, needle)
     val results = paneSearch.results
 
-    // 先后照中枢推来的；调整顺序时不带只在本地定位的 farRevealed，免得对不在中枢列表里的会话发 move
-    val sort = sessionList.sort
+    // 先后照中枢推来的；加上存储页单独定位的 farRevealed
     val all =
         remember(
             sessions,
             flow.farRevealed,
-            flow.reordering,
             deviceSettings.backend,
             deviceSettings.allHosts,
         ) {
             withFarSessions(
                 sessions,
-                if (flow.reordering) emptyList() else flow.farRevealed,
+                flow.farRevealed,
                 deviceSettings.backend,
                 deviceSettings.allHosts,
             )
         }
+    val farKeys = remember(sessions, flow.farRevealed) { farKeysOf(sessions, flow.farRevealed) }
     val latestOnOpen by rememberUpdatedState(onOpen)
     val latestOnArchive by rememberUpdatedState(onArchive)
-    val latestQuery by rememberUpdatedState(query)
     val actions =
         remember(context, focusManager, conversations, sessionList, exporter, dropFar) {
             paneRowActions(
@@ -158,8 +153,8 @@ fun SessionPane(
             )
         }
     val groups =
-        remember(all, pins, flow.showArchived, sort) {
-            SessionGroups(all, pins, flow.showArchived, sort)
+        remember(all, pins, flow.showArchived) {
+            SessionGroups(all, pins, flow.showArchived)
         }
     ResetArchivedWhenEmpty(
         showArchived = flow.showArchived,
@@ -172,7 +167,11 @@ fun SessionPane(
         remember(selectable, flow.selectedIds) { chosenSessions(selectable, flow.selectedIds) }
 
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
-    KeepAtTop(listState, if (searching) results else groups, enabled = !flow.reordering)
+    KeepAtTop(
+        listState,
+        if (searching) results else groups,
+        enabled = reorderState.draggingKey == null,
+    )
     val revealState =
         rememberRevealEffect(
             revealed = revealed,
@@ -196,7 +195,6 @@ fun SessionPane(
                 flow.showArchived,
                 deviceSettings.backend,
                 deviceSettings.allHosts,
-                sort,
             ),
         skip = revealState.revealing,
     )
@@ -232,104 +230,93 @@ fun SessionPane(
         }
     val fadeColor = paneBaseColor()
     val effectiveSearchExpanded = flow.canExpandSearch(revealed)
-    val onSort =
-        remember(sessionList, reorderState) {
-            { nextSort: SessionSort ->
-                flow = applyPaneSort(flow, nextSort, sessionList, reorderState)
-            }
-        }
-    val onToggleReorder =
-        remember(focusManager, reorderState) {
-            {
-                flow =
-                    togglePaneReorder(
-                        flow = flow,
-                        queryBlank = latestQuery.isBlank(),
-                        focusManager = focusManager,
-                        reorderState = reorderState,
-                        onClearQuery = { query = "" },
-                    )
-            }
-        }
     val topScrolled = remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val isTopScrolled = remember(topScrolled) { { topScrolled.value } }
 
-    Box(modifier = modifier.width(width).fillMaxSize()) {
-        PaneListLayer(
-            activeBackdrop = paneBackdrop.takeIf { revealed },
-            fadeColor = fadeColor,
-            deviceSettings = deviceSettings,
-            sessionList = sessionList,
-            listState = listState,
-            reorderDragging = reorderState.draggingKey != null,
-            listPadding = listPadding,
-            selecting = flow.selecting,
-            searching = searching,
-            results = results,
-            hits = paneSearch.hits,
-            searchProgress = paneSearch.progress,
-            groups = groups,
-            rows = rows,
-            onExitReorder = exitReorder,
-            onOpenBackgroundTasks = onOpenBackgroundTasks,
-            onSort = onSort,
-            onToggleReorder = onToggleReorder,
-        )
-        PageBlurHost(paneBackdrop) {
-            PaneTopOverlay(
-                backdrop = paneBackdrop,
-                blurEnabled = revealed,
-                isScrolled = isTopScrolled,
-                surface = fadeColor,
-                onHeightChanged = { headerHeightPx = it },
-            ) {
-                PaneHeaderBar(
-                    selecting = flow.selecting,
-                    onExitReorder = exitReorder,
-                    chosenCount = chosen.size,
-                    allSelected = allSelected(flow.selectedIds, selectable),
-                    canSelectAll = selectable.isNotEmpty(),
-                    onToggleAll = { flow = flow.toggleSelectAll(selectable) },
-                    onExitSelection = exitSelection,
-                    onNewChat = {
-                        exitReorder()
-                        onNewChat()
-                    },
-                )
-            }
-            PaneBottomOverlay(
-                backdrop = paneBackdrop,
-                blurEnabled = revealed,
-                surface = fadeColor,
-                onHeightChanged = { footerHeightPx = it },
-            ) {
-                PaneFooter(
-                    selecting = flow.selecting,
-                    chosen = chosen,
-                    conversations = conversations,
-                    sessionList = sessionList,
-                    platform = platform,
-                    exporter = exporter,
-                    query = query,
-                    searchExpanded = effectiveSearchExpanded,
-                    searching = searching,
-                    showArchived = flow.showArchived,
-                    archivedCount = groups.archived.size,
-                    onQueryChange = { query = it },
-                    onSearchExpandedChange = { flow = flow.setSearchExpanded(it) },
-                    onShowArchived = { show ->
-                        flow = applyShowArchived(flow, show, reorderState)
-                    },
-                    onOpenSettings = {
-                        exitReorder()
-                        onOpenSettings()
-                    },
-                    onConfirm = { flow = flow.openConfirm(it) },
-                    onBatchDelete = { skipped, removable ->
-                        flow = flow.openBatchDelete(removable, skipped)
-                    },
-                    onDropFar = dropFar,
-                    onExitSelection = exitSelection,
+    CompositionLocalProvider(LocalHostName provides rowHostName(deviceSettings)) {
+        Box(modifier = modifier.width(width).fillMaxSize()) {
+            PaneListLayer(
+                activeBackdrop = paneBackdrop.takeIf { revealed },
+                fadeColor = fadeColor,
+                sessionList = sessionList,
+                listState = listState,
+                reorderDragging = reorderState.draggingKey != null,
+                listPadding = listPadding,
+                selecting = flow.selecting,
+                searching = searching,
+                results = results,
+                hits = paneSearch.hits,
+                searchProgress = paneSearch.progress,
+                groups = groups,
+                farKeys = farKeys,
+                rows = rows,
+                onCancelDrag = cancelDrag,
+                onOpenBackgroundTasks = onOpenBackgroundTasks,
+            )
+            PageBlurHost(paneBackdrop) {
+                PaneTopOverlay(
+                    backdrop = paneBackdrop,
+                    blurEnabled = revealed,
+                    isScrolled = isTopScrolled,
+                    surface = fadeColor,
+                    onHeightChanged = { headerHeightPx = it },
+                ) {
+                    PaneHeaderBar(
+                        selecting = flow.selecting,
+                        onCancelDrag = cancelDrag,
+                        chosenCount = chosen.size,
+                        allSelected = allSelected(flow.selectedIds, selectable),
+                        canSelectAll = selectable.isNotEmpty(),
+                        onToggleAll = { flow = flow.toggleSelectAll(selectable) },
+                        onExitSelection = exitSelection,
+                        onNewChat = {
+                            cancelDrag()
+                            onNewChat()
+                        },
+                    )
+                }
+                PaneBottomOverlay(
+                    backdrop = paneBackdrop,
+                    blurEnabled = revealed,
+                    surface = fadeColor,
+                    onHeightChanged = { footerHeightPx = it },
+                ) {
+                    PaneFooter(
+                        selecting = flow.selecting,
+                        chosen = chosen,
+                        conversations = conversations,
+                        sessionList = sessionList,
+                        platform = platform,
+                        exporter = exporter,
+                        query = query,
+                        searchExpanded = effectiveSearchExpanded,
+                        searching = searching,
+                        showArchived = flow.showArchived,
+                        archivedCount = groups.archived.size,
+                        onQueryChange = { query = it },
+                        onSearchExpandedChange = { flow = flow.setSearchExpanded(it) },
+                        onShowArchived = { show ->
+                            if (show) reorderState.cancel()
+                            flow = flow.setShowArchived(show)
+                        },
+                        onOpenSettings = {
+                            cancelDrag()
+                            onOpenSettings()
+                        },
+                        onConfirm = { flow = flow.openConfirm(it) },
+                        onBatchDelete = { skipped, removable ->
+                            flow = flow.openBatchDelete(removable, skipped)
+                        },
+                        onDropFar = dropFar,
+                        onExitSelection = exitSelection,
+                    )
+                }
+                DraggedSessionOverlay(
+                    state = reorderState,
+                    minTopPx = headerHeightPx,
+                    currentSessionId = currentSessionId,
+                    statusOf = statusOf,
+                    drafts = drafts,
                 )
             }
         }
@@ -344,11 +331,11 @@ fun SessionPane(
         },
     )
 
-    // 注册在多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
+    // 注册在多选与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选 -> 退出搜索 -> 关闭侧栏
     SearchBackHandler(
         revealed = revealed,
         backHandlerEnabled = backHandlerEnabled,
-        mode = flow.mode,
+        selecting = flow.selecting,
         active = query.isNotEmpty() || flow.searchExpanded,
         onExitSearch = {
             query = ""
@@ -358,20 +345,18 @@ fun SessionPane(
     PaneModeEffects(
         revealed = revealed,
         backHandlerEnabled = backHandlerEnabled,
-        mode = flow.mode,
-        canKeepReorder = groups.canReorder && !searching && !flow.selecting,
-        pinned = groups.pinned,
-        chats = groups.earlier,
+        selecting = flow.selecting,
+        pinned = remember(groups.pinned, farKeys) { excludeFar(groups.pinned, farKeys) },
+        chats = remember(groups.chats, farKeys) { excludeFar(groups.chats, farKeys) },
         reorderState = reorderState,
         onPaneHidden = {
             reorderState.cancel()
             flow = flow.onPaneHidden(queryEmpty = query.isEmpty())
         },
-        onExitMode = {
+        onExitSelection = {
             reorderState.cancel()
-            flow = flow.exitActiveMode()
+            flow = flow.exitSelection()
         },
-        onExitReorder = exitReorder,
     )
     SessionPaneDialogs(
         dialog = flow.dialog,
@@ -385,6 +370,19 @@ fun SessionPane(
         onDismiss = { flow = flow.dismissDialog() },
     )
 }
+
+/** 仅在本地定位缓存 [farRevealed] 中、尚未进入中枢主列表 [sessions] 的会话键集合。 */
+private fun farKeysOf(
+    sessions: List<SessionSummary>,
+    farRevealed: List<SessionSummary>,
+): Set<String> {
+    if (farRevealed.isEmpty()) return emptySet()
+    val base = sessions.mapTo(HashSet(sessions.size)) { it.pinKey }
+    return farRevealed.mapNotNullTo(HashSet()) { it.pinKey.takeIf { k -> k !in base } }
+}
+
+private fun excludeFar(list: List<SessionSummary>, farKeys: Set<String>): List<SessionSummary> =
+    if (farKeys.isEmpty()) list else list.filterNot { it.pinKey in farKeys }
 
 /** 构造单行会话的操作集合，把归档判定与流转更新集中收口。 */
 private fun paneRowActions(
@@ -437,45 +435,6 @@ private fun paneRowActions(
             onUpdateFlow { it.openDelete(prompt) }
         },
     )
-
-/** 切换侧栏原地调序态：已在调序时取消拖动并退出，否则清理焦点与空白搜索词后开启。 */
-private fun togglePaneReorder(
-    flow: SessionPaneFlowState,
-    queryBlank: Boolean,
-    focusManager: FocusManager,
-    reorderState: SessionReorderState,
-    onClearQuery: () -> Unit,
-): SessionPaneFlowState {
-    if (flow.reordering) {
-        reorderState.cancel()
-        return flow.exitReorder()
-    }
-    focusManager.clearFocus()
-    if (queryBlank) onClearQuery()
-    return flow.enterReorder(queryBlank = queryBlank)
-}
-
-/** 切换排序方式：切离手动排序时同步取消拖动并退出调序态，避免首帧错用调序行容器。 */
-private fun applyPaneSort(
-    flow: SessionPaneFlowState,
-    sort: SessionSort,
-    sessionList: SessionList,
-    reorderState: SessionReorderState,
-): SessionPaneFlowState {
-    if (sort != SessionSort.Manual) reorderState.cancel()
-    sessionList.setSort(sort)
-    return flow.onSortChanged(sort)
-}
-
-/** 切换归档视图：进入归档时同步取消拖动并退出调序态。 */
-private fun applyShowArchived(
-    flow: SessionPaneFlowState,
-    show: Boolean,
-    reorderState: SessionReorderState,
-): SessionPaneFlowState {
-    if (show) reorderState.cancel()
-    return flow.setShowArchived(show)
-}
 
 /** 存储页定位会话时的瞬态高亮与滚动状态。 */
 private class RevealUiState(val flash: String?, val revealing: Boolean)
@@ -590,33 +549,23 @@ private suspend fun findRevealTarget(
     return target
 }
 
-/** 多选与调整顺序模式的退出边界：侧栏收起、按返回键、不再满足条件，或后台推送改变拖动组成员时自动收口。 */
+/** 多选与拖动状态的退出边界：侧栏收起、按返回键，或后台推送改变拖动组成员时自动收口。 */
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,
     backHandlerEnabled: Boolean,
-    mode: SessionPaneMode,
-    canKeepReorder: Boolean,
+    selecting: Boolean,
     pinned: List<SessionSummary>,
     chats: List<SessionSummary>,
     reorderState: SessionReorderState,
     onPaneHidden: () -> Unit,
-    onExitMode: () -> Unit,
-    onExitReorder: () -> Unit,
+    onExitSelection: () -> Unit,
 ) {
-    val reordering = mode is SessionPaneMode.Reordering
     LaunchedEffect(revealed) { if (!revealed) onPaneHidden() }
-    LaunchedEffect(canKeepReorder, reordering) {
-        if (reordering && !canKeepReorder) onExitReorder()
-    }
-    LaunchedEffect(pinned, chats, reordering) {
-        if (!reordering) return@LaunchedEffect
-        reorderState.syncGroupMembers("pinned", pinned)
-        reorderState.syncGroupMembers("chats", chats)
-    }
+    LaunchedEffect(pinned, chats) { reorderState.syncGroups(pinned, chats) }
     BackHandler(
-        enabled = mode != SessionPaneMode.Browse && revealed && backHandlerEnabled,
-        onBack = onExitMode,
+        enabled = selecting && revealed && backHandlerEnabled,
+        onBack = onExitSelection,
     )
 }
 
@@ -624,7 +573,7 @@ private fun PaneModeEffects(
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
-    onExitReorder: () -> Unit,
+    onCancelDrag: () -> Unit,
     chosenCount: Int,
     allSelected: Boolean,
     canSelectAll: Boolean,
@@ -641,20 +590,20 @@ private fun PaneHeaderBar(
             onExit = onExitSelection,
         )
     } else {
-        PaneTopHeader(onExitReorder, onNewChat)
+        PaneTopHeader(onCancelDrag, onNewChat)
     }
 }
 
 /** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，单行与聊天页顶栏等高。 */
 @Composable
-private fun PaneTopHeader(onExitReorder: () -> Unit, onNewChat: () -> Unit) {
+private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
     Row(
         modifier =
             Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            HostSwitcher(forList = true, glass = true, onSelected = onExitReorder)
+            HostSwitcher(forList = true, glass = true, onSelected = onCancelDrag)
         }
         Spacer(Modifier.width(8.dp))
         IconActionButton(
@@ -671,14 +620,14 @@ private fun PaneTopHeader(onExitReorder: () -> Unit, onNewChat: () -> Unit) {
 private fun SearchBackHandler(
     revealed: Boolean,
     backHandlerEnabled: Boolean,
-    mode: SessionPaneMode,
+    selecting: Boolean,
     active: Boolean,
     onExitSearch: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(
-        enabled = revealed && backHandlerEnabled && mode == SessionPaneMode.Browse && active,
+        enabled = revealed && backHandlerEnabled && !selecting && active,
     ) {
         onExitSearch()
         focusManager.clearFocus()

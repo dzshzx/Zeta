@@ -111,7 +111,6 @@ object SettingsBackupCore {
             "autoUpdateCheck",
             "autoCompactPercent",
             "pinnedSessions",
-            "sessionSort",
             "defaultHarness",
             SavedPrompts.KEY,
         )
@@ -235,14 +234,6 @@ object SettingsBackupCore {
                 },
                 check = ::pinned,
                 write = { v -> (v as JsonArray).mapNotNull { it.text() }.toSet() },
-            ),
-            BackupKeySpec(
-                key = "sessionSort",
-                read = { prefs ->
-                    JsonPrimitive(SessionSort.of(prefs["sessionSort"] as? String).key)
-                },
-                check = { v -> choice(v, SessionSort.entries.map { it.key }) },
-                write = { v -> v.text() },
             ),
             BackupKeySpec(
                 key = "sharedFolders",

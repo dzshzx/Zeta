@@ -119,7 +119,6 @@ rules=(
   "$P/core/PrefsListStore.kt|$stored"
   "$P/core/ComposerDrafts.kt|$stored"
   "$P/core/SavedPrompts.kt|$stored"
-  "$P/core/SessionSort.kt|$stored"
   # 悬浮层、结果卡片、胶囊
   "$P/ui/overlay/*|$overlay"
   "$P/phone/Overlay.kt|$overlay"

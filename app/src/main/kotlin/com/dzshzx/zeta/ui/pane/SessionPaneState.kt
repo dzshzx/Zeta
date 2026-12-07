@@ -1,16 +1,13 @@
 package com.dzshzx.zeta.ui.pane
 
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.clipChars
 
-/** 侧栏列表互斥交互模式：常规浏览、多选批量操作与手动排序原地调序在编译期互斥，多选集合只存在于多选态内。 */
+/** 侧栏列表互斥交互模式：常规浏览与多选批量操作在编译期互斥，多选集合只存在于多选态内。 */
 internal sealed interface SessionPaneMode {
     data object Browse : SessionPaneMode
 
     data class Selecting(val selectedIds: Set<String>) : SessionPaneMode
-
-    data object Reordering : SessionPaneMode
 }
 
 /** 侧栏互斥弹窗流转态：同一时刻最多打开一个弹窗，编译期避免多弹窗同时为真。 */
@@ -47,9 +44,6 @@ internal data class SessionPaneFlowState(
 
     val selectedIds: Set<String>
         get() = (mode as? SessionPaneMode.Selecting)?.selectedIds.orEmpty()
-
-    val reordering: Boolean
-        get() = mode is SessionPaneMode.Reordering
 
     /** 仅在侧栏露出且处于常规浏览态时允许搜索框展开；上层覆盖页打开时保持原展开态，避免输入框被清空。 */
     fun canExpandSearch(revealed: Boolean): Boolean =
@@ -104,37 +98,15 @@ internal data class SessionPaneFlowState(
     fun exitSelection(): SessionPaneFlowState =
         if (mode is SessionPaneMode.Selecting) copy(mode = SessionPaneMode.Browse) else this
 
-    /** 进入原地调序态：清理远端定位项与残留弹窗，搜索词为空白时一并收起搜索框。 */
-    fun enterReorder(queryBlank: Boolean): SessionPaneFlowState =
-        copy(
-            mode = SessionPaneMode.Reordering,
-            dialog = SessionPaneDialog.None,
-            farRevealed = emptyList(),
-            searchExpanded = if (queryBlank) false else searchExpanded,
-        )
-
-    fun exitReorder(): SessionPaneFlowState =
-        if (mode is SessionPaneMode.Reordering) copy(mode = SessionPaneMode.Browse) else this
-
-    fun toggleReorder(queryBlank: Boolean): SessionPaneFlowState =
-        if (mode is SessionPaneMode.Reordering) exitReorder() else enterReorder(queryBlank)
-
-    /** 退出当前多选或调序态回到常规浏览。 */
-    fun exitActiveMode(): SessionPaneFlowState =
-        if (mode == SessionPaneMode.Browse) this else copy(mode = SessionPaneMode.Browse)
-
     fun setSearchExpanded(expanded: Boolean): SessionPaneFlowState =
         if (searchExpanded == expanded) this else copy(searchExpanded = expanded)
 
     fun collapseSearch(): SessionPaneFlowState =
         if (!searchExpanded) this else copy(searchExpanded = false)
 
-    /** 切换归档视图：进入归档时同步退出调序态。 */
+    /** 切换归档视图。 */
     fun setShowArchived(show: Boolean): SessionPaneFlowState =
-        copy(
-            showArchived = show,
-            mode = if (show && mode is SessionPaneMode.Reordering) SessionPaneMode.Browse else mode,
-        )
+        if (showArchived == show) this else copy(showArchived = show)
 
     fun resetArchivedIfEmpty(archivedEmpty: Boolean): SessionPaneFlowState =
         if (showArchived && archivedEmpty) copy(showArchived = false) else this
@@ -154,15 +126,7 @@ internal data class SessionPaneFlowState(
             farRevealed = emptyList(),
         )
 
-    /** 切换排序方式：切离手动排序时同步退出调序态，避免首帧错用调序行容器。 */
-    fun onSortChanged(sort: SessionSort): SessionPaneFlowState =
-        if (sort != SessionSort.Manual && mode is SessionPaneMode.Reordering) {
-            copy(mode = SessionPaneMode.Browse)
-        } else {
-            this
-        }
-
-    /** 侧栏收起时退出多选/调序、关闭残留弹窗与远端定位项；仅在搜索词为空时收起搜索框，保留非空搜索结果。 */
+    /** 侧栏收起时退出多选、关闭残留弹窗与远端定位项；仅在搜索词为空时收起搜索框，保留非空搜索结果。 */
     fun onPaneHidden(queryEmpty: Boolean): SessionPaneFlowState =
         copy(
             mode = SessionPaneMode.Browse,
@@ -184,30 +148,34 @@ internal data class SessionPaneFlowState(
         copy(dialog = SessionPaneDialog.None, searchExpanded = false)
 }
 
-/** 侧栏眼前这份列表的分组：按时间排序时分「置顶 / 今天 / 更早」，手动排序时分「置顶 / 对话」，看归档时只有「已归档」一组。 [archived] 是全部归档的会话，底部的入口看它。 */
+/** 侧栏眼前这份列表的分组：固定分「置顶 / 对话」两组，看归档时只有「已归档」一组。[archived] 是全部归档的会话，底部的入口看它。 */
 internal class SessionGroups(
     all: List<SessionSummary>,
     pins: Set<String>,
     val showArchived: Boolean,
-    val sort: SessionSort,
 ) {
-    val archived = all.filter { it.archived }
-    val visible = all.filter { it.archived == showArchived }
-    val manual = !showArchived && sort == SessionSort.Manual
-    // 置顶只在主列表里单独成组
-    val pinned = if (showArchived) emptyList() else visible.filter { it.pinKey in pins }
-    private val unpinned = if (pinned.isEmpty()) visible else visible - pinned.toSet()
-    // 归不归「今天」由中枢按所选的时间算好（[SessionSummary.today]）
-    val today = if (showArchived || manual) emptyList() else unpinned.filter { it.today }
-    val earlier = if (showArchived || manual) unpinned else unpinned.filterNot { it.today }
+    val archived: List<SessionSummary>
+    val visible: List<SessionSummary>
+    val pinned: List<SessionSummary>
+    val chats: List<SessionSummary>
 
-    /** 手动排序且至少有一组包含两条及以上会话时，可以进入调整顺序模式。 */
-    val canReorder: Boolean
-        get() = manual && (pinned.size >= 2 || earlier.size >= 2)
+    init {
+        val (archivedList, activeList) = all.partition { it.archived }
+        archived = archivedList
+        visible = if (showArchived) archivedList else activeList
+        if (showArchived) {
+            pinned = emptyList()
+            chats = visible
+        } else {
+            val (pinnedList, chatsList) = visible.partition { it.pinKey in pins }
+            pinned = pinnedList
+            chats = chatsList
+        }
+    }
 
     /** 列表里自上而下的几组，定位会话时按它算位置。 */
     val listed: List<List<SessionSummary>>
-        get() = listOf(pinned, today, earlier)
+        get() = listOf(pinned, chats)
 }
 
 /** 中枢推来的列表加上单独取来的 [far]（过滤非当前主机且已在列表里的不重复）：它们不在最近的 100 个里，接在最后。 */

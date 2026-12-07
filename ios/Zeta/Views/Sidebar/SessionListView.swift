@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 会话列表：置顶的一组在上，其余按核心排好的先后（排序在顶栏菜单里选）；在搜时换成搜索结果。
-/// 行上左滑归档、删除，右滑置顶，长按有全部操作；「选择」进多选，底栏批量结束、归档、删除。手动排序时编辑状态下能拖动。
-/// 顶上一行进后台任务面板。顶栏左边选列哪台设备，右边新对话和更多（排序、选择、已归档、设置）。
+/// 会话列表：固定分「置顶 / 对话」两组并按全局手动顺序排列；在搜时换成搜索结果。
+/// 行上左滑归档、删除，右滑置顶，长按有全部操作；「选择」进多选，底栏批量结束、归档、删除，编辑状态下可直接拖动排序。
+/// 顶上一行进后台任务面板。顶栏左边选列哪台设备，右边新对话和更多（选择、已归档、设置）。
 struct SessionListView: View {
     @Environment(AppModel.self) private var model
     @Binding var selection: Route?
@@ -60,8 +60,8 @@ struct SessionListView: View {
             searchSection
         } else {
             tasksEntry
-            section("置顶", rows.filter(\.pinned))
-            section("对话", rows.filter { !$0.pinned })
+            section("置顶", rows.filter(\.pinned), pinned: true)
+            section("对话", rows.filter { !$0.pinned }, pinned: false)
         }
     }
 
@@ -95,29 +95,27 @@ struct SessionListView: View {
         }
     }
 
-    /// 一组会话；没有会话时整组不显示。手动排序时能拖动（编辑状态下）。
+    /// 一组会话；没有会话时整组不显示。编辑状态下可拖动排序。
     @ViewBuilder
-    private func section(_ title: LocalizedStringKey, _ list: [SessionRow]) -> some View {
+    private func section(_ title: LocalizedStringKey, _ list: [SessionRow], pinned: Bool) -> some View {
         if !list.isEmpty {
             Section(title) {
                 ForEach(list, id: \.key) { rowView($0) }
-                    .onMove(perform: model.state.side.sort == "manual" ? mover(list) : nil)
+                    .onMove { move(list, pinned: pinned, $0, $1) }
             }
         }
     }
 
-    private func mover(_ list: [SessionRow]) -> (IndexSet, Int) -> Void {
-        { from, offset in move(list, from, offset) }
-    }
-
     /// 拖动落下：落在第 offset 行之前，就是那一行的上半；拖到最后是最后一行的下半（hub.Move）。
-    private func move(_ list: [SessionRow], _ from: IndexSet, _ offset: Int) {
+    private func move(_ list: [SessionRow], pinned: Bool, _ from: IndexSet, _ offset: Int) {
         guard let index = from.first, !list.isEmpty else { return }
         let row = list[index]
         let below = offset >= list.count
         let target = list[below ? list.count - 1 : offset]
-        model.perform("move", ["backend": row.backend, "id": row.id, "below": below,
-                               "target": ["backend": target.backend, "id": target.id]])
+        model.perform("move", [
+            "backend": row.backend, "id": row.id, "target_pinned": pinned, "below": below,
+            "target": ["backend": target.backend, "id": target.id]
+        ])
     }
 
     private func rowView(_ row: SessionRow) -> some View {
@@ -155,10 +153,6 @@ struct SessionListView: View {
         }
     }
 
-    private var sortBinding: Binding<String> {
-        Binding { model.state.side.sort } set: { model.perform("sort", ["sort": $0]) }
-    }
-
     private var chosen: [SessionRow] { all.filter { picked.contains($0.key) } }
 
     @ToolbarContentBuilder
@@ -189,11 +183,6 @@ struct SessionListView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Menu("更多", systemImage: "ellipsis.circle") {
-                    Picker("排序", selection: sortBinding) {
-                        Text("最新回答").tag("replied")
-                        Text("发起时间").tag("created")
-                        Text("手动排序").tag("manual")
-                    }
                     Button("选择", systemImage: "checkmark.circle") { editing = true }
                     Button("已归档", systemImage: "archivebox") { archivedShown = true }
                     Divider()

@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SessionList
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -48,7 +47,7 @@ class HubControlSyncTest {
         transport =
             InMemoryHubTransport().apply {
                 onCall("prefs") { PREFS }
-                onCall("sort") {
+                onCall("refresh") {
                     controlBusy.set(true)
                     sortEntered.countDown()
                     sortGate.await(5, TimeUnit.SECONDS)
@@ -111,11 +110,11 @@ class HubControlSyncTest {
         transport.onCall("pins.list") {
             buildJsonObject { put("pins", buildJsonArray { add(JsonPrimitive("p1")) }) }
         }
-        transport.onCall("sort") {
+        transport.onCall("refresh") {
             pins.set(bridge.sessions.listPins())
             InMemoryHubTransport.OK_REPLY
         }
-        bridge.sessions.setSort(SessionSort.Manual)
+        bridge.sessions.refresh()
         bridge.flush()
 
         assertEquals("控制线程上的同步调用应直接执行而不是排队等自己", setOf("p1"), pins.get())
@@ -125,7 +124,7 @@ class HubControlSyncTest {
     fun closeReleasesCallerWaitingOnQueuedSyncCall() {
         holdControlQueue()
         val result = AtomicReference<Boolean?>(null)
-        val caller = thread { result.set(bridge.sessions.setSortSync(SessionSort.Manual)) }
+        val caller = thread { result.set(bridge.sessions.setDeviceCwdSync("local", "/workspace")) }
         awaitBlocked(caller)
         bridge.close()
         caller.join(5_000L)
@@ -167,8 +166,8 @@ class HubControlSyncTest {
     }
 
     private fun holdControlQueue() {
-        bridge.sessions.setSort(SessionSort.Manual)
-        assertTrue("排序写应已占住控制队列", sortEntered.await(5, TimeUnit.SECONDS))
+        bridge.sessions.refresh()
+        assertTrue("前置任务应已占住控制队列", sortEntered.await(5, TimeUnit.SECONDS))
     }
 
     /** 等 [worker] 进入等待（阻塞在 future 或写入标记上），确认它的请求已经发出。 */
@@ -187,7 +186,6 @@ class HubControlSyncTest {
         val PREFS = buildJsonObject {
             put("dark", false)
             put("auto_update_check", true)
-            put("session_sort", "replied")
         }
     }
 }

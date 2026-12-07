@@ -2,22 +2,16 @@ package ui
 
 import (
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
-// 侧栏的排序（docs/desktop.md「界面」，排法在 hub/order.go）：第一个分组标题那一行的右边是排序按钮，鼠标在侧栏上
-// 或菜单开着时才显示（照 ChatGPT 客户端列表标题行的操作按钮），菜单里三种排序，当前那项打勾。手动排序时用鼠标左键按住
-// 一行拖动改位置（mygo 的 Drag、Drop：移动几个像素才算拖，不拖就是单击；右键不拖），拖到哪一行的上半、下半，
-// 那行的上沿、下沿就显示一条横线，只在同一组里落得下。
-
-// sortState 是侧栏排序的界面状态。
-type sortState struct {
-	menu    bool // 排序菜单开着
-	hovered bool // 鼠标在侧栏上（这一帧建侧栏时读的）
-}
+// 侧栏的全局手动排序拖动（docs/desktop.md「界面」，排法在 hub/order.go）：
+// 列表固定分「置顶 / 对话」两组，按 Rank 降序（新会话默认在最上面），常态下用鼠标左键按住一行拖动改位置
+// （mygo 的 Drag、Drop：移动几个像素才算拖，不拖就是单击；右键不拖）。拖到某一行上半或下半，那行的上沿或下沿就显示一条横线，
+// 支持同组换位与跨组拖进置顶区/拖回对话区；还没有置顶会话时，把普通对话拖到「对话」标题行上即可置顶。
 
 // movingRow 是拖动中的那一行（mygo 拖的值）。
 type movingRow struct{ s hostlink.Session }
@@ -31,52 +25,63 @@ const (
 	lineBelow
 )
 
-// sortModes 是排序菜单的三项，按菜单里的先后。
-var sortModes = []struct {
-	mode  settings.SessionSort
-	label func() string
-}{
-	{settings.SortReplied, locales.SidebarSortReplied},
-	{settings.SortCreated, locales.SidebarSortCreated},
-	{settings.SortManual, locales.SidebarSortManual},
-}
-
-// groupTitle 是一组会话的小标题；first 的那一组（列表最上面）右边带排序按钮。
-func (a *App) groupTitle(c *ui.Context, title string, first bool) {
-	if !first {
-		sectionTitle(c, title, false)
+// groupTitle 是一组会话的小标题；普通列表的「对话」标题行同时作为跨组拖放接收区：
+// 当还没有置顶会话时，把普通对话拖到该标题行松手可直接置顶；把置顶会话拖到该标题行松手可取消置顶并置于对话组首位。
+func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string, first, hasPinned, movable bool) {
+	if !movable || kind != hub.GroupChats {
+		sectionTitle(c, title, first)
 		return
 	}
-	// 和别的标题一样高的位置写字，按钮的高度由行吃掉，显不显示按钮这一行都一样高
-	ui.Row(c).FillWidth().Height(26).Padding(2, 12, 0, 20).AlignItems(ui.Center).Children(func() {
-		sectionText(c, title).Grow(1).MinWidth(0).SingleLine()
-		if a.order.hovered || a.order.menu {
-			a.sortButton(c)
-		}
+	top := float32(16)
+	if first {
+		top = 6
+	}
+	header := ui.Box(c.Key("group:"+string(kind))).FillWidth().Padding(top, 20, 4, 20)
+	line := a.chatsHeaderDrop(header, hasPinned)
+	header.Children(func() {
+		widget.SectionHeading(c, title)
+		line.draw(c)
 	})
 }
 
-// sortButton 是排序按钮和它的菜单。
-func (a *App) sortButton(c *ui.Context) {
-	h := a.hub
-	widget.MenuButtonOpen(c.Key("sort"), &a.order.menu, func(t ui.Element) {
-		widget.FlatButtonOf(c, t, widget.IconSort, locales.SidebarSort(), 24, 16)
-	}, func(m *widget.Menu) {
-		current := h.Sort()
-		for _, o := range sortModes {
-			if m.Choice(o.label(), o.mode == current) {
-				h.SetSort(o.mode)
+func (a *App) chatsHeaderDrop(header ui.Element, hasPinned bool) dropLine {
+	targetPinned := func(s hostlink.Session) (bool, bool) {
+		if !a.hub.Pinned(s) {
+			// 无置顶会话时，把普通会话拖到「对话」标题上直接置顶
+			if !hasPinned {
+				return true, true
 			}
+			return false, false
 		}
-	})
+		// 置顶会话拖到「对话」标题上取消置顶并排到对话组首位
+		return false, true
+	}
+	if m, ok := ui.Drop[movingRow](header); ok {
+		if dstPinned, allow := targetPinned(m.s); allow {
+			a.hub.Move(m.s, nil, dstPinned, false, a.failed(locales.SessionMoveFailed()))
+		}
+		return noLine
+	}
+	m, ok := ui.DragOver[movingRow](header)
+	if !ok {
+		return noLine
+	}
+	dstPinned, allow := targetPinned(m.s)
+	if !allow || !a.hub.CanMove(m.s, nil, dstPinned, false) {
+		return noLine
+	}
+	if dstPinned {
+		return lineAbove
+	}
+	return lineBelow
 }
 
-// canDrag：侧栏的会话行这时能拖动改位置——手动排序、没在多选（搜索结果、归档里的行本来就不拖）。
+// canDrag：侧栏的会话行这时能拖动改位置——没在多选（搜索结果、归档里的行本来就不拖）。
 func (a *App) canDrag() bool {
-	return a.hub.Sort() == settings.SortManual && len(a.ops.selected) == 0
+	return len(a.ops.selected) == 0
 }
 
-// movable 让会话 s 的这一行能拖、能接住拖来的行：落下时挪过去（hub.Move），拖着经过时返回要显示的横线。
+// movable 让会话 s 的这一行能拖、能接住拖来的行：落下时挪过去（hub.Move，支持同组与跨组），拖着经过时返回要显示的横线。
 func (a *App) movable(row ui.Element, s hostlink.Session) dropLine {
 	row.Drag(movingRow{s})
 	if row.Dragging() {
@@ -86,8 +91,9 @@ func (a *App) movable(row ui.Element, s hostlink.Session) dropLine {
 		_, y, _ := row.PointerPosition()
 		return y >= row.LayoutBounds().H/2
 	}
+	targetPinned := a.hub.Pinned(s)
 	if m, ok := ui.Drop[movingRow](row); ok {
-		a.hub.Move(m.s, s, below(), a.failed(locales.SessionMoveFailed()))
+		a.hub.Move(m.s, &s, targetPinned, below(), a.failed(locales.SessionMoveFailed()))
 		return noLine
 	}
 	m, ok := ui.DragOver[movingRow](row)
@@ -96,7 +102,7 @@ func (a *App) movable(row ui.Element, s hostlink.Session) dropLine {
 	}
 	b := below()
 	switch {
-	case !a.hub.CanMove(m.s, s, b):
+	case !a.hub.CanMove(m.s, &s, targetPinned, b):
 		return noLine
 	case b:
 		return lineBelow

@@ -48,7 +48,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 小胶囊（`Pill.kt`）：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（32dp 高、`tonalFill` 底、footnote1 字），只在交互和选中色上不同：`SelectPill` 可选中（一排筛选项、开关、多选的星期几），选中时主题色实底加反白字；`ActionPill` 点了做一件事（跳到某个目录、载入更早的消息、行尾的登录和重连），可以有载入态 `loading`，一处里最主要的那个动作加 `primary`（主题色实底）；`LabelPill` 只展示（文件名、图片取不到这类说明），可以点了复制，可带尾部内容。胶囊统一限宽 240dp（`PillMaxWidth`），`SelectPill` 窄一档是 160dp（一排里并列几个，长名字也要给旁边留出位置），字放不下时省略。`TextTag` 是比胶囊小一档的纯文字标签，标在名字旁边说明属性（频道、工具名，`mono` 用等宽字）。
 - `DropdownPill`（`Menus.kt`）：带下拉箭头的入口（设备切换、Agent 和模型切换），显示当前选的值，和同一个 `Box` 里的 `AnchoredMenu` 配着用。至少 38dp 高，底色和小胶囊同一档 `tonalFill`，下拉箭头与行尾/折叠箭头统一用 `onSurfaceVariantActions`，最宽也是 240dp（`PillMaxWidth`），名字太长时省略名字、箭头留着；不给 `cornerRadius` 是胶囊（聊天页中间），给了是这一档圆角的超椭圆矩形（侧栏顶部，和旁边的入口块并排）。它的菜单写 `AnchoredMenu(…, coverAnchor = true)`：菜单至少和入口一样宽（不超过菜单最宽），盖住整个入口，入口两头不从菜单两边露出来；别的锚不用。
 - `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
-- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`，打开时一级菜单只盖一层蒙层、不缩小，两层左右对齐）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
+- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`，打开时一级菜单只盖一层蒙层、不缩小，两层左右对齐）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`、`DialogSummaryText`（`Dialogs.kt`）：玻璃对话框（模糊页面背景；居中的标题折行时各行排得一样长，不让末行只剩一两个字；说明按普通段落断行，排出来一两行居中、超过两行左对齐，长说明照样传 `summary`，不挪进 `customContent` 自己排；排在别的内容后面的另一段说明用 `DialogSummaryText`，同一条规矩），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框与半屏弹层里的单选、复选、开关行（`kind`），单选常驻圆形单选框、多选常驻圆角方形复选框、圆圈首行顶部对齐、选中带柔和主题色底，支持 `badge` 克制小签（如「推荐」）、行内代码底块与 `showDivider` 细分割线，放在 `PageDialog`、`ConfirmDialog` 或 `PageBottomSheet` 的 `GlassSectionCard` 里。`DialogSectionTitle(title, annotatedTitle, summary, error, badge)`：问答或确认弹层里一组选项的全宽深色半粗体题干标题（字号高于下方选项），需要补充规则（如「可多选」）时在下方附中性 `TextTag`，下面可接说明或报错。
 
@@ -110,9 +110,9 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ## 侧栏的会话列表
 
-- 主列表按中枢下发的已排序列表与 `today` 标记直接分组展示（排序规则见 `docs/core.md`「会话」）：最新回答与发起时间下分「置顶 / 今天 / 更早」，手动排序下分「置顶 / 对话」，归档视图下为「已归档」。
-- 换排法的入口是列表第一组标题那一行右边的排序按钮（`ui/pane/SessionSortButton.kt`，常显，读屏念「排序」和当前的排法），点开玻璃菜单列三种，当前的打勾。处于手动排序且至少有一组包含两条及以上会话时，排序按钮左侧出现同尺寸的线性调序图标（菜单底部未在调序态时也列出「调整顺序」）：点击原地开启调序态（`ui/pane/SessionReorder.kt`），页面顶栏、底栏与行内状态均保持原样，行上没有把手，列表开头多一句怎么拖、怎么结束，图标原地变为中性浅灰圆底的对勾，短长按任意可拖动会话行即可浮起并在同组内拖动换位（轻滑照常滚动列表），松手时列表先把它挪到落点，再经中枢 `move` 改位置（新位置由中枢算、记到对应主机，排好的列表随后推来）；再次点击对勾、按返回键、搜索或收起侧栏自动退出。排序偏好随设置备份保存。
-- 被选中的那一行用透明玻璃底加主色字（`ui/pane/SessionRowGlass.kt`，和顶栏玻璃圆钮同一种材质）：平时是正看着的对话，多选时换成勾上的那些，正看着的不再单独标出；调序态里正看着的也是玻璃。玻璃取样的是列表下面单独录的一层侧栏底色（`RowGlassHost`），列表本身在侧栏毛玻璃的录制范围里，不能拿它取样，否则会自己采自己；毛玻璃关着时退回 `paneCardColor()` 实底。
+- 主列表按中枢下发的全局手动顺序固定分「置顶 / 对话」两组展示（归档视图下为「已归档」，排序规则见 `docs/core.md`「会话」），新会话默认排在「对话」首位，后台回复不会让列表跳动。
+- 常态主列表支持直接长按拖动排序（`ui/pane/SessionReorder.kt`、`ui/components/miuix/LongPressMenu.kt`）：长按会话行弹出玻璃菜单，松手则停留在菜单；长按后手指不松开直接上下拖动则立即收起菜单，浮起完整一行的液态玻璃卡片（位于 `PageBlurHost(paneBackdrop)` 内，直接采样侧栏列表做毛玻璃透射），原槽位隐身留空、其余行实时平滑让位。支持同组换位与跨组拖进置顶/拖回对话（原本无置顶时拖过「对话」标题上方自动现出「置顶」组），松手先乐观更新本地列表与置顶状态，再经中枢 `move` 落盘；读屏用户可通过会话行的无障碍自定义操作「上移 / 下移」完成调序。
+- 被选中的那一行用透明玻璃底加主色字（`ui/pane/SessionRowGlass.kt`，和顶栏玻璃圆钮同一种材质）：平时是正看着的对话，多选时换成勾上的那些，正看着的不再单独标出。玻璃取样的是列表下面单独录的一层侧栏底色（`RowGlassHost`），列表本身在侧栏毛玻璃的录制范围里，不能拿它取样，否则会自己采自己；毛玻璃关着时退回 `paneCardColor()` 实底。
 - 长按会话行弹出精简菜单：第一组为「置顶 / 取消置顶」「选择」「结束」（仅运行中显示）和「归档 / 取消归档」，分隔线下为「更多」二级菜单（含「重命名」「复制链接」「导出」「分享」及分隔线下的红色「删除」）。「复制链接」复用中枢生成的侧栏会话链接（`session_link`）。
 
 ## 聊天页的图片
@@ -166,7 +166,7 @@ Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfm
 | 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；要区分「拒绝」和「随手关掉」给 `onCancel`）、`NoticeDialog`、`TextInputDialog` |
 | 自定义对话框 | `PageDialog(customContent = { 内容，左右留 DialogContentPadding }) { ButtonBar(…) }`，主操作 `ButtonBarAction(…, role = ButtonRole.Primary)` |
 | 底部弹层（如聊天页的 MCP 服务器面板 `ui/chat/McpSheet.kt`） | Miuix 的 `GlassBottomSheet(backdrop = LocalPageBackdrop.current, title, endAction)`，放在页面的 Scaffold 里（和对话框一样）；组内的行装进 `GlassCard`，标题右边的按钮用 `IconActionButton`（外面给 `LocalInGlassTopBar provides true`），内容里的按钮排包在 `OnGlassPanel` 里画成玻璃按钮。毛玻璃关着时（截图测试）弹层是不透明底，浅色下 `GlassCard` 几乎看不出边 |
-| 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单（如侧栏的排序）用 `IconMenuButton(图标, 说明, entries)` |
+| 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单用 `IconMenuButton(图标, 说明, entries)` |
 | 长按菜单 | `LongPressMenu(entries) { 内容 }` |
 | 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中 |
 | 二级菜单（如模型菜单的「更多模型」） | 那一项写 `MenuItem(文字, summary = 选中的子项, children = 子项)`，点它在旁边弹出下一层（`GlassSecondaryPopup`，头一行点了回到上一层）；两层的选择菜单用 `choiceEntries` |

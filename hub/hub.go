@@ -755,26 +755,24 @@ func (h *Hub) Problem() string {
 	return strings.Join(lines, "\n")
 }
 
-// Groups 是侧栏的分组，组内的先后和分组都照所选的排序（Sort，见 order.go）：最新回答、发起时间是置顶、今天、更早
-// （今天按 now 所在时区的零点算，比的是所选的那个时间），手动排序是置顶和其余的一整组 Chats（这时 Today、Earlier 是空的）。
+// Groups 是侧栏的分组，固定分为置顶（Pinned）和对话（Chats）两组，各组按手动位置 Rank 降序排列（见 order.go）。
 // 归档的不列。
 type Groups struct {
-	Pinned, Today, Earlier, Chats []hostlink.Session
+	Pinned, Chats []hostlink.Session
 }
 
-// view 是按列表算好的侧栏分组和归档：列表、置顶、排序、列哪几台变了（changed）、开着的会话换了或过了零点才重算，
+// view 是按列表算好的侧栏分组和归档：列表、置顶、列哪几台变了（changed）或开着的会话换了才重算，
 // 侧栏每帧取它不必每次都分一遍。
 type view struct {
 	fresh    bool
 	now      time.Time // 上次算时的 now（拖动排序时照它重算）
-	today    int64
 	current  hostlink.Session
-	ordered  []hostlink.Session // 全部（连同 current、归档的），照所选的排序
+	ordered  []hostlink.Session // 全部（连同 current、归档的），按 Rank 降序
 	groups   Groups
 	archived []hostlink.Session
 }
 
-// changed：列表、置顶、排序或列哪几台变了，侧栏的分组要重算。
+// changed：列表、置顶或列哪几台变了，侧栏的分组要重算。
 func (h *Hub) changed() {
 	h.view.fresh = false
 	h.revs.Sessions++
@@ -786,39 +784,33 @@ func (h *Hub) Groups(now time.Time, current hostlink.Session) Groups {
 	return h.sorted(now, current).groups
 }
 
-// Archived 是列着的会话里归档了的（current 同 Groups），照所选的排序。结果只读。
+// Archived 是列着的会话里归档了的（current 同 Groups），按 Rank 降序。结果只读。
 func (h *Hub) Archived(now time.Time, current hostlink.Session) []hostlink.Session {
 	return h.sorted(now, current).archived
 }
 
-// Ordered 是列着的会话（current 同 Groups，归档的也在），照所选的排序，置顶的不提前。结果只读。
+// Ordered 是列着的会话（current 同 Groups，归档的也在），按 Rank 降序，置顶的不提前。结果只读。
 func (h *Hub) Ordered(now time.Time, current hostlink.Session) []hostlink.Session {
 	return h.sorted(now, current).ordered
 }
 
 // sorted 是算好的分组和归档，没算过或过时了先算。
 func (h *Hub) sorted(now time.Time, current hostlink.Session) *view {
-	today := startOfDay(now)
 	v := &h.view
-	if v.fresh && v.today == today && v.current == current {
+	if v.fresh && v.current == current {
 		return v
 	}
-	mode := h.Sort()
-	*v = view{fresh: true, now: now, today: today, current: current}
+	*v = view{fresh: true, now: now, current: current}
 	v.ordered = slices.Clone(h.withCurrent(current, now))
-	slices.SortFunc(v.ordered, func(a, b hostlink.Session) int { return compareIn(mode, a, b) })
+	slices.SortFunc(v.ordered, compareRank)
 	for _, s := range v.ordered {
 		switch {
 		case s.Archived:
 			v.archived = append(v.archived, s)
 		case h.Pinned(s):
 			v.groups.Pinned = append(v.groups.Pinned, s)
-		case mode == settings.SortManual:
-			v.groups.Chats = append(v.groups.Chats, s)
-		case inToday(mode, s, today):
-			v.groups.Today = append(v.groups.Today, s)
 		default:
-			v.groups.Earlier = append(v.groups.Earlier, s)
+			v.groups.Chats = append(v.groups.Chats, s)
 		}
 	}
 	return v

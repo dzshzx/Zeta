@@ -45,6 +45,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
 		"device.listdir", "device.dirshortcuts", "device.checkdir",
 		"claudecfg.agy.read", "claudecfg.agy.update",
+		"sort",
 	} {
 		if slices.Contains(methods, deleted) {
 			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
@@ -117,7 +118,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			}),
 		}},
 		Side: Side{
-			Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{},
+			Background: []BackgroundChat{}, Alerts: []Alert{},
 		},
 	}
 
@@ -127,7 +128,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
 		ForegroundConvID: "", Conversations: []Chat{},
-		Side: Side{Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{}},
+		Side: Side{Background: []BackgroundChat{}, Alerts: []Alert{}},
 	}
 
 	cases := []struct {
@@ -253,12 +254,11 @@ func androidState() State {
 		Sessions: []Session{{
 			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000,
 			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
-			Preview: "[图片]", PreviewCode: "previewImage", Today: true, SessionLink: notes,
+			Preview: "[图片]", PreviewCode: "previewImage", SessionLink: notes,
 		}},
 		ForegroundConvID: "c-7",
 		Conversations:    []Chat{fg, androidBackgroundChat()},
 		Side: Side{
-			Sort:            "created",
 			Background:      []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
 			Alerts:          []Alert{},
 			DraftsForgotten: []string{"s-old"},
@@ -309,9 +309,9 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 	c.Do(func() {})
 
 	// 4. 后续正常请求照常工作
-	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
+	call[OKReply](t, c, "search", map[string]string{"query": "probe"})
 	st := fullState(t, c)
-	if st.Side.Sort != "created" || st.Seq == 0 {
+	if !st.Side.Searching || st.Seq == 0 {
 		t.Fatalf("core did not recover cleanly: %+v", st)
 	}
 }

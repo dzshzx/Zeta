@@ -138,8 +138,8 @@ func TestGroupsAndPins(t *testing.T) {
 	failed := func(err error) { t.Error(err) }
 	h.TogglePin(h.Sessions()[1], failed)
 	g := h.Groups(now, hostlink.Session{})
-	if !reflect.DeepEqual(ids(g.Pinned), []string{"pinned-old"}) || !reflect.DeepEqual(ids(g.Today), []string{"new"}) || !reflect.DeepEqual(ids(g.Earlier), []string{"old"}) {
-		t.Errorf("groups %v %v %v", ids(g.Pinned), ids(g.Today), ids(g.Earlier))
+	if !reflect.DeepEqual(ids(g.Pinned), []string{"pinned-old"}) || !reflect.DeepEqual(ids(g.Chats), []string{"new", "old"}) {
+		t.Errorf("groups %v %v", ids(g.Pinned), ids(g.Chats))
 	}
 	// 置顶记在核心里，本机设置不记
 	if got := d.TakeCallStrings("sessions."); !reflect.DeepEqual(got, []string{a.ID + ` sessions.pin {"pinned":true,"session":"pinned-old"}`}) || s.Pins() != nil {
@@ -201,7 +201,7 @@ func TestConfigHostsSkipKnownAndLocalhost(t *testing.T) {
 	}
 }
 
-// 分组算好存着：列表、置顶、开着的会话变了或过了零点才重算，侧栏每帧取到的是同一份。
+// 分组算好存着：列表、置顶、开着的会话变了才重算，侧栏每帧取到的是同一份。
 func TestGroupsFollowChanges(t *testing.T) {
 	d := hubtest.NewDevices()
 	h, _ := newHub(t, d)
@@ -209,31 +209,30 @@ func TestGroupsFollowChanges(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.Local)
 	today := now.Add(-time.Hour).UnixMilli()
 	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "a", Updated: today}, {ID: "b", Updated: today - 1}, {ID: "c", Updated: 1, Archived: true},
+		{ID: "a", Updated: today, Created: today, Rank: float64(today)}, {ID: "b", Updated: today - 1, Created: today - 1, Rank: float64(today - 1)}, {ID: "c", Updated: 1, Archived: true},
 	}})
 	g := h.Groups(now, hostlink.Session{})
-	if again := h.Groups(now, hostlink.Session{}); &again.Today[0] != &g.Today[0] {
+	if again := h.Groups(now, hostlink.Session{}); &again.Chats[0] != &g.Chats[0] {
 		t.Error("没变却重算了")
 	}
-	check := func(what string, now time.Time, current hostlink.Session, pinned, todays, earlier, archived []string) {
+	check := func(what string, now time.Time, current hostlink.Session, pinned, chats, archived []string) {
 		t.Helper()
 		g := h.Groups(now, current)
-		got := [][]string{ids(g.Pinned), ids(g.Today), ids(g.Earlier), ids(h.Archived(now, current))}
-		if want := [][]string{pinned, todays, earlier, archived}; !reflect.DeepEqual(got, want) {
+		got := [][]string{ids(g.Pinned), ids(g.Chats), ids(h.Archived(now, current))}
+		if want := [][]string{pinned, chats, archived}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s：%v，要 %v", what, got, want)
 		}
 	}
-	check("起头", now, hostlink.Session{}, nil, []string{"a", "b"}, nil, []string{"c"})
+	check("起头", now, hostlink.Session{}, nil, []string{"a", "b"}, []string{"c"})
 	h.TogglePin(hostlink.Session{Backend: x.ID, ID: "b"}, func(err error) { t.Error(err) })
-	check("置顶", now, hostlink.Session{}, []string{"b"}, []string{"a"}, nil, []string{"c"})
+	check("置顶", now, hostlink.Session{}, []string{"b"}, []string{"a"}, []string{"c"})
 	h.SetArchived([]hostlink.Session{{Backend: x.ID, ID: "a"}}, true, func(err error) { t.Error(err) })
-	check("归档", now, hostlink.Session{}, []string{"b"}, nil, nil, []string{"a", "c"})
-	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "n", Updated: today + 1}}})
-	check("推来新的", now, hostlink.Session{}, []string{"b"}, []string{"n"}, nil, []string{"a", "c"})
-	check("开着的不在列表里", now, hostlink.Session{Backend: x.ID, ID: "new"}, []string{"b"}, []string{"new", "n"}, nil, []string{"a", "c"})
-	check("过了零点", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, nil, []string{"n"}, []string{"a", "c"})
+	check("归档", now, hostlink.Session{}, []string{"b"}, nil, []string{"a", "c"})
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "n", Updated: today + 1, Created: today + 1, Rank: float64(today + 1)}}})
+	check("推来新的", now, hostlink.Session{}, []string{"b"}, []string{"n"}, []string{"a", "c"})
+	check("开着的不在列表里", now, hostlink.Session{Backend: x.ID, ID: "new"}, []string{"b"}, []string{"new", "n"}, []string{"a", "c"})
 	h.ListOnly(x.ID) // 列哪几台没变，照样重算
-	check("刷新", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, nil, []string{"n"}, []string{"a", "c"})
+	check("刷新", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, []string{"n"}, []string{"a", "c"})
 }
 
 func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {

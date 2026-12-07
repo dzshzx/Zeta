@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.bool
@@ -42,7 +41,6 @@ class HubPrefsSwitchTest : ShotTest() {
                         put("auto_update_check", true)
                         put("update_checked_at", 0L)
                         put("update_notified", 0)
-                        put("session_sort", SessionSort.Replied.key)
                     }
                 }
                 .onCall("prefs.set") { params ->

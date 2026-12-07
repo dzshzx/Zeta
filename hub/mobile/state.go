@@ -65,7 +65,7 @@ type State struct {
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
 	Listed  string `json:"listed"`
 	Backend string `json:"backend"`
-	// Sessions 照所选的排序排好（置顶的不提前），界面照这个先后画、按置顶和 Session.Today 分组，不自己排；Problem 是没读成会话列表的原因。
+	// Sessions 按手动位置 Rank 降序排好（置顶的不提前），界面照这个先后画、按 Pinned 分「置顶 / 对话」两组，不自己排；Problem 是没读成会话列表的原因。
 	Sessions []Session `json:"sessions"`
 	Problem  string    `json:"problem"`
 	// ForegroundConvID 是聊天窗格当前看着的对话编号，空表示没有前台对话。
@@ -142,13 +142,11 @@ type Session struct {
 	Snippet  string `json:"snippet"`
 	// Draft 是这个会话存着的没发出的草稿的一行预览（输入栏正跟着的那个不算），没有时为空。
 	Draft string `json:"draft"`
-	// 以下可选字段供 Android 会话列表展示与分组（零值省略，iOS 不用）。Today 是按时间排序时归「今天」那组（hub.SessionRow.Today），
-	// Android 照它分「今天 / 更早」，不自己比时间。
+	// 以下可选字段供 Android 会话列表展示（零值省略，iOS 不用）。
 	File        string `json:"file,omitempty"`
 	Cwd         string `json:"cwd,omitempty"`
 	Preview     string `json:"preview,omitempty"`
 	PreviewCode string `json:"preview_code,omitempty"`
-	Today       bool   `json:"today,omitempty"`
 	SessionLink string `json:"session_link,omitempty"`
 }
 
@@ -297,7 +295,6 @@ func (c *Core) buildSessions(locale string) []Session {
 			Cwd:         r.Session.Cwd,
 			Preview:     r.Session.Preview,
 			PreviewCode: r.Session.PreviewCode,
-			Today:       r.Today,
 			SessionLink: h.RowLink(r.Session),
 		})
 	}

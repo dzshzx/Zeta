@@ -4,23 +4,18 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
-import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionWire
@@ -29,16 +24,14 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.pane.ReorderHoldMillis
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
-/** 侧栏的分组（「今天 / 更早」照中枢标的 today，手动排序是「对话」一组，先后照推来的）、原地调序态以及精简后的长按菜单。不出图，合入前检查照跑。 */
+/** 侧栏全局手动排序（「置顶 / 对话」两组、常态长按不松手直接拖动换位与跨组拖进/拖出置顶）及长按菜单测试。不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
-    private fun session(title: String, today: Boolean, sessionLink: String = "") =
+    private fun session(title: String, pinned: Boolean = false, sessionLink: String = "") =
         SessionSummary(
             title,
             "/home/u/.claude/projects/-w/$title.jsonl",
@@ -46,29 +39,16 @@ class SessionPaneSortTest : ShotTest() {
             title,
             "",
             1,
-            today = today,
+            pinned = pinned,
             sessionLink = sessionLink,
         )
 
-    /** 中枢推来的、已经排好的列表：前两个归「今天」。 */
-    private val sessions =
+    private val defaultSessions =
         listOf(
-            session(
-                "昨天发起的",
-                today = true,
-                sessionLink = "Claude Code conversation 昨天发起的\ncwd: /w",
-            ),
-            session("今天发起的", today = true),
-            session("三天前的", today = false),
+            session("昨天发起的", sessionLink = "Claude Code conversation 昨天发起的\ncwd: /w"),
+            session("今天发起的"),
+            session("三天前的"),
         )
-
-    private val reorderRowMatcher =
-        SemanticsMatcher("可拖动调整顺序") {
-            val actions = it.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
-            actions.any { action ->
-                action.label == Strings.sidebarMoveUp() || action.label == Strings.sidebarMoveDown()
-            }
-        }
 
     private fun SessionSummary.toWire() =
         SessionWire(
@@ -78,34 +58,31 @@ class SessionPaneSortTest : ShotTest() {
             title = title,
             place = cwd,
             updated = updated,
+            pinned = pinned,
             file = file,
             cwd = cwd,
             preview = preview,
-            today = today,
             sessionLink = sessionLink,
         )
 
     private fun show(
-        sort: SessionSort,
-        onMove: ((SessionRef, SessionRef, Boolean) -> Unit)? = null,
+        items: List<SessionSummary> = defaultSessions,
+        onMove: ((SessionMoveParamsWire) -> Unit)? = null,
     ): ZetaRuntime {
+        val pinnedKeys = items.filter { it.pinned }.mapTo(LinkedHashSet()) { it.pinKey }
         val transport =
             if (onMove != null) {
                 InMemoryHubTransport()
                     .setSnapshot(
                         StateWire(
                             seq = 1L,
-                            sessions = sessions.map { it.toWire() },
-                            side = SideWire(sort = sort.key),
+                            sessions = items.map { it.toWire() },
+                            side = SideWire(),
                         ),
                     )
                     .onCall("move") { params ->
-                        val wire =
-                            HubWireJson.decode(SessionMoveParamsWire.serializer(), params, "move")
                         onMove(
-                            SessionRef(wire.backend, wire.id),
-                            SessionRef(wire.target.backend, wire.target.id),
-                            wire.below,
+                            HubWireJson.decode(SessionMoveParamsWire.serializer(), params, "move"),
                         )
                         InMemoryHubTransport.OK_REPLY
                     }
@@ -114,9 +91,9 @@ class SessionPaneSortTest : ShotTest() {
             }
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         if (onMove != null) {
-            runtime.sessionList.listed(sessions)
+            runtime.sessionList.listed(items)
         }
-        runtime.sessionList.setSort(sort)
+        runtime.sessionList.replacePinnedKeys(pinnedKeys)
         if (onMove != null) {
             runtime.host.flushSync()
             shadowOf(Looper.getMainLooper()).idle()
@@ -125,7 +102,7 @@ class SessionPaneSortTest : ShotTest() {
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 ProvideAppModules(runtime) {
-                    PaneShot(if (onMove != null) runtime.sessionList.sessions else sessions)
+                    PaneShot(if (onMove != null) runtime.sessionList.sessions else items)
                 }
             }
         }
@@ -142,143 +119,139 @@ class SessionPaneSortTest : ShotTest() {
         assertEquals("自上而下应是 ${texts.toList()}，位置 $tops", tops.sorted(), tops)
     }
 
-    @Test
-    fun timeSortGroupsByTheHubTodayFlag() {
-        show(SessionSort.Replied)
-        assertOrder("今天", "昨天发起的", "今天发起的", "更早", "三天前的")
+    private fun holdAndDrag(
+        fromText: String,
+        deltaPx: Float,
+        holdMillis: Long = 650L,
+        commit: Boolean = true,
+    ) {
+        val bounds = compose.onNodeWithText(fromText).getUnclippedBoundsInRoot()
+        val start =
+            with(compose.density) {
+                Offset(
+                    ((bounds.left + bounds.right) / 2).toPx(),
+                    ((bounds.top + bounds.bottom) / 2).toPx(),
+                )
+            }
+        compose.onRoot().performTouchInput { down(start) }
+        compose.mainClock.advanceTimeBy(holdMillis)
+        compose.waitForIdle()
+        repeat(10) {
+            compose.onRoot().performTouchInput {
+                moveBy(Offset(0f, deltaPx / 10f), delayMillis = 16L)
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.onRoot().performTouchInput { if (commit) up() else cancel() }
+        settle()
     }
 
     @Test
-    fun manualSortShowsOneChatsGroupInPushedOrder() {
-        show(SessionSort.Manual)
+    fun unifiedManualSortShowsOnlyChatsGroupWithoutSortOrReorderButtons() {
+        show()
         assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
-        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertIsDisplayed()
+        compose.onNodeWithText("今天").assertDoesNotExist()
+        compose.onNodeWithText("更早").assertDoesNotExist()
+        compose.onNodeWithContentDescription(Strings.sidebarPinnedMark()).assertDoesNotExist()
     }
 
     @Test
-    fun sortButtonSwitchesTheOrderAndTogglesInlineReorderMode() {
-        val runtime = show(SessionSort.Replied)
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
-        compose.tap(Strings.sidebarSortManual())
-        settle()
-        assertEquals(SessionSort.Manual, runtime.sessionList.sort)
-        assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
-
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
-        settle()
-        // 原地开启调序：顶栏、底栏结构不变，调序按钮变为「完成」，可拖动行进入调序态
-        compose.onNodeWithContentDescription(Strings.commonDone()).assertIsDisplayed()
-        compose.onNodeWithContentDescription(Strings.sidebarNewConversation()).assertIsDisplayed()
-        compose.onNodeWithContentDescription(Strings.sidebarSettings()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarSearch()).assertIsDisplayed()
-        assertEquals(3, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
-
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonDone()))
-        settle()
-        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertIsDisplayed()
-        assertEquals(0, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
-
-        // 进入多选模式后应隐藏调序入口，避免无效闪烁
-        compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
-        settle()
-        compose.tap(Strings.sidebarSelect())
-        assertEquals(0, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
-        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertDoesNotExist()
-    }
-
-    private fun dragThirdToFirst(
-        holdMillis: Long,
-    ): Pair<ZetaRuntime, List<Triple<SessionRef, SessionRef, Boolean>>> {
-        val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
-        val runtime = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
-        settle()
+    fun longPressAndDragSameGroupCommitsMove() {
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show { moves += it }
 
         val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
         val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
         val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
 
-        compose.onNodeWithText("三天前的").performTouchInput {
-            down(center)
-            advanceEventTime(holdMillis)
-            repeat(6) { moveBy(Offset(0f, deltaPx / 6f), delayMillis = 16L) }
-            up()
-        }
-        settle()
+        holdAndDrag("三天前的", deltaPx)
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
-        return runtime to moved
-    }
-
-    @Test
-    fun holdingRowDirectlyDragsAndCommitsMoveWithoutHandle() {
-        // 短按住满 ReorderHoldMillis 后直接拖动整行到第一条的位置
-        val (runtime, moved) = dragThirdToFirst(ReorderHoldMillis + 50L)
 
         assertEquals(
             listOf("三天前的", "昨天发起的", "今天发起的"),
             runtime.sessionList.sessions.map { it.id },
         )
-        assertEquals(1, moved.size)
-        assertEquals("三天前的", moved.single().first.id)
-        assertEquals("昨天发起的", moved.single().second.id)
-        assertEquals(false, moved.single().third)
+        assertEquals(1, moves.size)
+        assertEquals("三天前的", moves.single().id)
+        assertEquals("昨天发起的", moves.single().target?.id)
+        assertEquals(false, moves.single().targetPinned)
+        assertEquals(false, moves.single().below)
     }
 
     @Test
-    fun quickSwipeDoesNotStartDragInReorderMode() {
-        // 不等待满 ReorderHoldMillis 直接快滑：应留给列表滚动，不触发拖动换位
-        val (runtime, moved) = dragThirdToFirst(40L)
+    fun dragPastChatsHeaderWhenPinnedEmptyPinsSession() {
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show { moves += it }
 
-        assertEquals(
-            listOf("昨天发起的", "今天发起的", "三天前的"),
-            runtime.sessionList.sessions.map { it.id },
-        )
-        assertEquals(0, moved.size)
+        val headerBounds = compose.onNodeWithText(Strings.sidebarChats()).getUnclippedBoundsInRoot()
+        val secondBounds = compose.onNodeWithText("今天发起的").getUnclippedBoundsInRoot()
+        val secondCenterY = (secondBounds.top + secondBounds.bottom) / 2
+        val deltaPx = with(compose.density) { (headerBounds.top - secondCenterY).toPx() }
+
+        holdAndDrag("今天发起的", deltaPx)
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(setOf("今天发起的"), runtime.sessionList.pinnedKeys)
+        assertEquals(1, moves.size)
+        assertEquals("今天发起的", moves.single().id)
+        assertNull(moves.single().target)
+        assertEquals(true, moves.single().targetPinned)
     }
 
     @Test
-    fun enteringReorderModeKeepsRowPositionsAndOmitsHint() {
-        show(SessionSort.Manual)
-        val before = listOf("昨天发起的", "今天发起的", "三天前的").map(::top)
+    fun dragIntoExistingPinnedSectionAndDragOutToUnpin() {
+        val items =
+            listOf(
+                session("置顶一", pinned = true),
+                session("普通一"),
+                session("普通二"),
+            )
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show(items) { moves += it }
+        assertOrder(Strings.sidebarPinned(), "置顶一", Strings.sidebarChats(), "普通一", "普通二")
 
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
-        // 首帧、中间帧及动画落稳后，每条会话行的纵向位置都不跳动，且不再显示顶部提示
-        repeat(4) {
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
-        }
-        settle()
-        assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
-        compose.onNodeWithText("长按对话拖到新位置", substring = true).assertDoesNotExist()
+        // 1. 把「普通二」拖到「置顶一」上方：跨组置顶
+        val pinnedTop = compose.onNodeWithText("置顶一").getUnclippedBoundsInRoot().top
+        val normalTwoTop = compose.onNodeWithText("普通二").getUnclippedBoundsInRoot().top
+        val upDelta = with(compose.density) { (pinnedTop - normalTwoTop).toPx() } - 12f
+        holdAndDrag("普通二", upDelta)
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
 
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonDone()))
-        repeat(4) {
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
-        }
-        settle()
-        assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
+        assertEquals(setOf("置顶一", "普通二"), runtime.sessionList.pinnedKeys)
+        assertEquals(1, moves.size)
+        assertEquals("普通二", moves.single().id)
+        assertEquals("置顶一", moves.single().target?.id)
+        assertEquals(true, moves.single().targetPinned)
+        assertEquals(false, moves.single().below)
+
+        // 2. 把「置顶一」拖到「普通一」下方：跨组取消置顶
+        val pinOneTop = compose.onNodeWithText("置顶一").getUnclippedBoundsInRoot().top
+        val normalOneBounds = compose.onNodeWithText("普通一").getUnclippedBoundsInRoot()
+        val downDelta = with(compose.density) { (normalOneBounds.bottom - pinOneTop).toPx() } + 12f
+        holdAndDrag("置顶一", downDelta)
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(setOf("普通二"), runtime.sessionList.pinnedKeys)
+        assertEquals(2, moves.size)
+        assertEquals("置顶一", moves.last().id)
+        assertEquals(false, moves.last().targetPinned)
     }
 
     @Test
-    fun cancelGestureDoesNotCommitReorderMove() {
-        val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
-        val runtime = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
-        settle()
+    fun quickSwipeDoesNotStartDrag() {
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show { moves += it }
 
         val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
         val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
         val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
 
-        compose.onNodeWithText("三天前的").performTouchInput {
-            down(center)
-            advanceEventTime(ReorderHoldMillis + 50L)
-            repeat(6) { moveBy(Offset(0f, deltaPx / 6f), delayMillis = 16L) }
-            cancel()
-        }
-        settle()
+        holdAndDrag("三天前的", deltaPx, holdMillis = 40L)
         runtime.host.flushSync()
         shadowOf(Looper.getMainLooper()).idle()
 
@@ -286,50 +259,32 @@ class SessionPaneSortTest : ShotTest() {
             listOf("昨天发起的", "今天发起的", "三天前的"),
             runtime.sessionList.sessions.map { it.id },
         )
-        assertEquals(0, moved.size)
+        assertEquals(0, moves.size)
     }
 
     @Test
-    fun reorderRowMergesEndedStateAndExitsWhenSwitchingSortMode() {
-        val endedList =
-            listOf(
-                SessionSummary("a", "/p/a.jsonl", "/w", "活跃会话", "", 2, live = true),
-                SessionSummary("b", "/p/b.jsonl", "/w", "已结束会话", "", 1, live = false),
-            )
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.sessionList.setSort(SessionSort.Manual)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ProvideAppModules(runtime) { PaneShot(endedList) }
-            }
-        }
-        settle()
+    fun cancelGestureDoesNotCommitReorderMove() {
+        val moves = mutableListOf<SessionMoveParamsWire>()
+        val runtime = show { moves += it }
 
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
-        settle()
-        // 合并节点保留「已结束」状态且携带调序自定义操作，不暴露空长按无障碍动作
-        val endedNode = compose.onNodeWithText("已结束会话").fetchSemanticsNode()
-        assertEquals(
-            Strings.sidebarEnded(),
-            endedNode.config.getOrNull(SemanticsProperties.StateDescription),
-        )
-        assertEquals(null, endedNode.config.getOrNull(SemanticsActions.OnLongClick))
-        assertEquals(
-            listOf(Strings.sidebarMoveUp()),
-            endedNode.config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
-        )
+        val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
+        val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
+        val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
 
-        // 切回按时间排序应同步退出调序态
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
-        compose.tap(Strings.sidebarSortReplied())
-        settle()
-        assertTrue(compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().isEmpty())
+        holdAndDrag("三天前的", deltaPx, commit = false)
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(
+            listOf("昨天发起的", "今天发起的", "三天前的"),
+            runtime.sessionList.sessions.map { it.id },
+        )
+        assertEquals(0, moves.size)
     }
 
     @Test
     fun streamlinedContextMenuAndCopyLinkInMoreSubmenu() {
-        show(SessionSort.Replied)
+        show()
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         settle()
         // 主菜单：置顶、选择、结束、归档 | 更多
@@ -360,60 +315,17 @@ class SessionPaneSortTest : ShotTest() {
     }
 
     @Test
-    fun sortButtonAttachesToFirstUnpinnedGroupAndFallsBackToPinned() {
-        val runtime = Fixtures.readyRuntime(app)
-        val pinnedOnly = listOf(session("置顶一", today = true))
-        val withUnpinned = pinnedOnly + listOf(session("普通今天", today = true))
-        runtime.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
-        runtime.sessionList.setSort(SessionSort.Replied)
-
-        // 有非置顶组时，排序按钮挂在非置顶首组（「今天」）而非「置顶」，且置顶组内不显示行尾图钉
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ProvideAppModules(runtime) { PaneShot(withUnpinned) }
-            }
-        }
-        settle()
-        val pinnedHeaderBounds =
-            compose.onNodeWithText(Strings.sidebarPinned()).getUnclippedBoundsInRoot()
-        val todayHeaderBounds =
-            compose.onNodeWithText(Strings.sidebarToday()).getUnclippedBoundsInRoot()
-        val sortBounds =
-            compose.onNodeWithContentDescription(Strings.sidebarSort()).getUnclippedBoundsInRoot()
-        val sortCenterY = (sortBounds.top.value + sortBounds.bottom.value) / 2f
-        val pinnedCenterY = (pinnedHeaderBounds.top.value + pinnedHeaderBounds.bottom.value) / 2f
-        val todayCenterY = (todayHeaderBounds.top.value + todayHeaderBounds.bottom.value) / 2f
-        assertTrue(
-            "排序按钮应与「今天」标题垂直对齐，实际 centerY=$sortCenterY (pinned=$pinnedCenterY, today=$todayCenterY)",
-            abs(sortCenterY - todayCenterY) < abs(sortCenterY - pinnedCenterY),
-        )
-        compose.onNodeWithContentDescription(Strings.sidebarPinnedMark()).assertDoesNotExist()
-    }
-
-    @Test
-    fun sortButtonFallsBackToPinnedWhenNoUnpinnedSessionsExist() {
-        val runtime = Fixtures.readyRuntime(app)
-        val pinnedOnly = listOf(session("仅置顶", today = true))
-        runtime.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
-        runtime.sessionList.setSort(SessionSort.Replied)
-
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ProvideAppModules(runtime) { PaneShot(pinnedOnly) }
-            }
-        }
-        settle()
-        compose.onNodeWithContentDescription(Strings.sidebarSort()).assertIsDisplayed()
+    fun pinnedGroupOmitsRowPinIcon() {
+        val items = listOf(session("置顶一", pinned = true), session("普通对话"))
+        show(items)
+        assertOrder(Strings.sidebarPinned(), "置顶一", Strings.sidebarChats(), "普通对话")
         compose.onNodeWithContentDescription(Strings.sidebarPinnedMark()).assertDoesNotExist()
     }
 
     @Test
     fun statusMarkIsIconOnlyAndKeepsWaitingForCurrentSession() {
         val runtime = Fixtures.readyRuntime(app)
-        val item = session("待审批会话", today = true)
-        runtime.sessionList.setSort(SessionSort.Replied)
+        val item = session("待审批会话")
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {

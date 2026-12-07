@@ -35,27 +35,28 @@ func TestSessionOps(t *testing.T) {
 		hostlink.Session{ID: "s2", Title: "二", Updated: 1, Rank: 1})
 	one := map[string]string{"backend": id, "id": "s1"}
 	both := map[string]any{"sessions": []map[string]string{one, {"backend": id, "id": "s2"}}}
-	call[map[string]bool](t, c, "sort", map[string]string{"sort": "manual"})
 	st := fullState(t, c)
-	if st.Side.Sort != "manual" {
-		t.Fatalf("排序 %q", st.Side.Sort)
-	}
 	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].SessionLink == "" {
 		t.Fatalf("sessions 没照 rank 排或缺少 session_link：%+v", st.Sessions)
 	}
-	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
+	move := map[string]any{"backend": id, "id": "s2", "target": one, "target_pinned": false, "below": false}
 	call[map[string]bool](t, c, "move", move)
 	if after := fullState(t, c); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" {
 		t.Fatalf("move 后推来的列表没照新位置排：%+v", after.Sessions)
 	}
 	// 挪回 s1 下面：推来的列表照新位置排好，之后 state.delta 没有变化时不重推 Sessions
-	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target": one, "below": true})
+	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target": one, "target_pinned": false, "below": true})
 	dc := newDeltaClient(t, c)
 	if len(dc.state.Sessions) != 2 || dc.state.Sessions[1].ID != "s2" {
 		t.Fatalf("挪到下面后推来的列表顺序不对：%+v", dc.state.Sessions)
 	}
 	if delta := dc.pull(t, c); delta.Sessions != nil {
 		t.Fatalf("Sessions 无变化不应在 state.delta 中重推：%+v", delta.Sessions)
+	}
+	// 跨组拖进空置顶区（无 target）
+	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target_pinned": true, "below": false})
+	if afterPin := fullState(t, c); len(afterPin.Sessions) != 2 || !afterPin.Sessions[1].Pinned {
+		t.Fatalf("跨组拖进空置顶区后 s2 未置顶：%+v", afterPin.Sessions)
 	}
 	call[map[string]bool](t, c, "pin", one)
 	call[map[string]bool](t, c, "rename", map[string]string{"backend": id, "id": "s1", "title": "新名字"})
@@ -73,32 +74,18 @@ func TestSessionOps(t *testing.T) {
 	})
 }
 
-// state 的会话照所选的排序排好，today 照所选的时间标出「今天」那组；手动排序没有这一组。手机照它画，不自己排。
-func TestSessionsOrderAndToday(t *testing.T) {
+// state 的会话统一按 Rank 降序排好，手机照这个先后画、按 Pinned 分「置顶 / 对话」两组。
+func TestSessionsOrderByRank(t *testing.T) {
 	c, d := newCore(t)
 	now, days := time.Now().UnixMilli(), int64(3*24*time.Hour/time.Millisecond)
 	addDevice(t, c, d, hostlink.Session{ID: "old", Updated: now, Created: now - days, Replied: now, Rank: 2},
 		hostlink.Session{ID: "new", Updated: now, Created: now, Replied: now - days, Rank: 1})
-	for _, tc := range []struct {
-		sort  string
-		order string
-		today string
-	}{
-		{"replied", "old new", "old"},
-		{"created", "new old", "new"},
-		{"manual", "old new", ""},
-	} {
-		call[map[string]bool](t, c, "sort", map[string]string{"sort": tc.sort})
-		var order, today []string
-		for _, s := range fullState(t, c).Sessions {
-			order = append(order, s.ID)
-			if s.Today {
-				today = append(today, s.ID)
-			}
-		}
-		if strings.Join(order, " ") != tc.order || strings.Join(today, " ") != tc.today {
-			t.Errorf("%s：顺序 %v、今天 %v，应为 %q、%q", tc.sort, order, today, tc.order, tc.today)
-		}
+	var order []string
+	for _, s := range fullState(t, c).Sessions {
+		order = append(order, s.ID)
+	}
+	if strings.Join(order, " ") != "old new" {
+		t.Errorf("顺序 %v，应为 old new", order)
 	}
 }
 
