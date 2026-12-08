@@ -405,22 +405,25 @@ private fun paneRowActions(
         share = exporter.share,
         archive = { session ->
             val archive = !session.archived
-            val prompt =
-                askArchive(conversations, sessionList, listOf(session), archive) {
+            requestArchiveSessions(
+                conversations = conversations,
+                sessionList = sessionList,
+                sessions = listOf(session),
+                archive = archive,
+                onConfirm = { prompt -> onUpdateFlow { it.openConfirm(prompt) } },
+                onApply = {
+                    onArchive(session, archive)
                     onDropFar(listOf(session))
-                }
-            if (prompt != null) {
-                onUpdateFlow { it.openConfirm(prompt) }
-            } else {
-                if (archive && session.live) conversations.endSessions(listOf(session))
-                onArchive(session, archive)
-                onDropFar(listOf(session))
-            }
+                },
+            )
         },
         end = { session ->
-            val prompt = askEnd(conversations, sessionList, listOf(session))
-            if (prompt != null) onUpdateFlow { it.openConfirm(prompt) }
-            else conversations.endSessions(listOf(session))
+            requestEndSessions(
+                conversations = conversations,
+                sessionList = sessionList,
+                sessions = listOf(session),
+                onConfirm = { prompt -> onUpdateFlow { it.openConfirm(prompt) } },
+            )
         },
         delete = { session ->
             val prompt = deletePrompt(session, sessionList::isActive)
@@ -654,18 +657,18 @@ private fun PaneFooter(
             archive = archive,
             onArchive = {
                 val changing = chosen.filter { it.archived != archive }
-                askArchive(conversations, sessionList, changing, archive) { onDropFar(changing) }
-                    ?.let(onConfirm)
-                    ?: run {
-                        if (archive) {
-                            endable(changing)
-                                .takeIf { it.isNotEmpty() }
-                                ?.let(conversations::endSessions)
-                        }
+                requestArchiveSessions(
+                    conversations = conversations,
+                    sessionList = sessionList,
+                    sessions = changing,
+                    archive = archive,
+                    onConfirm = onConfirm,
+                    onApply = {
                         sessionList.archive(changing, archive)
                         onDropFar(changing)
                         onExitSelection()
-                    }
+                    },
+                )
             },
             onExport = { exporter.saveAll(chosen) },
             onEnd =
@@ -673,11 +676,13 @@ private fun PaneFooter(
                     .takeIf { it.isNotEmpty() }
                     ?.let { live ->
                         {
-                            askEnd(conversations, sessionList, live)?.let(onConfirm)
-                                ?: run {
-                                    conversations.endSessions(live)
-                                    onExitSelection()
-                                }
+                            requestEndSessions(
+                                conversations = conversations,
+                                sessionList = sessionList,
+                                sessions = live,
+                                onConfirm = onConfirm,
+                                onDone = onExitSelection,
+                            )
                         }
                     },
             onDelete = {

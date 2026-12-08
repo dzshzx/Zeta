@@ -268,11 +268,22 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 // Zeta 自己的进程经核心的 sessions.end；别处运行的（External）经 sessions.end_elsewhere，不管那边闲不闲。没在运行的（Ended）跳过。
 // 结束了的在列表里马上标成已结束；聊天窗格开着它时照常开着，核心推的 conv.state 说进程没了。原因交给 failed。
 func (h *Hub) End(list []hostlink.Session, failed func(error)) {
+	h.endWith(list, func(err error) {
+		if err != nil {
+			failed(err)
+		}
+	})
+}
+
+func (h *Hub) endWith(list []hostlink.Session, done func(error)) {
 	list = slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended || s.ID == "" })
 	if len(list) == 0 {
+		if done != nil {
+			done(nil)
+		}
 		return
 	}
-	h.each(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
+	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		if s.External {
 			_, err := core.EndElsewhere(ctx, s.ID)
 			return err
@@ -283,7 +294,11 @@ func (h *Hub) End(list []hostlink.Session, failed func(error)) {
 		if err == nil {
 			h.patch(s, func(x *hostlink.Session) { x.Ended, x.External = true, false })
 		}
-	}, failed)
+	}, func(err error) {
+		if done != nil {
+			done(err)
+		}
+	})
 }
 
 // EndChat 结束对话 convID（空则解析为前台对话）背后的进程：
@@ -302,18 +317,7 @@ func (h *Hub) EndChat(convID string, done func(error)) {
 	if st.Blocked && sid != "" {
 		s := e.session
 		s.Backend, s.ID, s.Ended, s.External = e.backend, sid, false, true
-		core := h.sessionsCall(e.backend)
-		h.background(sessionsTimeout, func(ctx context.Context) func() {
-			_, err := core.EndElsewhere(ctx, sid)
-			return func() {
-				if err == nil {
-					h.patch(s, func(x *hostlink.Session) { x.Ended, x.External = true, false })
-				}
-				if done != nil {
-					done(err)
-				}
-			}
-		})
+		h.endWith([]hostlink.Session{s}, done)
 		return
 	}
 	conv := e.conv

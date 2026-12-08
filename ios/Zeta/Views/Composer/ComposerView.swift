@@ -178,15 +178,16 @@ struct ComposerView: View {
         text = ""
         selection = nil
         Task {
-            let sent = await model.sendComposer(draftText)
+            let sent = await model.sendComposer(draftText, convID: originConvID)
             sending = false
-            if !sent.sent, chat.convID == originConvID, shownRev == revBefore, text.isEmpty {
+            let stillForeground = model.state.foregroundChat()?.convID == originConvID
+            if !sent.sent, stillForeground, shownRev == revBefore, text.isEmpty {
                 text = draftText
             }
-            if sent.confirmEnd == true {
+            if sent.confirmEnd == true, stillForeground {
                 onConfirmEnd()
             }
-            if let page = sent.open.flatMap(SettingsPage.init(rawValue:)),
+            if stillForeground, let page = sent.open.flatMap(SettingsPage.init(rawValue:)),
                page != .permissions || model.harness(chat.harness, on: chat.backend).caps.permissionRules {
                 settingsPage = page
             }

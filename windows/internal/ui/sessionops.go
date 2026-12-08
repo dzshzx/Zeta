@@ -383,28 +383,24 @@ func (a *App) end(list []hostlink.Session) {
 // archiveList 归档或取消归档 list：归档时其中有还在进行或在别处运行的先弹确认框，确认后结束运行中的再归档；
 // 运行中的全部空闲时直接结束进程并归档，不弹窗。
 func (a *App) archiveList(list []hostlink.Session, archive bool) {
-	failed := locales.SessionArchiveFailed()
 	if !archive {
-		failed = locales.SessionUnarchiveFailed()
-		a.hub.SetArchived(list, false, a.failed(failed))
+		a.hub.SetArchived(list, false, a.failed(locales.SessionUnarchiveFailed()))
 		return
 	}
 	running := runningOf(list)
+	apply := func() {
+		a.hub.End(running, a.failed(locales.SessionEndFailed()))
+		a.hub.SetArchived(list, true, a.failed(locales.SessionArchiveFailed()))
+	}
 	if slices.ContainsFunc(running, a.endStopsWork) {
 		title := locales.SessionBatchArchiveTitle(len(list))
 		if len(list) == 1 {
 			title = locales.SessionArchiveRunningTitle()
 		}
-		a.confirm(title, a.endSummary(running), locales.SessionArchive(), func() {
-			a.hub.End(running, a.failed(locales.SessionEndFailed()))
-			a.hub.SetArchived(list, true, a.failed(failed))
-		})
+		a.confirm(title, a.endSummary(running), locales.SessionArchive(), apply)
 		return
 	}
-	if len(running) > 0 {
-		a.hub.End(running, a.failed(locales.SessionEndFailed()))
-	}
-	a.hub.SetArchived(list, true, a.failed(failed))
+	apply()
 }
 
 // confirm 打开先问再做的确认框，确认后做 action。

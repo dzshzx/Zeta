@@ -478,11 +478,13 @@ internal constructor(
         }
     }
 
-    fun endSessions(list: List<SessionSummary>) {
+    /** 批量结束运行中的会话；[releaseCurrent] 为真（如归档当前会话）时同步切离并释放当前对话，避免被误停放进后台。 */
+    fun endSessions(list: List<SessionSummary>, releaseCurrent: Boolean = false) {
         val batchForHub = ArrayList<SessionSummary>()
         for (session in list.filter { it.live }) {
             val open = findConversation(session.id)?.takeIf { it.backend == session.backend }
             when {
+                open === current && releaseCurrent -> replaceCurrent(blank(), end = true)
                 open === current -> endCurrent()
                 session.external -> batchForHub += session
                 open != null -> closeParked(open)

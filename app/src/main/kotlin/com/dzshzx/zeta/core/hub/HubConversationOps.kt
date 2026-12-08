@@ -278,10 +278,16 @@ internal constructor(
         submitControl { client -> client.call("close") }
     }
 
-    fun end(conversation: Conversation): Boolean {
+    fun end(conversation: Conversation, onFailed: (String) -> Unit = {}): Boolean {
         val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() } ?: return false
-        submitControl { client ->
+        val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
+        submitControl(onUnavailable = unavailable) { client ->
             runCatching { client.call("chat.end", JsonObject(emptyMap()).onConv(convId)) }
+                .onFailure { err ->
+                    val detail = err.message ?: Strings.coreFailedGeneric()
+                    DiagLog.warn(DiagTopic.App, "chat.end 失败（conv=$convId）：$detail")
+                    runtime.main.post { onFailed(detail) }
+                }
         }
         return true
     }

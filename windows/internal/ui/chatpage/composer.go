@@ -145,13 +145,11 @@ func (a *Page) sendWith(text string, clear func()) bool {
 		}
 		return ok
 	}
-	if sessionproto.IsExitCommand(text, len(p.att.Images)+len(p.att.Entries())) {
+	if sessionproto.IsExitCommand(text, 0) && len(p.att.Images) == 0 && len(p.att.Files) == 0 {
 		if clear != nil {
 			clear()
 		}
-		if p.state.CanEnd() {
-			a.requestEndChat(p)
-		}
+		a.requestEndChat(p)
 		return true
 	}
 	m := coreapi.Message{Text: text, Images: p.att.Pictures(), Files: p.att.Entries()}

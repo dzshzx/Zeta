@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -301,6 +302,22 @@ func TestComposerExitCommand(t *testing.T) {
 	}
 	if got := len(x.sentMethods("conv.end")); got != beforeEnd {
 		t.Fatalf("确认前不应再发 conv.end：before=%d after=%d", beforeEnd, got)
+	}
+
+	// 4. 有未完成上传或待发附件时，/exit 不应绕过附件拦截直接结束
+	x.push(t, `"process":true,"busy":false,"swarm":null`)
+	until(t, x.c, x.changed, func() bool {
+		st := x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State()
+		return st.Process && !st.Busy && st.Swarm == nil
+	})
+	x.c.Do(func() {
+		x.c.iosComp().att.Files = append(x.c.iosComp().att.Files, &comp.QueuedFile{Name: "up.txt"})
+	})
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); got.Sent || got.ConfirmEnd {
+		t.Fatalf("附件上传中 /exit 应被拦住：%+v", got)
+	}
+	if got := len(x.sentMethods("conv.end")); got != beforeEnd {
+		t.Fatalf("附件上传中不应发 conv.end：before=%d after=%d", beforeEnd, got)
 	}
 }
 

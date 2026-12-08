@@ -245,4 +245,39 @@ class ConversationEndTest {
             assertEquals("已发起打开的空白对话离开时应发 close", 1, h.transport.calls("close").size)
         }
     }
+
+    /** 归档当前正在运行的会话时带 releaseCurrent=true 结束：不把该会话滞留在后台 parked 集合中。 */
+    @Test
+    fun archivingCurrentActiveSessionReleasesInsteadOfParking() {
+        harness().use { h ->
+            val active = h.opened("s-arch-active", connect = true)
+            active.core { it.copy(busy = true) }
+            h.transport.clearCalls()
+
+            h.conversations.endSessions(listOf(summary("s-arch-active")), releaseCurrent = true)
+            h.sessionList.archive(listOf(summary("s-arch-active")), true)
+            h.flush()
+
+            assertNull("归档后当前页应切为空白新对话", h.conversations.current.sessionId)
+            assertNull(
+                "已结束并归档的会话不应滞留在 liveConversations/parked 中",
+                h.conversations.findConversation("s-arch-active"),
+            )
+            assertEquals(1, h.transport.calls("chat.end").size)
+        }
+    }
+
+    /** 结束当前会话失败时向该对话写入错误提示，而非静默吞掉。 */
+    @Test
+    fun endingFailureAddsErrorNotice() {
+        harness().use { h ->
+            val chat = h.opened("s-fail-end", connect = true)
+            h.transport.failCall("chat.end", "stop failed")
+
+            assertTrue(chat.endProcess())
+            awaitCore {
+                chat.items.any { it is NoticeItem && it.error && "stop failed" in it.text }
+            }
+        }
+    }
 }

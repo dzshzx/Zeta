@@ -405,7 +405,7 @@ class Conversation(
     }
 
     /** 结束背后的进程，留在当前对话页（等价于终端里的 `/exit`）；对话内容保留，下次发送时接上。返回是否已向中枢发出。 */
-    fun endProcess(): Boolean = hubBridge?.end(this) == true
+    fun endProcess(): Boolean = hubBridge?.end(this, ::notice) == true
 
     /** 结束背后的进程并释放当前对话对象（删除、收尾或切走强制结束时）。 */
     fun shutdown() = release(end = true)

@@ -9,40 +9,51 @@ struct SessionOps {
 
     var kind: Kind?
     var targets: [SessionRow] = []
+    var onConfirmed: (() -> Void)?
     var renaming: SessionRow?
     var title = ""
     var exported: ExportedFile?
 
     /// 要确认的操作 kind，对 list 做；list 是空的时什么也不做。
-    mutating func ask(_ kind: Kind, _ list: [SessionRow]) {
+    mutating func ask(_ kind: Kind, _ list: [SessionRow], onConfirmed: (() -> Void)? = nil) {
         guard !list.isEmpty else { return }
         targets = list
+        self.onConfirmed = onConfirmed
         self.kind = kind
     }
 
     /// 结束 list 中仍在运行的会话：存在进行中或外部占用时弹确认框，全部空闲则直接结束。
-    mutating func requestEnd(_ list: [SessionRow], model: AppModel) {
+    mutating func requestEnd(_ list: [SessionRow], model: AppModel, onDone: (() -> Void)? = nil) {
         let running = list.filter { !$0.ended }
         guard !running.isEmpty else { return }
         if running.contains(where: \.endNeedsConfirm) {
-            ask(.end, running)
+            ask(.end, running, onConfirmed: onDone)
         } else {
             model.perform("end", ["sessions": running.map(\.ref)])
+            onDone?()
         }
     }
 
     /// 归档或取消归档 list：归档时其中有进行中或外部占用会话先弹确认框，其余（已结束或空闲运行中）直接结束空闲进程并归档。
-    mutating func requestArchive(_ list: [SessionRow], archived: Bool, model: AppModel) {
+    mutating func requestArchive(_ list: [SessionRow], archived: Bool, model: AppModel, onDone: (() -> Void)? = nil) {
         guard !list.isEmpty else { return }
         guard archived else {
             model.perform("archive", ["sessions": list.map(\.ref), "archived": false])
+            onDone?()
             return
         }
         let running = list.filter { !$0.ended }
         if running.contains(where: \.endNeedsConfirm) {
-            ask(.archive, list)
+            ask(.archive, list, onConfirmed: onDone)
             return
         }
+        Self.performArchive(list, model: model)
+        onDone?()
+    }
+
+    /// 结束 list 中仍在运行的会话并将其归档。
+    static func performArchive(_ list: [SessionRow], model: AppModel) {
+        let running = list.filter { !$0.ended }
         if !running.isEmpty {
             model.perform("end", ["sessions": running.map(\.ref)])
         }
@@ -110,6 +121,20 @@ extension View {
     }
 }
 
+/// 结束或归档确认框的说明（聊天页与侧栏共用）：单条外部占用优先用中枢算好的 handoff.endSummary。
+func endConfirmSummary(external: Bool, handoff: HandoffCard? = nil, count: Int = 1) -> String {
+    if count > 1 {
+        return String(localized: "其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。")
+    }
+    if external {
+        if let endSummary = handoff?.endSummary, !endSummary.isEmpty {
+            return endSummary
+        }
+        return String(localized: "该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。")
+    }
+    return String(localized: "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。")
+}
+
 private struct SessionOpsDialogs: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var ops: SessionOps
@@ -138,13 +163,15 @@ private struct SessionOpsDialogs: ViewModifier {
     }
 
     private func endConfirmMessage(for running: [SessionRow]) -> String {
-        if running.count > 1 {
-            return String(localized: "其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。")
+        let one = running.count == 1 ? running.first : nil
+        let handoff: HandoffCard? = one.flatMap { row in
+            guard let foreground = model.state.foregroundChat(),
+                  foreground.backend == row.backend, foreground.session == row.id else {
+                return nil
+            }
+            return foreground.handoff
         }
-        if running.first?.external == true {
-            return String(localized: "该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。")
-        }
-        return String(localized: "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。")
+        return endConfirmSummary(external: one?.external == true, handoff: handoff, count: running.count)
     }
 
     func body(content: Content) -> some View {
@@ -159,7 +186,10 @@ private struct SessionOpsDialogs: ViewModifier {
                 case .end:
                     Button("结束", role: .destructive) { run("end") }
                 case .archive:
-                    Button("归档", role: .destructive) { runArchive() }
+                    Button("归档", role: .destructive) {
+                        SessionOps.performArchive(ops.targets, model: model)
+                        finish()
+                    }
                 case nil:
                     EmptyView()
                 }
@@ -184,18 +214,15 @@ private struct SessionOpsDialogs: ViewModifier {
 
     private func run(_ method: String) {
         model.perform(method, ["sessions": ops.targets.map(\.ref)])
-        ops.kind = nil
-        ops.targets = []
+        finish()
     }
 
-    private func runArchive() {
-        let running = ops.targets.filter { !$0.ended }
-        if !running.isEmpty {
-            model.perform("end", ["sessions": running.map(\.ref)])
-        }
-        model.perform("archive", ["sessions": ops.targets.map(\.ref), "archived": true])
+    private func finish() {
+        let done = ops.onConfirmed
         ops.kind = nil
         ops.targets = []
+        ops.onConfirmed = nil
+        done?()
     }
 }
 

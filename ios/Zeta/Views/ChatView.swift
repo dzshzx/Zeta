@@ -27,7 +27,7 @@ struct ChatView: View {
                                         if chat.endNeedsConfirm {
                                             confirmingEnd = true
                                         } else {
-                                            model.perform("chat.end")
+                                            endChat(chat)
                                         }
                                     }
                                 }
@@ -45,19 +45,22 @@ struct ChatView: View {
                         }
                     }
                 }
+                .onChange(of: chat.convID) { confirmingEnd = false }
                 .confirmationDialog("结束这个对话？", isPresented: $confirmingEnd, titleVisibility: .visible) {
-                    Button("结束", role: .destructive) { model.perform("chat.end") }
+                    Button("结束", role: .destructive) { endChat(chat) }
                 } message: {
-                    if chat.blocked, let endSummary = chat.handoff?.endSummary, !endSummary.isEmpty {
-                        Text(endSummary)
-                    } else if chat.blocked {
-                        Text("该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。")
-                    } else {
-                        Text("该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。")
-                    }
+                    Text(endConfirmSummary(external: chat.blocked, handoff: chat.handoff))
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
                 .sheet(isPresented: $artifactsShown) { ArtifactsSheet(artifacts: chat.artifacts ?? []) }
+        }
+    }
+
+    private func endChat(_ chat: ChatState) {
+        if let convID = chat.convID, !convID.isEmpty {
+            model.perform("chat.end", ["conv_id": convID])
+        } else {
+            model.perform("chat.end")
         }
     }
 
