@@ -31,7 +31,7 @@ internal object ScheduleAlarms {
     const val ARMED = "scheduleArmed"
 
     /** 各任务最近一次到点时排的是哪个时刻（毫秒）。重排时从它往后算：闹钟早送达了几秒、跑起来改清单触发的重排 按当时的时刻算，还没过排定的时刻，不能把同一次再排一遍。 */
-    private val firedAt = ConcurrentHashMap<String, Long>()
+    internal val firedAt = ConcurrentHashMap<String, Long>()
 
     /** 任务 [id] 排在 [plannedAt] 的那次到点了。 */
     fun fired(id: String, plannedAt: Long) {

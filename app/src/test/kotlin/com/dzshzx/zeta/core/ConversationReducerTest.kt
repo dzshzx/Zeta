@@ -481,4 +481,20 @@ class ConversationReducerTest {
             ),
         )
     }
+
+    @Test
+    fun sendSucceededPromotesIdleToAttachedSoReleaseIsAccepted() {
+        val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
+        val sent = ConversationReducer.reduce(sending.snapshot, ConversationEvent.SendSucceeded)
+        assertEquals(ConversationOpenPhase.Attached, sent.snapshot.openPhase)
+        assertFalse(sent.snapshot.sending)
+
+        val released =
+            ConversationReducer.reduce(
+                sent.snapshot,
+                ConversationEvent.ReleaseRequested(hasUnattended = false),
+            )
+        assertTrue("发送成功后即便首帧投影尚未到达，释放请求也应被接受", released.effects.releaseAccepted)
+        assertTrue(released.snapshot.released)
+    }
 }
