@@ -50,6 +50,7 @@ func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 }
 
 func TestRemoteCommandQuotesForBash(t *testing.T) {
+	t.Parallel()
 	got := RemoteCommand(`echo 'a b' "$HOME"`, "zeta", "Asia/Shanghai", true)
 	want := `exec env ZETA_NAME='zeta' TZ='Asia/Shanghai' ZETA_LANG="$LANG" LANG=C.UTF-8 TERM=dumb bash -lc 'PATH="$PATH:$HOME/.local/bin"; echo '\''a b'\'' "$HOME"'`
 	if got != want {
@@ -75,6 +76,7 @@ func TestShellRunsInTheRemoteEnvironment(t *testing.T) {
 }
 
 func TestPosixZone(t *testing.T) {
+	t.Parallel()
 	for offset, want := range map[int]string{8 * 3600: "<+08>-8", -5 * 3600: "<-05>5", 5*3600 + 1800: "<+0530>-5:30", 0: "<+00>-0"} {
 		if got := posixZone(time.Date(2026, 1, 1, 0, 0, 0, 0, time.FixedZone("", offset))); got != want {
 			t.Errorf("offset %d: %s, want %s", offset, got, want)
@@ -205,6 +207,7 @@ func TestEnsureDownloadsOnTheHost(t *testing.T) {
 // 主机下不成（下载站没有这个文件、给的不是这一份、连不上）时改由这一头传，装上的是这一头带着的那一份。
 func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 	unreachable := func(string) string { return "http://127.0.0.1:1/zeta-helper.gz" }
+	smallBins := map[string][]byte{"arm64": installBinary, "amd64": installBinary}
 	cases := map[string]func(t *testing.T) func(arch string) string{
 		"没有这个文件": func(t *testing.T) func(string) string {
 			url, _ := downloads(t, func(string) []byte { return nil })
@@ -215,27 +218,38 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 			return url
 		},
 		"不是压缩过的": func(t *testing.T) func(string) string {
-			bins := map[string][]byte{}
-			for _, arch := range Arches {
-				bins[arch] = helperBytes(t, arch)
-			}
-			url, _ := downloads(t, func(arch string) []byte { return bins[arch] })
+			url, _ := downloads(t, func(string) []byte { return installBinary })
 			return url
 		},
 		"连不上": func(*testing.T) func(string) string { return unreachable },
 	}
+	wantSent := int64(len(packed(t, installBinary)))
 	for name, download := range cases {
 		t.Run(name, func(t *testing.T) {
 			b := newBox(t)
 			link := &counting{Transport: b.shell.Transport}
-			program := testHelper(t)
+			program := NewProgram(installFixture.Name, smallBins)
 			program.Download = download(t)
 			if r, err := program.Ensure(NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
 				t.Fatalf("ensure: %v %+v", err, r)
 			}
-			b.installedOnly(t, program)
-			if link.sent.Load() == 0 {
-				t.Error("这一头没传")
+			if r, err := b.shell.Run(program.Command(testName, "check"), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
+				strings.TrimSpace(r.Stdout) != "ok" {
+				t.Fatalf("装上的跑不起来：%v %+v", err, r)
+			}
+			entries, err := os.ReadDir(filepath.Join(b.server.Home, ".cache", testName, "bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+			if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version, ZetaPhoneUse}; !slices.Equal(names, want) {
+				t.Errorf("bin 目录里是 %q，要 %q", names, want)
+			}
+			if link.sent.Load() != wantSent {
+				t.Errorf("传了 %d 字节，要 %d 字节", link.sent.Load(), wantSent)
 			}
 		})
 	}
@@ -276,6 +290,7 @@ func TestOpenServeErrorsAreExplained(t *testing.T) {
 }
 
 func TestProgramVersion(t *testing.T) {
+	t.Parallel()
 	// 两份程序先 arm64 后 amd64 接起来的 SHA-256，取前 16 位。各版本的客户端都按这个名字认装好的那份：改了算法，新旧客户端
 	// 在同一台上会各装各的
 	p := NewProgram("zeta-helper", map[string][]byte{"arm64": []byte("a"), "amd64": []byte("b")})
@@ -426,6 +441,7 @@ func TestServePingsAndRefusesOtherProtocols(t *testing.T) {
 }
 
 func TestReconnectDelay(t *testing.T) {
+	t.Parallel()
 	want := map[int]time.Duration{0: 0, 1: time.Second, 4: 8 * time.Second, 5: 15 * time.Second, 24: 30 * time.Second, 25: time.Minute}
 	for attempt, d := range want {
 		if got := ReconnectDelay(attempt); got != d {
@@ -435,6 +451,7 @@ func TestReconnectDelay(t *testing.T) {
 }
 
 func TestSessionsDecodeOddFields(t *testing.T) {
+	t.Parallel()
 	u, err := ParseSessions([]byte(`{"type":"zeta_sessions","full":false,"upsert":[{"id":"a","file":"/f","cwd":null,"updated":5},{"id":"b","file":"/g","cwd":7},{"file":"/x"},{"id":"c","file":"/h","cwd":"/w/","pinned":true}],"remove":["z"]}`), "r-1")
 	if err != nil || len(u.Upsert) != 3 || u.Upsert[0].Cwd != "" || u.Upsert[1].Cwd != "7" || u.Upsert[2].Place() != "w" || u.Remove[0] != "z" || u.Upsert[0].Updated != 5 ||
 		u.Upsert[0].Pinned || !u.Upsert[2].Pinned {
@@ -446,6 +463,7 @@ func TestSessionsDecodeOddFields(t *testing.T) {
 }
 
 func TestParseActivity(t *testing.T) {
+	t.Parallel()
 	got, err := ParseActivity([]byte(`{"type":"conv.activity","sessions":{"s1":{"activity":"answering","tasks":2,"turn_end":5},"s2":{"turn_end":9}}}`))
 	if err != nil || got["s1"] != (Activity{State: "answering", Tasks: 2, TurnEnd: 5}) || got["s2"] != (Activity{TurnEnd: 9}) {
 		t.Errorf("%v %+v", err, got)
@@ -457,6 +475,7 @@ func TestParseActivity(t *testing.T) {
 
 // live 为假才算已结束；没给（比客户端旧的核心）和为真都当还在运行。
 func TestSessionsDecodeLive(t *testing.T) {
+	t.Parallel()
 	u, err := ParseSessions([]byte(`{"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","live":true},{"id":"c","file":"/h","live":false}]}`), "r-1")
 	if err != nil || len(u.Upsert) != 3 || u.Upsert[0].Ended || u.Upsert[1].Ended || !u.Upsert[2].Ended {
 		t.Errorf("%+v %v", u, err)
@@ -464,6 +483,7 @@ func TestSessionsDecodeLive(t *testing.T) {
 }
 
 func TestSessionsDecodeHarness(t *testing.T) {
+	t.Parallel()
 	u, err := ParseSessions([]byte(`{"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":"agy"},{"id":"c","file":"/h","harness":"claude"},{"id":"d","file":"/i","harness":" AGY "}]}`), "r-1")
 	if err != nil || len(u.Upsert) != 4 {
 		t.Fatalf("%+v %v", u, err)

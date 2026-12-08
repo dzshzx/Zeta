@@ -85,7 +85,7 @@ func (a *fakeAgy) last(t *testing.T) (string, string) {
 }
 
 func newAgyFixture(t *testing.T, a *fakeAgy) *fixture {
-	f := newFixture(t, Options{Harness: "agy"})
+	f := newMemFixture(t, Options{Harness: "agy"})
 	f.script(a.answer)
 	return f
 }

@@ -13,7 +13,7 @@ import (
 // TestAgyPermPreviews 把 Antigravity 设备页的默认值一组、两个下拉展开和高级设置页画成 PNG（简体中文浅色、深色两套）写到
 // $ZETA_PREVIEW_DIR，给维护者看模式和工具放行拆开后的样子；没设时只走一遍、不画。设置是写进临时 HOME 的真文件，经真核心读出来。
 func TestAgyPermPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	for _, look := range uitest.PreviewLooks(dir, uitest.Look{Lang: "zh-Hans", Dark: false}, uitest.Look{Lang: "zh-Hans", Dark: true}) {
 		i18n.SetLocaleFunc(func() string { return look.Lang })

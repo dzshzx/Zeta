@@ -3,6 +3,8 @@ package claudecfg
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"strings"
@@ -19,22 +21,47 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// fixture 是嵌在一个假设备页里的这部分界面，后面接一个跑在临时 HOME 里的真 zeta-helper serve。后台的活同步跑完。
+// noopCore 是纯内存测试用的核心桩，对未拦截的方法返回空 JSON 对象。
+type noopCore struct{}
+
+func (noopCore) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
+	return json.RawMessage("{}"), nil
+}
+
+// fixture 是嵌在一个假设备页里的这部分界面，默认接跑在临时 HOME 里的真 zeta-helper serve，传入 opts.Core 时仅走内存桩。后台的活同步跑完。
 type fixture struct {
 	t     *testing.T
 	serve *cfgtest.Serve
+	base  coreapi.Caller
 	prefs *settings.Store
 	page  *Page
 	tt    *ui.Tester
 }
 
+func resolveFixtureCore(t *testing.T, opts Options) (*cfgtest.Serve, coreapi.Caller, *coreapi.Client) {
+	t.Helper()
+	if opts.Core == nil {
+		serve := cfgtest.Start(t)
+		return serve, serve, coreapi.New(serve).WithHarness(opts.Harness)
+	}
+	base := opts.Core.Caller()
+	if s, ok := base.(*cfgtest.Serve); ok && s == nil {
+		base = nil
+	}
+	if base == nil {
+		base = noopCore{}
+	}
+	return nil, base, coreapi.New(base).WithHarness(opts.Harness)
+}
+
 func newFixture(t *testing.T, opts Options) *fixture {
-	serve := cfgtest.Start(t)
+	t.Helper()
+	serve, base, core := resolveFixtureCore(t, opts)
+	opts.Core = core
 	prefs, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Core = coreapi.New(serve).WithHarness(opts.Harness)
 	opts.Device = cfg.DeviceSettings(prefs, "dev1")
 	opts.Run = func(f func()) { f() }
 	opts.Post = func(f func()) { f() }
@@ -55,9 +82,18 @@ func newFixture(t *testing.T, opts Options) *fixture {
 			ui.Column(c).Padding(24).Gap(20).Children(func() { page.Sections(c) })
 		})
 	}
-	f := &fixture{t: t, serve: serve, prefs: prefs, page: page, tt: ui.NewTester(view, 1280, 1600)}
+	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, tt: ui.NewTester(view, 1280, 1600)}
 	f.tt.Frame()
 	return f
+}
+
+// newMemFixture 建纯内存核心桩的夹具，不启动 zeta-helper serve，可在 -short 下运行。
+func newMemFixture(t *testing.T, opts Options) *fixture {
+	t.Helper()
+	if opts.Core == nil {
+		opts.Core = coreapi.New(noopCore{})
+	}
+	return newFixture(t, opts)
 }
 
 // press 点无障碍名字是 name 的那个控件（不算同名的一段字）。
@@ -476,7 +512,7 @@ func TestDefaultModelMoreModels(t *testing.T) {
 // 正在要 Claude Code 的模型清单时说一声、先列给的常用别名（备用别名由调用方给，见 ui 包的 modelSource.choices）；
 // 要到了换上，说明去掉。
 func TestDefaultModelWhileAskingForModels(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	f.page.SetModelChoices([]Model{{Value: "opus", Label: "Opus"}, {Value: "haiku", Label: "Haiku"}}, ModelSourceHarness, true)
 	f.see("正在读取该设备的模型清单。")
 	f.press("默认模型")
@@ -493,7 +529,7 @@ func TestDefaultModelWhileAskingForModels(t *testing.T) {
 
 // 思考强度页按 hub/claudecfg.BuildEffortConfig 统一规则生成行：按模型清单顺序对 Model.ID 去重，没有 ID 的与未单独配置的旧版模型不列，末尾附「其他模型」。
 func TestEffortRowsByModelID(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	f.page.SetModelChoices([]Model{
 		{Value: "opus", Label: "Opus 5.5", ID: "claude-opus-5-5"},
 		{Value: "opus[1m]", Label: "Opus 5.5 (1M)", ID: "claude-opus-5-5"},
@@ -752,7 +788,7 @@ func (f *fixture) controlDisabled(name string) bool {
 
 // New 创建页面时模型来源默认为 ModelSourceUnknown，未同步模型清单前默认模型下拉应禁用。
 func TestNewPageInitialModelSourceUnknown(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	if f.page.modelSource != ModelSourceUnknown {
 		t.Fatalf("初始 modelSource = %v, want ModelSourceUnknown", f.page.modelSource)
 	}

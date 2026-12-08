@@ -46,7 +46,7 @@ func TestItemAppendProtocolAndBackwardCompat(t *testing.T) {
 		mu.Unlock()
 	}
 
-	c := New("c1", Spec{Cwd: "/w"}, Deps{}, send)
+	c := New("c1", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
 
 	if err := c.Hold(1, "w1", Options{ItemAppend: true}); err != nil {

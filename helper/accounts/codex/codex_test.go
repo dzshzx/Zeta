@@ -19,6 +19,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -28,7 +29,6 @@ func TestMain(m *testing.M) {
 	if os.Getenv(fakeCodexEnv) == "1" {
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		time.Sleep(150 * time.Millisecond)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -251,16 +251,8 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 
 func spawnFakeCodex(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(t.TempDir(), "codex")
-	if err := os.WriteFile(bin, data, 0o755); err != nil {
+	if err := fsutil.LinkExecutable(bin); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, args...)

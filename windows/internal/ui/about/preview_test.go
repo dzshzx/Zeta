@@ -14,7 +14,7 @@ import (
 // TestPreviews 把关于页的几个样子画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看：简体中文画浅色、深色两套，英文
 // （文件名带 -en）画浅色一套。没设时每种状态只按浅色中文摆一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	failed := update.Status{Phase: update.Available, Manifest: manifest(), Step: update.Failed, Reason: "从 github.com 下的文件 sha256 和清单不一致，已删掉"}
 	for name, st := range map[string]update.Status{

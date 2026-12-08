@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -41,6 +42,7 @@ func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 	t.Helper()
 	h := &harness{t: t, clients: map[int]*fakeClient{}}
 	deps := Deps{
+		PublishDelay: 2 * time.Millisecond,
 		Host: HostRuntime{
 			Start: func(o host.StartOptions) (Link, error) {
 				h.mu.Lock()

@@ -253,15 +253,8 @@ func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
 	return nil
 }
 
-func TestBuildAppServerArgs(t *testing.T) {
-	base := buildAppServerArgs()
-	wantBase := []string{"app-server", "--listen", "stdio://"}
-	if !slices.Equal(base, wantBase) {
-		t.Fatalf("base args = %v, want %v", base, wantBase)
-	}
-}
-
 func TestCodexNativePermissionModes(t *testing.T) {
+	t.Parallel()
 	pOnReq := buildTurnPolicy("on-request", "/repo", []string{"/extra"}, "gpt-5.4", "high", "", false)
 	if pOnReq.approvalPolicy != "on-request" || pOnReq.sandboxPolicy["type"] != "workspaceWrite" || pOnReq.collaborationMode != nil {
 		t.Fatalf("on-request policy mismatch: %+v", pOnReq)

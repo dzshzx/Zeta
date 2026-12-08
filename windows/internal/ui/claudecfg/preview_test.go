@@ -14,7 +14,7 @@ import (
 // TestPreviews 把设备页上的三组和点进去的各页画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看：简体中文画浅色、深色两套，
 // 英文（文件名带 -en）画浅色一套，看译文有没有挤爆。没设时只按浅色中文把各页走一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	for _, look := range uitest.PreviewLooks(dir) {
 		i18n.SetLocaleFunc(func() string { return look.Lang })

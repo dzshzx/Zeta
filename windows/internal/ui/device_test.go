@@ -205,7 +205,7 @@ func setupDirPickerPreview(t *testing.T, f *fixture) map[string]coreapi.Listing 
 
 // TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把目录选择器的几种典型状态画成 PNG（浅色、深色、英文）。
 func TestDeviceCwdPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := map[string]func(t *testing.T, f *fixture){
 		"dirpicker-normal": func(t *testing.T, f *fixture) {
 			setupDirPickerPreview(t, f)
@@ -264,7 +264,7 @@ func TestDeviceCwdPreviews(t *testing.T) {
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(look.Dark)
 			setup(t, f)
-			f.tt.Advance(time.Second)
+			uitest.SettlePreview(f.tt, dir, time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()

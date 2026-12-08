@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
@@ -25,7 +26,6 @@ func TestMain(m *testing.M) {
 	if os.Getenv(fakeProcEnv) == "1" {
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
-		time.Sleep(150 * time.Millisecond)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -240,16 +240,8 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 
 func spawnFakeToolProc(t *testing.T, home, binName string) {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(t.TempDir(), binName)
-	if err := os.WriteFile(bin, data, 0o755); err != nil {
+	if err := fsutil.LinkExecutable(bin); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin)

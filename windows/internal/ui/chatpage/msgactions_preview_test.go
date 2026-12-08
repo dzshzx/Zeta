@@ -18,7 +18,7 @@ import (
 // 用户消息的右键菜单（这里画成窗口里的菜单，真窗口里是系统的）、编辑中、还原代码的确认、看大图（多张、单张、图上的右键菜单、
 // 存好后的提示）、聊天里图的右键菜单。
 func TestMessageActionPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := map[string]func(t *testing.T, f *chatFixture){
 		"msgactions-answer-row": func(*testing.T, *chatFixture) {},
 		"msgactions-user-menu": func(t *testing.T, f *chatFixture) {
@@ -86,7 +86,7 @@ func TestMessageActionPreviews(t *testing.T) {
 			f.tt.Advance(2 * time.Second)
 			f.tt.Frame()
 			setup(t, f)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()

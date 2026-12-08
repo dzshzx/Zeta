@@ -13,7 +13,7 @@ import (
 // TestHandoffPreviews 在设了 ZETA_PREVIEW_DIR 时把「别处运行」卡片的几种样子画成 PNG（浅色、深色）：
 // 别的电脑经 SSH 开的终端里正在回答、另一台设备的 Zeta 测试版闲着、只知道在别处。
 func TestHandoffPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := map[string]string{
 		"handoff-terminal-busy": `"blocked":true,"occupant":{"status":"busy","waiting_for":null,"hands_over":false,"app":"terminal","device":"work-pc"}`,
 		"handoff-zeta-idle":     `"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true,"app":"zeta-dev","device":"Xiaomi 17"}`,
@@ -29,7 +29,7 @@ func TestHandoffPreviews(t *testing.T) {
 			f.tt.SetDark(dark)
 			f.click(t, "修登录页")
 			f.push(state)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()

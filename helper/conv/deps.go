@@ -18,6 +18,8 @@ type Deps struct {
 	Coord     SessionCoord
 	Poll      PollConfig
 	Harnesses map[string]*Harness
+	// PublishDelay 是前台流式攒批推送间隔；<=0 时回退默认 publishDelay（100ms）。
+	PublishDelay time.Duration
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
 	Now func() time.Time
 }

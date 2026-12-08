@@ -47,6 +47,7 @@ func cycReport(t *testing.T, ctx *Context, src Source, c Cycle, byAgent, bySessi
 }
 
 func TestEstimateQuota(t *testing.T) {
+	t.Parallel()
 	ratio := func(v float64) *float64 { return &v }
 	cases := []struct {
 		name      string

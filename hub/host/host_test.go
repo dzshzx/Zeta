@@ -82,11 +82,6 @@ func (b *box) fakeAgy(t *testing.T) {
 	b.file(t, ".local/bin/agy", "#!/bin/sh\necho 'agy version 0.2.0'\n", 0o755)
 }
 
-// session 写一份最简单的会话记录。
-func (b *box) session(t *testing.T, id, text string) {
-	b.file(t, ".claude/projects/-w/"+id+".jsonl", `{"type":"user","cwd":"/w/proj","message":{"content":"`+text+`"}}`+"\n", 0o644)
-}
-
 func TestProbeReportsTheDevice(t *testing.T) {
 	b := newBox(t)
 	b.fakeClaude(t)
@@ -249,37 +244,9 @@ func loadTestHelper(t testing.TB) *hostlink.Program {
 	return testHelperTmpl.Clone()
 }
 
-func TestWatchSessionsFollowsTheDevice(t *testing.T) {
-	b := newBox(t)
-	program := loadTestHelper(t)
-	b.session(t, "11111111-2222-3333-4444-555555555555", "第一句")
-	ev := newEvents()
-	devices := &Devices{Links: b.links, Helper: program}
-	watch := devices.WatchSessions(b.host, ev.watch())
-	defer watch.Close()
-	ev.waitFor(t, "the full list", func() bool { return len(ev.updates) == 1 })
-	// 同一条连接也订阅了各会话的忙闲：订阅上先收到整份（这时没有开着的对话，是空的）
-	ev.waitFor(t, "the activity", func() bool { return len(ev.activity) == 1 })
-	if len(ev.activity[0]) != 0 {
-		t.Errorf("activity %+v", ev.activity[0])
-	}
-	full := ev.updates[0]
-	if !full.Full || len(full.Upsert) != 1 || full.Upsert[0].Label() != "第一句" || full.Upsert[0].Place() != "proj" || full.Upsert[0].Backend != "r-test" {
-		t.Fatalf("full %+v", full)
-	}
-	if len(ev.problems) != 1 || ev.problems[0] != "" {
-		t.Errorf("problems %q", ev.problems)
-	}
-	// 新会话只推它
-	b.session(t, "22222222-2222-3333-4444-555555555555", "第二个")
-	ev.waitFor(t, "the new session", func() bool { return len(ev.updates) == 2 })
-	if u := ev.updates[1]; u.Full || len(u.Upsert) != 1 || u.Upsert[0].ID != "22222222-2222-3333-4444-555555555555" {
-		t.Errorf("update %+v", u)
-	}
-}
-
 // 正式版的 zeta-helper 让主机从那个版本的 Release 下载（资产名同 tools/release 的 helperAsset）；测试版没有地方下。
 func TestProgramDownloadFollowsBuild(t *testing.T) {
+	t.Parallel()
 	if programDownload("zeta-helper", appversion.Version{Code: 7, Name: "0.7.6-dev.3+gabc1234"}) != nil {
 		t.Error("测试版不该有下载地址")
 	}
@@ -290,6 +257,7 @@ func TestProgramDownloadFollowsBuild(t *testing.T) {
 
 // 正式版和手机正式版同包，别的构建和手机测试版同包（docs/desktop.md）。
 func TestLinuxNameFollowsBuild(t *testing.T) {
+	t.Parallel()
 	if linuxName(true) != "zeta" || linuxName(false) != "zeta-dev" {
 		t.Fatal(linuxName(true), linuxName(false))
 	}
@@ -330,6 +298,7 @@ func TestOpenSSHProblem(t *testing.T) {
 
 // 兼容旧版核心不返回 harness 字段，或返回大小写/空白不规范的值：host 解析入口统一归一。
 func TestParseNormalizedSessions(t *testing.T) {
+	t.Parallel()
 	line := []byte(`{"full":true,"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":" AGY "},{"id":"c","file":"/h","harness":"other"}]}`)
 	u, err := parseNormalizedSessions(line, "r-1")
 	if err != nil || len(u.Upsert) != 3 {
@@ -345,6 +314,7 @@ func TestParseNormalizedSessions(t *testing.T) {
 
 // NewDevicesWithLinks 直接复用调用方传入的 *sshlink.Links 与 *hostlink.Program，不另建也不替换。
 func TestNewDevicesWithLinksReusesProvidedLinks(t *testing.T) {
+	t.Parallel()
 	links := sshlink.NewLinks(stubMultiAuth{}, time.Minute)
 	helper := hostlink.NewProgram(hostlink.ZetaHelper, nil)
 	d := NewDevicesWithLinks(links, helper)

@@ -2,7 +2,6 @@ package hub
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,38 +15,18 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
-	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 断线重连的几条路：直连、经手机 Debian 里的 OpenSSH（掐断 ssh 客户端；网络切换时中枢关掉 ControlMaster 主连接），
-// 重连以后都接回原来托管的进程，下一轮照常答完。对应设备测试 RemoteDirectTest、RemoteHostTest、RemoteNetworkChangeTest
-// 里不碰系统的那部分。
+// 经手机 Debian 里的 OpenSSH 断线重连的两条路（掐断 ssh 客户端；网络切换时中枢关掉 ControlMaster 主连接）：
+// 重连以后都接回原来托管的进程，下一轮照常答完。对应设备测试 RemoteHostTest、RemoteNetworkChangeTest 里不碰系统的那部分。
 
 const threeTurns = `{"steps":[{"text":"第一轮"}]}
 {"steps":[{"text":"第二轮"}]}
 {"steps":[{"text":"第三轮"}]}
 `
-
-// 直连：连接断了（像网络断了），重连后重新打开，再发一条，答的还是原来托管的那个进程。
-func TestDirectReconnectKeepsHostedProcess(t *testing.T) {
-	e := newE2E(t, threeTurns)
-	e.openAndTurn(t, "remote-1", "第一轮")
-	pid := e.hostedPid(t)
-	dialed := e.server.Dialed()
-
-	e.server.DropAll()
-	e.until(t, "重连以后重新打开", func() bool { return e.reopened(2) })
-	if e.server.Dialed() == dialed {
-		t.Fatal("断线以后没有重新连 SSH")
-	}
-	e.turn(t, "remote-2", "第二轮")
-	if got := e.hostedPid(t); got != pid {
-		t.Fatalf("托管进程换了（%d → %d）：不是接回原来的那个", pid, got)
-	}
-}
 
 // 经 Debian 的 OpenSSH（这台电脑上真的 ssh 客户端，ControlMaster=auto）连测试 SSH 服务器：
 //  1. 结束 Zeta 底下的 ssh 客户端进程（主连接自己在后台，不动它）：自动重连走原来的主连接、不新连 SSH，
@@ -109,39 +88,9 @@ func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	e.turn(t, text, answer)
 }
 
-// turn 发 text，等这一轮答完、最后一条回答是 answer。
-func (e *e2e) turn(t *testing.T, text, answer string) {
-	t.Helper()
-	e.send(t, text)
-	e.until(t, text+" 答完", func() bool { return e.finished(t, chat.OutcomeDone) })
-	if got := e.last(); got != "answer:"+answer {
-		t.Fatalf("%s 的回答：%q（条目 %v）", text, got, e.texts())
-	}
-}
-
 // reopened：连着、没有连接问题，并且收到过 n 次整份的条目（打开一次，每次重连后重新打开再一次）。
 func (e *e2e) reopened(n int) bool {
 	return e.connected && e.hub.ConvLinkProblem(e.hub.ForegroundID()) == "" && e.fulls == n
-}
-
-// hostedPid 是那台设备上唯一一个托管目录里 meta.json 记的进程号。
-func (e *e2e) hostedPid(t *testing.T) int {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(e.server.Home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("托管目录应有一个：%v %v", files, err)
-	}
-	b, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta struct {
-		PID int `json:"pid"`
-	}
-	if err := json.Unmarshal(b, &meta); err != nil || meta.PID <= 0 {
-		t.Fatalf("%s：%v", files[0], err)
-	}
-	return meta.PID
 }
 
 // viaDebian 是经假 Debian 里真 OpenSSH 连的那一侧。

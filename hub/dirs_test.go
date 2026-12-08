@@ -149,3 +149,13 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 		t.Fatalf("连接关闭时结果不对：%+v", r)
 	}
 }
+
+func TestNormalizeCwd(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{"~": "/h", "~/a/": "/h/a", " /x//y ": "/x/y", "rel": "", "": ""} {
+		got, ok := NormalizeCwd(in, "/h")
+		if got != want || ok != (want != "") {
+			t.Errorf("%q: %q %v", in, got, ok)
+		}
+	}
+}

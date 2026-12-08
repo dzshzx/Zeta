@@ -76,6 +76,7 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 }
 
 func TestSplitSegmentsIgnoresRisingMultiMachineDrop(t *testing.T) {
+	t.Parallel()
 	// 机器 A 在回落后已记 10%（dropped_from=20），机器 B 随后记 12%（dropped_from=15）：
 	// 按时间合并后 10% → 12% 实际在上升，不应二次切段丢掉这一段增量。
 	points := []readingPoint{

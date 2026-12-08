@@ -19,7 +19,7 @@ func TestAgySettingsSaveSendsBaseAndDraft(t *testing.T) {
 		TrustedWorkspaces: []string{"/w/a"},
 	}
 	var sent []agySave
-	f := newFixture(t, Options{Harness: "agy"})
+	f := newMemFixture(t, Options{Harness: "agy"})
 	f.page.SetModelChoices([]Model{
 		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "models/gemini-4-neon", EffortLevels: []string{"low", "medium", "high"}},
 	}, ModelSourceHarness, false)

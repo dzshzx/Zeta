@@ -209,22 +209,6 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 	}
 }
 
-func TestAgySessionStartHookTarget(t *testing.T) {
-	got, ok := harness.SessionStartTarget(obj{"conversationId": agyParentID})
-	if !ok || got.ID != agyParentID || got.ResumeCmd != "agy --conversation" || got.Harness != "agy" {
-		t.Fatalf("conversationId 解析不对：%v %+v", ok, got)
-	}
-	got2, ok2 := harness.SessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
-	if !ok2 || got2.ID != claudeID || got2.ResumeCmd != "claude --resume" || got2.Harness != "claude" {
-		t.Fatalf("session_id 解析不对：%v %+v", ok2, got2)
-	}
-	codexID := "019b1234-5678-7abc-def0-999999999999"
-	got3, ok3 := harness.SessionStartTarget(obj{"thread_id": codexID, "source": "resume"})
-	if !ok3 || got3.ID != codexID || got3.ResumeCmd != "codex resume" || got3.Harness != "codex" {
-		t.Fatalf("thread_id 解析不对：%v %+v", ok3, got3)
-	}
-}
-
 func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")

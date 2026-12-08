@@ -3,10 +3,12 @@ package usagestats
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -69,6 +71,36 @@ func updateGolden(t *testing.T, name, content string) bool {
 	return true
 }
 
+var (
+	fixturePricingOnce sync.Once
+	fixturePricingURL  string
+	fixturePricingRows []PriceRow
+	fixturePricingErr  error
+)
+
+func cachedFixturePrices(src Source) (string, []PriceRow, error) {
+	fixturePricingOnce.Do(func() {
+		var abs string
+		abs, fixturePricingErr = filepath.Abs(filepath.Join("testdata", "anthropic-pricing.md"))
+		if fixturePricingErr != nil {
+			return
+		}
+		fixturePricingURL = fileURL(abs)
+		var raw []byte
+		raw, fixturePricingErr = os.ReadFile(abs)
+		if fixturePricingErr != nil {
+			return
+		}
+		rows := src.ParsePrices(string(raw))
+		if len(rows) < 3 {
+			fixturePricingErr = fmt.Errorf("只解析出 %d 条价格", len(rows))
+			return
+		}
+		fixturePricingRows = rows
+	})
+	return fixturePricingURL, fixturePricingRows, fixturePricingErr
+}
+
 // newTestContext 建一个空库上的入库上下文，Claude 价格已从样本页载入（各账号共用）；Args 指向临时目录下的各路径。
 // 账号表清回只有主号，别的账号在用到时登记。
 func newTestContext(t *testing.T) *Context {
@@ -80,10 +112,12 @@ func newTestContext(t *testing.T) *Context {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	var warnings []string
-	ok, err := refreshPrices(db, sources["claude"], fileURL(fixturePath(t, "anthropic-pricing.md")), &warnings)
-	if err != nil || !ok {
-		t.Fatalf("载入 claude 价格失败: ok=%v err=%v %v", ok, err, warnings)
+	url, rows, err := cachedFixturePrices(sources["claude"])
+	if err != nil {
+		t.Fatalf("载入 claude 价格失败: %v", err)
+	}
+	if err := db.Tx(func() error { return storePrices(db, sources["claude"], url, now(), rows) }); err != nil {
+		t.Fatalf("写入 claude 价格失败: %v", err)
 	}
 	args := &Args{
 		Command:        "status",

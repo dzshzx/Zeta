@@ -33,6 +33,7 @@ func packed(t testing.TB, data []byte) []byte {
 }
 
 func TestProgramCloneSharesReadonlyBinariesAndIsolatesMutableState(t *testing.T) {
+	t.Parallel()
 	if (*Program)(nil).Clone() != nil {
 		t.Fatal("nil.Clone() should return nil")
 	}
@@ -319,6 +320,7 @@ func TestDownloadLimitFollowsSize(t *testing.T) {
 
 // 没下载成时日志里有 curl、wget 说的原因，不只是安装命令最后那句「没有完整传过去」。
 func TestDownloadFailureKeepsTheReason(t *testing.T) {
+	t.Parallel()
 	r := sshlink.Result{Code: 1, Stderr: "curl: (28) Operation too slow.\ngzip: stdin: unexpected end of file\nzeta-helper 没有完整传过去\n"}
 	if got := downloadFailure(r); !strings.Contains(got, "curl: (28) Operation too slow.") {
 		t.Errorf("原因：%q", got)
