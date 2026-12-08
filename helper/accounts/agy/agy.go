@@ -188,25 +188,8 @@ func CurrentRelay(home string) string { return store.CurrentRelay(home) }
 // ActiveRelayEnv 返回当前启用的 agy 中转需注入子进程的环境变量。
 func ActiveRelayEnv(home string) map[string]string { return store.ActiveRelayEnv(home) }
 
-// RelayDefaultModel 读取当前生效 agy 中转的默认模型。
-func RelayDefaultModel(home string) string {
-	m, _ := store.RelayDefaultModel(context.Background(), home)
-	return m
-}
-
-// SetRelayDefaultModel 修改当前生效 agy 中转的默认模型；未启用中转时返回 false。
-func SetRelayDefaultModel(home, model string) (bool, error) {
-	return store.SetRelayDefaultModel(context.Background(), home, model)
-}
-
 // SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按稳定账号键持久化到 state.json。
 func SaveCurrentPlan(home, plan string) { store.SaveCurrentMeta(home, "", plan) }
-
-// ActiveAccountID 返回当前活跃非中转 Antigravity 登录的稳定账号身份键；处于中转或未登录时返回空串。
-func ActiveAccountID(home string) string { return store.ActiveAccountID(home) }
-
-// SlotAccountID 返回归档槽位 name 的稳定账号身份键；槽位不存在或无效时返回空串。
-func SlotAccountID(home, name string) string { return store.SlotAccountID(home, name) }
 
 // CurrentAccount 返回当前活跃 Antigravity 账号或中转的名字、稳定账号身份键与是否为中转。
 func CurrentAccount(home string) (name, accountID string, isRelay bool) {

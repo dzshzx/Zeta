@@ -371,7 +371,7 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 		t.Fatalf("Save = (%q, %v)", name1, err)
 	}
 	SaveCurrentMeta(home1, "dev@example.com", "ChatGPT Pro")
-	idBefore := ActiveAccountID(home1)
+	idBefore := store.ActiveAccountID(home1)
 	wantID := slotstore.AccountKey("acct-codex-01", "")
 	if idBefore != wantID || NewQuotaStore(home1).LoginStamp() != wantID {
 		t.Fatalf("AccountID=%q stamp=%q, want %q", idBefore, NewQuotaStore(home1).LoginStamp(), wantID)
@@ -389,14 +389,14 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 	// 第二台主机以不同令牌、不同格式登录同一账号与同一 API Key，账号 ID 保持稳定。
 	home2 := t.TempDir()
 	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-codex-01","access_token":"tok-other-host","refresh_token":"rt-2"}}`)
-	if got := ActiveAccountID(home2); got != wantID {
+	if got := store.ActiveAccountID(home2); got != wantID {
 		t.Fatalf("跨机 OAuth ActiveAccountID = %q, want %q", got, wantID)
 	}
 
 	homeKey1, homeKey2 := t.TempDir(), t.TempDir()
 	writeAuthFile(t, homeKey1, `{"auth_mode":"api_key","OPENAI_API_KEY":"`+fakeKey+`","last_refresh":"2026-12-01T00:00:00Z"}`)
 	writeAuthFile(t, homeKey2, `{"OPENAI_API_KEY":"`+fakeKey+`","auth_mode":"apikey"}`)
-	keyID1, keyID2 := ActiveAccountID(homeKey1), ActiveAccountID(homeKey2)
+	keyID1, keyID2 := store.ActiveAccountID(homeKey1), store.ActiveAccountID(homeKey2)
 	if keyID1 == "" || keyID1 != keyID2 || strings.Contains(keyID1, fakeKey) {
 		t.Fatalf("跨机 API Key AccountID 异常：%q vs %q", keyID1, keyID2)
 	}
