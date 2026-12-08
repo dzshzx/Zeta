@@ -364,7 +364,7 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 		t.Fatalf("after RenameHost: %+v userCwd=%q", got, h.LocalCwd())
 	}
 
-	// 用户主动把本机目录设成与当前默认值相同的路径：必须写入文件保存，后续环境默认目录变化时保持用户所选。
+	// 用户主动把本机目录设成与当前默认值相同的路径：必须写入配置文件，后续环境默认目录变化时保持用户所选。
 	if err := h.SetHostCwd(settings.Local, "/home/zeta/default"); err != nil {
 		t.Fatal(err)
 	}
