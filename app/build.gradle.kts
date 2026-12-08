@@ -264,7 +264,7 @@ fun GoProgramTask.configureZetaHub(
     module.set(hubModule)
     buildTags.set(listOf("no_embed_assets", "no_mathtex"))
     sources.from(
-        fileTree(hubModule) { exclude("assets/gen/**", "**/testdata/**") },
+        fileTree(hubModule) { exclude("assets/gen/**", "assets/helperbin/gen/**", "testasset/**", "**/testdata/**") },
         fileTree(clientModule) { exclude("**/testdata/**") },
         fileTree(helperModule) {
             // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除 internal/** 与纯宿主包，避免改动触发无关重编。

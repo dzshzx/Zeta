@@ -33,23 +33,21 @@ func startCore(t *testing.T) *Core {
 
 func startCoreWithDir(t *testing.T, dir string) *Core {
 	t.Helper()
-	if !assets.IsEmbedded() {
-		assetDir := t.TempDir()
-		for _, rel := range []string{
-			"zeta-helper/linux-arm64",
-			"zeta-helper/linux-amd64",
-		} {
-			full := filepath.Join(assetDir, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(full, []byte("stub-"+rel), 0o644); err != nil {
-				t.Fatal(err)
-			}
+	assetDir := t.TempDir()
+	for _, rel := range []string{
+		"zeta-helper/linux-arm64",
+		"zeta-helper/linux-amd64",
+	} {
+		full := filepath.Join(assetDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		assets.SetExternalDir(assetDir)
-		t.Cleanup(assets.ResetExternal)
+		if err := os.WriteFile(full, []byte("stub-"+rel), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	assets.SetExternalDir(assetDir)
+	t.Cleanup(assets.ResetExternal)
 	ks, err := NewMemoryKeyStore(make([]byte, ed25519.SeedSize))
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/coretest"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,7 +50,7 @@ func TestSettingsThroughServe(t *testing.T) {
 	f.notSee(t, "尚未读取到 Claude Code 的设置")
 }
 
-// coreFixture 是整条链路的测试窗口：连一台经 SSH 连的设备（uitest.Core），中枢和界面交回主线程的函数由 until 一个个跑。
+// coreFixture 是整条链路的测试窗口：连一台经 SSH 连的设备（coretest.Core），中枢和界面交回主线程的函数由 until 一个个跑。
 type coreFixture struct {
 	*fixture
 	server *sshtest.Server
@@ -60,7 +61,7 @@ type coreFixture struct {
 // newCoreFixture 建 1280×height 的窗口和它连的设备；还不连，测试点了什么才连。
 func newCoreFixture(t *testing.T, height int) *coreFixture {
 	t.Helper()
-	core := uitest.NewCore(t)
+	core := coretest.NewCore(t)
 	app := newTestApp(t, core.Hub, core.Run, core.Post)
 	return &coreFixture{fixture: &fixture{hub: core.Hub, app: app, tt: ui.NewTester(app.View, uitest.PreviewWidth, height)},
 		server: core.Server, host: core.Host, posts: core.Posts}

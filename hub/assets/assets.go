@@ -1,8 +1,8 @@
-// Package assets 是客户端带到主机上的东西：zeta-helper 的 linux arm64、amd64 两份，
-// 排公式的 RaTeX（ratex/ratex.wasm 和 ratex/fonts/ 下的 KaTeX 字体，见 mathtex），以及关于页列的开源许可全文 licenses/。
+// Package assets 是客户端随包分发且变动频率较低的资源：排公式的 RaTeX（ratex/ratex.wasm 和 ratex/fonts/ 下的 KaTeX 字体，见 mathtex），
+// 以及关于页列的开源许可全文 licenses/；频繁随 helper/ 变动的 zeta-helper 二进制独立在 hub/assets/helperbin。
 //
 // 默认构建（桌面版与 iOS 版）经 //go:embed gen 编进二进制（assets_embed.go）；
-// 使用 -tags no_embed_assets 构建（Android 子进程 zeta-hub）时不嵌入 gen/，由运行期通过 SetExternalDir 或 SetFile 注入外部路径。
+// 使用 -tags no_embed_assets 构建（Android 子进程 zeta-hub）时不嵌入 gen/，由运行期通过 SetExternalDir 或 SetFile 注入外部路径（同时覆盖 assets 与 helperbin）。
 package assets
 
 import (
@@ -53,9 +53,9 @@ func ResetExternal() {
 	extMu.Unlock()
 }
 
-// Read 读一样东西，name 是 gen 下的相对路径，比如 "zeta-helper/linux-amd64"。
-// 优先查找 SetFile 显式映射的文件，其次查找 SetExternalDir 目录下的同名相对路径，最后回退到内嵌资源（若当前构建包含内嵌资源）。
-func Read(name string) ([]byte, error) {
+// ReadWith 按与 Read 相同的外部路径覆盖顺序查找 name，未命中外部覆盖时回退调用 fallback(cleanName)。
+// 供独立内嵌子包（如 hub/assets/helperbin）复用统一的外部目录与单文件覆盖配置。
+func ReadWith(name string, fallback func(string) ([]byte, error)) ([]byte, error) {
 	clean, ok := cleanName(name)
 	if !ok {
 		return nil, fmt.Errorf("assets: 非法路径 %q", name)
@@ -63,7 +63,13 @@ func Read(name string) ([]byte, error) {
 	if data, found, err := readExternal(clean); found {
 		return data, err
 	}
-	return readFallback(clean)
+	return fallback(clean)
+}
+
+// Read 读一样东西，name 是 gen 下的相对路径，比如 "licenses/Zeta" 或 "ratex/ratex.wasm"。
+// 优先查找 SetFile 显式映射的文件，其次查找 SetExternalDir 目录下的同名相对路径，最后回退到内嵌资源（若当前构建包含内嵌资源）。
+func Read(name string) ([]byte, error) {
+	return ReadWith(name, readFallback)
 }
 
 func cleanName(name string) (string, bool) {

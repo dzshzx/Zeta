@@ -19,7 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -37,7 +37,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	f := &chatFixture{fixture: newFixture(t), answers: map[string]string{}}
 	f.win = f.shell.window
-	uitest.ServeChats(f.devices, f.answers)
+	hubfix.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},

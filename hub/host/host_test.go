@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/appversion"
+	"github.com/dzshzx/Zeta/hub/testasset"
 	"github.com/egoist/mygo/i18n"
 	"golang.org/x/crypto/ssh"
 )
@@ -228,12 +229,26 @@ func (e *events) waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+var (
+	testHelperOnce sync.Once
+	testHelperTmpl *hostlink.Program
+	testHelperErr  error
+)
+
+func loadTestHelper(t testing.TB) *hostlink.Program {
+	t.Helper()
+	testHelperOnce.Do(func() {
+		testHelperTmpl, testHelperErr = LoadProgram(testasset.ReadHelperAsset, hostlink.ZetaHelper)
+	})
+	if testHelperErr != nil {
+		t.Fatal(testHelperErr)
+	}
+	return testHelperTmpl.Clone()
+}
+
 func TestWatchSessionsFollowsTheDevice(t *testing.T) {
 	b := newBox(t)
-	program, err := LoadProgram(hostlink.ZetaHelper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := loadTestHelper(t)
 	b.session(t, "11111111-2222-3333-4444-555555555555", "第一句")
 	ev := newEvents()
 	devices := &Devices{Links: b.links, Helper: program}
@@ -325,17 +340,15 @@ func TestParseNormalizedSessions(t *testing.T) {
 	}
 }
 
-// NewDevicesWithLinks 直接复用调用方传入的 *sshlink.Links，不另建也不替换。
+// NewDevicesWithLinks 直接复用调用方传入的 *sshlink.Links 与 *hostlink.Program，不另建也不替换。
 func TestNewDevicesWithLinksReusesProvidedLinks(t *testing.T) {
 	links := sshlink.NewLinks(stubMultiAuth{}, time.Minute)
-	d, err := NewDevicesWithLinks(links)
-	if err != nil {
-		t.Fatalf("NewDevicesWithLinks: %v", err)
-	}
+	helper := hostlink.NewProgram(hostlink.ZetaHelper, nil)
+	d := NewDevicesWithLinks(links, helper)
 	if d.Links != links {
 		t.Fatalf("期望直接复用传入的 Links (%p)，实际 %p", links, d.Links)
 	}
-	if d.Helper == nil {
-		t.Fatal("Helper 不应为 nil")
+	if d.Helper != helper {
+		t.Fatalf("期望直接复用传入的 Helper (%p)，实际 %p", helper, d.Helper)
 	}
 }

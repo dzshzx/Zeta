@@ -14,10 +14,7 @@ import (
 // EnsureLocalHelper 装，会话列表、对话起 serve 前经 OpenServe 装。不管哪条先装，结果都是留最近装的两份、
 // 不带版本的 zeta-helper 链接指向新装的；后到的那条看到装好了直接用。
 func TestLocalHelperInstallSameWhicheverPathFirst(t *testing.T) {
-	program, err := LoadProgram(hostlink.ZetaHelper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := loadTestHelper(t)
 	for _, c := range []struct {
 		name  string
 		order []installPath

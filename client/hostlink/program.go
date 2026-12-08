@@ -54,6 +54,20 @@ func NewProgram(name string, binaries map[string][]byte) *Program {
 	return &Program{Name: name, Version: hex.EncodeToString(h.Sum(nil))[:16], binaries: binaries}
 }
 
+// Clone 复制一个独立的 Program 实例：共享只读 binaries 映射，拷贝 Name、Version 与 Download，
+// 使用全新的排队状态（queues），供测试模板安全复用而不互相污染可变字段。
+func (p *Program) Clone() *Program {
+	if p == nil {
+		return nil
+	}
+	return &Program{
+		Name:     p.Name,
+		Version:  p.Version,
+		Download: p.Download,
+		binaries: p.binaries,
+	}
+}
+
 // RelativePath 是装好的程序相对那边家目录的路径，linuxName 是 Zeta 在那边的目录名（ZETA_NAME）。
 func (p *Program) RelativePath(linuxName string) string {
 	return ".cache/" + linuxName + "/bin/" + p.Name + "-" + p.Version

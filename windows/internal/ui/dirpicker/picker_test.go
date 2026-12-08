@@ -12,6 +12,7 @@ import (
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -45,9 +46,9 @@ type pickerFixture struct {
 
 func newPickerFixture(t *testing.T) *pickerFixture {
 	t.Helper()
-	d, h := uitest.Hub(t)
+	d, h := hubfix.Hub(t)
 	h.Start()
-	x := uitest.AddHosts(t, h, d, "box")[0]
+	x := hubfix.AddHosts(t, h, d, "box")[0]
 	x.DefaultCwd = "/home/box/work"
 	if err := h.UpdateHost(x); err != nil {
 		t.Fatal(err)

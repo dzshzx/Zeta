@@ -11,6 +11,7 @@ CLAUDE.local.md
 /helper/helper
 # hub/scripts/assets.sh 放进去、桌面版编进程序的东西
 /hub/assets/gen/
+/hub/assets/helperbin/gen/
 # go tool mygo build 在入口目录旁生成的
 windows/cmd/zeta/dist/
 # ios/scripts/build.sh 由 XcodeGen 照 ios/project.yml 生成的工程

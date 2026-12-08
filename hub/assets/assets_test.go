@@ -10,16 +10,16 @@ func TestExternalDirAndFileOverride(t *testing.T) {
 	t.Cleanup(ResetExternal)
 
 	dir := t.TempDir()
-	helperPath := filepath.Join(dir, "zeta-helper", "linux-arm64")
-	if err := os.MkdirAll(filepath.Dir(helperPath), 0o755); err != nil {
+	licPath := filepath.Join(dir, "licenses", "Zeta")
+	if err := os.MkdirAll(filepath.Dir(licPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(helperPath, []byte("from-dir"), 0o644); err != nil {
+	if err := os.WriteFile(licPath, []byte("from-dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	SetExternalDir(dir)
-	got, err := Read("zeta-helper/linux-arm64")
+	got, err := Read("licenses/Zeta")
 	if err != nil {
 		t.Fatalf("Read from external dir: %v", err)
 	}
@@ -27,12 +27,12 @@ func TestExternalDirAndFileOverride(t *testing.T) {
 		t.Fatalf("got %q, want from-dir", got)
 	}
 
-	overridePath := filepath.Join(t.TempDir(), "custom-helper")
+	overridePath := filepath.Join(t.TempDir(), "custom-license")
 	if err := os.WriteFile(overridePath, []byte("from-file"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	SetFile("zeta-helper/linux-arm64", overridePath)
-	got, err = Read("zeta-helper/linux-arm64")
+	SetFile("licenses/Zeta", overridePath)
+	got, err = Read("licenses/Zeta")
 	if err != nil {
 		t.Fatalf("Read from SetFile override: %v", err)
 	}
@@ -41,8 +41,8 @@ func TestExternalDirAndFileOverride(t *testing.T) {
 	}
 
 	// 清除单文件映射后回退到外部目录
-	SetFile("zeta-helper/linux-arm64", "")
-	got, err = Read("zeta-helper/linux-arm64")
+	SetFile("licenses/Zeta", "")
+	got, err = Read("licenses/Zeta")
 	if err != nil || string(got) != "from-dir" {
 		t.Fatalf("after clear SetFile: got=%q err=%v", got, err)
 	}
@@ -59,12 +59,12 @@ func TestNoEmbedMissingReturnsError(t *testing.T) {
 	t.Cleanup(ResetExternal)
 	ResetExternal()
 	if IsEmbedded() {
-		if _, err := Read("zeta-helper/linux-amd64"); err != nil {
-			t.Fatalf("embedded build should read zeta-helper/linux-amd64: %v", err)
+		if _, err := Read("licenses/Zeta"); err != nil {
+			t.Fatalf("embedded build should read licenses/Zeta: %v", err)
 		}
 		return
 	}
-	if _, err := Read("zeta-helper/linux-amd64"); err == nil {
+	if _, err := Read("licenses/Zeta"); err == nil {
 		t.Fatal("no_embed_assets build without external config should fail")
 	}
 }

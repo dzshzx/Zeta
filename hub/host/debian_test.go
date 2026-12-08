@@ -57,10 +57,7 @@ exec /bin/sh -c "$last"
 
 func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	f := newFakeDebianHost(t)
-	program, err := LoadProgram(hostlink.ZetaHelper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := loadTestHelper(t)
 	localHost := sshlink.Host{ID: hostlink.LocalBackendID, Home: f.home, DefaultCwd: f.home, Hostname: "本机"}
 
 	// 未配置 Local 时拒绝连接本机

@@ -23,6 +23,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -148,10 +149,11 @@ func Start(c Config) (core *Core, err error) {
 			return nil, errors.New("key store is required")
 		}
 		resolver = &host.KeyStoreResolver{Store: c.KeyStore}
-		set, err := host.NewDevices(resolver)
+		helper, err := host.LoadProgram(helperbin.Read, hostlink.ZetaHelper)
 		if err != nil {
 			return nil, err
 		}
+		set := host.NewDevices(resolver, helper)
 		set.Device = c.Device
 		links = set.Links
 		ports = hub.Ports{Conn: set, Files: set}

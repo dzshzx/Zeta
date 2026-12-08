@@ -27,6 +27,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/assets"
+	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
@@ -399,10 +400,11 @@ func (s *server) buildPorts(deviceName string) (hub.Ports, *sshlink.Links, error
 		return s.opts.NewPorts(s.resolver(), s.dial, s.onKeyMatched)
 	}
 	links := s.currentLinks()
-	set, err := host.NewDevicesWithLinks(links)
+	helper, err := host.LoadProgram(helperbin.Read, hostlink.ZetaHelper)
 	if err != nil {
 		return hub.Ports{}, nil, err
 	}
+	set := host.NewDevicesWithLinks(links, helper)
 	set.Device = deviceName
 	return hub.Ports{Conn: set, Files: set, Local: set}, links, nil
 }

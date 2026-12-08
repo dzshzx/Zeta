@@ -51,18 +51,14 @@ type Devices struct {
 	closeMastersFn func(local *hostlink.DebianEnv, targets []string)
 }
 
-// NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Device 由调用方填。
-func NewDevices(auth sshlink.Resolver) (*Devices, error) {
-	return NewDevicesWithLinks(sshlink.NewLinks(auth, time.Minute))
+// NewDevices 用认证 auth 和已加载的 zeta-helper 建 Devices，SSH 连接闲一分钟断开。Device 由调用方填。
+func NewDevices(auth sshlink.Resolver, helper *hostlink.Program) *Devices {
+	return NewDevicesWithLinks(sshlink.NewLinks(auth, time.Minute), helper)
 }
 
-// NewDevicesWithLinks 用已建好的 SSH 连接池 links 建 Devices，复用调用方配置的拨号器与回调；Device 由调用方填。
-func NewDevicesWithLinks(links *sshlink.Links) (*Devices, error) {
-	helper, err := LoadProgram(hostlink.ZetaHelper)
-	if err != nil {
-		return nil, err
-	}
-	return &Devices{Links: links, Helper: helper}, nil
+// NewDevicesWithLinks 用已建好的 SSH 连接池 links 和已加载的 zeta-helper 建 Devices，复用调用方配置的拨号器与回调；Device 由调用方填。
+func NewDevicesWithLinks(links *sshlink.Links, helper *hostlink.Program) *Devices {
+	return &Devices{Links: links, Helper: helper}
 }
 
 // LocalEnv 返回当前配置的本机 Debian 环境；未配置时为 nil。

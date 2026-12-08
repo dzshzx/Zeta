@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/host"
 
 	// 界面的文字表：注册后 mygo 的语言就是简体中文（源语言）和英文，它自带的文字（菜单、输入框菜单）跟着用同一种
@@ -56,10 +57,11 @@ func main() {
 		log.Printf("zeta: %v", err)
 	}
 	config := sshlink.NewOpenSSH()
-	devices, err := host.NewDevices(config)
+	helper, err := host.LoadProgram(helperbin.Read, hostlink.ZetaHelper)
 	if err != nil {
 		fatal(err)
 	}
+	devices := host.NewDevices(config, helper)
 	devices.Device = host.ThisDevice()
 
 	// 后台 goroutine 的结果经窗口的 Update 回到主线程，改完重画

@@ -1,15 +1,19 @@
 #!/bin/bash
-# 把桌面版和 iOS 版要带到主机上的程序和资源放进 hub/assets/gen（go:embed 读它，不进 Git）：
-# zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
-# 所以和 APK 里的逐字节一样，主机上按内容哈希装的是同一份；排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）；还有关于页列的开源许可全文（见文件末尾）。
+# 把桌面版和 iOS 版要带到主机上的程序和资源放进两处内嵌目录（go:embed 读它们，不进 Git）：
+# 1. hub/assets/helperbin/gen：zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
+#    与 APK 里的逐字节一致，主机按内容哈希装的是同一份；独立目录避免改 helper/ 击穿下游仅依赖 ratex/licenses 的 Go 测试缓存。
+# 2. hub/assets/gen：排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）与关于页列的开源许可全文。
 # 检查在检查 hub/、windows/ 之前跑它；改了 helper/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
+helper_out=$root/hub/assets/helperbin/gen
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-rm -rf "$out"
-mkdir -p "$out/zeta-helper" "$out/ratex/fonts" "$out/licenses"
+
+# 清理拆分前的历史残留目录，防止旧 zeta-helper 继续留在 hub/assets/gen 中被内嵌。
+rm -rf "$root/hub/assets/gen/zeta-helper"
+mkdir -p "$tmp/helper/zeta-helper" "$tmp/licenses"
 
 wait_all() {
   local pid fail=0
@@ -17,6 +21,33 @@ wait_all() {
     wait "$pid" || fail=1
   done
   return "$fail"
+}
+
+sync_dir() { # <源目录> <目标目录>：增量同步，仅覆盖内容或权限有变化的文件，再清理多余文件与空目录
+  local src=$1 dst=$2 rel
+  mkdir -p "$dst"
+  while IFS= read -r -d '' rel; do
+    rel=${rel#./}
+    mkdir -p "$dst/$rel"
+  done < <(cd "$src" && find . -mindepth 1 -type d -print0)
+  while IFS= read -r -d '' rel; do
+    rel=${rel#./}
+    if [[ ! -f $dst/$rel ]] || ! cmp -s "$src/$rel" "$dst/$rel"; then
+      cp -p "$src/$rel" "$dst/$rel"
+    elif [[ -x $src/$rel && ! -x $dst/$rel ]] || [[ ! -x $src/$rel && -x $dst/$rel ]]; then
+      cp -p "$src/$rel" "$dst/$rel"
+    fi
+  done < <(cd "$src" && find . -mindepth 1 -type f -print0)
+  while IFS= read -r -d '' rel; do
+    rel=${rel#./}
+    if [[ ! -e $src/$rel ]]; then
+      if [[ -d $dst/$rel ]]; then
+        rmdir "$dst/$rel" 2>/dev/null || true
+      else
+        rm -f "$dst/$rel"
+      fi
+    fi
+  done < <(cd "$dst" && find . -mindepth 1 -depth -print0)
 }
 
 # zeta-helper 的构建序号（main.build）：helper/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
@@ -35,16 +66,7 @@ want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
 
-build_helper() {
-  local arch=$1
-  (
-    cd "$root/helper"
-    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
-    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$out/zeta-helper/linux-$arch" .
-  )
-}
-
-extract_ratex() {
+ensure_ratex_tgz() {
   if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
     mkdir -p "$cache"
     curl -fsSL --retry 3 -o "$tgz.part" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz"
@@ -54,8 +76,39 @@ extract_ratex() {
     }
     mv "$tgz.part" "$tgz"
   fi
+}
+
+ratex_ready() {
+  local dir=$out/ratex stamp=$out/ratex/.stamp fonts=() f
+  [[ -f $stamp && $(cat "$stamp") == "$ratex_version $ratex_sha256" ]] || return 1
+  [[ -s $dir/ratex.wasm ]] || return 1
+  shopt -s nullglob
+  fonts=("$dir"/fonts/KaTeX_*.ttf)
+  shopt -u nullglob
+  ((${#fonts[@]} > 0)) || return 1
+  for f in "${fonts[@]}"; do
+    [[ -s $f ]] || return 1
+  done
+  return 0
+}
+
+build_helper() {
+  local arch=$1
+  (
+    cd "$root/helper"
+    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
+    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$tmp/helper/zeta-helper/linux-$arch" .
+  )
+}
+
+extract_ratex() {
+  ratex_ready && return 0
+  ensure_ratex_tgz
+  rm -rf "$out/ratex"
+  mkdir -p "$out/ratex/fonts"
   tar -xzf "$tgz" -O package/pkg/ratex_wasm_bg.wasm >"$out/ratex/ratex.wasm"
   tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/fonts/KaTeX_*.ttf'
+  printf '%s %s\n' "$ratex_version" "$ratex_sha256" >"$out/ratex/.stamp"
 }
 
 pids=()
@@ -66,13 +119,17 @@ pids+=("$!")
 extract_ratex &
 pids+=("$!")
 wait_all "${pids[@]}"
+sync_dir "$tmp/helper" "$helper_out"
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
 # 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
-lic=$out/licenses
+lic=$tmp/licenses
 cp "$root/LICENSE" "$lic/Zeta"
-{ read -r go_version; read -r go_root; } < <(cd "$root/windows" && go env GOVERSION GOROOT)
+{
+  read -r go_version
+  read -r go_root
+} < <(cd "$root/windows" && go env GOVERSION GOROOT)
 cp "$go_root/LICENSE" "$lic/Go"
 printf '%s\tGo\t%s\tGo\n' app "$go_version" ios "$go_version" host "$go_version" >"$lic/index.tsv"
 
@@ -137,6 +194,7 @@ write_licenses app "$tmp/app.list"
 coui_version=2.1.0
 printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tZeta\n' "$coui_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
+ensure_ratex_tgz
 {
   tar -xzf "$tgz" -O package/LICENSE
   printf '\nratex.wasm 静态链接的 Rust 标准库和 crate 按各自的许可证（MIT、Apache-2.0、Unicode-3.0）分发，清单见 https://github.com/erweixin/RaTeX/blob/v%s/Cargo.lock\n' "$ratex_version"
@@ -157,3 +215,4 @@ done
 # iOS 版链接的（按 ios 编的核心桥 hub/mobile 和它的入口用到的包）记作 ios，iOS 的关于页列 ios 和 host 两组
 write_licenses ios "$tmp/ios.list"
 write_licenses host "$tmp/host.list"
+sync_dir "$lic" "$out/licenses"
