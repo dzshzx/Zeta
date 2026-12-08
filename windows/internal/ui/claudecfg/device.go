@@ -156,18 +156,13 @@ func defaultsFooter(h sessionproto.HarnessInfo) string {
 	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context))
 }
 
-// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：默认模型支持调节时显示内联下拉（只列该模型实际支持的档位）。
+// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示及可选档位。
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	if p.modelSource != ModelSourceHarness || d.Model == "" || d.Model == "default" {
+	ec := p.effortConfig(d)
+	if !ec.InlineVisible || len(ec.InlineLevels) == 0 {
 		return
 	}
-	idx := slices.IndexFunc(p.models, func(m Model) bool {
-		return m.Value == d.Model || (m.ID != "" && m.ID == d.Model)
-	})
-	if idx < 0 || len(p.models[idx].EffortLevels) == 0 {
-		return
-	}
-	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), p.models[idx].EffortLevels, d.Effort, disabled, func(level string) {
+	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), ec.InlineLevels, ec.InlineValue, disabled, func(level string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 			return p.opts.Core.SetDefaultEffort(ctx, "", level)
 		})
@@ -559,59 +554,6 @@ func (p *Page) saveDevice(err error) {
 	}
 }
 
-// effortRow 是默认思考强度页的一行：model 空是没单独设的模型共用的那一档；levels 为空时回退到工具描述的默认档位表。
-type effortRow struct {
-	model, title, value string
-	levels              []string
-}
-
-// effortRows：设过的模型、模型清单里支持思考强度的模型（按 Model.ID，同手机版 effortRows），同一个 ID 只列一次，最后是「其他模型」。
-func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
-	var rows []effortRow
-	// 中转的 ID 没有统一写法，用它报的名字；Claude Code 的完整 ID 按 ID 写（别名和 [1m] 可能对应同一个 ID，它们的名字代表不了这个 ID）。
-	findModel := func(id string) (label string, hasLabel bool, levels []string) {
-		for _, m := range p.models {
-			if m.ID != id {
-				continue
-			}
-			if !hasLabel {
-				label, hasLabel = m.Label, true
-			}
-			if len(levels) == 0 && len(m.EffortLevels) > 0 {
-				levels = m.EffortLevels
-			}
-			if hasLabel && len(levels) > 0 {
-				break
-			}
-		}
-		return
-	}
-	listed := map[string]bool{}
-	for _, e := range d.Efforts {
-		label, hasLabel, levels := findModel(e.Model)
-		title := chat.ReadableModel(e.Model)
-		if p.modelSource != ModelSourceHarness && hasLabel {
-			title = label
-		}
-		rows = append(rows, effortRow{e.Model, title, e.Level, levels})
-		listed[e.Model] = true
-	}
-	for _, m := range p.models {
-		if m.EffortLevels != nil && len(m.EffortLevels) == 0 {
-			continue
-		}
-		if m.ID != "" && !listed[m.ID] {
-			title := chat.ReadableModel(m.ID)
-			if p.modelSource != ModelSourceHarness {
-				title = m.Label
-			}
-			rows = append(rows, effortRow{m.ID, title, "", m.EffortLevels})
-			listed[m.ID] = true
-		}
-	}
-	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort, nil})
-}
-
 func effortMenuLabels(followLabel string, levels []string) []string {
 	labels := make([]string, 0, len(levels)+1)
 	labels = append(labels, followLabel)
@@ -629,7 +571,7 @@ func effortFooter(h sessionproto.HarnessInfo) string {
 	return locales.ClaudecfgEffortFooter()
 }
 
-// effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：每个模型一行，可选的是模型自报或描述里的几档（effort_levels），
+// effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：行列表、过滤与按模型分档统一取自 hub/claudecfg.BuildEffortConfig，
 // 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel；已配置值不在可选档位里时也列在末尾并选中。
 func (p *Page) effortPage(c *ui.Context) {
 	pageTitle(c, locales.ClaudecfgDefaultEffort(), p.back, nil)
@@ -639,35 +581,31 @@ func (p *Page) effortPage(c *ui.Context) {
 				p.defaultsPendingRow(l, p.harness().Names.Title)
 				return
 			}
-			defaultLevels := p.harness().Caps.EffortLevels
+			ec := p.effortConfig(*p.defaults)
 			followLabel := locales.ClaudecfgEffortFollow(p.harness().Names.Title)
-			defaultLabels := effortMenuLabels(followLabel, defaultLevels)
-			for _, row := range p.effortRows(*p.defaults) {
-				levels := row.levels
-				useDefault := len(levels) == 0
-				if useDefault {
-					levels = defaultLevels
+			for _, row := range ec.Rows {
+				title := row.Title
+				if row.Model == "" {
+					title = locales.ClaudecfgEffortOtherModels()
 				}
-				extra := row.value != "" && !slices.Contains(levels, row.value)
-				if extra {
-					levels = append(slices.Clone(levels), row.value)
+				levels := row.Levels
+				if row.Value != "" && !slices.Contains(levels, row.Value) {
+					levels = append(slices.Clone(levels), row.Value)
 				}
-				labels := defaultLabels
-				if !useDefault || extra {
-					labels = effortMenuLabels(followLabel, levels)
-				}
+				labels := effortMenuLabels(followLabel, levels)
 				selected := 0
-				if row.value != "" {
-					selected = slices.Index(levels, row.value) + 1
+				if row.Value != "" {
+					selected = slices.Index(levels, row.Value) + 1
 				}
-				item(l, row.title, "", func() {
-					choice(c, "effort-"+row.model, row.title, labels, selected, p.working, func(i int) {
+				modelID := row.Model
+				item(l, title, "", func() {
+					choice(c, "effort-"+modelID, title, labels, selected, p.working, func(i int) {
 						level := ""
 						if i > 0 {
 							level = levels[i-1]
 						}
 						p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-							return p.opts.Core.SetDefaultEffort(ctx, row.model, level)
+							return p.opts.Core.SetDefaultEffort(ctx, modelID, level)
 						})
 					})
 				})

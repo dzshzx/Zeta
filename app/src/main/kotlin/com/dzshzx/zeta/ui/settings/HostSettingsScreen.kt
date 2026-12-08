@@ -261,9 +261,8 @@ private fun hostDefaultsGroup(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
-    val perModelEfforts =
-        if (desc.caps.effortPerModel) perModelEffortChoices(deviceSettings, backend, harness)
-        else emptyList()
+    val effortConfig =
+        if (desc.caps.effortPerModel) deviceSettings.effortConfig(backend, harness) else null
     PreferenceGroup(
         title = Strings.settingsHostDefaults(),
         footer =
@@ -284,8 +283,15 @@ private fun hostDefaultsGroup(
                 pendingSummary = problem?.text ?: Strings.settingsModelListReading(),
             )
         }
-        if (perModelEfforts.isNotEmpty()) {
-            item { PerModelEffortPreference(backend, harness, perModelEfforts) }
+        if (effortConfig?.inlineVisible == true && effortConfig.inlineLevels.isNotEmpty()) {
+            item {
+                PerModelEffortPreference(
+                    backend = backend,
+                    harness = harness,
+                    levels = effortConfig.inlineLevels,
+                    value = effortConfig.inlineValue.ifEmpty { null },
+                )
+            }
         }
         if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
             item {

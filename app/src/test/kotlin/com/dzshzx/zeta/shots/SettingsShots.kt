@@ -9,6 +9,8 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubEffortConfig
+import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
@@ -232,6 +234,7 @@ class SettingsShots : ShotTest() {
     @Test
     fun defaultEffort() {
         val runtime = Fixtures.readyRuntime(app)
+        val levels = listOf("low", "medium", "high", "xhigh", "max")
         runtime.deviceSettings.updateModelChoices(Backends.LOCAL, models)
         runtime.deviceSettings.updateClaudeDefaults(
             Backends.LOCAL,
@@ -241,6 +244,20 @@ class SettingsShots : ShotTest() {
                 efforts = mapOf("claude-opus-5-5" to "xhigh", "claude-fable-5-1" to "high"),
                 effort = null,
             ),
+            effortConfig =
+                HubEffortConfig(
+                    mode = "fixed",
+                    defaultLevels = levels,
+                    rows =
+                        listOf(
+                            HubEffortRow("claude-opus-5-5", "Opus 5.5", "xhigh", levels),
+                            HubEffortRow("claude-fable-5-2", "Fable 5.2", "", levels),
+                            HubEffortRow("claude-sonnet-5-5", "Sonnet 5.5", "", levels),
+                            HubEffortRow("claude-haiku-5-5", "Haiku 5.5", "", levels),
+                            HubEffortRow("claude-fable-5-1", "Fable 5.1", "high", levels),
+                            HubEffortRow("", "", "", levels),
+                        ),
+                ),
         )
         shoot("settings-default-effort") {
             ProvideAppModules(runtime) {

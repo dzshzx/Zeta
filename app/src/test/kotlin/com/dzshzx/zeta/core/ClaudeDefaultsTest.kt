@@ -5,15 +5,16 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubConfigDecoder
+import com.dzshzx.zeta.core.hub.HubEffortConfig
+import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.ui.settings.effortRows
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
-import com.dzshzx.zeta.ui.settings.perModelEffortChoices
 import com.dzshzx.zeta.ui.setup.findOrchestratorModel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -324,62 +325,54 @@ class ClaudeDefaultsTest {
         )
     }
 
-    /**
-     * 默认思考强度页：中枢清单里的模型按完整 ID 各一行，档位只列支持的，不支持也没设过的不列；settings.json 里有、清单里没有的旧模型接在后面；顶层设过时最后是「其他模型」。
-     */
+    /** 中枢 `claudecfg.defaults` / `claudecfg.effort` 统一投影解码与参数编码：含按模型分档、显式不支持空档位与「其他模型」行。 */
     @Test
-    fun effortRowsFollowTheModelList() {
-        val all = EffortLevels.map { it.first }
-        val choices =
-            HubModelChoices(
-                source = HubModelChoices.SOURCE_HARNESS,
-                models =
-                    listOf(
-                        HubModelChoice(
-                            "opus",
-                            "Opus",
-                            "claude-opus-5-5",
-                            "Opus 5.5",
-                            effortLevels = all,
-                        ),
-                        HubModelChoice(
-                            "fable",
-                            "Fable",
-                            "claude-fable-5-2",
-                            "Fable 5.2",
-                            effortLevels = listOf("low", "high"),
-                        ),
-                        HubModelChoice("lite", "Lite", "claude-lite-1", effortLevels = emptyList()),
-                        HubModelChoice("custom", "Custom", "", effortLevels = all),
-                    ),
+    fun effortConfigDecodesAndEncodesWithHub() {
+        val raw =
+            Json.parseToJsonElement(
+                    """
+                    {
+                      "mode": "fixed",
+                      "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
+                      "rows": [
+                        {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "xhigh", "levels": ["low", "medium", "high", "xhigh", "max"]},
+                        {"model": "claude-fable-5-2", "title": "Fable 5.2", "value": "", "levels": ["low", "high"]},
+                        {"model": "claude-legacy-off-1", "title": "Legacy Off", "value": "high", "levels": []},
+                        {"model": "", "value": "medium", "levels": ["low", "medium", "high", "xhigh", "max"]}
+                      ]
+                    }
+                    """,
+                )
+                .let { it as kotlinx.serialization.json.JsonObject }
+        val decoded = HubConfigDecoder.decodeEffortConfig(raw)
+        assertEquals("fixed", decoded.mode)
+        assertEquals(
+            listOf(
+                "claude-opus-5-5",
+                "claude-fable-5-2",
+                "claude-legacy-off-1",
+                "",
+            ),
+            decoded.rows.map { it.model },
+        )
+        assertEquals(listOf("low", "high"), decoded.rows[1].levels)
+        assertTrue(decoded.rows[2].levels.isEmpty())
+        assertEquals("medium", decoded.rows[3].value)
+
+        val encoded =
+            HubConfigDecoder.encodeEffortConfigParams(
+                backend = Backends.LOCAL,
+                harness = Harnesses.CLAUDE,
+                defaults =
+                    ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "xhigh"), "medium"),
             )
-        val defaults =
-            ClaudeDefaults(
-                null,
-                null,
-                mapOf("claude-fable-5-1" to "high", "claude-opus-5-5" to "xhigh"),
-                "medium",
-            )
-        val rows = effortRows(choices, defaults)
-        assertEquals(
-            listOf("claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1", null),
-            rows.map { it.model },
-        )
-        // 清单里没有的（claude-fable-5-1）照原样写 ID
-        assertEquals(
-            listOf("Opus 5.5", "Fable 5.2", "claude-fable-5-1", "其他模型"),
-            rows.map { it.title },
-        )
-        assertEquals(listOf("xhigh", null, "high", "medium"), rows.map { it.value })
-        assertEquals(listOf("low" to "低", "high" to "高"), rows[1].choices)
-        // 还没拿到清单：只列设过的
-        assertEquals(
-            listOf("claude-fable-5-1", "claude-opus-5-5"),
-            effortRows(HubModelChoices.UNKNOWN, defaults.copy(effort = null)).map { it.model },
-        )
+        assertEquals(Backends.LOCAL, encoded.str("backend"))
+        assertEquals(Harnesses.CLAUDE, encoded.str("harness"))
     }
 
-    /** 中转模型解析与中枢 Antigravity 模型清单档位透传，内联默认思考强度仅对可调默认模型出现。 */
+    /**
+     * 中转模型解析与中枢 Antigravity 默认思考强度统一投影（claudecfg.defaults + claudecfg.effort）：按默认模型动态更新内联可见性与档位。
+     */
     @Test
     fun agyRelayModelAndDefaultEffortChoices() {
         val neon =
@@ -400,50 +393,63 @@ class ClaudeDefaultsTest {
         assertEquals(emptyList<String>(), orch?.effortLevels)
         assertNull(plain?.effortLevels)
 
-        val loaded = CountDownLatch(1)
         val transport =
-            InMemoryHubTransport().onCall("claudecfg.models") {
-                loaded.countDown()
-                Json.parseToJsonElement(
-                    """{"source":"harness","models":[""" +
-                        """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
-                        """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
-                        """]}""",
-                )
-            }
+            InMemoryHubTransport()
+                .onCall("claudecfg.models") {
+                    Json.parseToJsonElement(
+                        """{"source":"harness","models":[""" +
+                            """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
+                            """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
+                            """]}""",
+                    )
+                }
+                .onCall("claudecfg.effort") { params ->
+                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
+                    val model = defs.str("model").orEmpty()
+                    val effort = defs.str("effort").orEmpty()
+                    if (model == "gemini-4-neon") {
+                        Json.parseToJsonElement(
+                            """{"mode":"per_model","rows":[],"inlineVisible":true,"inlineValue":"$effort","inlineLevels":["low","medium","high","xhigh"]}""",
+                        )
+                    } else {
+                        Json.parseToJsonElement(
+                            """{"mode":"per_model","rows":[],"inlineVisible":false}""",
+                        )
+                    }
+                }
         testDeviceHarness(app, transport = transport).use { h ->
-            h.deviceSettings.refreshModelChoices(Backends.LOCAL, Harnesses.AGY)
-            assertTrue(loaded.await(5, TimeUnit.SECONDS))
-            awaitCore {
-                h.deviceSettings.modelChoices(Backends.LOCAL, Harnesses.AGY).models.size == 2
-            }
+            h.bridge.start()
+            h.flush()
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
                 ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
                 Harnesses.AGY,
             )
-            assertEquals(
-                listOf("low", "medium", "high", "xhigh"),
-                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).map {
-                    it.first
-                },
-            )
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == true
+            }
+            val neonEffort =
+                checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            assertEquals(listOf("low", "medium", "high", "xhigh"), neonEffort.inlineLevels)
+            assertEquals("xhigh", neonEffort.inlineValue)
+
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
                 ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
                 Harnesses.AGY,
             )
-            assertTrue(
-                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).isEmpty(),
-            )
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == false
+            }
+
             h.deviceSettings.updateClaudeDefaults(
                 Backends.LOCAL,
                 ClaudeDefaults(null, "auto", emptyMap(), null),
                 Harnesses.AGY,
             )
-            assertTrue(
-                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).isEmpty(),
-            )
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == false
+            }
         }
     }
 
@@ -523,22 +529,47 @@ class ClaudeDefaultsTest {
         }
     }
 
-    /** Claude Code 未声明档位的模型、已下线配置与「其他模型」行均按工具能力过滤，不暴露 ultra。 */
+    /** 中枢 `claudecfg.defaults` 携带的 `effort` 投影正确解码，且 Orchestrator 变体后缀两轮匹配保持一致。 */
     @Test
-    fun claudeEffortRowsExcludeUltraAndOrchestratorMatchesVariants() {
-        val choices =
-            HubModelChoices(
-                source = "harness",
-                models =
-                    listOf(HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = null)),
+    fun deviceDefaultsDecodesEffortAndOrchestratorMatchesVariants() {
+        val merged =
+            HubConfigDecoder.decodeDeviceDefaults(
+                Json.parseToJsonElement(
+                        """
+                        {
+                          "defaults": {"model": "opus", "permissionMode": "default", "efforts": [{"model": "claude-legacy-1", "level": "high"}], "effort": "medium"},
+                          "local": {"autoCompact": true, "compactPercent": 0, "compactPercents": [50, 70], "autoTitle": true, "cwd": "/work"},
+                          "effort": {
+                            "mode": "fixed",
+                            "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
+                            "rows": [
+                              {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
+                              {"model": "claude-legacy-1", "title": "Legacy 1", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
+                              {"model": "", "value": "medium", "levels": ["low", "medium", "high", "xhigh", "max"]}
+                            ]
+                          }
+                        }
+                        """,
+                    )
+                    .let { it as kotlinx.serialization.json.JsonObject },
             )
-        val defaults = ClaudeDefaults(null, null, mapOf("claude-legacy-1" to "high"), "medium")
-        val rows = effortRows(choices, defaults, Harnesses.CLAUDE)
         val expectedClaude = listOf("low", "medium", "high", "xhigh", "max")
-        assertEquals(3, rows.size)
-        rows.forEach { row ->
-            assertEquals(expectedClaude, row.choices.map { it.first })
-        }
+        val effort = checkNotNull(merged.effort)
+        assertEquals(3, effort.rows.size)
+        effort.rows.forEach { row -> assertEquals(expectedClaude, row.levels) }
+        assertEquals(
+            HubEffortConfig(
+                mode = "fixed",
+                rows =
+                    listOf(
+                        HubEffortRow("claude-opus-5-5", "Opus 5.5", "", expectedClaude),
+                        HubEffortRow("claude-legacy-1", "Legacy 1", "high", expectedClaude),
+                        HubEffortRow("", "", "medium", expectedClaude),
+                    ),
+                defaultLevels = expectedClaude,
+            ),
+            effort,
+        )
 
         val candidates =
             listOf(

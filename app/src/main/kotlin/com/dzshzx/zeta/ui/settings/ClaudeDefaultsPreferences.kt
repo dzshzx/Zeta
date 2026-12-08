@@ -2,22 +2,17 @@ package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.defaultEffortLevels
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -35,7 +30,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /*
  * 一台主机上新对话的默认值：读写那台 Claude Code 自己的设置（~/.claude/settings.json，[DeviceSettingsStore.claudeDefaults]），
@@ -75,14 +69,20 @@ private fun rememberDefaultsWriter(
     val context = LocalContext.current
     return { change ->
         val epoch = deviceSettings.modelEpoch(backend, harness)
-        scope.runConfig({ client.change() }) { result ->
+        scope.runConfig(
+            {
+                val updated = client.change()
+                val effort = deviceSettings.fetchEffortConfigOrNull(backend, harness, updated)
+                updated to effort
+            },
+        ) { result ->
             result
-                .onSuccess {
+                .onSuccess { (updated, effort) ->
                     if (
                         deviceSettings.isCurrentModelEpoch(backend, epoch, harness) &&
                             backend in deviceSettings.backends
                     ) {
-                        deviceSettings.updateClaudeDefaults(backend, it, harness)
+                        deviceSettings.updateClaudeDefaults(backend, updated, harness, effort)
                     } else if (backend in deviceSettings.backends) {
                         deviceSettings.refreshClaudeDefaults(backend, harness)
                     }
@@ -125,46 +125,23 @@ internal fun DefaultModelPreference(
     }
 }
 
-/**
- * 思考强度按模型分档的工具（[com.dzshzx.zeta.core.HarnessCaps.effortPerModel]）：当前默认模型支持的默认思考强度档位；不可调、走中转、未设或切换中时返回空列表（对应行隐藏）。
- */
-internal fun perModelEffortChoices(
-    deviceSettings: DeviceSettingsStore,
-    backend: String,
-    harness: String,
-): List<Pair<String, String>> {
-    val defaults = deviceSettings.claudeDefaults(backend, harness) ?: return emptyList()
-    val choices = deviceSettings.modelChoices(backend, harness)
-    if (!choices.isHarness) return emptyList()
-    val modelId =
-        defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
-    val allowed =
-        choices.models
-            .firstOrNull { it.value == modelId || it.id == modelId }
-            ?.effortLevels
-            .orEmpty()
-    if (allowed.isEmpty()) return emptyList()
-    return EffortLevels.filter { it.first in allowed }
-}
-
-/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：只列当前默认模型实际支持的档位（[perModelEffortChoices]）。 */
+/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：档位与当前值直接取自中枢下发的 [com.dzshzx.zeta.core.hub.HubEffortConfig]。 */
 @Composable
 internal fun PerModelEffortPreference(
     backend: String,
     harness: String,
-    choices: List<Pair<String, String>>,
+    levels: List<String>,
+    value: String?,
 ) {
-    val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
-    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsEffort(),
-        choices = choices,
-        value = defaults?.effort,
+        choices = levels.map { it to (effortLabel(it) ?: it) },
+        value = value,
         unknown = { effortLabel(it) ?: it },
         followLabel = null,
-    ) { value ->
-        value?.let { level -> write { setDefaultEffort(null, level) } }
+    ) { picked ->
+        picked?.let { level -> write { setDefaultEffort(null, level) } }
     }
 }
 
@@ -348,9 +325,8 @@ internal fun DefaultEffortEntry(
 }
 
 /**
- * 设置 › 一台主机 › 默认思考强度（工具 [harness] 的）：每个模型一行，选的档写进那种工具按模型存的设置（终端里存为默认的同一份），
- * 「跟随」是删掉这个模型的设置。还没拿到工具的模型清单（这次打开 Zeta 后还没起过进程）时，先列设置里已有的模型；当前对话也在这台主机上时，
- * 同时让它把进程起好来要清单（和输入斜杠命令时一样，不产生请求）。没设过的旧版本模型收在「更多模型」一行后面，点了才列出来。
+ * 设置 › 一台主机 › 默认思考强度（工具 [harness] 的）：当前主力模型与已单独配置的旧模型各一行，未单独配置的旧版与其他模型统一由末尾「其他模型」（顶层
+ * `effortLevel`）接管；「跟随」是删掉该项配置。
  */
 @Composable
 internal fun DefaultEffortScreen(
@@ -362,112 +338,57 @@ internal fun DefaultEffortScreen(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val effortConfig = deviceSettings.effortConfig(backend, harness)
     val choices = deviceSettings.modelChoices(backend, harness)
     val waiting = choices.isUnknown
-    var showOlder by remember { mutableStateOf(false) }
     val usable = deviceSettings.usable(backend)
-    LaunchedEffect(deviceSettings, backend, harness, usable) {
-        if (usable) deviceSettings.ensureModelChoices(backend, harness)
+    LaunchedEffect(deviceSettings, backend, harness, usable, defaults) {
+        if (usable) {
+            deviceSettings.ensureModelChoices(backend, harness)
+            deviceSettings.ensureEffortConfig(backend, harness)
+        }
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
             PreferenceGroup(footer = effortFooter(waiting, harness)) {
-                if (defaults == null) {
-                    item { DefaultsGroupPending(backend, harness, problem) }
-                } else {
-                    effortItems(
-                        effortRows(choices, defaults, harness),
-                        showOlder,
-                        { showOlder = true },
-                        harnessFollowLabel(harness),
-                        write,
-                    )
+                when {
+                    defaults == null -> item { DefaultsGroupPending(backend, harness, problem) }
+                    effortConfig == null ->
+                        item {
+                            LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
+                        }
+                    else ->
+                        effortItems(
+                            effortConfig.rows,
+                            harnessFollowLabel(harness),
+                            write,
+                        )
                 }
             }
         }
     }
 }
 
-/** 各模型一行（「跟随」叫 [followLabel]），选的档交给 [write] 写进去；收起时（不 [showOlder]）收着的那些整组换成最后一行「更多模型」。 */
+/** 各模型一行（「跟随」叫 [followLabel]），行过滤与分档规则由中枢统一投影下发；未单独配置的旧版与其他模型统一归入末尾「其他模型」。 */
 private fun PreferenceGroupScope.effortItems(
-    rows: List<EffortRow>,
-    showOlder: Boolean,
-    onShowOlder: () -> Unit,
+    rows: List<HubEffortRow>,
     followLabel: String,
     write: (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit,
 ) {
-    val (shown, folded) = rows.partition { showOlder || !it.older }
-    shown.forEach { row ->
+    for (row in rows) {
         item {
+            val title = row.title.ifEmpty { Strings.settingsDefaultsOtherModels() }
             FollowDropdownPreference(
-                title = row.title,
-                choices = row.choices,
-                value = row.value,
+                title = title,
+                choices = row.levels.map { it to (effortLabel(it) ?: it) },
+                value = row.value.ifEmpty { null },
                 unknown = { effortLabel(it) ?: it },
                 followLabel = followLabel,
             ) { level ->
-                write { setDefaultEffort(row.model, level) }
+                write { setDefaultEffort(row.model.ifEmpty { null }, level) }
             }
         }
     }
-    if (folded.isNotEmpty()) {
-        item {
-            ArrowPreference(
-                title = Strings.settingsModelMore(),
-                summary = folded.joinToString(Strings.commonListSeparator()) { it.title },
-                onClick = onShowOlder,
-            )
-        }
-    }
-}
-
-/**
- * 默认思考强度页的一行：[model] 是完整模型 ID，null 是没单独设的模型共用的那一档（顶层 effortLevel）。 [older]：没设过的旧版本模型，收在「更多模型」后面。
- */
-internal data class EffortRow(
-    val model: String?,
-    val title: String,
-    val choices: List<Pair<String, String>>,
-    val value: String?,
-    val older: Boolean = false,
-)
-
-/**
- * 默认思考强度页有哪几行：按中枢 `claudecfg.models` 分好层的清单顺序（各系列最新的在前，旧版本在后），同一个完整 ID
- * 只列一次，档位只列这个模型支持的；不支持思考强度、也没设过的不列。没设过的旧版本标上 [EffortRow.older]。settings.json
- * 里设过、清单里没有的（下线的模型）接在后面，好让人改掉或删掉。顶层设过一档时最后一行是「其他模型」。
- */
-internal fun effortRows(
-    choices: HubModelChoices,
-    defaults: ClaudeDefaults,
-    harness: String = Harnesses.DEFAULT,
-): List<EffortRow> {
-    val fallbackLevels = defaultEffortLevels(harness)
-    val listed = choices.models.filter { it.id.isNotEmpty() }.distinctBy { it.id }
-    val rows = listed.mapNotNull { choice ->
-        val levels =
-            choice.effortLevels?.let { allowed -> EffortLevels.filter { it.first in allowed } }
-                ?: fallbackLevels
-        val value = defaults.efforts[choice.id]
-        if (levels.isEmpty() && value == null) null
-        else
-            EffortRow(
-                model = choice.id,
-                title = choice.shownName(choices.isRelay),
-                choices = levels,
-                value = value,
-                older = choice.older && value == null,
-            )
-    }
-    val others =
-        defaults.efforts
-            .filterKeys { id -> listed.none { it.id == id } }
-            .map { (id, level) -> EffortRow(id, id, fallbackLevels, level) }
-    val rest =
-        defaults.effort?.let {
-            EffortRow(null, Strings.settingsDefaultsOtherModels(), fallbackLevels, it)
-        }
-    return rows + others + listOfNotNull(rest)
 }
 
 /**

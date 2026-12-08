@@ -491,7 +491,7 @@ func TestDefaultModelWhileAskingForModels(t *testing.T) {
 	f.see("Opus 5.5")
 }
 
-// 思考强度页按 Model.ID 列：同一个 ID 只列一次，没有 ID 的不列，设过的排前面。
+// 思考强度页按 hub/claudecfg.BuildEffortConfig 统一规则生成行：按模型清单顺序对 Model.ID 去重，没有 ID 的与未单独配置的旧版模型不列，末尾附「其他模型」。
 func TestEffortRowsByModelID(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.page.SetModelChoices([]Model{
@@ -500,13 +500,20 @@ func TestEffortRowsByModelID(t *testing.T) {
 		{Value: "fable", Label: "Fable 5.2", ID: "claude-fable-5-2"},
 		{Value: "haiku", Label: "Haiku"},
 		{Value: "claude-opus-4-6", Label: "Opus 4.6", ID: "claude-opus-4-6", Older: true},
+		{Value: "claude-opus-4-5", Label: "Opus 4.5", ID: "claude-opus-4-5", Older: true},
 	}, ModelSourceHarness, false)
-	d := coreapi.Defaults{Effort: "medium", Efforts: []coreapi.ModelEffort{{Model: "claude-fable-5-2", Level: "high"}}}
-	var got []string
-	for _, r := range f.page.effortRows(d) {
-		got = append(got, r.model+"="+r.value)
+	d := coreapi.Defaults{
+		Effort: "medium",
+		Efforts: []coreapi.ModelEffort{
+			{Model: "claude-fable-5-2", Level: "high"},
+			{Model: "claude-opus-4-5", Level: "low"},
+		},
 	}
-	want := []string{"claude-fable-5-2=high", "claude-opus-5-5=", "claude-opus-4-6=", "=medium"}
+	var got []string
+	for _, r := range f.page.effortConfig(d).Rows {
+		got = append(got, r.Model+"="+r.Value)
+	}
+	want := []string{"claude-opus-5-5=", "claude-fable-5-2=high", "claude-opus-4-5=low", "=medium"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("行：%v，要 %v", got, want)
 	}

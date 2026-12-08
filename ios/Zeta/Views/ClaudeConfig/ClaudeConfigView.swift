@@ -160,14 +160,16 @@ private struct DefaultsSection: View {
                 LabeledContent("默认思考强度", value: Self.effortSummary(defaults, store))
             }
         case HarnessInfo.effortPerModel:
-            if let levels = modelEffortLevels(defaults) {
-                Picker("默认思考强度", selection: modelEffortBinding(defaults, levels: levels)) {
-                    if defaults.effort.isEmpty {
+            if let effort = store.effortConfig, effort.inlineVisible, !effort.inlineLevels.isEmpty {
+                let levels = effort.inlineLevels
+                let current = effort.inlineValue
+                Picker("默认思考强度", selection: modelEffortBinding(current, levels: levels)) {
+                    if current.isEmpty {
                         Text("未设置").tag("")
                     }
                     ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
-                    if !defaults.effort.isEmpty, !levels.contains(defaults.effort) {
-                        Text(ConfigLabels.effort(defaults.effort)).tag(defaults.effort)
+                    if !current.isEmpty, !levels.contains(current) {
+                        Text(ConfigLabels.effort(current)).tag(current)
                     }
                 }
                 .disabled(store.working)
@@ -177,23 +179,11 @@ private struct DefaultsSection: View {
         }
     }
 
-    private func modelEffortLevels(_ defaults: ConfigDefaults) -> [String]? {
-        guard store.models.source == "harness",
-              !defaults.model.isEmpty, defaults.model != "default",
-              let choice = store.models.models.first(where: {
-                  $0.value == defaults.model || (!$0.id.isEmpty && $0.id == defaults.model)
-              }),
-              let levels = choice.effortLevels, !levels.isEmpty
-        else { return nil }
-        let filtered = ConfigLabels.effortLevels.filter { levels.contains($0) }
-        return filtered.isEmpty ? nil : filtered
-    }
-
-    private func modelEffortBinding(_ defaults: ConfigDefaults, levels: [String]) -> Binding<String> {
+    private func modelEffortBinding(_ current: String, levels: [String]) -> Binding<String> {
         Binding {
-            defaults.effort
+            current
         } set: { level in
-            if levels.contains(level), level != defaults.effort {
+            if levels.contains(level), level != current {
                 store.setDefault("config.defaults.setEffort", ["model": "", "value": level])
             }
         }

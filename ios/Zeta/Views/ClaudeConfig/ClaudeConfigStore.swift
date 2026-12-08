@@ -7,6 +7,7 @@ final class ClaudeConfigStore {
     let calls: ConfigCalls
 
     var defaults: ConfigDefaults?
+    var effortConfig: EffortConfig?
     var defaultsProblem = ""
     var models = ModelChoices.unknown
     var modelsPending = true
@@ -80,6 +81,7 @@ final class ClaudeConfigStore {
                     as: DeviceDefaults.self)
                 guard defaultsGen == gen else { return }
                 defaults = loaded.defaults
+                effortConfig = loaded.effort
                 local = loaded.local
                 defaultsProblem = ""
             } catch {
@@ -130,9 +132,22 @@ final class ClaudeConfigStore {
             let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
             models = got ?? .unknown
             modelsPending = false
+            if let current = defaults {
+                let gen = defaultsGen
+                if let projected = await fetchEffort(current), defaultsGen == gen {
+                    effortConfig = projected
+                }
+            }
         }
         modelsTask = task
         await task.value
+    }
+
+    private func fetchEffort(_ current: ConfigDefaults) async -> EffortConfig? {
+        try? await calls.hub(
+            "claudecfg.effort",
+            ["harness": calls.harness, "defaults": current.effortParams],
+            as: EffortConfig.self)
     }
 
     private func loadClaude() async {
@@ -155,9 +170,13 @@ final class ClaudeConfigStore {
             defer { working = false }
             do {
                 let updated = try await calls.get(method, params, as: ConfigDefaults.self)
+                let projected = await fetchEffort(updated)
                 defaultsGen += 1
                 defaultsTask = nil
                 defaults = updated
+                if let projected {
+                    effortConfig = projected
+                }
             } catch {
                 failure = ConfigFailure(String(localized: "修改失败"), error)
             }
