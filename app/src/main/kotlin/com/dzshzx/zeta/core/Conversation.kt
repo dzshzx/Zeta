@@ -418,6 +418,11 @@ class Conversation(
         reduceAndPublish(ConversationEvent.BlankOpenSucceeded)
     }
 
+    /** 中枢为当前对话绑定有效 `conv_id` 后推进生命周期状态，避免后续发送失败停在空闲态漏掉释放。 */
+    internal fun onHubBound() {
+        reduceAndPublish(ConversationEvent.HubBound)
+    }
+
     /** 提前起好进程、不发消息（`chat.prepare`）。 */
     fun prepare() {
         if (blockedByExternal) return

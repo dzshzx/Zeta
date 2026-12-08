@@ -105,7 +105,7 @@ internal object HubAccountsDecoder {
             loginEnded = wire.loginEnded,
             blocked = wire.blocked,
             blockedUntil = wire.blockedUntil,
-            windows = wire.windows.orEmpty().mapNotNull(::toQuotaWindow),
+            windows = wire.windows.orEmpty().filterNotNull().mapNotNull(::toQuotaWindow),
             extra = wire.extra?.let { ExtraUsage(amount = it.amount, used = it.used) },
             footnote = wire.footnote,
             refreshing = wire.refreshing,

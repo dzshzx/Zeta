@@ -497,4 +497,49 @@ class ConversationReducerTest {
         assertTrue("发送成功后即便首帧投影尚未到达，释放请求也应被接受", released.effects.releaseAccepted)
         assertTrue(released.snapshot.released)
     }
+
+    @Test
+    fun lateSendSucceededAfterHubClosedDoesNotPromoteIdleToAttached() {
+        val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
+        val closed = ConversationReducer.reduce(sending.snapshot, ConversationEvent.HubClosed)
+        assertEquals(ConversationOpenPhase.Idle, closed.snapshot.openPhase)
+        assertFalse(closed.snapshot.sending)
+
+        val lateSucceeded =
+            ConversationReducer.reduce(closed.snapshot, ConversationEvent.SendSucceeded)
+        assertEquals(
+            "断连复位后晚到的 SendSucceeded 不得把 Idle 误推成 Attached",
+            ConversationOpenPhase.Idle,
+            lateSucceeded.snapshot.openPhase,
+        )
+    }
+
+    @Test
+    fun hubBoundAllowsReleaseAfterSendFailedAndDoesNotResurrectReleased() {
+        val sending = ConversationReducer.reduce(initialSnapshot(), ConversationEvent.SendStarted)
+        val bound = ConversationReducer.reduce(sending.snapshot, ConversationEvent.HubBound)
+        assertEquals(ConversationOpenPhase.Attached, bound.snapshot.openPhase)
+
+        val failed =
+            ConversationReducer.reduce(
+                bound.snapshot,
+                ConversationEvent.SendFailed(
+                    notice = NoticeItem("n1", "发送失败", error = true),
+                    putBack = QueuedMessage("q1", "你好", emptyList(), emptyList()),
+                ),
+            )
+        assertEquals(ConversationOpenPhase.Attached, failed.snapshot.openPhase)
+        assertFalse(failed.snapshot.sending)
+
+        val released =
+            ConversationReducer.reduce(
+                failed.snapshot,
+                ConversationEvent.ReleaseRequested(hasUnattended = false),
+            )
+        assertTrue("已绑定 conv_id 后即使发送失败，释放请求也应被接受", released.effects.releaseAccepted)
+        assertTrue(released.snapshot.released)
+
+        val lateBound = ConversationReducer.reduce(released.snapshot, ConversationEvent.HubBound)
+        assertEquals(ConversationOpenPhase.Released, lateBound.snapshot.openPhase)
+    }
 }

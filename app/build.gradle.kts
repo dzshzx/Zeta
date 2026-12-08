@@ -285,7 +285,8 @@ fun GoProgramTask.configureZetaHub(
         },
         fileTree(clientModule) { exclude("**/testdata/**", "**/*_test.go") },
         fileTree(helperModule) {
-            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除 internal/**、测试文件与纯宿主包，避免改动触发无关重编。
+            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除测试文件、纯宿主包与其余 internal 子包；
+            // helper/sessionproto 传递依赖的 internal/fsutil 在下方单独纳入，避免漏掉变更检测。
             exclude(
                 "*.go",
                 "**/*_test.go",
@@ -313,6 +314,9 @@ fun GoProgramTask.configureZetaHub(
                 "tests/**",
                 "usagestats/**",
             )
+        },
+        fileTree(helperModule.dir("internal/fsutil")) {
+            exclude("**/*_test.go", "**/testdata/**")
         },
         rootGoMod,
     )

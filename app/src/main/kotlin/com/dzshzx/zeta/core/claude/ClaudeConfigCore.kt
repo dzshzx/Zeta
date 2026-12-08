@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubConfigDecoder
+import com.dzshzx.zeta.core.hub.HubFormatException
 import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.jsonStrings
@@ -525,7 +526,12 @@ private fun JsonArray?.objects(): List<JsonObject> = orEmpty().mapNotNull { it a
 private fun JsonArray?.strings(): List<String> =
     orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
-internal fun parseDefaults(o: JsonObject): ClaudeDefaults = HubConfigDecoder.decodeDefaults(o)
+internal fun parseDefaults(o: JsonObject): ClaudeDefaults =
+    try {
+        HubConfigDecoder.decodeDefaults(o)
+    } catch (_: HubFormatException) {
+        throw ServeError(Strings.coreConfigBadReply("config.defaults"))
+    }
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {
     ConfigFile(it.str("path").orEmpty(), it.bool("exists") == true, it.long("size") ?: 0)

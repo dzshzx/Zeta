@@ -29,7 +29,7 @@ internal data class QuotaViewWire(
     @SerialName("login_ended") val loginEnded: Boolean = false,
     val blocked: Boolean = false,
     @SerialName("blocked_until") val blockedUntil: String = "",
-    val windows: List<QuotaWindowWire>? = null,
+    val windows: List<QuotaWindowWire?>? = null,
     val extra: QuotaExtraWire? = null,
     val footnote: String = "",
     val refreshing: Boolean = false,
@@ -151,7 +151,7 @@ internal data class EffortConfigParamsWire(
 internal data class ClaudeDefaultsWire(
     val model: String = "",
     val permissionMode: String = "",
-    val efforts: List<ModelEffortWire>? = null,
+    val efforts: List<ModelEffortWire?>? = null,
     val effort: String = "",
     val compactWindow: Long = 0L,
     val autoCompactEnabled: Boolean? = null,

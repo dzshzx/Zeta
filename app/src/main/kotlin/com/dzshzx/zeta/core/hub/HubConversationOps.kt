@@ -1712,6 +1712,9 @@ internal constructor(
             }
         val outcome = openChat(client, conversation, method, params, ticket)
         check(outcome != OpenOutcome.Stale) { Strings.coreConvCantOpen() }
+        if (outcome == OpenOutcome.Bound) {
+            runtime.main.post { if (convIdOf(conversation) != null) conversation.onHubBound() }
+        }
     }
 
     private fun isForeground(conversation: Conversation): Boolean =
