@@ -183,29 +183,36 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	case "available_commands_update":
 		b.onCommandsUpdate(env.Update)
 	case "config_option_update":
-		var cu acpConfigUpdate
-		if json.Unmarshal(env.Update, &cu) == nil {
-			prevMode, prevModel, prevEffort := b.effectiveMode(), b.currentModel, b.currentEffort
-			b.applyConfigOptions(cu.ConfigOptions)
-			if b.effectiveMode() != prevMode {
-				b.emitModeStatus()
-			}
-			if sid := b.SessionID(); sid != "" && (b.currentModel != prevModel || b.currentEffort != prevEffort) {
-				b.PostConfigRPC(func() {
-					var curSID, curModel, curEffort string
-					if !b.RunOnLoop(func() {
-						if b.Closing.Load() {
-							return
-						}
-						curSID, curModel, curEffort = b.SessionID(), b.currentModel, b.currentEffort
-					}) || curSID == "" || curSID != sid {
-						return
-					}
-					b.saveModelEffortMeta(curSID, curModel, curEffort)
-				})
-			}
-		}
+		b.onConfigOptionUpdate(env.Update)
 	}
+}
+
+func (b *bridge) onConfigOptionUpdate(raw json.RawMessage) {
+	var cu acpConfigUpdate
+	if json.Unmarshal(raw, &cu) != nil {
+		return
+	}
+	prevMode, prevModel, prevEffort := b.effectiveMode(), b.currentModel, b.currentEffort
+	b.applyConfigOptions(cu.ConfigOptions)
+	if b.effectiveMode() != prevMode {
+		b.emitModeStatus()
+	}
+	sid := b.SessionID()
+	if sid == "" || (b.currentModel == prevModel && b.currentEffort == prevEffort) {
+		return
+	}
+	b.PostConfigRPC(func() {
+		var curSID, curModel, curEffort string
+		if !b.RunOnLoop(func() {
+			if b.Closing.Load() {
+				return
+			}
+			curSID, curModel, curEffort = b.SessionID(), b.currentModel, b.currentEffort
+		}) || curSID == "" || curSID != sid {
+			return
+		}
+		b.saveModelEffortMeta(curSID, curModel, curEffort)
+	})
 }
 
 func (b *bridge) bufferIfPreempting(params json.RawMessage) bool {
