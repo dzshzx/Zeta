@@ -5,19 +5,18 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// HandoffCard 是「别处运行」接管卡片与结束确认框的本地化展示结构，由中枢按 occupant、接管状态、
+// HandoffCard 是「别处运行」接管卡片的本地化展示结构，由中枢按 occupant、接管状态、
 // 失败原因、工具清单与界面语言统一算出，三端直接展示不再各自拼装文案。
 type HandoffCard struct {
-	Title      string `json:"title"`
-	Summary    string `json:"summary"`
-	Button     string `json:"button"`
-	Enabled    bool   `json:"enabled"`
-	Place      string `json:"place,omitempty"`
-	EndSummary string `json:"end_summary,omitempty"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Button  string `json:"button"`
+	Enabled bool   `json:"enabled"`
+	Place   string `json:"place,omitempty"`
 }
 
 // BuildHandoffCard 按占用状态 o（还没查到时为 nil）、接管进行中 handing、上次没接过来的原因 problem、
-// 该设备的工具描述 harnesses 与界面语言 locale 算出「别处运行」卡片与结束确认说明。
+// 该设备的工具描述 harnesses 与界面语言 locale 算出「别处运行」卡片。
 func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, harnesses []sessionproto.HarnessInfo, locale string) HandoffCard {
 	msgs := locales.In(locale)
 	title := msgs.HandoffTitle()
@@ -33,11 +32,6 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 	if problem != "" {
 		summary = problem
 	}
-	endPlace := place
-	if endPlace == "" {
-		endPlace = msgs.HandoffPlaceElsewhere()
-	}
-	endSummary := locales.SpaceWide(msgs.HandoffEndExternal(endPlace))
 
 	button := msgs.HandoffWaitIdle()
 	enabled := false
@@ -49,12 +43,11 @@ func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, h
 		enabled = o != nil
 	}
 	return HandoffCard{
-		Title:      title,
-		Summary:    summary,
-		Button:     button,
-		Enabled:    enabled,
-		Place:      place,
-		EndSummary: endSummary,
+		Title:   title,
+		Summary: summary,
+		Button:  button,
+		Enabled: enabled,
+		Place:   place,
 	}
 }
 

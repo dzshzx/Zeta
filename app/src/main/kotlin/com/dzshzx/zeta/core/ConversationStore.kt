@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubConversationOps
+import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import java.util.IdentityHashMap
@@ -152,12 +153,20 @@ internal constructor(
         next.ensureOpened()
     }
 
-    /** 结束当前对话背后的进程（含外部占用），留在当前对话页。在主线程调用。 */
-    fun endCurrent() {
+    /** 结束当前对话背后的进程（含外部占用），留在当前对话页；需要确认时经 [onConfirm] 交回确认文案。在主线程调用。 */
+    fun endCurrent(
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+    ) {
         val target = current
-        if (target.endProcess()) return
+        if (target.endProcess(confirmed, onConfirm)) return
         val sessionId = target.sessionId ?: return
-        sessionListProvider()?.endElsewhere(sessionId, target.backend)
+        sessionListProvider()
+            ?.endRefs(
+                listOf(SessionRef(target.backend, sessionId)),
+                confirmed = confirmed,
+                onConfirm = onConfirm,
+            )
     }
 
     /** 换环境时收掉所有依赖 Debian 主机上的对话。在主线程调用。 */
@@ -476,23 +485,6 @@ internal constructor(
         for (observer in snapshot) {
             if (isBackgroundObserverActive(conversation, observer)) deliver(observer)
         }
-    }
-
-    /** 批量结束运行中的会话；[releaseCurrent] 为真（如归档当前会话）时同步切离并释放当前对话，避免被误停放进后台。 */
-    fun endSessions(list: List<SessionSummary>, releaseCurrent: Boolean = false) {
-        val batchForHub = ArrayList<SessionSummary>()
-        for (session in list.filter { it.live }) {
-            val open = findConversation(session.id)?.takeIf { it.backend == session.backend }
-            when {
-                open === current && releaseCurrent -> replaceCurrent(blank(), end = true)
-                open === current -> endCurrent()
-                session.external -> batchForHub += session
-                open != null -> closeParked(open)
-                else -> batchForHub += session
-            }
-        }
-        if (batchForHub.isNotEmpty()) sessionListProvider()?.end(batchForHub)
-        phoneRegistry.prune()
     }
 
     fun closeSessions(ids: Set<String>) {

@@ -32,7 +32,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
@@ -86,7 +85,6 @@ fun ChatScreen(
 ) {
     val conversations = LocalConversations.current
     val deviceSettings = LocalDeviceSettings.current
-    val platform = LocalPlatform.current
     val conversation = conversations.current
     val find = remember(conversation) { ChatFindState() }
     val listState = remember(conversation) { LazyListState() }
@@ -125,10 +123,13 @@ fun ChatScreen(
                         listState = listState.takeIf { usable },
                         onOpenPane = onOpenPane,
                         onNewChat = conversations::startNew,
-                        onEnd =
-                            { requestEndChat(conversation, conversations, flow) }.takeIf {
-                                canEnd(platform.environment, conversation)
-                            },
+                        onEnd = {
+                                conversations.endCurrent(
+                                    confirmed = false,
+                                    onConfirm = flow::openEndConfirm,
+                                )
+                            }
+                                .takeIf { canEnd(usable, conversation) },
                         onOpenSettings = onOpenSettings,
                         onFind = find::open.takeIf { usable && conversation.hasItems },
                         onLaunch = flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
@@ -262,9 +263,9 @@ private fun rememberOpenConversationLink(conversation: Conversation): (String) -
     }
 }
 
-/** 有可结束的对话：环境就绪，且进程存活或被外部占用。 */
-private fun canEnd(environment: EnvController, conversation: Conversation): Boolean =
-    environment.ready && (conversation.isProcessAlive || conversation.blockedByExternal)
+/** 有可结束的对话：当前主机可用且中枢报告存在可结束的存活进程或外部占用。 */
+private fun canEnd(usable: Boolean, conversation: Conversation): Boolean =
+    usable && conversation.canEnd
 
 /** 新对话发第一条消息前可改启动项。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =

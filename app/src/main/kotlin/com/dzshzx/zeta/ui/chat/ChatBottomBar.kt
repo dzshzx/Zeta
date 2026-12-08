@@ -39,7 +39,6 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
-import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
@@ -187,7 +186,6 @@ private fun ConversationInput(
     modifier: Modifier = Modifier,
 ) {
     val deviceSettings = LocalDeviceSettings.current
-    val conversations = LocalConversations.current
     val drafts = LocalDrafts.current
     val input = draft.input
     val attachments = draft.attachments
@@ -253,7 +251,7 @@ private fun ConversationInput(
                     actions,
                     follow,
                     openConfig,
-                    onExit = { requestEndChat(conversation, conversations, flow) },
+                    flow,
                 )
             },
             onStop = conversation::interrupt,
@@ -367,7 +365,7 @@ private fun sendDraft(
     actions: MessageActions,
     follow: FollowBottom,
     openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
-    onExit: () -> Unit,
+    flow: ChatFlowState,
 ) {
     if (openConfig != null) {
         ClaudeConfigCommand.from(text, conversation.harness)?.let {
@@ -376,30 +374,20 @@ private fun sendDraft(
             return
         }
     }
-    val clearDraft = {
-        draft.attachments.clear()
-        draft.uploads.clear()
-        // 发出去了：存着的那份马上清掉，不等停手存盘
-        drafts.save(draft, cleared = true)
-    }
     val images = draft.outgoingImages()
     val files = draft.outgoingFiles()
-    if (
-        actions.editing == null && isExitCommand(text, draft.attachments.size + draft.uploads.size)
-    ) {
-        clearDraft()
-        onExit()
-        return
-    }
     follow.resume()
     if (actions.editing == null) {
-        conversation.send(text, images, files)
+        conversation.send(text, images, files, onConfirmEnd = flow::openEndConfirm)
     } else if (!actions.submitEdit(text, images, files)) {
         // 还不能改写：内容留在输入框里
         draft.input.setTextAndPlaceCursorAtEnd(text)
         return
     }
-    clearDraft()
+    draft.attachments.clear()
+    draft.uploads.clear()
+    // 发出去了：存着的那份马上清掉，不等停手存盘
+    drafts.save(draft, cleared = true)
 }
 
 /**

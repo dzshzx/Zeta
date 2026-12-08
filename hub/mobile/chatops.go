@@ -14,10 +14,12 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/egoist/mygo/i18n"
 )
 
 // 聊天页的对话操作（同桌面版 msgactions.go、handoff.go、prompts.go 的 MCP 表单）和取图（hub/images.go）。
@@ -44,6 +46,10 @@ type (
 	}
 	handoverParams struct {
 		ConvID string `json:"conv_id,omitempty"`
+	}
+	chatEndParams struct {
+		ConvID    string `json:"conv_id,omitempty"`
+		Confirmed bool   `json:"confirmed,omitempty"`
 	}
 	elicitParams struct {
 		RequestID string              `json:"request_id"`
@@ -162,6 +168,9 @@ func init() {
 			}
 		}
 		interactive := p.Mode == "" && !p.AllowAll && len(p.Rules) == 0 && p.Unattended == nil
+		if interactive && sessionproto.IsExitCommand(p.Text, len(imgs)+len(p.Files)) {
+			return c.endChat(p.ConvID, false)
+		}
 		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, setup, func(ctx context.Context, conv *chat.Conversation) (any, error) {
 			msg := coreapi.Outgoing{
 				Text:     p.Text,
@@ -180,36 +189,80 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return ok, nil
+			return ActionReply{OK: true}, nil
 		})
 	})
 	inChat("chat.prepare", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil
 	})
-	blocking("chat.end", func(c *Core, p handoverParams) (any, error) {
-		return c.endChat(p.ConvID)
+	blocking("chat.end", func(c *Core, p chatEndParams) (any, error) {
+		return c.endChat(p.ConvID, p.Confirmed)
 	})
 	convBlocking("chat.take_recalled", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, _ none) (any, error) {
 		return conv.TakeRecalled(ctx)
 	})
 }
 
-func (c *Core) endChat(convID string) (any, error) {
+func (c *Core) endChat(convID string, confirmed bool) (ActionReply, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 	defer cancel()
-	return c.await(func(done func(error)) {
+
+	type result struct {
+		reply ActionReply
+		err   error
+	}
+	resCh := make(chan result, 1)
+	finish := func(reply ActionReply, err error) {
+		select {
+		case resCh <- result{reply: reply, err: err}:
+		default:
+		}
+	}
+	started := false
+	panicked := c.wait(func() {
+		started = true
 		resolvedID := convID
 		if resolvedID == "" {
 			resolvedID = c.hub.ForegroundID()
 		}
 		c.hub.WaitReady(ctx, resolvedID, func(_ *chat.Conversation, err error) {
 			if err != nil {
-				done(err)
+				finish(ActionReply{}, err)
 				return
 			}
-			c.hub.EndChat(resolvedID, done)
+			if confirm := c.hub.RequestEndChat(resolvedID, confirmed, i18n.Locale(), func(endErr error) {
+				finish(ActionReply{OK: endErr == nil}, endErr)
+			}); confirm != nil {
+				finish(ActionReply{OK: false, Confirm: confirm}, nil)
+			}
 		})
-	})
+	}, false)
+	if panicked != nil {
+		return ActionReply{}, fmt.Errorf("internal panic: %v", panicked)
+	}
+	if !started {
+		return ActionReply{}, errClosed
+	}
+
+	select {
+	case r := <-resCh:
+		if r.err != nil {
+			return ActionReply{}, r.err
+		}
+		return r.reply, nil
+	case <-ctx.Done():
+		return ActionReply{}, ctx.Err()
+	case <-c.loopDone:
+		select {
+		case r := <-resCh:
+			if r.err != nil {
+				return ActionReply{}, r.err
+			}
+			return r.reply, nil
+		default:
+			return ActionReply{}, errClosed
+		}
+	}
 }
 
 func (c *Core) runFork(p forkParams, deliver func(any, error)) {

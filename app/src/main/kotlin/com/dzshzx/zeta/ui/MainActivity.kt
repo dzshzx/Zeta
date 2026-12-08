@@ -305,7 +305,6 @@ internal fun ZetaApp(conversationRequests: Int) {
                     },
                     onDelete = sessionList::delete,
                     onRename = sessionList::rename,
-                    onArchive = sessionList::archive,
                     onOpenSettings = { pages.open(AppPage.Settings) },
                     onOpenBackgroundTasks = {
                         pages.open(AppPage.Tasks(AllConversations))

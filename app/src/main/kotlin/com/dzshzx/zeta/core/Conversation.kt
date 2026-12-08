@@ -129,7 +129,7 @@ class Conversation(
     val occupant: Occupant?
         get() = slots.occupant
 
-    /** [blockedByExternal] 时中枢算好的「别处运行」卡片与结束确认文案；不 blocked 时为 null。 */
+    /** [blockedByExternal] 时中枢算好的「别处运行」卡片；不 blocked 时为 null。 */
     val handoffCard: HandoffCard?
         get() = slots.handoff
 
@@ -366,6 +366,10 @@ class Conversation(
     val isProcessAlive: Boolean
         get() = !slots.released && slots.process
 
+    /** 当前是否存在可结束的存活进程或外部占用（由中枢 `can_end` 给出）。 */
+    val canEnd: Boolean
+        get() = !slots.released && slots.canEnd
+
     /**
      * 正跑着这个对话的后台运行（定时任务、通知触发）：ScheduleRunner 发起后台发送前挂上，跑完摘掉；平常为 null。 挂着时完成和确认提醒由 ScheduleRunner
      * 发（带任务名），TurnAlerts 只看这个标记。手机工具上同步挂一份（[PhoneSession.unattended]）。在主线程上读写。
@@ -424,8 +428,11 @@ class Conversation(
         hubBridge?.prepare(this)
     }
 
-    /** 结束背后的进程，留在当前对话页（等价于终端里的 `/exit`）；对话内容保留，下次发送时接上。返回是否已向中枢发出。 */
-    fun endProcess(): Boolean = hubBridge?.end(this, ::notice) == true
+    /** 结束背后的进程，留在当前对话页（等价于终端里的 `/exit`）；需要确认时经 [onConfirm] 交回确认文案。返回是否已向中枢发出。 */
+    fun endProcess(
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+    ): Boolean = hubBridge?.end(this, confirmed, onConfirm, ::notice) == true
 
     /** 结束背后的进程并释放当前对话对象（删除、收尾或切走强制结束时）。 */
     fun shutdown() = release(end = true)
@@ -471,11 +478,12 @@ class Conversation(
 
     // ---- 发消息
 
-    /** 用户自己发的消息。[files] 是已经复制进对话所在主机的附件路径。 */
+    /** 用户自己发的消息。[files] 是已经复制进对话所在主机的附件路径；交互式 `/exit` 若需确认经 [onConfirmEnd] 交回确认文案。 */
     fun send(
         text: String,
         attachments: List<Attachment> = emptyList(),
         files: List<String> = emptyList(),
+        onConfirmEnd: (ActionConfirm) -> Unit = {},
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
         reduceAndPublish(ConversationEvent.SendStarted)
@@ -491,6 +499,7 @@ class Conversation(
             images = images,
             files = files,
             onFailed = { reason -> failLocalSend(reason, text, attachments, files) },
+            onConfirmEnd = onConfirmEnd,
             onDone = { reduceAndPublish(ConversationEvent.SendSucceeded) },
         )
     }
@@ -1067,6 +1076,7 @@ class Conversation(
 
         var busyCore by mutableStateOf(initial.view.state.busy)
         var process by mutableStateOf(initial.view.state.process)
+        var canEnd by mutableStateOf(initial.view.state.canEnd)
         var statusText by mutableStateOf(initial.view.state.statusSaid())
         var blocked by mutableStateOf(initial.view.state.blocked)
         var occupant by mutableStateOf(initial.view.state.occupant)
@@ -1138,6 +1148,7 @@ class Conversation(
             setIfChanged(sessionLink, st.sessionLink) { sessionLink = it }
             setIfChanged(busyCore, st.busy) { busyCore = it }
             setIfChanged(process, st.process) { process = it }
+            setIfChanged(canEnd, st.canEnd) { canEnd = it }
             setIfChanged(statusText, st.statusSaid()) { statusText = it }
             setIfChanged(blocked, st.blocked) { blocked = it }
             setIfChanged(occupant, st.occupant) { occupant = it }

@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 )
@@ -95,7 +96,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-			Process: true, Finished: []string{},
+			Process: true, CanEnd: true, Finished: []string{},
 			Commands: SomeSlice[chat.Command](nil), RawUsage: SomeField[*usage.Usage](nil),
 			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
 			Composer: SomeField(&Composer{
@@ -144,6 +145,11 @@ func TestJSONContractFixtures(t *testing.T) {
 		{file: "state_delta_android.json", value: androidDelta(), make: func() any { return new(StateDelta) }},
 		{file: "error_reply.json", value: ErrorReply{Error: "unknown method: nope"}, make: func() any { return new(ErrorReply) }},
 		{file: "ok_reply.json", value: OKReply{OK: true}, make: func() any { return new(OKReply) }},
+		{file: "action_confirm_reply.json", value: ActionReply{OK: false, Confirm: &hub.ActionConfirm{
+			Title:   "结束这个对话？",
+			Summary: "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
+			Button:  "结束",
+		}}, make: func() any { return new(ActionReply) }},
 		{file: "text_reply.json", value: TextReply{Text: "MIT License"}, make: func() any { return new(TextReply) }},
 		{file: "path_reply.json", value: PathReply{Path: "/tmp/zeta-diag-20260615-120000.zip"}, make: func() any { return new(PathReply) }},
 	}
@@ -207,7 +213,7 @@ func androidState() State {
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-		Process: true, Finished: []string{},
+		Process: true, CanEnd: true, Finished: []string{},
 		Composer: SomeField(&Composer{
 			Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
 			Model: ModelMenu{

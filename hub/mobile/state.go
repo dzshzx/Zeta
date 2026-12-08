@@ -182,6 +182,7 @@ type Chat struct {
 	ActiveTasks      int                                   `json:"active_tasks,omitempty"`
 	WatchedRev       uint64                                `json:"watched_rev,omitempty"`
 	Process          bool                                  `json:"process"`
+	CanEnd           bool                                  `json:"can_end,omitempty"`
 	Finished         []string                              `json:"finished"`
 	Composer         OptionalField[*Composer]              `json:"composer,omitzero"`
 	CanRewind        bool                                  `json:"can_rewind"`
@@ -336,6 +337,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 
 	s := u.State
 	out.Process = s.Process
+	out.CanEnd = s.CanEnd()
 	out.Harness = sessionproto.NormalizeHarness(s.Harness)
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.Title, out.Title)

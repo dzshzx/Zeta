@@ -29,6 +29,7 @@ internal data class ChatWire(
     val model: String = "",
     val earlier: Int = 0,
     val process: Boolean = false,
+    @SerialName("can_end") val canEnd: Boolean = false,
     @SerialName("can_rewind") val canRewind: Boolean = false,
     val rewinding: Boolean = false,
     @SerialName("earlier_loading") val earlierLoading: Boolean = false,

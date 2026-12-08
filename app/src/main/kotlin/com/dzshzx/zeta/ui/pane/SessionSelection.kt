@@ -24,10 +24,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.endConfirmSummary
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
@@ -68,7 +66,7 @@ fun archiveAction(chosen: List<SessionSummary>): Boolean =
 /** 选中的会话里能结束的：还在运行的（[SessionSummary.live]），已经结束的跳过。 */
 fun endable(chosen: List<SessionSummary>): List<SessionSummary> = chosen.filter { it.live }
 
-/** 先问再做的一件事：标题、说明和确认按钮上的字在打开时定下，确认后做 [action]。侧栏的结束、归档都用它。 */
+/** 先问再做的一件事：标题、说明和确认按钮上的字由中枢给出，确认后做 [action]。侧栏的结束、归档都用它。 */
 class ConfirmPrompt(
     val title: String,
     val summary: String,
@@ -76,48 +74,7 @@ class ConfirmPrompt(
     val action: () -> Unit,
 )
 
-/** 结束 [sessions] 前要不要先问：其中有正在进行或在别处运行的才弹确认框（确认后做 [onConfirm]）； 全部空闲时返回 null，由调用方直接结束。 */
-fun endPrompt(
-    sessions: List<SessionSummary>,
-    isActive: (String) -> Boolean,
-    handoff: HandoffCard? = null,
-    onConfirm: () -> Unit,
-): ConfirmPrompt? {
-    if (sessions.none { inProgress(it, isActive) }) return null
-    val title =
-        if (sessions.size == 1) Strings.chatEndTitle() else Strings.sidebarEndMany(sessions.size)
-    return ConfirmPrompt(title, endSummary(sessions, handoff), Strings.chatEnd(), onConfirm)
-}
-
-/** 结束 [sessions] 的说明（仅在存在进行中或外部占用时弹出；同桌面版的 endSummary）。 */
-private fun endSummary(sessions: List<SessionSummary>, handoff: HandoffCard?): String {
-    val one = sessions.singleOrNull()
-    return if (one != null) endConfirmSummary(one.external, handoff)
-    else Strings.sidebarEndManySummaryActive()
-}
-
-/**
- * 归档（[archive] 为真）[sessions] 前要不要先问：其中有还在运行（[endable]）且正在进行或在别处运行的才弹确认框， 确认后把全部还在运行的交给
- * [onConfirm]（结束它们再归档）；其余（已结束、全为空闲或取消归档）返回 null。
- */
-fun archivePrompt(
-    sessions: List<SessionSummary>,
-    archive: Boolean,
-    isActive: (String) -> Boolean,
-    handoff: HandoffCard? = null,
-    onConfirm: (running: List<SessionSummary>) -> Unit,
-): ConfirmPrompt? {
-    val live = endable(sessions)
-    if (!archive || live.none { inProgress(it, isActive) }) return null
-    val title =
-        if (sessions.size == 1) Strings.sidebarArchiveRunningTitle()
-        else Strings.sidebarArchiveMany(sessions.size)
-    return ConfirmPrompt(title, endSummary(live, handoff), Strings.sidebarArchive()) {
-        onConfirm(live)
-    }
-}
-
-/** 正在进行：Zeta 里在跑、等确认、后台任务没完，或别处的 Claude Code 开着它。删除时跳过它，结束时确认框说会一并停掉。 */
+/** 正在进行：Zeta 里在跑、等确认、后台任务没完，或别处的 Claude Code 开着它。删除时跳过它。 */
 fun inProgress(session: SessionSummary, isActive: (String) -> Boolean): Boolean =
     session.external || isActive(session.id)
 

@@ -2919,6 +2919,120 @@ func (msgs Messages) HandoffEndExternal(place string) string {
 	return Catalog.Format(msgs.locale, "handoffEndExternal", map[string]any{"place": place})
 }
 
+// SessionEndTitle says "结束这个对话？"
+// in the language the app shows.
+//
+// 结束单个对话前确认框的标题。
+func SessionEndTitle() string { return In(i18n.Locale()).SessionEndTitle() }
+
+// SessionEndTitle says "结束这个对话？"
+// in the language of msgs.
+//
+// 结束单个对话前确认框的标题。
+func (msgs Messages) SessionEndTitle() string {
+	return Catalog.Format(msgs.locale, "sessionEndTitle", nil)
+}
+
+// SessionBatchEndTitle says "{count, plural, other {结束 # 个对话？}}"
+// in the language the app shows.
+//
+// 批量结束对话前确认框的标题。
+func SessionBatchEndTitle(count int) string { return In(i18n.Locale()).SessionBatchEndTitle(count) }
+
+// SessionBatchEndTitle says "{count, plural, other {结束 # 个对话？}}"
+// in the language of msgs.
+//
+// 批量结束对话前确认框的标题。
+func (msgs Messages) SessionBatchEndTitle(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBatchEndTitle", map[string]any{"count": count})
+}
+
+// SessionArchiveRunningTitle says "归档并结束这个对话？"
+// in the language the app shows.
+//
+// 归档单个正在进行或别处运行的对话前确认框的标题。
+func SessionArchiveRunningTitle() string { return In(i18n.Locale()).SessionArchiveRunningTitle() }
+
+// SessionArchiveRunningTitle says "归档并结束这个对话？"
+// in the language of msgs.
+//
+// 归档单个正在进行或别处运行的对话前确认框的标题。
+func (msgs Messages) SessionArchiveRunningTitle() string {
+	return Catalog.Format(msgs.locale, "sessionArchiveRunningTitle", nil)
+}
+
+// SessionBatchArchiveTitle says "{count, plural, other {归档 # 个对话？}}"
+// in the language the app shows.
+//
+// 批量归档含进行中或别处运行会话的对话前确认框的标题。
+func SessionBatchArchiveTitle(count int) string {
+	return In(i18n.Locale()).SessionBatchArchiveTitle(count)
+}
+
+// SessionBatchArchiveTitle says "{count, plural, other {归档 # 个对话？}}"
+// in the language of msgs.
+//
+// 批量归档含进行中或别处运行会话的对话前确认框的标题。
+func (msgs Messages) SessionBatchArchiveTitle(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBatchArchiveTitle", map[string]any{"count": count})
+}
+
+// SessionEndButton says "结束"
+// in the language the app shows.
+//
+// 结束对话确认框里的确认按钮文案。
+func SessionEndButton() string { return In(i18n.Locale()).SessionEndButton() }
+
+// SessionEndButton says "结束"
+// in the language of msgs.
+//
+// 结束对话确认框里的确认按钮文案。
+func (msgs Messages) SessionEndButton() string {
+	return Catalog.Format(msgs.locale, "sessionEndButton", nil)
+}
+
+// SessionArchiveButton says "归档"
+// in the language the app shows.
+//
+// 归档运行中对话确认框里的确认按钮文案。
+func SessionArchiveButton() string { return In(i18n.Locale()).SessionArchiveButton() }
+
+// SessionArchiveButton says "归档"
+// in the language of msgs.
+//
+// 归档运行中对话确认框里的确认按钮文案。
+func (msgs Messages) SessionArchiveButton() string {
+	return Catalog.Format(msgs.locale, "sessionArchiveButton", nil)
+}
+
+// SessionEndBusySummary says "…"
+// in the language the app shows.
+//
+// 结束单个正在进行的对话前确认框的完整说明。
+func SessionEndBusySummary() string { return In(i18n.Locale()).SessionEndBusySummary() }
+
+// SessionEndBusySummary says "…"
+// in the language of msgs.
+//
+// 结束单个正在进行的对话前确认框的完整说明。
+func (msgs Messages) SessionEndBusySummary() string {
+	return Catalog.Format(msgs.locale, "sessionEndBusySummary", nil)
+}
+
+// SessionEndBusyManySummary says "…"
+// in the language the app shows.
+//
+// 批量结束或归档含正在进行或在别处运行的对话前确认框的完整说明。
+func SessionEndBusyManySummary() string { return In(i18n.Locale()).SessionEndBusyManySummary() }
+
+// SessionEndBusyManySummary says "…"
+// in the language of msgs.
+//
+// 批量结束或归档含正在进行或在别处运行的对话前确认框的完整说明。
+func (msgs Messages) SessionEndBusyManySummary() string {
+	return Catalog.Format(msgs.locale, "sessionEndBusyManySummary", nil)
+}
+
 // SwarmLoading says "正在读取…"
 // in the language the app shows.
 //

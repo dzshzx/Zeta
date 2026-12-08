@@ -176,8 +176,9 @@ type (
 		ID      string `json:"id"`
 	}
 	sessionsParams struct {
-		Sessions []sessionRef `json:"sessions"`
-		Archived bool         `json:"archived"`
+		Sessions  []sessionRef `json:"sessions"`
+		Archived  bool         `json:"archived"`
+		Confirmed bool         `json:"confirmed,omitempty"`
 	}
 	renameParams struct {
 		sessionRef
@@ -227,20 +228,26 @@ func init() {
 	})
 	onLoop("archive", func(c *Core, p sessionsParams) (any, error) {
 		list, err := c.findAll(p.Sessions)
-		if err == nil {
-			c.hub.SetArchived(list, p.Archived, c.failed(""))
+		if err != nil {
+			return nil, err
 		}
-		return ok, err
+		if confirm := c.hub.RequestArchiveSessions(list, p.Archived, p.Confirmed, i18n.Locale(), c.failed(""), c.failed("")); confirm != nil {
+			return ActionReply{OK: false, Confirm: confirm}, nil
+		}
+		return ActionReply{OK: true}, nil
 	})
 	onLoop("delete", func(c *Core, p sessionsParams) (any, error) {
 		return ok, c.deleteSessions(p.Sessions)
 	})
 	onLoop("end", func(c *Core, p sessionsParams) (any, error) {
 		list, err := c.findAll(p.Sessions)
-		if err == nil {
-			c.hub.End(list, c.failed(""))
+		if err != nil {
+			return nil, err
 		}
-		return ok, err
+		if confirm := c.hub.RequestEndSessions(list, p.Confirmed, i18n.Locale(), c.failed("")); confirm != nil {
+			return ActionReply{OK: false, Confirm: confirm}, nil
+		}
+		return ActionReply{OK: true}, nil
 	})
 	blocking("export", func(c *Core, p sessionsParams) (any, error) {
 		type result struct {

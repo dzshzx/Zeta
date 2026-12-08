@@ -51,6 +51,8 @@ data class ConvState(
     val cwd: String = "",
     /** 接着 Claude Code 进程。 */
     val process: Boolean = false,
+    /** 是否存在可结束的存活进程或外部占用（由中枢 `can_end` 计算）。 */
+    val canEnd: Boolean = false,
     /** 在回答。 */
     val busy: Boolean = false,
     /** 等待指示旁的一句，比如正在重试（源语言；有 [statusCode] 时按它出字，见 [statusSaid]）。 */
@@ -62,7 +64,7 @@ data class ConvState(
     val blocked: Boolean = false,
     /** [blocked] 时占着会话的那个进程的样子（核心每 3 秒查一次，变了才推）；不 blocked 或还没查到时为 null。 */
     val occupant: Occupant? = null,
-    /** [blocked] 时中枢按界面语言算好的接管卡片与结束确认文案；不 blocked 时为 null。 */
+    /** [blocked] 时中枢按界面语言算好的接管卡片；不 blocked 时为 null。 */
     val handoff: HandoffCard? = null,
     val loadingHistory: Boolean = false,
     /** 会话记录里还没载入的更早事件数，0 是全载入了。 */

@@ -5,9 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.HubChatDecoder
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.ui.chat.endConfirmSummary
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -21,10 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 交接：核心 conv.state 的 occupant、中枢下发的 handoff 卡片与 conv.handoff 的 result 怎么读，
- * 「别处运行」卡片怎么跟着核心走，以及结束确认框如何优先使用中枢下发的 end_summary。
- */
+/** 交接：核心 conv.state 的 occupant、中枢下发的 handoff 卡片与 conv.handoff 的 result 怎么读， 以及「别处运行」卡片怎么跟着核心走。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class SessionHandoffTest {
@@ -73,8 +68,7 @@ class SessionHandoffTest {
             json(
                     """{"conv_id":"c1","backend":"local","blocked":true,""" +
                         """"handoff":{"title":"对话正在 work-pc 的终端中运行","summary":"当前空闲。",""" +
-                        """"button":"接管对话","enabled":true,"place":"work-pc 的终端中",""" +
-                        """"end_summary":"该对话正在 work-pc 的终端中运行，结束会停止对应进程。"}}""",
+                        """"button":"接管对话","enabled":true,"place":"work-pc 的终端中"}}""",
                 )
                 .jsonObject
         val decoded = HubChatDecoder.decodeChat(chatJson)
@@ -86,45 +80,12 @@ class SessionHandoffTest {
                 button = "接管对话",
                 enabled = true,
                 place = "work-pc 的终端中",
-                endSummary = "该对话正在 work-pc 的终端中运行，结束会停止对应进程。",
             ),
             card,
         )
         val unblocked =
             HubChatDecoder.decodeChat(json("""{"conv_id":"c2","blocked":false}""").jsonObject)
         assertNull(unblocked.state.handoff)
-    }
-
-    @Test
-    fun endConfirmPrefersHubHandoffSummary() {
-        val withSummary =
-            HandoffCard(
-                title = "对话正在 work-pc 的终端中运行",
-                summary = "当前空闲。",
-                button = "接管对话",
-                enabled = true,
-                place = "work-pc 的终端中",
-                endSummary = "该对话正在 work-pc 的终端中运行，结束会停止对应进程。",
-            )
-        assertEquals(
-            withSummary.endSummary,
-            endConfirmSummary(external = true, handoff = withSummary),
-        )
-        assertEquals(
-            Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
-            endConfirmSummary(external = true, handoff = null),
-        )
-        assertEquals(
-            Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
-            endConfirmSummary(
-                external = true,
-                handoff = withSummary.copy(endSummary = ""),
-            ),
-        )
-        assertEquals(
-            Strings.chatEndSummaryActive(),
-            endConfirmSummary(external = false, handoff = null),
-        )
     }
 
     @Test

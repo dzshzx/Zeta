@@ -102,12 +102,15 @@ class ConversationEndTest {
 
             // 归档别的会话、取消归档：聊天页不动
             h.sessionList.archive(other, true)
+            h.flush()
             assertEquals("s-open", h.conversations.current.sessionId)
             h.sessionList.archive(summary("s-open"), false)
+            h.flush()
             assertEquals("s-open", h.conversations.current.sessionId)
 
             // 归档正开着的：换成空的新对话
             h.sessionList.archive(listOf(other, summary("s-open")), true)
+            h.flush()
             assertNull(h.conversations.current.sessionId)
             assertTrue(h.conversations.current.items.isEmpty())
             assertTrue(h.sessionList.sessions.single { it.id == "s-open" }.archived)
@@ -120,6 +123,7 @@ class ConversationEndTest {
             val running = h.opened("s-running")
             running.core { it.copy(busy = true) }
             h.sessionList.archive(summary("s-running"), true)
+            h.flush()
             assertNull(h.conversations.current.sessionId)
             assertSame(running, h.conversations.findConversation("s-running"))
         }
@@ -177,34 +181,69 @@ class ConversationEndTest {
         }
     }
 
-    /** 侧栏里一起结束几个（[ConversationStore.endSessions]）：正看着的留在当前页并停进程，切到后台还在跑的停掉，未选的不受影响。 */
+    /** 侧栏归档若中枢返回确认文案，则回调 onConfirm 且在确认前不改本地状态，确认后带 confirmed=true 重发。 */
     @Test
-    fun endingSessionsFromThePane() {
+    fun archivingDefersLocalUpdateUntilHubConfirms() {
         harness().use { h ->
-            val background = h.opened("s-bg", connect = true)
-            background.core { it.copy(busy = true) }
-            h.conversations.startNew()
-            val kept = h.opened("s-kept", connect = true)
-            kept.core { it.copy(busy = true) }
-            h.conversations.startNew()
-            val shown = h.opened("s-shown", connect = true)
+            h.opened("s-busy", connect = true)
+            h.transport.onCall("archive") { params ->
+                if (params.bool("confirmed") == true) {
+                    InMemoryHubTransport.OK_REPLY
+                } else {
+                    buildJsonObject {
+                        put("ok", false)
+                        put(
+                            "confirm",
+                            buildJsonObject {
+                                put("title", "归档并结束这个对话？")
+                                put("summary", "该对话仍在进行，结束将一并停止。")
+                                put("button", "归档")
+                            },
+                        )
+                    }
+                }
+            }
+            var asked: ActionConfirm? = null
+            h.sessionList.archive(summary("s-busy"), true, onConfirm = { asked = it })
             h.flush()
-            h.transport.clearCalls()
-
-            h.conversations.endSessions(
-                listOf(
-                    summary("s-bg"),
-                    summary("s-shown"),
-                    summary("s-far"),
-                    summary("s-gone").copy(live = false),
-                ),
+            assertEquals(
+                ActionConfirm("归档并结束这个对话？", "该对话仍在进行，结束将一并停止。", "归档"),
+                asked,
             )
+            assertEquals("未确认前不应切走当前对话", "s-busy", h.conversations.current.sessionId)
+            assertFalse(h.sessionList.sessions.single { it.id == "s-busy" }.archived)
+
+            h.sessionList.archive(summary("s-busy"), true, confirmed = true)
             h.flush()
-            assertSame(shown, h.conversations.current)
-            assertNull(h.conversations.findConversation("s-bg"))
-            assertSame(kept, h.conversations.findConversation("s-kept"))
-            assertTrue(h.transport.calls("chat.end").isNotEmpty())
-            assertTrue(h.transport.calls("end").isNotEmpty())
+            assertNull(h.conversations.current.sessionId)
+            assertTrue(h.sessionList.sessions.single { it.id == "s-busy" }.archived)
+        }
+    }
+
+    /** 聊天框发出 /exit 且中枢返回确认文案时，不报错也不把消息退回草稿，而是经 onConfirmEnd 交回确认框。 */
+    @Test
+    fun sendExitSurfacesHubConfirmWithoutErrorNotice() {
+        harness().use { h ->
+            val chat = h.opened("s-exit", connect = true)
+            h.transport.onCall("chat.send") {
+                buildJsonObject {
+                    put("ok", false)
+                    put(
+                        "confirm",
+                        buildJsonObject {
+                            put("title", "结束这个对话？")
+                            put("summary", "该对话仍在进行。")
+                            put("button", "结束")
+                        },
+                    )
+                }
+            }
+            var asked: ActionConfirm? = null
+            chat.send("/exit", onConfirmEnd = { asked = it })
+            h.flush()
+            assertEquals(ActionConfirm("结束这个对话？", "该对话仍在进行。", "结束"), asked)
+            assertFalse(chat.busy)
+            assertTrue("不应插入发送失败提示", chat.items.isEmpty())
         }
     }
 
@@ -246,27 +285,6 @@ class ConversationEndTest {
         }
     }
 
-    /** 归档当前正在运行的会话时带 releaseCurrent=true 结束：不把该会话滞留在后台 parked 集合中。 */
-    @Test
-    fun archivingCurrentActiveSessionReleasesInsteadOfParking() {
-        harness().use { h ->
-            val active = h.opened("s-arch-active", connect = true)
-            active.core { it.copy(busy = true) }
-            h.transport.clearCalls()
-
-            h.conversations.endSessions(listOf(summary("s-arch-active")), releaseCurrent = true)
-            h.sessionList.archive(listOf(summary("s-arch-active")), true)
-            h.flush()
-
-            assertNull("归档后当前页应切为空白新对话", h.conversations.current.sessionId)
-            assertNull(
-                "已结束并归档的会话不应滞留在 liveConversations/parked 中",
-                h.conversations.findConversation("s-arch-active"),
-            )
-            assertEquals(1, h.transport.calls("chat.end").size)
-        }
-    }
-
     /** 结束当前会话失败时向该对话写入错误提示，而非静默吞掉。 */
     @Test
     fun endingFailureAddsErrorNotice() {
@@ -278,6 +296,32 @@ class ConversationEndTest {
             awaitCore {
                 chat.items.any { it is NoticeItem && it.error && "stop failed" in it.text }
             }
+        }
+    }
+
+    /** 中枢关闭对话（applyHubClosed / removed_conv_ids）会清掉 canEnd 与运行态，归档当前活跃对话时不误停成僵尸后台对话。 */
+    @Test
+    fun hubCloseClearsCanEndAndRemovedForegroundArchiveDoesNotParkZombie() {
+        harness().use { h ->
+            val chat = h.opened("s-live", connect = true)
+            chat.core { it.copy(process = true, busy = true, canEnd = true) }
+            assertTrue(chat.canEnd)
+            val convId = h.runtime.bridge.convIdOf(chat)!!
+
+            h.transport.onCall("archive") {
+                h.transport.pushConversationsDelta(
+                    conversations = emptyList(),
+                    full = false,
+                    removedConvIds = listOf(convId),
+                )
+                InMemoryHubTransport.OK_REPLY
+            }
+            h.sessionList.archive(summary("s-live"), archived = true, confirmed = true)
+            h.flush()
+
+            assertFalse("中枢移除对话后 canEnd 必须清零", chat.canEnd)
+            assertFalse("中枢移除对话后 active 必须清零", chat.active)
+            assertNull("归档当前活跃对话后不应作为僵尸对话滞留在 parked", h.conversations.findConversation("s-live"))
         }
     }
 }

@@ -66,7 +66,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                         onOpen = {},
                         onDelete = {},
                         onRename = { _, _ -> },
-                        onArchive = { _, _ -> },
                         onOpenSettings = {},
                     )
                 }
@@ -112,7 +111,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                         onOpen = {},
                         onDelete = {},
                         onRename = { _, _ -> },
-                        onArchive = { _, _ -> },
                         onOpenSettings = {},
                     )
                 }
@@ -172,7 +170,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                             onOpen = {},
                             onDelete = {},
                             onRename = { _, _ -> },
-                            onArchive = { _, _ -> },
                             onOpenSettings = {},
                         )
                     }
@@ -234,7 +231,6 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
                         onOpen = {},
                         onDelete = {},
                         onRename = { _, _ -> },
-                        onArchive = { _, _ -> },
                         onOpenSettings = {},
                     )
                 }

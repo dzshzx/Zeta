@@ -1,7 +1,7 @@
 package chatpage
 
 import (
-	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
@@ -26,7 +26,7 @@ const (
 // 保证任意时刻至多一个对话框生效；切换或关闭时自动释放上一个对话框的异步状态。
 type paneDialog struct {
 	kind       paneDialogKind
-	endSummary string
+	endConfirm *hub.ActionConfirm
 	confirm    *confirm
 	launch     *launchState
 	mcp        *mcpPanel
@@ -49,16 +49,16 @@ func (d *paneDialog) close() {
 		d.cwd.Close()
 	}
 	d.kind = paneDialogNone
-	d.endSummary = ""
+	d.endConfirm = nil
 	d.confirm = nil
 	d.launch = nil
 	d.mcp = nil
 }
 
-func (d *paneDialog) openEndChat(summary string) {
+func (d *paneDialog) openEndChat(cf *hub.ActionConfirm) {
 	d.close()
 	d.kind = paneDialogEndChat
-	d.endSummary = summary
+	d.endConfirm = cf
 }
 
 func (d *paneDialog) openConfirm(cf *confirm) {
@@ -164,53 +164,31 @@ func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-func (a *Page) requestEndChat(p *chatPane) {
-	if p == nil || p.src.Conv == nil || !p.state.CanEnd() {
-		return
-	}
-	if !p.state.EndNeedsConfirm() {
-		a.endChatNow(p)
-		return
-	}
-	p.prepareModal()
-	p.dialog.openEndChat(a.endChatSummary(p))
-}
-
-func (a *Page) endChatNow(p *chatPane) {
+func (a *Page) endChat(p *chatPane, confirmed bool) {
 	if p == nil || p.src.Conv == nil {
 		return
 	}
 	p.failed = nil
-	a.hub.EndChat(p.src.ConvID, func(err error) {
+	if cf := a.hub.RequestEndChat(p.src.ConvID, confirmed, i18n.Locale(), func(err error) {
 		if err != nil {
 			p.fail(err)
 		}
-	})
-}
-
-func (a *Page) endChatSummary(p *chatPane) string {
-	if p.state.Blocked {
-		card := chat.BuildHandoffCard(p.state.Occupant, false, "", a.hub.Harnesses(p.src.Backend), i18n.Locale())
-		if card.EndSummary != "" {
-			return card.EndSummary
-		}
+	}); cf != nil {
+		p.prepareModal()
+		p.dialog.openEndChat(cf)
 	}
-	return locales.SessionEndConfirm(locales.SessionEndBusy())
 }
 
 func (a *Page) endChatAlert(c *ui.Context, p *chatPane) {
-	if p.src.Conv == nil {
+	cf := p.dialog.endConfirm
+	if p.src.Conv == nil || cf == nil {
 		p.dialog.close()
 		return
 	}
-	summary := p.dialog.endSummary
-	if summary == "" {
-		summary = a.endChatSummary(p)
-	}
 	open := true
-	if widget.Alert(c, &open, locales.SessionEndTitle(), summary,
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.SessionEndButton(), Style: widget.Destructive}) == 1 {
-		a.endChatNow(p)
+	if widget.Alert(c, &open, cf.Title, cf.Summary,
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: cf.Button, Style: widget.Destructive}) == 1 {
+		a.endChat(p, true)
 	}
 	if !open {
 		p.dialog.close()

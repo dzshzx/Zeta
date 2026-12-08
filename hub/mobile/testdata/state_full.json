@@ -93,6 +93,7 @@
       "swarm": null,
       "agent_tree": null,
       "process": true,
+      "can_end": true,
       "finished": [],
       "composer": {
         "text": "",

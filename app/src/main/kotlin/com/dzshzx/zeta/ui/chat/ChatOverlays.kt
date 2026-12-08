@@ -81,16 +81,16 @@ internal fun ChatScreenSheets(
         )
     }
     val endConfirm = visible as? ChatOverlay.EndConfirm
-    val shownEndSummary = rememberRetained(endConfirm?.summary)
+    val shownConfirm = rememberRetained(endConfirm?.confirm)
     ConfirmDialog(
         show = endConfirm != null,
-        title = Strings.chatEndTitle(),
-        summary = shownEndSummary,
-        confirmText = Strings.chatEnd(),
+        title = shownConfirm?.title,
+        summary = shownConfirm?.summary,
+        confirmText = shownConfirm?.button.orEmpty(),
         destructive = true,
         onConfirm = {
             flow.dismissIf<ChatOverlay.EndConfirm>()
-            if (conversations.current === conversation) conversations.endCurrent()
+            if (conversations.current === conversation) conversations.endCurrent(confirmed = true)
         },
         onDismissRequest = { flow.dismissIf<ChatOverlay.EndConfirm>() },
     )

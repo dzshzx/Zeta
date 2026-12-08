@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
@@ -118,6 +119,7 @@ class HubStateFixturesTest {
         assertEquals(Harnesses.CLAUDE, state.harness)
         assertTrue(state.busy)
         assertTrue(state.process)
+        assertTrue(state.canEnd)
         assertEquals("claude-opus-4-6", state.reportedModel)
         assertEquals("输入栏选的模型", "opus", state.model)
         assertEquals("high", state.effort)
@@ -240,6 +242,7 @@ class HubStateFixturesTest {
         val chat = assertNotNullForegroundChat(patch)
         assertEquals("conv_id", "c-7", chat.convId)
         val state = chat.state
+        assertTrue("can_end", state.canEnd)
         assertEquals("key", "k-7", state.key)
         assertTrue("loading_history", state.loadingHistory)
         assertEquals("chosen_model 优先于输入栏菜单", "gemini-3-pro", state.model)
@@ -276,8 +279,23 @@ class HubStateFixturesTest {
         )
         val background = checkNotNull(patch.conversation("c-8"))
         assertEquals("conversations[].conv_id", "c-8", background.convId)
+        assertFalse("background without process/blocked has can_end=false", background.state.canEnd)
         assertTrue("model_from_session", background.state.modelFromSession)
         assertFalse(state.modelFromSession)
+    }
+
+    @Test
+    fun actionConfirmReplyFixture() {
+        val confirm = HubChatDecoder.decodeActionConfirm(fixture("action_confirm_reply.json"))
+        assertEquals(
+            ActionConfirm(
+                title = "结束这个对话？",
+                summary = "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
+                button = "结束",
+            ),
+            confirm,
+        )
+        assertNull(HubChatDecoder.decodeActionConfirm(fixture("ok_reply.json")))
     }
 
     @Test

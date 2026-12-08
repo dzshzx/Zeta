@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.SessionRef
@@ -43,10 +44,7 @@ class ChatMoreMenuTest : ShotTest() {
     private lateinit var runtime: ZetaRuntime
     private lateinit var transport: InMemoryHubTransport
 
-    /**
-     * 侧栏经中枢 `end` RPC
-     * 发出的「结束」请求（[com.dzshzx.zeta.core.SessionList.end]、[com.dzshzx.zeta.core.SessionList.endElsewhere]）。
-     */
+    /** 侧栏经中枢 `end` RPC 发出的「结束」请求（[com.dzshzx.zeta.core.SessionList.end]）。 */
     private val ended = CopyOnWriteArrayList<List<SessionRef>>()
 
     private fun show() {
@@ -135,65 +133,100 @@ class ChatMoreMenuTest : ShotTest() {
     @Test
     fun endedConversationHidesEndMenuItem() {
         show()
-        open("s-ended") { put("process", false) }
+        open("s-ended") {
+            put("process", false)
+            put("can_end", false)
+        }
         openMenu()
         assertEquals(0, placed(Strings.chatEndChat()))
     }
 
-    /** 空闲且本端托管的会话：点「结束对话」直接结束并留在当前对话页，不弹二次确认框。 */
+    /** 空闲且本端托管的会话：点「结束对话」直接经 chat.end 结束并留在当前对话页，不弹二次确认框。 */
     @Test
     fun endIdleEndsDirectlyWithoutConfirm() {
         show()
-        val chat = open("s-idle") { put("process", true) }
+        val chat =
+            open("s-idle") {
+                put("process", true)
+                put("can_end", true)
+            }
         transport.clearCalls()
 
         openMenu()
         compose.tap(Strings.chatEndChat())
-        assertEquals(0, placed(Strings.chatEndTitle()))
         runtime.bridge.flush()
+        compose.waitForIdle()
+        assertEquals(0, placed("结束这个对话？"))
         compose.runOnIdle {
             assertSame("结束当前对话后应留在当前对话页", chat, runtime.conversations.current)
-            assertTrue("空闲会话应直接发 chat.end", sent("chat.end"))
+            val call = transport.calls("chat.end").single()
+            assertFalse("首次请求未携带 confirmed=true", call.params.bool("confirmed") == true)
             assertFalse("不应发 close 切走对话", sent("close"))
         }
     }
 
-    /** 正在进行的会话：「结束对话」先弹确认框，确认后发 chat.end 并留在当前对话页。 */
+    /** 中枢返回 ActionConfirm 时先弹确认框并展示中枢文案，确认后带 confirmed=true 重发 chat.end 并留在当前页。 */
     @Test
     fun endBusyAsksFirstThenEnds() {
         show()
-        val chat = open("s-busy") { put("process", true) }
-        compose.runOnUiThread { chat.core { it.copy(busy = true) } }
+        val chat =
+            open("s-busy") {
+                put("process", true)
+                put("can_end", true)
+            }
+        transport.onCall("chat.end") { params ->
+            if (params.bool("confirmed") == true) {
+                InMemoryHubTransport.OK_REPLY
+            } else {
+                buildJsonObject {
+                    put("ok", false)
+                    put(
+                        "confirm",
+                        buildJsonObject {
+                            put("title", "结束这个对话？")
+                            put("summary", "该对话仍在进行，结束将一并停止。")
+                            put("button", "结束")
+                        },
+                    )
+                }
+            }
+        }
         transport.clearCalls()
 
         openMenu()
         compose.tap(Strings.chatEndChat())
-        assertEquals(1, placed(Strings.chatEndTitle()))
-        assertEquals(1, placed(Strings.chatEndSummaryActive()))
         runtime.bridge.flush()
+        compose.waitForIdle()
+        assertEquals(1, placed("结束这个对话？"))
+        assertEquals(1, placed("该对话仍在进行，结束将一并停止。"))
         compose.runOnIdle {
             assertSame("还没确认就换了对话", chat, runtime.conversations.current)
-            assertFalse("还没确认就结束了", sent("chat.end"))
+            assertEquals("未确认时只应发一次探询 chat.end", 1, transport.calls("chat.end").size)
         }
 
-        compose.tap(Strings.chatEnd())
+        compose.tap("结束")
         runtime.bridge.flush()
+        compose.waitForIdle()
         compose.runOnIdle {
             assertSame("确认结束后应留在当前对话页", chat, runtime.conversations.current)
-            assertTrue("确认后没发 chat.end", sent("chat.end"))
+            val calls = transport.calls("chat.end")
+            assertEquals("确认后应带 confirmed=true 重发 chat.end", 2, calls.size)
+            assertTrue(calls.last().params.bool("confirmed") == true)
             assertFalse("不应发 close 切走对话", sent("close"))
         }
-        assertEquals(0, placed(Strings.chatEndTitle()))
+        assertEquals(0, placed("结束这个对话？"))
         assertEquals("自己的对话不经侧栏去结束别处的进程", emptyList<List<SessionRef>>(), ended)
     }
 
-    /** 会话被 Zeta 之外的进程占着：确认框说在哪，确认后经 chat.end 由中枢结束外部进程并留在当前对话页。 */
+    /** 外部占用会话：中枢返回带占用位置的确认文案，确认后带 confirmed=true 重发 chat.end 并留在当前页。 */
     @Test
     fun endingAnExternalSessionEndsTheOtherProcess() {
         show()
+        val summary = "该对话正在 work-pc 的终端中运行，结束将停止对方进程及当前操作。"
         val chat =
             open("s-held") {
                 put("blocked", true)
+                put("can_end", true)
                 put("occupant", buildJsonObject { put("status", Occupant.IDLE) })
                 put(
                     "handoff",
@@ -202,31 +235,42 @@ class ChatMoreMenuTest : ShotTest() {
                         put("summary", "当前空闲。")
                         put("button", "接管对话")
                         put("enabled", true)
-                        put(
-                            "end_summary",
-                            "该对话正在 work-pc 的终端中运行，结束会停止对应进程并中断正在进行的操作。",
-                        )
                     },
                 )
             }
         awaitCore { chat.blockedByExternal && chat.handoffCard != null }
         compose.waitForIdle()
+        transport.onCall("chat.end") { params ->
+            if (params.bool("confirmed") == true) {
+                InMemoryHubTransport.OK_REPLY
+            } else {
+                buildJsonObject {
+                    put("ok", false)
+                    put(
+                        "confirm",
+                        buildJsonObject {
+                            put("title", "结束这个对话？")
+                            put("summary", summary)
+                            put("button", "结束")
+                        },
+                    )
+                }
+            }
+        }
         transport.clearCalls()
 
         openMenu()
         compose.tap(Strings.chatEndChat())
-        assertEquals(1, placed(endConfirmSummary(true, chat.handoffCard)))
         runtime.bridge.flush()
-        compose.runOnIdle {
-            assertSame(chat, runtime.conversations.current)
-            assertFalse("还没确认就结束了", sent("chat.end"))
-        }
+        compose.waitForIdle()
+        assertEquals(1, placed(summary))
 
-        compose.tap(Strings.chatEnd())
+        compose.tap("结束")
         runtime.bridge.flush()
+        compose.waitForIdle()
         compose.runOnIdle {
             assertSame(chat, runtime.conversations.current)
-            assertTrue("外部占用确认后应由中枢 chat.end 统一结束", sent("chat.end"))
+            assertTrue(transport.calls("chat.end").last().params.bool("confirmed") == true)
         }
     }
 

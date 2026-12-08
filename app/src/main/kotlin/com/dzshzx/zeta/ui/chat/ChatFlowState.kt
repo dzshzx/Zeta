@@ -6,11 +6,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationStore
-import com.dzshzx.zeta.core.HandoffCard
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.UserPrompt
-import com.dzshzx.zeta.i18n.Strings
 
 /**
  * 聊天页互斥弹层与全屏流转态：同一时刻至多打开一个，避免多个弹窗或滑入页重叠。 [RemoteDirPicker] 携带单调递增的 [RemoteDirPicker.openKey]
@@ -23,7 +20,7 @@ sealed interface ChatOverlay {
 
     data object LaunchOptions : ChatOverlay
 
-    data class EndConfirm(val summary: String) : ChatOverlay
+    data class EndConfirm(val confirm: ActionConfirm) : ChatOverlay
 
     data class RemoteDirPicker(val openKey: Int) : ChatOverlay
 
@@ -69,8 +66,8 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
         overlay = ChatOverlay.LaunchOptions
     }
 
-    fun openEndConfirm(summary: String) {
-        overlay = ChatOverlay.EndConfirm(summary)
+    fun openEndConfirm(confirm: ActionConfirm) {
+        overlay = ChatOverlay.EndConfirm(confirm)
     }
 
     fun openRemoteDirPicker(): Int {
@@ -167,36 +164,3 @@ internal class BackToBottomOverlayState {
 
 /** 聊天页底栏的实测像素高度，供顶栏/空状态页的模型切换菜单限高，避免伸到底栏下面。 */
 internal val LocalChatBottomBarHeightPx = staticCompositionLocalOf<() -> Int> { { 0 } }
-
-/** 判断文本在去掉首尾空白后是否为纯 `/exit` 或 `/quit` 命令且不带附件。 */
-internal fun isExitCommand(text: String, attachments: Int): Boolean {
-    if (attachments > 0) return false
-    val trimmed = text.trim()
-    return trimmed == "/exit" || trimmed == "/quit"
-}
-
-/** 结束当前对话：本端空闲直接结束，正在进行或外部占用先弹确认框；进程已结束时什么都不做。 */
-internal fun requestEndChat(
-    conversation: Conversation,
-    conversations: ConversationStore,
-    flow: ChatFlowState,
-) {
-    if (!conversation.isProcessAlive && !conversation.blockedByExternal) return
-    if (conversation.active || conversation.blockedByExternal) {
-        flow.openEndConfirm(
-            endConfirmSummary(conversation.blockedByExternal, conversation.handoffCard),
-        )
-    } else {
-        conversations.endCurrent()
-    }
-}
-
-/**
- * 结束一个对话的确认框说明（仅在正在进行或别处运行时弹出，顶栏和侧栏同一条规则）：正在别处运行的（[external]）优先用中枢算好的
- * [HandoffCard.endSummary]，缺省（如侧栏未打开的外部会话）用「别处」；其余为正在进行。
- */
-fun endConfirmSummary(external: Boolean, handoff: HandoffCard?): String =
-    if (external)
-        handoff?.endSummary?.takeIf { it.isNotEmpty() }
-            ?: Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere())
-    else Strings.chatEndSummaryActive()

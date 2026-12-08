@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -154,8 +155,11 @@ func TestHandover(t *testing.T) {
 	if fg == nil || !fg.Blocked || fg.Occupant == nil || !fg.Occupant.HandsOver || fg.Occupant.App != "terminal" {
 		t.Fatalf("占着时 %+v", fg)
 	}
-	if fg.Handoff == nil || fg.Handoff.Title == "" || fg.Handoff.Summary == "" || fg.Handoff.Button == "" || !fg.Handoff.Enabled || fg.Handoff.EndSummary == "" {
+	if fg.Handoff == nil || fg.Handoff.Title == "" || fg.Handoff.Summary == "" || fg.Handoff.Button == "" || !fg.Handoff.Enabled {
 		t.Fatalf("占着时应下发本地化 Handoff 卡片：%+v", fg.Handoff)
+	}
+	if !fg.CanEnd {
+		t.Fatalf("外部占用会话应标记 can_end：%+v", fg)
 	}
 	call[map[string]bool](t, c, "handover", nil)
 	until(t, c, changed, func() bool {
@@ -168,12 +172,25 @@ func TestHandover(t *testing.T) {
 	})
 }
 
-// 聊天页结束外部占用会话时应经 sessions.end_elsewhere 停掉外部进程，而不是只发 conv.end。
+// 聊天页结束外部占用会话时未确认返回确认文案、确认后经 sessions.end_elsewhere 停掉外部进程；
+// 聊天框经 chat.send 发 /exit 时同样按忙闲分发。
 func TestChatEndExternalCallsEndElsewhere(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Blocked })
-	call[map[string]bool](t, c, "chat.end", nil)
+
+	ask := call[ActionReply](t, c, "chat.end", nil)
+	if ask.OK || ask.Confirm == nil || ask.Confirm.Title == "" || ask.Confirm.Button == "" || !strings.Contains(ask.Confirm.Summary, "终端中") {
+		t.Fatalf("外部占用未确认 chat.end 应返回确认文案：%+v", ask)
+	}
+	if got := d.TakeCallStrings("sessions."); len(got) != 0 {
+		t.Fatalf("未确认前不应发 sessions.*：%v", got)
+	}
+
+	done := call[ActionReply](t, c, "chat.end", map[string]any{"confirmed": true})
+	if !done.OK || done.Confirm != nil {
+		t.Fatalf("确认后 chat.end 应直接成功：%+v", done)
+	}
 	got := d.TakeCallStrings("sessions.")
 	want := l.Host + ` sessions.end_elsewhere {"session":"s1"}`
 	found := false
@@ -185,6 +202,56 @@ func TestChatEndExternalCallsEndElsewhere(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("外部占用 chat.end 应发 %s，实际 %v", want, got)
+	}
+}
+
+// chat.send 拦截纯 /exit、/quit：未运行静默忽略，空闲直接结束，进行中返回 ActionConfirm 不发给模型。
+func TestChatSendExitDispatch(t *testing.T) {
+	c, _, l, changed := openChat(t, nil)
+	countMethod := func(method string) int {
+		n := 0
+		for _, call := range l.Took() {
+			if call.Method == method {
+				n++
+			}
+		}
+		return n
+	}
+
+	// 1. 进程未运行：静默返回 ok，不发 conv.send/conv.end
+	_ = l.Took()
+	if got := call[ActionReply](t, c, "chat.send", map[string]any{"text": "/exit"}); !got.OK || got.Confirm != nil {
+		t.Fatalf("未运行时 /exit：%+v", got)
+	}
+	for _, call := range l.Took() {
+		if call.Method == "conv.send" || call.Method == "conv.end" {
+			t.Fatalf("未运行时不应发 %s", call.Method)
+		}
+	}
+
+	// 2. 空闲进程：直接 conv.end
+	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":false}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Process })
+	_ = l.Took()
+	if got := call[ActionReply](t, c, "chat.send", map[string]any{"text": " /quit \n"}); !got.OK || got.Confirm != nil {
+		t.Fatalf("空闲时 /quit：%+v", got)
+	}
+	if got := countMethod("conv.end"); got != 1 {
+		t.Fatalf("空闲时 /quit 应发 conv.end，实际 %d", got)
+	}
+
+	// 3. 回答中：返回 Confirm，不发 conv.end 也不发 conv.send
+	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":true}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Busy })
+	_ = l.Took()
+	got := call[ActionReply](t, c, "chat.send", map[string]any{"text": "/exit"})
+	if got.OK || got.Confirm == nil || got.Confirm.Title == "" || got.Confirm.Summary == "" || got.Confirm.Button == "" {
+		t.Fatalf("回答中 /exit 应返回确认信息：%+v", got)
+	}
+	for _, call := range l.Took() {
+		if call.Method == "conv.end" || call.Method == "conv.send" {
+			t.Fatalf("确认前不应发 %s", call.Method)
+		}
 	}
 }
 

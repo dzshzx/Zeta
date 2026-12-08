@@ -364,11 +364,11 @@ func (c *Core) finishTakeRecalled(origConv *chat.Conversation, origDraftKey stri
 }
 
 type composerSendPrep struct {
-	conv     *chat.Conversation
-	endConv  *chat.Conversation
-	draftKey string
-	msg      coreapi.Message
-	sent     *Sent
+	conv      *chat.Conversation
+	endConvID string
+	draftKey  string
+	msg       coreapi.Message
+	sent      *Sent
 }
 
 func (c *Core) sendComposerBlocking(convID, text string) (any, error) {
@@ -382,11 +382,12 @@ func (c *Core) sendComposerBlocking(convID, text string) (any, error) {
 	if p.sent != nil {
 		return *p.sent, nil
 	}
-	if p.endConv != nil {
-		if err := p.endConv.End(ctx); err != nil {
+	if p.endConvID != "" {
+		reply, err := c.endChat(p.endConvID, false)
+		if err != nil {
 			return nil, err
 		}
-		return Sent{Sent: true}, nil
+		return Sent{Sent: true, Confirm: reply.Confirm}, nil
 	}
 
 	err = c.hub.SendUser(ctx, p.conv, coreapi.Outgoing{Text: p.msg.Text, Images: p.msg.Images, Files: p.msg.Files})
@@ -467,14 +468,7 @@ func (c *Core) prepareComposerSend(ctx context.Context, m *iosComposer, text str
 	if ch.CwdProblem == nil && !m.att.Uploading() && sessionproto.IsExitCommand(text, 0) &&
 		len(m.att.Images) == 0 && len(m.att.Files) == 0 {
 		m.setText("")
-		st := conv.State()
-		if !st.CanEnd() {
-			return composerSendPrep{sent: &Sent{Sent: true}}, nil
-		}
-		if st.EndNeedsConfirm() {
-			return composerSendPrep{sent: &Sent{Sent: true, ConfirmEnd: true}}, nil
-		}
-		return composerSendPrep{endConv: conv}, nil
+		return composerSendPrep{endConvID: ch.ConvID}, nil
 	}
 	ready := ch.CwdProblem == nil
 	msg := coreapi.Message{Text: text, Images: m.att.Pictures(), Files: m.att.Entries()}

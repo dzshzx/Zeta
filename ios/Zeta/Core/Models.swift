@@ -111,10 +111,6 @@ struct SessionRow: Decodable, Sendable, Hashable {
     /// 在各台设备之间不重的键。
     var key: String { backend + "/" + id }
     var updatedAt: Date { Date(timeIntervalSince1970: TimeInterval(updated) / 1000) }
-    /// 结束或归档前需要二次确认：正在进行（回答中、等待确认或有后台任务）或在别处运行。
-    var endNeedsConfirm: Bool {
-        external || activity == "waiting" || activity == "answering" || activity == "background" || tasks > 0
-    }
 }
 
 struct ChatState: Decodable, Sendable {
@@ -146,6 +142,7 @@ struct ChatState: Decodable, Sendable {
     private let rawActiveTasks: Int?
     private let rawWatchedRev: UInt64?
     let process: Bool
+    let canEnd: Bool?
     private var rawFinished: [String]?
     private let rawHarness: String?
     let canSwitchHarness: Bool?
@@ -178,14 +175,6 @@ struct ChatState: Decodable, Sendable {
     var todos: [Todo] {
         get { rawTodos ?? [] }
         set { rawTodos = newValue }
-    }
-    /// 正在进行（回答中、等待确认/提问、存在运行中的后台任务或执行树/协同活跃成员）。
-    var hasRunningWork: Bool {
-        busy || !prompts.isEmpty || dedupActiveTasks > 0
-    }
-    /// 手动结束对话前是否需要二次确认：正在进行或被外部占用时确认，本端空闲直接结束。
-    var endNeedsConfirm: Bool {
-        blocked || hasRunningWork
     }
     var finished: [String] {
         get { rawFinished ?? [] }
@@ -222,6 +211,7 @@ struct ChatState: Decodable, Sendable {
         case agentTree = "agent_tree"
         case rawActiveTasks = "active_tasks"
         case rawWatchedRev = "watched_rev"
+        case canEnd = "can_end"
         case rawHarness = "harness"
         case canSwitchHarness = "can_switch_harness"
         case linkProblem = "link_problem"
@@ -232,18 +222,30 @@ struct ChatState: Decodable, Sendable {
     }
 }
 
-/// 「别处运行」接管卡片与结束确认说明（hub/chat.HandoffCard），由中枢按当前界面语言统一算出。
+/// 「别处运行」接管卡片（hub/chat.HandoffCard），由中枢按当前界面语言统一算出。
 struct HandoffCard: Decodable, Sendable, Hashable {
     let title: String
     let summary: String
     let button: String
     let enabled: Bool
     let place: String?
-    let endSummary: String?
+}
+
+/// 需要界面二次确认的操作提示（hub.ActionConfirm），由中枢按当前界面语言算出。
+struct ActionConfirm: Decodable, Sendable, Hashable {
+    let title: String
+    let summary: String
+    let button: String
+}
+
+/// 可能需要二次确认的写操作应答（hub/mobile.ActionReply）。
+struct ActionReply: Decodable, Sendable {
+    let accepted: Bool
+    let confirm: ActionConfirm?
 
     enum CodingKeys: String, CodingKey {
-        case title, summary, button, enabled, place
-        case endSummary = "end_summary"
+        case accepted = "ok"
+        case confirm
     }
 }
 

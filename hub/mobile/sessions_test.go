@@ -89,13 +89,38 @@ func TestSessionsOrderByRank(t *testing.T) {
 	}
 }
 
-// 结束：Zeta 的经 sessions.end，别处运行的经 sessions.end_elsewhere；没成的原因放进 side.failed，按游标只交一次且同游标重读幂等。
+// 结束与归档：含外部占用或进行中时未确认返回 ActionConfirm、确认后再执行；归档空闲运行中会话由中枢编排先停进程再归档；
+// 没成的原因放进 side.failed，按游标只交一次且同游标重读幂等。
 func TestEndAndFailure(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", External: true, Updated: 1})
 	dc := newDeltaClient(t, c)
+	both := []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}
+
+	// 未确认：s2 为外部占用，返回批量确认提示，不发核心请求
+	ask := call[ActionReply](t, c, "end", map[string]any{"sessions": both})
+	if ask.OK || ask.Confirm == nil || !strings.Contains(ask.Confirm.Title, "2") || ask.Confirm.Summary == "" || ask.Confirm.Button == "" {
+		t.Fatalf("含外部占用的 end 应返回确认：%+v", ask)
+	}
+	if got := d.TakeCallStrings("sessions."); len(got) != 0 {
+		t.Fatalf("未确认前不应发核心请求：%v", got)
+	}
+
+	// 归档同理：未确认返回归档确认，不发核心请求
+	askArchive := call[ActionReply](t, c, "archive", map[string]any{"sessions": both, "archived": true})
+	if askArchive.OK || askArchive.Confirm == nil || !strings.Contains(askArchive.Confirm.Title, "2") || askArchive.Confirm.Button == "" {
+		t.Fatalf("含外部占用的 archive 应返回确认：%+v", askArchive)
+	}
+	if got := d.TakeCallStrings("sessions."); len(got) != 0 {
+		t.Fatalf("归档未确认前不应发核心请求：%v", got)
+	}
+
+	// 确认结束：s1 走 sessions.end，s2 走 sessions.end_elsewhere
 	seen := ""
-	call[map[string]bool](t, c, "end", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}})
+	done := call[ActionReply](t, c, "end", map[string]any{"sessions": both, "confirmed": true})
+	if !done.OK || done.Confirm != nil {
+		t.Fatalf("确认后 end 应直接受理：%+v", done)
+	}
 	until(t, c, changed, func() bool {
 		seen += strings.Join(d.TakeCallStrings("sessions."), "\n") + "\n"
 		got := seen
@@ -116,6 +141,22 @@ func TestEndAndFailure(t *testing.T) {
 	if next := dc.pull(t, c); next.Side != nil && next.Side.Failed != "" {
 		t.Fatalf("推进游标后 side.failed 还在：%q", next.Side.Failed)
 	}
+}
+
+// 归档空闲运行中会话由中枢统一编排先停进程（sessions.end）再归档（sessions.archive）；取消归档不弹窗、不停进程。
+func TestArchiveOrchestratesEndBeforeArchive(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	id := addDevice(t, c, d, hostlink.Session{ID: "s-idle", Updated: 2})
+	ref := []map[string]string{{"backend": id, "id": "s-idle"}}
+	got := call[ActionReply](t, c, "archive", map[string]any{"sessions": ref, "archived": true})
+	if !got.OK || got.Confirm != nil {
+		t.Fatalf("空闲运行中会话归档不应弹窗：%+v", got)
+	}
+	seen := ""
+	until(t, c, changed, func() bool {
+		seen += strings.Join(d.TakeCallStrings("sessions."), "\n") + "\n"
+		return strings.Contains(seen, "sessions.end ") && strings.Contains(seen, "sessions.archive ")
+	})
 }
 
 // 导出：等设备答来，交回文件名和 Markdown。

@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionList
@@ -79,7 +78,6 @@ fun SessionPane(
     onOpen: (SessionSummary) -> Unit,
     onDelete: (SessionSummary) -> Unit,
     onRename: (SessionSummary, String) -> Unit,
-    onArchive: (SessionSummary, Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     /** 打开后台任务面板（全部对话的）。 */
     onOpenBackgroundTasks: () -> Unit = {},
@@ -138,19 +136,17 @@ fun SessionPane(
             else all.subList(sessions.size, all.size).mapTo(HashSet()) { it.pinKey }
         }
     val latestOnOpen by rememberUpdatedState(onOpen)
-    val latestOnArchive by rememberUpdatedState(onArchive)
     val actions =
-        remember(context, focusManager, conversations, sessionList, exporter, dropFar) {
+        remember(context, focusManager, sessionList, exporter, dropFar) {
             paneRowActions(
                 context = context,
                 focusManager = focusManager,
-                conversations = conversations,
                 sessionList = sessionList,
                 exporter = exporter,
                 onOpen = { latestOnOpen(it) },
-                onArchive = { s, archived -> latestOnArchive(s, archived) },
                 onClearQuery = { query = "" },
                 onDropFar = dropFar,
+                currentEpoch = { flow.actionEpoch },
                 onUpdateFlow = { transform -> flow = transform(flow) },
             )
         }
@@ -284,8 +280,8 @@ fun SessionPane(
                 ) {
                     PaneFooter(
                         selecting = flow.selecting,
+                        actionEpoch = flow.actionEpoch,
                         chosen = chosen,
-                        conversations = conversations,
                         sessionList = sessionList,
                         platform = platform,
                         exporter = exporter,
@@ -304,12 +300,14 @@ fun SessionPane(
                             cancelDrag()
                             onOpenSettings()
                         },
-                        onConfirm = { flow = flow.openConfirm(it) },
+                        onConfirm = { epoch, prompt ->
+                            flow = flow.openConfirmIfCurrent(epoch, prompt)
+                        },
                         onBatchDelete = { skipped, removable ->
                             flow = flow.openBatchDelete(removable, skipped)
                         },
                         onDropFar = dropFar,
-                        onExitSelection = exitSelection,
+                        onExitSelection = { epoch -> flow = flow.exitSelectionIfCurrent(epoch) },
                     )
                 }
                 DraggedSessionOverlay(
@@ -373,17 +371,16 @@ fun SessionPane(
     )
 }
 
-/** 构造单行会话的操作集合，把归档判定与流转更新集中处理。 */
+/** 构造单行会话的操作集合，把归档与结束请求统一交给中枢协议处理。 */
 private fun paneRowActions(
     context: Context,
     focusManager: FocusManager,
-    conversations: ConversationStore,
     sessionList: SessionList,
     exporter: SessionExporter,
     onOpen: (SessionSummary) -> Unit,
-    onArchive: (SessionSummary, Boolean) -> Unit,
     onClearQuery: () -> Unit,
     onDropFar: (Collection<SessionSummary>) -> Unit,
+    currentEpoch: () -> Long,
     onUpdateFlow: ((SessionPaneFlowState) -> SessionPaneFlowState) -> Unit,
 ): RowActions =
     RowActions(
@@ -404,25 +401,26 @@ private fun paneRowActions(
         export = exporter.save,
         share = exporter.share,
         archive = { session ->
-            val archive = !session.archived
+            val epoch = currentEpoch()
+            val targets = listOf(session)
             requestArchiveSessions(
-                conversations = conversations,
                 sessionList = sessionList,
-                sessions = listOf(session),
-                archive = archive,
-                onConfirm = { prompt -> onUpdateFlow { it.openConfirm(prompt) } },
-                onApply = {
-                    onArchive(session, archive)
-                    onDropFar(listOf(session))
+                targets = targets,
+                archived = !session.archived,
+                onConfirm = { prompt ->
+                    onUpdateFlow { it.openConfirmIfCurrent(epoch, prompt) }
                 },
+                onDropFar = { onDropFar(targets) },
             )
         },
         end = { session ->
+            val epoch = currentEpoch()
             requestEndSessions(
-                conversations = conversations,
                 sessionList = sessionList,
-                sessions = listOf(session),
-                onConfirm = { prompt -> onUpdateFlow { it.openConfirm(prompt) } },
+                targets = listOf(session),
+                onConfirm = { prompt ->
+                    onUpdateFlow { it.openConfirmIfCurrent(epoch, prompt) }
+                },
             )
         },
         delete = { session ->
@@ -631,8 +629,8 @@ private fun SearchBackHandler(
 @Composable
 private fun PaneFooter(
     selecting: Boolean,
+    actionEpoch: Long,
     chosen: List<SessionSummary>,
-    conversations: ConversationStore,
     sessionList: SessionList,
     platform: PlatformCoordinator,
     exporter: SessionExporter,
@@ -645,10 +643,10 @@ private fun PaneFooter(
     onSearchExpandedChange: (Boolean) -> Unit,
     onShowArchived: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
-    onConfirm: (ConfirmPrompt) -> Unit,
+    onConfirm: (Long, ConfirmPrompt) -> Unit,
     onBatchDelete: (skipped: Int, removable: List<SessionSummary>) -> Unit,
     onDropFar: (Collection<SessionSummary>) -> Unit,
-    onExitSelection: () -> Unit,
+    onExitSelection: (Long) -> Unit,
 ) {
     if (selecting) {
         val archive = archiveAction(chosen)
@@ -656,18 +654,15 @@ private fun PaneFooter(
             count = chosen.size,
             archive = archive,
             onArchive = {
+                val epoch = actionEpoch
                 val changing = chosen.filter { it.archived != archive }
                 requestArchiveSessions(
-                    conversations = conversations,
                     sessionList = sessionList,
-                    sessions = changing,
-                    archive = archive,
-                    onConfirm = onConfirm,
-                    onApply = {
-                        sessionList.archive(changing, archive)
-                        onDropFar(changing)
-                        onExitSelection()
-                    },
+                    targets = changing,
+                    archived = archive,
+                    onConfirm = { prompt -> onConfirm(epoch, prompt) },
+                    onDropFar = { onDropFar(changing) },
+                    onDone = { onExitSelection(epoch) },
                 )
             },
             onExport = { exporter.saveAll(chosen) },
@@ -676,12 +671,12 @@ private fun PaneFooter(
                     .takeIf { it.isNotEmpty() }
                     ?.let { live ->
                         {
+                            val epoch = actionEpoch
                             requestEndSessions(
-                                conversations = conversations,
                                 sessionList = sessionList,
-                                sessions = live,
-                                onConfirm = onConfirm,
-                                onDone = onExitSelection,
+                                targets = live,
+                                onConfirm = { prompt -> onConfirm(epoch, prompt) },
+                                onDone = { onExitSelection(epoch) },
                             )
                         }
                     },
@@ -720,4 +715,50 @@ private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit
                 reveal(id)
             }
     }
+}
+
+private fun requestArchiveSessions(
+    sessionList: SessionList,
+    targets: List<SessionSummary>,
+    archived: Boolean,
+    onConfirm: (ConfirmPrompt) -> Unit,
+    onDropFar: () -> Unit,
+    onDone: () -> Unit = {},
+) {
+    sessionList.archive(
+        summaries = targets,
+        archived = archived,
+        confirmed = false,
+        onConfirm = { cf ->
+            onConfirm(
+                ConfirmPrompt(cf.title, cf.summary, cf.button) {
+                    sessionList.archive(targets, archived, confirmed = true, onDone = onDropFar)
+                },
+            )
+        },
+        onDone = {
+            onDropFar()
+            onDone()
+        },
+    )
+}
+
+private fun requestEndSessions(
+    sessionList: SessionList,
+    targets: List<SessionSummary>,
+    onConfirm: (ConfirmPrompt) -> Unit,
+    onDone: () -> Unit = {},
+) {
+    sessionList.end(
+        summaries = targets,
+        confirmed = false,
+        onConfirm = { cf ->
+            onConfirm(
+                ConfirmPrompt(cf.title, cf.summary, cf.button) {
+                    sessionList.end(targets, confirmed = true)
+                },
+            )
+        },
+        onDone = onDone,
+    )
 }

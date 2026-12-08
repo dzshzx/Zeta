@@ -64,7 +64,7 @@ import Testing
         #expect(earlier.board.id == "sw-1")
     }
 
-    /// 别处运行接管卡片 JSON 解码：blocked 时读取中枢下发的 handoff，未占用时为 nil。
+    /// 别处运行接管卡片与中枢确认应答解码：blocked 时读取 handoff 与 can_end，ActionReply 解析 confirm。
     @Test func handoffCardDecoding() throws {
         let base = #"""
             {"conv_id":"c-1","backend":"dev-1","session":"s-1","title":"对话","device":"box","cwd":"/w",
@@ -72,20 +72,27 @@ import Testing
              "status":"","model":"","earlier":0,"items":[],"process":true,"finished":[]
             """#
         let blockedJSON = base + #"""
-            ,"blocked":true,"handoff":{"title":"对话正在本机终端中运行","summary":"当前空闲。",
-             "button":"接管对话","enabled":true,"place":"本机终端中","end_summary":"结束将停止对方进程。"}}
+            ,"blocked":true,"can_end":true,"handoff":{"title":"对话正在本机终端中运行","summary":"当前空闲。",
+             "button":"接管对话","enabled":true,"place":"本机终端中"}}
             """#
         let blocked = try JSONDecoder().decode(ChatState.self, from: Data(blockedJSON.utf8))
         let card = try #require(blocked.handoff)
+        #expect(blocked.canEnd == true)
         #expect(card.title == "对话正在本机终端中运行")
         #expect(card.summary == "当前空闲。")
         #expect(card.button == "接管对话")
         #expect(card.enabled)
         #expect(card.place == "本机终端中")
-        #expect(card.endSummary == "结束将停止对方进程。")
 
         let free = try JSONDecoder().decode(ChatState.self, from: Data((base + #","blocked":false}"#).utf8))
         #expect(free.handoff == nil)
+
+        let replyJSON = #"""
+            {"ok":false,"confirm":{"title":"结束这个对话？","summary":"该对话仍在进行。","button":"结束"}}
+            """#
+        let reply = try JSONDecoder().decode(ActionReply.self, from: Data(replyJSON.utf8))
+        #expect(!reply.accepted)
+        #expect(reply.confirm == ActionConfirm(title: "结束这个对话？", summary: "该对话仍在进行。", button: "结束"))
     }
 
     /// 回答内 Markdown 图片分组解码、文件版本缓存键与 subagent_id 取图参数。

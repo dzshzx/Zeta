@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
@@ -21,7 +22,7 @@ func TestPaneDialogMutualExclusionAndCleanup(t *testing.T) {
 	// 打开结束对话确认会收起用量弹出框，且不会暴露其他对话框状态。
 	p.usage = true
 	p.prepareModal()
-	p.dialog.openEndChat("确认结束")
+	p.dialog.openEndChat(&hub.ActionConfirm{Title: "结束这个对话？", Summary: "确认结束", Button: "结束"})
 	if p.usage {
 		t.Fatal("打开模态对话框后未收起用量弹出框")
 	}
@@ -114,8 +115,8 @@ func TestChatEndAndExitCommandBehavior(t *testing.T) {
 	p := f.app.pane
 
 	// 1. 进程空闲：聊天页请求结束与输入 /exit 均直接发 conv.end，不弹确认框
-	p.state.Process = true
-	p.state.Busy = false
+	f.devices.Chat(f.id).Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":false}`)
+	f.tt.Frame()
 	cleared := false
 	if !f.app.sendWith("/exit", func() { cleared = true }) || !cleared {
 		t.Fatal("空闲时 /exit 应直接处理并清空输入")
@@ -129,14 +130,14 @@ func TestChatEndAndExitCommandBehavior(t *testing.T) {
 	}
 
 	// 2. 进行中（回答中 / 协同成员工作中）：输入 /quit 弹出确认框，不直接发 conv.end
-	p.state.Process = true
-	p.state.Busy = true
+	f.devices.Chat(f.id).Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":true}`)
+	f.tt.Frame()
 	cleared = false
 	if !f.app.sendWith(" /quit ", func() { cleared = true }) || !cleared {
 		t.Fatal("回答中 /quit 应拦截并清空输入")
 	}
-	if p.dialog.active() != paneDialogEndChat {
-		t.Fatalf("回答中 /quit 应弹出确认框，实际 active=%v", p.dialog.active())
+	if p.dialog.active() != paneDialogEndChat || p.dialog.endConfirm == nil {
+		t.Fatalf("回答中 /quit 应弹出确认框，实际 active=%v confirm=%+v", p.dialog.active(), p.dialog.endConfirm)
 	}
 	if got := f.devices.TakeCallStrings("conv."); len(got) != 0 {
 		t.Fatalf("确认前不应发 conv.end：%q", got)
@@ -146,14 +147,14 @@ func TestChatEndAndExitCommandBehavior(t *testing.T) {
 	// 3. 外部占用：请求结束弹出外部占用说明确认框，确认后经 sessions.end_elsewhere 停掉外部进程
 	f.devices.Chat(f.id).Push(`{"type":"conv.state","conv":"w1","session":"s1","process":false,"busy":false,"blocked":true}`)
 	f.tt.Frame()
-	f.app.requestEndChat(p)
-	if p.dialog.active() != paneDialogEndChat {
-		t.Fatalf("外部占用应弹出确认框，实际 active=%v", p.dialog.active())
+	f.app.endChat(p, false)
+	if p.dialog.active() != paneDialogEndChat || p.dialog.endConfirm == nil {
+		t.Fatalf("外部占用应弹出确认框，实际 active=%v confirm=%+v", p.dialog.active(), p.dialog.endConfirm)
 	}
-	if !strings.Contains(p.dialog.endSummary, "别处运行") {
-		t.Fatalf("外部占用确认文案不对：%q", p.dialog.endSummary)
+	if !strings.Contains(p.dialog.endConfirm.Summary, "别处运行") {
+		t.Fatalf("外部占用确认文案不对：%+v", p.dialog.endConfirm)
 	}
-	f.app.endChatNow(p)
+	f.app.endChat(p, true)
 	f.tt.Frame()
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end_elsewhere {"session":"s1"}`) {
 		t.Fatalf("外部占用应发 sessions.end_elsewhere，实际 %q", got)

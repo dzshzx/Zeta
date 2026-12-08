@@ -269,7 +269,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 // 结束了的在列表里马上标成已结束；聊天窗格开着它时照常开着，核心推的 conv.state 说进程没了。原因交给 failed。
 func (h *Hub) End(list []hostlink.Session, failed func(error)) {
 	h.endWith(list, func(err error) {
-		if err != nil {
+		if err != nil && failed != nil {
 			failed(err)
 		}
 	})
@@ -293,6 +293,9 @@ func (h *Hub) endWith(list []hostlink.Session, done func(error)) {
 	}, func(s hostlink.Session, err error) {
 		if err == nil {
 			h.patch(s, func(x *hostlink.Session) { x.Ended, x.External = true, false })
+			if e := h.convs.findByIdentity(s.Backend, s.ID, "", false); e != nil && !e.keepAlive && !h.showing(s.Backend, s.ID) {
+				h.closeEntry(e, "ended", nil)
+			}
 		}
 	}, func(err error) {
 		if done != nil {
@@ -335,7 +338,7 @@ func (h *Hub) EndChat(convID string, done func(error)) {
 func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
 	settle func(s hostlink.Session, err error), failed func(error)) {
 	h.eachDone(list, do, settle, func(err error) {
-		if err != nil {
+		if err != nil && failed != nil {
 			failed(err)
 		}
 	})

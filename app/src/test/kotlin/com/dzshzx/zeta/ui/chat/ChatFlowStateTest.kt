@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Turn
@@ -29,8 +30,9 @@ class ChatFlowStateTest {
         state.openLaunch()
         assertEquals(ChatOverlay.LaunchOptions, state.overlay)
 
-        state.openEndConfirm("结束确认说明")
-        assertEquals(ChatOverlay.EndConfirm("结束确认说明"), state.overlay)
+        val endConfirm = ActionConfirm("结束这个对话？", "结束确认说明", "结束")
+        state.openEndConfirm(endConfirm)
+        assertEquals(ChatOverlay.EndConfirm(endConfirm), state.overlay)
 
         val key1 = state.openRemoteDirPicker()
         assertEquals(1, key1)
@@ -111,7 +113,7 @@ class ChatFlowStateTest {
     fun resetForConversationClearsOverlayAndPromptMinimize() {
         val state = ChatFlowState()
         val req = prompt("req-1")
-        state.openEndConfirm("确认结束")
+        state.openEndConfirm(ActionConfirm("结束这个对话？", "确认结束", "结束"))
         state.minimizePrompt(req)
 
         assertTrue(state.isPromptMinimized(req))
@@ -290,15 +292,5 @@ class ChatFlowStateTest {
 
         delete.kind = RewindConfirmKind.Delete(DeleteScope.ConversationOnly)
         assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
-    }
-
-    @Test
-    fun exitCommandMatchesOnlyBareExitOrQuitWithoutAttachments() {
-        assertTrue(isExitCommand("/exit", 0))
-        assertTrue(isExitCommand(" /quit \n", 0))
-        assertFalse(isExitCommand("/exit", 1))
-        assertFalse(isExitCommand("/exit now", 0))
-        assertFalse(isExitCommand("/EXIT", 0))
-        assertFalse(isExitCommand("", 0))
     }
 }

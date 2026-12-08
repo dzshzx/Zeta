@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
@@ -25,6 +26,7 @@ import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
 import com.dzshzx.zeta.core.hub.wire.SessionRefWire
 import com.dzshzx.zeta.core.hub.wire.SessionRenameParamsWire
 import com.dzshzx.zeta.i18n.Strings
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -176,15 +178,23 @@ internal constructor(
             notifyOnError = true,
         )
 
-    fun archive(sessions: List<SessionRef>, archived: Boolean) {
+    fun archive(
+        sessions: List<SessionRef>,
+        archived: Boolean,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
         if (sessions.isEmpty()) return
-        submitRpc(
-            "archive",
-            HubWireJson.encodeObject(
-                SessionArchiveParamsWire.serializer(),
-                SessionArchiveParamsWire(sessions.toWireRefs(), archived),
-            ),
-            notifyOnError = true,
+        submitActionRpc(
+            method = "archive",
+            params =
+                HubWireJson.encodeObject(
+                    SessionArchiveParamsWire.serializer(),
+                    SessionArchiveParamsWire(sessions.toWireRefs(), archived, confirmed),
+                ),
+            onConfirm = onConfirm,
+            onDone = onDone,
         )
     }
 
@@ -200,15 +210,22 @@ internal constructor(
         )
     }
 
-    fun end(sessions: List<SessionRef>) {
+    fun end(
+        sessions: List<SessionRef>,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
         if (sessions.isEmpty()) return
-        submitRpc(
-            "end",
-            HubWireJson.encodeObject(
-                SessionBatchParamsWire.serializer(),
-                SessionBatchParamsWire(sessions.toWireRefs()),
-            ),
-            notifyOnError = true,
+        submitActionRpc(
+            method = "end",
+            params =
+                HubWireJson.encodeObject(
+                    SessionBatchParamsWire.serializer(),
+                    SessionBatchParamsWire(sessions.toWireRefs(), confirmed),
+                ),
+            onConfirm = onConfirm,
+            onDone = onDone,
         )
     }
 
@@ -508,21 +525,55 @@ internal constructor(
             ?: throw HubException("invalid device in $method reply")
     }
 
+    private fun submitActionRpc(
+        method: String,
+        params: JsonObject,
+        onConfirm: (ActionConfirm) -> Unit,
+        onDone: () -> Unit,
+    ) =
+        submitRpcResult(
+            method = method,
+            params = params,
+            notifyOnError = true,
+            parse = HubChatDecoder::decodeActionConfirm,
+        ) { confirm ->
+            if (confirm != null) onConfirm(confirm) else onDone()
+        }
+
     private fun submitRpc(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
         notifyOnError: Boolean = false,
         resyncOnError: Boolean = false,
         onDone: (() -> Unit)? = null,
+    ) =
+        submitRpcResult(
+            method = method,
+            params = params,
+            notifyOnError = notifyOnError,
+            resyncOnError = resyncOnError,
+            parse = {},
+            onResult = onDone?.let { cb -> { cb() } },
+        )
+
+    private fun <T> submitRpcResult(
+        method: String,
+        params: JsonObject = JsonObject(emptyMap()),
+        notifyOnError: Boolean = false,
+        resyncOnError: Boolean = false,
+        parse: (JsonElement) -> T,
+        onResult: ((T) -> Unit)? = null,
     ) {
         if (runtime.closed.get()) return
         runtime.executeOnControl {
             if (runtime.closed.get()) return@executeOnControl
             val client = runtime.ensureReadyClient("sessions") ?: return@executeOnControl
-            runCatching { client.call(method, params) }
-                .onSuccess {
-                    if (onDone != null) {
-                        runtime.main.post { if (!runtime.closed.get()) onDone() }
+            runCatching { parse(client.call(method, params)) }
+                .onSuccess { value ->
+                    if (onResult != null) {
+                        runtime.main.post {
+                            if (!runtime.closed.get()) onResult(value)
+                        }
                     }
                 }
                 .onFailure { err ->

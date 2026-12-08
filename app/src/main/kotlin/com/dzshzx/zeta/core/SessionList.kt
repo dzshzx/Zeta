@@ -378,19 +378,50 @@ class SessionList(
         sessionOps?.rename(summary.backend, summary.id, clean)
     }
 
-    fun archive(summary: SessionSummary, archived: Boolean) = archive(listOf(summary), archived)
+    fun archive(
+        summary: SessionSummary,
+        archived: Boolean,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) = archive(listOf(summary), archived, confirmed, onConfirm, onDone)
 
-    /** 归档或取消归档：只影响列表里显不显示，会话记录不动。 */
-    fun archive(summaries: List<SessionSummary>, archived: Boolean) {
+    /** 归档或取消归档：确认判定、确认文案与归档前停进程均由中枢编排，中枢受理后同步更新本地投影并回调 [onDone]。 */
+    fun archive(
+        summaries: List<SessionSummary>,
+        archived: Boolean,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        val refs = summaries.map { SessionRef(it.backend, it.id) }.distinct()
+        if (refs.isEmpty()) return
+        val ops = sessionOps
+        if (ops == null) {
+            applyArchivedLocally(summaries, archived)
+            onDone()
+            return
+        }
+        ops.archive(
+            sessions = refs,
+            archived = archived,
+            confirmed = confirmed,
+            onConfirm = onConfirm,
+            onDone = {
+                applyArchivedLocally(summaries, archived)
+                onDone()
+            },
+        )
+    }
+
+    private fun applyArchivedLocally(summaries: List<SessionSummary>, archived: Boolean) {
         val ids = summaries.mapTo(LinkedHashSet()) { it.id }
-        if (ids.isEmpty()) return
         if (archived && currentSessionId() in ids) onStartNew()
         val markArchived: (SessionSummary) -> SessionSummary = {
             if (it.id in ids) it.copy(archived = archived) else it
         }
         sessions = sessions.map(markArchived)
         if (searching) searchResults = searchResults.map(markArchived)
-        sessionOps?.archive(summaries.map { SessionRef(it.backend, it.id) }, archived)
     }
 
     fun delete(summary: SessionSummary) = delete(listOf(summary))
@@ -407,16 +438,23 @@ class SessionList(
         sessionOps?.delete(summaries.map { SessionRef(it.backend, it.id) })
     }
 
-    /** 批量结束进行中的会话（经中枢单次 `end` RPC 转发）。 */
-    fun end(summaries: List<SessionSummary>) {
-        val refs = summaries.map { SessionRef(it.backend, it.id) }.distinct()
-        if (refs.isEmpty()) return
-        sessionOps?.end(refs)
-    }
+    /** 结束进行中的会话（经中枢单次 `end` RPC 转发，需要确认时经 [onConfirm] 交回确认文案）。 */
+    fun end(
+        summaries: List<SessionSummary>,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) = endRefs(summaries.map { SessionRef(it.backend, it.id) }, confirmed, onConfirm, onDone)
 
-    /** 结束 [backend] 上正占着会话 [sessionId] 的外部进程。 */
-    fun endElsewhere(sessionId: String, backend: String) {
-        sessionOps?.end(listOf(SessionRef(backend, sessionId)))
+    internal fun endRefs(
+        refs: List<SessionRef>,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
+        val unique = refs.distinct()
+        if (unique.isEmpty()) return
+        sessionOps?.end(unique, confirmed = confirmed, onConfirm = onConfirm, onDone = onDone)
     }
 
     /** 换了环境或主机：原来的会话都不再列出。 */

@@ -266,11 +266,11 @@ func TestComposerSettingsCommands(t *testing.T) {
 	}
 }
 
-// 单独发 /exit、/quit：已结束时不发消息、空闲时直接结束进程、进行中（回答/等确认/后台任务/协同成员）时要求界面确认。
+// 单独发 /exit、/quit：已结束时不发消息、空闲时直接结束进程、进行中（回答/等确认/后台任务/协同成员）时返回本地化确认框文案。
 func TestComposerExitCommand(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	// 1. 进程未运行：清空输入，不发 conv.send 也不发 conv.end
-	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || got.ConfirmEnd {
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || got.Confirm != nil {
 		t.Fatalf("未运行时 /exit：%+v", got)
 	}
 	if calls := x.sentMethods("conv.send", "conv.end"); len(calls) != 0 {
@@ -280,25 +280,25 @@ func TestComposerExitCommand(t *testing.T) {
 	// 2. 空闲进程：直接结束（conv.end），不弹确认
 	x.push(t, `"process":true,"busy":false`)
 	until(t, x.c, x.changed, func() bool { return x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Process })
-	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": " /quit \n"}); !got.Sent || got.ConfirmEnd {
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": " /quit \n"}); !got.Sent || got.Confirm != nil {
 		t.Fatalf("空闲时 /quit：%+v", got)
 	}
 	x.waitCall(t, "conv.end")
 
-	// 3. 回答中 / 协同成员工作中：要求确认，不直接发 conv.end
+	// 3. 回答中 / 协同成员工作中：返回确认信息，不直接发 conv.end
 	beforeEnd := len(x.sentMethods("conv.end"))
 	x.push(t, `"process":true,"busy":true`)
 	until(t, x.c, x.changed, func() bool { return x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Busy })
-	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || !got.ConfirmEnd {
-		t.Fatalf("回答中 /exit 应要求确认：%+v", got)
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || got.Confirm == nil || got.Confirm.Title == "" || got.Confirm.Summary == "" || got.Confirm.Button == "" {
+		t.Fatalf("回答中 /exit 应返回确认信息：%+v", got)
 	}
 	x.push(t, `"process":true,"busy":false,"swarm":{"title":"协同","workingCount":1,"members":[]}`)
 	until(t, x.c, x.changed, func() bool {
 		st := x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State()
 		return !st.Busy && st.Swarm != nil && st.Swarm.WorkingCount == 1
 	})
-	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || !got.ConfirmEnd {
-		t.Fatalf("协同成员工作中 /exit 应要求确认：%+v", got)
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || got.Confirm == nil || got.Confirm.Summary == "" {
+		t.Fatalf("协同成员工作中 /exit 应返回确认信息：%+v", got)
 	}
 	if got := len(x.sentMethods("conv.end")); got != beforeEnd {
 		t.Fatalf("确认前不应再发 conv.end：before=%d after=%d", beforeEnd, got)
@@ -313,7 +313,7 @@ func TestComposerExitCommand(t *testing.T) {
 	x.c.Do(func() {
 		x.c.iosComp().att.Files = append(x.c.iosComp().att.Files, &comp.QueuedFile{Name: "up.txt"})
 	})
-	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); got.Sent || got.ConfirmEnd {
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); got.Sent || got.Confirm != nil {
 		t.Fatalf("附件上传中 /exit 应被拦住：%+v", got)
 	}
 	if got := len(x.sentMethods("conv.end")); got != beforeEnd {
