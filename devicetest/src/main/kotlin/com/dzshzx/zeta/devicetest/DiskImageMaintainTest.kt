@@ -6,6 +6,7 @@ import com.dzshzx.zeta.devicetest.kit.DiskImage.GIB
 import com.dzshzx.zeta.devicetest.kit.DiskImage.real
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.waitFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,6 +73,51 @@ class DiskImageMaintainTest {
             Device.run(
                 "rm -f $PROBE; ls -Zd $W | grep -q :system_data_file: || restorecon -R -F $W",
             )
+        }
+    }
+
+    /**
+     * 进 Debian 的挂载命名空间使用 slave 传播：宿主卸载挂载点（如系统 OTA 卸载非活动槽位复用分区）时，运行中的 Debian 进程会同步卸掉该挂载，不扣留底层块设备； 同时
+     * Debian 命名空间里的新挂载不会反向泄漏回宿主。
+     */
+    @Test
+    fun hostUnmountPropagatesIntoDebian() {
+        val enter = "/data/local/tmp/zeta-devicetest-prop-enter.sh"
+        val pidFile = "/data/local/tmp/zeta-devicetest-prop.pid"
+        val mnt = "/data/local/tmp/zeta-devicetest-prop-mnt"
+        val bb = DiskImage.BB
+        var childPid: Int? = null
+        try {
+            Device.sh(
+                "${DiskImage.apkAsset("zeta_enter.sh")} > $enter && rm -f $pidFile && mkdir -p $mnt",
+            )
+            val before = Device.sh("wc -l < /proc/1/mountinfo").trim().toInt()
+            Device.sh(DiskImage.global("$bb mount -t tmpfs tmpfs $mnt"))
+            Device.sh(
+                "setsid sh $enter /bin/sh -c 'echo \$\$ > $pidFile; exec /bin/sleep 60' </dev/null >/dev/null 2>&1 &",
+            )
+            val pid =
+                waitFor("Debian 子进程写下进程号并切进 rootfs", 10_000, 100) {
+                    val p =
+                        Device.run("cat $pidFile").out.trim().toIntOrNull() ?: return@waitFor null
+                    p.takeIf { Device.run("readlink /proc/$p/root").out.trim() == real.rootfs }
+                }
+            childPid = pid
+            val during = Device.sh("wc -l < /proc/1/mountinfo").trim().toInt()
+            assertEquals("Debian 命名空间的挂载泄漏回了宿主", before + 1, during)
+            assertTrue(
+                "宿主卸载前，Debian 命名空间应先继承到测试挂载点",
+                Device.run("$bb nsenter -t $pid -m -- grep -q ' $mnt ' /proc/self/mountinfo").ok,
+            )
+            Device.sh(DiskImage.global("$bb umount $mnt"))
+            assertFalse(
+                "宿主卸载后，Debian 命名空间仍扣留着 $mnt",
+                Device.run("$bb nsenter -t $pid -m -- grep -q ' $mnt ' /proc/self/mountinfo").ok,
+            )
+        } finally {
+            childPid?.let { Device.run("kill -9 $it") }
+            Device.run(DiskImage.global("$bb umount $mnt"))
+            Device.run("rmdir $mnt; rm -f $enter $pidFile")
         }
     }
 

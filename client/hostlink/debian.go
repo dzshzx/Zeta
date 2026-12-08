@@ -298,7 +298,7 @@ func (s debianSnapshot) enterScript(command string) string {
 	cfg := s.cfg
 	return findBusyBoxScript(cfg.BusyBox) +
 		mountImageScript +
-		`exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation private "$BB" sh -c ` +
+		`exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation slave "$BB" sh -c ` +
 		Quote(mountAndChrootScript(s.linuxName)) +
 		` zeta "$BB" ` +
 		Quote(cfg.Rootfs) + " " +

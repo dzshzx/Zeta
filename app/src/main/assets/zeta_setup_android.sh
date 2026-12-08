@@ -45,7 +45,7 @@ check)
     "$BB" --list | "$BB" grep -qx "$applet" || fail "root 管理器自带的 BusyBox 缺少 $applet"
   done
   [ -x /system/bin/curl ] || "$BB" --list | "$BB" grep -qx wget || fail "系统里没有可用的下载工具（curl 或 wget）"
-  "$BB" unshare -m --propagation private "$BB" chroot / /system/bin/sh -c ':' || fail "这台设备上建不了独立的挂载环境"
+  "$BB" unshare -m --propagation slave "$BB" chroot / /system/bin/sh -c ':' || fail "这台设备上建不了独立的挂载环境"
   [ -e "$R/bin/bash" ] || {
     "$BB" mkdir -p "$BASE" || fail "建不了目录 $BASE"
     free=$("$BB" df -k "$BASE" | "$BB" awk 'NR==2 {print $4}')

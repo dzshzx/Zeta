@@ -48,6 +48,24 @@ class LinuxEnvTest {
         }
     }
 
+    /** 所有进 Debian 入口统一使用 slave 传播：子命名空间挂载不外泄到 Android，同时宿主卸载（如 OTA 卸载复用分区）可单向同步进来。 */
+    @Test
+    fun debianEntriesUseSlaveMountPropagation() {
+        val entries =
+            listOf(
+                "LinuxEnv.enterScript" to LinuxEnv.enterScript(config, "true"),
+                "zeta_enter.sh" to File("src/main/assets/zeta_enter.sh").readText(),
+                "zeta_setup_android.sh" to File("src/main/assets/zeta_setup_android.sh").readText(),
+            )
+        for ((name, script) in entries) {
+            assertTrue("$name 缺少 --propagation slave", script.contains("--propagation slave"))
+            assertFalse(
+                "$name 不应使用 --propagation private",
+                script.contains("--propagation private"),
+            )
+        }
+    }
+
     @Test
     fun quoteDelegatesToRootExec() {
         assertEquals(RootExec.quote("it's ok"), LinuxEnv.quote("it's ok"))

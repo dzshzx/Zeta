@@ -155,7 +155,7 @@ func TestDebianEnterScriptAlignment(t *testing.T) {
 		"/data/adb/ksu/bin/busybox",
 		DebianOwnImage,
 		DebianImageScript,
-		`nsenter -t 1 -m -- "$BB" unshare -m --propagation private`,
+		`nsenter -t 1 -m -- "$BB" unshare -m --propagation slave`,
 		`mount -o bind ` + DebianWorkspace + ` "$R/workspace"`,
 		`ZETA_NAME='\''zeta-dev'\''`,
 		`--reuid="$6" --regid="$7" --init-groups /bin/bash -lc "$3"`,
@@ -166,6 +166,9 @@ func TestDebianEnterScriptAlignment(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("enterScript missing %q\nscript:\n%s", want, script)
 		}
+	}
+	if strings.Contains(script, "--propagation private") {
+		t.Errorf("enterScript must not use --propagation private\nscript:\n%s", script)
 	}
 }
 
