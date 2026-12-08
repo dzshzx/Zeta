@@ -173,6 +173,9 @@ func loadE2EHelper(t testing.TB) *hostlink.Program {
 
 func newE2E(t *testing.T, scenario string) *e2e {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("hub SSH/fake-claude e2e tests run only in full gate")
+	}
 	program := loadE2EHelper(t)
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())

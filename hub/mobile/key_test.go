@@ -265,6 +265,9 @@ func TestKeyResolveAndRejectedPerHost(t *testing.T) {
 
 func newTestSSHServer(t *testing.T, pub ssh.PublicKey) (*sshtest.Server, string) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("mobile SSH key e2e tests run only in full gate")
+	}
 	srv := sshtest.Start(t, t.TempDir(), pub)
 	binDir := filepath.Join(srv.Home, ".local/bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {

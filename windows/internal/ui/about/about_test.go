@@ -201,6 +201,9 @@ func TestLicenses(t *testing.T) {
 // 许可证清单覆盖 Windows 程序和主机上的程序链接的每个模块：assets.sh 按实际链接的生成，这里再按 go list 对一遍，
 // 免得 gen/ 是旧的（加了依赖没重跑 assets.sh）。
 func TestLicensesCoverLinkedModules(t *testing.T) {
+	if testing.Short() {
+		t.Skip("go list license coverage check runs only in full gate")
+	}
 	trackGoListInputs(t)
 	list, err := licenses()
 	if err != nil {
@@ -233,6 +236,9 @@ func TestLicensesCoverLinkedModules(t *testing.T) {
 
 // 包所在目录里另有许可证的（像 mygo 的 internal/shader 是 Apache-2.0），那个包也列在关于页里。
 func TestPackageLicenses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("go list package license check runs only in full gate")
+	}
 	trackGoListInputs(t)
 	list, err := licenses()
 	if err != nil {

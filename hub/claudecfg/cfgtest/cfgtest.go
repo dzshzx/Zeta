@@ -116,6 +116,9 @@ type reply struct {
 // Start 起一个 serve；测试结束时关掉。缺 go、编不出 helper 时测试失败。
 func Start(t testing.TB) *Serve {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("claudecfg serve e2e tests run only in full gate")
+	}
 	bin, err := helper()
 	if err != nil {
 		t.Fatal(err)

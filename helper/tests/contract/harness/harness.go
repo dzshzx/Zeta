@@ -85,6 +85,9 @@ const ClaudeVersionEnv = "ZETA_CLAUDE_VERSION"
 // claude 本身在模块目录之外、缓存认不到，Claude Code 升级后这个值变了，契约测试才会重跑而不是取上次的结果。
 func RequireClaude(t *testing.T) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("live claude contract tests run only in full gate")
+	}
 	_ = os.Getenv(ClaudeVersionEnv)
 	Require(t, "claude 命令", OnPath("claude"))
 }
@@ -93,6 +96,9 @@ func RequireClaude(t *testing.T) {
 // 在 CI 环境下且未设 ZETA_REQUIRE_LIVE_CLI=1 时跳过，否则缺少命令即失败。
 func RequireLiveCLI(t *testing.T, name, versionEnv string) string {
 	t.Helper()
+	if testing.Short() {
+		t.Skipf("live %s CLI tests run only in full gate", name)
+	}
 	if versionEnv != "" {
 		_ = os.Getenv(versionEnv)
 	}
