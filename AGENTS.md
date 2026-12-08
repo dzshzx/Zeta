@@ -36,7 +36,7 @@
 
 ## 合入与发版
 
-- `TODO.md` 是待办看板，只记要做什么，做完在同一次合入里删掉；需要详细方案或跨会话跟踪的任务放 `docs/task/`，由维护者按需发起创建、完成后移入 `docs/task/archive/`（格式见 `docs/task/README.md`）。完工标准见 `docs/testing.md`「完工标准」。
+- `TODO.md` 是待办看板，只记核实过且值得单独排期解决的目标（最多附一个起点路径），做完在同一次合入里删掉；仅在准备开工或完成专题调研、需要多阶段拆解或跨会话接力时，由维护者按需在 `docs/task/` 建档、完成后移入 `docs/task/archive/`（见 `docs/task/README.md`）。完工标准见 `docs/testing.md`「完工标准」。
 - 合入主分支用 `wt land`；涉及设备行为的改动按 `docs/testing.md`「完工标准」跑 `tools/acceptance` 并汇报命中的手动验项。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（流程与选项见 `docs/release.md`）。
 
