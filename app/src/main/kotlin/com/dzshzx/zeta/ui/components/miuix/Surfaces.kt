@@ -141,8 +141,8 @@ fun paneBaseColor(): Color {
 }
 
 /**
- * 侧栏里分组卡的颜色：比 [paneBaseColor] 亮一档。深色下 Miuix 没有比 surfaceContainer 更亮的实色（surfaceContainerHigh 同色），
- * 在它上面叠一层 fill8 的正文色，不透明。
+ * 侧栏里分组卡的颜色：比 [paneBaseColor] 亮一档。深色下 Miuix 的 surfaceContainerHigh / surfaceContainerHighest 仅比
+ * surfaceContainer 略亮，层次偏弱，改在 surfaceContainer 上叠一层 fill8 的正文色（不透明）以拉开可见层次。
  */
 @Composable
 @ReadOnlyComposable
@@ -152,7 +152,7 @@ fun paneCardColor(): Color {
     else colors.surfaceContainer
 }
 
-/** 侧栏里输入框的颜色：浅色和别处的输入框一样取 surfaceContainerHigh；深色下它和提了一档的 [paneBaseColor] 同色，改取 [paneCardColor]。 */
+/** 侧栏里输入框的颜色：浅色和别处的输入框一样取 surfaceContainerHigh；深色下它与 [paneBaseColor] 层次过近，改取 [paneCardColor]。 */
 @Composable
 @ReadOnlyComposable
 fun paneFieldColor(): Color {
