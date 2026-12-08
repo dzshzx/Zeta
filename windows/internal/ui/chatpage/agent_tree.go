@@ -33,17 +33,20 @@ type expandedTreeMsg struct {
 
 // agentTreeView 是多代理执行树与 /boost 流水线看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
 type agentTreeView struct {
-	tab              int
-	watchFailed      string
-	filterNode       string
-	followLatest     bool
-	scrollPending    bool
-	msgList          ui.ListState
-	scope            *async.Scope
-	expanded         map[string]*expandedTreeMsg
-	cachedFilterRev  int
-	cachedFilterNode string
-	cachedFiltered   []chat.AgentTreeBoardMessage
+	tab               int
+	watchFailed       string
+	filterNode        string
+	followLatest      bool
+	scrollPending     bool
+	msgList           ui.ListState
+	scope             *async.Scope
+	expanded          map[string]*expandedTreeMsg
+	cachedFilterRev   int
+	cachedFilterNode  string
+	cachedFiltered    []chat.AgentTreeBoardMessage
+	cachedChoicesRev  int
+	cachedChoicesLang string
+	cachedChoices     []chat.AgentTreeFilterChoice
 }
 
 func newAgentTreeView(sc *async.Scope) *agentTreeView {
@@ -406,7 +409,7 @@ func agentTreeFilterBar(c *ui.Context, v *agentTreeView, board chat.AgentTreeBoa
 			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 				widget.FilterChip(c.Key("tree-chip/all"), locales.SwarmFilterAll(), v.filterNode == "").
 					OnClick(func() { v.filterNode = "" })
-				for _, ch := range board.FilterChoices(c.Locale()) {
+				for _, ch := range v.filterChoices(board, c.Locale()) {
 					nodeID := ch.ID
 					widget.FilterChip(c.Key("tree-chip/"+nodeID), ch.Label, v.filterNode == nodeID).
 						OnClick(func() { v.filterNode = nodeID })
@@ -426,6 +429,19 @@ func (v *agentTreeView) setFollowLatest(on bool) {
 	} else {
 		v.scrollPending = false
 	}
+}
+
+func (v *agentTreeView) filterChoices(board chat.AgentTreeBoard, lang string) []chat.AgentTreeFilterChoice {
+	if board.Rev > 0 && v.cachedChoicesRev == board.Rev && v.cachedChoicesLang == lang {
+		return v.cachedChoices
+	}
+	choices := board.FilterChoices(lang)
+	if board.Rev > 0 {
+		v.cachedChoicesRev = board.Rev
+		v.cachedChoicesLang = lang
+		v.cachedChoices = choices
+	}
+	return choices
 }
 
 func (v *agentTreeView) filteredMessages(board chat.AgentTreeBoard) []chat.AgentTreeBoardMessage {

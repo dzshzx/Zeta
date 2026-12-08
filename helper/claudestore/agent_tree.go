@@ -324,7 +324,7 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		}
 		return nil
 	}
-	topo := buildClaudeTopology(sessionID, rawIDs, records, rootScan, scanOf, entry.jsonlStats, entry.metaStats)
+	topo := buildClaudeTopology(sessionID, rawIDs, records, scanOf, entry.jsonlStats, entry.metaStats)
 	builtByID, alerts := computeClaudeNodesAndAlerts(sessionID, topo, records, entry.jsonlStats, entry.metaStats, scanOf)
 	snap := assembleClaudeSnapshot(sessionID, topo, builtByID, alerts, includeMessages, scanOf, records)
 	entry.snap = snap
@@ -380,11 +380,10 @@ func buildClaudeTopology(
 	sessionID string,
 	rawIDs []string,
 	records map[string]*claudeAgentRecord,
-	rootScan *claudeTranscriptScan,
 	scanOf func(string) *claudeTranscriptScan,
 	jsonlStats, metaStats map[string]fsutil.FileStat,
 ) claudeTopology {
-	spawnOwner := collectClaudeSpawnOwners(sessionID, rawIDs, records, rootScan)
+	spawnOwner := collectClaudeSpawnOwners(sessionID, rawIDs, records, scanOf(sessionID))
 	parentOf := resolveClaudeParents(sessionID, rawIDs, records, spawnOwner)
 	childrenOf := groupSortedClaudeChildren(rawIDs, parentOf, records, scanOf, jsonlStats, metaStats)
 
