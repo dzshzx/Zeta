@@ -22,11 +22,11 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
+import com.dzshzx.zeta.ui.components.miuix.zetaSquircleSurface
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -38,11 +38,11 @@ fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp): Modifier {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.isDark
     val tint = colors.tintFill(accent, if (isDark) 0.10f else 0.055f)
-    return squircleSurface(
+    return zetaSquircleSurface(
             color = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint,
             cornerRadius = cornerRadius,
         )
-        .squircleBorder(
+        .zetaSquircleBorder(
             width = 0.5.dp,
             color = colors.tintFill(accent, 0.20f),
             cornerRadius = cornerRadius,

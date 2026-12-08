@@ -328,18 +328,11 @@ func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
 
 func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 	k := widget.Of(c)
-	row := ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).
-		Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(e.Name).
-		Disabled(disabled).DimDisabled(false)
-	var fill ui.Color
-	switch {
-	case disabled:
-	case row.Pressed():
-		fill = k.Press
-	case row.Hovered():
-		fill = k.Hover
-	}
-	widget.Surface{Shape: widget.ShapeCard.Inner(6), Fill: fill}.Paint(row)
+	row := widget.Surface{Shape: widget.ShapeCard.Inner(6)}.PaintInteractive(c,
+		ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).
+			Gap(10).AlignItems(ui.Center).Label(e.Name).
+			Disabled(disabled).DimDisabled(false),
+	)
 	row.Children(func() {
 		ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)

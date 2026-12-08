@@ -80,16 +80,9 @@ func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, fi
 	k := widget.Of(c)
 	u := &a.prompts
 	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-		pick := ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 12).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer)
-		var fill ui.Color
-		switch {
-		case pick.Pressed():
-			fill = k.Press
-		case pick.Hovered():
-			fill = k.Hover
-		}
-		widget.Surface{Shape: widget.ShapeCard, Fill: fill}.Paint(pick)
+		pick := widget.Surface{Shape: widget.ShapeCard}.PaintInteractive(c,
+			ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 12).AlignItems(ui.Center),
+		)
 		pick.OnClick(func() {
 			u.listOpen = false
 			p.insert = pr.Text

@@ -28,7 +28,6 @@ import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -169,7 +168,7 @@ fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) 
         modifier =
             modifier
                 .height(TagHeight)
-                .squircleSurface(colors.tonalFill, ZetaCorner.Micro)
+                .zetaSquircleSurface(colors.tonalFill, ZetaCorner.Micro)
                 .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

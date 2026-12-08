@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -119,10 +121,19 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
                 )
             ButtonRole.Normal -> base
         }
+    val pressedColor = GlassDialogButtonDefaults.pressedColor()
+    val indication =
+        remember(pressedColor) {
+            MiuixIndication(
+                color = pressedColor.copy(alpha = 1f),
+                pressAlpha = pressedColor.alpha,
+            )
+        }
     SquircleButtonBox(
         action = action,
         modifier = modifier,
         colors = colors,
+        indication = indication,
         cornerRadius = LocalPanelButtonCorner.current,
         minWidth = GlassDialogButtonDefaults.MinWidth,
         minHeight = GlassDialogButtonDefaults.MinHeight,
@@ -135,6 +146,7 @@ private fun SquircleButtonBox(
     action: ButtonBarAction,
     modifier: Modifier,
     colors: ButtonColors,
+    indication: Indication,
     cornerRadius: androidx.compose.ui.unit.Dp,
     minWidth: androidx.compose.ui.unit.Dp,
     minHeight: androidx.compose.ui.unit.Dp,
@@ -142,14 +154,6 @@ private fun SquircleButtonBox(
 ) {
     val active = action.enabled && !action.busy
     val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
-    val pressedColor = GlassDialogButtonDefaults.pressedColor()
-    val indication =
-        remember(pressedColor) {
-            MiuixIndication(
-                color = pressedColor.copy(alpha = 1f),
-                pressAlpha = pressedColor.alpha,
-            )
-        }
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor = if (active) colors.color else colors.disabledColor
     val contentColor = if (active) colors.contentColor else colors.disabledContentColor
@@ -197,6 +201,7 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
             action = action,
             modifier = modifier,
             colors = colors,
+            indication = LocalIndication.current,
             cornerRadius = ButtonDefaults.CornerRadius,
             minWidth = 0.dp,
             minHeight = ButtonDefaults.MinHeight,

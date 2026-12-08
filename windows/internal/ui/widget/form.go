@@ -79,17 +79,7 @@ func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, 
 func TextButton(c *ui.Context, label string) ui.Element {
 	k := Of(c)
 	b := ui.ButtonBase(c).Label(label).MinHeight(ControlSM).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-	var fill ui.Color
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = k.Press
-		case b.Hovered():
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapeCompact, Fill: fill}.Paint(b)
+	Surface{Shape: ShapeCompact}.PaintInteractive(c, b)
 	b.Children(func() {
 		ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.PrimaryText).SingleLine()
 	})

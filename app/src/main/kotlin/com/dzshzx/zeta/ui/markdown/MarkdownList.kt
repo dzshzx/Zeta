@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -157,20 +159,43 @@ private fun GraphicMarker(item: MarkdownListItem, scope: MarkdownScope, modifier
         }
         return
     }
-    val color = style.secondaryColor
-    val metrics = style.metrics
-    val shape = scope.listLevel % SHAPES
+    BulletMarker(
+        shape = scope.listLevel % SHAPES,
+        offset = offset,
+        lineHeight = lineHeight,
+        color = style.secondaryColor,
+        metrics = style.metrics,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun BulletMarker(
+    shape: Int,
+    offset: Dp,
+    lineHeight: Dp,
+    color: Color,
+    metrics: ListMetrics,
+    modifier: Modifier,
+) {
+    val squarePath = remember(shape) { if (shape == 2) Path() else null }
     Box(
         modifier.height(offset + lineHeight).drawBehind {
             // 按排好的整像素行高取位置，和文字行对齐
             val top = offset.toPx()
             val center = Offset(0f, top + (size.height - top) * BULLET_HEIGHT_FRACTION)
-            drawBullet(shape, center, color, metrics)
+            drawBullet(shape, center, color, metrics, squarePath)
         },
     )
 }
 
-private fun DrawScope.drawBullet(shape: Int, at: Offset, color: Color, metrics: ListMetrics) {
+private fun DrawScope.drawBullet(
+    shape: Int,
+    at: Offset,
+    color: Color,
+    metrics: ListMetrics,
+    squarePath: Path?,
+) {
     val inset = BulletInset.toPx()
     when (shape) {
         0 -> {
@@ -194,6 +219,7 @@ private fun DrawScope.drawBullet(shape: Int, at: Offset, color: Color, metrics: 
                 topLeft = Offset(inset, at.y - side / 2f),
                 size = Size(side, side),
                 cornerRadius = SquareCorner.toPx(),
+                path = squarePath,
             )
         }
     }

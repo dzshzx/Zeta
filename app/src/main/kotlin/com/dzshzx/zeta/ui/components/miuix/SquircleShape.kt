@@ -1,8 +1,14 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
@@ -18,7 +24,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 
 /**
  * 超椭圆（HyperOS 连续曲率）形状，支持四角等半径与四角独立半径（遵循布局方向 RTL 翻转）。 Miuix
@@ -131,6 +141,62 @@ private fun squircleOutline(
     )
 }
 
+/** 连续曲率表面填充：`LocalSquircleEnabled` 开启时走 Miuix 着色器，关闭时（如悬浮窗）回退纯 CPU [SquircleShape] 而非固定圆弧。 */
+@Composable
+fun Modifier.zetaSquircleSurface(
+    color: Color,
+    cornerRadius: Dp,
+): Modifier =
+    if (LocalSquircleEnabled.current) {
+        squircleSurface(color, cornerRadius)
+    } else {
+        val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
+        clip(shape).background(color, shape)
+    }
+
+/** 四角独立的连续曲率表面填充：与单半径版本一致，关闭 `LocalSquircleEnabled` 时走纯 CPU [SquircleShape]。 */
+@Composable
+fun Modifier.zetaSquircleSurface(
+    color: Color,
+    topStart: Dp = 0.dp,
+    topEnd: Dp = 0.dp,
+    bottomStart: Dp = 0.dp,
+    bottomEnd: Dp = 0.dp,
+): Modifier =
+    if (LocalSquircleEnabled.current) {
+        squircleSurface(
+            color = color,
+            topStart = topStart,
+            topEnd = topEnd,
+            bottomStart = bottomStart,
+            bottomEnd = bottomEnd,
+        )
+    } else {
+        val shape =
+            remember(topStart, topEnd, bottomEnd, bottomStart) {
+                SquircleShape(topStart, topEnd, bottomEnd, bottomStart)
+            }
+        clip(shape).background(color, shape)
+    }
+
+/** 连续曲率裁切：关闭 `LocalSquircleEnabled` 时回退纯 CPU [SquircleShape]。 */
+@Composable
+fun Modifier.zetaSquircleClip(cornerRadius: Dp): Modifier =
+    if (LocalSquircleEnabled.current) {
+        squircleClip(cornerRadius)
+    } else {
+        clip(remember(cornerRadius) { SquircleShape(cornerRadius) })
+    }
+
+/** 连续曲率描边：关闭 `LocalSquircleEnabled` 时回退纯 CPU [SquircleShape]。 */
+@Composable
+fun Modifier.zetaSquircleBorder(width: Dp, color: Color, cornerRadius: Dp): Modifier =
+    if (LocalSquircleEnabled.current) {
+        squircleBorder(width, color, cornerRadius)
+    } else {
+        border(width, color, remember(cornerRadius) { SquircleShape(cornerRadius) })
+    }
+
 /** 在 [DrawScope] 内按连续曲率绘制超椭圆圆角矩形。 */
 fun DrawScope.drawSquircleRect(
     color: Color,
@@ -234,40 +300,39 @@ private fun Path.addContinuousRoundedRect(
     val br = cornerTile(bottomRight, minHalf)
     val bl = cornerTile(bottomLeft, minHalf)
 
-    moveTo(tl.tile, 0f)
-    lineTo(width - tr.tile, 0f)
+    moveTo(kotlin.math.abs(tl), 0f)
+    lineTo(width - kotlin.math.abs(tr), 0f)
     addContinuousCorner(width, 0f, tr, inX = -1f, inY = 0f, outX = 0f, outY = 1f)
-    lineTo(width, height - br.tile)
+    lineTo(width, height - kotlin.math.abs(br))
     addContinuousCorner(width, height, br, inX = 0f, inY = -1f, outX = -1f, outY = 0f)
-    lineTo(bl.tile, height)
+    lineTo(kotlin.math.abs(bl), height)
     addContinuousCorner(0f, height, bl, inX = 1f, inY = 0f, outX = 0f, outY = -1f)
-    lineTo(0f, tl.tile)
+    lineTo(0f, kotlin.math.abs(tl))
     addContinuousCorner(0f, 0f, tl, inX = 0f, inY = 1f, outX = 1f, outY = 0f)
     close()
 }
 
-private class CornerMetrics(val tile: Float, val circular: Boolean)
-
-private fun cornerTile(radius: Float, minHalf: Float): CornerMetrics {
+/** 编码单角延伸长度：正值为 G2 连续延伸 `tile`，负值为退化圆弧 `-r`，零为直角；避免每角分配对象。 */
+private fun cornerTile(radius: Float, minHalf: Float): Float {
     val r = radius.coerceIn(0f, minHalf)
-    if (r <= 0f) return CornerMetrics(0f, circular = true)
-    if (r < 0.5f || (minHalf - r) <= 1f) return CornerMetrics(r, circular = true)
-    return CornerMetrics(minOf(ContinuousExtent * r, minHalf), circular = false)
+    if (r <= 0f) return 0f
+    if (r < 0.5f || (minHalf - r) <= 1f) return -r
+    return minOf(ContinuousExtent * r, minHalf)
 }
 
-/** 从入边切点（距角顶 `tile * in`）沿严格凸 G2 三段贝塞尔曲线画到出边切点（距角顶 `tile * out`）。 */
+/** 从入边切点（距角顶 `|encodedTile| * in`）沿严格凸 G2 三段贝塞尔曲线画到出边切点（距角顶 `|encodedTile| * out`）。 */
 private fun Path.addContinuousCorner(
     vx: Float,
     vy: Float,
-    metrics: CornerMetrics,
+    encodedTile: Float,
     inX: Float,
     inY: Float,
     outX: Float,
     outY: Float,
 ) {
-    val t = metrics.tile
-    if (t <= 0f) return
-    if (metrics.circular) {
+    if (encodedTile == 0f) return
+    if (encodedTile < 0f) {
+        val t = -encodedTile
         val h = t * (1f - CircleKappa)
         cubicTo(
             vx + h * inX,
@@ -279,6 +344,7 @@ private fun Path.addContinuousCorner(
         )
         return
     }
+    val t = encodedTile
     cubicTo(
         vx + t * BezierEdgeA * inX,
         vy + t * BezierEdgeA * inY,

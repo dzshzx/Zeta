@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -16,7 +17,6 @@ import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 全应用的表面只有三档，照 HyperOS 设置页的样子（浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：
@@ -65,7 +65,7 @@ fun Modifier.cardSurface(
     color: Color = cardSurfaceColor(),
     elevation: Dp = 0.dp,
 ): Modifier =
-    surfaceShadow(CardSurfaceShape, elevation).squircleSurface(color, CardDefaults.CornerRadius)
+    surfaceShadow(CardSurfaceShape, elevation).zetaSquircleSurface(color, CardDefaults.CornerRadius)
 
 /** 内嵌块的圆角：比分组卡小一档。 */
 private val NestedBlockCorner = ZetaCorner.Nested
@@ -102,10 +102,10 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
-/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的连续曲率轮廓，与液态玻璃轮廓重合。 */
-val ChatPanelShape: Shape = ContinuousRoundedShape(ZetaCorner.Panel)
-
 private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Panel)
+
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的连续曲率轮廓，与液态玻璃轮廓重合。 */
+val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
 
 /**
  * 浮在正文或网页上的液态玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：统一走 14dp 高模糊轻雾底与悬浮托影， 无背景图或位于玻璃面板内时退回
@@ -114,22 +114,24 @@ private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Panel)
 @Composable
 fun Modifier.glassFloatSurface(
     shape: GlassShape = ChatPanelGlassShape,
-    fallbackShape: Shape = ChatPanelShape,
-): Modifier =
-    clearGlass(
+    fallbackShape: Shape? = null,
+): Modifier {
+    val resolvedOutline = fallbackShape ?: remember(shape) { glassOutlineShape(shape) }
+    return clearGlass(
         backdrop = currentGlassBackdrop(),
         shape = shape,
+        edgeShape = resolvedOutline,
         style = ClearGlass.inputStyle(),
         shadow = ClearGlass.floatingShadow(),
-        fallback = { Modifier.floatSurface(fallbackShape) },
+        fallback = { Modifier.floatSurface(resolvedOutline) },
     )
+}
 
 /** 输入区浮在聊天列表上的液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
 @Composable
 fun Modifier.chatPanelSurface(
-    shape: Shape = ChatPanelShape,
     glassShape: GlassShape = ChatPanelGlassShape,
-): Modifier = glassFloatSurface(shape = glassShape, fallbackShape = shape)
+): Modifier = glassFloatSurface(shape = glassShape)
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
 @Composable

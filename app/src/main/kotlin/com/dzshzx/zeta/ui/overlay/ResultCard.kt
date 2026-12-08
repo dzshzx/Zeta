@@ -285,14 +285,13 @@ private fun ResultPanel(
     onRelease: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = SquircleShape(CardCorner)
     Column(
         modifier =
             Modifier.widthIn(max = BottomSheetDefaults.maxWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .graphicsLayer { translationY = card.offset }
-                .floatSurface(shape, elevation = 16.dp)
+                .floatSurface(ResultPanelShape, elevation = 16.dp)
                 .semantics {
                     paneTitle =
                         if (failed) Strings.overlayResultFailed()
@@ -437,6 +436,7 @@ private val ShadowRoom = 16.dp
 
 /** 卡片的圆角：与底部玻璃弹层统一用 32dp 连续超椭圆。 */
 private val CardCorner = ZetaCorner.Sheet
+private val ResultPanelShape = SquircleShape(CardCorner)
 
 /** 内容离卡片左右的距离。 */
 private val ContentPadding = 20.dp

@@ -64,16 +64,7 @@ type CheckEntry struct {
 func (m *Menu) Check(e CheckEntry) bool {
 	c := m.c
 	k := Of(c)
-	it := m.parts.CheckItem(e.On).Disabled(e.Disabled).Label(e.Label).
-		MinHeight(30).Margin(0, 4).Padding(5, 10).Gap(10).AlignItems(ui.Center)
-	var fill ui.Color
-	if !e.Disabled {
-		it.Cursor(ui.CursorPointer)
-		if it.Highlighted() {
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapePopup.Inner(4), Fill: fill}.Paint(it)
+	it := m.styleItem(m.parts.CheckItem(e.On).Disabled(e.Disabled).Label(e.Label).Padding(5, 10), e.Disabled)
 	it.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).MinWidth(0).Children(func() {
 			ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").MinWidth(0)
@@ -107,18 +98,22 @@ func (m *Menu) item(label string, it ui.Element, on bool) bool {
 	return m.entry(Entry{Label: label}, it, on)
 }
 
+func (m *Menu) styleItem(it ui.Element, disabled bool) ui.Element {
+	it.MinHeight(30).Margin(0, 4).Gap(10).AlignItems(ui.Center)
+	var fill ui.Color
+	if !disabled {
+		it.Cursor(ui.CursorPointer)
+		if it.Highlighted() {
+			fill = Of(m.c).Hover
+		}
+	}
+	return Surface{Shape: ShapePopup.Inner(4), Fill: fill}.Paint(it)
+}
+
 func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 	c := m.c
 	k := Of(c)
-	it.Label(e.Label).MinHeight(30).Margin(0, 4).Padding(5, 10).Gap(10).AlignItems(ui.Center)
-	var fill ui.Color
-	if !e.Disabled {
-		it.Cursor(ui.CursorPointer)
-		if it.Highlighted() {
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapePopup.Inner(4), Fill: fill}.Paint(it)
+	m.styleItem(it.Label(e.Label).Padding(5, 10), e.Disabled)
 	color := k.Text
 	if e.Danger {
 		color = k.Error
@@ -158,13 +153,7 @@ func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 	c := m.c
 	k := Of(c)
-	it := m.parts.SubmenuItem().Label(label).MinHeight(30).Margin(0, 4).Padding(5, 6, 5, 10).Gap(10).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	var fill ui.Color
-	if it.Highlighted() {
-		fill = k.Hover
-	}
-	Surface{Shape: ShapePopup.Inner(4), Fill: fill}.Paint(it)
+	it := m.styleItem(m.parts.SubmenuItem().Label(label).Padding(5, 6, 5, 10), false)
 	it.Children(func() {
 		ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if hint != "" {

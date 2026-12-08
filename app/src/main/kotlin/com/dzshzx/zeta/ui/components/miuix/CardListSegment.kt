@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -131,7 +130,7 @@ private fun segmentSurface(first: Boolean, last: Boolean): Modifier {
     if (!first && !last) return Modifier.background(color)
     val top = if (first) CardDefaults.CornerRadius else 0.dp
     val bottom = if (last) CardDefaults.CornerRadius else 0.dp
-    return Modifier.squircleSurface(
+    return Modifier.zetaSquircleSurface(
         color = color,
         topStart = top,
         topEnd = top,

@@ -84,7 +84,6 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 
@@ -700,7 +699,7 @@ private fun dropdownPillSurface(
                 Modifier.clearGlassCapsule(backdrop) to CircleShape
             } else {
                 val glassShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
-                val outlineShape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+                val outlineShape = remember(glassShape) { glassOutlineShape(glassShape) }
                 Modifier.clearGlass(
                     backdrop = backdrop,
                     shape = glassShape,
@@ -715,8 +714,8 @@ private fun dropdownPillSurface(
     val fill = MiuixTheme.colorScheme.tonalFill
     val baseSurface =
         if (cornerRadius == null) Modifier.background(fill, CircleShape)
-        // 半透明的底在超椭圆上用 squircleSurface 画
-        else Modifier.squircleSurface(fill, cornerRadius)
+        // 半透明的底在超椭圆上用 zetaSquircleSurface 画
+        else Modifier.zetaSquircleSurface(fill, cornerRadius)
     val interactionModifier =
         when {
             !enabled -> Modifier.disabledButton(active = false)

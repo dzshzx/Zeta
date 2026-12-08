@@ -25,19 +25,14 @@ func navRow(c *ui.Context, icon *ui.SVG, label string, selected bool, end func()
 	k := Of(c)
 	row := ui.ButtonBase(c).Label(label).FillWidth().Height(ControlLG).Padding(0, 10).Gap(10).AlignItems(ui.Center).
 		Shrink(0)
-	if !row.IsDisabled() {
-		row.Cursor(ui.CursorPointer)
+	if selected {
+		if !row.IsDisabled() {
+			row.Cursor(ui.CursorPointer)
+		}
+		Surface{Shape: ShapeControl, Fill: k.Selected}.Paint(row)
+	} else {
+		Surface{Shape: ShapeControl}.PaintInteractive(c, row)
 	}
-	var fill ui.Color
-	switch {
-	case selected:
-		fill = k.Selected
-	case !row.IsDisabled() && row.Pressed():
-		fill = k.Press
-	case !row.IsDisabled() && row.Hovered():
-		fill = k.Hover
-	}
-	Surface{Shape: ShapeControl, Fill: fill}.Paint(row)
 	row.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(18, 18).TextColor(k.Text).Shrink(0)
