@@ -59,4 +59,12 @@ func TestWindowsAreKeptPerHarness(t *testing.T) {
 	if !reflect.DeepEqual(onDisk, want) {
 		t.Errorf("文件里是 %v，应为 %v", onDisk, want)
 	}
+
+	// 带思考强度后缀的变体模型 ID 回落命中基础模型已学到的窗口
+	if err := w.LearnFor("agy", "gemini-4-neon", 512_000); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := w.WindowFor("agy", "gemini-4-neon-xhigh"); !ok || v != 512_000 {
+		t.Errorf("变体模型未回落到基础模型窗口：(%d, %v), want (512000, true)", v, ok)
+	}
 }

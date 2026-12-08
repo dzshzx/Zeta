@@ -367,6 +367,17 @@
           "label_code": "harnessAgyToolPermStrict"
         }
       ],
+      "model_efforts": [
+        {
+          "match": "",
+          "levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "subagent_models": [
         {
           "value": "",

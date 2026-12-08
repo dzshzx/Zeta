@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -450,9 +451,13 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度。工具描述里没有 Subagent 思考强度的不显示这一行。 */
-private val EffortOptions: List<Pair<String, String>>
-    get() = listOf("" to Strings.setupAgentsEffortFollow()) + EffortLevels
+/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；工具描述下发了固定档位时只列那些档位，否则回退标准 6 档。 */
+private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> {
+    val levels =
+        if (desc.caps.effortLevels.isEmpty()) EffortLevels
+        else desc.caps.effortLevels.map { it to (effortLabel(it) ?: it) }
+    return listOf("" to Strings.setupAgentsEffortFollow()) + levels
+}
 
 /** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
@@ -484,8 +489,9 @@ private fun AgentModelGroup(
             item(key = "effort") {
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
-                    baseOptions = EffortOptions,
+                    baseOptions = effortOptions(desc),
                     value = effort,
+                    unknown = { effortLabel(it) ?: it },
                     ignoreCase = false,
                     enabled = enabled,
                     onChange = onEffortChange,
@@ -495,12 +501,13 @@ private fun AgentModelGroup(
     }
 }
 
-/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，显示原值。模型别名不分大小写，effort 照原文比。 */
+/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，按 [unknown] 显示。模型别名不分大小写，effort 照原文比。 */
 @Composable
 private fun OptionDropdown(
     title: String,
     baseOptions: List<Pair<String, String>>,
     value: String,
+    unknown: (String) -> String = { it },
     ignoreCase: Boolean = true,
     enabled: Boolean,
     onChange: (String) -> Unit,
@@ -509,6 +516,7 @@ private fun OptionDropdown(
         title = title,
         choices = baseOptions,
         value = value,
+        unknown = unknown,
         followLabel = null,
         enabled = enabled,
         ignoreCase = ignoreCase,

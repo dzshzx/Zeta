@@ -112,6 +112,7 @@ type bridge struct {
 	openInFlight *sessionOpenCall
 
 	media                      toolMedia
+	sessionReady               bool
 	resumed                    bool
 	prompted                   bool
 	supportsAppendSystemPrompt bool
@@ -315,6 +316,7 @@ func (b *bridge) cleanupSession(closeRemote bool) {
 	b.RunOnLoop(func() {
 		sid = b.SessionID()
 		unpromptedNew = sid != "" && !b.resumed && !b.prompted
+		b.sessionReady = false
 		b.SetSessionID("")
 		b.media.reset()
 		b.swarmOutputs.reset()
@@ -407,7 +409,7 @@ func (b *bridge) openSessionOnce() error {
 	if len(cat.Models) > 0 && !relay {
 		_ = agystore.SaveModelCatalog(b.home, cat)
 	}
-	var initModel, initEffort, initMode, initTitle string
+	var initModel, initEffort, initMode string
 	if !b.RunOnLoop(func() {
 		if len(cat.Models) > 0 || len(cat.Variants) > 0 {
 			b.catalog = cat
@@ -429,7 +431,6 @@ func (b *bridge) openSessionOnce() error {
 		initModel = b.opts.Model
 		initEffort = b.opts.Effort
 		initMode = cmp.Or(b.userMode, settings.mode)
-		initTitle = b.title
 	}) {
 		return errors.New("agy bridge closed")
 	}
@@ -438,15 +439,19 @@ func (b *bridge) openSessionOnce() error {
 		b.syncSettingsDefault(initModel, settingsModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
-	var appliedModel, appliedEffort string
-	b.RunOnLoop(func() {
-		appliedModel, appliedEffort = b.currentModel, b.currentEffort
-	})
+	var appliedModel, appliedEffort, initTitle string
+	if !b.RunOnLoop(func() {
+		b.sessionReady = true
+		appliedModel, appliedEffort, initTitle = b.currentModel, b.currentEffort, b.title
+	}) {
+		return errors.New("agy bridge closed")
+	}
 	agystore.WriteZetaMeta(b.agyDir, res.SessionID, agystore.ZetaMeta{
-		Cwd:    b.opts.Cwd,
-		Title:  initTitle,
-		Model:  appliedModel,
-		Effort: appliedEffort,
+		Cwd:         b.opts.Cwd,
+		Title:       initTitle,
+		Model:       appliedModel,
+		Effort:      appliedEffort,
+		ClearEffort: appliedEffort == "",
 	})
 	return nil
 }
@@ -656,7 +661,7 @@ func (b *bridge) setConfigOption(configID, value string) {
 		}) {
 			return
 		}
-		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort})
+		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort, ClearEffort: curEffort == ""})
 		return
 	}
 	if !b.RunOnLoop(func() {
@@ -672,7 +677,7 @@ func (b *bridge) setConfigOption(configID, value string) {
 	}) {
 		return
 	}
-	agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort})
+	agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort, ClearEffort: curEffort == ""})
 }
 
 // zetaModeToACP 把 Zeta 的权限模式换成 agy acp 的 mode 取值；空串是 default。agy 只有这四种模式，

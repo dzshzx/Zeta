@@ -273,10 +273,10 @@ func agentDraftEqual(a, b agentDraft) bool {
 }
 
 // agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档；
-// 工具采用 per_model 分档导致描述的 effort_levels 为空时，回退到通用思考强度档位（sessionproto.EffortLevels）。
+// 工具采用 per_model 分档导致描述的 effort_levels 为空时，回退到全部已知思考强度档位（sessionproto.KnownEffortLevels）。
 func agentEfforts(levels []string) []option {
 	if len(levels) == 0 {
-		levels = sessionproto.EffortLevels
+		levels = sessionproto.KnownEffortLevels
 	}
 	out := []option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {

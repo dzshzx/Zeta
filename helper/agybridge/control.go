@@ -41,9 +41,23 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "initialize":
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
 	case "get_context_usage":
-		b.ReplyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
+		b.PostConfigRPC(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				b.ReplyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
+			})
+		})
 	case "get_settings":
-		b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+		b.PostConfigRPC(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+			})
+		})
 	case "get_usage":
 		if b.opts.UsageQuery == nil {
 			b.ReplyControlError(reqID, "quota query unavailable")
@@ -80,7 +94,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 // 会话已就绪且前面没有排队中的开关时就在事件循环上立即生效，确保紧随其后的确认请求立即可见；
 // 否则先在 configRPC 上建好会话再回到事件循环生效。
 func (b *bridge) controlSetAllowAll(reqID string, on bool) {
-	if b.SessionID() != "" && b.pendingAllowAll == 0 {
+	if b.sessionReady && b.pendingAllowAll == 0 {
 		b.applyAllowAllAndReply(reqID, on)
 		return
 	}
@@ -170,6 +184,9 @@ func (b *bridge) controlInitialize(reqID string) {
 			"allow_all":               allowAll,
 			"allow_all_locked":        allowAllLocked,
 			"capabilities":            bridgeCapabilities,
+		}
+		if b.currentModel != "" {
+			resp["current_model"] = b.currentModel
 		}
 		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
 	})

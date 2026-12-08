@@ -110,6 +110,9 @@ var gauges struct {
 
 // Gauge 是思考强度的表盘：半圈 steps 格，亮 level 格，指针指着最后亮的那格（同 ZetaIcons.gauge）；level 为 0 时指针朝上、格子全暗。
 func Gauge(level, steps int) *ui.SVG {
+	if steps <= 0 {
+		steps = 1
+	}
 	key := [2]int{level, steps}
 	gauges.Lock()
 	defer gauges.Unlock()
@@ -122,7 +125,7 @@ func Gauge(level, steps int) *ui.SVG {
 		return cx + radius*math.Cos(rad), cy + radius*math.Sin(rad)
 	}
 	step := 180.0 / float64(steps)
-	gap := 4.5 * 5 / float64(steps)
+	gap := max(4.5*5/float64(steps), 6.2)
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">`)
 	for i := range steps {

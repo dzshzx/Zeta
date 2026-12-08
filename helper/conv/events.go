@@ -185,6 +185,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		c.setSession(lf.SessionID)
 		c.hookContextCleared(p)
 		c.title = ""
+		c.queryUsage(p)
 		c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 		return true
 	case "control_response":

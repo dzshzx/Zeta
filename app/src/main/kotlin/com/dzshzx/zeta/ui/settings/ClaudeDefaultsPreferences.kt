@@ -160,6 +160,7 @@ internal fun PerModelEffortPreference(
         title = Strings.settingsDefaultsEffort(),
         choices = choices,
         value = defaults?.effort,
+        unknown = { effortLabel(it) ?: it },
         followLabel = null,
     ) { value ->
         value?.let { level -> write { setDefaultEffort(null, level) } }
@@ -401,6 +402,7 @@ private fun PreferenceGroupScope.effortItems(
                 title = row.title,
                 choices = row.choices,
                 value = row.value,
+                unknown = { effortLabel(it) ?: it },
                 followLabel = followLabel,
             ) { level ->
                 write { setDefaultEffort(row.model, level) }

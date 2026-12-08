@@ -11,7 +11,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.ui.chat.EffortGauges
+import com.dzshzx.zeta.ui.chat.effortGauge
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.drawnZetaIcons
@@ -34,7 +34,14 @@ class IconsShots : ShotTest() {
                 "Miuix 文件夹" to MiuixSymbolIcons.Folder,
                 "Miuix 搜索" to MiuixSymbolIcons.Search,
             )
-        val efforts = EffortGauges.mapIndexed { level, icon -> "强度 $level" to icon }
+        val efforts =
+            (0..4).map { "强度 $it/4" to effortGauge(it, 4) } +
+                listOf(
+                    "强度 0/6" to effortGauge(0, 6),
+                    "强度 3/3" to effortGauge(3, 3),
+                    "强度 5/5" to effortGauge(5, 5),
+                    "强度 6/6" to effortGauge(6, 6),
+                )
         val all = reference + drawnZetaIcons() + efforts
         shoot("zeta-icons") {
             SpecimenPage(spacing = 10.dp) {

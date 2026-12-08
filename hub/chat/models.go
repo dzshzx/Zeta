@@ -19,7 +19,7 @@ var EffortLevels = sessionproto.KnownEffortLevels
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
 
 // supportsEffort 报告工具描述 info 下的模型 model 支不支持思考强度档位 level：Orchestrator 预设不支持；描述按模型 ID 限定了档位
-// （ModelEfforts）的只认那几档；固定分档工具（EffortFixed）只认 Caps.EffortLevels。
+// （ModelEfforts）的只认那几档（空 Match 作该工具的兜底档位）；固定分档工具（EffortFixed）只认 Caps.EffortLevels。
 func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
 	if !slices.Contains(EffortLevels, level) || IsOrchestratorModel(model) {
 		return false
@@ -75,10 +75,12 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 		active = fallbackModel
 	}
 	info := harnessInfo(s.Harness)
+	lists := make([][]ModelOption, 0, 1+len(fallbackLists))
 	if len(s.Models) > 0 {
-		return effortLevelsIn(info, active, s.Models)
+		lists = append(lists, s.Models)
 	}
-	return effortLevelsIn(info, active, fallbackLists...)
+	lists = append(lists, fallbackLists...)
+	return effortLevelsIn(info, active, lists...)
 }
 
 // effortLevelsIn 返回工具描述 info 下的模型 model 在 lists 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
@@ -86,10 +88,8 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	if IsOrchestratorModel(model) {
 		return []string{}
 	}
-	if opt, ok := findModelOption(model, lists...); ok {
-		if levels := opt.DeclaredEffortLevels(); levels != nil {
-			return levels
-		}
+	if opt, ok := findModelOptionWhere(model, func(o ModelOption) bool { return o.DeclaredEffortLevels() != nil }, lists...); ok {
+		return opt.DeclaredEffortLevels()
 	}
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
@@ -100,17 +100,27 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	return out
 }
 
-// findModelOption 在 lists 里按 Value 或 ResolvedModel 找第一项 model；空值与 DefaultModel 不查。
-func findModelOption(model string, lists ...[]ModelOption) (ModelOption, bool) {
+// findModelOptionWhere 在 lists 里按两轮匹配找第一项满足 pred 的 model（先全列表精确匹配 Value 或 ResolvedModel，
+// 再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
+func findModelOptionWhere(model string, pred func(ModelOption) bool, lists ...[]ModelOption) (ModelOption, bool) {
 	if model == "" || model == DefaultModel {
 		return ModelOption{}, false
 	}
-	for _, models := range lists {
-		for _, opt := range models {
-			if opt.Value == model || (opt.ResolvedModel != "" && opt.ResolvedModel == model) {
-				return opt, true
+	match := func(target string) (ModelOption, bool) {
+		for _, models := range lists {
+			for _, opt := range models {
+				if (opt.Value == target || (opt.ResolvedModel != "" && opt.ResolvedModel == target)) && (pred == nil || pred(opt)) {
+					return opt, true
+				}
 			}
 		}
+		return ModelOption{}, false
+	}
+	if opt, ok := match(model); ok {
+		return opt, true
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
+		return match(base)
 	}
 	return ModelOption{}, false
 }
@@ -656,9 +666,12 @@ type EffortSpec struct {
 	Levels      []string
 }
 
-// EffortLevelIndex 返回思考强度档位在标准档位列表中的 1-based 索引，不认识时返回 0。
-func EffortLevelIndex(level string) int {
-	if i := slices.Index(EffortLevels, level); i >= 0 {
+// EffortLevelIndex 返回思考强度档位在给定档位列表中的 1-based 索引，不在列表中时返回 0。
+func EffortLevelIndex(level string, levels []string) int {
+	if level == "" {
+		return 0
+	}
+	if i := slices.Index(levels, level); i >= 0 {
 		return i + 1
 	}
 	return 0
@@ -681,16 +694,18 @@ func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) Effo
 		Chosen:      chosen,
 		Applied:     applied,
 		Active:      active,
-		ActiveIndex: EffortLevelIndex(active),
+		ActiveIndex: EffortLevelIndex(active, levels),
 		Levels:      levels,
 	}
 }
 
-// IsDefaultTarget：模型 id 是不是清单里「默认」那一项现在对应的完整模型；清单说不出默认指向谁时算是。
+// IsDefaultTarget：模型 id 是不是清单里「默认」那一项现在对应的完整模型（含思考强度变体后缀）；清单说不出默认指向谁时算是。
 func IsDefaultTarget(id string, lists ...[]ModelOption) bool {
+	base, _, hasVariant := sessionproto.SplitEffortVariant(id)
 	for _, models := range lists {
 		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == DefaultModel }); i >= 0 && models[i].ResolvedModel != "" {
-			return models[i].ResolvedModel == id
+			resolved := models[i].ResolvedModel
+			return resolved == id || (hasVariant && resolved == base)
 		}
 	}
 	return true

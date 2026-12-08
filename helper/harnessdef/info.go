@@ -107,6 +107,7 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		ModeUnset:             option("", locales.M("harnessModeUnsetMode")),
 		ToolPermissions:       optionValues(toolPermOpts),
 		ToolPermissionOptions: toolPermOpts,
+		ModelEfforts:          []sessionproto.HarnessModelEffort{{Match: "", Levels: []string{"low", "medium", "high", "xhigh"}}},
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
 		Tools:      infoTools(a.Tools()),

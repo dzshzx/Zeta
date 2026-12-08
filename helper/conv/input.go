@@ -379,7 +379,13 @@ func (c *Conversation) chooseModel(value string) {
 }
 
 func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels []string) {
-	if model == "" || model == defaultModel || len(c.models) == 0 {
+	if model == "" || model == defaultModel {
+		return false, nil
+	}
+	if sessionproto.IsOrchestratorModel(model) {
+		return true, []string{}
+	}
+	if len(c.models) == 0 {
 		return false, nil
 	}
 	var list []struct {
@@ -391,17 +397,28 @@ func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels [
 	if json.Unmarshal(c.models, &list) != nil {
 		return false, nil
 	}
-	for _, m := range list {
-		if m.Value != model && (m.ResolvedModel == "" || m.ResolvedModel != model) {
-			continue
+	matchModel := func(target string) (bool, []string, bool) {
+		for _, m := range list {
+			if m.Value != target && (m.ResolvedModel == "" || m.ResolvedModel != target) {
+				continue
+			}
+			if m.SupportsEffort != nil && !*m.SupportsEffort {
+				return true, []string{}, true
+			}
+			if len(m.SupportedEffortLevels) > 0 {
+				return true, m.SupportedEffortLevels, true
+			}
+			return false, nil, true
 		}
-		if m.SupportsEffort != nil && !*m.SupportsEffort {
-			return true, []string{}
+		return false, nil, false
+	}
+	if known, levels, matched := matchModel(model); matched {
+		return known, levels
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
+		if known, levels, matched := matchModel(base); matched {
+			return known, levels
 		}
-		if len(m.SupportedEffortLevels) > 0 {
-			return true, m.SupportedEffortLevels
-		}
-		return false, nil
 	}
 	return false, nil
 }

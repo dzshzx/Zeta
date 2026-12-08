@@ -161,7 +161,9 @@ func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool)
 	if p.modelSource != ModelSourceHarness || d.Model == "" || d.Model == "default" {
 		return
 	}
-	idx := slices.IndexFunc(p.models, func(m Model) bool { return m.Value == d.Model })
+	idx := slices.IndexFunc(p.models, func(m Model) bool {
+		return m.Value == d.Model || (m.ID != "" && m.ID == d.Model)
+	})
 	if idx < 0 || len(p.models[idx].EffortLevels) == 0 {
 		return
 	}
@@ -172,7 +174,7 @@ func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool)
 	})
 }
 
-// effortChoiceRow 渲染按模型允许档位过滤的思考强度下拉行，供默认思考强度与双模型编排共用。
+// effortChoiceRow 渲染按模型允许档位过滤的思考强度下拉行，供默认思考强度与双模型编排共用；已配置值超出允许档位时追加展示以免空白。
 func effortChoiceRow(l *widget.List, key, title string, allowed []string, current string, disabled bool, onPick func(string)) {
 	var values, labels []string
 	selected := -1
@@ -185,6 +187,11 @@ func effortChoiceRow(l *widget.List, key, title string, allowed []string, curren
 		}
 		values = append(values, lv.value)
 		labels = append(labels, lv.label())
+	}
+	if current != "" && selected < 0 {
+		values = append(values, current)
+		labels = append(labels, effortLabel(current))
+		selected = len(values) - 1
 	}
 	if len(values) == 0 {
 		return
@@ -552,12 +559,13 @@ func (p *Page) saveDevice(err error) {
 	}
 }
 
-// effortRow 是默认思考强度页的一行：model 空是没单独设的模型共用的那一档。
+// effortRow 是默认思考强度页的一行：model 空是没单独设的模型共用的那一档；levels 为空时回退到工具描述的默认档位表。
 type effortRow struct {
 	model, title, value string
+	levels              []string
 }
 
-// effortRows：设过的模型、模型清单里的模型（按 Model.ID，同手机版 effortRows），同一个 ID 只列一次，最后是「其他模型」。
+// effortRows：设过的模型、模型清单里支持思考强度的模型（按 Model.ID，同手机版 effortRows），同一个 ID 只列一次，最后是「其他模型」。
 func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 	var rows []effortRow
 	// 中转的 ID 没有统一写法，用它报的名字；Claude Code 的完整 ID 按 ID 写（别名和 [1m] 可能对应同一个 ID，它们的名字代表不了这个 ID）。
@@ -569,18 +577,29 @@ func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 		}
 		return chat.ReadableModel(id)
 	}
+	levelsFor := func(id string) []string {
+		for _, m := range p.models {
+			if m.ID == id && len(m.EffortLevels) > 0 {
+				return m.EffortLevels
+			}
+		}
+		return nil
+	}
 	listed := map[string]bool{}
 	for _, e := range d.Efforts {
-		rows = append(rows, effortRow{e.Model, name(e.Model), e.Level})
+		rows = append(rows, effortRow{e.Model, name(e.Model), e.Level, levelsFor(e.Model)})
 		listed[e.Model] = true
 	}
 	for _, m := range p.models {
+		if m.EffortLevels != nil && len(m.EffortLevels) == 0 {
+			continue
+		}
 		if m.ID != "" && !listed[m.ID] {
-			rows = append(rows, effortRow{m.ID, name(m.ID), ""})
+			rows = append(rows, effortRow{m.ID, name(m.ID), "", m.EffortLevels})
 			listed[m.ID] = true
 		}
 	}
-	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort})
+	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort, nil})
 }
 
 // effortFooter 是默认思考强度页的底部说明：工具有终端斜杠命令（如 /effort）时说明与它共用配置，没有时省去该半句。
@@ -591,8 +610,8 @@ func effortFooter(h sessionproto.HarnessInfo) string {
 	return locales.ClaudecfgEffortFooter()
 }
 
-// effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：每个模型一行，可选的是描述里的几档（effort_levels），
-// 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel。
+// effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：每个模型一行，可选的是模型自报或描述里的几档（effort_levels），
+// 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel；已配置值不在可选档位里时也列在末尾并选中。
 func (p *Page) effortPage(c *ui.Context) {
 	pageTitle(c, locales.ClaudecfgDefaultEffort(), p.back, nil)
 	body(c, "effort", func() {
@@ -601,18 +620,31 @@ func (p *Page) effortPage(c *ui.Context) {
 				p.defaultsPendingRow(l, p.harness().Names.Title)
 				return
 			}
-			levels := p.harness().Caps.EffortLevels
-			labels := []string{locales.ClaudecfgEffortFollow(p.harness().Names.Title)}
-			for _, v := range levels {
-				labels = append(labels, effortLabel(v))
-			}
+			defaultLevels := p.harness().Caps.EffortLevels
+			followLabel := locales.ClaudecfgEffortFollow(p.harness().Names.Title)
 			for _, row := range p.effortRows(*p.defaults) {
-				selected := slices.Index(levels, row.value) + 1 // 没设、或不在几档里的是「跟随」
+				levels := row.levels
+				if len(levels) == 0 {
+					levels = defaultLevels
+				}
+				rowLevels := levels
+				if row.value != "" && !slices.Contains(rowLevels, row.value) {
+					rowLevels = append(slices.Clone(levels), row.value)
+				}
+				labels := make([]string, 0, len(rowLevels)+1)
+				labels = append(labels, followLabel)
+				for _, v := range rowLevels {
+					labels = append(labels, effortLabel(v))
+				}
+				selected := 0
+				if row.value != "" {
+					selected = slices.Index(rowLevels, row.value) + 1
+				}
 				item(l, row.title, "", func() {
 					choice(c, "effort-"+row.model, row.title, labels, selected, p.working, func(i int) {
 						level := ""
 						if i > 0 {
-							level = levels[i-1]
+							level = rowLevels[i-1]
 						}
 						p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 							return p.opts.Core.SetDefaultEffort(ctx, row.model, level)

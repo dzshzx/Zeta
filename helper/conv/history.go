@@ -180,7 +180,9 @@ func (c *Conversation) loadHistory(file string) {
 				switched = ""
 			}
 			c.restoreModel(read.res.Model, switched)
-			c.restoreEffort(read.res.Effort)
+			if attach == nil {
+				c.restoreEffort(read.res.Effort)
+			}
 		}
 		if attach != nil {
 			c.attach(attach)

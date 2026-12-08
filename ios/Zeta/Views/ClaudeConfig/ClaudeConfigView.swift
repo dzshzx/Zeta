@@ -162,7 +162,13 @@ private struct DefaultsSection: View {
         case HarnessInfo.effortPerModel:
             if let levels = modelEffortLevels(defaults) {
                 Picker("默认思考强度", selection: modelEffortBinding(defaults, levels: levels)) {
+                    if defaults.effort.isEmpty {
+                        Text("未设置").tag("")
+                    }
                     ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
+                    if !defaults.effort.isEmpty, !levels.contains(defaults.effort) {
+                        Text(ConfigLabels.effort(defaults.effort)).tag(defaults.effort)
+                    }
                 }
                 .disabled(store.working)
             }
@@ -174,7 +180,9 @@ private struct DefaultsSection: View {
     private func modelEffortLevels(_ defaults: ConfigDefaults) -> [String]? {
         guard store.models.source == "harness",
               !defaults.model.isEmpty, defaults.model != "default",
-              let choice = store.models.models.first(where: { $0.value == defaults.model }),
+              let choice = store.models.models.first(where: {
+                  $0.value == defaults.model || (!$0.id.isEmpty && $0.id == defaults.model)
+              }),
               let levels = choice.effortLevels, !levels.isEmpty
         else { return nil }
         let filtered = ConfigLabels.effortLevels.filter { levels.contains($0) }
@@ -183,7 +191,7 @@ private struct DefaultsSection: View {
 
     private func modelEffortBinding(_ defaults: ConfigDefaults, levels: [String]) -> Binding<String> {
         Binding {
-            levels.contains(defaults.effort) ? defaults.effort : (levels.first ?? "")
+            defaults.effort
         } set: { level in
             if levels.contains(level), level != defaults.effort {
                 store.setDefault("config.defaults.setEffort", ["model": "", "value": level])

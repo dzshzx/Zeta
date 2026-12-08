@@ -286,3 +286,46 @@ func TestHostTrackerAndConvAdoptParity(t *testing.T) {
 		})
 	}
 }
+
+// 接管仍在运行的进程时：不把历史记录里的 effort 当成用户显式覆盖，且 initialize 返回的 current_model 覆盖历史变体模型 ID。
+func TestAdoptIgnoresHistoryEffortAndUsesInitCurrentModel(t *testing.T) {
+	h := newHarness(t)
+	h.history = HistoryResult{
+		Model:  "gemini-4-neon-xhigh",
+		Effort: "xhigh",
+		Events: []HistoryEvent{histUser("u1", "在跑了")},
+	}
+	h.m.Adopt([]Hosted{{
+		Key:     "agy-live",
+		Session: "s-agy-live",
+		File:    "/agy-live.jsonl",
+		Harness: "agy",
+		Cwd:     "/w",
+		Lines:   2,
+		Busy:    true,
+	}})
+	waitAttachCount(t, h, 1)
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-agy-live", "cwd": "/w", "harness": "agy"})
+	c := h.conv(1, "a")
+	h.settle(c)
+
+	// 接管时未从历史恢复为显式 effort 覆盖，且历史变体模型先占位
+	if got := h.state(1, "effort"); got != nil {
+		t.Fatalf("adopt 时不应从历史恢复 effort 显式覆盖，实际 %v", got)
+	}
+	if got := h.state(1, "reported_model"); got != "gemini-4-neon-xhigh" {
+		t.Fatalf("initialize 前 reported_model = %v，want gemini-4-neon-xhigh", got)
+	}
+
+	l := linkOf(t, h, "agy-live")
+	initReqs := l.lines("control_request/initialize")
+	if len(initReqs) == 0 {
+		t.Fatal("adopt 后未发出 initialize 请求")
+	}
+	initReqID := initReqs[0]["request_id"].(string)
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"current_model":"gemini-4-neon"}}}`)
+	if got := h.state(1, "reported_model"); got != "gemini-4-neon" {
+		t.Fatalf("initialize current_model 未覆盖历史变体模型：%v", got)
+	}
+}

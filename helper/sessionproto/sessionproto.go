@@ -133,7 +133,7 @@ func IsOrchestratorModel(id string) bool {
 
 // SplitEffortVariant 将带思考强度后缀的变体模型 ID（如 "gemini-4-neon-high"）拆为基础模型 ID 与档位名。
 func SplitEffortVariant(id string) (base, level string, ok bool) {
-	for _, lv := range EffortLevels {
+	for _, lv := range KnownEffortLevels {
 		if b, found := strings.CutSuffix(id, "-"+lv); found && b != "" {
 			return b, lv, true
 		}
@@ -143,7 +143,7 @@ func SplitEffortVariant(id string) (base, level string, ok bool) {
 
 // StripDisplayEffortSuffix 去掉模型展示名末尾附带的英文思考强度后缀（如 " (High)"）。
 func StripDisplayEffortSuffix(name string) string {
-	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
+	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)", " (Ultra)"} {
 		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
 			return trimmed
 		}

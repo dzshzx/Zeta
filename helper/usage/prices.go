@@ -187,7 +187,7 @@ func normTool(tool string) string {
 }
 
 func stripEffortSuffix(name string) string {
-	for _, lv := range sessionproto.EffortLevels {
+	for _, lv := range sessionproto.KnownEffortLevels {
 		if trimmed, ok := strings.CutSuffix(name, "-"+lv); ok && trimmed != "" {
 			return trimmed
 		}
@@ -252,6 +252,13 @@ func NormalizeModel(tool, model string) string {
 	if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
 		name = trimmed
 	}
+	if alias, ok := modelAliases[name]; ok {
+		return alias
+	}
+	if _, ok := basePrices[name]; ok {
+		return name
+	}
+	name = stripEffortSuffix(name)
 	if alias, ok := modelAliases[name]; ok {
 		return alias
 	}

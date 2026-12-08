@@ -726,4 +726,22 @@ class SettingsBackupTest {
         assertEquals("auto", migratedRule.permissionMode)
         assertTrue(migratedRule.allowAll)
     }
+
+    @Test
+    fun assistantEffortUltraRoundTripsCleanly() {
+        val prefs = mapOf<String, Any?>("assistantEffort" to "ultra")
+        val exported = export(prefs)
+        val parsed = valid(exported)
+        assertTrue(parsed.skipped.isEmpty())
+        assertEquals(JsonPrimitive("ultra"), parsed.values["assistantEffort"])
+
+        val plan = SettingsBackup.plan(parsed, emptyMap<String, Any?>())
+        val change = plan.changes.single { it.key == "assistantEffort" }
+        assertEquals("极致", change.to)
+        val writes = SettingsBackup.writes(parsed, plan)
+        assertEquals("ultra", writes["assistantEffort"])
+
+        val samePlan = SettingsBackup.plan(parsed, prefs)
+        assertTrue(samePlan.changes.none { it.key == "assistantEffort" })
+    }
 }

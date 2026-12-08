@@ -212,7 +212,7 @@ struct EffortMenu: View {
     @Environment(AppModel.self) private var model
     let composer: ComposerState
 
-    static let levels = ["low", "medium", "high", "xhigh", "max"]
+    static let levels = ["low", "medium", "high", "xhigh", "max", "ultra"]
 
     static func name(_ value: String) -> String {
         switch value {
@@ -230,13 +230,20 @@ struct EffortMenu: View {
         composer.effortLevels ?? Self.levels
     }
 
+    private var pickerLevels: [String] {
+        guard !composer.effort.isEmpty, !availableLevels.contains(composer.effort) else {
+            return availableLevels
+        }
+        return availableLevels + [composer.effort]
+    }
+
     @ViewBuilder
     var body: some View {
         if !availableLevels.isEmpty {
             Menu {
                 Picker("思考强度", selection: choice) {
                     Text("默认").tag("")
-                    ForEach(availableLevels, id: \.self) { level in
+                    ForEach(pickerLevels, id: \.self) { level in
                         Text(Self.name(level)).tag(level)
                     }
                 }

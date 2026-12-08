@@ -134,3 +134,34 @@ func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
 		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Gemini 4 Neon", specFromCatalog.InUse)
 	}
 }
+
+func TestBuildModelMenuDefaultVariantAndEffortFallbackLists(t *testing.T) {
+	catalogModels := []ModelOption{
+		{Value: DefaultModel, DisplayName: "Default", ResolvedModel: "gemini-4-neon"},
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon", SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+	}
+	spec := BuildModelMenu(ModelMenuInput{
+		State: State{
+			Harness:       sessionproto.HarnessAgy,
+			ReportedModel: "gemini-4-neon-xhigh",
+			Process:       true,
+			Models:        []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
+		},
+		HarnessModels: catalogModels,
+		Tool:          sessionproto.HarnessAgy,
+		Ready:         true,
+	})
+	if !spec.InUseIsDefault || spec.InUse != "Gemini 4 Neon" {
+		t.Fatalf("expected InUseIsDefault=true and InUse=Gemini 4 Neon, got %+v", spec)
+	}
+	xhigh := "xhigh"
+	eff := BuildEffortSpec(State{
+		Harness:       sessionproto.HarnessAgy,
+		ReportedModel: "gemini-4-neon-xhigh",
+		Effort:        &xhigh,
+		Models:        []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
+	}, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions)
+	if !slices.Equal(eff.Levels, []string{"low", "medium", "high", "xhigh"}) || eff.ActiveIndex != 4 {
+		t.Fatalf("BuildEffortSpec across State.Models and menu fallback = %+v", eff)
+	}
+}

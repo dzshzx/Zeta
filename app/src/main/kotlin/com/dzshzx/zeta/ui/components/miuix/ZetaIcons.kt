@@ -487,14 +487,15 @@ object ZetaIcons {
      * [ROUND_OUTER]，和输入栏的上下文圆环（UsageControls 的 ContextRing）一样大。每次调用都新建，调用方自己缓存（思考强度按钮按档位建好一组）。
      */
     fun gauge(level: Int, steps: Int): ImageVector = icon {
+        val count = steps.coerceAtLeast(1)
         val cx = 12f
         val cy = 12f
         val radius = (ROUND_OUTER - STROKE) / 2
         val span = 240f
         val first = 150f
-        val step = span / steps
-        val gap = 6f * 5 / steps
-        repeat(steps) { i ->
+        val step = span / count
+        val gap = maxOf(6f * 5 / count, 6.8f)
+        repeat(count) { i ->
             val start = first + i * step + gap
             val end = first + (i + 1) * step - gap
             val (x0, y0) = polar(cx, cy, radius, start)
@@ -502,11 +503,19 @@ object ZetaIcons {
             val arc =
                 PathBuilder()
                     .moveTo(x0, y0)
-                    .arcTo(radius, radius, 0f, isMoreThanHalf = false, isPositiveArc = true, x1, y1)
+                    .arcTo(
+                        radius,
+                        radius,
+                        0f,
+                        isMoreThanHalf = (end - start) > 180f,
+                        isPositiveArc = true,
+                        x1,
+                        y1,
+                    )
                     .nodes
             line(arc, alpha = if (i < level) 1f else 0.4f)
         }
-        val angle = if (level == 0) 270f else first + (level.coerceAtMost(steps) - 0.5f) * step
+        val angle = if (level <= 0) 270f else first + (level.coerceAtMost(count) - 0.5f) * step
         val (nx, ny) = polar(cx, cy, 5.5f, angle)
         line(PathBuilder().moveTo(cx, cy).lineTo(nx, ny).nodes)
         solid("M$cx ${cy}m-1.7 0a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0Z")

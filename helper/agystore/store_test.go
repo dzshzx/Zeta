@@ -425,3 +425,47 @@ func TestSummarizeFormatsShellPreview(t *testing.T) {
 		t.Fatalf("SearchTranscript = (%q, %q, %v), want (user, ! git status, true)", role, txt, hit)
 	}
 }
+
+func TestWriteZetaMetaPreservesAndClearsEffort(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "11111111-2222-3333-4444-555555555566"
+	if err := os.MkdirAll(filepath.Join(agyDir, "brain", sid), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	WriteZetaMeta(agyDir, sid, ZetaMeta{Cwd: "/w", Model: "gemini-4-neon", Effort: "xhigh"})
+	// 只更新标题时保留已持久化的思考强度
+	WriteZetaMeta(agyDir, sid, ZetaMeta{Title: "新标题"})
+	got := ReadZetaMeta(agyDir, sid)
+	if got.Title != "新标题" || got.Model != "gemini-4-neon" || got.Effort != "xhigh" {
+		t.Fatalf("只更新标题后应保留 Effort：%#v", got)
+	}
+
+	// ClearEffort 为真时显式清空思考强度（例如切换到不可调模型）
+	WriteZetaMeta(agyDir, sid, ZetaMeta{Model: "gemini-pro-orchestrator-neon", ClearEffort: true})
+	got = ReadZetaMeta(agyDir, sid)
+	if got.Model != "gemini-pro-orchestrator-neon" || got.Effort != "" || got.Title != "新标题" {
+		t.Fatalf("ClearEffort 后应清空 Effort 且保留其余字段：%#v", got)
+	}
+
+	// 并发分别更新标题与模型/思考强度时，两个字段都保留不互相覆盖
+	done := make(chan struct{}, 2)
+	go func() {
+		for range 20 {
+			WriteZetaMeta(agyDir, sid, ZetaMeta{Title: "并发标题"})
+		}
+		done <- struct{}{}
+	}()
+	go func() {
+		for range 20 {
+			WriteZetaMeta(agyDir, sid, ZetaMeta{Model: "gemini-4-neon", Effort: "high"})
+		}
+		done <- struct{}{}
+	}()
+	<-done
+	<-done
+	got = ReadZetaMeta(agyDir, sid)
+	if got.Title != "并发标题" || got.Model != "gemini-4-neon" || got.Effort != "high" {
+		t.Fatalf("并发合并写元数据丢失字段：%#v", got)
+	}
+}
