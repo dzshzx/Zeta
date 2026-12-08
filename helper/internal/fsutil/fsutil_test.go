@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 func TestFixUTF8ReplacesMaximalSubparts(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"ok 中文":                 "ok 中文",
 		"a\xe4\xb8b":            "a\ufffdb",
@@ -33,6 +35,7 @@ func TestFixUTF8ReplacesMaximalSubparts(t *testing.T) {
 }
 
 func TestRuneHelpersCountCharacters(t *testing.T) {
+	t.Parallel()
 	s := strings.Repeat("长", MaxText+5)
 	clipped := ClipText(s)
 	if !strings.HasSuffix(clipped, TruncMark) || RuneLen(strings.TrimSuffix(clipped, TruncMark)) != MaxText {
@@ -56,6 +59,7 @@ func TestRuneHelpersCountCharacters(t *testing.T) {
 }
 
 func TestAttachedNames(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"[Attached file: /home/u/a.txt]":         "a.txt",
 		`[Attached folder: @"/srv/data/"]`:       "data",
@@ -77,6 +81,7 @@ func TestAttachedNames(t *testing.T) {
 }
 
 func TestParseJSONKeepsNumbersAndRejectsTrailingData(t *testing.T) {
+	t.Parallel()
 	v, ok := ParseObject([]byte(`{"a":1e6,"b":12345678901234567890,"c":1.50,"d":-0}` + "\r\n"))
 	if !ok {
 		t.Fatal("not parsed")
@@ -108,6 +113,7 @@ func TestParseJSONKeepsNumbersAndRejectsTrailingData(t *testing.T) {
 }
 
 func TestTruthyFollowsJSONEmptiness(t *testing.T) {
+	t.Parallel()
 	falsy := []any{nil, false, "", json.Number("0"), json.Number("-0.0"), json.Number("0e5"), []any{}, Obj{}}
 	truthyList := []any{true, "x", json.Number("1e-3"), json.Number("1e400"), []any{nil}, Obj{"a": nil}}
 	for _, v := range falsy {
@@ -126,6 +132,7 @@ func TestTruthyFollowsJSONEmptiness(t *testing.T) {
 }
 
 func TestSpacedJSONKeepsKeyOrder(t *testing.T) {
+	t.Parallel()
 	got, ok := SpacedJSON([]byte(`{"b":1,"a":{"z":[1,2.5,"x\"y\\z\u0001"],"y":null},"c":true,"d":"中文\t","e":[],"f":{}}`))
 	want := `{"b": 1, "a": {"z": [1, 2.5, "x\"y\\z\u0001"], "y": null}, "c": true, "d": "中文\t", "e": [], "f": {}}`
 	if !ok || got != want {
@@ -137,6 +144,7 @@ func TestSpacedJSONKeepsKeyOrder(t *testing.T) {
 }
 
 func TestRealPathResolvesLikeTheOldHelper(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	real := RealPath(dir)
 	must := func(err error) {
@@ -169,6 +177,7 @@ func TestRealPathResolvesLikeTheOldHelper(t *testing.T) {
 }
 
 func TestTextTruncationAndFirstLine(t *testing.T) {
+	t.Parallel()
 	if got := TruncateRunes("中文测试", 4); got != "中文测试" {
 		t.Fatalf("TruncateRunes exact = %q", got)
 	}
@@ -190,6 +199,7 @@ func TestTextTruncationAndFirstLine(t *testing.T) {
 }
 
 func TestSafePathSegmentAndResolveContainedPath(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "a\x00b"} {
 		if IsSafePathSegment(bad) {
 			t.Errorf("IsSafePathSegment(%q) = true, want false", bad)
@@ -231,5 +241,66 @@ func TestSafePathSegmentAndResolveContainedPath(t *testing.T) {
 	}
 	if _, err := ResolveContainedPath(base, base); !errors.Is(err, ErrPathOutsideBase) {
 		t.Fatalf("ResolveContainedPath(base itself) err = %v, want ErrPathOutsideBase", err)
+	}
+}
+
+func TestLinkExecutableAndFallbackCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	// 1. LinkExecutable 产出可执行的当前进程副本（硬链接或回退复制）。
+	dstExe := filepath.Join(dir, "self-bin")
+	if err := LinkExecutable(dstExe); err != nil {
+		t.Fatalf("LinkExecutable: %v", err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfInfo, err := os.Stat(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstInfo, err := os.Stat(dstExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dstInfo.Size() != selfInfo.Size() || dstInfo.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("dstExe stat mismatch: size=%d (want %d), mode=%v", dstInfo.Size(), selfInfo.Size(), dstInfo.Mode())
+	}
+
+	// 2. 同文件系统优先硬链接，共享 inode。
+	src := filepath.Join(dir, "src-bin")
+	if err := os.WriteFile(src, []byte("#!/bin/sh\necho hi\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcInfo, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(dir, "linked-bin")
+	if err := linkOrCopyExecutable(src, linked, os.Link); err != nil {
+		t.Fatalf("linkOrCopyExecutable(os.Link): %v", err)
+	}
+	linkedInfo, err := os.Stat(linked)
+	if err != nil || !os.SameFile(srcInfo, linkedInfo) {
+		t.Fatalf("expected hardlink sharing inode: same=%v err=%v", os.SameFile(srcInfo, linkedInfo), err)
+	}
+
+	// 3. 硬链接失败（如跨设备 EXDEV）时回退为流式复制并保留 0o755 权限。
+	copied := filepath.Join(dir, "copied-bin")
+	if err := linkOrCopyExecutable(src, copied, func(string, string) error { return syscall.EXDEV }); err != nil {
+		t.Fatalf("linkOrCopyExecutable(EXDEV): %v", err)
+	}
+	copiedInfo, err := os.Stat(copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(srcInfo, copiedInfo) || copiedInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("expected independent 0755 copy: same=%v perm=%v", os.SameFile(srcInfo, copiedInfo), copiedInfo.Mode().Perm())
+	}
+	gotBytes, err := os.ReadFile(copied)
+	if err != nil || string(gotBytes) != "#!/bin/sh\necho hi\n" {
+		t.Fatalf("copied content = %q, err=%v", gotBytes, err)
 	}
 }

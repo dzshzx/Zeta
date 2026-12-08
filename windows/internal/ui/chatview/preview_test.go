@@ -61,7 +61,7 @@ func mustClick(t *testing.T, tt *ui.Tester, text string) {
 // TestPreviews 把各场景画成 PNG（简体中文浅色、深色，英文浅色）写到 $ZETA_PREVIEW_DIR，人工看样子（不做像素比对）。
 // 没设这个变量时每个场景只按浅色中文摆一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	shot := testPNG(t, 640, 400)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	for _, scene := range previewScenes(t) {

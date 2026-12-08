@@ -504,6 +504,7 @@ func TestCodexRolloutReadingsDedupeAndDetectDrop(t *testing.T) {
 }
 
 func TestOpenDBRebuildsCorruptAndKeepsLocked(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "usage.db")
 	if err := os.WriteFile(dbPath, []byte("not a sqlite file"), 0o600); err != nil {

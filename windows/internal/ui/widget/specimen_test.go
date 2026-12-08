@@ -47,6 +47,9 @@ func TestStatusTones(t *testing.T) {
 // TestSpecimenPreviews 在设了 ZETA_PREVIEW_DIR 时把基础零件与状态语义样板画成浅色、深色两张 PNG。
 func TestSpecimenPreviews(t *testing.T) {
 	dir := os.Getenv("ZETA_PREVIEW_DIR")
+	if testing.Short() && dir == "" {
+		t.Skip("preview tests run only in full gate or with ZETA_PREVIEW_DIR")
+	}
 	for _, tc := range []struct {
 		name string
 		dark bool

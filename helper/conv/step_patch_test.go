@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -78,7 +79,7 @@ func TestWorkGroupStepPatchLinearPayload(t *testing.T) {
 		mu.Unlock()
 	}
 
-	c := New("c-patch", Spec{Cwd: "/w"}, Deps{}, send)
+	c := New("c-patch", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
 
 	if err := c.Hold(1, "w1", Options{ImageRefs: true, ItemAppend: true, LeanSteps: true, StepPatch: true}); err != nil {
@@ -192,7 +193,7 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 		}
 	}
 
-	c := New("c-coal", Spec{Cwd: "/w"}, Deps{}, send)
+	c := New("c-coal", Spec{Cwd: "/w"}, Deps{PublishDelay: 2 * time.Millisecond}, send)
 	defer c.close()
 	if err := c.Hold(1, "w1", Options{ItemAppend: true, LeanSteps: true, StepPatch: true}); err != nil {
 		t.Fatal(err)

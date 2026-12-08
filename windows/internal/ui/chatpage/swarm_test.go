@@ -416,7 +416,7 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 
 // TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的浅色与深色 PNG 预览图。
 func TestSwarmBoardPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	looks := uitest.PreviewLooks(dir, uitest.Look{Lang: "zh-Hans", Dark: false}, uitest.Look{Lang: "zh-Hans", Dark: true})
 	pushPreview := `{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":16,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":12,"total":16,"lastPostTime":"21:53",
@@ -459,7 +459,7 @@ func TestSwarmBoardPreviews(t *testing.T) {
 			look.Speak(t, f.tt)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(look.Dark)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}

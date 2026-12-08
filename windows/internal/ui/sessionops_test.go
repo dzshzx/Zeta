@@ -328,7 +328,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 
 // TestSessionOpsPreviews 在设了 ZETA_PREVIEW_DIR 时把侧栏的右键菜单、多选、删除确认和接管卡片画成 PNG（浅色、深色）。
 func TestSessionOpsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := map[string]func(t *testing.T, f *chatFixture){
 		"session-menu": func(t *testing.T, f *chatFixture) {
 			if err := f.tt.RightClick("看看日志"); err != nil {
@@ -362,7 +362,7 @@ func TestSessionOpsPreviews(t *testing.T) {
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(dark)
 			setup(t, f)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()

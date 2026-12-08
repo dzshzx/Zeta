@@ -113,6 +113,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, clients: map[int]*fakeClient{}}
 	deps := Deps{
+		PublishDelay: 2 * time.Millisecond,
 		Host: HostRuntime{
 			Attach: func(key string, from int) (Link, error) {
 				h.mu.Lock()

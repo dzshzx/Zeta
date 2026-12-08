@@ -302,7 +302,7 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 
 // TestAgentTreePreviews 在设了 ZETA_PREVIEW_DIR 时生成 4 张浅色中文真实整窗预览截图。
 func TestAgentTreePreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	look := uitest.Look{Lang: "zh-Hans", Dark: false}
 
 	save := func(t *testing.T, f *chatFixture, filename string) {
@@ -310,7 +310,7 @@ func TestAgentTreePreviews(t *testing.T) {
 		look.Speak(t, f.tt)
 		f.tt.SetTitleBar(uitest.WindowTitleBar)
 		f.tt.SetDark(look.Dark)
-		f.tt.Advance(2 * time.Second)
+		uitest.SettlePreview(f.tt, dir, 2*time.Second)
 		f.tt.Frame()
 		uitest.SavePreview(t, dir, filename, func() image.Image {
 			return uitest.WithCaptionButtons(f.tt.Image(), look.Dark)

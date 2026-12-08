@@ -139,7 +139,7 @@ func TestMcpStatePrefersServerTerminalState(t *testing.T) {
 
 // 工具权限写入带上当前快照的 ExpectedVersion；批量操作确认弹窗直接使用核心生成的 Summary。
 func TestPermissionsExpectedVersionAndBulkSummary(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	var gotVersion string
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {
@@ -177,7 +177,7 @@ func TestPermissionsExpectedVersionAndBulkSummary(t *testing.T) {
 
 // RefreshDefaults 将远端 autoCompactEnabled 同步到本地；切换自动压缩在远端失败时弹错且不修改本地偏好。
 func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	remoteOff := false
 	failSync := true
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
@@ -217,7 +217,7 @@ func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
 // 切换自动压缩时后台只改远端，本机这项设置回到界面线程才写：本机这几项（自动压缩、压缩时机、自动标题）存在同一串里，
 // 读改写整串，后台写会和界面线程上改自动标题交错，丢掉其中一项。
 func TestAutoCompactWritesLocalOnTheUIThread(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		if method == "config.defaults.setAutoCompact" {
 			on, _ := params["value"].(bool)

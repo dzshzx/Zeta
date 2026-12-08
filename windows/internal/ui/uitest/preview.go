@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
@@ -45,9 +46,28 @@ func (l Look) Speak(t *testing.T, tt *ui.Tester) {
 	tt.SetLocale(l.Lang)
 }
 
-// PreviewDir 是预览图写到的目录（环境变量 ZETA_PREVIEW_DIR），没设时为空。没设时各包的预览测试照样把每个场景搭一遍、
-// 只是不画：合入前检查靠这一遍拦住搭不起来的场景（按钮改了名、流程变了）。
-func PreviewDir() string { return os.Getenv("ZETA_PREVIEW_DIR") }
+// PreviewDir 是预览图写到的目录（环境变量 ZETA_PREVIEW_DIR）；在 -short 且未设目录时跳过当前测试。
+// 设了目录或在全量检查下不跳过：各包的预览测试会把每个场景搭一遍，全量检查靠这一遍拦住搭不起来的场景。
+func PreviewDir(t testing.TB) string {
+	t.Helper()
+	dir := os.Getenv("ZETA_PREVIEW_DIR")
+	if dir == "" && testing.Short() {
+		t.Skip("preview tests run only in full gate or with ZETA_PREVIEW_DIR")
+	}
+	return dir
+}
+
+// SettlePreview 在未生成预览图（dir == ""）时临时开启 ReduceMotion 再推进 d，跳过 60 FPS 逐帧动画光栅化、
+// 仍触发终点计时器（如悬停气泡或滚动终点），随后恢复偏好设置；设了 ZETA_PREVIEW_DIR 时照常调用 Advance(d) 跑完整动画。
+func SettlePreview(tt *ui.Tester, dir string, d time.Duration) {
+	if dir == "" {
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Advance(d)
+		tt.SetPreferences(ui.Preferences{})
+		return
+	}
+	tt.Advance(d)
+}
 
 // PreviewLooks 是场景要搭的几种样子：dir 不空时是 looks 的全部（没给时是 Looks），空时只搭第一种。
 func PreviewLooks(dir string, looks ...Look) []Look {

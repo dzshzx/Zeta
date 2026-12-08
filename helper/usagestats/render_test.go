@@ -142,6 +142,7 @@ func TestRenderTextMatchesSavedSample(t *testing.T) {
 }
 
 func TestRenderTextWithoutSourcesListsOnlyWarnings(t *testing.T) {
+	t.Parallel()
 	got := renderText(&Result{Sources: map[string]*SourceBlock{}, Warnings: []string{"x"}})
 	if got != "warning: x" {
 		t.Errorf("renderText = %q，期望 %q", got, "warning: x")

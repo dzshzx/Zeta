@@ -25,7 +25,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// settingsFixture 是设置各页的窗口：假设备的对话连接上，config.* 交给跑在临时 HOME 里的真 zeta-helper serve（cfgtest），
+// settingsFixture 是设置各页的窗口：假设备的对话连接上，config.*、diag.* 默认返回 {} 桩，调用 ensureServe 后才把它们交给跑在临时 HOME 里的真 zeta-helper serve（cfgtest）；
 // accounts.*、quota.* 照 docs/core.md 的格式答。后台的活当场跑，交回主线程的排进队列，until 在测试的 goroutine 上执行。
 // 邮箱都是 example.com 的假数据。
 type settingsFixture struct {
@@ -43,7 +43,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &settingsFixture{serve: cfgtest.Start(t), posts: make(chan func(), 1000), updates: &fakeUpdates{}}
+	f := &settingsFixture{posts: make(chan func(), 1000), updates: &fakeUpdates{}}
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
@@ -68,10 +68,21 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	return f
 }
 
-// answer 是假 serve 的应答：config.*、diag.* 交给真的，账号和额度照格式编。
+// ensureServe 在测试主 goroutine 启动真实的 zeta-helper serve（cfgtest），仅用于需要读写磁盘配置或日志的用例。
+func (f *settingsFixture) ensureServe(t *testing.T) {
+	t.Helper()
+	if f.serve == nil {
+		f.serve = cfgtest.Start(t)
+	}
+}
+
+// answer 是假 serve 的应答：config.*、diag.* 在未启动真 serve 时返回 {} 桩，启动后交给真 serve；账号和额度照格式编。
 func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 	switch {
 	case strings.HasPrefix(c.Method, "config."), strings.HasPrefix(c.Method, "diag."):
+		if f.serve == nil {
+			return json.RawMessage("{}"), nil
+		}
 		return f.serve.Call(context.Background(), c.Method, c.Params)
 	case c.Method == "accounts.list" && f.relay != "":
 		return json.RawMessage(`{"current":null,"accounts":[{"name":"claude","email":"a@example.com","subscription":"max"}],` +
@@ -230,6 +241,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 
 func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	f := newSettingsFixture(t)
+	f.ensureServe(t)
 	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
 	x := f.withHosts(t, "box")[0]
 	f.tt.SetSize(1280, 1800)
@@ -275,7 +287,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 
 // TestSettingsPreviews 在设了 ZETA_PREVIEW_DIR 时把设置页、设备页（含默认模型的下拉和「更多模型」）、账号与额度、诊断（清单、点开的日志、运行日志）、关于（有新版本）、界面缩放 125% 的设置页画成 PNG（浅色、深色）。
 func TestSettingsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := []struct {
 		name   string
 		height int
@@ -345,6 +357,7 @@ func TestSettingsPreviews(t *testing.T) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
 			dark := look.Dark
 			f := newSettingsFixture(t)
+			f.ensureServe(t)
 			f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet","permissions":{"defaultMode":"acceptEdits"}}`)
 			f.updates.available = true
 			f.withHosts(t, "box")
@@ -352,7 +365,7 @@ func TestSettingsPreviews(t *testing.T) {
 			f.tt.SetDark(dark)
 			s.open(t, f)
 			f.tt.Move(1275, 5) // 指针挪开，不留悬停的底色
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()
@@ -387,8 +400,8 @@ func TestUsagePopoverShowsQuota(t *testing.T) {
 
 // 自动检查查到新版本时窗口底部提示一句，点「查看」进关于页；关掉就不再显示。
 func TestUpdateNotice(t *testing.T) {
-	f := newSettingsFixture(t)
-	f.updates.available = true
+	f := newFixture(t)
+	f.app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: &fakeUpdates{available: true}, Prefs: f.hub.Settings()}
 	f.app.ShowUpdate("0.9.0")
 	f.tt.Frame()
 	f.see(t, "Zeta 0.9.0 已发布，可在设置中更新", "查看")
@@ -406,8 +419,8 @@ func TestUpdateNotice(t *testing.T) {
 
 // 几何回归：updateBar 的「查看」与关闭按钮同为 32 DIP，关闭按钮悬停提示气泡清晰浮于卡片顶边框之上不压边。
 func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
-	f := newSettingsFixture(t)
-	f.updates.available = true
+	f := newFixture(t)
+	f.app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: &fakeUpdates{available: true}, Prefs: f.hub.Settings()}
 	f.app.ShowUpdate("0.9.0")
 	f.tt.Frame()
 

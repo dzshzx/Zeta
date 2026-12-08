@@ -45,6 +45,7 @@ func TestConversationThroughCore(t *testing.T) {
 {"steps":[{"text":"慢慢说","chunk":2,"delay":200},{"pause":20000}]}
 {"steps":[{"text":"收到插话"}]}
 {"steps":[{"pause":20000}]}
+{"steps":[{"text":"重连后继续"}]}
 `)
 	h := e.hub
 
@@ -111,15 +112,24 @@ func TestConversationThroughCore(t *testing.T) {
 	e.until(t, "停下", func() bool { return e.finished(t, chat.OutcomeStopped) })
 	e.record("stopped")
 
-	// 断线：重连以后接着这个会话重新打开，条目整份再来一份
+	// 断线：重连以后接着这个会话重新打开，条目整份再来一份，且原托管进程继续接下一轮
 	session, before := e.state.Session, e.texts()
+	pid := e.hostedPid(t)
+	dialed := e.server.Dialed()
 	e.server.DropAll()
 	e.until(t, "看到断线", func() bool { return h.ConvLinkProblem(convID) != "" })
 	e.until(t, "重连以后重新打开", func() bool { return h.ConvLinkProblem(convID) == "" && e.connected && e.fulls == 2 })
+	if e.server.Dialed() <= dialed {
+		t.Fatal("断线以后没有重新连 SSH")
+	}
 	if e.state.Session != session || !slices.Equal(e.texts(), before) {
 		t.Fatalf("重新打开后：会话 %s（原来 %s），条目 %v", e.state.Session, session, e.texts())
 	}
 	e.record("reopened")
+	e.turn(t, "重连后继续问", "重连后继续")
+	if got := e.hostedPid(t); got != pid {
+		t.Fatalf("托管进程换了（%d → %d）：不是接回原来的那个", pid, got)
+	}
 
 	// 结束进程、关掉对话
 	e.do(t, func(conv *chat.Conversation) error { return conv.End(e.ctx()) })
@@ -373,6 +383,36 @@ func (e *e2e) do(t *testing.T, f func(conv *chat.Conversation) error) {
 func (e *e2e) send(t *testing.T, text string) {
 	t.Helper()
 	e.do(t, func(conv *chat.Conversation) error { return conv.Send(e.ctx(), coreapi.Outgoing{Text: text}) })
+}
+
+// turn 发 text，等这一轮答完、最后一条回答是 answer。
+func (e *e2e) turn(t *testing.T, text, answer string) {
+	t.Helper()
+	e.send(t, text)
+	e.until(t, text+" 答完", func() bool { return e.finished(t, chat.OutcomeDone) })
+	if got := e.last(); got != "answer:"+answer {
+		t.Fatalf("%s 的回答：%q（条目 %v）", text, got, e.texts())
+	}
+}
+
+// hostedPid 是那台设备上唯一一个托管目录里 meta.json 记的进程号。
+func (e *e2e) hostedPid(t *testing.T) int {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(e.server.Home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("托管目录应有一个：%v %v", files, err)
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(b, &meta); err != nil || meta.PID <= 0 {
+		t.Fatalf("%s：%v", files[0], err)
+	}
+	return meta.PID
 }
 
 // sessionLike 是录下的推送里每次不同的会话号、消息号这类 UUID。

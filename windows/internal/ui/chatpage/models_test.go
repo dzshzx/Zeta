@@ -191,7 +191,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.see(t, "Opus", "Sonnet")
 }
 
-// Antigravity ≥2 个 Orchestrator 预设收进 Orchestrator 子菜单，选中后按钮写完整名、子菜单旁写短名。
+// Antigravity ≥2 个 Orchestrator 预设收进 Orchestrator 子菜单，选中后按钮与用量弹框都写完整名、子菜单旁写短名。
 func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -221,7 +221,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	if got := f.sent("conv.model"); !slices.Equal(got, []string{`{"conv":"w1","value":"gemini-pro-orchestrator-neon"}`}) {
 		t.Fatalf("选择 Orchestrator 预设：%q", got)
 	}
-	f.push(`"model":"gemini-pro-orchestrator-neon"`)
+	f.push(`"model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
 	f.see(t, "Orchestrator (Neon)")
 	f.click(t, "Orchestrator (Neon)")
 	texts := f.tt.Texts()
@@ -232,6 +232,10 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	if n < 0 || n+1 >= len(texts) || texts[n+1] != "Neon" {
 		t.Fatalf("Orchestrator 旁边没写选中的预设：%q", texts)
 	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	f.click(t, "上下文")
+	f.see(t, "Orchestrator (Neon)")
 }
 
 // SetDefaultModel 变更中转默认模型后，必须递增 source.Gen 以刷新缓存的 ModelMenuSpec 按钮文案。

@@ -399,15 +399,21 @@ func (c *Conversation) allHoldersAway() bool {
 	return true
 }
 
+func (c *Conversation) publishDelay() time.Duration {
+	if c.allHoldersAway() {
+		return awayPublishDelay
+	}
+	if c.deps.PublishDelay > 0 {
+		return c.deps.PublishDelay
+	}
+	return publishDelay
+}
+
 // changed 记下有变化，稍后合成一次推出去。
 func (c *Conversation) changed() {
 	c.dirty = true
 	if c.flushTimer == nil {
-		delay := publishDelay
-		if c.allHoldersAway() {
-			delay = awayPublishDelay
-		}
-		c.flushTimer = time.AfterFunc(delay, func() { c.do(c.flush) })
+		c.flushTimer = time.AfterFunc(c.publishDelay(), func() { c.do(c.flush) })
 	}
 }
 

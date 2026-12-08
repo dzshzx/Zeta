@@ -126,7 +126,7 @@ func decodeAgySave(params map[string]any) (agySave, error) {
 func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]agySave) {
 	t.Helper()
 	var saves []agySave
-	f := newFixture(t, Options{Harness: "agy"})
+	f := newMemFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {
 		case "config.agy.settings.read":
@@ -241,7 +241,7 @@ func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 	initial := coreapi.AgySettings{
 		SandboxProxy: coreapi.AgySandboxProxy{HasPassword: true},
 	}
-	f := newFixture(t, Options{Harness: "agy"})
+	f := newMemFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
 		if method == "config.agy.settings.read" {
 			return initial, true, nil
@@ -276,7 +276,7 @@ func TestAgySettingsPasswordInputResetsClearFlag(t *testing.T) {
 // 初次加载失败时原地显示错误和重试按钮，点重试后正常加载设置。
 func TestAgySettingsLoadFailureRetry(t *testing.T) {
 	attempts := 0
-	f := newFixture(t, Options{Harness: "agy"})
+	f := newMemFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
 		if method == "config.agy.settings.read" {
 			attempts++

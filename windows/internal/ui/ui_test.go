@@ -266,19 +266,8 @@ func TestRemovingADevice(t *testing.T) {
 	f.see(t, "lab")
 }
 
-func TestNormalizeCwd(t *testing.T) {
-	for in, want := range map[string]string{"~": "/h", "~/a/": "/h/a", " /x//y ": "/x/y", "rel": "", "": ""} {
-		got, ok := hub.NormalizeCwd(in, "/h")
-		if got != want || ok != (want != "") {
-			t.Errorf("%q: %q %v", in, got, ok)
-		}
-	}
-}
-
-// TestPreviews 在设了 ZETA_PREVIEW_DIR 时把几个场景画成 PNG（简体中文浅色、深色，英文浅色，文件名带 -en 看译文挤不挤），给人看样子；不设时每个场景只按浅色中文搭一遍、不画（见 uitest.PreviewDir）。
-// Context.TitleBar 照真窗口给，右上角画出系统按钮的示意（uitest.WithCaptionButtons），看得出整窗的样子。
 func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	scenes := map[string]func(t *testing.T, f *fixture){
 		"empty":   func(*testing.T, *fixture) {},
 		"devices": func(_ *testing.T, f *fixture) { f.devices.Config = []string{"box", "lab"}; f.app.open(pageDevices) },
@@ -323,7 +312,7 @@ func TestPreviews(t *testing.T) {
 			look.Speak(t, f.tt)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(look.Dark)
-			f.tt.Advance(2 * time.Second) // 列表跟到底部的动画走完
+			uitest.SettlePreview(f.tt, dir, 2*time.Second) // 列表跟到底部的动画走完
 			f.tt.Frame()
 			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}

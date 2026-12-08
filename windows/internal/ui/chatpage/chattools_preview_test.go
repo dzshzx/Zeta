@@ -58,7 +58,7 @@ var chatToolScenes = map[string]func(t *testing.T, f *chatFixture){
 
 // TestChatToolPreviews 在设了 ZETA_PREVIEW_DIR 时把 chatToolScenes 画成 PNG（浅色、深色），同 TestPreviews。
 func TestChatToolPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	for name, setup := range chatToolScenes {
 		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
@@ -67,7 +67,7 @@ func TestChatToolPreviews(t *testing.T) {
 			setup(t, f)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(dark)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()

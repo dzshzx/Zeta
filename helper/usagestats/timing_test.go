@@ -93,6 +93,7 @@ func mustScanTiming(t *testing.T, path string) *sessionTiming {
 }
 
 func TestTimingPartsOfOneSession(t *testing.T) {
+	t.Parallel()
 	st := mustScanTiming(t, writeTimingSession(t, t.TempDir()))
 	if st.sub {
 		t.Fatal("主会话文件被当成子代理")
@@ -108,6 +109,7 @@ func TestTimingPartsOfOneSession(t *testing.T) {
 }
 
 func TestTimingClipsToSegment(t *testing.T) {
+	t.Parallel()
 	st := mustScanTiming(t, writeTimingSession(t, t.TempDir()))
 	total, _ := sweepParts(sessionEvents(st, tsAt(0), tsAt(165)))
 	want := [partCount]float64{partModel: 25, partTools: 30, partUser: 100, partOther: 10}
@@ -122,6 +124,7 @@ func TestTimingClipsToSegment(t *testing.T) {
 }
 
 func TestTimingLongStretchAndPriority(t *testing.T) {
+	t.Parallel()
 	turn := func(e float64) []sweepEvent {
 		return []sweepEvent{{0, partCount, 1}, {e, partCount, -1}}
 	}
@@ -159,6 +162,7 @@ func TestTimingLongStretchAndPriority(t *testing.T) {
 }
 
 func TestBashKind(t *testing.T) {
+	t.Parallel()
 	for command, want := range map[string]string{
 		"wt -C /tree land":                         "merge_release",
 		"cd repo && git push origin main":          "merge_release",
@@ -219,6 +223,7 @@ func TestTimeCommandLine(t *testing.T) {
 }
 
 func TestRenderTime(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	writeTimingSession(t, home)
 	segs, warnings := timeReport(home, []float64{tsAt(0), tsAt(330)})

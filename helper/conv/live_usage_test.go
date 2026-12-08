@@ -173,7 +173,8 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 				},
 			},
 		},
-		Poll: PollConfig{LiveUsage: time.Hour},
+		Poll:         PollConfig{LiveUsage: time.Hour},
+		PublishDelay: 2 * time.Millisecond,
 	}, send)
 	defer func() {
 		c.close()

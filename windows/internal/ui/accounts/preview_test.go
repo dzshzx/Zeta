@@ -14,7 +14,7 @@ import (
 // TestPreviews 把账号页和额度明细的几个样子画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看；没设时只按浅色中文把
 // 各场景摆一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	for _, look := range uitest.PreviewLooks(dir) {
 		// shot 换成这一轮的语言画（场景按源语言的文字点控件），画完换回源语言

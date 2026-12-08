@@ -104,6 +104,9 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	if len(ev.updates[0].Upsert) != 1 || ev.updates[0].Upsert[0].Backend != hostlink.LocalBackendID || ev.updates[0].Upsert[0].Label() != "本机会话" {
 		t.Fatalf("unexpected local update: %+v", ev.updates[0])
 	}
+	if len(ev.problems) != 1 || ev.problems[0] != "" {
+		t.Errorf("problems %q", ev.problems)
+	}
 }
 
 func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {

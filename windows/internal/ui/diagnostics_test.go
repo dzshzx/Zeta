@@ -31,6 +31,7 @@ func openDiag(t *testing.T, f *settingsFixture) {
 // showDiag 是 openDiag 加好设备以后的几步（预览图里设备已经加好）。
 func showDiag(t *testing.T, f *settingsFixture) {
 	t.Helper()
+	f.ensureServe(t)
 	f.click(t, "设置")
 	if _, err := f.serve.Call(context.Background(), "diag.files", nil); err != nil {
 		t.Fatal(err)

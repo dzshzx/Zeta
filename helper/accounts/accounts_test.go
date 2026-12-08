@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudeswitch"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
@@ -119,16 +120,8 @@ func (h *testHost) writeBytes(rel string, data []byte, mode os.FileMode) {
 // 紧接着登记、换号会把它当成不带 ZETA_HOST 记号的别人的进程、不等它退出。真 Claude Code 是起来后自己登记的，碰不到这一下。
 func (h *testHost) spawn(name string, env ...string) int {
 	h.t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	data, err := os.ReadFile(self)
-	if err != nil {
-		h.t.Fatal(err)
-	}
 	bin := filepath.Join(h.t.TempDir(), name)
-	if err := os.WriteFile(bin, data, 0o755); err != nil {
+	if err := fsutil.LinkExecutable(bin); err != nil {
 		h.t.Fatal(err)
 	}
 	cmd := exec.Command(bin)

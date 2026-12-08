@@ -27,9 +27,9 @@ func (s scripted) Call(ctx context.Context, method string, params map[string]any
 	return s.Caller.Call(ctx, method, params)
 }
 
-// script 让 answer 认得的方法不经 serve，按它回。
+// script 让 answer 认得的方法不经底层核心，按它回。
 func (f *fixture) script(answer func(method string, params map[string]any) (any, bool, error)) {
-	f.page.opts.Core = coreapi.New(scripted{Caller: f.serve, answer: answer}).WithHarness(f.page.opts.Harness)
+	f.page.opts.Core = coreapi.New(scripted{Caller: f.base, answer: answer}).WithHarness(f.page.opts.Harness)
 }
 
 // queued 让后台的活不再当场跑：排进返回的队列，测试按想要的先后逐个执行（每个连同交回主线程的那步一起做完）。
@@ -71,7 +71,7 @@ func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 		{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"},
 		{Name: "proj-srv", Scope: "project", Type: "stdio", Command: "echo"},
 	}
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {
 		case "config.mcp.list":
@@ -151,7 +151,7 @@ func TestLateReloadOfAPageIsDropped(t *testing.T) {
 			answer: func(item string) any { return []coreapi.AgySidecar{{ID: item, DisplayName: item}} }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t, Options{Harness: c.harness})
+			f := newMemFixture(t, Options{Harness: c.harness})
 			item := "fresh" // 读取结果：测试在执行前一次读取前换成 stale，当作它在早先的时刻读到的
 			f.script(func(method string, _ map[string]any) (any, bool, error) {
 				switch method {
@@ -270,7 +270,7 @@ func TestLateBack(t *testing.T) {
 	})
 
 	t.Run("delMem", func(t *testing.T) {
-		f := newFixture(t, Options{})
+		f := newMemFixture(t, Options{})
 		f.script(func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
 			case "config.memory.read":
@@ -304,7 +304,7 @@ func TestLateBack(t *testing.T) {
 	})
 
 	t.Run("delMcp", func(t *testing.T) {
-		f := newFixture(t, Options{})
+		f := newMemFixture(t, Options{})
 		f.script(func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
 			case "config.mcp.list":
@@ -338,9 +338,9 @@ func TestLateBack(t *testing.T) {
 
 // 闲置超时修改保存期间下拉应置灰防重，保存返回后恢复可用。
 func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
-		if method == "system.idle.set" {
+		if method == "system.set_idle" {
 			return map[string]any{"minutes": params["minutes"]}, true, nil
 		}
 		return nil, false, nil
@@ -363,7 +363,7 @@ func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 
 // Skills 开关与删除在后台执行期间应置灰防重，完成后恢复可用。
 func TestSkillsDisabledWhileWorking(t *testing.T) {
-	f := newFixture(t, Options{})
+	f := newMemFixture(t, Options{})
 	enabled := true
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {

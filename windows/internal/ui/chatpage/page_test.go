@@ -47,7 +47,7 @@ func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fi
 	f.shell = &testShell{hub: h, window: &testWindow{front: true}, width: settings.DefaultSidebarWidth}
 	f.app = newTestPage(t, h, run, post, f.shell)
 	h.OnAlert(f.app.Alert)
-	f.tt = ui.NewTester(f.view, uitest.PreviewWidth, height)
+	f.tt = ui.NewTesterWith(f.view, uitest.PreviewWidth, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	return f
 }
 

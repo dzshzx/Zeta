@@ -175,7 +175,7 @@ func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
 
 // TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把对话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
 func TestArtifactsPreviews(t *testing.T) {
-	dir := uitest.PreviewDir()
+	dir := uitest.PreviewDir(t)
 	for _, scene := range []struct {
 		name string
 		open string
@@ -208,7 +208,7 @@ func TestArtifactsPreviews(t *testing.T) {
 			look.Speak(t, f.tt)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(look.Dark)
-			f.tt.Advance(2 * time.Second)
+			uitest.SettlePreview(f.tt, dir, 2*time.Second)
 			f.tt.Frame()
 			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}

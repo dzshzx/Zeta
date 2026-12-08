@@ -9,6 +9,7 @@ import (
 )
 
 func TestSegmentBounds(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 7, 18, 0, 0, 0, time.Local)
 	unix := func(s string) float64 {
 		tm, err := parseLocalTime(s)

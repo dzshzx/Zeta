@@ -10,6 +10,7 @@ import (
 )
 
 func TestTxCommitsOrRollsBack(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "usage.db")
 	db, err := openSQLite(path)
 	if err != nil {
@@ -63,6 +64,7 @@ func TestTxCommitsOrRollsBack(t *testing.T) {
 // 事务先读后写时，另一个进程在两者之间提交了写入：Tx 一开始就占写锁，另一边按 busy_timeout 等待或报忙，
 // 本事务的写入照常成功。
 func TestTxWritesAfterConcurrentCommit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a, err := openDB(dir)
 	if err != nil {
@@ -93,6 +95,7 @@ func TestTxWritesAfterConcurrentCommit(t *testing.T) {
 // 旧 schema 版本（含 -wal/-shm 伴随文件）打开时直接删旧库重建空库（新 instance、空 origins、最新 user_version），
 // 不走旧口径迁移分支；随后从本地日志可重新完整入库。
 func TestOpenDBRebuildsOnOldSchemaVersion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "usage.db")
 	old, err := openSQLite(dbPath)

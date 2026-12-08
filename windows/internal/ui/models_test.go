@@ -42,6 +42,7 @@ func withPrepare(f *settingsFixture) *[]string {
 // 旧版本收在「更多模型」里。再打开设备页不再去要。
 func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f := newSettingsFixture(t)
+	f.ensureServe(t)
 	methods := withPrepare(f)
 	f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet"}`)
 	f.withHosts(t, "box")
@@ -97,6 +98,7 @@ func TestDefaultModelWhenTheDeviceCannotReport(t *testing.T) {
 
 func TestDefaultModelUsesActiveRelay(t *testing.T) {
 	f := newSettingsFixture(t)
+	f.ensureServe(t)
 	methods := withPrepare(f)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
