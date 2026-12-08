@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"math"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -222,7 +223,18 @@ func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
 	}
 	path := shapePaths.Get().(*ui.Path)
 	defer shapePaths.Put(path)
-	s.Shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
+	fy, fh := box.Y, box.H
+	// 分段卡片衔接边向整像素取齐，避免小数 Y 坐标在抗锯齿路径光栅化时于相邻段之间产生 1px 透底暗缝。
+	if s.OpenTop {
+		top := float32(math.Floor(float64(fy)))
+		fh += fy - top
+		fy = top
+	}
+	if s.OpenBottom {
+		bottom := float32(math.Ceil(float64(fy + fh)))
+		fh = bottom - fy
+	}
+	s.Shape.fillPathAt(path, box.X, fy, box.W, fh)
 	switch {
 	case s.Blur > 0:
 		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })
@@ -302,6 +314,33 @@ func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY floa
 // CardSurface 返回标准卡片的表面样式（ShapeCard、Card 底色、Divider 细边）。
 func CardSurface(k *Colors) Surface {
 	return Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}
+}
+
+// CardSegment 给单段或多段连成的卡片元素挂上统一的外边距、连续圆角、细边与裁切：
+// 首尾段经 Surface 按 OpenTop/OpenBottom 绘制开放边，中间段仅绘左右边，消除相邻段之间的双横线。
+func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.Element {
+	switch {
+	case first && last:
+		return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Paint(e).Margin(0, 16).Clip()
+	case first, last:
+		var rTop, rBottom float32
+		if first {
+			rTop = RadiusCard
+		}
+		if last {
+			rBottom = RadiusCard
+		}
+		return Surface{
+			Shape:      Shape{Radii: [4]float32{rTop, rTop, rBottom, rBottom}},
+			Fill:       fill,
+			Edge:       k.Divider,
+			OpenTop:    !first,
+			OpenBottom: !last,
+		}.Paint(e).Margin(0, 16).Clip()
+	default:
+		return e.Margin(0, 16).Background(fill).
+			BorderWidth(0, 1, 0, 1).BorderColor(k.Divider).Clip()
+	}
 }
 
 // Shadow 是浮起元素的阴影：往下偏 3.2、模糊 16。

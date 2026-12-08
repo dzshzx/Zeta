@@ -85,9 +85,14 @@ func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
 	k := Of(c)
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(k.Mask)
-		Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(width).Clip().
+		winW, winH := c.Size()
+		w := width
+		if winW > 32 && w > winW-32 {
+			w = winW - 32
+		}
+		Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(w).Clip().
 			Shadow(0, 12, 48, 0, popupShadow(k))
-		if _, winH := c.Size(); winH > 0 {
+		if winH > 0 {
 			panel.MaxHeight(winH * 0.9)
 		}
 		panel.Children(fn)

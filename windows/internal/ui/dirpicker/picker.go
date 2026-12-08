@@ -242,8 +242,8 @@ func shortcutLabel(sc hubpicker.Shortcut) string {
 
 func (d *Dialog) listArea(c *ui.Context) {
 	k := widget.Of(c)
-	ui.Box(c.Key("list-wrap")).FillWidth().Padding(0, widget.DialogPadding).Shrink(0).Children(func() {
-		widget.CardSurface(k).Paint(ui.Column(c.Key("list-box"))).FillWidth().Height(listBoxHeight).Clip().Children(func() {
+	ui.Box(c.Key("list-wrap")).FillWidth().Padding(0, widget.DialogPadding).Shrink(1).MinHeight(120).Children(func() {
+		widget.CardSurface(k).Paint(ui.Column(c.Key("list-box"))).FillWidth().Height(listBoxHeight).MinHeight(120).Shrink(1).Clip().Children(func() {
 			d.listContent(c)
 		})
 	})

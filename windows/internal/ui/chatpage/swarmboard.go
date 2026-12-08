@@ -286,30 +286,7 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m c
 		}
 		fill = k.PrimaryText.Alpha(alpha)
 	}
-	var seg ui.Element
-	switch {
-	case first && last:
-		seg = widget.Surface{Shape: widget.ShapeCard, Fill: fill, Edge: k.Divider}.
-			Paint(ui.Column(c.Key(m.Seq))).Margin(0, 16).Clip()
-	case first, last:
-		var rTop, rBottom float32
-		if first {
-			rTop = widget.RadiusCard
-		}
-		if last {
-			rBottom = widget.RadiusCard
-		}
-		seg = widget.Surface{
-			Shape:      widget.Shape{Radii: [4]float32{rTop, rTop, rBottom, rBottom}},
-			Fill:       fill,
-			Edge:       k.Divider,
-			OpenTop:    !first,
-			OpenBottom: !last,
-		}.Paint(ui.Column(c.Key(m.Seq))).Margin(0, 16).Clip()
-	default:
-		seg = ui.Column(c.Key(m.Seq)).Margin(0, 16).Background(fill).
-			BorderWidth(0, 1, 0, 1).BorderColor(k.Divider).Clip()
-	}
+	seg := widget.CardSegment(ui.Column(c.Key(m.Seq)), k, fill, first, last)
 	seg.Children(func() {
 		if !first {
 			ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)

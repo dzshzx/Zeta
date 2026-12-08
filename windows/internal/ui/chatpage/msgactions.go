@@ -307,7 +307,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 			}
 			ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
 				Margin(0, 0, 0, 2)
-			widget.FlatButton(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD).Disabled(r.submitting).OnClick(p.cancelEdit)
+			widget.FlatButtonTip(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD, stripPadY).Disabled(r.submitting).OnClick(p.cancelEdit)
 		})
 	})
 }

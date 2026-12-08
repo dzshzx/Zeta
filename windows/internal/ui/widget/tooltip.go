@@ -2,10 +2,15 @@ package widget
 
 import "github.com/egoist/mygo/ui"
 
-// Tooltip 在 anchor 上方显示与 mygo 默认风格一致的提示气泡，并额外让出 extraGap DIP，
+// Tooltip 在 anchor 上方显示与 mygo 默认风格一致的提示气泡；extraGap > 0 时额外让出这么多 DIP，
 // 避免位于卡片、浮条或底栏顶部内缩区域的按钮在悬停时气泡底边压住容器上边框（翻转到底部时同样生效）。
+// extraGap > 0 时同步绑定当前 anchor（须先完成 Key 设置，且仅用于未另设 Description 的控件）。
 func Tooltip(c *ui.Context, anchor ui.Element, text string, extraGap float32) {
 	if text == "" {
+		return
+	}
+	if extraGap <= 0 {
+		anchor.Tooltip(text)
 		return
 	}
 	anchor.Description(text)

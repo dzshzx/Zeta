@@ -16,12 +16,7 @@ func NavItemTip(c *ui.Context, icon *ui.SVG, label, hint string, selected bool, 
 		}
 	})
 	if hint != "" {
-		tip := label + " (" + hint + ")"
-		if extraGap > 0 {
-			Tooltip(c, row, tip, extraGap)
-		} else {
-			row.Tooltip(tip)
-		}
+		Tooltip(c, row, label+" ("+hint+")", extraGap)
 	}
 	return row
 }

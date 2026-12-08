@@ -68,23 +68,7 @@ func cardSegment(c *ui.Context, first, last bool) ui.Element {
 	if last {
 		bottom = 14
 	}
-	var card ui.Element
-	if first && last {
-		card = widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.
-			Paint(ui.Column(c)).Margin(0, 16).Clip()
-	} else {
-		var topW, bottomW, rTop, rBottom float32
-		if first {
-			topW, rTop = 1, widget.ShapeCard.Radii[0]
-		}
-		if last {
-			bottomW, rBottom = 1, widget.ShapeCard.Radii[2]
-		}
-		card = ui.Column(c).Margin(0, 16).Background(k.Card).
-			Radius(rTop, rTop, rBottom, rBottom).
-			BorderWidth(topW, 1, bottomW, 1).BorderColor(k.Divider).Clip()
-	}
-	return card.Padding(top, 24, bottom, 24)
+	return widget.CardSegment(ui.Column(c), k, k.Card, first, last).Padding(top, 24, bottom, 24)
 }
 
 // indexRounds 在条目换了以后重算各条用户消息的下标和各轮的操作排挂在哪一项下面。

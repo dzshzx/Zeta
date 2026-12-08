@@ -364,11 +364,9 @@ func muted(c *ui.Context, text string) ui.Element {
 func field(l *widget.List, key string, value *string, label, placeholder string, disabled bool) ui.Element {
 	c := l.Context()
 	var in ui.Element
-	l.Custom(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-			widget.FormField(c, label, "", "", func() {
-				in = widget.LineInput(c.Key(key), value, 1).Placeholder(placeholder).Label(label).Disabled(disabled)
-			})
+	l.Block(func() {
+		widget.FormField(c, label, "", "", func() {
+			in = widget.LineInput(c.Key(key), value, 1).Placeholder(placeholder).Label(label).Disabled(disabled)
 		})
 	})
 	return in

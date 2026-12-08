@@ -80,7 +80,7 @@ func runSpecimen(t *testing.T, dir, name string, dark bool) {
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		renderSpecimenPage(c, st)
-	}, 900, 1360, ui.TesterOptions{Dark: dark})
+	}, 900, 1560, ui.TesterOptions{Dark: dark})
 	tt.Frame()
 	if dir == "" {
 		return
@@ -221,10 +221,26 @@ func specimenFormsAndStates(c *ui.Context, st *specimenState) {
 		widget.TextButton(c, "Retry")
 	})
 	widget.StatLine(c, "Context", "42.0%")
-	widget.Group(c, "", "", func(l *widget.List) {
+	widget.Card(c, func(l *widget.List) {
 		widget.LoadingRow(l, "Loading…")
 		widget.EmptyRow(l, "No items yet.")
+		l.CustomRow("custom", "Custom action", 12, func() {}, func() {
+			ui.Text(c, "Custom clickable row").FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
+			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(widget.Of(c).Tertiary).Margin(0, -4, 0, -4).Shrink(0)
+		})
+		l.Block(func() {
+			ui.Text(c, "Card block content").FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary)
+		})
 		widget.ErrorRow(l, "Request failed", "Connection timed out", func() {})
+	}).FillWidth()
+	k := widget.Of(c)
+	ui.Column(c).FillWidth().Children(func() {
+		widget.CardSegment(ui.Column(c), k, k.Card, true, false).Padding(10, 16).Children(func() {
+			ui.Text(c, "CardSegment first").FontSize(widget.SizeBodyS).TextColor(k.Text)
+		})
+		widget.CardSegment(ui.Column(c), k, k.Card, false, true).Padding(10, 16).Children(func() {
+			ui.Text(c, "CardSegment last").FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+		})
 	})
 	widget.Footnote(c, "Footnote helper text.")
 }

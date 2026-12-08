@@ -197,7 +197,9 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	k := widget.Of(c)
 	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column(c)).FillWidth().Clip().Children(func() {
 		if !header {
-			filePathBar(c, v.change.Path, diffLabel(v.change), true)
+			if bar := filePathBar(c, v.change.Path, diffLabel(v.change)); bar.Valid() {
+				bar.Padding(4, 6, 2, 10)
+			}
 			changeBody(c, v)
 			return
 		}
@@ -208,7 +210,9 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 		changeHeader(c, p.Trigger, v, p.Progress())
 		panel := p.Panel(func() {
 			ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-			filePathBar(c, v.change.Path, "", true)
+			if bar := filePathBar(c, v.change.Path, ""); bar.Valid() {
+				bar.Padding(4, 6, 2, 10)
+			}
 			changeBody(c, v)
 		})
 		if panel.Valid() {

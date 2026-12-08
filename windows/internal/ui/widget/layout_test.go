@@ -52,9 +52,12 @@ func TestGroupClickableAndPlainRowAlign(t *testing.T) {
 	if !ok {
 		t.Fatal("未找到可点击行按钮")
 	}
-	// 卡片外边距为 16 DIP，可点击行应再向内缩进 4 DIP（左缘在 20 DIP）。
+	// 卡片外边距为 16 DIP，可点击行应左右各向内缩进 4 DIP（左缘 20 DIP、右缘 400 - 16 - 4 = 380 DIP）。
 	if math.Abs(float64(btn.X-20)) > 1 {
 		t.Errorf("可点击行左缘 = %.1f，应为 20（卡片 Margin 16 + 行 Margin 4）", btn.X)
+	}
+	if right := btn.X + btn.W; math.Abs(float64(right-380)) > 1 {
+		t.Errorf("可点击行右缘 = %.1f，应为 380（卡片右缘 384 扣去行右 Margin 4），否则会右溢并被 Card.Clip 裁切", right)
 	}
 	// 内容左缘（btn.X + 12 = 32）应与只读项文字左缘一致。
 	plain, ok := tt.Find("只读项")

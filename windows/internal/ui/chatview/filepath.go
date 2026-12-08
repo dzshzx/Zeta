@@ -48,16 +48,13 @@ func CopyFilePathItem(c *ui.Context, m *ui.Menu, path string) {
 }
 
 // filePathBar 是一行紧凑的文件路径条：可选的前置说明（新文件、已重写等）、单行等宽完整路径与右侧复制按钮。
-// inCard 为真时用于灰底改动卡片内（保留卡片内边距）；为假时用于步骤详情内（左缘直接对齐步骤标题和下方详情块）。
-func filePathBar(c *ui.Context, path, label string, inCard bool) {
+// 返回行元素供调用方按需附加内边距（如灰底改动卡片内）。
+func filePathBar(c *ui.Context, path, label string) ui.Element {
 	if path == "" && label == "" {
-		return
+		return ui.Element{}
 	}
 	k := widget.Of(c)
 	row := ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center)
-	if inCard {
-		row.Padding(4, 6, 2, 10)
-	}
 	row.Children(func() {
 		if label != "" {
 			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
@@ -70,4 +67,5 @@ func filePathBar(c *ui.Context, path, label string, inCard bool) {
 			}
 		}
 	})
+	return row
 }
