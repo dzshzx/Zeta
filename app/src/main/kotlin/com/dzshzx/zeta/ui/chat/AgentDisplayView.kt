@@ -57,12 +57,12 @@ import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
-import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -142,7 +142,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                                             WindowInsetsSides.Horizontal,
                                     ),
                                 )
-                                .padding(top = TopAppBarDefaults.CollapsedHeight)
+                                .padding(top = PageTopBarTotalHeight)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

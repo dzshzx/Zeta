@@ -53,6 +53,8 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
@@ -61,9 +63,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
-/** 侧栏的外沿线：设备入口、卡片、搜索框的左缘，新对话、设置两个图标和卡片的右缘，都离侧栏边这么远。 */
-internal val PaneHorizontalPadding = 16.dp
+/** 侧栏的外沿线：设备入口、卡片、搜索框与顶底栏圆钮统一对齐全应用顶栏水平边距（12dp），分组标题由此落在 12+16=28dp。 */
+internal val PaneHorizontalPadding = GlassTopAppBarDefaults.HorizontalPadding
 
 /**
  * 侧栏：设备切换 + 新对话；“置顶 / 对话”两组手动排序的历史会话；底部搜索框、归档入口和设置。搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
@@ -561,7 +564,7 @@ private fun PaneModeEffects(
     )
 }
 
-/** 侧栏首行顶栏：多选头或常态顶栏（固定 56dp，与聊天页顶栏对齐）。 */
+/** 侧栏首行顶栏：多选头或常态顶栏（主行 52dp + 底留白 4dp，与聊天页 [PageTopBar] 同轴等高）。 */
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
@@ -586,12 +589,15 @@ private fun PaneHeaderBar(
     }
 }
 
-/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，单行与聊天页顶栏等高。 */
+/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，主行高度与底留白对齐聊天页 [PageTopBar]。 */
 @Composable
 private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
     Row(
         modifier =
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
+            Modifier.fillMaxWidth()
+                .padding(bottom = PageTopBarBottomPadding)
+                .height(PageTopBarRowHeight)
+                .padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -412,7 +414,6 @@ private fun SheetBody(
                                 start = startPad,
                                 top = topPad,
                                 end = endPad,
-                                bottom = SheetBlockGap,
                             ),
                     verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
                     content = content,
@@ -446,6 +447,9 @@ fun GlassSectionCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = cornerRadius,
         insideMargin = insideMargin,
-        content = content,
-    )
+    ) {
+        val optionPadding =
+            BasicComponentDefaults.InsideMargin.calculateStartPadding(LocalLayoutDirection.current)
+        CompositionLocalProvider(LocalOptionRowPadding provides optionPadding) { content() }
+    }
 }

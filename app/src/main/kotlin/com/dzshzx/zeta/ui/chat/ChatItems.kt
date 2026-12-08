@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -107,10 +109,11 @@ fun UserBubble(
     onDelete: (() -> Unit)? = null,
     /** 收藏为常用指令。 */
     onSave: (() -> Unit)? = null,
+    inset: Dp = 20.dp,
 ) {
     val peer = item.peer
-    if (peer != null) PeerMessage(item, peer, modifier)
-    else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave)
+    if (peer != null) PeerMessage(item, peer, modifier, inset)
+    else OwnUserBubble(item, modifier, editing, onEdit, onDelete, onSave, inset)
 }
 
 /** 会话消息收着时露出正文的前几行。 */
@@ -121,7 +124,7 @@ private const val PeerCollapsedLines = 4
  * [Card]）：顶上一行图标和「来自对话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。 长按复制正文。
  */
 @Composable
-private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
+private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier, inset: Dp) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val text by rememberUpdatedState(item.text)
     val menu =
@@ -141,7 +144,7 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
     val open = expanded || found
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+            modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.End,
     ) {
         LongPressMenu(entries = menu) {
@@ -208,6 +211,7 @@ private fun OwnUserBubble(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onSave: (() -> Unit)?,
+    inset: Dp,
 ) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val text by rememberUpdatedState(item.text)
@@ -227,7 +231,7 @@ private fun OwnUserBubble(
         }
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+            modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.End,
     ) {
         // 图片文件和它的缩小图画成一张：画出了缩小图的文件不另画小标签（缩略图最多四张，其余的照样画小标签）
@@ -414,7 +418,7 @@ fun AnswerBlock(
         AnswerImageGroups(imageGroups)
         if (copyable && !item.streaming && item.text.isNotBlank()) {
             Row(
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = 6.dp).offset(x = -IconButtonSize.Small.inset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CopyIconButton(
@@ -464,12 +468,18 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
 }
 
 @Composable
-fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
+fun NoticeRow(
+    item: NoticeItem,
+    modifier: Modifier = Modifier,
+    inset: Dp = 20.dp,
+    cardInset: Dp = inset,
+) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.code == "noticeHookContext") {
         // 出错提示和 hook 原文都是又长又分行的块：靠左、可选中；出错的是出错提示块
+        val horizontal = if (item.error) cardInset else inset
         SelectionContainer(
-            modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            modifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp),
         ) {
             if (item.error) NoticeBlock(item.said(), StatusTone.Error)
             else
@@ -482,13 +492,14 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
         }
     } else {
         Box(
-            modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = item.said(),
                 style = MiuixTheme.textStyles.footnote1,
                 color = colors.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -773,7 +784,7 @@ private fun SubagentOpener(onClick: () -> Unit) {
         icon = MiuixSymbolIcons.Forward,
         contentDescription = Strings.chatViewSubagentSteps(),
         size = IconButtonSize.Small,
-        modifier = Modifier.padding(start = 6.dp),
+        modifier = Modifier.padding(start = 6.dp).offset(x = IconButtonSize.Small.inset),
         tint = MiuixTheme.colorScheme.primary,
         onClick = onClick,
     )

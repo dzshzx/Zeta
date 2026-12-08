@@ -124,9 +124,11 @@ fun QuotaDialogSection(
     // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note = quota.unavailableNote
     if (note != null) {
-        SmallNote(note, Modifier.padding(bottom = 8.dp))
-        if (quota.loginEnded && onRelogin != null) {
-            ReloginLink(accountsStore, backend, harness, onRelogin)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallNote(note)
+            if (quota.loginEnded && onRelogin != null) {
+                ReloginLink(accountsStore, backend, harness, onRelogin)
+            }
         }
         Spacer(Modifier.height(UsageSectionGap))
         return
@@ -156,7 +158,6 @@ private fun ReloginLink(
     val working = accounts.working
     if (working != null) {
         Row(
-            modifier = Modifier.padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -168,8 +169,7 @@ private fun ReloginLink(
             Strings.settingsAccountsRelogin(),
             onClick = { accounts.prepareLogin(onRelogin) },
             style = MiuixTheme.textStyles.footnote1,
-            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
-    accounts.problem?.let { SmallNote(it, Modifier.padding(bottom = 8.dp), error = true) }
+    accounts.problem?.let { SmallNote(it, error = true) }
 }

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -231,7 +230,7 @@ fun SubagentPage(
             SubagentStep(index, count, item, markdownCache, onOpenSubagent)
         }
         if (tail) {
-            item(key = "working") { TypingRow(Strings.chatWorking()) }
+            item(key = "working") { TypingRow(Strings.chatWorking(), inset = StepTextInset) }
         }
     }
 }
@@ -358,14 +357,13 @@ private fun SubagentStep(
         is WorkItem ->
             WorkGroup(
                 item,
-                modifier = Modifier.padding(vertical = 4.dp),
                 expandedByDefault = true,
                 onOpenSubagent = onOpenSubagent,
                 inset = 12.dp,
             )
         // 之后续派给它的消息
-        is UserItem -> UserBubble(item)
-        is NoticeItem -> NoticeRow(item)
+        is UserItem -> UserBubble(item, inset = StepTextInset)
+        is NoticeItem -> NoticeRow(item, inset = StepTextInset, cardInset = 12.dp)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))
 }
