@@ -167,10 +167,10 @@ func TestRelayRefusedWhenAgySettingsInvalidOrUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeAgySettings(t, home, "{broken")
-	_, err := SetRelayDefaultModel(home, "gemini-2.5-flash")
+	_, err := store.SetRelayDefaultModel(ctx, home, "gemini-2.5-flash")
 	wantInvalid("改在用中转的默认模型", err)
 	wantInvalid("改在用中转", h.SaveRelay(ctx, accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}))
-	if got := RelayDefaultModel(home); got != "gemini-2.5-pro" {
+	if got, _ := store.RelayDefaultModel(ctx, home); got != "gemini-2.5-pro" {
 		t.Fatalf("改不成时中转模型不应变：%q", got)
 	}
 	if err := h.Switch(ctx, "agy"); err != nil {
@@ -643,10 +643,10 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	SaveCurrentPlan(home1, "Google AI Ultra")
 
 	wantID := slotstore.AccountKey("user@example.com", "")
-	if got := ActiveAccountID(home1); got != wantID {
+	if got := store.ActiveAccountID(home1); got != wantID {
 		t.Fatalf("ActiveAccountID = %q, want %q", got, wantID)
 	}
-	if got := SlotAccountID(home1, name); got != wantID {
+	if got := store.SlotAccountID(home1, name); got != wantID {
 		t.Fatalf("SlotAccountID = %q, want %q", got, wantID)
 	}
 
@@ -676,7 +676,7 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	// 跨机使用不同访问令牌与不同大小写邮箱，产出相同账号 ID。
 	home2, _ := setupAgyHost(t)
 	writeFakeToken(t, home2, `{"id_token_email":"  USER@example.com ","access_token":"agy-other-host"}`)
-	if got := ActiveAccountID(home2); got != wantID {
+	if got := store.ActiveAccountID(home2); got != wantID {
 		t.Fatalf("跨机 ActiveAccountID = %q, want %q", got, wantID)
 	}
 
@@ -687,7 +687,7 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	if !ok {
 		t.Fatal("missing fallback fp")
 	}
-	if got, want := ActiveAccountID(homeFallback), slotstore.PlanKey(fp); got != want {
+	if got, want := store.ActiveAccountID(homeFallback), slotstore.PlanKey(fp); got != want {
 		t.Fatalf("缺失 id_token_email 回退键 = %q, want %q", got, want)
 	}
 }

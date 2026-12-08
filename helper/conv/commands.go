@@ -102,6 +102,11 @@ func sameCommandHarness(bucketKey, harness string) bool {
 	return harnessdef.For(name).Name() == harnessdef.For(harness).Name()
 }
 
+// recallFor 是引擎 harness 在工作目录 cwd 上次拿到的命令（已按使用记录重排并剥离内部字段）；没有时用同一引擎最近拿到的那份。
+func (s *CommandStore) recallFor(harness, cwd string) json.RawMessage {
+	return s.rankFor(harness, s.recallRawFor(harness, cwd))
+}
+
 func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	if s == nil {
 		return nil
@@ -124,8 +129,8 @@ func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	return newest.Commands
 }
 
-// RankFor 按引擎 harness 的使用记录稳定重排 rawList，并剥离仅核心使用的内部字段。
-func (s *CommandStore) RankFor(harness string, rawList json.RawMessage) json.RawMessage {
+// rankFor 按引擎 harness 的使用记录稳定重排 rawList，并剥离仅核心使用的内部字段。
+func (s *CommandStore) rankFor(harness string, rawList json.RawMessage) json.RawMessage {
 	return s.rankAndStripCommands(harness, rawList)
 }
 
@@ -186,7 +191,7 @@ func visibleCommands(list json.RawMessage) json.RawMessage {
 
 func (c *Conversation) setCommands(rawList json.RawMessage) {
 	c.rawCommands = rawList
-	c.commands = c.deps.Store.Commands.RankFor(c.harness, rawList)
+	c.commands = c.deps.Store.Commands.rankFor(c.harness, rawList)
 }
 
 func (c *Conversation) recordCommandUsage(text string) {
@@ -194,7 +199,7 @@ func (c *Conversation) recordCommandUsage(text string) {
 		return
 	}
 	if c.deps.Store.Commands.RecordFromMessage(c.harness, text, c.rawCommands) {
-		c.commands = c.deps.Store.Commands.RankFor(c.harness, c.rawCommands)
+		c.commands = c.deps.Store.Commands.rankFor(c.harness, c.rawCommands)
 		c.changed()
 	}
 }

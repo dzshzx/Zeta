@@ -660,7 +660,7 @@ private fun ArtifactDocumentBody(
         LazyStaticMarkdown(
             content = body,
             tone = MarkdownTone.Answer,
-            modifier = Modifier.miuixPageScroll(scope),
+            modifier = Modifier.miuixPageScroll(),
             contentPadding = padding,
             wrapCode = wrapLines,
             listState = listState,
@@ -694,7 +694,7 @@ private fun ArtifactPlainTextBody(
     if (wrapLines) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.miuixPageScroll(scope),
+            modifier = Modifier.miuixPageScroll(),
             contentPadding = padding,
         ) {
             items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }

@@ -51,7 +51,7 @@ func TestCommandUsageAgyFrequencyAndRecency(t *testing.T) {
 	store.RecordFromMessage(sessionproto.HarnessAgy, "/boost 跑大任务", rawCmds)
 
 	// 跨项目目录共享同一工具排序：revise(2) > boost(1, 较近) > plan(1, 较早) > compact(0)
-	ranked := store.RankFor(sessionproto.HarnessAgy, rawCmds)
+	ranked := store.rankFor(sessionproto.HarnessAgy, rawCmds)
 	got := commandNamesFromJSON(t, ranked)
 	want := []string{"revise", "boost", "plan", "compact"}
 	if !slices.Equal(got, want) {
@@ -85,7 +85,7 @@ func TestCommandUsageClaudeNativeMergeReadOnly(t *testing.T) {
 		t.Fatal("应记录 /compact")
 	}
 
-	got := commandNamesFromJSON(t, store.RankFor(sessionproto.HarnessClaude, rawCmds))
+	got := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessClaude, rawCmds))
 	want := []string{"simplify", "compact", "revise", "clear"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Claude 排序 = %v，要 %v", got, want)
@@ -122,7 +122,7 @@ func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 		`{"name":"plug-sk","kind":"skill","skillPath":` + jsonString(pluginV2) + `}` +
 		`]`)
 
-	ranked := store.RankFor(sessionproto.HarnessCodex, rawCmds)
+	ranked := store.rankFor(sessionproto.HarnessCodex, rawCmds)
 	if strings.Contains(string(ranked), "skillPath") {
 		t.Fatalf("对外输出不应泄露内部字段 skillPath：%s", ranked)
 	}
@@ -152,7 +152,7 @@ func TestCommandUsageCodexNativeRoundTripAndStrip(t *testing.T) {
 		t.Fatalf("slash_command_usage.json 未正确追加：%v", slashes)
 	}
 
-	gotAfter := commandNamesFromJSON(t, store.RankFor(sessionproto.HarnessCodex, rawCmds))
+	gotAfter := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessCodex, rawCmds))
 	wantAfter := []string{"grill-me", "plug-sk", "review", "compact"}
 	if !slices.Equal(gotAfter, wantAfter) {
 		t.Fatalf("Codex 回写后排序 = %v，要 %v", gotAfter, wantAfter)
@@ -239,7 +239,7 @@ func TestCodexRecencyScaleAndOversizedBatchError(t *testing.T) {
 
 	store := NewCommandStore(filepath.Join(dir, "commands.json")).WithHome(home)
 	rawCmds := json.RawMessage(`[{"name":"compact"},{"name":"review"},{"name":"clear"}]`)
-	got := commandNamesFromJSON(t, store.RankFor(sessionproto.HarnessCodex, rawCmds))
+	got := commandNamesFromJSON(t, store.rankFor(sessionproto.HarnessCodex, rawCmds))
 	want := []string{"review", "compact", "clear"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("同频次时更新的原生记录应排在旧回退记录前面：got=%v want=%v", got, want)

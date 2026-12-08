@@ -53,7 +53,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 @Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
 
 /** 页面列表都要的滚动修饰：滚到头的触感、越界回弹。 */
-fun Modifier.miuixPageScroll(scope: MiuixPageContentScope): Modifier =
+fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
 /**
@@ -151,7 +151,7 @@ fun MiuixPage(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.miuixPageScroll(scope).then(listModifier),
+                modifier = Modifier.miuixPageScroll().then(listModifier),
                 contentPadding = scope.contentPadding,
             ) {
                 content()

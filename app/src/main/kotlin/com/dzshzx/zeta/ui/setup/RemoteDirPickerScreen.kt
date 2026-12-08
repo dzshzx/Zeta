@@ -500,7 +500,7 @@ private fun PickerScaffoldBody(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().miuixPageScroll(pageScope),
+            modifier = Modifier.fillMaxSize().miuixPageScroll(),
             contentPadding = listPadding,
         ) {
             item(key = "subtitle") { FooterHint(subtitle) }

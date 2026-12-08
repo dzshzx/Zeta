@@ -108,7 +108,7 @@ class TopBarTouchTest : ShotTest() {
                     },
                 ) { scope ->
                     LazyColumn(
-                        Modifier.miuixPageScroll(scope),
+                        Modifier.miuixPageScroll(),
                         state = state,
                         contentPadding = scope.contentPadding,
                     ) {
