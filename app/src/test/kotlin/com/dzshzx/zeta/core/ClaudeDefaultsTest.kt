@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.settings.assistantAllowedEfforts
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
 import com.dzshzx.zeta.ui.setup.findOrchestratorModel
@@ -743,6 +744,50 @@ class ClaudeDefaultsTest {
                     ec.inlineValue.isEmpty() &&
                     ec.inlineLevels == listOf("low", "medium", "high")
             }
+
+            // 数字助理设置：Codex 清单条目未声明档位（null，例如 FallbackModels）时不视作显式不支持
+            h.deviceSettings.updateModelChoices(
+                Backends.LOCAL,
+                HubModelChoices(
+                    source = HubModelChoices.SOURCE_HARNESS,
+                    models =
+                        listOf(
+                            HubModelChoice("gpt-5.4", "GPT-5.4", "gpt-5.4", effortLevels = null),
+                            HubModelChoice(
+                                "gpt-no-effort",
+                                "No Effort",
+                                "gpt-no-effort",
+                                effortLevels = emptyList(),
+                            ),
+                        ),
+                ),
+                Harnesses.CODEX,
+            )
+            assertNull(assistantAllowedEfforts(h.deviceSettings, Harnesses.CODEX, "gpt-5.4"))
+            assertEquals(
+                emptyList<String>(),
+                assistantAllowedEfforts(h.deviceSettings, Harnesses.CODEX, "gpt-no-effort"),
+            )
+            h.deviceSettings.updateModelChoices(
+                Backends.LOCAL,
+                HubModelChoices(
+                    source = HubModelChoices.SOURCE_HARNESS,
+                    models =
+                        listOf(
+                            HubModelChoice(
+                                "gemini-plain",
+                                "Gemini Plain",
+                                "gemini-plain",
+                                effortLevels = null,
+                            ),
+                        ),
+                ),
+                Harnesses.AGY,
+            )
+            assertEquals(
+                emptyList<String>(),
+                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-plain"),
+            )
         }
     }
 }

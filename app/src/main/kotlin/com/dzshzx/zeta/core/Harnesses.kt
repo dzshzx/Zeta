@@ -160,6 +160,8 @@ data class HarnessCaps(
     /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
     val effort: String = "",
     val effortLevels: List<String> = emptyList(),
+    /** [EFFORT_PER_MODEL] 工具的默认思考强度独立于默认模型存储（如 Codex），未声明档位时允许回退而不视作不支持 */
+    val effortStandalone: Boolean = false,
     /** 钩子启停方式：[HOOK_TOGGLE_PER_ENTRY]、[HOOK_TOGGLE_GLOBAL]，空串是无钩子页 */
     val hookToggle: String = "",
     /** 这种工具另有的配置页（`PAGE_*`） */
@@ -389,6 +391,7 @@ data class HarnessDesc(
                 subagentEffort = c.bool("subagent_effort") == true,
                 effort = c.str("effort").orEmpty(),
                 effortLevels = c.strings("effort_levels"),
+                effortStandalone = c.bool("effort_standalone") == true,
                 hookToggle = c.str("hook_toggle").orEmpty(),
                 pages = c.strings("pages"),
             )
