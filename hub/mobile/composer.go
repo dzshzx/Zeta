@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -313,10 +314,12 @@ type Sent struct {
 	Confirm *hub.ActionConfirm `json:"confirm,omitempty"`
 }
 
-// SlashView 是输入框上方要提示的斜杠命令或 Codex $ 技能：没在打时 commands 为空。
+// SlashView 是输入框上方要提示的斜杠命令或 $ 技能：没在打时 typing 为假、commands 为空。
 type SlashView struct {
-	Trigger  string         `json:"trigger,omitempty"`
-	Commands []chat.Command `json:"commands"`
+	Typing     bool           `json:"typing,omitempty"`
+	CanPrepare bool           `json:"can_prepare,omitempty"`
+	Trigger    string         `json:"trigger,omitempty"`
+	Commands   []chat.Command `json:"commands"`
 }
 
 func queued(list []comp.QueuedItem) []Queued {
@@ -429,10 +432,30 @@ func (c *Core) setPrompts(list []settings.SavedPrompt) (any, error) {
 // ---- 共享控制方法 ----
 
 type (
+	suggestParams struct {
+		ConvID        string         `json:"conv_id,omitempty"`
+		Text          string         `json:"text"`
+		Caret         int            `json:"caret"`
+		AllowSettings bool           `json:"allow_settings"`
+		Harness       string         `json:"harness,omitempty"`
+		Commands      []chat.Command `json:"commands,omitempty"`
+	}
 	completeParams struct {
-		Text  string `json:"text"`
-		Caret int    `json:"caret"`
-		Name  string `json:"name"`
+		ConvID  string `json:"conv_id,omitempty"`
+		Text    string `json:"text"`
+		Caret   int    `json:"caret"`
+		Name    string `json:"name"`
+		Harness string `json:"harness,omitempty"`
+	}
+	settingsCommandParams struct {
+		ConvID  string `json:"conv_id,omitempty"`
+		Text    string `json:"text"`
+		Editing bool   `json:"editing,omitempty"`
+		Harness string `json:"harness,omitempty"`
+	}
+	// SettingsCommandReply 是识别裸设置命令的结果（"config"、"permissions" 或空串）。
+	SettingsCommandReply struct {
+		Command string `json:"command"`
 	}
 	choiceParams struct {
 		Value *string `json:"value"`
@@ -461,14 +484,57 @@ type (
 	}
 )
 
+func (c *Core) resolveComposerChat(convID string) *hub.Chat {
+	id := strings.TrimSpace(convID)
+	if id == "" {
+		id = c.hub.ForegroundID()
+	}
+	return c.hub.Conv(id)
+}
+
 func init() {
+	reading("composer.suggest", func(c *Core, p suggestParams) (any, error) {
+		out := SlashView{Commands: []chat.Command{}}
+		var (
+			s          chat.State
+			hasConv    bool
+			cwdProblem string
+		)
+		if ch := c.resolveComposerChat(p.ConvID); ch != nil && ch.Conv != nil {
+			s = ch.Conv.State()
+			hasConv = true
+			cwdProblem = locales.ErrorText(ch.CwdProblem)
+		} else if p.Harness != "" || len(p.Commands) > 0 || p.AllowSettings {
+			s = chat.State{Harness: p.Harness, Commands: p.Commands}
+		} else {
+			return out, nil
+		}
+		slash, cmds, typing := comp.SuggestCommandsUTF16(p.Text, p.Caret, s, p.AllowSettings)
+		if !typing {
+			return out, nil
+		}
+		out.Typing = true
+		out.CanPrepare = comp.ShouldPrepareForSlash(false, true, hasConv, cwdProblem, s)
+		out.Trigger = string(slash.TriggerChar())
+		out.Commands = append(out.Commands, cmds...)
+		return out, nil
+	})
 	reading("composer.complete", func(c *Core, p completeParams) (any, error) {
-		var harness string
-		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {
+		harness := p.Harness
+		if ch := c.resolveComposerChat(p.ConvID); ch != nil {
 			harness = ch.Harness()
 		}
 		text, caret := comp.CompleteUTF16For(p.Text, p.Caret, p.Name, harness)
 		return Completed{Text: text, Caret: caret}, nil
+	})
+	reading("composer.settings_command", func(c *Core, p settingsCommandParams) (any, error) {
+		harness := p.Harness
+		if ch := c.resolveComposerChat(p.ConvID); ch != nil {
+			harness = ch.Harness()
+		}
+		return SettingsCommandReply{
+			Command: comp.ResolveSettingsCommandFor(harness, p.Text, p.Editing),
+		}, nil
 	})
 	onLoop("composer.quota", func(c *Core, p forceParams) (any, error) {
 		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {

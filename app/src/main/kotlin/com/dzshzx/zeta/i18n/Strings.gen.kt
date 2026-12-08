@@ -17891,4 +17891,18 @@ object Strings {
      * 按需拉取的消息全文仍被服务端截断时的说明。
      */
     fun agentTreeMessageTruncatedNote(): String = catalog.say("agentTreeMessageTruncatedNote")
+
+    /**
+     * 「等待中」
+     *
+     * 子代理通用状态：等待中。
+     */
+    fun agentTreeStatusWaiting(): String = catalog.say("agentTreeStatusWaiting")
+
+    /**
+     * 「已终止」
+     *
+     * 子代理通用状态：已终止。
+     */
+    fun agentTreeStatusKilled(): String = catalog.say("agentTreeStatusKilled")
 }

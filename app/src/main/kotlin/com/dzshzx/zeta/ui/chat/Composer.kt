@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
@@ -141,8 +140,6 @@ fun Composer(
     enabled: Boolean,
     attachments: List<Attachment>,
     files: List<FileUpload>,
-    commands: List<SlashCommand>,
-    configCommandsEnabled: Boolean = false,
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
@@ -154,11 +151,13 @@ fun Composer(
     onOpenPrompts: () -> Unit,
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
-    /** 用户开始输入斜杠命令：趁这时把进程起好，拿到最新的命令清单。 */
-    onSlashTyped: () -> Unit,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 中枢算好的斜杠/技能候选列表（纯展示，空时不显示）。 */
+    slash: ComposerSlashState = ComposerSlashState(),
+    /** 点击一条斜杠/技能候选时交给中枢补全。 */
+    onPickSlash: (String) -> Unit = {},
     /** 附件键后面的底栏按钮（权限模式、思考强度、上下文圆环、主机负载）。 */
     tools: @Composable () -> Unit = {},
     /** 按住说话（见 HoldToTalk.kt）；手机上没有识别服务时为 null。 */
@@ -195,7 +194,9 @@ fun Composer(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         OnGlassPanel {
-            ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)
+            if (slash.suggestions.isNotEmpty()) {
+                SlashSuggestions(slash.suggestions, slash.trigger, onPickSlash)
+            }
             if (attachments.isNotEmpty() || files.isNotEmpty()) {
                 ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
             }
@@ -305,49 +306,7 @@ private fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
-/** 光标前那个词是「/名字」或 Codex 下的「$名字」（在开头或空白后面，见 [SlashToken]）时，输入框上方提示可用命令或技能；点一条只换掉那个词。 */
-@Composable
-private fun ComposerSlash(
-    state: TextFieldState,
-    commands: List<SlashCommand>,
-    configCommandsEnabled: Boolean,
-    harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
-    onSlashTyped: () -> Unit,
-) {
-    val typed = state.text.toString()
-    val cursor = state.selection
-    val allowDollar = Harnesses.desc(harness).caps.dollarSkillTrigger
-    val slash = if (cursor.collapsed) SlashToken.at(typed, cursor.start, allowDollar) else null
-    LaunchedEffect(slash != null) { if (slash != null) onSlashTyped() }
-    if (slash == null) return
-    val dollarMode = slash.trigger == '$'
-    val available =
-        remember(commands, configCommandsEnabled, harness, dollarMode, UiLanguage.current) {
-            if (dollarMode) commands.filter { it.kind == "skill" }
-            else ClaudeConfigCommand.suggestions(commands, configCommandsEnabled, harness)
-        }
-    val suggestions =
-        remember(slash.prefix, available) { slashSuggestions(slash.prefix, available) }
-    if (suggestions.isEmpty()) return
-    SlashSuggestions(suggestions, slash.trigger) { name ->
-        val (text, caret) = slash.complete(typed, name)
-        state.edit {
-            replace(0, length, text)
-            selection = TextRange(caret)
-        }
-    }
-}
-
-/** 要提示的斜杠命令：名字以 [slash] 开头的排前面，名字里含有它的跟在后面；内部命令（“__”开头）不列。 */
-private fun slashSuggestions(slash: String, commands: List<SlashCommand>): List<SlashCommand> {
-    val visible = commands.filter { !it.name.startsWith("__") }
-    return visible.filter { it.name.lowercase().startsWith(slash) } +
-        visible.filter {
-            !it.name.lowercase().startsWith(slash) && it.name.lowercase().contains(slash)
-        }
-}
-
-/** 输入框上方的斜杠命令或 Codex 技能提示，点一条把命令填进输入框（[onPick]）。 */
+/** 输入框上方的斜杠命令或 `$` 技能提示，点一条把命令填进输入框（[onPick]）。 */
 @Composable
 private fun SlashSuggestions(
     suggestions: List<SlashCommand>,

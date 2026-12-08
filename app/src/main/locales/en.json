@@ -2554,5 +2554,7 @@
   "agentTreeCollapseMessage": "Collapse",
   "agentTreeLoadingMessage": "Loading full message…",
   "agentTreeLoadMessageFailed": "Couldn't load full message: {reason}",
-  "agentTreeMessageTruncatedNote": "Message exceeded size limit; showing prefix only"
+  "agentTreeMessageTruncatedNote": "Message exceeded size limit; showing prefix only",
+  "agentTreeStatusWaiting": "Waiting",
+  "agentTreeStatusKilled": "Terminated"
 }

@@ -245,6 +245,74 @@ func TestComposerCodexDollarSkill(t *testing.T) {
 	}
 }
 
+// Android 模式（UIDrafts=true）：composer.suggest / composer.complete / composer.settings_command 走中枢共享逻辑且不改草稿。
+func TestComposerUIDraftsSlashAndSettingsRoutes(t *testing.T) {
+	x := openAndroidComposer(t, t.TempDir())
+	x.push(t, `"commands":[{"name":"compact","description":"压缩"},{"name":"clear"}]`)
+	convID := x.c.hub.ForegroundID()
+
+	// 1. 进程未启动时打 /co：返回 typing=true、can_prepare=true、优先前缀匹配并追加 /config、/permissions。
+	view := call[SlashView](t, x.c, "composer.suggest", map[string]any{
+		"conv_id": convID, "text": "先 /co", "caret": 5, "allow_settings": true,
+	})
+	if !view.Typing || !view.CanPrepare || view.Trigger != "/" {
+		t.Fatalf("UIDrafts suggest 元信息不对：%+v", view)
+	}
+	if len(view.Commands) != 2 || view.Commands[0].Name != "compact" || view.Commands[1].Name != "config" {
+		t.Fatalf("UIDrafts suggest 列表不对：%+v", view.Commands)
+	}
+
+	// 越界光标不提示。
+	oob := call[SlashView](t, x.c, "composer.suggest", map[string]any{
+		"conv_id": convID, "text": "/c", "caret": 3, "allow_settings": true,
+	})
+	if oob.Typing || len(oob.Commands) != 0 {
+		t.Fatalf("越界光标不应提示：%+v", oob)
+	}
+
+	// 2. 补全（含 emoji 代理对 UTF-16 光标）。
+	done := call[Completed](t, x.c, "composer.complete", map[string]any{
+		"conv_id": convID, "text": "😀 /co", "caret": 6, "name": "compact",
+	})
+	if done.Text != "😀 /compact " || done.Caret != 12 {
+		t.Fatalf("UIDrafts complete 不对：%+v", done)
+	}
+
+	// 3. 设置命令判定（Claude 含 /permissions，编辑态不拦截）。
+	for _, tc := range []struct {
+		text    string
+		editing bool
+		want    string
+	}{
+		{" /config ", false, "config"},
+		{"/permissions", false, "permissions"},
+		{"/config", true, ""},
+		{"/config foo", false, ""},
+	} {
+		got := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
+			"conv_id": convID, "text": tc.text, "editing": tc.editing,
+		})
+		if got.Command != tc.want {
+			t.Fatalf("settings_command(%q, editing=%v) = %q, want %q", tc.text, tc.editing, got.Command, tc.want)
+		}
+	}
+
+	// 4. 切 Codex 且进程存活：can_prepare=false，不支持 /permissions，支持 $ 仅提示技能。
+	x.push(t, `"harness":"codex","process":true,"commands":[{"name":"compact","description":"压缩"},{"name":"grill-me","description":"追问","kind":"skill"}]`)
+	codexPerm := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
+		"conv_id": convID, "text": "/permissions",
+	})
+	if codexPerm.Command != "" {
+		t.Fatalf("Codex 不应拦截 /permissions：%q", codexPerm.Command)
+	}
+	codexView := call[SlashView](t, x.c, "composer.suggest", map[string]any{
+		"conv_id": convID, "text": "$gr", "caret": 3, "allow_settings": true,
+	})
+	if !codexView.Typing || codexView.CanPrepare || codexView.Trigger != "$" || len(codexView.Commands) != 1 || codexView.Commands[0].Name != "grill-me" {
+		t.Fatalf("Codex $ suggest 不对：%+v", codexView)
+	}
+}
+
 // 单独发 /config、/permissions 不发给 Claude Code，答要打开的页；输入框的字清掉。
 func TestComposerSettingsCommands(t *testing.T) {
 	x := openComposer(t, t.TempDir())

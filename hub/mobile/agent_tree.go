@@ -142,27 +142,27 @@ type AgentTreeAlertView struct {
 
 // AgentTreePage 是 agent_tree 方法的结果：完整投影并本地化好的执行树看板快照。
 type AgentTreePage struct {
-	Watched       bool                   `json:"watched"`
-	Loaded        bool                   `json:"loaded"`
-	Rev           int                    `json:"rev"`
-	SessionID     string                 `json:"sessionId,omitempty"`
-	Mode          string                 `json:"mode"`
-	BoostKind     string                 `json:"boostKind,omitempty"`
-	Title         string                 `json:"title,omitempty"`
-	Subtitle      string                 `json:"subtitle,omitempty"`
-	TotalNodes    int                    `json:"totalNodes"`
-	ActiveCount   int                    `json:"activeCount,omitempty"`
-	AlertCount    int                    `json:"alertCount,omitempty"`
-	TotalMessages int                    `json:"totalMessages,omitempty"`
-	ReadError     string                 `json:"readError,omitempty"`
-	ReadNotice    string                 `json:"readNotice,omitempty"`
-	Stale         bool                   `json:"stale,omitempty"`
+	Watched       bool                         `json:"watched"`
+	Loaded        bool                         `json:"loaded"`
+	Rev           int                          `json:"rev"`
+	SessionID     string                       `json:"sessionId,omitempty"`
+	Mode          string                       `json:"mode"`
+	BoostKind     string                       `json:"boostKind,omitempty"`
+	Title         string                       `json:"title,omitempty"`
+	Subtitle      string                       `json:"subtitle,omitempty"`
+	TotalNodes    int                          `json:"totalNodes"`
+	ActiveCount   int                          `json:"activeCount,omitempty"`
+	AlertCount    int                          `json:"alertCount,omitempty"`
+	TotalMessages int                          `json:"totalMessages,omitempty"`
+	ReadError     string                       `json:"readError,omitempty"`
+	ReadNotice    string                       `json:"readNotice,omitempty"`
+	Stale         bool                         `json:"stale,omitempty"`
 	NodeFilter    string                       `json:"nodeFilter,omitempty"`
 	FilterChoices []chat.AgentTreeFilterChoice `json:"filterChoices"`
 	Nodes         []AgentTreeNodeView          `json:"nodes"`
-	Pipelines     []BoostPipelineView    `json:"pipelines"`
-	Messages      []AgentTreeMessageView `json:"messages"`
-	Alerts        []AgentTreeAlertView   `json:"alerts"`
+	Pipelines     []BoostPipelineView          `json:"pipelines"`
+	Messages      []AgentTreeMessageView       `json:"messages"`
+	Alerts        []AgentTreeAlertView         `json:"alerts"`
 }
 
 func init() {

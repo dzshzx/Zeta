@@ -93,9 +93,9 @@ private fun AgentTreeEntriesGroup(
                     }
                 val summary =
                     listOfNotNull(
-                        conversation?.takeIf { it.isNotBlank() },
-                        entry.entrySummary.takeIf { it.isNotBlank() },
-                    )
+                            conversation?.takeIf { it.isNotBlank() },
+                            entry.entrySummary.takeIf { it.isNotBlank() },
+                        )
                         .joinToString(" · ")
                         .singleLine()
                 val endText = entry.entryEndText.ifBlank { null }
@@ -797,25 +797,28 @@ private fun coexistStripDetail(
 ): String = buildList {
     val entry = tree?.entry
     if (entry != null && entry.running) {
-        val active = entry.activeDetail.ifBlank { entry.idleDetail }
-        if (active.isNotBlank()) add(active)
+        entry.activeDetail.ifBlank { entry.idleDetail }.takeIf { it.isNotBlank() }?.let(::add)
     }
-    if (runningExtra.isNotEmpty()) {
-        add(stripDetail(runningExtra.first()))
-    }
-    if (swarm != null) {
-        val swarmLabel = swarm.title.singleLine().ifEmpty { Strings.tasksSwarmTitle() }
-        if (processAlive && swarm.workingCount > 0) {
-            add("$swarmLabel · ${Strings.tasksStripSwarmWorking(swarm.workingCount)}")
-        } else if (isEmpty()) {
-            add(swarmLabel)
-        }
-    }
-    if (isEmpty() && entry != null && entry.idleDetail.isNotBlank()) {
-        add(entry.idleDetail)
-    }
+    runningExtra.firstOrNull()?.let { add(stripDetail(it)) }
+    swarmCoexistPart(swarm, processAlive, includeIdle = isEmpty())?.let(::add)
+    if (isEmpty()) entry?.idleDetail?.takeIf { it.isNotBlank() }?.let(::add)
 }
     .joinToString(" · ")
+
+private fun swarmCoexistPart(
+    swarm: SwarmState?,
+    processAlive: Boolean,
+    includeIdle: Boolean,
+): String? {
+    if (swarm == null) return null
+    val label = swarm.title.singleLine().ifEmpty { Strings.tasksSwarmTitle() }
+    return when {
+        processAlive && swarm.workingCount > 0 ->
+            "$label · ${Strings.tasksStripSwarmWorking(swarm.workingCount)}"
+        includeIdle -> label
+        else -> null
+    }
+}
 
 /**
  * 只有协同工作板时条的第一行：和后台任务条一样是「种类 · 状态」，状态只放最要紧的一种，圆点取它的语义。有告警说告警（警告），否则有人在做说几个在做（进行中），

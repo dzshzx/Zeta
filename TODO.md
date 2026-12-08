@@ -44,7 +44,6 @@
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **三端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
-- [ ] **将 Android 端斜杠命令词法、排序与设置命令判定接入中枢共享逻辑，消除跨端双轨实现。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/SlashToken.kt`）
 
 ### 安全、配置与远端连接
 

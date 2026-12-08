@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.ui.chat.Composer
+import com.dzshzx.zeta.ui.chat.ComposerSlashState
 import com.dzshzx.zeta.ui.chat.HoldToTalk
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -37,7 +38,7 @@ fun ShotTest.shootComposer(
                     enabled = true,
                     attachments = emptyList(),
                     files = emptyList(),
-                    commands = commands,
+                    slash = ComposerSlashState(suggestions = commands),
                     onPickImages = {},
                     onTakePhoto = {},
                     onPickFiles = {},
@@ -46,7 +47,6 @@ fun ShotTest.shootComposer(
                     onOpenPrompts = {},
                     onRemoveAttachment = {},
                     onRemoveFile = {},
-                    onSlashTyped = {},
                     onSend = {},
                     onStop = {},
                     voice = voice,

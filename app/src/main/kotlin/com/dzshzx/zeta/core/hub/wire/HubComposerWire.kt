@@ -103,3 +103,44 @@ internal data class ComposerRemoveUploadParamsWire(val backend: String, val path
 internal data class ComposerCheckPathsParamsWire(val backend: String, val paths: List<String>)
 
 @Serializable internal data class ComposerCheckPathsReplyWire(val kinds: List<String?>? = null)
+
+// ---- 斜杠命令补全与设置命令判定 `composer.suggest` / `composer.complete` / `composer.settings_command` ----
+
+@Serializable
+internal data class ComposerSuggestParamsWire(
+    @SerialName("conv_id") val convId: String = "",
+    val text: String,
+    val caret: Int,
+    @SerialName("allow_settings") val allowSettings: Boolean = false,
+    val harness: String = "",
+    val commands: List<SlashCommandWire>? = null,
+)
+
+@Serializable
+internal data class SlashViewWire(
+    val typing: Boolean = false,
+    @SerialName("can_prepare") val canPrepare: Boolean = false,
+    val trigger: String = "",
+    val commands: List<SlashCommandWire>? = null,
+)
+
+@Serializable
+internal data class ComposerCompleteParamsWire(
+    @SerialName("conv_id") val convId: String = "",
+    val text: String,
+    val caret: Int,
+    val name: String,
+    val harness: String = "",
+)
+
+@Serializable internal data class CompletedWire(val text: String = "", val caret: Int = 0)
+
+@Serializable
+internal data class ComposerSettingsCommandParamsWire(
+    @SerialName("conv_id") val convId: String = "",
+    val text: String,
+    val editing: Boolean = false,
+    val harness: String = "",
+)
+
+@Serializable internal data class SettingsCommandReplyWire(val command: String = "")

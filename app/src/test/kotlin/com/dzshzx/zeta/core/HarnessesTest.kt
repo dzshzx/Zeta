@@ -135,7 +135,8 @@ class HarnessesTest {
             assertEquals("Review each", agyTool.label)
             assertEquals("Total context", codexScope.label)
         }
-        val legacyAgy = HarnessDesc(name = Harnesses.AGY, toolPermissions = listOf("request-review"))
+        val legacyAgy =
+            HarnessDesc(name = Harnesses.AGY, toolPermissions = listOf("request-review"))
         assertEquals(
             listOf("request-review" to "request-review"),
             legacyAgy.resolvedToolPermissionOptions.map { it.value to it.label },

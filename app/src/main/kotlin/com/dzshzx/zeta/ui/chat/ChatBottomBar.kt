@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +39,11 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
@@ -53,9 +56,13 @@ import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 停手这么久后把草稿存盘。 */
 private const val DraftSaveDelayMs = 600L
@@ -187,6 +194,8 @@ private fun ConversationInput(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val drafts = LocalDrafts.current
+    val bridge = LocalHubBridge.current
+    val scope = rememberCoroutineScope()
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
@@ -224,14 +233,21 @@ private fun ConversationInput(
         )
         val voice = rememberHoldToTalk()
         val openConfig = onOpenClaudeConfig?.takeIf { actions.editing == null }
+        val slashController =
+            rememberHubSlash(
+                conversation = conversation,
+                input = input,
+                allowSettings = openConfig != null,
+                bridge = bridge,
+            )
         Composer(
             state = input,
             busy = conversation.busy,
             enabled = !conversation.loadingHistory && !conversation.rewinding,
             attachments = attachments,
             files = uploads,
-            commands = conversation.commands,
-            configCommandsEnabled = openConfig != null,
+            slash = slashController.state,
+            onPickSlash = slashController.onPick,
             onPickImages = onPickImages,
             onTakePhoto = onTakePhoto,
             onPickFiles = onPickFiles,
@@ -241,7 +257,6 @@ private fun ConversationInput(
             onOpenPrompts = prompts::open,
             onRemoveAttachment = { attachments.remove(it) },
             onRemoveFile = onRemoveFile,
-            onSlashTyped = conversation::prepare,
             onSend = { text ->
                 sendDraft(
                     text,
@@ -251,6 +266,8 @@ private fun ConversationInput(
                     actions,
                     follow,
                     openConfig,
+                    bridge,
+                    scope,
                     flow,
                 )
             },
@@ -356,7 +373,7 @@ internal fun rememberBottomBarPadding(
     }
 }
 
-/** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；还不能改写时内容留在输入框里。发出去了就清空附件，马上存草稿。 */
+/** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；裸设置命令经中枢识别后只开设置页、保留附件。 */
 private fun sendDraft(
     text: String,
     drafts: ComposerDrafts,
@@ -365,15 +382,45 @@ private fun sendDraft(
     actions: MessageActions,
     follow: FollowBottom,
     openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    bridge: HubBridge?,
+    scope: CoroutineScope,
     flow: ChatFlowState,
 ) {
-    if (openConfig != null) {
-        ClaudeConfigCommand.from(text, conversation.harness)?.let {
-            drafts.save(draft)
-            openConfig(conversation, it)
-            return
+    if (openConfig != null && bridge != null && text.trimStart().startsWith("/")) {
+        val convId = bridge.convIdOf(conversation)
+        val harness = conversation.harness
+        scope.launch {
+            val raw =
+                withContext(Dispatchers.IO) {
+                    bridge.composer.resolveSettingsCommand(
+                        convId = convId,
+                        text = text,
+                        editing = false,
+                        harness = harness,
+                    )
+                }
+            val target = ClaudeConfigCommand.fromHubName(raw)
+            if (target != null) {
+                drafts.save(draft)
+                openConfig(conversation, target)
+            } else {
+                dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+            }
         }
+        return
     }
+    dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+}
+
+private fun dispatchSendDraft(
+    text: String,
+    drafts: ComposerDrafts,
+    conversation: Conversation,
+    draft: ComposerDraft,
+    actions: MessageActions,
+    follow: FollowBottom,
+    flow: ChatFlowState,
+) {
     val images = draft.outgoingImages()
     val files = draft.outgoingFiles()
     follow.resume()

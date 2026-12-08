@@ -59,18 +59,7 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 		t.Fatalf("应收到增量 agent_tree 补丁：%+v", delta1)
 	}
 	fg := dc.state.ForegroundChat()
-	if fg == nil || !fg.AgentTree.Set || fg.AgentTree.Value == nil {
-		t.Fatalf("ApplyDelta 后应保留 agent_tree：%+v", fg)
-	}
-	if fg.AgentTree.Value.Mode != "boost" || fg.AgentTree.Value.BoostKind != "coding" || !fg.AgentTree.Value.HasNonSwarm || fg.ActiveTasks != 1 {
-		t.Fatalf("agent_tree 摘要投影不对：%+v active_tasks=%d", fg.AgentTree.Value, fg.ActiveTasks)
-	}
-	if fg.AgentTree.Value.Entry == nil || !fg.AgentTree.Value.Entry.Running || fg.AgentTree.Value.Entry.StripHeadline != "深度编码 · 1 项运行中" {
-		t.Fatalf("agent_tree 入口摘要不对：%+v", fg.AgentTree.Value.Entry)
-	}
-	if fg.AgentTree.Value.Fallback == nil || fg.AgentTree.Value.Fallback.Loaded || fg.AgentTree.Value.Fallback.Subtitle != "正在读取执行树…" {
-		t.Fatalf("agent_tree 兜底看板不对：%+v", fg.AgentTree.Value.Fallback)
-	}
+	assertAgentTreeSummaryProjection(t, fg)
 
 	// 订阅 watch kind="agent_tree" 并推入完整执行树（此时 conv.state 未变，验证 WatchedRev 触发增量补丁）。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
@@ -96,31 +85,9 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 		t.Fatalf("ApplyDelta 后应保留先前 agent_tree：%+v", fg2)
 	}
 
-	// 读取完整看板快照（中文）。
-	page := call[AgentTreePage](t, c, "agent_tree", nil)
-	if !page.Watched || !page.Loaded || page.Mode != "boost" || page.BoostKind != "coding" || len(page.Pipelines) != 1 || len(page.Messages) != 1 {
-		t.Fatalf("agent_tree 看板返回不对：%+v", page)
-	}
-	if page.Pipelines[0].Rounds[0].Label != "第 1 轮" || page.Messages[0].KindText != "汇报" {
-		t.Fatalf("中文本地化文案不对：round=%q kind=%q", page.Pipelines[0].Rounds[0].Label, page.Messages[0].KindText)
-	}
-	if len(page.FilterChoices) != 2 || page.FilterChoices[0].Label != "协调调度" || page.FilterChoices[1].Label != "初版实现" {
-		t.Fatalf("看板筛选芯片不对：%+v", page.FilterChoices)
-	}
-	if page.Nodes[0].DisplayTitle != "编码协调" || page.Nodes[1].DisplayTitle != "初版实现" {
-		t.Fatalf("节点展示名不对：%+v", page.Nodes)
-	}
-
-	// 进程退出（process: true -> false）应经增量补丁刷新 agent_tree.entry 为非运行态。
-	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"process":false}`)
-	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.State().Process })
-	deltaDead := dc.pull(t, c)
-	if len(deltaDead.Conversations) != 1 || !deltaDead.Conversations[0].AgentTree.Set || deltaDead.Conversations[0].AgentTree.Value == nil {
-		t.Fatalf("process 退出时应重推 agent_tree：%+v", deltaDead)
-	}
-	if deltaDead.Conversations[0].AgentTree.Value.Entry == nil || deltaDead.Conversations[0].AgentTree.Value.Entry.Running {
-		t.Fatalf("process 退出后 entry 应为非运行态：%+v", deltaDead.Conversations[0].AgentTree.Value.Entry)
-	}
+	// 读取完整看板快照（中文）与进程退出增量刷新。
+	assertAgentTreePageProjection(t, call[AgentTreePage](t, c, "agent_tree", nil))
+	assertAgentTreeProcessExitDelta(t, c, l, convName, changed, dc)
 
 	// 切英文再读一次。
 	i18n.SetLocaleFunc(func() string { return "en" })
@@ -136,5 +103,51 @@ func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
 	})
 	if msg.ID != "m1" || msg.Content != "完整的多段汇报正文内容" {
 		t.Fatalf("agent_tree.message 返回不对：%+v", msg)
+	}
+}
+
+func assertAgentTreeSummaryProjection(t *testing.T, fg *Chat) {
+	t.Helper()
+	if fg == nil || !fg.AgentTree.Set || fg.AgentTree.Value == nil {
+		t.Fatalf("ApplyDelta 后应保留 agent_tree：%+v", fg)
+	}
+	tree := fg.AgentTree.Value
+	if tree.Mode != "boost" || tree.BoostKind != "coding" || !tree.HasNonSwarm || fg.ActiveTasks != 1 {
+		t.Fatalf("agent_tree 摘要投影不对：%+v active_tasks=%d", tree, fg.ActiveTasks)
+	}
+	if tree.Entry == nil || !tree.Entry.Running || tree.Entry.StripHeadline != "深度编码 · 1 项运行中" {
+		t.Fatalf("agent_tree 入口摘要不对：%+v", tree.Entry)
+	}
+	if tree.Fallback == nil || tree.Fallback.Loaded || tree.Fallback.Subtitle != "正在读取执行树…" {
+		t.Fatalf("agent_tree 兜底看板不对：%+v", tree.Fallback)
+	}
+}
+
+func assertAgentTreePageProjection(t *testing.T, page AgentTreePage) {
+	t.Helper()
+	if !page.Watched || !page.Loaded || page.Mode != "boost" || page.BoostKind != "coding" || len(page.Pipelines) != 1 || len(page.Messages) != 1 {
+		t.Fatalf("agent_tree 看板返回不对：%+v", page)
+	}
+	if page.Pipelines[0].Rounds[0].Label != "第 1 轮" || page.Messages[0].KindText != "汇报" {
+		t.Fatalf("中文本地化文案不对：round=%q kind=%q", page.Pipelines[0].Rounds[0].Label, page.Messages[0].KindText)
+	}
+	if len(page.FilterChoices) != 2 || page.FilterChoices[0].Label != "协调调度" || page.FilterChoices[1].Label != "初版实现" {
+		t.Fatalf("看板筛选芯片不对：%+v", page.FilterChoices)
+	}
+	if page.Nodes[0].DisplayTitle != "编码协调" || page.Nodes[1].DisplayTitle != "初版实现" {
+		t.Fatalf("节点展示名不对：%+v", page.Nodes)
+	}
+}
+
+func assertAgentTreeProcessExitDelta(t *testing.T, c *Core, l *hubtest.ChatLink, convName string, changed chan struct{}, dc *deltaClient) {
+	t.Helper()
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"process":false}`)
+	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.State().Process })
+	deltaDead := dc.pull(t, c)
+	if len(deltaDead.Conversations) != 1 || !deltaDead.Conversations[0].AgentTree.Set || deltaDead.Conversations[0].AgentTree.Value == nil {
+		t.Fatalf("process 退出时应重推 agent_tree：%+v", deltaDead)
+	}
+	if deltaDead.Conversations[0].AgentTree.Value.Entry == nil || deltaDead.Conversations[0].AgentTree.Value.Entry.Running {
+		t.Fatalf("process 退出后 entry 应为非运行态：%+v", deltaDead.Conversations[0].AgentTree.Value.Entry)
 	}
 }
