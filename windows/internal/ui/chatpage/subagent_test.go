@@ -205,34 +205,16 @@ func TestSubagentStateSwarmMember(t *testing.T) {
 	}
 }
 
-// subagentErrorText 按核心 Error -> 后台任务 Error -> 后台任务 failed 时的 Summary 取首个非空值。
+// 子代理执行失败时展示「出错」卡片：优先展示核心推来的 Error，核心未推 Error 时由中枢从失败后台任务回填。
 func TestSubagentErrorText(t *testing.T) {
-	failedTask := &tasks.Task{State: tasks.StateFailed, Error: "任务报错", Summary: "失败摘要"}
-	summaryOnlyFailedTask := &tasks.Task{State: tasks.StateFailed, Summary: "仅摘要失败"}
-	completedTask := &tasks.Task{State: tasks.StateCompleted, Summary: "完成摘要"}
-
-	for _, c := range []struct {
-		name string
-		sub  chat.Subagent
-		task *tasks.Task
-		want string
-	}{
-		{"核心 Error 优先", chat.Subagent{Error: "核心报错"}, failedTask, "核心报错"},
-		{"无核心 Error 取 task.Error", chat.Subagent{}, failedTask, "任务报错"},
-		{"task 无 Error 且 failed 时取 Summary", chat.Subagent{}, summaryOnlyFailedTask, "仅摘要失败"},
-		{"task 非 failed 时不取 Summary", chat.Subagent{}, completedTask, ""},
-		{"均空", chat.Subagent{}, nil, ""},
-	} {
-		if got := subagentErrorText(c.sub, c.task); got != c.want {
-			t.Errorf("%s：subagentErrorText = %q，应为 %q", c.name, got, c.want)
-		}
-	}
-
-	// 界面端渲染校验：核心直接推来 error 时展示「出错」卡片
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.pushItems(agentItems)
+	f.push(`"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"查找读配置的地方","tool_use_id":"toolu_a1","state":"failed","running":false,"error":"任务报错","summary":"失败摘要"}]`)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
+	f.tt.Frame()
+	f.see(t, "出错", "任务报错")
+
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],"state":"failed","error":"权限被拒绝"}`)
 	f.tt.Frame()
 	f.see(t, "出错", "权限被拒绝")

@@ -236,7 +236,7 @@ func OrchestratorModels(models []chat.ModelChoice) []OrchestratorModel {
 			Label:         m.Label,
 			ID:            m.ID,
 			EffortLevels:  levels,
-			DefaultEffort: defaultOrchestratorEffort(levels),
+			DefaultEffort: sessionproto.DefaultOrchestratorEffort(levels),
 		})
 	}
 	return out
@@ -266,14 +266,4 @@ func ResolveOrchestratorEffort(models []OrchestratorModel, pickedModel, curEffor
 		return curEffort
 	}
 	return matched.DefaultEffort
-}
-
-func defaultOrchestratorEffort(levels []string) string {
-	if len(levels) == 0 {
-		return ""
-	}
-	if slices.Contains(levels, "high") {
-		return "high"
-	}
-	return levels[0]
 }

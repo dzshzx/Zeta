@@ -1,10 +1,12 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -44,6 +46,37 @@ type SubagentMeta struct {
 	Stopped    bool   `json:"stopped"`          // 被停下了：stoppedByUser 或 killed
 	Failed     bool   `json:"failed,omitempty"` // 报错停下了：上游错误导致未能完成
 	Background *bool  `json:"background"`
+}
+
+// ApplyTreeNode 用执行树节点补齐缺失的元信息并同步终态/运行态标志；activeHolder 为真时已完成节点不置 Finished。
+func (m *SubagentMeta) ApplyTreeNode(n sessionproto.AgentTreeNode, activeHolder bool) {
+	if m.AgentType == "" {
+		m.AgentType = n.TypeName
+	}
+	if m.Description == "" {
+		m.Description = cmp.Or(n.Role, n.Label)
+	}
+	if m.Model == "" {
+		m.Model = n.Model
+	}
+	switch n.Status {
+	case sessionproto.AgentNodeFailed:
+		m.Failed = true
+		m.Finished = false
+		m.Stopped = false
+	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+		m.Stopped = true
+		m.Finished = false
+		m.Failed = false
+	case sessionproto.AgentNodeCompleted:
+		m.Finished = !activeHolder
+		m.Failed = false
+		m.Stopped = false
+	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
+		m.Finished = false
+		m.Failed = false
+		m.Stopped = false
+	}
 }
 
 // SubagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的，或输出流里的。

@@ -172,8 +172,8 @@ func (a *Page) subagentHead(c *ui.Context, p *chatPane, v *subagentView, s chat.
 	}
 	meta.Description = cmp.Or(meta.Description, locales.SubagentTitle())
 	a.subagentSummary(c, p, s, meta, task)
-	if errText := subagentErrorText(s, task); errText != "" {
-		textBlock(c, locales.TasksError(), errText, false)
+	if s.Error != "" {
+		textBlock(c, locales.TasksError(), s.Error, false)
 	}
 	if s.Prompt != "" {
 		promptBlock(c, v, s.Prompt)
@@ -183,24 +183,6 @@ func (a *Page) subagentHead(c *ui.Context, p *chatPane, v *subagentView, s chat.
 		title = locales.SubagentStepsSkipped(s.Skipped)
 	}
 	widget.SectionHeading(c, title).Padding(8, 32, 8, 32)
-}
-
-// subagentErrorText 返回子代理执行失败时的展示文案：依次取核心推送的 Error、后台任务的 Error、
-// 以及后台任务状态为 failed 时的 Summary。
-func subagentErrorText(s chat.Subagent, task *tasks.Task) string {
-	if s.Error != "" {
-		return s.Error
-	}
-	if task == nil {
-		return ""
-	}
-	if task.Error != "" {
-		return task.Error
-	}
-	if task.State == tasks.StateFailed {
-		return task.Summary
-	}
-	return ""
 }
 
 // subagentSummary 是概要卡片：第一行说明和状态，第二行类型、模型、思考强度、工具调用次数（知道的才列）。手机版一项一行，

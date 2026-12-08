@@ -461,15 +461,7 @@ func resolveOrchestratorEffort(cat agystore.ModelCatalog, baseID, curEffort stri
 	if curEffort != "" && cat.SupportsEffortLevel(baseID, curEffort) {
 		return curEffort, nil
 	}
-	// 未指定思考强度且该模型支持 high 时优先用 high（对齐 agy 1.5.15+ 默认档位），
-	// 不支持 high 时与 hub/claudecfg.defaultOrchestratorEffort 一致回退首个受支持档位。
-	if cat.SupportsEffortLevel(baseID, "high") {
-		return "high", nil
-	}
-	if levels := cat.SupportedEffortLevels(baseID); len(levels) > 0 {
-		return levels[0], nil
-	}
-	return "", nil
+	return sessionproto.DefaultOrchestratorEffort(cat.SupportedEffortLevels(baseID)), nil
 }
 
 func applyProxyPatch(m map[string]any, p AgySandboxProxyPatch) {

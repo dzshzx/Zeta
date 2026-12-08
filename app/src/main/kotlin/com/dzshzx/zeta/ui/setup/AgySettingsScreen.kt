@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AgyGCP
@@ -21,6 +20,7 @@ import com.dzshzx.zeta.core.claude.AgySettingsSaveDraft
 import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.filterEffortLevels
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.defaultEffortForModel
 import com.dzshzx.zeta.core.hub.findOrchestratorModel
@@ -419,7 +419,7 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
     if (matched != null && allowed.isNotEmpty()) {
         item(key = "${role.slot.name}-effort") {
             val lang = UiLanguage.current
-            val levels = remember(allowed, lang) { EffortLevels.filter { it.first in allowed } }
+            val levels = remember(allowed, lang) { filterEffortLevels(allowed) }
             if (levels.isNotEmpty()) {
                 FollowDropdownPreference(
                     title = role.effortTitle,

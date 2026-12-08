@@ -558,6 +558,33 @@ func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*ca
 	return cached, readMap, readStat
 }
 
+// accumulateMessageSignals 从一组缓存消息中归并最新子代理报错与全停通知时刻；
+// filterTarget 非空时仅归并该目标节点的报错，onKeep 非 nil 时对每条非跳过消息回调一次。
+func accumulateMessageSignals(
+	msgs []*cachedAgentMsg,
+	filterTarget string,
+	msgErrors map[string]subagentError,
+	stopAllAt *time.Time,
+	onKeep func(*cachedAgentMsg),
+) {
+	for _, m := range msgs {
+		if m == nil || m.skip {
+			continue
+		}
+		if m.isError && m.errorTargetID != "" && (filterTarget == "" || m.errorTargetID == filterTarget) {
+			if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
+				msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+			}
+		}
+		if m.isStopAllNotice && stopAllAt != nil && m.tsTime.After(*stopAllAt) {
+			*stopAllAt = m.tsTime
+		}
+		if onKeep != nil {
+			onKeep(m)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 公共失败归类与卡顿告警原语（SwarmReader 与 AgentTreeReader 共用）
 // ---------------------------------------------------------------------------

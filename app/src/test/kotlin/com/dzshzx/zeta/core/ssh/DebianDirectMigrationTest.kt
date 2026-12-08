@@ -4,9 +4,10 @@ import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestDir
-import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.ZetaHubClient
+import com.dzshzx.zeta.core.hub.fakeHubAssets
+import com.dzshzx.zeta.core.hub.hubBinary
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,12 +40,7 @@ class DebianDirectMigrationTest {
 
     @Before
     fun setUp() {
-        assetsDir =
-            HubAssets.extract(
-                targetDir = File(hubDir, HubAssets.DIR_NAME),
-                stamp = "migration-test",
-                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
-            )
+        assetsDir = fakeHubAssets(hubDir, stamp = "migration-test")
         File(remoteHome, ".local/bin/claude").apply {
             parentFile!!.mkdirs()
             writeText("#!/bin/sh\necho '2.1.400 (Claude Code)'\n")
@@ -67,13 +63,7 @@ class DebianDirectMigrationTest {
                         trackRunning = false,
                     )
                 },
-                program = {
-                    File(
-                        checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
-                            "missing zeta.programs.zeta-hub"
-                        },
-                    )
-                },
+                program = ::hubBinary,
             )
         localShell = BashShell(debianHome.path)
     }

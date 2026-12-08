@@ -380,7 +380,7 @@ func (c *Conversation) chooseModel(value string) {
 				if effortCleared && c.effort == "" {
 					c.effort = prevEffort
 					c.saveSessionEffort()
-					p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": prevEffort}), nil)
+					p.request(effortSettingsControl(prevEffort), nil)
 					c.querySettings(p)
 				}
 			}
@@ -388,7 +388,7 @@ func (c *Conversation) chooseModel(value string) {
 			c.changed()
 		})
 		if effortCleared {
-			p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}), nil)
+			p.request(effortSettingsControl(""), nil)
 		}
 		c.queryUsage(p)
 	}
@@ -560,11 +560,7 @@ func (c *Conversation) chooseEffort(value string) {
 	if p == nil {
 		return
 	}
-	var level any
-	if value != "" {
-		level = value
-	}
-	p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": level}), func(r controlResponse) {
+	p.request(effortSettingsControl(value), func(r controlResponse) {
 		if r.ok() || p != c.proc {
 			return
 		}
@@ -576,6 +572,14 @@ func (c *Conversation) chooseEffort(value string) {
 		c.changed()
 	})
 	c.querySettings(p)
+}
+
+func effortSettingsControl(level string) map[string]any {
+	var v any
+	if level != "" {
+		v = level
+	}
+	return control("apply_flag_settings", "settings", map[string]any{"effortLevel": v})
 }
 
 // chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。

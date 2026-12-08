@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -375,7 +376,7 @@ private fun ConversationBody(
     // 列表到底后接着上拖调起输入法，输入法开着时下拖收起
     val composerFocus = remember { FocusRequester() }
     val swipeKeyboard = rememberSwipeKeyboard(composerFocus)
-    val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
+    val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     LoadEarlierWhileFinding(find, conversation)
 
     LaunchedEffect(follow, listState, backToBottom, conversation) {
@@ -385,30 +386,6 @@ private fun ConversationBody(
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     val showEmpty = !conversation.loadingHistory && !hasItems
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    val blurFrozen =
-        rememberChatBlurFrozen(
-            backdrop = pageBackdrop,
-            conversation = conversation,
-            listState = listState,
-            showEmpty = showEmpty,
-            overlayOpen =
-                flow.hasOverlayOpen(
-                    paneOpen = paneOpen,
-                    pending = conversation.pending,
-                    usable = true,
-                    hasItems = hasItems,
-                    mcpAvailable = mcpAvailable,
-                ),
-            find = find,
-            actions = actions,
-            prompts = prompts,
-            pathAttach = pathAttach,
-            sink = sink,
-            markdownCache = markdownCache,
-            bottomBarHeightPx = bottomBarHeightPx,
-            containerSize = containerSize,
-        )
     ChatBottomAwareLayout(
         modifier = Modifier.fillMaxSize().findViewport(find),
         initialBottomBarHeightPx = bottomBarHeightPx,
@@ -435,12 +412,26 @@ private fun ConversationBody(
             )
         },
         content = { measuredBottomHeightPx ->
-            // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
-            Box(
-                Modifier.fillMaxSize()
-                    .onSizeChanged { containerSize = it }
-                    .pageBlurSource(pageBackdrop, frozen = blurFrozen)
-                    .background(baseSurfaceColor()),
+            ChatBlurSourceBox(
+                backdrop = pageBackdrop,
+                conversation = conversation,
+                listState = listState,
+                showEmpty = showEmpty,
+                overlayOpen =
+                    flow.hasOverlayOpen(
+                        paneOpen = paneOpen,
+                        pending = conversation.pending,
+                        usable = true,
+                        hasItems = hasItems,
+                        mcpAvailable = mcpAvailable,
+                    ),
+                find = find,
+                actions = actions,
+                prompts = prompts,
+                pathAttach = pathAttach,
+                sink = sink,
+                markdownCache = markdownCache,
+                bottomBarHeightPx = bottomBarHeightPx,
             ) {
                 ConversationMessagesLayer(
                     conversation = conversation,
@@ -483,6 +474,50 @@ private fun ConversationBody(
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
+}
+
+/** 仅包裹 pageBlurSource 节点的隔离作用域：静止冻结态切换与容器尺寸更新只重组这里，不波及底栏与消息列表。 */
+@Composable
+private fun ChatBlurSourceBox(
+    backdrop: PageLayerBackdrop?,
+    conversation: Conversation,
+    listState: LazyListState,
+    showEmpty: Boolean,
+    overlayOpen: Boolean,
+    find: ChatFindState,
+    actions: MessageActions,
+    prompts: PromptsUi,
+    pathAttach: PathAttach,
+    sink: IntakeSink,
+    markdownCache: StreamingMarkdownStateCache,
+    bottomBarHeightPx: () -> Int,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val blurFrozen =
+        rememberChatBlurFrozen(
+            backdrop = backdrop,
+            conversation = conversation,
+            listState = listState,
+            showEmpty = showEmpty,
+            overlayOpen = overlayOpen,
+            find = find,
+            actions = actions,
+            prompts = prompts,
+            pathAttach = pathAttach,
+            sink = sink,
+            markdownCache = markdownCache,
+            bottomBarHeightPx = bottomBarHeightPx,
+            containerSize = containerSize,
+        )
+    // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { containerSize = it }
+            .pageBlurSource(backdrop, frozen = blurFrozen)
+            .background(baseSurfaceColor()),
+        content = content,
+    )
 }
 
 /** 聊天主体布局：先测量底栏拿本帧精确像素高度，再同帧测量消息列表与空状态页，最后仍按「主体内容 → 底栏」叠放。 待回应弹层展开导致底栏暂不渲染时沿用上次实测高度，避免底层列表突然下坠。 */

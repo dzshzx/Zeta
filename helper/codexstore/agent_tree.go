@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -1385,39 +1384,9 @@ func (r *AgentTreeReader) buildFoundByID(
 	}
 	f := buildSubagentFound(codexDir, id, p, spec)
 	if n, ok := nodesByID[id]; ok {
-		applyTreeNodeToMeta(&f.Meta, n, isActiveCodexHolder(id))
+		f.Meta.ApplyTreeNode(n, isActiveCodexHolder(id))
 	}
 	return f, true
-}
-
-func applyTreeNodeToMeta(meta *conv.SubagentMeta, n sessionproto.AgentTreeNode, activeHolder bool) {
-	if meta.AgentType == "" {
-		meta.AgentType = n.TypeName
-	}
-	if meta.Description == "" {
-		meta.Description = cmp.Or(n.Role, n.Label)
-	}
-	if meta.Model == "" {
-		meta.Model = n.Model
-	}
-	switch n.Status {
-	case sessionproto.AgentNodeFailed:
-		meta.Failed = true
-		meta.Finished = false
-		meta.Stopped = false
-	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
-		meta.Stopped = true
-		meta.Finished = false
-		meta.Failed = false
-	case sessionproto.AgentNodeCompleted:
-		meta.Finished = !activeHolder
-		meta.Failed = false
-		meta.Stopped = false
-	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
-		meta.Finished = false
-		meta.Failed = false
-		meta.Stopped = false
-	}
 }
 
 // ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，按需从对应 rollout 读取单条消息全文。
