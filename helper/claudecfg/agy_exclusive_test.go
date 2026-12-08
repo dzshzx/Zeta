@@ -508,6 +508,16 @@ func testOrchestratorCatalog() agystore.ModelCatalog {
 				},
 			},
 			{
+				ID:                    "gemini-4-flash",
+				DisplayName:           "Gemini 4 Flash",
+				DefaultEffort:         "medium",
+				SupportedEffortLevels: []string{"low", "medium"},
+				Variants: []agystore.ModelVariant{
+					{ID: "gemini-4-flash-low", DisplayName: "Gemini 4 Flash (Low)"},
+					{ID: "gemini-4-flash-medium", DisplayName: "Gemini 4 Flash (Medium)"},
+				},
+			},
+			{
 				ID:          "gemini-pro-orchestrator-neon",
 				DisplayName: "Orchestrator (Neon)",
 			},
@@ -610,6 +620,26 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 	if _, exists := raw["orchestrator"]; exists {
 		t.Fatalf("expected orchestrator key deleted when both empty, got %v", raw["orchestrator"])
+	}
+
+	// 切到不支持 high 也不支持当前 xhigh 的模型时，与 hub/claudecfg.defaultOrchestratorEffort 一致回退首个受支持档位 (low)。
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{
+			PlannerModel:  strPtr("gemini-4-neon"),
+			PlannerEffort: strPtr("xhigh"),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-flash")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.Planner != "Gemini 4 Flash (Low)" || updated.Orchestrator.PlannerEffort != "low" {
+		t.Fatalf("expected fallback to first supported effort when high is unsupported: %+v", updated.Orchestrator)
 	}
 
 	// 兼容旧式原始 planner/executor 字符串 patch。

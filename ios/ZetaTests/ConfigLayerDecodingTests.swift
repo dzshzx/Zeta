@@ -26,6 +26,11 @@ import Testing
         #expect(!choices.orchestratorModels[0].matches(""))
         #expect(choices.orchestratorModels[0].effortLevels == ["low", "high"])
         #expect(choices.orchestratorModels[0].defaultEffort == "high")
+        #expect(choices.orchestratorModels[0].resolvedEffort(current: "low") == "low")
+        #expect(choices.orchestratorModels[0].resolvedEffort(current: "medium") == "high")
+        let noHighJSON = #"{"value":"flash","label":"Flash","effortLevels":["low","medium"]}"#
+        let noHigh = try JSONDecoder().decode(OrchestratorModel.self, from: Data(noHighJSON.utf8))
+        #expect(noHigh.resolvedEffort(current: "high") == "low")
 
         let emptyChoices = try JSONDecoder().decode(ModelChoices.self, from: Data(#"{"source":"unknown"}"#.utf8))
         #expect(emptyChoices.orchestratorModels.isEmpty)

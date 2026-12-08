@@ -126,7 +126,12 @@ struct AgySettingsView: View {
             get: { effective },
             set: { next in
                 guard next != effective else { return }
-                patch(AgySettingsPatch(orchestrator: role.makePatch(next, nil)))
+                let nextEffort = OrchestratorModel.match(next, in: candidates)?
+                    .resolvedEffort(current: role.resolvedEffort)
+                patch(AgySettingsPatch(orchestrator: role.makePatch(
+                    next,
+                    nextEffort?.isEmpty == false ? nextEffort : nil
+                )))
             })
         Picker(role.modelTitle, selection: modelBinding) {
             Text("跟随默认").tag("")
