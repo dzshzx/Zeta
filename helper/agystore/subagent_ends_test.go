@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // testdata/subagent_ends 是从 agy 1.5.20 真实会话记录里取的样本，角色名、会话号、路径与正文已替换，
@@ -216,4 +217,59 @@ func TestManageSubagentsParallelKillPairing(t *testing.T) {
 			t.Fatalf("同一步骤 invoke_subagent 产出的 B 应在 kill_all 后被标为 killed: %+v", ends.killed)
 		}
 	})
+}
+
+func TestSubagentEndsRewriteAndAtomicReplace(t *testing.T) {
+	const (
+		parentID = "aaaaaaaa-0000-4000-8000-000000000099"
+		subA     = "a1a1a1a1-0000-4000-8000-000000000091"
+		subB     = "b2b2b2b2-0000-4000-8000-000000000092"
+	)
+	agyDir := t.TempDir()
+	path := TranscriptPath(agyDir, parentID)
+
+	errLine := func(step int, id, pad string) string {
+		return `{"step_index":` + string(rune('0'+step)) + `,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T05:00:00Z","content":"` + pad + `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T05:00:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Worker (self) with id \"` + id + `\" encountered an error and has either stopped or failed to start execution: boom\n</SYSTEM_MESSAGE>"}`
+	}
+
+	writeTestTranscript(t, agyDir, parentID, errLine(0, subA, ""))
+	first := parentSubagentEnds(agyDir, parentID)
+	if _, ok := first.errors[subA]; !ok {
+		t.Fatalf("首次扫描应读到 subA 报错: %+v", first)
+	}
+
+	// 原地重写（同 inode、新文件长度大于原文件，但头部锚点变化）：回退全量重扫，清掉旧 subA 并读出新 subB
+	rewritten := errLine(0, subB, "REWRITTEN_PREFIX_PADDING_0123456789_0123456789_0123456789 ") + "\n"
+	if err := os.WriteFile(path, []byte(rewritten), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(path, future, future)
+
+	second := parentSubagentEnds(agyDir, parentID)
+	if _, ok := second.errors[subA]; ok {
+		t.Fatalf("原地重写后不应残留已移除的 subA: %+v", second)
+	}
+	if _, ok := second.errors[subB]; !ok {
+		t.Fatalf("原地重写后应读到新的 subB 报错: %+v", second)
+	}
+
+	// 原子替换（新 inode、新文件长度不短于原文件）：换为 kill subA，清掉 subB 报错并读到 subA killed
+	tmpPath := path + ".tmp"
+	replaced := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"ATOMIC_REPLACE_PADDING_0123456789_0123456789","tool_calls":[{"id":"k1","name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"` + subA + `\"]"}}]}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"k1","content":"Successfully killed 1 subagent(s) and their descendants."}` + "\n"
+	if err := os.WriteFile(tmpPath, []byte(replaced), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		t.Fatal(err)
+	}
+
+	third := parentSubagentEnds(agyDir, parentID)
+	if _, ok := third.errors[subB]; ok {
+		t.Fatalf("原子替换后不应残留旧 subB 报错: %+v", third)
+	}
+	if !third.killed[subA] {
+		t.Fatalf("原子替换后应读到 subA killed: %+v", third)
+	}
 }

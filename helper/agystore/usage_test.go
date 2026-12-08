@@ -1,12 +1,14 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
@@ -368,5 +370,81 @@ INSERT INTO conversation_summaries (conversation_id, step_count, parent_conversa
 	// cycA -> cycB 形成后，cycB -> cycA 的反向环边被拦截，确保存在明确根
 	if g.RootOf(cycA) != g.RootOf(cycB) {
 		t.Fatalf("cycle guard failed: cycA root=%s cycB root=%s", g.RootOf(cycA), g.RootOf(cycB))
+	}
+}
+
+func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "cccccccc-1111-2222-3333-444444444444"
+	path := TranscriptPath(agyDir, sid)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	line0 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:00Z","model":"gemini-4-neon-high","input_tokens":100,"output_tokens":10}` + "\n"
+	if err := os.WriteFile(path, []byte(line0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res1, err := ScanTranscriptUsage(agyDir, path, TranscriptUsageState{})
+	if err != nil || !res1.FilesRead || len(res1.Steps) != 1 || res1.Steps[0].FreshInputTokens != 100 {
+		t.Fatalf("res1 = (%+v, %v)", res1, err)
+	}
+	if res1.State.Ino == 0 || res1.State.MtimeNs == 0 || len(res1.State.HeadAnchor) == 0 || len(res1.State.TailAnchor) == 0 {
+		t.Fatalf("res1 state should populate file fingerprint: %+v", res1.State)
+	}
+
+	// 验证持久化 JSON 往返兼容（模拟 usagestats 写入/读取 SQLite）
+	rawState, err := json.Marshal(res1.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persisted TranscriptUsageState
+	if err := json.Unmarshal(rawState, &persisted); err != nil {
+		t.Fatal(err)
+	}
+
+	// 旧版缓存（仅含 offset + scanned，不含指纹字段）在文件未变时直接跳过，不引发全量重扫
+	legacy := TranscriptUsageState{Offset: res1.State.Offset, Scanned: true}
+	resLegacy, err := ScanTranscriptUsage(agyDir, path, legacy)
+	if err != nil || resLegacy.FilesRead || len(resLegacy.Steps) != 0 {
+		t.Fatalf("legacy unchanged should skip: (%+v, %v)", resLegacy, err)
+	}
+
+	// 原地重写（同 inode、新文件长度大于原文件，头部与尾部锚点变化）：回退到 0 重扫
+	rewritten := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:00Z","model":"gemini-4-neon-high","content":"REWRITTEN_PADDING_0123456789_0123456789","input_tokens":200,"output_tokens":20}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:01Z","model":"gemini-4-neon-high","input_tokens":50,"output_tokens":5}` + "\n"
+	if err := os.WriteFile(path, []byte(rewritten), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(path, future, future)
+
+	res2, err := ScanTranscriptUsage(agyDir, path, persisted)
+	if err != nil || !res2.FilesRead || len(res2.Steps) != 2 {
+		t.Fatalf("in-place rewrite should rescan from 0: (%+v, %v)", res2, err)
+	}
+	if res2.Steps[0].FreshInputTokens != 200 || res2.Steps[1].FreshInputTokens != 50 {
+		t.Fatalf("rewritten steps = %+v", res2.Steps)
+	}
+
+	// 原子替换（新 inode、长度不短于原文件）：检测到 inode 变更并从头重扫
+	tmpPath := path + ".tmp"
+	replaced := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:00Z","model":"gemini-4-neon-high","content":"REWRITTEN_PADDING_0123456789_0123456789","input_tokens":300,"output_tokens":30}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:01Z","model":"gemini-4-neon-high","input_tokens":50,"output_tokens":5}` + "\n" +
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:02Z","model":"gemini-4-neon-high","input_tokens":60,"output_tokens":6}` + "\n"
+	if err := os.WriteFile(tmpPath, []byte(replaced), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		t.Fatal(err)
+	}
+
+	res3, err := ScanTranscriptUsage(agyDir, path, res2.State)
+	if err != nil || !res3.FilesRead || len(res3.Steps) != 3 {
+		t.Fatalf("atomic replace should rescan from 0: (%+v, %v)", res3, err)
+	}
+	if res3.Steps[0].FreshInputTokens != 300 || res3.Steps[2].FreshInputTokens != 60 {
+		t.Fatalf("replaced steps = %+v", res3.Steps)
 	}
 }
