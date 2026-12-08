@@ -336,18 +336,8 @@ func StopButton(c *ui.Context, label string) ui.Element {
 // Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
 func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 	k := Of(c)
-	var fill ui.Color
 	trigger.Label(label).Height(ControlMD).Padding(0, 10).Gap(8).AlignItems(ui.Center)
-	if !trigger.IsDisabled() {
-		trigger.Cursor(ui.CursorPointer)
-		switch {
-		case trigger.Pressed():
-			fill = k.Press
-		case trigger.Hovered():
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapeControl, Fill: fill}.Paint(trigger)
+	Surface{Shape: ShapeControl}.PaintInteractive(c, trigger)
 	trigger.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
@@ -444,18 +434,8 @@ func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
 // 右边一个向下的箭头。
 func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	k := Of(c)
-	var fill ui.Color
 	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30)
-	if !trigger.IsDisabled() {
-		trigger.Cursor(ui.CursorPointer)
-		switch {
-		case trigger.Pressed():
-			fill = k.Press
-		case trigger.Hovered():
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapeCompact, Fill: fill, Edge: k.Divider}.Paint(trigger)
+	Surface{Shape: ShapeCompact, Edge: k.Divider}.PaintInteractive(c, trigger)
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)

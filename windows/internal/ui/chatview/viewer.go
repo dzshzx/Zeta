@@ -172,8 +172,14 @@ func (v *Viewer) View(c *ui.Context) bool {
 		})
 		if f.flying {
 			// 飞着的图在遮罩上面，不随遮罩淡入淡出
-			ui.Image(c.Key("flying"), s.bmp).Absolute().Left(f.rect.X).Top(f.rect.Y).Size(f.rect.W, f.rect.H).Fit(ui.Cover).
-				Radius(f.radius).Opacity(f.alpha).IgnoreInput(true).AccessHidden(true)
+			widget.PaintImage(
+				ui.Box(c.Key("flying")).Absolute().Left(f.rect.X).Top(f.rect.Y).Size(f.rect.W, f.rect.H),
+				widget.Rounded(f.radius),
+				s.bmp,
+				ui.Cover,
+				0.5,
+				ui.Color{},
+			).Opacity(f.alpha).IgnoreInput(true).AccessHidden(true)
 		}
 		if !v.motion.closing {
 			v.keys(c, page, s, fit)
@@ -401,18 +407,9 @@ func (v *Viewer) note(c *ui.Context) {
 // barAction 是底栏的一个操作：图标在上、字在下。
 func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Padding(8, 12).Disabled(disabled)
-	var fill ui.Color
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = k.Press
-		case b.Hovered():
-			fill = k.Hover
-		}
-	}
-	widget.Surface{Shape: widget.ShapeCard, Fill: fill}.Paint(b)
+	b := widget.Surface{Shape: widget.ShapeCard}.PaintInteractive(c,
+		ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Padding(8, 12).Disabled(disabled),
+	)
 	b.Children(func() {
 		ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(24, 24).TextColor(k.Text)

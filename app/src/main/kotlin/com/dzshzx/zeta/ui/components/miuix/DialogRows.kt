@@ -43,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 对话框与半屏弹层内容里的选项行和小标题。
@@ -332,7 +331,7 @@ private fun OptionRecommendBadge(text: String) {
     Box(
         modifier =
             Modifier.heightIn(min = 19.dp)
-                .squircleSurface(bg, ZetaCorner.Micro)
+                .zetaSquircleSurface(bg, ZetaCorner.Micro)
                 .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -102,7 +102,8 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
     }
     val colors = MiuixTheme.colorScheme
     val idleBorder = colors.onBackground.copy(alpha = 0.14f)
-    val shape = SquircleShape(LensCorner)
+    val glowPath = remember { Path() }
+    val borderPath = remember { Path() }
     Box(
         modifier =
             Modifier.size(width = MicroLensWidth, height = 32.dp)
@@ -112,31 +113,38 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
                     scaleY = scale
                 }
                 // 外圈微光画在裁切之前，才能溢出画面边缘
-                .drawBehind { drawLensGlow(pulse.value, accent) }
-                .clip(shape)
+                .drawBehind { drawLensGlow(pulse.value, accent, glowPath) }
+                .clip(LensShape)
                 .background(colors.secondaryContainer)
                 .drawBehind {
                     val p = pulse.value
                     drawLensFrame(frame.value, asleep, accent)
-                    drawLensTouch(touch, p, idleBorder, accent)
+                    drawLensTouch(touch, p, idleBorder, accent, borderPath)
                 },
     )
 }
 
 /** 微缩画面外圈的呼吸微光：两层由外到内渐浓，随 [p] 散开、淡去。 */
-private fun DrawScope.drawLensGlow(p: Float, accent: Color) {
+private fun DrawScope.drawLensGlow(p: Float, accent: Color, path: Path) {
     if (p <= 0.01f) return
-    drawGlowLayer(3.dp, 0.16f, p, accent)
-    drawGlowLayer(1.5.dp, 0.3f, p, accent)
+    drawGlowLayer(3.dp, 0.16f, p, accent, path)
+    drawGlowLayer(1.5.dp, 0.3f, p, accent, path)
 }
 
-private fun DrawScope.drawGlowLayer(spread: Dp, alpha: Float, p: Float, accent: Color) {
+private fun DrawScope.drawGlowLayer(
+    spread: Dp,
+    alpha: Float,
+    p: Float,
+    accent: Color,
+    path: Path,
+) {
     val s = spread.toPx() * p
     drawSquircleRect(
         color = accent.copy(alpha = alpha * p),
         topLeft = Offset(-s, -s),
         size = Size(size.width + 2 * s, size.height + 2 * s),
         cornerRadius = LensCorner.toPx() + s,
+        path = path,
     )
 }
 
@@ -163,7 +171,13 @@ private fun DrawScope.drawLensFrame(
 }
 
 /** 微缩画面上刚才那一下的落点，和随微光变色的描边。 */
-private fun DrawScope.drawLensTouch(mark: TouchMark?, p: Float, idleBorder: Color, accent: Color) {
+private fun DrawScope.drawLensTouch(
+    mark: TouchMark?,
+    p: Float,
+    idleBorder: Color,
+    accent: Color,
+    path: Path,
+) {
     if (mark != null && p > 0.02f) {
         drawCircle(
             accent.copy(alpha = 0.85f * p),
@@ -178,6 +192,7 @@ private fun DrawScope.drawLensTouch(mark: TouchMark?, p: Float, idleBorder: Colo
         size = Size(size.width - stroke, size.height - stroke),
         cornerRadius = (LensCorner.toPx() - stroke / 2).coerceAtLeast(0f),
         style = Stroke(stroke),
+        path = path,
     )
 }
 
@@ -202,7 +217,6 @@ internal fun AgentDisplayStage(
     val phase = focus.phase
     // 暂停（橙）和接管（紫）都描边、都显示“继续”，颜色和文字跟着阶段走，分得开
     val held = phase.held
-    val shape = SquircleShape(StageCanvasCorner)
     val view = LocalView.current
     val placement = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val currentFocus by rememberUpdatedState(focus)
@@ -221,12 +235,12 @@ internal fun AgentDisplayStage(
                     // 尺寸按后台屏幕的比例和屏幕剩下的高度算好（横屏时收小），画面不变形
                     .size(canvas.width.dp, canvas.height.dp)
                     .onGloballyPositioned { placement[0] = it }
-                    .clip(shape)
+                    .clip(StageCanvasShape)
                     .background(colors.secondaryContainer)
                     .border(
                         if (held) 1.dp else 0.75.dp,
                         if (held) accent.copy(alpha = 0.55f) else colors.fill8,
-                        shape,
+                        StageCanvasShape,
                     )
                     .pointerInput(screen) { forwardTouches({ currentFocus }, { takeOver() }) }
                     .drawWithContent {
@@ -505,4 +519,6 @@ private const val HandoffHoldMs = 450L
 /** 微缩画面的宽：收起的胶囊按它算自己多宽。 */
 internal val MicroLensWidth = 18.dp
 private val LensCorner = ZetaCorner.Compact
+private val LensShape = SquircleShape(LensCorner)
 private val StageCanvasCorner = 18.dp
+private val StageCanvasShape = SquircleShape(StageCanvasCorner)

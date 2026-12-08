@@ -211,19 +211,18 @@ func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
 func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	k := widget.Of(c)
 	bmp, done, err := ch.image(c, im)
-	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box(c)).Size(w, h).Clip()
-	switch {
-	case bmp != nil:
-		box.Children(func() {
-			widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Cover, y, ui.Color{})
-		})
-	case done:
+	if bmp != nil {
+		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Cover, y, k.Chip)
+		return
+	}
+	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box(c)).Size(w, h)
+	if done {
 		box.Center().Tooltip(imageError(err)).Children(func() {
 			ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary).Label(locales.ChatImageUnavailable())
 		})
-	default:
-		box.Label(locales.ChatImageLoading())
+		return
 	}
+	box.Label(locales.ChatImageLoading())
 }
 
 // thumbRadius 是聊天里图的圆角（thumbnail、picture），看大图开合时从它变到 0。

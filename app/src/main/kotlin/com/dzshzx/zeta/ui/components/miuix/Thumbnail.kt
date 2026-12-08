@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 缩略图的圆角：和输入栏里的文件标签同一档。 */
@@ -39,7 +38,7 @@ fun Thumbnail(
     val colors = MiuixTheme.colorScheme
     Box(modifier) {
         Box(
-            modifier = Modifier.size(size).squircleSurface(colors.tonalFill, ThumbnailCorner),
+            modifier = Modifier.size(size).zetaSquircleSurface(colors.tonalFill, ThumbnailCorner),
             contentAlignment = Alignment.Center,
         ) {
             when {

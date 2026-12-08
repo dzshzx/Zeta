@@ -19,11 +19,6 @@ func Rounded(radius float32) Shape {
 	return Shape{Radii: [4]float32{radius, radius, radius, radius}}
 }
 
-// InnerRadius 返回在容器四周内缩 inset 后，与外圆角保持同心的内圆角半径（最小为 0）。
-func (s Shape) InnerRadius(inset float32) float32 {
-	return max(0, s.Radii[0]-inset)
-}
-
 // Inner 返回在容器四周内缩 inset 后，各非零角均保持同心的连续圆角形状。
 func (s Shape) Inner(inset float32) Shape {
 	var r [4]float32
@@ -118,7 +113,7 @@ func (s Shape) fillPathAt(p *ui.Path, x, y, w, h float32) *ui.Path {
 	return p
 }
 
-// strokePathAt 构造内缩 inset 的描边路径；openTop/openBottom 用于分段卡片首尾段的开放边框。
+// strokePathAt 构造内缩 inset 的描边路径；openTop/openBottom 用于分段卡片首、中、尾段的开放边框。
 func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, openBottom bool) *ui.Path {
 	if !openTop && !openBottom {
 		return s.Inner(inset).fillPathAt(p, x+inset, y+inset, w-2*inset, h-2*inset)
@@ -128,13 +123,20 @@ func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, open
 	if iw <= 0 || h <= 0 {
 		return p
 	}
+	if openTop && openBottom {
+		p.MoveTo(ix, y)
+		p.LineTo(ix, y+h)
+		p.MoveTo(ix+iw, y)
+		p.LineTo(ix+iw, y+h)
+		return p
+	}
+	if h <= inset {
+		return p
+	}
 	inner := s.Inner(inset)
 	minHalf := min(iw, h) * 0.5
-	if openBottom && !openTop {
-		iy, ih := y+inset, h-inset
-		if ih <= 0 {
-			return p
-		}
+	if openBottom {
+		iy := y + inset
 		tl := cornerTile(inner.Radii[0], minHalf)
 		tr := cornerTile(inner.Radii[1], minHalf)
 		p.MoveTo(ix, y+h)
@@ -145,21 +147,15 @@ func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, open
 		p.LineTo(ix+iw, y+h)
 		return p
 	}
-	if openTop && !openBottom {
-		ih := h - inset
-		if ih <= 0 {
-			return p
-		}
-		br := cornerTile(inner.Radii[2], minHalf)
-		bl := cornerTile(inner.Radii[3], minHalf)
-		p.MoveTo(ix+iw, y)
-		p.LineTo(ix+iw, y+ih-br.tile)
-		addContinuousCorner(p, ix+iw, y+ih, br, 0, -1, -1, 0)
-		p.LineTo(ix+bl.tile, y+ih)
-		addContinuousCorner(p, ix, y+ih, bl, 1, 0, 0, -1)
-		p.LineTo(ix, y)
-		return p
-	}
+	ih := h - inset
+	br := cornerTile(inner.Radii[2], minHalf)
+	bl := cornerTile(inner.Radii[3], minHalf)
+	p.MoveTo(ix+iw, y)
+	p.LineTo(ix+iw, y+ih-br.tile)
+	addContinuousCorner(p, ix+iw, y+ih, br, 0, -1, -1, 0)
+	p.LineTo(ix+bl.tile, y+ih)
+	addContinuousCorner(p, ix, y+ih, bl, 1, 0, 0, -1)
+	p.LineTo(ix, y)
 	return p
 }
 
@@ -199,28 +195,96 @@ type Surface struct {
 	Shape Shape
 	// Fill 是底色；有毛玻璃时是叠在模糊背景上的那层（半透明）。
 	Fill ui.Color
-	// Gradient 非空时替代 Fill 沿连续圆角轮廓填充线性渐变。
-	Gradient *ui.LinearGradient
+	// Gradient 非零时替代 Fill 沿连续圆角轮廓填充线性渐变。
+	Gradient ui.LinearGradient
 	// Edge 不是零值时沿轮廓描一圈细边（Width 宽，默认 1）。
 	Edge  ui.Color
 	Width float32
 	// Blur 不是 0 时是毛玻璃（Frost）：元素下方内容按这么多 DIP 模糊后再叠 Fill。
 	Blur float32
-	// OpenTop/OpenBottom 仅用于分段卡片的首尾段，跳过与相邻段衔接那一侧的描边。
+	// OpenTop/OpenBottom 仅用于分段卡片的首、中、尾段，跳过与相邻段衔接那一侧的描边。
 	OpenTop    bool
 	OpenBottom bool
+}
+
+// Segment 返回适用于纵向分段卡片某一段的 Surface：仅首段保留顶角与顶边、仅末段保留底角与底边。
+func (s Surface) Segment(first, last bool) Surface {
+	if first && last {
+		return s
+	}
+	r := s.Shape.Radii
+	if !first {
+		r[0], r[1] = 0, 0
+	}
+	if !last {
+		r[2], r[3] = 0, 0
+	}
+	s.Shape = Shape{Radii: r}
+	s.OpenTop = !first
+	s.OpenBottom = !last
+	return s
+}
+
+func hasGradient(g ui.LinearGradient) bool {
+	return g.From.A > 0 || g.To.A > 0 || len(g.Stops) > 0
+}
+
+func (s Surface) hasFill() bool {
+	return s.Blur > 0 || hasGradient(s.Gradient) || s.Fill.A > 0
+}
+
+type surfaceEdge struct {
+	shape      Shape
+	edge       ui.Color
+	width      float32
+	openTop    bool
+	openBottom bool
+}
+
+func snapSegmentBox(box ui.Rect, scale float32, openTop, openBottom bool) ui.Rect {
+	if !openTop && !openBottom {
+		return box
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	top, bot := box.Y, box.Y+box.H
+	if openTop {
+		top = float32(math.Round(float64(top*scale))) / scale
+	}
+	if openBottom {
+		bot = float32(math.Round(float64(bot*scale))) / scale
+	}
+	box.Y, box.H = top, max(0, bot-top)
+	return box
+}
+
+func (e surfaceEdge) paint(p *ui.Painter, box ui.Rect) {
+	if e.edge.A == 0 {
+		return
+	}
+	box = snapSegmentBox(box, p.Scale(), e.openTop, e.openBottom)
+	width := e.width
+	if width == 0 {
+		width = 1
+	}
+	path := shapePaths.Get().(*ui.Path)
+	defer shapePaths.Put(path)
+	e.shape.strokePathAt(path, box.X, box.Y, box.W, box.H, width*0.5, e.openTop, e.openBottom)
+	p.StrokePath(path, width, e.edge)
 }
 
 // PaintMaterial 单独绘制这块面（背景与描边）。经 Surface.Paint 挂载时背景走 Material、描边走 DrawOver 以免被满宽子元素遮挡。
 func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
 	s.paintFill(p, box)
-	s.paintEdge(p, box)
+	surfaceEdge{s.Shape, s.Edge, s.Width, s.OpenTop, s.OpenBottom}.paint(p, box)
 }
 
 func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
-	if s.Blur <= 0 && s.Gradient == nil && s.Fill.A == 0 {
+	if !s.hasFill() {
 		return
 	}
+	box = snapSegmentBox(box, p.Scale(), s.OpenTop, s.OpenBottom)
 	path := shapePaths.Get().(*ui.Path)
 	defer shapePaths.Put(path)
 	fy, fh := box.Y, box.H
@@ -238,47 +302,58 @@ func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
 	switch {
 	case s.Blur > 0:
 		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })
-	case s.Gradient != nil:
-		p.FillPathGradient(path, *s.Gradient)
+	case hasGradient(s.Gradient):
+		p.FillPathGradient(path, s.Gradient)
 	case s.Fill.A > 0:
 		p.FillPath(path, s.Fill)
 	}
 }
 
-func (s Surface) paintEdge(p *ui.Painter, box ui.Rect) {
-	if s.Edge.A == 0 {
-		return
-	}
-	width := s.Width
-	if width == 0 {
-		width = 1
-	}
-	path := shapePaths.Get().(*ui.Path)
-	defer shapePaths.Put(path)
-	s.Shape.strokePathAt(path, box.X, box.Y, box.W, box.H, width*0.5, s.OpenTop, s.OpenBottom)
-	p.StrokePath(path, width, s.Edge)
-}
-
 // Paint 给元素 e 挂上连续圆角的面与描边，并同步元素的圆角半径供裁切、阴影和焦点框使用。
 func (s Surface) Paint(e ui.Element) ui.Element {
 	r := s.Shape.Radii
-	fillOnly := s
-	fillOnly.Edge = ui.Color{}
-	e = e.Material(fillOnly).Radius(r[0], r[1], r[2], r[3])
+	e = e.Radius(r[0], r[1], r[2], r[3])
+	if s.hasFill() {
+		fillOnly := s
+		fillOnly.Edge = ui.Color{}
+		e = e.Material(fillOnly)
+	}
 	if s.Edge.A > 0 {
-		edgeOnly := s
+		edge := surfaceEdge{s.Shape, s.Edge, s.Width, s.OpenTop, s.OpenBottom}
 		e = e.DrawOver(func(p *ui.Painter, box ui.Rect) {
-			edgeOnly.paintEdge(p, box)
+			edge.paint(p, box)
 		})
 	}
 	return e
+}
+
+// PaintInteractive 给可交互元素 e 设置手型光标、按下/悬停底色（非禁用时）并用连续圆角绘制表面。
+func (s Surface) PaintInteractive(c *ui.Context, e ui.Element) ui.Element {
+	if !e.IsDisabled() {
+		k := Of(c)
+		e.Cursor(ui.CursorPointer)
+		switch {
+		case e.Pressed():
+			s.Fill = k.Press
+		case e.Hovered():
+			s.Fill = k.Hover
+		}
+	}
+	return s.Paint(e)
 }
 
 // PaintImage 在元素 e 上按连续圆角轮廓裁切绘制位图 bmp（Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。
 // fallbackFill 非透明时在位图下方或位图为空时铺底色。
 func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {
 	r := shape.Radii
-	return e.Radius(r[0], r[1], r[2], r[3]).Draw(func(p *ui.Painter, box ui.Rect) {
+	e = e.Radius(r[0], r[1], r[2], r[3])
+	if bmp == nil && fallbackFill.A == 0 {
+		return e
+	}
+	return e.Draw(func(p *ui.Painter, box ui.Rect) {
+		if box.W <= 0 || box.H <= 0 {
+			return
+		}
 		path := shapePaths.Get().(*ui.Path)
 		defer shapePaths.Put(path)
 		shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
@@ -291,7 +366,7 @@ func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY floa
 		p.ClipPath(path, func() {
 			if fit == ui.Cover {
 				iw, ih := bmp.Size()
-				if iw <= 0 || ih <= 0 || box.W <= 0 || box.H <= 0 {
+				if iw <= 0 || ih <= 0 {
 					return
 				}
 				bw, bh := float32(iw), float32(ih)
@@ -316,31 +391,9 @@ func CardSurface(k *Colors) Surface {
 	return Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}
 }
 
-// CardSegment 给单段或多段连成的卡片元素挂上统一的外边距、连续圆角、细边与裁切：
-// 首尾段经 Surface 按 OpenTop/OpenBottom 绘制开放边，中间段仅绘左右边，消除相邻段之间的双横线。
+// CardSegment 给单段或多段连成的卡片元素挂上统一的外边距、连续圆角、细边与裁切，消除相邻段之间的双横线。
 func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.Element {
-	switch {
-	case first && last:
-		return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Paint(e).Margin(0, 16).Clip()
-	case first, last:
-		var rTop, rBottom float32
-		if first {
-			rTop = RadiusCard
-		}
-		if last {
-			rBottom = RadiusCard
-		}
-		return Surface{
-			Shape:      Shape{Radii: [4]float32{rTop, rTop, rBottom, rBottom}},
-			Fill:       fill,
-			Edge:       k.Divider,
-			OpenTop:    !first,
-			OpenBottom: !last,
-		}.Paint(e).Margin(0, 16).Clip()
-	default:
-		return e.Margin(0, 16).Background(fill).
-			BorderWidth(0, 1, 0, 1).BorderColor(k.Divider).Clip()
-	}
+	return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Segment(first, last).Paint(e).Margin(0, 16).Clip()
 }
 
 // Shadow 是浮起元素的阴影：往下偏 3.2、模糊 16。

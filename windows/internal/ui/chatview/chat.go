@@ -342,15 +342,9 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 		case e.Failed != "" && canLoad:
 			label := locales.ChatTapToRetry(e.Failed)
-			b := ui.ButtonBase(c).Label(label).Padding(4, 10).MaxWidthPercent(100).Cursor(ui.CursorPointer)
-			var fill ui.Color
-			switch {
-			case b.Pressed():
-				fill = k.Press
-			case b.Hovered():
-				fill = k.Hover
-			}
-			widget.Surface{Shape: widget.ShapeCompact, Fill: fill}.Paint(b)
+			b := widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(c,
+				ui.ButtonBase(c).Label(label).Padding(4, 10).MaxWidthPercent(100),
+			)
 			b.Children(func() {
 				ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText).
 					MaxLines(2).Ellipsis("…").TextAlign(ui.Center)

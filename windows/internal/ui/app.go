@@ -251,7 +251,7 @@ func brand(c *ui.Context, size float32) {
 	deep := k.Primary.Mix(k.OnPrimary, 0.12)
 	widget.Surface{
 		Shape:    widget.Rounded(size * 0.29),
-		Gradient: &ui.LinearGradient{From: k.Primary, To: deep, Angle: 180},
+		Gradient: ui.LinearGradient{From: k.Primary, To: deep, Angle: 180},
 	}.Paint(ui.Box(c)).Size(size, size).Center().Shrink(0).Children(func() {
 		ui.Icon(c, widget.IconBrand).Size(size*0.78, size*0.78).TextColor(k.OnPrimary)
 	})

@@ -133,23 +133,13 @@ type Row struct {
 }
 
 func cardRowContainer(c *ui.Context, label string, onClick func()) ui.Element {
-	k := Of(c)
 	if onClick == nil {
 		return ui.Row(c).Padding(8, 16)
 	}
 	// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
-	row := ui.ButtonBase(c).Label(label).Margin(0, 4).Padding(8, 12).FocusRingOffset(0)
-	var fill ui.Color
-	if !row.IsDisabled() {
-		row.Cursor(ui.CursorPointer)
-		switch {
-		case row.Pressed():
-			fill = k.Press
-		case row.Hovered():
-			fill = k.Hover
-		}
-	}
-	Surface{Shape: ShapeCard.Inner(4), Fill: fill}.Paint(row)
+	row := Surface{Shape: ShapeCard.Inner(4)}.PaintInteractive(c,
+		ui.ButtonBase(c).Label(label).Margin(0, 4).Padding(8, 12).FocusRingOffset(0),
+	)
 	row.OnClick(onClick)
 	return row
 }

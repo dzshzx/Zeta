@@ -328,10 +328,11 @@ fun Modifier.clearGlass(
     shadow: GlassShadow? = null,
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
+    val onFallback = backdrop == null || LocalOnGlassPanel.current
+    if (onFallback && fallback != null) return then(fallback())
     val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
-    if (backdrop == null || LocalOnGlassPanel.current) {
-        return if (fallback != null) then(fallback())
-        else background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge).outerEdge(resolvedEdge)
+    if (onFallback) {
+        return background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge).outerEdge(resolvedEdge)
     }
     return glassPanel(
             backdrop = backdrop,

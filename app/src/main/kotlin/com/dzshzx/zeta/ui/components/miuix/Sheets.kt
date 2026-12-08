@@ -147,7 +147,7 @@ fun PageBottomSheet(
     val backdrop = LocalPageBackdrop.current
     val metrics = rememberSheetWindowMetrics(show, outsideMargin)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
-    val fallbackShape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+    val fallbackShape = remember(sheetShape) { glassOutlineShape(sheetShape) }
     val panelMaterial = ClearGlass.panelMaterial()
     val panelStroke = ClearGlass.stroke()
     val panelShadow = ClearGlass.shadow()

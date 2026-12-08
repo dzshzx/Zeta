@@ -63,30 +63,41 @@ func TestSurfaceBlurPosition(t *testing.T) {
 	}
 }
 
-// TestShapeInnerConcentric 核对 Shape.Inner 与 InnerRadius 保持四角独立与同心递减。
-func TestShapeInnerConcentric(t *testing.T) {
+// TestShapeInnerAndSegment 核对 Shape.Inner 与 Surface.Segment 保持四角独立与同心递减。
+func TestShapeInnerAndSegment(t *testing.T) {
 	outer := widget.Shape{Radii: [4]float32{12, 12, 0, 0}}
 	inner := outer.Inner(4)
 	want := [4]float32{8, 8, 0, 0}
 	if inner.Radii != want {
 		t.Fatalf("Inner(4) = %v，预期 %v", inner.Radii, want)
 	}
-	if got := widget.ShapeCard.InnerRadius(4); got != widget.RadiusControl {
-		t.Fatalf("ShapeCard.InnerRadius(4) = %v，预期 %v", got, widget.RadiusControl)
-	}
 	if got := widget.ShapeMicro.Inner(10).Radii; got != ([4]float32{}) {
 		t.Fatalf("Inner 过度内缩时未夹零：%v", got)
+	}
+
+	base := widget.Surface{Shape: widget.ShapeCard, Fill: ui.RGB(255, 255, 255), Edge: ui.RGB(200, 200, 200)}
+	if got := base.Segment(true, true); got.OpenTop || got.OpenBottom || got.Shape != widget.ShapeCard {
+		t.Fatalf("单段 Segment(true, true) 异常：%+v", got)
+	}
+	if got := base.Segment(true, false); got.OpenTop || !got.OpenBottom || got.Shape.Radii != ([4]float32{12, 12, 0, 0}) {
+		t.Fatalf("首段 Segment(true, false) 异常：%+v", got)
+	}
+	if got := base.Segment(false, false); !got.OpenTop || !got.OpenBottom || got.Shape.Radii != ([4]float32{}) {
+		t.Fatalf("中段 Segment(false, false) 异常：%+v", got)
+	}
+	if got := base.Segment(false, true); !got.OpenTop || got.OpenBottom || got.Shape.Radii != ([4]float32{0, 0, 12, 12}) {
+		t.Fatalf("末段 Segment(false, true) 异常：%+v", got)
 	}
 }
 
 var (
-	radiusCallRe = regexp.MustCompile(`\.Radius\(([^)]*)\)`)
+	radiusCallRe = regexp.MustCompile(`\.?Radius\(([^)]*)\)`)
 	sizeCallRe   = regexp.MustCompile(`\.Size\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
 	heightCallRe = regexp.MustCompile(`\.Height\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
 )
 
 // TestNoFixedRadiusInUI 守门：除 widget/shape.go 内部实现、胶囊（RadiusPill）与正圆/半高胶囊外，
-// 禁止在 windows/internal/ui 中直接写固定曲率 .Radius(...)，须经 widget.Surface 或 widget.PaintImage 绘制连续圆角。
+// 禁止在 windows/internal/ui 中直接写固定曲率 .Radius(...)（含跨行链式调用），须经 widget.Surface 或 widget.PaintImage 绘制连续圆角。
 func TestNoFixedRadiusInUI(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	var violations []string
@@ -113,11 +124,21 @@ func TestNoFixedRadiusInUI(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for i, line := range strings.Split(string(data), "\n") {
+		lines := strings.Split(string(data), "\n")
+		for i, line := range lines {
 			code := stripLineComment(line)
-			for _, m := range radiusCallRe.FindAllStringSubmatch(code, -1) {
-				arg := strings.TrimSpace(m[1])
-				if isAllowedCircleOrPillRadius(code, arg) {
+			trimmed := strings.TrimSpace(code)
+			// 匹配同行 `.Radius(...)` 或跨行链式调用行首 `Radius(...)`
+			for _, m := range radiusCallRe.FindAllStringSubmatchIndex(code, -1) {
+				matchText := code[m[0]:m[1]]
+				if !strings.HasPrefix(matchText, ".") {
+					if m[0] != strings.Index(code, trimmed) || i == 0 || !strings.HasSuffix(strings.TrimSpace(stripLineComment(lines[i-1])), ".") {
+						continue
+					}
+				}
+				arg := strings.TrimSpace(code[m[2]:m[3]])
+				stmt := chainedStatement(lines, i)
+				if isAllowedCircleOrPillRadius(stmt, arg) {
 					continue
 				}
 				violations = append(violations, rel+":"+strconv.Itoa(i+1)+": 禁止非正圆/非胶囊固定圆角 .Radius("+arg+")")
@@ -131,6 +152,22 @@ func TestNoFixedRadiusInUI(t *testing.T) {
 	if len(violations) > 0 {
 		t.Fatalf("发现 %d 处未走连续曲率封装的 .Radius(...) 调用：\n%s", len(violations), strings.Join(violations, "\n"))
 	}
+}
+
+func chainedStatement(lines []string, idx int) string {
+	start := idx
+	for start > 0 && strings.HasSuffix(strings.TrimSpace(stripLineComment(lines[start-1])), ".") {
+		start--
+	}
+	end := idx
+	for end+1 < len(lines) && strings.HasSuffix(strings.TrimSpace(stripLineComment(lines[end])), ".") {
+		end++
+	}
+	var b strings.Builder
+	for i := start; i <= end; i++ {
+		b.WriteString(stripLineComment(lines[i]))
+	}
+	return b.String()
 }
 
 func stripLineComment(line string) string {
