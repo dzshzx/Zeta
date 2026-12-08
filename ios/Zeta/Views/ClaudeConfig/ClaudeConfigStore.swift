@@ -28,6 +28,7 @@ final class ClaudeConfigStore {
     var failure: ConfigFailure?
     @ObservationIgnored private var defaultsGen = 0
     @ObservationIgnored private var modelsGen = 0
+    @ObservationIgnored private var effortGen = 0
     @ObservationIgnored private var defaultsTask: Task<Void, Never>?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
@@ -87,6 +88,7 @@ final class ClaudeConfigStore {
                 local = loaded.local
                 defaultsProblem = ""
                 if let effort = loaded.effort, modelsGen == modelsGenAtStart {
+                    effortGen += 1
                     effortConfig = effort
                     effortProblem = ""
                 } else {
@@ -160,17 +162,19 @@ final class ClaudeConfigStore {
     }
 
     private func syncEffort(_ current: ConfigDefaults, gen: Int) async {
+        effortGen += 1
+        let reqGen = effortGen
         effortProblem = ""
         do {
             let projected = try await calls.hub(
                 "claudecfg.effort",
                 ["harness": calls.harness, "defaults": current.effortParams],
                 as: EffortConfig.self)
-            guard defaultsGen == gen else { return }
+            guard defaultsGen == gen, effortGen == reqGen else { return }
             effortConfig = projected
             effortProblem = ""
         } catch {
-            guard defaultsGen == gen else { return }
+            guard defaultsGen == gen, effortGen == reqGen else { return }
             effortConfig = nil
             effortProblem = error.localizedDescription
         }
@@ -192,6 +196,7 @@ final class ClaudeConfigStore {
         let startModelsGen = modelsGen
         working = true
         defaultsGen += 1
+        effortGen += 1
         defaultsTask = nil
         Task {
             defer { working = false }

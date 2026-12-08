@@ -122,4 +122,38 @@ class MarkdownWrapCopyTest : ShotTest() {
             afterHeight > beforeHeight,
         )
     }
+
+    @Test
+    fun artifactsPageOpensDocumentCard() {
+        val doc =
+            ArtifactInfo(
+                name = "notes.md",
+                size = 64,
+                kind = ArtifactKind.MARKDOWN,
+                group = ArtifactGroup.DOCUMENT,
+                preview = "# 笔记预览",
+            )
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ArtifactsPage(
+                    artifacts = listOf(doc),
+                    read = {
+                        ArtifactContent(
+                            "notes.md",
+                            content = "# 笔记正文\n\n从列表打开详情页。",
+                            size = 64,
+                            kind = ArtifactKind.MARKDOWN,
+                        )
+                    },
+                    onBack = {},
+                )
+            }
+        }
+        settle(600)
+        compose.onNodeWithText("notes.md").performClick()
+        settle(600)
+        compose.onNodeWithText("从列表打开详情页。").assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.componentsMore()).assertIsDisplayed()
+    }
 }
