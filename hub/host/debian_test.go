@@ -114,29 +114,24 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev.waitFor(t, "local incremental session update", func() bool {
-		for _, u := range ev.updates[1:] {
-			for _, s := range u.Upsert {
-				if s.Label() == "新增本机会话" {
-					return true
-				}
-			}
-		}
-		return false
+		_, ok := findSessionUpdate(ev.updates[1:], "新增本机会话")
+		return ok
 	})
-	var gotDelta bool
-	for _, u := range ev.updates[1:] {
+	delta, ok := findSessionUpdate(ev.updates[1:], "新增本机会话")
+	if !ok || delta.Full {
+		t.Fatalf("expected incremental update (Full=false), got ok=%v update=%+v", ok, delta)
+	}
+}
+
+func findSessionUpdate(updates []hostlink.SessionsUpdate, label string) (hostlink.SessionsUpdate, bool) {
+	for _, u := range updates {
 		for _, s := range u.Upsert {
-			if s.Label() == "新增本机会话" {
-				if u.Full {
-					t.Fatalf("expected incremental update (Full=false), got %+v", u)
-				}
-				gotDelta = true
+			if s.Label() == label {
+				return u, true
 			}
 		}
 	}
-	if !gotDelta {
-		t.Fatalf("missing incremental session update in %+v", ev.updates)
-	}
+	return hostlink.SessionsUpdate{}, false
 }
 
 func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
