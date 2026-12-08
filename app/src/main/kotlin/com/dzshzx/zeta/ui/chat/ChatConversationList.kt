@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -79,7 +80,6 @@ internal fun ChatContent(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
-    pageBackdrop: PageLayerBackdrop? = null,
 ) {
     if (conversation.loadingHistory) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
@@ -102,7 +102,6 @@ internal fun ChatContent(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
-            pageBackdrop = pageBackdrop,
         )
     }
 }
@@ -119,7 +118,6 @@ private fun ConversationList(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
-    pageBackdrop: PageLayerBackdrop?,
 ) {
     // 每秒看一次离上次输出多久，够长要显示时才有值：回答流式输出时这一页不因它重组；退到后台时暂停计时
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -139,6 +137,7 @@ private fun ConversationList(
         }
     val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }
     val waiting = showsWaiting(conversation, items.lastOrNull(), statusText)
+    val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     LazyColumn(
         state = listState,
         modifier =
@@ -146,13 +145,7 @@ private fun ConversationList(
                 .nestedScroll(earlierPaging)
                 .nestedScroll(swipeKeyboard)
                 .followBottom(follow, listState)
-                .then(
-                    if (pageBackdrop != null) {
-                        Modifier.invalidateBackdropOnLayoutChange(pageBackdrop, listState)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .invalidateBackdropOnLayoutChange(pageBackdrop, listState),
         contentPadding = contentPadding,
     ) {
         conversation.earlier?.let { earlier ->

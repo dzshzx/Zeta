@@ -254,7 +254,9 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
 
         fun findLiveNodeByText(substring: String): SemanticsNode {
             val root =
-                findComposeRoot(compose.activity.window.decorView)
+                checkNotNull(findComposeRoot(compose.activity.window.decorView)) {
+                        "未找到 RootForTest 视图"
+                    }
                     .semanticsOwner
                     .unmergedRootSemanticsNode
             return checkNotNull(findSemanticsNode(root, substring)) { "未找到包含 \"$substring\" 的语义节点" }
@@ -414,11 +416,12 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
 
         releaseHold.complete(Unit)
         compose.waitForIdle()
+        assertTrue("手势抢占结束后 FollowBottom 仍应保持活跃", follow.following)
+        assertFalse("手势抢占结束后即使无更多新内容也应自动补滚到底部", listState.canScrollForward)
 
-        // 释放后再次增长：若 FollowBottom 协程已被抢占杀死则无法再追底
+        // 释放后再次增长：确认后续内容继续自动贴底
         compose.runOnUiThread { repeat(5) { rows += rows.size } }
         compose.waitForIdle()
-        assertTrue("手势抢占取消后 FollowBottom 仍应保持活跃", follow.following)
         assertFalse("手势抢占结束后新增内容仍应自动滚到底部", listState.canScrollForward)
     }
 
@@ -427,6 +430,7 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
         var backdrop: PageLayerBackdrop? = null
         var pulse by mutableIntStateOf(0)
         var expanded by mutableStateOf(false)
+        var showList by mutableStateOf(true)
 
         compose.setContent {
             ZetaTheme(windowBackdrop = true) {
@@ -436,6 +440,7 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
                     backdrop = created,
                     pulse = pulse,
                     expanded = expanded,
+                    showList = showList,
                 )
             }
         }
@@ -454,10 +459,18 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
         // 折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景
         compose.runOnUiThread { expanded = true }
         compose.waitForIdle()
-        assertTrue(
-            "折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景",
-            recorded.recordCount > countAfterInit,
-        )
+        val countAfterExpand = recorded.recordCount
+        assertTrue("折叠展开导致布局变化时即使仍处冻结态也应立即重录离屏背景", countAfterExpand > countAfterInit)
+
+        // 冻结态卸载列表与重新挂载列表时也应首帧失效并重录离屏背景
+        compose.runOnUiThread { showList = false }
+        compose.waitForIdle()
+        val countAfterDetach = recorded.recordCount
+        assertTrue("冻结态列表卸载时应立即重录离屏背景", countAfterDetach > countAfterExpand)
+
+        compose.runOnUiThread { showList = true }
+        compose.waitForIdle()
+        assertTrue("冻结态列表首次挂载时应立即重录离屏背景", recorded.recordCount > countAfterDetach)
     }
 
     @androidx.compose.runtime.Composable
@@ -465,27 +478,30 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
         backdrop: PageLayerBackdrop?,
         pulse: Int,
         expanded: Boolean,
+        showList: Boolean,
     ) {
         val state = rememberLazyListState()
         val follow = rememberFollowBottom(state, following = true)
         val density = LocalDensity.current
-        val backdropModifier =
-            backdrop?.let { Modifier.invalidateBackdropOnLayoutChange(it, state) } ?: Modifier
         Box(
             Modifier.fillMaxSize().pageBlurSource(backdrop, frozen = true).drawBehind {
                 drawRect(if (pulse % 2 == 0) Color.Red else Color.Blue)
             },
         ) {
-            LazyColumn(
-                state = state,
-                modifier =
-                    Modifier.fillMaxSize().followBottom(follow, state).then(backdropModifier),
-            ) {
-                items((0 until 12).toList(), key = { "item-$it" }) { idx ->
-                    Box(Modifier.fillMaxWidth().height(with(density) { (200 + idx).toDp() }))
-                }
-                item(key = "fold") {
-                    Box(Modifier.fillMaxWidth().height(if (expanded) 320.dp else 48.dp))
+            if (showList) {
+                LazyColumn(
+                    state = state,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .followBottom(follow, state)
+                            .invalidateBackdropOnLayoutChange(backdrop, state),
+                ) {
+                    items((0 until 12).toList(), key = { "item-$it" }) { idx ->
+                        Box(Modifier.fillMaxWidth().height(with(density) { (200 + idx).toDp() }))
+                    }
+                    item(key = "fold") {
+                        Box(Modifier.fillMaxWidth().height(if (expanded) 320.dp else 48.dp))
+                    }
                 }
             }
         }
@@ -494,18 +510,16 @@ class ChatFoldFollowAnimationTest : ShotTest(motionScale = 1f) {
     private fun LayoutCoordinates?.attachedBounds() =
         checkNotNull(this?.takeIf { it.isAttached }) { "目标节点未附着" }.boundsInRoot()
 
-    private fun findComposeRoot(view: View): RootForTest {
+    private fun findComposeRoot(view: View): RootForTest? {
         if (view is RootForTest) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
-                runCatching { findComposeRoot(view.getChildAt(i)) }
-                    .getOrNull()
-                    ?.let {
-                        return it
-                    }
+                findComposeRoot(view.getChildAt(i))?.let {
+                    return it
+                }
             }
         }
-        error("未找到 RootForTest 视图")
+        return null
     }
 
     private fun findSemanticsNode(node: SemanticsNode, substring: String): SemanticsNode? {

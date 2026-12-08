@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -28,9 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
@@ -42,6 +39,7 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -367,34 +365,14 @@ internal fun rememberBottomBarPadding(
 ): PaddingValues {
     val density = LocalDensity.current
     return remember(base, topExtra, bottomExtra, bottomPx, density) {
-        MeasuredBottomInsetPadding(
+        DynamicInsetPadding(
             density = density,
             base = base,
             topExtra = topExtra,
             bottomExtra = bottomExtra,
-            bottomPx = bottomPx,
+            bottomPx = { bottomPx },
         )
     }
-}
-
-/** 延迟到测量阶段读取 [base] 的顶/左右安全区（兼容 Scaffold 的可变留白），同时按值携带本帧实测 [bottomPx] 触发列表同帧重测。 */
-@Stable
-private data class MeasuredBottomInsetPadding(
-    private val density: Density,
-    private val base: PaddingValues,
-    private val topExtra: Dp,
-    private val bottomExtra: Dp,
-    private val bottomPx: Int,
-) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateLeftPadding(layoutDirection)
-
-    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + topExtra
-
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
-        base.calculateRightPadding(layoutDirection)
-
-    override fun calculateBottomPadding(): Dp = with(density) { bottomPx.toDp() } + bottomExtra
 }
 
 private data class DraftSendSnapshot(

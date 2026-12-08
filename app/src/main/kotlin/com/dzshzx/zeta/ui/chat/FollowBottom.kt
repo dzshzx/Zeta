@@ -191,9 +191,11 @@ fun rememberFollowBottom(
                 following = following,
                 active = { activeState.value },
                 followToEnd = {
-                    snapshotFlow { scrollState.maxValue }
+                    snapshotFlow {
+                        if (scrollState.isScrollInProgress) null else scrollState.maxValue
+                    }
                         .collect { max ->
-                            if (max > scrollState.value) {
+                            if (max != null && max > scrollState.value) {
                                 runScrollIgnoringPreemption { scrollState.scrollTo(max) }
                             }
                         }
@@ -226,7 +228,7 @@ internal fun LazyListState.pinToEndSync() {
 }
 
 private fun LazyListState.bottomOverflowSignal(): BottomOverflowSignal? {
-    if (!canScrollForward) return null
+    if (isScrollInProgress || !canScrollForward) return null
     val info = layoutInfo
     val lastVisible = info.visibleItemsInfo.lastOrNull()
     return BottomOverflowSignal(

@@ -386,12 +386,13 @@ private fun rememberRevealingMarkdown(
 }
 
 /**
- * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义。
+ * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。
+ * 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义；活跃非冻结态跳过失效调用。
  */
 internal fun Modifier.invalidateBackdropOnLayoutChange(
-    backdrop: PageLayerBackdrop,
+    backdrop: PageLayerBackdrop?,
     listState: LazyListState,
-): Modifier = this then BackdropLayoutInvalidateElement(backdrop, listState)
+): Modifier = backdrop?.let { this then BackdropLayoutInvalidateElement(it, listState) } ?: this
 
 private data class BackdropLayoutInvalidateElement(
     private val backdrop: PageLayerBackdrop,
@@ -401,8 +402,7 @@ private data class BackdropLayoutInvalidateElement(
         BackdropLayoutInvalidateNode(backdrop, listState)
 
     override fun update(node: BackdropLayoutInvalidateNode) {
-        node.backdrop = backdrop
-        node.listState = listState
+        node.updateTarget(backdrop, listState)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -411,22 +411,60 @@ private data class BackdropLayoutInvalidateElement(
 }
 
 private class BackdropLayoutInvalidateNode(
-    var backdrop: PageLayerBackdrop,
-    var listState: LazyListState,
+    private var backdrop: PageLayerBackdrop,
+    private var listState: LazyListState,
 ) : Modifier.Node(), GlobalPositionAwareModifierNode {
-    private var lastSignature: ChatLayoutSnapshot? = null
+    private var hasFingerprint = false
+    private var lastFingerprint = 0L
+
+    fun updateTarget(newBackdrop: PageLayerBackdrop, newListState: LazyListState) {
+        val targetChanged = backdrop !== newBackdrop || listState !== newListState
+        backdrop = newBackdrop
+        listState = newListState
+        if (targetChanged) {
+            hasFingerprint = false
+            lastFingerprint = 0L
+        }
+    }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
-        val current = listState.layoutInfo.toChatLayoutSnapshot()
-        val previous = lastSignature
-        lastSignature = current
-        if (previous != null && previous != current && backdrop.hasRecorded) {
+        val current = layoutGeometryFingerprint(listState.layoutInfo)
+        val shouldInvalidate = !hasFingerprint || current != lastFingerprint
+        hasFingerprint = true
+        lastFingerprint = current
+        if (shouldInvalidate && backdrop.isFrozen && backdrop.hasRecorded) {
             backdrop.invalidateRecording()
         }
     }
 
     override fun onDetach() {
-        lastSignature = null
+        if (backdrop.isFrozen && backdrop.hasRecorded) {
+            backdrop.invalidateRecording()
+        }
+        hasFingerprint = false
+        lastFingerprint = 0L
     }
+}
+
+/** 零分配计算当前列表可见项与视口留白的几何指纹，仅用于探测静止冻结后首帧布局变化。 */
+private fun layoutGeometryFingerprint(info: LazyListLayoutInfo): Long {
+    var h = 1125899906842597L
+    h = h * 31L + info.totalItemsCount
+    h = h * 31L + info.viewportStartOffset
+    h = h * 31L + info.viewportEndOffset
+    h = h * 31L + info.viewportSize.width
+    h = h * 31L + info.viewportSize.height
+    h = h * 31L + info.beforeContentPadding
+    h = h * 31L + info.afterContentPadding
+    val visible = info.visibleItemsInfo
+    h = h * 31L + visible.size
+    for (i in 0 until visible.size) {
+        val item = visible[i]
+        h = h * 31L + item.key.hashCode()
+        h = h * 31L + item.index
+        h = h * 31L + item.offset
+        h = h * 31L + item.size
+    }
+    return h
 }

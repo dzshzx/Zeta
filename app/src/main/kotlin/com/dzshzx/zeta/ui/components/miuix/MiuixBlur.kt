@@ -124,7 +124,18 @@ internal constructor(
 
     private var inverseLayerScope: BackdropInverseLayerScope? = null
 
-    internal var onInvalidateDraw: (() -> Unit)? = null
+    private val drawSources = LinkedHashMap<() -> Unit, Boolean>()
+
+    internal val isFrozen: Boolean
+        get() = drawSources.values.any { it }
+
+    internal fun registerSource(requestDraw: () -> Unit, frozen: Boolean) {
+        drawSources[requestDraw] = frozen
+    }
+
+    internal fun unregisterSource(requestDraw: () -> Unit) {
+        drawSources.remove(requestDraw)
+    }
 
     internal fun hasValidRecording(size: IntSize, background: Color): Boolean =
         hasRecorded &&
@@ -144,7 +155,7 @@ internal constructor(
         hasRecorded = false
         recordedSize = IntSize.Zero
         recordedBackgroundColor = Color.Unspecified
-        onInvalidateDraw?.invoke()
+        drawSources.keys.forEach { it() }
     }
 
     override fun DrawScope.drawBackdrop(
@@ -636,7 +647,7 @@ private class PageBlurSourceNode(
     }
 
     override fun onAttach() {
-        backdrop.onInvalidateDraw = requestDraw
+        backdrop.registerSource(requestDraw, frozen)
         backdrop.invalidateRecording()
         val lifecycle = currentValueOf(LocalLifecycleOwner).lifecycle
         paused =
@@ -649,9 +660,9 @@ private class PageBlurSourceNode(
     fun updateState(newBackdrop: PageLayerBackdrop, newFrozen: Boolean) {
         if (backdrop !== newBackdrop) {
             if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
-            if (backdrop.onInvalidateDraw === requestDraw) backdrop.onInvalidateDraw = null
+            backdrop.unregisterSource(requestDraw)
             backdrop = newBackdrop
-            backdrop.onInvalidateDraw = requestDraw
+            backdrop.registerSource(requestDraw, newFrozen)
             backdrop.layerCoordinates = coordinates?.takeIf { it.isAttached }
             backdrop.invalidateRecording()
             frozen = newFrozen
@@ -659,6 +670,7 @@ private class PageBlurSourceNode(
         }
         val wasFrozen = frozen
         frozen = newFrozen
+        backdrop.registerSource(requestDraw, newFrozen)
         if (wasFrozen && !newFrozen) {
             invalidateDraw()
         } else if (!wasFrozen && newFrozen && !backdrop.hasRecorded) {
@@ -701,7 +713,6 @@ private class PageBlurSourceNode(
             lastSize = newSize
             if (newSize.width > 0 && newSize.height > 0 && newSize != backdrop.recordedSize) {
                 backdrop.invalidateRecording()
-                invalidateDraw()
             }
         }
     }
@@ -711,7 +722,7 @@ private class PageBlurSourceNode(
         observedLifecycle = null
         paused = false
         if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
-        if (backdrop.onInvalidateDraw === requestDraw) backdrop.onInvalidateDraw = null
+        backdrop.unregisterSource(requestDraw)
         coordinates = null
         lastSize = IntSize.Zero
     }
