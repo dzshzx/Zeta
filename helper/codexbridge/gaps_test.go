@@ -208,3 +208,178 @@ func hasToolResultImage(m map[string]any, toolUseID string) bool {
 	}
 	return false
 }
+
+func TestCollabToolsActivityFailuresAndClearTasks(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	threadSeq := 0
+	h.srv.on("thread/start", func(id, params json.RawMessage) {
+		threadSeq++
+		tid := "thr-1"
+		if threadSeq > 1 {
+			tid = "thr-2"
+		}
+		h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": tid}})
+	})
+
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-collab", "status": "inProgress"}})
+		// 1. 失败的 spawn_agent 不应发 task_started
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-fail", "type": "collabAgentToolCall", "tool": "spawn_agent",
+				"prompt": "fail spawn", "receiverThreadIds": []string{"child-err"}, "status": "failed",
+			},
+		})
+		// 2. 正常 spawn_agent（与空 tool 旧协议）应发 task_started
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-ok", "type": "collabAgentToolCall", "tool": "spawn_agent",
+				"prompt": "run ok", "receiverThreadIds": []string{"child-ok"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-legacy", "type": "collabAgentToolCall", "tool": "",
+				"prompt": "legacy", "receiverThreadIds": []string{"child-legacy"}, "status": "completed",
+			},
+		})
+		// 3. wait_agent / send_input 不应发 task_started
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "wait-1", "type": "collabAgentToolCall", "tool": "wait_agent",
+				"receiverThreadIds": []string{"child-wait"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "send-1", "type": "collabAgentToolCall", "tool": "send_input",
+				"prompt": "hi", "receiverThreadIds": []string{"child-send"}, "status": "completed",
+			},
+		})
+		// 4. close_agent 对未注册 id 不发 task_started，对已注册 child-ok 发 stopped
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "close-unknown", "type": "collabAgentToolCall", "tool": "close_agent",
+				"receiverThreadIds": []string{"child-unknown"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "close-ok", "type": "collabAgentToolCall", "tool": "close_agent",
+				"receiverThreadIds": []string{"child-ok"}, "status": "completed",
+			},
+		})
+		// 5. subAgentActivity failed / errored 应结束任务并报 failed；interrupt_agent 应结束任务并报 stopped
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-act-fail", "type": "collabAgentToolCall", "tool": "spawnAgent",
+				"prompt": "will fail", "receiverThreadIds": []string{"child-act-fail"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "act-fail", "type": "subAgentActivity", "kind": "failed", "agentThreadId": "child-act-fail",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-act-err", "type": "collabAgentToolCall", "tool": "spawnAgent",
+				"prompt": "will error", "receiverThreadIds": []string{"child-act-err"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "act-err", "type": "subAgentActivity", "kind": "errored", "agentThreadId": "child-act-err",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "sp-intr", "type": "collabAgentToolCall", "tool": "spawnAgent",
+				"prompt": "to interrupt", "receiverThreadIds": []string{"child-intr"}, "status": "completed",
+			},
+		})
+		h.srv.notify("item/completed", map[string]any{
+			"threadId": "thr-1", "turnId": "t-collab",
+			"item": map[string]any{
+				"id": "intr-1", "type": "collabAgentToolCall", "tool": "interrupt_agent",
+				"receiverThreadIds": []string{"child-intr"}, "status": "completed",
+			},
+		})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-collab", "status": "completed"}})
+	})
+
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-collab",
+		"message": map[string]any{"content": "collab"},
+	})
+	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+
+	// 此时 child-legacy 仍在 activeTasks 中，执行 /clear 应清理并通知 stopped
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-clear",
+		"message": map[string]any{"content": "/clear"},
+	})
+	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "conversation_reset" })
+	_ = h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["session_id"] == "thr-2"
+	})
+
+	started := map[string]bool{}
+	notified := map[string]string{}
+	for _, m := range h.outBuf.Lines() {
+		if m["type"] != "system" {
+			continue
+		}
+		switch m["subtype"] {
+		case "task_started":
+			if tid, _ := m["task_id"].(string); tid != "" {
+				started[tid] = true
+			}
+		case "task_notification":
+			tid, _ := m["task_id"].(string)
+			st, _ := m["status"].(string)
+			if tid != "" {
+				notified[tid] = st
+			}
+		}
+	}
+
+	for _, forbidden := range []string{"child-err", "child-wait", "child-send", "child-unknown"} {
+		if started[forbidden] {
+			t.Fatalf("不应为 %s 发送 task_started", forbidden)
+		}
+	}
+	for _, wantStart := range []string{"child-ok", "child-legacy", "child-act-fail", "child-act-err", "child-intr"} {
+		if !started[wantStart] {
+			t.Fatalf("应为 %s 发送 task_started，实际 started=%v", wantStart, started)
+		}
+	}
+	if notified["child-ok"] != "stopped" || notified["child-intr"] != "stopped" {
+		t.Fatalf("close_agent/interrupt_agent 后通知状态 = (%q, %q), want stopped", notified["child-ok"], notified["child-intr"])
+	}
+	if notified["child-act-fail"] != "failed" || notified["child-act-err"] != "failed" {
+		t.Fatalf("subAgentActivity(failed/errored) 后通知状态 = (%q, %q), want failed", notified["child-act-fail"], notified["child-act-err"])
+	}
+	if notified["child-legacy"] != "stopped" {
+		t.Fatalf("/clear 后残留任务 child-legacy 通知状态 = %q, want stopped", notified["child-legacy"])
+	}
+	h.b.RunOnLoop(func() {
+		if len(h.b.activeTasks) != 0 {
+			t.Fatalf("/clear 后 activeTasks 应清空，实得 %+v", h.b.activeTasks)
+		}
+	})
+}

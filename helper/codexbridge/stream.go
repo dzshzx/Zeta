@@ -322,7 +322,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	resText, isErr := formatItemResult(it, tr.outputBuf.String())
 	content := buildToolResultContent(it, resText)
 	ev := bridgekit.ToolResultEvent("", it.ID, isErr, content)
-	if extra := b.buildToolUseResult(it); extra != nil {
+	if extra := b.buildToolUseResult(it, isErr); extra != nil {
 		ev["tool_use_result"] = extra
 	}
 	b.Emit(ev)
@@ -349,20 +349,32 @@ func buildToolResultContent(it codexItem, resText string) any {
 	return blocks
 }
 
-func (b *bridge) buildToolUseResult(it codexItem) map[string]any {
+func (b *bridge) buildToolUseResult(it codexItem, isErr bool) map[string]any {
 	switch it.Type {
 	case "fileChange":
 		return buildFileChangePatch(it.Changes)
 	case "collabAgentToolCall":
-		if len(it.ReceiverThreadIDs) == 0 {
+		if isErr || len(it.ReceiverThreadIDs) == 0 {
 			return nil
 		}
-		for _, id := range it.ReceiverThreadIDs {
-			if id != "" {
-				b.trackSubagentStarted(it.ID, id, cmp.Or(it.Prompt, it.Tool))
+		switch mapCollabToolName(it.Tool) {
+		case "spawn_agent":
+			for _, id := range it.ReceiverThreadIDs {
+				if id != "" {
+					b.trackSubagentStarted(it.ID, id, cmp.Or(it.Prompt, it.Tool))
+				}
 			}
+			return map[string]any{"agentId": it.ReceiverThreadIDs[0]}
+		case "close_agent", "interrupt_agent":
+			for _, id := range it.ReceiverThreadIDs {
+				if id != "" {
+					b.finishSubagentTask(id, "stopped")
+				}
+			}
+			return nil
+		default:
+			return nil
 		}
-		return map[string]any{"agentId": it.ReceiverThreadIDs[0]}
 	default:
 		return nil
 	}
@@ -379,6 +391,8 @@ func (b *bridge) onSubAgentActivity(it codexItem) {
 		b.finishSubagentTask(it.AgentThreadID, "completed")
 	case "interrupted":
 		b.finishSubagentTask(it.AgentThreadID, "stopped")
+	case "failed", "errored":
+		b.finishSubagentTask(it.AgentThreadID, "failed")
 	}
 }
 
