@@ -13,14 +13,6 @@ type PermissionMode struct {
 	Risk  string
 }
 
-// NormalizePermissionMode 规范化权限模式名称，把 CLI 别名 manual 映射为 default。
-func NormalizePermissionMode(mode string) string {
-	if mode == "manual" {
-		return "default"
-	}
-	return mode
-}
-
 // PermissionModesForInfo 从工具描述 info 生成有序模式选项：
 // 优先使用结构化 PermissionModeOptions，缺失（旧版本核心）时回退到 PermissionModes 字符串列表。
 func PermissionModesForInfo(info sessionproto.HarnessInfo) []PermissionMode {

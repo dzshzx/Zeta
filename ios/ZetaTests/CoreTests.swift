@@ -126,7 +126,7 @@ struct CoreTests {
     ) -> String {
         let devices = """
             [{"id":"dev-1","name":"box","target":"u@box","home":"/home/u","off":false,\
-            "fingerprint":"fp1","needs_debian":true},\
+            "fingerprint":"fp1"},\
             {"id":"dev-2","name":"old","target":"u@old","home":"/home/u","off":false,"fingerprint":"fp2"}]
             """
         let side = """
@@ -142,8 +142,8 @@ struct CoreTests {
             """
     }
 
-    /// 全量快照解码 devices.needs_debian、foreground_conv_id 与 conversations，经 foregroundChat() 查找前台对话。
-    @Test func fullSnapshotAndDeviceNeedsDebian() throws {
+    /// 全量快照解码 devices、foreground_conv_id 与 conversations，经 foregroundChat() 查找前台对话。
+    @Test func fullSnapshotAndForegroundChat() throws {
         let conv1 = chatJSON(convID: "c-1", title: "前台", extra: populatedLargeFields)
         let conv2 = chatJSON(convID: "c-2", title: "后台", finished: #"["已完成"]"#)
         let delta = try decodeDelta(fullSnapshotJSON(conversations: "\(conv1),\(conv2)"))
@@ -154,8 +154,8 @@ struct CoreTests {
         #expect(state.seq == 3)
         #expect(state.localName == "工作机")
         #expect(state.devices.count == 2)
-        #expect(state.devices[0].needsDebian)
-        #expect(!state.devices[1].needsDebian)
+        #expect(state.devices[0].id == "dev-1")
+        #expect(state.devices[1].id == "dev-2")
         #expect(state.foregroundConvID == "c-1")
         let fgChat = try #require(state.foregroundChat())
         #expect(fgChat.title == "前台")

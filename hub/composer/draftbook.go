@@ -174,9 +174,6 @@ func (b *DraftBook) Store() *settings.Drafts { return b.store }
 // ActiveKey 返回当前活跃对话的草稿键。
 func (b *DraftBook) ActiveKey() string { return b.key }
 
-// SetActiveKey 只更新当前活跃对话的草稿键，不改动任何草稿记录（供 UIDrafts 模式下排除当前会话的侧栏预览）。
-func (b *DraftBook) SetActiveKey(key string) { b.key = key }
-
 // Record 读取 key 对应的草稿记录。
 func (b *DraftBook) Record(key string) (drafts.Draft, bool) {
 	r, ok := b.records[key]

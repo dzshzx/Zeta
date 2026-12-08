@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSlashAt(t *testing.T) {
+func TestSlashAtFor(t *testing.T) {
 	// | 是光标；want 是「前缀 起-止」，不提示时是 -
 	for typed, want := range map[string]string{
 		"/|": " 0-1", "/Com|": "com 0-4", "/compact x|": "-", "x/|": "-", "|": "-", "/a\nb|": "-",
@@ -17,14 +17,14 @@ func TestSlashAt(t *testing.T) {
 		caret := len([]rune(typed[:strings.Index(typed, "|")]))
 		text := strings.Replace(typed, "|", "", 1)
 		got := "-"
-		if s, ok := SlashAt(text, caret); ok {
+		if s, ok := SlashAtFor(text, caret, ""); ok {
 			got = fmt.Sprintf("%s %d-%d", s.Prefix, s.Start, s.End)
 		}
 		if got != want {
 			t.Errorf("%q: %q，要 %q", typed, got, want)
 		}
 	}
-	if _, ok := SlashAt("/x", 3); ok {
+	if _, ok := SlashAtFor("/x", 3, ""); ok {
 		t.Error("光标越界也提示了")
 	}
 }
@@ -47,7 +47,7 @@ func TestSlashComplete(t *testing.T) {
 	} {
 		caret := len([]rune(c.text[:strings.Index(c.text, "|")]))
 		text := strings.Replace(c.text, "|", "", 1)
-		s, ok := SlashAt(text, caret)
+		s, ok := SlashAtFor(text, caret, "")
 		if !ok {
 			t.Fatalf("%q 没认出", c.text)
 		}

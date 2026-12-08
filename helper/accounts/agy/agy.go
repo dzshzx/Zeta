@@ -182,9 +182,6 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 // RelayProvider 返回 Antigravity 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
 func RelayProvider() accounts.RelayProvider { return store }
 
-// FreeName 挑第一个不在 taken 里的账号名：agy、agy-b……agy-z、agy-27……。
-func FreeName(taken map[string]bool) string { return store.FreeName(taken) }
-
 // CurrentRelay 返回当前启用的 agy 中转名；处于 Google OAuth 账号或未登录时返回空串。
 func CurrentRelay(home string) string { return store.CurrentRelay(home) }
 
@@ -200,11 +197,6 @@ func RelayDefaultModel(home string) string {
 // SetRelayDefaultModel 修改当前生效 agy 中转的默认模型；未启用中转时返回 false。
 func SetRelayDefaultModel(home, model string) (bool, error) {
 	return store.SetRelayDefaultModel(context.Background(), home, model)
-}
-
-// ReadModelCatalog 读取生效 agy 中转的模型目录；未启用中转时 Relay 为空。
-func ReadModelCatalog(ctx context.Context, home string) (accounts.ModelCatalog, error) {
-	return store.ReadModelCatalog(ctx, home)
 }
 
 // SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按稳定账号键持久化到 state.json。

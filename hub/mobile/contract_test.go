@@ -31,7 +31,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
-		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.checkcwd", "device.setcwd",
+		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.suggest", "composer.complete", "composer.settings_command", "composer.send",
@@ -448,7 +448,6 @@ func TestCoreForwardContract(t *testing.T) {
 		"sessions.export",
 		"sessions.lookup",
 		"conv.image",
-		"conv.tool_detail",
 	} {
 		if !forwardable(allowed) {
 			t.Errorf("%q 必须允许经 core 透传", allowed)
@@ -457,6 +456,8 @@ func TestCoreForwardContract(t *testing.T) {
 	for _, blocked := range []string{
 		"conv.send",
 		"conv.open",
+		"conv.tool_detail",
+		"conv.agent_tree_message",
 		"sessions.delete",
 		"sessions.rename",
 		"accounts.list",

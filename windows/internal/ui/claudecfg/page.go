@@ -373,7 +373,7 @@ func (p *Page) noticeDialog(c *ui.Context) {
 	}
 }
 
-// ---------- 和设备页同样子的小部件（COUI 的设置页：顶栏、卡片分组、列表行） ----------
+// ---------- 和设备页同样子的小部件（顶栏、卡片分组、列表行） ----------
 
 // pageTitle 是子页顶上的标题（widget.HeaderWith）。
 func pageTitle(c *ui.Context, title string, back func(), actions func()) {

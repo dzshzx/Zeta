@@ -13,12 +13,6 @@ func expandTilde(path, home string) string {
 	return path
 }
 
-// FindReadImage 在条目列表中倒序查找最近一次读取文件 path 时工具结果里的图（ReadFrom 匹配 path）；
-// 用于回答内引用的主机图片文件被删除或移动后的统一回退。
-func FindReadImage(list []items.Item, path string) (items.Image, bool) {
-	return findReadImage(list, path, "")
-}
-
 func findReadImage(list []items.Item, path, home string) (items.Image, bool) {
 	if path == "" {
 		return items.Image{}, false

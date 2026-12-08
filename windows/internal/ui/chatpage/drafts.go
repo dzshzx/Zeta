@@ -9,9 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// draftSaveDelay 是输入栏停下多久才存盘（复用 hub/composer.DraftSaveDelay）。
-const draftSaveDelay = comp.DraftSaveDelay
-
 // draftBook 取窗口的草稿簿，头一次用时从设置目录读出来。
 func (a *Page) draftBook() *comp.DraftBook {
 	if a.drafts == nil {
@@ -77,7 +74,7 @@ func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 	return a.draftBook().Forget(ids)
 }
 
-// SaveDraftsWhenDue 在每一帧末尾看草稿该不该存盘：样子变了以后停下 draftSaveDelay 才存，还没到时到点再画一帧。
+// SaveDraftsWhenDue 在每一帧末尾看草稿该不该存盘：样子变了以后停下 hub/composer.DraftSaveDelay 才存，还没到时到点再画一帧。
 func (a *Page) SaveDraftsWhenDue(c *ui.Context) {
 	b := a.drafts
 	if b == nil {

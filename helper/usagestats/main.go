@@ -45,7 +45,6 @@ type Args struct {
 	RemoteCommand  string    // sync 在对端执行的 zeta-helper
 	ConfigPath     string    // 同步配置：对端与自动同步间隔，见 sync.go 的 syncConfig
 	Account        string    // record 记到哪个账号；空时按 claude-switch 的切换记录
-	HookEvent      string    // hook 的事件名（session-start）
 }
 
 // rateLimitLog 是账号的 7 天窗口读数文件（reading.LogPath）。
@@ -233,7 +232,7 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 }
 
 // Run 执行一次命令行调用（覆盖 status、history、daily、prices、segments、time、sync、export、import、
-// record、peer、hook session-start 与 version），返回退出码：0 成功（可能带 warnings）；1 运行失败；2 参数错误。
+// record、peer 与 version），返回退出码：0 成功（可能带 warnings）；1 运行失败；2 参数错误。
 func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if stdin == nil {
 		stdin = bytes.NewReader(nil)
@@ -253,8 +252,6 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 		err = runPeer(args, stdin, stdout)
 	case "record":
 		err = runRecord(args, stdin, time.Now())
-	case "hook":
-		runHook(args, stdin, stderr, time.Now())
 	case "version":
 		ver := version
 		if ver == "" {

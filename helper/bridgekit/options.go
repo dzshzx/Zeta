@@ -67,7 +67,7 @@ func ParseFlags(args []string) Options {
 			o.Sandbox = true
 		case "--allow-all":
 			o.AllowAll = true
-		case "--mcp-config", "--settings", "--name":
+		case "--settings", "--name":
 			_ = next()
 		}
 	}

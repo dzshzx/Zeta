@@ -6,8 +6,7 @@ import (
 )
 
 // 设置页的骨架：页面顶上一行（返回键、标题），下面是一组组白色圆角卡片，卡片里是一行行设置。
-// 数值照 COUI 的 SmallTopAppBar、PreferenceCategory、Card、BasicComponent、ArrowPreference、PagerFooterPreference
-// 和 Zeta 的 PreferenceGroup（卡片离两边 16、离下一张 16）。
+// 设置页列表与分组卡片的排版尺寸（卡片离两边 16、离下一张 16）。
 
 // PageWidth 是设置页内容最宽多少（卡片 768，两边各留 16），窗口再宽也居中。
 const PageWidth = 768 + 32
@@ -109,7 +108,7 @@ func (l *List) divider(start float32) {
 	l.n++
 }
 
-// Row 是一行设置（COUI 的 BasicComponent 和 ArrowPreference）的内容。
+// Row 是一行设置（标准行与带跳转箭头行）的内容。
 type Row struct {
 	// Icon 是行首的图标（20，次要文字色，同 ChatGPT 的单色图标），没有就不画。
 	Icon *ui.SVG

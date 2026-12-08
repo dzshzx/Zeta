@@ -109,12 +109,6 @@ func (b *bridge) inboundHandler() bridgekit.InboundHandler {
 	}
 }
 
-// Run 以命令行参数形式运行 codex 桥接，返回退出码。
-func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	opts := RunOptions{Options: bridgekit.ParseFlags(args)}
-	return RunWithOptions(context.Background(), opts, stdin, stdout, stderr)
-}
-
 // RunWithOptions 以给定配置在当前进程内运行 codex 桥接，直到 stdin 关闭、ctx 取消或子进程退出，返回退出码。
 func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdout, stderr io.Writer) int {
 	if ctx == nil {

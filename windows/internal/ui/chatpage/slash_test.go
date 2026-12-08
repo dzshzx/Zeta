@@ -224,7 +224,7 @@ func TestSlashSettingsPreserveNormalSendAndEdit(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	for _, text := range []string{"/config theme=dark", "/permissions extra", "看看 /config 怎么用"} {
-		if !f.app.send(text) || len(f.shell.settings) != 0 {
+		if !f.app.sendWith(text, nil) || len(f.shell.settings) != 0 {
 			t.Fatalf("没有按原路径发送 %q", text)
 		}
 		if got := f.sent("conv.send"); len(got) != 1 || !strings.Contains(got[0], `"text":"`+text+`"`) {
@@ -232,7 +232,7 @@ func TestSlashSettingsPreserveNormalSendAndEdit(t *testing.T) {
 		}
 	}
 	f.app.pane.acts.editing = &edit{user: items.Item{ID: "u1"}}
-	if !f.app.send("/permissions") || len(f.shell.settings) != 0 {
+	if !f.app.sendWith("/permissions", nil) || len(f.shell.settings) != 0 {
 		t.Fatal("编辑旧消息时不应打开设置")
 	}
 	if got := f.sent("conv.rewrite"); len(got) != 1 || !strings.Contains(got[0], `"text":"/permissions"`) {

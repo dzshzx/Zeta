@@ -82,6 +82,26 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，支持 [Claude Cod
   }
   ```
 
+- **Codex CLI**（`~/.codex/hooks.json`）：
+
+  ```json
+  {
+    "hooks": {
+      "SessionStart": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "h=~/.cache/\"${ZETA_NAME:-zeta}\"/bin/zeta-helper; [ -x \"$h\" ] || h=~/.cache/zeta-dev/bin/zeta-helper; [ -x \"$h\" ] && exec \"$h\" session-start; exit 0",
+              "timeout": 30
+            }
+          ]
+        }
+      ]
+    }
+  }
+  ```
+
 </details>
 
 <details>

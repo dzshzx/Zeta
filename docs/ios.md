@@ -67,7 +67,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 每个进行中或等待确认的对话在灵动岛和锁屏上对应一条实时活动（ActivityKit Live Activity），点击通过 App 包名对应的 URL scheme 打开该会话，结束后显示完成态并于 8 秒后收起。
 
 - 定义位于 `ios/Shared/ZetaActivity.swift`，由 `ios/Zeta/Core/LiveActivities.swift` 在每次状态更新时对账，视图在 `ios/ZetaActivity/`；文案由主 App 按语言本地化后传入扩展。
-- 扩展包名为 App 包名加 `.activity`，构建脚本 `scripts/build.sh` 通过 `ZETA_BUNDLE_ID` 控制主 App 包名。
+- 扩展包名为 App 包名加 `.activity`，构建脚本 `ios/scripts/build.sh` 通过 `ZETA_BUNDLE_ID` 控制主 App 包名。
 - 启动时先清理上次运行遗留的实时活动。
 
 ## 设置与工具配置

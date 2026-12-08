@@ -31,8 +31,8 @@ import kotlinx.serialization.json.putJsonObject
  * 本来就能操作整台手机，开这个口子不多给权限；别的身份（包括 Debian 里不带 sudo 的进程、其他应用）连上来马上断开。
  *
  * 每个客户端标识一份 [PhoneTools]，有自己的后台屏幕，和手机上的对话互不干扰。工作站上的命令一次调用连一次，同一个标识重连时接着用原来那份
- * （打开的应用、上次读屏的控件编号都还在）。连着时前台服务保活，进程不被冻结（[connected]，见 ConversationHub.onActivityChanged）。
- * 几个调用一起来时并行处理，应答按完成的先后写回，客户端按 id 对上。
+ * （打开的应用、上次读屏的控件编号都还在）。连着时前台服务保活，进程不被冻结（[connected]，经 PhoneHost 触发
+ * ConversationStore.onActivityChanged）。 几个调用一起来时并行处理，应答按完成的先后写回，客户端按 id 对上。
  */
 internal class PhoneBridge(
     private val socketName: String,

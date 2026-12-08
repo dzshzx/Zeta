@@ -198,7 +198,7 @@ func TestReadTimelineUnpacksCallMCPPhoneArguments(t *testing.T) {
 	if openLook.PhoneTool != "open_app" || openLook.Icon != transcript.IconLink || openLook.PhoneArgs["uri"] != "tel:10086" || !openLook.HasDetail {
 		t.Fatalf("open_app look = %+v", openLook)
 	}
-	leanOpen := transcript.LeanStep(&transcript.Step{Kind: transcript.StepTool, Name: blocks[0].Name, Input: blocks[0].Input, Look: openLook})
+	leanOpen := transcript.LeanStepWith(&transcript.Step{Kind: transcript.StepTool, Name: blocks[0].Name, Input: blocks[0].Input, Look: openLook}, false, true)
 	if leanOpen.Input != nil || leanOpen.Look.PhoneArgs["uri"] != "tel:10086" {
 		t.Fatalf("lean open_app = %+v", leanOpen)
 	}

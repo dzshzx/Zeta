@@ -176,13 +176,6 @@ func (r *Runtime) Emit(v any) {
 	}
 }
 
-// EmitFromExternal 从外部 goroutine 安全投递一条输出帧到主事件队列。
-func (r *Runtime) EmitFromExternal(v any) {
-	r.PostToLoop(func() {
-		r.Emit(v)
-	})
-}
-
 // EmitRaw 写出原始 JSON 行（事件循环上调用）。
 func (r *Runtime) EmitRaw(data []byte) {
 	if r.Out != nil {

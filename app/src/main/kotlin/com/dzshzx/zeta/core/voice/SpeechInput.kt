@@ -380,8 +380,6 @@ sealed interface SpeechBackend {
 
     companion object {
         /** 小米的识别服务（小爱同学的语音引擎）。HyperOS 上系统设置 voice_recognition_service 是空的，要显式指定它。 */
-        val XIAOMI =
-            ComponentName("com.xiaomi.mibrain.speech", "com.xiaomi.mibrain.speech.asr.AsrService")
         const val XIAOMI_NAME = "com.xiaomi.mibrain.speech/com.xiaomi.mibrain.speech.asr.AsrService"
 
         /** 系统默认语音识别服务的 secure 设置键。 */

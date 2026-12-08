@@ -40,11 +40,6 @@ func (s Slash) TriggerChar() rune {
 	return '/'
 }
 
-// SlashAt 找 text 里光标 caret（按字符）前正在打的斜杠命令；不是在打时 ok 为假。
-func SlashAt(text string, caret int) (s Slash, ok bool) {
-	return SlashAtFor(text, caret, "")
-}
-
 // SlashAtFor 按工具 harness 找 text 里光标 caret（按字符）前正在打的命令或技能触发词；工具支持 DollarSkillTrigger 时同时识别 / 与 $。
 func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 	r := []rune(text)

@@ -57,11 +57,11 @@ func TestCmdSessionStartRegistersThreeToolsAndErrorsSilently(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		o := fsutil.NewEmitter(&stdout)
 		if err := CmdSessionStartWithStderr(e, o, strings.NewReader(in), &stderr); err != nil {
-			t.Fatalf("CmdSessionStart(%s) err=%v", in, err)
+			t.Fatalf("CmdSessionStartWithStderr(%s) err=%v", in, err)
 		}
 		o.Flush()
 		if stdout.Len() != 0 || stderr.Len() != 0 {
-			t.Fatalf("CmdSessionStart(%s) stdout=%q stderr=%q, want empty", in, stdout.String(), stderr.String())
+			t.Fatalf("CmdSessionStartWithStderr(%s) stdout=%q stderr=%q, want empty", in, stdout.String(), stderr.String())
 		}
 	}
 

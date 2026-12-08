@@ -49,12 +49,6 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 // 页面骨架：iOS 风格的居中紧凑玻璃顶栏，宽屏时内容限在居中的最大宽度内；顶栏是渐进模糊的玻璃，模糊的是录进页面背景
 // （[rememberPageBackdrop]）的页面。窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度。
 
-/** 顶栏样式（保留枚举供现有调用方兼容，当前统一按居中紧凑顶栏渲染）。 */
-enum class MiuixTopBarStyle {
-    Large,
-    Small,
-}
-
 /** 页面内容排版要用的东西：留白（已含顶栏、导航栏和宽屏两侧）。 */
 @Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
 
@@ -70,7 +64,6 @@ fun MiuixPageScaffold(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,
@@ -135,7 +128,6 @@ fun MiuixPage(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,
@@ -150,7 +142,6 @@ fun MiuixPage(
         title = title,
         modifier = modifier,
         onBack = onBack,
-        topBarStyle = topBarStyle,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
         bottomBar = bottomBar,
@@ -175,9 +166,6 @@ fun MiuixPage(
         }
     }
 }
-
-/** 居中紧凑顶栏不折叠，保留空实现以兼容现有调用方。 */
-@Composable fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) = Unit
 
 /** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来。 */
 @Composable

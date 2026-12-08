@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/claudeswitch"
+	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -57,4 +60,18 @@ func resolveRecordTarget(args *Args) (tool, name, acctID string, target bool, er
 		return "", "", "", false, fmt.Errorf("record: 不是账号名: '%s'", name)
 	}
 	return acctlog.ToolClaude, name, acctID, false, nil
+}
+
+// currentAccount 返回本进程所属的名字（account.NameAt）、稳定账号 ID（非目标时）与是否为非账号目标。
+func currentAccount() (name, accountID string, target bool) {
+	home, err := os.UserHomeDir()
+	name = account.NameAt(home)
+	if err != nil {
+		return name, "", false
+	}
+	target = account.IsTarget(home, name)
+	if !target {
+		accountID = claudeswitch.CurrentAccountIDForEnv(home)
+	}
+	return name, accountID, target
 }

@@ -4,11 +4,9 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntSize
@@ -33,12 +31,6 @@ fun foldExit(shrinkTowards: Alignment.Vertical = Alignment.Bottom): ExitTransiti
 val FoldEnter: EnterTransition = foldEnter()
 
 val FoldExit: ExitTransition = foldExit()
-
-val FoldHorizontalEnter: EnterTransition =
-    fadeIn(tween(FoldFadeInMs)) + expandHorizontally(tween(FoldExpandMs))
-
-val FoldHorizontalExit: ExitTransition =
-    fadeOut(tween(FoldFadeOutMs)) + shrinkHorizontally(tween(FoldShrinkMs))
 
 /** 给 animateContentSize 用，和 [FoldExit] 一样快。 */
 val FoldResize: FiniteAnimationSpec<IntSize> = tween(FoldShrinkMs)

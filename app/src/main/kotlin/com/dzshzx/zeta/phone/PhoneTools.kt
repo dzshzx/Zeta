@@ -50,7 +50,7 @@ import kotlinx.serialization.json.putJsonObject
  *
  * 坐标一律用“截图坐标”：屏幕按比例缩到长边不超过 [MAX_EDGE] 之后的像素。 这样模型看到的截图、控件列表里的位置、它填的点击位置是同一套数，不用换算。
  *
- * 每个会话一份（由 ConversationHub 按会话登记）：应用默认开在这个会话自己的后台屏幕（[VirtualScreen]）上，不占用主屏，
+ * 每个会话一份（由 PhoneHost 按会话登记）：应用默认开在这个会话自己的后台屏幕（[VirtualScreen]）上，不占用主屏，
  * 几个对话同时操作手机也互不干扰。工具作用在“当前屏幕”上：最近一次打开应用的那块。 后台屏幕的建、睡、醒、释放在
  * [AgentDisplaySlot]：对话的进程结束时屏留着、睡下，重新打开会话、接着发送时还是那块屏和上面的应用。 屏幕这一套工具的定义和说法在
  * [ScreenToolDefs]，不碰屏幕的工具组在 `phone/tools`。

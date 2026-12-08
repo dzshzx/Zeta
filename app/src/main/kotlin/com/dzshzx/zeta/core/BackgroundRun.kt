@@ -9,7 +9,7 @@ interface Unattended {
 }
 
 /**
- * 后台运行一个对话的请求（定时任务、通知触发、数字助理共用）： 经 [ConversationHub.runInBackground] 统一完成停放、挂接无人值守标记、按需订阅实时内容、
+ * 后台运行一个对话的请求（定时任务、通知触发、数字助理共用）： 经 [ConversationStore.runInBackground] 统一完成停放、挂接无人值守标记、按需订阅实时内容、
  * 刷新保活活动状态与发起后台发送。
  */
 data class BackgroundRunRequest(

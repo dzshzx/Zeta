@@ -67,7 +67,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -374,7 +373,6 @@ internal fun RemoteDirPickerScreen(
         },
         bottomBar = { BottomConfirmBar(enabled = state.canConfirm, onClick = confirm) },
     ) { pageScope ->
-        SyncMiuixTopBar(pageScope, listState)
         Box(Modifier.fillMaxSize()) {
             PickerScaffoldBody(
                 pageScope = pageScope,

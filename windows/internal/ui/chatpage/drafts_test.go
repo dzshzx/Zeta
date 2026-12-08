@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -63,7 +64,7 @@ func TestDraftsSurviveRestart(t *testing.T) {
 		f.app.pane.att.EntryFile(entry, "")
 	}
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	images, err := os.ReadDir(filepath.Join(f.hub.Settings().DraftsDir(), "drafts"))
 	if err != nil || len(images) != 1 {
 		t.Fatalf("图片文件：%v %v", images, err)
@@ -85,7 +86,7 @@ func TestDraftsSurviveRestart(t *testing.T) {
 	p.att.Clear()
 	p.draft = ""
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 0 {
 		t.Fatalf("清空后还存着：%+v", saved)
 	}
@@ -112,12 +113,12 @@ func TestDraftsSaveAfterTypingStops(t *testing.T) {
 	f.click(t, "消息")
 	for _, r := range "登录页的按钮再大一点" {
 		f.tt.Type(string(r))
-		f.tt.Advance(draftSaveDelay / 5)
+		f.tt.Advance(comp.DraftSaveDelay / 5)
 		if text := draftsOnDisk(t, f); text != "" {
 			t.Fatalf("还在打字就存了：%s", text)
 		}
 	}
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 1 || saved[0].Text != "登录页的按钮再大一点" {
 		t.Fatalf("停下以后存的：%+v", saved)
 	}
@@ -149,7 +150,7 @@ func TestDraftsIgnoreMessageBeingEdited(t *testing.T) {
 	f.tt.Frame()
 	f.app.pane.draft = "看看有什么 Go 文件"
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 1 || saved[0].Text != "还没发的草稿" {
 		t.Fatalf("编辑时存的：%+v", saved)
 	}
@@ -212,7 +213,7 @@ func TestForgetDraftsClearsMemoryAndDisk(t *testing.T) {
 	jpeg := picture(24, 24, color.NRGBA{0x28, 0x78, 0xDC, 255}, color.NRGBA{0xFA, 0xD2, 0x78, 255})
 	f.app.pane.att.AddImage(coreapi.Image{MediaType: "image/png", Data: jpeg}, "", nil)
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 
 	wait := f.app.ForgetDrafts([]string{"s1"})
 	if wait == nil {
@@ -244,7 +245,7 @@ func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
 	jpeg := picture(24, 24, color.NRGBA{0x28, 0x78, 0xDC, 255}, color.NRGBA{0xFA, 0xD2, 0x78, 255})
 	f.app.pane.att.AddImage(coreapi.Image{MediaType: "image/png", Data: jpeg}, "", nil)
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	f.app.SaveDrafts()
 
 	// 清空草稿簿，强迫再次打开会话时走盘上异步读图
@@ -261,7 +262,7 @@ func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
 	if len(pending) == 0 || f.app.pane.att.Loading != 1 {
 		t.Fatalf("应已发起异步读图：pending=%d loading=%d", len(pending), f.app.pane.att.Loading)
 	}
-	if !f.app.send("先发一条新消息") {
+	if !f.app.sendWith("先发一条新消息", nil) {
 		t.Fatal("发送失败")
 	}
 	for _, fn := range pending {
@@ -281,7 +282,7 @@ func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
 	f.tt.Type("第二份带图草稿")
 	f.app.pane.att.AddImage(coreapi.Image{MediaType: "image/png", Data: jpeg}, "", nil)
 	f.tt.Frame()
-	f.tt.Advance(draftSaveDelay)
+	f.tt.Advance(comp.DraftSaveDelay)
 	f.app.SaveDrafts()
 	f.newChat(t)
 	f.app.drafts = nil

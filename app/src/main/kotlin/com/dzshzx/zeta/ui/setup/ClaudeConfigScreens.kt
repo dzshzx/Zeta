@@ -67,7 +67,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
@@ -383,7 +382,6 @@ internal fun ConfigDocumentEditor(
     MiuixPageScaffold(
         title = title,
         onBack = leave,
-        topBarStyle = MiuixTopBarStyle.Small,
         actions = {
             DocumentEditorMenu(
                 loading = loading || loadError != null,

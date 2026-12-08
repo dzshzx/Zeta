@@ -36,7 +36,7 @@ internal constructor(
     }
 }
 
-/** 结果卡片什么时候弹、什么时候收起、显示什么。都是纯函数，输入由 ConversationHub 从可观察的状态里取。 */
+/** 结果卡片什么时候弹、什么时候收起、显示什么。都是纯函数，输入由 [TurnAlerts] 从可观察的状态里取。 */
 internal object ResultCardPolicy {
     /**
      * 一轮结束时弹不弹：这一轮用过手机工具（看屏或动手），不是用户叫停的，Zeta 不在前台（在前台时聊天页上就看得到），

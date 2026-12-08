@@ -2,7 +2,7 @@ package widget
 
 import "github.com/egoist/mygo/ui"
 
-// 字号（COUI 的 TextStyles，sp 照搬成 DIP）。字重：Medium 是 500。
+// 界面字号（单位 DIP）。字重：Medium 是 500。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题

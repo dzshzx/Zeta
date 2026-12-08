@@ -40,14 +40,6 @@ type ConfigHostsReply struct {
 	Hosts []string `json:"hosts"`
 }
 
-// DeviceUsable 描述一台设备的可用性状态与是否依赖本机 Debian。
-type DeviceUsable struct {
-	ID          string `json:"id"`
-	Usable      bool   `json:"usable"`
-	Unavailable string `json:"unavailable,omitempty"`
-	NeedsDebian bool   `json:"needs_debian"`
-}
-
 type (
 	sharedFoldersParams struct {
 		Folders []hostlink.SharedFolder `json:"folders"`
@@ -83,14 +75,6 @@ func init() {
 	onLoop("local.set_timezone", func(c *Core, p timezoneParams) (any, error) {
 		c.SetTimeZone(p.TimeZone)
 		return ok, nil
-	})
-	reading("device.usable", func(c *Core, p idParams) (any, error) {
-		return DeviceUsable{
-			ID:          p.ID,
-			Usable:      c.hub.Usable(p.ID),
-			Unavailable: c.hub.Unavailable(p.ID),
-			NeedsDebian: c.hub.NeedsDebian(p.ID),
-		}, nil
 	})
 	blocking("local.config_hosts", func(c *Core, _ none) (any, error) {
 		return c.localConfigHosts()

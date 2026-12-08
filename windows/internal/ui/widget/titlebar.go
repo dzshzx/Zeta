@@ -6,7 +6,7 @@ import "github.com/egoist/mygo/ui"
 // Windows 11 的贴靠布局、阴影、圆角、四边调大小照旧。侧栏顶上一行、聊天页和整页的顶栏同时是标题栏：
 // 空白处拖动窗口、双击最大化（DragWindow），右边给系统按钮让出位置（ui.Context.TitleBar；全屏时没有按钮，是 0）。
 
-// TitleBarHeight 是标题栏的高度，系统按钮也这么高（mygo.WindowOptions.TitleBarHeight）：COUI 小顶栏的高度。
+// TitleBarHeight 是标题栏的高度，系统按钮也这么高（mygo.WindowOptions.TitleBarHeight）。
 const TitleBarHeight = 52
 
 // ButtonsGap 是顶栏上的东西离系统按钮至少多远。

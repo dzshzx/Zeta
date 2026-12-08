@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -177,14 +176,9 @@ func diagTailMethod(e *harness.Env, p OneShotParams) (any, error) {
 	return sysops.ReadDiagTail(p.Path, p.Redact)
 }
 
-// CmdSessionStart 是终端 CLI 的 SessionStart hook 子命令：
+// CmdSessionStartWithStderr 是终端 CLI 的 SessionStart hook 子命令（可指定 stderr 输出目标）：
 // 登记三家工具（claude / codex / agy）的会话账号归属，并仅在 resume 时释放 Zeta 托管进程。
 // 登记失败只写 stderr、不污染 stdout、退出码保持 0。
-func CmdSessionStart(e *harness.Env, o *fsutil.Emitter, in io.Reader) error {
-	return CmdSessionStartWithStderr(e, o, in, os.Stderr)
-}
-
-// CmdSessionStartWithStderr 是可指定 stderr 输出目标的 SessionStart hook 实现。
 func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, stderr io.Writer) error {
 	data, err := io.ReadAll(io.LimitReader(in, 1<<20))
 	if err != nil {

@@ -10,8 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * 一台主机上的一个中转（claude-switch 的非账号目标，docs/core.md「账号与额度」）：一份 Claude Code 设置，地址、读密钥的 apiKeyHelper、
- * 默认模型。换过去同换号（accounts.switch）。密钥的值不回传，这里只有配没配、能不能改。
+ * 一台主机上的一个中转（非账号目标，Claude 侧对应 `~/.config/claude-switch/targets/`，docs/core.md「账号与额度」）：包含地址、读密钥的
+ * apiKeyHelper、 默认模型。换过去同换号（accounts.switch）。密钥的值不回传，这里只有配没配、能不能改。
  */
 @Immutable
 data class ClaudeRelay(
@@ -69,7 +69,7 @@ data class RelayDraft(
         harness: String = Harnesses.DEFAULT,
     ): String? {
         val name = name.trim()
-        // 默认配置目录那个号用工具名（claude-switch 的 claude，Antigravity 的 agy），中转不能叫它
+        // 默认配置目录那个号用工具名（Claude Code 的 claude，Antigravity 的 agy），中转不能叫它
         val reserved = name == Harnesses.normalize(harness)
         val optional = Harnesses.desc(harness).relayUrlOptional && baseUrl.isBlank()
         val badUrl = !optional && !validBaseUrl(baseUrl)
@@ -86,7 +86,7 @@ data class RelayDraft(
     }
 
     companion object {
-        /** claude-switch 的名字写法：小写字母、数字和连字符，字母或数字开头，至多 32 个字符（account.Valid）。 */
+        /** 中转与账号目标的名字写法：小写字母、数字和连字符，字母或数字开头，至多 32 个字符（核心 `helper/claudeswitch` 同款规则）。 */
         private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,31}$")
 
         private const val MAX_MODEL = 200

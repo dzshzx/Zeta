@@ -42,6 +42,3 @@ data class AccountsState(
     val names: Set<String>
         get() = (all.map { it.id } + relays.map { it.name }).filter { it.isNotEmpty() }.toSet()
 }
-
-/** 开始登录的结果：授权网址与新号名称。 */
-@Immutable data class LoginStarted(val url: String, val name: String)

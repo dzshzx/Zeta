@@ -278,11 +278,6 @@ data class ConvImage(
 
 private fun JsonObject.textOrNull(key: String): String? = str(key)?.ifEmpty { null }
 
-/** `{on, locked}`；没有（Claude Code 对话）时为 null。 */
-internal fun allowAllOf(o: JsonObject?): AllowAll? = o?.let {
-    AllowAll(on = it.bool("on") == true, locked = it.bool("locked") == true)
-}
-
 internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
     ArtifactInfo(
         name = o.str("name").orEmpty(),

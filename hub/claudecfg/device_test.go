@@ -19,10 +19,13 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 每台设备的自动压缩、自动标题存在 remoteClaude，没设过的照手机本机的那几项。
+// 每台设备的自动压缩、压缩时机与自动标题按设备存在 remoteClaude，未设置时返回默认值，不读取顶层键。
 func TestDeviceSettings(t *testing.T) {
 	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetBool("autoCompact", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.SetBool("autoTitle", false); err != nil {
@@ -35,8 +38,17 @@ func TestDeviceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := claudecfg.DeviceSettings(p, "h1")
-	if !d.AutoCompact() || d.AutoTitle() || d.CompactPercent() != 70 {
-		t.Fatalf("fallbacks %v %v %v", d.AutoCompact(), d.AutoTitle(), d.CompactPercent())
+	if !d.AutoCompact() || !d.AutoTitle() || d.CompactPercent() != 0 {
+		t.Fatalf("defaults %v %v %v", d.AutoCompact(), d.AutoTitle(), d.CompactPercent())
+	}
+	if claudecfg.DeviceSettings(p, "other").AutoCompact() {
+		t.Fatal("other/autoCompact=false not read")
+	}
+	if err := d.SetCompactPercent(70); err != nil {
+		t.Fatal(err)
+	}
+	if d.CompactPercent() != 70 {
+		t.Fatalf("stored compactPercent = %d, want 70", d.CompactPercent())
 	}
 	if err := d.SetAutoCompact(false); err != nil {
 		t.Fatal(err)
@@ -49,6 +61,12 @@ func TestDeviceSettings(t *testing.T) {
 	}
 	if d.AutoCompact() || d.CompactPercent() != 0 || !d.AutoTitle() {
 		t.Error("stored values not read back")
+	}
+	if err := d.SetAutoTitle(false); err != nil {
+		t.Fatal(err)
+	}
+	if d.AutoTitle() {
+		t.Error("autoTitle=false not read back")
 	}
 }
 

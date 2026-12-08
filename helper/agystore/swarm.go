@@ -42,9 +42,6 @@ type (
 	SwarmSnapshot     = sessionproto.SwarmSnapshot
 )
 
-// CloneSwarm 深拷贝 SwarmState，避免对外发布时发生并发修改。
-func CloneSwarm(s *SwarmState) *SwarmState { return sessionproto.CloneSwarm(s) }
-
 // ---------------------------------------------------------------------------
 // 磁盘 JSON 解析结构与缓存
 // ---------------------------------------------------------------------------

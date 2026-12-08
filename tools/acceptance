@@ -68,6 +68,8 @@ rules=(
   'helper/agystore/*|local-chat'
   'helper/accounts/agy/*|local-chat'
   'helper/accounts/codex/*|local-chat'
+  'helper/codexbridge/*|local-chat'
+  'helper/codexstore/*|local-chat'
   # 远程连接与装 zeta-helper（设备清单存在设备上，升级测试也看它）
   "$P/core/RemoteHosts.kt|$remote upgrade"
   "$P/core/LinuxShell.kt|$remote"

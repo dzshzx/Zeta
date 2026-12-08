@@ -79,7 +79,6 @@ struct AgySettings: Codable, Sendable {
 }
 
 struct AgySettingsPatch: Encodable, Sendable {
-    var toolPermission: String?
     var enableTerminalSandbox: Bool?
     var allowNonWorkspaceAccess: Bool?
     var artifactReviewPolicy: String?

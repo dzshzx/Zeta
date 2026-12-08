@@ -64,14 +64,14 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if got := RunesToUTF16(text, 5); got != 6 {
 		t.Fatalf("RunesToUTF16 = %d, want 6", got)
 	}
-	completed, caret := CompleteUTF16(text, 6, "compact")
+	completed, caret := CompleteUTF16For(text, 6, "compact", "")
 	if completed != "😀 /compact " || caret != RunesToUTF16(completed, len([]rune(completed))) {
-		t.Fatalf("CompleteUTF16 = (%q, %d)", completed, caret)
+		t.Fatalf("CompleteUTF16For = (%q, %d)", completed, caret)
 	}
-	if ResolveSettingsCommand(" /config ", false) != chat.ConfigCommand {
+	if ResolveSettingsCommandFor("", " /config ", false) != chat.ConfigCommand {
 		t.Fatal("expected config command")
 	}
-	if ResolveSettingsCommand("/config", true) != "" {
+	if ResolveSettingsCommandFor("", "/config", true) != "" {
 		t.Fatal("editing message should not intercept settings command")
 	}
 	if ResolveSettingsCommandFor("codex", "/permissions", false) != "" {
