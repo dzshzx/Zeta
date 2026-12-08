@@ -187,10 +187,8 @@ func normTool(tool string) string {
 }
 
 func stripEffortSuffix(name string) string {
-	for _, lv := range sessionproto.KnownEffortLevels {
-		if trimmed, ok := strings.CutSuffix(name, "-"+lv); ok && trimmed != "" {
-			return trimmed
-		}
+	if base, _, ok := sessionproto.SplitEffortVariant(name); ok {
+		return base
 	}
 	return name
 }
@@ -235,32 +233,32 @@ func NormalizeModel(tool, model string) string {
 	if t == "claude" {
 		return normalizeClaudeModel(stripped)
 	}
-	name := collapseHyphens(stripped)
-	if alias, ok := modelAliases[name]; ok {
-		return alias
+	resolveKnown := func(s string) (string, bool) {
+		if alias, ok := modelAliases[s]; ok {
+			return alias, true
+		}
+		if _, ok := basePrices[s]; ok {
+			return s, true
+		}
+		return "", false
 	}
-	if _, ok := basePrices[name]; ok {
-		return name
+	name := collapseHyphens(stripped)
+	if resolved, ok := resolveKnown(name); ok {
+		return resolved
 	}
 	name = stripEffortSuffix(name)
-	if alias, ok := modelAliases[name]; ok {
-		return alias
-	}
-	if _, ok := basePrices[name]; ok {
-		return name
+	if resolved, ok := resolveKnown(name); ok {
+		return resolved
 	}
 	if trimmed := reTrailingDate.ReplaceAllString(name, ""); trimmed != "" {
 		name = trimmed
 	}
-	if alias, ok := modelAliases[name]; ok {
-		return alias
-	}
-	if _, ok := basePrices[name]; ok {
-		return name
+	if resolved, ok := resolveKnown(name); ok {
+		return resolved
 	}
 	name = stripEffortSuffix(name)
-	if alias, ok := modelAliases[name]; ok {
-		return alias
+	if resolved, ok := resolveKnown(name); ok {
+		return resolved
 	}
 	return name
 }

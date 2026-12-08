@@ -41,22 +41,12 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "initialize":
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
 	case "get_context_usage":
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				b.ReplyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
-			})
+		b.AfterConfigOnLoop(func() {
+			b.ReplyContextUsage(reqID, b.currentModel, b.contextWindow(), b.contextTokens)
 		})
 	case "get_settings":
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
-			})
+		b.AfterConfigOnLoop(func() {
+			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
 		})
 	case "get_usage":
 		if b.opts.UsageQuery == nil {

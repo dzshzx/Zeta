@@ -136,6 +136,18 @@ func (r *Runtime) PostConfigRPC(fn func()) {
 	r.ConfigRPC.Post(fn)
 }
 
+// AfterConfigOnLoop 等配置队列上此前已排队的 RPC 完成后，回到主事件循环执行 fn；桥接正在关闭时跳过。
+func (r *Runtime) AfterConfigOnLoop(fn func()) {
+	r.PostConfigRPC(func() {
+		r.RunOnLoop(func() {
+			if r.Closing.Load() {
+				return
+			}
+			fn()
+		})
+	})
+}
+
 // ConfigBarrier 在配置队列忙时返回一个屏障通道，空闲或未启动时返回 nil。
 func (r *Runtime) ConfigBarrier() <-chan struct{} {
 	if r.ConfigRPC == nil {

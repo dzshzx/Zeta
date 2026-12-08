@@ -89,7 +89,7 @@ struct UsageSheet: View {
             meta.append(
                 String(
                     localized: "usage.effortMeta",
-                    defaultValue: "思考 \(EffortMenu.name(usage.appliedEffort))",
+                    defaultValue: "思考 \(ConfigLabels.effort(usage.appliedEffort))",
                 )
             )
         }

@@ -7,9 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-// knownEffortOrder 是思考强度档位的规范排序（从低到高），用于过滤并排序模型支持档位。
-var knownEffortOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
-
 // OrchestratorModel 是双模型编排（Orchestrator）角色的可选基础模型及其支持的思考强度档位。
 type OrchestratorModel struct {
 	Value         string   `json:"value"`
@@ -82,7 +79,7 @@ func normalizeEffortLevels(allowed []string) []string {
 		return nil
 	}
 	out := make([]string, 0, len(allowed))
-	for _, lv := range knownEffortOrder {
+	for _, lv := range sessionproto.KnownEffortLevels {
 		if slices.Contains(allowed, lv) {
 			out = append(out, lv)
 		}

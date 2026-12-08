@@ -452,11 +452,13 @@ private fun missingFieldHint(name: String): String =
     else Strings.setupAgentsWhenMissing()
 
 /** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；工具描述下发了固定档位时只列那些档位，否则回退标准 6 档。 */
-private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> {
-    val levels =
-        if (desc.caps.effortLevels.isEmpty()) EffortLevels
-        else desc.caps.effortLevels.map { it to (effortLabel(it) ?: it) }
-    return listOf("" to Strings.setupAgentsEffortFollow()) + levels
+private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> = buildList {
+    add("" to Strings.setupAgentsEffortFollow())
+    if (desc.caps.effortLevels.isEmpty()) {
+        addAll(EffortLevels)
+    } else {
+        desc.caps.effortLevels.forEach { add(it to (effortLabel(it) ?: it)) }
+    }
 }
 
 /** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
@@ -487,9 +489,10 @@ private fun AgentModelGroup(
         }
         if (desc.caps.subagentEffort) {
             item(key = "effort") {
+                val efforts = remember(desc.caps.effortLevels) { effortOptions(desc) }
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
-                    baseOptions = effortOptions(desc),
+                    baseOptions = efforts,
                     value = effort,
                     unknown = { effortLabel(it) ?: it },
                     ignoreCase = false,
