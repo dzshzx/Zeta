@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,8 +15,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertTrue
@@ -59,15 +56,7 @@ class MenuPopupImeTest : ShotTest() {
         }
         compose.waitForIdle()
         val keyboardPx = with(compose.density) { KEYBOARD.roundToPx() }
-        compose.runOnUiThread {
-            val content = compose.activity.findViewById<View>(android.R.id.content)
-            val insets =
-                WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboardPx))
-                    .setVisible(WindowInsetsCompat.Type.ime(), true)
-                    .build()
-            ViewCompat.dispatchApplyWindowInsets(content, insets)
-        }
+        dispatchWindowInsets(ime = Insets.of(0, 0, 0, keyboardPx), imeVisible = true)
         show = true
         settle(1000)
         val plus = compose.onNodeWithTag("plus").getBoundsInRoot()

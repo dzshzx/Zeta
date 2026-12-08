@@ -47,7 +47,6 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -55,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -116,10 +116,9 @@ internal fun LazyListScope.swarmFeedItems(
         }
     }
     if (displayedMessages.isEmpty()) {
-        item(key = "feed-empty") {
-            val filtered =
-                callbacks.memberFilter.isNotEmpty() || callbacks.channelFilter.isNotEmpty()
-            CardListSegment(index = 0, count = 1) {
+        val filtered = callbacks.memberFilter.isNotEmpty() || callbacks.channelFilter.isNotEmpty()
+        cardListGroup(key = "feed-empty") {
+            item(key = "state") {
                 when {
                     !board.loaded -> LoadingRow(Strings.swarmLoading())
                     filtered -> EmptyRow(Strings.swarmFeedEmptyFiltered())

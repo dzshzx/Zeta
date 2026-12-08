@@ -98,7 +98,7 @@ internal fun BoxScope.ConversationBottomOverlay(
     // 侧栏展开时忽略全局软键盘高度，避免侧栏搜索弹出键盘把右侧被推开的聊天输入栏一并顶起
     val bottomInsets =
         if (paneOpen) {
-            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+            barSafeInsets().only(WindowInsetsSides.Bottom)
         } else {
             barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
         }

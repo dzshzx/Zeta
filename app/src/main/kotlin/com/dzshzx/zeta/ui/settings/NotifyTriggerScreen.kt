@@ -863,8 +863,8 @@ private fun LazyListScope.appCard(
     prefill: String = "",
 ) {
     cardListGroup(key = key, title = title, footer = footer) {
-        if (manual) item(key = "$key:head") { ManualRow(cards, prefill) }
-        items(entries, key = { _, entry -> "$key:${entry.packageName}" }) { _, entry ->
+        if (manual) item(key = "head") { ManualRow(cards, prefill) }
+        items(entries, key = { _, entry -> entry.packageName }) { _, entry ->
             AppRow(entry, cards)
         }
     }

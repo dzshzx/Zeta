@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -54,11 +53,12 @@ fun LazyListScope.textBlock(
         }
         return
     }
-    if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
     val parts = textChunks(text)
     // 几段连成一张卡片，中间不留缝
-    cardSection(parts, key = { index, _ -> "$key:$index" }) { index, part ->
-        BlockText(part, mono, first = index == 0, last = index == parts.lastIndex)
+    cardListGroup(key = key, title = title) {
+        items(parts, key = { index, _ -> index }) { index, part ->
+            BlockText(part, mono, first = index == 0, last = index == parts.lastIndex)
+        }
     }
 }
 

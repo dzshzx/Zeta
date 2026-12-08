@@ -21,7 +21,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
 - `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移、停靠、摆放和遮罩阴影在同目录的 `PaneDrawer.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
 - 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 12dp 超椭圆、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底、侧栏里的卡片和输入框用 `paneBaseColor()`、`paneCardColor()`、`paneFieldColor()`（深色下各提一档，和聊天页推在一起分得开）。
-- `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
+- `cardListGroup` / `CardListGroupScope` / `CardListSegment`（`CardListSegment.kt`）：几百行的长列表逐行放进 `LazyColumn` 时仍画成一整张卡片；业务侧优先用 `LazyListScope.cardListGroup(key, title, footer)` 自动汇总圆角与底注间距。
 
 ### 设置页和列表里的行
 
@@ -166,8 +166,8 @@ Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfm
 | 跨多个列表项的长卡片分组（文件列表、应用清单、开源库等） | `LazyListScope.cardListGroup(key, title, footer, footerModifier) { item(...); items(...) }`，容器自动汇总头尾圆角并给带底注的末行留 `CardFooterGap`（8dp），不再手算 `offset`/`count`/`footerBelow` |
 | 顶栏、底栏与页面边缘安全区 | 不随键盘抬起的位置统一用 `barSafeInsets()`（`displayCutout.union(systemBars)`），仅随键盘抬起的输入底栏显式用 `barSafeWithImeInsets()`；顶栏主行高与底留白复用 `PageTopBarRowHeight` / `PageTopBarBottomPadding` / `PageTopBarTotalHeight`，底栏垂直留白复用 `BottomBarVerticalPadding` |
 | 卡片分组与列表条目共享缩进 | 卡片外边距 `CardGroupHorizontalPadding`（12dp）、行内边距 `CardRowHorizontalPadding`（16dp）、底板文字缩进 `CardTextInset`（28dp）；聊天页、子代理页与数字助理浮窗复用 `LocalChatItemInsets` 传递正文/卡片缩进，不在调用点逐个手传 `inset` |
-| 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；要区分「拒绝」和「随手关掉」给 `onCancel`）、`NoticeDialog`、`TextInputDialog`；业务对话框优先使用这些封装（含 `options` + `content` 槽），不直接裸调 `PageDialog` 手写边距 |
-| 底部弹层（如聊天页 MCP、Prompt、设置选择面板） | 统一用 `PageBottomSheet(show, onDismissRequest, title, bottomBar)`（内部按 `SheetBlockGap` 控制区块间距，置于页面 `Scaffold` 内）；选项组包进 `GlassSectionCard` 自动下发标准 16dp `LocalOptionRowPadding`（与全宽对话框 24dp 隔离），选中态附属区复用 `DialogOptionExtras`，选项指示器与首行文字由 `DialogOptionRow` 按字号行高自动居中 |
+| 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；支持 `options` + `content` 槽）、`NoticeDialog`（支持 `content` 槽）、`TextInputDialog`；业务对话框优先使用这些封装，不直接裸调 `PageDialog` 手写边距 |
+| 底部弹层（如聊天页 MCP、Prompt、设置选择面板） | 统一用 `PageBottomSheet(show, onDismissRequest, title, bottomBar)`（由容器统一控制区块与底栏间距，置于页面 `Scaffold` 内）；选项组包进 `GlassSectionCard` 自动下发标准 16dp `LocalOptionRowPadding`（与全宽对话框 24dp 隔离），选项指示器与首行文字由 `DialogOptionRow` 按字号行高自动居中 |
 | 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单用 `IconMenuButton(图标, 说明, entries)` |
 | 长按菜单 | `LongPressMenu(entries) { 内容 }` |
 | 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中 |

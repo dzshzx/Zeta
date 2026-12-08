@@ -248,12 +248,13 @@ abstract class ShotTest(motionScale: Float = 0f) {
     fun placed(text: String) =
         compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
 
-    /** 向根内容视图派发指定的窗口安全区（状态栏、导航栏、屏幕挖孔与软键盘），供安全区和跨容器对齐测试复用。 */
+    /** 向根内容视图派发指定的窗口安全区（状态栏、导航栏、屏幕挖孔与软键盘及可见性），供安全区和跨容器对齐测试复用。 */
     fun dispatchWindowInsets(
         statusBars: Insets = Insets.NONE,
         navigationBars: Insets = Insets.NONE,
         displayCutout: Insets = Insets.NONE,
         ime: Insets = Insets.NONE,
+        imeVisible: Boolean = ime.bottom > 0,
     ) {
         compose.runOnUiThread {
             val content = compose.activity.findViewById<View>(android.R.id.content)
@@ -263,6 +264,7 @@ abstract class ShotTest(motionScale: Float = 0f) {
                     .setInsets(WindowInsetsCompat.Type.navigationBars(), navigationBars)
                     .setInsets(WindowInsetsCompat.Type.displayCutout(), displayCutout)
                     .setInsets(WindowInsetsCompat.Type.ime(), ime)
+                    .setVisible(WindowInsetsCompat.Type.ime(), imeVisible)
                     .build()
             ViewCompat.dispatchApplyWindowInsets(content, insets)
         }
