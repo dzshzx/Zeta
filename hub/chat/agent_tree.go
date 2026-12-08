@@ -314,7 +314,7 @@ func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
 		if id == "" {
 			continue
 		}
-		stage := AgentTreeStageLabel(n.StageKind, b.BoostKind, lang)
+		stage := AgentTreeStageLabel(n.StageKind, cmp.Or(BoostKindOf(n.TypeName), b.BoostKind), lang)
 		base := tasks.SingleLine(cmp.Or(stage, n.DisplayTitle()))
 		idx := len(out)
 		nodes = append(nodes, n)
@@ -985,16 +985,7 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 	pipelines := make([]BoostPipeline, 0, len(coords))
 	for _, coord := range coords {
 		kind := BoostKindOf(coord.TypeName)
-		children := slices.Clone(childrenByParent[coord.ID])
-		slices.SortStableFunc(children, func(a, b AgentTreeBoardNode) int {
-			if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
-				return c
-			}
-			if c := cmp.Compare(a.StartedAt, b.StartedAt); c != 0 {
-				return c
-			}
-			return cmp.Compare(a.ID, b.ID)
-		})
+		children := sortBoostChildrenAsc(childrenByParent[coord.ID])
 		rounds := groupBoostRounds(children)
 		pipelines = append(pipelines, BoostPipeline{
 			Kind:        kind,
@@ -1004,6 +995,34 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 		})
 	}
 	return pipelines
+}
+
+func sortBoostChildrenAsc(src []AgentTreeBoardNode) []AgentTreeBoardNode {
+	if len(src) <= 1 {
+		return slices.Clone(src)
+	}
+	indices := make([]int, len(src))
+	for i := range indices {
+		indices[i] = i
+	}
+	useSpawnStep, anyStarted, allChronOrder := agentNodeOrderFlags(indices, func(i int) *AgentTreeBoardNode { return &src[i] }, false)
+	slices.SortStableFunc(indices, func(aIdx, bIdx int) int {
+		a, b := &src[aIdx], &src[bIdx]
+		if c := compareAgentNodeChronAsc(a, b, useSpawnStep, anyStarted); c != 0 {
+			return c
+		}
+		if allChronOrder {
+			if c := cmp.Compare(a.chronOrder, b.chronOrder); c != 0 {
+				return c
+			}
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	out := make([]AgentTreeBoardNode, len(src))
+	for i, idx := range indices {
+		out[i] = src[idx]
+	}
+	return out
 }
 
 // groupBoostRounds 按阶段流转与多轮重入边界把协调者的子 worker 分成多个顺序轮次：
