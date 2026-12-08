@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ComposerDraft
@@ -30,8 +31,11 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
+import com.dzshzx.zeta.ui.components.miuix.DialogOutsideMargin
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -289,6 +293,9 @@ fun IntakeChooser() {
         title = Strings.composerIntakeTitle(),
         summary = message,
         onDismissRequest = conversations::dropIntake,
+        cornerRadius = ZetaCorner.Sheet,
+        outsideMargin = DialogOutsideMargin,
+        insideMargin = DpSize(DialogContentPadding, DialogContentPadding),
     ) {
         OnGlassPanel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
