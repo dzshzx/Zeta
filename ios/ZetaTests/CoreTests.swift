@@ -114,7 +114,7 @@ struct CoreTests {
         "swarm":{"title":"协同组","members":[]},\
         "agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,\
         "totalNodes":2,"activeCount":1,"roots":[{"id":"n-1","role":"协调","status":"running"}]},\
-        "active_tasks":2,"watched_rev":7,\
+        "active_tasks":2,"watched_rev":7,"can_end":true,\
         "composer":\(sampleComposerJSON)
         """
     }
@@ -166,7 +166,7 @@ struct CoreTests {
         #expect(fgChat.swarm?.title == "协同组")
         #expect(fgChat.agentTree?.title == "深度编码")
         #expect(fgChat.activeTasks == 2 && fgChat.watchedRev == 7)
-        #expect(fgChat.hasRunningWork && fgChat.endNeedsConfirm)
+        #expect(fgChat.canEnd == true)
         #expect(fgChat.composer?.text == "草稿")
     }
 

@@ -76,14 +76,15 @@ type (
 		Original  string `json:"original,omitempty"`
 	}
 	chatSendParams struct {
-		ConvID     string           `json:"conv_id,omitempty"`
-		Text       string           `json:"text"`
-		Images     []chatImageParam `json:"images,omitempty"`
-		Files      []string         `json:"files,omitempty"`
-		Mode       string           `json:"mode,omitempty"`
-		AllowAll   bool             `json:"allow_all,omitempty"`
-		Rules      json.RawMessage  `json:"rules,omitempty"`
-		Unattended *hub.Unattended  `json:"unattended,omitempty"`
+		ConvID          string           `json:"conv_id,omitempty"`
+		Text            string           `json:"text"`
+		Images          []chatImageParam `json:"images,omitempty"`
+		Files           []string         `json:"files,omitempty"`
+		AttachmentCount int              `json:"attachment_count,omitempty"`
+		Mode            string           `json:"mode,omitempty"`
+		AllowAll        bool             `json:"allow_all,omitempty"`
+		Rules           json.RawMessage  `json:"rules,omitempty"`
+		Unattended      *hub.Unattended  `json:"unattended,omitempty"`
 	}
 )
 
@@ -168,7 +169,7 @@ func init() {
 			}
 		}
 		interactive := p.Mode == "" && !p.AllowAll && len(p.Rules) == 0 && p.Unattended == nil
-		if interactive && sessionproto.IsExitCommand(p.Text, len(imgs)+len(p.Files)) {
+		if interactive && sessionproto.IsExitCommand(p.Text, max(len(imgs)+len(p.Files), p.AttachmentCount)) {
 			return c.endChat(p.ConvID, false)
 		}
 		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, setup, func(ctx context.Context, conv *chat.Conversation) (any, error) {
