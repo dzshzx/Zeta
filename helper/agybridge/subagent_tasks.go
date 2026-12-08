@@ -527,6 +527,12 @@ type activeTaskSnap struct {
 	revivedAt time.Time
 }
 
+type reconciledTask struct {
+	id      string
+	status  string
+	summary string
+}
+
 // reconcileActiveTasksAfterTurn 在 session/prompt 结束后结束仍停留在 activeTasks 中的子代理任务，
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
 // 对刚派发尚未写入文件、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责结束。
@@ -547,20 +553,8 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		return
 	}
 
-	status := "completed"
-	if stopReason == "cancelled" {
-		status = "stopped"
-	} else if turnErr != nil {
-		status = "failed"
-	}
-
-	type doneTask struct {
-		id      string
-		status  string
-		summary string
-	}
+	fallbackStatus := reconcileFallbackStatus(stopReason, turnErr)
 	var (
-		toFinish []doneTask
 		reader   *agystore.AgentTreeReader
 		treeSnap *sessionproto.AgentTreeSnapshot
 	)
@@ -568,30 +562,11 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		reader = b.getAgentTreeReader()
 		treeSnap = reader.ReadSummary(b.agyDir, parent)
 	}
+	var toFinish []reconciledTask
 	for _, snap := range snaps {
-		item := doneTask{id: snap.id, status: status}
-		if reader != nil {
-			prog, ok := reader.ProgressFromSnapshot(b.agyDir, parent, snap.id, treeSnap)
-			if !ok {
-				prog = reader.InspectProgress(b.agyDir, parent, snap.id)
-			}
-			if prog.Running || (snap.async && !prog.Known) {
-				continue
-			}
-			if snap.async && inReviveGrace(now, snap.revivedAt, prog) {
-				continue
-			}
-			if prog.Known {
-				item.status = "completed"
-				item.summary = prog.Summary
-				if prog.Stopped != "" {
-					item.status, item.summary = stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog)
-				}
-				toFinish = append(toFinish, item)
-				continue
-			}
+		if item, done := b.reconcileTaskSnap(reader, treeSnap, parent, now, snap, fallbackStatus); done {
+			toFinish = append(toFinish, item)
 		}
-		toFinish = append(toFinish, item)
 	}
 	if len(toFinish) == 0 {
 		return
@@ -601,6 +576,49 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 			b.finishActiveTask(item.id, item.status, item.summary)
 		}
 	})
+}
+
+func reconcileFallbackStatus(stopReason string, turnErr error) string {
+	if stopReason == "cancelled" {
+		return "stopped"
+	}
+	if turnErr != nil {
+		return "failed"
+	}
+	return "completed"
+}
+
+func (b *bridge) reconcileTaskSnap(
+	reader *agystore.AgentTreeReader,
+	treeSnap *sessionproto.AgentTreeSnapshot,
+	parent string,
+	now time.Time,
+	snap activeTaskSnap,
+	fallbackStatus string,
+) (reconciledTask, bool) {
+	item := reconciledTask{id: snap.id, status: fallbackStatus}
+	if reader == nil {
+		return item, true
+	}
+	prog, ok := reader.ProgressFromSnapshot(b.agyDir, parent, snap.id, treeSnap)
+	if !ok {
+		prog = reader.InspectProgress(b.agyDir, parent, snap.id)
+	}
+	if prog.Running || (snap.async && !prog.Known) {
+		return reconciledTask{}, false
+	}
+	if snap.async && inReviveGrace(now, snap.revivedAt, prog) {
+		return reconciledTask{}, false
+	}
+	if !prog.Known {
+		return item, true
+	}
+	item.status = "completed"
+	item.summary = prog.Summary
+	if prog.Stopped != "" {
+		item.status, item.summary = stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog)
+	}
+	return item, true
 }
 
 // stoppedTaskStatus 把子代理停下的原因换成 task_notification 的 status。

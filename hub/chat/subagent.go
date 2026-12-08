@@ -85,69 +85,90 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 	if s.Meta != nil {
 		meta = *s.Meta
 	}
-	if t, listed := c.state.AgentTask(toolUseID); listed {
-		meta.Description = cmp.Or(meta.Description, t.Description)
-		meta.AgentType = cmp.Or(meta.AgentType, t.AgentType)
-		s.Prompt = cmp.Or(s.Prompt, t.Command)
-		if s.Error == "" {
-			if t.Error != "" {
-				s.Error = t.Error
-			} else if t.State == tasks.StateFailed && t.Summary != "" {
-				s.Error = t.Summary
-			}
-		}
-	}
-	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
-		for _, n := range b.Nodes {
-			if n.ID == toolUseID {
-				meta.AgentID = cmp.Or(meta.AgentID, n.ID)
-				meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
-				meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
-				meta.Model = cmp.Or(meta.Model, n.Model)
-				if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
-					s.Error = n.Failure.Text
-				}
-				break
-			}
-		}
-	}
-	if c.state.AgentTree != nil {
-		for _, r := range c.state.AgentTree.Roots {
-			if r.ID == toolUseID {
-				meta.AgentID = cmp.Or(meta.AgentID, r.ID)
-				meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
-				meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
-				break
-			}
-		}
-	}
-	if b, _ := watchedAs[SwarmBoard](c, SwarmTarget()); b != nil {
-		for _, m := range b.Members {
-			if m.ConversationID == toolUseID {
-				meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
-				meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
-				meta.Model = cmp.Or(meta.Model, m.Model)
-				if s.Error == "" && m.Failure != nil && m.Failure.Text != "" {
-					s.Error = m.Failure.Text
-				}
-				break
-			}
-		}
-	}
-	if c.state.Swarm != nil {
-		for _, m := range c.state.Swarm.Members {
-			if m.ConversationID == toolUseID {
-				meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
-				meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
-				meta.Model = cmp.Or(meta.Model, m.Model)
-				break
-			}
-		}
-	}
+	c.fillSubagentFromTask(toolUseID, &s, &meta)
+	c.fillSubagentFromAgentTree(toolUseID, &s, &meta)
+	c.fillSubagentFromSwarm(toolUseID, &s, &meta)
 	if meta != (SubagentMeta{}) {
 		s.Meta = &meta
 	}
 	return s, ok
+}
+
+func (c *Conversation) fillSubagentFromTask(toolUseID string, s *Subagent, meta *SubagentMeta) {
+	t, listed := c.state.AgentTask(toolUseID)
+	if !listed {
+		return
+	}
+	meta.Description = cmp.Or(meta.Description, t.Description)
+	meta.AgentType = cmp.Or(meta.AgentType, t.AgentType)
+	s.Prompt = cmp.Or(s.Prompt, t.Command)
+	if s.Error != "" {
+		return
+	}
+	if t.Error != "" {
+		s.Error = t.Error
+	} else if t.State == tasks.StateFailed && t.Summary != "" {
+		s.Error = t.Summary
+	}
+}
+
+func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, meta *SubagentMeta) {
+	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
+		for _, n := range b.Nodes {
+			if n.ID != toolUseID {
+				continue
+			}
+			meta.AgentID = cmp.Or(meta.AgentID, n.ID)
+			meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
+			meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
+			meta.Model = cmp.Or(meta.Model, n.Model)
+			if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
+				s.Error = n.Failure.Text
+			}
+			break
+		}
+	}
+	if c.state.AgentTree == nil {
+		return
+	}
+	for _, r := range c.state.AgentTree.Roots {
+		if r.ID != toolUseID {
+			continue
+		}
+		meta.AgentID = cmp.Or(meta.AgentID, r.ID)
+		meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
+		meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
+		break
+	}
+}
+
+func (c *Conversation) fillSubagentFromSwarm(toolUseID string, s *Subagent, meta *SubagentMeta) {
+	if b, _ := watchedAs[SwarmBoard](c, SwarmTarget()); b != nil {
+		for _, m := range b.Members {
+			if m.ConversationID != toolUseID {
+				continue
+			}
+			meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
+			meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
+			meta.Model = cmp.Or(meta.Model, m.Model)
+			if s.Error == "" && m.Failure != nil && m.Failure.Text != "" {
+				s.Error = m.Failure.Text
+			}
+			break
+		}
+	}
+	if c.state.Swarm == nil {
+		return
+	}
+	for _, m := range c.state.Swarm.Members {
+		if m.ConversationID != toolUseID {
+			continue
+		}
+		meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
+		meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
+		meta.Model = cmp.Or(meta.Model, m.Model)
+		break
+	}
 }
 
 // applySubagent 合并一条 conv.subagent 推送，有变化时返回 true。没在看着的子代理的推送不要。
