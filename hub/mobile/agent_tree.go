@@ -202,7 +202,7 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 	return AgentTreeNodeView{
 		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
-		StageLabel:        chat.AgentTreeStageLabel(n.StageKind, boostKind, locale),
+		StageLabel:        chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale),
 		DisplayTitle:      n.DisplayTitle(),
 		DetailText:        n.DetailText(),
 		MetaLine:          n.MetaLine(modelName, locale),

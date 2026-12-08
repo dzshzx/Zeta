@@ -528,4 +528,41 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 	if !slices.Equal(gotLabels, wantLabels) {
 		t.Fatalf("多流水线芯片编号不对：got=%v want=%v", gotLabels, wantLabels)
 	}
+
+	// 4. 异构多 /boost（先调查后编码）：FilterChoices 按各节点自身类型出阶段名，不与新流水线冲突编号。
+	heteroBoost := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "inv-c", ParentID: "s1", Depth: 1, TypeName: "DeepInvestigator", Role: "深度调查", SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "inv-l0", ParentID: "inv-c", Depth: 2, TypeName: "DeepInvestigatorWorkerL0", Role: "调查初版", SpawnStepIndex: 2, StartedAt: 1500},
+			{ID: "cod-c", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "深度编码", SpawnStepIndex: 80, StartedAt: 5000},
+			{ID: "cod-l0", ParentID: "cod-c", Depth: 2, TypeName: "DeepCoderWorkerL0", Role: "编码初版", SpawnStepIndex: 2, StartedAt: 5500},
+		},
+	}, 1)
+	hbChoices := heteroBoost.FilterChoices("zh-Hans")
+	wantHetero := []string{"协调调度 #2", "初版实现", "协调调度 #1", "首轮调查"}
+	gotHetero := make([]string, len(hbChoices))
+	for i, ch := range hbChoices {
+		gotHetero[i] = ch.Label
+	}
+	if !slices.Equal(gotHetero, wantHetero) {
+		t.Fatalf("异构多流水线芯片标签不对：got=%v want=%v", gotHetero, wantHetero)
+	}
+
+	// 5. 多轮 /boost 中第 2 轮刚派发尚未落盘（StartedAt=0, running）或缺失步号时，仍应正确切入第 2 轮。
+	freshRound2 := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Status: sessionproto.AgentNodeWaiting, StartedAt: 1000},
+			{ID: "l0-1", ParentID: "dc-1", Depth: 2, TypeName: "DeepCoderWorkerL0", Status: sessionproto.AgentNodeCompleted, StartedAt: 1100},
+			{ID: "imp-1", ParentID: "dc-1", Depth: 2, TypeName: "DeepCoderImprovementWorker", Status: sessionproto.AgentNodeCompleted, StartedAt: 2000},
+			{ID: "l0-2", ParentID: "dc-1", Depth: 2, TypeName: "DeepCoderWorkerL0", Status: sessionproto.AgentNodeRunning, StartedAt: 0},
+		},
+	}, 1)
+	if len(freshRound2.Pipelines) != 1 || len(freshRound2.Pipelines[0].Rounds) != 2 {
+		t.Fatalf("未落盘的第 2 轮 worker 应切入第 2 轮：%+v", freshRound2.Pipelines)
+	}
+	if freshRound2.Pipelines[0].Rounds[1].Stages[0].ID != "l0-2" {
+		t.Fatalf("第 2 轮阶段不对：%+v", freshRound2.Pipelines[0].Rounds)
+	}
 }
