@@ -298,7 +298,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	}
 	k := widget.Of(c)
 	panel(c, func() {
-		ui.Row(c).Padding(0, 4, 0, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(0, stripEdgeX, 0, stripContentX).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, widget.IconEdit).Size(14, 14).TextColor(k.PrimaryText)
 			ui.Text(c, locales.MessageEditing()).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText)
 			hint := locales.MessageEditHint()
