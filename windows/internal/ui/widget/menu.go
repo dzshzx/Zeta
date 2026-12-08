@@ -173,7 +173,7 @@ func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 		ui.Icon(c, IconForward).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 	m.parts.Submenu(it, func(panel ui.Element) {
-		menuPanel(c, panel).Margin(-4, 0, 0, 4)
+		menuPanel(c, panel).MarginStart(4)
 		build(m)
 	})
 }

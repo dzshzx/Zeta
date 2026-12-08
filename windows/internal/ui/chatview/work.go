@@ -319,7 +319,7 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		return
 	}
 	if path := s.FilePath(); path != "" {
-		filePathBar(c, path, "", false)
+		filePathBar(c, path, "")
 	}
 	if detail == "" {
 		return

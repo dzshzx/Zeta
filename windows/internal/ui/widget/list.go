@@ -62,9 +62,18 @@ func Group(c *ui.Context, title, footer string, rows func(l *List)) {
 	GroupWith(c, title, footer, nil, rows)
 }
 
+// Card 建一张无外边距的白色圆角卡片（ShapeCard、Clip、上下留白 4），rows 用 l 一行行加。
+// 供外层已自带左右留白的页面复用；整页设置卡片请用 Group / GroupWith。
+func Card(c *ui.Context, rows func(l *List)) ui.Element {
+	k := Of(c)
+	l := &List{c: c}
+	card := CardSurface(k).Paint(ui.Column(c)).Clip().Padding(4, 0)
+	card.Children(func() { rows(l) })
+	return card
+}
+
 // GroupWith 同 Group，headerEnd 不为空时放在分组标题行右侧（如「订阅额度」的刷新按钮）。
 func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(l *List)) {
-	k := Of(c)
 	ui.Column(c).FillWidth().Children(func() {
 		if title != "" || headerEnd != nil {
 			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -78,9 +87,7 @@ func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(
 				}
 			})
 		}
-		l := &List{c: c}
-		card := CardSurface(k).Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(4, 0)
-		card.Children(func() { rows(l) })
+		Card(c, rows).Margin(0, 16)
 		if footer != "" {
 			Footnote(c, footer).Padding(8, 32, 0, 32)
 		}
@@ -125,6 +132,28 @@ type Row struct {
 	Key any
 }
 
+func cardRowContainer(c *ui.Context, label string, onClick func()) ui.Element {
+	k := Of(c)
+	if onClick == nil {
+		return ui.Row(c).Padding(8, 16)
+	}
+	// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
+	row := ui.ButtonBase(c).Label(label).Margin(0, 4).Padding(8, 12).FocusRingOffset(0)
+	var fill ui.Color
+	if !row.IsDisabled() {
+		row.Cursor(ui.CursorPointer)
+		switch {
+		case row.Pressed():
+			fill = k.Press
+		case row.Hovered():
+			fill = k.Hover
+		}
+	}
+	Surface{Shape: ShapeCard.Inner(4), Fill: fill}.Paint(row)
+	row.OnClick(onClick)
+	return row
+}
+
 // Row 加一行，返回这一行的元素（可以再加读屏名字之类）。
 func (l *List) Row(r Row) ui.Element {
 	c := l.c
@@ -137,26 +166,7 @@ func (l *List) Row(r Row) ui.Element {
 	if r.Key != nil {
 		c = c.Key(r.Key)
 	}
-	var row ui.Element
-	if r.OnClick != nil {
-		// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
-		row = ui.ButtonBase(c).Label(r.Title).Margin(0, 4).Padding(8, 12).FocusRingOffset(0)
-		var fill ui.Color
-		if !row.IsDisabled() {
-			row.Cursor(ui.CursorPointer)
-			switch {
-			case row.Pressed():
-				fill = k.Press
-			case row.Hovered():
-				fill = k.Hover
-			}
-		}
-		Surface{Shape: ShapeCard.Inner(4), Fill: fill}.Paint(row)
-		row.OnClick(r.OnClick)
-	} else {
-		row = ui.Row(c).Padding(8, 16)
-	}
-	row.FillWidth().MinHeight(44).Gap(12).AlignItems(ui.Center)
+	row := cardRowContainer(c, r.Title, r.OnClick).MinHeight(44).Gap(12).AlignItems(ui.Center)
 	row.Children(func() {
 		if r.Icon != nil {
 			ui.Icon(c, r.Icon).Size(20, 20).TextColor(k.Secondary).Shrink(0)
@@ -248,10 +258,28 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 	})
 }
 
+// CustomRow 加一行自定义横排内容，并与 Row 共用分隔线、4 DIP 同心缩进圆角、悬停/禁用态和焦点环策略。
+func (l *List) CustomRow(key any, label string, gap float32, onClick func(), fn func()) ui.Element {
+	c := l.c
+	l.divider(16)
+	if key != nil {
+		c = c.Key(key)
+	}
+	row := cardRowContainer(c, label, onClick).MinHeight(44).Gap(gap).AlignItems(ui.Center)
+	row.Children(fn)
+	return row
+}
+
 // Custom 加一行自己排的内容（比如一行输入框和按钮），左右留 16、上下留 6，前面照样画分隔线。
 func (l *List) Custom(fn func()) {
 	l.divider(16)
 	ui.Row(l.c).FillWidth().MinHeight(44).Padding(6, 16).Gap(12).AlignItems(ui.Center).Children(fn)
+}
+
+// Block 加一块纵向排布的自定义内容（输入框、表单字段、行内提示条等），左右留 16、上下留 10，前面照样画分隔线。
+func (l *List) Block(fn func()) {
+	l.divider(16)
+	ui.Column(l.c).FillWidth().MinHeight(44).Padding(10, 16).Children(fn)
 }
 
 // Message 加一行灰字（列表空着、正在读之类的说明）。

@@ -28,8 +28,8 @@ type Colors struct {
 	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色。
 	Button, DialogBlock ui.Color
 	// Field 是输入栏、排队条的面板，Edge 是它的细边；
-	// CodeHeader、CodeBody 是代码块的语言栏和正文，CodeEdge 是代码块的边。
-	Field, Edge, CodeHeader, CodeBody, CodeEdge ui.Color
+	// CodeBody 是代码块底色，CodeEdge 是代码块的边。
+	Field, Edge, CodeBody, CodeEdge ui.Color
 	// Bubble 是用户消息的气泡底色（中性灰）。
 	Bubble ui.Color
 	// Divider 是分隔线。
@@ -77,13 +77,12 @@ var (
 		Button:      ui.Hex("#FFFFFF"),
 		DialogBlock: ui.Hex("#F3F3F3"),
 
-		Field:      ui.Hex("#FFFFFF"),
-		Edge:       argb(0x1A000000),
-		CodeHeader: ui.Hex("#F9F9F9"),
-		CodeBody:   ui.Hex("#F9F9F9"),
-		CodeEdge:   argb(0x0F000000),
-		Bubble:     argb(0x80E9E9E9),
-		Divider:    argb(0x1A000000),
+		Field:    ui.Hex("#FFFFFF"),
+		Edge:     argb(0x1A000000),
+		CodeBody: ui.Hex("#F9F9F9"),
+		CodeEdge: argb(0x0F000000),
+		Bubble:   argb(0x80E9E9E9),
+		Divider:  argb(0x1A000000),
 
 		Text:         ui.Hex("#0D0D0D"),
 		Secondary:    ui.Hex("#5D5D5D"),
@@ -139,13 +138,12 @@ var (
 		Button:      ui.Hex("#2A2A2A"),
 		DialogBlock: ui.Hex("#262626"),
 
-		Field:      ui.Hex("#1A1A1A"),
-		Edge:       argb(0x22FFFFFF),
-		CodeHeader: ui.Hex("#1A1A1A"),
-		CodeBody:   ui.Hex("#1A1A1A"),
-		CodeEdge:   argb(0x14FFFFFF),
-		Bubble:     argb(0xD92E2E2E),
-		Divider:    argb(0x1EFFFFFF),
+		Field:    ui.Hex("#1A1A1A"),
+		Edge:     argb(0x22FFFFFF),
+		CodeBody: ui.Hex("#1A1A1A"),
+		CodeEdge: argb(0x14FFFFFF),
+		Bubble:   argb(0xD92E2E2E),
+		Divider:  argb(0x1EFFFFFF),
 
 		Text:         ui.Hex("#EDEDED"),
 		Secondary:    ui.Hex("#CDCDCD"),

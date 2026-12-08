@@ -208,10 +208,8 @@ func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 		case d.Loading():
 			widget.LoadingRow(l, locales.AccountsRelayFetching())
 		case d.ModelsProblem() != "":
-			l.Custom(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-					widget.Notice(c, d.ModelsProblem(), widget.Failure)
-				})
+			l.Block(func() {
+				widget.Notice(c, d.ModelsProblem(), widget.Failure)
 			})
 		case d.Create && !d.CanFetch():
 			l.Message(locales.AccountsRelayFetchNeeds())
@@ -260,9 +258,7 @@ func (p *Page) modelList(l *widget.List, d *acct.RelayDraft) {
 // field 是编辑页的一行：上面是名字，下面是输入（fn 画），再下面一句说明（可以空）。
 func field(l *widget.List, label, note string, fn func()) {
 	c := l.Context()
-	l.Custom(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-			widget.FormField(c, label, note, "", fn)
-		})
+	l.Block(func() {
+		widget.FormField(c, label, note, "", fn)
 	})
 }

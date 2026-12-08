@@ -144,7 +144,7 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 	}
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 10, 4, stripContentX).Gap(8).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer)
+			Cursor(ui.CursorPointer).FocusRingOffset(-2)
 		b.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {

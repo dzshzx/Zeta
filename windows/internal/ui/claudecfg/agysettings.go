@@ -357,14 +357,12 @@ func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 		field(l, "agy-proxy-https", &s.proxyHTTPS, locales.ClaudecfgAgyProxyHTTPS(), "https://127.0.0.1:7890", s.working)
 		field(l, "agy-proxy-no", &s.proxyNo, locales.ClaudecfgAgyProxyBypass(), "localhost,127.0.0.1", s.working)
 		field(l, "agy-proxy-user", &s.proxyUser, locales.ClaudecfgAgyProxyUser(), locales.ClaudecfgAgyProxyOptional(), s.working)
-		l.Custom(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-				widget.FormField(c, locales.ClaudecfgAgyProxyPassword(), "", "", func() {
-					widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working)
-					if s.proxyPass != "" && s.clearProxyPass {
-						s.clearProxyPass = false
-					}
-				})
+		l.Block(func() {
+			widget.FormField(c, locales.ClaudecfgAgyProxyPassword(), "", "", func() {
+				widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working)
+				if s.proxyPass != "" && s.clearProxyPass {
+					s.clearProxyPass = false
+				}
 			})
 		})
 		if d.SandboxProxy.HasPassword {
@@ -389,10 +387,8 @@ func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 func (p *Page) agyWorkspacesGroup(c *ui.Context) {
 	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyTrustedWorkspaces(), locales.ClaudecfgAgyTrustedWorkspacesFooter(), func(l *widget.List) {
-		l.Custom(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-				area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
-			})
+		l.Block(func() {
+			area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
 		})
 	})
 }

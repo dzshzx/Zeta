@@ -326,3 +326,27 @@ func TestDirPickerGeometryAlignment(t *testing.T) {
 		t.Errorf("无快捷目录时路径栏与列表首行间距过小：gap=%.1f（期望 >= 15，含 10 DIP 外间距与 6 DIP 列表内边距）", gap)
 	}
 }
+
+// 矮窄窗口下 WideDialog 按窗口夹紧宽度并收缩列表区，底部确认按钮保持在视口内不被裁切。
+func TestDirPickerCompactWindowKeepsFooterVisible(t *testing.T) {
+	f := newPickerFixture(t)
+	f.tt = ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill()
+		f.dlg.View(c)
+	}, 500, 460)
+	stubDirListings(f.devices, map[string]coreapi.Listing{
+		"/home/box/work": {
+			Path:    "/home/box/work",
+			Entries: []coreapi.DirEntry{{Name: "Zeta", Dir: true}},
+		},
+	}, nil)
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+
+	confirm, ok := f.tt.AccessByRole(ui.RoleButton, "使用此目录")
+	if !ok {
+		t.Fatalf("矮窄窗口下未找到确认按钮：%q", f.tt.Texts())
+	}
+	if confirm.Bounds.X+confirm.Bounds.W > 500 || confirm.Bounds.Y+confirm.Bounds.H > 460 {
+		t.Errorf("矮窄窗口（500×460）下底部确认按钮越出窗口边界：%v", confirm.Bounds)
+	}
+}

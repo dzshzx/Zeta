@@ -238,27 +238,21 @@ func (p *Page) agentPage(c *ui.Context) {
 	})
 	body(c, "agent", func() {
 		widget.Group(c, locales.ClaudecfgName(), locales.ClaudecfgAgentNameFooter(), func(l *widget.List) {
-			l.Custom(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-					widget.LineInput(c.Key("name"), &d.name, 1).Placeholder("code-reviewer").Label(locales.ClaudecfgName()).Disabled(a.saving)
-				})
+			l.Block(func() {
+				widget.LineInput(c.Key("name"), &d.name, 1).Placeholder("code-reviewer").Label(locales.ClaudecfgName()).Disabled(a.saving)
 			})
 		})
 		widget.Group(c, locales.ClaudecfgAgentWhen(), locales.ClaudecfgAgentWhenFooter(), func(l *widget.List) {
-			l.Custom(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-					area(c.Key("description"), &d.description, 2, 6).Placeholder(locales.ClaudecfgAgentWhenPlaceholder()).Label(locales.ClaudecfgAgentWhen()).
-						Disabled(a.saving).FillWidth()
-				})
+			l.Block(func() {
+				area(c.Key("description"), &d.description, 2, 6).Placeholder(locales.ClaudecfgAgentWhenPlaceholder()).Label(locales.ClaudecfgAgentWhen()).
+					Disabled(a.saving).FillWidth()
 			})
 		})
 		p.agentModelSection(c)
 		p.agentToolsSection(c)
 		widget.Group(c, locales.ClaudecfgAgentPrompt(), locales.ClaudecfgAgentPromptFooter(), func(l *widget.List) {
-			l.Custom(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-					area(c.Key("prompt"), &d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).FillWidth()
-				})
+			l.Block(func() {
+				area(c.Key("prompt"), &d.prompt, 8, 24).Placeholder(locales.ClaudecfgAgentPromptPlaceholder()).Label(locales.ClaudecfgAgentPrompt()).Disabled(a.saving).FillWidth()
 			})
 		})
 		if a.problem != "" {

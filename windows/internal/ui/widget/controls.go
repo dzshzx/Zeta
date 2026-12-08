@@ -55,10 +55,10 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 	b := ui.ButtonBase(c).Label(label).Radius(RadiusPill).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	size := float32(SizeBodyS)
 	if large {
-		b.MinWidth(72).MinHeight(32).Padding(5, 16)
+		b.MinWidth(72).MinHeight(ControlMD).Padding(5, 16)
 		size = SizeBodyM
 	} else {
-		b.MinWidth(48).MinHeight(28).Padding(4, 12)
+		b.MinWidth(48).MinHeight(ControlSM).Padding(4, 12)
 	}
 	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
 	fill, text, edge := k.Button, k.Text, k.Divider
@@ -130,7 +130,7 @@ func CopyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled 
 
 func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 	k := Of(c)
-	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(28).Padding(4, 12).Gap(6).
+	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(ControlSM).Padding(4, 12).Gap(6).
 		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	fill := k.Button
 	if !b.IsDisabled() {
@@ -203,11 +203,7 @@ func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, s
 		ink, fill = tint, tint.Alpha(chipTint(k))
 	}
 	b.Size(size, size).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
-	if tipOffset > 0 {
-		Tooltip(c, b, label, tipOffset)
-	} else {
-		b.Tooltip(label)
-	}
+	Tooltip(c, b, label, tipOffset)
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {
@@ -409,7 +405,7 @@ func field(c *ui.Context, in ui.Element) ui.Element {
 	if in.Focused() {
 		edge = k.Primary
 	}
-	in.Padding(7, 10).MinHeight(34).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
+	in.Padding(7, 10).MinHeight(ControlLG).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
 	return Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(in)
 }
 
@@ -494,19 +490,8 @@ func SearchField(c *ui.Context, value *string, label string) ui.Element {
 			edge = k.Primary
 		}
 		if *value != "" {
-			clear := ui.ButtonBase(c).Size(FlatSM, FlatSM).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
-				Cursor(ui.CursorPointer).Shrink(0)
-			Tooltip(c, clear, locales.WidgetClear(), 6)
-			var clearFill ui.Color
-			switch {
-			case clear.Pressed():
-				clearFill = k.Press
-			case clear.Hovered():
-				clearFill = k.Hover
-			}
-			Surface{Shape: ShapeMicro, Fill: clearFill}.Paint(clear)
-			clear.Children(func() { ui.Icon(c, IconClose).Size(12, 12).TextColor(k.Secondary) })
-			clear.OnClick(func() { *value = "" })
+			tintedIconButton(c, ui.ButtonBase(c), IconClose, locales.WidgetClear(), FlatSM, RadiusMicro, 12, k.Secondary, false, ui.Color{}, 6).
+				OnClick(func() { *value = "" })
 		}
 	})
 	Surface{Shape: ShapeControl, Fill: k.Chip, Edge: edge}.Paint(box)
