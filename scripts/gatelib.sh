@@ -18,14 +18,14 @@ RUFF_VERSION=0.17.6
 COMPLEXIPY_VERSION=9.0.0
 LIZARD_VERSION=1.26.1
 SWIFTLINT_VERSION=0.65.1
-# 该版本 GitHub Release 资产 swiftlint_linux_amd64.zip 的 SHA-256。
+# 该版本 GitHub Release 文件 swiftlint_linux_amd64.zip 的 SHA-256。
 SWIFTLINT_LINUX_AMD64_SHA256=caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
 KTFMT_VERSION=0.65
-# 该版本 GitHub Release 资产 ktfmt-<版本>-with-dependencies.jar 的 SHA-256。
+# 该版本 GitHub Release 文件 ktfmt-<版本>-with-dependencies.jar 的 SHA-256。
 KTFMT_JAR_SHA256=aba9753b6ab387926179ab7318ba8e0c33dad483ebc72f633e79522265b15214
 # detekt 内置自己的 Kotlin 解析器，版本要跟得上各仓用的 Kotlin：2.0 系列内置 Kotlin 2.4，1.23 系列只到 Kotlin 2.0。
 DETEKT_VERSION=2.0.0-alpha.6
-# 该版本 GitHub Release 资产 detekt-cli-<版本>-all.jar 的 SHA-256。
+# 该版本 GitHub Release 文件 detekt-cli-<版本>-all.jar 的 SHA-256。
 DETEKT_CLI_SHA256=d46ca62ea4d62769b5d5c3ba94d49fa9b80ba11c7dba74ddb6df7fcc2c19c5fd
 # Go 的检查器与复杂度工具经 gate_go_run 取用，不进 go.mod。
 STATICCHECK=honnef.co/go/tools/cmd/staticcheck@v0.8.2
@@ -42,7 +42,7 @@ TEST_TMPFS=/run/gotest
 
 # gate_test_tmpdir <命令> [参数...]：跑 go test 的命令经它执行，只对这一条命令生效，返回命令的退出码。命令可以是
 # 调用方的 shell 函数。做两件事：
-# - 机器上挂了 $TEST_TMPFS 时把 TMPDIR 指到 $TEST_TMPFS/<uid>（没有就建，0700）：测试写 SQLite 这类要落盘的文件时
+# - 机器上挂了 $TEST_TMPFS 时把 TMPDIR 指到 $TEST_TMPFS/<uid>（没有就建，0700）：测试写 SQLite 这类要写入磁盘的文件时
 #   不再等磁盘。路径固定不变，因为 Go 测试缓存把 TMPDIR 的值算进缓存条件，每次换目录就不命中。挂载点不在、
 #   目录建不成、是符号链接或不归本账户时，照常用原来的临时目录。
 # - 在 GitHub Actions 里（每晚的 CI、发版）给 GOFLAGS 追加 -count=1：合入前检查取测试缓存，只重跑受改动影响的包；

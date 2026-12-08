@@ -242,7 +242,7 @@ shellcheck() {
 }
 
 # --cache 按文件内容、prettier 版本与选项跳过上次已确认格式正确的文件；缓存放在本 worktree 自己的 git 目录
-# （不进工作树，随 worktree 删除），不与其他 worktree 并发读写同一文件。
+# （不在 worktree 目录内，随 worktree 删除），不与其他 worktree 并发读写同一文件。
 prettier() {
   local cache bin have
   cache=$(git rev-parse --absolute-git-dir)/prettier-cache
