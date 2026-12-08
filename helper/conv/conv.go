@@ -91,7 +91,8 @@ type Conversation struct {
 	model                  *string // 这个对话指定的模型；nil 是不指定
 	reportedModel          string  // Claude Code 报的、实际在用的模型
 	switchedInTerminal     string  // 终端里 /model 换的、之后还没回答过的模型
-	effort                 string
+	effort                 string  // 这个对话显式覆盖的思考强度；空串为跟随默认
+	effortReset            bool    // 未连接进程期间用户显式切回默认或因换模型清除了覆盖，接回空闲托管进程时需下发 effortLevel: null
 	fastModeState          string
 	fastModeDisabledReason string
 	agent                  string
@@ -127,11 +128,12 @@ type Conversation struct {
 	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
-		key      string
-		userMode string
-		allowAll bool
-		device   Device
-		valid    bool
+		key        string
+		userMode   string
+		userEffort string
+		allowAll   bool
+		device     Device
+		valid      bool
 	}
 	holders        map[int]string  // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
 	deniedAllPhone bool            // 当前回合 conv.send 的 rules 是否整服禁用手机工具
@@ -200,6 +202,10 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	if spec.attach != nil {
 		c.adopt(spec.attach)
+	} else if spec.Session != "" && deps.Store.Efforts != nil {
+		if explicit := deps.Store.Efforts.Get(spec.Session); explicit != "" {
+			c.effort = explicit
+		}
 	}
 	go c.loop()
 	if spec.File != "" {

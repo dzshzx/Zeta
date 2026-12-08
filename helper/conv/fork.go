@@ -76,14 +76,15 @@ type forkPlan struct {
 	todoSeed      []*transcript.Step
 	hookSeen      map[string]bool // 原会话里已有的 hook 附加上下文：复制出的会话带着它们
 
-	shownModel string
-	effort     string
-	mode       string
-	agent      string
-	extraDirs  []string
-	sandbox    bool
-	allowUser  bool
-	options    Options // 发起分支的客户端给原对话的设置
+	shownModel    string
+	effort        string
+	appliedEffort string
+	mode          string
+	agent         string
+	extraDirs     []string
+	sandbox       bool
+	allowUser     bool
+	options       Options // 发起分支的客户端给原对话的设置
 }
 
 var (
@@ -110,12 +111,16 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	if shown == "" && c.model != nil {
 		shown = *c.model
 	}
+	appliedEffort := ""
+	if c.effort == "" {
+		appliedEffort = c.usage.AppliedEffort()
+	}
 	return &forkPlan{
 		source: c.session, cut: cut, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.title, harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
-		shownModel: shown, effort: c.effort, mode: c.modes.user,
+		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, mode: c.modes.user,
 		agent: c.agent, extraDirs: slices.Clone(c.extraDirs), sandbox: c.sandbox, allowUser: c.allow.user,
 		options: c.options[client],
 	}, nil
@@ -135,6 +140,9 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.todoSeed = plan.todoSeed
 	c.hookSeen = plan.hookSeen
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
+	if plan.effort == "" && plan.appliedEffort != "" {
+		c.usage.SeedAppliedEffort(plan.appliedEffort)
+	}
 	c.agent, c.extraDirs, c.sandbox, c.allow.user = plan.agent, plan.extraDirs, plan.sandbox, plan.allowUser
 	c.changed()
 }

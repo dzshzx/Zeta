@@ -56,6 +56,8 @@ type SessionStore struct {
 	SessionTitles func(cwd string) []string
 	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil。
 	Windows *usage.Windows
+	// Efforts 按会话号持久化的显式思考强度覆盖表（区别于历史记录里工具实际运行的默认档位）；可以是 nil。
+	Efforts *EffortStore
 	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil。
 	Commands *CommandStore
 	// Home 是这台主机的用户家目录，用于回答内 Markdown 图片路径的 ~/ 展开；为空时保留 ~/。

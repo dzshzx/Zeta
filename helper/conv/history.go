@@ -66,16 +66,17 @@ type HistoryEvent struct {
 
 // HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
 type HistoryResult struct {
-	Stale         bool
-	Skipped       int
-	Anchor        string
-	TodoSeed      []*transcript.Step
-	Model         string
-	Effort        string
-	SwitchedModel string
-	HookSeen      []string
-	UsageBaseline *HistoryUsageBaseline
-	Events        []HistoryEvent
+	Stale          bool
+	Skipped        int
+	Anchor         string
+	TodoSeed       []*transcript.Step
+	Model          string
+	Effort         string // 历史记录中最后一次真实回答实际使用的思考强度（含工具默认）
+	ExplicitEffort string // 已知由用户显式覆盖的思考强度（非空时才恢复为会话显式覆盖）
+	SwitchedModel  string
+	HookSeen       []string
+	UsageBaseline  *HistoryUsageBaseline
+	Events         []HistoryEvent
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string
@@ -181,7 +182,13 @@ func (c *Conversation) loadHistory(file string) {
 			}
 			c.restoreModel(read.res.Model, switched)
 			if attach == nil {
-				c.restoreEffort(read.res.Effort)
+				explicit := read.res.ExplicitEffort
+				if explicit == "" && c.deps.Store.Efforts != nil && c.session != "" {
+					explicit = c.deps.Store.Efforts.Get(c.session)
+				}
+				c.restoreEffort(read.res.Effort, explicit)
+			} else if c.effort == "" && slices.Contains(sessionproto.KnownEffortLevels, read.res.Effort) {
+				c.usage.SeedAppliedEffort(read.res.Effort)
 			}
 		}
 		if attach != nil {
@@ -221,7 +228,11 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)
 	c.restoreModel(read.res.Model, read.res.SwitchedModel)
-	c.restoreEffort(read.res.Effort)
+	// 锁定期间终端等外部进程已改写记录，清除此前 Zeta 侧缓存的显式思考强度覆盖，以新历史记录的实际档位作为默认预览
+	c.effort = ""
+	c.effortReset = false
+	c.saveSessionEffort()
+	c.restoreEffort(read.res.Effort, read.res.ExplicitEffort)
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()
 	c.syncLiveUsagePoll()
@@ -239,12 +250,19 @@ func (c *Conversation) restoreModel(answered, switched string) {
 	}
 }
 
-// restoreEffort：思考强度照这个对话主线上最后一次真实回答用的恢复，只改这个对话。进程已经起来了（定时任务不等历史载完就发出消息）不改。
-func (c *Conversation) restoreEffort(recorded string) {
-	if c.proc != nil || recorded == "" {
+// restoreEffort：载入历史后区分显式覆盖与工具默认档位。
+// 有明确持久化覆盖 explicit 时恢复为本对话显式覆盖 c.effort；否则仅在未主动切模型时将历史实际运行的 recorded 档位作为默认生效预览写入
+// usage.appliedEffort，保持 c.effort 为空，避免重开历史会话或接回空闲托管进程时把默认档位固化为显式覆盖。进程已启动、用户已选过或已重置时不改。
+func (c *Conversation) restoreEffort(recorded, explicit string) {
+	if c.proc != nil || c.effort != "" || c.effortReset {
 		return
 	}
-	if slices.Contains(sessionproto.KnownEffortLevels, recorded) {
-		c.effort = recorded
+	if explicit != "" && slices.Contains(sessionproto.KnownEffortLevels, explicit) {
+		c.effort = explicit
+		c.effortReset = false
+		return
+	}
+	if c.model == nil && recorded != "" && slices.Contains(sessionproto.KnownEffortLevels, recorded) {
+		c.usage.SeedAppliedEffort(recorded)
 	}
 }

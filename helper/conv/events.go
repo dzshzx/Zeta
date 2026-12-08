@@ -218,6 +218,8 @@ func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessa
 			}
 			if next != c.effort {
 				c.effort = next
+				c.effortReset = false
+				c.saveSessionEffort()
 				changed = true
 			}
 		}
@@ -837,6 +839,9 @@ func (c *Conversation) setSession(id string) {
 	before := c.session
 	c.session = id
 	c.unopened = nil
+	if c.effort != "" {
+		c.saveSessionEffort()
+	}
 	if c.deps.Coord.SessionChanged != nil {
 		c.deps.Coord.SessionChanged(c, before, id)
 	}
