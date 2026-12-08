@@ -291,7 +291,7 @@ func (p *Page) agyOrchestratorRoleRows(l *widget.List, r orchestratorRole) {
 	if matched == nil || len(matched.EffortLevels) == 0 {
 		return
 	}
-	effortChoiceRow(l, r.keyPrefix+"-effort", r.effortTitle, matched.EffortLevels, *r.effort, p.agySet.working, func(level string) {
+	effortChoiceRow(l, r.keyPrefix+"-effort", r.effortTitle, matched.EffortLevels, *r.effort, "", p.agySet.working, func(level string) {
 		*r.effort = level
 	})
 }

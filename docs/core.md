@@ -345,7 +345,7 @@ Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.g
 | `core` | `backend`、`method`、`params` | 将无状态核心方法（`config.*`、`diag.*`、`system.*`、`storage.*`、`images.*` 及只读 `sessions.image`/`sessions.export`/`sessions.lookup`/`conv.image`/`conv.tool_detail`/`conv.agent_tree_message`）转发给对应设备核心并原样返回；阻塞，默认 60 秒，`slowMethods` 2–6 分钟 |
 | `claudecfg.local` | `backend` | 返回该设备本地偏好 `{autoCompact, compactPercent, compactPercents, autoTitle}` 与默认工作目录 `cwd` |
 | `claudecfg.defaults` | `backend`、可选 `harness` | 合并读取远端 `config.defaults.read`、本地偏好与统一投影的默认思考强度配置，答 `{defaults, local, effort}`；阻塞 |
-| `claudecfg.effort` | `backend`、可选 `harness`、`defaults` | 基于中枢模型清单缓存与 `hub/claudecfg.BuildEffortConfig` 纯内存计算默认思考强度配置页行与内联档位投影 `{mode, rows, inlineValue, inlineLevels}` |
+| `claudecfg.effort` | `backend`、可选 `harness`、`defaults` | 基于中枢模型清单缓存与 `hub/claudecfg.BuildEffortConfig` 纯内存计算默认思考强度配置页行与内联档位投影 `{mode, rows, inlineValue, inlineLevels, inlineClearable}` |
 | `claudecfg.setlocal` | `backend`、可选 `harness`，`autoCompact`、`compactPercent`、`autoTitle` | 修改本地偏好；改 `autoCompact` 时同步写远端 `config.defaults.setAutoCompact` |
 | `claudecfg.models` | `backend`、可选 `harness` | 返回默认模型下拉清单 `{source, models, orchestratorModels}`（含 `older` 分层与 Orchestrator 模型/思考强度规范化）；阻塞 |
 | `pin`、`rename` | `backend`、`id`；`rename` 另有 `title` | 置顶/取消置顶、重命名会话 |

@@ -143,13 +143,14 @@ internal fun DefaultModelPreference(
     }
 }
 
-/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：档位与当前值直接取自中枢下发的 [com.dzshzx.zeta.core.hub.HubEffortConfig]。 */
+/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：档位、当前值与是否允许清回默认直接取自中枢下发的 [HubEffortConfig]。 */
 @Composable
 internal fun PerModelEffortPreference(
     backend: String,
     harness: String,
     levels: List<String>,
     value: String?,
+    clearable: Boolean = false,
 ) {
     val write = rememberDefaultsWriter(backend, harness)
     FollowDropdownPreference(
@@ -157,9 +158,13 @@ internal fun PerModelEffortPreference(
         choices = levels.map { it to (effortLabel(it) ?: it) },
         value = value,
         unknown = { effortLabel(it) ?: it },
-        followLabel = null,
+        followLabel = if (clearable) harnessFollowLabel(harness) else null,
     ) { picked ->
-        picked?.let { level -> write { setDefaultEffort(null, level) } }
+        if (clearable) {
+            write { setDefaultEffort(null, picked) }
+        } else {
+            picked?.let { level -> write { setDefaultEffort(null, level) } }
+        }
     }
 }
 

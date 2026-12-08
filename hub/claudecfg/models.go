@@ -26,17 +26,20 @@ type EffortRow struct {
 }
 
 // EffortConfig 是默认思考强度配置页（EffortFixed）与内联下拉（EffortPerModel）的跨端统一投影。
-// InlineLevels 非空即表示内联思考强度下拉可见。
+// InlineLevels 非空即表示内联思考强度下拉可见；InlineClearable 为真表示允许选空串清回工具内置默认。
 type EffortConfig struct {
-	Mode         string      `json:"mode,omitempty"`
-	Rows         []EffortRow `json:"rows"`
-	InlineValue  string      `json:"inlineValue,omitempty"`
-	InlineLevels []string    `json:"inlineLevels,omitempty"`
+	Mode            string      `json:"mode,omitempty"`
+	Rows            []EffortRow `json:"rows"`
+	InlineValue     string      `json:"inlineValue,omitempty"`
+	InlineLevels    []string    `json:"inlineLevels,omitempty"`
+	InlineClearable bool        `json:"inlineClearable,omitempty"`
 }
 
 // BuildEffortConfig 统一计算某工具的新对话默认思考强度配置：
 //   - EffortFixed：按模型清单顺序聚合重复 ID，过滤不支持且未配置的模型与未单独配置的旧版模型（均归入末尾「其他模型」全局默认），合并已下线配置并在末尾追加「其他模型」行；
-//   - EffortPerModel：仅在非中转且默认模型明确支持可调思考强度时返回非空 InlineLevels（按精确匹配与变体后缀回落两轮匹配）。
+//   - EffortPerModel：
+//     1) Caps.EffortStandalone 为真（如 Codex，默认思考强度独立存储）：允许未选默认模型、走中转或仅回退清单时展示并可清回默认，命中具体模型声明时收窄至其档位；
+//     2) 否则（如 Antigravity，思考强度编码在默认模型名中）：仅在非中转且默认模型明确支持可调思考强度时返回非空 InlineLevels（精确匹配与变体后缀回落两轮匹配）。
 func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) EffortConfig {
 	out := EffortConfig{
 		Mode: info.Caps.Effort,
@@ -46,7 +49,9 @@ func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []ch
 	case sessionproto.EffortFixed:
 		out.Rows = buildFixedEffortRows(info, source, models, defaults)
 	case sessionproto.EffortPerModel:
-		if source == ModelSourceHarness && defaults.Model != "" && defaults.Model != chat.DefaultModel && !chat.IsOrchestratorModel(defaults.Model) {
+		if info.Caps.EffortStandalone {
+			out.InlineLevels, out.InlineValue, out.InlineClearable = buildStandaloneEffort(info, models, defaults)
+		} else if source == ModelSourceHarness && defaults.Model != "" && defaults.Model != chat.DefaultModel && !chat.IsOrchestratorModel(defaults.Model) {
 			if m, ok := chat.MatchModelTarget(models, defaults.Model,
 				func(c chat.ModelChoice) (string, string) { return c.Value, c.ID },
 				func(c chat.ModelChoice) bool { return len(chat.NormalizeEffortLevels(c.EffortLevels)) > 0 },
@@ -57,6 +62,40 @@ func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []ch
 		}
 	}
 	return out
+}
+
+func buildStandaloneEffort(info sessionproto.HarnessInfo, models []chat.ModelChoice, defaults coreapi.Defaults) (levels []string, value string, clearable bool) {
+	model := defaults.Model
+	if model == chat.DefaultModel {
+		model = ""
+	}
+	if model != "" {
+		if chat.IsOrchestratorModel(model) {
+			return nil, "", false
+		}
+		if m, ok := chat.MatchModelTarget(models, model,
+			func(c chat.ModelChoice) (string, string) { return c.Value, c.ID },
+			func(c chat.ModelChoice) bool { return c.EffortLevels != nil },
+		); ok {
+			norm := chat.NormalizeEffortLevels(m.EffortLevels)
+			if len(norm) > 0 {
+				return norm, defaults.Effort, true
+			}
+			// 明确不支持思考强度的模型：未配置时隐藏，已配置旧值时仅展示该值并允许清回默认
+			if defaults.Effort == "" {
+				return nil, "", false
+			}
+			return []string{defaults.Effort}, defaults.Effort, true
+		}
+	}
+	fallback := chat.FallbackEffortLevels(info, model)
+	if len(fallback) == 0 {
+		if defaults.Effort == "" {
+			return nil, "", false
+		}
+		return []string{defaults.Effort}, defaults.Effort, true
+	}
+	return fallback, defaults.Effort, true
 }
 
 type effortModelAgg struct {

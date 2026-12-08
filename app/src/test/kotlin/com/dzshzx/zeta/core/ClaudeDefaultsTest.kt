@@ -688,4 +688,61 @@ class ClaudeDefaultsTest {
             )
         }
     }
+
+    /** Codex 独立思考强度投影：未设默认模型与走中转时仍解码 inlineClearable=true 与可用档位。 */
+    @Test
+    fun codexStandaloneEffortDecodesAndSupportsClearable() {
+        val decoded =
+            HubConfigDecoder.decodeEffortConfig(
+                Json.parseToJsonElement(
+                        """{"mode":"per_model","rows":[],"inlineValue":"high","inlineLevels":["low","medium","high","xhigh"],"inlineClearable":true}""",
+                    )
+                    .let { it as kotlinx.serialization.json.JsonObject },
+            )
+        assertTrue(decoded.inlineClearable)
+        assertEquals("high", decoded.inlineValue)
+        assertEquals(listOf("low", "medium", "high", "xhigh"), decoded.inlineLevels)
+
+        val transport =
+            InMemoryHubTransport()
+                .onCall("claudecfg.models") {
+                    Json.parseToJsonElement(
+                        """{"source":"relay","models":[{"value":"gpt-5.4-mini","label":"GPT-5.4 Mini","id":"gpt-5.4-mini"}]}""",
+                    )
+                }
+                .onCall("claudecfg.defaults") {
+                    Json.parseToJsonElement(
+                        """{"defaults":{"model":"","permissionMode":"full-auto","efforts":[],"effort":"high"},""" +
+                            """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
+                            """"effort":{"mode":"per_model","rows":[],"inlineValue":"high","inlineLevels":["low","medium","high","xhigh","max","ultra"],"inlineClearable":true}}""",
+                    )
+                }
+                .onCall("claudecfg.effort") { params ->
+                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
+                    val effort = defs.str("effort").orEmpty()
+                    Json.parseToJsonElement(
+                        """{"mode":"per_model","rows":[],"inlineValue":"$effort","inlineLevels":["low","medium","high"],"inlineClearable":true}""",
+                    )
+                }
+        testDeviceHarness(app, transport = transport).use { h ->
+            h.bridge.start()
+            h.flush()
+            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.CODEX)
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.CODEX)?.inlineClearable ==
+                    true
+            }
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("gpt-5.4-mini", "full-auto", emptyMap(), null),
+                Harnesses.CODEX,
+            )
+            awaitCore {
+                val ec = h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.CODEX)
+                ec?.inlineClearable == true &&
+                    ec.inlineValue.isEmpty() &&
+                    ec.inlineLevels == listOf("low", "medium", "high")
+            }
+        }
+    }
 }

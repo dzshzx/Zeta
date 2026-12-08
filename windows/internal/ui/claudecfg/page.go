@@ -71,6 +71,7 @@ func (p *Page) effortConfig(d coreapi.Defaults) cfg.EffortConfig {
 		c.modelsGen == p.modelsGen &&
 		c.modelSource == p.modelSource &&
 		c.effortMode == h.Caps.Effort &&
+		c.effortStandalone == h.Caps.EffortStandalone &&
 		slices.Equal(c.effortLevels, h.Caps.EffortLevels) &&
 		sameModelEffortRules(c.modelEfforts, h.ModelEfforts) &&
 		c.model == d.Model &&
@@ -80,31 +81,33 @@ func (p *Page) effortConfig(d coreapi.Defaults) cfg.EffortConfig {
 	}
 	ec := cfg.BuildEffortConfig(h, p.modelSourceName(), p.models, d)
 	*c = effortConfigCache{
-		valid:        true,
-		modelsGen:    p.modelsGen,
-		modelSource:  p.modelSource,
-		effortMode:   h.Caps.Effort,
-		effortLevels: slices.Clone(h.Caps.EffortLevels),
-		modelEfforts: cloneModelEffortRules(h.ModelEfforts),
-		model:        d.Model,
-		effort:       d.Effort,
-		efforts:      slices.Clone(d.Efforts),
-		value:        ec,
+		valid:            true,
+		modelsGen:        p.modelsGen,
+		modelSource:      p.modelSource,
+		effortMode:       h.Caps.Effort,
+		effortStandalone: h.Caps.EffortStandalone,
+		effortLevels:     slices.Clone(h.Caps.EffortLevels),
+		modelEfforts:     cloneModelEffortRules(h.ModelEfforts),
+		model:            d.Model,
+		effort:           d.Effort,
+		efforts:          slices.Clone(d.Efforts),
+		value:            ec,
 	}
 	return ec
 }
 
 type effortConfigCache struct {
-	valid        bool
-	modelsGen    uint64
-	modelSource  ModelSourceKind
-	effortMode   string
-	effortLevels []string
-	modelEfforts []sessionproto.HarnessModelEffort
-	model        string
-	effort       string
-	efforts      []coreapi.ModelEffort
-	value        cfg.EffortConfig
+	valid            bool
+	modelsGen        uint64
+	modelSource      ModelSourceKind
+	effortMode       string
+	effortStandalone bool
+	effortLevels     []string
+	modelEfforts     []sessionproto.HarnessModelEffort
+	model            string
+	effort           string
+	efforts          []coreapi.ModelEffort
+	value            cfg.EffortConfig
 }
 
 func sameModelEffortRules(a, b []sessionproto.HarnessModelEffort) bool {

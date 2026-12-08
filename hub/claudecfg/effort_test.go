@@ -132,8 +132,59 @@ func TestBuildEffortConfigPerModel(t *testing.T) {
 		{"orchestrator", claudecfg.ModelSourceHarness, "gemini-pro-orchestrator-neon"},
 	} {
 		res := claudecfg.BuildEffortConfig(agyInfo, tc.source, models, coreapi.Defaults{Model: tc.model, Effort: "high"})
-		if len(res.InlineLevels) != 0 {
+		if len(res.InlineLevels) != 0 || res.InlineClearable {
 			t.Errorf("%s 不应展示内联思考强度：%+v", tc.name, res)
 		}
+	}
+}
+
+func TestBuildEffortConfigCodexStandalone(t *testing.T) {
+	codexInfo := harnessdef.For(sessionproto.HarnessCodex).Info()
+	allKnown := sessionproto.KnownEffortLevels
+	models := []chat.ModelChoice{
+		{Value: "gpt-5.4", Label: "GPT-5.4", ID: "gpt-5.4", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gpt-5.3-codex", Label: "GPT-5.3 Codex", ID: "gpt-5.3-codex", EffortLevels: nil},
+		{Value: "gpt-5.4-mini", Label: "GPT-5.4 Mini", ID: "gpt-5.4-mini", EffortLevels: nil},
+		{Value: "gpt-no-effort", Label: "No Effort", ID: "gpt-no-effort", EffortLevels: []string{}},
+	}
+
+	// 1) 未指定默认模型或 default 时仍可配置并支持清回默认
+	for _, m := range []string{"", "default"} {
+		got := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: m, Effort: "high"})
+		if !got.InlineClearable || got.InlineValue != "high" || !slices.Equal(got.InlineLevels, allKnown) {
+			t.Fatalf("model=%q 应展示可清回默认的全部档位：%+v", m, got)
+		}
+	}
+
+	// 2) 选中已声明档位的模型时收窄为该模型档位
+	narrow := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-5.4", Effort: ""})
+	if !narrow.InlineClearable || narrow.InlineValue != "" || !slices.Equal(narrow.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
+		t.Fatalf("gpt-5.4 应收窄为 4 档且可清空：%+v", narrow)
+	}
+
+	// 3) 仅回退清单（EffortLevels == nil）或中转模式时按 ModelEfforts / KnownEffortLevels 兜底展示
+	mini := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-5.4-mini", Effort: "medium"})
+	if !mini.InlineClearable || !slices.Equal(mini.InlineLevels, []string{"low", "medium", "high"}) {
+		t.Fatalf("mini 回退档位异常：%+v", mini)
+	}
+	relay := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceRelay, []chat.ModelChoice{
+		{Value: "custom-codex", Label: "Custom Codex", ID: "custom-codex"},
+	}, coreapi.Defaults{Model: "custom-codex", Effort: "xhigh"})
+	if !relay.InlineClearable || relay.InlineValue != "xhigh" || !slices.Equal(relay.InlineLevels, allKnown) {
+		t.Fatalf("Codex 中转应支持独立默认思考强度：%+v", relay)
+	}
+	unknownSrc := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceUnknown, nil, coreapi.Defaults{Model: "", Effort: "low"})
+	if !unknownSrc.InlineClearable || unknownSrc.InlineValue != "low" || !slices.Equal(unknownSrc.InlineLevels, allKnown) {
+		t.Fatalf("Codex 清单未就绪时仍应展示独立思考强度：%+v", unknownSrc)
+	}
+
+	// 4) 明确不支持思考强度的模型：未配置时隐藏，已配置遗留值时保留该值以便清回默认
+	denyEmpty := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-no-effort", Effort: ""})
+	if len(denyEmpty.InlineLevels) != 0 || denyEmpty.InlineClearable {
+		t.Fatalf("显式不支持且未配置应隐藏：%+v", denyEmpty)
+	}
+	denyLegacy := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-no-effort", Effort: "high"})
+	if !denyLegacy.InlineClearable || denyLegacy.InlineValue != "high" || !slices.Equal(denyLegacy.InlineLevels, []string{"high"}) {
+		t.Fatalf("显式不支持但已配置遗留值应允许清回默认：%+v", denyLegacy)
 	}
 }

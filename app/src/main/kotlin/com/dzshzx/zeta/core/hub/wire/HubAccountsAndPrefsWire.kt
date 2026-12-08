@@ -100,6 +100,7 @@ internal data class EffortConfigWire(
     val rows: List<EffortRowWire>? = null,
     val inlineValue: String = "",
     val inlineLevels: List<String>? = null,
+    val inlineClearable: Boolean = false,
 )
 
 @Serializable internal data class ModelEffortWire(val model: String = "", val level: String = "")
