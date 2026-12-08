@@ -2,6 +2,8 @@ package ui
 
 import (
 	"cmp"
+	"image"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -139,5 +141,83 @@ func TestUnifiedManualSortDragsAndCrossGroupPins(t *testing.T) {
 	f.drag(t, "修登录页", "部署脚本", true)
 	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("多选时：发出 %q", got)
+	}
+}
+
+// darkBarBounds 在 img 的 [y0, y1) 与 [0, maxX) 范围内找浅底上的深色插入横线像素包围盒。
+func darkBarBounds(img *image.RGBA, maxX, y0, y1 int) (rect image.Rectangle, ok bool) {
+	b := img.Bounds()
+	xMax := min(maxX, b.Max.X)
+	yStart, yEnd := max(y0, b.Min.Y), min(y1, b.Max.Y)
+	for y := yStart; y < yEnd; y++ {
+		for x := b.Min.X; x < xMax; x++ {
+			c := img.RGBAAt(x, y)
+			// 浅色主题下侧栏底色极亮，插入横线为正文深色（R/G/B 均低于 100）。
+			if c.R < 100 && c.G < 100 && c.B < 100 {
+				if !ok {
+					rect = image.Rect(x, y, x+1, y+1)
+					ok = true
+				} else {
+					rect = rect.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+	}
+	return rect, ok
+}
+
+// 几何回归：无置顶会话时拖到「对话」首项标题行上沿，横线贴 Top(0) 完整渲染（不被滚动视口裁切），
+// 且水平起止范围与 sessionRow 拖拽横线完全一致（均为 [14, W-14]）。
+func TestSidebarSortDropLineGeometry(t *testing.T) {
+	f := newChatFixture(t)
+	f.sortSample()
+	f.tt.Move(400, 500)
+	f.tt.Frame()
+
+	hdr, ok := f.tt.Find("对话")
+	if !ok {
+		t.Fatal("找不到「对话」标题")
+	}
+	firstRow := f.rowBox(t, "修登录页")
+	secondRow := f.rowBox(t, "看看日志")
+	thirdRow := f.rowBox(t, "部署脚本")
+	// 侧栏宽度由会话行 Margin(0.5, 10) 反推：row.X == 10, sidebarW == row.X + row.W + 10。
+	sidebarW := int(math.Round(float64(firstRow.X + firstRow.W + 10)))
+
+	// 1. 拖到无置顶时的首项「对话」标题行上沿，按住不放截帧检查横线像素。
+	f.tt.Press(firstRow.X+firstRow.W/2, firstRow.Y+firstRow.H/2)
+	f.tt.Move(firstRow.X+firstRow.W/2, firstRow.Y+firstRow.H/2-12)
+	f.tt.Move(firstRow.X+firstRow.W/2, hdr.Y+hdr.H/2)
+	f.tt.Frame()
+
+	// 标题行顶部有 6 DIP 内边距，横线画在 Top(0) 处（hdr.Y - 6 附近），扫描 [hdr.Y-8, hdr.Y-1)。
+	hdrLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(hdr.Y)-8, int(hdr.Y)-1)
+	if !found {
+		t.Fatalf("拖到「对话」标题行时未绘制上沿插入横线（hdr=%v）", hdr)
+	}
+	if hdrLine.Dy() < 2 {
+		t.Errorf("首项标题行上沿横线被裁切：高度 = %dpx，期望 2px（rect=%v）", hdrLine.Dy(), hdrLine)
+	}
+	f.tt.CancelPress()
+	f.tt.Frame()
+
+	// 2. 拖到「看看日志」上半边，取得 sessionRow 插入横线的水平范围作对照。
+	f.tt.Press(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2)
+	f.tt.Move(thirdRow.X+thirdRow.W/2, thirdRow.Y+thirdRow.H/2-12)
+	f.tt.Move(secondRow.X+secondRow.W/2, secondRow.Y+secondRow.H/4)
+	f.tt.Frame()
+
+	rowLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(secondRow.Y)-4, int(secondRow.Y)+2)
+	if !found {
+		t.Fatalf("拖到会话行上沿时未绘制插入横线（row=%v）", secondRow)
+	}
+	f.tt.CancelPress()
+
+	if math.Abs(float64(hdrLine.Min.X-rowLine.Min.X)) > 1 || math.Abs(float64(hdrLine.Max.X-rowLine.Max.X)) > 1 {
+		t.Errorf("标题行横线水平范围 [%d, %d) 与会话行横线 [%d, %d) 不一致",
+			hdrLine.Min.X, hdrLine.Max.X, rowLine.Min.X, rowLine.Max.X)
+	}
+	if math.Abs(float64(hdrLine.Min.X-14)) > 1 || math.Abs(float64(hdrLine.Max.X-(sidebarW-14))) > 1 {
+		t.Errorf("标题行横线水平范围 = [%d, %d)，期望 [14, %d)", hdrLine.Min.X, hdrLine.Max.X, sidebarW-14)
 	}
 }

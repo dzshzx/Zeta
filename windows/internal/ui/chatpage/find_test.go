@@ -131,3 +131,35 @@ func TestFindSaysWhyEarlierRecordsAreMissing(t *testing.T) {
 		t.Fatalf("要了 %d 次：%v", len(got), got)
 	}
 }
+
+// 查找栏顶部图标按钮悬停时，提示气泡严格浮在查找栏顶边框之上，不压顶边。
+func TestFindBarTooltipClearsTopEdge(t *testing.T) {
+	f := newChatFixture(t)
+	f.showTurn(t, false)
+	f.tt.Key(ui.Cmd, ui.KeyF)
+	f.tt.Frame()
+
+	closeBtn, ok := f.tt.AccessByRole(ui.RoleButton, "关闭查找")
+	if !ok {
+		t.Fatalf("缺少查找栏关闭按钮：%q", f.tt.Texts())
+	}
+	f.tt.Move(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
+	f.tt.Advance(time.Second)
+
+	var tip ui.Rect
+	found := false
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == "关闭查找" && a.Role != ui.RoleButton {
+			tip, found = a.Bounds, true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("悬停关闭按钮后未出现提示气泡：%q", f.tt.Texts())
+	}
+	// 查找栏上边框在 closeBtn.Y - 7（6px 顶留白 + 1px 上边框），提示气泡底边应严格高于它。
+	barTop := closeBtn.Bounds.Y - 7
+	if tip.Y+tip.H > barTop-4 {
+		t.Errorf("查找栏按钮提示 %v 过近或压住查找栏顶边 %.1f", tip, barTop)
+	}
+}

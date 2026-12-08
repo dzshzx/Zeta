@@ -100,19 +100,23 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	widget.Dialog(c, &s.open, func() {
 		save := false
 		widget.DialogTitle(c, title, "")
-		if h.Caps.Sandbox {
-			widget.Choice(c.Key("launch-sandbox"), locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).
-				OnClick(func() { s.sandbox = !s.sandbox })
-		}
-		ui.Column(c).FillWidth().Padding(4, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-			widget.FormField(c, "--agent", "", "", func() {
-				if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
-					save = true
+		ui.Scroll(c.Key("launch-body")).FillWidth().MaxHeight(420).Shrink(1).Children(func() {
+			ui.Column(c).FillWidth().Children(func() {
+				if h.Caps.Sandbox {
+					widget.Choice(c.Key("launch-sandbox"), locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).
+						OnClick(func() { s.sandbox = !s.sandbox })
 				}
-				agentCandidates(c, s.agents, &s.agent)
-			})
-			widget.FormField(c, "--add-dir", "", "", func() {
-				widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
+				ui.Column(c).FillWidth().Padding(4, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
+					widget.FormField(c, "--agent", "", "", func() {
+						if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
+							save = true
+						}
+						agentCandidates(c, s.agents, &s.agent)
+					})
+					widget.FormField(c, "--add-dir", "", "", func() {
+						widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
+					})
+				})
 			})
 		})
 		widget.ButtonBar(c, func() {
@@ -164,7 +168,7 @@ func agentCandidates(c *ui.Context, agents []string, target *string) {
 		return
 	}
 	cur := strings.TrimSpace(*target)
-	ui.Row(c.Key("launch-agent-candidates")).FillWidth().Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+	ui.Row(c.Key("launch-agent-candidates")).FillWidth().Wrap().Gap(6).Children(func() {
 		for _, name := range agents {
 			active := cur == name
 			btn := widget.SmallButton(c.Key("agent:"+name), name)

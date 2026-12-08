@@ -56,9 +56,9 @@ func (ch *Chat) actions(c *ui.Context, row int) {
 	}
 }
 
-// actionRow 是不以回答结尾的一轮（停在工作过程或出错提示上）的操作排：单占一行，和回答下面的对齐，下面留 actionGap。
-// 有消息操作的列表里，不挂操作的工作过程、提示下面也留这么多，不为它建一行空的操作排。
-func (ch *Chat) actionRow(c *ui.Context, row int) {
+// actionRow 是不以回答结尾的一轮（停在工作过程或出错提示上）的操作排：单占一行，和回答下面的对齐，上方留 top、下面留 actionGap。
+// 有消息操作的列表里，不挂操作的工作过程、提示下面也留 actionGap，不为它建一行空的操作排。
+func (ch *Chat) actionRow(c *ui.Context, row int, top float32) {
 	if ch.Actions == nil {
 		return
 	}
@@ -67,7 +67,7 @@ func (ch *Chat) actionRow(c *ui.Context, row int) {
 		ui.Box(c).Height(actionGap)
 		return
 	}
-	ui.Row(c).AlignItems(ui.Center).Margin(0, 0, actionGap, -8).Children(func() { ch.Actions(c, user, later) })
+	ui.Row(c).AlignItems(ui.Center).Margin(top, 0, actionGap, -8).Children(func() { ch.Actions(c, user, later) })
 }
 
 // actionGap 是操作排下面留的空。
@@ -75,7 +75,7 @@ const actionGap = 4
 
 // ActionButton 是回答下面那排的一个操作键，和复制键一个样子：标准中号平圆钮、次要色图标。
 func ActionButton(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.Element {
-	return widget.FlatButton(c, icon, label, widget.FlatMD, widget.FlatIconMD).Margin(6, 0, 0, 0).Disabled(!enabled)
+	return widget.FlatButton(c, icon, label, widget.FlatMD, widget.FlatIconMD).Disabled(!enabled)
 }
 
 // opensImage 让 e（聊天里 list 的第 index 张图）点了交给 OpenImages 打开看大图，从这张看起，左右能翻到同一组的别的图；

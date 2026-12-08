@@ -272,9 +272,9 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	}
 	// 同 Compose 的 FileChip：输入栏底色上一层淡淡的灰，主题色的文件图标
 	chip := widget.Surface{Shape: widget.Rounded(12, 2.5), Fill: k.Text.Alpha(0.055)}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
-		Gap(6).AlignItems(ui.Center)
+		Gap(6).AlignItems(ui.Center).Clip()
 	if f.Failed != "" {
-		chip.Tooltip(f.Failed)
+		widget.Tooltip(c, chip, f.Failed, 10)
 	}
 	chip.Children(func() {
 		color := k.PrimaryText
@@ -283,7 +283,7 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 		}
 		ui.Icon(c, icon).Size(16, 16).TextColor(color).Shrink(0)
 		ui.Text(c, fileLabel(f)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		widget.FlatButton(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM).OnClick(remove)
+		widget.FlatButtonTip(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM, 16).OnClick(remove)
 	})
 }
 
@@ -315,7 +315,7 @@ func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay f
 			box.Cursor(ui.CursorPointer).Role(ui.RoleButton).OnClick(view)
 		}
 		if tooltip != "" {
-			box.Tooltip(tooltip)
+			widget.Tooltip(c, box, tooltip, 10)
 		}
 		box.Children(func() {
 			if thumb != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -400,6 +402,38 @@ func TestUpdateNotice(t *testing.T) {
 	f.clickButton(t, "关闭提示", 0)
 	f.tt.Frame()
 	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")
+}
+
+// 几何回归：updateBar 的「查看」与关闭按钮同为 32 DIP，关闭按钮悬停提示气泡清晰浮于卡片顶边框之上不压边。
+func TestUpdateBarCloseTooltipAndHeight(t *testing.T) {
+	f := newSettingsFixture(t)
+	f.updates.available = true
+	f.app.ShowUpdate("0.9.0")
+	f.tt.Frame()
+
+	viewBtn, ok := f.tt.AccessByRole(ui.RoleButton, "查看")
+	if !ok {
+		t.Fatalf("未找到查看按钮：%q", f.tt.Texts())
+	}
+	closeBtn, ok := f.tt.AccessByRole(ui.RoleButton, "关闭提示")
+	if !ok {
+		t.Fatalf("未找到关闭提示按钮：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(viewBtn.Bounds.H-widget.ControlMD)) > 0.5 || math.Abs(float64(viewBtn.Bounds.H-closeBtn.Bounds.H)) > 0.5 {
+		t.Errorf("updateBar 按钮高度不一致：查看=%.1f 关闭=%.1f（期望 %.0f）", viewBtn.Bounds.H, closeBtn.Bounds.H, widget.ControlMD)
+	}
+
+	f.tt.Move(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
+	f.tt.Advance(time.Second)
+	tip, ok := f.tt.AccessByRole(ui.RoleTooltip, "")
+	if !ok {
+		t.Fatalf("关闭按钮悬停未显示提示气泡：%q", f.tt.Texts())
+	}
+	// update-bar 顶部内边距为 8 DIP，卡片顶边框位于 closeBtn.Y - 8；气泡底边应严格浮在顶边框之上。
+	barTop := closeBtn.Bounds.Y - 8
+	if tip.Bounds.Y+tip.Bounds.H > barTop-4 {
+		t.Errorf("关闭按钮提示气泡 %v 压近或压住 updateBar 顶边框 %.1f（close=%v）", tip.Bounds, barTop, closeBtn.Bounds)
+	}
 }
 
 // codedErr 是核心答的带 code 的出错（同 hostlink.ReplyError）。

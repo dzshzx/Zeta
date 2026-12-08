@@ -20,6 +20,11 @@ func Rounded(radius, weight float32) Shape {
 	return Shape{Radii: [4]float32{radius, radius, radius, radius}, Weight: weight}
 }
 
+// InnerRadius 返回在容器四周内缩 inset 后，与外圆角保持同心的内圆角半径（最小为 0）。
+func (s Shape) InnerRadius(inset float32) float32 {
+	return max(0, s.Radii[0]-inset)
+}
+
 // Radius* 是常用普通圆角的标准档位。
 const (
 	RadiusXS   float32 = 4

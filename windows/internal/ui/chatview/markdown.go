@@ -30,6 +30,7 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	}
 	*thinking = *answer
 	thinking.FontSize, thinking.Text, thinking.Strong = widget.SizeBodyM, k.Secondary, k.Secondary
+	thinking.CodeBlockPadding = 14.0 / widget.SizeBodyM
 }
 
 type (
@@ -42,8 +43,8 @@ type codeWrapState struct {
 	lastDefault bool
 }
 
-// codeBlockFor 返回一个代码块绘制回调（同手机版 MarkdownContent 的 MarkdownCodeBlock）：12 的圆角、细边；
-// 顶上一栏写语言、右边是折行开关和复制，底色比正文深一点，下面一条细线；正文 13 的等宽字，默认不折行、块内横着滚，
+// codeBlockFor 返回一个代码块绘制回调（同手机版 MarkdownContent 的 MarkdownCodeBlock）：16 的圆角、细边；
+// 顶上一栏写语言、右边是折行开关和复制，下面一条细线；正文 13 的等宽字，默认不折行、块内横着滚，
 // 点折行开关后可按代码块宽度自动折行。opts.WrapCode 变化时同步整页所有代码块的折行状态。
 func codeBlockFor(opts *markdown.Options) func(*ui.Context, *markdown.CodeBlockView) {
 	return func(c *ui.Context, b *markdown.CodeBlockView) {
@@ -57,22 +58,23 @@ func codeBlockFor(opts *markdown.Options) func(*ui.Context, *markdown.CodeBlockV
 		}
 		copiedAt := ui.Local(box, codeCopyKey{}, func() time.Time { return time.Time{} })
 		box.Children(func() {
-			ui.Row(c).MinHeight(34).Padding(0, 4, 0, 14).Gap(2).AlignItems(ui.Center).Background(k.CodeHeader).Children(func() {
+			ui.Row(c).MinHeight(36).Padding(6, 6, 6, 14).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, b.Language).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
 				ui.Spacer(c)
 				wrapLabel := locales.ChatWrapLines()
 				if ws.wrapped {
 					wrapLabel = locales.ChatUnwrapLines()
 				}
-				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, widget.FlatMD, widget.FlatIconSM, ws.wrapped).Clicked() {
+				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, widget.FlatSM, widget.FlatIconSM, ws.wrapped).Clicked() {
 					ws.wrapped = !ws.wrapped
 				}
-				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatMD, widget.FlatIconSM, !b.Open)
+				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatSM, widget.FlatIconSM, !b.Open)
 			})
 			ui.Box(c).Height(1).Background(k.CodeEdge)
 			prev := opts.WrapCode
 			opts.WrapCode = ws.wrapped
-			b.Body(c).FontSize(widget.SizeBodyS).Padding(11, 14)
+			// b.Body 内层列已带 (0.25em, 14, 14, 14) 内边距，这里只补顶距对齐上下 14 DIP，避免左右叠加。
+			b.Body(c).FontSize(widget.SizeBodyS).Padding(10, 0, 0, 0)
 			opts.WrapCode = prev
 		})
 	}

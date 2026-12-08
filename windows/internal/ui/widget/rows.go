@@ -31,7 +31,7 @@ func ErrorRow(l *List, title, detail string, onRetry func()) {
 	c := l.Context()
 	k := Of(c)
 	l.Custom(func() {
-		ui.Row(c).FillWidth().MinHeight(44).Padding(10, 0).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Padding(4, 0).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, IconWarning).Size(18, 18).TextColor(k.Error).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text)

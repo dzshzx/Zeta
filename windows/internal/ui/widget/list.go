@@ -79,7 +79,7 @@ func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(
 			})
 		}
 		l := &List{c: c}
-		card := CardSurface(k).Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(2, 0)
+		card := CardSurface(k).Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(4, 0)
 		card.Children(func() { rows(l) })
 		if footer != "" {
 			Footnote(c, footer).Padding(8, 32, 0, 32)
@@ -139,18 +139,22 @@ func (l *List) Row(r Row) ui.Element {
 	}
 	var row ui.Element
 	if r.OnClick != nil {
-		row = ui.ButtonBase(c).Label(r.Title).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		switch {
-		case row.Pressed():
-			row.Background(k.Press)
-		case row.Hovered():
-			row.Background(k.Hover)
+		// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
+		row = ui.ButtonBase(c).Label(r.Title).Margin(0, 4).Radius(ShapeCard.InnerRadius(4)).Padding(8, 12).FocusRingOffset(0)
+		if !row.IsDisabled() {
+			row.Cursor(ui.CursorPointer)
+			switch {
+			case row.Pressed():
+				row.Background(k.Press)
+			case row.Hovered():
+				row.Background(k.Hover)
+			}
 		}
 		row.OnClick(r.OnClick)
 	} else {
-		row = ui.Row(c)
+		row = ui.Row(c).Padding(8, 16)
 	}
-	row.FillWidth().MinHeight(44).Padding(8, 16).Gap(12).AlignItems(ui.Center)
+	row.FillWidth().MinHeight(44).Gap(12).AlignItems(ui.Center)
 	row.Children(func() {
 		if r.Icon != nil {
 			ui.Icon(c, r.Icon).Size(20, 20).TextColor(k.Secondary).Shrink(0)
@@ -242,7 +246,7 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 	})
 }
 
-// Custom 加一行自己排的内容（比如一行输入框和按钮），左右留 16、上下留 8，前面照样画分隔线。
+// Custom 加一行自己排的内容（比如一行输入框和按钮），左右留 16、上下留 6，前面照样画分隔线。
 func (l *List) Custom(fn func()) {
 	l.divider(16)
 	ui.Row(l.c).FillWidth().MinHeight(44).Padding(6, 16).Gap(12).AlignItems(ui.Center).Children(fn)

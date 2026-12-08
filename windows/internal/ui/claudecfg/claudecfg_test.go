@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"archive/zip"
 	"bytes"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -349,6 +351,68 @@ func TestMemoryDocumentEmptyStartsEditing(t *testing.T) {
 	f.press("暂无内容，点击编辑")
 	if !f.hasEditor() {
 		t.Fatal("点了要回到编辑")
+	}
+}
+
+// 几何回归：记忆文档加载态卡片与正文编辑器等宽（不叠加双重 16 DIP 留白），且顶栏删除按钮与 32 DIP 图标按钮等高。
+func TestMemoryDocumentLoadingMatchesEditorWidth(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.serve.Write(t, ".claude/CLAUDE.md", "# 规矩\n\n保持等宽。\n")
+	f.press("打开记忆")
+
+	// 拦截打开文件时的异步回主线程回调，先观测加载态布局再放行。
+	var pending []func()
+	origPost := f.page.opts.Post
+	f.page.opts.Post = func(fn func()) { pending = append(pending, fn) }
+	f.press("打开CLAUDE.md")
+	f.tt.Frame()
+
+	loadText, ok := f.tt.Find("正在读取…")
+	if !ok {
+		t.Fatalf("加载态未显示「正在读取…」：%q", f.tt.Texts())
+	}
+	var spinner ui.Rect
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == "正在读取…" && a.Role != ui.RoleText {
+			spinner = a.Bounds
+			break
+		}
+	}
+	if spinner.W == 0 {
+		t.Fatalf("加载态未找到加载圈：%v", f.tt.AccessAll())
+	}
+	// 加载卡片内部行左右内边距各 16 DIP：文字左缘 - 16 为卡片左缘，加载圈右缘 + 16 为卡片右缘。
+	loadingLeft := loadText.X - 16
+	loadingWidth := (spinner.X + spinner.W + 16) - loadingLeft
+
+	f.page.opts.Post = origPost
+	for _, fn := range pending {
+		fn()
+	}
+	f.tt.Frame()
+	f.press("编辑")
+
+	editor, ok := f.tt.AccessByRole(ui.RoleTextField, "CLAUDE.md")
+	if !ok {
+		t.Fatalf("未找到正文编辑器：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(loadingLeft-editor.Bounds.X)) > 1 || math.Abs(float64(loadingWidth-editor.Bounds.W)) > 1 {
+		t.Errorf("加载态卡片 [%.1f, w=%.1f] 与编辑器 [%.1f, w=%.1f] 不等宽", loadingLeft, loadingWidth, editor.Bounds.X, editor.Bounds.W)
+	}
+
+	// 验证可删除文档顶栏中「删除」按钮与「复制全文」图标按钮同为 32 DIP。
+	f.page.doc.doc.deletable = true
+	f.tt.Frame()
+	copyBtn, ok := f.tt.AccessByRole(ui.RoleButton, "复制全文")
+	if !ok {
+		t.Fatalf("未找到复制全文按钮：%q", f.tt.Texts())
+	}
+	delBtn, ok := f.tt.AccessByRole(ui.RoleButton, "删除")
+	if !ok {
+		t.Fatalf("未找到删除按钮：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(delBtn.Bounds.H-widget.ControlMD)) > 0.5 || math.Abs(float64(delBtn.Bounds.H-copyBtn.Bounds.H)) > 0.5 {
+		t.Errorf("文档顶栏按钮高度不一致：删除=%.1f 复制=%.1f（期望 %.0f）", delBtn.Bounds.H, copyBtn.Bounds.H, widget.ControlMD)
 	}
 }
 

@@ -49,13 +49,17 @@ func (a *Page) promptList(c *ui.Context, p *chatPane) {
 	}
 	widget.Dialog(c, &u.listOpen, func() {
 		widget.DialogTitle(c, locales.SavedPromptsTitle(), summary)
-		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(420).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				for i, pr := range list {
-					a.promptRow(c.Key("prompt/"+pr.ID), p, pr, i == 0, i == len(list)-1)
-				}
+		if len(list) > 0 {
+			ui.Scroll(c.Key("body")).FillWidth().MaxHeight(420).Shrink(1).Children(func() {
+				// 上下留 3 DIP 保护首末行按钮焦点环；左留 12（加 pick 12 对齐 24 标题基线）；
+				// 右留 ScrollbarTrack+4（16），避开滚动条并使 16 DIP 图标右缘对齐 24 基线。
+				ui.Column(c).FillWidth().Padding(3, widget.ScrollbarTrack+4, 3, widget.DialogPadding-12).Gap(4).Children(func() {
+					for i, pr := range list {
+						a.promptRow(c.Key("prompt/"+pr.ID), p, pr, i == 0, i == len(list)-1)
+					}
+				})
 			})
-		})
+		}
 		widget.ButtonBar(c, func() {
 			if widget.DialogButton(c, locales.CommonClose(), widget.Plain).Clicked() {
 				u.listOpen = false
@@ -75,9 +79,9 @@ func (a *Page) promptList(c *ui.Context, p *chatPane) {
 func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, first, last bool) {
 	k := widget.Of(c)
 	u := &a.prompts
-	ui.Row(c).FillWidth().Padding(0, 8, 0, 0).AlignItems(ui.Center).Children(func() {
-		pick := ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 4, 8, widget.DialogPadding).AlignItems(ui.Center).
-			Radius(widget.RadiusLG).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+		pick := ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 12).AlignItems(ui.Center).
+			Radius(widget.RadiusLG).Cursor(ui.CursorPointer)
 		switch {
 		case pick.Pressed():
 			pick.Background(k.Press)

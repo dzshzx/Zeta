@@ -335,7 +335,7 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 	k := widget.Of(c)
 	e := ch.Earlier
 	canLoad := e.idle() && ch.LoadEarlier != nil
-	ui.Row(c).FillWidth().Height(44).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c).FillWidth().MinHeight(44).Padding(4, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
 		switch {
 		case e.Loading:
 			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
@@ -383,10 +383,10 @@ func (ch *Chat) item(c *ui.Context, row int) {
 		ch.thoughtBlock(c, it, row)
 	case items.Notice:
 		noticeRow(c, it)
-		ch.actionRow(c, row)
+		ch.actionRow(c, row, 0)
 	case items.Work:
 		ch.workGroup(c, it, row)
-		ch.actionRow(c, row)
+		ch.actionRow(c, row, 2)
 	}
 }
 

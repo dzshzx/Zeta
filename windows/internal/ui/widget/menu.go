@@ -28,7 +28,7 @@ func menuIn(c *ui.Context, holder ui.Element, open *bool, trigger func(t ui.Elem
 		parts := ui.MenuBase(c, open)
 		trigger(parts.Trigger)
 		parts.Popup(func(panel ui.Element) {
-			menuPanel(c, panel).Margin(6, 0)
+			menuPanel(c, panel).MarginTop(6)
 			build(&Menu{c: c, parts: parts})
 		})
 	})
@@ -74,9 +74,9 @@ func (m *Menu) Check(e CheckEntry) bool {
 	}
 	it.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).MinWidth(0).Children(func() {
-			ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine()
+			ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").MinWidth(0)
 			if e.Hint != "" {
-				ui.Text(c, e.Hint).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text(c, e.Hint).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MinWidth(0)
 			}
 		})
 		if e.On {
@@ -123,12 +123,12 @@ func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 		if e.Icon != nil {
 			ui.Icon(c, e.Icon).Size(16, 16).TextColor(color).Shrink(0)
 		}
-		ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(color).Grow(1).SingleLine()
+		ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(color).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if e.Shortcut != "" {
 			ui.Text(c, e.Shortcut).FontSize(SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
 		}
 		if on {
-			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary)
+			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
 		}
 	})
 	return it.Clicked()
@@ -142,10 +142,10 @@ func popupShadow(k *Colors) ui.Color {
 	return ui.RGBA(0, 0, 0, 0.08)
 }
 
-// menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280。
+// menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280，上下留 4 与菜单项 8px 圆角同心。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
-	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Padding(6, 0).
+	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Clip().Padding(4, 0).
 		Shadow(0, 4, 16, 0, popupShadow(k))
 }
 
@@ -160,14 +160,14 @@ func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 		it.Background(k.Hover)
 	}
 	it.Children(func() {
-		ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).Grow(1).SingleLine()
+		ui.Text(c, label).FontSize(SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if hint != "" {
-			ui.Text(c, hint).FontSize(SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
+			ui.Text(c, hint).FontSize(SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		}
-		ui.Icon(c, IconForward).Size(14, 14).TextColor(k.Secondary)
+		ui.Icon(c, IconForward).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 	m.parts.Submenu(it, func(panel ui.Element) {
-		menuPanel(c, panel).Margin(0, 0, 0, 4)
+		menuPanel(c, panel).Margin(-4, 0, 0, 4)
 		build(m)
 	})
 }

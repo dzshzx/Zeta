@@ -390,7 +390,9 @@ func (p *Page) agyWorkspacesGroup(c *ui.Context) {
 	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyTrustedWorkspaces(), locales.ClaudecfgAgyTrustedWorkspacesFooter(), func(l *widget.List) {
 		l.Custom(func() {
-			area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
+			ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
+				area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
+			})
 		})
 	})
 }

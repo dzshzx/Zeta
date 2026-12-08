@@ -319,7 +319,7 @@ func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, 
 	} else {
 		row = ui.Row(c.Key(key))
 	}
-	row.FillWidth().MinHeight(40).Padding(8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+	row.FillWidth().MinHeight(40).Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, swarmAlertTone(alert.Severity))).Shrink(0)
 		ui.Text(c, text).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Grow(1).MinWidth(0)
 		if convID != "" {
@@ -417,6 +417,7 @@ func swarmPlanTaskLine(c *ui.Context, name, desc string) {
 }
 
 func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
+	k := widget.Of(c)
 	active, ended := board.ActiveMembers, board.TerminatedMembers
 	footer := ""
 	if len(active)+len(ended) > 0 {
@@ -427,16 +428,23 @@ func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board 
 			l.Message(locales.SwarmMembersEmpty())
 			return
 		}
-		for _, m := range active {
-			a.swarmMemberRow(c, l, p, m)
+		for i, m := range active {
+			if i > 0 {
+				ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
+			}
+			a.swarmMemberRow(c, p, m)
 		}
 		if len(ended) == 0 {
 			return
 		}
+		if len(active) > 0 {
+			ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
+		}
 		swarmEndedToggleRow(c, l, len(ended), &v.endedOpen)
 		if v.endedOpen {
 			for _, m := range ended {
-				a.swarmMemberRow(c, l, p, m)
+				ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
+				a.swarmMemberRow(c, p, m)
 			}
 		}
 	})
@@ -461,27 +469,26 @@ func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
 	})
 }
 
-func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat.SwarmBoardMember) {
+func (a *Page) swarmMemberRow(c *ui.Context, p *chatPane, m chat.SwarmBoardMember) {
 	k := widget.Of(c)
 	convID := strings.TrimSpace(m.ConversationID)
-	l.Custom(func() {
-		var row ui.Element
-		if convID != "" {
-			row = ui.ButtonBase(c.Key("member/" + m.Name)).Label(m.Name).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-			switch {
-			case row.Pressed():
-				row.Background(k.Press)
-			case row.Hovered():
-				row.Background(k.Hover)
-			}
-			row.OnClick(func() { a.openSubagent(p, convID) })
-		} else {
-			row = ui.Row(c.Key("member/" + m.Name))
+	var row ui.Element
+	if convID != "" {
+		// 左右 4 DIP 外框缩进 + 12 DIP 内边距（内容左缘 16 DIP）与 8 DIP 圆角，对齐同卡 l.Row 折叠行与分隔线。
+		row = ui.ButtonBase(c.Key("member/"+m.Name)).Label(m.Name).Margin(0, 4).Radius(widget.ShapeCard.InnerRadius(4)).Padding(8, 12).FocusRingOffset(0).Cursor(ui.CursorPointer)
+		switch {
+		case row.Pressed():
+			row.Background(k.Press)
+		case row.Hovered():
+			row.Background(k.Hover)
 		}
-		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(widget.RadiusMD).Children(func() {
-			a.swarmMemberLeft(c, p, m)
-			swarmMemberRight(c, m, convID != "")
-		})
+		row.OnClick(func() { a.openSubagent(p, convID) })
+	} else {
+		row = ui.Row(c.Key("member/"+m.Name)).Padding(8, 16)
+	}
+	row.FillWidth().MinHeight(44).Gap(16).AlignItems(ui.Center).Children(func() {
+		a.swarmMemberLeft(c, p, m)
+		swarmMemberRight(c, m, convID != "")
 	})
 }
 
@@ -496,7 +503,7 @@ func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMemb
 			swarmStatusDot(c, m)
 			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			if meta := swarmMemberMeta(m, c.Locale(), a.modelDisplayName(p, m.Model)); meta != "" {
-				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
+				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
 		if strings.EqualFold(m.Status, "working") && strings.TrimSpace(m.Activity) != "" {
@@ -513,7 +520,7 @@ func swarmMemberRight(c *ui.Context, m chat.SwarmBoardMember, clickable bool) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Text(c, statusText).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(statusColor).SingleLine()
 		if clickable {
-			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Margin(0, -4, 0, -4).Shrink(0)
 		}
 	})
 }

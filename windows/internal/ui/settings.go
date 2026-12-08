@@ -385,16 +385,16 @@ func (a *App) updateBar(c *ui.Context) {
 	}
 	k := widget.Of(c)
 	bar := ui.Row(c.Key("update-bar")).Margin(0, 16, 12, 16).Padding(8, 8, 8, 20).Gap(10).AlignItems(ui.Center).Shrink(0).
-		AlignSelf(ui.Center).MaxWidth(widget.PageWidth - 32)
+		AlignSelf(ui.Center).MaxWidth(widget.PageWidth - 32).Clip()
 	widget.Shadow(widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.PopupEdge}.Paint(bar), k)
 	bar.Children(func() {
 		widget.StatusDot(c, widget.StatusError, widget.StatusDotSM)
 		ui.Text(c, locales.UpdateAvailableNotice(a.updateVersion)).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0)
-		widget.SmallPrimaryButton(c, locales.SettingsUpdateView()).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.SettingsUpdateView()).MinHeight(widget.ControlMD).OnClick(func() {
 			a.updateVersion = ""
 			a.open(pageAbout)
 		})
-		widget.FlatButton(c, widget.IconClose, locales.SettingsUpdateDismiss(), 32, 18).OnClick(func() { a.updateVersion = "" })
+		widget.FlatButtonTip(c, widget.IconClose, locales.SettingsUpdateDismiss(), widget.FlatMD, widget.FlatIconMD, 8).OnClick(func() { a.updateVersion = "" })
 	})
 }
 

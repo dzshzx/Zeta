@@ -22,6 +22,7 @@ type dropLine int
 const (
 	noLine dropLine = iota
 	lineAbove
+	lineAboveFlush // 无置顶会话时「对话」是列表首项，上沿横线贴 Top(0) 避免被滚动视口裁切
 	lineBelow
 )
 
@@ -32,7 +33,7 @@ func (a *App) groupTitle(c *ui.Context, kind hub.SessionGroupKind, title string,
 		sectionTitle(c, title, first)
 		return
 	}
-	header := ui.Box(c.Key("group:"+string(kind))).FillWidth().Padding(sectionTopPadding(first), 20, 4, 20)
+	header := ui.Box(c.Key("group:"+string(kind))).Margin(0, 10).Padding(sectionTopPadding(first), 10, 4, 10)
 	line := a.chatsHeaderDrop(header, first)
 	header.Children(func() {
 		widget.SectionHeading(c, title)
@@ -60,7 +61,7 @@ func (a *App) chatsHeaderDrop(header ui.Element, canPin bool) dropLine {
 		return noLine
 	}
 	if dstPinned {
-		return lineAbove
+		return lineAboveFlush
 	}
 	return lineBelow
 }
@@ -104,10 +105,13 @@ func (l dropLine) draw(c *ui.Context) {
 	if l == noLine {
 		return
 	}
-	line := ui.Box(c).Absolute().Left(4).Right(4).Height(2).Radius(1).Background(widget.Of(c).Text)
-	if l == lineAbove {
+	line := ui.Box(c.Key("drop-line")).Absolute().Left(4).Right(4).Height(2).Radius(1).Background(widget.Of(c).Text)
+	switch l {
+	case lineAbove:
 		line.Top(-1.5)
-	} else {
+	case lineAboveFlush:
+		line.Top(0)
+	default:
 		line.Bottom(-1.5)
 	}
 }
