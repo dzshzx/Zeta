@@ -80,7 +80,7 @@ func TestMessageActionPreviews(t *testing.T) {
 			dark := look.Dark
 			f := openedForActions(t)
 			// 右键菜单画在窗口里，预览里看得到
-			f.tt = ui.NewTester(func(c *ui.Context) { c.SetMenuPresentation(ui.PopoverMenus); f.view(c) }, uitest.PreviewWidth, 860)
+			f.tt = ui.NewTesterWith(func(c *ui.Context) { c.SetMenuPresentation(ui.PopoverMenus); f.view(c) }, uitest.PreviewWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: dir == ""}})
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(dark)
 			f.tt.Advance(2 * time.Second)

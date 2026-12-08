@@ -18,8 +18,34 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
+	"github.com/dzshzx/Zeta/hub/testasset"
 	"golang.org/x/crypto/ssh"
 )
+
+type cachedProgram struct {
+	once sync.Once
+	tmpl *hostlink.Program
+	err  error
+}
+
+var programCache sync.Map // string -> *cachedProgram
+
+// LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。
+func LoadProgram(t interface {
+	Helper()
+	Fatal(...any)
+}, name string) *hostlink.Program {
+	t.Helper()
+	v, _ := programCache.LoadOrStore(name, &cachedProgram{})
+	entry := v.(*cachedProgram)
+	entry.once.Do(func() {
+		entry.tmpl, entry.err = host.LoadProgram(testasset.ReadHelperAsset, name)
+	})
+	if entry.err != nil {
+		t.Fatal(entry.err)
+	}
+	return entry.tmpl.Clone()
+}
 
 // RPCHandler 是内存连接桩对单个 RPC 方法的处理函数。
 type RPCHandler func(l *ChatLink, c Call) (json.RawMessage, error)

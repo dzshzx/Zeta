@@ -714,10 +714,18 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 	if err != nil {
 		t.Fatalf("newDaemon: %v", err)
 	}
-	d.stopGrace = stopGrace
-	d.termGrace = termGrace
-	d.unopenedIdle = unopenedIdle
-	d.idleStep = idleStep
+	if stopGrace > 0 {
+		d.stopGrace = stopGrace
+	}
+	if termGrace > 0 {
+		d.termGrace = termGrace
+	}
+	if unopenedIdle > 0 {
+		d.unopenedIdle = unopenedIdle
+	}
+	if idleStep > 0 {
+		d.idleStep = idleStep
+	}
 	runDone := make(chan struct{})
 	exitCode := new(int)
 	go func() {
@@ -736,19 +744,15 @@ func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGr
 }
 
 func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
-	if got := (&daemon{}).effectiveUnopenedIdle(); got != unopenedIdleLimit {
-		t.Fatalf("零值 unopenedIdle 应回退为 %s，实际 %s", unopenedIdleLimit, got)
-	}
-	if got := (&daemon{unopenedIdle: 25 * time.Millisecond}).effectiveUnopenedIdle(); got != 25*time.Millisecond {
-		t.Fatalf("注入 unopenedIdle 应为 25ms，实际 %s", got)
-	}
-
 	mgr, home := setupDaemonTest(t, true)
 	idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
 	writeFile(t, idleFile, "0\n", 0o644)
 
 	cwd := t.TempDir()
-	_, runDone, exitCode := startInProcessDaemon(t, home, "unopened0", cwd, 10*time.Millisecond, 10*time.Millisecond, 25*time.Millisecond, 5*time.Millisecond)
+	d, runDone, exitCode := startInProcessDaemon(t, home, "unopened0", cwd, 10*time.Millisecond, 10*time.Millisecond, 25*time.Millisecond, 5*time.Millisecond)
+	if d.unopenedIdle != 25*time.Millisecond {
+		t.Fatalf("unopenedIdle = %s, want 25ms", d.unopenedIdle)
+	}
 
 	s, err := mgr.Attach("unopened0", 1)
 	if err != nil {
@@ -789,16 +793,12 @@ func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
 }
 
 func TestDaemonTermGraceEscalatesToSIGKILL(t *testing.T) {
-	if got := (&daemon{}).effectiveTermGrace(); got != termGrace {
-		t.Fatalf("零值 termGrace 应回退为 %s，实际 %s", termGrace, got)
-	}
-	if got := (&daemon{termGrace: 30 * time.Millisecond}).effectiveTermGrace(); got != 30*time.Millisecond {
-		t.Fatalf("注入 termGrace 应为 30ms，实际 %s", got)
-	}
-
 	mgr, home := setupDaemonTest(t, true)
 	cwd := t.TempDir()
-	_, runDone, exitCode := startInProcessDaemon(t, home, "killterm", cwd, 10*time.Millisecond, 30*time.Millisecond, 0, time.Second)
+	d, runDone, exitCode := startInProcessDaemon(t, home, "killterm", cwd, 10*time.Millisecond, 30*time.Millisecond, 0, time.Second)
+	if d.unopenedIdle != unopenedIdleLimit {
+		t.Fatalf("默认 unopenedIdle 应为 %s，实际 %s", unopenedIdleLimit, d.unopenedIdle)
+	}
 
 	s, err := mgr.Attach("killterm", 1)
 	if err != nil {

@@ -28,7 +28,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
-	"github.com/dzshzx/Zeta/hub/testasset"
 )
 
 // 整条链路：中枢经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve，serve 拉起核心，核心经 host-run
@@ -164,29 +163,12 @@ type e2e struct {
 	recorded map[string][]string
 }
 
-var (
-	e2eHelperOnce sync.Once
-	e2eHelperTmpl *hostlink.Program
-	e2eHelperErr  error
-)
-
-func loadE2EHelper(t testing.TB) *hostlink.Program {
-	t.Helper()
-	e2eHelperOnce.Do(func() {
-		e2eHelperTmpl, e2eHelperErr = host.LoadProgram(testasset.ReadHelperAsset, hostlink.ZetaHelper)
-	})
-	if e2eHelperErr != nil {
-		t.Fatal(e2eHelperErr)
-	}
-	return e2eHelperTmpl.Clone()
-}
-
 func newE2E(t *testing.T, scenario string) *e2e {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("hub SSH/fake-claude e2e tests run only in full gate")
 	}
-	program := loadE2EHelper(t)
+	program := hubtest.LoadProgram(t, hostlink.ZetaHelper)
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	fake, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")

@@ -216,7 +216,7 @@ func TestSubagentAndDirectMCPWorkspacePluginResolution(t *testing.T) {
 	}
 
 	// 对照历史 ReadTimeline：同一工作区插件下划线服务器名切分一致
-	tlPath := filepath.Join(agystore.Dir(home), "brain", "22222222-2222-2222-2222-222222222222", ".system_generated", "logs", "transcript.jsonl")
+	tlPath := agystore.TranscriptPath(agystore.Dir(home), "22222222-2222-2222-2222-222222222222")
 	if err := os.MkdirAll(filepath.Dir(tlPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 	liveItems, liveUsage := reduceLiveOutputs(t, decodeLines(t, &out), userText)
 
 	// 2. 历史存储（agystore）路径：等价原始记录写入 transcript.jsonl 并经 ReadTimeline 归约。
-	tlPath := filepath.Join(agystore.Dir(home), "brain", "33333333-3333-3333-3333-333333333333", ".system_generated", "logs", "transcript.jsonl")
+	tlPath := agystore.TranscriptPath(agystore.Dir(home), "33333333-3333-3333-3333-333333333333")
 	if err := os.MkdirAll(filepath.Dir(tlPath), 0o755); err != nil {
 		t.Fatal(err)
 	}

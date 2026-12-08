@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
-	"github.com/dzshzx/Zeta/hub/testasset"
 )
 
 // Core 是整条链路的测试里窗口连的那一台：经 SSH 连（sshtest，命令在临时家目录里真跑 bash），上面按内容哈希装
@@ -57,26 +55,10 @@ func NewCore(t *testing.T) *Core {
 	return &Core{Server: server, Host: x, Hub: hub.New(s, hub.Ports{Conn: devices, Files: devices}, run, post), Posts: posts, Run: run, Post: post}
 }
 
-type cachedProgram struct {
-	once sync.Once
-	tmpl *hostlink.Program
-	err  error
-}
-
-var programCache sync.Map // string -> *cachedProgram
-
 // LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。
 func LoadProgram(t *testing.T, name string) *hostlink.Program {
 	t.Helper()
-	v, _ := programCache.LoadOrStore(name, &cachedProgram{})
-	entry := v.(*cachedProgram)
-	entry.once.Do(func() {
-		entry.tmpl, entry.err = host.LoadProgram(testasset.ReadHelperAsset, name)
-	})
-	if entry.err != nil {
-		t.Fatal(entry.err)
-	}
-	return entry.tmpl.Clone()
+	return hubtest.LoadProgram(t, name)
 }
 
 // FakeClaude 把假 Claude（tools/fake-claude，script 是它的脚本相对测试包目录的路径）装成设备上的 claude，

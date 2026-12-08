@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
+import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.wire.ClaudeDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
@@ -209,6 +210,11 @@ internal object HubConfigDecoder {
         )
     }
 
+    internal fun decodeDefaults(obj: JsonObject): ClaudeDefaults {
+        val wire = HubWireJson.decode(ClaudeDefaultsWire.serializer(), obj, "claudecfg.defaults")
+        return decodeDefaultsWire(wire)
+    }
+
     private fun decodeDefaultsWire(wire: ClaudeDefaultsWire?): ClaudeDefaults {
         val w = wire ?: ClaudeDefaultsWire()
         return ClaudeDefaults(
@@ -310,5 +316,39 @@ internal object HubConfigDecoder {
             models = models,
             orchestratorModels = orchestratorModels,
         )
+    }
+}
+
+/** 按精确值、完整 ID 或剥离思考强度后缀在编排模型候选中匹配目标模型。 */
+internal fun findOrchestratorModel(
+    candidates: List<HubOrchestratorModel>,
+    target: String,
+): HubOrchestratorModel? {
+    if (target.isEmpty()) return null
+    fun match(want: String): HubOrchestratorModel? = candidates.firstOrNull {
+        it.value == want || (it.id.isNotEmpty() && it.id == want)
+    }
+    match(target)?.let {
+        return it
+    }
+    val base = EffortLevels.firstNotNullOfOrNull { (lv, _) ->
+        target.removeSuffix("-$lv").takeIf { it != target && it.isNotEmpty() }
+    }
+    return base?.let(::match)
+}
+
+/** 计算编排模型默认思考强度：优先保留合法当前值，其次采用中枢模型声明的默认强度，再次回落 high 或首个允许档位。 */
+internal fun defaultEffortForModel(
+    matched: HubOrchestratorModel?,
+    currentEffort: String,
+): String {
+    val allowed = matched?.effortLevels.orEmpty()
+    if (allowed.isEmpty()) return ""
+    val modelDefault = matched?.defaultEffort.orEmpty()
+    return when {
+        currentEffort.isNotEmpty() && currentEffort in allowed -> currentEffort
+        modelDefault.isNotEmpty() && modelDefault in allowed -> modelDefault
+        "high" in allowed -> "high"
+        else -> allowed.first()
     }
 }

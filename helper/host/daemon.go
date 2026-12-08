@@ -208,8 +208,10 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 		stdoutDone: make(chan struct{}),
 		meta:       meta,
 		tracker:    NewTracker(parsed.resume),
-		stopGrace:  readStopGrace(),
-		idleStep:   readIdleStep(),
+		stopGrace:    readStopGrace(),
+		termGrace:    termGrace,
+		unopenedIdle: unopenedIdleLimit,
+		idleStep:     readIdleStep(),
 	}
 	d.cond = sync.NewCond(&d.mu)
 	d.inCond = sync.NewCond(&d.inMu)
@@ -375,7 +377,7 @@ func (d *daemon) idleLoop() {
 			}
 			idleTicks++
 			limit := ReadIdleLimit(d.home, d.name)
-			if limit > 0 && (idleTicks >= limit || (unopenedDone && time.Duration(idleTicks)*d.idleStep >= d.effectiveUnopenedIdle())) {
+			if limit > 0 && (idleTicks >= limit || (unopenedDone && time.Duration(idleTicks)*d.idleStep >= d.unopenedIdle)) {
 				d.requestStop(false)
 				return
 			}
@@ -394,20 +396,6 @@ func (d *daemon) requestStop(released bool) {
 	})
 }
 
-func (d *daemon) effectiveTermGrace() time.Duration {
-	if d.termGrace > 0 {
-		return d.termGrace
-	}
-	return termGrace
-}
-
-func (d *daemon) effectiveUnopenedIdle() time.Duration {
-	if d.unopenedIdle > 0 {
-		return d.unopenedIdle
-	}
-	return unopenedIdleLimit
-}
-
 func (d *daemon) runStopSequence() {
 	d.enqueueInput([]byte(endSessionFrame), true)
 	select {
@@ -419,7 +407,7 @@ func (d *daemon) runStopSequence() {
 	select {
 	case <-d.doneCh:
 		return
-	case <-time.After(d.effectiveTermGrace()):
+	case <-time.After(d.termGrace):
 	}
 	d.child.Kill()
 }

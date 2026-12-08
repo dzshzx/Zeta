@@ -450,8 +450,17 @@ class HubConversationOrderingTest {
         assertEquals(Strings.coreConvHostLost(), afterCloseError.get())
     }
 
-    private fun workerThreads(): List<Thread> =
-        Thread.getAllStackTraces().keys.filter { it.name.startsWith("zeta-hub-worker-") }
+    private fun workerThreads(): List<Thread> {
+        var root = Thread.currentThread().threadGroup ?: return emptyList()
+        while (root.parent != null) root = root.parent
+        var buf = arrayOfNulls<Thread>(root.activeCount() + 16)
+        var n = root.enumerate(buf, true)
+        while (n == buf.size) {
+            buf = arrayOfNulls(buf.size * 2)
+            n = root.enumerate(buf, true)
+        }
+        return (0 until n).mapNotNull { buf[it] }.filter { it.name.startsWith("zeta-hub-worker-") }
+    }
 
     private fun awaitNewWorkerBlocked(before: Set<Thread>) {
         val deadline = System.currentTimeMillis() + 5_000L
@@ -463,7 +472,7 @@ class HubConversationOrderingTest {
                             thread.state == Thread.State.TIMED_WAITING)
                 }
             if (blocked) return
-            Thread.onSpinWait()
+            Thread.sleep(1)
         }
         fail("send 未进入等待在途 open 状态")
     }

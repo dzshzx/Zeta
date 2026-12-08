@@ -50,7 +50,7 @@ class ScheduleReceiverTest {
     fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ZetaRuntime.setForTest(null)
-        ScheduleAlarms.firedAt.clear()
+        ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
         ScheduleStore.update(app) { emptyList() }
     }
@@ -60,7 +60,7 @@ class ScheduleReceiverTest {
         runtimes.forEach { runCatching { it.host.shutdown() } }
         runtimes.clear()
         ZetaRuntime.setForTest(null)
-        ScheduleAlarms.firedAt.clear()
+        ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
     }
 

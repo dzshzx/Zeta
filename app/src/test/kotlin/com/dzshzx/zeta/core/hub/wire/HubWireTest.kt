@@ -23,7 +23,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
 import com.dzshzx.zeta.core.hub.RemoteDirPickerStatus
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
-import com.dzshzx.zeta.ui.setup.defaultEffortForModel
+import com.dzshzx.zeta.core.hub.defaultEffortForModel
 import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -555,62 +555,61 @@ class HubWireTest {
     private companion object {
         val STRICT_JSON = Json { ignoreUnknownKeys = false }
 
-        // 以下白名单均按 JSON 路径精确声明，仅涵盖跨端由桌面/iOS/核心消费、Android 端有意不读的字段；
-        // 任一路径不再出现在样本里时 decodeStrict 会主动报错提醒清理。
-        val STATE_ANDROID_IGNORED_PATHS =
+        val CONVERSATION_BASE_IGNORED_PATHS =
             setOf(
-                "devices[].harnesses", // Android 独立维护内置与按需同步的 harnesses
                 "conversations[].can_switch_harness", // 桌面/iOS 端输入栏切换工具提示
                 "conversations[].device", // 桌面/iOS 端标题栏设备名展示
                 "conversations[].finished", // 桌面/iOS 端轮询消费，Android 走独立 event 流
                 "conversations[].auto_images", // Android 由本地 prefs 控制
-                "conversations[].composer.text", // 桌面/iOS 端输入栏草稿状态
-                "conversations[].composer.rev",
-                "conversations[].composer.ready",
-                "conversations[].composer.uploading",
-                "conversations[].composer.attachments",
-                "conversations[].composer.problems",
-                "conversations[].composer.too_large",
-                "conversations[].composer.process",
-                "conversations[].composer.applied_effort",
-                "conversations[].composer.can_edit_launch",
-                "conversations[].composer.quota",
-                "conversations[].composer.queued[].images", // Android 从 raw_queued 渲染排队附件
-                "conversations[].composer.queued[].extra",
-                // Android 从 raw_usage 自行渲染用量，composer.usage 仅取 model 字段
-                "conversations[].composer.usage.fraction",
-                "conversations[].composer.usage.level",
-                "conversations[].composer.usage.context",
-                "conversations[].composer.usage.context_known",
-                "conversations[].composer.usage.context_estimated",
-                "conversations[].composer.usage.auto_compact_off",
-                "conversations[].composer.usage.compact_at",
-                "conversations[].composer.usage.compact_percent",
-                "conversations[].composer.usage.compactions",
-                "conversations[].composer.usage.applied_effort",
-                "conversations[].composer.usage.show_totals",
-                "conversations[].composer.usage.show_cache_read",
-                "conversations[].composer.usage.show_cache_write",
-                "conversations[].composer.usage.cache_hit_rate",
-                "conversations[].composer.usage.input",
-                "conversations[].composer.usage.cache_read",
-                "conversations[].composer.usage.cache_write",
-                "conversations[].composer.usage.output",
-                "conversations[].composer.usage.cost",
-                "conversations[].composer.usage.cost_partial",
-                "conversations[].composer.usage.earlier",
-                "conversations[].composer.usage.turn_count",
-                "conversations[].composer.usage.turns",
-                "side.alerts", // 桌面/iOS 端提醒队列，Android 走独立 event 提醒
             )
 
-        val STATE_DELTA_ANDROID_IGNORED_PATHS =
-            setOf(
-                "conversations[].can_switch_harness",
-                "conversations[].device",
-                "conversations[].finished",
-                "conversations[].auto_images",
-            )
+        // 以下白名单均按 JSON 路径精确声明，仅涵盖跨端由桌面/iOS/核心消费、Android 端有意不读的字段；
+        // 任一路径不再出现在样本里时 decodeStrict 会主动报错提醒清理。
+        val STATE_ANDROID_IGNORED_PATHS =
+            CONVERSATION_BASE_IGNORED_PATHS +
+                setOf(
+                    "devices[].harnesses", // Android 独立维护内置与按需同步的 harnesses
+                    "conversations[].composer.text", // 桌面/iOS 端输入栏草稿状态
+                    "conversations[].composer.rev",
+                    "conversations[].composer.ready",
+                    "conversations[].composer.uploading",
+                    "conversations[].composer.attachments",
+                    "conversations[].composer.problems",
+                    "conversations[].composer.too_large",
+                    "conversations[].composer.process",
+                    "conversations[].composer.applied_effort",
+                    "conversations[].composer.can_edit_launch",
+                    "conversations[].composer.quota",
+                    "conversations[].composer.queued[].images", // Android 从 raw_queued 渲染排队附件
+                    "conversations[].composer.queued[].extra",
+                    // Android 从 raw_usage 自行渲染用量，composer.usage 仅取 model 字段
+                    "conversations[].composer.usage.fraction",
+                    "conversations[].composer.usage.level",
+                    "conversations[].composer.usage.context",
+                    "conversations[].composer.usage.context_known",
+                    "conversations[].composer.usage.context_estimated",
+                    "conversations[].composer.usage.auto_compact_off",
+                    "conversations[].composer.usage.compact_at",
+                    "conversations[].composer.usage.compact_percent",
+                    "conversations[].composer.usage.compactions",
+                    "conversations[].composer.usage.applied_effort",
+                    "conversations[].composer.usage.show_totals",
+                    "conversations[].composer.usage.show_cache_read",
+                    "conversations[].composer.usage.show_cache_write",
+                    "conversations[].composer.usage.cache_hit_rate",
+                    "conversations[].composer.usage.input",
+                    "conversations[].composer.usage.cache_read",
+                    "conversations[].composer.usage.cache_write",
+                    "conversations[].composer.usage.output",
+                    "conversations[].composer.usage.cost",
+                    "conversations[].composer.usage.cost_partial",
+                    "conversations[].composer.usage.earlier",
+                    "conversations[].composer.usage.turn_count",
+                    "conversations[].composer.usage.turns",
+                    "side.alerts", // 桌面/iOS 端提醒队列，Android 走独立 event 提醒
+                )
+
+        val STATE_DELTA_ANDROID_IGNORED_PATHS = CONVERSATION_BASE_IGNORED_PATHS
 
         val CLAUDECFG_DEFAULTS_IGNORED_PATHS =
             setOf(

@@ -194,11 +194,15 @@ write_licenses app "$tmp/app.list"
 coui_version=2.1.0
 printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tZeta\n' "$coui_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
-ensure_ratex_tgz
-{
-  tar -xzf "$tgz" -O package/LICENSE
-  printf '\nratex.wasm 静态链接的 Rust 标准库和 crate 按各自的许可证（MIT、Apache-2.0、Unicode-3.0）分发，清单见 https://github.com/erweixin/RaTeX/blob/v%s/Cargo.lock\n' "$ratex_version"
-} >"$lic/ratex"
+if ratex_ready && [[ -s $out/licenses/ratex ]]; then
+  cp "$out/licenses/ratex" "$lic/ratex"
+else
+  ensure_ratex_tgz
+  {
+    tar -xzf "$tgz" -O package/LICENSE
+    printf '\nratex.wasm 静态链接的 Rust 标准库和 crate 按各自的许可证（MIT、Apache-2.0、Unicode-3.0）分发，清单见 https://github.com/erweixin/RaTeX/blob/v%s/Cargo.lock\n' "$ratex_version"
+  } >"$lic/ratex"
+fi
 # 桌面版和 iOS 版都带着它们（iOS 经 hub/mathtex 排、Swift 用这些字体画），两组各列一项
 for where in app ios; do
   printf '%s\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$where" "$ratex_version" >>"$lic/index.tsv"

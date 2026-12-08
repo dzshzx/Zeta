@@ -92,6 +92,12 @@ internal object HubAccountsDecoder {
         )
     }
 
+    internal fun decodeQuota(obj: JsonObject?): QuotaView? {
+        obj ?: return null
+        val wire = HubWireJson.decode(QuotaViewWire.serializer(), obj, "quota")
+        return toQuotaView(wire)
+    }
+
     private fun toQuotaView(wire: QuotaViewWire): QuotaView =
         QuotaView(
             plan = wire.plan,
