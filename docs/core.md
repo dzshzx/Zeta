@@ -342,7 +342,7 @@ Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.g
 | `chat.end` | 可选 `conv_id`、可选 `confirmed` | 结束对话背后进程（含外部占用）；未传 `confirmed: true` 且正在进行或被外部占用时返回 `{ok: false, confirm: {title, summary, button}}`，空闲或已确认时执行结束并返回 `{ok: true}` |
 | `interrupt`、`earlier` | 可选 `conv_id` | 停止当前轮次、载入更早历史 |
 | `answer` | `request_id`、`reply`、可选 `conv_id` | 回应工具确认或提问（`reply` 为 `helper/prompt` 的 `Reply`） |
-| `core` | `backend`、`method`、`params` | 将无状态核心方法（`config.*`、`diag.*`、`system.*`、`storage.*`、`images.*` 及只读 `sessions.image`/`sessions.export`/`sessions.lookup`/`conv.image`/`conv.tool_detail`/`conv.agent_tree_message`）转发给对应设备核心并原样返回；阻塞，默认 60 秒，`slowMethods` 2–6 分钟 |
+| `core` | `backend`、`method`、`params` | 将无状态核心方法（`config.*`、`diag.*`、`system.*`、`storage.*`、`images.*` 及只读 `sessions.image`/`sessions.export`/`sessions.lookup`/`conv.image`）转发给对应设备核心并原样返回；阻塞，默认 60 秒，`slowMethods` 2–6 分钟 |
 | `claudecfg.local` | `backend` | 返回该设备本地偏好 `{autoCompact, compactPercent, compactPercents, autoTitle}` 与默认工作目录 `cwd` |
 | `claudecfg.defaults` | `backend`、可选 `harness` | 合并读取远端 `config.defaults.read`、本地偏好与统一投影的默认思考强度配置，答 `{defaults, local, effort}`；阻塞 |
 | `claudecfg.effort` | `backend`、可选 `harness`、`defaults` | 基于中枢模型清单缓存与 `hub/claudecfg.BuildEffortConfig` 纯内存计算默认思考强度配置页行与内联档位投影 `{mode, rows, inlineValue, inlineLevels, inlineClearable}` |

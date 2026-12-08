@@ -29,11 +29,15 @@ count() {
 }
 
 counts() {
-  local rev=${1:-}
-  echo "android $(count "$rev" 'Harnesses\.(AGY|CLAUDE|CODEX)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'app/src/main/*.kt')"
-  echo "ios $(count "$rev" 'Harness\.(agy|claude|codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'ios/*.swift' ':!ios/ZetaTests/*')"
-  echo "windows $(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'windows/*.go' ':!windows/*_test.go')"
-  echo "hub $(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'hub/*.go' ':!hub/*_test.go')"
+  local rev=${1:-} n
+  n=$(count "$rev" 'Harnesses\.(AGY|CLAUDE|CODEX)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'app/src/main/*.kt')
+  echo "android $n"
+  n=$(count "$rev" 'Harness\.(agy|claude|codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'ios/*.swift' ':!ios/ZetaTests/*')
+  echo "ios $n"
+  n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'windows/*.go' ':!windows/*_test.go')
+  echo "windows $n"
+  n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'hub/*.go' ':!hub/*_test.go')
+  echo "hub $n"
 }
 
 case "${1:-}" in
