@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
@@ -15,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -25,6 +27,7 @@ import org.robolectric.annotation.Config
  * 别的对话在流式输出时不再每条增量都拉，只按固定间隔补拉一次，接住和别的变化合并进同一份增量的输出推送。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubWatchedExtrasRefreshTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

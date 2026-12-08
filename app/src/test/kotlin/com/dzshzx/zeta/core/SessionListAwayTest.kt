@@ -3,10 +3,12 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -18,6 +20,7 @@ import org.robolectric.annotation.Config
  * 回到前台 setAway(false) 重新订阅；本来就在前台时不再说。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SessionListAwayTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

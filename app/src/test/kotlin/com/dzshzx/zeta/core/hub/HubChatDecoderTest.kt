@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
@@ -29,12 +30,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 中枢推来的聊天页怎么解：新旧版本间可选字段缺失按缺省处理；有这个字段但格式不对时报错（[HubFormatException]），不当成没有； 条目增量和这边对不上时不再往下套，等整份。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubChatDecoderTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

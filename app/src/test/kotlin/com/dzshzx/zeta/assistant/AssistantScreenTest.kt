@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -31,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -40,6 +42,7 @@ import org.robolectric.annotation.Config
 
 /** 浮窗的交互：提交先清空草稿、建议问题直接发、发送键和停止键、点哪里关浮窗、「在 Zeta 中继续」唯一。外观由 AssistantShots 管。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AssistantScreenTest {
     private val register =

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.ui.pane.deletable
@@ -10,12 +11,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 会话列表里各会话的状态：忙闲与新回答标记均由中枢推送；未读和闲置不算进行中，不阻塞删除。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SessionStatusTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

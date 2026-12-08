@@ -14,13 +14,8 @@ import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** 定时任务、通知触发列表里每一项的摘要一行，和任务编辑器里时间、立即运行下面的说明。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class ScheduleSummariesTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = LocalDateTime.parse("2026-11-19T10:00").atZone(zone).toInstant()

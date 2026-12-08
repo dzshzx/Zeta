@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
@@ -24,12 +25,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 控制队列上的同步调用与配置读：只读不排进控制队列但排在已提交的配置写之后、控制线程上发起同步调用不自锁、关闭时排队中的同步调用立即返回、 取客户端失败时把真实原因交给调用方。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubControlSyncTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

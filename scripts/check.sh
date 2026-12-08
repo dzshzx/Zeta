@@ -6,7 +6,7 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 合入时（wt land）单元测试不跑截图测试（shots 包里类名以 Shots 结尾的，依据见 app/build.gradle.kts 的测试任务）。
+# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 与截图测试（依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
@@ -212,27 +212,32 @@ results=app/build/test-results/testDebugUnitTest
 if [[ -n $skip_gradle ]]; then
   echo "gate: 跳过 Gradle 构建与单元测试（ZETA_GATE_FULL=1 时照跑）：改动只涉及构建和测试读不到的文件：$skip_gradle"
 elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
+  rm -f "$results"/TEST-*.xml
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
-  # 截图测试只在这里跑，所以核对它们真的跑了：有结果、一个都没被跳过。对不上就是哪里把它们排除掉了
-  shots=$(cat "$results"/TEST-com.dzshzx.zeta.shots.*Shots.xml 2>/dev/null || true)
-  ran=$(grep -c '<testcase ' <<<"$shots" || true)
-  skipped=$(grep -cE '^[[:space:]]*<skipped\b' <<<"$shots" || true)
-  if ((ran == 0 || skipped > 0)); then
-    echo "gate: 全量检查里截图测试没有都跑到：有结果的 $ran 个，其中跳过 $skipped 个" >&2
-    exit 1
-  fi
 else
-  echo "gate: 合入前检查不跑截图测试，ZETA_GATE_FULL=1 时全跑"
+  echo "gate: 合入前检查仅跑纯 JVM 单元测试，Robolectric 与截图测试在 ZETA_GATE_FULL=1 时全跑"
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then
   # 单元测试里一个用例超过 60 秒就失败：超过的多半在白等一个不会来的事件。
-  # 一个结果都没读到也失败
-  awk -v dir="$results" '
+  # 一个结果都没读到也失败；全量模式下同时核对目标守门套件确实跑到且 0 跳过。
+  awk -v dir="$results" -v full="${ZETA_GATE_FULL:-}" '
+    FNR == 1 {
+      kind = ""
+      if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.shots\.[^\/]*Shots\.xml$/) kind = "shots"
+      else if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.ui\.AppPagesTest\.xml$/) kind = "app_pages"
+      else if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.core\.hub\.HubConversationBridgeTest\.xml$/) kind = "conv_bridge"
+    }
     match($0, /<testcase name="[^"]*" classname="[^"]*" time="[0-9.]+"/) {
       n++
+      if (kind == "shots") shots_ran++
+      else if (kind == "app_pages") app_pages_ran++
+      else if (kind == "conv_bridge") conv_bridge_ran++
       split(substr($0, RSTART, RLENGTH), f, "\"")
       if (f[6] + 0 > 60) slow = slow sprintf("  %s.%s：%s 秒\n", f[4], f[2], f[6])
+    }
+    kind != "" && $0 ~ /^[[:space:]]*<skipped([[:space:]]|\/|>|$)/ {
+      guard_skipped++
     }
     END {
       if (n == 0) {
@@ -241,6 +246,10 @@ if [[ -z $skip_gradle ]]; then
       }
       if (slow != "") {
         printf "gate: 这些单元测试用例超过 60 秒（先查是不是在白等，见 app/build.gradle.kts 的测试任务）：\n%s", slow > "/dev/stderr"
+        exit 1
+      }
+      if (full == "1" && (shots_ran == 0 || app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0)) {
+        printf "gate: 全量检查里的目标守门套件没有完整跑到：Shots=%d，AppPagesTest=%d，HubConversationBridgeTest=%d，跳过=%d\n", shots_ran + 0, app_pages_ran + 0, conv_bridge_ran + 0, guard_skipped + 0 > "/dev/stderr"
         exit 1
       }
     }' "$results"/TEST-*.xml

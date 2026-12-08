@@ -2,6 +2,7 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
@@ -15,12 +16,14 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** edit_note 不删便签：工具定义里只有 create、update，调到 delete 时不碰便签，说明便签没有开放删除、要用户自己删。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class NoteDeleteRefusalTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

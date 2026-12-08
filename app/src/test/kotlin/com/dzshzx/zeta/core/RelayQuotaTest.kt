@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubAccountsPatch
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -11,9 +12,12 @@ import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -24,6 +28,7 @@ import org.robolectric.annotation.Config
  * 也不向中枢要额度；换回账号恢复；中枢说不显示额度时清掉旧的。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class RelayQuotaTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
@@ -95,9 +100,14 @@ class RelayQuotaTest {
         harness().use { h ->
             val local = h.accounts.quota(Backends.LOCAL)
             val far = h.accounts.quota(remote)
-            local.received(view(), "")
-            far.received(view(), "")
+            assertSame(far, h.accounts.quota(remote))
+            assertNotSame(local, far)
+            assertNotSame(h.accounts.accounts(Backends.LOCAL), h.accounts.accounts(remote))
+            local.received(view(plan = "Max"), "")
+            far.received(view(plan = "Team"), "")
             assertTrue(local.subscribed)
+            assertEquals("Max", local.view?.plan)
+            assertEquals("Team", far.view?.plan)
 
             // 中枢说在用中转：内存里的额度清掉，另一台不受影响
             local.received(null, "gw")
@@ -119,10 +129,17 @@ class RelayQuotaTest {
             assertNull(local.view)
 
             // 换回账号：relay 为空串，额度照常
-            local.received(view(), "")
+            local.received(view(plan = "Max"), "")
             assertTrue(local.subscribed)
             assertNull(local.relay)
             assertEquals("Max", local.view?.plan)
+
+            // 一台换号或清理时只清本台，另一台保留；中枢说不显示额度时也清掉内存里的旧值
+            far.forget()
+            assertNull(far.view)
+            assertEquals("Max", local.view?.plan)
+            local.received(null)
+            assertNull(local.view)
         }
     }
 

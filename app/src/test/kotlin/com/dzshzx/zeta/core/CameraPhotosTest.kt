@@ -3,12 +3,14 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import java.io.File
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -19,6 +21,7 @@ import org.robolectric.annotation.Config
  * 只有一个用例：FileProvider 按 authority 记住第一次用到的缓存目录，Robolectric 每个用例换一个目录，第二个用例起它就认不得了。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class CameraPhotosTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

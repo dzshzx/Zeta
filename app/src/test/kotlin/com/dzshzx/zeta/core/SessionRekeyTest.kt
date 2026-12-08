@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
@@ -11,6 +12,7 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -21,6 +23,7 @@ import org.robolectric.annotation.Config
  * [ConversationStore.sessionChanged] 里跟着换，并在这里加一句断言。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SessionRekeyTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

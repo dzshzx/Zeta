@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.TestDir
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -31,6 +33,7 @@ import org.robolectric.annotation.Config
  * alerts.sh 的第三轮在模拟器上核对；Go 侧 helper/conv 的 TestProcessExitWhileBusy 只核对结局是 interrupted。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class InterruptedAlertTest {
     @get:Rule val tempDirRule = TestDir("zeta-interrupted-alert")

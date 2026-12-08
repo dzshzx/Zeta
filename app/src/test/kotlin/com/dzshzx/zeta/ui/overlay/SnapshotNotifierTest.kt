@@ -3,11 +3,13 @@ package com.dzshzx.zeta.ui.overlay
 import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import com.dzshzx.zeta.RobolectricTests
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -21,6 +23,7 @@ import org.robolectric.annotation.Config
  * 同一个测试进程里别的用例画过界面时 Compose 自己的 GlobalSnapshotManager 也在发通知，这个用例单独跑才分得出是不是靠它（变异测试这样跑）。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SnapshotNotifierTest {
     @Test

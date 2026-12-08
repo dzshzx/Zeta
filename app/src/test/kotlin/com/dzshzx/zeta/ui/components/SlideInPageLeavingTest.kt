@@ -21,9 +21,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -33,6 +35,7 @@ import org.robolectric.annotation.Config
 
 /** 页面退场动画期间：还画着，但点按不再生效，页面里的焦点清掉，内容从 LocalPageLeaving 读到真。动画按真实时长走，时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SlideInPageLeavingTest {
     private val register =

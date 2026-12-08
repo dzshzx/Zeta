@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
@@ -40,6 +41,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -54,6 +56,7 @@ import org.robolectric.annotation.GraphicsMode
  * - 附件上传、取消移除与远端路径校验经 `zeta-hub` RPC 执行
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
 class HubComposerBridgeTest {

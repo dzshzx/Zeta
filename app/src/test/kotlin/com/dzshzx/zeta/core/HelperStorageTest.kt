@@ -13,13 +13,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** Kotlin 侧 [Storage] 对核心 `storage.*` 方法的参数组装、结果解析与错误透传单元测试（具体清理策略由 helper/storage_test.go 锁定）。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class HelperStorageTest {
     private class Harness(
         val bridge: HubBridge,

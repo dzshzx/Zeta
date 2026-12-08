@@ -12,13 +12,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** 工具调用照核心给的样子画：标题照下发的，手机工具的标题从手机工具目录取，图标类别认不出的是扳手。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class ToolLooksTest {
     private fun step(name: String, look: ToolLook, input: JsonObject?) =
         ToolStep("t", name, input, ToolStatus.Running, null, look = look)

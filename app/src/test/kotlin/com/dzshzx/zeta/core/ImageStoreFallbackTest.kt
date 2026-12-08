@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.graphics.Color
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.testPicture
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -20,6 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** 回答里写的图片文件经中枢 `image` RPC（kind="file", path, conv_id, subagent_id）取图与删图回退，以及文件版本变更刷新缓存。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
 class ImageStoreFallbackTest {
