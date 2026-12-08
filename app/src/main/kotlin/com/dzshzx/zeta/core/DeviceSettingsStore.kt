@@ -791,17 +791,6 @@ internal constructor(
         }
     }
 
-    @VisibleForTesting
-    fun updateEffortConfig(
-        backend: String,
-        config: HubEffortConfig,
-        harness: String = Harnesses.DEFAULT,
-    ) {
-        val state = modelState(backend, harness)
-        state.readingEffort = null
-        state.effortConfig = config
-    }
-
     /** 在后台线程向中枢请求当前默认思考强度投影；中枢不可用或测试未模拟 `claudecfg.effort` 时返回 null。 */
     internal fun fetchEffortConfigOrNull(
         backend: String,
@@ -950,7 +939,7 @@ internal constructor(
                 defaults = null
                 effortConfig = null
                 readClaudeDefaults(backend, harness)
-            } else {
+            } else if (effortConfig == null || prev != next) {
                 defaults?.let { refreshEffortConfig(backend, harness, it) }
             }
         }

@@ -10,7 +10,7 @@ struct ClaudeConfigDecodingTests {
             {"defaults":{"model":"opus","permissionMode":"default",
               "efforts":[{"model":"claude-opus-5-5","level":"xhigh"}],"effort":"medium","compactWindow":0},
              "local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},
-             "effort":{"mode":"fixed","defaultLevels":["low","medium","high","xhigh","max"],
+             "effort":{"mode":"fixed",
               "rows":[{"model":"claude-opus-5-5","title":"Opus 5.5","value":"xhigh",
                 "levels":["low","medium","high","xhigh","max"]},
                {"model":"claude-legacy-off","title":"Legacy","value":"high","levels":[]},

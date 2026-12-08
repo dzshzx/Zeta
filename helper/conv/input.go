@@ -350,7 +350,7 @@ const defaultModel = "default"
 // chooseModel：用户在这个对话里选了模型（空是默认模型），只管这个对话。新对话选默认就是不指定；
 // 接着已有会话的要明说 default，否则 Claude Code 会照会话记录恢复原来的模型。
 func (c *Conversation) chooseModel(value string) {
-	prevModel, prevReported, prevEffort, prevReset := c.model, c.reportedModel, c.effort, c.effortReset
+	prevModel, prevReported, prevEffort := c.model, c.reportedModel, c.effort
 	nextModel := c.modelFor(value)
 	c.model = nextModel
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
@@ -364,7 +364,7 @@ func (c *Conversation) chooseModel(value string) {
 			c.effort = ""
 			effortCleared = true
 			if c.proc == nil {
-				c.effortReset = true
+				c.effortTouched = true
 			}
 			c.saveSessionEffort()
 		}
@@ -379,7 +379,6 @@ func (c *Conversation) chooseModel(value string) {
 				c.reportedModel = prevReported
 				if effortCleared && c.effort == "" {
 					c.effort = prevEffort
-					c.effortReset = prevReset
 					c.saveSessionEffort()
 					p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": prevEffort}), nil)
 					c.querySettings(p)
@@ -493,7 +492,7 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.model = nil
 	c.reportedModel = ""
 	c.effort = ""
-	c.effortReset = false
+	c.effortTouched = false
 	c.usage.ClearAppliedEffort()
 	c.modes.user = ""
 	c.agent = ""
@@ -545,19 +544,15 @@ func sameModel(a, b *string) bool {
 }
 
 // chooseEffort：思考强度只管这个对话，空是回到工具自己的设置。进程已经起来就当场改，没起来时起进程的参数带上；
-// 未连接进程期间从显式覆盖切回默认时记录 effortReset，以便接回空闲托管进程时下发 effortLevel: null 解除旧覆盖。
+// 未连接进程期间从显式覆盖切回默认时会清掉持久化覆盖，后续接回空闲托管进程时由 OnJoinFor 对照 meta.json 的 user_effort 按需下发 effortLevel: null。
 func (c *Conversation) chooseEffort(value string) {
-	prevEffort, prevReset := c.effort, c.effortReset
+	prevEffort := c.effort
 	c.effort = value
 	if c.proc == nil {
+		c.effortTouched = true
 		if value == "" && prevEffort != "" {
-			c.effortReset = true
 			c.usage.ClearAppliedEffort()
-		} else if value != "" {
-			c.effortReset = false
 		}
-	} else {
-		c.effortReset = false
 	}
 	c.saveSessionEffort()
 	c.changed()
@@ -575,7 +570,6 @@ func (c *Conversation) chooseEffort(value string) {
 		}
 		if c.effort == value {
 			c.effort = prevEffort
-			c.effortReset = prevReset
 			c.saveSessionEffort()
 		}
 		c.addControlError("调整思考强度失败", r.Error)

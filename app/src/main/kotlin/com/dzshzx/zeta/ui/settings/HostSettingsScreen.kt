@@ -283,7 +283,7 @@ private fun hostDefaultsGroup(
                 pendingSummary = problem?.text ?: Strings.settingsModelListReading(),
             )
         }
-        if (effortConfig?.inlineVisible == true && effortConfig.inlineLevels.isNotEmpty()) {
+        if (effortConfig != null && effortConfig.inlineLevels.isNotEmpty()) {
             item {
                 PerModelEffortPreference(
                     backend = backend,

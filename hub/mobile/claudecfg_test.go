@@ -152,7 +152,7 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 	// 2) Antigravity（per_model）：先加载模型缓存，再拉 defaults 与 claudecfg.effort 均返回内联档位
 	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
 	agyDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
-	if !agyDD.Effort.InlineVisible || agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
+	if agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
 		t.Fatalf("agy defaults effort = %+v", agyDD.Effort)
 	}
 	// 切到 Orchestrator 后调 claudecfg.effort 重算，内联下拉隐藏
@@ -164,7 +164,7 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 			"effort": "",
 		},
 	})
-	if orchEffort.InlineVisible {
+	if len(orchEffort.InlineLevels) != 0 {
 		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchEffort)
 	}
 }

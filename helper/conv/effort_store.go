@@ -79,22 +79,13 @@ func (s *EffortStore) Set(session, level string) error {
 	if s.known[session] == level {
 		return nil
 	}
-	if fresh, err := readEffortStore(s.path); err == nil {
-		s.known = fresh
-	}
-	if level == "" {
-		delete(s.known, session)
-	} else {
-		s.known[session] = level
-	}
-	if s.path == "" {
-		return nil
-	}
-	data, err := json.Marshal(s.known)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(s.path, data, 0o600)
+	return s.saveLocked(func() {
+		if level == "" {
+			delete(s.known, session)
+		} else {
+			s.known[session] = level
+		}
+	})
 }
 
 // Delete 删除已删除会话的显式思考强度记录。
@@ -114,12 +105,18 @@ func (s *EffortStore) Delete(sessions ...string) error {
 	if !changed {
 		return nil
 	}
+	return s.saveLocked(func() {
+		for _, id := range sessions {
+			delete(s.known, id)
+		}
+	})
+}
+
+func (s *EffortStore) saveLocked(mutate func()) error {
 	if fresh, err := readEffortStore(s.path); err == nil {
 		s.known = fresh
 	}
-	for _, id := range sessions {
-		delete(s.known, id)
-	}
+	mutate()
 	if s.path == "" {
 		return nil
 	}

@@ -11,7 +11,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-func onJoinEffortLevel(lines [][]byte) (present bool, value any) {
+func onJoinEffortLevel(opts host.StartOptions, existing host.Meta) (present bool, value any) {
+	lines := slices.Clone(opts.OnJoin)
+	if opts.OnJoinFor != nil {
+		lines = append(lines, opts.OnJoinFor(existing)...)
+	}
 	for _, raw := range lines {
 		var msg struct {
 			Request struct {
@@ -70,8 +74,8 @@ func TestHistoryDefaultEffortNotSolidifiedOnReopenOrJoin(t *testing.T) {
 	if slices.Contains(h.starts[0].Args, "--effort") {
 		t.Fatalf("未显式覆盖时启动参数不应包含 --effort：%v", h.starts[0].Args)
 	}
-	if present, val := onJoinEffortLevel(h.starts[0].OnJoin); present {
-		t.Fatalf("未显式覆盖时 OnJoin 不应携带 effortLevel，实际 %v", val)
+	if present, val := onJoinEffortLevel(h.starts[0], host.Meta{}); present {
+		t.Fatalf("未显式覆盖且托管进程无旧覆盖时 OnJoin 不应携带 effortLevel，实际 %v", val)
 	}
 
 	// 实时进程回报 get_settings 后，usage.applied_effort 以进程实值为准
@@ -149,7 +153,7 @@ func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T
 	if args := strings.Join(h2.starts[0].Args, " "); !strings.Contains(args, "--effort low") {
 		t.Fatalf("显式覆盖重开后应带 --effort low：%s", args)
 	}
-	if present, val := onJoinEffortLevel(h2.starts[0].OnJoin); !present || val != "low" {
+	if present, val := onJoinEffortLevel(h2.starts[0], host.Meta{}); !present || val != "low" {
 		t.Fatalf("显式覆盖重开后 OnJoin 应携带 effortLevel=low：present=%v val=%v", present, val)
 	}
 
@@ -192,8 +196,11 @@ func TestExplicitEffortPersistsAcrossReopenAndClearsOnDetachedReset(t *testing.T
 	if slices.Contains(h3.starts[0].Args, "--effort") {
 		t.Fatalf("切回默认后冷启动不应带 --effort：%v", h3.starts[0].Args)
 	}
-	if present, val := onJoinEffortLevel(h3.starts[0].OnJoin); !present || val != nil {
-		t.Fatalf("脱离状态下显式切回默认，接回空闲进程 OnJoin 应发 effortLevel: null，实际 present=%v val=%v", present, val)
+	if present, val := onJoinEffortLevel(h3.starts[0], host.Meta{UserEffort: "low"}); !present || val != nil {
+		t.Fatalf("脱离状态下切回默认，接回带旧覆盖的空闲进程应发 effortLevel: null，实际 present=%v val=%v", present, val)
+	}
+	if present, val := onJoinEffortLevel(h3.starts[0], host.Meta{}); present {
+		t.Fatalf("接回本就无显式覆盖的空闲进程不应下发 effortLevel，实际 %v", val)
 	}
 	clearedMeta := false
 	for _, p := range resetPatches {
@@ -324,8 +331,8 @@ func TestChooseModelWhileDetachedClearsHistoryEffortAndSetsReset(t *testing.T) {
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "用新模型"})
 	h.settle(c)
-	if present, val := onJoinEffortLevel(h.starts[0].OnJoin); !present || val != nil {
-		t.Fatalf("未连接进程因换模型清空覆盖后，OnJoin 应下发 effortLevel: null，实际 present=%v val=%v", present, val)
+	if present, val := onJoinEffortLevel(h.starts[0], host.Meta{UserEffort: "xhigh"}); !present || val != nil {
+		t.Fatalf("未连接进程因换模型清空覆盖后，接回带旧覆盖的进程应下发 effortLevel: null，实际 present=%v val=%v", present, val)
 	}
 }
 
@@ -407,7 +414,7 @@ func TestResetEffortBeforeHistoryLoadsDoesNotReseed(t *testing.T) {
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续"})
 	h.settle(c)
-	if present, val := onJoinEffortLevel(h.starts[0].OnJoin); !present || val != nil {
-		t.Fatalf("重置回默认后接回托管进程仍应下发 effortLevel: null，实际 present=%v val=%v", present, val)
+	if present, val := onJoinEffortLevel(h.starts[0], host.Meta{UserEffort: "high"}); !present || val != nil {
+		t.Fatalf("重置回默认后接回带旧覆盖的托管进程应下发 effortLevel: null，实际 present=%v val=%v", present, val)
 	}
 }

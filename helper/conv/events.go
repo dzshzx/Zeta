@@ -218,7 +218,6 @@ func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessa
 			}
 			if next != c.effort {
 				c.effort = next
-				c.effortReset = false
 				c.saveSessionEffort()
 				changed = true
 			}

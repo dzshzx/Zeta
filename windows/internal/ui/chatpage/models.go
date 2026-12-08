@@ -26,15 +26,6 @@ func (a *Page) modelDisplayName(p *chatPane, id string) string {
 	return chat.ModelName(id, lists...)
 }
 
-func deviceModelChoices(s *hub.ModelSource) []claudecfg.Model {
-	built := s.BuildChoices()
-	out := make([]claudecfg.Model, len(built))
-	for i, m := range built {
-		out[i] = claudecfg.Model{Value: m.Value, Label: m.Label, ID: m.ID, Older: m.Older, EffortLevels: m.EffortLevels}
-	}
-	return out
-}
-
 // modelFeed 是设备页上次交给配置页的模型来源；没变就不再交。
 type modelFeed struct {
 	source                    *hub.ModelSource
@@ -82,9 +73,9 @@ func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, availab
 	case !available:
 		cfg.SetModelChoices(nil, claudecfg.ModelSourceUnknown, feed.pending)
 	case s.Catalog().Relay != "":
-		cfg.SetModelChoices(deviceModelChoices(s), claudecfg.ModelSourceRelay, feed.probe)
+		cfg.SetModelChoices(s.BuildChoices(), claudecfg.ModelSourceRelay, feed.probe)
 	default:
-		cfg.SetModelChoices(deviceModelChoices(s), claudecfg.ModelSourceHarness, feed.probe)
+		cfg.SetModelChoices(s.BuildChoices(), claudecfg.ModelSourceHarness, feed.probe)
 	}
 }
 

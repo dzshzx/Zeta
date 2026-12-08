@@ -92,7 +92,7 @@ type Conversation struct {
 	reportedModel          string  // Claude Code 报的、实际在用的模型
 	switchedInTerminal     string  // 终端里 /model 换的、之后还没回答过的模型
 	effort                 string  // 这个对话显式覆盖的思考强度；空串为跟随默认
-	effortReset            bool    // 未连接进程期间用户显式切回默认或因换模型清除了覆盖，接回空闲托管进程时需下发 effortLevel: null
+	effortTouched          bool    // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
 	fastModeState          string
 	fastModeDisabledReason string
 	agent                  string
@@ -202,10 +202,8 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	if spec.attach != nil {
 		c.adopt(spec.attach)
-	} else if spec.Session != "" && deps.Store.Efforts != nil {
-		if explicit := deps.Store.Efforts.Get(spec.Session); explicit != "" {
-			c.effort = explicit
-		}
+	} else if explicit := deps.Store.Efforts.Get(spec.Session); explicit != "" {
+		c.effort = explicit
 	}
 	go c.loop()
 	if spec.File != "" {

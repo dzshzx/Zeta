@@ -280,12 +280,22 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 	_ = waitEvent(t, s1.Events()) // Attached
 	_ = waitEvent(t, s1.Events()) // hello
 
-	// 第二个 Start 带相同 --resume 应复用 first，并把 OnJoin 排在 Send 之前
+	// 先给 first 写入 user_effort，再验证第二个 Start 复用 first 时 OnJoin 与 OnJoinFor(meta) 均排在 Send 之前
+	effort := "low"
+	if _, err := mgr.UpdateMeta("first", MetaPatch{UserEffort: &effort}); err != nil {
+		t.Fatalf("UpdateMeta first: %v", err)
+	}
 	s2, err := mgr.Start(StartOptions{
 		Key:    "second",
 		Cwd:    cwd,
 		Args:   []string{"--resume", "sess-join-1"},
 		OnJoin: [][]byte{[]byte(`{"order":"on_join"}`)},
+		OnJoinFor: func(meta Meta) [][]byte {
+			if meta.UserEffort == "" {
+				return nil
+			}
+			return [][]byte{[]byte(`{"order":"on_join_for","had_effort":"` + meta.UserEffort + `"}`)}
+		},
 	})
 	if err != nil {
 		t.Fatalf("Start second: %v", err)
@@ -298,8 +308,11 @@ func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
 	}
 	l1, _ := waitEvent(t, s2.Events()).(Line)
 	l2, _ := waitEvent(t, s2.Events()).(Line)
-	if !strings.Contains(string(l1.Data), `"on_join"`) || !strings.Contains(string(l2.Data), `"after_join"`) {
-		t.Fatalf("OnJoin 顺序错误: l1=%s l2=%s", l1.Data, l2.Data)
+	l3, _ := waitEvent(t, s2.Events()).(Line)
+	if !strings.Contains(string(l1.Data), `"on_join"`) ||
+		!strings.Contains(string(l2.Data), `"had_effort":"low"`) ||
+		!strings.Contains(string(l3.Data), `"after_join"`) {
+		t.Fatalf("OnJoin/OnJoinFor 顺序错误: l1=%s l2=%s l3=%s", l1.Data, l2.Data, l3.Data)
 	}
 
 	// HeldElsewhere 返回真时直接报 ReasonHeldElsewhere 且不起进程

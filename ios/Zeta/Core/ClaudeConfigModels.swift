@@ -93,13 +93,12 @@ struct EffortRow: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// claudecfg.defaults / claudecfg.effort 返回的默认思考强度统一投影（对应 hub/claudecfg.EffortConfig）。
+/// inlineLevels 非空即表示内联思考强度下拉可见。
 struct EffortConfig: Decodable, Sendable, Hashable {
     @Zeroed var mode = ""
     @OrEmpty var rows: [EffortRow] = []
-    @Zeroed var inlineVisible = false
     @Zeroed var inlineValue = ""
     @OrEmpty var inlineLevels: [String] = []
-    @OrEmpty var defaultLevels: [String] = []
 }
 
 /// claudecfg.defaults：合并读取的远端默认配置、同步后的本地偏好与统一投影的默认思考强度配置。
@@ -156,7 +155,7 @@ struct OrchestratorModel: Decodable, Sendable, Hashable {
     }
 }
 
-struct ModelChoices: Decodable, Sendable {
+struct ModelChoices: Decodable, Sendable, Equatable {
     /// harness、relay、unknown
     let source: String
     @OrEmpty var models: [ModelChoice] = []
@@ -184,6 +183,11 @@ struct ConfigDefaults: Decodable, Sendable {
     /// 只有 Codex CLI 有：自动压缩阈值与计数范围。
     @Zeroed var autoCompactTokenLimit: Int64 = 0
     @Zeroed var autoCompactTokenLimitScope = ""
+
+    /// 判断与 another 在思考强度投影输入（model / effort / efforts）上是否一致。
+    func sameEffortInputs(as other: ConfigDefaults) -> Bool {
+        model == other.model && effort == other.effort && efforts == other.efforts
+    }
 
     /// 供 claudecfg.effort 投影使用的默认配置子集。
     var effortParams: [String: any Sendable] {

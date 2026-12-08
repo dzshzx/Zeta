@@ -121,7 +121,6 @@ class ModelMenuShots : ShotTest() {
             effortConfig =
                 HubEffortConfig(
                     mode = "fixed",
-                    defaultLevels = levels,
                     rows =
                         listOf(
                             HubEffortRow("claude-opus-5-5", "Opus 5.5", "", levels),

@@ -121,7 +121,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		case sessionproto.EffortPerModel:
 			p.modelEffortRow(l, *d, disabled)
 		case sessionproto.EffortFixed:
-			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d, h.Names.Title), "", true, func() { p.push(viewEffort) })
+			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(p.effortConfig(*d), h.Names.Title), "", true, func() { p.push(viewEffort) })
 		}
 		if h.HasOrthogonalPermissions() {
 			p.approvalPolicyRow(l, *d, disabled)
@@ -159,7 +159,7 @@ func defaultsFooter(h sessionproto.HarnessInfo) string {
 // modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示及可选档位。
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	ec := p.effortConfig(d)
-	if !ec.InlineVisible || len(ec.InlineLevels) == 0 {
+	if len(ec.InlineLevels) == 0 {
 		return
 	}
 	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), ec.InlineLevels, ec.InlineValue, disabled, func(level string) {
@@ -426,18 +426,27 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 }
 
 // effortSummary：「Opus 5.5 超高，其他模型 高」；都没设时说由工具 name 定。
-func effortSummary(d coreapi.Defaults, name string) string {
+// 直接消费 hub/claudecfg 统一投影的 EffortRow.Title，确保外层摘要与配置页内模型展示名一致（含中转展示名）。
+func effortSummary(ec cfg.EffortConfig, name string) string {
 	var parts []string
-	for _, e := range d.Efforts {
-		parts = append(parts, locales.ClaudecfgEffortModelLevel(chat.ReadableModel(e.Model), effortLabel(e.Level)))
+	var rest string
+	for _, row := range ec.Rows {
+		if row.Value == "" {
+			continue
+		}
+		if row.Model == "" {
+			rest = row.Value
+			continue
+		}
+		parts = append(parts, locales.ClaudecfgEffortModelLevel(row.Title, effortLabel(row.Value)))
 	}
 	switch {
-	case len(parts) == 0 && d.Effort == "":
+	case len(parts) == 0 && rest == "":
 		return locales.ClaudecfgEffortUnset(name)
 	case len(parts) == 0:
-		return effortLabel(d.Effort)
-	case d.Effort != "":
-		parts = append(parts, locales.ClaudecfgEffortModelLevel(locales.ClaudecfgEffortOtherModels(), effortLabel(d.Effort)))
+		return effortLabel(rest)
+	case rest != "":
+		parts = append(parts, locales.ClaudecfgEffortModelLevel(locales.ClaudecfgEffortOtherModels(), effortLabel(rest)))
 	}
 	return strings.Join(parts, locales.ClaudecfgCommaSeparator())
 }
@@ -583,6 +592,8 @@ func (p *Page) effortPage(c *ui.Context) {
 			}
 			ec := p.effortConfig(*p.defaults)
 			followLabel := locales.ClaudecfgEffortFollow(p.harness().Names.Title)
+			defaultLevels := p.harness().Caps.EffortLevels
+			defaultLabels := effortMenuLabels(followLabel, defaultLevels)
 			for _, row := range ec.Rows {
 				title := row.Title
 				if row.Model == "" {
@@ -592,7 +603,10 @@ func (p *Page) effortPage(c *ui.Context) {
 				if row.Value != "" && !slices.Contains(levels, row.Value) {
 					levels = append(slices.Clone(levels), row.Value)
 				}
-				labels := effortMenuLabels(followLabel, levels)
+				labels := defaultLabels
+				if !slices.Equal(levels, defaultLevels) {
+					labels = effortMenuLabels(followLabel, levels)
+				}
 				selected := 0
 				if row.Value != "" {
 					selected = slices.Index(levels, row.Value) + 1

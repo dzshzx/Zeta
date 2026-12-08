@@ -333,7 +333,6 @@ class ClaudeDefaultsTest {
                     """
                     {
                       "mode": "fixed",
-                      "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
                       "rows": [
                         {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "xhigh", "levels": ["low", "medium", "high", "xhigh", "max"]},
                         {"model": "claude-fable-5-2", "title": "Fable 5.2", "value": "", "levels": ["low", "high"]},
@@ -409,11 +408,11 @@ class ClaudeDefaultsTest {
                     val effort = defs.str("effort").orEmpty()
                     if (model == "gemini-4-neon") {
                         Json.parseToJsonElement(
-                            """{"mode":"per_model","rows":[],"inlineVisible":true,"inlineValue":"$effort","inlineLevels":["low","medium","high","xhigh"]}""",
+                            """{"mode":"per_model","rows":[],"inlineValue":"$effort","inlineLevels":["low","medium","high","xhigh"]}""",
                         )
                     } else {
                         Json.parseToJsonElement(
-                            """{"mode":"per_model","rows":[],"inlineVisible":false}""",
+                            """{"mode":"per_model","rows":[]}""",
                         )
                     }
                 }
@@ -426,7 +425,10 @@ class ClaudeDefaultsTest {
                 Harnesses.AGY,
             )
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == true
+                h.deviceSettings
+                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
+                    ?.inlineLevels
+                    ?.isNotEmpty() == true
             }
             val neonEffort =
                 checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
@@ -439,7 +441,10 @@ class ClaudeDefaultsTest {
                 Harnesses.AGY,
             )
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == false
+                h.deviceSettings
+                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
+                    ?.inlineLevels
+                    ?.isEmpty() == true
             }
 
             h.deviceSettings.updateClaudeDefaults(
@@ -448,7 +453,10 @@ class ClaudeDefaultsTest {
                 Harnesses.AGY,
             )
             awaitCore {
-                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineVisible == false
+                h.deviceSettings
+                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
+                    ?.inlineLevels
+                    ?.isEmpty() == true
             }
         }
     }
@@ -541,7 +549,6 @@ class ClaudeDefaultsTest {
                           "local": {"autoCompact": true, "compactPercent": 0, "compactPercents": [50, 70], "autoTitle": true, "cwd": "/work"},
                           "effort": {
                             "mode": "fixed",
-                            "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
                             "rows": [
                               {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
                               {"model": "claude-legacy-1", "title": "Legacy 1", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
@@ -566,7 +573,6 @@ class ClaudeDefaultsTest {
                         HubEffortRow("claude-legacy-1", "Legacy 1", "high", expectedClaude),
                         HubEffortRow("", "", "medium", expectedClaude),
                     ),
-                defaultLevels = expectedClaude,
             ),
             effort,
         )

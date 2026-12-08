@@ -150,8 +150,6 @@ func (c *Conversation) joinRequests(mode string) []map[string]any {
 	}
 	if c.effort != "" {
 		out = append(out, control("apply_flag_settings", "settings", map[string]any{"effortLevel": c.effort}))
-	} else if c.effortReset {
-		out = append(out, control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}))
 	}
 	return out
 }
@@ -183,8 +181,17 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for _, body := range c.joinRequests(mode) {
 		join = append(join, p.requestLine(body, nil))
 	}
+	var onJoinFor func(host.Meta) [][]byte
+	if c.effort == "" {
+		onJoinFor = func(meta host.Meta) [][]byte {
+			if meta.UserEffort == "" {
+				return nil
+			}
+			return [][]byte{p.requestLine(control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}), nil)}
+		}
+	}
 	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
-		Args: c.launchArgs(mode, o), Env: env, OnJoin: join})
+		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor})
 	if err != nil {
 		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
@@ -193,7 +200,6 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
-	c.effortReset = false
 	c.processStarted(p, c.carriedUsage(), o.CompactPercent)
 	return p
 }

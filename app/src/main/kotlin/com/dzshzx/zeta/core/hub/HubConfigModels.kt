@@ -103,16 +103,14 @@ data class HubEffortRow(
 
 /**
  * 从 `zeta-hub` 的 `claudecfg.defaults` / `claudecfg.effort` 返回的默认思考强度配置统一投影（对应
- * `hub/claudecfg.EffortConfig`）。
+ * `hub/claudecfg.EffortConfig`）；`inlineLevels` 非空即表示内联思考强度下拉可见。
  */
 @Immutable
 data class HubEffortConfig(
     val mode: String = "",
     val rows: List<HubEffortRow> = emptyList(),
-    val inlineVisible: Boolean = false,
     val inlineValue: String = "",
     val inlineLevels: List<String> = emptyList(),
-    val defaultLevels: List<String> = emptyList(),
 )
 
 /** 从 `zeta-hub` 的 `claudecfg.defaults` 返回的设备本地偏好与远端默认值合并快照。 */
@@ -248,10 +246,8 @@ internal object HubConfigDecoder {
                         levels = row.levels.orEmpty(),
                     )
                 },
-            inlineVisible = wire.inlineVisible,
             inlineValue = wire.inlineValue,
             inlineLevels = wire.inlineLevels.orEmpty(),
-            defaultLevels = wire.defaultLevels.orEmpty(),
         )
 
     fun decodeModels(obj: JsonObject): HubModelChoices {

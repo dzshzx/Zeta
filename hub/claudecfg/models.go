@@ -3,7 +3,6 @@ package claudecfg
 import (
 	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -27,37 +26,33 @@ type EffortRow struct {
 }
 
 // EffortConfig 是默认思考强度配置页（EffortFixed）与内联下拉（EffortPerModel）的跨端统一投影。
+// InlineLevels 非空即表示内联思考强度下拉可见。
 type EffortConfig struct {
-	Mode          string      `json:"mode,omitempty"`
-	Rows          []EffortRow `json:"rows"`
-	InlineVisible bool        `json:"inlineVisible,omitempty"`
-	InlineValue   string      `json:"inlineValue,omitempty"`
-	InlineLevels  []string    `json:"inlineLevels,omitempty"`
-	DefaultLevels []string    `json:"defaultLevels,omitempty"`
+	Mode         string      `json:"mode,omitempty"`
+	Rows         []EffortRow `json:"rows"`
+	InlineValue  string      `json:"inlineValue,omitempty"`
+	InlineLevels []string    `json:"inlineLevels,omitempty"`
 }
 
 // BuildEffortConfig 统一计算某工具的新对话默认思考强度配置：
 //   - EffortFixed：按模型清单顺序聚合重复 ID，过滤不支持且未配置的模型与未单独配置的旧版模型（均归入末尾「其他模型」全局默认），合并已下线配置并在末尾追加「其他模型」行；
-//   - EffortPerModel：仅在非中转且默认模型明确支持可调思考强度时展示内联下拉（按精确匹配与变体后缀回落两轮匹配）。
+//   - EffortPerModel：仅在非中转且默认模型明确支持可调思考强度时返回非空 InlineLevels（按精确匹配与变体后缀回落两轮匹配）。
 func BuildEffortConfig(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) EffortConfig {
-	defaultLevels := normalizeEffortLevels(info.Caps.EffortLevels)
-	if info.Caps.Effort == sessionproto.EffortFixed && len(defaultLevels) == 0 {
-		defaultLevels = slices.Clone(sessionproto.KnownEffortLevels)
-	}
 	out := EffortConfig{
-		Mode:          info.Caps.Effort,
-		Rows:          []EffortRow{},
-		DefaultLevels: defaultLevels,
+		Mode: info.Caps.Effort,
+		Rows: []EffortRow{},
 	}
 	switch info.Caps.Effort {
 	case sessionproto.EffortFixed:
-		out.Rows = buildFixedEffortRows(info, source, models, defaults, defaultLevels)
+		out.Rows = buildFixedEffortRows(info, source, models, defaults)
 	case sessionproto.EffortPerModel:
 		if source == ModelSourceHarness && defaults.Model != "" && defaults.Model != chat.DefaultModel && !chat.IsOrchestratorModel(defaults.Model) {
-			if levels := matchPerModelEffortLevels(models, defaults.Model); len(levels) > 0 {
-				out.InlineVisible = true
+			if m, ok := chat.MatchModelTarget(models, defaults.Model,
+				func(c chat.ModelChoice) (string, string) { return c.Value, c.ID },
+				func(c chat.ModelChoice) bool { return len(chat.NormalizeEffortLevels(c.EffortLevels)) > 0 },
+			); ok {
 				out.InlineValue = defaults.Effort
-				out.InlineLevels = levels
+				out.InlineLevels = chat.NormalizeEffortLevels(m.EffortLevels)
 			}
 		}
 	}
@@ -73,7 +68,11 @@ type effortModelAgg struct {
 	hasDeny    bool
 }
 
-func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults, defaultLevels []string) []EffortRow {
+func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) []EffortRow {
+	defaultLevels := chat.NormalizeEffortLevels(info.Caps.EffortLevels)
+	if len(defaultLevels) == 0 {
+		defaultLevels = slices.Clone(sessionproto.KnownEffortLevels)
+	}
 	configured := make(map[string]string, len(defaults.Efforts))
 	for _, e := range defaults.Efforts {
 		if e.Model != "" {
@@ -85,7 +84,7 @@ func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models [
 	listed := make(map[string]bool, len(aggs)+len(defaults.Efforts))
 
 	for _, agg := range aggs {
-		levels := resolveAggEffortLevels(info, agg, defaultLevels)
+		levels := resolveAggEffortLevels(info, agg)
 		val := configured[agg.id]
 		if (len(levels) == 0 || agg.older) && val == "" {
 			continue
@@ -108,7 +107,7 @@ func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models [
 			Model:  e.Model,
 			Title:  cmp.Or(chat.ReadableModel(e.Model), e.Model),
 			Value:  e.Level,
-			Levels: nonNilStrings(fallbackEffortLevels(info, e.Model, defaultLevels)),
+			Levels: nonNilStrings(chat.FallbackEffortLevels(info, e.Model)),
 		})
 	}
 
@@ -140,7 +139,7 @@ func aggregateEffortModels(models []chat.ModelChoice, source string) []effortMod
 			out[idx].older = false
 		}
 		if m.EffortLevels != nil {
-			if norm := normalizeEffortLevels(m.EffortLevels); len(norm) > 0 {
+			if norm := chat.NormalizeEffortLevels(m.EffortLevels); len(norm) > 0 {
 				if !out[idx].hasSupport {
 					out[idx].levels = norm
 					out[idx].hasSupport = true
@@ -153,14 +152,14 @@ func aggregateEffortModels(models []chat.ModelChoice, source string) []effortMod
 	return out
 }
 
-func resolveAggEffortLevels(info sessionproto.HarnessInfo, agg effortModelAgg, defaultLevels []string) []string {
+func resolveAggEffortLevels(info sessionproto.HarnessInfo, agg effortModelAgg) []string {
 	if agg.hasSupport {
 		return agg.levels
 	}
 	if agg.hasDeny {
 		return []string{}
 	}
-	return fallbackEffortLevels(info, agg.id, defaultLevels)
+	return chat.FallbackEffortLevels(info, agg.id)
 }
 
 func effortModelTitle(m chat.ModelChoice, source string) string {
@@ -174,45 +173,6 @@ func effortModelTitle(m chat.ModelChoice, source string) string {
 		return m.IDName
 	}
 	return cmp.Or(m.Label, m.ID)
-}
-
-func fallbackEffortLevels(info sessionproto.HarnessInfo, modelID string, defaultLevels []string) []string {
-	if chat.IsOrchestratorModel(modelID) {
-		return []string{}
-	}
-	lower := strings.ToLower(strings.TrimSpace(modelID))
-	for _, rule := range info.ModelEfforts {
-		if rule.Match == "" || strings.Contains(lower, strings.ToLower(rule.Match)) {
-			return nonNilStrings(normalizeEffortLevels(rule.Levels))
-		}
-	}
-	return nonNilStrings(slices.Clone(defaultLevels))
-}
-
-func matchPerModelEffortLevels(models []chat.ModelChoice, target string) []string {
-	if levels, matched := matchExactEffortLevels(models, target); matched {
-		return levels
-	}
-	if base, _, ok := sessionproto.SplitEffortVariant(target); ok {
-		levels, _ := matchExactEffortLevels(models, base)
-		return levels
-	}
-	return nil
-}
-
-func matchExactEffortLevels(models []chat.ModelChoice, target string) (levels []string, matched bool) {
-	for _, m := range models {
-		if m.Value != target && (m.ID == "" || m.ID != target) {
-			continue
-		}
-		matched = true
-		if m.EffortLevels != nil {
-			if norm := normalizeEffortLevels(m.EffortLevels); len(norm) > 0 {
-				return norm, true
-			}
-		}
-	}
-	return nil, matched
 }
 
 func nonNilStrings(s []string) []string {
@@ -239,7 +199,7 @@ func OrchestratorModels(models []chat.ModelChoice) []OrchestratorModel {
 		if m.Value == "" || m.Value == "default" || m.Orchestrator || chat.IsOrchestratorModel(m.Value) {
 			continue
 		}
-		levels := normalizeEffortLevels(m.EffortLevels)
+		levels := chat.NormalizeEffortLevels(m.EffortLevels)
 		out = append(out, OrchestratorModel{
 			Value:         m.Value,
 			Label:         m.Label,
@@ -253,23 +213,11 @@ func OrchestratorModels(models []chat.ModelChoice) []OrchestratorModel {
 
 // MatchOrchestratorModel 按两轮匹配可选基础模型（先精确匹配 Value 或非空 ID，未命中时再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）。
 func MatchOrchestratorModel(models []OrchestratorModel, target string) *OrchestratorModel {
-	if target == "" {
-		return nil
-	}
-	match := func(want string) *OrchestratorModel {
-		for i := range models {
-			m := &models[i]
-			if m.Value == want || (m.ID != "" && m.ID == want) {
-				return m
-			}
-		}
-		return nil
-	}
-	if m := match(target); m != nil {
-		return m
-	}
-	if base, _, ok := sessionproto.SplitEffortVariant(target); ok {
-		return match(base)
+	if m, ok := chat.MatchModelTarget(models, target,
+		func(m OrchestratorModel) (string, string) { return m.Value, m.ID },
+		nil,
+	); ok {
+		return &m
 	}
 	return nil
 }
@@ -287,19 +235,6 @@ func ResolveOrchestratorEffort(models []OrchestratorModel, pickedModel, curEffor
 		return curEffort
 	}
 	return matched.DefaultEffort
-}
-
-func normalizeEffortLevels(allowed []string) []string {
-	if len(allowed) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(allowed))
-	for _, lv := range sessionproto.KnownEffortLevels {
-		if slices.Contains(allowed, lv) {
-			out = append(out, lv)
-		}
-	}
-	return out
 }
 
 func defaultOrchestratorEffort(levels []string) string {
