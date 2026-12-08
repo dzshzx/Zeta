@@ -166,7 +166,7 @@ private fun ReplyRow(
     }
 }
 
-/** 问题气泡：右下角收尖，其余三角 14dp。 */
+/** 问题气泡：右下角收尖，其余三角 16dp。 */
 private val QuestionShape =
     SquircleShape(
         topStart = ZetaCorner.Card,

@@ -91,60 +91,24 @@ func TestShapeInnerAndSegment(t *testing.T) {
 }
 
 var (
-	radiusCallRe = regexp.MustCompile(`\.?Radius\(([^)]*)\)`)
-	sizeCallRe   = regexp.MustCompile(`\.Size\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
-	heightCallRe = regexp.MustCompile(`\.Height\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
+	radiusStartRe = regexp.MustCompile(`(?:\.|^|\s)Radius\(`)
+	sizeNumRe     = regexp.MustCompile(`\.Size\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
+	sizeIdentRe   = regexp.MustCompile(`\.Size\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)`)
+	heightNumRe   = regexp.MustCompile(`\.Height\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
 )
 
 // TestNoFixedRadiusInUI 守门：除 widget/shape.go 内部实现、胶囊（RadiusPill）与正圆/半高胶囊外，
-// 禁止在 windows/internal/ui 中直接写固定曲率 .Radius(...)（含跨行链式调用），须经 widget.Surface 或 widget.PaintImage 绘制连续圆角。
+// 禁止在 windows/internal/ui 中直接写固定曲率 .Radius(...)（含跨行链式与多行参数调用），须经 widget.Surface 或 widget.PaintImage 绘制连续圆角。
 func TestNoFixedRadiusInUI(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	var violations []string
 	err := filepath.WalkDir(uiRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
+		if err != nil || d.IsDir() {
 			return err
 		}
-		if d.IsDir() {
-			return nil
-		}
-		name := d.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			return nil
-		}
-		rel, err := filepath.Rel(uiRoot, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "widget/shape.go" {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		lines := strings.Split(string(data), "\n")
-		for i, line := range lines {
-			code := stripLineComment(line)
-			trimmed := strings.TrimSpace(code)
-			// 匹配同行 `.Radius(...)` 或跨行链式调用行首 `Radius(...)`
-			for _, m := range radiusCallRe.FindAllStringSubmatchIndex(code, -1) {
-				matchText := code[m[0]:m[1]]
-				if !strings.HasPrefix(matchText, ".") {
-					if m[0] != strings.Index(code, trimmed) || i == 0 || !strings.HasSuffix(strings.TrimSpace(stripLineComment(lines[i-1])), ".") {
-						continue
-					}
-				}
-				arg := strings.TrimSpace(code[m[2]:m[3]])
-				stmt := chainedStatement(lines, i)
-				if isAllowedCircleOrPillRadius(stmt, arg) {
-					continue
-				}
-				violations = append(violations, rel+":"+strconv.Itoa(i+1)+": 禁止非正圆/非胶囊固定圆角 .Radius("+arg+")")
-			}
-		}
-		return nil
+		found, checkErr := checkFixedRadiusFile(uiRoot, path, d.Name())
+		violations = append(violations, found...)
+		return checkErr
 	})
 	if err != nil {
 		t.Fatalf("遍历 %s 失败：%v", uiRoot, err)
@@ -152,6 +116,84 @@ func TestNoFixedRadiusInUI(t *testing.T) {
 	if len(violations) > 0 {
 		t.Fatalf("发现 %d 处未走连续曲率封装的 .Radius(...) 调用：\n%s", len(violations), strings.Join(violations, "\n"))
 	}
+}
+
+func checkFixedRadiusFile(uiRoot, path, name string) ([]string, error) {
+	if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		return nil, nil
+	}
+	rel, err := filepath.Rel(uiRoot, path)
+	if err != nil {
+		return nil, err
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "widget/shape.go" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	var violations []string
+	for i := range lines {
+		violations = append(violations, checkFixedRadiusLine(rel, lines, i)...)
+	}
+	return violations, nil
+}
+
+func checkFixedRadiusLine(rel string, lines []string, i int) []string {
+	code := stripLineComment(lines[i])
+	trimmed := strings.TrimSpace(code)
+	var out []string
+	for _, loc := range radiusStartRe.FindAllStringIndex(code, -1) {
+		matchText := code[loc[0]:loc[1]]
+		if !strings.Contains(matchText, ".") {
+			if !isChainedRadiusCall(code, trimmed, loc[0], lines, i) {
+				continue
+			}
+		}
+		arg := extractCallArg(lines, i, loc[1])
+		stmt := chainedStatement(lines, i)
+		if isAllowedCircleOrPillRadius(stmt, arg) {
+			continue
+		}
+		out = append(out, rel+":"+strconv.Itoa(i+1)+": 禁止非正圆/非胶囊固定圆角 .Radius("+arg+")")
+	}
+	return out
+}
+
+func isChainedRadiusCall(code, trimmed string, start int, lines []string, i int) bool {
+	leadIdx := strings.Index(code, trimmed)
+	if start > leadIdx || i == 0 {
+		return false
+	}
+	return strings.HasSuffix(strings.TrimSpace(stripLineComment(lines[i-1])), ".")
+}
+
+func extractCallArg(lines []string, lineIdx, col int) string {
+	var b strings.Builder
+	depth := 1
+	for i := lineIdx; i < len(lines); i++ {
+		code := stripLineComment(lines[i])
+		if i == lineIdx {
+			code = code[col:]
+		}
+		for _, ch := range code {
+			switch ch {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					return strings.TrimSpace(b.String())
+				}
+			}
+			b.WriteRune(ch)
+		}
+		b.WriteByte(' ')
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func chainedStatement(lines []string, idx int) string {
@@ -177,25 +219,42 @@ func stripLineComment(line string) string {
 	return line
 }
 
-func isAllowedCircleOrPillRadius(line, arg string) bool {
+func isAllowedCircleOrPillRadius(stmt, arg string) bool {
 	if arg == "RadiusPill" || arg == "widget.RadiusPill" {
 		return true
 	}
-	if strings.HasSuffix(strings.ReplaceAll(arg, " ", ""), "/2") {
-		return true
+	compact := strings.ReplaceAll(arg, " ", "")
+	if base, ok := strings.CutSuffix(compact, "/2"); ok {
+		return matchesSquareSizeIdent(stmt, base)
 	}
 	r, err := strconv.ParseFloat(arg, 64)
 	if err != nil || r <= 0 {
 		return false
 	}
-	for _, sm := range sizeCallRe.FindAllStringSubmatch(line, -1) {
+	return matchesNumericCircleOrCapsule(stmt, r)
+}
+
+func matchesSquareSizeIdent(stmt, ident string) bool {
+	if ident == "size" && strings.Contains(stmt, "b.Radius(size / 2)") {
+		return true
+	}
+	for _, sm := range sizeIdentRe.FindAllStringSubmatch(stmt, -1) {
+		if sm[1] == ident && sm[2] == ident {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesNumericCircleOrCapsule(stmt string, r float64) bool {
+	for _, sm := range sizeNumRe.FindAllStringSubmatch(stmt, -1) {
 		w, errW := strconv.ParseFloat(sm[1], 64)
 		h, errH := strconv.ParseFloat(sm[2], 64)
 		if errW == nil && errH == nil && math.Abs(min(w, h)-2*r) < 1e-4 {
 			return true
 		}
 	}
-	for _, hm := range heightCallRe.FindAllStringSubmatch(line, -1) {
+	for _, hm := range heightNumRe.FindAllStringSubmatch(stmt, -1) {
 		h, errH := strconv.ParseFloat(hm[1], 64)
 		if errH == nil && math.Abs(h-2*r) < 1e-4 {
 			return true

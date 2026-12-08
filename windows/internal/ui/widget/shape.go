@@ -119,6 +119,7 @@ func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, open
 		return s.Inner(inset).fillPathAt(p, x+inset, y+inset, w-2*inset, h-2*inset)
 	}
 	p.Reset()
+	p.Cap(ui.ButtCap)
 	ix, iw := x+inset, w-2*inset
 	if iw <= 0 || h <= 0 {
 		return p
@@ -134,7 +135,7 @@ func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, open
 		return p
 	}
 	inner := s.Inner(inset)
-	minHalf := min(iw, h) * 0.5
+	minHalf := min(iw*0.5, h-inset)
 	if openBottom {
 		iy := y + inset
 		tl := cornerTile(inner.Radii[0], minHalf)

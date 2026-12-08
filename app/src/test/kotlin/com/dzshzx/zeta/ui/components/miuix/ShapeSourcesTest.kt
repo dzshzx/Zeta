@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components.miuix
 import com.dzshzx.zeta.sourcesMatching
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -15,11 +16,13 @@ import org.junit.Test
 class ShapeSourcesTest {
     private val fixedCurvature =
         Regex(
-            """\b(RoundedCornerShape|AbsoluteRoundedCornerShape|drawRoundRect|addRoundRect)\b|smoothing\s*=\s*0f""",
+            """\b(RoundedCornerShape|AbsoluteRoundedCornerShape|drawRoundRect|addRoundRect)\b|smoothing\s*=\s*0(?:\.0+)?[fF]\b""",
         )
 
     private val directGlassDialogButton =
-        Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialogButton|\*)$""")
+        Regex(
+            """^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialogButton|\*)$|\bGlassDialogButton\s*\(""",
+        )
 
     private val rawSwiftCorners =
         Regex(
@@ -45,6 +48,7 @@ class ShapeSourcesTest {
     @Test
     fun noRawOrCircularCornerShapesInIosSources() {
         val iosDir = File("../ios/Zeta")
+        assertTrue("找不到 iOS 源码目录：${iosDir.path}", iosDir.isDirectory)
         val offending =
             iosDir
                 .walk()

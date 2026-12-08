@@ -1,6 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -226,15 +230,16 @@ private fun FieldBox(
         if (showCompactPlaceholder) ({ trailingWidthPx.intValue = it }) else null
     val trailingSlot: (@Composable () -> Unit)? =
         if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
-    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框；悬浮窗关闭 RuntimeShader 超椭圆时用纯 CPU Path 保持连续曲率
-    val (containerMod, innerBg) = fieldSurface(modifier)
+    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框；悬浮窗关闭 RuntimeShader 超椭圆时用纯 CPU Path 保持连续曲率底色与聚焦描边
+    val interactionSource = remember { MutableInteractionSource() }
+    val (containerMod, fieldColors) = fieldSurface(modifier, interactionSource)
     Box(containerMod, propagateMinConstraints = true) {
         MiuixTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = compactLabelSemantics(compact, label),
             insideMargin = margin,
-            colors = TextFieldDefaults.textFieldColors(backgroundColor = innerBg),
+            colors = fieldColors,
             label = if (compact) "" else label,
             textStyle = textStyle,
             useLabelAsPlaceholder = true,
@@ -248,6 +253,7 @@ private fun FieldBox(
             minLines = lines.minLines,
             visualTransformation =
                 if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+            interactionSource = interactionSource,
         )
         if (showCompactPlaceholder) {
             CompactPlaceholder(
@@ -306,12 +312,30 @@ private fun compactLabelSemantics(compact: Boolean, label: String): Modifier =
     else Modifier
 
 private val FieldCpuSquircleShape = SquircleShape(TextFieldDefaults.CornerRadius)
+private val FieldFocusBorderWidth = 2.dp
 
 @Composable
-private fun fieldSurface(modifier: Modifier): Pair<Modifier, Color> {
+private fun fieldSurface(
+    modifier: Modifier,
+    interactionSource: MutableInteractionSource,
+): Pair<Modifier, top.yukonga.miuix.kmp.basic.TextFieldColors> {
     val bgColor = fieldBackground()
-    return if (LocalSquircleEnabled.current) modifier to bgColor
-    else modifier.clip(FieldCpuSquircleShape).background(bgColor) to Color.Transparent
+    if (LocalSquircleEnabled.current) {
+        return modifier to TextFieldDefaults.textFieldColors(backgroundColor = bgColor)
+    }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val borderWidth by animateDpAsState(if (focused) FieldFocusBorderWidth else 0.dp)
+    val borderMod =
+        if (borderWidth > 0.dp) {
+            Modifier.border(borderWidth, MiuixTheme.colorScheme.primary, FieldCpuSquircleShape)
+        } else {
+            Modifier
+        }
+    return modifier.clip(FieldCpuSquircleShape).background(bgColor).then(borderMod) to
+        TextFieldDefaults.textFieldColors(
+            backgroundColor = Color.Transparent,
+            borderColor = Color.Transparent,
+        )
 }
 
 /**

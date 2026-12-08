@@ -119,6 +119,7 @@ private fun squircleOutline(
     bottomRight: Float,
     bottomLeft: Float,
 ): Outline {
+    if (size.width <= 0f || size.height <= 0f) return Outline.Rectangle(size.toRect())
     val limit = minOf(size.width, size.height) / 2f
     val tl = topLeft.coerceIn(0f, limit)
     val tr = topRight.coerceIn(0f, limit)

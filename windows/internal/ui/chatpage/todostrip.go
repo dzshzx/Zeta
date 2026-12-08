@@ -81,7 +81,7 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 			headPadX := stripContentX - stripEdgeX
 			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).MinHeight(widget.FlatMD).
 				Padding(6, headPadX, 6, headPadX).Gap(8).AlignItems(ui.Center).
-				Radius(widget.FlatMD / 2).Cursor(ui.CursorPointer).Expanded(s.expanded)
+				Radius(widget.RadiusPill).Cursor(ui.CursorPointer).Expanded(s.expanded)
 			switch {
 			case head.Pressed():
 				head.Background(k.Press)
