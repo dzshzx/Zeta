@@ -117,6 +117,11 @@ while IFS= read -r line; do
       sleep 60
       exit 0
       ;;
+    *'"cmd":"ignore_term"'*)
+      trap '' TERM
+      echo '{"type":"ignoring_term"}'
+      exec sleep 60
+      ;;
     *'"cmd":"big_stderr"'*)
       head -c 70000 /dev/zero | tr '\0' 'E' >&2
       printf '\nTAIL_MARKER\n' >&2
@@ -700,4 +705,132 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("bridgeChild.Kill 后仍残留带 ZETA_HOST=%s 的子进程：%v", mark, findMarkedPIDs(mark))
+}
+
+func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGrace, unopenedIdle, idleStep time.Duration) (*daemon, <-chan struct{}, *int) {
+	t.Helper()
+	dir := HostDir(home, testName, key)
+	d, err := newDaemon(home, testName, dir, sessionproto.HarnessClaude, DaemonConfig{Key: key, Cwd: cwd})
+	if err != nil {
+		t.Fatalf("newDaemon: %v", err)
+	}
+	d.stopGrace = stopGrace
+	d.termGrace = termGrace
+	d.unopenedIdle = unopenedIdle
+	d.idleStep = idleStep
+	runDone := make(chan struct{})
+	exitCode := new(int)
+	go func() {
+		*exitCode = d.run()
+		close(runDone)
+	}()
+	t.Cleanup(func() {
+		d.requestStop(false)
+		select {
+		case <-runDone:
+		case <-time.After(waitLimit):
+			d.child.Kill()
+		}
+	})
+	return d, runDone, exitCode
+}
+
+func TestDaemonUnopenedIdleLimitAndZeroIdleMinutes(t *testing.T) {
+	if got := (&daemon{}).effectiveUnopenedIdle(); got != unopenedIdleLimit {
+		t.Fatalf("零值 unopenedIdle 应回退为 %s，实际 %s", unopenedIdleLimit, got)
+	}
+	if got := (&daemon{unopenedIdle: 25 * time.Millisecond}).effectiveUnopenedIdle(); got != 25*time.Millisecond {
+		t.Fatalf("注入 unopenedIdle 应为 25ms，实际 %s", got)
+	}
+
+	mgr, home := setupDaemonTest(t, true)
+	idleFile := filepath.Join(home, ".config", testName, "idle-minutes")
+	writeFile(t, idleFile, "0\n", 0o644)
+
+	cwd := t.TempDir()
+	_, runDone, exitCode := startInProcessDaemon(t, home, "unopened0", cwd, 10*time.Millisecond, 10*time.Millisecond, 25*time.Millisecond, 5*time.Millisecond)
+
+	s, err := mgr.Attach("unopened0", 1)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello（未产生 session_id，满足 unopenedDone）
+
+	snap, err := mgr.Snapshot("unopened0")
+	if err != nil || snap.Meta.Session != "" || snap.Attachers != 1 {
+		t.Fatalf("断开接入方前快照异常: snap=%+v err=%v", snap, err)
+	}
+
+	// idle-minutes=0 表示禁用空闲回收：即使未建会话且已越过 unopenedIdle，也必须保持存活。
+	s.Leave()
+	select {
+	case <-runDone:
+		t.Fatalf("idle-minutes=0 时不应自动退出（退出码 %d）", *exitCode)
+	case <-time.After(60 * time.Millisecond):
+	}
+	if _, err := mgr.Snapshot("unopened0"); err != nil {
+		t.Fatalf("idle-minutes=0 下守护进程应仍在运行: %v", err)
+	}
+
+	// 打开空闲回收（大值 1000 tick）后，未建出会话的空托管进程应在 unopenedIdle 到点时立即回收，无需等满 limit。
+	writeFile(t, idleFile, "1000\n", 0o644)
+	select {
+	case <-runDone:
+		if *exitCode != 0 {
+			t.Fatalf("daemon 退出码 = %d, want 0", *exitCode)
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("未建出会话的托管进程未按 unopenedIdle 提前自动退出")
+	}
+	if _, err := os.Stat(HostDir(home, testName, "unopened0")); !os.IsNotExist(err) {
+		t.Fatalf("托管目录未清理: %v", err)
+	}
+}
+
+func TestDaemonTermGraceEscalatesToSIGKILL(t *testing.T) {
+	if got := (&daemon{}).effectiveTermGrace(); got != termGrace {
+		t.Fatalf("零值 termGrace 应回退为 %s，实际 %s", termGrace, got)
+	}
+	if got := (&daemon{termGrace: 30 * time.Millisecond}).effectiveTermGrace(); got != 30*time.Millisecond {
+		t.Fatalf("注入 termGrace 应为 30ms，实际 %s", got)
+	}
+
+	mgr, home := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+	_, runDone, exitCode := startInProcessDaemon(t, home, "killterm", cwd, 10*time.Millisecond, 30*time.Millisecond, 0, time.Second)
+
+	s, err := mgr.Attach("killterm", 1)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello
+
+	s.Send([]byte(`{"cmd":"ignore_term"}`))
+	ignLine, ok := waitEvent(t, s.Events()).(Line)
+	if !ok || !strings.Contains(string(ignLine.Data), `"ignoring_term"`) {
+		t.Fatalf("未进入忽略 SIGTERM 状态: %#v", ignLine)
+	}
+
+	if err := mgr.Stop("killterm", false); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	ex, ok := waitEvent(t, s.Events()).(Exit)
+	wantCode := 128 + int(syscall.SIGKILL)
+	if !ok || ex.Code != wantCode {
+		t.Fatalf("忽略 SIGTERM 后应升级为 SIGKILL(退出码 %d)，实际: %#v", wantCode, ex)
+	}
+
+	select {
+	case <-runDone:
+		if *exitCode != 0 {
+			t.Fatalf("daemon 退出码 = %d, want 0", *exitCode)
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("等待 daemon 收尾退出超时")
+	}
+	if _, err := os.Stat(HostDir(home, testName, "killterm")); !os.IsNotExist(err) {
+		t.Fatalf("托管目录未清理: %v", err)
+	}
 }

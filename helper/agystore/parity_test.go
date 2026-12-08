@@ -1,9 +1,14 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 func TestToolIDPairingInTimeline(t *testing.T) {
@@ -75,5 +80,131 @@ func TestIsAgySessionCmdline(t *testing.T) {
 		if got := IsAgySessionCmdline(tc.argv); got != tc.want {
 			t.Errorf("IsAgySessionCmdline(%q) = %v, want %v", tc.argv, got, tc.want)
 		}
+	}
+}
+
+func TestTimelineParityItemsNormalizedToolsAndUsage(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "proj")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plugCfg := filepath.Join(ws, ".agents", "plugins", "demo_plug", "mcp_config.json")
+	if err := os.MkdirAll(filepath.Dir(plugCfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plugCfg, []byte(`{"mcpServers":{"phone_ws_helper":{}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	agyDir := Dir(home)
+	id := "44444444-5555-6666-7777-888888888888"
+	path := writeTestTranscript(t, agyDir, id,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T10:00:00Z","content":"<user_information>\nCommand Working Directory: `+ws+`\n</user_information>\n<USER_REQUEST>检查设备</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T10:00:01Z","model":"gemini-4-pro","thinking":"先查设备再读文件","input_tokens":-10,"cache_read_tokens":2000,"output_tokens":0,"thought_tokens":80,"tool_calls":[{"id":"c1","name":"call_mcp_tool","args":{"ServerName":"\"phone\"","ToolName":"\"shell\"","Arguments":"\"{\\\"command\\\":\\\"id\\\"}\""}},{"id":"c2","name":"mcp_phone_ws_helper_find_device","args":{"q":"\"pixel\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T10:00:02Z","tool_call_id":"c1","content":"uid=1000"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"ERROR","created_at":"2026-12-08T10:00:03Z","tool_call_id":"c2","output":"device offline"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T10:00:04Z","model":"gemini-4-pro","content":"设备检查结束。","input_tokens":500,"cache_read_tokens":1000,"output_tokens":120,"thought_tokens":30}`,
+	)
+
+	tl, err := ReadTimeline(path)
+	if err != nil {
+		t.Fatalf("ReadTimeline: %v", err)
+	}
+	r := transcript.New("h-")
+	tr := usage.New()
+	for _, ev := range tl.Events {
+		if len(ev.Raw) > 0 {
+			tr.ObserveHistory(ev.Raw)
+		}
+		if ev.Type == "assistant" && ev.Message != nil {
+			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
+		} else if ev.Type == "user" && ev.Message != nil {
+			r.ApplyUser(*ev.Message, true, transcript.UserOptions{UUID: ev.UUID, At: ev.Timestamp})
+		}
+	}
+	r.FinishTurn(false)
+	tr.FinishHistory()
+
+	if len(r.Items) != 3 {
+		t.Fatalf("items len = %d, want 3 (user + work + answer): %#v", len(r.Items), r.Items)
+	}
+	if r.Items[0].Kind != transcript.KindUser || r.Items[0].Text != "检查设备" {
+		t.Fatalf("item[0] = %#v", r.Items[0])
+	}
+	work := r.Items[1]
+	if work.Kind != transcript.KindWork || len(work.Steps) != 3 {
+		t.Fatalf("item[1] work = %#v", work)
+	}
+	if work.Steps[0].Kind != transcript.StepThinking || work.Steps[0].Text != "先查设备再读文件" {
+		t.Fatalf("step[0] thinking = %#v", work.Steps[0])
+	}
+	if work.Steps[1].Name != "mcp__phone__shell" || work.Steps[1].Status != transcript.ToolSuccess || work.Steps[1].Result != "uid=1000" {
+		t.Fatalf("step[1] shell = %#v", work.Steps[1])
+	}
+	var shellIn map[string]any
+	if err := json.Unmarshal(work.Steps[1].Input, &shellIn); err != nil {
+		t.Fatalf("unmarshal shell input: %v", err)
+	}
+	if argsMap, ok := shellIn["Arguments"].(map[string]any); !ok || argsMap["command"] != "id" {
+		t.Fatalf("shell Arguments not unpacked to object: %#v", shellIn)
+	}
+	if work.Steps[2].Name != "mcp__phone_ws_helper__find_device" || work.Steps[2].Status != transcript.ToolFailed || work.Steps[2].Result != "device offline" {
+		t.Fatalf("step[2] ws helper = %#v", work.Steps[2])
+	}
+	if r.Items[2].Kind != transcript.KindAnswer || r.Items[2].Text != "设备检查结束。" {
+		t.Fatalf("item[2] answer = %#v", r.Items[2])
+	}
+
+	snap := tr.Snapshot(nil)
+	wantTotal := usage.Tokens{Input: 500, Output: 200, CacheRead: 3000, CacheWrite: 0}
+	if snap.Total != wantTotal {
+		t.Fatalf("usage Total = %+v, want %+v", snap.Total, wantTotal)
+	}
+}
+
+func TestDecodeToolArgsAndUnpackMCPArgumentsEdges(t *testing.T) {
+	if got := DecodeToolArgs(nil); len(got) != 0 {
+		t.Fatalf("DecodeToolArgs(nil) = %#v, want empty map", got)
+	}
+
+	decoded := DecodeToolArgs(map[string]any{
+		"Empty":    "",
+		"MultiTok": "10 20",
+		"Nested":   `{"k":"v","n":2}`,
+		"Arr":      `["a","b"]`,
+		"RawInt":   42,
+		"Plain":    "hello world",
+	})
+	if decoded["Empty"] != "" || decoded["MultiTok"] != "10 20" || decoded["RawInt"] != 42 || decoded["Plain"] != "hello world" {
+		t.Fatalf("DecodeToolArgs boundary mismatch: %#v", decoded)
+	}
+	if nested, ok := decoded["Nested"].(map[string]any); !ok || nested["k"] != "v" {
+		t.Fatalf("Nested = %#v", decoded["Nested"])
+	}
+	if arr, ok := decoded["Arr"].([]any); !ok || !reflect.DeepEqual(arr, []any{"a", "b"}) {
+		t.Fatalf("Arr = %#v", decoded["Arr"])
+	}
+
+	cases := []struct {
+		name  string
+		input map[string]any
+		want  any
+	}{
+		{"spaced_json_object", map[string]any{"Arguments": "  {\"command\":\"id\"}  "}, map[string]any{"command": "id"}},
+		{"already_object", map[string]any{"Arguments": map[string]any{"a": "b"}}, map[string]any{"a": "b"}},
+		{"array_string_kept", map[string]any{"Arguments": "[1,2]"}, "[1,2]"},
+		{"malformed_json_kept", map[string]any{"Arguments": "{bad"}, "{bad"},
+		{"empty_string_kept", map[string]any{"Arguments": ""}, ""},
+		{"plain_string_kept", map[string]any{"Arguments": "plain"}, "plain"},
+		{"non_string_kept", map[string]any{"Arguments": 123}, 123},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unpackMCPArguments(tc.input)
+			if !reflect.DeepEqual(tc.input["Arguments"], tc.want) {
+				t.Fatalf("Arguments = %#v, want %#v", tc.input["Arguments"], tc.want)
+			}
+		})
 	}
 }

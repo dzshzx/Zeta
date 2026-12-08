@@ -64,9 +64,9 @@ func main() {
 	devices := host.NewDevices(config, helper)
 	devices.Device = host.ThisDevice()
 
-	// 后台 goroutine 的结果经窗口的 Update 回到主线程，改完重画
-	var win *mygo.Window
-	post := func(f func()) { win.Update(f) }
+	// 后台 goroutine 的结果经窗口的 Update 回到主线程，改完重画；窗口就绪前先暂存，就绪后按序排空
+	var uiPost poster
+	post := uiPost.post
 	run := func(f func()) { go f() }
 	h := hub.New(prefs, hub.Ports{Conn: devices, Files: devices, SSHConfig: config}, run, post)
 	app := zui.New(h, run, post)
@@ -96,9 +96,10 @@ func main() {
 		// 界面画出来之前先铺窗口底色，打开时不闪一下白。没有系统标题栏：侧栏和各页的顶栏就是标题栏，
 		// 系统自己的最小化、最大化、关闭按钮浮在右上角，和顶栏一样高（见 widget/titlebar.go）。窗口的位置、大小、
 		// 最大化记在 StateKey 下，下次打开时照旧；1280×860 只是第一次打开的大小。标题（任务栏、Alt+Tab 里的名字）测试版是 Zeta Dev
-		win = mygo.NewWindow(mygo.WindowOptions{Title: version.AppName(), Width: 1280, Height: 860, MinWidth: 720, MinHeight: 480,
+		win := mygo.NewWindow(mygo.WindowOptions{Title: version.AppName(), Width: 1280, Height: 860, MinWidth: 720, MinHeight: 480,
 			StateKey: "main", BackgroundColor: windowBackground(prefs), TitleBarStyle: mygo.TitleBarHidden,
 			TitleBarHeight: widget.TitleBarHeight, Content: ui.View(app.View)})
+		uiPost.attach(win.Update)
 		// 关窗口只是藏到托盘，后台照旧连着、发通知；托盘右键「退出」才退出（tray.go）。藏起来或真关时，
 		// 没存的草稿马上存盘（平时输入停下约一秒才存），拖过的侧栏宽度也存上
 		bg := &background{win: win, version: version, onVisible: app.SetVisible}
