@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -76,9 +77,13 @@ type subagentObserver struct {
 	logs         map[string]*subagentLog // 发起它的 Agent 调用 → 子代理
 	used         int                     // 看过的次序，留哪几个按它
 	ids          recent                  // Agent 调用 → 子代理 id（task_started 的 task_id、Agent 结果里的 agentId）
-	active       recent                  // 实时输出流里收到 task_started 且尚未收到新结局的子代理 id（压过磁盘旧 meta）
-	ended        recent                  // 子代理 id → task_notification 报的结局
-	parents      recent                  // 直接输入的命令的子代理消息挂的 parent_tool_use_id → 补出来的调用（见 observeTask）
+	active       recent            // 实时输出流里收到 task_started 且尚未收到新结局的子代理 id（压过磁盘旧 meta）
+	ended        recent            // 子代理 id → task_notification 报的结局
+	endErr       recent            // 子代理 id → task_notification 报的失败摘要（仅 status == "failed" 时记录）
+	eventSeq     uint64            // 实时结局与磁盘快照共享的单调逻辑序号，防止滞后快照抹除刚到的 task_notification
+	endedSeq     map[string]uint64 // 子代理 id → 最近一次写入 ended 的逻辑序号
+	endedSteps   map[string]int    // 子代理 id → 写入 ended 时观测到的步数基线
+	parents      recent            // 直接输入的命令的子代理消息挂的 parent_tool_use_id → 补出来的调用（见 observeTask）
 	pastSessions []string
 	pace         subagentPace // 零值时用 defaultSubagentPace；测试里调快
 }
@@ -108,10 +113,13 @@ type subagentLog struct {
 	call     *agentCall        // 发起它的 Agent 调用的参数，记录还没读到时先用它说话；还没找到时为 nil
 
 	// swarmMember：通过本对话 swarm 名册成员会话号打开（或命中名册）的子代理查看页
-	swarmMember bool
-	swarm       swarmMemberView
+	swarmMember  bool
+	swarm        swarmMemberView
+	swarmSteps   int
+	swarmSyncSeq uint64
 	// treeNode：执行树中对应的最新节点状态与元信息（如 /boost 或多层子代理）
-	treeNode *sessionproto.AgentTreeNode
+	treeNode    *sessionproto.AgentTreeNode
+	treeSyncSeq uint64
 
 	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
 	answerImages  map[string]*sessionproto.MarkdownImages
@@ -143,6 +151,7 @@ type subagentStatus struct {
 	Loaded   bool          `json:"loaded"`
 	Missing  bool          `json:"missing"`
 	Failure  string        `json:"failure,omitempty"`
+	Error    string        `json:"error,omitempty"`
 	File     string        `json:"file"`
 	Skipped  int           `json:"skipped"`
 	// Outcome 是结局：completed、failed、stopped；还没结束时省掉
@@ -254,9 +263,12 @@ func mergeSubagentLog(existing, l *subagentLog, agentID string) {
 	if !existing.swarmMember && l.swarmMember {
 		existing.swarmMember = true
 		existing.swarm = l.swarm
+		existing.swarmSteps = l.swarmSteps
+		existing.swarmSyncSeq = l.swarmSyncSeq
 	}
 	if existing.treeNode == nil && l.treeNode != nil {
 		existing.treeNode = l.treeNode
+		existing.treeSyncSeq = l.treeSyncSeq
 	}
 	for client, w := range l.watchers {
 		if _, exists := existing.watchers[client]; !exists {
@@ -401,10 +413,17 @@ func (s *subagentObserver) watch(client int, toolUseID string, watch bool) error
 	if desc.swarmMember {
 		l.swarmMember = true
 		l.swarm = desc.swarm
+		l.swarmSteps = desc.swarmSteps
+		if desc.swarm.status != "working" {
+			l.swarmSyncSeq = s.nextSeq()
+		}
 	}
 	if desc.treeNode != nil {
 		cp := *desc.treeNode
 		l.treeNode = &cp
+		if treeNodeTerminalOutcome(cp.Status) != "" {
+			l.treeSyncSeq = s.nextSeq()
+		}
 	}
 	l.watchers[client] = &subagentWatcher{toolUseID: toolUseID}
 	s.publish(l)
@@ -417,6 +436,7 @@ type resolvedDescendant struct {
 	callID      string
 	swarmMember bool
 	swarm       swarmMemberView
+	swarmSteps  int
 	treeNode    *sessionproto.AgentTreeNode
 }
 
@@ -478,6 +498,7 @@ func (s *subagentObserver) enrichDescendant(res *resolvedDescendant, id string) 
 		if snap, member, ok := s.host.lookupSwarm(id); ok {
 			res.swarmMember = true
 			res.swarm = swarmMemberViewOf(snap, member)
+			res.swarmSteps = member.Steps
 			matched = true
 		}
 	}
@@ -534,9 +555,33 @@ func (s *subagentObserver) syncSwarm(snap *sessionproto.SwarmSnapshot) {
 			continue
 		}
 		l.swarmMember = true
+		prevStatus := l.swarm.status
 		next := swarmMemberViewOf(snap, m)
-		changed := !next.equal(l.swarm)
+		changed := !next.equal(l.swarm) || l.swarmSteps != m.Steps
+		if ended := s.ended.get(aid); ended != "" {
+			switch m.Status {
+			case "working":
+				if m.Steps > s.endedSteps[aid] || (prevStatus != "" && prevStatus != "working") {
+					s.clearEnded(aid)
+					l.swarmSyncSeq = s.nextSeq()
+					changed = true
+				}
+			case "waiting":
+				s.clearEnded(aid)
+				l.swarmSyncSeq = s.nextSeq()
+				changed = true
+			case "killed":
+				l.swarmSyncSeq = s.nextSeq()
+				if ended != sessionproto.SubagentStopped {
+					s.clearEnded(aid)
+					changed = true
+				}
+			}
+		} else {
+			l.swarmSyncSeq = s.nextSeq()
+		}
 		l.swarm = next
+		l.swarmSteps = m.Steps
 		if changed && len(l.watchers) > 0 {
 			s.publish(l)
 			s.follow(l)
@@ -558,20 +603,127 @@ func (s *subagentObserver) syncAgentTree(snap *sessionproto.AgentTreeSnapshot) {
 		if !ok {
 			continue
 		}
+		var prevSteps int
+		var prevStatus string
+		if l.treeNode != nil {
+			prevSteps = l.treeNode.Steps
+			prevStatus = l.treeNode.Status
+		}
 		changed := l.treeNode == nil ||
 			l.treeNode.Status != n.Status ||
 			l.treeNode.Killed != n.Killed ||
 			l.treeNode.Model != n.Model ||
 			l.treeNode.Label != n.Label ||
 			l.treeNode.TypeName != n.TypeName ||
-			l.treeNode.Steps != n.Steps
+			l.treeNode.Steps != n.Steps ||
+			agentFailureText(l.treeNode.Failure) != agentFailureText(n.Failure)
+		if ended := s.ended.get(aid); ended != "" {
+			if term := treeNodeTerminalOutcome(n.Status); term != "" {
+				l.treeSyncSeq = s.nextSeq()
+				if term != ended {
+					s.clearEnded(aid)
+					changed = true
+				}
+			} else if n.Steps > s.endedSteps[aid] || (prevStatus != "" && treeNodeTerminalOutcome(prevStatus) != "") {
+				// 执行树在实时终态之后推进了新步骤或从终态恢复，清除过时的 ended 以便自愈
+				s.clearEnded(aid)
+				l.treeSyncSeq = s.nextSeq()
+				changed = true
+			}
+		} else {
+			l.treeSyncSeq = s.nextSeq()
+		}
 		cp := n
 		l.treeNode = &cp
 		if changed && len(l.watchers) > 0 {
 			s.publish(l)
-			s.follow(l)
+			if l.running {
+				s.follow(l)
+			} else if n.Steps > prevSteps || prevStatus != n.Status {
+				// 节点已处于非运行态但执行树报告了新步骤或状态迁移（如从旧终态自愈），主动补读一次增量条目与 meta
+				s.readNow(l)
+			}
 		}
 	}
+}
+
+func (s *subagentObserver) nextSeq() uint64 {
+	s.eventSeq++
+	return s.eventSeq
+}
+
+func (s *subagentObserver) recordEnded(id, status, summary string) {
+	if id == "" {
+		return
+	}
+	s.ended.put(id, status)
+	if status == sessionproto.SubagentFailed {
+		if trimmed := strings.TrimSpace(summary); trimmed != "" {
+			s.endErr.put(id, trimmed)
+		} else {
+			s.endErr.drop(id)
+		}
+	} else {
+		s.endErr.drop(id)
+	}
+	if s.endedSeq == nil {
+		s.endedSeq = map[string]uint64{}
+	}
+	if s.endedSteps == nil {
+		s.endedSteps = map[string]int{}
+	}
+	s.endedSeq[id] = s.nextSeq()
+	steps := 0
+	for _, l := range s.logs {
+		if s.agentID(l) != id {
+			continue
+		}
+		if l.treeNode != nil && l.treeNode.Steps > steps {
+			steps = l.treeNode.Steps
+		}
+		if l.swarmSteps > steps {
+			steps = l.swarmSteps
+		}
+	}
+	s.endedSteps[id] = steps
+	if len(s.endedSeq) > subagentMaxIDs {
+		for k := range s.endedSeq {
+			if s.ended.get(k) == "" {
+				delete(s.endedSeq, k)
+				delete(s.endedSteps, k)
+			}
+		}
+	}
+}
+
+func (s *subagentObserver) clearEnded(id string) {
+	if id == "" {
+		return
+	}
+	s.ended.drop(id)
+	s.endErr.drop(id)
+	delete(s.endedSeq, id)
+	delete(s.endedSteps, id)
+}
+
+func treeNodeTerminalOutcome(status string) string {
+	switch status {
+	case sessionproto.AgentNodeCompleted:
+		return sessionproto.SubagentCompleted
+	case sessionproto.AgentNodeFailed:
+		return sessionproto.SubagentFailed
+	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+		return sessionproto.SubagentStopped
+	default:
+		return ""
+	}
+}
+
+func agentFailureText(f *sessionproto.AgentFailure) string {
+	if f == nil {
+		return ""
+	}
+	return f.Text
 }
 
 // follow：输出流里有了它的消息、结局之后，有人看着、又还没收齐的子代理已经停下不读的，重新开始读
@@ -721,42 +873,67 @@ func (s *subagentObserver) schedule(l *subagentLog) {
 	l.timer = t
 }
 
-// outcomeAndRunning 是子代理 l 的结局和在不在跑。
-// 优先信任 swarm 成员视图与执行树节点自身状态（不再按主会话 busy/bgTasks 猜测）；
-// 其余引擎沿用输出流结局、记录 meta 与 skillOutcome。
+// outcomeAndRunning 是子代理 l 的结局和在不在跑（只读，不修改缓存状态）。
+// 当执行树或 swarm 快照晚于实时终态（或无实时终态）时，优先信任快照的权威状态；
+// 当实时 task_notification 刚到达而磁盘轮询快照尚未追上时，保留刚收到的实时终态与失败摘要。
 func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
-	outcome := s.outcome(l)
 	var hasProc, busy bool
 	var bgTasks int
 	if s.host.runState != nil {
 		hasProc, busy, bgTasks = s.host.runState()
 	}
+	aid := s.agentID(l)
+	var ended string
+	var endedSeq uint64
+	if aid != "" {
+		ended = s.ended.get(aid)
+		endedSeq = s.endedSeq[aid]
+	}
 	if l.swarmMember {
-		if l.swarm.status == "killed" && outcome == "" {
-			outcome = sessionproto.SubagentStopped
+		if ended != "" && endedSeq > l.swarmSyncSeq {
+			return ended, false
 		}
-		return outcome, hasProc && l.swarm.status == "working"
+		switch l.swarm.status {
+		case "working":
+			return "", hasProc
+		case "waiting":
+			return "", false
+		case "killed":
+			return sessionproto.SubagentStopped, false
+		}
+		if l.treeNode == nil {
+			return s.outcome(l), false
+		}
 	}
 	if l.treeNode != nil {
-		aid := s.agentID(l)
 		if aid != "" && s.active.get(aid) != "" {
 			return "", hasProc
 		}
-		if outcome == "" {
-			switch l.treeNode.Status {
-			case sessionproto.AgentNodeCompleted:
-				outcome = sessionproto.SubagentCompleted
-			case sessionproto.AgentNodeFailed:
-				outcome = sessionproto.SubagentFailed
-			case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
-				outcome = sessionproto.SubagentStopped
+		if ended != "" && endedSeq > l.treeSyncSeq {
+			if term := treeNodeTerminalOutcome(l.treeNode.Status); term != "" && term != ended {
+				return term, false
 			}
+			return ended, false
 		}
+		switch l.treeNode.Status {
+		case sessionproto.AgentNodeRunning:
+			return "", hasProc
+		case sessionproto.AgentNodeWaiting:
+			return "", false
+		case sessionproto.AgentNodeCompleted:
+			return sessionproto.SubagentCompleted, false
+		case sessionproto.AgentNodeFailed:
+			return sessionproto.SubagentFailed, false
+		case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+			return sessionproto.SubagentStopped, false
+		}
+		outcome := s.outcome(l)
 		if outcome == "" && s.host.mainItems != nil && l.callID != "" {
 			outcome = skillOutcome(s.host.mainItems(), l.callID)
 		}
-		return outcome, outcome == "" && hasProc && l.treeNode.Status == sessionproto.AgentNodeRunning
+		return outcome, false
 	}
+	outcome := s.outcome(l)
 	if outcome == "" && s.host.mainItems != nil && l.callID != "" {
 		outcome = skillOutcome(s.host.mainItems(), l.callID)
 	}
@@ -784,6 +961,19 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		SwarmStatus: l.swarm.status,
 	}
 	status.State = subagentStateWithWaiting(status, nodeWaiting)
+	switch {
+	case status.State == sessionproto.SubagentFailed:
+		var nodeErr, endErr string
+		if l.treeNode != nil {
+			nodeErr = agentFailureText(l.treeNode.Failure)
+		}
+		if aid := s.agentID(l); aid != "" {
+			endErr = s.endErr.get(aid)
+		}
+		status.Error = cmp.Or(nodeErr, l.swarm.failure, endErr)
+	case l.swarmMember && l.swarm.failure != "":
+		status.Error = l.swarm.failure
+	}
 	s.fillStatus(l, &status)
 	encoded := raw(status)
 	var leanItems []json.RawMessage

@@ -535,6 +535,289 @@ func TestAgentTreeObserverApplySnapshotFastPathAndPushCache(t *testing.T) {
 	}
 }
 
+// 验证执行树权威状态能够解除 s.ended 与旧 l.t.meta 的双重死锁：
+// 1. s.ended 先记录 failed 后，syncAgentTree 推来 running / completed 能自愈并清空 error；
+// 2. 初次读盘固化旧 l.t.meta.Failed=true（已 settled）后，syncAgentTree 推来新状态或新步骤能打破死锁并触发增量补读。
+func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
+	t.Run("自愈过时ended状态并清空error", func(t *testing.T) {
+		const (
+			rootSID = "60000000-0000-4000-8000-000000000001"
+			nodeID  = "60000000-0000-4000-8000-000000000002"
+		)
+		var treeReady atomic.Bool
+		var nodeStatus atomic.Value
+		nodeStatus.Store(sessionproto.AgentNodeRunning)
+
+		deps := Deps{
+			Store: SessionStore{
+				Subagent: func(req SubagentRequest) (SubagentResult, error) {
+					return SubagentResult{
+						File:   "/tmp/" + nodeID + ".jsonl",
+						Meta:   SubagentMeta{AgentID: nodeID},
+						Offset: 50,
+						Line:   1,
+						IdleMs: subagentSettleMs,
+						Events: []SubagentEvent{promptEvent},
+					}, nil
+				},
+			},
+			Harnesses: map[string]*Harness{
+				sessionproto.HarnessAgy: {
+					AgentTree: func(string, bool) *sessionproto.AgentTreeSnapshot {
+						if !treeReady.Load() {
+							return nil
+						}
+						st := nodeStatus.Load().(string)
+						return &sessionproto.AgentTreeSnapshot{
+							SessionID: rootSID,
+							Nodes: []sessionproto.AgentTreeNode{
+								{ID: nodeID, ParentID: rootSID, Depth: 1, Label: "Worker", Status: st, Steps: 1},
+							},
+							TotalNodes: 1,
+						}
+					},
+				},
+			},
+			Poll: PollConfig{AgentTree: time.Hour, AgentTreeWatch: time.Hour},
+		}
+
+		h, c, l := newAgentTreeTestConv(t, rootSID, deps)
+		// 先通过输出流误发 task_notification(failed)，把 s.ended 和 s.endErr 锁在 failed
+		h.feed(c, l,
+			`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-1","task_type":"local_agent"}`,
+			`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"瞬时报错"}`,
+		)
+		h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-1", "watch": true})
+		waitFor(t, "初始呈 failed 且带 error", func() bool {
+			_, last := h.subagentView(1, "call-1")
+			return last["loaded"] == true && last["state"] == sessionproto.SubagentFailed && last["error"] == "瞬时报错"
+		})
+
+		// 执行树推来 AgentNodeRunning：自动从 failed 自愈为 running 并清空 error
+		treeReady.Store(true)
+		_, _ = c.Call(func() (any, error) {
+			c.agentTree.refreshAsync()
+			return nil, nil
+		})
+		waitFor(t, "执行树 running 自愈并清空 error", func() bool {
+			_, last := h.subagentView(1, "call-1")
+			_, hasErr := last["error"]
+			return last["state"] == sessionproto.SubagentRunning && last["running"] == true && !hasErr
+		})
+
+		// 执行树推来 AgentNodeCompleted：转为 completed 且仍无 error
+		nodeStatus.Store(sessionproto.AgentNodeCompleted)
+		_, _ = c.Call(func() (any, error) {
+			c.agentTree.refreshAsync()
+			return nil, nil
+		})
+		waitFor(t, "执行树 completed 状态同步", func() bool {
+			_, last := h.subagentView(1, "call-1")
+			_, hasErr := last["error"]
+			return last["state"] == sessionproto.SubagentCompleted && last["running"] == false && !hasErr
+		})
+	})
+
+	for _, tc := range []struct {
+		name       string
+		nextStatus string
+		wantState  string
+		wantRun    bool
+	}{
+		{"旧meta失败后执行树转为completed并增步", sessionproto.AgentNodeCompleted, sessionproto.SubagentCompleted, false},
+		{"旧meta失败后执行树转为running并增步", sessionproto.AgentNodeRunning, sessionproto.SubagentRunning, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const (
+				rootSID = "61000000-0000-4000-8000-000000000001"
+				nodeID  = "61000000-0000-4000-8000-000000000002"
+			)
+			var phase atomic.Int32
+			var reads atomic.Int32
+
+			deps := Deps{
+				Store: SessionStore{
+					Subagent: func(req SubagentRequest) (SubagentResult, error) {
+						reads.Add(1)
+						if phase.Load() == 0 {
+							return SubagentResult{
+								File:   "/tmp/" + nodeID + ".jsonl",
+								Meta:   SubagentMeta{AgentID: nodeID, Failed: true},
+								Offset: 50,
+								Line:   1,
+								IdleMs: subagentSettleMs,
+								Events: []SubagentEvent{promptEvent},
+							}, nil
+						}
+						return SubagentResult{
+							File:   "/tmp/" + nodeID + ".jsonl",
+							Meta:   SubagentMeta{AgentID: nodeID, Finished: tc.nextStatus == sessionproto.AgentNodeCompleted},
+							Offset: 120,
+							Line:   2,
+							IdleMs: subagentSettleMs,
+							Events: []SubagentEvent{reportEvent},
+						}, nil
+					},
+				},
+				Harnesses: map[string]*Harness{
+					sessionproto.HarnessAgy: {
+						AgentTree: func(string, bool) *sessionproto.AgentTreeSnapshot {
+							if phase.Load() == 0 {
+								return &sessionproto.AgentTreeSnapshot{
+									SessionID: rootSID,
+									Nodes: []sessionproto.AgentTreeNode{
+										{
+											ID: nodeID, ParentID: rootSID, Depth: 1, Label: "Worker",
+											Status: sessionproto.AgentNodeFailed, Steps: 1,
+											Failure: &sessionproto.AgentFailure{Kind: "error", Text: "旧盘失败"},
+										},
+									},
+									TotalNodes: 1,
+								}
+							}
+							return &sessionproto.AgentTreeSnapshot{
+								SessionID: rootSID,
+								Nodes: []sessionproto.AgentTreeNode{
+									{ID: nodeID, ParentID: rootSID, Depth: 1, Label: "Worker", Status: tc.nextStatus, Steps: 2},
+								},
+								TotalNodes: 1,
+							}
+						},
+					},
+				},
+				Poll: PollConfig{AgentTree: time.Hour, AgentTreeWatch: time.Hour},
+			}
+
+			h, c, _ := newAgentTreeTestConv(t, rootSID, deps)
+			waitFor(t, "执行树首读完成", func() bool {
+				v, _ := c.Call(func() (any, error) { return c.agentTree.loadedOnce, nil })
+				return v == true
+			})
+
+			h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": nodeID, "watch": true})
+			waitFor(t, "初次读盘固化旧meta.Failed且已settled", func() bool {
+				v, _ := c.Call(func() (any, error) {
+					l := c.subagents.resolveLog(nodeID)
+					return l != nil && !l.reading && l.t.loaded && subagentSettled(l), nil
+				})
+				if v != true {
+					return false
+				}
+				_, last := h.subagentView(1, nodeID)
+				return last["state"] == sessionproto.SubagentFailed && last["error"] == "旧盘失败"
+			})
+
+			// 切换执行树状态并更新磁盘记录：应打破 settled 死锁，触发增量重读补齐 reportEvent 并纠偏状态
+			readsBefore := reads.Load()
+			phase.Store(1)
+			_, _ = c.Call(func() (any, error) {
+				c.agentTree.refreshAsync()
+				return nil, nil
+			})
+			waitFor(t, "打破死锁后重读补齐条目并纠偏状态", func() bool {
+				items, last := h.subagentView(1, nodeID)
+				_, hasErr := last["error"]
+				return reads.Load() > readsBefore &&
+					len(items) == 1 &&
+					last["state"] == tc.wantState &&
+					last["running"] == tc.wantRun &&
+					!hasErr
+			})
+		})
+	}
+}
+
+// 实时 task_notification 到达时，滞后的执行树 running 快照不得覆盖刚收到的终态与失败摘要；
+// 只有后续执行树确实推进了新步骤（或落盘新终态）才清除旧 ended 并自愈。
+func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
+	const (
+		rootSID = "62000000-0000-4000-8000-000000000001"
+		nodeID  = "62000000-0000-4000-8000-000000000002"
+	)
+	var steps atomic.Int32
+	steps.Store(5)
+	var status atomic.Value
+	status.Store(sessionproto.AgentNodeRunning)
+
+	deps := Deps{
+		Store: SessionStore{
+			Subagent: func(req SubagentRequest) (SubagentResult, error) {
+				return SubagentResult{
+					File:   "/tmp/" + nodeID + ".jsonl",
+					Meta:   SubagentMeta{AgentID: nodeID},
+					Offset: 40,
+					Line:   1,
+					IdleMs: subagentSettleMs,
+					Events: []SubagentEvent{promptEvent},
+				}, nil
+			},
+		},
+		Harnesses: map[string]*Harness{
+			sessionproto.HarnessAgy: {
+				AgentTree: func(string, bool) *sessionproto.AgentTreeSnapshot {
+					return &sessionproto.AgentTreeSnapshot{
+						SessionID: rootSID,
+						Nodes: []sessionproto.AgentTreeNode{
+							{
+								ID: nodeID, ParentID: rootSID, Depth: 1, Label: "Worker",
+								Status: status.Load().(string), Steps: int(steps.Load()),
+							},
+						},
+						TotalNodes: 1,
+					}
+				},
+			},
+		},
+		Poll: PollConfig{AgentTree: time.Hour, AgentTreeWatch: time.Hour},
+	}
+
+	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-lag","task_type":"local_agent"}`,
+	)
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-lag", "watch": true})
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	waitFor(t, "初始呈 running", func() bool {
+		_, last := h.subagentView(1, "call-lag")
+		return last["loaded"] == true && last["state"] == sessionproto.SubagentRunning
+	})
+
+	// 实时流到达 failed 终态，但执行树仍滞留在旧的 running（Steps=5）：应立即切换 failed 并保留失败摘要
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"上游 429 额度用完"}`,
+	)
+	waitFor(t, "滞后快照下保留实时 failed 与摘要", func() bool {
+		_, last := h.subagentView(1, "call-lag")
+		return last["state"] == sessionproto.SubagentFailed && last["running"] == false && last["error"] == "上游 429 额度用完"
+	})
+
+	// 再刷一次同样步数的滞后 running 快照，仍不得抹除刚到的 failed 与摘要
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	h.settle(c)
+	_, afterLag := h.subagentView(1, "call-lag")
+	if afterLag["state"] != sessionproto.SubagentFailed || afterLag["error"] != "上游 429 额度用完" {
+		t.Fatalf("同停滞步数的旧 running 快照不应覆盖刚到的终态：got=%v", afterLag)
+	}
+
+	// 子代理真正继续推进新步骤（Steps=6）后，自动清除旧 ended 并自愈为 running
+	steps.Store(6)
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	waitFor(t, "增步后自愈为 running 并清空旧 error", func() bool {
+		_, last := h.subagentView(1, "call-lag")
+		_, hasErr := last["error"]
+		return last["state"] == sessionproto.SubagentRunning && last["running"] == true && !hasErr
+	})
+}
+
 func newAgentTreeHarness(t *testing.T, deps Deps) *harness {
 	t.Helper()
 	h := newHarness(t)
