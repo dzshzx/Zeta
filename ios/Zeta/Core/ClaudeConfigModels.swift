@@ -138,6 +138,16 @@ struct OrchestratorModel: Decodable, Sendable, Hashable {
         !target.isEmpty && (value == target || (!id.isEmpty && id == target))
     }
 
+    /// 按与 hub/claudecfg.ResolveOrchestratorEffort 一致的规则解析切换到本模型后的思考强度：
+    /// 保留仍受支持的当前档位，否则优先采用中枢声明的 defaultEffort，再回退 high 或首个受支持档位。
+    func resolvedEffort(current: String) -> String {
+        guard !effortLevels.isEmpty else { return "" }
+        if !current.isEmpty, effortLevels.contains(current) { return current }
+        if !defaultEffort.isEmpty, effortLevels.contains(defaultEffort) { return defaultEffort }
+        if effortLevels.contains("high") { return "high" }
+        return effortLevels[0]
+    }
+
     /// 按两轮匹配可选基础模型（先精确匹配 value 或非空 id，未命中再剥离思考强度变体后缀重查，同 hub/claudecfg.MatchOrchestratorModel）。
     static func match(_ target: String, in candidates: [OrchestratorModel]) -> OrchestratorModel? {
         guard !target.isEmpty else { return nil }

@@ -259,6 +259,15 @@ func (c ModelCatalog) SupportsEffortLevel(baseID, level string) bool {
 	return ok && slices.Contains(m.SupportedEffortLevels, strings.TrimSpace(level))
 }
 
+// SupportedEffortLevels 返回基础模型支持的思考强度档位顺序；未找到模型时返回 nil。
+func (c ModelCatalog) SupportedEffortLevels(baseID string) []string {
+	m, ok := c.resolveBaseModel(baseID)
+	if !ok {
+		return nil
+	}
+	return m.SupportedEffortLevels
+}
+
 func (c ModelCatalog) resolveBaseModel(idOrSetting string) (BaseModel, bool) {
 	if m, ok := c.FindBase(idOrSetting); ok {
 		return m, true
