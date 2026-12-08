@@ -131,6 +131,15 @@ func (c *Conversation) attach(h *Hosted) {
 	c.proc = p
 	// 接上的进程是以前起的，不知道当时给的自动压缩百分比，按拿着它的客户端现在的设置算
 	c.processStarted(p, nil, c.launchOptions().CompactPercent)
+	// 若历史异步加载期间用户调整或清空了显式思考强度，附着完成后立即补发给已运行进程
+	if c.effort != h.UserEffort {
+		var level any
+		if c.effort != "" {
+			level = c.effort
+		}
+		p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": level}), nil)
+		c.querySettings(p)
+	}
 	for _, line := range h.Pending {
 		c.receive(p, line)
 	}

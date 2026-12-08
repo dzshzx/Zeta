@@ -9,6 +9,7 @@ final class ClaudeConfigStore {
     var defaults: ConfigDefaults?
     var effortConfig: EffortConfig?
     var defaultsProblem = ""
+    var effortProblem = ""
     var models = ModelChoices.unknown
     var modelsPending = true
     var local: ClaudeLocal?
@@ -26,6 +27,7 @@ final class ClaudeConfigStore {
     var working = false
     var failure: ConfigFailure?
     @ObservationIgnored private var defaultsGen = 0
+    @ObservationIgnored private var modelsGen = 0
     @ObservationIgnored private var defaultsTask: Task<Void, Never>?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
@@ -69,6 +71,7 @@ final class ClaudeConfigStore {
         }
         defaultsGen += 1
         let gen = defaultsGen
+        let modelsGenAtStart = modelsGen
         let task = Task {
             defer {
                 if defaultsGen == gen { defaultsTask = nil }
@@ -81,9 +84,15 @@ final class ClaudeConfigStore {
                     as: DeviceDefaults.self)
                 guard defaultsGen == gen else { return }
                 defaults = loaded.defaults
-                effortConfig = loaded.effort
                 local = loaded.local
                 defaultsProblem = ""
+                if let effort = loaded.effort, modelsGen == modelsGenAtStart {
+                    effortConfig = effort
+                    effortProblem = ""
+                } else {
+                    effortConfig = nil
+                    await syncEffort(loaded.defaults, gen: gen)
+                }
             } catch {
                 guard defaultsGen == gen else { return }
                 defaultsProblem = error.localizedDescription
@@ -133,23 +142,38 @@ final class ClaudeConfigStore {
             let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
             let next = got ?? .unknown
             models = next
+            if prev != next {
+                modelsGen += 1
+            }
             modelsPending = false
             if let current = defaults, effortConfig == nil || prev != next {
-                let gen = defaultsGen
-                if let projected = await fetchEffort(current), defaultsGen == gen {
-                    effortConfig = projected
-                }
+                await syncEffort(current, gen: defaultsGen)
             }
         }
         modelsTask = task
         await task.value
     }
 
-    private func fetchEffort(_ current: ConfigDefaults) async -> EffortConfig? {
-        try? await calls.hub(
-            "claudecfg.effort",
-            ["harness": calls.harness, "defaults": current.effortParams],
-            as: EffortConfig.self)
+    func retryEffort() async {
+        guard let current = defaults else { return }
+        await syncEffort(current, gen: defaultsGen)
+    }
+
+    private func syncEffort(_ current: ConfigDefaults, gen: Int) async {
+        effortProblem = ""
+        do {
+            let projected = try await calls.hub(
+                "claudecfg.effort",
+                ["harness": calls.harness, "defaults": current.effortParams],
+                as: EffortConfig.self)
+            guard defaultsGen == gen else { return }
+            effortConfig = projected
+            effortProblem = ""
+        } catch {
+            guard defaultsGen == gen else { return }
+            effortConfig = nil
+            effortProblem = error.localizedDescription
+        }
     }
 
     private func loadClaude() async {
@@ -165,7 +189,7 @@ final class ClaudeConfigStore {
     /// 改一项新对话默认，写成了换上新的。
     func setDefault(_ method: String, _ params: [String: any Sendable]) {
         guard !working, let prevDefaults = defaults else { return }
-        let prevEffort = effortConfig
+        let startModelsGen = modelsGen
         working = true
         defaultsGen += 1
         defaultsTask = nil
@@ -173,18 +197,18 @@ final class ClaudeConfigStore {
             defer { working = false }
             do {
                 let updated = try await calls.get(method, params, as: ConfigDefaults.self)
-                let projected: EffortConfig?
-                if let prevEffort, prevDefaults.sameEffortInputs(as: updated) {
-                    projected = prevEffort
-                } else {
-                    projected = await fetchEffort(updated)
-                }
+                let inputsUnchanged = prevDefaults.sameEffortInputs(as: updated)
                 defaultsGen += 1
+                let gen = defaultsGen
                 defaultsTask = nil
                 defaults = updated
-                if let projected {
-                    effortConfig = projected
+                if inputsUnchanged, effortConfig != nil, modelsGen == startModelsGen {
+                    return
                 }
+                if !inputsUnchanged {
+                    effortConfig = nil
+                }
+                await syncEffort(updated, gen: gen)
             } catch {
                 failure = ConfigFailure(String(localized: "修改失败"), error)
             }

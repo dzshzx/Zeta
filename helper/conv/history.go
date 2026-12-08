@@ -182,7 +182,7 @@ func (c *Conversation) loadHistory(file string) {
 			c.restoreModel(read.res.Model, switched)
 			if attach == nil {
 				c.restoreEffort(read.res.Effort)
-			} else if c.effort == "" && slices.Contains(sessionproto.KnownEffortLevels, read.res.Effort) {
+			} else if c.effort == "" && !c.effortTouched && c.model == nil && slices.Contains(sessionproto.KnownEffortLevels, read.res.Effort) {
 				c.usage.SeedAppliedEffort(read.res.Effort)
 			}
 		}

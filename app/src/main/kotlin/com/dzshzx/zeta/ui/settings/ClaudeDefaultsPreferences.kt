@@ -71,32 +71,36 @@ private fun rememberDefaultsWriter(
     return { change ->
         val epoch = deviceSettings.modelEpoch(backend, harness)
         val prevDefaults = deviceSettings.claudeDefaults(backend, harness)
-        val prevEffort = deviceSettings.effortConfig(backend, harness)
         scope.runConfig(
             {
                 val updated = client.change()
+                val effortInputsUnchanged =
+                    prevDefaults != null &&
+                        prevDefaults.model == updated.model &&
+                        prevDefaults.effort == updated.effort &&
+                        prevDefaults.efforts == updated.efforts
                 val effort =
-                    if (
-                        prevEffort != null &&
-                            prevDefaults != null &&
-                            prevDefaults.model == updated.model &&
-                            prevDefaults.effort == updated.effort &&
-                            prevDefaults.efforts == updated.efforts
-                    ) {
-                        prevEffort
+                    if (effortInputsUnchanged) {
+                        null
                     } else {
                         deviceSettings.fetchEffortConfigOrNull(backend, harness, updated)
                     }
-                updated to effort
+                Triple(updated, effort, effortInputsUnchanged)
             },
         ) { result ->
             result
-                .onSuccess { (updated, effort) ->
+                .onSuccess { (updated, effort, effortInputsUnchanged) ->
                     if (
                         deviceSettings.isCurrentModelEpoch(backend, epoch, harness) &&
                             backend in deviceSettings.backends
                     ) {
-                        deviceSettings.updateClaudeDefaults(backend, updated, harness, effort)
+                        deviceSettings.updateClaudeDefaults(
+                            backend,
+                            updated,
+                            harness,
+                            effortConfig = effort,
+                            preserveEffort = effortInputsUnchanged,
+                        )
                     } else if (backend in deviceSettings.backends) {
                         deviceSettings.refreshClaudeDefaults(backend, harness)
                     }
@@ -354,6 +358,7 @@ internal fun DefaultEffortScreen(
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
     val effortConfig = deviceSettings.effortConfig(backend, harness)
+    val effortError = deviceSettings.effortConfigError(backend, harness)
     val choices = deviceSettings.modelChoices(backend, harness)
     val waiting = choices.isUnknown
     val usable = deviceSettings.usable(backend)
@@ -368,16 +373,24 @@ internal fun DefaultEffortScreen(
             PreferenceGroup(footer = effortFooter(waiting, harness)) {
                 when {
                     defaults == null -> item { DefaultsGroupPending(backend, harness, problem) }
-                    effortConfig == null ->
-                        item {
-                            LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
-                        }
-                    else ->
+                    effortConfig != null ->
                         effortItems(
                             effortConfig.rows,
                             harnessFollowLabel(harness),
                             write,
                         )
+                    effortError != null ->
+                        item {
+                            ErrorRow(
+                                title = notReadFor(harness),
+                                summary = effortError,
+                                onRetry = { deviceSettings.retryEffortConfig(backend, harness) },
+                            )
+                        }
+                    else ->
+                        item {
+                            LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
+                        }
                 }
             }
         }
