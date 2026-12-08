@@ -1,6 +1,6 @@
 # Codex 权限模型重整与桥接缺陷修复
 
-目标：将 Codex 权限适配拆清为「设置页原生三项 + 聊天页审批三档」，消除有损归约导致关闭审批的问题，并修补已核实的 Codex 桥接与记录解析缺陷（`codex-cli 0.174.0`）。远程设备码登录与敏感提问（`isSecret`）遮罩输入已由 `TODO.md` 独立跟踪，不在此重复。
+目标：将 Codex 权限适配拆清为「设置页原生三项 + 聊天页审批三档」，消除有损归约导致关闭审批的问题，并修补已核实的 Codex 桥接、记录解析与远程设备码 OAuth 登录缺陷（`codex-cli 0.174.0`）。敏感提问（`isSecret`）遮罩输入已由 `TODO.md`「延后」独立跟踪，不在此重复。
 
 ## 进度
 
@@ -8,6 +8,7 @@
 - [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
 - [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
 - [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
+- [ ] 补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与三端弹窗（见「远程设备码 OAuth 登录」）
 
 ## 权限模型分离
 
@@ -48,3 +49,9 @@
 - **现状**：`helper/codexstore/transcript.go` 的 `consumeMessage` 与 `extractContentText` 只提取 `text` 字段，图文消息恢复后丢图、纯图片消息被整条跳过；`helper/internal/harness/codex.go` 的 `codexRecord.Image` 直接返回未实现错误。`codex-cli 0.174.0` 实测 rollout 记录的 `response_item`（`role: "user"`）中，图片已通过 `{"type": "input_image", "image_url": "data:image/...;base64,..."}` 内嵌存储，不依赖临时文件，且其前会附带一条 `{"type": "input_text", "text": "<image name=[Image #1] path=\"...\">"}` 占位标签。
 - **做法**：在 `helper/codexstore` 解析 `input_image` 块为历史图片块并过滤 Codex 自动插入的 `<image name=... path="...">` 占位文本，同时实现 `codexRecord.Image` 按记录内嵌的 data URL 返回图片数据。
 - **验收**：含图与纯图的 Codex 历史会话重开后可正常展示图片，且用户气泡中不出现 `<image ...>` 占位标签。
+
+## 远程设备码 OAuth 登录
+
+- **现状**：`helper/accounts/codex/login.go` 的 `defaultLoginCommand` 启动 `codex login --device-auth` 并在后台轮询授权，不从 `stdin` 读回调 URL；目前 `helper/clilogin/flow.go` 仅提取验证网址而丢弃一次性设备码，且 `helper/harnessdef/info.go` 标为 `code_or_url`，三端引导粘贴授权码无法完成 OAuth 登录（当前仅 `sk-` API Key 登录与本机已有登录态可用）。
+- **做法**：实测确认 `codex login --device-auth` 的设备码输出格式与退出行为，扩展核心登录协议返回设备码并在后台等待轮询结束，三端登录弹窗同步支持展示设备码与打开验证链接。
+- **验收**：单元测试覆盖设备码解析、轮询成功/失败/取消路径；三端登录弹窗可完整走通 Codex 设备码远程 OAuth 登录。

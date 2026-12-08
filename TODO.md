@@ -1,6 +1,6 @@
 # 待办
 
-只记「要做什么」，不写具体做法，做完在同一次合入里删掉（能顺手做完的小事直接做，不进看板）。详细方案与进度按需建在 `docs/task/`（见 `docs/task/README.md`），对应条目末尾附相对路径链接。GitHub issue 仅用于接收外部反馈，确认要做的转入本文件并附编号（修完在提交说明里写 `Closes #编号`）。
+只记「要做什么」，确有必要时在句末括号附 1 个起点路径或符号，不写做法与分析过程；做完在同一次合入里删掉。登记前先读当前源码核实问题仍在，并确认值得单独排期解决（能顺手改完的小事直接做，无实际收益的局部清理直接丢弃）。仅在准备开工或完成专题调研、需要多阶段拆解或跨会话接力时建在 `docs/task/`（见 `docs/task/README.md`），对应条目末尾附相对路径链接。GitHub issue 仅用于接收外部反馈，确认要做的转入本文件并附编号（修完在提交说明里写 `Closes #编号`）。
 
 - **接下来做**：已排好先后顺序，从上往下认领，由维护者决定，不超过 10 条。
 - **先核实**：需先在真实环境取样或复现再定改法的项。
@@ -13,8 +13,8 @@
 
 ### 在真实 Claude Code 上取样
 
-- [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
-- [ ] **重新测试 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。** [docs/task/26-12-07-claude-session-events.md](docs/task/26-12-07-claude-session-events.md)
+- [ ] **实测取消 `!` 命令且无后续回答时的事件序列，修正对话保持忙碌的问题。**（起点 `helper/conv/events.go`）
+- [ ] **重新测试 `/clear` 后记录的会话 ID 与实际记录文件是否稳定不一致并确定切换时机。**（起点 `helper/conv/events.go`）
 - [ ] **在真实 Claude Code 会话中带缓存实测订阅缓存读权重（验证约 0.031 vs 官方 API 0.05），并更新计价系数表。** [docs/usage-pricing.md](docs/usage-pricing.md)
 
 ## 排队
@@ -24,7 +24,7 @@
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **超过一万字的 hook 附加上下文统一实时与历史视图的显示和指纹。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
 - [ ] **修正进程启动后首条消息为 `!` 命令时 hook 附加上下文提示的位置不一致。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
-- [ ] **补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与三端弹窗。** [docs/task/26-12-07-codex-device-auth.md](docs/task/26-12-07-codex-device-auth.md)
+- [ ] **补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与三端弹窗。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **Codex 权限模型按沙箱与审批分离适配（设置页原生三项 + 聊天页审批三档）。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
@@ -37,13 +37,12 @@
 
 - [ ] **正常渲染产物文档中嵌入的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **在聊天中显示 MCP 工具返回结果里的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
-- [ ] **修复桌面版展开的长工具组滚动时悬浮「收起」按钮遮挡右侧状态且高度多 8 DIP 的问题。** [docs/task/26-12-07-windows-ui-polish.md](docs/task/26-12-07-windows-ui-polish.md)
-- [ ] **收敛 Windows 桌面端 `widget/` 控件禁用态传入时机（`controls.go`/`form.go`/`choice.go`/`list.go`/`nav.go`），消除链式 `.Disabled(true)` 在构造器检查 `IsDisabled()` 之后执行导致禁用控件仍显手型光标与悬停高亮的问题。**
+- [ ] **修复桌面版展开的长工具组滚动时悬浮「收起」按钮遮挡右侧状态且高度多 8 DIP 的问题。**（起点 `windows/internal/ui/chatview/work.go`）
+- [ ] **收敛 Windows 桌面端控件禁用态传入时机，避免禁用控件仍显手型光标与悬停高亮。**（起点 `windows/internal/ui/widget/`）
 - [ ] **启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
 - [ ] **消除远程目录选择器编辑路径与切换目录的并发覆盖，并修正 Android 同步失败后不再重发。** [docs/task/26-12-07-dirpicker-adoption-and-sync.md](docs/task/26-12-07-dirpicker-adoption-and-sync.md)
 - [ ] **连接层和设置里给用户看的报错统一纳入文字表。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。** [docs/task/26-12-07-errors-and-i18n.md](docs/task/26-12-07-errors-and-i18n.md)
-- [ ] **对话进程退出时自动将名下运行中的后台任务标为已终止。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **在核心与中枢统一后台任务入口汇总口径并补齐 iOS 侧栏缺口。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
@@ -52,16 +51,14 @@
 
 ### 安全、配置与远端连接
 
-- [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。** [docs/task/26-12-07-debian-image-lock.md](docs/task/26-12-07-debian-image-lock.md)
-- [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。** [docs/task/26-12-07-hooks-save-safety.md](docs/task/26-12-07-hooks-save-safety.md)
-- [ ] **清理 Windows 桌面端自动压缩设置绕过统一本机写入的冗余路径。** [docs/task/26-12-07-windows-compact-rows-cleanup.md](docs/task/26-12-07-windows-compact-rows-cleanup.md)
+- [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。**（起点 `app/src/main/assets/zeta_image_android.sh`）
+- [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **Windows 与 Android 自更新清单增加数字签名并收紧正式包下载源。** [docs/task/26-12-07-update-manifest-signing.md](docs/task/26-12-07-update-manifest-signing.md)
 - [ ] **三端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
 
 ### CI、测试与文档
 
-- [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。** [docs/task/26-12-07-release-helper-consistency.md](docs/task/26-12-07-release-helper-consistency.md)
-- [ ] **分批合并各处重复的测试辅助代码。** [docs/task/26-12-07-consolidate-test-helpers.md](docs/task/26-12-07-consolidate-test-helpers.md)
+- [ ] **发版时校验 APK 与 MSI 内嵌的 `zeta-helper` 为同一份构建产物。**（起点 `.github/workflows/release.yml`）
 - [ ] **更新 `README.md` 与 `docs/screenshots/` 截图，待界面改造告一段落后补充多工具及桌面端画面。**
 
 ## 延后
