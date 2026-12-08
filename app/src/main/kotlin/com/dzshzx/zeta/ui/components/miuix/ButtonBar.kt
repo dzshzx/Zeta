@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,8 +41,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
 
 /**
- * 玻璃面板内 [ButtonBar] 按钮的连续圆角半径：`PageDialog` 默认 16dp，`PageBottomSheet` 覆盖为 20dp（与 32dp 外壳 − 12dp
- * 边距同心）。
+ * 玻璃面板内 [ButtonBar] 按钮的连续圆角半径：`PageDialog` 及 16dp 留白浮卡为 16dp（32dp − 16dp），`PageBottomSheet` 为
+ * 20dp（32dp − 12dp），`GlassSectionCard` 按外圆角减去内边距继续向下推导。
  */
 internal val LocalPanelButtonCorner = staticCompositionLocalOf { ZetaCorner.Card }
 
@@ -90,8 +91,8 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
 }
 
 /**
- * 玻璃面板内的连续超椭圆按钮：复用 Miuix `GlassDialogButtonDefaults` 的配色、高度与按压反馈，用纯 CPU 路径的 [SquircleShape]
- * 替代上游硬编码固定圆弧的 `GlassDialogButton`，同时避免在玻璃离屏层内二次嵌套着色器蒙版。
+ * 玻璃面板内的 G2 连续圆角按钮：复用 Miuix `GlassDialogButtonDefaults` 的配色、高度与按压反馈，用 [ContinuousRoundedShape]
+ * 与外层液态玻璃 `GlassShape` 保持同一套连续曲率，同时避免在玻璃离屏层内二次嵌套着色器蒙版。
  */
 @Composable
 private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
@@ -129,12 +130,14 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
                 pressAlpha = pressedColor.alpha,
             )
         }
-    SquircleButtonBox(
+    val cornerRadius = LocalPanelButtonCorner.current
+    val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+    ShapedButtonBox(
         action = action,
         modifier = modifier,
         colors = colors,
         indication = indication,
-        cornerRadius = LocalPanelButtonCorner.current,
+        shape = shape,
         minWidth = GlassDialogButtonDefaults.MinWidth,
         minHeight = GlassDialogButtonDefaults.MinHeight,
         insideMargin = narrowed(GlassDialogButtonDefaults.InsideMargin),
@@ -142,18 +145,17 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
 }
 
 @Composable
-private fun SquircleButtonBox(
+private fun ShapedButtonBox(
     action: ButtonBarAction,
     modifier: Modifier,
     colors: ButtonColors,
     indication: Indication,
-    cornerRadius: androidx.compose.ui.unit.Dp,
+    shape: Shape,
     minWidth: androidx.compose.ui.unit.Dp,
     minHeight: androidx.compose.ui.unit.Dp,
     insideMargin: PaddingValues,
 ) {
     val active = action.enabled && !action.busy
-    val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor = if (active) colors.color else colors.disabledColor
     val contentColor = if (active) colors.contentColor else colors.disabledContentColor
@@ -197,12 +199,14 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
             ButtonRole.Normal -> ButtonDefaults.buttonColors()
         }
     if (!LocalSquircleEnabled.current) {
-        SquircleButtonBox(
+        val cornerRadius = ButtonDefaults.CornerRadius
+        val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
+        ShapedButtonBox(
             action = action,
             modifier = modifier,
             colors = colors,
             indication = LocalIndication.current,
-            cornerRadius = ButtonDefaults.CornerRadius,
+            shape = shape,
             minWidth = 0.dp,
             minHeight = ButtonDefaults.MinHeight,
             insideMargin = narrowed(ButtonDefaults.InsideMargin),

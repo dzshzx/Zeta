@@ -2,9 +2,12 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +34,39 @@ class ContinuousShapeTest {
         assertTrue(
             zero.createOutline(Size(600f, 800f), LayoutDirection.Ltr, density) is Outline.Rectangle,
         )
+    }
+
+    @Test
+    fun continuousRoundedShapeStaysMonotonicAboveHalfHeightRatio() {
+        // 50dp 高的按钮（density=2f 时高 100px，minHalf=50px）：超过 16.35dp 后不能被半高截停冻结
+        val buttonSize = Size(300f, 100f)
+        val d16 = topLeftCornerDistance(16.dp, buttonSize)
+        val d20 = topLeftCornerDistance(20.dp, buttonSize)
+        val d22 = topLeftCornerDistance(22.dp, buttonSize)
+        val d25 = topLeftCornerDistance(25.dp, buttonSize)
+        assertTrue("20dp 内缩深度（$d20）应明显大于 16dp（$d16）", d20 - d16 > 2.5f)
+        assertTrue("22dp 内缩深度（$d22）应大于 20dp（$d20）", d22 - d20 > 1.0f)
+        assertTrue("25dp 内缩深度（$d25）应大于 22dp（$d22）", d25 - d22 > 1.5f)
+        assertEquals("20dp 对角内缩应与标准同心深度 r*(√2-1) 贴合", 40f * 0.41421356f, d20, 0.8f)
+    }
+
+    private fun topLeftCornerDistance(radius: Dp, size: Size): Float {
+        val outline =
+            ContinuousRoundedShape(radius).createOutline(size, LayoutDirection.Ltr, density)
+                as Outline.Generic
+        val pts = outline.path.asAndroidPath().approximate(0.1f)
+        val limit = minOf(size.width, size.height) * 0.5f + 1f
+        var best = Float.MAX_VALUE
+        var i = 0
+        while (i + 2 < pts.size) {
+            val x = pts[i + 1]
+            val y = pts[i + 2]
+            if (x <= limit && y <= limit) {
+                best = minOf(best, hypot(x, y))
+            }
+            i += 3
+        }
+        return best
     }
 
     @Test

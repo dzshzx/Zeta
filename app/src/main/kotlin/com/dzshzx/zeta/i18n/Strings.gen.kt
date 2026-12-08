@@ -1548,13 +1548,6 @@ object Strings {
     fun composerPromptNew(): String = catalog.say("composerPromptNew")
 
     /**
-     * 「关闭」
-     *
-     * 对话框的关闭按钮。
-     */
-    fun composerClose(): String = catalog.say("composerClose")
-
-    /**
      * 「编辑」
      *
      * 常用指令每行「更多」菜单：编辑。

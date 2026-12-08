@@ -1012,7 +1012,6 @@ private fun AdditionalDirsDialog(
         DialogTextField(
             value = text,
             onValueChange = { text = it },
-            title = Strings.setupToolPermAdditionalDirsTitle(),
             hint = Strings.setupToolPermAdditionalDirsHint(),
             enabled = !saving,
             singleLine = false,

@@ -41,12 +41,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
-import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 悬浮圆角玻璃底部面板的四周大圆角。 */
@@ -117,10 +117,10 @@ private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): Sh
 }
 
 /**
- * 统一的悬浮四边圆角玻璃底部面板（基于 Miuix `GlassBottomSheet`），内置：
+ * 统一的悬浮四边圆角玻璃底部面板（基于 Miuix `BottomSheetOverlayLayout`），内置：
  * - 高可读磨砂玻璃底板（[ClearGlass.panelMaterial]），隔绝底层文字干扰；
- * - 四周大圆角悬浮形态：无键盘时底边自动停在系统手势条之上 [SheetFloatingNavGap]，弹键盘时由外层避让键盘并保留 [SheetFloatingImeGap]；
- * - [showCloseButton] 为 true（默认跟随 [allowDismiss]）且未传 [endAction] 时，右上角自动提供统一透明玻璃关闭圆钮；
+ * - 四周 32dp 大圆角悬浮形态：无键盘时底边自动停在系统手势条之上 [SheetFloatingNavGap]，弹键盘时由外层避让键盘并保留 [SheetFloatingImeGap]；
+ * - 默认保留顶部拖拽条并通过下滑/点暗幕/返回关闭，不自动渲染重复的右上角关闭圆钮；确需显式右上角关闭钮时传 `showCloseButton = true`；
  * - [bottomBar] 固定在面板底部，滚动区上下边缘自动柔化渐隐，不再在按钮上方硬裁半行字。
  */
 @Composable
@@ -137,7 +137,7 @@ fun PageBottomSheet(
     outsideMargin: DpSize = SheetOutsideMargin,
     insideMargin: DpSize = GlassBottomSheetDefaults.InsideMargin,
     allowDismiss: Boolean = true,
-    showCloseButton: Boolean = allowDismiss,
+    showCloseButton: Boolean = false,
     showDragHandle: Boolean = true,
     enableNestedScroll: Boolean = true,
     scrollable: Boolean = true,
@@ -166,6 +166,7 @@ fun PageBottomSheet(
                         material = panelMaterial,
                         stroke = panelStroke,
                         shadow = panelShadow,
+                        shading = false,
                         fallback = fallbackModifier,
                     )
                 } else {
@@ -439,26 +440,41 @@ private fun SheetBody(
     }
 }
 
-/** 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片，基于 Miuix `GlassCard`，默认横向撑满。 */
+/**
+ * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：复用 Miuix `GlassCardDefaults.colors()` 配色，表面采用与玻璃外壳同源的
+ * [ContinuousRoundedShape]（默认 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角，避免卡内按钮圆角大于卡片。
+ */
 @Composable
 fun GlassSectionCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = GlassCardDefaults.CornerRadius,
+    cornerRadius: Dp = ZetaCorner.Surface,
     insideMargin: PaddingValues = GlassCardDefaults.InsideMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = cornerRadius,
-        insideMargin = insideMargin,
+    val colors = GlassCardDefaults.colors()
+    val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+    val direction = LocalLayoutDirection.current
+    val outerHorizontal =
+        maxOf(
+            insideMargin.calculateStartPadding(direction),
+            insideMargin.calculateEndPadding(direction),
+        )
+    val optionPadding = (CardRowHorizontalPadding - outerHorizontal).coerceAtLeast(0.dp)
+    val nestedButtonCorner = (cornerRadius - outerHorizontal).coerceAtLeast(ZetaCorner.Nested)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(colors.color, shape)
+                .padding(insideMargin),
     ) {
-        val direction = LocalLayoutDirection.current
-        val outerHorizontal =
-            maxOf(
-                insideMargin.calculateStartPadding(direction),
-                insideMargin.calculateEndPadding(direction),
-            )
-        val optionPadding = (CardRowHorizontalPadding - outerHorizontal).coerceAtLeast(0.dp)
-        CompositionLocalProvider(LocalOptionRowPadding provides optionPadding) { content() }
+        CompositionLocalProvider(
+            LocalContentColor provides colors.contentColor,
+            LocalOptionRowPadding provides optionPadding,
+            LocalPanelButtonCorner provides nestedButtonCorner,
+        ) {
+            content()
+        }
     }
 }

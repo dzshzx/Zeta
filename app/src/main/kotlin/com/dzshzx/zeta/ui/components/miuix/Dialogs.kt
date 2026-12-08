@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -56,14 +57,20 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 对话框内容左右的留白：标题、说明、按钮栏都缩进这么多，铺满整宽的选项行在行内自己缩进同样的距离。 */
-val DialogContentPadding: Dp = DialogDefaults.insideMargin.width
+/** 对话框外框圆角：与底部面板及聊天底栏统一为 32dp。 */
+private val DialogCornerRadius = ZetaCorner.Sheet
+
+/** 对话框外边距：左右 12dp、底距导航栏 8dp，与底部面板和输入浮岛同底对齐。 */
+private val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
+
+/** 对话框内容左右与底部留白：16dp，与 32dp 外壳减 16dp 得到 16dp 按钮圆角严格同心，也与卡片行内边距一致。 */
+val DialogContentPadding: Dp = CardRowHorizontalPadding
 
 /** 标题、说明、按钮栏之间的竖向间距。 */
 private val DialogBlockGap = 12.dp
 
 /** 面板只留上下内边距，左右由各块自己缩进，这样自定义内容能铺满整宽、选项行按下时整行高亮。 */
-private val PanelInsideMargin = DpSize(0.dp, DialogDefaults.insideMargin.height)
+private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
 
 /** 说明超过这么多行就左对齐：多行居中时每行起点参差，不好读。 */
 private const val CenteredSummaryMaxLines = 2
@@ -92,23 +99,28 @@ fun PageDialog(
         show = show,
         backdrop = LocalPageBackdrop.current,
         modifier = modifier,
+        cornerRadius = DialogCornerRadius,
+        outsideMargin = DialogOutsideMargin,
         material = ClearGlass.panelMaterial(),
         stroke = ClearGlass.stroke(),
+        containerColor = ClearGlass.panelFallbackColor(),
         insideMargin = PanelInsideMargin,
     ) {
         OutsideEdgeBar {
-            Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
-            ) {
-                if (title != null) DialogTitle(title)
-                if (summary != null || customContent != null) {
-                    DialogScrollArea(summary, customContent)
-                }
+            CompositionLocalProvider(LocalPanelButtonCorner provides ZetaCorner.Card) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
                 ) {
-                    OnGlassPanel(content)
+                    if (title != null) DialogTitle(title)
+                    if (summary != null || customContent != null) {
+                        DialogScrollArea(summary, customContent)
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
+                    ) {
+                        OnGlassPanel(content)
+                    }
                 }
             }
         }
@@ -120,7 +132,9 @@ private fun DialogTitle(title: String) {
     val styles = MiuixTheme.textStyles
     Text(
         text = title,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(start = DialogContentPadding, end = DialogContentPadding, top = 4.dp),
         color = DialogDefaults.titleColor(),
         fontSize = styles.title4.fontSize,
         fontWeight = FontWeight.Medium,

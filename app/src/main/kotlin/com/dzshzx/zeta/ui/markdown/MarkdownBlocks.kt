@@ -197,7 +197,7 @@ private fun AlertView(block: MarkdownAlert, scope: MarkdownScope, modifier: Modi
     Column(
         modifier
             .fillMaxWidth()
-            .noticeSurface(colors.accent, 12.dp)
+            .noticeSurface(colors.accent, ZetaCorner.Nested)
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

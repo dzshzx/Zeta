@@ -102,9 +102,9 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
-private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Panel)
+private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Sheet)
 
-/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的连续曲率轮廓，与液态玻璃轮廓重合。 */
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的 32dp 连续曲率轮廓，与底部面板、对话框一致并与液态玻璃轮廓重合。 */
 val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
 
 /**

@@ -24,6 +24,10 @@ class ShapeSourcesTest {
             """^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialogButton|\*)$|\bGlassDialogButton\s*\(""",
         )
 
+    private val glassDialogCall = Regex("""\bGlassDialog\s*\(""")
+
+    private val glassPanelCall = Regex("""\.glassPanel\s*\(""")
+
     private val rawSwiftCorners =
         Regex(
             """\b(RoundedRectangle\(|UnevenRoundedRectangle\b|Capsule\()|\.rect\(cornerRadius:|\.capsule\b|\.circular\b""",
@@ -44,6 +48,54 @@ class ShapeSourcesTest {
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", directGlassDialogButton),
         )
+
+    @Test
+    fun glassDialogAlwaysPinsCornerRadius() {
+        val srcRoot = File("src/main/kotlin")
+        val missing =
+            srcRoot
+                .walk()
+                .filter { it.extension == "kt" }
+                .filter { f ->
+                    val text = f.readText()
+                    glassDialogCall.findAll(text).any { match ->
+                        val callWindow = text.substring(match.range.first).take(500)
+                        !callWindow.contains("cornerRadius =")
+                    }
+                }
+                .map { it.relativeTo(srcRoot).path }
+                .toList()
+        assertEquals(
+            "GlassDialog 必须显式传 cornerRadius =，避免上游按机型屏幕物理圆角动态撑大到 48dp",
+            emptyList<String>(),
+            missing,
+        )
+    }
+
+    @Test
+    fun glassPanelNeverUsesDefaultLightShadingWithMaterial() {
+        val srcRoot = File("src/main/kotlin")
+        val offending =
+            srcRoot
+                .walk()
+                .filter { it.extension == "kt" }
+                .filter { f ->
+                    val text = f.readText()
+                    glassPanelCall.findAll(text).any { match ->
+                        val callWindow = text.substring(match.range.first).take(400)
+                        callWindow.contains("material =") &&
+                            !callWindow.contains("shading = false") &&
+                            !callWindow.contains("style =")
+                    }
+                }
+                .map { it.relativeTo(srcRoot).path }
+                .toList()
+        assertEquals(
+            "glassPanel 搭配 material 时必须传 shading = false 或显式 style =，避免深色模式叠加默认浅色高光发白",
+            emptyList<String>(),
+            offending,
+        )
+    }
 
     @Test
     fun noRawOrCircularCornerShapesInIosSources() {

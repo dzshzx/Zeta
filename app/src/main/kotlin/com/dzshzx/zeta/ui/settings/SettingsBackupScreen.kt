@@ -276,7 +276,7 @@ private fun SettingsBackupDialogs(state: SettingsBackupState) {
     )
 }
 
-/** 导入前的变更清单半屏面板：有变更时提供取消/导入，无变更时只提供关闭。 */
+/** 导入前的变更清单半屏面板：有变更时提供取消/导入，无变更时直接由顶部拖拽条或暗幕关闭。 */
 @Composable
 private fun ImportPlanSheet(
     show: Boolean,
@@ -291,26 +291,21 @@ private fun ImportPlanSheet(
         title =
             if (hasChanges) Strings.settingsBackupImportConfirm()
             else Strings.settingsBackupNothingToChange(),
-        bottomBar = {
+        bottomBar =
             if (hasChanges) {
-                ButtonBar(
-                    ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-                    ButtonBarAction(
-                        Strings.settingsBackupImportButton(),
-                        role = ButtonRole.Primary,
-                        onClick = onConfirm,
-                    ),
-                )
+                {
+                    ButtonBar(
+                        ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                        ButtonBarAction(
+                            Strings.settingsBackupImportButton(),
+                            role = ButtonRole.Primary,
+                            onClick = onConfirm,
+                        ),
+                    )
+                }
             } else {
-                ButtonBar(
-                    ButtonBarAction(
-                        Strings.commonClose(),
-                        role = ButtonRole.Primary,
-                        onClick = onDismiss,
-                    ),
-                )
-            }
-        },
+                null
+            },
     ) {
         if (plan != null) PlanDetails(plan)
     }

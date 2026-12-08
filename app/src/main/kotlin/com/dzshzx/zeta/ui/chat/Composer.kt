@@ -191,7 +191,7 @@ fun Composer(
                 .fillMaxWidth()
                 .chatPanelSurface()
                 .border(1.dp, talkBorder, ChatPanelShape)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         OnGlassPanel {
             if (slash.suggestions.isNotEmpty()) {
