@@ -2,11 +2,13 @@ package chatpage
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestPromptFormSyncSwitchesMutuallyExclusiveKinds(t *testing.T) {
@@ -194,5 +196,40 @@ func TestElicitPromptStateTransitions(t *testing.T) {
 	vals := es.submitValues(true)
 	if !slices.Equal(vals["port"], []string{"8080"}) || !slices.Equal(vals["tls"], []string{"false"}) || !slices.Equal(vals["tags"], []string{"b", "a"}) {
 		t.Fatalf("submitValues(true) = %v", vals)
+	}
+}
+
+// 问答卡几何回归：步骤栏选中/未选中胶囊等高，多选「可多选」徽章按内容收紧而不被拉成全宽灰条。
+func TestQuestionCardLayout(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","input":{},"asks_input":true,` +
+		`"questions":[{"question":"用哪个库？","header":"库","options":[{"label":"标准库"},{"label":"第三方"}]},` +
+		`{"question":"要测试吗？","header":"测试","options":[{"label":"单元"},{"label":"端到端"}],"multi_select":true}]}]`)
+
+	step1, ok := f.tt.AccessByRole(ui.RoleButton, "库")
+	if !ok {
+		t.Fatalf("缺少第 1 题步骤胶囊：%q", f.tt.Texts())
+	}
+	step2, ok := f.tt.AccessByRole(ui.RoleButton, "测试")
+	if !ok {
+		t.Fatalf("缺少第 2 题步骤胶囊：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(step1.Bounds.H-step2.Bounds.H)) > 0.5 {
+		t.Errorf("步骤栏选中胶囊高 %.1f 与未选中胶囊高 %.1f 不等高", step1.Bounds.H, step2.Bounds.H)
+	}
+
+	// 切到多选题，验证「可多选」徽章不会在 Column 中被拉伸成全宽灰条。
+	f.click(t, "测试")
+	hint, ok := f.tt.Find("可多选")
+	if !ok {
+		t.Fatalf("缺少可多选徽章：%q", f.tt.Texts())
+	}
+	img := f.tt.Image()
+	y := int(hint.Y + hint.H/2)
+	badgeBg := img.RGBAAt(int(hint.X)-3, y)
+	farBg := img.RGBAAt(int(hint.X+hint.W)+120, y)
+	if badgeBg == farBg {
+		t.Errorf("可多选徽章被拉伸到右侧（徽章底色 %v 与右侧 120px 处 %v 相同，hint=%v）", badgeBg, farBg, hint)
 	}
 }

@@ -28,7 +28,7 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 			title := locales.ChatFromSession(it.Peer)
 			var head ui.Element
 			if long {
-				head = ui.ButtonBase(c).Label(title).Description(locales.ChatToggleFullText()).Cursor(ui.CursorPointer)
+				head = ui.ButtonBase(c).Label(title).Description(locales.ChatToggleFullText()).Cursor(ui.CursorPointer).FocusRingOffset(-2)
 				head.OnClick(func() {
 					*open = !*open
 					ch.list.HoldPlace()

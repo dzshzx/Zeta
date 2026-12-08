@@ -199,16 +199,20 @@ func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 				widget.LineInput(c.Key("relay-model"), &d.Model, 1).Placeholder(locales.AccountsRelayModelNone()).
 					Label(locales.AccountsRelayModel())
 			})
-			widget.SmallButton(c.Key("relay-model-clear"), locales.AccountsRelayClearModel()).Disabled(d.Model == "").
+			widget.SmallButton(c.Key("relay-model-clear"), locales.AccountsRelayClearModel()).MinHeight(widget.ControlLG).Disabled(d.Model == "").
 				OnClick(func() { d.Model = "" })
-			widget.SmallButton(c.Key("relay-fetch"), locales.AccountsRelayFetchModels()).Disabled(!d.CanFetch()).
+			widget.SmallButton(c.Key("relay-fetch"), locales.AccountsRelayFetchModels()).MinHeight(widget.ControlLG).Disabled(!d.CanFetch()).
 				OnClick(func() { svc.FetchRelayModels(d) })
 		})
 		switch {
 		case d.Loading():
 			widget.LoadingRow(l, locales.AccountsRelayFetching())
 		case d.ModelsProblem() != "":
-			l.Custom(func() { widget.Notice(c, d.ModelsProblem(), widget.Failure).Grow(1) })
+			l.Custom(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
+					widget.Notice(c, d.ModelsProblem(), widget.Failure)
+				})
+			})
 		case d.Create && !d.CanFetch():
 			l.Message(locales.AccountsRelayFetchNeeds())
 		}

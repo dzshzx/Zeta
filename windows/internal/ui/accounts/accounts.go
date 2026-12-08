@@ -64,7 +64,7 @@ func (p *Page) View(c *ui.Context) {
 			return
 		}
 		if st, loaded := p.Accounts.State(); loaded && st.Blocker != "" {
-			ui.Column(c).Padding(16, 16, 0, 16).Children(func() { widget.Notice(c, st.Blocker, widget.Caution) })
+			ui.Column(c).Padding(8, 16, 8, 16).Children(func() { widget.Notice(c, st.Blocker, widget.Caution) })
 		}
 		p.quota(c)
 		p.accounts(c)

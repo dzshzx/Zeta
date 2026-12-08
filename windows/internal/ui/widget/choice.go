@@ -29,15 +29,23 @@ func ChoiceWithBadge(c *ui.Context, title, summary, badge string, mark Mark, on 
 		align = ui.Center
 	}
 	row := ui.ButtonBase(c).Label(title).FillWidth().MinHeight(36).Padding(9, DialogPadding).Gap(10).AlignItems(align).
-		Cursor(ui.CursorPointer).FocusRingOffset(-2)
-	if mark == MarkSwitch {
+		FocusRingOffset(-2)
+	switch mark {
+	case MarkSwitch:
 		row.Role(ui.RoleSwitch).Checked(on)
+	case MarkCheck:
+		row.Role(ui.RoleCheckBox).Checked(on)
+	case MarkRadio:
+		row.Role(ui.RoleRadio).Checked(on)
 	}
-	switch {
-	case row.Pressed():
-		row.Background(k.Press)
-	case row.Hovered():
-		row.Background(k.Hover)
+	if !row.IsDisabled() {
+		row.Cursor(ui.CursorPointer)
+		switch {
+		case row.Pressed():
+			row.Background(k.Press)
+		case row.Hovered():
+			row.Background(k.Hover)
+		}
 	}
 	row.Children(func() {
 		if mark != MarkSwitch {

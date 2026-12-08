@@ -84,7 +84,7 @@ func (a *App) addSection(c *ui.Context) {
 			if busy && a.add.probing == target {
 				label = locales.CommonConnecting()
 			}
-			widget.SmallPrimaryButton(c, label).Disabled(!valid || busy).OnClick(submit)
+			widget.SmallPrimaryButton(c, label).MinHeight(widget.ControlLG).Disabled(!valid || busy).OnClick(submit)
 		})
 	})
 }

@@ -71,7 +71,7 @@ func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 			}
 			ui.Scroll(c.Key("dialog-message")).FillWidth().MaxHeight(maxH).Shrink(1).Children(func() {
 				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
-					FillWidth().Selectable()
+					FillWidth().Padding(0, ScrollbarTrack, 0, 0).Selectable()
 			})
 		}
 	})
@@ -86,7 +86,11 @@ func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(k.Mask)
 		Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(width).Clip().
-			Shadow(0, 12, 48, 0, popupShadow(k)).Children(fn)
+			Shadow(0, 12, 48, 0, popupShadow(k))
+		if _, winH := c.Size(); winH > 0 {
+			panel.MaxHeight(winH * 0.9)
+		}
+		panel.Children(fn)
 	})
 }
 
@@ -172,7 +176,8 @@ func Panel(c *ui.Context, title, summary string, maxBody float32, body, buttons 
 		Shadow(0, 2, 16, 0, k.PanelShadow).Children(func() {
 		DialogTitle(c, title, summary)
 		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(body)
+			// 上下留 3 DIP 安全区，避免首/末行控件默认外扩 3 DIP 的焦点环被滚动视口裁平。
+			ui.Column(c).FillWidth().Padding(3, 0).Gap(4).Children(body)
 		})
 		ButtonBar(c, buttons)
 	})

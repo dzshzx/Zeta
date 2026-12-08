@@ -238,7 +238,7 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 // artifactOthers 是不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签；有路径时点击或右键复制路径。
 func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	k := widget.Of(c)
-	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 20, 8, 20)
+	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 16, 8, 16)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
 		for _, art := range others {
 			var chip ui.Element

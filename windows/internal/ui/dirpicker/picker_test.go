@@ -3,6 +3,7 @@ package dirpicker
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -11,6 +12,7 @@ import (
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -269,5 +271,58 @@ func TestPathBarEnterSubmitsLoad(t *testing.T) {
 	f.tt.Frame()
 	if f.dlg.IsOpen() || len(f.accepted) != 1 || f.accepted[0] != "/srv/entered" {
 		t.Fatalf("确认后：open=%v accepted=%v", f.dlg.IsOpen(), f.accepted)
+	}
+}
+
+// 几何回归：上级目录键与路径输入框同为 34 DIP 并垂直居中对齐；快捷芯片左缘对齐且留出 10 DIP 间距；无快捷目录时路径栏与列表卡片保留 10 DIP 间距。
+func TestDirPickerGeometryAlignment(t *testing.T) {
+	f := newPickerFixture(t)
+	stubDirListings(f.devices, map[string]coreapi.Listing{
+		"/home/box/work": {
+			Path:    "/home/box/work",
+			Entries: []coreapi.DirEntry{{Name: "Zeta", Dir: true}},
+		},
+	}, nil)
+
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+
+	up, ok := f.tt.AccessByRole(ui.RoleButton, "上级目录")
+	if !ok {
+		t.Fatalf("未找到上级目录按钮：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(up.Bounds.H-widget.ControlLG)) > 0.5 {
+		t.Errorf("上级目录按钮高度 = %.1f，应为 %.0f（与 InputWithEnd 等高）", up.Bounds.H, widget.ControlLG)
+	}
+	in, ok := f.tt.AccessByRole(ui.RoleTextField, "目录路径")
+	if !ok {
+		t.Fatalf("未找到目录路径输入框：%q", f.tt.Texts())
+	}
+	upCenter := up.Bounds.Y + up.Bounds.H/2
+	inCenter := in.Bounds.Y + in.Bounds.H/2
+	if math.Abs(float64(upCenter-inCenter)) > 1 {
+		t.Errorf("上级目录按钮中心 %.1f 与路径输入框中心 %.1f 未对齐", upCenter, inCenter)
+	}
+
+	chip, ok := f.tt.AccessByRole(ui.RoleButton, "默认目录")
+	if !ok {
+		t.Fatalf("未找到默认目录快捷入口：%q", f.tt.Texts())
+	}
+	if math.Abs(float64(chip.Bounds.X-up.Bounds.X)) > 1 {
+		t.Errorf("快捷入口左缘 %.1f 与上级目录按钮左缘 %.1f 未对齐", chip.Bounds.X, up.Bounds.X)
+	}
+	if gap := chip.Bounds.Y - (up.Bounds.Y + up.Bounds.H); math.Abs(float64(gap-10)) > 1 {
+		t.Errorf("快捷入口距路径栏间距 = %.1f，应为 10", gap)
+	}
+
+	// 清空快捷入口：路径栏底边到列表首行顶边应包含 10 DIP 外间距 + 6 DIP 列表上内边距（>= 15 DIP），不能 0 DIP 粘连。
+	f.dlg.State().Shortcuts = nil
+	f.tt.Frame()
+	up, _ = f.tt.AccessByRole(ui.RoleButton, "上级目录")
+	row, ok := f.tt.AccessByRole(ui.RoleButton, "Zeta")
+	if !ok {
+		t.Fatalf("未找到目录行 Zeta：%q", f.tt.Texts())
+	}
+	if gap := row.Bounds.Y - (up.Bounds.Y + up.Bounds.H); gap < 15 {
+		t.Errorf("无快捷目录时路径栏与列表首行间距过小：gap=%.1f（期望 >= 15，含 10 DIP 外间距与 6 DIP 列表内边距）", gap)
 	}
 }

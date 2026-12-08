@@ -210,7 +210,7 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 			parts.Trigger.FillWidth().MinHeight(32).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(title).
 				Children(func() {
 					ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					widget.FoldChevronProgress(c, parts.Progress(), 16)
+					widget.FoldChevronProgress(c, parts.Progress(), 16).Margin(0, -4, 0, -4)
 				})
 			panel := parts.Panel(func() {
 				ui.Text(c, text()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary).Selectable()

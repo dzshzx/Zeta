@@ -35,12 +35,13 @@ func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) 
 	})
 	ui.Popover(c.Key("usage-panel"), button, &p.usage, func() {
 		_, winH := c.Size()
-		ui.Column(c).Width(320).Padding(4).Gap(10).Children(func() {
-			ui.Scroll(c.Key("usage-body")).FillWidth().MaxHeight(usagePanelHeight(winH)).Padding(0, widget.ScrollbarTrack, 0, 0).Label(locales.ComposerUsage()).Children(func() {
-				ui.Column(c).FillWidth().Gap(10).Children(func() { a.usageDetails(c, p, spec) })
+		ui.Column(c).Width(320).Padding(4, 8, 8, 8).Gap(10).Children(func() {
+			ui.Scroll(c.Key("usage-body")).FillWidth().MaxHeight(usagePanelHeight(winH)).Label(locales.ComposerUsage()).Children(func() {
+				// 滚动区内层四周留白：上下左 3 DIP 保护刷新按钮焦点环不被裁切，右留滚动条轨宽避免遮挡数字。
+				ui.Column(c).FillWidth().Padding(3, widget.ScrollbarTrack, 3, 3).Gap(10).Children(func() { a.usageDetails(c, p, spec) })
 			})
-			// 和上面滚动的内容之间一条分隔线、右边同样让出滚动条的位置：内容滚到按钮上沿是被截住，不是被盖住
-			ui.Column(c).FillWidth().Padding(0, widget.ScrollbarTrack, 0, 0).Gap(10).Children(func() {
+			// 与上方滚动区内容左对齐，右侧不额外扣出滚动条宽，避免分隔线右侧悬空。
+			ui.Column(c).FillWidth().Padding(0, 3, 0, 3).Gap(10).Children(func() {
 				ui.Divider(c)
 				widget.SmallButton(c, locales.ComposerCompact()).Disabled(!p.connected || p.state.Busy).OnClick(func() {
 					p.usage = false

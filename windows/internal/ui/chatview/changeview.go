@@ -198,7 +198,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Radius(widget.RadiusMD).Background(k.NestedBlock).Clip().Children(func() {
 		if !header {
-			filePathBar(c, v.change.Path, diffLabel(v.change))
+			filePathBar(c, v.change.Path, diffLabel(v.change), true)
 			changeBody(c, v)
 			return
 		}
@@ -209,7 +209,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 		changeHeader(c, p.Trigger, v, p.Progress())
 		panel := p.Panel(func() {
 			ui.Box(c).FillWidth().Height(1).Background(k.Divider)
-			filePathBar(c, v.change.Path, "")
+			filePathBar(c, v.change.Path, "", true)
 			changeBody(c, v)
 		})
 		if panel.Valid() {
@@ -229,13 +229,23 @@ func changeBody(c *ui.Context, v *changeView) {
 		}
 		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(8, 10)
 	} else {
-		editor.DiffView(c.Key("diff"), v.state()).FillWidth()
+		st := v.state()
+		if st.Theme == nil || st.Theme.Background != k.NestedBlock {
+			th := editor.DefaultTheme(c.Theme())
+			th.Background = k.NestedBlock
+			st.Theme = th
+		}
+		editor.DiffView(c.Key("diff"), st).FillWidth()
 	}
 	if v.long() {
 		expandToggle(c, v)
 	}
 	if d.Truncated {
-		ui.Text(c, locales.ChatDiffClipped()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 10, 7, 10)
+		top := float32(6)
+		if v.long() {
+			top = 0
+		}
+		ui.Text(c, locales.ChatDiffClipped()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(top, 10, 7, 10)
 	}
 }
 
@@ -243,7 +253,7 @@ func changeBody(c *ui.Context, v *changeView) {
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	k := widget.Of(c)
 	d := v.change
-	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path)
+	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).FocusRingOffset(-2).Tooltip(d.Path)
 	if d.Path != "" {
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
 	}
@@ -275,7 +285,7 @@ func expandToggle(c *ui.Context, v *changeView) {
 	if v.expanded {
 		progress = 1
 	}
-	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
 	b.Children(func() {
 		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.PrimaryText).Grow(1)
 		widget.FoldChevronProgress(c, progress, 16)

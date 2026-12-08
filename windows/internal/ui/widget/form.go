@@ -68,7 +68,7 @@ func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, 
 		if *show {
 			toggleLabel = locales.AccountsRelayHideKey()
 		}
-		SmallButton(c.Key("toggle"), toggleLabel).Disabled(disabled).OnClick(func() { *show = !*show })
+		SmallButton(c.Key("toggle"), toggleLabel).MinHeight(ControlLG).Disabled(disabled).OnClick(func() { *show = !*show })
 	})
 	return in
 }
@@ -77,7 +77,7 @@ func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, 
 // 支持键盘 Tab 聚焦、统一悬停与按下反馈。
 func TextButton(c *ui.Context, label string) ui.Element {
 	k := Of(c)
-	b := ui.ButtonBase(c).Label(label).Radius(6).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	b := ui.ButtonBase(c).Label(label).MinHeight(ControlSM).Radius(RadiusSM).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {

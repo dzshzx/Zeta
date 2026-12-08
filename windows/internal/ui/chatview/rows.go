@@ -96,7 +96,7 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 		md.FillWidth()
 		ch.answerImages(c, it.AnswerImages)
 		if !it.Streaming && strings.TrimSpace(it.Text) != "" && markdown.Revealed(md) {
-			rowEl := ui.Row(c).AlignItems(ui.Center)
+			rowEl := ui.Row(c).AlignItems(ui.Center).Margin(6, 0, 0, -8)
 			rowEl.Children(func() {
 				copyButton(c, rowEl, it.Text)
 				ch.actions(c, row)
@@ -119,7 +119,7 @@ func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
 		}
 		md.FillWidth()
 	})
-	ch.actionRow(c, row)
+	ch.actionRow(c, row, 0)
 }
 
 type answerCopyKey struct{}
@@ -127,7 +127,7 @@ type answerCopyKey struct{}
 // copyButton 是回答下面的复制键：平的圆形图标按钮，点完 1.5 秒内换成对勾。
 func copyButton(c *ui.Context, host ui.Element, text string) {
 	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
-	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, widget.FlatMD, widget.FlatIconMD, true).Margin(6, 0, 0, -8)
+	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, widget.FlatMD, widget.FlatIconMD, true)
 }
 
 // typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。

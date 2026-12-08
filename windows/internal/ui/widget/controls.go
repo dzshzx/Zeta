@@ -93,20 +93,32 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 // mygo 的文字颜色会传给子元素，这里只是写明用法。
 func TextColor(b ui.Element, color ui.Color) ui.Element { return b.TextColor(color) }
 
+// Control* 是常用交互控件的三档标准高度（DIP）：小号按钮、常规按钮/图标键、单行输入框/导航行。
+const (
+	ControlSM float32 = 28
+	ControlMD float32 = 32
+	ControlLG float32 = 34
+)
+
 // IconButton 是工具栏上的图标按钮（新对话、返回、侧栏开关这类）：32 的方块、8 的圆角，平时没有底色，悬停、按下时
 // 淡淡一层；图标 18、正文色。label 是读屏名字和悬停提示（有快捷键时写在提示里）。
 func IconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return iconButtonTinted(c, icon, label, false, ui.Color{})
+	return iconButtonTinted(c, icon, label, false, ui.Color{}, 0)
+}
+
+// IconButtonTip 同 IconButton，额外抬高提示气泡 extraGap DIP，避免位于卡片或底栏顶部内缩区域的提示压住边框线。
+func IconButtonTip(c *ui.Context, icon *ui.SVG, label string, extraGap float32) ui.Element {
+	return iconButtonTinted(c, icon, label, false, ui.Color{}, extraGap)
 }
 
 // IconButtonOf 把 IconButton 的样式套在已有触发器 b（如 MenuButton 的触发器）上。
 func IconButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element {
-	return tintedIconButton(c, b, icon, label, 32, RadiusMD, 18, Of(c).Text, false, ui.Color{})
+	return tintedIconButton(c, b, icon, label, ControlMD, RadiusMD, 18, Of(c).Text, false, ui.Color{}, 0)
 }
 
 // ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
 func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
-	return iconButtonTinted(c, icon, label, active, Of(c).Primary)
+	return iconButtonTinted(c, icon, label, active, Of(c).Primary, 0)
 }
 
 // CopyButton 是小号胶囊复制按钮：点击复制 text，并在 1.5 秒内显示对勾与「已复制」反馈。
@@ -143,7 +155,7 @@ func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, co
 // CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
 func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
 	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-		return tintedIconButton(c, b, icon, shown, 32, 8, 18, Of(c).Text, copied, Of(c).Primary)
+		return tintedIconButton(c, b, icon, shown, ControlMD, RadiusMD, 18, Of(c).Text, copied, Of(c).Primary, 0)
 	})
 }
 
@@ -151,7 +163,7 @@ func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enab
 func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
 	return copyButton(c, copiedAt, label, getText, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		k := Of(c)
-		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary)
+		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary, 0)
 	})
 }
 
@@ -179,18 +191,23 @@ func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func()
 	return b
 }
 
-func iconButtonTinted(c *ui.Context, icon *ui.SVG, label string, active bool, tint ui.Color) ui.Element {
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, 32, 8, 18, Of(c).Text, active, tint)
+func iconButtonTinted(c *ui.Context, icon *ui.SVG, label string, active bool, tint ui.Color, tipOffset float32) ui.Element {
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, ControlMD, RadiusMD, 18, Of(c).Text, active, tint, tipOffset)
 }
 
-func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk ui.Color, active bool, tint ui.Color) ui.Element {
+func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk ui.Color, active bool, tint ui.Color, tipOffset float32) ui.Element {
 	k := Of(c)
 	ink := baseInk
 	var fill ui.Color
 	if active && tint != (ui.Color{}) {
 		ink, fill = tint, tint.Alpha(chipTint(k))
 	}
-	b.Size(size, size).Radius(radius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
+	b.Size(size, size).Radius(radius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	if tipOffset > 0 {
+		Tooltip(c, b, label, tipOffset)
+	} else {
+		b.Tooltip(label)
+	}
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {
@@ -219,13 +236,16 @@ func Chip(c *ui.Context, b ui.Element, icon *ui.SVG, label string, tint ui.Color
 	if tint != (ui.Color{}) {
 		fill, ink = tint.Alpha(chipTint(k)), tint
 	}
-	b.Size(28, 28).Radius(14).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0)
-	switch {
-	case b.Pressed():
-		fill = fill.Mix(k.Text, 0.12)
-	case b.Hovered():
-		fill = fill.Mix(k.Text, 0.06)
+	b.Size(ControlSM, ControlSM).Radius(ControlSM / 2).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
+		Shrink(0)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.Text, 0.12)
+		case b.Hovered():
+			fill = fill.Mix(k.Text, 0.06)
+		}
 	}
 	b.Background(fill)
 	b.Children(func() { ui.Icon(c, icon).Size(16, 16).TextColor(ink) })
@@ -253,15 +273,20 @@ func FlatButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float3
 	return FlatButtonOf(c, ui.ButtonBase(c), icon, label, size, iconSize)
 }
 
+// FlatButtonTip 同 FlatButton，额外抬高提示气泡 extraGap DIP，避免位于卡片或浮条顶部时气泡压住上边框。
+func FlatButtonTip(c *ui.Context, icon *ui.SVG, label string, size, iconSize, extraGap float32) ui.Element {
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{}, extraGap)
+}
+
 // FlatToggleButton 是平的圆形开关按钮（代码块顶栏折行开关）：active 时图标用主题色并带浅主题色圆底。
 func FlatToggleButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float32, active bool) ui.Element {
 	k := Of(c)
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary)
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary, 0)
 }
 
 // FlatButtonOf 给按钮 b（ButtonBase，或菜单的触发器）FlatButton 的样子和图标。
 func FlatButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	return tintedIconButton(c, b, icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{})
+	return tintedIconButton(c, b, icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{}, 0)
 }
 
 // SendButton 是输入栏右下的发送键（照 ChatGPT）：36 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。
@@ -292,12 +317,15 @@ func StopButton(c *ui.Context, label string) ui.Element {
 	k := Of(c)
 	fill := k.Primary
 	b := ui.ButtonBase(c).Size(36, 36).Radius(18).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0)
-	switch {
-	case b.Pressed():
-		fill = fill.Mix(k.OnPrimary, 0.18)
-	case b.Hovered():
-		fill = fill.Mix(k.OnPrimary, 0.12)
+		Shrink(0)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.OnPrimary, 0.18)
+		case b.Hovered():
+			fill = fill.Mix(k.OnPrimary, 0.12)
+		}
 	}
 	b.Background(fill)
 	b.Children(func() { ui.Icon(c, IconStop).Size(12, 12).TextColor(k.OnPrimary) })
@@ -307,12 +335,15 @@ func StopButton(c *ui.Context, label string) ui.Element {
 // Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
 func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 	k := Of(c)
-	trigger.Label(label).Height(32).Radius(8).Padding(0, 10).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	switch {
-	case trigger.Pressed():
-		trigger.Background(k.Press)
-	case trigger.Hovered():
-		trigger.Background(k.Hover)
+	trigger.Label(label).Height(ControlMD).Radius(RadiusMD).Padding(0, 10).Gap(8).AlignItems(ui.Center)
+	if !trigger.IsDisabled() {
+		trigger.Cursor(ui.CursorPointer)
+		switch {
+		case trigger.Pressed():
+			trigger.Background(k.Press)
+		case trigger.Hovered():
+			trigger.Background(k.Hover)
+		}
 	}
 	trigger.Children(func() {
 		if icon != nil {
@@ -327,10 +358,27 @@ func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 // Switch 是开关：40×20 的轨道（Windows 开关的大小），14 的白色滑块离边 3；开着蓝色，关着灰色。
 func Switch(c *ui.Context, on *bool) ui.Element {
 	k := Of(c)
-	s := ui.SwitchBase(c, on).Size(40, 20).Radius(10).Shrink(0).Cursor(ui.CursorPointer)
+	s := ui.SwitchBase(c, on).Size(40, 20).Radius(10).Shrink(0)
 	track := k.Track
 	if *on {
 		track = k.Primary
+	}
+	if !s.IsDisabled() {
+		s.Cursor(ui.CursorPointer)
+		switch {
+		case s.Pressed():
+			if *on {
+				track = track.Mix(k.OnPrimary, 0.18)
+			} else {
+				track = track.Mix(k.Text, 0.14)
+			}
+		case s.Hovered():
+			if *on {
+				track = track.Mix(k.OnPrimary, 0.1)
+			} else {
+				track = track.Mix(k.Text, 0.08)
+			}
+		}
 	}
 	s.Background(track)
 	x := s.AnimateTo("thumb", map[bool]float32{false: 3, true: 23}[*on], ui.Smooth)
@@ -362,13 +410,16 @@ func field(c *ui.Context, in ui.Element) ui.Element {
 // 是 color 色，从正上方顺时针走。
 func Ring(c *ui.Context, b ui.Element, label string, fraction float32, color ui.Color) ui.Element {
 	k := Of(c)
-	b.Size(28, 28).Radius(14).Label(label).Tooltip(label).Cursor(ui.CursorPointer).Shrink(0).Justify(ui.Center).
+	b.Size(ControlSM, ControlSM).Radius(ControlSM / 2).Label(label).Tooltip(label).Shrink(0).Justify(ui.Center).
 		AlignItems(ui.Center)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			b.Background(k.Press)
+		case b.Hovered():
+			b.Background(k.Hover)
+		}
 	}
 	b.Children(func() { RingArc(c, 18, fraction, color) })
 	return b
@@ -401,7 +452,7 @@ func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 		}
 	}
 	trigger.Children(func() {
-		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 }
@@ -419,12 +470,12 @@ func LineInput(c *ui.Context, value *string, lines int) ui.Element {
 	return field(c, ui.TextInputBase(c, value)).FillWidth()
 }
 
-// SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
+// SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距加 1px 边框与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
 // label 是占位字和读屏名字。返回输入框。
 func SearchField(c *ui.Context, value *string, label string) ui.Element {
 	k := Of(c)
 	var in ui.Element
-	box := ui.Row(c).Height(34).Grow(1).MinWidth(0).Padding(0, 4, 0, 10).Gap(10).AlignItems(ui.Center).Radius(8).
+	box := ui.Row(c).Height(ControlLG).Grow(1).MinWidth(0).Padding(0, 4, 0, 9).Gap(10).AlignItems(ui.Center).Radius(RadiusMD).
 		Background(k.Chip).Border(1, ui.Color{})
 	box.Children(func() {
 		ui.Icon(c, IconSearch).Size(18, 18).TextColor(k.Secondary).Shrink(0)
@@ -434,8 +485,9 @@ func SearchField(c *ui.Context, value *string, label string) ui.Element {
 			box.BorderColor(k.Primary)
 		}
 		if *value != "" {
-			clear := ui.ButtonBase(c).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
-				Tooltip(locales.WidgetClear()).Cursor(ui.CursorPointer).Shrink(0)
+			clear := ui.ButtonBase(c).Size(FlatSM, FlatSM).Radius(RadiusXS).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
+				Cursor(ui.CursorPointer).Shrink(0)
+			Tooltip(c, clear, locales.WidgetClear(), 6)
 			switch {
 			case clear.Pressed():
 				clear.Background(k.Press)
@@ -471,10 +523,10 @@ func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tin
 	}
 	trigger.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).TextColor(ink)
+			ui.Icon(c, icon).Size(16, 16).TextColor(ink).Shrink(0)
 		}
-		ui.Text(c, label).FontSize(SizeBodyS).TextColor(ink).SingleLine().Ellipsis("…").MaxWidth(200)
-		ui.Icon(c, IconChevronDown).Size(12, 12).TextColor(ink)
+		ui.Text(c, label).FontSize(SizeBodyS).TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).MaxWidth(200)
+		ui.Icon(c, IconChevronDown).Size(12, 12).TextColor(ink).Shrink(0)
 	})
 }
 
@@ -491,12 +543,15 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 	}
 	track.Children(func() {
 		for i, label := range labels {
-			s := parts.Segment(i).Label(label).Padding(3, 12).Radius(6).Cursor(ui.CursorPointer)
+			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(3, 12).Radius(RadiusSM).Justify(ui.Center).AlignItems(ui.Center)
 			color := k.Secondary
+			if !s.IsDisabled() {
+				s.Cursor(ui.CursorPointer)
+			}
 			if i == *selected {
 				s.Background(selectedFill).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
 				color = k.Text
-			} else if s.Hovered() {
+			} else if !s.IsDisabled() && s.Hovered() {
 				color = k.Text
 			}
 			s.Children(func() { ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(color).SingleLine() })

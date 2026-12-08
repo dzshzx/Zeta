@@ -54,7 +54,7 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 	if winW, _ := c.Size(); winW > 40 {
 		w = min(w, winW-40)
 	}
-	box := ui.Column(c.Key("find")).Absolute().Top(headerHeight+4).Right(20).Width(w).Gap(4).Padding(6, 6, 8, 6)
+	box := ui.Column(c.Key("find")).Absolute().Top(headerHeight+4).Right(20).Width(w).Gap(4).Padding(6, 6, 6, 6).Clip()
 	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(box), k)
 	box.Children(func() {
 		ui.Row(c).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
@@ -83,9 +83,9 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 				ui.Text(c, matchCount(index, count, left, clientlocales.ErrorText(p.earlier.failed))).FontSize(widget.SizeBodyS).TextColor(color).SingleLine().
 					Margin(0, 2, 0, 8).Shrink(0)
 			}
-			widget.FlatButton(c, widget.IconChevronUp, locales.FindPrevious(), widget.FlatMD, widget.FlatIconMD).Disabled(count == 0).OnClick(func() { p.list.FindStep(-1) })
-			widget.FlatButton(c, widget.IconChevronDown, locales.FindNext(), widget.FlatMD, widget.FlatIconMD).Disabled(count == 0).OnClick(func() { p.list.FindStep(1) })
-			widget.FlatButton(c, widget.IconClose, locales.FindClose(), widget.FlatMD, widget.FlatIconMD).OnClick(p.closeFind)
+			widget.FlatButtonTip(c, widget.IconChevronUp, locales.FindPrevious(), widget.FlatMD, widget.FlatIconMD, 7).Disabled(count == 0).OnClick(func() { p.list.FindStep(-1) })
+			widget.FlatButtonTip(c, widget.IconChevronDown, locales.FindNext(), widget.FlatMD, widget.FlatIconMD, 7).Disabled(count == 0).OnClick(func() { p.list.FindStep(1) })
+			widget.FlatButtonTip(c, widget.IconClose, locales.FindClose(), widget.FlatMD, widget.FlatIconMD, 7).OnClick(p.closeFind)
 		})
 		ui.Text(c, findScope(left, clientlocales.ErrorText(p.earlier.failed))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 10)
 	})

@@ -22,7 +22,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	ready := p.src.Conv != nil && p.src.CwdProblem == nil
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 固定的 Key：上面的状态条、排队条随对话忙闲来去，输入栏不跟着它们的个数换身份，不然正在组字的输入法会被打断
-	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c.Key("composer"))).FillWidth().Padding(8, 10).Gap(2).
+	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c.Key("composer"))).FillWidth().Clip().Padding(8, 10).Gap(2).
 		Shadow(0, 2, 16, 0, k.PanelShadow).Children(func() {
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
@@ -49,7 +49,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
-	ui.Row(c).Gap(6).AlignItems(ui.End).Children(func() {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			if ready {
 				a.attachMenu(c)

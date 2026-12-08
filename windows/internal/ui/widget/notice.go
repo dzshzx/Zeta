@@ -43,10 +43,10 @@ func Notice(c *ui.Context, text string, tone Tone) ui.Element {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16, 16).TextColor(StatusColor(k, st)).Margin(1, 0, 0, 0).Shrink(0)
 		}
-		ui.Text(c, text).FontSize(SizeBodyS).LineHeight(1.45).TextColor(ink).MaxLines(3).Grow(1).MinWidth(0).Selectable().
+		ui.Text(c, text).FontSize(SizeBodyS).LineHeight(1.45).TextColor(ink).MaxLines(3).Ellipsis("…").Grow(1).MinWidth(0).Selectable().
 			ContextMenu(func(m *ui.Menu) { CopyItem(c, m, text) })
 	})
-	return Surface{Shape: Rounded(8, 2.5), Fill: fill, Edge: edge}.Paint(row)
+	return Surface{Shape: Rounded(8, 2.5), Fill: fill, Edge: edge}.Paint(row).Clip()
 }
 
 // CopyItem 往右键菜单里加「复制」，选了把 text 写进剪贴板。它取代可选中文字自带的「复制」「全选」，复制的是整段。

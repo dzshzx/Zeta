@@ -149,7 +149,7 @@ func (d *Dialog) pathBar(c *ui.Context) {
 
 func (d *Dialog) upButton(c *ui.Context) {
 	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("up")).Size(36, 36).Radius(8).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("up")).Size(widget.ControlLG, widget.ControlLG).Radius(8).Justify(ui.Center).AlignItems(ui.Center).
 		Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
 		Shrink(0).Border(1, k.Divider).Disabled(d.state.Checking)
 	fill := k.Card
@@ -174,9 +174,11 @@ func (d *Dialog) goButton(c *ui.Context) {
 
 func (d *Dialog) shortcutBar(c *ui.Context) {
 	if len(d.state.Shortcuts) == 0 {
+		ui.Box(c.Key("shortcuts-gap")).Height(10).Shrink(0)
 		return
 	}
-	ui.Box(c.Key("shortcuts-wrap")).FillWidth().Padding(10, widget.DialogPadding, 10, widget.DialogPadding).Shrink(0).Children(func() {
+	// 上下左右各退 3 DIP 交给 ScrollHorizontal 内 Row 的 Padding(3, 3)，使芯片对齐 DialogPadding 与 10 DIP 上下间距的同时，3 DIP 焦点环不被裁切。
+	ui.Box(c.Key("shortcuts-wrap")).FillWidth().Padding(7, widget.DialogPadding-3, 7, widget.DialogPadding-3).Shrink(0).Children(func() {
 		ui.ScrollHorizontal(c.Key("shortcuts")).FillWidth().Children(func() {
 			d.shortcutRow(c)
 		})
@@ -185,7 +187,7 @@ func (d *Dialog) shortcutBar(c *ui.Context) {
 
 func (d *Dialog) shortcutRow(c *ui.Context) {
 	k := widget.Of(c)
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(3, 3).Gap(6).AlignItems(ui.Center).Children(func() {
 		hadFixed, divided := false, false
 		for _, sc := range d.state.Shortcuts {
 			if sc.Kind == hubpicker.ShortcutRecent && hadFixed && !divided {
@@ -326,7 +328,7 @@ func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
 
 func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 	k := widget.Of(c)
-	row := ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).Radius(8).
+	row := ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).Radius(widget.ShapeCard.InnerRadius(6)).
 		Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(e.Name).
 		Disabled(disabled).DimDisabled(false)
 	switch {

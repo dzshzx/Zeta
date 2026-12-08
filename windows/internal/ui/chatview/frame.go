@@ -57,23 +57,33 @@ func (ch *Chat) surface(c *ui.Context) ui.Color {
 	return widget.Of(c).Window
 }
 
-// cardSegment 是卡片里一行的那一段：白底，只有第一段画上面的圆角、最后一段画下面的圆角，几段连成一张卡片。
-// 卡片两边让出 16，里边上 12、下 16、两边 24。
+// cardSegment 是卡片里一行的那一段：白底，只有第一段画上面的圆角和顶边、最后一段画下面的圆角和底边，几段连成一张卡片。
+// 卡片两边让出 16，里边首段上 14、末段下 14、两边 24。
 func cardSegment(c *ui.Context, first, last bool) ui.Element {
-	shape := widget.ShapeCard
+	k := widget.Of(c)
 	var top, bottom float32
 	if first {
-		top = 12
-	} else {
-		shape.Radii[0], shape.Radii[1] = 0, 0
+		top = 14
 	}
 	if last {
-		bottom = 16
-	} else {
-		shape.Radii[2], shape.Radii[3] = 0, 0
+		bottom = 14
 	}
-	k := widget.Of(c)
-	card := widget.Surface{Shape: shape, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16).Clip()
+	var card ui.Element
+	if first && last {
+		card = widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.
+			Paint(ui.Column(c)).Margin(0, 16).Clip()
+	} else {
+		var topW, bottomW, rTop, rBottom float32
+		if first {
+			topW, rTop = 1, widget.ShapeCard.Radii[0]
+		}
+		if last {
+			bottomW, rBottom = 1, widget.ShapeCard.Radii[2]
+		}
+		card = ui.Column(c).Margin(0, 16).Background(k.Card).
+			Radius(rTop, rTop, rBottom, rBottom).
+			BorderWidth(topW, 1, bottomW, 1).BorderColor(k.Divider).Clip()
+	}
 	return card.Padding(top, 24, bottom, 24)
 }
 

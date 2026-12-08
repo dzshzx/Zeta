@@ -355,7 +355,7 @@ func (p *Page) fileView(c *ui.Context) {
 	k := widget.Of(c)
 	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
 		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
-		widget.SmallButton(c, locales.CommonRefresh()).Disabled(v.loading).OnClick(p.reload)
+		widget.SmallButton(c, locales.CommonRefresh()).MinHeight(widget.ControlMD).Disabled(v.loading).OnClick(p.reload)
 	})
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 0, 16, 0).Gap(8).
 		Children(func() {

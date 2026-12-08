@@ -42,7 +42,7 @@ func (a *App) sidebar(c *ui.Context) {
 			Grow(1).MinHeight(0).Padding(0, 0, 12, 0).OnShortcut(ui.Cmd, ui.KeyA, a.selectAll)
 		ui.Row(c).Padding(8, 10).Gap(4).Shrink(0).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).
 			Children(func() {
-				widget.NavItem(c, widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false).OnClick(func() { a.open(pageSettings) }).Grow(1).
+				widget.NavItemTip(c, widget.IconSettings, locales.CommonSettings(), "Ctrl+,", false, 8).OnClick(func() { a.open(pageSettings) }).Grow(1).
 					Width(0)
 				if hosts && !a.hub.Searching() {
 					a.archiveToggle(c)
@@ -54,7 +54,7 @@ func (a *App) sidebar(c *ui.Context) {
 // sidebarTop 是侧栏顶上一行：品牌和收起侧栏的按钮，同时是标题栏。
 func (a *App) sidebarTop(c *ui.Context) {
 	k := widget.Of(c)
-	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 16).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 		brand(c, 22)
 		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
 		ui.Spacer(c)
@@ -218,7 +218,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	key := hub.Key(s)
 	row := ui.Row(c.Key(key)).Margin(0.5, 10).MinHeight(36).Padding(0, 6, 0, 10).Gap(8).AlignItems(ui.Center).
-		Focusable().Label(chatpage.RowTitle(s)).Description(place).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+		Focusable().FocusRingOffset(-2).Label(chatpage.RowTitle(s)).Description(place).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	a.rowCard(c, row, s, draft, hasDraft, needle != "")
 	line := noLine
 	if movable {

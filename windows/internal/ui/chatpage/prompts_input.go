@@ -136,7 +136,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			ui.Column(c).FillWidth().Gap(4).Padding(10, widget.DialogPadding, 6, widget.DialogPadding).Children(func() {
 				ui.Text(c, activeQ.Question).FontSize(widget.SizeBodyL).TextColor(k.Text)
 				if activeQ.MultiSelect {
-					ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
+					ui.Box(c).AlignSelf(ui.Start).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
 						ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 					})
 				}
@@ -172,7 +172,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState) {
 	k := widget.Of(c)
 	ui.Row(c).FillWidth().Padding(4, widget.DialogPadding, 4, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			for i, q := range qs {
 				idx := i
 				label := strings.TrimSpace(q.Header)
@@ -182,11 +182,11 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 				selected := idx == s.active
 				done := s.answers[idx].text(q) != ""
 				btn := ui.ButtonBase(c.Key("step/"+strconv.Itoa(idx))).Label(label).
-					Padding(4, 10).Radius(14).Gap(4).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+					Padding(4, 10).Radius(14).Gap(4).AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer)
 				if selected {
 					btn.Background(k.Card).Border(1, k.Edge)
 				} else {
-					btn.Background(k.Chip)
+					btn.Background(k.Chip).Border(1, ui.Color{})
 				}
 				btn.OnClick(func() { s.active = idx })
 				btn.Children(func() {
@@ -197,7 +197,7 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 					if selected || done {
 						textColor = k.Text
 					}
-					ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(textColor)
+					ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(textColor).SingleLine()
 				})
 			}
 		})
@@ -426,7 +426,7 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 		}
 	default:
 		text := es.textPtr(field.Key)
-		ui.Column(c).FillWidth().Padding(4, widget.DialogPadding, 0, widget.DialogPadding).Children(func() {
+		ui.Column(c).FillWidth().Gap(6).Padding(4, widget.DialogPadding, 0, widget.DialogPadding).Children(func() {
 			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 			hint := field.Description
 			if hint == "" {

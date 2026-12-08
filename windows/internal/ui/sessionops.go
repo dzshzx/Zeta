@@ -306,11 +306,11 @@ func (a *App) selectionKeys(c *ui.Context) {
 // archiveToggle 是侧栏底部归档的入口（同手机版 ArchiveToggle）：看归档时是返回全部对话，有归档的会话时是进归档，都没有时不显示。
 func (a *App) archiveToggle(c *ui.Context) {
 	if a.ops.archived {
-		widget.IconButton(c, widget.IconBack, locales.SessionBackToAll()).OnClick(func() { a.ops.archived = false })
+		widget.IconButtonTip(c, widget.IconBack, locales.SessionBackToAll(), 9).OnClick(func() { a.ops.archived = false })
 		return
 	}
 	if n := len(a.hub.Archived(a.now(), a.currentSession())); n > 0 {
-		widget.IconButton(c, widget.IconArchive, locales.SessionArchivedCount(n)).OnClick(func() { a.ops.archived = true })
+		widget.IconButtonTip(c, widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(func() { a.ops.archived = true })
 	}
 }
 

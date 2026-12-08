@@ -30,7 +30,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			ch.list.HoldPlace()
 		}
 		const summaryHeight = 42
-		p.Trigger.MinHeight(summaryHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Children(func() {
+		p.Trigger.MinHeight(summaryHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2).Children(func() {
 			ic := iconDone
 			if running != nil {
 				ic = stepIcon(*running)
@@ -170,7 +170,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		ch.stepDetailView(c, s, ch.stepBody(c, s, locale))
 	})
 	if panel.Valid() {
-		panel.FillWidth().Gap(8).Padding(0, 0, 8, 25)
+		panel.FillWidth().Gap(4).Padding(0, 0, 8, 25)
 	}
 }
 
@@ -319,7 +319,7 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		return
 	}
 	if path := s.FilePath(); path != "" {
-		filePathBar(c, path, "")
+		filePathBar(c, path, "", false)
 	}
 	if detail == "" {
 		return

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/windows/internal/mathtex"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -40,10 +41,10 @@ func setMath(o *markdown.Options, th *markdown.Theme, blockScale float32) {
 			return false
 		}
 		fs := th.FontSize * blockScale
-		// 占满一行的列让公式居中；滚动的那层最宽一行，宽过一行的横着滚
+		// 占满一行的列让公式居中；滚动的那层最宽一行，宽过一行的横着滚，底部预留滚动条轨道高度以免遮挡下标和分母
 		ui.Column(c).AlignSelf(ui.Stretch).AlignItems(ui.Center).Children(func() {
-			ui.ScrollHorizontal(c).MaxWidthPercent(100).Children(func() {
-				ui.Box(c).Size(l.Width*fs, (l.Height+l.Depth)*fs).Shrink(0).MarginY(2).
+			ui.ScrollHorizontal(c).MaxWidthPercent(100).Padding(2, 0, widget.ScrollbarTrack, 0).Children(func() {
+				ui.Box(c).Size(l.Width*fs, (l.Height+l.Depth)*fs).Shrink(0).
 					Role(ui.RoleImage).Label(strings.TrimSpace(tex)).
 					Draw(func(p *ui.Painter, r ui.Rect) { l.Draw(p, r.X, r.Y, fs, th.Text) })
 			})

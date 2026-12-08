@@ -5,27 +5,40 @@ import "github.com/egoist/mygo/ui"
 // NavItem 是侧栏里的一行入口（新对话、设置、设置里的分类）：34 高、8 的圆角，图标 18（可以没有）、字 14，
 // 右边是快捷键提示（可以空，12 淡色）。selected 时是选中的底色，悬停、按下时淡淡一层。返回这一行，点了做什么由调用方 OnClick。
 func NavItem(c *ui.Context, icon *ui.SVG, label, hint string, selected bool) ui.Element {
+	return NavItemTip(c, icon, label, hint, selected, 0)
+}
+
+// NavItemTip 同 NavItem，额外抬高快捷键提示气泡 extraGap DIP，避免位于底栏顶部内缩处时气泡压住分隔线。
+func NavItemTip(c *ui.Context, icon *ui.SVG, label, hint string, selected bool, extraGap float32) ui.Element {
 	row := navRow(c, icon, label, selected, func() {
 		if hint != "" {
 			ui.Text(c, hint).FontSize(SizeBodyXS).TextColor(Of(c).Tertiary).SingleLine().Shrink(0)
 		}
 	})
 	if hint != "" {
-		row.Tooltip(label + " (" + hint + ")")
+		tip := label + " (" + hint + ")"
+		if extraGap > 0 {
+			Tooltip(c, row, tip, extraGap)
+		} else {
+			row.Tooltip(tip)
+		}
 	}
 	return row
 }
 
 func navRow(c *ui.Context, icon *ui.SVG, label string, selected bool, end func()) ui.Element {
 	k := Of(c)
-	row := ui.ButtonBase(c).Label(label).FillWidth().Height(34).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(8).
-		Cursor(ui.CursorPointer).Shrink(0)
+	row := ui.ButtonBase(c).Label(label).FillWidth().Height(ControlLG).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(RadiusMD).
+		Shrink(0)
+	if !row.IsDisabled() {
+		row.Cursor(ui.CursorPointer)
+	}
 	switch {
 	case selected:
 		row.Background(k.Selected)
-	case row.Pressed():
+	case !row.IsDisabled() && row.Pressed():
 		row.Background(k.Press)
-	case row.Hovered():
+	case !row.IsDisabled() && row.Hovered():
 		row.Background(k.Hover)
 	}
 	row.Children(func() {

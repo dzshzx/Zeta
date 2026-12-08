@@ -342,7 +342,14 @@ func (p *Page) documentPage(c *ui.Context) {
 			over := size > coreapi.MaxMemoryFile
 			p.documentHeaderRow(c, size, over)
 			if s.loading {
-				widget.Group(c, "", "", func(l *widget.List) { loadingRow(l, locales.CommonLoading()) })
+				// 外层 Column 已有 16 DIP 左右留白，直接画卡片避免 widget.Group 再叠加 16 DIP 外边距导致加载态窄 32 DIP。
+				card := widget.CardSurface(k).Paint(ui.Column(c.Key("loading"))).FillWidth().Clip().Padding(4, 0)
+				card.Children(func() {
+					ui.Row(c).FillWidth().MinHeight(44).Padding(8, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, locales.CommonLoading()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
+						widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Label(locales.CommonLoading())
+					})
+				})
 				return
 			}
 			if s.preview {
@@ -383,7 +390,7 @@ func (p *Page) documentTitleActions(c *ui.Context) {
 	}
 	widget.CopyIconButton(c, &s.copiedAt, locales.ChatCopyAll(), s.draft, !s.loading && s.draft != "")
 	if s.doc.deletable {
-		widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
+		widget.SmallDangerButton(c, locales.CommonDelete()).MinHeight(widget.ControlMD).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
 	}
 }
 

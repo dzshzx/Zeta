@@ -64,7 +64,7 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 	}
 	if text := searchFooter(progress); text != "" {
 		add("footer", func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).FillWidth().Padding(12, 32)
+			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).FillWidth().Padding(12, 20)
 		})
 	}
 }

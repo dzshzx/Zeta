@@ -99,8 +99,8 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 				widget.FoldChevron(c, s.expanded, 16)
 			})
 			head.OnClick(func() { s.expanded = !s.expanded })
-			stripTooltip(c, head, locales.TodoProgress(todosDone(l), len(l)))
-			widget.FlatButton(c, widget.IconClose, locales.TodoDismiss(), widget.FlatMD, widget.FlatIconMD).OnClick(func() { s.dismissed = l })
+			widget.Tooltip(c, head, locales.TodoProgress(todosDone(l), len(l)), stripPadY)
+			widget.FlatButtonTip(c, widget.IconClose, locales.TodoDismiss(), widget.FlatMD, widget.FlatIconMD, stripPadY).OnClick(func() { s.dismissed = l })
 		})
 		if !s.expanded {
 			return
@@ -113,26 +113,6 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 				}
 			})
 		})
-	})
-}
-
-// stripTooltip 在面板首行按钮上方显示提示，底部额外让出面板顶留白 stripPadY，避免气泡压在卡片上边框上。
-func stripTooltip(c *ui.Context, anchor ui.Element, text string) {
-	anchor.Description(text)
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		t := c.Theme()
-		fill, ink := t.Inverse, t.InverseText
-		if fill == ui.Transparent {
-			fill = t.Text
-		}
-		if ink == ui.Transparent {
-			ink = t.Background
-		}
-		tip.MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
-			Background(fill).TextColor(ink).FontSize(t.FontSize-1).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, stripPadY+t.Space(1.5), 0).
-			Children(func() { ui.Text(c, text) })
 	})
 }
 
