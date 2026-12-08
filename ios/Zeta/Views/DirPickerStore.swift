@@ -174,7 +174,6 @@ final class DirPickerStore {
                 let resolved = reply.confirmPath.nonEmpty ?? currentPath
                 unchecked = CwdCheck(
                     path: resolved,
-                    problem: "",
                     unchecked: reply.uncheckedReason ?? "",
                     off: reply.off ?? false)
                 return nil
@@ -187,7 +186,7 @@ final class DirPickerStore {
             checking = false
             let fallback = inputText.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? currentPath
             if mode == .defaultCwd {
-                unchecked = CwdCheck(path: fallback, problem: "", unchecked: error.localizedDescription, off: false)
+                unchecked = CwdCheck(path: fallback, unchecked: error.localizedDescription, off: false)
                 return nil
             }
             closeSession(model: model)

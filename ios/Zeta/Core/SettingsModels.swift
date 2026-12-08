@@ -71,10 +71,9 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// 方法 device.checkcwd 的结果。
-struct CwdCheck: Decodable, Sendable {
+/// 目录未核对确认弹窗的状态。
+struct CwdCheck: Sendable {
     let path: String
-    let problem: String
     let unchecked: String
     let off: Bool
 }

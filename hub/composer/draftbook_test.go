@@ -215,6 +215,17 @@ func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 		t.Fatalf("Rekey 后图片丢失：%q %v", data, err)
 	}
 
+	// 进入活跃对话 s1 后 RowPreview 应隐藏当前活跃会话，切到 s2 后恢复显示
+	b.Enter("s1", "", &Attachments{}, RestoreOptions{})
+	if _, ok := b.RowPreview("s1"); ok {
+		t.Fatal("活跃会话 s1 不应显示行尾草稿预览")
+	}
+	b.Enter("s2", "", &Attachments{}, RestoreOptions{})
+	if preview, ok := b.RowPreview("s1"); !ok || preview != "带图草稿" {
+		t.Fatalf("切离 s1 后应恢复显示预览：ok=%v preview=%q", ok, preview)
+	}
+	b.Wait()
+
 	// 保存空草稿清掉记录与磁盘图片
 	if wait := b.SaveRecord(drafts.Draft{Key: "s1"}, nil); wait != nil {
 		wait()
