@@ -111,6 +111,10 @@ struct SessionRow: Decodable, Sendable, Hashable {
     /// 在各台设备之间不重的键。
     var key: String { backend + "/" + id }
     var updatedAt: Date { Date(timeIntervalSince1970: TimeInterval(updated) / 1000) }
+    /// 结束或归档前需要二次确认：正在进行（回答中、等待确认或有后台任务）或在别处运行。
+    var endNeedsConfirm: Bool {
+        external || activity == "waiting" || activity == "answering" || activity == "background" || tasks > 0
+    }
 }
 
 struct ChatState: Decodable, Sendable {
@@ -171,6 +175,14 @@ struct ChatState: Decodable, Sendable {
     var todos: [Todo] {
         get { rawTodos ?? [] }
         set { rawTodos = newValue }
+    }
+    /// 正在进行（回答中、等待确认/提问、存在运行中的后台任务或协同工作中成员）。
+    var hasRunningWork: Bool {
+        busy || !prompts.isEmpty || tasks.contains(where: \.running) || (swarm?.workingCount ?? 0) > 0
+    }
+    /// 手动结束对话前是否需要二次确认：正在进行或被外部占用时确认，本端空闲直接结束。
+    var endNeedsConfirm: Bool {
+        blocked || hasRunningWork
     }
     var finished: [String] {
         get { rawFinished ?? [] }

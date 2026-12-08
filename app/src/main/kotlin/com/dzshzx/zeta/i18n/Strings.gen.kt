@@ -50,13 +50,6 @@ object Strings {
     fun chatEndSummaryActive(): String = catalog.say("chatEndSummaryActive")
 
     /**
-     * 「结束会停止对应的对话进程。对话内容会保留，之后可从历史对话继续。」
-     *
-     * 结束确认框的说明：对话闲着（侧栏里结束一个闲着的对话时）。
-     */
-    fun chatEndSummaryIdle(): String = catalog.say("chatEndSummaryIdle")
-
-    /**
      * 「别处」
      *
      * 占着会话的进程在哪说不出时，接在「该对话正在」后面。
@@ -3219,13 +3212,6 @@ object Strings {
      * 多选结束的确认框说明：其中有还在进行或在别处运行的。
      */
     fun sidebarEndManySummaryActive(): String = catalog.say("sidebarEndManySummaryActive")
-
-    /**
-     * 「结束会停止对应的对话进程。对话内容会保留，之后可从历史对话继续。」
-     *
-     * 多选结束的确认框说明：都闲着。
-     */
-    fun sidebarEndManySummaryIdle(): String = catalog.say("sidebarEndManySummaryIdle")
 
     /**
      * 「另有 {count} 个正在进行的对话不会删除。」

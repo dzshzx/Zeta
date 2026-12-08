@@ -36,7 +36,7 @@ func (m Message) empty() bool {
 
 // isExitCommand：这条消息只是 /exit 或 /quit（去掉首尾空白后），不带图片和文件。
 func isExitCommand(text string, m Message) bool {
-	return (text == "/exit" || text == "/quit") && len(m.Images) == 0 && len(m.Files) == 0
+	return sessionproto.IsExitCommand(text, len(m.Images)+len(m.Files))
 }
 
 // sendMessage 发一条消息；回答进行中时排队，Claude Code 在下一个工具边界把它并进这一轮，没有可等的就在这一轮结束后另起一轮。

@@ -464,9 +464,8 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
 			}
-			if (p.state.Process || p.state.Blocked) && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
-				p.prepareModal()
-				p.dialog.openEndChat()
+			if p.state.CanEnd() && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
+				a.requestEndChat(p)
 			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
@@ -483,15 +482,6 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 		})
 	})
-}
-
-func (p *chatPane) hasRunningTasks() bool {
-	for _, t := range p.state.Tasks {
-		if t.Running() {
-			return true
-		}
-	}
-	return false
 }
 
 // openConversationLink 处理回答或思考里点击的 conversation://<id> 链接：先查本地列表缓存，

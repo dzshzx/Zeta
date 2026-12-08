@@ -286,6 +286,47 @@ func (h *Hub) End(list []hostlink.Session, failed func(error)) {
 	}, failed)
 }
 
+// EndChat 结束对话 convID（空则解析为前台对话）背后的进程：
+// 正在别处运行时经 sessions.end_elsewhere 停掉外部进程并标成已结束，否则经 conv.end 结束本端托管的进程。
+// 主线程上调用，结果经 done（可为 nil）回到主线程。
+func (h *Hub) EndChat(convID string, done func(error)) {
+	e := h.convs.resolve(convID)
+	if e == nil || e.conv == nil {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	st := e.conv.State()
+	sid := cmp.Or(st.Session, e.sessionID())
+	if st.Blocked && sid != "" {
+		s := e.session
+		s.Backend, s.ID, s.Ended, s.External = e.backend, sid, false, true
+		core := h.sessionsCall(e.backend)
+		h.background(sessionsTimeout, func(ctx context.Context) func() {
+			_, err := core.EndElsewhere(ctx, sid)
+			return func() {
+				if err == nil {
+					h.patch(s, func(x *hostlink.Session) { x.Ended, x.External = true, false })
+				}
+				if done != nil {
+					done(err)
+				}
+			}
+		})
+		return
+	}
+	conv := e.conv
+	h.background(sessionsTimeout, func(ctx context.Context) func() {
+		err := conv.End(ctx)
+		return func() {
+			if done != nil {
+				done(err)
+			}
+		}
+	})
+}
+
 // each 在后台对 list 里的会话各做一次 do（见 fanOut），每个的结果交给主线程上的 settle，最后把没成的说成一个错误交给 failed。
 func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
 	settle func(s hostlink.Session, err error), failed func(error)) {

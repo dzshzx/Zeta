@@ -102,17 +102,23 @@ class SessionSelectionTest {
         assertEquals(null, archivePrompt(listOf(ended), true, idle) { ends += it })
         assertEquals(null, archivePrompt(listOf(a), false, idle) { ends += it })
 
-        val one = archivePrompt(listOf(a), true, idle) { ends += it }!!
+        // 空闲且非外部占用的运行中会话：归档不弹确认框
+        assertNull(archivePrompt(listOf(a), true, idle) { ends += it })
+        assertNull(archivePrompt(listOf(a, ended), true, idle) { ends += it })
+
+        // 正在进行或外部占用：归档先问，确认后结束其中全部还在运行的
+        val busy = setOf("a")::contains
+        val one = archivePrompt(listOf(a), true, busy) { ends += it }!!
         assertEquals(Strings.sidebarArchiveRunningTitle(), one.title)
-        assertEquals(Strings.chatEndSummaryIdle(), one.summary)
+        assertEquals(Strings.chatEndSummaryActive(), one.summary)
         assertEquals(Strings.sidebarArchive(), one.confirmText)
 
         // 几个里只结束还在运行的
-        val many = archivePrompt(listOf(a, ended), true, idle) { ends += it }!!
-        assertEquals(Strings.sidebarArchiveMany(2), many.title)
+        val many = archivePrompt(listOf(a, b, ended), true, busy) { ends += it }!!
+        assertEquals(Strings.sidebarArchiveMany(3), many.title)
         assertEquals(emptyList<List<SessionSummary>>(), ends) // 确认前什么也不做
         many.action()
-        assertEquals(listOf(listOf(a)), ends)
+        assertEquals(listOf(listOf(a, b)), ends)
     }
 
     @Test
@@ -122,15 +128,18 @@ class SessionSelectionTest {
         assertEquals(listOf(a, b), endable(listOf(a, ended, b)))
 
         val busy = setOf("b")::contains
+        // 全为空闲时返回 null（调用方直接结束，不弹窗）
+        assertNull(endPrompt(listOf(a), busy) {})
+        assertNull(endPrompt(listOf(a, c), busy) {})
+
         fun text(sessions: List<SessionSummary>) =
-            endPrompt(sessions, busy) {}.let { Triple(it.title, it.summary, it.confirmText) }
+            endPrompt(sessions, busy) {}!!.let { Triple(it.title, it.summary, it.confirmText) }
         assertEquals(
-            Triple(Strings.chatEndTitle(), Strings.chatEndSummaryIdle(), Strings.chatEnd()),
-            text(listOf(a)),
+            Triple(Strings.chatEndTitle(), Strings.chatEndSummaryActive(), Strings.chatEnd()),
+            text(listOf(b)),
         )
-        assertEquals(Strings.chatEndSummaryActive(), text(listOf(b)).second)
         assertEquals(
-            endConfirmSummary(external = true, handoff = null, busy = false),
+            endConfirmSummary(external = true, handoff = null),
             text(listOf(elsewhere)).second,
         )
         assertEquals(
@@ -142,7 +151,6 @@ class SessionSelectionTest {
             text(listOf(a, b)),
         )
         assertEquals(Strings.sidebarEndManySummaryActive(), text(listOf(a, elsewhere)).second)
-        assertEquals(Strings.sidebarEndManySummaryIdle(), text(listOf(a, c)).second)
     }
 
     @Test

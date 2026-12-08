@@ -7513,34 +7513,6 @@ func (msgs Messages) SessionEndBusyMany() string {
 	return Catalog.Format(msgs.locale, "sessionEndBusyMany", nil)
 }
 
-// SessionEndIdle says "结束将停止其后台对话进程。"
-// in the language the app shows.
-//
-// 结束一个闲着的对话前确认框说明的前半句。
-func SessionEndIdle() string { return In(i18n.Locale()).SessionEndIdle() }
-
-// SessionEndIdle says "结束将停止其后台对话进程。"
-// in the language of msgs.
-//
-// 结束一个闲着的对话前确认框说明的前半句。
-func (msgs Messages) SessionEndIdle() string {
-	return Catalog.Format(msgs.locale, "sessionEndIdle", nil)
-}
-
-// SessionEndIdleMany says "结束将停止它们的后台对话进程。"
-// in the language the app shows.
-//
-// 结束几个都闲着的对话前确认框说明的前半句。
-func SessionEndIdleMany() string { return In(i18n.Locale()).SessionEndIdleMany() }
-
-// SessionEndIdleMany says "结束将停止它们的后台对话进程。"
-// in the language of msgs.
-//
-// 结束几个都闲着的对话前确认框说明的前半句。
-func (msgs Messages) SessionEndIdleMany() string {
-	return Catalog.Format(msgs.locale, "sessionEndIdleMany", nil)
-}
-
 // SessionEndExternal says "该对话正在{place}运行，结束将停止对方进程及当前操作。"
 // in the language the app shows.
 //

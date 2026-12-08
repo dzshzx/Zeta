@@ -124,7 +124,7 @@ struct SessionListView: View {
             .swipeActions(edge: .trailing) {
                 Button("删除", systemImage: "trash", role: .destructive) { ops.ask(.delete, [row]) }
                 Button(row.archived ? "取消归档" : "归档", systemImage: "archivebox") {
-                    model.perform("archive", ["sessions": [row.ref], "archived": !row.archived])
+                    ops.requestArchive([row], archived: !row.archived, model: model)
                 }
                 .tint(.indigo)
             }
@@ -165,11 +165,14 @@ struct SessionListView: View {
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
-                Button("结束") { ops.ask(.end, chosen.filter { !$0.ended }) }
+                Button("结束") {
+                    ops.requestEnd(chosen, model: model)
+                    picked = []
+                }
                     .disabled(!chosen.contains { !$0.ended })
                 Spacer()
                 Button("归档") {
-                    model.perform("archive", ["sessions": chosen.map(\.ref), "archived": true])
+                    ops.requestArchive(chosen, archived: true, model: model)
                     picked = []
                 }
                 .disabled(chosen.isEmpty)

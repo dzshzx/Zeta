@@ -267,7 +267,7 @@ class HubConversationOrderingTest {
         bridge.conversations.startNew(blank, "local", "/workspace", Harnesses.CLAUDE) {
             failed = true
         }
-        conversations.endCurrent()
+        conversations.renewBlank()
         sortGate.countDown()
         settle()
 

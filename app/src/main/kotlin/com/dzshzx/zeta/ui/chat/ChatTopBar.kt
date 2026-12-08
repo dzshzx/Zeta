@@ -319,12 +319,7 @@ private fun overflowEntries(
             items =
                 listOfNotNull(
                     MenuItem(Strings.chatNewChat(), ZetaIcons.NewChat, onNewChat),
-                    MenuItem(
-                        Strings.chatEndChat(),
-                        ZetaIcons.Exit,
-                        { onEnd?.invoke() },
-                        enabled = onEnd != null,
-                    ),
+                    onEnd?.let { MenuItem(Strings.chatEndChat(), ZetaIcons.Exit, it) },
                     MenuItem(
                         Strings.chatFindInChat(),
                         MiuixSymbolIcons.Search,

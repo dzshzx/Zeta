@@ -126,18 +126,22 @@ class ConversationEndTest {
     }
 
     @Test
-    fun endingSwitchesToABlankConversation() {
+    fun endingStaysOnCurrentConversationAndCallsChatEnd() {
         harness().use { h ->
-            h.opened("s-done")
+            val chat = h.opened("s-done", connect = true)
+            h.transport.clearCalls()
             h.conversations.endCurrent()
-            assertNull(h.conversations.current.sessionId)
-            assertNull(h.conversations.findConversation("s-done"))
+            h.flush()
+            assertSame(chat, h.conversations.current)
+            assertEquals("s-done", h.conversations.current.sessionId)
+            assertEquals(1, h.transport.calls("chat.end").size)
+            assertEquals(0, h.transport.calls("close").size)
             // 会话还在列表里，没有归档
             assertFalse(h.sessionList.sessions.single { it.id == "s-done" }.archived)
         }
     }
 
-    /** 和“新对话”的差别：进行中的对话不留在后台，一并停掉。 */
+    /** 和“新对话”的差别：结束当前运行中的对话只发 chat.end 停掉进程并留在当前页，不影响后台其他对话。 */
     @Test
     fun endingStopsARunningConversation() {
         harness().use { h ->
@@ -145,12 +149,13 @@ class ConversationEndTest {
             h.conversations.startNew()
             assertTrue(h.conversations.findConversation("s-left")?.busy == true)
 
-            val ending = h.opened("s-ended")
+            val ending = h.opened("s-ended", connect = true)
             ending.core { it.copy(busy = true) }
+            h.transport.clearCalls()
             h.conversations.endCurrent()
-            assertNull(h.conversations.current.sessionId)
-            assertNull(h.conversations.findConversation("s-ended"))
-            assertFalse(ending in h.conversations.liveConversations)
+            h.flush()
+            assertSame(ending, h.conversations.current)
+            assertEquals(1, h.transport.calls("chat.end").size)
             // 别的在后台跑的不受影响
             assertTrue(h.conversations.findConversation("s-left")?.busy == true)
         }
@@ -163,14 +168,16 @@ class ConversationEndTest {
             chat.leave()
             h.flush()
             assertEquals(1, h.transport.calls("close").size)
+            h.transport.clearCalls()
 
             h.conversations.endCurrent()
             h.flush()
-            assertNull(h.conversations.current.sessionId)
+            assertSame(chat, h.conversations.current)
+            assertEquals(1, h.transport.calls("end").size)
         }
     }
 
-    /** 侧栏里一起结束几个（[ConversationStore.endSessions]）：正看着的换成空的新对话，切到后台还在跑的停掉，未选的不受影响。 */
+    /** 侧栏里一起结束几个（[ConversationStore.endSessions]）：正看着的留在当前页并停进程，切到后台还在跑的停掉，未选的不受影响。 */
     @Test
     fun endingSessionsFromThePane() {
         harness().use { h ->
@@ -180,7 +187,7 @@ class ConversationEndTest {
             val kept = h.opened("s-kept", connect = true)
             kept.core { it.copy(busy = true) }
             h.conversations.startNew()
-            h.opened("s-shown", connect = true)
+            val shown = h.opened("s-shown", connect = true)
             h.flush()
             h.transport.clearCalls()
 
@@ -193,9 +200,8 @@ class ConversationEndTest {
                 ),
             )
             h.flush()
-            assertNull(h.conversations.current.sessionId)
+            assertSame(shown, h.conversations.current)
             assertNull(h.conversations.findConversation("s-bg"))
-            assertNull(h.conversations.findConversation("s-shown"))
             assertSame(kept, h.conversations.findConversation("s-kept"))
             assertTrue(h.transport.calls("chat.end").isNotEmpty())
             assertTrue(h.transport.calls("end").isNotEmpty())

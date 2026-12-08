@@ -152,14 +152,12 @@ internal constructor(
         next.ensureOpened()
     }
 
-    /** 结束当前对话并换成空的新对话。在主线程调用。 */
+    /** 结束当前对话背后的进程（含外部占用），留在当前对话页。在主线程调用。 */
     fun endCurrent() {
-        val leaving = current
-        replaceCurrent(blank(), end = true)
-        val sessionId = leaving.sessionId
-        if (leaving.blockedByExternal && sessionId != null) {
-            sessionListProvider()?.endElsewhere(sessionId, leaving.backend)
-        }
+        val target = current
+        if (target.endProcess()) return
+        val sessionId = target.sessionId ?: return
+        sessionListProvider()?.endElsewhere(sessionId, target.backend)
     }
 
     /** 换环境时收掉所有依赖 Debian 主机上的对话。在主线程调用。 */

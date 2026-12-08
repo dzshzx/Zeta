@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.runtime.Composable
 import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSummary
@@ -65,15 +66,17 @@ internal fun SessionPaneDialogs(
     )
 }
 
-/** 侧栏里结束 [sessions]：先问（[endPrompt]），确认后结束（[ConversationStore.endSessions]）。 */
+/** 侧栏里结束 [sessions]：存在进行中或外部占用时返回确认框，全为空闲时返回 null（调用方直接结束）。 */
 internal fun askEnd(
     conversations: ConversationStore,
     sessionList: SessionList,
     sessions: List<SessionSummary>,
-): ConfirmPrompt =
-    endPrompt(sessions, sessionList::isActive) { conversations.endSessions(sessions) }
+): ConfirmPrompt? =
+    endPrompt(sessions, sessionList::isActive, handoffFor(conversations, sessions)) {
+        conversations.endSessions(sessions)
+    }
 
-/** 侧栏里归档 [sessions]：其中有还在运行的先问（[archivePrompt]），确认后结束它们再归档；不用问时是 null。 */
+/** 侧栏里归档 [sessions]：存在进行中或外部占用时返回确认框，否则返回 null（调用方直接结束空闲进程并归档）。 */
 internal fun askArchive(
     conversations: ConversationStore,
     sessionList: SessionList,
@@ -81,11 +84,26 @@ internal fun askArchive(
     archive: Boolean,
     onDone: () -> Unit = {},
 ): ConfirmPrompt? =
-    archivePrompt(sessions, archive, sessionList::isActive) { running ->
+    archivePrompt(
+        sessions,
+        archive,
+        sessionList::isActive,
+        handoffFor(conversations, endable(sessions)),
+    ) { running ->
         conversations.endSessions(running)
         sessionList.archive(sessions, true)
         onDone()
     }
+
+/** 单条目标正是前台正开着的外部会话时，复用它已查到的 [HandoffCard] 以展示具体占用位置。 */
+private fun handoffFor(
+    conversations: ConversationStore,
+    targets: List<SessionSummary>,
+): HandoffCard? {
+    val one = targets.singleOrNull() ?: return null
+    val cur = conversations.current
+    return cur.handoffCard?.takeIf { cur.sessionId == one.id && cur.backend == one.backend }
+}
 
 /** 多选里点“删除”：正在进行的不删，剩下的交给 [onConfirm] 去确认；一个都删不了时只提示。 */
 internal fun askBatchDelete(

@@ -9,6 +9,7 @@ struct ComposerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     let chat: ChatState
+    var onConfirmEnd: () -> Void = {}
 
     @State private var text = ""
     @State private var selection: TextSelection?
@@ -181,6 +182,9 @@ struct ComposerView: View {
             sending = false
             if !sent.sent, chat.convID == originConvID, shownRev == revBefore, text.isEmpty {
                 text = draftText
+            }
+            if sent.confirmEnd == true {
+                onConfirmEnd()
             }
             if let page = sent.open.flatMap(SettingsPage.init(rawValue:)),
                page != .permissions || model.harness(chat.harness, on: chat.backend).caps.permissionRules {

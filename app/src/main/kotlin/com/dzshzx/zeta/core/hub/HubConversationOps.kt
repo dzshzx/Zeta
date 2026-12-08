@@ -278,6 +278,14 @@ internal constructor(
         submitControl { client -> client.call("close") }
     }
 
+    fun end(conversation: Conversation): Boolean {
+        val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() } ?: return false
+        submitControl { client ->
+            runCatching { client.call("chat.end", JsonObject(emptyMap()).onConv(convId)) }
+        }
+        return true
+    }
+
     fun endCurrent() {
         val target = detachCurrentForeground()
         if (!target.wasForeground) {

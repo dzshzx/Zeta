@@ -291,4 +291,14 @@ class ChatFlowStateTest {
         delete.kind = RewindConfirmKind.Delete(DeleteScope.ConversationOnly)
         assertEquals(RewindResolution.DeleteConversation(restoreCode = false), delete.resolve())
     }
+
+    @Test
+    fun exitCommandMatchesOnlyBareExitOrQuitWithoutAttachments() {
+        assertTrue(isExitCommand("/exit", 0))
+        assertTrue(isExitCommand(" /quit \n", 0))
+        assertFalse(isExitCommand("/exit", 1))
+        assertFalse(isExitCommand("/exit now", 0))
+        assertFalse(isExitCommand("/EXIT", 0))
+        assertFalse(isExitCommand("", 0))
+    }
 }

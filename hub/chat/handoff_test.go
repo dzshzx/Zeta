@@ -4,8 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
 func strPtr(s string) *string { return &s }
@@ -90,5 +93,31 @@ func TestBuildHandoffCard(t *testing.T) {
 	enCard := BuildHandoffCard(&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "", harnesses, "en")
 	if enCard.Title != "Conversation is running in a terminal on work-pc" || enCard.Button != "Waiting until idle" || enCard.Enabled || !strings.Contains(enCard.EndSummary, "in a terminal on work-pc") {
 		t.Errorf("enCard = %+v", enCard)
+	}
+}
+
+func TestStateEndConfirmPredicate(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		state       State
+		wantCanEnd  bool
+		wantConfirm bool
+	}{
+		{"已结束", State{}, false, false},
+		{"本端空闲", State{Process: true}, true, false},
+		{"回答中", State{Process: true, Busy: true}, true, true},
+		{"等待确认", State{Process: true, Prompts: []prompt.Prompt{{RequestID: "p1"}}}, true, true},
+		{"后台任务运行中", State{Process: true, Tasks: []tasks.Task{{ID: "t1", State: tasks.StateRunning}}}, true, true},
+		{"已完成后台任务不算忙", State{Process: true, Tasks: []tasks.Task{{ID: "t1", State: tasks.StateCompleted}}}, true, false},
+		{"协同工作板成员工作中", State{Process: true, Swarm: &coreapi.SwarmState{WorkingCount: 1}}, true, true},
+		{"协同工作板全部休眠不算忙", State{Process: true, Swarm: &coreapi.SwarmState{WorkingCount: 0}}, true, false},
+		{"外部占用", State{Blocked: true}, true, true},
+	} {
+		if got := tc.state.CanEnd(); got != tc.wantCanEnd {
+			t.Errorf("%s: CanEnd() = %v, want %v", tc.name, got, tc.wantCanEnd)
+		}
+		if got := tc.state.EndNeedsConfirm(); got != tc.wantConfirm {
+			t.Errorf("%s: EndNeedsConfirm() = %v, want %v", tc.name, got, tc.wantConfirm)
+		}
 	}
 }

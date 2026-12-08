@@ -267,14 +267,12 @@ func (a *App) batchMenu(m *ui.Menu, chosen []hostlink.Session) {
 	a.selectAllItem(m)
 	n := len(chosen)
 	archive := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Archived })
-	label, failed := locales.SessionBatchArchive(n), locales.SessionArchiveFailed()
+	label := locales.SessionBatchArchive(n)
 	if !archive {
-		label, failed = locales.SessionBatchUnarchive(n), locales.SessionUnarchiveFailed()
+		label = locales.SessionBatchUnarchive(n)
 	}
 	if m.Item(label).Chosen() {
-		if !archive || !a.archiveAsking(chosen) {
-			a.hub.SetArchived(chosen, archive, a.failed(failed))
-		}
+		a.archiveList(chosen, archive)
 		a.clearSelection()
 	}
 	if m.Item(locales.SessionBatchExport(n)).Chosen() {
@@ -366,9 +364,13 @@ func runningOf(list []hostlink.Session) []hostlink.Session {
 	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended })
 }
 
-// end 结束 list 里的对话（右键菜单的「结束对话」，同手机版的结束对话、终端里的 /exit）：一律先弹确认框（列表上看不出它在
-// 做什么，一点就停掉不合适）。说明在打开时定下：其中有还在进行（在回答、等确认、有后台任务）或在别处运行的，说会一并停掉。
+// end 结束 list 里的对话（右键菜单的「结束对话」，同手机版的结束对话、终端里的 /exit）：
+// 其中有还在进行（在回答、等确认、有后台任务）或在别处运行的，先弹确认框；全部空闲则直接结束。
 func (a *App) end(list []hostlink.Session) {
+	if !slices.ContainsFunc(list, a.endStopsWork) {
+		a.hub.End(list, a.failed(locales.SessionEndFailed()))
+		return
+	}
 	title := locales.SessionBatchEndTitle(len(list))
 	if len(list) == 1 {
 		title = locales.SessionEndTitle()
@@ -378,22 +380,31 @@ func (a *App) end(list []hostlink.Session) {
 	})
 }
 
-// archiveAsking：归档 list 时其中有还在运行的，同结束一样弹确认框（说明同 end），确认后结束它们再归档 list，答真；
-// 都已结束时答假，由调用方直接归档（同手机版 archivePrompt）。
-func (a *App) archiveAsking(list []hostlink.Session) bool {
+// archiveList 归档或取消归档 list：归档时其中有还在进行或在别处运行的先弹确认框，确认后结束运行中的再归档；
+// 运行中的全部空闲时直接结束进程并归档，不弹窗。
+func (a *App) archiveList(list []hostlink.Session, archive bool) {
+	failed := locales.SessionArchiveFailed()
+	if !archive {
+		failed = locales.SessionUnarchiveFailed()
+		a.hub.SetArchived(list, false, a.failed(failed))
+		return
+	}
 	running := runningOf(list)
-	if len(running) == 0 {
-		return false
+	if slices.ContainsFunc(running, a.endStopsWork) {
+		title := locales.SessionBatchArchiveTitle(len(list))
+		if len(list) == 1 {
+			title = locales.SessionArchiveRunningTitle()
+		}
+		a.confirm(title, a.endSummary(running), locales.SessionArchive(), func() {
+			a.hub.End(running, a.failed(locales.SessionEndFailed()))
+			a.hub.SetArchived(list, true, a.failed(failed))
+		})
+		return
 	}
-	title := locales.SessionBatchArchiveTitle(len(list))
-	if len(list) == 1 {
-		title = locales.SessionArchiveRunningTitle()
-	}
-	a.confirm(title, a.endSummary(running), locales.SessionArchive(), func() {
+	if len(running) > 0 {
 		a.hub.End(running, a.failed(locales.SessionEndFailed()))
-		a.hub.SetArchived(list, true, a.failed(locales.SessionArchiveFailed()))
-	})
-	return true
+	}
+	a.hub.SetArchived(list, true, a.failed(failed))
 }
 
 // confirm 打开先问再做的确认框，确认后做 action。
@@ -404,7 +415,7 @@ func (a *App) confirm(title, summary, button string, action func()) {
 
 // endSummary 是结束 list 的说明（endConfirmSummary）：其中有还在进行或在别处运行的，说会一并停掉。
 func (a *App) endSummary(list []hostlink.Session) string {
-	return endConfirmSummary(list, slices.ContainsFunc(list, a.endStopsWork), a.occupantOf(list[0]), a.hub.Harnesses(list[0].Backend), i18n.Locale())
+	return endConfirmSummary(list, a.occupantOf(list[0]), a.hub.Harnesses(list[0].Backend), i18n.Locale())
 }
 
 // endStopsWork：结束 s 会停掉正在做的事——它在别处运行（会停掉那边的进程），或还在进行。
@@ -419,26 +430,22 @@ func (a *App) endStopsWork(s hostlink.Session) bool {
 	return false
 }
 
-// endConfirmSummary 是结束确认框的说明（同手机版 endConfirmSummary、侧栏的 endPrompt）：在别处运行的连那边的进程一起
-// 停掉，还在进行的（busy）一并停掉，闲着的只停掉背后的进程。o 是那边的样子（结束的正是开着的这个对话、核心查到了占着它的
+// endConfirmSummary 是结束确认框的说明（同手机版 endConfirmSummary、侧栏的 endPrompt）：仅在存在进行中或外部占用时弹出，
+// 在别处运行的连那边的进程一起停掉，还在进行的（含批量）一并停掉。o 是那边的样子（结束的正是开着的这个对话、核心查到了占着它的
 // 进程时），不知道时为 nil，只说「别处」。
-func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
+func endConfirmSummary(list []hostlink.Session, o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
 	var what string
 	switch {
-	case len(list) > 1 && busy:
-		what = locales.SessionEndBusyMany()
 	case len(list) > 1:
-		what = locales.SessionEndIdleMany()
+		what = locales.SessionEndBusyMany()
 	case list[0].External:
 		place := locales.SessionEndElsewhere()
 		if o != nil {
 			place = cmp.Or(chat.OccupantPlace(*o, harnesses, locale), place)
 		}
 		what = hublocales.SpaceWide(locales.SessionEndExternal(place))
-	case busy:
-		what = locales.SessionEndBusy()
 	default:
-		what = locales.SessionEndIdle()
+		what = locales.SessionEndBusy()
 	}
 	return locales.SessionEndConfirm(what)
 }
@@ -478,12 +485,5 @@ func (a *App) rename(s hostlink.Session) {
 
 // archive 归档或取消归档 s（右键菜单、Ctrl+Shift+A）。
 func (a *App) archive(s hostlink.Session) {
-	if !s.Archived && a.archiveAsking([]hostlink.Session{s}) {
-		return
-	}
-	failed := locales.SessionArchiveFailed()
-	if s.Archived {
-		failed = locales.SessionUnarchiveFailed()
-	}
-	a.hub.SetArchived([]hostlink.Session{s}, !s.Archived, a.failed(failed))
+	a.archiveList([]hostlink.Session{s}, !s.Archived)
 }
