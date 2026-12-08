@@ -15,9 +15,10 @@ done
   "$BB" sh /data/local/zeta/image.sh "$BB" mount >&2
 [ -x "$R/bin/bash" ] || { echo "环境不存在：$R" >&2; exit 1; }
 
+# 用 slave 传播：命名空间里的挂载不外泄到 Android，同时宿主的卸载（如 OTA 卸载非活动槽位复用分区）能单向同步进来。
 if [ "${ZETA_INNS:-}" != 1 ]; then
   export ZETA_INNS=1
-  exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation private "$BB" sh "$0" "$@"
+  exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation slave "$BB" sh "$0" "$@"
 fi
 
 # Android 把 /data 挂成 nosuid；把 rootfs 再绑一次并打开 suid，sudo 才能用（只在这个命名空间里）

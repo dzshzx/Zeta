@@ -12,9 +12,9 @@ data class LinuxEnvConfig(
 
 /**
  * 手机本机 Debian 环境的路径、镜像挂载与进入脚本；底层 root 进程启动、读取、超时与查杀全部委托给 [RootExec]。 进入 Debian 环境的方式照 Eta：`su -c` →
- * 管理器自带的 BusyBox → 私有挂载命名空间 → chroot。与 Eta 不同的两点：先 `nsenter -t 1 -m` 回到全局挂载命名空间（`su`
- * 默认留在本应用的挂载命名空间里，那里有 Android 的应用数据隔离，看不到别的应用的数据目录，共享文件夹指到那里就绑不上）， 进去以后用 setpriv 降到普通用户，Claude Code
- * 的登录状态和配置都在那个用户的家目录里。
+ * 管理器自带的 BusyBox → 从属挂载命名空间（`--propagation slave`，命名空间内挂载不外泄回宿主且宿主卸载可单向同步进来）→ chroot。与 Eta 不同的两点：先
+ * `nsenter -t 1 -m` 回到全局挂载命名空间（`su` 默认留在本应用的挂载命名空间里，那里有 Android
+ * 的应用数据隔离，看不到别的应用的数据目录，共享文件夹指到那里就绑不上）， 进去以后用 setpriv 降到普通用户，Claude Code 的登录状态和配置都在那个用户的家目录里。
  */
 object LinuxEnv {
     /** Zeta 自己装的 Debian 放在这里。特意不放进应用数据目录：那里的东西会随卸载、清除数据一起消失， 而这个环境里有 Claude Code 的全部会话和登录状态。 */
@@ -78,7 +78,7 @@ object LinuxEnv {
     /** 给 `su -c` 的整段脚本：在 Debian 里以 [config] 的用户身份、登录 shell 的环境执行 [command]。 */
     fun enterScript(config: LinuxEnvConfig, command: String): String =
         FIND_BUSYBOX_MOUNTED +
-            "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" unshare -m --propagation private \"\$BB\" sh -c " +
+            "exec \"\$BB\" nsenter -t 1 -m -- \"\$BB\" unshare -m --propagation slave \"\$BB\" sh -c " +
             RootExec.quote(MOUNT_AND_CHROOT) +
             " zeta \"\$BB\" " +
             RootExec.quote(config.rootfs) +
