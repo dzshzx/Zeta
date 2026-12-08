@@ -818,6 +818,89 @@ func TestLaggingTreeSnapshotPreservesFreshTaskNotification(t *testing.T) {
 	})
 }
 
+// 验证首轮 completed 缓存不会推翻后续实时 task_notification(failed)，且同步骤旧 completed 快照不会清除新失败。
+func TestAgentTreeCompletedCacheDoesNotOverrideNewerLiveFailure(t *testing.T) {
+	const (
+		rootSID = "64000000-0000-4000-8000-000000000001"
+		nodeID  = "64000000-0000-4000-8000-000000000002"
+	)
+	var steps atomic.Int32
+	steps.Store(3)
+
+	deps := Deps{
+		Store: SessionStore{
+			Subagent: func(req SubagentRequest) (SubagentResult, error) {
+				return SubagentResult{
+					File:   "/tmp/" + nodeID + ".jsonl",
+					Meta:   SubagentMeta{AgentID: nodeID, Finished: true},
+					Offset: 50,
+					Line:   1,
+					IdleMs: subagentSettleMs,
+					Events: []SubagentEvent{promptEvent},
+				}, nil
+			},
+		},
+		Harnesses: map[string]*Harness{
+			sessionproto.HarnessAgy: {
+				AgentTree: func(string, bool) *sessionproto.AgentTreeSnapshot {
+					return &sessionproto.AgentTreeSnapshot{
+						SessionID: rootSID,
+						Nodes: []sessionproto.AgentTreeNode{
+							{ID: nodeID, ParentID: rootSID, Depth: 1, Label: "Worker", Status: sessionproto.AgentNodeCompleted, Steps: int(steps.Load())},
+						},
+						TotalNodes: 1,
+					}
+				},
+			},
+		},
+		Poll: PollConfig{AgentTree: time.Hour, AgentTreeWatch: time.Hour},
+	}
+
+	h, c, l := newAgentTreeTestConv(t, rootSID, deps)
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_started","task_id":"`+nodeID+`","tool_use_id":"call-t2","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"completed"}`,
+	)
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call-t2", "watch": true})
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	waitFor(t, "首轮同步为 completed", func() bool {
+		_, last := h.subagentView(1, "call-t2")
+		return last["loaded"] == true && last["state"] == sessionproto.SubagentCompleted
+	})
+
+	// 第二轮立即收到实时 failed 通知：不得被缓存中的首轮 completed 覆盖
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"`+nodeID+`","status":"failed","summary":"额度不足"}`)
+	waitFor(t, "实时 failed 优先于旧 completed 缓存", func() bool {
+		_, last := h.subagentView(1, "call-t2")
+		return last["state"] == sessionproto.SubagentFailed && last["error"] == "额度不足"
+	})
+
+	// 磁盘再次轮询到首轮同步骤 completed 快照时，仍应保留本轮 failed 与 error
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	_, afterLag := h.subagentView(1, "call-t2")
+	if afterLag["state"] != sessionproto.SubagentFailed || afterLag["error"] != "额度不足" {
+		t.Fatalf("同步骤旧 completed 快照不应抹掉新一轮实时失败：got=%v", afterLag)
+	}
+
+	// 步数推进到新回合后，执行树 completed 可正常自愈
+	steps.Store(4)
+	_, _ = c.Call(func() (any, error) {
+		c.agentTree.refreshAsync()
+		return nil, nil
+	})
+	waitFor(t, "推进新步骤后 completed 自愈", func() bool {
+		_, last := h.subagentView(1, "call-t2")
+		_, hasErr := last["error"]
+		return last["state"] == sessionproto.SubagentCompleted && !hasErr
+	})
+}
+
 func newAgentTreeHarness(t *testing.T, deps Deps) *harness {
 	t.Helper()
 	h := newHarness(t)

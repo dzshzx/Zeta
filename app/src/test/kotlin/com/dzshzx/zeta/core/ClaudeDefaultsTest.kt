@@ -29,6 +29,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -783,6 +784,12 @@ class ClaudeDefaultsTest {
                                 "gemini-plain",
                                 effortLevels = null,
                             ),
+                            HubModelChoice(
+                                "gemini-4-neon",
+                                "Neon",
+                                "gemini-4-neon",
+                                effortLevels = listOf("low", "high"),
+                            ),
                         ),
                 ),
                 Harnesses.AGY,
@@ -790,6 +797,68 @@ class ClaudeDefaultsTest {
             assertEquals(
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-plain"),
+            )
+            // 非独立思考强度工具（AGY）：未设默认模型或走中转时一律隐藏，变体后缀模型回落匹配基础模型档位
+            assertEquals(
+                emptyList<String>(),
+                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, null),
+            )
+            assertEquals(
+                listOf("low", "high"),
+                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon-high"),
+            )
+            h.deviceSettings.updateModelChoices(
+                Backends.LOCAL,
+                HubModelChoices(
+                    source = HubModelChoices.SOURCE_RELAY,
+                    models =
+                        listOf(
+                            HubModelChoice(
+                                "gemini-4-neon",
+                                "Neon",
+                                "gemini-4-neon",
+                                effortLevels = listOf("low", "high"),
+                            ),
+                        ),
+                ),
+                Harnesses.AGY,
+            )
+            assertEquals(
+                emptyList<String>(),
+                assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon"),
+            )
+            // Codex 走中枢投影时按 FallbackEffortLevels 下发，不露出不支持的 max/ultra
+            val codexFallback =
+                h.deviceSettings.fetchEffortConfigOrNull(
+                    Backends.LOCAL,
+                    Harnesses.CODEX,
+                    ClaudeDefaults(
+                        model = null,
+                        permissionMode = null,
+                        efforts = emptyMap(),
+                        effort = null,
+                    ),
+                )
+            assertNotNull(codexFallback)
+            assertEquals(
+                codexFallback!!.inlineLevels,
+                assistantAllowedEfforts(
+                    h.deviceSettings,
+                    Harnesses.CODEX,
+                    null,
+                    projected = codexFallback,
+                ),
+            )
+            assertFalse("max" in codexFallback.inlineLevels)
+            assertFalse("ultra" in codexFallback.inlineLevels)
+            // 模型清单代次随 refreshModelChoices 更新递增，供写默认后识别预取投影已过时
+            val genBefore = h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX)
+            h.deviceSettings.refreshModelChoices(Backends.LOCAL, Harnesses.CODEX)
+            awaitCore {
+                h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX) > genBefore
+            }
+            assertTrue(
+                h.deviceSettings.choicesGen(Backends.LOCAL, Harnesses.CODEX) > genBefore,
             )
         }
     }

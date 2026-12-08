@@ -648,8 +648,12 @@ func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus st
 		return false
 	}
 	if term := treeNodeTerminalOutcome(n.Status); term != "" {
-		l.treeSyncSeq = s.nextSeq()
-		if term != ended {
+		if term == ended {
+			l.treeSyncSeq = s.nextSeq()
+			return false
+		}
+		if n.Steps > s.endedSteps[aid] || prevStatus != n.Status {
+			l.treeSyncSeq = s.nextSeq()
 			s.clearEnded(aid)
 			return true
 		}
@@ -927,9 +931,6 @@ func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 			return "", hasProc
 		}
 		if ended != "" && endedSeq > l.treeSyncSeq {
-			if term := treeNodeTerminalOutcome(l.treeNode.Status); term != "" && term != ended {
-				return term, false
-			}
 			return ended, false
 		}
 		switch l.treeNode.Status {

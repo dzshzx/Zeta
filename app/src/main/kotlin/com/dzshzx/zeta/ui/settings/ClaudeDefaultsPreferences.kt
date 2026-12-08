@@ -71,6 +71,7 @@ private fun rememberDefaultsWriter(
     val context = LocalContext.current
     return { change ->
         val epoch = deviceSettings.modelEpoch(backend, harness)
+        val choicesGenAtStart = deviceSettings.choicesGen(backend, harness)
         val prevDefaults = deviceSettings.claudeDefaults(backend, harness)
         scope.runConfig(
             {
@@ -95,12 +96,14 @@ private fun rememberDefaultsWriter(
                         deviceSettings.isCurrentModelEpoch(backend, epoch, harness) &&
                             backend in deviceSettings.backends
                     ) {
+                        val choicesUnchanged =
+                            deviceSettings.choicesGen(backend, harness) == choicesGenAtStart
                         deviceSettings.updateClaudeDefaults(
                             backend,
                             updated,
                             harness,
-                            effortConfig = effort,
-                            preserveEffort = effortInputsUnchanged,
+                            effortConfig = effort.takeIf { choicesUnchanged },
+                            preserveEffort = effortInputsUnchanged && choicesUnchanged,
                         )
                     } else if (backend in deviceSettings.backends) {
                         deviceSettings.refreshClaudeDefaults(backend, harness)

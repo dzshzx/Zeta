@@ -903,6 +903,10 @@ internal constructor(
     fun modelEpoch(backend: String, harness: String = Harnesses.DEFAULT): Any =
         writeGens.current(SettingsWriteGenerations.model(backend, harness))
 
+    /** 模型清单内容变更代次，供写默认后校验预取的思考强度投影是否基于最新模型清单。 */
+    internal fun choicesGen(backend: String, harness: String = Harnesses.DEFAULT): Long =
+        modelStates[harnessKey(backend, harness)]?.choicesGen ?: 0L
+
     fun isCurrentModelEpoch(
         backend: String,
         epoch: Any?,

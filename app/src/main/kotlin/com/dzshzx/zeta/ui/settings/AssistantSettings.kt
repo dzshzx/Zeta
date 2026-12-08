@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +19,11 @@ import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubEffortConfig
+import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -113,7 +118,41 @@ private fun AssistantConversationGroup(
     val deviceSettings = LocalDeviceSettings.current
     var model by remember { mutableStateOf(settings.assistantModel) }
     var effort by remember { mutableStateOf(settings.assistantEffort) }
-    val allowedEfforts = assistantAllowedEfforts(deviceSettings, effectiveHarness, model)
+    LaunchedEffect(effectiveHarness) {
+        deviceSettings.ensureClaudeDefaults(Backends.LOCAL, effectiveHarness)
+    }
+    val caps = Harnesses.desc(effectiveHarness).caps
+    val defaults = deviceSettings.claudeDefaults(Backends.LOCAL, effectiveHarness)
+    val choices = deviceSettings.modelChoices(Backends.LOCAL, effectiveHarness)
+    val activeModel = model ?: defaults?.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
+    val projectedEffort by
+        produceState<HubEffortConfig?>(
+            initialValue = null,
+            effectiveHarness,
+            activeModel,
+            choices,
+            caps.effortPerModel,
+        ) {
+            value =
+                if (caps.effortPerModel) {
+                    withContext(Dispatchers.IO) {
+                        deviceSettings.fetchEffortConfigOrNull(
+                            Backends.LOCAL,
+                            effectiveHarness,
+                            ClaudeDefaults(
+                                model = activeModel,
+                                permissionMode = null,
+                                efforts = emptyMap(),
+                                effort = null,
+                            ),
+                        )
+                    }
+                } else {
+                    null
+                }
+        }
+    val allowedEfforts =
+        assistantAllowedEfforts(deviceSettings, effectiveHarness, model, projectedEffort)
     PreferenceGroup(
         title = Strings.settingsAssistantConversations(),
         footer =
@@ -160,24 +199,50 @@ internal fun assistantAllowedEfforts(
     deviceSettings: DeviceSettingsStore,
     effectiveHarness: String,
     model: String?,
+    projected: HubEffortConfig? = null,
 ): List<String>? {
-    // 思考强度固定几档的工具不限；按模型分档的看所选模型（独立思考强度工具未声明档位时放行回退，不按不支持处理）
+    // 思考强度固定几档的工具不限；按模型分档的优先采用中枢 BuildEffortConfig 投影，
+    // 投影尚未到达或离线测试时按与中枢相同的规则回退（不把未命中的非独立工具放回 6 档全集）。
     val caps = Harnesses.desc(effectiveHarness).caps
     if (!caps.effortPerModel) return null
+    if (projected != null && projected.mode == "per_model") {
+        return projected.inlineLevels
+    }
     val active =
         model
             ?: deviceSettings.claudeDefaults(Backends.LOCAL, effectiveHarness)?.model?.takeUnless {
                 it == Conversation.DEFAULT_MODEL
             }
-            ?: return null
     val choices = deviceSettings.modelChoices(Backends.LOCAL, effectiveHarness)
-    val choice = choices.models.firstOrNull { it.value == active || it.id == active } ?: return null
-    if (choice.orchestrator) return emptyList()
-    return if (choices.isHarness && !caps.effortStandalone) {
-        choice.effortLevels.orEmpty()
-    } else {
-        choice.effortLevels
+    val choice = active?.let { matchAssistantModelChoice(choices.models, it) }
+    if (!caps.effortStandalone) {
+        if (!choices.isHarness || choice == null || choice.orchestrator) return emptyList()
+        return choice.effortLevels.orEmpty()
     }
+    if (choice?.orchestrator == true) return emptyList()
+    return choice?.effortLevels
+}
+
+/** 对齐 hub/chat.MatchModelTarget 的两轮匹配：先精确匹配 value/id，未命中时剥离思考强度变体后缀再查一次。 */
+private fun matchAssistantModelChoice(
+    models: List<HubModelChoice>,
+    target: String,
+): HubModelChoice? {
+    models
+        .firstOrNull { it.value == target || (it.id.isNotEmpty() && it.id == target) }
+        ?.let {
+            return it
+        }
+    val base =
+        EffortLevels.firstNotNullOfOrNull { (lv, _) ->
+            val suffix = "-$lv"
+            if (target.endsWith(suffix) && target.length > suffix.length) {
+                target.removeSuffix(suffix)
+            } else {
+                null
+            }
+        } ?: return null
+    return models.firstOrNull { it.value == base || (it.id.isNotEmpty() && it.id == base) }
 }
 
 /** 「默认数字助理」：现在是谁，点了打开系统的默认助理设置让用户自己选（不替用户换）。设置页和诊断页共用。 */
