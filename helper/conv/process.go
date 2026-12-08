@@ -264,6 +264,7 @@ func (c *Conversation) autoQueryQuota(p *process) {
 type initializeResponse struct {
 	Models                 []json.RawMessage `json:"models"`
 	Commands               json.RawMessage   `json:"commands"`
+	CurrentModel           string            `json:"current_model"`
 	CurrentPermissionMode  string            `json:"current_permission_mode"`
 	Capabilities           []string          `json:"capabilities"`
 	FastModeState          string            `json:"fast_mode_state"`
@@ -282,6 +283,9 @@ func (c *Conversation) initialized(r controlResponse) {
 			rawList := visibleCommands(body.Commands)
 			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, rawList)
 			c.setCommands(rawList)
+		}
+		if body.CurrentModel != "" {
+			c.reportedModel = body.CurrentModel
 		}
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)

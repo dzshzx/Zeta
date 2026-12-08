@@ -315,4 +315,22 @@ class ChatUsageTest {
             )
         }
     }
+
+    @Test
+    fun effortLevelsIncludeUltraAndEffortLabelMapsAllSixLevels() {
+        assertEquals(
+            listOf("low", "medium", "high", "xhigh", "max", "ultra"),
+            EffortLevels.map { it.first },
+        )
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("极致", effortLabel("ultra"))
+            assertEquals("最高", effortLabel("max"))
+            assertEquals("custom", effortLabel("custom"))
+            assertNull(effortLabel(null))
+        }
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals("Ultra", effortLabel("ultra"))
+            assertEquals("Max", effortLabel("max"))
+        }
+    }
 }

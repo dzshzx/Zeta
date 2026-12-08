@@ -9,9 +9,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -252,4 +255,44 @@ func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
 	f.push(`"models":[{"value":"x-model","displayName":"X Model"}]`)
 	f.see(t, "X Model")
 	f.notSee(t, "x-model")
+}
+
+// 思考强度表盘格数按当前模型支持档位数缩放，且已选中档位超出当前模型允许范围时菜单仍保留勾选条目。
+func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
+	// Gauge(level, 0) 不除零崩溃
+	if g := widget.Gauge(0, 0); g == nil {
+		t.Fatal("Gauge(0, 0) should return valid SVG")
+	}
+
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"","models":[` +
+				`{"id":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}` +
+				`]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
+	f.click(t, "对话工具")
+	f.clickMenuItem(t, "Antigravity")
+	f.push(`"harness":"agy","process":true,"reported_model":"claude-opus-5-5-high","effort":"high"`)
+
+	spec := chat.BuildEffortSpec(f.app.pane.state, "", f.hub.ModelLists(f.id, sessionproto.HarnessAgy, f.app.pane.state.Models)...)
+	if len(spec.Levels) != 3 || spec.ActiveIndex != 3 {
+		t.Fatalf("3-level spec = %+v", spec)
+	}
+	if got := widget.Gauge(spec.ActiveIndex, len(spec.Levels)); got != widget.Gauge(3, 3) || got == widget.Gauge(3, 6) {
+		t.Fatalf("gauge icon should scale steps to len(spec.Levels)=3")
+	}
+
+	// 已选 effort 超出当前模型 3 档范围（如 max）时，展开菜单仍应有勾选条目
+	f.push(`"effort":"max"`)
+	f.see(t, locales.ComposerEffortChosen(locales.ClaudecfgEffortMax()))
+	f.click(t, locales.ComposerEffortChosen(locales.ClaudecfgEffortMax()))
+	radios := f.menuItems(ui.RoleMenuItemRadio)
+	idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == locales.ClaudecfgEffortMax() })
+	if idx < 0 || !radios[idx].Checked {
+		t.Fatalf("超出档位范围的已选值应在菜单中保留勾选：%#v", radios)
+	}
 }

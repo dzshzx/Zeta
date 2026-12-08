@@ -15,7 +15,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TestDeviceHarness
+import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
@@ -151,5 +153,70 @@ class ClaudeAgentsScreenTest : ShotTest() {
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
         compose.onNodeWithText("code-audit").assertExists()
+    }
+
+    @Test
+    fun effortOptionsRespectHarnessCapsAndKeepUnknownLocalized() {
+        val agentsJson =
+            Json.parseToJsonElement(
+                """[{"file":"a.md","name":"a","description":"审查代码","model":"sonnet","effort":"ultra","prompt":"hi"}]""",
+            )
+        val transport = InMemoryHubTransport().onCore("config.agents.list") { agentsJson }
+        val current = testDeviceHarness(app, transport = transport).also { harness = it }
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(
+                        backend = Backends.LOCAL,
+                        harness = Harnesses.CLAUDE,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText("a"))
+        compose.onNodeWithText("a").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.setupClaudeEdit()).performClick()
+        compose.waitForIdle()
+
+        // Claude 未下发 ultra，但文件里已有 ultra 时仍按「极致」展示
+        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+    }
+
+    @Test
+    fun codexAgentEditorIncludesUltraInBaseEffortChoices() {
+        val transport =
+            InMemoryHubTransport().onCore("config.agents.list") { Json.parseToJsonElement("[]") }
+        val current = testDeviceHarness(app, transport = transport).also { harness = it }
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(
+                        backend = Backends.LOCAL,
+                        harness = Harnesses.CODEX,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.setupAgentsNone()))
+        compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.setupAgentsEffort()).performClick()
+        compose.waitForIdle()
+
+        // Codex 为 per_model（caps.effortLevels 为空），回退完整 6 档含极致
+        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
     }
 }

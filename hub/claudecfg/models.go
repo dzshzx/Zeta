@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"slices"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
@@ -38,16 +39,25 @@ func OrchestratorModels(models []chat.ModelChoice) []OrchestratorModel {
 	return out
 }
 
-// MatchOrchestratorModel 按 Value 或非空 ID 匹配可选基础模型。
+// MatchOrchestratorModel 按两轮匹配可选基础模型（先精确匹配 Value 或非空 ID，未命中时再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）。
 func MatchOrchestratorModel(models []OrchestratorModel, target string) *OrchestratorModel {
 	if target == "" {
 		return nil
 	}
-	for i := range models {
-		m := &models[i]
-		if m.Value == target || (m.ID != "" && m.ID == target) {
-			return m
+	match := func(want string) *OrchestratorModel {
+		for i := range models {
+			m := &models[i]
+			if m.Value == want || (m.ID != "" && m.ID == want) {
+				return m
+			}
 		}
+		return nil
+	}
+	if m := match(target); m != nil {
+		return m
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(target); ok {
+		return match(base)
 	}
 	return nil
 }

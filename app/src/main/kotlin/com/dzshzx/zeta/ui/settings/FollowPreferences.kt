@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.i18n.Strings
@@ -199,6 +200,7 @@ internal fun EffortPreference(
         Strings.settingsFollowEffort(),
         choices,
         effort,
+        unknown = { effortLabel(it) ?: it },
         followLabel = harnessFollowLabel(harness),
         onChange = onChange,
     )

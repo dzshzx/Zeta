@@ -175,6 +175,19 @@ func TestOrchestratorModelsAndEffortResolution(t *testing.T) {
 	if got := claudecfg.ResolveOrchestratorEffort(orch, "gemini-lite", "high"); got != "" {
 		t.Fatalf("no effort support should return empty: %q", got)
 	}
+
+	// MatchOrchestratorModel 两轮匹配：精确匹配优先，其次剥离思考强度变体后缀
+	variantModels := []claudecfg.OrchestratorModel{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gpt-oss-120b", Label: "GPT-OSS 120B", ID: "gpt-oss-120b", EffortLevels: []string{"low", "high"}},
+		{Value: "gpt-oss-120b-medium", Label: "GPT-OSS 120B (Medium)", ID: "gpt-oss-120b-medium"},
+	}
+	if got := claudecfg.MatchOrchestratorModel(variantModels, "gemini-4-neon-xhigh"); got == nil || got.Value != "gemini-4-neon" {
+		t.Fatalf("variant target should match base model: %+v", got)
+	}
+	if got := claudecfg.MatchOrchestratorModel(variantModels, "gpt-oss-120b-medium"); got == nil || got.Value != "gpt-oss-120b-medium" {
+		t.Fatalf("exact match should take precedence over variant stripping: %+v", got)
+	}
 }
 
 // 几台设备的几项同时在不同 goroutine 上改：都存在同一个集合里，读改写不加锁时后写的一方会盖掉前一方。

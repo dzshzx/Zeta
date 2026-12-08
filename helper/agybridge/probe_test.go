@@ -175,6 +175,181 @@ func TestBridgeSettingsDefaultEffortResetAndUnadjustableClear(t *testing.T) {
 	}
 }
 
+func TestBridgePipelinedControlRequestsOrderAndMeta(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("GEMINI_API_KEY", "")
+	agyDir := filepath.Join(tmp, ".gemini/antigravity-cli")
+	if err := os.MkdirAll(agyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agyDir, "settings.json"), []byte(`{"model":"Gemini 4 Neon (XHigh)"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const sid = "11111111-2222-3333-4444-555555555599"
+	h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+	modelOpts := []any{
+		map[string]any{"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
+		map[string]any{"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+	}
+	effortOpts := []any{
+		map[string]any{"value": "low", "name": "Low"},
+		map[string]any{"value": "high", "name": "High"},
+		map[string]any{"value": "xhigh", "name": "Extra"},
+	}
+	go func() {
+		for m := range h.acpInCh {
+			switch m.Method {
+			case "session/new":
+				_ = os.MkdirAll(filepath.Join(agyDir, "brain", sid), 0o755)
+				h.sendACP(map[string]any{
+					"jsonrpc": "2.0", "id": m.ID,
+					"result": map[string]any{
+						"sessionId": sid,
+						"models": map[string]any{
+							"currentModelId": "gemini-4-neon-high",
+							"availableModels": []any{
+								map[string]any{"modelId": "gemini-4-neon-low", "name": "Gemini 4 Neon (Low)"},
+								map[string]any{"modelId": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"},
+								map[string]any{"modelId": "gemini-4-neon-xhigh", "name": "Gemini 4 Neon (XHigh)"},
+								map[string]any{"modelId": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+							},
+						},
+						"configOptions": []any{
+							map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": modelOpts},
+							map[string]any{"id": "thought_level", "currentValue": "high", "options": effortOpts},
+						},
+					},
+				})
+			case "session/set_config_option":
+				var p struct {
+					ConfigID string `json:"configId"`
+					Value    string `json:"value"`
+				}
+				_ = json.Unmarshal(m.Params, &p)
+				var cfgOpts []any
+				switch {
+				case p.Value == "gemini-pro-orchestrator-neon":
+					cfgOpts = []any{map[string]any{"id": "model", "currentValue": "gemini-pro-orchestrator-neon", "options": modelOpts}}
+				case p.ConfigID == "mode":
+					cfgOpts = []any{map[string]any{"id": "mode", "currentValue": p.Value}}
+				case p.ConfigID == "thought_level":
+					cfgOpts = []any{
+						map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": modelOpts},
+						map[string]any{"id": "thought_level", "currentValue": p.Value, "options": effortOpts},
+					}
+				default:
+					cfgOpts = []any{
+						map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": modelOpts},
+						map[string]any{"id": "thought_level", "currentValue": "high", "options": effortOpts},
+					}
+				}
+				h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"configOptions": cfgOpts}})
+			case "session/close":
+				h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+			}
+		}
+	}()
+
+	replyBody := func(ev map[string]any) map[string]any {
+		resp, _ := ev["response"].(map[string]any)
+		body, _ := resp["response"].(map[string]any)
+		return body
+	}
+
+	// 1) 流水线发送 initialize + get_context_usage + get_settings（不等待前一个回复）
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "p-init", "request": map[string]any{"subtype": "initialize"}},
+		map[string]any{"type": "control_request", "request_id": "p-cu-1", "request": map[string]any{"subtype": "get_context_usage"}},
+		map[string]any{"type": "control_request", "request_id": "p-gs-1", "request": map[string]any{"subtype": "get_settings"}},
+	)
+	initBody := replyBody(h.waitControlReply("p-init"))
+	if initBody["current_model"] != "gemini-4-neon" {
+		t.Fatalf("initialize current_model = %v, want gemini-4-neon", initBody["current_model"])
+	}
+	cu1Body := replyBody(h.waitControlReply("p-cu-1"))
+	if cu1Body["model"] != "gemini-4-neon" {
+		t.Fatalf("pipelined get_context_usage model = %v, want gemini-4-neon", cu1Body["model"])
+	}
+	gs1Raw, _ := json.Marshal(h.waitControlReply("p-gs-1"))
+	if got := extractAppliedEffort(string(gs1Raw)); got != "xhigh" {
+		t.Fatalf("pipelined get_settings effort = %q, want xhigh", got)
+	}
+
+	// 2) 流水线发送 apply_flag_settings(low) + get_settings
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "p-af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}},
+		map[string]any{"type": "control_request", "request_id": "p-gs-2", "request": map[string]any{"subtype": "get_settings"}},
+	)
+	h.waitControlReply("p-af-low")
+	gs2Raw, _ := json.Marshal(h.waitControlReply("p-gs-2"))
+	if got := extractAppliedEffort(string(gs2Raw)); got != "low" {
+		t.Fatalf("pipelined low get_settings effort = %q, want low", got)
+	}
+
+	// 3) 流水线发送 apply_flag_settings(null) + get_settings
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "p-af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}},
+		map[string]any{"type": "control_request", "request_id": "p-gs-3", "request": map[string]any{"subtype": "get_settings"}},
+	)
+	h.waitControlReply("p-af-null")
+	gs3Raw, _ := json.Marshal(h.waitControlReply("p-gs-3"))
+	if got := extractAppliedEffort(string(gs3Raw)); got != "xhigh" {
+		t.Fatalf("pipelined reset get_settings effort = %q, want xhigh", got)
+	}
+
+	// 4) 流水线发送 set_model(gemini-pro-orchestrator-neon) + get_context_usage + get_settings，同时校验 .zeta_meta.json 清空 Effort
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "p-sm-orch", "request": map[string]any{"subtype": "set_model", "model": "gemini-pro-orchestrator-neon"}},
+		map[string]any{"type": "control_request", "request_id": "p-cu-4", "request": map[string]any{"subtype": "get_context_usage"}},
+		map[string]any{"type": "control_request", "request_id": "p-gs-4", "request": map[string]any{"subtype": "get_settings"}},
+	)
+	h.waitControlReply("p-sm-orch")
+	cu4Body := replyBody(h.waitControlReply("p-cu-4"))
+	if cu4Body["model"] != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("pipelined orchestrator get_context_usage model = %v, want gemini-pro-orchestrator-neon", cu4Body["model"])
+	}
+	gs4Raw, _ := json.Marshal(h.waitControlReply("p-gs-4"))
+	if got := extractAppliedEffort(string(gs4Raw)); got != "" {
+		t.Fatalf("pipelined orchestrator get_settings effort = %q, want empty", got)
+	}
+	meta := agystore.ReadZetaMeta(agyDir, sid)
+	if meta.Model != "gemini-pro-orchestrator-neon" || meta.Effort != "" {
+		t.Fatalf(".zeta_meta.json = %#v, want Model=gemini-pro-orchestrator-neon Effort=\"\"", meta)
+	}
+
+	// 5) config_option_update 推来模型与模式变更时：发 status 且异步更新 .zeta_meta.json（含清空 Effort）
+	h.sendACP(map[string]any{
+		"jsonrpc": "2.0", "method": "session/update",
+		"params": map[string]any{
+			"sessionId": sid,
+			"update": map[string]any{
+				"sessionUpdate": "config_option_update",
+				"configOptions": []any{
+					map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": modelOpts},
+					map[string]any{"id": "thought_level", "currentValue": "medium", "options": effortOpts},
+					map[string]any{"id": "mode", "currentValue": "plan"},
+				},
+			},
+		},
+	})
+	statusEv := h.waitOut("config_option_update mode status", func(ev map[string]any) bool {
+		return ev["type"] == "system" && ev["subtype"] == "status" && ev["permissionMode"] == "plan"
+	})
+	if statusEv["permissionMode"] != "plan" {
+		t.Fatalf("statusEv = %v", statusEv)
+	}
+	h.sendStdin(map[string]any{"type": "control_request", "request_id": "p-gs-5", "request": map[string]any{"subtype": "get_settings"}})
+	gs5Raw, _ := json.Marshal(h.waitControlReply("p-gs-5"))
+	if got := extractAppliedEffort(string(gs5Raw)); got != "medium" {
+		t.Fatalf("after config_option_update effort = %q, want medium", got)
+	}
+	meta = agystore.ReadZetaMeta(agyDir, sid)
+	if meta.Model != "gemini-4-neon" || meta.Effort != "medium" {
+		t.Fatalf(".zeta_meta.json after config_option_update = %#v, want gemini-4-neon/medium", meta)
+	}
+}
+
 func extractAppliedEffort(line string) string {
 	var msg struct {
 		Response struct {

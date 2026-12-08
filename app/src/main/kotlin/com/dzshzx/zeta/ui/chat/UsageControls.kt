@@ -53,6 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.UsageBar
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
+import java.util.concurrent.ConcurrentHashMap
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -85,37 +86,53 @@ fun EffortChip(
         else Strings.composerEffortDefault()
     val entries =
         remember(defaultText, effort, shownLevels) {
-            val items =
-                listOf(
-                    MenuItem(
-                        text = defaultText,
-                        selected = effort == null,
-                        onClick = { choose(null) },
-                    ),
-                ) +
-                    shownLevels.map { (value, label) ->
-                        MenuItem(
-                            text = label,
-                            selected = value == effort,
-                            onClick = { choose(value) },
-                        )
-                    }
-            listOf(MenuEntry(items = items))
+            effortMenuEntries(defaultText, effort, shownLevels) { choose(it) }
         }
     // 第几档，从 1 数；不知道是哪档时为 0
-    val level = EffortLevels.indexOfFirst { it.first == (effort ?: applied) } + 1
+    val active = effort ?: applied
+    val level = shownLevels.indexOfFirst { it.first == active } + 1
     BarMenuButton(
         description = Strings.composerEffortDescription(effortLabel(effort) ?: defaultText),
         entries = entries,
         enabled = enabled,
     ) {
-        Icon(imageVector = EffortGauges[level], contentDescription = null)
+        Icon(imageVector = effortGauge(level, shownLevels.size), contentDescription = null)
     }
 }
 
-/** 思考强度的刻度表，第 i 个亮 i 格（0 是不知道档位）。 */
-val EffortGauges: List<ImageVector> by lazy {
-    (0..EffortLevels.size).map { ZetaIcons.gauge(it, EffortLevels.size) }
+internal fun effortMenuEntries(
+    defaultText: String,
+    effort: String?,
+    shownLevels: List<Pair<String, String>>,
+    onPick: (String?) -> Unit,
+): List<MenuEntry> {
+    val items = buildList {
+        add(MenuItem(text = defaultText, selected = effort == null, onClick = { onPick(null) }))
+        shownLevels.forEach { (value, label) ->
+            add(MenuItem(text = label, selected = value == effort, onClick = { onPick(value) }))
+        }
+        if (effort != null && shownLevels.none { it.first == effort }) {
+            add(
+                MenuItem(
+                    text = effortLabel(effort) ?: effort,
+                    selected = true,
+                    onClick = { onPick(effort) },
+                ),
+            )
+        }
+    }
+    return listOf(MenuEntry(items = items))
+}
+
+private val EffortGaugeCache = ConcurrentHashMap<Pair<Int, Int>, ImageVector>()
+
+/** 思考强度的刻度表（按格数与档位缓存）：[steps] 格刻度，亮 [level] 格（0 是不知道档位）。 */
+fun effortGauge(level: Int, steps: Int): ImageVector {
+    val count = steps.coerceAtLeast(1)
+    val clamped = level.coerceIn(0, count)
+    return EffortGaugeCache.computeIfAbsent(clamped to count) { (l, s) ->
+        ZetaIcons.gauge(l, s)
+    }
 }
 
 /** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。供用量弹窗里的进度条使用。 */

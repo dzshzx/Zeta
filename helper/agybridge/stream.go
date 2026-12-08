@@ -185,7 +185,21 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	case "config_option_update":
 		var cu acpConfigUpdate
 		if json.Unmarshal(env.Update, &cu) == nil {
+			prevMode, prevModel, prevEffort := b.effectiveMode(), b.currentModel, b.currentEffort
 			b.applyConfigOptions(cu.ConfigOptions)
+			if b.effectiveMode() != prevMode {
+				b.emitModeStatus()
+			}
+			if sid := b.SessionID(); sid != "" && (b.currentModel != prevModel || b.currentEffort != prevEffort) {
+				curModel, curEffort := b.currentModel, b.currentEffort
+				b.PostConfigRPC(func() {
+					agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{
+						Model:       curModel,
+						Effort:      curEffort,
+						ClearEffort: curEffort == "",
+					})
+				})
+			}
 		}
 	}
 }

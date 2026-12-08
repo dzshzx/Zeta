@@ -523,3 +523,55 @@ func TestAgyOpenSeedsCachedModelsInInitialState(t *testing.T) {
 		t.Fatalf("初始 conv.state 未携带缓存模型显示名：%s", string(raw))
 	}
 }
+
+func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage(t *testing.T) {
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+
+	// 模型清单尚未拉取时，Orchestrator 也应识别为不可调并清空已选思考强度
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
+	if h.state(1, "effort") != nil {
+		t.Fatalf("未拉取模型清单时切到 Orchestrator 也应清空 effort：%v", h.state(1, "effort"))
+	}
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
+	c, l := h.conv(1, "a"), h.link(0)
+	initReqs := l.lines("control_request/initialize")
+	if len(initReqs) == 0 {
+		t.Fatal("未找到 initialize 请求")
+	}
+	initReqID := initReqs[0]["request_id"].(string)
+	h.feed(c, l,
+		`{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"current_model":"gemini-4-neon","models":[`+
+			`{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},`+
+			`{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}`+
+			`]}}}`,
+	)
+	if h.state(1, "reported_model") != "gemini-4-neon" {
+		t.Fatalf("initialize current_model 未更新 reported_model：%v", h.state(1, "reported_model"))
+	}
+
+	// 传入带思考强度后缀的变体模型 ID（如历史记录遗留的 claude-opus-5-5-high），应回落匹配基础模型支持的档位
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5-high"})
+	if h.state(1, "effort") != nil {
+		t.Fatalf("切到不支持 xhigh 的变体模型 ID 时应清空 xhigh：%v", h.state(1, "effort"))
+	}
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "medium"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon-xhigh"})
+	if h.state(1, "effort") != "medium" {
+		t.Fatalf("切到支持 medium 的变体模型 ID 时应保留 medium：%v", h.state(1, "effort"))
+	}
+
+	// conversation_reset 后应主动查询一次 get_context_usage 与 get_settings
+	cuBefore := len(l.lines("control_request/get_context_usage"))
+	gsBefore := len(l.lines("control_request/get_settings"))
+	h.feed(c, l, `{"type":"conversation_reset","new_conversation_id":"new-sid-after-clear"}`)
+	if cuAfter := len(l.lines("control_request/get_context_usage")); cuAfter != cuBefore+1 {
+		t.Fatalf("conversation_reset 后 get_context_usage 请求数 = %d，want %d", cuAfter, cuBefore+1)
+	}
+	if gsAfter := len(l.lines("control_request/get_settings")); gsAfter != gsBefore+1 {
+		t.Fatalf("conversation_reset 后 get_settings 请求数 = %d，want %d", gsAfter, gsBefore+1)
+	}
+}

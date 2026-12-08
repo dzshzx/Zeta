@@ -75,6 +75,44 @@ func TestIsOrchestratorModel(t *testing.T) {
 	}
 }
 
+func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
+	for _, tc := range []struct {
+		id        string
+		wantBase  string
+		wantLevel string
+		wantOK    bool
+	}{
+		{"gemini-4-neon-high", "gemini-4-neon", "high", true},
+		{"gemini-4-neon-xhigh", "gemini-4-neon", "xhigh", true},
+		{"gpt-5.4-ultra", "gpt-5.4", "ultra", true},
+		{"claude-opus-5-5-max", "claude-opus-5-5", "max", true},
+		{"gemini-4-neon", "", "", false},
+		{"-ultra", "", "", false},
+	} {
+		base, lv, ok := SplitEffortVariant(tc.id)
+		if ok != tc.wantOK || base != tc.wantBase || lv != tc.wantLevel {
+			t.Errorf("SplitEffortVariant(%q) = (%q, %q, %v), want (%q, %q, %v)",
+				tc.id, base, lv, ok, tc.wantBase, tc.wantLevel, tc.wantOK)
+		}
+	}
+
+	for in, want := range map[string]string{
+		"Gemini 4 Neon (Low)":    "Gemini 4 Neon",
+		"Gemini 4 Neon (Medium)": "Gemini 4 Neon",
+		"Gemini 4 Neon (High)":   "Gemini 4 Neon",
+		"Gemini 4 Neon (XHigh)":  "Gemini 4 Neon",
+		"Gemini 4 Neon (Extra)":  "Gemini 4 Neon",
+		"Claude Opus 5.5 (Max)":  "Claude Opus 5.5",
+		"GPT-5.4 (Ultra)":        "GPT-5.4",
+		" (Ultra)":               " (Ultra)",
+		"Orchestrator (Neon)":    "Orchestrator (Neon)",
+	} {
+		if got := StripDisplayEffortSuffix(in); got != want {
+			t.Errorf("StripDisplayEffortSuffix(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestAgentTreeSharedHelpers(t *testing.T) {
 	msgs := []AgentTreeMessage{
 		{ID: "b", Timestamp: 20},

@@ -42,7 +42,7 @@ func (b *bridge) enqueuePrompt(q queuedPrompt) {
 }
 
 func (b *bridge) enqueueClear(uuid string) {
-	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, Clear: true}}, b.Emit)
+	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
 	wasOutOfTurn := b.curStream != nil && b.curStream.outOfTurn
 	if wasOutOfTurn {
 		b.finishOutOfTurnLocked("cancelled")
@@ -118,6 +118,9 @@ func (b *bridge) runClearTurn(t *turnState) {
 	defer func() {
 		b.PostToLoop(func() { b.releaseTurnLocked(t) })
 	}()
+	if !b.WaitBarrier(t.q.WaitCh, b.acpDone()) {
+		return
+	}
 	b.runClear(t.q.UUID)
 }
 
@@ -480,6 +483,7 @@ func (b *bridge) runClear(uuid string) {
 		model = b.currentModel
 		effort = b.currentEffort
 		mode = b.userMode
+		b.windowSize = 0
 		b.contextTokens = 0
 		b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
 		b.ResetContextNotes()

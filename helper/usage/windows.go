@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // Windows 是这台主机上从 Claude Code 学到的各模型的上下文窗口（模型 → 窗口），记在一个 JSON 文件里，
@@ -63,8 +64,14 @@ func (w *Windows) WindowFor(harness, model string) (int64, bool) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	v, ok := w.known[windowKey(harness, model)]
-	return v, ok
+	if v, ok := w.known[windowKey(harness, model)]; ok {
+		return v, true
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
+		v, ok := w.known[windowKey(harness, base)]
+		return v, ok
+	}
+	return 0, false
 }
 
 // LearnFor 记下指定引擎下模型 model 的窗口。和记着的一样时什么也不做；不一样时先重读文件（同一台主机上别的核心进程可能刚写过），

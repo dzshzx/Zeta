@@ -39,12 +39,15 @@ type Summary struct {
 
 // ZetaMeta 是 Zeta 在 brain/<id>/.zeta_meta.json 里记下的补充元数据（当主机没装 sqlite3 或会话刚建时兜底 cwd、标题、模型与思考强度）。
 type ZetaMeta struct {
-	Cwd    string `json:"cwd,omitempty"`
-	Title  string `json:"title,omitempty"`
-	Parent string `json:"parent,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Parent      string `json:"parent,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	ClearEffort bool   `json:"-"`
 }
+
+var zetaMetaMu sync.Mutex
 
 // WriteZetaMeta 在会话的 brain 目录存在时以原子替换方式合并写入补充元数据。
 func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
@@ -55,6 +58,8 @@ func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
 	if st, err := os.Stat(brain); err != nil || !st.IsDir() {
 		return
 	}
+	zetaMetaMu.Lock()
+	defer zetaMetaMu.Unlock()
 	path := filepath.Join(brain, ".zeta_meta.json")
 	cur := ReadZetaMeta(agyDir, id)
 	if meta.Cwd != "" {
@@ -69,7 +74,9 @@ func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
 	if meta.Model != "" {
 		cur.Model = meta.Model
 	}
-	if meta.Effort != "" {
+	if meta.ClearEffort {
+		cur.Effort = ""
+	} else if meta.Effort != "" {
 		cur.Effort = meta.Effort
 	}
 	b, err := json.Marshal(cur)

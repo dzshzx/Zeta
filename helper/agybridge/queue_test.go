@@ -62,6 +62,7 @@ func startInProcBridgeWithOpts(t *testing.T, sid string, opts RunOptions) *inPro
 		commandsReady: make(chan struct{}, 1),
 	}
 	b.SetSessionID(sid)
+	b.sessionReady = sid != ""
 	b.StartQueues()
 	b.acp = bridgekit.NewClient(acpStdinW, acpStdoutR, acpClientConfig(b.enqueueACPNotify, b.enqueueACPRequest))
 

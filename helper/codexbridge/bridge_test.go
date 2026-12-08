@@ -204,14 +204,15 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	}
 	outBuf := &syncBuffer{}
 	b := &bridge{
-		Runtime:       bridgekit.NewRuntime(context.Background(), outBuf),
-		opts:          opts,
-		home:          home,
-		stderr:        io.Discard,
-		userMode:      normalizePermissionMode(opts.PermissionMode),
-		currentModel:  opts.Model,
-		currentEffort: opts.Effort,
-		title:         opts.Title,
+		Runtime:          bridgekit.NewRuntime(context.Background(), outBuf),
+		opts:             opts,
+		home:             home,
+		stderr:           io.Discard,
+		userMode:         normalizePermissionMode(opts.PermissionMode),
+		currentModel:     opts.Model,
+		currentEffort:    opts.Effort,
+		effortOverridden: strings.TrimSpace(opts.Effort) != "",
+		title:            opts.Title,
 	}
 	b.StartQueues()
 	b.rpc = bridgekit.NewClient(srv.c2sW, srv.s2cR, codexClientConfig(
@@ -859,5 +860,151 @@ func TestBashCommandFollowedByShellContextSendsOnce(t *testing.T) {
 	}
 	if inputs[0]["text"] != "<bash-input>echo hi-codex</bash-input>" || inputs[1]["text"] != "<bash-stdout>hi-codex\n</bash-stdout><bash-stderr></bash-stderr>" {
 		t.Fatalf("turn/start 输入不对：%v", inputs)
+	}
+}
+
+func TestPipelinedInitSettingsAndEffortReset(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
+	h.srv.on("thread/start", func(id, params json.RawMessage) {
+		h.srv.reply(id, map[string]any{
+			"model":           "gpt-5.4",
+			"reasoningEffort": "medium",
+			"thread":          map[string]any{"id": "thr-eff"},
+		})
+	})
+
+	var (
+		turnMu     sync.Mutex
+		turnParams []map[string]any
+	)
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p map[string]any
+		_ = json.Unmarshal(params, &p)
+		turnMu.Lock()
+		turnParams = append(turnParams, p)
+		idx := len(turnParams)
+		turnMu.Unlock()
+		tid := "turn-eff-" + string(rune('0'+idx))
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-eff", "turn": map[string]any{"id": tid, "status": "completed", "durationMs": 5}})
+	})
+
+	waitCtrl := func(reqID string) map[string]any {
+		ev := h.waitEvent(func(m map[string]any) bool {
+			if m["type"] != "control_response" {
+				return false
+			}
+			r, _ := m["response"].(map[string]any)
+			return r["request_id"] == reqID
+		})
+		r, _ := ev["response"].(map[string]any)
+		body, _ := r["response"].(map[string]any)
+		return body
+	}
+
+	// 1) 流水线发送 initialize + get_context_usage + get_settings
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-1", "request": map[string]any{"subtype": "initialize"}})
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-1", "request": map[string]any{"subtype": "get_context_usage"}})
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-1", "request": map[string]any{"subtype": "get_settings"}})
+
+	initBody := waitCtrl("init-1")
+	if initBody["current_model"] != "gpt-5.4" {
+		t.Fatalf("initialize current_model = %v, want gpt-5.4", initBody["current_model"])
+	}
+	cuBody := waitCtrl("cu-1")
+	if cuBody["model"] != "gpt-5.4" {
+		t.Fatalf("get_context_usage model = %v, want gpt-5.4", cuBody["model"])
+	}
+	gs1 := waitCtrl("gs-1")
+	applied1, _ := gs1["applied"].(map[string]any)
+	if applied1["effort"] != "medium" {
+		t.Fatalf("initial get_settings effort = %v, want medium", applied1["effort"])
+	}
+
+	// 2) 显式覆盖为 high -> turn/start 携带 effort=high
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-high", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "high"}}})
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-2", "request": map[string]any{"subtype": "get_settings"}})
+	waitCtrl("af-high")
+	gs2 := waitCtrl("gs-2")
+	if gs2["applied"].(map[string]any)["effort"] != "high" {
+		t.Fatalf("overridden get_settings effort = %v, want high", gs2["applied"])
+	}
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "turn 1"}})
+	h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "result" {
+			return false
+		}
+		turnMu.Lock()
+		defer turnMu.Unlock()
+		return len(turnParams) == 1
+	})
+
+	// 3) 传入 effortLevel: null 恢复 defaultEffort -> get_settings 返回 medium，turn/start 省略 effort
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "af-null", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-3", "request": map[string]any{"subtype": "get_settings"}})
+	waitCtrl("af-null")
+	gs3 := waitCtrl("gs-3")
+	if gs3["applied"].(map[string]any)["effort"] != "medium" {
+		t.Fatalf("reset get_settings effort = %v, want medium", gs3["applied"])
+	}
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "turn 2"}})
+	h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "result" {
+			return false
+		}
+		turnMu.Lock()
+		defer turnMu.Unlock()
+		return len(turnParams) == 2
+	})
+
+	turnMu.Lock()
+	defer turnMu.Unlock()
+	if turnParams[0]["effort"] != "high" {
+		t.Fatalf("first turn effort = %v, want high", turnParams[0]["effort"])
+	}
+	if _, has := turnParams[1]["effort"]; has {
+		t.Fatalf("reset turn should omit effort, got %v", turnParams[1]["effort"])
+	}
+}
+
+func TestPipelinedGetSettingsDoesNotRetryAfterInitializeFailure(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	var (
+		mu         sync.Mutex
+		startCalls int
+	)
+	h.srv.on("thread/start", func(id, _ json.RawMessage) {
+		mu.Lock()
+		startCalls++
+		mu.Unlock()
+		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "boom"}})
+	})
+
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-fail", "request": map[string]any{"subtype": "initialize"}})
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "gs-after-fail", "request": map[string]any{"subtype": "get_settings"}})
+
+	initEv := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_response" {
+			return false
+		}
+		r, _ := m["response"].(map[string]any)
+		return r["request_id"] == "init-fail"
+	})
+	if initEv["response"].(map[string]any)["subtype"] != "error" {
+		t.Fatalf("initialize should fail, got %v", initEv)
+	}
+	h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_response" {
+			return false
+		}
+		r, _ := m["response"].(map[string]any)
+		return r["request_id"] == "gs-after-fail"
+	})
+
+	mu.Lock()
+	gotCalls := startCalls
+	mu.Unlock()
+	if gotCalls != 1 {
+		t.Fatalf("thread/start calls = %d, want 1 (get_settings must not retry ensureThread)", gotCalls)
 	}
 }

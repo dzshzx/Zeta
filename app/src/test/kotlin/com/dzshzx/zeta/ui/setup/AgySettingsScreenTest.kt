@@ -260,6 +260,44 @@ class AgySettingsScreenTest : ShotTest() {
         assertEquals("high", draft.plannerEffort)
     }
 
+    @Test
+    fun orchestratorGroupPreservesAndDisplaysOutOfRangeEffort() {
+        val models =
+            listOf(
+                HubOrchestratorModel(
+                    value = "gemini-4-neon",
+                    label = "Gemini 4 Neon",
+                    id = "gemini-4-neon",
+                    effortLevels = listOf("low", "medium", "high"),
+                ),
+            )
+        var draft = AgySettingsDraft(plannerModel = "gemini-4-neon", plannerEffort = "ultra")
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(title = Strings.setupAgySettingsTitle(), onBack = {}) {
+                    item(key = "orchestrator") {
+                        AgyOrchestratorGroup(
+                            draft = draft,
+                            models = models,
+                            working = false,
+                            onDraft = { draft = it },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // 超出当前模型可选列表的已配置思考强度应按本地化名称保留并展示
+        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        compose.onNodeWithText(Strings.setupAgyPlannerEffort()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(effortLabel("low")!!).performClick()
+        compose.waitForIdle()
+
+        assertEquals("low", draft.plannerEffort)
+    }
+
     private companion object {
         const val INITIAL_SETTINGS =
             """{"enableTerminalSandbox":false,"allowNonWorkspaceAccess":false,""" +

@@ -133,17 +133,17 @@ func TestCodexHooksAndPluginsPages(t *testing.T) {
 	}
 }
 
-// Codex Subagent 编辑页：Caps.Effort 是 per_model 导致 Caps.EffortLevels 为空时，思考强度下拉回退到 sessionproto.EffortLevels。
+// Codex Subagent 编辑页：Caps.Effort 是 per_model 导致 Caps.EffortLevels 为空时，思考强度下拉回退到 sessionproto.KnownEffortLevels。
 func TestCodexSubagentEffortFallback(t *testing.T) {
 	codex := builtin(t, sessionproto.HarnessCodex)
 	if !codex.Caps.SubagentEffort || len(codex.Caps.EffortLevels) != 0 {
 		t.Fatalf("前置条件异常：SubagentEffort=%v EffortLevels=%v", codex.Caps.SubagentEffort, codex.Caps.EffortLevels)
 	}
 	got := agentEfforts(codex.Caps.EffortLevels)
-	if len(got) != len(sessionproto.EffortLevels)+1 {
-		t.Fatalf("回退思考强度档位数不对：got=%d want=%d", len(got), len(sessionproto.EffortLevels)+1)
+	if len(got) != len(sessionproto.KnownEffortLevels)+1 {
+		t.Fatalf("回退思考强度档位数不对：got=%d want=%d", len(got), len(sessionproto.KnownEffortLevels)+1)
 	}
-	for i, lv := range sessionproto.EffortLevels {
+	for i, lv := range sessionproto.KnownEffortLevels {
 		if got[i+1].value != lv {
 			t.Errorf("第 %d 档不匹配：got=%q want=%q", i+1, got[i+1].value, lv)
 		}

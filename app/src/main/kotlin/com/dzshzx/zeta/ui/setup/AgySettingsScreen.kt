@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.claude.AgySettings
 import com.dzshzx.zeta.core.claude.AgySettingsSaveDraft
 import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.saveAgySettings
+import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -439,7 +440,8 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
                 FollowDropdownPreference(
                     title = role.effortTitle,
                     choices = levels,
-                    value = role.effort.takeIf { s -> levels.any { it.first == s } },
+                    value = role.effort.ifEmpty { null },
+                    unknown = { effortLabel(it) ?: it },
                     followLabel = null,
                     enabled = enabled,
                 ) { next ->

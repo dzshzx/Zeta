@@ -249,7 +249,7 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	case spec.Applied != "":
 		label = locales.ComposerEffortApplied(effortLabel(spec.Applied))
 	}
-	icon := widget.Gauge(spec.ActiveIndex, len(effortLevels))
+	icon := widget.Gauge(spec.ActiveIndex, len(spec.Levels))
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, ui.Color{}) }, func(m *widget.Menu) {
 		if m.Choice(locales.ComposerDefault(), chosen == "") {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
@@ -262,6 +262,9 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 				value := l.value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
 			}
+		}
+		if chosen != "" && !slices.Contains(spec.Levels, chosen) {
+			m.Choice(effortLabel(chosen), true)
 		}
 	})
 }

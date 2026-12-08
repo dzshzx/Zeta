@@ -268,3 +268,107 @@ func TestOrchestratorModelHelpers(t *testing.T) {
 		t.Fatalf("ModelName = %q, want Orchestrator (Neon)", got)
 	}
 }
+
+func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
+	f, tr := false, true
+	agyModels := []ModelOption{
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon", ResolvedModel: "gemini-4-neon", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", ResolvedModel: "claude-opus-5-5", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high"}},
+		{Value: "gpt-oss-120b", DisplayName: "GPT-OSS 120B", ResolvedModel: "gpt-oss-120b", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "high"}},
+		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)", ResolvedModel: "gpt-oss-120b-medium", SupportsEffort: &f},
+	}
+
+	xhigh := "xhigh"
+	specNeon := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-4-neon-xhigh", Effort: &xhigh, Models: agyModels}, "")
+	if !slices.Equal(specNeon.Levels, []string{"low", "medium", "high", "xhigh"}) || specNeon.ActiveIndex != 4 {
+		t.Fatalf("neon xhigh spec = %+v", specNeon)
+	}
+
+	high := "high"
+	specOpus := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "claude-opus-5-5-high", Effort: &high, Models: agyModels}, "")
+	if !slices.Equal(specOpus.Levels, []string{"low", "medium", "high"}) || specOpus.ActiveIndex != 3 {
+		t.Fatalf("opus 3-level spec = %+v", specOpus)
+	}
+
+	// 单变体模型 gpt-oss-120b-medium 必须精确匹配自身，不能被剥离成 gpt-oss-120b
+	specOSS := BuildEffortSpec(State{Harness: sessionproto.HarnessAgy, ReportedModel: "gpt-oss-120b-medium", Models: agyModels}, "")
+	if specOSS.Visible || len(specOSS.Levels) != 0 {
+		t.Fatalf("gpt-oss-120b-medium should not strip to gpt-oss-120b: %+v", specOSS)
+	}
+
+	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型保留全部 6 档
+	retiredAgy := State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-2-retired", Models: agyModels}.EffortLevels("")
+	if want := []string{"low", "medium", "high", "xhigh"}; !slices.Equal(retiredAgy, want) {
+		t.Fatalf("retired agy fallback = %v, want %v", retiredAgy, want)
+	}
+	unknownCodex := State{Harness: sessionproto.HarnessCodex, ReportedModel: "gpt-6-future"}.EffortLevels("")
+	if !slices.Equal(unknownCodex, sessionproto.KnownEffortLevels) {
+		t.Fatalf("codex fallback = %v, want %v", unknownCodex, sessionproto.KnownEffortLevels)
+	}
+
+	// s.Models 中某模型未声明思考强度时应继续查找 fallbackLists；若 s.Models 显式声明则以 s.Models 为准
+	undeclaredState := State{
+		Harness:       sessionproto.HarnessAgy,
+		ReportedModel: "gemini-4-neon-xhigh",
+		Models:        []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
+	}
+	if got := undeclaredState.EffortLevels("", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+		t.Fatalf("fallbackLists should provide declared levels when State.Models omits them: %v", got)
+	}
+	explicitDisableState := State{
+		Harness:       sessionproto.HarnessAgy,
+		ReportedModel: "gemini-4-neon",
+		Models:        []ModelOption{{Value: "gemini-4-neon", SupportsEffort: &f}},
+	}
+	if got := explicitDisableState.EffortLevels("", agyModels); got == nil || len(got) != 0 {
+		t.Fatalf("State.Models explicit SupportsEffort=false must win over fallbackLists: %#v", got)
+	}
+
+	// EffortLevelIndex 与 BuildEffortSpec 按当前模型档位数缩放（3/4/5/6 档及越界/空值）
+	for _, tc := range []struct {
+		name   string
+		levels []string
+		active string
+		want   int
+	}{
+		{"3-level full", []string{"low", "medium", "high"}, "high", 3},
+		{"4-level full", []string{"low", "medium", "high", "xhigh"}, "xhigh", 4},
+		{"5-level full", []string{"low", "medium", "high", "xhigh", "max"}, "max", 5},
+		{"6-level full", []string{"low", "medium", "high", "xhigh", "max", "ultra"}, "ultra", 6},
+		{"empty active", []string{"low", "medium", "high"}, "", 0},
+		{"out of range", []string{"low", "medium", "high"}, "ultra", 0},
+	} {
+		if got := EffortLevelIndex(tc.active, tc.levels); got != tc.want {
+			t.Errorf("%s: EffortLevelIndex(%q, %v) = %d, want %d", tc.name, tc.active, tc.levels, got, tc.want)
+		}
+	}
+	maxLv := "max"
+	spec5 := BuildEffortSpec(State{
+		Harness:       sessionproto.HarnessAgy,
+		ReportedModel: "m5",
+		Effort:        &maxLv,
+		Models:        []ModelOption{{Value: "m5", SupportedEffortLevels: []string{"low", "medium", "high", "xhigh", "max"}}},
+	}, "")
+	if spec5.ActiveIndex != 5 {
+		t.Fatalf("5-level model ActiveIndex = %d, want 5", spec5.ActiveIndex)
+	}
+	ultraLv := "ultra"
+	spec6 := BuildEffortSpec(State{
+		Harness:       sessionproto.HarnessCodex,
+		ReportedModel: "m6",
+		Effort:        &ultraLv,
+		Models:        []ModelOption{{Value: "m6", SupportedEffortLevels: []string{"low", "medium", "high", "xhigh", "max", "ultra"}}},
+	}, "")
+	if spec6.ActiveIndex != 6 {
+		t.Fatalf("6-level model ActiveIndex = %d, want 6", spec6.ActiveIndex)
+	}
+
+	// IsDefaultTarget 支持变体后缀匹配
+	withDefault := []ModelOption{{Value: DefaultModel, DisplayName: "Default", ResolvedModel: "gemini-4-neon"}}
+	if !IsDefaultTarget("gemini-4-neon-xhigh", withDefault) {
+		t.Fatal("IsDefaultTarget should match variant suffix against DefaultModel.ResolvedModel")
+	}
+	if IsDefaultTarget("claude-opus-5-5-high", withDefault) {
+		t.Fatal("IsDefaultTarget should not match unrelated model variant")
+	}
+}

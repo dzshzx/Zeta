@@ -63,17 +63,19 @@ type bridge struct {
 	skills         []codexSkill
 	skillByName    map[string]codexSkill
 
-	title         string
-	currentModel  string
-	defaultModel  string
-	currentEffort string
-	userMode      string
-	models        json.RawMessage
-	windowSize    int64
-	contextTokens int64
-	lastUsage     *tokenBreakdown
-	totalUsage    *tokenBreakdown
-	deniedTools   []string
+	title            string
+	currentModel     string
+	defaultModel     string
+	defaultEffort    string
+	currentEffort    string
+	effortOverridden bool
+	userMode         string
+	models           json.RawMessage
+	windowSize       int64
+	contextTokens    int64
+	lastUsage        *tokenBreakdown
+	totalUsage       *tokenBreakdown
+	deniedTools      []string
 
 	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
@@ -123,14 +125,15 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		opts.PermissionMode = ""
 	}
 	b := &bridge{
-		Runtime:       bridgekit.NewRuntime(ctx, stdout),
-		opts:          opts,
-		home:          opts.Home,
-		stderr:        stderr,
-		userMode:      normalizePermissionMode(opts.PermissionMode),
-		currentModel:  opts.Model,
-		currentEffort: opts.Effort,
-		title:         opts.Title,
+		Runtime:          bridgekit.NewRuntime(ctx, stdout),
+		opts:             opts,
+		home:             opts.Home,
+		stderr:           stderr,
+		userMode:         normalizePermissionMode(opts.PermissionMode),
+		currentModel:     opts.Model,
+		currentEffort:    opts.Effort,
+		effortOverridden: strings.TrimSpace(opts.Effort) != "",
+		title:            opts.Title,
 	}
 	if err := b.start(); err != nil {
 		_, _ = io.WriteString(stderr, "codexbridge: "+err.Error()+"\n")
@@ -322,28 +325,7 @@ func (b *bridge) ensureThread() error {
 		return nil
 	}
 
-	params := map[string]any{
-		"cwd":            b.opts.Cwd,
-		"approvalPolicy": threadApprovalPolicy(mode),
-		"sandbox":        threadSandboxMode(mode, b.opts.Sandbox),
-	}
-	if model != "" && model != "default" {
-		params["model"] = model
-	}
-	if sys := strings.TrimSpace(b.opts.SystemPrompt); sys != "" {
-		params["developerInstructions"] = sys
-	}
-
-	method := "thread/start"
-	switch {
-	case resume != "" && fork:
-		method = "thread/fork"
-		params["threadId"] = resume
-	case resume != "":
-		method = "thread/resume"
-		params["threadId"] = resume
-	}
-
+	method, params := b.threadOpenRequest(resume, fork, model, mode)
 	resRaw, err := b.rpc.Call(method, params)
 	if err != nil {
 		return err
@@ -360,26 +342,59 @@ func (b *bridge) ensureThread() error {
 	}
 	var initTitle string
 	b.RunOnLoop(func() {
-		b.SetSessionID(res.Thread.ID)
-		b.opts.Resume = ""
-		b.opts.ForkSession = false
-		initTitle = strings.TrimSpace(b.title)
-		if res.Model != "" {
-			if b.defaultModel == "" {
-				b.defaultModel = res.Model
-			}
-			if b.currentModel == "" || b.currentModel == "default" {
-				b.currentModel = res.Model
-			}
-		}
-		if res.ReasoningEffort != "" && b.currentEffort == "" {
-			b.currentEffort = res.ReasoningEffort
-		}
+		initTitle = b.applyThreadResultLocked(res.Thread.ID, res.Model, res.ReasoningEffort)
 	})
 	if resume == "" && initTitle != "" {
 		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
 	}
 	return nil
+}
+
+func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string) (string, map[string]any) {
+	params := map[string]any{
+		"cwd":            b.opts.Cwd,
+		"approvalPolicy": threadApprovalPolicy(mode),
+		"sandbox":        threadSandboxMode(mode, b.opts.Sandbox),
+	}
+	if model != "" && model != "default" {
+		params["model"] = model
+	}
+	if sys := strings.TrimSpace(b.opts.SystemPrompt); sys != "" {
+		params["developerInstructions"] = sys
+	}
+	switch {
+	case resume != "" && fork:
+		params["threadId"] = resume
+		return "thread/fork", params
+	case resume != "":
+		params["threadId"] = resume
+		return "thread/resume", params
+	default:
+		return "thread/start", params
+	}
+}
+
+func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string) string {
+	b.SetSessionID(threadID)
+	b.opts.Resume = ""
+	b.opts.ForkSession = false
+	if model != "" {
+		if b.defaultModel == "" {
+			b.defaultModel = model
+		}
+		if b.currentModel == "" || b.currentModel == "default" {
+			b.currentModel = model
+		}
+	}
+	if reasoningEffort != "" {
+		if b.defaultEffort == "" {
+			b.defaultEffort = reasoningEffort
+		}
+		if !b.effortOverridden && b.currentEffort == "" {
+			b.currentEffort = reasoningEffort
+		}
+	}
+	return strings.TrimSpace(b.title)
 }
 
 func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
@@ -400,23 +415,39 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "initialize":
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
 	case "get_context_usage":
-		b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
+		b.PostConfigRPC(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
+			})
+		})
 	case "get_settings":
 		b.PostConfigRPC(func() {
-			_ = b.ensureThread()
-			b.PostToLoop(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
 				b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
 			})
 		})
 	case "get_usage":
 		go b.controlGetUsage(reqID)
 	case "set_model":
-		if req.Model == "" || req.Model == "default" {
-			b.currentModel = b.defaultModel
-		} else {
-			b.currentModel = req.Model
-		}
-		b.ReplyControlSuccess(reqID, map[string]any{})
+		b.PostConfigRPC(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				if req.Model == "" || req.Model == "default" {
+					b.currentModel = b.defaultModel
+				} else {
+					b.currentModel = req.Model
+				}
+				b.ReplyControlSuccess(reqID, map[string]any{})
+			})
+		})
 	case "set_permission_mode":
 		if !validPermissionMode(req.Mode) {
 			b.ReplyControlError(reqID, "unknown permission mode: "+req.Mode)
@@ -465,6 +496,9 @@ func (b *bridge) controlInitialize(reqID string) {
 			"current_permission_mode": normalizePermissionMode(b.userMode),
 			"capabilities":            bridgeCapabilities,
 		}
+		if b.currentModel != "" {
+			resp["current_model"] = b.currentModel
+		}
 		b.ReplyInitializeSuccess(reqID, resp, b.prompts.Snapshot())
 	})
 }
@@ -499,12 +533,10 @@ func (b *bridge) controlGetUsage(reqID string) {
 
 func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
 	var fields map[string]json.RawMessage
+	var rawEffort json.RawMessage
+	var hasEffort bool
 	if json.Unmarshal(rawSettings, &fields) == nil {
-		if rawEffort, ok := fields["effortLevel"]; ok {
-			var lv string
-			_ = json.Unmarshal(rawEffort, &lv)
-			b.currentEffort = strings.TrimSpace(lv)
-		}
+		rawEffort, hasEffort = fields["effortLevel"]
 		if rawPerms, ok := fields["permissions"]; ok {
 			var p struct {
 				Deny []string `json:"deny"`
@@ -513,6 +545,27 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				b.deniedTools = normalizeDeniedTools(p.Deny)
 			}
 		}
+	}
+	if hasEffort {
+		b.PostConfigRPC(func() {
+			b.RunOnLoop(func() {
+				if b.Closing.Load() {
+					return
+				}
+				var lv string
+				_ = json.Unmarshal(rawEffort, &lv)
+				lv = strings.TrimSpace(lv)
+				if lv != "" {
+					b.currentEffort = lv
+					b.effortOverridden = true
+				} else {
+					b.currentEffort = b.defaultEffort
+					b.effortOverridden = false
+				}
+				b.ReplyControlSuccess(reqID, map[string]any{})
+			})
+		})
+		return
 	}
 	b.ReplyControlSuccess(reqID, map[string]any{})
 }
@@ -650,12 +703,12 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		return
 	}
 	if (trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")) && len(blocks) <= 1 {
-		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid}, text: trimmed, compact: true})
+		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()}, text: trimmed, compact: true})
 		b.scheduleNextLocked()
 		return
 	}
 	if (trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(blocks) <= 1 {
-		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid}, text: trimmed, review: true})
+		b.queue.Push(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier()}, text: trimmed, review: true})
 		b.scheduleNextLocked()
 		return
 	}
@@ -671,7 +724,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 
 func (b *bridge) enqueueClear(uuid string) {
 	b.cancelActiveSteeringLocked()
-	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, Clear: true}}, b.Emit)
+	b.queue.ReplaceWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}}, b.Emit)
 	if b.activeTurn == nil {
 		b.scheduleNextLocked()
 		return
@@ -750,7 +803,9 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		sid = b.SessionID()
 		t.sid = sid
 		model = b.currentModel
-		effort = b.currentEffort
+		if b.effortOverridden {
+			effort = b.currentEffort
+		}
 		mode = b.userMode
 		if !t.q.review {
 			notes = t.q.notes
@@ -898,6 +953,9 @@ func (b *bridge) runClearTurn(t *turnState) {
 	defer func() {
 		b.PostToLoop(func() { b.releaseTurnLocked(t) })
 	}()
+	if !b.WaitBarrier(t.q.WaitCh, b.rpcDone()) {
+		return
+	}
 	if !b.RunOnLoop(func() {
 		b.SetSessionID("")
 		b.contextTokens = 0
@@ -939,6 +997,9 @@ func (b *bridge) runCompactTurn(t *turnState) {
 		b.RunOnLoop(func() {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.UUID, "state": "started"})
 		})
+	}
+	if !b.WaitBarrier(t.q.WaitCh, b.rpcDone()) {
+		return
 	}
 	if err := b.ensureThread(); err != nil {
 		b.PostToLoop(func() {

@@ -512,6 +512,48 @@ func TestEffortRowsByModelID(t *testing.T) {
 	}
 }
 
+// 思考强度页：跳过显式声明不支持思考强度（非 nil 空切片）的模型；有模型级档位时按该模型过滤；超出可选范围的已设值以本地化名称展示并选中。
+func TestEffortPageModelLevelsSkipAndOutOfRange(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.serve.Write(t, ".claude/settings.json", `{"modelSettings":{"claude-opus-5-5":{"effortLevel":"ultra"}}}`)
+	f.page.SetModelChoices([]Model{
+		{Value: "opus", Label: "Opus 5.5", ID: "claude-opus-5-5", EffortLevels: []string{"low", "medium", "high"}},
+		{Value: "sonnet", Label: "Sonnet 5.5", ID: "claude-sonnet-5-5", EffortLevels: nil},
+		{Value: "haiku", Label: "Haiku 4.5", ID: "claude-haiku-4-5", EffortLevels: []string{}},
+	}, ModelSourceHarness, false)
+	f.page.Load()
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgDefaultEffort()))
+
+	f.see("Opus 5.5", "Sonnet 5.5")
+	if f.tt.HasText("Haiku 4.5") {
+		t.Fatalf("显式声明不支持思考强度的模型不应出现在思考强度页：%q", f.tt.Texts())
+	}
+	// 已设值 ultra 不在 Opus 5.5 的 3 档内，仍应选中本地化「极高」而非静默显示「跟随」
+	if got := f.dropdownValue("Opus 5.5"); got != locales.ClaudecfgEffortUltra() {
+		t.Fatalf("Opus 5.5 下拉当前选中 = %q，期望 %q", got, locales.ClaudecfgEffortUltra())
+	}
+	// Opus 5.5 使用模型级档位（含追加的 ultra），不含 max
+	f.press("Opus 5.5")
+	if f.tt.HasText(locales.ClaudecfgEffortMax()) {
+		t.Fatalf("Opus 5.5 下拉不应出现未支持的 max：%q", f.tt.Texts())
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+}
+
+// per_model 工具（如 Codex）的默认思考强度行按 Model.ID 匹配默认模型，并在已配置值超出当前模型档位时保留展示。
+func TestModelEffortRowByIDAndOutOfRange(t *testing.T) {
+	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex})
+	f.serve.Write(t, ".codex/config.toml", "model = \"gpt-5.4\"\nmodel_reasoning_effort = \"ultra\"\n")
+	f.page.SetModelChoices([]Model{
+		{Value: "gpt-alias", Label: "GPT-5.4", ID: "gpt-5.4", EffortLevels: []string{"low", "medium", "high"}},
+	}, ModelSourceHarness, false)
+	f.page.Load()
+	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != locales.ClaudecfgEffortUltra() {
+		t.Fatalf("默认思考强度当前选中 = %q，期望 %q", got, locales.ClaudecfgEffortUltra())
+	}
+}
+
 // Antigravity 设备页默认模型里的多预设 Orchestrator 收进二级菜单；高级设置里的双模型编排选模型与思考强度即选即存。
 func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 	f := newFixture(t, Options{Harness: "agy"})
