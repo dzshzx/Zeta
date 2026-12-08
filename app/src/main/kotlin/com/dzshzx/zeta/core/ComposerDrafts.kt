@@ -94,7 +94,7 @@ class ComposerDrafts {
     private var fresh: ComposerDraft? = null
     private var freshOwner: Conversation? = null
 
-    /** 中枢已落盘的草稿快照（已由中枢按上限裁好），按 key。 */
+    /** 中枢已保存的草稿快照（已由中枢按上限裁好），按 key。 */
     private val records = LinkedHashMap<String, DraftRecord>()
 
     /** 最近一次写入还没得到中枢成功回包的草稿 key，用于保存失败后重发，同时避免无改动离开时误发重复保存。 */
@@ -421,7 +421,7 @@ data class DraftRecord(
             files == other.files
 }
 
-/** 草稿里的一张图片：内容由中枢单独落盘，这里只记编号、类型与大约字节数。 */
+/** 草稿里的一张图片：内容由中枢单独保存为文件，这里只记编号、类型与大约字节数。 */
 data class DraftImage(val id: String, val mediaType: String, val bytes: Long)
 
 /** 草稿里附带的一个 Linux 路径：[entry] 是附件说明（见 [AttachedPaths]），[label] 是附件小标签上的名字。 */

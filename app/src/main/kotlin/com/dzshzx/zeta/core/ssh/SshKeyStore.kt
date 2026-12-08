@@ -27,7 +27,7 @@ class InvalidImportedKeyException(
 ) : IOException(message, cause)
 
 /**
- * 已导入 SSH 私钥库接口：手机上由 Keystore AES-GCM 加密落盘（`AndroidSshKeyStore`），单元测试用内存实现（[MemorySshKeyStore]）。
+ * 已导入 SSH 私钥库接口：手机上由 Keystore AES-GCM 加密保存（`AndroidSshKeyStore`），单元测试用内存实现（[MemorySshKeyStore]）。
  * 私钥明文只在 Go 子进程首次使用时按需取出一次，口令不保存。
  */
 interface ImportedKeyStore {

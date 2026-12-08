@@ -60,7 +60,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	defer func() {
 		_, _ = acp.Call("session/close", map[string]any{"sessionId": res.SessionID})
 		acp.Close()
-		// 清理临时 session/new 落盘的空会话记录，避免污染会话列表。
+		// 清理临时 session/new 写下的空会话记录，避免污染会话列表。
 		_, _ = agystore.Delete(agystore.Dir(home), res.SessionID)
 	}()
 

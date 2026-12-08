@@ -25,7 +25,7 @@ internal class AudioFocusGuard(
     private val store: Store,
     private val user: Int,
 ) {
-    /** 记录存在哪：一项一个“包名=原来的模式”。写完要已经落盘：记录是为了 Zeta 被杀以后还原用的。 */
+    /** 记录存在哪：一项一个“包名=原来的模式”。写完要已写入磁盘：记录是为了 Zeta 被杀以后还原用的。 */
     interface Store {
         fun load(): Set<String>
 

@@ -298,8 +298,8 @@ func TestSwarmPreemptionBuffersEarlyM2ChunkAndAfterTextWait(t *testing.T) {
 }
 
 // TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn 验证：
-// 1. 本轮未调用 swarm 工具但落盘名册显示 WorkingCount > 0 时，协调者发完文字后同样允许并发插话；
-// 2. 若新轮早于被抢占的前轮返回，桥先收口前轮再发新轮，迟到的前轮返回不重复发 result 也不影响后续排队。
+// 1. 本轮未调用 swarm 工具但磁盘名册显示 WorkingCount > 0 时，协调者发完文字后同样允许并发插话；
+// 2. 若新轮早于被抢占的前轮返回，桥先结束前轮再发新轮，迟到的前轮返回不重复发 result 也不影响后续排队。
 func TestSwarmPreemptionFromDiskWorkingCountAndLatePrevReturn(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
 	agyDir := agystore.Dir(h.b.home)
@@ -662,8 +662,8 @@ func TestSwarmEndToEndBackfillLabelAndPreemption(t *testing.T) {
 	}
 }
 
-// TestSwarmOutputDelayedBackfill 验证协同工具完成通知早于记录落盘时，不误拿历史同名调用输出，
-// 而在记录落盘后经延迟复查定时器与轮次结束兜底正确补发带输出的结果。
+// TestSwarmOutputDelayedBackfill 验证协同工具完成通知早于记录写入文件时，不误拿历史同名调用输出，
+// 而在记录写入文件后经延迟复查定时器与轮次结束兜底正确补发带输出的结果。
 func TestSwarmOutputDelayedBackfill(t *testing.T) {
 	tmp := t.TempDir()
 	agyDir := agystore.Dir(tmp)
@@ -671,7 +671,7 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 先写入一次已完成的历史 swarm_wait（step 2），随后开始当前调用（step 4 尚未落盘）
+	// 先写入一次已完成的历史 swarm_wait（step 2），随后开始当前调用（step 4 尚未写入文件）
 	initialLines := []string{
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/swarm</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"swarm_wait","args":{}}]}`,
@@ -706,7 +706,7 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 		return strings.Contains(got["c-wait-old"], `"head":1`)
 	})
 
-	// 2. 新调用 c-wait-new 与 c-read-new 完成通知早于落盘到达：首次结果为空，但排队定时器
+	// 2. 新调用 c-wait-new 与 c-read-new 完成通知早于记录写入到达：首次结果为空，但排队定时器
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "c-wait-new", "name": "swarm_wait",
 		"kind": "other", "status": "in_progress", "rawInput": map[string]any{},
@@ -728,7 +728,7 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 		return ok
 	})
 
-	// 3. step 4 落盘后触发复查定时器，应重发带新输出的 tool_result
+	// 3. step 4 写入文件后触发复查定时器，应重发带新输出的 tool_result
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -750,7 +750,7 @@ func TestSwarmOutputDelayedBackfill(t *testing.T) {
 		return strings.Contains(got["c-wait-new"], `"head":2`)
 	})
 
-	// 4. c-read-new 通知先于 step 5 落盘，随后 step 5 在轮次结束前落盘，由 settleSwarmOutputs 兜底补齐
+	// 4. c-read-new 通知先于 step 5 写入文件，随后 step 5 在轮次结束前写入，由 settleSwarmOutputs 兜底补齐
 	h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
 		"sessionUpdate": "tool_call", "toolCallId": "c-read-new", "name": "read_board",
 		"kind": "other", "status": "in_progress", "rawInput": map[string]any{"since": 1},

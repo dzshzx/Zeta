@@ -31,7 +31,7 @@ type HostRuntime struct {
 	// EndHosted 结束本包托管、正跑着会话 session 的进程，不等它退出，返回有没有这样的进程。
 	// 对话没接着进程时结束会话用（conv.end）；可以是 nil，那时只结束对话接着的进程。
 	EndHosted func(session string) bool
-	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次落盘。可以是 nil。
+	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次写入文件。可以是 nil。
 	UpdateMeta func(key string, patch host.MetaPatch) error
 	// OutputPath 是托管标识 key 的进程的输出日志（托管目录里 host-run 写的 out.jsonl）；可以是 nil。
 	OutputPath func(key string) string
@@ -87,15 +87,15 @@ type SessionCoord struct {
 	PhoneCancel func(ev PhoneHostEvent)
 }
 
-// PollConfig 是落盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。
+// PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。
 type PollConfig struct {
-	// Swarm 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔。
+	// Swarm 是有活跃进程或客户端观察者时低频刷新磁盘 swarm 状态的间隔。
 	Swarm time.Duration
 	// SwarmWatch 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 Swarm 或默认值。
 	SwarmWatch time.Duration
 	// SwarmIdle 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔。
 	SwarmIdle time.Duration
-	// LiveUsage 是活跃会话轮询落盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔。
+	// LiveUsage 是活跃会话轮询磁盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔。
 	LiveUsage time.Duration
 }
 
@@ -112,12 +112,12 @@ type Harness struct {
 	QueryQuota func() (json.RawMessage, error)
 	// AllowAllLocked：设置里已经全部放行，各对话的「本对话全部放行」开着且关不掉；进程还没报时用它
 	AllowAllLocked func() bool
-	// Artifacts 列出会话 session 的可见工件；ReadArtifact 读其中一份的正文
+	// Artifacts 列出会话 session 的可见产物；ReadArtifact 读其中一份的正文
 	Artifacts    func(session string) []sessionproto.ArtifactInfo
 	ReadArtifact func(session, name string) (sessionproto.ArtifactContent, error)
-	// Swarm 读会话 session 落盘的协同工作板，没有工作板时返回 nil
+	// Swarm 读会话 session 磁盘上的协同工作板，没有工作板时返回 nil
 	Swarm func(session string) *sessionproto.SwarmSnapshot
-	// LiveUsage 读会话 session 落盘的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
+	// LiveUsage 读会话 session 磁盘上的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
 	LiveUsage func(session string) *usage.ExternalUsage
 	// CachedModels 是这种工具在磁盘缓存里记着的模型清单（同 initialize.models 的 JSON 数组）；还没起进程时打开对话先带上，起了进程换成它报的。可以是 nil
 	CachedModels func() json.RawMessage

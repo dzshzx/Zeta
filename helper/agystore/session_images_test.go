@@ -169,7 +169,7 @@ func TestArtifactImageByRef(t *testing.T) {
 }
 
 // 会话记录里一步工具结果的 media 字段指向 logs/media 下的图：读历史时结果带上图的位置，按位置取得到；
-// 实时一侧按新落盘的文件找到同一步，再认是哪次调用。
+// 实时一侧按新写入的文件找到同一步，再认是哪次调用。
 func TestToolResultMediaInTimeline(t *testing.T) {
 	agyDir := t.TempDir()
 	transcript := TranscriptPath(agyDir, imageTestSID)
@@ -221,7 +221,7 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
 	}
 
-	// 桥按新落盘的文件找它属于哪一步，再用工具名和入参认是哪次调用
+	// 桥按新写入的文件找它属于哪一步，再用工具名和入参认是哪次调用
 	steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png", "not-in-record.png"})
 	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != blocks[1].Ref {
 		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)

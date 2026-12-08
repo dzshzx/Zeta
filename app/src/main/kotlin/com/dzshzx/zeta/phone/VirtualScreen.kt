@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** 后台屏幕句柄的极窄接口：[VirtualScreen] 是真机实现，单测里可以换成内存假屏。 */
+/** 后台屏幕句柄的极窄接口：[VirtualScreen] 是真机实现，单元测试里可以换成内存假屏。 */
 interface AgentDisplay {
     val displayId: Int
     val width: Int

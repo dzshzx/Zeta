@@ -343,7 +343,7 @@ class HubAccountsBridgeTest {
         assertTrue(agyUpdated.sandboxProxy.hasPassword)
         assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
         assertEquals("p1", agyUpdated.gcp.project)
-        // 核心落盘与归一化见 helper/claudecfg 测试，草稿序列化见 AgySettingsPatchTest
+        // 核心持久化与归一化见 helper/claudecfg 测试，草稿序列化见 AgySettingsPatchTest
         assertEquals(agyUpdated, bridge.readAgySettings(host.id))
     }
 }

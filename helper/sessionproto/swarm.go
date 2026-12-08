@@ -203,7 +203,7 @@ type SwarmMemberDetail struct {
 	TranscriptMtime    int64         `json:"transcriptMtime,omitempty"`
 }
 
-// SwarmSnapshot 是单个 swarm 的完整落盘快照（供看板订阅与慢变状态投影复用）。
+// SwarmSnapshot 是单个 swarm 从磁盘读取的完整快照（供看板订阅与慢变状态投影复用）。
 // 快照及其内部切片、映射与指针均为只读不可变数据，调用方不得就地修改。
 type SwarmSnapshot struct {
 	SessionID         string              `json:"sessionId"`

@@ -525,7 +525,7 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 	}
 	opts := transcript.UserOptions{Result: e.ToolUseResult, At: c.deps.now()}
 	if hasImageRef(e.Message) {
-		// 工具结果里落盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
+		// 工具结果里写入磁盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
 		opts.SessionFile = c.deps.Store.sessionFile(c.session)
 	}
 	c.r.ApplyUser(*e.Message, false, opts)
@@ -789,7 +789,7 @@ func (c *Conversation) setBusy() {
 	}
 	c.busy = true
 	c.lastActivity = c.deps.now()
-	// 协同工作板闲着时落盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
+	// 协同工作板闲着时磁盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
 	c.swarm.syncPoll()
 	c.syncLiveUsagePoll()
 	c.flush()

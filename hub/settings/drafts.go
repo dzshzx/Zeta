@@ -77,7 +77,7 @@ func (d *Drafts) Image(id string) ([]byte, error) {
 // imageName 是能当文件名的图片 ID，别的不存（同 Kotlin）。
 var imageName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
-// syncImages 补写 wanted 里还没有的、删掉不在 wanted 里的图片文件。图片先写成同目录的临时文件、落盘后再换名：
+// syncImages 补写 wanted 里还没有的、删掉不在 wanted 里的图片文件。图片先写成同目录的临时文件、同步写盘后再换名：
 // 文件在就当它是完整的，写到一半进程被收掉时留下的只是临时文件（名字不是图片 ID，下一次当成不用的删掉）。
 func (d *Drafts) syncImages(image func(id string) []byte, wanted map[string]bool) error {
 	var errs []error

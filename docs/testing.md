@@ -12,7 +12,7 @@
 
 判断第 2 层还是第 3 层只看有没有查实过的差别：没查实过的（密钥库、arm64、相机、输入法、网络切换等）留在模拟器上测；模拟器上测过、手机上却出了不一样的问题，查清是澎湃系统的行为差别后，才把那一项挪进手动清单，并在提交说明里写明证据。
 
-测量和截图这类不是回归测试的设备脚本放 `tools/phone-probes/`（流式输出与等工具时的 CPU、三条链路的延迟、README 截图、R8 冒烟、用真 Claude 答一轮），按需单跑，不进成套验收。
+测量和截图这类不是回归测试的设备脚本放 `tools/phone-probes/`（流式输出与等工具时的 CPU、三条链路的延迟、README 截图、R8 冒烟测试、用真 Claude 答一轮），按需单独运行，不进成套验收。
 
 ## 1. 测试设备与 Android 模拟器
 
@@ -87,7 +87,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - `--all` 不看改动跑全部各项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
 - 每晚核对：`tools/nightly-acceptance` 在专用的 worktree（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
 - 测试版和测试包只构建一次，选中的类一起交给一次 `tools/devicetest --no-build`（一个类里的测试都过才算这一项通过，用时是这些测试之和），不在第一个失败处停。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，完整输出在同目录的 `devicetest.log`），有失败时退出码为 1。
-- 验收测试的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-probes/real-claude.sh`（真机出口核对用它）。
+- 验收测试的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单独运行 `tools/phone-probes/real-claude.sh`（真机出口核对用它）。
 
 ### 升级测试
 - 数据能不能被新版本读出来，由固定样例测：`hub/settings/testdata/upgrade-v0.7.35/` 保存基线正式版（`v0.7.35`）写出的持久化数据（`files/hub/zeta.json`、`files/hub/zeta_drafts.json`、`home/.config/zeta-dev/pinned` 与 `shared_prefs/zeta.xml`），Go 的 `TestReadsDataFromPreviousRelease`、`TestReadsPinsFromPreviousRelease` 和 Robolectric 的 `UpgradeFixtureTest` 读它核对五类数据。动了存在设备上的数据的格式时，在样例里补上对应的字段和断言；旧格式不再需要兼容时，再换用新版本写出的样例。
@@ -107,9 +107,9 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 ```bash
 ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]
 ```
-- 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。`--repeat 3` 在一次排队里连跑 3 遍（每遍一次 `am instrument`），一遍没过也跑完，最后列出各遍的结果；新测试「连跑 3 遍都过」用它，不用排 3 次队。
+- 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。`--repeat 3` 在一次排队里连续运行 3 遍（每遍一次 `am instrument`），一遍没过也跑完，最后列出各遍的结果；新测试「连续运行 3 遍都过」用它，不用排 3 次队。
 - 只在模拟器上跑，设了 `ZETA_DEVICE=phone` 直接拒绝。整次运行限时 `ZETA_DEVICETEST_TIMEOUT`（默认 600 秒，`--repeat` 时按每遍计），排队上限 `ZETA_PHONE_RUN_WAIT`（默认 2700 秒，超时退出码 75），每个测试另限 120 秒（`ZetaRule`）。
-- 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出；`--repeat` 连跑多遍时为 `instrument-<遍>.txt`）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒、第几遍）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat；`--repeat` 连跑多遍时各遍现场分放在 `<遍>/` 子目录下），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 `trace.txt`（logcat 的 `ZetaDeviceTest` 标签）：每条 shell 命令、每次等待各一行，带毫秒。
+- 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出；`--repeat` 连续运行多遍时为 `instrument-<遍>.txt`）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒、第几遍）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat；`--repeat` 连续运行多遍时各遍现场分放在 `<遍>/` 子目录下），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 `trace.txt`（logcat 的 `ZetaDeviceTest` 标签）：每条 shell 命令、每次等待各一行，带毫秒。
 - 收尾照样跑 `tools/vd stop`：测试进程半路没了时，由它照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版。
 
 ### 怎么做到的
@@ -135,7 +135,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 | `Device.ui` | 主屏上的 UiAutomator（`UiDevice`），读点 Zeta 自己的界面 |
 | `Device.sh(脚本)`、`Device.run(脚本)` | 以 root 跑一段 shell（可多行），`sh` 失败即断言失败、`run` 返回输出与退出码；脚本里的命令不要读标准输入 |
 | `Device.writeFile(路径, 字节)`、`Device.screenshot(路径)` | 以 root 写设备上的文件、截主屏 |
-| `Zeta.whileStopped(脚本)`、`Zeta.putFile(路径, 字节)` | 停下测试版、跑脚本或改它的数据文件、再停（防系统半路把它拉起来、读到旧数据又写回去）；文件已在时原地写，保住属主与 SELinux 标签 |
+| `Zeta.whileStopped(脚本)`、`Zeta.putFile(路径, 字节)` | 停下测试版、跑脚本或改它的数据文件、再停（防系统半路把它拉起来、读到旧数据又写回去）；文件已在时原地写，保住所有者与 SELinux 标签 |
 | `ZetaPrefs.set("键" to 值)`、`HubPrefs.set("键" to 值)`、`HubPrefs.get("键")` | 改 Android 设置（`zeta.xml`）、中枢设置（`files/hub/zeta.json`），同 `vd prefs-set`、`vd hub-prefs-set`：改完测试版是停着的，再 `coldStart()` 生效；`ZetaRule` 结束时改回 |
 | `FakeClaude.play(turn(标题, Step.text(…), Step.phone("open_app", "app" to …), Step.wait("标记"), Step.error(…, 529)))`、`FakeClaude.mark("标记")` | 放假 Claude 和剧本（步骤写法见 `tools/fake-claude/fake-claude.sh` 开头）、放下剧本等的标记；剧本写在测试里，不另放 `.jsonl` |
 | `FakeLog().awaitResult(n, 毫秒)`、`.toolResults()`、`.lines(type)` | 这次测试里假 Claude 的托管日志：等第 n 轮结束、取工具结果 |
@@ -158,7 +158,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 
 写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `app/src/shared/kotlin/com/dzshzx/zeta/core/TestTimer.kt` 加一项（应用和设备测试两边都编进这一份），用处改成 `TestTimer.<名字>.ms(默认值)`。
 
-**新写一个测试**：失败信息写清楚在等什么、看到的是什么；失败现场由 `ZetaRule` 自动保存，测试只需断言结果。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
+**新写一个测试**：失败信息写清楚在等什么、看到的是什么；失败现场由 `ZetaRule` 自动保存，测试只需断言结果。新测试在模拟器上连续运行 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
 
 ## 6. 虚拟屏工具（`tools/vd`）
 

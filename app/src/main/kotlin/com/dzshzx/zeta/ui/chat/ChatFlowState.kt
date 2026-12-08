@@ -43,7 +43,7 @@ class RemoteCwdKeyCounter(initial: Int = 0) {
 }
 
 /**
- * 聊天页顶层流转态状态机：收口所有互斥弹窗/滑入页与待回应弹层收起态。 换对话时通过重建或调用 [resetForConversation]
+ * 聊天页顶层流转态状态机：统一管理所有互斥弹窗/滑入页与待回应弹层收起态。 换对话时通过重建或调用 [resetForConversation]
  * 清理当前弹层与收起态，同时保留远程目录选择器序号单调递增。
  */
 @Stable

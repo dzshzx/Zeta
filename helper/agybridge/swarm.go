@@ -141,8 +141,8 @@ func statTranscriptFile(path string) transcriptFileStat {
 	return transcriptFileStat{exists: true, size: fi.Size(), mtimeNs: fi.ModTime().UnixNano()}
 }
 
-// swarmOutputBackfill 记着哪些协同工具完成时输出还没落盘，与已认领过的步骤下标，
-// 在记录落盘后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
+// swarmOutputBackfill 记着哪些协同工具完成时输出还没写入磁盘，与已认领过的步骤下标，
+// 在记录写入文件后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
 type swarmOutputBackfill struct {
 	minStep     int
 	claimed     map[int]bool
@@ -193,7 +193,7 @@ func (s *swarmOutputBackfill) await(callID string, tr *trackedTool) {
 }
 
 // fillSwarmToolFromTranscript：agy 的 ACP 在 swarm/post_message/read_board/swarm_wait 完成时不带输出，
-// 且完成通知可能比记录落盘早几毫秒；若此刻还没写进记录，先记入等待队列并延迟复查补全。
+// 且完成通知可能比记录写入文件早几毫秒；若此刻还没写进记录，先记入等待队列并延迟复查补全。
 func (b *bridge) fillSwarmToolFromTranscript(callID string, tr *trackedTool, u acpToolUpdate) {
 	if toolResultText(tr, u.RawOutput) != "" {
 		return

@@ -29,7 +29,7 @@ internal sealed interface SessionPaneDialog {
 }
 
 /**
- * 侧栏交互流转状态：收口互斥交互模式、互斥弹窗，以及与模式协同清理的归档视角、搜索展开态与远端定位会话。 搜索词本身由侧栏组件以 `rememberSaveable`
+ * 侧栏交互流转状态：统一管理互斥交互模式、互斥弹窗，以及与模式协同清理的归档视角、搜索展开态与远端定位会话。 搜索词本身由侧栏组件以 `rememberSaveable`
  * 持久化，此处只处理流转规则与清理边界。
  */
 internal data class SessionPaneFlowState(

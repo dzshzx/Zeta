@@ -13,7 +13,7 @@ var imagesHint = func() string {
 	return args[len(args)-1]
 }()
 
-// 工件按对话的工具取：工具给了 Artifacts、ReadArtifact 才有，Claude Code 的对话是空的、读不了，也不去问。
+// 产物按对话的工具取：工具给了 Artifacts、ReadArtifact 才有，Claude Code 的对话是空的、读不了，也不去问。
 func TestArtifactsFollowTheTool(t *testing.T) {
 	const (
 		sid       = "61111111-1111-1111-1111-111111111111"

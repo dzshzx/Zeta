@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [AgentDisplaySlot] 生命周期纯 JVM 单测：通过 [AgentDisplay] 与工厂、时钟/睡眠、主线程投递接缝， 覆盖休眠唤醒、闲置/息屏休眠、超上限淘汰、意外失屏与
+ * [AgentDisplaySlot] 生命周期纯 JVM 单元测试：通过 [AgentDisplay] 与工厂、时钟/睡眠、主线程投递接缝， 覆盖休眠唤醒、闲置/息屏休眠、超上限淘汰、意外失屏与
  * detach/destroy 竞态，无需 Robolectric 与测试专用重载。
  */
 class AgentDisplayWakeTest {

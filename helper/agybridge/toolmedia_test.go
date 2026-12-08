@@ -69,7 +69,7 @@ func isToolResultFor(callID string) func(map[string]any) bool {
 	}
 }
 
-// 新落盘的文件配不上调用时，定时复查够 mediaLookupTries 次就不再等：之后不再为它去读记录。
+// 新写入的文件配不上调用时，定时复查够 mediaLookupTries 次就不再等：之后不再为它去读记录。
 func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	var m toolMedia
 	m.baseline([]string{"old.png"})
@@ -103,7 +103,7 @@ func TestToolMediaAwaitsOnlyRecentCalls(t *testing.T) {
 	}
 }
 
-// mediaRig 是一座开着图片复查的桥，连同它那个会话的 logs/media 目录和会话记录：测试决定图和记录行什么时候落盘、复查什么时候到点。
+// mediaRig 是一座开着图片复查的桥，连同它那个会话的 logs/media 目录和会话记录：测试决定图和记录行什么时候写入文件、复查什么时候到点。
 type mediaRig struct {
 	t          *testing.T
 	h          *inProcBridge
@@ -195,7 +195,7 @@ func textLine(step int, text string) string {
 	return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":"%s"}`, step, text)
 }
 
-// land 让 agy 把读 path 得到的图落盘：图文件 file，和发起调用（第 planner 步）、带图结果（下一步）两行记录。
+// land 让 agy 把读 path 得到的图写入磁盘：图文件 file，和发起调用（第 planner 步）、带图结果（下一步）两行记录。
 func (r *mediaRig) land(planner int, path, file, tail string) {
 	r.t.Helper()
 	r.image(file, tail)
@@ -257,9 +257,9 @@ func (r *mediaRig) waitResult() {
 	r.h.waitOut("这一轮的结果", func(ev map[string]any) bool { return ev["type"] == "result" })
 }
 
-// agy 的 ACP 在 read_file 读图片时只推一句文字，图落在会话的 logs/media 里：桥看新落盘的文件属于记录里哪次调用，把图的位置补进
-// 那次调用的结果。图和记录行在「工具完成」的通知之前已经落盘时，第一份结果就带着图。两个并行的 read_file 各拿到自己的那张
-// （完成的先后和落盘的先后相反），接着用的旧会话里以前的图不会配给新的调用。
+// agy 的 ACP 在 read_file 读图片时只推一句文字，图存在会话的 logs/media 里：桥看新写入的文件属于记录里哪次调用，把图的位置补进
+// 那次调用的结果。图和记录行在「工具完成」的通知之前已经写入磁盘时，第一份结果就带着图。两个并行的 read_file 各拿到自己的那张
+// （完成的先后和写入磁盘的先后相反），接着用的旧会话里以前的图不会配给新的调用。
 func TestToolImagesFilledFromDisk(t *testing.T) {
 	r := newMediaRig(t)
 	// 会话接上时目录里已有的图算旧的
@@ -269,7 +269,7 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 	r.start("call-a", "/w/a.png")
 	r.start("call-b", "/w/b.png")
 	r.start("call-c", "/w/notes.txt")
-	// agy 落盘：两张图和各自的记录行；读文字文件的那一步没有图
+	// agy 写入磁盘：两张图和各自的记录行；读文字文件的那一步没有图
 	r.image("step_4_media_0.png", "A")
 	r.image("step_5_media_0.png", "B")
 	r.record(plannerLine(3, "/w/a.png", "/w/b.png", "/w/notes.txt"),
@@ -280,7 +280,7 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 		if text != binaryImageText || len(refs) != 1 {
 			t.Fatalf("%s：文字 %q，图 %q；应带上自己的那张图的位置", c.id, text, refs)
 		}
-		// 位置和读历史时给的同一种写法，按位置取到的是这次调用落盘的那张
+		// 位置和读历史时给的同一种写法，按位置取到的是这次调用写入磁盘的那张
 		_, data, err := agystore.ReadSessionImage(r.agyDir, testSwarmCoordSID, refs[0])
 		if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || string(raw) != string(pngBytes(c.want)) {
 			t.Fatalf("%s：按位置 %q 取图 err=%v，取到 %q", c.id, refs[0], err, raw)
@@ -292,8 +292,8 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 }
 
 // agy 发「工具完成」的通知和把图、记录行写到盘上没有固定的先后（1.5.21 实测前后只差几毫秒，两种顺序都有）。
-// 通知先到时结果先不带图发出，图和记录行落盘后桥把带图的结果再发一遍；一轮结束前才落盘的，结束时补上。
-// 补图只认这次新落盘的文件：再读同一个路径的调用，自己的图还没落盘时不会拿到上一次的那张。
+// 通知先到时结果先不带图发出，图和记录行写入磁盘后桥把带图的结果再发一遍；一轮结束前才写入的，结束时补上。
+// 补图只认这次新写入的文件：再读同一个路径的调用，自己的图还没写入磁盘时不会拿到上一次的那张。
 func TestToolImageLandingAfterCompletionIsSentLater(t *testing.T) {
 	r := newMediaRig(t)
 	prompt := r.prompt("u-img")
@@ -306,18 +306,18 @@ func TestToolImageLandingAfterCompletionIsSentLater(t *testing.T) {
 	r.recheck()
 	r.resent("call-a", "step_2_media_0.png")
 
-	// 再读同一个路径：自己的图还没落盘，上一次的那张不是新落盘的，不能配给它
+	// 再读同一个路径：自己的图还没写入磁盘，上一次的那张不是新写入的，不能配给它
 	if refs := r.read("call-b", "/w/shot.png", binaryImageText); len(refs) != 0 {
 		t.Fatalf("第二次读的图还没落盘，不该拿到上一次的图：%q", refs)
 	}
-	// 一轮结束前才落盘：没有再等到复查，结束时补上，排在这一轮的 result 前面
+	// 一轮结束前才写入磁盘：没有再等到复查，结束时补上，排在这一轮的 result 前面
 	r.land(3, "/w/shot.png", "step_4_media_0.png", "B")
 	r.endTurn(prompt)
 	r.resent("call-b", "step_4_media_0.png")
 	r.waitResult()
 }
 
-// 一轮结束以后才落盘的图不再补，也不留给下一轮：下一轮再读同一个路径的调用拿到的是它自己落盘的那张。
+// 一轮结束以后才写入磁盘的图不再补，也不留给下一轮：下一轮再读同一个路径的调用拿到的是它自己写入的那张。
 func TestToolImageLandingAfterTheTurnIsNotGivenToTheNextTurn(t *testing.T) {
 	r := newMediaRig(t)
 	first := r.prompt("u-1")

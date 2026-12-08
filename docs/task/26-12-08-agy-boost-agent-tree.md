@@ -1,30 +1,30 @@
-# 多代理执行树底座与 Antigravity `/boost` 可视化
+# 通用多代理执行树与 Antigravity `/boost` 可视化
 
-目标：建立跨引擎复用的多代理执行树底座（节点树、代理间消息流、通用子代理直开与统一活跃计数），并在此之上为 Antigravity `/boost` 提供对标 `/swarm` 看板的三端可视化与历史复盘体验；保留现有 `conv.swarm` 协议与三端协同工作板不动。
+目标：建立跨引擎复用的多代理执行树模型（节点树、代理间消息流、通用子代理直开与统一活跃计数），并在此之上为 Antigravity `/boost` 提供对标 `/swarm` 看板的三端可视化与历史复盘体验；保留现有 `conv.swarm` 协议与三端协同工作板不动。
 
 > 顺序约束：按阶段 1 → 2 → 3 → 4 顺序推进。进入阶段 3 改界面前，先出整屏示意图与维护者确认聊天条入口归并（单会话同时出现 `/swarm` 与 `/boost`/多层子代理时的展示方式）和看板版式。
 
 ## 进度
 
-- [ ] 建立 `agystore` 缓存底座与 `AgentTreeReader`，替换 `agybridge` 全部无缓存遍历并与 `SwarmReader` 共用底层状态判定（见「内核缓存底座与读取收敛」）
+- [ ] 建立 `agystore` 缓存层与 `AgentTreeReader`，替换 `agybridge` 全部无缓存遍历并与 `SwarmReader` 共用底层状态判定（见「内核缓存层与读取统一」）
 - [ ] 新增通用 `conv.agent_tree` 协议、泛化 `conv.subagent` 规范键直开、统一核心与中枢去重活跃计数及 `/boost` 流水线投影（见「通用协议、直开解耦与中枢投影」）
 - [ ] Android、Windows 与 iOS 三端复用现有看板骨架落地 `/boost` 流水线视图、汇报流与历史复盘入口（见「三端原生可视化首期」）
 - [ ] 收编 `agystore` 存量用量后代遍历，并为 Claude Code 与 Codex 接入同一 `AgentTree` 读口（见「存量收编与跨引擎扩展」）
 
 ## 前置核实结论（`agy 1.5.25`）
 
-以下事实均基于本机 `agy 1.5.25` 实盘样本与二进制调用链核实，直接决定底座约束：
+以下事实均基于本机 `agy 1.5.25` 实盘样本与二进制调用链核实，直接决定底层约束：
 
 1. **统一注册表与消息目录**：Antigravity 的普通子代理、`/boost`（`DeepCoder` / `DeepInvestigator` 及各层 worker）与 `/swarm` worker（除协调者外）全部登记在 `brain/<父会话>/.system_generated/subagents/<子会话ID>.json`（字段含 `conversationId`、`subagentDescriptor.{typeName, role}`、`state`、`spawnStepIndex`、`workspaceUris`）；跨代理委派、阶段汇报与系统通知落在树内各收件节点的 `brain/<会话>/.system_generated/messages/<消息ID>.json`（同目录 `read.json` 原地覆写记录已读位）：
    - `sender == "system"` 且包含 `encountered an error` 的子代理报错通知携带 `sourceMetadata.conversationId`（被报错子代理 UUID）与 `sourceMetadata.rootConversationId`（缺失时再从 `content` 正则回退提取）；
    - `[Notice] All your subagents and background tasks have been stopped...` 等全量停止通知及部分 `[swarm]` 通知不带 `sourceMetadata`，且触发后全部 `subagents/*.json` 仍保持 `SUBAGENT_STATE_ALIVE`；
    - `messages/` 目录同时混杂 `*/task-*` 后台命令输出、仅带 `stepPayload` 的空正文用户记录、`[swarm] new board message #N` 广播及 `undelivered/` 子目录，读取时须白名单过滤。
 2. **`state` 仅表示可唤醒生命周期**：`subagents/*.json` 的 `state` 只有 `SUBAGENT_STATE_ALIVE` 与 `SUBAGENT_STATE_KILLED` 两种取值。正常完成、用户强行取消停止与上游报错（如 429）的节点均保持 `ALIVE`；SQLite `conversation_summaries.db` 在子节点运行期间也常报 `CASCADE_RUN_STATUS_IDLE` 且 `not_fully_idle=0`。因此节点状态必须综合「注册表与终止信号 + 增量尾部 `transcript.jsonl` / 实时流 + `messages/*.json` 报错与全量停止通知 + DB 局部行变更」判定。
-3. **级联终止存在异步落盘窗口**：`agy 1.5.25` 的 `CascadeManager.KillAgent` 先同步调用 `ForceStopTree` 停止整棵子树并收集全部后代，再为每个节点分别启后台异步任务（`detach.Go`）先清理 workspace/worktree，最后才调用 `SubagentHub.MarkKilled` 更新 `<parent>/.system_generated/subagents/<id>.json` 并写 SQLite `killed=1`。因此在终止刚完成或清理失败/进程退出时，可能出现父节点已 `killed` 而子节点文件仍为 `ALIVE` 的窗口；读取器必须保留「祖先 `killed` 则后代一律推导为已终止」的级联规则。
+3. **级联终止存在异步写入窗口**：`agy 1.5.25` 的 `CascadeManager.KillAgent` 先同步调用 `ForceStopTree` 停止整棵子树并收集全部后代，再为每个节点分别启后台异步任务（`detach.Go`）先清理 workspace/worktree，最后才调用 `SubagentHub.MarkKilled` 更新 `<parent>/.system_generated/subagents/<id>.json` 并写 SQLite `killed=1`。因此在终止刚完成或清理失败/进程退出时，可能出现父节点已 `killed` 而子节点文件仍为 `ALIVE` 的窗口；读取器必须保留「祖先 `killed` 则后代一律推导为已终止」的级联规则。
 4. **`/boost` 支持多轮重入**：`/boost` 不是一次性线性管道；实盘存在同一 `DeepCoder` 协调者在跑完 `WorkerL0` 与 `ImprovementWorker` 并汇报后，再次被父会话 `send_message` 唤醒并追加新一轮 worker 的场景。数据模型必须以任意深度的有向树 + 消息流为基础，阶段流水线只作为中枢层的无状态投影。
 5. **三家工具均已具备多层树基础**：除 Antigravity 外，Claude Code 实盘的 `subagents/agent-*.meta.json` 已携带 `parentAgentId` 与 `spawnDepth`（存在两层嵌套），Codex 的 `spawn_agent` / `send_input` 同样构成节点树与消息边。
 
-## 内核缓存底座与读取收敛
+## 内核缓存层与读取统一
 
 - **现状**：
   - 子代理追踪分散在 `host-run`（`helper/agybridge/subagent_tasks.go` 每 1.5 秒无缓存轮询 `agystore.InspectSubagentProgress`，另有 `reconcileActiveTasksAfterTurn`、`FindSubagentLabel`、`FindAncestorTask`、`FindChildSubagentMeta` 四处无缓存全树扫描）与 `core`（`helper/agystore/subagent.go`、`swarm.go`、`subagent_ends.go`、`usage.go`），且未读取 `.system_generated/subagents/*.json` 与 `.system_generated/messages/*.json`。
@@ -42,7 +42,7 @@
   - 在 `helper/agybridge` 的 `bridge` 构造时初始化复用的 `AgentTreeReader` 实例（不沿用无锁懒初始化，避免后台轮询与主事件循环竞态），将 `helper/agybridge/subagent_tasks.go` 中的 `InspectSubagentProgress`、`reconcileActiveTasksAfterTurn`、`FindSubagentLabel`、`FindAncestorTask` 与 `FindChildSubagentMeta` 全部切到缓存查询；`pollAsyncTasks` 每轮只读一次树供全部 `activeTasks` 复用，并对持续收到 ACP 子代理工具更新的任务仅延长进度刷新间隔、不跳过终止/报错检查（保留 `host.Tracker` 的进程保活与交班接管判定）。
   - 修正 `helper/agystore/subagent.go` 的 `subagentFromID`，将 `killed` / `failed` 终态准确写入 `conv.SubagentMeta`，不再一律标为 `Finished = true`。
 - **验收**：
-  - `AgentTreeReader` 单测覆盖常规 `/boost`（`DeepCoder` / `DeepInvestigator`）、多轮重入、树内多层节点消息白名单过滤与去重、`read.json` / `subagents/*.json` 原地覆写检出、L1 `killed` 但 L2 尚未异步落盘的级联推导、`[Notice]` 全量停止与 `sourceMetadata.conversationId` 报错提取、旧版无 `subagents/` 增量回退及 DB 局部行级失效隔离。
+  - `AgentTreeReader` 单元测试覆盖常规 `/boost`（`DeepCoder` / `DeepInvestigator`）、多轮重入、树内多层节点消息白名单过滤与去重、`read.json` / `subagents/*.json` 原地覆写检出、L1 `killed` 但 L2 尚未异步写入磁盘的级联推导、`[Notice]` 全量停止与 `sourceMetadata.conversationId` 报错提取、旧版无 `subagents/` 增量回退及 DB 局部行级失效隔离。
   - `helper/agybridge` 与 `helper/agystore` 相关包通过 `go test -race`。
 
 ## 通用协议、直开解耦与中枢投影
@@ -60,16 +60,16 @@
       - 接入 `hub/chat/watch.go` 的 `Target` 与 `hub/mobile/tasks.go` 的 `watch` RPC（新增 `kind: "agent_tree"`），挂接 `docs/task/26-12-07-sidebar-and-background-tasks.md` 规划的 `Revs.Watched` 与 `StateDelta` 通知，并同步更新 `hub/mobile/state.go`（`OptionalField`）、`hub/mobile/delta.go`（`chatFieldMask` / `convCursor` / `ApplyDelta`）与 `hub/mobile/contract_test.go` 黄金样本。
       - `conv.agent_tree` 推送扁平 `nodes[]`、节点告警与轻量预览的 `messages[]`（单条正文预览截断 + `truncated` 标记；超条数上限时采用确定性裁剪，优先保留每节点首条委派与最新阶段汇报，不引入 `boardEpoch`/`omitted` 分页状态机）。
       - 配套按需取单条消息全文的 `conv.agent_tree_message`：按 `conv.state` 的 `key` 免持对话经大块通道调用（补齐 `helper/conv/manager.go`、`hub/` `bulkCall` 调用器与 `hub/mobile/routes.go` `forwardedExact`）；核心侧先复用 `AgentTree` 校验目标节点归属本会话树（含 `pastSessions` 与 `forkSource`），再做 `IsSessionID`、禁止路径分隔符的文件名校验与 `EvalSymlinks` 限定在 `brain/<nodeID>/.system_generated/messages/` 目录内有上限读取。
-  - **泛化 `conv.subagent` 规范键直开与状态收口**：
+  - **泛化 `conv.subagent` 规范键直开与状态统一**：
     - 从 `subagentObserver.read` 抽出 `allSessions()` 拼接当前与 `pastSessions`，将 `resolveSwarmSubagent` 泛化为 `resolveDescendant`（统一核对执行树与 swarm 名册归属并映射到规范 `AgentID`），并增加 `resolveLog(id)` 别名查找以同步适配 `helper/conv/tooldetail.go`（`subagentToolDetail`）与退订 `watch(..., false)`。
     - 将 `subagentObserver` 内部状态索引到规范 `AgentID`：`subagentLog` 记录主列表发起 `callID`（供 `agentCallOf` / `skillOutcome`），每个 `subagentWatcher` 记各自订阅时的 `toolUseID` 回推；按 `callID` 早开但 `AgentID` 尚未解析时先暂存，待关联出 `AgentID` 后合并迁入规范 `subagentLog`；实时事件路由同时支持 Claude Code（`s.ids.get(ParentToolUseID)`）与 Antigravity（直接 `ParentToolUseID`）。
     - **保持 `agybridge` 实时流 `<subagentUUID>:<callID>` 线协议与 `prompts.go` 权限消解契约不动**，改为在 `subagentTranscript.index` / `uncovered` 中对已知 `AgentID` 剥离 `<agentID>:` 前缀做去重比对（并兼顾 `tc.ID == ""` 时的位置兜底）；参照 `syncSwarm` 推动已打开查看页随执行树更新刷新。
     - 阶段 2 核心内部采用统一一维 `Status`，在 `conv.subagent` 协议边缘保留 `loading`/`read_failed`/`missing`/`unfinished` 加载态、将 `killed` 映射为 `"stopped"`、继续按 `Swarm` 成员身份派生 `swarm_status` 兼容字段（含 `swarm` 报错成员仍兼容 `waiting` + `Failure`）且中枢对旧版远程 `helper` 自动回退映射；`outcomeAndRunning` 优先信任执行树/节点自身状态。
   - **去重活跃计数与中枢无状态投影**：
-    - 在 `helper/conv` 收口按 `AgentID` 去重的活跃后台计数（非代理任务 + 去重后的在跑代理集合），统一喂给 `activity.go`、`manager.go` 与 `live_usage.go`；同步调整 `hub/chat/conv.go` 的 `StateUrgent` 判据、`hub/sessionrow.go` / `hub/open.go` / `hub/events.go` / `hub/remote.go` 的活跃保护与角标口径，并协同 `docs/task/26-12-07-sidebar-and-background-tasks.md` 的 `helper/tasks/labels.go` + `hub/mobile` 入口汇总口径，取代 Android、Windows 本地相加与 iOS `SessionListView.swift` 漏算。
+    - 在 `helper/conv` 统一计算按 `AgentID` 去重的活跃后台计数（非代理任务 + 去重后的在跑代理集合），统一喂给 `activity.go`、`manager.go` 与 `live_usage.go`；同步调整 `hub/chat/conv.go` 的 `StateUrgent` 判据、`hub/sessionrow.go` / `hub/open.go` / `hub/events.go` / `hub/remote.go` 的活跃保护与角标口径，并协同 `docs/task/26-12-07-sidebar-and-background-tasks.md` 的 `helper/tasks/labels.go` + `hub/mobile` 入口汇总口径，取代 Android、Windows 本地相加与 iOS `SessionListView.swift` 漏算。
     - 抽出 `hub/chat/swarm.go` 的告警严重度、短时间、提示文案与 `chat.ModelName` 为公共看板工具；在 `hub/chat`、`hub/mobile` 与 `hub/locales` 实现无状态投影：识别树中 `DeepCoder` / `DeepInvestigator` 节点并按协调者与重入轮次分组产出流水线阶段视图与副标题，非 `/boost` 树自动输出默认树视图，并参照 `hub/chat/subagent.go` 复用 `AgentTree` 为未加载节点垫底概要。
 - **验收**：
-  - `TestMethodsMatchTheDocs`、`helper/conv`、`hub/chat` 与 `hub/mobile` 契约测试（含 `contract_test.go` 黄金样本）全部通过；单测覆盖按 `AgentID` 去重活跃计数、按 UUID 直开 L2/L3 后代节点且不把已终止或已报错节点误判为 `running`/`completed`、按 `callID` 与 `UUID` 同开/早开合并共享实时流与工具去重、`conv.tool_detail` 按 `callID` 正常命中、`conv.agent_tree_message` 越权节点与路径穿越拦截、历史会话无进程停轮询与切回前台唤醒，以及 `/boost` 多轮重入投影。
+  - `TestMethodsMatchTheDocs`、`helper/conv`、`hub/chat` 与 `hub/mobile` 契约测试（含 `contract_test.go` 黄金样本）全部通过；单元测试覆盖按 `AgentID` 去重活跃计数、按 UUID 直开 L2/L3 后代节点且不把已终止或已报错节点误判为 `running`/`completed`、按 `callID` 与 `UUID` 同开/早开合并共享实时流与工具去重、`conv.tool_detail` 按 `callID` 正常命中、`conv.agent_tree_message` 越权节点与路径穿越拦截、历史会话无进程停轮询与切回前台唤醒，以及 `/boost` 多轮重入投影。
 
 ## 三端原生可视化首期
 
@@ -82,13 +82,13 @@
   - 聊天输入栏状态条与后台任务页接入中枢统一下发的 `agent_tree` 入口：运行中显示当前阶段与告警，结束后与重新打开历史会话时保留复盘入口；同步在三端详情页补齐通用 `waiting`/`stopped`/`killed` 状态展示并更新相关契约测试（同时兼容旧版远程 `helper` 的 `swarm_status`）。
   - 更新三端本地化文案表（`app/src/main/locales/`、`windows/internal/locales/`、`hub/locales/`、`ios/`），并执行 `go generate` 与 `hub/scripts/assets.sh` 重新生成文案代码与内嵌资源。
 - **验收**：
-  - Android 补齐 Robolectric 界面与截图测试（`tools/shots` 检查排版、对齐、长文本截断与主题对比），Windows 补齐 `chatpage` 视图单测，iOS 同步更新代码并过 `SwiftLint --strict`；全仓 `bash scripts/check.sh` 通过。
+  - Android 补齐 Robolectric 界面与截图测试（`tools/shots` 检查排版、对齐、长文本截断与主题对比），Windows 补齐 `chatpage` 视图单元测试，iOS 同步更新代码并过 `SwiftLint --strict`；全仓 `bash scripts/check.sh` 通过。
 
 ## 存量收编与跨引擎扩展
 
 - **现状**：`helper/agystore/usage.go` 的 `UsageReader` / `BuildSessionGraph` 仍有独立的后代遍历逻辑；`helper/codexstore` 仅解析 `spawn_agent` / `spawnAgent` 且 `FindSubagent` 仅查顶层调用，尚未解析 `send_input` 或递归多层后代；`helper/claudestore` 尚未读取 `spawnDepth`；两者均未接入 `conv.Harness.AgentTree`。
 - **做法**：
-  - 将 `helper/agystore/usage.go` 中 `UsageReader` / `BuildSessionGraph` 的后代发现收口到阶段 1 的 `AgentTreeReader` 公共底座，消除重复遍历。
+  - 将 `helper/agystore/usage.go` 中 `UsageReader` / `BuildSessionGraph` 的后代发现统一改由阶段 1 的 `AgentTreeReader` 公共读取器承担，消除重复遍历。
   - 为 `helper/claudestore` 补齐 `parentAgentId` + `spawnDepth` 多层树读取与 `PeerMessage` 聚合，为 `helper/codexstore` 补齐 `send_input` / `sendInput` 解析与多层递归发现，并在 `helper/internal/harness/claude.go` 与 `codex.go` 接上 `conv.Harness.AgentTree`（同步补全 `claudeHarness.FindSubagent` / `codexHarness.FindSubagent` 的后代查找），使三家工具共享同一套执行树可视化与直开能力。
 - **验收**：
-  - 收编后现有 `agystore` 用量、协同工作板与子代理测试无回归；`claudestore` 与 `codexstore` 补齐多层子代理树单测，三端可查看 Claude Code 与 Codex 的嵌套子代理执行树。
+  - 收编后现有 `agystore` 用量、协同工作板与子代理测试无回归；`claudestore` 与 `codexstore` 补齐多层子代理树单元测试，三端可查看 Claude Code 与 Codex 的嵌套子代理执行树。

@@ -241,7 +241,7 @@ func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
 	return byID
 }
 
-// candidate 是一个顶层、非空且 transcript.jsonl 已落盘的 agy 会话，mod 为该文件的修改时间。
+// candidate 是一个顶层、非空且 transcript.jsonl 已写入磁盘的 agy 会话，mod 为该文件的修改时间。
 type candidate struct {
 	id  string
 	mod time.Time

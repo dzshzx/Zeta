@@ -50,7 +50,7 @@ type RateLimitWindow struct {
 	WindowDurationMins int     `json:"windowDurationMins,omitempty"`
 }
 
-// AppServerQueryFunc 执行一次隔离的 `codex app-server` 只读查询；单测可替换。
+// AppServerQueryFunc 执行一次隔离的 `codex app-server` 只读查询；单元测试可替换。
 var AppServerQueryFunc = queryCodexAppServer
 
 // QueryUsageJSON 通过隔离的 `codex app-server` 查询账号与限额（account/read + account/rateLimits/read），

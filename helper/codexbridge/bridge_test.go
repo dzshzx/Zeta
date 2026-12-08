@@ -556,7 +556,7 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 		t.Fatalf("expected system/init capabilities to include interrupt_send_now_v1, got %v", initEv["capabilities"])
 	}
 
-	// 验证 Plan 模式与 localImage 落盘
+	// 验证 Plan 模式与 localImage 写入文件
 	cm, _ := gotTurnParams["collaborationMode"].(map[string]any)
 	if cm == nil || cm["mode"] != "plan" {
 		t.Fatalf("expected plan collaborationMode, got %v", gotTurnParams["collaborationMode"])

@@ -309,7 +309,7 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		t.Fatalf("applied LocalName = %q", dc.state.LocalName)
 	}
 
-	// 启用本机 Debian 后，local 自动套用已落盘的 customName 和 defaultCwd，且 needs_debian=true。
+	// 启用本机 Debian 后，local 自动套用已保存的 customName 和 defaultCwd，且 needs_debian=true。
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
 	call[LocalStatus](t, c, "local.set_env", map[string]any{
 		"rootfs":       hostlink.DebianOwnRootfs,
@@ -361,7 +361,7 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	}
 }
 
-// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd 或 device.checkcwd），必须落盘保存，
+// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd 或 device.checkcwd），必须持久化保存，
 // 后续 Linux 环境默认目录改变时保持用户所选。
 func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	c, _ := newCore(t)
@@ -371,7 +371,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	}
 	call[LocalStatus](t, c, "local.set_env", env)
 
-	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并落盘保存
+	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并持久化保存
 	chk := call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
 	if chk.Path != "/home/zeta/a" || chk.Problem != "" || chk.Unchecked != "" || chk.Off {
 		t.Fatalf("checkcwd same-as-default = %+v", chk)
@@ -390,7 +390,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
 	}
 
-	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样落盘保存
+	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样持久化保存
 	c.Do(func() { _ = c.hub.SetHostCwd(settings.Local, "") })
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
 	c.Do(func() { saved = c.hub.LocalCwd() })

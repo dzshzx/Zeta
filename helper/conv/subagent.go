@@ -312,7 +312,7 @@ func (s *subagentObserver) unwatchClient(client int) {
 	}
 }
 
-// syncSwarm 在落盘快照更新时同步正在查看的 swarm 成员元信息、看板状态与交办。
+// syncSwarm 在磁盘快照更新时同步正在查看的 swarm 成员元信息、看板状态与交办。
 func (s *subagentObserver) syncSwarm(snap *sessionproto.SwarmSnapshot) {
 	if snap == nil || len(s.logs) == 0 {
 		return

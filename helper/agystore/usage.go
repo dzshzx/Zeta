@@ -19,7 +19,7 @@ import (
 
 const usageCacheMaxEntries = 1024
 
-// SessionUsage 是某个 agy 会话落盘的主会话与全部后代子会话（invoke_subagent、/swarm 成员及嵌套子代理）累计用量。
+// SessionUsage 是某个 agy 会话磁盘记录里的主会话与全部后代子会话（invoke_subagent、/swarm 成员及嵌套子代理）累计用量。
 // 每个 [3]int64 依次为未缓存输入、输出、缓存读取。
 type SessionUsage struct {
 	MainTotal       [3]int64
@@ -46,7 +46,7 @@ type rosterIDsEntry struct {
 	ids  []string
 }
 
-// UsageReader 带 stat 缓存读取 agy 会话及全部后代子会话的落盘 token 累计。并发安全。
+// UsageReader 带 stat 缓存读取 agy 会话及全部后代子会话的磁盘 token 累计。并发安全。
 type UsageReader struct {
 	mu      sync.Mutex
 	files   map[string]*transcriptUsageEntry
@@ -61,7 +61,7 @@ func NewUsageReader() *UsageReader {
 	}
 }
 
-// ReadSession 读取主会话 sessionID 与其全部后代子会话（invoke_subagent、/swarm 成员、数据库后代）的落盘累计用量。
+// ReadSession 读取主会话 sessionID 与其全部后代子会话（invoke_subagent、/swarm 成员、数据库后代）的磁盘累计用量。
 func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return nil
@@ -253,7 +253,7 @@ func mergeModelTokens(dst, src map[string][3]int64) {
 	}
 }
 
-// HistoryUsage 统计父会话历史回放所需的子代理/swarm 用量与全量落盘基线。
+// HistoryUsage 统计父会话历史回放所需的子代理/swarm 用量与全量磁盘基线。
 func HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 	steps, err := readSteps(parentTranscript)
 	if err != nil {
@@ -262,7 +262,7 @@ func HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 	return historyUsageFromSteps(agyDir, parentTranscript, steps)
 }
 
-// HistoryUsage 复用 ReadTimeline 已读解的父会话步骤统计子代理/swarm 用量与全量落盘基线，避免二次读解父记录。
+// HistoryUsage 复用 ReadTimeline 已读解的父会话步骤统计子代理/swarm 用量与全量磁盘基线，避免二次读解父记录。
 func (tl *Timeline) HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 	if tl == nil || tl.steps == nil {
 		return HistoryUsage(agyDir, parentTranscript)

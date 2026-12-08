@@ -23,7 +23,7 @@ type HistoryRequest struct {
 	Rest   bool
 }
 
-// HistoryUsageBaseline 是历史载入时刻落盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
+// HistoryUsageBaseline 是历史载入时刻磁盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
 type HistoryUsageBaseline struct {
 	Main     usage.Tokens
 	Children map[string]usage.Tokens
@@ -192,7 +192,7 @@ func (c *Conversation) loadHistory(file string) {
 }
 
 // takeHistory 记下读出的历史 read（在会话记录 file 里）的用量、更早历史的位置、任务清单和已有的 hook 附加上下文；
-// withBaseline：读的就是这个对话现在的会话，记下它带的落盘用量基线。
+// withBaseline：读的就是这个对话现在的会话，记下它带的磁盘用量基线。
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
 	if b := read.res.UsageBaseline; b != nil && withBaseline {

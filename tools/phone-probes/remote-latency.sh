@@ -75,7 +75,7 @@ for _ in $(seq 240); do
   sleep 0.5
 done
 grep -qx "done" samples.txt || { echo "LatencyBench 两分钟没跑完"; cat samples.txt; exit 1; }
-# 网络往返：tailscale ping 不停在打通直连那一下，每次都记
+# 网络往返：tailscale ping 不停在建立直连那一下，每次都记
 [[ $ZETA_DEVICE == emu ]] || vd debian "tailscale ping -c 20 --until-direct=false -- $host" 2>&1 | tr -d '\r' >ping.txt || true
 
 # 一列毫秒数 → 次数、中位数、平均、最少、最多

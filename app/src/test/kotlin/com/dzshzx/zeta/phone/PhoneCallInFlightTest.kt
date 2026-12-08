@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 应用内更新只等正在处理的手机工具调用：对话在不在回答不算。纯 JVM 单测，无需起中枢或 Robolectric。 */
+/** 应用内更新只等正在处理的手机工具调用：对话在不在回答不算。纯 JVM 单元测试，无需起中枢或 Robolectric。 */
 class PhoneCallInFlightTest {
     private val call = mcpToolCall("screen")
 

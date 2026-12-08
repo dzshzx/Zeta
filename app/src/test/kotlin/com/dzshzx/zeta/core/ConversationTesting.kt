@@ -43,7 +43,7 @@ internal class TestDeviceHarness(
     }
 }
 
-/** 构造独立设备与设置模块测试夹具（供设置页、主题、模型与设备管理单测使用）。 */
+/** 构造独立设备与设置模块测试环境（供设置页、主题、模型与设备管理单元测试使用）。 */
 internal fun testDeviceHarness(
     app: Application,
     transport: InMemoryHubTransport = InMemoryHubTransport(),

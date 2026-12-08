@@ -43,7 +43,7 @@ func TestToolStepTimestamps(t *testing.T) {
 		t.Fatalf("重发工具结果不应覆盖结束时刻，期望 15200，得到 %d", step.EndedAt)
 	}
 
-	// 2. 非流式创建（历史/agy）并中断收口：记录开始与中断时刻；晚到结果可更新结束时刻
+	// 2. 非流式创建（历史/agy）并中断结束：记录开始与中断时刻；晚到结果可更新结束时刻
 	r2 := New("h-")
 	r2.ApplyAssistantAt(Message{
 		ID: "m2",

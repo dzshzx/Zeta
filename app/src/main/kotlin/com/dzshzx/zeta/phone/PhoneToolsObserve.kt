@@ -37,7 +37,7 @@ internal class ScreenSnapshot(
     val imeShown: Boolean = false,
 )
 
-/** 屏幕观察极窄端口：收口屏幕尺寸读取、无障碍控件快照与节点来源、前台及桌面应用查询。 */
+/** 屏幕观察极窄端口：统一封装屏幕尺寸读取、无障碍控件快照与节点来源、前台及桌面应用查询。 */
 internal interface ScreenObserver {
     /** 读某块屏的物理尺寸；查不到（例如他进程虚拟屏）返回 null，调用方再问 `wm size`。 */
     fun displaySize(displayId: Int): Screen?

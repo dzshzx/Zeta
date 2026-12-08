@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页顶层密封流转态（[ChatFlowState]）与消息操作确认决议（[PendingConfirm]）的纯 JVM 状态机单测。 */
+/** 聊天页顶层密封流转态（[ChatFlowState]）与消息操作确认决议（[PendingConfirm]）的纯 JVM 状态机单元测试。 */
 class ChatFlowStateTest {
     private fun prompt(id: String) =
         PermissionRequest(requestId = id, toolName = "Bash", input = JsonObject(emptyMap()))

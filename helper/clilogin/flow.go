@@ -74,7 +74,7 @@ type Hooks struct {
 	ScanStderrURL bool
 	// ExplainError 把登录进程错误输出的一行转成给用户看的错误；nil 时原样返回 errors.New(line)。
 	ExplainError func(line string) error
-	// Finish 在登录进程以 0 退出后落盘/归档新账号，返回最终账号名。
+	// Finish 在登录进程以 0 退出后保存/归档新账号，返回最终账号名。
 	Finish func(ctx context.Context, name string) (string, error)
 	// OnAbort 在 Prepare 成功后，因启动失败、无网址、超时、取消、退出失败或 Finish 失败而中止时调用（保证最多调用一次）。
 	OnAbort func()

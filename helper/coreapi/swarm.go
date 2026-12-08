@@ -36,7 +36,7 @@ type SwarmEarlierSpec struct {
 	Limit int `json:"limit,omitempty"`
 	// FromSeq 可选：定位到省略区间内的 #序号 时，一次拉取 [FromSeq, BeforeSeq) 的全部帖子。
 	FromSeq int `json:"fromSeq,omitempty"`
-	// BoardEpoch 可选：客户端持有的 boardEpoch 基线；若落盘已重写导致不一致，返回的 Stale 为真。
+	// BoardEpoch 可选：客户端持有的 boardEpoch 基线；若磁盘文件已重写导致不一致，返回的 Stale 为真。
 	BoardEpoch int `json:"boardEpoch,omitempty"`
 }
 

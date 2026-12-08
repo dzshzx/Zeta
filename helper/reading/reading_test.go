@@ -135,7 +135,7 @@ func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
 		}
 	}
 
-	// 同账号各窗口的 .state 路径互不相同且均已落盘
+	// 同账号各窗口的 .state 路径互不相同且均已写入文件
 	seenStates := map[string]bool{}
 	for _, e := range entries {
 		sp := StatePath(dir, e.Tool, e.Account, e.LimitID, e.WindowMinutes)
@@ -200,7 +200,7 @@ func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
 
 func TestLegacyStateFallbackForClaudeSevenDay(t *testing.T) {
 	dir := t.TempDir()
-	// 升级前落盘的旧 rate-limits.state
+	// 升级前保存的旧 rate-limits.state
 	legacy := `{"ts":1795000000,"window":"seven_day","used_percentage":50,"resets_at":1795500000}`
 	if err := os.WriteFile(filepath.Join(dir, "rate-limits.state"), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)

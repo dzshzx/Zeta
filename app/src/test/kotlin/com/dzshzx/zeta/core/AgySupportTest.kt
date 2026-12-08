@@ -136,7 +136,7 @@ class AgySupportTest {
 
     /**
      * 真跑 zeta_setup_debian.sh 的 agy 一步（已装好 agy，不下载）：合并 SessionStart hook 时别的键和别的 hook 原样留着， 旧的 Zeta
-     * hook 换成新的，连跑两遍只有一条。
+     * hook 换成新的，连续运行两遍只有一条。
      */
     @Test
     fun debianAgySettingsHookMergePreservesExistingKeys() {

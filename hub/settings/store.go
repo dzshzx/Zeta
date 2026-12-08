@@ -219,7 +219,7 @@ func (s *Store) put(key, t string, v any) error {
 	return s.save()
 }
 
-// save 整份写进文件：先写同目录下的临时文件并落盘，再换名。拿着锁时调用。
+// save 整份写进文件：先写同目录下的临时文件并同步写盘，再换名。拿着锁时调用。
 func (s *Store) save() error {
 	if s.unreadable != nil {
 		return fmt.Errorf("设置文件 %s 打开时没读出来，这次运行不写它：%w", s.path, s.unreadable)
@@ -234,8 +234,8 @@ func (s *Store) save() error {
 	return writeAtomic(s.path, data, 0o644)
 }
 
-// writeAtomic 把 data 写成文件 path：先写同目录下的临时文件（path 加 .tmp）并落盘，再换名，path 下要么是旧的一份要么是完整的新一份。
-// 换名前先落盘：只换名不落盘时，断电后新名字下可能是一份空文件，旧的那份也没了。
+// writeAtomic 把 data 写成文件 path：先写同目录下的临时文件（path 加 .tmp）并同步写盘，再换名，path 下要么是旧的一份要么是完整的新一份。
+// 换名前先同步写盘：只换名不同步时，断电后新名字下可能是一份空文件，旧的那份也没了。
 func writeAtomic(path string, data []byte, perm fs.FileMode) error {
 	temp := path + ".tmp"
 	f, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)

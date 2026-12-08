@@ -13,7 +13,7 @@ import java.io.File
  * 统一中枢桥接实现：经唯一 [HubBridgeRuntime] 共享 [HubTransport] 生命周期、单一有序控制写队列与统一状态增量/事件分发， 直接按域暴露
  * [sessions]、[conversations]、[accounts]、[config]、[composer] 五组操作子模块。
  *
- * 各上层领域模块均可选，单测按需只挂载相关模块即可穿过真实 `@Serializable` 解码与状态投影路径，无需拉起无关依赖。
+ * 各上层领域模块均可选，单元测试按需只挂载相关模块即可穿过真实 `@Serializable` 解码与状态投影路径，无需拉起无关依赖。
  */
 class HubBridge private constructor(private val parts: Parts) {
     val sessions: HubSessionOps

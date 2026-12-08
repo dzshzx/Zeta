@@ -205,7 +205,7 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 	c.bg.Wait()
 }
 
-// 有人拿着、没有成员在干活、协调者也没在回答时，落盘轮询放慢到空闲间隔；有成员干活、协调者在回答或没人拿着时回到低频间隔。
+// 有人拿着、没有成员在干活、协调者也没在回答时，磁盘状态轮询放慢到空闲间隔；有成员干活、协调者在回答或没人拿着时回到低频间隔。
 // 间隔都设得很长，定时器不会到点，只看对话排下的是哪个间隔。
 func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	const (
@@ -304,7 +304,7 @@ func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 			if session != sid {
 				return nil
 			}
-			// 历史会话落盘上残留 working 成员，但当前并无存活进程
+			// 历史会话磁盘记录上残留 working 成员，但当前并无存活进程
 			return &sessionproto.SwarmSnapshot{
 				SessionID:    sid,
 				Title:        "Crashed Historical Swarm",

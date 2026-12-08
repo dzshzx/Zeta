@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 /** 等待输入私钥口令的待导入内容（仅驻留内存，不持久化）。 */
 internal class PendingKeyImport(val name: String, val rawText: String)
 
-/** 管理导入私钥过程中的异步读取、口令重试与落盘状态。 */
+/** 管理导入私钥过程中的异步读取、口令重试与保存状态。 */
 internal class SshKeyImportController(
     private val scope: CoroutineScope,
     private val readUri: suspend (Uri) -> Result<Pair<String, String>>,

@@ -17,7 +17,7 @@ const (
 	TrustMismatch = "mismatch"
 )
 
-// MemoryCandidate 是一把仅驻留内存的候选私钥（探测成功前不落盘进密钥库）。
+// MemoryCandidate 是一把仅驻留内存的候选私钥（探测成功前不写入密钥库）。
 type MemoryCandidate struct {
 	ID         string
 	Name       string
@@ -45,7 +45,7 @@ type CandidateProbeResult struct {
 	TrustStatus         string // TrustOK / TrustUnknown / TrustMismatch
 	MatchedID           string // 认证通过的候选 ID
 	MatchedName         string
-	MatchedExternal     bool   // 通过的是否外部候选（成功后才落盘进密钥库）
+	MatchedExternal     bool   // 通过的是否外部候选（成功后才保存进密钥库）
 	MatchedPEM          string // 外部候选去口令后的 OpenSSH PEM
 	MatchedPublicKey    string // authorized_keys 行
 	MatchedFingerprint  string // SHA256:...

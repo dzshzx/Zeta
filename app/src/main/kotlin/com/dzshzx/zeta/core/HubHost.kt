@@ -497,7 +497,7 @@ internal constructor(
                 }
         }
 
-        /** 加密落盘的导入密钥库（`files/ssh_keys/`）。 */
+        /** 加密保存的导入密钥库（`files/ssh_keys/`）。 */
         fun importedKeys(app: Application): ImportedKeyStore =
             AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME))
     }

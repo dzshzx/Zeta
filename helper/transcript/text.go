@@ -12,7 +12,7 @@ import (
 
 // ApplyShellAt 处理用户在输入栏执行的命令（!）：
 // 支持两条独立用户消息（<bash-input>命令</bash-input> 与 <bash-stdout>…</bash-stdout>…），
-// 也支持同一条用户消息里紧接着出现两者的合并形态（Antigravity / Codex 落盘记录）。
+// 也支持同一条用户消息里紧接着出现两者的合并形态（Antigravity / Codex 磁盘记录）。
 // 这里画成单独一组里的一个命令步骤。at 是这条消息的时刻（Unix 毫秒，0 表示未知）。不是这两种时返回 false。
 func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 	text = strings.TrimSpace(text)

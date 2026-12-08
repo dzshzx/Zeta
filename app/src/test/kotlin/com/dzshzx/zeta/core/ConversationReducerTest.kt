@@ -14,7 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 纯 JVM 确定性单测：验证 [ConversationReducer] 的单一有序不可变归约语义（乱序序号、增量合并与越界重同步、 空白打开复位、晚到后台快照防护与断连恢复）。 */
+/** 纯 JVM 确定性单元测试：验证 [ConversationReducer] 的单一有序不可变归约语义（乱序序号、增量合并与越界重同步、 空白打开复位、晚到后台快照防护与断连恢复）。 */
 class ConversationReducerTest {
     private fun initialSnapshot(sessionId: String? = null) =
         ConversationSnapshot(

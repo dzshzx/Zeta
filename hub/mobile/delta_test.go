@@ -453,7 +453,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrWatching(t *testing.T) {
 	}
 	dc.pull(t, c)
 
-	// 再推流式被抑制，切回前台（away=false）后立即唤醒并一次拉齐
+	// 再推流式被抑制，切回前台（away=false）后立即唤醒并一次性同步最新状态
 	drainChanged()
 	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}`)
 	_ = call[Prompts](t, c, "prompts", nil)

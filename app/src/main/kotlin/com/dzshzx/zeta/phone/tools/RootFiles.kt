@@ -7,7 +7,7 @@ internal class RootReadError(message: String, val missing: Boolean = false) :
     IllegalStateException(message)
 
 /**
- * 以 root 读别的应用私有目录里的文件：字节原样经 su 的标准输出交回 Zeta 的进程，不经文本、不在别处落盘。
+ * 以 root 读别的应用私有目录里的文件：字节原样经 su 的标准输出交回 Zeta 的进程，不经文本、不在别处写磁盘文件。
  * 剪贴板历史（[ClipboardHistory]）和聊天图片（[ChatImages]）用它。
  */
 internal object RootFiles {

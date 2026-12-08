@@ -50,9 +50,9 @@ type Tracker struct {
 	// liveMsgs 是实时运行中、尚未收到 result 结算的 assistant 消息（含主对话与前/后台子代理），按 message.id 去重。
 	liveMsgs map[string]liveMessage
 
-	// 外部落盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
-	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近落盘读取结果；
-	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近落盘读取的全部子会话按模型累计。
+	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
+	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近从磁盘读取的结果；
+	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近从磁盘读取的全部子会话按模型累计。
 	mainSettled  Tokens
 	extMainTotal Tokens
 	extMainModel string
@@ -64,7 +64,7 @@ type Tracker struct {
 	learnedWindow int64
 }
 
-// ExternalUsage 是从落盘会话记录实时汇总出的主会话与全部子会话（子代理、/swarm 成员及嵌套子代理）累计 token。
+// ExternalUsage 是从磁盘会话记录实时汇总出的主会话与全部子会话（子代理、/swarm 成员及嵌套子代理）累计 token。
 type ExternalUsage struct {
 	MainTotal       Tokens
 	MainLatestModel string
@@ -580,7 +580,7 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	t.changed()
 }
 
-// SetExternalBaseline 记下首次载入历史时落盘主会话与子会话已存在的累计基线，防止实时轮询与历史重复计算。
+// SetExternalBaseline 记下首次载入历史时磁盘主会话与子会话已存在的累计基线，防止实时轮询与历史重复计算。
 func (t *Tracker) SetExternalBaseline(mainTotal Tokens, children map[string]Tokens) {
 	if mainTotal.Total() > 0 {
 		t.mainSettled = t.mainSettled.Add(mainTotal)
@@ -593,7 +593,7 @@ func (t *Tracker) SetExternalBaseline(mainTotal Tokens, children map[string]Toke
 	}
 }
 
-// SetExternalUsage 更新外部落盘实时统计到的主会话与子会话累计用量；无变化时返回 false。
+// SetExternalUsage 更新外部磁盘记录实时统计到的主会话与子会话累计用量；无变化时返回 false。
 func (t *Tracker) SetExternalUsage(u ExternalUsage) bool {
 	if u.MainTotal == t.extMainTotal && u.MainLatestModel == t.extMainModel && maps.Equal(u.Children, t.extChildren) {
 		return false

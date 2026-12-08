@@ -254,7 +254,7 @@ func (e *DebianEnv) SetTimeZone(tz string) {
 	e.mu.Unlock()
 }
 
-// SetSuBinary 替换 root 执行程序（默认 "su"），供离线单测注入假 su 脚本。
+// SetSuBinary 替换 root 执行程序（默认 "su"），供离线单元测试注入假 su 脚本。
 func (e *DebianEnv) SetSuBinary(bin string) {
 	e.mu.Lock()
 	if bin == "" {

@@ -1,5 +1,5 @@
 // Package reading 是纯结构化的多工具额度读数记录器，供 accounts.QuotaStore、slotstore.QuotaStore、
-// `zeta-helper usage record` 与状态栏调用方统一落盘额度读数。
+// `zeta-helper usage record` 与状态栏调用方统一保存额度读数。
 //
 // 读数按 (tool, account) 追加在数据目录的 rate-limits*.jsonl（Claude 主号 rate-limits.jsonl，
 // Claude 其余账号 rate-limits.<account>.jsonl，Codex / Antigravity 为 rate-limits.<tool>.<account>.jsonl，

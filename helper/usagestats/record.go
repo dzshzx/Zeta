@@ -1,5 +1,5 @@
 // record：把工具交出的额度读数记进读数文件，供周期额度估算使用。
-// 复用 helper/accounts.ParseQuotaPayload 与 SnapshotReadingEntries 消除重复解析器，经 helper/reading 落盘。
+// 复用 helper/accounts.ParseQuotaPayload 与 SnapshotReadingEntries 消除重复解析器，经 helper/reading 写入文件。
 package usagestats
 
 import (

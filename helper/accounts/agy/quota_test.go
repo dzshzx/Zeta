@@ -57,7 +57,7 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 		t.Fatalf("agy 窗口元数据不符：%+v", snap.Windows)
 	}
 
-	// QuotaStore.Usage 自动落盘结构化读数日志（含 step:0）
+	// QuotaStore.Usage 自动保存结构化读数日志（含 step:0）
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	qs := NewQuotaStore(home)
 	if _, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)); err != nil || !fresh {

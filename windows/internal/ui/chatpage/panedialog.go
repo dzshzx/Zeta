@@ -23,7 +23,7 @@ const (
 	paneDialogCwd
 )
 
-// paneDialog 收口聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择），
+// paneDialog 统一管理聊天窗格上互斥的模态对话框状态（结束对话确认、消息操作确认、启动项、MCP 面板、工作目录选择），
 // 保证任意时刻至多一个对话框生效；切换或关闭时自动释放上一个对话框的异步状态。
 type paneDialog struct {
 	kind    paneDialogKind

@@ -7,7 +7,7 @@
 #    是和正式版并存的另一个应用，照 mygo dev 给开发版的做法换身份：名字 Zeta Dev、identifier 加 .dev、图标换 installer/icon-dev.png。
 #    Windows 上 mygo 从 exe 的版本资源读名字和 identifier（ProductName、MyGoIdentifier：单实例锁、mygo 存窗口位置和语言的目录都按它们分开），
 #    版本资源是 mygo build 照项目目录里的 mygo.json 写的，-ldflags 改不了；mygo build 没有换配置文件的参数，又要求 i18n.dir 在项目目录里面，
-#    所以在临时目录里搭一个 windows/ 的替身：各项都链接到真的，只有 mygo.json 是改过身份的一份（要 jq）。
+#    所以在临时目录里搭一个 windows/ 的临时副本目录：各项都链接到真的，只有 mygo.json 是改过身份的一份（要 jq）。
 # 3. msi.sh 交给 wixl 打成 MSI（两个版本的 MSI 身份见 Zeta.wxs 开头）。要先跑过 hub/scripts/assets.sh（嵌进程序的 zeta-helper 等）。
 set -euo pipefail
 windows=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,7 +26,7 @@ if [[ $release == 0 ]]; then
   name="Zeta Dev"
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT # 里面只有链接和一份 mygo.json，rm 不跟着链接走
-  # 仓根除 windows 外的每一项链接到替身目录（go.mod、go.sum、client/、helper/、hub/ 等），windows/ 单独换掉 mygo.json
+  # 仓根除 windows 外的每一项链接到临时目录（go.mod、go.sum、client/、helper/、hub/ 等），windows/ 单独换掉 mygo.json
   root=$(cd "$windows/.." && pwd)
   for f in "$root"/*; do
     [[ $(basename "$f") == windows ]] || ln -s "$f" "$stage/"

@@ -76,7 +76,7 @@ func TestParallelSubagentsEachResolveOwnChild(t *testing.T) {
 
 	writeParent(receipt(2, childA))
 	invoke("call_a", "A", "do a", "completed")
-	invoke("call_b", "B", "do b", "completed") // B 的回执还没落盘
+	invoke("call_b", "B", "do b", "completed") // B 的回执还没写入文件
 	writeParent(receipt(2, childA), receipt(3, childB), receipt(4, childC))
 	invoke("call_c", "C", longC, "completed")
 	b.resolveUnresolvedSubagents()

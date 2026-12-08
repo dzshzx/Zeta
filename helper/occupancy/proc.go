@@ -27,7 +27,7 @@ func (s procStatInfo) alive() bool {
 	return s.State != 'Z' && s.State != 'X'
 }
 
-// procTable 是读取进程状态与发送信号的内部接缝，生产环境读 /proc，单测使用内存假进程表。
+// procTable 是读取进程状态与发送信号的内部接缝，生产环境读 /proc，单元测试使用内存假进程表。
 type procTable interface {
 	SelfPID() int
 	PIDs() []int

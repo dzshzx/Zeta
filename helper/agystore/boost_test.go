@@ -159,7 +159,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatalf("HistoryUsage.ByCall = %+v, want input=4200 output=200", toks)
 	}
 
-	// 7. 全部完成后状态收口为 finished，InspectSubagentProgress.Running 变假
+	// 7. 全部完成后状态转为 finished，InspectSubagentProgress.Running 变假
 	seedBoostDB(t, agyDir,
 		`UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0;`,
 	)
@@ -247,7 +247,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		t.Fatalf("Coordinator 收到 L0 汇报尚未回复时不应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
 
-	// Coordinator 给出最终答复后收口为 finished
+	// Coordinator 给出最终答复后标记为 finished
 	writeTestTranscript(t, agyDir, coordID,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:36Z sender=`+rootID+` priority=MESSAGE_PRIORITY_HIGH content=task\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"\"DeepCoderWorkerL0\"","Role":"\"L0\""}}]}`,
@@ -325,7 +325,7 @@ func TestFindSubagentLabelAndPendingChildWithoutDB(t *testing.T) {
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"\"DeepCoder\"","Role":"\"Coordinator\""}}]}`,
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created the following subagent:\n{\"conversationId\":\"`+coordID+`\"}"}`,
 	)
-	// l0ID 的 transcript 尚未落盘，且无 SQLite DB、无 .zeta_meta.json
+	// l0ID 的 transcript 尚未写入文件，且无 SQLite DB、无 .zeta_meta.json
 	writeTestTranscript(t, agyDir, coordID,
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] sender=`+rootID+` content=task\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"\"DeepCoderWorkerL0\"","Role":"\"Layer 0 Coding Worker\""}}]}`,

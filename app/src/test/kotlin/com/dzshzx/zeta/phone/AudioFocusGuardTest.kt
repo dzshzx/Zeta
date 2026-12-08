@@ -128,7 +128,7 @@ class AudioFocusGuardTest {
         assertTrue(guard.mute(music, display = 7) { "com.miui.home" })
         assertEquals("ignore", phone.mode(music))
         assertEquals(setOf("$music=foreground"), store.entries)
-        // 记录先落盘，再改 appops
+        // 记录先写入文件，再改 appops
         val saved = phone.log.indexOfFirst { it.startsWith("save") }
         val set = phone.log.indexOfFirst { it.contains(" set ") }
         assertTrue(phone.log.toString(), saved in 0 until set)

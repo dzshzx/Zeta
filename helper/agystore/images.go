@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
-// SavedImage 是 Zeta 为 agy 会话落盘保存的一张用户上传图片记录（存于 brain/<id>/.zeta_images.json）。
+// SavedImage 是 Zeta 为 agy 会话保存的一张用户上传图片记录（存于 brain/<id>/.zeta_images.json）。
 type SavedImage struct {
 	Turn      int    `json:"turn"`
 	File      string `json:"file"`

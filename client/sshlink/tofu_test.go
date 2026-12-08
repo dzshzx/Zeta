@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// memSSHStub 是进程内 SSH 测试桩（只经 127.0.0.1 回环建连，不起任何子进程），
+// memSSHStub 是进程内 SSH 模拟服务（只经 127.0.0.1 回环建连，不起任何子进程），
 // 精确计数公钥认证与命令执行次数，用于验证两步 TOFU 第一步绝不触碰认证或执行。
 type memSSHStub struct {
 	listener     net.Listener

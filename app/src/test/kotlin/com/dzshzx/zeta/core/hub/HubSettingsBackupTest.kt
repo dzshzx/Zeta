@@ -119,7 +119,7 @@ class HubSettingsBackupTest {
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
-        // 1. 修改归属中枢的设置与排序：落盘进 files/hub/zeta.json，不写进 zeta.xml（dark 除外，仅单向首帧缓存）
+        // 1. 修改归属中枢的设置与排序：写入 files/hub/zeta.json，不写进 zeta.xml（dark 除外，仅单向首帧缓存）
         deviceSettings.setDarkTheme(true)
         deviceSettings.setAutoLoadRemoteImages(true)
         deviceSettings.setAutoUpdateCheck(false)

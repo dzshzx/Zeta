@@ -16,5 +16,5 @@
 ## /clear 会话 ID 切换时机
 
 - **现状**：在 Claude Code 2.1.333 上曾遇到一次：`conversation_reset` 中的 `new_conversation_id` 与随后 `init` 中的 `session_id` 不同，实际记录文件使用的是 `init` 的 ID；但 `helper/conv/events.go` 在收到 `conversation_reset` 时就调用了 `setSession`，导致中间一段时间内保存了一个无对应记录文件的会话 ID。
-- **做法**：在真实 Claude Code 上多次复测 `/clear` 确认现象是否稳定复现，再决定是否将切换会话 ID 的时机推迟到收到下一次 `init` 时。
-- **验收**：明确复现结论；若改动，`/clear` 后会话 ID 始终与实际落盘记录文件一致并通过单测。
+- **做法**：在真实 Claude Code 上多次重新测试 `/clear` 确认现象是否稳定复现，再决定是否将切换会话 ID 的时机推迟到收到下一次 `init` 时。
+- **验收**：明确复现结论；若改动，`/clear` 后会话 ID 始终与实际写入的记录文件一致并通过单元测试。

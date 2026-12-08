@@ -80,7 +80,7 @@ data class HubImportedSettings(
 /** 设备与工具组合键。 */
 internal data class DeviceHarnessKey(val backend: String, val harness: String)
 
-/** 统一单一写代次防旧器：按域键（偏好、单设备本地 Claude 选项、设备工具模型状态）维护单调递增写代次，避免晚到的异步读回写覆盖最新修改。 */
+/** 统一单一写代次防旧器：按域键（偏好、单设备本地 Claude 选项、设备工具模型状态）维护单调递增写代次，避免晚到的异步读取结果覆盖最新修改。 */
 internal class SettingsWriteGenerations {
     private val gens = ConcurrentHashMap<String, AtomicLong>()
 

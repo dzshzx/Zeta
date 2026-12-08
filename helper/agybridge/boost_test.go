@@ -238,13 +238,13 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 		otherTaskID:      {id: otherTaskID, taskType: "local_agent", async: true},
 	}
 
-	// 1. 刚派发的异步子代理尚未落盘时，end_turn 不得提前收口
+	// 1. 刚派发的异步子代理尚未写入文件时，end_turn 不得提前结束跟踪
 	b.reconcileActiveTasksAfterTurn("end_turn", nil)
 	if len(b.activeTasks) != 2 {
 		t.Fatalf("刚派发尚未落盘的异步子代理不应在 end_turn 时被收口: active=%d", len(b.activeTasks))
 	}
 
-	// 2. 落盘父子关系后，即使 curStream == nil（end_turn 之后后台运行），仍能把 L0 工具事件路由到所属任务并产出 tool_result
+	// 2. 父子关系写入文件后，即使 curStream == nil（end_turn 之后后台运行），仍能把 L0 工具事件路由到所属任务并产出 tool_result
 	seedBoostBridgeTranscripts(t, tmp)
 	b.curStream = nil
 	b.onToolUpdate(json.RawMessage(`{"toolCallId":"` + testBoostL0ID + `:call_bg_1","name":"run_command","status":"pending","kind":"execute","rawInput":{"CommandLine":"go test ./...","toolSummary":"Background test"}}`))
@@ -266,7 +266,7 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 		t.Fatalf("curStream==nil 时后台子代理事件处理异常: sawProgress=%v sawResult=%v lines=%v", sawProgress, sawResult, lines)
 	}
 
-	// 3. 轮询收口需连续两次非运行确认，避免 L0→L1 切换瞬间误收口
+	// 3. 轮询结束需连续两次非运行确认，避免 L0→L1 切换瞬间误判结束
 	b.applyPolledProgress(testBoostCoordID, agystore.SubagentProgress{Known: true, Running: false, Summary: "done"})
 	if b.activeTasks[testBoostCoordID] == nil {
 		t.Fatal("单次空闲轮询不应立即收口异步任务")

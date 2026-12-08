@@ -9,7 +9,7 @@ import (
 
 // SaveAgySettingsFrom 保存设置页的整页草稿 draft，只写它相对 base（打开设置页或上次保存后读到的设置）改过的字段：
 // 页面打开期间别处（如终端里）对 settings.json 的修改，只要用户没在页面上动同一项，就不会被打开时的旧值盖掉。
-// 没有改动时不写文件，直接读回当前设置。
+// 没有改动时不写文件，直接重新读取当前设置。
 func (s *Store) SaveAgySettingsFrom(ctx context.Context, base AgySettings, draft AgySettingsDraft) (AgySettings, error) {
 	patch := AgySettingsDraftPatch(base, draft)
 	if patch == (AgySettingsPatch{}) {

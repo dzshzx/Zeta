@@ -500,7 +500,7 @@ func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
 			len(p4.Messages), p4.Messages[0].Seq, p4.Messages[len(p4.Messages)-1].Seq, p4.Omitted)
 	}
 
-	// 5. 传入过期 boardEpoch（落盘已重写）时返回 stale: true
+	// 5. 传入过期 boardEpoch（磁盘文件已重写）时返回 stale: true
 	mu.Lock()
 	rewritten := *curSnap
 	rewritten.BoardEpoch = 2

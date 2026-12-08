@@ -77,7 +77,7 @@ type acpConfigUpdate struct {
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 }
 
-// toolImage 是工具结果里的一张图：ACP 推来的带着数据（mediaType、data），agy 落盘的只有位置 ref（见 fillToolImagesFromDisk）。
+// toolImage 是工具结果里的一张图：ACP 推来的带着数据（mediaType、data），agy 存到磁盘的只有位置 ref（见 fillToolImagesFromDisk）。
 type toolImage struct {
 	mediaType string
 	data      string
@@ -499,7 +499,7 @@ func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
 	b.finishActiveTask(tr.subagentID, status, "")
 }
 
-// emitToolResult 发出已完成的调用 callID 的结果：文字、图（落盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
+// emitToolResult 发出已完成的调用 callID 的结果：文字、图（存到磁盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
 // 核心按调用号用后一份盖掉前一份。
 func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
 	resText := strings.Join(tr.texts, "\n")

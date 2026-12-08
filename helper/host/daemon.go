@@ -471,7 +471,7 @@ func (d *daemon) applyMetaPatch(patch *MetaPatch) (Meta, error) {
 	return d.persistMeta()
 }
 
-// persistMeta 在独立写盘锁下串行读取最新 Meta 并原子落盘，避免并发写入时旧快照覆盖新补丁。
+// persistMeta 在独立写盘锁下串行读取最新 Meta 并原子写入文件，避免并发写入时旧快照覆盖新补丁。
 func (d *daemon) persistMeta() (Meta, error) {
 	d.metaWriteMu.Lock()
 	defer d.metaWriteMu.Unlock()

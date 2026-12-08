@@ -87,7 +87,7 @@ func images(t *testing.T, h *harness, client int) []map[string]any {
 	return out
 }
 
-// Antigravity 的桥给工具结果里落盘的图只带位置：实时条目里同会话记录里读出来的一样是 session 图，按这个会话的记录去取。
+// Antigravity 的桥给工具结果里写入磁盘的图只带位置：实时条目里同会话记录里读出来的一样是 session 图，按这个会话的记录去取。
 func TestAgyLiveToolImageRef(t *testing.T) {
 	const sid = "0a1b2c3d-0000-4000-8000-0000000000aa"
 	const file = "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs/transcript.jsonl"
@@ -115,7 +115,7 @@ func TestAgyLiveToolImageRef(t *testing.T) {
 	}
 }
 
-// agy 的图比「工具完成」的通知晚落盘时，桥先发不带图的结果，配上图以后把带图的结果再发一遍：
+// agy 的图比「工具完成」的通知晚写入磁盘时，桥先发不带图的结果，配上图以后把带图的结果再发一遍：
 // 后一份盖掉前一份，那一步的文字和状态不变，客户端收到图。
 func TestAgyToolImageArrivesInALaterResult(t *testing.T) {
 	const sid = "0a1b2c3d-0000-4000-8000-0000000000ab"
