@@ -2,6 +2,7 @@ package com.dzshzx.zeta.phone
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.LinuxEnvConfig
@@ -24,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -33,6 +35,7 @@ import org.robolectric.annotation.Config
  * 被指到别的屏、没在录时怎么说；tap 的 count 超出时怎么说。真的装卸、手势识别、编码与系统录屏在模拟器上验 （devicetest 的 PhoneToolGapsTest）。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PhoneToolRepliesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

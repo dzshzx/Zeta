@@ -6,13 +6,8 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** 主机负载借统一中枢桥接问 `system.cpu`，只发这一个请求，不打开对话。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class ConversationCoreTest {
     @Test
     fun hostCpuAsksOnlySystemCpu() {

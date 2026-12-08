@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.PhoneTools
@@ -23,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,7 @@ import org.robolectric.annotation.Config
  * 的实时通知（见 docs/assistant.md「超级岛」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class LiveNotificationTest {
     private val app: Application

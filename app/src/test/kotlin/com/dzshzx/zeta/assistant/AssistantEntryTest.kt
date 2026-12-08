@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Settings
@@ -37,6 +38,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -53,6 +55,7 @@ import org.robolectric.annotation.Config
  * 系统真的把 ASSIST 交给 Zeta、长按电源键唤起由 devicetest 的 AssistantTest 在模拟器上和手动核对管。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AssistantEntryTest {
     @get:Rule val compose = createEmptyComposeRule()

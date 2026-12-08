@@ -5,11 +5,13 @@ import android.app.LocaleManager
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -20,6 +22,7 @@ import org.robolectric.annotation.Config
  * install。也核对 android.icu 和单元测试用的 ICU4J 出的字一样。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AppLanguageTest {
     private val app: Application = ApplicationProvider.getApplicationContext()

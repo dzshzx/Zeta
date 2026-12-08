@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
@@ -53,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -60,6 +62,7 @@ import org.robolectric.annotation.Config
 
 /** 真 `zeta-hub` 偏好/排序/置顶/备份导出导入端到端验证，以及删除设备时的定时/通知规则清理测试。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubSettingsBackupTest {
     @get:Rule val tempDirRule = TestDir("zeta-hub-settings-backup-test")

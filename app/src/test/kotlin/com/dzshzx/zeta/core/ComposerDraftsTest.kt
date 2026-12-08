@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextRange
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -38,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -49,6 +51,7 @@ import org.robolectric.annotation.GraphicsMode
  * 挂载内存草稿后端并穿过真实 [HubBridge] 与 `@Serializable` 编解码；“重开”是在同一份内存 [DraftBackend] 上重建模块。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37])
 class ComposerDraftsTest {

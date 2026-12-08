@@ -10,11 +10,13 @@ import android.os.Process
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.dzshzx.zeta.RobolectricTests
 import java.lang.reflect.Proxy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +30,7 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
  * 调用方的回调对象用反射造（系统里由框架建），收到什么记在 [Caller.events] 里。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ZetaRecognitionServiceTest {
     private val controller = Robolectric.buildService(ZetaRecognitionService::class.java).create()

@@ -5,6 +5,7 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.voice.SpeechBackend
 import com.dzshzx.zeta.i18n.Strings
@@ -16,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -28,6 +30,7 @@ import org.robolectric.annotation.Config
  * 这里模拟系统设置的三种样子，root 命令换成假的：照着命令改设置，核对发没发、发的是什么，和那一行前后的样子。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class RecognizerClaimTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

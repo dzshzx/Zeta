@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.ssh
 
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
@@ -16,11 +17,13 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 class SshKeyStoreTest {
     @get:Rule val debianHomeRule = TestDir("zeta-ssh-keys-home")
 

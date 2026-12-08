@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.hub.AddedHost
@@ -33,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -40,6 +42,7 @@ import org.robolectric.annotation.Config
 
 /** Antigravity CLI（agy）探测、环境安装脚本、默认工具设置、会话与对话切换、模型与账号配置的单元测试。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AgySupportTest {
     @get:Rule val tempRule = TestDir("zeta-agy-test")

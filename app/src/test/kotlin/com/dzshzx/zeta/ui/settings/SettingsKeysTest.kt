@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Settings
@@ -24,6 +25,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -35,6 +37,7 @@ import org.robolectric.annotation.Config
  * 和各个 store 把每个 Android 设置都写一遍，再看存储里出现了哪些键；导入时清单类的几项经各自的 store 写回（[restoreBackup]），也在这里真走一遍。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SettingsKeysTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.tasks
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
@@ -21,11 +22,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AgentTreeBoardHelpersTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

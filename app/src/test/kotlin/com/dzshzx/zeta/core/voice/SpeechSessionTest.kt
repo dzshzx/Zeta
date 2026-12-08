@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -16,6 +17,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -28,6 +30,7 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
  * 识别服务用 Robolectric 的假识别器，由测试替它回调。真的收音和识别出字（小米的识别服务）由维护者在手机上试。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SpeechSessionTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

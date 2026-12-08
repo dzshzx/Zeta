@@ -14,11 +14,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -31,6 +33,7 @@ import org.robolectric.annotation.Config
  * ZetaHubClientTest、HubExitsTest 管。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubExitsPageTest {
     private val register =

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.schedule
 import android.Manifest
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.Settings
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -32,6 +34,7 @@ import org.robolectric.annotation.Config
  * OverlaysColdTest）里暴露出来。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ColdStartScheduleTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.assistant
 
 import android.os.Looper
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.joinThreadsNamed
 import java.util.concurrent.CountDownLatch
@@ -11,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -20,6 +22,7 @@ import org.robolectric.annotation.Config
  * 一次唤起采到的屏幕：系统分几份交来应用内容（份数随第一份告诉），交齐才算不再等；同一份不收两次，最多等 4 份； 浮窗关了以后迟到的不收；读出错也算交了。读内容在后台线程上，结果投回主线程。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AssistCaptureTest {
     private fun capture(apps: List<ScreenApp> = emptyList()) =

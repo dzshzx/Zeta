@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AccountsStore
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -18,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -30,6 +32,7 @@ import org.robolectric.annotation.Config
  * - 退后台时跳过全部被动同步（含仅经 `AccountService.refresh` 加入、未建 `QuotaService` 的目标），回前台再补同步。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubAccountsBridgeSyncGuardTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

@@ -17,13 +17,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** Antigravity 高级设置整页结构化草稿的序列化，以及连同打开时读到的设置经 `"core"` 透传的单元测试。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class AgySettingsPatchTest {
     @Test
     fun saveDraftSerializesStructuredFieldsAndNormalizesWorkspaces() {

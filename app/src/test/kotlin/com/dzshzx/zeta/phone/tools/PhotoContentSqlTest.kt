@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
 import android.database.sqlite.SQLiteDatabase
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.str
 import java.time.ZoneId
@@ -13,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -22,6 +24,7 @@ import org.robolectric.annotation.Config
  * 的拼法：`SELECT 列 FROM 表 WHERE (条件) ORDER BY 排序`，参数绑定。表里的照片、文字、地点都是编造的。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PhotoContentSqlTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")

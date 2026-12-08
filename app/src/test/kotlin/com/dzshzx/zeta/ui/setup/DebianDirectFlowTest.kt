@@ -14,16 +14,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * 从 Debian 的 SSH 配置建立直连：探测、确认主机指纹、输入口令一步步往下走，每一步带上前面确认过的指纹和输入过的口令； 取消时这些都丢掉；走不通时按调用方给不给改走 Debian
  * 的退路，问一句或说一声。探测换成假的。
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class DebianDirectFlowTest {
     private val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
 

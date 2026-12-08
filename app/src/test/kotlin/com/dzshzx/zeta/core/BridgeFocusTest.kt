@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayFocus
@@ -15,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -25,6 +27,7 @@ import org.robolectric.annotation.Config
  * 暂停着一直显示；停止随即收起；和对话一起在用手机时照胶囊的规则挑。真的悬浮窗口在设备上验（devicetest 的 BridgeCapsuleTest）。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class BridgeFocusTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

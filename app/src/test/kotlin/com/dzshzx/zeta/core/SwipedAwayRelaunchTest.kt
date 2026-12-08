@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.ApplicationExitInfo
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -26,6 +28,7 @@ import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder
  * ActivityManager 摆出系统记的退出原因（[SwipedAway.lastExit] 读的就是它），真机上划掉的样子见手动核对。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SwipedAwayRelaunchTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

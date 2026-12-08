@@ -2,6 +2,7 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
@@ -17,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -26,6 +28,7 @@ import org.robolectric.annotation.Config
  * 索引（photo_content）不给 query 时的报错。读相册、取画面要 root，这里直接摆上辅助进程的回答；照片、路径都是编造的。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class MediaViewTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

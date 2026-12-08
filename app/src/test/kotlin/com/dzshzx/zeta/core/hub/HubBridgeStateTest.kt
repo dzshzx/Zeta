@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
@@ -38,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -52,6 +54,7 @@ import org.robolectric.annotation.Config
  * - 设置修改、会话操作与焦点控制在同一有序控制写队列 FIFO 执行
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubBridgeStateTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

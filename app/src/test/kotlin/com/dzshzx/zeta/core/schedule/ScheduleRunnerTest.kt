@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LinuxEnvConfig
@@ -42,6 +43,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -52,6 +54,7 @@ import org.robolectric.annotation.Config
  * 会话号一到就记下、等确认时提醒一次、轮次结束或闲下来即刻收尾（无轮询等待）。经 [InMemoryHubTransport] 穿过真实中枢桥接。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ScheduleRunnerTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

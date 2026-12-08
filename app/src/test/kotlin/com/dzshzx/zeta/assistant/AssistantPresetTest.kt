@@ -2,6 +2,7 @@ package com.dzshzx.zeta.assistant
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
@@ -13,12 +14,14 @@ import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 数字助理单独定的模型和思考强度只用在它开的对话上，不改新对话的设置。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AssistantPresetTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

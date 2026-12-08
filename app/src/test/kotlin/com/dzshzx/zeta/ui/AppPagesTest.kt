@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -34,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -48,6 +50,7 @@ import org.robolectric.annotation.GraphicsMode
  * 盖在下面的页面还在界面树里（SlideInPage 只是盖住它），所以按每页独有的字认「最上面是哪一页」：那一页的字出现了就是开着，没了就是关掉了。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 class AppPagesTest {

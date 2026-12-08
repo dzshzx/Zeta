@@ -4,13 +4,8 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /** 选日期对话框的范围与改年月时的落点，以及日期行的写法。 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class ScheduleDatesTest {
     private val today = LocalDate.of(2026, 12, 5)
     private val window = DateWindow(today)

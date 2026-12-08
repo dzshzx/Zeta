@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui
 
 import android.content.Intent
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import com.dzshzx.zeta.ui.settings.SettingsSubPage
 import org.junit.After
@@ -10,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -19,6 +21,7 @@ import org.robolectric.annotation.Config
  * 是导出的，任何应用都能带着它们打开 Zeta：测试版认，正式版（开关 [BuildConfig.TEST_BUILD] 是常量 false）不认。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class TestBuildExtrasTest {
     @After

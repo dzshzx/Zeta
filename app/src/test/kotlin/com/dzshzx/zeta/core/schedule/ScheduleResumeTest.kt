@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.schedule
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -16,12 +17,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 接着原对话的后台运行：先按会话号查原来的会话。查询没跑成（无可用中枢桥或远端无响应） 不等于会话被删了：这次记为没有运行，任务仍然接着原来的会话，不另开新对话。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ScheduleResumeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

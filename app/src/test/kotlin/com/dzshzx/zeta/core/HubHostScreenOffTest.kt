@@ -3,12 +3,14 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -19,6 +21,7 @@ import org.robolectric.annotation.Config
  * 内部自行判断是否打开或在途），不被远程或本机活跃对话拖住。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubHostScreenOffTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

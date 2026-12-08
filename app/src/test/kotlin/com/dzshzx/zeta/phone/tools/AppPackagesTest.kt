@@ -2,16 +2,19 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.CommandResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** app_control 的 install、uninstall、clear_data：经假的 root shell 走一遍，核对发了哪些命令、怎么报结果。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AppPackagesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

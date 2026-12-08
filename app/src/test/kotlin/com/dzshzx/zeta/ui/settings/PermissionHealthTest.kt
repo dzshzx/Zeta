@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.settings
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
@@ -22,12 +23,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 权限页上各项的状态：由 root、Linux 环境和不经 root 读到的那些状态（[PermissionSnapshot]）定，哪些算问题、哪些能一键授予。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PermissionHealthTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -36,6 +37,7 @@ import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -45,6 +47,7 @@ import org.robolectric.annotation.Config
 
 /** 定时任务编辑页和它的对话框在退场动画期间的样子：页面滑出、对话框淡出时还画着，这段时间里不能重复保存，内容也不能跳。 动画按真实时长走（不用截图测试的零时长），时钟手动推。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 class ScheduleEditorClosingTest {
     private val register =

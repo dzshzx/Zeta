@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -23,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -35,6 +37,7 @@ import org.robolectric.annotation.Config
  * 2. 新对话对象接管中枢已有 `conv_id`、全量快照尚未到达前，若先收到省略了大字段（如 `prompts`）的非全量增量， 不得用半残增量污染新对象状态，应保持等待并请求全量对齐。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubConversationBridgeBackgroundRaceTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

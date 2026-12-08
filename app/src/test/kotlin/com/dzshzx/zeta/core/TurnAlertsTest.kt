@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
@@ -22,6 +23,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,7 @@ import org.robolectric.shadows.ShadowPowerManager
  * 全部对话结束后才发唯一一条普通完成通知（不上岛）；用户叫停的不提醒；新对话拿到正式会话号后已读清理仍能对上。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class TurnAlertsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

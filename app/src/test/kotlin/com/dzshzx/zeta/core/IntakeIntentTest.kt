@@ -3,15 +3,18 @@ package com.dzshzx.zeta.core
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import com.dzshzx.zeta.RobolectricTests
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 用真的 Intent（Robolectric）走一遍 [Intake.fromIntent]：别的应用发来的样子，am start 造不出 ArrayList<Uri>。 */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class IntakeIntentTest {
     @Test

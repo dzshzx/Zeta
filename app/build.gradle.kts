@@ -232,7 +232,17 @@ val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
             tasks.register<GoProgramTask>("zetaHelper") {
                 pkg.set(".")
                 module.set(helperModule)
-                sources.from(helperModule, rootGoMod)
+                sources.from(
+                    fileTree(helperModule) {
+                        exclude(
+                            "**/*_test.go",
+                            "**/testdata/**",
+                            "tests/**",
+                            "go-deps-allowlist.txt",
+                        )
+                    },
+                    rootGoMod,
+                )
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
             },
     )
@@ -264,12 +274,21 @@ fun GoProgramTask.configureZetaHub(
     module.set(hubModule)
     buildTags.set(listOf("no_embed_assets", "no_mathtex"))
     sources.from(
-        fileTree(hubModule) { exclude("assets/gen/**", "assets/helperbin/gen/**", "testasset/**", "**/testdata/**") },
-        fileTree(clientModule) { exclude("**/testdata/**") },
+        fileTree(hubModule) {
+            exclude(
+                "assets/gen/**",
+                "assets/helperbin/gen/**",
+                "testasset/**",
+                "**/testdata/**",
+                "**/*_test.go",
+            )
+        },
+        fileTree(clientModule) { exclude("**/testdata/**", "**/*_test.go") },
         fileTree(helperModule) {
-            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除 internal/** 与纯宿主包，避免改动触发无关重编。
+            // 仅保留 hub（及 client/windows 共用）依赖的共享子包，排除 internal/**、测试文件与纯宿主包，避免改动触发无关重编。
             exclude(
                 "*.go",
+                "**/*_test.go",
                 "go-deps-allowlist.txt",
                 "**/testdata/**",
                 "accounts/**",
@@ -456,14 +475,16 @@ tasks.withType<Test>().configureEach {
     environment("MALLOC_ARENA_MAX", "2")
     // 内存耗尽时测试进程直接退出、测试算失败；不加时 OutOfMemoryError 可能只打死某个后台协程（比如 Compose 的重组），测试照样通过
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
-    // 合入前检查（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：不跑截图测试（shots 包里类名以 Shots
-    // 结尾的）。
-    // 它们占单元测试一半的时间，改由全量检查（每晚的 CI、打开 gate 的发版）跑。不传时全跑。
-    // 别的测试不往合入前检查之外挪，除非两条都成立：它慢不是在白等（连接超时、宽限期、等一个不会来的事件，是就改掉等待）；
-    // 全量检查所在的 CI 上它真的跑
+    // 合入前检查（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：通过 JUnit 4 分类排除
+    // RobolectricTests（含 ShotTest 子类与全部 Robolectric 测试），仅跑纯 JVM 单元测试。
+    // 全部 Robolectric 与截图测试改由全量检查（每晚 CI、打开 --gate 的发版）覆盖。不传时全跑。
+    // 声明 zeta.gate 输入属性，确保在 fast 与 full 间切换时自动失效重跑并清空旧 TEST-*.xml，同时保留连续 fast 的增量跳过。
     val gate = providers.gradleProperty("zeta.gate").orNull
     require(gate == null || gate == "fast") { "zeta.gate 只认 fast（现在是 $gate）" }
-    if (gate == "fast") filter { excludeTestsMatching("com.dzshzx.zeta.shots.*Shots") }
+    inputs.property("zeta.gate", gate ?: "full")
+    if (gate == "fast") {
+        useJUnit { excludeCategories("com.dzshzx.zeta.RobolectricTests") }
+    }
     // 截图测试（app/src/test/kotlin/com/dzshzx/zeta/shots）每次都把图写到 app/build/shots（不进 Git），全量检查因此也真的画一遍，
     // 渲染崩溃会让测试失败。同时和上一次的同名图比：变了就在旁边多写一张 <名字>_compare.png
     systemProperty("roborazzi.test.record", "true")

@@ -8,16 +8,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * 中枢发来的工具步骤和工具确认带着核心算好的样子（icon、title、title_code、title_args、phone_tool、phone_args），手机版照着画：
  * 步骤、确认（聊天窗格的和后台对话的）都读出这几项，没带时是空的样子。
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class HubToolLookWireTest {
     private val look =
         """"icon":"link","title":"Phone · open_app","title_code":"chatToolPhone",""" +

@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.about.ZetaInfo
@@ -44,6 +45,7 @@ import java.io.File
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Rule
+import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -70,6 +72,7 @@ val ShotZone: ZoneId = ZoneId.of("Asia/Shanghai")
  * [Fixtures]。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 abstract class ShotTest(motionScale: Float = 0f) {

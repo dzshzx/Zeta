@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.assistant.AssistantChat
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
@@ -51,6 +52,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -67,6 +69,7 @@ import org.robolectric.annotation.Config
  * - ⑥ `ConversationStore.runInBackground` 统一承载 `ScheduleRunner`、`NotifyTriggers` 与 `AssistantChat`。
  */
 @RunWith(RobolectricTestRunner::class)
+@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class BackgroundRunEventDrivenTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
