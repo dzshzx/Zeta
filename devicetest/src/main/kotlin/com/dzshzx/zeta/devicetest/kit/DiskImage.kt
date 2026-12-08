@@ -38,17 +38,23 @@ object DiskImage {
         )
     }
 
+    /**
+     * 进 Debian 的脚本：从装着的测试版里取出它的 assets/zeta_enter.sh（Zeta 起 sshd 时写成 /data/local/zeta/debian.sh
+     * 的就是它），放到 tools/vd 放的同一个位置。每个测试进程取一次，和测试版的版本一致，不靠设备上碰巧留着的那份。
+     */
+    val enterScript: String by lazy {
+        val path = "/data/local/tmp/zeta-enter.sh"
+        Device.sh(
+            "${apkAsset("zeta_enter.sh")} > $path.new && [ -s $path.new ] && mv $path.new $path",
+        )
+        path
+    }
+
     /** 经进入脚本（zeta_enter.sh：镜像没挂上时它先挂上）还能以 Linux 用户进 Debian，家目录还在。 */
     fun debianOk(after: String) {
-        val enter = "/data/local/tmp/zeta-devicetest-enter.sh"
         val r =
             Device.run(
-                """
-                ${apkAsset("zeta_enter.sh")} > $enter || exit 1
-                sh $enter /usr/sbin/runuser -l ${Zeta.linuxUser} -c 'test -x /bin/bash && test -d "${'$'}HOME"'
-                rc=${'$'}?; rm -f $enter; exit ${'$'}rc
-                """
-                    .trimIndent(),
+                "sh $enterScript /usr/sbin/runuser -l ${Zeta.linuxUser} -c 'test -x /bin/bash && test -d \"\${HOME}\"'",
             )
         if (!r.ok) throw AssertionError("$after 后进不去 Debian 了：$r")
     }

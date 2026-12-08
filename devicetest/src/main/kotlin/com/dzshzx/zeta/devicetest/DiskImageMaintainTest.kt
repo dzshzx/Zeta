@@ -82,44 +82,73 @@ class DiskImageMaintainTest {
      */
     @Test
     fun hostUnmountPropagatesIntoDebian() {
-        val enter = "/data/local/tmp/zeta-devicetest-prop-enter.sh"
+        val enter = DiskImage.enterScript
         val pidFile = "/data/local/tmp/zeta-devicetest-prop.pid"
         val mnt = "/data/local/tmp/zeta-devicetest-prop-mnt"
         val bb = DiskImage.BB
+        val drainMnt = "while ${DiskImage.global("$bb umount $mnt 2>/dev/null")}; do :; done"
         var childPid: Int? = null
         try {
-            Device.sh(
-                "${DiskImage.apkAsset("zeta_enter.sh")} > $enter && rm -f $pidFile && mkdir -p $mnt",
-            )
-            val before = Device.sh("wc -l < /proc/1/mountinfo").trim().toInt()
+            if (
+                Device.run(
+                        "[ -f ${real.debian}/rootfs.img ] && ! $bb grep -qF ' ${real.rootfs} ' /proc/1/mounts",
+                    )
+                    .ok
+            ) {
+                DiskImage.installScript()
+                real.image("mount")
+            }
+            Device.sh("$drainMnt; rm -f $pidFile && mkdir -p $mnt")
+            val rootfsBefore =
+                Device.run("$bb grep -cF ' ${real.rootfs} ' /proc/1/mountinfo").out.trim().toInt()
             Device.sh(DiskImage.global("$bb mount -t tmpfs tmpfs $mnt"))
             Device.sh(
                 "setsid sh $enter /bin/sh -c 'echo \$\$ > $pidFile; exec /bin/sleep 60' </dev/null >/dev/null 2>&1 &",
             )
             val pid =
                 waitFor("Debian 子进程写下进程号并切进 rootfs", 10_000, 100) {
-                    val p =
-                        Device.run("cat $pidFile").out.trim().toIntOrNull() ?: return@waitFor null
-                    p.takeIf { Device.run("readlink /proc/$p/root").out.trim() == real.rootfs }
+                    Device.run(
+                            "p=\$(cat $pidFile 2>/dev/null) && [ -n \"\$p\" ] && [ \"\$(readlink /proc/\$p/root 2>/dev/null)\" = ${real.rootfs} ] && echo \"\$p\"",
+                        )
+                        .out
+                        .trim()
+                        .toIntOrNull()
                 }
             childPid = pid
-            val during = Device.sh("wc -l < /proc/1/mountinfo").trim().toInt()
-            assertEquals("Debian 命名空间的挂载泄漏回了宿主", before + 1, during)
-            assertTrue(
+            val rootfsDuring =
+                Device.run("$bb grep -cF ' ${real.rootfs} ' /proc/1/mountinfo").out.trim().toInt()
+            assertEquals("Debian rootfs 绑定挂载泄漏回了宿主", rootfsBefore, rootfsDuring)
+            val leaked =
+                Device.sh(
+                        "$bb grep -qF ' ${real.rootfs}/' /proc/1/mountinfo && echo LEAKED || echo CLEAN",
+                    )
+                    .trim()
+            assertEquals("Debian 命名空间的子挂载泄漏回了宿主", "CLEAN", leaked)
+            assertEquals(
                 "宿主卸载前，Debian 命名空间应先继承到测试挂载点",
-                Device.run("$bb nsenter -t $pid -m -- grep -q ' $mnt ' /proc/self/mountinfo").ok,
+                "PRESENT",
+                mntStateInNamespace(bb, pid, mnt),
             )
             Device.sh(DiskImage.global("$bb umount $mnt"))
-            assertFalse(
+            assertTrue("检验卸载传播前 Debian 子进程意外退出", Zeta.alive(pid))
+            assertEquals(
                 "宿主卸载后，Debian 命名空间仍扣留着 $mnt",
-                Device.run("$bb nsenter -t $pid -m -- grep -q ' $mnt ' /proc/self/mountinfo").ok,
+                "ABSENT",
+                mntStateInNamespace(bb, pid, mnt),
             )
         } finally {
-            childPid?.let { Device.run("kill -9 $it") }
-            Device.run(DiskImage.global("$bb umount $mnt"))
-            Device.run("rmdir $mnt; rm -f $enter $pidFile")
+            val kill =
+                childPid?.let { "kill -9 $it 2>/dev/null" }
+                    ?: "p=\$(cat $pidFile 2>/dev/null); [ -n \"\$p\" ] && [ \"\$(readlink /proc/\$p/root 2>/dev/null)\" = ${real.rootfs} ] && kill -9 \"\$p\" 2>/dev/null"
+            Device.run("$kill; $drainMnt; rmdir $mnt 2>/dev/null; rm -f $pidFile")
         }
     }
+
+    private fun mntStateInNamespace(bb: String, pid: Int, mnt: String): String =
+        Device.sh(
+                "$bb nsenter -t $pid -m -- $bb sh -c \"$bb grep -qF ' $mnt ' /proc/self/mountinfo && echo PRESENT || echo ABSENT\"",
+            )
+            .trim()
 
     private fun assertSize(message: String, gb: Long, s: Map<String, String>) {
         assertEquals("$message：$s", "${gb * GIB}", s["size"])
