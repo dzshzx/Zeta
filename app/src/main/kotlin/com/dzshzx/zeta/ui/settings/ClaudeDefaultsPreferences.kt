@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
+import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubEffortRow
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.showToast
@@ -69,10 +70,23 @@ private fun rememberDefaultsWriter(
     val context = LocalContext.current
     return { change ->
         val epoch = deviceSettings.modelEpoch(backend, harness)
+        val prevDefaults = deviceSettings.claudeDefaults(backend, harness)
+        val prevEffort = deviceSettings.effortConfig(backend, harness)
         scope.runConfig(
             {
                 val updated = client.change()
-                val effort = deviceSettings.fetchEffortConfigOrNull(backend, harness, updated)
+                val effort =
+                    if (
+                        prevEffort != null &&
+                            prevDefaults != null &&
+                            prevDefaults.model == updated.model &&
+                            prevDefaults.effort == updated.effort &&
+                            prevDefaults.efforts == updated.efforts
+                    ) {
+                        prevEffort
+                    } else {
+                        deviceSettings.fetchEffortConfigOrNull(backend, harness, updated)
+                    }
                 updated to effort
             },
         ) { result ->
@@ -317,9 +331,10 @@ internal fun DefaultEffortEntry(
     val deviceSettings = LocalDeviceSettings.current
     val defaults = deviceSettings.claudeDefaults(backend, harness) ?: return
     val choices = deviceSettings.modelChoices(backend, harness)
+    val effortConfig = deviceSettings.effortConfig(backend, harness)
     ValuePickerRow(
         Strings.settingsDefaultsEffort(),
-        effortSummary(defaults, choices, harness),
+        effortSummary(defaults, choices, harness, effortConfig),
         onOpen,
     )
 }
@@ -392,19 +407,43 @@ private fun PreferenceGroupScope.effortItems(
 }
 
 /**
- * 「Opus 5.5 超高，Fable 5.2 高」（模型名照中枢清单 [choices] 说，见 [HubModelChoices.idName]）；只有顶层的就是那一档，都没设时说由工具
- * [harness] 定。
+ * 「Opus 5.5 超高，Fable 5.2 高」：优先使用中枢统一投影的 [HubEffortConfig.rows] 标题，使外层摘要与配置页内模型展示名一致； 未携带投影时回退
+ * [choices]（见 [HubModelChoices.idName]）；只有顶层的就是那一档，都没设时说由工具 [harness] 定。
  */
 internal fun effortSummary(
     defaults: ClaudeDefaults,
     choices: HubModelChoices,
     harness: String,
+    effortConfig: HubEffortConfig? = null,
 ): String {
-    val perModel =
-        defaults.efforts.map { (model, level) ->
-            Strings.settingsDefaultsModelEffort(choices.idName(model), effortLabel(level) ?: level)
-        }
-    val rest = defaults.effort?.let { effortLabel(it) ?: it }
+    val perModel: List<String>
+    val rest: String?
+    if (effortConfig != null) {
+        perModel =
+            effortConfig.rows
+                .filter { it.model.isNotEmpty() && it.value.isNotEmpty() }
+                .map { row ->
+                    Strings.settingsDefaultsModelEffort(
+                        row.title,
+                        effortLabel(row.value) ?: row.value,
+                    )
+                }
+        rest =
+            effortConfig.rows
+                .firstOrNull { it.model.isEmpty() }
+                ?.value
+                ?.ifEmpty { null }
+                ?.let { effortLabel(it) ?: it }
+    } else {
+        perModel =
+            defaults.efforts.map { (model, level) ->
+                Strings.settingsDefaultsModelEffort(
+                    choices.idName(model),
+                    effortLabel(level) ?: level,
+                )
+            }
+        rest = defaults.effort?.let { effortLabel(it) ?: it }
+    }
     return when {
         perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset(Harnesses.title(harness))
         rest == null -> perModel.joinToString(Strings.settingsDefaultsCommaSeparator())

@@ -129,10 +129,12 @@ final class ClaudeConfigStore {
         let task = Task {
             defer { modelsTask = nil }
             modelsPending = true
+            let prev = models
             let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
-            models = got ?? .unknown
+            let next = got ?? .unknown
+            models = next
             modelsPending = false
-            if let current = defaults {
+            if let current = defaults, effortConfig == nil || prev != next {
                 let gen = defaultsGen
                 if let projected = await fetchEffort(current), defaultsGen == gen {
                     effortConfig = projected
@@ -162,7 +164,8 @@ final class ClaudeConfigStore {
 
     /// 改一项新对话默认，写成了换上新的。
     func setDefault(_ method: String, _ params: [String: any Sendable]) {
-        guard !working, defaults != nil else { return }
+        guard !working, let prevDefaults = defaults else { return }
+        let prevEffort = effortConfig
         working = true
         defaultsGen += 1
         defaultsTask = nil
@@ -170,7 +173,12 @@ final class ClaudeConfigStore {
             defer { working = false }
             do {
                 let updated = try await calls.get(method, params, as: ConfigDefaults.self)
-                let projected = await fetchEffort(updated)
+                let projected: EffortConfig?
+                if let prevEffort, prevDefaults.sameEffortInputs(as: updated) {
+                    projected = prevEffort
+                } else {
+                    projected = await fetchEffort(updated)
+                }
                 defaultsGen += 1
                 defaultsTask = nil
                 defaults = updated

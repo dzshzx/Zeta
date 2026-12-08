@@ -54,17 +54,78 @@ func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 	return out
 }
 
+// NormalizeEffortLevels 按标准思考强度顺序（EffortLevels）过滤并排序允许的档位；无有效档位时返回 nil。
+func NormalizeEffortLevels(allowed []string) []string {
+	if len(allowed) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(allowed))
+	for _, lv := range EffortLevels {
+		if slices.Contains(allowed, lv) {
+			out = append(out, lv)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// FallbackEffortLevels 返回工具描述 info 下模型 model 未显式声明档位时的兜底思考强度档位（Orchestrator 预设或无档位时返回非 nil 空切片）。
+func FallbackEffortLevels(info sessionproto.HarnessInfo, model string) []string {
+	if IsOrchestratorModel(model) {
+		return []string{}
+	}
+	out := make([]string, 0, len(EffortLevels))
+	for _, lv := range EffortLevels {
+		if supportsEffort(info, model, lv) {
+			out = append(out, lv)
+		}
+	}
+	return out
+}
+
+// MatchModelTarget 对 items 执行两轮匹配：
+// 第一轮按精确匹配 value 或非空 id，若命中过任意条目但均未通过 accept 则停止，不再剥离变体后缀；
+// 第一轮未命中任何条目时，第二轮经 SplitEffortVariant 剥离思考强度变体后缀后按基础 ID 再匹配一次。
+func MatchModelTarget[T any](items []T, target string, key func(T) (value, id string), accept func(T) bool) (T, bool) {
+	var zero T
+	if target == "" {
+		return zero, false
+	}
+	match := func(want string) (item T, found, matched bool) {
+		for _, it := range items {
+			v, id := key(it)
+			if v != want && (id == "" || id != want) {
+				continue
+			}
+			matched = true
+			if accept == nil || accept(it) {
+				return it, true, true
+			}
+		}
+		return zero, false, matched
+	}
+	if it, found, matched := match(target); found {
+		return it, true
+	} else if matched {
+		return zero, false
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(target); ok {
+		it, found, _ := match(base)
+		return it, found
+	}
+	return zero, false
+}
+
 // DeclaredEffortLevels 返回模型显式声明的规范思考强度档位（按 EffortLevels 从低到高过滤排序）：
 // 有声明且含已知档位时返回新切片，明确不可调（或声明中无已知档位）时返回非 nil 空切片，未声明时返回 nil。
 func (o ModelOption) DeclaredEffortLevels() []string {
 	if len(o.SupportedEffortLevels) > 0 {
-		out := make([]string, 0, len(o.SupportedEffortLevels))
-		for _, lv := range EffortLevels {
-			if slices.Contains(o.SupportedEffortLevels, lv) {
-				out = append(out, lv)
-			}
+		if norm := NormalizeEffortLevels(o.SupportedEffortLevels); norm != nil {
+			return norm
 		}
-		return out
+		return []string{}
 	}
 	if o.SupportsEffort != nil && !*o.SupportsEffort {
 		return []string{}
@@ -102,13 +163,7 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	if levels, ok := declaredEffortLevelsIn(model, lists...); ok {
 		return levels
 	}
-	out := make([]string, 0, len(EffortLevels))
-	for _, lv := range EffortLevels {
-		if supportsEffort(info, model, lv) {
-			out = append(out, lv)
-		}
-	}
-	return out
+	return FallbackEffortLevels(info, model)
 }
 
 // declaredEffortLevelsIn 在 lists 里按两轮匹配找第一项显式声明了思考强度档位的 model

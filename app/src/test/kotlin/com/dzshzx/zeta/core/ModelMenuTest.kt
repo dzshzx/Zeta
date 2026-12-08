@@ -86,7 +86,6 @@ class ModelMenuTest {
                 """
                 {
                   "mode": "fixed",
-                  "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
                   "rows": [
                     {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
                     {"model": "claude-opus-4-6", "title": "Opus 4.6", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},

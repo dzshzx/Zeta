@@ -43,6 +43,8 @@ type StartOptions struct {
 	Harness string
 	Env     map[string]string
 	OnJoin  [][]byte
+	// OnJoinFor 在复用既有托管进程时按该进程当前的 Meta 追加控制帧（排在 OnJoin 之后、首条输入之前）。
+	OnJoinFor func(Meta) [][]byte
 	// HeldElsewhere 检查会话是否正被本包之外的进程占着；非空且返回真时 Start 不起进程并直接回报 ReasonHeldElsewhere。
 	HeldElsewhere func(harness, session string) bool
 }
@@ -153,7 +155,13 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 	if parsed.resume != "" {
 		if existing, ok := m.findRunningSession(parsed.resume); ok {
 			unlock()
-			return m.attach(existing.Key, existing.Lines+1, true, opts.OnJoin)
+			onJoin := opts.OnJoin
+			if opts.OnJoinFor != nil {
+				if extra := opts.OnJoinFor(existing.Meta); len(extra) > 0 {
+					onJoin = append(slices.Clone(onJoin), extra...)
+				}
+			}
+			return m.attach(existing.Key, existing.Lines+1, true, onJoin)
 		}
 		if heldCheck != nil && heldCheck(harness, parsed.resume) {
 			unlock()

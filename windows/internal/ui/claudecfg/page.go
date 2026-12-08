@@ -5,6 +5,7 @@ package claudecfg
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -33,14 +34,8 @@ type Options struct {
 	Describe func(name string) sessionproto.HarnessInfo
 }
 
-// Model 是一个可选的模型：Value 写进 settings.json，Label 给人看；Older 是旧版本，收在「更多模型」里。
-// ID 是思考强度按它设的完整模型 ID（别名 opus 对应 claude-opus-5-5，中转就是 Value）；不知道时为空，思考强度页不列。
-// EffortLevels 是该模型支持的思考强度档位（Antigravity 默认思考强度下拉用）。
-type Model struct {
-	Value, Label, ID string
-	Older            bool
-	EffortLevels     []string
-}
+// Model 是默认模型下拉的一项，直接复用 hub/chat.ModelChoice，消除与中枢之间的重复结构拷贝。
+type Model = chat.ModelChoice
 
 // ModelSourceKind 是这台设备的模型从哪来，决定默认模型下拉和思考强度页怎么列。
 type ModelSourceKind int
@@ -51,21 +46,11 @@ const (
 	ModelSourceRelay                          // 中转：清单是中转报的具体 ID
 )
 
-// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新中枢共享的模型清单与双模型编排可选基础模型。
+// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新双模型编排可选基础模型。
 func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) {
 	p.models, p.modelSource, p.modelsPending = models, src, pending
-	choices := make([]chat.ModelChoice, len(models))
-	for i, m := range models {
-		choices[i] = chat.ModelChoice{
-			Value:        m.Value,
-			Label:        m.Label,
-			ID:           m.ID,
-			Older:        m.Older,
-			EffortLevels: m.EffortLevels,
-		}
-	}
-	p.modelChoices = choices
-	p.orchModels = cfg.OrchestratorModels(choices)
+	p.modelsGen++
+	p.orchModels = cfg.OrchestratorModels(models)
 }
 
 func (p *Page) modelSourceName() string {
@@ -80,7 +65,69 @@ func (p *Page) modelSourceName() string {
 }
 
 func (p *Page) effortConfig(d coreapi.Defaults) cfg.EffortConfig {
-	return cfg.BuildEffortConfig(p.harness(), p.modelSourceName(), p.modelChoices, d)
+	h := p.harness()
+	c := &p.effortCache
+	if c.valid &&
+		c.modelsGen == p.modelsGen &&
+		c.modelSource == p.modelSource &&
+		c.effortMode == h.Caps.Effort &&
+		slices.Equal(c.effortLevels, h.Caps.EffortLevels) &&
+		sameModelEffortRules(c.modelEfforts, h.ModelEfforts) &&
+		c.model == d.Model &&
+		c.effort == d.Effort &&
+		slices.Equal(c.efforts, d.Efforts) {
+		return c.value
+	}
+	ec := cfg.BuildEffortConfig(h, p.modelSourceName(), p.models, d)
+	*c = effortConfigCache{
+		valid:        true,
+		modelsGen:    p.modelsGen,
+		modelSource:  p.modelSource,
+		effortMode:   h.Caps.Effort,
+		effortLevels: slices.Clone(h.Caps.EffortLevels),
+		modelEfforts: cloneModelEffortRules(h.ModelEfforts),
+		model:        d.Model,
+		effort:       d.Effort,
+		efforts:      slices.Clone(d.Efforts),
+		value:        ec,
+	}
+	return ec
+}
+
+type effortConfigCache struct {
+	valid        bool
+	modelsGen    uint64
+	modelSource  ModelSourceKind
+	effortMode   string
+	effortLevels []string
+	modelEfforts []sessionproto.HarnessModelEffort
+	model        string
+	effort       string
+	efforts      []coreapi.ModelEffort
+	value        cfg.EffortConfig
+}
+
+func sameModelEffortRules(a, b []sessionproto.HarnessModelEffort) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Match != b[i].Match || !slices.Equal(a[i].Levels, b[i].Levels) {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneModelEffortRules(in []sessionproto.HarnessModelEffort) []sessionproto.HarnessModelEffort {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]sessionproto.HarnessModelEffort, len(in))
+	for i, r := range in {
+		out[i] = sessionproto.HarnessModelEffort{Match: r.Match, Levels: slices.Clone(r.Levels)}
+	}
+	return out
 }
 
 // 子页。
@@ -118,8 +165,9 @@ type Page struct {
 	defaultsErr    string
 	defaultsSlot   *async.Slot
 	models         []Model                 // 默认模型下拉的选项（SetModelChoices）
-	modelChoices   []chat.ModelChoice      // 供 hub/claudecfg 统一投影使用的模型清单（SetModelChoices 同步派生）
+	modelsGen      uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
 	orchModels     []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
+	effortCache    effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
 	modelSource    ModelSourceKind         // 模型从哪来
 	modelsPending  bool                    // 还在读设备的模型清单
 	working        bool                    // 正在改新对话默认

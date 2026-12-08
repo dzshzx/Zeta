@@ -43,11 +43,8 @@ func TestBuildEffortConfigFixed(t *testing.T) {
 	}
 
 	got := claudecfg.BuildEffortConfig(claudeInfo, claudecfg.ModelSourceHarness, models, defaults)
-	if got.Mode != sessionproto.EffortFixed || got.InlineVisible {
-		t.Fatalf("mode=%q inline=%v", got.Mode, got.InlineVisible)
-	}
-	if !slices.Equal(got.DefaultLevels, claudeDefault) {
-		t.Fatalf("DefaultLevels = %v, want %v", got.DefaultLevels, claudeDefault)
+	if got.Mode != sessionproto.EffortFixed || len(got.InlineLevels) != 0 {
+		t.Fatalf("mode=%q inlineLevels=%v", got.Mode, got.InlineLevels)
 	}
 
 	wantRows := []claudecfg.EffortRow{
@@ -100,25 +97,25 @@ func TestBuildEffortConfigPerModel(t *testing.T) {
 
 	// 1) 精确命中并过滤非法档位、按标准顺序排序
 	got := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gemini-4-neon", Effort: "xhigh"})
-	if !got.InlineVisible || got.InlineValue != "xhigh" || !slices.Equal(got.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
+	if got.InlineValue != "xhigh" || !slices.Equal(got.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
 		t.Fatalf("精确命中异常：%+v", got)
 	}
 
 	// 2) 按 ID 命中并保留超出可选档位的当前值由前端展示
 	byID := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-5.4", Effort: "ultra"})
-	if !byID.InlineVisible || byID.InlineValue != "ultra" || !slices.Equal(byID.InlineLevels, []string{"low", "medium", "high"}) {
+	if byID.InlineValue != "ultra" || !slices.Equal(byID.InlineLevels, []string{"low", "medium", "high"}) {
 		t.Fatalf("按 ID 命中异常：%+v", byID)
 	}
 
 	// 3) 变体后缀回落匹配基础模型
 	variant := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gemini-4-neon-xhigh", Effort: "xhigh"})
-	if !variant.InlineVisible || !slices.Equal(variant.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
+	if !slices.Equal(variant.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
 		t.Fatalf("变体后缀回落匹配异常：%+v", variant)
 	}
 
 	// 4) 精确命中未声明档位的条目时不再误剥离后缀匹配基础模型
 	exactUndeclared := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-oss-120b-medium", Effort: "low"})
-	if exactUndeclared.InlineVisible {
+	if len(exactUndeclared.InlineLevels) != 0 {
 		t.Fatalf("精确命中未声明档位条目不应回落剥离后缀：%+v", exactUndeclared)
 	}
 
@@ -135,7 +132,7 @@ func TestBuildEffortConfigPerModel(t *testing.T) {
 		{"orchestrator", claudecfg.ModelSourceHarness, "gemini-pro-orchestrator-neon"},
 	} {
 		res := claudecfg.BuildEffortConfig(agyInfo, tc.source, models, coreapi.Defaults{Model: tc.model, Effort: "high"})
-		if res.InlineVisible || len(res.InlineLevels) != 0 {
+		if len(res.InlineLevels) != 0 {
 			t.Errorf("%s 不应展示内联思考强度：%+v", tc.name, res)
 		}
 	}

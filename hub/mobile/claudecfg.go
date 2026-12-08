@@ -37,8 +37,6 @@ type effortConfigParams struct {
 	Backend  string           `json:"backend"`
 	Harness  string           `json:"harness"`
 	Defaults coreapi.Defaults `json:"defaults"`
-	Source   string           `json:"source,omitempty"`
-	Models   []ModelChoice    `json:"models,omitempty"`
 }
 
 // ModelChoice 是默认模型下拉的一项，复用 hub/chat.ModelChoice 保持跨端口径一致。
@@ -91,14 +89,15 @@ func modelChoicesOf(s *hub.ModelSource) (string, []ModelChoice) {
 	return cfg.ModelSourceHarness, s.BuildChoices()
 }
 
+func (c *Core) buildEffortConfig(backend, harness string, defaults coreapi.Defaults) cfg.EffortConfig {
+	h := sessionproto.NormalizeHarness(harness)
+	info := c.hub.Harness(backend, h)
+	source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
+	return cfg.BuildEffortConfig(info, source, models, defaults)
+}
+
 func (c *Core) effortConfig(p effortConfigParams) cfg.EffortConfig {
-	h := sessionproto.NormalizeHarness(p.Harness)
-	info := c.hub.Harness(p.Backend, h)
-	source, models := p.Source, p.Models
-	if source == "" {
-		source, models = modelChoicesOf(c.hub.CachedModelSource(p.Backend, h))
-	}
-	return cfg.BuildEffortConfig(info, source, models, p.Defaults)
+	return c.buildEffortConfig(p.Backend, p.Harness, p.Defaults)
 }
 
 func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, error) {
@@ -126,9 +125,7 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 		return cfg.DeviceDefaults{}, err
 	}
 	c.Do(func() {
-		info := c.hub.Harness(backend, h)
-		source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
-		dd.Effort = cfg.BuildEffortConfig(info, source, models, dd.Defaults)
+		dd.Effort = c.buildEffortConfig(backend, h, dd.Defaults)
 	})
 	return dd, nil
 }
@@ -180,7 +177,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 	if err != nil {
 		return modelChoices{}, err
 	}
-	unknown := modelChoices{Source: "unknown", Models: []ModelChoice{}}
+	unknown := modelChoices{Source: cfg.ModelSourceUnknown, Models: []ModelChoice{}}
 	ctx, cancel := context.WithTimeout(context.Background(), hub.ModelsTimeout)
 	defer cancel()
 
@@ -208,14 +205,20 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		done      bool
 		waitProbe <-chan struct{}
 	)
+	build := func() modelChoices {
+		source, models := modelChoicesOf(s)
+		if source == cfg.ModelSourceUnknown {
+			return unknown
+		}
+		return modelChoices{Source: source, Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}
+	}
 	c.Do(func() {
 		if !s.Available() {
 			out, done = unknown, true
 			return
 		}
 		if s.Catalog().Relay != "" {
-			models := s.BuildChoices()
-			out, done = modelChoices{Source: "relay", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}, true
+			out, done = build(), true
 			return
 		}
 		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil && ch.Backend == backend && ch.Conv != nil {
@@ -230,8 +233,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			waitProbe = s.Probe(cwd)
 		}
 		if waitProbe == nil {
-			models := s.BuildChoices()
-			out, done = modelChoices{Source: "harness", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}, true
+			out, done = build(), true
 		}
 	})
 	if done {
@@ -242,8 +244,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 	case <-ctx.Done():
 	}
 	c.Do(func() {
-		models := s.BuildChoices()
-		out = modelChoices{Source: "harness", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}
+		out = build()
 	})
 	if out.Source == "" {
 		return unknown, nil

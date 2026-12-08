@@ -160,7 +160,7 @@ private struct DefaultsSection: View {
                 LabeledContent("默认思考强度", value: Self.effortSummary(defaults, store))
             }
         case HarnessInfo.effortPerModel:
-            if let effort = store.effortConfig, effort.inlineVisible, !effort.inlineLevels.isEmpty {
+            if let effort = store.effortConfig, !effort.inlineLevels.isEmpty {
                 let levels = effort.inlineLevels
                 let current = effort.inlineValue
                 Picker("默认思考强度", selection: modelEffortBinding(current, levels: levels)) {
@@ -269,17 +269,27 @@ private struct DefaultsSection: View {
         }
     }
 
-    /// 「Opus 5.5 超高，其他模型 高」；都没设时说由工具自己定。
+    /// 「Opus 5.5 超高，其他模型 高」：优先使用中枢统一投影的 EffortRow.title，都没设时说由工具自己定。
     static func effortSummary(_ defaults: ConfigDefaults, _ store: ClaudeConfigStore) -> String {
-        var parts = defaults.efforts.map { "\(store.modelName($0.model)) \(ConfigLabels.effort($0.level))" }
+        var parts: [String]
+        let rest: String
+        if let rows = store.effortConfig?.rows {
+            parts = rows
+                .filter { !$0.model.isEmpty && !$0.value.isEmpty }
+                .map { "\($0.title) \(ConfigLabels.effort($0.value))" }
+            rest = rows.first(where: { $0.model.isEmpty })?.value ?? ""
+        } else {
+            parts = defaults.efforts.map { "\(store.modelName($0.model)) \(ConfigLabels.effort($0.level))" }
+            rest = defaults.effort
+        }
         if parts.isEmpty {
-            guard !defaults.effort.isEmpty else {
+            guard !rest.isEmpty else {
                 return String(localized: "未设置，沿用 \(store.info.names.title) 默认值")
             }
-            return ConfigLabels.effort(defaults.effort)
+            return ConfigLabels.effort(rest)
         }
-        if !defaults.effort.isEmpty {
-            parts.append(String(localized: "其他模型") + " " + ConfigLabels.effort(defaults.effort))
+        if !rest.isEmpty {
+            parts.append(String(localized: "其他模型") + " " + ConfigLabels.effort(rest))
         }
         return parts.joined(separator: String(localized: "，"))
     }

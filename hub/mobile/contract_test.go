@@ -522,7 +522,6 @@ func TestCoreForwardContract(t *testing.T) {
 				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
 				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
 			},
-			DefaultLevels: []string{"low", "medium", "high"},
 		},
 	}
 	rawDefaults, err := json.Marshal(defaultsReply)
