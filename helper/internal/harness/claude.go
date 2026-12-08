@@ -288,7 +288,7 @@ func (r claudeRecord) Search(q SearchQuery) (string, string, bool) {
 	return claudestore.SearchTranscript(q.Ctx, r.path, q.Needle, q.Escaped, q.Lang)
 }
 
-func (r claudeRecord) Title(f *TitleFollower) string { return f.claude.Read(r.path) }
+func (r claudeRecord) Title() string { return claudestore.ReadTitle(r.path) }
 
 func (r claudeRecord) Image(position string) (files.RecordImage, error) {
 	mt, data, err := claudestore.ReadSessionImage(r.path, position)

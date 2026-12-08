@@ -281,7 +281,7 @@ func (r codexRecord) Search(q SearchQuery) (string, string, bool) {
 	return role, fsutil.Snippet(text, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(q.Needle)), true
 }
 
-func (r codexRecord) Title(*TitleFollower) string {
+func (r codexRecord) Title() string {
 	return codexstore.ReadTitle(r.codexDir, r.id)
 }
 

@@ -254,7 +254,6 @@ func newTestRig(t *testing.T, pkg string) *testRig {
 	mgr.now = func() time.Time { return rig.now }
 	mgr.sleep = func(d time.Duration) { rig.now = rig.now.Add(d) }
 	mgr.pollInterval = 10 * time.Millisecond
-	mgr.releasePoll = 10 * time.Millisecond
 	mgr.sigtermWait = 20 * time.Millisecond
 	mgr.sigkillWait = 10 * time.Millisecond
 	rig.mgr = mgr
@@ -426,7 +425,7 @@ func TestNestedChildInheritingHostMarkAndMalformedMarks(t *testing.T) {
 	if occ := rig.mgr.Query(testSessB); occ.Status == nil || *occ.Status != sessionproto.StatusIdle {
 		t.Fatalf("嵌套子进程应被识别为外部占用：%+v", occ)
 	}
-	if released, busy := rig.mgr.ReleaseHosted(testSessB, 0); released != 0 || busy || len(rig.host.released) != 0 {
+	if released, busy := rig.mgr.ReleaseHosted(testSessB); released != 0 || busy || len(rig.host.released) != 0 {
 		t.Fatalf("释放嵌套会话不应触碰父托管进程：released=%d busy=%v", released, busy)
 	}
 
@@ -571,7 +570,7 @@ func TestHandOffTerminalAndOtherPackageHosted(t *testing.T) {
 	}
 }
 
-func TestReleaseHostedWaitsSkipsAncestorsAndEscalates(t *testing.T) {
+func TestReleaseHostedSkipsBusyAncestorsAndEscalates(t *testing.T) {
 	rig := newTestRig(t, "zeta")
 	dir := rig.hostDir("zeta", "k-wait")
 	rig.host.hosts[dir] = HostedProcess{Dir: dir, Package: "zeta", PID: 150, Harness: sessionproto.HarnessClaude, Session: testSessA}
@@ -583,32 +582,22 @@ func TestReleaseHostedWaitsSkipsAncestorsAndEscalates(t *testing.T) {
 	})
 	rig.writeClaudeReg(150, `{"pid":150,"sessionId":"`+testSessA+`","status":"idle"}`)
 
-	// wait=0 正忙时不释放
-	if released, busy := rig.mgr.ReleaseHosted(testSessA, 0); released != 0 || !busy {
+	// 正忙时不释放
+	if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || !busy {
 		t.Fatalf("正忙不应释放：released=%d busy=%v", released, busy)
 	}
 
 	// 本进程祖先不释放：self(9999) -> parent(150)
 	rig.proc.add(9999, &fakeProcEntry{stat: procStatInfo{PPID: 150, State: 'S'}, cmdline: []string{"zeta-helper"}})
 	rig.host.busy[dir] = false
-	if released, busy := rig.mgr.ReleaseHosted(testSessA, 0); released != 0 || busy {
+	if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 0 || busy {
 		t.Fatalf("祖先进程不应被释放：released=%d busy=%v", released, busy)
 	}
 	rig.proc.remove(9999)
 
-	// 等待期间由忙转闲后释放；进程忽略 RequestRelease 与 SIGTERM，最终升级到 SIGKILL
-	rig.host.busy[dir] = true
-	polls := 0
-	origSleep := rig.mgr.sleep
-	rig.mgr.sleep = func(d time.Duration) {
-		origSleep(d)
-		polls++
-		if polls == 2 {
-			rig.host.busy[dir] = false
-		}
-	}
-	if released, busy := rig.mgr.ReleaseHosted(testSessA, 100*time.Millisecond); released != 1 || busy {
-		t.Fatalf("等闲后应释放：released=%d busy=%v", released, busy)
+	// 空闲时释放；进程忽略 RequestRelease 与 SIGTERM，最终升级到 SIGKILL
+	if released, busy := rig.mgr.ReleaseHosted(testSessA); released != 1 || busy {
+		t.Fatalf("空闲应释放：released=%d busy=%v", released, busy)
 	}
 	if !slices.Equal(rig.proc.received(150), []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL}) {
 		t.Fatalf("忽略释放请求应升级 SIGTERM→SIGKILL：%v", rig.proc.received(150))

@@ -429,7 +429,7 @@ func (r agyRecord) Search(q SearchQuery) (string, string, bool) {
 	return role, fsutil.Snippet(text, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(q.Needle)), true
 }
 
-func (r agyRecord) Title(*TitleFollower) string { return agystore.ReadTitle(r.agyDir, r.id) }
+func (r agyRecord) Title() string { return agystore.ReadTitle(r.agyDir, r.id) }
 
 func (r agyRecord) Image(position string) (files.RecordImage, error) {
 	mt, data, err := agystore.ReadSessionImage(r.agyDir, r.id, position)

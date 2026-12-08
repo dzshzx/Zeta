@@ -223,8 +223,8 @@ func (e *Env) HandOff(id string) sessionproto.Handoff {
 	return e.OccupancyManager().HandOff(id)
 }
 
-func (e *Env) ReleaseSession(id string, wait time.Duration) (released int, busy bool) {
-	return e.OccupancyManager().ReleaseHosted(id, wait)
+func (e *Env) ReleaseSession(id string) (released int, busy bool) {
+	return e.OccupancyManager().ReleaseHosted(id)
 }
 
 func (e *Env) EndElsewhere(id string) int {

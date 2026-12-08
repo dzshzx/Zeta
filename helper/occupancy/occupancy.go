@@ -19,7 +19,6 @@ const (
 	defaultReleaseGrace = 10 * time.Second
 	defaultEndGrace     = 10 * time.Second
 	defaultPollInterval = 100 * time.Millisecond
-	defaultReleasePoll  = time.Second
 	defaultSigtermWait  = 5 * time.Second
 	defaultSigkillWait  = 2 * time.Second
 )
@@ -86,7 +85,6 @@ type Manager struct {
 	now          func() time.Time
 	sleep        func(time.Duration)
 	pollInterval time.Duration
-	releasePoll  time.Duration
 	sigtermWait  time.Duration
 	sigkillWait  time.Duration
 }
@@ -119,7 +117,6 @@ func New(cfg Config) *Manager {
 		now:            time.Now,
 		sleep:          time.Sleep,
 		pollInterval:   defaultPollInterval,
-		releasePoll:    defaultReleasePoll,
 		sigtermWait:    defaultSigtermWait,
 		sigkillWait:    defaultSigkillWait,
 	}
@@ -242,29 +239,18 @@ func (m *Manager) EndElsewhere(session string) int {
 	return len(signaled)
 }
 
-// ReleaseHosted 释放所有 Zeta 包占着会话 session 的托管进程；若有在忙进程则轮询等待最多 wait，超时仍忙则不动。
+// ReleaseHosted 释放所有 Zeta 包占着会话 session 的空闲托管进程；任一进程正忙时不动并返回 busy=true。
 // 当前进程的祖先进程不会被释放。
-func (m *Manager) ReleaseHosted(session string, wait time.Duration) (released int, busy bool) {
-	deadline := m.now().Add(wait)
+func (m *Manager) ReleaseHosted(session string) (released int, busy bool) {
 	skip := m.ancestors(m.proc.SelfPID())
-	for {
-		holders := m.releasableHolders(session, skip)
-		busy = false
-		for _, h := range holders {
-			if m.cfg.Host != nil && m.cfg.Host.IsBusy(h.HostDir) {
-				busy = true
-				break
-			}
-		}
-		if !busy {
-			m.endHosted(holders)
-			return len(holders), false
-		}
-		if !m.now().Before(deadline) {
+	holders := m.releasableHolders(session, skip)
+	for _, h := range holders {
+		if m.cfg.Host != nil && m.cfg.Host.IsBusy(h.HostDir) {
 			return 0, true
 		}
-		m.sleep(m.releasePoll)
 	}
+	m.endHosted(holders)
+	return len(holders), false
 }
 
 func (m *Manager) releasableHolders(session string, skip map[int]bool) []Holder {

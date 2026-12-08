@@ -120,9 +120,8 @@ func TestClaudeStoreRoundTrip(t *testing.T) {
 	if err := Rename(path, "Claude Store Title"); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
-	var tf TitleFollower
-	if got := tf.Read(path); got != "Claude Store Title" {
-		t.Fatalf("TitleFollower = %q", got)
+	if got := ReadTitle(path); got != "Claude Store Title" {
+		t.Fatalf("ReadTitle = %q", got)
 	}
 	sum, ok, err := Summarize(path, &ReplyMark{})
 	if err != nil || !ok || sum.Title != "Claude Store Title" || sum.Replied == 0 {
@@ -152,10 +151,9 @@ func TestClaudeStoreRoundTrip(t *testing.T) {
 	}
 }
 
-func TestTitleFollowerReadsOnlyNewLines(t *testing.T) {
+func TestReadTitleIgnoresHalfLineAndPrefersCustom(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "eeeeeeee-1111-4222-8333-444444444444.jsonl")
-	var f TitleFollower
-	if got := f.Read(""); got != "" {
+	if got := ReadTitle(""); got != "" {
 		t.Fatalf("no file: %q", got)
 	}
 	writeLines := func(lines ...string) {
@@ -165,10 +163,9 @@ func TestTitleFollowerReadsOnlyNewLines(t *testing.T) {
 		}
 	}
 	writeLines(`{"type":"user"}`, `{"type":"ai-title","aiTitle":"自动的"}`)
-	if got := f.Read(file); got != "自动的" {
+	if got := ReadTitle(file); got != "自动的" {
 		t.Fatalf("got %q", got)
 	}
-	read := f.off
 	appendLine := func(line string) {
 		w, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
 		if err != nil {
@@ -178,15 +175,11 @@ func TestTitleFollowerReadsOnlyNewLines(t *testing.T) {
 		_ = w.Close()
 	}
 	appendLine(`{"type":"custom-title","customTitle":"改过的"}` + "\n" + `{"type":"custom-title","customTitle":"半行`)
-	if got := f.Read(file); got != "改过的" || f.off <= read {
-		t.Fatalf("got %q at %d", got, f.off)
+	if got := ReadTitle(file); got != "改过的" {
+		t.Fatalf("got %q", got)
 	}
 	appendLine(`后半"}` + "\n")
-	if got := f.Read(file); got != "半行后半" {
+	if got := ReadTitle(file); got != "半行后半" {
 		t.Fatalf("the half line: %q", got)
-	}
-	writeLines(`{"type":"ai-title","aiTitle":"重写"}`)
-	if got := f.Read(file); got != "重写" {
-		t.Fatalf("a shorter file: %q", got)
 	}
 }

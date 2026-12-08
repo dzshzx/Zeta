@@ -74,7 +74,7 @@ type Record interface {
 	ReadTimeline() (*Timeline, error)
 	ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error)
 	Search(q SearchQuery) (role, snip string, found bool)
-	Title(f *TitleFollower) string
+	Title() string
 	MetaStamp(dbRows map[string]map[string]string) string
 	Image(position string) (files.RecordImage, error)
 	SubagentUsages(e *Env) SubagentUsages
@@ -148,17 +148,9 @@ type SessionStartInfo struct {
 	BusyReply func(msg string) fsutil.Obj
 }
 
-// TitleFollower 跟读会话记录标题。
-type TitleFollower struct {
-	claude claudestore.TitleFollower
-}
-
-func (t *TitleFollower) Read(path string) string { return OpenRecord(path).Title(t) }
-
 // SessionTitle 读一次会话记录里的标题。
 func SessionTitle(path string) string {
-	var f TitleFollower
-	return f.Read(path)
+	return OpenRecord(path).Title()
 }
 
 // All 是核心认得的全部工具实现。

@@ -189,7 +189,7 @@ func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	if got := jsonObj(t, e.Occupancy(handoffID)); got["status"] != nil {
 		t.Fatalf("our fresh process counts as elsewhere: %v", got)
 	}
-	if released, busy := e.ReleaseSession(handoffID, 0); released != 1 || busy {
+	if released, busy := e.ReleaseSession(handoffID); released != 1 || busy {
 		t.Fatalf("released %d busy %v", released, busy)
 	}
 	<-done
