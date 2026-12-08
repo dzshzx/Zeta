@@ -1001,3 +1001,530 @@ func TestPipelinedGetSettingsDoesNotRetryAfterInitializeFailure(t *testing.T) {
 		t.Fatalf("thread/start calls = %d, want 1 (get_settings must not retry ensureThread)", gotCalls)
 	}
 }
+
+func (h *testHarness) waitControlResp(reqID string) map[string]any {
+	h.t.Helper()
+	ev := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_response" {
+			return false
+		}
+		r, _ := m["response"].(map[string]any)
+		return r["request_id"] == reqID
+	})
+	r, _ := ev["response"].(map[string]any)
+	return r
+}
+
+func (h *testHarness) sendPromptResp(reqID string, body map[string]any) {
+	h.sendInbound(map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"request_id": reqID,
+			"response":   body,
+		},
+	})
+}
+
+func TestCompactCommandStartsAndHandlesFailure(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	var (
+		mu      sync.Mutex
+		calls   int
+		gotTIDs []string
+	)
+	h.srv.on("thread/compact/start", func(id, params json.RawMessage) {
+		var p struct {
+			ThreadID string `json:"threadId"`
+		}
+		_ = json.Unmarshal(params, &p)
+		mu.Lock()
+		calls++
+		cur := calls
+		gotTIDs = append(gotTIDs, p.ThreadID)
+		mu.Unlock()
+		if cur == 1 {
+			h.srv.reply(id, map[string]any{})
+			return
+		}
+		h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "compact failed"}})
+	})
+
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-cmp-1",
+		"message": map[string]any{"content": "/compact 保留关键结论"},
+	})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "system" && m["subtype"] == "compact_boundary" && m["session_id"] == "thr-1"
+	})
+	resOK := h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-1"
+	})
+	if resOK["is_error"] == true {
+		t.Fatalf("compact success result should not be error: %v", resOK)
+	}
+
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-cmp-2",
+		"message": map[string]any{"content": "/compact"},
+	})
+	resErr := h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["subtype"] == "error_during_execution"
+	})
+	if resErr["is_error"] != true || !strings.Contains(resErr["result"].(string), "compact failed") {
+		t.Fatalf("unexpected compact error result: %v", resErr)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 || !slices.Equal(gotTIDs, []string{"thr-1", "thr-1"}) {
+		t.Fatalf("thread/compact/start calls=%d tids=%v", calls, gotTIDs)
+	}
+}
+
+func TestClearCommandInterruptsResetsSessionAndClearsState(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	var (
+		mu        sync.Mutex
+		startSeq  int
+		turnTIDs  []string
+		intCalled = make(chan map[string]any, 1)
+	)
+	h.srv.on("thread/start", func(id, _ json.RawMessage) {
+		mu.Lock()
+		startSeq++
+		tid := "thr-" + string(rune('0'+startSeq))
+		mu.Unlock()
+		h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": tid}})
+	})
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p struct {
+			ThreadID string `json:"threadId"`
+		}
+		_ = json.Unmarshal(params, &p)
+		mu.Lock()
+		turnTIDs = append(turnTIDs, p.ThreadID)
+		mu.Unlock()
+		tid := "turn-" + p.ThreadID
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": tid}})
+		if p.ThreadID == "thr-1" {
+			h.srv.notify("thread/tokenUsage/updated", map[string]any{
+				"threadId": "thr-1",
+				"turnId":   tid,
+				"tokenUsage": map[string]any{
+					"modelContextWindow": 200000,
+					"last":               map[string]any{"inputTokens": 1200, "outputTokens": 100},
+					"total":              map[string]any{"inputTokens": 1200, "outputTokens": 100},
+				},
+			})
+			return
+		}
+		h.srv.notify("turn/completed", map[string]any{"threadId": p.ThreadID, "turn": map[string]any{"id": tid, "status": "completed"}})
+	})
+	h.srv.on("turn/interrupt", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		intCalled <- m
+		h.srv.reply(id, map[string]any{})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-thr-1", "status": "interrupted"}})
+	})
+
+	// 第一轮运行中，注入用量、挂起审批与排队消息，再发 /clear。
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-1", "message": map[string]any{"content": "first"}})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "stream_event"
+	})
+
+	permCh := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		permCh <- h.srv.request("clr-perm", "item/commandExecution/requestApproval", map[string]any{
+			"threadId": "thr-1", "turnId": "turn-thr-1", "itemId": "item-clr-1", "command": "ls",
+		})
+	}()
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "control_request"
+	})
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-note", "shouldQuery": false, "message": map[string]any{"content": "stale note"}})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "queued"}})
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
+
+	select {
+	case intr := <-intCalled:
+		if intr["turnId"] != "turn-thr-1" {
+			t.Fatalf("unexpected interrupt params: %v", intr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/interrupt on /clear")
+	}
+	if reply := <-permCh; !strings.Contains(string(reply.Result), `"cancel"`) {
+		t.Fatalf("pending prompt should cancel on /clear, got %s", string(reply.Result))
+	}
+
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "command_lifecycle" && m["command_uuid"] == "u-queued" && m["state"] == "cancelled"
+	})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "conversation_reset" && m["new_conversation_id"] == "thr-2"
+	})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["subtype"] == "success" && m["session_id"] == "thr-2"
+	})
+
+	// 重置后上下文占用应清零（省略 totalTokens），且后续消息发往新线程 thr-2。
+	h.sendInbound(map[string]any{"type": "control_request", "request_id": "cu-after", "request": map[string]any{"subtype": "get_context_usage"}})
+	cuResp := h.waitControlResp("cu-after")["response"].(map[string]any)
+	if _, has := cuResp["totalTokens"]; has {
+		t.Fatalf("totalTokens after /clear = %v, want omitted", cuResp["totalTokens"])
+	}
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "after clear"}})
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "result" && m["session_id"] == "thr-2" && m["stop_reason"] == "end_turn"
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(turnTIDs, []string{"thr-1", "thr-2"}) {
+		t.Fatalf("turn/start threadIds = %v, want [thr-1 thr-2]", turnTIDs)
+	}
+}
+
+func TestThreadResumeAndForkOpenRequests(t *testing.T) {
+	t.Run("resume", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
+			Cwd: "/repo", Resume: "thr-old", Title: "忽略标题", SystemPrompt: "stay concise", PermissionMode: "default",
+		}})
+		var (
+			gotParams map[string]any
+			nameSet   int
+		)
+		h.srv.on("thread/resume", func(id, params json.RawMessage) {
+			_ = json.Unmarshal(params, &gotParams)
+			h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-old"}})
+		})
+		h.srv.on("thread/name/set", func(id, _ json.RawMessage) {
+			nameSet++
+			h.srv.reply(id, map[string]any{})
+		})
+
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-res", "request": map[string]any{"subtype": "initialize"}})
+		resp := h.waitControlResp("init-res")
+		if resp["subtype"] != "success" || h.b.SessionID() != "thr-old" {
+			t.Fatalf("resume failed: resp=%v sid=%q", resp, h.b.SessionID())
+		}
+		if gotParams["threadId"] != "thr-old" || gotParams["developerInstructions"] != "stay concise" {
+			t.Fatalf("unexpected thread/resume params: %v", gotParams)
+		}
+		if nameSet != 0 {
+			t.Fatalf("resume must not call thread/name/set, called %d times", nameSet)
+		}
+	})
+
+	t.Run("fork_then_clear_starts_fresh", func(t *testing.T) {
+		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
+			Cwd: "/repo", Resume: "thr-src", ForkSession: true, PermissionMode: "default",
+		}})
+		var forkParams map[string]any
+		startCalls := 0
+		h.srv.on("thread/fork", func(id, params json.RawMessage) {
+			_ = json.Unmarshal(params, &forkParams)
+			h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-forked"}})
+		})
+		h.srv.on("thread/start", func(id, _ json.RawMessage) {
+			startCalls++
+			h.srv.reply(id, map[string]any{"model": "gpt-5.4", "thread": map[string]any{"id": "thr-new"}})
+		})
+
+		h.sendInbound(map[string]any{"type": "control_request", "request_id": "init-fork", "request": map[string]any{"subtype": "initialize"}})
+		resp := h.waitControlResp("init-fork")
+		if resp["subtype"] != "success" || h.b.SessionID() != "thr-forked" {
+			t.Fatalf("fork failed: resp=%v sid=%q", resp, h.b.SessionID())
+		}
+		if forkParams["threadId"] != "thr-src" {
+			t.Fatalf("unexpected thread/fork params: %v", forkParams)
+		}
+
+		// ForkSession / Resume 消费一次后清空，后续 /clear 应新建 thread/start。
+		h.sendInbound(map[string]any{"type": "user", "uuid": "u-clr", "message": map[string]any{"content": "/clear"}})
+		h.waitEvent(func(m map[string]any) bool {
+			return m["type"] == "conversation_reset" && m["new_conversation_id"] == "thr-new"
+		})
+		if startCalls != 1 {
+			t.Fatalf("expected thread/start once after /clear, got %d", startCalls)
+		}
+	})
+}
+
+type permApprovalCase struct {
+	name      string
+	itemID    string
+	perms     any
+	resp      map[string]any
+	wantScope string
+	emptyPerm bool
+}
+
+func assertPermissionApprovalCase(t *testing.T, h *testHarness, tc permApprovalCase) {
+	t.Helper()
+	params := map[string]any{"threadId": "thr-1", "turnId": "t-1", "itemId": tc.itemID, "cwd": "/repo", "reason": "need write"}
+	if tc.perms != nil {
+		params["permissions"] = tc.perms
+	}
+	replyCh := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		replyCh <- h.srv.request("rpc-"+tc.itemID, "item/permissions/requestApproval", params)
+	}()
+	ctrl := h.waitEvent(func(m map[string]any) bool {
+		req, _ := m["request"].(map[string]any)
+		return m["type"] == "control_request" && req != nil && req["subtype"] == "can_use_tool" && req["tool_use_id"] == tc.itemID
+	})
+	reqBody := ctrl["request"].(map[string]any)
+	if reqBody["tool_name"] != "exec_command" || reqBody["decision_reason"] != "need write" || reqBody["permission_suggestions"] != nil {
+		t.Fatalf("unexpected permissions control_request: %v", reqBody)
+	}
+	h.sendPromptResp(ctrl["request_id"].(string), tc.resp)
+
+	rpcReply := <-replyCh
+	var res map[string]any
+	if json.Unmarshal(rpcReply.Result, &res) != nil {
+		t.Fatalf("unmarshal reply: %s", string(rpcReply.Result))
+	}
+	assertPermissionApprovalResult(t, res, tc)
+}
+
+func assertPermissionApprovalResult(t *testing.T, res map[string]any, tc permApprovalCase) {
+	t.Helper()
+	if tc.wantScope != "" && res["scope"] != tc.wantScope {
+		t.Fatalf("scope = %v, want %q", res["scope"], tc.wantScope)
+	}
+	if tc.wantScope == "" && res["scope"] != nil {
+		t.Fatalf("deny should omit scope, got %v", res)
+	}
+	gotPerms, _ := res["permissions"].(map[string]any)
+	if tc.emptyPerm != (len(gotPerms) == 0) {
+		t.Fatalf("permissions = %v, want empty=%v", gotPerms, tc.emptyPerm)
+	}
+}
+
+func TestPermissionsApprovalPrompts(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	permCases := []permApprovalCase{
+		{
+			name:      "allow_turn",
+			itemID:    "p-1",
+			perms:     map[string]any{"fileSystem": map[string]any{"write": []string{"/tmp"}}},
+			resp:      map[string]any{"behavior": "allow"},
+			wantScope: "turn",
+		},
+		{
+			name:      "allow_session",
+			itemID:    "p-2",
+			perms:     map[string]any{"network": true},
+			resp:      map[string]any{"behavior": "allow", "updatedPermissions": []any{map[string]any{"type": "addRules"}}},
+			wantScope: "session",
+		},
+		{
+			name:      "allow_empty_permissions",
+			itemID:    "p-3",
+			perms:     nil,
+			resp:      map[string]any{"behavior": "allow"},
+			wantScope: "turn",
+			emptyPerm: true,
+		},
+		{
+			name:      "deny",
+			itemID:    "p-4",
+			perms:     map[string]any{"network": true},
+			resp:      map[string]any{"behavior": "deny"},
+			emptyPerm: true,
+		},
+	}
+	for _, tc := range permCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertPermissionApprovalCase(t, h, tc)
+		})
+	}
+}
+
+func TestElicitationPrompts(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+
+	elReply1 := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		elReply1 <- h.srv.request("el-1", "mcpServer/elicitation/request", map[string]any{
+			"serverName":      "github",
+			"message":         "请输入凭据",
+			"mode":            "form",
+			"url":             "https://example.com/auth",
+			"requestedSchema": map[string]any{"type": "object"},
+		})
+	}()
+	elReq1 := h.waitEvent(func(m map[string]any) bool {
+		req, _ := m["request"].(map[string]any)
+		return m["type"] == "control_request" && req != nil && req["subtype"] == "elicitation"
+	})
+	body1 := elReq1["request"].(map[string]any)
+	if body1["mcp_server_name"] != "github" || body1["message"] != "请输入凭据" || body1["requested_schema"] == nil {
+		t.Fatalf("unexpected elicitation request: %v", body1)
+	}
+	h.sendPromptResp(elReq1["request_id"].(string), map[string]any{
+		"action":  "accept",
+		"content": map[string]any{"token": "sec"},
+	})
+	var r1 struct {
+		Action  string         `json:"action"`
+		Content map[string]any `json:"content"`
+	}
+	if err := json.Unmarshal((<-elReply1).Result, &r1); err != nil || r1.Action != "accept" || r1.Content["token"] != "sec" {
+		t.Fatalf("unexpected elicitation accept reply: %+v (%v)", r1, err)
+	}
+
+	elReply2 := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		elReply2 <- h.srv.request("el-2", "mcpServer/elicitation/request", map[string]any{"message": "confirm"})
+	}()
+	elReq2 := h.waitEvent(func(m map[string]any) bool {
+		req, _ := m["request"].(map[string]any)
+		return m["type"] == "control_request" && m["request_id"] != elReq1["request_id"] && req != nil && req["subtype"] == "elicitation"
+	})
+	if elReq2["request"].(map[string]any)["mcp_server_name"] != "Codex" {
+		t.Fatalf("empty serverName should fallback to Codex, got %v", elReq2["request"])
+	}
+	h.sendPromptResp(elReq2["request_id"].(string), map[string]any{})
+	var r2 struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal((<-elReply2).Result, &r2); err != nil || r2.Action != "cancel" {
+		t.Fatalf("empty elicitation response should default to cancel, got %+v (%v)", r2, err)
+	}
+}
+
+func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
+	denied := []string{"exec_command(rm *)", "file_change"}
+	if !isToolDenied("exec_command", denied) || !isToolDenied("file_change", denied) {
+		t.Fatal("isToolDenied should match exact and prefix(rule)")
+	}
+	if isToolDenied("exec_command_extra", denied) || isToolDenied("web_search", denied) {
+		t.Fatal("isToolDenied matched unrelated tool")
+	}
+
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "deny-set",
+		"request": map[string]any{
+			"subtype":  "apply_flag_settings",
+			"settings": map[string]any{"permissions": map[string]any{"deny": []string{" exec_command(rm *) ", "file_change"}}},
+		},
+	})
+	h.waitControlResp("deny-set")
+
+	cmdReply := h.srv.request("deny-cmd", "item/commandExecution/requestApproval", map[string]any{
+		"threadId": "thr-1", "turnId": "t-1", "itemId": "i-cmd", "command": "rm -rf /tmp/x",
+	})
+	fcReply := h.srv.request("deny-fc", "item/fileChange/requestApproval", map[string]any{
+		"threadId": "thr-1", "turnId": "t-1", "itemId": "i-fc", "grantRoot": "/repo",
+	})
+	if !strings.Contains(string(cmdReply.Result), `"decline"`) || !strings.Contains(string(fcReply.Result), `"decline"`) {
+		t.Fatalf("denied tools should auto-decline: cmd=%s fc=%s", string(cmdReply.Result), string(fcReply.Result))
+	}
+	for _, m := range h.outBuf.Lines() {
+		if m["type"] == "control_request" {
+			t.Fatalf("denied tools must not emit control_request: %v", m)
+		}
+	}
+
+	// 清空 deny 规则后应恢复弹窗确认。
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "deny-clear",
+		"request": map[string]any{
+			"subtype":  "apply_flag_settings",
+			"settings": map[string]any{"permissions": map[string]any{"deny": []string{}}},
+		},
+	})
+	h.waitControlResp("deny-clear")
+
+	allowCh := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		allowCh <- h.srv.request("allow-cmd", "item/commandExecution/requestApproval", map[string]any{
+			"threadId": "thr-1", "turnId": "t-1", "itemId": "i-cmd-2", "command": "ls",
+		})
+	}()
+	ctrl := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+	h.sendPromptResp(ctrl["request_id"].(string), map[string]any{"behavior": "allow"})
+	if reply := <-allowCh; !strings.Contains(string(reply.Result), `"accept"`) {
+		t.Fatalf("cleared deny list should prompt and accept, got %s", string(reply.Result))
+	}
+}
+
+func TestControlEndSessionCancelsPromptsAndInterruptsTurn(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "on-request"}})
+	exitCh := make(chan int, 1)
+	go func() {
+		exitCh <- h.b.WaitExit(h.b.rpcDone())
+	}()
+
+	turnReady := make(chan struct{})
+	intrCh := make(chan map[string]any, 1)
+	h.srv.on("turn/start", func(id, _ json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-end-1", "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-end-1"}})
+		close(turnReady)
+	})
+	h.srv.on("turn/interrupt", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		intrCh <- m
+		h.srv.reply(id, map[string]any{})
+	})
+
+	h.sendInbound(map[string]any{"type": "user", "uuid": "u-end", "message": map[string]any{"content": "working"}})
+	<-turnReady
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "system" && m["subtype"] == "init"
+	})
+
+	elReplyCh := make(chan bridgekit.RPCMessage, 1)
+	go func() {
+		elReplyCh <- h.srv.request("el-end", "mcpServer/elicitation/request", map[string]any{"serverName": "s", "message": "wait"})
+	}()
+	elReq := h.waitEvent(func(m map[string]any) bool { return m["type"] == "control_request" })
+
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "end-1",
+		"request":    map[string]any{"subtype": "end_session"},
+	})
+
+	h.waitEvent(func(m map[string]any) bool {
+		return m["type"] == "control_cancel_request" && m["request_id"] == elReq["request_id"]
+	})
+	if reply := <-elReplyCh; !strings.Contains(string(reply.Result), `"cancel"`) {
+		t.Fatalf("pending elicitation should cancel on end_session, got %s", string(reply.Result))
+	}
+	select {
+	case intr := <-intrCh:
+		if intr["threadId"] != "thr-1" || intr["turnId"] != "turn-end-1" {
+			t.Fatalf("unexpected turn/interrupt params: %v", intr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/interrupt on end_session")
+	}
+
+	endResp := h.waitControlResp("end-1")
+	if endResp["subtype"] != "success" || !h.b.Closing.Load() {
+		t.Fatalf("end_session response=%v closing=%v", endResp, h.b.Closing.Load())
+	}
+	select {
+	case code := <-exitCh:
+		if code != 0 {
+			t.Fatalf("WaitExit returned %d, want 0", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for RequestExit(0)")
+	}
+}

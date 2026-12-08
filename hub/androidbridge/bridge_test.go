@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -1321,4 +1322,306 @@ func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *test
 	if rep.Error != "fallback message" || len(rep.Result) != 0 {
 		t.Fatalf("出错应只返回 error 字段，实际 %+v", rep)
 	}
+}
+
+func startTCPAcceptLoop(t *testing.T, payload string) (net.Listener, string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen tcp: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte(payload))
+			_ = conn.Close()
+		}
+	}()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatalf("split listen addr: %v", err)
+	}
+	return ln, port
+}
+
+func answerTestResolve(h *harness, cb callMsg) {
+	if cb.Method != callResolve {
+		return
+	}
+	addrsByHost := map[string][]string{
+		"multi.example.com":  {"127.0.0.2", "127.0.0.1"},
+		"allbad.example.com": {"127.0.0.2", "127.0.0.3"},
+		"empty.example.com":  {},
+	}
+	if cb.Host == "err.example.com" {
+		_ = h.sendRaw(map[string]any{"method": "answer", "id": cb.ID, "error": "dns failed"})
+		return
+	}
+	if addrs, ok := addrsByHost[cb.Host]; ok {
+		_ = h.sendRaw(map[string]any{"method": "answer", "id": cb.ID, "addrs": addrs})
+	}
+}
+
+func startResolveResponder(t *testing.T, h *harness) {
+	t.Helper()
+	stopCB := make(chan struct{})
+	t.Cleanup(func() { close(stopCB) })
+	go func() {
+		for {
+			select {
+			case <-stopCB:
+				return
+			case cb := <-h.callbackCh:
+				answerTestResolve(h, cb)
+			}
+		}
+	}()
+}
+
+func assertDialDNSError(t *testing.T, dial func(context.Context, string) (net.Conn, error), addr string) {
+	t.Helper()
+	_, err := dial(context.Background(), addr)
+	if err == nil {
+		t.Fatalf("%s expected DNS error, got nil", addr)
+	}
+	var dnsErr *net.DNSError
+	if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
+		t.Fatalf("%s expected *net.DNSError{IsNotFound:true}, got %T %v", addr, err, err)
+	}
+}
+
+// 经 callResolve 解析并拨号：首位地址连接被拒时回退到下一个可达地址并成功建连，全部不可达、空列表或错误均返回相应错误。
+func TestBridgeDialResolveFallbackAndErrors(t *testing.T) {
+	h := startHarness(t)
+	h.initDefault(nil)
+
+	ln, port := startTCPAcceptLoop(t, "pong")
+	if probeConn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.2", port), time.Second); err == nil {
+		_ = probeConn.Close()
+		t.Skip("loopback 127.0.0.2 unexpectedly accepted connection on 127.0.0.1 listener port")
+	}
+
+	startResolveResponder(t, h)
+	h.mu.Lock()
+	dial := h.dial
+	h.mu.Unlock()
+
+	// 多 IP 回退：127.0.0.2 不可达后自动切到 127.0.0.1 成功连接并可读写数据
+	conn, err := dial(context.Background(), net.JoinHostPort("multi.example.com", port))
+	if err != nil {
+		t.Fatalf("multi-IP fallback dial failed: %v", err)
+	}
+	got, err := io.ReadAll(conn)
+	_ = conn.Close()
+	if err != nil || string(got) != "pong" {
+		t.Fatalf("unexpected fallback conn payload=%q err=%v", got, err)
+	}
+
+	// 传入字面 IP 时直接拨号，不经过 callResolve
+	ipConn, err := dial(context.Background(), net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		t.Fatalf("direct IP dial failed: %v", err)
+	}
+	_ = ipConn.Close()
+
+	// 全部解析地址不可达及监听关闭后均返回错误
+	if c, err := dial(context.Background(), net.JoinHostPort("allbad.example.com", port)); err == nil {
+		_ = c.Close()
+		t.Fatal("expected error when all resolved addresses are unreachable")
+	}
+	_ = ln.Close()
+	if c, err := dial(context.Background(), net.JoinHostPort("multi.example.com", port)); err == nil {
+		_ = c.Close()
+		t.Fatal("expected error after listener closed")
+	}
+
+	assertDialDNSError(t, dial, net.JoinHostPort("empty.example.com", port))
+	assertDialDNSError(t, dial, net.JoinHostPort("err.example.com", port))
+	if _, err := dial(context.Background(), "missing-port"); err == nil {
+		t.Fatal("expected SplitHostPort error")
+	}
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := dial(canceledCtx, net.JoinHostPort("slow.example.com", port)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func waitTwoCallbackMethods(t *testing.T, ch <-chan callMsg) {
+	t.Helper()
+	seen := map[string]bool{}
+	deadline := time.After(5 * time.Second)
+	for len(seen) < 2 {
+		select {
+		case cb := <-ch:
+			seen[cb.Method] = true
+		case <-deadline:
+			t.Fatalf("timed out waiting for callbacks, seen=%v", seen)
+		}
+	}
+}
+
+// 关机时 cleanup/failCalls 立即关闭所有挂起中的反向回调通道，避免等待 30s 超时而挂死。
+func TestBridgeShutdownFailsPendingCalls(t *testing.T) {
+	h := startHarness(t)
+	h.initDefault(nil)
+
+	h.mu.Lock()
+	auth := h.auth
+	dial := h.dial
+	h.mu.Unlock()
+
+	authErrCh := make(chan error, 1)
+	go func() {
+		_, err := auth.Resolve("alice@example.com", "")
+		authErrCh <- err
+	}()
+	dialErrCh := make(chan error, 1)
+	go func() {
+		_, err := dial(context.Background(), "pending.example.com:22")
+		dialErrCh <- err
+	}()
+
+	waitTwoCallbackMethods(t, h.callbackCh)
+
+	rep := decodeAs[mobile.OKReply](t, h.request(map[string]any{"method": "shutdown"}))
+	if !rep.OK {
+		t.Fatalf("shutdown reply unexpected: %+v", rep)
+	}
+	// 关闭写端，避免测试结束清理再次向已退出的无缓冲管道写入而阻塞。
+	_ = h.inW.Close()
+
+	for _, item := range []struct {
+		name string
+		ch   <-chan error
+	}{
+		{"auth.Resolve", authErrCh},
+		{"dial", dialErrCh},
+	} {
+		select {
+		case err := <-item.ch:
+			if err == nil {
+				t.Fatalf("%s expected error on shutdown, got nil", item.name)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s did not unblock promptly after shutdown", item.name)
+		}
+	}
+}
+
+// init 完成前触发的 onKeyMatched 先缓冲在 pendingMatched，init 完成后统一派发并写入中枢设备状态。
+func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
+	dir := t.TempDir()
+
+	// 先初始化并写入一台直连设备，持久化到配置目录。
+	h1 := startHarness(t)
+	h1.initDefault(map[string]any{"dir": dir})
+	p := decodeAs[mobile.Probed](t, h1.call("probe.via", map[string]any{
+		"target": "alice@example.com",
+		"via":    sshlink.ViaDirect,
+	}))
+	added := decodeAs[mobile.AddReply](t, h1.call("add", map[string]any{"token": p.Token}))
+	hostID := added.ID
+	_ = h1.request(map[string]any{"method": "shutdown"})
+	_ = h1.inW.Close()
+
+	// 第二次启动：在 NewPorts 阶段（core 尚未赋值）模拟 onKeyMatched 提前到达，验证 init 完成后正确落盘。
+	t.Cleanup(assets.ResetExternal)
+	dev2 := hubtest.NewDevices()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	h2 := &harness{
+		t:          t,
+		dev:        dev2,
+		inW:        inW,
+		done:       make(chan error, 1),
+		pending:    map[int64]chan json.RawMessage{},
+		changedCh:  make(chan uint64, 64),
+		eventCh:    make(chan mobile.Event, 64),
+		callbackCh: make(chan callMsg, 16),
+	}
+	opts := Options{
+		Idle: time.Minute,
+		NewPorts: func(
+			_ sshlink.Resolver,
+			_ func(context.Context, string) (net.Conn, error),
+			onKeyMatched func(hID, kID string),
+		) (hub.Ports, *sshlink.Links, error) {
+			// 空参数忽略，有效事件在 init 完成前先入 pendingMatched 缓冲。
+			onKeyMatched("", "ignored")
+			onKeyMatched(hostID, "")
+			onKeyMatched(hostID, "k-preinit")
+			return hub.Ports{Conn: dev2, Files: dev2, Local: dev2}, nil, nil
+		},
+	}
+	go func() {
+		err := Run(inR, outW, opts)
+		_ = outW.Close()
+		h2.done <- err
+	}()
+	readerDone := make(chan struct{})
+	helloReady := make(chan helloMsg, 1)
+	go h2.readLoop(outR, helloReady, readerDone)
+	select {
+	case <-helloReady:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for second hello")
+	}
+	t.Cleanup(func() {
+		_ = h2.sendRaw(map[string]any{"method": "shutdown", "id": h2.allocID()})
+		_ = inW.Close()
+		select {
+		case <-h2.done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("second bridge did not exit on cleanup")
+		}
+		<-readerDone
+	})
+
+	h2.initDefault(map[string]any{"dir": dir})
+	snap, _ := h2.fullState()
+	for len(snap.Devices) == 1 && snap.Devices[0].Key != "k-preinit" {
+		h2.waitChangedAfter(snap.Seq)
+		snap, _ = h2.fullState()
+	}
+	if len(snap.Devices) != 1 || snap.Devices[0].Key != "k-preinit" {
+		t.Fatalf("pendingMatched not applied after init: %+v", snap.Devices)
+	}
+}
+
+// 未知管道方法、未初始化时调用受保护方法（call）以及非法 init 参数、未知 RPC 方法均返回协议错误。
+func TestBridgeProtocolErrorsAndUninitializedCalls(t *testing.T) {
+	h := startHarness(t)
+
+	assertReplyErr := func(req map[string]any, wantSub string) {
+		t.Helper()
+		raw := h.requestRaw(req)
+		var rep replyMsg
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatalf("decode reply %s: %v", raw, err)
+		}
+		if !strings.Contains(rep.Error, wantSub) || len(rep.Result) != 0 {
+			t.Fatalf("request %v reply = %+v, want error containing %q", req, rep, wantSub)
+		}
+	}
+
+	// 未知顶层方法
+	assertReplyErr(map[string]any{"method": "no_such_method"}, "unknown method: no_such_method")
+
+	// init 前调用受保护的 call 方法
+	assertReplyErr(map[string]any{"method": "call", "call": "state.delta", "params": map[string]any{"since": 0}}, "core not initialized")
+	assertReplyErr(map[string]any{"method": "call", "call": "device.add", "params": map[string]any{"target": "me@box", "via": sshlink.ViaDirect}}, "core not initialized")
+
+	// 非法 init 参数不会误标为已初始化
+	assertReplyErr(map[string]any{"method": "init", "params": "bad-json-type"}, "invalid init params")
+	assertReplyErr(map[string]any{"method": "call", "call": "state.delta"}, "core not initialized")
+
+	// 正常初始化后：缺少 call 方法名、未知 RPC 方法返回各自错误
+	h.initDefault(nil)
+	assertReplyErr(map[string]any{"method": "call", "call": ""}, "missing call method")
+	assertReplyErr(map[string]any{"method": "call", "call": "no.such.rpc"}, "unknown method")
 }

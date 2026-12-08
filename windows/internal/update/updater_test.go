@@ -3,9 +3,14 @@ package update
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -267,6 +272,176 @@ func TestCancel(t *testing.T) {
 	f.src.gate, f.src.progress, f.Changed = nil, nil, nil
 	if st := f.do(f.Update); !f.exited {
 		t.Errorf("after cancel: %+v", st)
+	}
+}
+
+func TestCancelIgnoredWhenNotDownloading(t *testing.T) {
+	assertNoChange := func(t *testing.T, f *fixture, wantPhase Phase, wantStep Step, wantReason string) {
+		t.Helper()
+		var changes atomic.Int32
+		f.Changed = func() { changes.Add(1) }
+		f.Cancel()
+		st := f.Status()
+		if changes.Load() != 0 {
+			t.Fatalf("Cancel in %v/%v triggered %d changes", wantPhase, wantStep, changes.Load())
+		}
+		if st.Phase != wantPhase || st.Step != wantStep || st.Reason != wantReason {
+			t.Fatalf("status %+v, want phase=%v step=%v reason=%q", st, wantPhase, wantStep, wantReason)
+		}
+	}
+
+	t.Run("Idle", func(t *testing.T) {
+		assertNoChange(t, newFixture(t, newManifest(812)), Idle, Ready, "")
+	})
+	t.Run("UpToDate", func(t *testing.T) {
+		f := newFixture(t, newManifest(800))
+		f.do(f.Check)
+		assertNoChange(t, f, UpToDate, Ready, "")
+	})
+	t.Run("CheckFailed", func(t *testing.T) {
+		f := newFixture(t, newManifest(812))
+		f.src.err = errors.New("网络不可达")
+		f.do(f.Check)
+		assertNoChange(t, f, CheckFailed, Ready, "网络不可达")
+	})
+	t.Run("Available/Ready", func(t *testing.T) {
+		f := newFixture(t, newManifest(812))
+		f.do(f.Check)
+		assertNoChange(t, f, Available, Ready, "")
+		if st := f.do(f.Update); !f.exited || st.Step != Installing {
+			t.Fatalf("after ignored cancel Update failed: %+v", st)
+		}
+	})
+	t.Run("Available/Failed", func(t *testing.T) {
+		f := newFixture(t, newManifest(812))
+		f.do(f.Check)
+		f.src.err = errors.New("校验失败")
+		f.do(f.Update)
+		assertNoChange(t, f, Available, Failed, "校验失败")
+	})
+}
+
+// trackedDownloadSource 包装真实 Client，在首轮下载取消后保持可控的退出栅栏，
+// 用于验证重触 Update 严格等待上一轮清完 .part 并退出（<-prev）才开始。
+type trackedDownloadSource struct {
+	*Client
+	manifest    *Manifest
+	partPath    string
+	clientDone1 chan struct{}
+	allowExit1  chan struct{}
+	entered2    chan struct{}
+
+	mu       sync.Mutex
+	attempts int
+	events   []string
+	partAt1  bool
+	partAt2  bool
+}
+
+func (s *trackedDownloadSource) Manifest(context.Context) (*Manifest, error) { return s.manifest, nil }
+
+func (s *trackedDownloadSource) Download(ctx context.Context, p Package, dest string, progress func(int64)) error {
+	s.mu.Lock()
+	s.attempts++
+	n := s.attempts
+	s.events = append(s.events, fmt.Sprintf("enter-%d", n))
+	if n == 2 {
+		_, err := os.Stat(s.partPath)
+		s.partAt2 = err == nil
+		close(s.entered2)
+	}
+	s.mu.Unlock()
+
+	err := s.Client.Download(ctx, p, dest, progress)
+	if n == 1 {
+		_, statErr := os.Stat(s.partPath)
+		s.mu.Lock()
+		s.partAt1 = statErr == nil
+		s.mu.Unlock()
+		close(s.clientDone1)
+		<-s.allowExit1
+	}
+
+	s.mu.Lock()
+	s.events = append(s.events, fmt.Sprintf("exit-%d", n))
+	s.mu.Unlock()
+	return err
+}
+
+func TestCancelAndRestartSerializesPartCleanup(t *testing.T) {
+	const firstHalf = "half-of-msi"
+	const fullBody = "half-of-msi-and-the-rest"
+
+	var reqCount atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reqCount.Add(1) == 1 {
+			w.Write([]byte(firstHalf))
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
+		w.Write([]byte(fullBody))
+	}))
+	defer srv.Close()
+
+	m := &Manifest{VersionCode: 812, VersionName: "0.7.6", MSI: &Package{
+		File: "Zeta-v0.7.6.msi", URL: srv.URL + "/Zeta-v0.7.6.msi", Size: int64(len(fullBody)), SHA256: digest(fullBody),
+	}}
+	f := newFixture(t, m)
+	partPath := filepath.Join(f.Dir, m.MSI.File+".part")
+	src := &trackedDownloadSource{
+		Client:      &Client{},
+		manifest:    m,
+		partPath:    partPath,
+		clientDone1: make(chan struct{}),
+		allowExit1:  make(chan struct{}),
+		entered2:    make(chan struct{}),
+	}
+	f.Source = src
+	f.do(f.Check)
+
+	downloading := make(chan struct{})
+	var markDownloading sync.Once
+	f.Changed = func() {
+		if st := f.Status(); st.Step == Downloading && st.Done > 0 {
+			markDownloading.Do(func() { close(downloading) })
+		}
+	}
+
+	f.Update()
+	<-downloading
+	if _, err := os.Stat(partPath); err != nil {
+		t.Fatalf("expected .part during first download: %v", err)
+	}
+
+	// 取消后立即重触：新下载必须等待上一轮下载退出并清完 .part 后才进入
+	f.Cancel()
+	f.Update()
+	<-src.clientDone1
+	select {
+	case <-src.entered2:
+		t.Fatal("second download entered before first download exited")
+	default:
+	}
+	close(src.allowExit1)
+	f.Wait()
+
+	wantEvents := []string{"enter-1", "exit-1", "enter-2", "exit-2"}
+	if !slices.Equal(src.events, wantEvents) {
+		t.Fatalf("events = %v, want %v", src.events, wantEvents)
+	}
+	if src.partAt1 || src.partAt2 {
+		t.Fatalf("stale .part remained: atExit1=%v atEnter2=%v", src.partAt1, src.partAt2)
+	}
+	assertOnly(t, f.Dir, m.MSI.File)
+	got, err := os.ReadFile(filepath.Join(f.Dir, m.MSI.File))
+	if err != nil || string(got) != fullBody {
+		t.Fatalf("downloaded = %q, err = %v", got, err)
+	}
+	if !f.exited || len(f.installed) != 1 || f.installed[0] != filepath.Join(f.Dir, m.MSI.File) {
+		t.Fatalf("installed = %q, exited = %v", f.installed, f.exited)
 	}
 }
 
