@@ -122,9 +122,6 @@ type AgentTreeReader struct {
 	regMu sync.Mutex
 	regs  map[string]*subagentRegEntry
 
-	msgMu    sync.Mutex
-	msgNodes map[string]*nodeMessagesCache
-
 	snapMu    sync.Mutex
 	snaps     map[string]*agentTreeSnapEntry
 	ownedDirs map[string][]string // sessionKey -> 已触及节点 ID，供 Forget 精准淘汰
@@ -143,7 +140,6 @@ func NewAgentTreeReader(cache *SharedCache, now func() time.Time) *AgentTreeRead
 		cache:     cache,
 		now:       now,
 		regs:      map[string]*subagentRegEntry{},
-		msgNodes:  map[string]*nodeMessagesCache{},
 		snaps:     map[string]*agentTreeSnapEntry{},
 		ownedDirs: map[string][]string{},
 	}
@@ -177,9 +173,7 @@ func (r *AgentTreeReader) Forget(agyDir, sessionID string) {
 		r.cache.DeleteDir(subDir)
 		r.cache.DeleteDir(msgDir)
 		r.cache.DeleteTranscript(TranscriptPath(agyDir, nid))
-		r.msgMu.Lock()
-		delete(r.msgNodes, msgDir)
-		r.msgMu.Unlock()
+		r.cache.DeleteMessages(msgDir)
 
 		prefix := subDir + string(os.PathSeparator)
 		r.regMu.Lock()
@@ -308,9 +302,16 @@ type discoveredNode struct {
 	parentID       string
 	depth          int
 	reg            *rawSubagentReg
+	regMtimeNs     int64
 	rawCallArgs    map[string]any
+	spawnAt        string
 	spawnStepIndex int
 	orderIndex     int
+}
+
+type subagentRegLoaded struct {
+	reg     rawSubagentReg
+	mtimeNs int64
 }
 
 type agyDiscoveredTree struct {
@@ -392,7 +393,7 @@ func (r *AgentTreeReader) discoverSessionTree(
 	queue := []string{sessionID}
 	depthOf := map[string]int{sessionID: 0}
 
-	addNode := func(cid, pid string, reg *rawSubagentReg, args map[string]any) {
+	addNode := func(cid, pid string, reg *rawSubagentReg, regMtimeNs int64, args map[string]any, spawnAt string) {
 		if !IsSessionID(cid) || cid == sessionID || cid == pid {
 			return
 		}
@@ -413,10 +414,14 @@ func (r *AgentTreeReader) discoverSessionTree(
 		if reg != nil && n.reg == nil {
 			cp := *reg
 			n.reg = &cp
+			n.regMtimeNs = regMtimeNs
 			n.spawnStepIndex = reg.SpawnStepIndex
 		}
 		if args != nil && n.rawCallArgs == nil {
 			n.rawCallArgs = args
+		}
+		if spawnAt != "" && n.spawnAt == "" {
+			n.spawnAt = spawnAt
 		}
 	}
 
@@ -431,7 +436,7 @@ func (r *AgentTreeReader) expandDiscoveredNode(
 	db dbCacheEntry,
 	entry *agentTreeSnapEntry,
 	tree *agyDiscoveredTree,
-	addNode func(cid, pid string, reg *rawSubagentReg, args map[string]any),
+	addNode func(cid, pid string, reg *rawSubagentReg, regMtimeNs int64, args map[string]any, spawnAt string),
 ) {
 	entry.dbStamps[cur] = db.stamps[cur]
 	entry.dbChildren[cur] = slices.Clone(db.children[cur])
@@ -441,9 +446,9 @@ func (r *AgentTreeReader) expandDiscoveredNode(
 	subDir := subagentsDirPath(agyDir, cur)
 	entry.subagentDirs[subDir] = fsutil.StatDir(subDir)
 	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
-		for _, reg := range r.loadSubagentRegs(subDir, regNames, entry.subagentFiles) {
-			cp := reg
-			addNode(reg.ConversationID, cur, &cp, nil)
+		for _, item := range r.loadSubagentRegs(subDir, regNames, entry.subagentFiles) {
+			cp := item.reg
+			addNode(cp.ConversationID, cur, &cp, item.mtimeNs, nil, "")
 		}
 	}
 
@@ -452,12 +457,12 @@ func (r *AgentTreeReader) expandDiscoveredNode(
 	tree.scans[cur] = scan
 	if scan != nil {
 		for _, c := range scan.invokedCalls {
-			addNode(c.childID, cur, nil, c.rawArgs)
+			addNode(c.childID, cur, nil, 0, c.rawArgs, c.createdAt)
 		}
 	}
 
 	for _, ch := range db.children[cur] {
-		addNode(ch, cur, nil, nil)
+		addNode(ch, cur, nil, 0, nil, "")
 	}
 }
 
@@ -617,10 +622,11 @@ func evaluateTreeNodes(
 		stop := resolveNodeStop(rows, parentEndsMap[pid], msgErrors[nid], nid, lastStepAt, stops.killed[nid])
 		failure, failNextAt := resolveAgentFailure(tr, stop, stops.killed[nid], now)
 		recordNext(failNextAt)
+		terminalFailure := resolveTerminalAgentFailure(tr, stop, stops.killed[nid], failure)
 
 		ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
 		stopAllAt := stops.effectiveStopAll[nid]
-		resumedAfterStopAll := !stopAllAt.IsZero() && isAfterTime(lastStepAt, stopAllAt)
+		resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, dn.regMtimeNs, dn.spawnAt, stopAllAt)
 		hasAnyDesc := hasRunningDesc[nid] || hasWaitingDesc[nid] || hasStoppedDesc[nid]
 		stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasAnyDesc)
 
@@ -629,7 +635,7 @@ func evaluateTreeNodes(
 
 		status, waitReason := computeNodeStatus(
 			stops.killed[nid], stops.ancestorKilled[nid], cleanlyCompleted,
-			failure, stoppedByNotice, ownTurnIdle,
+			terminalFailure, stoppedByNotice, ownTurnIdle,
 			tr, hasRunningDesc[nid], hasWaitingDesc[nid],
 		)
 		propagateDescendantFlags(pid, nid, status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
@@ -644,6 +650,37 @@ func evaluateTreeNodes(
 	}
 	slices.Reverse(alerts)
 	return builtByID, alerts, nextAlertAt
+}
+
+// resolveTerminalAgentFailure 仅在存在权威停止信号或不可重试的 ERROR_MESSAGE 时返回终态失败，
+// 普通步骤 status=="ERROR" 静置超时只挂在 node.Failure 用于告警，不触发不可逆的 AgentNodeFailed。
+func resolveTerminalAgentFailure(tr *transcriptSummary, stop subagentStopState, killed bool, stepFailure *sessionproto.AgentFailure) *sessionproto.AgentFailure {
+	if killed {
+		return nil
+	}
+	if stop.stopped == SubagentFailed {
+		if stepFailure != nil {
+			return stepFailure
+		}
+		return sessionproto.ClassifyAgentFailure(cmp.Or(stop.reason, "model error"))
+	}
+	if hasTerminalTranscriptError(tr) {
+		return stepFailure
+	}
+	return nil
+}
+
+func isResumedAfterStopAll(lastStepAt string, regMtimeNs int64, spawnAt string, stopAllAt time.Time) bool {
+	if stopAllAt.IsZero() {
+		return false
+	}
+	if lastStepAt != "" {
+		return isAfterTime(lastStepAt, stopAllAt)
+	}
+	if regMtimeNs > 0 && time.Unix(0, regMtimeNs).After(stopAllAt) {
+		return true
+	}
+	return isAfterTime(spawnAt, stopAllAt)
 }
 
 func nodeLastStepAt(tr *transcriptSummary, row dbSummaryRow, hasRow bool) string {
@@ -933,8 +970,8 @@ func nodeTranscriptMetrics(
 	return steps, activity, activityKind, summary, trMtimeMs, updatedAt
 }
 
-func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fsutil.FileStat) []rawSubagentReg {
-	var regs []rawSubagentReg
+func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fsutil.FileStat) []subagentRegLoaded {
+	var regs []subagentRegLoaded
 	for _, name := range names {
 		path := filepath.Join(subDir, name)
 		st := fsutil.StatFile(path)
@@ -946,13 +983,13 @@ func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOu
 		if !ok || !IsSessionID(reg.ConversationID) {
 			continue
 		}
-		regs = append(regs, reg)
+		regs = append(regs, subagentRegLoaded{reg: reg, mtimeNs: st.MtimeNs})
 	}
-	slices.SortStableFunc(regs, func(a, b rawSubagentReg) int {
-		if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
+	slices.SortStableFunc(regs, func(a, b subagentRegLoaded) int {
+		if c := cmp.Compare(a.reg.SpawnStepIndex, b.reg.SpawnStepIndex); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.ConversationID, b.ConversationID)
+		return cmp.Compare(a.reg.ConversationID, b.reg.ConversationID)
 	})
 	return regs
 }
@@ -981,73 +1018,8 @@ func (r *AgentTreeReader) readSubagentRegCached(path string, st fsutil.FileStat)
 	return reg, ok
 }
 
-func (r *AgentTreeReader) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
-	r.msgMu.Lock()
-	defer r.msgMu.Unlock()
-	if nc := r.msgNodes[msgDir]; nc != nil {
-		return nc
-	}
-	if len(r.msgNodes) >= agentMsgCacheMaxNodes {
-		clear(r.msgNodes)
-	}
-	nc := &nodeMessagesCache{msgs: map[string]*cachedAgentMsg{}}
-	r.msgNodes[msgDir] = nc
-	return nc
-}
-
 func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
-	names, exists := r.cache.ReadDirJSONNames(msgDir)
-	if !exists {
-		return nil, nil, fsutil.FileStat{}
-	}
-	nc := r.getOrCreateMsgNode(msgDir)
-
-	var readMap map[string]bool
-	var readStat fsutil.FileStat
-	if includeBodies {
-		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
-	}
-
-	// 筛出尚未缓存（或曾以轻量模式跳过正文预览、现需补读预览）的不可变消息文件
-	var needRead []string
-	var cached []*cachedAgentMsg
-	nc.mu.Lock()
-	for _, name := range names {
-		if name == "read.json" {
-			continue
-		}
-		if hit := nc.msgs[name]; hit != nil && (!includeBodies || !hit.deferred) {
-			cached = append(cached, hit)
-			continue
-		}
-		needRead = append(needRead, name)
-	}
-	nc.mu.Unlock()
-
-	if len(needRead) == 0 {
-		return cached, readMap, readStat
-	}
-
-	// 磁盘 I/O 全部在锁外执行
-	loaded := make(map[string]*cachedAgentMsg, len(needRead))
-	for _, name := range needRead {
-		path := filepath.Join(msgDir, name)
-		var m *cachedAgentMsg
-		if includeBodies {
-			m = parseAgentMessageFile(path, name)
-		} else {
-			m = probeAgentMessageSignals(path, name)
-		}
-		loaded[name] = m
-		cached = append(cached, m)
-	}
-
-	nc.mu.Lock()
-	for name, m := range loaded {
-		nc.msgs[name] = m
-	}
-	nc.mu.Unlock()
-	return cached, readMap, readStat
+	return r.cache.readNodeMessages(msgDir, includeBodies)
 }
 
 func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, fsutil.FileStat) {
@@ -1417,21 +1389,28 @@ func (r *AgentTreeReader) ProgressFromSnapshot(agyDir, parentID, rootID string, 
 		if e, ok := parentSubagentEnds(agyDir, parentID).errors[rootNode.ID]; ok {
 			stop.errorAt = e.at
 		}
+		msgs, _, _ := r.readNodeMessages(messagesDirPath(agyDir, parentID), false)
+		for _, m := range msgs {
+			if m != nil && !m.skip && m.isError && m.errorTargetID == rootNode.ID && m.tsTime.After(stop.errorAt) {
+				stop.errorAt = m.tsTime
+			}
+		}
 	}
 	return buildSubagentProgress(rootNode, subtree, stop), true
 }
 
 func (r *AgentTreeReader) loadStandaloneParentSignals(
 	agyDir, parentID, rootID string,
-) (pEnds subagentEnds, msgErr subagentError, stopAllAt time.Time, reg *rawSubagentReg) {
+) (pEnds subagentEnds, msgErr subagentError, stopAllAt time.Time, reg *rawSubagentReg, regMtimeNs int64) {
 	if !IsSessionID(parentID) {
-		return pEnds, msgErr, stopAllAt, nil
+		return pEnds, msgErr, stopAllAt, nil, 0
 	}
 	pEnds = parentSubagentEnds(agyDir, parentID)
 	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), rootID+".json")
 	if st := fsutil.StatFile(subFile); st.Exists && st.Regular {
 		if parsed, ok := r.readSubagentRegCached(subFile, st); ok {
 			reg = &parsed
+			regMtimeNs = st.MtimeNs
 		}
 	}
 	msgs, _, _ := r.readNodeMessages(messagesDirPath(agyDir, parentID), false)
@@ -1446,7 +1425,7 @@ func (r *AgentTreeReader) loadStandaloneParentSignals(
 			stopAllAt = m.tsTime
 		}
 	}
-	return pEnds, msgErr, stopAllAt, reg
+	return pEnds, msgErr, stopAllAt, reg, regMtimeNs
 }
 
 func summarizeChildSnapStatuses(childSnap *sessionproto.AgentTreeSnapshot) (descendants []sessionproto.AgentTreeNode, hasRunning, hasWaiting, hasStopped bool) {
@@ -1480,21 +1459,22 @@ func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string)
 	childSnap := r.ReadSummary(agyDir, rootID)
 	tr, _ := r.cache.ReadTranscriptSummary(agyDir, rootID)
 	scan := r.cache.ReadIncrementalScan(agyDir, rootID)
-	pEnds, msgErr, stopAllAt, reg := r.loadStandaloneParentSignals(agyDir, parentID, rootID)
+	pEnds, msgErr, stopAllAt, reg, regMtimeNs := r.loadStandaloneParentSignals(agyDir, parentID, rootID)
 
 	lastStepAt := nodeLastStepAt(tr, row, hasRow)
 	isKilled := (reg != nil && reg.State == "SUBAGENT_STATE_KILLED") || (hasRow && bool(row.Killed)) || pEnds.killed[rootID]
 	stop := resolveNodeStop(db.rows, pEnds, msgErr, rootID, lastStepAt, isKilled)
 	failure, _ := resolveAgentFailure(tr, stop, isKilled, r.now())
+	terminalFailure := resolveTerminalAgentFailure(tr, stop, isKilled, failure)
 
 	descendants, hasRunningDesc, hasWaitingDesc, hasStoppedDesc := summarizeChildSnapStatuses(childSnap)
 	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
-	resumedAfterStopAll := !stopAllAt.IsZero() && isAfterTime(lastStepAt, stopAllAt)
-	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || hasRunningDesc || hasWaitingDesc || hasStoppedDesc)
+	resumedAfterStopAll := isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt)
+	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasRunningDesc || hasWaitingDesc || hasStoppedDesc)
 
 	status, waitReason := computeNodeStatus(
 		isKilled, false, false,
-		failure, stoppedByNotice, ownTurnIdle,
+		terminalFailure, stoppedByNotice, ownTurnIdle,
 		tr, hasRunningDesc, hasWaitingDesc,
 	)
 
@@ -1535,8 +1515,10 @@ func buildSubagentProgress(rootNode sessionproto.AgentTreeNode, subtree []sessio
 	}
 	if !running {
 		switch rootNode.Status {
-		case sessionproto.AgentNodeKilled, sessionproto.AgentNodeStopped:
+		case sessionproto.AgentNodeKilled:
 			prog.Stopped = SubagentKilled
+		case sessionproto.AgentNodeStopped:
+			prog.Stopped = SubagentStopped
 		case sessionproto.AgentNodeFailed:
 			prog.Stopped = SubagentFailed
 			if rootNode.Failure != nil {
@@ -1846,7 +1828,7 @@ func (r *AgentTreeReader) subagentFoundFromID(
 				switch prog.Stopped {
 				case SubagentFailed:
 					meta.Failed = true
-				case SubagentKilled:
+				case SubagentKilled, SubagentStopped:
 					meta.Stopped = true
 				default:
 					meta.Finished = true
@@ -1909,7 +1891,8 @@ func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan 
 	subDir := subagentsDirPath(agyDir, parentID)
 	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
 		regs := r.loadSubagentRegs(subDir, regNames, map[string]fsutil.FileStat{})
-		for _, reg := range regs {
+		for _, item := range regs {
+			reg := item.reg
 			if !IsSessionID(reg.ConversationID) || reg.ConversationID == parentID || seen[reg.ConversationID] {
 				continue
 			}

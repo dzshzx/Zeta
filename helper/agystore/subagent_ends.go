@@ -15,8 +15,9 @@ import (
 
 // 子代理停下的原因（SubagentProgress.Stopped）。
 const (
-	SubagentFailed = "failed" // 父会话收到「encountered an error」通知：上游报错，首轮没起来或中途停了
-	SubagentKilled = "killed" // 被 manage_subagents 的 kill / kill_all 终止，或摘要库记了 killed
+	SubagentFailed  = "failed"  // 父会话收到「encountered an error」通知：上游报错，首轮没起来或中途停了
+	SubagentKilled  = "killed"  // 被 manage_subagents 的 kill / kill_all 终止，或摘要库记了 killed
+	SubagentStopped = "stopped" // 收到全停通知中断，仍可通过 send_message 唤醒
 )
 
 // subagentErrorRe 匹配 agy 1.5.20 投递给父会话的子代理报错通知（SYSTEM_MESSAGE 里的一条 [Message]），例如
@@ -251,9 +252,9 @@ func (sc *endsScan) applyErrors(st rawStep) {
 		errs = map[string]subagentError{}
 	}
 	for _, m := range matches {
-		at, err := time.Parse(time.RFC3339, m[1])
-		if err != nil {
-			at, _ = time.Parse(time.RFC3339, st.CreatedAt)
+		at, ok := parseAgyTime(m[1])
+		if !ok {
+			at, _ = parseAgyTime(st.CreatedAt)
 		}
 		id := strings.ToLower(m[2])
 		if !IsSessionID(id) {
@@ -326,7 +327,7 @@ func resolveSubagentStop(rows map[string]dbSummaryRow, ends subagentEnds, nid, l
 	if !ok || (hasRow && isRowRunning(row)) {
 		return subagentStopState{}
 	}
-	if last, err := time.Parse(time.RFC3339, lastStepAt); err == nil && last.After(e.at) {
+	if isAfterTime(lastStepAt, e.at) {
 		return subagentStopState{}
 	}
 	return subagentStopState{stopped: SubagentFailed, reason: e.text, errorAt: e.at}

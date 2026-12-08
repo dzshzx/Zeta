@@ -33,7 +33,7 @@ type SubagentProgress struct {
 	Progress string
 	ToolUses int
 	Summary  string
-	// Stopped 是根子代理没在跑的原因：SubagentFailed（报错停了）、SubagentKilled（被终止）；正常收尾或还在跑时为空。
+	// Stopped 是根子代理没在跑的原因：SubagentFailed（报错停了）、SubagentKilled（被终止）、SubagentStopped（收到全停通知中断）；正常收尾或还在跑时为空。
 	Stopped string
 	// Error 是 Stopped 为 SubagentFailed 时父会话收到的报错原因。
 	Error string
@@ -434,6 +434,7 @@ type subagentCall struct {
 	rawArgs   map[string]any
 	childID   string
 	output    string
+	createdAt string
 }
 
 func (c subagentCall) matchesToolUse(toolUse string) bool {

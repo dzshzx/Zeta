@@ -102,6 +102,8 @@ type swarmExternalStat struct {
 	db     fsutil.FileStat
 	wal    fsutil.FileStat
 	parent fsutil.FileStat
+	msgDir fsutil.FileStat
+	subDir fsutil.FileStat
 }
 
 func readSwarmExternalStat(agyDir, sessionID string) swarmExternalStat {
@@ -110,6 +112,8 @@ func readSwarmExternalStat(agyDir, sessionID string) swarmExternalStat {
 		db:     fsutil.StatFile(dbPath),
 		wal:    fsutil.StatFile(dbPath + "-wal"),
 		parent: fsutil.StatFile(TranscriptPath(agyDir, sessionID)),
+		msgDir: fsutil.StatDir(messagesDirPath(agyDir, sessionID)),
+		subDir: fsutil.StatDir(subagentsDirPath(agyDir, sessionID)),
 	}
 }
 
@@ -237,6 +241,9 @@ func (r *SwarmReader) Forget(agyDir, sessionID string) {
 	r.cache.DeleteSmallFile(filepath.Join(dir, "swarm.json"))
 	r.cache.DeleteSmallFile(filepath.Join(dir, "members.json"))
 	r.cache.DeleteSmallFile(filepath.Join(dir, "plan.json"))
+	msgDir := messagesDirPath(agyDir, sessionID)
+	r.cache.DeleteDir(msgDir)
+	r.cache.DeleteMessages(msgDir)
 	delete(r.boards, filepath.Join(dir, "board.jsonl"))
 }
 
@@ -308,8 +315,9 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 
 	rows := readDBRows(agyDir)
 	parentEnds := parentSubagentEnds(agyDir, sessionID)
+	msgErrors, stopAllAt := r.readParentMessageSignals(agyDir, sessionID)
 	head := boardHeadSeq(rawMsgs)
-	members, alerts, workingCount, nextAlertAt := buildMemberDetails(roster, names, rawMsgs, derived, trs, rows, parentEnds, head, now)
+	members, alerts, workingCount, nextAlertAt := buildMemberDetails(agyDir, sessionID, roster, names, rawMsgs, derived, trs, rows, parentEnds, msgErrors, stopAllAt, head, now)
 
 	snap := &SwarmSnapshot{
 		SessionID:    sessionID,
@@ -477,7 +485,31 @@ func (r *SwarmReader) readMemberTranscripts(agyDir string, roster rawSwarmRoster
 	return trs
 }
 
+func (r *SwarmReader) readParentMessageSignals(agyDir, sessionID string) (map[string]subagentError, time.Time) {
+	msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, sessionID), false)
+	if len(msgs) == 0 {
+		return nil, time.Time{}
+	}
+	msgErrors := map[string]subagentError{}
+	var stopAllAt time.Time
+	for _, m := range msgs {
+		if m == nil || m.skip {
+			continue
+		}
+		if m.isError && m.errorTargetID != "" {
+			if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
+				msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+			}
+		}
+		if m.isStopAllNotice && m.tsTime.After(stopAllAt) {
+			stopAllAt = m.tsTime
+		}
+	}
+	return msgErrors, stopAllAt
+}
+
 func buildMemberDetails(
+	agyDir, sessionID string,
 	roster rawSwarmRoster,
 	names []string,
 	rawMsgs []rawBoardMsg,
@@ -485,6 +517,8 @@ func buildMemberDetails(
 	trs []*transcriptSummary,
 	rows map[string]dbSummaryRow,
 	parentEnds subagentEnds,
+	msgErrors map[string]subagentError,
+	stopAllAt time.Time,
 	head int,
 	now time.Time,
 ) ([]SwarmMemberDetail, []SwarmAlert, int, time.Time) {
@@ -503,7 +537,7 @@ func buildMemberDetails(
 			continue
 		}
 		tr := trs[i]
-		detail, trMtimeNs, failNextAt := buildMemberDetail(name, m, tr, rows, parentEnds, rawMsgs, derived, head, now)
+		detail, trMtimeNs, failNextAt := buildMemberDetail(agyDir, sessionID, name, m, tr, rows, parentEnds, msgErrors, stopAllAt, rawMsgs, derived, head, now)
 		members = append(members, detail)
 		if !detail.Killed && !detail.IsRoleWorker && detail.Role != "coordinator" && detail.Status == "working" {
 			workingCount++
@@ -527,25 +561,35 @@ func buildMemberDetails(
 }
 
 func buildMemberDetail(
-	name string,
+	agyDir, sessionID, name string,
 	m *rawSwarmMember,
 	tr *transcriptSummary,
 	rows map[string]dbSummaryRow,
 	parentEnds subagentEnds,
+	msgErrors map[string]subagentError,
+	stopAllAt time.Time,
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
 	head int,
 	now time.Time,
 ) (SwarmMemberDetail, int64, time.Time) {
-	lastStepAt := ""
-	if tr != nil {
-		lastStepAt = tr.LastStepAt
-	}
-	stop := resolveSubagentStop(rows, parentEnds, m.ConversationID, lastStepAt)
-	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED" || stop.stopped == SubagentKilled
+	row, hasRow := rows[m.ConversationID]
+	lastStepAt := nodeLastStepAt(tr, row, hasRow)
+	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED" ||
+		(hasRow && bool(row.Killed)) || parentEnds.killed[m.ConversationID]
+	stop := resolveNodeStop(rows, parentEnds, msgErrors[m.ConversationID], m.ConversationID, lastStepAt, killed)
 	role := SwarmRoleOf(name, m.Role)
 	roleWorker := IsSwarmRoleWorker(name, m.Role)
-	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr)
+	var regMtimeNs int64
+	if lastStepAt == "" && !stopAllAt.IsZero() && IsSessionID(m.ConversationID) {
+		if st := fsutil.StatFile(filepath.Join(subagentsDirPath(agyDir, sessionID), m.ConversationID+".json")); st.Exists && st.Regular {
+			regMtimeNs = st.MtimeNs
+		}
+	}
+	stoppedByNotice := !killed && stop.stopped != SubagentFailed &&
+		m.ConversationID != "" && m.ConversationID != sessionID && role != "coordinator" &&
+		!stopAllAt.IsZero() && !isResumedAfterStopAll(lastStepAt, regMtimeNs, "", stopAllAt)
+	status := memberStatusOf(killed, stop.stopped, m.WakeMode, tr, stoppedByNotice)
 
 	unread := max(0, head-m.LastReadSeq)
 	var effChannels []string
@@ -937,13 +981,16 @@ func resolveChannelMentions(
 	return res.channels, viaChannel
 }
 
-// memberStatusOf 是成员的状态：已终止为 killed；父会话收到报错通知且之后无新步骤时不计为工作中（waiting）；
+// memberStatusOf 是成员的状态：已终止为 killed；父会话收到报错/全停通知或存在不可重试的 ERROR_MESSAGE 终态失败时脱离工作中（waiting）；
 // 记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
-func memberStatusOf(killed bool, stopped, wakeMode string, tr *transcriptSummary) string {
+func memberStatusOf(killed bool, stopped, wakeMode string, tr *transcriptSummary, stoppedByNotice bool) string {
 	if killed {
 		return "killed"
 	}
-	if stopped == SubagentFailed {
+	if stopped == SubagentFailed || stopped == SubagentStopped || stoppedByNotice {
+		return "waiting"
+	}
+	if hasTerminalTranscriptError(tr) {
 		return "waiting"
 	}
 	if tr != nil && !tr.Unreadable {

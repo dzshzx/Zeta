@@ -438,7 +438,9 @@ func inReviveGrace(now, revivedAt time.Time, prog agystore.SubagentProgress) boo
 		return false
 	}
 	// 如果报错时间戳明显晚于唤醒时刻，说明唤醒后又新报了一次错，直接退出宽限按新错计数。
-	return prog.Stopped == "" || (prog.Stopped == agystore.SubagentFailed && !prog.ErrorAt.After(revivedAt.Add(time.Second)))
+	return prog.Stopped == "" ||
+		prog.Stopped == agystore.SubagentStopped ||
+		(prog.Stopped == agystore.SubagentFailed && !prog.ErrorAt.After(revivedAt.Add(time.Second)))
 }
 
 func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) {
@@ -454,6 +456,10 @@ func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) 
 		if inReviveGrace(b.Now(), t.revivedAt, prog) {
 			t.idlePolls = 0
 			t.failPolls = 0
+			return
+		}
+		if prog.Stopped == agystore.SubagentStopped {
+			b.finishActiveTask(id, "stopped", prog.Summary)
 			return
 		}
 		if prog.Stopped == agystore.SubagentFailed {
@@ -558,7 +564,7 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		reader   *agystore.AgentTreeReader
 		treeSnap *sessionproto.AgentTreeSnapshot
 	)
-	if status == "completed" && b.agyDir != "" {
+	if stopReason != "cancelled" && b.agyDir != "" {
 		reader = b.getAgentTreeReader()
 		treeSnap = reader.ReadSummary(b.agyDir, parent)
 	}
@@ -572,12 +578,17 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 			if prog.Running || (snap.async && !prog.Known) {
 				continue
 			}
-			if inReviveGrace(now, snap.revivedAt, prog) {
+			if snap.async && inReviveGrace(now, snap.revivedAt, prog) {
 				continue
 			}
-			item.summary = prog.Summary
-			if prog.Stopped != "" {
-				item.status, item.summary = stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog)
+			if prog.Known {
+				item.status = "completed"
+				item.summary = prog.Summary
+				if prog.Stopped != "" {
+					item.status, item.summary = stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog)
+				}
+				toFinish = append(toFinish, item)
+				continue
 			}
 		}
 		toFinish = append(toFinish, item)
@@ -594,10 +605,12 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 
 // stoppedTaskStatus 把子代理停下的原因换成 task_notification 的 status。
 func stoppedTaskStatus(stopped string) string {
-	if stopped == agystore.SubagentKilled {
+	switch stopped {
+	case agystore.SubagentKilled, agystore.SubagentStopped:
 		return "stopped"
+	default:
+		return "failed"
 	}
-	return "failed"
 }
 
 func stoppedTaskSummary(prog agystore.SubagentProgress) string {

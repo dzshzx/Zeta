@@ -3,6 +3,7 @@ package agybridge
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -284,4 +285,210 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 	h.waitOut("revive grace expired failed", func(ev map[string]any) bool {
 		return ev["subtype"] == "task_notification" && ev["task_id"] == childID && ev["status"] == "failed"
 	})
+}
+
+func TestReviveGraceProtectsSubagentStopped(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	b.SetNowFunc(func() time.Time { return now })
+	b.activeTasks = map[string]*bgTask{
+		stopTaskA: {id: stopTaskA, taskType: "local_agent", async: true, revivedAt: now},
+		stopTaskB: {id: stopTaskB, taskType: "local_agent", async: true, revivedAt: now},
+	}
+
+	// SubagentStopped 在宽限期内不得被误杀，而 SubagentKilled 仍应跳过宽限立即收口
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentStopped, Summary: "stopped earlier"})
+	b.applyPolledProgress(stopTaskB, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentKilled})
+	if b.activeTasks[stopTaskA] == nil {
+		t.Fatalf("宽限期内 SubagentStopped 不应被秒杀")
+	}
+	if b.activeTasks[stopTaskB] != nil {
+		t.Fatalf("SubagentKilled 应跳过宽限立即结束")
+	}
+
+	// 超过宽限期仍停留在 SubagentStopped 时，应按 stopped 收口
+	now = now.Add(subagentReviveGrace + time.Second)
+	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentStopped, Summary: "still stopped"})
+	if b.activeTasks[stopTaskA] != nil {
+		t.Fatalf("宽限期过期后 SubagentStopped 应收口: %+v", b.activeTasks[stopTaskA])
+	}
+	got := taskNotifications(t, &out)
+	if ev := got[stopTaskA]; ev == nil || ev["status"] != "stopped" {
+		t.Fatalf("stopTaskA notification = %v, want stopped", ev)
+	}
+	if ev := got[stopTaskB]; ev == nil || ev["status"] != "stopped" {
+		t.Fatalf("stopTaskB notification = %v, want stopped", ev)
+	}
+}
+
+func TestReconcileActiveTasksAfterTurnErrorPreservesAsync(t *testing.T) {
+	const (
+		parentID     = "aaaaaaaa-0000-4000-8000-000000000071"
+		runningID    = "c1c1c1c1-0000-4000-8000-000000000071"
+		unwrittenID  = "c2c2c2c2-0000-4000-8000-000000000072"
+		revivedID    = "c3c3c3c3-0000-4000-8000-000000000073"
+		completedID  = "c4c4c4c4-0000-4000-8000-000000000074"
+		syncFailedID = "c5c5c5c5-0000-4000-8000-000000000075"
+	)
+	agyDir := agystore.Dir(t.TempDir())
+	now := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
+
+	writeSubagent := func(id, role string, lines ...string) {
+		subDir := filepath.Join(agyDir, "brain", parentID, ".system_generated", "subagents")
+		if err := os.MkdirAll(subDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(subDir, id+".json"), []byte(`{"conversationId":"`+id+`","subagentDescriptor":{"typeName":"self","role":"`+role+`"},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":1}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := agystore.TranscriptPath(agyDir, id)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSubagent(runningID, "Running", `{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:59:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`)
+	writeSubagent(revivedID, "Revived", `{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:58:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=old\n</SYSTEM_MESSAGE>"}`)
+	writeSubagent(completedID, "Completed",
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:58:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=do\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T12:59:30Z","content":"all done"}`,
+	)
+	// 给 revivedID 写入历史全停通知，使其在执行树中呈 SubagentStopped
+	msgDir := filepath.Join(agyDir, "brain", parentID, ".system_generated", "messages")
+	if err := os.MkdirAll(msgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(msgDir, "notice.json"), []byte(`{"id":"notice","sender":"system","recipient":"`+parentID+`","timestamp":"2026-12-08T12:58:30Z","content":"[Notice] All your subagents and background tasks have been stopped."}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// runningID 更新时间晚于 notice
+	_ = os.WriteFile(agystore.TranscriptPath(agyDir, runningID), []byte(`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T12:59:50Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`+"\n"), 0o644)
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.agyDir = agyDir
+	b.SetSessionID(parentID)
+	b.SetNowFunc(func() time.Time { return now })
+	b.activeTasks = map[string]*bgTask{
+		runningID:    {id: runningID, taskType: "local_agent", async: true},
+		unwrittenID:  {id: unwrittenID, taskType: "local_agent", async: true},
+		revivedID:    {id: revivedID, taskType: "local_agent", async: true, revivedAt: now.Add(-2 * time.Second)},
+		completedID:  {id: completedID, taskType: "local_agent", async: true},
+		syncFailedID: {id: syncFailedID, taskType: "local_agent", async: false},
+	}
+
+	b.reconcileActiveTasksAfterTurn("", errors.New("parent turn failed"))
+
+	if b.activeTasks[runningID] == nil || b.activeTasks[unwrittenID] == nil || b.activeTasks[revivedID] == nil {
+		t.Fatalf("父 turnErr 时仍在运行/未落盘/宽限期异步任务不应被误杀: active=%+v", b.activeTasks)
+	}
+	if b.activeTasks[completedID] != nil || b.activeTasks[syncFailedID] != nil {
+		t.Fatalf("已完成与同步未知任务应已收口: active=%+v", b.activeTasks)
+	}
+	got := taskNotifications(t, &out)
+	if ev := got[completedID]; ev == nil || ev["status"] != "completed" || ev["summary"] != "all done" {
+		t.Fatalf("completedID 应按自身终态 completed 收口: %v", ev)
+	}
+	if ev := got[syncFailedID]; ev == nil || ev["status"] != "failed" {
+		t.Fatalf("同步任务在 turnErr 时应按 failed 收口: %v", ev)
+	}
+
+	// 拿不到执行树（agyDir 为空）且 turnErr != nil 时，仍按 failed 收口
+	var out2, acpOut2 bytes.Buffer
+	b2 := newTestBridge(&out2, &acpOut2)
+	b2.activeTasks = map[string]*bgTask{
+		runningID: {id: runningID, taskType: "local_agent", async: true},
+	}
+	b2.reconcileActiveTasksAfterTurn("", errors.New("parent turn failed"))
+	if len(b2.activeTasks) != 0 {
+		t.Fatalf("无执行树且 turnErr!=nil 时应全部收口: %+v", b2.activeTasks)
+	}
+	if ev := taskNotifications(t, &out2)[runningID]; ev == nil || ev["status"] != "failed" {
+		t.Fatalf("无执行树时 turnErr 应标 failed: %v", ev)
+	}
+}
+
+func TestSettleSubagentCallFailedWithConversationIDNotAsync(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.curStream = b.newTurnStream()
+
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"call_fail_sub","name":"invoke_subagent","kind":"other","status":"in_progress","rawInput":{"Role":"Probe","TypeName":"self","Prompt":"p"}}`))
+	b.onToolUpdate(json.RawMessage(`{"toolCallId":"call_fail_sub","name":"invoke_subagent","kind":"other","status":"failed","content":[{"type":"content","content":{"type":"text","text":"failed to launch {\"conversationId\":\"` + stopTaskA + `\"}"}}]}`))
+
+	if b.activeTasks[stopTaskA] != nil {
+		t.Fatalf("失败的 invoke_subagent 即使输出含 conversationId 也不得挂进异步跟踪: %+v", b.activeTasks[stopTaskA])
+	}
+	if ev := taskNotifications(t, &out)[stopTaskA]; ev == nil || ev["status"] != "failed" {
+		t.Fatalf("失败的 invoke_subagent 应直接以 failed 收口: %v", ev)
+	}
+}
+
+func TestPollAsyncTaskSurvivesRetryableAPIErrorsUntilDone(t *testing.T) {
+	const (
+		parentID = "aaaaaaaa-0000-4000-8000-000000000079"
+		childID  = "c9c9c9c9-0000-4000-8000-000000000079"
+	)
+	agyDir := agystore.Dir(t.TempDir())
+	base := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+	now := base
+
+	writeChild := func(lines ...string) {
+		p := agystore.TranscriptPath(agyDir, childID)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(p, now, now)
+	}
+	writeChild(
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T14:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=run\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T14:00:05Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): service unavailable"}`,
+	)
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.agyDir = agyDir
+	b.SetSessionID(parentID)
+	b.SetNowFunc(func() time.Time { return now })
+	b.activeTasks = map[string]*bgTask{
+		childID: {id: childID, taskType: "local_agent", async: true},
+	}
+
+	b.pollAsyncTasks()
+	if b.activeTasks[childID] == nil || len(taskNotifications(t, &out)) != 0 {
+		t.Fatalf("attempt 1 退避重试不应终止后台任务")
+	}
+
+	now = base.Add(90 * time.Second)
+	writeChild(
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T14:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=run\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T14:00:05Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): service unavailable"}`,
+		`{"step_index":2,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T14:01:25Z","error":"API error (attempt 2): transport error (Unavailable, HTTP 503): service unavailable"}`,
+		`{"step_index":3,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T14:01:28Z","content":"reminder"}`,
+	)
+	b.pollAsyncTasks()
+	b.pollAsyncTasks()
+	if b.activeTasks[childID] == nil || len(taskNotifications(t, &out)) != 0 {
+		t.Fatalf("attempt 2 + SYSTEM_SDK 超过 60s 仍不应误杀后台任务")
+	}
+
+	now = base.Add(150 * time.Second)
+	writeChild(
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T14:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=run\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T14:00:05Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): service unavailable"}`,
+		`{"step_index":2,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T14:01:25Z","error":"API error (attempt 2): transport error (Unavailable, HTTP 503): service unavailable"}`,
+		`{"step_index":3,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T14:01:28Z","content":"reminder"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T14:02:20Z","content":"Retry succeeded."}`,
+	)
+	b.pollAsyncTasks()
+	b.pollAsyncTasks()
+	if ev := taskNotifications(t, &out)[childID]; ev == nil || ev["status"] != "completed" || ev["summary"] != "Retry succeeded." {
+		t.Fatalf("重试恢复后应以 completed 收口: %v", ev)
+	}
 }

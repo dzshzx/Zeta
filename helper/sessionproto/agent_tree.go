@@ -300,8 +300,9 @@ func AgentMessageKindByDepth(fromDepth, toDepth int) string {
 	return "report"
 }
 
-// ClassifyAgentFailure 将失败文本归类为 quota 或 error；text 为空时返回 nil。
+// ClassifyAgentFailure 将失败文本归类为 quota 或 error；去除前后空白后为空时返回 nil。
 func ClassifyAgentFailure(text string) *AgentFailure {
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
 	}
