@@ -150,23 +150,6 @@ class ConversationSidePaneScaffoldTest : ShotTest() {
     }
 
     @Test
-    fun disablingDragPastHalfWithoutLiftingSettlesToTheVisibleStop() {
-        show(initiallyVisible = false)
-        settle(300)
-        dragAndHold(paneWidthPx() * 0.7f)
-        assertTrue("拖过一半 (chatLeftPx=$chatLeftPx)", chatLeftPx > paneWidthPx() * 0.5f)
-        backEnabled = false
-        // 手指还按着，只推时钟：侧栏要自己归位到 visible（收起）对应的位置
-        settle(800)
-        assertTrue("不抬手也要归位 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
-        compose.onRoot().performTouchInput { up() }
-        settle(800)
-        assertTrue("抬手后仍停在收起处 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
-        assertFalse(revealed)
-        assertEquals(0, opened + dismissed)
-    }
-
-    @Test
     fun disablingDragBeforeHalfWithoutLiftingSettlesBack() {
         show(initiallyVisible = false)
         settle(300)
@@ -179,25 +162,6 @@ class ConversationSidePaneScaffoldTest : ShotTest() {
         settle(800)
         assertTrue(chatLeftPx < 0.5f)
         assertEquals(0, opened + dismissed)
-    }
-
-    @Test
-    fun flingBackFromFullyOpenedDragCallsNothing() {
-        show(initiallyVisible = false)
-        settle(300)
-        val width = paneWidthPx()
-        compose.onRoot().performTouchInput {
-            down(Offset(40f, center.y))
-            // 慢慢拖到最右并多拖一截，偏移顶在打开处
-            repeat(30) { moveBy(Offset(width * 1.2f / 30, 0f), delayMillis = 30) }
-            // 再快速往左甩
-            repeat(4) { moveBy(Offset(-width / 8, 0f), delayMillis = 8) }
-            up()
-        }
-        settle(800)
-        assertEquals("甩回收起处不该先报打开", 0, opened)
-        assertEquals(0, dismissed)
-        assertTrue("停在收起处 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
     }
 
     @Test

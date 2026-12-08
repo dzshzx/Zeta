@@ -18,12 +18,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.shots.chatTurns
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,5 +163,34 @@ class FollowBottomTest : ShotTest() {
         compose.waitForIdle()
         assertFalse("取消编辑后不应自动恢复贴底", follow.following)
         assertTrue("取消编辑后应留在中间位置", list.canScrollForward)
+    }
+
+    /** 长对话向上翻离底部：浮出的「回到底部」圆钮与底栏圆钮同尺寸。 */
+    @Test
+    fun backToBottomButtonMatchesComposerBarButtonSize() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("长对话", chatTurns("b", 0 until 8))
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
+            }
+        }
+        settle()
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
+        settle()
+
+        val down =
+            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
+        val attach =
+            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
+        assertEquals("回到底部按钮宽度应与底栏圆钮一致", attach.width.value, down.width.value, 0.5f)
+        assertEquals("回到底部按钮高度应与底栏圆钮一致", attach.height.value, down.height.value, 0.5f)
     }
 }

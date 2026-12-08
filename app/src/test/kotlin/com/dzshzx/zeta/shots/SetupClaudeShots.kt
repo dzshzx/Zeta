@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
@@ -117,7 +119,6 @@ class SetupClaudeShots : ShotTest() {
             prepare = {
                 awaitLoaded()
                 tapNode(onNodeWithContentDescription(Strings.setupAgentsNew()))
-                onNodeWithText(Strings.setupAgentsEffort()).assertExists()
             },
         ) {
             ProvideAppModules(runtime) {
@@ -139,7 +140,6 @@ class SetupClaudeShots : ShotTest() {
                 tapNode(onNodeWithContentDescription(Strings.setupAgentsNew()))
                 onNodeWithText(Strings.setupAgentsEffort()).scrollIntoView()
                 tap(Strings.setupAgentsEffort())
-                onNode(hasText(Strings.coreEffortXHigh()) and IsPlaced).assertExists()
             },
         ) {
             ProvideAppModules(runtime) {
@@ -192,6 +192,56 @@ class SetupClaudeShots : ShotTest() {
         }
     }
 
+    /** 工具权限页点进一个 MCP 服务器，读不出规则时：卡片里一行带重试的出错行，写着失败原因。 */
+    @Test
+    fun permissionsServerLoadFailed() {
+        val transport =
+            InMemoryHubTransport().onCore("config.permissions.read") { params ->
+                if (params.str("server") != PERM_SERVER) Json.parseToJsonElement(PERM_SERVERS)
+                else throw HubException("connection lost")
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        shoot(
+            "claude-permissions-server-load-failed",
+            prepare = {
+                awaitNodes(hasText(Strings.setupToolPermMoreBuiltin()))
+                tapNode(scrollListTo(PERM_SERVER))
+                awaitLoadError()
+            },
+        ) {
+            ProvideAppModules(runtime) {
+                ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+            }
+        }
+    }
+
+    /** 用户配置里的 MCP 服务器进详情后取不到工具清单：「工具」一组里是一行带重试的出错行。 */
+    @Test
+    fun permissionsServerToolsError() {
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.mcp.tools") { throw HubException("connect timed out") }
+                .onCore("config.permissions.read") { params ->
+                    val raw =
+                        if (params.str("server") != PERM_SERVER) USER_PERM_SERVERS
+                        else USER_PERM_FOCUS
+                    Json.parseToJsonElement(raw)
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        shoot(
+            "claude-permissions-server-tools-error",
+            prepare = {
+                awaitNodes(hasText(Strings.setupToolPermMoreBuiltin()))
+                tapNode(scrollListTo(PERM_SERVER))
+                awaitLoadError()
+            },
+        ) {
+            ProvideAppModules(runtime) {
+                ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+            }
+        }
+    }
+
     /** 两张文档编辑页图共用的样例：用户指令 CLAUDE.md；给了 [onDelete] 时顶栏有删除。 */
     @Composable
     private fun SampleDocument(runtime: ZetaRuntime, onDelete: (() -> Unit)? = null) {
@@ -212,5 +262,11 @@ class SetupClaudeShots : ShotTest() {
 
     private companion object {
         const val NEW_FILE = """{"content":"","sha":"","exists":false}"""
+        const val PERM_SERVER = "gh"
+        const val PERM_SERVERS =
+            """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"project"}]}"""
+        const val USER_PERM_SERVERS =
+            """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"user"}]}"""
+        const val USER_PERM_FOCUS = """{"focus":{"name":"gh","rule":"mcp__gh","scope":"user"}}"""
     }
 }

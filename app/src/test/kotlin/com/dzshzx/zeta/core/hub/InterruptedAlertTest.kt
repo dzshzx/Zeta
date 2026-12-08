@@ -62,8 +62,7 @@ class InterruptedAlertTest {
                 home = home.path,
                 defaultCwd = home.path,
                 via = RemoteHost.Via.Direct,
-                hostKey =
-                    probeHubHostKey(key, assetsDir, tempDir, target) { closers += it::shutdown },
+                hostKey = server.hostKey,
                 connected = true,
             )
         val runDir = File(tempDir, "hub").apply { mkdirs() }

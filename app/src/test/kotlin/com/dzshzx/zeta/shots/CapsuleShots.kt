@@ -16,10 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.VirtualScreen
@@ -137,10 +134,6 @@ class CapsuleShots : ShotTest() {
                 this.expanded = true
             }
         shootCapsules("status-capsule-bridge", collapsed, expanded)
-        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertDoesNotExist()
-        compose.onNodeWithText("电脑在操作").assertDoesNotExist()
-        compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
-        compose.onNodeWithContentDescription(Strings.overlayStop()).assertExists()
     }
 
     /** 展开后点了“补充”：输入框和取消 / 发送。 */

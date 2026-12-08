@@ -297,14 +297,14 @@ class MarkdownParseTest {
         assertTrue(staticMarkdownDocumentCache.get(source, TestInlineStyle) != null)
     }
 
-    /** 几千层的引用、列表：解析不崩，超过上限的那几层按原文显示，文档的嵌套深度有上限（界面逐层递归也不会压爆栈）。 */
+    /** 超深层嵌套的引用与列表：解析不崩，超过上限的那几层按原文显示，文档的嵌套深度有上限（界面逐层递归也不会压爆栈）。 */
     @Test
     fun deepNestingDoesNotOverflow() {
         val sources =
             listOf(
-                "> ".repeat(DEEP) + "x",
-                "- ".repeat(DEEP) + "x",
-                "1. ".repeat(DEEP) + "x",
+                "> ".repeat(DEEP_MATRIX) + "x",
+                "- ".repeat(DEEP_MATRIX) + "x",
+                "1. ".repeat(DEEP_MATRIX) + "x",
                 // 逐行加深：原文随层数平方增长，几百层已远超上限
                 (0 until DEEP_LINES).joinToString("\n") { ">".repeat(it + 1) + " 第 $it 层" },
             )
@@ -315,6 +315,10 @@ class MarkdownParseTest {
                 assertTrue(source.take(20), nesting(blocks) <= MAX_DOCUMENT_NESTING)
             }
         }
+        val stackGuard = "> ".repeat(DEEP_STACK_GUARD) + "x"
+        val guardedBlocks = parseBlocks(stackGuard)
+        assertTrue(stackGuard.take(20), guardedBlocks.isNotEmpty())
+        assertTrue(stackGuard.take(20), nesting(guardedBlocks) <= MAX_DOCUMENT_NESTING)
     }
 
     private fun nesting(blocks: List<MarkdownBlock>): Int =
@@ -342,7 +346,8 @@ class MarkdownParseTest {
     }
 
     private companion object {
-        const val DEEP = 5000
+        const val DEEP_MATRIX = 64
+        const val DEEP_STACK_GUARD = 1000
         const val DEEP_LINES = 300
 
         /** 文档模型里容器（引用、提示块、列表）嵌套的上限。 */

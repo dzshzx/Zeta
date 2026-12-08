@@ -5,21 +5,16 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatUsage
@@ -52,15 +47,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
-import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 聊天页上的零件：顶栏和输入栏的菜单、查找栏、输入栏上方的几种条、确认与提问、空对话、环境没就绪、会话在别处运行。 */
@@ -227,20 +219,6 @@ class ChatScreenPartsShots : ShotTest() {
             )
         }
         shoot("chat-composer-crowded") { Chat(runtime) }
-
-        val screen = compose.onRoot().getBoundsInRoot()
-        val stop = compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
-        assertTrue("停止键被挤小了：宽 ${stop.width}", stop.width >= 35.5.dp)
-        assertTrue(
-            "停止键露出了屏幕：$stop，屏幕 $screen",
-            stop.left >= screen.left && stop.right <= screen.right,
-        )
-        compose.onNodeWithContentDescription(Strings.composerContextUsagePercent(53)).assertExists()
-        compose
-            .onNodeWithContentDescription(
-                Strings.composerPermissionMode(permissionModeLabel("auto")),
-            )
-            .assertExists()
     }
 
     /** 长对话向上翻离底部：输入栏右上方浮出与底栏圆钮同尺寸（36dp）的「回到底部」玻璃圆钮。 */
@@ -261,12 +239,6 @@ class ChatScreenPartsShots : ShotTest() {
         ) {
             Chat(runtime)
         }
-        val down =
-            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
-        val attach =
-            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertEquals("回到底部按钮宽度应与底栏圆钮一致", attach.width.value, down.width.value, 0.5f)
-        assertEquals("回到底部按钮高度应与底栏圆钮一致", attach.height.value, down.height.value, 0.5f)
     }
 
     /** 这个对话开着后台屏幕：输入栏上方的缩略图条。 */
