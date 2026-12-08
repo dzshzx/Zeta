@@ -1023,34 +1023,6 @@ object Strings {
     fun settingsDefaultsSandboxMode(): String = catalog.say("settingsDefaultsSandboxMode")
 
     /**
-     * 「逐项审核」
-     *
-     * Antigravity 工具放行：request-review。
-     */
-    fun settingsAgyToolPermRequestReview(): String = catalog.say("settingsAgyToolPermRequestReview")
-
-    /**
-     * 「沙箱内放行」
-     *
-     * Antigravity 工具放行：proceed-in-sandbox。
-     */
-    fun settingsAgyToolPermSandbox(): String = catalog.say("settingsAgyToolPermSandbox")
-
-    /**
-     * 「全部放行」
-     *
-     * Antigravity 工具放行：always-proceed。
-     */
-    fun settingsAgyToolPermAlways(): String = catalog.say("settingsAgyToolPermAlways")
-
-    /**
-     * 「严格」
-     *
-     * Antigravity 工具放行：strict。
-     */
-    fun settingsAgyToolPermStrict(): String = catalog.say("settingsAgyToolPermStrict")
-
-    /**
      * 「权限模式：{mode}」
      *
      * 输入栏权限模式按钮的无障碍说明。
@@ -17772,20 +17744,6 @@ object Strings {
      * 自动压缩计数范围使用内置默认时的选项名。
      */
     fun settingsDefaultsAutoCompactScopeDefault(): String = catalog.say("settingsDefaultsAutoCompactScopeDefault")
-
-    /**
-     * 「全量上下文」
-     *
-     * 自动压缩计数范围选项 total（按全量上下文 token 计数）。
-     */
-    fun settingsDefaultsAutoCompactScopeTotal(): String = catalog.say("settingsDefaultsAutoCompactScopeTotal")
-
-    /**
-     * 「前缀后正文」
-     *
-     * 自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。
-     */
-    fun settingsDefaultsAutoCompactScopeBodyAfterPrefix(): String = catalog.say("settingsDefaultsAutoCompactScopeBodyAfterPrefix")
 
     /**
      * 「多代理执行树」

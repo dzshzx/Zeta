@@ -473,7 +473,7 @@ func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
 
 // matchUsedCommands 从用户正文里找出命中的有效命令/技能，保持出现顺序并去重；普通消息无触发符时零反序列化短路。
 func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawCommandMeta {
-	allowDollar := harness == sessionproto.HarnessCodex
+	allowDollar := harnessdef.For(harness).Caps().DollarSkillTrigger
 	tokens := sessionproto.ScanCommandTokens(text, allowDollar)
 	if len(tokens) == 0 {
 		return nil

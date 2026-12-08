@@ -112,8 +112,8 @@ private struct DefaultsSection: View {
                 }
                 if info.caps.toolPermission {
                     Picker("默认工具放行", selection: toolPermissionBinding(defaults)) {
-                        ForEach(toolPermissions(defaults), id: \.self) {
-                            Text(ConfigLabels.toolPermission($0)).tag($0)
+                        ForEach(toolPermissionChoices(defaults), id: \.value) {
+                            Text($0.label).tag($0.value)
                         }
                     }
                     .disabled(store.working)
@@ -238,22 +238,25 @@ private struct DefaultsSection: View {
         .disabled(store.working)
     }
 
-    /// 设着的默认工具放行；没写时是逐项审核（settings.json 的 toolPermission 不写时的那档）。
+    /// 设着的默认工具放行；没写时取首项（settings.json 的 toolPermission 不写时的那档）。
     private func currentToolPermission(_ defaults: ConfigDefaults) -> String {
         let value = defaults.toolPermission ?? ""
-        return value.isEmpty ? "request-review" : value
+        return value.isEmpty ? (info.resolvedToolPermissionOptions.first?.value ?? "request-review") : value
     }
 
-    private func toolPermissions(_ defaults: ConfigDefaults) -> [String] {
-        let all = info.toolPermissions, current = currentToolPermission(defaults)
-        return all.contains(current) ? all : all + [current]
+    private func toolPermissionChoices(_ defaults: ConfigDefaults) -> [HarnessInfo.Option] {
+        let options = info.resolvedToolPermissionOptions
+        let current = currentToolPermission(defaults)
+        return options.contains { $0.value == current }
+            ? options
+            : options + [HarnessInfo.Option(value: current, label: current)]
     }
 
     private func toolPermissionBinding(_ defaults: ConfigDefaults) -> Binding<String> {
         Binding {
             currentToolPermission(defaults)
         } set: { value in
-            if info.toolPermissions.contains(value) {
+            if info.resolvedToolPermissionOptions.contains(where: { $0.value == value }) {
                 store.setDefault("config.defaults.setToolPermission", ["value": value])
             }
         }

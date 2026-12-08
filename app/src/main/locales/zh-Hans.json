@@ -767,22 +767,6 @@
   "@settingsDefaultsSandboxMode": {
     "description": "设备页 Codex「新对话默认」的一行：sandbox_mode。"
   },
-  "settingsAgyToolPermRequestReview": "逐项审核",
-  "@settingsAgyToolPermRequestReview": {
-    "description": "Antigravity 工具放行：request-review。"
-  },
-  "settingsAgyToolPermSandbox": "沙箱内放行",
-  "@settingsAgyToolPermSandbox": {
-    "description": "Antigravity 工具放行：proceed-in-sandbox。"
-  },
-  "settingsAgyToolPermAlways": "全部放行",
-  "@settingsAgyToolPermAlways": {
-    "description": "Antigravity 工具放行：always-proceed。"
-  },
-  "settingsAgyToolPermStrict": "严格",
-  "@settingsAgyToolPermStrict": {
-    "description": "Antigravity 工具放行：strict。"
-  },
   "composerPermissionMode": "权限模式：{mode}",
   "@composerPermissionMode": {
     "description": "输入栏权限模式按钮的无障碍说明。",
@@ -13016,14 +13000,6 @@
   "settingsDefaultsAutoCompactScopeDefault": "默认",
   "@settingsDefaultsAutoCompactScopeDefault": {
     "description": "自动压缩计数范围使用内置默认时的选项名。"
-  },
-  "settingsDefaultsAutoCompactScopeTotal": "全量上下文",
-  "@settingsDefaultsAutoCompactScopeTotal": {
-    "description": "自动压缩计数范围选项 total（按全量上下文 token 计数）。"
-  },
-  "settingsDefaultsAutoCompactScopeBodyAfterPrefix": "前缀后正文",
-  "@settingsDefaultsAutoCompactScopeBodyAfterPrefix": {
-    "description": "自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。"
   },
   "tasksAgentTreeTitle": "多代理执行树",
   "@tasksAgentTreeTitle": {

@@ -33,8 +33,12 @@ type HarnessInfo struct {
 	DefaultMode string `json:"default_mode"`
 	// ModeUnset 是还没选权限模式、进程也还没报时输入栏模式按钮上的叫法（Value 为空）
 	ModeUnset HarnessOption `json:"mode_unset"`
-	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后
+	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后；保留供旧客户端兼容解码
 	ToolPermissions []string `json:"tool_permissions,omitempty"`
+	// ToolPermissionOptions 是带本地化叫法的默认工具放行选项清单（顺序同 ToolPermissions）
+	ToolPermissionOptions []HarnessOption `json:"tool_permission_options,omitempty"`
+	// AutoCompactLimitScopes 是新对话默认值里「自动压缩计数范围」的非空选项（Caps.AutoCompactLimit 为真时才有）；空串表示清除恢复默认
+	AutoCompactLimitScopes []HarnessOption `json:"auto_compact_limit_scopes,omitempty"`
 	// ApprovalPolicies 与 SandboxModes 是原生采用正交「审批策略 + 沙箱模式」模型的工具（如 Codex CLI）的默认设置选项；
 	// 两者均非空时配置页直接展示这两个正交下拉，不复用单一默认权限模式下拉
 	ApprovalPolicies []HarnessOption `json:"approval_policies,omitempty"`
@@ -125,6 +129,8 @@ type HarnessCaps struct {
 	RuleFiles bool `json:"rule_files,omitempty"`
 	// SkillToggle：Skill 能单独启停
 	SkillToggle bool `json:"skill_toggle,omitempty"`
+	// DollarSkillTrigger：输入栏与消息扫描支持以 $ 触发技能（与 / 并列，仅匹配 kind=="skill"）
+	DollarSkillTrigger bool `json:"dollar_skill_trigger,omitempty"`
 	// ToolPermission：新对话默认值里能设默认工具放行
 	ToolPermission bool `json:"tool_permission,omitempty"`
 	// PermissionRules：有工具权限规则表（settings 的 permissions.allow/ask/deny，配置页「工具权限」与 /permissions 入口）
@@ -294,6 +300,8 @@ func (t HarnessTool) In(lang string) HarnessTool {
 func (h HarnessInfo) In(lang string) HarnessInfo {
 	optIn := func(o HarnessOption) HarnessOption { return o.In(lang) }
 	h.PermissionModeOptions = mapped(h.PermissionModeOptions, optIn)
+	h.ToolPermissionOptions = mapped(h.ToolPermissionOptions, optIn)
+	h.AutoCompactLimitScopes = mapped(h.AutoCompactLimitScopes, optIn)
 	h.ApprovalPolicies = mapped(h.ApprovalPolicies, optIn)
 	h.SandboxModes = mapped(h.SandboxModes, optIn)
 	h.SubagentModels = mapped(h.SubagentModels, optIn)
@@ -306,6 +314,21 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 // HasOrthogonalPermissions 报告该工具的配置页是否采用正交的「审批策略 + 沙箱模式」两个原生字段。
 func (h HarnessInfo) HasOrthogonalPermissions() bool {
 	return len(h.ApprovalPolicies) > 0 && len(h.SandboxModes) > 0
+}
+
+// ResolvedToolPermissionOptions 返回默认工具放行选项；旧版核心未下发结构化选项时从 ToolPermissions 构造兜底。
+func (h HarnessInfo) ResolvedToolPermissionOptions() []HarnessOption {
+	if len(h.ToolPermissionOptions) > 0 {
+		return h.ToolPermissionOptions
+	}
+	if len(h.ToolPermissions) == 0 {
+		return nil
+	}
+	out := make([]HarnessOption, len(h.ToolPermissions))
+	for i, v := range h.ToolPermissions {
+		out[i] = HarnessOption{Value: v, Label: v}
+	}
+	return out
 }
 
 // PermissionModeOption 按值查找结构化权限模式选项；未找到时 ok 为假。

@@ -1785,6 +1785,30 @@
   "@harnessCodexSandboxDangerFullAccess": {
     "description": "Codex config.toml sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。"
   },
+  "harnessAgyToolPermRequestReview": "逐项审核",
+  "@harnessAgyToolPermRequestReview": {
+    "description": "Antigravity 默认工具放行（toolPermission=request-review）：每次调用工具都需要确认。"
+  },
+  "harnessAgyToolPermProceedInSandbox": "沙箱内放行",
+  "@harnessAgyToolPermProceedInSandbox": {
+    "description": "Antigravity 默认工具放行（toolPermission=proceed-in-sandbox）：沙箱内操作自动放行。"
+  },
+  "harnessAgyToolPermAlwaysProceed": "全部放行",
+  "@harnessAgyToolPermAlwaysProceed": {
+    "description": "Antigravity 默认工具放行（toolPermission=always-proceed）：所有工具一律直接放行。"
+  },
+  "harnessAgyToolPermStrict": "严格",
+  "@harnessAgyToolPermStrict": {
+    "description": "Antigravity 默认工具放行（toolPermission=strict）：严格审核所有工具与写入操作。"
+  },
+  "harnessCodexCompactScopeTotal": "全量上下文",
+  "@harnessCodexCompactScopeTotal": {
+    "description": "Codex 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文 token 计数。"
+  },
+  "harnessCodexCompactScopeBodyAfterPrefix": "前缀后正文",
+  "@harnessCodexCompactScopeBodyAfterPrefix": {
+    "description": "Codex 自动压缩计数范围选项（model_auto_compact_token_limit_scope=body_after_prefix）：仅计算前缀之后的正文 token。"
+  },
   "harnessToolRead": "读取文件",
   "@harnessToolRead": {
     "description": "Subagent 可用工具的叫法：读文件的工具。"

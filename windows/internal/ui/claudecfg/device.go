@@ -326,25 +326,20 @@ func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []ses
 	})
 }
 
-// agyToolPermissions 是 Antigravity 默认工具放行（settings.json 的 toolPermission）的四档。
-var agyToolPermissions = []struct {
-	value string
-	label func() string
-}{
-	{"request-review", locales.ClaudecfgToolPermReview},
-	{"proceed-in-sandbox", locales.ClaudecfgToolPermSandbox},
-	{"always-proceed", locales.ClaudecfgToolPermAlways},
-	{"strict", locales.ClaudecfgToolPermStrict},
-}
-
-// toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时是逐项审核；改它不动模式。
+// toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时取首项；改它不动模式。
 func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	values := make([]string, len(agyToolPermissions))
-	labels := make([]string, len(agyToolPermissions))
-	for i, t := range agyToolPermissions {
-		values[i], labels[i] = t.value, t.label()
+	opts := p.harness().ResolvedToolPermissionOptions()
+	loc := i18n.Locale()
+	values := make([]string, len(opts))
+	labels := make([]string, len(opts))
+	for i, o := range opts {
+		values[i], labels[i] = o.Value, o.In(loc).Label
 	}
-	valueChoice(l, "default-tool-perm", locales.ClaudecfgDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, "request-review"), disabled,
+	fallback := ""
+	if len(values) > 0 {
+		fallback = values[0]
+	}
+	valueChoice(l, "default-tool-perm", locales.ClaudecfgDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, fallback), disabled,
 		func(v string) {
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 				return p.opts.Core.SetDefaultToolPermission(ctx, v)
@@ -411,11 +406,15 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 		})
 	})
 
-	scopeValues := []string{"", "total", "body_after_prefix"}
-	scopeLabels := []string{
-		locales.ClaudecfgAutoCompactScopeDefault(),
-		locales.ClaudecfgAutoCompactScopeTotal(),
-		locales.ClaudecfgAutoCompactScopeBodyAfterPrefix(),
+	scopeOpts := p.harness().AutoCompactLimitScopes
+	loc := i18n.Locale()
+	scopeValues := make([]string, 0, len(scopeOpts)+1)
+	scopeLabels := make([]string, 0, len(scopeOpts)+1)
+	scopeValues = append(scopeValues, "")
+	scopeLabels = append(scopeLabels, locales.ClaudecfgAutoCompactScopeDefault())
+	for _, o := range scopeOpts {
+		scopeValues = append(scopeValues, o.Value)
+		scopeLabels = append(scopeLabels, o.In(loc).Label)
 	}
 	valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {

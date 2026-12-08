@@ -345,6 +345,28 @@
         "always-proceed",
         "strict"
       ],
+      "tool_permission_options": [
+        {
+          "value": "request-review",
+          "label": "逐项审核",
+          "label_code": "harnessAgyToolPermRequestReview"
+        },
+        {
+          "value": "proceed-in-sandbox",
+          "label": "沙箱内放行",
+          "label_code": "harnessAgyToolPermProceedInSandbox"
+        },
+        {
+          "value": "always-proceed",
+          "label": "全部放行",
+          "label_code": "harnessAgyToolPermAlwaysProceed"
+        },
+        {
+          "value": "strict",
+          "label": "严格",
+          "label_code": "harnessAgyToolPermStrict"
+        }
+      ],
       "subagent_models": [
         {
           "value": "",
@@ -576,6 +598,7 @@
         "context_window": true,
         "rule_files": true,
         "skill_toggle": true,
+        "dollar_skill_trigger": true,
         "subagent_effort": true,
         "in_process_quota": true,
         "catalog_models": true,
@@ -624,6 +647,18 @@
         "label": "默认权限",
         "label_code": "harnessModeUnsetPermissions"
       },
+      "auto_compact_limit_scopes": [
+        {
+          "value": "total",
+          "label": "全量上下文",
+          "label_code": "harnessCodexCompactScopeTotal"
+        },
+        {
+          "value": "body_after_prefix",
+          "label": "前缀后正文",
+          "label_code": "harnessCodexCompactScopeBodyAfterPrefix"
+        }
+      ],
       "approval_policies": [
         {
           "value": "untrusted",

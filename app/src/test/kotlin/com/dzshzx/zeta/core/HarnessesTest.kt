@@ -26,6 +26,8 @@ class HarnessesTest {
         assertTrue(claude.caps.permissionRules)
         assertTrue(claude.caps.permissionExtras)
         assertFalse(claude.caps.autoCompactLimit)
+        assertFalse(claude.caps.dollarSkillTrigger)
+        assertTrue(claude.autoCompactLimitScopes.isEmpty())
         assertEquals(HarnessCaps.HOOK_TOGGLE_GLOBAL, claude.caps.hookToggle)
         assertTrue(HarnessCaps.PAGE_AGY_PLUGINS in claude.caps.pages)
         assertTrue(HarnessCaps.PAGE_AGY_HOOKS in claude.caps.pages)
@@ -54,7 +56,10 @@ class HarnessesTest {
         assertTrue(agy.relayUrlOptional)
         assertTrue(agy.loginTakesUrl)
         assertFalse("bypassPermissions" in agy.permissionModes)
+        assertFalse(agy.caps.dollarSkillTrigger)
         assertTrue(agy.toolPermissions.isNotEmpty())
+        assertEquals(agy.toolPermissions, agy.toolPermissionOptions.map { it.value })
+        assertTrue(agy.toolPermissionOptions.all { it.labelCode.isNotEmpty() })
         assertEquals("Google", agy.provider)
         assertEquals("", agy.site)
         assertEquals("GEMINI.md", agy.instructionsAltFile)
@@ -73,6 +78,7 @@ class HarnessesTest {
         assertTrue(codex.caps.contextWindow)
         assertTrue(codex.caps.autoCompactLimit)
         assertTrue(codex.caps.skillToggle)
+        assertTrue(codex.caps.dollarSkillTrigger)
         assertTrue(codex.caps.subagentEffort)
         assertTrue(codex.caps.ruleFiles)
         assertFalse(codex.caps.permissionRules)
@@ -96,6 +102,11 @@ class HarnessesTest {
             listOf("read-only", "workspace-write", "danger-full-access"),
             codex.sandboxModes.map { it.value },
         )
+        assertEquals(
+            listOf("total", "body_after_prefix"),
+            codex.autoCompactLimitScopes.map { it.value },
+        )
+        assertTrue(codex.autoCompactLimitScopes.all { it.labelCode.isNotEmpty() })
         assertEquals(HarnessOption.RISK_PLAN, codex.permissionModeRisk("read-only"))
         assertEquals(HarnessOption.RISK_DANGER, codex.permissionModeRisk("danger-full-access"))
         assertTrue(codex.relayUrlOptional)
@@ -114,6 +125,21 @@ class HarnessesTest {
         val read = Harnesses.desc(Harnesses.CLAUDE).tools.first { it.name == "Read" }
         assertTrue(read.labelCode.isNotEmpty())
         UiLanguage.within(UiLanguage.SOURCE) { assertEquals("读取文件", read.label) }
+        val agyTool = Harnesses.desc(Harnesses.AGY).toolPermissionOptions.first()
+        val codexScope = Harnesses.desc(Harnesses.CODEX).autoCompactLimitScopes.first()
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("逐项审核", agyTool.label)
+            assertEquals("全量上下文", codexScope.label)
+        }
+        UiLanguage.within("en") {
+            assertEquals("Review each", agyTool.label)
+            assertEquals("Total context", codexScope.label)
+        }
+        val legacyAgy = HarnessDesc(name = Harnesses.AGY, toolPermissions = listOf("request-review"))
+        assertEquals(
+            listOf("request-review" to "request-review"),
+            legacyAgy.resolvedToolPermissionOptions.map { it.value to it.label },
+        )
         val unknown = HarnessTool("x", "原文", common = false, labelCode = "noSuchCode")
         assertEquals("原文", unknown.label)
     }

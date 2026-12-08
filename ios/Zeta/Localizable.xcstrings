@@ -2042,46 +2042,6 @@
         }
       }
     },
-    "逐项审核": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Review each"
-          }
-        }
-      }
-    },
-    "沙箱内放行": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow in sandbox"
-          }
-        }
-      }
-    },
-    "全部放行": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow all"
-          }
-        }
-      }
-    },
-    "严格": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Strict"
-          }
-        }
-      }
-    },
     "模式": {
       "localizations": {
         "en": {

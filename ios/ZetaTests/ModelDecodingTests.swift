@@ -353,15 +353,26 @@ struct ModelDecodingTests {
                ],
                "approval_policies":[{"value":"on-request","label":"按需询问"}],
                "sandbox_modes":[{"value":"workspace-write","label":"工作区可写"}],
-               "caps":{"sandbox":true,"permission_rules":false}}
+               "auto_compact_limit_scopes":[{"value":"total","label":"全量上下文"}],
+               "caps":{"sandbox":true,"permission_rules":false,"dollar_skill_trigger":true}},
+              {"name":"agy","names":{"title":"Antigravity"},
+               "tool_permissions":["request-review","strict"],
+               "tool_permission_options":[{"value":"request-review","label":"逐项审核"},{"value":"strict","label":"严格"}],
+               "caps":{"tool_permission":true}}
             ]}
             """#
         let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(harnessJSON.utf8)).harnesses
         let codex = try #require(HarnessInfo.find(list, Harness.codex))
         #expect(!codex.caps.permissionRules)
+        #expect(codex.caps.dollarSkillTrigger)
         #expect(codex.hasOrthogonalPermissions)
         #expect(codex.permissionModeLabel("read-only") == "只读规划")
         #expect(codex.permissionModeRisk("danger-full-access") == HarnessInfo.Option.riskDanger)
+        #expect(codex.autoCompactLimitScopes.map(\.value) == ["total"])
+        #expect(codex.autoCompactLimitScopes.first?.label == "全量上下文")
+        let agy = try #require(HarnessInfo.find(list, Harness.agy))
+        #expect(!agy.caps.dollarSkillTrigger)
+        #expect(agy.resolvedToolPermissionOptions.map(\.label) == ["逐项审核", "严格"])
     }
 }
 

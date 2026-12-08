@@ -3025,6 +3025,48 @@ object CoreStrings {
     fun harnessCodexSandboxDangerFullAccess(): String = catalog.say("harnessCodexSandboxDangerFullAccess")
 
     /**
+     * 「逐项审核」
+     *
+     * Antigravity 默认工具放行（toolPermission=request-review）：每次调用工具都需要确认。
+     */
+    fun harnessAgyToolPermRequestReview(): String = catalog.say("harnessAgyToolPermRequestReview")
+
+    /**
+     * 「沙箱内放行」
+     *
+     * Antigravity 默认工具放行（toolPermission=proceed-in-sandbox）：沙箱内操作自动放行。
+     */
+    fun harnessAgyToolPermProceedInSandbox(): String = catalog.say("harnessAgyToolPermProceedInSandbox")
+
+    /**
+     * 「全部放行」
+     *
+     * Antigravity 默认工具放行（toolPermission=always-proceed）：所有工具一律直接放行。
+     */
+    fun harnessAgyToolPermAlwaysProceed(): String = catalog.say("harnessAgyToolPermAlwaysProceed")
+
+    /**
+     * 「严格」
+     *
+     * Antigravity 默认工具放行（toolPermission=strict）：严格审核所有工具与写入操作。
+     */
+    fun harnessAgyToolPermStrict(): String = catalog.say("harnessAgyToolPermStrict")
+
+    /**
+     * 「全量上下文」
+     *
+     * Codex 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文 token 计数。
+     */
+    fun harnessCodexCompactScopeTotal(): String = catalog.say("harnessCodexCompactScopeTotal")
+
+    /**
+     * 「前缀后正文」
+     *
+     * Codex 自动压缩计数范围选项（model_auto_compact_token_limit_scope=body_after_prefix）：仅计算前缀之后的正文 token。
+     */
+    fun harnessCodexCompactScopeBodyAfterPrefix(): String = catalog.say("harnessCodexCompactScopeBodyAfterPrefix")
+
+    /**
      * 「读取文件」
      *
      * Subagent 可用工具的叫法：读文件的工具。
