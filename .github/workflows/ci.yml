@@ -1,6 +1,6 @@
 name: CI
 
-# 全量检查 ZETA_GATE_FULL=1 bash scripts/check.sh。wt land 合入时跑的检查不含截图测试，这里一个不落。
+# 全量检查 ZETA_GATE_FULL=1 bash scripts/check.sh。wt land 合入时仅跑纯 JVM 单元测试与 Go -short，这里含 Robolectric、截图测试、Go 端到端与竞态检测，一个不落。
 # check 默认在本机 runner 上（本机 runner 不在线时 gate_runner=github-hosted）；
 # cli-contracts 单独在 GitHub 托管机（ubuntu-latest）安装三家最新官方 CLI 跑契约与握手测试，不落到本机 runner。
 # 推送不触发；手动、每天定时和 release.yml 调用时跑，定时的也兜住没经 wt land 推上来的提交。

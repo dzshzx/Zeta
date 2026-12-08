@@ -37,8 +37,8 @@ tools/rollout/rollout release Zeta --dry-run        # 完整构建、签名、�
 1. **version**：`tools/release next-version`。正式发版（非 dry run）只在默认分支上跑。这个提交上有纯 `vX.Y.Z` tag、
    且同名 Release 已发布，就是发过版，非 dry run 直接失败；只有 tag、Release 没发布，就是上次没发完，沿用这个版本
    续发，不再升档。否则取仓里最高的纯 `vX.Y.Z` tag 按 `bump` 升一档。同时算出 versionCode。
-2. **gate**（`gate=true` 时）：调 `ci.yml` 跑全量检查 `ZETA_GATE_FULL=1 bash scripts/check.sh`（合入时的检查不含截图测试，
-   这里一个不落）。没过就不构建、不发布；没打开时跳过，后面照常走。
+2. **gate**（`gate=true` 时）：调 `ci.yml` 跑全量检查 `ZETA_GATE_FULL=1 bash scripts/check.sh`（合入时的快速检查仅跑纯 JVM 单元测试与 Go `-short`，
+   这里含 Robolectric、截图测试、Go 端到端与竞态检测，一个不落）。没过就不构建、不发布；没打开时跳过，后面照常走。
 3. **build**：在维护者的 runner 上（`hosted_gate` 时在托管的 ubuntu 机上）构建 `:app:assembleRelease`，出未签名的 `Zeta-vX.Y.Z.apk`。构建前在
    这份检出里给本提交打上本地 tag，版本名因此就是干净的 `X.Y.Z`（见下节）。
 4. **sign**：在 environment `release` 里取正式发版密钥，`tools/release sign` 签名，删掉密钥库；`tools/release verify`
