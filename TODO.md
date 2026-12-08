@@ -29,6 +29,8 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
+- [ ] **补齐 Codex 会话分支（`Fork`）能力位，并适配 `~/.codex/agents/` 与 `.codex/agents/` 的 TOML 格式 Subagent。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
+- [ ] **补齐 Codex 0.174.0 原生插件、钩子、自动压缩阈值与 Skills 启停适配。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
 
 ### 跨端界面、侧栏与交互
 
@@ -49,6 +51,9 @@
 
 - [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。** [docs/task/26-12-07-debian-image-lock.md](docs/task/26-12-07-debian-image-lock.md)
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。** [docs/task/26-12-07-hooks-save-safety.md](docs/task/26-12-07-hooks-save-safety.md)
+- [ ] **三端接通 Claude Code 插件与钩子管理页，按工具下发钩子事件并适配 Claude 全局开关。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
+- [ ] **三端接入 Claude Code `autoMode`、额外目录、禁用跳过权限与自动整理记忆配置。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
+- [ ] **修复 Antigravity 与 Codex 账号行未显示邮箱的问题（补齐凭据邮箱提取与无槽位/对话内回写）。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
 - [ ] **清理 Windows 桌面端自动压缩设置绕过统一本机写入的冗余路径。** [docs/task/26-12-07-windows-compact-rows-cleanup.md](docs/task/26-12-07-windows-compact-rows-cleanup.md)
 - [ ] **Windows 与 Android 自更新清单增加数字签名并收紧正式包下载源。** [docs/task/26-12-07-update-manifest-signing.md](docs/task/26-12-07-update-manifest-signing.md)
 - [ ] **三端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
