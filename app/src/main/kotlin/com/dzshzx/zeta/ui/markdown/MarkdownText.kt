@@ -11,7 +11,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -44,65 +43,30 @@ internal fun MarkdownTextView(
 ) {
     val inlineContent = rememberInlineMath(block, style, scope.style, mathMaxWidth)
     val reveal = scope.reveal
-    val hasLinkMenu =
-        LocalLongPressMenuEnabled.current && remember(block.text) { block.text.hasUrlLinks() }
-    if (hasLinkMenu) {
-        MarkdownLinkMenuHost(text = block.text, modifier = modifier) { onLinkLayout ->
-            MarkdownTextBody(
-                block = block,
+    MarkdownLinkMenuHost(text = block.text, modifier = modifier) { bodyModifier, onLinkLayout ->
+        if (reveal == null) {
+            FindableText(
+                text = block.text,
+                block = block.start,
+                style = style,
+                modifier = bodyModifier,
+                softWrap = softWrap,
+                inlineContent = inlineContent,
+                onTextLayout = onLinkLayout,
+            )
+        } else {
+            RevealingText(
+                text = block.text,
+                key = block.start,
+                atoms = remember(block) { block.maths.map { it.start until it.end } },
                 style = style,
                 reveal = reveal,
-                modifier = Modifier,
+                modifier = bodyModifier,
                 softWrap = softWrap,
                 inlineContent = inlineContent,
                 onTextLayout = onLinkLayout,
             )
         }
-    } else {
-        MarkdownTextBody(
-            block = block,
-            style = style,
-            reveal = reveal,
-            modifier = modifier,
-            softWrap = softWrap,
-            inlineContent = inlineContent,
-            onTextLayout = null,
-        )
-    }
-}
-
-@Composable
-private fun MarkdownTextBody(
-    block: MarkdownTextBlock,
-    style: TextStyle,
-    reveal: RevealCoordinator?,
-    modifier: Modifier,
-    softWrap: Boolean,
-    inlineContent: Map<String, InlineTextContent>,
-    onTextLayout: ((TextLayoutResult) -> Unit)?,
-) {
-    if (reveal == null) {
-        FindableText(
-            text = block.text,
-            block = block.start,
-            style = style,
-            modifier = modifier,
-            softWrap = softWrap,
-            inlineContent = inlineContent,
-            onTextLayout = onTextLayout,
-        )
-    } else {
-        RevealingText(
-            text = block.text,
-            key = block.start,
-            atoms = remember(block) { block.maths.map { it.start until it.end } },
-            style = style,
-            reveal = reveal,
-            modifier = modifier,
-            softWrap = softWrap,
-            inlineContent = inlineContent,
-            onTextLayout = onTextLayout,
-        )
     }
 }
 

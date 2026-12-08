@@ -31,39 +31,28 @@ func OpenMarkdownLink(c *ui.Context, raw string, fallback func(string)) {
 
 // CopyFilePath 把主机上的文件路径写入剪贴板，并弹出简短提示。
 func CopyFilePath(c *ui.Context, path string) {
-	if path == "" {
-		return
-	}
-	c.Services().WriteClipboard(path)
-	c.Toast(locales.ChatFilePathCopied())
+	copyWithToast(c, path, locales.ChatFilePathCopied())
 }
 
 // CopyFilePathItem 往右键菜单中加入「复制路径」项；path 为空时不添加。
 func CopyFilePathItem(c *ui.Context, m *ui.Menu, path string) {
-	if path == "" {
-		return
-	}
-	if m.Item(locales.ChatCopyFilePath()).Chosen() {
-		CopyFilePath(c, path)
-	}
+	copyMenuItem(c, m, locales.ChatCopyFilePath(), path, locales.ChatFilePathCopied())
 }
 
-// CopyLink 把超链接地址写入剪贴板，并弹出简短提示。
-func CopyLink(c *ui.Context, url string) {
-	if url == "" {
+func copyWithToast(c *ui.Context, value, toast string) {
+	if value == "" {
 		return
 	}
-	c.Services().WriteClipboard(url)
-	c.Toast(locales.ChatLinkCopied())
+	c.Services().WriteClipboard(value)
+	c.Toast(toast)
 }
 
-// CopyLinkItem 往右键菜单中加入「复制链接」项；url 为空时不添加。
-func CopyLinkItem(c *ui.Context, m *ui.Menu, url string) {
-	if url == "" {
+func copyMenuItem(c *ui.Context, m *ui.Menu, label, value, toast string) {
+	if value == "" {
 		return
 	}
-	if m.Item(locales.ChatCopyLink()).Chosen() {
-		CopyLink(c, url)
+	if m.Item(label).Chosen() {
+		copyWithToast(c, value, toast)
 	}
 }
 
@@ -78,24 +67,26 @@ func MarkdownLinkMenu(ctx **ui.Context) func(m *ui.Menu, url string) {
 		if path, ok := hostlink.FileURLPath(url); ok {
 			CopyFilePathItem(c, m, path)
 			m.Separator()
-		} else if isCopyableLink(url) {
-			CopyLinkItem(c, m, strings.TrimSpace(url))
+		} else if link, ok := copyableLink(url); ok {
+			copyMenuItem(c, m, locales.ChatCopyLink(), link, locales.ChatLinkCopied())
 			m.Separator()
 		}
 		m.EditItems()
 	}
 }
 
-func isCopyableLink(raw string) bool {
+func copyableLink(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return false
+		return "", false
 	}
 	if ui.SafeToOpen(trimmed) {
-		return true
+		return trimmed, true
 	}
-	_, ok := sessionproto.ParseConversationURL(trimmed)
-	return ok
+	if _, ok := sessionproto.ParseConversationURL(trimmed); ok {
+		return trimmed, true
+	}
+	return "", false
 }
 
 // filePathBar 是一行紧凑的文件路径条：可选的前置说明（新文件、已重写等）、单行等宽完整路径与右侧复制按钮。

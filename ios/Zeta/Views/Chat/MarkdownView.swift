@@ -275,23 +275,19 @@ extension EnvironmentValues {
 /// 一块的样子。内容没变时不重画（Equatable）。
 private struct BlockView: View, Equatable {
     let block: MarkdownBlock
-    @Environment(\.displayScale) private var scale
-    @Environment(\.colorScheme) private var scheme
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.block == rhs.block }
 
     var body: some View {
         switch block {
         case .paragraph(let text):
-            MathText.text(text, scale: scale, scheme: scheme)
+            InlineMarkdownText(markdown: text)
                 .textSelection(.enabled)
-                .copyLinksContextMenu(text)
         case .heading(let level, let text):
-            MathText.text(text, scale: scale, scheme: scheme)
+            InlineMarkdownText(markdown: text)
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 4)
                 .textSelection(.enabled)
-                .copyLinksContextMenu(text)
         case .list(let entries):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
@@ -302,9 +298,8 @@ private struct BlockView: View, Equatable {
                         } else {
                             Text(entry.number ?? "•").monospacedDigit().foregroundStyle(.secondary)
                         }
-                        MathText.text(entry.text, scale: scale, scheme: scheme)
+                        InlineMarkdownText(markdown: entry.text)
                             .textSelection(.enabled)
-                            .copyLinksContextMenu(entry.text)
                     }
                     .padding(.leading, CGFloat(entry.depth) * 16)
                 }

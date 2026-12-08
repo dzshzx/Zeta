@@ -44,7 +44,6 @@ import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -246,10 +245,7 @@ private fun WorkRow(item: WorkItem) {
             )
         },
     ) {
-        // 浮窗里没有 Miuix Scaffold，挂不了长按菜单
-        CompositionLocalProvider(LocalLongPressMenuEnabled provides false) {
-            Column { item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) } }
-        }
+        Column { item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) } }
     }
 }
 

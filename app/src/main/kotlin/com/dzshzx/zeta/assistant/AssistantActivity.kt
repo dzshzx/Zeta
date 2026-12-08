@@ -51,6 +51,7 @@ import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
 import com.dzshzx.zeta.ui.chat.ToolDetailContext
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import kotlinx.coroutines.CoroutineScope
@@ -107,7 +108,9 @@ class AssistantActivity : ComponentActivity() {
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
             ZetaTheme(darkTheme = deviceSettings.darkTheme) {
+                // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
                 CompositionLocalProvider(
+                    LocalLongPressMenuEnabled provides false,
                     LocalToolDetailContext provides
                         remember(chat.conversation) { ToolDetailContext(chat.conversation) },
                     LocalOpenConversationLink provides

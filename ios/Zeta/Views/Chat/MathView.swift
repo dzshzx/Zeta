@@ -367,31 +367,4 @@ enum MathText {
         }
         return nil
     }
-
-    /// 拼成一个 Text：文字照 MarkdownBlock.inline，公式是图，基线对上四周的字。
-    @MainActor
-    static func text(_ markdown: String, scale: CGFloat, scheme: ColorScheme) -> Text {
-        let parts = segments(markdown)
-        if parts == [.text(markdown)] { return Text(MarkdownBlock.inline(markdown)) }
-        let store = MathStore.shared
-        let size = MathSize.inline
-        var out = Text(verbatim: "")
-        for part in parts {
-            let next: Text
-            switch part {
-            case .text(let text):
-                next = Text(MarkdownBlock.inline(text))
-            case .math(let tex):
-                if case .loaded(let formula) = store.entry(tex, display: false) {
-                    let image = store.image(formula, size: size, scale: scale, scheme: scheme)
-                    next = Text(Image(uiImage: image)).baselineOffset(-formula.list.depth * size)
-                } else {
-                    store.load(tex, display: false)
-                    next = Text(verbatim: tex).font(.body.monospaced())
-                }
-            }
-            out = Text("\(out)\(next)")
-        }
-        return out
-    }
 }
