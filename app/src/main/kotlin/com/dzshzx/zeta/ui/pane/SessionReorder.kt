@@ -2,15 +2,11 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,6 +28,7 @@ import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.ui.components.miuix.CardSurfaceShape
+import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -470,11 +467,7 @@ internal fun DraggedSessionOverlay(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.displayCutout
-                        .union(WindowInsets.systemBars)
-                        .only(WindowInsetsSides.Start),
-                )
+                .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start))
                 .offset {
                     val reserve = if (state.atTop) headerReservePx else 0
                     IntOffset(0, maxOf(state.floatingTopY.roundToInt(), minTopPx + reserve))

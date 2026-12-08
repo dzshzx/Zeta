@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
@@ -114,6 +115,17 @@ fun PageTopBar(
 private const val BandFadeDurationMs = 100
 private val CenteredTitleMinEdgePadding = 16.dp
 internal const val PageTopBarBackgroundTag = "page_top_bar_background"
+
+/** 顶栏、底栏与页面边缘使用的窗口安全区（状态栏、导航栏与挖孔），不订阅软键盘，避免打字或键盘动画触发无关重组。 */
+@Composable
+fun barSafeInsets(): WindowInsets {
+    val cutout = WindowInsets.displayCutout
+    val bars = WindowInsets.systemBars
+    return remember(cutout, bars) { cutout.union(bars) }
+}
+
+/** 需随软键盘抬起的输入底栏安全区（状态栏、导航栏、挖孔与软键盘）。 */
+@Composable fun barSafeWithImeInsets(): WindowInsets = WindowInsets.safeDrawing
 
 /** 玻璃顶栏主行高度（按钮与标题的垂直居中基准），侧栏顶栏与查看器页复用同一口径。 */
 val PageTopBarRowHeight = TopAppBarDefaults.CollapsedHeight
@@ -229,9 +241,7 @@ private fun PageTopBarLayout(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
 ) {
-    val displayCutout = WindowInsets.displayCutout
-    val systemBars = WindowInsets.systemBars
-    val barInsets = remember(displayCutout, systemBars) { displayCutout.union(systemBars) }
+    val barInsets = barSafeInsets()
     SubcomposeLayout(modifier = modifier) { constraints ->
         val insets = resolveBarInsets(barInsets)
         measureTopBar(

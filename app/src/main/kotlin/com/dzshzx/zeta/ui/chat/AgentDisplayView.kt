@@ -9,7 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -60,6 +58,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
@@ -136,11 +135,12 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                             Modifier.fillMaxSize()
                                 .pageBlurSource(pageBackdrop)
                                 .windowInsetsPadding(
-                                    WindowInsets.safeDrawing.only(
-                                        WindowInsetsSides.Top +
-                                            WindowInsetsSides.Bottom +
-                                            WindowInsetsSides.Horizontal,
-                                    ),
+                                    barSafeInsets()
+                                        .only(
+                                            WindowInsetsSides.Top +
+                                                WindowInsetsSides.Bottom +
+                                                WindowInsetsSides.Horizontal,
+                                        ),
                                 )
                                 .padding(top = PageTopBarTotalHeight)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),

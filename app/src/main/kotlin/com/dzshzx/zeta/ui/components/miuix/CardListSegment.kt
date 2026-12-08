@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -42,6 +43,105 @@ fun CardListSegment(
             .padding(bottom = bottomPadding)
             .then(segmentSurface(first = index == 0, last = last)),
         content = content,
+    )
+}
+
+/** [cardListGroup] 花括号里的写法：可混排单行 [item] 与数据段 [items]，容器自动算出总行数、头尾圆角与底部 [FooterHint] 间距。 */
+interface CardListGroupScope {
+    fun item(key: Any, content: @Composable ColumnScope.() -> Unit)
+
+    fun <T> items(
+        items: List<T>,
+        key: (index: Int, item: T) -> Any,
+        itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
+    )
+}
+
+private sealed interface CardGroupEntry {
+    val size: Int
+
+    class Single(val key: Any, val content: @Composable ColumnScope.() -> Unit) : CardGroupEntry {
+        override val size: Int = 1
+    }
+
+    class Batch<T>(
+        val items: List<T>,
+        val key: (index: Int, item: T) -> Any,
+        val content: @Composable ColumnScope.(index: Int, item: T) -> Unit,
+    ) : CardGroupEntry {
+        override val size: Int = items.size
+    }
+}
+
+private class CardListGroupScopeImpl : CardListGroupScope {
+    val entries = mutableListOf<CardGroupEntry>()
+
+    override fun item(key: Any, content: @Composable ColumnScope.() -> Unit) {
+        entries += CardGroupEntry.Single(key, content)
+    }
+
+    override fun <T> items(
+        items: List<T>,
+        key: (index: Int, item: T) -> Any,
+        itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
+    ) {
+        if (items.isNotEmpty()) entries += CardGroupEntry.Batch(items, key, itemContent)
+    }
+}
+
+/**
+ * 跨多个 LazyColumn 条目的圆角卡片分组：可选分类标题 [title]、任意混排的单行与列表段，以及紧接卡片的底注 [footer]。
+ * 容器自动汇总总行数并给头尾行画圆角、自动给有底注的末行留 [CardFooterGap]（8dp），调用方不再手算 `offset`、`count` 与 `footerBelow`。
+ */
+fun LazyListScope.cardListGroup(
+    key: String,
+    title: String? = null,
+    footer: String? = null,
+    footerModifier: Modifier = Modifier,
+    content: CardListGroupScope.() -> Unit,
+) {
+    val entries = CardListGroupScopeImpl().apply(content).entries
+    val total = entries.sumOf { it.size }
+    if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
+    val footerBelow = footer != null
+    var offset = 0
+    for (entry in entries) {
+        offset = emitCardGroupEntry(entry, offset, total, footerBelow)
+    }
+    if (footer != null) {
+        item(key = "$key:footer") { FooterHint(summary = footer, modifier = footerModifier) }
+    }
+}
+
+private fun LazyListScope.emitCardGroupEntry(
+    entry: CardGroupEntry,
+    offset: Int,
+    total: Int,
+    footerBelow: Boolean,
+): Int {
+    when (entry) {
+        is CardGroupEntry.Single ->
+            item(key = entry.key) {
+                CardListSegment(offset, total, footerBelow = footerBelow, content = entry.content)
+            }
+        is CardGroupEntry.Batch<*> -> emitBatchEntry(entry, offset, total, footerBelow)
+    }
+    return offset + entry.size
+}
+
+private fun <T> LazyListScope.emitBatchEntry(
+    entry: CardGroupEntry.Batch<T>,
+    offset: Int,
+    total: Int,
+    footerBelow: Boolean,
+) {
+    cardSection(
+        items = entry.items,
+        key = entry.key,
+        leading = offset,
+        total = total,
+        footerBelow = footerBelow,
+        itemContent = entry.content,
     )
 }
 

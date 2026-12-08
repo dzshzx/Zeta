@@ -42,14 +42,12 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -64,7 +62,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import java.text.Collator
@@ -75,7 +73,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -865,22 +862,12 @@ private fun LazyListScope.appCard(
     manual: Boolean = false,
     prefill: String = "",
 ) {
-    val offset = if (manual) 1 else 0
-    val count = entries.size + offset
-    if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
-    if (manual)
-        item(key = "$key:head") {
-            CardListSegment(0, count, footerBelow = footer != null) { ManualRow(cards, prefill) }
+    cardListGroup(key = key, title = title, footer = footer) {
+        if (manual) item(key = "$key:head") { ManualRow(cards, prefill) }
+        items(entries, key = { _, entry -> "$key:${entry.packageName}" }) { _, entry ->
+            AppRow(entry, cards)
         }
-    cardSection(
-        entries,
-        key = { _, entry -> "$key:${entry.packageName}" },
-        leading = offset,
-        footerBelow = footer != null,
-    ) { _, entry ->
-        AppRow(entry, cards)
     }
-    if (footer != null) item(key = "$key:footer") { FooterHint(summary = footer) }
 }
 
 /** 平时的列表：通知栏里现在有通知的，然后是全部应用（最多 400 个）；还没读到时说明一行。 */

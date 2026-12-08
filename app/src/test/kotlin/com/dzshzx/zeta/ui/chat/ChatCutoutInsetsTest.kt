@@ -1,13 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.view.View
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
@@ -21,20 +18,8 @@ import org.junit.Test
 
 /** 聊天页在横屏存在屏幕挖孔（displayCutout）时，顶栏、消息列表和输入栏均避开水平挖孔区域；竖屏无挖孔时布局不变。 */
 class ChatCutoutInsetsTest : ShotTest() {
-    private fun dispatchCutout(leftPx: Int, rightPx: Int) {
-        compose.runOnUiThread {
-            val content = compose.activity.findViewById<View>(android.R.id.content)
-            val insets =
-                WindowInsetsCompat.Builder()
-                    .setInsets(
-                        WindowInsetsCompat.Type.displayCutout(),
-                        Insets.of(leftPx, 0, rightPx, 0),
-                    )
-                    .build()
-            ViewCompat.dispatchApplyWindowInsets(content, insets)
-        }
-        compose.waitForIdle()
-    }
+    private fun dispatchCutout(leftPx: Int, rightPx: Int) =
+        dispatchWindowInsets(displayCutout = Insets.of(leftPx, 0, rightPx, 0))
 
     @Test
     fun topBarListAndInputRespectHorizontalDisplayCutout() {

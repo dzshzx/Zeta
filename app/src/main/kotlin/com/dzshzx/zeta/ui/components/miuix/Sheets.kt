@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -99,7 +98,7 @@ private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): Sh
     val cache = remember { SheetMetricsCache(SheetWindowMetrics()) }
     if (!show) return cache.value
     val density = LocalDensity.current
-    val topSafe = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val topSafe = barSafeInsets().asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
     val imeShown = imeBottom > 0.dp

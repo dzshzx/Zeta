@@ -72,7 +72,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -727,41 +727,26 @@ private fun LazyListScope.folderListItems(
 ) {
     val parent = state.parent
     val entries = state.visibleEntries
-    val offset = if (parent != null) 1 else 0
-    val count = offset + maxOf(entries.size, 1)
     val dimAlpha = if (state.dimList) DIM_LIST_ALPHA else 1f
     val dimModifier = Modifier.graphicsLayer {
         alpha = dimAlpha
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-
-    val hasFooter = state.snapshot.truncated
-    if (parent != null) {
-        item(key = "..") {
-            CardListSegment(index = 0, count = count, footerBelow = hasFooter) {
+    cardListGroup(
+        key = "remote-dirs",
+        footer = if (state.snapshot.truncated) Strings.dirPickerTruncated() else null,
+        footerModifier = dimModifier,
+    ) {
+        if (parent != null) {
+            item(key = "..") {
                 Box(dimModifier) { ParentDirRow(parent = parent, onClick = onGoUp) }
             }
         }
-    }
-    cardSection(
-        entries,
-        key = { index, entry -> "d$index:${entry.name}" },
-        leading = offset,
-        total = count,
-        footerBelow = hasFooter,
-    ) { _, entry ->
-        Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
-    }
-    if (entries.isEmpty()) {
-        item(key = "empty") {
-            CardListSegment(index = offset, count = count, footerBelow = hasFooter) {
-                Box(dimModifier) { EmptyRow(Strings.dirPickerEmpty()) }
-            }
+        items(entries, key = { index, entry -> "d$index:${entry.name}" }) { _, entry ->
+            Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
         }
-    }
-    if (state.snapshot.truncated) {
-        item(key = "truncated") {
-            FooterHint(summary = Strings.dirPickerTruncated(), modifier = dimModifier)
+        if (entries.isEmpty()) {
+            item(key = "empty") { Box(dimModifier) { EmptyRow(Strings.dirPickerEmpty()) } }
         }
     }
 }

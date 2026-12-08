@@ -38,6 +38,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.pane.SessionPane
 import java.time.Instant
 import java.time.LocalDate
@@ -460,6 +463,15 @@ internal fun PaneShot(
             )
         },
     ) {
-        Box(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize()) {
+            PageTopBar(
+                title = "",
+                isContentScrolled = false,
+                backdrop = null,
+                navigationIcon = {
+                    IconActionButton(MiuixSymbolIcons.Sidebar, Strings.chatHistory()) {}
+                },
+            )
+        }
     }
 }

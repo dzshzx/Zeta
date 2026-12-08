@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Application
 import android.content.ComponentName
 import android.os.Looper
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +24,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.BuildConfig
@@ -243,6 +247,27 @@ abstract class ShotTest(motionScale: Float = 0f) {
     /** 界面上摆着几个文字是 [text] 的节点（只量尺寸、没摆放的不算，见 [IsPlaced]）。 */
     fun placed(text: String) =
         compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
+
+    /** 向根内容视图派发指定的窗口安全区（状态栏、导航栏、屏幕挖孔与软键盘），供安全区和跨容器对齐测试复用。 */
+    fun dispatchWindowInsets(
+        statusBars: Insets = Insets.NONE,
+        navigationBars: Insets = Insets.NONE,
+        displayCutout: Insets = Insets.NONE,
+        ime: Insets = Insets.NONE,
+    ) {
+        compose.runOnUiThread {
+            val content = compose.activity.findViewById<View>(android.R.id.content)
+            val insets =
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), statusBars)
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), navigationBars)
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), displayCutout)
+                    .setInsets(WindowInsetsCompat.Type.ime(), ime)
+                    .build()
+            ViewCompat.dispatchApplyWindowInsets(content, insets)
+        }
+        compose.waitForIdle()
+    }
 
     /** 同 [tap]，点的是给定的节点（比如按描述找的图标按钮）。 */
     fun AndroidComposeTestRule<*, *>.tapNode(node: SemanticsNodeInteraction) {

@@ -30,7 +30,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -130,22 +130,22 @@ internal fun OpenSourceScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            item(key = "maven-title") { SmallTitle(text = Strings.aboutLibraries()) }
             val list = maven
             if (list == null) {
-                item(key = "maven-loading") { PreferenceGroup { item { LoadingRow() } } }
-            } else {
-                cardSection(
-                    list,
-                    key = { _, c -> "m:${c.artifacts.first()}:${c.version}" },
-                    footerBelow = true,
-                ) { _, component ->
-                    ComponentRow(component) { open = component }
+                item(key = "maven-loading") {
+                    PreferenceGroup(title = Strings.aboutLibraries()) { item { LoadingRow() } }
                 }
-                item(key = "maven-footer") {
-                    FooterHint(
-                        summary = Strings.aboutLibrariesFooter(list.size),
-                    )
+            } else {
+                cardListGroup(
+                    key = "maven",
+                    title = Strings.aboutLibraries(),
+                    footer = Strings.aboutLibrariesFooter(list.size),
+                ) {
+                    items(list, key = { _, c -> "m:${c.artifacts.first()}:${c.version}" }) {
+                        _,
+                        component ->
+                        ComponentRow(component) { open = component }
+                    }
                 }
             }
         }

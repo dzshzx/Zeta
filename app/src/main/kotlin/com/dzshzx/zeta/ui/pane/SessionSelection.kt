@@ -33,8 +33,6 @@ import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
-import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -174,14 +172,7 @@ fun SelectionHeader(
     onToggleAll: () -> Unit,
     onExit: () -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(bottom = PageTopBarBottomPadding)
-                .heightIn(min = PageTopBarRowHeight)
-                .padding(horizontal = PaneHorizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    PaneTopBarRow {
         Text(
             text =
                 if (count > 0) Strings.sidebarSelectedCount(count)
