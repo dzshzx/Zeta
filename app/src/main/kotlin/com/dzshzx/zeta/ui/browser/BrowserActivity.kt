@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -94,6 +93,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
@@ -214,7 +214,7 @@ internal fun BrowserScreen(
                         Modifier.fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding())
                             .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                                barSafeInsets().only(WindowInsetsSides.Horizontal),
                             )
                             .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
                 )
@@ -404,7 +404,7 @@ private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: 
 
 /** 底部悬浮玻璃导航栏：左侧圆形玻璃后退钮，右侧三合一玻璃胶囊（前进、刷新/停止、外部打开）。 */
 @Composable
-private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
+internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     val backdrop = LocalPageBackdrop.current
     val glass = backdrop?.let { rememberEdgeBarGlass(it) }
     Box(Modifier.fillMaxWidth()) {
@@ -422,9 +422,10 @@ private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Stri
                     Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                            ),
+                            barSafeInsets()
+                                .only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                ),
                         )
                         .padding(
                             horizontal = GlassTopAppBarDefaults.HorizontalPadding,

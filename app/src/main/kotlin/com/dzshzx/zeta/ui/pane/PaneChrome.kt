@@ -13,15 +13,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -55,9 +56,13 @@ import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.TopBarBlurOverhang
 import com.dzshzx.zeta.ui.components.miuix.TopBarWithOverhang
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
+import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
@@ -66,7 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 
-/** 侧栏顶部叠层：与聊天页顶栏严格等高且共享 [TopBarBlurOverhang] 柔和尾迹。 */
+/** 侧栏顶部叠层：主行高度、底留白与水平边距统一对齐聊天页 [PageTopBar]，并带渐进模糊尾迹。 */
 @Composable
 internal fun BoxScope.PaneTopOverlay(
     backdrop: PageLayerBackdrop?,
@@ -89,13 +94,26 @@ internal fun BoxScope.PaneTopOverlay(
         foreground = {
             EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
                 Box(
-                    Modifier.fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(topInsets)),
+                    Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
                 ) {
                     bar()
                 }
             }
         },
+    )
+}
+
+/** 侧栏顶栏的标准主行壳：固定高度、底部留白与水平边距统一对齐聊天页 [PageTopBar]，供常态与多选顶栏共用。 */
+@Composable
+internal fun PaneTopBarRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(bottom = PageTopBarBottomPadding)
+                .height(PageTopBarRowHeight)
+                .padding(horizontal = PaneHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
     )
 }
 
@@ -124,7 +142,7 @@ internal fun BoxScope.PaneBottomOverlay(
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(bottomInsets)),
+                        .windowInsetsPadding(barSafeWithImeInsets().only(bottomInsets)),
             ) {
                 content()
             }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -42,8 +41,12 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
+import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
+import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
@@ -97,7 +100,7 @@ internal fun BoxScope.ConversationBottomOverlay(
         if (paneOpen) {
             WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
         } else {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+            barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
         }
     Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fallbackFade)) {
         if (bottomGlass != null) {
@@ -109,9 +112,14 @@ internal fun BoxScope.ConversationBottomOverlay(
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
                     .windowInsetsPadding(bottomInsets)
                     .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                        barSafeInsets().only(WindowInsetsSides.Horizontal),
                     )
-                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+                    .padding(
+                        start = CardGroupHorizontalPadding,
+                        end = CardGroupHorizontalPadding,
+                        top = 4.dp,
+                        bottom = BottomBarVerticalPadding,
+                    )
             when {
                 find.active ->
                     ChatFindBar(

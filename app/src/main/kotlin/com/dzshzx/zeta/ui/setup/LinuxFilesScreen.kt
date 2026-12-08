@@ -55,7 +55,6 @@ import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -74,7 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -415,14 +414,16 @@ private fun LazyListScope.browserItems(
 ) {
     val parent = LinuxFiles.parent(path)
     val entries = (listing as? LinuxListing.Entries)?.entries.orEmpty()
+    val truncatedFooter =
+        if (listing is LinuxListing.Entries && listing.truncated) {
+            Strings.setupLinuxFilesTruncated(entries.size, listing.total)
+        } else {
+            null
+        }
     // 上级目录和各项连成一张卡片；项目可能很多，所以逐项放进列表，不用 PreferenceGroup
-    val offset = if (parent != null) 1 else 0
-    val hasFooter = listing is LinuxListing.Entries && listing.truncated
-    // 正在读、读不出、空目录时，卡片里上级目录下面是说明这件事的一行
-    val count = offset + maxOf(entries.size, 1)
-    if (parent != null) {
-        item(key = "..") {
-            CardListSegment(index = 0, count = count, footerBelow = hasFooter) {
+    cardListGroup(key = "linux-files", footer = truncatedFooter) {
+        if (parent != null) {
+            item(key = "..") {
                 ArrowPreference(
                     title = Strings.setupLinuxFilesParent(),
                     summary = parent,
@@ -431,50 +432,32 @@ private fun LazyListScope.browserItems(
                 )
             }
         }
-    }
-    when (listing) {
-        null ->
-            item(key = "loading") {
-                CardListSegment(index = offset, count = count) { LoadingRow() }
-            }
-        is LinuxListing.Failed ->
-            item(key = "error") {
-                CardListSegment(index = offset, count = count) {
+        when (listing) {
+            null -> item(key = "loading") { LoadingRow() }
+            is LinuxListing.Failed ->
+                item(key = "error") {
                     ErrorRow(
                         Strings.setupLinuxFilesListFailed(),
                         summary = listing.message,
                         onRetry = onReload,
                     )
                 }
-            }
-        is LinuxListing.Entries -> {
-            if (entries.isEmpty())
-                item(key = "empty") {
-                    CardListSegment(index = offset, count = count, footerBelow = hasFooter) {
-                        EmptyRow(Strings.setupLinuxFilesEmpty())
-                    }
+            is LinuxListing.Entries -> {
+                if (entries.isEmpty()) {
+                    item(key = "empty") { EmptyRow(Strings.setupLinuxFilesEmpty()) }
                 }
-            // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
-            cardSection(
-                entries,
-                key = { index, entry -> "e$index:" + entry.name },
-                leading = offset,
-                total = count,
-                footerBelow = hasFooter,
-            ) { _, entry ->
-                val target = LinuxFiles.child(path, entry.name)
-                EntryRow(
-                    entry = entry,
-                    summary = entrySummary(context, entry),
-                    onOpen = { onOpen(target, entry) },
-                    onCopyPath = { copyLinuxPath(context, target) },
-                    onExport = if (entry.regular) ({ onExport(target, entry) }) else null,
-                )
-            }
-            if (listing.truncated)
-                item(key = "truncated") {
-                    FooterHint(Strings.setupLinuxFilesTruncated(entries.size, listing.total))
+                // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
+                items(entries, key = { index, entry -> "e$index:" + entry.name }) { _, entry ->
+                    val target = LinuxFiles.child(path, entry.name)
+                    EntryRow(
+                        entry = entry,
+                        summary = entrySummary(context, entry),
+                        onOpen = { onOpen(target, entry) },
+                        onCopyPath = { copyLinuxPath(context, target) },
+                        onExport = if (entry.regular) ({ onExport(target, entry) }) else null,
+                    )
                 }
+            }
         }
     }
 }

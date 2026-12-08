@@ -3,12 +3,9 @@ package com.dzshzx.zeta.ui.pane
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -53,8 +50,6 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
-import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
-import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
@@ -589,17 +584,10 @@ private fun PaneHeaderBar(
     }
 }
 
-/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，主行高度与底留白对齐聊天页 [PageTopBar]。 */
+/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，行壳由 [PaneTopBarRow] 统一对齐聊天页顶栏。 */
 @Composable
 private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(bottom = PageTopBarBottomPadding)
-                .height(PageTopBarRowHeight)
-                .padding(horizontal = PaneHorizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    PaneTopBarRow {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             HostSwitcher(forList = true, glass = true, onSelected = onCancelDrag)
         }
