@@ -10,17 +10,11 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // AgyHookEvents 是 Antigravity hooks.json 支持的生命周期事件顺序。
-var AgyHookEvents = []string{
-	"SessionStart",
-	"PreInvocation",
-	"PreToolUse",
-	"PostToolUse",
-	"PostInvocation",
-	"Stop",
-}
+var AgyHookEvents = sessionproto.AgyHookEvents
 
 // AgyHookCommand 是一条钩子命令。
 type AgyHookCommand struct {
@@ -72,6 +66,7 @@ type AgyHookDraft struct {
 type AgyHooksView struct {
 	UserPath    string         `json:"userPath"`
 	ProjectPath string         `json:"projectPath,omitempty"`
+	Disabled    bool           `json:"disabled,omitempty"` // 仅支持全局开关的工具（Claude Code、Codex）当前是否已全局禁用钩子
 	Hooks       []AgyHookEntry `json:"hooks"`
 }
 
@@ -94,13 +89,15 @@ func agyHooksWorkspaceRoot(cwd, home string) string {
 	return agyWorkspaceRoot(cwd, home)
 }
 
-// ReadHooks 按 harness 隔离读取钩子：Claude Code 读写 settings.json 的 hooks，Antigravity 聚合读取用户级、工作区级与已启用插件中的 hooks.json。
+// ReadHooks 按 harness 隔离读取钩子。
 func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 	switch s.Harness() {
 	case harnessdef.Claude:
 		return s.claudeReadHooks(cwd)
 	case harnessdef.Agy:
 		return s.agyReadHooks(cwd)
+	case harnessdef.Codex:
+		return s.codexReadHooks(cwd)
 	default:
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
 	}
@@ -141,6 +138,8 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 		return s.claudeSetHookEnabled(cwd, scope, name, enabled)
 	case harnessdef.Agy:
 		return s.agySetHookEnabled(cwd, scope, name, enabled)
+	case harnessdef.Codex:
+		return s.codexSetHookEnabled(cwd, name, enabled)
 	default:
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
 	}
@@ -185,6 +184,8 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 		return s.claudeSaveHook(cwd, draft)
 	case harnessdef.Agy:
 		return s.agySaveHook(cwd, draft)
+	case harnessdef.Codex:
+		return s.codexSaveHook(cwd, draft)
 	default:
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
 	}
@@ -223,6 +224,8 @@ func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 		return s.claudeDeleteHook(cwd, scope, name)
 	case harnessdef.Agy:
 		return s.agyDeleteHook(cwd, scope, name)
+	case harnessdef.Codex:
+		return s.codexDeleteHook(cwd, scope, name)
 	default:
 		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
 	}

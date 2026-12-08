@@ -42,6 +42,9 @@ func effortLabel(v string) string {
 // compactWindows 是上下文窗口下拉里的几档（token 数）。
 var compactWindows = []int64{200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000}
 
+// autoCompactLimits 是自动压缩阈值下拉里的几档（token 数）。
+var autoCompactLimits = []int64{100_000, 150_000, 200_000, 300_000, 400_000, 500_000}
+
 // formatTokens：1234 → 1.2K，400000 → 400K，1000000 → 1M。
 func formatTokens(v int64) string {
 	trim := func(s string) string {

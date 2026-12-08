@@ -8,8 +8,31 @@ struct HooksView: View {
     @State private var failure: ConfigFailure?
     @State private var editing: HookForm?
 
+    private var globalToggle: Bool {
+        calls.info.caps.hookToggle == HarnessInfo.hookToggleGlobal
+    }
+
+    private var hookEvents: [String] {
+        calls.info.hookEvents.isEmpty ? HookEditorSheet.defaultEvents : calls.info.hookEvents
+    }
+
+    private var defaultHookEvent: String {
+        hookEvents.contains("PreToolUse") ? "PreToolUse" : (hookEvents.first ?? "PreToolUse")
+    }
+
     var body: some View {
         List {
+            if globalToggle, let view {
+                Section {
+                    Toggle("启用钩子", isOn: Binding(
+                        get: { !view.disabled },
+                        set: { toggleGlobal(enabled: $0) }
+                    ))
+                    .disabled(working)
+                } footer: {
+                    Text("关闭后将禁用全部钩子。")
+                }
+            }
             Section {
                 if let list = view?.hooks {
                     if list.isEmpty {
@@ -31,12 +54,12 @@ struct HooksView: View {
         .navigationTitle("钩子")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("添加", systemImage: "plus") { editing = HookForm() }
+                Button("添加", systemImage: "plus") { editing = HookForm(defaultEvent: defaultHookEvent) }
                     .disabled(working)
             }
         }
         .sheet(item: $editing) { form in
-            HookEditorSheet(form: form) { save($0) }
+            HookEditorSheet(form: form, events: hookEvents, globalToggle: globalToggle) { save($0) }
         }
         .task { await load() }
         .refreshable { await load() }
@@ -53,7 +76,7 @@ struct HooksView: View {
             Spacer()
             if hook.isReadOnly {
                 Text("只读").font(.caption).foregroundStyle(.secondary)
-            } else {
+            } else if !globalToggle {
                 Toggle("", isOn: Binding(
                     get: { hook.enabled },
                     set: { toggle(hook, enabled: $0) }
@@ -104,6 +127,12 @@ struct HooksView: View {
         ])
     }
 
+    private func toggleGlobal(enabled: Bool) {
+        mutate("config.hooks.setEnabled", [
+            "cwd": cwd, "scope": "user", "name": "*", "enabled": enabled
+        ])
+    }
+
     private func save(_ form: HookForm) {
         var draft: [String: any Sendable] = [
             "originalName": form.originalName,
@@ -147,7 +176,9 @@ private struct HookForm: Identifiable {
     var command = ""
     var timeout = ""
 
-    init() {}
+    init(defaultEvent: String = "PreToolUse") {
+        event = defaultEvent
+    }
 
     init(_ entry: AgyHookEntry) {
         originalName = entry.name
@@ -164,14 +195,24 @@ private struct HookForm: Identifiable {
 private struct HookEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var form: HookForm
+    let events: [String]
+    let globalToggle: Bool
     let onSave: (HookForm) -> Void
 
-    private static let events = ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"]
+    static let defaultEvents = ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"]
+
+    private var canSave: Bool {
+        let hasCommand = !form.command.trimmingCharacters(in: .whitespaces).isEmpty
+        if globalToggle { return hasCommand }
+        return hasCommand && !form.name.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("钩子名称", text: $form.name)
+                if !globalToggle {
+                    TextField("钩子名称", text: $form.name)
+                }
                 Picker("范围", selection: $form.scope) {
                     Text("用户级").tag("user")
                     Text("项目级").tag("project")
@@ -180,12 +221,12 @@ private struct HookEditorSheet: View {
                     }
                 }
                 Picker("事件", selection: $form.event) {
-                    ForEach(Self.events, id: \.self) { Text($0).tag($0) }
-                    if !form.event.isEmpty, !Self.events.contains(form.event) {
+                    ForEach(events, id: \.self) { Text($0).tag($0) }
+                    if !form.event.isEmpty, !events.contains(form.event) {
                         Text(form.event).tag(form.event)
                     }
                 }
-                if form.event == "PreToolUse" || form.event == "PostToolUse" {
+                if globalToggle || form.event == "PreToolUse" || form.event == "PostToolUse" {
                     TextField("Matcher（可选）", text: $form.matcher)
                 }
                 TextField("执行命令", text: $form.command)
@@ -202,8 +243,7 @@ private struct HookEditorSheet: View {
                         onSave(form)
                         dismiss()
                     }
-                    .disabled(form.name.trimmingCharacters(in: .whitespaces).isEmpty
-                        || form.command.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!canSave)
                 }
             }
         }

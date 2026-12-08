@@ -96,12 +96,7 @@ struct MemoryView: View {
 
     @ViewBuilder private func autoMemoryRows(_ data: MemoryPage) -> some View {
         if info.caps.autoMemory {
-            Toggle(isOn: Binding { data.autoMemory && !data.forcedOff } set: { setAuto($0) }) {
-                TitledRow(
-                    title: String(localized: "启用自动记忆"),
-                    summary: data.forcedOff ? String(localized: "已被环境变量禁用，无法在此修改") : "")
-            }
-            .disabled(data.forcedOff || working)
+            autoMemoryToggles(data)
         }
         if !data.customDir.isEmpty {
             LabeledContent {
@@ -120,25 +115,42 @@ struct MemoryView: View {
             }
         }
         if let index = data.index {
-            // 列规则文件时索引是工作区根上的项目指令文件
-            let file = Self.fileName(index.path, fallback: rules ? info.files.instructions : info.files.memoryIndex)
-            NavigationLink {
-                DocumentView(
-                    calls: calls,
-                    document: ConfigDocumentRef(
-                        path: index.path, title: file, file: file,
-                        placeholder: rules
-                            ? String(localized: "此工作区的项目规则与约定")
-                            : String(localized: "一行一条记忆：- [标题](文件名.md) — 一句话说明")),
-                    changed: reload)
+            indexRow(index)
+        }
+    }
+
+    @ViewBuilder private func autoMemoryToggles(_ data: MemoryPage) -> some View {
+        Toggle(isOn: Binding { data.autoMemory && !data.forcedOff } set: { setAuto($0) }) {
+            TitledRow(
+                title: String(localized: "启用自动记忆"),
+                summary: data.forcedOff ? String(localized: "已被环境变量禁用，无法在此修改") : "")
+        }
+        .disabled(data.forcedOff || working)
+        Toggle(isOn: Binding { data.autoDream } set: { setAutoDream($0) }) {
+            TitledRow(
+                title: String(localized: "自动整理记忆"),
+                summary: String(localized: "后台定期合并、去重并精简已保存的自动记忆"))
+        }
+        .disabled(working)
+    }
+
+    private func indexRow(_ index: ConfigFile) -> some View {
+        // 列规则文件时索引是工作区根上的项目指令文件
+        let file = Self.fileName(index.path, fallback: rules ? info.files.instructions : info.files.memoryIndex)
+        return NavigationLink {
+            DocumentView(
+                calls: calls,
+                document: ConfigDocumentRef(
+                    path: index.path, title: file, file: file,
+                    placeholder: rules
+                        ? String(localized: "此工作区的项目规则与约定")
+                        : String(localized: "一行一条记忆：- [标题](文件名.md) — 一句话说明")),
+                changed: reload)
+        } label: {
+            LabeledContent {
+                Text(index.exists ? ConfigLabels.size(index.size) : "")
             } label: {
-                LabeledContent {
-                    Text(index.exists ? ConfigLabels.size(index.size) : "")
-                } label: {
-                    TitledRow(
-                        title: file,
-                        summary: indexSummary(exists: index.exists))
-                }
+                TitledRow(title: file, summary: indexSummary(exists: index.exists))
             }
         }
     }
@@ -181,11 +193,19 @@ struct MemoryView: View {
     }
 
     private func setAuto(_ enabled: Bool) {
+        runToggle("config.memory.setAuto", on: enabled)
+    }
+
+    private func setAutoDream(_ enabled: Bool) {
+        runToggle("config.memory.setAutoDream", on: enabled)
+    }
+
+    private func runToggle(_ method: String, on enabled: Bool) {
         working = true
         Task {
             defer { working = false }
             do {
-                try await calls.run("config.memory.setAuto", ["on": enabled])
+                try await calls.run(method, ["on": enabled])
             } catch {
                 failure = ConfigFailure(String(localized: "修改失败"), error)
             }

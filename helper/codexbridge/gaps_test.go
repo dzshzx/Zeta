@@ -1,17 +1,29 @@
 package codexbridge
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
+	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 func TestInProcessUsageNormalization(t *testing.T) {
-	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	home := t.TempDir()
+	authDir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(authDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(authDir, "auth.json"),
+		[]byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-bridge-1","access_token":"tok"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: home}})
 	h.srv.on("account/read", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{
 			"account": map[string]any{"type": "chatgpt", "email": "u@example.com", "planType": "pro"},
@@ -45,6 +57,12 @@ func TestInProcessUsageNormalization(t *testing.T) {
 	payload := r["response"].(map[string]any)
 	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro" {
 		t.Fatalf("unexpected normalized usage payload: %v", payload)
+	}
+	// 验证对话内额度查询同步回写了邮箱与规范化套餐名（即使单账号未建槽位）。
+	host := codexacct.NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	st, err := host.List(context.Background())
+	if err != nil || st.Current == nil || st.Current.Email != "u@example.com" || st.Current.Plan != "ChatGPT Pro" {
+		t.Fatalf("对话内查额度未回写邮箱与套餐：%+v (%v)", st.Current, err)
 	}
 }
 

@@ -107,13 +107,18 @@ internal fun rememberConfigClient(
     }
 }
 
-/** 主机 [backend] 上 Antigravity 专有配置（plugins / hooks / sidecars）的读写口子。 */
+/** 主机 [backend] 上指定工具 [harness] 的扩展配置（plugins / hooks / sidecars / Antigravity settings）的读写口子。 */
 @Composable
-internal fun rememberAgyConfigClient(backend: String): AgyConfigCore {
+internal fun rememberAgyConfigClient(
+    backend: String,
+    harness: String = AgyConfigCore.DEFAULT_HARNESS,
+): AgyConfigCore {
     val bridge = LocalHubBridge.current
-    return remember(bridge, backend) {
-        bridge?.let { AgyConfigCore.of(it, backend) }
-            ?: AgyConfigCore { _, _, _ -> throw ServeError(Strings.coreNotConnected()) }
+    return remember(bridge, backend, harness) {
+        bridge?.let { AgyConfigCore.of(it, backend, harness) }
+            ?: AgyConfigCore(Harnesses.normalize(harness)) { _, _, _ ->
+                throw ServeError(Strings.coreNotConnected())
+            }
     }
 }
 

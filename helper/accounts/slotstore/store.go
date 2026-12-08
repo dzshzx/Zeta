@@ -53,6 +53,7 @@ type CredInfo struct {
 	Valid         bool
 	QuotaEligible bool
 	AccountID     string
+	Email         string
 	AuthMode      string
 	DisplayName   string
 	DefaultPlan   string
@@ -113,6 +114,7 @@ type DiskState struct {
 	RelaySetModel  bool                 `json:"relaySetModel,omitempty"`
 	RelayPrevModel string               `json:"relayPrevModel,omitempty"`
 	Accounts       map[string]SavedMeta `json:"accounts,omitempty"`
+	Emails         map[string]string    `json:"emails,omitempty"`
 	Plans          map[string]string    `json:"plans,omitempty"`
 }
 
@@ -320,6 +322,7 @@ type slotRef struct {
 	key          string // 稳定身份键（AccountKey）
 	fileFP       string // 完整凭据文件 SHA-256（用于检测令牌刷新等文件内容变更）
 	hasAccountID bool   // 身份键是否源自稳定的 CredInfo.AccountID（而非文件指纹回退）
+	email        string // 从凭据文件只读提取的安全邮箱摘要（不含任何令牌原文）
 }
 
 func (s *Store) inspectCredFile(path string) (slotRef, CredInfo) {
@@ -354,6 +357,7 @@ func (s *Store) inspectCredFile(path string) (slotRef, CredInfo) {
 		key:          AccountKey(id, fileFP),
 		fileFP:       fileFP,
 		hasAccountID: id != "",
+		email:        strings.TrimSpace(info.Email),
 	}, info
 }
 
@@ -511,10 +515,14 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 	var cur *accounts.Account
 	if !onRelay && activeInfo.Valid {
 		plan := ds.Plans[activeRef.key]
+		activeEmail := cmp.Or(strings.TrimSpace(activeInfo.Email), ds.Emails[activeRef.key])
 		if matched := matchSlot(activeRef.key, ds.Current, slots); matched != "" {
 			meta := ds.Accounts[matched]
 			if meta.AuthMode == "" {
 				meta.AuthMode = activeInfo.AuthMode
+			}
+			if meta.Email == "" {
+				meta.Email = activeEmail
 			}
 			live := s.makeAccount(matched, meta, plan, true, true)
 			cur = &live
@@ -522,6 +530,7 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 			defDisplay, defPlan := s.metaDefaults(activeInfo.AuthMode)
 			live := accounts.Account{
 				Name:         "",
+				Email:        activeEmail,
 				DisplayName:  cmp.Or(activeInfo.DisplayName, defDisplay),
 				Subscription: s.spec.Subscription,
 				Plan:         cmp.Or(plan, activeInfo.DefaultPlan, defPlan),
@@ -535,7 +544,11 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 		if cur != nil && cur.Name == name {
 			continue
 		}
-		saved = append(saved, s.makeAccount(name, ds.Accounts[name], ds.Plans[ref.key], false, true))
+		meta := ds.Accounts[name]
+		if meta.Email == "" {
+			meta.Email = cmp.Or(ref.email, ds.Emails[ref.key])
+		}
+		saved = append(saved, s.makeAccount(name, meta, ds.Plans[ref.key], false, true))
 	}
 	slices.SortStableFunc(saved, func(a, b accounts.Account) int {
 		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
@@ -553,8 +566,24 @@ type legacyKeyPair struct {
 	newKey string
 }
 
-// migrateLegacyIdentityLocked 将旧文件指纹键下的套餐记录与额度缓存迁至稳定身份键。
-func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots map[string]slotRef, activeRef slotRef, activeValid bool) {
+func migrateStringMapKey(m *map[string]string, p legacyKeyPair, validKeys map[string]bool) bool {
+	val := (*m)[p.oldKey]
+	if val == "" {
+		return false
+	}
+	if *m == nil {
+		*m = map[string]string{}
+	}
+	if (*m)[p.newKey] == "" {
+		(*m)[p.newKey] = val
+	}
+	if !validKeys[p.oldKey] {
+		delete(*m, p.oldKey)
+	}
+	return true
+}
+
+func collectLegacyPairs(slots map[string]slotRef, activeRef slotRef, activeValid bool) []legacyKeyPair {
 	slotNames := make([]string, 0, len(slots))
 	for name := range slots {
 		slotNames = append(slotNames, name)
@@ -580,6 +609,12 @@ func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots ma
 	if activeValid {
 		addPair(activeRef)
 	}
+	return pairs
+}
+
+// migrateLegacyIdentityLocked 将旧文件指纹键下的套餐记录、邮箱记录与额度缓存迁至稳定身份键。
+func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots map[string]slotRef, activeRef slotRef, activeValid bool) {
+	pairs := collectLegacyPairs(slots, activeRef, activeValid)
 	if len(pairs) == 0 {
 		return
 	}
@@ -587,20 +622,12 @@ func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots ma
 	validKeys := collectValidKeys(slots, activeRef, activeValid)
 	dsChanged := false
 	for _, p := range pairs {
-		plan := ds.Plans[p.oldKey]
-		if plan == "" {
-			continue
+		if migrateStringMapKey(&ds.Plans, p, validKeys) {
+			dsChanged = true
 		}
-		if ds.Plans == nil {
-			ds.Plans = map[string]string{}
+		if migrateStringMapKey(&ds.Emails, p, validKeys) {
+			dsChanged = true
 		}
-		if ds.Plans[p.newKey] == "" {
-			ds.Plans[p.newKey] = plan
-		}
-		if !validKeys[p.oldKey] {
-			delete(ds.Plans, p.oldKey)
-		}
-		dsChanged = true
 	}
 	if dsChanged {
 		_ = s.saveDiskState(home, *ds)
@@ -638,7 +665,7 @@ func (s *Store) ensureMigratedInspect(home string) (ds DiskState, ref slotRef, i
 		if oldKey == "" || oldKey == ref.key {
 			return false
 		}
-		if ds.Plans[oldKey] != "" {
+		if ds.Plans[oldKey] != "" || ds.Emails[oldKey] != "" {
 			return true
 		}
 		if _, err := os.Stat(q.slotPathByKey(oldKey)); err == nil {
@@ -706,6 +733,7 @@ func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[st
 	}
 	slots[ds.Current] = activeRef
 	oldKey, newKey := oldSlot.key, activeRef.key
+	dsDirty := false
 	if plan := ds.Plans[oldKey]; plan != "" && oldKey != newKey {
 		if ds.Plans == nil {
 			ds.Plans = map[string]string{}
@@ -714,6 +742,19 @@ func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[st
 			ds.Plans[newKey] = plan
 		}
 		delete(ds.Plans, oldKey)
+		dsDirty = true
+	}
+	if email := ds.Emails[oldKey]; email != "" && oldKey != newKey {
+		if ds.Emails == nil {
+			ds.Emails = map[string]string{}
+		}
+		if ds.Emails[newKey] == "" {
+			ds.Emails[newKey] = email
+		}
+		delete(ds.Emails, oldKey)
+		dsDirty = true
+	}
+	if dsDirty {
 		_ = s.saveDiskState(home, *ds)
 	}
 	s.migrateQuotaSlot(home, oldKey, newKey)
@@ -746,7 +787,7 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 
 func metaNeedsUpdate(ds DiskState, key, email, plan string) bool {
 	planChanged := plan != "" && ds.Plans[key] != plan
-	emailChanged := email != "" && ds.Current != "" && ds.Accounts[ds.Current].Email != email
+	emailChanged := email != "" && (ds.Emails[key] != email || (ds.Current != "" && ds.Accounts[ds.Current].Email != email))
 	return planChanged || emailChanged
 }
 
@@ -760,7 +801,7 @@ func (s *Store) saveCurrentMetaLocked(home, email, plan string) error {
 		return nil
 	}
 	changed := applyPlanMeta(&cur, ref, plan)
-	if applyEmailMeta(&cur, email) {
+	if applyEmailMeta(&cur, ref, email) {
 		changed = true
 	}
 	if !changed {
@@ -783,20 +824,33 @@ func applyPlanMeta(cur *DiskState, ref slotRef, plan string) bool {
 	return true
 }
 
-func applyEmailMeta(cur *DiskState, email string) bool {
-	if email == "" || cur.Current == "" {
+func applyEmailMeta(cur *DiskState, ref slotRef, email string) bool {
+	if email == "" {
 		return false
 	}
-	if cur.Accounts == nil {
-		cur.Accounts = map[string]SavedMeta{}
+	changed := false
+	if cur.Emails[ref.key] != email {
+		if cur.Emails == nil {
+			cur.Emails = map[string]string{}
+		}
+		cur.Emails[ref.key] = email
+		if oldKey := PlanKey(ref.fileFP); oldKey != "" && oldKey != ref.key {
+			delete(cur.Emails, oldKey)
+		}
+		changed = true
 	}
-	meta := cur.Accounts[cur.Current]
-	if meta.Email == email {
-		return false
+	if cur.Current != "" {
+		if cur.Accounts == nil {
+			cur.Accounts = map[string]SavedMeta{}
+		}
+		meta := cur.Accounts[cur.Current]
+		if meta.Email != email {
+			meta.Email = email
+			cur.Accounts[cur.Current] = meta
+			changed = true
+		}
 	}
-	meta.Email = email
-	cur.Accounts[cur.Current] = meta
-	return true
+	return changed
 }
 
 // List 列出当前主机上的账号、中转、运行中进程与换号阻碍。
@@ -847,6 +901,7 @@ func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, prefer
 	if !info.Valid {
 		return "", nil
 	}
+	email := cmp.Or(strings.TrimSpace(info.Email), snap.ds.Emails[ref.key])
 	if matched := matchSlot(ref.key, snap.ds.Current, snap.slots); matched != "" {
 		// 身份键命中同一槽位但凭据文件内容已变化（令牌刷新或重新登录同一账号）时，仍须将新凭据写回槽位。
 		if snap.slots[matched].fileFP != ref.fileFP {
@@ -855,6 +910,16 @@ func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, prefer
 				return "", err
 			}
 			snap.slots[matched] = ref
+		}
+		if email != "" {
+			if snap.ds.Accounts == nil {
+				snap.ds.Accounts = map[string]SavedMeta{}
+			}
+			meta := snap.ds.Accounts[matched]
+			if meta.Email == "" {
+				meta.Email = email
+				snap.ds.Accounts[matched] = meta
+			}
 		}
 		snap.ds.Current = matched
 		_ = s.saveDiskState(home, snap.ds)
@@ -880,8 +945,13 @@ func (s *Store) archiveActiveCredLocked(home string, snap *stateSnapshot, prefer
 		defDisplay, _ := s.metaDefaults(info.AuthMode)
 		snap.ds.Accounts[name] = SavedMeta{
 			DisplayName: cmp.Or(info.DisplayName, defDisplay),
+			Email:       email,
 			AuthMode:    info.AuthMode,
 		}
+	} else if email != "" && snap.ds.Accounts[name].Email == "" {
+		meta := snap.ds.Accounts[name]
+		meta.Email = email
+		snap.ds.Accounts[name] = meta
 	}
 	snap.ds.Current = name
 	if err := s.saveDiskState(home, snap.ds); err != nil {

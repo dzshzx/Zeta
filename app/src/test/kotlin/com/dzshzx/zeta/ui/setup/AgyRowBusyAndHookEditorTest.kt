@@ -10,8 +10,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.AgyHookDraft
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.ShotTest
@@ -142,5 +144,98 @@ class AgyRowBusyAndHookEditorTest : ShotTest() {
         assertNotNull(saved)
         assertEquals("PostToolUse", saved?.event)
         assertEquals(30, saved?.timeout)
+    }
+
+    @Test
+    fun globalToggleHooksShowsTopSwitchAndHidesNameFieldInEditor() {
+        var lastEnabled: Boolean? = null
+        var lastName: String? = null
+        val hooksJson =
+            """{"userPath":"/h/.claude/settings.json","disabled":false,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
+        val disabledJson =
+            """{"userPath":"/h/.claude/settings.json","disabled":true,"hooks":[{"name":"hook-1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo 1"}]}"""
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.hooks.read") { Json.parseToJsonElement(hooksJson) }
+                .onCore("config.hooks.setEnabled") { params ->
+                    lastName = params.str("name")
+                    lastEnabled = params.bool("enabled")
+                    Json.parseToJsonElement(disabledJson)
+                }
+
+        testDeviceHarness(app, transport = transport).use { harness ->
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ZetaTheme(windowBackdrop = false) {
+                        AgyHooksScreen(
+                            backend = Backends.LOCAL,
+                            harness = Harnesses.CLAUDE,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+            awaitNodes(hasText(Strings.setupAgyHooksGlobalEnable()))
+            compose.onNodeWithText(Strings.setupAgyHooksGlobalEnable()).performClick()
+            awaitUi { lastEnabled == false }
+            assertEquals("*", lastName)
+        }
+    }
+
+    @Test
+    fun hookEditorWithoutNameAllowsSavingWithCommandOnlyAndCustomEvents() {
+        var saved: AgyHookDraft? = null
+        val initial =
+            AgyHookDraft(
+                originalName = "",
+                name = "",
+                scope = "user",
+                enabled = true,
+                event = "PreCompact",
+                matcher = "",
+                command = "echo compact",
+                timeout = 0,
+            )
+        val events = Harnesses.desc(Harnesses.CODEX).hookEvents
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(
+                    title = Strings.setupAgyHooksTitle(),
+                    onBack = {},
+                    dialogs = {
+                        HookEditorDialog(
+                            draft = initial,
+                            saving = false,
+                            events = events,
+                            requireName = false,
+                            onDismiss = {},
+                            onSave = { saved = it },
+                        )
+                    },
+                ) {}
+            }
+        }
+        compose.waitForIdle()
+
+        assertTrue(
+            compose
+                .onAllNodes(hasText(Strings.setupAgyHookFieldName()))
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        compose.onNodeWithText("PreCompact").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("PostCompact").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        compose.waitForIdle()
+
+        assertNotNull(saved)
+        assertEquals("PostCompact", saved?.event)
+        assertEquals("echo compact", saved?.command)
     }
 }

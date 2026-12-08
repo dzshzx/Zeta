@@ -4,11 +4,11 @@
 
 ## 进度
 
-- [ ] 三端接通 Claude Code 插件与钩子管理页（见「Claude Code 插件与钩子页接线」）
-- [ ] 三端接入 Claude Code 权限扩展与自动整理记忆（见「Claude Code 权限扩展与自动整理记忆」）
-- [ ] 修复 Antigravity 与 Codex 账号行未显示邮箱的问题（见「Antigravity 与 Codex 账号邮箱显示」）
-- [ ] 补齐 Codex 会话分支能力位与 Subagent TOML 适配（见「Codex 会话分支与 Subagent 格式」）
-- [ ] 补齐 Codex 0.174.0 原生插件、钩子、自动压缩阈值与 Skills 启停（见「Codex 原生配置与扩展能力」）
+- [x] 三端接通 Claude Code 插件与钩子管理页（见「Claude Code 插件与钩子页接线」）
+- [x] 三端接入 Claude Code 权限扩展与自动整理记忆（见「Claude Code 权限扩展与自动整理记忆」）
+- [x] 修复 Antigravity 与 Codex 账号行未显示邮箱的问题（见「Antigravity 与 Codex 账号邮箱显示」）
+- [x] 补齐 Codex 会话分支能力位与 Subagent TOML 适配（见「Codex 会话分支与 Subagent 格式」）
+- [x] 补齐 Codex 0.174.0 原生插件、钩子、自动压缩阈值与 Skills 启停（见「Codex 原生配置与扩展能力」）
 
 ## Claude Code 插件与钩子页接线
 

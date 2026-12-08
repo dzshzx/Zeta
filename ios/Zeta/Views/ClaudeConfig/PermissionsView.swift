@@ -7,6 +7,8 @@ struct PermissionsView: View {
     @State private var showMore = false
     @State private var editing: RuleEditing?
     @State private var deleting: PermRule?
+    @State private var editingDirs = false
+    @State private var editingAutoMode = false
 
     init(calls: ConfigCalls, cwd: String) {
         _store = State(initialValue: PermissionsStore(calls: calls, cwd: cwd))
@@ -26,6 +28,9 @@ struct PermissionsView: View {
                 builtinSections(data)
                 serversSection(data)
                 rulesSection(data)
+                if store.calls.info.caps.permissionExtras {
+                    extrasSection(data)
+                }
             } else if store.loadProblem.isEmpty {
                 LoadingRow()
             }
@@ -52,6 +57,8 @@ struct PermissionsView: View {
             }
         }
         .sheet(item: $editing) { RuleEditView(store: store, editing: $0) }
+        .sheet(isPresented: $editingDirs) { AdditionalDirsSheet(store: store) }
+        .sheet(isPresented: $editingAutoMode) { AutoModeEditSheet(store: store) }
         .confirmationDialog(
             "删除规则", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
             titleVisibility: .visible, presenting: deleting
@@ -143,6 +150,55 @@ struct PermissionsView: View {
             Text("规则 · \(String(data.rules.count))")
         } footer: {
             Text("带参数的规则仅可在此修改，上方下拉菜单不会影响它们。")
+        }
+    }
+
+    private func extrasSection(_ data: PermissionsPage) -> some View {
+        let dirs = data.additionalDirectories
+        let autoModeCount = data.autoMode?.ruleCount ?? 0
+        return Section("高级权限") {
+            Toggle(isOn: Binding {
+                data.disableBypassPermissionsMode == "disable"
+            } set: { disabled in
+                store.setDisableBypassPermissions(disabled ? "disable" : "")
+            }) {
+                TitledRow(
+                    title: String(localized: "禁用跳过权限模式"),
+                    summary: String(localized: "阻止使用完全放行（bypassPermissions）模式"))
+            }
+            .disabled(store.working)
+            Button {
+                editingDirs = true
+            } label: {
+                LabeledContent {
+                    Text(dirs.isEmpty ? String(localized: "未设置") : String(localized: "\(String(dirs.count)) 个"))
+                        .foregroundStyle(.secondary)
+                } label: {
+                    TitledRow(
+                        title: String(localized: "额外工作目录"),
+                        summary: dirs.isEmpty
+                            ? String(localized: "允许在当前工作区之外额外访问的目录")
+                            : ConfigLabels.clip(dirs.joined(separator: " · "), 80))
+                }
+            }
+            .foregroundStyle(.primary)
+            .disabled(store.working)
+            Button {
+                editingAutoMode = true
+            } label: {
+                LabeledContent {
+                    Text(autoModeCount == 0
+                        ? String(localized: "未设置")
+                        : String(localized: "\(String(autoModeCount)) 条"))
+                        .foregroundStyle(.secondary)
+                } label: {
+                    TitledRow(
+                        title: String(localized: "自动放行模式规则"),
+                        summary: String(localized: "配置 autoMode 的 allow / environment / hard_deny / soft_deny 规则"))
+                }
+            }
+            .foregroundStyle(.primary)
+            .disabled(store.working)
         }
     }
 }

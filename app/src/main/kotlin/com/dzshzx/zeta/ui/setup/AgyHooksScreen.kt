@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyHookDraft
@@ -55,16 +56,23 @@ internal fun AgyHooksScreen(
     harness: String,
     onBack: () -> Unit,
 ) {
-    val client = rememberAgyConfigClient(backend)
+    val client = rememberAgyConfigClient(backend, harness)
     val cwd = LocalDeviceSettings.current.defaultCwd(backend)
     val state = rememberConfigState<AgyHooksView>()
-    val footer = hooksFooter(Harnesses.desc(harness))
+    val desc = Harnesses.desc(harness)
+    val isGlobalToggle = desc.caps.hookToggle == HarnessCaps.HOOK_TOGGLE_GLOBAL
+    val hookEvents = remember(desc) { desc.hookEvents.ifEmpty { HookEvents } }
+    val defaultEvent =
+        remember(hookEvents) {
+            if ("PreToolUse" in hookEvents) "PreToolUse" else hookEvents.first()
+        }
+    val footer = hooksFooter(desc)
     val view = state.value
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
 
-    LaunchedEffect(backend, cwd) {
+    LaunchedEffect(backend, harness, cwd) {
         state.load(Strings.setupAgyHooksLoadFailed()) { client.hooks(cwd) }
     }
 
@@ -81,7 +89,7 @@ internal fun AgyHooksScreen(
                 enabled = !creating,
             ) {
                 editingKey = null
-                editing = AgyHookDraft("", "", "user", true, "PreToolUse", "", "", 0)
+                editing = AgyHookDraft("", "", "user", true, defaultEvent, "", "", 0)
             }
         },
         dialogs = {
@@ -89,6 +97,8 @@ internal fun AgyHooksScreen(
             HookEditorDialog(
                 draft = editing,
                 saving = editorBusy,
+                events = hookEvents,
+                requireName = !isGlobalToggle,
                 onDismiss = {
                     editing = null
                     editingKey = null
@@ -118,64 +128,120 @@ internal fun AgyHooksScreen(
             )
         },
     ) {
-        val current = view?.hooks
-        item(key = "hooks") {
-            PreferenceGroup(
-                title = Strings.setupAgyHooksTitle(),
-                footer = footer,
-            ) {
-                when {
-                    current == null ->
-                        loadPendingItem(
-                            state.loadError,
-                            Strings.setupAgyHooksLoadFailed(),
-                            state::reload,
-                        )
-                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty()) }
-                    else ->
-                        current.forEach { hook ->
-                            val key = hookKey(hook)
-                            item(key = key) {
-                                HookRow(
-                                    hook = hook,
-                                    busy = state.isBusy(key),
-                                    onToggle = { on ->
-                                        state.change(key = key) {
-                                            client.setHookEnabled(cwd, hook.scope, hook.name, on)
-                                        }
-                                    },
-                                    onEdit = {
-                                        editingKey = key
-                                        editing =
-                                            AgyHookDraft(
-                                                originalName = hook.name,
-                                                name = hook.name,
-                                                scope = hook.scope,
-                                                enabled = hook.enabled,
-                                                event = hook.event.ifBlank { "PreToolUse" },
-                                                matcher = hook.matcher,
-                                                command = hook.command,
-                                                timeout = hook.timeout,
-                                            )
-                                    },
-                                    onDelete = { deleting = hook },
-                                )
-                            }
+        if (isGlobalToggle && view != null) {
+            item(key = "global-toggle") {
+                HooksGlobalToggleGroup(
+                    enabled = !view.disabled,
+                    busy = state.isBusy(GlobalToggleHookKey),
+                    onToggle = { on ->
+                        state.change(key = GlobalToggleHookKey) {
+                            client.setHookEnabled(cwd, "user", "*", on)
                         }
-                }
+                    },
+                )
             }
+        }
+        item(key = "hooks") {
+            HooksListGroup(
+                hooks = view?.hooks,
+                loadError = state.loadError,
+                footer = footer,
+                showRowToggle = !isGlobalToggle,
+                defaultEvent = defaultEvent,
+                isBusy = state::isBusy,
+                onRetry = state::reload,
+                onToggle = { hook, on ->
+                    state.change(key = hookKey(hook)) {
+                        client.setHookEnabled(cwd, hook.scope, hook.name, on)
+                    }
+                },
+                onEdit = { key, draft ->
+                    editingKey = key
+                    editing = draft
+                },
+                onDelete = { deleting = it },
+            )
         }
     }
 }
 
 private const val CreateHookKey = "__create__"
+private const val GlobalToggleHookKey = "__global_toggle__"
 
 private fun hookKey(hook: AgyHookEntry): String = "${hook.scope}:${hook.plugin}:${hook.name}"
+
+@Composable
+private fun HooksGlobalToggleGroup(
+    enabled: Boolean,
+    busy: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    PreferenceGroup {
+        item(key = "global") {
+            SwitchLoadingPreference(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                title = Strings.setupAgyHooksGlobalEnable(),
+                summary = Strings.setupAgyHooksGlobalEnableSummary(),
+                isLoading = busy,
+                enabled = !busy,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HooksListGroup(
+    hooks: List<AgyHookEntry>?,
+    loadError: String?,
+    footer: String?,
+    showRowToggle: Boolean,
+    defaultEvent: String,
+    isBusy: (String) -> Boolean,
+    onRetry: () -> Unit,
+    onToggle: (AgyHookEntry, Boolean) -> Unit,
+    onEdit: (String, AgyHookDraft) -> Unit,
+    onDelete: (AgyHookEntry) -> Unit,
+) {
+    PreferenceGroup(title = Strings.setupAgyHooksTitle(), footer = footer) {
+        when {
+            hooks == null -> loadPendingItem(loadError, Strings.setupAgyHooksLoadFailed(), onRetry)
+            hooks.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty()) }
+            else ->
+                hooks.forEach { hook ->
+                    val key = hookKey(hook)
+                    item(key = key) {
+                        HookRow(
+                            hook = hook,
+                            busy = isBusy(key),
+                            showToggle = showRowToggle,
+                            onToggle = { on -> onToggle(hook, on) },
+                            onEdit = { onEdit(key, hook.toDraft(defaultEvent)) },
+                            onDelete = { onDelete(hook) },
+                        )
+                    }
+                }
+        }
+    }
+}
+
+private fun AgyHookEntry.toDraft(defaultEvent: String): AgyHookDraft =
+    AgyHookDraft(
+        originalName = name,
+        name = name,
+        scope = scope,
+        enabled = enabled,
+        event = event.ifBlank { defaultEvent },
+        matcher = matcher,
+        command = command,
+        timeout = timeout,
+    )
 
 @Composable
 private fun HookRow(
     hook: AgyHookEntry,
     busy: Boolean,
+    showToggle: Boolean,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -193,6 +259,15 @@ private fun HookRow(
         )
         return
     }
+    if (!showToggle) {
+        BasicComponent(
+            title = hook.name,
+            summary = summary.clipLine(120),
+            endActions = { HookRowMenu(hook.name, busy, onEdit, onDelete) },
+            enabled = !busy,
+        )
+        return
+    }
     SwitchLoadingPreference(
         checked = hook.enabled,
         onCheckedChange = onToggle,
@@ -200,30 +275,38 @@ private fun HookRow(
         summary = summary.clipLine(120),
         isLoading = busy,
         enabled = !busy,
-        endActions = {
-            RowMoreMenu(
-                contentDescription = Strings.setupClaudeMoreFor(hook.name),
-                entries =
-                    listOf(
-                        MenuEntry(
-                            items =
-                                listOf(
-                                    MenuItem(
-                                        text = Strings.setupClaudeEdit(),
-                                        enabled = !busy,
-                                        onClick = onEdit,
-                                    ),
-                                    MenuItem(
-                                        text = Strings.setupClaudeDelete(),
-                                        enabled = !busy,
-                                        onClick = onDelete,
-                                        alert = true,
-                                    ),
-                                ),
+        endActions = { HookRowMenu(hook.name, busy, onEdit, onDelete) },
+    )
+}
+
+@Composable
+private fun HookRowMenu(
+    name: String,
+    busy: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    RowMoreMenu(
+        contentDescription = Strings.setupClaudeMoreFor(name),
+        entries =
+            listOf(
+                MenuEntry(
+                    items =
+                        listOf(
+                            MenuItem(
+                                text = Strings.setupClaudeEdit(),
+                                enabled = !busy,
+                                onClick = onEdit,
+                            ),
+                            MenuItem(
+                                text = Strings.setupClaudeDelete(),
+                                enabled = !busy,
+                                onClick = onDelete,
+                                alert = true,
+                            ),
                         ),
-                    ),
-            )
-        },
+                ),
+            ),
     )
 }
 
@@ -233,11 +316,14 @@ internal fun HookEditorDialog(
     saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (AgyHookDraft) -> Unit,
+    events: List<String> = HookEvents,
+    requireName: Boolean = true,
 ) {
     val shown = rememberRetained(draft)
+    val eventOptions = remember(events) { events.ifEmpty { HookEvents } }
     var name by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf("user") }
-    var event by remember { mutableStateOf("PreToolUse") }
+    var event by remember { mutableStateOf(eventOptions.first()) }
     var matcher by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
     var timeout by remember { mutableStateOf("") }
@@ -245,12 +331,13 @@ internal fun HookEditorDialog(
         if (draft != null) {
             name = draft.name
             scope = draft.scope.ifBlank { "user" }
-            event = draft.event.ifBlank { "PreToolUse" }
+            event = draft.event.ifBlank { eventOptions.first() }
             matcher = draft.matcher
             command = draft.command
             timeout = if (draft.timeout > 0) draft.timeout.toString() else ""
         }
     }
+    val canSave = (!requireName || name.isNotBlank()) && command.isNotBlank() && !saving
     PageBottomSheet(
         show = draft != null,
         onDismissRequest = onDismiss,
@@ -260,7 +347,7 @@ internal fun HookEditorDialog(
                 ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
                 ButtonBarAction(
                     Strings.setupClaudeSave(),
-                    enabled = name.isNotBlank() && command.isNotBlank() && !saving,
+                    enabled = canSave,
                     role = ButtonRole.Primary,
                     onClick = {
                         shown?.let { cur ->
@@ -280,50 +367,89 @@ internal fun HookEditorDialog(
             )
         },
     ) {
-        SegmentedTabs(
-            tabs = listOf(Strings.setupAgyHookScopeUser(), Strings.setupAgyHookScopeProject()),
-            selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
-            onSelect = { i -> HookScopeValues.getOrNull(i)?.let { scope = it } },
-            modifier = Modifier.fillMaxWidth(),
+        HookEditorBody(
+            scope = scope,
+            onScopeChange = { scope = it },
+            requireName = requireName,
+            name = name,
+            onNameChange = { name = it },
+            event = event,
+            eventOptions = eventOptions,
+            onEventChange = { event = it },
+            matcher = matcher,
+            onMatcherChange = { matcher = it },
+            command = command,
+            onCommandChange = { command = it },
+            timeout = timeout,
+            onTimeoutChange = { timeout = it },
+            saving = saving,
         )
+    }
+}
+
+@Composable
+private fun HookEditorBody(
+    scope: String,
+    onScopeChange: (String) -> Unit,
+    requireName: Boolean,
+    name: String,
+    onNameChange: (String) -> Unit,
+    event: String,
+    eventOptions: List<String>,
+    onEventChange: (String) -> Unit,
+    matcher: String,
+    onMatcherChange: (String) -> Unit,
+    command: String,
+    onCommandChange: (String) -> Unit,
+    timeout: String,
+    onTimeoutChange: (String) -> Unit,
+    saving: Boolean,
+) {
+    SegmentedTabs(
+        tabs = listOf(Strings.setupAgyHookScopeUser(), Strings.setupAgyHookScopeProject()),
+        selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
+        onSelect = { i -> HookScopeValues.getOrNull(i)?.let(onScopeChange) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (requireName) {
         DialogTextField(
             value = name,
-            onValueChange = { name = it },
+            onValueChange = onNameChange,
             title = Strings.setupAgyHookFieldName(),
             hint = Strings.setupAgyHookFieldNameHint(),
             enabled = !saving,
             showClearButton = true,
         )
-        DropdownField(
-            title = Strings.setupAgyHookFieldEvent(),
-            value = event,
-            options = HookEvents,
-            enabled = !saving,
-            onSelect = { event = it },
-        )
-        DialogTextField(
-            value = matcher,
-            onValueChange = { matcher = it },
-            title = Strings.setupAgyHookFieldMatcher(),
-            hint = Strings.setupAgyHookOptionalHint(),
-            enabled = !saving,
-            showClearButton = true,
-        )
-        DialogTextField(
-            value = command,
-            onValueChange = { command = it },
-            title = Strings.setupAgyHookFieldCommand(),
-            hint = Strings.setupAgyHookFieldCommandHint(),
-            enabled = !saving,
-            showClearButton = true,
-        )
-        DialogTextField(
-            value = timeout,
-            onValueChange = { timeout = it },
-            title = Strings.setupAgyHookFieldTimeout(),
-            hint = Strings.setupAgyHookOptionalHint(),
-            enabled = !saving,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
     }
+    DropdownField(
+        title = Strings.setupAgyHookFieldEvent(),
+        value = event,
+        options = eventOptions,
+        enabled = !saving,
+        onSelect = onEventChange,
+    )
+    DialogTextField(
+        value = matcher,
+        onValueChange = onMatcherChange,
+        title = Strings.setupAgyHookFieldMatcher(),
+        hint = Strings.setupAgyHookOptionalHint(),
+        enabled = !saving,
+        showClearButton = true,
+    )
+    DialogTextField(
+        value = command,
+        onValueChange = onCommandChange,
+        title = Strings.setupAgyHookFieldCommand(),
+        hint = Strings.setupAgyHookFieldCommandHint(),
+        enabled = !saving,
+        showClearButton = true,
+    )
+    DialogTextField(
+        value = timeout,
+        onValueChange = onTimeoutChange,
+        title = Strings.setupAgyHookFieldTimeout(),
+        hint = Strings.setupAgyHookOptionalHint(),
+        enabled = !saving,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
 }

@@ -183,7 +183,8 @@ private fun HostSubPage(
         HostPage.ToolPermissions ->
             ToolPermissionsScreen(backend = backend, onBack = close, harness = harness)
         HostPage.AgySettings -> AgySettingsScreen(backend = backend, onBack = close)
-        HostPage.AgyPlugins -> AgyPluginsScreen(backend = backend, onBack = close)
+        HostPage.AgyPlugins ->
+            AgyPluginsScreen(backend = backend, harness = harness, onBack = close)
         HostPage.AgyHooks -> AgyHooksScreen(backend = backend, harness = harness, onBack = close)
         HostPage.AgySidecars ->
             AgySidecarsScreen(backend = backend, harness = harness, onBack = close)
@@ -296,9 +297,21 @@ private fun hostDefaultsGroup(
             }
         }
         permissionDefaultItems(backend, harness, desc)
-        if (desc.caps.contextWindow) {
-            item { CompactWindowPreference(backend, harness) }
-        }
+        contextDefaultItems(backend, harness, desc)
+    }
+}
+
+private fun PreferenceGroupScope.contextDefaultItems(
+    backend: String,
+    harness: String,
+    desc: HarnessDesc,
+) {
+    if (desc.caps.contextWindow) {
+        item { CompactWindowPreference(backend, harness) }
+    }
+    if (desc.caps.autoCompactLimit) {
+        item { AutoCompactLimitPreference(backend, harness) }
+        item { AutoCompactLimitScopePreference(backend, harness) }
     }
 }
 

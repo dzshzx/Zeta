@@ -1013,3 +1013,78 @@ func TestQuotaStoreEventUpgradesLegacyCacheStep(t *testing.T) {
 		t.Fatalf("升级后写入读数日志的步长不对：%+v", lines[0])
 	}
 }
+
+func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
+	ctx := context.Background()
+	rig := newTestRig(t, func(s *Spec) {
+		s.ParseCred = func(data []byte) CredInfo {
+			var raw struct {
+				AccountID string `json:"account_id"`
+				Email     string `json:"email"`
+			}
+			if json.Unmarshal(data, &raw) != nil || raw.AccountID == "" {
+				return CredInfo{}
+			}
+			return CredInfo{
+				Valid:         true,
+				QuotaEligible: true,
+				AccountID:     raw.AccountID,
+				Email:         raw.Email,
+				DisplayName:   "Test OAuth",
+				DefaultPlan:   "TestPlan",
+			}
+		}
+	})
+
+	// 1. 单账号无槽位：凭据自带邮箱直接展示。
+	rig.writeCred(t, `{"account_id":"acct-a","email":"alpha@example.com"}`)
+	st, err := rig.host.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Name != "" || st.Current.Email != "alpha@example.com" {
+		t.Fatalf("无槽位凭据邮箱未显示：%+v (%v)", st.Current, err)
+	}
+
+	// 2. 单账号无槽位且凭据不含邮箱：SaveCurrentMeta 按稳定身份键保存并在 List 中回填。
+	rig.writeCred(t, `{"account_id":"acct-b"}`)
+	rig.store.SaveCurrentMeta(rig.home, "beta@example.com", "Pro")
+	st, err = rig.host.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Email != "beta@example.com" || st.Current.Plan != "Pro" {
+		t.Fatalf("无槽位 SaveCurrentMeta 邮箱未回填：%+v (%v)", st.Current, err)
+	}
+
+	// 3. 归档并切换多账号：两个账号均保留各自邮箱。
+	nameB, err := rig.host.Save(ctx)
+	if err != nil || nameB == "" {
+		t.Fatalf("Save beta: %q %v", nameB, err)
+	}
+	if _, err := rig.host.PrepareLogin(ctx); err != nil {
+		t.Fatalf("PrepareLogin: %v", err)
+	}
+	rig.writeCred(t, `{"account_id":"acct-a","email":"alpha@example.com"}`)
+	nameA, err := rig.host.FinishLogin(ctx, "")
+	if err != nil || nameA == "" {
+		t.Fatalf("FinishLogin alpha: %q %v", nameA, err)
+	}
+
+	st, err = rig.host.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Email != "alpha@example.com" {
+		t.Fatalf("切换后当前账号邮箱错误：%+v (%v)", st.Current, err)
+	}
+	if len(st.Accounts) != 2 {
+		t.Fatalf("账号数 = %d, want 2: %+v", len(st.Accounts), st.Accounts)
+	}
+	emails := map[string]string{}
+	for _, a := range st.Accounts {
+		emails[a.Name] = a.Email
+	}
+	if emails[nameA] != "alpha@example.com" || emails[nameB] != "beta@example.com" {
+		t.Fatalf("多账号列表邮箱不匹配：%v", emails)
+	}
+
+	if err := rig.host.Switch(ctx, nameB); err != nil {
+		t.Fatalf("Switch beta: %v", err)
+	}
+	st, err = rig.host.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Name != nameB || st.Current.Email != "beta@example.com" {
+		t.Fatalf("切回 beta 后邮箱丢失：%+v (%v)", st.Current, err)
+	}
+}

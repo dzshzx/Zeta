@@ -88,14 +88,30 @@ func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
 // FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
 // 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex 桥接复用现有 app-server 连接，免于多起子进程）。
 func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
+	snap, err := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
+	if err != nil {
+		return nil, err
+	}
+	return FormatUsageSnapshot(snap)
+}
+
+// ExtractUsageMeta 从 account/read 与 account/rateLimits/read 原始 JSON 提取规范化后的邮箱与套餐名称。
+func ExtractUsageMeta(accountRaw, rateLimitsRaw json.RawMessage) (email, plan string) {
+	snap, _ := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
+	return strings.TrimSpace(snap.Email), formatPlanType(snap.PlanType)
+}
+
+func parseRawUsageSnapshot(accountRaw, rateLimitsRaw json.RawMessage) (AppServerSnapshot, error) {
 	var snap AppServerSnapshot
 	if len(accountRaw) > 0 {
 		applyAccountReadResult(&snap, accountRaw)
 	}
-	if err := applyRateLimitsResult(&snap, rateLimitsRaw); err != nil {
-		return nil, err
+	if len(rateLimitsRaw) > 0 {
+		if err := applyRateLimitsResult(&snap, rateLimitsRaw); err != nil {
+			return snap, err
+		}
 	}
-	return FormatUsageSnapshot(snap)
+	return snap, nil
 }
 
 // FormatRateLimitEventInfo 将 codex app-server `account/rateLimits/updated` 通知的参数转为

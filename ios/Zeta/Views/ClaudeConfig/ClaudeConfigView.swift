@@ -125,6 +125,9 @@ private struct DefaultsSection: View {
                     }
                     .disabled(store.working)
                 }
+                if info.caps.autoCompactLimit {
+                    AutoCompactLimitRows(store: store, defaults: defaults)
+                }
             } else {
                 DefaultsPendingRow(store: store)
             }
@@ -138,6 +141,9 @@ private struct DefaultsSection: View {
                 if info.caps.effort == HarnessInfo.effortFixed { Text("思考强度按模型分别保存。") }
                 if info.caps.contextWindow {
                     Text("上下文窗口指单次对话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。")
+                }
+                if info.caps.autoCompactLimit {
+                    Text("自动压缩阈值用于设定触发上下文压缩的 token 上限；留默认则由工具决定。")
                 }
             }
         }

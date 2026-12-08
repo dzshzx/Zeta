@@ -146,7 +146,18 @@ enum ConfigLabels {
     }
 
     static let compactWindows: [Int64] = [200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000]
+    static let autoCompactLimits: [Int64] = [100_000, 150_000, 200_000, 300_000, 400_000, 500_000]
+    static let autoCompactScopes = ["", "total", "body_after_prefix"]
     static let idleChoices = [5, 10, 30, 60, 120, 0]
+
+    static func autoCompactScope(_ value: String) -> String {
+        switch value {
+        case "": String(localized: "默认")
+        case "total": String(localized: "全量上下文")
+        case "body_after_prefix": String(localized: "前缀后正文")
+        default: value
+        }
+    }
 
     static func idle(_ minutes: Int) -> String {
         if minutes == 0 { return String(localized: "不自动结束") }

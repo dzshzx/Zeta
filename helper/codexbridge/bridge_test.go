@@ -195,11 +195,15 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 		})
 	})
 
+	home := opts.Home
+	if home == "" {
+		home = t.TempDir()
+	}
 	outBuf := &syncBuffer{}
 	b := &bridge{
 		Runtime:       bridgekit.NewRuntime(context.Background(), outBuf),
 		opts:          opts,
-		home:          t.TempDir(),
+		home:          home,
 		stderr:        io.Discard,
 		userMode:      normalizePermissionMode(opts.PermissionMode),
 		currentModel:  opts.Model,

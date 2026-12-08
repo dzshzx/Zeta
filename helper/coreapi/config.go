@@ -36,6 +36,9 @@ type Defaults struct {
 	// ApprovalPolicy 与 SandboxMode 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy 与 sandbox_mode。
 	ApprovalPolicy string `json:"approvalPolicy,omitempty"`
 	SandboxMode    string `json:"sandboxMode,omitempty"`
+	// AutoCompactTokenLimit 与 AutoCompactTokenLimitScope 只有 Codex CLI 有。
+	AutoCompactTokenLimit      int64  `json:"autoCompactTokenLimit,omitempty"`
+	AutoCompactTokenLimitScope string `json:"autoCompactTokenLimitScope,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -92,6 +95,11 @@ func (cl *Client) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defa
 	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompact", params{"value": enabled})
 }
 
+// SetAutoCompactLimit 写入或清除 Codex 的自动压缩阈值与计数范围（config.defaults.setAutoCompactLimit）。
+func (cl *Client) SetAutoCompactLimit(ctx context.Context, tokens int64, scope string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setAutoCompactLimit", params{"value": tokens, "scope": scope})
+}
+
 // ---------- 记忆 ----------
 
 // ConfigFile 是一个配置文件在不在、多大。
@@ -122,6 +130,7 @@ type MemoryEntry struct {
 // Memory 是记忆页的内容。
 type Memory struct {
 	AutoMemory   bool            `json:"autoMemory"`
+	AutoDream    bool            `json:"autoDream,omitempty"`
 	ForcedOff    bool            `json:"forcedOff"`
 	CustomDir    string          `json:"customDir"`
 	Instructions ConfigFile      `json:"instructions"`
@@ -179,6 +188,11 @@ func (cl *Client) DeleteMemory(ctx context.Context, path string) error {
 // SetAutoMemory 打开或关掉自动记忆（config.memory.setAuto）。
 func (cl *Client) SetAutoMemory(ctx context.Context, on bool) error {
 	return call(ctx, cl.c, "config.memory.setAuto", params{"on": on})
+}
+
+// SetAutoDream 打开或关掉自动整理记忆（config.memory.setAutoDream）。
+func (cl *Client) SetAutoDream(ctx context.Context, on bool) error {
+	return call(ctx, cl.c, "config.memory.setAutoDream", params{"on": on})
 }
 
 // ---------- Skills ----------
@@ -435,6 +449,21 @@ func (cl *Client) ReplacePermissionRule(ctx context.Context, v PermissionView, o
 // SetPermissionGroup 一键开启或关闭一组工具（config.permissions.bulk）。
 func (cl *Client) SetPermissionGroup(ctx context.Context, v PermissionView, g PermissionGroup, enable bool) (Permissions, error) {
 	return get[Permissions](ctx, cl.c, "config.permissions.bulk", v.params(params{"group": g, "enable": enable}))
+}
+
+// SetAutoMode 更新 Claude Code 的 autoMode 规则集（config.permissions.setAutoMode）。
+func (cl *Client) SetAutoMode(ctx context.Context, v PermissionView, cfg *AutoModeConfig) (Permissions, error) {
+	return get[Permissions](ctx, cl.c, "config.permissions.setAutoMode", v.params(params{"autoMode": cfg}))
+}
+
+// SetAdditionalDirectories 更新 Claude Code 的 permissions.additionalDirectories（config.permissions.setAdditionalDirectories）。
+func (cl *Client) SetAdditionalDirectories(ctx context.Context, v PermissionView, dirs []string) (Permissions, error) {
+	return get[Permissions](ctx, cl.c, "config.permissions.setAdditionalDirectories", v.params(params{"directories": dirs}))
+}
+
+// SetDisableBypassPermissions 更新 Claude Code 的 permissions.disableBypassPermissionsMode（config.permissions.setDisableBypassPermissions）。
+func (cl *Client) SetDisableBypassPermissions(ctx context.Context, v PermissionView, value string) (Permissions, error) {
+	return get[Permissions](ctx, cl.c, "config.permissions.setDisableBypassPermissions", v.params(params{"value": value}))
 }
 
 // ---------- MCP ----------
@@ -783,6 +812,7 @@ type AgyHookDraft struct {
 type AgyHooksView struct {
 	UserPath    string         `json:"userPath"`
 	ProjectPath string         `json:"projectPath,omitempty"`
+	Disabled    bool           `json:"disabled,omitempty"`
 	Hooks       []AgyHookEntry `json:"hooks"`
 }
 

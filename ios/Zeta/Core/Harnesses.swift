@@ -43,10 +43,14 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var subagentModels: [Option] = []
     /// 给 Subagent 的工具起叫法的表；common 为真的是编辑页上逐个勾选的常用工具
     @Zeroed var tools: [Tool] = []
+    /// 钩子页支持的生命周期事件清单，按界面选择顺序；不支持钩子页时为空
+    @Zeroed var hookEvents: [String] = []
 
     static let loginCodeOrURL = "code_or_url"
     static let effortFixed = "fixed"
     static let effortPerModel = "per_model"
+    static let hookTogglePerEntry = "per_entry"
+    static let hookToggleGlobal = "global"
 
     struct Names: Decodable, Sendable, Hashable {
         /// 界面上的名字（Claude Code、Antigravity）
@@ -98,6 +102,7 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var mcpPanel = false
         @Zeroed var sandbox = false
         @Zeroed var autoCompact = false
+        @Zeroed var autoCompactLimit = false
         @Zeroed var contextWindow = false
         @Zeroed var autoMemory = false
         /// 记忆页列的是规则文件（规则目录里的 .md），不是自动记忆
@@ -105,11 +110,14 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var skillToggle = false
         @Zeroed var toolPermission = false
         @Zeroed var permissionRules = false
+        @Zeroed var permissionExtras = false
         @Zeroed var subagentEffort = false
         @Zeroed var autoTitle = false
         /// 思考强度怎么分档：effortFixed 是固定的几档（effortLevels），effortPerModel 是每个模型各有几档，空是不能设
         @Zeroed var effort = ""
         @Zeroed var effortLevels: [String] = []
+        /// 钩子页启停粒度：hookTogglePerEntry（单条独立开关）或 hookToggleGlobal（全局总开关）
+        @Zeroed var hookToggle = ""
         /// 这种工具另有的配置页（HarnessPage 的值）；不认识的不列
         @Zeroed var pages: [String] = []
     }
@@ -206,6 +214,7 @@ extension HarnessInfo {
         case approvalPolicies = "approval_policies"
         case sandboxModes = "sandbox_modes"
         case subagentModels = "subagent_models"
+        case hookEvents = "hook_events"
     }
 }
 
@@ -238,15 +247,18 @@ extension HarnessInfo.Caps: ZeroValue {
         case sandbox, effort, pages
         case mcpPanel = "mcp_panel"
         case autoCompact = "auto_compact"
+        case autoCompactLimit = "auto_compact_limit"
         case contextWindow = "context_window"
         case autoMemory = "auto_memory"
         case ruleFiles = "rule_files"
         case skillToggle = "skill_toggle"
         case toolPermission = "tool_permission"
         case permissionRules = "permission_rules"
+        case permissionExtras = "permission_extras"
         case subagentEffort = "subagent_effort"
         case autoTitle = "auto_title"
         case effortLevels = "effort_levels"
+        case hookToggle = "hook_toggle"
     }
 
     static var zero: Self { Self() }

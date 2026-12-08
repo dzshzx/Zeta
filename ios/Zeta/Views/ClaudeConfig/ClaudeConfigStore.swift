@@ -164,6 +164,11 @@ final class ClaudeConfigStore {
         }
     }
 
+    /// 写入或清除自动压缩阈值与计数范围（Codex）。
+    func setAutoCompactLimit(_ tokens: Int64, scope: String) {
+        setDefault("config.defaults.setAutoCompactLimit", ["value": tokens, "scope": scope])
+    }
+
     /// 改本地存的一项（autoCompact、compactPercent、autoTitle）。
     func setLocal(_ key: String, _ value: any Sendable) {
         Task {

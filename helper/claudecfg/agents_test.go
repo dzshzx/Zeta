@@ -149,3 +149,80 @@ func TestAgentsCarryToolLabels(t *testing.T) {
 		t.Fatalf("英文的叫法 %q", got)
 	}
 }
+
+func TestCodexAgentsTOML(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(home, "repo")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	userDir := filepath.Join(home, ".codex", "agents")
+	projDir := filepath.Join(ws, ".codex", "agents")
+	write(t, filepath.Join(userDir, "reviewer.toml"),
+		"name = \"reviewer\"\ndescription = \"审查改动\"\nmodel = \"gpt-5.4\"\nmodel_reasoning_effort = \"high\"\nsandbox_mode = \"read-only\"\ndeveloper_instructions = \"只读审查。\"\n")
+	// 同目录下的 .md 不应被 Codex 扫描为子代理
+	write(t, filepath.Join(userDir, "ignored.md"), "---\nname: ignored\ndescription: x\n---\n")
+	// 项目级 .codex/agents/*.toml 只读列出，同名不覆盖用户级
+	write(t, filepath.Join(projDir, "reviewer.toml"),
+		"name = \"reviewer\"\ndescription = \"项目同名\"\n")
+	write(t, filepath.Join(projDir, "auditor.toml"),
+		"name = \"auditor\"\ndescription = \"安全审计\"\nsandbox_mode = \"workspace-write\"\ndeveloper_instructions = \"检查安全。\"\n")
+
+	c := New(home).ForHarness("codex")
+	list := c.AgentsIn(ws)
+	if len(list) != 2 {
+		t.Fatalf("codex agents = %+v, want 2", list)
+	}
+	u := list[0]
+	if u.File != "reviewer.toml" || u.Scope != "user" || u.ReadOnly ||
+		u.Name != "reviewer" || u.Description != "审查改动" || u.Model != "gpt-5.4" ||
+		u.Effort != "high" || u.Prompt != "只读审查。" || !slices.Equal(u.ExtraKeys, []string{"sandbox_mode"}) {
+		t.Fatalf("user agent parsed wrong: %+v", u)
+	}
+	p := list[1]
+	if p.File != ".codex/agents/auditor.toml" || p.Scope != "project" || !p.ReadOnly ||
+		p.Name != "auditor" || !slices.Equal(p.ExtraKeys, []string{"sandbox_mode"}) {
+		t.Fatalf("project agent parsed wrong: %+v", p)
+	}
+
+	// 编辑与改名：保留未知 TOML 键 sandbox_mode，删掉旧 .toml 文件
+	savedFile, err := c.SaveAgent(&u, SubagentDraft{
+		Name:        "code-reviewer",
+		Description: "深度审查",
+		Model:       "gpt-5.3-codex",
+		Effort:      "xhigh",
+		Prompt:      "给出精确结论。",
+	})
+	if err != nil || savedFile != "code-reviewer.toml" {
+		t.Fatalf("SaveAgent = (%q, %v)", savedFile, err)
+	}
+	if exists(filepath.Join(userDir, "reviewer.toml")) {
+		t.Fatal("old toml file kept")
+	}
+	raw := read(t, filepath.Join(userDir, savedFile))
+	if !strings.Contains(raw, "sandbox_mode = 'read-only'") && !strings.Contains(raw, `sandbox_mode = "read-only"`) {
+		t.Fatalf("sandbox_mode lost:\n%s", raw)
+	}
+	reloaded := c.Agents()
+	if len(reloaded) != 1 || reloaded[0].Name != "code-reviewer" || reloaded[0].Effort != "xhigh" ||
+		!slices.Equal(reloaded[0].ExtraKeys, []string{"sandbox_mode"}) {
+		t.Fatalf("reloaded wrong: %+v", reloaded)
+	}
+
+	// 新建写出 .toml
+	created, err := c.SaveAgent(nil, SubagentDraft{Name: "planner", Description: "拆解任务", Prompt: "先列计划。"})
+	if err != nil || created != "planner.toml" {
+		t.Fatalf("create toml agent = (%q, %v)", created, err)
+	}
+	if !exists(filepath.Join(userDir, "planner.toml")) {
+		t.Fatal("planner.toml not created")
+	}
+
+	// 删除仅允许 .toml，拒绝 .md
+	if err := c.DeleteAgent("ignored.md"); err == nil {
+		t.Fatal("DeleteAgent accepted .md for codex")
+	}
+	if err := c.DeleteAgent("planner.toml"); err != nil || exists(filepath.Join(userDir, "planner.toml")) {
+		t.Fatalf("DeleteAgent planner.toml failed: %v", err)
+	}
+}

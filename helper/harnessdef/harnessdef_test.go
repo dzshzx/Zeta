@@ -82,6 +82,13 @@ func TestLaunchArgs(t *testing.T) {
 	if p := prompt(got); !strings.Contains(p, "view_image") {
 		t.Errorf("Codex 追加的提示：%q", p)
 	}
+	got = Codex.LaunchArgs(fork)
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") {
+		t.Errorf("Codex 分支的参数：%q", got)
+	}
+	if !Codex.Caps().Fork || Codex.Caps().Rewind {
+		t.Errorf("Codex 能力应为 Fork=true Rewind=false：%+v", Codex.Caps())
+	}
 }
 
 // 描述自洽：能力照 Caps，叫法的种类码都在核心文字表里，各张表彼此对得上。
@@ -119,6 +126,16 @@ func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	}
 	if (info.RuleExample != "") != info.Caps.PermissionRules {
 		t.Errorf("%s 的规则举例（%q）和工具权限表能力（%v）对不上", info.Name, info.RuleExample, info.Caps.PermissionRules)
+	}
+	hasHooksPage := slices.Contains(info.Caps.Pages, sessionproto.PageAgyHooks)
+	if hasHooksPage != (len(info.HookEvents) > 0) {
+		t.Errorf("%s 的钩子页和 HookEvents 对不上：pages=%v events=%d", info.Name, info.Caps.Pages, len(info.HookEvents))
+	}
+	if hasHooksPage && info.Caps.HookToggle != sessionproto.HookTogglePerEntry && info.Caps.HookToggle != sessionproto.HookToggleGlobal {
+		t.Errorf("%s 的 HookToggle 非法：%q", info.Name, info.Caps.HookToggle)
+	}
+	if hasHooksPage && (info.Files.Hooks == "" || info.Files.ProjectHooks == "") {
+		t.Errorf("%s 启用了钩子页但缺少 Hooks/ProjectHooks 路径：%+v", info.Name, info.Files)
 	}
 }
 

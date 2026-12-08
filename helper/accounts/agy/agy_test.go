@@ -699,3 +699,32 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 		t.Fatalf("缺失 id_token_email 回退键 = %q, want %q", got, want)
 	}
 }
+
+func TestAgyEmailDisplaySingleAndMultiAccount(t *testing.T) {
+	ctx := context.Background()
+	home, h := setupAgyHost(t)
+
+	// 单账号未建槽位，直接从 id_token_email 读取邮箱，且 SaveCurrentPlan 不清掉邮箱。
+	writeFakeToken(t, home, `{"id_token_email":"alice@example.com","access_token":"tok-a"}`)
+	SaveCurrentPlan(home, "Google AI Pro")
+	st, err := h.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Email != "alice@example.com" || st.Current.Plan != "Google AI Pro" {
+		t.Fatalf("单账号 agy 邮箱/套餐不对：%+v (%v)", st.Current, err)
+	}
+
+	// 建槽位并新增第二个账号，切回后两者都显示邮箱。
+	if _, err := h.PrepareLogin(ctx); err != nil {
+		t.Fatalf("PrepareLogin: %v", err)
+	}
+	writeFakeToken(t, home, `{"id_token_email":"bob@example.com","access_token":"tok-b"}`)
+	if _, err := h.FinishLogin(ctx, ""); err != nil {
+		t.Fatalf("FinishLogin: %v", err)
+	}
+	st, err = h.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Email != "bob@example.com" || len(st.Accounts) != 2 {
+		t.Fatalf("多账号 agy List 异常：%+v (%v)", st, err)
+	}
+	if st.Accounts[1].Email != "alice@example.com" {
+		t.Fatalf("未选中槽位缺少邮箱：%+v", st.Accounts[1])
+	}
+}

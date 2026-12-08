@@ -180,7 +180,8 @@ struct AgyHookEntry: Decodable, Sendable, Identifiable {
 struct AgyHooksView: Decodable, Sendable {
     let userPath: String
     let projectPath: String?
-    let hooks: [AgyHookEntry]
+    @Zeroed var disabled = false
+    @OrEmpty var hooks: [AgyHookEntry]
 }
 
 struct AgySidecar: Decodable, Sendable, Identifiable {

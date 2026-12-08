@@ -145,18 +145,22 @@ data class HarnessCaps(
     val sandbox: Boolean = false,
     val allowAll: Boolean = false,
     val autoCompact: Boolean = false,
+    val autoCompactLimit: Boolean = false,
     val contextWindow: Boolean = false,
     val autoMemory: Boolean = false,
     val ruleFiles: Boolean = false,
     val skillToggle: Boolean = false,
     val toolPermission: Boolean = false,
     val permissionRules: Boolean = false,
+    val permissionExtras: Boolean = false,
     val autoTitle: Boolean = false,
     /** Subagent 编辑页能设思考强度 */
     val subagentEffort: Boolean = false,
     /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
     val effort: String = "",
     val effortLevels: List<String> = emptyList(),
+    /** 钩子启停方式：[HOOK_TOGGLE_PER_ENTRY]、[HOOK_TOGGLE_GLOBAL]，空串是无钩子页 */
+    val hookToggle: String = "",
     /** 这种工具另有的配置页（`PAGE_*`） */
     val pages: List<String> = emptyList(),
 ) {
@@ -166,6 +170,8 @@ data class HarnessCaps(
     companion object {
         const val EFFORT_FIXED = "fixed"
         const val EFFORT_PER_MODEL = "per_model"
+        const val HOOK_TOGGLE_PER_ENTRY = "per_entry"
+        const val HOOK_TOGGLE_GLOBAL = "global"
         const val PAGE_AGY_SETTINGS = "agy_settings"
         const val PAGE_AGY_PLUGINS = "agy_plugins"
         const val PAGE_AGY_HOOKS = "agy_hooks"
@@ -236,6 +242,8 @@ data class HarnessDesc(
     val subagentModels: List<HarnessOption> = emptyList(),
     /** 给 Subagent 的工具起叫法用的表 */
     val tools: List<HarnessTool> = emptyList(),
+    /** 钩子页可选的事件列表 */
+    val hookEvents: List<String> = emptyList(),
 ) {
     /** 授权码里带着 state（用 # 隔开），没有 # 的是没复制全 */
     val loginCodeHasState: Boolean
@@ -333,6 +341,7 @@ data class HarnessDesc(
                             )
                         }
                     },
+                hookEvents = o.strings("hook_events"),
             )
         }
 
@@ -356,16 +365,19 @@ data class HarnessDesc(
                 sandbox = c.bool("sandbox") == true,
                 allowAll = c.bool("allow_all") == true,
                 autoCompact = c.bool("auto_compact") == true,
+                autoCompactLimit = c.bool("auto_compact_limit") == true,
                 contextWindow = c.bool("context_window") == true,
                 autoMemory = c.bool("auto_memory") == true,
                 ruleFiles = c.bool("rule_files") == true,
                 skillToggle = c.bool("skill_toggle") == true,
                 toolPermission = c.bool("tool_permission") == true,
                 permissionRules = c.bool("permission_rules") == true,
+                permissionExtras = c.bool("permission_extras") == true,
                 autoTitle = c.bool("auto_title") == true,
                 subagentEffort = c.bool("subagent_effort") == true,
                 effort = c.str("effort").orEmpty(),
                 effortLevels = c.strings("effort_levels"),
+                hookToggle = c.str("hook_toggle").orEmpty(),
                 pages = c.strings("pages"),
             )
 

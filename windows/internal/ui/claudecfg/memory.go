@@ -145,6 +145,7 @@ func (p *Page) autoMemoryRows(l *widget.List, m coreapi.Memory, h sessionproto.H
 	c := l.Context()
 	if h.Caps.AutoMemory {
 		p.autoMemoryToggle(c, l, m)
+		p.autoDreamToggle(c, l, m)
 	}
 	p.memoryProjectRow(c, l, m)
 	if idx := m.Index; idx != nil {
@@ -169,6 +170,23 @@ func (p *Page) autoMemoryToggle(c *ui.Context, l *widget.List, m coreapi.Memory)
 		p.memory.working = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.SetAutoMemory(ctx, on)
+			return func() {
+				p.memory.working = false
+				if err != nil {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
+				p.reloadMemory()
+			}
+		})
+	}
+}
+
+func (p *Page) autoDreamToggle(c *ui.Context, l *widget.List, m coreapi.Memory) {
+	on := m.AutoDream
+	if l.SwitchRow("auto-dream", locales.ClaudecfgAutoDreamEnable(), locales.ClaudecfgAutoDreamSummary(), &on, p.memory.working) {
+		p.memory.working = true
+		p.async(func(ctx context.Context) func() {
+			err := p.opts.Core.SetAutoDream(ctx, on)
 			return func() {
 				p.memory.working = false
 				if err != nil {

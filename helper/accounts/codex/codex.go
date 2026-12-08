@@ -69,6 +69,7 @@ func parseCodexCred(data []byte) slotstore.CredInfo {
 		Valid:         true,
 		QuotaEligible: st.Mode != AuthAPIKey && st.HasTokens,
 		AccountID:     st.AccountID,
+		Email:         st.Email,
 		AuthMode:      string(st.Mode),
 		DisplayName:   display,
 		DefaultPlan:   plan,

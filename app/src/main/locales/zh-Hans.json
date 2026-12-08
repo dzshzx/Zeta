@@ -12939,5 +12939,146 @@
   "settingsPhoneMcpFooter": "进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Claude Code、Antigravity 与 Codex 安装或卸载手机工具 MCP。",
   "@settingsPhoneMcpFooter": {
     "description": "手机操作页里各设备 MCP 安装分组的底部说明。"
+  },
+  "setupAgyHooksGlobalEnable": "启用钩子",
+  "@setupAgyHooksGlobalEnable": {
+    "description": "仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。"
+  },
+  "setupAgyHooksGlobalEnableSummary": "关闭后将停用所有已配置的钩子",
+  "@setupAgyHooksGlobalEnableSummary": {
+    "description": "钩子页顶部全局启停开关的说明。"
+  },
+  "setupToolPermExtrasTitle": "高级权限设置",
+  "@setupToolPermExtrasTitle": {
+    "description": "工具权限页里展示额外权限设置（禁用完全放行、额外工作目录、自动判断规则集）的分组标题。"
+  },
+  "setupToolPermDisableBypassTitle": "禁用完全放行模式",
+  "@setupToolPermDisableBypassTitle": {
+    "description": "禁用 bypassPermissions 模式的开关标题。"
+  },
+  "setupToolPermDisableBypassSummary": "开启后将禁止使用完全放行（bypassPermissions）权限模式",
+  "@setupToolPermDisableBypassSummary": {
+    "description": "禁用 bypassPermissions 模式开关的说明。"
+  },
+  "setupToolPermAdditionalDirsTitle": "额外工作目录",
+  "@setupToolPermAdditionalDirsTitle": {
+    "description": "配置 permissions.additionalDirectories 的设置项标题与编辑弹窗标题。"
+  },
+  "setupToolPermAdditionalDirsSummary": "允许工具在当前项目之外访问的目录列表",
+  "@setupToolPermAdditionalDirsSummary": {
+    "description": "尚未配置额外工作目录时的说明文字。"
+  },
+  "setupToolPermAdditionalDirsHint": "每行输入一个目录路径",
+  "@setupToolPermAdditionalDirsHint": {
+    "description": "额外工作目录多行输入框的占位提示。"
+  },
+  "setupToolPermDirCount": "{count, plural, other {# 个目录}}",
+  "@setupToolPermDirCount": {
+    "description": "额外工作目录行右侧展示的已配置目录数量。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupToolPermAutoModeTitle": "自动判断规则集",
+  "@setupToolPermAutoModeTitle": {
+    "description": "配置顶层 autoMode 规则集的设置项标题与编辑弹窗标题。"
+  },
+  "setupToolPermAutoModeSummary": "配置自动判断模式（autoMode）的放行、环境与拒绝规则",
+  "@setupToolPermAutoModeSummary": {
+    "description": "尚未配置 autoMode 规则集时的说明文字。"
+  },
+  "setupToolPermConfigured": "已配置",
+  "@setupToolPermConfigured": {
+    "description": "配置项已有值时在行尾显示的简短状态。"
+  },
+  "setupToolPermAutoModeAllow": "允许规则（allow）",
+  "@setupToolPermAutoModeAllow": {
+    "description": "autoMode 编辑弹窗里 allow 规则列表的字段名。"
+  },
+  "setupToolPermAutoModeEnvironment": "环境规则（environment）",
+  "@setupToolPermAutoModeEnvironment": {
+    "description": "autoMode 编辑弹窗里 environment 规则列表的字段名。"
+  },
+  "setupToolPermAutoModeHardDeny": "强制拒绝（hard_deny）",
+  "@setupToolPermAutoModeHardDeny": {
+    "description": "autoMode 编辑弹窗里 hard_deny 规则列表的字段名。"
+  },
+  "setupToolPermAutoModeSoftDeny": "软拒绝（soft_deny）",
+  "@setupToolPermAutoModeSoftDeny": {
+    "description": "autoMode 编辑弹窗里 soft_deny 规则列表的字段名。"
+  },
+  "setupToolPermAutoModeHint": "每行输入一条规则，全部留空可清除配置",
+  "@setupToolPermAutoModeHint": {
+    "description": "autoMode 编辑弹窗里各规则多行输入框的占位提示。"
+  },
+  "setupToolPermAutoModeStatAllow": "允许 {count}",
+  "@setupToolPermAutoModeStatAllow": {
+    "description": "autoMode 行摘要里 allow 规则条数的分段。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupToolPermAutoModeStatEnv": "环境 {count}",
+  "@setupToolPermAutoModeStatEnv": {
+    "description": "autoMode 行摘要里 environment 规则条数的分段。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupToolPermAutoModeStatHardDeny": "强制拒绝 {count}",
+  "@setupToolPermAutoModeStatHardDeny": {
+    "description": "autoMode 行摘要里 hard_deny 规则条数的分段。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupToolPermAutoModeStatSoftDeny": "软拒绝 {count}",
+  "@setupToolPermAutoModeStatSoftDeny": {
+    "description": "autoMode 行摘要里 soft_deny 规则条数的分段。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "setupMemoryAutoDream": "自动整理记忆",
+  "@setupMemoryAutoDream": {
+    "description": "记忆页自动记忆分组里 autoDreamEnabled 的开关标题。"
+  },
+  "setupMemoryAutoDreamSummary": "空闲时自动回顾并精简已有记忆",
+  "@setupMemoryAutoDreamSummary": {
+    "description": "记忆页自动整理记忆开关的说明。"
+  },
+  "settingsDefaultsAutoCompactLimit": "自动压缩阈值",
+  "@settingsDefaultsAutoCompactLimit": {
+    "description": "主机页新对话默认里 Codex 自动压缩阈值（model_auto_compact_token_limit）的标题。"
+  },
+  "settingsDefaultsAutoCompactLimitDefault": "默认",
+  "@settingsDefaultsAutoCompactLimitDefault": {
+    "description": "自动压缩阈值未显式配置（清除覆盖、使用默认）的选项名。"
+  },
+  "settingsDefaultsAutoCompactScope": "自动压缩计数范围",
+  "@settingsDefaultsAutoCompactScope": {
+    "description": "主机页新对话默认里 Codex 自动压缩计数范围（model_auto_compact_token_limit_scope）的标题。"
+  },
+  "settingsDefaultsAutoCompactScopeDefault": "默认",
+  "@settingsDefaultsAutoCompactScopeDefault": {
+    "description": "自动压缩计数范围使用内置默认时的选项名。"
+  },
+  "settingsDefaultsAutoCompactScopeTotal": "全量上下文",
+  "@settingsDefaultsAutoCompactScopeTotal": {
+    "description": "自动压缩计数范围选项 total（按全量上下文 token 计数）。"
+  },
+  "settingsDefaultsAutoCompactScopeBodyAfterPrefix": "前缀后正文",
+  "@settingsDefaultsAutoCompactScopeBodyAfterPrefix": {
+    "description": "自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。"
   }
 }

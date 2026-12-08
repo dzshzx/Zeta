@@ -58,6 +58,8 @@ func (s *Store) ListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 			return nil, err
 		}
 		return parsePluginList(out)
+	case harnessdef.Codex:
+		return s.codexListPlugins(ctx)
 	default:
 		return nil, locales.Err("errAgyConfigUnsupported")
 	}
@@ -65,6 +67,9 @@ func (s *Store) ListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 
 // SetPluginEnabled 按 harness 启停插件并返回最新清单。
 func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
+	if s.Harness() == harnessdef.Codex {
+		return s.codexSetPluginEnabled(ctx, name, enabled)
+	}
 	verb := "disable"
 	if enabled {
 		verb = "enable"
@@ -101,6 +106,8 @@ func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) 
 			return nil, err
 		}
 		return s.ListPlugins(ctx)
+	case harnessdef.Codex:
+		return s.codexPluginOp(ctx, verb, arg, emptyErr)
 	default:
 		return nil, locales.Err("errAgyConfigUnsupported")
 	}

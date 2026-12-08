@@ -43,6 +43,22 @@ final class PermissionsStore {
         apply("config.permissions.remove", rule.params)
     }
 
+    /// 更新 autoMode 规则集；传入 nil 或全空时清空。
+    func setAutoMode(_ cfg: AutoModeConfig?, done: (@MainActor (String) -> Void)? = nil) {
+        let params: [String: any Sendable] = if let cfg, !cfg.isEmpty { ["autoMode": cfg.params] } else { [:] }
+        apply("config.permissions.setAutoMode", params, done: done)
+    }
+
+    /// 更新 permissions.additionalDirectories；为空时移除该键。
+    func setAdditionalDirectories(_ dirs: [String], done: (@MainActor (String) -> Void)? = nil) {
+        apply("config.permissions.setAdditionalDirectories", ["directories": dirs], done: done)
+    }
+
+    /// 更新 permissions.disableBypassPermissionsMode（"" 或 "disable"）。
+    func setDisableBypassPermissions(_ value: String) {
+        apply("config.permissions.setDisableBypassPermissions", ["value": value])
+    }
+
     /// 加或改一条规则；成败交给 done（失败时页面不变）。
     func save(original: PermRule?, new rule: PermRule, done: @escaping @MainActor (String) -> Void) {
         if let original {

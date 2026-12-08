@@ -37,6 +37,13 @@ data class ClaudeDefaults(
     val sandboxMode: String? = null,
     /** Claude Code 的 settings.json 中 autoCompactEnabled，null 表示未显式设置。 */
     val autoCompactEnabled: Boolean? = null,
+    /** 只有 Codex CLI 有：自动压缩阈值（model_auto_compact_token_limit），null 表示未设。 */
+    val autoCompactTokenLimit: Long? = null,
+    /**
+     * 只有 Codex CLI 有：自动压缩计数范围（model_auto_compact_token_limit_scope）：空串、"total" 或
+     * "body_after_prefix"。
+     */
+    val autoCompactTokenLimitScope: String = "",
 )
 
 // ---------- 记忆 ----------
@@ -67,6 +74,8 @@ data class MemoryOverview(
     val dir: String?,
     val index: ConfigFile?,
     val files: List<MemoryEntry>,
+    /** settings.json 的 autoDreamEnabled（自动整理记忆）。 */
+    val autoDream: Boolean = false,
 )
 
 /** 读到的一个文本文件；[sha] 是读到时内容的 sha256，写回时核心用它判断中间有没有被别人改过。 */
@@ -275,6 +284,17 @@ data class PermissionsQuery(
     val expectedVersion: String = "",
 )
 
+/** Claude Code settings.json 顶层的 autoMode 规则集。 */
+data class AutoModeConfig(
+    val allow: List<String> = emptyList(),
+    val environment: List<String> = emptyList(),
+    val hardDeny: List<String> = emptyList(),
+    val softDeny: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = allow.isEmpty() && environment.isEmpty() && hardDeny.isEmpty() && softDeny.isEmpty()
+}
+
 /** 工具权限页，核心按规则算好。 */
 data class PermissionsView(
     /** 全部规则，按拒绝、询问、允许排；[malformed] 里的是括号不配对、Claude Code 认不出的。 */
@@ -291,6 +311,12 @@ data class PermissionsView(
     val focus: ServerView?,
     /** 持久化权限配置的内容版本，写操作原样带回供核心检测并发修改。 */
     val version: String = "",
+    /** settings.json 顶层 autoMode 规则集（仅 Claude Code）。 */
+    val autoMode: AutoModeConfig? = null,
+    /** permissions.additionalDirectories（仅 Claude Code）。 */
+    val additionalDirectories: List<String> = emptyList(),
+    /** permissions.disableBypassPermissionsMode（仅 Claude Code，"" 或 "disable"）。 */
+    val disableBypassPermissionsMode: String = "",
 ) {
     /** 一键开关内置工具时的那一组。 */
     val builtinGroup: PermissionGroup

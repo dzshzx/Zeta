@@ -133,6 +133,7 @@ data class AgyHooksView(
     val userPath: String,
     val projectPath: String = "",
     val hooks: List<AgyHookEntry> = emptyList(),
+    val disabled: Boolean = false,
 )
 
 data class AgyHookDraft(
@@ -158,23 +159,31 @@ data class AgySidecar(
     val projectId: String = "",
 )
 
-/** Antigravity 专有配置 RPC 客户端（plugins / hooks / sidecars）。 */
+/** 工具扩展配置 RPC 客户端（plugins / hooks / sidecars / Antigravity settings）。 */
 class AgyConfigCore(
+    val harness: String = DEFAULT_HARNESS,
     call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
+    constructor(
+        call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
+    ) : this(DEFAULT_HARNESS, call)
+
     companion object {
-        fun of(transport: HubTransport, backend: String) =
-            AgyConfigCore { method, params, timeoutMs ->
+        const val DEFAULT_HARNESS = Harnesses.AGY
+
+        fun of(transport: HubTransport, backend: String, harness: String = DEFAULT_HARNESS) =
+            AgyConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
                 transport.callCore(backend, method, params, timeoutMs)
             }
 
-        fun of(bridge: HubBridge, backend: String) = AgyConfigCore { method, params, timeoutMs ->
-            bridge.callCore(backend, method, params, timeoutMs)
-        }
+        fun of(bridge: HubBridge, backend: String, harness: String = DEFAULT_HARNESS) =
+            AgyConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+                bridge.callCore(backend, method, params, timeoutMs)
+            }
     }
 
     /** 请求的发法（带 `harness`、超时、坏回复报错）与 Claude Code 配置共用一套。 */
-    private val core = ClaudeConfigCore(Harnesses.AGY, call)
+    private val core = ClaudeConfigCore(Harnesses.normalize(harness), call)
 
     fun settings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))
 
@@ -328,6 +337,7 @@ private fun parseAgyHooks(o: JsonObject): AgyHooksView =
                     commandCount = h.int("commandCount") ?: 0,
                 )
             },
+        disabled = o.bool("disabled") == true,
     )
 
 private fun parseAgySidecar(o: JsonObject): AgySidecar =

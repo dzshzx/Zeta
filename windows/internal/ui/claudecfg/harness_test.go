@@ -98,7 +98,7 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 			"账号同步 · 2", "由 claude.ai 管理，此处仅可查看。"},
 		{agy, "安装在 ~/.gemini/config/skills 中，修改对后续新建的对话生效。",
 			"其他目录 · 2", "来自 .agents/skills、~/.agents/skills 等处，此处仅可查看。"},
-		{codex, "安装在 ~/.codex/skills 中，修改对后续新建的对话生效。",
+		{codex, "安装在 ~/.codex/skills 中，修改对后续新建的对话生效。停用后文件会保留，Codex 不再调用。",
 			"其他目录 · 2", "来自 .agents/skills、~/.agents/skills 等处，此处仅可查看。"},
 		{future, "安装在 ~/.foo/skills 中，修改对后续新建的对话生效。", "其他目录 · 2", ""},
 	} {
@@ -111,6 +111,12 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 
 	if got := hooksFooter(agy.Files); got != "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。" {
 		t.Errorf("Antigravity 钩子页：%q", got)
+	}
+	if got := hooksFooter(claude.Files); got != "聚合展示用户级（~/.claude/settings.json）、项目级（.claude/settings.json）与只读插件钩子。" {
+		t.Errorf("Claude 钩子页：%q", got)
+	}
+	if got := hooksFooter(codex.Files); got != "聚合展示用户级（~/.codex/hooks.json）、项目级（.codex/hooks.json）与只读插件钩子。" {
+		t.Errorf("Codex 钩子页：%q", got)
 	}
 	if got := hooksFooter(future.Files); got != "" {
 		t.Errorf("描述里没有钩子文件时不该说：%q", got)
@@ -140,7 +146,8 @@ func builtin(t *testing.T, name string) sessionproto.HarnessInfo {
 func TestCodexOrthogonalDefaultsAndPermissionsHidden(t *testing.T) {
 	codex := builtin(t, sessionproto.HarnessCodex)
 	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex, Describe: func(string) sessionproto.HarnessInfo { return codex }})
-	f.see(locales.ClaudecfgApprovalPolicy(), locales.ClaudecfgSandboxMode(), locales.ClaudecfgContextWindow())
+	f.see(locales.ClaudecfgApprovalPolicy(), locales.ClaudecfgSandboxMode(), locales.ClaudecfgContextWindow(),
+		locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactScope())
 	for _, absent := range []string{locales.ClaudecfgDefaultMode(), locales.ClaudecfgPermissions()} {
 		if f.tt.HasText(absent) {
 			t.Errorf("Codex 不应显示 %q；%q", absent, f.tt.Texts())

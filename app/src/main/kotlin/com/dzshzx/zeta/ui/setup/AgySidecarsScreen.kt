@@ -18,10 +18,10 @@ internal fun AgySidecarsScreen(
     onBack: () -> Unit,
 ) {
     val file = Harnesses.desc(harness).sidecarsFile
-    val client = rememberAgyConfigClient(backend)
+    val client = rememberAgyConfigClient(backend, harness)
     val state = rememberConfigState<List<AgySidecar>>()
 
-    LaunchedEffect(backend) {
+    LaunchedEffect(backend, harness) {
         state.load(Strings.setupAgySidecarsLoadFailed()) { client.sidecars() }
     }
 

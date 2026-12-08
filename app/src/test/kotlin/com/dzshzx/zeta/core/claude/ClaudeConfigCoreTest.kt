@@ -114,6 +114,24 @@ class ClaudeConfigCoreTest {
         assertEquals("config.defaults.setToolPermission", agyMethod)
         assertEquals(Harnesses.AGY, agyParams.str("harness"))
         assertEquals("always-proceed", agyParams.str("value"))
+
+        val (codex, codexTransport) = setup(Harnesses.CODEX)
+        codexTransport.replyCore { _, _ ->
+            """{"autoCompactTokenLimit":180000,"autoCompactTokenLimitScope":"body_after_prefix"}"""
+        }
+        val codexDefaults = codex.setAutoCompactLimit(180_000L, "body_after_prefix")
+        assertEquals(180_000L, codexDefaults.autoCompactTokenLimit)
+        assertEquals("body_after_prefix", codexDefaults.autoCompactTokenLimitScope)
+        val (limitMethod, limitParams) = codexTransport.lastCore()
+        assertEquals("config.defaults.setAutoCompactLimit", limitMethod)
+        assertEquals(Harnesses.CODEX, limitParams.str("harness"))
+        assertEquals(180_000L, limitParams.long("value"))
+        assertEquals("body_after_prefix", limitParams.str("scope"))
+
+        codex.setAutoCompactLimit(null)
+        val (_, clearLimitParams) = codexTransport.lastCore()
+        assertEquals(0L, clearLimitParams.long("value"))
+        assertEquals("", clearLimitParams.str("scope"))
     }
 
     @Test
@@ -125,6 +143,7 @@ class ClaudeConfigCoreTest {
                     """
                     {
                       "autoMemory": true,
+                      "autoDream": true,
                       "forcedOff": false,
                       "customDir": "",
                       "instructions": {"path": "/h/.claude/CLAUDE.md", "exists": false, "size": 0},
@@ -147,6 +166,7 @@ class ClaudeConfigCoreTest {
 
         val overview = client.memory("/h/proj", null)
         assertTrue(overview.autoMemory)
+        assertTrue(overview.autoDream)
         assertNull(overview.customDir)
         assertEquals(MemoryProject("-h-proj", "/h/proj", 1, true), overview.projects.single())
         assertEquals("role.md", overview.files.single().fileName)
@@ -178,6 +198,11 @@ class ClaudeConfigCoreTest {
         val (autoMethod, autoParams) = transport.lastCore()
         assertEquals("config.memory.setAuto", autoMethod)
         assertEquals(false, autoParams.bool("on"))
+
+        client.setAutoDream(true)
+        val (dreamMethod, dreamParams) = transport.lastCore()
+        assertEquals("config.memory.setAutoDream", dreamMethod)
+        assertEquals(true, dreamParams.bool("on"))
     }
 
     @Test
@@ -311,7 +336,10 @@ class ClaudeConfigCoreTest {
               "builtinBulk": {"enable":{"add":[],"remove":[]},"disable":{"add":[{"behavior":"deny","rule":"Bash"}],"remove":[]}},
               "servers": [{"name":"gh","rule":"mcp__gh","scope":"user","oauth":false,"state":{},"bulk":{}}],
               "serverTools": [{"name":"screen","label":"屏幕","rule":"mcp__phone__screen","more":false,"state":{"behavior":"ask","inherited":true,"specific":[]}}],
-              "focus": {"name":"phone","rule":"mcp__phone","scope":"user","oauth":false,"state":{"behavior":"ask","inherited":false,"specific":[]},"bulk":{"enable":{},"disable":{"add":[{"behavior":"deny","rule":"mcp__phone"}],"remove":[]}}}
+              "focus": {"name":"phone","rule":"mcp__phone","scope":"user","oauth":false,"state":{"behavior":"ask","inherited":false,"specific":[]},"bulk":{"enable":{},"disable":{"add":[{"behavior":"deny","rule":"mcp__phone"}],"remove":[]}}},
+              "autoMode": {"allow":["Bash(git status)"],"environment":["trusted repo"],"hard_deny":["Bash(rm -rf /)"],"soft_deny":["Bash(git push)"]},
+              "additionalDirectories": ["/opt/shared", "/tmp/data"],
+              "disableBypassPermissionsMode": "disable"
             }
             """
                 .trimIndent()
@@ -346,6 +374,81 @@ class ClaudeConfigCoreTest {
         val (_, bulkParams) = transport.lastCore()
         assertEquals("phone", bulkParams.obj("group")?.str("server"))
         assertEquals(false, bulkParams.bool("enable"))
+
+        assertEquals(
+            AutoModeConfig(
+                allow = listOf("Bash(git status)"),
+                environment = listOf("trusted repo"),
+                hardDeny = listOf("Bash(rm -rf /)"),
+                softDeny = listOf("Bash(git push)"),
+            ),
+            view.autoMode,
+        )
+        assertEquals(listOf("/opt/shared", "/tmp/data"), view.additionalDirectories)
+        assertEquals("disable", view.disableBypassPermissionsMode)
+
+        client.setAutoMode(
+            query,
+            AutoModeConfig(
+                allow = listOf("Read"),
+                hardDeny = listOf("Bash(rm:*)"),
+            ),
+        )
+        val (autoModeMethod, autoModeParams) = transport.lastCore()
+        assertEquals("config.permissions.setAutoMode", autoModeMethod)
+        assertEquals(
+            listOf("Read"),
+            autoModeParams.obj("autoMode")?.get("allow")?.jsonArray?.map {
+                it.jsonPrimitive.content
+            },
+        )
+        assertEquals(
+            listOf("Bash(rm:*)"),
+            autoModeParams.obj("autoMode")?.get("hard_deny")?.jsonArray?.map {
+                it.jsonPrimitive.content
+            },
+        )
+        assertNull(autoModeParams.obj("autoMode")?.get("environment"))
+
+        client.setAutoMode(query, null)
+        assertEquals(JsonNull, transport.lastCore().second["autoMode"])
+
+        client.setAdditionalDirectories(query, listOf("/srv/a", "/srv/b"))
+        val (dirsMethod, dirsParams) = transport.lastCore()
+        assertEquals("config.permissions.setAdditionalDirectories", dirsMethod)
+        assertEquals(
+            listOf("/srv/a", "/srv/b"),
+            dirsParams["directories"]?.jsonArray?.map { it.jsonPrimitive.content },
+        )
+
+        client.setDisableBypassPermissions(query, "disable")
+        val (bypassMethod, bypassParams) = transport.lastCore()
+        assertEquals("config.permissions.setDisableBypassPermissions", bypassMethod)
+        assertEquals("disable", bypassParams.str("value"))
+    }
+
+    @Test
+    fun agyConfigCoreForwardsHarnessAndParsesHooksDisabled() {
+        val transport = InMemoryHubTransport()
+        transport.replyCore { _, _ ->
+            """{"userPath":"/h/.codex/hooks.json","disabled":true,"hooks":[{"name":"h1","scope":"user","enabled":true,"event":"PreToolUse","command":"echo hi"}]}"""
+        }
+        val codexClient = AgyConfigCore.of(transport, Backends.LOCAL, Harnesses.CODEX)
+        val view = codexClient.hooks("/work")
+        assertTrue(view.disabled)
+        assertEquals(1, view.hooks.size)
+        val (method, params) = transport.lastCore()
+        assertEquals("config.hooks.read", method)
+        assertEquals(Harnesses.CODEX, params.str("harness"))
+        assertEquals("/work", params.str("cwd"))
+
+        val claudeClient = AgyConfigCore.of(transport, Backends.LOCAL, Harnesses.CLAUDE)
+        claudeClient.setHookEnabled("/work", "user", "*", false)
+        val (toggleMethod, toggleParams) = transport.lastCore()
+        assertEquals("config.hooks.setEnabled", toggleMethod)
+        assertNull(toggleParams.str("harness"))
+        assertEquals("*", toggleParams.str("name"))
+        assertEquals(false, toggleParams.bool("enabled"))
     }
 
     @Test
