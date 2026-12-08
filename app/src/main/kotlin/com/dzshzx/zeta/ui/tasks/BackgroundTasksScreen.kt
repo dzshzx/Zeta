@@ -82,9 +82,9 @@ private fun AgentTreeEntriesGroup(
     PreferenceGroup(title = Strings.tasksAgentTreeTitle()) {
         conversations.forEach { c ->
             val tree = c.agentTree ?: return@forEach
-            val entry = tree.entry ?: return@forEach
+            val entry = tree.entry
             item(key = "agent-tree:${c.key}") {
-                val title = entry.title.ifBlank { tree.title }.singleLine()
+                val title = treeDisplayTitle(tree).singleLine()
                 val conversation =
                     if (all && conversations.size > 1) {
                         taskGroupTitle(c, all = true, current = c === current)
@@ -94,12 +94,12 @@ private fun AgentTreeEntriesGroup(
                 val summary =
                     listOfNotNull(
                             conversation?.takeIf { it.isNotBlank() },
-                            entry.entrySummary.takeIf { it.isNotBlank() },
+                            entry?.entrySummary?.takeIf { it.isNotBlank() },
                         )
                         .joinToString(" · ")
                         .singleLine()
-                val endText = entry.entryEndText.ifBlank { null }
-                val endTone = hubEntryTone(entry.entryEndTone)
+                val endText = entry?.entryEndText?.ifBlank { null }
+                val endTone = entry?.let { hubEntryTone(it.entryEndTone) }
                 ListRow(
                     title = title,
                     summary = summary.ifBlank { null },

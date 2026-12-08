@@ -58,8 +58,8 @@ func TestProjectActionAvailability(t *testing.T) {
 func TestSlashAndUTF16Rules(t *testing.T) {
 	text := "😀 /co"
 	// 😀 占 2 个 UTF-16 code units，加上空格和 "/co" 共 6
-	if got := UTF16ToRunes(text, 6); got != 5 {
-		t.Fatalf("UTF16ToRunes = %d, want 5", got)
+	if got, ok := utf16ToRunesExact(text, 6); !ok || got != 5 {
+		t.Fatalf("utf16ToRunesExact = (%d, %v), want (5, true)", got, ok)
 	}
 	if got := RunesToUTF16(text, 5); got != 6 {
 		t.Fatalf("RunesToUTF16 = %d, want 6", got)

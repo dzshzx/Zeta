@@ -320,7 +320,6 @@ func agentTreeNodeRight(c *ui.Context, n chat.AgentTreeBoardNode, clickable bool
 func agentTreeNodeTitles(n chat.AgentTreeBoardNode, stageLabel string) (primary, tag, secondary string) {
 	role := strings.TrimSpace(n.Role)
 	label := strings.TrimSpace(n.Label)
-	typeName := strings.TrimSpace(n.TypeName)
 	stageLabel = strings.TrimSpace(stageLabel)
 	if stageLabel != "" {
 		switch {
@@ -338,7 +337,7 @@ func agentTreeNodeTitles(n chat.AgentTreeBoardNode, stageLabel string) (primary,
 		}
 		return primary, tag, secondary
 	}
-	primary = cmp.Or(role, label, typeName, n.ID)
+	primary = n.DisplayTitle()
 	if role != "" && label != "" && label != role {
 		secondary = label
 	}

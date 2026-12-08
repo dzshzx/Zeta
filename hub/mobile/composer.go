@@ -514,7 +514,7 @@ func init() {
 			return out, nil
 		}
 		out.Typing = true
-		out.CanPrepare = comp.ShouldPrepareForSlash(false, true, hasConv, cwdProblem, s)
+		out.CanPrepare = comp.CanPrepareForSlash(hasConv, cwdProblem, s)
 		out.Trigger = string(slash.TriggerChar())
 		out.Commands = append(out.Commands, cmds...)
 		return out, nil

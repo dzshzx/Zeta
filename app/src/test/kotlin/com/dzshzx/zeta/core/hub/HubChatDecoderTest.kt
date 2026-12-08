@@ -658,7 +658,7 @@ class HubChatDecoderTest {
                             """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
                             """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
                             """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","statusText":"运行中","stageKind":"coordinator"}],""" +
-                            """"entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","nodeCount":4,"running":true,"activeCount":2,"alertCount":1,""" +
+                            """"entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","running":true,""" +
                             """"activeDetail":"初版实现 · 运行测试","idleDetail":"DeepCoder","stripHeadline":"深度编码 · 2 项运行中","stripDetail":"初版实现 · 运行测试 · 1 条告警",""" +
                             """"stripTone":"warning","entrySummary":"共 4 个节点 · 初版实现 · 运行测试","entryEndText":"1 条告警","entryEndTone":"warning"},""" +
                             """"fallback":{"mode":"boost","boostKind":"coding","title":"深度编码","subtitle":"正在读取执行树…","totalNodes":4,"filterChoices":[{"id":"n-root","label":"协调调度"}],"nodes":[{"id":"n-root","displayTitle":"DeepCoder"}]}}}""",

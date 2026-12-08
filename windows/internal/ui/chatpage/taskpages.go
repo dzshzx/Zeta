@@ -283,13 +283,13 @@ func coexistRunningDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang
 		parts = append(parts, extra)
 	}
 	if hasTree {
-		if entry := s.AgentTreeEntry(lang); entry != nil {
-			treePart := entry.Title
-			if extra == "" && entry.ActiveDetail != "" {
-				treePart += " · " + entry.ActiveDetail
+		treePart := chat.AgentTreeStateTitle(s.AgentTree, lang)
+		if extra == "" {
+			if act := chat.AgentTreeActiveDetail(s.AgentTree); act != "" {
+				treePart += " · " + act
 			}
-			parts = append(parts, treePart)
 		}
+		parts = append(parts, treePart)
 	}
 	if hasSwarm {
 		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))
@@ -303,9 +303,7 @@ func coexistRunningDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang
 func coexistEndedDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang string) string {
 	var parts []string
 	if hasTree {
-		if entry := s.AgentTreeEntry(lang); entry != nil {
-			parts = append(parts, entry.Title)
-		}
+		parts = append(parts, chat.AgentTreeStateTitle(s.AgentTree, lang))
 	}
 	if hasSwarm {
 		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))

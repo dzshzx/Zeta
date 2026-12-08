@@ -45,10 +45,7 @@ internal object HubAgentTreeDecoder {
         AgentTreeEntrySummary(
             title = wire.title,
             primaryRootTitle = wire.primaryRootTitle,
-            nodeCount = wire.nodeCount,
             running = wire.running,
-            activeCount = wire.activeCount,
-            alertCount = wire.alertCount,
             activeDetail = wire.activeDetail,
             idleDetail = wire.idleDetail,
             stripHeadline = wire.stripHeadline,

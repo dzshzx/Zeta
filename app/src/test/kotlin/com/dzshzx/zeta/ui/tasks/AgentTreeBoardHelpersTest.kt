@@ -160,9 +160,7 @@ class AgentTreeBoardHelpersTest {
                     AgentTreeEntrySummary(
                         title = "深度编码",
                         primaryRootTitle = "DeepCoder",
-                        nodeCount = 3,
                         running = false,
-                        activeCount = 0,
                         activeDetail = "代码实现 · 编辑路由",
                         idleDetail = "DeepCoder",
                         stripHeadline = "深度编码 · 共 3 个节点",

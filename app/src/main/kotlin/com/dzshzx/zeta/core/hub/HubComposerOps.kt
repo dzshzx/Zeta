@@ -507,16 +507,11 @@ internal constructor(
                     "composer.suggest",
                 )
             val trigger = reply.trigger.firstOrNull() ?: '/'
-            val commands =
-                reply.commands.orEmpty().mapNotNull { item ->
-                    val name = item.name?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
-                    SlashCommand(name, item.description, item.argumentHint, item.kind)
-                }
             SlashQueryResult(
                 typing = reply.typing,
                 canPrepare = reply.canPrepare,
                 trigger = trigger,
-                commands = commands,
+                commands = HubChatDecoder.toCommands(reply.commands),
             )
         }
             .getOrElse { SlashQueryResult() }

@@ -345,10 +345,7 @@ class AgentTreeBoardShots : ShotTest() {
                                 AgentTreeEntrySummary(
                                     title = "深度编码",
                                     primaryRootTitle = "DeepCoder 协调调度",
-                                    nodeCount = 4,
                                     running = true,
-                                    activeCount = 2,
-                                    alertCount = 1,
                                     activeDetail = "初版实现 · 正在运行 go test -race",
                                     idleDetail = "DeepCoder 协调调度",
                                     stripHeadline = "深度编码 · 2 项运行中",
