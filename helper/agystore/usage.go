@@ -1,7 +1,6 @@
 package agystore
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
@@ -487,88 +486,99 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	if agyDir == "" {
 		agyDir = parsedDir
 	}
-	fi, err := os.Stat(path)
-	if err != nil {
+	if unchanged, err := usageStateUnchanged(path, state); err != nil {
 		return TranscriptUsageResult{State: state}, err
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		return TranscriptUsageResult{State: state}, os.ErrInvalid
-	}
-	sameMeta := (state.Ino == 0 || state.Ino == st.ino) &&
-		(state.MtimeNs == 0 || state.MtimeNs == st.mtimeNs)
-	if state.Scanned && st.size == state.Offset && sameMeta {
+	} else if unchanged {
 		return TranscriptUsageResult{State: state}, nil
 	}
 
-	f, err := os.Open(path)
+	f, realStat, err := openRegularFile(path)
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
 	defer f.Close()
-	rfi, err := f.Stat()
-	if err != nil {
-		return TranscriptUsageResult{State: state}, err
-	}
-	realStat := statFromInfo(rfi)
-	if !realStat.regular {
-		return TranscriptUsageResult{State: state}, os.ErrInvalid
-	}
 
-	rewritten := realStat.size < state.Offset ||
-		(state.Offset > 0 && ((state.Ino != 0 && state.Ino != realStat.ino) ||
-			!anchorsMatch(f, state.Offset, state.HeadAnchor, state.TailAnchor)))
+	rewritten := usageStateRewritten(f, realStat, state)
 	if rewritten {
 		state = TranscriptUsageState{}
 	}
 
-	steps, nextOffset, err := readTranscriptStepsFromFile(f, state.Offset, realStat.size)
+	prevOffset := state.Offset
+	steps, nextOffset, err := readTranscriptSteps(f, state.Offset, realStat.size)
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
+	}
+	headAnchor, tailAnchor, ok := refreshUsageAnchors(f, state, rewritten, prevOffset, nextOffset)
+	if !ok {
+		return TranscriptUsageResult{State: state}, io.ErrUnexpectedEOF
 	}
 	res := extractStepsUsage(agyDir, sid, path, steps, state)
 	res.State.Offset = nextOffset
 	res.State.Scanned = true
 	res.State.Ino = realStat.ino
 	res.State.MtimeNs = realStat.mtimeNs
-	res.State.HeadAnchor, res.State.TailAnchor = readAnchors(f, nextOffset)
+	res.State.HeadAnchor, res.State.TailAnchor = headAnchor, tailAnchor
 	res.FilesRead = true
 	return res, nil
 }
 
-func readTranscriptStepsFromFile(f *os.File, offset, size int64) ([]rawStep, int64, error) {
-	if size == 0 || size <= offset {
-		return nil, offset, nil
+func usageStateUnchanged(path string, state TranscriptUsageState) (bool, error) {
+	if !state.Scanned {
+		return false, nil
 	}
-	if offset > 0 {
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
-			return nil, offset, err
-		}
-	} else {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return nil, offset, err
-		}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false, err
 	}
-	br := bufio.NewReaderSize(f, 64*1024)
+	st := statFromInfo(fi)
+	if !st.regular {
+		return false, os.ErrInvalid
+	}
+	sameMeta := (state.Ino == 0 || state.Ino == st.ino) &&
+		(state.MtimeNs == 0 || state.MtimeNs == st.mtimeNs)
+	return st.size == state.Offset && sameMeta, nil
+}
+
+func usageStateRewritten(f *os.File, realStat fileStat, state TranscriptUsageState) bool {
+	if realStat.size < state.Offset {
+		return true
+	}
+	if state.Offset <= 0 {
+		return false
+	}
+	if (state.Ino != 0 || state.MtimeNs != 0) && (len(state.HeadAnchor) == 0 || len(state.TailAnchor) == 0) {
+		return true
+	}
+	if state.Ino != 0 && state.Ino != realStat.ino {
+		return true
+	}
+	return !anchorsMatch(f, state.Offset, state.HeadAnchor, state.TailAnchor)
+}
+
+func readTranscriptSteps(f *os.File, offset, size int64) ([]rawStep, int64, error) {
 	var steps []rawStep
-	nextOffset := offset
-	for {
-		line, rerr := br.ReadBytes('\n')
-		if rerr != nil {
-			if rerr == io.EOF {
-				break
-			}
-			return nil, offset, rerr
-		}
-		nextOffset += int64(len(line))
+	nextOffset, err := readCompleteLinesFromFile(f, offset, size, func(line []byte) {
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 			var st rawStep
 			if json.Unmarshal(trimmed, &st) == nil {
 				steps = append(steps, st)
 			}
 		}
+	})
+	if err != nil {
+		return nil, offset, err
 	}
 	return steps, nextOffset, nil
+}
+
+func refreshUsageAnchors(f *os.File, state TranscriptUsageState, rewritten bool, prevOffset, nextOffset int64) ([]byte, []byte, bool) {
+	if nextOffset <= 0 {
+		return nil, nil, true
+	}
+	if !rewritten && nextOffset == prevOffset && len(state.HeadAnchor) > 0 && len(state.TailAnchor) > 0 {
+		return state.HeadAnchor, state.TailAnchor, true
+	}
+	return readAnchors(f, nextOffset)
 }
 
 func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state TranscriptUsageState) TranscriptUsageResult {

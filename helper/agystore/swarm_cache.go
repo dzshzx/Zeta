@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 )
@@ -19,7 +18,7 @@ const (
 	maxSwarmPlanBytes    = 64 * 1024
 	maxSwarmBoardBytes   = 16 * 1024 * 1024
 
-	swarmAnchorCheckBytes       = 64
+	swarmAnchorCheckBytes       = fileAnchorBytes
 	swarmTranscriptTailBytes    = 256 * 1024
 	swarmTranscriptMaxTailBytes = 2 * 1024 * 1024
 	swarmTranscriptMaxFullBytes = 16 * 1024 * 1024
@@ -29,35 +28,6 @@ const (
 	swarmBoardCacheMaxEntries      = 256
 	swarmTranscriptCacheMaxEntries = 1024
 )
-
-type fileStat struct {
-	exists  bool
-	regular bool
-	size    int64
-	mtimeNs int64
-	ino     uint64
-}
-
-func statFromInfo(fi os.FileInfo) fileStat {
-	st := fileStat{
-		exists:  true,
-		regular: fi.Mode().IsRegular(),
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-	if sys, ok := fi.Sys().(*syscall.Stat_t); ok && sys != nil {
-		st.ino = sys.Ino
-	}
-	return st
-}
-
-func statFile(path string) fileStat {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return fileStat{}
-	}
-	return statFromInfo(fi)
-}
 
 type smallFileEntry struct {
 	stat fileStat
@@ -171,18 +141,6 @@ type fileChunk struct {
 	remBuf      []byte
 }
 
-func readExactAt(f *os.File, length, offset int64) ([]byte, bool) {
-	if length <= 0 {
-		return nil, true
-	}
-	buf := make([]byte, length)
-	n, err := f.ReadAt(buf, offset)
-	if err != nil || int64(n) != length {
-		return nil, false
-	}
-	return buf, true
-}
-
 func nextTailAnchor(prev, complete []byte) []byte {
 	if len(complete) >= swarmAnchorCheckBytes {
 		return bytes.Clone(complete[len(complete)-swarmAnchorCheckBytes:])
@@ -209,51 +167,13 @@ func nextHeadAnchor(prev, complete []byte) []byte {
 	return bytes.Clone(keep)
 }
 
-func anchorsMatch(f *os.File, offset int64, head, tail []byte) bool {
-	if len(head) > 0 {
-		got, ok := readExactAt(f, int64(len(head)), 0)
-		if !ok || !bytes.Equal(got, head) {
-			return false
-		}
-	}
-	if len(tail) > 0 {
-		if offset < int64(len(tail)) {
-			return false
-		}
-		got, ok := readExactAt(f, int64(len(tail)), offset-int64(len(tail)))
-		if !ok || !bytes.Equal(got, tail) {
-			return false
-		}
-	}
-	return true
-}
-
-func readAnchors(f *os.File, offset int64) (head, tail []byte) {
-	if offset <= 0 {
-		return nil, nil
-	}
-	n := min(int64(swarmAnchorCheckBytes), offset)
-	if b, ok := readExactAt(f, n, 0); ok {
-		head = b
-	}
-	if b, ok := readExactAt(f, n, offset-n); ok {
-		tail = b
-	}
-	return head, tail
-}
-
 func readAppendedTail(path string, hitStat fileStat, hitOffset int64, hitHead, hitTail, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
-	f, err := os.Open(path)
+	f, st, err := openRegularFile(path)
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, false
-	}
-	st := statFromInfo(fi)
-	if !st.regular || st.ino != hitStat.ino || st.size < hitStat.size || hitOffset > st.size || st.size > maxBytes {
+	if st.ino != hitStat.ino || st.size < hitStat.size || hitOffset > st.size || st.size > maxBytes {
 		return nil, false
 	}
 	if !anchorsMatch(f, hitOffset, hitHead, hitTail) {

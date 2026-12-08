@@ -1,12 +1,9 @@
 package agystore
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"maps"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -74,68 +71,54 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	path := TranscriptPath(agyDir, parentID)
 	endsCache.mu.Lock()
 	defer endsCache.mu.Unlock()
-	fi, err := os.Stat(path)
-	if err != nil {
-		delete(endsCache.entries, path)
-		return subagentEnds{}
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		delete(endsCache.entries, path)
-		return subagentEnds{}
-	}
 	if endsCache.entries == nil {
 		endsCache.entries = map[string]*endsScan{}
 	}
 	sc := endsCache.entries[path]
-	if sc != nil && sc.stat == st {
-		return sc.ends
+	if sc != nil {
+		st := statFile(path)
+		if !st.exists || !st.regular {
+			delete(endsCache.entries, path)
+			return subagentEnds{}
+		}
+		if sc.stat == st {
+			return sc.ends
+		}
 	}
-	f, err := os.Open(path)
+	f, realStat, err := openRegularFile(path)
 	if err != nil {
 		delete(endsCache.entries, path)
 		return subagentEnds{}
 	}
 	defer f.Close()
-	rfi, err := f.Stat()
-	if err != nil {
-		return subagentEnds{}
-	}
-	realStat := statFromInfo(rfi)
-	if !realStat.regular {
-		delete(endsCache.entries, path)
-		return subagentEnds{}
-	}
 	canAppend := sc != nil && sc.offset > 0 &&
 		realStat.ino == sc.stat.ino &&
 		realStat.size >= sc.offset &&
+		len(sc.headAnchor) > 0 && len(sc.tailAnchor) > 0 &&
 		anchorsMatch(f, sc.offset, sc.headAnchor, sc.tailAnchor)
 	if !canAppend {
 		sc = &endsScan{}
 		endsCache.entries[path] = sc
 	}
-	if realStat.size > sc.offset {
-		sc.readFromFile(f)
+	prevOffset := sc.offset
+	nextOffset, err := readCompleteLinesFromFile(f, sc.offset, realStat.size, sc.apply)
+	if err != nil {
+		delete(endsCache.entries, path)
+		return sc.ends
+	}
+	sc.offset = nextOffset
+	if sc.offset == 0 {
+		sc.headAnchor, sc.tailAnchor = nil, nil
+	} else if !canAppend || sc.offset != prevOffset {
+		head, tail, ok := readAnchors(f, sc.offset)
+		if !ok {
+			delete(endsCache.entries, path)
+			return sc.ends
+		}
+		sc.headAnchor, sc.tailAnchor = head, tail
 	}
 	sc.stat = realStat
-	sc.headAnchor, sc.tailAnchor = readAnchors(f, sc.offset)
 	return sc.ends
-}
-
-func (sc *endsScan) readFromFile(f *os.File) {
-	if _, err := f.Seek(sc.offset, io.SeekStart); err != nil {
-		return
-	}
-	br := bufio.NewReaderSize(f, 64*1024)
-	for {
-		line, err := br.ReadBytes('\n')
-		if err != nil {
-			// 最后一行还没写完整：下次从它开头再读
-			return
-		}
-		sc.offset += int64(len(line))
-		sc.apply(line)
-	}
 }
 
 var (
