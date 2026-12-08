@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,7 +30,7 @@ var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	d, h := uitest.Hub(t)
+	d, h := hubfix.Hub(t)
 	sync := func(f func()) { f() }
 	app := newTestApp(t, h, sync, sync)
 	app.now = func() time.Time { return now }
@@ -40,7 +41,7 @@ func newFixture(t *testing.T) *fixture {
 // withHosts 先加好名叫 names 的几台。
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
-	hosts := uitest.AddHosts(t, f.hub, f.devices, names...)
+	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
 	f.tt.Frame()
 	return hosts
 }

@@ -32,6 +32,33 @@ func packed(t testing.TB, data []byte) []byte {
 	return out
 }
 
+func TestProgramCloneSharesReadonlyBinariesAndIsolatesMutableState(t *testing.T) {
+	if (*Program)(nil).Clone() != nil {
+		t.Fatal("nil.Clone() should return nil")
+	}
+	orig := NewProgram(ZetaHelper, map[string][]byte{"arm64": []byte("a"), "amd64": []byte("b")})
+	orig.Download = func(arch string) string { return "https://example.invalid/" + arch }
+	orig.queues.Store("box\x00zeta", &sync.Mutex{})
+
+	cloned := orig.Clone()
+	if cloned == orig {
+		t.Fatal("Clone() should return a distinct *Program")
+	}
+	if cloned.Name != orig.Name || cloned.Version != orig.Version {
+		t.Fatalf("cloned metadata = (%q, %q), want (%q, %q)", cloned.Name, cloned.Version, orig.Name, orig.Version)
+	}
+	if cloned.Download == nil || cloned.Download("arm64") != "https://example.invalid/arm64" {
+		t.Fatal("Clone() should copy Download callback")
+	}
+	if _, loaded := cloned.queues.Load("box\x00zeta"); loaded {
+		t.Fatal("Clone() must start with a fresh queues map")
+	}
+	cloned.Download = nil
+	if orig.Download == nil {
+		t.Fatal("mutating cloned.Download must not affect original")
+	}
+}
+
 // 核对 Program.InstallCommand 拼出的安装命令与 testdata/install-command.txt 一致。
 // 改动安装命令时按测试提示更新 testdata/install-command.txt。
 func TestInstallCommandMatchesTestdata(t *testing.T) {

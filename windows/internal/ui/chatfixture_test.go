@@ -7,10 +7,11 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
-// chatFixture 是一台假设备「box」上的窗口：侧栏列着一个会话，对话连接是 hubtest 的假 serve（uitest.ServeChats），
+// chatFixture 是一台假设备「box」上的窗口：侧栏列着一个会话，对话连接是 hubtest 的假 serve（hubfix.ServeChats），
 // conv.open 时推来录好的整份，别的请求照 answers 答（没给的答成功）。聊天页自己的测试在 chatpage，这里测的是它和窗口外壳的配合。
 type chatFixture struct {
 	*fixture
@@ -23,7 +24,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	f := &chatFixture{fixture: newFixture(t), answers: map[string]string{}, win: &testWindow{front: true}}
 	f.app.Window = f.win
-	uitest.ServeChats(f.devices, f.answers)
+	hubfix.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "修登录页", Cwd: "/home/box/web", Updated: at(14)},

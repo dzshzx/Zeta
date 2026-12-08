@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,7 +30,7 @@ var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	d, h := uitest.Hub(t)
+	d, h := hubfix.Hub(t)
 	sync := func(f func()) { f() }
 	f := newWindow(t, h, sync, sync, 860)
 	f.devices = d
@@ -116,7 +117,7 @@ func (f *fixture) sidebar(c *ui.Context) {
 // withHosts 先加好名叫 names 的几台。
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
-	hosts := uitest.AddHosts(t, f.hub, f.devices, names...)
+	hosts := hubfix.AddHosts(t, f.hub, f.devices, names...)
 	f.tt.Frame()
 	return hosts
 }

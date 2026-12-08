@@ -6,7 +6,6 @@ package host
 import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/appversion"
-	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -21,12 +20,12 @@ func linuxName(release bool) string {
 	return "zeta-dev"
 }
 
-// LoadProgram 从编进程序的 assets 里取程序 name（如 hostlink.ZetaHelper，也是 assets 里的目录名）的两份。正式版的还带下载地址：
+// LoadProgram 通过 read 读取程序 name（如 hostlink.ZetaHelper，也是资产目录名）各架构的二进制。正式版的还带下载地址：
 // 主机装它时自己从这个版本的 Release 下载，下不动才由这一头传（见 hostlink.Program.Ensure）。
-func LoadProgram(name string) (*hostlink.Program, error) {
+func LoadProgram(read func(string) ([]byte, error), name string) (*hostlink.Program, error) {
 	binaries := map[string][]byte{}
 	for _, arch := range hostlink.Arches {
-		data, err := assets.Read(name + "/linux-" + arch)
+		data, err := read(name + "/linux-" + arch)
 		if err != nil {
 			return nil, locales.Wrap(err, func(e string) string { return locales.HostBundledProgramMissing(name, e) })
 		}

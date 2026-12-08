@@ -157,10 +157,7 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	sshPath, err := exec.LookPath("ssh")
 	requireDep(t, "OpenSSH 客户端 ssh", err == nil)
 
-	program, err := host.LoadProgram(hostlink.ZetaHelper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := loadE2EHelper(t)
 	key, keyPEM := sshtest.NewKeyPEM(t, "")
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	installFakeClaude(t, server.Home, scenario)

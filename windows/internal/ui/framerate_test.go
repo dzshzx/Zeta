@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -17,7 +18,7 @@ import (
 // TestRuntimeFrameRates 统计整窗在流式输出、工具等待、权限等待、失焦降频四种典型场景下的真实运行帧数，
 // 防止 mygo 组件内部的逐词显现、平滑滚底弹簧或漏停动画绕过静态源码扫描。
 func TestRuntimeFrameRates(t *testing.T) {
-	d, h := uitest.Hub(t)
+	d, h := hubfix.Hub(t)
 	sync := func(f func()) { f() }
 	app := newTestApp(t, h, sync, sync)
 	clock := now
@@ -27,8 +28,8 @@ func TestRuntimeFrameRates(t *testing.T) {
 	h.Start()
 
 	answers := map[string]string{}
-	uitest.ServeChats(d, answers)
-	host := uitest.AddHosts(t, h, d, "box")[0]
+	hubfix.ServeChats(d, answers)
+	host := hubfix.AddHosts(t, h, d, "box")[0]
 	d.Push(host.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Backend: host.ID, File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "帧率测试", Cwd: "/home/box/web", Updated: at(14)},
 	}})

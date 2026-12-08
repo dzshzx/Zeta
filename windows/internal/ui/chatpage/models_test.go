@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/hubfix"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -156,7 +157,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.app.now = func() time.Time { return now }
 	h.Now = func() time.Time { return f.app.now() }
 	h.Start()
-	uitest.ServeChats(f.devices, f.answers)
+	hubfix.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
 	f.tt.Frame()
 

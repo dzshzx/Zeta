@@ -25,6 +25,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/assets"
+	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/mobile"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -376,10 +377,10 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	if !initRes.OK || initRes.Seq == 0 {
 		t.Fatalf("init result: %+v", initRes)
 	}
-	if data, err := assets.Read("zeta-helper/linux-amd64"); err != nil || string(data) != "amd64-bytes" {
+	if data, err := helperbin.Read("zeta-helper/linux-amd64"); err != nil || string(data) != "amd64-bytes" {
 		t.Fatalf("assets_dir read failed: data=%q err=%v", data, err)
 	}
-	if data, err := assets.Read("zeta-helper/linux-arm64"); err != nil || string(data) != "helper-bytes" {
+	if data, err := helperbin.Read("zeta-helper/linux-arm64"); err != nil || string(data) != "helper-bytes" {
 		t.Fatalf("asset_files read failed: data=%q err=%v", data, err)
 	}
 	if h.dev.TimeZone() != "Asia/Shanghai" || len(h.dev.SharedFolders()) != 1 {
