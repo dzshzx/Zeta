@@ -173,74 +173,72 @@ func (s *codexMetaScan) apply(meta *conv.SubagentMeta, rl rolloutLine) {
 			}
 		}
 	case "event_msg":
-		var ev codexTreeEventPayload
-		if json.Unmarshal(rl.Payload, &ev) == nil {
-			switch ev.Type {
-			case "task_started":
-				s.inTurn = true
-				meta.Finished = false
-				meta.Stopped = false
-				meta.Failed = false
-			case "user_message":
-				meta.Finished = false
-				meta.Stopped = false
-				meta.Failed = false
-			case "task_complete":
-				s.inTurn = false
-				meta.Finished = true
-				meta.Stopped = false
-				meta.Failed = false
-			case "turn_aborted":
-				s.inTurn = false
-				meta.Finished = false
-				meta.Stopped = true
-				meta.Failed = false
-			case "error":
-				if ev.WillRetry {
-					return
-				}
-				s.inTurn = false
-				meta.Failed = true
-				meta.Finished = false
-				meta.Stopped = false
-			case "turn_failed", "task_failed":
-				s.inTurn = false
-				meta.Failed = true
-				meta.Finished = false
-				meta.Stopped = false
-			}
-		}
+		s.applyEventMsg(meta, rl.Payload)
 	case "response_item":
-		var ri responseItemPayload
-		if json.Unmarshal(rl.Payload, &ri) == nil {
-			switch ri.Type {
-			case "function_call", "custom_tool_call":
-				if ri.CallID != "" {
-					s.pendingTools[ri.CallID] = true
-				}
-				meta.Finished = false
-				meta.Stopped = false
-				meta.Failed = false
-			case "function_call_output", "custom_tool_call_output":
-				delete(s.pendingTools, ri.CallID)
-			case "web_search_call", "local_shell_call", "image_generation_call", "mcp_call", "mcp_tool_call":
-				meta.Finished = false
-				meta.Stopped = false
-				meta.Failed = false
-			case "message":
-				if ri.Role == "user" && !isInternalUserContext(extractContentText(ri.Content)) {
-					meta.Finished = false
-					meta.Stopped = false
-					meta.Failed = false
-				} else if ri.Role == "assistant" && extractContentText(ri.Content) != "" {
-					meta.Failed = false
-					if !s.inTurn && len(s.pendingTools) == 0 {
-						meta.Finished = true
-					}
-				}
+		s.applyResponseItem(meta, rl.Payload)
+	}
+}
+
+func (s *codexMetaScan) applyEventMsg(meta *conv.SubagentMeta, payload json.RawMessage) {
+	var ev codexTreeEventPayload
+	if json.Unmarshal(payload, &ev) != nil {
+		return
+	}
+	switch ev.Type {
+	case "task_started":
+		s.inTurn = true
+		clearCodexMetaOutcome(meta)
+	case "user_message":
+		clearCodexMetaOutcome(meta)
+	case "task_complete":
+		s.inTurn = false
+		meta.Finished, meta.Stopped, meta.Failed = true, false, false
+	case "turn_aborted":
+		s.inTurn = false
+		meta.Finished, meta.Stopped, meta.Failed = false, true, false
+	case "error":
+		if ev.WillRetry {
+			return
+		}
+		s.inTurn = false
+		meta.Finished, meta.Stopped, meta.Failed = false, false, true
+	case "turn_failed", "task_failed":
+		s.inTurn = false
+		meta.Finished, meta.Stopped, meta.Failed = false, false, true
+	}
+}
+
+func (s *codexMetaScan) applyResponseItem(meta *conv.SubagentMeta, payload json.RawMessage) {
+	var ri responseItemPayload
+	if json.Unmarshal(payload, &ri) != nil {
+		return
+	}
+	switch ri.Type {
+	case "function_call", "custom_tool_call":
+		if ri.CallID != "" {
+			s.pendingTools[ri.CallID] = true
+		}
+		clearCodexMetaOutcome(meta)
+	case "function_call_output", "custom_tool_call_output":
+		delete(s.pendingTools, ri.CallID)
+	case "web_search_call", "local_shell_call", "image_generation_call", "mcp_call", "mcp_tool_call":
+		clearCodexMetaOutcome(meta)
+	case "message":
+		if ri.Role == "user" && !isInternalUserContext(extractContentText(ri.Content)) {
+			clearCodexMetaOutcome(meta)
+		} else if ri.Role == "assistant" && extractContentText(ri.Content) != "" {
+			meta.Failed = false
+			if !s.inTurn && len(s.pendingTools) == 0 {
+				meta.Finished = true
 			}
 		}
 	}
+}
+
+func clearCodexMetaOutcome(meta *conv.SubagentMeta) {
+	meta.Finished = false
+	meta.Stopped = false
+	meta.Failed = false
 }
 
 func parseSubagentSource(raw json.RawMessage) (role, nickname string) {

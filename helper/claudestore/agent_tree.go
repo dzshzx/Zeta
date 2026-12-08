@@ -761,6 +761,31 @@ func isTransientClaudeAPIError(errKind, text string) bool {
 	}
 }
 
+func resolveClaudeNodeError(
+	sc *claudeTranscriptScan,
+	jsonlStat fsutil.FileStat,
+	parentRes claudeToolResultInfo,
+	syncErr bool,
+	now time.Time,
+) (errText string, errSettled bool, nextRecheckAt time.Time) {
+	if sc == nil || sc.lastError == "" {
+		if syncErr {
+			return cmp.Or(parentRes.summary, "subagent error"), true, time.Time{}
+		}
+		return "", true, time.Time{}
+	}
+	if sc.lastErrorTransient {
+		errTs := cmp.Or(sc.lastErrorTs, sc.updatedAt, jsonlStat.MtimeNs/int64(time.Millisecond))
+		if errTs > 0 {
+			settleAt := time.UnixMilli(errTs).Add(claudeTransientErrorSettle)
+			if now.Before(settleAt) {
+				return "", false, settleAt
+			}
+		}
+	}
+	return sc.lastError, true, time.Time{}
+}
+
 func computeClaudeNodeStatus(
 	meta claudeAgentMeta,
 	sc *claudeTranscriptScan,
@@ -778,25 +803,7 @@ func computeClaudeNodeStatus(
 	syncDone := hasParentRes && !parentRes.isAsync && (parentRes.hasContent || parentRes.isError) && noLaterChildActivity
 	syncErr := hasParentRes && !parentRes.isAsync && parentRes.isError && noLaterChildActivity && !hasRunningDesc && !meta.Finished
 
-	errSettled := true
-	errText := ""
-	if sc != nil && sc.lastError != "" {
-		if sc.lastErrorTransient {
-			errTs := cmp.Or(sc.lastErrorTs, sc.updatedAt, jsonlStat.MtimeNs/int64(time.Millisecond))
-			if errTs > 0 {
-				settleAt := time.UnixMilli(errTs).Add(claudeTransientErrorSettle)
-				if now.Before(settleAt) {
-					errSettled = false
-					nextRecheckAt = settleAt
-				}
-			}
-		}
-		if errSettled {
-			errText = sc.lastError
-		}
-	} else if syncErr {
-		errText = cmp.Or(parentRes.summary, "subagent error")
-	}
+	errText, errSettled, nextRecheckAt := resolveClaudeNodeError(sc, jsonlStat, parentRes, syncErr, now)
 	if errText != "" {
 		return sessionproto.AgentNodeFailed, "", sessionproto.ClassifyAgentFailure(errText), time.Time{}
 	}

@@ -599,52 +599,69 @@ func (s *subagentObserver) syncAgentTree(snap *sessionproto.AgentTreeSnapshot) {
 		if aid == "" {
 			continue
 		}
-		n, ok := snap.NodeByID(aid)
-		if !ok {
-			continue
-		}
-		var prevSteps int
-		var prevStatus string
-		if l.treeNode != nil {
-			prevSteps = l.treeNode.Steps
-			prevStatus = l.treeNode.Status
-		}
-		changed := l.treeNode == nil ||
-			l.treeNode.Status != n.Status ||
-			l.treeNode.Killed != n.Killed ||
-			l.treeNode.Model != n.Model ||
-			l.treeNode.Label != n.Label ||
-			l.treeNode.TypeName != n.TypeName ||
-			l.treeNode.Steps != n.Steps ||
-			agentFailureText(l.treeNode.Failure) != agentFailureText(n.Failure)
-		if ended := s.ended.get(aid); ended != "" {
-			if term := treeNodeTerminalOutcome(n.Status); term != "" {
-				l.treeSyncSeq = s.nextSeq()
-				if term != ended {
-					s.clearEnded(aid)
-					changed = true
-				}
-			} else if n.Steps > s.endedSteps[aid] || (prevStatus != "" && treeNodeTerminalOutcome(prevStatus) != "") {
-				// 执行树在实时终态之后推进了新步骤或从终态恢复，清除过时的 ended 以便自愈
-				s.clearEnded(aid)
-				l.treeSyncSeq = s.nextSeq()
-				changed = true
-			}
-		} else {
-			l.treeSyncSeq = s.nextSeq()
-		}
-		cp := n
-		l.treeNode = &cp
-		if changed && len(l.watchers) > 0 {
-			s.publish(l)
-			if l.running {
-				s.follow(l)
-			} else if n.Steps > prevSteps || prevStatus != n.Status {
-				// 节点已处于非运行态但执行树报告了新步骤或状态迁移（如从旧终态自愈），主动补读一次增量条目与 meta
-				s.readNow(l)
-			}
+		if n, ok := snap.NodeByID(aid); ok {
+			s.syncAgentTreeLog(l, aid, n)
 		}
 	}
+}
+
+func (s *subagentObserver) syncAgentTreeLog(l *subagentLog, aid string, n sessionproto.AgentTreeNode) {
+	var prevSteps int
+	var prevStatus string
+	if l.treeNode != nil {
+		prevSteps = l.treeNode.Steps
+		prevStatus = l.treeNode.Status
+	}
+	changed := treeNodeChanged(l.treeNode, n)
+	if s.reconcileTreeEnded(l, aid, prevStatus, n) {
+		changed = true
+	}
+	cp := n
+	l.treeNode = &cp
+	if !changed || len(l.watchers) == 0 {
+		return
+	}
+	s.publish(l)
+	if l.running {
+		s.follow(l)
+	} else if n.Steps > prevSteps || prevStatus != n.Status {
+		// 节点已处于非运行态但执行树报告了新步骤或状态迁移（如从旧终态自愈），主动补读一次增量条目与 meta
+		s.readNow(l)
+	}
+}
+
+func treeNodeChanged(prev *sessionproto.AgentTreeNode, next sessionproto.AgentTreeNode) bool {
+	return prev == nil ||
+		prev.Status != next.Status ||
+		prev.Killed != next.Killed ||
+		prev.Model != next.Model ||
+		prev.Label != next.Label ||
+		prev.TypeName != next.TypeName ||
+		prev.Steps != next.Steps ||
+		agentFailureText(prev.Failure) != agentFailureText(next.Failure)
+}
+
+func (s *subagentObserver) reconcileTreeEnded(l *subagentLog, aid, prevStatus string, n sessionproto.AgentTreeNode) bool {
+	ended := s.ended.get(aid)
+	if ended == "" {
+		l.treeSyncSeq = s.nextSeq()
+		return false
+	}
+	if term := treeNodeTerminalOutcome(n.Status); term != "" {
+		l.treeSyncSeq = s.nextSeq()
+		if term != ended {
+			s.clearEnded(aid)
+			return true
+		}
+		return false
+	}
+	if n.Steps > s.endedSteps[aid] || (prevStatus != "" && treeNodeTerminalOutcome(prevStatus) != "") {
+		// 执行树在实时终态之后推进了新步骤或从终态恢复，清除过时的 ended 以便自愈
+		s.clearEnded(aid)
+		l.treeSyncSeq = s.nextSeq()
+		return true
+	}
+	return false
 }
 
 func (s *subagentObserver) nextSeq() uint64 {
@@ -961,19 +978,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		SwarmStatus: l.swarm.status,
 	}
 	status.State = subagentStateWithWaiting(status, nodeWaiting)
-	switch {
-	case status.State == sessionproto.SubagentFailed:
-		var nodeErr, endErr string
-		if l.treeNode != nil {
-			nodeErr = agentFailureText(l.treeNode.Failure)
-		}
-		if aid := s.agentID(l); aid != "" {
-			endErr = s.endErr.get(aid)
-		}
-		status.Error = cmp.Or(nodeErr, l.swarm.failure, endErr)
-	case l.swarmMember && l.swarm.failure != "":
-		status.Error = l.swarm.failure
-	}
+	status.Error = s.subagentStatusError(l, status.State)
 	s.fillStatus(l, &status)
 	encoded := raw(status)
 	var leanItems []json.RawMessage
@@ -985,15 +990,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		watchItems := l.items
 		if s.host.holderOpts != nil && s.host.holderOpts(client).LeanSteps {
 			if leanItems == nil {
-				lean := itemsFor(Options{LeanSteps: true}, items)
-				leanItems = make([]json.RawMessage, len(lean))
-				for i, it := range lean {
-					if it == items[i] {
-						leanItems[i] = l.items[i]
-					} else {
-						leanItems[i] = raw(it)
-					}
-				}
+				leanItems = buildLeanSubagentItems(items, l.items)
 			}
 			watchItems = leanItems
 		}
@@ -1002,6 +999,36 @@ func (s *subagentObserver) publish(l *subagentLog) {
 			s.host.send(client, msg)
 		}
 	}
+}
+
+func (s *subagentObserver) subagentStatusError(l *subagentLog, state string) string {
+	if state == sessionproto.SubagentFailed {
+		var nodeErr, endErr string
+		if l.treeNode != nil {
+			nodeErr = agentFailureText(l.treeNode.Failure)
+		}
+		if aid := s.agentID(l); aid != "" {
+			endErr = s.endErr.get(aid)
+		}
+		return cmp.Or(nodeErr, l.swarm.failure, endErr)
+	}
+	if l.swarmMember && l.swarm.failure != "" {
+		return l.swarm.failure
+	}
+	return ""
+}
+
+func buildLeanSubagentItems(items []*transcript.Item, rawItems []json.RawMessage) []json.RawMessage {
+	lean := itemsFor(Options{LeanSteps: true}, items)
+	out := make([]json.RawMessage, len(lean))
+	for i, it := range lean {
+		if it == items[i] {
+			out[i] = rawItems[i]
+		} else {
+			out[i] = raw(it)
+		}
+	}
+	return out
 }
 
 // next 是这次要推给这个客户端的：第一次是整份，之后只有变了的条目；什么都没变时为 nil。
