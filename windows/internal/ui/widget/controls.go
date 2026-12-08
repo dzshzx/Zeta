@@ -52,7 +52,7 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 	k := Of(c)
 	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（同 COUI 的 disabled 透明度）：调用方往往是建好按钮以后才设
 	// Disabled，这里建按钮时还看不出来
-	b := ui.ButtonBase(c).Label(label).Radius(999).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
+	b := ui.ButtonBase(c).Label(label).Radius(RadiusPill).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	size := float32(SizeBodyS)
 	if large {
 		b.MinWidth(72).MinHeight(32).Padding(5, 16)
@@ -113,7 +113,7 @@ func IconButtonTip(c *ui.Context, icon *ui.SVG, label string, extraGap float32) 
 
 // IconButtonOf 把 IconButton 的样式套在已有触发器 b（如 MenuButton 的触发器）上。
 func IconButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element {
-	return tintedIconButton(c, b, icon, label, ControlMD, RadiusMD, 18, Of(c).Text, false, ui.Color{}, 0)
+	return tintedIconButton(c, b, icon, label, ControlMD, RadiusControl, 18, Of(c).Text, false, ui.Color{}, 0)
 }
 
 // ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
@@ -155,7 +155,7 @@ func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, co
 // CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
 func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
 	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
-		return tintedIconButton(c, b, icon, shown, ControlMD, RadiusMD, 18, Of(c).Text, copied, Of(c).Primary, 0)
+		return tintedIconButton(c, b, icon, shown, ControlMD, RadiusControl, 18, Of(c).Text, copied, Of(c).Primary, 0)
 	})
 }
 
@@ -192,7 +192,7 @@ func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func()
 }
 
 func iconButtonTinted(c *ui.Context, icon *ui.SVG, label string, active bool, tint ui.Color, tipOffset float32) ui.Element {
-	return tintedIconButton(c, ui.ButtonBase(c), icon, label, ControlMD, RadiusMD, 18, Of(c).Text, active, tint, tipOffset)
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, ControlMD, RadiusControl, 18, Of(c).Text, active, tint, tipOffset)
 }
 
 func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk ui.Color, active bool, tint ui.Color, tipOffset float32) ui.Element {
@@ -202,7 +202,7 @@ func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, s
 	if active && tint != (ui.Color{}) {
 		ink, fill = tint, tint.Alpha(chipTint(k))
 	}
-	b.Size(size, size).Radius(radius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
+	b.Size(size, size).Justify(ui.Center).AlignItems(ui.Center).Label(label).Shrink(0)
 	if tipOffset > 0 {
 		Tooltip(c, b, label, tipOffset)
 	} else {
@@ -221,8 +221,13 @@ func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, s
 			}
 		}
 	}
-	if fill.A > 0 {
-		b.Background(fill)
+	if radius >= size/2 {
+		b.Radius(size / 2)
+		if fill.A > 0 {
+			b.Background(fill)
+		}
+	} else {
+		Surface{Shape: Rounded(radius), Fill: fill}.Paint(b)
 	}
 	b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(ink) })
 	return b
@@ -335,16 +340,18 @@ func StopButton(c *ui.Context, label string) ui.Element {
 // Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
 func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 	k := Of(c)
-	trigger.Label(label).Height(ControlMD).Radius(RadiusMD).Padding(0, 10).Gap(8).AlignItems(ui.Center)
+	var fill ui.Color
+	trigger.Label(label).Height(ControlMD).Padding(0, 10).Gap(8).AlignItems(ui.Center)
 	if !trigger.IsDisabled() {
 		trigger.Cursor(ui.CursorPointer)
 		switch {
 		case trigger.Pressed():
-			trigger.Background(k.Press)
+			fill = k.Press
 		case trigger.Hovered():
-			trigger.Background(k.Hover)
+			fill = k.Hover
 		}
 	}
+	Surface{Shape: ShapeControl, Fill: fill}.Paint(trigger)
 	trigger.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
@@ -398,12 +405,12 @@ func Input(c *ui.Context, value *string) ui.Element {
 // field 给输入框 in 一行输入框的样子（Input、LineInput 共用）。
 func field(c *ui.Context, in ui.Element) ui.Element {
 	k := Of(c)
-	in.Padding(7, 10).MinHeight(34).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false).Radius(8).
-		Background(k.Card).Border(1, k.Divider)
+	edge := k.Divider
 	if in.Focused() {
-		in.BorderColor(k.Primary)
+		edge = k.Primary
 	}
-	return in
+	in.Padding(7, 10).MinHeight(34).FontSize(SizeBodyM).PlaceholderColor(k.Tertiary).FocusRing(false)
+	return Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(in)
 }
 
 // Ring 给按钮 b 画成 28 的圆环（输入栏右边的上下文用量，UsageControls.kt）：灰色的圈上，fraction（0 到 1）那么长一段
@@ -441,16 +448,18 @@ func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
 // 右边一个向下的箭头。
 func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	k := Of(c)
-	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30).Radius(6).Border(1, k.Divider)
+	var fill ui.Color
+	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30)
 	if !trigger.IsDisabled() {
 		trigger.Cursor(ui.CursorPointer)
 		switch {
 		case trigger.Pressed():
-			trigger.Background(k.Press)
+			fill = k.Press
 		case trigger.Hovered():
-			trigger.Background(k.Hover)
+			fill = k.Hover
 		}
 	}
+	Surface{Shape: ShapeCompact, Fill: fill, Edge: k.Divider}.Paint(trigger)
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
@@ -475,29 +484,32 @@ func LineInput(c *ui.Context, value *string, lines int) ui.Element {
 func SearchField(c *ui.Context, value *string, label string) ui.Element {
 	k := Of(c)
 	var in ui.Element
-	box := ui.Row(c).Height(ControlLG).Grow(1).MinWidth(0).Padding(0, 4, 0, 9).Gap(10).AlignItems(ui.Center).Radius(RadiusMD).
-		Background(k.Chip).Border(1, ui.Color{})
+	var edge ui.Color
+	box := ui.Row(c).Height(ControlLG).Grow(1).MinWidth(0).Padding(0, 4, 0, 9).Gap(10).AlignItems(ui.Center)
 	box.Children(func() {
 		ui.Icon(c, IconSearch).Size(18, 18).TextColor(k.Secondary).Shrink(0)
 		in = ui.TextInputBase(c, value).Grow(1).MinWidth(0).FontSize(SizeBodyM).Placeholder(label).Label(label).
 			PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
 		if in.Focused() {
-			box.BorderColor(k.Primary)
+			edge = k.Primary
 		}
 		if *value != "" {
-			clear := ui.ButtonBase(c).Size(FlatSM, FlatSM).Radius(RadiusXS).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
+			clear := ui.ButtonBase(c).Size(FlatSM, FlatSM).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
 				Cursor(ui.CursorPointer).Shrink(0)
 			Tooltip(c, clear, locales.WidgetClear(), 6)
+			var clearFill ui.Color
 			switch {
 			case clear.Pressed():
-				clear.Background(k.Press)
+				clearFill = k.Press
 			case clear.Hovered():
-				clear.Background(k.Hover)
+				clearFill = k.Hover
 			}
+			Surface{Shape: ShapeMicro, Fill: clearFill}.Paint(clear)
 			clear.Children(func() { ui.Icon(c, IconClose).Size(12, 12).TextColor(k.Secondary) })
 			clear.OnClick(func() { *value = "" })
 		}
 	})
+	Surface{Shape: ShapeControl, Fill: k.Chip, Edge: edge}.Paint(box)
 	return in
 }
 
@@ -510,7 +522,7 @@ func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tin
 	if tint != (ui.Color{}) {
 		ink = tint
 	}
-	trigger.Label(label).Tooltip(label).Height(30).Radius(999).Padding(0, 8, 0, 10).Gap(5).AlignItems(ui.Center).
+	trigger.Label(label).Tooltip(label).Height(30).Radius(RadiusPill).Padding(0, 8, 0, 10).Gap(5).AlignItems(ui.Center).
 		Shrink(0)
 	if !trigger.IsDisabled() {
 		trigger.Cursor(ui.CursorPointer)
@@ -536,24 +548,27 @@ func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tin
 func Segmented(c *ui.Context, key, name string, selected *int, labels ...string) bool {
 	k := Of(c)
 	parts := ui.SegmentedBase(c.Key(key), selected, len(labels))
-	track := parts.Track.Label(name).Padding(2).Gap(2).Radius(8).Background(k.Chip).AlignItems(ui.Stretch)
+	track := Surface{Shape: ShapeControl, Fill: k.Chip}.Paint(parts.Track).Label(name).Padding(2).Gap(2).AlignItems(ui.Stretch)
 	selectedFill := k.Card
 	if k.Dark {
 		selectedFill = k.Button
 	}
 	track.Children(func() {
 		for i, label := range labels {
-			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(3, 12).Radius(RadiusSM).Justify(ui.Center).AlignItems(ui.Center)
+			s := parts.Segment(i).Label(label).MinHeight(ControlSM-4).Padding(3, 12).Justify(ui.Center).AlignItems(ui.Center)
 			color := k.Secondary
 			if !s.IsDisabled() {
 				s.Cursor(ui.CursorPointer)
 			}
+			var fill ui.Color
 			if i == *selected {
-				s.Background(selectedFill).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
+				fill = selectedFill
+				s.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
 				color = k.Text
 			} else if !s.IsDisabled() && s.Hovered() {
 				color = k.Text
 			}
+			Surface{Shape: ShapeCompact, Fill: fill}.Paint(s)
 			s.Children(func() { ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(color).SingleLine() })
 		}
 	})

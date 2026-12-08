@@ -25,7 +25,7 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: 700,
 		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
 		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
-		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: widget.RadiusLG, CodeBlockPadding: 0.875,
+		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: widget.RadiusCard, CodeBlockPadding: 0.875,
 		Checkbox: checkbox,
 	}
 	*thinking = *answer

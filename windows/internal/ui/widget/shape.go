@@ -1,23 +1,21 @@
 package widget
 
 import (
-	"math"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// Shape 是 COUI 的平滑圆角（ColorOS 的 addSmoothRoundRect，COUI 2 的 coui-squircle）：每个角是一段
-// 超椭圆 |x|^n + |y|^n = r^n（n 是 Weight），和两条直边在半径 r 处相切。n 为 2 是普通圆角，越大角越方、
-// 过渡越平滑。Radii 依次是左上、右上、右下、左下，每个各自不超过短边的一半。
+// Shape 描述四角独立的 G2 连续圆角矩形（延伸系数 1.528665，每角三段三次贝塞尔曲线，
+// 与 Android ContinuousRoundedShape、iOS SwiftUI .continuous 及 mygo macOS 端同源）。
+// Radii 依次是左上、右上、右下、左下，每角半径各自不超过短边的一半。
 type Shape struct {
-	Radii  [4]float32
-	Weight float32
+	Radii [4]float32
 }
 
-// Rounded 是四个角一样的平滑圆角。
-func Rounded(radius, weight float32) Shape {
-	return Shape{Radii: [4]float32{radius, radius, radius, radius}, Weight: weight}
+// Rounded 返回四个角半径相同的连续圆角形状。
+func Rounded(radius float32) Shape {
+	return Shape{Radii: [4]float32{radius, radius, radius, radius}}
 }
 
 // InnerRadius 返回在容器四周内缩 inset 后，与外圆角保持同心的内圆角半径（最小为 0）。
@@ -25,153 +23,280 @@ func (s Shape) InnerRadius(inset float32) float32 {
 	return max(0, s.Radii[0]-inset)
 }
 
-// Radius* 是常用普通圆角的标准档位。
+// Inner 返回在容器四周内缩 inset 后，各非零角均保持同心的连续圆角形状。
+func (s Shape) Inner(inset float32) Shape {
+	var r [4]float32
+	for i, v := range s.Radii {
+		if v > 0 {
+			r[i] = max(0, v-inset)
+		}
+	}
+	return Shape{Radii: r}
+}
+
+// 语义圆角档位（DIP），按容器层级与同心嵌套法则取值。
 const (
-	RadiusXS   float32 = 4
-	RadiusSM   float32 = 6
-	RadiusMD   float32 = 8
-	RadiusLG   float32 = 12
-	RadiusPill float32 = 999
+	RadiusMicro    float32 = 4   // 小标签、复选框、搜索清除键、紧凑动作
+	RadiusCompact  float32 = 6   // 下拉框、分段滑块、轻量文字按钮、提示气泡、卡片内缩 6 DIP 行
+	RadiusControl  float32 = 8   // 输入框、工具栏按钮、菜单项、导航行、提示条、内嵌块
+	RadiusRow      float32 = 10  // 侧栏会话行、步骤卡
+	RadiusCard     float32 = 12  // 分组卡片、弹出菜单、文件标签、图片缩略图
+	RadiusBlock    float32 = 16  // 代码块、命令块、提示预览块
+	RadiusBubble   float32 = 18  // 用户消息气泡
+	RadiusDialog   float32 = 20  // 居中对话框
+	RadiusComposer float32 = 28  // 输入栏、排队条与贴输入栏的确认卡片
+	RadiusPill     float32 = 999 // 胶囊按钮、徽章、筛选胶囊
 )
 
-// 各组件的形状：圆角照 ChatGPT 客户端，平滑权重沿用 COUI 的 2.5。
+// 各层级的标准连续圆角形状。
 var (
-	ShapeCard     = Rounded(12, 2.5) // 设置里的卡片
-	ShapeDialog   = Rounded(20, 2.5) // 对话框
-	ShapePopup    = Rounded(12, 2.5) // 弹出菜单
-	ShapeComposer = Rounded(28, 2.5) // 输入栏、排队条
-	ShapeRow      = Rounded(10, 2.5) // 侧栏的会话行、聊天里的步骤卡
-	ShapeBlock    = Rounded(16, 2.5) // 代码块、命令块
-	ShapeBubble   = Rounded(18, 2.5) // 用户消息的气泡，四角一样（同 ChatGPT，没有小尾巴）
+	ShapeMicro    = Rounded(RadiusMicro)
+	ShapeCompact  = Rounded(RadiusCompact)
+	ShapeControl  = Rounded(RadiusControl)
+	ShapeRow      = Rounded(RadiusRow)
+	ShapeCard     = Rounded(RadiusCard)
+	ShapePopup    = Rounded(RadiusCard)
+	ShapeBlock    = Rounded(RadiusBlock)
+	ShapeBubble   = Rounded(RadiusBubble)
+	ShapeDialog   = Rounded(RadiusDialog)
+	ShapeComposer = Rounded(RadiusComposer)
 )
 
-// shapeKey 是缓存路径用的键：形状和尺寸。
-type shapeKey struct {
-	s    Shape
-	w, h float32
+const (
+	continuousExtent float32 = 1.528665
+	circleKappa      float32 = 0.55228475
+	bezierEdgeA      float32 = 0.627999
+	bezierEdgeB      float32 = 0.562582
+	bezierJoinX      float32 = 0.045792
+	bezierJoinY      float32 = 0.418666
+	bezierMidX       float32 = 0.096162
+	bezierMidY       float32 = 0.260358
+)
+
+type cornerMetrics struct {
+	tile     float32
+	circular bool
 }
 
-// shapes 按形状和尺寸缓存算好的顶点序列（原点在左上角），画的时候直接平移到元素位置，避免对整块轮廓做帧内平移动作，
-// 以免大卡片在触发瓦片缓存时因小数位移产生瓦片接缝。
-var shapes = struct {
-	sync.Mutex
-	m map[shapeKey][][2]float32
-}{m: map[shapeKey][][2]float32{}}
-
-// cornerSteps 是一个角分几段折线：半径 45 时每段不到 5 DIP，画出来看不出折角。
-const cornerSteps = 16
-
-// points 返回这个形状在 w×h 的框里的闭合轮廓顶点（原点在框的左上角）。
-func (s Shape) points(w, h float32) [][2]float32 {
-	if w <= 0 || h <= 0 {
-		return nil
+func cornerTile(radius, minHalf float32) cornerMetrics {
+	r := max(0, min(radius, minHalf))
+	if r <= 0 {
+		return cornerMetrics{tile: 0, circular: true}
 	}
-	key := shapeKey{s, w, h}
-	shapes.Lock()
-	defer shapes.Unlock()
-	if pts, ok := shapes.m[key]; ok {
-		return pts
+	if r < 0.5 || (minHalf-r) <= 1 {
+		return cornerMetrics{tile: r, circular: true}
 	}
-	if len(shapes.m) > 512 { // 窗口拖来拖去时尺寸很多，满了就从头记
-		clear(shapes.m)
-	}
-	pts := s.buildPoints(w, h)
-	shapes.m[key] = pts
-	return pts
+	return cornerMetrics{tile: min(continuousExtent*r, minHalf), circular: false}
 }
 
-// shapePaths 复用绘制期间临时平移出的 ui.Path（mygo 的 ClipPath/FillPath/StrokePath 均同步展平，不持有引用）。
+// shapePaths 复用绘制期间的临时 ui.Path（mygo 的 ClipPath/FillPath/StrokePath 均同步展平，不持有引用）。
 var shapePaths = sync.Pool{New: func() any { return new(ui.Path) }}
 
-// fillPathAt 把 w×h 轮廓平移到 (x, y) 后写入已重置的 p。
+// fillPathAt 在 (x, y, w, h) 上直接构造闭合的 G2 连续圆角路径（不经帧内整块平移，避免大卡片瓦片接缝）。
 func (s Shape) fillPathAt(p *ui.Path, x, y, w, h float32) *ui.Path {
 	p.Reset()
-	pts := s.points(w, h)
-	if len(pts) == 0 {
+	if w <= 0 || h <= 0 {
 		return p
 	}
-	p.MoveTo(x+pts[0][0], y+pts[0][1])
-	for _, pt := range pts[1:] {
-		p.LineTo(x+pt[0], y+pt[1])
-	}
+	minHalf := min(w, h) * 0.5
+	tl := cornerTile(s.Radii[0], minHalf)
+	tr := cornerTile(s.Radii[1], minHalf)
+	br := cornerTile(s.Radii[2], minHalf)
+	bl := cornerTile(s.Radii[3], minHalf)
+
+	p.MoveTo(x+tl.tile, y)
+	p.LineTo(x+w-tr.tile, y)
+	addContinuousCorner(p, x+w, y, tr, -1, 0, 0, 1)
+	p.LineTo(x+w, y+h-br.tile)
+	addContinuousCorner(p, x+w, y+h, br, 0, -1, -1, 0)
+	p.LineTo(x+bl.tile, y+h)
+	addContinuousCorner(p, x, y+h, bl, 1, 0, 0, -1)
+	p.LineTo(x, y+tl.tile)
+	addContinuousCorner(p, x, y, tl, 0, 1, 1, 0)
 	p.Close()
 	return p
 }
 
-func (s Shape) buildPoints(w, h float32) [][2]float32 {
-	pts := make([][2]float32, 0, 4*(cornerSteps+1)+1)
-	lineTo := func(x, y float32) {
-		pts = append(pts, [2]float32{x, y})
+// strokePathAt 构造内缩 inset 的描边路径；openTop/openBottom 用于分段卡片首尾段的开放边框。
+func (s Shape) strokePathAt(p *ui.Path, x, y, w, h, inset float32, openTop, openBottom bool) *ui.Path {
+	if !openTop && !openBottom {
+		return s.Inner(inset).fillPathAt(p, x+inset, y+inset, w-2*inset, h-2*inset)
 	}
-	limit := min(w, h) / 2
-	var r [4]float32
-	for i, v := range s.Radii {
-		r[i] = max(0, min(v, limit))
+	p.Reset()
+	ix, iw := x+inset, w-2*inset
+	if iw <= 0 || h <= 0 {
+		return p
 	}
-	n := float64(max(s.Weight, 2))
-	// 一个角：从第一个切点走到第二个切点。center 是角的圆心，(ux, uy) 指向第一条边外侧，(vx, vy) 指向第二条边外侧。
-	corner := func(cx, cy, rad, ux, uy, vx, vy float32) {
-		if rad <= 0 {
-			lineTo(cx+rad*(ux+vx), cy+rad*(uy+vy))
-			return
+	inner := s.Inner(inset)
+	minHalf := min(iw, h) * 0.5
+	if openBottom && !openTop {
+		iy, ih := y+inset, h-inset
+		if ih <= 0 {
+			return p
 		}
-		for i := 1; i <= cornerSteps; i++ {
-			t := float64(i) / cornerSteps * math.Pi / 2
-			a := float32(math.Pow(math.Sin(t), 2/n)) // 往第二条边走
-			b := float32(math.Pow(math.Cos(t), 2/n)) // 离第一条边
-			lineTo(cx+rad*(a*vx+b*ux), cy+rad*(a*vy+b*uy))
-		}
+		tl := cornerTile(inner.Radii[0], minHalf)
+		tr := cornerTile(inner.Radii[1], minHalf)
+		p.MoveTo(ix, y+h)
+		p.LineTo(ix, iy+tl.tile)
+		addContinuousCorner(p, ix, iy, tl, 0, 1, 1, 0)
+		p.LineTo(ix+iw-tr.tile, iy)
+		addContinuousCorner(p, ix+iw, iy, tr, -1, 0, 0, 1)
+		p.LineTo(ix+iw, y+h)
+		return p
 	}
-	// 顺时针，从上边开始（同 SquirclePath.kt 的 appendSquircleRect）
-	lineTo(r[0], 0)
-	lineTo(w-r[1], 0)
-	corner(w-r[1], r[1], r[1], 0, -1, 1, 0)
-	lineTo(w, h-r[2])
-	corner(w-r[2], h-r[2], r[2], 1, 0, 0, 1)
-	lineTo(r[3], h)
-	corner(r[3], h-r[3], r[3], 0, 1, -1, 0)
-	lineTo(0, r[0])
-	corner(r[0], r[0], r[0], -1, 0, 0, -1)
-	return pts
+	if openTop && !openBottom {
+		ih := h - inset
+		if ih <= 0 {
+			return p
+		}
+		br := cornerTile(inner.Radii[2], minHalf)
+		bl := cornerTile(inner.Radii[3], minHalf)
+		p.MoveTo(ix+iw, y)
+		p.LineTo(ix+iw, y+ih-br.tile)
+		addContinuousCorner(p, ix+iw, y+ih, br, 0, -1, -1, 0)
+		p.LineTo(ix+bl.tile, y+ih)
+		addContinuousCorner(p, ix, y+ih, bl, 1, 0, 0, -1)
+		p.LineTo(ix, y)
+		return p
+	}
+	return p
 }
 
-// Surface 是一块平滑圆角的面：底色、可选的细边和毛玻璃。它是 mygo 的 Material，用 Paint 挂到元素上。
+func addContinuousCorner(p *ui.Path, vx, vy float32, m cornerMetrics, inX, inY, outX, outY float32) {
+	t := m.tile
+	if t <= 0 {
+		return
+	}
+	if m.circular {
+		h := t * (1 - circleKappa)
+		p.CubeTo(
+			vx+h*inX, vy+h*inY,
+			vx+h*outX, vy+h*outY,
+			vx+t*outX, vy+t*outY,
+		)
+		return
+	}
+	p.CubeTo(
+		vx+t*bezierEdgeA*inX, vy+t*bezierEdgeA*inY,
+		vx+t*bezierEdgeB*inX, vy+t*bezierEdgeB*inY,
+		vx+t*(bezierJoinY*inX+bezierJoinX*outX), vy+t*(bezierJoinY*inY+bezierJoinX*outY),
+	)
+	p.CubeTo(
+		vx+t*(bezierMidY*inX+bezierMidX*outX), vy+t*(bezierMidY*inY+bezierMidX*outY),
+		vx+t*(bezierMidX*inX+bezierMidY*outX), vy+t*(bezierMidX*inY+bezierMidY*outY),
+		vx+t*(bezierJoinX*inX+bezierJoinY*outX), vy+t*(bezierJoinX*inY+bezierJoinY*outY),
+	)
+	p.CubeTo(
+		vx+t*bezierEdgeB*outX, vy+t*bezierEdgeB*outY,
+		vx+t*bezierEdgeA*outX, vy+t*bezierEdgeA*outY,
+		vx+t*outX, vy+t*outY,
+	)
+}
+
+// Surface 是一块连续圆角的面：底色/渐变、可选细边和毛玻璃。它是 mygo 的 Material，经 Paint 挂到元素上。
 type Surface struct {
 	Shape Shape
-	// Fill 是底色；有毛玻璃时是叠在模糊的背景上的那层（半透明）。
+	// Fill 是底色；有毛玻璃时是叠在模糊背景上的那层（半透明）。
 	Fill ui.Color
+	// Gradient 非空时替代 Fill 沿连续圆角轮廓填充线性渐变。
+	Gradient *ui.LinearGradient
 	// Edge 不是零值时沿轮廓描一圈细边（Width 宽，默认 1）。
 	Edge  ui.Color
 	Width float32
-	// Blur 不是 0 时是毛玻璃（Frost）：元素下面的内容透过来、按这么多 DIP 模糊，再叠上 Fill。
+	// Blur 不是 0 时是毛玻璃（Frost）：元素下方内容按这么多 DIP 模糊后再叠 Fill。
 	Blur float32
+	// OpenTop/OpenBottom 仅用于分段卡片的首尾段，跳过与相邻段衔接那一侧的描边。
+	OpenTop    bool
+	OpenBottom bool
 }
 
-// PaintMaterial 画这块面：铺底色（有 Blur 时是按轮廓裁的毛玻璃），再描边。
+// PaintMaterial 单独绘制这块面（背景与描边）。经 Surface.Paint 挂载时背景走 Material、描边走 DrawOver 以免被满宽子元素遮挡。
 func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
+	s.paintFill(p, box)
+	s.paintEdge(p, box)
+}
+
+func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
+	if s.Blur <= 0 && s.Gradient == nil && s.Fill.A == 0 {
+		return
+	}
 	path := shapePaths.Get().(*ui.Path)
 	defer shapePaths.Put(path)
 	s.Shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
 	switch {
 	case s.Blur > 0:
 		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })
+	case s.Gradient != nil:
+		p.FillPathGradient(path, *s.Gradient)
 	case s.Fill.A > 0:
 		p.FillPath(path, s.Fill)
 	}
-	if s.Edge.A > 0 {
-		width := s.Width
-		if width == 0 {
-			width = 1
-		}
-		p.StrokePath(path, width, s.Edge)
-	}
 }
 
-// Paint 给元素 e 挂上这块面，并把元素的圆角设成同样的大小：mygo 按它裁里面的内容（Clip 时）、画阴影和焦点框。
-// 普通圆角落在平滑圆角里面，所以裁出来的内容不会超出面。返回 e，好接着调。
+func (s Surface) paintEdge(p *ui.Painter, box ui.Rect) {
+	if s.Edge.A == 0 {
+		return
+	}
+	width := s.Width
+	if width == 0 {
+		width = 1
+	}
+	path := shapePaths.Get().(*ui.Path)
+	defer shapePaths.Put(path)
+	s.Shape.strokePathAt(path, box.X, box.Y, box.W, box.H, width*0.5, s.OpenTop, s.OpenBottom)
+	p.StrokePath(path, width, s.Edge)
+}
+
+// Paint 给元素 e 挂上连续圆角的面与描边，并同步元素的圆角半径供裁切、阴影和焦点框使用。
 func (s Surface) Paint(e ui.Element) ui.Element {
 	r := s.Shape.Radii
-	return e.Material(s).Radius(r[0], r[1], r[2], r[3])
+	fillOnly := s
+	fillOnly.Edge = ui.Color{}
+	e = e.Material(fillOnly).Radius(r[0], r[1], r[2], r[3])
+	if s.Edge.A > 0 {
+		edgeOnly := s
+		e = e.DrawOver(func(p *ui.Painter, box ui.Rect) {
+			edgeOnly.paintEdge(p, box)
+		})
+	}
+	return e
+}
+
+// PaintImage 在元素 e 上按连续圆角轮廓裁切绘制位图 bmp（Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。
+// fallbackFill 非透明时在位图下方或位图为空时铺底色。
+func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {
+	r := shape.Radii
+	return e.Radius(r[0], r[1], r[2], r[3]).Draw(func(p *ui.Painter, box ui.Rect) {
+		path := shapePaths.Get().(*ui.Path)
+		defer shapePaths.Put(path)
+		shape.fillPathAt(path, box.X, box.Y, box.W, box.H)
+		if fallbackFill.A > 0 {
+			p.FillPath(path, fallbackFill)
+		}
+		if bmp == nil {
+			return
+		}
+		p.ClipPath(path, func() {
+			if fit == ui.Cover {
+				iw, ih := bmp.Size()
+				if iw <= 0 || ih <= 0 || box.W <= 0 || box.H <= 0 {
+					return
+				}
+				bw, bh := float32(iw), float32(ih)
+				scale := max(box.W/bw, box.H/bh)
+				srcW, srcH := box.W/scale, box.H/scale
+				src := ui.Rect{
+					X: (bw - srcW) * 0.5,
+					Y: (bh - srcH) * posY,
+					W: srcW,
+					H: srcH,
+				}
+				p.ImageRegion(bmp, src, box, ui.ImageOptions{})
+				return
+			}
+			p.Image(bmp, box, fit)
+		})
+	})
 }
 
 // CardSurface 返回标准卡片的表面样式（ShapeCard、Card 底色、Divider 细边）。
@@ -179,7 +304,7 @@ func CardSurface(k *Colors) Surface {
 	return Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}
 }
 
-// Shadow 是 COUI 浮起元素的阴影（COUIMaterialEffect）：往下偏 3.2、模糊 16，黑色约 12% 的不透明度。
+// Shadow 是浮起元素的阴影：往下偏 3.2、模糊 16。
 func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 3.2, 16, 0, k.Shadow) }
 
 // BlurBar 是聊天页顶栏毛玻璃的模糊程度（DIP）。

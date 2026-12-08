@@ -108,8 +108,7 @@ func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bo
 		text = locales.ChatHunkLine(n)
 	}
 	sep.Padding(4, 8).Children(func() {
-		ui.Row(c).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(0, 10).Radius(widget.RadiusSM).
-			Background(k.Tint).Children(func() {
+		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row(c)).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(0, 10).Children(func() {
 			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 		})
 	})
@@ -124,7 +123,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		ch.list.HoldPlace()
 	}
 	path := s.FilePath()
-	trigger := p.Trigger.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(widget.RadiusMD).Cursor(ui.CursorPointer)
+	trigger := widget.Surface{Shape: widget.ShapeControl}.Paint(p.Trigger).FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if path != "" {
 		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
 	}
@@ -196,7 +195,7 @@ func changeCounts(c *ui.Context, v *changeView) {
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
 func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool) {
 	k := widget.Of(c)
-	ui.Column(c).FillWidth().Radius(widget.RadiusMD).Background(k.NestedBlock).Clip().Children(func() {
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Column(c)).FillWidth().Clip().Children(func() {
 		if !header {
 			filePathBar(c, v.change.Path, diffLabel(v.change), true)
 			changeBody(c, v)

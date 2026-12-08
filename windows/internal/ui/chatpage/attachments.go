@@ -256,7 +256,7 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 				attachedImage(c.Key("image/"+strconv.Itoa(im.ID)), im, func() { a.viewDraftImage(p, im) }, func() { at.RemoveImage(im.ID) })
 			}
 			for i := range at.Loading {
-				ui.Box(c.Key("loading/"+strconv.Itoa(i))).Size(64, 64).Radius(widget.RadiusLG).Background(widget.Of(c).Chip).Center().
+				widget.Surface{Shape: widget.ShapeCard, Fill: widget.Of(c).Chip}.Paint(ui.Box(c.Key("loading/"+strconv.Itoa(i)))).Size(64, 64).Center().
 					Children(func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) })
 			}
 		})
@@ -271,7 +271,7 @@ func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 		icon = chatview.FileIcon(f.Name)
 	}
 	// 同 Compose 的 FileChip：输入栏底色上一层淡淡的灰，主题色的文件图标
-	chip := widget.Surface{Shape: widget.Rounded(12, 2.5), Fill: k.Text.Alpha(0.055)}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
+	chip := widget.Surface{Shape: widget.ShapeCard, Fill: k.Text.Alpha(0.055)}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
 		Gap(6).AlignItems(ui.Center).Clip()
 	if f.Failed != "" {
 		widget.Tooltip(c, chip, f.Failed, 10)
@@ -310,21 +310,18 @@ func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
 	k := widget.Of(c)
 	ui.Box(c).Size(64, 64).Shrink(0).Children(func() {
-		box := ui.Box(c).Size(64, 64).Radius(widget.RadiusLG).Clip().Background(k.Chip).Label(label)
+		box := widget.PaintImage(ui.Box(c).Size(64, 64).Label(label), widget.ShapeCard, thumb, ui.Cover, 0.5, k.Chip)
 		if thumb != nil {
 			box.Cursor(ui.CursorPointer).Role(ui.RoleButton).OnClick(view)
 		}
 		if tooltip != "" {
 			widget.Tooltip(c, box, tooltip, 10)
 		}
-		box.Children(func() {
-			if thumb != nil {
-				ui.Image(c, thumb).Size(64, 64).Fit(ui.Cover)
-			}
-			if overlay != nil {
-				ui.Box(c).Absolute().Top(0).Left(0).Size(64, 64).Center().Background(k.Chip.Alpha(0.7)).Children(overlay)
-			}
-		})
+		if overlay != nil {
+			box.Children(func() {
+				widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip.Alpha(0.7)}.Paint(ui.Box(c)).Absolute().Top(0).Left(0).Size(64, 64).Center().Children(overlay)
+			})
+		}
 		x := ui.ButtonBase(c).Label(locales.CommonRemove()).Absolute().Top(3).Right(3).Size(20, 20).Radius(10).Center().Background(k.Mask).
 			Cursor(ui.CursorPointer)
 		x.Children(func() { ui.Icon(c, widget.IconClose).Size(13, 13).TextColor(ui.Hex("#FFFFFF")) })

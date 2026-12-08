@@ -171,8 +171,10 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 			}
 			w := artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
 			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
-				ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).
-					LinearGradient(ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180}).Children(func() {
+				widget.Surface{
+					Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
+					Gradient: &ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180},
+				}.Paint(ui.Column(c)).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).Children(func() {
 					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(white).SingleLine().Ellipsis("…")
 					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(white.Alpha(0.78)).SingleLine()
 				})
@@ -257,7 +259,7 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 			} else {
 				chip = ui.Row(c.Key(art.Name))
 			}
-			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(widget.RadiusMD).Background(bg).Children(func() {
+			widget.Surface{Shape: widget.ShapeControl, Fill: bg}.Paint(chip).Gap(8).AlignItems(ui.Center).Padding(5, 10).Children(func() {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 				if art.Path != "" {

@@ -12,7 +12,7 @@ func NavCount(c *ui.Context, icon *ui.SVG, label string, count int, tip string, 
 	k := Of(c)
 	row := navRow(c, icon, label, selected, func() {
 		if count > 0 {
-			ui.Box(c).MinWidth(20).Height(20).Padding(0, 6).Radius(999).Background(k.Chip).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+			ui.Box(c).MinWidth(20).Height(20).Padding(0, 6).Radius(RadiusPill).Background(k.Chip).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 				Children(func() {
 					ui.Text(c, strconv.Itoa(count)).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Secondary).SingleLine()
 				})

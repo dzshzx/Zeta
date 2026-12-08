@@ -38,8 +38,8 @@ func InlineError(c *ui.Context, text string) ui.Element {
 func InputWithEnd(c *ui.Context, key string, value *string, placeholder, label string, mono bool, end func()) ui.Element {
 	k := Of(c)
 	var in ui.Element
-	box := ui.Row(c.Key(key)).FillWidth().MinWidth(0).MinHeight(34).Padding(0, 6, 0, 10).Gap(6).
-		AlignItems(ui.Center).Radius(RadiusMD).Background(k.Card).Border(1, k.Divider)
+	edge := k.Divider
+	box := ui.Row(c.Key(key)).FillWidth().MinWidth(0).MinHeight(34).Padding(0, 6, 0, 10).Gap(6).AlignItems(ui.Center)
 	box.Children(func() {
 		in = ui.TextInputBase(c.Key("in"), value).Grow(1).MinWidth(0).FontSize(SizeBodyM).
 			Placeholder(placeholder).Label(label).PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
@@ -47,12 +47,13 @@ func InputWithEnd(c *ui.Context, key string, value *string, placeholder, label s
 			in.Font(Mono)
 		}
 		if in.Focused() {
-			box.BorderColor(k.Primary)
+			edge = k.Primary
 		}
 		if end != nil {
 			end()
 		}
 	})
+	Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(box)
 	return in
 }
 
@@ -77,16 +78,18 @@ func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, 
 // 支持键盘 Tab 聚焦、统一悬停与按下反馈。
 func TextButton(c *ui.Context, label string) ui.Element {
 	k := Of(c)
-	b := ui.ButtonBase(c).Label(label).MinHeight(ControlSM).Radius(RadiusSM).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	b := ui.ButtonBase(c).Label(label).MinHeight(ControlSM).Padding(4, 10).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	var fill ui.Color
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {
 		case b.Pressed():
-			b.Background(k.Press)
+			fill = k.Press
 		case b.Hovered():
-			b.Background(k.Hover)
+			fill = k.Hover
 		}
 	}
+	Surface{Shape: ShapeCompact, Fill: fill}.Paint(b)
 	b.Children(func() {
 		ui.Text(c, label).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.PrimaryText).SingleLine()
 	})

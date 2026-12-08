@@ -55,7 +55,7 @@ func ChoiceWithBadge(c *ui.Context, title, summary, badge string, mark Mark, on 
 			if badge != "" {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text)
-					ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Shrink(0).Children(func() {
+					Surface{Shape: ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).Padding(1, 6).Shrink(0).Children(func() {
 						ui.Text(c, badge).FontSize(SizeBodyXS).TextColor(k.Secondary)
 					})
 				})
@@ -80,17 +80,19 @@ func MarkLook(c *ui.Context, mark Mark, on bool) {
 		return
 	}
 	k := Of(c)
-	box := ui.Box(c).Size(18, 18).Shrink(0).Center().Radius(9).Border(1.5, k.Tertiary)
-	switch {
-	case !on:
-		if mark == MarkCheck {
-			box.Radius(4)
+	if mark == MarkCheck {
+		box := ui.Box(c).Size(18, 18).Shrink(0).Center()
+		if on {
+			Surface{Shape: ShapeMicro, Fill: k.Primary}.Paint(box).Children(func() {
+				ui.Icon(c, IconOK).Size(12, 12).TextColor(k.OnPrimary)
+			})
+		} else {
+			Surface{Shape: ShapeMicro, Edge: k.Tertiary, Width: 1.5}.Paint(box)
 		}
-	case mark == MarkCheck:
-		box.Radius(4).Background(k.Primary).Border(0, k.Primary).Children(func() {
-			ui.Icon(c, IconOK).Size(12, 12).TextColor(k.OnPrimary)
-		})
-	default:
+		return
+	}
+	box := ui.Box(c).Size(18, 18).Shrink(0).Center().Radius(9).Border(1.5, k.Tertiary)
+	if on {
 		box.Background(k.Primary).Border(0, k.Primary).Children(func() {
 			ui.Box(c).Size(7, 7).Radius(3.5).Background(k.OnPrimary)
 		})

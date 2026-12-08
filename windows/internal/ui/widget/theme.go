@@ -46,7 +46,7 @@ func Theme(darkMode bool) *ui.Theme {
 	t.Focus = k.Primary.Alpha(0.55)
 	t.Scrollbar = k.Tertiary
 	t.ScrollbarStyle.TrackWidth = ScrollbarTrack
-	t.Radius = 10
+	t.Radius = RadiusRow
 	t.FontSize = SizeBodyM
 	return t
 }

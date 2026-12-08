@@ -32,18 +32,18 @@ func FilterChip(c *ui.Context, label string, selected bool) ui.Element {
 
 // Badge 是全圆角（RadiusPill）的状态徽章，语义配色取 StatusTone。
 func Badge(c *ui.Context, text string, tone StatusTone) ui.Element {
-	return statusPill(c, text, tone, RadiusPill, 8)
-}
-
-// Tag 是小圆角（RadiusXS）的状态标签，语义配色取 StatusTone。
-func Tag(c *ui.Context, text string, tone StatusTone) ui.Element {
-	return statusPill(c, text, tone, RadiusXS, 6)
-}
-
-func statusPill(c *ui.Context, text string, tone StatusTone, radius, padX float32) ui.Element {
 	k := Of(c)
-	return ui.Box(c).Radius(radius).Padding(2, padX).Background(StatusFill(k, tone)).Border(1, StatusEdge(k, tone)).
+	return ui.Box(c).Radius(RadiusPill).Padding(2, 8).Background(StatusFill(k, tone)).Border(1, StatusEdge(k, tone)).
 		Shrink(0).Children(func() {
+		ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(StatusTextColor(k, tone)).SingleLine()
+	})
+}
+
+// Tag 是小圆角（ShapeMicro）的状态标签，语义配色取 StatusTone。
+func Tag(c *ui.Context, text string, tone StatusTone) ui.Element {
+	k := Of(c)
+	return Surface{Shape: ShapeMicro, Fill: StatusFill(k, tone), Edge: StatusEdge(k, tone)}.Paint(ui.Box(c)).
+		Padding(2, 6).Shrink(0).Children(func() {
 		ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(StatusTextColor(k, tone)).SingleLine()
 	})
 }
@@ -52,7 +52,7 @@ func statusPill(c *ui.Context, text string, tone StatusTone, radius, padX float3
 // 非空时为 32px 高胶囊按钮；统一带 PanelShadow 以及悬停/按下态。
 func FloatingButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	k := Of(c)
-	b := ui.ButtonBase(c).Radius(16).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.ButtonBase(c).Radius(RadiusPill).AlignItems(ui.Center).Justify(ui.Center).
 		Cursor(ui.CursorPointer).Shrink(0).Shadow(0, 2, 12, 0, k.PanelShadow)
 	if label == "" {
 		b.Size(32, 32)

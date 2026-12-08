@@ -401,16 +401,18 @@ func (v *Viewer) note(c *ui.Context) {
 // barAction 是底栏的一个操作：图标在上、字在下。
 func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Radius(widget.RadiusLG).Padding(8, 12).Disabled(disabled)
+	b := ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Padding(8, 12).Disabled(disabled)
+	var fill ui.Color
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {
 		case b.Pressed():
-			b.Background(k.Press)
+			fill = k.Press
 		case b.Hovered():
-			b.Background(k.Hover)
+			fill = k.Hover
 		}
 	}
+	widget.Surface{Shape: widget.ShapeCard, Fill: fill}.Paint(b)
 	b.Children(func() {
 		ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(24, 24).TextColor(k.Text)

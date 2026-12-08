@@ -140,7 +140,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	path := s.FilePath()
 	rowStyle := func(e ui.Element) ui.Element {
-		e = e.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(widget.RadiusMD)
+		e = widget.Surface{Shape: widget.ShapeControl}.Paint(e).FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center)
 		if path != "" {
 			e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
 		}
@@ -325,8 +325,8 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		return
 	}
 	k := widget.Of(c)
-	ui.Text(c, detail).Selectable().Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).
-		FillWidth().Padding(8, 10).Radius(widget.RadiusMD).Background(k.NestedBlock)
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Text(c, detail)).Selectable().Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).
+		FillWidth().Padding(8, 10)
 }
 
 // statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；

@@ -140,16 +140,18 @@ func (l *List) Row(r Row) ui.Element {
 	var row ui.Element
 	if r.OnClick != nil {
 		// 左右让出 4 DIP 与卡片上下 4 DIP 同心（ShapeCard 12 - 4 = 8），避免悬停底色覆盖卡片细边或焦点环被圆角裁断。
-		row = ui.ButtonBase(c).Label(r.Title).Margin(0, 4).Radius(ShapeCard.InnerRadius(4)).Padding(8, 12).FocusRingOffset(0)
+		row = ui.ButtonBase(c).Label(r.Title).Margin(0, 4).Padding(8, 12).FocusRingOffset(0)
+		var fill ui.Color
 		if !row.IsDisabled() {
 			row.Cursor(ui.CursorPointer)
 			switch {
 			case row.Pressed():
-				row.Background(k.Press)
+				fill = k.Press
 			case row.Hovered():
-				row.Background(k.Hover)
+				fill = k.Hover
 			}
 		}
+		Surface{Shape: ShapeCard.Inner(4), Fill: fill}.Paint(row)
 		row.OnClick(r.OnClick)
 	} else {
 		row = ui.Row(c).Padding(8, 16)
