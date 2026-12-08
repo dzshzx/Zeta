@@ -877,6 +877,9 @@ func assembleTreeNode(
 		toolUses = scan.toolUses
 		startedAt = parseISOMillis(scan.firstStepAt)
 	}
+	if startedAt == 0 {
+		startedAt = updatedAt
+	}
 
 	return sessionproto.AgentTreeNode{
 		ID:              dn.id,

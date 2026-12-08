@@ -619,3 +619,25 @@ func TestReadSummaryReusesValidFullCache(t *testing.T) {
 		t.Fatalf("expected quota classification for overloaded error, got %+v", f)
 	}
 }
+
+func TestAgentTreeNodeStartedAtFallbackWithoutFirstStepTimestamp(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "63000000-0000-4000-8000-000000000001"
+	childID := "63000000-0000-4000-8000-000000000002"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Scout\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"`+childID+`\"}"}`,
+	)
+	// 子代理记录缺少 created_at 时，应回退取文件 mtime/UpdatedAt，不留 StartedAt == 0。
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"done"}`,
+	)
+	snap := NewAgentTreeReader(nil, nil).ReadSummary(agyDir, rootID)
+	if snap == nil || len(snap.Nodes) != 1 {
+		t.Fatalf("snap = %+v", snap)
+	}
+	if snap.Nodes[0].StartedAt == 0 || snap.Nodes[0].StartedAt != snap.Nodes[0].UpdatedAt {
+		t.Fatalf("缺失 firstStepAt 时应回退 UpdatedAt：started=%d updated=%d", snap.Nodes[0].StartedAt, snap.Nodes[0].UpdatedAt)
+	}
+}

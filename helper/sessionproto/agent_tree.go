@@ -138,15 +138,17 @@ func NewAgentTreeSnapshot(
 	alerts []AgentTreeAlert,
 	totalMsgs int,
 ) *AgentTreeSnapshot {
-	var activeCount int
+	var activeCount, activeDepth int
 	var activeLabel, activeAction string
 	for _, n := range nodes {
-		if n.Status == AgentNodeRunning && !n.Killed {
-			activeCount++
-			if (activeAction == "" || n.Depth > 1) && (n.Activity != "" || activeLabel == "") {
-				activeLabel = n.Label
-				activeAction = n.Activity
-			}
+		if n.Status != AgentNodeRunning || n.Killed {
+			continue
+		}
+		activeCount++
+		if (activeAction == "" && n.Activity != "") || (n.Depth >= activeDepth && (n.Activity != "" || activeAction == "")) {
+			activeLabel = n.Label
+			activeAction = n.Activity
+			activeDepth = n.Depth
 		}
 	}
 	if totalMsgs < len(msgs) {

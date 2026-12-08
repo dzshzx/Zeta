@@ -150,4 +150,28 @@ func TestAgentTreeSharedHelpers(t *testing.T) {
 	if snap.ActiveLabel != "Worker" || snap.ActiveAction != "run tests" {
 		t.Fatalf("snap active = (%q, %q)", snap.ActiveLabel, snap.ActiveAction)
 	}
+
+	// 同层多个运行中节点并存时选最新节点；更深层节点不被后续较浅层覆盖。
+	multiD1 := NewAgentTreeSnapshot("root", []AgentTreeNode{
+		{ID: "old", Depth: 1, Label: "Old", Status: AgentNodeRunning, Activity: "old work"},
+		{ID: "new", Depth: 1, Label: "New", Status: AgentNodeRunning, Activity: "new work"},
+	}, nil, nil, 0)
+	if multiD1.ActiveLabel != "New" || multiD1.ActiveAction != "new work" {
+		t.Fatalf("同层多运行节点应取最新：got (%q, %q)", multiD1.ActiveLabel, multiD1.ActiveAction)
+	}
+	deeper := NewAgentTreeSnapshot("root", []AgentTreeNode{
+		{ID: "d2-a", Depth: 2, Label: "L2-A", Status: AgentNodeRunning, Activity: "step a"},
+		{ID: "d3", Depth: 3, Label: "L3", Status: AgentNodeRunning, Activity: "deep work"},
+		{ID: "d2-b", Depth: 2, Label: "L2-B", Status: AgentNodeRunning, Activity: "step b"},
+	}, nil, nil, 0)
+	if deeper.ActiveLabel != "L3" || deeper.ActiveAction != "deep work" {
+		t.Fatalf("更深层运行节点不应被较浅层覆盖：got (%q, %q)", deeper.ActiveLabel, deeper.ActiveAction)
+	}
+	upgradeEmpty := NewAgentTreeSnapshot("root", []AgentTreeNode{
+		{ID: "d2-empty", Depth: 2, Label: "L2-Empty", Status: AgentNodeRunning},
+		{ID: "d1-act", Depth: 1, Label: "L1-Act", Status: AgentNodeRunning, Activity: "real work"},
+	}, nil, nil, 0)
+	if upgradeEmpty.ActiveLabel != "L1-Act" || upgradeEmpty.ActiveAction != "real work" {
+		t.Fatalf("非空动作应优先于空动作节点：got (%q, %q)", upgradeEmpty.ActiveLabel, upgradeEmpty.ActiveAction)
+	}
 }
