@@ -31,6 +31,9 @@
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 会话分支（`Fork`）能力位，并适配 `~/.codex/agents/` 与 `.codex/agents/` 的 TOML 格式 Subagent。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
 - [ ] **补齐 Codex 0.174.0 原生插件、钩子、自动压缩阈值与 Skills 启停适配。** [docs/task/26-12-08-agent-adaptation-gaps.md](docs/task/26-12-08-agent-adaptation-gaps.md)
+- [ ] **建立 Antigravity `AgentTreeReader` 缓存底座，替换 `agybridge` 无缓存轮询并泛化 `conv.subagent` 后代直开。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
+- [ ] **新增通用 `conv.agent_tree` 订阅、去重活跃计数与中枢 `/boost` 流水线语义投影。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
+- [ ] **收编 `agystore` 存量遍历与状态判定，并为 Claude Code 与 Codex 接入同一 `AgentTree` 读口。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
 
 ### 跨端界面、侧栏与交互
 
@@ -46,6 +49,7 @@
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **三端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
+- [ ] **三端落地多代理执行树与 Antigravity `/boost` 流水线看板、阶段汇报流与历史复盘入口。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
 
 ### 安全、配置与远端连接
 
