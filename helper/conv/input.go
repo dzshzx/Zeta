@@ -71,9 +71,6 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	wasBusy := c.busy
-	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
-		c.recordCommandUsage(text)
-	}
 	out := c.stage(text, m.Images, m.Files)
 	c.deliver(p, out)
 	if wasBusy && m.Steer && !c.forkPending() {
@@ -81,6 +78,9 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		if c.inited {
 			c.steerMessage(out.uuid)
 		}
+	}
+	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
+		c.recordCommandUsage(text)
 	}
 	return nil
 }

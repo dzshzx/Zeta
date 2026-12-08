@@ -1,15 +1,17 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -47,6 +49,28 @@ type usageLookup struct {
 	bySkill  map[string]commandRank
 }
 
+type fileMeta struct {
+	exists  bool
+	modTime int64
+	size    int64
+}
+
+type cachedFile[T any] struct {
+	path string
+	meta fileMeta
+	gen  uint64
+	val  T
+}
+
+type usageCache struct {
+	mu         sync.Mutex
+	writeMu    sync.Mutex
+	local      cachedFile[map[string][]usageRecord]
+	claude     cachedFile[map[string]claudeSkillUsageEntry]
+	codexCmd   cachedFile[[]string]
+	codexSkill cachedFile[[]string]
+}
+
 // rankAndStripCommands 按引擎 harness 的使用记录稳定重排命令列表，并剥离仅核心使用的内部字段。
 func (s *CommandStore) rankAndStripCommands(harness string, rawList json.RawMessage) json.RawMessage {
 	if len(rawList) == 0 {
@@ -61,35 +85,24 @@ func (s *CommandStore) rankAndStripCommands(harness string, rawList json.RawMess
 	}
 	h := harnessdef.For(harness).Name()
 	lookup := s.buildUsageLookup(h)
-	type indexed struct {
-		idx   int
+	type rankedItem struct {
 		rank  commandRank
 		clean json.RawMessage
 	}
-	ranked := make([]indexed, 0, len(items))
-	for i, item := range items {
+	ranked := make([]rankedItem, 0, len(items))
+	for _, item := range items {
 		var meta rawCommandMeta
 		_ = json.Unmarshal(item, &meta)
-		ranked = append(ranked, indexed{
-			idx:   i,
+		ranked = append(ranked, rankedItem{
 			rank:  lookup.rankOf(h, meta),
 			clean: stripInternalCommandFields(item),
 		})
 	}
-	slices.SortStableFunc(ranked, func(a, b indexed) int {
-		if a.rank.score != b.rank.score {
-			if a.rank.score > b.rank.score {
-				return -1
-			}
-			return 1
-		}
-		if a.rank.recency != b.rank.recency {
-			if a.rank.recency > b.rank.recency {
-				return -1
-			}
-			return 1
-		}
-		return a.idx - b.idx
+	slices.SortStableFunc(ranked, func(a, b rankedItem) int {
+		return cmp.Or(
+			cmp.Compare(b.rank.score, a.rank.score),
+			cmp.Compare(b.rank.recency, a.rank.recency),
+		)
 	})
 	out := make([]json.RawMessage, len(ranked))
 	for i, r := range ranked {
@@ -129,17 +142,24 @@ func (s *CommandStore) buildUsageLookup(harness string) usageLookup {
 	return l
 }
 
+func (s *CommandStore) homeDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.home
+}
+
 func (s *CommandStore) loadLocalUsage(harness string, l *usageLookup) {
-	buckets := s.readUsageBuckets()
+	buckets, _ := loadCachedFile(&s.usage.mu, &s.usage.local, s.usagePath, commandUsageMaxBytes, parseUsageBuckets)
 	mergeWindowRecords(l.byName, buckets[harness])
 }
 
 func (s *CommandStore) loadClaudeUsage(l *usageLookup) {
 	s.loadLocalUsage(sessionproto.HarnessClaude, l)
-	if s.home == "" {
+	home := s.homeDir()
+	if home == "" {
 		return
 	}
-	native := readClaudeSkillUsage(filepath.Join(s.home, ".claude.json"))
+	native, _ := loadCachedFile(&s.usage.mu, &s.usage.claude, filepath.Join(home, ".claude.json"), claudeConfigMaxBytes, parseClaudeSkillUsage)
 	nowMs := s.nowTime().UnixMilli()
 	for name, entry := range native {
 		if entry.UsageCount <= 0 {
@@ -158,18 +178,77 @@ func (s *CommandStore) loadClaudeUsage(l *usageLookup) {
 
 func (s *CommandStore) loadCodexUsage(l *usageLookup) {
 	s.loadLocalUsage(sessionproto.HarnessCodex, l)
-	if s.home == "" {
+	home := s.homeDir()
+	if home == "" {
 		return
 	}
-	codexDir := filepath.Join(s.home, ".codex")
+	codexDir := filepath.Join(home, ".codex")
 	l.codexDir = codexDir
-	cmdList := readCodexUsageArray(filepath.Join(codexDir, "slash_command_usage.json"))
-	mergeCodexArray(l.byName, cmdList, strings.ToLower)
+	cmdList, cmdMeta := loadCachedFile(&s.usage.mu, &s.usage.codexCmd, filepath.Join(codexDir, "slash_command_usage.json"), commandUsageMaxBytes, parseCodexUsageArray)
+	mergeCodexArray(l.byName, cmdList, cmdMeta.modTime/int64(time.Millisecond), strings.ToLower)
 
-	skillList := readCodexUsageArray(filepath.Join(codexDir, "mention_usage.json"))
-	mergeCodexArray(l.bySkill, skillList, func(p string) string {
+	skillList, skillMeta := loadCachedFile(&s.usage.mu, &s.usage.codexSkill, filepath.Join(codexDir, "mention_usage.json"), commandUsageMaxBytes, parseCodexUsageArray)
+	mergeCodexArray(l.bySkill, skillList, skillMeta.modTime/int64(time.Millisecond), func(p string) string {
 		return codexSkillUsageKey(p, codexDir)
 	})
+}
+
+func statMeta(path string) fileMeta {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileMeta{}
+	}
+	return fileMeta{exists: true, modTime: info.ModTime().UnixNano(), size: info.Size()}
+}
+
+func loadCachedFile[T any](mu *sync.Mutex, slot *cachedFile[T], path string, maxBytes int64, parse func(string, int64) T) (T, fileMeta) {
+	var zero T
+	if path == "" {
+		return zero, fileMeta{}
+	}
+	meta := statMeta(path)
+	mu.Lock()
+	if slot.path == path && slot.meta == meta {
+		val := slot.val
+		mu.Unlock()
+		return val, meta
+	}
+	gen := slot.gen
+	mu.Unlock()
+
+	var val T
+	if meta.exists && meta.size > 0 && meta.size <= maxBytes {
+		val = parse(path, maxBytes)
+	}
+	mu.Lock()
+	if slot.gen == gen {
+		slot.path, slot.meta, slot.val = path, meta, val
+		mu.Unlock()
+		return val, meta
+	}
+	curVal, curMeta := slot.val, slot.meta
+	mu.Unlock()
+	return curVal, curMeta
+}
+
+func storeCachedFile[T any](mu *sync.Mutex, slot *cachedFile[T], path string, val T) {
+	meta := statMeta(path)
+	mu.Lock()
+	slot.gen++
+	slot.path, slot.meta, slot.val = path, meta, val
+	mu.Unlock()
+}
+
+func readBoundedJSON(path string, maxBytes int64, dst any) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= 0 || info.Size() > maxBytes {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return json.Unmarshal(data, dst) == nil
 }
 
 func mergeWindowRecords(dst map[string]commandRank, recs []usageRecord) {
@@ -189,7 +268,8 @@ func mergeWindowRecords(dst map[string]commandRank, recs []usageRecord) {
 	}
 }
 
-func mergeCodexArray(dst map[string]commandRank, entries []string, normalize func(string) string) {
+func mergeCodexArray(dst map[string]commandRank, entries []string, baseMs int64, normalize func(string) string) {
+	n := len(entries)
 	for i, rawEntry := range entries {
 		key := normalize(rawEntry)
 		if key == "" {
@@ -197,7 +277,11 @@ func mergeCodexArray(dst map[string]commandRank, entries []string, normalize fun
 		}
 		cur := dst[key]
 		cur.score++
-		cur.recency = max(cur.recency, int64(i+1))
+		recency := int64(i + 1)
+		if baseMs > 0 {
+			recency = baseMs - int64(n-1-i)
+		}
+		cur.recency = max(cur.recency, recency)
 		dst[key] = cur
 	}
 }
@@ -207,41 +291,37 @@ type claudeSkillUsageEntry struct {
 	LastUsedAt int64 `json:"lastUsedAt"`
 }
 
-func readClaudeSkillUsage(path string) map[string]claudeSkillUsageEntry {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= 0 || info.Size() > claudeConfigMaxBytes {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
+func parseClaudeSkillUsage(path string, maxBytes int64) map[string]claudeSkillUsageEntry {
 	var doc struct {
 		SkillUsage map[string]claudeSkillUsageEntry `json:"skillUsage"`
 	}
-	if json.Unmarshal(data, &doc) != nil {
+	if !readBoundedJSON(path, maxBytes, &doc) {
 		return nil
 	}
 	return doc.SkillUsage
 }
 
-func readCodexUsageArray(path string) []string {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= 0 || info.Size() > commandUsageMaxBytes {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
+func parseCodexUsageArray(path string, maxBytes int64) []string {
 	var list []string
-	if json.Unmarshal(data, &list) != nil {
+	if !readBoundedJSON(path, maxBytes, &list) {
 		return nil
 	}
 	if len(list) > commandUsageLimit {
 		list = list[len(list)-commandUsageLimit:]
 	}
 	return list
+}
+
+func readCodexUsageArray(path string) []string {
+	return parseCodexUsageArray(path, commandUsageMaxBytes)
+}
+
+func parseUsageBuckets(path string, maxBytes int64) map[string][]usageRecord {
+	var out map[string][]usageRecord
+	if !readBoundedJSON(path, maxBytes, &out) || out == nil {
+		return map[string][]usageRecord{}
+	}
+	return out
 }
 
 // codexSkillUsageKey 规范化 Codex 技能路径，对插件缓存路径忽略版本号以便跨版本沿用频次。
@@ -263,7 +343,7 @@ func codexSkillUsageKey(path, codexDir string) string {
 	return cleaned
 }
 
-// RecordFromMessage 从用户手发的消息正文里提取命中的有效命令或技能并写入使用记录；返回是否有命中记录。
+// RecordFromMessage 从用户手发的消息正文里提取命中的有效命令或技能并按目标文件批量写盘；返回是否有命中记录。
 func (s *CommandStore) RecordFromMessage(harness, text string, rawList json.RawMessage) bool {
 	if s == nil || len(rawList) == 0 || strings.TrimSpace(text) == "" {
 		return false
@@ -273,84 +353,108 @@ func (s *CommandStore) RecordFromMessage(harness, text string, rawList json.RawM
 	if len(matched) == 0 {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.usage.writeMu.Lock()
+	defer s.usage.writeMu.Unlock()
+
 	nowMs := s.nowTime().UnixMilli()
-	for _, cmd := range matched {
-		s.recordSingleLocked(h, cmd, nowMs)
+	home := s.homeDir()
+	var localFallback []rawCommandMeta
+	if h == sessionproto.HarnessCodex && home != "" {
+		localFallback = s.recordCodexBatchLocked(filepath.Join(home, ".codex"), matched)
+	} else {
+		localFallback = matched
+	}
+	if len(localFallback) > 0 {
+		s.recordLocalBatchLocked(h, localFallback, nowMs)
 	}
 	return true
 }
 
-func (s *CommandStore) recordSingleLocked(harness string, cmd rawCommandMeta, nowMs int64) {
-	if harness == sessionproto.HarnessCodex && s.home != "" {
-		codexDir := filepath.Join(s.home, ".codex")
-		if cmd.Kind == "skill" && cmd.SkillPath != "" {
-			if appendCodexUsageFile(filepath.Join(codexDir, "mention_usage.json"), cmd.SkillPath) == nil {
-				return
-			}
-		} else if appendCodexUsageFile(filepath.Join(codexDir, "slash_command_usage.json"), strings.ToLower(cmd.Name)) == nil {
-			return
+func (s *CommandStore) recordCodexBatchLocked(codexDir string, matched []rawCommandMeta) []rawCommandMeta {
+	var skills, cmds []string
+	var fallback []rawCommandMeta
+	for _, m := range matched {
+		if m.Kind == "skill" && m.SkillPath != "" {
+			skills = append(skills, m.SkillPath)
+		} else {
+			cmds = append(cmds, strings.ToLower(m.Name))
 		}
 	}
+	if len(skills) > 0 {
+		path := filepath.Join(codexDir, "mention_usage.json")
+		if updated, err := appendCodexUsageBatch(path, skills); err == nil {
+			storeCachedFile(&s.usage.mu, &s.usage.codexSkill, path, updated)
+		} else {
+			for _, m := range matched {
+				if m.Kind == "skill" && m.SkillPath != "" {
+					fallback = append(fallback, m)
+				}
+			}
+		}
+	}
+	if len(cmds) > 0 {
+		path := filepath.Join(codexDir, "slash_command_usage.json")
+		if updated, err := appendCodexUsageBatch(path, cmds); err == nil {
+			storeCachedFile(&s.usage.mu, &s.usage.codexCmd, path, updated)
+		} else {
+			for _, m := range matched {
+				if !(m.Kind == "skill" && m.SkillPath != "") {
+					fallback = append(fallback, m)
+				}
+			}
+		}
+	}
+	return fallback
+}
+
+func (s *CommandStore) recordLocalBatchLocked(harness string, items []rawCommandMeta, nowMs int64) {
 	if s.usagePath == "" {
 		return
 	}
-	buckets := s.readUsageBuckets()
-	list := append(buckets[harness], usageRecord{Name: cmd.Name, At: nowMs})
+	buckets := parseUsageBuckets(s.usagePath, commandUsageMaxBytes)
+	list := buckets[harness]
+	for _, m := range items {
+		list = append(list, usageRecord{Name: m.Name, At: nowMs})
+	}
 	if len(list) > commandUsageLimit {
 		list = list[len(list)-commandUsageLimit:]
 	}
 	buckets[harness] = list
-	if data, err := json.Marshal(buckets); err == nil {
-		_ = atomicfile.Write(s.usagePath, data, 0o600)
+	if data, err := json.Marshal(buckets); err == nil && atomicfile.Write(s.usagePath, data, 0o600) == nil {
+		storeCachedFile(&s.usage.mu, &s.usage.local, s.usagePath, buckets)
 	}
 }
 
-func (s *CommandStore) readUsageBuckets() map[string][]usageRecord {
-	out := map[string][]usageRecord{}
-	if s == nil || s.usagePath == "" {
-		return out
-	}
-	info, err := os.Stat(s.usagePath)
-	if err != nil || info.Size() <= 0 || info.Size() > commandUsageMaxBytes {
-		return out
-	}
-	data, err := os.ReadFile(s.usagePath)
-	if err != nil {
-		return out
-	}
-	if json.Unmarshal(data, &out) != nil || out == nil {
-		return map[string][]usageRecord{}
-	}
-	return out
-}
-
-func appendCodexUsageFile(path, entry string) error {
+func appendCodexUsageBatch(path string, entries []string) ([]string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	lockPath := strings.TrimSuffix(path, filepath.Ext(path)) + ".lock"
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer lockFile.Close()
 	if err := tryLockWithTimeout(lockFile, codexLockTimeout); err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN) }()
 
-	list := readCodexUsageArray(path)
-	list = append(list, entry)
+	list := append(readCodexUsageArray(path), entries...)
 	if len(list) > commandUsageLimit {
 		list = list[len(list)-commandUsageLimit:]
 	}
 	data, err := json.Marshal(list)
-	if err != nil || len(data) > commandUsageMaxBytes {
-		return err
+	if err != nil {
+		return nil, err
 	}
-	return atomicfile.Write(path, data, 0o600)
+	if len(data) > commandUsageMaxBytes {
+		return nil, errors.New("codex usage exceeds max bytes")
+	}
+	if err := atomicfile.Write(path, data, 0o600); err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
@@ -367,13 +471,13 @@ func tryLockWithTimeout(f *os.File, timeout time.Duration) error {
 	}
 }
 
-type scannedToken struct {
-	trigger rune
-	name    string
-}
-
-// matchUsedCommands 从用户正文里找出命中的有效命令/技能，保持出现顺序并去重。
+// matchUsedCommands 从用户正文里找出命中的有效命令/技能，保持出现顺序并去重；普通消息无触发符时零反序列化短路。
 func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawCommandMeta {
+	allowDollar := harness == sessionproto.HarnessCodex
+	tokens := sessionproto.ScanCommandTokens(text, allowDollar)
+	if len(tokens) == 0 {
+		return nil
+	}
 	var all []rawCommandMeta
 	if json.Unmarshal(rawList, &all) != nil || len(all) == 0 {
 		return nil
@@ -384,54 +488,21 @@ func matchUsedCommands(harness, text string, rawList json.RawMessage) []rawComma
 			byName[strings.ToLower(c.Name)] = c
 		}
 	}
-	allowDollar := harness == sessionproto.HarnessCodex
-	tokens := scanCommandTokens(text, allowDollar)
 	seen := map[string]bool{}
 	var out []rawCommandMeta
 	for _, tok := range tokens {
-		key := strings.ToLower(tok.name)
+		key := strings.ToLower(tok.Name)
 		meta, ok := byName[key]
 		if !ok || seen[key] {
 			continue
 		}
-		if tok.trigger == '$' && meta.Kind != "skill" {
+		if tok.Trigger == '$' && meta.Kind != "skill" {
 			continue
 		}
 		seen[key] = true
 		out = append(out, meta)
 	}
 	return out
-}
-
-// scanCommandTokens 扫描正文中位于开头或空白后的 /name（以及 allowDollar 时的 $name）；后紧跟 '/' 时视为路径跳过。
-func scanCommandTokens(text string, allowDollar bool) []scannedToken {
-	r := []rune(text)
-	var out []scannedToken
-	for i := 0; i < len(r); i++ {
-		if r[i] != '/' && (!allowDollar || r[i] != '$') {
-			continue
-		}
-		if i > 0 && !unicode.IsSpace(r[i-1]) {
-			continue
-		}
-		j := i + 1
-		for j < len(r) && isCommandNameRune(r[j]) {
-			j++
-		}
-		if j == i+1 {
-			continue
-		}
-		if j < len(r) && r[j] == '/' {
-			continue
-		}
-		out = append(out, scannedToken{trigger: r[i], name: string(r[i+1 : j])})
-		i = j - 1
-	}
-	return out
-}
-
-func isCommandNameRune(c rune) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_:.", c)
 }
 
 func stripInternalCommandFields(item json.RawMessage) json.RawMessage {

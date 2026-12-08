@@ -220,3 +220,34 @@ func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
 }
+
+func TestCodexRecencyScaleAndOversizedBatchError(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	codexDir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 写入较早的本地 fallback 记录（compact，1 小时前）和更新的 Codex 原生记录（review，当前时刻）
+	oldAt := time.Now().Add(-time.Hour).UnixMilli()
+	writeJSONFile(t, filepath.Join(dir, "command-usage.json"), map[string][]usageRecord{
+		sessionproto.HarnessCodex: {{Name: "compact", At: oldAt}},
+	})
+	slashPath := filepath.Join(codexDir, "slash_command_usage.json")
+	writeJSONFile(t, slashPath, []string{"review"})
+
+	store := NewCommandStore(filepath.Join(dir, "commands.json")).WithHome(home)
+	rawCmds := json.RawMessage(`[{"name":"compact"},{"name":"review"},{"name":"clear"}]`)
+	got := commandNamesFromJSON(t, store.RankFor(sessionproto.HarnessCodex, rawCmds))
+	want := []string{"review", "compact", "clear"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("同频次时更新的原生记录应排在旧回退记录前面：got=%v want=%v", got, want)
+	}
+
+	// 超过 commandUsageMaxBytes 的追加必须返回非空 error
+	huge := strings.Repeat("a", commandUsageMaxBytes+10)
+	if _, err := appendCodexUsageBatch(filepath.Join(codexDir, "huge.json"), []string{huge}); err == nil {
+		t.Fatal("超限写入应返回错误，避免上层误判成功")
+	}
+}
