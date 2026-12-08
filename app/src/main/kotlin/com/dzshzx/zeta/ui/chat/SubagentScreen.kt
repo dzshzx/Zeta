@@ -176,7 +176,7 @@ fun SubagentPage(
     val listState = rememberLazyListState()
     val markdownCache = remember { StreamingMarkdownStateCache() }
     // 一开始停在概要上；拉到底以后跟着新步骤走，往上翻就不跟了
-    rememberFollowBottom(listState, following = false)
+    val follow = rememberFollowBottom(listState, following = false)
     // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
     val items = whileStarted { log.items }
     DiscardFinishedMarkdownStates(markdownCache, items)
@@ -186,6 +186,7 @@ fun SubagentPage(
             title = Strings.chatSubagent(),
             onBack = onBack,
             listState = listState,
+            listModifier = Modifier.followBottom(follow, listState),
             dialogs = {
                 SubagentStopDialog(task, confirmStop) { confirmStop = false }
             },

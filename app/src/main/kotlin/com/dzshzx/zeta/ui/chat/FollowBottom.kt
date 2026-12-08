@@ -15,9 +15,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+
+/** 一次贴底滚动请求的位移量：足够大以触发列表同步重测并夹紧到内容最底端。 */
+private const val ScrollToEndDelta = 1_000_000f
+
+/** 列表仍可继续向下滚时的底部几何签名：避免布尔值去重吞掉连续多帧增高事件。 */
+private data class BottomOverflowSignal(
+    val totalItemsCount: Int,
+    val lastVisibleIndex: Int,
+    val lastVisibleEnd: Int,
+    val viewportEndOffset: Int,
+    val afterContentPadding: Int,
+)
 
 /**
  * 贴底跟随：[following] 时内容一长出屏幕就滚到最底端。 用户往上拖就停下；拖完、或者滚动停下时在最底端（而且列表确实滚得动）就恢复。程序跳到别处（接上更早的记录、查找跳转）前调
@@ -42,13 +62,18 @@ class FollowBottom(
         following = following,
         canAutoResume = canAutoResume,
         followToEnd = {
-            snapshotFlow { listState.canScrollForward }
-                .collect { canForward -> if (canForward) listState.scrollToEnd() }
+            snapshotFlow { listState.bottomOverflowSignal() }
+                .collect { signal ->
+                    if (signal != null) runScrollIgnoringPreemption { listState.scrollToEnd() }
+                }
         },
     )
 
     var following by mutableStateOf(following)
         private set
+
+    /** 当前是否处于应同步贴底的状态。 */
+    internal fun shouldPinNow(): Boolean = following && active()
 
     fun pause() {
         following = false
@@ -94,6 +119,46 @@ class FollowBottom(
     }
 }
 
+/** 挂在 `LazyColumn` 上的同帧贴底修饰符：列表布局落定后、绘制之前同步把底部追平，避免卡片展开或底栏增高时 首帧先向下越过底栏，下一帧才被异步协程拉回造成的跳动。 */
+fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modifier =
+    this then FollowBottomPinElement(follow, listState)
+
+private data class FollowBottomPinElement(
+    private val follow: FollowBottom,
+    private val listState: LazyListState,
+) : ModifierNodeElement<FollowBottomPinNode>() {
+    override fun create(): FollowBottomPinNode = FollowBottomPinNode(follow, listState)
+
+    override fun update(node: FollowBottomPinNode) {
+        node.follow = follow
+        node.listState = listState
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "followBottom"
+    }
+}
+
+private class FollowBottomPinNode(
+    var follow: FollowBottom,
+    var listState: LazyListState,
+) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    private var pinning = false
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (pinning || !coordinates.isAttached) return
+        if (!follow.shouldPinNow() || listState.isScrollInProgress || !listState.canScrollForward) {
+            return
+        }
+        pinning = true
+        try {
+            listState.pinToEndSync()
+        } finally {
+            pinning = false
+        }
+    }
+}
+
 /** 挂在 [listState] 上的贴底跟随；[following] 是一开始跟不跟，[canAutoResume] 为假时不因停在底端自动恢复。 */
 @Composable
 fun rememberFollowBottom(
@@ -127,7 +192,11 @@ fun rememberFollowBottom(
                 active = { activeState.value },
                 followToEnd = {
                     snapshotFlow { scrollState.maxValue }
-                        .collect { max -> if (max > scrollState.value) scrollState.scrollTo(max) }
+                        .collect { max ->
+                            if (max > scrollState.value) {
+                                runScrollIgnoringPreemption { scrollState.scrollTo(max) }
+                            }
+                        }
                 },
             )
         }
@@ -142,5 +211,38 @@ fun rememberFollowBottom(
 suspend fun LazyListState.scrollToEnd() {
     val last = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
     if (layoutInfo.visibleItemsInfo.none { it.index == last }) scrollToItem(last)
-    scrollBy(1_000_000f)
+    scrollBy(ScrollToEndDelta)
+}
+
+/** 在绘制前同步把列表滚到底部：最后一项未进入视口时先切到该项，再以大位移触发同步重测并夹紧到底端。 */
+internal fun LazyListState.pinToEndSync() {
+    val total = layoutInfo.totalItemsCount
+    if (total <= 0 || !canScrollForward) return
+    val last = total - 1
+    if (layoutInfo.visibleItemsInfo.none { it.index == last }) {
+        requestScrollToItem(last, 0)
+    }
+    dispatchRawDelta(ScrollToEndDelta)
+}
+
+private fun LazyListState.bottomOverflowSignal(): BottomOverflowSignal? {
+    if (!canScrollForward) return null
+    val info = layoutInfo
+    val lastVisible = info.visibleItemsInfo.lastOrNull()
+    return BottomOverflowSignal(
+        totalItemsCount = info.totalItemsCount,
+        lastVisibleIndex = lastVisible?.index ?: -1,
+        lastVisibleEnd = lastVisible?.let { it.offset + it.size } ?: 0,
+        viewportEndOffset = info.viewportEndOffset,
+        afterContentPadding = info.afterContentPadding,
+    )
+}
+
+/** 执行程序滚动并吞掉高优先级手势抢占抛出的互斥取消，确保贴底协程不被用户瞬时触摸永久终止；真正的协程取消照常向上抛出。 */
+private suspend inline fun runScrollIgnoringPreemption(block: () -> Unit) {
+    try {
+        block()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+    }
 }

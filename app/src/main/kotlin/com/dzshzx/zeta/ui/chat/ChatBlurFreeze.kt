@@ -14,7 +14,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -378,4 +383,50 @@ private fun rememberRevealingMarkdown(
             }
     }
     return revealing
+}
+
+/**
+ * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义。
+ */
+internal fun Modifier.invalidateBackdropOnLayoutChange(
+    backdrop: PageLayerBackdrop,
+    listState: LazyListState,
+): Modifier = this then BackdropLayoutInvalidateElement(backdrop, listState)
+
+private data class BackdropLayoutInvalidateElement(
+    private val backdrop: PageLayerBackdrop,
+    private val listState: LazyListState,
+) : ModifierNodeElement<BackdropLayoutInvalidateNode>() {
+    override fun create(): BackdropLayoutInvalidateNode =
+        BackdropLayoutInvalidateNode(backdrop, listState)
+
+    override fun update(node: BackdropLayoutInvalidateNode) {
+        node.backdrop = backdrop
+        node.listState = listState
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "invalidateBackdropOnLayoutChange"
+    }
+}
+
+private class BackdropLayoutInvalidateNode(
+    var backdrop: PageLayerBackdrop,
+    var listState: LazyListState,
+) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    private var lastSignature: ChatLayoutSnapshot? = null
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (!coordinates.isAttached) return
+        val current = listState.layoutInfo.toChatLayoutSnapshot()
+        val previous = lastSignature
+        lastSignature = current
+        if (previous != null && previous != current && backdrop.hasRecorded) {
+            backdrop.invalidateRecording()
+        }
+    }
+
+    override fun onDetach() {
+        lastSignature = null
+    }
 }

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,10 +15,10 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
@@ -29,7 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
@@ -41,7 +42,6 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -73,7 +73,7 @@ private const val DraftSaveDelayMs = 600L
 
 /** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
 @Composable
-internal fun BoxScope.ConversationBottomOverlay(
+internal fun ConversationBottomOverlay(
     conversation: Conversation,
     draft: ComposerDraft,
     actions: MessageActions,
@@ -114,7 +114,7 @@ internal fun BoxScope.ConversationBottomOverlay(
         } else {
             barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
         }
-    Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fallbackFade)) {
+    Box(modifier = Modifier.fillMaxWidth().then(fallbackFade)) {
         if (bottomGlass != null) {
             // 渐进模糊铺在独立兄弟背景层并贴齐输入浮岛上沿，绝不能挂在包含子内容的父 Box 上防自采样死循环
             Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
@@ -363,11 +363,11 @@ internal fun rememberBottomBarPadding(
     base: PaddingValues,
     topExtra: Dp = 0.dp,
     bottomExtra: Dp = 0.dp,
-    bottomPx: () -> Int,
+    bottomPx: Int,
 ): PaddingValues {
     val density = LocalDensity.current
     return remember(base, topExtra, bottomExtra, bottomPx, density) {
-        DynamicInsetPadding(
+        MeasuredBottomInsetPadding(
             density = density,
             base = base,
             topExtra = topExtra,
@@ -375,6 +375,26 @@ internal fun rememberBottomBarPadding(
             bottomPx = bottomPx,
         )
     }
+}
+
+/** 延迟到测量阶段读取 [base] 的顶/左右安全区（兼容 Scaffold 的可变留白），同时按值携带本帧实测 [bottomPx] 触发列表同帧重测。 */
+@Stable
+private data class MeasuredBottomInsetPadding(
+    private val density: Density,
+    private val base: PaddingValues,
+    private val topExtra: Dp,
+    private val bottomExtra: Dp,
+    private val bottomPx: Int,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateLeftPadding(layoutDirection)
+
+    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + topExtra
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateRightPadding(layoutDirection)
+
+    override fun calculateBottomPadding(): Dp = with(density) { bottomPx.toDp() } + bottomExtra
 }
 
 private data class DraftSendSnapshot(
