@@ -12,7 +12,7 @@
   - 会话正被本包之外的进程占用时，`host.Manager.Start` 不起进程，连接直接以 `reason=held_elsewhere` 结束，核心置位 `conv.state.blocked`，界面展示「别处运行」卡片（`ExternalSessionNotice.kt`）。
   - 外部进程空闲或等待确认时，用户点「接管会话」发送 `conv.handoff`，核心向该进程发 `SIGINT`（退出行为见下文「会话结束、插话与轮次边界」），待其退出后解除 `blocked`（轮询与状态机细节见 `docs/core.md`）。
   - 反向交接：终端侧在 `SessionStart` 的 `resume` 钩子中配置 `zeta-helper session-start`，Zeta 空闲托管进程自动释放（`reason=released`），未发送消息退回输入框。
-- **tmux 窗口（`DeskWindows`）**：远程主机上的会话在 tmux 会话 `zeta` 中维护轻量提示窗口（生命周期见 `docs/core.md`）；外部调用统一经无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。
+- **外部调用入口**：终端 `SessionStart` hook 等外部调用统一经无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。
 
 ## 2. `stream-json` 实测行为（2.1.327–2.1.333）
 

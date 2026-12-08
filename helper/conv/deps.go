@@ -64,7 +64,7 @@ type SessionStore struct {
 	FileVersion func(path string) string
 }
 
-// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、tmux 窗口与生命周期回调。
+// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言及生命周期回调。
 type SessionCoord struct {
 	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着。
 	Occupant func(session string) sessionproto.Occupancy
@@ -75,8 +75,6 @@ type SessionCoord struct {
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）
 	// 按发起操作的那个客户端的语言写；可以是 nil，那时用源语言。
 	ClientLang func(client int) string
-	// Desk 在这台主机的「Zeta」tmux 会话里给会话开窗口（已经有就不动）；可以是 nil。
-	Desk func(session, cwd string)
 	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填。
 	SessionChanged func(c *Conversation, before, after string)
 	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填。

@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -13,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
@@ -231,12 +229,6 @@ func (claudeHarness) WatchDirs(e *Env) []string {
 func (claudeHarness) OwnsSession(*Env, string) bool { return false }
 
 func (claudeHarness) Mark(*Env, string, string, bool) (bool, error) { return false, nil }
-
-func (claudeHarness) Resume(w io.Writer, e *Env, id, cwd string) {
-	desk.ResumeClaude(w, id, cwd, accounts.Settings(e.Tilde()))
-}
-
-func (claudeHarness) ResumeCommand(id string) string { return "claude --resume " + id }
 
 type claudeRecord struct {
 	h    claudeHarness

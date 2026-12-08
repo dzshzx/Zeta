@@ -16,7 +16,7 @@ import (
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{
-		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"desk", "x", "/w"}, {"file-image"},
+		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"file-image"},
 		{"ls", "rel"}, {"read", "/x", "-1"}, {"read", "/x", "１"}, {"serve", "x"}, {"core-takeover", "x"},
 	}
 	for _, args := range bad {

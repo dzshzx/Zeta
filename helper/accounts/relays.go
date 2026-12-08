@@ -109,8 +109,8 @@ func CurrentRelay(home string) string {
 // Settings 是起 claude 时要带的 --settings 文件（切换记录指着中转时那份设置，不带时 Claude Code 当成没登录）；不该带时为空。
 // 起对话进程前调。规则在 claude-switch 的 account.Launch 里，终端经 claude-switch settings 用的是同一份。
 //
-// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由 host-run 和
-// tmux 窗口自己看（helper/host/env.go 的 parseLaunchArgs、desk.go 的 runResume）。
+// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由 host-run 自己看
+// （helper/host/env.go 的 parseLaunchArgs）。
 func Settings(home string) string {
 	return account.Launch{}.Settings(home)
 }

@@ -95,7 +95,7 @@ func (p *Program) DownloadCommand(linuxName string, binary []byte, url string) s
 
 // installScript 是装程序 binary 的那一行：source（一条把内容写到管道的命令，空是读标准输入）给的是 gzip 压过的程序，解开写进同一目录下的
 // 临时文件，核对哈希（没传完、下错了的不装），改名成正式的名字，再删掉这个程序更早的版本，只留最近装的 KeptVersions 份；
-// zeta-helper 还让不带版本的链接指向它（电脑那边 tmux 窗口、Claude Code 的 hook 用这个固定的名字）。
+// zeta-helper 还让不带版本的链接指向它（Claude Code 的 hook 及终端子命令用这个固定的名字）。
 // 留两份：同一台主机上两个版本的客户端（手机升级了、桌面版还没升）各用各的，不会互相删掉对方的版本、每次调用都重新装一遍。
 // 链接先建在临时名字上再改名换过去（rename 是原子的）：几处同时装时 ln -sfn 先删后建，会撞上别人刚建的链接而失败。
 // 临时文件在退出时删：没装成、到时限被结束（sshlink.Limited 的 timeout 发 TERM）都不留下。

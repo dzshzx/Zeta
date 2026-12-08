@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -63,8 +62,6 @@ type Harness interface {
 
 	OwnsSession(e *Env, id string) bool
 	Mark(e *Env, id, mark string, on bool) (bool, error)
-	Resume(w io.Writer, e *Env, id, cwd string)
-	ResumeCommand(id string) string
 }
 
 // Record 是一份已经定位到所属工具的会话记录。
@@ -191,13 +188,6 @@ func SessionHarness(e *Env, id string) Harness {
 		}
 	}
 	return Of(harnessdef.Default)
-}
-
-func DeskHarness(e *Env, id, file string) Harness {
-	if file != "" {
-		return RecordHarness(file)
-	}
-	return SessionHarness(e, id)
 }
 
 func OpenHarness(e *Env, session, file string) Harness {

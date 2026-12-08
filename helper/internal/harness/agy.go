@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
@@ -351,12 +349,6 @@ func (agyHarness) Mark(e *Env, id, mark string, on bool) (bool, error) {
 	}
 	return true, agystore.SetAnnotationArchived(e.Agy, id, on)
 }
-
-func (agyHarness) Resume(w io.Writer, e *Env, id, cwd string) {
-	desk.ResumeAgy(w, e.Tilde(), id, cwd)
-}
-
-func (agyHarness) ResumeCommand(id string) string { return "agy --conversation " + id }
 
 type agyRecord struct {
 	h      agyHarness

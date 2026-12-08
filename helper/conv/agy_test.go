@@ -39,7 +39,7 @@ func agyTool(d *Deps) *Harness { return toolOf(d, sessionproto.HarnessAgy) }
 
 func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 	t.Helper()
-	h := &harness{t: t, clients: map[int]*fakeClient{}, desks: make(chan string, 16)}
+	h := &harness{t: t, clients: map[int]*fakeClient{}}
 	deps := Deps{
 		Host: HostRuntime{
 			Start: func(o host.StartOptions) (Link, error) {

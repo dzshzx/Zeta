@@ -10,7 +10,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -221,9 +220,6 @@ func (h SessionOps) archive(q sessionParams) (any, error) {
 	if err := ArchiveSessions(h.Env, []string{q.Session}, q.Archived); err != nil {
 		return nil, err
 	}
-	if q.Archived {
-		desk.Close([]string{q.Session})
-	}
 	return fsutil.Obj{"archived": q.Archived}, nil
 }
 
@@ -270,7 +266,7 @@ func (h SessionOps) deleteSession(q sessionParams) (any, error) {
 			deleted = append(deleted, d)
 		}
 	}
-	return fsutil.Obj{"deleted": deleted, "closed": desk.Close([]string{q.Session})}, nil
+	return fsutil.Obj{"deleted": deleted}, nil
 }
 
 func (h SessionOps) end(q sessionParams) (any, error) {
