@@ -191,8 +191,18 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 				b.emitModeStatus()
 			}
 			if sid := b.SessionID(); sid != "" && (b.currentModel != prevModel || b.currentEffort != prevEffort) {
-				curModel, curEffort := b.currentModel, b.currentEffort
-				b.PostConfigRPC(func() { b.saveModelEffortMeta(sid, curModel, curEffort) })
+				b.PostConfigRPC(func() {
+					var curSID, curModel, curEffort string
+					if !b.RunOnLoop(func() {
+						if b.Closing.Load() {
+							return
+						}
+						curSID, curModel, curEffort = b.SessionID(), b.currentModel, b.currentEffort
+					}) || curSID == "" || curSID != sid {
+						return
+					}
+					b.saveModelEffortMeta(curSID, curModel, curEffort)
+				})
 			}
 		}
 	}

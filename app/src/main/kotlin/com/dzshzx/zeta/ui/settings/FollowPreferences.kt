@@ -7,10 +7,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.defaultEffortLevels
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModeTitle
 import com.dzshzx.zeta.ui.chat.permissionModesOf
@@ -35,8 +37,9 @@ internal fun FollowDropdownPreference(
     ignoreCase: Boolean = false,
     onChange: (String?) -> Unit,
 ) {
+    val lang = UiLanguage.current
     val options =
-        remember(choices, value, followLabel, ignoreCase) {
+        remember(choices, value, followLabel, ignoreCase, lang) {
             followOptions(followLabel, choices, value, unknown, ignoreCase)
         }
     DropdownPreference(
@@ -192,9 +195,11 @@ internal fun EffortPreference(
     allowed: List<String>? = null,
     onChange: (String?) -> Unit,
 ) {
+    val lang = UiLanguage.current
     val choices =
-        remember(allowed) {
-            if (allowed == null) EffortLevels else EffortLevels.filter { it.first in allowed }
+        remember(allowed, harness, lang) {
+            if (allowed == null) defaultEffortLevels(harness)
+            else EffortLevels.filter { it.first in allowed }
         }
     FollowDropdownPreference(
         Strings.settingsFollowEffort(),

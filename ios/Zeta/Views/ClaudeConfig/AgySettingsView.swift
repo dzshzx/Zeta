@@ -120,7 +120,7 @@ struct AgySettingsView: View {
     private func orchestratorRolePickers(_ role: OrchestratorRole) -> some View {
         let candidates = store.models.orchestratorModels
         let target = role.resolvedModel.isEmpty ? role.raw : role.resolvedModel
-        let matched = candidates.first { $0.matches(target) }
+        let matched = OrchestratorModel.match(target, in: candidates)
         let effective = matched?.value ?? target
         let modelBinding = Binding<String>(
             get: { effective },

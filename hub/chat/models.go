@@ -54,10 +54,17 @@ func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 	return out
 }
 
-// DeclaredEffortLevels 返回模型显式声明的支持档位：有列表时返回副本，明确不可调时返回非 nil 空切片，未声明时返回 nil。
+// DeclaredEffortLevels 返回模型显式声明的规范思考强度档位（按 EffortLevels 从低到高过滤排序）：
+// 有声明且含已知档位时返回新切片，明确不可调（或声明中无已知档位）时返回非 nil 空切片，未声明时返回 nil。
 func (o ModelOption) DeclaredEffortLevels() []string {
 	if len(o.SupportedEffortLevels) > 0 {
-		return slices.Clone(o.SupportedEffortLevels)
+		out := make([]string, 0, len(o.SupportedEffortLevels))
+		for _, lv := range EffortLevels {
+			if slices.Contains(o.SupportedEffortLevels, lv) {
+				out = append(out, lv)
+			}
+		}
+		return out
 	}
 	if o.SupportsEffort != nil && !*o.SupportsEffort {
 		return []string{}
@@ -105,29 +112,34 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 }
 
 // declaredEffortLevelsIn 在 lists 里按两轮匹配找第一项显式声明了思考强度档位的 model
-// （先全列表精确匹配 Value 或 ResolvedModel，再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
+// （先全列表精确匹配 Value 或 ResolvedModel，若精确命中但均未声明档位则停止，不再按变体后缀剥离；
+// 未精确命中时再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
 func declaredEffortLevelsIn(model string, lists ...[]ModelOption) ([]string, bool) {
 	if model == "" || model == DefaultModel {
 		return nil, false
 	}
-	match := func(target string) ([]string, bool) {
+	match := func(target string) (levels []string, found, matched bool) {
 		for _, models := range lists {
 			for _, opt := range models {
 				if opt.Value != target && (opt.ResolvedModel == "" || opt.ResolvedModel != target) {
 					continue
 				}
-				if levels := opt.DeclaredEffortLevels(); levels != nil {
-					return levels, true
+				matched = true
+				if lv := opt.DeclaredEffortLevels(); lv != nil {
+					return lv, true, true
 				}
 			}
 		}
+		return nil, false, matched
+	}
+	if levels, found, matched := match(model); found {
+		return levels, true
+	} else if matched {
 		return nil, false
 	}
-	if levels, ok := match(model); ok {
-		return levels, true
-	}
 	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
-		return match(base)
+		levels, found, _ := match(base)
+		return levels, found
 	}
 	return nil, false
 }
@@ -476,7 +488,7 @@ type ModelChoice struct {
 	// 按模型存的设置（思考强度）照它说是哪个模型
 	IDName       string   `json:"idName,omitempty"`
 	Older        bool     `json:"older"`
-	EffortLevels []string `json:"effortLevels,omitempty"`
+	EffortLevels []string `json:"effortLevels"`
 	Orchestrator bool     `json:"orchestrator,omitempty"`
 	Preset       string   `json:"preset,omitempty"`
 }

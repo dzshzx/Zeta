@@ -499,3 +499,41 @@ func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
 		t.Fatalf("conv.prepare 应只调用一次，实际 %d 次", n)
 	}
 }
+
+func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
+	h, d := newModelCacheHub(t, func(fn func()) { fn() }, func(fn func()) { fn() })
+	x, err := h.AddHost("dev", "", d.Found("dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" {
+			return json.RawMessage(`{"relay":""}`), nil
+		}
+		return nil, nil
+	})
+	s := h.ModelSourceFor(x.ID, sessionproto.HarnessAgy, r, true)
+	if wait := s.CatalogDone(); wait != nil {
+		<-wait
+	}
+
+	// 首次记录未声明 SupportsEffort 的模型项，随后更新为显式不可调（SupportsEffort=false, SupportedEffortLevels=nil）
+	var token *ModelHarness
+	s.ObserveConversation(&token, sessionproto.HarnessAgy, []chat.ModelOption{
+		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"},
+	})
+	gen1 := s.Gen()
+
+	f := false
+	s.ObserveConversation(&token, sessionproto.HarnessAgy, []chat.ModelOption{
+		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)", SupportsEffort: &f},
+	})
+	if s.Gen() == gen1 {
+		t.Fatal("SupportsEffort 从 nil 变为 false 时 ModelSource.Gen 未递增")
+	}
+	got := s.HarnessModels()
+	if len(got) != 1 || got[0].SupportsEffort == nil || *got[0].SupportsEffort {
+		t.Fatalf("ModelSource 未更新 SupportsEffort=false：%+v", got)
+	}
+}

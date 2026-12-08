@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
@@ -388,12 +389,22 @@ internal fun AgyOrchestratorGroup(
     }
 }
 
-private fun findOrchestratorModel(
+internal fun findOrchestratorModel(
     candidates: List<HubOrchestratorModel>,
     target: String,
-): HubOrchestratorModel? =
-    if (target.isEmpty()) null
-    else candidates.firstOrNull { it.value == target || (it.id.isNotEmpty() && it.id == target) }
+): HubOrchestratorModel? {
+    if (target.isEmpty()) return null
+    fun match(want: String): HubOrchestratorModel? = candidates.firstOrNull {
+        it.value == want || (it.id.isNotEmpty() && it.id == want)
+    }
+    match(target)?.let {
+        return it
+    }
+    val base = EffortLevels.firstNotNullOfOrNull { (lv, _) ->
+        target.removeSuffix("-$lv").takeIf { it != target && it.isNotEmpty() }
+    }
+    return base?.let(::match)
+}
 
 private fun defaultEffortForModel(
     matched: HubOrchestratorModel?,
@@ -435,7 +446,8 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
     val allowed = matched?.effortLevels.orEmpty()
     if (matched != null && allowed.isNotEmpty()) {
         item(key = "${role.slot.name}-effort") {
-            val levels = remember(allowed) { EffortLevels.filter { it.first in allowed } }
+            val lang = UiLanguage.current
+            val levels = remember(allowed, lang) { EffortLevels.filter { it.first in allowed } }
             if (levels.isNotEmpty()) {
                 FollowDropdownPreference(
                     title = role.effortTitle,

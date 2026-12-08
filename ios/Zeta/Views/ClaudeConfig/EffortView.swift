@@ -49,7 +49,9 @@ struct EffortView: View {
     }
 
     private func levels(for modelId: String) -> [String] {
-        let modelLevels = store.models.models.first { $0.id == modelId }?.effortLevels
+        let modelLevels = store.models.models.first {
+            $0.id == modelId && !($0.effortLevels?.isEmpty ?? true)
+        }?.effortLevels
         return levels(from: modelLevels)
     }
 
@@ -70,13 +72,14 @@ struct EffortView: View {
                 value: effort.level,
                 levels: levels(for: effort.model)))
         }
-        for choice in store.models.models where !choice.id.isEmpty && listed.insert(choice.id).inserted {
+        for choice in store.models.models where !choice.id.isEmpty {
             if choice.effortLevels?.isEmpty == true { continue }
+            guard listed.insert(choice.id).inserted else { continue }
             out.append(Row(
                 model: choice.id,
                 title: store.modelName(choice.id),
                 value: "",
-                levels: levels(from: choice.effortLevels)))
+                levels: levels(for: choice.id)))
         }
         out.append(Row(
             model: "",

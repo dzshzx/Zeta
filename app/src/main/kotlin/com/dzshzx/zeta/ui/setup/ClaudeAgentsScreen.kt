@@ -27,6 +27,7 @@ import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -489,7 +490,8 @@ private fun AgentModelGroup(
         }
         if (desc.caps.subagentEffort) {
             item(key = "effort") {
-                val efforts = remember(desc.caps.effortLevels) { effortOptions(desc) }
+                val lang = UiLanguage.current
+                val efforts = remember(desc.caps.effortLevels, lang) { effortOptions(desc) }
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
                     baseOptions = efforts,
