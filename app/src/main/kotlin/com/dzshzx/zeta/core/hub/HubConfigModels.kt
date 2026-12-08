@@ -2,7 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.claude.parseDefaults
+import com.dzshzx.zeta.core.hub.wire.ClaudeDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
 import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.EffortConfigParamsWire
@@ -128,6 +128,7 @@ data class HubOrchestratorModel(
     val label: String,
     val id: String = "",
     val effortLevels: List<String> = emptyList(),
+    val defaultEffort: String = "",
 )
 
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的模型来源与清单。 */
@@ -203,8 +204,32 @@ internal object HubConfigDecoder {
         val wire = HubWireJson.decode(DeviceDefaultsWire.serializer(), obj, "claudecfg.defaults")
         return HubDeviceDefaults(
             local = decodeLocalWire(wire.local),
-            defaults = parseDefaults(wire.defaults ?: JsonObject(emptyMap())),
+            defaults = decodeDefaultsWire(wire.defaults),
             effort = wire.effort?.let(::decodeEffortConfigWire),
+        )
+    }
+
+    private fun decodeDefaultsWire(wire: ClaudeDefaultsWire?): ClaudeDefaults {
+        val w = wire ?: ClaudeDefaultsWire()
+        return ClaudeDefaults(
+            model = w.model.ifEmpty { null },
+            permissionMode = w.permissionMode.ifEmpty { null },
+            efforts =
+                w.efforts
+                    .orEmpty()
+                    .mapNotNull { e ->
+                        val model = e.model.ifEmpty { null } ?: return@mapNotNull null
+                        e.level.ifEmpty { null }?.let { model to it }
+                    }
+                    .toMap(),
+            effort = w.effort.ifEmpty { null },
+            compactWindow = w.compactWindow.takeIf { it > 0 },
+            toolPermission = w.toolPermission.ifEmpty { null },
+            approvalPolicy = w.approvalPolicy.ifEmpty { null },
+            sandboxMode = w.sandboxMode.ifEmpty { null },
+            autoCompactEnabled = w.autoCompactEnabled,
+            autoCompactTokenLimit = w.autoCompactTokenLimit.takeIf { it > 0 },
+            autoCompactTokenLimitScope = w.autoCompactTokenLimitScope,
         )
     }
 
@@ -277,6 +302,7 @@ internal object HubConfigDecoder {
                     label = row.label.ifEmpty { row.id.ifEmpty { row.value } },
                     id = row.id,
                     effortLevels = row.effortLevels.orEmpty(),
+                    defaultEffort = row.defaultEffort,
                 )
             }
         return HubModelChoices(

@@ -406,14 +406,16 @@ internal fun findOrchestratorModel(
     return base?.let(::match)
 }
 
-private fun defaultEffortForModel(
+internal fun defaultEffortForModel(
     matched: HubOrchestratorModel?,
     currentEffort: String,
 ): String {
     val allowed = matched?.effortLevels.orEmpty()
     if (allowed.isEmpty()) return ""
+    val modelDefault = matched?.defaultEffort.orEmpty()
     return when {
         currentEffort.isNotEmpty() && currentEffort in allowed -> currentEffort
+        modelDefault.isNotEmpty() && modelDefault in allowed -> modelDefault
         "high" in allowed -> "high"
         else -> allowed.first()
     }

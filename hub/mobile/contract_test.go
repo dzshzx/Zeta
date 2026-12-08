@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	"github.com/dzshzx/Zeta/hub/dirpicker"
 )
 
 func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
@@ -152,6 +153,11 @@ func TestJSONContractFixtures(t *testing.T) {
 		}}, make: func() any { return new(ActionReply) }},
 		{file: "text_reply.json", value: TextReply{Text: "MIT License"}, make: func() any { return new(TextReply) }},
 		{file: "path_reply.json", value: PathReply{Path: "/tmp/zeta-diag-20260615-120000.zip"}, make: func() any { return new(PathReply) }},
+		{file: "claudecfg_models.json", value: contractClaudeCfgModels(), make: func() any { return new(modelChoices) }},
+		{file: "claudecfg_defaults.json", value: contractClaudeCfgDefaults(), make: func() any { return new(cfg.DeviceDefaults) }},
+		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
+		{file: "dirpicker.json", value: contractDirPicker(), make: func() any { return new(DirPickerSnapshot) }},
+		{file: "system_harnesses.json", value: contractSystemHarnesses(), make: func() any { return new(sessionproto.HarnessesReply) }},
 	}
 
 	for _, tc := range cases {
@@ -536,5 +542,172 @@ func TestCoreForwardContract(t *testing.T) {
 	}
 	if !reflect.DeepEqual(defaultsReply, gotDefaults) {
 		t.Fatalf("DeviceDefaults mismatch: want=%+v got=%+v", defaultsReply, gotDefaults)
+	}
+}
+
+func contractClaudeCfgModels() modelChoices {
+	return modelChoices{
+		Source: "harness",
+		Models: []ModelChoice{
+			{
+				Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro", IDName: "Gemini 3 Pro",
+				Older: false, EffortLevels: []string{"low", "high"}, Orchestrator: false, Preset: "",
+			},
+			{
+				Value: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)", ID: "gemini-pro-orchestrator-neon",
+				IDName: "Orchestrator (Neon)", Older: true, EffortLevels: []string{}, Orchestrator: true, Preset: "neon",
+			},
+		},
+		OrchestratorModels: []cfg.OrchestratorModel{{
+			Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro",
+			EffortLevels: []string{"low", "medium", "high"}, DefaultEffort: "high",
+		}},
+	}
+}
+
+func contractClaudeCfgDefaults() cfg.DeviceDefaults {
+	autoCompact := true
+	return cfg.DeviceDefaults{
+		Defaults: coreapi.Defaults{
+			Model: "opus", PermissionMode: "default",
+			Efforts:                    []coreapi.ModelEffort{{Model: "claude-opus-5-5", Level: "high"}},
+			Effort:                     "medium",
+			CompactWindow:              200_000,
+			AutoCompactEnabled:         &autoCompact,
+			ToolPermission:             "proceed-in-sandbox",
+			ApprovalPolicy:             "on-request",
+			SandboxMode:                "workspace-write",
+			AutoCompactTokenLimit:      250_000,
+			AutoCompactTokenLimitScope: "total",
+		},
+		Local: cfg.LocalSettings{
+			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents, AutoTitle: true, Cwd: "/work",
+		},
+		Effort: cfg.EffortConfig{
+			Mode: sessionproto.EffortFixed,
+			Rows: []cfg.EffortRow{
+				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
+				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
+			},
+			InlineValue:     "high",
+			InlineLevels:    []string{"low", "medium", "high"},
+			InlineClearable: true,
+		},
+	}
+}
+
+func contractAccounts() Accounts {
+	extraUsed := 0.35
+	headline := WindowView{Label: "5 小时", Percent: 42, Used: 0.42, Severity: "normal", Reset: "2 小时后重置"}
+	return Accounts{
+		Loaded: true,
+		Accounts: []AccountRow{{
+			Name: "work", Title: "工作号", Email: "me@example.com", Plan: "Max",
+			Current: true, Expired: false, Organization: "Acme", DisplayName: "工作账号", Subscription: "max_5x",
+		}},
+		Relays: []coreapi.Relay{{
+			Name: "gw", BaseURL: "https://relay.example.com", Model: "claude-opus-5-5",
+			HasKey: true, KeyEditable: true, Current: false,
+		}},
+		Unsaved: false,
+		Blocker: "",
+		Working: "",
+		Problem: "",
+		Login:   &LoginState{URL: "https://claude.ai/login", Notice: "请粘贴授权码"},
+		Relay:   "",
+		Quota: &QuotaView{
+			Plan: "Max", Unavailable: false, LoginEnded: false, Blocked: false, BlockedText: "",
+			Windows:    []WindowView{headline},
+			Extra:      &ExtraView{Amount: "$7.00 / $20.00", Used: &extraUsed},
+			Footnote:   "刚刚更新",
+			Refreshing: false,
+			Headline:   &headline,
+		},
+		Reading: false,
+		CurrentAccount: &AccountRow{
+			Name: "work", Title: "工作号", Email: "me@example.com", Plan: "Max",
+			Current: true, Organization: "Acme", DisplayName: "工作账号", Subscription: "max_5x",
+		},
+		Draft: nil,
+	}
+}
+
+func contractDirPicker() DirPickerSnapshot {
+	return DirPickerSnapshot{
+		PickerID: "dp-1", StateSeq: 2, Stale: false, Closed: false,
+		Path: "/home/me", Parent: "/home", Input: "/home/me", Status: "ready",
+		Loading: false, Checking: false,
+		Entries:         []dirpicker.Entry{{Name: "work", Target: "/mnt/work"}},
+		Total:           1,
+		Truncated:       false,
+		ProblemKind:     "denied",
+		Problem:         "无权限访问",
+		Unreachable:     "设备离线",
+		Shortcuts:       []dirpicker.Shortcut{{Kind: dirpicker.ShortcutHome, Path: "/home/me", Label: "家"}},
+		CanConfirm:      true,
+		Dirty:           false,
+		DimList:         false,
+		ShowHidden:      true,
+		ConfirmOutcome:  dirConfirmAccept,
+		ConfirmPath:     "/home/me",
+		UncheckedReason: "离线待校验",
+		Off:             false,
+	}
+}
+
+func contractSystemHarnesses() sessionproto.HarnessesReply {
+	return sessionproto.HarnessesReply{
+		Harnesses: []sessionproto.HarnessInfo{{
+			Name: sessionproto.HarnessAgy,
+			Names: sessionproto.HarnessNames{
+				Title: "Antigravity", Short: "Antigravity", CLI: "Antigravity CLI",
+				Command: "agy", Site: "antigravity.google", Provider: "Google",
+			},
+			Files: sessionproto.HarnessFiles{
+				Instructions: "AGENTS.md", InstructionsAlt: "GEMINI.md",
+				GlobalRules: "~/.gemini/config/rules/AGENTS.md", RulesDir: ".agents/rules",
+				MemoryIndex: "MEMORY.md", ConfigDir: "~/.gemini", Settings: "~/.gemini/settings.json",
+				Agents: "~/.gemini/agents", Skills: "~/.gemini/skills",
+				ReadonlySkills: []string{".agents/skills"},
+				Hooks:          "~/.gemini/hooks.json", ProjectHooks: ".gemini/hooks.json", Sidecars: "~/.gemini/sidecars.json",
+			},
+			Login:         sessionproto.LoginCodeOrURL,
+			Relay:         sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
+			RuleExample:   "command(git status)",
+			EffortCommand: "/effort",
+			Caps: sessionproto.HarnessCaps{
+				MCPPanel: true, Sandbox: true, AllowAll: true, AutoCompact: true, AutoCompactLimit: true,
+				ContextWindow: true, AutoMemory: true, RuleFiles: true, SkillToggle: true,
+				DollarSkillTrigger: true, ToolPermission: true, PermissionRules: true, PermissionExtras: true,
+				SubagentEffort: true, AutoTitle: true, InProcessQuota: true, CatalogModels: true,
+				Effort: sessionproto.EffortPerModel, EffortLevels: []string{"low", "high"},
+				EffortStandalone: true, HookToggle: sessionproto.HookTogglePerEntry, Pages: []string{"agy_settings"},
+			},
+			PermissionModes: []string{"default", "plan"},
+			PermissionModeOptions: []sessionproto.HarnessOption{{
+				Value: "plan", Label: "规划模式", LabelCode: "permPlan",
+				Description: "仅规划不修改", DescriptionCode: "permPlanDesc", Risk: sessionproto.RiskPlan,
+			}},
+			DefaultMode:     "default",
+			ModeUnset:       sessionproto.HarnessOption{Value: "", Label: "默认", LabelCode: "permDefault"},
+			ToolPermissions: []string{"request-review"},
+			ToolPermissionOptions: []sessionproto.HarnessOption{{
+				Value: "request-review", Label: "逐项确认", LabelCode: "toolPermReview",
+			}},
+			AutoCompactLimitScopes: []sessionproto.HarnessOption{{
+				Value: "total", Label: "总上下文", LabelCode: "compactScopeTotal",
+			}},
+			ApprovalPolicies: []sessionproto.HarnessOption{{
+				Value: "on-request", Label: "按需审批", LabelCode: "approvalOnRequest",
+			}},
+			SandboxModes: []sessionproto.HarnessOption{{
+				Value: "workspace-write", Label: "工作区可写", LabelCode: "sandboxWorkspaceWrite",
+			}},
+			FallbackModels: []sessionproto.HarnessOption{{Value: "gemini-3-pro", Label: "Gemini 3 Pro"}},
+			ModelEfforts:   []sessionproto.HarnessModelEffort{{Match: "gemini-3", Levels: []string{"low", "high"}}},
+			SubagentModels: []sessionproto.HarnessOption{{Value: "inherit", Label: "跟随主对话", LabelCode: "subagentInherit"}},
+			Tools:          []sessionproto.HarnessTool{{Name: "run_command", Label: "运行命令", LabelCode: "toolRunCommand", Common: true}},
+			HookEvents:     []string{"PreToolUse"},
+		}},
 	}
 }

@@ -1,5 +1,9 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.wire.HarnessCapsWire
+import com.dzshzx.zeta.core.hub.wire.HarnessInfoWire
+import com.dzshzx.zeta.core.hub.wire.HarnessOptionWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -302,103 +306,109 @@ data class HarnessDesc(
 
         /** 一项描述；没有 `name` 时为 null。认不出的字段忽略，缺的按缺省。 */
         fun of(o: JsonObject): HarnessDesc? {
-            val name = o.str("name")?.takeIf { it.isNotBlank() } ?: return null
-            val names = o.obj("names") ?: EMPTY
-            val files = o.obj("files") ?: EMPTY
-            val relay = o.obj("relay") ?: EMPTY
-            val title = names.nonBlank("title") ?: name
+            val wire =
+                runCatching { HubWireJson.decode(HarnessInfoWire.serializer(), o, "harness") }
+                    .getOrNull() ?: return null
+            return fromWire(wire)
+        }
+
+        internal fun fromWire(wire: HarnessInfoWire): HarnessDesc? {
+            val name = wire.name.takeIf { it.isNotBlank() } ?: return null
+            val names = wire.names
+            val files = wire.files
+            val relay = wire.relay
+            val title = names?.title?.ifBlank { null } ?: name
             return HarnessDesc(
                 name = name,
                 title = title,
-                short = names.nonBlank("short") ?: title,
-                cli = names.nonBlank("cli") ?: title,
-                command = names.nonBlank("command") ?: name,
-                site = names.str("site").orEmpty(),
-                provider = names.str("provider").orEmpty(),
-                instructionsFile = files.str("instructions").orEmpty(),
-                instructionsAltFile = files.str("instructions_alt").orEmpty(),
-                globalRulesFile = files.str("global_rules").orEmpty(),
-                rulesDir = files.str("rules_dir").orEmpty(),
-                memoryIndexFile = files.str("memory_index").orEmpty(),
-                configDir = files.str("config_dir").orEmpty(),
-                agentsDir = files.str("agents").orEmpty(),
-                skillsDir = files.str("skills").orEmpty(),
-                readonlySkillDirs = files.strings("readonly_skills"),
-                hooksFile = files.str("hooks").orEmpty(),
-                projectHooksFile = files.str("project_hooks").orEmpty(),
-                sidecarsFile = files.str("sidecars").orEmpty(),
-                login = o.str("login").orEmpty(),
-                relayProtocol = relay.str("protocol").orEmpty(),
-                relayKeyHint = relay.str("key_hint").orEmpty(),
-                relayUrlOptional = relay.bool("url_optional") == true,
-                ruleExample = o.str("rule_example").orEmpty(),
-                effortCommand = o.str("effort_command").orEmpty(),
-                caps = capsOf(o.obj("caps") ?: EMPTY),
-                permissionModes = o.strings("permission_modes"),
-                permissionModeOptions = optionsOf(o, "permission_mode_options"),
-                defaultMode = o.str("default_mode").orEmpty(),
-                toolPermissions = o.strings("tool_permissions"),
-                toolPermissionOptions = optionsOf(o, "tool_permission_options"),
-                autoCompactLimitScopes = optionsOf(o, "auto_compact_limit_scopes"),
-                approvalPolicies = optionsOf(o, "approval_policies"),
-                sandboxModes = optionsOf(o, "sandbox_modes"),
-                subagentModels = optionsOf(o, "subagent_models"),
+                short = names?.short?.ifBlank { null } ?: title,
+                cli = names?.cli?.ifBlank { null } ?: title,
+                command = names?.command?.ifBlank { null } ?: name,
+                site = names?.site.orEmpty(),
+                provider = names?.provider.orEmpty(),
+                instructionsFile = files?.instructions.orEmpty(),
+                instructionsAltFile = files?.instructionsAlt.orEmpty(),
+                globalRulesFile = files?.globalRules.orEmpty(),
+                rulesDir = files?.rulesDir.orEmpty(),
+                memoryIndexFile = files?.memoryIndex.orEmpty(),
+                configDir = files?.configDir.orEmpty(),
+                agentsDir = files?.agents.orEmpty(),
+                skillsDir = files?.skills.orEmpty(),
+                readonlySkillDirs = files?.readonlySkills.orEmpty(),
+                hooksFile = files?.hooks.orEmpty(),
+                projectHooksFile = files?.projectHooks.orEmpty(),
+                sidecarsFile = files?.sidecars.orEmpty(),
+                login = wire.login,
+                relayProtocol = relay?.protocol.orEmpty(),
+                relayKeyHint = relay?.keyHint.orEmpty(),
+                relayUrlOptional = relay?.urlOptional == true,
+                ruleExample = wire.ruleExample,
+                effortCommand = wire.effortCommand,
+                caps = capsOf(wire.caps),
+                permissionModes = wire.permissionModes.orEmpty(),
+                permissionModeOptions = optionsOf(wire.permissionModeOptions),
+                defaultMode = wire.defaultMode,
+                toolPermissions = wire.toolPermissions.orEmpty(),
+                toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
+                autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
+                approvalPolicies = optionsOf(wire.approvalPolicies),
+                sandboxModes = optionsOf(wire.sandboxModes),
+                subagentModels = optionsOf(wire.subagentModels),
                 tools =
-                    o.objects("tools").mapNotNull { t ->
-                        t.str("name")?.let {
+                    wire.tools.orEmpty().mapNotNull { t ->
+                        t.name?.let { toolName ->
                             HarnessTool(
-                                it,
-                                t.str("label") ?: it,
-                                t.bool("common") == true,
-                                t.str("label_code").orEmpty(),
+                                name = toolName,
+                                text = t.label ?: toolName,
+                                common = t.common,
+                                labelCode = t.labelCode,
                             )
                         }
                     },
-                hookEvents = o.strings("hook_events"),
+                hookEvents = wire.hookEvents.orEmpty(),
             )
         }
 
-        private fun optionsOf(o: JsonObject, key: String): List<HarnessOption> =
-            o.objects(key).mapNotNull { m ->
-                m.str("value")?.let {
+        private fun optionsOf(list: List<HarnessOptionWire>?): List<HarnessOption> =
+            list.orEmpty().mapNotNull { m ->
+                m.value?.let { value ->
                     HarnessOption(
-                        value = it,
-                        text = m.str("label") ?: it,
-                        labelCode = m.str("label_code").orEmpty(),
-                        descriptionText = m.str("description").orEmpty(),
-                        descriptionCode = m.str("description_code").orEmpty(),
-                        risk = m.str("risk").orEmpty(),
+                        value = value,
+                        text = m.label ?: value,
+                        labelCode = m.labelCode,
+                        descriptionText = m.description,
+                        descriptionCode = m.descriptionCode,
+                        risk = m.risk,
                     )
                 }
             }
 
-        private fun capsOf(c: JsonObject) =
-            HarnessCaps(
-                mcpPanel = c.bool("mcp_panel") == true,
-                sandbox = c.bool("sandbox") == true,
-                allowAll = c.bool("allow_all") == true,
-                autoCompact = c.bool("auto_compact") == true,
-                autoCompactLimit = c.bool("auto_compact_limit") == true,
-                contextWindow = c.bool("context_window") == true,
-                autoMemory = c.bool("auto_memory") == true,
-                ruleFiles = c.bool("rule_files") == true,
-                skillToggle = c.bool("skill_toggle") == true,
-                dollarSkillTrigger = c.bool("dollar_skill_trigger") == true,
-                toolPermission = c.bool("tool_permission") == true,
-                permissionRules = c.bool("permission_rules") == true,
-                permissionExtras = c.bool("permission_extras") == true,
-                autoTitle = c.bool("auto_title") == true,
-                subagentEffort = c.bool("subagent_effort") == true,
-                effort = c.str("effort").orEmpty(),
-                effortLevels = c.strings("effort_levels"),
-                effortStandalone = c.bool("effort_standalone") == true,
-                hookToggle = c.str("hook_toggle").orEmpty(),
-                pages = c.strings("pages"),
-            )
-
-        private val EMPTY = JsonObject(emptyMap())
-
-        /** 叫法：没给或是空白时为 null，按缺省回退。 */
-        private fun JsonObject.nonBlank(key: String): String? = str(key)?.ifBlank { null }
+        private fun capsOf(c: HarnessCapsWire?) =
+            if (c == null) {
+                HarnessCaps()
+            } else {
+                HarnessCaps(
+                    mcpPanel = c.mcpPanel,
+                    sandbox = c.sandbox,
+                    allowAll = c.allowAll,
+                    autoCompact = c.autoCompact,
+                    autoCompactLimit = c.autoCompactLimit,
+                    contextWindow = c.contextWindow,
+                    autoMemory = c.autoMemory,
+                    ruleFiles = c.ruleFiles,
+                    skillToggle = c.skillToggle,
+                    dollarSkillTrigger = c.dollarSkillTrigger,
+                    toolPermission = c.toolPermission,
+                    permissionRules = c.permissionRules,
+                    permissionExtras = c.permissionExtras,
+                    autoTitle = c.autoTitle,
+                    subagentEffort = c.subagentEffort,
+                    effort = c.effort,
+                    effortLevels = c.effortLevels.orEmpty(),
+                    effortStandalone = c.effortStandalone,
+                    hookToggle = c.hookToggle,
+                    pages = c.pages.orEmpty(),
+                )
+            }
     }
 }

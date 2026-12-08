@@ -1,0 +1,39 @@
+{
+  "source": "harness",
+  "models": [
+    {
+      "value": "gemini-3-pro",
+      "label": "Gemini 3 Pro",
+      "id": "gemini-3-pro",
+      "idName": "Gemini 3 Pro",
+      "older": false,
+      "effortLevels": [
+        "low",
+        "high"
+      ]
+    },
+    {
+      "value": "gemini-pro-orchestrator-neon",
+      "label": "Orchestrator (Neon)",
+      "id": "gemini-pro-orchestrator-neon",
+      "idName": "Orchestrator (Neon)",
+      "older": true,
+      "effortLevels": [],
+      "orchestrator": true,
+      "preset": "neon"
+    }
+  ],
+  "orchestratorModels": [
+    {
+      "value": "gemini-3-pro",
+      "label": "Gemini 3 Pro",
+      "id": "gemini-3-pro",
+      "effortLevels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "defaultEffort": "high"
+    }
+  ]
+}

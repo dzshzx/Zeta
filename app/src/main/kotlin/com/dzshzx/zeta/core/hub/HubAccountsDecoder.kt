@@ -3,11 +3,15 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.AccountsState
 import com.dzshzx.zeta.core.ClaudeAccount
 import com.dzshzx.zeta.core.ClaudeRelay
-import com.dzshzx.zeta.core.Quota
+import com.dzshzx.zeta.core.ExtraUsage
+import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
+import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.hub.wire.AccountRowWire
 import com.dzshzx.zeta.core.hub.wire.AccountsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.QuotaViewWire
+import com.dzshzx.zeta.core.hub.wire.QuotaWindowWire
 import com.dzshzx.zeta.core.hub.wire.RelayRowWire
 import kotlinx.serialization.json.JsonObject
 
@@ -40,7 +44,7 @@ internal object HubAccountsDecoder {
             loginUrl = wire.login?.url?.ifBlank { null },
             loginNotice = wire.login?.notice?.ifBlank { null },
             relay = relay,
-            quota = if (relay == null) Quota.fromHub(wire.quota) else null,
+            quota = if (relay == null) wire.quota?.let(::toQuotaView) else null,
             reading = wire.reading,
         )
     }
@@ -85,6 +89,38 @@ internal object HubAccountsDecoder {
             hasKey = row.hasKey,
             keyEditable = row.keyEditable,
             current = row.current,
+        )
+    }
+
+    private fun toQuotaView(wire: QuotaViewWire): QuotaView =
+        QuotaView(
+            plan = wire.plan,
+            unavailable = wire.unavailable,
+            loginEnded = wire.loginEnded,
+            blocked = wire.blocked,
+            blockedUntil = wire.blockedUntil,
+            windows = wire.windows.orEmpty().mapNotNull(::toQuotaWindow),
+            extra = wire.extra?.let { ExtraUsage(amount = it.amount, used = it.used) },
+            footnote = wire.footnote,
+            refreshing = wire.refreshing,
+            headline = wire.headline?.let(::toQuotaWindow),
+        )
+
+    private fun toQuotaWindow(wire: QuotaWindowWire): QuotaWindow? {
+        val label = wire.label ?: return null
+        val used = wire.used ?: return null
+        val severity =
+            when (wire.severity) {
+                "critical" -> QuotaSeverity.Critical
+                "warning" -> QuotaSeverity.Warning
+                else -> QuotaSeverity.Normal
+            }
+        return QuotaWindow(
+            label = label,
+            percent = wire.percent?.toInt() ?: 0,
+            used = used,
+            severity = severity,
+            reset = wire.reset,
         )
     }
 }
