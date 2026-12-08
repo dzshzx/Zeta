@@ -50,6 +50,8 @@ type HarnessInfo struct {
 	// Tools 是给 Subagent 定义里的工具（tools）起叫法用的表：Common 为真的是编辑页上逐个勾选的常用工具（按这里的先后），
 	// 其余只在列出已选工具时用它的叫法；不在表里的工具照工具名显示
 	Tools []HarnessTool `json:"tools"`
+	// HookEvents 是钩子页（Caps.Pages 的 agy_hooks）支持的生命周期事件清单，按界面选择顺序；不支持钩子页时省略
+	HookEvents []string `json:"hook_events,omitempty"`
 }
 
 // HarnessNames 是一种工具的几种叫法，都不分语言。
@@ -113,6 +115,8 @@ type HarnessCaps struct {
 	AllowAll bool `json:"allow_all,omitempty"`
 	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用
 	AutoCompact bool `json:"auto_compact,omitempty"`
+	// AutoCompactLimit：新对话默认值里能设自动压缩阈值（如 Codex 的 model_auto_compact_token_limit）
+	AutoCompactLimit bool `json:"auto_compact_limit,omitempty"`
 	// ContextWindow：新对话默认值里能设上下文窗口
 	ContextWindow bool `json:"context_window,omitempty"`
 	// AutoMemory：有自动记忆和它的开关
@@ -125,6 +129,8 @@ type HarnessCaps struct {
 	ToolPermission bool `json:"tool_permission,omitempty"`
 	// PermissionRules：有工具权限规则表（settings 的 permissions.allow/ask/deny，配置页「工具权限」与 /permissions 入口）
 	PermissionRules bool `json:"permission_rules,omitempty"`
+	// PermissionExtras：工具权限页支持高级扩展配置（autoMode 规则集、额外工作目录、禁用跳过权限模式）
+	PermissionExtras bool `json:"permission_extras,omitempty"`
 	// SubagentEffort：Subagent 定义里能设思考强度（effort）
 	SubagentEffort bool `json:"subagent_effort,omitempty"`
 	// AutoTitle：新对话一轮答完后请工具起标题（设备设置的自动标题对它起作用）
@@ -138,6 +144,8 @@ type HarnessCaps struct {
 	Effort string `json:"effort,omitempty"`
 	// EffortLevels 是 Effort 为 EffortFixed 时的几档，从低到高
 	EffortLevels []string `json:"effort_levels,omitempty"`
+	// HookToggle 是钩子页的启停粒度：HookTogglePerEntry（单条钩子独立开关）或 HookToggleGlobal（仅全局开关 name="*"）
+	HookToggle string `json:"hook_toggle,omitempty"`
 	// Pages 是这种工具另有的配置页（PageAgySettings），没有时省略
 	Pages []string `json:"pages,omitempty"`
 }
@@ -190,6 +198,69 @@ const (
 const (
 	EffortFixed    = "fixed"
 	EffortPerModel = "per_model"
+)
+
+// HarnessCaps.HookToggle 的取值。
+const (
+	// HookTogglePerEntry：支持按单条钩子独立启停（如 Antigravity）
+	HookTogglePerEntry = "per_entry"
+	// HookToggleGlobal：仅支持全局启停（调用 name="*"，如 Claude Code、Codex）
+	HookToggleGlobal = "global"
+)
+
+// 各工具支持的钩子生命周期事件清单（供 harnessdef 下发与 claudecfg 校验共用）。
+var (
+	AgyHookEvents = []string{
+		"SessionStart",
+		"PreInvocation",
+		"PreToolUse",
+		"PostToolUse",
+		"PostInvocation",
+		"Stop",
+	}
+	ClaudeHookEvents = []string{
+		"PreToolUse",
+		"PostToolUse",
+		"PostToolUseFailure",
+		"PermissionRequest",
+		"Notification",
+		"UserPromptSubmit",
+		"Stop",
+		"StopFailure",
+		"SubagentStart",
+		"SubagentStop",
+		"PreCompact",
+		"PostCompact",
+		"SessionStart",
+		"SessionEnd",
+		"Setup",
+		"TeammateIdle",
+		"TaskCompleted",
+		"ConfigChange",
+		"InstructionsLoaded",
+		"WorktreeCreate",
+		"WorktreeRemove",
+		"Elicitation",
+		"ElicitationResult",
+		"CwdChanged",
+		"FileChanged",
+	}
+	CodexHookEvents = []string{
+		"PreToolUse",
+		"PostToolUse",
+		"PermissionRequest",
+		"UserPromptSubmit",
+		"Stop",
+		"Interrupt",
+		"SessionStart",
+		"SessionEnd",
+		"SubagentStart",
+		"SubagentStop",
+		"PreCompact",
+		"PostCompact",
+		"PreModelRequest",
+		"PostModelRequest",
+	}
 )
 
 // HarnessCaps.Pages 的取值。

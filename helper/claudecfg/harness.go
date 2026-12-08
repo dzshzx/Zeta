@@ -9,6 +9,7 @@ import (
 // harnessPaths 是一种工具的配置文件位置、格式与 Subagent 扫描规则。
 type harnessPaths struct {
 	tomlSettings bool
+	tomlAgents   bool
 	settings     func(home string) string
 	agentsDir    func(home string) string
 	skillsDir    func(home string) string
@@ -16,7 +17,7 @@ type harnessPaths struct {
 	agentKeys []string
 	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
 	workspaceRoot func(cwd, home string) string
-	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents" 或 ".agents/agents"）。
+	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents"、".agents/agents" 或 ".codex/agents"）。
 	workspaceAgentsRel string
 }
 
@@ -156,12 +157,14 @@ var (
 	codexSpec = harnessSpec{
 		Harness: harnessdef.Codex,
 		paths: harnessPaths{
-			tomlSettings:  true,
-			settings:      codexSettingsPath,
-			agentsDir:     codexAgentsDir,
-			skillsDir:     codexSkillsDir,
-			agentKeys:     codexAgentKnown,
-			workspaceRoot: agyWorkspaceRoot,
+			tomlSettings:       true,
+			tomlAgents:         true,
+			settings:           codexSettingsPath,
+			agentsDir:          codexAgentsDir,
+			skillsDir:          codexSkillsDir,
+			agentKeys:          codexAgentKnown,
+			workspaceRoot:      agyWorkspaceRoot,
+			workspaceAgentsRel: ".codex/agents",
 		},
 		defaults: harnessDefaults{
 			read: func(_ context.Context, _ *Store, s *object) Defaults { return codexDefaultsOf(s) },

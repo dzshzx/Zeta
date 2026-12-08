@@ -53,7 +53,8 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Name:  c.Name(),
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Claude", CLI: "Claude Code", Command: "claude", Site: "claude.ai"},
 		Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md",
-			ConfigDir: "~/.claude", Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills"},
+			ConfigDir: "~/.claude", Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills",
+			Hooks: "~/.claude/settings.json", ProjectHooks: ".claude/settings.json"},
 		Login:                 sessionproto.LoginCodeWithState,
 		Relay:                 sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
 		RuleExample:           "Bash(npm run test:*)",
@@ -67,7 +68,8 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		ModelEfforts:          []sessionproto.HarnessModelEffort{{Match: "haiku", Levels: []string{"low", "medium", "high", "xhigh", "max"}}},
 		SubagentModels: append(subagentModelsHead(), fixed("sonnet", "Sonnet"), fixed("opus", "Opus"),
 			fixed("haiku", "Haiku"), fixed("fable", "Fable")),
-		Tools: infoTools(c.Tools()),
+		Tools:      infoTools(c.Tools()),
+		HookEvents: sessionproto.ClaudeHookEvents,
 	}
 })
 
@@ -100,7 +102,8 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		ToolPermissions:       []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict},
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
-		Tools: infoTools(a.Tools()),
+		Tools:      infoTools(a.Tools()),
+		HookEvents: sessionproto.AgyHookEvents,
 	}
 })
 
@@ -138,7 +141,8 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Codex", CLI: "Codex CLI", Command: "codex", Provider: "OpenAI"},
 		Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.codex/AGENTS.md",
 			ConfigDir: "~/.codex", Settings: "~/.codex/config.toml",
-			Agents: "~/.codex/agents", Skills: "~/.codex/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"}},
+			Agents: "~/.codex/agents", Skills: "~/.codex/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"},
+			Hooks: "~/.codex/hooks.json", ProjectHooks: ".codex/hooks.json"},
 		Login:                 sessionproto.LoginCodeOrURL,
 		Relay:                 sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
 		Caps:                  c.Caps().HarnessCaps,
@@ -157,7 +161,8 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		SubagentModels: append(subagentModelsHead(),
 			fixed("gpt-5.4", "GPT-5.4"),
 			fixed("gpt-5.3-codex", "GPT-5.3 Codex")),
-		Tools: infoTools(c.Tools()),
+		Tools:      infoTools(c.Tools()),
+		HookEvents: sessionproto.CodexHookEvents,
 	}
 })
 

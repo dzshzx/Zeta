@@ -54,5 +54,69 @@ import Testing
         #expect(perm.version == "v-abc")
         #expect(perm.builtinBulk.enable.summary == "全部开启摘要")
         #expect(perm.builtinBulk.disable.summary.isEmpty)
+        #expect(perm.autoMode == nil)
+        #expect(perm.additionalDirectories.isEmpty)
+        #expect(perm.disableBypassPermissionsMode.isEmpty)
+    }
+
+    @Test func harnessCapsAndHooksDecoding() throws {
+        let harnessJSON = #"""
+            {"harnesses":[
+              {"name":"claude","names":{"title":"Claude Code"},
+               "caps":{"permission_extras":true,"hook_toggle":"global","pages":["agy_plugins","agy_hooks"]},
+               "hook_events":["PreToolUse","PostToolUse"]},
+              {"name":"codex","names":{"title":"Codex"},
+               "caps":{"auto_compact_limit":true,"skill_toggle":true,"subagent_effort":true,
+                "effort":"per_model","hook_toggle":"global","pages":["agy_plugins","agy_hooks"]},
+               "hook_events":["PreToolUse","Stop"]}
+            ]}
+            """#
+        let harnesses = try JSONDecoder().decode(HarnessesReply.self, from: Data(harnessJSON.utf8)).harnesses
+        let claude = try #require(HarnessInfo.find(harnesses, Harness.claude))
+        #expect(claude.caps.permissionExtras)
+        #expect(claude.caps.hookToggle == HarnessInfo.hookToggleGlobal)
+        #expect(claude.hookEvents == ["PreToolUse", "PostToolUse"])
+        let codex = try #require(HarnessInfo.find(harnesses, Harness.codex))
+        #expect(codex.caps.autoCompactLimit)
+        #expect(codex.caps.effortLevels.isEmpty)
+        #expect(codex.hookEvents == ["PreToolUse", "Stop"])
+
+        let hooksJSON = #"{"userPath":"/u/settings.json","disabled":true,"hooks":[]}"#
+        let hooks = try JSONDecoder().decode(AgyHooksView.self, from: Data(hooksJSON.utf8))
+        #expect(hooks.disabled)
+    }
+
+    @Test func defaultsMemoryAndPermissionExtrasDecoding() throws {
+        let defaultsJSON = #"""
+            {"model":"gpt-5.4","permissionMode":"on-request","efforts":[],"effort":"high",
+             "compactWindow":0,"autoCompactTokenLimit":200000,"autoCompactTokenLimitScope":"body_after_prefix"}
+            """#
+        let defaults = try JSONDecoder().decode(ConfigDefaults.self, from: Data(defaultsJSON.utf8))
+        #expect(defaults.autoCompactTokenLimit == 200_000)
+        #expect(defaults.autoCompactTokenLimitScope == "body_after_prefix")
+
+        let memJSON = #"""
+            {"autoMemory":true,"autoDream":true,"forcedOff":false,"customDir":"",
+             "instructions":{"path":"/u/CLAUDE.md","exists":true,"size":10},
+             "projects":[],"selected":"","dir":"","index":null,"files":[]}
+            """#
+        let memory = try JSONDecoder().decode(MemoryPage.self, from: Data(memJSON.utf8))
+        #expect(memory.autoDream)
+
+        let permJSON = #"""
+            {"version":"v2","rules":[],"builtin":[],
+             "builtinBulk":{"enable":{"add":[],"remove":[]},"disable":{"add":[],"remove":[]}},
+             "servers":[],"serverTools":[],"focus":null,
+             "autoMode":{"allow":["Read"],"environment":["ci"],"hard_deny":["rm -rf"],"soft_deny":["curl"]},
+             "additionalDirectories":["/extra/a","/extra/b"],
+             "disableBypassPermissionsMode":"disable"}
+            """#
+        let perm = try JSONDecoder().decode(PermissionsPage.self, from: Data(permJSON.utf8))
+        #expect(perm.autoMode?.allow == ["Read"])
+        #expect(perm.autoMode?.environment == ["ci"])
+        #expect(perm.autoMode?.hardDeny == ["rm -rf"])
+        #expect(perm.autoMode?.softDeny == ["curl"])
+        #expect(perm.additionalDirectories == ["/extra/a", "/extra/b"])
+        #expect(perm.disableBypassPermissionsMode == "disable")
     }
 }

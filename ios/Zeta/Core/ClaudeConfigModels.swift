@@ -143,6 +143,9 @@ struct ConfigDefaults: Decodable, Sendable {
     /// 只有 Codex CLI 有：~/.codex/config.toml 顶层的 approval_policy 与 sandbox_mode。
     @Zeroed var approvalPolicy = ""
     @Zeroed var sandboxMode = ""
+    /// 只有 Codex CLI 有：自动压缩阈值与计数范围。
+    @Zeroed var autoCompactTokenLimit: Int64 = 0
+    @Zeroed var autoCompactTokenLimitScope = ""
 }
 
 struct IdleReply: Decodable, Sendable {
@@ -209,6 +212,7 @@ struct MemoryEntry: Decodable, Sendable, Hashable {
 
 struct MemoryPage: Decodable, Sendable {
     let autoMemory: Bool
+    @Zeroed var autoDream = false
     let forcedOff: Bool
     let customDir: String
     let instructions: ConfigFile
@@ -290,80 +294,6 @@ struct Subagent: Decodable, Sendable, Hashable {
 
 struct SavedAgent: Decodable, Sendable {
     let file: String
-}
-
-// MARK: 工具权限
-
-struct PermRule: Decodable, Sendable, Hashable {
-    let behavior: String
-    let rule: String
-
-    var params: [String: any Sendable] { ["behavior": behavior, "rule": rule] }
-}
-
-struct RuleView: Decodable, Sendable, Hashable {
-    let behavior: String
-    let rule: String
-    let malformed: Bool
-
-    var plain: PermRule { PermRule(behavior: behavior, rule: rule) }
-}
-
-struct ToolState: Decodable, Sendable, Hashable {
-    let behavior: String
-    let inherited: Bool
-    @OrEmpty var specific: [PermRule]
-
-    static func == (lhs: ToolState, rhs: ToolState) -> Bool {
-        lhs.behavior == rhs.behavior && lhs.inherited == rhs.inherited && lhs.specific == rhs.specific
-    }
-    func hash(into hasher: inout Hasher) { hasher.combine(behavior) }
-}
-
-struct ToolView: Decodable, Sendable, Hashable {
-    let name: String
-    let label: String
-    let example: String
-    let rule: String
-    let own: String
-    let more: Bool
-    let state: ToolState
-}
-
-struct BulkChange: Decodable, Sendable, Hashable {
-    @OrEmpty var add: [PermRule]
-    @OrEmpty var remove: [PermRule]
-    @Zeroed var summary = ""
-
-    var isEmpty: Bool { add.isEmpty && remove.isEmpty }
-    static func == (lhs: BulkChange, rhs: BulkChange) -> Bool {
-        lhs.add == rhs.add && lhs.remove == rhs.remove && lhs.summary == rhs.summary
-    }
-    func hash(into hasher: inout Hasher) { hasher.combine(add.count) }
-}
-
-struct BulkPair: Decodable, Sendable, Hashable {
-    let enable: BulkChange
-    let disable: BulkChange
-}
-
-struct ServerView: Decodable, Sendable, Hashable {
-    let name: String
-    let rule: String
-    let scope: String
-    let oauth: Bool
-    let state: ToolState
-    let bulk: BulkPair
-}
-
-struct PermissionsPage: Decodable, Sendable {
-    @Zeroed var version = ""
-    @OrEmpty var rules: [RuleView]
-    @OrEmpty var builtin: [ToolView]
-    let builtinBulk: BulkPair
-    @OrEmpty var servers: [ServerView]
-    @OrEmpty var serverTools: [ToolView]
-    let focus: ServerView?
 }
 
 /// 一个 [McpServer]、[McpTool] 或 [Subagent]：null 是一个都没有。

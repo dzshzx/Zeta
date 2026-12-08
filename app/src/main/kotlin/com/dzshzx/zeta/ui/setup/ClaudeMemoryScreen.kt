@@ -107,9 +107,8 @@ internal fun ClaudeMemoryScreen(
                 home = home,
                 desc = desc,
                 working = state.working,
-                onToggle = { on ->
-                    state.act { client.setAutoMemory(on) }
-                },
+                onToggle = { on -> state.act { client.setAutoMemory(on) } },
+                onToggleDream = { on -> state.act { client.setAutoDream(on) } },
                 onSelectProject = { project = it },
                 onOpen = { editing = it },
             )
@@ -208,6 +207,7 @@ private fun AutoMemoryGroup(
     desc: HarnessDesc,
     working: Boolean,
     onToggle: (Boolean) -> Unit,
+    onToggleDream: (Boolean) -> Unit,
     onSelectProject: (String) -> Unit,
     onOpen: (MemoryTarget) -> Unit,
 ) {
@@ -215,7 +215,7 @@ private fun AutoMemoryGroup(
         title = if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryAuto(),
         footer = projectFooter(desc),
     ) {
-        if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle)
+        if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle, onToggleDream)
         memoryLocationRows(o, home, onSelectProject)
         memoryIndexRow(o.index, desc, onOpen)
     }
@@ -225,6 +225,7 @@ private fun PreferenceGroupScope.autoMemoryToggleRow(
     o: MemoryOverview,
     working: Boolean,
     onToggle: (Boolean) -> Unit,
+    onToggleDream: (Boolean) -> Unit,
 ) {
     item {
         SwitchPreference(
@@ -235,6 +236,15 @@ private fun PreferenceGroupScope.autoMemoryToggleRow(
             // CLAUDE_CODE_DISABLE_AUTO_MEMORY，它压过开关
             summary = if (o.forcedOff) Strings.setupMemoryAutoForcedOff() else null,
             enabled = !o.forcedOff && !working,
+        )
+    }
+    item {
+        SwitchPreference(
+            checked = o.autoDream,
+            onCheckedChange = onToggleDream,
+            title = Strings.setupMemoryAutoDream(),
+            summary = Strings.setupMemoryAutoDreamSummary(),
+            enabled = !working,
         )
     }
 }

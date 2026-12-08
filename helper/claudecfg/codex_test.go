@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -496,5 +497,218 @@ func TestCodexRefusesToolPermissionTableAndUsesCodexErrorWording(t *testing.T) {
 	got := read(t, cfgPath)
 	if got != initial || strings.Contains(got, "[permissions]") || strings.Contains(got, "[autoMode]") {
 		t.Fatalf("Codex config.toml 不应被写入非原生权限表：\n%s", got)
+	}
+}
+
+func TestCodexAutoCompactLimit(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-5.4\"\n\n[mcp_servers.demo]\ncommand = \"npx\"\n")
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	d, err := st.SetAutoCompactLimit(ctx, 180_000, "body_after_prefix")
+	if err != nil {
+		t.Fatalf("SetAutoCompactLimit: %v", err)
+	}
+	if d.AutoCompactTokenLimit != 180_000 || d.AutoCompactTokenLimitScope != "body_after_prefix" {
+		t.Fatalf("Defaults = %+v", d)
+	}
+	raw := read(t, cfgPath)
+	if !strings.Contains(raw, "model_auto_compact_token_limit = 180000") ||
+		!strings.Contains(raw, "body_after_prefix") ||
+		!strings.Contains(raw, "[mcp_servers.demo]") {
+		t.Fatalf("config.toml 写回异常：\n%s", raw)
+	}
+
+	if _, err := st.SetAutoCompactLimit(ctx, 100_000, "invalid_scope"); err == nil {
+		t.Fatal("非法 scope 应报错")
+	}
+
+	d, err = st.SetAutoCompactLimit(ctx, 0, "")
+	if err != nil {
+		t.Fatalf("clear SetAutoCompactLimit: %v", err)
+	}
+	if d.AutoCompactTokenLimit != 0 || d.AutoCompactTokenLimitScope != "" {
+		t.Fatalf("清除后 Defaults = %+v", d)
+	}
+	raw = read(t, cfgPath)
+	if strings.Contains(raw, "model_auto_compact_token_limit") || !strings.Contains(raw, "[mcp_servers.demo]") {
+		t.Fatalf("清除后应保留其他节且删掉自动压缩键：\n%s", raw)
+	}
+}
+
+func TestCodexSkillToggleAndDelete(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-5.4\"\n\n[projects.\"/repo\"]\ntrust_level = \"trusted\"\n")
+	write(t, filepath.Join(home, ".codex", "skills", "demo", "SKILL.md"), "---\nname: demo\ndescription: Demo\n---\nbody\n")
+	write(t, filepath.Join(home, ".codex", "skills", "other", "SKILL.md"), "---\nname: other\ndescription: Other\n---\nbody\n")
+
+	st := New(home).ForHarness("codex")
+	sk := st.Skills()
+	if len(sk.User) != 2 || !sk.User[0].Enabled || !sk.User[1].Enabled {
+		t.Fatalf("初始技能状态不对：%+v", sk.User)
+	}
+
+	if err := st.SetSkillEnabled(sk.User[0], false); err != nil {
+		t.Fatalf("disable skill: %v", err)
+	}
+	sk = st.Skills()
+	if sk.User[0].Enabled || !sk.User[1].Enabled {
+		t.Fatalf("禁用后状态不对：%+v", sk.User)
+	}
+	raw := read(t, cfgPath)
+	if !strings.Contains(raw, "[[skills.config]]") || !strings.Contains(raw, "enabled = false") || !strings.Contains(raw, "trust_level") {
+		t.Fatalf("禁用后 config.toml 异常：\n%s", raw)
+	}
+
+	if err := st.SetSkillEnabled(sk.User[0], true); err != nil {
+		t.Fatalf("re-enable skill: %v", err)
+	}
+	sk = st.Skills()
+	if !sk.User[0].Enabled {
+		t.Fatalf("重新启用后状态不对：%+v", sk.User)
+	}
+	raw = read(t, cfgPath)
+	if strings.Contains(raw, "skills.config") || !strings.Contains(raw, "trust_level") {
+		t.Fatalf("启用后应清理空 skills.config 并保留其余节：\n%s", raw)
+	}
+
+	// 禁用后删除 skill，应同步清理 config.toml 条目
+	if err := st.SetSkillEnabled(sk.User[0], false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteSkill("demo"); err != nil {
+		t.Fatalf("DeleteSkill: %v", err)
+	}
+	raw = read(t, cfgPath)
+	if strings.Contains(raw, "demo") {
+		t.Fatalf("删除 skill 后仍残留配置：\n%s", raw)
+	}
+}
+
+func TestCodexHooksCRUDAndGlobalToggle(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(home, "repo")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-5.4\"\n")
+	write(t, filepath.Join(home, ".codex", "hooks.json"), `{"description":"keep me","hooks":{}}`)
+
+	st := New(home).ForHarness("codex")
+	// 添加用户级与项目级钩子（覆盖 Codex 14 种事件里的特色事件如 PreModelRequest / Interrupt）
+	view, err := st.SaveHook(ws, AgyHookDraft{
+		Scope: "user", Event: "PreModelRequest", Command: "echo pre", Timeout: 15,
+	})
+	if err != nil {
+		t.Fatalf("SaveHook user: %v", err)
+	}
+	if view.Disabled || len(view.Hooks) != 1 || view.Hooks[0].Event != "PreModelRequest" || !view.Hooks[0].Enabled {
+		t.Fatalf("user hook view = %+v", view)
+	}
+	view, err = st.SaveHook(ws, AgyHookDraft{
+		Scope: "project", Event: "Interrupt", Command: "echo stop",
+	})
+	if err != nil || len(view.Hooks) != 2 {
+		t.Fatalf("SaveHook project: %+v (%v)", view, err)
+	}
+	// 确认 hooks.json 保留 description
+	if raw := read(t, filepath.Join(home, ".codex", "hooks.json")); !strings.Contains(raw, `"description"`) {
+		t.Fatalf("hooks.json 丢失 description:\n%s", raw)
+	}
+	// 非 Codex 事件报错
+	if _, err := st.SaveHook(ws, AgyHookDraft{Scope: "user", Event: "PreInvocation", Command: "echo bad"}); err == nil {
+		t.Fatal("不支持的事件应报错")
+	}
+	// 单条启停拒绝，全局 "*" 正常写 config.toml 的 [features] hooks = false
+	if _, err := st.SetHookEnabled(ws, "user", "PreModelRequest#1", false); err == nil {
+		t.Fatal("单条开关应报错")
+	}
+	view, err = st.SetHookEnabled(ws, "user", "*", false)
+	if err != nil || !view.Disabled || view.Hooks[0].Enabled || view.Hooks[1].Enabled {
+		t.Fatalf("全局关闭失败：%+v (%v)", view, err)
+	}
+	rawCfg := read(t, cfgPath)
+	if !strings.Contains(rawCfg, "hooks = false") || !strings.Contains(rawCfg, "gpt-5.4") {
+		t.Fatalf("config.toml 写回异常：\n%s", rawCfg)
+	}
+	view, err = st.SetHookEnabled(ws, "user", "*", true)
+	if err != nil || view.Disabled || !view.Hooks[0].Enabled {
+		t.Fatalf("全局开启失败：%+v (%v)", view, err)
+	}
+	// 删除项目级钩子
+	view, err = st.DeleteHook(ws, "project", "Interrupt#1")
+	if err != nil || len(view.Hooks) != 1 {
+		t.Fatalf("DeleteHook: %+v (%v)", view, err)
+	}
+}
+
+func TestCodexPluginsCRUDAndToggle(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-5.4\"\n\n[plugins.\"demo@local\"]\nenabled = true\n")
+
+	orig := runCodexPluginCmd
+	t.Cleanup(func() { runCodexPluginCmd = orig })
+
+	var calls [][]string
+	enabledFlag := true
+	runCodexPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, slices.Clone(args))
+		switch args[0] {
+		case "list":
+			state := "true"
+			if !enabledFlag {
+				state = "false"
+			}
+			return []byte(`{"installed":[{"pluginId":"demo@local","name":"demo","marketplaceName":"local","version":"1.0.0","enabled":` + state + `}],"available":[]}`), nil
+		case "add", "remove", "marketplace":
+			return []byte(`{}`), nil
+		default:
+			return nil, rawError("unexpected cmd")
+		}
+	}
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	list, err := st.ListPlugins(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "demo@local" || !list[0].Enabled || list[0].Source != "local" {
+		t.Fatalf("ListPlugins = %+v (%v)", list, err)
+	}
+
+	enabledFlag = false
+	list, err = st.SetPluginEnabled(ctx, "demo@local", false)
+	if err != nil || len(list) != 1 || list[0].Enabled {
+		t.Fatalf("SetPluginEnabled(false) = %+v (%v)", list, err)
+	}
+	rawCfg := read(t, cfgPath)
+	if !strings.Contains(rawCfg, "enabled = false") || !strings.Contains(rawCfg, "gpt-5.4") {
+		t.Fatalf("SetPluginEnabled 破坏了 config.toml：\n%s", rawCfg)
+	}
+
+	if _, err := st.InstallPlugin(ctx, "foo@local"); err != nil {
+		t.Fatalf("InstallPlugin: %v", err)
+	}
+	if _, err := st.UninstallPlugin(ctx, "foo@local"); err != nil {
+		t.Fatalf("UninstallPlugin: %v", err)
+	}
+	if _, err := st.UpdatePlugin(ctx, "demo@local"); err != nil {
+		t.Fatalf("UpdatePlugin: %v", err)
+	}
+	// 验证实际调用了 add / remove / marketplace upgrade
+	var verbs []string
+	for _, c := range calls {
+		verbs = append(verbs, strings.Join(c, " "))
+	}
+	joined := strings.Join(verbs, "\n")
+	for _, want := range []string{"add foo@local --json", "remove foo@local --json", "marketplace upgrade local"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("缺少预期命令 %q，实际调用：\n%s", want, joined)
+		}
 	}
 }

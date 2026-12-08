@@ -645,3 +645,40 @@ func TestBranchTitle(t *testing.T) {
 		}
 	}
 }
+
+// Codex 支持从最后一轮末尾分支（Caps.Fork=true, Caps.Rewind=false），不能从中间轮剪断。
+func TestForkCodexLastTurnOnly(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c := h.conv(1, "a")
+	l := h.link(0)
+	h.feed(c, l, initLine("s1"),
+		`{"type":"user","uuid":"u1","message":{"role":"user","content":"一"}}`,
+		`{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"答一"}]}}`,
+		resultOK)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.settle(c)
+	h.feed(c, l,
+		`{"type":"user","uuid":"u2","message":{"role":"user","content":"二"}}`,
+		`{"type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"text","text":"答二"}]}}`,
+		resultOK)
+
+	// 中间轮不允许分支（Rewind=false）
+	firstAns := h.item(1, "answer", "答一")["id"]
+	bMid, _ := json.Marshal(map[string]any{"conv": "a", "as": "b", "last": firstAns})
+	if _, err := h.m.Request(1, "conv.fork", bMid); err != errForkHere {
+		t.Fatalf("Codex 中间轮分支应被拒：%v", err)
+	}
+
+	// 最后一轮末尾正常分支
+	lastAns := h.item(1, "answer", "答二")["id"]
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": lastAns})
+	bConv := h.conv(1, "b")
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "三"})
+	bl := h.link(1)
+	h.settle(bConv)
+	if !slices.Contains(h.starts[1].Args, "--fork-session") || !reflect.DeepEqual(sentTexts(bl), []string{"三"}) {
+		t.Fatalf("Codex 分支启动参数或首条消息不对：args=%q sent=%v", h.starts[1].Args, sentTexts(bl))
+	}
+}

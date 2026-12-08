@@ -152,11 +152,13 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.defaults.setEffort` | `model`（完整模型 ID，空串是顶层那一档）、`value`（空串是删掉） | 同上。Antigravity（非中转）只更新 `settings.json` 的 `model` 键为当前默认模型对应档位的原生展示名。 |
 | `config.defaults.setCompactWindow` | `value`（token 数，0 是删掉，最小 100000；Claude Code 写 `autoCompactWindow`，Codex 写 `model_context_window`） | 同上 |
 | `config.defaults.setAutoCompact` | `value`（布尔值） | 同上。写入 settings.json 的 `autoCompactEnabled`，与终端设置保持同步；不支持自动压缩的工具答出错 |
+| `config.defaults.setAutoCompactLimit` | `value`（token 数，0 是删掉）、可选 `scope`（空串、`"total"` 或 `"body_after_prefix"`） | 同上。写入或清除 Codex `~/.codex/config.toml` 的 `model_auto_compact_token_limit` 与 `model_auto_compact_token_limit_scope`；不支持自动压缩阈值的工具答出错 |
 | `config.memory.read` | `cwd`、`project` | 记忆页：自动记忆开关、CLAUDE.md、可选的项目（默认工作目录所在的排第一，worktree 算主仓库）、选中项目的 MEMORY.md 和每条记忆 |
 | `config.memory.readFile` | `path` | `{content, sha, exists}`；只认 CLAUDE.md 和记忆目录里的 .md |
 | `config.memory.writeFile` | `path`、`content`、`sha`（读到时的；原来不存在时空串）、`force` | `{sha}`；编辑期间被别人改过时 `{conflict: true}`，什么都不写 |
 | `config.memory.delete` | `path` | 删一条记忆，连同 MEMORY.md 里指向它的那一行 |
 | `config.memory.setAuto` | `on` | |
+| `config.memory.setAutoDream` | `on` | 开关 Claude Code 的自动整理记忆（`autoDreamEnabled`） |
 | `config.skills.list` | | `{user: [{name, title, description, enabled, valid}], synced: [{name, description, enabled}]}` |
 | `config.skills.import` | `fileName`、`zip`（base64）、`replace` | `{name, exists, existingDescription, replaced, enabled}`；同名的已有又没 `replace` 时 `exists` 为真，什么都不装 |
 | `config.skills.setEnabled` | `name`、`title`、`enabled` | 写 skillOverrides |
@@ -169,6 +171,9 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.permissions.add`、`config.permissions.remove` | `behavior`、`rule`、可选 `expectedVersion`，和 read 的参数 | 同 read |
 | `config.permissions.replace` | `old`、`new`（各是 `{behavior, rule}`）、可选 `expectedVersion`，和 read 的参数 | 同 read；`old` 已经不在了时出错 |
 | `config.permissions.bulk` | `group`（`{tools}` 或 `{server}`，两样都空时出错）、`enable`、可选 `expectedVersion`，和 read 的参数 | 同 read |
+| `config.permissions.setAutoMode` | `autoMode`（`{allow, environment, hard_deny, soft_deny}` 或 null）、可选 `expectedVersion`，和 read 的参数 | 同 read。仅 Claude Code 支持 |
+| `config.permissions.setAdditionalDirectories` | `directories`（路径字符串数组）、可选 `expectedVersion`，和 read 的参数 | 同 read。仅 Claude Code 支持 |
+| `config.permissions.setDisableBypassPermissions` | `value`（`""` 或 `"disable"`）、可选 `expectedVersion`，和 read 的参数 | 同 read。仅 Claude Code 支持 |
 | `config.mcp.list` | `cwd` | `[{name, scope, type, url, command, args, envKeys, headerKeys, bearer, authHeader, oauth, shadowedBy, state}]`，密钥只说有没有；被更高优先级同名服务器遮蔽时直接带 `state: {state: "shadowed", issue}` |
 | `config.mcp.status` | `cwd` | 慢。`claude mcp list` 的结果 `{servers: {"范围/名字": {state, issue}}, connectors}`（含被遮蔽服务器的 `shadowed` 终态）；`connectors` 每项 `{name, label, state}`，`name` 是它报的名字（`claude.ai Gmail`），`label` 是给人看的（去掉 `claude.ai ` 前缀的 `Gmail`） |
 | `config.mcp.tools` | `cwd`、`scope`、`name` | 慢。连上服务器取工具清单 `[{name, description}]`：HTTP、SSE 从主机连，stdio 经登录 shell 起 |

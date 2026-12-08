@@ -71,10 +71,12 @@ func parseAgyCred(data []byte) slotstore.CredInfo {
 		IDTokenEmail string `json:"id_token_email"`
 	}
 	_ = json.Unmarshal(data, &raw)
+	email := strings.TrimSpace(raw.IDTokenEmail)
 	return slotstore.CredInfo{
 		Valid:         true,
 		QuotaEligible: true,
-		AccountID:     strings.ToLower(strings.TrimSpace(raw.IDTokenEmail)),
+		AccountID:     strings.ToLower(email),
+		Email:         email,
 		DisplayName:   "Google OAuth",
 		DefaultPlan:   "Antigravity",
 	}

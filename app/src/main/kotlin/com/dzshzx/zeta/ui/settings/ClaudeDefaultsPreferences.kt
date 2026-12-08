@@ -166,6 +166,56 @@ internal fun PerModelEffortPreference(
     }
 }
 
+/** 「自动压缩阈值」下拉里给的几档（token 数，Codex）。 */
+internal val AutoCompactLimits: List<Long> =
+    listOf(100_000, 150_000, 200_000, 300_000, 400_000, 500_000)
+
+/** Codex 的「自动压缩阈值」（~/.codex/config.toml 的 model_auto_compact_token_limit）。 */
+@Composable
+internal fun AutoCompactLimitPreference(
+    backend: String,
+    harness: String = Harnesses.CODEX,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsAutoCompactLimit(),
+        choices = AutoCompactLimits.map { it.toString() to formatTokens(it) },
+        value = defaults?.autoCompactTokenLimit?.toString(),
+        unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
+        followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
+    ) { value ->
+        val tokens = value?.toLong()
+        val nextScope = if (tokens == null) "" else defaults?.autoCompactTokenLimitScope.orEmpty()
+        write { setAutoCompactLimit(tokens, nextScope) }
+    }
+}
+
+/** Codex 的「自动压缩计数范围」（model_auto_compact_token_limit_scope）：默认 / 全量上下文 / 前缀后正文。 */
+@Composable
+internal fun AutoCompactLimitScopePreference(
+    backend: String,
+    harness: String = Harnesses.CODEX,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val choices =
+        listOf(
+            "total" to Strings.settingsDefaultsAutoCompactScopeTotal(),
+            "body_after_prefix" to Strings.settingsDefaultsAutoCompactScopeBodyAfterPrefix(),
+        )
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsAutoCompactScope(),
+        choices = choices,
+        value = defaults?.autoCompactTokenLimitScope?.ifEmpty { null },
+        followLabel = Strings.settingsDefaultsAutoCompactScopeDefault(),
+    ) { value ->
+        write { setAutoCompactLimit(defaults?.autoCompactTokenLimit, value.orEmpty()) }
+    }
+}
+
 /** 「上下文窗口」下拉里给的几档（token 数）。 */
 internal val CompactWindows: List<Long> =
     listOf(200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000)

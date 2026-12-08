@@ -5,7 +5,11 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.McpNames
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -136,6 +140,84 @@ class ToolPermissionsDetailTest : ShotTest() {
         }
     }
 
+    /** Claude 模式展示高级权限设置并支持切换禁用完全放行；Antigravity 模式不展示该分组。 */
+    @Test
+    fun permissionExtrasShownOnlyForClaudeAndToggleDisableBypass() {
+        var loaded = false
+        var disableValue: String? = null
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.permissions.read") {
+                    loaded = true
+                    Json.parseToJsonElement(EXTRAS_VIEW)
+                }
+                .onCore("config.permissions.setDisableBypassPermissions") { params ->
+                    disableValue = params.str("value")
+                    Json.parseToJsonElement(EXTRAS_VIEW_DISABLED)
+                }
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ToolPermissionsScreen(
+                        backend = Backends.LOCAL,
+                        harness = Harnesses.CLAUDE,
+                        onBack = {},
+                    )
+                }
+            }
+            awaitUi { loaded && present(hasText(Strings.setupToolPermMoreBuiltin())) }
+            compose.scrollListTo(Strings.setupToolPermDisableBypassTitle())
+            assertTrue(present(hasText(Strings.setupToolPermExtrasTitle())))
+            assertTrue(present(hasText(Strings.setupToolPermAdditionalDirsTitle())))
+            assertTrue(present(hasText(Strings.setupToolPermAutoModeTitle())))
+            compose.onNodeWithText(Strings.setupToolPermDisableBypassTitle()).performClick()
+            awaitUi { disableValue == "disable" }
+        }
+    }
+
+    /** 记忆页在 Claude 下展示自动整理记忆开关，切换时发送 config.memory.setAutoDream。 */
+    @Test
+    fun claudeMemoryAutoDreamToggleCallsRpc() {
+        var loaded = false
+        var dreamOn: Boolean? = null
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.memory.read") {
+                    loaded = true
+                    Json.parseToJsonElement(MEMORY_VIEW)
+                }
+                .onCore("config.memory.setAutoDream") { params ->
+                    dreamOn = params.bool("on")
+                    Json.parseToJsonElement("{}")
+                }
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ClaudeMemoryScreen(
+                        backend = Backends.LOCAL,
+                        harness = Harnesses.CLAUDE,
+                        onBack = {},
+                    )
+                }
+            }
+            awaitUi { loaded && present(hasText(Strings.setupMemoryAutoDream())) }
+            compose.scrollListTo(Strings.setupMemoryAutoDream())
+            assertTrue(present(hasText(Strings.setupMemoryAutoDream())))
+            compose.onNodeWithText(Strings.setupMemoryAutoDream()).performClick()
+            awaitUi { dreamOn == true }
+        }
+    }
+
     private companion object {
         const val SERVER = "gh"
         const val SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"project"}]}"""
@@ -145,5 +227,11 @@ class ToolPermissionsDetailTest : ShotTest() {
         const val USER_SERVERS = """{"servers":[{"name":"gh","rule":"mcp__gh","scope":"user"}]}"""
         const val USER_FOCUS = """{"focus":{"name":"gh","rule":"mcp__gh","scope":"user"}}"""
         const val TOOLS = """[{"name":"create_issue","description":"Open a new issue"}]"""
+        const val EXTRAS_VIEW =
+            """{"servers":[],"additionalDirectories":["/opt/shared"],"autoMode":{"allow":["Read"]},"disableBypassPermissionsMode":""}"""
+        const val EXTRAS_VIEW_DISABLED =
+            """{"servers":[],"additionalDirectories":["/opt/shared"],"autoMode":{"allow":["Read"]},"disableBypassPermissionsMode":"disable"}"""
+        const val MEMORY_VIEW =
+            """{"autoMemory":true,"autoDream":false,"forcedOff":false,"instructions":{"path":"/h/.claude/CLAUDE.md","exists":true,"size":10},"projects":[],"files":[]}"""
     }
 }

@@ -17653,4 +17653,207 @@ object Strings {
      * 手机操作页里各设备 MCP 安装分组的底部说明。
      */
     fun settingsPhoneMcpFooter(): String = catalog.say("settingsPhoneMcpFooter")
+
+    /**
+     * 「启用钩子」
+     *
+     * 仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。
+     */
+    fun setupAgyHooksGlobalEnable(): String = catalog.say("setupAgyHooksGlobalEnable")
+
+    /**
+     * 「关闭后将停用所有已配置的钩子」
+     *
+     * 钩子页顶部全局启停开关的说明。
+     */
+    fun setupAgyHooksGlobalEnableSummary(): String = catalog.say("setupAgyHooksGlobalEnableSummary")
+
+    /**
+     * 「高级权限设置」
+     *
+     * 工具权限页里展示额外权限设置（禁用完全放行、额外工作目录、自动判断规则集）的分组标题。
+     */
+    fun setupToolPermExtrasTitle(): String = catalog.say("setupToolPermExtrasTitle")
+
+    /**
+     * 「禁用完全放行模式」
+     *
+     * 禁用 bypassPermissions 模式的开关标题。
+     */
+    fun setupToolPermDisableBypassTitle(): String = catalog.say("setupToolPermDisableBypassTitle")
+
+    /**
+     * 「开启后将禁止使用完全放行（bypassPermissions）权限模式」
+     *
+     * 禁用 bypassPermissions 模式开关的说明。
+     */
+    fun setupToolPermDisableBypassSummary(): String = catalog.say("setupToolPermDisableBypassSummary")
+
+    /**
+     * 「额外工作目录」
+     *
+     * 配置 permissions.additionalDirectories 的设置项标题与编辑弹窗标题。
+     */
+    fun setupToolPermAdditionalDirsTitle(): String = catalog.say("setupToolPermAdditionalDirsTitle")
+
+    /**
+     * 「允许工具在当前项目之外访问的目录列表」
+     *
+     * 尚未配置额外工作目录时的说明文字。
+     */
+    fun setupToolPermAdditionalDirsSummary(): String = catalog.say("setupToolPermAdditionalDirsSummary")
+
+    /**
+     * 「每行输入一个目录路径」
+     *
+     * 额外工作目录多行输入框的占位提示。
+     */
+    fun setupToolPermAdditionalDirsHint(): String = catalog.say("setupToolPermAdditionalDirsHint")
+
+    /**
+     * 「{count, plural, other {# 个目录}}」
+     *
+     * 额外工作目录行右侧展示的已配置目录数量。
+     */
+    fun setupToolPermDirCount(count: Int): String = catalog.say("setupToolPermDirCount", mapOf("count" to count))
+
+    /**
+     * 「自动判断规则集」
+     *
+     * 配置顶层 autoMode 规则集的设置项标题与编辑弹窗标题。
+     */
+    fun setupToolPermAutoModeTitle(): String = catalog.say("setupToolPermAutoModeTitle")
+
+    /**
+     * 「配置自动判断模式（autoMode）的放行、环境与拒绝规则」
+     *
+     * 尚未配置 autoMode 规则集时的说明文字。
+     */
+    fun setupToolPermAutoModeSummary(): String = catalog.say("setupToolPermAutoModeSummary")
+
+    /**
+     * 「已配置」
+     *
+     * 配置项已有值时在行尾显示的简短状态。
+     */
+    fun setupToolPermConfigured(): String = catalog.say("setupToolPermConfigured")
+
+    /**
+     * 「允许规则（allow）」
+     *
+     * autoMode 编辑弹窗里 allow 规则列表的字段名。
+     */
+    fun setupToolPermAutoModeAllow(): String = catalog.say("setupToolPermAutoModeAllow")
+
+    /**
+     * 「环境规则（environment）」
+     *
+     * autoMode 编辑弹窗里 environment 规则列表的字段名。
+     */
+    fun setupToolPermAutoModeEnvironment(): String = catalog.say("setupToolPermAutoModeEnvironment")
+
+    /**
+     * 「强制拒绝（hard_deny）」
+     *
+     * autoMode 编辑弹窗里 hard_deny 规则列表的字段名。
+     */
+    fun setupToolPermAutoModeHardDeny(): String = catalog.say("setupToolPermAutoModeHardDeny")
+
+    /**
+     * 「软拒绝（soft_deny）」
+     *
+     * autoMode 编辑弹窗里 soft_deny 规则列表的字段名。
+     */
+    fun setupToolPermAutoModeSoftDeny(): String = catalog.say("setupToolPermAutoModeSoftDeny")
+
+    /**
+     * 「每行输入一条规则，全部留空可清除配置」
+     *
+     * autoMode 编辑弹窗里各规则多行输入框的占位提示。
+     */
+    fun setupToolPermAutoModeHint(): String = catalog.say("setupToolPermAutoModeHint")
+
+    /**
+     * 「允许 {count}」
+     *
+     * autoMode 行摘要里 allow 规则条数的分段。
+     */
+    fun setupToolPermAutoModeStatAllow(count: Int): String = catalog.say("setupToolPermAutoModeStatAllow", mapOf("count" to count))
+
+    /**
+     * 「环境 {count}」
+     *
+     * autoMode 行摘要里 environment 规则条数的分段。
+     */
+    fun setupToolPermAutoModeStatEnv(count: Int): String = catalog.say("setupToolPermAutoModeStatEnv", mapOf("count" to count))
+
+    /**
+     * 「强制拒绝 {count}」
+     *
+     * autoMode 行摘要里 hard_deny 规则条数的分段。
+     */
+    fun setupToolPermAutoModeStatHardDeny(count: Int): String = catalog.say("setupToolPermAutoModeStatHardDeny", mapOf("count" to count))
+
+    /**
+     * 「软拒绝 {count}」
+     *
+     * autoMode 行摘要里 soft_deny 规则条数的分段。
+     */
+    fun setupToolPermAutoModeStatSoftDeny(count: Int): String = catalog.say("setupToolPermAutoModeStatSoftDeny", mapOf("count" to count))
+
+    /**
+     * 「自动整理记忆」
+     *
+     * 记忆页自动记忆分组里 autoDreamEnabled 的开关标题。
+     */
+    fun setupMemoryAutoDream(): String = catalog.say("setupMemoryAutoDream")
+
+    /**
+     * 「空闲时自动回顾并精简已有记忆」
+     *
+     * 记忆页自动整理记忆开关的说明。
+     */
+    fun setupMemoryAutoDreamSummary(): String = catalog.say("setupMemoryAutoDreamSummary")
+
+    /**
+     * 「自动压缩阈值」
+     *
+     * 主机页新对话默认里 Codex 自动压缩阈值（model_auto_compact_token_limit）的标题。
+     */
+    fun settingsDefaultsAutoCompactLimit(): String = catalog.say("settingsDefaultsAutoCompactLimit")
+
+    /**
+     * 「默认」
+     *
+     * 自动压缩阈值未显式配置（清除覆盖、使用默认）的选项名。
+     */
+    fun settingsDefaultsAutoCompactLimitDefault(): String = catalog.say("settingsDefaultsAutoCompactLimitDefault")
+
+    /**
+     * 「自动压缩计数范围」
+     *
+     * 主机页新对话默认里 Codex 自动压缩计数范围（model_auto_compact_token_limit_scope）的标题。
+     */
+    fun settingsDefaultsAutoCompactScope(): String = catalog.say("settingsDefaultsAutoCompactScope")
+
+    /**
+     * 「默认」
+     *
+     * 自动压缩计数范围使用内置默认时的选项名。
+     */
+    fun settingsDefaultsAutoCompactScopeDefault(): String = catalog.say("settingsDefaultsAutoCompactScopeDefault")
+
+    /**
+     * 「全量上下文」
+     *
+     * 自动压缩计数范围选项 total（按全量上下文 token 计数）。
+     */
+    fun settingsDefaultsAutoCompactScopeTotal(): String = catalog.say("settingsDefaultsAutoCompactScopeTotal")
+
+    /**
+     * 「前缀后正文」
+     *
+     * 自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。
+     */
+    fun settingsDefaultsAutoCompactScopeBodyAfterPrefix(): String = catalog.say("settingsDefaultsAutoCompactScopeBodyAfterPrefix")
 }

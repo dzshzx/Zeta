@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -271,8 +272,12 @@ func agentDraftEqual(a, b agentDraft) bool {
 		a.allTools == b.allTools && slices.Equal(a.tools(), b.tools())
 }
 
-// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档。
+// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档；
+// 工具采用 per_model 分档导致描述的 effort_levels 为空时，回退到通用思考强度档位（sessionproto.EffortLevels）。
 func agentEfforts(levels []string) []option {
+	if len(levels) == 0 {
+		levels = sessionproto.EffortLevels
+	}
 	out := []option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {
 		out = append(out, option{v, func() string { return effortLabel(v) }})

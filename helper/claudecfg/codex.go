@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -27,19 +29,30 @@ func codexSkillsDir(home string) string        { return codexDir(home) + "/skill
 func codexAgentsDir(home string) string        { return codexDir(home) + "/agents" }
 func codexModelsCachePath(home string) string  { return codexDir(home) + "/models_cache.json" }
 
-var codexAgentKnown = []string{"name", "description", "model", "tools"}
+var codexAgentKnown = []string{"name", "description", "model", "model_reasoning_effort", "developer_instructions"}
+
+func readPositiveInt64(s *object, key string) int64 {
+	if n, ok := s.vals[key].(json.Number); ok {
+		if v, err := strconv.ParseInt(n.String(), 10, 64); err == nil && v > 0 {
+			return v
+		}
+	}
+	return 0
+}
 
 func codexDefaultsOf(s *object) Defaults {
 	approval := nonBlank(s, "approval_policy")
 	sandbox := nonBlank(s, "sandbox_mode")
 	return Defaults{
-		Model:          nonBlank(s, "model"),
-		Effort:         nonBlank(s, "model_reasoning_effort"),
-		CompactWindow:  readCompactWindow(s, "model_context_window"),
-		PermissionMode: harnessdef.CodexPolicyToMode(approval, sandbox),
-		ApprovalPolicy: approval,
-		SandboxMode:    sandbox,
-		Efforts:        []ModelEffort{},
+		Model:                      nonBlank(s, "model"),
+		Effort:                     nonBlank(s, "model_reasoning_effort"),
+		CompactWindow:              readCompactWindow(s, "model_context_window"),
+		PermissionMode:             harnessdef.CodexPolicyToMode(approval, sandbox),
+		ApprovalPolicy:             approval,
+		SandboxMode:                sandbox,
+		AutoCompactTokenLimit:      readPositiveInt64(s, "model_auto_compact_token_limit"),
+		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
+		Efforts:                    []ModelEffort{},
 	}
 }
 
@@ -283,14 +296,152 @@ func (s *Store) checkCodexEditable(path string) error {
 	return locales.Err("cfgNotEditable")
 }
 
+// codexSkillDisabledMap 从 ~/.codex/config.toml 的 [[skills.config]] 提取被显式禁用的路径和名称。
+func codexSkillDisabledMap(cfg *object) (disabledPaths, disabledNames map[string]bool) {
+	disabledPaths = map[string]bool{}
+	disabledNames = map[string]bool{}
+	if cfg == nil {
+		return disabledPaths, disabledNames
+	}
+	skillsObj := cfg.obj("skills")
+	if skillsObj == nil {
+		return disabledPaths, disabledNames
+	}
+	list, _ := skillsObj.vals["config"].([]any)
+	for _, raw := range list {
+		item, ok := raw.(*object)
+		if !ok {
+			continue
+		}
+		enabled, hasEnabled := item.vals["enabled"].(bool)
+		if !hasEnabled {
+			continue
+		}
+		if p := nonBlank(item, "path"); p != "" {
+			clean := filepath.Clean(p)
+			if !enabled {
+				disabledPaths[clean] = true
+			} else {
+				delete(disabledPaths, clean)
+			}
+		}
+		if n := nonBlank(item, "name"); n != "" {
+			if !enabled {
+				disabledNames[n] = true
+			} else {
+				delete(disabledNames, n)
+			}
+		}
+	}
+	return disabledPaths, disabledNames
+}
+
+func isCodexSkillEnabled(dir, name, title string, disabledPaths, disabledNames map[string]bool) bool {
+	if disabledPaths[filepath.Clean(filepath.Join(dir, name, "SKILL.md"))] {
+		return false
+	}
+	if disabledNames[name] || (title != "" && disabledNames[title]) {
+		return false
+	}
+	return true
+}
+
+func (st *Store) codexSkillEnabled(name string) bool {
+	disabledPaths, disabledNames := codexSkillDisabledMap(st.lenientSettings())
+	return isCodexSkillEnabled(codexSkillsDir(st.Home()), name, "", disabledPaths, disabledNames)
+}
+
+func codexSkillConfigMatcher(s Skill, skillPath string) func(*object) bool {
+	return func(item *object) bool {
+		if p := nonBlank(item, "path"); p != "" && filepath.Clean(p) == skillPath {
+			return true
+		}
+		n := nonBlank(item, "name")
+		return n != "" && (n == s.Name || (s.Title != "" && n == s.Title))
+	}
+}
+
+func removeCodexSkillEntries(cfg *object, matches func(*object) bool) {
+	skillsObj := cfg.obj("skills")
+	if skillsObj == nil {
+		return
+	}
+	list, _ := skillsObj.vals["config"].([]any)
+	if len(list) == 0 {
+		return
+	}
+	kept := make([]any, 0, len(list))
+	for _, raw := range list {
+		if item, ok := raw.(*object); ok && matches(item) {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	if len(kept) > 0 {
+		skillsObj.set("config", kept)
+		return
+	}
+	skillsObj.del("config")
+	if skillsObj.len() == 0 {
+		cfg.del("skills")
+	}
+}
+
+func disableCodexSkillEntry(cfg *object, s Skill, skillPath string, matches func(*object) bool) {
+	skillsObj := cfg.obj("skills")
+	if skillsObj == nil {
+		skillsObj = newObject()
+		cfg.set("skills", skillsObj)
+	}
+	list, _ := skillsObj.vals["config"].([]any)
+	updated := false
+	for _, raw := range list {
+		if item, ok := raw.(*object); ok && matches(item) {
+			item.set("enabled", false)
+			updated = true
+		}
+	}
+	if !updated {
+		entry := newObject()
+		if _, statErr := os.Stat(skillPath); statErr == nil {
+			entry.set("path", skillPath)
+		} else {
+			entry.set("name", s.Name)
+		}
+		entry.set("enabled", false)
+		list = append(slices.Clone(list), entry)
+	}
+	skillsObj.set("config", list)
+}
+
+func (st *Store) setCodexSkillEnabled(s Skill, enabled bool) error {
+	skillPath := filepath.Clean(filepath.Join(codexSkillsDir(st.Home()), s.Name, "SKILL.md"))
+	matches := codexSkillConfigMatcher(s, skillPath)
+	_, err := st.updateSettings(func(cfg *object) error {
+		if enabled {
+			removeCodexSkillEntries(cfg, matches)
+			return nil
+		}
+		disableCodexSkillEntry(cfg, s, skillPath, matches)
+		return nil
+	})
+	return err
+}
+
+func (st *Store) cleanCodexSkillConfig(name string) error {
+	return st.setCodexSkillEnabled(Skill{Name: name}, true)
+}
+
 // codexSkills 扫描 ~/.codex/skills（用户技能）以及工作区/.agents/skills、~/.agents/skills、~/.codex/skills/.system（只读技能）。
 func (s *Store) codexSkills(cwd string) Skills {
+	disabledPaths, disabledNames := codexSkillDisabledMap(s.lenientSettings())
 	out := Skills{User: []Skill{}, Synced: []SyncedSkill{}}
 	seen := map[string]bool{}
 	skipDot := func(name string) bool { return strings.HasPrefix(name, ".") }
 
 	primary := codexSkillsDir(s.Home())
 	for _, sk := range readSkillDir(primary, nil, skipDot) {
+		sk.Enabled = isCodexSkillEnabled(primary, sk.Name, sk.Title, disabledPaths, disabledNames)
 		seen[sk.Name] = true
 		out.User = append(out.User, sk)
 	}
@@ -311,7 +462,7 @@ func (s *Store) codexSkills(cwd string) Skills {
 			out.Synced = append(out.Synced, SyncedSkill{
 				Name:        sk.Name,
 				Description: sk.Description,
-				Enabled:     true,
+				Enabled:     isCodexSkillEnabled(d, sk.Name, sk.Title, disabledPaths, disabledNames),
 			})
 		}
 	}

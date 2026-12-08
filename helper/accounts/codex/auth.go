@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -26,6 +27,7 @@ type AuthStatus struct {
 	HasAPIKey   bool
 	HasTokens   bool
 	AccountID   string
+	Email       string
 	LastRefresh string
 }
 
@@ -65,14 +67,54 @@ func ParseAuthStatus(data []byte) AuthStatus {
 	hasTokens := isNonEmptyJSONValue(raw.Tokens)
 	mode := parseAuthMode(raw.AuthMode, hasTokens, hasKey)
 	accountID := parseAccountID(mode, raw.Tokens, raw.APIKey)
+	email := parseTokenEmail(mode, raw.Tokens)
 	return AuthStatus{
 		LoggedIn:    mode != AuthNone,
 		Mode:        mode,
 		HasAPIKey:   hasKey,
 		HasTokens:   hasTokens,
 		AccountID:   accountID,
+		Email:       email,
 		LastRefresh: strings.TrimSpace(raw.LastRefresh),
 	}
+}
+
+func parseTokenEmail(mode AuthMode, rawTokens json.RawMessage) string {
+	if mode != AuthChatGPT {
+		return ""
+	}
+	var tokens struct {
+		IDToken string `json:"id_token"`
+	}
+	if json.Unmarshal(rawTokens, &tokens) != nil {
+		return ""
+	}
+	return parseJWTEmail(tokens.IDToken)
+}
+
+// parseJWTEmail 只读解码 JWT payload 中的 email 声明，不校验签名，也不保留或输出任何令牌原文。
+func parseJWTEmail(token string) string {
+	first := strings.IndexByte(token, '.')
+	if first < 0 {
+		return ""
+	}
+	rest := token[first+1:]
+	second := strings.IndexByte(rest, '.')
+	if second <= 0 {
+		return ""
+	}
+	seg := strings.TrimRight(rest[:second], "=")
+	payload, err := base64.RawURLEncoding.DecodeString(seg)
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Email string `json:"email"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return ""
+	}
+	return strings.TrimSpace(claims.Email)
 }
 
 func parseAccountID(mode AuthMode, rawTokens, rawAPIKey json.RawMessage) string {

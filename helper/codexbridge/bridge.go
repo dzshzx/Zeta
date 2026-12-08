@@ -463,14 +463,8 @@ func (b *bridge) controlGetUsage(reqID string) {
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{}); err == nil {
 			if formatted, ferr := codexacct.FormatUsageFromRaw(acctRaw, limitsRaw); ferr == nil {
-				var acct struct {
-					Account *struct {
-						Email    string `json:"email"`
-						PlanType string `json:"planType"`
-					} `json:"account"`
-				}
-				if json.Unmarshal(acctRaw, &acct) == nil && acct.Account != nil && (acct.Account.Email != "" || acct.Account.PlanType != "") {
-					codexacct.SaveCurrentMeta(b.home, acct.Account.Email, acct.Account.PlanType)
+				if email, plan := codexacct.ExtractUsageMeta(acctRaw, limitsRaw); email != "" || plan != "" {
+					codexacct.SaveCurrentMeta(b.home, email, plan)
 				}
 				b.PostToLoop(func() { b.ReplyControlSuccess(reqID, formatted) })
 				return

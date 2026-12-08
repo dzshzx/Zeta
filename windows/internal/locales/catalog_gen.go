@@ -14684,13 +14684,13 @@ func (msgs Messages) ClaudecfgAgyTrustedWorkspacesFooter() string {
 // ClaudecfgAgyPlugins says "插件"
 // in the language the app shows.
 //
-// Antigravity 插件管理页标题与入口。
+// 插件管理页标题与入口。
 func ClaudecfgAgyPlugins() string { return In(i18n.Locale()).ClaudecfgAgyPlugins() }
 
 // ClaudecfgAgyPlugins says "插件"
 // in the language of msgs.
 //
-// Antigravity 插件管理页标题与入口。
+// 插件管理页标题与入口。
 func (msgs Messages) ClaudecfgAgyPlugins() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPlugins", nil)
 }
@@ -14709,13 +14709,13 @@ func (msgs Messages) ClaudecfgAgyPluginsLoadFailed() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPluginsLoadFailed", nil)
 }
 
-// ClaudecfgAgyPluginsFooter says "通过本机 agy plugin 命令管理已安装的插件。"
+// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装与卸载。"
 // in the language the app shows.
 //
 // 插件页底部说明。
 func ClaudecfgAgyPluginsFooter() string { return In(i18n.Locale()).ClaudecfgAgyPluginsFooter() }
 
-// ClaudecfgAgyPluginsFooter says "通过本机 agy plugin 命令管理已安装的插件。"
+// ClaudecfgAgyPluginsFooter says "管理该设备上已安装的插件，支持启用、停用、安装与卸载。"
 // in the language of msgs.
 //
 // 插件页底部说明。
@@ -16493,4 +16493,390 @@ func DirPickerOfflineHint() string { return In(i18n.Locale()).DirPickerOfflineHi
 // 目录选择器连不上设备时列表区重试按钮下方的辅助提示。
 func (msgs Messages) DirPickerOfflineHint() string {
 	return Catalog.Format(msgs.locale, "dirPickerOfflineHint", nil)
+}
+
+// ClaudecfgHooksGlobalEnable says "启用全部钩子"
+// in the language the app shows.
+//
+// 钩子页顶部的全局启停开关标题（仅支持全局开关的工具显示）。
+func ClaudecfgHooksGlobalEnable() string { return In(i18n.Locale()).ClaudecfgHooksGlobalEnable() }
+
+// ClaudecfgHooksGlobalEnable says "启用全部钩子"
+// in the language of msgs.
+//
+// 钩子页顶部的全局启停开关标题（仅支持全局开关的工具显示）。
+func (msgs Messages) ClaudecfgHooksGlobalEnable() string {
+	return Catalog.Format(msgs.locale, "claudecfgHooksGlobalEnable", nil)
+}
+
+// ClaudecfgHooksGlobalEnableSummary says "关闭后暂停执行所有钩子，配置条目仍保留"
+// in the language the app shows.
+//
+// 钩子页顶部全局启停开关的说明。
+func ClaudecfgHooksGlobalEnableSummary() string {
+	return In(i18n.Locale()).ClaudecfgHooksGlobalEnableSummary()
+}
+
+// ClaudecfgHooksGlobalEnableSummary says "关闭后暂停执行所有钩子，配置条目仍保留"
+// in the language of msgs.
+//
+// 钩子页顶部全局启停开关的说明。
+func (msgs Messages) ClaudecfgHooksGlobalEnableSummary() string {
+	return Catalog.Format(msgs.locale, "claudecfgHooksGlobalEnableSummary", nil)
+}
+
+// ClaudecfgAutoDreamEnable says "自动整理记忆"
+// in the language the app shows.
+//
+// 记忆页「自动整理记忆」开关的标题。
+func ClaudecfgAutoDreamEnable() string { return In(i18n.Locale()).ClaudecfgAutoDreamEnable() }
+
+// ClaudecfgAutoDreamEnable says "自动整理记忆"
+// in the language of msgs.
+//
+// 记忆页「自动整理记忆」开关的标题。
+func (msgs Messages) ClaudecfgAutoDreamEnable() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoDreamEnable", nil)
+}
+
+// ClaudecfgAutoDreamSummary says "定期归纳和精简已记录的自动记忆，对所有项目生效"
+// in the language the app shows.
+//
+// 记忆页「自动整理记忆」开关的说明。
+func ClaudecfgAutoDreamSummary() string { return In(i18n.Locale()).ClaudecfgAutoDreamSummary() }
+
+// ClaudecfgAutoDreamSummary says "定期归纳和精简已记录的自动记忆，对所有项目生效"
+// in the language of msgs.
+//
+// 记忆页「自动整理记忆」开关的说明。
+func (msgs Messages) ClaudecfgAutoDreamSummary() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoDreamSummary", nil)
+}
+
+// ClaudecfgPermAdvanced says "高级权限设置"
+// in the language the app shows.
+//
+// 工具权限页的高级权限设置分组标题。
+func ClaudecfgPermAdvanced() string { return In(i18n.Locale()).ClaudecfgPermAdvanced() }
+
+// ClaudecfgPermAdvanced says "高级权限设置"
+// in the language of msgs.
+//
+// 工具权限页的高级权限设置分组标题。
+func (msgs Messages) ClaudecfgPermAdvanced() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAdvanced", nil)
+}
+
+// ClaudecfgPermDisableBypass says "禁用跳过权限模式"
+// in the language the app shows.
+//
+// 工具权限页「禁用跳过权限模式」开关的标题。
+func ClaudecfgPermDisableBypass() string { return In(i18n.Locale()).ClaudecfgPermDisableBypass() }
+
+// ClaudecfgPermDisableBypass says "禁用跳过权限模式"
+// in the language of msgs.
+//
+// 工具权限页「禁用跳过权限模式」开关的标题。
+func (msgs Messages) ClaudecfgPermDisableBypass() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermDisableBypass", nil)
+}
+
+// ClaudecfgPermDisableBypassSummary says "禁止使用完全放行（bypassPermissions）模式"
+// in the language the app shows.
+//
+// 工具权限页「禁用跳过权限模式」开关的说明。
+func ClaudecfgPermDisableBypassSummary() string {
+	return In(i18n.Locale()).ClaudecfgPermDisableBypassSummary()
+}
+
+// ClaudecfgPermDisableBypassSummary says "禁止使用完全放行（bypassPermissions）模式"
+// in the language of msgs.
+//
+// 工具权限页「禁用跳过权限模式」开关的说明。
+func (msgs Messages) ClaudecfgPermDisableBypassSummary() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermDisableBypassSummary", nil)
+}
+
+// ClaudecfgPermNotConfigured says "未配置"
+// in the language the app shows.
+//
+// 高级权限设置入口行尚未配置时的摘要。
+func ClaudecfgPermNotConfigured() string { return In(i18n.Locale()).ClaudecfgPermNotConfigured() }
+
+// ClaudecfgPermNotConfigured says "未配置"
+// in the language of msgs.
+//
+// 高级权限设置入口行尚未配置时的摘要。
+func (msgs Messages) ClaudecfgPermNotConfigured() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermNotConfigured", nil)
+}
+
+// ClaudecfgPermAdditionalDirs says "额外工作目录"
+// in the language the app shows.
+//
+// 工具权限页「额外工作目录」入口行与弹窗标题。
+func ClaudecfgPermAdditionalDirs() string { return In(i18n.Locale()).ClaudecfgPermAdditionalDirs() }
+
+// ClaudecfgPermAdditionalDirs says "额外工作目录"
+// in the language of msgs.
+//
+// 工具权限页「额外工作目录」入口行与弹窗标题。
+func (msgs Messages) ClaudecfgPermAdditionalDirs() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirs", nil)
+}
+
+// ClaudecfgPermAdditionalDirsCount says "已配置 {count} 个目录"
+// in the language the app shows.
+//
+// 工具权限页「额外工作目录」入口行的摘要；count
+// 是目录数。
+func ClaudecfgPermAdditionalDirsCount(count int) string {
+	return In(i18n.Locale()).ClaudecfgPermAdditionalDirsCount(count)
+}
+
+// ClaudecfgPermAdditionalDirsCount says "已配置 {count} 个目录"
+// in the language of msgs.
+//
+// 工具权限页「额外工作目录」入口行的摘要；count
+// 是目录数。
+func (msgs Messages) ClaudecfgPermAdditionalDirsCount(count int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsCount", map[string]any{"count": count})
+}
+
+// ClaudecfgPermAdditionalDirsHint says "每行填写一个目录路径，留空保存可清空。"
+// in the language the app shows.
+//
+// 额外工作目录弹窗中输入框的说明。
+func ClaudecfgPermAdditionalDirsHint() string {
+	return In(i18n.Locale()).ClaudecfgPermAdditionalDirsHint()
+}
+
+// ClaudecfgPermAdditionalDirsHint says "每行填写一个目录路径，留空保存可清空。"
+// in the language of msgs.
+//
+// 额外工作目录弹窗中输入框的说明。
+func (msgs Messages) ClaudecfgPermAdditionalDirsHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsHint", nil)
+}
+
+// ClaudecfgPermAdditionalDirsPlaceholder says "例如 /opt/shared"
+// in the language the app shows.
+//
+// 额外工作目录弹窗中输入框的占位提示。
+func ClaudecfgPermAdditionalDirsPlaceholder() string {
+	return In(i18n.Locale()).ClaudecfgPermAdditionalDirsPlaceholder()
+}
+
+// ClaudecfgPermAdditionalDirsPlaceholder says "例如 /opt/shared"
+// in the language of msgs.
+//
+// 额外工作目录弹窗中输入框的占位提示。
+func (msgs Messages) ClaudecfgPermAdditionalDirsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAdditionalDirsPlaceholder", nil)
+}
+
+// ClaudecfgPermAutoMode says "自动放行模式规则（autoMode）"
+// in the language the app shows.
+//
+// 工具权限页「自动放行模式规则」入口行与弹窗标题。
+func ClaudecfgPermAutoMode() string { return In(i18n.Locale()).ClaudecfgPermAutoMode() }
+
+// ClaudecfgPermAutoMode says "自动放行模式规则（autoMode）"
+// in the language of msgs.
+//
+// 工具权限页「自动放行模式规则」入口行与弹窗标题。
+func (msgs Messages) ClaudecfgPermAutoMode() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoMode", nil)
+}
+
+// ClaudecfgPermAutoModeSummary says "允许 {allow} · 环境 {env} · 硬拒绝 {hard} · 软拒绝 {soft}"
+// in the language the app shows.
+//
+// 工具权限页「自动放行模式规则」入口行的四组条目数摘要。
+func ClaudecfgPermAutoModeSummary(allow int, env int, hard int, soft int) string {
+	return In(i18n.Locale()).ClaudecfgPermAutoModeSummary(allow, env, hard, soft)
+}
+
+// ClaudecfgPermAutoModeSummary says "允许 {allow} · 环境 {env} · 硬拒绝 {hard} · 软拒绝 {soft}"
+// in the language of msgs.
+//
+// 工具权限页「自动放行模式规则」入口行的四组条目数摘要。
+func (msgs Messages) ClaudecfgPermAutoModeSummary(allow int, env int, hard int, soft int) string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeSummary", map[string]any{"allow": allow, "env": env, "hard": hard, "soft": soft})
+}
+
+// ClaudecfgPermAutoModeHint says "每行填写一条规则，四项全部留空并保存将清空 autoMode 配置。"
+// in the language the app shows.
+//
+// 自动放行模式规则弹窗顶部的说明。
+func ClaudecfgPermAutoModeHint() string { return In(i18n.Locale()).ClaudecfgPermAutoModeHint() }
+
+// ClaudecfgPermAutoModeHint says "每行填写一条规则，四项全部留空并保存将清空 autoMode 配置。"
+// in the language of msgs.
+//
+// 自动放行模式规则弹窗顶部的说明。
+func (msgs Messages) ClaudecfgPermAutoModeHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeHint", nil)
+}
+
+// ClaudecfgPermAutoModeLineHint says "每行一条规则（可选）"
+// in the language the app shows.
+//
+// 自动放行模式规则弹窗中多行输入框的占位提示。
+func ClaudecfgPermAutoModeLineHint() string { return In(i18n.Locale()).ClaudecfgPermAutoModeLineHint() }
+
+// ClaudecfgPermAutoModeLineHint says "每行一条规则（可选）"
+// in the language of msgs.
+//
+// 自动放行模式规则弹窗中多行输入框的占位提示。
+func (msgs Messages) ClaudecfgPermAutoModeLineHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeLineHint", nil)
+}
+
+// ClaudecfgPermAutoModeAllow says "允许（allow）"
+// in the language the app shows.
+//
+// autoMode 规则编辑弹窗中 allow 字段的标签。
+func ClaudecfgPermAutoModeAllow() string { return In(i18n.Locale()).ClaudecfgPermAutoModeAllow() }
+
+// ClaudecfgPermAutoModeAllow says "允许（allow）"
+// in the language of msgs.
+//
+// autoMode 规则编辑弹窗中 allow 字段的标签。
+func (msgs Messages) ClaudecfgPermAutoModeAllow() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeAllow", nil)
+}
+
+// ClaudecfgPermAutoModeEnv says "环境（environment）"
+// in the language the app shows.
+//
+// autoMode 规则编辑弹窗中 environment 字段的标签。
+func ClaudecfgPermAutoModeEnv() string { return In(i18n.Locale()).ClaudecfgPermAutoModeEnv() }
+
+// ClaudecfgPermAutoModeEnv says "环境（environment）"
+// in the language of msgs.
+//
+// autoMode 规则编辑弹窗中 environment 字段的标签。
+func (msgs Messages) ClaudecfgPermAutoModeEnv() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeEnv", nil)
+}
+
+// ClaudecfgPermAutoModeHardDeny says "硬拒绝（hard_deny）"
+// in the language the app shows.
+//
+// autoMode 规则编辑弹窗中 hard_deny 字段的标签。
+func ClaudecfgPermAutoModeHardDeny() string { return In(i18n.Locale()).ClaudecfgPermAutoModeHardDeny() }
+
+// ClaudecfgPermAutoModeHardDeny says "硬拒绝（hard_deny）"
+// in the language of msgs.
+//
+// autoMode 规则编辑弹窗中 hard_deny 字段的标签。
+func (msgs Messages) ClaudecfgPermAutoModeHardDeny() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeHardDeny", nil)
+}
+
+// ClaudecfgPermAutoModeSoftDeny says "软拒绝（soft_deny）"
+// in the language the app shows.
+//
+// autoMode 规则编辑弹窗中 soft_deny 字段的标签。
+func ClaudecfgPermAutoModeSoftDeny() string { return In(i18n.Locale()).ClaudecfgPermAutoModeSoftDeny() }
+
+// ClaudecfgPermAutoModeSoftDeny says "软拒绝（soft_deny）"
+// in the language of msgs.
+//
+// autoMode 规则编辑弹窗中 soft_deny 字段的标签。
+func (msgs Messages) ClaudecfgPermAutoModeSoftDeny() string {
+	return Catalog.Format(msgs.locale, "claudecfgPermAutoModeSoftDeny", nil)
+}
+
+// ClaudecfgAutoCompactLimit says "自动压缩阈值"
+// in the language the app shows.
+//
+// 新对话默认里的自动压缩阈值下拉。
+func ClaudecfgAutoCompactLimit() string { return In(i18n.Locale()).ClaudecfgAutoCompactLimit() }
+
+// ClaudecfgAutoCompactLimit says "自动压缩阈值"
+// in the language of msgs.
+//
+// 新对话默认里的自动压缩阈值下拉。
+func (msgs Messages) ClaudecfgAutoCompactLimit() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimit", nil)
+}
+
+// ClaudecfgAutoCompactLimitDefault says "默认"
+// in the language the app shows.
+//
+// 自动压缩阈值下拉的第一项：恢复工具默认。
+func ClaudecfgAutoCompactLimitDefault() string {
+	return In(i18n.Locale()).ClaudecfgAutoCompactLimitDefault()
+}
+
+// ClaudecfgAutoCompactLimitDefault says "默认"
+// in the language of msgs.
+//
+// 自动压缩阈值下拉的第一项：恢复工具默认。
+func (msgs Messages) ClaudecfgAutoCompactLimitDefault() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactLimitDefault", nil)
+}
+
+// ClaudecfgAutoCompactScope says "自动压缩计数范围"
+// in the language the app shows.
+//
+// 新对话默认里的自动压缩计数范围下拉。
+func ClaudecfgAutoCompactScope() string { return In(i18n.Locale()).ClaudecfgAutoCompactScope() }
+
+// ClaudecfgAutoCompactScope says "自动压缩计数范围"
+// in the language of msgs.
+//
+// 新对话默认里的自动压缩计数范围下拉。
+func (msgs Messages) ClaudecfgAutoCompactScope() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScope", nil)
+}
+
+// ClaudecfgAutoCompactScopeDefault says "默认"
+// in the language the app shows.
+//
+// 自动压缩计数范围下拉的第一项：恢复工具默认。
+func ClaudecfgAutoCompactScopeDefault() string {
+	return In(i18n.Locale()).ClaudecfgAutoCompactScopeDefault()
+}
+
+// ClaudecfgAutoCompactScopeDefault says "默认"
+// in the language of msgs.
+//
+// 自动压缩计数范围下拉的第一项：恢复工具默认。
+func (msgs Messages) ClaudecfgAutoCompactScopeDefault() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeDefault", nil)
+}
+
+// ClaudecfgAutoCompactScopeTotal says "全量上下文"
+// in the language the app shows.
+//
+// 自动压缩计数范围选项 total。
+func ClaudecfgAutoCompactScopeTotal() string {
+	return In(i18n.Locale()).ClaudecfgAutoCompactScopeTotal()
+}
+
+// ClaudecfgAutoCompactScopeTotal says "全量上下文"
+// in the language of msgs.
+//
+// 自动压缩计数范围选项 total。
+func (msgs Messages) ClaudecfgAutoCompactScopeTotal() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeTotal", nil)
+}
+
+// ClaudecfgAutoCompactScopeBodyAfterPrefix says "前缀后正文"
+// in the language the app shows.
+//
+// 自动压缩计数范围选项 body_after_prefix。
+func ClaudecfgAutoCompactScopeBodyAfterPrefix() string {
+	return In(i18n.Locale()).ClaudecfgAutoCompactScopeBodyAfterPrefix()
+}
+
+// ClaudecfgAutoCompactScopeBodyAfterPrefix says "前缀后正文"
+// in the language of msgs.
+//
+// 自动压缩计数范围选项 body_after_prefix。
+func (msgs Messages) ClaudecfgAutoCompactScopeBodyAfterPrefix() string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeBodyAfterPrefix", nil)
 }

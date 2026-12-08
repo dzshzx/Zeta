@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -406,5 +407,56 @@ func TestCodexStableAccountIDAndRefreshWriteback(t *testing.T) {
 	keyID1, keyID2 := ActiveAccountID(homeKey1), ActiveAccountID(homeKey2)
 	if keyID1 == "" || keyID1 != keyID2 || strings.Contains(keyID1, fakeKey) {
 		t.Fatalf("跨机 API Key AccountID 异常：%q vs %q", keyID1, keyID2)
+	}
+}
+
+func fakeJWT(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	body, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hdr + "." + base64.RawURLEncoding.EncodeToString(body) + ".dummy-sig-sentinel"
+}
+
+func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+
+	jwt := fakeJWT(t, map[string]any{"sub": "u1", "email": "codex.user@example.com"})
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-jwt-1","id_token":"`+jwt+`","access_token":"tok-secret"}}`)
+
+	st := ReadAuthStatus(home)
+	if st.Email != "codex.user@example.com" {
+		t.Fatalf("JWT email = %q, want codex.user@example.com", st.Email)
+	}
+	listed, err := host.List(ctx)
+	if err != nil || listed.Current == nil || listed.Current.Email != "codex.user@example.com" {
+		t.Fatalf("单账号 Codex 列表未显示 JWT 邮箱：%+v (%v)", listed.Current, err)
+	}
+	rawList, _ := json.Marshal(listed)
+	if bytes.Contains(rawList, []byte("dummy-sig-sentinel")) || bytes.Contains(rawList, []byte("tok-secret")) {
+		t.Fatalf("List 输出泄露令牌原文")
+	}
+
+	// 无 id_token 时，单账号无槽位经 SaveCurrentMeta 写入邮箱并在 List 回填。
+	home2 := t.TempDir()
+	host2 := NewHost(home2, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	writeAuthFile(t, home2, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-meta-1","access_token":"tok-2"}}`)
+	SaveCurrentMeta(home2, "meta@example.com", "ChatGPT Plus")
+	listed2, err := host2.List(ctx)
+	if err != nil || listed2.Current == nil || listed2.Current.Email != "meta@example.com" || listed2.Current.Plan != "ChatGPT Plus" {
+		t.Fatalf("无槽位 SaveCurrentMeta 回填失败：%+v (%v)", listed2.Current, err)
+	}
+
+	// ExtractUsageMeta 正确规范化套餐名并兼容仅 rateLimits 携带 planType。
+	email, plan := ExtractUsageMeta(
+		json.RawMessage(`{"account":{"type":"chatgpt","email":"from-rpc@example.com","planType":"plus"}}`),
+		json.RawMessage(`{"rateLimits":{"planType":"pro"}}`),
+	)
+	if email != "from-rpc@example.com" || plan != "ChatGPT Plus" {
+		t.Fatalf("ExtractUsageMeta = (%q, %q)", email, plan)
 	}
 }

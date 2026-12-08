@@ -15,16 +15,18 @@ import (
 // 服务器能整体设成允许、询问、拒绝；带参数的规则和认不出的写法列在“规则”里，可以改、删、加。每个状态都由那边按规则算好。
 
 type permState struct {
-	cwd      string // MCP 查询用的目录，不改变持久权限规则的用户级作用域
-	data     *coreapi.Permissions
-	loadErr  string
-	slot     *async.Slot // 整页读取的单飞槽
-	writeGen uint64
-	working  bool
-	showMore bool
-	bulk     *bulkRequest
-	edit     *ruleEdit
-	deleting *coreapi.Rule
+	cwd          string // MCP 查询用的目录，不改变持久权限规则的用户级作用域
+	data         *coreapi.Permissions
+	loadErr      string
+	slot         *async.Slot // 整页读取的单飞槽
+	writeGen     uint64
+	working      bool
+	showMore     bool
+	bulk         *bulkRequest
+	edit         *ruleEdit
+	dirsEdit     *dirsEdit
+	autoModeEdit *autoModeEdit
+	deleting     *coreapi.Rule
 
 	server    coreapi.ServerView // 点进去的那个 MCP 服务器
 	tools     []coreapi.McpTool
@@ -49,6 +51,25 @@ type ruleEdit struct {
 	problem  string
 	saving   bool
 	open     bool
+}
+
+// dirsEdit 是编辑额外工作目录（permissions.additionalDirectories）的对话框。
+type dirsEdit struct {
+	text    string
+	problem string
+	saving  bool
+	open    bool
+}
+
+// autoModeEdit 是编辑自动放行模式规则（autoMode）的对话框。
+type autoModeEdit struct {
+	allow       string
+	environment string
+	hardDeny    string
+	softDeny    string
+	problem     string
+	saving      bool
+	open        bool
 }
 
 // choiceValues 是工具一行右边下拉的四项。
@@ -227,6 +248,9 @@ func (p *Page) permissionsPage(c *ui.Context) {
 		p.builtinSection(c)
 		p.serversSection(c)
 		p.rulesSection(c)
+		if p.harness().Caps.PermissionExtras {
+			p.extrasSection(c)
+		}
 	})
 	p.permDialogs(c)
 }
@@ -323,6 +347,103 @@ func (p *Page) rulesSection(c *ui.Context) {
 	})
 }
 
+func (p *Page) extrasSection(c *ui.Context) {
+	s := &p.perm
+	d := s.data
+	widget.Group(c, locales.ClaudecfgPermAdvanced(), "", func(l *widget.List) {
+		bypassDisabled := d.DisableBypassPermissionsMode == "disable"
+		if l.SwitchRow("perm-disable-bypass", locales.ClaudecfgPermDisableBypass(), locales.ClaudecfgPermDisableBypassSummary(), &bypassDisabled, s.working) {
+			val := ""
+			if bypassDisabled {
+				val = "disable"
+			}
+			p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+				return p.opts.Core.SetDisableBypassPermissions(ctx, pv, val)
+			}, nil)
+		}
+		entry(l, "perm-additional-dirs", locales.ClaudecfgPermAdditionalDirs(), additionalDirsSummary(d.AdditionalDirectories), "", !s.working, func() {
+			s.dirsEdit = &dirsEdit{
+				text: strings.Join(d.AdditionalDirectories, "\n"),
+				open: true,
+			}
+		})
+		entry(l, "perm-auto-mode", locales.ClaudecfgPermAutoMode(), autoModeSummary(d.AutoMode), "", !s.working, func() {
+			e := &autoModeEdit{open: true}
+			if d.AutoMode != nil {
+				e.allow = strings.Join(d.AutoMode.Allow, "\n")
+				e.environment = strings.Join(d.AutoMode.Environment, "\n")
+				e.hardDeny = strings.Join(d.AutoMode.HardDeny, "\n")
+				e.softDeny = strings.Join(d.AutoMode.SoftDeny, "\n")
+			}
+			s.autoModeEdit = e
+		})
+	})
+}
+
+func additionalDirsSummary(dirs []string) string {
+	if len(dirs) == 0 {
+		return locales.ClaudecfgPermNotConfigured()
+	}
+	return locales.ClaudecfgPermAdditionalDirsCount(len(dirs))
+}
+
+func autoModeSummary(am *coreapi.AutoModeConfig) string {
+	if am == nil || (len(am.Allow) == 0 && len(am.Environment) == 0 && len(am.HardDeny) == 0 && len(am.SoftDeny) == 0) {
+		return locales.ClaudecfgPermNotConfigured()
+	}
+	return locales.ClaudecfgPermAutoModeSummary(len(am.Allow), len(am.Environment), len(am.HardDeny), len(am.SoftDeny))
+}
+
+func (p *Page) saveAdditionalDirs() {
+	e := p.perm.dirsEdit
+	if e == nil || e.saving {
+		return
+	}
+	dirs := envLines(e.text)
+	e.saving, e.problem = true, ""
+	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+		return p.opts.Core.SetAdditionalDirectories(ctx, pv, dirs)
+	}, func(err error) {
+		e.saving = false
+		if err != nil {
+			e.problem = err.Error()
+			return
+		}
+		e.open = false
+	})
+}
+
+func (p *Page) saveAutoMode() {
+	e := p.perm.autoModeEdit
+	if e == nil || e.saving {
+		return
+	}
+	allow := envLines(e.allow)
+	env := envLines(e.environment)
+	hard := envLines(e.hardDeny)
+	soft := envLines(e.softDeny)
+	var cfg *coreapi.AutoModeConfig
+	if len(allow) > 0 || len(env) > 0 || len(hard) > 0 || len(soft) > 0 {
+		cfg = &coreapi.AutoModeConfig{
+			Allow:       allow,
+			Environment: env,
+			HardDeny:    hard,
+			SoftDeny:    soft,
+		}
+	}
+	e.saving, e.problem = true, ""
+	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+		return p.opts.Core.SetAutoMode(ctx, pv, cfg)
+	}, func(err error) {
+		e.saving = false
+		if err != nil {
+			e.problem = err.Error()
+			return
+		}
+		e.open = false
+	})
+}
+
 func (p *Page) openRule(r *coreapi.Rule) {
 	e := &ruleEdit{original: r, behavior: coreapi.Allow, open: true}
 	if r != nil {
@@ -361,6 +482,18 @@ func (p *Page) permDialogs(c *ui.Context) {
 		p.ruleDialog(c, e)
 		if !e.open {
 			s.edit = nil
+		}
+	}
+	if e := s.dirsEdit; e != nil {
+		p.dirsDialog(c, e)
+		if !e.open {
+			s.dirsEdit = nil
+		}
+	}
+	if e := s.autoModeEdit; e != nil {
+		p.autoModeDialog(c, e)
+		if !e.open {
+			s.autoModeEdit = nil
 		}
 	}
 	if r := s.deleting; r != nil {
@@ -411,6 +544,79 @@ func (p *Page) ruleDialog(c *ui.Context, e *ruleEdit) {
 			label = locales.ClaudecfgPermSaving()
 		}
 		widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveRule)
+	})
+}
+
+func (p *Page) dirsDialog(c *ui.Context, e *dirsEdit) {
+	dialog(c, &e.open, locales.ClaudecfgPermAdditionalDirs(), func() {
+		widget.FormField(c, locales.ClaudecfgPermAdditionalDirs(), locales.ClaudecfgPermAdditionalDirsHint(), "", func() {
+			area(c.Key("perm-dirs"), &e.text, 4, 10).
+				Placeholder(locales.ClaudecfgPermAdditionalDirsPlaceholder()).
+				Label(locales.ClaudecfgPermAdditionalDirs()).
+				Disabled(e.saving).
+				FillWidth()
+		})
+		if e.problem != "" {
+			problemText(c, e.problem)
+		}
+	}, func() {
+		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(func() { e.open = false })
+		label := locales.CommonSave()
+		if e.saving {
+			label = locales.ClaudecfgPermSaving()
+		}
+		widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveAdditionalDirs)
+	})
+}
+
+func (p *Page) autoModeDialog(c *ui.Context, e *autoModeEdit) {
+	widget.WideDialog(c, &e.open, 560, func() {
+		widget.DialogTitle(c, locales.ClaudecfgPermAutoMode(), "")
+		ui.Scroll(c.Key("perm-automode-scroll")).FillWidth().MaxHeight(520).Shrink(1).Children(func() {
+			ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
+				ui.Text(c, locales.ClaudecfgPermAutoModeHint()).
+					FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary)
+				widget.FormField(c, locales.ClaudecfgPermAutoModeAllow(), "", "", func() {
+					area(c.Key("am-allow"), &e.allow, 2, 5).
+						Label(locales.ClaudecfgPermAutoModeAllow()).
+						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+						Disabled(e.saving).
+						FillWidth()
+				})
+				widget.FormField(c, locales.ClaudecfgPermAutoModeEnv(), "", "", func() {
+					area(c.Key("am-env"), &e.environment, 2, 5).
+						Label(locales.ClaudecfgPermAutoModeEnv()).
+						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+						Disabled(e.saving).
+						FillWidth()
+				})
+				widget.FormField(c, locales.ClaudecfgPermAutoModeHardDeny(), "", "", func() {
+					area(c.Key("am-hard-deny"), &e.hardDeny, 2, 5).
+						Label(locales.ClaudecfgPermAutoModeHardDeny()).
+						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+						Disabled(e.saving).
+						FillWidth()
+				})
+				widget.FormField(c, locales.ClaudecfgPermAutoModeSoftDeny(), "", "", func() {
+					area(c.Key("am-soft-deny"), &e.softDeny, 2, 5).
+						Label(locales.ClaudecfgPermAutoModeSoftDeny()).
+						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+						Disabled(e.saving).
+						FillWidth()
+				})
+				if e.problem != "" {
+					problemText(c, e.problem)
+				}
+			})
+		})
+		widget.ButtonBar(c, func() {
+			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(e.saving).OnClick(func() { e.open = false })
+			label := locales.CommonSave()
+			if e.saving {
+				label = locales.ClaudecfgPermSaving()
+			}
+			widget.DialogButton(c, label, widget.Recommend).Disabled(e.saving).OnClick(p.saveAutoMode)
+		})
 	})
 }
 

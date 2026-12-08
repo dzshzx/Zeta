@@ -21,7 +21,23 @@ func hooksFooter(f sessionproto.HarnessFiles) string {
 	return locales.ClaudecfgAgyHooksFooter(f.Hooks, f.ProjectHooks)
 }
 
-var agyHookEvents = []string{"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"}
+// hookEvents 返回当前工具支持的钩子生命周期事件清单；描述里未给时回退到 Antigravity 的默认清单。
+func hookEvents(h sessionproto.HarnessInfo) []string {
+	if len(h.HookEvents) > 0 {
+		return h.HookEvents
+	}
+	return sessionproto.AgyHookEvents
+}
+
+func defaultHookEvent(events []string) string {
+	if slices.Contains(events, "PreToolUse") {
+		return "PreToolUse"
+	}
+	if len(events) > 0 {
+		return events[0]
+	}
+	return "PreToolUse"
+}
 
 type hooksState struct {
 	view      *coreapi.AgyHooksView
@@ -56,15 +72,25 @@ func (p *Page) reloadHooks() {
 
 func (p *Page) hooksPage(c *ui.Context) {
 	s := &p.hooks
+	h := p.harness()
+	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
 	pageTitle(c, locales.ClaudecfgAgyHooks(), p.back, func() {
 		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(func() {
-			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: "PreToolUse"}
+			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: defaultHookEvent(hookEvents(h))}
 			s.timeoutIn = ""
 			s.editOpen = true
 		})
 	})
 	body(c, "agy-hooks", func() {
-		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(p.harness().Files), func(l *widget.List) {
+		if globalToggle && s.view != nil {
+			widget.Group(c, "", "", func(l *widget.List) {
+				on := !s.view.Disabled
+				if l.SwitchRow("hooks-global-enable", locales.ClaudecfgHooksGlobalEnable(), locales.ClaudecfgHooksGlobalEnableSummary(), &on, s.working) {
+					p.setHookEnabled("user", "*", on)
+				}
+			})
+		}
+		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(h.Files), func(l *widget.List) {
 			if s.load.render(l, locales.ClaudecfgAgyHooksLoadFailed(), func() {
 				if !s.working {
 					p.reloadHooks()
@@ -76,8 +102,8 @@ func (p *Page) hooksPage(c *ui.Context) {
 				emptyRow(l, locales.ClaudecfgAgyHooksEmpty(), "")
 				return
 			}
-			for _, h := range s.view.Hooks {
-				p.hookRow(c, l, h)
+			for _, hk := range s.view.Hooks {
+				p.hookRow(c, l, hk, globalToggle)
 			}
 		})
 	})
@@ -97,7 +123,7 @@ func hookScopeLabel(scope string) string {
 	}
 }
 
-func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
+func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, globalToggle bool) {
 	s := &p.hooks
 	scopeLabel := hookScopeLabel(h.Scope)
 	summary := scopeLabel
@@ -119,9 +145,11 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 			ui.Text(c, locales.ClaudecfgAgyHookReadOnly()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Tertiary)
 			return
 		}
-		on := h.Enabled
-		if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, scopeLabel)).Disabled(s.working).Changed() {
-			p.setHookEnabled(h.Scope, h.Name, on)
+		if !globalToggle {
+			on := h.Enabled
+			if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, scopeLabel)).Disabled(s.working).Changed() {
+				p.setHookEnabled(h.Scope, h.Name, on)
+			}
 		}
 		widget.SmallButton(c.Key("hke-"+h.Scope+"-"+h.Name), locales.CommonEdit()).Label(locales.ClaudecfgEditItem(h.Name)).Disabled(s.working).OnClick(func() {
 			s.draft = coreapi.AgyHookDraft{
@@ -129,7 +157,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 				Event: h.Event, Matcher: h.Matcher, Command: h.Command, Timeout: h.Timeout,
 			}
 			if s.draft.Event == "" {
-				s.draft.Event = "PreToolUse"
+				s.draft.Event = defaultHookEvent(hookEvents(p.harness()))
 			}
 			s.timeoutIn = ""
 			if h.Timeout > 0 {
@@ -199,6 +227,10 @@ func (p *Page) saveHook() {
 	d.Name = strings.TrimSpace(d.Name)
 	d.Matcher = strings.TrimSpace(d.Matcher)
 	d.Command = strings.TrimSpace(d.Command)
+	globalToggle := p.harness().Caps.HookToggle == sessionproto.HookToggleGlobal
+	if (!globalToggle && d.Name == "") || d.Command == "" {
+		return
+	}
 	t, ok := parseHookTimeout(s.timeoutIn)
 	if !ok {
 		return
@@ -218,15 +250,20 @@ func (p *Page) deleteHook(scope, name string) {
 
 func (p *Page) hookDialogs(c *ui.Context) {
 	s := &p.hooks
+	h := p.harness()
+	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
+	events := hookEvents(h)
 	if s.editOpen {
 		dialog(c, &s.editOpen, locales.ClaudecfgAgyHooks(), func() {
-			widget.FormField(c, locales.ClaudecfgAgyHookFieldName(), "", "", func() {
-				widget.Input(c.Key("hk-name"), &s.draft.Name).
-					Label(locales.ClaudecfgAgyHookFieldName()).
-					Placeholder(locales.ClaudecfgAgyHookFieldNameHint()).
-					Disabled(s.working).
-					FillWidth()
-			})
+			if !globalToggle {
+				widget.FormField(c, locales.ClaudecfgAgyHookFieldName(), "", "", func() {
+					widget.Input(c.Key("hk-name"), &s.draft.Name).
+						Label(locales.ClaudecfgAgyHookFieldName()).
+						Placeholder(locales.ClaudecfgAgyHookFieldNameHint()).
+						Disabled(s.working).
+						FillWidth()
+				})
+			}
 			labeled(c, locales.ClaudecfgAgyHookFieldScope(), func() {
 				scopes := []string{"user", "project"}
 				labels := []string{locales.ClaudecfgAgyHookScopeUser(), locales.ClaudecfgAgyHookScopeProject()}
@@ -234,10 +271,10 @@ func (p *Page) hookDialogs(c *ui.Context) {
 				widget.SelectMenuWithValue(c, "hk-scope", locales.ClaudecfgAgyHookFieldScope(), hookScopeLabel(s.draft.Scope), labels, idx, s.working, func(i int) { s.draft.Scope = scopes[i] })
 			})
 			labeled(c, locales.ClaudecfgAgyHookFieldEvent(), func() {
-				idx := slices.Index(agyHookEvents, s.draft.Event)
-				widget.SelectMenuWithValue(c, "hk-event", locales.ClaudecfgAgyHookFieldEvent(), s.draft.Event, agyHookEvents, idx, s.working, func(i int) { s.draft.Event = agyHookEvents[i] })
+				idx := slices.Index(events, s.draft.Event)
+				widget.SelectMenuWithValue(c, "hk-event", locales.ClaudecfgAgyHookFieldEvent(), s.draft.Event, events, idx, s.working, func(i int) { s.draft.Event = events[i] })
 			})
-			if s.draft.Event == "PreToolUse" || s.draft.Event == "PostToolUse" {
+			if globalToggle || s.draft.Event == "PreToolUse" || s.draft.Event == "PostToolUse" {
 				widget.FormField(c, locales.ClaudecfgAgyHookFieldMatcher(), "", "", func() {
 					widget.Input(c.Key("hk-matcher"), &s.draft.Matcher).
 						Label(locales.ClaudecfgAgyHookFieldMatcher()).
@@ -263,7 +300,8 @@ func (p *Page) hookDialogs(c *ui.Context) {
 		}, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(func() { s.editOpen = false })
 			_, timeoutOK := parseHookTimeout(s.timeoutIn)
-			valid := strings.TrimSpace(s.draft.Name) != "" && strings.TrimSpace(s.draft.Command) != "" && timeoutOK
+			nameOK := globalToggle || strings.TrimSpace(s.draft.Name) != ""
+			valid := nameOK && strings.TrimSpace(s.draft.Command) != "" && timeoutOK
 			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).Disabled(!valid || s.working).OnClick(p.saveHook)
 		})
 	}

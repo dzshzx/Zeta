@@ -62,16 +62,17 @@ func Handle(ctx context.Context, s *claudecfg.Store, method string, params json.
 }
 
 var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawMessage) (any, error){
-	"config.models.read":                noParams(readModelCatalog),
-	"config.defaults.read":              noParams(readDefaults),
-	"config.defaults.setModel":          withParams(setDefaultModel),
-	"config.defaults.setPermissionMode": withParams(setDefaultPermissionMode),
-	"config.defaults.setToolPermission": withParams(setDefaultToolPermission),
-	"config.defaults.setApprovalPolicy": withParams(setDefaultApprovalPolicy),
-	"config.defaults.setSandboxMode":    withParams(setDefaultSandboxMode),
-	"config.defaults.setEffort":         withParams(setDefaultEffort),
-	"config.defaults.setCompactWindow":  withParams(setCompactWindow),
-	"config.defaults.setAutoCompact":    withParams(setAutoCompact),
+	"config.models.read":                  noParams(readModelCatalog),
+	"config.defaults.read":                noParams(readDefaults),
+	"config.defaults.setModel":            withParams(setDefaultModel),
+	"config.defaults.setPermissionMode":   withParams(setDefaultPermissionMode),
+	"config.defaults.setToolPermission":   withParams(setDefaultToolPermission),
+	"config.defaults.setApprovalPolicy":   withParams(setDefaultApprovalPolicy),
+	"config.defaults.setSandboxMode":      withParams(setDefaultSandboxMode),
+	"config.defaults.setEffort":           withParams(setDefaultEffort),
+	"config.defaults.setCompactWindow":    withParams(setCompactWindow),
+	"config.defaults.setAutoCompact":      withParams(setAutoCompact),
+	"config.defaults.setAutoCompactLimit": withParams(setAutoCompactLimit),
 
 	"config.memory.read":         withParams(readMemory),
 	"config.memory.readFile":     withParams(readMemoryFile),
@@ -267,6 +268,13 @@ func setAutoCompact(ctx context.Context, s *claudecfg.Store, p struct {
 	Value bool `json:"value"`
 }) (any, error) {
 	return s.SetAutoCompactEnabled(ctx, p.Value)
+}
+
+func setAutoCompactLimit(ctx context.Context, s *claudecfg.Store, p struct {
+	Value int64  `json:"value"`
+	Scope string `json:"scope"`
+}) (any, error) {
+	return s.SetAutoCompactLimit(ctx, p.Value, p.Scope)
 }
 
 type pathParams struct {

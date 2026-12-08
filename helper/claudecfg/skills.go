@@ -143,14 +143,16 @@ func (st *Store) checkSkillName(name string) error {
 	return nil
 }
 
-// SetSkillEnabled 停用写 skillOverrides 的 "off"，和 Claude Code 里 /skills 关掉一样；启用把这个名字（和 SKILL.md 里的 name）
-// 下的 "off" 去掉，别的取值（name-only 之类）不动。
+// SetSkillEnabled 切换 Skill 启停：Claude 写 settings.json 的 skillOverrides，Codex 写 config.toml 的 [[skills.config]]。
 func (st *Store) SetSkillEnabled(s Skill, enabled bool) error {
 	if !st.spec.Caps().SkillToggle {
 		return st.unsupportedConfigErr()
 	}
 	if err := st.checkSkillName(s.Name); err != nil {
 		return err
+	}
+	if st.spec.paths.tomlSettings {
+		return st.setCodexSkillEnabled(s, enabled)
 	}
 	_, err := st.updateSettings(func(settings *object) error {
 		existing := settings.obj("skillOverrides")
@@ -195,8 +197,11 @@ func (s *Store) DeleteSkill(name string) error {
 	if err != nil {
 		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
-	if !s.spec.Caps().SkillToggle { // skillOverrides 是单独启停的
+	if !s.spec.Caps().SkillToggle { // skillOverrides / skills.config 是单独启停的
 		return nil
+	}
+	if s.spec.paths.tomlSettings {
+		return s.cleanCodexSkillConfig(name)
 	}
 	_, err = s.updateSettings(func(settings *object) error {
 		if o := settings.obj("skillOverrides"); o != nil {
@@ -263,5 +268,9 @@ func (s *Store) ImportSkill(fileName string, zipData []byte, replace bool) (Skil
 		}
 		return SkillImport{}, locales.Err("cfgSkillReplaceNew")
 	}
-	return SkillImport{Name: pkg.name, Replaced: replaced, Enabled: skillOverride(s.lenientSettings(), pkg.name) != "off"}, nil
+	enabled := skillOverride(s.lenientSettings(), pkg.name) != "off"
+	if s.spec.paths.tomlSettings {
+		enabled = s.codexSkillEnabled(pkg.name)
+	}
+	return SkillImport{Name: pkg.name, Replaced: replaced, Enabled: enabled}, nil
 }

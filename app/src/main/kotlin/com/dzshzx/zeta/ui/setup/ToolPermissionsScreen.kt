@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.claude.AutoModeConfig
 import com.dzshzx.zeta.core.claude.BulkChange
 import com.dzshzx.zeta.core.claude.BulkPair
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
@@ -53,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * 用临时 HOME 和假的 API 实测出来的语义（helper/tests/contract/code 固定），页面上照这句话告诉用户：拒绝压过询问、询问压过允许，和规则写得细不细无关（比如允许
@@ -145,6 +147,9 @@ internal fun ToolPermissionsScreen(
     var deleting by remember { mutableStateOf<PermissionRule?>(null) }
     var detail by remember { mutableStateOf<ServerView?>(null) }
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
+    var editingDirs by remember { mutableStateOf(false) }
+    var editingAutoMode by remember { mutableStateOf(false) }
+    val showExtras = Harnesses.desc(harness).caps.permissionExtras
 
     LaunchedEffect(harness) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
@@ -156,25 +161,19 @@ internal fun ToolPermissionsScreen(
     val editable = current != null && !working
 
     val shownDelete = rememberRetained(deleting)
+    val toggleDisableBypass: (Boolean) -> Unit = { disable ->
+        apply { setDisableBypassPermissions(it, if (disable) "disable" else "") }
+    }
     MiuixPage(
         title = Strings.setupToolPermTitle(),
         onBack = onBack,
         actions = {
-            // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出规则也加不了，不放添加（和 MCP、Subagent 页一样）
-            if (current != null || state.loadError == null) {
-                IconActionButton(
-                    MiuixSymbolIcons.Refresh,
-                    Strings.setupToolPermReload(),
-                    enabled = !working,
-                    onClick = state::reload,
-                )
-                IconActionButton(
-                    MiuixSymbolIcons.Add,
-                    Strings.setupToolPermAddRule(),
-                    enabled = !working,
-                    onClick = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
-                )
-            }
+            ToolPermissionsActions(
+                show = current != null || state.loadError == null,
+                working = working,
+                onReload = state::reload,
+                onAddRule = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
+            )
         },
         dialogs = {
             ConfigNoticeDialog(state.notice) { state.notice = null }
@@ -195,21 +194,44 @@ internal fun ToolPermissionsScreen(
                     }
                 },
             )
-            ConfirmDialog(
-                show = deleting != null,
-                title = Strings.setupToolPermDeleteRule(),
-                summary =
-                    shownDelete?.let {
-                        Strings.setupToolPermDeleteRuleSummary(behaviorLabel(it.behavior), it.rule)
-                    },
-                confirmText = Strings.setupClaudeDelete(),
-                destructive = true,
-                onConfirm = {
-                    val target = deleting
+            DeleteRuleConfirmDialog(
+                deleting = deleting,
+                shownDelete = shownDelete,
+                onConfirm = { rule ->
                     deleting = null
-                    target?.let { rule -> apply { removePermissionRule(it, rule) } }
+                    apply { removePermissionRule(it, rule) }
                 },
-                onDismissRequest = { deleting = null },
+                onDismiss = { deleting = null },
+            )
+            PermissionExtrasDialogs(
+                editingDirs = editingDirs,
+                currentDirs = current?.additionalDirectories.orEmpty(),
+                onDismissDirs = { editingDirs = false },
+                onSaveDirs = { dirs, done ->
+                    state.change(
+                        done = {
+                            editingDirs = false
+                            done(null)
+                        },
+                        onError = done,
+                    ) {
+                        client.setAdditionalDirectories(writeQuery(), dirs)
+                    }
+                },
+                editingAutoMode = editingAutoMode,
+                currentAutoMode = current?.autoMode,
+                onDismissAutoMode = { editingAutoMode = false },
+                onSaveAutoMode = { cfg, done ->
+                    state.change(
+                        done = {
+                            editingAutoMode = false
+                            done(null)
+                        },
+                        onError = done,
+                    ) {
+                        client.setAutoMode(writeQuery(), cfg)
+                    }
+                },
             )
         },
     ) {
@@ -265,6 +287,17 @@ internal fun ToolPermissionsScreen(
                 onDelete = { rule -> deleting = rule },
             )
         }
+        if (showExtras) {
+            item(key = "extras") {
+                PermissionExtrasGroup(
+                    view = current,
+                    editable = editable,
+                    onToggleDisableBypass = toggleDisableBypass,
+                    onEditDirs = { editingDirs = true },
+                    onEditAutoMode = { editingAutoMode = true },
+                )
+            }
+        }
     }
 
     // 在服务器页上改过的，回来重读一遍这一页
@@ -286,6 +319,52 @@ private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft)
     val original = draft.original
     return if (original == null) addPermissionRule(query, rule)
     else replacePermissionRule(query, original, rule)
+}
+
+@Composable
+private fun ToolPermissionsActions(
+    show: Boolean,
+    working: Boolean,
+    onReload: () -> Unit,
+    onAddRule: () -> Unit,
+) {
+    // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出规则也加不了，不放添加（和 MCP、Subagent 页一样）
+    if (!show) return
+    IconActionButton(
+        MiuixSymbolIcons.Refresh,
+        Strings.setupToolPermReload(),
+        enabled = !working,
+        onClick = onReload,
+    )
+    IconActionButton(
+        MiuixSymbolIcons.Add,
+        Strings.setupToolPermAddRule(),
+        enabled = !working,
+        onClick = onAddRule,
+    )
+}
+
+@Composable
+private fun DeleteRuleConfirmDialog(
+    deleting: PermissionRule?,
+    shownDelete: PermissionRule?,
+    onConfirm: (PermissionRule) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ConfirmDialog(
+        show = deleting != null,
+        title = Strings.setupToolPermDeleteRule(),
+        summary =
+            shownDelete?.let {
+                Strings.setupToolPermDeleteRuleSummary(behaviorLabel(it.behavior), it.rule)
+            },
+        confirmText = Strings.setupClaudeDelete(),
+        destructive = true,
+        onConfirm = {
+            if (deleting != null) onConfirm(deleting) else onDismiss()
+        },
+        onDismissRequest = onDismiss,
+    )
 }
 
 /** 「内置工具」一组：一键开关、常用的每个一行，收起来的那些没展开（[showMore]）时是最后一行「更多内置工具」。 */
@@ -801,4 +880,299 @@ private fun BulkConfirmDialog(
         },
         onDismissRequest = onDismiss,
     )
+}
+
+/** 将多行文本拆为去空白的非空条目列表。 */
+private fun parseLines(text: String): List<String> =
+    text.lines().map(String::trim).filter(String::isNotEmpty)
+
+private fun additionalDirsSummary(dirs: List<String>): String =
+    if (dirs.isEmpty()) Strings.setupToolPermAdditionalDirsSummary()
+    else dirs.joinToString(", ").clipLine(100)
+
+private fun additionalDirsValue(dirs: List<String>): String =
+    if (dirs.isEmpty()) Strings.setupToolPermUnset() else Strings.setupToolPermDirCount(dirs.size)
+
+private fun autoModeSummary(cfg: AutoModeConfig?): String {
+    if (cfg == null || cfg.isEmpty) return Strings.setupToolPermAutoModeSummary()
+    return listOfNotNull(
+            cfg.allow
+                .takeIf { it.isNotEmpty() }
+                ?.let { Strings.setupToolPermAutoModeStatAllow(it.size) },
+            cfg.environment
+                .takeIf { it.isNotEmpty() }
+                ?.let { Strings.setupToolPermAutoModeStatEnv(it.size) },
+            cfg.hardDeny
+                .takeIf { it.isNotEmpty() }
+                ?.let { Strings.setupToolPermAutoModeStatHardDeny(it.size) },
+            cfg.softDeny
+                .takeIf { it.isNotEmpty() }
+                ?.let { Strings.setupToolPermAutoModeStatSoftDeny(it.size) },
+        )
+        .joinToString(" · ")
+}
+
+/** Claude Code 额外权限设置分组：禁用完全放行模式、额外工作目录、自动判断规则集。 */
+@Composable
+private fun PermissionExtrasGroup(
+    view: PermissionsView?,
+    editable: Boolean,
+    onToggleDisableBypass: (Boolean) -> Unit,
+    onEditDirs: () -> Unit,
+    onEditAutoMode: () -> Unit,
+) {
+    PreferenceGroup(title = Strings.setupToolPermExtrasTitle()) {
+        if (view == null) {
+            item { LoadingRow() }
+            return@PreferenceGroup
+        }
+        item(key = "disable-bypass") {
+            SwitchPreference(
+                checked = view.disableBypassPermissionsMode == "disable",
+                onCheckedChange = onToggleDisableBypass,
+                title = Strings.setupToolPermDisableBypassTitle(),
+                summary = Strings.setupToolPermDisableBypassSummary(),
+                enabled = editable,
+            )
+        }
+        item(key = "additional-dirs") {
+            ArrowPreference(
+                title = Strings.setupToolPermAdditionalDirsTitle(),
+                summary = additionalDirsSummary(view.additionalDirectories),
+                endActions = { PreferenceValue(additionalDirsValue(view.additionalDirectories)) },
+                enabled = editable,
+                onClick = onEditDirs,
+            )
+        }
+        item(key = "auto-mode") {
+            val configured = view.autoMode != null && !view.autoMode.isEmpty
+            ArrowPreference(
+                title = Strings.setupToolPermAutoModeTitle(),
+                summary = autoModeSummary(view.autoMode),
+                endActions = {
+                    PreferenceValue(
+                        if (configured) Strings.setupToolPermConfigured()
+                        else Strings.setupToolPermUnset(),
+                    )
+                },
+                enabled = editable,
+                onClick = onEditAutoMode,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionExtrasDialogs(
+    editingDirs: Boolean,
+    currentDirs: List<String>,
+    onDismissDirs: () -> Unit,
+    onSaveDirs: (List<String>, (String?) -> Unit) -> Unit,
+    editingAutoMode: Boolean,
+    currentAutoMode: AutoModeConfig?,
+    onDismissAutoMode: () -> Unit,
+    onSaveAutoMode: (AutoModeConfig?, (String?) -> Unit) -> Unit,
+) {
+    AdditionalDirsDialog(
+        show = editingDirs,
+        initial = currentDirs,
+        onDismiss = onDismissDirs,
+        onSave = onSaveDirs,
+    )
+    AutoModeDialog(
+        show = editingAutoMode,
+        initial = currentAutoMode,
+        onDismiss = onDismissAutoMode,
+        onSave = onSaveAutoMode,
+    )
+}
+
+@Composable
+private fun AdditionalDirsDialog(
+    show: Boolean,
+    initial: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>, (String?) -> Unit) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(show) {
+        if (show) {
+            text = initial.joinToString("\n")
+            saving = false
+            error = null
+        }
+    }
+    PageBottomSheet(
+        show = show,
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = Strings.setupToolPermAdditionalDirsTitle(),
+        allowDismiss = !saving,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.commonCancel(),
+                    enabled = !saving,
+                    onClick = { if (!saving) onDismiss() },
+                ),
+                ButtonBarAction(
+                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
+                    enabled = !saving,
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        saving = true
+                        error = null
+                        onSave(parseLines(text)) { problem ->
+                            saving = false
+                            error = problem
+                        }
+                    },
+                ),
+            )
+        },
+    ) {
+        DialogTextField(
+            value = text,
+            onValueChange = { text = it },
+            title = Strings.setupToolPermAdditionalDirsTitle(),
+            hint = Strings.setupToolPermAdditionalDirsHint(),
+            enabled = !saving,
+            singleLine = false,
+            minLines = 4,
+            maxLines = 8,
+        )
+        SmallNote(Strings.setupToolPermAdditionalDirsSummary())
+        error?.let { SmallNote(it, error = true) }
+    }
+}
+
+@Composable
+private fun AutoModeDialog(
+    show: Boolean,
+    initial: AutoModeConfig?,
+    onDismiss: () -> Unit,
+    onSave: (AutoModeConfig?, (String?) -> Unit) -> Unit,
+) {
+    var allowText by remember { mutableStateOf("") }
+    var envText by remember { mutableStateOf("") }
+    var hardDenyText by remember { mutableStateOf("") }
+    var softDenyText by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(show) {
+        if (show) {
+            allowText = initial?.allow.orEmpty().joinToString("\n")
+            envText = initial?.environment.orEmpty().joinToString("\n")
+            hardDenyText = initial?.hardDeny.orEmpty().joinToString("\n")
+            softDenyText = initial?.softDeny.orEmpty().joinToString("\n")
+            saving = false
+            error = null
+        }
+    }
+    PageBottomSheet(
+        show = show,
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = Strings.setupToolPermAutoModeTitle(),
+        allowDismiss = !saving,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.commonCancel(),
+                    enabled = !saving,
+                    onClick = { if (!saving) onDismiss() },
+                ),
+                ButtonBarAction(
+                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
+                    enabled = !saving,
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        saving = true
+                        error = null
+                        val cfg =
+                            AutoModeConfig(
+                                    allow = parseLines(allowText),
+                                    environment = parseLines(envText),
+                                    hardDeny = parseLines(hardDenyText),
+                                    softDeny = parseLines(softDenyText),
+                                )
+                                .takeUnless { it.isEmpty }
+                        onSave(cfg) { problem ->
+                            saving = false
+                            error = problem
+                        }
+                    },
+                ),
+            )
+        },
+    ) {
+        AutoModeDialogBody(
+            allowText = allowText,
+            onAllowChange = { allowText = it },
+            envText = envText,
+            onEnvChange = { envText = it },
+            hardDenyText = hardDenyText,
+            onHardDenyChange = { hardDenyText = it },
+            softDenyText = softDenyText,
+            onSoftDenyChange = { softDenyText = it },
+            saving = saving,
+            error = error,
+        )
+    }
+}
+
+@Composable
+private fun AutoModeDialogBody(
+    allowText: String,
+    onAllowChange: (String) -> Unit,
+    envText: String,
+    onEnvChange: (String) -> Unit,
+    hardDenyText: String,
+    onHardDenyChange: (String) -> Unit,
+    softDenyText: String,
+    onSoftDenyChange: (String) -> Unit,
+    saving: Boolean,
+    error: String?,
+) {
+    DialogTextField(
+        value = allowText,
+        onValueChange = onAllowChange,
+        title = Strings.setupToolPermAutoModeAllow(),
+        hint = Strings.setupToolPermAutoModeHint(),
+        enabled = !saving,
+        singleLine = false,
+        minLines = 2,
+        maxLines = 6,
+    )
+    DialogTextField(
+        value = envText,
+        onValueChange = onEnvChange,
+        title = Strings.setupToolPermAutoModeEnvironment(),
+        hint = Strings.setupToolPermAutoModeHint(),
+        enabled = !saving,
+        singleLine = false,
+        minLines = 2,
+        maxLines = 6,
+    )
+    DialogTextField(
+        value = hardDenyText,
+        onValueChange = onHardDenyChange,
+        title = Strings.setupToolPermAutoModeHardDeny(),
+        hint = Strings.setupToolPermAutoModeHint(),
+        enabled = !saving,
+        singleLine = false,
+        minLines = 2,
+        maxLines = 6,
+    )
+    DialogTextField(
+        value = softDenyText,
+        onValueChange = onSoftDenyChange,
+        title = Strings.setupToolPermAutoModeSoftDeny(),
+        hint = Strings.setupToolPermAutoModeHint(),
+        enabled = !saving,
+        singleLine = false,
+        minLines = 2,
+        maxLines = 6,
+    )
+    error?.let { SmallNote(it, error = true) }
 }

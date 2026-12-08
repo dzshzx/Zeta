@@ -135,6 +135,9 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		if h.Caps.ContextWindow {
 			p.compactWindowRow(l, *d, disabled)
 		}
+		if h.Caps.AutoCompactLimit {
+			p.autoCompactLimitRows(l, *d, disabled)
+		}
 	})
 }
 
@@ -387,6 +390,45 @@ func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled boo
 				tokens = windows[i-1]
 			}
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
+		})
+	})
+}
+
+func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled bool) {
+	c := l.Context()
+	limits := slices.Clone(autoCompactLimits)
+	if d.AutoCompactTokenLimit > 0 && !slices.Contains(limits, d.AutoCompactTokenLimit) {
+		limits = append(limits, d.AutoCompactTokenLimit)
+	}
+	limitLabels := []string{locales.ClaudecfgAutoCompactLimitDefault()}
+	selected := 0
+	for i, v := range limits {
+		limitLabels = append(limitLabels, formatTokens(v))
+		if v == d.AutoCompactTokenLimit {
+			selected = i + 1
+		}
+	}
+	item(l, locales.ClaudecfgAutoCompactLimit(), "", func() {
+		choice(c, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), limitLabels, selected, disabled, func(i int) {
+			var tokens int64
+			if i > 0 {
+				tokens = limits[i-1]
+			}
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetAutoCompactLimit(ctx, tokens, d.AutoCompactTokenLimitScope)
+			})
+		})
+	})
+
+	scopeValues := []string{"", "total", "body_after_prefix"}
+	scopeLabels := []string{
+		locales.ClaudecfgAutoCompactScopeDefault(),
+		locales.ClaudecfgAutoCompactScopeTotal(),
+		locales.ClaudecfgAutoCompactScopeBodyAfterPrefix(),
+	}
+	valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+			return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactTokenLimit, scope)
 		})
 	})
 }

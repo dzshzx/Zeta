@@ -16,7 +16,9 @@
         "config_dir": "~/.claude",
         "settings": "~/.claude/settings.json",
         "agents": "~/.claude/agents",
-        "skills": "~/.claude/skills"
+        "skills": "~/.claude/skills",
+        "hooks": "~/.claude/settings.json",
+        "project_hooks": ".claude/settings.json"
       },
       "login": "code_with_state",
       "relay": {
@@ -32,6 +34,7 @@
         "auto_memory": true,
         "skill_toggle": true,
         "permission_rules": true,
+        "permission_extras": true,
         "subagent_effort": true,
         "auto_title": true,
         "effort": "fixed",
@@ -41,6 +44,11 @@
           "high",
           "xhigh",
           "max"
+        ],
+        "hook_toggle": "global",
+        "pages": [
+          "agy_plugins",
+          "agy_hooks"
         ]
       },
       "permission_modes": [
@@ -214,6 +222,33 @@
           "label_code": "harnessToolSkill",
           "common": true
         }
+      ],
+      "hook_events": [
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PermissionRequest",
+        "Notification",
+        "UserPromptSubmit",
+        "Stop",
+        "StopFailure",
+        "SubagentStart",
+        "SubagentStop",
+        "PreCompact",
+        "PostCompact",
+        "SessionStart",
+        "SessionEnd",
+        "Setup",
+        "TeammateIdle",
+        "TaskCompleted",
+        "ConfigChange",
+        "InstructionsLoaded",
+        "WorktreeCreate",
+        "WorktreeRemove",
+        "Elicitation",
+        "ElicitationResult",
+        "CwdChanged",
+        "FileChanged"
       ]
     },
     {
@@ -258,6 +293,7 @@
         "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",
+        "hook_toggle": "per_entry",
         "pages": [
           "agy_settings",
           "agy_plugins",
@@ -494,6 +530,14 @@
           "label": "读取资源",
           "label_code": "harnessToolReadResource"
         }
+      ],
+      "hook_events": [
+        "SessionStart",
+        "PreInvocation",
+        "PreToolUse",
+        "PostToolUse",
+        "PostInvocation",
+        "Stop"
       ]
     },
     {
@@ -515,7 +559,9 @@
         "readonly_skills": [
           ".agents/skills",
           "~/.agents/skills"
-        ]
+        ],
+        "hooks": "~/.codex/hooks.json",
+        "project_hooks": ".codex/hooks.json"
       },
       "login": "code_or_url",
       "relay": {
@@ -526,11 +572,19 @@
       "rule_example": "",
       "caps": {
         "sandbox": true,
+        "auto_compact_limit": true,
         "context_window": true,
         "rule_files": true,
+        "skill_toggle": true,
+        "subagent_effort": true,
         "in_process_quota": true,
         "catalog_models": true,
-        "effort": "per_model"
+        "effort": "per_model",
+        "hook_toggle": "global",
+        "pages": [
+          "agy_plugins",
+          "agy_hooks"
+        ]
       },
       "permission_modes": [
         "read-only",
@@ -814,6 +868,22 @@
           "label": "提交计划",
           "label_code": "harnessToolSubmitPlan"
         }
+      ],
+      "hook_events": [
+        "PreToolUse",
+        "PostToolUse",
+        "PermissionRequest",
+        "UserPromptSubmit",
+        "Stop",
+        "Interrupt",
+        "SessionStart",
+        "SessionEnd",
+        "SubagentStart",
+        "SubagentStop",
+        "PreCompact",
+        "PostCompact",
+        "PreModelRequest",
+        "PostModelRequest"
       ]
     }
   ]

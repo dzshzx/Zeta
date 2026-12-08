@@ -9,36 +9,11 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// ClaudeHookEvents 是 Claude Code 2.1.337 在 settings.json 的 hooks 中支持的 25 种生命周期事件。
-var ClaudeHookEvents = []string{
-	"PreToolUse",
-	"PostToolUse",
-	"PostToolUseFailure",
-	"PermissionRequest",
-	"Notification",
-	"UserPromptSubmit",
-	"Stop",
-	"StopFailure",
-	"SubagentStart",
-	"SubagentStop",
-	"PreCompact",
-	"PostCompact",
-	"SessionStart",
-	"SessionEnd",
-	"Setup",
-	"TeammateIdle",
-	"TaskCompleted",
-	"ConfigChange",
-	"InstructionsLoaded",
-	"WorktreeCreate",
-	"WorktreeRemove",
-	"Elicitation",
-	"ElicitationResult",
-	"CwdChanged",
-	"FileChanged",
-}
+// ClaudeHookEvents 是 Claude Code 在 settings.json 的 hooks 中支持的 25 种生命周期事件。
+var ClaudeHookEvents = sessionproto.ClaudeHookEvents
 
 func claudeProjectSettingsPath(cwd, home string) string {
 	cwd = strings.TrimSpace(cwd)
@@ -60,13 +35,14 @@ func (s *Store) claudeReadHooks(cwd string) (AgyHooksView, error) {
 		ProjectPath: projectPath,
 		Hooks:       []AgyHookEntry{},
 	}
-	userHooks, err := s.loadClaudeHooksFile(userPath, "user")
+	userHooks, userDisabled, err := s.loadClaudeHooksFile(userPath, "user")
 	if err != nil {
 		return out, err
 	}
+	out.Disabled = userDisabled
 	out.Hooks = append(out.Hooks, userHooks...)
 	if projectPath != "" {
-		projHooks, err := s.loadClaudeHooksFile(projectPath, "project")
+		projHooks, _, err := s.loadClaudeHooksFile(projectPath, "project")
 		if err != nil {
 			return out, err
 		}
@@ -75,22 +51,22 @@ func (s *Store) claudeReadHooks(cwd string) (AgyHooksView, error) {
 	return out, nil
 }
 
-func (s *Store) loadClaudeHooksFile(path, scope string) ([]AgyHookEntry, error) {
+func (s *Store) loadClaudeHooksFile(path, scope string) ([]AgyHookEntry, bool, error) {
 	doc, err := load(path, MaxText)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !doc.Exists || len(strings.TrimSpace(doc.Content)) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, path)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	disableAll, _ := root.vals["disableAllHooks"].(bool)
 	hooksObj := root.obj("hooks")
 	if hooksObj == nil {
-		return nil, nil
+		return nil, disableAll, nil
 	}
 	// 先按标准事件顺序遍历，再补充未知事件名（按字典序）。
 	seen := make(map[string]bool, len(ClaudeHookEvents))
@@ -123,7 +99,7 @@ func (s *Store) loadClaudeHooksFile(path, scope string) ([]AgyHookEntry, error) 
 			}
 		}
 	}
-	return out, nil
+	return out, disableAll, nil
 }
 
 func parseClaudeHookItem(event string, idx int, scope string, enabled bool, item any) (AgyHookEntry, bool) {

@@ -118,6 +118,15 @@ class ClaudeConfigCore(
     fun setCompactWindow(tokens: Long?): ClaudeDefaults =
         parseDefaults(result("config.defaults.setCompactWindow") { put("value", tokens ?: 0L) })
 
+    /** Codex 的自动压缩阈值（token 数）与计数范围；[tokens] 为 null 表示清除恢复默认。 */
+    fun setAutoCompactLimit(tokens: Long?, scope: String = ""): ClaudeDefaults =
+        parseDefaults(
+            result("config.defaults.setAutoCompactLimit") {
+                put("value", tokens ?: 0L)
+                put("scope", scope)
+            },
+        )
+
     /** 设置这台设备上新对话的默认权限模式。 */
     fun setDefaultPermissionMode(mode: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setPermissionMode") { put("value", mode) })
@@ -187,6 +196,10 @@ class ClaudeConfigCore(
 
     fun setAutoMemory(on: Boolean) {
         request("config.memory.setAuto") { put("on", on) }
+    }
+
+    fun setAutoDream(on: Boolean) {
+        request("config.memory.setAutoDream") { put("on", on) }
     }
 
     // ---------- Skills ----------
@@ -458,6 +471,27 @@ class ClaudeConfigCore(
             put("enable", enable)
         }
 
+    /** 写入或清除 Claude Code 顶层 autoMode 规则集；[autoMode] 为 null 时清除。 */
+    fun setAutoMode(query: PermissionsQuery, autoMode: AutoModeConfig?): PermissionsView =
+        permissionsCall("config.permissions.setAutoMode", query) {
+            put("autoMode", autoModeJson(autoMode))
+        }
+
+    /** 写入 Claude Code permissions.additionalDirectories；空列表表示清除。 */
+    fun setAdditionalDirectories(
+        query: PermissionsQuery,
+        directories: List<String>,
+    ): PermissionsView =
+        permissionsCall("config.permissions.setAdditionalDirectories", query) {
+            put("directories", jsonStrings(directories))
+        }
+
+    /** 写入 Claude Code permissions.disableBypassPermissionsMode（"" 或 "disable"）。 */
+    fun setDisableBypassPermissions(query: PermissionsQuery, value: String): PermissionsView =
+        permissionsCall("config.permissions.setDisableBypassPermissions", query) {
+            put("value", value)
+        }
+
     private fun JsonObjectBuilder.ruleParams(rule: PermissionRule) {
         put("behavior", rule.behavior.key)
         put("rule", rule.rule)
@@ -508,6 +542,8 @@ internal fun parseDefaults(o: JsonObject): ClaudeDefaults =
         approvalPolicy = o.str("approvalPolicy")?.ifEmpty { null },
         sandboxMode = o.str("sandboxMode")?.ifEmpty { null },
         autoCompactEnabled = o.bool("autoCompactEnabled"),
+        autoCompactTokenLimit = o.long("autoCompactTokenLimit")?.takeIf { it > 0 },
+        autoCompactTokenLimitScope = o.str("autoCompactTokenLimitScope").orEmpty(),
     )
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {
@@ -543,6 +579,7 @@ private fun parseMemory(o: JsonObject): MemoryOverview =
                     size = it.long("size") ?: 0,
                 )
             },
+        autoDream = o.bool("autoDream") == true,
     )
 
 private fun agentJson(agent: Subagent): JsonObject = buildJsonObject {
@@ -620,6 +657,25 @@ private fun serverView(o: JsonObject): ServerView =
         bulk = bulkPair(o.obj("bulk")),
     )
 
+private fun autoModeJson(autoMode: AutoModeConfig?): JsonElement {
+    if (autoMode == null) return JsonNull
+    return buildJsonObject {
+        if (autoMode.allow.isNotEmpty()) put("allow", jsonStrings(autoMode.allow))
+        if (autoMode.environment.isNotEmpty()) put("environment", jsonStrings(autoMode.environment))
+        if (autoMode.hardDeny.isNotEmpty()) put("hard_deny", jsonStrings(autoMode.hardDeny))
+        if (autoMode.softDeny.isNotEmpty()) put("soft_deny", jsonStrings(autoMode.softDeny))
+    }
+}
+
+private fun parseAutoMode(o: JsonObject?): AutoModeConfig? = o?.let {
+    AutoModeConfig(
+        allow = it.arr("allow").strings(),
+        environment = it.arr("environment").strings(),
+        hardDeny = it.arr("hard_deny").strings(),
+        softDeny = it.arr("soft_deny").strings(),
+    )
+}
+
 private fun parsePermissions(o: JsonObject): PermissionsView {
     val ruleViews = o.arr("rules").objects()
     return PermissionsView(
@@ -631,5 +687,8 @@ private fun parsePermissions(o: JsonObject): PermissionsView {
         serverTools = o.arr("serverTools").objects().map(::toolView),
         focus = o.obj("focus")?.let(::serverView),
         version = o.str("version").orEmpty(),
+        autoMode = parseAutoMode(o.obj("autoMode")),
+        additionalDirectories = o.arr("additionalDirectories").strings(),
+        disableBypassPermissionsMode = o.str("disableBypassPermissionsMode").orEmpty(),
     )
 }
