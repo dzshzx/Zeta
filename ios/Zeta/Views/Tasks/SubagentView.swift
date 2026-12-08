@@ -15,7 +15,16 @@ struct SubagentView: View {
 
     /// 它在后台任务清单里的那一项；不在清单里时没有。
     private var task: TaskInfo? {
-        model.state.foregroundChat()?.tasks.first { $0.kind == "agent" && $0.toolUseID == toolUseID }
+        model.state.foregroundChat()?.tasks.first {
+            $0.kind == "agent" && ($0.toolUseID == toolUseID || $0.id == toolUseID)
+        }
+    }
+
+    private var errorText: String {
+        if let error = page?.error, !error.isEmpty { return error }
+        if let error = task?.error, !error.isEmpty { return error }
+        if task?.state == "failed", let summary = task?.summary, !summary.isEmpty { return summary }
+        return ""
     }
 
     private var title: String {
@@ -30,8 +39,8 @@ struct SubagentView: View {
     var body: some View {
         List {
             overview
-            if let error = task?.error, !error.isEmpty {
-                Section("出错") { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+            if !errorText.isEmpty {
+                Section("出错") { Text(errorText).foregroundStyle(.red).textSelection(.enabled) }
             }
             if !prompt.isEmpty {
                 Section("委派指令") {
@@ -113,7 +122,7 @@ struct SubagentView: View {
         switch page?.state ?? "" {
         case "running": return .accentColor
         case "failed", "read_failed": return .red
-        default: return page?.meta?.failed == true ? .red : .secondary
+        default: return .secondary
         }
     }
 
@@ -131,7 +140,7 @@ struct SubagentView: View {
         case "missing": return String(localized: "暂无记录")
         case "read_failed": return String(localized: "读取失败")
         case "loading", "": return String(localized: "正在读取")
-        default: return page?.meta?.failed == true ? String(localized: "失败") : String(localized: "未完成")
+        default: return String(localized: "未完成")
         }
     }
 

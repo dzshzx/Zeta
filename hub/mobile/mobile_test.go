@@ -61,7 +61,9 @@ func call[T any](t *testing.T, c *Core, method string, params any) T {
 	raw, _ := json.Marshal(params)
 	out := c.Call(method, raw)
 	var failed struct{ Error string }
-	if json.Unmarshal(out, &failed) == nil && failed.Error != "" {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(out, &failed) == nil && failed.Error != "" &&
+		json.Unmarshal(out, &keys) == nil && len(keys) == 1 {
 		t.Fatalf("%s：%s", method, failed.Error)
 	}
 	var v T

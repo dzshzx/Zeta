@@ -92,7 +92,7 @@ fun SubagentScreen(
     var nested by remember { mutableStateOf<String?>(null) }
     val task =
         conversation.tasks.list.firstOrNull {
-            it.kind == TaskKind.Agent && it.toolUseId == toolUseId
+            it.kind == TaskKind.Agent && (it.toolUseId == toolUseId || it.id == toolUseId)
         }
     // 模型按设备的模型清单说显示名（和设置页一样），清单还没读到时先显示原始 ID
     LaunchedEffect(conversation.backend, conversation.harness) {
@@ -194,7 +194,7 @@ fun SubagentPage(
             item(key = "info") {
                 SubagentSummary(log, task, owner, modelName) { confirmStop = true }
             }
-            task?.task?.error?.let { error ->
+            subagentErrorText(log, task)?.let { error ->
                 textBlock("error", error, title = Strings.tasksError())
             }
             prompt?.let {
@@ -209,6 +209,12 @@ fun SubagentPage(
         }
     }
 }
+
+/** 子代理执行失败时的展示文案：依次取核心推送的 [ConvSubagent.error]、后台任务 error、以及后台任务 failed 时的 summary。 */
+internal fun subagentErrorText(log: ConvSubagent, task: SubagentTask?): String? =
+    log.error.takeIf { it.isNotEmpty() }
+        ?: task?.task?.error?.takeIf { it.isNotEmpty() }
+        ?: task?.task?.takeIf { it.state == TaskState.Failed }?.summary?.takeIf { it.isNotEmpty() }
 
 @Composable
 private fun SubagentStopDialog(task: SubagentTask?, show: Boolean, onDismiss: () -> Unit) {

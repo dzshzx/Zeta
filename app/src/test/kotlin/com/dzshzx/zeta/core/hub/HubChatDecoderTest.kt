@@ -753,4 +753,29 @@ class HubChatDecoderTest {
         assertEquals(SubagentState.Killed, killedSubagent.state)
         assertTrue(killedSubagent.meta!!.failed)
     }
+
+    /** convSubagentOf：缺省或空串 state 映射为 Loading，非空未知值回退 Unfinished；解析 error 字段。 */
+    @Test
+    fun convSubagentStateAndErrorMapping() {
+        val missingState = convSubagentOf("s1", ZetaHubProtocol.parseObject("""{}"""), emptyList())
+        assertEquals(SubagentState.Loading, missingState.state)
+        assertEquals("", missingState.error)
+
+        val nullState =
+            convSubagentOf("s2", ZetaHubProtocol.parseObject("""{"state":null}"""), emptyList())
+        assertEquals(SubagentState.Loading, nullState.state)
+
+        val emptyState =
+            convSubagentOf("s3", ZetaHubProtocol.parseObject("""{"state":""}"""), emptyList())
+        assertEquals(SubagentState.Loading, emptyState.state)
+
+        val unknownState =
+            convSubagentOf(
+                "s4",
+                ZetaHubProtocol.parseObject("""{"state":"paused","error":"执行超时"}"""),
+                emptyList(),
+            )
+        assertEquals(SubagentState.Unfinished, unknownState.state)
+        assertEquals("执行超时", unknownState.error)
+    }
 }
