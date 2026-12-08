@@ -545,6 +545,8 @@ data class ConvSubagent(
     val toolUses: Int = 0,
     /** 读失败的原因（[SubagentState.ReadFailed] 时显示）。 */
     val failure: String? = null,
+    /** 子代理执行失败的原因（区别于读记录失败的 [failure]）。 */
+    val error: String = "",
     val file: String = "",
     /** 只留最近一段，前面略去了几条。 */
     val skipped: Int = 0,
@@ -556,25 +558,31 @@ data class ConvSubagent(
 )
 
 /**
- * conv.subagent 里条目以外的字段；条目由调用方按整份或替换合并后给 [items]。state 认不出或缺时照协议「都不是时」当
- * [SubagentState.Unfinished]。
+ * conv.subagent 里条目以外的字段；条目由调用方按整份或替换合并后给 [items]。state 为 null 或空串时表示核心首次推送尚未到达，映射为
+ * [SubagentState.Loading]；非空但认不出时当 [SubagentState.Unfinished]。
  */
 internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatItem>): ConvSubagent =
     ConvSubagent(
         toolUseId = toolUseId,
         meta = o.obj("meta")?.let(::subagentMetaOf),
-        state =
-            o.str("state").let { wire -> SubagentState.entries.firstOrNull { it.wire == wire } }
-                ?: SubagentState.Unfinished,
+        state = parseSubagentState(o.str("state")),
         prompt = o.str("prompt").orEmpty(),
         toolUses = o.int("tool_uses") ?: 0,
         failure = o.textOrNull("failure"),
+        error = o.str("error").orEmpty(),
         file = o.str("file").orEmpty(),
         skipped = o.int("skipped") ?: 0,
         items = items,
         swarmStatusText = o.str("swarmStatusText").orEmpty(),
         modelName = o.str("modelName").orEmpty(),
     )
+
+private fun parseSubagentState(raw: String?): SubagentState =
+    if (raw.isNullOrEmpty()) {
+        SubagentState.Loading
+    } else {
+        SubagentState.entries.firstOrNull { it.wire == raw } ?: SubagentState.Unfinished
+    }
 
 private fun subagentMetaOf(o: JsonObject): SubagentMeta =
     SubagentMeta(

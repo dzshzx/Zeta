@@ -7,6 +7,8 @@ import (
 	"log"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
@@ -16,6 +18,8 @@ type Subagent struct {
 	Meta *SubagentMeta `json:"meta"`
 	// Outcome 是结局：completed、failed、stopped，还没结束时为空。
 	Outcome string `json:"outcome"`
+	// Error 是子代理执行失败的原因，区别于读记录失败的 Failure。
+	Error string `json:"error,omitempty"`
 	// State 是核心给的查看页状态（sessionproto 的 Subagent*），还没推来时为空。
 	State string `json:"state"`
 	// SwarmStatus 是协同工作板成员在看板上的状态（working、waiting、killed），界面照看板的说法显示（SwarmStatusText）；
@@ -85,6 +89,13 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 		meta.Description = cmp.Or(meta.Description, t.Description)
 		meta.AgentType = cmp.Or(meta.AgentType, t.AgentType)
 		s.Prompt = cmp.Or(s.Prompt, t.Command)
+		if s.Error == "" {
+			if t.Error != "" {
+				s.Error = t.Error
+			} else if t.State == tasks.StateFailed && t.Summary != "" {
+				s.Error = t.Summary
+			}
+		}
 	}
 	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
 		for _, n := range b.Nodes {
@@ -93,6 +104,9 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 				meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
 				meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
 				meta.Model = cmp.Or(meta.Model, n.Model)
+				if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
+					s.Error = n.Failure.Text
+				}
 				break
 			}
 		}
@@ -103,6 +117,19 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 				meta.AgentID = cmp.Or(meta.AgentID, r.ID)
 				meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
 				meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
+				break
+			}
+		}
+	}
+	if b, _ := watchedAs[SwarmBoard](c, SwarmTarget()); b != nil {
+		for _, m := range b.Members {
+			if m.ConversationID == toolUseID {
+				meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
+				meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
+				meta.Model = cmp.Or(meta.Model, m.Model)
+				if s.Error == "" && m.Failure != nil && m.Failure.Text != "" {
+					s.Error = m.Failure.Text
+				}
 				break
 			}
 		}

@@ -55,15 +55,27 @@ func TestTasks(t *testing.T) {
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); !p.Watched {
 		t.Fatalf("子代理 %+v", p)
 	}
-	// 协同工作板成员：看板上的状态照看板的说法出好字
-	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口"}`)
+	// 协同工作板成员：看板上的状态照看板的说法出好字，error 字段经 JSON 透传
+	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口","error":"调用额度耗尽"}`)
 	until(t, c, changed, func() bool {
 		s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1")
-		return s.SwarmStatus == "waiting"
+		return s.SwarmStatus == "waiting" && s.Error == "调用额度耗尽"
 	})
-	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); p.State != "waiting" || p.Prompt != "写接口" ||
+	p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"})
+	if p.State != "waiting" || p.Prompt != "写接口" || p.Error != "调用额度耗尽" ||
 		p.SwarmStatusText != chat.SwarmStatusText("waiting", i18n.Locale()) || p.SwarmStatusText == "waiting" {
 		t.Fatalf("成员页 %+v", p)
+	}
+	rawJSON, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(rawJSON, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire["error"] != "调用额度耗尽" {
+		t.Fatalf("SubagentPage JSON 未透传 error：%s", rawJSON)
 	}
 	call[map[string]bool](t, c, "stoptask", map[string]string{"task": "t1"})
 	until(t, c, changed, func() bool { return took(l, "conv.stop_task") })

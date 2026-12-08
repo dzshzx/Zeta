@@ -159,6 +159,8 @@ struct SubagentPage: Decodable, Sendable {
     let toolUses: Int
     let running: Bool
     let failure: String
+    /// 子代理执行失败的原因（区别于读记录失败的 failure），缺失时默认为空。
+    let error: String
     let items: [Item]
     let rev: Int
     let watched: Bool
@@ -166,9 +168,26 @@ struct SubagentPage: Decodable, Sendable {
     let modelName: String?
 
     enum CodingKeys: String, CodingKey {
-        case meta, state, prompt, running, failure, items, rev, watched, modelName, swarmStatusText
+        case meta, state, prompt, running, failure, error, items, rev, watched, modelName, swarmStatusText
         case swarmStatus = "swarm_status"
         case toolUses = "tool_uses"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        meta = try box.decodeIfPresent(SubagentMeta.self, forKey: .meta)
+        state = try box.decodeIfPresent(String.self, forKey: .state) ?? ""
+        swarmStatus = try box.decodeIfPresent(String.self, forKey: .swarmStatus)
+        swarmStatusText = try box.decodeIfPresent(String.self, forKey: .swarmStatusText)
+        prompt = try box.decode(String.self, forKey: .prompt)
+        toolUses = try box.decode(Int.self, forKey: .toolUses)
+        running = try box.decode(Bool.self, forKey: .running)
+        failure = try box.decode(String.self, forKey: .failure)
+        error = try box.decodeIfPresent(String.self, forKey: .error) ?? ""
+        items = try box.decode([Item].self, forKey: .items)
+        rev = try box.decode(Int.self, forKey: .rev)
+        watched = try box.decode(Bool.self, forKey: .watched)
+        modelName = try box.decodeIfPresent(String.self, forKey: .modelName)
     }
 }
 

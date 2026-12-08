@@ -36,4 +36,22 @@ struct SubagentTests {
         #expect(AgentDraft(old, builtinTools: ["Read"]).effort.isEmpty)
         #expect(old.params["effort"] as? String == "")
     }
+
+    @Test func subagentPageDecodesOptionalError() throws {
+        let missing = try JSONDecoder().decode(
+            SubagentPage.self,
+            from: Data(#"""
+                {"meta":null,"state":"failed","prompt":"修单测","tool_uses":1,"running":false,
+                 "failure":"","items":[],"rev":1,"watched":true}
+                """#.utf8))
+        #expect(missing.error.isEmpty)
+
+        let withError = try JSONDecoder().decode(
+            SubagentPage.self,
+            from: Data(#"""
+                {"meta":null,"state":"failed","prompt":"修单测","tool_uses":1,"running":false,
+                 "failure":"","error":"子代理执行失败","items":[],"rev":2,"watched":true}
+                """#.utf8))
+        #expect(withError.error == "子代理执行失败")
+    }
 }

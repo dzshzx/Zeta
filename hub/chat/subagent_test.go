@@ -165,3 +165,74 @@ func TestSubagentFilledFromItsTask(t *testing.T) {
 		t.Fatalf("不在清单里：%+v", s)
 	}
 }
+
+// Subagent.Error 解析核心下发的 error，缺失时依次用后台任务（error 或 failed 时的 summary）、执行树节点 failure（未推来或 failed 时）和协同工作板成员 failure 垫底。
+func TestSubagentErrorParseAndFallbacks(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 后台任务垫底：优先 t.Error，否则 failed 时取 t.Summary；非 failed 不取 t.Summary；核心推来 error 后以核心的为准。
+	_, client, conv, _ := opened(t)
+	client.Handle(line(`{"type":"conv.state","conv":"w1","tasks":[
+		{"id":"a1","type":"local_agent","kind":"agent","description":"t1","tool_use_id":"tu_err","started_at":1,"state":"failed","error":"任务出错","summary":"摘要"},
+		{"id":"a2","type":"local_agent","kind":"agent","description":"t2","tool_use_id":"tu_sum","started_at":1,"state":"failed","summary":"失败摘要"},
+		{"id":"a3","type":"local_agent","kind":"agent","description":"t3","tool_use_id":"tu_ok","started_at":1,"state":"completed","summary":"正常完成摘要"}
+	]}`))
+	for _, id := range []string{"tu_err", "tu_sum", "tu_ok"} {
+		if err := conv.Watch(ctx, SubagentTarget(id), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, _ := conv.Subagent("tu_err"); s.Error != "任务出错" {
+		t.Fatalf("tu_err 垫底错：%q", s.Error)
+	}
+	if s, _ := conv.Subagent("tu_sum"); s.Error != "失败摘要" {
+		t.Fatalf("tu_sum 垫底错：%q", s.Error)
+	}
+	if s, _ := conv.Subagent("tu_ok"); s.Error != "" {
+		t.Fatalf("tu_ok 不应垫底 summary：%q", s.Error)
+	}
+	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"tu_sum","full":true,"items":[],"state":"failed","error":"核心报错"}`))
+	if s, _ := conv.Subagent("tu_sum"); s.Error != "核心报错" {
+		t.Fatalf("核心下发 error 后应覆盖垫底：%q", s.Error)
+	}
+
+	// 2. 执行树节点 failure 垫底：仅在 state 为空或 failed 时生效；已完成节点不垫底。
+	if err := conv.Watch(ctx, AgentTreeTarget(), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","nodes":[
+		{"id":"node_fail","depth":1,"status":"failed","failure":{"kind":"error","text":"节点执行失败"}},
+		{"id":"node_done","depth":1,"status":"completed","failure":{"kind":"error","text":"历史残留"}}
+	]}`))
+	for _, id := range []string{"node_fail", "node_done"} {
+		if err := conv.Watch(ctx, SubagentTarget(id), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, _ := conv.Subagent("node_fail"); s.Error != "节点执行失败" {
+		t.Fatalf("node_fail 首次推送前应垫底：%q", s.Error)
+	}
+	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"node_fail","full":true,"items":[],"state":"failed"}`))
+	if s, _ := conv.Subagent("node_fail"); s.Error != "节点执行失败" {
+		t.Fatalf("node_fail failed 状态应垫底：%q", s.Error)
+	}
+	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"node_done","full":true,"items":[],"state":"completed"}`))
+	if s, _ := conv.Subagent("node_done"); s.Error != "" {
+		t.Fatalf("node_done completed 状态不应垫底：%q", s.Error)
+	}
+
+	// 3. 协同工作板成员 failure 垫底。
+	if err := conv.Watch(ctx, SwarmTarget(), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.swarm","conv":"w1","full":true,"members":[
+		{"name":"alpha","status":"waiting","conversationId":"sw_1","failure":{"kind":"error","text":"成员配额耗尽"}}
+	]}`))
+	if err := conv.Watch(ctx, SubagentTarget("sw_1"), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.subagent","conv":"w1","tool_use_id":"sw_1","full":true,"items":[],"state":"waiting","swarm_status":"waiting"}`))
+	if s, _ := conv.Subagent("sw_1"); s.Error != "成员配额耗尽" {
+		t.Fatalf("swarm 成员 failure 垫底错：%q", s.Error)
+	}
+}
