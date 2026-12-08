@@ -160,10 +160,8 @@ internal fun PerModelEffortPreference(
         unknown = { effortLabel(it) ?: it },
         followLabel = if (clearable) harnessFollowLabel(harness) else null,
     ) { picked ->
-        if (clearable) {
+        if (clearable || picked != null) {
             write { setDefaultEffort(null, picked) }
-        } else {
-            picked?.let { level -> write { setDefaultEffort(null, level) } }
         }
     }
 }

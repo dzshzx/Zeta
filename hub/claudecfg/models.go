@@ -69,33 +69,25 @@ func buildStandaloneEffort(info sessionproto.HarnessInfo, models []chat.ModelCho
 	if model == chat.DefaultModel {
 		model = ""
 	}
-	if model != "" {
-		if chat.IsOrchestratorModel(model) {
-			return nil, "", false
-		}
-		if m, ok := chat.MatchModelTarget(models, model,
-			func(c chat.ModelChoice) (string, string) { return c.Value, c.ID },
-			func(c chat.ModelChoice) bool { return c.EffortLevels != nil },
-		); ok {
-			norm := chat.NormalizeEffortLevels(m.EffortLevels)
-			if len(norm) > 0 {
-				return norm, defaults.Effort, true
-			}
-			// 明确不支持思考强度的模型：未配置时隐藏，已配置旧值时仅展示该值并允许清回默认
-			if defaults.Effort == "" {
-				return nil, "", false
-			}
-			return []string{defaults.Effort}, defaults.Effort, true
-		}
+	if chat.IsOrchestratorModel(model) {
+		return nil, "", false
 	}
-	fallback := chat.FallbackEffortLevels(info, model)
-	if len(fallback) == 0 {
+	if m, ok := chat.MatchModelTarget(models, model,
+		func(c chat.ModelChoice) (string, string) { return c.Value, c.ID },
+		func(c chat.ModelChoice) bool { return c.EffortLevels != nil },
+	); ok {
+		levels = chat.NormalizeEffortLevels(m.EffortLevels)
+	} else {
+		levels = chat.FallbackEffortLevels(info, model)
+	}
+	if len(levels) == 0 {
+		// 明确不支持思考强度的模型：未配置时隐藏，已配置旧值时仅展示该值并允许清回默认
 		if defaults.Effort == "" {
 			return nil, "", false
 		}
 		return []string{defaults.Effort}, defaults.Effort, true
 	}
-	return fallback, defaults.Effort, true
+	return levels, defaults.Effort, true
 }
 
 type effortModelAgg struct {
