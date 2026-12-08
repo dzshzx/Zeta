@@ -50,7 +50,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 悬浮圆角玻璃底部面板的四周大圆角。 */
-private val SheetCornerRadius = ZetaCorner.XXXXL
+private val SheetCornerRadius = ZetaCorner.Sheet
 
 /** 悬浮面板最大宽度（与 Miuix BottomSheet 默认最大宽度一致）。 */
 private val SheetMaxWidth = 640.dp
@@ -76,8 +76,8 @@ private val SheetMinMaxHeight = 180.dp
 /** 面板内容块之间的竖向间距。 */
 private val SheetBlockGap = 12.dp
 
-/** 面板底部内部留白（悬浮卡片内底边距）。 */
-private val SheetBottomPadding = 16.dp
+/** 面板底部内部留白（与左右内边距 12dp 等距，保证 32dp 外壳与 20dp 底部按钮同心）。 */
+private val SheetBottomPadding = 12.dp
 
 @Immutable
 private data class SheetWindowMetrics(
@@ -147,12 +147,15 @@ fun PageBottomSheet(
     val backdrop = LocalPageBackdrop.current
     val metrics = rememberSheetWindowMetrics(show, outsideMargin)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
+    val fallbackShape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
     val panelMaterial = ClearGlass.panelMaterial()
     val panelStroke = ClearGlass.stroke()
     val panelShadow = ClearGlass.shadow()
     val fallbackColor = ClearGlass.panelFallbackColor()
     val fallbackModifier =
-        remember(sheetShape, fallbackColor) { Modifier.clip(sheetShape).background(fallbackColor) }
+        remember(fallbackShape, fallbackColor) {
+            Modifier.clip(fallbackShape).background(fallbackColor)
+        }
     val sheetSurface: @Composable () -> Modifier =
         remember(backdrop, sheetShape, panelMaterial, panelStroke, panelShadow, fallbackModifier) {
             {
@@ -376,57 +379,60 @@ private fun SheetBody(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     OnGlassPanel {
-        val layoutDirection = LocalLayoutDirection.current
-        val startPad = padding.calculateStartPadding(layoutDirection)
-        val endPad = padding.calculateEndPadding(layoutDirection)
-        val topPad = padding.calculateTopPadding()
-        val scrollMod =
-            if (scrollable) {
-                val scroll = rememberScrollState()
-                Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
-            } else {
-                Modifier
-            }
-        if (bottomBar == null) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .then(scrollMod)
-                        .padding(
-                            start = startPad,
-                            top = topPad,
-                            end = endPad,
-                            bottom = maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
-                        ),
-                verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-                content = content,
-            )
-        } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalPanelButtonCorner provides ZetaCorner.Surface) {
+            val layoutDirection = LocalLayoutDirection.current
+            val startPad = padding.calculateStartPadding(layoutDirection)
+            val endPad = padding.calculateEndPadding(layoutDirection)
+            val topPad = padding.calculateTopPadding()
+            val scrollMod =
+                if (scrollable) {
+                    val scroll = rememberScrollState()
+                    Modifier.overflowFade(scroll, Orientation.Vertical).verticalScroll(scroll)
+                } else {
+                    Modifier
+                }
+            if (bottomBar == null) {
                 Column(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .weight(1f, fill = false)
                             .then(scrollMod)
                             .padding(
                                 start = startPad,
                                 top = topPad,
                                 end = endPad,
+                                bottom =
+                                    maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
                             ),
                     verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
                     content = content,
                 )
-                Box(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(
-                                start = startPad,
-                                end = endPad,
-                                top = SheetBlockGap,
-                                bottom = SheetBottomPadding,
-                            ),
-                ) {
-                    bottomBar()
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .then(scrollMod)
+                                .padding(
+                                    start = startPad,
+                                    top = topPad,
+                                    end = endPad,
+                                ),
+                        verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                        content = content,
+                    )
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(
+                                    start = startPad,
+                                    end = endPad,
+                                    top = SheetBlockGap,
+                                    bottom = SheetBottomPadding,
+                                ),
+                    ) {
+                        bottomBar()
+                    }
                 }
             }
         }

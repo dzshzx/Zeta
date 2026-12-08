@@ -169,7 +169,7 @@ fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) 
         modifier =
             modifier
                 .height(TagHeight)
-                .squircleSurface(colors.tonalFill, ZetaCorner.XS)
+                .squircleSurface(colors.tonalFill, ZetaCorner.Micro)
                 .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

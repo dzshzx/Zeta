@@ -15,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -27,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -189,11 +189,11 @@ private fun DrawScope.drawBullet(shape: Int, at: Offset, color: Color, metrics: 
         }
         else -> {
             val side = metrics.squareSide.dp.toPx()
-            drawRoundRect(
-                color,
+            drawSquircleRect(
+                color = color,
                 topLeft = Offset(inset, at.y - side / 2f),
                 size = Size(side, side),
-                cornerRadius = CornerRadius(SquareCorner.toPx()),
+                cornerRadius = SquareCorner.toPx(),
             )
         }
     }

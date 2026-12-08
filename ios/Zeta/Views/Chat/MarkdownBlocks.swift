@@ -36,7 +36,7 @@ struct CodeBlock: View {
             .padding(.top, 6)
             codeBody
         }
-        .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+        .background(.fill.tertiary, in: .zetaRect(ZetaCorner.nested))
         .onChange(of: defaultWrap) { _, _ in overrideWrap = nil }
     }
 
@@ -82,6 +82,6 @@ struct TableBlock: View {
             .textSelection(.enabled)
             .padding(10)
         }
-        .background(.fill.quaternary, in: .rect(cornerRadius: 12))
+        .background(.fill.quaternary, in: .zetaRect(ZetaCorner.nested))
     }
 }

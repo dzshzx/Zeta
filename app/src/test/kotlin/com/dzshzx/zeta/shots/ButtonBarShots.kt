@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -14,6 +13,8 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import org.junit.Test
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -30,7 +31,7 @@ class ButtonBarShots : ShotTest() {
                     Modifier.fillMaxWidth()
                         .background(
                             MiuixTheme.colorScheme.surfaceContainer,
-                            RoundedCornerShape(24.dp),
+                            SquircleShape(ZetaCorner.Panel),
                         )
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

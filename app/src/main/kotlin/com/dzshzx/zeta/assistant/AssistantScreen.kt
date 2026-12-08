@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -80,7 +81,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 内容层在状态栏下面再让出的高度：面板最高长到这里。 */
@@ -333,8 +333,7 @@ private fun ContentColumn(
     val dismisser by rememberUpdatedState(onDismiss)
     // 拖动阈值按密度换成像素：密度变了要重新建
     val drag = remember(density, haptics) { IdleDrag(haptics, density) }
-    val squircle = LocalSquircleEnabled.current
-    val shape = remember(squircle) { PanelShape(PanelCorner, squircle) }
+    val shape = remember { SquircleShape(PanelCorner, PanelCorner, 0.dp, 0.dp) }
     val strokes = remember(density) { PanelStrokes(density) }
     // 面板外形的绘制缓存按配色、形状和描边记住：外层重组时修饰符不变，缓存的路径和渐变不重建
     val frame =

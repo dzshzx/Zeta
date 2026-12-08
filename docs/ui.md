@@ -76,13 +76,13 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `MonoBlock`（`MonoBlock.kt`）：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（`nestedBlock`），不折行，太宽时左右滚，高过 260dp 时上下滚，还有内容的那一头渐隐；能选中。
 - 行内代码（`ui/components/InlineCode.kt`）：一句话里夹的一段等宽字，背后按每一行各画一块比行高矮的圆角 `fill8` 底，上下行之间留缝。写字时用 `withInlineCode { }`（前后自动加窄空格撑出留白）；原文两头本来就有字当留白（Markdown 原文的反引号）时用 `markInlineCode(start, end)`，文字一个不变；同样画法、别的字形的底块文字（可点的编号引用）用 `withInlineBlock`。画的时候用 `rememberInlineCodeBackdrop(text)` 加 `Modifier.inlineCodeBackdrop(…)`。
 - `MonoFont`（`ui/components/MonoFont.kt`）：随包的等宽字体（JetBrains Mono 无连字版），代码、命令、路径、日志都用它，不用 `FontFamily.Monospace`。
-- `Thumbnail`（`Thumbnail.kt`）：固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图），圆角 `ZetaCorner.M`，底下垫一层正文色的淡底 `tonalFill`（产物页的图片卡片没出图时也用它）。还在取时只有淡底，取不到（`failed`）时中间放「图片坏了」的图标；`onClick` 一般是看大图，`onRemove` 时右上角有移除键。
+- `Thumbnail`（`Thumbnail.kt`）：固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图），圆角 `ZetaCorner.Nested`，底下垫一层正文色的淡底 `tonalFill`（产物页的图片卡片没出图时也用它）。还在取时只有淡底，取不到（`failed`）时中间放「图片坏了」的图标；`onClick` 一般是看大图，`onRemove` 时右上角有移除键。
 
 ### 颜色、圆角与图标
 
 - 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底有 `tonalFill`（照 Miuix 玻璃按钮 tonal 比例，浅色 15/255、深色 36/255，用于按钮开启态、小胶囊、下拉胶囊、缩略图占位与玻璃输入框）、`fill8`（侧栏卡片提亮、细描边和行内代码的底）和 `fill16`（代码块的描边、分隔），另有内嵌块专用的一档 `nestedBlockColor()`（`Surfaces.kt` 里私有，正文色浅色 4%、深色 6%，只经 `Modifier.nestedBlock()` 用）；按钮禁用与忙态共用色 `disabledOnPrimaryControl`、`busyOnPrimaryControl`、`disabledDestructiveText`；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
 - 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
-- `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档（`XS` 4dp、`S` 8dp、`M` 12dp、`L` 16dp、`XL` 20dp、`XXL` 24dp、`XXXXL` 32dp）。圆角正好是某一档时写那一档，不写数字；分组卡的圆角跟 Miuix 的 `Card`（`CardDefaults.CornerRadius`）。
+- `SquircleShape`、`AbsoluteSquircleShape`、`ContinuousRoundedShape`、`drawSquircleRect`、`ZetaCorner`（`SquircleShape.kt`）：全端禁用固定圆弧（由 `ShapeSourcesTest` 守卫）。常规卡片、气泡、控件统一用 `SquircleShape` / `AbsoluteSquircleShape` / `drawSquircleRect` 或 Miuix `squircle*`（纯 CPU 路径在悬浮窗下同样生效）；液态玻璃层使用 `clearGlassShape`（`GlassShape`，`smoothing = 1f`）搭配轮廓精确贴合的 `ContinuousRoundedShape`（外描边、裁切与无着色器回退）；正圆与胶囊用 `CircleShape`。圆角统一取语义档位 `ZetaCorner`（`Micro` 4dp、`Compact` 6dp、`Control` 8dp、`Nested` 12dp、`Card` 16dp、`Surface` 20dp、`Panel` 24dp、`Sheet` 32dp），遵循嵌套同心法则 `r_inner = r_outer - padding`（例如 `PageBottomSheet` 32dp 外壳与三边 12dp 留白内嵌 20dp `GlassSectionCard` 与底部按钮），不在页面里手写裸数字。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
 
 ### 聊天页输入栏一带
@@ -134,6 +134,8 @@ Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfm
 - 图标按钮不能点时不变灰，也没有按钮角色（`IconButtonContainer` 不给内容提供 `LocalContentColor`，禁用时不加 `clickable`）。补在 `IconActionButton`：自己换 tint，补上按钮角色和「已停用」。
 - 分段标签 `TabRowWithContour` 没有 `enabled`，也不认调用方给的宽度（先 `fillMaxWidth()` 再接 `modifier`，给的宽度不起作用）。补在 `SegmentedTabs`：外面套一层 `Box` 承接 `modifier`，不能点时忽略点击，文字和选中块换成 Miuix 不可用的颜色（`disabledOnSecondaryVariant`、`disabledSecondaryVariant`）。应用代码里的分段标签都用它。`MiuixGapsTest` 只测得出宽度这一条。
 - 输入框 `TextField` 的 String 版本把光标初始化在开头，文字从外面改了（清除按钮、调用方重设）以后光标也不跟到末尾：自动聚焦的输入框里打的字插到原有内容前面，点清除后打完第一个字光标又跳回开头。补在 `TextField`（`TextFields.kt`）：用 Miuix 的 TextFieldValue 版本，光标自己管；`TextInputDialog`、`DialogTextField`、`FieldGroup` 里的输入框都用它。应用代码不直接用 Miuix 的 `TextField`（`TextFieldSourcesTest` 断言）。`MiuixGapsTest` 只测得出第一个现象；第二个现象要真的输入法才出现，在设备上验：打开「外观与主题 › 界面缩放」，点清除，依次输入 9、5，应是 95（有缺口时是 59）。
+- `GlassShape.createOutline()` 始终返回固定圆弧 `Outline.Rounded`：在 `ClearGlass.kt`（`glassOutlineShape`）与 `Sheets.kt` 回退态改用 `ContinuousRoundedShape`，保证液态玻璃的外描边、内容裁切与无着色器回退都和 `supercircleSdf` 轮廓重合（`MiuixGapsTest` 守护）。
+- `GlassDialogButton` 内部硬编码固定圆弧 `RoundedCornerShape(16.dp)`：补在 `ButtonBar.kt`（`GlassBarButton`），复用 `GlassDialogButtonDefaults` 的配色、高度与按压反馈，表面改用 `SquircleShape` 并按 `LocalPanelButtonCorner` 跟随所在面板同心圆角（`MiuixGapsTest` 与 `ShapeSourcesTest` 守护）。`GlassPopupItem` 按压高亮上游同样为固定圆弧，待上游统一后同步清理。
 
 ## 图标
 

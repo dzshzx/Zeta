@@ -135,10 +135,10 @@ private struct QuestionStepBar: View {
                             .padding(.vertical, 5)
                             .background(
                                 selected ? Color(.secondarySystemBackground) : Color(.tertiarySystemFill),
-                                in: Capsule()
+                                in: .zetaCapsule
                             )
                             .overlay(
-                                Capsule().strokeBorder(
+                                Capsule.zetaCapsule.strokeBorder(
                                     selected ? Color.primary.opacity(0.18) : .clear,
                                     lineWidth: 1
                                 )
@@ -170,7 +170,7 @@ private struct QuestionView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 4))
+                    .background(.fill.tertiary, in: .zetaRect(ZetaCorner.micro))
             }
             ForEach(question.options, id: \.label) { option in
                 ChoiceRow(

@@ -28,7 +28,7 @@ struct LaunchButton: View {
             .font(.footnote.weight(.medium))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(.regular.interactive(), in: .zetaCapsule)
         }
         .tint(.primary)
         .sheet(isPresented: $open) {

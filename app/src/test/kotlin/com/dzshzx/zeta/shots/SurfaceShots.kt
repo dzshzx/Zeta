@@ -49,7 +49,7 @@ class SurfaceShots : ShotTest() {
                     "浮层：悬浮窗面板（带阴影）",
                     Modifier.fillMaxWidth()
                         .padding(vertical = 8.dp)
-                        .floatSurface(SquircleShape(ZetaCorner.XXL), elevation = 12.dp)
+                        .floatSurface(SquircleShape(ZetaCorner.Panel), elevation = 12.dp)
                         .padding(16.dp),
                 )
                 Row(Modifier.fillMaxWidth()) {

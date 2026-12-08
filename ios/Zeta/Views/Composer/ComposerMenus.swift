@@ -25,7 +25,7 @@ struct HarnessMenu: View {
             .font(.footnote.weight(.medium))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(.regular.interactive(), in: .zetaCapsule)
         }
         .tint(.primary)
     }

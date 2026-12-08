@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -66,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -631,7 +631,7 @@ private fun PathInputBar(
                         color = MiuixTheme.colorScheme.primary,
                         maxLines = 1,
                         modifier =
-                            Modifier.clip(RoundedCornerShape(ZetaCorner.S))
+                            Modifier.clip(SquircleShape(ZetaCorner.Control))
                                 .clickable(enabled = enabled, onClick = onSubmit)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                     )

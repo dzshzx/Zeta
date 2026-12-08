@@ -15,7 +15,7 @@ struct ItemView: View {
             .padding(highlighted ? 6 : 0)
             .background {
                 if highlighted {
-                    RoundedRectangle(cornerRadius: 12).fill(.yellow.opacity(0.18))
+                    RoundedRectangle.zetaRect(ZetaCorner.nested).fill(.yellow.opacity(0.18))
                 }
             }
     }
@@ -119,7 +119,7 @@ private struct UserBubble: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(bubble, in: .rect(cornerRadius: 20))
+                        .background(bubble, in: .zetaRect(ZetaCorner.surface))
                 }
                 ForEach(files, id: \.self) { file in
                     let isFolder = file.hasPrefix("@") && file.hasSuffix("/")
@@ -245,7 +245,7 @@ struct FileChangeView: View {
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
                 }
-                .background(.fill.quaternary, in: .rect(cornerRadius: 10))
+                .background(.fill.quaternary, in: .zetaRect(ZetaCorner.nested))
             }
             if hidden > 0 {
                 Text("还有 \(hidden) 行没显示").font(.caption).foregroundStyle(.secondary)

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -27,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.noticeSurface
 import top.yukonga.miuix.kmp.basic.Icon
@@ -141,7 +142,12 @@ private fun normalGap(previous: MarkdownBlock, current: MarkdownBlock): Float {
 }
 
 private val QuoteShape =
-    RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 10.dp, bottomEnd = 10.dp)
+    SquircleShape(
+        topStart = ZetaCorner.Micro,
+        bottomStart = ZetaCorner.Micro,
+        topEnd = ZetaCorner.Nested,
+        bottomEnd = ZetaCorner.Nested,
+    )
 
 @Composable
 private fun QuoteView(block: MarkdownQuote, scope: MarkdownScope, modifier: Modifier) {

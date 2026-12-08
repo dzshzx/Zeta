@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,15 +95,12 @@ fun UsageBar(fraction: Float, color: Color) {
     Box(
         Modifier.fillMaxWidth()
             .height(6.dp)
-            .clip(RoundedCornerShape(3.dp))
+            .clip(CircleShape)
             .background(ink.copy(alpha = if (dark) 0.12f else 0.07f)),
     ) {
         if (clamped > 0f) {
             Box(
-                Modifier.fillMaxWidth(clamped)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(color),
+                Modifier.fillMaxWidth(clamped).height(6.dp).clip(CircleShape).background(color),
             )
         }
     }

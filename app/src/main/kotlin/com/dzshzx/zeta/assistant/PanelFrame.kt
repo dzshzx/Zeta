@@ -112,7 +112,7 @@ private fun DrawScope.drawAmbient(
 }
 
 /** 面板两个顶角的圆角半径。 */
-internal val PanelCorner = ZetaCorner.XXXXL
+internal val PanelCorner = ZetaCorner.Sheet
 
 /**
  * 环境投影每一道描边的不透明度，由窄到宽：第 i 道按 (1 − i/层数)² 的比例递减，越靠外越淡，叠出来的浓度向外平滑衰减到 0； 整体按比例放大，使贴着轮廓处全部叠上时合起来等于

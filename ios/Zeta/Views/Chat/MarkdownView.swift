@@ -306,7 +306,7 @@ private struct BlockView: View, Equatable {
             }
         case .quote(let text):
             HStack(spacing: 10) {
-                Capsule().fill(.tertiary).frame(width: 3)
+                Capsule.zetaCapsule.fill(.tertiary).frame(width: 3)
                 MarkdownView(text: text).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)

@@ -157,7 +157,7 @@ fun DropdownField(
                 chevronDescription = title,
                 onClick = { if (enabled) expanded = true },
                 enabled = enabled,
-                cornerRadius = ZetaCorner.M,
+                cornerRadius = ZetaCorner.Nested,
                 modifier = Modifier.fillMaxWidth(),
             )
             AnchoredMenu(

@@ -40,7 +40,7 @@ struct QueueStrip: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .glassEffect(.regular, in: .zetaRect(ZetaCorner.surface))
     }
 
     private var title: String {
@@ -75,7 +75,7 @@ struct SlashList: View {
         }
         .frame(maxHeight: 232)
         .fixedSize(horizontal: false, vertical: true)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .glassEffect(.regular, in: .zetaRect(ZetaCorner.surface))
     }
 
     private func row(_ command: SlashCommand) -> some View {
@@ -136,7 +136,7 @@ private struct Thumbnail: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(.quaternary)
+            RoundedRectangle.zetaRect(ZetaCorner.nested).fill(.quaternary)
             if let image = ThumbCache.shared.image(item.thumb) {
                 Image(uiImage: image).resizable().scaledToFill()
             }
@@ -147,7 +147,7 @@ private struct Thumbnail: View {
             }
         }
         .frame(width: 64, height: 64)
-        .clipShape(.rect(cornerRadius: 12))
+        .clipShape(.zetaRect(ZetaCorner.nested))
         .contentShape(.rect)
         .onTapGesture {
             // 原图在后台解好再弹出，大照片不卡界面
@@ -182,7 +182,7 @@ private struct FileChip: View {
         .padding(.trailing, 28)
         .frame(height: 40)
         .frame(maxWidth: 240)
-        .background(.quaternary, in: .rect(cornerRadius: 12))
+        .background(.quaternary, in: .zetaRect(ZetaCorner.nested))
     }
 
     private var symbol: String {

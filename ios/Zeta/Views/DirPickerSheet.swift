@@ -192,7 +192,7 @@ private struct DirPathBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .zetaCapsule)
         .padding(.horizontal, 16)
     }
 }
@@ -221,7 +221,7 @@ private struct DirShortcutBar: View {
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .zetaCapsule)
                     }
                     .buttonStyle(.plain)
                 }

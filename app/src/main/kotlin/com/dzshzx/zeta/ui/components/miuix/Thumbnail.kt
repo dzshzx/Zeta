@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 缩略图的圆角：和输入栏里的文件标签同一档。 */
-private val ThumbnailCorner = ZetaCorner.M
+private val ThumbnailCorner = ZetaCorner.Nested
 
 /**
  * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[tonalFill]）。[image] 为 null

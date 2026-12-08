@@ -156,7 +156,7 @@ private fun ChatHeader(conversation: Conversation) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
-                Modifier.clip(SquircleShape(ZetaCorner.M))
+                Modifier.clip(SquircleShape(ZetaCorner.Nested))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

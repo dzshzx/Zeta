@@ -89,7 +89,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
     val multiple = count > 1
     Row(
         modifier =
-            Modifier.clip(SquircleShape(ZetaCorner.S))
+            Modifier.clip(SquircleShape(ZetaCorner.Control))
                 .then(
                     if (multiple)
                         Modifier.clickable(
@@ -149,7 +149,7 @@ private fun Preview(message: ConvMessage, onClick: () -> Unit, modifier: Modifie
     Box(
         modifier =
             modifier
-                .clip(SquircleShape(ZetaCorner.S))
+                .clip(SquircleShape(ZetaCorner.Control))
                 .clickable(onClickLabel = Strings.chatRecallToInput(), onClick = onClick)
                 .padding(horizontal = 4.dp, vertical = 5.dp),
     ) {

@@ -106,7 +106,7 @@ private struct FieldView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 4))
+                            .background(.fill.tertiary, in: .zetaRect(ZetaCorner.micro))
                     }
                 }
                 ForEach(field.choices ?? [], id: \.value) { choice in

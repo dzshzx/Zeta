@@ -123,7 +123,10 @@ struct SwarmFeedSections: View {
                 .font(.caption)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12), in: Capsule())
+                .background(
+                    selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
+                    in: .zetaCapsule
+                )
                 .foregroundStyle(selected ? Color.accentColor : Color.primary)
         }
         .buttonStyle(.plain)
@@ -148,7 +151,7 @@ private struct SwarmPostRow: View {
                         .font(.caption2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
+                        .background(.quaternary, in: .zetaCapsule)
                 }
                 Spacer(minLength: 4)
                 let displayTime = msg.shortTime.isEmpty ? msg.time : msg.shortTime
