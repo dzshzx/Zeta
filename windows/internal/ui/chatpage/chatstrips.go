@@ -96,7 +96,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 	}
 	k := widget.Of(c)
 	panel(c, func() {
-		ui.Row(c).Padding(3, 4, 3, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(3, stripEdgeX, 3, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
 			widget.StatusDot(c, widget.StatusRunning, widget.StatusDotSM)
 			title := locales.ChatQueued()
 			switch {
@@ -124,9 +124,9 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 		})
 		for i, m := range queued {
 			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 12).Background(k.Divider)
+				ui.Box(c).Height(1).Margin(0, stripContentX).Background(k.Divider)
 			}
-			ui.Row(c.Key("queued/"+m.UUID)).Padding(2, 4, 2, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("queued/"+m.UUID)).Padding(2, stripEdgeX, 2, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
 				preview := ui.Text(c, queuedPreview(m)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").
 					Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
 				preview.OnClick(func() {
@@ -154,9 +154,19 @@ func queuedPreview(m coreapi.Message) string {
 	return locales.ChatQueuedFiles(item.Files)
 }
 
-// panel 是输入栏一带的一块面板，和输入栏一样（Composer.kt）：淡灰底、细边、24 的平滑圆角、淡淡的阴影。
+const (
+	// stripPadY 是面板上下留白，单行 32 DIP 控件配上左右同距时与 ShapeComposer 外框同心。
+	stripPadY float32 = 6
+	// stripEdgeX 是面板里悬停区与行尾圆钮到左右外框的留白，与 stripPadY 一致。
+	stripEdgeX float32 = 6
+	// stripContentX 是面板内图标、正文与分隔线的统一左右对齐边距。
+	stripContentX float32 = 14
+)
+
+// panel 是输入栏一带的一块面板，和输入栏一样（Composer.kt）：淡灰底、细边、大平滑圆角、淡淡的阴影；
+// 启用 Clip 保证悬停底色与列表内容不越出圆角外框。
 func panel(c *ui.Context, fn func()) {
 	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Padding(6, 0).Gap(2).
+	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Clip().Padding(stripPadY, 0).Gap(2).
 		Shadow(0, 2, 16, 0, k.PanelShadow).Children(fn)
 }

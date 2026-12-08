@@ -143,7 +143,7 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 		dotTone = widget.StatusWarning
 	}
 	panel(c, func() {
-		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
+		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 10, 4, stripContentX).Gap(8).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer)
 		b.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {

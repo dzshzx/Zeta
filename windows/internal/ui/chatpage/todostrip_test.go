@@ -1,10 +1,13 @@
 package chatpage
 
 import (
+	"math"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
 // todoList 是核心归并好的清单（conv.state 的 todos）：三项里做完一项、正在做一项。
@@ -67,6 +70,73 @@ func init() {
 		f.push(`"busy":true,` + todoList)
 		f.pushItems(todoItems[:len(todoItems)-1] + `,{"kind":"answer","id":"a1","text":"先看了登录页的代码，表单校验漏掉了邮箱为空的情况，正在补上。"}]`)
 		f.click(t, "展开任务清单")
+		f.tt.Move(1, 1) // 指针挪开，保留未悬停常态
+	}
+	// 预览：鼠标悬停在展开的任务清单标题行上（检查悬停胶囊圆角、图标对齐与提示气泡间距）
+	chatScenes["todo-strip-hover"] = func(t *testing.T, f *chatFixture) {
+		f.newChat(t)
+		f.push(`"busy":true,` + todoList)
+		f.pushItems(todoItems[:len(todoItems)-1] + `,{"kind":"answer","id":"a1","text":"先看了登录页的代码，表单校验漏掉了邮箱为空的情况，正在补上。"}]`)
+		f.click(t, "展开任务清单")
+		head, ok := f.tt.Find("收起任务清单")
+		if !ok {
+			t.Fatal("缺少收起任务清单按钮")
+		}
+		f.tt.Move(head.X+head.W/2, head.Y+head.H/2)
+	}
+}
+
+// 悬停标题行时，悬停胶囊与关闭按钮在面板内对称留白、与列表图标左对齐，且提示气泡不压在卡片上边框。
+func TestTodoStripLayoutAndHover(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"busy":true,` + todoList)
+	f.click(t, "展开任务清单")
+
+	head, ok := f.tt.Find("收起任务清单")
+	if !ok {
+		t.Fatal("缺少收起任务清单按钮")
+	}
+	closeBtn, ok := f.tt.Find("关闭任务清单")
+	if !ok {
+		t.Fatal("缺少关闭任务清单按钮")
+	}
+	doneMark, ok := f.tt.Find("已完成")
+	if !ok {
+		t.Fatal("缺少列表项状态标记")
+	}
+
+	// 标题按钮与关闭按钮等高（均为 FlatMD）且顶部齐平
+	if math.Abs(float64(head.H-closeBtn.H)) > 1 || math.Abs(float64(head.Y-closeBtn.Y)) > 1 {
+		t.Errorf("标题按钮 %v 与关闭按钮 %v 未等高齐平", head, closeBtn)
+	}
+	if math.Abs(float64(head.H-widget.FlatMD)) > 1 {
+		t.Errorf("标题按钮高度 %.1f 应贴合 %.1f", head.H, widget.FlatMD)
+	}
+	// 头部进度环左缘（head.X + (stripContentX - stripEdgeX)）与下方列表项状态标记（16x16 槽居中 15x15 圆）中心对齐
+	headRingCenter := head.X + (stripContentX - stripEdgeX) + 8
+	rowMarkCenter := doneMark.X + doneMark.W/2
+	if math.Abs(float64(headRingCenter-rowMarkCenter)) > 1 {
+		t.Errorf("头部进度环中心 %.1f 与列表图标中心 %.1f 未对齐（head=%v mark=%v）", headRingCenter, rowMarkCenter, head, doneMark)
+	}
+	// 标题按钮与关闭按钮在面板左右两侧对称留白（相对聊天列表中心对称）
+	if list, ok := f.tt.Find("对话内容"); ok {
+		stripCenter := (head.X + closeBtn.X + closeBtn.W) / 2
+		listCenter := list.X + list.W/2
+		if math.Abs(float64(stripCenter-listCenter)) > 1 {
+			t.Errorf("标题行未水平居中：中点 %.1f，内容区中点 %.1f（head=%v close=%v）", stripCenter, listCenter, head, closeBtn)
+		}
+	}
+	// 悬停后提示气泡出现且底边严格高于面板上边框（head.Y - stripPadY）
+	f.tt.Move(head.X+head.W/2, head.Y+head.H/2)
+	f.tt.Advance(time.Second)
+	tip, ok := f.tt.Find("已完成 1 项，共 3 项")
+	if !ok {
+		t.Fatalf("悬停标题行后未出现进度提示：%q", f.tt.Texts())
+	}
+	panelTop := head.Y - stripPadY
+	if tip.Y+tip.H > panelTop-4 {
+		t.Errorf("进度提示 %v 过近或压住卡片顶边 %.1f", tip, panelTop)
 	}
 }
 

@@ -73,14 +73,15 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	summary := todoSummary(l)
 	panel(c, func() {
-		ui.Row(c).Padding(0, 4, 0, 0).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(0, stripEdgeX, 0, stripEdgeX).Gap(4).AlignItems(ui.Center).Children(func() {
 			label := locales.TodoExpand()
 			if s.expanded {
 				label = locales.TodoCollapse()
 			}
-			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).Padding(8, 4, 8, 12).Gap(8).AlignItems(ui.Center).
-				Radius(8).Cursor(ui.CursorPointer).Expanded(s.expanded).
-				Tooltip(locales.TodoProgress(todosDone(l), len(l)))
+			headPadX := stripContentX - stripEdgeX
+			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).MinHeight(widget.FlatMD).
+				Padding(6, headPadX, 6, headPadX).Gap(8).AlignItems(ui.Center).
+				Radius(widget.FlatMD / 2).Cursor(ui.CursorPointer).Expanded(s.expanded)
 			switch {
 			case head.Pressed():
 				head.Background(k.Press)
@@ -98,12 +99,13 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 				widget.FoldChevron(c, s.expanded, 16)
 			})
 			head.OnClick(func() { s.expanded = !s.expanded })
+			stripTooltip(c, head, locales.TodoProgress(todosDone(l), len(l)))
 			widget.FlatButton(c, widget.IconClose, locales.TodoDismiss(), widget.FlatMD, widget.FlatIconMD).OnClick(func() { s.dismissed = l })
 		})
 		if !s.expanded {
 			return
 		}
-		ui.Box(c).Height(1).Margin(0, 12).Background(k.Divider)
+		ui.Box(c).Height(1).Margin(4, stripContentX, 0, stripContentX).Background(k.Divider)
 		ui.Scroll(c.Key("todo/list")).FillWidth().MaxHeight(232).Children(func() {
 			ui.Column(c).FillWidth().Padding(2, 0, 6, 0).Children(func() {
 				for _, t := range l {
@@ -114,10 +116,30 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 	})
 }
 
+// stripTooltip 在面板首行按钮上方显示提示，底部额外让出面板顶留白 stripPadY，避免气泡压在卡片上边框上。
+func stripTooltip(c *ui.Context, anchor ui.Element, text string) {
+	anchor.Description(text)
+	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		t := c.Theme()
+		fill, ink := t.Inverse, t.InverseText
+		if fill == ui.Transparent {
+			fill = t.Text
+		}
+		if ink == ui.Transparent {
+			ink = t.Background
+		}
+		tip.MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
+			Background(fill).TextColor(ink).FontSize(t.FontSize-1).
+			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
+			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, stripPadY+t.Space(1.5), 0).
+			Children(func() { ui.Text(c, text) })
+	})
+}
+
 // todoRow 是展开后清单里的一项：状态记号和这一项（进行中的用进行中的说法、加粗，做完的划掉、淡色）。
 func todoRow(c *ui.Context, t sessionproto.Todo) {
 	k := widget.Of(c)
-	ui.Row(c).FillWidth().Padding(6, 14, 2, 14).Gap(9).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).FillWidth().Padding(6, stripContentX, 2, stripContentX).Gap(9).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(16, 16).Margin(2, 0, 0, 0).Center().Shrink(0).Children(func() { todoMark(c, t.Status) })
 		shown := t.ContentIn(c.Locale())
 		if t.Status == sessionproto.TodoInProgress {
