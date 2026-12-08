@@ -7796,6 +7796,16 @@
         }
       }
     },
+    "复制链接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link"
+          }
+        }
+      }
+    },
     "已复制路径": {
       "localizations": {
         "en": {

@@ -5006,6 +5006,14 @@
   "@chatFilePathCopied": {
     "description": "复制文件路径或点击文件链接复制路径后的 toast 提示。"
   },
+  "chatCopyLink": "复制链接",
+  "@chatCopyLink": {
+    "description": "回答、思考、文档等 Markdown 里的超链接右键菜单：把链接地址复制到剪贴板。"
+  },
+  "chatLinkCopied": "已复制链接",
+  "@chatLinkCopied": {
+    "description": "复制超链接后的 toast 提示。"
+  },
   "chatWrapLines": "自动折行",
   "@chatWrapLines": {
     "description": "文档页或代码块开启自动折行按钮（读屏名字和悬停提示）。"

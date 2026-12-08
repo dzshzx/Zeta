@@ -6,10 +6,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -42,6 +44,43 @@ internal fun MarkdownTextView(
 ) {
     val inlineContent = rememberInlineMath(block, style, scope.style, mathMaxWidth)
     val reveal = scope.reveal
+    val hasLinkMenu =
+        LocalLongPressMenuEnabled.current && remember(block.text) { block.text.hasUrlLinks() }
+    if (hasLinkMenu) {
+        MarkdownLinkMenuHost(text = block.text, modifier = modifier) { onLinkLayout ->
+            MarkdownTextBody(
+                block = block,
+                style = style,
+                reveal = reveal,
+                modifier = Modifier,
+                softWrap = softWrap,
+                inlineContent = inlineContent,
+                onTextLayout = onLinkLayout,
+            )
+        }
+    } else {
+        MarkdownTextBody(
+            block = block,
+            style = style,
+            reveal = reveal,
+            modifier = modifier,
+            softWrap = softWrap,
+            inlineContent = inlineContent,
+            onTextLayout = null,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownTextBody(
+    block: MarkdownTextBlock,
+    style: TextStyle,
+    reveal: RevealCoordinator?,
+    modifier: Modifier,
+    softWrap: Boolean,
+    inlineContent: Map<String, InlineTextContent>,
+    onTextLayout: ((TextLayoutResult) -> Unit)?,
+) {
     if (reveal == null) {
         FindableText(
             text = block.text,
@@ -50,6 +89,7 @@ internal fun MarkdownTextView(
             modifier = modifier,
             softWrap = softWrap,
             inlineContent = inlineContent,
+            onTextLayout = onTextLayout,
         )
     } else {
         RevealingText(
@@ -61,6 +101,7 @@ internal fun MarkdownTextView(
             modifier = modifier,
             softWrap = softWrap,
             inlineContent = inlineContent,
+            onTextLayout = onTextLayout,
         )
     }
 }
@@ -93,6 +134,7 @@ private fun RevealingText(
     modifier: Modifier,
     softWrap: Boolean,
     inlineContent: Map<String, InlineTextContent>,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val tracker = reveal.tracker(key)
     val backdrop = rememberInlineCodeBackdrop(text)
@@ -106,6 +148,7 @@ private fun RevealingText(
         onTextLayout = {
             tracker.layout = it
             backdrop?.onTextLayout(it)
+            onTextLayout?.invoke(it)
         },
         style = animated,
     )

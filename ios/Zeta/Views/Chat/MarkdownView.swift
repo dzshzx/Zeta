@@ -283,12 +283,15 @@ private struct BlockView: View, Equatable {
     var body: some View {
         switch block {
         case .paragraph(let text):
-            MathText.text(text, scale: scale, scheme: scheme).textSelection(.enabled)
+            MathText.text(text, scale: scale, scheme: scheme)
+                .textSelection(.enabled)
+                .copyLinksContextMenu(text)
         case .heading(let level, let text):
             MathText.text(text, scale: scale, scheme: scheme)
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 4)
                 .textSelection(.enabled)
+                .copyLinksContextMenu(text)
         case .list(let entries):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
@@ -299,7 +302,9 @@ private struct BlockView: View, Equatable {
                         } else {
                             Text(entry.number ?? "•").monospacedDigit().foregroundStyle(.secondary)
                         }
-                        MathText.text(entry.text, scale: scale, scheme: scheme).textSelection(.enabled)
+                        MathText.text(entry.text, scale: scale, scheme: scheme)
+                            .textSelection(.enabled)
+                            .copyLinksContextMenu(entry.text)
                     }
                     .padding(.leading, CGFloat(entry.depth) * 16)
                 }

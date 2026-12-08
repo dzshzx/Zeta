@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/ui"
@@ -30,6 +31,7 @@ type Page struct {
 
 	notes      markdown.Options
 	notesTheme markdown.Theme
+	notesCtx   *ui.Context
 	open       map[string]bool // 展开着全文的许可证
 	licenses   []License
 	loadErr    error
@@ -127,8 +129,12 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 		if k.Dark {
 			checkbox = k.Quaternary
 		}
+		p.notesCtx = c
 		p.notesTheme = markdown.Theme{FontSize: widget.SizeBodyL, Text: k.Text, Muted: k.Tertiary, Strong: k.Text, Link: k.PrimaryText, Checkbox: checkbox}
 		p.notes.Theme = &p.notesTheme
+		if p.notes.LinkMenu == nil {
+			p.notes.LinkMenu = chatview.MarkdownLinkMenu(&p.notesCtx)
+		}
 		l.Custom(func() { markdown.View(c, notes, &p.notes).Grow(1).Padding(4, 0) })
 	})
 }

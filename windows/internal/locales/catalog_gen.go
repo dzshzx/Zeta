@@ -12659,6 +12659,36 @@ func (msgs Messages) ChatFilePathCopied() string {
 	return Catalog.Format(msgs.locale, "chatFilePathCopied", nil)
 }
 
+// ChatCopyLink says "复制链接"
+// in the language the app shows.
+//
+// 回答、思考、文档等 Markdown
+// 里的超链接右键菜单：把链接地址复制到剪贴板。
+func ChatCopyLink() string { return In(i18n.Locale()).ChatCopyLink() }
+
+// ChatCopyLink says "复制链接"
+// in the language of msgs.
+//
+// 回答、思考、文档等 Markdown
+// 里的超链接右键菜单：把链接地址复制到剪贴板。
+func (msgs Messages) ChatCopyLink() string {
+	return Catalog.Format(msgs.locale, "chatCopyLink", nil)
+}
+
+// ChatLinkCopied says "已复制链接"
+// in the language the app shows.
+//
+// 复制超链接后的 toast 提示。
+func ChatLinkCopied() string { return In(i18n.Locale()).ChatLinkCopied() }
+
+// ChatLinkCopied says "已复制链接"
+// in the language of msgs.
+//
+// 复制超链接后的 toast 提示。
+func (msgs Messages) ChatLinkCopied() string {
+	return Catalog.Format(msgs.locale, "chatLinkCopied", nil)
+}
+
 // ChatWrapLines says "自动折行"
 // in the language the app shows.
 //

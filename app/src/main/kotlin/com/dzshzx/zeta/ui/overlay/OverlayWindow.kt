@@ -28,6 +28,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
@@ -76,6 +77,7 @@ internal class OverlayWindow(
                     CompositionLocalProvider(
                         LocalSquircleEnabled provides false,
                         LocalMiuixBlurEnabled provides false,
+                        LocalLongPressMenuEnabled provides false,
                         LocalUriHandler provides uriHandler,
                     ) {
                         content()

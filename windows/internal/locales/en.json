@@ -875,6 +875,8 @@
   "chatCopyCode": "Copy code",
   "chatCopyFilePath": "Copy path",
   "chatFilePathCopied": "Path copied",
+  "chatCopyLink": "Copy link",
+  "chatLinkCopied": "Link copied",
   "chatWrapLines": "Wrap lines",
   "chatUnwrapLines": "Don't wrap lines",
   "chatCopyAll": "Copy all",

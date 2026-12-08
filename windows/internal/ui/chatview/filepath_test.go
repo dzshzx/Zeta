@@ -1,9 +1,13 @@
 package chatview
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
 )
 
 // 点击回答里的 file:// 链接直接复制去掉锚点的文件路径到剪贴板，不交给外部浏览器；普通网址照常走 OpenLink。
@@ -141,5 +145,78 @@ func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
 	}
 	if len(openedConvs) != 2 || openedConvs[0] != targetID || openedConvs[1] != targetID {
 		t.Fatalf("OpenConversation = %v, want [%s %s]", openedConvs, targetID, targetID)
+	}
+}
+
+// 右键点击回答里的超链接时，https/mailto/conversation 链接提供「复制链接」，file:// 链接提供「复制路径」，
+// 危险协议链接不提供复制项；菜单均保留文本的复制与全选。
+func TestMarkdownLinkContextMenu(t *testing.T) {
+	const targetID = "11112222-aaaa-bbbb-cccc-1234567890ab"
+	const docURL = "https://example.com/docs/monthly-report"
+	const mailURL = "mailto:team@example.com"
+	ch := New()
+	ch.SetItems([]items.Item{{
+		Kind: items.Answer,
+		ID:   "a-menu",
+		Text: "查看 [月报文档](" + docURL + ")、[邮件](" + mailURL + ")、[会话](conversation://" + targetID + ")、[源码](file:///home/u/proj/main.go#L10) 与 [脚本](javascript:alert(1))。",
+	}})
+	tt := newTester(ch, 800, 500, false)
+	tt.Frame()
+
+	for _, tc := range []struct {
+		label    string
+		menuItem string
+		want     string
+	}{
+		{"月报文档", locales.ChatCopyLink(), docURL},
+		{"邮件", locales.ChatCopyLink(), mailURL},
+		{"会话", locales.ChatCopyLink(), "conversation://" + targetID},
+		{"源码", locales.ChatCopyFilePath(), "/home/u/proj/main.go"},
+	} {
+		tt.SetClipboard("")
+		if err := tt.RightClick(tc.label); err != nil {
+			t.Fatalf("右键 %s 失败：%v", tc.label, err)
+		}
+		if got := tt.Menu(); !slices.Contains(got, tc.menuItem) {
+			t.Fatalf("右键 %s 菜单 = %q，缺少 %q", tc.label, got, tc.menuItem)
+		}
+		if err := tt.ChooseMenuItem(tc.menuItem); err != nil {
+			t.Fatalf("选择 %s 的 %q 失败：%v", tc.label, tc.menuItem, err)
+		}
+		if got := tt.Clipboard(); got != tc.want {
+			t.Fatalf("复制 %s 后剪贴板 = %q, want %q", tc.label, got, tc.want)
+		}
+	}
+
+	if err := tt.RightClick("脚本"); err != nil {
+		t.Fatalf("右键危险链接失败：%v", err)
+	}
+	if got := tt.Menu(); slices.Contains(got, locales.ChatCopyLink()) || slices.Contains(got, locales.ChatCopyFilePath()) {
+		t.Fatalf("危险协议链接不应提供复制项：%q", got)
+	}
+	tt.CloseMenu()
+}
+
+// 独立文档预览（Document）中的超链接同样支持右键复制链接。
+func TestDocumentLinkContextMenu(t *testing.T) {
+	const url = "https://example.com/report"
+	doc := NewDocument()
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(widget.Theme(c.Theme().Dark))
+		ui.Column(c).Fill().Children(func() {
+			doc.View(c, "文档链接：[工作月报]("+url+")")
+		})
+	}, 600, 300)
+	tt.Frame()
+	tt.SetClipboard("")
+
+	if err := tt.RightClick("工作月报"); err != nil {
+		t.Fatalf("右键文档链接失败：%v", err)
+	}
+	if err := tt.ChooseMenuItem(locales.ChatCopyLink()); err != nil {
+		t.Fatalf("选择复制链接失败：%v", err)
+	}
+	if got := tt.Clipboard(); got != url {
+		t.Fatalf("文档链接剪贴板 = %q, want %q", got, url)
 	}
 }
