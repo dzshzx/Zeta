@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LocalOnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
@@ -402,12 +404,14 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun pageBottomSheetDoesNotDoubleStackBlockGap() {
+        var headerOnGlassPanel = false
         setThemedContent {
             Scaffold {
                 PageBottomSheet(
                     show = true,
                     onDismissRequest = {},
                     title = "面板标题",
+                    startAction = { headerOnGlassPanel = LocalOnGlassPanel.current },
                     bottomBar = { Box(Modifier.fillMaxWidth().height(48.dp).testTag("sheetBar")) },
                 ) {
                     Box(Modifier.fillMaxWidth().height(40.dp).testTag("sheetBody"))
@@ -418,6 +422,7 @@ class UiAlignmentContractTest : ShotTest() {
         val body = compose.onNodeWithTag("sheetBody").getUnclippedBoundsInRoot()
         val bar = compose.onNodeWithTag("sheetBar").getUnclippedBoundsInRoot()
         assertDpClose("PageBottomSheet 正文到底栏只留单份 12dp", 12.dp, bar.top - body.bottom)
+        assertTrue("PageBottomSheet 顶栏按钮槽应处于 LocalOnGlassPanel，禁止二次采样底图", headerOnGlassPanel)
         assertEquals(
             "PageBottomSheet 默认保留顶部拖拽条，不再自动绘制重复的右上角关闭钮",
             0,
@@ -517,139 +522,133 @@ class UiAlignmentContractTest : ShotTest() {
     }
 
     @Test
-    fun darkModePageBottomSheetWithBackdropStaysDarkCharcoal() {
-        compose.setContent {
-            ZetaTheme(darkTheme = true, windowBackdrop = true) {
-                val backdrop = rememberPageBackdrop()
-                Scaffold {
-                    Box(Modifier.fillMaxSize().background(Color.Black).pageBlurSource(backdrop))
-                    PageBlurHost(backdrop) {
-                        PageBottomSheet(show = true, onDismissRequest = {}, title = "深色校验") {
-                            Box(Modifier.fillMaxWidth().height(200.dp).testTag("darkSheetBody"))
-                        }
-                    }
-                }
+    fun darkModePageBottomSheetStaysDarkAndDisabledPrimaryIsNeutral() {
+        val bitmap =
+            captureBackdropSheetBitmap(
+                darkTheme = true,
+                title = "深色校验",
+                bottomBar = {
+                    ButtonBar(
+                        ButtonBarAction(
+                            "提交",
+                            enabled = false,
+                            role = ButtonRole.Primary,
+                            onClick = {},
+                        ),
+                        modifier = Modifier.testTag("darkDisabledPrimary"),
+                    )
+                },
+            ) {
+                Box(Modifier.fillMaxWidth().height(160.dp).testTag("darkSheetBody"))
             }
-        }
-        settle(500)
-        val body = compose.onNodeWithTag("darkSheetBody").getUnclippedBoundsInRoot()
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val density = compose.density.density
-        val sampleX = ((body.left.value + body.right.value) * 0.5f * density).toInt()
-        val sampleY = ((body.top.value + body.bottom.value) * 0.5f * density).toInt()
-        val pixel = bitmap.getPixel(sampleX, sampleY)
+        val pixel = sampleTagPixel(bitmap, "darkSheetBody")
         val luma = pixelLuma(pixel)
         assertTrue(
-            "深色模式 PageBottomSheet 底板亮度异常偏白（疑似叠加浅色 shading）：pixel=#${Integer.toHexString(pixel)} luma=$luma",
-            luma < 0.25,
+            "深色模式 PageBottomSheet 底板应为深炭灰（既不透黑也不发白）：pixel=#${Integer.toHexString(pixel)} luma=$luma",
+            luma in 0.05..0.25,
+        )
+        assertNeutralGrayButton(
+            bitmap = bitmap,
+            tag = "darkDisabledPrimary",
+            sheetLuma = luma,
+            message = "深色禁用主按钮应退回中性灰底而非暗蓝",
         )
     }
 
     @Test
     fun lightModeGlassSectionCardSeparatesAndDisabledPrimaryIsNeutral() {
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = true) {
-                val backdrop = rememberPageBackdrop()
-                Scaffold {
-                    Box(Modifier.fillMaxSize().background(Color.White).pageBlurSource(backdrop))
-                    PageBlurHost(backdrop) {
-                        PageBottomSheet(
-                            show = true,
-                            onDismissRequest = {},
-                            title = "浅色层次校验",
-                            bottomBar = {
-                                ButtonBar(
-                                    ButtonBarAction(
-                                        "提交",
-                                        enabled = false,
-                                        role = ButtonRole.Primary,
-                                        onClick = {},
-                                    ),
-                                    modifier = Modifier.testTag("lightDisabledPrimary"),
-                                )
-                            },
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(24.dp).testTag("lightSheetGap"))
-                            GlassSectionCard {
-                                Box(Modifier.fillMaxWidth().height(80.dp).testTag("lightCardBody"))
-                            }
-                        }
-                    }
+        val bitmap =
+            captureBackdropSheetBitmap(
+                darkTheme = false,
+                title = "浅色层次校验",
+                bottomBar = {
+                    ButtonBar(
+                        ButtonBarAction(
+                            "提交",
+                            enabled = false,
+                            role = ButtonRole.Primary,
+                            onClick = {},
+                        ),
+                        modifier = Modifier.testTag("lightDisabledPrimary"),
+                    )
+                },
+            ) {
+                Box(Modifier.fillMaxWidth().height(24.dp).testTag("lightSheetGap"))
+                GlassSectionCard {
+                    Box(Modifier.fillMaxWidth().height(80.dp).testTag("lightCardBody"))
                 }
             }
-        }
-        settle(500)
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val sheetPixel = sampleTagCenter(bitmap, "lightSheetGap")
-        val cardPixel = sampleTagCenter(bitmap, "lightCardBody")
-        val sheetLuma = pixelLuma(sheetPixel)
-        val cardLuma = pixelLuma(cardPixel)
+        val sheetLuma = pixelLuma(sampleTagPixel(bitmap, "lightSheetGap"))
+        val cardLuma = pixelLuma(sampleTagPixel(bitmap, "lightCardBody"))
         assertTrue(
             "浅色 GlassSectionCard 应与磨砂弹层底板明显拉开层次：sheet=$sheetLuma card=$cardLuma",
             cardLuma - sheetLuma >= 0.04,
         )
-        val btnPixel = sampleTagLeftQuarter(bitmap, "lightDisabledPrimary")
-        val chroma =
-            abs(android.graphics.Color.blue(btnPixel) - android.graphics.Color.red(btnPixel))
-        assertTrue(
-            "浅色禁用主按钮应退回中性灰底而非淡蓝：pixel=#${Integer.toHexString(btnPixel)} chroma=$chroma",
-            chroma <= 10,
+        assertNeutralGrayButton(
+            bitmap = bitmap,
+            tag = "lightDisabledPrimary",
+            sheetLuma = sheetLuma,
+            message = "浅色禁用主按钮应退回中性灰底而非淡蓝",
         )
     }
 
-    @Test
-    fun darkModeDisabledPrimaryButtonUsesNeutralGray() {
+    private fun captureBackdropSheetBitmap(
+        darkTheme: Boolean,
+        title: String,
+        bottomBar: (@Composable () -> Unit)? = null,
+        content: @Composable ColumnScope.() -> Unit,
+    ): android.graphics.Bitmap {
         compose.setContent {
-            ZetaTheme(darkTheme = true, windowBackdrop = true) {
+            ZetaTheme(darkTheme = darkTheme, windowBackdrop = true) {
                 val backdrop = rememberPageBackdrop()
                 Scaffold {
-                    Box(Modifier.fillMaxSize().background(Color.Black).pageBlurSource(backdrop))
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (darkTheme) Color.Black else Color.White)
+                            .pageBlurSource(backdrop),
+                    )
                     PageBlurHost(backdrop) {
                         PageBottomSheet(
                             show = true,
                             onDismissRequest = {},
-                            title = "深色禁用按钮校验",
-                            bottomBar = {
-                                ButtonBar(
-                                    ButtonBarAction(
-                                        "提交",
-                                        enabled = false,
-                                        role = ButtonRole.Primary,
-                                        onClick = {},
-                                    ),
-                                    modifier = Modifier.testTag("darkDisabledPrimary"),
-                                )
-                            },
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(60.dp))
-                        }
+                            title = title,
+                            bottomBar = bottomBar,
+                            content = content,
+                        )
                     }
                 }
             }
         }
-        settle(500)
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val btnPixel = sampleTagLeftQuarter(bitmap, "darkDisabledPrimary")
+        compose.waitForIdle()
+        return compose.onRoot().captureToImage().asAndroidBitmap()
+    }
+
+    private fun assertNeutralGrayButton(
+        bitmap: android.graphics.Bitmap,
+        tag: String,
+        sheetLuma: Double,
+        message: String,
+    ) {
+        val btnPixel = sampleTagPixel(bitmap, tag, xFraction = 0.2f)
         val chroma =
             abs(android.graphics.Color.blue(btnPixel) - android.graphics.Color.red(btnPixel))
+        assertTrue("$message：pixel=#${Integer.toHexString(btnPixel)} chroma=$chroma", chroma <= 10)
+        val btnLuma = pixelLuma(btnPixel)
         assertTrue(
-            "深色禁用主按钮应退回中性灰底而非暗蓝：pixel=#${Integer.toHexString(btnPixel)} chroma=$chroma",
-            chroma <= 10,
+            "$message（按钮底色应与弹层底板拉开层次而非透明透底）：btnLuma=$btnLuma sheetLuma=$sheetLuma",
+            abs(btnLuma - sheetLuma) >= 0.025,
         )
     }
 
-    private fun sampleTagCenter(bitmap: android.graphics.Bitmap, tag: String): Int {
+    private fun sampleTagPixel(
+        bitmap: android.graphics.Bitmap,
+        tag: String,
+        xFraction: Float = 0.5f,
+    ): Int {
         val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
         val d = compose.density.density
-        val x = ((bounds.left.value + bounds.right.value) * 0.5f * d).toInt()
-        val y = ((bounds.top.value + bounds.bottom.value) * 0.5f * d).toInt()
-        return bitmap.getPixel(x, y)
-    }
-
-    private fun sampleTagLeftQuarter(bitmap: android.graphics.Bitmap, tag: String): Int {
-        val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-        val d = compose.density.density
-        val x = ((bounds.left.value * 0.8f + bounds.right.value * 0.2f) * d).toInt()
+        val x =
+            ((bounds.left.value * (1f - xFraction) + bounds.right.value * xFraction) * d).toInt()
         val y = ((bounds.top.value + bounds.bottom.value) * 0.5f * d).toInt()
         return bitmap.getPixel(x, y)
     }

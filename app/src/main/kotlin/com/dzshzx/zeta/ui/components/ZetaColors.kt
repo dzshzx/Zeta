@@ -32,9 +32,16 @@ val Colors.tonalFill: Color
 private const val TonalDarkAlpha = 36f / 255f
 private const val TonalLightAlpha = 15f / 255f
 
-/** 置灰主按钮与主胶囊的前景色：禁用时底色去蓝退回中性灰（[tonalFill]），文字与图标统一用 40% 正文色，深浅色对比度均约 2.8–3.0:1，既能看清字又一眼分出不可点。 */
-val Colors.disabledOnPrimaryControl: Color
-    get() = onBackground.copy(alpha = DisabledPrimaryAlpha)
+/** 置灰中性底（[tonalFill]）上的禁用前景色：去蓝退回中性灰后统一用 40% 正文色，深浅色对比度均约 2.8–3.0:1，既能看清字又一眼分出不可点。 */
+val Colors.disabledOnTonalFill: Color
+    get() = onBackground.copy(alpha = DisabledTonalAlpha)
+
+/** 输入框占位提示色：深浅色均维持约 3.6–3.9:1 对比度，比正文柔和但在浅灰/深灰玻璃底或页面框底上仍能一眼读清。 */
+val Colors.fieldPlaceholder: Color
+    get() =
+        onBackground.copy(
+            alpha = if (isDark) FieldPlaceholderDarkAlpha else FieldPlaceholderLightAlpha,
+        )
 
 /** 危险按钮禁用时的红字：深浅色保持相近对比度，弱于可用态同时仍可清晰辨认。 */
 val Colors.disabledDestructiveText: Color
@@ -44,7 +51,9 @@ val Colors.disabledDestructiveText: Color
                 alpha = if (isDark) DisabledDestructiveDarkAlpha else DisabledDestructiveLightAlpha,
             )
 
-private const val DisabledPrimaryAlpha = 0.40f
+private const val DisabledTonalAlpha = 0.40f
+private const val FieldPlaceholderLightAlpha = 0.48f
+private const val FieldPlaceholderDarkAlpha = 0.55f
 private const val DisabledDestructiveDarkAlpha = 0.52f
 private const val DisabledDestructiveLightAlpha = 0.50f
 

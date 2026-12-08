@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
+import com.dzshzx.zeta.ui.components.miuix.ClearGlass
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionExtras
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -509,11 +510,7 @@ private fun QuestionStepChip(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val bg =
-        when {
-            selected -> colors.surfaceContainer
-            else -> colors.tonalFill
-        }
+    val bg = if (selected) ClearGlass.panelCardColor() else colors.tonalFill
     val borderColor =
         when {
             selected -> colors.onSurface.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
