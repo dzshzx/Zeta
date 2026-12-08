@@ -53,6 +53,7 @@ class HarnessesTest {
         assertFalse(agy.hasOrthogonalPermissions)
         assertTrue(agy.caps.sandbox)
         assertTrue(agy.caps.effortPerModel)
+        assertFalse(agy.caps.effortStandalone)
         assertTrue(agy.relayUrlOptional)
         assertTrue(agy.loginTakesUrl)
         assertFalse("bypassPermissions" in agy.permissionModes)
@@ -89,6 +90,7 @@ class HarnessesTest {
         assertEquals(14, codex.hookEvents.size)
         assertTrue(codex.hasOrthogonalPermissions)
         assertEquals(HarnessCaps.EFFORT_PER_MODEL, codex.caps.effort)
+        assertTrue(codex.caps.effortStandalone)
         assertEquals(
             listOf("read-only", "on-request", "full-auto", "danger-full-access"),
             codex.permissionModes,
@@ -170,6 +172,7 @@ class HarnessesTest {
         assertEquals("agy", agy.command)
         assertTrue(agy.caps.sandbox)
         assertTrue(agy.caps.effortPerModel)
+        assertFalse(agy.caps.effortStandalone)
         assertFalse(agy.caps.allowAll)
         assertEquals(listOf("pro"), agy.subagentModels.map { it.value })
         assertTrue(agy.tools.isEmpty())

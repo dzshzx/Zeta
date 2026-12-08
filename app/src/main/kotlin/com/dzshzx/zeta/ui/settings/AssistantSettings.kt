@@ -156,13 +156,14 @@ private fun AssistantConversationGroup(
     }
 }
 
-private fun assistantAllowedEfforts(
+internal fun assistantAllowedEfforts(
     deviceSettings: DeviceSettingsStore,
     effectiveHarness: String,
     model: String?,
 ): List<String>? {
-    // 思考强度固定几档的工具不限；按模型分档的看所选模型
-    if (!Harnesses.desc(effectiveHarness).caps.effortPerModel) return null
+    // 思考强度固定几档的工具不限；按模型分档的看所选模型（独立思考强度工具未声明档位时放行回退，不按不支持处理）
+    val caps = Harnesses.desc(effectiveHarness).caps
+    if (!caps.effortPerModel) return null
     val active =
         model
             ?: deviceSettings.claudeDefaults(Backends.LOCAL, effectiveHarness)?.model?.takeUnless {
@@ -172,7 +173,11 @@ private fun assistantAllowedEfforts(
     val choices = deviceSettings.modelChoices(Backends.LOCAL, effectiveHarness)
     val choice = choices.models.firstOrNull { it.value == active || it.id == active } ?: return null
     if (choice.orchestrator) return emptyList()
-    return if (choices.isHarness) choice.effortLevels.orEmpty() else choice.effortLevels
+    return if (choices.isHarness && !caps.effortStandalone) {
+        choice.effortLevels.orEmpty()
+    } else {
+        choice.effortLevels
+    }
 }
 
 /** 「默认数字助理」：现在是谁，点了打开系统的默认助理设置让用户自己选（不替用户换）。设置页和诊断页共用。 */
