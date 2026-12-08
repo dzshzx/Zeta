@@ -220,7 +220,6 @@
   "composerPromptDeleteSummary": "“{name}” can't be recovered once deleted.",
   "composerPromptsEmpty": "No saved prompts yet. Tap “New” to write one, or long-press a message you sent and choose “Save”. Tap a prompt to put it in the input box, where you can edit it before sending.",
   "composerPromptNew": "New",
-  "composerClose": "Close",
   "composerEdit": "Edit",
   "composerMoveUp": "Move up",
   "composerMoveDown": "Move down",

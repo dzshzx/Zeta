@@ -142,6 +142,7 @@ internal fun LinuxScreen(
                 title = Strings.setupLogout(),
                 summary = Strings.setupLogoutSummary(Harnesses.cliName(lastLogout)),
                 confirmText = Strings.setupLogoutConfirm(),
+                destructive = true,
                 onConfirm = {
                     confirmLogout?.let(environment::logout)
                     confirmLogout = null

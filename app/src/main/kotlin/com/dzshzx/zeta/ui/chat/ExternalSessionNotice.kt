@@ -25,11 +25,7 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
     val card = conversation.handoffCard ?: return
     val colors = MiuixTheme.colorScheme
     Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanelSurface()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = modifier.fillMaxWidth().chatPanelSurface().padding(16.dp),
     ) {
         Text(
             text = card.title,

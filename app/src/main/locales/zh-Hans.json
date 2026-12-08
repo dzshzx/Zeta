@@ -1128,10 +1128,6 @@
   "@composerPromptNew": {
     "description": "常用指令面板的按钮：新建一条。"
   },
-  "composerClose": "关闭",
-  "@composerClose": {
-    "description": "对话框的关闭按钮。"
-  },
   "composerEdit": "编辑",
   "@composerEdit": {
     "description": "常用指令每行「更多」菜单：编辑。"

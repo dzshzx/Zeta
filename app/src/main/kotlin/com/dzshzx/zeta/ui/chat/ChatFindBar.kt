@@ -210,7 +210,10 @@ fun ChatFindBar(
     val count = find.matches.size
     Column(
         modifier =
-            modifier.fillMaxWidth().chatPanelSurface().padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier
+                .fillMaxWidth()
+                .chatPanelSurface()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         OnGlassPanel {
             Row(

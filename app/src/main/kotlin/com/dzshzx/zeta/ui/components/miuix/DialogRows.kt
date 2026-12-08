@@ -55,9 +55,7 @@ enum class DialogOptionKind {
     Switch,
 }
 
-/**
- * 选项行的水平内边距：在全宽 [PageDialog] 中为 [DialogContentPadding]（24dp），在 [GlassSectionCard] 中由卡片提供标准 16dp。
- */
+/** 选项行的水平内边距：全宽 [PageDialog] 与 [GlassSectionCard] 均统一为 16dp，卡片内带自身水平留白时自动扣减对齐。 */
 val LocalOptionRowPadding = staticCompositionLocalOf { DialogContentPadding }
 
 private val DialogOptionVerticalPadding = 14.dp

@@ -57,22 +57,30 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         show = show,
         onDismissRequest = onDismissRequest,
         title = login?.let { Strings.chatMcpLoginTitle(it.name) } ?: Strings.chatMcpServers(),
-        endAction = {
-            if (login != null)
-                IconActionButton(
-                    MiuixSymbolIcons.Close1,
-                    Strings.commonCancel(),
-                    onClick = state::closeLogin,
-                )
-            else
-                IconActionButton(
-                    MiuixSymbolIcons.Refresh,
-                    Strings.chatMcpRefresh(),
-                    enabled = !state.loading,
-                ) {
-                    scope.launch { state.refresh() }
+        startAction =
+            login?.let {
+                {
+                    IconActionButton(
+                        MiuixSymbolIcons.ChevronBackward,
+                        Strings.commonBack(),
+                        onClick = state::closeLogin,
+                    )
                 }
-        },
+            },
+        endAction =
+            if (login == null) {
+                {
+                    IconActionButton(
+                        MiuixSymbolIcons.Refresh,
+                        Strings.chatMcpRefresh(),
+                        enabled = !state.loading,
+                    ) {
+                        scope.launch { state.refresh() }
+                    }
+                }
+            } else {
+                null
+            },
         bottomBar =
             login?.let { view ->
                 {

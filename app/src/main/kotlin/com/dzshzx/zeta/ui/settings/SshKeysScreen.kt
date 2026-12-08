@@ -457,7 +457,6 @@ fun OwnKeyDialog(
         title = Strings.setupRemotePublicKey(),
         bottomBar = {
             ButtonBar(
-                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
                 ButtonBarAction(
                     text = Strings.setupRemoteCopy(),
                     role = ButtonRole.Primary,

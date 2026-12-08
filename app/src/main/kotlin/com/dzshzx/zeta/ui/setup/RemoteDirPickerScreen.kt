@@ -48,9 +48,11 @@ import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
@@ -62,7 +64,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -72,7 +73,6 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
-import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -777,20 +777,19 @@ private fun BottomConfirmBar(enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .glassFloatSurface()
-                .padding(8.dp),
-    ) {
-        OnGlassPanel {
-            ButtonBar(
-                ButtonBarAction(
-                    Strings.dirPickerUseThisDir(),
-                    enabled = enabled,
-                    role = ButtonRole.Primary,
-                    onClick = onClick,
+                .padding(
+                    horizontal = CardGroupHorizontalPadding,
+                    vertical = BottomBarVerticalPadding,
                 ),
-            )
-        }
+    ) {
+        ButtonBar(
+            ButtonBarAction(
+                Strings.dirPickerUseThisDir(),
+                enabled = enabled,
+                role = ButtonRole.Primary,
+                onClick = onClick,
+            ),
+        )
     }
 }
 

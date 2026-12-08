@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,19 +11,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -33,6 +39,8 @@ import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.ConvSubagent
+import com.dzshzx.zeta.core.conv.McpLogin
+import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.i18n.Strings
@@ -44,7 +52,11 @@ import com.dzshzx.zeta.ui.browser.BrowserBottomBar
 import com.dzshzx.zeta.ui.browser.BrowserBottomBarBackgroundTag
 import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.FileChangeCard
+import com.dzshzx.zeta.ui.chat.McpActions
+import com.dzshzx.zeta.ui.chat.McpPanelState
+import com.dzshzx.zeta.ui.chat.McpSheet
 import com.dzshzx.zeta.ui.chat.SubagentPage
+import com.dzshzx.zeta.ui.chat.UsageDialog
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -60,17 +72,23 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
+import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.pane.PaneHorizontalPadding
 import com.dzshzx.zeta.ui.pane.SelectionHeader
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.settings.TimeDialog
 import java.time.LocalTime
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -347,7 +365,7 @@ class UiAlignmentContractTest : ShotTest() {
 
         assertDpClose("GlassSectionCard 内选项标题左侧内边距", 16.dp, cardTitle.left - cardWrap.left)
         assertDpClose(
-            "全宽对话框单选行标题左侧缩进（24dp + 20dp 指示器 + 12dp 间距）",
+            "全宽对话框单选行标题左侧缩进（16dp + 20dp 指示器 + 12dp 间距）",
             DialogContentPadding + 20.dp + 12.dp,
             dialogTitle.left - dialogWrap.left,
         )
@@ -395,6 +413,140 @@ class UiAlignmentContractTest : ShotTest() {
         val body = compose.onNodeWithTag("sheetBody").getUnclippedBoundsInRoot()
         val bar = compose.onNodeWithTag("sheetBar").getUnclippedBoundsInRoot()
         assertDpClose("PageBottomSheet 正文到底栏只留单份 12dp", 12.dp, bar.top - body.bottom)
+        assertEquals(
+            "PageBottomSheet 默认保留顶部拖拽条，不再自动绘制重复的右上角关闭钮",
+            0,
+            compose
+                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonClose()))
+                .fetchSemanticsNodes()
+                .size,
+        )
+    }
+
+    @Test
+    fun pageDialogAndPageBottomSheetShareBottomFloatingBaseline() {
+        setThemedContent {
+            Scaffold {
+                PageDialog(show = true, onDismissRequest = {}, title = "负载") {
+                    Box(Modifier.fillMaxWidth().height(50.dp).testTag("dialogBtn"))
+                }
+                PageBottomSheet(
+                    show = true,
+                    onDismissRequest = {},
+                    title = "用量",
+                    bottomBar = { Box(Modifier.fillMaxWidth().height(50.dp).testTag("sheetBtn")) },
+                ) {
+                    Box(Modifier.fillMaxWidth().height(40.dp))
+                }
+            }
+        }
+        dispatchWindowInsets(navigationBars = Insets.of(0, 0, 0, 65))
+        val dialogBtn = compose.onNodeWithTag("dialogBtn").getUnclippedBoundsInRoot()
+        val sheetBtn = compose.onNodeWithTag("sheetBtn").getUnclippedBoundsInRoot()
+        // PageDialog 底部内边距 16dp，PageBottomSheet 底部内边距 12dp；加上各自底部内边距即为外框底边
+        assertDpClose(
+            "PageDialog 与 PageBottomSheet 外框底边同距导航栏 8dp 对齐",
+            dialogBtn.bottom + DialogContentPadding,
+            sheetBtn.bottom + 12.dp,
+        )
+    }
+
+    @Test
+    fun usageDialogHasSingleCompactActionAndNoDuplicateCloseControls() {
+        setThemedContent {
+            Scaffold {
+                UsageDialog(
+                    visible = true,
+                    usage = ChatUsage(contextTokens = 10_000, contextWindow = 200_000),
+                    skippedHistory = 0,
+                    canCompact = true,
+                    onCompact = {},
+                    onDismissRequest = {},
+                )
+            }
+        }
+        assertEquals(
+            "用量面板不显示右上角关闭圆钮",
+            0,
+            compose
+                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonClose()))
+                .fetchSemanticsNodes()
+                .size,
+        )
+        assertEquals("用量面板底部不再显示重复的关闭按钮", 0, placed(Strings.commonClose()))
+        assertEquals("用量面板底部只保留压缩上下文主操作", 1, placed(Strings.composerCompact()))
+    }
+
+    @Test
+    fun mcpSheetLoginUsesTopStartBackInsteadOfCloseIcon() {
+        val actions =
+            object : McpActions {
+                override fun status() = emptyList<McpServer>()
+
+                override fun toggle(name: String, enabled: Boolean) = emptyList<McpServer>()
+
+                override fun reconnect(name: String) = emptyList<McpServer>()
+
+                override fun logout(name: String) = emptyList<McpServer>()
+
+                override fun login(name: String) = McpLogin("https://example.com/auth", true)
+
+                override fun loginCallback(name: String, callbackUrl: String) =
+                    emptyList<McpServer>()
+            }
+        val state = McpPanelState(actions, Dispatchers.Unconfined)
+        runBlocking { state.startLogin("notion") }
+        setThemedContent {
+            Scaffold { McpSheet(show = true, state = state, onDismissRequest = {}) }
+        }
+        assertEquals(
+            "MCP 登录视图顶栏应显示返回列表按钮",
+            1,
+            compose
+                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonBack()))
+                .fetchSemanticsNodes()
+                .size,
+        )
+        assertEquals(
+            "MCP 登录视图不再用取消/关闭图标表达退回列表",
+            0,
+            compose
+                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonCancel()))
+                .fetchSemanticsNodes()
+                .size,
+        )
+    }
+
+    @Test
+    fun darkModePageBottomSheetWithBackdropStaysDarkCharcoal() {
+        compose.setContent {
+            ZetaTheme(darkTheme = true, windowBackdrop = true) {
+                val backdrop = rememberPageBackdrop()
+                Scaffold {
+                    Box(Modifier.fillMaxSize().background(Color.Black).pageBlurSource(backdrop))
+                    PageBlurHost(backdrop) {
+                        PageBottomSheet(show = true, onDismissRequest = {}, title = "深色校验") {
+                            Box(Modifier.fillMaxWidth().height(200.dp).testTag("darkSheetBody"))
+                        }
+                    }
+                }
+            }
+        }
+        settle(500)
+        val body = compose.onNodeWithTag("darkSheetBody").getUnclippedBoundsInRoot()
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val density = compose.density.density
+        val sampleX = ((body.left.value + body.right.value) * 0.5f * density).toInt()
+        val sampleY = ((body.top.value + body.bottom.value) * 0.5f * density).toInt()
+        val pixel = bitmap.getPixel(sampleX, sampleY)
+        val r = android.graphics.Color.red(pixel)
+        val g = android.graphics.Color.green(pixel)
+        val b = android.graphics.Color.blue(pixel)
+        val luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        assertTrue(
+            "深色模式 PageBottomSheet 底板亮度异常偏白（疑似叠加浅色 shading）：rgb=($r,$g,$b) luma=$luma",
+            luma < 0.25,
+        )
     }
 
     @Test

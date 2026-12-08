@@ -204,7 +204,6 @@ fun UsageDialog(
         title = Strings.composerUsageTitle(),
         bottomBar = {
             ButtonBar(
-                ButtonBarAction(Strings.composerClose(), onClick = onDismissRequest),
                 ButtonBarAction(
                     Strings.composerCompact(),
                     // 还没有上下文的数（一轮都没答完）时没有可压缩的

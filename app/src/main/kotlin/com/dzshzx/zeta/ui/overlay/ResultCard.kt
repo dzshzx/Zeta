@@ -438,8 +438,8 @@ private val ShadowRoom = 16.dp
 private val CardCorner = ZetaCorner.Sheet
 private val ResultPanelShape = SquircleShape(CardCorner)
 
-/** 内容离卡片左右的距离。 */
-private val ContentPadding = 20.dp
+/** 内容离卡片左右与底部的距离（32dp 外壳减 16dp 与 16dp 按钮圆角同心）。 */
+private val ContentPadding = 16.dp
 
 /** 往下拖超过这么远，或松手时往下甩得够快，就关掉；否则弹回去。 */
 private val DismissDistance = 96.dp
