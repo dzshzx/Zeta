@@ -29,9 +29,9 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **建立 Antigravity `AgentTreeReader` 缓存底座，替换 `agybridge` 无缓存轮询并泛化 `conv.subagent` 后代直开。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
-- [ ] **新增通用 `conv.agent_tree` 订阅、去重活跃计数与中枢 `/boost` 流水线语义投影。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
-- [ ] **收编 `agystore` 存量遍历与状态判定，并为 Claude Code 与 Codex 接入同一 `AgentTree` 读口。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
+- [ ] **补齐 Antigravity 嵌套子代理低开销缓存追踪与准确终态判定。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
+- [ ] **补齐通用多代理执行树订阅、任意后代直开、去重活跃计数与 `/boost` 流水线投影。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
+- [ ] **统一 Claude Code 与 Codex 嵌套子代理执行树读取并收编 Antigravity 存量后代遍历。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
 
 ### 跨端界面、侧栏与交互
 
