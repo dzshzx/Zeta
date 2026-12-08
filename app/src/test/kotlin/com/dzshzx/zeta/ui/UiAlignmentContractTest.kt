@@ -41,6 +41,7 @@ import com.dzshzx.zeta.shots.ShotNow
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.browser.BrowserBottomBar
+import com.dzshzx.zeta.ui.browser.BrowserBottomBarBackgroundTag
 import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.FileChangeCard
 import com.dzshzx.zeta.ui.chat.SubagentPage
@@ -77,8 +78,20 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
 /** 跨组件几何对齐契约测试：锁住顶栏/底栏高度、安全区、双按钮间距、卡片行内边距、弹窗区块间距、大字号与滚轮单位间距，避免重构或改样式时再次漂移。 */
 class UiAlignmentContractTest : ShotTest() {
-    private fun setThemedContent(content: @Composable () -> Unit) {
-        compose.setContent { ZetaTheme(windowBackdrop = false, content = content) }
+    private fun setThemedContent(fontScale: Float? = null, content: @Composable () -> Unit) {
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                if (fontScale == null) {
+                    content()
+                } else {
+                    val base = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(base.density, fontScale = fontScale),
+                        content = content,
+                    )
+                }
+            }
+        }
         compose.waitForIdle()
     }
 
@@ -180,23 +193,36 @@ class UiAlignmentContractTest : ShotTest() {
     }
 
     @Test
-    fun browserBottomBarStaysAnchoredAtBottomWhenImeOpens() {
+    fun browserBottomBarStaysAnchoredAtBottomUnderCutoutAndIme() {
         setThemedContent {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 BrowserBottomBar(canGoBack = true, onGoBack = {}, url = "https://example.com")
             }
         }
-        dispatchWindowInsets(navigationBars = Insets.of(0, 0, 0, 80))
-        val before =
+        // 模拟底部存在挖孔而导航栏高度为 0 的横屏场景，校验背景带与前景按钮共享同一底部安全区
+        dispatchWindowInsets(displayCutout = Insets.of(0, 0, 0, 80))
+        val backBefore =
             compose.onNodeWithContentDescription(Strings.browserBack()).getUnclippedBoundsInRoot()
+        val bgBefore =
+            compose.onNodeWithTag(BrowserBottomBarBackgroundTag).getUnclippedBoundsInRoot()
+        assertTrue(
+            "底部挖孔下背景带应包住前景按钮：bg=[${bgBefore.top}..${bgBefore.bottom}], back=[${backBefore.top}..${backBefore.bottom}]",
+            bgBefore.top <= backBefore.top && bgBefore.bottom >= backBefore.bottom,
+        )
 
         dispatchWindowInsets(
-            navigationBars = Insets.of(0, 0, 0, 80),
+            displayCutout = Insets.of(0, 0, 0, 80),
             ime = Insets.of(0, 0, 0, 900),
         )
-        val after =
+        val backAfter =
             compose.onNodeWithContentDescription(Strings.browserBack()).getUnclippedBoundsInRoot()
-        assertDpClose("网页弹键盘时浏览器底栏不与背景分离上浮", before.bottom, after.bottom)
+        val bgAfter =
+            compose.onNodeWithTag(BrowserBottomBarBackgroundTag).getUnclippedBoundsInRoot()
+        assertDpClose("网页弹键盘时浏览器底栏不与背景分离上浮", backBefore.bottom, backAfter.bottom)
+        assertTrue(
+            "网页弹键盘时背景带仍包住前景按钮：bg=[${bgAfter.top}..${bgAfter.bottom}], back=[${backAfter.top}..${backAfter.bottom}]",
+            bgAfter.top <= backAfter.top && bgAfter.bottom >= backAfter.bottom,
+        )
     }
 
     @Test
@@ -228,12 +254,13 @@ class UiAlignmentContractTest : ShotTest() {
                     }
                 }
                 item { Box(Modifier.fillMaxWidth().testTag("footer")) { FooterHint("许可说明") } }
-                cardListGroup(key = "mixed", footer = "已截断提示") {
-                    item(key = "head") { Box(Modifier.fillMaxWidth().height(40.dp)) }
-                    items(listOf("a", "b"), key = { _, it -> it }) { _, it ->
+                cardListGroup(key = "mixed", title = "混合分组", footer = "已截断提示") {
+                    item(key = "title") { Box(Modifier.fillMaxWidth().height(40.dp)) }
+                    items(listOf("footer", "b"), key = { _, it -> it }) { _, it ->
                         Box(Modifier.fillMaxWidth().height(40.dp).testTag("row-$it"))
                     }
                 }
+                cardListGroup(key = "empty-group", title = "不应出现的空标题", footer = "不应出现的空底注") {}
             }
         }
 
@@ -247,6 +274,10 @@ class UiAlignmentContractTest : ShotTest() {
             "cardListGroup 末行与底注间距",
             CardFooterGap,
             groupFooter.top - lastRow.bottom,
+        )
+        assertTrue(
+            "空 cardListGroup 不应渲染孤立标题或底注",
+            placed("不应出现的空标题") == 0 && placed("不应出现的空底注") == 0,
         )
     }
 
@@ -426,20 +457,15 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun selectionHeaderHoldsPageTopBarHeightUnderLargeFont() {
-        setThemedContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(base.density, fontScale = 1.8f),
-            ) {
-                Box(Modifier.fillMaxWidth().testTag("largeSelHeader")) {
-                    SelectionHeader(
-                        count = 2,
-                        allSelected = false,
-                        canSelectAll = true,
-                        onToggleAll = {},
-                        onExit = {},
-                    )
-                }
+        setThemedContent(fontScale = 1.8f) {
+            Box(Modifier.fillMaxWidth().testTag("largeSelHeader")) {
+                SelectionHeader(
+                    count = 2,
+                    allSelected = false,
+                    canSelectAll = true,
+                    onToggleAll = {},
+                    onExit = {},
+                )
             }
         }
         val selHeader = compose.onNodeWithTag("largeSelHeader").getUnclippedBoundsInRoot()
@@ -452,19 +478,14 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun scheduleTimeWheelUnitStaysAdjacentUnderLargeFont() {
-        setThemedContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(base.density, fontScale = 1.6f),
-            ) {
-                Scaffold {
-                    TimeDialog(
-                        visible = true,
-                        initial = LocalTime.of(9, 30),
-                        onConfirm = {},
-                        onDismiss = {},
-                    )
-                }
+        setThemedContent(fontScale = 1.6f) {
+            Scaffold {
+                TimeDialog(
+                    visible = true,
+                    initial = LocalTime.of(9, 30),
+                    onConfirm = {},
+                    onDismiss = {},
+                )
             }
         }
 

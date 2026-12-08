@@ -52,7 +52,6 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
@@ -686,7 +685,7 @@ private fun LazyListScope.pickerBodyItems(
 ) {
     when {
         state.loading ->
-            item(key = "loading") { CardListSegment(index = 0, count = 1) { LoadingRow() } }
+            cardListGroup(key = "remote-loading") { item(key = "loading") { LoadingRow() } }
         state.isUnreachable ->
             item(key = "unreachable") { UnreachableGroup(state.unreachableReason, onRetry) }
         state.snapshot.problem.isNotEmpty() ->
@@ -701,16 +700,11 @@ private fun LazyListScope.problemItems(
     onGoUp: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val offset = if (parent != null) 1 else 0
-    if (parent != null) {
-        item(key = "..") {
-            CardListSegment(index = 0, count = offset + 1) {
-                ParentDirRow(parent = parent, onClick = onGoUp)
-            }
+    cardListGroup(key = "remote-problem") {
+        if (parent != null) {
+            item(key = "..") { ParentDirRow(parent = parent, onClick = onGoUp) }
         }
-    }
-    item(key = "problem") {
-        CardListSegment(index = offset, count = offset + 1) {
+        item(key = "problem") {
             ErrorRow(
                 Strings.dirPickerCantOpen(),
                 summary = noBreakPath(problem),

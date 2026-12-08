@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -52,6 +51,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -402,18 +402,24 @@ private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: 
     }
 }
 
+internal const val BrowserBottomBarBackgroundTag = "browser_bottom_bar_background"
+
 /** 底部悬浮玻璃导航栏：左侧圆形玻璃后退钮，右侧三合一玻璃胶囊（前进、刷新/停止、外部打开）。 */
 @Composable
 internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     val backdrop = LocalPageBackdrop.current
     val glass = backdrop?.let { rememberEdgeBarGlass(it) }
+    val bottomSafe = barSafeInsets()
     Box(Modifier.fillMaxWidth()) {
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomBarSurface(glass),
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .testTag(BrowserBottomBarBackgroundTag)
+                .bottomBarSurface(glass),
         ) {
             Column {
                 Spacer(Modifier.height(BottomBarBandHeight))
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                Spacer(Modifier.windowInsetsBottomHeight(bottomSafe))
             }
         }
         EdgeBarBackdropHost(glass?.buttons) {
@@ -422,10 +428,9 @@ internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Str
                     Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .windowInsetsPadding(
-                            barSafeInsets()
-                                .only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                                ),
+                            bottomSafe.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            ),
                         )
                         .padding(
                             horizontal = GlassTopAppBarDefaults.HorizontalPadding,

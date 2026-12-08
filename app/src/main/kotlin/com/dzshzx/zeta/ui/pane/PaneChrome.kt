@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -71,7 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 
-/** 侧栏顶部叠层：主行高度、底留白与水平边距统一对齐聊天页 [PageTopBar]，并带渐进模糊尾迹。 */
+/** 侧栏顶部叠层：负责顶部安全区与渐进模糊尾迹，行内高度与边距由 [PaneTopBarRow] 对齐聊天页 [PageTopBar]。 */
 @Composable
 internal fun BoxScope.PaneTopOverlay(
     backdrop: PageLayerBackdrop?,
@@ -103,14 +103,14 @@ internal fun BoxScope.PaneTopOverlay(
     )
 }
 
-/** 侧栏顶栏的标准主行壳：固定高度、底部留白与水平边距统一对齐聊天页 [PageTopBar]，供常态与多选顶栏共用。 */
+/** 侧栏顶栏的标准主行壳：最小高度、底部留白与水平边距统一对齐聊天页 [PageTopBar]，供常态与多选顶栏共用，超大字号下允许自适应撑高防裁切。 */
 @Composable
 internal fun PaneTopBarRow(content: @Composable RowScope.() -> Unit) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(bottom = PageTopBarBottomPadding)
-                .height(PageTopBarRowHeight)
+                .heightIn(min = PageTopBarRowHeight)
                 .padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
         content = content,

@@ -220,7 +220,18 @@ class SessionPaneShots : ShotTest() {
     @Composable
     private fun Pane(runtime: ZetaRuntime) =
         ProvideAppModules(runtime) {
-            PaneShot(sessions, currentSessionId = "s2", statusOf = statuses::get)
+            PaneShot(sessions, currentSessionId = "s2", statusOf = statuses::get) {
+                Box(Modifier.fillMaxSize()) {
+                    PageTopBar(
+                        title = "",
+                        isContentScrolled = false,
+                        backdrop = null,
+                        navigationIcon = {
+                            IconActionButton(MiuixSymbolIcons.Sidebar, Strings.chatHistory()) {}
+                        },
+                    )
+                }
+            }
         }
 
     private fun AndroidComposeTestRule<*, *>.longPress(text: String) {
@@ -440,6 +451,7 @@ internal fun PaneShot(
     sessions: List<SessionSummary>,
     currentSessionId: String? = null,
     statusOf: (String) -> SessionStatus? = { null },
+    content: @Composable () -> Unit = { Box(Modifier.fillMaxSize()) },
 ) {
     ConversationSidePaneScaffold(
         visible = true,
@@ -462,16 +474,6 @@ internal fun PaneShot(
                 modifier = modifier,
             )
         },
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            PageTopBar(
-                title = "",
-                isContentScrolled = false,
-                backdrop = null,
-                navigationIcon = {
-                    IconActionButton(MiuixSymbolIcons.Sidebar, Strings.chatHistory()) {}
-                },
-            )
-        }
-    }
+        content = content,
+    )
 }

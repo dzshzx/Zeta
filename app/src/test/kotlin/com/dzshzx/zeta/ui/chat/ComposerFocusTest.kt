@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
@@ -17,8 +16,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -32,16 +29,7 @@ import org.junit.Test
 class ComposerFocusTest : ShotTest() {
     private fun dispatchIme(visible: Boolean) {
         val keyboardPx = if (visible) with(compose.density) { 320.dp.roundToPx() } else 0
-        compose.runOnUiThread {
-            val content = compose.activity.findViewById<View>(android.R.id.content)
-            val insets =
-                WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboardPx))
-                    .setVisible(WindowInsetsCompat.Type.ime(), visible)
-                    .build()
-            ViewCompat.dispatchApplyWindowInsets(content, insets)
-        }
-        compose.waitForIdle()
+        dispatchWindowInsets(ime = Insets.of(0, 0, 0, keyboardPx), imeVisible = visible)
     }
 
     private fun showComposer(

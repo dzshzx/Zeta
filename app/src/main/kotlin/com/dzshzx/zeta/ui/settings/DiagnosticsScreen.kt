@@ -64,7 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
-import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
@@ -486,8 +486,10 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
                 )
             }
         }
-        cardSection(shown, key = { index, entry -> "${entry.at}:$index" }) { _, entry ->
-            EntryRow(entry, zone)
+        cardListGroup(key = "diag-entries") {
+            items(shown, key = { index, entry -> "${entry.at}:$index" }) { _, entry ->
+                EntryRow(entry, zone)
+            }
         }
     }
 }

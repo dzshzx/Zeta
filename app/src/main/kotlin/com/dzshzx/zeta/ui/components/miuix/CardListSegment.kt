@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyScopeMarker
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ fun CardListSegment(
 }
 
 /** [cardListGroup] 花括号里的写法：可混排单行 [item] 与数据段 [items]，容器自动算出总行数、头尾圆角与底部 [FooterHint] 间距。 */
+@LazyScopeMarker
 interface CardListGroupScope {
     fun item(key: Any, content: @Composable ColumnScope.() -> Unit)
 
@@ -57,27 +59,23 @@ interface CardListGroupScope {
     )
 }
 
-private sealed interface CardGroupEntry {
-    val size: Int
+private class CardListGroupScopeImpl(private val groupKey: String) : CardListGroupScope {
+    private var count = 0
+    val isEmpty: Boolean
+        get() = count == 0
 
-    class Single(val key: Any, val content: @Composable ColumnScope.() -> Unit) : CardGroupEntry {
-        override val size: Int = 1
-    }
-
-    class Batch<T>(
-        val items: List<T>,
-        val key: (index: Int, item: T) -> Any,
-        val content: @Composable ColumnScope.(index: Int, item: T) -> Unit,
-    ) : CardGroupEntry {
-        override val size: Int = items.size
-    }
-}
-
-private class CardListGroupScopeImpl : CardListGroupScope {
-    val entries = mutableListOf<CardGroupEntry>()
+    private val emitters =
+        mutableListOf<LazyListScope.(offset: Int, total: Int, footerBelow: Boolean) -> Int>()
 
     override fun item(key: Any, content: @Composable ColumnScope.() -> Unit) {
-        entries += CardGroupEntry.Single(key, content)
+        val itemKey = "$groupKey:item:$key"
+        count += 1
+        emitters += { offset, total, footerBelow ->
+            item(key = itemKey) {
+                CardListSegment(offset, total, footerBelow = footerBelow, content = content)
+            }
+            offset + 1
+        }
     }
 
     override fun <T> items(
@@ -85,13 +83,30 @@ private class CardListGroupScopeImpl : CardListGroupScope {
         key: (index: Int, item: T) -> Any,
         itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
     ) {
-        if (items.isNotEmpty()) entries += CardGroupEntry.Batch(items, key, itemContent)
+        if (items.isEmpty()) return
+        val prefix = "$groupKey:items:"
+        count += items.size
+        emitters += { offset, total, footerBelow ->
+            itemsIndexed(items, key = { index, item -> "$prefix${key(index, item)}" }) { index, item
+                ->
+                CardListSegment(offset + index, total, footerBelow = footerBelow) {
+                    itemContent(index, item)
+                }
+            }
+            offset + items.size
+        }
+    }
+
+    fun emitTo(scope: LazyListScope, footerBelow: Boolean) {
+        var offset = 0
+        for (emit in emitters) offset = scope.emit(offset, count, footerBelow)
     }
 }
 
 /**
- * 跨多个 LazyColumn 条目的圆角卡片分组：可选分类标题 [title]、任意混排的单行与列表段，以及紧接卡片的底注 [footer]。
- * 容器自动汇总总行数并给头尾行画圆角、自动给有底注的末行留 [CardFooterGap]（8dp），调用方不再手算 `offset`、`count` 与 `footerBelow`。
+ * 跨多个 LazyColumn 条目的圆角卡片分组：可选分类标题 [title]、任意混排的单行与列表段，以及紧接卡片的底注 [footer]。 容器自动以 [key]
+ * 隔离组内键空间、汇总总行数并给头尾行画圆角、自动给有底注的末行留 [CardFooterGap]（8dp），调用方不再手算 `offset`、`count` 与
+ * `footerBelow`；组内无任何行时不渲染孤立的标题或底注。
  */
 fun LazyListScope.cardListGroup(
     key: String,
@@ -100,67 +115,12 @@ fun LazyListScope.cardListGroup(
     footerModifier: Modifier = Modifier,
     content: CardListGroupScope.() -> Unit,
 ) {
-    val entries = CardListGroupScopeImpl().apply(content).entries
-    val total = entries.sumOf { it.size }
+    val scope = CardListGroupScopeImpl(key).apply(content)
+    if (scope.isEmpty) return
     if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
-    val footerBelow = footer != null
-    var offset = 0
-    for (entry in entries) {
-        offset = emitCardGroupEntry(entry, offset, total, footerBelow)
-    }
+    scope.emitTo(this, footerBelow = footer != null)
     if (footer != null) {
         item(key = "$key:footer") { FooterHint(summary = footer, modifier = footerModifier) }
-    }
-}
-
-private fun LazyListScope.emitCardGroupEntry(
-    entry: CardGroupEntry,
-    offset: Int,
-    total: Int,
-    footerBelow: Boolean,
-): Int {
-    when (entry) {
-        is CardGroupEntry.Single ->
-            item(key = entry.key) {
-                CardListSegment(offset, total, footerBelow = footerBelow, content = entry.content)
-            }
-        is CardGroupEntry.Batch<*> -> emitBatchEntry(entry, offset, total, footerBelow)
-    }
-    return offset + entry.size
-}
-
-private fun <T> LazyListScope.emitBatchEntry(
-    entry: CardGroupEntry.Batch<T>,
-    offset: Int,
-    total: Int,
-    footerBelow: Boolean,
-) {
-    cardSection(
-        items = entry.items,
-        key = entry.key,
-        leading = offset,
-        total = total,
-        footerBelow = footerBelow,
-        itemContent = entry.content,
-    )
-}
-
-/**
- * 把 [items] 逐项放成 [CardListSegment]，连成一张卡片。卡片前面已经放了 [leading] 行（上级目录、手动添加这类固定行）时传它，[total] 是整张卡片的
- * 行数（后面还有固定行时传）；[footerBelow] 同 [CardListSegment]。
- */
-fun <T> LazyListScope.cardSection(
-    items: List<T>,
-    key: (index: Int, item: T) -> Any,
-    leading: Int = 0,
-    total: Int = leading + items.size,
-    footerBelow: Boolean = false,
-    itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
-) {
-    itemsIndexed(items, key = key) { index, item ->
-        CardListSegment(leading + index, total, footerBelow = footerBelow) {
-            itemContent(index, item)
-        }
     }
 }
 
