@@ -565,6 +565,8 @@ class ComposerDraftsTest {
                 restored.attachments.isNotEmpty() &&
                     backend.stored().single().images.orEmpty().size == 1
             }
+            // drafts.save 先写 backend.records 再向主线程回推新 previews，这里排空控制队列与主线程后再核对预览
+            after.flush()
             assertEquals(listOf(kept.id), restored.attachments.map { it.id })
             assertEquals(kept.base64, restored.attachments.single().base64)
             assertEquals("1 张图片", after.drafts.preview("s-img"))
