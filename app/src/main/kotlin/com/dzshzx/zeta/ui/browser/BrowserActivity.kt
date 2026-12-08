@@ -100,6 +100,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -424,7 +425,10 @@ private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Stri
                                 WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
                             ),
                         )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(
+                            horizontal = GlassTopAppBarDefaults.HorizontalPadding,
+                            vertical = 8.dp,
+                        ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

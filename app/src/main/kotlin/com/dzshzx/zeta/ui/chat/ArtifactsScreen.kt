@@ -622,9 +622,13 @@ internal fun ArtifactDocumentPage(
         },
     ) { scope ->
         when (val current = state) {
-            DocumentState.Loading -> LoadingPlaceholder(fill = true)
+            DocumentState.Loading ->
+                LoadingPlaceholder(Modifier.padding(scope.contentPadding), fill = true)
             DocumentState.Failed ->
-                PageMessage(message = Strings.chatArtifactLoadFailed()) {
+                PageMessage(
+                    message = Strings.chatArtifactLoadFailed(),
+                    modifier = Modifier.padding(scope.contentPadding),
+                ) {
                     ButtonBar(
                         ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
                             retryKey += 1

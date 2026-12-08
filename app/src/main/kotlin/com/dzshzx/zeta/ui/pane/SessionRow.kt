@@ -64,7 +64,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
+// 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 28dp（12+16），与 SmallTitle 默认一致
 internal val RowHorizontalPadding = 16.dp
 internal val SessionRowVerticalMargin = 1.5.dp
 

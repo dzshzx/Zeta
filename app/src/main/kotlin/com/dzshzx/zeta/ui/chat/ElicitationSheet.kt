@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +31,6 @@ import com.dzshzx.zeta.ui.components.miuix.FieldLabel
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextTag
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 
 /**
  * 回应一个 MCP 表单：请求、action（accept、decline、cancel）、各项输入框里的字（网址模式和拒绝时为 null），
@@ -151,22 +149,18 @@ private fun ElicitInput(
                 GlassSectionCard { ChoiceRows(field, value, onChange) }
             }
         }
-        else -> {
-            DialogTextField(
-                value = value.firstOrNull().orEmpty(),
-                onValueChange = { onChange(listOf(it)) },
-                title = title,
-                hint = field.description.ifBlank { null },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(field)),
-            )
-            // 报错和上面的字段名一样对齐框里的字（框的内边距），不对齐框的外缘
-            if (error != null)
-                SmallNote(
-                    error,
-                    Modifier.padding(horizontal = TextFieldDefaults.InsideMargin.width),
-                    error = true,
+        else ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DialogTextField(
+                    value = value.firstOrNull().orEmpty(),
+                    onValueChange = { onChange(listOf(it)) },
+                    title = title,
+                    hint = field.description.ifBlank { null },
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(field)),
                 )
-        }
+                // 报错与上方字段名、以及同表单其他字段报错统一对齐外缘
+                if (error != null) SmallNote(error, error = true)
+            }
     }
 }
 

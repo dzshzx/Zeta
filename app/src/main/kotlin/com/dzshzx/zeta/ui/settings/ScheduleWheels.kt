@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
@@ -53,16 +57,21 @@ private fun RowScope.WheelColumn(
     wrapAround: Boolean = false,
     label: (Int) -> String = { it.toString() },
 ) {
-    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.weight(1f),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         NumberPicker(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(WheelPickerWidth),
             range = range,
             label = label,
             wrapAround = wrapAround,
         )
         if (unit != null) {
+            Spacer(Modifier.width(2.dp))
             Text(
                 unit,
                 style = MiuixTheme.textStyles.body2,
@@ -71,6 +80,9 @@ private fun RowScope.WheelColumn(
         }
     }
 }
+
+/** 滚轮数字列定宽：足够容纳四位数年份与两位数时分，让紧随其后的单位文字贴近数字居中排布而不被推向列右缘。 */
+private val WheelPickerWidth = 76.dp
 
 /** 放滚轮的底部面板：确认文字是「确定」，滚轮在说明下面并排、竖直居中；关闭嵌套与外层滚动避免与滚轮拖动冲突。 */
 @Composable

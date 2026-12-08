@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,7 +313,9 @@ fun TurnActionRow(
 ) {
     if (itemId !in turns.byLast) return
     Row(
-        modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
+        modifier =
+            Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp)
+                .offset(x = -IconButtonSize.Small.inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TurnActionButtons(itemId, turns, conversation, actions)

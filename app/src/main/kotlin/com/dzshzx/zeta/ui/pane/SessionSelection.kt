@@ -32,6 +32,8 @@ import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -174,8 +176,9 @@ fun SelectionHeader(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = PaneHorizontalPadding, vertical = 4.dp),
+                .padding(bottom = PageTopBarBottomPadding)
+                .heightIn(min = PageTopBarRowHeight)
+                .padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -265,7 +268,7 @@ fun SelectionActions(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = PaneHorizontalPadding, vertical = 8.dp)
                 .chatPanelSurface()
                 .pointerInput(Unit) { detectTapGestures {} }
                 .padding(horizontal = 6.dp, vertical = 4.dp),

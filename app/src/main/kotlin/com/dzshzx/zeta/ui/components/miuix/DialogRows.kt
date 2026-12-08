@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,11 +33,13 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -53,12 +57,15 @@ enum class DialogOptionKind {
     Switch,
 }
 
+/**
+ * 选项行的水平内边距：在全宽 [PageDialog] 中为 [DialogContentPadding]（24dp），在 [GlassSectionCard] 中由卡片提供标准 16dp。
+ */
+val LocalOptionRowPadding = staticCompositionLocalOf { DialogContentPadding }
+
 private val DialogOptionVerticalPadding = 14.dp
 private val IndicatorSize = 20.dp
 private val IndicatorGap = 12.dp
-private val IndicatorTopOffset = 1.dp
 private val CheckboxCorner = 6.dp
-private val DividerIndent = DialogContentPadding + IndicatorSize + IndicatorGap
 
 /**
  * 对话框与弹层里的一个选项：[kind] 决定是单选、复选还是开关，[checked] 是当前选中态。单选点击始终回调 `true`， 复选和开关回调切换后的值。[showDivider] 为
@@ -79,45 +86,40 @@ fun DialogOptionRow(
     enabled: Boolean = true,
     showDivider: Boolean = false,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val horizontalPadding = LocalOptionRowPadding.current
+    val dividerColor = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.09f)
     if (kind == DialogOptionKind.Switch) {
-        val margin =
-            PaddingValues(horizontal = DialogContentPadding, vertical = DialogOptionVerticalPadding)
-        SwitchPreference(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
+        SwitchOptionRow(
             title = title,
-            modifier = modifier,
             summary = summary,
-            insideMargin = margin,
+            checked = checked,
             enabled = enabled,
+            showDivider = showDivider,
+            horizontalPadding = horizontalPadding,
+            dividerColor = dividerColor,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
         )
         return
     }
-    val colors = MiuixTheme.colorScheme
     val selectedBg =
         if (checked) colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
         else Color.Transparent
-    val dividerColor = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.09f)
+    val dividerIndent = horizontalPadding + IndicatorSize + IndicatorGap
+    val hasDetail = !summary.isNullOrBlank() || !annotatedSummary.isNullOrEmpty()
+    val titleStyle = optionTitleStyle(checked = checked, hasDetail = hasDetail)
     val interactionModifier =
-        if (kind == DialogOptionKind.Radio) {
-            Modifier.selectable(
-                selected = checked,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = { onCheckedChange(true) },
-            )
-        } else {
-            Modifier.toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-        }
+        optionInteraction(
+            kind = kind,
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+        )
     Column(modifier.fillMaxWidth()) {
         if (showDivider) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = DividerIndent, end = DialogContentPadding),
+                modifier = Modifier.padding(start = dividerIndent, end = horizontalPadding),
                 thickness = 0.7.dp,
                 color = dividerColor,
             )
@@ -128,17 +130,21 @@ fun DialogOptionRow(
                     .background(selectedBg)
                     .then(interactionModifier)
                     .padding(
-                        horizontal = DialogContentPadding,
+                        horizontal = horizontalPadding,
                         vertical = DialogOptionVerticalPadding,
                     ),
             verticalAlignment = Alignment.Top,
         ) {
-            OptionIndicator(
-                radio = kind == DialogOptionKind.Radio,
-                checked = checked,
-                enabled = enabled,
-                modifier = Modifier.padding(top = IndicatorTopOffset),
-            )
+            Box(
+                Modifier.height(rememberLineHeight(titleStyle)),
+                contentAlignment = Alignment.Center,
+            ) {
+                OptionIndicator(
+                    radio = kind == DialogOptionKind.Radio,
+                    checked = checked,
+                    enabled = enabled,
+                )
+            }
             Spacer(Modifier.width(IndicatorGap))
             OptionRowLabels(
                 title = title,
@@ -146,12 +152,76 @@ fun DialogOptionRow(
                 badge = badge,
                 annotatedTitle = annotatedTitle,
                 annotatedSummary = annotatedSummary,
-                checked = checked,
+                titleStyle = titleStyle,
+                hasDetail = hasDetail,
                 enabled = enabled,
             )
         }
     }
 }
+
+@Composable
+private fun SwitchOptionRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    enabled: Boolean,
+    showDivider: Boolean,
+    horizontalPadding: Dp,
+    dividerColor: Color,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val margin =
+        PaddingValues(horizontal = horizontalPadding, vertical = DialogOptionVerticalPadding)
+    Column(modifier.fillMaxWidth()) {
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+                thickness = 0.7.dp,
+                color = dividerColor,
+            )
+        }
+        SwitchPreference(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            title = title,
+            summary = summary,
+            insideMargin = margin,
+            enabled = enabled,
+        )
+    }
+}
+
+private fun optionInteraction(
+    kind: DialogOptionKind,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+): Modifier =
+    if (kind == DialogOptionKind.Radio) {
+        Modifier.selectable(
+            selected = checked,
+            enabled = enabled,
+            role = Role.RadioButton,
+            onClick = { onCheckedChange(true) },
+        )
+    } else {
+        Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onValueChange = onCheckedChange,
+        )
+    }
+
+@Composable
+private fun optionTitleStyle(checked: Boolean, hasDetail: Boolean): TextStyle =
+    MiuixTheme.textStyles.body2.copy(
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        fontWeight = if (checked || hasDetail) FontWeight.Medium else FontWeight.Normal,
+    )
 
 @Composable
 private fun OptionRowLabels(
@@ -160,20 +230,13 @@ private fun OptionRowLabels(
     badge: String?,
     annotatedTitle: AnnotatedString?,
     annotatedSummary: AnnotatedString?,
-    checked: Boolean,
+    titleStyle: TextStyle,
+    hasDetail: Boolean,
     enabled: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
     val titleColor = if (enabled) colors.onBackground else colors.disabledOnSurface
     val summaryColor = if (enabled) colors.onSurfaceVariantSummary else colors.disabledOnSurface
-    val hasDetail =
-        !summary.isNullOrBlank() || (annotatedSummary != null && annotatedSummary.isNotEmpty())
-    val titleStyle =
-        MiuixTheme.textStyles.body2.copy(
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
-            fontWeight = if (checked || hasDetail) FontWeight.Medium else FontWeight.Normal,
-        )
     val summaryStyle = MiuixTheme.textStyles.footnote1.copy(lineHeight = 20.sp)
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -251,7 +314,9 @@ private fun OptionRecommendBadge(text: String) {
     val bg = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.08f)
     Box(
         modifier =
-            Modifier.height(19.dp).squircleSurface(bg, ZetaCorner.XS).padding(horizontal = 6.dp),
+            Modifier.heightIn(min = 19.dp)
+                .squircleSurface(bg, ZetaCorner.XS)
+                .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,15 +97,16 @@ fun PageDialog(
         insideMargin = PanelInsideMargin,
     ) {
         OutsideEdgeBar {
-            Column(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
+            ) {
                 if (title != null) DialogTitle(title)
                 if (summary != null || customContent != null) {
                     DialogScrollArea(summary, customContent)
                 }
                 Column(
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = DialogContentPadding)
-                        .padding(top = DialogBlockGap),
+                    Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
                 ) {
                     OnGlassPanel(content)
                 }
@@ -118,10 +120,7 @@ private fun DialogTitle(title: String) {
     val styles = MiuixTheme.textStyles
     Text(
         text = title,
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = DialogContentPadding)
-                .padding(bottom = DialogBlockGap),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding),
         color = DialogDefaults.titleColor(),
         fontSize = styles.title4.fontSize,
         fontWeight = FontWeight.Medium,
@@ -149,7 +148,7 @@ private fun ColumnScope.DialogScrollArea(
             DialogSummaryText(
                 summary,
                 Modifier.padding(horizontal = DialogContentPadding)
-                    .padding(bottom = DialogBlockGap),
+                    .padding(bottom = if (customContent != null) DialogBlockGap else 0.dp),
             )
         }
         if (customContent != null) OnGlassPanel(customContent)
@@ -394,7 +393,7 @@ fun TextInputDialog(
         TextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
             label = label,
             showClearButton = true,
             keyboardOptions = keyboardOptions,

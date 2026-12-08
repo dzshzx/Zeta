@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -117,6 +116,18 @@ private const val BandFadeDurationMs = 100
 private val CenteredTitleMinEdgePadding = 16.dp
 internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 
+/** 玻璃顶栏主行高度（按钮与标题的垂直居中基准），侧栏顶栏与查看器页复用同一口径。 */
+val PageTopBarRowHeight = TopAppBarDefaults.CollapsedHeight
+
+/** 玻璃顶栏主行下方预留的过渡间距。 */
+val PageTopBarBottomPadding = TopAppBarDefaults.LargeTitleBottomPadding
+
+/** 玻璃顶栏不含顶部状态栏/挖孔的总高度（[PageTopBarRowHeight] + [PageTopBarBottomPadding]）。 */
+val PageTopBarTotalHeight = PageTopBarRowHeight + PageTopBarBottomPadding
+
+/** 顶栏右侧多个独立玻璃圆钮之间的标准间距。 */
+private val PageTopBarActionGap = 8.dp
+
 @Composable
 private fun PageTopBarBackground(
     edgeGlass: EdgeBarGlass?,
@@ -219,14 +230,13 @@ private fun PageTopBarLayout(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
 ) {
-    val topInsets = WindowInsets.systemBars
     val displayCutout = WindowInsets.displayCutout
     val navigationBars = WindowInsets.navigationBars
     val horizontalInsets =
         remember(displayCutout, navigationBars) { displayCutout.union(navigationBars) }
     val safeDrawing = WindowInsets.safeDrawing
     SubcomposeLayout(modifier = modifier) { constraints ->
-        val insets = resolveBarInsets(topInsets, horizontalInsets, safeDrawing)
+        val insets = resolveBarInsets(horizontalInsets, safeDrawing)
         measureTopBar(
             constraints = constraints,
             insets = insets,
@@ -249,7 +259,6 @@ private data class TopBarInsets(
 )
 
 private fun MeasureScope.resolveBarInsets(
-    topInsets: WindowInsets,
     horizontalInsets: WindowInsets,
     safeDrawing: WindowInsets,
 ): TopBarInsets {
@@ -257,7 +266,7 @@ private fun MeasureScope.resolveBarInsets(
     val right = horizontalInsets.getRight(this, layoutDirection)
     val isLtr = layoutDirection == LayoutDirection.Ltr
     return TopBarInsets(
-        top = topInsets.getTop(this),
+        top = safeDrawing.getTop(this),
         start = if (isLtr) left else right,
         end = if (isLtr) right else left,
         safeHorizontal =
@@ -280,14 +289,15 @@ private fun SubcomposeMeasureScope.measureTopBar(
     bottomContent: @Composable () -> Unit,
 ): MeasureResult {
     val horizontalPad = GlassTopAppBarDefaults.HorizontalPadding.roundToPx()
-    val collapsedHeight = TopAppBarDefaults.CollapsedHeight.roundToPx()
-    val contentTop = collapsedHeight + TopAppBarDefaults.LargeTitleBottomPadding.roundToPx()
+    val collapsedHeight = PageTopBarRowHeight.roundToPx()
+    val contentTop = collapsedHeight + PageTopBarBottomPadding.roundToPx()
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     val nav = subcompose(SlotNavigation) { Box { navigationIcon() } }.first().measure(loose)
     val actionsPlaceable =
         subcompose(SlotActions) {
                 Row(
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(PageTopBarActionGap, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                     content = actions,
                 )

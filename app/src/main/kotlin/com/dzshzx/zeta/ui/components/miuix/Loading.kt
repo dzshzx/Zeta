@@ -118,9 +118,9 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
 
 /** 聊天列表或步骤卡片末尾的等待行：跳点，有 [text]（状态、已等待多久、工作中）时跟在后面。 */
 @Composable
-fun TypingRow(text: String? = null) {
+fun TypingRow(text: String? = null, inset: Dp = 20.dp) {
     Row(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier = Modifier.padding(horizontal = inset, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

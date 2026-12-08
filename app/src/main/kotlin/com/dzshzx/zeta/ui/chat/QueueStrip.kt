@@ -179,7 +179,7 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
             color = MiuixTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
         )
         if (line.isNotEmpty() && extra > 0) {
             Spacer(Modifier.width(4.dp))
@@ -187,6 +187,7 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
                 "+$extra",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.alignByBaseline(),
             )
         }
     }

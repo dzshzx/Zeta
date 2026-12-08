@@ -225,7 +225,7 @@ internal fun PaneBottomBar(
         }
     Row(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchCapsule(

@@ -661,7 +661,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .cardSurface(paneCardColor())
                 .clickable(onClickLabel = Strings.tasksEntryOpen(), onClick = onOpen)
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(if (active) StatusTone.Running else StatusTone.Neutral)
