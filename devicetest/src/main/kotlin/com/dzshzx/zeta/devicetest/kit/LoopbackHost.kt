@@ -14,21 +14,9 @@ object LoopbackHost {
     val target: String
         get() = "ssh://${Zeta.linuxUser}@127.0.0.1:8022"
 
-    /**
-     * 进 Debian 的脚本：从装着的测试版里取出它的 assets/zeta_enter.sh（Zeta 起 sshd 时写成 /data/local/zeta/debian.sh
-     * 的就是它），放到 tools/vd 放的同一个位置。每个测试进程取一次，和测试版的版本一致，不靠设备上碰巧留着的那份。
-     */
-    private val enter: String by lazy {
-        val path = "/data/local/tmp/zeta-enter.sh"
-        Device.sh(
-            """
-            apk=${Zeta.APK}
-            unzip -p "${'$'}apk" assets/zeta_enter.sh > $path.new && [ -s $path.new ] && mv $path.new $path
-            """
-                .trimIndent(),
-        )
-        path
-    }
+    /** 进 Debian 的脚本，复用 [DiskImage.enterScript]。 */
+    private val enter: String
+        get() = DiskImage.enterScript
 
     /** 以 Linux 用户在 Debian 里跑 [script]（同 vd debian），失败即断言失败；返回标准输出。 */
     fun debian(script: String): String =
