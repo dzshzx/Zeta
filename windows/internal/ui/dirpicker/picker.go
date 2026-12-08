@@ -149,9 +149,9 @@ func (d *Dialog) pathBar(c *ui.Context) {
 
 func (d *Dialog) upButton(c *ui.Context) {
 	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("up")).Size(widget.ControlLG, widget.ControlLG).Radius(8).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c.Key("up")).Size(widget.ControlLG, widget.ControlLG).Justify(ui.Center).AlignItems(ui.Center).
 		Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
-		Shrink(0).Border(1, k.Divider).Disabled(d.state.Checking)
+		Shrink(0).Disabled(d.state.Checking)
 	fill := k.Card
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
@@ -162,7 +162,7 @@ func (d *Dialog) upButton(c *ui.Context) {
 			fill = fill.Mix(k.Text, 0.06)
 		}
 	}
-	b.Background(fill)
+	widget.Surface{Shape: widget.ShapeControl, Fill: fill, Edge: k.Divider}.Paint(b)
 	b.Children(func() { ui.Icon(c, widget.IconArrowUp).Size(16, 16).TextColor(k.Text) })
 	b.OnClick(func() { d.startLoad(d.state.GoUp()) })
 }
@@ -203,7 +203,7 @@ func (d *Dialog) shortcutRow(c *ui.Context) {
 func (d *Dialog) shortcutChip(c *ui.Context, sc hubpicker.Shortcut) {
 	k := widget.Of(c)
 	label := shortcutLabel(sc)
-	b := ui.ButtonBase(c.Key("sc/"+string(sc.Kind)+"/"+sc.Path)).Height(28).Padding(0, 11).Radius(999).
+	b := ui.ButtonBase(c.Key("sc/"+string(sc.Kind)+"/"+sc.Path)).Height(28).Padding(0, 11).Radius(widget.RadiusPill).
 		Gap(5).AlignItems(ui.Center).Shrink(0).Border(1, k.Divider).
 		Label(label).Tooltip(sc.Path).Disabled(d.state.Checking)
 	fill := k.Card
@@ -328,16 +328,18 @@ func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
 
 func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 	k := widget.Of(c)
-	row := ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).Radius(widget.ShapeCard.InnerRadius(6)).
+	row := ui.ButtonBase(c.Key("dir/"+e.Name)).FillWidth().MinHeight(36).Padding(6, 10).
 		Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(e.Name).
 		Disabled(disabled).DimDisabled(false)
+	var fill ui.Color
 	switch {
 	case disabled:
 	case row.Pressed():
-		row.Background(k.Press)
+		fill = k.Press
 	case row.Hovered():
-		row.Background(k.Hover)
+		fill = k.Hover
 	}
+	widget.Surface{Shape: widget.ShapeCard.Inner(6), Fill: fill}.Paint(row)
 	row.Children(func() {
 		ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)

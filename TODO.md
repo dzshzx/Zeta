@@ -69,3 +69,4 @@
 - [ ] **给 iOS 补界面和状态模型测试、共用 testdata 与文字表检查。** 触发条件：iOS 版结束试验阶段、`ios-ci.yml` 进入日常流程后再做。
 - [ ] **Android 端将手机自动化（`phone/`）、数字助理（`assistant/`）与 LSPosed（`xposed/`）拆出 Gradle 内部子模块。** 触发条件：核心逻辑向 Go 中枢收敛告一段落、模块边界稳定后再拆。
 - [ ] **Codex 敏感提问（`isSecret`）支持三端遮罩输入。** 触发条件：实际遇到 Codex 在提问弹窗索要密码或密钥的场景时再做。
+- [ ] **Windows 端连续圆角切回 mygo 原生 D3D11 着色器路径（含 `mygo/ui/markdown` 内部元素）。** 触发条件：上游 `github.com/egoist/mygo` 为 Windows D3D11 后端补齐连续圆角 SDF 后再做。

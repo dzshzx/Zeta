@@ -57,7 +57,7 @@ windows/
 
 | 类别 | 零件与入口 | 所在文件 |
 |---|---|---|
-| 配色与表面 | `Colors`（`For`/`Of`、`NestedBlock`、`PopupEdge`、`DisabledText`、`WindowBackground`）、`Shape` / `Surface` / `Shadow`、`Frost` | `colors.go`、`shape.go`、`frost.go`、`theme.go` |
+| 配色与表面 | `Colors`（`For`/`Of`、`NestedBlock`、`PopupEdge`、`DisabledText`、`WindowBackground`）、`Shape` / `Surface` / `PaintImage` / `Shadow`（全界面非正圆、非胶囊的圆角矩形统一经 `widget.Surface` / `PaintImage` 按 G2 连续圆角绘制，由 `widget/shape_test.go` 守门禁止回退固定 `.Radius(...)`）、`Frost` | `colors.go`、`shape.go`、`frost.go`、`theme.go` |
 | 状态语义 | `StatusTone`（`StatusNeutral`/`StatusRunning`/`StatusSuccess`/`StatusWarning`/`StatusError`/`StatusDisabled`）、`StatusColor`/`StatusTextColor`/`StatusFill`/`StatusEdge`、`StatusDot`/`StatusDotHollow`（状态色只放图标、圆点、淡底细边和短状态词，成句正文用默认字色；已完成不上色） | `status.go` |
 | 提示与告警 | `Notice`（`Info`/`Caution`/`Failure`/`Success`，行首状态图标 + 淡底细边 + 默认字色）、`InlineError` | `notice.go`、`form.go` |
 | 表单与输入 | `Input`、`TextArea`、`LineInput`、`SearchField`、`FormField`（标题一律在框上方）、`PasswordInput`（默认遮罩 + 显示/隐藏切换） | `controls.go`、`form.go` |

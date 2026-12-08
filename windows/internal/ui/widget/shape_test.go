@@ -1,6 +1,13 @@
 package widget_test
 
 import (
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -54,4 +61,108 @@ func TestSurfaceBlurPosition(t *testing.T) {
 	if outside.R > 30 || outside.G > 30 || outside.B > 30 {
 		t.Fatalf("毛玻璃面板外的背景 (40,40) 颜色 %v 异常", outside)
 	}
+}
+
+// TestShapeInnerConcentric 核对 Shape.Inner 与 InnerRadius 保持四角独立与同心递减。
+func TestShapeInnerConcentric(t *testing.T) {
+	outer := widget.Shape{Radii: [4]float32{12, 12, 0, 0}}
+	inner := outer.Inner(4)
+	want := [4]float32{8, 8, 0, 0}
+	if inner.Radii != want {
+		t.Fatalf("Inner(4) = %v，预期 %v", inner.Radii, want)
+	}
+	if got := widget.ShapeCard.InnerRadius(4); got != widget.RadiusControl {
+		t.Fatalf("ShapeCard.InnerRadius(4) = %v，预期 %v", got, widget.RadiusControl)
+	}
+	if got := widget.ShapeMicro.Inner(10).Radii; got != ([4]float32{}) {
+		t.Fatalf("Inner 过度内缩时未夹零：%v", got)
+	}
+}
+
+var (
+	radiusCallRe = regexp.MustCompile(`\.Radius\(([^)]*)\)`)
+	sizeCallRe   = regexp.MustCompile(`\.Size\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
+	heightCallRe = regexp.MustCompile(`\.Height\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)`)
+)
+
+// TestNoFixedRadiusInUI 守门：除 widget/shape.go 内部实现、胶囊（RadiusPill）与正圆/半高胶囊外，
+// 禁止在 windows/internal/ui 中直接写固定曲率 .Radius(...)，须经 widget.Surface 或 widget.PaintImage 绘制连续圆角。
+func TestNoFixedRadiusInUI(t *testing.T) {
+	uiRoot := filepath.Clean("..")
+	var violations []string
+	err := filepath.WalkDir(uiRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(uiRoot, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "widget/shape.go" {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			code := stripLineComment(line)
+			for _, m := range radiusCallRe.FindAllStringSubmatch(code, -1) {
+				arg := strings.TrimSpace(m[1])
+				if isAllowedCircleOrPillRadius(code, arg) {
+					continue
+				}
+				violations = append(violations, rel+":"+strconv.Itoa(i+1)+": 禁止非正圆/非胶囊固定圆角 .Radius("+arg+")")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("遍历 %s 失败：%v", uiRoot, err)
+	}
+	if len(violations) > 0 {
+		t.Fatalf("发现 %d 处未走连续曲率封装的 .Radius(...) 调用：\n%s", len(violations), strings.Join(violations, "\n"))
+	}
+}
+
+func stripLineComment(line string) string {
+	if idx := strings.Index(line, "//"); idx >= 0 {
+		return line[:idx]
+	}
+	return line
+}
+
+func isAllowedCircleOrPillRadius(line, arg string) bool {
+	if arg == "RadiusPill" || arg == "widget.RadiusPill" {
+		return true
+	}
+	if strings.HasSuffix(strings.ReplaceAll(arg, " ", ""), "/2") {
+		return true
+	}
+	r, err := strconv.ParseFloat(arg, 64)
+	if err != nil || r <= 0 {
+		return false
+	}
+	for _, sm := range sizeCallRe.FindAllStringSubmatch(line, -1) {
+		w, errW := strconv.ParseFloat(sm[1], 64)
+		h, errH := strconv.ParseFloat(sm[2], 64)
+		if errW == nil && errH == nil && math.Abs(min(w, h)-2*r) < 1e-4 {
+			return true
+		}
+	}
+	for _, hm := range heightCallRe.FindAllStringSubmatch(line, -1) {
+		h, errH := strconv.ParseFloat(hm[1], 64)
+		if errH == nil && math.Abs(h-2*r) < 1e-4 {
+			return true
+		}
+	}
+	return false
 }

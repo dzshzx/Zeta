@@ -46,7 +46,7 @@ func Notice(c *ui.Context, text string, tone Tone) ui.Element {
 		ui.Text(c, text).FontSize(SizeBodyS).LineHeight(1.45).TextColor(ink).MaxLines(3).Ellipsis("…").Grow(1).MinWidth(0).Selectable().
 			ContextMenu(func(m *ui.Menu) { CopyItem(c, m, text) })
 	})
-	return Surface{Shape: Rounded(8, 2.5), Fill: fill, Edge: edge}.Paint(row).Clip()
+	return Surface{Shape: ShapeControl, Fill: fill, Edge: edge}.Paint(row).Clip()
 }
 
 // CopyItem 往右键菜单里加「复制」，选了把 text 写进剪贴板。它取代可选中文字自带的「复制」「全选」，复制的是整段。

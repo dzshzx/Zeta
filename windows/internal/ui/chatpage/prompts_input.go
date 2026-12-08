@@ -136,7 +136,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			ui.Column(c).FillWidth().Gap(4).Padding(10, widget.DialogPadding, 6, widget.DialogPadding).Children(func() {
 				ui.Text(c, activeQ.Question).FontSize(widget.SizeBodyL).TextColor(k.Text)
 				if activeQ.MultiSelect {
-					ui.Box(c).AlignSelf(ui.Start).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
+					widget.Surface{Shape: widget.ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).AlignSelf(ui.Start).Padding(1, 6).Children(func() {
 						ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 					})
 				}
@@ -182,7 +182,7 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 				selected := idx == s.active
 				done := s.answers[idx].text(q) != ""
 				btn := ui.ButtonBase(c.Key("step/"+strconv.Itoa(idx))).Label(label).
-					Padding(4, 10).Radius(14).Gap(4).AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer)
+					Padding(4, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer)
 				if selected {
 					btn.Background(k.Card).Border(1, k.Edge)
 				} else {
@@ -405,7 +405,7 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 		ui.Row(c).Padding(10, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 			if field.Kind == prompt.FieldMulti {
-				ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
+				widget.Surface{Shape: widget.ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).Padding(1, 6).Children(func() {
 					ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 				})
 			}

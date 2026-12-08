@@ -174,7 +174,7 @@ func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 // Tile 画一格缩略图并支持点开看大图；copyPath 不为空时悬停显示路径并在右键菜单附带「复制路径」。
 func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
 	shown := TileThumbnail(list[index])
-	return ch.opensShown(c, ui.Box(c), list, index, shown, copyPath).Radius(thumbRadius).Clip().Children(func() {
+	return widget.Surface{Shape: widget.ShapeCard}.Paint(ch.opensShown(c, ui.Box(c), list, index, shown, copyPath)).Clip().Children(func() {
 		ch.cover(c, shown, w, h, 0)
 		if over != nil {
 			over()
@@ -211,10 +211,12 @@ func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
 func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	k := widget.Of(c)
 	bmp, done, err := ch.image(c, im)
-	box := ui.Box(c).Size(w, h).Radius(thumbRadius).Clip().Background(k.Chip)
+	box := widget.Surface{Shape: widget.ShapeCard, Fill: k.Chip}.Paint(ui.Box(c)).Size(w, h).Clip()
 	switch {
 	case bmp != nil:
-		box.Children(func() { ui.Image(c, bmp).Size(w, h).Fit(ui.Cover).ObjectPosition(0.5, y).Label(locales.ChatImage()) })
+		box.Children(func() {
+			widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Cover, y, ui.Color{})
+		})
 	case done:
 		box.Center().Tooltip(imageError(err)).Children(func() {
 			ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary).Label(locales.ChatImageUnavailable())
@@ -225,7 +227,7 @@ func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 }
 
 // thumbRadius 是聊天里图的圆角（thumbnail、picture），看大图开合时从它变到 0。
-const thumbRadius = widget.RadiusLG
+const thumbRadius = widget.RadiusCard
 
 // 按原比例显示的图（工具结果里的）：最宽这么多，很高的图限制高度，免得一张图占满几屏。
 const (
@@ -244,15 +246,15 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 	switch {
 	case bmp != nil:
 		w, h := fitSize(bmp)
-		ui.Image(c, bmp).Size(w, h).Fit(ui.Contain).Radius(thumbRadius).Label(locales.ChatImage())
+		widget.PaintImage(ui.Box(c).Size(w, h).Role(ui.RoleImage).Label(locales.ChatImage()), widget.ShapeCard, bmp, ui.Contain, 0.5, ui.Color{})
 	case done:
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 11).Radius(widget.RadiusMD).Background(k.Tint).
+		widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}.Paint(ui.Row(c)).Gap(6).AlignItems(ui.Center).Padding(6, 11).
 			Tooltip(imageError(err)).Children(func() {
 			ui.Icon(c, iconImage).Size(14, 14).TextColor(k.Secondary)
 			ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 		})
 	default:
-		ui.Box(c).Size(imageMaxWidth/2, 120).Radius(thumbRadius).Background(k.Tint).Label(locales.ChatImageLoading())
+		widget.Surface{Shape: widget.ShapeCard, Fill: k.Tint}.Paint(ui.Box(c)).Size(imageMaxWidth/2, 120).Label(locales.ChatImageLoading())
 	}
 }
 

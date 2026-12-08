@@ -245,7 +245,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 		rowBg = k.SidebarHover
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Hover}.Paint(row)
 	default:
-		row.Radius(widget.ShapeRow.Radii[0]) // 焦点框跟着圆角
+		widget.Surface{Shape: widget.ShapeRow}.Paint(row) // 焦点框跟着圆角
 	}
 	if row.Clicked() {
 		a.clickRow(s, row.ClickModifiers())

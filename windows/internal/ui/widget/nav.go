@@ -28,19 +28,21 @@ func NavItemTip(c *ui.Context, icon *ui.SVG, label, hint string, selected bool, 
 
 func navRow(c *ui.Context, icon *ui.SVG, label string, selected bool, end func()) ui.Element {
 	k := Of(c)
-	row := ui.ButtonBase(c).Label(label).FillWidth().Height(ControlLG).Padding(0, 10).Gap(10).AlignItems(ui.Center).Radius(RadiusMD).
+	row := ui.ButtonBase(c).Label(label).FillWidth().Height(ControlLG).Padding(0, 10).Gap(10).AlignItems(ui.Center).
 		Shrink(0)
 	if !row.IsDisabled() {
 		row.Cursor(ui.CursorPointer)
 	}
+	var fill ui.Color
 	switch {
 	case selected:
-		row.Background(k.Selected)
+		fill = k.Selected
 	case !row.IsDisabled() && row.Pressed():
-		row.Background(k.Press)
+		fill = k.Press
 	case !row.IsDisabled() && row.Hovered():
-		row.Background(k.Hover)
+		fill = k.Hover
 	}
+	Surface{Shape: ShapeControl, Fill: fill}.Paint(row)
 	row.Children(func() {
 		if icon != nil {
 			ui.Icon(c, icon).Size(18, 18).TextColor(k.Text).Shrink(0)

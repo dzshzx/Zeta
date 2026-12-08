@@ -365,11 +365,13 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 			return
 		}
 		// 新对话还没发消息：这一行能点，换一个工作目录重开
-		b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Radius(widget.RadiusXS).Padding(0, 3).
+		b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Padding(0, 3).
 			Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start) // 按钮默认居中，和上面靠左的标题对齐
+		var fill ui.Color
 		if b.Hovered() {
-			b.Background(k.Hover)
+			fill = k.Hover
 		}
+		widget.Surface{Shape: widget.ShapeMicro, Fill: fill}.Paint(b)
 		b.Children(func() {
 			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
 				Ellipsis("…").Shrink(1)

@@ -81,13 +81,15 @@ func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, fi
 	u := &a.prompts
 	ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 		pick := ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 12).AlignItems(ui.Center).
-			Radius(widget.RadiusLG).Cursor(ui.CursorPointer)
+			Cursor(ui.CursorPointer)
+		var fill ui.Color
 		switch {
 		case pick.Pressed():
-			pick.Background(k.Press)
+			fill = k.Press
 		case pick.Hovered():
-			pick.Background(k.Hover)
+			fill = k.Hover
 		}
+		widget.Surface{Shape: widget.ShapeCard, Fill: fill}.Paint(pick)
 		pick.OnClick(func() {
 			u.listOpen = false
 			p.insert = pr.Text
