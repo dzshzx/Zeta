@@ -79,6 +79,14 @@ func TestSuggestOrdersPrefixFirst(t *testing.T) {
 	if got := Suggest(list, ""); len(got) != 3 {
 		t.Fatalf("前缀是空的全列：%+v", got)
 	}
+	// 空名称与 __ 内部命令不进入候选列表
+	withInternal := append([]Command{{Name: ""}, {Name: "__internal_cmd"}}, list...)
+	if got := Suggest(withInternal, ""); len(got) != 3 {
+		t.Fatalf("内部命令或空名不应进入候选：%+v", got)
+	}
+	if got := Suggest(withInternal, "__"); len(got) != 0 {
+		t.Fatalf("__ 前缀不应匹配内部命令：%+v", got)
+	}
 }
 
 func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {

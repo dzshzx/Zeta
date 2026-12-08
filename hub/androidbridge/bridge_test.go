@@ -923,6 +923,18 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"Use user@host, or user@host:port if the port isn't 22",
 		"The server rejected Zeta's public key. Add it to ~/.ssh/authorized_keys on that device.",
 	)
+
+	// 切换语言后中枢应推送 changed，且后续 state.delta 因 locale 变更回落全量以刷新中枢预渲染文案。
+	snap, cursor := h.fullState()
+	h.request(map[string]any{"method": "set_lang", "lang": "zh-Hans"})
+	h.waitChangedAfter(snap.Seq)
+	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{
+		"since":  snap.Seq,
+		"cursor": cursor,
+	}))
+	if !delta.Full {
+		t.Fatalf("set_lang 后的 state.delta 应回落全量：%+v", delta)
+	}
 }
 
 func (h *harness) resetWireLog() {

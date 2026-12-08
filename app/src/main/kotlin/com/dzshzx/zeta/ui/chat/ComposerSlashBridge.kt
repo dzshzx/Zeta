@@ -57,12 +57,12 @@ internal fun rememberHubSlash(
     allowSettings: Boolean,
     bridge: HubBridge?,
 ): HubSlashController {
-    var slashState by remember(conversation.key) { mutableStateOf(ComposerSlashState()) }
-    var wasTyping by remember(conversation.key) { mutableStateOf(false) }
+    var slashState by remember(conversation, input) { mutableStateOf(ComposerSlashState()) }
+    var wasTyping by remember(conversation, input) { mutableStateOf(false) }
     val lang = UiLanguage.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(conversation.key, allowSettings, lang, bridge) {
+    LaunchedEffect(conversation, input, allowSettings, lang, bridge) {
         if (bridge == null) {
             wasTyping = false
             slashState = ComposerSlashState()

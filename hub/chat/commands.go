@@ -108,6 +108,9 @@ func Suggest(commands []Command, prefix string, local ...Command) []Command {
 		}
 	}
 	for _, c := range commands {
+		if c.Name == "" || strings.HasPrefix(c.Name, "__") {
+			continue
+		}
 		if !slices.ContainsFunc(local, func(l Command) bool { return strings.EqualFold(c.Name, l.Name) }) {
 			add(c)
 		}

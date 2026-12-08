@@ -549,14 +549,14 @@ internal constructor(
             .getOrNull()
     }
 
-    /** 经中枢判定是否为裸设置命令（`"config"` / `"permissions"`）；非设置命令或不可用时返回空串。 */
+    /** 经中枢判定是否为裸设置命令（`"config"` / `"permissions"`）；非设置命令返回空串，中枢不可用或出错返回 null。 */
     fun resolveSettingsCommand(
         convId: String?,
         text: String,
         editing: Boolean = false,
         harness: String = "",
-    ): String {
-        val client = runtime.obtainClient() ?: return ""
+    ): String? {
+        val client = runtime.obtainClient() ?: return null
         val params =
             HubWireJson.encodeObject(
                 ComposerSettingsCommandParamsWire.serializer(),
@@ -568,13 +568,13 @@ internal constructor(
                 ),
             )
         return runCatching {
-                HubWireJson.decode(
-                        SettingsCommandReplyWire.serializer(),
-                        client.call("composer.settings_command", params),
-                        "composer.settings_command",
-                    )
-                    .command
-            }
-            .getOrDefault("")
+            HubWireJson.decode(
+                    SettingsCommandReplyWire.serializer(),
+                    client.call("composer.settings_command", params),
+                    "composer.settings_command",
+                )
+                .command
+        }
+            .getOrNull()
     }
 }
