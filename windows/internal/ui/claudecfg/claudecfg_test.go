@@ -561,6 +561,26 @@ func TestModelEffortRowByIDAndOutOfRange(t *testing.T) {
 	}
 }
 
+// Codex 独立思考强度（EffortStandalone）：未指定默认模型或走中转时仍展示下拉，且选择「跟随 Codex」会清除 config.toml 的 model_reasoning_effort。
+func TestCodexStandaloneEffortUnsetModelRelayAndClear(t *testing.T) {
+	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex})
+	f.serve.Write(t, ".codex/config.toml", "model_reasoning_effort = \"high\"\n")
+	f.page.SetModelChoices([]Model{
+		{Value: "custom-codex", Label: "Custom Codex", ID: "custom-codex"},
+	}, ModelSourceRelay, false)
+	f.page.Load()
+	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != locales.ClaudecfgEffortHigh() {
+		t.Fatalf("Codex 未设默认模型且走中转时应展示默认思考强度 高，实际 %q", got)
+	}
+	f.pick(locales.ClaudecfgDefaultEffort(), locales.ClaudecfgEffortFollow("Codex"))
+	if got := f.serve.Read(".codex/config.toml"); strings.Contains(got, "model_reasoning_effort") {
+		t.Fatalf("选择跟随 Codex 后应删除 model_reasoning_effort：%s", got)
+	}
+	if got := f.dropdownValue(locales.ClaudecfgDefaultEffort()); got != locales.ClaudecfgEffortFollow("Codex") {
+		t.Fatalf("清除后下拉应选中跟随 Codex，实际 %q", got)
+	}
+}
+
 // Antigravity 设备页默认模型里的多预设 Orchestrator 收进二级菜单；高级设置里的双模型编排选模型与思考强度即选即存。
 func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 	f := newFixture(t, Options{Harness: "agy"})

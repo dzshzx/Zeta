@@ -156,23 +156,34 @@ func defaultsFooter(h sessionproto.HarnessInfo) string {
 	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context))
 }
 
-// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示及可选档位。
+// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：按 hub/claudecfg 统一投影决定是否显示、可选档位及是否允许清回默认。
 func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	ec := p.effortConfig(d)
 	if len(ec.InlineLevels) == 0 {
 		return
 	}
-	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), ec.InlineLevels, ec.InlineValue, disabled, func(level string) {
+	followLabel := ""
+	if ec.InlineClearable {
+		followLabel = locales.ClaudecfgEffortFollow(p.harness().Names.Title)
+	}
+	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), ec.InlineLevels, ec.InlineValue, followLabel, disabled, func(level string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 			return p.opts.Core.SetDefaultEffort(ctx, "", level)
 		})
 	})
 }
 
-// effortChoiceRow 渲染按模型允许档位过滤的思考强度下拉行，供默认思考强度与双模型编排共用；已配置值超出允许档位时追加展示以免空白。
-func effortChoiceRow(l *widget.List, key, title string, allowed []string, current string, disabled bool, onPick func(string)) {
+// effortChoiceRow 渲染按模型允许档位过滤的思考强度下拉行，供默认思考强度与双模型编排共用；followLabel 非空时首项支持清回默认；已配置值超出允许档位时追加展示以免空白。
+func effortChoiceRow(l *widget.List, key, title string, allowed []string, current, followLabel string, disabled bool, onPick func(string)) {
 	var values, labels []string
 	selected := -1
+	if followLabel != "" {
+		values = append(values, "")
+		labels = append(labels, followLabel)
+		if current == "" {
+			selected = 0
+		}
+	}
 	for _, lv := range effortLevels {
 		if !slices.Contains(allowed, lv.value) {
 			continue

@@ -290,6 +290,7 @@ private fun hostDefaultsGroup(
                     harness = harness,
                     levels = effortConfig.inlineLevels,
                     value = effortConfig.inlineValue.ifEmpty { null },
+                    clearable = effortConfig.inlineClearable,
                 )
             }
         }

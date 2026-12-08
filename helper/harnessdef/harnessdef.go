@@ -209,9 +209,10 @@ func (codex) Caps() Caps {
 	return Caps{Fork: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true,
-		Effort:     sessionproto.EffortPerModel,
-		HookToggle: sessionproto.HookToggleGlobal,
-		Pages:      []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
+		Effort:           sessionproto.EffortPerModel,
+		EffortStandalone: true,
+		HookToggle:       sessionproto.HookToggleGlobal,
+		Pages:            []string{sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks},
 	}}
 }
 

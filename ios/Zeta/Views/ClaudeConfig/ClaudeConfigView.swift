@@ -163,8 +163,11 @@ private struct DefaultsSection: View {
             if let effort = store.effortConfig, !effort.inlineLevels.isEmpty {
                 let levels = effort.inlineLevels
                 let current = effort.inlineValue
-                Picker("默认思考强度", selection: modelEffortBinding(current, levels: levels)) {
-                    if current.isEmpty {
+                let clearable = effort.inlineClearable
+                Picker("默认思考强度", selection: modelEffortBinding(current, levels: levels, clearable: clearable)) {
+                    if clearable {
+                        Text("跟随 \(info.names.title)").tag("")
+                    } else if current.isEmpty {
                         Text("未设置").tag("")
                     }
                     ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
@@ -179,11 +182,12 @@ private struct DefaultsSection: View {
         }
     }
 
-    private func modelEffortBinding(_ current: String, levels: [String]) -> Binding<String> {
+    private func modelEffortBinding(_ current: String, levels: [String], clearable: Bool) -> Binding<String> {
         Binding {
             current
         } set: { level in
-            if levels.contains(level), level != current {
+            let allowed = levels.contains(level) || (clearable && level.isEmpty)
+            if allowed, level != current {
                 store.setDefault("config.defaults.setEffort", ["model": "", "value": level])
             }
         }

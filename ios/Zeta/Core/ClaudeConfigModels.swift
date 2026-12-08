@@ -93,12 +93,13 @@ struct EffortRow: Decodable, Sendable, Hashable, Identifiable {
 }
 
 /// claudecfg.defaults / claudecfg.effort 返回的默认思考强度统一投影（对应 hub/claudecfg.EffortConfig）。
-/// inlineLevels 非空即表示内联思考强度下拉可见。
+/// inlineLevels 非空即表示内联思考强度下拉可见；inlineClearable 为真表示允许选空串清回工具内置默认。
 struct EffortConfig: Decodable, Sendable, Hashable {
     @Zeroed var mode = ""
     @OrEmpty var rows: [EffortRow] = []
     @Zeroed var inlineValue = ""
     @OrEmpty var inlineLevels: [String] = []
+    @Zeroed var inlineClearable = false
 }
 
 /// claudecfg.defaults：合并读取的远端默认配置、同步后的本地偏好与统一投影的默认思考强度配置。

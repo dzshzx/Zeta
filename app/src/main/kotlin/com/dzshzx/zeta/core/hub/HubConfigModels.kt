@@ -111,6 +111,7 @@ data class HubEffortConfig(
     val rows: List<HubEffortRow> = emptyList(),
     val inlineValue: String = "",
     val inlineLevels: List<String> = emptyList(),
+    val inlineClearable: Boolean = false,
 )
 
 /** 从 `zeta-hub` 的 `claudecfg.defaults` 返回的设备本地偏好与远端默认值合并快照。 */
@@ -248,6 +249,7 @@ internal object HubConfigDecoder {
                 },
             inlineValue = wire.inlineValue,
             inlineLevels = wire.inlineLevels.orEmpty(),
+            inlineClearable = wire.inlineClearable,
         )
 
     fun decodeModels(obj: JsonObject): HubModelChoices {

@@ -120,16 +120,24 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
 		switch call.Method {
 		case "config.models.read":
-			if call.Str("harness") == "agy" {
+			switch call.Str("harness") {
+			case "agy":
 				return json.RawMessage(`{"relay":"","model":"gemini-4-neon","models":[` +
 					`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
 					`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
 					`]}`), nil
+			case "codex":
+				return json.RawMessage(`{"relay":"oai-relay","model":"gpt-5.4","models":[` +
+					`{"id":"gpt-5.4","displayName":"GPT-5.4"}` +
+					`]}`), nil
 			}
 			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 		case "config.defaults.read":
-			if call.Str("harness") == "agy" {
+			switch call.Str("harness") {
+			case "agy":
 				return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"}`), nil
+			case "codex":
+				return json.RawMessage(`{"model":"","permissionMode":"full-auto","efforts":[],"effort":"high"}`), nil
 			}
 			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[{"model":"claude-opus-5-5","level":"high"}],"effort":"medium"}`), nil
 		default:
@@ -166,5 +174,23 @@ func TestClaudeEffortConfigRPC(t *testing.T) {
 	})
 	if len(orchEffort.InlineLevels) != 0 {
 		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchEffort)
+	}
+
+	// 3) Codex（per_model + EffortStandalone）：未指定默认模型或走中转时仍返回可清空的内联档位
+	codexDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "codex"})
+	if !codexDD.Effort.InlineClearable || codexDD.Effort.InlineValue != "high" || len(codexDD.Effort.InlineLevels) == 0 {
+		t.Fatalf("codex defaults effort = %+v", codexDD.Effort)
+	}
+	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "codex"})
+	codexRelayEffort := call[cfg.EffortConfig](t, c, "claudecfg.effort", map[string]any{
+		"backend": id,
+		"harness": "codex",
+		"defaults": map[string]any{
+			"model":  "gpt-5.4-mini",
+			"effort": "",
+		},
+	})
+	if !codexRelayEffort.InlineClearable || codexRelayEffort.InlineValue != "" || len(codexRelayEffort.InlineLevels) != 3 {
+		t.Fatalf("codex relay mini effort = %+v", codexRelayEffort)
 	}
 }

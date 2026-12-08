@@ -26,5 +26,19 @@ struct ClaudeConfigDecodingTests {
         #expect(effort.rows[2].value == "medium")
         #expect(parsed.defaults.effortParams["model"] as? String == "opus")
         #expect(parsed.defaults.effortParams["effort"] as? String == "medium")
+        #expect(!effort.inlineClearable)
+    }
+
+    /// Codex 独立思考强度投影解码 inlineClearable=true 与允许档位。
+    @Test func codexStandaloneEffortDecoding() throws {
+        let json = #"""
+            {"mode":"per_model","rows":[],"inlineValue":"high",
+             "inlineLevels":["low","medium","high","xhigh"],"inlineClearable":true}
+            """#
+        let effort = try JSONDecoder().decode(EffortConfig.self, from: Data(json.utf8))
+        #expect(effort.mode == "per_model")
+        #expect(effort.inlineValue == "high")
+        #expect(effort.inlineLevels == ["low", "medium", "high", "xhigh"])
+        #expect(effort.inlineClearable)
     }
 }

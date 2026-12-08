@@ -150,6 +150,9 @@ type HarnessCaps struct {
 	Effort string `json:"effort,omitempty"`
 	// EffortLevels 是 Effort 为 EffortFixed 时的几档，从低到高
 	EffortLevels []string `json:"effort_levels,omitempty"`
+	// EffortStandalone 表示 EffortPerModel 工具的默认思考强度独立于默认模型存储（如 Codex 的 model_reasoning_effort），
+	// 未选具体模型、走中转或模型清单尚未声明档位时仍可配置，并支持清回工具内置默认。
+	EffortStandalone bool `json:"effort_standalone,omitempty"`
 	// HookToggle 是钩子页的启停粒度：HookTogglePerEntry（单条钩子独立开关）或 HookToggleGlobal（仅全局开关 name="*"）
 	HookToggle string `json:"hook_toggle,omitempty"`
 	// Pages 是这种工具另有的配置页（PageAgySettings），没有时省略
