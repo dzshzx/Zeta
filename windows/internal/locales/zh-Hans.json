@@ -6539,5 +6539,189 @@
   "claudecfgAutoCompactScopeBodyAfterPrefix": "前缀后正文",
   "@claudecfgAutoCompactScopeBodyAfterPrefix": {
     "description": "自动压缩计数范围选项 body_after_prefix。"
+  },
+  "subagentStateWaiting": "等待中",
+  "@subagentStateWaiting": {
+    "description": "子代理页概要右边的状态：等待被唤醒。"
+  },
+  "subagentStateKilled": "已终止",
+  "@subagentStateKilled": {
+    "description": "子代理页概要右边的状态：已被终止。"
+  },
+  "tasksStripEnded": "后台任务 · 已结束",
+  "@tasksStripEnded": {
+    "description": "聊天页任务条在多来源后台记录均已结束时的首行文案。"
+  },
+  "tasksStripViewRecords": "点击查看记录",
+  "@tasksStripViewRecords": {
+    "description": "聊天页任务条在多来源后台记录均已结束时的次行引导文案。"
+  },
+  "agentTreeOpen": "查看执行树",
+  "@agentTreeOpen": {
+    "description": "聊天页任务条直接打开多代理执行树看板时的读屏名字。"
+  },
+  "agentTreeStripRunning": "{title} · {count} 项运行中",
+  "@agentTreeStripRunning": {
+    "description": "聊天页任务条仅存在多代理执行树且有节点运行时的首行文案。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "深度编码"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeStripNodes": "{title} · 共 {count} 个节点",
+  "@agentTreeStripNodes": {
+    "description": "聊天页任务条仅存在多代理执行树且已结束（或历史会话复盘）时的首行文案。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "深度编码"
+      },
+      "count": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "agentTreeStripEndedDetail": "点击查看执行树与汇报记录",
+  "@agentTreeStripEndedDetail": {
+    "description": "聊天页任务条在多代理执行树已结束或历史会话时的次行提示。"
+  },
+  "agentTreeEntryRunning": "{count} 项运行中",
+  "@agentTreeEntryRunning": {
+    "description": "后台任务页执行树入口卡摘要里的运行中计数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeEntryNodes": "共 {count} 个节点",
+  "@agentTreeEntryNodes": {
+    "description": "后台任务页执行树入口卡摘要里的总节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "agentTreeTabOverview": "总览与阶段 ({count})",
+  "@agentTreeTabOverview": {
+    "description": "执行树看板第一个页签：总览与阶段，括号内为节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5"
+      }
+    }
+  },
+  "agentTreeTabMessages": "汇报与交接 ({count})",
+  "@agentTreeTabMessages": {
+    "description": "执行树看板第二个页签：汇报与交接，括号内为消息总数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
+  },
+  "agentTreeWatchFailed": "无法订阅执行树：{error}",
+  "@agentTreeWatchFailed": {
+    "description": "打开执行树看板时订阅失败的提示。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
+  "agentTreeBoostCodingBadge": "编码",
+  "@agentTreeBoostCodingBadge": {
+    "description": "深度编码流水线看板顶栏右侧的委托类型徽章。"
+  },
+  "agentTreeBoostInvestigateBadge": "调查",
+  "@agentTreeBoostInvestigateBadge": {
+    "description": "深度调查流水线看板顶栏右侧的委托类型徽章。"
+  },
+  "agentTreeCoordinatorGroup": "协调调度",
+  "@agentTreeCoordinatorGroup": {
+    "description": "执行树看板中 /boost 协调者卡片的分组标题。"
+  },
+  "agentTreeRoundGroup": "第 {round} 轮",
+  "@agentTreeRoundGroup": {
+    "description": "执行树看板中 /boost 每轮执行阶段卡片的分组标题。",
+    "placeholders": {
+      "round": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeNodesGroup": "执行节点",
+  "@agentTreeNodesGroup": {
+    "description": "普通多层执行树看板中节点列表卡片的分组标题。"
+  },
+  "agentTreeNodesFooter": "点击任意节点可查看它的完整对话与工具步骤记录。",
+  "@agentTreeNodesFooter": {
+    "description": "执行树总览页卡片底部的提示说明。"
+  },
+  "agentTreeNodesEmpty": "暂无执行节点",
+  "@agentTreeNodesEmpty": {
+    "description": "执行树尚无任何节点时的空状态说明。"
+  },
+  "agentTreeStepCount": "{count} 步",
+  "@agentTreeStepCount": {
+    "description": "执行树节点行统计信息中的步数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "agentTreeMessagesEmpty": "暂无汇报与交接消息",
+  "@agentTreeMessagesEmpty": {
+    "description": "执行树汇报与交接页没有任何消息时的空状态。"
+  },
+  "agentTreeMessagesFilteredEmpty": "当前筛选条件下没有消息",
+  "@agentTreeMessagesFilteredEmpty": {
+    "description": "执行树汇报与交接页在按节点筛选后无匹配消息时的空状态。"
+  },
+  "agentTreeMessagesListLabel": "汇报与交接消息流",
+  "@agentTreeMessagesListLabel": {
+    "description": "执行树汇报与交接消息滚动列表的读屏名字。"
+  },
+  "agentTreeExpandFull": "展开全文",
+  "@agentTreeExpandFull": {
+    "description": "被截断的执行树消息卡片底部的展开全文按钮。"
+  },
+  "agentTreeCollapseFull": "收起全文",
+  "@agentTreeCollapseFull": {
+    "description": "已展开的执行树消息卡片底部的收起全文按钮。"
+  },
+  "agentTreeLoadingFull": "正在加载全文…",
+  "@agentTreeLoadingFull": {
+    "description": "正在按需拉取执行树单条消息全文时的加载提示。"
+  },
+  "agentTreeLoadFullFailed": "加载全文失败：{error}",
+  "@agentTreeLoadFullFailed": {
+    "description": "按需拉取执行树单条消息全文失败时的提示。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
+  "agentTreeTruncatedNote": "内容过长，仅展示截断后的部分。",
+  "@agentTreeTruncatedNote": {
+    "description": "单条消息全文超过上限仍被截断时的底部提示。"
   }
 }

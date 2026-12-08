@@ -112,6 +112,9 @@ struct CoreTests {
         "todos":[{"key":"td-1","content":"修协议","active_form":"正在修协议","status":"in_progress"}],\
         "artifacts":[{"name":"plan.md","size":64}],\
         "swarm":{"title":"协同组","members":[]},\
+        "agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,\
+        "totalNodes":2,"activeCount":1,"roots":[{"id":"n-1","role":"协调","status":"running"}]},\
+        "active_tasks":2,"watched_rev":7,\
         "composer":\(sampleComposerJSON)
         """
     }
@@ -161,6 +164,9 @@ struct CoreTests {
         #expect(fgChat.todos.count == 1)
         #expect(fgChat.artifacts?.count == 1)
         #expect(fgChat.swarm?.title == "协同组")
+        #expect(fgChat.agentTree?.title == "深度编码")
+        #expect(fgChat.activeTasks == 2 && fgChat.watchedRev == 7)
+        #expect(fgChat.hasRunningWork && fgChat.endNeedsConfirm)
         #expect(fgChat.composer?.text == "草稿")
     }
 
@@ -184,13 +190,16 @@ struct CoreTests {
         #expect(kept.todos.count == 1)
         #expect(kept.artifacts?.count == 1)
         #expect(kept.swarm?.title == "协同组")
+        #expect(kept.agentTree?.title == "深度编码")
         #expect(kept.composer?.text == "草稿")
         #expect(afterOmitted.side.alerts.isEmpty)
         #expect(afterOmitted.side.failed.isEmpty)
         #expect(afterOmitted.conversation(id: "c-2")?.finished.isEmpty == true)
 
-        // 增量 2：6 个大字段全部显式清空（[] / null）。
-        let clearedFields = #","prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null"#
+        // 增量 2：7 个大字段全部显式清空（[] / null）。
+        let clearedFields = #"""
+            ,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null
+            """#
         let patchCleared = chatJSON(convID: "c-1", title: "前台-清空", extra: clearedFields)
         let delta2 = try decodeDelta("""
             {"seq":5,"base_seq":4,"full":false,"cursor":"cur-5","conversations":[\(patchCleared)]}
@@ -202,6 +211,7 @@ struct CoreTests {
         #expect(cleared.todos.isEmpty)
         #expect(cleared.artifacts?.isEmpty == true)
         #expect(cleared.swarm == nil)
+        #expect(cleared.agentTree == nil)
         #expect(cleared.composer == nil)
     }
 

@@ -1,0 +1,117 @@
+package mobile
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/egoist/mygo/i18n"
+)
+
+func TestAgentTreeWatchDeltaPageAndMessage(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+
+	c, d, changed := newWatchedCore(t)
+	d.Handle(coreapi.MethodConvAgentTreeMessage, func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		raw, _ := json.Marshal(coreapi.AgentTreeMessageContent{
+			ID:        "m1",
+			NodeID:    "dc-1",
+			FromID:    "l0-1",
+			FromLabel: "初版实现",
+			ToID:      "dc-1",
+			ToLabel:   "深度编码",
+			Content:   "完整的多段汇报正文内容",
+			Time:      "10:01:00",
+		})
+		return raw, nil
+	})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "conv.open" {
+				for _, line := range hubtest.Recorded("open", req.Conv()) {
+					l.Push(line)
+				}
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+
+	dc := newDeltaClient(t, c)
+	baseSeq := dc.state.Seq
+
+	// 推送 conv.state.agent_tree 慢变摘要 -> 增量 StateDelta 应带 agent_tree 与 active_tasks。
+	convName := ""
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"key":"k-at","process":true,"agent_tree":{` +
+		`"totalNodes":2,"activeCount":1,"alertCount":0,"activeLabel":"初版实现","activeAction":"编辑代码",` +
+		`"roots":[{"id":"dc-1","typeName":"DeepCoder","role":"编码协调","label":"DeepCoder","status":"waiting"}]}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree != nil })
+
+	delta1 := dc.pull(t, c)
+	if delta1.Full || delta1.Seq <= baseSeq || len(delta1.Conversations) != 1 {
+		t.Fatalf("应收到增量 agent_tree 补丁：%+v", delta1)
+	}
+	fg := dc.state.ForegroundChat()
+	if fg == nil || !fg.AgentTree.Set || fg.AgentTree.Value == nil {
+		t.Fatalf("ApplyDelta 后应保留 agent_tree：%+v", fg)
+	}
+	if fg.AgentTree.Value.Mode != "boost" || fg.AgentTree.Value.BoostKind != "coding" || !fg.AgentTree.Value.HasNonSwarm || fg.ActiveTasks != 1 {
+		t.Fatalf("agent_tree 摘要投影不对：%+v active_tasks=%d", fg.AgentTree.Value, fg.ActiveTasks)
+	}
+
+	// 订阅 watch kind="agent_tree" 并推入完整执行树（此时 conv.state 未变，验证 WatchedRev 触发增量补丁）。
+	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
+	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
+
+	prevWatchedRev := fg.WatchedRev
+	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":2,"activeCount":1,"totalMessages":1,` +
+		`"nodes":[` +
+		`{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"编码协调","label":"DeepCoder","status":"waiting","spawnStepIndex":1},` +
+		`{"id":"l0-1","parentId":"dc-1","depth":2,"typeName":"DeepCoderWorkerL0","role":"初版实现","label":"L0-1","status":"running","spawnStepIndex":2}],` +
+		`"messages":[{"id":"m1","nodeId":"dc-1","fromId":"l0-1","fromLabel":"初版实现","toId":"dc-1","toLabel":"深度编码","kind":"report","preview":"初版已完成","truncated":true,"time":"10:01:00"}]}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
+
+	delta2 := dc.pull(t, c)
+	if delta2.Full || len(delta2.Conversations) != 1 || delta2.Conversations[0].WatchedRev <= prevWatchedRev {
+		t.Fatalf("conv.agent_tree 推送应经 WatchedRev 触发增量 StateDelta：prev=%d delta=%+v", prevWatchedRev, delta2)
+	}
+	// AgentTree 可省略大字段此时未变，delta2 不应重复写出，ApplyDelta 后仍保留原值。
+	if delta2.Conversations[0].AgentTree.Set {
+		t.Fatalf("仅 WatchedRev 变化时不应重复写出未变的 agent_tree：%+v", delta2.Conversations[0].AgentTree)
+	}
+	if fg2 := dc.state.ForegroundChat(); fg2 == nil || fg2.AgentTree.Value == nil {
+		t.Fatalf("ApplyDelta 后应保留先前 agent_tree：%+v", fg2)
+	}
+
+	// 读取完整看板快照（中文）。
+	page := call[AgentTreePage](t, c, "agent_tree", nil)
+	if !page.Watched || !page.Loaded || page.Mode != "boost" || page.BoostKind != "coding" || len(page.Pipelines) != 1 || len(page.Messages) != 1 {
+		t.Fatalf("agent_tree 看板返回不对：%+v", page)
+	}
+	if page.Pipelines[0].Rounds[0].Label != "第 1 轮" || page.Messages[0].KindText != "汇报" {
+		t.Fatalf("中文本地化文案不对：round=%q kind=%q", page.Pipelines[0].Rounds[0].Label, page.Messages[0].KindText)
+	}
+
+	// 切英文再读一次。
+	i18n.SetLocaleFunc(func() string { return "en" })
+	enPage := call[AgentTreePage](t, c, "agent_tree", nil)
+	if enPage.Pipelines[0].Rounds[0].Label != "Round 1" || enPage.Messages[0].KindText != "Report" {
+		t.Fatalf("英文本地化文案不对：round=%q kind=%q", enPage.Pipelines[0].Rounds[0].Label, enPage.Messages[0].KindText)
+	}
+
+	// 按需经 bulkCall 拉取截断消息全文。
+	msg := call[coreapi.AgentTreeMessageContent](t, c, "agent_tree.message", map[string]string{
+		"node_id":    "dc-1",
+		"message_id": "m1",
+	})
+	if msg.ID != "m1" || msg.Content != "完整的多段汇报正文内容" {
+		t.Fatalf("agent_tree.message 返回不对：%+v", msg)
+	}
+}

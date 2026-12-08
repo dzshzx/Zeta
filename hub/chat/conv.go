@@ -47,6 +47,8 @@ type Revs struct {
 	Todos       uint64
 	Artifacts   uint64
 	Swarm       uint64
+	AgentTree   uint64
+	Watched     uint64
 	Prompts     uint64
 	Queued      uint64
 	Composer    uint64
@@ -496,6 +498,8 @@ func (c *Conversation) apply(kind string, line []byte) bool {
 		return c.applyTaskOutput(line)
 	case coreapi.EventConvSwarm:
 		return c.applySwarm(line)
+	case coreapi.EventConvAgentTree:
+		return c.applyAgentTree(line)
 	case "conv.turn":
 		return c.applyTurn(line)
 	}
@@ -589,6 +593,13 @@ func swarmWorkingCount(s State) int {
 	return s.Swarm.WorkingCount
 }
 
+func agentTreeActiveCount(s State) int {
+	if s.AgentTree == nil {
+		return 0
+	}
+	return s.AgentTree.ActiveCount
+}
+
 func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage, full bool) {
 	if full {
 		r.Core++
@@ -598,6 +609,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		r.Todos++
 		r.Artifacts++
 		r.Swarm++
+		r.AgentTree++
 		r.Prompts++
 		r.Queued++
 		r.Composer++
@@ -622,6 +634,8 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 			r.Artifacts++
 		case "swarm":
 			r.Swarm++
+		case "agent_tree":
+			r.AgentTree++
 		case "prompts":
 			r.Prompts++
 			promptsTouched = true
@@ -650,8 +664,9 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		prev.Rewinding != next.Rewinding ||
 		prev.Status != next.Status ||
 		prev.StatusCode != next.StatusCode ||
-		prev.RunningTasks() != next.RunningTasks() ||
+		prev.ActiveBackgroundCount() != next.ActiveBackgroundCount() ||
 		swarmWorkingCount(prev) != swarmWorkingCount(next) ||
+		agentTreeActiveCount(prev) != agentTreeActiveCount(next) ||
 		(promptsTouched && (len(prev.Prompts) > 0 || len(next.Prompts) > 0))
 	if urgent {
 		r.StateUrgent++

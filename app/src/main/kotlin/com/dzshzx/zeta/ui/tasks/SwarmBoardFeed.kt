@@ -22,10 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -253,22 +250,6 @@ private fun SwarmLoadEarlierRow(omitted: Int, loading: Boolean, onClick: () -> U
     }
 }
 
-/** 帖子卡片左边留白里的一道竖色条，上下各让出 12dp。 */
-private fun Modifier.accentBar(color: Color): Modifier = drawBehind {
-    val strokeW = 3.dp.toPx()
-    val halfStroke = strokeW / 2f
-    val x = 6.dp.toPx() + halfStroke
-    val top = 12.dp.toPx() + halfStroke
-    val bottom = (size.height - 12.dp.toPx() - halfStroke).coerceAtLeast(top)
-    drawLine(
-        color = color,
-        start = Offset(x, top),
-        end = Offset(x, bottom),
-        strokeWidth = strokeW,
-        cap = StrokeCap.Round,
-    )
-}
-
 @Composable
 private fun SwarmPostCard(
     msg: SwarmMessage,
@@ -288,7 +269,7 @@ private fun SwarmPostCard(
                 .padding(horizontal = 12.dp)
                 .padding(bottom = 12.dp)
                 .cardSurface(containerColor)
-                .then(if (showAccentBar) Modifier.accentBar(colors.primary) else Modifier)
+                .then(if (showAccentBar) Modifier.boardAccentBar(colors.primary) else Modifier)
                 .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

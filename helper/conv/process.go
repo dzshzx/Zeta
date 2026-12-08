@@ -241,6 +241,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
 	c.swarm.refresh()
+	c.agentTree.refreshAsync()
 	c.refreshLiveUsage()
 	c.changed()
 }
@@ -387,6 +388,7 @@ func (c *Conversation) endTurnState() {
 	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()
 	c.swarm.processEnded()
+	c.agentTree.processEnded()
 	c.refreshLiveUsage()
 	c.changed()
 	if wasBusy {

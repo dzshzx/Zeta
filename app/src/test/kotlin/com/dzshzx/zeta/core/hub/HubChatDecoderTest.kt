@@ -647,4 +647,97 @@ class HubChatDecoderTest {
         assertNull(bgConv.view.state.model)
         assertEquals("default", bgConv.view.state.mode.shown)
     }
+
+    @Test
+    fun agentTreeStatePageMessageAndOmittedPreservationDecode() {
+        val conv = newConversation()
+        val fullChat =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":7,""" +
+                            """"agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,""" +
+                            """"totalNodes":4,"activeCount":2,"alertCount":1,"activeLabel":"初版实现","activeAction":"运行测试",""" +
+                            """"roots":[{"id":"n-root","typeName":"DeepCoder","role":"DeepCoder","status":"running","statusText":"运行中","stageKind":"coordinator"}]}}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(fullChat))
+        assertEquals(3, conv.activeTasks)
+        assertEquals(7L, conv.view.state.watchedRev)
+        val tree = conv.agentTree!!
+        assertEquals("boost", tree.mode)
+        assertEquals("coding", tree.boostKind)
+        assertTrue(tree.hasNonSwarm)
+        assertEquals(4, tree.totalNodes)
+        assertEquals(2, tree.activeCount)
+        assertEquals(1, tree.alertCount)
+        assertEquals("n-root", tree.roots.single().id)
+
+        // 省略 agent_tree 的增量必须保留原有执行树摘要
+        val slim =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"active_tasks":3,"watched_rev":8}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(ChatOmittedField.AgentTree in slim.omittedFields)
+        assertTrue(conv.applyHubProjection(slim))
+        assertEquals("深度编码", conv.agentTree?.title)
+        assertEquals(8L, conv.view.state.watchedRev)
+
+        // 显式 null 清空 agent_tree
+        val cleared =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"agent_tree":null}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(cleared))
+        assertNull(conv.agentTree)
+
+        val pageObj =
+            ZetaHubProtocol.parseObject(
+                """{"watched":true,"loaded":true,"rev":2,"sessionId":"s1","mode":"boost","boostKind":"coding","title":"深度编码",""" +
+                    """"subtitle":"1 运行中 · 1 已完成","totalNodes":2,"activeCount":1,"alertCount":1,"totalMessages":1,""" +
+                    """"nodes":[{"id":"n1","depth":1,"typeName":"DeepCoder","role":"协调者","model":"gemini-3-pro","modelName":"Gemini 3 Pro",""" +
+                    """"status":"running","statusText":"运行中","displayStatusText":"运行中","stageKind":"coordinator","stageLabel":"协调调度","steps":5,"durationMs":12000}],""" +
+                    """"pipelines":[{"kind":"coding","title":"深度编码","coordinator":{"id":"n1","status":"running","statusText":"运行中","displayStatusText":"运行中"},""" +
+                    """"rounds":[{"index":1,"label":"第 1 轮","stages":[{"id":"n2","parentId":"n1","depth":2,"status":"completed","statusText":"已完成","displayStatusText":"已完成","stageKind":"l0","stageLabel":"初版实现"}]}]}],""" +
+                    """"messages":[{"id":"m1","nodeId":"n1","fromId":"n2","fromLabel":"初版实现","toId":"n1","toLabel":"协调者","kind":"report","kindText":"汇报","preview":"摘要","truncated":true,"shortTime":"21:35"}],""" +
+                    """"alerts":[{"id":"a1","kind":"error","nodeId":"n2","label":"初版实现","detail":"exit 1","text":"出错","severity":"error"}]}""",
+            )
+        val page = HubChatDecoder.decodeAgentTreePage(pageObj)
+        assertTrue(page.watched && page.loaded)
+        assertEquals("boost", page.mode)
+        assertEquals(1, page.pipelines.size)
+        assertEquals("第 1 轮", page.pipelines.single().rounds.single().label)
+        assertEquals("初版实现", page.pipelines.single().rounds.single().stages.single().stageLabel)
+        assertTrue(page.messages.single().truncated)
+        assertEquals("error", page.alerts.single().severity)
+
+        val contentObj =
+            ZetaHubProtocol.parseObject(
+                """{"id":"m1","nodeId":"n1","fromLabel":"初版实现","toLabel":"协调者","title":"阶段报告","content":"完整正文","truncated":false,"time":"21:35:00"}""",
+            )
+        val content = HubChatDecoder.decodeAgentTreeMessageContent(contentObj)
+        assertEquals("m1", content.id)
+        assertEquals("完整正文", content.content)
+        assertFalse(content.truncated)
+
+        val killedSubagent =
+            convSubagentOf(
+                "n-dead",
+                ZetaHubProtocol.parseObject(
+                    """{"state":"killed","meta":{"agent_id":"n-dead","failed":true}}""",
+                ),
+                emptyList(),
+            )
+        assertEquals(SubagentState.Killed, killedSubagent.state)
+        assertTrue(killedSubagent.meta!!.failed)
+    }
 }

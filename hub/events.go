@@ -307,7 +307,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	}
 
 	gainedSession := prev.Session == "" && next.Session != ""
-	unnamedStopped := conv.Session() == "" && !isConvActive(conv) && (prev.Busy || len(prev.Prompts) > 0 || prev.RunningTasks() > 0)
+	unnamedStopped := conv.Session() == "" && !isConvActive(conv) && (prev.Busy || len(prev.Prompts) > 0 || prev.ActiveBackgroundCount() > 0)
 
 	rekeyed := rekeyFrom != "" && rekeyTo != "" && rekeyFrom != rekeyTo
 	if rekeyed || promptsChanged {

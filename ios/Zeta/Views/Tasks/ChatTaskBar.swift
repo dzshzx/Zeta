@@ -2,13 +2,28 @@ import SwiftUI
 
 /// 输入栏上方的两条（同手机版 TodoStrip、BackgroundTaskStrip，桌面版 todostrip.go、taskStrip）：
 /// 任务清单条，一行说做到第几项、正在做哪一项，点开是整份清单；全部做完、这一轮也结束了就不显示，× 收掉这一份，清单再变时重新出来。
-/// 后台任务条，有后台任务时出现，说几个在运行，点进去看这个对话的后台任务。
+/// 后台任务条，把多代理执行树、协同工作板与其余后台任务归并为单条，按来源一步直达或进入任务汇总页。
 struct ChatTaskBar: View {
     let chat: ChatState
 
     @State private var dismissed: [Todo]?
     @State private var expanded = false
-    @State private var tasksShown = false
+    @State private var presentedSheet: StripDestination?
+
+    private enum StripDestination: String, Identifiable {
+        case agentTree
+        case swarm
+        case tasks
+
+        var id: String { rawValue }
+    }
+
+    private struct StripSummary {
+        let title: String
+        let detail: String
+        let symbol: String
+        let destination: StripDestination
+    }
 
     private var todos: [Todo]? {
         let list = chat.todos
@@ -17,21 +32,44 @@ struct ChatTaskBar: View {
         return list
     }
 
-    private var activeSwarmMembers: [SwarmMember] {
-        (chat.swarm?.members ?? []).filter { $0.status != "killed" }
+    private var stripSummary: StripSummary? {
+        let tree = chat.agentTree
+        let hasTree = tree?.hasNonSwarm == true
+        let swarm = chat.swarm
+        let hasSwarm = swarm?.hasBoard == true
+        let extraTasks = chat.extraBackgroundTasks
+        if !hasTree && !hasSwarm && extraTasks.isEmpty { return nil }
+        if hasTree, let tree, !hasSwarm, extraTasks.isEmpty {
+            return agentTreeSummary(tree)
+        }
+        if hasSwarm, let swarm, !hasTree, extraTasks.isEmpty {
+            return swarmSummary(swarm)
+        }
+        if !extraTasks.isEmpty, !hasTree, !hasSwarm {
+            return extraTasksSummary(extraTasks)
+        }
+        return coexistSummary(
+            extraTasks: extraTasks,
+            swarm: hasSwarm ? swarm : nil,
+            tree: hasTree ? tree : nil)
     }
 
     var body: some View {
+        let summary = stripSummary
         VStack(spacing: 6) {
             if let todos { todoStrip(todos) }
-            if !chat.tasks.isEmpty || !activeSwarmMembers.isEmpty { taskStrip }
+            if let summary { taskStrip(summary) }
         }
-        .sheet(isPresented: $tasksShown) {
+        .sheet(item: $presentedSheet) { destination in
             NavigationStack {
-                if chat.tasks.isEmpty, !activeSwarmMembers.isEmpty {
-                    SwarmBoardView(openChat: { tasksShown = false })
-                        .taskPages { tasksShown = false }
-                } else {
+                switch destination {
+                case .agentTree:
+                    AgentTreeBoardView(openChat: { presentedSheet = nil })
+                        .taskPages { presentedSheet = nil }
+                case .swarm:
+                    SwarmBoardView(openChat: { presentedSheet = nil })
+                        .taskPages { presentedSheet = nil }
+                case .tasks:
                     ChatTasksView()
                 }
             }
@@ -82,28 +120,14 @@ struct ChatTaskBar: View {
         .glassEffect(.regular, in: .zetaRect(ZetaCorner.card))
     }
 
-    private var taskStrip: some View {
-        let running = chat.tasks.filter(\.running)
-        let activeSwarm = activeSwarmMembers
-        let title: String = if !running.isEmpty {
-            String(localized: "\(running.count) 个后台任务运行中")
-        } else if !activeSwarm.isEmpty {
-            String(localized: "协同工作板 · \(activeSwarm.count) 个成员")
-        } else {
-            String(localized: "所有后台任务均已结束")
-        }
-        return Button { tasksShown = true } label: {
+    private func taskStrip(_ summary: StripSummary) -> some View {
+        Button { presentedSheet = summary.destination } label: {
             HStack(spacing: 8) {
-                Image(systemName: !running.isEmpty || activeSwarm.isEmpty ? "timer" : "person.3")
+                Image(systemName: summary.symbol)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).lineLimit(1)
-                    if let last = running.last {
-                        let detail = last.progress?.singleLine ?? ""
-                        Text(detail.isEmpty ? last.title : detail)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else if let swarmTitle = chat.swarm?.title, !swarmTitle.isEmpty, !activeSwarm.isEmpty {
-                        Text(swarmTitle.singleLine)
+                    Text(summary.title).lineLimit(1)
+                    if !summary.detail.isEmpty {
+                        Text(summary.detail)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -116,5 +140,95 @@ struct ChatTaskBar: View {
         }
         .foregroundStyle(.primary)
         .glassEffect(.regular.interactive(), in: .zetaRect(ZetaCorner.card))
+    }
+
+    private func agentTreeSummary(_ tree: ChatAgentTree) -> StripSummary {
+        let baseTitle = tree.displayTitle.singleLine
+        if chat.process && tree.activeCount > 0 {
+            let status = String(localized: "\(tree.activeCount) 项运行中")
+            return StripSummary(
+                title: "\(baseTitle) · \(status)",
+                detail: tree.activeDetail,
+                symbol: tree.alertCount > 0 ? "exclamationmark.triangle" : "arrow.triangle.branch",
+                destination: .agentTree)
+        }
+        let nodes = String(localized: "共 \(tree.nonSwarmNodeCount) 个节点")
+        return StripSummary(
+            title: "\(baseTitle) · \(nodes)",
+            detail: tree.idleDetail,
+            symbol: "arrow.triangle.branch",
+            destination: .agentTree)
+    }
+
+    private func swarmSummary(_ swarm: SwarmState) -> StripSummary {
+        let activeCount = swarm.activeMembers.count
+        let title = if swarm.remoteUnsupported == true {
+            String(localized: "协同工作板")
+        } else {
+            String(localized: "协同工作板 · \(activeCount) 个成员")
+        }
+        let detail = swarm.title?.singleLine ?? ""
+        return StripSummary(
+            title: title,
+            detail: detail,
+            symbol: "person.3",
+            destination: .swarm)
+    }
+
+    private func extraTasksSummary(_ extraTasks: [TaskInfo]) -> StripSummary {
+        let running = extraTasks.filter(\.running)
+        if let last = running.last {
+            let progress = last.progress?.singleLine ?? ""
+            return StripSummary(
+                title: String(localized: "\(running.count) 个后台任务运行中"),
+                detail: progress.isEmpty ? last.title : progress,
+                symbol: "timer",
+                destination: .tasks)
+        }
+        return StripSummary(
+            title: String(localized: "所有后台任务均已结束"),
+            detail: "",
+            symbol: "timer",
+            destination: .tasks)
+    }
+
+    private func coexistSummary(
+        extraTasks: [TaskInfo], swarm: SwarmState?, tree: ChatAgentTree?
+    ) -> StripSummary {
+        let activeTotal = chat.dedupActiveTasks
+        var sourceNames: [String] = []
+        if let tree { sourceNames.append(tree.displayTitle.singleLine) }
+        if swarm != nil { sourceNames.append(String(localized: "协同工作板")) }
+        let sources = sourceNames.joined(separator: String(localized: "与"))
+        let title: String = if activeTotal > 0, !sources.isEmpty {
+            String(localized: "\(activeTotal) 项运行中 · 含\(sources)")
+        } else if activeTotal > 0 {
+            String(localized: "\(activeTotal) 个后台任务运行中")
+        } else {
+            String(localized: "后台运行 · 含\(sources)")
+        }
+        let detail = coexistDetail(runningExtra: extraTasks.filter(\.running), tree: tree, swarm: swarm)
+        return StripSummary(title: title, detail: detail, symbol: "timer", destination: .tasks)
+    }
+
+    private func coexistDetail(
+        runningExtra: [TaskInfo], tree: ChatAgentTree?, swarm: SwarmState?
+    ) -> String {
+        var parts: [String] = []
+        if chat.process, let tree, tree.activeCount > 0 {
+            parts.append(tree.activeDetail)
+        }
+        if let first = runningExtra.first {
+            let progress = first.progress?.singleLine ?? ""
+            parts.append(progress.isEmpty ? first.title : progress)
+        }
+        if let swarm {
+            let label = swarm.title?.singleLine ?? ""
+            if !label.isEmpty { parts.append(label) }
+        }
+        if parts.isEmpty, let tree {
+            parts.append(tree.idleDetail)
+        }
+        return parts.joined(separator: " · ")
     }
 }

@@ -142,6 +142,9 @@ struct ChatState: Decodable, Sendable {
     private var rawTodos: [Todo]?
     var artifacts: [ArtifactInfo]?
     var swarm: SwarmState?
+    var agentTree: ChatAgentTree?
+    private let rawActiveTasks: Int?
+    private let rawWatchedRev: UInt64?
     let process: Bool
     private var rawFinished: [String]?
     private let rawHarness: String?
@@ -176,9 +179,9 @@ struct ChatState: Decodable, Sendable {
         get { rawTodos ?? [] }
         set { rawTodos = newValue }
     }
-    /// 正在进行（回答中、等待确认/提问、存在运行中的后台任务或协同工作中成员）。
+    /// 正在进行（回答中、等待确认/提问、存在运行中的后台任务或执行树/协同活跃成员）。
     var hasRunningWork: Bool {
-        busy || !prompts.isEmpty || tasks.contains(where: \.running) || (swarm?.workingCount ?? 0) > 0
+        busy || !prompts.isEmpty || dedupActiveTasks > 0
     }
     /// 手动结束对话前是否需要二次确认：正在进行或被外部占用时确认，本端空闲直接结束。
     var endNeedsConfirm: Bool {
@@ -189,6 +192,10 @@ struct ChatState: Decodable, Sendable {
         set { rawFinished = newValue }
     }
     var harness: String { Harness.named(rawHarness) }
+    /// 中枢去重后的活跃后台任务数（旧中枢缺失时为 0）。
+    var activeTasks: Int { rawActiveTasks ?? 0 }
+    /// 对话已订阅侧栏/看板推送版本号，用于驱动打开中的看板按需重拉。
+    var watchedRev: UInt64 { rawWatchedRev ?? 0 }
 
     /// 合并后的当前条目列表（对规范化后的单条 full 变更直接返回）。
     var resolvedItems: [Item] {
@@ -212,6 +219,9 @@ struct ChatState: Decodable, Sendable {
         case rawTodos = "todos"
         case rawFinished = "finished"
         case artifacts, swarm, process
+        case agentTree = "agent_tree"
+        case rawActiveTasks = "active_tasks"
+        case rawWatchedRev = "watched_rev"
         case rawHarness = "harness"
         case canSwitchHarness = "can_switch_harness"
         case linkProblem = "link_problem"

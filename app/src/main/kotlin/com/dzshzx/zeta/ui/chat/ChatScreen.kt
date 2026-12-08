@@ -74,6 +74,8 @@ fun ChatScreen(
     onOpenTasks: (String) -> Unit = {},
     /** 只有协同工作板时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenSwarm: (String) -> Unit = onOpenTasks,
+    /** 只有多代理执行树时从任务条一步直达看板页，参数是对话的 key。 */
+    onOpenAgentTree: (String) -> Unit = onOpenTasks,
     /** 打开对话产物页，参数是对话的 key。 */
     onOpenArtifacts: (String) -> Unit = {},
     /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）。 */
@@ -157,6 +159,7 @@ fun ChatScreen(
                             onOpenSettings = onOpenSettings,
                             onOpenTasks = onOpenTasks,
                             onOpenSwarm = onOpenSwarm,
+                            onOpenAgentTree = onOpenAgentTree,
                             onOpenSubagent = onOpenSubagent,
                             onOpenClaudeConfig = onOpenClaudeConfig,
                             backToBottom = backToBottom,
@@ -198,6 +201,7 @@ private fun ChatMainContent(
     onOpenSettings: () -> Unit,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
+    onOpenAgentTree: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -223,6 +227,7 @@ private fun ChatMainContent(
                     flow = flow,
                     onOpenTasks = onOpenTasks,
                     onOpenSwarm = onOpenSwarm,
+                    onOpenAgentTree = onOpenAgentTree,
                     onOpenSubagent = onOpenSubagent,
                     onOpenClaudeConfig = onOpenClaudeConfig,
                     backToBottom = backToBottom,
@@ -298,6 +303,7 @@ private fun ConversationBody(
     flow: ChatFlowState,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
+    onOpenAgentTree: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -455,6 +461,7 @@ private fun ConversationBody(
             flow = flow,
             onOpenTasks = onOpenTasks,
             onOpenSwarm = onOpenSwarm,
+            onOpenAgentTree = onOpenAgentTree,
             composerFocus = composerFocus,
             onOpenClaudeConfig = onOpenClaudeConfig,
             backToBottom = backToBottom,

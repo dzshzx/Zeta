@@ -1,0 +1,160 @@
+package com.dzshzx.zeta.core.conv
+
+import androidx.compose.runtime.Immutable
+
+/** 对话慢变状态里的单个顶层子代理根节点摘要（对应 `hub/mobile.ChatAgentTreeRoot`）。 */
+@Immutable
+data class ChatAgentTreeRoot(
+    val id: String,
+    val typeName: String = "",
+    val role: String = "",
+    val label: String = "",
+    val status: String = "",
+    val killed: Boolean = false,
+    val swarm: Boolean = false,
+    val statusText: String = "",
+    val stageKind: String = "",
+)
+
+/** 对话慢变状态里的多代理执行树摘要（对应 `hub/mobile.ChatAgentTree`）。 */
+@Immutable
+data class ChatAgentTree(
+    val mode: String = "",
+    val boostKind: String = "",
+    val title: String = "",
+    val hasNonSwarm: Boolean = false,
+    val totalNodes: Int = 0,
+    val activeCount: Int = 0,
+    val alertCount: Int = 0,
+    val activeLabel: String = "",
+    val activeAction: String = "",
+    val roots: List<ChatAgentTreeRoot> = emptyList(),
+)
+
+/** 执行树节点失败时的归类详情（对应 `sessionproto.AgentFailure`，仅含 `error` | `quota`）。 */
+@Immutable data class AgentTreeFailure(val kind: String = "", val text: String = "")
+
+/** 移动端执行树看板中的单个子代理节点视图（对应 `hub/mobile.AgentTreeNodeView`）。 */
+@Immutable
+data class AgentTreeNode(
+    val id: String,
+    val parentId: String = "",
+    val depth: Int = 0,
+    val typeName: String = "",
+    val role: String = "",
+    val label: String = "",
+    val model: String = "",
+    val modelName: String = "",
+    val status: String = "",
+    val statusText: String = "",
+    val displayStatusText: String = "",
+    val waitReason: String = "",
+    val killed: Boolean = false,
+    val terminated: Boolean = false,
+    val swarmMember: Boolean = false,
+    val stageKind: String = "",
+    val stageLabel: String = "",
+    val steps: Int = 0,
+    val toolUses: Int = 0,
+    val activity: String = "",
+    val activityKind: String = "",
+    val summary: String = "",
+    val failure: AgentTreeFailure? = null,
+    val alertSeverity: String = "",
+    val spawnStepIndex: Int = 0,
+    val startedAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val transcriptMtime: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
+/** `/boost` 流水线的单个执行轮次视图（对应 `hub/mobile.BoostRoundView`）。 */
+@Immutable
+data class BoostRound(
+    val index: Int,
+    val label: String = "",
+    val stages: List<AgentTreeNode> = emptyList(),
+)
+
+/** 按协调者投影出的 `/boost` 流水线视图（对应 `hub/mobile.BoostPipelineView`）。 */
+@Immutable
+data class BoostPipeline(
+    val kind: String = "",
+    val title: String = "",
+    val coordinator: AgentTreeNode,
+    val rounds: List<BoostRound> = emptyList(),
+)
+
+/** 移动端看板汇报流中的单条预览消息（对应 `hub/mobile.AgentTreeMessageView`）。 */
+@Immutable
+data class AgentTreeMessage(
+    val id: String,
+    val nodeId: String = "",
+    val fromId: String = "",
+    val fromLabel: String = "",
+    val toId: String = "",
+    val toLabel: String = "",
+    val kind: String = "",
+    val kindText: String = "",
+    val title: String = "",
+    val preview: String = "",
+    val truncated: Boolean = false,
+    val read: Boolean = false,
+    val timestamp: Long = 0L,
+    val time: String = "",
+    val shortTime: String = "",
+)
+
+/** 移动端看板告警视图（对应 `hub/mobile.AgentTreeAlertView`）。 */
+@Immutable
+data class AgentTreeAlert(
+    val id: String,
+    val kind: String = "",
+    val nodeId: String = "",
+    val label: String = "",
+    val detail: String = "",
+    val since: Long = 0L,
+    val text: String = "",
+    val severity: String = "",
+)
+
+/** 移动端只读多代理执行树看板快照（对应 `hub/mobile.AgentTreePage`）。 */
+@Immutable
+data class AgentTreePage(
+    val watched: Boolean = false,
+    val loaded: Boolean = false,
+    val rev: Int = 0,
+    val sessionId: String = "",
+    val mode: String = "",
+    val boostKind: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val totalNodes: Int = 0,
+    val activeCount: Int = 0,
+    val alertCount: Int = 0,
+    val totalMessages: Int = 0,
+    val readError: String = "",
+    val readNotice: String = "",
+    val stale: Boolean = false,
+    val nodeFilter: String = "",
+    val nodes: List<AgentTreeNode> = emptyList(),
+    val pipelines: List<BoostPipeline> = emptyList(),
+    val messages: List<AgentTreeMessage> = emptyList(),
+    val alerts: List<AgentTreeAlert> = emptyList(),
+)
+
+/** 按需取单条消息全文的应答结果（对应 `sessionproto.AgentTreeMessageContent`）。 */
+@Immutable
+data class AgentTreeMessageContent(
+    val id: String,
+    val nodeId: String = "",
+    val fromId: String = "",
+    val fromLabel: String = "",
+    val toId: String = "",
+    val toLabel: String = "",
+    val title: String = "",
+    val content: String = "",
+    val truncated: Boolean = false,
+    val timestamp: Long = 0L,
+    val time: String = "",
+)

@@ -79,9 +79,19 @@ func (claudeHarness) RelayOps(home string) claudecfg.RelayOps {
 }
 
 func (h claudeHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
+	agentTree := claudestore.NewAgentTreeReader()
 	return &conv.Harness{
 		DefaultMode: (&DefaultModeCache{Path: e.Claude + "/settings.json"}).Get,
 		Quota:       acctrpc.NewQuotaSink(h.Quota(e), quotaChanged),
+		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+			if includeMessages {
+				return agentTree.Read(e.Root, session)
+			}
+			return agentTree.ReadSummary(e.Root, session)
+		},
+		ReadAgentTreeMessage: func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
+			return agentTree.ReadMessageContent(e.Root, sessions, nodeID, messageID)
+		},
 	}
 }
 

@@ -74,3 +74,42 @@ func TestIsOrchestratorModel(t *testing.T) {
 		t.Fatal("non-orchestrator model should not match")
 	}
 }
+
+func TestAgentTreeSharedHelpers(t *testing.T) {
+	msgs := []AgentTreeMessage{
+		{ID: "b", Timestamp: 20},
+		{ID: "a", Timestamp: 20},
+		{ID: "c", Timestamp: 10},
+	}
+	SortAgentTreeMessages(msgs)
+	if msgs[0].ID != "c" || msgs[1].ID != "a" || msgs[2].ID != "b" {
+		t.Fatalf("SortAgentTreeMessages = %+v", msgs)
+	}
+
+	if ClassifyAgentFailure("") != nil {
+		t.Fatal("empty failure text should return nil")
+	}
+	for _, text := range []string{"429 Too Many Requests", "rate limit", "RESOURCE_EXHAUSTED", "quota exceeded", "API overloaded"} {
+		f := ClassifyAgentFailure(text)
+		if f == nil || f.Kind != "quota" || f.Text != text {
+			t.Fatalf("ClassifyAgentFailure(%q) = %+v, want quota", text, f)
+		}
+	}
+	if f := ClassifyAgentFailure("network timeout"); f == nil || f.Kind != "error" || f.Text != "network timeout" {
+		t.Fatalf("ClassifyAgentFailure(error) = %+v", f)
+	}
+
+	nodes := []AgentTreeNode{
+		{ID: "l1", Depth: 1, Label: "Coord", Status: AgentNodeRunning, Activity: "coord"},
+		{ID: "l2", Depth: 2, Label: "Worker", Status: AgentNodeRunning, Activity: "run tests"},
+		{ID: "killed", Depth: 2, Label: "Dead", Status: AgentNodeRunning, Killed: true, Activity: "dead"},
+	}
+	alerts := []AgentTreeAlert{{ID: "a1", Kind: "error", NodeID: "l2"}}
+	snap := NewAgentTreeSnapshot("root", nodes, msgs, alerts, 5)
+	if snap.TotalNodes != 3 || snap.ActiveCount != 2 || snap.AlertCount != 1 || snap.TotalMessages != 5 {
+		t.Fatalf("snap counts = %+v", snap)
+	}
+	if snap.ActiveLabel != "Worker" || snap.ActiveAction != "run tests" {
+		t.Fatalf("snap active = (%q, %q)", snap.ActiveLabel, snap.ActiveAction)
+	}
+}

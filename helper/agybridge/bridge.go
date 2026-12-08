@@ -168,7 +168,10 @@ type bridge struct {
 
 	curStream            *turnStream
 	subTools             map[string]*trackedTool
+	readersOnce          sync.Once
+	sharedCache          *agystore.SharedCache
 	swarmReader          *agystore.SwarmReader
+	agentTreeReader      *agystore.AgentTreeReader
 	swarmOutputs         swarmOutputBackfill
 	outOfTurnIdleTimeout time.Duration
 	afterFunc            func(timerKind, time.Duration, func()) func() bool
@@ -245,6 +248,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		title:         opts.Title,
 		commandsReady: make(chan struct{}, 1),
 	}
+	b.initReaders()
 	if err := b.start(); err != nil {
 		_, _ = io.WriteString(stderr, "agybridge: "+err.Error()+"\n")
 		return 1
@@ -317,6 +321,12 @@ func (b *bridge) cleanupSession(closeRemote bool) {
 	})
 	if sid == "" {
 		return
+	}
+	if b.swarmReader != nil {
+		b.swarmReader.Forget(b.agyDir, sid)
+	}
+	if b.agentTreeReader != nil {
+		b.agentTreeReader.Forget(b.agyDir, sid)
 	}
 	closeAndDeleteSession(b.acp, b.agyDir, sid, closeRemote, unpromptedNew)
 }

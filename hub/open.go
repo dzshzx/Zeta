@@ -40,7 +40,7 @@ func isConvActive(conv *chat.Conversation) bool {
 		return true
 	}
 	st := conv.State()
-	return len(st.Prompts) > 0 || st.RunningTasks() > 0
+	return len(st.Prompts) > 0 || st.ActiveBackgroundCount() > 0
 }
 
 // openConv 是中枢唯一的对话打开入口：在 convTable 单表内按对话身份（设备加会话号，没有会话号时加 key）统一判重。

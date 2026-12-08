@@ -326,11 +326,12 @@ func (c *Core) runConvCall(
 var forwarded = []string{"config.", "diag.", "system.", "storage.", "images."}
 
 var forwardedExact = map[string]bool{
-	"sessions.image":   true,
-	"sessions.export":  true,
-	"sessions.lookup":  true,
-	"conv.image":       true,
-	"conv.tool_detail": true,
+	"sessions.image":          true,
+	"sessions.export":         true,
+	"sessions.lookup":         true,
+	"conv.image":              true,
+	"conv.tool_detail":        true,
+	"conv.agent_tree_message": true,
 }
 
 // coreTimeout 是转发一个请求最多等多久（同桌面版设置页的请求）；slowMethods 是要跑 claude 或连 MCP 服务器的

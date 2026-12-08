@@ -151,7 +151,7 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 	writeTestTranscript(t, agyDir, childID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-4-neon-high","input_tokens":-10,"cache_read_tokens":500,"output_tokens":0,"thought_tokens":80}`,
 	)
-	totals := sumDescendantTree(agyDir, childID, readDBChildren(agyDir), map[string]bool{})
+	totals := sumDescendantTree(agyDir, childID, map[string]bool{})
 	if gotChild := totals["gemini-4-neon-high"]; gotChild != [3]int64{0, 80, 500} {
 		t.Fatalf("sumDescendantTree = %v, want [0 80 500]", gotChild)
 	}
@@ -347,9 +347,9 @@ func TestToolResultsPairedByCallIDOutOfOrder(t *testing.T) {
 	if got := HistoryUsage(agyDir, parentPath).ByCall["call-sub"]["gemini-4-flash"][0]; got != 700 {
 		t.Fatalf("HistoryUsage.ByCall[call-sub] input = %d, want 700", got)
 	}
-	_, calls := scanTranscriptNode(agyDir, parentPath, parentID)
-	if len(calls) != 1 || calls[0].callID != "call-sub" || calls[0].childID != childID {
-		t.Fatalf("scanTranscriptNode calls = %+v", calls)
+	scan := NewSharedCache().ReadIncrementalScan(agyDir, parentID)
+	if scan == nil || len(scan.invokedCalls) != 1 || scan.invokedCalls[0].callID != "call-sub" || scan.invokedCalls[0].childID != childID {
+		t.Fatalf("ReadIncrementalScan calls = %+v", scan)
 	}
 }
 

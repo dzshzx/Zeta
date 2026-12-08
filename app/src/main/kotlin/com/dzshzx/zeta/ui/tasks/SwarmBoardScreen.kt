@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -415,24 +414,14 @@ private fun SwarmFeedEffects(
     onLocated: (Int) -> Unit,
     onClearHighlight: () -> Unit,
 ) {
-    // 手动拖动开始时立刻取消跟随最新，避免新消息到达把翻看历史的列表拉回底部
-    LaunchedEffect(feedState) {
-        feedState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) onCancelFollow()
-        }
-    }
-    // 跟随最新开启且消息板可见时，有新帖自动滚到底部（用户正在滚动时不抢滚）
-    val lastSeq = displayedMessages.lastOrNull()?.seq ?: 0
-    LaunchedEffect(tab, followingLatest, lastSeq, displayedMessages.size) {
-        if (
-            tab == SwarmTab.Feed &&
-                followingLatest &&
-                displayedMessages.isNotEmpty() &&
-                !feedState.isScrollInProgress
-        ) {
-            feedState.scrollToEnd()
-        }
-    }
+    BoardFollowEffects(
+        active = tab == SwarmTab.Feed,
+        listState = feedState,
+        lastKey = displayedMessages.lastOrNull()?.seq ?: 0,
+        itemCount = displayedMessages.size,
+        followingLatest = followingLatest,
+        onCancelFollow = onCancelFollow,
+    )
     // 点击 #序号 定位后滚动到目标帖并短暂高亮
     LaunchedEffect(tab, pendingLocateSeq, displayedMessages) {
         val targetSeq = pendingLocateSeq ?: return@LaunchedEffect

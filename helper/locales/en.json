@@ -481,5 +481,14 @@
   "cliUpdated": "Updated from {before} to {version}",
   "cliUpToDate": "Already up to date",
   "cliUpdateError": "{command} update failed",
-  "cliUpdateFailed": "Update failed: {reason}"
+  "cliUpdateFailed": "Update failed: {reason}",
+  "errAgentTreeUnsupported": "This harness doesn't support reading agent tree messages",
+  "errSubagentNotInTree": "This member isn't in the current conversation's swarm roster or agent tree",
+  "errAgentTreeInvalidNode": "Invalid node session ID",
+  "errAgentTreeInvalidMessage": "Invalid message ID",
+  "errAgentTreeNodeNotInConv": "This node doesn't belong to the current conversation's agent tree",
+  "errAgentTreeMessageNotFound": "Agent tree message not found",
+  "errAgentTreePathOutOfBounds": "Access outside the message directory is not allowed",
+  "errAgentTreeMessageTooLarge": "The message file is too large",
+  "errAgentTreeMessageReadFailed": "Couldn't read agent tree message: {detail}"
 }

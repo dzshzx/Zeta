@@ -63,30 +63,25 @@ struct SwarmFeedSections: View {
             HStack(spacing: 8) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        filterPill(title: String(localized: "全部"), selected: memberFilter.isEmpty) {
+                        BoardFilterPill(title: String(localized: "全部"), selected: memberFilter.isEmpty) {
                             onSelectMember("")
                         }
                         ForEach(memberChoices, id: \.self) { name in
                             let selected = memberFilter.caseInsensitiveCompare(name) == .orderedSame
-                            filterPill(title: name, selected: selected) {
+                            BoardFilterPill(title: name, selected: selected) {
                                 onSelectMember(selected ? "" : name)
                             }
                         }
                     }
                 }
-                Button(action: onToggleFollow) {
-                    Image(systemName: followingLatest ? "arrow.down.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(followingLatest ? Color.accentColor : Color.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("跟随最新")
+                BoardFollowLatestButton(followingLatest: followingLatest, action: onToggleFollow)
             }
             if !channels.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(channels) { channel in
                             let selected = channelFilter.caseInsensitiveCompare(channel.name) == .orderedSame
-                            filterPill(title: "#\(channel.name)", selected: selected) {
+                            BoardFilterPill(title: "#\(channel.name)", selected: selected) {
                                 onSelectChannel(selected ? "" : channel.name)
                             }
                         }
@@ -115,21 +110,6 @@ struct SwarmFeedSections: View {
                     .id("swarm-msg-\(msg.seq)")
             }
         }
-    }
-
-    private func filterPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.caption)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    selected ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
-                    in: .zetaCapsule
-                )
-                .foregroundStyle(selected ? Color.accentColor : Color.primary)
-        }
-        .buttonStyle(.plain)
     }
 }
 

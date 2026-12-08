@@ -1407,5 +1407,141 @@
         "example": "21:53"
       }
     }
+  },
+  "agentTreeDefaultTitle": "多代理执行树",
+  "@agentTreeDefaultTitle": {
+    "description": "非 /boost 执行树看板的默认标题。"
+  },
+  "agentTreeBoostCodingTitle": "深度编码",
+  "@agentTreeBoostCodingTitle": {
+    "description": "/boost DeepCoder 流水线看板标题。"
+  },
+  "agentTreeBoostInvestigateTitle": "深度调查",
+  "@agentTreeBoostInvestigateTitle": {
+    "description": "/boost DeepInvestigator 流水线看板标题。"
+  },
+  "agentTreeLoading": "正在读取执行树…",
+  "@agentTreeLoading": {
+    "description": "执行树看板首次加载时的副摘要。"
+  },
+  "agentTreeStatusRunning": "运行中",
+  "@agentTreeStatusRunning": {
+    "description": "执行树节点状态：运行中。"
+  },
+  "agentTreeStatusWaiting": "等待中",
+  "@agentTreeStatusWaiting": {
+    "description": "执行树节点状态：等待子节点或消息回报。"
+  },
+  "agentTreeStatusCompleted": "已完成",
+  "@agentTreeStatusCompleted": {
+    "description": "执行树节点状态：正常完成。"
+  },
+  "agentTreeStatusFailed": "出错",
+  "@agentTreeStatusFailed": {
+    "description": "执行树节点状态：执行报错。"
+  },
+  "agentTreeStatusStopped": "已停止",
+  "@agentTreeStatusStopped": {
+    "description": "执行树节点状态：被中断或全量停止，仍可唤醒。"
+  },
+  "agentTreeStatusKilled": "已终止",
+  "@agentTreeStatusKilled": {
+    "description": "执行树节点状态：不可唤醒终止。"
+  },
+  "agentTreeRoundLabel": "第 {round} 轮",
+  "@agentTreeRoundLabel": {
+    "description": "/boost 流水线多轮重入时的轮次标签。",
+    "placeholders": {
+      "round": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeStageCoordinator": "协调调度",
+  "@agentTreeStageCoordinator": {
+    "description": "/boost 流水线阶段标签：协调者。"
+  },
+  "agentTreeStageL0Coding": "初版实现",
+  "@agentTreeStageL0Coding": {
+    "description": "/boost 深度编码流水线阶段标签：Layer 0 编码节点。"
+  },
+  "agentTreeStageL0Investigate": "首轮调查",
+  "@agentTreeStageL0Investigate": {
+    "description": "/boost 深度调查流水线阶段标签：Layer 0 调查节点。"
+  },
+  "agentTreeStageImprove": "复核改进",
+  "@agentTreeStageImprove": {
+    "description": "/boost 流水线阶段标签：改进审查节点。"
+  },
+  "agentTreeSummaryNodes": "共 {count} 个代理",
+  "@agentTreeSummaryNodes": {
+    "description": "执行树顶栏副摘要：总节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "agentTreeSummaryRunning": "{count} 运行中",
+  "@agentTreeSummaryRunning": {
+    "description": "执行树顶栏副摘要：运行中的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeSummaryCompleted": "{count} 已完成",
+  "@agentTreeSummaryCompleted": {
+    "description": "执行树顶栏副摘要：已完成的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeSummaryFailed": "{count} 出错",
+  "@agentTreeSummaryFailed": {
+    "description": "执行树顶栏副摘要：出错的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeSummaryStopped": "{count} 已停止",
+  "@agentTreeSummaryStopped": {
+    "description": "执行树顶栏副摘要：已停止或已终止的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeMsgDelegate": "委派",
+  "@agentTreeMsgDelegate": {
+    "description": "执行树汇报流消息类型：父级委派任务。"
+  },
+  "agentTreeMsgReport": "汇报",
+  "@agentTreeMsgReport": {
+    "description": "执行树汇报流消息类型：子代理阶段汇报。"
+  },
+  "agentTreeMsgMessage": "消息",
+  "@agentTreeMsgMessage": {
+    "description": "执行树汇报流消息类型：普通代理间消息。"
+  },
+  "agentTreeMsgError": "报错",
+  "@agentTreeMsgError": {
+    "description": "执行树汇报流消息类型：系统报错通知。"
+  },
+  "agentTreeMsgNotice": "通知",
+  "@agentTreeMsgNotice": {
+    "description": "执行树汇报流消息类型：系统停止通知。"
   }
 }

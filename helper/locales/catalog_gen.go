@@ -7119,3 +7119,133 @@ func CliUpdateFailed(reason string) string { return In(i18n.Locale()).CliUpdateF
 func (msgs Messages) CliUpdateFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "cliUpdateFailed", map[string]any{"reason": reason})
 }
+
+// ErrAgentTreeUnsupported says "当前引擎不支持读取执行树消息"
+// in the language the app shows.
+//
+// 出错应答：当前引擎未实现按需读取执行树消息全文（conv.agent_tree_message）。
+func ErrAgentTreeUnsupported() string { return In(i18n.Locale()).ErrAgentTreeUnsupported() }
+
+// ErrAgentTreeUnsupported says "当前引擎不支持读取执行树消息"
+// in the language of msgs.
+//
+// 出错应答：当前引擎未实现按需读取执行树消息全文（conv.agent_tree_message）。
+func (msgs Messages) ErrAgentTreeUnsupported() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeUnsupported", nil)
+}
+
+// ErrSubagentNotInTree says "成员不在当前对话的协同工作板名册或执行树中"
+// in the language the app shows.
+//
+// 出错应答：直开子代理查看页时，目标会话号不属于当前对话的协同工作板名册或执行树。
+func ErrSubagentNotInTree() string { return In(i18n.Locale()).ErrSubagentNotInTree() }
+
+// ErrSubagentNotInTree says "成员不在当前对话的协同工作板名册或执行树中"
+// in the language of msgs.
+//
+// 出错应答：直开子代理查看页时，目标会话号不属于当前对话的协同工作板名册或执行树。
+func (msgs Messages) ErrSubagentNotInTree() string {
+	return Catalog.Format(msgs.locale, "errSubagentNotInTree", nil)
+}
+
+// ErrAgentTreeInvalidNode says "无效的节点会话号"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时节点会话号不合法。
+func ErrAgentTreeInvalidNode() string { return In(i18n.Locale()).ErrAgentTreeInvalidNode() }
+
+// ErrAgentTreeInvalidNode says "无效的节点会话号"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时节点会话号不合法。
+func (msgs Messages) ErrAgentTreeInvalidNode() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeInvalidNode", nil)
+}
+
+// ErrAgentTreeInvalidMessage says "无效的消息标识"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时消息标识不合法。
+func ErrAgentTreeInvalidMessage() string { return In(i18n.Locale()).ErrAgentTreeInvalidMessage() }
+
+// ErrAgentTreeInvalidMessage says "无效的消息标识"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时消息标识不合法。
+func (msgs Messages) ErrAgentTreeInvalidMessage() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeInvalidMessage", nil)
+}
+
+// ErrAgentTreeNodeNotInConv says "目标节点不属于当前对话的执行树"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时节点不属于当前对话的执行树。
+func ErrAgentTreeNodeNotInConv() string { return In(i18n.Locale()).ErrAgentTreeNodeNotInConv() }
+
+// ErrAgentTreeNodeNotInConv says "目标节点不属于当前对话的执行树"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时节点不属于当前对话的执行树。
+func (msgs Messages) ErrAgentTreeNodeNotInConv() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeNodeNotInConv", nil)
+}
+
+// ErrAgentTreeMessageNotFound says "未找到指定的执行树消息"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时消息文件或记录中未找到目标消息。
+func ErrAgentTreeMessageNotFound() string { return In(i18n.Locale()).ErrAgentTreeMessageNotFound() }
+
+// ErrAgentTreeMessageNotFound says "未找到指定的执行树消息"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时消息文件或记录中未找到目标消息。
+func (msgs Messages) ErrAgentTreeMessageNotFound() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeMessageNotFound", nil)
+}
+
+// ErrAgentTreePathOutOfBounds says "禁止越界访问消息文件"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时目标路径超出允许目录边界。
+func ErrAgentTreePathOutOfBounds() string { return In(i18n.Locale()).ErrAgentTreePathOutOfBounds() }
+
+// ErrAgentTreePathOutOfBounds says "禁止越界访问消息文件"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时目标路径超出允许目录边界。
+func (msgs Messages) ErrAgentTreePathOutOfBounds() string {
+	return Catalog.Format(msgs.locale, "errAgentTreePathOutOfBounds", nil)
+}
+
+// ErrAgentTreeMessageTooLarge says "消息文件过大"
+// in the language the app shows.
+//
+// 出错应答：读取执行树消息全文时消息文件超过大小上限。
+func ErrAgentTreeMessageTooLarge() string { return In(i18n.Locale()).ErrAgentTreeMessageTooLarge() }
+
+// ErrAgentTreeMessageTooLarge says "消息文件过大"
+// in the language of msgs.
+//
+// 出错应答：读取执行树消息全文时消息文件超过大小上限。
+func (msgs Messages) ErrAgentTreeMessageTooLarge() string {
+	return Catalog.Format(msgs.locale, "errAgentTreeMessageTooLarge", nil)
+}
+
+// ErrAgentTreeMessageReadFailed says "读取执行树消息失败：{detail}"
+// in the language the app shows.
+//
+// 出错应答：读取或解析执行树消息文件失败，detail
+// 是原因原文。
+func ErrAgentTreeMessageReadFailed(detail string) string {
+	return In(i18n.Locale()).ErrAgentTreeMessageReadFailed(detail)
+}
+
+// ErrAgentTreeMessageReadFailed says "读取执行树消息失败：{detail}"
+// in the language of msgs.
+//
+// 出错应答：读取或解析执行树消息文件失败，detail
+// 是原因原文。
+func (msgs Messages) ErrAgentTreeMessageReadFailed(detail string) string {
+	return Catalog.Format(msgs.locale, "errAgentTreeMessageReadFailed", map[string]any{"detail": detail})
+}

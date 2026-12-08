@@ -93,6 +93,12 @@ type PollConfig struct {
 	SwarmWatch time.Duration
 	// SwarmIdle 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔。
 	SwarmIdle time.Duration
+	// AgentTree 是有活跃进程或客户端观察者时低频刷新磁盘执行树的间隔。
+	AgentTree time.Duration
+	// AgentTreeWatch 是有客户端通过 conv.agent_tree 订阅执行树看板时的刷新间隔；<=0 时回落到 AgentTree 或默认值。
+	AgentTreeWatch time.Duration
+	// AgentTreeIdle 是外部占用或闲置状态下的执行树刷新间隔。
+	AgentTreeIdle time.Duration
 	// LiveUsage 是活跃会话轮询磁盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔。
 	LiveUsage time.Duration
 }
@@ -115,6 +121,10 @@ type Harness struct {
 	ReadArtifact func(session, name string) (sessionproto.ArtifactContent, error)
 	// Swarm 读会话 session 磁盘上的协同工作板，没有工作板时返回 nil
 	Swarm func(session string) *sessionproto.SwarmSnapshot
+	// AgentTree 读会话 session 磁盘上的多代理执行树快照（includeMessages 为假时跳过常规消息正文与已读位）；无子节点时返回 nil
+	AgentTree func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot
+	// ReadAgentTreeMessage 校验 nodeID 归属 sessions 后按需读取单条执行树消息全文
+	ReadAgentTreeMessage func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error)
 	// LiveUsage 读会话 session 磁盘上的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
 	LiveUsage func(session string) *usage.ExternalUsage
 	// CachedModels 是这种工具在磁盘缓存里记着的模型清单（同 initialize.models 的 JSON 数组）；还没起进程时打开对话先带上，起了进程换成它报的。可以是 nil

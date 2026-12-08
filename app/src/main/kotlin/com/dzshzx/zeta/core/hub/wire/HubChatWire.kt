@@ -45,7 +45,7 @@ internal data class ChatWire(
     @SerialName("last_activity") val lastActivity: Long = 0L,
     val recalled: ConvMessageWire? = null,
     val items: List<ItemsChangeWire>? = null,
-    // 9 个可省略大字段（OptionalField 三态语义）
+    // 10 个可省略大字段（OptionalField 三态语义）
     val commands: OptionalField<List<SlashCommandWire>?> = OptionalField.Absent,
     val composer: OptionalField<ComposerWire?> = OptionalField.Absent,
     @SerialName("raw_usage") val rawUsage: OptionalField<JsonObject?> = OptionalField.Absent,
@@ -53,9 +53,40 @@ internal data class ChatWire(
     val todos: OptionalField<List<TodoWire>?> = OptionalField.Absent,
     val artifacts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     val swarm: OptionalField<JsonObject?> = OptionalField.Absent,
+    @SerialName("agent_tree")
+    val agentTree: OptionalField<ChatAgentTreeWire?> = OptionalField.Absent,
+    @SerialName("active_tasks") val activeTasks: Int = 0,
+    @SerialName("watched_rev") val watchedRev: Long = 0L,
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")
     val rawQueued: OptionalField<List<ConvMessageWire>?> = OptionalField.Absent,
+)
+
+@Serializable
+internal data class ChatAgentTreeRootWire(
+    val id: String = "",
+    val typeName: String = "",
+    val role: String = "",
+    val label: String = "",
+    val status: String = "",
+    val killed: Boolean = false,
+    val swarm: Boolean = false,
+    val statusText: String = "",
+    val stageKind: String = "",
+)
+
+@Serializable
+internal data class ChatAgentTreeWire(
+    val mode: String = "",
+    val boostKind: String = "",
+    val title: String = "",
+    val hasNonSwarm: Boolean = false,
+    val totalNodes: Int = 0,
+    val activeCount: Int = 0,
+    val alertCount: Int = 0,
+    val activeLabel: String = "",
+    val activeAction: String = "",
+    val roots: List<ChatAgentTreeRootWire>? = null,
 )
 
 @Serializable internal data class ConvModeWire(val user: String = "", val process: String = "")

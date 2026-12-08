@@ -103,6 +103,36 @@ func RunePrefix(s string, n int) string {
 	return s
 }
 
+// ClipPreview 按字符数裁剪预览文本；超过 maxRunes 时返回截断并附加“…”的结果与 true。
+func ClipPreview(s string, maxRunes int) (string, bool) {
+	if maxRunes <= 0 || len(s) <= maxRunes {
+		return s, false
+	}
+	n := 0
+	for i := range s {
+		if n == maxRunes {
+			return s[:i] + "…", true
+		}
+		n++
+	}
+	return s, false
+}
+
+// TruncateRunes 按字符数截断文本，超长时附加省略号“…”。
+func TruncateRunes(s string, maxRunes int) string {
+	out, _ := ClipPreview(s, maxRunes)
+	return out
+}
+
+// FirstLine 提取 s 去掉首尾空白后的第一行（同样去掉首尾空白）。
+func FirstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	return s
+}
+
 // DropRunes 去掉最后 n 个字符；不够 n 个时是空串。
 func DropRunes(s string, n int) string {
 	end := len(s)

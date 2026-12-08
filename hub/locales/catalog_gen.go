@@ -3044,3 +3044,361 @@ func SwarmSummaryLastPost(time_ string) string { return In(i18n.Locale()).SwarmS
 func (msgs Messages) SwarmSummaryLastPost(time_ string) string {
 	return Catalog.Format(msgs.locale, "swarmSummaryLastPost", map[string]any{"time": time_})
 }
+
+// AgentTreeDefaultTitle says "多代理执行树"
+// in the language the app shows.
+//
+// 非 /boost 执行树看板的默认标题。
+func AgentTreeDefaultTitle() string { return In(i18n.Locale()).AgentTreeDefaultTitle() }
+
+// AgentTreeDefaultTitle says "多代理执行树"
+// in the language of msgs.
+//
+// 非 /boost 执行树看板的默认标题。
+func (msgs Messages) AgentTreeDefaultTitle() string {
+	return Catalog.Format(msgs.locale, "agentTreeDefaultTitle", nil)
+}
+
+// AgentTreeBoostCodingTitle says "深度编码"
+// in the language the app shows.
+//
+// /boost DeepCoder 流水线看板标题。
+func AgentTreeBoostCodingTitle() string { return In(i18n.Locale()).AgentTreeBoostCodingTitle() }
+
+// AgentTreeBoostCodingTitle says "深度编码"
+// in the language of msgs.
+//
+// /boost DeepCoder 流水线看板标题。
+func (msgs Messages) AgentTreeBoostCodingTitle() string {
+	return Catalog.Format(msgs.locale, "agentTreeBoostCodingTitle", nil)
+}
+
+// AgentTreeBoostInvestigateTitle says "深度调查"
+// in the language the app shows.
+//
+// /boost DeepInvestigator 流水线看板标题。
+func AgentTreeBoostInvestigateTitle() string {
+	return In(i18n.Locale()).AgentTreeBoostInvestigateTitle()
+}
+
+// AgentTreeBoostInvestigateTitle says "深度调查"
+// in the language of msgs.
+//
+// /boost DeepInvestigator 流水线看板标题。
+func (msgs Messages) AgentTreeBoostInvestigateTitle() string {
+	return Catalog.Format(msgs.locale, "agentTreeBoostInvestigateTitle", nil)
+}
+
+// AgentTreeLoading says "正在读取执行树…"
+// in the language the app shows.
+//
+// 执行树看板首次加载时的副摘要。
+func AgentTreeLoading() string { return In(i18n.Locale()).AgentTreeLoading() }
+
+// AgentTreeLoading says "正在读取执行树…"
+// in the language of msgs.
+//
+// 执行树看板首次加载时的副摘要。
+func (msgs Messages) AgentTreeLoading() string {
+	return Catalog.Format(msgs.locale, "agentTreeLoading", nil)
+}
+
+// AgentTreeStatusRunning says "运行中"
+// in the language the app shows.
+//
+// 执行树节点状态：运行中。
+func AgentTreeStatusRunning() string { return In(i18n.Locale()).AgentTreeStatusRunning() }
+
+// AgentTreeStatusRunning says "运行中"
+// in the language of msgs.
+//
+// 执行树节点状态：运行中。
+func (msgs Messages) AgentTreeStatusRunning() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusRunning", nil)
+}
+
+// AgentTreeStatusWaiting says "等待中"
+// in the language the app shows.
+//
+// 执行树节点状态：等待子节点或消息回报。
+func AgentTreeStatusWaiting() string { return In(i18n.Locale()).AgentTreeStatusWaiting() }
+
+// AgentTreeStatusWaiting says "等待中"
+// in the language of msgs.
+//
+// 执行树节点状态：等待子节点或消息回报。
+func (msgs Messages) AgentTreeStatusWaiting() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusWaiting", nil)
+}
+
+// AgentTreeStatusCompleted says "已完成"
+// in the language the app shows.
+//
+// 执行树节点状态：正常完成。
+func AgentTreeStatusCompleted() string { return In(i18n.Locale()).AgentTreeStatusCompleted() }
+
+// AgentTreeStatusCompleted says "已完成"
+// in the language of msgs.
+//
+// 执行树节点状态：正常完成。
+func (msgs Messages) AgentTreeStatusCompleted() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusCompleted", nil)
+}
+
+// AgentTreeStatusFailed says "出错"
+// in the language the app shows.
+//
+// 执行树节点状态：执行报错。
+func AgentTreeStatusFailed() string { return In(i18n.Locale()).AgentTreeStatusFailed() }
+
+// AgentTreeStatusFailed says "出错"
+// in the language of msgs.
+//
+// 执行树节点状态：执行报错。
+func (msgs Messages) AgentTreeStatusFailed() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusFailed", nil)
+}
+
+// AgentTreeStatusStopped says "已停止"
+// in the language the app shows.
+//
+// 执行树节点状态：被中断或全量停止，仍可唤醒。
+func AgentTreeStatusStopped() string { return In(i18n.Locale()).AgentTreeStatusStopped() }
+
+// AgentTreeStatusStopped says "已停止"
+// in the language of msgs.
+//
+// 执行树节点状态：被中断或全量停止，仍可唤醒。
+func (msgs Messages) AgentTreeStatusStopped() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusStopped", nil)
+}
+
+// AgentTreeStatusKilled says "已终止"
+// in the language the app shows.
+//
+// 执行树节点状态：不可唤醒终止。
+func AgentTreeStatusKilled() string { return In(i18n.Locale()).AgentTreeStatusKilled() }
+
+// AgentTreeStatusKilled says "已终止"
+// in the language of msgs.
+//
+// 执行树节点状态：不可唤醒终止。
+func (msgs Messages) AgentTreeStatusKilled() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusKilled", nil)
+}
+
+// AgentTreeRoundLabel says "第 {round} 轮"
+// in the language the app shows.
+//
+// /boost 流水线多轮重入时的轮次标签。
+func AgentTreeRoundLabel(round int) string { return In(i18n.Locale()).AgentTreeRoundLabel(round) }
+
+// AgentTreeRoundLabel says "第 {round} 轮"
+// in the language of msgs.
+//
+// /boost 流水线多轮重入时的轮次标签。
+func (msgs Messages) AgentTreeRoundLabel(round int) string {
+	return Catalog.Format(msgs.locale, "agentTreeRoundLabel", map[string]any{"round": round})
+}
+
+// AgentTreeStageCoordinator says "协调调度"
+// in the language the app shows.
+//
+// /boost 流水线阶段标签：协调者。
+func AgentTreeStageCoordinator() string { return In(i18n.Locale()).AgentTreeStageCoordinator() }
+
+// AgentTreeStageCoordinator says "协调调度"
+// in the language of msgs.
+//
+// /boost 流水线阶段标签：协调者。
+func (msgs Messages) AgentTreeStageCoordinator() string {
+	return Catalog.Format(msgs.locale, "agentTreeStageCoordinator", nil)
+}
+
+// AgentTreeStageL0Coding says "初版实现"
+// in the language the app shows.
+//
+// /boost 深度编码流水线阶段标签：Layer 0 编码节点。
+func AgentTreeStageL0Coding() string { return In(i18n.Locale()).AgentTreeStageL0Coding() }
+
+// AgentTreeStageL0Coding says "初版实现"
+// in the language of msgs.
+//
+// /boost 深度编码流水线阶段标签：Layer 0 编码节点。
+func (msgs Messages) AgentTreeStageL0Coding() string {
+	return Catalog.Format(msgs.locale, "agentTreeStageL0Coding", nil)
+}
+
+// AgentTreeStageL0Investigate says "首轮调查"
+// in the language the app shows.
+//
+// /boost 深度调查流水线阶段标签：Layer 0 调查节点。
+func AgentTreeStageL0Investigate() string { return In(i18n.Locale()).AgentTreeStageL0Investigate() }
+
+// AgentTreeStageL0Investigate says "首轮调查"
+// in the language of msgs.
+//
+// /boost 深度调查流水线阶段标签：Layer 0 调查节点。
+func (msgs Messages) AgentTreeStageL0Investigate() string {
+	return Catalog.Format(msgs.locale, "agentTreeStageL0Investigate", nil)
+}
+
+// AgentTreeStageImprove says "复核改进"
+// in the language the app shows.
+//
+// /boost 流水线阶段标签：改进审查节点。
+func AgentTreeStageImprove() string { return In(i18n.Locale()).AgentTreeStageImprove() }
+
+// AgentTreeStageImprove says "复核改进"
+// in the language of msgs.
+//
+// /boost 流水线阶段标签：改进审查节点。
+func (msgs Messages) AgentTreeStageImprove() string {
+	return Catalog.Format(msgs.locale, "agentTreeStageImprove", nil)
+}
+
+// AgentTreeSummaryNodes says "共 {count} 个代理"
+// in the language the app shows.
+//
+// 执行树顶栏副摘要：总节点数。
+func AgentTreeSummaryNodes(count int) string { return In(i18n.Locale()).AgentTreeSummaryNodes(count) }
+
+// AgentTreeSummaryNodes says "共 {count} 个代理"
+// in the language of msgs.
+//
+// 执行树顶栏副摘要：总节点数。
+func (msgs Messages) AgentTreeSummaryNodes(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeSummaryNodes", map[string]any{"count": count})
+}
+
+// AgentTreeSummaryRunning says "{count} 运行中"
+// in the language the app shows.
+//
+// 执行树顶栏副摘要：运行中的节点数。
+func AgentTreeSummaryRunning(count int) string {
+	return In(i18n.Locale()).AgentTreeSummaryRunning(count)
+}
+
+// AgentTreeSummaryRunning says "{count} 运行中"
+// in the language of msgs.
+//
+// 执行树顶栏副摘要：运行中的节点数。
+func (msgs Messages) AgentTreeSummaryRunning(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeSummaryRunning", map[string]any{"count": count})
+}
+
+// AgentTreeSummaryCompleted says "{count} 已完成"
+// in the language the app shows.
+//
+// 执行树顶栏副摘要：已完成的节点数。
+func AgentTreeSummaryCompleted(count int) string {
+	return In(i18n.Locale()).AgentTreeSummaryCompleted(count)
+}
+
+// AgentTreeSummaryCompleted says "{count} 已完成"
+// in the language of msgs.
+//
+// 执行树顶栏副摘要：已完成的节点数。
+func (msgs Messages) AgentTreeSummaryCompleted(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeSummaryCompleted", map[string]any{"count": count})
+}
+
+// AgentTreeSummaryFailed says "{count} 出错"
+// in the language the app shows.
+//
+// 执行树顶栏副摘要：出错的节点数。
+func AgentTreeSummaryFailed(count int) string { return In(i18n.Locale()).AgentTreeSummaryFailed(count) }
+
+// AgentTreeSummaryFailed says "{count} 出错"
+// in the language of msgs.
+//
+// 执行树顶栏副摘要：出错的节点数。
+func (msgs Messages) AgentTreeSummaryFailed(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeSummaryFailed", map[string]any{"count": count})
+}
+
+// AgentTreeSummaryStopped says "{count} 已停止"
+// in the language the app shows.
+//
+// 执行树顶栏副摘要：已停止或已终止的节点数。
+func AgentTreeSummaryStopped(count int) string {
+	return In(i18n.Locale()).AgentTreeSummaryStopped(count)
+}
+
+// AgentTreeSummaryStopped says "{count} 已停止"
+// in the language of msgs.
+//
+// 执行树顶栏副摘要：已停止或已终止的节点数。
+func (msgs Messages) AgentTreeSummaryStopped(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeSummaryStopped", map[string]any{"count": count})
+}
+
+// AgentTreeMsgDelegate says "委派"
+// in the language the app shows.
+//
+// 执行树汇报流消息类型：父级委派任务。
+func AgentTreeMsgDelegate() string { return In(i18n.Locale()).AgentTreeMsgDelegate() }
+
+// AgentTreeMsgDelegate says "委派"
+// in the language of msgs.
+//
+// 执行树汇报流消息类型：父级委派任务。
+func (msgs Messages) AgentTreeMsgDelegate() string {
+	return Catalog.Format(msgs.locale, "agentTreeMsgDelegate", nil)
+}
+
+// AgentTreeMsgReport says "汇报"
+// in the language the app shows.
+//
+// 执行树汇报流消息类型：子代理阶段汇报。
+func AgentTreeMsgReport() string { return In(i18n.Locale()).AgentTreeMsgReport() }
+
+// AgentTreeMsgReport says "汇报"
+// in the language of msgs.
+//
+// 执行树汇报流消息类型：子代理阶段汇报。
+func (msgs Messages) AgentTreeMsgReport() string {
+	return Catalog.Format(msgs.locale, "agentTreeMsgReport", nil)
+}
+
+// AgentTreeMsgMessage says "消息"
+// in the language the app shows.
+//
+// 执行树汇报流消息类型：普通代理间消息。
+func AgentTreeMsgMessage() string { return In(i18n.Locale()).AgentTreeMsgMessage() }
+
+// AgentTreeMsgMessage says "消息"
+// in the language of msgs.
+//
+// 执行树汇报流消息类型：普通代理间消息。
+func (msgs Messages) AgentTreeMsgMessage() string {
+	return Catalog.Format(msgs.locale, "agentTreeMsgMessage", nil)
+}
+
+// AgentTreeMsgError says "报错"
+// in the language the app shows.
+//
+// 执行树汇报流消息类型：系统报错通知。
+func AgentTreeMsgError() string { return In(i18n.Locale()).AgentTreeMsgError() }
+
+// AgentTreeMsgError says "报错"
+// in the language of msgs.
+//
+// 执行树汇报流消息类型：系统报错通知。
+func (msgs Messages) AgentTreeMsgError() string {
+	return Catalog.Format(msgs.locale, "agentTreeMsgError", nil)
+}
+
+// AgentTreeMsgNotice says "通知"
+// in the language the app shows.
+//
+// 执行树汇报流消息类型：系统停止通知。
+func AgentTreeMsgNotice() string { return In(i18n.Locale()).AgentTreeMsgNotice() }
+
+// AgentTreeMsgNotice says "通知"
+// in the language of msgs.
+//
+// 执行树汇报流消息类型：系统停止通知。
+func (msgs Messages) AgentTreeMsgNotice() string {
+	return Catalog.Format(msgs.locale, "agentTreeMsgNotice", nil)
+}

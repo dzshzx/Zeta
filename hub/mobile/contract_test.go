@@ -34,7 +34,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.defaults", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
-		"watch", "swarm", "swarm.earlier",
+		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
@@ -94,7 +94,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "claude-opus-4-6",
 			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
-			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 			Process: true, Finished: []string{},
 			Commands: SomeSlice[chat.Command](nil), RawUsage: SomeField[*usage.Usage](nil),
 			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
@@ -186,7 +186,7 @@ func androidBackgroundChat() Chat {
 		Connected: true, Busy: true,
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
-		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
 		RawUsage: SomeField[*usage.Usage](nil), RawQueued: SomeSlice[coreapi.Message](nil),
 		Finished: []string{}, ModelFromSession: true,
@@ -206,7 +206,7 @@ func androidState() State {
 		Connected: true, Model: "gemini-3-pro",
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
-		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil),
+		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Process: true, Finished: []string{},
 		Composer: SomeField(&Composer{
 			Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,

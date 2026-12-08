@@ -1,10 +1,14 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.conv.ChatAgentTree
+import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ItemAppend
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.StepPatch
 import com.dzshzx.zeta.core.conv.StepPatchUpdate
+import com.dzshzx.zeta.core.conv.SwarmMember
+import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubChatState
@@ -398,5 +402,83 @@ class ConversationReducerTest {
             )
         assertFalse(r3.effects.itemsFit)
         assertTrue(r3.snapshot.hubItemsStale)
+    }
+
+    @Test
+    fun dedupActiveTasksIgnoresTreeAndSwarmWhenProcessDead() {
+        val tree =
+            ChatAgentTree(
+                mode = "boost",
+                boostKind = "coding",
+                hasNonSwarm = true,
+                totalNodes = 2,
+                activeCount = 1,
+                roots =
+                    listOf(
+                        ChatAgentTreeRoot(id = "node-1", role = "DeepCoder", status = "running"),
+                    ),
+            )
+        val swarm =
+            SwarmState(
+                title = "Demo",
+                workingCount = 2,
+                members = listOf(SwarmMember(name = "alpha", status = "working")),
+            )
+
+        // process == false 且 activeTasks == 0 时，不回退计入执行树或协同工作板的未收口活跃数
+        assertEquals(
+            0,
+            dedupActiveTasks(
+                activeTasks = 0,
+                process = false,
+                tasks = emptyList(),
+                swarm = swarm,
+                agentTree = tree,
+            ),
+        )
+        val deadState =
+            ConvState(
+                process = false,
+                activeTasks = 0,
+                agentTree = tree,
+                swarm = swarm,
+            )
+        assertEquals(0, ConversationReducer.countRunning(deadState))
+
+        // process == false 时仅统计仍在运行中的普通任务
+        val cmdTask =
+            BackgroundTask(
+                id = "cmd-1",
+                type = "bash",
+                kind = TaskKind.Command,
+                description = "执行测试",
+                command = "go test ./...",
+                agentType = null,
+                toolUseId = null,
+                startedAt = 1_000L,
+                state = TaskState.Running,
+            )
+        assertEquals(
+            1,
+            dedupActiveTasks(
+                activeTasks = 0,
+                process = false,
+                tasks = listOf(cmdTask),
+                swarm = swarm,
+                agentTree = tree,
+            ),
+        )
+
+        // process == true 且 activeTasks 省略时，正常按节点与成员回退计数
+        assertEquals(
+            4,
+            dedupActiveTasks(
+                activeTasks = 0,
+                process = true,
+                tasks = listOf(cmdTask),
+                swarm = swarm,
+                agentTree = tree,
+            ),
+        )
     }
 }

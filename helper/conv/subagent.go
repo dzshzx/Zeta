@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -62,6 +63,7 @@ type subagentHost struct {
 	hasTask          func(id string) bool
 	runState         func() (hasProc, busy bool, backgroundTasks int)
 	lookupSwarm      func(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool)
+	lookupAgentTree  func(nodeID string) (sessionproto.AgentTreeNode, bool)
 	onForkedCommand  func(taskID, name string, at int64)
 	onForkedFinished func(taskID string, failed bool, at int64)
 	onMarkSubagent   func(toolUse, taskID string)
@@ -86,14 +88,17 @@ func newSubagentObserver(h subagentHost) subagentObserver {
 }
 
 // subagentLog 是一个子代理：归约前的内容、读记录的进度，和看着它的客户端。
+// 内部优先按规范 AgentID 索引；早开但尚未解析出 AgentID 时暂以发起 callID 索引，关联后迁入规范键。
 type subagentLog struct {
-	toolUseID string
-	t         subagentTranscript
-	used      int
-	failure   string // 上次没读成的原因
-	running   bool
+	key     string // s.logs 中的当前键（规范 AgentID 或尚未关联时的 callID）
+	agentID string // 已知的规范子代理 ID
+	callID  string // 主列表或父子代理发起它的 tool_use 调用 ID
+	t       subagentTranscript
+	used    int
+	failure string // 上次没读成的原因
+	running bool
 
-	watchers map[int]*subagentWatcher // 看着它的客户端
+	watchers map[int]*subagentWatcher // 看着它的客户端（各自记订阅时的 toolUseID 回推）
 
 	reading  bool        // 正在读：同一个子代理不同时读两份，偏移才接得上
 	timer    *time.Timer // 下一次读
@@ -102,9 +107,11 @@ type subagentLog struct {
 	readSeen []json.RawMessage // 上次读完时的条目，看这次读完变没变
 	call     *agentCall        // 发起它的 Agent 调用的参数，记录还没读到时先用它说话；还没找到时为 nil
 
-	// swarmMember：通过本对话 swarm 名册成员会话号打开的子代理查看页
+	// swarmMember：通过本对话 swarm 名册成员会话号打开（或命中名册）的子代理查看页
 	swarmMember bool
 	swarm       swarmMemberView
+	// treeNode：执行树中对应的最新节点状态与元信息（如 /boost 或多层子代理）
+	treeNode *sessionproto.AgentTreeNode
 
 	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
 	answerImages  map[string]*sessionproto.MarkdownImages
@@ -121,9 +128,10 @@ type cachedConvLinks struct {
 
 // subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
 type subagentWatcher struct {
-	started bool
-	items   []json.RawMessage
-	status  []byte
+	toolUseID string
+	started   bool
+	items     []json.RawMessage
+	status    []byte
 }
 
 // subagentStatus 是 conv.subagent 里除条目之外的部分（见 docs/core.md）。
@@ -157,18 +165,18 @@ type subagentMsg struct {
 	subagentStatus
 }
 
-// log 是 Agent 调用 toolUseID 发起的子代理；没看过时新建，只留最近看的几个（有人看着的不收）。
-func (s *subagentObserver) log(toolUseID string) *subagentLog {
+// log 按键获取或新建一个子代理查看状态；只留最近看的几个（有人看着的不收）。
+func (s *subagentObserver) log(key string) *subagentLog {
 	if s.logs == nil {
 		s.logs = map[string]*subagentLog{}
 	}
 	s.used++
-	if l := s.logs[toolUseID]; l != nil {
+	if l := s.logs[key]; l != nil {
 		l.used = s.used
 		return l
 	}
-	l := &subagentLog{toolUseID: toolUseID, used: s.used, watchers: map[int]*subagentWatcher{}}
-	s.logs[toolUseID] = l
+	l := &subagentLog{key: key, used: s.used, watchers: map[int]*subagentWatcher{}}
+	s.logs[key] = l
 	for len(s.logs) > subagentMaxLogs {
 		var oldest *subagentLog
 		for _, x := range s.logs {
@@ -179,20 +187,140 @@ func (s *subagentObserver) log(toolUseID string) *subagentLog {
 		if oldest == nil {
 			break
 		}
-		delete(s.logs, oldest.toolUseID)
+		delete(s.logs, oldest.key)
 	}
 	return l
 }
 
-// agentID 是子代理 l 的 id：记录的 meta 里有就用它，swarm 成员直接用成员会话号，没有时用输出流里见过的；都没有时为空。
+// resolveLog 通过规范 AgentID、发起 callID 或任一订阅者持有的 toolUseID 查找已有 subagentLog。
+func (s *subagentObserver) resolveLog(id string) *subagentLog {
+	if id == "" || len(s.logs) == 0 {
+		return nil
+	}
+	if l := s.logs[id]; l != nil {
+		return l
+	}
+	if aid := s.ids.get(id); aid != "" {
+		if l := s.logs[aid]; l != nil {
+			return l
+		}
+	}
+	for _, l := range s.logs {
+		if l.agentID == id || l.callID == id {
+			return l
+		}
+		for _, w := range l.watchers {
+			if w.toolUseID == id {
+				return l
+			}
+		}
+	}
+	return nil
+}
+
+// promoteToCanonical 将早开暂存于 callID 下的 subagentLog 迁入或合并到规范 AgentID 键下，
+// 确保聊天步骤（callID）与看板直开（UUID）共享同一状态与实时事件流。
+func (s *subagentObserver) promoteToCanonical(l *subagentLog, agentID string) *subagentLog {
+	if l == nil || agentID == "" {
+		return l
+	}
+	l.agentID = agentID
+	l.t.agentID = agentID
+	if l.key == agentID {
+		return l
+	}
+	if s.logs == nil {
+		s.logs = map[string]*subagentLog{}
+	}
+	oldKey := l.key
+	if existing := s.logs[agentID]; existing != nil && existing != l {
+		mergeSubagentLog(existing, l, agentID)
+		delete(s.logs, oldKey)
+		return existing
+	}
+	delete(s.logs, oldKey)
+	l.key = agentID
+	s.logs[agentID] = l
+	return l
+}
+
+func mergeSubagentLog(existing, l *subagentLog, agentID string) {
+	if existing.callID == "" {
+		existing.callID = l.callID
+	}
+	if existing.call == nil {
+		existing.call = l.call
+	}
+	if !existing.swarmMember && l.swarmMember {
+		existing.swarmMember = true
+		existing.swarm = l.swarm
+	}
+	if existing.treeNode == nil && l.treeNode != nil {
+		existing.treeNode = l.treeNode
+	}
+	for client, w := range l.watchers {
+		if _, exists := existing.watchers[client]; !exists {
+			existing.watchers[client] = w
+		}
+	}
+	clear(l.watchers)
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+	if (!existing.t.loaded && l.t.loaded) || l.t.offset > existing.t.offset {
+		prevLive := existing.t.liveEvents
+		existing.t = l.t
+		existing.t.agentID = agentID
+		existing.failure = l.failure
+		existing.answerImages = l.answerImages
+		existing.answerStatted = l.answerStatted
+		existing.convLinks = l.convLinks
+		existing.convLinkStatted = l.convLinkStatted
+		for _, ev := range prevLive {
+			existing.t.observeLive(ev)
+		}
+		return
+	}
+	for _, ev := range l.t.liveEvents {
+		existing.t.observeLive(ev)
+	}
+	if existing.failure == "" && !existing.t.loaded && l.failure != "" {
+		existing.failure = l.failure
+	}
+}
+
+// allSessions 返回当前会话、分支原会话及 /clear 之前用过的全部去重会话号列表。
+func (s *subagentObserver) allSessions() []string {
+	var sessions []string
+	if s.host.sessions != nil {
+		sessions = append(sessions, s.host.sessions()...)
+	}
+	for _, ps := range s.pastSessions {
+		if ps != "" && !slices.Contains(sessions, ps) {
+			sessions = append(sessions, ps)
+		}
+	}
+	return sessions
+}
+
+// agentID 是子代理 l 的规范 id：依次看已知 agentID、记录的 meta、swarm 成员会话号与输出流映射。
 func (s *subagentObserver) agentID(l *subagentLog) string {
+	if l.agentID != "" {
+		return l.agentID
+	}
 	if l.t.meta != nil && l.t.meta.AgentID != "" {
 		return l.t.meta.AgentID
 	}
-	if l.swarmMember {
-		return l.toolUseID
+	if l.swarmMember && fsutil.IsSessionID(l.key) {
+		return l.key
 	}
-	return s.ids.get(l.toolUseID)
+	if l.callID != "" {
+		if aid := s.ids.get(l.callID); aid != "" {
+			return aid
+		}
+	}
+	return s.ids.get(l.key)
 }
 
 // outcome 是子代理 l 的结局：completed、failed、stopped，还没结束时为空。以输出流里报的为准，没报过就看记录的 meta。
@@ -208,10 +336,12 @@ func (s *subagentObserver) outcome(l *subagentLog) string {
 	switch m := l.t.meta; {
 	case m == nil:
 		return ""
+	case m.Failed:
+		return sessionproto.SubagentFailed
 	case m.Stopped:
-		return "stopped"
+		return sessionproto.SubagentStopped
 	case m.Finished:
-		return "completed"
+		return sessionproto.SubagentCompleted
 	}
 	return ""
 }
@@ -239,47 +369,124 @@ func (s *subagentObserver) stopTimers() {
 	}
 }
 
-// watch：客户端 client 开始（watch）或停止看 Agent 调用 toolUseID 发起的子代理（或当前对话 swarm 名册里的成员会话号）。
+// watch：客户端 client 开始（watch）或停止看 Agent 调用 toolUseID 发起的子代理（或当前对话执行树 / swarm 名册内的任意后代会话号）。
 // 开始时先推一份整份的，再接着读记录；再发一次开始也是从整份重来。
 func (s *subagentObserver) watch(client int, toolUseID string, watch bool) error {
 	if toolUseID == "" {
 		return errors.New("缺 tool_use_id")
 	}
 	if !watch {
-		if l := s.logs[toolUseID]; l != nil {
+		if l := s.resolveLog(toolUseID); l != nil {
 			s.unwatch(l, client)
 		}
 		return nil
 	}
-	swarmMember, swarm, err := s.resolveSwarmSubagent(toolUseID)
+	desc, err := s.resolveDescendant(toolUseID)
 	if err != nil {
 		return err
 	}
-	l := s.log(toolUseID)
-	if swarmMember {
-		l.swarmMember = true
-		l.swarm = swarm
+	l := s.resolveLog(cmp.Or(desc.agentID, toolUseID))
+	if l == nil && desc.agentID != "" {
+		l = s.resolveLog(toolUseID)
 	}
-	l.watchers[client] = &subagentWatcher{}
+	if l == nil {
+		l = s.log(cmp.Or(desc.agentID, toolUseID))
+	}
+	if desc.agentID != "" {
+		l = s.promoteToCanonical(l, desc.agentID)
+	}
+	if desc.callID != "" && l.callID == "" {
+		l.callID = desc.callID
+	}
+	if desc.swarmMember {
+		l.swarmMember = true
+		l.swarm = desc.swarm
+	}
+	if desc.treeNode != nil {
+		cp := *desc.treeNode
+		l.treeNode = &cp
+	}
+	l.watchers[client] = &subagentWatcher{toolUseID: toolUseID}
 	s.publish(l)
 	s.readNow(l)
 	return nil
 }
 
-// resolveSwarmSubagent 在 toolUseID 不属于普通子代理且为合法会话号时，严格校验它位于本对话当前 swarm 名册中；
-// 不在名册中时拒绝越权读取。
-func (s *subagentObserver) resolveSwarmSubagent(toolUseID string) (bool, swarmMemberView, error) {
-	if s.isNormalSubagent(toolUseID) || !fsutil.IsSessionID(toolUseID) {
-		return false, swarmMemberView{}, nil
+type resolvedDescendant struct {
+	agentID     string
+	callID      string
+	swarmMember bool
+	swarm       swarmMemberView
+	treeNode    *sessionproto.AgentTreeNode
+}
+
+// resolveDescendant 解析订阅入口 toolUseID：
+// - 若为普通子代理 callID，关联已知 AgentID 并顺带补齐执行树 / swarm 视图；
+// - 若为合法会话号或执行树节点 ID 且不属于普通 callID，统一核对协同工作板名册与多代理执行树归属，拒绝越权读取。
+func (s *subagentObserver) resolveDescendant(toolUseID string) (resolvedDescendant, error) {
+	if s.isNormalSubagent(toolUseID) {
+		return s.resolveNormalDescendant(toolUseID), nil
 	}
-	if s.host.lookupSwarm == nil {
-		return false, swarmMemberView{}, errors.New("成员不在当前对话的协同工作板名册中")
+	return s.resolveTreeOrSwarmDescendant(toolUseID)
+}
+
+func (s *subagentObserver) resolveNormalDescendant(toolUseID string) resolvedDescendant {
+	aid := s.ids.get(toolUseID)
+	if aid == "" && s.host.subagentID != nil {
+		aid = s.host.subagentID(toolUseID)
 	}
-	snap, member, ok := s.host.lookupSwarm(toolUseID)
-	if !ok {
-		return false, swarmMemberView{}, errors.New("成员不在当前对话的协同工作板名册中")
+	if aid == "" && fsutil.IsSessionID(toolUseID) {
+		aid = toolUseID
 	}
-	return true, swarmMemberViewOf(snap, member), nil
+	res := resolvedDescendant{agentID: aid, callID: toolUseID}
+	if aid != "" {
+		s.enrichDescendant(&res, aid)
+	}
+	return res
+}
+
+func (s *subagentObserver) resolveTreeOrSwarmDescendant(toolUseID string) (resolvedDescendant, error) {
+	if !fsutil.IsSessionID(toolUseID) {
+		if node, ok := s.lookupTreeNode(toolUseID); ok {
+			return resolvedDescendant{
+				agentID:  toolUseID,
+				callID:   s.ids.keyOf(toolUseID),
+				treeNode: &node,
+			}, nil
+		}
+		return resolvedDescendant{callID: toolUseID}, nil
+	}
+	var res resolvedDescendant
+	if !s.enrichDescendant(&res, toolUseID) {
+		return resolvedDescendant{}, locales.Err("errSubagentNotInTree")
+	}
+	res.agentID = toolUseID
+	res.callID = s.ids.keyOf(toolUseID)
+	return res, nil
+}
+
+func (s *subagentObserver) lookupTreeNode(id string) (sessionproto.AgentTreeNode, bool) {
+	if s.host.lookupAgentTree == nil {
+		return sessionproto.AgentTreeNode{}, false
+	}
+	return s.host.lookupAgentTree(id)
+}
+
+func (s *subagentObserver) enrichDescendant(res *resolvedDescendant, id string) bool {
+	matched := false
+	if s.host.lookupSwarm != nil {
+		if snap, member, ok := s.host.lookupSwarm(id); ok {
+			res.swarmMember = true
+			res.swarm = swarmMemberViewOf(snap, member)
+			matched = true
+		}
+	}
+	if node, ok := s.lookupTreeNode(id); ok {
+		cp := node
+		res.treeNode = &cp
+		matched = true
+	}
+	return matched
 }
 
 func (s *subagentObserver) isNormalSubagent(toolUseID string) bool {
@@ -318,16 +525,48 @@ func (s *subagentObserver) syncSwarm(snap *sessionproto.SwarmSnapshot) {
 		return
 	}
 	for _, l := range s.logs {
-		if !l.swarmMember {
+		aid := s.agentID(l)
+		if aid == "" {
 			continue
 		}
-		m, ok := snap.MemberByConversationID(l.toolUseID)
+		m, ok := snap.MemberByConversationID(aid)
 		if !ok {
 			continue
 		}
+		l.swarmMember = true
 		next := swarmMemberViewOf(snap, m)
 		changed := !next.equal(l.swarm)
 		l.swarm = next
+		if changed && len(l.watchers) > 0 {
+			s.publish(l)
+			s.follow(l)
+		}
+	}
+}
+
+// syncAgentTree 在执行树快照更新时同步正在查看的子代理节点状态与元信息，推动查看页刷新。
+func (s *subagentObserver) syncAgentTree(snap *sessionproto.AgentTreeSnapshot) {
+	if snap == nil || len(s.logs) == 0 {
+		return
+	}
+	for _, l := range s.logs {
+		aid := s.agentID(l)
+		if aid == "" {
+			continue
+		}
+		n, ok := snap.NodeByID(aid)
+		if !ok {
+			continue
+		}
+		changed := l.treeNode == nil ||
+			l.treeNode.Status != n.Status ||
+			l.treeNode.Killed != n.Killed ||
+			l.treeNode.Model != n.Model ||
+			l.treeNode.Label != n.Label ||
+			l.treeNode.TypeName != n.TypeName ||
+			l.treeNode.Steps != n.Steps
+		cp := n
+		l.treeNode = &cp
 		if changed && len(l.watchers) > 0 {
 			s.publish(l)
 			s.follow(l)
@@ -369,15 +608,7 @@ func (s *subagentObserver) read(l *subagentLog) {
 	if len(l.watchers) == 0 {
 		return
 	}
-	var sessions []string
-	if s.host.sessions != nil {
-		sessions = s.host.sessions()
-	}
-	for _, ps := range s.pastSessions {
-		if !slices.Contains(sessions, ps) {
-			sessions = append(sessions, ps)
-		}
-	}
+	sessions := s.allSessions()
 	var readFn func(SubagentRequest) (SubagentResult, error)
 	if s.host.reader != nil {
 		readFn = s.host.reader()
@@ -389,9 +620,10 @@ func (s *subagentObserver) read(l *subagentLog) {
 		return
 	}
 	// 输出流里没见过（载入历史后再看）时用那一步结果里带的
+	lookupKey := cmp.Or(l.callID, l.key)
 	var fallbackID string
 	if s.host.subagentID != nil {
-		fallbackID = s.host.subagentID(l.toolUseID)
+		fallbackID = s.host.subagentID(lookupKey)
 	}
 	var cwd string
 	if s.host.cwd != nil {
@@ -400,7 +632,7 @@ func (s *subagentObserver) read(l *subagentLog) {
 	req := SubagentRequest{
 		Offset:   l.t.offset,
 		Line:     l.t.line,
-		ToolUse:  l.toolUseID,
+		ToolUse:  lookupKey,
 		AgentID:  cmp.Or(s.agentID(l), fallbackID),
 		Sessions: sessions,
 		Cwd:      cwd,
@@ -410,17 +642,19 @@ func (s *subagentObserver) read(l *subagentLog) {
 		res, err := readFn(req)
 		s.host.do(func() {
 			l.reading = false
+			if s.logs[l.key] != l || len(l.watchers) == 0 {
+				return
+			}
 			if err != nil {
 				l.failure = err.Error()
 			} else {
-				l.failure = ""
-				if res.Reset || (l.t.file != "" && res.File != l.t.file) {
-					l.answerImages = nil
-					l.answerStatted = nil
-					l.convLinks = nil
-					l.convLinkStatted = nil
+				if res.Meta.AgentID != "" {
+					l = s.promoteToCanonical(l, res.Meta.AgentID)
+					if s.logs[l.key] != l || len(l.watchers) == 0 {
+						return
+					}
 				}
-				l.t.applyRead(res)
+				applySubagentReadResult(l, req.Offset, res)
 			}
 			s.publish(l)
 			s.schedule(l)
@@ -428,8 +662,28 @@ func (s *subagentObserver) read(l *subagentLog) {
 	}()
 }
 
+func applySubagentReadResult(l *subagentLog, reqOffset int64, res SubagentResult) {
+	if !res.Missing && !res.Reset && l.t.loaded && !l.t.missing && l.t.file != "" && res.File == l.t.file && reqOffset != l.t.offset {
+		if res.Offset <= l.t.offset || reqOffset != 0 {
+			return
+		}
+		res.Reset = true
+	}
+	l.failure = ""
+	if res.Reset || (l.t.file != "" && res.File != l.t.file) {
+		l.answerImages = nil
+		l.answerStatted = nil
+		l.convLinks = nil
+		l.convLinkStatted = nil
+	}
+	l.t.applyRead(res)
+}
+
 // schedule：读完一次后定下一次。后面还有没读完的马上接着读；收齐了就停；否则按节奏等一会儿再读。
 func (s *subagentObserver) schedule(l *subagentLog) {
+	if l.reading || s.logs[l.key] != l {
+		return
+	}
 	_, _, _, changed := rawDelta(l.readSeen, l.items)
 	l.readSeen = l.items
 	if changed {
@@ -447,6 +701,10 @@ func (s *subagentObserver) schedule(l *subagentLog) {
 	if subagentSettled(l) {
 		return
 	}
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
 	var t *time.Timer
 	t = time.AfterFunc(s.currentPace().delay(l.running, l.idle), func() {
 		s.host.do(func() {
@@ -454,14 +712,18 @@ func (s *subagentObserver) schedule(l *subagentLog) {
 				return
 			}
 			l.timer = nil
+			if s.logs[l.key] != l || l.reading {
+				return
+			}
 			s.read(l)
 		})
 	})
 	l.timer = t
 }
 
-// outcomeAndRunning 是子代理 l 的结局和在不在跑。结局依次看输出流报的、记录的 meta、发起它的技能那一步的结果
-// （skillOutcome）。没有结局的子代理在对话的进程活着、在回答或有后台任务时算在跑（前台的在回答里，后台的在后台任务里）。
+// outcomeAndRunning 是子代理 l 的结局和在不在跑。
+// 优先信任 swarm 成员视图与执行树节点自身状态（不再按主会话 busy/bgTasks 猜测）；
+// 其余引擎沿用输出流结局、记录 meta 与 skillOutcome。
 func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 	outcome := s.outcome(l)
 	var hasProc, busy bool
@@ -475,8 +737,28 @@ func (s *subagentObserver) outcomeAndRunning(l *subagentLog) (string, bool) {
 		}
 		return outcome, hasProc && l.swarm.status == "working"
 	}
-	if outcome == "" && s.host.mainItems != nil {
-		outcome = skillOutcome(s.host.mainItems(), l.toolUseID)
+	if l.treeNode != nil {
+		aid := s.agentID(l)
+		if aid != "" && s.active.get(aid) != "" {
+			return "", hasProc
+		}
+		if outcome == "" {
+			switch l.treeNode.Status {
+			case sessionproto.AgentNodeCompleted:
+				outcome = sessionproto.SubagentCompleted
+			case sessionproto.AgentNodeFailed:
+				outcome = sessionproto.SubagentFailed
+			case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+				outcome = sessionproto.SubagentStopped
+			}
+		}
+		if outcome == "" && s.host.mainItems != nil && l.callID != "" {
+			outcome = skillOutcome(s.host.mainItems(), l.callID)
+		}
+		return outcome, outcome == "" && hasProc && l.treeNode.Status == sessionproto.AgentNodeRunning
+	}
+	if outcome == "" && s.host.mainItems != nil && l.callID != "" {
+		outcome = skillOutcome(s.host.mainItems(), l.callID)
 	}
 	return outcome, outcome == "" && hasProc && (busy || bgTasks > 0)
 }
@@ -495,12 +777,13 @@ func (s *subagentObserver) publish(l *subagentLog) {
 	for i, it := range items {
 		l.items[i] = raw(it)
 	}
+	nodeWaiting := l.treeNode != nil && l.treeNode.Status == sessionproto.AgentNodeWaiting
 	status := subagentStatus{
 		Prompt: l.t.prompt, ToolUses: l.t.toolUses(), Running: l.running, Loaded: l.t.loaded,
 		Missing: l.t.missing && l.t.meta == nil, Failure: l.failure, File: l.t.file, Skipped: l.t.skipped, Outcome: outcome,
 		SwarmStatus: l.swarm.status,
 	}
-	status.State = subagentState(status)
+	status.State = subagentStateWithWaiting(status, nodeWaiting)
 	s.fillStatus(l, &status)
 	encoded := raw(status)
 	var leanItems []json.RawMessage
@@ -525,7 +808,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 			watchItems = leanItems
 		}
 		if msg := w.next(watchItems, encoded); msg != nil {
-			msg.Type, msg.Conv, msg.ToolUseID, msg.subagentStatus = "conv.subagent", name, l.toolUseID, status
+			msg.Type, msg.Conv, msg.ToolUseID, msg.subagentStatus = "conv.subagent", name, cmp.Or(w.toolUseID, l.key), status
 			s.host.send(client, msg)
 		}
 	}
@@ -609,6 +892,10 @@ func (r *recent) put(key, value string) {
 // 读失败了是 read_failed；记录文件没有时是 missing；再看结局；swarm 成员在看板上等着被唤醒的是 waiting；
 // 其余不在跑又不知道结局的，是进程没等它做完就没了。
 func subagentState(s subagentStatus) string {
+	return subagentStateWithWaiting(s, false)
+}
+
+func subagentStateWithWaiting(s subagentStatus, nodeWaiting bool) string {
 	switch {
 	case s.Running:
 		return sessionproto.SubagentRunning
@@ -623,7 +910,7 @@ func subagentState(s subagentStatus) string {
 	case sessionproto.SubagentCompleted, sessionproto.SubagentFailed, sessionproto.SubagentStopped:
 		return s.Outcome
 	}
-	if s.SwarmStatus == "waiting" {
+	if s.SwarmStatus == "waiting" || nodeWaiting {
 		return sessionproto.SubagentWaiting
 	}
 	return sessionproto.SubagentUnfinished

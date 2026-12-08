@@ -159,7 +159,7 @@ func (h *harness) subagentView(client int, toolUse string) ([]any, map[string]an
 // coreSubagentItems 是核心里这个子代理现在的条目（和客户端拼出来的比）。
 func coreSubagentItems(c *Conversation, toolUse string) []any {
 	v, _ := c.Call(func() (any, error) {
-		l := c.subagents.logs[toolUse]
+		l := c.subagents.resolveLog(toolUse)
 		if l == nil {
 			return []byte("[]"), nil
 		}
@@ -297,7 +297,7 @@ func TestSubagentLiveEventsAndDedup(t *testing.T) {
 	file = foundSubagent(150, 3, false, 0, toolUseEvent, toolDoneEvent)
 	mu.Unlock()
 	waitFor(t, "记录追上输出流", func() bool {
-		v, _ := c.Call(func() (any, error) { return len(c.subagents.logs["toolu_1"].t.liveEvents), nil })
+		v, _ := c.Call(func() (any, error) { return len(c.subagents.resolveLog("toolu_1").t.liveEvents), nil })
 		return v == 0
 	})
 	h.settle(c)
@@ -615,7 +615,7 @@ func TestSubagentState(t *testing.T) {
 // 连 meta 都没读到时整份用调用的参数。
 func TestSubagentShowsTheModelAndEffortItActuallyUsed(t *testing.T) {
 	obs := subagentObserver{}
-	l := &subagentLog{toolUseID: "toolu_1", call: &agentCall{Model: "opus", Effort: "high"}}
+	l := &subagentLog{key: "toolu_1", callID: "toolu_1", call: &agentCall{Model: "opus", Effort: "high"}}
 	meta := func() *SubagentMeta {
 		var s subagentStatus
 		obs.fillStatus(l, &s)

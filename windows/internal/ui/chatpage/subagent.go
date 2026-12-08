@@ -83,8 +83,12 @@ func subagentState(s chat.Subagent) (string, widget.StatusTone) {
 	switch s.State {
 	case sessionproto.SubagentRunning:
 		return taskState(tasks.StateRunning, false)
+	case sessionproto.SubagentWaiting:
+		return locales.SubagentStateWaiting(), widget.StatusNeutral
 	case sessionproto.SubagentCompleted, sessionproto.SubagentFailed, sessionproto.SubagentStopped:
 		return taskState(tasks.State(s.State), false)
+	case sessionproto.AgentNodeKilled:
+		return locales.SubagentStateKilled(), widget.StatusDisabled
 	case sessionproto.SubagentReadFailed:
 		return locales.SubagentStateReadFailed(), widget.StatusError
 	case sessionproto.SubagentMissing:

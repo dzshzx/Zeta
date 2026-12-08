@@ -59,7 +59,11 @@ func (agyHarness) RelayOps(home string) claudecfg.RelayOps {
 }
 
 func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
-	artifacts, swarm, liveUsage := new(agystore.ArtifactReader), agystore.NewSwarmReader(nil), agystore.NewUsageReader()
+	sharedCache := agystore.NewSharedCache()
+	artifacts := new(agystore.ArtifactReader)
+	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
+	agentTree := agystore.NewAgentTreeReader(sharedCache, nil)
+	liveUsage := agystore.NewUsageReaderWithTree(agentTree)
 	settings := e.Agy + "/settings.json"
 	toolPermission := (&DefaultModeCache{Path: settings, Parse: claudecfg.AgyToolPermissionFromSettings}).Get
 	quota := h.Quota(e)
@@ -73,6 +77,15 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 			return agystore.ReadArtifact(e.Agy, session, name)
 		},
 		Swarm: func(session string) *sessionproto.SwarmSnapshot { return swarm.Read(e.Agy, session) },
+		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+			if includeMessages {
+				return agentTree.Read(e.Agy, session)
+			}
+			return agentTree.ReadSummary(e.Agy, session)
+		},
+		ReadAgentTreeMessage: func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
+			return agentTree.ReadMessageContent(e.Agy, sessions, nodeID, messageID)
+		},
 		LiveUsage: func(session string) *ctxusage.ExternalUsage {
 			u := liveUsage.ReadSession(e.Agy, session)
 			if u == nil {

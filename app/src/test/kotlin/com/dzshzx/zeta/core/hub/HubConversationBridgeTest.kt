@@ -1131,7 +1131,7 @@ class HubConversationBridgeTest {
             conversations =
                 listOf(
                     ZetaHubProtocol.parseObject(
-                        """{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}""",
+                        """{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}""",
                     ),
                 ),
             deltaSeq = 2L,
@@ -1270,7 +1270,7 @@ class HubConversationBridgeTest {
                 val seq = if (openedFlag.get()) 2L else 1L
                 ZetaHubProtocol.decodeDelta(
                     ZetaHubProtocol.parseObject(
-                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
+                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
                     ),
                 )
             }
@@ -1317,7 +1317,7 @@ class HubConversationBridgeTest {
                 val seq = if (busy) 2L else 1L
                 ZetaHubProtocol.decodeDelta(
                     ZetaHubProtocol.parseObject(
-                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":$busy,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}""",
+                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":$busy,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}""",
                     ),
                 )
             }

@@ -5,9 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
+import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -154,13 +157,26 @@ class Conversation(
     val busy: Boolean
         get() = !slots.released && (slots.busyCore || slots.sending || slots.turnRunning)
 
-    /** 协同工作板里正在工作的成员数。 */
+    /** 协同工作板里正在工作的成员数（无存活进程时为 0）。 */
     val swarmWorkingCount: Int
-        get() = if (slots.released) 0 else slots.swarm?.workingCount ?: 0
+        get() = if (slots.released || !slots.process) 0 else slots.swarm?.workingCount ?: 0
 
-    /** 还在跑的后台任务数（后台命令、后台子代理、监视器、协同工作板工作中成员）。 */
+    /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。 */
+    val activeTasks: Int
+        get() =
+            if (slots.released) 0
+            else
+                dedupActiveTasks(
+                    activeTasks = slots.activeTasks,
+                    process = slots.process,
+                    tasks = slots.tasks,
+                    swarm = slots.swarm,
+                    agentTree = slots.agentTree,
+                )
+
+    /** 还在跑的后台任务数（优先使用中枢去重后的 [activeTasks]）。 */
     val backgroundTasks: Int
-        get() = if (slots.released) 0 else slots.tasks.count { it.running } + swarmWorkingCount
+        get() = activeTasks
 
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
     val tasks = BackgroundTasks { if (slots.released) emptyList() else slots.tasks }
@@ -365,6 +381,10 @@ class Conversation(
 
     /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
     var swarmBoard by mutableStateOf<SwarmPage?>(null)
+        private set
+
+    /** 看着的多代理执行树看板快照（中枢 `agent_tree` 返回的投影并本地化好的只读快照）。 */
+    var agentTreeBoard by mutableStateOf<AgentTreePage?>(null)
         private set
 
     private val main = MainHandler()
@@ -615,6 +635,10 @@ class Conversation(
     val swarm: SwarmState?
         get() = slots.swarm
 
+    /** 多代理执行树慢变摘要（`conv.state.agent_tree`）。 */
+    val agentTree: ChatAgentTree?
+        get() = slots.agentTree
+
     /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，Claude Code 对话传 null。 */
     fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
         hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
@@ -796,6 +820,36 @@ class Conversation(
         hubBridge?.watchSwarm(this, watching, member)
     }
 
+    /** 看板开着（[on]）时订阅多代理执行树推送，关了就停。 */
+    fun watchAgentTree(on: Boolean, nodeId: String = "") {
+        if (!on) agentTreeBoard = null
+        hubBridge?.watchAgentTree(this, on, nodeId)
+    }
+
+    /** 按节点筛选刷新多代理执行树看板快照（空串表示全部）。 */
+    fun fetchAgentTreeBoard(nodeId: String = "") {
+        hubBridge?.fetchAgentTree(this, nodeId)
+    }
+
+    /** 按需拉取执行树内单条消息的全文（`agent_tree.message` RPC）。 */
+    fun loadAgentTreeMessage(
+        nodeId: String,
+        messageId: String,
+        onDone: (AgentTreeMessageContent?, Throwable?) -> Unit,
+    ) {
+        val bridge = hubBridge
+        if (bridge == null) {
+            onDone(null, IllegalStateException(Strings.coreConvHostLost()))
+            return
+        }
+        bridge.loadAgentTreeMessage(
+            conversation = this,
+            nodeId = nodeId,
+            messageId = messageId,
+            onResult = onDone,
+        )
+    }
+
     /** 不在聊天页上时也要中枢推这个对话的实时内容（条目、忙闲、确认）：开始看时 [watching] 为真，不看了为假，和开始时成对调用。 */
     fun watchLive(watching: Boolean) {
         hubBridge?.watchLive(this, watching)
@@ -854,6 +908,16 @@ class Conversation(
     /** 直接设置协同工作板快照（供测试和截图使用）。 */
     fun mirrorSwarmBoard(page: SwarmPage?) {
         swarmBoard = page
+    }
+
+    /** 看着的多代理执行树看板快照有了变化。 */
+    internal fun coreAgentTreeBoard(page: AgentTreePage) {
+        main.post { agentTreeBoard = page }
+    }
+
+    /** 直接设置多代理执行树看板快照（供测试和截图使用）。 */
+    fun mirrorAgentTreeBoard(page: AgentTreePage?) {
+        agentTreeBoard = page
     }
 
     /** 看着的后台任务输出有了变化。 */
@@ -946,6 +1010,7 @@ class Conversation(
         if (effects.clearSubagentsAndSwarm) {
             subagents = emptyMap()
             swarmBoard = null
+            agentTreeBoard = null
             toolDetailCache.clear()
         }
         effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
@@ -1020,6 +1085,8 @@ class Conversation(
         var recalledCore by mutableStateOf(initial.view.state.recalled)
         var artifacts by mutableStateOf(initial.view.state.artifacts)
         var swarm by mutableStateOf(initial.view.state.swarm)
+        var agentTree by mutableStateOf(initial.view.state.agentTree)
+        var activeTasks by mutableStateOf(initial.view.state.activeTasks)
 
         var model by mutableStateOf(initial.view.state.model)
         var modelFromSession by mutableStateOf(initial.view.state.modelFromSession)
@@ -1091,6 +1158,8 @@ class Conversation(
             setIfChanged(recalledCore, st.recalled) { recalledCore = it }
             setIfChanged(artifacts, st.artifacts) { artifacts = it }
             setIfChanged(swarm, st.swarm) { swarm = it }
+            setIfChanged(agentTree, st.agentTree) { agentTree = it }
+            setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
         }
 
         private fun publishComposer(st: ConvState) {

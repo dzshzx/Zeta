@@ -229,7 +229,7 @@ func (c *Client) ConversationByName(name string) *Conversation {
 
 func isConvPush(t string) bool {
 	switch t {
-	case "conv.state", "conv.items", "conv.turn", "conv.subagent", "conv.task_output", coreapi.EventConvSwarm:
+	case "conv.state", "conv.items", "conv.turn", "conv.subagent", "conv.task_output", coreapi.EventConvSwarm, coreapi.EventConvAgentTree:
 		return true
 	}
 	return false

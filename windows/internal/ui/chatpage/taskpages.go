@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,12 +19,13 @@ import (
 // 列表里点子代理直接是子代理页，任务详情页给后台命令和监视器用。
 // 它们盖住聊天窗格，返回键一层层退回去；跟着窗格走，换了对话就都关掉。
 
-// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，artifacts 是对话产物页，
-// doc 是点开的一份文档产物；都没有时是任务列表。
+// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，
+// agentTree 是多代理执行树与 /boost 流水线看板，artifacts 是对话产物页，doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
 	task      *taskView
 	agent     *subagentView
 	swarm     *swarmView
+	agentTree *agentTreeView
 	artifacts bool
 	doc       *artifactDoc
 }
@@ -59,7 +62,7 @@ func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	}
 }
 
-// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板；别的页没有。
+// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板或执行树；别的页没有。
 func (s subpage) watching() (chat.Target, bool) {
 	switch {
 	case s.agent != nil:
@@ -68,6 +71,8 @@ func (s subpage) watching() (chat.Target, bool) {
 		return chat.OutputTarget(s.task.id), true
 	case s.swarm != nil:
 		return chat.SwarmTarget(), true
+	case s.agentTree != nil:
+		return chat.AgentTreeTarget(), true
 	}
 	return chat.Target{}, false
 }
@@ -82,6 +87,9 @@ func (a *Page) back(p *chatPane) {
 	p.pages.stack = s[:len(s)-1]
 	if top.swarm != nil {
 		top.swarm.scope.Close()
+	}
+	if top.agentTree != nil {
+		top.agentTree.scope.Close()
 	}
 	target, ok := top.watching()
 	if !ok || slices.ContainsFunc(p.pages.stack, func(below subpage) bool {
@@ -118,6 +126,8 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 			a.taskPage(c, p, top.task)
 		case top.swarm != nil:
 			a.swarmPage(c, p, top.swarm)
+		case top.agentTree != nil:
+			a.agentTreePage(c, p, top.agentTree)
 		case top.doc != nil:
 			a.artifactDocPage(c, p, top.doc)
 		case top.artifacts:
@@ -130,25 +140,21 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 	return true
 }
 
-// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑或有协同工作板时出现，
-// 第一行说几个在运行，第二行是最新的那个在做什么；只有协同工作板时直接点进看板，否则进这个对话的后台任务列表。
+// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑、有协同工作板或有多代理执行树时出现，
+// 单一来源时一步直达对应看板，多来源共存时保持单条汇总并点进后台任务列表页。
 func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 	info, ok := taskStripSummary(p.state)
 	if !ok {
 		return
 	}
 	k := widget.Of(c)
-	dotTone := widget.StatusRunning
-	if info.alert {
-		dotTone = widget.StatusWarning
-	}
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 10, 4, stripContentX).Gap(8).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).FocusRingOffset(-2)
 		b.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					widget.StatusDot(c, dotTone, widget.StatusDotSM)
+					widget.StatusDot(c, info.tone, widget.StatusDotSM)
 					ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
 						TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				})
@@ -156,62 +162,157 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 			})
 			ui.Icon(c, widget.IconForward).Size(18, 18).TextColor(k.Tertiary).Shrink(0)
 		})
-		if info.directSwarm {
+		switch info.direct {
+		case stripDirectAgentTree:
+			b.OnClick(func() { a.openAgentTree(p) })
+		case stripDirectSwarm:
 			b.OnClick(func() { a.openSwarm(p) })
-		} else {
+		default:
 			b.OnClick(p.openTasks)
 		}
 	})
 }
 
+type stripDirect int
+
+const (
+	stripDirectTasks stripDirect = iota
+	stripDirectSwarm
+	stripDirectAgentTree
+)
+
 type taskStripInfo struct {
-	headline    string
-	detail      string
-	label       string
-	directSwarm bool
-	alert       bool
+	headline string
+	detail   string
+	label    string
+	direct   stripDirect
+	tone     widget.StatusTone
 }
 
 func taskStripSummary(s chat.State) (taskStripInfo, bool) {
-	if running := s.RunningTasks(); running > 0 {
-		var latest tasks.Task // 核心给的顺序：在跑的在前，新的在前
-		for _, t := range s.Tasks {
-			if t.Running() {
-				latest = t
-				break
-			}
+	active := s.ActiveBackgroundCount()
+	hasSwarm := hasSwarmEntry(s.Swarm)
+	hasTree := hasAgentTreeEntry(s)
+	hasExtra := hasExtraBackgroundTasks(s)
+
+	if hasTree && !hasSwarm && !hasExtra {
+		return agentTreeStripInfo(s, active), true
+	}
+	if hasSwarm && !hasTree && !hasExtra {
+		tone := widget.StatusNeutral
+		if active > 0 {
+			tone = widget.StatusRunning
 		}
-		detail := taskTitle(latest)
-		if p := tasks.SingleLine(latest.Progress); p != "" && p != detail {
-			detail += " · " + p
-		}
-		totalRunning := running + swarmWorkingCount(s.Swarm)
-		if hasSwarmEntry(s.Swarm) {
-			if st := tasks.SingleLine(swarmStateTitle(s.Swarm)); st != "" {
-				detail += " · " + st
-			}
+		if s.Swarm.AlertCount > 0 {
+			tone = widget.StatusWarning
 		}
 		return taskStripInfo{
-			headline: locales.TasksRunningStrip(totalRunning),
-			detail:   detail,
-			label:    locales.TasksView(),
+			headline: swarmStripHeadline(s.Swarm),
+			detail:   swarmStripDetail(s.Swarm),
+			label:    locales.SwarmOpen(),
+			direct:   stripDirectSwarm,
+			tone:     tone,
 		}, true
 	}
-	if !hasSwarmEntry(s.Swarm) {
-		return taskStripInfo{}, false
+	if !hasTree && !hasSwarm {
+		if active <= 0 {
+			return taskStripInfo{}, false
+		}
+		return taskStripInfo{
+			headline: locales.TasksRunningStrip(active),
+			detail:   runningTaskDetail(s.Tasks, nil),
+			label:    locales.TasksView(),
+			direct:   stripDirectTasks,
+			tone:     widget.StatusRunning,
+		}, true
 	}
-	direct := len(s.Tasks) == 0
-	label := locales.TasksView()
-	if direct {
-		label = locales.SwarmOpen()
+
+	lang := i18n.Locale()
+	alerts := totalStripAlerts(s, hasTree, hasSwarm)
+	if active > 0 {
+		tone := widget.StatusRunning
+		if alerts > 0 {
+			tone = widget.StatusWarning
+		}
+		return taskStripInfo{
+			headline: locales.TasksRunningStrip(active),
+			detail:   coexistRunningDetail(s, hasTree, hasSwarm, alerts, lang),
+			label:    locales.TasksView(),
+			direct:   stripDirectTasks,
+			tone:     tone,
+		}, true
 	}
 	return taskStripInfo{
-		headline:    swarmStripHeadline(s.Swarm),
-		detail:      swarmStripDetail(s.Swarm),
-		label:       label,
-		directSwarm: direct,
-		alert:       s.Swarm.AlertCount > 0,
+		headline: locales.TasksStripEnded(),
+		detail:   coexistEndedDetail(s, hasTree, hasSwarm, alerts, lang),
+		label:    locales.TasksView(),
+		direct:   stripDirectTasks,
+		tone:     widget.StatusNeutral,
 	}, true
+}
+
+func runningTaskDetail(list []tasks.Task, skip map[string]bool) string {
+	for _, t := range list {
+		if !t.Running() || (len(skip) > 0 && (skip[t.ID] || (t.ToolUseID != "" && skip[t.ToolUseID]))) {
+			continue
+		}
+		detail := taskTitle(t)
+		if p := tasks.SingleLine(t.Progress); p != "" && p != detail {
+			detail += " · " + p
+		}
+		return detail
+	}
+	return ""
+}
+
+func totalStripAlerts(s chat.State, hasTree, hasSwarm bool) int {
+	n := 0
+	if hasTree && s.AgentTree != nil {
+		n += s.AgentTree.AlertCount
+	}
+	if hasSwarm && s.Swarm != nil {
+		n += s.Swarm.AlertCount
+	}
+	return n
+}
+
+func coexistRunningDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang string) string {
+	var parts []string
+	extra := runningTaskDetail(s.Tasks, s.CoveredTaskIDs())
+	if extra != "" {
+		parts = append(parts, extra)
+	}
+	if hasTree {
+		treePart := agentTreeStateTitle(s.AgentTree, lang)
+		if extra == "" {
+			if act := agentTreeActiveDetail(s.AgentTree); act != "" {
+				treePart += " · " + act
+			}
+		}
+		parts = append(parts, treePart)
+	}
+	if hasSwarm {
+		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))
+	}
+	if alerts > 0 {
+		parts = append(parts, locales.SwarmAlertCount(alerts))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func coexistEndedDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang string) string {
+	var parts []string
+	if hasTree {
+		parts = append(parts, agentTreeStateTitle(s.AgentTree, lang))
+	}
+	if hasSwarm {
+		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))
+	}
+	if alerts > 0 {
+		parts = append(parts, locales.SwarmAlertCount(alerts))
+	}
+	parts = append(parts, locales.TasksStripViewRecords())
+	return strings.Join(parts, " · ")
 }
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
@@ -220,15 +321,19 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
-	list := p.state.Tasks // 核心给的顺序：在跑的在前，各自按开始时间新的在前
+	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；已归并到执行树或协同工作板的代理任务不再重复列出
 	running := false
 	widget.Body(c, "tasks", func() {
+		hasTree := hasAgentTreeEntry(p.state)
 		hasSwarm := hasSwarmEntry(p.state.Swarm)
+		if hasTree {
+			a.agentTreeEntryCard(c, p, p.state)
+		}
 		if hasSwarm {
 			a.swarmEntryCard(c, p, p.state.Swarm)
 		}
 		if len(list) == 0 {
-			if !hasSwarm {
+			if !hasTree && !hasSwarm {
 				noTasks(c)
 			}
 			return

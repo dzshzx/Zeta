@@ -178,6 +178,9 @@ type Chat struct {
 	Todos            OptionalField[[]Todo]                 `json:"todos,omitzero"`
 	Artifacts        OptionalField[[]coreapi.ArtifactInfo] `json:"artifacts,omitzero"`
 	Swarm            OptionalField[*ChatSwarm]             `json:"swarm,omitzero"`
+	AgentTree        OptionalField[*ChatAgentTree]         `json:"agent_tree,omitzero"`
+	ActiveTasks      int                                   `json:"active_tasks,omitempty"`
+	WatchedRev       uint64                                `json:"watched_rev,omitempty"`
 	Process          bool                                  `json:"process"`
 	Finished         []string                              `json:"finished"`
 	Composer         OptionalField[*Composer]              `json:"composer,omitzero"`
@@ -211,18 +214,19 @@ type chatFieldMask struct {
 	todos     bool
 	artifacts bool
 	swarm     bool
+	agentTree bool
 	prompts   bool
 	rawQueued bool
 }
 
 var allChatFields = chatFieldMask{
 	commands: true, composer: true, rawUsage: true, tasks: true, todos: true,
-	artifacts: true, swarm: true, prompts: true, rawQueued: true,
+	artifacts: true, swarm: true, agentTree: true, prompts: true, rawQueued: true,
 }
 
 func (m chatFieldMask) any() bool {
 	return m.commands || m.composer || m.rawUsage || m.tasks || m.todos ||
-		m.artifacts || m.swarm || m.prompts || m.rawQueued
+		m.artifacts || m.swarm || m.agentTree || m.prompts || m.rawQueued
 }
 
 func (c *Core) device(x sshlink.Host) Device {
@@ -348,6 +352,8 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		out.Handoff = &card
 	}
 	out.CanSwitchHarness = ch.Session.ID == "" && u.CanSwitchHarness
+	out.ActiveTasks = s.ActiveBackgroundCount()
+	out.WatchedRev = u.Revs.Watched
 
 	fillAndroidScalarFields(&out, s)
 	// fullItems 的调用方都用 ReadSince(0, 0, true) 读出 u，那份 Full 条目是锁内新克隆的，归这里独占
@@ -395,6 +401,9 @@ func fillEmptyChatFields(out *Chat, mask chatFieldMask) {
 	if mask.swarm {
 		out.Swarm = SomeField[*ChatSwarm](nil)
 	}
+	if mask.agentTree {
+		out.AgentTree = SomeField[*ChatAgentTree](nil)
+	}
 	if mask.composer {
 		out.Composer = SomeField[*Composer](nil)
 	}
@@ -429,6 +438,9 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 	}
 	if mask.swarm {
 		out.Swarm = SomeField(c.projectSwarm(out.Backend, s, locale))
+	}
+	if mask.agentTree {
+		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, locale))
 	}
 	if mask.commands {
 		out.Commands = SomeSlice(s.Commands)

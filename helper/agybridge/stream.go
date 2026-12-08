@@ -85,16 +85,17 @@ type toolImage struct {
 }
 
 type bgTask struct {
-	id           string
-	taskType     string
-	description  string
-	agentType    string
-	async        bool
-	idlePolls    int
-	failPolls    int
-	revivedAt    time.Time
-	lastProgress string
-	lastToolUses int
+	id            string
+	taskType      string
+	description   string
+	agentType     string
+	async         bool
+	idlePolls     int
+	failPolls     int
+	revivedAt     time.Time
+	lastACPUpdate time.Time
+	lastProgress  string
+	lastToolUses  int
 }
 
 type trackedTool struct {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -460,4 +461,99 @@ func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 	if h, tl, ok := readAnchors(f, res4.State.Offset+1024); ok || h != nil || tl != nil {
 		t.Fatalf("readAnchors beyond EOF should fail: ok=%v head=%v tail=%v", ok, h, tl)
 	}
+}
+
+func TestUsageReaderAndSessionGraphCoverSubagentsRegistryAndSharedCacheRace(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "88888888-1111-4222-8333-000000000001"
+	coordID := "88888888-1111-4222-8333-000000000002"
+	workerID := "88888888-1111-4222-8333-000000000003"
+	swarmID := "88888888-1111-4222-8333-000000000004"
+
+	// 仅通过 .system_generated/subagents/*.json 登记多层后代（无 invoke_subagent 结果且无 SQLite DB）
+	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Boost Coordinator", "SUBAGENT_STATE_ALIVE", 1)
+	writeSubagentReg(t, agyDir, coordID, workerID, "DeepCoderWorkerL0", "L0 Worker", "SUBAGENT_STATE_ALIVE", 2)
+
+	rootPath := writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:00:00Z","model":"gemini-4-neon-high","input_tokens":500,"cache_read_tokens":1000,"output_tokens":50}`,
+	)
+	writeTestTranscript(t, agyDir, coordID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:00:01Z","model":"gemini-4-hydrogen-high","input_tokens":300,"cache_read_tokens":600,"output_tokens":30}`,
+	)
+	writeTestTranscript(t, agyDir, workerID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:00:02Z","model":"gemini-4-carbon-high","input_tokens":200,"cache_read_tokens":400,"output_tokens":20}`,
+	)
+	writeTestTranscript(t, agyDir, swarmID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:00:03Z","model":"gemini-4-neon-medium","input_tokens":100,"cache_read_tokens":200,"output_tokens":10}`,
+	)
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, rootID), "swarm.json"), `{"version":1,"backend":"local","swarm_id":"s-usage"}`)
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, rootID), "members.json"),
+		`{"title":"Demo","members":{"coordinator":{"conversation_id":"`+rootID+`"},"w1":{"conversation_id":"`+swarmID+`","role":"builder"}}}`)
+
+	shared := NewSharedCache()
+	tree := NewAgentTreeReader(shared, nil)
+	sr := NewSwarmReaderWithCache(shared, nil)
+	urShared := NewUsageReaderWithTree(tree)
+	urIsolated := NewUsageReader()
+
+	for name, r := range map[string]*UsageReader{"shared": urShared, "isolated": urIsolated} {
+		got := r.ReadSession(agyDir, rootID)
+		if got == nil {
+			t.Fatalf("%s: ReadSession returned nil", name)
+		}
+		if got.ChildModels["gemini-4-hydrogen-high"] != [3]int64{300, 30, 600} ||
+			got.ChildModels["gemini-4-carbon-high"] != [3]int64{200, 20, 400} ||
+			got.ChildModels["gemini-4-neon-medium"] != [3]int64{100, 10, 200} {
+			t.Fatalf("%s: ChildModels = %+v", name, got.ChildModels)
+		}
+	}
+
+	hist := HistoryUsage(agyDir, rootPath)
+	if hist.Unmatched["gemini-4-hydrogen-high"] != [3]int64{300, 30, 600} ||
+		hist.Unmatched["gemini-4-carbon-high"] != [3]int64{200, 20, 400} ||
+		hist.Unmatched["gemini-4-neon-medium"] != [3]int64{100, 10, 200} {
+		t.Fatalf("HistoryUsage Unmatched = %+v", hist.Unmatched)
+	}
+
+	// BuildSessionGraph（无预设 invokedByParent 与空 map 预设）均能识别 subagents/*.json 注册表边
+	for _, preset := range []map[string][]ChildSessionRef{nil, {}} {
+		g := BuildSessionGraph(agyDir, preset)
+		if g.ParentOf(coordID) != rootID || g.ParentOf(workerID) != coordID || g.RootOf(workerID) != rootID {
+			t.Fatalf("preset=%v graph mismatch: coordParent=%s workerParent=%s workerRoot=%s", preset != nil, g.ParentOf(coordID), g.ParentOf(workerID), g.RootOf(workerID))
+		}
+		if g.AgentOf(coordID) != "Boost Coordinator" || g.AgentOf(workerID) != "L0 Worker" || g.AgentOf(swarmID) != "builder" {
+			t.Fatalf("preset=%v agents = (%q, %q, %q)", preset != nil, g.AgentOf(coordID), g.AgentOf(workerID), g.AgentOf(swarmID))
+		}
+	}
+
+	// 并发读写共享缓存（SwarmReader + AgentTreeReader + UsageReader + BuildSessionGraph）零竞态
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Add(4)
+		go func() {
+			defer wg.Done()
+			for range 15 {
+				_ = sr.Read(agyDir, rootID)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 15 {
+				_ = tree.Read(agyDir, rootID)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 15 {
+				_ = urShared.ReadSession(agyDir, rootID)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 15 {
+				_ = BuildSessionGraph(agyDir, nil)
+			}
+		}()
+	}
+	wg.Wait()
 }

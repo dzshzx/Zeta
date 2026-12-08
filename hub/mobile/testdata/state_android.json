@@ -81,6 +81,7 @@
       "todos": [],
       "artifacts": [],
       "swarm": null,
+      "agent_tree": null,
       "process": true,
       "finished": [],
       "composer": {
@@ -283,6 +284,7 @@
       "todos": [],
       "artifacts": [],
       "swarm": null,
+      "agent_tree": null,
       "process": false,
       "finished": [],
       "composer": null,

@@ -61,7 +61,7 @@ func (c *Conversation) toolDetailText(stepID, subagentID, promptID, lang string)
 }
 
 func (c *Conversation) subagentToolDetail(subagentID, stepID, lang string) (string, error) {
-	l := c.subagents.logs[subagentID]
+	l := c.subagents.resolveLog(subagentID)
 	if l == nil {
 		return "", errNoToolStep
 	}

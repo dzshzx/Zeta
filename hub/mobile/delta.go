@@ -44,22 +44,24 @@ type StateDelta struct {
 }
 
 type convCursor struct {
-	Gen      uint64 `json:"g,omitempty"`
-	Meta     uint64 `json:"m,omitempty"`
-	ConnProb uint64 `json:"p,omitempty"`
-	ItemSeq  uint64 `json:"i,omitempty"`
-	TurnSeq  uint64 `json:"t,omitempty"`
-	Core     uint64 `json:"c,omitempty"`
-	Conn     uint64 `json:"n,omitempty"`
-	Cmd      uint64 `json:"cm,omitempty"`
-	Usage    uint64 `json:"u,omitempty"`
-	Tasks    uint64 `json:"tk,omitempty"`
-	Todos    uint64 `json:"td,omitempty"`
-	Art      uint64 `json:"ar,omitempty"`
-	Swarm    uint64 `json:"sw,omitempty"`
-	Prompts  uint64 `json:"pr,omitempty"`
-	Queued   uint64 `json:"q,omitempty"`
-	Comp     uint64 `json:"cp,omitempty"`
+	Gen       uint64 `json:"g,omitempty"`
+	Meta      uint64 `json:"m,omitempty"`
+	ConnProb  uint64 `json:"p,omitempty"`
+	ItemSeq   uint64 `json:"i,omitempty"`
+	TurnSeq   uint64 `json:"t,omitempty"`
+	Core      uint64 `json:"c,omitempty"`
+	Conn      uint64 `json:"n,omitempty"`
+	Cmd       uint64 `json:"cm,omitempty"`
+	Usage     uint64 `json:"u,omitempty"`
+	Tasks     uint64 `json:"tk,omitempty"`
+	Todos     uint64 `json:"td,omitempty"`
+	Art       uint64 `json:"ar,omitempty"`
+	Swarm     uint64 `json:"sw,omitempty"`
+	AgentTree uint64 `json:"at,omitempty"`
+	Watched   uint64 `json:"wt,omitempty"`
+	Prompts   uint64 `json:"pr,omitempty"`
+	Queued    uint64 `json:"q,omitempty"`
+	Comp      uint64 `json:"cp,omitempty"`
 }
 
 type deltaCursor struct {
@@ -287,6 +289,7 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 	mask := convFieldMask(ch, prevCC, u, isFG, wasFG, env)
 	coreChanged := u.Revs.Core != prevCC.Core ||
 		u.Revs.Connected != prevCC.Conn ||
+		u.Revs.Watched != prevCC.Watched ||
 		ch.MetaRev != prevCC.Meta ||
 		connProb != prevCC.ConnProb ||
 		env.devices ||
@@ -313,6 +316,7 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		todos:     u.Revs.Todos != prevCC.Todos,
 		artifacts: u.Revs.Artifacts != prevCC.Art,
 		swarm:     u.Revs.Swarm != prevCC.Swarm || (u.State.Swarm != nil && len(u.State.Swarm.Members) > 0 && env.models),
+		agentTree: u.Revs.AgentTree != prevCC.AgentTree || (u.Revs.Swarm != prevCC.Swarm && u.State.AgentTree != nil),
 		prompts:   u.Revs.Prompts != prevCC.Prompts,
 		rawQueued: u.Revs.Queued != prevCC.Queued,
 		composer:  (isFG != wasFG) || (isFG && composerDirty),
@@ -325,22 +329,24 @@ func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor 
 
 func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq, turnSeq uint64) convCursor {
 	return convCursor{
-		Gen:      gen,
-		Meta:     meta,
-		ConnProb: connProb,
-		ItemSeq:  itemSeq,
-		TurnSeq:  turnSeq,
-		Core:     r.Core,
-		Conn:     r.Connected,
-		Cmd:      r.Commands,
-		Usage:    r.Usage,
-		Tasks:    r.Tasks,
-		Todos:    r.Todos,
-		Art:      r.Artifacts,
-		Swarm:    r.Swarm,
-		Prompts:  r.Prompts,
-		Queued:   r.Queued,
-		Comp:     r.Composer,
+		Gen:       gen,
+		Meta:      meta,
+		ConnProb:  connProb,
+		ItemSeq:   itemSeq,
+		TurnSeq:   turnSeq,
+		Core:      r.Core,
+		Conn:      r.Connected,
+		Cmd:       r.Commands,
+		Usage:     r.Usage,
+		Tasks:     r.Tasks,
+		Todos:     r.Todos,
+		Art:       r.Artifacts,
+		Swarm:     r.Swarm,
+		AgentTree: r.AgentTree,
+		Watched:   r.Watched,
+		Prompts:   r.Prompts,
+		Queued:    r.Queued,
+		Comp:      r.Composer,
 	}
 }
 
@@ -451,6 +457,7 @@ func applyChatDelta(prev *Chat, delta Chat) Chat {
 		applyOptional(&merged.Todos, prev.Todos)
 		applyOptional(&merged.Artifacts, prev.Artifacts)
 		applyOptional(&merged.Swarm, prev.Swarm)
+		applyOptional(&merged.AgentTree, prev.AgentTree)
 		applyOptional(&merged.Prompts, prev.Prompts)
 		applyOptional(&merged.RawQueued, prev.RawQueued)
 		merged.Items = mergeChatItems(prev.Items, delta.Items)

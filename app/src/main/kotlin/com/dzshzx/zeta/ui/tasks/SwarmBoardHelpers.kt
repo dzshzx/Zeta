@@ -99,13 +99,17 @@ internal fun fallbackSwarmPage(swarm: SwarmState?): SwarmPage {
 }
 
 /** 后台任务页里协同工作板一行的摘要：几位成员、几个工作中；看全部对话时前面是它属于哪个对话（[conversation]，只看一个对话时为 null）。告警数另放在行尾。 */
-internal fun swarmEntrySummary(swarm: SwarmState, conversation: String?): String = buildList {
+internal fun swarmEntrySummary(
+    swarm: SwarmState,
+    conversation: String?,
+    processAlive: Boolean = true,
+): String = buildList {
     conversation?.takeIf { it.isNotBlank() }?.let(::add)
     if (swarm.remoteUnsupported) {
         add(Strings.tasksSwarmRemoteShort())
     } else {
         if (swarm.members.isNotEmpty()) add(Strings.tasksStripSwarmCount(swarm.members.size))
-        val working = swarm.workingCount
+        val working = if (processAlive) swarm.workingCount else 0
         if (working > 0) add(Strings.tasksStripSwarmWorking(working))
     }
 }

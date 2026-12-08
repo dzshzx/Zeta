@@ -184,13 +184,12 @@ type swarmReaderMetrics struct {
 type SwarmReader struct {
 	mu              sync.Mutex
 	now             func() time.Time
+	cache           *SharedCache
 	maxAnchorBytes  int64
 	maxMembersBytes int64
 	maxPlanBytes    int64
 	maxBoardBytes   int64
-	smallFiles      map[string]*smallFileEntry
 	boards          map[string]*boardFileEntry
-	transcripts     map[string]*transcriptCacheEntry
 	swarms          map[string]*swarmCacheEntry
 	nextEpoch       int
 	metrics         swarmReaderMetrics
@@ -198,18 +197,25 @@ type SwarmReader struct {
 
 // NewSwarmReader 构造只读 swarm 读取器；now 为 nil 时使用 time.Now。
 func NewSwarmReader(now func() time.Time) *SwarmReader {
+	return NewSwarmReaderWithCache(nil, now)
+}
+
+// NewSwarmReaderWithCache 构造复用共享文件缓存 cache 的只读 swarm 读取器；cache 或 now 为 nil 时使用默认值。
+func NewSwarmReaderWithCache(cache *SharedCache, now func() time.Time) *SwarmReader {
+	if cache == nil {
+		cache = NewSharedCache()
+	}
 	if now == nil {
 		now = time.Now
 	}
 	return &SwarmReader{
 		now:             now,
+		cache:           cache,
 		maxAnchorBytes:  maxSwarmAnchorBytes,
 		maxMembersBytes: maxSwarmMembersBytes,
 		maxPlanBytes:    maxSwarmPlanBytes,
 		maxBoardBytes:   maxSwarmBoardBytes,
-		smallFiles:      map[string]*smallFileEntry{},
 		boards:          map[string]*boardFileEntry{},
-		transcripts:     map[string]*transcriptCacheEntry{},
 		swarms:          map[string]*swarmCacheEntry{},
 	}
 }
@@ -230,9 +236,9 @@ func (r *SwarmReader) Forget(agyDir, sessionID string) {
 	key := filepath.Clean(agyDir) + "\x00" + sessionID
 	delete(r.swarms, key)
 	dir := swarmDirPath(agyDir, sessionID)
-	delete(r.smallFiles, filepath.Join(dir, "swarm.json"))
-	delete(r.smallFiles, filepath.Join(dir, "members.json"))
-	delete(r.smallFiles, filepath.Join(dir, "plan.json"))
+	r.cache.DeleteSmallFile(filepath.Join(dir, "swarm.json"))
+	r.cache.DeleteSmallFile(filepath.Join(dir, "members.json"))
+	r.cache.DeleteSmallFile(filepath.Join(dir, "plan.json"))
 	delete(r.boards, filepath.Join(dir, "board.jsonl"))
 }
 
@@ -251,8 +257,8 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 
 	key := filepath.Clean(agyDir) + "\x00" + sessionID
 	dir := swarmDirPath(agyDir, sessionID)
-	anchorRes := readSmallFileCached(r.smallFiles, filepath.Join(dir, "swarm.json"), r.maxAnchorBytes)
-	membersRes := readSmallFileCached(r.smallFiles, filepath.Join(dir, "members.json"), r.maxMembersBytes)
+	anchorRes := r.cache.ReadSmallFile(filepath.Join(dir, "swarm.json"), r.maxAnchorBytes)
+	membersRes := r.cache.ReadSmallFile(filepath.Join(dir, "members.json"), r.maxMembersBytes)
 
 	if !anchorRes.stat.exists && !membersRes.stat.exists {
 		r.clearSwarmEntry(key, dir)
@@ -351,7 +357,7 @@ func (r *SwarmReader) ensureEntry(key string) *swarmCacheEntry {
 func (r *SwarmReader) clearSwarmEntry(key, dir string) {
 	delete(r.swarms, key)
 	delete(r.boards, filepath.Join(dir, "board.jsonl"))
-	delete(r.smallFiles, filepath.Join(dir, "plan.json"))
+	r.cache.DeleteSmallFile(filepath.Join(dir, "plan.json"))
 }
 
 func (r *SwarmReader) loadAnchor(entry *swarmCacheEntry, res smallFileResult) (rawSwarmAnchor, string) {
@@ -429,7 +435,7 @@ func (r *SwarmReader) loadBoard(entry *swarmCacheEntry, path string) ([]rawBoard
 }
 
 func (r *SwarmReader) loadPlan(entry *swarmCacheEntry, path string) (*SwarmPlan, string) {
-	res := readSmallFileCached(r.smallFiles, path, r.maxPlanBytes)
+	res := r.cache.ReadSmallFile(path, r.maxPlanBytes)
 	if !res.stat.exists {
 		entry.planValid = false
 		entry.planStat = fileStat{}
@@ -612,17 +618,17 @@ func memberAlertOf(m SwarmMemberDetail, trMtimeNs int64, now time.Time) (SwarmAl
 		}, true, time.Time{}
 	}
 	if m.Status == "working" && trMtimeNs > 0 {
-		if now.Sub(time.Unix(0, trMtimeNs)) > swarmStuckThreshold {
+		stuck, sinceMs, nextAt := agentStuckAlert(trMtimeNs, now)
+		if stuck {
 			return SwarmAlert{
 				ID:             "sys-" + m.Name + "-stuck",
 				Kind:           "stuck",
 				Member:         m.Name,
 				ConversationID: m.ConversationID,
-				Since:          m.TranscriptMtime,
+				Since:          sinceMs,
 			}, true, time.Time{}
 		}
-		// stuck 判定为严格大于 swarmStuckThreshold，+1ns 后首次满足。
-		return SwarmAlert{}, false, time.Unix(0, trMtimeNs).Add(swarmStuckThreshold).Add(1)
+		return SwarmAlert{}, false, nextAt
 	}
 	return SwarmAlert{}, false, time.Time{}
 }
@@ -955,47 +961,11 @@ func memberStatusOf(killed bool, stopped, wakeMode string, tr *transcriptSummary
 }
 
 func resolveMemberFailure(tr *transcriptSummary, stop subagentStopState, killed bool, now time.Time) (*SwarmFailure, time.Time) {
-	if killed {
-		return nil, time.Time{}
+	f, nextAt := resolveAgentFailure(tr, stop, killed, now)
+	if f == nil {
+		return nil, nextAt
 	}
-	failure, failNextAt := memberStepFailure(tr, now)
-	if failure != nil || stop.stopped != SubagentFailed {
-		return failure, failNextAt
-	}
-	text := cmp.Or(stop.reason, "model error")
-	return &SwarmFailure{Kind: classifySwarmFailure(text), Text: text}, time.Time{}
-}
-
-func classifySwarmFailure(text string) string {
-	if swarmQuotaRe.MatchString(text) {
-		return "quota"
-	}
-	return "error"
-}
-
-func memberStepFailure(tr *transcriptSummary, now time.Time) (*SwarmFailure, time.Time) {
-	if tr == nil || !tr.HasLast {
-		return nil, time.Time{}
-	}
-	modelErr := tr.Last.Type == "ERROR_MESSAGE"
-	if !modelErr {
-		if tr.Last.Status != "ERROR" || tr.MtimeNs <= 0 {
-			return nil, time.Time{}
-		}
-		settleAt := time.Unix(0, tr.MtimeNs).Add(swarmStepErrorSettle)
-		if now.Before(settleAt) {
-			return nil, settleAt
-		}
-	}
-	text := tr.Last.Error
-	if text == "" {
-		if modelErr {
-			text = "model error"
-		} else {
-			text = "step failed"
-		}
-	}
-	return &SwarmFailure{Kind: classifySwarmFailure(text), Text: text}, time.Time{}
+	return &SwarmFailure{Kind: f.Kind, Text: f.Text}, nextAt
 }
 
 func parseBoardTimeMs(s string) int64 {

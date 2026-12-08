@@ -1,0 +1,1925 @@
+package agystore
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	maxSubagentRegBytes      = 64 * 1024
+	maxAgentMsgReadMapBytes  = 256 * 1024
+	maxAgentMsgBytes         = 2 * 1024 * 1024
+	agentMsgProbeBytes       = 65536
+	agentMsgPreviewMaxRunes  = 400
+	agentMsgCacheMaxNodes    = 1024
+	agentRegCacheMaxEntries  = 2048
+	agentSnapCacheMaxEntries = 256
+
+	stopAllSubagentsNotice = "[Notice] All your subagents and background tasks have been stopped"
+)
+
+var (
+	agentMsgErrorRe = regexp.MustCompile(`with id "([0-9a-fA-F-]{36})" encountered an error[^\n:]*:?[ \t]*([^\n]*)`)
+	agentMsgErrTail = regexp.MustCompile(`encountered an error[^\n:]*:?[ \t]*([^\n]*)`)
+)
+
+type rawSubagentReg struct {
+	ConversationID string `json:"conversationId"`
+	Descriptor     struct {
+		TypeName string `json:"typeName"`
+		Role     string `json:"role"`
+	} `json:"subagentDescriptor"`
+	State          string `json:"state"`
+	SpawnStepIndex int    `json:"spawnStepIndex"`
+}
+
+type subagentRegEntry struct {
+	stat fileStat
+	reg  rawSubagentReg
+	ok   bool
+}
+
+type rawAgentMsg struct {
+	ID            string `json:"id"`
+	Recipient     string `json:"recipient"`
+	Sender        string `json:"sender"`
+	Timestamp     string `json:"timestamp"`
+	Content       string `json:"content"`
+	RenderDetails *struct {
+		MessageTitle string `json:"messageTitle"`
+	} `json:"renderDetails"`
+	SourceMetadata *struct {
+		ConversationID string `json:"conversationId"`
+	} `json:"sourceMetadata"`
+}
+
+// cachedAgentMsg 是单个不可变 messages/<msgID>.json 解析后的轻量缓存结构，不保留大段原始正文。
+type cachedAgentMsg struct {
+	id              string
+	recipient       string
+	sender          string
+	timestamp       string
+	tsMs            int64
+	tsTime          time.Time
+	title           string
+	preview         string
+	truncated       bool
+	isError         bool
+	errorTargetID   string
+	errorText       string
+	isStopAllNotice bool
+	skip            bool
+	// deferred 为真表示轻量摘要模式仅探测了文件头、确认非 system 报错/全停通知，尚未解析正文预览。
+	deferred bool
+}
+
+type nodeMessagesCache struct {
+	mu       sync.Mutex
+	readStat fileStat
+	readMap  map[string]bool
+	msgs     map[string]*cachedAgentMsg
+}
+
+type agentTreeSnapEntry struct {
+	dbStamps        map[string]string
+	dbChildren      map[string][]string
+	subagentDirs    map[string]fileStat
+	subagentFiles   map[string]fileStat
+	msgDirs         map[string]fileStat
+	readMapStats    map[string]fileStat
+	swarmStat       fileStat
+	transcriptStats map[string]fileStat
+	lastNow         time.Time
+	nextAlertAt     time.Time
+	snap            *sessionproto.AgentTreeSnapshot
+}
+
+type agentTreeMetrics struct {
+	rebuilds int
+}
+
+// AgentTreeReader 是带缓存、并发安全的 Antigravity 多代理执行树只读读取器。
+// 底层与 SwarmReader 共用 SharedCache，磁盘 I/O 期间不持锁。
+type AgentTreeReader struct {
+	cache *SharedCache
+	now   func() time.Time
+
+	regMu sync.Mutex
+	regs  map[string]*subagentRegEntry
+
+	msgMu    sync.Mutex
+	msgNodes map[string]*nodeMessagesCache
+
+	snapMu    sync.Mutex
+	snaps     map[string]*agentTreeSnapEntry
+	ownedDirs map[string][]string // sessionKey -> 已触及节点 ID，供 Forget 精准淘汰
+	metrics   agentTreeMetrics
+}
+
+// NewAgentTreeReader 构造多代理执行树读取器；cache 或 now 为 nil 时使用默认值。
+func NewAgentTreeReader(cache *SharedCache, now func() time.Time) *AgentTreeReader {
+	if cache == nil {
+		cache = NewSharedCache()
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &AgentTreeReader{
+		cache:     cache,
+		now:       now,
+		regs:      map[string]*subagentRegEntry{},
+		msgNodes:  map[string]*nodeMessagesCache{},
+		snaps:     map[string]*agentTreeSnapEntry{},
+		ownedDirs: map[string][]string{},
+	}
+}
+
+func (r *AgentTreeReader) stats() agentTreeMetrics {
+	r.snapMu.Lock()
+	defer r.snapMu.Unlock()
+	return r.metrics
+}
+
+// Forget 按会话精准淘汰执行树缓存、注册表项与消息预览缓存。
+func (r *AgentTreeReader) Forget(agyDir, sessionID string) {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return
+	}
+	cleanDir := filepath.Clean(agyDir)
+	keyPrefix := cleanDir + "\x00" + sessionID
+
+	r.snapMu.Lock()
+	delete(r.snaps, keyPrefix+"\x000")
+	delete(r.snaps, keyPrefix+"\x001")
+	nodes := r.ownedDirs[keyPrefix]
+	delete(r.ownedDirs, keyPrefix)
+	r.snapMu.Unlock()
+
+	allNodes := append([]string{sessionID}, nodes...)
+	for _, nid := range allNodes {
+		subDir := subagentsDirPath(agyDir, nid)
+		msgDir := messagesDirPath(agyDir, nid)
+		r.cache.DeleteDir(subDir)
+		r.cache.DeleteDir(msgDir)
+		r.cache.DeleteTranscript(TranscriptPath(agyDir, nid))
+		r.msgMu.Lock()
+		delete(r.msgNodes, msgDir)
+		r.msgMu.Unlock()
+
+		prefix := subDir + string(os.PathSeparator)
+		r.regMu.Lock()
+		for k := range r.regs {
+			if strings.HasPrefix(k, prefix) {
+				delete(r.regs, k)
+			}
+		}
+		r.regMu.Unlock()
+	}
+}
+
+// Read 读取会话 sessionID 的完整多代理执行树快照（含树内消息流预览与已读位）；无子节点时返回 nil。
+func (r *AgentTreeReader) Read(agyDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(agyDir, sessionID, true)
+}
+
+// ReadSummary 读取会话 sessionID 的轻量执行树快照（不读取常规消息正文预览与 read.json，仍采集报错与全停通知）；无子节点时返回 nil。
+func (r *AgentTreeReader) ReadSummary(agyDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(agyDir, sessionID, false)
+}
+
+func (r *AgentTreeReader) readSession(agyDir, sessionID string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return nil
+	}
+	cleanDir := filepath.Clean(agyDir)
+	modeBit := "0"
+	if includeMessages {
+		modeBit = "1"
+	}
+	snapKey := cleanDir + "\x00" + sessionID + "\x00" + modeBit
+	ownerKey := cleanDir + "\x00" + sessionID
+
+	db := readDB(agyDir)
+	now := r.now()
+
+	r.snapMu.Lock()
+	prev := r.snaps[snapKey]
+	r.snapMu.Unlock()
+
+	if prev != nil && r.canReuseSnap(agyDir, sessionID, prev, db, now) {
+		return prev.snap
+	}
+
+	built, entry, owned := r.buildSessionTree(agyDir, sessionID, db, includeMessages, now)
+	r.snapMu.Lock()
+	r.metrics.rebuilds++
+	if len(r.snaps) >= agentSnapCacheMaxEntries {
+		clear(r.snaps)
+		clear(r.ownedDirs)
+	}
+	r.snaps[snapKey] = entry
+	r.ownedDirs[ownerKey] = owned
+	r.snapMu.Unlock()
+	return built
+}
+
+func (r *AgentTreeReader) canReuseSnap(agyDir, sessionID string, prev *agentTreeSnapEntry, db dbCacheEntry, now time.Time) bool {
+	if now.Before(prev.lastNow) || (!prev.nextAlertAt.IsZero() && !now.Before(prev.nextAlertAt)) {
+		return false
+	}
+	if statFile(swarmMembersPath(agyDir, sessionID)) != prev.swarmStat {
+		return false
+	}
+	return dbMapsMatch(prev, db) && snapFSStatsMatch(prev)
+}
+
+func dbMapsMatch(prev *agentTreeSnapEntry, db dbCacheEntry) bool {
+	for id, wantStamp := range prev.dbStamps {
+		if db.stamps[id] != wantStamp {
+			return false
+		}
+	}
+	for id, wantChildren := range prev.dbChildren {
+		if !slices.Equal(db.children[id], wantChildren) {
+			return false
+		}
+	}
+	return true
+}
+
+func snapFSStatsMatch(prev *agentTreeSnapEntry) bool {
+	return dirStatsMatch(prev.subagentDirs) &&
+		fileStatsMatch(prev.subagentFiles) &&
+		dirStatsMatch(prev.msgDirs) &&
+		fileStatsMatch(prev.readMapStats) &&
+		fileStatsMatch(prev.transcriptStats)
+}
+
+func dirStatsMatch(m map[string]fileStat) bool {
+	for dir, want := range m {
+		if statDirFile(dir) != want {
+			return false
+		}
+	}
+	return true
+}
+
+func fileStatsMatch(m map[string]fileStat) bool {
+	for path, want := range m {
+		if statFile(path) != want {
+			return false
+		}
+	}
+	return true
+}
+
+func statDirFile(dir string) fileStat {
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return fileStat{}
+	}
+	return statFromInfo(fi)
+}
+
+func subagentsDirPath(agyDir, sessionID string) string {
+	return filepath.Join(agyDir, "brain", sessionID, ".system_generated", "subagents")
+}
+
+func messagesDirPath(agyDir, sessionID string) string {
+	return filepath.Join(agyDir, "brain", sessionID, ".system_generated", "messages")
+}
+
+type discoveredNode struct {
+	id             string
+	parentID       string
+	depth          int
+	reg            *rawSubagentReg
+	callArgs       map[string]any
+	spawnStepIndex int
+	orderIndex     int
+}
+
+type agyDiscoveredTree struct {
+	nodes            map[string]*discoveredNode
+	order            []string
+	childrenByParent map[string][]string
+	scans            map[string]*transcriptScanSnapshot
+}
+
+type agyCollectedSignals struct {
+	msgErrors      map[string]subagentError
+	stopAllByOwner map[string]time.Time
+	rawTreeMsgs    []collectedTreeMsg
+}
+
+type agyStopPropagation struct {
+	killed           map[string]bool
+	ancestorKilled   map[string]bool
+	effectiveStopAll map[string]time.Time
+}
+
+func (r *AgentTreeReader) buildSessionTree(
+	agyDir, sessionID string,
+	db dbCacheEntry,
+	includeMessages bool,
+	now time.Time,
+) (*sessionproto.AgentTreeSnapshot, *agentTreeSnapEntry, []string) {
+	entry := newAgentTreeSnapEntry(agyDir, sessionID, now)
+	swarmMembers := r.cache.ReadSwarmMemberIDs(agyDir, sessionID)
+
+	tree := r.discoverSessionTree(agyDir, sessionID, db, entry)
+	if len(tree.order) == 0 {
+		entry.snap = nil
+		return nil, entry, nil
+	}
+
+	allTreeIDs, inTree := buildTreeMembership(sessionID, tree.order)
+	signals := r.collectTreeSignals(agyDir, allTreeIDs, includeMessages, entry)
+	parentEndsMap := collectParentEnds(agyDir, sessionID, allTreeIDs, tree.childrenByParent)
+	trByID := r.readTreeTranscripts(agyDir, tree.order)
+	stops := propagateTreeStops(sessionID, tree, db.rows, parentEndsMap, signals.stopAllByOwner)
+
+	builtByID, alerts, nextAlertAt := evaluateTreeNodes(
+		agyDir, tree, db.rows, trByID, tree.scans,
+		swarmMembers, parentEndsMap, signals.msgErrors, stops, now,
+	)
+
+	snap := assembleSessionSnapshot(sessionID, db.rows, tree, inTree, builtByID, alerts, signals.rawTreeMsgs, includeMessages)
+	entry.nextAlertAt = nextAlertAt
+	entry.snap = snap
+	return snap, entry, tree.order
+}
+
+func newAgentTreeSnapEntry(agyDir, sessionID string, now time.Time) *agentTreeSnapEntry {
+	return &agentTreeSnapEntry{
+		dbStamps:        map[string]string{},
+		dbChildren:      map[string][]string{},
+		subagentDirs:    map[string]fileStat{},
+		subagentFiles:   map[string]fileStat{},
+		msgDirs:         map[string]fileStat{},
+		readMapStats:    map[string]fileStat{},
+		swarmStat:       statFile(swarmMembersPath(agyDir, sessionID)),
+		transcriptStats: map[string]fileStat{},
+		lastNow:         now,
+	}
+}
+
+// discoverSessionTree 通过 BFS 发现整棵后代树（同时合并 subagents/*.json、增量扫描 invoke_subagent 与 DB 后代）。
+func (r *AgentTreeReader) discoverSessionTree(
+	agyDir, sessionID string,
+	db dbCacheEntry,
+	entry *agentTreeSnapEntry,
+) agyDiscoveredTree {
+	tree := agyDiscoveredTree{
+		nodes:            map[string]*discoveredNode{},
+		childrenByParent: map[string][]string{},
+		scans:            map[string]*transcriptScanSnapshot{},
+	}
+	queue := []string{sessionID}
+	depthOf := map[string]int{sessionID: 0}
+
+	addNode := func(cid, pid string, reg *rawSubagentReg, args map[string]any) {
+		if !IsSessionID(cid) || cid == sessionID || cid == pid {
+			return
+		}
+		n := tree.nodes[cid]
+		if n == nil {
+			n = &discoveredNode{
+				id:         cid,
+				parentID:   pid,
+				depth:      depthOf[pid] + 1,
+				orderIndex: len(tree.order),
+			}
+			tree.nodes[cid] = n
+			tree.order = append(tree.order, cid)
+			depthOf[cid] = n.depth
+			tree.childrenByParent[pid] = append(tree.childrenByParent[pid], cid)
+			queue = append(queue, cid)
+		}
+		if reg != nil && n.reg == nil {
+			cp := *reg
+			n.reg = &cp
+			n.spawnStepIndex = reg.SpawnStepIndex
+		}
+		if args != nil && n.callArgs == nil {
+			n.callArgs = args
+		}
+	}
+
+	for i := 0; i < len(queue); i++ {
+		r.expandDiscoveredNode(agyDir, queue[i], db, entry, &tree, addNode)
+	}
+	return tree
+}
+
+func (r *AgentTreeReader) expandDiscoveredNode(
+	agyDir, cur string,
+	db dbCacheEntry,
+	entry *agentTreeSnapEntry,
+	tree *agyDiscoveredTree,
+	addNode func(cid, pid string, reg *rawSubagentReg, args map[string]any),
+) {
+	entry.dbStamps[cur] = db.stamps[cur]
+	entry.dbChildren[cur] = slices.Clone(db.children[cur])
+	trPath := TranscriptPath(agyDir, cur)
+	entry.transcriptStats[trPath] = statFile(trPath)
+
+	subDir := subagentsDirPath(agyDir, cur)
+	entry.subagentDirs[subDir] = statDirFile(subDir)
+	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
+		for _, reg := range r.loadSubagentRegs(subDir, regNames, entry.subagentFiles) {
+			cp := reg
+			addNode(reg.ConversationID, cur, &cp, nil)
+		}
+	}
+
+	// 始终按偏移增量扫描 invoke_subagent，避免混合 subagents/ 目录时漏掉仅出现在 transcript.jsonl 中的子代理。
+	scan := r.cache.ReadIncrementalScan(agyDir, cur)
+	tree.scans[cur] = scan
+	if scan != nil {
+		for _, c := range scan.invokedCalls {
+			addNode(c.childID, cur, nil, DecodeToolArgs(c.rawArgs))
+		}
+	}
+
+	for _, ch := range db.children[cur] {
+		addNode(ch, cur, nil, nil)
+	}
+}
+
+func buildTreeMembership(sessionID string, order []string) ([]string, map[string]bool) {
+	allTreeIDs := make([]string, 0, len(order)+1)
+	allTreeIDs = append(allTreeIDs, sessionID)
+	allTreeIDs = append(allTreeIDs, order...)
+	inTree := make(map[string]bool, len(allTreeIDs))
+	for _, id := range allTreeIDs {
+		inTree[id] = true
+	}
+	return allTreeIDs, inTree
+}
+
+func (r *AgentTreeReader) collectTreeSignals(
+	agyDir string,
+	allTreeIDs []string,
+	includeMessages bool,
+	entry *agentTreeSnapEntry,
+) agyCollectedSignals {
+	sig := agyCollectedSignals{
+		msgErrors:      map[string]subagentError{},
+		stopAllByOwner: map[string]time.Time{},
+	}
+	for _, nid := range allTreeIDs {
+		msgDir := messagesDirPath(agyDir, nid)
+		entry.msgDirs[msgDir] = statDirFile(msgDir)
+		msgs, readMap, readStat := r.readNodeMessages(msgDir, includeMessages)
+		if includeMessages {
+			entry.readMapStats[filepath.Join(msgDir, "read.json")] = readStat
+		}
+		recordNodeMessages(nid, msgs, readMap, includeMessages, &sig)
+	}
+	return sig
+}
+
+func recordNodeMessages(
+	nid string,
+	msgs []*cachedAgentMsg,
+	readMap map[string]bool,
+	includeMessages bool,
+	sig *agyCollectedSignals,
+) {
+	for _, m := range msgs {
+		if m == nil || m.skip {
+			continue
+		}
+		if m.isError && m.errorTargetID != "" {
+			if prev, ok := sig.msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
+				sig.msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+			}
+		}
+		if m.isStopAllNotice {
+			if prev, ok := sig.stopAllByOwner[nid]; !ok || m.tsTime.After(prev) {
+				sig.stopAllByOwner[nid] = m.tsTime
+			}
+		}
+		if includeMessages && !m.deferred {
+			sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
+				ownerID: nid,
+				msg:     m,
+				read:    readMap[m.id],
+			})
+		}
+	}
+}
+
+func collectParentEnds(agyDir, sessionID string, allTreeIDs []string, childrenByParent map[string][]string) map[string]subagentEnds {
+	parentEndsMap := map[string]subagentEnds{}
+	for _, id := range allTreeIDs {
+		if id == sessionID || len(childrenByParent[id]) > 0 {
+			parentEndsMap[id] = parentSubagentEnds(agyDir, id)
+		}
+	}
+	return parentEndsMap
+}
+
+func (r *AgentTreeReader) readTreeTranscripts(agyDir string, order []string) map[string]*transcriptSummary {
+	trByID := make(map[string]*transcriptSummary, len(order))
+	for _, nid := range order {
+		tr, _ := r.cache.ReadTranscriptSummary(agyDir, nid)
+		trByID[nid] = tr
+	}
+	return trByID
+}
+
+// propagateTreeStops 按 BFS 自顶向下传播 killed 标记与祖先全量停止通知时刻（不把节点自身收到的全停通知反作用于自身）。
+func propagateTreeStops(
+	sessionID string,
+	tree agyDiscoveredTree,
+	rows map[string]dbSummaryRow,
+	parentEndsMap map[string]subagentEnds,
+	stopAllByOwner map[string]time.Time,
+) agyStopPropagation {
+	out := agyStopPropagation{
+		killed:           make(map[string]bool, len(tree.order)),
+		ancestorKilled:   make(map[string]bool, len(tree.order)),
+		effectiveStopAll: make(map[string]time.Time, len(tree.order)),
+	}
+	for _, nid := range tree.order {
+		dn := tree.nodes[nid]
+		pid := dn.parentID
+		row, hasRow := rows[nid]
+		pEnds := parentEndsMap[pid]
+		sk := (dn.reg != nil && dn.reg.State == "SUBAGENT_STATE_KILLED") ||
+			(hasRow && bool(row.Killed)) ||
+			pEnds.killed[nid]
+		ak := out.killed[pid]
+		out.ancestorKilled[nid] = ak
+		out.killed[nid] = sk || ak
+
+		stAll := stopAllByOwner[sessionID]
+		if t := out.effectiveStopAll[pid]; t.After(stAll) {
+			stAll = t
+		}
+		if t := stopAllByOwner[pid]; t.After(stAll) {
+			stAll = t
+		}
+		out.effectiveStopAll[nid] = stAll
+	}
+	return out
+}
+
+func evaluateTreeNodes(
+	agyDir string,
+	tree agyDiscoveredTree,
+	rows map[string]dbSummaryRow,
+	trByID map[string]*transcriptSummary,
+	scans map[string]*transcriptScanSnapshot,
+	swarmMembers map[string]bool,
+	parentEndsMap map[string]subagentEnds,
+	msgErrors map[string]subagentError,
+	stops agyStopPropagation,
+	now time.Time,
+) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert, time.Time) {
+	builtByID := make(map[string]sessionproto.AgentTreeNode, len(tree.order))
+	hasRunningDesc := make(map[string]bool, len(tree.order))
+	hasWaitingDesc := make(map[string]bool, len(tree.order))
+	hasStoppedDesc := make(map[string]bool, len(tree.order))
+
+	var nextAlertAt time.Time
+	recordNext := func(t time.Time) {
+		if !t.IsZero() && now.Before(t) && (nextAlertAt.IsZero() || t.Before(nextAlertAt)) {
+			nextAlertAt = t
+		}
+	}
+
+	var alerts []sessionproto.AgentTreeAlert
+	for i := len(tree.order) - 1; i >= 0; i-- {
+		nid := tree.order[i]
+		dn := tree.nodes[nid]
+		pid := dn.parentID
+		row, hasRow := rows[nid]
+		tr := trByID[nid]
+
+		lastStepAt := nodeLastStepAt(tr, row, hasRow)
+		stop := resolveNodeStop(rows, parentEndsMap[pid], msgErrors[nid], nid, lastStepAt, stops.killed[nid])
+		failure, failNextAt := resolveAgentFailure(tr, stop, stops.killed[nid], now)
+		recordNext(failNextAt)
+
+		ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
+		stopAllAt := stops.effectiveStopAll[nid]
+		resumedAfterStopAll := !stopAllAt.IsZero() && isAfterTime(lastStepAt, stopAllAt)
+		hasAnyDesc := hasRunningDesc[nid] || hasWaitingDesc[nid] || hasStoppedDesc[nid]
+		stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || (tr != nil && tr.SwarmWait) || hasAnyDesc)
+
+		cleanlyCompleted := tr != nil && !tr.Unreadable && tr.Idle && !tr.SwarmWait &&
+			!hasAnyDesc && failure == nil && stop.stopped != SubagentFailed && !stoppedByNotice
+
+		status, waitReason := computeNodeStatus(
+			stops.killed[nid], stops.ancestorKilled[nid], cleanlyCompleted,
+			failure, stoppedByNotice, ownTurnIdle,
+			tr, hasRunningDesc[nid], hasWaitingDesc[nid],
+		)
+		propagateDescendantFlags(pid, nid, status, hasRunningDesc, hasWaitingDesc, hasStoppedDesc)
+
+		node := assembleTreeNode(agyDir, dn, row, hasRow, tr, scans[nid], swarmMembers[nid], status, waitReason, stops.killed[nid], failure)
+		builtByID[nid] = node
+		if alert, ok, nextAt := nodeAlertOf(node, tr, now); ok {
+			alerts = append(alerts, alert)
+		} else {
+			recordNext(nextAt)
+		}
+	}
+	slices.Reverse(alerts)
+	return builtByID, alerts, nextAlertAt
+}
+
+func nodeLastStepAt(tr *transcriptSummary, row dbSummaryRow, hasRow bool) string {
+	if tr != nil && tr.LastStepAt != "" {
+		return tr.LastStepAt
+	}
+	if hasRow {
+		return row.LastModifiedTime
+	}
+	return ""
+}
+
+func propagateDescendantFlags(pid, nid, status string, running, waiting, stopped map[string]bool) {
+	switch status {
+	case sessionproto.AgentNodeRunning:
+		running[pid] = true
+	case sessionproto.AgentNodeWaiting:
+		waiting[pid] = true
+	case sessionproto.AgentNodeStopped:
+		stopped[pid] = true
+	}
+	if running[nid] {
+		running[pid] = true
+	}
+	if waiting[nid] {
+		waiting[pid] = true
+	}
+	if stopped[nid] {
+		stopped[pid] = true
+	}
+}
+
+func nodeAlertOf(node sessionproto.AgentTreeNode, tr *transcriptSummary, now time.Time) (sessionproto.AgentTreeAlert, bool, time.Time) {
+	if node.Killed {
+		return sessionproto.AgentTreeAlert{}, false, time.Time{}
+	}
+	if node.Failure != nil {
+		return sessionproto.AgentTreeAlert{
+			ID:     "sys-" + node.ID + "-" + node.Failure.Kind,
+			Kind:   node.Failure.Kind,
+			NodeID: node.ID,
+			Label:  node.Label,
+			Detail: node.Failure.Text,
+		}, true, time.Time{}
+	}
+	if node.Status == sessionproto.AgentNodeRunning && tr != nil && tr.MtimeNs > 0 {
+		stuck, sinceMs, stuckNext := agentStuckAlert(tr.MtimeNs, now)
+		if stuck {
+			return sessionproto.AgentTreeAlert{
+				ID:     "sys-" + node.ID + "-stuck",
+				Kind:   "stuck",
+				NodeID: node.ID,
+				Label:  node.Label,
+				Since:  sinceMs,
+			}, true, time.Time{}
+		}
+		return sessionproto.AgentTreeAlert{}, false, stuckNext
+	}
+	return sessionproto.AgentTreeAlert{}, false, time.Time{}
+}
+
+func assembleSessionSnapshot(
+	sessionID string,
+	rows map[string]dbSummaryRow,
+	tree agyDiscoveredTree,
+	inTree map[string]bool,
+	builtByID map[string]sessionproto.AgentTreeNode,
+	alerts []sessionproto.AgentTreeAlert,
+	rawTreeMsgs []collectedTreeMsg,
+	includeMessages bool,
+) *sessionproto.AgentTreeSnapshot {
+	outNodes := make([]sessionproto.AgentTreeNode, 0, len(tree.order))
+	labelOf := make(map[string]string, len(tree.order)+1)
+	labelOf[sessionID] = cmp.Or(strings.TrimSpace(rows[sessionID].Title), "main")
+
+	for _, nid := range tree.order {
+		n := builtByID[nid]
+		outNodes = append(outNodes, n)
+		labelOf[nid] = n.Label
+	}
+
+	var outMsgs []sessionproto.AgentTreeMessage
+	if includeMessages && len(rawTreeMsgs) > 0 {
+		outMsgs = assembleTreeMessages(sessionID, inTree, tree.nodes, labelOf, rawTreeMsgs)
+	}
+	return sessionproto.NewAgentTreeSnapshot(sessionID, outNodes, outMsgs, alerts, len(outMsgs))
+}
+
+func resolveNodeStop(
+	rows map[string]dbSummaryRow,
+	parentEnds subagentEnds,
+	msgErr subagentError,
+	nid, lastStepAt string,
+	isKilled bool,
+) subagentStopState {
+	if isKilled {
+		return subagentStopState{stopped: SubagentKilled}
+	}
+	stop := resolveSubagentStop(rows, parentEnds, nid, lastStepAt)
+	if msgErr.text == "" && msgErr.at.IsZero() {
+		return stop
+	}
+	// 如果 messages/*.json 中的报错更新，优先使用它（除非节点在报错后继续写了新步骤或 DB 显示正在运行）
+	row, hasRow := rows[nid]
+	if hasRow && isRowRunning(row) {
+		return stop
+	}
+	if !msgErr.at.IsZero() && isAfterTime(lastStepAt, msgErr.at) {
+		return stop
+	}
+	if stop.stopped != SubagentFailed || msgErr.at.After(stop.errorAt) {
+		return subagentStopState{stopped: SubagentFailed, reason: msgErr.text, errorAt: msgErr.at}
+	}
+	return stop
+}
+
+func nodeOwnTurnIdle(row dbSummaryRow, hasRow bool, tr *transcriptSummary) bool {
+	if hasRow && isRowRunning(row) {
+		return false
+	}
+	if tr != nil {
+		if tr.Unreadable {
+			return false
+		}
+		return tr.Idle
+	}
+	return hasRow && row.StepCount > 0
+}
+
+func computeNodeStatus(
+	isKilled, ancestorKilled, cleanlyCompleted bool,
+	failure *sessionproto.AgentFailure,
+	stoppedByNotice, ownTurnIdle bool,
+	tr *transcriptSummary,
+	hasRunningDesc, hasWaitingDesc bool,
+) (status, waitReason string) {
+	if isKilled {
+		if ancestorKilled && cleanlyCompleted {
+			return sessionproto.AgentNodeCompleted, ""
+		}
+		return sessionproto.AgentNodeKilled, ""
+	}
+	if failure != nil {
+		return sessionproto.AgentNodeFailed, ""
+	}
+	if stoppedByNotice {
+		return sessionproto.AgentNodeStopped, ""
+	}
+	if !ownTurnIdle {
+		return sessionproto.AgentNodeRunning, ""
+	}
+	if hasRunningDesc || hasWaitingDesc {
+		return sessionproto.AgentNodeWaiting, "subagent"
+	}
+	if tr != nil && tr.SwarmWait {
+		return sessionproto.AgentNodeWaiting, "board"
+	}
+	return sessionproto.AgentNodeCompleted, ""
+}
+
+func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, hasRow bool, tr *transcriptSummary) (typeName, role, label, model string) {
+	if dn.reg != nil {
+		typeName = strings.TrimSpace(dn.reg.Descriptor.TypeName)
+		role = strings.TrimSpace(dn.reg.Descriptor.Role)
+	}
+	if dn.callArgs != nil {
+		typeName = cmp.Or(typeName, trimmedMapString(dn.callArgs, "TypeName"))
+		role = cmp.Or(role, trimmedMapString(dn.callArgs, "Role"))
+	}
+	title := ""
+	if hasRow {
+		title = strings.TrimSpace(row.Title)
+	}
+	label = cmp.Or(role, typeName, title)
+	if label == "" {
+		label = strings.TrimSpace(ReadZetaMeta(agyDir, dn.id).Title)
+	}
+	if tr != nil {
+		model = tr.Model
+	}
+	if model == "" {
+		if m := trimmedMapString(dn.callArgs, "Model"); m != "" && m != "inherit" {
+			model = m
+		}
+	}
+	return typeName, role, label, model
+}
+
+func trimmedMapString(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	s, _ := m[key].(string)
+	return strings.TrimSpace(s)
+}
+
+func assembleTreeNode(
+	agyDir string,
+	dn *discoveredNode,
+	row dbSummaryRow,
+	hasRow bool,
+	tr *transcriptSummary,
+	scan *transcriptScanSnapshot,
+	isSwarm bool,
+	status, waitReason string,
+	isKilled bool,
+	failure *sessionproto.AgentFailure,
+) sessionproto.AgentTreeNode {
+	typeName, role, label, model := resolveNodeIdentity(agyDir, dn, row, hasRow, tr)
+	steps, activity, activityKind, summary, trMtimeMs, updatedAt := nodeTranscriptMetrics(row, hasRow, tr, status)
+
+	toolUses := 0
+	var startedAt int64
+	if scan != nil {
+		toolUses = scan.toolUses
+		startedAt = parseISOMillis(scan.firstStepAt)
+	}
+
+	return sessionproto.AgentTreeNode{
+		ID:              dn.id,
+		ParentID:        dn.parentID,
+		Depth:           dn.depth,
+		TypeName:        typeName,
+		Role:            role,
+		Label:           label,
+		Model:           model,
+		Status:          status,
+		WaitReason:      waitReason,
+		Killed:          isKilled,
+		SwarmMember:     isSwarm,
+		Steps:           steps,
+		ToolUses:        toolUses,
+		Activity:        activity,
+		ActivityKind:    activityKind,
+		Summary:         summary,
+		Failure:         failure,
+		SpawnStepIndex:  dn.spawnStepIndex,
+		StartedAt:       startedAt,
+		UpdatedAt:       updatedAt,
+		TranscriptMtime: trMtimeMs,
+	}
+}
+
+func nodeTranscriptMetrics(
+	row dbSummaryRow,
+	hasRow bool,
+	tr *transcriptSummary,
+	status string,
+) (steps int, activity, activityKind, summary string, trMtimeMs, updatedAt int64) {
+	if tr != nil {
+		steps = tr.Steps
+		trMtimeMs = tr.MtimeNs / int64(time.Millisecond)
+		updatedAt = cmp.Or(parseISOMillis(tr.LastStepAt), trMtimeMs)
+		if status == sessionproto.AgentNodeRunning {
+			activity = tr.Activity
+			activityKind = tr.ActivityKind
+		}
+		if tr.LastAnswer != "" {
+			summary = fsutil.TruncateRunes(strings.TrimSpace(tr.LastAnswer), 200)
+		}
+	}
+	if steps == 0 && hasRow && row.StepCount > 0 {
+		steps = row.StepCount
+	}
+	if updatedAt == 0 && hasRow {
+		updatedAt = parseISOMillis(row.LastModifiedTime)
+	}
+	return steps, activity, activityKind, summary, trMtimeMs, updatedAt
+}
+
+func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fileStat) []rawSubagentReg {
+	var regs []rawSubagentReg
+	for _, name := range names {
+		path := filepath.Join(subDir, name)
+		st := statFile(path)
+		statOut[path] = st
+		if !st.exists || !st.regular {
+			continue
+		}
+		reg, ok := r.readSubagentRegCached(path, st)
+		if !ok || !IsSessionID(reg.ConversationID) {
+			continue
+		}
+		regs = append(regs, reg)
+	}
+	slices.SortStableFunc(regs, func(a, b rawSubagentReg) int {
+		if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ConversationID, b.ConversationID)
+	})
+	return regs
+}
+
+func (r *AgentTreeReader) readSubagentRegCached(path string, st fileStat) (rawSubagentReg, bool) {
+	r.regMu.Lock()
+	if hit := r.regs[path]; hit != nil && hit.stat == st {
+		reg, ok := hit.reg, hit.ok
+		r.regMu.Unlock()
+		return reg, ok
+	}
+	r.regMu.Unlock()
+
+	realStat, data, _, readErr := readRegularFileBounded(path, maxSubagentRegBytes)
+	var reg rawSubagentReg
+	ok := readErr == "" && json.Unmarshal(bytes.TrimSpace(data), &reg) == nil && IsSessionID(reg.ConversationID)
+	if !realStat.exists {
+		realStat = st
+	}
+	r.regMu.Lock()
+	if len(r.regs) >= agentRegCacheMaxEntries {
+		clear(r.regs)
+	}
+	r.regs[path] = &subagentRegEntry{stat: realStat, reg: reg, ok: ok}
+	r.regMu.Unlock()
+	return reg, ok
+}
+
+func (r *AgentTreeReader) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
+	r.msgMu.Lock()
+	defer r.msgMu.Unlock()
+	if nc := r.msgNodes[msgDir]; nc != nil {
+		return nc
+	}
+	if len(r.msgNodes) >= agentMsgCacheMaxNodes {
+		clear(r.msgNodes)
+	}
+	nc := &nodeMessagesCache{msgs: map[string]*cachedAgentMsg{}}
+	r.msgNodes[msgDir] = nc
+	return nc
+}
+
+func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fileStat) {
+	names, exists := r.cache.ReadDirJSONNames(msgDir)
+	if !exists {
+		return nil, nil, fileStat{}
+	}
+	nc := r.getOrCreateMsgNode(msgDir)
+
+	var readMap map[string]bool
+	var readStat fileStat
+	if includeBodies {
+		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
+	}
+
+	// 筛出尚未缓存（或曾以轻量模式跳过正文预览、现需补读预览）的不可变消息文件
+	var needRead []string
+	var cached []*cachedAgentMsg
+	nc.mu.Lock()
+	for _, name := range names {
+		if name == "read.json" {
+			continue
+		}
+		if hit := nc.msgs[name]; hit != nil && (!includeBodies || !hit.deferred) {
+			cached = append(cached, hit)
+			continue
+		}
+		needRead = append(needRead, name)
+	}
+	nc.mu.Unlock()
+
+	if len(needRead) == 0 {
+		return cached, readMap, readStat
+	}
+
+	// 磁盘 I/O 全部在锁外执行
+	loaded := make(map[string]*cachedAgentMsg, len(needRead))
+	for _, name := range needRead {
+		path := filepath.Join(msgDir, name)
+		var m *cachedAgentMsg
+		if includeBodies {
+			m = parseAgentMessageFile(path, name)
+		} else {
+			m = probeAgentMessageSignals(path, name)
+		}
+		loaded[name] = m
+		cached = append(cached, m)
+	}
+
+	nc.mu.Lock()
+	for name, m := range loaded {
+		nc.msgs[name] = m
+	}
+	nc.mu.Unlock()
+	return cached, readMap, readStat
+}
+
+func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, fileStat) {
+	st := statFile(readPath)
+	if !st.exists || !st.regular {
+		nc.mu.Lock()
+		nc.readStat = st
+		nc.readMap = nil
+		nc.mu.Unlock()
+		return nil, st
+	}
+	nc.mu.Lock()
+	if nc.readStat == st && nc.readMap != nil {
+		out := nc.readMap
+		nc.mu.Unlock()
+		return out, st
+	}
+	nc.mu.Unlock()
+
+	realStat, data, _, readErr := readRegularFileBounded(readPath, maxAgentMsgReadMapBytes)
+	if readErr != "" {
+		return nil, st
+	}
+	var m map[string]bool
+	if json.Unmarshal(bytes.TrimSpace(data), &m) != nil {
+		return nil, realStat
+	}
+	nc.mu.Lock()
+	nc.readStat = realStat
+	nc.readMap = m
+	nc.mu.Unlock()
+	return m, realStat
+}
+
+// probeAgentMessageSignals 在轻量摘要模式下只读取文件前缀探测系统报错与全停通知；
+// 普通节点间消息标记 deferred=true，不读取大段正文也不分配预览内存。
+func probeAgentMessageSignals(path, filename string) *cachedAgentMsg {
+	f, err := os.Open(path)
+	if err != nil {
+		return &cachedAgentMsg{skip: true}
+	}
+	var headBuf [agentMsgProbeBytes]byte
+	n, _ := io.ReadFull(f, headBuf[:])
+	_ = f.Close()
+	head := headBuf[:n]
+	if !bytes.Contains(head, []byte("encountered an error")) &&
+		!bytes.Contains(head, []byte("All your subagents and background tasks have been stopped")) {
+		return &cachedAgentMsg{deferred: true}
+	}
+	return parseAgentMessageFile(path, filename)
+}
+
+func parseAgentMessageFile(path, filename string) *cachedAgentMsg {
+	_, data, tooLarge, readErr := readRegularFileBounded(path, maxAgentMsgBytes)
+	if readErr != "" || tooLarge {
+		return &cachedAgentMsg{skip: true}
+	}
+	var raw rawAgentMsg
+	if json.Unmarshal(bytes.TrimSpace(data), &raw) != nil {
+		return &cachedAgentMsg{skip: true}
+	}
+	msgID := cmp.Or(strings.TrimSpace(raw.ID), strings.TrimSuffix(filename, ".json"))
+	sender := strings.TrimSpace(raw.Sender)
+	recipient := strings.TrimSpace(raw.Recipient)
+	content := strings.TrimSpace(raw.Content)
+	title := ""
+	if raw.RenderDetails != nil {
+		title = strings.TrimSpace(raw.RenderDetails.MessageTitle)
+	}
+	tsTime, okTime := parseAgyTime(raw.Timestamp)
+	var tsMs int64
+	if okTime {
+		tsMs = tsTime.UnixMilli()
+	}
+
+	// 白名单 1：system 报错通知与全量停止通知
+	if sender == "system" {
+		if strings.Contains(content, "encountered an error") {
+			targetID := ""
+			if raw.SourceMetadata != nil && IsSessionID(raw.SourceMetadata.ConversationID) {
+				targetID = raw.SourceMetadata.ConversationID
+			}
+			errText := content
+			if m := agentMsgErrorRe.FindStringSubmatch(content); m != nil {
+				if targetID == "" && IsSessionID(m[1]) {
+					targetID = strings.ToLower(m[1])
+				}
+				if strings.TrimSpace(m[2]) != "" {
+					errText = strings.TrimSpace(m[2])
+				}
+			} else if m := agentMsgErrTail.FindStringSubmatch(content); m != nil && strings.TrimSpace(m[1]) != "" {
+				errText = strings.TrimSpace(m[1])
+			}
+			preview, truncated := fsutil.ClipPreview(content, agentMsgPreviewMaxRunes)
+			return &cachedAgentMsg{
+				id:            msgID,
+				recipient:     recipient,
+				sender:        sender,
+				timestamp:     raw.Timestamp,
+				tsMs:          tsMs,
+				tsTime:        tsTime,
+				title:         title,
+				preview:       preview,
+				truncated:     truncated,
+				isError:       true,
+				errorTargetID: targetID,
+				errorText:     errText,
+			}
+		}
+		if strings.Contains(content, stopAllSubagentsNotice) {
+			preview, truncated := fsutil.ClipPreview(content, agentMsgPreviewMaxRunes)
+			return &cachedAgentMsg{
+				id:              msgID,
+				recipient:       recipient,
+				sender:          sender,
+				timestamp:       raw.Timestamp,
+				tsMs:            tsMs,
+				tsTime:          tsTime,
+				title:           title,
+				preview:         preview,
+				truncated:       truncated,
+				isStopAllNotice: true,
+			}
+		}
+		// 其余系统消息（含 [swarm] 广播等）一律过滤
+		return &cachedAgentMsg{skip: true}
+	}
+
+	// 白名单 2：树内节点间消息（sender 须为合法会话号，自动排除 */task-* 与 user；正文非空，自动排除仅 stepPayload 空记录）
+	if !IsSessionID(sender) || content == "" || strings.HasPrefix(content, "[swarm]") {
+		return &cachedAgentMsg{skip: true}
+	}
+	preview, truncated := fsutil.ClipPreview(content, agentMsgPreviewMaxRunes)
+	return &cachedAgentMsg{
+		id:        msgID,
+		recipient: recipient,
+		sender:    sender,
+		timestamp: raw.Timestamp,
+		tsMs:      tsMs,
+		tsTime:    tsTime,
+		title:     title,
+		preview:   preview,
+		truncated: truncated,
+	}
+}
+
+type collectedTreeMsg struct {
+	ownerID string
+	msg     *cachedAgentMsg
+	read    bool
+}
+
+func classifyTreeMessage(
+	rootID string,
+	inTree map[string]bool,
+	nodes map[string]*discoveredNode,
+	labelOf map[string]string,
+	m *cachedAgentMsg,
+	toID string,
+) (kind, fromID, fromLabel string, ok bool) {
+	switch {
+	case m.isError:
+		if m.errorTargetID != "" {
+			if !inTree[m.errorTargetID] {
+				return "", "", "", false
+			}
+			return "error", m.errorTargetID, labelOf[m.errorTargetID], true
+		}
+		return "error", m.sender, labelOf[m.sender], true
+	case m.isStopAllNotice:
+		return "notice", "system", "system", true
+	default:
+		if !inTree[m.sender] {
+			return "", "", "", false
+		}
+		kind = sessionproto.AgentMessageKindByDepth(nodeDepth(rootID, nodes, m.sender), nodeDepth(rootID, nodes, toID))
+		return kind, m.sender, labelOf[m.sender], true
+	}
+}
+
+func nodeDepth(rootID string, nodes map[string]*discoveredNode, id string) int {
+	if id == rootID {
+		return 0
+	}
+	if n := nodes[id]; n != nil {
+		return n.depth
+	}
+	return -1
+}
+
+func assembleTreeMessages(
+	rootID string,
+	inTree map[string]bool,
+	nodes map[string]*discoveredNode,
+	labelOf map[string]string,
+	collected []collectedTreeMsg,
+) []sessionproto.AgentTreeMessage {
+	dedup := make(map[string]sessionproto.AgentTreeMessage, len(collected))
+	for _, item := range collected {
+		m := item.msg
+		toID := cmp.Or(m.recipient, item.ownerID)
+		if !inTree[toID] {
+			continue
+		}
+		kind, fromID, fromLabel, ok := classifyTreeMessage(rootID, inTree, nodes, labelOf, m, toID)
+		if !ok {
+			continue
+		}
+		out := sessionproto.AgentTreeMessage{
+			ID:        m.id,
+			NodeID:    item.ownerID,
+			FromID:    fromID,
+			FromLabel: fromLabel,
+			ToID:      toID,
+			ToLabel:   labelOf[toID],
+			Kind:      kind,
+			Title:     m.title,
+			Preview:   m.preview,
+			Truncated: m.truncated,
+			Read:      item.read,
+			Timestamp: m.tsMs,
+			Time:      m.timestamp,
+		}
+		if prev, exists := dedup[m.id]; !exists || (!prev.Read && out.Read) {
+			dedup[m.id] = out
+		}
+	}
+
+	out := make([]sessionproto.AgentTreeMessage, 0, len(dedup))
+	for _, m := range dedup {
+		out = append(out, m)
+	}
+	sessionproto.SortAgentTreeMessages(out)
+	return out
+}
+
+func isAfterTime(iso string, ref time.Time) bool {
+	if iso == "" || ref.IsZero() {
+		return false
+	}
+	t, ok := parseAgyTime(iso)
+	return ok && t.After(ref)
+}
+
+// ---------------------------------------------------------------------------
+// 按需读取单条消息全文（安全边界校验）
+// ---------------------------------------------------------------------------
+
+// ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，安全读取单条消息全文。
+func (r *AgentTreeReader) ReadMessageContent(
+	agyDir string,
+	rootSessions []string,
+	nodeID, messageID string,
+) (sessionproto.AgentTreeMessageContent, error) {
+	if agyDir == "" || !IsSessionID(nodeID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidNode")
+	}
+	if !isSafeMessageFilename(messageID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidMessage")
+	}
+	if !r.nodeInSessions(agyDir, rootSessions, nodeID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeNodeNotInConv")
+	}
+
+	msgDir := messagesDirPath(agyDir, nodeID)
+	target := filepath.Join(msgDir, messageID+".json")
+	realTarget, err := fsutil.ResolveContainedPath(msgDir, target)
+	if err != nil {
+		if errors.Is(err, fsutil.ErrPathOutsideBase) {
+			return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreePathOutOfBounds")
+		}
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+	}
+
+	_, data, tooLarge, readErr := readRegularFileBounded(realTarget, maxAgentMsgBytes)
+	if tooLarge {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageTooLarge")
+	}
+	if readErr != "" {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageReadFailed", "detail", readErr)
+	}
+	var raw rawAgentMsg
+	if err := json.Unmarshal(bytes.TrimSpace(data), &raw); err != nil {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageReadFailed", "detail", err.Error())
+	}
+	title := ""
+	if raw.RenderDetails != nil {
+		title = strings.TrimSpace(raw.RenderDetails.MessageTitle)
+	}
+	var tsMs int64
+	if t, ok := parseAgyTime(raw.Timestamp); ok {
+		tsMs = t.UnixMilli()
+	}
+	return sessionproto.AgentTreeMessageContent{
+		ID:        cmp.Or(strings.TrimSpace(raw.ID), messageID),
+		NodeID:    nodeID,
+		FromID:    strings.TrimSpace(raw.Sender),
+		ToID:      cmp.Or(strings.TrimSpace(raw.Recipient), nodeID),
+		Title:     title,
+		Content:   raw.Content,
+		Timestamp: tsMs,
+		Time:      raw.Timestamp,
+	}, nil
+}
+
+func isSafeMessageFilename(id string) bool {
+	return fsutil.IsSafePathSegment(id) && id != "read" && !strings.HasSuffix(id, ".json")
+}
+
+func (r *AgentTreeReader) nodeInSessions(agyDir string, rootSessions []string, nodeID string) bool {
+	for _, root := range rootSessions {
+		if !IsSessionID(root) {
+			continue
+		}
+		if root == nodeID {
+			return true
+		}
+		if snap := r.ReadSummary(agyDir, root); snap != nil {
+			if _, ok := snap.NodeByID(nodeID); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// 面向 agybridge 与 agystore 存量调用方的缓存查询接口
+// ---------------------------------------------------------------------------
+
+// InspectProgress 查询子代理 rootID 及其后代树的实时进度快照（复用缓存，不再无缓存全树扫盘）。
+func (r *AgentTreeReader) InspectProgress(agyDir, parentID, rootID string) SubagentProgress {
+	if agyDir == "" || !IsSessionID(rootID) {
+		return SubagentProgress{}
+	}
+	if IsSessionID(parentID) && parentID != rootID {
+		if snap := r.ReadSummary(agyDir, parentID); snap != nil {
+			if prog, ok := r.ProgressFromSnapshot(agyDir, parentID, rootID, snap); ok {
+				return prog
+			}
+		}
+	}
+	return r.inspectStandaloneRoot(agyDir, parentID, rootID)
+}
+
+// ProgressFromSnapshot 直接从已读取的父会话快照 snap 中提取某个根子代理 rootID 及后代子树的进度，
+// 供 agybridge 每轮轮询只读一次树后给全部活跃后台任务复用。
+func (r *AgentTreeReader) ProgressFromSnapshot(agyDir, parentID, rootID string, snap *sessionproto.AgentTreeSnapshot) (SubagentProgress, bool) {
+	if snap == nil || !IsSessionID(rootID) {
+		return SubagentProgress{}, false
+	}
+	rootNode, ok := snap.NodeByID(rootID)
+	if !ok {
+		return SubagentProgress{}, false
+	}
+	// 收集 rootID 及其全部后代
+	inSubtree := map[string]bool{rootID: true}
+	var subtree []sessionproto.AgentTreeNode
+	for _, n := range snap.Nodes {
+		if n.ID == rootID || inSubtree[n.ParentID] {
+			inSubtree[n.ID] = true
+			subtree = append(subtree, n)
+		}
+	}
+	var stop subagentStopState
+	if rootNode.Status == sessionproto.AgentNodeFailed && IsSessionID(parentID) {
+		if e, ok := parentSubagentEnds(agyDir, parentID).errors[rootNode.ID]; ok {
+			stop.errorAt = e.at
+		}
+	}
+	return buildSubagentProgress(rootNode, subtree, stop), true
+}
+
+func (r *AgentTreeReader) loadStandaloneParentSignals(
+	agyDir, parentID, rootID string,
+) (pEnds subagentEnds, msgErr subagentError, stopAllAt time.Time, reg *rawSubagentReg) {
+	if !IsSessionID(parentID) {
+		return pEnds, msgErr, stopAllAt, nil
+	}
+	pEnds = parentSubagentEnds(agyDir, parentID)
+	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), rootID+".json")
+	if st := statFile(subFile); st.exists && st.regular {
+		if parsed, ok := r.readSubagentRegCached(subFile, st); ok {
+			reg = &parsed
+		}
+	}
+	msgs, _, _ := r.readNodeMessages(messagesDirPath(agyDir, parentID), false)
+	for _, m := range msgs {
+		if m == nil || m.skip {
+			continue
+		}
+		if m.isError && m.errorTargetID == rootID && (msgErr.at.IsZero() || !m.tsTime.Before(msgErr.at)) {
+			msgErr = subagentError{at: m.tsTime, text: m.errorText}
+		}
+		if m.isStopAllNotice && m.tsTime.After(stopAllAt) {
+			stopAllAt = m.tsTime
+		}
+	}
+	return pEnds, msgErr, stopAllAt, reg
+}
+
+func summarizeChildSnapStatuses(childSnap *sessionproto.AgentTreeSnapshot) (descendants []sessionproto.AgentTreeNode, hasRunning, hasWaiting, hasStopped bool) {
+	if childSnap == nil {
+		return nil, false, false, false
+	}
+	descendants = childSnap.Nodes
+	for _, n := range descendants {
+		switch n.Status {
+		case sessionproto.AgentNodeRunning:
+			hasRunning = true
+		case sessionproto.AgentNodeWaiting:
+			hasWaiting = true
+		case sessionproto.AgentNodeStopped:
+			hasStopped = true
+		}
+	}
+	return descendants, hasRunning, hasWaiting, hasStopped
+}
+
+func (r *AgentTreeReader) inspectStandaloneRoot(agyDir, parentID, rootID string) SubagentProgress {
+	db := readDB(agyDir)
+	row, hasRow := db.rows[rootID]
+	if !hasRow && !fileExists(TranscriptPath(agyDir, rootID)) {
+		return SubagentProgress{}
+	}
+	if parentID == "" && hasRow && IsSessionID(row.ParentID) {
+		parentID = row.ParentID
+	}
+
+	childSnap := r.ReadSummary(agyDir, rootID)
+	tr, _ := r.cache.ReadTranscriptSummary(agyDir, rootID)
+	scan := r.cache.ReadIncrementalScan(agyDir, rootID)
+	pEnds, msgErr, stopAllAt, reg := r.loadStandaloneParentSignals(agyDir, parentID, rootID)
+
+	lastStepAt := nodeLastStepAt(tr, row, hasRow)
+	isKilled := (reg != nil && reg.State == "SUBAGENT_STATE_KILLED") || (hasRow && bool(row.Killed)) || pEnds.killed[rootID]
+	stop := resolveNodeStop(db.rows, pEnds, msgErr, rootID, lastStepAt, isKilled)
+	failure, _ := resolveAgentFailure(tr, stop, isKilled, r.now())
+
+	descendants, hasRunningDesc, hasWaitingDesc, hasStoppedDesc := summarizeChildSnapStatuses(childSnap)
+	ownTurnIdle := nodeOwnTurnIdle(row, hasRow, tr)
+	resumedAfterStopAll := !stopAllAt.IsZero() && isAfterTime(lastStepAt, stopAllAt)
+	stoppedByNotice := !stopAllAt.IsZero() && !resumedAfterStopAll && (!ownTurnIdle || hasRunningDesc || hasWaitingDesc || hasStoppedDesc)
+
+	status, waitReason := computeNodeStatus(
+		isKilled, false, false,
+		failure, stoppedByNotice, ownTurnIdle,
+		tr, hasRunningDesc, hasWaitingDesc,
+	)
+
+	dn := &discoveredNode{id: rootID, parentID: parentID, depth: 1, reg: reg}
+	rootNode := assembleTreeNode(agyDir, dn, row, hasRow, tr, scan, false, status, waitReason, isKilled, failure)
+	all := make([]sessionproto.AgentTreeNode, 0, 1+len(descendants))
+	all = append(all, rootNode)
+	all = append(all, descendants...)
+
+	return buildSubagentProgress(rootNode, all, stop)
+}
+
+func buildSubagentProgress(rootNode sessionproto.AgentTreeNode, subtree []sessionproto.AgentTreeNode, stop subagentStopState) SubagentProgress {
+	running := false
+	totalTools := 0
+	activeProgress := ""
+
+	for _, n := range subtree {
+		totalTools += n.ToolUses
+		nodeActive := (n.Status == sessionproto.AgentNodeRunning || n.Status == sessionproto.AgentNodeWaiting) && !n.Killed
+		if nodeActive {
+			running = true
+		}
+		if n.ID != rootNode.ID && n.Status == sessionproto.AgentNodeRunning && !n.Killed {
+			activeProgress = formatAgentNodeProgress(n.Label, n.Activity, n.Summary)
+		}
+	}
+	if activeProgress == "" && running {
+		activeProgress = formatAgentNodeProgress("", rootNode.Activity, rootNode.Summary)
+	}
+
+	prog := SubagentProgress{
+		Known:    true,
+		Running:  running,
+		Progress: activeProgress,
+		ToolUses: totalTools,
+		Summary:  rootNode.Summary,
+	}
+	if !running {
+		switch rootNode.Status {
+		case sessionproto.AgentNodeKilled, sessionproto.AgentNodeStopped:
+			prog.Stopped = SubagentKilled
+		case sessionproto.AgentNodeFailed:
+			prog.Stopped = SubagentFailed
+			if rootNode.Failure != nil {
+				prog.Error = rootNode.Failure.Text
+			}
+			prog.ErrorAt = stop.errorAt
+		}
+		if stop.stopped != "" {
+			prog.Stopped = stop.stopped
+			prog.Error = cmp.Or(stop.reason, prog.Error)
+			prog.ErrorAt = stop.errorAt
+		}
+	}
+	return prog
+}
+
+func formatAgentNodeProgress(label, activity, summary string) string {
+	label = strings.TrimSpace(label)
+	detail := strings.TrimSpace(activity)
+	if detail == "" && summary != "" {
+		detail = fsutil.TruncateRunes(fsutil.FirstLine(summary), 60)
+	}
+	switch {
+	case label != "" && detail != "" && label != detail:
+		return label + " · " + detail
+	case label != "":
+		return label
+	default:
+		return detail
+	}
+}
+
+func (r *AgentTreeReader) findDirectParentLabel(agyDir, parentID, id string) string {
+	if !IsSessionID(parentID) {
+		return ""
+	}
+	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), id+".json")
+	if st := statFile(subFile); st.exists && st.regular {
+		if reg, ok := r.readSubagentRegCached(subFile, st); ok {
+			if lbl := cmp.Or(strings.TrimSpace(reg.Descriptor.Role), strings.TrimSpace(reg.Descriptor.TypeName)); lbl != "" {
+				return lbl
+			}
+		}
+	}
+	if scan := r.cache.ReadIncrementalScan(agyDir, parentID); scan != nil {
+		for _, c := range scan.invokedCalls {
+			if c.childID == id {
+				if lbl := labelFromCallArgs(DecodeToolArgs(c.rawArgs)); lbl != "" {
+					return lbl
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (r *AgentTreeReader) findLabelInRoots(agyDir, id string, roots []string) string {
+	for _, root := range roots {
+		if !IsSessionID(root) {
+			continue
+		}
+		if snap := r.ReadSummary(agyDir, root); snap != nil {
+			if n, ok := snap.NodeByID(id); ok && strings.TrimSpace(n.Label) != "" {
+				return strings.TrimSpace(n.Label)
+			}
+		}
+	}
+	return ""
+}
+
+// FindLabel 经缓存执行树查找任意子代理的可读名称（Role / TypeName / 标题）。
+func (r *AgentTreeReader) FindLabel(agyDir, id string, roots ...string) string {
+	if agyDir == "" || !IsSessionID(id) {
+		return ""
+	}
+	db := readDB(agyDir)
+	parentID := cmp.Or(db.rows[id].ParentID, ReadZetaMeta(agyDir, id).Parent)
+	if lbl := r.findDirectParentLabel(agyDir, parentID, id); lbl != "" {
+		return lbl
+	}
+	if lbl := r.findLabelInRoots(agyDir, id, roots); lbl != "" {
+		return lbl
+	}
+	if row, ok := db.rows[id]; ok && strings.TrimSpace(row.Title) != "" {
+		return strings.TrimSpace(row.Title)
+	}
+	return strings.TrimSpace(ReadZetaMeta(agyDir, id).Title)
+}
+
+// FindAncestorTask 判断子代理 subagentID 归属 taskIDs 中的哪一个顶层后台任务。
+func (r *AgentTreeReader) FindAncestorTask(agyDir, subagentID string, taskIDs []string) string {
+	if agyDir == "" || !IsSessionID(subagentID) || len(taskIDs) == 0 {
+		return ""
+	}
+	if slices.Contains(taskIDs, subagentID) {
+		return subagentID
+	}
+	rows := readDBRows(agyDir)
+	if hit := ancestorTaskInDB(subagentID, taskIDs, rows); hit != "" {
+		return hit
+	}
+	for _, tid := range taskIDs {
+		if !IsSessionID(tid) {
+			continue
+		}
+		if snap := r.ReadSummary(agyDir, tid); snap != nil {
+			if _, ok := snap.NodeByID(subagentID); ok {
+				return tid
+			}
+		}
+	}
+	return ""
+}
+
+// FindChildMeta 验证 childID 是否属于父会话 parentID 的后代树，并返回可读描述与类型。
+func (r *AgentTreeReader) FindChildMeta(agyDir, parentID, childID string) (description, agentType string, ok bool) {
+	if agyDir == "" || !IsSessionID(parentID) || !IsSessionID(childID) || parentID == childID {
+		return "", "", false
+	}
+	snap := r.ReadSummary(agyDir, parentID)
+	if snap == nil {
+		return "", "", false
+	}
+	n, found := snap.NodeByID(childID)
+	if !found {
+		return "", "", false
+	}
+	return strings.TrimSpace(cmp.Or(n.Role, n.Label)), strings.TrimSpace(n.TypeName), true
+}
+
+func collectUniqueSessionRoots(toolUse string, sessions []string) []string {
+	roots := make([]string, 0, len(sessions)+1)
+	seen := map[string]bool{}
+	add := func(id string) {
+		if IsSessionID(id) && !seen[id] {
+			seen[id] = true
+			roots = append(roots, id)
+		}
+	}
+	if sid := sessionIDFromToolUseID(toolUse); sid != "" {
+		add(sid)
+	}
+	for _, s := range sessions {
+		add(s)
+	}
+	return roots
+}
+
+func (r *AgentTreeReader) collectSubagentSearchSpace(
+	agyDir string,
+	roots []string,
+) (allParents []string, nodesByID map[string]sessionproto.AgentTreeNode, callsByParent map[string][]subagentCall) {
+	nodesByID = map[string]sessionproto.AgentTreeNode{}
+	allParents = make([]string, 0, len(roots))
+	seen := map[string]bool{}
+	add := func(id string) {
+		if IsSessionID(id) && !seen[id] {
+			seen[id] = true
+			allParents = append(allParents, id)
+		}
+	}
+	for _, root := range roots {
+		add(root)
+		snap := r.ReadSummary(agyDir, root)
+		if snap == nil {
+			continue
+		}
+		for _, n := range snap.Nodes {
+			if _, exists := nodesByID[n.ID]; !exists {
+				nodesByID[n.ID] = n
+			}
+			add(n.ID)
+		}
+	}
+	callsByParent = make(map[string][]subagentCall, len(allParents))
+	for _, pid := range allParents {
+		if scan := r.cache.ReadIncrementalScan(agyDir, pid); scan != nil && len(scan.invokedCalls) > 0 {
+			callsByParent[pid] = scan.invokedCalls
+		}
+	}
+	return allParents, nodesByID, callsByParent
+}
+
+func findInvokedCallArgs(allParents []string, callsByParent map[string][]subagentCall, tu, childID string) map[string]any {
+	for _, pid := range allParents {
+		calls := callsByParent[pid]
+		for _, c := range calls {
+			if c.matchesToolUse(tu) {
+				if args := DecodeToolArgs(c.rawArgs); args != nil {
+					return args
+				}
+			}
+		}
+		for _, c := range calls {
+			if c.childID == childID {
+				return DecodeToolArgs(c.rawArgs)
+			}
+		}
+	}
+	return nil
+}
+
+// FindSubagent 按发起它的 invoke_subagent 调用 toolUse（或已知的会话号 hint）在父会话 sessions 及其缓存执行树下找子代理记录，
+// 并准确保留 failed / stopped / finished 终态。
+func (r *AgentTreeReader) FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFound, bool) {
+	if agyDir == "" {
+		return SubagentFound{}, false
+	}
+	roots := collectUniqueSessionRoots(toolUse, sessions)
+	allParents, nodesByID, callsByParent := r.collectSubagentSearchSpace(agyDir, roots)
+	rows := readDBRows(agyDir)
+	defaultParent := ""
+	if len(sessions) > 0 {
+		defaultParent = sessions[0]
+	}
+
+	if IsSessionID(hint) {
+		args := findInvokedCallArgs(allParents, callsByParent, toolUse, hint)
+		if f, ok := r.subagentFoundFromID(agyDir, hint, defaultParent, args, rows, nodesByID); ok {
+			return f, true
+		}
+		if toolUse == hint {
+			return SubagentFound{}, false
+		}
+	}
+	if f, ok := r.findSubagentByToolUse(agyDir, allParents, callsByParent, toolUse, rows, nodesByID); ok {
+		return f, true
+	}
+	for _, parent := range sessions {
+		if calls := callsByParent[parent]; len(calls) > 0 {
+			c := calls[len(calls)-1]
+			if f, ok := r.subagentFoundFromID(agyDir, c.childID, parent, DecodeToolArgs(c.rawArgs), rows, nodesByID); ok {
+				return f, true
+			}
+		}
+	}
+	return SubagentFound{}, false
+}
+
+func (r *AgentTreeReader) findSubagentByToolUse(
+	agyDir string,
+	allParents []string,
+	callsByParent map[string][]subagentCall,
+	toolUse string,
+	rows map[string]dbSummaryRow,
+	nodesByID map[string]sessionproto.AgentTreeNode,
+) (SubagentFound, bool) {
+	for _, pid := range allParents {
+		for _, c := range callsByParent[pid] {
+			if c.matchesToolUse(toolUse) {
+				if f, ok := r.subagentFoundFromID(agyDir, c.childID, pid, DecodeToolArgs(c.rawArgs), rows, nodesByID); ok {
+					return f, true
+				}
+			}
+		}
+	}
+	return SubagentFound{}, false
+}
+
+func (r *AgentTreeReader) subagentFoundFromID(
+	agyDir, id, parentHint string,
+	callArgs map[string]any,
+	rows map[string]dbSummaryRow,
+	nodesByID map[string]sessionproto.AgentTreeNode,
+) (SubagentFound, bool) {
+	p := TranscriptPath(agyDir, id)
+	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+		return SubagentFound{}, false
+	}
+	meta := conv.SubagentMeta{AgentID: id}
+	node, inTree := nodesByID[id]
+	if inTree {
+		meta.AgentType = node.TypeName
+		meta.Description = cmp.Or(node.Role, node.Label)
+		meta.Model = node.Model
+	}
+	if t, ok := callArgs["TypeName"].(string); ok && t != "" && meta.AgentType == "" {
+		meta.AgentType = t
+	}
+	if role, ok := callArgs["Role"].(string); ok && role != "" && meta.Description == "" {
+		meta.Description = role
+	}
+	if m, ok := callArgs["Model"].(string); ok && m != "" && m != "inherit" && meta.Model == "" {
+		meta.Model = m
+	}
+	if row, ok := rows[id]; ok && row.Title != "" && meta.Description == "" {
+		meta.Description = row.Title
+	}
+
+	if len(ActiveHolders(agyDir, id)) == 0 {
+		if inTree {
+			switch node.Status {
+			case sessionproto.AgentNodeFailed:
+				meta.Failed = true
+			case sessionproto.AgentNodeKilled, sessionproto.AgentNodeStopped:
+				meta.Stopped = true
+			case sessionproto.AgentNodeCompleted:
+				meta.Finished = true
+			}
+		} else {
+			prog := r.InspectProgress(agyDir, parentHint, id)
+			if prog.Known && !prog.Running {
+				switch prog.Stopped {
+				case SubagentFailed:
+					meta.Failed = true
+				case SubagentKilled:
+					meta.Stopped = true
+				default:
+					meta.Finished = true
+				}
+			}
+		}
+	}
+	return SubagentFound{Path: p, Meta: meta}, true
+}
+
+// DiscoverDescendantIDs 经缓存执行树与共享缓存发现会话 sessionID 的全部后代会话号（不含 sessionID 自身），
+// 覆盖 .system_generated/subagents/*.json、增量 invoke_subagent 扫描、SQLite 后代与 /swarm 成员及其递归子树。
+func (r *AgentTreeReader) DiscoverDescendantIDs(agyDir, sessionID string) []string {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return nil
+	}
+	seen := map[string]bool{sessionID: true}
+	treeExpanded := map[string]bool{}
+	var out []string
+	queue := []string{sessionID}
+
+	enqueue := func(id string) {
+		if !IsSessionID(id) || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+		queue = append(queue, id)
+	}
+
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		if !treeExpanded[cur] {
+			treeExpanded[cur] = true
+			if snap := r.ReadSummary(agyDir, cur); snap != nil {
+				for _, n := range snap.Nodes {
+					treeExpanded[n.ID] = true
+					enqueue(n.ID)
+				}
+			}
+		}
+		if roster, ok := r.cache.ReadSwarmRoster(agyDir, cur); ok {
+			for _, name := range sortedRosterNames(roster) {
+				if m := roster.Members[name]; m != nil {
+					enqueue(m.ConversationID)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// DirectChildEdges 返回单个父会话 parentID 经 subagents/*.json（及可选的增量 invoke_subagent 扫描）发现的直接子会话边。
+func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan bool) []ChildSessionRef {
+	if agyDir == "" || !IsSessionID(parentID) {
+		return nil
+	}
+	var out []ChildSessionRef
+	seen := map[string]bool{}
+	subDir := subagentsDirPath(agyDir, parentID)
+	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
+		regs := r.loadSubagentRegs(subDir, regNames, map[string]fileStat{})
+		for _, reg := range regs {
+			if !IsSessionID(reg.ConversationID) || reg.ConversationID == parentID || seen[reg.ConversationID] {
+				continue
+			}
+			seen[reg.ConversationID] = true
+			lbl := cmp.Or(strings.TrimSpace(reg.Descriptor.Role), strings.TrimSpace(reg.Descriptor.TypeName), "subagent")
+			out = append(out, ChildSessionRef{
+				ParentID: parentID,
+				ChildID:  reg.ConversationID,
+				Agent:    lbl,
+				Source:   "subagents",
+			})
+		}
+	}
+	if includeScan {
+		if scan := r.cache.ReadIncrementalScan(agyDir, parentID); scan != nil {
+			for _, c := range scan.invokedCalls {
+				if !IsSessionID(c.childID) || c.childID == parentID || seen[c.childID] {
+					continue
+				}
+				seen[c.childID] = true
+				lbl := cmp.Or(labelFromCallArgs(DecodeToolArgs(c.rawArgs)), "subagent")
+				out = append(out, ChildSessionRef{
+					ParentID: parentID,
+					ChildID:  c.childID,
+					Agent:    lbl,
+					Source:   "invoke_subagent",
+				})
+			}
+		}
+	}
+	return out
+}
+
+// defaultAgentTreeReader 供包级兼容函数（InspectSubagentProgress 等）复用，免去重复无缓存扫盘。
+var defaultAgentTreeReader = NewAgentTreeReader(nil, nil)

@@ -337,6 +337,7 @@ class SwarmBoardShots : ShotTest() {
             )
             conversations.current.core {
                 it.copy(
+                    process = true,
                     swarm =
                         SwarmState(
                             title = "Sample Swarm",

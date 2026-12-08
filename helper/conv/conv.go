@@ -72,6 +72,7 @@ type Conversation struct {
 	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
 	swarm              swarmObserver      // 协同工作板慢变状态、看板订阅与统一磁盘轮询（见 swarm.go）
+	agentTree          agentTreeObserver  // 多代理执行树慢变摘要、看板订阅与自适应磁盘轮询（见 agent_tree.go）
 	liveUsage          liveUsageState     // 磁盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
 	steeringUUID       string
@@ -234,6 +235,34 @@ func (c *Conversation) initObservers() {
 			c.subagents.syncSwarm(snap)
 		},
 	})
+	c.agentTree = newAgentTreeObserver(agentTreeHost{
+		do:          c.do,
+		bgAdd:       c.bg.Add,
+		bgDone:      c.bg.Done,
+		poll:        c.deps.Poll,
+		session:     func() string { return c.session },
+		allSessions: func() []string { return c.subagents.allSessions() },
+		reader:      func() func(string, bool) *sessionproto.AgentTreeSnapshot { return c.tool().AgentTree },
+		context: func() (bool, bool, bool, bool, bool, int) {
+			return c.proc != nil, c.busy, c.loadingHistory, c.blocked, c.allHoldersAway(), len(c.holders)
+		},
+		holderName: func(client int) (string, bool) {
+			name, ok := c.holders[client]
+			return name, ok
+		},
+		send:      c.send,
+		onChanged: c.changed,
+		onLiveUsage: func(stateChanged bool) {
+			if stateChanged {
+				c.refreshLiveUsage()
+			} else {
+				c.syncLiveUsagePoll()
+			}
+		},
+		onSnapshot: func(snap *sessionproto.AgentTreeSnapshot) {
+			c.subagents.syncAgentTree(snap)
+		},
+	})
 	c.subagents = newSubagentObserver(subagentHost{
 		do:          c.do,
 		bgAdd:       c.bg.Add,
@@ -269,8 +298,9 @@ func (c *Conversation) initObservers() {
 			}
 			return false
 		},
-		runState:    func() (bool, bool, int) { return c.proc != nil, c.busy, c.backgroundTasks },
-		lookupSwarm: c.swarm.lookupMember,
+		runState:        func() (bool, bool, int) { return c.proc != nil, c.busy, c.activeBackgroundCount() },
+		lookupSwarm:     c.swarm.lookupMember,
+		lookupAgentTree: c.agentTree.lookupNode,
 		onForkedCommand: func(taskID, name string, at int64) {
 			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(taskID, name), false, at)
 		},
@@ -310,6 +340,7 @@ func (c *Conversation) loop() {
 			c.onHostEvent(proc, ev)
 		case <-c.quit:
 			c.swarm.stopPoll()
+			c.agentTree.stopPoll()
 			c.subagents.stopTimers()
 			c.stopLiveUsagePoll()
 			return
@@ -430,6 +461,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.options[client] = opts
 		c.idleFrom = time.Time{}
 		c.swarm.syncPoll()
+		c.agentTree.ensureLoaded()
 		c.syncLiveUsagePoll()
 		return nil, nil
 	})

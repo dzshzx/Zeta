@@ -68,40 +68,6 @@ func readRegularFileBounded(path string, maxBytes int64) (st fileStat, data []by
 	return st, data, false, ""
 }
 
-func readSmallFileCached(cache map[string]*smallFileEntry, path string, maxBytes int64) smallFileResult {
-	st := statFile(path)
-	if !st.exists {
-		delete(cache, path)
-		return smallFileResult{stat: st}
-	}
-	if !st.regular {
-		delete(cache, path)
-		return smallFileResult{stat: st, readErr: "not a regular file"}
-	}
-	if st.size > maxBytes {
-		delete(cache, path)
-		return smallFileResult{stat: st, readErr: "file too large"}
-	}
-	if hit, ok := cache[path]; ok && hit.stat == st {
-		return smallFileResult{stat: st, data: hit.data}
-	}
-	realStat, data, tooLarge, readErr := readRegularFileBounded(path, maxBytes)
-	if readErr != "" {
-		if !realStat.exists {
-			return smallFileResult{stat: st, readErr: readErr}
-		}
-		if !realStat.regular || tooLarge {
-			delete(cache, path)
-		}
-		return smallFileResult{stat: realStat, readErr: readErr}
-	}
-	if len(cache) >= swarmFileCacheMaxEntries {
-		clear(cache)
-	}
-	cache[path] = &smallFileEntry{stat: realStat, data: data}
-	return smallFileResult{stat: realStat, data: data}
-}
-
 // rawBoardMsg 是 board.jsonl 中单行原始帖子。
 type rawBoardMsg struct {
 	Seq       int           `json:"seq"`
@@ -365,6 +331,9 @@ type transcriptSummary struct {
 	Steps        int
 	Activity     string
 	ActivityKind string
+	Model        string
+	LastAnswer   string
+	SwarmWait    bool
 	HasLast      bool
 	Last         transcriptLastStep
 	LastStepAt   string
@@ -389,7 +358,9 @@ type transcriptCacheEntry struct {
 type swarmTranscriptStep struct {
 	StepIndex *int                  `json:"step_index"`
 	Type      string                `json:"type"`
+	Source    string                `json:"source"`
 	Status    string                `json:"status"`
+	Model     string                `json:"model"`
 	CreatedAt string                `json:"created_at"`
 	Error     string                `json:"error"`
 	Thinking  string                `json:"thinking"`
@@ -502,14 +473,15 @@ func extractThinkingHeading(thinking string) string {
 	return oneLineText(matches[len(matches)-1][1], 96)
 }
 
-// evalPlannerTurnEnded 判定在倒序扫描中遇到的首条 PLANNER_RESPONSE 是否代表本轮已停止（main.mjs turnEnded）。
+// evalPlannerTurnEnded 判定在倒序扫描中遇到的首条 PLANNER_RESPONSE 是否代表本轮已停止（main.mjs turnEnded），
+// 同时返回是否为 swarm_wait 引起的等待休眠。
 // trailingGenericStatuses 按倒序收集其后的 GENERIC 状态，下标 len-1-wait 对应第 wait 个调用的结果。
-func evalPlannerTurnEnded(step swarmTranscriptStep, trailingGenericStatuses []string) bool {
+func evalPlannerTurnEnded(step swarmTranscriptStep, trailingGenericStatuses []string) (idle, swarmWait bool) {
 	if step.Status == "RUNNING" {
-		return false
+		return false, false
 	}
 	if len(step.ToolCalls) == 0 {
-		return len(trailingGenericStatuses) == 0
+		return len(trailingGenericStatuses) == 0, false
 	}
 	wait := -1
 	for idx, c := range step.ToolCalls {
@@ -519,15 +491,17 @@ func evalPlannerTurnEnded(step swarmTranscriptStep, trailingGenericStatuses []st
 		}
 	}
 	if wait < 0 || len(trailingGenericStatuses) < len(step.ToolCalls) {
-		return false
+		return false, false
 	}
-	return trailingGenericStatuses[len(trailingGenericStatuses)-1-wait] == "DONE"
+	done := trailingGenericStatuses[len(trailingGenericStatuses)-1-wait] == "DONE"
+	return done, done
 }
 
 type turnEndedTracker struct {
 	genericStatuses []string
 	decided         bool
 	idle            bool
+	swarmWait       bool
 }
 
 func (t *turnEndedTracker) feed(step swarmTranscriptStep) {
@@ -538,9 +512,12 @@ func (t *turnEndedTracker) feed(step swarmTranscriptStep) {
 		t.genericStatuses = append(t.genericStatuses, step.Status)
 		return
 	}
+	if step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK" {
+		return
+	}
 	t.decided = true
 	if step.Type == "PLANNER_RESPONSE" {
-		t.idle = evalPlannerTurnEnded(step, t.genericStatuses)
+		t.idle, t.swarmWait = evalPlannerTurnEnded(step, t.genericStatuses)
 	}
 }
 
@@ -563,63 +540,102 @@ func plannerActivityOf(step swarmTranscriptStep) (activity, kind string, stop bo
 	return "", "", false
 }
 
+type transcriptSummaryAcc struct {
+	steps        int
+	activity     string
+	activityKind string
+	model        string
+	lastAnswer   string
+	hasLast      bool
+	last         transcriptLastStep
+	lastStepAt   string
+	bounded      bool
+	turn         turnEndedTracker
+}
+
+func (a *transcriptSummaryAcc) recordLast(step swarmTranscriptStep, tailOffset int) {
+	if a.lastStepAt == "" && step.CreatedAt != "" {
+		a.lastStepAt = step.CreatedAt
+	}
+	a.turn.feed(step)
+	if a.hasLast {
+		return
+	}
+	if step.StepIndex != nil && *step.StepIndex >= 0 {
+		a.steps = max(a.steps, *step.StepIndex+1+tailOffset)
+	}
+	a.hasLast = true
+	a.last = transcriptLastStep{
+		Type:   step.Type,
+		Status: step.Status,
+		Error:  oneLineText(step.Error, 240),
+	}
+}
+
+func isTranscriptTurnBoundary(step swarmTranscriptStep) bool {
+	if step.Type == "USER_INPUT" {
+		return true
+	}
+	if step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM" {
+		_, ok := ExtractSystemMessageBody(step.Content)
+		return ok
+	}
+	return false
+}
+
+func (a *transcriptSummaryAcc) applyPlanner(step swarmTranscriptStep) bool {
+	if a.model == "" && !isInternalWorkerModel(step.Model) && realModelName(step.Model) {
+		a.model = step.Model
+	}
+	if a.lastAnswer == "" && len(step.ToolCalls) == 0 {
+		if txt := strings.TrimSpace(step.Content); txt != "" {
+			a.lastAnswer = txt
+		}
+	}
+	if act, kind, stop := plannerActivityOf(step); stop {
+		a.activity, a.activityKind = act, kind
+		a.bounded = true
+		return true
+	}
+	return false
+}
+
 // summarizeTranscriptLines 单次倒序归纳成员 transcript 尾部行（同时判定本轮是否已停止）；
 // 局部窗口内找不到本轮边界时返回 nil 触发扩窗或全量读。
 func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isPartial bool) *transcriptSummary {
-	steps := totalLines
-	activity := ""
-	activityKind := ""
-	hasLast := false
-	var last transcriptLastStep
-	lastStepAt := ""
-	bounded := !isPartial
-	var turn turnEndedTracker
-
+	acc := transcriptSummaryAcc{
+		steps:   totalLines,
+		bounded: !isPartial,
+	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		var step swarmTranscriptStep
 		if json.Unmarshal([]byte(lines[i]), &step) != nil {
-			turn.decided = true
+			acc.turn.decided = true
 			continue
 		}
-		if lastStepAt == "" && step.CreatedAt != "" {
-			lastStepAt = step.CreatedAt
-		}
-		turn.feed(step)
-		if !hasLast {
-			if step.StepIndex != nil && *step.StepIndex >= 0 {
-				steps = max(steps, *step.StepIndex+1+(len(lines)-1-i))
-			}
-			hasLast = true
-			last = transcriptLastStep{
-				Type:   step.Type,
-				Status: step.Status,
-				Error:  oneLineText(step.Error, 240),
-			}
-		}
-		if step.Type == "USER_INPUT" {
-			bounded = true
+		acc.recordLast(step, len(lines)-1-i)
+		if isTranscriptTurnBoundary(step) {
+			acc.bounded = true
 			break
 		}
-		if step.Type != "PLANNER_RESPONSE" {
-			continue
-		}
-		if act, kind, stop := plannerActivityOf(step); stop {
-			activity, activityKind = act, kind
-			bounded = true
+		if step.Type == "PLANNER_RESPONSE" && acc.applyPlanner(step) {
 			break
 		}
 	}
-	if !bounded {
+	if !acc.bounded {
 		return nil
 	}
 	return &transcriptSummary{
-		Steps:        steps,
-		Activity:     activity,
-		ActivityKind: activityKind,
-		HasLast:      hasLast,
-		Last:         last,
-		LastStepAt:   lastStepAt,
-		Idle:         turn.idle,
+		Steps:        acc.steps,
+		Activity:     acc.activity,
+		ActivityKind: acc.activityKind,
+		Model:        acc.model,
+		LastAnswer:   acc.lastAnswer,
+		SwarmWait:    acc.turn.swarmWait,
+		HasLast:      acc.hasLast,
+		Last:         acc.last,
+		LastStepAt:   acc.lastStepAt,
+		Idle:         acc.turn.idle,
 		MtimeNs:      mtimeNs,
 	}
 }
@@ -798,65 +814,9 @@ func applyTranscriptAppend(hit *transcriptCacheEntry, app *fileChunk) *transcrip
 }
 
 func (r *SwarmReader) readTranscriptSummary(agyDir, convID string) *transcriptSummary {
-	if agyDir == "" || !IsSessionID(convID) {
-		return nil
-	}
-	path := TranscriptPath(agyDir, convID)
-	st := statFile(path)
-	if !st.exists || !st.regular {
-		delete(r.transcripts, path)
-		return nil
-	}
-	hit := r.transcripts[path]
-	if hit != nil && hit.stat == st {
-		return hit.summary
-	}
-	store := func(e *transcriptCacheEntry) *transcriptSummary {
-		if len(r.transcripts) >= swarmTranscriptCacheMaxEntries {
-			clear(r.transcripts)
-		}
-		r.transcripts[path] = e
+	sum, parsed := r.cache.ReadTranscriptSummary(agyDir, convID)
+	if parsed {
 		r.metrics.transcriptParses++
-		return e.summary
 	}
-	if hit != nil && hit.readOffset > 0 && st.size >= hit.stat.size && st.ino == hit.stat.ino && st.size-hit.readOffset <= swarmTranscriptTailBytes {
-		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.headAnchor, hit.tailAnchor, hit.rem, swarmTranscriptMaxFullBytes); ok {
-			if updated := applyTranscriptAppend(hit, delta); updated != nil {
-				return store(updated)
-			}
-		}
-	}
-	if st.size > swarmTranscriptTailBytes {
-		if tailed := readTranscriptTailFromEOF(path); tailed != nil {
-			return store(tailed)
-		}
-	}
-	full, _, _ := readFullBounded(path, swarmTranscriptMaxFullBytes)
-	if full == nil {
-		// 记录在、读不出：留下文件的修改时刻，在干活的成员照它走卡住判定。readOffset 为 0，文件变了时整份重试，不走增量
-		return store(&transcriptCacheEntry{stat: st, summary: &transcriptSummary{MtimeNs: st.mtimeNs, Unreadable: true}})
-	}
-	completeLines := nonEmptyTextLines(full.completeBuf)
-	remText := string(full.remBuf)
-	allLines := completeLines
-	if strings.TrimSpace(remText) != "" {
-		allLines = append(append([]string(nil), completeLines...), remText)
-	}
-	summary := summarizeTranscriptLines(allLines, len(allLines), full.stat.mtimeNs, false)
-	isPartial := len(completeLines) > swarmTranscriptTailLines
-	tailLines := completeLines
-	if isPartial {
-		tailLines = completeLines[len(completeLines)-swarmTranscriptTailLines:]
-	}
-	return store(&transcriptCacheEntry{
-		stat:          full.stat,
-		readOffset:    full.readOffset,
-		headAnchor:    full.headAnchor,
-		tailAnchor:    full.tailAnchor,
-		rem:           full.remBuf,
-		completeCount: len(completeLines),
-		tailLines:     tailLines,
-		isPartial:     isPartial,
-		summary:       summary,
-	})
+	return sum
 }

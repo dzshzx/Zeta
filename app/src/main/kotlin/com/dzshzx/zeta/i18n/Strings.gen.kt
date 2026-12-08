@@ -17849,4 +17849,291 @@ object Strings {
      * 自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。
      */
     fun settingsDefaultsAutoCompactScopeBodyAfterPrefix(): String = catalog.say("settingsDefaultsAutoCompactScopeBodyAfterPrefix")
+
+    /**
+     * 「多代理执行树」
+     *
+     * 后台任务页与执行树看板默认标题。
+     */
+    fun tasksAgentTreeTitle(): String = catalog.say("tasksAgentTreeTitle")
+
+    /**
+     * 「深度编码」
+     *
+     * /boost 编码模式（DeepCoder）的默认标题。
+     */
+    fun tasksBoostCodingTitle(): String = catalog.say("tasksBoostCodingTitle")
+
+    /**
+     * 「深度调查」
+     *
+     * /boost 调查模式（DeepInvestigator）的默认标题。
+     */
+    fun tasksBoostInvestigateTitle(): String = catalog.say("tasksBoostInvestigateTitle")
+
+    /**
+     * 「{count} 项运行中」
+     *
+     * 聊天页任务条里执行树运行中的节点数。
+     */
+    fun tasksStripAgentTreeRunning(count: Int): String = catalog.say("tasksStripAgentTreeRunning", mapOf("count" to count))
+
+    /**
+     * 「共 {count} 个节点」
+     *
+     * 聊天页静默复盘条与后台任务入口里执行树的总节点数。
+     */
+    fun tasksStripAgentTreeNodes(count: Int): String = catalog.say("tasksStripAgentTreeNodes", mapOf("count" to count))
+
+    /**
+     * 「{count} 运行中」
+     *
+     * 后台任务页执行树直达卡片里正在运行的节点数。
+     */
+    fun tasksAgentTreeEntryRunning(count: Int): String = catalog.say("tasksAgentTreeEntryRunning", mapOf("count" to count))
+
+    /**
+     * 「{count} 项运行中 · 含{sources}」
+     *
+     * 聊天页任务条多来源共存且有活跃任务时的归并标题。
+     */
+    fun tasksStripCoexistRunning(count: Int, sources: String): String = catalog.say("tasksStripCoexistRunning", mapOf("count" to count, "sources" to sources))
+
+    /**
+     * 「后台运行 · 含{sources}」
+     *
+     * 聊天页任务条多来源共存且当前无运行中任务时的归并标题。
+     */
+    fun tasksStripCoexistIdle(sources: String): String = catalog.say("tasksStripCoexistIdle", mapOf("sources" to sources))
+
+    /**
+     * 「与」
+     *
+     * 聊天页多来源共存标题里连接两个来源名称的连词。
+     */
+    fun tasksStripSourceJoin(): String = catalog.say("tasksStripSourceJoin")
+
+    /**
+     * 「{count} 个执行树」
+     *
+     * 侧栏后台运行入口里多代理执行树的个数。
+     */
+    fun tasksEntryAgentTree(count: Int): String = catalog.say("tasksEntryAgentTree", mapOf("count" to count))
+
+    /**
+     * 「总览与阶段」
+     *
+     * 多代理执行树看板第一个页签标题：总览与阶段。
+     */
+    fun agentTreeTabOverview(): String = catalog.say("agentTreeTabOverview")
+
+    /**
+     * 「汇报与交接 ({count})」
+     *
+     * 多代理执行树看板第二个页签标题：汇报与交接（带消息数）。
+     */
+    fun agentTreeTabMessages(count: Int): String = catalog.say("agentTreeTabMessages", mapOf("count" to count))
+
+    /**
+     * 「正在读取执行树…」
+     *
+     * 首次进入多代理执行树看板、等待首份快照时的提示。
+     */
+    fun agentTreeLoading(): String = catalog.say("agentTreeLoading")
+
+    /**
+     * 「协调调度」
+     *
+     * /boost 执行树看板里协调者分组卡片的标题。
+     */
+    fun agentTreeCoordinatorSection(): String = catalog.say("agentTreeCoordinatorSection")
+
+    /**
+     * 「执行节点」
+     *
+     * 普通多层子代理树模式下的节点列表分组标题。
+     */
+    fun agentTreeTreeSection(): String = catalog.say("agentTreeTreeSection")
+
+    /**
+     * 「点击任意节点进入子代理查看页，查看完整步骤。」
+     *
+     * 执行树看板总览页节点分组底部的操作提示。
+     */
+    fun agentTreeNodesFooter(): String = catalog.say("agentTreeNodesFooter")
+
+    /**
+     * 「暂无执行节点」
+     *
+     * 执行树没有任何节点时的空态文案。
+     */
+    fun agentTreeNodesEmpty(): String = catalog.say("agentTreeNodesEmpty")
+
+    /**
+     * 「全部」
+     *
+     * 汇报与交接页签节点筛选栏里表示全部节点的选项。
+     */
+    fun agentTreeFilterAll(): String = catalog.say("agentTreeFilterAll")
+
+    /**
+     * 「跟随最新」
+     *
+     * 汇报与交接页签筛选栏右侧跟随最新开关的读屏说明。
+     */
+    fun agentTreeFollowLatest(): String = catalog.say("agentTreeFollowLatest")
+
+    /**
+     * 「还没有汇报或交接记录」
+     *
+     * 汇报与交接页签没有任何消息时的空态提示。
+     */
+    fun agentTreeMessagesEmpty(): String = catalog.say("agentTreeMessagesEmpty")
+
+    /**
+     * 「当前筛选下没有记录」
+     *
+     * 按节点筛选后没有匹配汇报或交接记录时的提示。
+     */
+    fun agentTreeMessagesEmptyFiltered(): String = catalog.say("agentTreeMessagesEmptyFiltered")
+
+    /**
+     * 「展开全文」
+     *
+     * 截断消息卡片底部拉取并展开完整正文的按钮文字。
+     */
+    fun agentTreeExpandMessage(): String = catalog.say("agentTreeExpandMessage")
+
+    /**
+     * 「收起全文」
+     *
+     * 已展开全文的消息卡片底部收起为预览的按钮文字。
+     */
+    fun agentTreeCollapseMessage(): String = catalog.say("agentTreeCollapseMessage")
+
+    /**
+     * 「正在读取全文…」
+     *
+     * 按需拉取单条消息全文时的按钮加载文案。
+     */
+    fun agentTreeLoadingMessage(): String = catalog.say("agentTreeLoadingMessage")
+
+    /**
+     * 「读取全文失败：{reason}」
+     *
+     * 按需拉取单条消息全文失败时的提示。
+     */
+    fun agentTreeLoadMessageFailed(reason: String): String = catalog.say("agentTreeLoadMessageFailed", mapOf("reason" to reason))
+
+    /**
+     * 「全文超过上限，仅展示前段内容」
+     *
+     * 按需拉取的消息全文仍被服务端截断时的说明。
+     */
+    fun agentTreeMessageTruncatedNote(): String = catalog.say("agentTreeMessageTruncatedNote")
+
+    /**
+     * 「{count} 步」
+     *
+     * 执行树节点行里已执行的步数。
+     */
+    fun agentTreeNodeSteps(count: Int): String = catalog.say("agentTreeNodeSteps", mapOf("count" to count))
+
+    /**
+     * 「{count} 次工具」
+     *
+     * 执行树节点行里工具调用次数。
+     */
+    fun agentTreeNodeTools(count: Int): String = catalog.say("agentTreeNodeTools", mapOf("count" to count))
+
+    /**
+     * 「运行中」
+     *
+     * 执行树与子代理通用状态：运行中。
+     */
+    fun agentTreeStatusRunning(): String = catalog.say("agentTreeStatusRunning")
+
+    /**
+     * 「等待中」
+     *
+     * 执行树与子代理通用状态：等待中。
+     */
+    fun agentTreeStatusWaiting(): String = catalog.say("agentTreeStatusWaiting")
+
+    /**
+     * 「已完成」
+     *
+     * 执行树与子代理通用状态：已完成。
+     */
+    fun agentTreeStatusCompleted(): String = catalog.say("agentTreeStatusCompleted")
+
+    /**
+     * 「出错」
+     *
+     * 执行树与子代理通用状态：出错。
+     */
+    fun agentTreeStatusFailed(): String = catalog.say("agentTreeStatusFailed")
+
+    /**
+     * 「已停止」
+     *
+     * 执行树与子代理通用状态：已停止。
+     */
+    fun agentTreeStatusStopped(): String = catalog.say("agentTreeStatusStopped")
+
+    /**
+     * 「已终止」
+     *
+     * 执行树与子代理通用状态：已终止。
+     */
+    fun agentTreeStatusKilled(): String = catalog.say("agentTreeStatusKilled")
+
+    /**
+     * 「委派」
+     *
+     * 汇报流消息类型徽标：委派。
+     */
+    fun agentTreeMsgDelegate(): String = catalog.say("agentTreeMsgDelegate")
+
+    /**
+     * 「汇报」
+     *
+     * 汇报流消息类型徽标：汇报。
+     */
+    fun agentTreeMsgReport(): String = catalog.say("agentTreeMsgReport")
+
+    /**
+     * 「报错」
+     *
+     * 汇报流消息类型徽标：报错。
+     */
+    fun agentTreeMsgError(): String = catalog.say("agentTreeMsgError")
+
+    /**
+     * 「通知」
+     *
+     * 汇报流消息类型徽标：通知。
+     */
+    fun agentTreeMsgNotice(): String = catalog.say("agentTreeMsgNotice")
+
+    /**
+     * 「消息」
+     *
+     * 汇报流消息类型徽标：普通消息。
+     */
+    fun agentTreeMsgMessage(): String = catalog.say("agentTreeMsgMessage")
+
+    /**
+     * 「第 {round} 轮」
+     *
+     * /boost 流水线轮次分组的默认标题。
+     */
+    fun agentTreeRoundLabel(round: Int): String = catalog.say("agentTreeRoundLabel", mapOf("round" to round))
+
+    /**
+     * 「点击查看阶段与汇报复盘」
+     *
+     * 已结束或历史会话的执行树静默复盘条第二行兜底提示。
+     */
+    fun agentTreeHistoryHint(): String = catalog.say("agentTreeHistoryHint")
 }

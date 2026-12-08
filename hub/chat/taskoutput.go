@@ -37,5 +37,6 @@ func (c *Conversation) applyTaskOutput(line []byte) bool {
 		return false
 	}
 	c.watched[target] = &msg.Output
+	c.revs.Watched++
 	return true
 }

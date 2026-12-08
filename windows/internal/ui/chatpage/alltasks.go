@@ -34,9 +34,8 @@ func (a *Page) TasksEntry(c *ui.Context) {
 	chats := a.hub.BackgroundChats()
 	running, finished := 0, 0
 	if p := a.pane; p != nil {
-		taskRunning := p.state.RunningTasks()
-		running = taskRunning + swarmWorkingCount(p.state.Swarm)
-		finished = len(p.state.Tasks) - taskRunning
+		running = p.state.ActiveBackgroundCount()
+		finished = len(p.state.Tasks) - p.state.RunningTasks()
 	}
 	widget.NavCount(c, widget.IconTimer, locales.TasksTitle(), len(chats)+running, backgroundSummary(len(chats), running, finished),
 		a.shell.TasksShown()).OnClick(a.openAllTasks)
@@ -53,16 +52,20 @@ func (a *Page) TasksPanel(c *ui.Context) {
 	running := false
 	widget.Body(c, "all-tasks", func() {
 		a.backgroundChats(c)
+		hasTree := p != nil && hasAgentTreeEntry(p.state)
 		hasSwarm := p != nil && hasSwarmEntry(p.state.Swarm)
+		if hasTree {
+			a.agentTreeEntryCard(c, p, p.state)
+		}
 		if hasSwarm {
 			a.swarmEntryCard(c, p, p.state.Swarm)
 		}
 		var list []tasks.Task
 		if p != nil {
-			list = p.state.Tasks
+			list = p.state.ExtraTasks()
 		}
 		if len(list) == 0 {
-			if !hasSwarm {
+			if !hasTree && !hasSwarm {
 				noTasks(c)
 			}
 			return

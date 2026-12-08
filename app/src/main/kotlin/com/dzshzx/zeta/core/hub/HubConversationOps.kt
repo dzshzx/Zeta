@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PhoneRegistry
+import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -84,6 +85,9 @@ internal constructor(
     @Volatile private var watchedSwarm: Conversation? = null
     @Volatile private var watchedSwarmMember: String = ""
     private val swarmRefreshPending = AtomicBoolean(false)
+    @Volatile private var watchedAgentTree: Conversation? = null
+    @Volatile private var watchedAgentTreeNodeId: String = ""
+    private val agentTreeRefreshPending = AtomicBoolean(false)
 
     // 见 [scheduleWatchedExtrasFallback]；只在主线程读写
     private var extrasFallback: Runnable? = null
@@ -748,6 +752,64 @@ internal constructor(
         submitConvWrite(conversation) { client -> fetchSwarmNow(client, conversation, member) }
     }
 
+    fun watchAgentTree(conversation: Conversation, on: Boolean, nodeId: String = "") {
+        if (on) {
+            watchedAgentTree = conversation
+            watchedAgentTreeNodeId = nodeId
+        } else if (watchedAgentTree === conversation) {
+            watchedAgentTree = null
+            watchedAgentTreeNodeId = ""
+        }
+        submitConvWrite(conversation) { client ->
+            val convId = optionalConvId(conversation)
+            client.call(
+                "watch",
+                buildJsonObject {
+                        put("kind", "agent_tree")
+                        put("on", on)
+                    }
+                    .onConv(convId),
+            )
+            if (on) fetchAgentTreeNow(client, conversation, watchedAgentTreeNodeId)
+        }
+    }
+
+    fun fetchAgentTree(conversation: Conversation, nodeId: String = "") {
+        if (watchedAgentTree === conversation) watchedAgentTreeNodeId = nodeId
+        submitConvWrite(conversation) { client -> fetchAgentTreeNow(client, conversation, nodeId) }
+    }
+
+    fun loadAgentTreeMessage(
+        conversation: Conversation,
+        nodeId: String,
+        messageId: String,
+        onResult: (AgentTreeMessageContent?, Throwable?) -> Unit,
+    ) {
+        val params = buildJsonObject {
+            put("node_id", nodeId)
+            put("message_id", messageId)
+        }
+        val unavailable = {
+            runtime.main.post { onResult(null, IllegalStateException(Strings.coreConvHostLost())) }
+        }
+        submitConvWrite(conversation, onUnavailable = unavailable) { client ->
+            val outcome = runCatching {
+                val res =
+                    client.call(
+                        "agent_tree.message",
+                        params.onConv(optionalConvId(conversation)),
+                        LONG_CALL_TIMEOUT_MS,
+                    ) as? JsonObject ?: error(Strings.coreFailedGeneric())
+                HubChatDecoder.decodeAgentTreeMessageContent(res)
+            }
+            runtime.main.post {
+                outcome
+                    .onSuccess { content -> onResult(content, null) }
+                    .onFailure { err -> onResult(null, err) }
+            }
+        }
+    }
+
     val isWatchingLive: Boolean
         get() = synchronized(mapLock) { watchingCount > 0 }
 
@@ -889,10 +951,7 @@ internal constructor(
             }
             convWriteLanes.keys.filter(predicate).forEach(convWriteLanes::remove)
             awaitingFullSyncConvs.removeIf(predicate)
-            if (watchedSwarm?.let(predicate) == true) {
-                watchedSwarm = null
-                watchedSwarmMember = ""
-            }
+            clearWatchedBoardsWhere(predicate)
         }
         droppedFutures.forEach { it.complete(Unit) }
     }
@@ -1013,8 +1072,9 @@ internal constructor(
         var currentExtrasChanged = false
         for (chat in patch.conversations) {
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
+            val prevWatchedRev = target.conv.view.state.watchedRev
             if (!applyProjectionOrResync(seq, patch, target, chat)) return
-            if (target.conv === current && touchesWatchedExtras(patch, chat)) {
+            if (target.conv === current && touchesWatchedExtras(patch, chat, prevWatchedRev)) {
                 currentExtrasChanged = true
             }
         }
@@ -1022,20 +1082,33 @@ internal constructor(
         if (currentExtrasChanged) refreshWatchedExtras(current) else scheduleWatchedExtrasFallback()
     }
 
-    /** 当前对话的后台任务或协同工作板字段这次带了新值（非全量增量里省略的大字段表示没变）。 */
-    private fun touchesWatchedExtras(patch: HubChatPatch, chat: HubChatState): Boolean =
+    /** 当前对话的订阅序号、后台任务、协同工作板或执行树字段这次带了新值（非全量增量里省略的大字段表示没变）。 */
+    private fun touchesWatchedExtras(
+        patch: HubChatPatch,
+        chat: HubChatState,
+        prevWatchedRev: Long,
+    ): Boolean =
         patch.full ||
+            chat.state.watchedRev != prevWatchedRev ||
             ChatOmittedField.Tasks !in chat.omittedFields ||
-            ChatOmittedField.Swarm !in chat.omittedFields
+            ChatOmittedField.Swarm !in chat.omittedFields ||
+            ChatOmittedField.AgentTree !in chat.omittedFields
 
     /**
-     * 看着的任务输出、子代理记录与协同工作板由核心单独推送，中枢只在统一序号上报一次「有变化」。这次推送若和别的对话
+     * 看着的任务输出、子代理记录、协同工作板与执行树由核心单独推送，中枢只在统一序号上报一次「有变化」。这次推送若和别的对话
      * 或当前对话正文的变化合进同一份增量，增量里看不出来，所以这类增量不立刻整份拉取，而是最多每 [EXTRAS_FALLBACK_DELAY_MS]
      * 补拉一次：流式期间不再每条增量都拉，合并进去的推送也最多晚这么久显示。
      */
     private fun scheduleWatchedExtrasFallback() {
         if (extrasFallback != null) return
-        if (watchedTasks.isEmpty() && watchedSubagents.isEmpty() && watchedSwarm == null) return
+        if (
+            watchedTasks.isEmpty() &&
+                watchedSubagents.isEmpty() &&
+                watchedSwarm == null &&
+                watchedAgentTree == null
+        ) {
+            return
+        }
         val task = Runnable {
             extrasFallback = null
             if (!runtime.closed.get()) conversations?.current?.let(::refreshWatchedExtras)
@@ -1116,11 +1189,16 @@ internal constructor(
         val fgId = synchronized(mapLock) { hubForegroundConvId }
         if (chat.backend.isEmpty() || chat.convId == fgId) return false
         if (deviceSettings?.remoteHost(chat.backend)?.connected == false) return false
+        val boardActive =
+            chat.state.process &&
+                ((chat.state.swarm?.workingCount ?: 0) > 0 ||
+                    (chat.state.agentTree?.activeCount ?: 0) > 0)
         return chat.opening ||
             chat.state.busy ||
             chat.state.prompts.isNotEmpty() ||
+            chat.state.activeTasks > 0 ||
             chat.state.tasks.any { it.running } ||
-            (chat.state.swarm?.workingCount ?: 0) > 0
+            boardActive
     }
 
     private fun reconcileRemovedOnFull(seq: Long, activeIds: Set<String>) {
@@ -1178,6 +1256,7 @@ internal constructor(
             scheduleExtrasRefresh(target)
         }
         if (watchedSwarm === target) scheduleSwarmRefresh(client)
+        if (watchedAgentTree === target) scheduleAgentTreeRefresh(client)
     }
 
     private fun scheduleExtrasRefresh(target: Conversation) {
@@ -1224,22 +1303,40 @@ internal constructor(
         }
     }
 
-    private fun scheduleSwarmRefresh(client: HubTransport) {
-        if (runtime.closed.get() || !swarmRefreshPending.compareAndSet(false, true)) return
-        val target = watchedSwarm
+    private fun scheduleSwarmRefresh(client: HubTransport) =
+        scheduleBoardRefresh(
+            pending = swarmRefreshPending,
+            targetOf = { watchedSwarm },
+            fetch = { watched -> fetchSwarmNow(client, watched, watchedSwarmMember) },
+        )
+
+    private fun scheduleAgentTreeRefresh(client: HubTransport) =
+        scheduleBoardRefresh(
+            pending = agentTreeRefreshPending,
+            targetOf = { watchedAgentTree },
+            fetch = { watched -> fetchAgentTreeNow(client, watched, watchedAgentTreeNodeId) },
+        )
+
+    private fun scheduleBoardRefresh(
+        pending: AtomicBoolean,
+        targetOf: () -> Conversation?,
+        fetch: (Conversation) -> Unit,
+    ) {
+        if (runtime.closed.get() || !pending.compareAndSet(false, true)) return
+        val target = targetOf()
         if (target == null) {
-            swarmRefreshPending.set(false)
+            pending.set(false)
             return
         }
         val queued =
             runtime.executeTracked(laneFor(target)) {
-                swarmRefreshPending.set(false)
+                pending.set(false)
                 if (runtime.closed.get()) return@executeTracked
-                val watched = watchedSwarm ?: return@executeTracked
+                val watched = targetOf() ?: return@executeTracked
                 if (watched !== conversations?.current) return@executeTracked
-                fetchSwarmNow(client, watched, watchedSwarmMember)
+                fetch(watched)
             }
-        if (!queued) swarmRefreshPending.set(false)
+        if (!queued) pending.set(false)
     }
 
     // ---- 实时事件分发 ----
@@ -1353,6 +1450,17 @@ internal constructor(
         val res = runCatching { client.call("swarm", params) as? JsonObject }.getOrNull() ?: return
         val page = HubChatDecoder.decodeSwarmPage(res)
         conv.coreSwarmBoard(page)
+    }
+
+    private fun fetchAgentTreeNow(client: HubTransport, conv: Conversation, nodeId: String) {
+        val params = buildJsonObject {
+            if (nodeId.isNotEmpty()) put("node_id", nodeId)
+        }
+            .onConv(optionalConvId(conv))
+        val res =
+            runCatching { client.call("agent_tree", params) as? JsonObject }.getOrNull() ?: return
+        val page = HubChatDecoder.decodeAgentTreePage(res)
+        conv.coreAgentTreeBoard(page)
     }
 
     // ---- 打开令牌与 conv_id 注册 ----
@@ -1496,16 +1604,28 @@ internal constructor(
                     if (!id.isNullOrEmpty() && hubForegroundConvId == id) hubForegroundConvId = ""
                     pendingOpenIds.remove(current)
                     droppedFuture = pendingOpenFutures.remove(current)
-                    if (watchedSwarm === current) {
-                        watchedSwarm = null
-                        watchedSwarmMember = ""
-                    }
+                    clearWatchedBoards(current)
                     DetachForegroundResult(wasForeground = true, convId = id)
                 }
             }
         droppedFuture?.complete(Unit)
         if (result.wasForeground) unregisterConv(current)
         return result
+    }
+
+    private fun clearWatchedBoards(conversation: Conversation) = clearWatchedBoardsWhere {
+        it === conversation
+    }
+
+    private fun clearWatchedBoardsWhere(predicate: (Conversation) -> Boolean) {
+        if (watchedSwarm?.let(predicate) == true) {
+            watchedSwarm = null
+            watchedSwarmMember = ""
+        }
+        if (watchedAgentTree?.let(predicate) == true) {
+            watchedAgentTree = null
+            watchedAgentTreeNodeId = ""
+        }
     }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {

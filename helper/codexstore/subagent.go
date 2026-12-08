@@ -94,53 +94,9 @@ func extractChildThreadID(codexDir, output string) string {
 	return ""
 }
 
-// FindSubagent 按发起它的调用 toolUse 或已知子线程 ID（hint）定位 Codex 子线程 rollout 文件与元信息。
+// FindSubagent 按发起它的调用 toolUse 或已知子线程 ID（hint / toolUse）在父会话 sessions 及其多层后代树中定位 Codex 子线程 rollout 文件与元信息。
 func FindSubagent(codexDir, toolUse, hint string, sessions []string) (SubagentFound, bool) {
-	if codexDir == "" {
-		return SubagentFound{}, false
-	}
-	if IsSessionID(hint) {
-		if files := RecordsNamed(codexDir, hint); len(files) > 0 {
-			spec := findParentCallSpec(codexDir, sessions, toolUse, hint)
-			return buildSubagentFound(codexDir, hint, files[0], spec), true
-		}
-		if toolUse == hint {
-			return SubagentFound{}, false
-		}
-	}
-	for _, sid := range sessions {
-		for _, p := range RecordsNamed(codexDir, sid) {
-			tl, err := ReadTimeline(p)
-			if err != nil {
-				continue
-			}
-			for _, c := range tl.subagentCalls {
-				if c.callID == toolUse || (hint != "" && c.childID == hint) {
-					if files := RecordsNamed(codexDir, c.childID); len(files) > 0 {
-						return buildSubagentFound(codexDir, c.childID, files[0], c.spec), true
-					}
-				}
-			}
-		}
-	}
-	return SubagentFound{}, false
-}
-
-func findParentCallSpec(codexDir string, sessions []string, toolUse, childID string) subagentCallSpec {
-	for _, sid := range sessions {
-		for _, p := range RecordsNamed(codexDir, sid) {
-			tl, err := ReadTimeline(p)
-			if err != nil {
-				continue
-			}
-			for _, c := range tl.subagentCalls {
-				if (toolUse != "" && c.callID == toolUse) || (childID != "" && c.childID == childID) {
-					return c.spec
-				}
-			}
-		}
-	}
-	return subagentCallSpec{}
+	return defaultAgentTreeReader.FindSubagent(codexDir, toolUse, hint, sessions)
 }
 
 func buildSubagentFound(codexDir, id, path string, spec subagentCallSpec) SubagentFound {
@@ -179,13 +135,19 @@ func inspectChildRollout(codexDir, id, path string) conv.SubagentMeta {
 		}
 		applyMetaLine(&meta, rl)
 	}
-	for _, h := range ActiveHolders() {
-		if strings.EqualFold(h.Session, id) {
-			meta.Finished = false
-			break
-		}
+	if isActiveCodexHolder(id) {
+		meta.Finished = false
 	}
 	return meta
+}
+
+func isActiveCodexHolder(id string) bool {
+	for _, h := range ActiveHolders() {
+		if strings.EqualFold(h.Session, id) {
+			return true
+		}
+	}
+	return false
 }
 
 func applyMetaLine(meta *conv.SubagentMeta, rl rolloutLine) {

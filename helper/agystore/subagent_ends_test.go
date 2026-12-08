@@ -119,11 +119,15 @@ func TestSubagentKilledInSummaryDB(t *testing.T) {
 func TestFindSubagentFinishedAfterParentError(t *testing.T) {
 	agyDir := seedSubagentEnds(t)
 	f, ok := FindSubagent(agyDir, "", endsC1, []string{endsParentA})
-	if !ok || !f.Meta.Finished {
-		t.Fatalf("errored child: ok=%v meta=%+v, want finished", ok, f.Meta)
+	if !ok || !f.Meta.Failed || f.Meta.Finished || f.Meta.Stopped {
+		t.Fatalf("errored child: ok=%v meta=%+v, want Failed=true Finished=false", ok, f.Meta)
+	}
+	f, ok = FindSubagent(agyDir, "", endsC2, []string{endsParentA})
+	if !ok || !f.Meta.Stopped || f.Meta.Finished || f.Meta.Failed {
+		t.Fatalf("killed child: ok=%v meta=%+v, want Stopped=true Finished=false", ok, f.Meta)
 	}
 	f, ok = FindSubagent(agyDir, "", endsC4, []string{endsParentA})
-	if !ok || f.Meta.Finished {
+	if !ok || f.Meta.Finished || f.Meta.Failed || f.Meta.Stopped {
 		t.Fatalf("resumed child: ok=%v meta=%+v, want running", ok, f.Meta)
 	}
 }

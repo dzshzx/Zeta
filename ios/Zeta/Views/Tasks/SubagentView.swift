@@ -101,25 +101,37 @@ struct SubagentView: View {
         }
     }
 
-    /// 状态的颜色：在跑是主题色，失败红色，完成和别的不另上色。
+    /// 状态的颜色：在跑是主题色，失败红色，完成和别的不另上色；协同工作板成员沿用看板状态色。
     private var stateColor: Color {
+        if let swarmText = page?.swarmStatusText, !swarmText.isEmpty {
+            switch page?.state ?? "" {
+            case "running": return .accentColor
+            case "failed": return .red
+            default: return .secondary
+            }
+        }
         switch page?.state ?? "" {
-        case "running": .accentColor
-        case "failed", "read_failed": .red
-        default: .secondary
+        case "running": return .accentColor
+        case "failed", "read_failed": return .red
+        default: return page?.meta?.failed == true ? .red : .secondary
         }
     }
 
     private var stateText: String {
+        if let swarmText = page?.swarmStatusText, !swarmText.isEmpty {
+            return swarmText
+        }
         switch page?.state ?? "" {
-        case "running": String(localized: "运行中")
-        case "completed": String(localized: "已完成")
-        case "failed": String(localized: "失败")
-        case "stopped": String(localized: "已停止")
-        case "missing": String(localized: "暂无记录")
-        case "read_failed": String(localized: "读取失败")
-        case "loading", "": String(localized: "正在读取")
-        default: String(localized: "未完成")
+        case "running": return String(localized: "运行中")
+        case "waiting": return String(localized: "等待中")
+        case "completed": return String(localized: "已完成")
+        case "failed": return String(localized: "失败")
+        case "stopped": return String(localized: "已停止")
+        case "killed": return String(localized: "已终止")
+        case "missing": return String(localized: "暂无记录")
+        case "read_failed": return String(localized: "读取失败")
+        case "loading", "": return String(localized: "正在读取")
+        default: return page?.meta?.failed == true ? String(localized: "失败") : String(localized: "未完成")
         }
     }
 

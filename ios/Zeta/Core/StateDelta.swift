@@ -44,7 +44,7 @@ struct StateDelta: Decodable, Sendable {
     }
 }
 
-/// 单条活跃对话的增量补丁：复用 ChatState 解码全部字段，同时按 JSON 键是否存在保留 6 个可省略大字段的三态语义。
+/// 单条活跃对话的增量补丁：复用 ChatState 解码全部字段，同时按 JSON 键是否存在保留 7 个可省略大字段的三态语义。
 struct ChatPatch: Decodable, Sendable {
     let chat: ChatState
     let prompts: PatchField<[Prompt]>
@@ -52,10 +52,12 @@ struct ChatPatch: Decodable, Sendable {
     let todos: PatchField<[Todo]>
     let artifacts: PatchField<[ArtifactInfo]?>
     let swarm: PatchField<SwarmState?>
+    let agentTree: PatchField<ChatAgentTree?>
     let composer: PatchField<ComposerState?>
 
     private enum PatchKeys: String, CodingKey {
         case prompts, tasks, todos, artifacts, swarm, composer
+        case agentTree = "agent_tree"
     }
 
     init(from decoder: any Decoder) throws {
@@ -67,6 +69,7 @@ struct ChatPatch: Decodable, Sendable {
         todos = box.patchField(.todos, value: decoded.todos)
         artifacts = box.patchField(.artifacts, value: decoded.artifacts)
         swarm = box.patchField(.swarm, value: decoded.swarm)
+        agentTree = box.patchField(.agentTree, value: decoded.agentTree)
         composer = box.patchField(.composer, value: decoded.composer)
     }
 
@@ -80,6 +83,7 @@ struct ChatPatch: Decodable, Sendable {
             merged.todos = todos.resolve(fallback: prev.todos)
             merged.artifacts = artifacts.resolve(fallback: prev.artifacts)
             merged.swarm = swarm.resolve(fallback: prev.swarm)
+            merged.agentTree = agentTree.resolve(fallback: prev.agentTree)
             merged.composer = composer.resolve(fallback: prev.composer)
             if merged.items.isEmpty {
                 merged.items = prev.items

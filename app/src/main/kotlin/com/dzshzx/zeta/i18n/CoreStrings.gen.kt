@@ -3380,4 +3380,67 @@ object CoreStrings {
      * CLI 更新失败后的结果说明。
      */
     fun cliUpdateFailed(reason: String): String = catalog.say("cliUpdateFailed", mapOf("reason" to reason))
+
+    /**
+     * 「当前引擎不支持读取执行树消息」
+     *
+     * 出错应答：当前引擎未实现按需读取执行树消息全文（conv.agent_tree_message）。
+     */
+    fun errAgentTreeUnsupported(): String = catalog.say("errAgentTreeUnsupported")
+
+    /**
+     * 「成员不在当前对话的协同工作板名册或执行树中」
+     *
+     * 出错应答：直开子代理查看页时，目标会话号不属于当前对话的协同工作板名册或执行树。
+     */
+    fun errSubagentNotInTree(): String = catalog.say("errSubagentNotInTree")
+
+    /**
+     * 「无效的节点会话号」
+     *
+     * 出错应答：读取执行树消息全文时节点会话号不合法。
+     */
+    fun errAgentTreeInvalidNode(): String = catalog.say("errAgentTreeInvalidNode")
+
+    /**
+     * 「无效的消息标识」
+     *
+     * 出错应答：读取执行树消息全文时消息标识不合法。
+     */
+    fun errAgentTreeInvalidMessage(): String = catalog.say("errAgentTreeInvalidMessage")
+
+    /**
+     * 「目标节点不属于当前对话的执行树」
+     *
+     * 出错应答：读取执行树消息全文时节点不属于当前对话的执行树。
+     */
+    fun errAgentTreeNodeNotInConv(): String = catalog.say("errAgentTreeNodeNotInConv")
+
+    /**
+     * 「未找到指定的执行树消息」
+     *
+     * 出错应答：读取执行树消息全文时消息文件或记录中未找到目标消息。
+     */
+    fun errAgentTreeMessageNotFound(): String = catalog.say("errAgentTreeMessageNotFound")
+
+    /**
+     * 「禁止越界访问消息文件」
+     *
+     * 出错应答：读取执行树消息全文时目标路径超出允许目录边界。
+     */
+    fun errAgentTreePathOutOfBounds(): String = catalog.say("errAgentTreePathOutOfBounds")
+
+    /**
+     * 「消息文件过大」
+     *
+     * 出错应答：读取执行树消息全文时消息文件超过大小上限。
+     */
+    fun errAgentTreeMessageTooLarge(): String = catalog.say("errAgentTreeMessageTooLarge")
+
+    /**
+     * 「读取执行树消息失败：{detail}」
+     *
+     * 出错应答：读取或解析执行树消息文件失败，detail 是原因原文。
+     */
+    fun errAgentTreeMessageReadFailed(detail: String): String = catalog.say("errAgentTreeMessageReadFailed", mapOf("detail" to detail))
 }

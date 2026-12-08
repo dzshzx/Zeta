@@ -13076,5 +13076,227 @@
   "settingsDefaultsAutoCompactScopeBodyAfterPrefix": "前缀后正文",
   "@settingsDefaultsAutoCompactScopeBodyAfterPrefix": {
     "description": "自动压缩计数范围选项 body_after_prefix（仅计算前缀之后的正文 token）。"
+  },
+  "tasksAgentTreeTitle": "多代理执行树",
+  "@tasksAgentTreeTitle": {
+    "description": "后台任务页与执行树看板默认标题。"
+  },
+  "tasksBoostCodingTitle": "深度编码",
+  "@tasksBoostCodingTitle": {
+    "description": "/boost 编码模式（DeepCoder）的默认标题。"
+  },
+  "tasksBoostInvestigateTitle": "深度调查",
+  "@tasksBoostInvestigateTitle": {
+    "description": "/boost 调查模式（DeepInvestigator）的默认标题。"
+  },
+  "tasksStripAgentTreeRunning": "{count} 项运行中",
+  "@tasksStripAgentTreeRunning": {
+    "description": "聊天页任务条里执行树运行中的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksStripAgentTreeNodes": "共 {count} 个节点",
+  "@tasksStripAgentTreeNodes": {
+    "description": "聊天页静默复盘条与后台任务入口里执行树的总节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksAgentTreeEntryRunning": "{count} 运行中",
+  "@tasksAgentTreeEntryRunning": {
+    "description": "后台任务页执行树直达卡片里正在运行的节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksStripCoexistRunning": "{count} 项运行中 · 含{sources}",
+  "@tasksStripCoexistRunning": {
+    "description": "聊天页任务条多来源共存且有活跃任务时的归并标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "sources": {
+        "type": "String"
+      }
+    }
+  },
+  "tasksStripCoexistIdle": "后台运行 · 含{sources}",
+  "@tasksStripCoexistIdle": {
+    "description": "聊天页任务条多来源共存且当前无运行中任务时的归并标题。",
+    "placeholders": {
+      "sources": {
+        "type": "String"
+      }
+    }
+  },
+  "tasksStripSourceJoin": "与",
+  "@tasksStripSourceJoin": {
+    "description": "聊天页多来源共存标题里连接两个来源名称的连词。"
+  },
+  "tasksEntryAgentTree": "{count} 个执行树",
+  "@tasksEntryAgentTree": {
+    "description": "侧栏后台运行入口里多代理执行树的个数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeTabOverview": "总览与阶段",
+  "@agentTreeTabOverview": {
+    "description": "多代理执行树看板第一个页签标题：总览与阶段。"
+  },
+  "agentTreeTabMessages": "汇报与交接 ({count})",
+  "@agentTreeTabMessages": {
+    "description": "多代理执行树看板第二个页签标题：汇报与交接（带消息数）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeLoading": "正在读取执行树…",
+  "@agentTreeLoading": {
+    "description": "首次进入多代理执行树看板、等待首份快照时的提示。"
+  },
+  "agentTreeCoordinatorSection": "协调调度",
+  "@agentTreeCoordinatorSection": {
+    "description": "/boost 执行树看板里协调者分组卡片的标题。"
+  },
+  "agentTreeTreeSection": "执行节点",
+  "@agentTreeTreeSection": {
+    "description": "普通多层子代理树模式下的节点列表分组标题。"
+  },
+  "agentTreeNodesFooter": "点击任意节点进入子代理查看页，查看完整步骤。",
+  "@agentTreeNodesFooter": {
+    "description": "执行树看板总览页节点分组底部的操作提示。"
+  },
+  "agentTreeNodesEmpty": "暂无执行节点",
+  "@agentTreeNodesEmpty": {
+    "description": "执行树没有任何节点时的空态文案。"
+  },
+  "agentTreeFilterAll": "全部",
+  "@agentTreeFilterAll": {
+    "description": "汇报与交接页签节点筛选栏里表示全部节点的选项。"
+  },
+  "agentTreeFollowLatest": "跟随最新",
+  "@agentTreeFollowLatest": {
+    "description": "汇报与交接页签筛选栏右侧跟随最新开关的读屏说明。"
+  },
+  "agentTreeMessagesEmpty": "还没有汇报或交接记录",
+  "@agentTreeMessagesEmpty": {
+    "description": "汇报与交接页签没有任何消息时的空态提示。"
+  },
+  "agentTreeMessagesEmptyFiltered": "当前筛选下没有记录",
+  "@agentTreeMessagesEmptyFiltered": {
+    "description": "按节点筛选后没有匹配汇报或交接记录时的提示。"
+  },
+  "agentTreeExpandMessage": "展开全文",
+  "@agentTreeExpandMessage": {
+    "description": "截断消息卡片底部拉取并展开完整正文的按钮文字。"
+  },
+  "agentTreeCollapseMessage": "收起全文",
+  "@agentTreeCollapseMessage": {
+    "description": "已展开全文的消息卡片底部收起为预览的按钮文字。"
+  },
+  "agentTreeLoadingMessage": "正在读取全文…",
+  "@agentTreeLoadingMessage": {
+    "description": "按需拉取单条消息全文时的按钮加载文案。"
+  },
+  "agentTreeLoadMessageFailed": "读取全文失败：{reason}",
+  "@agentTreeLoadMessageFailed": {
+    "description": "按需拉取单条消息全文失败时的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "agentTreeMessageTruncatedNote": "全文超过上限，仅展示前段内容",
+  "@agentTreeMessageTruncatedNote": {
+    "description": "按需拉取的消息全文仍被服务端截断时的说明。"
+  },
+  "agentTreeNodeSteps": "{count} 步",
+  "@agentTreeNodeSteps": {
+    "description": "执行树节点行里已执行的步数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeNodeTools": "{count} 次工具",
+  "@agentTreeNodeTools": {
+    "description": "执行树节点行里工具调用次数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeStatusRunning": "运行中",
+  "@agentTreeStatusRunning": {
+    "description": "执行树与子代理通用状态：运行中。"
+  },
+  "agentTreeStatusWaiting": "等待中",
+  "@agentTreeStatusWaiting": {
+    "description": "执行树与子代理通用状态：等待中。"
+  },
+  "agentTreeStatusCompleted": "已完成",
+  "@agentTreeStatusCompleted": {
+    "description": "执行树与子代理通用状态：已完成。"
+  },
+  "agentTreeStatusFailed": "出错",
+  "@agentTreeStatusFailed": {
+    "description": "执行树与子代理通用状态：出错。"
+  },
+  "agentTreeStatusStopped": "已停止",
+  "@agentTreeStatusStopped": {
+    "description": "执行树与子代理通用状态：已停止。"
+  },
+  "agentTreeStatusKilled": "已终止",
+  "@agentTreeStatusKilled": {
+    "description": "执行树与子代理通用状态：已终止。"
+  },
+  "agentTreeMsgDelegate": "委派",
+  "@agentTreeMsgDelegate": {
+    "description": "汇报流消息类型徽标：委派。"
+  },
+  "agentTreeMsgReport": "汇报",
+  "@agentTreeMsgReport": {
+    "description": "汇报流消息类型徽标：汇报。"
+  },
+  "agentTreeMsgError": "报错",
+  "@agentTreeMsgError": {
+    "description": "汇报流消息类型徽标：报错。"
+  },
+  "agentTreeMsgNotice": "通知",
+  "@agentTreeMsgNotice": {
+    "description": "汇报流消息类型徽标：通知。"
+  },
+  "agentTreeMsgMessage": "消息",
+  "@agentTreeMsgMessage": {
+    "description": "汇报流消息类型徽标：普通消息。"
+  },
+  "agentTreeRoundLabel": "第 {round} 轮",
+  "@agentTreeRoundLabel": {
+    "description": "/boost 流水线轮次分组的默认标题。",
+    "placeholders": {
+      "round": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeHistoryHint": "点击查看阶段与汇报复盘",
+  "@agentTreeHistoryHint": {
+    "description": "已结束或历史会话的执行树静默复盘条第二行兜底提示。"
   }
 }

@@ -45,16 +45,23 @@ func subagentDirs(projectsDir string, sessions []string) []string {
 	return dirs
 }
 
-// FindSubagent 在 Claude Code 的会话目录下找子代理记录。
+// FindSubagent 在 Claude Code 的会话目录下找子代理记录（支持按规范 agentID 或发起 toolUseId 查找含多层嵌套后代）。
 func FindSubagent(projectsDir, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
 	for _, dir := range subagentDirs(projectsDir, sessions) {
-		if hint != "" && !strings.ContainsAny(hint, "/\\") && hint != "." && hint != ".." {
+		if hint != "" && fsutil.IsSafePathSegment(hint) {
 			p := fsutil.JoinPath(dir, "agent-"+hint+".jsonl")
 			if strings.HasPrefix(fsutil.RealPath(p), dir+"/") && fsutil.IsRegularFollow(p) {
 				meta := fsutil.ReadJSONObject(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
-				if id := meta["toolUseId"]; id == nil || id == toolUse {
+				if id := meta["toolUseId"]; id == nil || id == toolUse || toolUse == "" || toolUse == hint {
 					return SubagentFound{Path: p, Meta: BuildSubagentMeta(hint, meta)}, true, nil
 				}
+			}
+		}
+		if toolUse != "" && toolUse != hint && fsutil.IsSafePathSegment(toolUse) {
+			p := fsutil.JoinPath(dir, "agent-"+toolUse+".jsonl")
+			if strings.HasPrefix(fsutil.RealPath(p), dir+"/") && fsutil.IsRegularFollow(p) {
+				meta := fsutil.ReadJSONObject(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
+				return SubagentFound{Path: p, Meta: BuildSubagentMeta(toolUse, meta)}, true, nil
 			}
 		}
 		var (
@@ -62,7 +69,7 @@ func FindSubagent(projectsDir, toolUse, hint string, sessions []string) (Subagen
 			ok    bool
 		)
 		err := EachSubagent(dir, func(a, p string, m fsutil.Obj) bool {
-			if m["toolUseId"] != toolUse {
+			if m["toolUseId"] != toolUse && (toolUse == "" || a != toolUse) {
 				return true
 			}
 			found, ok = SubagentFound{Path: p, Meta: BuildSubagentMeta(a, m)}, true

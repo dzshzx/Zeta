@@ -149,7 +149,7 @@ func (d deviceConvs) matches(st chat.State) bool {
 func (d deviceConvs) Busy() bool {
 	for _, conv := range d.conn.client.Conversations() {
 		st := conv.State()
-		if d.matches(st) && (st.Busy || len(st.Prompts) > 0 || st.RunningTasks() > 0) {
+		if d.matches(st) && (st.Busy || len(st.Prompts) > 0 || st.ActiveBackgroundCount() > 0) {
 			return true
 		}
 	}
