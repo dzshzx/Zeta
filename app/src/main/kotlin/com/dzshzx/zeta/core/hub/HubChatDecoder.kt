@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ChatUsage
@@ -34,6 +35,7 @@ import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
 import com.dzshzx.zeta.core.conv.chatUsageOf
 import com.dzshzx.zeta.core.conv.userPromptOf
+import com.dzshzx.zeta.core.hub.wire.ActionReplyWire
 import com.dzshzx.zeta.core.hub.wire.AllowAllWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
@@ -52,6 +54,7 @@ import com.dzshzx.zeta.core.hub.wire.StepPatchWire
 import com.dzshzx.zeta.core.hub.wire.TodoWire
 import com.dzshzx.zeta.core.workStepOf
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
@@ -214,6 +217,20 @@ internal object HubChatDecoder {
         return fromChatWire(wire, isDelta = isDelta)
     }
 
+    /** 从 `end` / `archive` / `chat.end` / `chat.send` 应答解出二次确认提示；不需要确认时返回 null。 */
+    fun decodeActionConfirm(element: JsonElement?): ActionConfirm? {
+        val obj = element as? JsonObject ?: return null
+        val confirm =
+            HubWireJson.decode(ActionReplyWire.serializer(), obj, "action_reply").confirm
+                ?: return null
+        if (confirm.title.isEmpty() && confirm.summary.isEmpty()) return null
+        return ActionConfirm(
+            title = confirm.title,
+            summary = confirm.summary,
+            button = confirm.button,
+        )
+    }
+
     private fun fromStateWire(state: StateWire): HubChatPatch =
         HubChatPatch(
             full = true,
@@ -289,6 +306,7 @@ internal object HubChatDecoder {
             title = wire.title,
             cwd = wire.cwd,
             process = wire.process,
+            canEnd = wire.canEnd,
             busy = wire.busy,
             status = wire.status,
             blocked = wire.blocked,

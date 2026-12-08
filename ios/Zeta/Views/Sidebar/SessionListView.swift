@@ -122,9 +122,9 @@ struct SessionListView: View {
         SessionRowView(row: row, showDevice: model.state.listed.isEmpty)
             .modifier(RowTag(row: row, editing: editing))
             .swipeActions(edge: .trailing) {
-                Button("删除", systemImage: "trash", role: .destructive) { ops.ask(.delete, [row]) }
+                Button("删除", systemImage: "trash", role: .destructive) { ops.askDelete([row]) }
                 Button(row.archived ? "取消归档" : "归档", systemImage: "archivebox") {
-                    ops.requestArchive([row], archived: !row.archived, model: model)
+                    requestArchive([row], archived: !row.archived, into: $ops, model: model)
                 }
                 .tint(.indigo)
             }
@@ -166,16 +166,16 @@ struct SessionListView: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button("结束") {
-                    ops.requestEnd(chosen, model: model) { picked = [] }
+                    requestEnd(chosen, into: $ops, model: model) { picked = [] }
                 }
                 .disabled(!chosen.contains { !$0.ended })
                 Spacer()
                 Button("归档") {
-                    ops.requestArchive(chosen, archived: true, model: model) { picked = [] }
+                    requestArchive(chosen, archived: true, into: $ops, model: model) { picked = [] }
                 }
                 .disabled(chosen.isEmpty)
                 Spacer()
-                Button("删除", role: .destructive) { ops.ask(.delete, chosen) { picked = [] } }
+                Button("删除", role: .destructive) { ops.askDelete(chosen) { picked = [] } }
                     .disabled(chosen.isEmpty)
             }
         } else {
@@ -224,7 +224,7 @@ private struct ArchivedView: View {
             ForEach(list, id: \.key) { row in
                 SessionRowView(row: row, showDevice: model.state.listed.isEmpty)
                     .swipeActions {
-                        Button("删除", systemImage: "trash", role: .destructive) { ops.ask(.delete, [row]) }
+                        Button("删除", systemImage: "trash", role: .destructive) { ops.askDelete([row]) }
                         Button("取消归档", systemImage: "tray.and.arrow.up") {
                             model.perform("archive", ["sessions": [row.ref], "archived": false])
                         }

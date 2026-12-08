@@ -26,6 +26,13 @@ type (
 	OKReply struct {
 		OK bool `json:"ok"`
 	}
+	// ActionReply 是可能需要二次确认的写操作应答（end、archive、chat.end、chat.send）：
+	// Confirm 非空时操作未执行，界面按 Confirm 弹出确认框，确认后带 confirmed: true 重发；
+	// Confirm 为空时 OK 为真表示操作已受理或完成。
+	ActionReply struct {
+		OK      bool               `json:"ok"`
+		Confirm *hub.ActionConfirm `json:"confirm,omitempty"`
+	}
 	// OpenReply 是 open、new、fork 的应答：携带稳定 conv_id。
 	OpenReply struct {
 		OK     bool   `json:"ok"`

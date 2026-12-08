@@ -469,7 +469,6 @@ internal fun PaneShot(
                 onOpen = {},
                 onDelete = {},
                 onRename = { _, _ -> },
-                onArchive = { _, _ -> },
                 onOpenSettings = {},
                 modifier = modifier,
             )

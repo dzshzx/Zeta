@@ -3754,82 +3754,12 @@
         }
       }
     },
-    "结束这个对话？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "End this conversation?"
-          }
-        }
-      }
-    },
-    "结束 %lld 个对话？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "End %lld conversations?"
-          }
-        }
-      }
-    },
     "将一并删除对话记录及对话工具保存的相关数据，且无法恢复。进行中的对话无法删除。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The conversation record and everything the tool stored for it will be deleted. This can’t be undone. Conversations in progress can’t be deleted."
-          }
-        }
-      }
-    },
-    "归档并结束这个对话？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive and end this conversation?"
-          }
-        }
-      }
-    },
-    "归档 %lld 个对话？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archive %lld conversations?"
-          }
-        }
-      }
-    },
-    "该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It's running elsewhere. Ending it stops the process there along with whatever it's doing. The conversation is kept, and you can pick it up again from history."
-          }
-        }
-      }
-    },
-    "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It's still going (answering, waiting for your confirmation, or running background tasks). Ending it stops all of that. The conversation is kept, and you can pick it up again from history."
-          }
-        }
-      }
-    },
-    "其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some of them are still going (answering, waiting for your confirmation, or running background tasks) or running elsewhere. Ending them stops all of that. The conversations are kept, and you can pick them up again from history."
           }
         }
       }

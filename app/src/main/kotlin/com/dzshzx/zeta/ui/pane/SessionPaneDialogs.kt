@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.runtime.Composable
-import com.dzshzx.zeta.core.ConversationStore
-import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSummary
@@ -64,60 +62,6 @@ internal fun SessionPaneDialogs(
         },
         onDismiss = onDismiss,
     )
-}
-
-/** 侧栏里结束 [sessions]：存在进行中或外部占用时弹出确认框，全为空闲时直接结束并调 [onDone]。 */
-internal fun requestEndSessions(
-    conversations: ConversationStore,
-    sessionList: SessionList,
-    sessions: List<SessionSummary>,
-    onConfirm: (ConfirmPrompt) -> Unit,
-    onDone: () -> Unit = {},
-) {
-    val prompt =
-        endPrompt(sessions, sessionList::isActive, handoffFor(conversations, sessions)) {
-            conversations.endSessions(sessions)
-        }
-    if (prompt != null) {
-        onConfirm(prompt)
-    } else {
-        conversations.endSessions(sessions)
-        onDone()
-    }
-}
-
-/** 侧栏里归档或取消归档 [sessions]：归档且存在进行中或外部占用时弹出确认框，其余直接结束空闲运行进程并执行归档。 */
-internal fun requestArchiveSessions(
-    conversations: ConversationStore,
-    sessionList: SessionList,
-    sessions: List<SessionSummary>,
-    archive: Boolean,
-    onConfirm: (ConfirmPrompt) -> Unit,
-    onApply: () -> Unit,
-) {
-    val live = if (archive) endable(sessions) else emptyList()
-    val prompt =
-        archivePrompt(sessions, archive, sessionList::isActive, handoffFor(conversations, live)) {
-            running ->
-            conversations.endSessions(running, releaseCurrent = true)
-            onApply()
-        }
-    if (prompt != null) {
-        onConfirm(prompt)
-    } else {
-        if (live.isNotEmpty()) conversations.endSessions(live, releaseCurrent = true)
-        onApply()
-    }
-}
-
-/** 单条目标正是前台正开着的外部会话时，复用它已查到的 [HandoffCard] 以展示具体占用位置。 */
-private fun handoffFor(
-    conversations: ConversationStore,
-    targets: List<SessionSummary>,
-): HandoffCard? {
-    val one = targets.singleOrNull() ?: return null
-    val cur = conversations.current
-    return cur.handoffCard?.takeIf { cur.sessionId == one.id && cur.backend == one.backend }
 }
 
 /** 多选里点“删除”：正在进行的不删，剩下的交给 [onConfirm] 去确认；一个都删不了时只提示。 */

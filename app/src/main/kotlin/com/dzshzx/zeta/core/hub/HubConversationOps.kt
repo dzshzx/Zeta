@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
@@ -282,11 +283,22 @@ internal constructor(
         submitControl { client -> client.call("close") }
     }
 
-    fun end(conversation: Conversation, onFailed: (String) -> Unit = {}): Boolean {
+    fun end(
+        conversation: Conversation,
+        confirmed: Boolean = false,
+        onConfirm: (ActionConfirm) -> Unit = {},
+        onFailed: (String) -> Unit = {},
+    ): Boolean {
         val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() } ?: return false
+        val params = buildJsonObject { if (confirmed) put("confirmed", true) }.onConv(convId)
         val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
         submitControl(onUnavailable = unavailable) { client ->
-            runCatching { client.call("chat.end", JsonObject(emptyMap()).onConv(convId)) }
+            runCatching { HubChatDecoder.decodeActionConfirm(client.call("chat.end", params)) }
+                .onSuccess { confirm ->
+                    if (confirm != null) {
+                        runtime.main.post { onConfirm(confirm) }
+                    }
+                }
                 .onFailure { err ->
                     val detail = err.message ?: Strings.coreFailedGeneric()
                     DiagLog.warn(DiagTopic.App, "chat.end 失败（conv=$convId）：$detail")
@@ -303,7 +315,12 @@ internal constructor(
             return
         }
         submitControl { client ->
-            runCatching { client.call("chat.end", JsonObject(emptyMap()).onConv(target.convId)) }
+            runCatching {
+                client.call(
+                    "chat.end",
+                    buildJsonObject { put("confirmed", true) }.onConv(target.convId),
+                )
+            }
             client.call("close")
         }
     }
@@ -330,15 +347,23 @@ internal constructor(
         images: List<ConvImage>,
         files: List<String>,
         onFailed: (String) -> Unit,
+        onConfirmEnd: (ActionConfirm) -> Unit = {},
         onDone: () -> Unit,
     ) {
         val params = HubConvParams.sendParams(text, images, files)
         val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
         submitConvWrite(conversation, onUnavailable = unavailable) { client ->
             runCatching {
-                client.call("chat.send", params.onConv(chatTarget(client, conversation)))
+                val reply =
+                    client.call("chat.send", params.onConv(chatTarget(client, conversation)))
+                HubChatDecoder.decodeActionConfirm(reply)
             }
-                .onSuccess { runtime.main.post(onDone) }
+                .onSuccess { confirm ->
+                    runtime.main.post {
+                        onDone()
+                        if (confirm != null) onConfirmEnd(confirm)
+                    }
+                }
                 .onFailure { err ->
                     val detail = err.message ?: Strings.coreFailedGeneric()
                     runtime.main.post { onFailed(detail) }
@@ -1217,8 +1242,8 @@ internal constructor(
     private fun handleRemovedConvIds(removedIds: List<String>) {
         for (convId in removedIds) {
             val conv = unregisterConvId(convId) ?: continue
+            conv.applyHubClosed()
             if (conv !== conversations?.current) {
-                conv.applyHubClosed()
                 conversations?.unpark(conv)
             }
         }

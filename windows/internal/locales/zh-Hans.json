@@ -2922,69 +2922,6 @@
   "@sessionBatchDeleteMessage": {
     "description": "删除选中的几个对话前确认框的说明。"
   },
-  "sessionEndTitle": "结束这个对话？",
-  "@sessionEndTitle": {
-    "description": "结束一个还在进行的对话前确认框的标题。"
-  },
-  "sessionBatchEndTitle": "{count, plural, other {结束 # 个对话？}}",
-  "@sessionBatchEndTitle": {
-    "description": "结束几个对话前确认框的标题。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "sessionArchiveRunningTitle": "归档并结束这个对话？",
-  "@sessionArchiveRunningTitle": {
-    "description": "归档一个还在运行的对话前确认框的标题：归档会结束它的进程。"
-  },
-  "sessionBatchArchiveTitle": "{count, plural, other {归档 # 个对话？}}",
-  "@sessionBatchArchiveTitle": {
-    "description": "归档几个对话、其中有还在运行的时确认框的标题；运行中的会一并结束。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "sessionEndButton": "结束",
-  "@sessionEndButton": {
-    "description": "结束对话确认框的确认按钮。"
-  },
-  "sessionEndBusy": "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。",
-  "@sessionEndBusy": {
-    "description": "结束一个还在进行的对话前确认框说明的前半句。"
-  },
-  "sessionEndBusyMany": "其中包含正在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束将一并停止。",
-  "@sessionEndBusyMany": {
-    "description": "结束几个对话前确认框说明的前半句。"
-  },
-  "sessionEndExternal": "该对话正在{place}运行，结束将停止对方进程及当前操作。",
-  "@sessionEndExternal": {
-    "description": "结束一个在别处运行的对话前确认框说明的前半句；place 是在哪运行（如「work-pc 的终端里」），不知道时是「别处」那一条。",
-    "placeholders": {
-      "place": {
-        "type": "String",
-        "example": "work-pc 的终端里"
-      }
-    }
-  },
-  "sessionEndElsewhere": "别处",
-  "@sessionEndElsewhere": {
-    "description": "结束确认框里不知道对话在哪运行时代替地点的词，填进「它正在{place}运行」。"
-  },
-  "sessionEndConfirm": "{what}对话记录会保留，之后可从历史对话中继续。",
-  "@sessionEndConfirm": {
-    "description": "结束对话确认框的说明：what 是前半句（还在进行、在别处运行），后面说对话内容保留。",
-    "placeholders": {
-      "what": {
-        "type": "String",
-        "example": "它还在进行（在回答、等你确认或有后台任务），结束会一并停掉。"
-      }
-    }
-  },
   "searchNoMatch": "没有匹配的对话",
   "@searchNoMatch": {
     "description": "搜索时一个结果都没有的灰字。"

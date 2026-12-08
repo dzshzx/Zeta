@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -476,40 +475,6 @@ func TestEndSelectedIdleConversationsSkipsConfirm(t *testing.T) {
 	slices.Sort(got)
 	if len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) || !strings.Contains(got[1], `sessions.end {"session":"s2"}`) {
 		t.Fatalf("全空闲批量结束应直接发出：%q", got)
-	}
-}
-
-func TestEndConfirmSummarySaysWhere(t *testing.T) {
-	ext := []hostlink.Session{{External: true}}
-	harnesses := hub.BuiltinHarnesses()
-	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
-		t.Errorf("%q", got)
-	}
-	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "zeta", Local: true}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
-		t.Errorf("%q", got)
-	}
-	if got := endConfirmSummary(ext, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
-		t.Errorf("%q", got)
-	}
-	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "sdk-py"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
-		t.Errorf("%q", got)
-	}
-}
-
-// 结束确认框的说明按单个进行中与批量分开说。
-func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
-	one, two := []hostlink.Session{{}}, []hostlink.Session{{}, {}}
-	harnesses := hub.BuiltinHarnesses()
-	for _, c := range []struct {
-		list []hostlink.Session
-		want string
-	}{
-		{one, "该对话仍在进行"},
-		{two, "其中包含正在进行"},
-	} {
-		if got := endConfirmSummary(c.list, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, c.want) {
-			t.Errorf("%d 个：%q", len(c.list), got)
-		}
 	}
 }
 

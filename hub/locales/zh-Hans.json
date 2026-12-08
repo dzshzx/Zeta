@@ -1336,6 +1336,50 @@
       }
     }
   },
+  "sessionEndTitle": "结束这个对话？",
+  "@sessionEndTitle": {
+    "description": "结束单个对话前确认框的标题。"
+  },
+  "sessionBatchEndTitle": "{count, plural, other {结束 # 个对话？}}",
+  "@sessionBatchEndTitle": {
+    "description": "批量结束对话前确认框的标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sessionArchiveRunningTitle": "归档并结束这个对话？",
+  "@sessionArchiveRunningTitle": {
+    "description": "归档单个正在进行或别处运行的对话前确认框的标题。"
+  },
+  "sessionBatchArchiveTitle": "{count, plural, other {归档 # 个对话？}}",
+  "@sessionBatchArchiveTitle": {
+    "description": "批量归档含进行中或别处运行会话的对话前确认框的标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sessionEndButton": "结束",
+  "@sessionEndButton": {
+    "description": "结束对话确认框里的确认按钮文案。"
+  },
+  "sessionArchiveButton": "归档",
+  "@sessionArchiveButton": {
+    "description": "归档运行中对话确认框里的确认按钮文案。"
+  },
+  "sessionEndBusySummary": "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
+  "@sessionEndBusySummary": {
+    "description": "结束单个正在进行的对话前确认框的完整说明。"
+  },
+  "sessionEndBusyManySummary": "其中包含正在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
+  "@sessionEndBusyManySummary": {
+    "description": "批量结束或归档含正在进行或在别处运行的对话前确认框的完整说明。"
+  },
   "swarmLoading": "正在读取…",
   "@swarmLoading": {
     "description": "协同工作板首次快照尚未到达时的副摘要占位文案。"

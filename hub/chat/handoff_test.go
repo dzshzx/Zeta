@@ -64,34 +64,33 @@ func TestBuildHandoffCard(t *testing.T) {
 		summary string
 		button  string
 		enabled bool
-		endSub  string
 	}{
-		{nil, false, "", "对话正在别处运行", "正在查询运行状态", "接管对话", false, "该对话正在别处运行"},
+		{nil, false, "", "对话正在别处运行", "正在查询运行状态", "接管对话", false},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "terminal", Local: true}, false, "",
-			"对话正在本机终端中运行", "当前空闲。接管后对方将退出，对话转至 Zeta 继续。", "接管对话", true, "该对话正在本机终端中运行"},
+			"对话正在本机终端中运行", "当前空闲。接管后对方将退出，对话转至 Zeta 继续。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "zeta-dev", Device: "Xiaomi 17"}, false, "",
-			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备将停止运行", "接管对话", true, "该对话正在 Xiaomi 17 的 Zeta 测试版中运行"},
+			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备将停止运行", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("waiting"), WaitingFor: strPtr("Bash"), HandsOver: true}, false, "",
-			"对话正在别处运行", "正在等待确认：Bash。", "接管对话", true, "该对话正在别处运行"},
+			"对话正在别处运行", "正在等待确认：Bash。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "",
-			"对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲", false, "该对话正在 work-pc 的终端中运行"},
+			"对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲", false},
 		{&sessionproto.Occupancy{Status: strPtr("shell"), App: "terminal"}, false, "",
-			"对话正在终端中运行", "! 命令", "等待对方空闲", false, "该对话正在终端中运行"},
+			"对话正在终端中运行", "! 命令", "等待对方空闲", false},
 		{&sessionproto.Occupancy{Status: strPtr("unknown"), HandsOver: true}, false, "",
-			"对话正在别处运行", "无法判断是否空闲", "接管对话", true, "该对话正在别处运行"},
+			"对话正在别处运行", "无法判断是否空闲", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true}, true, "",
-			"对话正在别处运行", "当前空闲", "正在接管…", false, "该对话正在别处运行"},
+			"对话正在别处运行", "当前空闲", "正在接管…", false},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true}, false, "接管失败：连不上",
-			"对话正在别处运行", "接管失败：连不上", "接管对话", true, "该对话正在别处运行"},
+			"对话正在别处运行", "接管失败：连不上", "接管对话", true},
 	} {
 		card := BuildHandoffCard(c.o, c.handing, c.problem, harnesses, "zh-Hans")
-		if card.Title != c.title || !strings.Contains(card.Summary, c.summary) || card.Button != c.button || card.Enabled != c.enabled || !strings.Contains(card.EndSummary, c.endSub) {
+		if card.Title != c.title || !strings.Contains(card.Summary, c.summary) || card.Button != c.button || card.Enabled != c.enabled {
 			t.Errorf("%+v => %+v", c.o, card)
 		}
 	}
 
 	enCard := BuildHandoffCard(&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "", harnesses, "en")
-	if enCard.Title != "Conversation is running in a terminal on work-pc" || enCard.Button != "Waiting until idle" || enCard.Enabled || !strings.Contains(enCard.EndSummary, "in a terminal on work-pc") {
+	if enCard.Title != "Conversation is running in a terminal on work-pc" || enCard.Button != "Waiting until idle" || enCard.Enabled {
 		t.Errorf("enCard = %+v", enCard)
 	}
 }

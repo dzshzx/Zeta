@@ -650,7 +650,7 @@ class HubSessionBridgeTest {
         )
         assertNull("搜索结果里增量清除未读也应立即生效", sessionList.sessionStatus("s-unread"))
 
-        // 验证 endSessions 批量走单次 end RPC
+        // 验证 sessionList.end 批量走单次 end RPC
         val list =
             listOf(
                 SessionSummary("s-live1", "", "/w", "一", "", 0, backend = "r-1", live = true),
@@ -666,7 +666,7 @@ class HubSessionBridgeTest {
                     live = true,
                 ),
             )
-        conversations.endSessions(list)
+        sessionList.end(list)
         bridge.flush()
         val endCall = transport.calls("end").single()
         val refs =

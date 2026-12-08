@@ -8,32 +8,6 @@
   "@settingsLanguageSystem": {
     "description": "语言选项：用系统语言，系统语言不是简体中文和英文时用简体中文。"
   },
-  "chatEndTitle": "结束这个对话？",
-  "@chatEndTitle": {
-    "description": "聊天页结束对话前的确认框标题。"
-  },
-  "chatEnd": "结束",
-  "@chatEnd": {
-    "description": "结束对话确认框的确认按钮。"
-  },
-  "chatEndSummaryAt": "该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。",
-  "@chatEndSummaryAt": {
-    "description": "结束确认框的说明：会话正在别处运行（中枢未下发 end_summary 时的缺省文案，如侧栏未打开的外部会话）。",
-    "placeholders": {
-      "place": {
-        "type": "String",
-        "example": "别处"
-      }
-    }
-  },
-  "chatEndSummaryActive": "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。",
-  "@chatEndSummaryActive": {
-    "description": "结束确认框的说明：对话还在这里进行。"
-  },
-  "chatPlaceElsewhere": "别处",
-  "@chatPlaceElsewhere": {
-    "description": "占着会话的进程在哪说不出时，接在「该对话正在」后面。"
-  },
   "chatHistory": "历史对话",
   "@chatHistory": {
     "description": "聊天页顶栏左边打开侧栏的按钮（读屏说明）。"
@@ -2283,19 +2257,6 @@
   "@sidebarArchive": {
     "description": "会话的操作（长按菜单、多选底部的按钮）。"
   },
-  "sidebarArchiveRunningTitle": "归档并结束这个对话？",
-  "@sidebarArchiveRunningTitle": {
-    "description": "归档一个还在运行的对话前的确认框标题：归档会结束它的进程。"
-  },
-  "sidebarArchiveMany": "归档 {count} 个对话？",
-  "@sidebarArchiveMany": {
-    "description": "多选归档、其中有还在运行的时的确认框标题；count 是要归档的个数，运行中的会一并结束。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "sidebarUnarchive": "取消归档",
   "@sidebarUnarchive": {
     "description": "已归档会话的操作（长按菜单、多选底部的按钮）。"
@@ -2465,19 +2426,6 @@
   "sidebarEnd": "结束",
   "@sidebarEnd": {
     "description": "多选时底部的按钮：结束选中的、还在运行的对话（同终端里的 /exit）。"
-  },
-  "sidebarEndMany": "结束 {count} 个对话？",
-  "@sidebarEndMany": {
-    "description": "多选结束的确认框标题；count 是选中的里还在运行的个数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "sidebarEndManySummaryActive": "其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。",
-  "@sidebarEndManySummaryActive": {
-    "description": "多选结束的确认框说明：其中有还在进行或在别处运行的。"
   },
   "sidebarDeleteManySkipped": "另有 {count} 个正在进行的对话不会删除。",
   "@sidebarDeleteManySkipped": {

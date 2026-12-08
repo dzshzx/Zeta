@@ -466,7 +466,7 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 				a.shell.NewChat()
 			}
 			if p.state.CanEnd() && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
-				a.requestEndChat(p)
+				a.endChat(p, false)
 			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true

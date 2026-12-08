@@ -177,4 +177,28 @@ class SessionPaneStateTest {
         val dropped = opened.dropFarRevealed(listOf(a))
         assertEquals(listOf(b), dropped.farRevealed)
     }
+
+    @Test
+    fun staleAsyncCallbacksAreIgnoredAfterContextOrSelectionChange() {
+        val selecting = SessionPaneFlowState().enterSelection("a")
+        val epoch = selecting.actionEpoch
+
+        // 同一代次内：允许弹出确认框或退出多选
+        assertEquals(
+            SessionPaneDialog.Confirm(prompt),
+            selecting.openConfirmIfCurrent(epoch, prompt).dialog,
+        )
+        assertFalse(selecting.exitSelectionIfCurrent(epoch).selecting)
+
+        // 切主机、收起侧栏或重新进入多选后，旧代次的晚到回调不弹窗也不误退新多选
+        val afterHost = selecting.onHostChanged()
+        assertEquals(SessionPaneDialog.None, afterHost.openConfirmIfCurrent(epoch, prompt).dialog)
+
+        val afterHide = selecting.onPaneHidden(queryEmpty = true)
+        assertEquals(SessionPaneDialog.None, afterHide.openConfirmIfCurrent(epoch, prompt).dialog)
+
+        val reselected = selecting.exitSelection().enterSelection("b")
+        assertEquals(SessionPaneDialog.None, reselected.openConfirmIfCurrent(epoch, prompt).dialog)
+        assertTrue(reselected.exitSelectionIfCurrent(epoch).selecting)
+    }
 }

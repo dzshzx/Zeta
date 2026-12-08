@@ -1,16 +1,12 @@
 package ui
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/chat"
-	hublocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -364,94 +360,34 @@ func runningOf(list []hostlink.Session) []hostlink.Session {
 	return slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Ended })
 }
 
-// end 结束 list 里的对话（右键菜单的「结束对话」，同手机版的结束对话、终端里的 /exit）：
-// 其中有还在进行（在回答、等确认、有后台任务）或在别处运行的，先弹确认框；全部空闲则直接结束。
+// end 结束 list 里的对话（右键菜单的「结束对话」）：判定、确认文案与执行均由中枢统一处理。
 func (a *App) end(list []hostlink.Session) {
-	if !slices.ContainsFunc(list, a.endStopsWork) {
-		a.hub.End(list, a.failed(locales.SessionEndFailed()))
-		return
+	failed := a.failed(locales.SessionEndFailed())
+	if cf := a.hub.RequestEndSessions(list, false, i18n.Locale(), failed); cf != nil {
+		a.confirm(cf.Title, cf.Summary, cf.Button, func() {
+			a.hub.RequestEndSessions(list, true, i18n.Locale(), failed)
+		})
 	}
-	title := locales.SessionBatchEndTitle(len(list))
-	if len(list) == 1 {
-		title = locales.SessionEndTitle()
-	}
-	a.confirm(title, a.endSummary(list), locales.SessionEndButton(), func() {
-		a.hub.End(list, a.failed(locales.SessionEndFailed()))
-	})
 }
 
-// archiveList 归档或取消归档 list：归档时其中有还在进行或在别处运行的先弹确认框，确认后结束运行中的再归档；
-// 运行中的全部空闲时直接结束进程并归档，不弹窗。
+// archiveList 归档或取消归档 list：确认判定、确认文案与归档前停进程编排均由中枢统一处理。
 func (a *App) archiveList(list []hostlink.Session, archive bool) {
+	failed := locales.SessionArchiveFailed()
 	if !archive {
-		a.hub.SetArchived(list, false, a.failed(locales.SessionUnarchiveFailed()))
-		return
+		failed = locales.SessionUnarchiveFailed()
 	}
-	running := runningOf(list)
-	apply := func() {
-		a.hub.End(running, a.failed(locales.SessionEndFailed()))
-		a.hub.SetArchived(list, true, a.failed(locales.SessionArchiveFailed()))
+	endFailed, archiveFailed := a.failed(locales.SessionEndFailed()), a.failed(failed)
+	if cf := a.hub.RequestArchiveSessions(list, archive, false, i18n.Locale(), endFailed, archiveFailed); cf != nil {
+		a.confirm(cf.Title, cf.Summary, cf.Button, func() {
+			a.hub.RequestArchiveSessions(list, archive, true, i18n.Locale(), endFailed, archiveFailed)
+		})
 	}
-	if slices.ContainsFunc(running, a.endStopsWork) {
-		title := locales.SessionBatchArchiveTitle(len(list))
-		if len(list) == 1 {
-			title = locales.SessionArchiveRunningTitle()
-		}
-		a.confirm(title, a.endSummary(running), locales.SessionArchive(), apply)
-		return
-	}
-	apply()
 }
 
 // confirm 打开先问再做的确认框，确认后做 action。
 func (a *App) confirm(title, summary, button string, action func()) {
 	p := &a.ops.confirming
 	p.title, p.summary, p.button, p.action, p.open = title, summary, button, action, true
-}
-
-// endSummary 是结束 list 的说明（endConfirmSummary）：其中有还在进行或在别处运行的，说会一并停掉。
-func (a *App) endSummary(list []hostlink.Session) string {
-	return endConfirmSummary(list, a.occupantOf(list[0]), a.hub.Harnesses(list[0].Backend), i18n.Locale())
-}
-
-// endStopsWork：结束 s 会停掉正在做的事——它在别处运行（会停掉那边的进程），或还在进行。
-func (a *App) endStopsWork(s hostlink.Session) bool {
-	if s.External {
-		return true
-	}
-	switch a.rowStatus(s, a.showing(s)).Activity {
-	case hub.Waiting, hub.Answering, hub.Background:
-		return true
-	}
-	return false
-}
-
-// endConfirmSummary 是结束确认框的说明（同手机版 endConfirmSummary、侧栏的 endPrompt）：仅在存在进行中或外部占用时弹出，
-// 在别处运行的连那边的进程一起停掉，还在进行的（含批量）一并停掉。o 是那边的样子（结束的正是开着的这个对话、核心查到了占着它的
-// 进程时），不知道时为 nil，只说「别处」。
-func endConfirmSummary(list []hostlink.Session, o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
-	var what string
-	switch {
-	case len(list) > 1:
-		what = locales.SessionEndBusyMany()
-	case list[0].External:
-		place := locales.SessionEndElsewhere()
-		if o != nil {
-			place = cmp.Or(chat.OccupantPlace(*o, harnesses, locale), place)
-		}
-		what = hublocales.SpaceWide(locales.SessionEndExternal(place))
-	default:
-		what = locales.SessionEndBusy()
-	}
-	return locales.SessionEndConfirm(what)
-}
-
-// occupantOf 是占着会话 s 的进程的样子：只有 s 就是开着的对话、核心查到了占着它的进程时才知道，别的为 nil。
-func (a *App) occupantOf(s hostlink.Session) *sessionproto.Occupancy {
-	if state, _ := a.chat.State(); state != nil && state.Blocked && state.Session == s.ID {
-		return state.Occupant
-	}
-	return nil
 }
 
 // deleteName 是删除确认框里这个对话的名字：标题或首句，最多 60 字。

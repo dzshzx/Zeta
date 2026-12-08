@@ -338,7 +338,8 @@ Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.g
 | `away` | `away`、可选 `watching` | 同步前后台状态（`hub.SetAway`）与外部观看状态（`hub.SetBackgroundWatching`），控制退后台流式唤醒闸门（见下文「退到后台」，Android 调用） |
 | `open`、`new`、`close` | `backend`、`id`（或 `key`）；`backend` | 打开会话、新建对话（带 `key` 时接回核心尚未写入文件的对话）、关闭聊天页 |
 | `bg.open_and_send`、`bg.leave` | `backend`、`id`/`key`、`text`、`images`、`model`、`effort`、`hint`、`unattended`；`conv_id` | 在后台打开或接回对话并发送首条消息（置 `keepAlive = true`）；释放后台对话 |
-| `chat.send` | `conv_id`、`text`、可选 `images`/`files`/`unattended` | 按 `conv_id` 发送消息（带 `unattended` 时同步置 `keepAlive = true`） |
+| `chat.send` | `conv_id`、`text`、可选 `images`/`files`/`unattended` | 按 `conv_id` 发送消息（带 `unattended` 时同步置 `keepAlive = true`）；交互式纯 `/exit` 或 `/quit`（无附件）由中枢按与 `chat.end` 一致的口径直接结束或返回 `{ok: false, confirm: {title, summary, button}}` |
+| `chat.end` | 可选 `conv_id`、可选 `confirmed` | 结束对话背后进程（含外部占用）；未传 `confirmed: true` 且正在进行或被外部占用时返回 `{ok: false, confirm: {title, summary, button}}`，空闲或已确认时执行结束并返回 `{ok: true}` |
 | `interrupt`、`earlier` | 可选 `conv_id` | 停止当前轮次、载入更早历史 |
 | `answer` | `request_id`、`reply`、可选 `conv_id` | 回应工具确认或提问（`reply` 为 `helper/prompt` 的 `Reply`） |
 | `core` | `backend`、`method`、`params` | 将无状态核心方法（`config.*`、`diag.*`、`system.*`、`storage.*`、`images.*` 及只读 `sessions.image`/`sessions.export`/`sessions.lookup`/`conv.image`/`conv.tool_detail`/`conv.agent_tree_message`）转发给对应设备核心并原样返回；阻塞，默认 60 秒，`slowMethods` 2–6 分钟 |
@@ -347,7 +348,7 @@ Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.g
 | `claudecfg.setlocal` | `backend`、可选 `harness`，`autoCompact`、`compactPercent`、`autoTitle` | 修改本地偏好；改 `autoCompact` 时同步写远端 `config.defaults.setAutoCompact` |
 | `claudecfg.models` | `backend`、可选 `harness` | 返回默认模型下拉清单 `{source, models, orchestratorModels}`（含 `older` 分层与 Orchestrator 模型/思考强度规范化）；阻塞 |
 | `pin`、`rename` | `backend`、`id`；`rename` 另有 `title` | 置顶/取消置顶、重命名会话 |
-| `archive`、`delete`、`end` | `sessions`（`[{backend, id}]`），`archive` 另有 `archived` | 归档、删除、结束会话进程；失败原因进下一次 `side.failed` |
+| `archive`、`delete`、`end` | `sessions`（`[{backend, id}]`），`archive` 另有 `archived`，`archive`/`end` 另有可选 `confirmed` | 归档、删除、结束会话进程；`archive` 归档时由中枢统一编排停进程与二次确认，`end`/`archive` 在未确认且含进行中或外部占用会话时返回 `{ok: false, confirm: {title, summary, button}}`；失败原因进下一次 `side.failed` |
 | `export` | `sessions` | 导出合并后的 `{name, content}` Markdown；阻塞 |
 | `search` | `query` | 搜索会话（结果带 `snippet`） |
 | `move` | `backend`、`id`、可选 `target`、可选 `target_pinned`、`below` | 手动排序拖动会话到目标组（`target_pinned`）的目标上方或下方，支持同组换位与跨组置顶/取消置顶（目标组为空时可省 `target`） |
@@ -357,7 +358,7 @@ Android 与 iOS 共用 `hub/mobile`（完整路由登记见 `hub/mobile/routes.g
 | `taskoutput`、`subagent` | `task`；`tool_use_id` | 读取监听中的后台输出或子代理快照 |
 | `composer.draft` | `text`、`caret` | 同步输入框文字与 UTF-16 光标存草稿，答 `{trigger, commands}` 斜杠命令或 Codex `$` 技能提示 |
 | `composer.complete` | `text`、`caret`、`name` | 补全光标处的斜杠命令或 Codex `$` 技能，答 `{text, caret}` |
-| `composer.send` | `text` | 发送输入栏文本与附件，答 `{sent, open}`；`/config`、`/permissions` 返回页面导航标识 |
+| `composer.send` | `text` | 发送输入栏文本与附件，答 `{sent, open?, confirm?}`；`/config`、`/permissions` 返回页面导航标识，`/exit`、`/quit` 按统一口径直接结束或返回 `confirm` |
 | `composer.attach`、`composer.remove`、`composer.problems` | `files`；`id`；无 | 上传附件并生成缩略图、移除附件、清空附件报错 |
 | `composer.harness`、`composer.set_agent`、`composer.set_extra_dirs`、`composer.set_sandbox` | `value` / `dirs` / `sandbox` | 新对话开始前切换工具与启动项（`--agent`、`--add-dir`、`--sandbox`） |
 | `composer.model`、`composer.effort`、`composer.mode`、`composer.set_allow_all` | `value` / `allow_all` | 设置当前对话模型、思考强度、权限模式与 Antigravity 本对话全部放行 |

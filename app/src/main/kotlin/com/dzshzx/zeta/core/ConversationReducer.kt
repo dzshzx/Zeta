@@ -512,6 +512,7 @@ internal object ConversationReducer {
                 hostKey = null,
                 rewinding = false,
                 canRewind = false,
+                canEnd = false,
             )
         val nextView =
             if (cleared != st || cur.view.connected) {

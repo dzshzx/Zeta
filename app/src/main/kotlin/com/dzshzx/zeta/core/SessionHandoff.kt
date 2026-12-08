@@ -65,7 +65,7 @@ data class Occupant(
     }
 }
 
-/** 「别处运行」接管卡片与结束确认说明（由中枢 `hub/chat.BuildHandoffCard` 统一按界面语言算出）。 */
+/** 「别处运行」接管卡片（由中枢 `hub/chat.BuildHandoffCard` 统一按界面语言算出）。 */
 @Immutable
 data class HandoffCard(
     val title: String,
@@ -73,7 +73,6 @@ data class HandoffCard(
     val button: String,
     val enabled: Boolean,
     val place: String = "",
-    val endSummary: String = "",
 ) {
     companion object {
         fun of(o: JsonObject): HandoffCard =
@@ -83,7 +82,6 @@ data class HandoffCard(
                 button = o.str("button").orEmpty(),
                 enabled = o.bool("enabled") == true,
                 place = o.str("place").orEmpty(),
-                endSummary = o.str("end_summary").orEmpty(),
             )
     }
 }

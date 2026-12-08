@@ -129,9 +129,28 @@ internal data class SessionRenameParamsWire(
 internal data class SessionArchiveParamsWire(
     val sessions: List<SessionRefWire>,
     val archived: Boolean,
+    val confirmed: Boolean = false,
 )
 
-@Serializable internal data class SessionBatchParamsWire(val sessions: List<SessionRefWire>)
+@Serializable
+internal data class SessionBatchParamsWire(
+    val sessions: List<SessionRefWire>,
+    val confirmed: Boolean = false,
+)
+
+/** 可能需要二次确认的写操作应答（对应 `hub/mobile.ActionReply`）。 */
+@Serializable
+internal data class ActionConfirmWire(
+    val title: String = "",
+    val summary: String = "",
+    val button: String = "",
+)
+
+@Serializable
+internal data class ActionReplyWire(
+    val ok: Boolean = false,
+    val confirm: ActionConfirmWire? = null,
+)
 
 @Serializable internal data class PinsListReplyWire(val pins: List<String>? = null)
 

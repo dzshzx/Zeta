@@ -22,41 +22,6 @@ object Strings {
     fun settingsLanguageSystem(): String = catalog.say("settingsLanguageSystem")
 
     /**
-     * 「结束这个对话？」
-     *
-     * 聊天页结束对话前的确认框标题。
-     */
-    fun chatEndTitle(): String = catalog.say("chatEndTitle")
-
-    /**
-     * 「结束」
-     *
-     * 结束对话确认框的确认按钮。
-     */
-    fun chatEnd(): String = catalog.say("chatEnd")
-
-    /**
-     * 「该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。」
-     *
-     * 结束确认框的说明：会话正在别处运行（中枢未下发 end_summary 时的缺省文案，如侧栏未打开的外部会话）。
-     */
-    fun chatEndSummaryAt(place: String): String = catalog.say("chatEndSummaryAt", mapOf("place" to place))
-
-    /**
-     * 「该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。」
-     *
-     * 结束确认框的说明：对话还在这里进行。
-     */
-    fun chatEndSummaryActive(): String = catalog.say("chatEndSummaryActive")
-
-    /**
-     * 「别处」
-     *
-     * 占着会话的进程在哪说不出时，接在「该对话正在」后面。
-     */
-    fun chatPlaceElsewhere(): String = catalog.say("chatPlaceElsewhere")
-
-    /**
      * 「历史对话」
      *
      * 聊天页顶栏左边打开侧栏的按钮（读屏说明）。
@@ -2941,20 +2906,6 @@ object Strings {
     fun sidebarArchive(): String = catalog.say("sidebarArchive")
 
     /**
-     * 「归档并结束这个对话？」
-     *
-     * 归档一个还在运行的对话前的确认框标题：归档会结束它的进程。
-     */
-    fun sidebarArchiveRunningTitle(): String = catalog.say("sidebarArchiveRunningTitle")
-
-    /**
-     * 「归档 {count} 个对话？」
-     *
-     * 多选归档、其中有还在运行的时的确认框标题；count 是要归档的个数，运行中的会一并结束。
-     */
-    fun sidebarArchiveMany(count: Int): String = catalog.say("sidebarArchiveMany", mapOf("count" to count))
-
-    /**
      * 「取消归档」
      *
      * 已归档会话的操作（长按菜单、多选底部的按钮）。
@@ -3198,20 +3149,6 @@ object Strings {
      * 多选时底部的按钮：结束选中的、还在运行的对话（同终端里的 /exit）。
      */
     fun sidebarEnd(): String = catalog.say("sidebarEnd")
-
-    /**
-     * 「结束 {count} 个对话？」
-     *
-     * 多选结束的确认框标题；count 是选中的里还在运行的个数。
-     */
-    fun sidebarEndMany(count: Int): String = catalog.say("sidebarEndMany", mapOf("count" to count))
-
-    /**
-     * 「其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。」
-     *
-     * 多选结束的确认框说明：其中有还在进行或在别处运行的。
-     */
-    fun sidebarEndManySummaryActive(): String = catalog.say("sidebarEndManySummaryActive")
 
     /**
      * 「另有 {count} 个正在进行的对话不会删除。」

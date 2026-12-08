@@ -38,6 +38,7 @@ internal data class SessionPaneFlowState(
     val showArchived: Boolean = false,
     val searchExpanded: Boolean = false,
     val farRevealed: List<SessionSummary> = emptyList(),
+    val actionEpoch: Long = 0L,
 ) {
     val selecting: Boolean
         get() = mode is SessionPaneMode.Selecting
@@ -51,6 +52,9 @@ internal data class SessionPaneFlowState(
 
     fun openConfirm(prompt: ConfirmPrompt): SessionPaneFlowState =
         copy(dialog = SessionPaneDialog.Confirm(prompt))
+
+    fun openConfirmIfCurrent(epoch: Long, prompt: ConfirmPrompt): SessionPaneFlowState =
+        if (actionEpoch == epoch) openConfirm(prompt) else this
 
     fun openDelete(prompt: DeletePrompt): SessionPaneFlowState =
         copy(dialog = SessionPaneDialog.Delete(prompt))
@@ -80,10 +84,15 @@ internal data class SessionPaneFlowState(
         copy(
             dialog = SessionPaneDialog.None,
             mode = if (mode is SessionPaneMode.Selecting) SessionPaneMode.Browse else mode,
+            actionEpoch = actionEpoch + 1,
         )
 
     fun enterSelection(sessionId: String): SessionPaneFlowState =
-        copy(mode = SessionPaneMode.Selecting(setOf(sessionId)), dialog = SessionPaneDialog.None)
+        copy(
+            mode = SessionPaneMode.Selecting(setOf(sessionId)),
+            dialog = SessionPaneDialog.None,
+            actionEpoch = actionEpoch + 1,
+        )
 
     fun toggleSelected(sessionId: String): SessionPaneFlowState {
         val current = mode as? SessionPaneMode.Selecting ?: return this
@@ -96,7 +105,14 @@ internal data class SessionPaneFlowState(
     }
 
     fun exitSelection(): SessionPaneFlowState =
-        if (mode is SessionPaneMode.Selecting) copy(mode = SessionPaneMode.Browse) else this
+        if (mode is SessionPaneMode.Selecting) {
+            copy(mode = SessionPaneMode.Browse, actionEpoch = actionEpoch + 1)
+        } else {
+            this
+        }
+
+    fun exitSelectionIfCurrent(epoch: Long): SessionPaneFlowState =
+        if (actionEpoch == epoch) exitSelection() else this
 
     fun setSearchExpanded(expanded: Boolean): SessionPaneFlowState =
         if (searchExpanded == expanded) this else copy(searchExpanded = expanded)
@@ -124,6 +140,7 @@ internal data class SessionPaneFlowState(
             dialog = SessionPaneDialog.None,
             showArchived = false,
             farRevealed = emptyList(),
+            actionEpoch = actionEpoch + 1,
         )
 
     /** 侧栏收起时退出多选、关闭残留弹窗与远端定位项；仅在搜索词为空时收起搜索框，保留非空搜索结果。 */
@@ -133,6 +150,7 @@ internal data class SessionPaneFlowState(
             dialog = SessionPaneDialog.None,
             farRevealed = emptyList(),
             searchExpanded = if (queryEmpty) false else searchExpanded,
+            actionEpoch = actionEpoch + 1,
         )
 
     /** 存储页定位指定会话时重置模式、弹窗与搜索态，并切至目标会话所属的归档/主列表视角。 */
@@ -142,10 +160,11 @@ internal data class SessionPaneFlowState(
             dialog = SessionPaneDialog.None,
             showArchived = archived,
             searchExpanded = false,
+            actionEpoch = actionEpoch + 1,
         )
 
     fun onOpenSession(): SessionPaneFlowState =
-        copy(dialog = SessionPaneDialog.None, searchExpanded = false)
+        copy(dialog = SessionPaneDialog.None, searchExpanded = false, actionEpoch = actionEpoch + 1)
 }
 
 /** 侧栏眼前这份列表的分组：固定分「置顶 / 对话」两组，看归档时只有「已归档」一组。[archived] 是全部归档的会话，底部的入口看它。 */

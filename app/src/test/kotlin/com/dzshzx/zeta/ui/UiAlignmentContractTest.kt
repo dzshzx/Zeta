@@ -133,7 +133,6 @@ class UiAlignmentContractTest : ShotTest() {
                             onOpen = {},
                             onDelete = {},
                             onRename = { _, _ -> },
-                            onArchive = { _, _ -> },
                             onOpenSettings = {},
                             modifier = modifier,
                         )

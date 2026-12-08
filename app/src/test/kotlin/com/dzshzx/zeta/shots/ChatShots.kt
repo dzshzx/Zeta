@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
@@ -68,14 +69,36 @@ class ChatShots : ShotTest() {
     /** 结束还在进行的对话：确认框说会停掉在做的事。 */
     @Test
     fun endRunningConversation() {
-        val runtime = Fixtures.readyRuntime(app)
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("chat.end") {
+                buildJsonObject {
+                    put("ok", false)
+                    put(
+                        "confirm",
+                        buildJsonObject {
+                            put("title", "结束这个对话？")
+                            put(
+                                "summary",
+                                "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。",
+                            )
+                            put("button", "结束")
+                        },
+                    )
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.conversations.startNew()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
         runtime.showChat("改 README 的构建命令", oneTurn)
-        runtime.conversations.current.core { it.copy(process = true, busy = true) }
+        runtime.conversations.current.core { it.copy(process = true, busy = true, canEnd = true) }
         shoot(
             "chat-end-confirm",
             prepare = {
                 tapNode(onNodeWithContentDescription(Strings.componentsMore()))
                 tap(Strings.chatEndChat())
+                runtime.bridge.flush()
+                waitForIdle()
             },
         ) {
             ProvideAppModules(runtime) {

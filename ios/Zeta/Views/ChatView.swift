@@ -2,10 +2,16 @@ import SwiftUI
 
 /// 聊天页：条目从上往下，滚动停在最新的；底下是等你回应的确认（有时）和输入栏，都浮在内容上面。
 struct ChatView: View {
+    /// 需要二次确认的结束对话提示（含发起时的 convID，由中枢按当前界面语言算出）。
+    private struct PendingEndConfirm {
+        let convID: String
+        let confirm: ActionConfirm
+    }
+
     @Environment(AppModel.self) private var model
     @State private var mcpShown = false
     @State private var artifactsShown = false
-    @State private var confirmingEnd = false
+    @State private var endConfirm: PendingEndConfirm?
 
     var body: some View {
         if let chat = model.state.foregroundChat() {
@@ -16,7 +22,7 @@ struct ChatView: View {
                 .toolbar {
                     let artifacts = chat.artifacts ?? []
                     let link = chat.sessionLink ?? ""
-                    let canEnd = chat.process || chat.blocked
+                    let canEnd = chat.canEnd == true
                     // MCP 服务器面板只有描述里有 mcp_panel 的工具有；对话产物有了才列出来；复制对话链接要有会话号，空白新对话没有
                     let mcpPanel = model.harness(chat.harness, on: chat.backend).caps.mcpPanel
                     if canEnd || mcpPanel || !artifacts.isEmpty || !link.isEmpty {
@@ -24,11 +30,7 @@ struct ChatView: View {
                             Menu("更多", systemImage: "ellipsis.circle") {
                                 if canEnd {
                                     Button("结束对话", systemImage: "stop.circle", role: .destructive) {
-                                        if chat.endNeedsConfirm {
-                                            confirmingEnd = true
-                                        } else {
-                                            endChat(chat)
-                                        }
+                                        requestEndChat(chat.convID)
                                     }
                                 }
                                 if mcpPanel {
@@ -45,22 +47,25 @@ struct ChatView: View {
                         }
                     }
                 }
-                .onChange(of: chat.convID) { confirmingEnd = false }
-                .confirmationDialog("结束这个对话？", isPresented: $confirmingEnd, titleVisibility: .visible) {
-                    Button("结束", role: .destructive) { endChat(chat) }
+                .onChange(of: chat.convID) { _, _ in
+                    endConfirm = nil
+                }
+                .confirmationDialog(
+                    endConfirm?.confirm.title ?? "",
+                    isPresented: Binding { endConfirm != nil } set: { if !$0 { endConfirm = nil } },
+                    titleVisibility: .visible
+                ) {
+                    if let pending = endConfirm {
+                        Button(pending.confirm.button, role: .destructive) {
+                            endConfirm = nil
+                            model.perform("chat.end", ["conv_id": pending.convID, "confirmed": true])
+                        }
+                    }
                 } message: {
-                    Text(endConfirmSummary(external: chat.blocked, handoff: chat.handoff))
+                    Text(endConfirm?.confirm.summary ?? "")
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
                 .sheet(isPresented: $artifactsShown) { ArtifactsSheet(artifacts: chat.artifacts ?? []) }
-        }
-    }
-
-    private func endChat(_ chat: ChatState) {
-        if let convID = chat.convID, !convID.isEmpty {
-            model.perform("chat.end", ["conv_id": convID])
-        } else {
-            model.perform("chat.end")
         }
     }
 
@@ -114,12 +119,27 @@ struct ChatView: View {
                 PromptCard(prompt: prompt)
                     .id(prompt.requestID)
             }
-            ComposerView(chat: chat) {
-                confirmingEnd = true
+            ComposerView(chat: chat) { originConvID, confirm in
+                if model.state.foregroundChat()?.convID == originConvID {
+                    endConfirm = PendingEndConfirm(convID: originConvID, confirm: confirm)
+                }
             }
         }
         .padding(.horizontal)
         .padding(.bottom, 8)
+    }
+
+    private func requestEndChat(_ originConvID: String) {
+        Task {
+            do {
+                let reply = try await model.request("chat.end", ["conv_id": originConvID], as: ActionReply.self)
+                if let confirm = reply.confirm, model.state.foregroundChat()?.convID == originConvID {
+                    endConfirm = PendingEndConfirm(convID: originConvID, confirm: confirm)
+                }
+            } catch {
+                model.alert = error.localizedDescription
+            }
+        }
     }
 }
 

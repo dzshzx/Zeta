@@ -11,6 +11,7 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -145,11 +146,18 @@ func (a *Page) sendWith(text string, clear func()) bool {
 		}
 		return ok
 	}
-	if sessionproto.IsExitCommand(text, 0) && len(p.att.Images) == 0 && len(p.att.Files) == 0 {
+	if handled, cf := a.hub.TryExitChat(p.src.ConvID, text, len(p.att.Images)+len(p.att.Files), i18n.Locale(), func(err error) {
+		if err != nil {
+			p.fail(err)
+		}
+	}); handled {
 		if clear != nil {
 			clear()
 		}
-		a.requestEndChat(p)
+		if cf != nil {
+			p.prepareModal()
+			p.dialog.openEndChat(cf)
+		}
 		return true
 	}
 	m := coreapi.Message{Text: text, Images: p.att.Pictures(), Files: p.att.Entries()}
