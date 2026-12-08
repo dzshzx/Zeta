@@ -311,7 +311,9 @@ private fun PreferenceGroupScope.contextDefaultItems(
     }
     if (desc.caps.autoCompactLimit) {
         item { AutoCompactLimitPreference(backend, harness) }
-        item { AutoCompactLimitScopePreference(backend, harness) }
+        if (desc.autoCompactLimitScopes.isNotEmpty()) {
+            item { AutoCompactLimitScopePreference(backend, harness) }
+        }
     }
 }
 

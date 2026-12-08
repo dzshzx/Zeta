@@ -311,6 +311,27 @@ func TestComposerUIDraftsSlashAndSettingsRoutes(t *testing.T) {
 	if !codexView.Typing || codexView.CanPrepare || codexView.Trigger != "$" || len(codexView.Commands) != 1 || codexView.Commands[0].Name != "grill-me" {
 		t.Fatalf("Codex $ suggest 不对：%+v", codexView)
 	}
+
+	// 5. 前台已有 Codex 对话时，未绑定 conv_id 的外部对话传显式 harness/commands 不得串用前台会话。
+	unboundPerm := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
+		"conv_id": "", "text": "/permissions", "harness": "claude",
+	})
+	if unboundPerm.Command != "permissions" {
+		t.Fatalf("未绑定 Claude 对话传空 conv_id 被前台 Codex 覆盖：%q", unboundPerm.Command)
+	}
+	unboundSuggest := call[SlashView](t, x.c, "composer.suggest", map[string]any{
+		"conv_id": "", "text": "$gr", "caret": 3, "allow_settings": true, "harness": "claude",
+		"commands": []map[string]any{{"name": "grill-me", "kind": "skill"}},
+	})
+	if unboundSuggest.Typing || len(unboundSuggest.Commands) != 0 {
+		t.Fatalf("未绑定 Claude 对话不应串用前台 Codex 触发 $：%+v", unboundSuggest)
+	}
+	unboundComplete := call[Completed](t, x.c, "composer.complete", map[string]any{
+		"conv_id": "", "text": "先 $gr", "caret": 5, "name": "grill-me", "harness": "claude",
+	})
+	if unboundComplete.Text != "先 $gr" || unboundComplete.Caret != 5 {
+		t.Fatalf("未绑定 Claude 对话不应按前台 Codex 补全 $：%+v", unboundComplete)
+	}
 }
 
 // 单独发 /config、/permissions 不发给 Claude Code，答要打开的页；输入框的字清掉。

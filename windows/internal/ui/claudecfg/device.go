@@ -412,12 +412,15 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 		})
 	})
 
-	scopeValues, scopeLabels := optionChoices(p.harness().AutoCompactLimitScopes, locales.ClaudecfgAutoCompactScopeDefault())
-	valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
-		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-			return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactTokenLimit, scope)
+	scopes := p.harness().AutoCompactLimitScopes
+	if len(scopes) > 0 || d.AutoCompactTokenLimitScope != "" {
+		scopeValues, scopeLabels := optionChoices(scopes, locales.ClaudecfgAutoCompactScopeDefault())
+		valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactTokenLimit, scope)
+			})
 		})
-	})
+	}
 }
 
 // effortSummary：「Opus 5.5 超高，其他模型 高」；都没设时说由工具 name 定。

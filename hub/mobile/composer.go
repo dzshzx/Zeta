@@ -484,9 +484,13 @@ type (
 	}
 )
 
-func (c *Core) resolveComposerChat(convID string) *hub.Chat {
+// resolveComposerChat 查找请求对应的对话；未传 conv_id 且调用方已显式提供 harness/commands 上下文时不再回退前台对话，避免串用旧前台会话。
+func (c *Core) resolveComposerChat(convID string, hasExplicitContext bool) *hub.Chat {
 	id := strings.TrimSpace(convID)
 	if id == "" {
+		if hasExplicitContext {
+			return nil
+		}
 		id = c.hub.ForegroundID()
 	}
 	return c.hub.Conv(id)
@@ -500,11 +504,12 @@ func init() {
 			hasConv    bool
 			cwdProblem string
 		)
-		if ch := c.resolveComposerChat(p.ConvID); ch != nil && ch.Conv != nil {
+		hasExplicit := p.Harness != "" || len(p.Commands) > 0
+		if ch := c.resolveComposerChat(p.ConvID, hasExplicit); ch != nil && ch.Conv != nil {
 			s = ch.Conv.State()
 			hasConv = true
 			cwdProblem = locales.ErrorText(ch.CwdProblem)
-		} else if p.Harness != "" || len(p.Commands) > 0 || p.AllowSettings {
+		} else if hasExplicit || p.AllowSettings {
 			s = chat.State{Harness: p.Harness, Commands: p.Commands}
 		} else {
 			return out, nil
@@ -521,7 +526,7 @@ func init() {
 	})
 	reading("composer.complete", func(c *Core, p completeParams) (any, error) {
 		harness := p.Harness
-		if ch := c.resolveComposerChat(p.ConvID); ch != nil {
+		if ch := c.resolveComposerChat(p.ConvID, p.Harness != ""); ch != nil {
 			harness = ch.Harness()
 		}
 		text, caret := comp.CompleteUTF16For(p.Text, p.Caret, p.Name, harness)
@@ -529,7 +534,7 @@ func init() {
 	})
 	reading("composer.settings_command", func(c *Core, p settingsCommandParams) (any, error) {
 		harness := p.Harness
-		if ch := c.resolveComposerChat(p.ConvID); ch != nil {
+		if ch := c.resolveComposerChat(p.ConvID, p.Harness != ""); ch != nil {
 			harness = ch.Harness()
 		}
 		return SettingsCommandReply{

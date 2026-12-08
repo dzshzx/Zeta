@@ -11,11 +11,13 @@ struct AutoCompactLimitRows: View {
             ForEach(limitChoices, id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
         }
         .disabled(store.working)
-        Picker("自动压缩计数范围", selection: scopeBinding) {
-            Text("默认").tag("")
-            ForEach(scopeChoices, id: \.value) { Text($0.label).tag($0.value) }
+        if !scopeChoices.isEmpty {
+            Picker("自动压缩计数范围", selection: scopeBinding) {
+                Text("默认").tag("")
+                ForEach(scopeChoices, id: \.value) { Text($0.label).tag($0.value) }
+            }
+            .disabled(store.working)
         }
-        .disabled(store.working)
     }
 
     private var limitChoices: [Int64] {

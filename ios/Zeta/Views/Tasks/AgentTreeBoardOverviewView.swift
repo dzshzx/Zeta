@@ -136,7 +136,9 @@ private struct AgentTreeNodeRow: View {
     }
 
     private var detailColor: Color {
-        if let failureText = node.failure?.text, !failureText.isEmpty {
+        if let failureText = node.failure?.text.trimmingCharacters(in: .whitespacesAndNewlines),
+           !failureText.isEmpty,
+           node.detailText == failureText {
             return node.alertSeverity == "warning" ? .orange : .red
         }
         return node.isRunning ? .primary : .secondary

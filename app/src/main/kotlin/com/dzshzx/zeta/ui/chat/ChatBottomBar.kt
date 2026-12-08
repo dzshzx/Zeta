@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
+import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
@@ -57,10 +58,13 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -373,6 +377,25 @@ internal fun rememberBottomBarPadding(
     }
 }
 
+private data class DraftSendSnapshot(
+    val images: List<Attachment>,
+    val files: List<String>,
+    val attachmentCount: Int,
+    val attachments: List<Attachment>,
+    val uploads: List<FileUpload>,
+) {
+    companion object {
+        fun capture(draft: ComposerDraft): DraftSendSnapshot =
+            DraftSendSnapshot(
+                images = draft.outgoingImages(),
+                files = draft.outgoingFiles(),
+                attachmentCount = draft.attachments.size + draft.uploads.size,
+                attachments = draft.attachments.toList(),
+                uploads = draft.uploads.toList(),
+            )
+    }
+}
+
 /** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；裸设置命令经中枢识别后只开设置页、保留附件。 */
 private fun sendDraft(
     text: String,
@@ -386,10 +409,52 @@ private fun sendDraft(
     scope: CoroutineScope,
     flow: ChatFlowState,
 ) {
-    if (openConfig != null && bridge != null && text.trimStart().startsWith("/")) {
-        val convId = bridge.convIdOf(conversation)
-        val harness = conversation.harness
-        scope.launch {
+    if (openConfig != null && text.trimStart().startsWith("/")) {
+        sendSlashCandidate(
+            text = text,
+            drafts = drafts,
+            conversation = conversation,
+            draft = draft,
+            actions = actions,
+            follow = follow,
+            openConfig = openConfig,
+            bridge = bridge,
+            scope = scope,
+            flow = flow,
+        )
+        return
+    }
+    dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+}
+
+/** 判定 `/` 开头草稿是否为本地设置命令：进入异步前先快照附件与状态，并在不可取消块内完成回落发送以防退出组合丢消息。 */
+private fun sendSlashCandidate(
+    text: String,
+    drafts: ComposerDrafts,
+    conversation: Conversation,
+    draft: ComposerDraft,
+    actions: MessageActions,
+    follow: FollowBottom,
+    openConfig: (Conversation, ClaudeConfigCommand) -> Unit,
+    bridge: HubBridge?,
+    scope: CoroutineScope,
+    flow: ChatFlowState,
+) {
+    val harness = conversation.harness
+    if (bridge == null) {
+        val target = ClaudeConfigCommand.fallback(text, harness)
+        if (target != null) {
+            drafts.save(draft)
+            openConfig(conversation, target)
+            return
+        }
+        dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+        return
+    }
+    val convId = bridge.convIdOf(conversation)
+    val snap = DraftSendSnapshot.capture(draft)
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        withContext(NonCancellable) {
             val raw =
                 withContext(Dispatchers.IO) {
                     bridge.composer.resolveSettingsCommand(
@@ -399,17 +464,40 @@ private fun sendDraft(
                         harness = harness,
                     )
                 }
-            val target = ClaudeConfigCommand.fromHubName(raw)
+            val target =
+                if (raw != null) ClaudeConfigCommand.fromHubName(raw)
+                else ClaudeConfigCommand.fallback(text, harness)
             if (target != null) {
                 drafts.save(draft)
-                openConfig(conversation, target)
+                if (scope.isActive) openConfig(conversation, target)
             } else {
-                dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+                sendCapturedDraft(text, snap, drafts, conversation, draft, follow, scope, flow)
             }
         }
-        return
     }
-    dispatchSendDraft(text, drafts, conversation, draft, actions, follow, flow)
+}
+
+private fun sendCapturedDraft(
+    text: String,
+    snap: DraftSendSnapshot,
+    drafts: ComposerDrafts,
+    conversation: Conversation,
+    draft: ComposerDraft,
+    follow: FollowBottom,
+    scope: CoroutineScope,
+    flow: ChatFlowState,
+) {
+    if (scope.isActive) follow.resume()
+    conversation.send(
+        text = text,
+        attachments = snap.images,
+        files = snap.files,
+        attachmentCount = snap.attachmentCount,
+        onConfirmEnd = flow::openEndConfirm,
+    )
+    draft.attachments.removeAll(snap.attachments)
+    draft.uploads.removeAll(snap.uploads)
+    drafts.save(draft, cleared = draft.isEmpty())
 }
 
 private fun dispatchSendDraft(

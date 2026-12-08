@@ -442,6 +442,10 @@ func (s *server) handleSetLang(r request) {
 	lang := cmp.Or(r.Lang, "zh-Hans")
 	i18n.SetLocaleFunc(func() string { return lang })
 	hostlink.IntroduceAll()
+	if c := s.currentCore(); c != nil {
+		// 递增中枢序号并推送 changed，促使客户端拉取 state.delta（因 locale 变化自动回落全量，同步刷新本地化文案）。
+		c.Do(func() {})
+	}
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 }
 
