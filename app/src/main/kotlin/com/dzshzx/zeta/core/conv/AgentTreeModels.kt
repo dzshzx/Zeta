@@ -24,10 +24,7 @@ data class ChatAgentTreeRoot(
 data class AgentTreeEntrySummary(
     val title: String = "",
     val primaryRootTitle: String = "",
-    val nodeCount: Int = 0,
     val running: Boolean = false,
-    val activeCount: Int = 0,
-    val alertCount: Int = 0,
     val activeDetail: String = "",
     val idleDetail: String = "",
     val stripHeadline: String = "",

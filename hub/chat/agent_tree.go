@@ -73,10 +73,7 @@ type AgentTreeFilterChoice struct {
 type AgentTreeEntrySummary struct {
 	Title            string `json:"title"`
 	PrimaryRootTitle string `json:"primaryRootTitle,omitempty"`
-	NodeCount        int    `json:"nodeCount"`
 	Running          bool   `json:"running,omitempty"`
-	ActiveCount      int    `json:"activeCount,omitempty"`
-	AlertCount       int    `json:"alertCount,omitempty"`
 	ActiveDetail     string `json:"activeDetail,omitempty"`
 	IdleDetail       string `json:"idleDetail,omitempty"`
 	StripHeadline    string `json:"stripHeadline"`
@@ -304,7 +301,7 @@ func (n AgentTreeBoardNode) MetaLine(modelName, lang string) string {
 
 // FilterChoices 返回汇报流节点筛选芯片列表；同角色/同阶段重名节点按出现顺序追加 " #1"、" #2" 消歧。
 func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
-	valid := make([]AgentTreeBoardNode, 0, len(b.Nodes))
+	ids := make([]string, 0, len(b.Nodes))
 	bases := make([]string, 0, len(b.Nodes))
 	totals := make(map[string]int, len(b.Nodes))
 	for _, n := range b.Nodes {
@@ -314,40 +311,71 @@ func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
 		}
 		stage := AgentTreeStageLabel(n.StageKind, b.BoostKind, lang)
 		base := tasks.SingleLine(cmp.Or(stage, n.DisplayTitle()))
-		valid = append(valid, n)
+		ids = append(ids, id)
 		bases = append(bases, base)
 		totals[base]++
 	}
 	seen := make(map[string]int, len(totals))
-	out := make([]AgentTreeFilterChoice, 0, len(valid))
-	for i, n := range valid {
+	out := make([]AgentTreeFilterChoice, 0, len(ids))
+	for i, id := range ids {
 		base := bases[i]
 		label := base
 		if totals[base] > 1 {
 			seen[base]++
 			label = base + " #" + strconv.Itoa(seen[base])
 		}
-		out = append(out, AgentTreeFilterChoice{ID: strings.TrimSpace(n.ID), Label: label})
+		out = append(out, AgentTreeFilterChoice{ID: id, Label: label})
 	}
 	return out
 }
 
+// AgentTreeStateTitle 返回 conv.state.agent_tree 对应的模式本地化标题。
+func AgentTreeStateTitle(s *coreapi.AgentTreeState, lang string) string {
+	mode, boostKind := AgentTreeModeFromState(s)
+	return AgentTreeTitle(mode, boostKind, "", lang)
+}
+
+// AgentTreeActiveDetail 返回单行化并去重后的当前活跃标签与动作（无则返回空串）。
+func AgentTreeActiveDetail(s *coreapi.AgentTreeState) string {
+	if s == nil {
+		return ""
+	}
+	label := tasks.SingleLine(s.ActiveLabel)
+	action := tasks.SingleLine(s.ActiveAction)
+	var parts []string
+	if label != "" {
+		parts = append(parts, label)
+	}
+	if action != "" && action != label {
+		parts = append(parts, action)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // AgentTreeEntry 返回多代理执行树的入口摘要投影（供聊天条与后台任务页入口卡片共用）；无非 swarm 节点时返回 nil。
 func AgentTreeEntry(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, processAlive bool, lang string) *AgentTreeEntrySummary {
-	if !HasNonSwarmAgentTree(s, swarm) {
+	roots := NonSwarmAgentTreeRoots(s, swarm)
+	if len(roots) == 0 {
+		return nil
+	}
+	mode, boostKind := AgentTreeModeFromState(s)
+	return AgentTreeEntryFromRoots(s, roots, mode, boostKind, processAlive, lang)
+}
+
+// AgentTreeEntryFromRoots 基于已过滤的非 swarm 根节点与模式构造入口摘要，供调用方避免重复扫描 roots。
+func AgentTreeEntryFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTreeRootSummary, mode, boostKind string, processAlive bool, lang string) *AgentTreeEntrySummary {
+	if s == nil || len(roots) == 0 {
 		return nil
 	}
 	msgs := locales.In(lang)
-	mode, boostKind := AgentTreeModeFromState(s)
 	title := AgentTreeTitle(mode, boostKind, "", lang)
-	roots := NonSwarmAgentTreeRoots(s, swarm)
 	nodeCount := max(s.TotalNodes, len(roots))
 	rootNames := agentTreeDistinctRootNames(roots)
 	primaryRoot := ""
 	if len(rootNames) > 0 {
 		primaryRoot = rootNames[0]
 	}
-	activeDetail := agentTreeActiveDetailText(s)
+	activeDetail := AgentTreeActiveDetail(s)
 	idleDetail := strings.Join(rootNames, " · ")
 	if idleDetail == "" {
 		idleDetail = msgs.AgentTreeHistoryHint()
@@ -363,10 +391,7 @@ func AgentTreeEntry(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, proces
 	return &AgentTreeEntrySummary{
 		Title:            title,
 		PrimaryRootTitle: primaryRoot,
-		NodeCount:        nodeCount,
 		Running:          running,
-		ActiveCount:      activeCount,
-		AlertCount:       s.AlertCount,
 		ActiveDetail:     activeDetail,
 		IdleDetail:       idleDetail,
 		StripHeadline:    stripHeadline,
@@ -395,19 +420,6 @@ func agentTreeDistinctRootNames(roots []coreapi.AgentTreeRootSummary) []string {
 		out = append(out, name)
 	}
 	return out
-}
-
-func agentTreeActiveDetailText(s *coreapi.AgentTreeState) string {
-	label := tasks.SingleLine(s.ActiveLabel)
-	action := tasks.SingleLine(s.ActiveAction)
-	var parts []string
-	if label != "" {
-		parts = append(parts, label)
-	}
-	if action != "" && action != label {
-		parts = append(parts, action)
-	}
-	return strings.Join(parts, " · ")
 }
 
 func agentTreeStripProjection(msgs locales.Messages, title string, nodeCount, activeCount, alertCount int, running bool, activeDetail, idleDetail string) (headline, detail, tone string) {
@@ -536,7 +548,14 @@ func AgentTreeBoardFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmStat
 		return AgentTreeBoard{Mode: AgentTreeModeTree, Nodes: []AgentTreeBoardNode{}, Messages: []AgentTreeBoardMessage{}}
 	}
 	mode, boostKind := AgentTreeModeFromState(s)
-	roots := NonSwarmAgentTreeRoots(s, swarm)
+	return AgentTreeBoardFromRoots(s, NonSwarmAgentTreeRoots(s, swarm), mode, boostKind, processAlive)
+}
+
+// AgentTreeBoardFromRoots 基于已过滤的非 swarm 根节点与模式构造初始占位看板快照。
+func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTreeRootSummary, mode, boostKind string, processAlive bool) AgentTreeBoard {
+	if s == nil {
+		return AgentTreeBoard{Mode: AgentTreeModeTree, Nodes: []AgentTreeBoardNode{}, Messages: []AgentTreeBoardMessage{}}
+	}
 	nodes := make([]AgentTreeBoardNode, 0, len(roots))
 	for _, r := range roots {
 		nodes = append(nodes, AgentTreeBoardNode{

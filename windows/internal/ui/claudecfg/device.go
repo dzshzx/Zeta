@@ -311,16 +311,28 @@ func (p *Page) sandboxModeRow(l *widget.List, d coreapi.Defaults, disabled bool)
 		})
 }
 
-func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []sessionproto.HarnessOption, current string, disabled bool, set func(context.Context, string) (coreapi.Defaults, error)) {
+// optionChoices 把结构化选项列表按当前界面语言拆成 values/labels；defaultLabel 非空时在首项插入空值默认项。
+func optionChoices(opts []sessionproto.HarnessOption, defaultLabel string) (values, labels []string) {
 	loc := i18n.Locale()
-	values := make([]string, 0, len(opts)+1)
-	labels := make([]string, 0, len(opts)+1)
-	values = append(values, "")
-	labels = append(labels, locales.ClaudecfgModelBuiltin(p.harness().Names.Title))
+	extra := 0
+	if defaultLabel != "" {
+		extra = 1
+	}
+	values = make([]string, 0, len(opts)+extra)
+	labels = make([]string, 0, len(opts)+extra)
+	if defaultLabel != "" {
+		values = append(values, "")
+		labels = append(labels, defaultLabel)
+	}
 	for _, o := range opts {
 		values = append(values, o.Value)
 		labels = append(labels, o.In(loc).Label)
 	}
+	return values, labels
+}
+
+func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []sessionproto.HarnessOption, current string, disabled bool, set func(context.Context, string) (coreapi.Defaults, error)) {
+	values, labels := optionChoices(opts, locales.ClaudecfgModelBuiltin(p.harness().Names.Title))
 	valueChoice(l, key, title, values, labels, current, disabled, func(v string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return set(ctx, v) })
 	})
@@ -328,13 +340,7 @@ func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []ses
 
 // toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时取首项；改它不动模式。
 func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	opts := p.harness().ResolvedToolPermissionOptions()
-	loc := i18n.Locale()
-	values := make([]string, len(opts))
-	labels := make([]string, len(opts))
-	for i, o := range opts {
-		values[i], labels[i] = o.Value, o.In(loc).Label
-	}
+	values, labels := optionChoices(p.harness().ResolvedToolPermissionOptions(), "")
 	fallback := ""
 	if len(values) > 0 {
 		fallback = values[0]
@@ -406,16 +412,7 @@ func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled
 		})
 	})
 
-	scopeOpts := p.harness().AutoCompactLimitScopes
-	loc := i18n.Locale()
-	scopeValues := make([]string, 0, len(scopeOpts)+1)
-	scopeLabels := make([]string, 0, len(scopeOpts)+1)
-	scopeValues = append(scopeValues, "")
-	scopeLabels = append(scopeLabels, locales.ClaudecfgAutoCompactScopeDefault())
-	for _, o := range scopeOpts {
-		scopeValues = append(scopeValues, o.Value)
-		scopeLabels = append(scopeLabels, o.In(loc).Label)
-	}
+	scopeValues, scopeLabels := optionChoices(p.harness().AutoCompactLimitScopes, locales.ClaudecfgAutoCompactScopeDefault())
 	valueChoice(l, "auto-compact-scope", locales.ClaudecfgAutoCompactScope(), scopeValues, scopeLabels, d.AutoCompactTokenLimitScope, disabled, func(scope string) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 			return p.opts.Core.SetAutoCompactLimit(ctx, d.AutoCompactTokenLimit, scope)

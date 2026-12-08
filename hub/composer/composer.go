@@ -133,19 +133,6 @@ func ModeLabelFor(harness, mode string) string {
 
 // ---- 斜杠命令与光标换算 ----
 
-// UTF16ToRunes 把 UTF-16 代码单元偏移换算为 Unicode 码点偏移。
-func UTF16ToRunes(text string, utf16Offset int) int {
-	n, units := 0, 0
-	for _, r := range text {
-		if units >= utf16Offset {
-			break
-		}
-		units += utf16.RuneLen(r)
-		n++
-	}
-	return n
-}
-
 // utf16ToRunesExact 把 UTF-16 代码单元偏移精确换算为码点偏移；越界或落入代理对中间时 ok 为假。
 func utf16ToRunesExact(text string, utf16Offset int) (int, bool) {
 	if utf16Offset < 0 {
@@ -177,10 +164,15 @@ func RunesToUTF16(text string, runeOffset int) int {
 	return units
 }
 
+// CanPrepareForSlash 判断会话状态是否满足斜杠预启动前提：对话就绪、工作目录无故障且进程尚未启动、未被占线。
+func CanPrepareForSlash(hasConv bool, cwdProblem string, s chat.State) bool {
+	return hasConv && cwdProblem == "" && !s.Process && !s.Blocked
+}
+
 // ShouldPrepareForSlash 判断输入斜杠命令时是否应该先预启动后台进程：
-// 仅在光标前刚从“非斜杠词”变为“斜杠词”、对话就绪且进程尚未启动、未被占线时返回 true。
+// 仅在光标前刚从“非斜杠词”变为“斜杠词”且满足 CanPrepareForSlash 时返回 true。
 func ShouldPrepareForSlash(wasTyping, nowTyping, hasConv bool, cwdProblem string, s chat.State) bool {
-	return nowTyping && !wasTyping && hasConv && cwdProblem == "" && !s.Process && !s.Blocked
+	return nowTyping && !wasTyping && CanPrepareForSlash(hasConv, cwdProblem, s)
 }
 
 // SuggestCommands 计算光标处（按码点）的斜杠命令建议列表；工具启用 DollarSkillTrigger 时兼认 $ 仅提示技能；allowSettings 为真时在 / 下追加本地设置命令。

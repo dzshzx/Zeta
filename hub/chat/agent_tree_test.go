@@ -350,7 +350,7 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 	dead := running
 	dead.Process = false
 	deadEntry := dead.AgentTreeEntry("zh-Hans")
-	if deadEntry == nil || deadEntry.Running || deadEntry.ActiveCount != 0 || deadEntry.StripTone != "neutral" {
+	if deadEntry == nil || deadEntry.Running || deadEntry.StripTone != "neutral" {
 		t.Fatalf("死进程入口摘要应压制运行态：%+v", deadEntry)
 	}
 	if deadEntry.StripHeadline != "深度编码 · 共 4 个节点" || deadEntry.EntrySummary != "共 4 个节点 · 编码协调" {

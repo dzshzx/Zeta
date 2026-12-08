@@ -68,12 +68,20 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 			StageKind:            chat.BoostStageKindOf(r.TypeName),
 		}
 	}
-	hasNonSwarm := chat.HasNonSwarmAgentTree(s, swarm)
-	entry := chat.AgentTreeEntry(s, swarm, processAlive, locale)
-	var fallback *AgentTreePage
+	nonSwarmRoots := chat.NonSwarmAgentTreeRoots(s, swarm)
+	hasNonSwarm := len(nonSwarmRoots) > 0
+	var (
+		entry    *chat.AgentTreeEntrySummary
+		fallback *AgentTreePage
+		title    string
+	)
 	if hasNonSwarm {
-		page := buildAgentTreePage(chat.AgentTreeBoardFromState(s, swarm, processAlive), "", locale)
+		entry = chat.AgentTreeEntryFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive, locale)
+		page := buildAgentTreePage(chat.AgentTreeBoardFromRoots(s, nonSwarmRoots, mode, boostKind, processAlive), "", locale)
 		fallback = &page
+		title = entry.Title
+	} else {
+		title = chat.AgentTreeTitle(mode, boostKind, "", locale)
 	}
 	activeCount := 0
 	if processAlive {
@@ -82,7 +90,7 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 	return &ChatAgentTree{
 		Mode:         mode,
 		BoostKind:    boostKind,
-		Title:        chat.AgentTreeTitle(mode, boostKind, "", locale),
+		Title:        title,
 		HasNonSwarm:  hasNonSwarm,
 		TotalNodes:   s.TotalNodes,
 		ActiveCount:  activeCount,

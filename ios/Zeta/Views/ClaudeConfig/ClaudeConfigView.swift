@@ -221,9 +221,7 @@ private struct DefaultsSection: View {
         method: String
     ) -> some View {
         let values = options.map(\.value)
-        let all = current.isEmpty || values.contains(current)
-            ? options
-            : options + [HarnessInfo.Option(value: current, label: current)]
+        let all = ConfigLabels.optionsWithCurrent(options, current: current)
         let binding = Binding<String> {
             current
         } set: { value in
@@ -241,15 +239,14 @@ private struct DefaultsSection: View {
     /// 设着的默认工具放行；没写时取首项（settings.json 的 toolPermission 不写时的那档）。
     private func currentToolPermission(_ defaults: ConfigDefaults) -> String {
         let value = defaults.toolPermission ?? ""
-        return value.isEmpty ? (info.resolvedToolPermissionOptions.first?.value ?? "request-review") : value
+        return value.isEmpty ? (info.resolvedToolPermissionOptions.first?.value ?? "") : value
     }
 
     private func toolPermissionChoices(_ defaults: ConfigDefaults) -> [HarnessInfo.Option] {
-        let options = info.resolvedToolPermissionOptions
-        let current = currentToolPermission(defaults)
-        return options.contains { $0.value == current }
-            ? options
-            : options + [HarnessInfo.Option(value: current, label: current)]
+        ConfigLabels.optionsWithCurrent(
+            info.resolvedToolPermissionOptions,
+            current: currentToolPermission(defaults),
+            allowEmpty: false)
     }
 
     private func toolPermissionBinding(_ defaults: ConfigDefaults) -> Binding<String> {

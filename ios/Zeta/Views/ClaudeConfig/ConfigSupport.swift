@@ -124,6 +124,18 @@ enum ConfigLabels {
         }
     }
 
+    /// 为结构化选项列表补齐未知的当前配置值（保留原值展示），allowEmpty 为真时跳过空值。
+    static func optionsWithCurrent(
+        _ options: [HarnessInfo.Option],
+        current: String,
+        allowEmpty: Bool = true
+    ) -> [HarnessInfo.Option] {
+        if (allowEmpty && current.isEmpty) || options.contains(where: { $0.value == current }) {
+            return options
+        }
+        return current.isEmpty ? options : options + [HarnessInfo.Option(value: current, label: current)]
+    }
+
     static let behaviors = ["allow", "ask", "deny"]
 
     static func behavior(_ value: String) -> String {

@@ -489,9 +489,9 @@ internal object HubChatDecoder {
             files = wire.files.orEmpty(),
         )
 
-    private fun toCommands(list: List<SlashCommandWire>?): List<SlashCommand> =
+    internal fun toCommands(list: List<SlashCommandWire>?): List<SlashCommand> =
         list.orEmpty().mapNotNull { cmd ->
-            val name = cmd.name ?: return@mapNotNull null
+            val name = cmd.name?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
             SlashCommand(
                 name = name,
                 description = cmd.description,

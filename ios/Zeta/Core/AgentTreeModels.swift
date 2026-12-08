@@ -19,10 +19,7 @@ struct ChatAgentTreeRoot: Decodable, Sendable, Identifiable, Hashable {
 struct AgentTreeEntrySummary: Decodable, Sendable, Hashable {
     @Zeroed var title = ""
     @Zeroed var primaryRootTitle = ""
-    @Zeroed var nodeCount = 0
     @Zeroed var running = false
-    @Zeroed var activeCount = 0
-    @Zeroed var alertCount = 0
     @Zeroed var activeDetail = ""
     @Zeroed var idleDetail = ""
     @Zeroed var stripHeadline = ""

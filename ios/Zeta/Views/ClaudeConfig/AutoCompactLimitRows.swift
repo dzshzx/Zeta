@@ -25,11 +25,9 @@ struct AutoCompactLimitRows: View {
     }
 
     private var scopeChoices: [HarnessInfo.Option] {
-        let current = defaults.autoCompactTokenLimitScope
-        let base = store.info.autoCompactLimitScopes
-        return current.isEmpty || base.contains { $0.value == current }
-            ? base
-            : base + [HarnessInfo.Option(value: current, label: current)]
+        ConfigLabels.optionsWithCurrent(
+            store.info.autoCompactLimitScopes,
+            current: defaults.autoCompactTokenLimitScope)
     }
 
     private var limitBinding: Binding<Int64> {

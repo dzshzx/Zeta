@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -101,14 +102,8 @@ class SlashSuggestionsScreenTest : ShotTest() {
     private val field
         get() = compose.onNode(hasSetTextAction())
 
-    private fun waitForText(text: String, substring: Boolean = false) {
-        awaitUi(5_000L) {
-            compose
-                .onAllNodesWithText(text, substring = substring)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-    }
+    private fun waitForText(text: String, substring: Boolean = false) =
+        awaitNodes(hasText(text, substring = substring))
 
     private fun waitForFieldText(expected: String) {
         awaitUi(5_000L) {

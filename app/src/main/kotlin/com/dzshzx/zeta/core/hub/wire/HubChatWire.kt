@@ -80,10 +80,7 @@ internal data class ChatAgentTreeRootWire(
 internal data class AgentTreeEntrySummaryWire(
     val title: String = "",
     val primaryRootTitle: String = "",
-    val nodeCount: Int = 0,
     val running: Boolean = false,
-    val activeCount: Int = 0,
-    val alertCount: Int = 0,
     val activeDetail: String = "",
     val idleDetail: String = "",
     val stripHeadline: String = "",

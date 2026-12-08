@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
@@ -17,6 +18,7 @@ import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.UiLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,14 +35,21 @@ internal class HubSlashController(
     val onPick: (String) -> Unit,
 )
 
-/** 无语义快速短路：光标未折叠、在开头或正文不含可用触发符时跳过 IPC。 */
+/** 仅扫描光标前当前词（至最近空白）是否存在可用触发符：正文前段有路径/URL/已补全命令时零 IPC。 */
 private fun mayTriggerSlash(text: String, cursor: TextRange, harness: String): Boolean {
-    if (!cursor.collapsed || cursor.start <= 0) return false
-    if ('/' in text) return true
-    return Harnesses.desc(harness).caps.dollarSkillTrigger && '$' in text
+    if (!cursor.collapsed || cursor.start <= 0 || cursor.start > text.length) return false
+    val allowDollar = Harnesses.desc(harness).caps.dollarSkillTrigger
+    var i = cursor.start - 1
+    while (i >= 0) {
+        val ch = text[i]
+        if (ch.isWhitespace() || ch == '\u00A0') return false
+        if (ch == '/' || (allowDollar && ch == '$')) return true
+        i--
+    }
+    return false
 }
 
-/** 经中枢驱动输入栏的斜杠/技能候选查询、预启动进程与点击补全（UTF-16 光标直接透传中枢）。 */
+/** 经中枢驱动输入栏的斜杠/技能候选查询、预启动进程与点击补全（通过 `snapshotFlow` 隔离输入重组范围）。 */
 @Composable
 internal fun rememberHubSlash(
     conversation: Conversation,
@@ -50,48 +59,35 @@ internal fun rememberHubSlash(
 ): HubSlashController {
     var slashState by remember(conversation.key) { mutableStateOf(ComposerSlashState()) }
     var wasTyping by remember(conversation.key) { mutableStateOf(false) }
-    val typed = input.text.toString()
-    val cursor = input.selection
-    val harness = conversation.harness
-    val commands = conversation.commands
     val lang = UiLanguage.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(
-        conversation.key,
-        typed,
-        cursor,
-        commands,
-        harness,
-        allowSettings,
-        lang,
-        bridge,
-    ) {
-        if (bridge == null || !mayTriggerSlash(typed, cursor, harness)) {
+    LaunchedEffect(conversation.key, allowSettings, lang, bridge) {
+        if (bridge == null) {
             wasTyping = false
             slashState = ComposerSlashState()
             return@LaunchedEffect
         }
-        val convId = bridge.convIdOf(conversation)
-        val result =
-            withContext(Dispatchers.IO) {
-                bridge.composer.suggestSlash(
-                    convId = convId,
-                    text = typed,
-                    caretUtf16 = cursor.start,
-                    allowSettings = allowSettings,
-                    harness = harness,
-                    fallbackCommands = commands,
-                )
-            }
-        if (input.text.toString() != typed || input.selection != cursor) return@LaunchedEffect
-        if (result.typing && !wasTyping && result.canPrepare) conversation.prepare()
-        wasTyping = result.typing
-        slashState =
-            if (result.typing && result.commands.isNotEmpty()) {
-                ComposerSlashState(trigger = result.trigger, suggestions = result.commands)
-            } else {
-                ComposerSlashState()
+        snapshotFlow {
+            SlashSnapshot(
+                text = input.text.toString(),
+                cursor = input.selection,
+                harness = conversation.harness,
+                commands = conversation.commands,
+            )
+        }
+            .collectLatest { snap ->
+                val next =
+                    queryHubSlash(
+                        snap = snap,
+                        conversation = conversation,
+                        input = input,
+                        allowSettings = allowSettings,
+                        bridge = bridge,
+                        wasTyping = wasTyping,
+                    ) ?: return@collectLatest
+                wasTyping = next.typing
+                slashState = next.uiState
             }
     }
 
@@ -100,6 +96,49 @@ internal fun rememberHubSlash(
             { name -> completeSlashViaHub(conversation, input, bridge, scope, name) }
         }
     return HubSlashController(state = slashState, onPick = onPick)
+}
+
+private data class SlashSnapshot(
+    val text: String,
+    val cursor: TextRange,
+    val harness: String,
+    val commands: List<SlashCommand>,
+)
+
+private data class SlashQueryOutcome(val typing: Boolean, val uiState: ComposerSlashState)
+
+private suspend fun queryHubSlash(
+    snap: SlashSnapshot,
+    conversation: Conversation,
+    input: TextFieldState,
+    allowSettings: Boolean,
+    bridge: HubBridge,
+    wasTyping: Boolean,
+): SlashQueryOutcome? {
+    if (!mayTriggerSlash(snap.text, snap.cursor, snap.harness)) {
+        return SlashQueryOutcome(typing = false, uiState = ComposerSlashState())
+    }
+    val convId = bridge.convIdOf(conversation)
+    val result =
+        withContext(Dispatchers.IO) {
+            bridge.composer.suggestSlash(
+                convId = convId,
+                text = snap.text,
+                caretUtf16 = snap.cursor.start,
+                allowSettings = allowSettings,
+                harness = snap.harness,
+                fallbackCommands = snap.commands,
+            )
+        }
+    if (input.text.toString() != snap.text || input.selection != snap.cursor) return null
+    if (result.typing && !wasTyping && result.canPrepare) conversation.prepare()
+    val ui =
+        if (result.typing && result.commands.isNotEmpty()) {
+            ComposerSlashState(trigger = result.trigger, suggestions = result.commands)
+        } else {
+            ComposerSlashState()
+        }
+    return SlashQueryOutcome(typing = result.typing, uiState = ui)
 }
 
 private fun completeSlashViaHub(
