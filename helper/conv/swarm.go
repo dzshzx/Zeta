@@ -597,17 +597,27 @@ func swarmMemberMeta(snap *sessionproto.SwarmSnapshot, m sessionproto.SwarmMembe
 // 和消息板上交给它的那一帖交办的正文。成员记录里第一条是唤醒通知（「[swarm] new board message #N」），
 // 不是交给它的任务，所以指令以交办帖为准。
 type swarmMemberView struct {
-	meta   *SubagentMeta
-	status string
-	prompt string
+	meta    *SubagentMeta
+	status  string
+	prompt  string
+	failure string
 }
 
 func swarmMemberViewOf(snap *sessionproto.SwarmSnapshot, m sessionproto.SwarmMemberDetail) swarmMemberView {
-	return swarmMemberView{meta: swarmMemberMeta(snap, m), status: m.Status, prompt: snap.MemberBrief(m.Name)}
+	var failure string
+	if m.Failure != nil {
+		failure = m.Failure.Text
+	}
+	return swarmMemberView{
+		meta:    swarmMemberMeta(snap, m),
+		status:  m.Status,
+		prompt:  snap.MemberBrief(m.Name),
+		failure: failure,
+	}
 }
 
 func (v swarmMemberView) equal(o swarmMemberView) bool {
-	return v.status == o.status && v.prompt == o.prompt && subagentMetaEqual(v.meta, o.meta)
+	return v.status == o.status && v.prompt == o.prompt && v.failure == o.failure && subagentMetaEqual(v.meta, o.meta)
 }
 
 func subagentMetaEqual(a, b *SubagentMeta) bool {

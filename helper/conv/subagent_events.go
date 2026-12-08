@@ -18,6 +18,7 @@ type subagentSystem struct {
 	TaskID      string `json:"task_id"`
 	Status      string `json:"status"`
 	Description string `json:"description"`
+	Summary     string `json:"summary"`
 }
 
 // agentResult 是主对话里 Agent 调用的结果上带着的子代理 id（前台的做完时、后台的一起来就有）。
@@ -87,8 +88,8 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 		}
 		s.bindCallToAgent(toolUse, sys.TaskID)
 		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：
-		// 清掉上次结局并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
-		s.ended.drop(sys.TaskID)
+		// 清掉上次结局、失败摘要并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
+		s.clearEnded(sys.TaskID)
 		s.active.put(sys.TaskID, "1")
 		s.refreshByAgentID(sys.TaskID)
 		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
@@ -101,7 +102,7 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 		return
 	}
 	s.active.drop(sys.TaskID)
-	s.ended.put(sys.TaskID, sys.Status)
+	s.recordEnded(sys.TaskID, sys.Status, sys.Summary)
 	if sys.Status != "stopped" && transcript.IsForkedCommand(s.ids.keyOf(sys.TaskID)) {
 		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
 		// 用户停下的不补，这一轮结束时和别的调用一样标成已中断

@@ -255,6 +255,10 @@ func (b *Board) taskStarted(e *event, now int64) bool {
 		}
 		return false
 	}
+	if !t.Running() {
+		// 已结束的任务再收到 task_started（续派唤醒）：复位为运行态并清空旧结束信息
+		t.State, t.EndedAt, t.Stopping, t.Summary, t.Error = StateRunning, nil, false, "", ""
+	}
 	b.enrich(t, e)
 	return true
 }
@@ -361,6 +365,12 @@ func (b *Board) patched(e *event) bool {
 	switch {
 	case t.Running():
 		t.EndedAt = nil
+		if p.Status != nil {
+			t.Summary = ""
+			if p.Error == nil {
+				t.Error = ""
+			}
+		}
 	case p.EndTime != nil:
 		t.EndedAt = ptr(*p.EndTime)
 	}

@@ -733,3 +733,95 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 		t.Fatalf("成员唤醒后状态应同步为 running/working：state=%v swarm_status=%v", last["state"], last["swarm_status"])
 	}
 }
+
+// swarm 成员报错但看板处于 waiting 时，conv.subagent 应展示 waiting 并下发 error，
+// 且不被过时的 s.ended(failed) 压死；恢复 working 且清除 Failure 后 error 清空。
+func TestConvSwarmMemberFailurePropagationAndStaleEndedOverride(t *testing.T) {
+	const (
+		sid     = "9c777777-7777-7777-7777-777777777777"
+		alphaID = "9c888888-8888-8888-8888-888888888888"
+	)
+	var mu sync.Mutex
+	alphaStatus := "waiting"
+	var alphaFailure *sessionproto.SwarmFailure = &sessionproto.SwarmFailure{Kind: "quota", Text: "配额耗尽"}
+
+	read := make(chan struct{}, 16)
+	h := newAgyHarness(t, func(d *Deps) {
+		d.Poll.Swarm = time.Hour
+		d.Poll.SwarmIdle = time.Hour
+		d.Store.Subagent = (&fakeSubagent{reply: func(_ int, req SubagentRequest) (SubagentResult, error) {
+			defer func() {
+				select {
+				case read <- struct{}{}:
+				default:
+				}
+			}()
+			return SubagentResult{
+				File:   "/tmp/" + req.AgentID + ".jsonl",
+				Meta:   SubagentMeta{AgentID: req.AgentID, Failed: true},
+				Offset: 80,
+				Line:   1,
+				IdleMs: subagentSettleMs,
+				Events: []SubagentEvent{reportEvent},
+			}, nil
+		}}).run
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			working := 0
+			if alphaStatus == "working" {
+				working = 1
+			}
+			return &sessionproto.SwarmSnapshot{
+				SessionID:    sid,
+				WorkingCount: working,
+				Members: []sessionproto.SwarmMemberDetail{
+					{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+					{Name: "alpha", Role: "worker", Status: alphaStatus, ConversationID: alphaID, Failure: alphaFailure},
+				},
+			}
+		}
+	})
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "启动"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine(sid), resultOK)
+
+	// 先注入过时的 task_notification(failed)，模拟实时流曾报错
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_started","task_id":"`+alphaID+`","tool_use_id":"call_alpha","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_notification","task_id":"`+alphaID+`","status":"failed","summary":"旧通知报错"}`,
+	)
+
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": alphaID, "watch": true})
+	<-read
+	waitFor(t, "swarm 成员读取完成", func() bool {
+		_, last := h.subagentView(1, alphaID)
+		return last != nil && last["loaded"] == true
+	})
+
+	_, last := h.subagentView(1, alphaID)
+	if last["state"] != sessionproto.SubagentWaiting || last["swarm_status"] != "waiting" || last["error"] != "配额耗尽" {
+		t.Fatalf("waiting 成员应优先呈 waiting 并带 swarm error：state=%v swarm=%v error=%v",
+			last["state"], last["swarm_status"], last["error"])
+	}
+
+	// 成员被重新唤醒且清除 Failure 后，状态切到 running 且清空 error
+	mu.Lock()
+	alphaStatus = "working"
+	alphaFailure = nil
+	mu.Unlock()
+	if _, err := c.Call(func() (any, error) { c.swarm.refresh(); return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+	h.settle(c)
+	_, last = h.subagentView(1, alphaID)
+	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentRunning || last["swarm_status"] != "working" || hasErr {
+		t.Fatalf("恢复 working 后应切到 running 并清空 error：state=%v swarm=%v error=%v",
+			last["state"], last["swarm_status"], last["error"])
+	}
+}

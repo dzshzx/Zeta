@@ -866,3 +866,39 @@ func TestResumedSubagentWithFinishedMetaRestartsPolling(t *testing.T) {
 		return last["running"] == false && last["state"] == sessionproto.SubagentCompleted
 	})
 }
+
+// 失败通知的 summary 通过 conv.subagent 的 error 字段下发，续派唤醒或成功完成后清空。
+func TestSubagentTaskNotificationErrorPropagationAndRecovery(t *testing.T) {
+	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
+		res := foundSubagent(50, 2, false, subagentSettleMs, promptEvent, toolUseEvent)
+		res.Meta = SubagentMeta{}
+		return res, nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
+	waitFor(t, "在跑", func() bool {
+		_, last := h.subagentView(1, "toolu_1")
+		return last["running"] == true && last["loaded"] == true
+	})
+
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"failed","summary":"API 请求限流"}`)
+	_, last := h.subagentView(1, "toolu_1")
+	if last["state"] != sessionproto.SubagentFailed || last["error"] != "API 请求限流" {
+		t.Fatalf("失败时应透传 error：state=%v error=%v", last["state"], last["error"])
+	}
+
+	// 续派重新启动后，旧 error 立即清空
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`)
+	_, last = h.subagentView(1, "toolu_1")
+	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentRunning || hasErr {
+		t.Fatalf("续派恢复后应清空 error：state=%v error=%v", last["state"], last["error"])
+	}
+
+	// 完成后保持无 error
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","summary":"已完成"}`)
+	_, last = h.subagentView(1, "toolu_1")
+	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentCompleted || hasErr {
+		t.Fatalf("完成后不应带 error：state=%v error=%v", last["state"], last["error"])
+	}
+}

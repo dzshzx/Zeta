@@ -338,3 +338,60 @@ func TestBoardRecognizesWorkflowAndSubagentTaskTypes(t *testing.T) {
 	eq(t, "command", task.Command, "run checks")
 	eq(t, "tool_use_id", task.ToolUseID, "wf1")
 }
+
+// 处于 StateFailed（含旧 Summary/Error）的任务再次收到 task_started（续派唤醒）时，
+// 应复位为 StateRunning 并清空旧 EndedAt、Stopping、Summary 与 Error。
+func TestResumedFailedTaskResetsSummaryAndErrorOnTaskStarted(t *testing.T) {
+	b := New()
+	b.see(bashCall, 100)
+	b.see(bashListed, 100)
+	b.see(bashStarted, 101)
+	b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"failed","end_time":200,"error":"exit code 1"}}`, 200)
+	b.see(`{"type":"system","subtype":"task_notification","task_id":"bvsjk0cv8","status":"failed","summary":"命令以退出码 1 结束"}`, 201)
+
+	failed := single(t, b)
+	eq(t, "failed state", failed.State, StateFailed)
+	eq(t, "failed summary", failed.Summary, "命令以退出码 1 结束")
+	eq(t, "failed error", failed.Error, "exit code 1")
+	eqPtr(t, "failed ended", failed.EndedAt, 200)
+
+	// 直接收到同 TaskID 的 task_started 续派唤醒
+	eq(t, "task_started 唤醒", b.see(bashStarted, 300), true)
+	resumed := single(t, b)
+	eq(t, "resumed state", resumed.State, StateRunning)
+	eq(t, "resumed stopping", resumed.Stopping, false)
+	eq(t, "resumed summary", resumed.Summary, "")
+	eq(t, "resumed error", resumed.Error, "")
+	if resumed.EndedAt != nil {
+		t.Fatalf("续派唤醒后不应保留结束时间：EndedAt=%v", *resumed.EndedAt)
+	}
+}
+
+// task_updated 把任务拉回 running 时清空旧 Summary；未传 error 时也清空旧 Error，传了 error 则使用新值。
+func TestPatchedRunningClearsOldSummaryAndError(t *testing.T) {
+	b := New()
+	b.see(bashCall, 100)
+	b.see(bashListed, 100)
+	b.see(bashStarted, 101)
+	b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"failed","end_time":200,"error":"旧错误"}}`, 200)
+	b.see(`{"type":"system","subtype":"task_notification","task_id":"bvsjk0cv8","status":"failed","summary":"旧摘要"}`, 201)
+
+	// 1. patch.status 拉回 running 且未提供 error -> 清空旧 summary 与 error
+	eq(t, "patch running 无 error", b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"running"}}`, 300), true)
+	task := single(t, b)
+	eq(t, "state", task.State, StateRunning)
+	eq(t, "summary", task.Summary, "")
+	eq(t, "error", task.Error, "")
+	if task.EndedAt != nil {
+		t.Fatalf("拉回 running 后不应保留结束时间：EndedAt=%v", *task.EndedAt)
+	}
+
+	// 2. 再次失败后，patch.status 拉回 running 且带了新 error -> 清空旧 summary 并保留新 error
+	b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"failed","end_time":400,"error":"第二次错误"}}`, 400)
+	b.see(`{"type":"system","subtype":"task_notification","task_id":"bvsjk0cv8","status":"failed","summary":"第二次摘要"}`, 401)
+	eq(t, "patch running 带新 error", b.see(`{"type":"system","subtype":"task_updated","task_id":"bvsjk0cv8","patch":{"status":"running","error":"重试告警"}}`, 500), true)
+	task = single(t, b)
+	eq(t, "state 2", task.State, StateRunning)
+	eq(t, "summary 2", task.Summary, "")
+	eq(t, "error 2", task.Error, "重试告警")
+}
