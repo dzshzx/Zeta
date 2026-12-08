@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// 会话操作里要先确认或要输入的：删除、结束的确认，改名，导出后的分享面板（同桌面版 sessionops.go）。
+/// 会话操作里要先确认或要输入的：删除、结束、归档运行中的确认，改名，导出后的分享面板（同桌面版 sessionops.go）。
 struct SessionOps {
     enum Kind {
-        case delete, end
+        case delete, end, archive
     }
 
     var kind: Kind?
@@ -18,6 +18,35 @@ struct SessionOps {
         guard !list.isEmpty else { return }
         targets = list
         self.kind = kind
+    }
+
+    /// 结束 list 中仍在运行的会话：存在进行中或外部占用时弹确认框，全部空闲则直接结束。
+    mutating func requestEnd(_ list: [SessionRow], model: AppModel) {
+        let running = list.filter { !$0.ended }
+        guard !running.isEmpty else { return }
+        if running.contains(where: \.endNeedsConfirm) {
+            ask(.end, running)
+        } else {
+            model.perform("end", ["sessions": running.map(\.ref)])
+        }
+    }
+
+    /// 归档或取消归档 list：归档时其中有进行中或外部占用会话先弹确认框，其余（已结束或空闲运行中）直接结束空闲进程并归档。
+    mutating func requestArchive(_ list: [SessionRow], archived: Bool, model: AppModel) {
+        guard !list.isEmpty else { return }
+        guard archived else {
+            model.perform("archive", ["sessions": list.map(\.ref), "archived": false])
+            return
+        }
+        let running = list.filter { !$0.ended }
+        if running.contains(where: \.endNeedsConfirm) {
+            ask(.archive, list)
+            return
+        }
+        if !running.isEmpty {
+            model.perform("end", ["sessions": running.map(\.ref)])
+        }
+        model.perform("archive", ["sessions": list.map(\.ref), "archived": true])
     }
 
     mutating func rename(_ row: SessionRow) {
@@ -44,10 +73,10 @@ struct SessionMenu: View {
         }
         Button("重命名", systemImage: "pencil") { ops.rename(row) }
         Button(row.archived ? "取消归档" : "归档", systemImage: "archivebox") {
-            model.perform("archive", ["sessions": [row.ref], "archived": !row.archived])
+            ops.requestArchive([row], archived: !row.archived, model: model)
         }
         if !row.ended {
-            Button("结束对话", systemImage: "stop.circle") { ops.ask(.end, [row]) }
+            Button("结束对话", systemImage: "stop.circle") { ops.requestEnd([row], model: model) }
         }
         Button("导出", systemImage: "square.and.arrow.up") { export([row], into: $ops, model: model) }
         Divider()
@@ -90,18 +119,32 @@ private struct SessionOpsDialogs: ViewModifier {
         switch ops.kind {
         case .delete: return count == 1 ? String(localized: "删除这个对话？") : String(localized: "删除 \(count) 个对话？")
         case .end: return count == 1 ? String(localized: "结束这个对话？") : String(localized: "结束 \(count) 个对话？")
+        case .archive: return count == 1 ? String(localized: "归档并结束这个对话？") : String(localized: "归档 \(count) 个对话？")
         case nil: return ""
         }
     }
 
     private var confirmMessage: String {
         switch ops.kind {
-        case .delete: String(localized: "将一并删除对话记录及对话工具保存的相关数据，且无法恢复。进行中的对话无法删除。")
-        case .end: ops.targets.contains(where: \.external)
-            ? String(localized: "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。")
-            : String(localized: "结束对话进程，保留对话内容并在下次发送消息时恢复。")
-        case nil: ""
+        case .delete:
+            return String(localized: "将一并删除对话记录及对话工具保存的相关数据，且无法恢复。进行中的对话无法删除。")
+        case .end:
+            return endConfirmMessage(for: ops.targets)
+        case .archive:
+            return endConfirmMessage(for: ops.targets.filter { !$0.ended })
+        case nil:
+            return ""
         }
+    }
+
+    private func endConfirmMessage(for running: [SessionRow]) -> String {
+        if running.count > 1 {
+            return String(localized: "其中包含仍在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束会一并停止。对话内容会保留，之后可从历史对话继续。")
+        }
+        if running.first?.external == true {
+            return String(localized: "该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。")
+        }
+        return String(localized: "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。")
     }
 
     func body(content: Content) -> some View {
@@ -115,6 +158,8 @@ private struct SessionOpsDialogs: ViewModifier {
                     Button("删除", role: .destructive) { run("delete") }
                 case .end:
                     Button("结束", role: .destructive) { run("end") }
+                case .archive:
+                    Button("归档", role: .destructive) { runArchive() }
                 case nil:
                     EmptyView()
                 }
@@ -139,6 +184,16 @@ private struct SessionOpsDialogs: ViewModifier {
 
     private func run(_ method: String) {
         model.perform(method, ["sessions": ops.targets.map(\.ref)])
+        ops.kind = nil
+        ops.targets = []
+    }
+
+    private func runArchive() {
+        let running = ops.targets.filter { !$0.ended }
+        if !running.isEmpty {
+            model.perform("end", ["sessions": running.map(\.ref)])
+        }
+        model.perform("archive", ["sessions": ops.targets.map(\.ref), "archived": true])
         ops.kind = nil
         ops.targets = []
     }

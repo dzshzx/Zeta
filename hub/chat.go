@@ -382,8 +382,7 @@ func shouldUnarchiveOnSend(m coreapi.Outgoing) bool {
 	if len(m.Images) > 0 || len(m.Files) > 0 {
 		return true
 	}
-	text := strings.TrimSpace(m.Text)
-	return text != "" && text != "/exit" && text != "/quit"
+	return strings.TrimSpace(m.Text) != "" && !sessionproto.IsExitCommand(m.Text, 0)
 }
 
 func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {

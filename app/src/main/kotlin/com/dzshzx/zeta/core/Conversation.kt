@@ -404,7 +404,10 @@ class Conversation(
         hubBridge?.prepare(this)
     }
 
-    /** 结束背后的进程，等价于终端里的 `/exit`；对话内容保留，下次发送时接上。 */
+    /** 结束背后的进程，留在当前对话页（等价于终端里的 `/exit`）；对话内容保留，下次发送时接上。返回是否已向中枢发出。 */
+    fun endProcess(): Boolean = hubBridge?.end(this) == true
+
+    /** 结束背后的进程并释放当前对话对象（删除、收尾或切走强制结束时）。 */
     fun shutdown() = release(end = true)
 
     /** 同 [shutdown]，结束进程的请求发完后在后台线程执行 [after]。在主线程上调用。 */

@@ -23,3 +23,22 @@ func TestScanCommandTokens(t *testing.T) {
 		t.Fatalf("ScanCommandTokens(allowDollar=false) = %+v, want %+v", gotNoDollar, wantNoDollar)
 	}
 }
+
+func TestIsExitCommand(t *testing.T) {
+	for _, tc := range []struct {
+		text        string
+		attachments int
+		want        bool
+	}{
+		{"/exit", 0, true},
+		{" /quit \n", 0, true},
+		{"/exit", 1, false},
+		{"/exit now", 0, false},
+		{"/EXIT", 0, false},
+		{"", 0, false},
+	} {
+		if got := IsExitCommand(tc.text, tc.attachments); got != tc.want {
+			t.Fatalf("IsExitCommand(%q, %d) = %v, want %v", tc.text, tc.attachments, got, tc.want)
+		}
+	}
+}

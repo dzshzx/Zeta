@@ -8,8 +8,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.core.str
@@ -25,10 +27,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 侧栏里结束对话一律先问：长按一行点「结束」弹确认框，取消什么都不动，确认才结束；长按「选择」多选两个，点底部的「结束」弹「结束 2 个对话？」，
- * 确认后两个一起结束。结束的请求经侧栏桥接交给中枢（sessions.end）。借截图测试的 Robolectric 环境，不出图。
- */
+/** 侧栏里结束对话：空闲会话直接结束，正在进行或外部占用的先弹确认框（取消不动，确认才结束）；多选同理，全空闲直接结束，含进行中弹一次确认框。 结束请求经侧栏桥接交给中枢（end）。 */
 class PaneEndTest : ShotTest() {
     private fun session(id: String, title: String) =
         SessionSummary(
@@ -51,7 +50,7 @@ class PaneEndTest : ShotTest() {
     private val ended = CopyOnWriteArrayList<List<SessionRef>>()
     private lateinit var runtime: ZetaRuntime
 
-    private fun show() {
+    private fun show(activeIds: Set<String> = emptySet()) {
         val transport =
             InMemoryHubTransport().onCall("end") { params ->
                 val list =
@@ -63,6 +62,12 @@ class PaneEndTest : ShotTest() {
                 InMemoryHubTransport.OK_REPLY
             }
         runtime = Fixtures.readyRuntime(app, transport = transport)
+        if (activeIds.isNotEmpty()) {
+            runtime.sessionList.activityReceived(
+                Backends.LOCAL,
+                activeIds.associateWith { SessionActivity(SessionStatus.Activity.Answering) },
+            )
+        }
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme(windowBackdrop = false) { PaneShot(sessions) }
@@ -78,8 +83,18 @@ class PaneEndTest : ShotTest() {
     private fun refs(vararg ids: String) = ids.map { SessionRef(Backends.LOCAL, it) }
 
     @Test
-    fun endOneAsksAndCancelLeavesItRunning() {
+    fun endIdleEndsDirectlyWithoutDialog() {
         show()
+        longPress("pane end alpha")
+        compose.tap(Strings.sidebarEnd())
+        assertEquals(0, placed(Strings.chatEndTitle()))
+        runtime.bridge.flush()
+        compose.runOnIdle { assertEquals(listOf(refs("s-a")), ended) }
+    }
+
+    @Test
+    fun endBusyAsksAndCancelLeavesItRunning() {
+        show(activeIds = setOf("s-a"))
         longPress("pane end alpha")
         compose.tap(Strings.sidebarEnd())
         assertEquals(1, placed(Strings.chatEndTitle()))
@@ -98,8 +113,21 @@ class PaneEndTest : ShotTest() {
     }
 
     @Test
-    fun endSelectedAsksOnceForAll() {
+    fun endSelectedIdleEndsDirectly() {
         show()
+        longPress("pane end bravo")
+        compose.tap(Strings.sidebarSelect())
+        compose.onNodeWithText("pane end charlie").performClick()
+        compose.waitForIdle()
+        compose.tap(Strings.sidebarEnd())
+        assertEquals(0, placed(Strings.sidebarEndMany(2)))
+        runtime.bridge.flush()
+        compose.runOnIdle { assertEquals(listOf(refs("s-b", "s-c")), ended) }
+    }
+
+    @Test
+    fun endSelectedWithBusyAsksOnceForAll() {
+        show(activeIds = setOf("s-b"))
         longPress("pane end bravo")
         compose.tap(Strings.sidebarSelect())
         compose.onNodeWithText("pane end charlie").performClick()

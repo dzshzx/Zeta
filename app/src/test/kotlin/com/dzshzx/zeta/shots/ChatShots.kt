@@ -70,36 +70,12 @@ class ChatShots : ShotTest() {
     fun endRunningConversation() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("改 README 的构建命令", oneTurn)
-        runtime.conversations.current.core { it.copy(busy = true) }
+        runtime.conversations.current.core { it.copy(process = true, busy = true) }
         shoot(
             "chat-end-confirm",
             prepare = {
                 tapNode(onNodeWithContentDescription(Strings.componentsMore()))
                 tap(Strings.chatEndChat())
-            },
-        ) {
-            ProvideAppModules(runtime) {
-                ChatScreen(
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
-            }
-        }
-    }
-
-    /** 结束闲着的对话也先确认（同侧栏），说明只说停掉背后的进程。 */
-    @Test
-    fun endIdleConversation() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("改 README 的构建命令", oneTurn)
-        shoot(
-            "chat-end-confirm-idle",
-            prepare = {
-                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
-                tap(Strings.chatEndChat())
-                onNodeWithText(Strings.chatEndSummaryIdle()).assertExists()
             },
         ) {
             ProvideAppModules(runtime) {

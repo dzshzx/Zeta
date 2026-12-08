@@ -168,6 +168,26 @@ func TestHandover(t *testing.T) {
 	})
 }
 
+// 聊天页结束外部占用会话时应经 sessions.end_elsewhere 停掉外部进程，而不是只发 conv.end。
+func TestChatEndExternalCallsEndElsewhere(t *testing.T) {
+	c, d, l, changed := openChat(t, nil)
+	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Blocked })
+	call[map[string]bool](t, c, "chat.end", nil)
+	got := d.TakeCallStrings("sessions.")
+	want := l.Host + ` sessions.end_elsewhere {"session":"s1"}`
+	found := false
+	for _, s := range got {
+		if s == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("外部占用 chat.end 应发 %s，实际 %v", want, got)
+	}
+}
+
 // elicit：表单填得不对时答各项的原因，填对了答空。
 func TestElicit(t *testing.T) {
 	c, _, l, changed := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {

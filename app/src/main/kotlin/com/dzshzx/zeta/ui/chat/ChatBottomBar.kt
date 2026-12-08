@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
+import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
@@ -183,6 +184,7 @@ private fun ConversationInput(
     modifier: Modifier = Modifier,
 ) {
     val deviceSettings = LocalDeviceSettings.current
+    val conversations = LocalConversations.current
     val drafts = LocalDrafts.current
     val input = draft.input
     val attachments = draft.attachments
@@ -239,7 +241,16 @@ private fun ConversationInput(
             onRemoveFile = onRemoveFile,
             onSlashTyped = conversation::prepare,
             onSend = { text ->
-                sendDraft(text, drafts, conversation, draft, actions, follow, openConfig)
+                sendDraft(
+                    text,
+                    drafts,
+                    conversation,
+                    draft,
+                    actions,
+                    follow,
+                    openConfig,
+                    onExit = { requestEndChat(conversation, conversations, flow) },
+                )
             },
             onStop = conversation::interrupt,
             harness = conversation.harness,
@@ -352,6 +363,7 @@ private fun sendDraft(
     actions: MessageActions,
     follow: FollowBottom,
     openConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onExit: () -> Unit,
 ) {
     if (openConfig != null) {
         ClaudeConfigCommand.from(text, conversation.harness)?.let {
@@ -360,9 +372,16 @@ private fun sendDraft(
             return
         }
     }
-    follow.resume()
     val images = draft.outgoingImages()
     val files = draft.outgoingFiles()
+    if (actions.editing == null && isExitCommand(text, images.size + files.size)) {
+        draft.attachments.clear()
+        draft.uploads.clear()
+        drafts.save(draft, cleared = true)
+        onExit()
+        return
+    }
+    follow.resume()
     if (actions.editing == null) {
         conversation.send(text, images, files)
     } else if (!actions.submitEdit(text, images, files)) {

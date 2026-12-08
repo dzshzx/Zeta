@@ -108,27 +108,22 @@ class SessionHandoffTest {
             )
         assertEquals(
             withSummary.endSummary,
-            endConfirmSummary(external = true, handoff = withSummary, busy = false),
+            endConfirmSummary(external = true, handoff = withSummary),
         )
         assertEquals(
             Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
-            endConfirmSummary(external = true, handoff = null, busy = false),
+            endConfirmSummary(external = true, handoff = null),
         )
         assertEquals(
             Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere()),
             endConfirmSummary(
                 external = true,
                 handoff = withSummary.copy(endSummary = ""),
-                busy = false,
             ),
         )
         assertEquals(
             Strings.chatEndSummaryActive(),
-            endConfirmSummary(external = false, handoff = null, busy = true),
-        )
-        assertEquals(
-            Strings.chatEndSummaryIdle(),
-            endConfirmSummary(external = false, handoff = null, busy = false),
+            endConfirmSummary(external = false, handoff = null),
         )
     }
 

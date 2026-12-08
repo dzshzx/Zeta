@@ -123,16 +123,10 @@ fun ChatScreen(
                         listState = listState.takeIf { usable },
                         onOpenPane = onOpenPane,
                         onNewChat = conversations::startNew,
-                        onEnd = {
-                                flow.openEndConfirm(
-                                    endConfirmSummary(
-                                        conversation.blockedByExternal,
-                                        conversation.handoffCard,
-                                        conversation.active,
-                                    ),
-                                )
-                            }
-                                .takeIf { canEnd(platform.environment, conversation) },
+                        onEnd =
+                            { requestEndChat(conversation, conversations, flow) }.takeIf {
+                                canEnd(platform.environment, conversation)
+                            },
                         onOpenSettings = onOpenSettings,
                         onFind = find::open.takeIf { usable && conversation.hasItems },
                         onLaunch = flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
@@ -263,9 +257,9 @@ private fun rememberOpenConversationLink(conversation: Conversation): (String) -
     }
 }
 
-/** 有可结束的对话：环境就绪，且不是空的新对话。 */
+/** 有可结束的对话：环境就绪，且进程存活或被外部占用。 */
 private fun canEnd(environment: EnvController, conversation: Conversation): Boolean =
-    environment.ready && (conversation.sessionId != null || conversation.hasItems)
+    environment.ready && (conversation.isProcessAlive || conversation.blockedByExternal)
 
 /** 新对话发第一条消息前可改启动项。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =

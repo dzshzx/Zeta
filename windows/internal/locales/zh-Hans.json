@@ -2961,14 +2961,6 @@
   "@sessionEndBusyMany": {
     "description": "结束几个对话前确认框说明的前半句。"
   },
-  "sessionEndIdle": "结束将停止其后台对话进程。",
-  "@sessionEndIdle": {
-    "description": "结束一个闲着的对话前确认框说明的前半句。"
-  },
-  "sessionEndIdleMany": "结束将停止它们的后台对话进程。",
-  "@sessionEndIdleMany": {
-    "description": "结束几个都闲着的对话前确认框说明的前半句。"
-  },
   "sessionEndExternal": "该对话正在{place}运行，结束将停止对方进程及当前操作。",
   "@sessionEndExternal": {
     "description": "结束一个在别处运行的对话前确认框说明的前半句；place 是在哪运行（如「work-pc 的终端里」），不知道时是「别处」那一条。",

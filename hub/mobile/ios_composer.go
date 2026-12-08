@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/attach"
@@ -364,6 +365,7 @@ func (c *Core) finishTakeRecalled(origConv *chat.Conversation, origDraftKey stri
 
 type composerSendPrep struct {
 	conv     *chat.Conversation
+	endConv  *chat.Conversation
 	draftKey string
 	msg      coreapi.Message
 	sent     *Sent
@@ -379,6 +381,12 @@ func (c *Core) sendComposerBlocking(convID, text string) (any, error) {
 	}
 	if p.sent != nil {
 		return *p.sent, nil
+	}
+	if p.endConv != nil {
+		if err := p.endConv.End(ctx); err != nil {
+			return nil, err
+		}
+		return Sent{Sent: true}, nil
 	}
 
 	err = c.hub.SendUser(ctx, p.conv, coreapi.Outgoing{Text: p.msg.Text, Images: p.msg.Images, Files: p.msg.Files})
@@ -455,6 +463,17 @@ func (c *Core) prepareComposerSend(ctx context.Context, m *iosComposer, text str
 	if cmd := comp.ResolveSettingsCommandFor(ch.Harness(), text, false); cmd != "" {
 		m.setText("")
 		return composerSendPrep{sent: &Sent{Sent: true, Open: cmd}}, nil
+	}
+	if sessionproto.IsExitCommand(text, len(m.att.Images)+len(m.att.Entries())) {
+		m.setText("")
+		st := conv.State()
+		if !st.CanEnd() {
+			return composerSendPrep{sent: &Sent{Sent: true}}, nil
+		}
+		if st.EndNeedsConfirm() {
+			return composerSendPrep{sent: &Sent{Sent: true, ConfirmEnd: true}}, nil
+		}
+		return composerSendPrep{endConv: conv}, nil
 	}
 	ready := ch.CwdProblem == nil
 	msg := coreapi.Message{Text: text, Images: m.att.Pictures(), Files: m.att.Entries()}

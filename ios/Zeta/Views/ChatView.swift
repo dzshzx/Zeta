@@ -24,7 +24,11 @@ struct ChatView: View {
                             Menu("更多", systemImage: "ellipsis.circle") {
                                 if canEnd {
                                     Button("结束对话", systemImage: "stop.circle", role: .destructive) {
-                                        confirmingEnd = true
+                                        if chat.endNeedsConfirm {
+                                            confirmingEnd = true
+                                        } else {
+                                            model.perform("chat.end")
+                                        }
                                     }
                                 }
                                 if mcpPanel {
@@ -46,10 +50,10 @@ struct ChatView: View {
                 } message: {
                     if chat.blocked, let endSummary = chat.handoff?.endSummary, !endSummary.isEmpty {
                         Text(endSummary)
+                    } else if chat.blocked {
+                        Text("该对话正在别处运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。")
                     } else {
-                        Text(chat.blocked
-                            ? "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。"
-                            : "结束对话进程，保留对话内容并在下次发送消息时恢复。")
+                        Text("该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。")
                     }
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
@@ -107,7 +111,9 @@ struct ChatView: View {
                 PromptCard(prompt: prompt)
                     .id(prompt.requestID)
             }
-            ComposerView(chat: chat)
+            ComposerView(chat: chat) {
+                confirmingEnd = true
+            }
         }
         .padding(.horizontal)
         .padding(.bottom, 8)

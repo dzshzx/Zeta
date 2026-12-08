@@ -175,7 +175,7 @@ class HubConversationBridgeForegroundGuardTest {
                 Harnesses.CLAUDE,
             )
             // 在 openSession 尚未轮到执行前切走当前对话
-            gConvs.endCurrent()
+            gConvs.renewBlank()
             assertNotSame(first, gConvs.current)
 
             gate.countDown()

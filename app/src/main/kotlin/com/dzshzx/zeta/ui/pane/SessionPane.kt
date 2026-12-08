@@ -404,20 +404,23 @@ private fun paneRowActions(
         export = exporter.save,
         share = exporter.share,
         archive = { session ->
+            val archive = !session.archived
             val prompt =
-                askArchive(conversations, sessionList, listOf(session), !session.archived) {
+                askArchive(conversations, sessionList, listOf(session), archive) {
                     onDropFar(listOf(session))
                 }
             if (prompt != null) {
                 onUpdateFlow { it.openConfirm(prompt) }
             } else {
-                onArchive(session, !session.archived)
+                if (archive && session.live) conversations.endSessions(listOf(session))
+                onArchive(session, archive)
                 onDropFar(listOf(session))
             }
         },
         end = { session ->
             val prompt = askEnd(conversations, sessionList, listOf(session))
-            onUpdateFlow { it.openConfirm(prompt) }
+            if (prompt != null) onUpdateFlow { it.openConfirm(prompt) }
+            else conversations.endSessions(listOf(session))
         },
         delete = { session ->
             val prompt = deletePrompt(session, sessionList::isActive)
@@ -654,6 +657,11 @@ private fun PaneFooter(
                 askArchive(conversations, sessionList, changing, archive) { onDropFar(changing) }
                     ?.let(onConfirm)
                     ?: run {
+                        if (archive) {
+                            endable(changing)
+                                .takeIf { it.isNotEmpty() }
+                                ?.let(conversations::endSessions)
+                        }
                         sessionList.archive(changing, archive)
                         onDropFar(changing)
                         onExitSelection()
@@ -663,7 +671,15 @@ private fun PaneFooter(
             onEnd =
                 endable(chosen)
                     .takeIf { it.isNotEmpty() }
-                    ?.let { live -> { onConfirm(askEnd(conversations, sessionList, live)) } },
+                    ?.let { live ->
+                        {
+                            askEnd(conversations, sessionList, live)?.let(onConfirm)
+                                ?: run {
+                                    conversations.endSessions(live)
+                                    onExitSelection()
+                                }
+                        }
+                    },
             onDelete = {
                 askBatchDelete(chosen, sessionList, platform) { removable ->
                     onBatchDelete(chosen.size - removable.size, removable)

@@ -57,3 +57,12 @@ func ScanCommandTokens(text string, allowDollar bool) []CommandToken {
 	}
 	return out
 }
+
+// IsExitCommand 报告 text 去掉首尾空白后是否为纯 /exit 或 /quit 命令且不带附件。
+func IsExitCommand(text string, attachments int) bool {
+	if attachments > 0 {
+		return false
+	}
+	trimmed := strings.TrimSpace(text)
+	return trimmed == "/exit" || trimmed == "/quit"
+}

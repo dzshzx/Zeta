@@ -64,10 +64,14 @@ func IsSameSession(a, b hostlink.Session) bool {
 
 // LocalFromState 从对话实时状态提取会话行角标所需的本地运行信息。
 func LocalFromState(st chat.State) Local {
+	tasks := st.RunningTasks()
+	if st.Swarm != nil && st.Swarm.WorkingCount > 0 {
+		tasks += st.Swarm.WorkingCount
+	}
 	return Local{
 		Waiting: len(st.Prompts) > 0,
 		Busy:    st.Busy,
-		Tasks:   st.RunningTasks(),
+		Tasks:   tasks,
 	}
 }
 

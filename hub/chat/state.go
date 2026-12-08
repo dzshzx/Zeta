@@ -161,6 +161,21 @@ func (s State) RunningTasks() int {
 	return n
 }
 
+// CanEnd 报告当前是否存在可结束的存活进程或外部占用。
+func (s State) CanEnd() bool {
+	return s.Process || s.Blocked
+}
+
+// HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务或协同工作板工作中成员）。
+func (s State) HasRunningWork() bool {
+	return s.Busy || len(s.Prompts) > 0 || s.RunningTasks() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
+}
+
+// EndNeedsConfirm 报告手动结束对话前是否需要二次确认：正在进行或被外部占用时需要确认，本端托管且空闲时直接结束。
+func (s State) EndNeedsConfirm() bool {
+	return s.Blocked || s.HasRunningWork()
+}
+
 // ModelOption 是模型菜单里的一项：Claude Code 或 Antigravity 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。
 type ModelOption struct {
 	Value       string `json:"value"`

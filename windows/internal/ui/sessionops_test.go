@@ -75,16 +75,9 @@ func TestSessionMenu(t *testing.T) {
 		t.Errorf("发出 %q", got)
 	}
 
-	// 还在运行的归档：同结束一样先问，取消了什么也不做；确认后先结束再归档。主列表里不见了，底部出现归档的入口，点进去能取消归档
+	// 进程空闲的归档：直接结束进程并归档，不弹确认框；主列表里不见了，底部出现归档入口，点进去能取消归档
 	f.menu(t, "查 nginx 日志", "归档")
-	f.see(t, "归档并结束这个对话？", "结束将停止其后台对话进程。对话记录会保留，之后可从历史对话中继续。")
-	f.clickNamed(t, "取消", 0)
-	f.tt.Frame()
-	f.see(t, "查 nginx 日志")
-	f.menu(t, "查 nginx 日志", "归档")
-	f.clickNamed(t, "归档", 0)
-	f.tt.Frame()
-	f.notSee(t, "查 nginx 日志")
+	f.notSee(t, "查 nginx 日志", "归档并结束这个对话？")
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) ||
 		!strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s2"}`) {
 		t.Errorf("发出 %q", got)
@@ -95,6 +88,23 @@ func TestSessionMenu(t *testing.T) {
 	f.menu(t, "查 nginx 日志", "取消归档")
 	f.see(t, "部署脚本", "查 nginx 日志") // 没有归档的了：回到全部对话
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `"archived":false`) {
+		t.Errorf("发出 %q", got)
+	}
+
+	// 正在进行的归档：先弹确认框，取消不动，确认后先结束再归档
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
+	f.tt.Frame()
+	f.menu(t, "修登录页", "归档")
+	f.see(t, "归档并结束这个对话？", "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
+	f.clickNamed(t, "取消", 0)
+	f.tt.Frame()
+	f.see(t, "修登录页")
+	f.menu(t, "修登录页", "归档")
+	f.clickNamed(t, "归档", 0)
+	f.tt.Frame()
+	f.notSee(t, "修登录页")
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) ||
+		!strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s1"}`) {
 		t.Errorf("发出 %q", got)
 	}
 }
@@ -202,14 +212,14 @@ func TestMultiSelect(t *testing.T) {
 	if len(f.app.ops.selected) != 0 {
 		t.Errorf("Esc 以后还选着 %v", f.app.ops.selected)
 	}
-	// 只选一个时右键是这一个的菜单；归档
+	// 只选一个时右键是这一个的菜单；修登录页正在等确认，归档先弹窗
 	f.ctrlClick(t, "修登录页")
 	f.menu(t, "修登录页", "归档")
 	f.see(t, "归档并结束这个对话？")
 	f.clickNamed(t, "归档", 0)
 	f.tt.Frame()
 	f.notSee(t, "修登录页")
-	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) || !strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s1"}`) {
 		t.Errorf("发出 %q", got)
 	}
 }
@@ -362,8 +372,8 @@ func TestSessionOpsPreviews(t *testing.T) {
 	}
 }
 
-// 结束对话（同手机版的结束对话、终端里的 /exit）：还在运行的会话右键里才有；一律先问，说明按闲着、还在进行、别处运行
-// 分开说；闲着和进行中的经 sessions.end 结束，别处运行的经 sessions.end_elsewhere 停掉那边；结束了的马上标成已结束。
+// 结束对话（同手机版的结束对话、终端里的 /exit）：还在运行的会话右键里才有；
+// 空闲会话直接结束，还在进行或别处运行的先弹确认框；闲着和进行中的经 sessions.end 结束，别处运行的经 sessions.end_elsewhere 停掉那边；结束了的马上标成已结束。
 func TestEndConversation(t *testing.T) {
 	f := newOpsFixture(t)
 	if err := f.tt.RightClick("部署脚本"); err != nil {
@@ -374,17 +384,9 @@ func TestEndConversation(t *testing.T) {
 	}
 	f.tt.CloseMenu()
 
-	// 闲着的也先问，说明只说停掉背后的进程；取消了不结束
+	// 空闲会话直接结束，不弹确认框
 	f.menu(t, "看看日志", "结束对话")
-	f.see(t, "结束这个对话？", "结束将停止其后台对话进程。对话记录会保留，之后可从历史对话中继续。")
-	f.clickNamed(t, "取消", 0)
-	f.tt.Frame()
-	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
-		t.Fatalf("取消了还发 %q", got)
-	}
-	f.menu(t, "看看日志", "结束对话")
-	f.clickNamed(t, "结束", 0)
-	f.tt.Frame()
+	f.notSee(t, "结束这个对话？")
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) {
 		t.Fatalf("发出 %q", got)
 	}
@@ -392,11 +394,17 @@ func TestEndConversation(t *testing.T) {
 		t.Error("结束了没标成已结束")
 	}
 
-	// 还在回答的：说明换成一并停掉
+	// 还在回答的：先问，取消不结束，确认后结束
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
 	f.tt.Frame()
 	f.menu(t, "修登录页", "结束对话")
 	f.see(t, "结束这个对话？", "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
+	f.clickNamed(t, "取消", 0)
+	f.tt.Frame()
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
+		t.Fatalf("取消了还发 %q", got)
+	}
+	f.menu(t, "修登录页", "结束对话")
 	f.clickNamed(t, "结束", 0)
 	f.tt.Frame()
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) {
@@ -458,39 +466,49 @@ func (f *chatFixture) ended(id string) bool {
 	return false
 }
 
+func TestEndSelectedIdleConversationsSkipsConfirm(t *testing.T) {
+	f := newOpsFixture(t)
+	f.ctrlClick(t, "修登录页")
+	f.ctrlClick(t, "看看日志")
+	f.menu(t, "看看日志", "结束 2 个对话")
+	f.notSee(t, "结束 2 个对话？")
+	got := f.devices.TakeCallStrings("sessions.")
+	slices.Sort(got)
+	if len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) || !strings.Contains(got[1], `sessions.end {"session":"s2"}`) {
+		t.Fatalf("全空闲批量结束应直接发出：%q", got)
+	}
+}
+
 func TestEndConfirmSummarySaysWhere(t *testing.T) {
 	ext := []hostlink.Session{{External: true}}
 	harnesses := hub.BuiltinHarnesses()
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
+	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "zeta", Local: true}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
+	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "zeta", Local: true}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
+	if got := endConfirmSummary(ext, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
 		t.Errorf("%q", got)
 	}
-	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "sdk-py"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
+	if got := endConfirmSummary(ext, &sessionproto.Occupancy{App: "sdk-py"}, harnesses, "zh-Hans"); !strings.HasPrefix(got, "该对话正在别处运行，") {
 		t.Errorf("%q", got)
 	}
 }
 
-// 结束确认框的说明按闲着、还在进行分开说，几个的同样。
+// 结束确认框的说明按单个进行中与批量分开说。
 func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 	one, two := []hostlink.Session{{}}, []hostlink.Session{{}, {}}
 	harnesses := hub.BuiltinHarnesses()
 	for _, c := range []struct {
 		list []hostlink.Session
-		busy bool
 		want string
 	}{
-		{one, false, "结束将停止其后台对话进程。"},
-		{one, true, "该对话仍在进行"},
-		{two, false, "结束将停止它们的后台对话进程。"},
-		{two, true, "其中包含正在进行"},
+		{one, "该对话仍在进行"},
+		{two, "其中包含正在进行"},
 	} {
-		if got := endConfirmSummary(c.list, c.busy, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, c.want) {
-			t.Errorf("%d 个、busy=%v：%q", len(c.list), c.busy, got)
+		if got := endConfirmSummary(c.list, nil, harnesses, "zh-Hans"); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%d 个：%q", len(c.list), got)
 		}
 	}
 }

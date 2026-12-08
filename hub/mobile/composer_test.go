@@ -265,6 +265,57 @@ func TestComposerSettingsCommands(t *testing.T) {
 	}
 }
 
+// 单独发 /exit、/quit：已结束时不发消息、空闲时直接结束进程、进行中（回答/等确认/后台任务/协同成员）时要求界面确认。
+func TestComposerExitCommand(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	// 1. 进程未运行：清空输入，不发 conv.send 也不发 conv.end
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || got.ConfirmEnd {
+		t.Fatalf("未运行时 /exit：%+v", got)
+	}
+	if calls := x.sentMethods("conv.send", "conv.end"); len(calls) != 0 {
+		t.Fatalf("未运行时不应发核心请求：%v", calls)
+	}
+
+	// 2. 空闲进程：直接结束（conv.end），不弹确认
+	x.push(t, `"process":true,"busy":false`)
+	until(t, x.c, x.changed, func() bool { return x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Process })
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": " /quit \n"}); !got.Sent || got.ConfirmEnd {
+		t.Fatalf("空闲时 /quit：%+v", got)
+	}
+	x.waitCall(t, "conv.end")
+
+	// 3. 回答中 / 协同成员工作中：要求确认，不直接发 conv.end
+	beforeEnd := len(x.sentMethods("conv.end"))
+	x.push(t, `"process":true,"busy":true`)
+	until(t, x.c, x.changed, func() bool { return x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Busy })
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || !got.ConfirmEnd {
+		t.Fatalf("回答中 /exit 应要求确认：%+v", got)
+	}
+	x.push(t, `"process":true,"busy":false,"swarm":{"title":"协同","workingCount":1,"members":[]}`)
+	until(t, x.c, x.changed, func() bool {
+		st := x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State()
+		return !st.Busy && st.Swarm != nil && st.Swarm.WorkingCount == 1
+	})
+	if got := call[Sent](t, x.c, "composer.send", map[string]string{"text": "/exit"}); !got.Sent || !got.ConfirmEnd {
+		t.Fatalf("协同成员工作中 /exit 应要求确认：%+v", got)
+	}
+	if got := len(x.sentMethods("conv.end")); got != beforeEnd {
+		t.Fatalf("确认前不应再发 conv.end：before=%d after=%d", beforeEnd, got)
+	}
+}
+
+func (x *composerChat) sentMethods(methods ...string) []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	var out []string
+	for _, c := range x.calls {
+		if slices.Contains(methods, c.Method) {
+			out = append(out, c.Method)
+		}
+	}
+	return out
+}
+
 // 模型菜单：Claude Code 报的清单分两层；选模型、思考强度、权限模式各发给核心。
 func TestComposerModelsAndChoices(t *testing.T) {
 	x := openComposer(t, t.TempDir())

@@ -215,7 +215,7 @@ extension AppModel {
             return try await request("composer.send", ["text": text], as: Sent.self)
         } catch {
             alert = error.localizedDescription
-            return Sent(sent: false, open: nil)
+            return Sent(sent: false, open: nil, confirmEnd: nil)
         }
     }
 
@@ -250,8 +250,15 @@ extension AppModel {
     }
 }
 
-/// composer.send 的结果：发出去了；open 不为空时没发，是单独打的 /config 或 /permissions，要打开那一页。
+/// composer.send 的结果：发出去了；open 不为空时没发，是单独打的 /config 或 /permissions，要打开那一页；
+/// confirmEnd 为真时没发，是要弹出结束对话确认框。
 struct Sent: Decodable, Sendable {
     let sent: Bool
     let open: String?
+    let confirmEnd: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case sent, open
+        case confirmEnd = "confirm_end"
+    }
 }

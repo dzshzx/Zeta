@@ -305,10 +305,12 @@ type Queued struct {
 	Extra   int    `json:"extra"`
 }
 
-// Sent 是 composer.send 的结果：发出去了（字和附件从输入栏拿掉）；Open 不为空时没发，是要打开设置页 config 或 permissions。
+// Sent 是 composer.send 的结果：发出去了（字和附件从输入栏拿掉）；Open 不为空时没发，是要打开设置页 config 或 permissions；
+// ConfirmEnd 为真时没发，是要由界面弹出结束对话确认框。
 type Sent struct {
-	Sent bool   `json:"sent"`
-	Open string `json:"open,omitempty"`
+	Sent       bool   `json:"sent"`
+	Open       string `json:"open,omitempty"`
+	ConfirmEnd bool   `json:"confirm_end,omitempty"`
 }
 
 // SlashView 是输入框上方要提示的斜杠命令或 Codex $ 技能：没在打时 commands 为空。

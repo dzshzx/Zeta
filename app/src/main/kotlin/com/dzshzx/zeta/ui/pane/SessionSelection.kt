@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
@@ -75,47 +76,43 @@ class ConfirmPrompt(
     val action: () -> Unit,
 )
 
-/**
- * 结束 [sessions] 的确认框，确认后做 [onConfirm]。说明：一个时说它在别处运行（会停掉那边的进程）、还在进行还是闲着；几个时说
- * 其中有没有还在进行或在别处运行的。侧栏里结束一律先问：列表上看不出它在做什么，一点就停掉不合适。
- */
+/** 结束 [sessions] 前要不要先问：其中有正在进行或在别处运行的才弹确认框（确认后做 [onConfirm]）； 全部空闲时返回 null，由调用方直接结束。 */
 fun endPrompt(
     sessions: List<SessionSummary>,
     isActive: (String) -> Boolean,
+    handoff: HandoffCard? = null,
     onConfirm: () -> Unit,
-): ConfirmPrompt {
+): ConfirmPrompt? {
+    if (sessions.none { inProgress(it, isActive) }) return null
     val title =
         if (sessions.size == 1) Strings.chatEndTitle() else Strings.sidebarEndMany(sessions.size)
-    return ConfirmPrompt(title, endSummary(sessions, isActive), Strings.chatEnd(), onConfirm)
+    return ConfirmPrompt(title, endSummary(sessions, handoff), Strings.chatEnd(), onConfirm)
 }
 
-/** 结束 [sessions] 的说明（结束、归档还在运行的都用它；同桌面版的 endSummary）。 */
-private fun endSummary(sessions: List<SessionSummary>, isActive: (String) -> Boolean): String {
-    val busy = sessions.any { inProgress(it, isActive) }
+/** 结束 [sessions] 的说明（仅在存在进行中或外部占用时弹出；同桌面版的 endSummary）。 */
+private fun endSummary(sessions: List<SessionSummary>, handoff: HandoffCard?): String {
     val one = sessions.singleOrNull()
-    return when {
-        one != null -> endConfirmSummary(one.external, handoff = null, busy = busy)
-        busy -> Strings.sidebarEndManySummaryActive()
-        else -> Strings.sidebarEndManySummaryIdle()
-    }
+    return if (one != null) endConfirmSummary(one.external, handoff)
+    else Strings.sidebarEndManySummaryActive()
 }
 
 /**
- * 归档（[archive] 为真）[sessions] 前要不要先问：其中有还在运行的（[endable]）时，同结束一样问（说明同 [endPrompt]）， 确认后把还在运行的交给
- * [onConfirm]（结束它们再归档）；都已结束或是取消归档时是 null，直接做。
+ * 归档（[archive] 为真）[sessions] 前要不要先问：其中有还在运行（[endable]）且正在进行或在别处运行的才弹确认框， 确认后把全部还在运行的交给
+ * [onConfirm]（结束它们再归档）；其余（已结束、全为空闲或取消归档）返回 null。
  */
 fun archivePrompt(
     sessions: List<SessionSummary>,
     archive: Boolean,
     isActive: (String) -> Boolean,
+    handoff: HandoffCard? = null,
     onConfirm: (running: List<SessionSummary>) -> Unit,
 ): ConfirmPrompt? {
     val live = endable(sessions)
-    if (!archive || live.isEmpty()) return null
+    if (!archive || live.none { inProgress(it, isActive) }) return null
     val title =
         if (sessions.size == 1) Strings.sidebarArchiveRunningTitle()
         else Strings.sidebarArchiveMany(sessions.size)
-    return ConfirmPrompt(title, endSummary(live, isActive), Strings.sidebarArchive()) {
+    return ConfirmPrompt(title, endSummary(live, handoff), Strings.sidebarArchive()) {
         onConfirm(live)
     }
 }
