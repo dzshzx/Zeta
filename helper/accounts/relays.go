@@ -91,7 +91,12 @@ func (claudeRelayProvider) ReadModelCatalog(ctx context.Context, home string) (M
 	return ReadModelCatalog(ctx, home)
 }
 func (claudeRelayProvider) RelayDefaultModel(ctx context.Context, home string) (string, error) {
-	return RelayDefaultModel(ctx, home)
+	name, err := effectiveRelay(ctx, home)
+	if err != nil || name == "" {
+		return "", err
+	}
+	s, _ := readTarget(home, name)
+	return strings.TrimSpace(s.Model), nil
 }
 func (claudeRelayProvider) SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
 	return SetRelayDefaultModel(ctx, home, model)
@@ -142,16 +147,6 @@ func effectiveRelay(ctx context.Context, home string) (string, error) {
 		}
 	}
 	return "", errors.New("无法确认登录环境使用的中转")
-}
-
-// RelayDefaultModel 读生效中转的 model；没配则由调用方继承用户级默认值。
-func RelayDefaultModel(ctx context.Context, home string) (string, error) {
-	name, err := effectiveRelay(ctx, home)
-	if err != nil || name == "" {
-		return "", err
-	}
-	s, _ := readTarget(home, name)
-	return strings.TrimSpace(s.Model), nil
 }
 
 // SetRelayDefaultModel 只改生效目标的 model。没有生效目标时返回 false，由调用方改用户级配置。

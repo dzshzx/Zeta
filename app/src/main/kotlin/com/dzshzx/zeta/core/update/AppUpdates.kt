@@ -96,7 +96,7 @@ internal fun checkedToday(checkedAt: Long, now: Instant, zone: ZoneId): Boolean 
  *
  * 新版本的 APK 下载到应用缓存目录的 update/，核对大小、sha256（对清单）和包名、versionCode、签名（对已装的本应用，见 [ApkCheck]），
  * 哪一项不对都删掉文件、说原因。装包会结束本应用的界面：对话的 Claude Code 进程跑在各台设备上、由 host-run
- * 托管，不受影响，装好重新接上；手机工具的调用却是本应用执行的，正在执行的那一次会失败，所以只等它结束（[ConversationHub.phoneCallRunning]）。对话正在回答、后台屏幕开着都不等。
+ * 托管，不受影响，装好重新接上；手机工具的调用却是本应用执行的，正在执行的那一次会失败，所以只等它结束（PhoneHost.phoneCallRunning）。对话正在回答、后台屏幕开着都不等。
  *
  * 全进程一份（[get]），状态是 mutableStateOf，界面读了跟着变。都在主线程上调用。
  */

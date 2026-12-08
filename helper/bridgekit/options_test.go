@@ -23,7 +23,6 @@ func TestParseFlagsAndDefaults(t *testing.T) {
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 		"--allow-all",
-		"--mcp-config", "ignored.json",
 		"--settings", "ignored-settings",
 		"--name", "ignored-name",
 	})

@@ -265,10 +265,7 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"status", "daily"}, "unrecognized arguments: daily"},
-		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'time', 'sync', 'export', 'import', 'peer', 'record', 'hook', 'version')"},
-		{[]string{"hook"}, "参数 hook 需要指定事件名（session-start）"},
-		{[]string{"hook", "stop"}, "argument hook: invalid choice: 'stop' (choose from 'session-start')"},
-		{[]string{"hook", "session-start", "x"}, "unrecognized arguments: x"},
+		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'time', 'sync', 'export', 'import', 'peer', 'record', 'version')"},
 		{[]string{"status", "--account", "claude"}, `参数 --account 只用于 record，且须为账号名："claude"`},
 		{[]string{"record", "--account", "@target"}, `参数 --account 只用于 record，且须为账号名："@target"`},
 		{[]string{"record", "--account", "add"}, `参数 --account 只用于 record，且须为账号名："add"`},

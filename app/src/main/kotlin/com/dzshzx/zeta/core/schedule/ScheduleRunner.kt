@@ -31,7 +31,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * 在后台跑一条指令：定时任务到点（或“立即运行一次”）、通知触发的规则命中时，经 [ConversationHub.runInBackground] 开一个对话发出指令，
+ * 在后台跑一条指令：定时任务到点（或“立即运行一次”）、通知触发的规则命中时，经 [ConversationStore.runInBackground] 开一个对话发出指令，
  * 不切换界面上正显示的对话；由对话事件驱动（轮次结束、活动状态收敛、发送完成回调、确认与会话号变化、单次超时兜底）实时保存并收尾，
  * 跑完发一条通知（标题是任务名，内容是回答的开头），点通知打开那个对话。只在有变化时提醒的，Claude 上报没有变化就不发（见
  * [Schedules.settle]）。同一项上一次还没跑完就跳过这一次，记一笔。运行记录经 [RunRecords] 写回各自的清单。状态只在主线程上改。
@@ -92,7 +92,7 @@ class ScheduleRunner(
         return run.records.name(app, run.id)
     }
 
-    /** Zeta 进程刚起来（ConversationHub 创建时）：上一个进程里没等到结果的运行记成中断； 闹钟重排一遍（应用被强行停止时系统会清掉它的闹钟）。 */
+    /** Zeta 进程刚起来（ZetaRuntime 装配完成启动平台服务时）：上一个进程里没等到结果的运行记成中断；闹钟重排一遍（应用被强行停止时系统会清掉它的闹钟）。 */
     fun onAppStart() {
         val tasks =
             ScheduleStore.update(app) { list ->

@@ -5167,13 +5167,6 @@ object Strings {
     fun corePromptTooMany(max: Int): String = catalog.say("corePromptTooMany", mapOf("max" to max))
 
     /**
-     * 「尚未添加远程设备，请前往设置添加」
-     *
-     * 手机本机没有 Linux 环境、也没有远程设备时。 ¦
-     */
-    fun coreHubNoRemote(): String = catalog.say("coreHubNoRemote")
-
-    /**
      * 「尚未配置 Linux 环境，请前往设置检查」
      *
      * 手机本机的 Linux 环境还没装好。 ¦
@@ -7216,13 +7209,6 @@ object Strings {
      * Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。
      */
     fun setupAgentsNew(): String = catalog.say("setupAgentsNew")
-
-    /**
-     * 「关闭」
-     *
-     * Subagent 详情框的关闭按钮。
-     */
-    fun setupClaudeClose(): String = catalog.say("setupClaudeClose")
 
     /**
      * 「删除 Subagent」
@@ -16955,13 +16941,6 @@ object Strings {
     fun tasksStripSwarmAlerts(count: Int): String = catalog.say("tasksStripSwarmAlerts", mapOf("count" to count))
 
     /**
-     * 「后台任务 · {running} 个运行中 · 协同工作板」
-     *
-     * 聊天页任务条同时有普通后台任务和协同工作板时的标题。
-     */
-    fun tasksStripRunningWithSwarm(running: Int): String = catalog.say("tasksStripRunningWithSwarm", mapOf("running" to running))
-
-    /**
      * 「{count} 个协同工作板」
      *
      * 侧栏后台运行入口里协同工作板的个数。
@@ -17240,13 +17219,6 @@ object Strings {
      * 远程目录选择器路径输入框为空时的占位提示。
      */
     fun dirPickerPathHint(): String = catalog.say("dirPickerPathHint")
-
-    /**
-     * 「请输入以 / 开头的绝对路径」
-     *
-     * 远程目录选择器路径栏输入的不是绝对路径时的报错。
-     */
-    fun dirPickerNotAbsolute(): String = catalog.say("dirPickerNotAbsolute")
 
     /**
      * 「无法核对这个目录」

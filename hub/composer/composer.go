@@ -197,11 +197,6 @@ func SuggestCommandsUTF16(text string, caretUTF16 int, s chat.State, allowSettin
 	return SuggestCommands(text, caretRunes, s, allowSettings)
 }
 
-// CompleteUTF16 在 UTF-16 光标处补全斜杠命令 name，返回替换后的文本与新的 UTF-16 光标。
-func CompleteUTF16(text string, caretUTF16 int, name string) (string, int) {
-	return CompleteUTF16For(text, caretUTF16, name, "")
-}
-
 // CompleteUTF16For 按工具 harness 在 UTF-16 光标处补全斜杠命令或 $ 技能 name，返回替换后的文本与新的 UTF-16 光标；越界或落入代理对中间时原样返回。
 func CompleteUTF16For(text string, caretUTF16 int, name, harness string) (string, int) {
 	caretRunes, ok := utf16ToRunesExact(text, caretUTF16)
@@ -214,14 +209,6 @@ func CompleteUTF16For(text string, caretUTF16 int, name, harness string) (string
 	}
 	next, caretRunes := slash.Complete(text, name)
 	return next, RunesToUTF16(next, caretRunes)
-}
-
-// ResolveSettingsCommand 识别裸设置命令（/config、/permissions）；正在编辑旧消息时不拦截。
-func ResolveSettingsCommand(text string, editing bool) string {
-	if editing {
-		return ""
-	}
-	return chat.SettingsCommand(text)
 }
 
 // ResolveSettingsCommandFor 按工具能力识别裸设置命令（工具不支持工具权限表时不拦截 /permissions）；正在编辑旧消息时不拦截。

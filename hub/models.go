@@ -21,11 +21,6 @@ const (
 	ModelsRetry   = 30 * time.Second
 )
 
-// ModelListKey 返回设备与工具对应的模型缓存键，统一规范化 harness。
-func ModelListKey(backend, tool string) string {
-	return backend + ":" + sessionproto.NormalizeHarness(tool)
-}
-
 // ModelCatalogReady 判断一次 ModelCatalog 拉取结果是否可用（无错，或已识别出中转名）。
 func ModelCatalogReady(catalog coreapi.ModelCatalog, err error) bool {
 	return err == nil || catalog.Relay != ""
@@ -270,14 +265,6 @@ func (s *ModelSource) CatalogDone() <-chan struct{} {
 		return nil
 	}
 	return s.catalogDone
-}
-
-// ProbeDone 返回当前在途模型探测的完成通知通道；无在途探测时返回 nil。
-func (s *ModelSource) ProbeDone() <-chan struct{} {
-	if s == nil || !s.probing {
-		return nil
-	}
-	return s.probeDone
 }
 
 func (s *ModelSource) reuse(now time.Time, reopen bool) bool {

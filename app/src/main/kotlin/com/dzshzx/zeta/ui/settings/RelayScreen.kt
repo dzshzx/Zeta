@@ -244,7 +244,7 @@ private fun DeleteGroup(relay: ClaudeRelay, enabled: Boolean, onClick: () -> Uni
     }
 }
 
-/** 名称：添加时能填，修改时只读（claude-switch 的目标名，改名等于另建一个）。 */
+/** 名称：添加时能填，修改时只读（中转配置的目标名，改名等于另建一个）。 */
 @Composable
 private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -> Unit) {
     if (!create) {

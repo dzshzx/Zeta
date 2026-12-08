@@ -551,12 +551,7 @@ func NormalizeMCPToolNameFor(name, home, cwd string) string {
 	return (&mcpNameResolver{home: home, cwd: cwd}).normalizeMCP(name)
 }
 
-// NormalizeToolName 结合工具参数（如 call_mcp_tool 的 ServerName/ToolName）规范化工具名。
-func NormalizeToolName(name string, args map[string]any) string {
-	return NormalizeToolNameFor(name, args, "", "")
-}
-
-// NormalizeToolNameFor 同 NormalizeToolName，并按家目录 home 与工作区 cwd 解析生效的插件和工作区 MCP 服务器名。
+// NormalizeToolNameFor 结合工具参数（如 call_mcp_tool 的 ServerName/ToolName），按家目录 home 与工作区 cwd 解析生效的插件和工作区 MCP 服务器名并规范化工具名。
 func NormalizeToolNameFor(name string, args map[string]any, home, cwd string) string {
 	return (&mcpNameResolver{home: home, cwd: cwd}).normalize(name, args)
 }

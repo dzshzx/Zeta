@@ -90,7 +90,7 @@ func (p *Page) checkRow(l *widget.List, st update.Status) {
 	l.Row(row)
 }
 
-// checkResult 是检查更新那一行右边的结果（14，同 COUI 行尾的值）。
+// checkResult 是检查更新那一行右边的结果字号（14 DIP）。
 func checkResult(c *ui.Context, st update.Status) {
 	k := widget.Of(c)
 	value := func(s string, color ui.Color) { ui.Text(c, s).FontSize(widget.SizeBodyM).TextColor(color).SingleLine() }

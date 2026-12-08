@@ -53,7 +53,6 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     static let loginCodeOrURL = "code_or_url"
     static let effortFixed = "fixed"
     static let effortPerModel = "per_model"
-    static let hookTogglePerEntry = "per_entry"
     static let hookToggleGlobal = "global"
 
     struct Names: Decodable, Sendable, Hashable {
@@ -121,7 +120,7 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         /// 思考强度怎么分档：effortFixed 是固定的几档（effortLevels），effortPerModel 是每个模型各有几档，空是不能设
         @Zeroed var effort = ""
         @Zeroed var effortLevels: [String] = []
-        /// 钩子页启停粒度：hookTogglePerEntry（单条独立开关）或 hookToggleGlobal（全局总开关）
+        /// 钩子页启停粒度：hookToggleGlobal（全局总开关）或按条单独启停
         @Zeroed var hookToggle = ""
         /// 这种工具另有的配置页（HarnessPage 的值）；不认识的不列
         @Zeroed var pages: [String] = []
@@ -134,7 +133,6 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var description = ""
         @Zeroed var risk = ""
 
-        static let riskSafe = "safe"
         static let riskPlan = "plan"
         static let riskEdits = "edits"
         static let riskAuto = "auto"

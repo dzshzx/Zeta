@@ -500,3 +500,24 @@ func TestReportListsDiscoveredAccounts(t *testing.T) {
 		t.Errorf("来源 = %s，want agy:agy,claude,claude-b,codex,codex:codex,work", got)
 	}
 }
+
+func TestClaudeLoadAccountLineFiltersByTool(t *testing.T) {
+	rows := map[string][]accountRow{}
+	lines := []string{
+		`{"ts":1795299999.0,"session_id":"s0","account":"claude"}`,
+		`{"ts":1795300000.5,"tool":"claude","session_id":"s1","account":"claude-b","source":"startup"}`,
+		`{"ts":1795300001.5,"tool":"claude","session_id":"s1","account":"gateway","target":true,"source":"resume"}`,
+		`{"ts":1795300002.0,"tool":"codex","session_id":"s1","account":"codex"}`,
+	}
+	for _, line := range lines {
+		if err := primary.loadAccountLine([]byte(line), rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := rows[jsonText("s0")]; len(r) != 1 || r[0].account != "claude" {
+		t.Errorf("历史无 tool 行读出 = %+v，期望 claude", r)
+	}
+	if r := rows[jsonText("s1")]; len(r) != 2 || r[0].account != "claude-b" || r[1].account != targetSource {
+		t.Errorf("读出 = %+v，期望 claude-b 再 %s（忽略 codex 行）", r, targetSource)
+	}
+}

@@ -156,7 +156,7 @@ type subagentStatus struct {
 	Skipped  int           `json:"skipped"`
 	// Outcome 是结局：completed、failed、stopped；还没结束时省掉
 	Outcome string `json:"outcome,omitempty"`
-	// State 是查看页显示的状态（sessionproto 的 Subagent*），见 subagentState
+	// State 是查看页显示的状态（sessionproto 的 Subagent*），见 subagentStateWithWaiting
 	State string `json:"state"`
 	// SwarmStatus 是 swarm 成员在协同工作板上的状态（working、waiting、killed），客户端照看板的说法显示；不是成员时省掉
 	SwarmStatus string `json:"swarm_status,omitempty"`
@@ -1106,13 +1106,9 @@ func (r *recent) put(key, value string) {
 	}
 }
 
-// subagentState 是查看页显示的状态（sessionproto 的 Subagent*），客户端只把它换成文案：在跑优先；还没读到记录时是正在读取，
-// 读失败了是 read_failed；记录文件没有时是 missing；再看结局；swarm 成员在看板上等着被唤醒的是 waiting；
+// subagentStateWithWaiting 计算查看页显示的状态（sessionproto 的 Subagent*），客户端只把它换成文案：在跑优先；还没读到记录时是正在读取，
+// 读失败了是 read_failed；记录文件没有时是 missing；再看结局；swarm 成员或执行树节点（nodeWaiting）在等着被唤醒的是 waiting；
 // 其余不在跑又不知道结局的，是进程没等它做完就没了。
-func subagentState(s subagentStatus) string {
-	return subagentStateWithWaiting(s, false)
-}
-
 func subagentStateWithWaiting(s subagentStatus, nodeWaiting bool) string {
 	switch {
 	case s.Running:

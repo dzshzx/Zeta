@@ -605,7 +605,7 @@ func TestSubagentState(t *testing.T) {
 		{subagentStatus{Loaded: true, Failure: "上次读不了"}, "unfinished"},
 		{subagentStatus{Loaded: true, Outcome: "别的"}, "unfinished"},
 	} {
-		if got := subagentState(c.s); got != c.want {
+		if got := subagentStateWithWaiting(c.s, false); got != c.want {
 			t.Errorf("%+v：%q，要 %q", c.s, got, c.want)
 		}
 	}

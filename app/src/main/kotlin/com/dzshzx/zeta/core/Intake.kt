@@ -12,7 +12,7 @@ enum class IntakeSource {
 /**
  * 从外面送进对话的东西：别的应用分享来的文字和文件（ACTION_SEND / SEND_MULTIPLE）、 用 Zeta 打开的文件（ACTION_VIEW），或者一张截屏。
  *
- * 先定放进哪个对话（[offerIntake]：新对话，或者接着最近那个），再由那个对话的输入栏取走（[ConversationHub.incoming]）：
+ * 先定放进哪个对话（[offerIntake]：新对话，或者接着最近那个），再由那个对话的输入栏取走（[ConversationStore.incoming]）：
  * 文字进输入框，图片成图片附件，别的文件复制进 Linux 成文件附件。都不自动发送，用户补一句话再发。
  */
 class Intake(

@@ -70,16 +70,14 @@ struct DeviceSettingsView: View {
                 LabeledContent("默认工作目录", value: info.defaultCwd.isEmpty ? info.home : info.defaultCwd)
             }
             .tint(.primary)
-            if info.via != "debian" {
-                loginKeyPicker(info)
-            }
+            loginKeyPicker(info)
             Picker("新对话默认工具", selection: defaultHarnessBinding(info)) {
                 ForEach(model.harnesses(on: id), id: \.name) { item in
                     Text(item.names.title).tag(item.name)
                 }
             }
         } footer: {
-            if info.via != "debian", isSelectedKeyInvalid(info) {
+            if isSelectedKeyInvalid(info) {
                 Text("导入的密钥已失效，请重新导入").foregroundStyle(.red)
             }
         }

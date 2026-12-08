@@ -2,7 +2,6 @@ package hostlink
 
 import (
 	"bufio"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,8 +13,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/debiantest"
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/client/sshtest"
-	"golang.org/x/crypto/ssh"
 )
 
 type fakeDebianFixture struct {
@@ -369,85 +366,6 @@ exec /bin/sh -c "$last"
 	if !strings.Contains(text, "-o ControlPath=~/.ssh/zeta-%C -O exit -- prod-box") ||
 		!strings.Contains(text, "-o ControlPath=~/.ssh/zeta-%C -O exit -- other-box") {
 		t.Errorf("CloseMasters calls missing:\n%s", text)
-	}
-}
-
-func TestDebianOpenSSHEnvIntegration(t *testing.T) {
-	f := newFakeDebian(t)
-	sshDir := filepath.Join(f.home, ".ssh")
-	confD := filepath.Join(sshDir, "conf dir")
-	if err := os.MkdirAll(confD, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	signer, pemText := sshtest.NewKeyPEM(t, "")
-	keyPath := filepath.Join(sshDir, "id_zeta")
-	if err := os.WriteFile(keyPath, []byte(pemText), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	mainCfg := "Include conf.d/*.conf\nHost alpha *\n  HostName 10.1.2.3\n  User dev\n  Port 2200\n  IdentityFile ~/.ssh/id_zeta\n"
-	if err := os.MkdirAll(filepath.Join(sshDir, "conf.d"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(mainCfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sshDir, "conf.d", "01.conf"), []byte("Include ../config\nHost beta gamma\n  HostName 10.1.2.4\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(confD, "space.conf"), []byte("Host spaced\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	env := NewDebianOpenSSHEnv(f.env)
-	if !env.IsFile(keyPath) || env.IsFile(filepath.Join(sshDir, "no-such-file")) {
-		t.Fatal("IsFile mismatch")
-	}
-	if _, err := env.ReadFile(filepath.Join(sshDir, "no-such-file")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("missing ReadFile err = %v, want os.ErrNotExist", err)
-	}
-	matches, err := env.Glob(filepath.Join(confD, "*.conf"))
-	if err != nil || !reflect.DeepEqual(matches, []string{filepath.Join(confD, "space.conf")}) {
-		t.Fatalf("Glob with space = %v, err=%v", matches, err)
-	}
-	// 命令注入字符串在 Glob 中绝不能被执行
-	marker := filepath.Join(f.dir, "pwned")
-	if _, err := env.Glob(filepath.Join(confD, "$(touch "+marker+")*")); err != nil {
-		t.Fatalf("Glob injection test err=%v", err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("Glob executed command substitution!")
-	}
-
-	// OpenSSH.ConfigHosts + OpenSSH.Resolve 端到端集成（真实 ssh -G 按 /etc/passwd 找 ~/.ssh/config，所以测试里传 -F）
-	o := f.env.OpenSSH()
-	aliases, err := o.ConfigHosts()
-	if err != nil {
-		t.Fatalf("ConfigHosts: %v", err)
-	}
-	if want := []string{"alpha", "beta", "gamma"}; !reflect.DeepEqual(aliases, want) {
-		t.Fatalf("ConfigHosts = %v, want %v", aliases, want)
-	}
-	o.Config = filepath.Join(sshDir, "config")
-	route, err := o.Resolve("alpha", "")
-	if err != nil {
-		t.Fatalf("Resolve(alpha): %v", err)
-	}
-	if route.Target.String() != "dev@10.1.2.3:2200" || len(route.Signers) != 1 {
-		t.Fatalf("route = %+v", route)
-	}
-	if ssh.FingerprintSHA256(route.Signers[0].PublicKey()) != ssh.FingerprintSHA256(signer.PublicKey()) {
-		t.Fatal("resolved wrong signer via DebianOpenSSHEnv")
-	}
-
-	// 非零退出码映射到配置错误而非「未找到客户端」
-	badSSH := "#!/bin/sh\necho 'Bad configuration option: oops' >&2\nexit 255\n"
-	if err := os.WriteFile(filepath.Join(f.binDir, "bad-ssh"), []byte(badSSH), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	oBad := &sshlink.OpenSSH{Home: f.home, LocalUser: "zeta", SSH: "bad-ssh", Env: env}
-	var sshErr *sshlink.Error
-	if _, err := oBad.Resolve("alpha", ""); !errors.As(err, &sshErr) || sshErr.Code != sshlink.CodeConfigInvalid || !strings.Contains(sshErr.Detail, "Bad configuration option") {
-		t.Fatalf("bad ssh exit error = %v, want CodeConfigInvalid", err)
 	}
 }
 

@@ -86,7 +86,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -610,7 +609,6 @@ internal fun ArtifactDocumentPage(
     MiuixPageScaffold(
         title = item.name,
         onBack = onBack,
-        topBarStyle = MiuixTopBarStyle.Small,
         isContentScrolled = scrolled,
         actions = {
             ArtifactDocumentTopBarMenu(

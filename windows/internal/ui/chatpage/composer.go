@@ -126,11 +126,9 @@ func (a *Page) attachMenu(c *ui.Context) {
 	})
 }
 
-// send 处理裸设置命令，或发出输入框里的 text 和待发的附件：没东西可发、对话没打开或起不了进程时不发，返回 false（输入框不清）。
-// 发出去的附件从输入栏拿掉；没发出去时原因显示在输入栏上方，字和附件放回输入栏。
-func (a *Page) send(text string) bool { return a.sendWith(text, nil) }
-
-// sendWith 在校验通过、发起异步发送之前先调用 clear 清空输入框，避免发送同步失败回填后又被外层清空。
+// sendWith 处理裸设置命令，或发出输入框里的 text 和待发的附件：没东西可发、对话没打开或起不了进程时不发，返回 false（输入框不清）。
+// 校验通过、发起异步发送之前先调用 clear 清空输入框，避免发送同步失败回填后又被外层清空；
+// 发出去的附件从输入栏拿掉，没发出去时原因显示在输入栏上方，字和附件放回输入栏。
 func (a *Page) sendWith(text string, clear func()) bool {
 	p := a.pane
 	if p == nil || p.src.Conv == nil || p.src.CwdProblem != nil || !sendable(p, text) {

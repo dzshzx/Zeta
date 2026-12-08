@@ -203,9 +203,6 @@ internal object HubDevicesDecoder {
             )
         }
 
-    fun decodeRemoteHost(obj: JsonObject): RemoteHost? =
-        toRemoteHost(HubWireJson.decode(DeviceWire.serializer(), obj, "device"))
-
     private fun toRemoteHost(wire: DeviceWire): RemoteHost? {
         val id = wire.id.takeIf { it.isNotEmpty() && it != Backends.LOCAL } ?: return null
         val via =

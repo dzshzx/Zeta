@@ -1,10 +1,10 @@
 # Zeta 架构与模块说明
 
-Zeta 是面向多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）的跨平台原生客户端，主力场景是经 SSH 连接远程 Linux 主机开发，Android 端另提供手机操作与可选的本机 Debian 环境。
+Zeta 是面向多个 Code Agent（Claude Code、Antigravity CLI `agy` 与 Codex CLI `codex`）的跨平台原生客户端，主力场景是经 SSH 连接远程 Linux 主机开发，Android 端另提供手机操作与可选的本机 Debian 环境。
 
 ## 职责划分
 
-- **多端共有（Go 核心与中枢）**：远程 Linux（或手机本机 Debian）的双工具会话管理、工具配置页、MCP、Swarm、子代理与后台任务、账号额度与中转、诊断、终端交接。逻辑统一写在 Go 核心与中枢（`helper/`、`client/`、`hub/`，详见 `docs/core.md`），各端只保留原生界面。
+- **多端共有（Go 核心与中枢）**：远程 Linux（或手机本机 Debian）的多工具会话管理、工具配置页、MCP、Swarm、子代理与后台任务、账号额度与中转、诊断、终端交接。逻辑统一写在 Go 核心与中枢（`helper/`、`client/`、`hub/`，详见 `docs/core.md`），各端只保留原生界面。
 - **Android 独有（`app/`）**：手机操作与后台虚拟屏、悬浮层、语音与数字助理、定时任务与通知触发、超级岛、存储与备份、本机 Debian 环境。正式版包名 `com.dzshzx.zeta`，测试版 `com.dzshzx.zeta.dev`。
 - **Windows（`windows/`）与 iOS（`ios/`）**：覆盖远程主机开发与各自桌面/移动端原生体验。
 
@@ -13,7 +13,7 @@ Zeta 是面向多个 Code Agent（Claude Code 与 Antigravity CLI `agy`）的跨
 产品与版本红线见 `AGENTS.md`「架构与产品红线」。各端按以下边界分工：
 
 - 各端采用原生界面框架：Android 为 Kotlin + Jetpack Compose + Miuix（补充件与用法见 `docs/ui.md`），Windows 为 Go + mygo，iOS 为 Swift + SwiftUI。
-- 第三方模型供应商统一作为各工具原生的「中转」接入；工具配置页按 `harness` 直接读写各工具真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
+- 第三方模型供应商统一作为各工具原生的「中转」接入；工具配置页按 `harness` 直接读写各工具真实配置文件（`~/.claude`、`~/.gemini`、`~/.codex`、`AGENTS.md`）。
 - SSH 直连远程主机无需 root；Android 本机 Debian、手机操作与一键授权以设备已具备 root 为前提。
 
 ## 模块与文档导航

@@ -573,8 +573,8 @@ func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	}
 }
 
-// 本机 Debian 的几个方法经桥接收发：没装好时 local 与经 Debian 的设备不可用（说原因）、直连可用；local.set_env 的参数照样带进去、
-// 装好后 ready；local.clear_env 以后不可用。换环境时哪些对话留着由中枢的 TestRedetectingDebianKeepsDirectConversations 测。
+// 本机 Debian 的几个方法经桥接收发：没装好时经 Debian 的设备在状态快照里标明不可用原因、直连可用；
+// local.set_env 装好后 local 与经 Debian 的设备均为可用且 ready；local.clear_env 以后恢复不可用。
 func TestBridgeLocalEnvStatus(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
@@ -583,6 +583,16 @@ func TestBridgeLocalEnvStatus(t *testing.T) {
 	h.call("add", map[string]any{"token": dp.Token})
 	bp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-host", "via": sshlink.ViaDebian}))
 	h.call("add", map[string]any{"token": bp.Token})
+
+	findDevice := func(st mobile.State, id string) (mobile.Device, bool) {
+		for _, d := range st.Devices {
+			if d.ID == id {
+				return d, true
+			}
+		}
+		return mobile.Device{}, false
+	}
+
 	var directID, debID string
 	st0, _ := h.fullState()
 	for _, d := range st0.Devices {
@@ -594,17 +604,14 @@ func TestBridgeLocalEnvStatus(t *testing.T) {
 		}
 	}
 
-	usable := func(id string) mobile.DeviceUsable {
-		return decodeAs[mobile.DeviceUsable](t, h.call("device.usable", map[string]any{"id": id}))
+	if _, ok := findDevice(st0, settings.Local); ok {
+		t.Fatalf("local should not appear before set_env: %+v", st0.Devices)
 	}
-	if u := usable(settings.Local); u.Usable || u.Unavailable == "" {
-		t.Fatalf("local usable before env: %+v", u)
+	if d, ok := findDevice(st0, debID); !ok || !d.NeedsDebian || d.Unavailable == "" {
+		t.Fatalf("ViaDebian device before env: ok=%v dev=%+v", ok, d)
 	}
-	if u := usable(debID); u.Usable || u.Unavailable == "" {
-		t.Fatalf("ViaDebian usable before env: %+v", u)
-	}
-	if u := usable(directID); !u.Usable || u.Unavailable != "" {
-		t.Fatalf("ViaDirect should be usable: %+v", u)
+	if d, ok := findDevice(st0, directID); !ok || d.NeedsDebian || d.Unavailable != "" {
+		t.Fatalf("ViaDirect device before env: ok=%v dev=%+v", ok, d)
 	}
 
 	st := decodeAs[mobile.LocalStatus](t, h.call("local.set_env", map[string]any{
@@ -614,19 +621,30 @@ func TestBridgeLocalEnvStatus(t *testing.T) {
 		"gid":    1000,
 		"home":   "/home/zeta",
 	}))
-	if !st.Ready {
+	if !st.Ready || st.Unavailable != "" {
 		t.Fatalf("local not ready after set_env: %+v", st)
 	}
-	if u := usable(debID); !u.Usable {
-		t.Fatalf("ViaDebian unusable after set_env: %+v", u)
+	st1, _ := h.fullState()
+	if d, ok := findDevice(st1, settings.Local); !ok || !d.NeedsDebian || d.Unavailable != "" {
+		t.Fatalf("local device after set_env: ok=%v dev=%+v", ok, d)
+	}
+	if d, ok := findDevice(st1, debID); !ok || d.Unavailable != "" {
+		t.Fatalf("ViaDebian device after set_env: ok=%v dev=%+v", ok, d)
 	}
 
 	cleared := decodeAs[mobile.LocalStatus](t, h.call("local.clear_env", nil))
 	if cleared.Ready || cleared.Unavailable == "" {
 		t.Fatalf("expected local unusable after clear_env: %+v", cleared)
 	}
-	if u := usable(settings.Local); u.Usable {
-		t.Fatalf("local usable after clear_env: %+v", u)
+	st2, _ := h.fullState()
+	if _, ok := findDevice(st2, settings.Local); ok {
+		t.Fatalf("local should be removed after clear_env: %+v", st2.Devices)
+	}
+	if d, ok := findDevice(st2, debID); !ok || d.Unavailable == "" {
+		t.Fatalf("ViaDebian device after clear_env: ok=%v dev=%+v", ok, d)
+	}
+	if d, ok := findDevice(st2, directID); !ok || d.Unavailable != "" {
+		t.Fatalf("ViaDirect device after clear_env: ok=%v dev=%+v", ok, d)
 	}
 }
 

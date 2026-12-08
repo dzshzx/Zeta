@@ -284,8 +284,6 @@ object SettingsBackupCore {
     private val byKey = specs.associateBy { it.key }
     private val pretty = Json { prettyPrint = true }
 
-    fun specFor(key: String): BackupKeySpec = byKey.getValue(key)
-
     /** 导出：存储快照 → 备份文件的 JSON 文本。只含 [specs] 里的项；没存过且不可空的项不写。 */
     fun export(prefs: Map<String, *>, app: String, exportedAt: String): String {
         val settings = buildJsonObject {

@@ -184,8 +184,8 @@ func TestDraftBookImageCoalescingAndFailedWritePreservesPending(t *testing.T) {
 	})
 }
 
-// UIDrafts 模式：SetActiveKey 只排除当前会话的行预览，不动草稿记录；SaveRecord 与 Rekey 完整保留磁盘图片。
-func TestDraftBookUIDraftsSetActiveKeySaveAndRekey(t *testing.T) {
+// UIDrafts 模式：SaveRecord 与 Rekey 完整保留磁盘图片，RowPreview 反映重命名后的草稿预览，保存空草稿清理磁盘图片。
+func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 	store, dir := openTestDraftStore(t)
 	b := NewDraftBook(DraftBookOptions{Store: store})
 
@@ -197,23 +197,19 @@ func TestDraftBookUIDraftsSetActiveKeySaveAndRekey(t *testing.T) {
 	}, map[string][]byte{"img-1": []byte("abc")}); wait != nil {
 		wait()
 	}
-
-	// 对话拿到会话号 s1：UIDrafts 只调 SetActiveKey("s1")，不动 NewKey 记录
-	b.SetActiveKey("s1")
 	if _, ok := b.Record(drafts.NewKey); !ok {
-		t.Fatal("SetActiveKey 不应删掉 NewKey 草稿")
+		t.Fatal("SaveRecord 后应能读到 NewKey 草稿")
 	}
 
 	// Rekey 将 NewKey 挪到 s1，图片保留
 	if wait := b.Rekey(drafts.NewKey, "s1"); wait != nil {
 		wait()
 	}
-	if _, ok := b.RowPreview("s1"); ok {
-		t.Fatal("当前活跃会话不应显示行预览")
+	if _, ok := b.Record(drafts.NewKey); ok {
+		t.Fatal("Rekey 后不应保留旧键 NewKey")
 	}
-	b.SetActiveKey("s2")
 	if preview, ok := b.RowPreview("s1"); !ok || preview != "带图草稿" {
-		t.Fatalf("切走后应显示 s1 预览：ok=%v preview=%q", ok, preview)
+		t.Fatalf("Rekey 后应显示 s1 预览：ok=%v preview=%q", ok, preview)
 	}
 	if data, err := store.Image("img-1"); err != nil || string(data) != "abc" {
 		t.Fatalf("Rekey 后图片丢失：%q %v", data, err)

@@ -42,12 +42,6 @@ const maxDownload = 12 << 20
 // imageHTTP 是下载网络图片用的客户端。
 var imageHTTP = &http.Client{Timeout: imageTimeout}
 
-// LinkedImageLoader 是不带对话回退的回答图片读取办法（用于无对话上下文的调用）；
-// 传入对话时用 MarkdownImageLoader，在主机文件被删或移走时自动回退到最近一次 ReadFrom 同路径的工具图。
-func (h *Hub) LinkedImageLoader(backend string) func(url string) ([]byte, error) {
-	return h.MarkdownImageLoader(backend, nil, "")
-}
-
 // MarkdownImageLoader 是聊天列表（主对话或子代理）取回答内 Markdown 图片的办法（在后台 goroutine 上调用）：
 // http、https 的网址从本机下载（超过 maxDownload 的不要）；其余是设备 backend 上的路径，经核心的 images.file 读取，
 // 读取失败且 conv 非空时，在对话主列表或 subagentID 对应的子代理列表里找最近一次 ReadFrom 同路径的工具图回退。

@@ -83,13 +83,7 @@ private fun luma(color: Color): Float =
 /** 和页面明暗几乎一样的颜色（深色下的近黑、浅色下的近白）铺不出看得见的淡底，换算时按这个差算，比例不至于大到失控。 */
 private const val MinLumaGap = 0.05f
 
-// 几种强调色：文件类型、提示条、公式等要和主题蓝区分时用。Miuix 的配色里没有这些槽。
-val Colors.accentBlue: Color
-    get() = Color(0xFF3482FF)
-
-val Colors.accentCyan: Color
-    get() = Color(0xFF00A6C8)
-
+/** 强调紫：重要提示块、用户接管态等要和主题蓝区分时用。Miuix 的配色里没有这一槽。 */
 val Colors.accentPurple: Color
     get() = Color(0xFF8C5CF5)
 

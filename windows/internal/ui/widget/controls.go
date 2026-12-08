@@ -50,7 +50,7 @@ func DialogButton(c *ui.Context, label string, style Style) ui.Element {
 
 func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element {
 	k := Of(c)
-	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（同 COUI 的 disabled 透明度）：调用方往往是建好按钮以后才设
+	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（disabled 透明度 0.5）：调用方往往是建好按钮以后才设
 	// Disabled，这里建按钮时还看不出来
 	b := ui.ButtonBase(c).Label(label).Radius(RadiusPill).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	size := float32(SizeBodyS)

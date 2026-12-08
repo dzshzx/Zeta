@@ -88,37 +88,23 @@ func TestDeviceRename(t *testing.T) {
 	failed(t, c, "device.rename", map[string]string{"id": "gone", "name": "x"})
 }
 
-// 默认工作目录：先到设备上核对，进得去才存（~ 换成家目录）；进不去答原因不存；「连接」关着时答核对不了，由界面决定仍然保存。
+// 默认工作目录：经 device.setcwd 保存（~ 换成家目录）；相对路径或不存在的设备报错；「连接」关着时仍可保存。
 func TestDeviceCwd(t *testing.T) {
-	c, d := newCore(t)
-	d.DirProblems = map[string]error{"/srv/no": errors.New("进不去")}
+	c, _ := newCore(t)
 	id := addBareDevice(t, c)
 	home := device(t, c, id).Home
 
-	got := call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": id, "path": "~/work/"})
-	if got.Path != home+"/work" || got.Problem != "" || got.Unchecked != "" || got.Off {
-		t.Fatalf("进得去的 %+v", got)
-	}
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": id, "path": "~/work/"})
 	if cwd := device(t, c, id).DefaultCwd; cwd != home+"/work" {
 		t.Fatalf("没存上：%q", cwd)
 	}
-	got = call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": id, "path": "/srv/no"})
-	if cwd := device(t, c, id).DefaultCwd; got.Problem != "进不去" || cwd != home+"/work" {
-		t.Fatalf("进不去的 %+v，存着 %q", got, cwd)
-	}
-	failed(t, c, "device.checkcwd", map[string]string{"id": id, "path": "rel"})
+	failed(t, c, "device.setcwd", map[string]string{"id": id, "path": "rel"})
+	failed(t, c, "device.setcwd", map[string]string{"id": "gone", "path": "/opt"})
 
 	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})
-	got = call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": id, "path": "/opt"})
-	if !got.Off || device(t, c, id).DefaultCwd != home+"/work" {
-		t.Fatalf("关着时 %+v", got)
-	}
 	call[map[string]bool](t, c, "device.setcwd", map[string]string{"id": id, "path": "/opt"})
 	if cwd := device(t, c, id).DefaultCwd; cwd != "/opt" {
-		t.Fatalf("仍然保存后 %q", cwd)
-	}
-	if checked := d.Checked(); len(checked) != 2 {
-		t.Fatalf("到设备上核对了 %q", checked)
+		t.Fatalf("离线保存后 %q", cwd)
 	}
 }
 
@@ -361,7 +347,7 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	}
 }
 
-// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd 或 device.checkcwd），必须持久化保存，
+// 用户主动把本机目录设成与当前推导默认值相同时（经 device.setcwd），必须持久化保存，
 // 后续 Linux 环境默认目录改变时保持用户所选。
 func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	c, _ := newCore(t)
@@ -371,15 +357,12 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	}
 	call[LocalStatus](t, c, "local.set_env", env)
 
-	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并保存
-	chk := call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
-	if chk.Path != "/home/zeta/a" || chk.Problem != "" || chk.Unchecked != "" || chk.Off {
-		t.Fatalf("checkcwd same-as-default = %+v", chk)
-	}
+	// 1. 经 device.setcwd 保存与当前推导默认值相同的目录，必须持久化
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
 	var saved string
 	c.Do(func() { saved = c.hub.LocalCwd() })
 	if saved != "/home/zeta/a" {
-		t.Fatalf("checkcwd did not save local cwd equal to default: got %q", saved)
+		t.Fatalf("setcwd did not save local cwd equal to default: got %q", saved)
 	}
 
 	// Linux 环境默认目录变化后，用户主动保存的目录保持不变

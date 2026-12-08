@@ -10,10 +10,9 @@ import (
 
 // 弹出菜单与触发按钮之间保留 6 DIP 间距，不再因上下 Margin 抵消而零间距粘连。
 func TestMenuButtonPopupGap(t *testing.T) {
-	open := true
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Fill().Padding(40).Children(func() {
-			MenuButtonOpen(c, &open, func(tr ui.Element) {
+			MenuButton(c, func(tr ui.Element) {
 				tr.Label("打开菜单").Size(80, 32)
 			}, func(m *Menu) {
 				m.Item("第一项")
@@ -27,6 +26,10 @@ func TestMenuButtonPopupGap(t *testing.T) {
 	if !ok {
 		t.Fatal("未找到菜单触发器")
 	}
+	if err := tt.Click("打开菜单"); err != nil {
+		t.Fatalf("点击菜单触发器失败：%v", err)
+	}
+	tt.Frame()
 	first, ok := tt.Find("第一项")
 	if !ok {
 		t.Fatalf("菜单未展开：%q", tt.Texts())

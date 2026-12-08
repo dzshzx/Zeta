@@ -4115,10 +4115,6 @@
       }
     }
   },
-  "coreHubNoRemote": "尚未添加远程设备，请前往设置添加",
-  "@coreHubNoRemote": {
-    "description": "手机本机没有 Linux 环境、也没有远程设备时。 ¦"
-  },
   "coreHubNoLinuxEnv": "尚未配置 Linux 环境，请前往设置检查",
   "@coreHubNoLinuxEnv": {
     "description": "手机本机的 Linux 环境还没装好。 ¦"
@@ -5578,10 +5574,6 @@
   "setupAgentsNew": "新建 Subagent",
   "@setupAgentsNew": {
     "description": "Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。"
-  },
-  "setupClaudeClose": "关闭",
-  "@setupClaudeClose": {
-    "description": "Subagent 详情框的关闭按钮。"
   },
   "setupAgentsDeleteTitle": "删除 Subagent",
   "@setupAgentsDeleteTitle": {
@@ -12420,15 +12412,6 @@
       }
     }
   },
-  "tasksStripRunningWithSwarm": "后台任务 · {running} 个运行中 · 协同工作板",
-  "@tasksStripRunningWithSwarm": {
-    "description": "聊天页任务条同时有普通后台任务和协同工作板时的标题。",
-    "placeholders": {
-      "running": {
-        "type": "int"
-      }
-    }
-  },
   "tasksEntrySwarm": "{count} 个协同工作板",
   "@tasksEntrySwarm": {
     "description": "侧栏后台运行入口里协同工作板的个数。",
@@ -12643,10 +12626,6 @@
   "dirPickerPathHint": "输入目录路径",
   "@dirPickerPathHint": {
     "description": "远程目录选择器路径输入框为空时的占位提示。"
-  },
-  "dirPickerNotAbsolute": "请输入以 / 开头的绝对路径",
-  "@dirPickerNotAbsolute": {
-    "description": "远程目录选择器路径栏输入的不是绝对路径时的报错。"
   },
   "dirPickerUncheckedTitle": "无法核对这个目录",
   "@dirPickerUncheckedTitle": {

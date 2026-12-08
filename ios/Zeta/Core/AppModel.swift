@@ -311,7 +311,7 @@ extension AppModel {
 
     /// 当前绑定了指定导入密钥的设备清单。
     func hostsUsingKey(_ id: String) -> [DeviceInfo] {
-        devices.filter { $0.via != "debian" && $0.key == id }
+        devices.filter { $0.key == id }
     }
 
     /// 该导入密钥的私钥内容是否在钥匙串中可读且已成功加载。

@@ -69,17 +69,8 @@ struct Device: Decodable, Sendable, Identifiable, Hashable {
     let home: String
     let off: Bool
     let fingerprint: String
-    /// 这台设备是否依赖手机本机 Debian 环境；旧中枢没有时为 false。
-    private let rawNeedsDebian: Bool?
     /// 这台的工具描述（叫法已按界面语言说好）；旧中枢没有时为 nil
     let harnesses: [HarnessInfo]?
-
-    var needsDebian: Bool { rawNeedsDebian ?? false }
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, target, home, off, fingerprint, harnesses
-        case rawNeedsDebian = "needs_debian"
-    }
 }
 
 struct SessionRow: Decodable, Sendable, Hashable {

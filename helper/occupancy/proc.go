@@ -145,15 +145,6 @@ func (osProc) Signal(pid int, sig syscall.Signal) error {
 	return syscall.Kill(pid, sig)
 }
 
-// ProcessRunning 报告进程 pid 是否仍在运行（不含僵尸）且启动时刻仍为 start。
-func ProcessRunning(pid int, start string) bool {
-	if pid <= 0 {
-		return false
-	}
-	st, ok := (osProc{}).Stat(pid)
-	return ok && st.alive() && st.Start == start
-}
-
 // IsSessionCmdline 报告命令行 argv 是否属于 Claude Code、Antigravity、Codex 的会话进程或 host-run 托管守护进程。
 func IsSessionCmdline(argv []string) bool {
 	if len(argv) == 0 {

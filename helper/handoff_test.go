@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -201,7 +202,7 @@ func TestSessionStartHookReleasesOnResume(t *testing.T) {
 	run := func(input string) string {
 		var buf strings.Builder
 		o := fsutil.NewEmitter(&buf)
-		if err := sessions.CmdSessionStart(e, o, strings.NewReader(input)); err != nil {
+		if err := sessions.CmdSessionStartWithStderr(e, o, strings.NewReader(input), io.Discard); err != nil {
 			t.Fatal(err)
 		}
 		o.Flush()
@@ -227,7 +228,7 @@ func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
 	run := func(input string) string {
 		var buf strings.Builder
 		o := fsutil.NewEmitter(&buf)
-		if err := sessions.CmdSessionStart(e, o, strings.NewReader(input)); err != nil {
+		if err := sessions.CmdSessionStartWithStderr(e, o, strings.NewReader(input), io.Discard); err != nil {
 			t.Fatal(err)
 		}
 		o.Flush()

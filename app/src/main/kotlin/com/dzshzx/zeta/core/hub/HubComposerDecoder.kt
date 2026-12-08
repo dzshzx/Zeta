@@ -19,9 +19,7 @@ import com.dzshzx.zeta.core.hub.wire.SavedPromptWire
 import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /** `drafts.list` / `drafts.save` / `drafts.rekey` / `drafts.forget` 的解码结果。 */
 internal data class HubDraftsReply(
@@ -113,12 +111,6 @@ internal object HubComposerDecoder {
 
     fun decodePathKindStrings(list: List<String?>?): List<PathKind> =
         list.orEmpty().map(::toPathKind)
-
-    fun decodePathKinds(array: JsonArray?): List<PathKind> =
-        array.orEmpty().map { element ->
-            val raw = (element as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
-            toPathKind(raw)
-        }
 
     private fun toPathKind(raw: String?): PathKind =
         when (raw) {

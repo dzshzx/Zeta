@@ -34,13 +34,9 @@ func LeanItem(it *Item, stripImageData, leanSteps bool) *Item {
 	return &lean
 }
 
-// LeanStep 生成仅用于出站推送的精简 Step 浅拷贝（不修改原 Step）：
-// 非直连手机工具一律置空 Input；直连手机工具（PhoneTool != "" && len(PhoneArgs) == 0）保留不超过 4 KiB 的紧凑参数。
-func LeanStep(s *Step) *Step {
-	return LeanStepWith(s, false, true)
-}
-
-// LeanStepWith 生成仅用于出站推送的精简 Step 浅拷贝；不需要裁剪图片或精简入参时返回原指针。
+// LeanStepWith 生成仅用于出站推送的精简 Step 浅拷贝（不修改原 Step）：
+// stripImageData 为真时剥离实时图片原文（Data），leanInput 为真时非直连手机工具置空 Input、
+// 直连手机工具（PhoneTool != "" && len(PhoneArgs) == 0）保留不超过 4 KiB 的紧凑参数；都不需要时返回原指针。
 func LeanStepWith(s *Step, stripImageData, leanInput bool) *Step {
 	if s == nil {
 		return nil

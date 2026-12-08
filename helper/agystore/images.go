@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // SavedImage 是 Zeta 为 agy 会话保存的一张用户上传图片记录（存于 brain/<id>/.zeta_images.json）。
@@ -94,7 +96,7 @@ func ReadSavedImage(agyDir, id, ref string) (mediaType, data string, err error) 
 	if err != nil {
 		return "", "", err
 	}
-	mt := mimeForExt(filepath.Ext(name))
+	mt := cmp.Or(sessionproto.ImageMimeByExt(name), "image/png")
 	for _, entry := range ReadUserImages(agyDir, id) {
 		if entry.File == name && entry.MediaType != "" {
 			mt = entry.MediaType
@@ -114,18 +116,5 @@ func extForMime(mt string) string {
 		return ".gif"
 	default:
 		return ".png"
-	}
-}
-
-func mimeForExt(ext string) string {
-	switch strings.ToLower(ext) {
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	default:
-		return "image/png"
 	}
 }

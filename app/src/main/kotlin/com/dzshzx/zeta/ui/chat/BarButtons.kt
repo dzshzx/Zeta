@@ -77,6 +77,3 @@ fun BarMenuButton(
         AnchoredMenu(show = expanded, entries = entries, onDismiss = { expanded = false })
     }
 }
-
-/** 兼容本包测试对 [com.dzshzx.zeta.ui.components.miuix.SafeMarginPosition] 的引用。 */
-typealias SafeMarginPosition = com.dzshzx.zeta.ui.components.miuix.SafeMarginPosition

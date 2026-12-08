@@ -102,11 +102,6 @@ func sameCommandHarness(bucketKey, harness string) bool {
 	return harnessdef.For(name).Name() == harnessdef.For(harness).Name()
 }
 
-// RecallFor 是引擎 harness 在工作目录 cwd 上次拿到的命令（已按使用记录重排并剥离内部字段）；没有时用同一引擎最近拿到的那份。
-func (s *CommandStore) RecallFor(harness, cwd string) json.RawMessage {
-	return s.RankFor(harness, s.recallRawFor(harness, cwd))
-}
-
 func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	if s == nil {
 		return nil

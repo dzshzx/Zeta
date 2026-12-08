@@ -145,7 +145,7 @@ object AccessibilityGuard {
     val connected: Boolean
         get() = ZetaAccessibilityService.instance != null
 
-    /** 应用启动时调用一次（ConversationHub 创建时）：开始盯系统设置，并马上查一次。 */
+    /** 应用启动时调用一次（HubHost 启动系统监听时）：开始盯系统设置，并马上查一次。 */
     fun start(context: Context) {
         val appContext = context.applicationContext
         val worker =

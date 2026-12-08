@@ -17,9 +17,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-var commands = []string{"status", "history", "daily", "prices", "segments", "time", "sync", "export", "import", "peer", "record", "hook", "version"}
+var commands = []string{"status", "history", "daily", "prices", "segments", "time", "sync", "export", "import", "peer", "record", "version"}
 
-const usageLine = "usage: zeta-helper usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|hook session-start|version] [选项]\n"
+const usageLine = "usage: zeta-helper usage [status|history|daily|prices|segments|time|sync [主机…]|export|import|record|version] [选项]\n"
 
 func helpText() string {
 	return usageLine + `
@@ -39,7 +39,6 @@ Claude Code、Codex 与 Antigravity 各账号在限额周期内各模型的 toke
   peer                  sync 在对端执行的一边，经 stdin、stdout 与发起方交换数据
   record                从 stdin 读一份 Claude Code 交出的额度（stream-json 的 rate_limit_event、它的
                         rate_limit_info，或 get_usage 的应答），记下 7 天窗口的已用百分比
-  hook session-start    Claude Code 的 SessionStart hook：登记本会话属于哪个账号，不输出
   version               打印版本
 
 选项：
@@ -159,13 +158,6 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 // sync 之后的位置参数是对端主机，其余子命令只接受一个位置参数。
 func setCommand(args *Args, arg string, positional int) error {
 	if positional > 0 {
-		if args.Command == "hook" && positional == 1 {
-			if arg != "session-start" {
-				return fmt.Errorf("argument hook: invalid choice: '%s' (choose from 'session-start')", arg)
-			}
-			args.HookEvent = arg
-			return nil
-		}
 		if args.Command != "sync" {
 			return fmt.Errorf("unrecognized arguments: %s", arg)
 		}
@@ -211,9 +203,6 @@ func setValueOption(args *Args, valued map[string]*string, name, value string) e
 
 // checkOptionCombos 检查选项之间的搭配；segments、time 子命令时由 --since、--until、--split 算出各段边界写进 args.Bounds。
 func checkOptionCombos(args *Args) error {
-	if args.Command == "hook" && args.HookEvent == "" {
-		return errors.New("参数 hook 需要指定事件名（session-start）")
-	}
 	if args.Account != "" && (args.Command != "record" || !isValidSourceName(args.Account)) {
 		return fmt.Errorf("参数 --account 只用于 record，且须为账号名：%q", args.Account)
 	}

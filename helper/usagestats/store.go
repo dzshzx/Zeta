@@ -426,29 +426,20 @@ func eventFromRow(r Row) *Event {
 	}
 }
 
-// RepriceAll 按最新价格表重算来源全部请求的金额。
-func (ctx *Context) RepriceAll(src Source) error {
-	return ctx.reprice(src, "SELECT * FROM events WHERE source=?", false)
-}
-
 // RepriceMissing 只给缺价的请求补算金额。
 func (ctx *Context) RepriceMissing(src Source) error {
-	return ctx.reprice(src, "SELECT * FROM events WHERE source=? AND cost IS NULL", true)
-}
-
-func (ctx *Context) reprice(src Source, query string, onlyPriced bool) error {
 	book, err := ctx.Book(src, true)
 	if err != nil {
 		return err
 	}
 	return ctx.DB.Tx(func() error {
-		rows, err := ctx.DB.Query(query, src.Name())
+		rows, err := ctx.DB.Query("SELECT * FROM events WHERE source=? AND cost IS NULL", src.Name())
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
 			amount, pid := book.Cost(eventFromRow(r))
-			if onlyPriced && amount == nil {
+			if amount == nil {
 				continue
 			}
 			if _, err := ctx.DB.Exec("UPDATE events SET cost=?, price_id=? WHERE id=?", nullable(amount), nullableInt(pid), r.Int("id")); err != nil {

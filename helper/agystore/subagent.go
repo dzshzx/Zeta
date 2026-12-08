@@ -538,11 +538,6 @@ func InspectSubagentProgress(agyDir, parentID, rootID string) SubagentProgress {
 	return defaultAgentTreeReader.InspectProgress(agyDir, parentID, rootID)
 }
 
-// FindChildSubagentMeta 验证 childID 是否属于父会话 parentID 及其后代树，并返回可读描述与类型供重新唤醒跟踪使用。
-func FindChildSubagentMeta(agyDir, parentID, childID string) (description, agentType string, ok bool) {
-	return defaultAgentTreeReader.FindChildMeta(agyDir, parentID, childID)
-}
-
 func sessionIDFromToolUseID(toolUse string) string {
 	rest, ok := strings.CutPrefix(toolUse, "agy-")
 	if !ok {

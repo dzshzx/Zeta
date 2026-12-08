@@ -42,7 +42,7 @@ type Config struct {
 	Device string
 	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state.delta")。
 	Changed func()
-	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/conv.mcp 等）时调；iOS 传 nil 不受影响。
+	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/phone.call 等）时调；iOS 传 nil 不受影响。
 	Event func(Event)
 	// Ports 可选的自定义设备端口集合（Android 子进程注入带管道 SSH 认证与本机 Debian 的端口）；Conn 为 nil 时按 iOS 默认用 KeyStore 构建（不注入 SSHConfig 与 Local）。
 	Ports hub.Ports

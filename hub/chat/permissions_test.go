@@ -57,14 +57,3 @@ func TestSettingsCommandsGatedByPermissionRules(t *testing.T) {
 		t.Fatalf("Codex /config = %q", got)
 	}
 }
-
-func TestNormalizePermissionMode(t *testing.T) {
-	if got := NormalizePermissionMode("manual"); got != "default" {
-		t.Fatalf("NormalizePermissionMode(manual) = %q，期望 default", got)
-	}
-	for _, m := range []string{"default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"} {
-		if got := NormalizePermissionMode(m); got != m {
-			t.Fatalf("NormalizePermissionMode(%q) = %q", m, got)
-		}
-	}
-}

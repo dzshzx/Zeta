@@ -436,7 +436,7 @@ class EnvController(
 
     fun refreshSsh() {
         val config = settings.env ?: return
-        thread(name = "zeta-ssh", isDaemon = true) {
+        thread(name = "zeta-sshd-status", isDaemon = true) {
             val status = sshService.status(config)
             main.post { if (settings.env?.rootfs == config.rootfs) ssh = status }
         }
@@ -447,7 +447,7 @@ class EnvController(
         val config = settings.env ?: return
         if (sshWorking) return
         sshWorking = true
-        thread(name = "zeta-ssh", isDaemon = true) {
+        thread(name = "zeta-sshd-status", isDaemon = true) {
             val problem = runCatching {
                 action(config)
             }

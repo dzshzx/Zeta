@@ -147,14 +147,14 @@ internal fun AccountsEntry(
 }
 
 /**
- * 主机 [backend] 的账号与额度：那台上当前账号的订阅额度（Claude Code 给的，和 /usage 同一份），claude-switch 管着的几个 Claude
- * 账号，切换、添加、移除。 切换改的是那台上 Linux 用户的 Claude Code 登录状态：两个 Zeta 和终端里的 claude 用的都是这一份。各台设备各管各的，
+ * 主机 [backend] 的账号与额度：那台上当前账号的订阅额度（Claude Code 给的，和 /usage 同一份），以及核心内化管理的几个账号与中转
+ * 切换、添加、移除。切换改的是那台上对应工具的登录状态：两个 Zeta 和终端里使用的是同一份存档。各台设备各管各的，
  * 可以登录不同的账号。都经那台的核心做（[AccountService]），手机本机和远程设备一样。
  *
- * 账号和终端里的 claude-switch 是同一份：存在那台的 ~/.local/state/claude-switch 里，每个账号一份登录令牌。
- * 切换前关掉本包闲着的对话进程（内容不丢，下次发消息时接着用新账号）；另一个 Zeta 或终端里开着 Claude Code 时 claude-switch 不让换。
- * 添加账号：核心先把在用的号存档并退出，再在那台上起 Claude Code 的登录（claude auth login），这边打开授权网址、贴回授权码； 新号的名字自动起成
- * claude-b、claude-c 这样。移除只删那台设备上的存档和记录，服务器上的登录还在。
+ * Claude 账号存档与终端里的 `zeta-helper switch` 共用：存在那台的 `~/.local/state/claude-switch`（中转目标存在
+ * `~/.config/claude-switch/targets/`）里，每个账号一份登录令牌。切换前关掉本包闲着的对话进程（内容不丢，下次发消息时接着用新账号）； 另一个 Zeta
+ * 或终端里开着对应工具进程时核心不让换。添加账号：核心先把在用的号存档并退出，再在那台上起对应工具的登录（如 `claude auth login`），
+ * 这边打开授权网址、贴回授权码；新号的名字自动起成 `claude-b`、`claude-c` 这样。移除只删那台设备上的存档和记录，服务器上的登录还在。
  */
 @Composable
 internal fun AccountsScreen(
@@ -357,7 +357,7 @@ private fun QuotaGroup(quota: QuotaService) {
     }
 }
 
-/** 账号：claude-switch 管着的几个账号，在用的标“当前”（登录已失效时换成“重新登录”，点了走添加账号的登录流程），别的点开可以切换或移除；最后是添加账号。 */
+/** 账号：核心管理的几个账号，在用的标“当前”（登录已失效时换成“重新登录”，点了走添加账号的登录流程），别的点开可以切换或移除；最后是添加账号。 */
 @Composable
 private fun AccountsGroup(
     service: AccountService,
@@ -414,7 +414,7 @@ private fun AccountsGroup(
 }
 
 /**
- * 账号一行的说明。名字和终端里 claude-switch 列的一样（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。
+ * 账号一行的说明。名字使用核心存档名（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。
  * 登录失效只在在用的那行写进说明（右边是「重新登录」），别的账号写在右边（[AccountRow]）。
  */
 private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? =

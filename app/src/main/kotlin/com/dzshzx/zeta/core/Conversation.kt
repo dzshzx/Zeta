@@ -311,7 +311,7 @@ class Conversation(
     val recalled: Any?
         get() = slots.localRecalled ?: slots.recalledCore
 
-    /** 和主机的连接断了、正在重连。这时那边的进程照样在跑，这边只是等着：不为它持有唤醒锁（[ConversationHub.onActivityChanged]）。 */
+    /** 和主机的连接断了、正在重连。这时那边的进程照样在跑，这边只是等着：不为它持有唤醒锁（[ConversationStore.onActivityChanged]）。 */
     val offline: Boolean
         get() = slots.everOpened && !slots.released && !slots.connected
 
@@ -613,7 +613,7 @@ class Conversation(
 
     // ---- 模型、思考强度、权限模式
 
-    /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationHub.renewBlank]）。 */
+    /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationStore.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
         reduceAndPublish(ConversationEvent.InitialHarnessUpdated(other.harness))
     }
@@ -735,7 +735,7 @@ class Conversation(
 
     /**
      * 不经聊天页开这个新对话并发出第一条（数字助理与测试共用），中枢的聊天窗不换：[model]、[effort] 随打开的请求一起带上（null 时跟随工具自己的设置）， [hint]
-     * 追加进系统提示。统一走 [ConversationHub.runInBackground]。
+     * 追加进系统提示。统一走 [ConversationStore.runInBackground]。
      */
     fun startOutsideChat(
         text: String,
@@ -963,7 +963,7 @@ class Conversation(
 
     /**
      * 收到 `zeta-hub` 的 `conv_rekey` / 事件元数据（主线程）：同步未订阅后台对话的新会话号、key 与标题并触发
-     * [ConversationHub.sessionChanged]。
+     * [ConversationStore.sessionChanged]。
      */
     internal fun applyHubSession(sessionId: String?, key: String = "", title: String = "") {
         reduceAndPublish(ConversationEvent.HubSessionMetadata(sessionId, key, title))

@@ -19,7 +19,7 @@ func goneChat(t *testing.T) (*chatFixture, *chatPane) {
 // 发送时对话已经不在了：字放回输入框，说没发出去，不悄悄丢掉。
 func TestSendPutsTheDraftBackWhenTheChatIsGone(t *testing.T) {
 	f, p := goneChat(t)
-	if !f.app.send("你好") {
+	if !f.app.sendWith("你好", nil) {
 		t.Fatal("没发")
 	}
 	f.tt.Frame()

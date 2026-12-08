@@ -21,7 +21,7 @@ import (
 //   - dirpicker.confirm：先用传入的本地最新 input 同步路径栏，再校验并确认当前目录；默认工作目录模式通过时自动保存
 //   - dirpicker.close：关闭会话并取消在途请求
 // 快照里的 entries 已按「显示隐藏文件夹」开关过滤，dirty、dim_list、can_confirm 都由 hub/dirpicker.State 算出，各端直接读。
-// 非选择器路径仍保留既有的 device.checkcwd 与 device.setcwd。
+// 非选择器路径使用 device.setcwd。
 
 const (
 	dirListRPCTimeout = 20 * time.Second

@@ -14,7 +14,7 @@ import (
 )
 
 // 回答里写的图：主机上的路径经核心的 images.file 取，网址从这台电脑下载；下载要 2xx，太大的不要。
-func TestLinkedImages(t *testing.T) {
+func TestMarkdownImageLoader(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		if c.Str("path") == "~/out/a.png" {
@@ -22,7 +22,7 @@ func TestLinkedImages(t *testing.T) {
 		}
 		return nil, errors.New("不是图片文件或读不到")
 	})
-	load := f.hub.LinkedImageLoader(f.id)
+	load := f.hub.MarkdownImageLoader(f.id, nil, "")
 	if data, err := load("~/out/a.png"); err != nil || string(data) != "png!" {
 		t.Fatalf("主机上的图：%q、%v", data, err)
 	}

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.contentOrNull
 
 /** 各处往运行日志里记事件的入口，热点文件里只加一行调用。消息怎么写在这里定；挑字段、截取的部分是纯函数。 */
 object DiagEvents {
-    /** 环境检查的结果（ConversationHub.checkSetup）。 */
+    /** 环境检查的结果（EnvController.checkSetup）。 */
     fun setupChecked(state: String, rootfs: String?, user: String?) {
         val where = listOfNotNull(rootfs, user).joinToString("，")
         when (state) {

@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -66,19 +63,12 @@ fun PageTopBar(
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     centeredTitle: Boolean = false,
-    scrollBehavior: ScrollBehavior? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
     band: Brush? = null,
     titleContent: (@Composable () -> Unit)? = null,
 ) {
-    val contentScrolled by
-        remember(isContentScrolled, scrollBehavior) {
-            derivedStateOf {
-                isContentScrolled || (scrollBehavior?.state?.overscrollOffset ?: 0f) < -1f
-            }
-        }
     val edgeGlass =
         backdrop?.takeIf { isRuntimeShaderSupported() }?.let { rememberEdgeBarGlass(it) }
     val blurEnabled = edgeGlass != null
@@ -92,7 +82,7 @@ fun PageTopBar(
                 background = { startFraction ->
                     PageTopBarBackground(
                         edgeGlass = edgeGlass,
-                        contentScrolled = contentScrolled,
+                        contentScrolled = isContentScrolled,
                         band = band,
                         startFraction = startFraction,
                     )

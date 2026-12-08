@@ -66,7 +66,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.StepRow
@@ -146,9 +145,6 @@ private fun entrySummary(context: Context, entry: LinuxEntry): String =
 
 private class Previewing(val path: String, val entry: LinuxEntry)
 
-private fun linuxFilesTopBarStyle(previewing: Boolean): MiuixTopBarStyle =
-    if (previewing) MiuixTopBarStyle.Small else MiuixTopBarStyle.Large
-
 /** Linux 文件（只读）：从默认工作目录开始浏览，预览文本和图片；长按一项可以复制路径、导出到手机，右上角可以从手机导入。 */
 @Composable
 internal fun LinuxFilesScreen(onBack: () -> Unit) {
@@ -205,12 +201,10 @@ internal fun LinuxFilesScreen(onBack: () -> Unit) {
     }
 
     val shown = preview
-    val topBarStyle = linuxFilesTopBarStyle(shown != null)
     // 列表和预览共用一个页面骨架（顶栏标题随之变），列表状态分开记，从预览回来还在原来的位置
     MiuixPage(
         title = shown?.entry?.name ?: Strings.setupLinuxFilesTitle(),
         onBack = back,
-        topBarStyle = topBarStyle,
         listState = if (shown != null) previewState else listState,
         actions = {
             if (shown == null) {

@@ -13,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -166,15 +165,6 @@ func (o *optBool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// CwdCheck 是 device.checkcwd 的结果。Path 是换成绝对路径的目录；Problem 是进不去的原因（输入框留着让改）；
-// Unchecked 是核对不了的原因（连不上），Off 是「连接」关着：这两种界面问仍然保存还是取消。都没有时进得去，已经存好。
-type CwdCheck struct {
-	Path      string `json:"path"`
-	Problem   string `json:"problem"`
-	Unchecked string `json:"unchecked"`
-	Off       bool   `json:"off"`
-}
-
 // Prefs 是由中枢统一保存的用户偏好。
 type Prefs struct {
 	Dark                 *bool  `json:"dark"`
@@ -234,7 +224,6 @@ func init() {
 	onLoop("device.trust_hostkey", func(c *Core, p deviceHostKeyParams) (any, error) { return c.trustDeviceHostKey(p) })
 	blocking("device.clear_key", func(c *Core, p deviceClearKeyParams) (any, error) { return c.clearDeviceKey(p) })
 	blocking("device.check", func(c *Core, p idParams) (any, error) { return c.checkDevice(p.ID) })
-	blocking("device.checkcwd", func(c *Core, p cwdParams) (any, error) { return c.checkCwd(p) })
 	onLoop("device.setcwd", func(c *Core, p cwdParams) (any, error) {
 		x, found := c.hub.Host(p.ID)
 		if !found && p.ID != settings.Local {
@@ -621,61 +610,4 @@ func (c *Core) refreshDeviceHarness(id, h string) {
 	if changed {
 		c.accountsSeq++
 	}
-}
-
-// probeDir 查设备 p.ID 并规整目录 p.Path，在非短路情形下经 DirCheck 核对进不进得去。
-// skipIfDefault 为真且规整后的目录等于已保存的用户目录（远程为 DefaultCwd，本机为用户显式保存的 LocalCwd）时直接通过且 needsSave 为 false。
-func (c *Core) probeDir(p cwdParams, skipIfDefault bool) (out CwdCheck, needsSave bool, err error) {
-	var (
-		x        sshlink.Host
-		found    bool
-		savedCwd string
-		check    func(string) dirpicker.CheckResult
-	)
-	c.Do(func() {
-		x, found = c.hub.Host(p.ID)
-		if found {
-			savedCwd = x.DefaultCwd
-			if p.ID == settings.Local {
-				savedCwd = c.hub.LocalCwd()
-			}
-			check = c.hub.DirCheck(p.ID)
-		}
-	})
-	if !found {
-		return CwdCheck{}, false, locales.Err(locales.MobileDeviceGone)
-	}
-	cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
-	if !valid {
-		return CwdCheck{}, false, locales.Err(locales.MobileCwdNotAbsolute)
-	}
-	out = CwdCheck{Path: cwd}
-	if skipIfDefault && cwd == savedCwd {
-		return out, false, nil
-	}
-	if x.Off {
-		out.Off = true
-		return out, false, nil
-	}
-	res := check(cwd)
-	out.Problem = res.Problem
-	out.Unchecked = res.Unchecked
-	out.Off = res.Off
-	return out, out.Problem == "" && out.Unchecked == "" && !out.Off, nil
-}
-
-// checkCwd 把默认工作目录改成 p.Path（同桌面版）：先到那台设备上看进不进得去，进得去才存；进不去时答原因、不存；
-// 连不上或「连接」关着时答核对不了，不存，由界面问仍然保存（device.setcwd）还是取消。没改时直接答进得去。
-func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
-	out, save, err := c.probeDir(p, true)
-	if err != nil || !save {
-		return out, err
-	}
-	var saveErr error
-	c.Do(func() {
-		if _, ok := c.hub.Host(p.ID); ok {
-			saveErr = c.hub.SetHostCwd(p.ID, out.Path)
-		}
-	})
-	return out, saveErr
 }

@@ -21,8 +21,8 @@ const (
 	CLIActionTimeout = 6 * time.Minute
 )
 
-// 用到的键（Settings.kt）：远程设备设过的项存在 remoteClaude（「设备编号/项=值」的集合）；没设过的照手机本机的
-// autoCompact（默认 true）、autoCompactPercent（1…100，没设是 Claude Code 自己的）、autoTitle（默认 true）。
+// 用到的键：各台设备设过的项存在 remoteClaude（「设备编号/项=值」的集合）；未设过时使用默认值：
+// autoCompact（默认 true）、autoCompactPercent（0，表示使用工具默认点）、autoTitle（默认 true）。
 const (
 	prefRemoteClaude   = "remoteClaude"
 	prefAutoCompact    = "autoCompact"
@@ -86,7 +86,7 @@ func (d Device) boolean(item string, def bool) bool {
 	case "false":
 		return false
 	}
-	return d.prefs.BoolOr(item, def)
+	return def
 }
 
 // AutoCompact：让 Claude Code 自动压缩上下文。
@@ -141,10 +141,6 @@ func (d Device) CompactPercent() int {
 		if p, err := strconv.Atoi(v); err == nil && p >= 1 && p <= 100 {
 			return p
 		}
-		return 0
-	}
-	if p := d.prefs.IntOr(prefCompactPercent, 0); p >= 1 && p <= 100 {
-		return int(p)
 	}
 	return 0
 }

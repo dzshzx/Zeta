@@ -259,7 +259,7 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		Input: rawJSON(`{"file_path":"/a/b.txt","content":"very long file content"}`),
 		Look:  PresentLook("Write", rawJSON(`{"file_path":"/a/b.txt","content":"very long file content"}`), ""),
 	}
-	leanWrite := LeanStep(writeStep)
+	leanWrite := LeanStepWith(writeStep, false, true)
 	if leanWrite == writeStep || leanWrite.Input != nil {
 		t.Fatalf("Write step should be shallow-copied with nil Input, got %+v", leanWrite)
 	}
@@ -276,7 +276,7 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		Input: callMcpRaw,
 		Look:  PresentLook("mcp__phone__open_app", callMcpRaw, ""),
 	}
-	leanCallMcp := LeanStep(callMcpStep)
+	leanCallMcp := LeanStepWith(callMcpStep, false, true)
 	if leanCallMcp.Input != nil || leanCallMcp.Look.PhoneArgs["uri"] != "tel:10086" {
 		t.Fatalf("call_mcp_tool phone step = %+v", leanCallMcp)
 	}
@@ -290,7 +290,7 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		Input: directRaw,
 		Look:  PresentLook("mcp__phone__open_app", directRaw, ""),
 	}
-	leanDirect := LeanStep(directStep)
+	leanDirect := LeanStepWith(directStep, false, true)
 	if string(leanDirect.Input) != string(directRaw) {
 		t.Fatalf("direct phone step input = %s, want %s", leanDirect.Input, directRaw)
 	}
@@ -305,7 +305,7 @@ func TestLeanStepPreservesOnlyCompactDirectPhoneInput(t *testing.T) {
 		Input: hugeRaw,
 		Look:  PresentLook("mcp__phone__type", hugeRaw, ""),
 	}
-	leanHuge := LeanStep(hugeStep)
+	leanHuge := LeanStepWith(hugeStep, false, true)
 	if len(leanHuge.Input) == 0 || len(leanHuge.Input) > MaxCompactPhoneInputBytes {
 		t.Fatalf("leanHuge.Input len = %d, want (0, %d]", len(leanHuge.Input), MaxCompactPhoneInputBytes)
 	}
