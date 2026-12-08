@@ -68,7 +68,12 @@ fun AgentTreeBoardScreen(
 
     val liveBoard = whileStarted { conversation.agentTreeBoard }
     val board =
-        liveBoard ?: fallbackAgentTreePage(conversation.agentTree, conversation.isProcessAlive)
+        liveBoard
+            ?: conversation.agentTree?.fallback
+            ?: AgentTreePage(
+                title = Strings.tasksAgentTreeTitle(),
+                subtitle = Strings.agentTreeLoading(),
+            )
 
     AgentTreeBoardPage(
         board = board,
@@ -167,7 +172,6 @@ fun AgentTreeBoardPage(
     val overviewState = rememberLazyListState()
     val messagesState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val filterChoices = remember(board.nodes) { nodeFilterChoices(board) }
 
     AgentTreeFeedEffects(
         tab = ui.tab,
@@ -187,7 +191,7 @@ fun AgentTreeBoardPage(
         )
 
     val activeListState = if (ui.tab == AgentTreeTab.Overview) overviewState else messagesState
-    val pageTitle = board.title.ifBlank { defaultAgentTreeTitle(board.mode, board.boostKind) }
+    val pageTitle = board.title.ifBlank { Strings.tasksAgentTreeTitle() }
     MiuixPage(
         title = pageTitle,
         onBack = onBack,
@@ -196,7 +200,6 @@ fun AgentTreeBoardPage(
         agentTreePageItems(
             board = board,
             ui = ui,
-            filterChoices = filterChoices,
             callbacks = callbacks,
             onOpenNode = onOpenNode,
         )
@@ -278,7 +281,6 @@ private fun triggerExpandMessage(
 private fun LazyListScope.agentTreePageItems(
     board: AgentTreePage,
     ui: AgentTreeBoardUiState,
-    filterChoices: List<Pair<String, String>>,
     callbacks: AgentTreeMessagesCallbacks,
     onOpenNode: (String) -> Unit,
 ) {
@@ -313,7 +315,6 @@ private fun LazyListScope.agentTreePageItems(
         AgentTreeTab.Messages ->
             agentTreeMessageItems(
                 board = board,
-                filterChoices = filterChoices,
                 callbacks = callbacks,
             )
     }

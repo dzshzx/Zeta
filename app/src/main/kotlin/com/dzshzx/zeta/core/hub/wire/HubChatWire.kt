@@ -77,6 +77,24 @@ internal data class ChatAgentTreeRootWire(
 )
 
 @Serializable
+internal data class AgentTreeEntrySummaryWire(
+    val title: String = "",
+    val primaryRootTitle: String = "",
+    val nodeCount: Int = 0,
+    val running: Boolean = false,
+    val activeCount: Int = 0,
+    val alertCount: Int = 0,
+    val activeDetail: String = "",
+    val idleDetail: String = "",
+    val stripHeadline: String = "",
+    val stripDetail: String = "",
+    val stripTone: String = "",
+    val entrySummary: String = "",
+    val entryEndText: String = "",
+    val entryEndTone: String = "",
+)
+
+@Serializable
 internal data class ChatAgentTreeWire(
     val mode: String = "",
     val boostKind: String = "",
@@ -88,6 +106,8 @@ internal data class ChatAgentTreeWire(
     val activeLabel: String = "",
     val activeAction: String = "",
     val roots: List<ChatAgentTreeRootWire>? = null,
+    val entry: AgentTreeEntrySummaryWire? = null,
+    val fallback: JsonObject? = null,
 )
 
 @Serializable internal data class ConvModeWire(val user: String = "", val process: String = "")

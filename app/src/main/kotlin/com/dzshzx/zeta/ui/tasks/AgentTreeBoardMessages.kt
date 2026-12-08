@@ -27,7 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
+import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.i18n.Strings
@@ -69,12 +71,11 @@ internal data class AgentTreeMessagesCallbacks(
 /** 「汇报与交接」页签列表项：节点筛选芯片栏 + 跟随最新开关 + 消息卡片流。 */
 internal fun LazyListScope.agentTreeMessageItems(
     board: AgentTreePage,
-    filterChoices: List<Pair<String, String>>,
     callbacks: AgentTreeMessagesCallbacks,
 ) {
     item(key = "msg-filters") {
         AgentTreeMessageFilterBar(
-            choices = filterChoices,
+            choices = board.filterChoices,
             nodeFilter = callbacks.nodeFilter,
             followingLatest = callbacks.followingLatest,
             onSelectNode = callbacks.onSelectNode,
@@ -109,7 +110,7 @@ internal fun LazyListScope.agentTreeMessageItems(
 
 @Composable
 private fun AgentTreeMessageFilterBar(
-    choices: List<Pair<String, String>>,
+    choices: List<AgentTreeFilterChoice>,
     nodeFilter: String,
     followingLatest: Boolean,
     onSelectNode: (String) -> Unit,
@@ -250,7 +251,7 @@ private fun AgentTreeMessageHeader(msg: AgentTreeMessage, accentTone: StatusTone
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MessageKindBadge(text = agentMessageKindWord(msg), tone = accentTone)
+            MessageKindBadge(text = msg.kindText.ifBlank { msg.kind }, tone = accentTone)
             val route =
                 remember(from, to, colors.onSurfaceVariantSummary) {
                     buildAnnotatedString {

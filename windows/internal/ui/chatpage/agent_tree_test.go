@@ -92,7 +92,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 	if count, _ := f.entry(t); count != "" {
 		t.Fatalf("历史会话不应有活跃计数：count=%q", count)
 	}
-	f.see(t, "深度编码 · 共 4 个节点", "点击查看执行树与汇报记录")
+	f.see(t, "深度编码 · 共 4 个节点", "多代理执行树可视化改造")
 	f.click(t, "查看执行树")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("历史复盘条应一步直达看板：%v", got)
@@ -103,7 +103,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 
 	// 从侧栏进入后台任务面板：有执行树入口卡片时不显示「暂无后台任务」。
 	f.click(t, "后台任务")
-	f.see(t, "深度编码", "多代理执行树可视化改造", "共 4 个节点 · 点击查看执行树与汇报记录")
+	f.see(t, "深度编码", "多代理执行树可视化改造", "共 4 个节点 · 多代理执行树可视化改造")
 	f.notSee(t, "暂无后台任务")
 }
 
@@ -129,7 +129,7 @@ func TestAgentTreeCoexistStripAndTasksHub(t *testing.T) {
 	f.notSee(t, "暂无后台任务", "子代理 · DeepCoder")
 
 	// 点击执行树入口卡进入看板。
-	f.click(t, "1 项运行中 · 初版实现 · 运行单元测试：go test ./windows/internal/ui/chatpage")
+	f.click(t, "共 4 个节点 · 初版实现 · 运行单元测试：go test ./windows/internal/ui/chatpage")
 	if got := f.sent(coreapi.MethodConvAgentTree); len(got) != 1 || got[0] != `{"conv":"w1","watch":true}` {
 		t.Fatalf("任务汇总页点执行树入口应订阅 conv.agent_tree：%v", got)
 	}
@@ -237,12 +237,12 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.click(t, "返回")
 	f.sent("conv.subagent")
 
-	// 切换到 Tab 2「汇报与交接」。
+	// 切换到 Tab 2「汇报与交接」：同阶段重名节点已按序号消歧（初版实现 #1 / 初版实现 #2）。
 	f.click(t, "汇报与交接 (4)")
-	f.see(t, "全部", "DeepCoder", "L0-1", "Imp-1", "L0-2", "跟随最新", "委派", "汇报", "报错", "第 1 轮实现委派", "展开全文")
+	f.see(t, "全部", "协调调度", "初版实现 #1", "复核改进", "初版实现 #2", "跟随最新", "委派", "汇报", "报错", "第 1 轮实现委派", "展开全文")
 
-	// 节点筛选：选中 Imp-1 后只看到与 Imp-1 相关的消息，看不到 L0-1 的第 1 轮实现委派。
-	f.click(t, "Imp-1")
+	// 节点筛选：选中复核改进后只看到与 Imp-1 相关的消息，看不到 L0-1 的第 1 轮实现委派。
+	f.click(t, "复核改进")
 	f.see(t, "复核发现与修复建议")
 	f.notSee(t, "第 1 轮实现委派")
 	f.click(t, "全部")

@@ -82,17 +82,24 @@ private fun AgentTreeEntriesGroup(
     PreferenceGroup(title = Strings.tasksAgentTreeTitle()) {
         conversations.forEach { c ->
             val tree = c.agentTree ?: return@forEach
+            val entry = tree.entry ?: return@forEach
             item(key = "agent-tree:${c.key}") {
-                val title = treeDisplayTitle(tree).singleLine()
+                val title = entry.title.ifBlank { tree.title }.singleLine()
                 val conversation =
                     if (all && conversations.size > 1) {
                         taskGroupTitle(c, all = true, current = c === current)
                     } else {
                         null
                     }
-                val processAlive = c.isProcessAlive
-                val summary = agentTreeEntrySummary(tree, conversation, processAlive).singleLine()
-                val (endText, endTone) = agentTreeEntryEndStatus(tree, processAlive)
+                val summary =
+                    listOfNotNull(
+                        conversation?.takeIf { it.isNotBlank() },
+                        entry.entrySummary.takeIf { it.isNotBlank() },
+                    )
+                        .joinToString(" · ")
+                        .singleLine()
+                val endText = entry.entryEndText.ifBlank { null }
+                val endTone = hubEntryTone(entry.entryEndTone)
                 ListRow(
                     title = title,
                     summary = summary.ifBlank { null },
@@ -104,17 +111,6 @@ private fun AgentTreeEntriesGroup(
         }
     }
 }
-
-private fun agentTreeEntryEndStatus(
-    tree: ChatAgentTree,
-    processAlive: Boolean,
-): Pair<String?, StatusTone?> =
-    when {
-        tree.alertCount > 0 -> Strings.tasksStripSwarmAlerts(tree.alertCount) to StatusTone.Warning
-        processAlive && tree.activeCount > 0 ->
-            Strings.tasksAgentTreeEntryRunning(tree.activeCount) to StatusTone.Running
-        else -> null to null
-    }
 
 @Composable
 private fun SwarmEntriesGroup(
@@ -680,7 +676,7 @@ internal fun extraBackgroundTasks(conversation: Conversation): List<BackgroundTa
 }
 
 private fun treeDisplayTitle(tree: ChatAgentTree): String =
-    tree.title.ifBlank { defaultAgentTreeTitle(tree.mode, tree.boostKind) }
+    tree.entry?.title?.ifBlank { null } ?: tree.title.ifBlank { Strings.tasksAgentTreeTitle() }
 
 internal fun buildTaskStripModel(
     conversation: Conversation,
@@ -700,8 +696,7 @@ internal fun buildTaskStripModel(
     val hasExtra = extraTasks.isNotEmpty()
     val processAlive = conversation.isProcessAlive
     return when {
-        hasTree && !hasSwarm && !hasExtra ->
-            agentTreeStripModel(tree, processAlive, onOpenAgentTree)
+        hasTree && !hasSwarm && !hasExtra -> agentTreeStripModel(tree, onOpenAgentTree)
         hasSwarm && !hasTree && !hasExtra ->
             swarmOnlyStripModel(swarm, activeSwarm, processAlive, namesColor, onOpenSwarm)
         runningExtra.isNotEmpty() && !hasSwarm && !hasTree ->
@@ -725,48 +720,17 @@ internal fun buildTaskStripModel(
 
 private fun agentTreeStripModel(
     tree: ChatAgentTree,
-    processAlive: Boolean,
     onOpenAgentTree: () -> Unit,
 ): TaskStripModel {
-    val title = treeDisplayTitle(tree)
-    if (processAlive && tree.activeCount > 0) {
-        val tone = if (tree.alertCount > 0) StatusTone.Warning else StatusTone.Running
-        val header = "$title · ${Strings.tasksStripAgentTreeRunning(tree.activeCount)}"
-        return TaskStripModel(
-            tone = tone,
-            header = header,
-            detail = AnnotatedString(agentTreeActiveDetail(tree)),
-            breathing = tone == StatusTone.Running,
-            onClick = onOpenAgentTree,
-        )
-    }
-    val count = tree.totalNodes.coerceAtLeast(tree.roots.count { !it.swarm })
-    val header = "$title · ${Strings.tasksStripAgentTreeNodes(count)}"
+    val entry = tree.entry
+    val tone = entry?.let { hubEntryTone(it.stripTone) } ?: StatusTone.Neutral
     return TaskStripModel(
-        tone = StatusTone.Neutral,
-        header = header,
-        detail = AnnotatedString(agentTreeIdleDetail(tree)),
-        breathing = false,
+        tone = tone,
+        header = entry?.stripHeadline?.ifBlank { null } ?: treeDisplayTitle(tree),
+        detail = AnnotatedString(entry?.stripDetail.orEmpty()),
+        breathing = entry?.running == true && tone == StatusTone.Running,
         onClick = onOpenAgentTree,
     )
-}
-
-private fun agentTreeActiveDetail(tree: ChatAgentTree): String {
-    val active =
-        listOf(tree.activeLabel.singleLine(), tree.activeAction.singleLine())
-            .filter { it.isNotEmpty() }
-            .joinToString(" · ")
-    return active.ifEmpty { agentTreeIdleDetail(tree) }
-}
-
-private fun agentTreeIdleDetail(tree: ChatAgentTree): String {
-    val roots =
-        tree.roots
-            .filterNot { it.swarm }
-            .mapNotNull { it.role.ifBlank { it.label }.singleLine().ifEmpty { null } }
-            .distinct()
-            .joinToString(" · ")
-    return roots.ifEmpty { Strings.agentTreeHistoryHint() }
 }
 
 private fun swarmOnlyStripModel(
@@ -831,8 +795,10 @@ private fun coexistStripDetail(
     swarm: SwarmState?,
     processAlive: Boolean,
 ): String = buildList {
-    if (processAlive && tree != null && tree.activeCount > 0) {
-        add(agentTreeActiveDetail(tree))
+    val entry = tree?.entry
+    if (entry != null && entry.running) {
+        val active = entry.activeDetail.ifBlank { entry.idleDetail }
+        if (active.isNotBlank()) add(active)
     }
     if (runningExtra.isNotEmpty()) {
         add(stripDetail(runningExtra.first()))
@@ -845,8 +811,8 @@ private fun coexistStripDetail(
             add(swarmLabel)
         }
     }
-    if (isEmpty() && tree != null) {
-        add(agentTreeIdleDetail(tree))
+    if (isEmpty() && entry != null && entry.idleDetail.isNotBlank()) {
+        add(entry.idleDetail)
     }
 }
     .joinToString(" · ")

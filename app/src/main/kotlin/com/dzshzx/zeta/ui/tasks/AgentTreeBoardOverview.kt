@@ -92,10 +92,9 @@ private fun LazyListScope.boostPipelinesItems(
         }
         pipeline.rounds.forEachIndexed { rIdx, round ->
             val isLastGroup = isLastPipeline && rIdx == pipeline.rounds.lastIndex
-            val roundTitle = round.label.ifBlank { Strings.agentTreeRoundLabel(round.index) }
             item(key = "round:$pIdx:${round.index}") {
                 PreferenceGroup(
-                    title = roundTitle,
+                    title = round.label,
                     footer = if (isLastGroup) Strings.agentTreeNodesFooter() else null,
                 ) {
                     round.stages.forEach { stage ->
@@ -144,15 +143,6 @@ private fun GenericTreeNodesGroup(
 private fun nodeClickAction(nodeId: String, onOpenNode: (String) -> Unit): (() -> Unit)? =
     nodeId.takeIf { it.isNotBlank() }?.let { id -> { onOpenNode(id) } }
 
-private fun nodeDetailText(node: AgentTreeNode, isRunning: Boolean): String =
-    when {
-        isRunning && node.activity.isNotBlank() -> node.activity
-        node.summary.isNotBlank() -> node.summary
-        !node.failure?.text.isNullOrBlank() -> node.failure.text
-        node.activity.isNotBlank() -> node.activity
-        else -> ""
-    }
-
 /** 执行树单个节点行：状态圆点 + 可选阶段标签胶囊 + 角色名；第二行动作或摘要；第三行模型·步数·耗时；行尾状态词与箭头。 */
 @Composable
 private fun AgentTreeNodeRow(
@@ -163,8 +153,6 @@ private fun AgentTreeNodeRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val isRunning = node.status.equals("running", ignoreCase = true)
-    val detailText = nodeDetailText(node, isRunning)
-    val metaLine = agentNodeMetaLine(node)
     val indentModifier =
         if (indentLevel > 0) Modifier.padding(start = (indentLevel * 16).dp) else Modifier
     BasicComponent(
@@ -177,10 +165,10 @@ private fun AgentTreeNodeRow(
         Column(modifier = indentModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             NodeTitleRow(node = node, showStagePill = showStagePill)
             NodeRowBody(
-                detailText = detailText,
+                detailText = node.detailText,
                 detailColor =
                     if (isRunning) colors.onBackground else colors.onSurfaceVariantSummary,
-                metaLine = metaLine,
+                metaLine = node.metaLine,
                 metaColor = colors.onSurfaceVariantSummary,
             )
         }
@@ -226,7 +214,7 @@ private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
             Spacer(Modifier.width(6.dp))
         }
         Text(
-            text = agentNodeTitle(node),
+            text = node.displayTitle.ifBlank { node.id },
             style = MiuixTheme.textStyles.body1,
             color = colors.onBackground,
             maxLines = 1,
@@ -239,5 +227,8 @@ private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
 @Composable
 private fun RowScope.NodeStatusValue(node: AgentTreeNode) {
     val tone = alertSeverityTone(node.alertSeverity) ?: agentNodeTextTone(node.status)
-    PreferenceValue(agentNodeStatusWord(node), color = statusTextColor(tone))
+    PreferenceValue(
+        node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } },
+        color = statusTextColor(tone),
+    )
 }

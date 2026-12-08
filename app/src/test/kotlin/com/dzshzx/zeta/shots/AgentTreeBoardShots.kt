@@ -7,7 +7,9 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.AgentTreeAlert
+import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.AgentTreeFailure
+import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreeNode
@@ -46,6 +48,9 @@ class AgentTreeBoardShots : ShotTest() {
                 displayStatusText = "运行中",
                 stageKind = "coordinator",
                 stageLabel = "协调调度",
+                displayTitle = "DeepCoder 协调调度",
+                detailText = "正在复核第 2 轮测试回归结果并汇总改动",
+                metaLine = "Gemini 3 Pro · 14 步 · 2 分 22 秒",
                 steps = 14,
                 activity = "正在复核第 2 轮测试回归结果并汇总改动",
                 durationMs = 142_000L,
@@ -64,6 +69,9 @@ class AgentTreeBoardShots : ShotTest() {
                 displayStatusText = "已完成",
                 stageKind = "l0",
                 stageLabel = "初版实现",
+                displayTitle = "Layer 0 Coding Worker",
+                detailText = "完成缓存锁拆分与目录 mtime 剪枝，单测 18/18 通过",
+                metaLine = "Gemini 3 Pro · 22 步 · 1 分 8 秒",
                 steps = 22,
                 summary = "完成缓存锁拆分与目录 mtime 剪枝，单测 18/18 通过",
                 durationMs = 68_000L,
@@ -82,6 +90,9 @@ class AgentTreeBoardShots : ShotTest() {
                 displayStatusText = "出错",
                 stageKind = "improve",
                 stageLabel = "复核改进",
+                displayTitle = "Improvement Worker",
+                detailText = "竞态测试失败（exit status 1），建议第 2 轮修正锁序",
+                metaLine = "Gemini 3 Pro · 9 步 · 34 秒",
                 steps = 9,
                 summary = "竞态测试失败（exit status 1），建议第 2 轮修正锁序",
                 failure = AgentTreeFailure(kind = "error", text = "exit status 1"),
@@ -102,6 +113,9 @@ class AgentTreeBoardShots : ShotTest() {
                 displayStatusText = "运行中",
                 stageKind = "l0",
                 stageLabel = "初版实现",
+                displayTitle = "Layer 0 Coding Worker",
+                detailText = "正在运行 go test -race ./helper/agystore",
+                metaLine = "Gemini 3 Pro · 7 步 · 26 秒",
                 steps = 7,
                 activity = "正在运行 go test -race ./helper/agystore",
                 durationMs = 26_000L,
@@ -178,6 +192,13 @@ class AgentTreeBoardShots : ShotTest() {
             activeCount = 2,
             alertCount = 1,
             totalMessages = 4,
+            filterChoices =
+                listOf(
+                    AgentTreeFilterChoice("node-coord", "协调调度"),
+                    AgentTreeFilterChoice("node-r1-l0", "初版实现 #1"),
+                    AgentTreeFilterChoice("node-r1-imp", "复核改进"),
+                    AgentTreeFilterChoice("node-r2-l0", "初版实现 #2"),
+                ),
             nodes = listOf(coordinator, round1L0, round1Improve, round2L0),
             pipelines =
                 listOf(
@@ -319,6 +340,23 @@ class AgentTreeBoardShots : ShotTest() {
                                         statusText = "运行中",
                                         stageKind = "coordinator",
                                     ),
+                                ),
+                            entry =
+                                AgentTreeEntrySummary(
+                                    title = "深度编码",
+                                    primaryRootTitle = "DeepCoder 协调调度",
+                                    nodeCount = 4,
+                                    running = true,
+                                    activeCount = 2,
+                                    alertCount = 1,
+                                    activeDetail = "初版实现 · 正在运行 go test -race",
+                                    idleDetail = "DeepCoder 协调调度",
+                                    stripHeadline = "深度编码 · 2 项运行中",
+                                    stripDetail = "初版实现 · 正在运行 go test -race · 1 条告警",
+                                    stripTone = "warning",
+                                    entrySummary = "共 4 个节点 · 初版实现 · 正在运行 go test -race",
+                                    entryEndText = "1 条告警",
+                                    entryEndTone = "warning",
                                 ),
                         ),
                 )

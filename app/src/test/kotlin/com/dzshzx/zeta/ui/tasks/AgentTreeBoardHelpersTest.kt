@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.SwarmMember
@@ -144,7 +145,7 @@ class AgentTreeBoardHelpersTest {
                 title = "深度编码",
                 hasNonSwarm = true,
                 totalNodes = 3,
-                activeCount = 1,
+                activeCount = 0,
                 activeLabel = "代码实现",
                 activeAction = "编辑路由",
                 roots =
@@ -154,6 +155,20 @@ class AgentTreeBoardHelpersTest {
                             role = "DeepCoder",
                             status = "running",
                         ),
+                    ),
+                entry =
+                    AgentTreeEntrySummary(
+                        title = "深度编码",
+                        primaryRootTitle = "DeepCoder",
+                        nodeCount = 3,
+                        running = false,
+                        activeCount = 0,
+                        activeDetail = "代码实现 · 编辑路由",
+                        idleDetail = "DeepCoder",
+                        stripHeadline = "深度编码 · 共 3 个节点",
+                        stripDetail = "DeepCoder",
+                        stripTone = "neutral",
+                        entrySummary = "共 3 个节点 · DeepCoder",
                     ),
             )
         conv.core {
@@ -175,9 +190,8 @@ class AgentTreeBoardHelpersTest {
         assertNotNull(strip)
         assertEquals(StatusTone.Neutral, strip?.tone)
         assertFalse(strip!!.breathing)
-        val summary = agentTreeEntrySummary(tree, conversation = null, processAlive = false)
-        assertTrue(summary.contains("DeepCoder"))
-        assertFalse(summary.contains("编辑路由"))
+        assertEquals("深度编码 · 共 3 个节点", strip.header)
+        assertEquals("DeepCoder", strip.detail.text)
 
         // 同样验证无存活进程时的纯协同工作板聊天条与摘要不展示运行态
         val swarm =

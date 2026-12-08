@@ -442,7 +442,7 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 		out.Swarm = SomeField(c.projectSwarm(out.Backend, s, locale))
 	}
 	if mask.agentTree {
-		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, locale))
+		out.AgentTree = SomeField(chatAgentTree(s.AgentTree, s.Swarm, s.Process, locale))
 	}
 	if mask.commands {
 		out.Commands = SomeSlice(s.Commands)

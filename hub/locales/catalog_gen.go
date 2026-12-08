@@ -3516,3 +3516,119 @@ func AgentTreeMsgNotice() string { return In(i18n.Locale()).AgentTreeMsgNotice()
 func (msgs Messages) AgentTreeMsgNotice() string {
 	return Catalog.Format(msgs.locale, "agentTreeMsgNotice", nil)
 }
+
+// AgentTreeStripRunning says "{title} · {count} 项运行中"
+// in the language the app shows.
+//
+// 聊天页执行树单来源状态条第一行（运行中）。
+func AgentTreeStripRunning(title string, count int) string {
+	return In(i18n.Locale()).AgentTreeStripRunning(title, count)
+}
+
+// AgentTreeStripRunning says "{title} · {count} 项运行中"
+// in the language of msgs.
+//
+// 聊天页执行树单来源状态条第一行（运行中）。
+func (msgs Messages) AgentTreeStripRunning(title string, count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeStripRunning", map[string]any{"title": title, "count": count})
+}
+
+// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
+// in the language the app shows.
+//
+// 聊天页执行树单来源状态条第一行（已结束或历史复盘）。
+func AgentTreeStripNodes(title string, count int) string {
+	return In(i18n.Locale()).AgentTreeStripNodes(title, count)
+}
+
+// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
+// in the language of msgs.
+//
+// 聊天页执行树单来源状态条第一行（已结束或历史复盘）。
+func (msgs Messages) AgentTreeStripNodes(title string, count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeStripNodes", map[string]any{"title": title, "count": count})
+}
+
+// AgentTreeEntryNodes says "共 {count} 个节点"
+// in the language the app shows.
+//
+// 后台任务页执行树入口卡片摘要里的总节点数。
+func AgentTreeEntryNodes(count int) string { return In(i18n.Locale()).AgentTreeEntryNodes(count) }
+
+// AgentTreeEntryNodes says "共 {count} 个节点"
+// in the language of msgs.
+//
+// 后台任务页执行树入口卡片摘要里的总节点数。
+func (msgs Messages) AgentTreeEntryNodes(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeEntryNodes", map[string]any{"count": count})
+}
+
+// AgentTreeEntryRunning says "{count} 运行中"
+// in the language the app shows.
+//
+// 后台任务页执行树入口卡片行尾的运行中数量。
+func AgentTreeEntryRunning(count int) string { return In(i18n.Locale()).AgentTreeEntryRunning(count) }
+
+// AgentTreeEntryRunning says "{count} 运行中"
+// in the language of msgs.
+//
+// 后台任务页执行树入口卡片行尾的运行中数量。
+func (msgs Messages) AgentTreeEntryRunning(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeEntryRunning", map[string]any{"count": count})
+}
+
+// AgentTreeEntryAlerts says "{count} 条告警"
+// in the language the app shows.
+//
+// 执行树状态条与入口卡片上的告警数量。
+func AgentTreeEntryAlerts(count int) string { return In(i18n.Locale()).AgentTreeEntryAlerts(count) }
+
+// AgentTreeEntryAlerts says "{count} 条告警"
+// in the language of msgs.
+//
+// 执行树状态条与入口卡片上的告警数量。
+func (msgs Messages) AgentTreeEntryAlerts(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeEntryAlerts", map[string]any{"count": count})
+}
+
+// AgentTreeHistoryHint says "点击查看阶段与汇报复盘"
+// in the language the app shows.
+//
+// 执行树已结束且无根节点名称时的入口提示语。
+func AgentTreeHistoryHint() string { return In(i18n.Locale()).AgentTreeHistoryHint() }
+
+// AgentTreeHistoryHint says "点击查看阶段与汇报复盘"
+// in the language of msgs.
+//
+// 执行树已结束且无根节点名称时的入口提示语。
+func (msgs Messages) AgentTreeHistoryHint() string {
+	return Catalog.Format(msgs.locale, "agentTreeHistoryHint", nil)
+}
+
+// AgentTreeNodeSteps says "{count} 步"
+// in the language the app shows.
+//
+// 执行树节点行元信息里的执行步数。
+func AgentTreeNodeSteps(count int) string { return In(i18n.Locale()).AgentTreeNodeSteps(count) }
+
+// AgentTreeNodeSteps says "{count} 步"
+// in the language of msgs.
+//
+// 执行树节点行元信息里的执行步数。
+func (msgs Messages) AgentTreeNodeSteps(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeNodeSteps", map[string]any{"count": count})
+}
+
+// AgentTreeNodeTools says "{count} 次工具"
+// in the language the app shows.
+//
+// 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。
+func AgentTreeNodeTools(count int) string { return In(i18n.Locale()).AgentTreeNodeTools(count) }
+
+// AgentTreeNodeTools says "{count} 次工具"
+// in the language of msgs.
+//
+// 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。
+func (msgs Messages) AgentTreeNodeTools(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeNodeTools", map[string]any{"count": count})
+}

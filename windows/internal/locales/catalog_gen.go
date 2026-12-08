@@ -16713,80 +16713,6 @@ func (msgs Messages) AgentTreeOpen() string {
 	return Catalog.Format(msgs.locale, "agentTreeOpen", nil)
 }
 
-// AgentTreeStripRunning says "{title} · {count} 项运行中"
-// in the language the app shows.
-//
-// 聊天页任务条仅存在多代理执行树且有节点运行时的首行文案。
-func AgentTreeStripRunning(title string, count int) string {
-	return In(i18n.Locale()).AgentTreeStripRunning(title, count)
-}
-
-// AgentTreeStripRunning says "{title} · {count} 项运行中"
-// in the language of msgs.
-//
-// 聊天页任务条仅存在多代理执行树且有节点运行时的首行文案。
-func (msgs Messages) AgentTreeStripRunning(title string, count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeStripRunning", map[string]any{"title": title, "count": count})
-}
-
-// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
-// in the language the app shows.
-//
-// 聊天页任务条仅存在多代理执行树且已结束（或历史会话复盘）时的首行文案。
-func AgentTreeStripNodes(title string, count int) string {
-	return In(i18n.Locale()).AgentTreeStripNodes(title, count)
-}
-
-// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
-// in the language of msgs.
-//
-// 聊天页任务条仅存在多代理执行树且已结束（或历史会话复盘）时的首行文案。
-func (msgs Messages) AgentTreeStripNodes(title string, count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeStripNodes", map[string]any{"title": title, "count": count})
-}
-
-// AgentTreeStripEndedDetail says "点击查看执行树与汇报记录"
-// in the language the app shows.
-//
-// 聊天页任务条在多代理执行树已结束或历史会话时的次行提示。
-func AgentTreeStripEndedDetail() string { return In(i18n.Locale()).AgentTreeStripEndedDetail() }
-
-// AgentTreeStripEndedDetail says "点击查看执行树与汇报记录"
-// in the language of msgs.
-//
-// 聊天页任务条在多代理执行树已结束或历史会话时的次行提示。
-func (msgs Messages) AgentTreeStripEndedDetail() string {
-	return Catalog.Format(msgs.locale, "agentTreeStripEndedDetail", nil)
-}
-
-// AgentTreeEntryRunning says "{count} 项运行中"
-// in the language the app shows.
-//
-// 后台任务页执行树入口卡摘要里的运行中计数。
-func AgentTreeEntryRunning(count int) string { return In(i18n.Locale()).AgentTreeEntryRunning(count) }
-
-// AgentTreeEntryRunning says "{count} 项运行中"
-// in the language of msgs.
-//
-// 后台任务页执行树入口卡摘要里的运行中计数。
-func (msgs Messages) AgentTreeEntryRunning(count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeEntryRunning", map[string]any{"count": count})
-}
-
-// AgentTreeEntryNodes says "共 {count} 个节点"
-// in the language the app shows.
-//
-// 后台任务页执行树入口卡摘要里的总节点数。
-func AgentTreeEntryNodes(count int) string { return In(i18n.Locale()).AgentTreeEntryNodes(count) }
-
-// AgentTreeEntryNodes says "共 {count} 个节点"
-// in the language of msgs.
-//
-// 后台任务页执行树入口卡摘要里的总节点数。
-func (msgs Messages) AgentTreeEntryNodes(count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeEntryNodes", map[string]any{"count": count})
-}
-
 // AgentTreeTabOverview says "总览与阶段 ({count})"
 // in the language the app shows.
 //
@@ -16873,20 +16799,6 @@ func (msgs Messages) AgentTreeCoordinatorGroup() string {
 	return Catalog.Format(msgs.locale, "agentTreeCoordinatorGroup", nil)
 }
 
-// AgentTreeRoundGroup says "第 {round} 轮"
-// in the language the app shows.
-//
-// 执行树看板中 /boost 每轮执行阶段卡片的分组标题。
-func AgentTreeRoundGroup(round int) string { return In(i18n.Locale()).AgentTreeRoundGroup(round) }
-
-// AgentTreeRoundGroup says "第 {round} 轮"
-// in the language of msgs.
-//
-// 执行树看板中 /boost 每轮执行阶段卡片的分组标题。
-func (msgs Messages) AgentTreeRoundGroup(round int) string {
-	return Catalog.Format(msgs.locale, "agentTreeRoundGroup", map[string]any{"round": round})
-}
-
 // AgentTreeNodesGroup says "执行节点"
 // in the language the app shows.
 //
@@ -16927,20 +16839,6 @@ func AgentTreeNodesEmpty() string { return In(i18n.Locale()).AgentTreeNodesEmpty
 // 执行树尚无任何节点时的空状态说明。
 func (msgs Messages) AgentTreeNodesEmpty() string {
 	return Catalog.Format(msgs.locale, "agentTreeNodesEmpty", nil)
-}
-
-// AgentTreeStepCount says "{count} 步"
-// in the language the app shows.
-//
-// 执行树节点行统计信息中的步数。
-func AgentTreeStepCount(count int) string { return In(i18n.Locale()).AgentTreeStepCount(count) }
-
-// AgentTreeStepCount says "{count} 步"
-// in the language of msgs.
-//
-// 执行树节点行统计信息中的步数。
-func (msgs Messages) AgentTreeStepCount(count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeStepCount", map[string]any{"count": count})
 }
 
 // AgentTreeMessagesEmpty says "暂无汇报与交接消息"

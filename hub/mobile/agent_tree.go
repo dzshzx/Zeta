@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -39,20 +40,22 @@ type ChatAgentTreeRoot struct {
 
 // ChatAgentTree 是对话状态里的多代理执行树慢变摘要（Chat.AgentTree）。
 type ChatAgentTree struct {
-	Mode         string              `json:"mode"` // "boost" | "tree"
-	BoostKind    string              `json:"boostKind,omitempty"`
-	Title        string              `json:"title,omitempty"`
-	HasNonSwarm  bool                `json:"hasNonSwarm"`
-	TotalNodes   int                 `json:"totalNodes"`
-	ActiveCount  int                 `json:"activeCount,omitempty"`
-	AlertCount   int                 `json:"alertCount,omitempty"`
-	ActiveLabel  string              `json:"activeLabel,omitempty"`
-	ActiveAction string              `json:"activeAction,omitempty"`
-	Roots        []ChatAgentTreeRoot `json:"roots"`
+	Mode         string                      `json:"mode"` // "boost" | "tree"
+	BoostKind    string                      `json:"boostKind,omitempty"`
+	Title        string                      `json:"title,omitempty"`
+	HasNonSwarm  bool                        `json:"hasNonSwarm"`
+	TotalNodes   int                         `json:"totalNodes"`
+	ActiveCount  int                         `json:"activeCount,omitempty"`
+	AlertCount   int                         `json:"alertCount,omitempty"`
+	ActiveLabel  string                      `json:"activeLabel,omitempty"`
+	ActiveAction string                      `json:"activeAction,omitempty"`
+	Roots        []ChatAgentTreeRoot         `json:"roots"`
+	Entry        *chat.AgentTreeEntrySummary `json:"entry,omitempty"`
+	Fallback     *AgentTreePage              `json:"fallback,omitempty"`
 }
 
-// chatAgentTree 把核心的 conv.state.agent_tree 投影为移动端慢变摘要（roots 至少是空数组）。
-func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, locale string) *ChatAgentTree {
+// chatAgentTree 把核心的 conv.state.agent_tree 投影为移动端慢变摘要（roots 至少是空数组），同时带出中枢算好的入口摘要与兜底看板。
+func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, processAlive bool, locale string) *ChatAgentTree {
 	if s == nil {
 		return nil
 	}
@@ -65,25 +68,41 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, locale 
 			StageKind:            chat.BoostStageKindOf(r.TypeName),
 		}
 	}
+	hasNonSwarm := chat.HasNonSwarmAgentTree(s, swarm)
+	entry := chat.AgentTreeEntry(s, swarm, processAlive, locale)
+	var fallback *AgentTreePage
+	if hasNonSwarm {
+		page := buildAgentTreePage(chat.AgentTreeBoardFromState(s, swarm, processAlive), "", locale)
+		fallback = &page
+	}
+	activeCount := 0
+	if processAlive {
+		activeCount = s.ActiveCount
+	}
 	return &ChatAgentTree{
 		Mode:         mode,
 		BoostKind:    boostKind,
 		Title:        chat.AgentTreeTitle(mode, boostKind, "", locale),
-		HasNonSwarm:  chat.HasNonSwarmAgentTree(s, swarm),
+		HasNonSwarm:  hasNonSwarm,
 		TotalNodes:   s.TotalNodes,
-		ActiveCount:  s.ActiveCount,
+		ActiveCount:  activeCount,
 		AlertCount:   s.AlertCount,
 		ActiveLabel:  s.ActiveLabel,
 		ActiveAction: s.ActiveAction,
 		Roots:        roots,
+		Entry:        entry,
+		Fallback:     fallback,
 	}
 }
 
-// AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段与模型显示名已按界面语言填好。
+// AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段、模型显示名与摘要行均已按界面语言填好。
 type AgentTreeNodeView struct {
 	coreapi.AgentTreeNode
 	StageKind         string `json:"stageKind,omitempty"`
 	StageLabel        string `json:"stageLabel,omitempty"`
+	DisplayTitle      string `json:"displayTitle,omitempty"`
+	DetailText        string `json:"detailText,omitempty"`
+	MetaLine          string `json:"metaLine,omitempty"`
 	StatusText        string `json:"statusText"`
 	DisplayStatusText string `json:"displayStatusText"`
 	ModelName         string `json:"modelName,omitempty"`
@@ -138,8 +157,9 @@ type AgentTreePage struct {
 	ReadError     string                 `json:"readError,omitempty"`
 	ReadNotice    string                 `json:"readNotice,omitempty"`
 	Stale         bool                   `json:"stale,omitempty"`
-	NodeFilter    string                 `json:"nodeFilter,omitempty"`
-	Nodes         []AgentTreeNodeView    `json:"nodes"`
+	NodeFilter    string                       `json:"nodeFilter,omitempty"`
+	FilterChoices []chat.AgentTreeFilterChoice `json:"filterChoices"`
+	Nodes         []AgentTreeNodeView          `json:"nodes"`
 	Pipelines     []BoostPipelineView    `json:"pipelines"`
 	Messages      []AgentTreeMessageView `json:"messages"`
 	Alerts        []AgentTreeAlertView   `json:"alerts"`
@@ -170,13 +190,17 @@ func init() {
 }
 
 func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, modelLists ...[]chat.ModelOption) AgentTreeNodeView {
+	modelName := chat.ModelName(n.Model, modelLists...)
 	return AgentTreeNodeView{
 		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
 		StageLabel:        chat.AgentTreeStageLabel(n.StageKind, boostKind, locale),
+		DisplayTitle:      n.DisplayTitle(),
+		DetailText:        n.DetailText(),
+		MetaLine:          n.MetaLine(modelName, locale),
 		StatusText:        chat.AgentTreeStatusText(n.Status, locale),
 		DisplayStatusText: n.DisplayStatusText(locale),
-		ModelName:         chat.ModelName(n.Model, modelLists...),
+		ModelName:         modelName,
 		Terminated:        n.Terminated,
 		AlertSeverity:     n.AlertSeverity,
 		DurationMs:        n.DurationMs,
@@ -216,9 +240,12 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 	rawMsgs := b.FilterMessages(filter)
 	messages := make([]AgentTreeMessageView, len(rawMsgs))
 	for i, m := range rawMsgs {
+		msg := m.AgentTreeMessage
+		msg.FromLabel = cmp.Or(msg.FromLabel, msg.FromID)
+		msg.ToLabel = cmp.Or(msg.ToLabel, msg.ToID)
 		messages[i] = AgentTreeMessageView{
-			AgentTreeMessage: m.AgentTreeMessage,
-			ShortTime:        m.ShortTime,
+			AgentTreeMessage: msg,
+			ShortTime:        cmp.Or(m.ShortTime, msg.Time),
 			KindText:         chat.AgentTreeMessageKindText(m.Kind, locale),
 		}
 	}
@@ -249,6 +276,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 		ReadNotice:    b.ReadNotice(locale),
 		Stale:         b.Stale,
 		NodeFilter:    filter,
+		FilterChoices: b.FilterChoices(locale),
 		Nodes:         nodes,
 		Pipelines:     pipelines,
 		Messages:      messages,

@@ -6473,58 +6473,6 @@
   "@agentTreeOpen": {
     "description": "聊天页任务条直接打开多代理执行树看板时的读屏名字。"
   },
-  "agentTreeStripRunning": "{title} · {count} 项运行中",
-  "@agentTreeStripRunning": {
-    "description": "聊天页任务条仅存在多代理执行树且有节点运行时的首行文案。",
-    "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "深度编码"
-      },
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "agentTreeStripNodes": "{title} · 共 {count} 个节点",
-  "@agentTreeStripNodes": {
-    "description": "聊天页任务条仅存在多代理执行树且已结束（或历史会话复盘）时的首行文案。",
-    "placeholders": {
-      "title": {
-        "type": "String",
-        "example": "深度编码"
-      },
-      "count": {
-        "type": "int",
-        "example": "5"
-      }
-    }
-  },
-  "agentTreeStripEndedDetail": "点击查看执行树与汇报记录",
-  "@agentTreeStripEndedDetail": {
-    "description": "聊天页任务条在多代理执行树已结束或历史会话时的次行提示。"
-  },
-  "agentTreeEntryRunning": "{count} 项运行中",
-  "@agentTreeEntryRunning": {
-    "description": "后台任务页执行树入口卡摘要里的运行中计数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "agentTreeEntryNodes": "共 {count} 个节点",
-  "@agentTreeEntryNodes": {
-    "description": "后台任务页执行树入口卡摘要里的总节点数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "5"
-      }
-    }
-  },
   "agentTreeTabOverview": "总览与阶段 ({count})",
   "@agentTreeTabOverview": {
     "description": "执行树看板第一个页签：总览与阶段，括号内为节点数。",
@@ -6567,16 +6515,6 @@
   "@agentTreeCoordinatorGroup": {
     "description": "执行树看板中 /boost 协调者卡片的分组标题。"
   },
-  "agentTreeRoundGroup": "第 {round} 轮",
-  "@agentTreeRoundGroup": {
-    "description": "执行树看板中 /boost 每轮执行阶段卡片的分组标题。",
-    "placeholders": {
-      "round": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "agentTreeNodesGroup": "执行节点",
   "@agentTreeNodesGroup": {
     "description": "普通多层执行树看板中节点列表卡片的分组标题。"
@@ -6588,16 +6526,6 @@
   "agentTreeNodesEmpty": "暂无执行节点",
   "@agentTreeNodesEmpty": {
     "description": "执行树尚无任何节点时的空状态说明。"
-  },
-  "agentTreeStepCount": "{count} 步",
-  "@agentTreeStepCount": {
-    "description": "执行树节点行统计信息中的步数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "12"
-      }
-    }
   },
   "agentTreeMessagesEmpty": "暂无汇报与交接消息",
   "@agentTreeMessagesEmpty": {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -76,130 +75,55 @@ func hasExtraBackgroundTasks(s chat.State) bool {
 	return s.HasExtraTasks()
 }
 
-func agentTreeStateTitle(s *coreapi.AgentTreeState, lang string) string {
-	mode, boostKind := chat.AgentTreeModeFromState(s)
-	return chat.AgentTreeTitle(mode, boostKind, "", lang)
+func agentTreeStatusTone(raw string) widget.StatusTone {
+	switch raw {
+	case "warning":
+		return widget.StatusWarning
+	case "running":
+		return widget.StatusRunning
+	default:
+		return widget.StatusNeutral
+	}
 }
 
-func agentTreePrimaryRootTitle(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) string {
-	for _, r := range chat.NonSwarmAgentTreeRoots(s, swarm) {
-		if t := cmp.Or(strings.TrimSpace(r.Role), strings.TrimSpace(r.Label)); t != "" {
-			return t
-		}
-	}
-	return ""
-}
-
-func agentTreeNonSwarmNodeCount(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) int {
-	if s == nil {
-		return 0
-	}
-	if s.TotalNodes > 0 {
-		return s.TotalNodes
-	}
-	return len(chat.NonSwarmAgentTreeRoots(s, swarm))
-}
-
-func agentTreeActiveDetail(s *coreapi.AgentTreeState) string {
-	if s == nil {
-		return ""
-	}
-	label := tasks.SingleLine(s.ActiveLabel)
-	action := tasks.SingleLine(s.ActiveAction)
-	var parts []string
-	if label != "" {
-		parts = append(parts, label)
-	}
-	if action != "" && action != label {
-		parts = append(parts, action)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func agentTreeStripInfo(s chat.State, active int) taskStripInfo {
-	lang := i18n.Locale()
-	title := agentTreeStateTitle(s.AgentTree, lang)
-	alerts := 0
-	if s.AgentTree != nil {
-		alerts = s.AgentTree.AlertCount
-	}
-	if active > 0 {
-		detail := agentTreeActiveDetail(s.AgentTree)
-		if detail == "" {
-			detail = cmp.Or(agentTreePrimaryRootTitle(s.AgentTree, s.Swarm), title)
-		}
-		if alerts > 0 {
-			detail += " · " + locales.SwarmAlertCount(alerts)
-		}
-		tone := widget.StatusRunning
-		if alerts > 0 {
-			tone = widget.StatusWarning
-		}
-		return taskStripInfo{
-			headline: locales.AgentTreeStripRunning(title, active),
-			detail:   detail,
-			label:    locales.AgentTreeOpen(),
-			direct:   stripDirectAgentTree,
-			tone:     tone,
-		}
-	}
-	count := agentTreeNonSwarmNodeCount(s.AgentTree, s.Swarm)
-	detail := locales.AgentTreeStripEndedDetail()
-	if alerts > 0 {
-		detail = locales.SwarmAlertCount(alerts) + " · " + detail
+func agentTreeStripInfo(s chat.State) taskStripInfo {
+	entry := s.AgentTreeEntry(i18n.Locale())
+	if entry == nil {
+		return taskStripInfo{}
 	}
 	return taskStripInfo{
-		headline: locales.AgentTreeStripNodes(title, count),
-		detail:   detail,
+		headline: entry.StripHeadline,
+		detail:   entry.StripDetail,
 		label:    locales.AgentTreeOpen(),
 		direct:   stripDirectAgentTree,
-		tone:     widget.StatusNeutral,
+		tone:     agentTreeStatusTone(entry.StripTone),
 	}
 }
 
-// agentTreeEntryCard 是后台任务汇总页顶部的执行树入口卡片：展示模式标题、节点或活跃摘要与告警徽章，点击压栈进看板页。
+// agentTreeEntryCard 是后台任务汇总页顶部的执行树入口卡片：直接消费中枢入口摘要，点击压栈进看板页。
 func (a *Page) agentTreeEntryCard(c *ui.Context, p *chatPane, s chat.State) {
-	lang := c.Locale()
-	groupTitle := agentTreeStateTitle(s.AgentTree, lang)
-	rowTitle := cmp.Or(agentTreePrimaryRootTitle(s.AgentTree, s.Swarm), groupTitle)
-	summary := agentTreeEntrySummary(s)
-	alerts := 0
-	if s.AgentTree != nil {
-		alerts = s.AgentTree.AlertCount
+	entry := s.AgentTreeEntry(c.Locale())
+	if entry == nil {
+		return
 	}
-	widget.Group(c, groupTitle, "", func(l *widget.List) {
+	rowTitle := cmp.Or(entry.PrimaryRootTitle, entry.Title)
+	widget.Group(c, entry.Title, "", func(l *widget.List) {
 		row := widget.Row{
 			Key:     "agent-tree-entry",
 			Title:   rowTitle,
-			Summary: summary,
+			Summary: entry.EntrySummary,
 			Arrow:   true,
 			OnClick: func() { a.openAgentTree(p) },
 		}
-		if alerts > 0 {
+		if entry.EntryEndText != "" {
+			tone := agentTreeStatusTone(entry.EntryEndTone)
+			endText := entry.EntryEndText
 			row.End = func() {
-				widget.Badge(c, locales.SwarmAlertCount(alerts), widget.StatusWarning)
+				widget.Badge(c, endText, tone)
 			}
 		}
 		l.Row(row)
 	})
-}
-
-func agentTreeEntrySummary(s chat.State) string {
-	var parts []string
-	if s.Process && s.AgentTree != nil && s.AgentTree.ActiveCount > 0 {
-		parts = append(parts, locales.AgentTreeEntryRunning(s.AgentTree.ActiveCount))
-		if detail := agentTreeActiveDetail(s.AgentTree); detail != "" {
-			parts = append(parts, detail)
-		} else if total := agentTreeNonSwarmNodeCount(s.AgentTree, s.Swarm); total > 0 {
-			parts = append(parts, locales.AgentTreeEntryNodes(total))
-		}
-		return strings.Join(parts, " · ")
-	}
-	if total := agentTreeNonSwarmNodeCount(s.AgentTree, s.Swarm); total > 0 {
-		parts = append(parts, locales.AgentTreeEntryNodes(total))
-	}
-	parts = append(parts, locales.AgentTreeStripEndedDetail())
-	return strings.Join(parts, " · ")
 }
 
 // agentTreePage 是多代理执行树与 /boost 流水线看板页：顶栏 + 双页签（「总览与阶段」「汇报与交接」），Esc 返回并停止订阅。
@@ -211,7 +135,7 @@ func (a *Page) agentTreePage(c *ui.Context, p *chatPane, v *agentTreeView) {
 	}
 	headerBoard := board
 	if !board.Loaded && p.state.AgentTree != nil {
-		headerBoard = chat.AgentTreeBoardFromState(p.state.AgentTree)
+		headerBoard = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.Process)
 	}
 	lang := c.Locale()
 	title := chat.AgentTreeTitle(headerBoard.Mode, headerBoard.BoostKind, headerBoard.Title, lang)
@@ -301,7 +225,7 @@ func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTr
 			if lastPipeline && ri == len(pl.Rounds)-1 {
 				footer = locales.AgentTreeNodesFooter()
 			}
-			widget.Group(c, locales.AgentTreeRoundGroup(round.Index), footer, func(l *widget.List) {
+			widget.Group(c, clientlocales.In(lang).AgentTreeRoundLabel(round.Index), footer, func(l *widget.List) {
 				for _, stage := range round.Stages {
 					stageLabel := chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
 					a.agentTreeNodeRow(c, l, p, stage, stageLabel, 0)
@@ -372,10 +296,10 @@ func (a *Page) agentTreeNodeLeft(c *ui.Context, p *chatPane, n chat.AgentTreeBoa
 				ui.Text(c, secondary).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
 			}
 		})
-		if detail := agentTreeNodeDetail(n); detail != "" {
+		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
 			ui.Text(c, detail).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
-		if meta := agentTreeNodeMeta(a.modelDisplayName(p, n.Model), n, lang); meta != "" {
+		if meta := n.MetaLine(a.modelDisplayName(p, n.Model), lang); meta != "" {
 			ui.Text(c, meta).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
 	})
@@ -419,41 +343,6 @@ func agentTreeNodeTitles(n chat.AgentTreeBoardNode, stageLabel string) (primary,
 		secondary = label
 	}
 	return primary, "", secondary
-}
-
-func agentTreeNodeDetail(n chat.AgentTreeBoardNode) string {
-	if n.Status == sessionproto.AgentNodeRunning {
-		if act := tasks.SingleLine(n.Activity); act != "" {
-			return act
-		}
-	}
-	if sum := tasks.SingleLine(n.Summary); sum != "" {
-		return sum
-	}
-	if n.Failure != nil {
-		if txt := tasks.SingleLine(n.Failure.Text); txt != "" {
-			return txt
-		}
-	}
-	return tasks.SingleLine(n.Activity)
-}
-
-func agentTreeNodeMeta(modelLabel string, n chat.AgentTreeBoardNode, lang string) string {
-	var parts []string
-	model := strings.TrimSpace(modelLabel)
-	if model == "" {
-		model = strings.TrimSpace(chat.ModelName(n.Model))
-	}
-	if model != "" {
-		parts = append(parts, model)
-	}
-	if n.Steps > 0 {
-		parts = append(parts, locales.AgentTreeStepCount(n.Steps))
-	}
-	if n.DurationMs > 0 {
-		parts = append(parts, tasks.FormatElapsedIn(lang, n.DurationMs))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func agentTreeNodeTone(n chat.AgentTreeBoardNode) (tone widget.StatusTone, hollow bool) {
@@ -518,14 +407,9 @@ func agentTreeFilterBar(c *ui.Context, v *agentTreeView, board chat.AgentTreeBoa
 			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 				widget.FilterChip(c.Key("tree-chip/all"), locales.SwarmFilterAll(), v.filterNode == "").
 					OnClick(func() { v.filterNode = "" })
-				for _, node := range board.Nodes {
-					id := strings.TrimSpace(node.ID)
-					if id == "" {
-						continue
-					}
-					label := cmp.Or(strings.TrimSpace(node.Label), strings.TrimSpace(node.Role), strings.TrimSpace(node.TypeName), id)
-					nodeID := id
-					widget.FilterChip(c.Key("tree-chip/"+nodeID), label, v.filterNode == nodeID).
+				for _, ch := range board.FilterChoices(c.Locale()) {
+					nodeID := ch.ID
+					widget.FilterChip(c.Key("tree-chip/"+nodeID), ch.Label, v.filterNode == nodeID).
 						OnClick(func() { v.filterNode = nodeID })
 				}
 			})

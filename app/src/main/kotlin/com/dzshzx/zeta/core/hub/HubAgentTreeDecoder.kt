@@ -2,7 +2,9 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.conv.AgentTreeAlert
+import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.AgentTreeFailure
+import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreeNode
@@ -12,6 +14,7 @@ import com.dzshzx.zeta.core.conv.BoostRound
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.wire.AgentTreeEntrySummaryWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeWire
 import com.dzshzx.zeta.core.int
@@ -34,6 +37,26 @@ internal object HubAgentTreeDecoder {
             activeLabel = wire.activeLabel,
             activeAction = wire.activeAction,
             roots = wire.roots.orEmpty().map(::decodeChatAgentTreeRoot),
+            entry = wire.entry?.let(::decodeEntrySummary),
+            fallback = wire.fallback?.let(::decodeAgentTreePage),
+        )
+
+    private fun decodeEntrySummary(wire: AgentTreeEntrySummaryWire): AgentTreeEntrySummary =
+        AgentTreeEntrySummary(
+            title = wire.title,
+            primaryRootTitle = wire.primaryRootTitle,
+            nodeCount = wire.nodeCount,
+            running = wire.running,
+            activeCount = wire.activeCount,
+            alertCount = wire.alertCount,
+            activeDetail = wire.activeDetail,
+            idleDetail = wire.idleDetail,
+            stripHeadline = wire.stripHeadline,
+            stripDetail = wire.stripDetail,
+            stripTone = wire.stripTone,
+            entrySummary = wire.entrySummary,
+            entryEndText = wire.entryEndText,
+            entryEndTone = wire.entryEndTone,
         )
 
     private fun decodeChatAgentTreeRoot(wire: ChatAgentTreeRootWire): ChatAgentTreeRoot =
@@ -67,6 +90,7 @@ internal object HubAgentTreeDecoder {
             readNotice = obj.str("readNotice").orEmpty(),
             stale = obj.flag("stale"),
             nodeFilter = obj.str("nodeFilter").orEmpty(),
+            filterChoices = obj.objectArray("filterChoices").map(::decodeFilterChoice),
             nodes = obj.objectArray("nodes").map(::decodeNode),
             pipelines = obj.objectArray("pipelines").map(::decodePipeline),
             messages = obj.objectArray("messages").map(::decodeMessage),
@@ -86,6 +110,12 @@ internal object HubAgentTreeDecoder {
             truncated = obj.flag("truncated"),
             timestamp = obj.long("timestamp") ?: 0L,
             time = obj.str("time").orEmpty(),
+        )
+
+    private fun decodeFilterChoice(obj: JsonObject): AgentTreeFilterChoice =
+        AgentTreeFilterChoice(
+            id = obj.str("id").orEmpty(),
+            label = obj.str("label").orEmpty(),
         )
 
     private fun decodePipeline(obj: JsonObject): BoostPipeline =
@@ -122,6 +152,9 @@ internal object HubAgentTreeDecoder {
             swarmMember = obj.flag("swarmMember"),
             stageKind = obj.str("stageKind").orEmpty(),
             stageLabel = obj.str("stageLabel").orEmpty(),
+            displayTitle = obj.str("displayTitle").orEmpty(),
+            detailText = obj.str("detailText").orEmpty(),
+            metaLine = obj.str("metaLine").orEmpty(),
             steps = obj.int("steps") ?: 0,
             toolUses = obj.int("toolUses") ?: 0,
             activity = obj.str("activity").orEmpty(),

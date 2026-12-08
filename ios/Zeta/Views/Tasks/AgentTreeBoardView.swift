@@ -24,7 +24,11 @@ struct AgentTreeBoardView: View {
 
     private var activeBoard: AgentTreePage {
         let chat = model.state.foregroundChat()
-        return board ?? AgentTreePage.fallback(from: chat?.agentTree, processAlive: chat?.process ?? false)
+        if let board { return board }
+        if let fallback = chat?.agentTree?.fallback { return fallback }
+        var loading = AgentTreePage()
+        loading.subtitle = String(localized: "正在读取执行树…")
+        return loading
     }
 
     private var refreshKey: String {

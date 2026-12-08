@@ -45,7 +45,7 @@ struct AgentTreeOverviewSections: View {
                         AgentTreeNodeRow(node: stage, showStagePill: true, indentLevel: 0)
                     }
                 } header: {
-                    Text(round.displayLabel)
+                    Text(round.label)
                 } footer: {
                     if isLastGroup {
                         Text("点击任意节点进入子代理查看页，查看完整步骤。")
@@ -98,8 +98,7 @@ private struct AgentTreeNodeRow: View {
     }
 
     private var rowContent: some View {
-        let metaLine = AgentTreeFormatting.nodeMetaLine(node)
-        return VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(dotColor)
@@ -111,7 +110,7 @@ private struct AgentTreeNodeRow: View {
                         .padding(.vertical, 2)
                         .background(.quaternary, in: .zetaCapsule)
                 }
-                Text(node.displayTitle)
+                Text(node.resolvedTitle)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -125,8 +124,8 @@ private struct AgentTreeNodeRow: View {
                     .foregroundStyle(detailColor)
                     .lineLimit(2)
             }
-            if !metaLine.isEmpty {
-                Text(metaLine)
+            if !node.metaLine.isEmpty {
+                Text(node.metaLine)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -176,7 +175,6 @@ private struct AgentTreeNodeRow: View {
 /// 后台任务汇总页顶部的多代理执行树直达卡片。
 struct AgentTreeEntrySection: View {
     let tree: ChatAgentTree
-    let processAlive: Bool
 
     var body: some View {
         Section("多代理执行树") {
@@ -186,8 +184,7 @@ struct AgentTreeEntrySection: View {
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tree.displayTitle.singleLine).lineLimit(1)
-                        let summary = AgentTreeFormatting.entrySummary(tree, processAlive: processAlive)
-                        if !summary.isEmpty {
+                        if let summary = tree.entry?.entrySummary, !summary.isEmpty {
                             Text(summary)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -195,17 +192,21 @@ struct AgentTreeEntrySection: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    if tree.alertCount > 0 {
-                        Text("\(tree.alertCount) 告警")
+                    if let endText = tree.entry?.entryEndText, !endText.isEmpty {
+                        Text(endText)
                             .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else if processAlive && tree.activeCount > 0 {
-                        Text("\(tree.activeCount) 运行中")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(entryEndColor(tree.entry?.entryEndTone ?? ""))
                     }
                 }
             }
+        }
+    }
+
+    private func entryEndColor(_ tone: String) -> Color {
+        switch tone {
+        case "warning": .orange
+        case "running": .accentColor
+        default: .secondary
         }
     }
 }

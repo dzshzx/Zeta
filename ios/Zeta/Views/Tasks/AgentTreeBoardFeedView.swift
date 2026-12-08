@@ -14,7 +14,7 @@ struct AgentTreeMessagesSections: View {
     let onCollapseMessage: (String) -> Void
 
     private var choices: [AgentTreeFilterChoice] {
-        AgentTreeFormatting.nodeFilterChoices(board)
+        board.filterChoices
     }
 
     var body: some View {
