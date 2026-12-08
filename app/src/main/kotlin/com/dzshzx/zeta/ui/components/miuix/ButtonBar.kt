@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.disabledDestructiveText
-import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
+import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Button
@@ -92,38 +92,51 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun barButtonColors(role: ButtonRole, glass: Boolean): ButtonColors {
+    val scheme = MiuixTheme.colorScheme
+    val base =
+        if (glass) {
+            val glassRole =
+                when (role) {
+                    ButtonRole.Destructive -> GlassDialogButtonRole.Destructive
+                    ButtonRole.Primary -> GlassDialogButtonRole.Primary
+                    ButtonRole.Normal -> GlassDialogButtonRole.Normal
+                }
+            GlassDialogButtonDefaults.buttonColors(glassRole)
+        } else {
+            when (role) {
+                ButtonRole.Primary -> ButtonDefaults.buttonColorsPrimary()
+                ButtonRole.Destructive,
+                ButtonRole.Normal -> ButtonDefaults.buttonColors()
+            }
+        }
+    return when (role) {
+        ButtonRole.Primary ->
+            ButtonDefaults.buttonColors(
+                color = base.color,
+                disabledColor = scheme.tonalFill,
+                contentColor = base.contentColor,
+                disabledContentColor = scheme.disabledOnTonalFill,
+            )
+        ButtonRole.Destructive ->
+            ButtonDefaults.buttonColors(
+                color = base.color,
+                disabledColor = base.disabledColor,
+                contentColor = statusTextColor(StatusTone.Error),
+                disabledContentColor = scheme.disabledDestructiveText,
+            )
+        ButtonRole.Normal -> base
+    }
+}
+
 /**
  * 玻璃面板内的 G2 连续圆角按钮：复用 Miuix `GlassDialogButtonDefaults` 的配色、高度与按压反馈，用 [ContinuousRoundedShape]
  * 与外层液态玻璃 `GlassShape` 保持同一套连续曲率，同时避免在玻璃离屏层内二次嵌套着色器蒙版。
  */
 @Composable
 private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
-    val glassRole =
-        when (action.role) {
-            ButtonRole.Destructive -> GlassDialogButtonRole.Destructive
-            ButtonRole.Primary -> GlassDialogButtonRole.Primary
-            ButtonRole.Normal -> GlassDialogButtonRole.Normal
-        }
-    val base = GlassDialogButtonDefaults.buttonColors(glassRole)
-    val scheme = MiuixTheme.colorScheme
-    val colors =
-        when (action.role) {
-            ButtonRole.Primary ->
-                ButtonDefaults.buttonColors(
-                    color = base.color,
-                    disabledColor = scheme.tonalFill,
-                    contentColor = base.contentColor,
-                    disabledContentColor = scheme.disabledOnPrimaryControl,
-                )
-            ButtonRole.Destructive ->
-                ButtonDefaults.buttonColors(
-                    color = base.color,
-                    disabledColor = base.disabledColor,
-                    contentColor = statusTextColor(StatusTone.Error),
-                    disabledContentColor = scheme.disabledDestructiveText,
-                )
-            ButtonRole.Normal -> base
-        }
+    val colors = barButtonColors(action.role, glass = true)
     val pressedColor = GlassDialogButtonDefaults.pressedColor()
     val indication =
         remember(pressedColor) {
@@ -186,21 +199,7 @@ private fun ShapedButtonBox(
 
 @Composable
 private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
-    val scheme = MiuixTheme.colorScheme
-    val colors =
-        when (action.role) {
-            ButtonRole.Primary ->
-                ButtonDefaults.buttonColorsPrimary(
-                    disabledColor = scheme.tonalFill,
-                    disabledContentColor = scheme.disabledOnPrimaryControl,
-                )
-            ButtonRole.Destructive ->
-                ButtonDefaults.buttonColors(
-                    contentColor = statusTextColor(StatusTone.Error),
-                    disabledContentColor = scheme.disabledDestructiveText,
-                )
-            ButtonRole.Normal -> ButtonDefaults.buttonColors()
-        }
+    val colors = barButtonColors(action.role, glass = false)
     if (!LocalSquircleEnabled.current) {
         ShapedButtonBox(
             action = action,
@@ -237,7 +236,7 @@ private fun ButtonLabel(action: ButtonBarAction) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (action.busy) LoadingSpinner(color = MiuixTheme.colorScheme.primary)
+        if (action.busy) LoadingSpinner(color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 

@@ -78,6 +78,7 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
@@ -524,7 +525,7 @@ private fun ComposerField(
                 Text(
                     text = hint,
                     style = textStyle,
-                    color = colors.onSecondaryContainer,
+                    color = colors.fieldPlaceholder,
                 )
         }
         BasicTextField(

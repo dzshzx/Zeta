@@ -36,6 +36,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.awaitCancellation
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -240,6 +241,18 @@ object ClearGlass {
     @ReadOnlyComposable
     fun panelFallbackColor(): Color =
         if (MiuixTheme.colorScheme.isDark) DarkGlassBase else LightPanelBase
+
+    /**
+     * 玻璃面板内的分组卡片底色（与 [panelMaterial] 配对）：深色复用 Miuix `GlassCardDefaults.color()`，浅色用 92%
+     * 实白与冷灰磨砂底板拉开层次。
+     */
+    @Composable
+    @ReadOnlyComposable
+    fun panelCardColor(): Color {
+        val scheme = MiuixTheme.colorScheme
+        return if (scheme.isDark) GlassCardDefaults.color()
+        else scheme.background.copy(alpha = 0.92f)
+    }
 
     /** 弹出菜单的透明玻璃外观（含折射、高光边、悬浮托影与 26dp 轻雾模糊）。 */
     @Composable

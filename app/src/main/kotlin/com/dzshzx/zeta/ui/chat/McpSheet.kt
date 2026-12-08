@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,10 +104,9 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
                 draftState = draftState,
                 onOpen = { openUrl(uris, login.authUrl) },
             )
-        else
-            McpListBody(
-                state = state,
-                callbacks =
+        else {
+            val callbacks =
+                remember(state, scope, uris) {
                     McpRowCallbacks(
                         onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
                         onReconnect = { scope.launch { state.reconnect(it) } },
@@ -116,8 +116,10 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
                                 state.startLogin(name)?.let { openUrl(uris, it) }
                             }
                         },
-                    ),
-            )
+                    )
+                }
+            McpListBody(state = state, callbacks = callbacks)
+        }
     }
 }
 
@@ -148,6 +150,7 @@ private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
 }
 
 /** 一行上的操作交给面板。 */
+@Immutable
 private class McpRowCallbacks(
     val onToggle: (String, Boolean) -> Unit,
     val onReconnect: (String) -> Unit,

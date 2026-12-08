@@ -23,7 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
+import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -76,7 +76,7 @@ fun SelectPill(
 
 /**
  * 点了做一件事的胶囊。[loading] 时前面换成转圈、不能点，字用说明灰；[enabled] 为 false 时整块置灰。[primary] 时是主题色实底加反白字（和选中的
- * [SelectPill] 同色），给一处里最主要的动作；置灰或载入时去蓝退回中性淡底 [tonalFill]，禁用字走 [disabledOnPrimaryControl]。
+ * [SelectPill] 同色），给一处里最主要的动作；置灰或载入时去蓝退回中性淡底 [tonalFill]，禁用字走 [disabledOnTonalFill]。
  */
 @Composable
 fun ActionPill(
@@ -90,20 +90,20 @@ fun ActionPill(
     primaryColor: Color = MiuixTheme.colorScheme.primary,
 ) {
     val colors = MiuixTheme.colorScheme
+    val active = enabled && !loading
     val tint =
         when {
-            primary && enabled && !loading -> colors.onPrimary
+            primary && active -> colors.onPrimary
             loading -> colors.onSurfaceVariantSummary
-            primary -> colors.disabledOnPrimaryControl
-            !enabled -> colors.disabledOnSecondaryVariant
+            !enabled -> colors.disabledOnTonalFill
             else -> null
         }
-    val background = if (primary && enabled && !loading) primaryColor else colors.tonalFill
+    val background = if (primary && active) primaryColor else colors.tonalFill
     PillFrame(
         modifier = modifier,
         interaction =
             Modifier.clickable(
-                enabled = enabled && !loading,
+                enabled = active,
                 role = Role.Button,
                 onClick = onClick,
             ),
@@ -115,7 +115,7 @@ fun ActionPill(
         if (loading)
             LoadingSpinner(
                 size = PillIconSize,
-                color = if (primary) colors.primary else tint ?: colors.onSurfaceVariantSummary,
+                color = colors.onSurfaceVariantSummary,
             )
         else PillIcon(icon, tint)
         PillText(text, tint)

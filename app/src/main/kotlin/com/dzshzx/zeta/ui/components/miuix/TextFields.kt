@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -232,7 +233,7 @@ private fun FieldBox(
         if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
     // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框；悬浮窗关闭 RuntimeShader 超椭圆时用纯 CPU Path 保持连续曲率底色与聚焦描边
     val interactionSource = remember { MutableInteractionSource() }
-    val (containerMod, fieldColors) = fieldSurface(modifier, interactionSource)
+    val (containerMod, fieldColors) = fieldSurface(modifier, enabled, interactionSource)
     Box(containerMod, propagateMinConstraints = true) {
         MiuixTextField(
             value = value,
@@ -283,7 +284,7 @@ private fun CompactPlaceholder(
     SingleLinePlaceholder(
         text = text,
         style = style,
-        color = compactPlaceholderColor(enabled),
+        color = fieldPlaceholderColor(enabled),
         modifier =
             compactPlaceholderModifier(
                 margin = margin,
@@ -295,9 +296,9 @@ private fun CompactPlaceholder(
 
 @Composable
 @ReadOnlyComposable
-private fun compactPlaceholderColor(enabled: Boolean): Color {
+private fun fieldPlaceholderColor(enabled: Boolean): Color {
     val colors = MiuixTheme.colorScheme
-    return if (enabled) fieldPlaceholderColor() else colors.disabledOnSecondaryVariant
+    return if (enabled) colors.fieldPlaceholder else colors.disabledOnSecondaryVariant
 }
 
 private fun compactPlaceholderModifier(margin: DpSize, leading: Boolean, endPadding: Dp): Modifier =
@@ -317,10 +318,11 @@ private val FieldFocusBorderWidth = 2.dp
 @Composable
 private fun fieldSurface(
     modifier: Modifier,
+    enabled: Boolean,
     interactionSource: MutableInteractionSource,
 ): Pair<Modifier, top.yukonga.miuix.kmp.basic.TextFieldColors> {
     val bgColor = fieldBackground()
-    val placeholderColor = fieldPlaceholderColor()
+    val placeholderColor = fieldPlaceholderColor(enabled)
     if (LocalSquircleEnabled.current) {
         return modifier to
             TextFieldDefaults.textFieldColors(
@@ -343,19 +345,6 @@ private fun fieldSurface(
             borderColor = Color.Transparent,
         )
 }
-
-/** 输入框占位提示色：深浅色均维持约 3.5:1 对比度，比正文柔和但在浅灰/深灰玻璃底上仍能一眼读清。 */
-@Composable
-@ReadOnlyComposable
-private fun fieldPlaceholderColor(): Color {
-    val colors = MiuixTheme.colorScheme
-    return colors.onBackground.copy(
-        alpha = if (colors.isDark) FieldPlaceholderDarkAlpha else FieldPlaceholderLightAlpha,
-    )
-}
-
-private const val FieldPlaceholderLightAlpha = 0.48f
-private const val FieldPlaceholderDarkAlpha = 0.55f
 
 /**
  * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上： 深色取
@@ -729,7 +718,7 @@ fun GlassSearchInputField(
             SingleLinePlaceholder(
                 text = label,
                 style = style,
-                color = MiuixTheme.colorScheme.onSurfaceContainerHigh,
+                color = MiuixTheme.colorScheme.fieldPlaceholder,
                 modifier = SearchPlaceholderModifier,
             )
         }

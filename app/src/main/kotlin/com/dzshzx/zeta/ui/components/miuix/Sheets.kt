@@ -37,7 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
@@ -212,16 +211,14 @@ fun PageBottomSheet(
         startAction = null,
         endAction = null,
         headerBottomContent = {
-            if (title != null || resolvedStartAction != null || resolvedEndAction != null) {
-                SheetHeaderRow(
-                    title = title,
-                    startAction = resolvedStartAction,
-                    endAction = resolvedEndAction,
-                    horizontalPadding = 0.dp,
-                    topPadding = 6.dp,
-                    minHeight = 0.dp,
-                )
-            }
+            SheetHeaderRow(
+                title = title,
+                startAction = resolvedStartAction,
+                endAction = resolvedEndAction,
+                horizontalPadding = 0.dp,
+                topPadding = 6.dp,
+                minHeight = 0.dp,
+            )
             resolvedHeaderBottom?.invoke()
         },
         backgroundColor = fallbackColor,
@@ -283,14 +280,12 @@ private fun FloatingCardSheet(
         surface = { sheetSurface() },
     ) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
-            if (title != null || startAction != null || endAction != null) {
-                SheetHeaderRow(
-                    title = title,
-                    startAction = startAction,
-                    endAction = endAction,
-                    horizontalPadding = insideMargin.width,
-                )
-            }
+            SheetHeaderRow(
+                title = title,
+                startAction = startAction,
+                endAction = endAction,
+                horizontalPadding = insideMargin.width,
+            )
             if (headerBottomContent != null) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = insideMargin.width)) {
                     headerBottomContent()
@@ -317,6 +312,7 @@ private fun SheetHeaderRow(
     topPadding: Dp = 16.dp,
     minHeight: Dp = 40.dp,
 ) {
+    if (title == null && startAction == null && endAction == null) return
     val hasAction = startAction != null || endAction != null
     Box(
         modifier =
@@ -359,11 +355,17 @@ private fun SheetHeaderRow(
 private fun rememberGlassHeaderAction(
     action: (@Composable () -> Unit)?,
 ): (@Composable () -> Unit)? =
-    remember(action) { action?.let { block -> { InGlassTopBar(block) } } }
+    remember(action) { action?.let { block -> { SheetHeaderActionHost(block) } } }
 
+/** 底部弹层顶栏按钮槽：保持顶栏圆形按钮样式，同时标记 [LocalOnGlassPanel] 禁止按钮在磨砂弹层内二次采样底层页面背景。 */
 @Composable
-private fun InGlassTopBar(content: @Composable () -> Unit) {
-    EdgeBarBackdropHost(edgeBackdrop = null, content = content)
+private fun SheetHeaderActionHost(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalOnGlassPanel provides true,
+        LocalInGlassTopBar provides true,
+        LocalEdgeBarBackdrop provides null,
+        content = content,
+    )
 }
 
 @Composable
@@ -387,36 +389,27 @@ private fun SheetBody(
                 } else {
                     Modifier
                 }
-            if (bottomBar == null) {
+            val bodyColumn: @Composable (Modifier, Dp) -> Unit = { colModifier, bottomPad ->
                 Column(
                     modifier =
-                        Modifier.fillMaxWidth()
+                        colModifier
+                            .fillMaxWidth()
                             .then(scrollMod)
                             .padding(
                                 start = startPad,
                                 top = topPad,
                                 end = endPad,
-                                bottom =
-                                    maxOf(padding.calculateBottomPadding(), SheetBottomPadding),
+                                bottom = bottomPad,
                             ),
                     verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
                     content = content,
                 )
+            }
+            if (bottomBar == null) {
+                bodyColumn(Modifier, maxOf(padding.calculateBottomPadding(), SheetBottomPadding))
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .then(scrollMod)
-                                .padding(
-                                    start = startPad,
-                                    top = topPad,
-                                    end = endPad,
-                                ),
-                        verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-                        content = content,
-                    )
+                    bodyColumn(Modifier.weight(1f, fill = false), 0.dp)
                     Box(
                         modifier =
                             Modifier.fillMaxWidth()
@@ -436,9 +429,8 @@ private fun SheetBody(
 }
 
 /**
- * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：深色复用 Miuix
- * `GlassCardDefaults.colors()`，浅色使用高不透明纯白底与冷灰磨砂面板 拉开层次，表面采用与玻璃外壳同源的 [ContinuousRoundedShape]（默认
- * 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角， 避免卡内按钮圆角大于卡片。
+ * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：底色取 [ClearGlass.panelCardColor]，表面采用与玻璃外壳同源的
+ * [ContinuousRoundedShape]（默认 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角，避免卡内按钮圆角大于卡片。
  */
 @Composable
 fun GlassSectionCard(
@@ -447,9 +439,7 @@ fun GlassSectionCard(
     insideMargin: PaddingValues = GlassCardDefaults.InsideMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MiuixTheme.colorScheme
-    val colors = GlassCardDefaults.colors()
-    val containerColor = if (scheme.isDark) colors.color else scheme.background.copy(alpha = 0.92f)
+    val containerColor = ClearGlass.panelCardColor()
     val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
     val direction = LocalLayoutDirection.current
     val outerHorizontal =
@@ -464,7 +454,7 @@ fun GlassSectionCard(
             modifier.fillMaxWidth().clip(shape).background(containerColor).padding(insideMargin),
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides colors.contentColor,
+            LocalContentColor provides MiuixTheme.colorScheme.onSurfaceContainer,
             LocalOptionRowPadding provides optionPadding,
             LocalPanelButtonCorner provides nestedButtonCorner,
         ) {
