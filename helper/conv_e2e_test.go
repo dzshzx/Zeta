@@ -94,6 +94,9 @@ func TestConversationThroughCore(t *testing.T) {
 // fakeClaudeIn 把假 Claude 和剧本放到测试版的目录里（tools/fake-claude），返回它的目录；测试版的 host-run 看到剧本就起它。
 func fakeClaudeIn(t *testing.T, e *env, scenario string) string {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("fake-claude e2e tests run only in full gate")
+	}
 	fake := e.Home + "/.config/zeta-dev/fake-claude"
 	script, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
 	if err != nil {

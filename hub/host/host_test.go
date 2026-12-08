@@ -49,6 +49,9 @@ type box struct {
 
 func newBox(t *testing.T) *box {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("host SSH e2e tests run only in full gate")
+	}
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, t.TempDir(), key.PublicKey())
 	h := sshlink.Host{ID: "r-test", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,

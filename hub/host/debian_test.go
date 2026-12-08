@@ -56,6 +56,9 @@ exec /bin/sh -c "$last"
 }
 
 func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
+	if testing.Short() {
+		t.Skip("local helper e2e tests run only in full gate")
+	}
 	f := newFakeDebianHost(t)
 	program := loadTestHelper(t)
 	localHost := sshlink.Host{ID: hostlink.LocalBackendID, Home: f.home, DefaultCwd: f.home, Hostname: "本机"}

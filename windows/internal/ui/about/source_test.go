@@ -33,6 +33,9 @@ func TestSourceAndCreditsOpenLinks(t *testing.T) {
 // 鸣谢里的 Go 依赖就是 Windows 桌面版与 zeta-helper 的本仓代码实际直接导入的第三方模块：
 // 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。COUI 2 那一项靠图标还照搬着 coui-icons，图标换掉时也失败。
 func TestCreditsMatchGoMod(t *testing.T) {
+	if testing.Short() {
+		t.Skip("go list credits check runs only in full gate")
+	}
 	trackGoListInputs(t)
 	directSet := map[string]bool{}
 	for _, target := range []struct{ dir, goos string }{

@@ -153,6 +153,9 @@ type viaDebian struct {
 // 假环境，里面的 ssh 是这台电脑上真的 OpenSSH 客户端，私钥、known_hosts、ControlMaster 的套接字都在假 Debian 的家目录里。
 func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("hub Debian OpenSSH e2e tests run only in full gate")
+	}
 	requireDep(t, "Linux 的 /proc", fileExists("/proc/self/stat"))
 	sshPath, err := exec.LookPath("ssh")
 	requireDep(t, "OpenSSH 客户端 ssh", err == nil)

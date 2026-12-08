@@ -17,26 +17,37 @@ const testName = "zeta-test"
 // helperSource 是仓里的 helper/ 目录。
 var helperSource = filepath.Join("..", "..", "helper")
 
-// helperBinaries 是测试前从仓里的 helper/ 编出的 zeta-helper（linux 的 arm64、amd64 两份，编法同 hub/scripts/assets.sh），
-// 装程序、订阅会话列表、serve 重连的测试在 sshtest 的设备上真跑它。
-var helperBinaries map[string][]byte
+var (
+	helperOnce     sync.Once
+	helperBinaries map[string][]byte
+	helperBuildErr error
+)
 
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "hostlink-helper-")
-	if err == nil {
-		helperBinaries, err = buildHelper(dir)
+// ensureHelperBinaries 按需从仓里的 helper/ 编出 zeta-helper（linux 的 arm64、amd64 两份，编法同 hub/scripts/assets.sh）。
+// 在 -short 模式下直接跳过，不扫描 helper/ 源码也不启动编译；首次编译前先用 testinput.Tree 登记源码树以兼容 Go 测试缓存。
+func ensureHelperBinaries(t testing.TB) map[string][]byte {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("hostlink zeta-helper build tests run only in full gate")
 	}
-	if err != nil {
-		// 编不出就失败，不跳过：没跑到的测试不算通过
-		fmt.Fprintln(os.Stderr, "hostlink: 编不出测试用的 zeta-helper：", err)
-		if dir != "" {
-			_ = os.RemoveAll(dir) // 编到一半失败时目录里留着半个程序
+	helperOnce.Do(func() {
+		if err := testinput.Tree(helperSource); err != nil {
+			helperBuildErr = err
+			return
 		}
-		os.Exit(1)
+		dir, err := os.MkdirTemp("", "hostlink-helper-")
+		if err != nil {
+			helperBuildErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		helperBinaries, helperBuildErr = buildHelper(dir)
+	})
+	if helperBuildErr != nil {
+		// 编不出就失败，不跳过：没跑到的测试不算通过
+		t.Fatalf("hostlink: 编不出测试用的 zeta-helper：%v", helperBuildErr)
 	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	return helperBinaries
 }
 
 // buildHelper 在 dir 里编出 helperSource 的两份，返回各自的内容。go 用 PATH 上的（go test 把它的工具链放在 PATH 最前）。
@@ -59,15 +70,14 @@ func buildHelper(dir string) (map[string][]byte, error) {
 	return binaries, nil
 }
 
-// helperRead 打开一遍 helper 源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
-var helperRead = sync.OnceValue(func() error {
-	return testinput.Tree(helperSource)
-})
+// testHelper 是按需编好的 zeta-helper。
+func testHelper(t testing.TB) *Program {
+	t.Helper()
+	return NewProgram(ZetaHelper, ensureHelperBinaries(t))
+}
 
-// testHelper 是编好的 zeta-helper。
-func testHelper() *Program {
-	if err := helperRead(); err != nil {
-		panic(err)
-	}
-	return NewProgram(ZetaHelper, helperBinaries)
+// helperBytes 返回指定架构编好的 zeta-helper 字节内容。
+func helperBytes(t testing.TB, arch string) []byte {
+	t.Helper()
+	return ensureHelperBinaries(t)[arch]
 }

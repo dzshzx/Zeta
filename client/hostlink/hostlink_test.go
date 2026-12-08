@@ -84,7 +84,7 @@ func TestPosixZone(t *testing.T) {
 
 func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	b := newBox(t)
-	program := testHelper()
+	program := testHelper(t)
 	// 两份旧版本：装完留最近装的 KeptVersions 份（连新装的），删掉装得最早的
 	oldest := b.file(t, ".cache/"+testName+"/bin/zeta-helper-0123456789abcdef", "oldest", 0o755)
 	older := b.file(t, ".cache/"+testName+"/bin/zeta-helper-fedcba9876543210", "older", 0o755)
@@ -186,9 +186,13 @@ func TestEnsureDownloadsOnTheHost(t *testing.T) {
 	b := newBox(t)
 	link := &counting{Transport: b.shell.Transport}
 	shell := NewShellWithTransport(link, testName)
-	program := testHelper()
+	program := testHelper(t)
+	bins := map[string][]byte{}
+	for _, arch := range Arches {
+		bins[arch] = packed(t, helperBytes(t, arch))
+	}
 	var hits *atomic.Int32
-	program.Download, hits = downloads(t, func(arch string) []byte { return packed(t, helperBinaries[arch]) })
+	program.Download, hits = downloads(t, func(arch string) []byte { return bins[arch] })
 	if r, err := program.Ensure(shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
@@ -211,7 +215,11 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 			return url
 		},
 		"不是压缩过的": func(t *testing.T) func(string) string {
-			url, _ := downloads(t, func(arch string) []byte { return helperBinaries[arch] })
+			bins := map[string][]byte{}
+			for _, arch := range Arches {
+				bins[arch] = helperBytes(t, arch)
+			}
+			url, _ := downloads(t, func(arch string) []byte { return bins[arch] })
 			return url
 		},
 		"连不上": func(*testing.T) func(string) string { return unreachable },
@@ -220,7 +228,7 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBox(t)
 			link := &counting{Transport: b.shell.Transport}
-			program := testHelper()
+			program := testHelper(t)
 			program.Download = download(t)
 			if r, err := program.Ensure(NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
 				t.Fatalf("ensure: %v %+v", err, r)
@@ -238,7 +246,7 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 	b := newBox(t)
 	link := &counting{Transport: b.shell.Transport}
 	shell := NewShellWithTransport(link, testName)
-	program := testHelper()
+	program := testHelper(t)
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
@@ -249,7 +257,7 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 	}
 	wg.Wait()
 	b.installedOnly(t, program)
-	if once := int64(len(packed(t, helperBinaries[runtime.GOARCH]))); link.sent.Load() != once {
+	if once := int64(len(packed(t, helperBytes(t, runtime.GOARCH)))); link.sent.Load() != once {
 		t.Errorf("传了 %d 字节，要只传一次的 %d 字节", link.sent.Load(), once)
 	}
 }
@@ -262,7 +270,7 @@ func TestOpenServeErrorsAreExplained(t *testing.T) {
 		t.Errorf("arch: %v", err)
 	}
 	b.server.Close()
-	if _, err := OpenServe(b.shell, testHelper()); err == nil || !strings.HasPrefix(err.Error(), "连不上 zeta@127.0.0.1:") {
+	if _, err := OpenServe(b.shell, testHelper(t)); err == nil || !strings.HasPrefix(err.Error(), "连不上 zeta@127.0.0.1:") {
 		t.Errorf("offline: %v", err)
 	}
 }
@@ -321,7 +329,7 @@ func (e *events) waitFor(t *testing.T, what string, cond func() bool) {
 
 func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 	b := newBox(t)
-	program := testHelper()
+	program := testHelper(t)
 	ev := newEvents()
 	s := StartServe(ServeOptions{
 		Open:          func() (*sshlink.Process, error) { return OpenServe(b.shell, program) },
@@ -355,7 +363,7 @@ func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 
 func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	b := newBox(t)
-	program := testHelper()
+	program := testHelper(t)
 	b.server.Close()
 	ev := newEvents()
 	opens := 0

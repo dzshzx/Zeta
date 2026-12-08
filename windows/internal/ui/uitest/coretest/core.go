@@ -33,6 +33,9 @@ type Core struct {
 // NewCore 建那台设备和连它的中枢；还不连，测试点了什么才连。测试结束时停掉拉起的核心。
 func NewCore(t *testing.T) *Core {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("desktop e2e core tests run only in full gate")
+	}
 	helper := LoadProgram(t, hostlink.ZetaHelper)
 	key := sshtest.NewKey(t)
 	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())

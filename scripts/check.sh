@@ -8,7 +8,8 @@
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 合入时（wt land）单元测试不跑截图测试（shots 包里类名以 Shots 结尾的，依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
-# ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试不取缓存。每晚的 CI 和发版前跑的是它。
+# ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
+# 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
 # 装到手机和真机上的体验不在此列，见 AGENTS.md「构建、检查与测试」。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -101,17 +102,13 @@ par_wait() {
 
 # Go 模块的版本只由仓根 go.mod 的 go 行定；之后用这份工具链的绝对路径。
 # go test 用测试缓存，没变的包取上次的结果：缓存认测试进程读过的模块内文件和环境变量，测试经子进程用到的本仓文件
-# 由测试自己先读一遍（见 client/testinput）。机器状态（/proc、本机工具）缓存认不到，
-# 全量（ZETA_GATE_FULL=1）不用缓存，全部重跑。
-go_test_count=()
-[[ ${ZETA_GATE_FULL:-} == 1 ]] && go_test_count=(-count=1)
-# 契约与握手测试会起本机的真 claude、codex 与 agy，它们在模块目录外、缓存认不到；
-# 仅在会使用 Go 测试缓存且需要运行真实 CLI 测试时才探测各自版本，任一工具升级后对应测试才会重跑。
-if [[ ${ZETA_GATE_FULL:-} != 1 && ( -z ${CI:-} || ${ZETA_REQUIRE_LIVE_CLI:-} == 1 ) ]]; then
-  ZETA_CLAUDE_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 claude --version 2>/dev/null || true)
-  ZETA_CODEX_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 codex --version 2>/dev/null || true)
-  ZETA_AGY_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 agy --version 2>/dev/null || true)
-  export ZETA_CLAUDE_VERSION ZETA_CODEX_VERSION ZETA_AGY_VERSION
+# 由测试自己先读一遍（见 client/testinput）。默认快速模式带 -short、不开 -race；
+# 全量（ZETA_GATE_FULL=1）不用缓存（-count=1），跑全部端到端与契约测试并对核心/连接/中枢开 -race。
+go_test_flags=(-short)
+go_race_flags=()
+if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
+  go_test_flags=(-count=1)
+  go_race_flags=(-race)
 fi
 
 # 1. 独立只读检查与 hub 内嵌资源生成并行：
@@ -166,10 +163,10 @@ par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
 par_start gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
 # linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
 par_start gate_go_goos windows ./client/... ./hub/... ./windows/...
-# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 helper、client、hub 开：核心、连接和中枢的并发代码都在这三个目录里。
+# 全量模式对 helper、client、hub 开 -race（核心、连接和中枢的并发代码都在这三个目录里），快速模式带 -short 且不开 -race。
 # -timeout=3m：测试卡住时尽快失败并打出各 goroutine 的栈，不白等默认的 10 分钟。
-par_start gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
-par_start gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start gate_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
+par_start gate_test_tmpdir "$go_root/bin/go" test "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
 par_start check_main_deps helper linux helper
 par_start check_main_deps tools/release linux tools/release
