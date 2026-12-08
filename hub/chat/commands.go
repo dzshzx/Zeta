@@ -10,26 +10,42 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// Command 是 Claude Code 报的一个斜杠命令或技能（initialize 应答里 commands 的一项，键是它的驼峰写法）。
+// Command 是后端引擎上报的一个斜杠命令或技能（Kind 为 "skill" 表示技能，其余为内置或普通命令）。
 type Command struct {
 	Name         string `json:"name"`
 	Description  string `json:"description"`
 	ArgumentHint string `json:"argumentHint"`
+	Kind         string `json:"kind,omitempty"`
 }
 
-// Slash 是输入框里光标前正在打的斜杠命令（同 SlashToken.kt）。
-// 照 Claude Code 终端界面（2.1.330 上实测）：光标前那个词以 / 开头、在开头或空白后面就提示，句中空一格再打 / 也算；
+// Slash 是输入框里光标前正在打的斜杠命令或 Codex 技能触发词（同 SlashToken.kt）。
+// 光标前那个词以触发符（/，Codex 下兼认 $）开头、在开头或空白后面就提示，句中空一格再打也算；
 // 紧挨着别的字（「hello/co」「你好，/co」）或光标前已经打了空白时不提示。
 type Slash struct {
-	// Prefix 是 / 到光标的命令名前缀（小写）。
+	// Trigger 是触发字符（'/' 或 '$'）；零值按 '/' 处理。
+	Trigger rune
+	// Prefix 是触发符到光标的命令名前缀（小写）。
 	Prefix string
-	// Start、End 是选了命令要换掉的那一段（按字符）：从 / 到光标后面连着的命令名字符（isNameChar）为止。
+	// Start、End 是选了命令要换掉的那一段（按字符）：从触发符到光标后面连着的命令名字符（isNameChar）为止。
 	// 紧跟在后面的别的字（中文句子里没有空格）不算进去，留在原处。
 	Start, End int
 }
 
+// TriggerChar 返回有效的触发字符（默认为 '/'）。
+func (s Slash) TriggerChar() rune {
+	if s.Trigger == '$' {
+		return '$'
+	}
+	return '/'
+}
+
 // SlashAt 找 text 里光标 caret（按字符）前正在打的斜杠命令；不是在打时 ok 为假。
 func SlashAt(text string, caret int) (s Slash, ok bool) {
+	return SlashAtFor(text, caret, "")
+}
+
+// SlashAtFor 按工具 harness 找 text 里光标 caret（按字符）前正在打的命令或技能触发词；Codex 下同时识别 / 与 $。
+func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 	r := []rune(text)
 	if caret < 0 || caret > len(r) {
 		return Slash{}, false
@@ -38,14 +54,24 @@ func SlashAt(text string, caret int) (s Slash, ok bool) {
 	for start > 0 && !unicode.IsSpace(r[start-1]) {
 		start--
 	}
-	if start == caret || r[start] != '/' {
+	if start == caret {
+		return Slash{}, false
+	}
+	trigger := r[start]
+	allowDollar := harnessdef.For(harness) == harnessdef.Codex
+	if trigger != '/' && (!allowDollar || trigger != '$') {
 		return Slash{}, false
 	}
 	end := caret
 	for end < len(r) && isNameChar(r[end]) {
 		end++
 	}
-	return Slash{Prefix: strings.ToLower(string(r[start+1 : caret])), Start: start, End: end}, true
+	return Slash{
+		Trigger: trigger,
+		Prefix:  strings.ToLower(string(r[start+1 : caret])),
+		Start:   start,
+		End:     end,
+	}, true
 }
 
 // isNameChar 说 c 是不是命令名里会出现的字符：ASCII 字母、数字和 - _ : .（插件的技能写成 plugin:skill）。
@@ -62,7 +88,7 @@ func (s Slash) Complete(text, name string) (string, int) {
 		end = max(end, s.Start+1+utf8.RuneCountInString(name))
 	}
 	rest := r[end:]
-	ins := "/" + name
+	ins := string(s.TriggerChar()) + name
 	if len(rest) == 0 || !unicode.IsSpace(rest[0]) {
 		ins += " "
 		return string(r[:s.Start]) + ins + string(rest), s.Start + utf8.RuneCountInString(ins)
@@ -91,6 +117,20 @@ func Suggest(commands []Command, prefix string, local ...Command) []Command {
 		add(c)
 	}
 	return append(starts, contains...)
+}
+
+// SuggestFor 按触发方式过滤候选命令：$ 仅列出技能且不追加本地设置命令，/ 列出全部命令与技能并按前缀/包含分档。
+func SuggestFor(commands []Command, slash Slash, local ...Command) []Command {
+	if slash.TriggerChar() == '$' {
+		skills := make([]Command, 0, len(commands))
+		for _, c := range commands {
+			if c.Kind == "skill" {
+				skills = append(skills, c)
+			}
+		}
+		return Suggest(skills, slash.Prefix)
+	}
+	return Suggest(commands, slash.Prefix, local...)
 }
 
 // Zeta 自己的两条斜杠命令（桌面版、iOS 版）：单独发出 /config 打开这台设备的 Claude Code 配置页，/permissions 打开工具权限页，

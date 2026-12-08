@@ -164,22 +164,27 @@ func ShouldPrepareForSlash(wasTyping, nowTyping, hasConv bool, cwdProblem string
 	return nowTyping && !wasTyping && hasConv && cwdProblem == "" && !s.Process && !s.Blocked
 }
 
-// SuggestCommands 计算光标处（按码点）的斜杠命令建议列表；allowSettings 为真时追加本地设置命令。
+// SuggestCommands 计算光标处（按码点）的斜杠命令建议列表；Codex 下兼认 $ 仅提示技能；allowSettings 为真时在 / 下追加本地设置命令。
 func SuggestCommands(text string, caretRunes int, s chat.State, allowSettings bool) (chat.Slash, []chat.Command, bool) {
-	slash, typing := chat.SlashAt(text, caretRunes)
+	slash, typing := chat.SlashAtFor(text, caretRunes, s.Harness)
 	if !typing {
 		return slash, nil, false
 	}
 	var local []chat.Command
-	if allowSettings {
+	if allowSettings && slash.TriggerChar() == '/' {
 		local = chat.SettingsCommandsFor(s.Harness)
 	}
-	return slash, chat.Suggest(s.Commands, slash.Prefix, local...), true
+	return slash, chat.SuggestFor(s.Commands, slash, local...), true
 }
 
 // CompleteUTF16 在 UTF-16 光标处补全斜杠命令 name，返回替换后的文本与新的 UTF-16 光标。
 func CompleteUTF16(text string, caretUTF16 int, name string) (string, int) {
-	slash, ok := chat.SlashAt(text, UTF16ToRunes(text, caretUTF16))
+	return CompleteUTF16For(text, caretUTF16, name, "")
+}
+
+// CompleteUTF16For 按工具 harness 在 UTF-16 光标处补全斜杠命令或 Codex $ 技能 name，返回替换后的文本与新的 UTF-16 光标。
+func CompleteUTF16For(text string, caretUTF16 int, name, harness string) (string, int) {
+	slash, ok := chat.SlashAtFor(text, UTF16ToRunes(text, caretUTF16), harness)
 	if !ok {
 		return text, caretUTF16
 	}

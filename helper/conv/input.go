@@ -71,6 +71,9 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	wasBusy := c.busy
+	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
+		c.recordCommandUsage(text)
+	}
 	out := c.stage(text, m.Images, m.Files)
 	c.deliver(p, out)
 	if wasBusy && m.Steer && !c.forkPending() {
@@ -447,7 +450,7 @@ func (c *Conversation) chooseHarness(value string) error {
 		return nil
 	}
 	c.harness = next
-	c.commands = c.deps.Store.Commands.RecallFor(c.harness, c.cwd)
+	c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, c.cwd))
 	c.models = nil
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()

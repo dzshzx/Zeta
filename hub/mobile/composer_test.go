@@ -231,6 +231,19 @@ func TestComposerSlash(t *testing.T) {
 	}
 }
 
+func TestComposerCodexDollarSkill(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	x.push(t, `"harness":"codex","process":true,"commands":[{"name":"compact","description":"压缩"},{"name":"grill-me","description":"追问","kind":"skill"}]`)
+	got := call[SlashView](t, x.c, "composer.draft", map[string]any{"text": "先 $gr", "caret": 5})
+	if got.Trigger != "$" || len(got.Commands) != 1 || got.Commands[0].Name != "grill-me" {
+		t.Fatalf("Codex $ 提示 %+v", got)
+	}
+	done := call[Completed](t, x.c, "composer.complete", map[string]any{"text": "先 $gr", "caret": 5, "name": "grill-me"})
+	if done.Text != "先 $grill-me " || done.Caret != 12 {
+		t.Fatalf("Codex $ 补全 %+v", done)
+	}
+}
+
 // 单独发 /config、/permissions 不发给 Claude Code，答要打开的页；输入框的字清掉。
 func TestComposerSettingsCommands(t *testing.T) {
 	x := openComposer(t, t.TempDir())

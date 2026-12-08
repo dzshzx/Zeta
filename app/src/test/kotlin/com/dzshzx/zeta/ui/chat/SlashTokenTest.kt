@@ -64,4 +64,15 @@ class SlashTokenTest {
             assertEquals(typed, want, out.substring(0, at) + "|" + out.substring(at))
         }
     }
+
+    @Test
+    fun codexDollarTriggerAndComplete() {
+        assertEquals(null, SlashToken.at("\$gr", 3, allowDollar = false))
+        val token = SlashToken.at("请用 \$gr", 6, allowDollar = true)!!
+        assertEquals('$', token.trigger)
+        assertEquals("gr", token.prefix)
+        val (out, caret) = token.complete("请用 \$gr", "grill-me")
+        assertEquals("请用 \$grill-me ", out)
+        assertEquals(out.length, caret)
+    }
 }

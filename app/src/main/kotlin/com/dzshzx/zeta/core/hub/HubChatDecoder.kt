@@ -470,6 +470,7 @@ internal object HubChatDecoder {
                 name = name,
                 description = cmd.description,
                 argumentHint = cmd.argumentHint,
+                kind = cmd.kind,
             )
         }
 

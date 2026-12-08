@@ -65,6 +65,7 @@ internal data class SlashCommandWire(
     val name: String? = null,
     val description: String = "",
     val argumentHint: String = "",
+    val kind: String = "",
 )
 
 @Serializable

@@ -13,7 +13,7 @@ struct ComposerView: View {
     @State private var text = ""
     @State private var selection: TextSelection?
     @State private var shownRev = -1
-    @State private var slash: [SlashCommand] = []
+    @State private var slash = SlashSuggestions(trigger: nil, commands: [])
     @State private var pickingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingFiles = false
@@ -42,8 +42,8 @@ struct ComposerView: View {
             if let state, !state.queued.isEmpty {
                 QueueStrip(queued: state.queued, steering: state.steering)
             }
-            if !slash.isEmpty {
-                SlashList(commands: slash, pick: complete)
+            if !slash.commands.isEmpty {
+                SlashList(commands: slash.commands, trigger: slash.prefix, pick: complete)
             }
             if chat.canSwitchHarness == true {
                 HStack(spacing: 8) {
@@ -229,7 +229,7 @@ struct ComposerView: View {
         guard let done = model.complete(text, caret: caret, name: command.name) else { return }
         text = done.text
         setCaret(done.caret)
-        slash = []
+        slash = SlashSuggestions(trigger: nil, commands: [])
     }
 
     /// 选的常用指令放进输入框：空着就整个换上，有字就插在光标处。

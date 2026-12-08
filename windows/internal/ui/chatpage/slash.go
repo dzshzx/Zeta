@@ -133,10 +133,11 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
+	trigger := string(s.TriggerChar())
 	ui.Scroll(c.Key("slash")).FillWidth().MaxHeight(slashCommandHeight).Margin(0, 0, 4, 0).Label(locales.SlashCommands()).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, cmd := range list {
-				row := slashRow(c.Key("slash/"+cmd.Name), cmd, i == m.chosen)
+				row := slashRow(c.Key("slash/"+cmd.Name), cmd, trigger, i == m.chosen)
 				if i == m.chosen && m.reveal {
 					row.ScrollIntoView()
 					m.reveal = false
@@ -148,16 +149,17 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 	ui.Box(c).Height(1).Margin(0, 6, 4, 6).Background(k.Divider)
 }
 
-// slashRow 是一条命令：主题色的「/命令」和参数提示一行，说明在下一行（同 Composer.kt 的 SlashSuggestionRow）；选中的那条有底色。
-func slashRow(c *ui.Context, cmd chat.Command, chosen bool) ui.Element {
+// slashRow 是一条命令：主题色的「/命令」或「$技能」和参数提示一行，说明在下一行（同 Composer.kt 的 SlashSuggestionRow）；选中的那条有底色。
+func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.Element {
 	k := widget.Of(c)
-	row := ui.Column(c).Label("/"+cmd.Name).Role(ui.RoleButton).FillWidth().Padding(7, 8).Radius(widget.RadiusLG).Gap(1).Cursor(ui.CursorPointer)
+	prefix := trigger + cmd.Name
+	row := ui.Column(c).Label(prefix).Role(ui.RoleButton).FillWidth().Padding(7, 8).Radius(widget.RadiusLG).Gap(1).Cursor(ui.CursorPointer)
 	if chosen || row.Hovered() {
 		row.Background(k.Hover)
 	}
 	row.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "/"+cmd.Name).FontSize(widget.SizeBodyM).FontWeight(500).TextColor(k.PrimaryText).SingleLine().Shrink(0)
+			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(500).TextColor(k.PrimaryText).SingleLine().Shrink(0)
 			if cmd.ArgumentHint != "" {
 				ui.Text(c, cmd.ArgumentHint).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").
 					Shrink(1).MinWidth(0)
@@ -176,7 +178,7 @@ func slashRow(c *ui.Context, cmd chat.Command, chosen bool) ui.Element {
 // （放着的草稿不该让进程一直起着）。起不来时核心在列表里加一条「启动失败」，这里不另说。
 func (a *Page) prepareForSlash(p *chatPane, text string, caret int) {
 	m := &p.slash
-	_, typing := chat.SlashAt(text, caret)
+	_, typing := chat.SlashAtFor(text, caret, p.tool())
 	start := comp.ShouldPrepareForSlash(m.typing, typing, p.src.Conv != nil, clientlocales.ErrorText(p.src.CwdProblem), p.state)
 	m.typing = typing
 	if !start {

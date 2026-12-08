@@ -311,8 +311,9 @@ type Sent struct {
 	Open string `json:"open,omitempty"`
 }
 
-// SlashView 是输入框上方要提示的斜杠命令：没在打时 commands 为空。
+// SlashView 是输入框上方要提示的斜杠命令或 Codex $ 技能：没在打时 commands 为空。
 type SlashView struct {
+	Trigger  string         `json:"trigger,omitempty"`
 	Commands []chat.Command `json:"commands"`
 }
 
@@ -459,8 +460,12 @@ type (
 )
 
 func init() {
-	reading("composer.complete", func(_ *Core, p completeParams) (any, error) {
-		text, caret := comp.CompleteUTF16(p.Text, p.Caret, p.Name)
+	reading("composer.complete", func(c *Core, p completeParams) (any, error) {
+		var harness string
+		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {
+			harness = ch.Harness()
+		}
+		text, caret := comp.CompleteUTF16For(p.Text, p.Caret, p.Name, harness)
 		return Completed{Text: text, Caret: caret}, nil
 	})
 	onLoop("composer.quota", func(c *Core, p forceParams) (any, error) {

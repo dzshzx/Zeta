@@ -163,15 +163,19 @@ struct UsageTurn: Decodable, Sendable, Identifiable {
     }
 }
 
-/// composer.draft 答的：要提示的斜杠命令。
+/// composer.draft 答的：要提示的斜杠命令或 Codex $ 技能。
 struct SlashSuggestions: Decodable, Sendable {
+    let trigger: String?
     let commands: [SlashCommand]
+
+    var prefix: String { trigger ?? "/" }
 }
 
 struct SlashCommand: Decodable, Sendable, Hashable, Identifiable {
     let name: String
     let description: String
     let argumentHint: String
+    let kind: String?
 
     var id: String { name }
 }
@@ -196,8 +200,9 @@ struct SavedPrompt: Decodable, Sendable, Identifiable, Hashable {
 
 extension AppModel {
     /// 把输入框里的字和光标（UTF-16）交给核心存草稿，答要提示的斜杠命令。
-    func typed(_ text: String, caret: Int) -> [SlashCommand] {
-        (try? callCore("composer.draft", ["text": text, "caret": caret], as: SlashSuggestions.self))?.commands ?? []
+    func typed(_ text: String, caret: Int) -> SlashSuggestions {
+        (try? callCore("composer.draft", ["text": text, "caret": caret], as: SlashSuggestions.self))
+            ?? SlashSuggestions(trigger: nil, commands: [])
     }
 
     /// 选了斜杠命令 name：答换好的字和光标。

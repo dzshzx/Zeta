@@ -246,13 +246,14 @@ func (m *iosComposer) typed(text string, caret int) SlashView {
 	}
 	s := ch.Conv.State()
 	m.track(ch, s)
-	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
+	slash, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
 	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, locales.ErrorText(ch.CwdProblem), s)
 	m.typing = typing
 	if shouldPrepare {
 		m.core.hub.RunOnConv(context.Background(), ch.ConvID, func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
 	}
 	if typing {
+		out.Trigger = string(slash.TriggerChar())
 		out.Commands = append(out.Commands, cmds...)
 	}
 	return out
