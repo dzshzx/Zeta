@@ -104,7 +104,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     private val settings = Settings.of(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = UpdateHttp(userAgent = "Zeta/${BuildConfig.VERSION_NAME}")
-    private val dir
+    internal val dir
         get() = File(app.cacheDir, "update")
 
     var state by mutableStateOf<UpdateState>(UpdateState.Idle)
@@ -119,7 +119,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     private var cleaned = false
 
     /** 每次开始下载、取消时加一：被取消的那次留下的进度回调不再改状态。 */
-    @Volatile private var run = 0
+    @Volatile internal var run = 0
 
     /** 界面在前台（MainActivity 在 onStart 和 onStop 之间）：只在这时装，见 [install]。 */
     private var foreground = false
@@ -245,7 +245,7 @@ internal class AppUpdates private constructor(private val app: Context) {
         foreground = false
     }
 
-    private fun setStep(id: Int, step: UpdateStep) {
+    internal fun setStep(id: Int, step: UpdateStep) {
         val available = state as? UpdateState.Available ?: return
         if (id == run) state = available.copy(step = step)
     }
@@ -282,7 +282,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     }
 
     /** 上次已经下好、核对过的同一个文件（大小、sha256 对得上）就不再下。 */
-    private fun downloaded(file: File, manifest: UpdateManifest): Boolean =
+    internal fun downloaded(file: File, manifest: UpdateManifest): Boolean =
         file.isFile && file.length() == manifest.size && UpdateHttp.sha256(file) == manifest.sha256
 
     private fun verify(file: File, manifest: UpdateManifest): String? {
@@ -322,7 +322,7 @@ internal class AppUpdates private constructor(private val app: Context) {
             ?: false
 
     /** 删掉 update/ 下的旧文件：装好以后剩下的、下到一半的。 */
-    private fun cleanDownloads() {
+    internal fun cleanDownloads() {
         dir.listFiles()?.forEach { it.delete() }
     }
 

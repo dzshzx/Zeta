@@ -576,11 +576,15 @@ internal object ConversationReducer {
             ConversationEffects(activityChanged = true),
         )
 
-    private fun reduceSendSucceeded(cur: ConversationSnapshot): ConversationReduceResult =
-        ConversationReduceResult(
-            cur.copy(sending = false, revision = cur.revision + 1),
+    private fun reduceSendSucceeded(cur: ConversationSnapshot): ConversationReduceResult {
+        val nextPhase =
+            if (cur.openPhase == ConversationOpenPhase.Idle) ConversationOpenPhase.Attached
+            else cur.openPhase
+        return ConversationReduceResult(
+            cur.copy(openPhase = nextPhase, sending = false, revision = cur.revision + 1),
             ConversationEffects(activityChanged = true),
         )
+    }
 
     private fun reduceSendFailed(
         cur: ConversationSnapshot,

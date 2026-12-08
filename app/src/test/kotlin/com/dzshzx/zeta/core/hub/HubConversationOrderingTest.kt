@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -23,9 +24,11 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -276,6 +279,193 @@ class HubConversationOrderingTest {
 
         assertTrue("切走后不应再发 new", transport.calls("new").isEmpty())
         assertFalse("票据过期时不应回报打开失败", failed)
+    }
+
+    @Test
+    fun staleOpenReplyAfterSwitchingToNewConversationDoesNotReviveOldBindingOrOverwriteNew() {
+        val oldOpenEntered = CountDownLatch(1)
+        val oldOpenGate = gate()
+        transport.onCall("open") { params ->
+            if (params.str("id") == "s-old") {
+                oldOpenEntered.countDown()
+                oldOpenGate.await(5, TimeUnit.SECONDS)
+                buildJsonObject { put("conv_id", "c-old") }
+            } else {
+                buildJsonObject { put("conv_id", "c-new") }
+            }
+        }
+        val oldSummary =
+            SessionSummary(
+                id = "s-old",
+                file = "/workspace/s-old.jsonl",
+                cwd = "/workspace",
+                title = "旧对话",
+                preview = "",
+                updated = 0L,
+                backend = "local",
+            )
+        conversations.open(oldSummary)
+        val oldConv = conversations.current
+        assertTrue("旧 open 应已到达中枢", oldOpenEntered.await(5, TimeUnit.SECONDS))
+
+        val newSummary =
+            SessionSummary(
+                id = "s-new",
+                file = "/workspace/s-new.jsonl",
+                cwd = "/workspace",
+                title = "新对话",
+                preview = "",
+                updated = 0L,
+                backend = "local",
+            )
+        conversations.open(newSummary)
+        val newConv = conversations.current
+        assertNotSame(oldConv, newConv)
+
+        oldOpenGate.countDown()
+        settle()
+
+        assertSame(newConv, conversations.current)
+        assertEquals("c-new", bridge.convIdOf(newConv))
+        assertNull("切走并关闭后晚回的旧 open 不得复活旧绑定", bridge.convIdOf(oldConv))
+    }
+
+    @Test
+    fun lateSendOpenReplyOnOldConversationDoesNotOverwriteNewForeground() {
+        val oldOpenEntered = CountDownLatch(1)
+        val oldOpenGate = gate()
+        transport.onCall("open") { params ->
+            if (params.str("id") == "s-old") {
+                oldOpenEntered.countDown()
+                oldOpenGate.await(5, TimeUnit.SECONDS)
+                buildJsonObject { put("conv_id", "c-old") }
+            } else {
+                buildJsonObject { put("conv_id", "c-new") }
+            }
+        }
+        transport.onCall("pins.list") { buildJsonObject { put("pins", buildJsonArray {}) } }
+
+        val oldConv = conversations.current
+        oldConv.applyHubSession("s-old", "", "旧对话")
+        oldConv.send("旧对话滞后消息")
+        assertTrue("旧对话 send 触发的 open 应已到达中枢", oldOpenEntered.await(5, TimeUnit.SECONDS))
+
+        // 旧请求仍卡在工作池写通道时用户切到新对话，新对话在控制队列上先完成打开
+        conversations.open(
+            SessionSummary(
+                id = "s-new",
+                file = "/workspace/s-new.jsonl",
+                cwd = "/workspace",
+                title = "新对话",
+                preview = "",
+                updated = 0L,
+                backend = "local",
+            ),
+        )
+        val newConv = conversations.current
+        bridge.sessions.listPins()
+        assertEquals("新对话应在旧请求未回时先完成打开", "c-new", bridge.convIdOf(newConv))
+
+        // 放行旧请求晚回响应，不得覆盖新对话的焦点或绑定
+        oldOpenGate.countDown()
+        settle()
+
+        assertSame(newConv, conversations.current)
+        assertEquals("c-new", bridge.convIdOf(newConv))
+        bridge.conversations.send(newConv, "新对话后续消息", emptyList(), emptyList(), {}) {}
+        settle()
+        assertEquals("c-new", transport.calls("chat.send").last().params.str("conv_id"))
+
+        conversations.closeSessions(setOf("s-old"))
+        settle()
+        assertNull("关掉旧对话后应彻底解绑", bridge.convIdOf(oldConv))
+        assertEquals("c-new", bridge.convIdOf(newConv))
+    }
+
+    @Test
+    fun concurrentCloseDuringOpenLeavesNoOrphanBinding() {
+        val openEntered = CountDownLatch(1)
+        val openGate = gate()
+        transport.onCall("open") {
+            openEntered.countDown()
+            openGate.await(5, TimeUnit.SECONDS)
+            buildJsonObject { put("conv_id", "c-orphan") }
+        }
+        val conv = conversations.current
+        conv.applyHubSession("s-race", "", "竞态对话")
+        openSession(conv, "s-race")
+        assertTrue("open 应已到达中枢", openEntered.await(5, TimeUnit.SECONDS))
+
+        bridge.conversations.closeCurrent()
+        openGate.countDown()
+        settle()
+
+        assertNull("打开期间关闭不得留下孤儿绑定", bridge.convIdOf(conv))
+        assertEquals(1, transport.calls("close").size)
+    }
+
+    @Test
+    fun concurrentSendAndShutdownDuringOpenCleansUpWithoutCrash() {
+        val openEntered = CountDownLatch(1)
+        val openGate = gate()
+        transport.onCall("open") {
+            openEntered.countDown()
+            openGate.await(5, TimeUnit.SECONDS)
+            buildJsonObject { put("conv_id", "c-never") }
+        }
+        val conv = conversations.current
+        conv.applyHubSession("s-shutdown", "", "关机竞态")
+        openSession(conv, "s-shutdown")
+        assertTrue("open 应已到达中枢", openEntered.await(5, TimeUnit.SECONDS))
+
+        val workerBefore = workerThreads().toSet()
+        bridge.conversations.send(conv, "打开中并发发送", emptyList(), emptyList(), {}) {}
+        awaitNewWorkerBlocked(workerBefore)
+
+        bridge.close()
+        transport.shutdown()
+        openGate.countDown()
+        ShadowLooper.idleMainLooper()
+
+        assertNull("关机后不得留下孤儿绑定", bridge.convIdOf(conv))
+        val afterCloseError = AtomicReference<String?>(null)
+        bridge.conversations.openSession(
+            conv,
+            "local",
+            "s-after",
+            null,
+            "/workspace",
+            "关机后",
+            Harnesses.CLAUDE,
+        )
+        bridge.conversations.send(
+            conv,
+            "关机后消息",
+            emptyList(),
+            emptyList(),
+            onFailed = { afterCloseError.set(it) },
+            onDone = {},
+        )
+        ShadowLooper.idleMainLooper()
+        assertEquals(Strings.coreConvHostLost(), afterCloseError.get())
+    }
+
+    private fun workerThreads(): List<Thread> =
+        Thread.getAllStackTraces().keys.filter { it.name.startsWith("zeta-hub-worker-") }
+
+    private fun awaitNewWorkerBlocked(before: Set<Thread>) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            val blocked =
+                workerThreads().any { thread ->
+                    thread !in before &&
+                        (thread.state == Thread.State.WAITING ||
+                            thread.state == Thread.State.TIMED_WAITING)
+                }
+            if (blocked) return
+            Thread.onSpinWait()
+        }
+        fail("send 未进入等待在途 open 状态")
     }
 
     private fun gate(): CountDownLatch = CountDownLatch(1).also { gates += it }

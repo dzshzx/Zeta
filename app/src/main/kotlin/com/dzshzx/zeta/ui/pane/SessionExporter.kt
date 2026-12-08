@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 分享走 Intent 传文字，太长会超出系统一次跨进程传输的上限（约 1 MB，按 UTF-16 算），留足余量。 */
-private const val MaxShareChars = 200_000
+internal const val MaxShareChars = 200_000
 
 /** 侧栏菜单里的“导出”和“分享”，两样都先让助手把会话记录转成 Markdown。 [saveAll] 是多选时的导出：几个会话存进同一个 .md 文件。 */
 class SessionExporter(
@@ -108,7 +108,7 @@ fun exportName(sessions: List<SessionSummary>): String =
     }
 
 /** 导出会话 [sessions] 写进 [uri]，返回导出成的会话数；一个都没成（或没写进文件）返回 0。 */
-private fun saveExport(
+internal fun saveExport(
     context: Context,
     bridge: HubBridge?,
     backend: String,
@@ -125,7 +125,7 @@ private fun saveExport(
     return if (context.writeText(uri, text)) exported.size else 0
 }
 
-private suspend fun shareExport(context: Context, bridge: HubBridge?, session: SessionSummary) {
+internal suspend fun shareExport(context: Context, bridge: HubBridge?, session: SessionSummary) {
     val exported =
         withContext(Dispatchers.IO) { exportMarkdown(bridge, session.backend, session.id) }
     when {
