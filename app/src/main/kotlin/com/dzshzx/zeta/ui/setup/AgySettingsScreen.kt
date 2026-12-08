@@ -22,6 +22,8 @@ import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
+import com.dzshzx.zeta.core.hub.defaultEffortForModel
+import com.dzshzx.zeta.core.hub.findOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -386,38 +388,6 @@ internal fun AgyOrchestratorGroup(
             modelChoices = modelChoices,
             enabled = !working,
         )
-    }
-}
-
-internal fun findOrchestratorModel(
-    candidates: List<HubOrchestratorModel>,
-    target: String,
-): HubOrchestratorModel? {
-    if (target.isEmpty()) return null
-    fun match(want: String): HubOrchestratorModel? = candidates.firstOrNull {
-        it.value == want || (it.id.isNotEmpty() && it.id == want)
-    }
-    match(target)?.let {
-        return it
-    }
-    val base = EffortLevels.firstNotNullOfOrNull { (lv, _) ->
-        target.removeSuffix("-$lv").takeIf { it != target && it.isNotEmpty() }
-    }
-    return base?.let(::match)
-}
-
-internal fun defaultEffortForModel(
-    matched: HubOrchestratorModel?,
-    currentEffort: String,
-): String {
-    val allowed = matched?.effortLevels.orEmpty()
-    if (allowed.isEmpty()) return ""
-    val modelDefault = matched?.defaultEffort.orEmpty()
-    return when {
-        currentEffort.isNotEmpty() && currentEffort in allowed -> currentEffort
-        modelDefault.isNotEmpty() && modelDefault in allowed -> modelDefault
-        "high" in allowed -> "high"
-        else -> allowed.first()
     }
 }
 

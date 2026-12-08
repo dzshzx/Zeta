@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.ui.MainActivity
@@ -31,7 +32,9 @@ internal object ScheduleAlarms {
     const val ARMED = "scheduleArmed"
 
     /** 各任务最近一次到点时排的是哪个时刻（毫秒）。重排时从它往后算：闹钟早送达了几秒、跑起来改清单触发的重排 按当时的时刻算，还没过排定的时刻，不能把同一次再排一遍。 */
-    internal val firedAt = ConcurrentHashMap<String, Long>()
+    private val firedAt = ConcurrentHashMap<String, Long>()
+
+    @VisibleForTesting internal fun clearFiredForTest() = firedAt.clear()
 
     /** 任务 [id] 排在 [plannedAt] 的那次到点了。 */
     fun fired(id: String, plannedAt: Long) {

@@ -13,11 +13,11 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.findOrchestratorModel
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.assistantAllowedEfforts
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
-import com.dzshzx.zeta.ui.setup.findOrchestratorModel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit

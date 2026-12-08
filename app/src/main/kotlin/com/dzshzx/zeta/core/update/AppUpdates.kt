@@ -322,7 +322,7 @@ internal class AppUpdates private constructor(private val app: Context) {
             ?: false
 
     /** 删掉 update/ 下的旧文件：装好以后剩下的、下到一半的。 */
-    internal fun cleanDownloads() {
+    private fun cleanDownloads() {
         dir.listFiles()?.forEach { it.delete() }
     }
 

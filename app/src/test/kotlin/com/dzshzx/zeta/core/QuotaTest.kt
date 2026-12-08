@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.HubAccountsDecoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -29,7 +30,7 @@ class QuotaTest {
 
     @Test
     fun hubTextIsShownAsSent() {
-        val v = Quota.fromHub(hub)!!
+        val v = HubAccountsDecoder.decodeQuota(hub)!!
         assertEquals("Max", v.plan)
         assertTrue(v.blocked)
         assertEquals("45 分钟后重置", v.blockedUntil)
@@ -49,9 +50,9 @@ class QuotaTest {
 
     @Test
     fun missingOrMalformedQuotaIsNothing() {
-        assertNull(Quota.fromHub(null))
+        assertNull(HubAccountsDecoder.decodeQuota(null))
         val v =
-            Quota.fromHub(
+            HubAccountsDecoder.decodeQuota(
                 obj("""{"windows":[{"percent":3},{"label":"x","percent":3,"used":0.03}]}"""),
             )!!
         // 缺名字或比例的窗口不画；没给的字段是空的

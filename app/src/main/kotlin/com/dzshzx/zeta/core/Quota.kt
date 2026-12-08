@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
-import kotlinx.serialization.json.JsonObject
 
 enum class QuotaSeverity {
     Normal,
@@ -51,43 +50,3 @@ data class QuotaView(
     /** 只能显示一个窗口时显示的那个；没有窗口时为 null。 */
     val headline: QuotaWindow? = null,
 )
-
-/** 中枢 `accounts` 结果里的 `quota` 换成界面用的样子。纯函数，不依赖 Android。 */
-object Quota {
-    /** 中枢说不显示额度（`null`）或不是这个样子时返回 null。 */
-    fun fromHub(o: JsonObject?): QuotaView? {
-        o ?: return null
-        return QuotaView(
-            plan = o.str("plan").orEmpty(),
-            unavailable = o.bool("unavailable") == true,
-            loginEnded = o.bool("login_ended") == true,
-            blocked = o.bool("blocked") == true,
-            blockedUntil = o.str("blocked_until").orEmpty(),
-            windows = o.arr("windows").orEmpty().mapNotNull { (it as? JsonObject)?.let(::window) },
-            extra =
-                o.obj("extra")?.let {
-                    ExtraUsage(
-                        amount = it.str("amount").orEmpty(),
-                        used = it.double("used"),
-                    )
-                },
-            footnote = o.str("footnote").orEmpty(),
-            refreshing = o.bool("refreshing") == true,
-            headline = o.obj("headline")?.let(::window),
-        )
-    }
-
-    private fun window(w: JsonObject): QuotaWindow? =
-        QuotaWindow(
-            label = w.str("label") ?: return null,
-            percent = w.double("percent")?.toInt() ?: 0,
-            used = w.double("used") ?: return null,
-            severity =
-                when (w.str("severity")) {
-                    "critical" -> QuotaSeverity.Critical
-                    "warning" -> QuotaSeverity.Warning
-                    else -> QuotaSeverity.Normal
-                },
-            reset = w.str("reset").orEmpty(),
-        )
-}

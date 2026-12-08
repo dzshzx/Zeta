@@ -41,14 +41,14 @@ class ScheduleAlarmsTest {
 
     @Before
     fun setUp() {
-        ScheduleAlarms.firedAt.clear()
+        ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
         app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After
     fun tearDown() {
-        ScheduleAlarms.firedAt.clear()
+        ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
     }
 
