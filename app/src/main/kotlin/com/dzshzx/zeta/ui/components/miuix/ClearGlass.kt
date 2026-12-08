@@ -57,6 +57,7 @@ import top.yukonga.miuix.kmp.material.GlassRefract
 import top.yukonga.miuix.kmp.material.GlassShadow
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyle
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 全应用唯一的液态玻璃材质：按 iOS 27 Liquid Glass「透明」档配置，不与 Miuix 默认的磨砂玻璃混用。
@@ -343,6 +344,28 @@ fun Modifier.clearGlass(
             fallback = null,
         )
         .outerEdge(resolvedEdge)
+}
+
+/**
+ * 磨砂玻璃面板容器表面（底部面板等承载大段内容与表单的弹层共用）：固定使用 [ClearGlass.panelMaterial] 与 `shading = false`， 避免深色模式叠加
+ * Miuix 默认浅色高光材质发白；无背景图时退回 [fallback]。
+ */
+@Composable
+fun Modifier.clearPanelGlass(
+    backdrop: Backdrop?,
+    shape: GlassShape,
+    fallback: Modifier,
+): Modifier {
+    if (backdrop == null || !isRuntimeShaderSupported()) return then(fallback)
+    return glassPanel(
+        backdrop = backdrop,
+        shape = shape,
+        material = ClearGlass.panelMaterial(),
+        stroke = ClearGlass.stroke(),
+        shadow = ClearGlass.shadow(),
+        shading = false,
+        fallback = fallback,
+    )
 }
 
 /** 胶囊/圆形透明液态玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；无背景图或处于玻璃面板内时退回带外沿细线的柔和浅底。 */

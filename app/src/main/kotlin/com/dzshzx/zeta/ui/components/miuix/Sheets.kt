@@ -37,12 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
-import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -55,11 +53,11 @@ private val SheetCornerRadius = ZetaCorner.Sheet
 /** 悬浮面板最大宽度（与 Miuix BottomSheet 默认最大宽度一致）。 */
 private val SheetMaxWidth = 640.dp
 
-/** 悬浮面板左右外边距。 */
-private val SheetOutsideMargin = DpSize(12.dp, 0.dp)
+/** 悬浮面板左右外边距（与卡片分组、对话框和底栏一致）。 */
+private val SheetOutsideMargin = DpSize(CardGroupHorizontalPadding, 0.dp)
 
-/** 无键盘时悬浮面板底边在系统手势条之上的额外呼吸留白。 */
-private val SheetFloatingNavGap = 8.dp
+/** 无键盘时悬浮面板底边在系统手势条之上的额外呼吸留白（与对话框和聊天底栏一致）。 */
+private val SheetFloatingNavGap = BottomBarVerticalPadding
 
 /** 键盘弹出时悬浮面板底边与键盘顶沿的呼吸留白。 */
 private val SheetFloatingImeGap = 10.dp
@@ -77,7 +75,7 @@ private val SheetMinMaxHeight = 180.dp
 private val SheetBlockGap = 12.dp
 
 /** 面板底部内部留白（与左右内边距 12dp 等距，保证 32dp 外壳与 20dp 底部按钮同心）。 */
-private val SheetBottomPadding = 12.dp
+private val SheetBottomPadding = CardGroupHorizontalPadding
 
 @Immutable
 private data class SheetWindowMetrics(
@@ -120,7 +118,7 @@ private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): Sh
  * 统一的悬浮四边圆角玻璃底部面板（基于 Miuix `BottomSheetOverlayLayout`），内置：
  * - 高可读磨砂玻璃底板（[ClearGlass.panelMaterial]），隔绝底层文字干扰；
  * - 四周 32dp 大圆角悬浮形态：无键盘时底边自动停在系统手势条之上 [SheetFloatingNavGap]，弹键盘时由外层避让键盘并保留 [SheetFloatingImeGap]；
- * - 默认保留顶部拖拽条并通过下滑/点暗幕/返回关闭，不自动渲染重复的右上角关闭圆钮；确需显式右上角关闭钮时传 `showCloseButton = true`；
+ * - 默认保留顶部拖拽条并通过下滑/点暗幕/返回关闭，不渲染重复的右上角关闭圆钮；需要自定义顶栏操作时通过 [startAction]/[endAction] 传入；
  * - [bottomBar] 固定在面板底部，滚动区上下边缘自动柔化渐隐，不再在按钮上方硬裁半行字。
  */
 @Composable
@@ -137,7 +135,6 @@ fun PageBottomSheet(
     outsideMargin: DpSize = SheetOutsideMargin,
     insideMargin: DpSize = GlassBottomSheetDefaults.InsideMargin,
     allowDismiss: Boolean = true,
-    showCloseButton: Boolean = false,
     showDragHandle: Boolean = true,
     enableNestedScroll: Boolean = true,
     scrollable: Boolean = true,
@@ -146,64 +143,31 @@ fun PageBottomSheet(
 ) {
     val backdrop = LocalPageBackdrop.current
     val metrics = rememberSheetWindowMetrics(show, outsideMargin)
+    val buttonCorner = (cornerRadius - insideMargin.width).coerceAtLeast(ZetaCorner.Nested)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
     val fallbackShape = remember(sheetShape) { glassOutlineShape(sheetShape) }
-    val panelMaterial = ClearGlass.panelMaterial()
-    val panelStroke = ClearGlass.stroke()
-    val panelShadow = ClearGlass.shadow()
     val fallbackColor = ClearGlass.panelFallbackColor()
     val fallbackModifier =
         remember(fallbackShape, fallbackColor) {
             Modifier.clip(fallbackShape).background(fallbackColor)
         }
     val sheetSurface: @Composable () -> Modifier =
-        remember(backdrop, sheetShape, panelMaterial, panelStroke, panelShadow, fallbackModifier) {
-            {
-                if (backdrop != null) {
-                    Modifier.glassPanel(
-                        backdrop = backdrop,
-                        shape = sheetShape,
-                        material = panelMaterial,
-                        stroke = panelStroke,
-                        shadow = panelShadow,
-                        shading = false,
-                        fallback = fallbackModifier,
-                    )
-                } else {
-                    fallbackModifier
-                }
-            }
+        remember(backdrop, sheetShape, fallbackModifier) {
+            { Modifier.clearPanelGlass(backdrop, sheetShape, fallbackModifier) }
         }
-    val resolvedStartAction =
-        remember(startAction) {
-            startAction?.let<@Composable () -> Unit, @Composable () -> Unit> { action ->
-                { InGlassTopBar(action) }
-            }
-        }
-    val resolvedEndAction =
-        remember(endAction, showCloseButton, onDismissRequest) {
-            when {
-                endAction != null -> {
-                    @Composable { InGlassTopBar(endAction) }
-                }
-                showCloseButton -> {
-                    @Composable {
-                        InGlassTopBar {
-                            IconActionButton(
-                                icon = MiuixSymbolIcons.Close1,
-                                contentDescription = Strings.commonClose(),
-                                onClick = onDismissRequest,
-                            )
-                        }
+    val resolvedStartAction = rememberGlassHeaderAction(startAction)
+    val resolvedEndAction = rememberGlassHeaderAction(endAction)
+    val resolvedHeaderBottom =
+        remember(headerBottomContent, buttonCorner) {
+            headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
+                {
+                    OnGlassPanel {
+                        CompositionLocalProvider(
+                            LocalPanelButtonCorner provides buttonCorner,
+                            content = header,
+                        )
                     }
                 }
-                else -> null
-            }
-        }
-    val resolvedHeaderBottom =
-        remember(headerBottomContent) {
-            headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
-                { OnGlassPanel(header) }
             }
         }
     // Miuix BottomSheetOverlayLayout 无条件绘制顶部灰色拖拽条（并强制覆写 alpha=0.2f）；
@@ -219,6 +183,7 @@ fun PageBottomSheet(
             headerBottomContent = resolvedHeaderBottom,
             bottomBar = bottomBar,
             cornerRadius = cornerRadius,
+            buttonCorner = buttonCorner,
             outsideMargin = DpSize(outsideMargin.width, metrics.overlayOutsideBottom),
             insideMargin = insideMargin,
             maxHeight = metrics.maxHeight,
@@ -233,6 +198,7 @@ fun PageBottomSheet(
     }
     // Miuix GlassBottomSheet 写死了底角 0dp 且外边距忽略垂直高度；这里直接调用其底层的公开
     // BottomSheetOverlayLayout，以四边大圆角 GlassShape + 底部悬浮留白实现独立悬浮卡片形态。
+    // Miuix TitleAndActionsRow 的居中标题未预留左右按钮避让空间也未限行省略，统一由 SheetHeaderRow 渲染顶栏。
     // BottomSheetColumn 会把调用方 modifier 套在内部 imePadding() 外侧，因此外层限高补回 imeBottom，
     // 让内部扣完软键盘后的卡片净高与 FloatingCardSheet 严格一致且顶边不挤进状态栏。
     BottomSheetOverlayLayout(
@@ -241,10 +207,22 @@ fun PageBottomSheet(
             modifier
                 .padding(bottom = metrics.bottomFloatGap)
                 .heightIn(max = metrics.maxHeight + metrics.imeBottom),
-        title = title,
-        startAction = resolvedStartAction,
-        endAction = resolvedEndAction,
-        headerBottomContent = { resolvedHeaderBottom?.invoke() },
+        title = null,
+        startAction = null,
+        endAction = null,
+        headerBottomContent = {
+            if (title != null || resolvedStartAction != null || resolvedEndAction != null) {
+                SheetHeaderRow(
+                    title = title,
+                    startAction = resolvedStartAction,
+                    endAction = resolvedEndAction,
+                    horizontalPadding = 0.dp,
+                    topPadding = 6.dp,
+                    minHeight = 0.dp,
+                )
+            }
+            resolvedHeaderBottom?.invoke()
+        },
         backgroundColor = fallbackColor,
         cornerRadius = cornerRadius,
         onDismissRequest = onDismissRequest,
@@ -259,6 +237,7 @@ fun PageBottomSheet(
     ) { padding ->
         SheetBody(
             padding = padding,
+            buttonCorner = buttonCorner,
             scrollable = scrollable,
             bottomBar = bottomBar,
             content = content,
@@ -278,6 +257,7 @@ private fun FloatingCardSheet(
     headerBottomContent: (@Composable () -> Unit)?,
     bottomBar: (@Composable () -> Unit)?,
     cornerRadius: Dp,
+    buttonCorner: Dp,
     outsideMargin: DpSize,
     insideMargin: DpSize,
     maxHeight: Dp,
@@ -317,6 +297,7 @@ private fun FloatingCardSheet(
             }
             SheetBody(
                 padding = PaddingValues(horizontal = insideMargin.width),
+                buttonCorner = buttonCorner,
                 scrollable = scrollable,
                 bottomBar = bottomBar,
                 content = content,
@@ -325,13 +306,15 @@ private fun FloatingCardSheet(
     }
 }
 
-/** 无拖拽条弹层的顶栏：居中标题与左右操作钮对齐，无多余拖拽条留白。 */
+/** 底部弹层共用顶栏：居中标题按操作钮预留 48dp 左右避让并单行省略，避免长标题或大字号遮挡左右按钮。 */
 @Composable
 private fun SheetHeaderRow(
     title: String?,
     startAction: (@Composable () -> Unit)?,
     endAction: (@Composable () -> Unit)?,
     horizontalPadding: Dp,
+    topPadding: Dp = 16.dp,
+    minHeight: Dp = 40.dp,
 ) {
     val hasAction = startAction != null || endAction != null
     Box(
@@ -340,10 +323,13 @@ private fun SheetHeaderRow(
                 .padding(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = 16.dp,
+                    top = topPadding,
                     bottom = 12.dp,
                 )
-                .defaultMinSize(minHeight = 40.dp),
+                .then(
+                    if (minHeight > 0.dp) Modifier.defaultMinSize(minHeight = minHeight)
+                    else Modifier,
+                ),
     ) {
         if (startAction != null) {
             Box(Modifier.align(Alignment.CenterStart)) { startAction() }
@@ -354,6 +340,7 @@ private fun SheetHeaderRow(
                 modifier =
                     Modifier.align(Alignment.Center)
                         .padding(horizontal = if (hasAction) 48.dp else 0.dp),
+                color = MiuixTheme.colorScheme.onSurface,
                 fontSize = MiuixTheme.textStyles.title4.fontSize,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -368,6 +355,12 @@ private fun SheetHeaderRow(
 }
 
 @Composable
+private fun rememberGlassHeaderAction(
+    action: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? =
+    remember(action) { action?.let { block -> { InGlassTopBar(block) } } }
+
+@Composable
 private fun InGlassTopBar(content: @Composable () -> Unit) {
     EdgeBarBackdropHost(edgeBackdrop = null, content = content)
 }
@@ -375,12 +368,13 @@ private fun InGlassTopBar(content: @Composable () -> Unit) {
 @Composable
 private fun SheetBody(
     padding: PaddingValues,
+    buttonCorner: Dp,
     scrollable: Boolean,
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     OnGlassPanel {
-        CompositionLocalProvider(LocalPanelButtonCorner provides ZetaCorner.Surface) {
+        CompositionLocalProvider(LocalPanelButtonCorner provides buttonCorner) {
             val layoutDirection = LocalLayoutDirection.current
             val startPad = padding.calculateStartPadding(layoutDirection)
             val endPad = padding.calculateEndPadding(layoutDirection)
@@ -463,11 +457,7 @@ fun GlassSectionCard(
     val nestedButtonCorner = (cornerRadius - outerHorizontal).coerceAtLeast(ZetaCorner.Nested)
     Column(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.color, shape)
-                .padding(insideMargin),
+            modifier.fillMaxWidth().clip(shape).background(colors.color).padding(insideMargin),
     ) {
         CompositionLocalProvider(
             LocalContentColor provides colors.contentColor,

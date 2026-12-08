@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
@@ -29,7 +30,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 浮层：浮在别的东西上面的面板（悬浮窗的胶囊和结果卡、输入栏一带的面板），用 [floatSurface]：分组卡的底色加一圈细描边，
 //   悬浮窗另加阴影。
 //
-// 弹层（Miuix 的玻璃底部面板和对话框）的底板是 Miuix 自己画的玻璃，里面的分组卡用 Miuix 的 GlassCard。
+// 弹层（Miuix 的玻璃底部面板和对话框）的底板是玻璃材质，里面的分组卡统一用 [GlassSectionCard]。
 // 侧栏在深色下比聊天页亮一档（见 [paneBaseColor]），两边推开时分得清。
 
 /** 底板的颜色：浅色极浅灰，深色纯黑。 */
@@ -106,6 +107,9 @@ private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Sheet)
 
 /** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的 32dp 连续曲率轮廓，与底部面板、对话框一致并与液态玻璃轮廓重合。 */
 val ChatPanelShape: Shape = glassOutlineShape(ChatPanelGlassShape)
+
+/** 聊天底栏输入浮岛与查找栏共享内边距：水平 14dp 与 32dp 外壳减 14dp 得到 18dp（36dp 底栏圆钮半径）同心，垂直 12dp 保持单行无截断。 */
+val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 /**
  * 浮在正文或网页上的液态玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：统一走 14dp 高模糊轻雾底与悬浮托影， 无背景图或位于玻璃面板内时退回

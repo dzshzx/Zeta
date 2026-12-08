@@ -27,6 +27,7 @@ import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -209,11 +210,7 @@ fun ChatFindBar(
     BackHandler(enabled = backEnabled, onBack = find::close)
     val count = find.matches.size
     Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanelSurface()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().chatPanelSurface().padding(ChatPanelContentPadding),
     ) {
         OnGlassPanel {
             Row(

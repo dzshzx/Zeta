@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,7 +23,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** [PreferenceGroup] 花括号里的写法：每一行写进一个 `item { }`，[key] 让前面的行增减时这一行留住自己的状态。 */
@@ -58,7 +56,7 @@ val CardTextInset = CardGroupHorizontalPadding + CardRowHorizontalPadding
 /**
  * 设置页的一组：分类标题、圆角卡片里的一组设置行、卡片下面的说明文字。行用 Miuix 的设置项（SwitchPreference、ArrowPreference、
  * DropdownPreference、BasicComponent……）写在 `item { }` 里；HyperOS 的卡片里行与行之间不画分隔线。
- * 在玻璃面板内（[LocalOnGlassPanel]）自动改用 `GlassCard`，普通页面使用 `Card`。
+ * 在玻璃面板内（[LocalOnGlassPanel]）自动改用 [GlassSectionCard]，普通页面使用 `Card`。
  */
 @Composable
 fun PreferenceGroup(
@@ -71,11 +69,7 @@ fun PreferenceGroup(
     val onGlass = LocalOnGlassPanel.current
     GroupFrame(title, footer, modifier) {
         if (onGlass) {
-            GlassCard {
-                CompositionLocalProvider(LocalOptionRowPadding provides CardRowHorizontalPadding) {
-                    PreferenceRows(rows)
-                }
-            }
+            GlassSectionCard { PreferenceRows(rows) }
         } else {
             Card { PreferenceRows(rows) }
         }
