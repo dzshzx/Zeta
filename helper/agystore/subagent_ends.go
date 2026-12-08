@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // 子代理停下的原因（SubagentProgress.Stopped）。
@@ -37,7 +39,7 @@ type subagentEnds struct {
 
 // endsScan 是 parentSubagentEnds 对一份父会话记录的增量扫描状态：offset 之前的整行已读过。
 type endsScan struct {
-	stat       fileStat
+	stat       fsutil.FileStat
 	offset     int64
 	headAnchor []byte
 	tailAnchor []byte
@@ -93,8 +95,8 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	endsCache.mu.Unlock()
 
 	if prev != nil {
-		st := statFile(path)
-		if !st.exists || !st.regular {
+		st := fsutil.StatFile(path)
+		if !st.Exists || !st.Regular {
 			evictEndsCache(path)
 			return subagentEnds{}
 		}
@@ -103,7 +105,7 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 		}
 	}
 
-	f, realStat, err := openRegularFile(path)
+	f, realStat, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		evictEndsCache(path)
 		return subagentEnds{}
@@ -111,8 +113,8 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	defer f.Close()
 
 	canAppend := prev != nil && prev.offset > 0 &&
-		realStat.ino == prev.stat.ino &&
-		realStat.size >= prev.offset &&
+		realStat.Ino == prev.stat.Ino &&
+		realStat.Size >= prev.offset &&
 		len(prev.headAnchor) > 0 && len(prev.tailAnchor) > 0 &&
 		anchorsMatch(f, prev.offset, prev.headAnchor, prev.tailAnchor)
 	var sc *endsScan
@@ -122,7 +124,7 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 		sc = &endsScan{}
 	}
 	prevOffset := sc.offset
-	nextOffset, err := readCompleteLinesFromFile(f, sc.offset, realStat.size, sc.apply)
+	nextOffset, err := readCompleteLinesFromFile(f, sc.offset, realStat.Size, sc.apply)
 	if err != nil {
 		evictEndsCache(path)
 		return sc.ends

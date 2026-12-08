@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
@@ -453,7 +455,7 @@ func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 	}
 
 	// readAnchors 在偏移超过文件长度时必须报告 ok=false（避免并发截断后产生空锚点）
-	f, _, err := openRegularFile(path)
+	f, _, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}

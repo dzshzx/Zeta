@@ -132,6 +132,32 @@ func IsSwarmTool(name string) bool {
 	return ok && t.IsSwarm()
 }
 
+// NormalizeCodexCollabToolName 将 Codex 协作工具的驼峰或蛇形名称规范化为标准蛇形名；未知名称原样返回。
+func NormalizeCodexCollabToolName(name string) string {
+	switch name {
+	case "spawnAgent", "spawn_agent":
+		return "spawn_agent"
+	case "sendInput", "send_input":
+		return "send_input"
+	case "resumeAgent", "resume_agent":
+		return "resume_agent"
+	case "wait", "waitAgent", "wait_agent":
+		return "wait_agent"
+	case "closeAgent", "close_agent":
+		return "close_agent"
+	case "sendMessage", "send_message":
+		return "send_message"
+	case "followupTask", "followup_task":
+		return "followup_task"
+	case "interruptAgent", "interrupt_agent":
+		return "interrupt_agent"
+	case "listAgents", "list_agents":
+		return "list_agents"
+	default:
+		return name
+	}
+}
+
 // ToolNamed 是工具调用名 name 在哪种工具的表里、怎么认（各工具的 Tools 合起来查）；都不认识时 ok 为假（MCP 工具、
 // 新出的工具）。两种工具的调用名不重名。
 func ToolNamed(name string) (Tool, bool) {

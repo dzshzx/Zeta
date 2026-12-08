@@ -424,4 +424,15 @@ func TestAgentTreeMissingIDsDirStatCacheAndBatchLookup(t *testing.T) {
 	if r.rebuilds != 2 || n1.Status != sessionproto.AgentNodeCompleted || n1.Summary != "m1 done" {
 		t.Fatalf("after missing child created: rebuilds=%d n1=%+v", r.rebuilds, n1)
 	}
+
+	// 新读取器先 Read 全量再 ReadSummary 时应直接复用全量缓存且不触发二次重建
+	r2 := NewAgentTreeReader()
+	full := r2.Read(codexDir, rootID)
+	if full == nil || len(full.Messages) == 0 || r2.rebuilds != 1 {
+		t.Fatalf("full = %+v rebuilds=%d", full, r2.rebuilds)
+	}
+	sum := r2.ReadSummary(codexDir, rootID)
+	if sum == nil || len(sum.Nodes) != len(full.Nodes) || len(sum.Messages) != 0 || sum.TotalMessages != 0 || r2.rebuilds != 1 {
+		t.Fatalf("ReadSummary should reuse full cache without rebuild: sum=%+v rebuilds=%d", sum, r2.rebuilds)
+	}
 }

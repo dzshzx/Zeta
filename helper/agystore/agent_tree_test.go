@@ -529,3 +529,93 @@ func TestSharedCacheSwarmRosterCacheAndInvalidation(t *testing.T) {
 		t.Fatalf("after update r3 = (%+v, %v)", r3, ok)
 	}
 }
+
+func TestReadIncrementalScanDetectsInPlaceRewrite(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "61000000-0000-4000-8000-000000000001"
+	childA := "61000000-0000-4000-8000-000000000002"
+	childB := "61000000-0000-4000-8000-000000000003"
+	trPath := TranscriptPath(agyDir, rootID)
+	if err := os.MkdirAll(filepath.Dir(trPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	makeLines := func(child string, extraTool bool) string {
+		l1 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Scout\""}}]}`
+		l2 := `{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"` + child + `\"}"}`
+		if extraTool {
+			l3 := `{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:02Z","tool_calls":[{"id":"c2","name":"read_file","args":{}}]}`
+			return l1 + "\n" + l2 + "\n" + l3 + "\n"
+		}
+		return l1 + "\n" + l2 + "\n"
+	}
+
+	if err := os.WriteFile(trPath, []byte(makeLines(childA, false)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := NewSharedCache()
+	s1 := c.ReadIncrementalScan(agyDir, rootID)
+	if s1 == nil || s1.toolUses != 1 || len(s1.invokedCalls) != 1 || s1.invokedCalls[0].childID != childA {
+		t.Fatalf("s1 = %+v", s1)
+	}
+
+	// 原地重写同 inode 且长度更大（修改首尾内容），必须触发锚点失配并从头重扫
+	f, err := os.OpenFile(trPath, os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(makeLines(childB, true)); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(trPath, future, future)
+
+	s2 := c.ReadIncrementalScan(agyDir, rootID)
+	if s2 == nil || s2.toolUses != 2 || len(s2.invokedCalls) != 1 || s2.invokedCalls[0].childID != childB {
+		t.Fatalf("in-place rewrite should trigger full rescan, got s2 = %+v", s2)
+	}
+}
+
+func TestReadSummaryReusesValidFullCache(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "62000000-0000-4000-8000-000000000001"
+	childID := "62000000-0000-4000-8000-000000000002"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Scout\"","Prompt":"\"long prompt payload\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"`+childID+`\"}"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:02Z","content":"done"}`,
+	)
+	msgPath := filepath.Join(messagesDirPath(agyDir, rootID), "m1.json")
+	if err := os.MkdirAll(filepath.Dir(msgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(msgPath, []byte(`{"id":"m1","sender":"`+childID+`","recipient":"`+rootID+`","timestamp":"2026-12-08T08:00:03Z","content":"hello from child"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 8, 1, 0, 0, time.UTC) })
+	full := r.Read(agyDir, rootID)
+	if full == nil || len(full.Nodes) != 1 || len(full.Messages) != 1 || r.metrics.rebuilds != 1 {
+		t.Fatalf("full = %+v rebuilds=%d", full, r.metrics.rebuilds)
+	}
+	if full.Nodes[0].TypeName != "research" || full.Nodes[0].Role != "Scout" {
+		t.Fatalf("lazy rawCallArgs decode mismatch: %+v", full.Nodes[0])
+	}
+	sum := r.ReadSummary(agyDir, rootID)
+	if sum == nil || len(sum.Nodes) != 1 || len(sum.Messages) != 0 || sum.TotalMessages != 0 || r.metrics.rebuilds != 1 {
+		t.Fatalf("ReadSummary should reuse full cache without rebuild: sum=%+v rebuilds=%d", sum, r.metrics.rebuilds)
+	}
+	if f := sessionproto.ClassifyAgentFailure("exhausted your capacity"); f == nil || f.Kind != "quota" {
+		t.Fatalf("expected quota classification for capacity error, got %+v", f)
+	}
+	if f := sessionproto.ClassifyAgentFailure("server overloaded"); f == nil || f.Kind != "quota" {
+		t.Fatalf("expected quota classification for overloaded error, got %+v", f)
+	}
+}

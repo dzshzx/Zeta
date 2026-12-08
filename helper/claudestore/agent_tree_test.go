@@ -468,6 +468,13 @@ func TestAgentTreeNegativeCacheReusesUntilSubagentCreated(t *testing.T) {
 	if snap == nil || snap.TotalNodes != 1 {
 		t.Fatalf("新建 subagents 后应失效负缓存并读出节点, got %+v", snap)
 	}
+	// 全量读取后立即 ReadSummary 应直接复用全量缓存且不触发重建
+	full := r.Read(projDir, rootID)
+	rebuildsAfterFull := r.rebuilds
+	sum := r.ReadSummary(projDir, rootID)
+	if full == nil || sum == nil || len(sum.Messages) != 0 || sum.TotalMessages != 0 || r.rebuilds != rebuildsAfterFull {
+		t.Fatalf("ReadSummary should reuse full cache: sum=%+v rebuilds=%d want=%d", sum, r.rebuilds, rebuildsAfterFull)
+	}
 }
 
 func mustJSON(t *testing.T, v any) string {

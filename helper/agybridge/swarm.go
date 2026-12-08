@@ -1,12 +1,12 @@
 package agybridge
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -148,20 +148,6 @@ type awaitingSwarmTool struct {
 	tr     *trackedTool
 }
 
-type transcriptFileStat struct {
-	exists  bool
-	size    int64
-	mtimeNs int64
-}
-
-func statTranscriptFile(path string) transcriptFileStat {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return transcriptFileStat{}
-	}
-	return transcriptFileStat{exists: true, size: fi.Size(), mtimeNs: fi.ModTime().UnixNano()}
-}
-
 // swarmOutputBackfill 记着哪些协同工具完成时输出还没写入磁盘，与已认领过的步骤下标，
 // 在记录写入文件后延迟补查并重发 tool_result，同时避开历史同名调用与重复扫尾窗。
 type swarmOutputBackfill struct {
@@ -169,7 +155,7 @@ type swarmOutputBackfill struct {
 	claimed     map[int]bool
 	awaiting    []awaitingSwarmTool
 	rechecks    int
-	lastStat    transcriptFileStat
+	lastStat    fsutil.FileStat
 	hasLastStat bool
 	stopRecheck func() bool
 }
@@ -224,7 +210,7 @@ func (b *bridge) fillSwarmToolFromTranscript(callID string, tr *trackedTool, u a
 		return
 	}
 	s := &b.swarmOutputs
-	stBefore := statTranscriptFile(agystore.TranscriptPath(b.agyDir, sid))
+	stBefore := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
 	if out, stepIdx, ok := agystore.FindToolOutputAfter(b.agyDir, sid, tr.name, callID, tr.rawInput, s.minStep, s.claimed); ok {
 		s.claimStep(stepIdx)
 		tr.texts = []string{out}
@@ -246,7 +232,7 @@ func (b *bridge) claimSwarmOutputs(force bool) {
 	if b.agyDir == "" || !agystore.IsSessionID(sid) {
 		return
 	}
-	st := statTranscriptFile(agystore.TranscriptPath(b.agyDir, sid))
+	st := fsutil.StatFile(agystore.TranscriptPath(b.agyDir, sid))
 	if !force && s.hasLastStat && st == s.lastStat {
 		return
 	}

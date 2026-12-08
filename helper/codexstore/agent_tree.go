@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -28,57 +28,21 @@ const (
 	codexSummaryMaxRunes     = 200
 )
 
-type codexFileStat struct {
-	exists  bool
-	regular bool
-	size    int64
-	mtimeNs int64
-}
-
-func statCodexFile(path string) codexFileStat {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return codexFileStat{}
-	}
-	return codexFileStat{
-		exists:  true,
-		regular: fi.Mode().IsRegular(),
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-}
-
-func statCodexDir(dir string) codexFileStat {
-	fi, err := os.Stat(dir)
-	if err != nil || !fi.IsDir() {
-		return codexFileStat{}
-	}
-	return codexFileStat{
-		exists:  true,
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-}
-
 func isSendInputToolName(name string) bool {
-	switch name {
-	case "send_input", "sendInput", "followup_task", "followupTask", "send_message", "sendMessage":
+	switch harnessdef.NormalizeCodexCollabToolName(name) {
+	case "send_input", "followup_task", "send_message":
 		return true
 	}
 	return false
 }
 
 func isWaitAgentToolName(name string) bool {
-	switch name {
-	case "wait", "wait_agent", "waitAgent":
-		return true
-	}
-	return false
+	return harnessdef.NormalizeCodexCollabToolName(name) == "wait_agent"
 }
 
 func isCloseAgentToolName(name string) bool {
-	switch name {
-	case "close_agent", "closeAgent", "interrupt_agent", "interruptAgent":
+	switch harnessdef.NormalizeCodexCollabToolName(name) {
+	case "close_agent", "interrupt_agent":
 		return true
 	}
 	return false
@@ -151,7 +115,7 @@ type codexSendRecord struct {
 }
 
 type codexRolloutScan struct {
-	stat             codexFileStat
+	stat             fsutil.FileStat
 	offset           int64
 	lineNo           int64
 	metaRole         string
@@ -183,9 +147,9 @@ type codexRolloutScan struct {
 }
 
 type codexTreeSnapEntry struct {
-	fileStats       map[string]codexFileStat
+	fileStats       map[string]fsutil.FileStat
 	missingIDs      []string
-	missingDirStats map[string]codexFileStat
+	missingDirStats map[string]fsutil.FileStat
 	snap            *sessionproto.AgentTreeSnapshot
 }
 
@@ -235,24 +199,28 @@ func (r *AgentTreeReader) readSession(codexDir, sessionID string, includeMessage
 	if includeMessages {
 		modeBit = "1"
 	}
-	snapKey := filepath.Clean(codexDir) + "\x00" + strings.ToLower(sessionID) + "\x00" + modeBit
+	baseKey := filepath.Clean(codexDir) + "\x00" + strings.ToLower(sessionID)
+	snapKey := baseKey + "\x00" + modeBit
 
 	r.snapMu.Lock()
 	prev := r.snaps[snapKey]
+	var fullPrev *codexTreeSnapEntry
+	if !includeMessages {
+		fullPrev = r.snaps[baseKey+"\x001"]
+	}
 	r.snapMu.Unlock()
 
 	if prev != nil {
 		if reuse, refreshedDirs := r.canReuseSnap(codexDir, prev); reuse {
-			if refreshedDirs != nil {
-				r.snapMu.Lock()
-				if r.snaps[snapKey] == prev {
-					cp := *prev
-					cp.missingDirStats = refreshedDirs
-					r.snaps[snapKey] = &cp
-				}
-				r.snapMu.Unlock()
-			}
+			r.refreshSnapMissingDirs(snapKey, prev, refreshedDirs)
 			return prev.snap
+		}
+	}
+	if !includeMessages && fullPrev != nil {
+		fullKey := baseKey + "\x001"
+		if reuse, refreshedDirs := r.canReuseSnap(codexDir, fullPrev); reuse {
+			r.refreshSnapMissingDirs(fullKey, fullPrev, refreshedDirs)
+			return fullPrev.snap.Summary()
 		}
 	}
 
@@ -271,12 +239,25 @@ func (r *AgentTreeReader) readSession(codexDir, sessionID string, includeMessage
 	return built
 }
 
-func (r *AgentTreeReader) canReuseSnap(codexDir string, prev *codexTreeSnapEntry) (reuse bool, refreshedDirs map[string]codexFileStat) {
+func (r *AgentTreeReader) refreshSnapMissingDirs(snapKey string, prev *codexTreeSnapEntry, refreshedDirs map[string]fsutil.FileStat) {
+	if refreshedDirs == nil {
+		return
+	}
+	r.snapMu.Lock()
+	if r.snaps[snapKey] == prev {
+		cp := *prev
+		cp.missingDirStats = refreshedDirs
+		r.snaps[snapKey] = &cp
+	}
+	r.snapMu.Unlock()
+}
+
+func (r *AgentTreeReader) canReuseSnap(codexDir string, prev *codexTreeSnapEntry) (reuse bool, refreshedDirs map[string]fsutil.FileStat) {
 	if prev == nil {
 		return false, nil
 	}
 	for p, want := range prev.fileStats {
-		if statCodexFile(p) != want {
+		if fsutil.StatFile(p) != want {
 			return false, nil
 		}
 	}
@@ -285,7 +266,7 @@ func (r *AgentTreeReader) canReuseSnap(codexDir string, prev *codexTreeSnapEntry
 	}
 	dirChanged := len(prev.missingDirStats) == 0
 	for dir, want := range prev.missingDirStats {
-		if statCodexDir(dir) != want {
+		if fsutil.StatDir(dir) != want {
 			dirChanged = true
 			break
 		}
@@ -301,14 +282,14 @@ func (r *AgentTreeReader) canReuseSnap(codexDir string, prev *codexTreeSnapEntry
 	return true, freshDirs
 }
 
-func collectCodexMissingDirStats(codexDir string, fileStats map[string]codexFileStat) map[string]codexFileStat {
-	stats := map[string]codexFileStat{}
+func collectCodexMissingDirStats(codexDir string, fileStats map[string]fsutil.FileStat) map[string]fsutil.FileStat {
+	stats := map[string]fsutil.FileStat{}
 	add := func(dir string) {
 		if dir == "" {
 			return
 		}
 		if _, seen := stats[dir]; !seen {
-			stats[dir] = statCodexDir(dir)
+			stats[dir] = fsutil.StatDir(dir)
 		}
 	}
 	for _, dir := range WatchDirs(codexDir, 32) {
@@ -345,7 +326,7 @@ func (r *AgentTreeReader) findRolloutPathsBatch(codexDir string, ids []string) m
 		cached := r.pathCache[cleanDir+"\x00"+lower]
 		r.pathMu.Unlock()
 		if cached != "" {
-			if st := statCodexFile(cached); st.exists && st.regular {
+			if st := fsutil.StatFile(cached); st.Exists && st.Regular {
 				found[lower] = cached
 				continue
 			}
@@ -402,7 +383,7 @@ func (r *AgentTreeReader) resolveRolloutPath(codexDir, id string) string {
 	cached := r.pathCache[key]
 	r.pathMu.Unlock()
 	if cached != "" {
-		if st := statCodexFile(cached); st.exists && st.regular {
+		if st := fsutil.StatFile(cached); st.Exists && st.Regular {
 			return cached
 		}
 	}
@@ -446,7 +427,7 @@ func (r *AgentTreeReader) buildSessionTree(codexDir, sessionID string, includeMe
 		return nil, nil
 	}
 	entry := &codexTreeSnapEntry{
-		fileStats: map[string]codexFileStat{},
+		fileStats: map[string]fsutil.FileStat{},
 	}
 	tree := r.discoverCodexTree(codexDir, sessionID, rootPath, entry)
 	if len(entry.missingIDs) > 0 {
@@ -486,7 +467,7 @@ func (r *AgentTreeReader) discoverCodexTree(
 			tree.scans[id] = nil
 			return nil
 		}
-		st := statCodexFile(p)
+		st := fsutil.StatFile(p)
 		entry.fileStats[p] = st
 		sc := r.readRolloutScan(codexDir, p, st)
 		tree.scans[id] = sc
@@ -569,7 +550,7 @@ func codexParentStoppedAfter(dn *discoveredCodexNode, sc *codexRolloutScan, pare
 func computeCodexNodesAndAlerts(
 	codexDir, sessionID string,
 	tree codexDiscoveredTree,
-	fileStats map[string]codexFileStat,
+	fileStats map[string]fsutil.FileStat,
 ) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert) {
 	builtByID := make(map[string]sessionproto.AgentTreeNode, len(tree.order))
 	hasRunningDesc := map[string]bool{}
@@ -615,14 +596,14 @@ func buildCodexTreeNode(
 	codexDir string,
 	dn *discoveredCodexNode,
 	sc *codexRolloutScan,
-	st codexFileStat,
+	st fsutil.FileStat,
 	status, waitReason string,
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
 	typeName := dn.spawn.spec.agentType
 	role := dn.spawn.spec.description
 	model := dn.spawn.spec.model
-	trMtime := st.mtimeNs / int64(time.Millisecond)
+	trMtime := st.MtimeNs / int64(time.Millisecond)
 
 	var steps, toolUses int
 	var activity, activityKind, summary string
@@ -892,8 +873,8 @@ func (b *codexMsgBuilder) appendSends(ownerID string, sc *codexRolloutScan) {
 	}
 }
 
-func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st codexFileStat) *codexRolloutScan {
-	if !st.exists || !st.regular {
+func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st fsutil.FileStat) *codexRolloutScan {
+	if !st.Exists || !st.Regular {
 		return nil
 	}
 	r.scanMu.Lock()
@@ -911,7 +892,7 @@ func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st codexFileSta
 		committed, view = z, z
 	} else {
 		var base codexRolloutScan
-		if hit != nil && st.size >= hit.committed.offset && hit.committed.offset > 0 {
+		if hit != nil && st.Size >= hit.committed.offset && hit.committed.offset > 0 {
 			base = cloneCodexScan(hit.committed)
 		} else {
 			base = newCodexScan()
@@ -968,13 +949,8 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil, nil
 	}
-	st := codexFileStat{
-		exists:  true,
-		regular: true,
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-	if st.size < state.offset {
+	st := fsutil.StatFromInfo(fi)
+	if st.Size < state.offset {
 		state = newCodexScan()
 	}
 	if state.offset > 0 {
@@ -1017,7 +993,7 @@ func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (c
 	return &state, &state
 }
 
-func scanCodexZstRollout(codexDir, path string, st codexFileStat) *codexRolloutScan {
+func scanCodexZstRollout(codexDir, path string, st fsutil.FileStat) *codexRolloutScan {
 	rr, err := openRollout(path)
 	if err != nil {
 		return nil
@@ -1367,7 +1343,7 @@ func (r *AgentTreeReader) scanByID(codexDir, id string) *codexRolloutScan {
 	if p == "" {
 		return nil
 	}
-	return r.readRolloutScan(codexDir, p, statCodexFile(p))
+	return r.readRolloutScan(codexDir, p, fsutil.StatFile(p))
 }
 
 func (r *AgentTreeReader) buildFoundByID(

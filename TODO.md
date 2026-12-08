@@ -29,6 +29,8 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
+- [ ] **将 `$` 技能触发能力纳入 `HarnessCaps`，消除核心、中枢与客户端对 Codex 工具名的硬编码分支。**（起点 `helper/sessionproto/harness.go`）
+- [ ] **将 `tool_permissions` 与 `auto_compact_limit_scope` 档位选项收口到 `HarnessInfo` 的 `[]HarnessOption` 按语言下发，移除三端硬编码。**（起点 `helper/sessionproto/harness.go`）
 
 ### 跨端界面、侧栏与交互
 
@@ -44,6 +46,8 @@
 - [ ] **消除 Android 侧栏会话操作跨端同 ID 串扰，并将导出统一迁至中枢。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **三端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
+- [ ] **将多代理执行树的同角色重名节点消歧、兜底投影与入口摘要统一下沉至中枢，收敛三端重复投影。**（起点 `hub/chat/agent_tree.go`）
+- [ ] **将 Android 端斜杠命令词法、排序与设置命令判定接入中枢共享逻辑，消除跨端双轨实现。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/SlashToken.kt`）
 
 ### 安全、配置与远端连接
 

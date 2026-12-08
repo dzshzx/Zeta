@@ -663,7 +663,7 @@ class HubChatDecoderTest {
                 .conversations
                 .single()
         assertTrue(conv.applyHubProjection(fullChat))
-        assertEquals(3, conv.activeTasks)
+        assertEquals(3, conv.backgroundTasks)
         assertEquals(7L, conv.view.state.watchedRev)
         val tree = conv.agentTree!!
         assertEquals("boost", tree.mode)

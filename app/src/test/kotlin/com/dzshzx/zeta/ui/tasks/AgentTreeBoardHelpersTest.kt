@@ -163,7 +163,7 @@ class AgentTreeBoardHelpersTest {
                 agentTree = tree,
             )
         }
-        assertEquals(0, conv.activeTasks)
+        assertEquals(0, conv.backgroundTasks)
         val strip =
             buildTaskStripModel(
                 conversation = conv,
@@ -195,7 +195,7 @@ class AgentTreeBoardHelpersTest {
             )
         }
         assertEquals(0, conv.swarmWorkingCount)
-        assertEquals(0, conv.activeTasks)
+        assertEquals(0, conv.backgroundTasks)
         val swarmStrip =
             buildTaskStripModel(
                 conversation = conv,

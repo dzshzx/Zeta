@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -284,63 +285,67 @@ func (s State) ActiveBackgroundCount() int {
 	if len(s.Tasks) == 0 && (s.Swarm == nil || s.Swarm.WorkingCount <= 0) {
 		return treeActive
 	}
-	swarmIDs := swarmConversationIDs(s.Swarm)
-	treeRootStatus := activeTreeRootStatus(s.Process, s.AgentTree)
-	activeAgents := map[string]bool{}
-	nonAgent := countRunningTasks(s.Tasks, treeActive, treeRootStatus, swarmIDs, activeAgents)
-	nonAgent += countWorkingSwarm(s.Process, s.Swarm, treeActive, treeRootStatus, activeAgents)
+	var activeAgents []string
+	nonAgent := countRunningTasks(s.Tasks, s.Process, treeActive, s.AgentTree, s.Swarm, &activeAgents)
+	nonAgent += countWorkingSwarm(s.Process, s.Swarm, treeActive, s.AgentTree, &activeAgents)
 	return nonAgent + treeActive + len(activeAgents)
 }
 
-func swarmConversationIDs(swarm *coreapi.SwarmState) map[string]bool {
-	if swarm == nil || len(swarm.Members) == 0 {
-		return nil
+func swarmHasConversationID(swarm *coreapi.SwarmState, id string) bool {
+	if swarm == nil || id == "" {
+		return false
 	}
-	ids := make(map[string]bool, len(swarm.Members))
 	for _, m := range swarm.Members {
-		if m.ConversationID != "" {
-			ids[m.ConversationID] = true
+		if m.ConversationID == id {
+			return true
 		}
 	}
-	return ids
+	return false
 }
 
-func activeTreeRootStatus(process bool, tree *coreapi.AgentTreeState) map[string]string {
-	if !process || tree == nil || len(tree.Roots) == 0 {
-		return nil
+func activeTreeRootStatusOf(process bool, tree *coreapi.AgentTreeState, id string) (string, bool) {
+	if !process || tree == nil || id == "" {
+		return "", false
 	}
-	roots := make(map[string]string, len(tree.Roots))
 	for _, r := range tree.Roots {
-		roots[r.ID] = r.Status
+		if r.ID == id {
+			return r.Status, true
+		}
 	}
-	return roots
+	return "", false
 }
 
-func resolveTaskAgentID(t tasks.Task, treeRootStatus map[string]string, swarmIDs map[string]bool) (agentID, treeStatus string, inTree, inSwarm bool) {
-	if st, ok := treeRootStatus[t.ID]; ok {
-		return t.ID, st, true, swarmIDs[t.ID]
+func addUniqueAgent(activeAgents *[]string, id string) {
+	if !slices.Contains(*activeAgents, id) {
+		*activeAgents = append(*activeAgents, id)
+	}
+}
+
+func resolveTaskAgentID(t tasks.Task, process bool, tree *coreapi.AgentTreeState, swarm *coreapi.SwarmState) (agentID, treeStatus string, inTree, inSwarm bool) {
+	if st, ok := activeTreeRootStatusOf(process, tree, t.ID); ok {
+		return t.ID, st, true, swarmHasConversationID(swarm, t.ID)
 	}
 	if t.ToolUseID != "" {
-		if st, ok := treeRootStatus[t.ToolUseID]; ok {
-			return t.ToolUseID, st, true, swarmIDs[t.ToolUseID]
+		if st, ok := activeTreeRootStatusOf(process, tree, t.ToolUseID); ok {
+			return t.ToolUseID, st, true, swarmHasConversationID(swarm, t.ToolUseID)
 		}
 	}
-	if swarmIDs[t.ID] {
+	if swarmHasConversationID(swarm, t.ID) {
 		return t.ID, "", false, true
 	}
-	if t.ToolUseID != "" && swarmIDs[t.ToolUseID] {
+	if t.ToolUseID != "" && swarmHasConversationID(swarm, t.ToolUseID) {
 		return t.ToolUseID, "", false, true
 	}
 	return t.ID, "", false, false
 }
 
-func countRunningTasks(list []tasks.Task, treeActive int, treeRootStatus map[string]string, swarmIDs, activeAgents map[string]bool) int {
+func countRunningTasks(list []tasks.Task, process bool, treeActive int, tree *coreapi.AgentTreeState, swarm *coreapi.SwarmState, activeAgents *[]string) int {
 	nonAgent := 0
 	for _, t := range list {
 		if !t.Running() {
 			continue
 		}
-		agentID, st, inTree, inSwarm := resolveTaskAgentID(t, treeRootStatus, swarmIDs)
+		agentID, st, inTree, inSwarm := resolveTaskAgentID(t, process, tree, swarm)
 		isAgent := t.Kind == tasks.KindAgent || t.Type == "local_agent" || inTree || inSwarm
 		if !isAgent {
 			nonAgent++
@@ -353,7 +358,7 @@ func countRunningTasks(list []tasks.Task, treeActive int, treeRootStatus map[str
 			agentID = t.ToolUseID
 		}
 		if agentID != "" {
-			activeAgents[agentID] = true
+			addUniqueAgent(activeAgents, agentID)
 		} else {
 			nonAgent++
 		}
@@ -361,7 +366,7 @@ func countRunningTasks(list []tasks.Task, treeActive int, treeRootStatus map[str
 	return nonAgent
 }
 
-func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, treeRootStatus map[string]string, activeAgents map[string]bool) int {
+func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, tree *coreapi.AgentTreeState, activeAgents *[]string) int {
 	if !process || swarm == nil || swarm.WorkingCount <= 0 {
 		return 0
 	}
@@ -379,10 +384,10 @@ func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, 
 		if id == "" {
 			id = "swarm:" + m.Name
 		}
-		if treeActive > 0 && treeRootStatus[id] == sessionproto.AgentNodeRunning {
+		if st, ok := activeTreeRootStatusOf(process, tree, id); treeActive > 0 && ok && st == sessionproto.AgentNodeRunning {
 			continue
 		}
-		activeAgents[id] = true
+		addUniqueAgent(activeAgents, id)
 	}
 	return 0
 }

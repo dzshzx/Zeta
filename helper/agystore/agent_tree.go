@@ -49,7 +49,7 @@ type rawSubagentReg struct {
 }
 
 type subagentRegEntry struct {
-	stat fileStat
+	stat fsutil.FileStat
 	reg  rawSubagentReg
 	ok   bool
 }
@@ -90,7 +90,7 @@ type cachedAgentMsg struct {
 
 type nodeMessagesCache struct {
 	mu       sync.Mutex
-	readStat fileStat
+	readStat fsutil.FileStat
 	readMap  map[string]bool
 	msgs     map[string]*cachedAgentMsg
 }
@@ -98,12 +98,12 @@ type nodeMessagesCache struct {
 type agentTreeSnapEntry struct {
 	dbStamps        map[string]string
 	dbChildren      map[string][]string
-	subagentDirs    map[string]fileStat
-	subagentFiles   map[string]fileStat
-	msgDirs         map[string]fileStat
-	readMapStats    map[string]fileStat
-	swarmStat       fileStat
-	transcriptStats map[string]fileStat
+	subagentDirs    map[string]fsutil.FileStat
+	subagentFiles   map[string]fsutil.FileStat
+	msgDirs         map[string]fsutil.FileStat
+	readMapStats    map[string]fsutil.FileStat
+	swarmStat       fsutil.FileStat
+	transcriptStats map[string]fsutil.FileStat
 	lastNow         time.Time
 	nextAlertAt     time.Time
 	snap            *sessionproto.AgentTreeSnapshot
@@ -219,10 +219,17 @@ func (r *AgentTreeReader) readSession(agyDir, sessionID string, includeMessages 
 
 	r.snapMu.Lock()
 	prev := r.snaps[snapKey]
+	var fullPrev *agentTreeSnapEntry
+	if !includeMessages {
+		fullPrev = r.snaps[ownerKey+"\x001"]
+	}
 	r.snapMu.Unlock()
 
 	if prev != nil && r.canReuseSnap(agyDir, sessionID, prev, db, now) {
 		return prev.snap
+	}
+	if !includeMessages && fullPrev != nil && r.canReuseSnap(agyDir, sessionID, fullPrev, db, now) {
+		return fullPrev.snap.Summary()
 	}
 
 	built, entry, owned := r.buildSessionTree(agyDir, sessionID, db, includeMessages, now)
@@ -242,7 +249,7 @@ func (r *AgentTreeReader) canReuseSnap(agyDir, sessionID string, prev *agentTree
 	if now.Before(prev.lastNow) || (!prev.nextAlertAt.IsZero() && !now.Before(prev.nextAlertAt)) {
 		return false
 	}
-	if statFile(swarmMembersPath(agyDir, sessionID)) != prev.swarmStat {
+	if fsutil.StatFile(swarmMembersPath(agyDir, sessionID)) != prev.swarmStat {
 		return false
 	}
 	return dbMapsMatch(prev, db) && snapFSStatsMatch(prev)
@@ -270,30 +277,22 @@ func snapFSStatsMatch(prev *agentTreeSnapEntry) bool {
 		fileStatsMatch(prev.transcriptStats)
 }
 
-func dirStatsMatch(m map[string]fileStat) bool {
+func dirStatsMatch(m map[string]fsutil.FileStat) bool {
 	for dir, want := range m {
-		if statDirFile(dir) != want {
+		if fsutil.StatDir(dir) != want {
 			return false
 		}
 	}
 	return true
 }
 
-func fileStatsMatch(m map[string]fileStat) bool {
+func fileStatsMatch(m map[string]fsutil.FileStat) bool {
 	for path, want := range m {
-		if statFile(path) != want {
+		if fsutil.StatFile(path) != want {
 			return false
 		}
 	}
 	return true
-}
-
-func statDirFile(dir string) fileStat {
-	fi, err := os.Stat(dir)
-	if err != nil || !fi.IsDir() {
-		return fileStat{}
-	}
-	return statFromInfo(fi)
 }
 
 func subagentsDirPath(agyDir, sessionID string) string {
@@ -309,7 +308,7 @@ type discoveredNode struct {
 	parentID       string
 	depth          int
 	reg            *rawSubagentReg
-	callArgs       map[string]any
+	rawCallArgs    map[string]any
 	spawnStepIndex int
 	orderIndex     int
 }
@@ -369,12 +368,12 @@ func newAgentTreeSnapEntry(agyDir, sessionID string, now time.Time) *agentTreeSn
 	return &agentTreeSnapEntry{
 		dbStamps:        map[string]string{},
 		dbChildren:      map[string][]string{},
-		subagentDirs:    map[string]fileStat{},
-		subagentFiles:   map[string]fileStat{},
-		msgDirs:         map[string]fileStat{},
-		readMapStats:    map[string]fileStat{},
-		swarmStat:       statFile(swarmMembersPath(agyDir, sessionID)),
-		transcriptStats: map[string]fileStat{},
+		subagentDirs:    map[string]fsutil.FileStat{},
+		subagentFiles:   map[string]fsutil.FileStat{},
+		msgDirs:         map[string]fsutil.FileStat{},
+		readMapStats:    map[string]fsutil.FileStat{},
+		swarmStat:       fsutil.StatFile(swarmMembersPath(agyDir, sessionID)),
+		transcriptStats: map[string]fsutil.FileStat{},
 		lastNow:         now,
 	}
 }
@@ -416,8 +415,8 @@ func (r *AgentTreeReader) discoverSessionTree(
 			n.reg = &cp
 			n.spawnStepIndex = reg.SpawnStepIndex
 		}
-		if args != nil && n.callArgs == nil {
-			n.callArgs = args
+		if args != nil && n.rawCallArgs == nil {
+			n.rawCallArgs = args
 		}
 	}
 
@@ -437,10 +436,10 @@ func (r *AgentTreeReader) expandDiscoveredNode(
 	entry.dbStamps[cur] = db.stamps[cur]
 	entry.dbChildren[cur] = slices.Clone(db.children[cur])
 	trPath := TranscriptPath(agyDir, cur)
-	entry.transcriptStats[trPath] = statFile(trPath)
+	entry.transcriptStats[trPath] = fsutil.StatFile(trPath)
 
 	subDir := subagentsDirPath(agyDir, cur)
-	entry.subagentDirs[subDir] = statDirFile(subDir)
+	entry.subagentDirs[subDir] = fsutil.StatDir(subDir)
 	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
 		for _, reg := range r.loadSubagentRegs(subDir, regNames, entry.subagentFiles) {
 			cp := reg
@@ -453,7 +452,7 @@ func (r *AgentTreeReader) expandDiscoveredNode(
 	tree.scans[cur] = scan
 	if scan != nil {
 		for _, c := range scan.invokedCalls {
-			addNode(c.childID, cur, nil, DecodeToolArgs(c.rawArgs))
+			addNode(c.childID, cur, nil, c.rawArgs)
 		}
 	}
 
@@ -485,7 +484,7 @@ func (r *AgentTreeReader) collectTreeSignals(
 	}
 	for _, nid := range allTreeIDs {
 		msgDir := messagesDirPath(agyDir, nid)
-		entry.msgDirs[msgDir] = statDirFile(msgDir)
+		entry.msgDirs[msgDir] = fsutil.StatDir(msgDir)
 		msgs, readMap, readStat := r.readNodeMessages(msgDir, includeMessages)
 		if includeMessages {
 			entry.readMapStats[filepath.Join(msgDir, "read.json")] = readStat
@@ -810,9 +809,13 @@ func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, ha
 		typeName = strings.TrimSpace(dn.reg.Descriptor.TypeName)
 		role = strings.TrimSpace(dn.reg.Descriptor.Role)
 	}
-	if dn.callArgs != nil {
-		typeName = cmp.Or(typeName, trimmedMapString(dn.callArgs, "TypeName"))
-		role = cmp.Or(role, trimmedMapString(dn.callArgs, "Role"))
+	if dn.rawCallArgs != nil {
+		if typeName == "" {
+			typeName = trimmedDecodedArg(dn.rawCallArgs, "TypeName")
+		}
+		if role == "" {
+			role = trimmedDecodedArg(dn.rawCallArgs, "Role")
+		}
 	}
 	title := ""
 	if hasRow {
@@ -825,20 +828,32 @@ func resolveNodeIdentity(agyDir string, dn *discoveredNode, row dbSummaryRow, ha
 	if tr != nil {
 		model = tr.Model
 	}
-	if model == "" {
-		if m := trimmedMapString(dn.callArgs, "Model"); m != "" && m != "inherit" {
+	if model == "" && dn.rawCallArgs != nil {
+		if m := trimmedDecodedArg(dn.rawCallArgs, "Model"); m != "" && m != "inherit" {
 			model = m
 		}
 	}
 	return typeName, role, label, model
 }
 
-func trimmedMapString(m map[string]any, key string) string {
-	if m == nil {
+func decodedArgString(raw map[string]any, key string) string {
+	if raw == nil {
 		return ""
 	}
-	s, _ := m[key].(string)
-	return strings.TrimSpace(s)
+	v, ok := raw[key]
+	if !ok {
+		return ""
+	}
+	s, _ := decodeArgValue(v).(string)
+	return s
+}
+
+func trimmedDecodedArg(raw map[string]any, key string) string {
+	return strings.TrimSpace(decodedArgString(raw, key))
+}
+
+func labelFromRawCallArgs(raw map[string]any) string {
+	return cmp.Or(trimmedDecodedArg(raw, "Role"), trimmedDecodedArg(raw, "TypeName"))
 }
 
 func assembleTreeNode(
@@ -915,13 +930,13 @@ func nodeTranscriptMetrics(
 	return steps, activity, activityKind, summary, trMtimeMs, updatedAt
 }
 
-func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fileStat) []rawSubagentReg {
+func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOut map[string]fsutil.FileStat) []rawSubagentReg {
 	var regs []rawSubagentReg
 	for _, name := range names {
 		path := filepath.Join(subDir, name)
-		st := statFile(path)
+		st := fsutil.StatFile(path)
 		statOut[path] = st
-		if !st.exists || !st.regular {
+		if !st.Exists || !st.Regular {
 			continue
 		}
 		reg, ok := r.readSubagentRegCached(path, st)
@@ -939,7 +954,7 @@ func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOu
 	return regs
 }
 
-func (r *AgentTreeReader) readSubagentRegCached(path string, st fileStat) (rawSubagentReg, bool) {
+func (r *AgentTreeReader) readSubagentRegCached(path string, st fsutil.FileStat) (rawSubagentReg, bool) {
 	r.regMu.Lock()
 	if hit := r.regs[path]; hit != nil && hit.stat == st {
 		reg, ok := hit.reg, hit.ok
@@ -951,7 +966,7 @@ func (r *AgentTreeReader) readSubagentRegCached(path string, st fileStat) (rawSu
 	realStat, data, _, readErr := readRegularFileBounded(path, maxSubagentRegBytes)
 	var reg rawSubagentReg
 	ok := readErr == "" && json.Unmarshal(bytes.TrimSpace(data), &reg) == nil && IsSessionID(reg.ConversationID)
-	if !realStat.exists {
+	if !realStat.Exists {
 		realStat = st
 	}
 	r.regMu.Lock()
@@ -977,15 +992,15 @@ func (r *AgentTreeReader) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
 	return nc
 }
 
-func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fileStat) {
+func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
 	names, exists := r.cache.ReadDirJSONNames(msgDir)
 	if !exists {
-		return nil, nil, fileStat{}
+		return nil, nil, fsutil.FileStat{}
 	}
 	nc := r.getOrCreateMsgNode(msgDir)
 
 	var readMap map[string]bool
-	var readStat fileStat
+	var readStat fsutil.FileStat
 	if includeBodies {
 		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
 	}
@@ -1032,9 +1047,9 @@ func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([
 	return cached, readMap, readStat
 }
 
-func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, fileStat) {
-	st := statFile(readPath)
-	if !st.exists || !st.regular {
+func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, fsutil.FileStat) {
+	st := fsutil.StatFile(readPath)
+	if !st.Exists || !st.Regular {
 		nc.mu.Lock()
 		nc.readStat = st
 		nc.readMap = nil
@@ -1411,7 +1426,7 @@ func (r *AgentTreeReader) loadStandaloneParentSignals(
 	}
 	pEnds = parentSubagentEnds(agyDir, parentID)
 	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), rootID+".json")
-	if st := statFile(subFile); st.exists && st.regular {
+	if st := fsutil.StatFile(subFile); st.Exists && st.Regular {
 		if parsed, ok := r.readSubagentRegCached(subFile, st); ok {
 			reg = &parsed
 		}
@@ -1556,7 +1571,7 @@ func (r *AgentTreeReader) findDirectParentLabel(agyDir, parentID, id string) str
 		return ""
 	}
 	subFile := filepath.Join(subagentsDirPath(agyDir, parentID), id+".json")
-	if st := statFile(subFile); st.exists && st.regular {
+	if st := fsutil.StatFile(subFile); st.Exists && st.Regular {
 		if reg, ok := r.readSubagentRegCached(subFile, st); ok {
 			if lbl := cmp.Or(strings.TrimSpace(reg.Descriptor.Role), strings.TrimSpace(reg.Descriptor.TypeName)); lbl != "" {
 				return lbl
@@ -1566,7 +1581,7 @@ func (r *AgentTreeReader) findDirectParentLabel(agyDir, parentID, id string) str
 	if scan := r.cache.ReadIncrementalScan(agyDir, parentID); scan != nil {
 		for _, c := range scan.invokedCalls {
 			if c.childID == id {
-				if lbl := labelFromCallArgs(DecodeToolArgs(c.rawArgs)); lbl != "" {
+				if lbl := labelFromRawCallArgs(c.rawArgs); lbl != "" {
 					return lbl
 				}
 			}
@@ -1702,19 +1717,17 @@ func (r *AgentTreeReader) collectSubagentSearchSpace(
 	return allParents, nodesByID, callsByParent
 }
 
-func findInvokedCallArgs(allParents []string, callsByParent map[string][]subagentCall, tu, childID string) map[string]any {
+func findInvokedRawCallArgs(allParents []string, callsByParent map[string][]subagentCall, tu, childID string) map[string]any {
 	for _, pid := range allParents {
 		calls := callsByParent[pid]
 		for _, c := range calls {
-			if c.matchesToolUse(tu) {
-				if args := DecodeToolArgs(c.rawArgs); args != nil {
-					return args
-				}
+			if c.matchesToolUse(tu) && c.rawArgs != nil {
+				return c.rawArgs
 			}
 		}
 		for _, c := range calls {
-			if c.childID == childID {
-				return DecodeToolArgs(c.rawArgs)
+			if c.childID == childID && c.rawArgs != nil {
+				return c.rawArgs
 			}
 		}
 	}
@@ -1736,8 +1749,8 @@ func (r *AgentTreeReader) FindSubagent(agyDir, toolUse, hint string, sessions []
 	}
 
 	if IsSessionID(hint) {
-		args := findInvokedCallArgs(allParents, callsByParent, toolUse, hint)
-		if f, ok := r.subagentFoundFromID(agyDir, hint, defaultParent, args, rows, nodesByID); ok {
+		rawArgs := findInvokedRawCallArgs(allParents, callsByParent, toolUse, hint)
+		if f, ok := r.subagentFoundFromID(agyDir, hint, defaultParent, rawArgs, rows, nodesByID); ok {
 			return f, true
 		}
 		if toolUse == hint {
@@ -1750,7 +1763,7 @@ func (r *AgentTreeReader) FindSubagent(agyDir, toolUse, hint string, sessions []
 	for _, parent := range sessions {
 		if calls := callsByParent[parent]; len(calls) > 0 {
 			c := calls[len(calls)-1]
-			if f, ok := r.subagentFoundFromID(agyDir, c.childID, parent, DecodeToolArgs(c.rawArgs), rows, nodesByID); ok {
+			if f, ok := r.subagentFoundFromID(agyDir, c.childID, parent, c.rawArgs, rows, nodesByID); ok {
 				return f, true
 			}
 		}
@@ -1769,7 +1782,7 @@ func (r *AgentTreeReader) findSubagentByToolUse(
 	for _, pid := range allParents {
 		for _, c := range callsByParent[pid] {
 			if c.matchesToolUse(toolUse) {
-				if f, ok := r.subagentFoundFromID(agyDir, c.childID, pid, DecodeToolArgs(c.rawArgs), rows, nodesByID); ok {
+				if f, ok := r.subagentFoundFromID(agyDir, c.childID, pid, c.rawArgs, rows, nodesByID); ok {
 					return f, true
 				}
 			}
@@ -1780,7 +1793,7 @@ func (r *AgentTreeReader) findSubagentByToolUse(
 
 func (r *AgentTreeReader) subagentFoundFromID(
 	agyDir, id, parentHint string,
-	callArgs map[string]any,
+	rawCallArgs map[string]any,
 	rows map[string]dbSummaryRow,
 	nodesByID map[string]sessionproto.AgentTreeNode,
 ) (SubagentFound, bool) {
@@ -1795,14 +1808,20 @@ func (r *AgentTreeReader) subagentFoundFromID(
 		meta.Description = cmp.Or(node.Role, node.Label)
 		meta.Model = node.Model
 	}
-	if t, ok := callArgs["TypeName"].(string); ok && t != "" && meta.AgentType == "" {
-		meta.AgentType = t
+	if meta.AgentType == "" {
+		if t := decodedArgString(rawCallArgs, "TypeName"); t != "" {
+			meta.AgentType = t
+		}
 	}
-	if role, ok := callArgs["Role"].(string); ok && role != "" && meta.Description == "" {
-		meta.Description = role
+	if meta.Description == "" {
+		if role := decodedArgString(rawCallArgs, "Role"); role != "" {
+			meta.Description = role
+		}
 	}
-	if m, ok := callArgs["Model"].(string); ok && m != "" && m != "inherit" && meta.Model == "" {
-		meta.Model = m
+	if meta.Model == "" {
+		if m := decodedArgString(rawCallArgs, "Model"); m != "" && m != "inherit" {
+			meta.Model = m
+		}
 	}
 	if row, ok := rows[id]; ok && row.Title != "" && meta.Description == "" {
 		meta.Description = row.Title
@@ -1886,7 +1905,7 @@ func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan 
 	seen := map[string]bool{}
 	subDir := subagentsDirPath(agyDir, parentID)
 	if regNames, hasSubDir := r.cache.ReadDirJSONNames(subDir); hasSubDir {
-		regs := r.loadSubagentRegs(subDir, regNames, map[string]fileStat{})
+		regs := r.loadSubagentRegs(subDir, regNames, map[string]fsutil.FileStat{})
 		for _, reg := range regs {
 			if !IsSessionID(reg.ConversationID) || reg.ConversationID == parentID || seen[reg.ConversationID] {
 				continue
@@ -1908,7 +1927,7 @@ func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan 
 					continue
 				}
 				seen[c.childID] = true
-				lbl := cmp.Or(labelFromCallArgs(DecodeToolArgs(c.rawArgs)), "subagent")
+				lbl := cmp.Or(labelFromRawCallArgs(c.rawArgs), "subagent")
 				out = append(out, ChildSessionRef{
 					ParentID: parentID,
 					ChildID:  c.childID,

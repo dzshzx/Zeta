@@ -161,8 +161,8 @@ class Conversation(
     val swarmWorkingCount: Int
         get() = if (slots.released || !slots.process) 0 else slots.swarm?.workingCount ?: 0
 
-    /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。 */
-    val activeTasks: Int
+    /** 还在跑的后台任务数（优先使用中枢去重后的活跃任务数）。 */
+    val backgroundTasks: Int
         get() =
             if (slots.released) 0
             else
@@ -173,10 +173,6 @@ class Conversation(
                     swarm = slots.swarm,
                     agentTree = slots.agentTree,
                 )
-
-    /** 还在跑的后台任务数（优先使用中枢去重后的 [activeTasks]）。 */
-    val backgroundTasks: Int
-        get() = activeTasks
 
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
     val tasks = BackgroundTasks { if (slots.released) emptyList() else slots.tasks }

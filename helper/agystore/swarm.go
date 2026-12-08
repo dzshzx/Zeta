@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -22,8 +22,6 @@ const (
 	swarmStepErrorSettle = 60 * time.Second
 	swarmStuckThreshold  = 10 * time.Minute
 )
-
-var swarmQuotaRe = regexp.MustCompile(`(?i)RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your capacity|rate.?limit`)
 
 // IsSwarmTool 判断工具名是否为 Antigravity 原生 swarm 协调工具。
 func IsSwarmTool(name string) bool { return harnessdef.IsSwarmTool(name) }
@@ -91,7 +89,7 @@ type memberPostStats struct {
 }
 
 type derivedBoardState struct {
-	boardStat  fileStat
+	boardStat  fsutil.FileStat
 	boardEpoch int
 	rosterKey  string
 	msgCount   int
@@ -101,30 +99,30 @@ type derivedBoardState struct {
 }
 
 type swarmExternalStat struct {
-	db     fileStat
-	wal    fileStat
-	parent fileStat
+	db     fsutil.FileStat
+	wal    fsutil.FileStat
+	parent fsutil.FileStat
 }
 
 func readSwarmExternalStat(agyDir, sessionID string) swarmExternalStat {
 	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
 	return swarmExternalStat{
-		db:     statFile(dbPath),
-		wal:    statFile(dbPath + "-wal"),
-		parent: statFile(TranscriptPath(agyDir, sessionID)),
+		db:     fsutil.StatFile(dbPath),
+		wal:    fsutil.StatFile(dbPath + "-wal"),
+		parent: fsutil.StatFile(TranscriptPath(agyDir, sessionID)),
 	}
 }
 
 type swarmCacheEntry struct {
-	anchorStat  fileStat
+	anchorStat  fsutil.FileStat
 	anchorValid bool
 	anchor      rawSwarmAnchor
 
-	membersStat  fileStat
+	membersStat  fsutil.FileStat
 	membersValid bool
 	roster       rawSwarmRoster
 
-	planStat  fileStat
+	planStat  fsutil.FileStat
 	planValid bool
 	plan      *SwarmPlan
 
@@ -133,9 +131,9 @@ type swarmCacheEntry struct {
 	derived       *derivedBoardState
 
 	lastGood             *SwarmSnapshot
-	lastGoodAnchorStat   fileStat
-	lastGoodMembersStat  fileStat
-	lastGoodPlanStat     fileStat
+	lastGoodAnchorStat   fsutil.FileStat
+	lastGoodMembersStat  fsutil.FileStat
+	lastGoodPlanStat     fsutil.FileStat
 	lastGoodExternalStat swarmExternalStat
 	lastGoodDerived      *derivedBoardState
 	lastGoodTranscripts  []*transcriptSummary
@@ -144,7 +142,7 @@ type swarmCacheEntry struct {
 }
 
 func (e *swarmCacheEntry) canReuseLastGood(
-	anchorStat, membersStat, planStat fileStat,
+	anchorStat, membersStat, planStat fsutil.FileStat,
 	extStat swarmExternalStat,
 	derived *derivedBoardState,
 	trs []*transcriptSummary,
@@ -260,7 +258,7 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	anchorRes := r.cache.ReadSmallFile(filepath.Join(dir, "swarm.json"), r.maxAnchorBytes)
 	membersRes := r.cache.ReadSmallFile(filepath.Join(dir, "members.json"), r.maxMembersBytes)
 
-	if !anchorRes.stat.exists && !membersRes.stat.exists {
+	if !anchorRes.stat.Exists && !membersRes.stat.Exists {
 		r.clearSwarmEntry(key, dir)
 		return nil
 	}
@@ -279,7 +277,7 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 		return buildRemoteSnapshot(entry, sessionID, anchor, errs)
 	}
 
-	if !membersRes.stat.exists {
+	if !membersRes.stat.Exists {
 		if len(errs) > 0 {
 			return staleSnapshot(entry.lastGood, sessionID, anchor, strings.Join(errs, "; "))
 		}
@@ -361,9 +359,9 @@ func (r *SwarmReader) clearSwarmEntry(key, dir string) {
 }
 
 func (r *SwarmReader) loadAnchor(entry *swarmCacheEntry, res smallFileResult) (rawSwarmAnchor, string) {
-	if !res.stat.exists {
+	if !res.stat.Exists {
 		entry.anchorValid = false
-		entry.anchorStat = fileStat{}
+		entry.anchorStat = fsutil.FileStat{}
 		entry.anchor = rawSwarmAnchor{}
 		return rawSwarmAnchor{}, ""
 	}
@@ -420,7 +418,7 @@ func (r *SwarmReader) loadRoster(entry *swarmCacheEntry, res smallFileResult) (r
 	return parsed, ""
 }
 
-func (r *SwarmReader) loadBoard(entry *swarmCacheEntry, path string) ([]rawBoardMsg, fileStat, int, string) {
+func (r *SwarmReader) loadBoard(entry *swarmCacheEntry, path string) ([]rawBoardMsg, fsutil.FileStat, int, string) {
 	res := r.readBoardCached(path)
 	if res.readErr != "" {
 		st := res.stat
@@ -436,9 +434,9 @@ func (r *SwarmReader) loadBoard(entry *swarmCacheEntry, path string) ([]rawBoard
 
 func (r *SwarmReader) loadPlan(entry *swarmCacheEntry, path string) (*SwarmPlan, string) {
 	res := r.cache.ReadSmallFile(path, r.maxPlanBytes)
-	if !res.stat.exists {
+	if !res.stat.Exists {
 		entry.planValid = false
-		entry.planStat = fileStat{}
+		entry.planStat = fsutil.FileStat{}
 		entry.plan = nil
 		return nil, ""
 	}
@@ -733,7 +731,7 @@ func (r *SwarmReader) computeDerivedBoard(
 	roster rawSwarmRoster,
 	names []string,
 	msgs []rawBoardMsg,
-	boardStat fileStat,
+	boardStat fsutil.FileStat,
 	boardEpoch int,
 ) *derivedBoardState {
 	rKey := rosterShapeKey(roster, names)

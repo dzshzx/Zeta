@@ -793,7 +793,7 @@ private fun coexistStripModel(
     tree: ChatAgentTree?,
     onOpen: () -> Unit,
 ): TaskStripModel {
-    val activeTotal = conversation.activeTasks
+    val activeTotal = conversation.backgroundTasks
     val alerts = (tree?.alertCount ?: 0) + (swarm?.alertCount ?: 0)
     val tone =
         when {
@@ -909,7 +909,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val conversationsStore = LocalConversations.current
     val conversations = conversationsStore.parkedConversations.size
     val live = conversationsStore.liveConversations
-    val runningTasks = live.sumOf { it.activeTasks }
+    val runningTasks = live.sumOf { it.backgroundTasks }
     val finishedTasks = live.sumOf { c -> extraBackgroundTasks(c).count { !it.running } }
     val swarmBoards = live.count { it.swarm?.hasBoard == true }
     val treeBoards = live.count { it.agentTree?.hasNonSwarm == true }

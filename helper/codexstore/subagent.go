@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 var anyUUIDRe = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
@@ -32,11 +33,7 @@ type subagentCallRecord struct {
 }
 
 func isSubagentToolName(name string) bool {
-	switch name {
-	case "spawn_agent", "spawnAgent":
-		return true
-	}
-	return false
+	return harnessdef.NormalizeCodexCollabToolName(name) == "spawn_agent"
 }
 
 func extractSpawnSpec(name string, in map[string]any) subagentCallSpec {

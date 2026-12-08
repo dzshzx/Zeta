@@ -391,3 +391,63 @@ func ReadText(path string) string {
 	}
 	return strings.TrimSpace(DecodeString(data))
 }
+
+// FileStat 是文件或目录用于缓存失效判断的元数据快照。
+type FileStat struct {
+	Exists  bool
+	Regular bool
+	Size    int64
+	MtimeNs int64
+	Ino     uint64
+}
+
+// StatFromInfo 从 os.FileInfo 构造 FileStat。
+func StatFromInfo(fi os.FileInfo) FileStat {
+	st := FileStat{
+		Exists:  true,
+		Regular: fi.Mode().IsRegular(),
+		Size:    fi.Size(),
+		MtimeNs: fi.ModTime().UnixNano(),
+	}
+	if sys, ok := fi.Sys().(*syscall.Stat_t); ok && sys != nil {
+		st.Ino = sys.Ino
+	}
+	return st
+}
+
+// StatFile 读取路径的文件元数据；不存在或不可访问时返回零值。
+func StatFile(path string) FileStat {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return FileStat{}
+	}
+	return StatFromInfo(fi)
+}
+
+// StatDir 读取目录元数据；不存在或非目录时返回零值。
+func StatDir(dir string) FileStat {
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return FileStat{}
+	}
+	return StatFromInfo(fi)
+}
+
+// OpenRegularFile 打开普通文件并原子读取其元数据；非普通文件或出错时关闭句柄并返回错误。
+func OpenRegularFile(path string) (*os.File, FileStat, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, FileStat{}, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, FileStat{}, err
+	}
+	st := StatFromInfo(fi)
+	if !st.Regular {
+		_ = f.Close()
+		return nil, st, os.ErrInvalid
+	}
+	return f, st, nil
+}
