@@ -47,6 +47,7 @@ type AgentTreeBoardNode struct {
 	Terminated    bool   `json:"terminated,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
+	chronOrder    int    // 投影前按发现先后记录的 1-based 序号，仅用于重名筛选芯片稳定编号
 }
 
 // BoostRound 表示单个 /boost 协调者的一轮执行阶段（支持多轮重入分组）。
@@ -165,13 +166,13 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 	return false
 }
 
-// AgentTreeModeFromState 从慢变摘要无状态投影出执行树展示模式、/boost 类型与非 swarm 根节点数。
+// AgentTreeModeFromState 从慢变摘要无状态投影出执行树展示模式与最新的 /boost 类型。
 func AgentTreeModeFromState(s *coreapi.AgentTreeState) (mode, boostKind string) {
 	if s == nil || len(s.Roots) == 0 {
 		return AgentTreeModeTree, ""
 	}
-	for _, r := range s.Roots {
-		if k := BoostKindOf(r.TypeName); k != "" {
+	for i := len(s.Roots) - 1; i >= 0; i-- {
+		if k := BoostKindOf(s.Roots[i].TypeName); k != "" {
 			return AgentTreeModeBoost, k
 		}
 	}
@@ -299,34 +300,123 @@ func (n AgentTreeBoardNode) MetaLine(modelName, lang string) string {
 	return strings.Join(parts, " · ")
 }
 
-// FilterChoices 返回汇报流节点筛选芯片列表；同角色/同阶段重名节点按出现顺序追加 " #1"、" #2" 消歧。
+// FilterChoices 返回汇报流节点筛选芯片列表（与总览页签的展示顺序一致）；
+// 同角色/同阶段重名节点按产生先后追加 " #1"、" #2" 消歧，避免新节点加入时既有编号漂移。
 func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
-	ids := make([]string, 0, len(b.Nodes))
-	bases := make([]string, 0, len(b.Nodes))
-	totals := make(map[string]int, len(b.Nodes))
-	for _, n := range b.Nodes {
+	ordered := b.filterChoiceNodes()
+	type entry struct {
+		id   string
+		base string
+		node AgentTreeBoardNode
+		pos  int
+	}
+	entries := make([]entry, 0, len(ordered))
+	byBase := make(map[string][]int, len(ordered))
+	for _, n := range ordered {
 		id := strings.TrimSpace(n.ID)
 		if id == "" {
 			continue
 		}
 		stage := AgentTreeStageLabel(n.StageKind, b.BoostKind, lang)
 		base := tasks.SingleLine(cmp.Or(stage, n.DisplayTitle()))
-		ids = append(ids, id)
-		bases = append(bases, base)
-		totals[base]++
+		idx := len(entries)
+		entries = append(entries, entry{id: id, base: base, node: n, pos: idx})
+		byBase[base] = append(byBase[base], idx)
 	}
-	seen := make(map[string]int, len(totals))
-	out := make([]AgentTreeFilterChoice, 0, len(ids))
-	for i, id := range ids {
-		base := bases[i]
-		label := base
-		if totals[base] > 1 {
-			seen[base]++
-			label = base + " #" + strconv.Itoa(seen[base])
+	suffix := make([]int, len(entries))
+	for _, group := range byBase {
+		if len(group) <= 1 {
+			continue
 		}
-		out = append(out, AgentTreeFilterChoice{ID: id, Label: label})
+		ranked := slices.Clone(group)
+		sortFilterChoiceChronAsc(ranked, func(i int) (AgentTreeBoardNode, int) {
+			return entries[i].node, entries[i].pos
+		})
+		for rank, entryIdx := range ranked {
+			suffix[entryIdx] = rank + 1
+		}
+	}
+	out := make([]AgentTreeFilterChoice, len(entries))
+	for i, e := range entries {
+		label := e.base
+		if suffix[i] > 0 {
+			label = e.base + " #" + strconv.Itoa(suffix[i])
+		}
+		out[i] = AgentTreeFilterChoice{ID: e.id, Label: label}
 	}
 	return out
+}
+
+func (b AgentTreeBoard) filterChoiceNodes() []AgentTreeBoardNode {
+	if b.Mode != AgentTreeModeBoost || len(b.Pipelines) == 0 {
+		return b.Nodes
+	}
+	out := make([]AgentTreeBoardNode, 0, len(b.Nodes))
+	seen := make(map[string]bool, len(b.Nodes))
+	appendNode := func(n AgentTreeBoardNode) {
+		id := strings.TrimSpace(n.ID)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, n)
+	}
+	for _, pl := range b.Pipelines {
+		appendNode(pl.Coordinator)
+		for _, r := range pl.Rounds {
+			for _, st := range r.Stages {
+				appendNode(st)
+			}
+		}
+	}
+	for _, n := range b.Nodes {
+		appendNode(n)
+	}
+	return out
+}
+
+func sortFilterChoiceChronAsc(group []int, lookup func(int) (AgentTreeBoardNode, int)) {
+	useSpawnStep, anyStarted, allChronOrder := filterChoiceOrderFlags(group, lookup)
+	slices.SortFunc(group, func(aIdx, bIdx int) int {
+		a, aPos := lookup(aIdx)
+		b, bPos := lookup(bIdx)
+		if useSpawnStep {
+			if c := cmp.Compare(a.SpawnStepIndex, b.SpawnStepIndex); c != 0 {
+				return c
+			}
+		}
+		if anyStarted {
+			if c := compareAgentNodeStartDesc(b, a); c != 0 {
+				return c
+			}
+		}
+		if allChronOrder {
+			if c := cmp.Compare(a.chronOrder, b.chronOrder); c != 0 {
+				return c
+			}
+		}
+		return cmp.Compare(aPos, bPos)
+	})
+}
+
+func filterChoiceOrderFlags(group []int, lookup func(int) (AgentTreeBoardNode, int)) (useSpawnStep, anyStarted, allChronOrder bool) {
+	firstNode, _ := lookup(group[0])
+	firstParent := strings.TrimSpace(firstNode.ParentID)
+	useSpawnStep = true
+	allChronOrder = true
+	for _, idx := range group {
+		n, _ := lookup(idx)
+		if strings.TrimSpace(n.ParentID) != firstParent || n.SpawnStepIndex <= 0 {
+			useSpawnStep = false
+		}
+		if n.StartedAt > 0 {
+			anyStarted = true
+		}
+		if n.chronOrder <= 0 {
+			allChronOrder = false
+		}
+	}
+	return useSpawnStep, anyStarted, allChronOrder
 }
 
 // AgentTreeStateTitle 返回 conv.state.agent_tree 对应的模式本地化标题。
@@ -411,7 +501,8 @@ func (s State) AgentTreeEntry(lang string) *AgentTreeEntrySummary {
 func agentTreeDistinctRootNames(roots []coreapi.AgentTreeRootSummary) []string {
 	seen := make(map[string]bool, len(roots))
 	var out []string
-	for _, r := range roots {
+	for i := len(roots) - 1; i >= 0; i-- {
+		r := roots[i]
 		name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
 		if name == "" || seen[name] {
 			continue
@@ -551,13 +642,14 @@ func AgentTreeBoardFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmStat
 	return AgentTreeBoardFromRoots(s, NonSwarmAgentTreeRoots(s, swarm), mode, boostKind, processAlive)
 }
 
-// AgentTreeBoardFromRoots 基于已过滤的非 swarm 根节点与模式构造初始占位看板快照。
+// AgentTreeBoardFromRoots 基于已过滤的非 swarm 根节点与模式构造初始占位看板快照（新根节点在前）。
 func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTreeRootSummary, mode, boostKind string, processAlive bool) AgentTreeBoard {
 	if s == nil {
 		return AgentTreeBoard{Mode: AgentTreeModeTree, Nodes: []AgentTreeBoardNode{}, Messages: []AgentTreeBoardMessage{}}
 	}
 	nodes := make([]AgentTreeBoardNode, 0, len(roots))
-	for _, r := range roots {
+	for i := len(roots) - 1; i >= 0; i-- {
+		r := roots[i]
 		nodes = append(nodes, AgentTreeBoardNode{
 			AgentTreeNode: coreapi.AgentTreeNode{
 				ID:          r.ID,
@@ -571,6 +663,7 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 			},
 			StageKind:  BoostStageKindOf(r.TypeName),
 			Terminated: r.Killed || r.Status == sessionproto.AgentNodeKilled || r.Status == sessionproto.AgentNodeStopped,
+			chronOrder: i + 1,
 		})
 	}
 	activeCount := 0
@@ -686,7 +779,7 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 	nonSwarmNodes := filterBoardNodes(raw)
 	nodes := make([]AgentTreeBoardNode, 0, len(nonSwarmNodes))
 	nodeMap := make(map[string]AgentTreeBoardNode, len(nonSwarmNodes))
-	for _, n := range nonSwarmNodes {
+	for i, n := range nonSwarmNodes {
 		var dur int64
 		if n.StartedAt > 0 && n.UpdatedAt >= n.StartedAt {
 			dur = n.UpdatedAt - n.StartedAt
@@ -701,11 +794,129 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 			Terminated:    n.Killed || n.Status == sessionproto.AgentNodeKilled || n.Status == sessionproto.AgentNodeStopped,
 			AlertSeverity: sev,
 			DurationMs:    dur,
+			chronOrder:    i + 1,
 		}
 		nodes = append(nodes, bn)
 		nodeMap[bn.ID] = bn
 	}
-	return nodes, nodeMap
+	return orderAgentTreeNodes(nodes), nodeMap
+}
+
+// orderAgentTreeNodes 按先序深度优先重组节点列表，使子节点紧跟所属父节点，
+// 同父兄弟节点按从新到旧排序（新子代理在上，旧子代理在下）。
+func orderAgentTreeNodes(nodes []AgentTreeBoardNode) []AgentTreeBoardNode {
+	if len(nodes) <= 1 {
+		return nodes
+	}
+	roots, children := buildAgentTreeAdj(nodes)
+	out := make([]AgentTreeBoardNode, 0, len(nodes))
+	visited := make([]bool, len(nodes))
+	var visit func(idx int)
+	visit = func(idx int) {
+		if visited[idx] {
+			return
+		}
+		visited[idx] = true
+		out = append(out, nodes[idx])
+		for _, ch := range children[idx] {
+			visit(ch)
+		}
+	}
+	for _, r := range roots {
+		visit(r)
+	}
+	if len(out) < len(nodes) {
+		visitUnvisitedAgentNodes(nodes, visited, visit)
+	}
+	return out
+}
+
+func buildAgentTreeAdj(nodes []AgentTreeBoardNode) (roots []int, children [][]int) {
+	idToIdx := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		if id := strings.TrimSpace(n.ID); id != "" {
+			if _, exists := idToIdx[id]; !exists {
+				idToIdx[id] = i
+			}
+		}
+	}
+	children = make([][]int, len(nodes))
+	for i, n := range nodes {
+		pid := strings.TrimSpace(n.ParentID)
+		if pIdx, ok := idToIdx[pid]; ok && pid != "" && pid != strings.TrimSpace(n.ID) && pIdx != i {
+			children[pIdx] = append(children[pIdx], i)
+			continue
+		}
+		roots = append(roots, i)
+	}
+	sortAgentTreeSiblingIndices(roots, nodes)
+	for p := range children {
+		sortAgentTreeSiblingIndices(children[p], nodes)
+	}
+	return roots, children
+}
+
+func visitUnvisitedAgentNodes(nodes []AgentTreeBoardNode, visited []bool, visit func(int)) {
+	var rest []int
+	for i := range nodes {
+		if !visited[i] {
+			rest = append(rest, i)
+		}
+	}
+	sortAgentTreeSiblingIndices(rest, nodes)
+	for _, idx := range rest {
+		visit(idx)
+	}
+}
+
+func sortAgentTreeSiblingIndices(indices []int, nodes []AgentTreeBoardNode) {
+	if len(indices) <= 1 {
+		return
+	}
+	allSpawnStep := true
+	anyStarted := false
+	for _, idx := range indices {
+		n := nodes[idx]
+		if n.SpawnStepIndex <= 0 {
+			allSpawnStep = false
+		}
+		if n.StartedAt > 0 {
+			anyStarted = true
+		}
+	}
+	slices.SortFunc(indices, func(aIdx, bIdx int) int {
+		a, b := nodes[aIdx], nodes[bIdx]
+		if allSpawnStep {
+			if c := cmp.Compare(b.SpawnStepIndex, a.SpawnStepIndex); c != 0 {
+				return c
+			}
+		}
+		if anyStarted {
+			if c := compareAgentNodeStartDesc(a, b); c != 0 {
+				return c
+			}
+		}
+		return cmp.Compare(bIdx, aIdx)
+	})
+}
+
+func agentNodeStartKey(n AgentTreeBoardNode) (tier int, ts int64) {
+	if n.StartedAt > 0 {
+		return 1, n.StartedAt
+	}
+	if n.Status == sessionproto.AgentNodeRunning {
+		return 2, 0
+	}
+	return 0, cmp.Or(n.UpdatedAt, n.TranscriptMtime)
+}
+
+func compareAgentNodeStartDesc(a, b AgentTreeBoardNode) int {
+	aTier, aTs := agentNodeStartKey(a)
+	bTier, bTs := agentNodeStartKey(b)
+	if c := cmp.Compare(bTier, aTier); c != 0 {
+		return c
+	}
+	return cmp.Compare(bTs, aTs)
 }
 
 func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBoardNode) []AgentTreeBoardMessage {

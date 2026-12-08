@@ -151,3 +151,56 @@ func assertAgentTreeProcessExitDelta(t *testing.T, c *Core, l *hubtest.ChatLink,
 		t.Fatalf("process 退出后 entry 应为非运行态：%+v", deltaDead.Conversations[0].AgentTree.Value.Entry)
 	}
 }
+
+func TestAgentTreePageGenericOrderAndFallback(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "conv.open" {
+				for _, line := range hubtest.Recorded("open", req.Conv()) {
+					l.Push(line)
+				}
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+
+	convName := ""
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"key":"k-order","process":true,"agent_tree":{` +
+		`"totalNodes":3,"activeCount":1,"roots":[` +
+		`{"id":"old-1","typeName":"research","role":"旧调研","status":"completed"},` +
+		`{"id":"new-1","typeName":"worker","role":"新实现","status":"running"}]}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree != nil })
+
+	// 兜底页面应已将新根节点排在前面。
+	dc := newDeltaClient(t, c)
+	fb := dc.state.ForegroundChat().AgentTree.Value.Fallback
+	if fb == nil || len(fb.Nodes) != 2 || fb.Nodes[0].ID != "new-1" || fb.Nodes[1].ID != "old-1" {
+		t.Fatalf("兜底看板节点顺序不对：%+v", fb)
+	}
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
+	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
+	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":3,"activeCount":1,"nodes":[` +
+		`{"id":"old-1","parentId":"s1","depth":1,"typeName":"research","role":"旧调研","status":"completed","spawnStepIndex":10,"startedAt":1000},` +
+		`{"id":"new-1","parentId":"s1","depth":1,"typeName":"worker","role":"新实现","status":"running","spawnStepIndex":50,"startedAt":5000},` +
+		`{"id":"old-child","parentId":"old-1","depth":2,"typeName":"explore","role":"旧子检索","status":"completed","spawnStepIndex":2,"startedAt":1200}]}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
+
+	page := call[AgentTreePage](t, c, "agent_tree", nil)
+	if len(page.Nodes) != 3 || page.Nodes[0].ID != "new-1" || page.Nodes[1].ID != "old-1" || page.Nodes[2].ID != "old-child" {
+		t.Fatalf("移动端看板节点顺序不对（应新在上、子节点跟父节点）：%+v", page.Nodes)
+	}
+	if len(page.FilterChoices) != 3 || page.FilterChoices[0].ID != "new-1" {
+		t.Fatalf("移动端筛选芯片顺序不对：%+v", page.FilterChoices)
+	}
+}
