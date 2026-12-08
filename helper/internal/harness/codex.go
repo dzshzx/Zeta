@@ -57,7 +57,7 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	quota := h.Quota(e)
 	codexDir := codexstore.Dir(e.Home)
 	cfgPath := codexDir + "/config.toml"
-	agentTree := codexstore.NewAgentTreeReader()
+	agentTree := e.codexAgentTree()
 	return &conv.Harness{
 		DefaultMode: (&DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}).Get,
 		Quota:       acctrpc.NewQuotaSink(quota, quotaChanged),
@@ -109,7 +109,7 @@ func (codexHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 }
 
 func (codexHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
-	if f, ok := codexstore.FindSubagent(codexstore.Dir(e.Home), toolUse, hint, sessions); ok {
+	if f, ok := e.codexAgentTree().FindSubagent(codexstore.Dir(e.Home), toolUse, hint, sessions); ok {
 		return SubagentFound{Path: f.Path, Meta: f.Meta}, true, nil
 	}
 	return SubagentFound{}, false, nil

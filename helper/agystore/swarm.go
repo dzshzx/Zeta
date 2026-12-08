@@ -492,19 +492,7 @@ func (r *SwarmReader) readParentMessageSignals(agyDir, sessionID string) (map[st
 	}
 	msgErrors := map[string]subagentError{}
 	var stopAllAt time.Time
-	for _, m := range msgs {
-		if m == nil || m.skip {
-			continue
-		}
-		if m.isError && m.errorTargetID != "" {
-			if prev, ok := msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
-				msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
-			}
-		}
-		if m.isStopAllNotice && m.tsTime.After(stopAllAt) {
-			stopAllAt = m.tsTime
-		}
-	}
+	accumulateMessageSignals(msgs, "", msgErrors, &stopAllAt, nil)
 	return msgErrors, stopAllAt
 }
 

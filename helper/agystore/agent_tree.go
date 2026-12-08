@@ -490,7 +490,7 @@ func (r *AgentTreeReader) collectTreeSignals(
 	for _, nid := range allTreeIDs {
 		msgDir := messagesDirPath(agyDir, nid)
 		entry.msgDirs[msgDir] = fsutil.StatDir(msgDir)
-		msgs, readMap, readStat := r.readNodeMessages(msgDir, includeMessages)
+		msgs, readMap, readStat := r.cache.readNodeMessages(msgDir, includeMessages)
 		if includeMessages {
 			entry.readMapStats[filepath.Join(msgDir, "read.json")] = readStat
 		}
@@ -506,27 +506,22 @@ func recordNodeMessages(
 	includeMessages bool,
 	sig *agyCollectedSignals,
 ) {
-	for _, m := range msgs {
-		if m == nil || m.skip {
-			continue
-		}
-		if m.isError && m.errorTargetID != "" {
-			if prev, ok := sig.msgErrors[m.errorTargetID]; !ok || !m.tsTime.Before(prev.at) {
-				sig.msgErrors[m.errorTargetID] = subagentError{at: m.tsTime, text: m.errorText}
+	stopAllAt := sig.stopAllByOwner[nid]
+	var onKeep func(*cachedAgentMsg)
+	if includeMessages {
+		onKeep = func(m *cachedAgentMsg) {
+			if !m.deferred {
+				sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
+					ownerID: nid,
+					msg:     m,
+					read:    readMap[m.id],
+				})
 			}
 		}
-		if m.isStopAllNotice {
-			if prev, ok := sig.stopAllByOwner[nid]; !ok || m.tsTime.After(prev) {
-				sig.stopAllByOwner[nid] = m.tsTime
-			}
-		}
-		if includeMessages && !m.deferred {
-			sig.rawTreeMsgs = append(sig.rawTreeMsgs, collectedTreeMsg{
-				ownerID: nid,
-				msg:     m,
-				read:    readMap[m.id],
-			})
-		}
+	}
+	accumulateMessageSignals(msgs, "", sig.msgErrors, &stopAllAt, onKeep)
+	if !stopAllAt.IsZero() {
+		sig.stopAllByOwner[nid] = stopAllAt
 	}
 }
 
@@ -1018,10 +1013,6 @@ func (r *AgentTreeReader) readSubagentRegCached(path string, st fsutil.FileStat)
 	return reg, ok
 }
 
-func (r *AgentTreeReader) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
-	return r.cache.readNodeMessages(msgDir, includeBodies)
-}
-
 func readNodeReadMap(nc *nodeMessagesCache, readPath string) (map[string]bool, fsutil.FileStat) {
 	st := fsutil.StatFile(readPath)
 	if !st.Exists || !st.Regular {
@@ -1389,7 +1380,7 @@ func (r *AgentTreeReader) ProgressFromSnapshot(agyDir, parentID, rootID string, 
 		if e, ok := parentSubagentEnds(agyDir, parentID).errors[rootNode.ID]; ok {
 			stop.errorAt = e.at
 		}
-		msgs, _, _ := r.readNodeMessages(messagesDirPath(agyDir, parentID), false)
+		msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, parentID), false)
 		for _, m := range msgs {
 			if m != nil && !m.skip && m.isError && m.errorTargetID == rootNode.ID && m.tsTime.After(stop.errorAt) {
 				stop.errorAt = m.tsTime
@@ -1413,18 +1404,10 @@ func (r *AgentTreeReader) loadStandaloneParentSignals(
 			regMtimeNs = st.MtimeNs
 		}
 	}
-	msgs, _, _ := r.readNodeMessages(messagesDirPath(agyDir, parentID), false)
-	for _, m := range msgs {
-		if m == nil || m.skip {
-			continue
-		}
-		if m.isError && m.errorTargetID == rootID && (msgErr.at.IsZero() || !m.tsTime.Before(msgErr.at)) {
-			msgErr = subagentError{at: m.tsTime, text: m.errorText}
-		}
-		if m.isStopAllNotice && m.tsTime.After(stopAllAt) {
-			stopAllAt = m.tsTime
-		}
-	}
+	msgs, _, _ := r.cache.readNodeMessages(messagesDirPath(agyDir, parentID), false)
+	errs := map[string]subagentError{}
+	accumulateMessageSignals(msgs, rootID, errs, &stopAllAt, nil)
+	msgErr = errs[rootID]
 	return pEnds, msgErr, stopAllAt, reg, regMtimeNs
 }
 

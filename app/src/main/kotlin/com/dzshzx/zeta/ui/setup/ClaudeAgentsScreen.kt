@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -458,7 +459,7 @@ private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> = build
     if (desc.caps.effortLevels.isEmpty()) {
         addAll(EffortLevels)
     } else {
-        desc.caps.effortLevels.forEach { add(it to (effortLabel(it) ?: it)) }
+        addAll(effortChoices(desc.caps.effortLevels))
     }
 }
 

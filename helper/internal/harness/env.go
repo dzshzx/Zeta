@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
@@ -76,6 +78,52 @@ type Env struct {
 	ClaudeLogin *clilogin.Flow
 	AgyLogin    *agy.LoginFlow
 	CodexLogin  *codex.LoginFlow
+
+	trees *envAgentTrees
+}
+
+type envAgentTrees struct {
+	claudeOnce sync.Once
+	claude     *claudestore.AgentTreeReader
+
+	agyOnce  sync.Once
+	agyCache *agystore.SharedCache
+	agyTree  *agystore.AgentTreeReader
+
+	codexOnce sync.Once
+	codex     *codexstore.AgentTreeReader
+}
+
+func (e *Env) claudeAgentTree() *claudestore.AgentTreeReader {
+	if e == nil || e.trees == nil {
+		return claudestore.NewAgentTreeReader()
+	}
+	e.trees.claudeOnce.Do(func() {
+		e.trees.claude = claudestore.NewAgentTreeReader()
+	})
+	return e.trees.claude
+}
+
+func (e *Env) agyAgentTree() (*agystore.SharedCache, *agystore.AgentTreeReader) {
+	if e == nil || e.trees == nil {
+		cache := agystore.NewSharedCache()
+		return cache, agystore.NewAgentTreeReader(cache, nil)
+	}
+	e.trees.agyOnce.Do(func() {
+		e.trees.agyCache = agystore.NewSharedCache()
+		e.trees.agyTree = agystore.NewAgentTreeReader(e.trees.agyCache, nil)
+	})
+	return e.trees.agyCache, e.trees.agyTree
+}
+
+func (e *Env) codexAgentTree() *codexstore.AgentTreeReader {
+	if e == nil || e.trees == nil {
+		return codexstore.NewAgentTreeReader()
+	}
+	e.trees.codexOnce.Do(func() {
+		e.trees.codex = codexstore.NewAgentTreeReader()
+	})
+	return e.trees.codex
 }
 
 func NewEnv() *Env {
@@ -111,6 +159,7 @@ func NewEnvAt(home, name string) *Env {
 		ClaudeLogin: &clilogin.Flow{},
 		AgyLogin:    &agy.LoginFlow{},
 		CodexLogin:  &codex.LoginFlow{},
+		trees:       &envAgentTrees{},
 	}
 }
 

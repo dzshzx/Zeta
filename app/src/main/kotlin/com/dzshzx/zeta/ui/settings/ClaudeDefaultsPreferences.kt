@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.hub.HubEffortConfig
@@ -155,7 +156,7 @@ internal fun PerModelEffortPreference(
     val write = rememberDefaultsWriter(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsEffort(),
-        choices = levels.map { it to (effortLabel(it) ?: it) },
+        choices = effortChoices(levels),
         value = value,
         unknown = { effortLabel(it) ?: it },
         followLabel = if (clearable) harnessFollowLabel(harness) else null,
@@ -411,7 +412,7 @@ private fun PreferenceGroupScope.effortItems(
             val title = row.title.ifEmpty { Strings.settingsDefaultsOtherModels() }
             FollowDropdownPreference(
                 title = title,
-                choices = row.levels.map { it to (effortLabel(it) ?: it) },
+                choices = effortChoices(row.levels),
                 value = row.value.ifEmpty { null },
                 unknown = { effortLabel(it) ?: it },
                 followLabel = followLabel,

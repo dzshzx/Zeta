@@ -79,7 +79,7 @@ func (claudeHarness) RelayOps(home string) claudecfg.RelayOps {
 }
 
 func (h claudeHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
-	agentTree := claudestore.NewAgentTreeReader()
+	agentTree := e.claudeAgentTree()
 	return &conv.Harness{
 		DefaultMode: (&DefaultModeCache{Path: e.Claude + "/settings.json"}).Get,
 		Quota:       acctrpc.NewQuotaSink(h.Quota(e), quotaChanged),
@@ -133,7 +133,7 @@ func (claudeHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 }
 
 func (claudeHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
-	f, ok, err := claudestore.FindSubagent(e.Root, toolUse, hint, sessions)
+	f, ok, err := e.claudeAgentTree().FindSubagent(e.Root, toolUse, hint, sessions)
 	return SubagentFound{Path: f.Path, Meta: f.Meta}, ok, err
 }
 

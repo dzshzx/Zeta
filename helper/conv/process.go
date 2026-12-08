@@ -187,7 +187,7 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 			if meta.UserEffort == "" {
 				return nil
 			}
-			return [][]byte{p.requestLine(control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}), nil)}
+			return [][]byte{p.requestLine(effortSettingsControl(""), nil)}
 		}
 	}
 	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,

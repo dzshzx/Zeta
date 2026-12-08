@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.contextNotes
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.filterEffortLevels
 import com.dzshzx.zeta.core.formatCost
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.formatExactTokens
@@ -77,7 +78,7 @@ fun EffortChip(
     val lang = UiLanguage.current
     val shownLevels =
         remember(allowed, lang) {
-            if (allowed == null) EffortLevels else EffortLevels.filter { it.first in allowed }
+            if (allowed == null) EffortLevels else filterEffortLevels(allowed)
         }
     if (shownLevels.isEmpty()) return
     val choose by rememberUpdatedState(onChange)

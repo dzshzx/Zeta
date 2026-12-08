@@ -133,11 +133,7 @@ func (c *Conversation) attach(h *Hosted) {
 	c.processStarted(p, nil, c.launchOptions().CompactPercent)
 	// 若历史异步加载期间用户调整或清空了显式思考强度，附着完成后立即补发给已运行进程
 	if c.effort != h.UserEffort {
-		var level any
-		if c.effort != "" {
-			level = c.effort
-		}
-		p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": level}), nil)
+		p.request(effortSettingsControl(c.effort), nil)
 		c.querySettings(p)
 	}
 	for _, line := range h.Pending {

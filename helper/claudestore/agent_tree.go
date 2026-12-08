@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -1695,42 +1694,12 @@ func (r *AgentTreeReader) FindSubagent(projectsDir, toolUse, hint string, sessio
 	for _, sid := range sessions {
 		if snap := r.ReadSummary(projectsDir, sid); snap != nil {
 			if n, hit := snap.NodeByID(found.Meta.AgentID); hit {
-				applyClaudeTreeNodeToMeta(&found.Meta, n)
+				found.Meta.ApplyTreeNode(n, false)
 				break
 			}
 		}
 	}
 	return found, true, nil
-}
-
-func applyClaudeTreeNodeToMeta(meta *conv.SubagentMeta, n sessionproto.AgentTreeNode) {
-	if meta.AgentType == "" {
-		meta.AgentType = n.TypeName
-	}
-	if meta.Description == "" {
-		meta.Description = cmp.Or(n.Role, n.Label)
-	}
-	if meta.Model == "" {
-		meta.Model = n.Model
-	}
-	switch n.Status {
-	case sessionproto.AgentNodeFailed:
-		meta.Failed = true
-		meta.Finished = false
-		meta.Stopped = false
-	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
-		meta.Stopped = true
-		meta.Finished = false
-		meta.Failed = false
-	case sessionproto.AgentNodeCompleted:
-		meta.Finished = true
-		meta.Failed = false
-		meta.Stopped = false
-	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
-		meta.Finished = false
-		meta.Failed = false
-		meta.Stopped = false
-	}
 }
 
 var defaultAgentTreeReader = NewAgentTreeReader()

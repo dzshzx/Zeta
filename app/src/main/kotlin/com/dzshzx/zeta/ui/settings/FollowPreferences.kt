@@ -5,10 +5,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.defaultEffortLevels
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.filterEffortLevels
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.i18n.Strings
@@ -198,8 +198,7 @@ internal fun EffortPreference(
     val lang = UiLanguage.current
     val choices =
         remember(allowed, harness, lang) {
-            if (allowed == null) defaultEffortLevels(harness)
-            else EffortLevels.filter { it.first in allowed }
+            if (allowed == null) defaultEffortLevels(harness) else filterEffortLevels(allowed)
         }
     FollowDropdownPreference(
         Strings.settingsFollowEffort(),

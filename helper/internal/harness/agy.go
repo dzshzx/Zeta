@@ -59,10 +59,9 @@ func (agyHarness) RelayOps(home string) claudecfg.RelayOps {
 }
 
 func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
-	sharedCache := agystore.NewSharedCache()
+	sharedCache, agentTree := e.agyAgentTree()
 	artifacts := new(agystore.ArtifactReader)
 	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
-	agentTree := agystore.NewAgentTreeReader(sharedCache, nil)
 	liveUsage := agystore.NewUsageReaderWithTree(agentTree)
 	settings := e.Agy + "/settings.json"
 	toolPermission := (&DefaultModeCache{Path: settings, Parse: claudecfg.AgyToolPermissionFromSettings}).Get
@@ -163,7 +162,8 @@ func (agyHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
 }
 
 func (agyHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
-	if f, ok := agystore.FindSubagent(e.Agy, toolUse, hint, sessions); ok {
+	_, agentTree := e.agyAgentTree()
+	if f, ok := agentTree.FindSubagent(e.Agy, toolUse, hint, sessions); ok {
 		return SubagentFound{Path: f.Path, Meta: f.Meta}, true, nil
 	}
 	return SubagentFound{}, false, nil
