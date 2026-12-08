@@ -8,6 +8,7 @@ import (
 
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 type tokenBreakdown struct {
@@ -570,28 +571,7 @@ func mapImageGenInput(it codexItem) map[string]any {
 }
 
 func mapCollabToolName(tool string) string {
-	switch tool {
-	case "spawnAgent", "spawn_agent":
-		return "spawn_agent"
-	case "sendInput", "send_input":
-		return "send_input"
-	case "resumeAgent", "resume_agent":
-		return "resume_agent"
-	case "wait", "waitAgent", "wait_agent":
-		return "wait_agent"
-	case "closeAgent", "close_agent":
-		return "close_agent"
-	case "sendMessage", "send_message":
-		return "send_message"
-	case "followupTask", "followup_task":
-		return "followup_task"
-	case "interruptAgent", "interrupt_agent":
-		return "interrupt_agent"
-	case "listAgents", "list_agents":
-		return "list_agents"
-	default:
-		return cmp.Or(tool, "spawn_agent")
-	}
+	return cmp.Or(harnessdef.NormalizeCodexCollabToolName(tool), "spawn_agent")
 }
 
 func formatItemResult(it codexItem, streamedOut string) (string, bool) {

@@ -120,10 +120,9 @@ func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 	if s == nil || len(s.Roots) == 0 {
 		return nil
 	}
-	swarmIDs := swarmConversationIDs(swarm)
 	var out []coreapi.AgentTreeRootSummary
 	for _, r := range s.Roots {
-		if !r.Swarm && !swarmIDs[r.ID] {
+		if !r.Swarm && !swarmHasConversationID(swarm, r.ID) {
 			out = append(out, r)
 		}
 	}
@@ -135,9 +134,8 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 	if s == nil || len(s.Roots) == 0 {
 		return false
 	}
-	swarmIDs := swarmConversationIDs(swarm)
 	for _, r := range s.Roots {
-		if !r.Swarm && !swarmIDs[r.ID] {
+		if !r.Swarm && !swarmHasConversationID(swarm, r.ID) {
 			return true
 		}
 	}

@@ -3,6 +3,7 @@ package agystore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 const (
@@ -30,32 +33,27 @@ const (
 )
 
 type smallFileEntry struct {
-	stat fileStat
+	stat fsutil.FileStat
 	data []byte
 }
 
 type smallFileResult struct {
-	stat    fileStat
+	stat    fsutil.FileStat
 	data    []byte
 	readErr string
 }
 
 // readRegularFileBounded 以字节上限安全打开并读取普通文件，避免读入超大或非常规文件。
-func readRegularFileBounded(path string, maxBytes int64) (st fileStat, data []byte, tooLarge bool, readErr string) {
-	f, err := os.Open(path)
+func readRegularFileBounded(path string, maxBytes int64) (st fsutil.FileStat, data []byte, tooLarge bool, readErr string) {
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
-		return fileStat{}, nil, false, err.Error()
+		if errors.Is(err, os.ErrInvalid) {
+			return st, nil, false, "not a regular file"
+		}
+		return fsutil.FileStat{}, nil, false, err.Error()
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return fileStat{}, nil, false, err.Error()
-	}
-	st = statFromInfo(fi)
-	if !st.regular {
-		return st, nil, false, "not a regular file"
-	}
-	if st.size > maxBytes {
+	if st.Size > maxBytes {
 		return st, nil, true, "file too large"
 	}
 	data, err = io.ReadAll(io.LimitReader(f, maxBytes+1))
@@ -81,7 +79,7 @@ type rawBoardMsg struct {
 }
 
 type boardFileEntry struct {
-	stat         fileStat
+	stat         fsutil.FileStat
 	readOffset   int64
 	headAnchor   []byte
 	tailAnchor   []byte
@@ -92,14 +90,14 @@ type boardFileEntry struct {
 }
 
 type boardReadResult struct {
-	stat    fileStat
+	stat    fsutil.FileStat
 	msgs    []rawBoardMsg
 	epoch   int
 	readErr string
 }
 
 type fileChunk struct {
-	stat        fileStat
+	stat        fsutil.FileStat
 	readOffset  int64
 	headAnchor  []byte
 	tailAnchor  []byte
@@ -133,19 +131,19 @@ func nextHeadAnchor(prev, complete []byte) []byte {
 	return bytes.Clone(keep)
 }
 
-func readAppendedTail(path string, hitStat fileStat, hitOffset int64, hitHead, hitTail, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
-	f, st, err := openRegularFile(path)
+func readAppendedTail(path string, hitStat fsutil.FileStat, hitOffset int64, hitHead, hitTail, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
-	if st.ino != hitStat.ino || st.size < hitStat.size || hitOffset > st.size || st.size > maxBytes {
+	if st.Ino != hitStat.Ino || st.Size < hitStat.Size || hitOffset > st.Size || st.Size > maxBytes {
 		return nil, false
 	}
 	if !anchorsMatch(f, hitOffset, hitHead, hitTail) {
 		return nil, false
 	}
-	slice, ok := readExactAt(f, st.size-hitOffset, hitOffset)
+	slice, ok := readExactAt(f, st.Size-hitOffset, hitOffset)
 	if !ok {
 		return nil, false
 	}
@@ -229,15 +227,15 @@ func parseBoardLines(buf []byte) (msgs []rawBoardMsg, nonEmpty int, failed int) 
 }
 
 func (r *SwarmReader) readBoardCached(path string) boardReadResult {
-	st := statFile(path)
-	if !st.exists {
+	st := fsutil.StatFile(path)
+	if !st.Exists {
 		delete(r.boards, path)
 		return boardReadResult{stat: st}
 	}
-	if !st.regular {
+	if !st.Regular {
 		return boardReadResult{stat: st, readErr: "board.jsonl is not a regular file"}
 	}
-	if st.size > r.maxBoardBytes {
+	if st.Size > r.maxBoardBytes {
 		return boardReadResult{stat: st, readErr: "board.jsonl too large"}
 	}
 	hit := r.boards[path]
@@ -248,7 +246,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 
 	var chunk *fileChunk
 	isAppend := false
-	if hit != nil && hit.readOffset > 0 && st.size >= hit.stat.size && st.ino == hit.stat.ino {
+	if hit != nil && hit.readOffset > 0 && st.Size >= hit.stat.Size && st.Ino == hit.stat.Ino {
 		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.headAnchor, hit.tailAnchor, hit.rem, r.maxBoardBytes); ok {
 			chunk = delta
 			isAppend = true
@@ -344,7 +342,7 @@ type transcriptSummary struct {
 }
 
 type transcriptCacheEntry struct {
-	stat          fileStat
+	stat          fsutil.FileStat
 	readOffset    int64
 	headAnchor    []byte
 	tailAnchor    []byte
@@ -679,20 +677,15 @@ func inferStepCountFromTail(lines []string) (count int, ok bool, missingIndex bo
 }
 
 func readTranscriptTailFromEOF(path string) *transcriptCacheEntry {
-	f, err := os.Open(path)
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
+	if st.Size <= swarmTranscriptTailBytes {
 		return nil
 	}
-	st := statFromInfo(fi)
-	if !st.regular || st.size <= swarmTranscriptTailBytes {
-		return nil
-	}
-	for win := int64(swarmTranscriptTailBytes); win < st.size && win <= swarmTranscriptMaxTailBytes; win *= 2 {
+	for win := int64(swarmTranscriptTailBytes); win < st.Size && win <= swarmTranscriptMaxTailBytes; win *= 2 {
 		entry, stop := tryTranscriptTailWindow(f, st, win)
 		if entry != nil || stop {
 			return entry
@@ -701,8 +694,8 @@ func readTranscriptTailFromEOF(path string) *transcriptCacheEntry {
 	return nil
 }
 
-func tryTranscriptTailWindow(f *os.File, st fileStat, win int64) (*transcriptCacheEntry, bool) {
-	startPos := st.size - win
+func tryTranscriptTailWindow(f *os.File, st fsutil.FileStat, win int64) (*transcriptCacheEntry, bool) {
+	startPos := st.Size - win
 	buf, ok := readExactAt(f, win, startPos)
 	if !ok {
 		return nil, true
@@ -731,7 +724,7 @@ func tryTranscriptTailWindow(f *os.File, st fileStat, win int64) (*transcriptCac
 	if !okCount {
 		return nil, missingIndex
 	}
-	summary := summarizeTranscriptLines(workLines, totalLines, st.mtimeNs, true)
+	summary := summarizeTranscriptLines(workLines, totalLines, st.MtimeNs, true)
 	if summary == nil {
 		return nil, false
 	}
@@ -796,7 +789,7 @@ func applyTranscriptAppend(hit *transcriptCacheEntry, app *fileChunk) *transcrip
 		workLines = append(append([]string(nil), tailLines...), remText)
 		total++
 	}
-	summary := summarizeTranscriptLines(workLines, total, app.stat.mtimeNs, isPartial)
+	summary := summarizeTranscriptLines(workLines, total, app.stat.MtimeNs, isPartial)
 	if summary == nil {
 		return nil
 	}

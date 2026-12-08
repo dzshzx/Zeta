@@ -679,21 +679,13 @@ func readSteps(path string) ([]rawStep, error) {
 	return steps, err
 }
 
-// readStepsWithStat 从同一次打开的文件句柄读取步骤与 fileStat，避免先 stat 再 open 的快照漂移。
-func readStepsWithStat(path string) (fileStat, []rawStep, error) {
-	f, err := os.Open(path)
+// readStepsWithStat 从同一次打开的文件句柄读取步骤与 fsutil.FileStat，避免先 stat 再 open 的快照漂移。
+func readStepsWithStat(path string) (fsutil.FileStat, []rawStep, error) {
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
-		return fileStat{}, nil, err
+		return st, nil, err
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return fileStat{}, nil, err
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		return st, nil, os.ErrInvalid
-	}
 	steps, err := decodeSteps(bufio.NewReaderSize(f, 64*1024))
 	return st, steps, err
 }

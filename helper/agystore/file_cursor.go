@@ -5,58 +5,9 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"syscall"
 )
 
 const fileAnchorBytes = 64
-
-type fileStat struct {
-	exists  bool
-	regular bool
-	size    int64
-	mtimeNs int64
-	ino     uint64
-}
-
-func statFromInfo(fi os.FileInfo) fileStat {
-	st := fileStat{
-		exists:  true,
-		regular: fi.Mode().IsRegular(),
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-	if sys, ok := fi.Sys().(*syscall.Stat_t); ok && sys != nil {
-		st.ino = sys.Ino
-	}
-	return st
-}
-
-func statFile(path string) fileStat {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return fileStat{}
-	}
-	return statFromInfo(fi)
-}
-
-// openRegularFile 打开普通文件并原子读取其文件元数据；非普通文件或出错时关闭句柄并返回错误。
-func openRegularFile(path string) (*os.File, fileStat, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fileStat{}, err
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, fileStat{}, err
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		_ = f.Close()
-		return nil, st, os.ErrInvalid
-	}
-	return f, st, nil
-}
 
 func readExactAt(f *os.File, length, offset int64) ([]byte, bool) {
 	if length <= 0 {

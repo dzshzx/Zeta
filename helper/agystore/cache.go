@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -21,15 +22,17 @@ const (
 )
 
 type dirListEntry struct {
-	stat  fileStat
+	stat  fsutil.FileStat
 	names []string
 }
 
 // transcriptScanSnapshot 是按偏移增量扫描 transcript.jsonl 得到的不可变快照：
 // 用于无 subagents/ 目录的回退发现、累计工具数与首步时间戳。
 type transcriptScanSnapshot struct {
-	stat         fileStat
+	stat         fsutil.FileStat
 	offset       int64
+	headAnchor   []byte
+	tailAnchor   []byte
 	firstStepAt  string
 	toolUses     int
 	pending      callQueue
@@ -42,7 +45,7 @@ type scanCacheEntry struct {
 }
 
 type swarmRosterCacheEntry struct {
-	stat   fileStat
+	stat   fsutil.FileStat
 	roster rawSwarmRoster
 	ok     bool
 }
@@ -77,18 +80,18 @@ func NewSharedCache() *SharedCache {
 	}
 }
 
-// ReadSmallFile 按 fileStat 缓存读取有上限的普通小文件；磁盘 I/O 期间不持锁。
+// ReadSmallFile 按 fsutil.FileStat 缓存读取有上限的普通小文件；磁盘 I/O 期间不持锁。
 func (c *SharedCache) ReadSmallFile(path string, maxBytes int64) smallFileResult {
-	st := statFile(path)
-	if !st.exists {
+	st := fsutil.StatFile(path)
+	if !st.Exists {
 		c.DeleteSmallFile(path)
 		return smallFileResult{stat: st}
 	}
-	if !st.regular {
+	if !st.Regular {
 		c.DeleteSmallFile(path)
 		return smallFileResult{stat: st, readErr: "not a regular file"}
 	}
-	if st.size > maxBytes {
+	if st.Size > maxBytes {
 		c.DeleteSmallFile(path)
 		return smallFileResult{stat: st, readErr: "file too large"}
 	}
@@ -102,10 +105,10 @@ func (c *SharedCache) ReadSmallFile(path string, maxBytes int64) smallFileResult
 
 	realStat, data, tooLarge, readErr := readRegularFileBounded(path, maxBytes)
 	if readErr != "" {
-		if !realStat.exists {
+		if !realStat.Exists {
 			return smallFileResult{stat: st, readErr: readErr}
 		}
-		if !realStat.regular || tooLarge {
+		if !realStat.Regular || tooLarge {
 			c.DeleteSmallFile(path)
 		}
 		return smallFileResult{stat: realStat, readErr: readErr}
@@ -136,12 +139,11 @@ func (c *SharedCache) deleteRoster(path string) {
 // ReadDirJSONNames 按目录 fileStat（mtime/ino/size）剪枝枚举目录内非目录的 .json 文件名。
 // 仅用于跳过 os.ReadDir；文件是否原地覆写须由调用方再做文件级 stat 核对。
 func (c *SharedCache) ReadDirJSONNames(dir string) (names []string, exists bool) {
-	fi, err := os.Stat(dir)
-	if err != nil || !fi.IsDir() {
+	st := fsutil.StatDir(dir)
+	if !st.Exists {
 		c.DeleteDir(dir)
 		return nil, false
 	}
-	st := statFromInfo(fi)
 	c.dirMu.Lock()
 	if hit := c.dirs[dir]; hit != nil && hit.stat == st {
 		out := hit.names
@@ -189,8 +191,8 @@ func (c *SharedCache) ReadTranscriptSummary(agyDir, convID string) (*transcriptS
 		return nil, false
 	}
 	path := TranscriptPath(agyDir, convID)
-	st := statFile(path)
-	if !st.exists || !st.regular {
+	st := fsutil.StatFile(path)
+	if !st.Exists || !st.Regular {
 		c.DeleteTranscript(path)
 		return nil, false
 	}
@@ -205,12 +207,12 @@ func (c *SharedCache) ReadTranscriptSummary(agyDir, convID string) (*transcriptS
 	c.transcriptMu.Unlock()
 
 	var next *transcriptCacheEntry
-	if hit != nil && hit.readOffset > 0 && st.size >= hit.stat.size && st.ino == hit.stat.ino && st.size-hit.readOffset <= swarmTranscriptTailBytes {
+	if hit != nil && hit.readOffset > 0 && st.Size >= hit.stat.Size && st.Ino == hit.stat.Ino && st.Size-hit.readOffset <= swarmTranscriptTailBytes {
 		if delta, ok := readAppendedTail(path, hit.stat, hit.readOffset, hit.headAnchor, hit.tailAnchor, hit.rem, swarmTranscriptMaxFullBytes); ok {
 			next = applyTranscriptAppend(hit, delta)
 		}
 	}
-	if next == nil && st.size > swarmTranscriptTailBytes {
+	if next == nil && st.Size > swarmTranscriptTailBytes {
 		next = readTranscriptTailFromEOF(path)
 	}
 	if next == nil {
@@ -226,10 +228,10 @@ func (c *SharedCache) ReadTranscriptSummary(agyDir, convID string) (*transcriptS
 	return next.summary, true
 }
 
-func readTranscriptFullEntry(path string, st fileStat) *transcriptCacheEntry {
+func readTranscriptFullEntry(path string, st fsutil.FileStat) *transcriptCacheEntry {
 	full, _, _ := readFullBounded(path, swarmTranscriptMaxFullBytes)
 	if full == nil {
-		return &transcriptCacheEntry{stat: st, summary: &transcriptSummary{MtimeNs: st.mtimeNs, Unreadable: true}}
+		return &transcriptCacheEntry{stat: st, summary: &transcriptSummary{MtimeNs: st.MtimeNs, Unreadable: true}}
 	}
 	completeLines := nonEmptyTextLines(full.completeBuf)
 	remText := string(full.remBuf)
@@ -237,7 +239,7 @@ func readTranscriptFullEntry(path string, st fileStat) *transcriptCacheEntry {
 	if strings.TrimSpace(remText) != "" {
 		allLines = append(append([]string(nil), completeLines...), remText)
 	}
-	summary := summarizeTranscriptLines(allLines, len(allLines), full.stat.mtimeNs, false)
+	summary := summarizeTranscriptLines(allLines, len(allLines), full.stat.MtimeNs, false)
 	isPartial := len(completeLines) > swarmTranscriptTailLines
 	tailLines := completeLines
 	if isPartial {
@@ -273,8 +275,8 @@ func (c *SharedCache) ReadIncrementalScan(agyDir, convID string) *transcriptScan
 		return nil
 	}
 	path := TranscriptPath(agyDir, convID)
-	st := statFile(path)
-	if !st.exists || !st.regular {
+	st := fsutil.StatFile(path)
+	if !st.Exists || !st.Regular {
 		c.scanMu.Lock()
 		delete(c.scans, path)
 		c.scanMu.Unlock()
@@ -291,7 +293,7 @@ func (c *SharedCache) ReadIncrementalScan(agyDir, convID string) *transcriptScan
 	c.scanMu.Unlock()
 
 	var base transcriptScanSnapshot
-	if hit != nil && st.ino == hit.committed.stat.ino && st.size >= hit.committed.offset {
+	if hit != nil && st.Ino == hit.committed.stat.Ino && st.Size >= hit.committed.offset {
 		base = cloneTranscriptScan(hit.committed)
 	}
 
@@ -320,22 +322,20 @@ func cloneTranscriptScan(src *transcriptScanSnapshot) transcriptScanSnapshot {
 }
 
 func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcriptScanSnapshot) (committed, view *transcriptScanSnapshot) {
-	f, err := os.Open(path)
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, nil
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, nil
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		return nil, nil
-	}
-	if st.size < base.offset {
+	canAppend := base.offset > 0 &&
+		st.Ino == base.stat.Ino &&
+		st.Size >= base.offset &&
+		len(base.headAnchor) > 0 && len(base.tailAnchor) > 0 &&
+		anchorsMatch(f, base.offset, base.headAnchor, base.tailAnchor)
+	if !canAppend {
 		base = transcriptScanSnapshot{}
 	}
+	prevOffset := base.offset
 	if base.offset > 0 {
 		if _, err := f.Seek(base.offset, io.SeekStart); err != nil {
 			return nil, nil
@@ -361,6 +361,16 @@ func scanTranscriptIncrementalFrom(agyDir, sessionID, path string, base transcri
 		applyIncrementalScanLine(agyDir, sessionID, line, &base)
 		if rerr != nil {
 			break
+		}
+	}
+	if base.offset == 0 {
+		base.headAnchor, base.tailAnchor = nil, nil
+	} else if !canAppend || base.offset != prevOffset {
+		head, tail, ok := readAnchors(f, base.offset)
+		if ok {
+			base.headAnchor, base.tailAnchor = head, tail
+		} else {
+			base.headAnchor, base.tailAnchor = nil, nil
 		}
 	}
 	base.stat = st
@@ -415,11 +425,11 @@ func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *tran
 	}
 }
 
-// ReadSwarmRoster 经共享缓存按 fileStat 读取并解析会话的 swarm/members.json；文件不存在或解析失败时返回零值与 false。
+// ReadSwarmRoster 经共享缓存按 fsutil.FileStat 读取并解析会话的 swarm/members.json；文件不存在或解析失败时返回零值与 false。
 func (c *SharedCache) ReadSwarmRoster(agyDir, sessionID string) (rawSwarmRoster, bool) {
 	path := swarmMembersPath(agyDir, sessionID)
-	st := statFile(path)
-	if !st.exists || !st.regular || st.size > maxSwarmMembersBytes {
+	st := fsutil.StatFile(path)
+	if !st.Exists || !st.Regular || st.Size > maxSwarmMembersBytes {
 		c.DeleteSmallFile(path)
 		return rawSwarmRoster{}, false
 	}
@@ -432,7 +442,7 @@ func (c *SharedCache) ReadSwarmRoster(agyDir, sessionID string) (rawSwarmRoster,
 	c.rosterMu.Unlock()
 
 	res := c.ReadSmallFile(path, maxSwarmMembersBytes)
-	if !res.stat.exists || res.readErr != "" {
+	if !res.stat.Exists || res.readErr != "" {
 		c.deleteRoster(path)
 		return rawSwarmRoster{}, false
 	}
@@ -469,14 +479,6 @@ func (c *SharedCache) ReadSwarmMemberIDs(agyDir, sessionID string) map[string]bo
 // 公共失败归类与卡顿告警原语（SwarmReader 与 AgentTreeReader 共用）
 // ---------------------------------------------------------------------------
 
-// classifyAgentFailure 将失败原因文本归类为 quota 或 error。
-func classifyAgentFailure(text string) string {
-	if swarmQuotaRe.MatchString(text) {
-		return "quota"
-	}
-	return "error"
-}
-
 // resolveStepFailure 根据 transcript 尾读摘要判断最后一步是否进入稳定失败态（ERROR_MESSAGE 或静置超过阈值的 ERROR）。
 func resolveStepFailure(tr *transcriptSummary, now time.Time) (*sessionproto.AgentFailure, time.Time) {
 	if tr == nil || !tr.HasLast {
@@ -500,7 +502,7 @@ func resolveStepFailure(tr *transcriptSummary, now time.Time) (*sessionproto.Age
 			text = "step failed"
 		}
 	}
-	return &sessionproto.AgentFailure{Kind: classifyAgentFailure(text), Text: text}, time.Time{}
+	return sessionproto.ClassifyAgentFailure(text), time.Time{}
 }
 
 // resolveAgentFailure 综合节点自身记录失败与父会话报错通知，返回统一的失败归类与下次重试判定时刻。
@@ -513,7 +515,7 @@ func resolveAgentFailure(tr *transcriptSummary, stop subagentStopState, killed b
 		return failure, failNextAt
 	}
 	text := cmp.Or(stop.reason, "model error")
-	return &sessionproto.AgentFailure{Kind: classifyAgentFailure(text), Text: text}, time.Time{}
+	return sessionproto.ClassifyAgentFailure(text), time.Time{}
 }
 
 // agentStuckAlert 判断运行中的节点是否已超过卡顿无活动阈值，返回是否触发、起始毫秒与下次检查时刻。

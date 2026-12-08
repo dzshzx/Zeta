@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var agentQuotaErrRe = regexp.MustCompile(`(?i)quota|rate.?limit|resource_exhausted|\b429\b|overloaded`)
+var agentQuotaErrRe = regexp.MustCompile(`(?i)quota|rate.?limit|resource_exhausted|exhausted your capacity|\b429\b|overloaded`)
 
 // 执行树节点的一维状态取值（跨引擎通用）。
 const (
@@ -164,6 +164,20 @@ func NewAgentTreeSnapshot(
 		ActiveLabel:   activeLabel,
 		ActiveAction:  activeAction,
 	}
+}
+
+// Summary 返回去除消息流与总消息数的轻量只读快照；已无消息时直接复用原快照。
+func (s *AgentTreeSnapshot) Summary() *AgentTreeSnapshot {
+	if s == nil {
+		return nil
+	}
+	if len(s.Messages) == 0 && s.TotalMessages == 0 {
+		return s
+	}
+	cp := *s
+	cp.Messages = nil
+	cp.TotalMessages = 0
+	return &cp
 }
 
 // State 投影出适合随 conv.state.agent_tree 推送的慢变摘要；无节点时返回 nil。

@@ -64,11 +64,8 @@ internal data class ConversationSnapshot(
     val swarmWorkingCount: Int
         get() = if (released || !view.state.process) 0 else view.state.swarm?.workingCount ?: 0
 
-    val activeTasks: Int
-        get() = if (released) 0 else ConversationReducer.countRunning(view.state)
-
     val backgroundTasks: Int
-        get() = activeTasks
+        get() = if (released) 0 else ConversationReducer.countRunning(view.state)
 
     val prompts: List<UserPrompt>
         get() = if (released) emptyList() else view.state.prompts

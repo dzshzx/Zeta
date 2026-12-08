@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -32,7 +33,7 @@ type invokedChildCall struct {
 }
 
 type transcriptUsageEntry struct {
-	stat         fileStat
+	stat         fsutil.FileStat
 	total        [3]int64
 	byModel      map[string][3]int64
 	latestModel  string
@@ -88,13 +89,13 @@ func readCachedByStat[T any](
 	mu *sync.Mutex,
 	cache map[string]T,
 	path string,
-	statOf func(T) fileStat,
-	load func(string) (T, fileStat, bool),
+	statOf func(T) fsutil.FileStat,
+	load func(string) (T, fsutil.FileStat, bool),
 ) (T, bool) {
 	var zero T
-	st := statFile(path)
+	st := fsutil.StatFile(path)
 	mu.Lock()
-	if !st.exists || !st.regular {
+	if !st.Exists || !st.Regular {
 		delete(cache, path)
 		mu.Unlock()
 		return zero, false
@@ -110,7 +111,7 @@ func readCachedByStat[T any](
 		return zero, false
 	}
 	mu.Lock()
-	if statFile(path) == realStat {
+	if fsutil.StatFile(path) == realStat {
 		if len(cache) >= usageCacheMaxEntries {
 			clear(cache)
 		}
@@ -126,11 +127,11 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 		&r.mu,
 		r.files,
 		path,
-		func(e *transcriptUsageEntry) fileStat { return e.stat },
-		func(p string) (*transcriptUsageEntry, fileStat, bool) {
+		func(e *transcriptUsageEntry) fsutil.FileStat { return e.stat },
+		func(p string) (*transcriptUsageEntry, fsutil.FileStat, bool) {
 			realStat, steps, err := readStepsWithStat(p)
 			if err != nil {
-				return nil, fileStat{}, false
+				return nil, fsutil.FileStat{}, false
 			}
 			return summarizeTranscriptUsage(agyDir, sessionID, realStat, steps, false), realStat, true
 		},
@@ -141,7 +142,7 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 	return entry
 }
 
-func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
+func summarizeTranscriptUsage(agyDir, sessionID string, st fsutil.FileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
 	entry := &transcriptUsageEntry{
 		stat:    st,
 		byModel: map[string][3]int64{},
@@ -231,7 +232,7 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	claimed := map[string]bool{sid: true}
 
-	parent := summarizeTranscriptUsage(agyDir, sid, fileStat{}, steps, true)
+	parent := summarizeTranscriptUsage(agyDir, sid, fsutil.FileStat{}, steps, true)
 	out.MainTotal = parent.total
 	for _, call := range parent.invokedCalls {
 		if claimed[call.childID] {
@@ -273,7 +274,7 @@ func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) map[strin
 		if err != nil {
 			continue
 		}
-		entry := summarizeTranscriptUsage(agyDir, cid, fileStat{}, steps, false)
+		entry := summarizeTranscriptUsage(agyDir, cid, fsutil.FileStat{}, steps, false)
 		mergeModelTokens(totals, entry.byModel)
 	}
 	return totals
@@ -411,7 +412,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 		return TranscriptUsageResult{State: state}, nil
 	}
 
-	f, realStat, err := openRegularFile(path)
+	f, realStat, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
@@ -423,7 +424,7 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	}
 
 	prevOffset := state.Offset
-	steps, nextOffset, err := readTranscriptSteps(f, state.Offset, realStat.size)
+	steps, nextOffset, err := readTranscriptSteps(f, state.Offset, realStat.Size)
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
@@ -434,8 +435,8 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	res := extractStepsUsage(agyDir, sid, path, steps, state)
 	res.State.Offset = nextOffset
 	res.State.Scanned = true
-	res.State.Ino = realStat.ino
-	res.State.MtimeNs = realStat.mtimeNs
+	res.State.Ino = realStat.Ino
+	res.State.MtimeNs = realStat.MtimeNs
 	res.State.HeadAnchor, res.State.TailAnchor = headAnchor, tailAnchor
 	res.FilesRead = true
 	return res, nil
@@ -449,17 +450,17 @@ func usageStateUnchanged(path string, state TranscriptUsageState) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	st := statFromInfo(fi)
-	if !st.regular {
+	st := fsutil.StatFromInfo(fi)
+	if !st.Regular {
 		return false, os.ErrInvalid
 	}
-	sameMeta := (state.Ino == 0 || state.Ino == st.ino) &&
-		(state.MtimeNs == 0 || state.MtimeNs == st.mtimeNs)
-	return st.size == state.Offset && sameMeta, nil
+	sameMeta := (state.Ino == 0 || state.Ino == st.Ino) &&
+		(state.MtimeNs == 0 || state.MtimeNs == st.MtimeNs)
+	return st.Size == state.Offset && sameMeta, nil
 }
 
-func usageStateRewritten(f *os.File, realStat fileStat, state TranscriptUsageState) bool {
-	if realStat.size < state.Offset {
+func usageStateRewritten(f *os.File, realStat fsutil.FileStat, state TranscriptUsageState) bool {
+	if realStat.Size < state.Offset {
 		return true
 	}
 	if state.Offset <= 0 {
@@ -468,7 +469,7 @@ func usageStateRewritten(f *os.File, realStat fileStat, state TranscriptUsageSta
 	if (state.Ino != 0 || state.MtimeNs != 0) && (len(state.HeadAnchor) == 0 || len(state.TailAnchor) == 0) {
 		return true
 	}
-	if state.Ino != 0 && state.Ino != realStat.ino {
+	if state.Ino != 0 && state.Ino != realStat.Ino {
 		return true
 	}
 	return !anchorsMatch(f, state.Offset, state.HeadAnchor, state.TailAnchor)

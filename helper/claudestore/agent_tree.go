@@ -30,40 +30,8 @@ const (
 	claudeSummaryMaxRunes     = 200
 )
 
-type claudeFileStat struct {
-	exists  bool
-	regular bool
-	size    int64
-	mtimeNs int64
-}
-
-func statClaudeFile(path string) claudeFileStat {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return claudeFileStat{}
-	}
-	return claudeFileStat{
-		exists:  true,
-		regular: fi.Mode().IsRegular(),
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-}
-
-func statClaudeDir(dir string) claudeFileStat {
-	fi, err := os.Stat(dir)
-	if err != nil || !fi.IsDir() {
-		return claudeFileStat{}
-	}
-	return claudeFileStat{
-		exists:  true,
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-}
-
 type claudeDirCacheEntry struct {
-	stat      claudeFileStat
+	stat      fsutil.FileStat
 	metaNames []string
 }
 
@@ -79,7 +47,7 @@ type claudeAgentMeta struct {
 }
 
 type claudeMetaCacheEntry struct {
-	stat claudeFileStat
+	stat fsutil.FileStat
 	meta claudeAgentMeta
 	ok   bool
 }
@@ -121,7 +89,7 @@ type claudePeerMsg struct {
 }
 
 type claudeTranscriptScan struct {
-	stat                 claudeFileStat
+	stat                 fsutil.FileStat
 	offset               int64
 	lineNo               int64
 	model                string
@@ -155,12 +123,12 @@ type claudeTranscriptScan struct {
 
 type claudeTreeSnapEntry struct {
 	subDir     string
-	subDirStat claudeFileStat
-	watchDirs  map[string]claudeFileStat // subDir 为空（无 subagents 目录）时记录待复核目录的 stat，避免轮询反复 ReadDir
+	subDirStat fsutil.FileStat
+	watchDirs  map[string]fsutil.FileStat // subDir 为空（无 subagents 目录）时记录待复核目录的 stat，避免轮询反复 ReadDir
 	rootFile   string
-	rootStat   claudeFileStat
-	metaStats  map[string]claudeFileStat
-	jsonlStats map[string]claudeFileStat
+	rootStat   fsutil.FileStat
+	metaStats  map[string]fsutil.FileStat
+	jsonlStats map[string]fsutil.FileStat
 	snap       *sessionproto.AgentTreeSnapshot
 }
 
@@ -214,14 +182,22 @@ func (r *AgentTreeReader) readSession(projectsDir, sessionID string, includeMess
 	if includeMessages {
 		modeBit = "1"
 	}
-	snapKey := filepath.Clean(projectsDir) + "\x00" + sessionID + "\x00" + modeBit
+	cleanDir := filepath.Clean(projectsDir)
+	snapKey := cleanDir + "\x00" + sessionID + "\x00" + modeBit
 
 	r.snapMu.Lock()
 	prev := r.snaps[snapKey]
+	var fullPrev *claudeTreeSnapEntry
+	if !includeMessages {
+		fullPrev = r.snaps[cleanDir+"\x00"+sessionID+"\x001"]
+	}
 	r.snapMu.Unlock()
 
 	if prev != nil && canReuseClaudeSnap(prev) {
 		return prev.snap
+	}
+	if !includeMessages && fullPrev != nil && canReuseClaudeSnap(fullPrev) {
+		return fullPrev.snap.Summary()
 	}
 
 	built, entry := r.buildSessionTree(projectsDir, sessionID, includeMessages)
@@ -239,15 +215,15 @@ func (r *AgentTreeReader) readSession(projectsDir, sessionID string, includeMess
 	return built
 }
 
-func collectClaudeNegativeWatchDirs(projectsDir, sessionID string) map[string]claudeFileStat {
-	watch := map[string]claudeFileStat{
-		projectsDir: statClaudeDir(projectsDir),
+func collectClaudeNegativeWatchDirs(projectsDir, sessionID string, projects []string) map[string]fsutil.FileStat {
+	watch := map[string]fsutil.FileStat{
+		projectsDir: fsutil.StatDir(projectsDir),
 	}
-	for _, project := range fsutil.GlobNames(projectsDir, true, nil) {
+	for _, project := range projects {
 		projDir := fsutil.JoinPath(projectsDir, project)
-		watch[projDir] = statClaudeDir(projDir)
+		watch[projDir] = fsutil.StatDir(projDir)
 		sessDir := fsutil.JoinPath(projDir, sessionID)
-		if st := statClaudeDir(sessDir); st.exists {
+		if st := fsutil.StatDir(sessDir); st.Exists {
 			watch[sessDir] = st
 		}
 	}
@@ -263,25 +239,25 @@ func canReuseClaudeSnap(prev *claudeTreeSnapEntry) bool {
 			return false
 		}
 		for dir, want := range prev.watchDirs {
-			if statClaudeDir(dir) != want {
+			if fsutil.StatDir(dir) != want {
 				return false
 			}
 		}
 		return true
 	}
-	if statClaudeDir(prev.subDir) != prev.subDirStat {
+	if fsutil.StatDir(prev.subDir) != prev.subDirStat {
 		return false
 	}
-	if prev.rootFile != "" && statClaudeFile(prev.rootFile) != prev.rootStat {
+	if prev.rootFile != "" && fsutil.StatFile(prev.rootFile) != prev.rootStat {
 		return false
 	}
 	for p, want := range prev.metaStats {
-		if statClaudeFile(p) != want {
+		if fsutil.StatFile(p) != want {
 			return false
 		}
 	}
 	for p, want := range prev.jsonlStats {
-		if statClaudeFile(p) != want {
+		if fsutil.StatFile(p) != want {
 			return false
 		}
 	}
@@ -302,14 +278,15 @@ type claudeTopology struct {
 }
 
 func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includeMessages bool) (*sessionproto.AgentTreeSnapshot, *claudeTreeSnapEntry) {
-	dirs := subagentDirs(projectsDir, []string{sessionID})
+	projects := fsutil.GlobNames(projectsDir, true, nil)
+	dirs := subagentDirsWithProjects(projectsDir, []string{sessionID}, projects)
 	if len(dirs) == 0 {
 		return nil, &claudeTreeSnapEntry{
-			watchDirs: collectClaudeNegativeWatchDirs(projectsDir, sessionID),
+			watchDirs: collectClaudeNegativeWatchDirs(projectsDir, sessionID, projects),
 		}
 	}
 	subDir := dirs[0]
-	subDirStat := statClaudeDir(subDir)
+	subDirStat := fsutil.StatDir(subDir)
 	metaNames := r.readSubagentMetaNames(subDir, subDirStat)
 	if len(metaNames) == 0 {
 		return nil, &claudeTreeSnapEntry{
@@ -324,8 +301,8 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		subDirStat: subDirStat,
 		rootFile:   rootFile,
 		rootStat:   rootStat,
-		metaStats:  make(map[string]claudeFileStat, len(metaNames)),
-		jsonlStats: make(map[string]claudeFileStat, len(metaNames)),
+		metaStats:  make(map[string]fsutil.FileStat, len(metaNames)),
+		jsonlStats: make(map[string]fsutil.FileStat, len(metaNames)),
 	}
 
 	records, rawIDs := r.loadClaudeAgentRecords(subDir, metaNames, entry)
@@ -333,7 +310,7 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		return nil, entry
 	}
 	var rootScan *claudeTranscriptScan
-	if rootStat.exists && rootStat.regular {
+	if rootStat.Exists && rootStat.Regular {
 		rootScan = r.readTranscriptScan(rootFile, rootStat)
 	}
 
@@ -355,9 +332,9 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 
 // locateClaudeRootFile 始终返回预期的父会话 .jsonl 路径及对应 stat（不存在时 exists=false），
 // 使 canReuseClaudeSnap 能感知根 .jsonl 后续新建。
-func locateClaudeRootFile(subDir string) (string, claudeFileStat) {
+func locateClaudeRootFile(subDir string) (string, fsutil.FileStat) {
 	rootFile := filepath.Dir(subDir) + ".jsonl"
-	return rootFile, statClaudeFile(rootFile)
+	return rootFile, fsutil.StatFile(rootFile)
 }
 
 func (r *AgentTreeReader) loadClaudeAgentRecords(
@@ -373,17 +350,17 @@ func (r *AgentTreeReader) loadClaudeAgentRecords(
 			continue
 		}
 		metaPath := filepath.Join(subDir, name)
-		mst := statClaudeFile(metaPath)
+		mst := fsutil.StatFile(metaPath)
 		entry.metaStats[metaPath] = mst
 		meta, ok := r.readMetaCached(metaPath, mst)
 		if !ok {
 			continue
 		}
 		jsonlPath := filepath.Join(subDir, "agent-"+agentID+".jsonl")
-		jst := statClaudeFile(jsonlPath)
+		jst := fsutil.StatFile(jsonlPath)
 		entry.jsonlStats[jsonlPath] = jst
 		var scan *claudeTranscriptScan
-		if jst.exists && jst.regular {
+		if jst.Exists && jst.Regular {
 			scan = r.readTranscriptScan(jsonlPath, jst)
 		}
 		records[agentID] = &claudeAgentRecord{
@@ -402,7 +379,7 @@ func buildClaudeTopology(
 	rawIDs []string,
 	records map[string]*claudeAgentRecord,
 	rootScan *claudeTranscriptScan,
-	jsonlStats map[string]claudeFileStat,
+	jsonlStats map[string]fsutil.FileStat,
 ) claudeTopology {
 	spawnOwner := collectClaudeSpawnOwners(sessionID, rawIDs, records, rootScan)
 	parentOf := resolveClaudeParents(sessionID, rawIDs, records, spawnOwner)
@@ -490,7 +467,7 @@ func groupSortedClaudeChildren(
 	rawIDs []string,
 	parentOf map[string]string,
 	records map[string]*claudeAgentRecord,
-	jsonlStats map[string]claudeFileStat,
+	jsonlStats map[string]fsutil.FileStat,
 ) map[string][]string {
 	childrenOf := map[string][]string{}
 	for _, id := range rawIDs {
@@ -505,7 +482,7 @@ func groupSortedClaudeChildren(
 		if rec.scan != nil && rec.scan.startedAt > 0 {
 			return rec.scan.startedAt
 		}
-		return jsonlStats[rec.jsonlPath].mtimeNs / int64(time.Millisecond)
+		return jsonlStats[rec.jsonlPath].MtimeNs / int64(time.Millisecond)
 	}
 	for pid, list := range childrenOf {
 		slices.SortFunc(list, func(a, b string) int {
@@ -554,7 +531,7 @@ func computeClaudeNodesAndAlerts(
 	sessionID string,
 	topo claudeTopology,
 	records map[string]*claudeAgentRecord,
-	jsonlStats map[string]claudeFileStat,
+	jsonlStats map[string]fsutil.FileStat,
 	scanOf func(string) *claudeTranscriptScan,
 ) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert) {
 	builtByID := make(map[string]sessionproto.AgentTreeNode, len(topo.order))
@@ -606,7 +583,7 @@ func buildClaudeTreeNode(
 	rec *claudeAgentRecord,
 	pid string,
 	depth int,
-	st claudeFileStat,
+	st fsutil.FileStat,
 	status, waitReason string,
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
@@ -614,7 +591,7 @@ func buildClaudeTreeNode(
 	sc := rec.scan
 	label := cmp.Or(strings.TrimSpace(m.Description), strings.TrimSpace(m.AgentType), rec.id)
 	model := strings.TrimSpace(m.Model)
-	trMtime := st.mtimeNs / int64(time.Millisecond)
+	trMtime := st.MtimeNs / int64(time.Millisecond)
 
 	var steps, toolUses int
 	var activity, activityKind, summary string
@@ -933,8 +910,8 @@ func (b *claudeMsgBuilder) appendSendAndPeer(ownerID string, sc *claudeTranscrip
 	}
 }
 
-func (r *AgentTreeReader) readSubagentMetaNames(subDir string, st claudeFileStat) []string {
-	if !st.exists {
+func (r *AgentTreeReader) readSubagentMetaNames(subDir string, st fsutil.FileStat) []string {
+	if !st.Exists {
 		r.dirMu.Lock()
 		delete(r.dirCache, subDir)
 		r.dirMu.Unlock()
@@ -973,8 +950,8 @@ func (r *AgentTreeReader) readSubagentMetaNames(subDir string, st claudeFileStat
 	return names
 }
 
-func (r *AgentTreeReader) readMetaCached(path string, st claudeFileStat) (claudeAgentMeta, bool) {
-	if !st.exists || !st.regular {
+func (r *AgentTreeReader) readMetaCached(path string, st fsutil.FileStat) (claudeAgentMeta, bool) {
+	if !st.Exists || !st.Regular {
 		return claudeAgentMeta{}, false
 	}
 	r.metaMu.Lock()
@@ -998,8 +975,8 @@ func (r *AgentTreeReader) readMetaCached(path string, st claudeFileStat) (claude
 	return m, ok
 }
 
-func (r *AgentTreeReader) readTranscriptScan(path string, st claudeFileStat) *claudeTranscriptScan {
-	if !st.exists || !st.regular {
+func (r *AgentTreeReader) readTranscriptScan(path string, st fsutil.FileStat) *claudeTranscriptScan {
+	if !st.Exists || !st.Regular {
 		return nil
 	}
 	r.fileMu.Lock()
@@ -1012,7 +989,7 @@ func (r *AgentTreeReader) readTranscriptScan(path string, st claudeFileStat) *cl
 	r.fileMu.Unlock()
 
 	var base claudeTranscriptScan
-	if hit != nil && st.size >= hit.committed.offset && hit.committed.offset > 0 {
+	if hit != nil && st.Size >= hit.committed.offset && hit.committed.offset > 0 {
 		base = cloneClaudeScan(hit.committed)
 	} else {
 		base = newClaudeScan()
@@ -1058,22 +1035,12 @@ func cloneClaudeScan(src *claudeTranscriptScan) claudeTranscriptScan {
 }
 
 func scanClaudeTranscriptFrom(path string, state claudeTranscriptScan) (committed, view *claudeTranscriptScan) {
-	f, err := os.Open(path)
+	f, st, err := fsutil.OpenRegularFile(path)
 	if err != nil {
 		return nil, nil
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		return nil, nil
-	}
-	st := claudeFileStat{
-		exists:  true,
-		regular: true,
-		size:    fi.Size(),
-		mtimeNs: fi.ModTime().UnixNano(),
-	}
-	if st.size < state.offset {
+	if st.Size < state.offset {
 		state = newClaudeScan()
 	}
 	if state.offset > 0 {

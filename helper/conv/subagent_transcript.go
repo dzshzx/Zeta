@@ -295,19 +295,7 @@ func (t *subagentTranscript) markSyntheticResultDone(toolUseID string) {
 
 // observeLive 收下输出流里子代理的一条事件，返回有没有留下（文件里都有了就不留）。
 func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
-	if e.Type == "assistant" && len(t.fileSyntheticTools) > 0 {
-		for _, b := range e.Message.Content.Blocks {
-			if b.Type == "tool_use" && b.ID != "" {
-				sig := syntheticToolSig(b.Name, b.Input)
-				if t.fileSyntheticTools[sig] {
-					if t.liveSyntheticCovered == nil {
-						t.liveSyntheticCovered = map[string]string{}
-					}
-					t.liveSyntheticCovered[b.ID] = sig
-				}
-			}
-		}
-	}
+	t.collectSyntheticCovered(&t.liveSyntheticCovered, e)
 	kept, ok := t.uncovered(e, t.liveSyntheticCovered)
 	if ok {
 		t.liveEvents = append(t.liveEvents, kept)
@@ -315,26 +303,32 @@ func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
 	return ok
 }
 
+func (t *subagentTranscript) collectSyntheticCovered(dst *map[string]string, e SubagentEvent) {
+	if e.Type != "assistant" || len(t.fileSyntheticTools) == 0 {
+		return
+	}
+	for _, b := range e.Message.Content.Blocks {
+		if b.Type != "tool_use" || b.ID == "" {
+			continue
+		}
+		sig := syntheticToolSig(b.Name, b.Input)
+		if !t.fileSyntheticTools[sig] {
+			continue
+		}
+		if *dst == nil {
+			*dst = map[string]string{}
+		}
+		(*dst)[b.ID] = sig
+	}
+}
+
 func (t *subagentTranscript) uncoveredAll(events []SubagentEvent) []SubagentEvent {
 	// 收集已被文件合成 ID 覆盖的实时调用签名，便于同步消除对应 tool_result
 	var syntheticCovered map[string]string
 	if len(t.fileSyntheticTools) > 0 || len(t.liveSyntheticCovered) > 0 {
 		syntheticCovered = maps.Clone(t.liveSyntheticCovered)
-		if syntheticCovered == nil {
-			syntheticCovered = map[string]string{}
-		}
 		for _, e := range events {
-			if e.Type != "assistant" {
-				continue
-			}
-			for _, b := range e.Message.Content.Blocks {
-				if b.Type == "tool_use" && b.ID != "" {
-					sig := syntheticToolSig(b.Name, b.Input)
-					if t.fileSyntheticTools[sig] {
-						syntheticCovered[b.ID] = sig
-					}
-				}
-			}
+			t.collectSyntheticCovered(&syntheticCovered, e)
 		}
 	}
 	var kept []SubagentEvent

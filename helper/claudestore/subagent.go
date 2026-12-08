@@ -28,11 +28,11 @@ type SubagentRead struct {
 	Reset      bool
 }
 
-func subagentDirs(projectsDir string, sessions []string) []string {
+func subagentDirsWithProjects(projectsDir string, sessions, projects []string) []string {
 	root := fsutil.RealPath(projectsDir) + "/"
 	var dirs []string
 	for _, session := range sessions {
-		for _, project := range fsutil.GlobNames(projectsDir, true, nil) {
+		for _, project := range projects {
 			p := fsutil.JoinPath(fsutil.JoinPath(fsutil.JoinPath(projectsDir, project), session), "subagents")
 			if !fsutil.Lexists(p) {
 				continue
@@ -43,6 +43,13 @@ func subagentDirs(projectsDir string, sessions []string) []string {
 		}
 	}
 	return dirs
+}
+
+func subagentDirs(projectsDir string, sessions []string) []string {
+	if len(sessions) == 0 {
+		return nil
+	}
+	return subagentDirsWithProjects(projectsDir, sessions, fsutil.GlobNames(projectsDir, true, nil))
 }
 
 // FindSubagent 在 Claude Code 的会话目录下找子代理记录（支持按规范 agentID 或发起 toolUseId 查找含多层嵌套后代）。
