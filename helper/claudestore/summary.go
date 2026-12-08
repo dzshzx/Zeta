@@ -283,41 +283,19 @@ func LastReplyIn(f io.ReaderAt, lo, hi int64) (int64, error) {
 	return at, err
 }
 
-// TitleFollower 跟读一份 Claude Code 会话记录里的标题行（custom-title、ai-title）：每次只读上次之后新写完的整行，
-// 换了文件或文件变短了从头读。
-type TitleFollower struct {
-	path string
-	off  int64
-	s    summaryScan
-}
-
-// Read 跟读 Claude Code 的记录 path；path 是空串或读不了时给出上次读到的。
-func (t *TitleFollower) Read(path string) string {
-	if path != t.path {
-		*t = TitleFollower{path: path}
+// ReadTitle 读取 Claude Code 会话记录中的最新标题（custom-title 优先于 ai-title），跳过尚未写完的半行。
+func ReadTitle(path string) string {
+	f, err := fsutil.OpenFile(path)
+	if err != nil {
+		return ""
 	}
-	if f, err := fsutil.OpenFile(path); err == nil {
-		t.follow(f)
-		f.Close()
-	}
-	if t.s.custom != "" {
-		return t.s.custom
-	}
-	return t.s.ai
-}
-
-func (t *TitleFollower) follow(f *os.File) {
-	if fi, err := f.Stat(); err != nil || fi.Size() < t.off {
-		*t = TitleFollower{path: t.path}
-	}
-	if _, err := f.Seek(t.off, io.SeekStart); err != nil {
-		return
-	}
+	defer f.Close()
+	var s summaryScan
 	lr := fsutil.NewLineReader(f)
 	for line, ok := lr.Next(); ok && line[len(line)-1] == '\n'; line, ok = lr.Next() {
-		t.off += int64(len(line))
 		if fsutil.Has(line, `-title"`) && fsutil.ValidUTF8(line) {
-			t.s.title(line)
+			s.title(line)
 		}
 	}
+	return cmp.Or(s.custom, s.ai)
 }

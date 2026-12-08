@@ -206,7 +206,7 @@ func CmdSessionStartWithStderr(e *harness.Env, o *fsutil.Emitter, in io.Reader, 
 		writeSessionStartErr(stderr, err)
 	}
 	if target.Release {
-		if _, busy := e.ReleaseSession(target.ID, 0); busy {
+		if _, busy := e.ReleaseSession(target.ID); busy {
 			msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
 				"结束后重新运行 " + target.ResumeCmd + "，Zeta 那边会自动退出。"
 			o.Out(target.BusyReply(msg))
