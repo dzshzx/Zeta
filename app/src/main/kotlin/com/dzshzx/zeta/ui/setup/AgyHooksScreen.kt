@@ -369,6 +369,7 @@ internal fun HookEditorDialog(
     ) {
         HookEditorBody(
             scope = scope,
+            scopeEditable = shown?.originalName.isNullOrBlank(),
             onScopeChange = { scope = it },
             requireName = requireName,
             name = name,
@@ -390,6 +391,7 @@ internal fun HookEditorDialog(
 @Composable
 private fun HookEditorBody(
     scope: String,
+    scopeEditable: Boolean,
     onScopeChange: (String) -> Unit,
     requireName: Boolean,
     name: String,
@@ -410,6 +412,7 @@ private fun HookEditorBody(
         selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
         onSelect = { i -> HookScopeValues.getOrNull(i)?.let(onScopeChange) },
         modifier = Modifier.fillMaxWidth(),
+        enabled = !saving && scopeEditable,
     )
     if (requireName) {
         DialogTextField(

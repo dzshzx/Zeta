@@ -1087,4 +1087,27 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 	if err != nil || st.Current == nil || st.Current.Name != nameB || st.Current.Email != "beta@example.com" {
 		t.Fatalf("切回 beta 后邮箱丢失：%+v (%v)", st.Current, err)
 	}
+
+	// 4. 外部直接改写活跃凭据为未建槽位账号 acct-c：SaveCurrentMeta 不得串改 ds.Current（nameB）槽位邮箱。
+	rig.writeCred(t, `{"account_id":"acct-c"}`)
+	rig.store.SaveCurrentMeta(rig.home, "gamma@example.com", "Plus")
+	ds := rig.store.LoadDiskState(rig.home)
+	if ds.Accounts[nameB].Email != "beta@example.com" {
+		t.Fatalf("外部换号后原槽位 %s 邮箱被串改：%q", nameB, ds.Accounts[nameB].Email)
+	}
+	st, err = rig.host.List(ctx)
+	if err != nil || st.Current == nil || st.Current.Name != "" || st.Current.Email != "gamma@example.com" {
+		t.Fatalf("外部换号后的未归档账号邮箱错误：%+v (%v)", st.Current, err)
+	}
+
+	// 5. 外部直接改写活跃凭据为另一已归档槽位 acct-a（ds.Current 仍为 nameB）：应写入 nameA 而非 nameB。
+	rig.writeCred(t, `{"account_id":"acct-a"}`)
+	rig.store.SaveCurrentMeta(rig.home, "alpha-new@example.com", "Team")
+	ds = rig.store.LoadDiskState(rig.home)
+	if ds.Accounts[nameB].Email != "beta@example.com" {
+		t.Fatalf("外部切至另一槽位后 %s 邮箱被串改：%q", nameB, ds.Accounts[nameB].Email)
+	}
+	if ds.Accounts[nameA].Email != "alpha-new@example.com" {
+		t.Fatalf("匹配槽位 %s 邮箱未更新：%q", nameA, ds.Accounts[nameA].Email)
+	}
 }

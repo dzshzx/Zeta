@@ -220,6 +220,7 @@ private struct HookEditorSheet: View {
                         Text(HooksView.scopeLabel(form.scope)).tag(form.scope)
                     }
                 }
+                .disabled(!form.originalName.isEmpty)
                 Picker("事件", selection: $form.event) {
                     ForEach(events, id: \.self) { Text($0).tag($0) }
                     if !form.event.isEmpty, !events.contains(form.event) {

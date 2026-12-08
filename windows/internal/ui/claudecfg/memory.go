@@ -160,6 +160,20 @@ func (p *Page) autoMemoryRows(l *widget.List, m coreapi.Memory, h sessionproto.H
 	}
 }
 
+func (p *Page) runMemoryToggle(op func(context.Context) error) {
+	p.memory.working = true
+	p.async(func(ctx context.Context) func() {
+		err := op(ctx)
+		return func() {
+			p.memory.working = false
+			if err != nil {
+				p.failed(locales.ClaudecfgChangeFailed(), err)
+			}
+			p.reloadMemory()
+		}
+	})
+}
+
 func (p *Page) autoMemoryToggle(c *ui.Context, l *widget.List, m coreapi.Memory) {
 	on := m.AutoMemory && !m.ForcedOff
 	summary := ""
@@ -167,34 +181,14 @@ func (p *Page) autoMemoryToggle(c *ui.Context, l *widget.List, m coreapi.Memory)
 		summary = locales.ClaudecfgAutoMemoryForcedOff()
 	}
 	if l.SwitchRow("auto-memory", locales.ClaudecfgAutoMemoryEnable(), summary, &on, m.ForcedOff || p.memory.working) {
-		p.memory.working = true
-		p.async(func(ctx context.Context) func() {
-			err := p.opts.Core.SetAutoMemory(ctx, on)
-			return func() {
-				p.memory.working = false
-				if err != nil {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
-				}
-				p.reloadMemory()
-			}
-		})
+		p.runMemoryToggle(func(ctx context.Context) error { return p.opts.Core.SetAutoMemory(ctx, on) })
 	}
 }
 
 func (p *Page) autoDreamToggle(c *ui.Context, l *widget.List, m coreapi.Memory) {
 	on := m.AutoDream
 	if l.SwitchRow("auto-dream", locales.ClaudecfgAutoDreamEnable(), locales.ClaudecfgAutoDreamSummary(), &on, p.memory.working) {
-		p.memory.working = true
-		p.async(func(ctx context.Context) func() {
-			err := p.opts.Core.SetAutoDream(ctx, on)
-			return func() {
-				p.memory.working = false
-				if err != nil {
-					p.failed(locales.ClaudecfgChangeFailed(), err)
-				}
-				p.reloadMemory()
-			}
-		})
+		p.runMemoryToggle(func(ctx context.Context) error { return p.opts.Core.SetAutoDream(ctx, on) })
 	}
 }
 

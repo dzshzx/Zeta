@@ -161,29 +161,27 @@ data class AgySidecar(
 
 /** 工具扩展配置 RPC 客户端（plugins / hooks / sidecars / Antigravity settings）。 */
 class AgyConfigCore(
-    val harness: String = DEFAULT_HARNESS,
+    harness: String = DEFAULT_HARNESS,
     call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
-    constructor(
-        call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
-    ) : this(DEFAULT_HARNESS, call)
+    val harness: String = Harnesses.normalize(harness)
 
     companion object {
         const val DEFAULT_HARNESS = Harnesses.AGY
 
         fun of(transport: HubTransport, backend: String, harness: String = DEFAULT_HARNESS) =
-            AgyConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+            AgyConfigCore(harness) { method, params, timeoutMs ->
                 transport.callCore(backend, method, params, timeoutMs)
             }
 
         fun of(bridge: HubBridge, backend: String, harness: String = DEFAULT_HARNESS) =
-            AgyConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+            AgyConfigCore(harness) { method, params, timeoutMs ->
                 bridge.callCore(backend, method, params, timeoutMs)
             }
     }
 
     /** 请求的发法（带 `harness`、超时、坏回复报错）与 Claude Code 配置共用一套。 */
-    private val core = ClaudeConfigCore(Harnesses.normalize(harness), call)
+    private val core = ClaudeConfigCore(this.harness, call)
 
     fun settings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))
 

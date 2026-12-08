@@ -268,7 +268,7 @@ func (p *Page) hookDialogs(c *ui.Context) {
 				scopes := []string{"user", "project"}
 				labels := []string{locales.ClaudecfgAgyHookScopeUser(), locales.ClaudecfgAgyHookScopeProject()}
 				idx := slices.Index(scopes, s.draft.Scope)
-				widget.SelectMenuWithValue(c, "hk-scope", locales.ClaudecfgAgyHookFieldScope(), hookScopeLabel(s.draft.Scope), labels, idx, s.working, func(i int) { s.draft.Scope = scopes[i] })
+				widget.SelectMenuWithValue(c, "hk-scope", locales.ClaudecfgAgyHookFieldScope(), hookScopeLabel(s.draft.Scope), labels, idx, s.working || s.draft.OriginalName != "", func(i int) { s.draft.Scope = scopes[i] })
 			})
 			labeled(c, locales.ClaudecfgAgyHookFieldEvent(), func() {
 				idx := slices.Index(events, s.draft.Event)

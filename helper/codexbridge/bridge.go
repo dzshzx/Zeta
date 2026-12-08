@@ -464,8 +464,8 @@ func (b *bridge) controlGetUsage(reqID string) {
 	if b.rpc != nil {
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{}); err == nil {
-			if formatted, ferr := codexacct.FormatUsageFromRaw(acctRaw, limitsRaw); ferr == nil {
-				if email, plan := codexacct.ExtractUsageMeta(acctRaw, limitsRaw); email != "" || plan != "" {
+			if formatted, email, plan, ferr := codexacct.FormatUsageAndMetaFromRaw(acctRaw, limitsRaw); ferr == nil {
+				if email != "" || plan != "" {
 					codexacct.SaveCurrentMeta(b.home, email, plan)
 				}
 				b.PostToLoop(func() { b.ReplyControlSuccess(reqID, formatted) })

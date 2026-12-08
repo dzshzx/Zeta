@@ -143,17 +143,22 @@ func (st *Store) checkSkillName(name string) error {
 	return nil
 }
 
-// SetSkillEnabled 切换 Skill 启停：Claude 写 settings.json 的 skillOverrides，Codex 写 config.toml 的 [[skills.config]]。
+// SetSkillEnabled 切换 Skill 启停（经 harnessMemorySkills 适配器写回对应工具的原生配置）。
 func (st *Store) SetSkillEnabled(s Skill, enabled bool) error {
-	if !st.spec.Caps().SkillToggle {
+	if !st.spec.Caps().SkillToggle || st.spec.memorySkills.setSkillEnabled == nil {
 		return st.unsupportedConfigErr()
 	}
 	if err := st.checkSkillName(s.Name); err != nil {
 		return err
 	}
-	if st.spec.paths.tomlSettings {
-		return st.setCodexSkillEnabled(s, enabled)
-	}
+	return st.spec.memorySkills.setSkillEnabled(st, s, enabled)
+}
+
+func (st *Store) claudeSkillEnabled(name string) bool {
+	return skillOverride(st.lenientSettings(), name) != "off"
+}
+
+func (st *Store) setClaudeSkillEnabled(s Skill, enabled bool) error {
 	_, err := st.updateSettings(func(settings *object) error {
 		existing := settings.obj("skillOverrides")
 		overrides := existing
@@ -171,6 +176,16 @@ func (st *Store) SetSkillEnabled(s Skill, enabled bool) error {
 		}
 		if existing == nil && overrides.len() > 0 {
 			settings.set("skillOverrides", overrides)
+		}
+		return nil
+	})
+	return err
+}
+
+func (s *Store) cleanClaudeSkillConfig(name string) error {
+	_, err := s.updateSettings(func(settings *object) error {
+		if o := settings.obj("skillOverrides"); o != nil {
+			o.del(name)
 		}
 		return nil
 	})
@@ -197,19 +212,10 @@ func (s *Store) DeleteSkill(name string) error {
 	if err != nil {
 		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
-	if !s.spec.Caps().SkillToggle { // skillOverrides / skills.config 是单独启停的
+	if !s.spec.Caps().SkillToggle || s.spec.memorySkills.cleanSkillConfig == nil {
 		return nil
 	}
-	if s.spec.paths.tomlSettings {
-		return s.cleanCodexSkillConfig(name)
-	}
-	_, err = s.updateSettings(func(settings *object) error {
-		if o := settings.obj("skillOverrides"); o != nil {
-			o.del(name)
-		}
-		return nil
-	})
-	return err
+	return s.spec.memorySkills.cleanSkillConfig(s, name)
 }
 
 // SkillImport 是装 Skill 的结果。Exists 为 true 时什么都没装：已经有同名的，要用户确认替换（ExistingDescription 是原来那个的说明）。
@@ -268,9 +274,9 @@ func (s *Store) ImportSkill(fileName string, zipData []byte, replace bool) (Skil
 		}
 		return SkillImport{}, locales.Err("cfgSkillReplaceNew")
 	}
-	enabled := skillOverride(s.lenientSettings(), pkg.name) != "off"
-	if s.spec.paths.tomlSettings {
-		enabled = s.codexSkillEnabled(pkg.name)
+	enabled := true
+	if s.spec.memorySkills.skillEnabled != nil {
+		enabled = s.spec.memorySkills.skillEnabled(s, pkg.name)
 	}
 	return SkillImport{Name: pkg.name, Replaced: replaced, Enabled: enabled}, nil
 }

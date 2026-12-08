@@ -48,8 +48,27 @@ type harnessMemorySkills struct {
 	checkEditable   func(s *Store, path string) error
 	protectedMemory func(home, path, name string) bool
 	skills          func(s *Store, cwd string) Skills
+	// skillEnabled、setSkillEnabled、cleanSkillConfig 是单独启停 Skill 的适配器（Caps.SkillToggle 为真时配置）。
+	skillEnabled     func(s *Store, name string) bool
+	setSkillEnabled  func(s *Store, sk Skill, enabled bool) error
+	cleanSkillConfig func(s *Store, name string) error
 	// reservedSkills 是用户的 Skill 不能用的名字
 	reservedSkills []string
+}
+
+// harnessHooks 是一种工具的钩子读写与启停适配器；为 nil 表示该工具不支持钩子管理。
+type harnessHooks struct {
+	read       func(s *Store, cwd string) (AgyHooksView, error)
+	setEnabled func(s *Store, cwd, scope, name string, enabled bool) (AgyHooksView, error)
+	save       func(s *Store, cwd string, draft AgyHookDraft) (AgyHooksView, error)
+	delete     func(s *Store, cwd, scope, name string) (AgyHooksView, error)
+}
+
+// harnessPlugins 是一种工具的插件列表、启停与增删更新适配器；为 nil 表示该工具不支持插件管理。
+type harnessPlugins struct {
+	list       func(s *Store, ctx context.Context) ([]AgyPlugin, error)
+	setEnabled func(s *Store, ctx context.Context, name string, enabled bool) ([]AgyPlugin, error)
+	op         func(s *Store, ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error)
 }
 
 // harnessSpec 是一种工具的配置：名字和能力（harnessdef）加上按职责分组的配置适配器。
@@ -62,6 +81,8 @@ type harnessSpec struct {
 	mcp          harnessMCP
 	memorySkills harnessMemorySkills
 	permissions  *permissionSpec
+	hooks        *harnessHooks
+	plugins      *harnessPlugins
 }
 
 var (
@@ -100,10 +121,24 @@ var (
 			protectedMemory: func(home, path, name string) bool {
 				return name == "MEMORY.md" || name == "CLAUDE.md" || name == "CLAUDE.local.md" || path == instructions(home)
 			},
-			skills:         (*Store).claudeSkills,
-			reservedSkills: []string{"synced"},
+			skills:           (*Store).claudeSkills,
+			skillEnabled:     (*Store).claudeSkillEnabled,
+			setSkillEnabled:  (*Store).setClaudeSkillEnabled,
+			cleanSkillConfig: (*Store).cleanClaudeSkillConfig,
+			reservedSkills:   []string{"synced"},
 		},
 		permissions: claudePermissions,
+		hooks: &harnessHooks{
+			read:       (*Store).claudeReadHooks,
+			setEnabled: (*Store).claudeSetHookEnabled,
+			save:       (*Store).claudeSaveHook,
+			delete:     (*Store).claudeDeleteHook,
+		},
+		plugins: &harnessPlugins{
+			list:       (*Store).claudeListPlugins,
+			setEnabled: (*Store).verbSetPluginEnabled,
+			op:         (*Store).claudePluginOp,
+		},
 	}
 
 	agySpec = harnessSpec{
@@ -152,6 +187,17 @@ var (
 			skills: (*Store).agySkills,
 		},
 		permissions: agyPermissions,
+		hooks: &harnessHooks{
+			read:       (*Store).agyReadHooks,
+			setEnabled: (*Store).agySetHookEnabled,
+			save:       (*Store).agySaveHook,
+			delete:     (*Store).agyDeleteHook,
+		},
+		plugins: &harnessPlugins{
+			list:       (*Store).agyListPlugins,
+			setEnabled: (*Store).verbSetPluginEnabled,
+			op:         (*Store).agyPluginOp,
+		},
 	}
 
 	codexSpec = harnessSpec{
@@ -201,7 +247,23 @@ var (
 			protectedMemory: func(home, path, name string) bool {
 				return name == "AGENTS.md" || path == codexInstructionsPath(home)
 			},
-			skills: (*Store).codexSkills,
+			skills:           (*Store).codexSkills,
+			skillEnabled:     (*Store).codexSkillEnabled,
+			setSkillEnabled:  (*Store).setCodexSkillEnabled,
+			cleanSkillConfig: (*Store).cleanCodexSkillConfig,
+		},
+		hooks: &harnessHooks{
+			read: (*Store).codexReadHooks,
+			setEnabled: func(s *Store, cwd, _, name string, enabled bool) (AgyHooksView, error) {
+				return s.codexSetHookEnabled(cwd, name, enabled)
+			},
+			save:   (*Store).codexSaveHook,
+			delete: (*Store).codexDeleteHook,
+		},
+		plugins: &harnessPlugins{
+			list:       (*Store).codexListPlugins,
+			setEnabled: (*Store).codexSetPluginEnabled,
+			op:         (*Store).codexPluginOp,
 		},
 	}
 )

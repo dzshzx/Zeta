@@ -203,11 +203,11 @@ internal fun ToolPermissionsScreen(
                 },
                 onDismiss = { deleting = null },
             )
-            PermissionExtrasDialogs(
-                editingDirs = editingDirs,
-                currentDirs = current?.additionalDirectories.orEmpty(),
-                onDismissDirs = { editingDirs = false },
-                onSaveDirs = { dirs, done ->
+            AdditionalDirsDialog(
+                show = editingDirs,
+                initial = current?.additionalDirectories.orEmpty(),
+                onDismiss = { editingDirs = false },
+                onSave = { dirs, done ->
                     state.change(
                         done = {
                             editingDirs = false
@@ -218,10 +218,12 @@ internal fun ToolPermissionsScreen(
                         client.setAdditionalDirectories(writeQuery(), dirs)
                     }
                 },
-                editingAutoMode = editingAutoMode,
-                currentAutoMode = current?.autoMode,
-                onDismissAutoMode = { editingAutoMode = false },
-                onSaveAutoMode = { cfg, done ->
+            )
+            AutoModeDialog(
+                show = editingAutoMode,
+                initial = current?.autoMode,
+                onDismiss = { editingAutoMode = false },
+                onSave = { cfg, done ->
                     state.change(
                         done = {
                             editingAutoMode = false
@@ -963,31 +965,6 @@ private fun PermissionExtrasGroup(
 }
 
 @Composable
-private fun PermissionExtrasDialogs(
-    editingDirs: Boolean,
-    currentDirs: List<String>,
-    onDismissDirs: () -> Unit,
-    onSaveDirs: (List<String>, (String?) -> Unit) -> Unit,
-    editingAutoMode: Boolean,
-    currentAutoMode: AutoModeConfig?,
-    onDismissAutoMode: () -> Unit,
-    onSaveAutoMode: (AutoModeConfig?, (String?) -> Unit) -> Unit,
-) {
-    AdditionalDirsDialog(
-        show = editingDirs,
-        initial = currentDirs,
-        onDismiss = onDismissDirs,
-        onSave = onSaveDirs,
-    )
-    AutoModeDialog(
-        show = editingAutoMode,
-        initial = currentAutoMode,
-        onDismiss = onDismissAutoMode,
-        onSave = onSaveAutoMode,
-    )
-}
-
-@Composable
 private fun AdditionalDirsDialog(
     show: Boolean,
     initial: List<String>,
@@ -1134,45 +1111,24 @@ private fun AutoModeDialogBody(
     saving: Boolean,
     error: String?,
 ) {
-    DialogTextField(
-        value = allowText,
-        onValueChange = onAllowChange,
-        title = Strings.setupToolPermAutoModeAllow(),
-        hint = Strings.setupToolPermAutoModeHint(),
-        enabled = !saving,
-        singleLine = false,
-        minLines = 2,
-        maxLines = 6,
-    )
-    DialogTextField(
-        value = envText,
-        onValueChange = onEnvChange,
-        title = Strings.setupToolPermAutoModeEnvironment(),
-        hint = Strings.setupToolPermAutoModeHint(),
-        enabled = !saving,
-        singleLine = false,
-        minLines = 2,
-        maxLines = 6,
-    )
-    DialogTextField(
-        value = hardDenyText,
-        onValueChange = onHardDenyChange,
-        title = Strings.setupToolPermAutoModeHardDeny(),
-        hint = Strings.setupToolPermAutoModeHint(),
-        enabled = !saving,
-        singleLine = false,
-        minLines = 2,
-        maxLines = 6,
-    )
-    DialogTextField(
-        value = softDenyText,
-        onValueChange = onSoftDenyChange,
-        title = Strings.setupToolPermAutoModeSoftDeny(),
-        hint = Strings.setupToolPermAutoModeHint(),
-        enabled = !saving,
-        singleLine = false,
-        minLines = 2,
-        maxLines = 6,
-    )
+    val fields =
+        listOf(
+            Triple(allowText, onAllowChange, Strings.setupToolPermAutoModeAllow()),
+            Triple(envText, onEnvChange, Strings.setupToolPermAutoModeEnvironment()),
+            Triple(hardDenyText, onHardDenyChange, Strings.setupToolPermAutoModeHardDeny()),
+            Triple(softDenyText, onSoftDenyChange, Strings.setupToolPermAutoModeSoftDeny()),
+        )
+    fields.forEach { (value, onChange, title) ->
+        DialogTextField(
+            value = value,
+            onValueChange = onChange,
+            title = title,
+            hint = Strings.setupToolPermAutoModeHint(),
+            enabled = !saving,
+            singleLine = false,
+            minLines = 2,
+            maxLines = 6,
+        )
+    }
     error?.let { SmallNote(it, error = true) }
 }

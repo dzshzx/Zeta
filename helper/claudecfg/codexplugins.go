@@ -23,22 +23,7 @@ func defaultRunCodexPluginCmd(ctx context.Context, home string, args ...string) 
 		extraEnv = append(extraEnv, "ZETA_CODEX_BIN="+bin)
 		envNames = append(envNames, "ZETA_CODEX_BIN")
 	}
-	cmd := loginShellCommand(ctx, home, script, args, extraEnv, envNames)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
-		}
-		if msg != "" {
-			return nil, rawError(msg)
-		}
-		return nil, err
-	}
-	return stdout.Bytes(), nil
+	return runPluginShellCmd(ctx, home, script, args, extraEnv, envNames)
 }
 
 type codexPluginItem struct {
