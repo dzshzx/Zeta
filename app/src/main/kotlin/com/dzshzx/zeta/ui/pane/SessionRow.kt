@@ -51,6 +51,7 @@ import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.LongPressDragHandler
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -64,8 +65,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 28dp（12+16），与 SmallTitle 默认一致
-internal val RowHorizontalPadding = 16.dp
+// 行内文字离卡片边 16dp，复用标准卡片行内边距；分组标题因此离侧栏边 28dp（12+16），与 SmallTitle 默认一致
+internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
 
 /** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -225,7 +226,8 @@ internal fun PaneBottomBar(
         }
     Row(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .padding(horizontal = PaneHorizontalPadding, vertical = BottomBarVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchCapsule(

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +66,6 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
@@ -90,8 +91,15 @@ import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 聊天条目与子代理页、数字助理浮窗共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
+@Immutable data class ChatItemInsets(val text: Dp = 20.dp, val card: Dp = text)
+
+/** 当前列表上下文的聊天条目水平缩进：聊天页默认 `20.dp`，子代理页与浮窗在列表入口提供各自口径。 */
+val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
 private val UserBubbleShape =
     RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 4.dp, bottomStart = 22.dp)
@@ -109,7 +117,7 @@ fun UserBubble(
     onDelete: (() -> Unit)? = null,
     /** 收藏为常用指令。 */
     onSave: (() -> Unit)? = null,
-    inset: Dp = 20.dp,
+    inset: Dp = LocalChatItemInsets.current.text,
 ) {
     val peer = item.peer
     if (peer != null) PeerMessage(item, peer, modifier, inset)
@@ -368,8 +376,8 @@ fun AnswerBlock(
     modifier: Modifier = Modifier,
     /** 复制键后面的操作（这一轮的最后一段回答才有：重新生成、删除、分支）。 */
     actions: (@Composable () -> Unit)? = null,
-    /** 左右留白：聊天页 20dp，数字助理的浮窗照 Eta 是 16dp。 */
-    inset: Dp = 20.dp,
+    /** 左右留白：默认取 [LocalChatItemInsets]，聊天页 20dp，数字助理浮窗 16dp，子代理页 28dp。 */
+    inset: Dp = LocalChatItemInsets.current.text,
     /** 写完后下面带复制键（和 [actions]）；中间说明不带。 */
     copyable: Boolean = true,
 ) {
@@ -438,7 +446,7 @@ fun ThoughtBlock(
     item: ThoughtItem,
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
-    inset: Dp = 20.dp,
+    inset: Dp = LocalChatItemInsets.current.text,
 ) {
     AnswerBlock(
         AnswerItem(
@@ -471,8 +479,8 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
 fun NoticeRow(
     item: NoticeItem,
     modifier: Modifier = Modifier,
-    inset: Dp = 20.dp,
-    cardInset: Dp = inset,
+    inset: Dp = LocalChatItemInsets.current.text,
+    cardInset: Dp = LocalChatItemInsets.current.card,
 ) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.code == "noticeHookContext") {
@@ -555,8 +563,8 @@ fun WorkGroup(
     modifier: Modifier = Modifier,
     expandedByDefault: Boolean = false,
     onOpenSubagent: ((String) -> Unit)? = null,
-    /** 卡片左右离页面边的距离：聊天页 20dp（和回答正文对齐），子代理页 12dp（和那页别的卡片同宽）。 */
-    inset: Dp = 20.dp,
+    /** 卡片左右离页面边的距离：默认取 [LocalChatItemInsets]，聊天页 20dp，子代理页 12dp。 */
+    inset: Dp = LocalChatItemInsets.current.card,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val running = item.steps.lastOrNull { it.running }
@@ -730,7 +738,7 @@ private fun WorkStepHeaderRow(
     ) {
         ToolStatusTrail(step)
         if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
-        if (subagent != null) SubagentOpener { subagent(step.id) }
+        if (subagent != null) SubagentOpener()
     }
 }
 
@@ -777,16 +785,14 @@ private fun ToolStatusTrail(step: WorkStep) {
     }
 }
 
-/** 标题行末尾进子代理查看页的钮（和“在浏览器里查看”一个样子）。 */
+/** 标题行末尾进子代理查看页的箭头记号：整行已由 [FoldHeaderRow] 承接点击与读屏说明，此处直接画图标与同级 [Chevron] 右缘齐平。 */
 @Composable
-private fun SubagentOpener(onClick: () -> Unit) {
-    FlatIconButton(
-        icon = MiuixSymbolIcons.Forward,
-        contentDescription = Strings.chatViewSubagentSteps(),
-        size = IconButtonSize.Small,
-        modifier = Modifier.padding(start = 6.dp).offset(x = IconButtonSize.Small.inset),
+private fun SubagentOpener() {
+    Icon(
+        imageVector = MiuixSymbolIcons.Forward,
+        contentDescription = null,
+        modifier = Modifier.padding(start = 6.dp).size(IconButtonSize.Small.icon),
         tint = MiuixTheme.colorScheme.primary,
-        onClick = onClick,
     )
 }
 

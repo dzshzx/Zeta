@@ -312,9 +312,10 @@ fun TurnActionRow(
     actions: MessageActions,
 ) {
     if (itemId !in turns.byLast) return
+    val inset = LocalChatItemInsets.current.text
     Row(
         modifier =
-            Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp)
+            Modifier.padding(start = inset, top = 2.dp, bottom = 4.dp)
                 .offset(x = -IconButtonSize.Small.inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {

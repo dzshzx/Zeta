@@ -69,7 +69,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -508,7 +507,10 @@ private val TopBarGradient = ProgressiveBlur.Top.copy(curve = 0.5f)
 private val TopBarThickGradient = TopBarGradient.copy(startFraction = TopBarBlurStartFraction)
 
 /** 底部渐变毛玻璃在导航栏以上的标准高度，与单行玻璃顶栏在状态栏以下的高度对称。 */
-val BottomBarBandHeight: Dp = TopAppBarDefaults.CollapsedHeight + TopBarBlurOverhang
+val BottomBarBandHeight: Dp = PageTopBarRowHeight + TopBarBlurOverhang
+
+/** 底部浮动操作栏（侧栏底栏、多选操作栏、浏览器底栏等）在安全区内的标准垂直留白。 */
+val BottomBarVerticalPadding: Dp = 8.dp
 
 /** 玻璃操作胶囊组的标准高度，与顶栏玻璃圆钮等高。 */
 val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize

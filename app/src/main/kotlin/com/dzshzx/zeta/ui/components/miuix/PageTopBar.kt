@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -231,12 +230,10 @@ private fun PageTopBarLayout(
     bottomContent: @Composable () -> Unit,
 ) {
     val displayCutout = WindowInsets.displayCutout
-    val navigationBars = WindowInsets.navigationBars
-    val horizontalInsets =
-        remember(displayCutout, navigationBars) { displayCutout.union(navigationBars) }
-    val safeDrawing = WindowInsets.safeDrawing
+    val systemBars = WindowInsets.systemBars
+    val barInsets = remember(displayCutout, systemBars) { displayCutout.union(systemBars) }
     SubcomposeLayout(modifier = modifier) { constraints ->
-        val insets = resolveBarInsets(horizontalInsets, safeDrawing)
+        val insets = resolveBarInsets(barInsets)
         measureTopBar(
             constraints = constraints,
             insets = insets,
@@ -258,22 +255,15 @@ private data class TopBarInsets(
     val safeHorizontal: Int,
 )
 
-private fun MeasureScope.resolveBarInsets(
-    horizontalInsets: WindowInsets,
-    safeDrawing: WindowInsets,
-): TopBarInsets {
-    val left = horizontalInsets.getLeft(this, layoutDirection)
-    val right = horizontalInsets.getRight(this, layoutDirection)
+private fun MeasureScope.resolveBarInsets(barInsets: WindowInsets): TopBarInsets {
+    val left = barInsets.getLeft(this, layoutDirection)
+    val right = barInsets.getRight(this, layoutDirection)
     val isLtr = layoutDirection == LayoutDirection.Ltr
     return TopBarInsets(
-        top = safeDrawing.getTop(this),
+        top = barInsets.getTop(this),
         start = if (isLtr) left else right,
         end = if (isLtr) right else left,
-        safeHorizontal =
-            maxOf(
-                safeDrawing.getLeft(this, layoutDirection),
-                safeDrawing.getRight(this, layoutDirection),
-            ),
+        safeHorizontal = maxOf(left, right),
     )
 }
 

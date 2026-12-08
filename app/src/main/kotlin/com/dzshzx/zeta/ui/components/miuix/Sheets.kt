@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -448,8 +447,13 @@ fun GlassSectionCard(
         cornerRadius = cornerRadius,
         insideMargin = insideMargin,
     ) {
-        val optionPadding =
-            BasicComponentDefaults.InsideMargin.calculateStartPadding(LocalLayoutDirection.current)
+        val direction = LocalLayoutDirection.current
+        val outerHorizontal =
+            maxOf(
+                insideMargin.calculateStartPadding(direction),
+                insideMargin.calculateEndPadding(direction),
+            )
+        val optionPadding = (CardRowHorizontalPadding - outerHorizontal).coerceAtLeast(0.dp)
         CompositionLocalProvider(LocalOptionRowPadding provides optionPadding) { content() }
     }
 }

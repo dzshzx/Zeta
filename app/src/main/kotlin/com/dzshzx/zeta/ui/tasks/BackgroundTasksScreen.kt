@@ -42,6 +42,8 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -661,7 +663,12 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .cardSurface(paneCardColor())
                 .clickable(onClickLabel = Strings.tasksEntryOpen(), onClick = onOpen)
-                .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                .padding(
+                    start = CardRowHorizontalPadding,
+                    end = CardGroupHorizontalPadding,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(if (active) StatusTone.Running else StatusTone.Neutral)

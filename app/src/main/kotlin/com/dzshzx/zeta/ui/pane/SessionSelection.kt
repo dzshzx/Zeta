@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
+import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -268,7 +269,7 @@ fun SelectionActions(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = PaneHorizontalPadding, vertical = 8.dp)
+                .padding(horizontal = PaneHorizontalPadding, vertical = BottomBarVerticalPadding)
                 .chatPanelSurface()
                 .pointerInput(Unit) { detectTapGestures {} }
                 .padding(horizontal = 6.dp, vertical = 4.dp),

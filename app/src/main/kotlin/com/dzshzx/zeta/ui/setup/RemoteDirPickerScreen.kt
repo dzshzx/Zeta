@@ -735,9 +735,10 @@ private fun LazyListScope.folderListItems(
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 
+    val hasFooter = state.snapshot.truncated
     if (parent != null) {
         item(key = "..") {
-            CardListSegment(index = 0, count = count) {
+            CardListSegment(index = 0, count = count, footerBelow = hasFooter) {
                 Box(dimModifier) { ParentDirRow(parent = parent, onClick = onGoUp) }
             }
         }
@@ -747,12 +748,13 @@ private fun LazyListScope.folderListItems(
         key = { index, entry -> "d$index:${entry.name}" },
         leading = offset,
         total = count,
+        footerBelow = hasFooter,
     ) { _, entry ->
         Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
     }
     if (entries.isEmpty()) {
         item(key = "empty") {
-            CardListSegment(index = offset, count = count) {
+            CardListSegment(index = offset, count = count, footerBelow = hasFooter) {
                 Box(dimModifier) { EmptyRow(Strings.dirPickerEmpty()) }
             }
         }

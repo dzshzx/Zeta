@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionExtras
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
@@ -56,7 +57,6 @@ import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
-import com.dzshzx.zeta.ui.components.miuix.LocalOptionRowPadding
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
@@ -603,14 +603,7 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
         onCheckedChange = { answer.pickOther(multi) },
     )
     if (!answer.otherOn) return
-    val colors = MiuixTheme.colorScheme
-    val selectedBg = colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
-    val rowPadding = LocalOptionRowPadding.current
-    Box(
-        Modifier.fillMaxWidth()
-            .background(selectedBg)
-            .padding(start = rowPadding, end = rowPadding, bottom = 12.dp),
-    ) {
+    DialogOptionExtras(bottomPadding = 12.dp) {
         SheetTextField(
             answer.other,
             { answer.other = it },
@@ -624,14 +617,7 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
 private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
     val showNotes = question.takesNotes && answer.chosen.isNotEmpty()
     if (preview == null && !showNotes) return
-    val colors = MiuixTheme.colorScheme
-    val selectedBg = colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
-    val rowPadding = LocalOptionRowPadding.current
-    Box(
-        Modifier.fillMaxWidth()
-            .background(selectedBg)
-            .padding(start = rowPadding, end = rowPadding, bottom = 10.dp),
-    ) {
+    DialogOptionExtras(bottomPadding = 10.dp) {
         androidx.compose.foundation.layout.Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

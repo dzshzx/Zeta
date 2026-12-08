@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
@@ -47,7 +50,7 @@ private const val DatePickYears = 5L
 internal fun rememberOpening(visible: Boolean): Any? =
     rememberRetained(remember(visible) { if (visible) Any() else null })
 
-/** 一列滚轮，后面可以跟一个单位（和选中行对齐）。只在选时刻时循环滚动。 */
+/** 一列滚轮，后面可以跟一个单位（和选中行对齐）。无单位时铺满列宽，带单位时按该列最宽文案随字号实测宽度，让单位紧贴数字居中。 */
 @Composable
 private fun RowScope.WheelColumn(
     value: Int,
@@ -62,10 +65,13 @@ private fun RowScope.WheelColumn(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val pickerModifier =
+            if (unit == null) Modifier.fillMaxWidth()
+            else Modifier.weight(1f, fill = false).width(rememberWheelWidth(range, label))
         NumberPicker(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.width(WheelPickerWidth),
+            modifier = pickerModifier,
             range = range,
             label = label,
             wrapAround = wrapAround,
@@ -81,8 +87,18 @@ private fun RowScope.WheelColumn(
     }
 }
 
-/** 滚轮数字列定宽：足够容纳四位数年份与两位数时分，让紧随其后的单位文字贴近数字居中排布而不被推向列右缘。 */
-private val WheelPickerWidth = 76.dp
+/** 按 `NumberPicker` 选中态 `title1` 字号实测该列最宽标签宽度（随字体缩放自适应），外加左右留白，避免截断或把单位推向边缘。 */
+@Composable
+private fun rememberWheelWidth(range: IntRange, label: (Int) -> String): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = MiuixTheme.textStyles.title1
+    val density = LocalDensity.current
+    return remember(range, label, style, density) {
+        val sample = listOf(range.first, range.last).map(label).maxByOrNull { it.length }.orEmpty()
+        val widestPx = measurer.measure(text = sample, style = style, maxLines = 1).size.width
+        with(density) { widestPx.toDp() + 24.dp }.coerceAtLeast(56.dp)
+    }
+}
 
 /** 放滚轮的底部面板：确认文字是「确定」，滚轮在说明下面并排、竖直居中；关闭嵌套与外层滚动避免与滚轮拖动冲突。 */
 @Composable

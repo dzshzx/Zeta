@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -34,6 +35,8 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
@@ -177,60 +180,87 @@ fun SubagentPage(
     // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
     val items = whileStarted { log.items }
     DiscardFinishedMarkdownStates(markdownCache, items)
-    MiuixPage(
-        title = Strings.chatSubagent(),
-        onBack = onBack,
-        listState = listState,
-        dialogs = {
-            if (task != null)
-                ConfirmDialog(
-                    show = confirmStop,
-                    title = Strings.tasksStopConfirm(),
-                    summary = stopSummary(task.task),
-                    confirmText = Strings.tasksStop(),
-                    destructive = true,
-                    onConfirm = {
-                        confirmStop = false
-                        task.onStop()
-                    },
-                    onDismissRequest = { confirmStop = false },
-                )
-        },
-    ) {
-        item(key = "info") { SubagentSummary(log, task, owner, modelName) { confirmStop = true } }
-        task?.task?.error?.let { error ->
-            textBlock("error", error, title = Strings.tasksError())
-        }
-        prompt?.let {
-            textBlock(
-                "prompt",
-                it,
-                title = Strings.chatInstructions(),
-                collapsible = true,
-            )
-        }
-        item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
-        if (log.skipped > 0)
-            item(key = "skipped") {
-                NoticeRow(
-                    NoticeItem("skipped", Strings.chatEarlierNotLoaded(log.skipped), error = false),
+    val subagentInsets = ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
+    CompositionLocalProvider(LocalChatItemInsets provides subagentInsets) {
+        MiuixPage(
+            title = Strings.chatSubagent(),
+            onBack = onBack,
+            listState = listState,
+            dialogs = {
+                SubagentStopDialog(task, confirmStop) { confirmStop = false }
+            },
+        ) {
+            item(key = "info") {
+                SubagentSummary(log, task, owner, modelName) { confirmStop = true }
+            }
+            task?.task?.error?.let { error ->
+                textBlock("error", error, title = Strings.tasksError())
+            }
+            prompt?.let {
+                textBlock(
+                    "prompt",
+                    it,
+                    title = Strings.chatInstructions(),
+                    collapsible = true,
                 )
             }
-        val tail = log.state == SubagentState.Running
-        val count = items.size + if (tail) 1 else 0
-        if (count == 0) {
-            item(key = "empty") { NoSteps(log, onRetry) }
+            subagentStepsContent(log, items, markdownCache, onOpenSubagent, onRetry)
         }
-        itemsIndexed(
-            items,
-            key = { _, item -> item.id },
-            contentType = { _, item -> item::class },
-        ) { index, item ->
-            // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
-            SubagentStep(index, count, item, markdownCache, onOpenSubagent)
+    }
+}
+
+@Composable
+private fun SubagentStopDialog(task: SubagentTask?, show: Boolean, onDismiss: () -> Unit) {
+    if (task == null) return
+    ConfirmDialog(
+        show = show,
+        title = Strings.tasksStopConfirm(),
+        summary = stopSummary(task.task),
+        confirmText = Strings.tasksStop(),
+        destructive = true,
+        onConfirm = {
+            onDismiss()
+            task.onStop()
+        },
+        onDismissRequest = onDismiss,
+    )
+}
+
+private fun LazyListScope.subagentStepsContent(
+    log: ConvSubagent,
+    items: List<ChatItem>,
+    markdownCache: StreamingMarkdownStateCache,
+    onOpenSubagent: ((String) -> Unit)?,
+    onRetry: (() -> Unit)?,
+) {
+    item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
+    if (log.skipped > 0) {
+        item(key = "skipped") {
+            NoticeRow(
+                NoticeItem(
+                    "skipped",
+                    Strings.chatEarlierNotLoaded(log.skipped),
+                    error = false,
+                ),
+            )
         }
-        if (tail) {
-            item(key = "working") { TypingRow(Strings.chatWorking(), inset = StepTextInset) }
+    }
+    val tail = log.state == SubagentState.Running
+    val count = items.size + if (tail) 1 else 0
+    if (count == 0) {
+        item(key = "empty") { NoSteps(log, onRetry) }
+    }
+    itemsIndexed(
+        items,
+        key = { _, item -> item.id },
+        contentType = { _, item -> item::class },
+    ) { index, item ->
+        // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
+        SubagentStep(index, count, item, markdownCache, onOpenSubagent)
+    }
+    if (tail) {
+        item(key = "working") {
+            TypingRow(Strings.chatWorking(), inset = LocalChatItemInsets.current.text)
         }
     }
 }
@@ -338,10 +368,7 @@ private fun noStepsText(log: ConvSubagent): String =
         else -> Strings.chatNoStepsYet()
     }
 
-/** 步骤里的回答、说明左右留的白：卡片离屏边 12 加卡片里的 16，和本页卡片里的字、分组小标题的左缘对齐。 */
-private val StepTextInset = 28.dp
-
-/** 步骤里的一条（和聊天里的条目一样）；头尾和上下的内容留开一点。 */
+/** 步骤里的一条（和聊天里的条目一样，缩进由入口的 [LocalChatItemInsets] 统一提供）；头尾和上下的内容留开一点。 */
 @Composable
 private fun SubagentStep(
     index: Int,
@@ -352,18 +379,17 @@ private fun SubagentStep(
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
-        is AnswerItem -> AnswerBlock(item, markdownCache, inset = StepTextInset)
-        is ThoughtItem -> ThoughtBlock(item, markdownCache, inset = StepTextInset)
+        is AnswerItem -> AnswerBlock(item, markdownCache)
+        is ThoughtItem -> ThoughtBlock(item, markdownCache)
         is WorkItem ->
             WorkGroup(
                 item,
                 expandedByDefault = true,
                 onOpenSubagent = onOpenSubagent,
-                inset = 12.dp,
             )
         // 之后续派给它的消息
-        is UserItem -> UserBubble(item, inset = StepTextInset)
-        is NoticeItem -> NoticeRow(item, inset = StepTextInset, cardInset = 12.dp)
+        is UserItem -> UserBubble(item)
+        is NoticeItem -> NoticeRow(item)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -134,7 +133,6 @@ internal fun FilePathBar(
     if (path.isBlank() && label.isNullOrBlank()) return
     val colors = MiuixTheme.colorScheme
     val endPad = (inset - IconButtonSize.Small.inset).coerceAtLeast(0.dp)
-    val copyOffset = (IconButtonSize.Small.inset - inset).coerceAtLeast(0.dp)
     Row(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
@@ -163,7 +161,6 @@ internal fun FilePathBar(
                 text = path,
                 size = IconButtonSize.Small,
                 tint = colors.onSurfaceVariantSummary,
-                modifier = if (copyOffset > 0.dp) Modifier.offset(x = copyOffset) else Modifier,
                 contentDescription = Strings.chatCopyFilePath(),
             )
         }

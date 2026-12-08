@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +59,11 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
 /** 跨组件几何对齐契约测试：锁住顶栏/底栏高度、边距、双按钮间距、卡片行内边距、弹窗区块间距与滚轮单位间距，避免重构或改样式时再次漂移。 */
 class UiAlignmentContractTest : ShotTest() {
+    private fun setThemedContent(content: @Composable () -> Unit) {
+        compose.setContent { ZetaTheme(windowBackdrop = false, content = content) }
+        compose.waitForIdle()
+    }
+
     private fun assertDpClose(label: String, expected: Dp, actual: Dp, tolerance: Dp = 1.dp) {
         val diff = abs(expected.value - actual.value)
         assertTrue("$label: 期望 $expected，实际 $actual（差 ${diff}dp）", diff <= tolerance.value)
@@ -77,50 +84,47 @@ class UiAlignmentContractTest : ShotTest() {
                     live = true,
                 ),
             )
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ProvideAppModules(runtime) {
-                    ConversationSidePaneScaffold(
-                        visible = true,
-                        backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
-                        pane = { width, revealed, modifier ->
-                            SessionPane(
-                                width = width,
-                                sessions = sessions,
-                                currentSessionId = "s1",
-                                revealed = revealed,
-                                statusOf = { null },
-                                onNewChat = {},
-                                onOpen = {},
-                                onDelete = {},
-                                onRename = { _, _ -> },
-                                onArchive = { _, _ -> },
-                                onOpenSettings = {},
-                                modifier = modifier,
-                            )
-                        },
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
-                            PageTopBar(
-                                title = "聊天",
-                                isContentScrolled = false,
-                                backdrop = null,
-                                navigationIcon = {
-                                    IconActionButton(
-                                        icon = MiuixSymbolIcons.Sidebar,
-                                        contentDescription = "侧栏按钮",
-                                        modifier = Modifier.testTag("chatSidebar"),
-                                    ) {}
-                                },
-                            )
-                        }
+        setThemedContent {
+            ProvideAppModules(runtime) {
+                ConversationSidePaneScaffold(
+                    visible = true,
+                    backHandlerEnabled = true,
+                    onOpen = {},
+                    onDismiss = {},
+                    pane = { width, revealed, modifier ->
+                        SessionPane(
+                            width = width,
+                            sessions = sessions,
+                            currentSessionId = "s1",
+                            revealed = revealed,
+                            statusOf = { null },
+                            onNewChat = {},
+                            onOpen = {},
+                            onDelete = {},
+                            onRename = { _, _ -> },
+                            onArchive = { _, _ -> },
+                            onOpenSettings = {},
+                            modifier = modifier,
+                        )
+                    },
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        PageTopBar(
+                            title = "聊天",
+                            isContentScrolled = false,
+                            backdrop = null,
+                            navigationIcon = {
+                                IconActionButton(
+                                    icon = MiuixSymbolIcons.Sidebar,
+                                    contentDescription = "侧栏按钮",
+                                    modifier = Modifier.testTag("chatSidebar"),
+                                ) {}
+                            },
+                        )
                     }
                 }
             }
         }
-        compose.waitForIdle()
 
         val paneNew =
             compose
@@ -139,20 +143,17 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun pageTopBarMultipleActionsHaveExplicitGap() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                PageTopBar(
-                    title = "工具",
-                    isContentScrolled = false,
-                    backdrop = null,
-                    actions = {
-                        IconActionButton(MiuixSymbolIcons.Refresh, "刷新按钮") {}
-                        IconActionButton(MiuixSymbolIcons.Add, "添加按钮") {}
-                    },
-                )
-            }
+        setThemedContent {
+            PageTopBar(
+                title = "工具",
+                isContentScrolled = false,
+                backdrop = null,
+                actions = {
+                    IconActionButton(MiuixSymbolIcons.Refresh, "刷新按钮") {}
+                    IconActionButton(MiuixSymbolIcons.Add, "添加按钮") {}
+                },
+            )
         }
-        compose.waitForIdle()
 
         val first = compose.onNodeWithContentDescription("刷新按钮").getUnclippedBoundsInRoot()
         val second = compose.onNodeWithContentDescription("添加按钮").getUnclippedBoundsInRoot()
@@ -161,21 +162,16 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun cardListSegmentFooterBelowLeavesEightDpGap() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                LazyColumn(Modifier.fillMaxWidth()) {
-                    item {
-                        CardListSegment(0, 1, footerBelow = true) {
-                            Box(Modifier.fillMaxWidth().height(48.dp).testTag("segment"))
-                        }
-                    }
-                    item {
-                        Box(Modifier.fillMaxWidth().testTag("footer")) { FooterHint("许可说明") }
+        setThemedContent {
+            LazyColumn(Modifier.fillMaxWidth()) {
+                item {
+                    CardListSegment(0, 1, footerBelow = true) {
+                        Box(Modifier.fillMaxWidth().height(48.dp).testTag("segment"))
                     }
                 }
+                item { Box(Modifier.fillMaxWidth().testTag("footer")) { FooterHint("许可说明") } }
             }
         }
-        compose.waitForIdle()
 
         val segment = compose.onNodeWithTag("segment").getUnclippedBoundsInRoot()
         val footer = compose.onNodeWithTag("footer").getUnclippedBoundsInRoot()
@@ -184,31 +180,28 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun dialogOptionRowUsesStandardCardPaddingInsideGlassSectionCard() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                Column(Modifier.fillMaxWidth()) {
-                    Box(Modifier.fillMaxWidth().testTag("cardWrap")) {
-                        GlassSectionCard {
-                            DialogOptionRow(
-                                title = "卡片内选项",
-                                checked = true,
-                                onCheckedChange = {},
-                                kind = DialogOptionKind.Switch,
-                            )
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().testTag("dialogWrap")) {
+        setThemedContent {
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().testTag("cardWrap")) {
+                    GlassSectionCard {
                         DialogOptionRow(
-                            title = "弹窗全宽选项",
-                            checked = false,
+                            title = "卡片内选项",
+                            checked = true,
                             onCheckedChange = {},
-                            kind = DialogOptionKind.Radio,
+                            kind = DialogOptionKind.Switch,
                         )
                     }
                 }
+                Box(Modifier.fillMaxWidth().testTag("dialogWrap")) {
+                    DialogOptionRow(
+                        title = "弹窗全宽选项",
+                        checked = false,
+                        onCheckedChange = {},
+                        kind = DialogOptionKind.Radio,
+                    )
+                }
             }
         }
-        compose.waitForIdle()
 
         val cardWrap = compose.onNodeWithTag("cardWrap").getUnclippedBoundsInRoot()
         val cardTitle =
@@ -218,29 +211,27 @@ class UiAlignmentContractTest : ShotTest() {
             compose.onNodeWithText("弹窗全宽选项", useUnmergedTree = true).getUnclippedBoundsInRoot()
 
         assertDpClose("GlassSectionCard 内选项标题左侧内边距", 16.dp, cardTitle.left - cardWrap.left)
-        assertTrue(
-            "全宽对话框选项行应使用 DialogContentPadding（24dp）",
-            dialogTitle.left - dialogWrap.left > DialogContentPadding,
+        assertDpClose(
+            "全宽对话框单选行标题左侧缩进（24dp + 20dp 指示器 + 12dp 间距）",
+            DialogContentPadding + 20.dp + 12.dp,
+            dialogTitle.left - dialogWrap.left,
         )
     }
 
     @Test
     fun pageDialogDoesNotDoubleStackBlockGap() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                Scaffold {
-                    PageDialog(
-                        show = true,
-                        onDismissRequest = {},
-                        title = "标题",
-                        summary = "一段说明",
-                    ) {
-                        ButtonBar(ButtonBarAction("关闭", onClick = {}))
-                    }
+        setThemedContent {
+            Scaffold {
+                PageDialog(
+                    show = true,
+                    onDismissRequest = {},
+                    title = "标题",
+                    summary = "一段说明",
+                ) {
+                    ButtonBar(ButtonBarAction("关闭", onClick = {}))
                 }
             }
         }
-        compose.waitForIdle()
 
         val summary = compose.onNodeWithText("一段说明").getUnclippedBoundsInRoot()
         val close = compose.onNodeWithText("关闭").getUnclippedBoundsInRoot()
@@ -253,23 +244,18 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun pageBottomSheetDoesNotDoubleStackBlockGap() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                Scaffold {
-                    PageBottomSheet(
-                        show = true,
-                        onDismissRequest = {},
-                        title = "面板标题",
-                        bottomBar = {
-                            Box(Modifier.fillMaxWidth().height(48.dp).testTag("sheetBar"))
-                        },
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(40.dp).testTag("sheetBody"))
-                    }
+        setThemedContent {
+            Scaffold {
+                PageBottomSheet(
+                    show = true,
+                    onDismissRequest = {},
+                    title = "面板标题",
+                    bottomBar = { Box(Modifier.fillMaxWidth().height(48.dp).testTag("sheetBar")) },
+                ) {
+                    Box(Modifier.fillMaxWidth().height(40.dp).testTag("sheetBody"))
                 }
             }
         }
-        compose.waitForIdle()
 
         val body = compose.onNodeWithTag("sheetBody").getUnclippedBoundsInRoot()
         val bar = compose.onNodeWithTag("sheetBar").getUnclippedBoundsInRoot()
@@ -288,18 +274,13 @@ class UiAlignmentContractTest : ShotTest() {
                 path = "/tmp/report.md",
                 preview = "",
             )
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
+        // 紧凑高度下未加 scope.contentPadding 时居中提示会被顶栏覆盖，用来验证 contentPadding 真实生效
+        setThemedContent {
+            Box(Modifier.fillMaxWidth().height(160.dp)) {
                 ArtifactDocumentPage(item = doc, read = { null }, onBack = {})
             }
         }
-        awaitUi(timeoutMs = 5_000) {
-            runCatching {
-                    compose.onNodeWithText(Strings.chatArtifactLoadFailed()).fetchSemanticsNode()
-                    true
-                }
-                .getOrDefault(false)
-        }
+        awaitNodes(hasText(Strings.chatArtifactLoadFailed()))
 
         val back =
             compose.onNodeWithContentDescription(Strings.commonBack()).getUnclippedBoundsInRoot()
@@ -321,16 +302,13 @@ class UiAlignmentContractTest : ShotTest() {
                     listOf(
                         DiffHunk(
                             lines =
-                                listOf(DiffLine(DiffKind.Added, "val aligned = true", newLine = 1)),
+                                listOf(
+                                    DiffLine(DiffKind.Added, "val aligned = true", newLine = 1),
+                                ),
                         ),
                     ),
             )
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                FileChangeCard(diff = diff, header = false)
-            }
-        }
-        compose.waitForIdle()
+        setThemedContent { FileChangeCard(diff = diff, header = false) }
 
         val pathBounds =
             compose
@@ -343,19 +321,16 @@ class UiAlignmentContractTest : ShotTest() {
 
     @Test
     fun scheduleTimeWheelUnitSitsAdjacentToPicker() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                Scaffold {
-                    TimeDialog(
-                        visible = true,
-                        initial = LocalTime.of(9, 30),
-                        onConfirm = {},
-                        onDismiss = {},
-                    )
-                }
+        setThemedContent {
+            Scaffold {
+                TimeDialog(
+                    visible = true,
+                    initial = LocalTime.of(9, 30),
+                    onConfirm = {},
+                    onDismiss = {},
+                )
             }
         }
-        compose.waitForIdle()
 
         val hour = compose.onNodeWithText("09").getUnclippedBoundsInRoot()
         val hourUnit =

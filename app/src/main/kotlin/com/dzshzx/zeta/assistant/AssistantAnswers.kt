@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
+import com.dzshzx.zeta.ui.chat.ChatItemInsets
+import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
 import com.dzshzx.zeta.ui.chat.ThoughtBlock
 import com.dzshzx.zeta.ui.chat.WorkStepRow
@@ -97,20 +99,23 @@ internal fun ReplyArea(
                     .sheetDrag(sheet, scroll, onRelease)
                     .verticalScroll(scroll),
         ) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .layout { measurable, constraints ->
-                            // 滚动区会把视口高度当最小高度传下来，放开它量到的才是回答本身的高度
-                            val placeable = measurable.measure(constraints.copy(minHeight = 0))
-                            sheet.content = placeable.height
-                            val height = maxOf(placeable.height, constraints.minHeight)
-                            layout(placeable.width, height) { placeable.place(0, 0) }
-                        }
-                        .padding(top = 2.dp, bottom = 8.dp),
-            ) {
-                view?.entries?.forEach { entry ->
-                    key(entry.key) { ReplyRow(entry, cache, palette) }
+            val replyInsets = ChatItemInsets(text = ReplyInset, card = ReplyInset)
+            CompositionLocalProvider(LocalChatItemInsets provides replyInsets) {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .layout { measurable, constraints ->
+                                // 滚动区会把视口高度当最小高度传下来，放开它量到的才是回答本身的高度
+                                val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                                sheet.content = placeable.height
+                                val height = maxOf(placeable.height, constraints.minHeight)
+                                layout(placeable.width, height) { placeable.place(0, 0) }
+                            }
+                            .padding(top = 2.dp, bottom = 8.dp),
+                ) {
+                    view?.entries?.forEach { entry ->
+                        key(entry.key) { ReplyRow(entry, cache, palette) }
+                    }
                 }
             }
         }
@@ -154,8 +159,8 @@ private fun ReplyRow(
     when (entry) {
         is ReplyEntry.Question -> QuestionRow(entry, palette)
         is ReplyEntry.Work -> WorkRow(entry.item)
-        is ReplyEntry.Answer -> AnswerBlock(entry.item, cache, inset = ReplyInset)
-        is ReplyEntry.Thought -> ThoughtBlock(entry.item, cache, inset = ReplyInset)
+        is ReplyEntry.Answer -> AnswerBlock(entry.item, cache)
+        is ReplyEntry.Thought -> ThoughtBlock(entry.item, cache)
         is ReplyEntry.Problem -> NoticeRow(entry.item)
         is ReplyEntry.Status -> StatusRow(entry)
     }
