@@ -88,7 +88,7 @@ internal fun AgentDisplayStrip(
                 Modifier.padding(vertical = 3.dp)
                     .height(40.dp)
                     .aspectRatio(screen.width / screen.height.toFloat())
-                    .clip(SquircleShape(ZetaCorner.XS)),
+                    .clip(SquircleShape(ZetaCorner.Micro)),
         )
         Spacer(Modifier.width(10.dp))
         ChatStripStatusLines(
@@ -156,11 +156,11 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                                 keepAwake = true,
                                 modifier =
                                     Modifier.aspectRatio(screen.width / screen.height.toFloat())
-                                        .clip(SquircleShape(ZetaCorner.L))
+                                        .clip(SquircleShape(ZetaCorner.Card))
                                         .border(
                                             0.5.dp,
                                             Color.White.copy(alpha = 0.2f),
-                                            SquircleShape(ZetaCorner.L),
+                                            SquircleShape(ZetaCorner.Card),
                                         ),
                             )
                         }

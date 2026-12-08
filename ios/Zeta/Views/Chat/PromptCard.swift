@@ -31,7 +31,7 @@ struct PromptCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassEffect(.regular, in: .zetaRect(ZetaCorner.panel))
     }
 
     private func answer(_ reply: [String: any Sendable]) {
@@ -53,7 +53,7 @@ struct DetailBlock: View {
         }
         .frame(maxHeight: 160)
         .fixedSize(horizontal: false, vertical: true)
-        .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+        .background(.fill.tertiary, in: .zetaRect(ZetaCorner.nested))
     }
 }
 
@@ -254,7 +254,7 @@ struct ChoiceRow: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 4))
+                                .background(.fill.tertiary, in: .zetaRect(ZetaCorner.micro))
                         }
                     }
                     if !detail.isEmpty {

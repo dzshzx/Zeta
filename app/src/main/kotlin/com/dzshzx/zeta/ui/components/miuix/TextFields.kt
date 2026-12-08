@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -54,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -223,14 +226,15 @@ private fun FieldBox(
         if (showCompactPlaceholder) ({ trailingWidthPx.intValue = it }) else null
     val trailingSlot: (@Composable () -> Unit)? =
         if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
-    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框
-    Box(modifier, propagateMinConstraints = true) {
+    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框；悬浮窗关闭 RuntimeShader 超椭圆时用纯 CPU Path 保持连续曲率
+    val (containerMod, innerBg) = fieldSurface(modifier)
+    Box(containerMod, propagateMinConstraints = true) {
         MiuixTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = compactLabelSemantics(compact, label),
             insideMargin = margin,
-            colors = TextFieldDefaults.textFieldColors(backgroundColor = fieldBackground()),
+            colors = TextFieldDefaults.textFieldColors(backgroundColor = innerBg),
             label = if (compact) "" else label,
             textStyle = textStyle,
             useLabelAsPlaceholder = true,
@@ -300,6 +304,15 @@ private fun compactPlaceholderModifier(margin: DpSize, leading: Boolean, endPadd
 private fun compactLabelSemantics(compact: Boolean, label: String): Modifier =
     if (compact && label.isNotEmpty()) Modifier.semantics { contentDescription = label }
     else Modifier
+
+private val FieldCpuSquircleShape = SquircleShape(TextFieldDefaults.CornerRadius)
+
+@Composable
+private fun fieldSurface(modifier: Modifier): Pair<Modifier, Color> {
+    val bgColor = fieldBackground()
+    return if (LocalSquircleEnabled.current) modifier to bgColor
+    else modifier.clip(FieldCpuSquircleShape).background(bgColor) to Color.Transparent
+}
 
 /**
  * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上： 深色取

@@ -537,7 +537,7 @@ private fun MenuDivider() {
 private val MenuSizing = GlassPopupSizing(maxHeight = 600.dp)
 
 /** 菜单收回锚上时的圆角。 */
-private val MenuAnchorCorner = ZetaCorner.L
+private val MenuAnchorCorner = ZetaCorner.Card
 
 /** 收起动画的时长（照 Eta 的 GlassSpinnerPreference），放完才把弹层从 Scaffold 上撤下。 */
 private const val MENU_EXIT_MILLIS = 420L
@@ -700,7 +700,12 @@ private fun dropdownPillSurface(
                 Modifier.clearGlassCapsule(backdrop) to CircleShape
             } else {
                 val glassShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
-                Modifier.clearGlass(backdrop = backdrop, shape = glassShape) to glassShape
+                val outlineShape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
+                Modifier.clearGlass(
+                    backdrop = backdrop,
+                    shape = glassShape,
+                    edgeShape = outlineShape,
+                ) to outlineShape
             }
         return Modifier.glassClickable(enabled = enabled, onClick = onClick)
             .then(glassSurface)

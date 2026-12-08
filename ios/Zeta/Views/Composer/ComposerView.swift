@@ -149,7 +149,7 @@ struct ComposerView: View {
             }
         }
         .padding(6)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        .glassEffect(.regular.interactive(), in: .zetaRect(ZetaCorner.panel))
     }
 
     private var sendButton: some View {
@@ -277,7 +277,7 @@ private struct DirButton: View {
             .font(.footnote.weight(.medium))
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(.regular.interactive(), in: .zetaCapsule)
         }
         .tint(.primary)
     }

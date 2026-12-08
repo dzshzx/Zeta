@@ -15,9 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -29,15 +27,12 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalGraphicsContext
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.isDark
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
-import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 浮窗专用的一组颜色，按深浅色各一套。 */
@@ -214,33 +209,3 @@ internal fun SendArrow(color: () -> Color, modifier: Modifier = Modifier) {
 }
 
 private const val ArrowGrid = 24f
-
-/** 回答面板的外形：两个顶角是 [radius] 的连续圆角，两个底角是直角。[smooth] 为假时（截图测试里画不出平滑圆角）换成普通圆角。 */
-@Immutable
-internal class PanelShape(private val radius: Dp, private val smooth: Boolean) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val r = with(density) { radius.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2)
-        return Outline.Generic(
-            Path().apply {
-                addSquircleRect(
-                    width = size.width,
-                    height = size.height,
-                    topLeft = r,
-                    topRight = r,
-                    bottomRight = 0f,
-                    bottomLeft = 0f,
-                    squircleEnabled = smooth,
-                )
-            },
-        )
-    }
-
-    override fun equals(other: Any?): Boolean =
-        other is PanelShape && other.radius == radius && other.smooth == smooth
-
-    override fun hashCode(): Int = radius.hashCode() * 31 + smooth.hashCode()
-}

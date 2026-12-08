@@ -80,7 +80,7 @@ struct ChatImageView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxHeight: maxHeight)
-                        .clipShape(.rect(cornerRadius: 12))
+                        .clipShape(.zetaRect(ZetaCorner.nested))
                 }
                 .buttonStyle(.plain)
                 .fullScreenCover(isPresented: $viewing) {
@@ -123,7 +123,7 @@ struct ChatImageView: View {
     private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {
         content()
             .frame(width: 160, height: 100)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+            .background(.fill.tertiary, in: .zetaRect(ZetaCorner.nested))
     }
 }
 

@@ -27,6 +27,7 @@ ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、
 - 认证：Zeta 自己的一把 Ed25519 密钥，32 字节的种子存在钥匙串里（只在这台设备上、首次解锁后可读，不进备份），第一次打开时生成；公钥在设置「SSH 密钥」里查看、复制或分享，用户自己加进设备的 `~/.ssh/authorized_keys`。也可以导入多把自己的私钥（取名后粘贴或选文件，OpenSSH 或 PEM 格式，Ed25519、RSA、ECDSA，有密码时填上）：核心认得出才去掉密码返回 `key.import`，Swift 将元数据索引和每把私钥（`imported-key-<id>`）存进钥匙串，每次起核心后用 `key.load` 批量交回。添加设备和设备页支持按台选择登录密钥（自动 / Zeta 的密钥 / 已导入密钥）：选「自动」时依次尝试已导入密钥再尝试 Zeta 的密钥，试通后自动记住并绑定到该设备；删除密钥会断开正在使用它的直连并把相关设备改回「自动」。地址写成 `用户@主机[:端口]`，没有 `~/.ssh/config`。主机指纹在添加设备时记下，以后只认它。
 - 设置存在 App 的 Application Support 下的 `Zeta/`，格式同桌面版（`hub/settings`）；Zeta 的运行日志在它的 `diag/` 下。
 - 界面语言：系统首选语言是中文时简体中文，否则英文；Swift 一侧的字在 `ios/Zeta/Localizable.xcstrings`（源语言简体中文），核心说的话（出错、提示、工具结果）由 Go 按同一种语言出好再交过来。
+- 圆角规范：`ios/Zeta/Views/ZetaCorner.swift` 统一定义语义档位 `ZetaCorner`（`micro` 4 / `control` 8 / `nested` 12 / `card` 16 / `surface` 20 / `panel` 24）与连续曲率封装 `.zetaRect(_:)`、`.zetaCapsule`，视图层不手写裸圆角或 `.circular`（由 `ShapeSourcesTest` 守卫）。
 
 ## 核心桥
 

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.components
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
-import android.graphics.Path as AndroidPath
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -16,7 +15,6 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -29,7 +27,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -38,8 +38,13 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import com.dzshzx.zeta.ui.components.miuix.AbsoluteSquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.squircle.SquircleDefaults
+import top.yukonga.miuix.kmp.squircle.addSquircleRect
 
 // 聊天页侧栏的推移抽屉：侧栏贴在聊天页左边，两者由同一个横向位移 d 推着走（聊天页左缘在 d，侧栏左缘在 d − 侧栏宽）。
 // 这里放几何、停靠状态、摆放和遮罩阴影；返回键、焦点、毛玻璃这些接线在 ConversationSidePaneScaffold.kt。
@@ -214,8 +219,8 @@ internal fun PaneDrawerLayout(
     }
 }
 
-/** 抽屉完全展开时侧栏右缘向内收的圆角半径。 */
-private val PaneSheetMaxCorner = 26.dp
+/** 抽屉完全展开时侧栏右缘向内收的连续圆角半径。 */
+private val PaneSheetMaxCorner = ZetaCorner.Panel
 
 /** 侧栏右缘向外投射阴影的模糊半径与横向偏移。 */
 private val PaneShadowBlur = 14.dp
@@ -234,43 +239,42 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
             maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
         }
     val maxShadowAlpha = if (dark) 0.42f else 0.16f
-    val path = AndroidPath()
-    val radii = FloatArray(8)
+    val path = ComposePath()
     onDrawBehind {
         val p = progress()
         if (p > 0f) {
             val r = PaneSheetMaxCorner.toPx() * p
+            val shoulder = ceil(SquircleDefaults.Extension * r)
             paint.color =
                 android.graphics.Color.argb((255 * maxShadowAlpha * p).roundToInt(), 0, 0, 0)
-            radii[2] = r
-            radii[3] = r
-            radii[4] = r
-            radii[5] = r
-            // 左侧被不透明侧栏完全盖住，只保留右侧圆角与两倍模糊半径宽的窄带以减少高斯模糊光栅面积
-            val shadowLeft = (size.width - r - blurPx * 2f).coerceAtLeast(0f)
+            // 左侧被不透明侧栏完全盖住，只保留右侧圆角延伸段与两倍模糊半径宽的窄带以减少高斯模糊光栅面积
+            val shadowLeft = (size.width - shoulder - blurPx * 2f).coerceAtLeast(0f)
+            val shadowWidth = (size.width + offsetXPx - shadowLeft).coerceAtLeast(0f)
             path.rewind()
-            path.addRoundRect(
-                shadowLeft,
-                0f,
-                size.width + offsetXPx,
-                size.height,
-                radii,
-                AndroidPath.Direction.CW,
+            path.addSquircleRect(
+                width = shadowWidth,
+                height = size.height,
+                topLeft = 0f,
+                topRight = r,
+                bottomRight = r,
+                bottomLeft = 0f,
             )
-            drawContext.canvas.nativeCanvas.drawPath(path, paint)
+            val nativePath = path.asAndroidPath()
+            nativePath.offset(shadowLeft, 0f)
+            drawContext.canvas.nativeCanvas.drawPath(nativePath, paint)
         }
     }
 }
     .graphicsLayer {
         val p = progress()
         if (p > 0f) {
-            val radius = PaneSheetMaxCorner.toPx() * p
+            val radius = PaneSheetMaxCorner * p
             shape =
-                AbsoluteRoundedCornerShape(
-                    topLeft = 0f,
+                AbsoluteSquircleShape(
+                    topLeft = 0.dp,
                     topRight = radius,
                     bottomRight = radius,
-                    bottomLeft = 0f,
+                    bottomLeft = 0.dp,
                 )
             clip = true
         } else {
@@ -302,10 +306,11 @@ private fun Modifier.paneDimBackdrop(
         val p = progress()
         if (p > 0f) {
             val r = PaneSheetMaxCorner.toPx() * p
+            val extent = ceil(SquircleDefaults.Extension * r) + 1f
             val d = offsetPx()
-            val left = (d - r - 1f).coerceAtLeast(0f)
+            val left = (d - extent).coerceAtLeast(0f)
             val patchW = (d + 1f - left).coerceAtLeast(0f)
-            val patchH = (r + 1f).coerceAtMost(size.height)
+            val patchH = extent.coerceAtMost(size.height)
             if (patchW > 0f && patchH > 0f) {
                 val color = Color.Black.copy(alpha = maxAlpha * p).compositeOver(stageBase)
                 drawRect(color, topLeft = Offset(left, 0f), size = Size(patchW, patchH))

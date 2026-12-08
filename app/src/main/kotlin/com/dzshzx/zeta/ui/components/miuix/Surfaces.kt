@@ -68,7 +68,7 @@ fun Modifier.cardSurface(
     surfaceShadow(CardSurfaceShape, elevation).squircleSurface(color, CardDefaults.CornerRadius)
 
 /** 内嵌块的圆角：比分组卡小一档。 */
-private val NestedBlockCorner = ZetaCorner.M
+private val NestedBlockCorner = ZetaCorner.Nested
 
 /** 内嵌块的底色：正文色的淡底，放在分组卡上和直接放在底板上都看得出。 */
 @Composable
@@ -102,10 +102,10 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
-/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
-val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的连续曲率轮廓，与液态玻璃轮廓重合。 */
+val ChatPanelShape: Shape = ContinuousRoundedShape(ZetaCorner.Panel)
 
-private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.XXL)
+private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Panel)
 
 /**
  * 浮在正文或网页上的液态玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：统一走 14dp 高模糊轻雾底与悬浮托影， 无背景图或位于玻璃面板内时退回
@@ -119,7 +119,6 @@ fun Modifier.glassFloatSurface(
     clearGlass(
         backdrop = currentGlassBackdrop(),
         shape = shape,
-        edgeShape = shape,
         style = ClearGlass.inputStyle(),
         shadow = ClearGlass.floatingShadow(),
         fallback = { Modifier.floatSurface(fallbackShape) },

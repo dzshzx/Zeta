@@ -37,8 +37,9 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 输入卡片上方那一叠条的形状：比输入卡片小一档。 */
-private val ChatStripShape = clearGlassShape(ZetaCorner.XL)
+/** 输入卡片上方那一叠条的连续曲率轮廓：比输入卡片小一档。 */
+private val ChatStripGlassShape = clearGlassShape(ZetaCorner.Surface)
+private val ChatStripShape = ContinuousRoundedShape(ZetaCorner.Surface)
 
 /** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp
@@ -66,7 +67,7 @@ fun ChatStrip(
         modifier =
             modifier
                 .fillMaxWidth()
-                .chatPanelSurface(shape = ChatStripShape, glassShape = ChatStripShape),
+                .chatPanelSurface(shape = ChatStripShape, glassShape = ChatStripGlassShape),
     ) {
         OnGlassPanel {
             Row(

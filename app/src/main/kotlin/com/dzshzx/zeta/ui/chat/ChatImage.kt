@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class Loaded(val bitmap: ImageBitmap?)
 
 /** 聊天里图片的圆角。 */
-val ChatImageShape = SquircleShape(ZetaCorner.M)
+val ChatImageShape = SquircleShape(ZetaCorner.Nested)
 
 /** 聊天页正显示的对话在哪台主机上（[Backends]）：会话记录、文件里的图片从那台取。由聊天页提供。 */
 val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }

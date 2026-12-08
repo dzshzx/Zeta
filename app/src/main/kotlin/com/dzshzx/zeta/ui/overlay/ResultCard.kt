@@ -52,10 +52,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -80,6 +77,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -368,23 +366,13 @@ private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
     )
 }
 
-/** 面板的抓手（照 Miuix 的底部面板）：24dp 高的一条，正中一根 45×4dp、2dp 圆角的短条。 */
+/** 面板的抓手（照 Miuix 的底部面板）：24dp 高的一条，正中一根 45×4dp 胶囊短条。 */
 @Composable
 private fun DragHandle() {
     val color = BottomSheetDefaults.dragHandleColor()
-    Box(
-        Modifier.fillMaxWidth().height(24.dp).drawBehind {
-            val width = 45.dp.toPx()
-            val height = 4.dp.toPx()
-            val radius = 2.dp.toPx()
-            drawRoundRect(
-                color = color,
-                topLeft = Offset((size.width - width) / 2f, (size.height - height) / 2f),
-                size = Size(width, height),
-                cornerRadius = CornerRadius(radius, radius),
-            )
-        },
-    )
+    Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 45.dp, height = 4.dp).clip(CircleShape).background(color))
+    }
 }
 
 /** 标题行：结果（已完成 / 出错了）和是哪个对话。 */
@@ -447,8 +435,8 @@ private val CardMargin = 12.dp
 /** 卡片上方给阴影留的透明空间。 */
 private val ShadowRoom = 16.dp
 
-/** 卡片的圆角（Miuix 底部面板的圆角）。 */
-private val CardCorner = BottomSheetDefaults.cornerRadius
+/** 卡片的圆角：与底部玻璃弹层统一用 32dp 连续超椭圆。 */
+private val CardCorner = ZetaCorner.Sheet
 
 /** 内容离卡片左右的距离。 */
 private val ContentPadding = 20.dp

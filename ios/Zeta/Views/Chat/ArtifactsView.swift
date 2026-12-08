@@ -104,7 +104,7 @@ private struct ArtifactImageCard: View {
                         LinearGradient(colors: [.clear, .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
                     .allowsHitTesting(false)
                 }
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(.zetaRect(ZetaCorner.nested))
                 .copyPathContextMenu(item.path)
         }
     }
@@ -147,7 +147,7 @@ private struct ArtifactDocumentCard: View {
             .padding(.vertical, 12)
         }
         .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(.rect(cornerRadius: 20, style: .continuous))
+        .clipShape(.zetaRect(ZetaCorner.surface))
         .contentShape(.rect)
         .copyPathContextMenu(item.path)
     }
@@ -208,7 +208,7 @@ private struct ArtifactOtherChip: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+        .background(Color(.tertiarySystemFill), in: .zetaRect(ZetaCorner.nested))
     }
 }
 
@@ -236,8 +236,8 @@ private struct ArtifactDocumentView: View {
                 ScrollView([.horizontal, .vertical]) { documentContent.padding() }
                     .background(
                         Color(.secondarySystemGroupedBackground),
-                        in: .rect(cornerRadius: 16, style: .continuous))
-                    .clipShape(.rect(cornerRadius: 16, style: .continuous))
+                        in: .zetaRect(ZetaCorner.card))
+                    .clipShape(.zetaRect(ZetaCorner.card))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
             }

@@ -23,10 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -257,12 +256,16 @@ private fun SwarmLoadEarlierRow(omitted: Int, loading: Boolean, onClick: () -> U
 /** 帖子卡片左边留白里的一道竖色条，上下各让出 12dp。 */
 private fun Modifier.accentBar(color: Color): Modifier = drawBehind {
     val strokeW = 3.dp.toPx()
-    val inset = 12.dp.toPx()
-    drawRoundRect(
+    val halfStroke = strokeW / 2f
+    val x = 6.dp.toPx() + halfStroke
+    val top = 12.dp.toPx() + halfStroke
+    val bottom = (size.height - 12.dp.toPx() - halfStroke).coerceAtLeast(top)
+    drawLine(
         color = color,
-        topLeft = Offset(6.dp.toPx(), inset),
-        size = Size(strokeW, (size.height - inset * 2).coerceAtLeast(0f)),
-        cornerRadius = CornerRadius(strokeW, strokeW),
+        start = Offset(x, top),
+        end = Offset(x, bottom),
+        strokeWidth = strokeW,
+        cap = StrokeCap.Round,
     )
 }
 

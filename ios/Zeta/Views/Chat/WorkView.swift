@@ -30,7 +30,7 @@ struct WorkView: View {
             .foregroundStyle(.secondary)
         }
         .padding(10)
-        .background(.fill.quinary, in: .rect(cornerRadius: 14))
+        .background(.fill.quinary, in: .zetaRect(ZetaCorner.card))
     }
 
     private func title(running: Step?) -> String {
@@ -127,7 +127,7 @@ private struct StepView: View {
                         .textSelection(.enabled)
                         .padding(8)
                 }
-                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+                .background(.fill.tertiary, in: .zetaRect(ZetaCorner.nested))
             }
         }
     }

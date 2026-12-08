@@ -129,6 +129,8 @@ internal fun PromptCardSheet(
     )
 }
 
+private val PromptMinimizeSize = 34.dp
+
 /** 待回应弹层右上角的轻量向下收起圆钮：视觉权重退居标题之后，收起卡片查看对话正文，不触发拒绝或清空草稿。 */
 @Composable
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
@@ -139,9 +141,9 @@ private fun PromptMinimizeAction(onMinimize: () -> Unit) {
         glass = false,
         backgroundColor = colors.tonalFill,
         tint = colors.onSurfaceVariantActions,
-        minWidth = 34.dp,
-        minHeight = 34.dp,
-        cornerRadius = 17.dp,
+        minWidth = PromptMinimizeSize,
+        minHeight = PromptMinimizeSize,
+        cornerRadius = PromptMinimizeSize / 2,
         iconModifier = Modifier.size(18.dp),
         onClick = onMinimize,
     )

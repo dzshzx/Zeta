@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
@@ -65,7 +64,7 @@ val LocalOptionRowPadding = staticCompositionLocalOf { DialogContentPadding }
 private val DialogOptionVerticalPadding = 14.dp
 private val IndicatorSize = 20.dp
 private val IndicatorGap = 12.dp
-private val CheckboxCorner = 6.dp
+private val CheckboxCorner = ZetaCorner.Compact
 
 /** 选项行选中态的淡主题色底，供 [DialogOptionRow] 与其下方附属区（[DialogOptionExtras]）统一复用。 */
 @Composable
@@ -333,7 +332,7 @@ private fun OptionRecommendBadge(text: String) {
     Box(
         modifier =
             Modifier.heightIn(min = 19.dp)
-                .squircleSurface(bg, ZetaCorner.XS)
+                .squircleSurface(bg, ZetaCorner.Micro)
                 .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -367,7 +366,7 @@ private fun RichOptionText(
     }
 }
 
-private val CheckboxShape = RoundedCornerShape(CheckboxCorner)
+private val CheckboxShape = SquircleShape(CheckboxCorner)
 
 @Composable
 private fun OptionIndicator(

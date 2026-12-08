@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 
@@ -33,7 +34,7 @@ private val MinColumn = 72.dp
 private val MaxColumn = 260.dp
 private val CellPaddingX = 12.dp
 private val CellPaddingY = 9.dp
-private val TableCorner = 12.dp
+private val TableCorner = ZetaCorner.Nested
 private val Hairline = 0.5.dp
 
 /** 单元格里行内公式的最大宽度：最宽的列减去左右内边距。 */

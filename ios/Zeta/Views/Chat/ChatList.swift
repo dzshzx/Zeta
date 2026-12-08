@@ -211,7 +211,7 @@ private struct FindBar: View {
         .labelStyle(.iconOnly)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.regular, in: .zetaCapsule)
         .padding(.horizontal)
         .onAppear { focused = true }
     }

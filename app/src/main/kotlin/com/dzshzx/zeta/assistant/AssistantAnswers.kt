@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -46,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.userBubble
@@ -168,7 +168,12 @@ private fun ReplyRow(
 
 /** 问题气泡：右下角收尖，其余三角 14dp。 */
 private val QuestionShape =
-    RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 4.dp, bottomStart = 14.dp)
+    SquircleShape(
+        topStart = ZetaCorner.Card,
+        topEnd = ZetaCorner.Card,
+        bottomEnd = ZetaCorner.Micro,
+        bottomStart = ZetaCorner.Card,
+    )
 
 /** 用户的一问：靠右，第一问上面先放带上的屏幕。 */
 @Composable
@@ -183,7 +188,7 @@ private fun QuestionRow(question: ReplyEntry.Question, palette: AssistantPalette
             Row(
                 modifier =
                     Modifier.widthIn(max = 260.dp)
-                        .clip(RoundedCornerShape(ZetaCorner.M))
+                        .clip(SquircleShape(ZetaCorner.Nested))
                         .background(bubble)
                         .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,

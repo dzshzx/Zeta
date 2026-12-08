@@ -131,7 +131,7 @@ struct SwarmOverviewSections: View {
                         .font(.caption2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
+                        .background(.quaternary, in: .zetaCapsule)
                 }
                 Spacer(minLength: 4)
                 Text(member.displayStatusLabel)

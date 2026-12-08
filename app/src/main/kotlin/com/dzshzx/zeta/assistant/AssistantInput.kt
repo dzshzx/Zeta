@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -83,6 +82,7 @@ import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -104,7 +104,7 @@ internal fun ScreenThumbnail(
         modifier =
             modifier
                 .size(width = 22.dp, height = 32.dp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(SquircleShape(ZetaCorner.Compact))
                 .background(palette.control),
         contentAlignment = Alignment.Center,
     ) {
@@ -196,7 +196,7 @@ internal fun ProblemBlock(text: String, palette: AssistantPalette) {
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.error,
             modifier =
-                Modifier.floating(palette, Lift.Chip, RoundedCornerShape(ZetaCorner.L))
+                Modifier.floating(palette, Lift.Chip, SquircleShape(ZetaCorner.Card))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }

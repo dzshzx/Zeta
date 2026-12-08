@@ -21,7 +21,7 @@ struct HandoffCardView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassEffect(.regular, in: .zetaRect(ZetaCorner.panel))
     }
 
     private var titleText: String {

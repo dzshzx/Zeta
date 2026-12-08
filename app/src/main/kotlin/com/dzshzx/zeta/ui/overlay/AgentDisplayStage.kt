@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -41,10 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -81,11 +78,14 @@ import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 镶在收起胶囊右侧的 18×32dp 实时微缩画面。平时安静地放后台屏幕的缩略画面（休眠时是休眠前那一帧，调暗）； 后台屏幕上有点按、滑动时外圈泛起一下柔和的呼吸微光。 */
@@ -102,7 +102,7 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
     }
     val colors = MiuixTheme.colorScheme
     val idleBorder = colors.onBackground.copy(alpha = 0.14f)
-    val shape = RoundedCornerShape(LensCorner)
+    val shape = SquircleShape(LensCorner)
     Box(
         modifier =
             Modifier.size(width = MicroLensWidth, height = 32.dp)
@@ -132,11 +132,11 @@ private fun DrawScope.drawLensGlow(p: Float, accent: Color) {
 
 private fun DrawScope.drawGlowLayer(spread: Dp, alpha: Float, p: Float, accent: Color) {
     val s = spread.toPx() * p
-    drawRoundRect(
+    drawSquircleRect(
         color = accent.copy(alpha = alpha * p),
         topLeft = Offset(-s, -s),
         size = Size(size.width + 2 * s, size.height + 2 * s),
-        cornerRadius = CornerRadius(LensCorner.toPx() + s),
+        cornerRadius = LensCorner.toPx() + s,
     )
 }
 
@@ -154,11 +154,10 @@ private fun DrawScope.drawLensFrame(
             crop = true,
         )
     } else {
-        drawRoundRect(
-            accent.copy(alpha = 0.55f),
-            Offset(center.x - 2.dp.toPx(), center.y - 2.dp.toPx()),
-            Size(4.dp.toPx(), 4.dp.toPx()),
-            CornerRadius(2.dp.toPx()),
+        drawCircle(
+            color = accent.copy(alpha = 0.55f),
+            radius = 2.dp.toPx(),
+            center = center,
         )
     }
 }
@@ -173,11 +172,11 @@ private fun DrawScope.drawLensTouch(mark: TouchMark?, p: Float, idleBorder: Colo
         )
     }
     val stroke = 0.85.dp.toPx()
-    drawRoundRect(
+    drawSquircleRect(
         color = lerp(idleBorder, accent.copy(alpha = 0.78f), p),
         topLeft = Offset(stroke / 2, stroke / 2),
         size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius(LensCorner.toPx() - stroke / 2),
+        cornerRadius = (LensCorner.toPx() - stroke / 2).coerceAtLeast(0f),
         style = Stroke(stroke),
     )
 }
@@ -476,8 +475,9 @@ internal fun MaterializeOverlay(
                 lerp(from.bottom, size.height, p),
             )
         val corner = lerp(startCorner, endCornerPx, p.coerceIn(0f, 1f))
-        frameOutline.reset()
-        frameOutline.addRoundRect(RoundRect(rect, CornerRadius(corner)))
+        frameOutline.rewind()
+        frameOutline.addSquircleRect(rect.width, rect.height, corner)
+        frameOutline.translate(rect.topLeft)
         clipPath(frameOutline) {
             drawFrame(frame, rect, alpha = fade.value)
         }
@@ -504,5 +504,5 @@ private const val HandoffHoldMs = 450L
 
 /** 微缩画面的宽：收起的胶囊按它算自己多宽。 */
 internal val MicroLensWidth = 18.dp
-private val LensCorner = 6.dp
+private val LensCorner = ZetaCorner.Compact
 private val StageCanvasCorner = 18.dp

@@ -282,12 +282,12 @@ internal fun currentGlassBackdrop(): Backdrop? =
 val CapsuleGlassShape: GlassShape =
     GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
 
-/**
- * 非胶囊圆角玻璃卡片的统一轮廓：Miuix `DrawBackdropNode` 用 `GlassShape.createOutline()`（始终返回普通圆角
- * `Outline.Rounded`）裁切玻璃本体，若 `smoothing > 0` 则 `GlassShadow` 会用超椭圆 SDF 向四角探出形成阴影鼓包； 统一 `smoothing =
- * 0f` 使裁切、高光边、阴影与外描边轮廓完全重合。
- */
-fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius, smoothing = 0f)
+/** 非胶囊圆角玻璃卡片的统一连续曲率轮廓（沿用 Miuix 默认 `smoothing = 1f`）。 */
+fun clearGlassShape(cornerRadius: Dp): GlassShape = GlassShape(cornerRadius)
+
+/** 按 [GlassShape] 生成与之轮廓重合的 G2 连续圆角 [Shape]，供外描边、内容裁切与无着色器回退使用。 */
+fun glassOutlineShape(shape: GlassShape): Shape =
+    ContinuousRoundedShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart)
 
 /** 轮廓外侧 0.5dp 压暗细线：落在线外半个线宽，不遮盖玻璃内部高光边。 */
 @Composable
@@ -323,14 +323,15 @@ private fun Modifier.outerEdge(edgeShape: Shape): Modifier {
 fun Modifier.clearGlass(
     backdrop: Backdrop?,
     shape: GlassShape,
-    edgeShape: Shape = shape,
+    edgeShape: Shape? = null,
     style: GlassStyle? = null,
     shadow: GlassShadow? = null,
     fallback: (@Composable () -> Modifier)? = null,
 ): Modifier {
+    val resolvedEdge = edgeShape ?: remember(shape) { glassOutlineShape(shape) }
     if (backdrop == null || LocalOnGlassPanel.current) {
         return if (fallback != null) then(fallback())
-        else background(GlassTopAppBarDefaults.buttonFill(), edgeShape).outerEdge(edgeShape)
+        else background(GlassTopAppBarDefaults.buttonFill(), resolvedEdge).outerEdge(resolvedEdge)
     }
     return glassPanel(
             backdrop = backdrop,
@@ -340,7 +341,7 @@ fun Modifier.clearGlass(
             shadow = shadow ?: ClearGlass.shadow(),
             fallback = null,
         )
-        .outerEdge(edgeShape)
+        .outerEdge(resolvedEdge)
 }
 
 /** 胶囊/圆形透明液态玻璃表面：圆钮、操作胶囊组、搜索胶囊共用；无背景图或处于玻璃面板内时退回带外沿细线的柔和浅底。 */

@@ -223,7 +223,7 @@ struct RewriteSheet: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 72, height: 72)
-                            .clipShape(.rect(cornerRadius: 8))
+                            .clipShape(.zetaRect(ZetaCorner.control))
                             .overlay(alignment: .topTrailing) {
                                 removeBadge { addedPhotos.removeAll { $0.id == photo.id } }
                             }
@@ -252,7 +252,7 @@ struct RewriteSheet: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
-                        .background(.quaternary, in: .capsule)
+                        .background(.quaternary, in: .zetaCapsule)
                     }
                 }
                 .padding(.horizontal)

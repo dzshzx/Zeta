@@ -114,7 +114,7 @@ fun FoldHeaderRow(
         when {
             onClick == null -> Modifier
             level == FoldHeaderLevel.Step ->
-                Modifier.clip(SquircleShape(ZetaCorner.S))
+                Modifier.clip(SquircleShape(ZetaCorner.Control))
                     .clickable(onClickLabel = label, onClick = onClick)
             else -> Modifier.clickable(onClickLabel = label, onClick = onClick)
         }

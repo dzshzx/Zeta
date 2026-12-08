@@ -79,7 +79,7 @@ struct ChatTaskBar: View {
         }
         .font(.footnote)
         .padding(10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .glassEffect(.regular, in: .zetaRect(ZetaCorner.card))
     }
 
     private var taskStrip: some View {
@@ -115,6 +115,6 @@ struct ChatTaskBar: View {
             .padding(10)
         }
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+        .glassEffect(.regular.interactive(), in: .zetaRect(ZetaCorner.card))
     }
 }

@@ -306,7 +306,7 @@ private fun ArtifactImageCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .clip(SquircleShape(ZetaCorner.L))
+                    .clip(SquircleShape(ZetaCorner.Card))
                     // 图还没出来时的占位底，和缩略图的淡底同色
                     .background(colors.tonalFill)
                     .clickable(onClick = onOpen),
