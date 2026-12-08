@@ -107,6 +107,36 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	if len(ev.problems) != 1 || ev.problems[0] != "" {
 		t.Errorf("problems %q", ev.problems)
 	}
+
+	// 再写入一个新会话文件，验证 WatchSessions 在初始全量后能收到增量更新（Full=false）
+	sessFile2 := filepath.Join(f.home, ".claude", "projects", "-w", "11111111-2222-3333-4444-555555555555.jsonl")
+	if err := os.WriteFile(sessFile2, []byte(`{"type":"user","cwd":"/w/app","message":{"content":"新增本机会话"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev.waitFor(t, "local incremental session update", func() bool {
+		for _, u := range ev.updates[1:] {
+			for _, s := range u.Upsert {
+				if s.Label() == "新增本机会话" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	var gotDelta bool
+	for _, u := range ev.updates[1:] {
+		for _, s := range u.Upsert {
+			if s.Label() == "新增本机会话" {
+				if u.Full {
+					t.Fatalf("expected incremental update (Full=false), got %+v", u)
+				}
+				gotDelta = true
+			}
+		}
+	}
+	if !gotDelta {
+		t.Fatalf("missing incremental session update in %+v", ev.updates)
+	}
 }
 
 func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {

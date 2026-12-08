@@ -223,6 +223,7 @@ internal object HubConfigDecoder {
             efforts =
                 w.efforts
                     .orEmpty()
+                    .filterNotNull()
                     .mapNotNull { e ->
                         val model = e.model.ifEmpty { null } ?: return@mapNotNull null
                         e.level.ifEmpty { null }?.let { model to it }

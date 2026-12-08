@@ -282,6 +282,29 @@ class HubConversationOrderingTest {
     }
 
     @Test
+    fun sendFailureAfterImplicitNewStillReleasesBoundConversation() {
+        transport.onCall("chat.send") { error("发送失败") }
+        // 先完成中枢初始快照对齐，避免初始空快照晚于隐式 new 覆盖 hubForegroundConvId
+        bridge.sessions.refresh()
+        settle()
+
+        val blank = conversations.current
+        assertEquals("初始应未绑定 conv_id", null, bridge.convIdOf(blank))
+
+        blank.send("会失败的消息")
+        settle()
+
+        assertEquals("隐式 new 后应已绑定 conv_id", "c-fg-1", bridge.convIdOf(blank))
+        assertFalse("发送失败后不应再处于 sending", blank.busy)
+
+        blank.leave()
+        settle()
+
+        assertEquals("即使首条发送失败，leave 也必须关闭已绑定的中枢对话", 1, transport.calls("close").size)
+        assertEquals(null, bridge.convIdOf(blank))
+    }
+
+    @Test
     fun staleOpenReplyAfterSwitchingToNewConversationDoesNotReviveOldBindingOrOverwriteNew() {
         val oldOpenEntered = CountDownLatch(1)
         val oldOpenGate = gate()

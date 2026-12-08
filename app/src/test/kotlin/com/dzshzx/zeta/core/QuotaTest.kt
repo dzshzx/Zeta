@@ -53,9 +53,12 @@ class QuotaTest {
         assertNull(HubAccountsDecoder.decodeQuota(null))
         val v =
             HubAccountsDecoder.decodeQuota(
-                obj("""{"windows":[{"percent":3},{"label":"x","percent":3,"used":0.03}]}"""),
+                obj(
+                    """{"plan":null,"footnote":null,"windows":[null,{"percent":3},{"label":"x","percent":3,"used":0.03}]}""",
+                ),
             )!!
-        // 缺名字或比例的窗口不画；没给的字段是空的
+        // 显式 null 字段回落默认值、null 或缺名字/比例的窗口不画
+        assertEquals("", v.plan)
         assertEquals(listOf("x"), v.windows.map { it.label })
         assertEquals(QuotaSeverity.Normal, v.windows.single().severity)
         assertNull(v.extra)

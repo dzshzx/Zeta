@@ -88,6 +88,8 @@ internal sealed interface ConversationEvent {
 
     data object BlankOpenFailed : ConversationEvent
 
+    data object HubBound : ConversationEvent
+
     data class MirrorView(val next: ConvView) : ConversationEvent
 
     data class HubProjection(
@@ -190,6 +192,7 @@ internal object ConversationReducer {
             ConversationEvent.BeginBlankOpen -> reduceBeginBlankOpen(current)
             ConversationEvent.BlankOpenSucceeded -> reduceBlankOpenSucceeded(current)
             ConversationEvent.BlankOpenFailed -> reduceBlankOpenFailed(current)
+            ConversationEvent.HubBound -> reduceHubBound(current)
             is ConversationEvent.MirrorView -> reduceMirror(current, event.next)
             is ConversationEvent.HubProjection -> reduceProjection(current, event)
             is ConversationEvent.HubBackgroundSnapshot -> reduceBackgroundInfo(current, event)
@@ -247,6 +250,18 @@ internal object ConversationReducer {
         }
         return ConversationReduceResult(
             cur.copy(openPhase = ConversationOpenPhase.Idle, revision = cur.revision + 1),
+        )
+    }
+
+    private fun reduceHubBound(cur: ConversationSnapshot): ConversationReduceResult {
+        if (
+            cur.openPhase == ConversationOpenPhase.Attached ||
+                cur.openPhase == ConversationOpenPhase.Released
+        ) {
+            return ConversationReduceResult(cur)
+        }
+        return ConversationReduceResult(
+            cur.copy(openPhase = ConversationOpenPhase.Attached, revision = cur.revision + 1),
         )
     }
 
@@ -578,8 +593,11 @@ internal object ConversationReducer {
 
     private fun reduceSendSucceeded(cur: ConversationSnapshot): ConversationReduceResult {
         val nextPhase =
-            if (cur.openPhase == ConversationOpenPhase.Idle) ConversationOpenPhase.Attached
-            else cur.openPhase
+            if (cur.sending && cur.openPhase == ConversationOpenPhase.Idle) {
+                ConversationOpenPhase.Attached
+            } else {
+                cur.openPhase
+            }
         return ConversationReduceResult(
             cur.copy(openPhase = nextPhase, sending = false, revision = cur.revision + 1),
             ConversationEffects(activityChanged = true),

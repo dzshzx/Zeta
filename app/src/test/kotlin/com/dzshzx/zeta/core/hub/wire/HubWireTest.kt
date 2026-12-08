@@ -6,6 +6,8 @@ import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubAccountsDecoder
@@ -387,6 +389,20 @@ class HubWireTest {
                 """{"devices":"bad"}""",
                 "state.delta",
             )
+        }
+
+        // 显式 null 标量回落默认值、efforts 数组内的 null 元素被安全跳过
+        val coercedDefaults =
+            HubConfigDecoder.decodeDefaults(
+                HubWireJson.parseObject(
+                    """{"model":null,"compactWindow":null,"efforts":[null,{"model":"opus","level":"high"}]}""",
+                ),
+            )
+        assertNull(coercedDefaults.model)
+        assertNull(coercedDefaults.compactWindow)
+        assertEquals(mapOf("opus" to "high"), coercedDefaults.efforts)
+        assertThrows(ServeError::class.java) {
+            parseDefaults(HubWireJson.parseObject("""{"compactWindow":"not-a-number"}"""))
         }
     }
 

@@ -111,6 +111,12 @@ extract_ratex() {
   printf '%s %s\n' "$ratex_version" "$ratex_sha256" >"$out/ratex/.stamp"
 }
 
+# 在后台解包改写 .stamp 前记录初始状态，避免版本升级时误把旧许可证当成最新缓存直接复用
+ratex_was_ready=0
+if ratex_ready; then
+  ratex_was_ready=1
+fi
+
 pids=()
 build_helper arm64 &
 pids+=("$!")
@@ -194,7 +200,8 @@ write_licenses app "$tmp/app.list"
 coui_version=2.1.0
 printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tZeta\n' "$coui_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
-if ratex_ready && [[ -s $out/licenses/ratex ]]; then
+if ((ratex_was_ready)) && [[ -s $out/licenses/ratex ]] &&
+  grep -Fq "blob/v$ratex_version/Cargo.lock" "$out/licenses/ratex"; then
   cp "$out/licenses/ratex" "$lic/ratex"
 else
   ensure_ratex_tgz
