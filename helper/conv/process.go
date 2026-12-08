@@ -288,8 +288,9 @@ func (c *Conversation) initialized(r controlResponse) {
 			c.models = raw(body.Models)
 		}
 		if len(body.Commands) > 0 {
-			c.commands = visibleCommands(body.Commands)
-			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, c.commands)
+			rawList := visibleCommands(body.Commands)
+			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, rawList)
+			c.setCommands(rawList)
 		}
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)

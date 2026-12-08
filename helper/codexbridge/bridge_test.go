@@ -186,6 +186,9 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 			},
 		})
 	})
+	srv.on("skills/list", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{"data": []any{}})
+	})
 	srv.on("thread/start", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{
 			"model": "gpt-5.4",
@@ -225,6 +228,7 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 		t.Fatalf("initialize failed: %v", err)
 	}
 	b.loadModels()
+	b.loadSkills()
 	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
 }
 
@@ -665,6 +669,8 @@ while IFS= read -r line; do
     printf '{"id":%s,"result":{"userAgent":"fake-codex"}}\n' "$id"
   elif [[ "$line" == *'"method":"model/list"'* ]]; then
     printf '{"id":%s,"result":{"data":[{"id":"gpt-5.4","model":"gpt-5.4","displayName":"GPT-5.4","isDefault":true}]}}\n' "$id"
+  elif [[ "$line" == *'"method":"skills/list"'* ]]; then
+    printf '{"id":%s,"result":{"data":[]}}\n' "$id"
   elif [[ "$line" == *'"method":"thread/start"'* ]]; then
     printf '{"id":%s,"result":{"model":"gpt-5.4","thread":{"id":"thr-inproc"}}}\n' "$id"
   elif [[ "$line" == *'"method":"account/rateLimits/read"'* ]] || [[ "$line" == *'"method":"account/read"'* ]]; then

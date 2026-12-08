@@ -314,7 +314,7 @@ private fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
-/** 光标前那个词是“/名字”（在开头或空白后面，见 [SlashToken]）时，输入框上方提示可用的斜杠命令；点一条只换掉那个词。 */
+/** 光标前那个词是「/名字」或 Codex 下的「$名字」（在开头或空白后面，见 [SlashToken]）时，输入框上方提示可用命令或技能；点一条只换掉那个词。 */
 @Composable
 private fun ComposerSlash(
     state: TextFieldState,
@@ -325,17 +325,20 @@ private fun ComposerSlash(
 ) {
     val typed = state.text.toString()
     val cursor = state.selection
-    val slash = if (cursor.collapsed) SlashToken.at(typed, cursor.start) else null
+    val allowDollar = harness == Harnesses.CODEX
+    val slash = if (cursor.collapsed) SlashToken.at(typed, cursor.start, allowDollar) else null
     LaunchedEffect(slash != null) { if (slash != null) onSlashTyped() }
     if (slash == null) return
+    val dollarMode = slash.trigger == '$'
     val available =
-        remember(commands, configCommandsEnabled, harness, UiLanguage.current) {
-            ClaudeConfigCommand.suggestions(commands, configCommandsEnabled, harness)
+        remember(commands, configCommandsEnabled, harness, dollarMode, UiLanguage.current) {
+            if (dollarMode) commands.filter { it.kind == "skill" }
+            else ClaudeConfigCommand.suggestions(commands, configCommandsEnabled, harness)
         }
     val suggestions =
         remember(slash.prefix, available) { slashSuggestions(slash.prefix, available) }
     if (suggestions.isEmpty()) return
-    SlashSuggestions(suggestions) { name ->
+    SlashSuggestions(suggestions, slash.trigger) { name ->
         val (text, caret) = slash.complete(typed, name)
         state.edit {
             replace(0, length, text)
@@ -353,9 +356,13 @@ private fun slashSuggestions(slash: String, commands: List<SlashCommand>): List<
         }
 }
 
-/** 输入框上方的斜杠命令提示，点一条把命令填进输入框（[onPick]）。 */
+/** 输入框上方的斜杠命令或 Codex 技能提示，点一条把命令填进输入框（[onPick]）。 */
 @Composable
-private fun SlashSuggestions(suggestions: List<SlashCommand>, onPick: (String) -> Unit) {
+private fun SlashSuggestions(
+    suggestions: List<SlashCommand>,
+    trigger: Char = '/',
+    onPick: (String) -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     // 左右和输入框里的文字、下面的分隔线同一条线；按下的高亮由 PickerRow 往两边伸出去
     PickerList(
@@ -365,7 +372,7 @@ private fun SlashSuggestions(suggestions: List<SlashCommand>, onPick: (String) -
                 .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
     ) {
         items(suggestions, key = { it.name }) { command ->
-            SlashSuggestionRow(command) { onPick(command.name) }
+            SlashSuggestionRow(command, trigger) { onPick(command.name) }
         }
     }
     HorizontalDivider(
@@ -377,14 +384,18 @@ private fun SlashSuggestions(suggestions: List<SlashCommand>, onPick: (String) -
 
 /** 一条斜杠命令提示：主题色的命令名，后面跟灰色的参数提示，说明在下一行。 */
 @Composable
-private fun SlashSuggestionRow(command: SlashCommand, onClick: () -> Unit) {
+private fun SlashSuggestionRow(
+    command: SlashCommand,
+    trigger: Char = '/',
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val hintStyle =
         MiuixTheme.textStyles.body2.toSpanStyle().copy(color = colors.onSurfaceVariantSummary)
     PickerRow(
         title =
             buildAnnotatedString {
-                append("/${command.name}")
+                append("$trigger${command.name}")
                 if (command.argumentHint.isNotBlank()) {
                     withStyle(hintStyle) { append("  ${command.argumentHint}") }
                 }

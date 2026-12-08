@@ -98,6 +98,7 @@ type Conversation struct {
 	sandbox                bool
 	modes                  modes
 	allow                  allowAll
+	rawCommands            json.RawMessage // 引擎原始顺序的可见命令清单（含内部 skillPath），用于按最新使用记录重排
 	commands               json.RawMessage
 	models                 json.RawMessage
 	usage                  *usage.Tracker
@@ -191,7 +192,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
 	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的
-	c.commands = deps.Store.Commands.RecallFor(harness, spec.Cwd)
+	c.setCommands(deps.Store.Commands.recallRawFor(harness, spec.Cwd))
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()
 	}

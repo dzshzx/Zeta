@@ -264,8 +264,9 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 		}
 	case "commands_changed", "commands_updated":
 		if len(e.Commands) > 0 {
-			c.commands = visibleCommands(e.Commands)
-			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, c.commands)
+			rawList := visibleCommands(e.Commands)
+			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, rawList)
+			c.setCommands(rawList)
 			c.changed()
 		}
 	case "api_retry":

@@ -725,7 +725,8 @@ func isInternalUserContext(text string) bool {
 	trimmed := strings.TrimSpace(text)
 	return strings.HasPrefix(trimmed, "<environment_context>") ||
 		strings.HasPrefix(trimmed, "<INSTRUCTIONS>") ||
-		strings.HasPrefix(trimmed, "<user_instructions>")
+		strings.HasPrefix(trimmed, "<user_instructions>") ||
+		strings.HasPrefix(trimmed, "<skill>")
 }
 
 func parseTimestampMillis(s string) int64 {

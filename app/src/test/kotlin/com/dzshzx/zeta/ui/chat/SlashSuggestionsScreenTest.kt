@@ -34,12 +34,16 @@ class SlashSuggestionsScreenTest : ShotTest() {
             SlashCommand("config", "Claude Code 配置", "key=value"),
         )
 
-    private fun show(onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null) {
+    private fun show(
+        harness: String = Harnesses.DEFAULT,
+        customCommands: List<SlashCommand> = commands,
+        onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
+    ) {
         val runtime = Fixtures.readyRuntime(app)
         compose.runOnUiThread {
             val conversation =
                 Conversation(runtime.conversations, Fixtures.env.defaultCwd, "s-a", "会话")
-            conversation.core { it.copy(commands = commands) }
+            conversation.core { it.copy(harness = harness, commands = customCommands) }
             runtime.conversations.park(conversation)
             runtime.conversations.openConversation("s-a")
         }
@@ -119,5 +123,25 @@ class SlashSuggestionsScreenTest : ShotTest() {
         field.assertTextEquals("帮我 /compact 你好/c 再 /review 完")
         field.performTextInput("x")
         field.assertTextEquals("帮我 /compact 你好/c 再 /review x完")
+    }
+
+    @Test
+    fun codexDollarSuggestsOnlySkillsAndIgnoresUnknownVariables() {
+        val codexCmds =
+            listOf(
+                SlashCommand("compact", "压缩上下文", ""),
+                SlashCommand("grill-me", "深度访谈", "", kind = "skill"),
+                SlashCommand("simplify", "精简代码", "", kind = "skill"),
+            )
+        show(harness = Harnesses.CODEX, customCommands = codexCmds)
+        field.performTextInput("\$")
+        compose.onAllNodesWithText("\$compact").assertCountEquals(0)
+        compose.onAllNodesWithText("/compact").assertCountEquals(0)
+        compose.onNodeWithText("\$grill-me").performClick()
+        field.assertTextEquals("\$grill-me ")
+
+        field.performTextInput("\$HOME")
+        compose.onAllNodesWithText("\$grill-me").assertCountEquals(0)
+        compose.onAllNodesWithText("\$simplify").assertCountEquals(0)
     }
 }

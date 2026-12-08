@@ -58,9 +58,10 @@ struct QueueStrip: View {
     }
 }
 
-/// 输入栏上方的斜杠命令提示（同手机版 SlashSuggestions）：「/命令」和参数提示一行，说明在下一行；点一下换掉光标处的那个词。
+/// 输入栏上方的斜杠命令提示（同手机版 SlashSuggestions）：「/命令」或「$技能」和参数提示一行，说明在下一行；点一下换掉光标处的那个词。
 struct SlashList: View {
     let commands: [SlashCommand]
+    var trigger: String = "/"
     let pick: (SlashCommand) -> Void
 
     var body: some View {
@@ -80,7 +81,7 @@ struct SlashList: View {
     private func row(_ command: SlashCommand) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text("/" + command.name).font(.subheadline.weight(.medium)).foregroundStyle(.tint)
+                Text(trigger + command.name).font(.subheadline.weight(.medium)).foregroundStyle(.tint)
                 if !command.argumentHint.isEmpty {
                     Text(command.argumentHint).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }

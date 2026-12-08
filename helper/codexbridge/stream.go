@@ -73,6 +73,8 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		b.Emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.SessionID()})
 	case "account/rateLimits/updated":
 		b.onRateLimitsUpdated(params)
+	case "skills/changed":
+		go b.reloadSkillsAndEmit()
 	case "error":
 		b.onErrorNotification(params)
 	}

@@ -80,3 +80,42 @@ func TestSuggestOrdersPrefixFirst(t *testing.T) {
 		t.Fatalf("前缀是空的全列：%+v", got)
 	}
 }
+
+func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {
+	// 非 Codex 引擎不认 $
+	if _, ok := SlashAtFor("$gr", 3, "claude"); ok {
+		t.Fatal("claude 不应触发 $ 提示")
+	}
+	if _, ok := SlashAtFor("$gr", 3, "agy"); ok {
+		t.Fatal("agy 不应触发 $ 提示")
+	}
+
+	s, ok := SlashAtFor("请用 $gr", 6, "codex")
+	if !ok || s.TriggerChar() != '$' || s.Prefix != "gr" {
+		t.Fatalf("codex $ 识别不对：%+v ok=%v", s, ok)
+	}
+	out, at := s.Complete("请用 $gr", "grill-me")
+	if out != "请用 $grill-me " || at != len([]rune(out)) {
+		t.Fatalf("$ 补全不对：%q at=%d", out, at)
+	}
+
+	cmds := []Command{
+		{Name: "compact", Description: "压缩"},
+		{Name: "grill-me", Description: "追问", Kind: "skill"},
+		{Name: "simplify", Description: "精简", Kind: "skill"},
+	}
+	local := SettingsCommandsFor("codex")
+	// / 同时列出内置命令、技能与本地命令
+	if got := SuggestFor(cmds, Slash{Trigger: '/', Prefix: ""}, local...); len(got) != 4 {
+		t.Fatalf("/ 应列出内置+技能+本地：%+v", got)
+	}
+	// $ 只列出技能，不列出内置命令与本地命令
+	dollarAll := SuggestFor(cmds, Slash{Trigger: '$', Prefix: ""}, local...)
+	if len(dollarAll) != 2 || dollarAll[0].Name != "grill-me" || dollarAll[1].Name != "simplify" {
+		t.Fatalf("$ 应只列技能：%+v", dollarAll)
+	}
+	// $HOME 匹配不到任何技能，返回空列表（防 shell 变量误触）
+	if got := SuggestFor(cmds, Slash{Trigger: '$', Prefix: "home"}, local...); len(got) != 0 {
+		t.Fatalf("$HOME 不应返回候选：%+v", got)
+	}
+}

@@ -239,3 +239,36 @@ func TestSlashSettingsPreserveNormalSendAndEdit(t *testing.T) {
 		t.Fatalf("编辑请求：%v", got)
 	}
 }
+
+func TestCodexDollarSkillSuggestionsAndShellVarPassthrough(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"harness":"codex","process":true,"commands":[` +
+		`{"name":"compact","description":"压缩上下文"},` +
+		`{"name":"grill-me","description":"深度访谈","kind":"skill"},` +
+		`{"name":"simplify","description":"精简代码","kind":"skill"}]`)
+	f.click(t, "消息")
+
+	// Codex 下打 / 同时列内置命令与技能
+	f.tt.Type("/")
+	f.see(t, "/compact", "/grill-me", "/simplify")
+	f.tt.Key(0, ui.KeyBackspace)
+
+	// 打 $ 只列技能且显示 $ 前缀，不列内置 /compact 与本地 /config
+	f.tt.Type("$")
+	f.see(t, "$grill-me", "$simplify")
+	f.notSee(t, "$compact", "/compact", "$config", "/config")
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.app.pane.draft != "$grill-me " {
+		t.Fatalf("$ 补全结果 = %q，要 \"$grill-me \"", f.app.pane.draft)
+	}
+
+	// 输入不匹配技能的 shell 变量 $HOME 时，不拦截回车，直接发送
+	f.tt.Type("$HOME")
+	f.notSee(t, "$grill-me")
+	f.tt.Key(0, ui.KeyEnter)
+	if got := f.sent("conv.send"); len(got) != 1 || !strings.Contains(got[0], `"text":"$grill-me $HOME"`) {
+		t.Fatalf("$HOME 应直接发出：%+v", got)
+	}
+}

@@ -58,6 +58,10 @@ type bridge struct {
 
 	sessMu sync.Mutex
 
+	skillsMu    sync.RWMutex
+	skills      []codexSkill
+	skillByName map[string]codexSkill
+
 	title         string
 	currentModel  string
 	defaultModel  string
@@ -159,6 +163,7 @@ func (b *bridge) start() error {
 		return fmt.Errorf("codex initialize: %w", err)
 	}
 	b.loadModels()
+	b.loadSkills()
 	return nil
 }
 
@@ -443,10 +448,7 @@ func (b *bridge) controlInitialize(reqID string) {
 		if len(models) == 0 {
 			models = json.RawMessage(`[]`)
 		}
-		cmds := []map[string]any{
-			{"name": "compact", "description": "Compact conversation context"},
-			{"name": "review", "description": "Run code review on current changes"},
-		}
+		cmds := b.buildCommandsList()
 		resp := map[string]any{
 			"models":                  models,
 			"commands":                cmds,
@@ -957,21 +959,37 @@ func (b *bridge) runReviewTurn(t *turnState) {
 	})
 }
 
-// buildUserInputs 把 Zeta 入站文本与 base64 图片转为 codex app-server 的 UserInput 数组（text / localImage）。
+// buildUserInputs 把 Zeta 入站文本与 base64 图片转为 codex app-server 的 UserInput 数组（text / localImage / skill）。
 func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string) []map[string]any {
 	out := make([]map[string]any, 0, len(notes)+len(blocks))
 	for _, n := range notes {
 		out = append(out, map[string]any{"type": "text", "text": n})
 	}
+	seenSkills := map[string]bool{}
+	var attachedSkills []codexSkill
 	for _, blk := range blocks {
 		switch blk.Kind {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
+			for _, sk := range b.matchSkillsInText(blk.Text) {
+				key := strings.ToLower(sk.Name)
+				if !seenSkills[key] {
+					seenSkills[key] = true
+					attachedSkills = append(attachedSkills, sk)
+				}
+			}
 		case "image":
 			if p, err := b.writeTempImage(blk.MediaType, blk.Data); err == nil {
 				out = append(out, map[string]any{"type": "localImage", "path": p})
 			}
 		}
+	}
+	for _, sk := range attachedSkills {
+		out = append(out, map[string]any{
+			"type": "skill",
+			"name": sk.Name,
+			"path": sk.Path,
+		})
 	}
 	return out
 }

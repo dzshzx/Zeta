@@ -114,9 +114,14 @@ data class RemoteImage(val url: String) : ImageRef {
         get() = "u:$url"
 }
 
-/** Claude Code 报告的一个斜杠命令或技能。 */
+/** 后端引擎报告的一个斜杠命令或技能（[kind] 为 "skill" 表示技能）。 */
 @Immutable
-data class SlashCommand(val name: String, val description: String, val argumentHint: String)
+data class SlashCommand(
+    val name: String,
+    val description: String,
+    val argumentHint: String,
+    val kind: String = "",
+)
 
 /** 斜杠命令清单：核心 conv.state 里的 commands（Claude Code 在 initialize 的应答里报的那份）。没有名字的项跳过。 */
 fun parseSlashCommands(list: JsonArray): List<SlashCommand> = list.mapNotNull {

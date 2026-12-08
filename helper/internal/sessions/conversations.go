@@ -74,7 +74,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			SessionImage:   func(file, ref string) (conv.Image, error) { return ConvImage(e, file, ref) },
 			SessionTitles:  func(cwd string) []string { return SessionTitles(e, cwd) },
 			Windows:        windows,
-			Commands:       conv.NewCommandStore(CommandsFile(e)),
+			Commands:       conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
 			Home:           e.Home,
 			FileVersion:    FileVersionOf,
 		},
