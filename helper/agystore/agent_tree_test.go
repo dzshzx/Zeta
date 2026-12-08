@@ -641,3 +641,183 @@ func TestAgentTreeNodeStartedAtFallbackWithoutFirstStepTimestamp(t *testing.T) {
 		t.Fatalf("缺失 firstStepAt 时应回退 UpdatedAt：started=%d updated=%d", snap.Nodes[0].StartedAt, snap.Nodes[0].UpdatedAt)
 	}
 }
+
+func TestAgentTreeRetryableAPIErrorAndStepErrorSeparation(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "64000000-0000-4000-8000-000000000001"
+	retryChild := "64000000-0000-4000-8000-000000000002"
+	genericErrChild := "64000000-0000-4000-8000-000000000003"
+	plannerErrChild := "64000000-0000-4000-8000-000000000004"
+
+	writeSubagentReg(t, agyDir, rootID, retryChild, "DeepCoder", "Retry Worker", "SUBAGENT_STATE_ALIVE", 1)
+	writeSubagentReg(t, agyDir, rootID, genericErrChild, "research", "Generic Err Worker", "SUBAGENT_STATE_ALIVE", 2)
+	writeSubagentReg(t, agyDir, rootID, plannerErrChild, "research", "Planner Err Worker", "SUBAGENT_STATE_ALIVE", 3)
+
+	base := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	clock := base
+	setTranscript := func(id string, lines ...string) {
+		p := writeTestTranscript(t, agyDir, id, lines...)
+		if err := os.Chtimes(p, clock, clock); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. retryChild: 真实可自动退避重试的 API error (attempt 1)
+	setTranscript(retryChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T09:00:10Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): upstream reset"}`,
+	)
+	// 2. genericErrChild: GENERIC status="ERROR" 且 error 为空、content 含 429
+	setTranscript(genericErrChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=fetch\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T09:00:05Z","tool_calls":[{"id":"g1","name":"run_command","args":{}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"ERROR","created_at":"2026-12-08T09:00:10Z","error":"","content":"Created At: 2026-12-08T09:00:10Z\nEncountered error: HTTP 429 quota exceeded"}`,
+	)
+	// 3. plannerErrChild: 无 tool_calls 的 PLANNER_RESPONSE status="ERROR"
+	setTranscript(plannerErrChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=plan\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"ERROR","created_at":"2026-12-08T09:00:10Z","error":"transient planner failure"}`,
+	)
+
+	r := NewAgentTreeReader(nil, func() time.Time { return clock })
+
+	// t0 + 10s（静置窗内）：三个节点都保持 running，plannerErrChild 不误判为 completed，retryChild 不触发告警
+	clock = base.Add(10 * time.Second)
+	s10 := r.ReadSummary(agyDir, rootID)
+	for _, id := range []string{retryChild, genericErrChild, plannerErrChild} {
+		n, ok := s10.NodeByID(id)
+		if !ok || n.Status != sessionproto.AgentNodeRunning || n.Failure != nil {
+			t.Fatalf("t+10s 节点 %s 状态异常: %+v", id, n)
+		}
+	}
+	if s10.AlertCount != 0 {
+		t.Fatalf("t+10s 不应产生告警: %+v", s10.Alerts)
+	}
+
+	// 追加 attempt 2 并推进至 t0 + 90s（超过 60s 静置窗）：
+	// - retryChild 仍为 running 且无告警（可重试报错不触发静置告警也不判失败）
+	// - genericErrChild 与 plannerErrChild 仅挂 Failure 用于告警，不触发不可逆 AgentNodeFailed
+	setTranscript(retryChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T09:00:10Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): upstream reset"}`,
+		`{"step_index":2,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T09:01:00Z","error":"  API error (attempt 2): transport error (Unavailable, HTTP 503): still retrying  "}`,
+		`{"step_index":3,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:01:10Z","content":"periodic reminder"}`,
+	)
+	clock = base.Add(90 * time.Second)
+	s90 := r.ReadSummary(agyDir, rootID)
+	rn, _ := s90.NodeByID(retryChild)
+	if rn.Status != sessionproto.AgentNodeRunning || rn.Failure != nil {
+		t.Fatalf("attempt 2 + SYSTEM_SDK 后 retryChild 应保持 running 且无告警: %+v", rn)
+	}
+	gn, _ := s90.NodeByID(genericErrChild)
+	if gn.Status != sessionproto.AgentNodeRunning || gn.Failure == nil || gn.Failure.Kind != "quota" {
+		t.Fatalf("GENERIC status=ERROR 超时后应保留 running 并从 content 回退归类 quota 告警: %+v", gn)
+	}
+	pn, _ := s90.NodeByID(plannerErrChild)
+	if pn.Status != sessionproto.AgentNodeRunning || pn.Failure == nil || pn.Failure.Kind != "error" {
+		t.Fatalf("PLANNER_RESPONSE status=ERROR 超时后应保留 running 并带步骤告警: %+v", pn)
+	}
+	if prog := r.InspectProgress(agyDir, rootID, genericErrChild); !prog.Running || prog.Stopped != "" {
+		t.Fatalf("普通步骤 ERROR 超时不应杀死后台任务: %+v", prog)
+	}
+
+	// retryChild 最终退避成功并完工
+	clock = base.Add(150 * time.Second)
+	setTranscript(retryChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T09:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T09:00:10Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): upstream reset"}`,
+		`{"step_index":2,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T09:01:00Z","error":"API error (attempt 2): transport error (Unavailable, HTTP 503): still retrying"}`,
+		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T09:02:00Z","content":"Recovered and completed."}`,
+	)
+	sDone := r.ReadSummary(agyDir, rootID)
+	rnDone, _ := sDone.NodeByID(retryChild)
+	if rnDone.Status != sessionproto.AgentNodeCompleted || rnDone.Failure != nil || rnDone.Summary != "Recovered and completed." {
+		t.Fatalf("retryChild 恢复完工状态异常: %+v", rnDone)
+	}
+}
+
+func TestAgentTreeSystemSDKDoesNotMaskLastStepOrTimestamp(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "65000000-0000-4000-8000-000000000001"
+	childID := "65000000-0000-4000-8000-000000000002"
+
+	writeSubagentReg(t, agyDir, rootID, childID, "research", "SDK Test Worker", "SUBAGENT_STATE_ALIVE", 1)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T10:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=go\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T10:00:10Z","error":"fatal model crash"}`,
+		`{"step_index":2,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T10:05:00Z","content":"periodic sdk reminder"}`,
+	)
+	// 父会话在 10:01:00Z 收到报错通知（早于 SYSTEM_SDK 的 10:05:00Z，晚于真实末步 10:00:10Z）
+	writeAgentMessage(t, agyDir, rootID, "err-child.json", map[string]any{
+		"id": "err-child", "sender": "system", "recipient": rootID,
+		"timestamp": "2026-12-08T10:01:00Z",
+		"content":   `The subagent SDK Test Worker with id "` + childID + `" encountered an error: fatal model crash`,
+	})
+
+	cache := NewSharedCache()
+	tr, _ := cache.ReadTranscriptSummary(agyDir, childID)
+	if tr == nil || tr.Steps != 3 || tr.LastStepAt != "2026-12-08T10:00:10Z" || tr.Last.Type != "ERROR_MESSAGE" {
+		t.Fatalf("SYSTEM_SDK 不应覆盖 LastStepAt 或末步类型，且应计入步数: %+v", tr)
+	}
+
+	r := NewAgentTreeReader(cache, func() time.Time { return time.Date(2026, 12, 8, 10, 6, 0, 0, time.UTC) })
+	snap := r.ReadSummary(agyDir, rootID)
+	n, _ := snap.NodeByID(childID)
+	if n.Status != sessionproto.AgentNodeFailed || n.Failure == nil || n.Failure.Text != "fatal model crash" {
+		t.Fatalf("SYSTEM_SDK 不应掩盖报错导致误恢复: %+v", n)
+	}
+	prog, ok := r.ProgressFromSnapshot(agyDir, rootID, childID, snap)
+	wantErrAt := time.Date(2026, 12, 8, 10, 1, 0, 0, time.UTC)
+	if !ok || prog.Stopped != SubagentFailed || !prog.ErrorAt.Equal(wantErrAt) {
+		t.Fatalf("ProgressFromSnapshot 应同步 messages/*.json 报错时间 %v，实际 %+v", wantErrAt, prog)
+	}
+}
+
+func TestAgentTreeHistoricalNoticeDoesNotStopFreshUndiskedChild(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "66000000-0000-4000-8000-000000000001"
+	oldChild := "66000000-0000-4000-8000-000000000002"
+	newChild := "66000000-0000-4000-8000-000000000003"
+
+	now := time.Now().UTC()
+	noticeAt := now.Add(-5 * time.Minute)
+	oldStepAt := now.Add(-6 * time.Minute)
+
+	writeSubagentReg(t, agyDir, rootID, oldChild, "research", "Old Worker", "SUBAGENT_STATE_ALIVE", 1)
+	writeTestTranscript(t, agyDir, oldChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"`+oldStepAt.Format(time.RFC3339)+`","content":"<SYSTEM_MESSAGE>\n[Message] content=old\n</SYSTEM_MESSAGE>"}`,
+	)
+	writeAgentMessage(t, agyDir, rootID, "notice-old.json", map[string]any{
+		"id": "notice-old", "sender": "system", "recipient": rootID,
+		"timestamp": noticeAt.Format(time.RFC3339),
+		"content":   "[Notice] All your subagents and background tasks have been stopped due to user force cancellation.",
+	})
+
+	// 新派发的子代理刚写入 subagents/<newChild>.json（mtime 晚于历史全停通知），transcript 与 DB 行尚未落盘
+	regPath := writeSubagentReg(t, agyDir, rootID, newChild, "DeepCoder", "Fresh Worker", "SUBAGENT_STATE_ALIVE", 5)
+	regTime := now.Add(-10 * time.Second)
+	if err := os.Chtimes(regPath, regTime, regTime); err != nil {
+		t.Fatal(err)
+	}
+
+	r := NewAgentTreeReader(nil, func() time.Time { return now })
+	snap := r.ReadSummary(agyDir, rootID)
+	oldNode, _ := snap.NodeByID(oldChild)
+	newNode, _ := snap.NodeByID(newChild)
+	if oldNode.Status != sessionproto.AgentNodeStopped {
+		t.Fatalf("历史节点应保持 stopped: %+v", oldNode)
+	}
+	if newNode.Status != sessionproto.AgentNodeRunning {
+		t.Fatalf("全停通知后新派发未落盘节点不应被误杀为 stopped: %+v", newNode)
+	}
+
+	// 验证 ProgressFromSnapshot 与 FindSubagent 对 SubagentStopped 的映射
+	prog, ok := r.ProgressFromSnapshot(agyDir, rootID, oldChild, snap)
+	if !ok || prog.Stopped != SubagentStopped {
+		t.Fatalf("全停节点应产出 SubagentStopped，实际 %+v", prog)
+	}
+	found, fOK := r.FindSubagent(agyDir, "", oldChild, []string{rootID})
+	if !fOK || !found.Meta.Stopped || found.Meta.Failed || found.Meta.Finished {
+		t.Fatalf("FindSubagent 对 SubagentStopped 应置 Meta.Stopped=true: ok=%v meta=%+v", fOK, found.Meta)
+	}
+}

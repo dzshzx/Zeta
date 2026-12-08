@@ -826,3 +826,67 @@ func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
 		t.Fatalf("alpha 写入新步骤后应清除报错恢复 working：alpha=%#v working=%d", m3["alpha"], s3.WorkingCount)
 	}
 }
+
+func TestSwarmReaderMessagesSignalsAndRetryableErrors(t *testing.T) {
+	const (
+		coordID = "59484fb8-e546-44ff-bcc3-b24e1c5cbf71"
+		retryID = "b7bf66b7-9073-48c4-9f85-40ebeb98eb71"
+		fatalID = "053cc6a0-0011-482d-8186-067e768c0071"
+		msgErr  = "153cc6a0-0011-482d-8186-067e768c0072"
+		noticeW = "253cc6a0-0011-482d-8186-067e768c0073"
+	)
+	agyDir := t.TempDir()
+	sdir := swarmDirPath(agyDir, coordID)
+	writeTestFile(t, filepath.Join(sdir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"sw-msg"}`)
+	writeTestFile(t, filepath.Join(sdir, "members.json"), `{
+		"title": "Msg Signals",
+		"members": {
+			"coordinator": {"conversation_id":"`+coordID+`","role":"coordinator","wake_mode":"mentions"},
+			"retry-w": {"conversation_id":"`+retryID+`","role":"worker","wake_mode":"working"},
+			"fatal-w": {"conversation_id":"`+fatalID+`","role":"worker","wake_mode":"working"},
+			"msg-err-w": {"conversation_id":"`+msgErr+`","role":"worker","wake_mode":"working"},
+			"notice-w": {"conversation_id":"`+noticeW+`","role":"worker","wake_mode":"working"}
+		}
+	}`)
+	base := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
+	writeTestFile(t, TranscriptPath(agyDir, coordID), `{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T11:00:00Z","content":"wait"}`+"\n")
+	writeTestFile(t, TranscriptPath(agyDir, retryID), `{"step_index":0,"type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T11:03:00Z","error":"API error (attempt 1): transport error (Unavailable, HTTP 503): retry"}`+"\n")
+	writeTestFile(t, TranscriptPath(agyDir, fatalID), `{"step_index":0,"type":"ERROR_MESSAGE","status":"ERROR","created_at":"2026-12-08T11:03:00Z","error":"fatal upstream failure"}`+"\n")
+	writeTestFile(t, TranscriptPath(agyDir, msgErr), `{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T11:00:05Z","tool_calls":[{"name":"read_file","args":{}}]}`+"\n")
+	writeTestFile(t, TranscriptPath(agyDir, noticeW), `{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T11:00:05Z","tool_calls":[{"name":"read_file","args":{}}]}`+"\n")
+
+	msgDir := messagesDirPath(agyDir, coordID)
+	writeTestFile(t, filepath.Join(msgDir, "err.json"), `{
+		"id":"err","sender":"system","recipient":"`+coordID+`",
+		"timestamp":"2026-12-08T11:01:00Z",
+		"content":"The subagent msg-err-w encountered an error: RESOURCE_EXHAUSTED 429",
+		"sourceMetadata":{"conversationId":"`+msgErr+`"}
+	}`)
+	writeTestFile(t, filepath.Join(msgDir, "stop.json"), `{
+		"id":"stop","sender":"system","recipient":"`+coordID+`",
+		"timestamp":"2026-12-08T11:02:00Z",
+		"content":"[Notice] All your subagents and background tasks have been stopped."
+	}`)
+
+	r := NewSwarmReader(func() time.Time { return base.Add(5 * time.Minute) })
+	snap := r.Read(agyDir, coordID)
+	byName := map[string]SwarmMemberDetail{}
+	for _, m := range snap.Members {
+		byName[m.Name] = m
+	}
+	if byName["retry-w"].Status != "working" || byName["retry-w"].Failure != nil {
+		t.Fatalf("API error (attempt 1) 应保持 working 且无告警: %+v", byName["retry-w"])
+	}
+	if byName["fatal-w"].Status != "waiting" || byName["fatal-w"].Failure == nil || byName["fatal-w"].Failure.Kind != "error" {
+		t.Fatalf("非重试 ERROR_MESSAGE 应脱离 working 转为 waiting 并告警: %+v", byName["fatal-w"])
+	}
+	if byName["msg-err-w"].Status != "waiting" || byName["msg-err-w"].Failure == nil || byName["msg-err-w"].Failure.Kind != "quota" {
+		t.Fatalf("messages/*.json 系统报错应使成员脱离 working 并归类 quota: %+v", byName["msg-err-w"])
+	}
+	if byName["notice-w"].Status != "waiting" {
+		t.Fatalf("messages/*.json 全停通知应使未恢复成员转为 waiting: %+v", byName["notice-w"])
+	}
+	if snap.WorkingCount != 1 {
+		t.Fatalf("仅 retry-w 仍在工作中，WorkingCount = %d, want 1", snap.WorkingCount)
+	}
+}

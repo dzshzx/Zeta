@@ -475,7 +475,7 @@ func extractThinkingHeading(thinking string) string {
 // 同时返回是否为 swarm_wait 引起的等待休眠。
 // trailingGenericStatuses 按倒序收集其后的 GENERIC 状态，下标 len-1-wait 对应第 wait 个调用的结果。
 func evalPlannerTurnEnded(step swarmTranscriptStep, trailingGenericStatuses []string) (idle, swarmWait bool) {
-	if step.Status == "RUNNING" {
+	if step.Status == "RUNNING" || step.Status == "ERROR" {
 		return false, false
 	}
 	if len(step.ToolCalls) == 0 {
@@ -552,6 +552,12 @@ type transcriptSummaryAcc struct {
 }
 
 func (a *transcriptSummaryAcc) recordLast(step swarmTranscriptStep, tailOffset int) {
+	if step.StepIndex != nil && *step.StepIndex >= 0 {
+		a.steps = max(a.steps, *step.StepIndex+1+tailOffset)
+	}
+	if step.Type == "SYSTEM_MESSAGE" && step.Source == "SYSTEM_SDK" {
+		return
+	}
 	if a.lastStepAt == "" && step.CreatedAt != "" {
 		a.lastStepAt = step.CreatedAt
 	}
@@ -559,14 +565,15 @@ func (a *transcriptSummaryAcc) recordLast(step swarmTranscriptStep, tailOffset i
 	if a.hasLast {
 		return
 	}
-	if step.StepIndex != nil && *step.StepIndex >= 0 {
-		a.steps = max(a.steps, *step.StepIndex+1+tailOffset)
+	errText := oneLineText(step.Error, 240)
+	if errText == "" && step.Type == "GENERIC" && step.Status == "ERROR" {
+		errText = oneLineText(step.Content, 240)
 	}
 	a.hasLast = true
 	a.last = transcriptLastStep{
 		Type:   step.Type,
 		Status: step.Status,
-		Error:  oneLineText(step.Error, 240),
+		Error:  errText,
 	}
 }
 

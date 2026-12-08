@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -67,6 +69,9 @@ type SharedCache struct {
 
 	scanMu sync.Mutex
 	scans  map[string]*scanCacheEntry
+
+	msgMu    sync.Mutex
+	msgNodes map[string]*nodeMessagesCache
 }
 
 // NewSharedCache 构造供多个读取器共享的底层缓存组件。
@@ -77,6 +82,7 @@ func NewSharedCache() *SharedCache {
 		transcripts: map[string]*transcriptCacheEntry{},
 		dirs:        map[string]*dirListEntry{},
 		scans:       map[string]*scanCacheEntry{},
+		msgNodes:    map[string]*nodeMessagesCache{},
 	}
 }
 
@@ -419,6 +425,7 @@ func applyIncrementalScanLine(agyDir, sessionID string, line []byte, state *tran
 					rawArgs:   cur.tool.Args,
 					childID:   cid,
 					output:    st.genericOutput(),
+					createdAt: st.CreatedAt,
 				})
 			}
 		}
@@ -475,17 +482,109 @@ func (c *SharedCache) ReadSwarmMemberIDs(agyDir, sessionID string) map[string]bo
 	return out
 }
 
+// DeleteMessages 移除指定节点消息目录的缓存项。
+func (c *SharedCache) DeleteMessages(msgDir string) {
+	c.msgMu.Lock()
+	delete(c.msgNodes, msgDir)
+	c.msgMu.Unlock()
+}
+
+func (c *SharedCache) getOrCreateMsgNode(msgDir string) *nodeMessagesCache {
+	c.msgMu.Lock()
+	defer c.msgMu.Unlock()
+	if nc := c.msgNodes[msgDir]; nc != nil {
+		return nc
+	}
+	if len(c.msgNodes) >= agentMsgCacheMaxNodes {
+		clear(c.msgNodes)
+	}
+	nc := &nodeMessagesCache{msgs: map[string]*cachedAgentMsg{}}
+	c.msgNodes[msgDir] = nc
+	return nc
+}
+
+func (c *SharedCache) readNodeMessages(msgDir string, includeBodies bool) ([]*cachedAgentMsg, map[string]bool, fsutil.FileStat) {
+	names, exists := c.ReadDirJSONNames(msgDir)
+	if !exists {
+		return nil, nil, fsutil.FileStat{}
+	}
+	nc := c.getOrCreateMsgNode(msgDir)
+
+	var readMap map[string]bool
+	var readStat fsutil.FileStat
+	if includeBodies {
+		readMap, readStat = readNodeReadMap(nc, filepath.Join(msgDir, "read.json"))
+	}
+
+	// 筛出尚未缓存（或曾以轻量模式跳过正文预览、现需补读预览）的不可变消息文件
+	var needRead []string
+	var cached []*cachedAgentMsg
+	nc.mu.Lock()
+	for _, name := range names {
+		if name == "read.json" {
+			continue
+		}
+		if hit := nc.msgs[name]; hit != nil && (!includeBodies || !hit.deferred) {
+			cached = append(cached, hit)
+			continue
+		}
+		needRead = append(needRead, name)
+	}
+	nc.mu.Unlock()
+
+	if len(needRead) == 0 {
+		return cached, readMap, readStat
+	}
+
+	// 磁盘 I/O 全部在锁外执行
+	loaded := make(map[string]*cachedAgentMsg, len(needRead))
+	for _, name := range needRead {
+		path := filepath.Join(msgDir, name)
+		var m *cachedAgentMsg
+		if includeBodies {
+			m = parseAgentMessageFile(path, name)
+		} else {
+			m = probeAgentMessageSignals(path, name)
+		}
+		loaded[name] = m
+		cached = append(cached, m)
+	}
+
+	nc.mu.Lock()
+	for name, m := range loaded {
+		nc.msgs[name] = m
+	}
+	nc.mu.Unlock()
+	return cached, readMap, readStat
+}
+
 // ---------------------------------------------------------------------------
 // 公共失败归类与卡顿告警原语（SwarmReader 与 AgentTreeReader 共用）
 // ---------------------------------------------------------------------------
 
-// resolveStepFailure 根据 transcript 尾读摘要判断最后一步是否进入稳定失败态（ERROR_MESSAGE 或静置超过阈值的 ERROR）。
+var retryableAPIErrorRe = regexp.MustCompile(`^API error \(attempt \d+\):`)
+
+// isRetryableAPIError 识别 agy 在退避重试期间写入 transcript.jsonl 的瞬时 API 重试报错。
+func isRetryableAPIError(text string) bool {
+	return retryableAPIErrorRe.MatchString(strings.TrimSpace(text))
+}
+
+// hasTerminalTranscriptError 判断记录尾部摘要是否停留在不可自动重试的 ERROR_MESSAGE 终态失败。
+func hasTerminalTranscriptError(tr *transcriptSummary) bool {
+	return tr != nil && !tr.Unreadable && tr.HasLast && tr.Last.Type == "ERROR_MESSAGE" && !isRetryableAPIError(tr.Last.Error)
+}
+
+// resolveStepFailure 根据 transcript 尾读摘要判断最后一步是否进入失败/告警态（非重试型 ERROR_MESSAGE 或静置超过阈值的 ERROR）。
 func resolveStepFailure(tr *transcriptSummary, now time.Time) (*sessionproto.AgentFailure, time.Time) {
 	if tr == nil || !tr.HasLast {
 		return nil, time.Time{}
 	}
 	modelErr := tr.Last.Type == "ERROR_MESSAGE"
-	if !modelErr {
+	if modelErr {
+		if isRetryableAPIError(tr.Last.Error) {
+			return nil, time.Time{}
+		}
+	} else {
 		if tr.Last.Status != "ERROR" || tr.MtimeNs <= 0 {
 			return nil, time.Time{}
 		}

@@ -127,6 +127,12 @@ func TestAgentTreeSharedHelpers(t *testing.T) {
 	if ClassifyAgentFailure("") != nil {
 		t.Fatal("empty failure text should return nil")
 	}
+	if ClassifyAgentFailure("   \t\n ") != nil {
+		t.Fatal("whitespace-only failure text should return nil")
+	}
+	if f := ClassifyAgentFailure("  network timeout \n"); f == nil || f.Kind != "error" || f.Text != "network timeout" {
+		t.Fatalf("ClassifyAgentFailure(trimmed) = %+v", f)
+	}
 	for _, text := range []string{"429 Too Many Requests", "rate limit", "RESOURCE_EXHAUSTED", "quota exceeded", "API overloaded"} {
 		f := ClassifyAgentFailure(text)
 		if f == nil || f.Kind != "quota" || f.Text != text {

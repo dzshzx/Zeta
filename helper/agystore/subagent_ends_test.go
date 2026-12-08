@@ -277,3 +277,28 @@ func TestSubagentEndsRewriteAndAtomicReplace(t *testing.T) {
 		t.Fatalf("原子替换后应读到 subA killed: %+v", third)
 	}
 }
+
+func TestSubagentEndsSQLiteSpaceTimestampRecovery(t *testing.T) {
+	const (
+		parentID = "aaaaaaaa-0000-4000-8000-000000000088"
+		childID  = "c8c8c8c8-0000-4000-8000-000000000088"
+	)
+	agyDir := t.TempDir()
+	// 模拟 timestamp 为非时间占位时回退用带空格的 st.CreatedAt 解析，以及 resolveSubagentStop 兼容 SQLite 空格分隔时间格式
+	writeTestTranscript(t, agyDir, parentID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08 10:00:00.500000+00:00","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=invalid sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Worker (self) with id \"`+childID+`\" encountered an error and has either stopped or failed to start execution: rate limit\n</SYSTEM_MESSAGE>"}`,
+	)
+	ends := parentSubagentEnds(agyDir, parentID)
+	e, ok := ends.errors[childID]
+	if !ok || e.at.IsZero() {
+		t.Fatalf("applyErrors 应能回退解析带空格的 created_at 时间戳: %+v", ends.errors)
+	}
+	stop := resolveSubagentStop(nil, ends, childID, "2026-12-08 10:05:00.123456+00:00")
+	if stop.stopped != "" {
+		t.Fatalf("SQLite 空格分隔时间戳晚于报错时应识别为已恢复，实际 %+v", stop)
+	}
+	stopBefore := resolveSubagentStop(nil, ends, childID, "2026-12-08 09:59:00+00:00")
+	if stopBefore.stopped != SubagentFailed {
+		t.Fatalf("早于报错的时间戳应保留 SubagentFailed，实际 %+v", stopBefore)
+	}
+}

@@ -514,15 +514,15 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 
 // settleSubagentCall 按 invoke_subagent 的结果文字定已登记的子代理任务：后台派发的交给异步轮询，同步的就此结束。
 func (b *bridge) settleSubagentCall(tr *trackedTool, resText string) {
+	if tr.failed {
+		b.finishActiveTask(tr.subagentID, "failed", "")
+		return
+	}
 	if isAsyncSubagentLaunch(resText) {
 		b.markAsyncSubagent(tr.subagentID)
 		return
 	}
-	status := "completed"
-	if tr.failed {
-		status = "failed"
-	}
-	b.finishActiveTask(tr.subagentID, status, "")
+	b.finishActiveTask(tr.subagentID, "completed", "")
 }
 
 // emitToolResult 发出已完成的调用 callID 的结果：文字、图（存到磁盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
