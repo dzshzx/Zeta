@@ -41,15 +41,16 @@ type State struct {
 	// Steering：立即插话发出去了，还没有结果。
 	Steering bool `json:"steering"`
 	// Model、Effort 是这个对话指定的（nil 是用默认），ReportedModel 是 Claude Code 报的。
-	Model         *string                `json:"model"`
-	Effort        *string                `json:"effort"`
-	Agent         *string                `json:"agent"`
-	ExtraDirs     []string               `json:"extra_dirs"`
-	Sandbox       bool                   `json:"sandbox"`
-	Artifacts     []coreapi.ArtifactInfo `json:"artifacts"`
-	Swarm         *coreapi.SwarmState    `json:"swarm"`
-	ReportedModel string                 `json:"reported_model"`
-	Mode          Mode                   `json:"mode"`
+	Model         *string                 `json:"model"`
+	Effort        *string                 `json:"effort"`
+	Agent         *string                 `json:"agent"`
+	ExtraDirs     []string                `json:"extra_dirs"`
+	Sandbox       bool                    `json:"sandbox"`
+	Artifacts     []coreapi.ArtifactInfo  `json:"artifacts"`
+	Swarm         *coreapi.SwarmState     `json:"swarm"`
+	AgentTree     *coreapi.AgentTreeState `json:"agent_tree"`
+	ReportedModel string                  `json:"reported_model"`
+	Mode          Mode                    `json:"mode"`
 	// AllowAll 是 Antigravity 对话的「本对话全部放行」；Claude Code 的对话没有（nil）。
 	AllowAll *AllowAll `json:"allow_all"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
@@ -140,10 +141,10 @@ func (s State) StatusIn(locale string) string {
 	return locales.Msg{Key: s.StatusCode, Args: s.StatusArgs}.InOr(locale, s.Status)
 }
 
-// AgentTask 是后台任务清单里 Agent 调用 toolUseID 发起的那个子代理；不在清单里时 ok 为假。
+// AgentTask 是后台任务清单里 Agent 调用 toolUseID（或任务 ID）对应的子代理；不在清单里时 ok 为假。
 func (s State) AgentTask(toolUseID string) (t tasks.Task, ok bool) {
 	for _, t := range s.Tasks {
-		if t.Kind == tasks.KindAgent && t.ToolUseID == toolUseID {
+		if t.Kind == tasks.KindAgent && (t.ToolUseID == toolUseID || (toolUseID != "" && t.ID == toolUseID)) {
 			return t, true
 		}
 	}
@@ -166,14 +167,224 @@ func (s State) CanEnd() bool {
 	return s.Process || s.Blocked
 }
 
-// HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务或协同工作板工作中成员）。
+// HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在运行中的后台任务、执行树节点或协同工作板工作中成员）。
 func (s State) HasRunningWork() bool {
-	return s.Busy || len(s.Prompts) > 0 || s.RunningTasks() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
+	return s.Busy || len(s.Prompts) > 0 || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
 }
 
 // EndNeedsConfirm 报告手动结束对话前是否需要二次确认：正在进行或被外部占用时需要确认，本端托管且空闲时直接结束。
 func (s State) EndNeedsConfirm() bool {
 	return s.Blocked || s.HasRunningWork()
+}
+
+// CoveredTaskIDs 返回已被执行树根节点或协同工作板成员覆盖的任务 ID 集合；两者均无有效 ID 时返回 nil。
+func (s State) CoveredTaskIDs() map[string]bool {
+	var n int
+	if s.AgentTree != nil {
+		n += len(s.AgentTree.Roots)
+	}
+	if s.Swarm != nil {
+		n += len(s.Swarm.Members)
+	}
+	if n == 0 {
+		return nil
+	}
+	covered := make(map[string]bool, n)
+	if s.AgentTree != nil {
+		for _, r := range s.AgentTree.Roots {
+			if r.ID != "" {
+				covered[r.ID] = true
+			}
+		}
+	}
+	if s.Swarm != nil {
+		for _, m := range s.Swarm.Members {
+			if m.ConversationID != "" {
+				covered[m.ConversationID] = true
+			}
+		}
+	}
+	if len(covered) == 0 {
+		return nil
+	}
+	return covered
+}
+
+// HasExtraTasks 报告 s.Tasks 中是否存在未被执行树根节点或协同工作板成员覆盖的普通任务，无额外堆分配。
+func (s State) HasExtraTasks() bool {
+	if len(s.Tasks) == 0 {
+		return false
+	}
+	if s.AgentTree == nil && s.Swarm == nil {
+		return true
+	}
+	for _, t := range s.Tasks {
+		if !isTaskCovered(t, s.AgentTree, s.Swarm) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTaskCovered(t tasks.Task, tree *coreapi.AgentTreeState, swarm *coreapi.SwarmState) bool {
+	if tree != nil {
+		for _, r := range tree.Roots {
+			if r.ID != "" && (r.ID == t.ID || (t.ToolUseID != "" && r.ID == t.ToolUseID)) {
+				return true
+			}
+		}
+	}
+	if swarm != nil {
+		for _, m := range swarm.Members {
+			if m.ConversationID != "" && (m.ConversationID == t.ID || (t.ToolUseID != "" && m.ConversationID == t.ToolUseID)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ExtraTasks 返回 s.Tasks 中未被执行树根节点或协同工作板成员覆盖的普通任务，保持原有顺序；无覆盖时直接返回原切片。
+func (s State) ExtraTasks() []tasks.Task {
+	if len(s.Tasks) == 0 {
+		return s.Tasks
+	}
+	covered := s.CoveredTaskIDs()
+	if len(covered) == 0 {
+		return s.Tasks
+	}
+	var out []tasks.Task
+	for i, t := range s.Tasks {
+		if covered[t.ID] || (t.ToolUseID != "" && covered[t.ToolUseID]) {
+			if out == nil {
+				out = make([]tasks.Task, 0, len(s.Tasks)-1)
+				out = append(out, s.Tasks[:i]...)
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, t)
+		}
+	}
+	if out == nil {
+		return s.Tasks
+	}
+	return out
+}
+
+// ActiveBackgroundCount 返回按代理 ID 去重后的活跃后台计数（非代理任务 + 去重后的在跑子代理/协同成员/执行树节点）。
+func (s State) ActiveBackgroundCount() int {
+	if !s.Process && len(s.Tasks) == 0 {
+		return 0
+	}
+	treeActive := 0
+	if s.Process && s.AgentTree != nil {
+		treeActive = s.AgentTree.ActiveCount
+	}
+	if len(s.Tasks) == 0 && (s.Swarm == nil || s.Swarm.WorkingCount <= 0) {
+		return treeActive
+	}
+	swarmIDs := swarmConversationIDs(s.Swarm)
+	treeRootStatus := activeTreeRootStatus(s.Process, s.AgentTree)
+	activeAgents := map[string]bool{}
+	nonAgent := countRunningTasks(s.Tasks, treeActive, treeRootStatus, swarmIDs, activeAgents)
+	nonAgent += countWorkingSwarm(s.Process, s.Swarm, treeActive, treeRootStatus, activeAgents)
+	return nonAgent + treeActive + len(activeAgents)
+}
+
+func swarmConversationIDs(swarm *coreapi.SwarmState) map[string]bool {
+	if swarm == nil || len(swarm.Members) == 0 {
+		return nil
+	}
+	ids := make(map[string]bool, len(swarm.Members))
+	for _, m := range swarm.Members {
+		if m.ConversationID != "" {
+			ids[m.ConversationID] = true
+		}
+	}
+	return ids
+}
+
+func activeTreeRootStatus(process bool, tree *coreapi.AgentTreeState) map[string]string {
+	if !process || tree == nil || len(tree.Roots) == 0 {
+		return nil
+	}
+	roots := make(map[string]string, len(tree.Roots))
+	for _, r := range tree.Roots {
+		roots[r.ID] = r.Status
+	}
+	return roots
+}
+
+func resolveTaskAgentID(t tasks.Task, treeRootStatus map[string]string, swarmIDs map[string]bool) (agentID, treeStatus string, inTree, inSwarm bool) {
+	if st, ok := treeRootStatus[t.ID]; ok {
+		return t.ID, st, true, swarmIDs[t.ID]
+	}
+	if t.ToolUseID != "" {
+		if st, ok := treeRootStatus[t.ToolUseID]; ok {
+			return t.ToolUseID, st, true, swarmIDs[t.ToolUseID]
+		}
+	}
+	if swarmIDs[t.ID] {
+		return t.ID, "", false, true
+	}
+	if t.ToolUseID != "" && swarmIDs[t.ToolUseID] {
+		return t.ToolUseID, "", false, true
+	}
+	return t.ID, "", false, false
+}
+
+func countRunningTasks(list []tasks.Task, treeActive int, treeRootStatus map[string]string, swarmIDs, activeAgents map[string]bool) int {
+	nonAgent := 0
+	for _, t := range list {
+		if !t.Running() {
+			continue
+		}
+		agentID, st, inTree, inSwarm := resolveTaskAgentID(t, treeRootStatus, swarmIDs)
+		isAgent := t.Kind == tasks.KindAgent || t.Type == "local_agent" || inTree || inSwarm
+		if !isAgent {
+			nonAgent++
+			continue
+		}
+		if treeActive > 0 && inTree && (st == sessionproto.AgentNodeRunning || st == sessionproto.AgentNodeWaiting) {
+			continue
+		}
+		if agentID == "" {
+			agentID = t.ToolUseID
+		}
+		if agentID != "" {
+			activeAgents[agentID] = true
+		} else {
+			nonAgent++
+		}
+	}
+	return nonAgent
+}
+
+func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, treeRootStatus map[string]string, activeAgents map[string]bool) int {
+	if !process || swarm == nil || swarm.WorkingCount <= 0 {
+		return 0
+	}
+	if len(swarm.Members) == 0 {
+		if treeActive == 0 {
+			return swarm.WorkingCount
+		}
+		return 0
+	}
+	for _, m := range swarm.Members {
+		if m.Role == "coordinator" || m.Status != "working" {
+			continue
+		}
+		id := m.ConversationID
+		if id == "" {
+			id = "swarm:" + m.Name
+		}
+		if treeActive > 0 && treeRootStatus[id] == sessionproto.AgentNodeRunning {
+			continue
+		}
+		activeAgents[id] = true
+	}
+	return 0
 }
 
 // ModelOption 是模型菜单里的一项：Claude Code 或 Antigravity 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。

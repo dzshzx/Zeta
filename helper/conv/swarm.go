@@ -90,14 +90,11 @@ type swarmHost struct {
 
 // swarmObserver 管一个对话的协同工作板慢变状态、看板订阅者与统一的磁盘轮询定时器，只在对话的 goroutine 里读写。
 type swarmObserver struct {
+	diskPoller
 	host     swarmHost
 	state    *sessionproto.SwarmState
 	toolIDs  map[string]bool
 	watchers map[int]*swarmWatcher
-	reading  bool
-	readGen  uint64
-	timer    *time.Timer
-	interval time.Duration
 }
 
 func newSwarmObserver(h swarmHost) swarmObserver {
@@ -109,17 +106,27 @@ func (s *swarmObserver) view() *sessionproto.SwarmState {
 	return sessionproto.CloneSwarm(s.state)
 }
 
-// workingCount 返回当前存活进程下正在工作的 swarm 成员数。
-// 托管进程退出后所有成员进程随之终止，因此进程不在时记为 0，避免已结束的历史会话阻止空闲回收或误报后台任务。
-func (s *swarmObserver) workingCount() int {
+// workingAgentIDs 返回当前存活进程下正在工作的 swarm 成员标识集合（供去重活跃计数）。
+func (s *swarmObserver) workingAgentIDs() []string {
 	if s.state == nil || s.host.context == nil {
-		return 0
+		return nil
 	}
 	hasProc, _, _ := s.host.context()
-	if !hasProc {
-		return 0
+	if !hasProc || s.state.WorkingCount == 0 {
+		return nil
 	}
-	return s.state.WorkingCount
+	var ids []string
+	for _, m := range s.state.Members {
+		if m.Role == "coordinator" || m.Status != "working" {
+			continue
+		}
+		if m.ConversationID != "" {
+			ids = append(ids, m.ConversationID)
+		} else if m.Name != "" {
+			ids = append(ids, "swarm:"+m.Name)
+		}
+	}
+	return ids
 }
 
 func (s *swarmObserver) readSnapshot() *sessionproto.SwarmSnapshot {
@@ -214,12 +221,15 @@ func (s *swarmObserver) unwatch(client int) {
 	delete(s.watchers, client)
 }
 
-func (s *swarmObserver) stopPoll() {
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
+func (s *swarmObserver) workingCount() int {
+	if s.state == nil || s.host.context == nil {
+		return 0
 	}
-	s.interval = 0
+	hasProc, _, _ := s.host.context()
+	if !hasProc {
+		return 0
+	}
+	return s.state.WorkingCount
 }
 
 // pollInterval 返回当前应采用的 swarm 磁盘轮询间隔：
@@ -257,33 +267,7 @@ func firstPositive(ds ...time.Duration) time.Duration {
 }
 
 func (s *swarmObserver) syncPoll() {
-	interval, ok := s.pollInterval()
-	if !ok {
-		s.stopPoll()
-		return
-	}
-	if s.reading {
-		return
-	}
-	if s.timer != nil {
-		if s.interval == interval {
-			return
-		}
-		s.stopPoll()
-	}
-	var t *time.Timer
-	t = time.AfterFunc(interval, func() {
-		s.host.do(func() {
-			if s.timer != t {
-				return
-			}
-			s.timer = nil
-			s.interval = 0
-			s.readAsync()
-		})
-	})
-	s.timer = t
-	s.interval = interval
+	s.diskPoller.syncPoll(s.host.do, s.pollInterval, s.readAsync)
 }
 
 func (s *swarmObserver) readAsync() {
@@ -291,22 +275,23 @@ func (s *swarmObserver) readAsync() {
 		return
 	}
 	session, read := s.host.session(), s.host.reader()
-	gen := s.readGen
-	s.reading = true
-	s.host.bgAdd(1)
-	go func() {
-		defer s.host.bgDone()
-		snap := read(session)
-		s.host.do(func() {
-			s.reading = false
+	var snap *sessionproto.SwarmSnapshot
+	s.diskPoller.startAsync(
+		s.host.do,
+		s.host.bgAdd,
+		s.host.bgDone,
+		func() {
+			snap = read(session)
+		},
+		func(gen uint64) {
 			if gen == s.readGen && session == s.host.session() {
 				if s.applySnapshot(snap) && s.host.onChanged != nil {
 					s.host.onChanged()
 				}
 			}
 			s.syncPoll()
-		})
-	}()
+		},
+	)
 }
 
 // applySnapshot 用最新磁盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
@@ -633,5 +618,7 @@ func subagentMetaEqual(a, b *SubagentMeta) bool {
 		a.AgentType == b.AgentType &&
 		a.Description == b.Description &&
 		a.Model == b.Model &&
-		a.Stopped == b.Stopped
+		a.Finished == b.Finished &&
+		a.Stopped == b.Stopped &&
+		a.Failed == b.Failed
 }

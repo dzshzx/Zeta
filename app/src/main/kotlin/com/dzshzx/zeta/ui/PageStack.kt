@@ -56,6 +56,9 @@ sealed interface AppPage {
     /** 协同工作板看板页：查看对话（key）的 Antigravity `/swarm` 只读看板。 */
     @Serializable data class SwarmBoard(val conversation: String) : AppPage
 
+    /** 多代理执行树与 `/boost` 看板页：查看对话（key）的执行树阶段与汇报流。 */
+    @Serializable data class AgentTreeBoard(val conversationKey: String) : AppPage
+
     /** 对话产物页：对话（key）里 Antigravity 写下的文件。 */
     @Serializable data class Artifacts(val conversation: String) : AppPage
 }

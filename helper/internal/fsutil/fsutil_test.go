@@ -3,6 +3,7 @@ package fsutil
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,5 +165,71 @@ func TestRealPathResolvesLikeTheOldHelper(t *testing.T) {
 	}
 	if NormPath("//a/./b/../c/") != "//a/c" || NormPath("///a") != "/a" || NormPath("/a/..") != "/" {
 		t.Error("NormPath")
+	}
+}
+
+func TestTextTruncationAndFirstLine(t *testing.T) {
+	if got := TruncateRunes("中文测试", 4); got != "中文测试" {
+		t.Fatalf("TruncateRunes exact = %q", got)
+	}
+	if got := TruncateRunes("中文测试啊", 4); got != "中文测试…" {
+		t.Fatalf("TruncateRunes clipped = %q", got)
+	}
+	if got, trunc := ClipPreview("abc", 3); got != "abc" || trunc {
+		t.Fatalf("ClipPreview exact = (%q, %v)", got, trunc)
+	}
+	if got, trunc := ClipPreview("abcd", 3); got != "abc…" || !trunc {
+		t.Fatalf("ClipPreview clipped = (%q, %v)", got, trunc)
+	}
+	if got, trunc := ClipPreview("abcd", 0); got != "abcd" || trunc {
+		t.Fatalf("ClipPreview non-positive = (%q, %v)", got, trunc)
+	}
+	if got := FirstLine("  第一行 \n第二行\n第三行"); got != "第一行" {
+		t.Fatalf("FirstLine = %q", got)
+	}
+}
+
+func TestSafePathSegmentAndResolveContainedPath(t *testing.T) {
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "a\x00b"} {
+		if IsSafePathSegment(bad) {
+			t.Errorf("IsSafePathSegment(%q) = true, want false", bad)
+		}
+	}
+	for _, ok := range []string{"abc-123", "msg.v1", "a..b"} {
+		if !IsSafePathSegment(ok) {
+			t.Errorf("IsSafePathSegment(%q) = false, want true", ok)
+		}
+	}
+
+	root := t.TempDir()
+	base := filepath.Join(root, "base")
+	outside := filepath.Join(root, "outside.txt")
+	inside := filepath.Join(base, "sub", "ok.txt")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inside, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkOut := filepath.Join(base, "escape.txt")
+	if err := os.Symlink(outside, linkOut); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ResolveContainedPath(base, inside)
+	if err != nil || !strings.HasSuffix(got, filepath.Join("sub", "ok.txt")) {
+		t.Fatalf("ResolveContainedPath(inside) = (%q, %v)", got, err)
+	}
+	if _, err := ResolveContainedPath(base, filepath.Join(base, "missing.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ResolveContainedPath(missing) err = %v, want os.ErrNotExist", err)
+	}
+	if _, err := ResolveContainedPath(base, linkOut); !errors.Is(err, ErrPathOutsideBase) {
+		t.Fatalf("ResolveContainedPath(symlink escape) err = %v, want ErrPathOutsideBase", err)
+	}
+	if _, err := ResolveContainedPath(base, base); !errors.Is(err, ErrPathOutsideBase) {
+		t.Fatalf("ResolveContainedPath(base itself) err = %v, want ErrPathOutsideBase", err)
 	}
 }

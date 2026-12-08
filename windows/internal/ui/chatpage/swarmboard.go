@@ -51,7 +51,6 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 }
 
 func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
-	k := widget.Of(c)
 	members, channels := v.filterMeta(board)
 
 	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
@@ -64,14 +63,7 @@ func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 					swarmFilterChip(c, memberName, selected, func() { v.setFilter(memberName, v.filterChannel) })
 				}
 			})
-			prevFollow := v.followLatest
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, locales.SwarmFollowLatest()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-				widget.Switch(c, &v.followLatest).Label(locales.SwarmFollowLatest())
-			})
-			if v.followLatest != prevFollow {
-				v.setFollowLatest(v.followLatest)
-			}
+			boardFollowLatestSwitch(c, &v.followLatest, v.setFollowLatest)
 		})
 		if len(channels) > 0 {
 			swarmChannelFilterRow(c, v, channels)
@@ -225,41 +217,13 @@ func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, boa
 			}
 		})
 		list.Grow(1).MinHeight(0).Padding(4, 0, 24, 0).Label(locales.SwarmMessagesListLabel())
-		syncSwarmFollowState(v, len(msgs))
-		swarmBackToLatestOverlay(c, v, len(msgs))
-	})
-}
-
-func syncSwarmFollowState(v *swarmView, rows int) {
-	if rows == 0 {
-		return
-	}
-	first, last := v.msgList.Visible()
-	if last < first {
-		return
-	}
-	if v.msgList.AtEnd() {
-		v.scrollPending = false
-		return
-	}
-	if v.followLatest && !v.scrollPending {
-		v.followLatest = false
-		v.msgList.FollowEnd = false
-	}
-}
-
-func swarmBackToLatestOverlay(c *ui.Context, v *swarmView, rows int) {
-	if rows == 0 || v.followLatest {
-		return
-	}
-	first, last := v.msgList.Visible()
-	if last < first || v.msgList.AtEnd() {
-		return
-	}
-	ui.Row(c.Key("swarm-back-to-latest")).Absolute().Left(0).Right(0).Bottom(12).Justify(ui.Center).PassThrough().
-		Children(func() {
-			widget.FloatingButton(c, widget.IconArrowDown, locales.SwarmBackToLatest()).OnClick(func() { v.setFollowLatest(true) })
+		if len(msgs) > 0 {
+			syncBoardFollowState(&v.msgList, &v.followLatest, &v.scrollPending)
+		}
+		boardBackToLatestOverlay(c, boardShowBackToLatest(&v.msgList, len(msgs), v.followLatest), locales.SwarmBackToLatest(), func() {
+			v.setFollowLatest(true)
 		})
+	})
 }
 
 func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, omitted int) {
@@ -286,15 +250,9 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m c
 		}
 		fill = k.PrimaryText.Alpha(alpha)
 	}
-	seg := widget.CardSegment(ui.Column(c.Key(m.Seq)), k, fill, first, last)
-	seg.Children(func() {
-		if !first {
-			ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
-		}
-		ui.Column(c).FillWidth().Padding(12, 16).Gap(6).Children(func() {
-			swarmMessageHeader(c, m)
-			a.swarmMessageBody(c, p, v, m)
-		})
+	boardMessageSegment(c, strconv.Itoa(m.Seq), fill, first, last, func() {
+		swarmMessageHeader(c, m)
+		a.swarmMessageBody(c, p, v, m)
 	})
 }
 

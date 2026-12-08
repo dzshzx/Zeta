@@ -1,0 +1,257 @@
+package mobile
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/egoist/mygo/i18n"
+)
+
+const agentTreeMessageTimeout = 15 * time.Second
+
+// 多代理执行树看板只读读取（agent_tree）与节点间消息全文按需拉取（agent_tree.message）：
+// 界面先通过 watch {kind: "agent_tree", on: true} 订阅，推送到达时经 WatchedRev 与 seq 通知 changed，
+// 界面再调 agent_tree 取投影并本地化好的看板快照；展开截断汇报时按需调 agent_tree.message。
+
+type (
+	agentTreeParams struct {
+		// NodeID 可选：非空时按节点 ID 筛选汇报流。
+		NodeID string `json:"node_id,omitempty"`
+	}
+	agentTreeMessageParams struct {
+		ConvID    string `json:"conv_id,omitempty"`
+		NodeID    string `json:"node_id"`
+		MessageID string `json:"message_id"`
+	}
+)
+
+// ChatAgentTreeRoot 是对话慢变状态里的单个顶层子代理根节点摘要。
+type ChatAgentTreeRoot struct {
+	coreapi.AgentTreeRootSummary
+	StatusText string `json:"statusText"`
+	StageKind  string `json:"stageKind,omitempty"`
+}
+
+// ChatAgentTree 是对话状态里的多代理执行树慢变摘要（Chat.AgentTree）。
+type ChatAgentTree struct {
+	Mode         string              `json:"mode"` // "boost" | "tree"
+	BoostKind    string              `json:"boostKind,omitempty"`
+	Title        string              `json:"title,omitempty"`
+	HasNonSwarm  bool                `json:"hasNonSwarm"`
+	TotalNodes   int                 `json:"totalNodes"`
+	ActiveCount  int                 `json:"activeCount,omitempty"`
+	AlertCount   int                 `json:"alertCount,omitempty"`
+	ActiveLabel  string              `json:"activeLabel,omitempty"`
+	ActiveAction string              `json:"activeAction,omitempty"`
+	Roots        []ChatAgentTreeRoot `json:"roots"`
+}
+
+// chatAgentTree 把核心的 conv.state.agent_tree 投影为移动端慢变摘要（roots 至少是空数组）。
+func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, locale string) *ChatAgentTree {
+	if s == nil {
+		return nil
+	}
+	mode, boostKind := chat.AgentTreeModeFromState(s)
+	roots := make([]ChatAgentTreeRoot, len(s.Roots))
+	for i, r := range s.Roots {
+		roots[i] = ChatAgentTreeRoot{
+			AgentTreeRootSummary: r,
+			StatusText:           chat.AgentTreeStatusText(r.Status, locale),
+			StageKind:            chat.BoostStageKindOf(r.TypeName),
+		}
+	}
+	return &ChatAgentTree{
+		Mode:         mode,
+		BoostKind:    boostKind,
+		Title:        chat.AgentTreeTitle(mode, boostKind, "", locale),
+		HasNonSwarm:  chat.HasNonSwarmAgentTree(s, swarm),
+		TotalNodes:   s.TotalNodes,
+		ActiveCount:  s.ActiveCount,
+		AlertCount:   s.AlertCount,
+		ActiveLabel:  s.ActiveLabel,
+		ActiveAction: s.ActiveAction,
+		Roots:        roots,
+	}
+}
+
+// AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段与模型显示名已按界面语言填好。
+type AgentTreeNodeView struct {
+	coreapi.AgentTreeNode
+	StageKind         string `json:"stageKind,omitempty"`
+	StageLabel        string `json:"stageLabel,omitempty"`
+	StatusText        string `json:"statusText"`
+	DisplayStatusText string `json:"displayStatusText"`
+	ModelName         string `json:"modelName,omitempty"`
+	Terminated        bool   `json:"terminated,omitempty"`
+	AlertSeverity     string `json:"alertSeverity,omitempty"`
+	DurationMs        int64  `json:"durationMs,omitempty"`
+}
+
+// BoostRoundView 是移动端 /boost 流水线的单个执行轮次视图。
+type BoostRoundView struct {
+	Index  int                 `json:"index"`
+	Label  string              `json:"label"`
+	Stages []AgentTreeNodeView `json:"stages"`
+}
+
+// BoostPipelineView 是移动端按协调者投影出的 /boost 流水线视图。
+type BoostPipelineView struct {
+	Kind        string            `json:"kind"`
+	Title       string            `json:"title,omitempty"`
+	Coordinator AgentTreeNodeView `json:"coordinator"`
+	Rounds      []BoostRoundView  `json:"rounds"`
+}
+
+// AgentTreeMessageView 是移动端看板汇报流中的单条预览消息。
+type AgentTreeMessageView struct {
+	coreapi.AgentTreeMessage
+	ShortTime string `json:"shortTime,omitempty"`
+	KindText  string `json:"kindText,omitempty"`
+}
+
+// AgentTreeAlertView 是移动端看板告警视图。
+type AgentTreeAlertView struct {
+	coreapi.AgentTreeAlert
+	Text     string `json:"text"`
+	Severity string `json:"severity,omitempty"`
+}
+
+// AgentTreePage 是 agent_tree 方法的结果：完整投影并本地化好的执行树看板快照。
+type AgentTreePage struct {
+	Watched       bool                   `json:"watched"`
+	Loaded        bool                   `json:"loaded"`
+	Rev           int                    `json:"rev"`
+	SessionID     string                 `json:"sessionId,omitempty"`
+	Mode          string                 `json:"mode"`
+	BoostKind     string                 `json:"boostKind,omitempty"`
+	Title         string                 `json:"title,omitempty"`
+	Subtitle      string                 `json:"subtitle,omitempty"`
+	TotalNodes    int                    `json:"totalNodes"`
+	ActiveCount   int                    `json:"activeCount,omitempty"`
+	AlertCount    int                    `json:"alertCount,omitempty"`
+	TotalMessages int                    `json:"totalMessages,omitempty"`
+	ReadError     string                 `json:"readError,omitempty"`
+	ReadNotice    string                 `json:"readNotice,omitempty"`
+	Stale         bool                   `json:"stale,omitempty"`
+	NodeFilter    string                 `json:"nodeFilter,omitempty"`
+	Nodes         []AgentTreeNodeView    `json:"nodes"`
+	Pipelines     []BoostPipelineView    `json:"pipelines"`
+	Messages      []AgentTreeMessageView `json:"messages"`
+	Alerts        []AgentTreeAlertView   `json:"alerts"`
+}
+
+func init() {
+	convReading("agent_tree", func(c *Core, conv *chat.Conversation, p agentTreeParams) (any, error) {
+		return buildAgentTreePage(conv.AgentTreeBoard(), p.NodeID, i18n.Locale(), c.convModelLists(conv)...), nil
+	})
+	blocking("agent_tree.message", func(c *Core, p agentTreeMessageParams) (any, error) {
+		rawCaller, err := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
+			if ch.Conv == nil {
+				return nil
+			}
+			return c.hub.AgentTreeMessageCaller(ch.Backend, ch.Conv)
+		})
+		if err != nil {
+			return nil, err
+		}
+		caller, _ := rawCaller.(hub.AgentTreeMessageCaller)
+		if caller == nil {
+			return nil, locales.Err(locales.MobileChatNotOpen)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), agentTreeMessageTimeout)
+		defer cancel()
+		return caller(ctx, p.NodeID, p.MessageID)
+	})
+}
+
+func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, modelLists ...[]chat.ModelOption) AgentTreeNodeView {
+	return AgentTreeNodeView{
+		AgentTreeNode:     n.AgentTreeNode,
+		StageKind:         n.StageKind,
+		StageLabel:        chat.AgentTreeStageLabel(n.StageKind, boostKind, locale),
+		StatusText:        chat.AgentTreeStatusText(n.Status, locale),
+		DisplayStatusText: n.DisplayStatusText(locale),
+		ModelName:         chat.ModelName(n.Model, modelLists...),
+		Terminated:        n.Terminated,
+		AlertSeverity:     n.AlertSeverity,
+		DurationMs:        n.DurationMs,
+	}
+}
+
+func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists ...[]chat.ModelOption) AgentTreePage {
+	msgs := locales.In(locale)
+	nodes := make([]AgentTreeNodeView, len(b.Nodes))
+	for i, n := range b.Nodes {
+		nodes[i] = projectAgentTreeNode(n, b.BoostKind, locale, modelLists...)
+	}
+
+	pipelines := make([]BoostPipelineView, len(b.Pipelines))
+	for i, pl := range b.Pipelines {
+		rounds := make([]BoostRoundView, len(pl.Rounds))
+		for j, r := range pl.Rounds {
+			stages := make([]AgentTreeNodeView, len(r.Stages))
+			for k, st := range r.Stages {
+				stages[k] = projectAgentTreeNode(st, pl.Kind, locale, modelLists...)
+			}
+			rounds[j] = BoostRoundView{
+				Index:  r.Index,
+				Label:  msgs.AgentTreeRoundLabel(r.Index),
+				Stages: stages,
+			}
+		}
+		pipelines[i] = BoostPipelineView{
+			Kind:        pl.Kind,
+			Title:       chat.AgentTreeTitle(chat.AgentTreeModeBoost, pl.Kind, pl.Title, locale),
+			Coordinator: projectAgentTreeNode(pl.Coordinator, pl.Kind, locale, modelLists...),
+			Rounds:      rounds,
+		}
+	}
+
+	filter := strings.TrimSpace(nodeID)
+	rawMsgs := b.FilterMessages(filter)
+	messages := make([]AgentTreeMessageView, len(rawMsgs))
+	for i, m := range rawMsgs {
+		messages[i] = AgentTreeMessageView{
+			AgentTreeMessage: m.AgentTreeMessage,
+			ShortTime:        m.ShortTime,
+			KindText:         chat.AgentTreeMessageKindText(m.Kind, locale),
+		}
+	}
+
+	alerts := make([]AgentTreeAlertView, len(b.Alerts))
+	for i, a := range b.Alerts {
+		alerts[i] = AgentTreeAlertView{
+			AgentTreeAlert: a.AgentTreeAlert,
+			Text:           b.AlertText(a.AgentTreeAlert, locale),
+			Severity:       a.Severity,
+		}
+	}
+
+	return AgentTreePage{
+		Watched:       b.Watched,
+		Loaded:        b.Loaded,
+		Rev:           b.Rev,
+		SessionID:     b.SessionID,
+		Mode:          b.Mode,
+		BoostKind:     b.BoostKind,
+		Title:         chat.AgentTreeTitle(b.Mode, b.BoostKind, b.Title, locale),
+		Subtitle:      b.Subtitle(locale),
+		TotalNodes:    b.TotalNodes,
+		ActiveCount:   b.ActiveCount,
+		AlertCount:    b.AlertCount,
+		TotalMessages: b.TotalMessages,
+		ReadError:     b.ReadError,
+		ReadNotice:    b.ReadNotice(locale),
+		Stale:         b.Stale,
+		NodeFilter:    filter,
+		Nodes:         nodes,
+		Pipelines:     pipelines,
+		Messages:      messages,
+		Alerts:        alerts,
+	}
+}

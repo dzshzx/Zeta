@@ -32,57 +32,49 @@ type invokedChildCall struct {
 }
 
 type transcriptUsageEntry struct {
-	stat            fileStat
-	total           [3]int64
-	byModel         map[string][3]int64
-	latestModel     string
-	invokedCalls    []invokedChildCall
-	invokedChildren []string
+	stat         fileStat
+	total        [3]int64
+	byModel      map[string][3]int64
+	latestModel  string
+	invokedCalls []invokedChildCall
 }
 
-type rosterIDsEntry struct {
-	stat fileStat
-	ids  []string
-}
-
-// UsageReader 带 stat 缓存读取 agy 会话及全部后代子会话的磁盘 token 累计。并发安全。
+// UsageReader 结合 AgentTreeReader 公共层与文件 stat 缓存读取 agy 会话及全部后代子会话的磁盘 token 累计。并发安全。
 type UsageReader struct {
-	mu      sync.Mutex
-	files   map[string]*transcriptUsageEntry
-	rosters map[string]*rosterIDsEntry
+	tree  *AgentTreeReader
+	mu    sync.Mutex
+	files map[string]*transcriptUsageEntry
 }
 
-// NewUsageReader 构造带文件 stat 缓存的 agy 用量读取器。
+// NewUsageReader 构造带独立缓存与执行树读取器的 agy 用量读取器。
 func NewUsageReader() *UsageReader {
+	return NewUsageReaderWithTree(NewAgentTreeReader(NewSharedCache(), nil))
+}
+
+// NewUsageReaderWithTree 构造复用外部 AgentTreeReader（及其 SharedCache）的 agy 用量读取器。
+func NewUsageReaderWithTree(tree *AgentTreeReader) *UsageReader {
+	if tree == nil {
+		tree = NewAgentTreeReader(NewSharedCache(), nil)
+	}
 	return &UsageReader{
-		files:   map[string]*transcriptUsageEntry{},
-		rosters: map[string]*rosterIDsEntry{},
+		tree:  tree,
+		files: map[string]*transcriptUsageEntry{},
 	}
 }
 
-// ReadSession 读取主会话 sessionID 与其全部后代子会话（invoke_subagent、/swarm 成员、数据库后代）的磁盘累计用量。
+// ReadSession 读取主会话 sessionID 与其全部后代子会话（subagents 注册表、invoke_subagent、/swarm 成员、数据库后代）的磁盘累计用量。
 func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return nil
 	}
 
 	mainEntry := r.readTranscript(agyDir, sessionID)
-	dbChildren := readDBChildren(agyDir)
-
-	var seeds []string
-	if mainEntry != nil {
-		seeds = append(seeds, mainEntry.invokedChildren...)
+	childModels := map[string][3]int64{}
+	for _, cid := range r.tree.DiscoverDescendantIDs(agyDir, sessionID) {
+		if entry := r.readTranscript(agyDir, cid); entry != nil {
+			mergeModelTokens(childModels, entry.byModel)
+		}
 	}
-	seeds = append(seeds, r.readSwarmMembers(agyDir, sessionID)...)
-	seeds = append(seeds, dbChildren[sessionID]...)
-
-	childModels := walkDescendantUsage(
-		seeds,
-		dbChildren,
-		map[string]bool{sessionID: true},
-		func(cid string) *transcriptUsageEntry { return r.readTranscript(agyDir, cid) },
-		func(cid string) []string { return r.readSwarmMembers(agyDir, cid) },
-	)
 
 	out := &SessionUsage{ChildModels: childModels}
 	if mainEntry != nil {
@@ -140,7 +132,7 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 			if err != nil {
 				return nil, fileStat{}, false
 			}
-			return summarizeTranscriptUsage(agyDir, sessionID, realStat, steps), realStat, true
+			return summarizeTranscriptUsage(agyDir, sessionID, realStat, steps, false), realStat, true
 		},
 	)
 	if !ok {
@@ -149,7 +141,7 @@ func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageE
 	return entry
 }
 
-func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []rawStep) *transcriptUsageEntry {
+func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []rawStep, withCalls bool) *transcriptUsageEntry {
 	entry := &transcriptUsageEntry{
 		stat:    st,
 		byModel: map[string][3]int64{},
@@ -181,10 +173,11 @@ func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []raw
 			addModelTokens(entry.byModel, model, tok)
 		}
 	}
-	for _, c := range collectSubagentCalls(agyDir, sessionID, steps, false) {
-		if IsSessionID(c.childID) {
-			entry.invokedCalls = append(entry.invokedCalls, invokedChildCall{callID: c.callID, childID: c.childID})
-			entry.invokedChildren = append(entry.invokedChildren, c.childID)
+	if withCalls {
+		for _, c := range collectSubagentCalls(agyDir, sessionID, steps, false) {
+			if IsSessionID(c.childID) {
+				entry.invokedCalls = append(entry.invokedCalls, invokedChildCall{callID: c.callID, childID: c.childID})
+			}
 		}
 	}
 	return entry
@@ -192,50 +185,6 @@ func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []raw
 
 func swarmMembersPath(agyDir, sessionID string) string {
 	return filepath.Join(swarmDirPath(agyDir, sessionID), "members.json")
-}
-
-func (r *UsageReader) readSwarmMembers(agyDir, sessionID string) []string {
-	path := swarmMembersPath(agyDir, sessionID)
-	entry, ok := readCachedByStat(
-		&r.mu,
-		r.rosters,
-		path,
-		func(e *rosterIDsEntry) fileStat { return e.stat },
-		func(p string) (*rosterIDsEntry, fileStat, bool) {
-			realStat, ids, loaded := readSwarmMemberIDsFile(p, sessionID)
-			if !loaded {
-				return nil, fileStat{}, false
-			}
-			return &rosterIDsEntry{stat: realStat, ids: ids}, realStat, true
-		},
-	)
-	if !ok {
-		return nil
-	}
-	return entry.ids
-}
-
-func readSwarmMemberIDsFile(path, selfID string) (fileStat, []string, bool) {
-	st, data, _, readErr := readRegularFileBounded(path, maxSwarmMembersBytes)
-	if readErr != "" {
-		return fileStat{}, nil, false
-	}
-	roster, err := parseSwarmRoster(data)
-	if err != nil {
-		return st, nil, true
-	}
-	var ids []string
-	for _, m := range roster.Members {
-		if m != nil && IsSessionID(m.ConversationID) && m.ConversationID != selfID {
-			ids = append(ids, m.ConversationID)
-		}
-	}
-	return st, ids, true
-}
-
-func readSwarmMemberIDsDirect(agyDir, sessionID string) []string {
-	_, ids, _ := readSwarmMemberIDsFile(swarmMembersPath(agyDir, sessionID), sessionID)
-	return ids
 }
 
 func addModelTokens(totals map[string][3]int64, model string, add [3]int64) {
@@ -280,31 +229,27 @@ func emptyHistoryUsage() conv.SessionHistoryUsage {
 func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) conv.SessionHistoryUsage {
 	out := emptyHistoryUsage()
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
-	dbChildren := readDBChildren(agyDir)
 	claimed := map[string]bool{sid: true}
 
-	parent := summarizeTranscriptUsage(agyDir, sid, fileStat{}, steps)
+	parent := summarizeTranscriptUsage(agyDir, sid, fileStat{}, steps, true)
 	out.MainTotal = parent.total
 	for _, call := range parent.invokedCalls {
 		if claimed[call.childID] {
 			continue
 		}
-		totals := sumDescendantTree(agyDir, call.childID, dbChildren, claimed)
+		totals := sumDescendantTree(agyDir, call.childID, claimed)
 		if len(totals) > 0 {
 			out.ByCall[call.callID] = totals
 			mergeModelTokens(out.ChildModels, totals)
 		}
 	}
 
-	// 补齐 /swarm 成员和数据库里记录但未挂在 invoke_subagent 调用上的后代子会话。
-	var extraRoots []string
-	extraRoots = append(extraRoots, readSwarmMemberIDsDirect(agyDir, sid)...)
-	extraRoots = append(extraRoots, dbChildren[sid]...)
-	for _, cid := range extraRoots {
+	// 经 AgentTreeReader 公共底座补齐 /swarm 成员、subagents/*.json 与数据库里未挂在 invoke_subagent 调用上的后代子会话。
+	for _, cid := range defaultAgentTreeReader.DiscoverDescendantIDs(agyDir, sid) {
 		if !IsSessionID(cid) || claimed[cid] {
 			continue
 		}
-		totals := sumDescendantTree(agyDir, cid, dbChildren, claimed)
+		totals := sumDescendantTree(agyDir, cid, claimed)
 		if len(totals) > 0 {
 			mergeModelTokens(out.Unmatched, totals)
 			mergeModelTokens(out.ChildModels, totals)
@@ -313,49 +258,23 @@ func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) con
 	return out
 }
 
-func sumDescendantTree(agyDir, rootID string, dbChildren map[string][]string, claimed map[string]bool) map[string][3]int64 {
-	return walkDescendantUsage(
-		[]string{rootID},
-		dbChildren,
-		claimed,
-		func(cid string) *transcriptUsageEntry {
-			steps, err := readSteps(TranscriptPath(agyDir, cid))
-			if err != nil {
-				return nil
-			}
-			return summarizeTranscriptUsage(agyDir, cid, fileStat{}, steps)
-		},
-		func(cid string) []string { return readSwarmMemberIDsDirect(agyDir, cid) },
-	)
-}
-
-func walkDescendantUsage(
-	seeds []string,
-	dbChildren map[string][]string,
-	seen map[string]bool,
-	readTranscript func(string) *transcriptUsageEntry,
-	readSwarm func(string) []string,
-) map[string][3]int64 {
+func sumDescendantTree(agyDir, rootID string, claimed map[string]bool) map[string][3]int64 {
 	totals := map[string][3]int64{}
-	var queue []string
-	enqueue := func(ids []string) {
-		for _, id := range ids {
-			if IsSessionID(id) && !seen[id] {
-				seen[id] = true
-				queue = append(queue, id)
-			}
-		}
+	if !IsSessionID(rootID) || claimed[rootID] {
+		return totals
 	}
-	enqueue(seeds)
-	for len(queue) > 0 {
-		cid := queue[0]
-		queue = queue[1:]
-		if entry := readTranscript(cid); entry != nil {
-			mergeModelTokens(totals, entry.byModel)
-			enqueue(entry.invokedChildren)
+	ids := append([]string{rootID}, defaultAgentTreeReader.DiscoverDescendantIDs(agyDir, rootID)...)
+	for _, cid := range ids {
+		if !IsSessionID(cid) || claimed[cid] {
+			continue
 		}
-		enqueue(readSwarm(cid))
-		enqueue(dbChildren[cid])
+		claimed[cid] = true
+		steps, err := readSteps(TranscriptPath(agyDir, cid))
+		if err != nil {
+			continue
+		}
+		entry := summarizeTranscriptUsage(agyDir, cid, fileStat{}, steps, false)
+		mergeModelTokens(totals, entry.byModel)
 	}
 	return totals
 }
@@ -784,9 +703,14 @@ func (g *SessionGraph) DescendantsOf(rootID string) []string {
 	return slices.Clone(g.descendants[rootID])
 }
 
-// BuildSessionGraph 结合 conversation_summaries.db、brain/*/.zeta_meta.json、swarm/members.json
-// 与 invoke_subagent 调用边构建完整会话拓扑；当 invokedByParent 为 nil 时会读取本地记录提取 invoke_subagent 边。
+// BuildSessionGraph 结合 AgentTreeReader 公共底座（subagents/*.json 与增量 invoke_subagent 扫描）、
+// swarm/members.json、conversation_summaries.db 与 brain/*/.zeta_meta.json 构建完整会话拓扑；
+// 当 invokedByParent 为 nil 时经共享缓存增量扫描本地记录提取 invoke_subagent 边。
 func BuildSessionGraph(agyDir string, invokedByParent map[string][]ChildSessionRef) *SessionGraph {
+	return buildSessionGraphWithReader(agyDir, invokedByParent, defaultAgentTreeReader)
+}
+
+func buildSessionGraphWithReader(agyDir string, invokedByParent map[string][]ChildSessionRef, tree *AgentTreeReader) *SessionGraph {
 	g := &SessionGraph{
 		parents:     map[string]string{},
 		roots:       map[string]string{},
@@ -797,11 +721,14 @@ func BuildSessionGraph(agyDir string, invokedByParent map[string][]ChildSessionR
 	if agyDir == "" {
 		return g
 	}
+	if tree == nil {
+		tree = defaultAgentTreeReader
+	}
 	allIDs, hasTranscript := collectSessionIDs(agyDir, invokedByParent)
 	addEdge := g.makeEdgeAdder()
 
-	applyInvokedEdges(agyDir, allIDs, hasTranscript, invokedByParent, addEdge)
-	applySwarmEdges(agyDir, allIDs, addEdge)
+	applyInvokedEdges(agyDir, allIDs, hasTranscript, invokedByParent, tree, addEdge)
+	applySwarmEdges(agyDir, allIDs, tree.cache, addEdge)
 	applyDBAndMetaEdges(agyDir, allIDs, addEdge)
 	g.finalizeGraph(allIDs, hasTranscript)
 	return g
@@ -879,6 +806,7 @@ func applyInvokedEdges(
 	allIDs []string,
 	hasTranscript map[string]bool,
 	invokedByParent map[string][]ChildSessionRef,
+	tree *AgentTreeReader,
 	addEdge func(parent, child, agent string),
 ) {
 	if invokedByParent != nil {
@@ -887,31 +815,24 @@ func applyInvokedEdges(
 				addEdge(pid, ref.ChildID, ref.Agent)
 			}
 		}
+		for _, pid := range allIDs {
+			for _, ref := range tree.DirectChildEdges(agyDir, pid, false) {
+				addEdge(ref.ParentID, ref.ChildID, ref.Agent)
+			}
+		}
 		return
 	}
 	for _, pid := range allIDs {
-		if !hasTranscript[pid] {
-			continue
-		}
-		steps, err := readSteps(TranscriptPath(agyDir, pid))
-		if err != nil {
-			continue
-		}
-		for _, c := range collectSubagentCalls(agyDir, pid, steps, false) {
-			lbl := cmp.Or(labelFromCallArgs(DecodeToolArgs(c.rawArgs)), "subagent")
-			addEdge(pid, c.childID, lbl)
+		for _, ref := range tree.DirectChildEdges(agyDir, pid, hasTranscript[pid]) {
+			addEdge(ref.ParentID, ref.ChildID, ref.Agent)
 		}
 	}
 }
 
-func applySwarmEdges(agyDir string, allIDs []string, addEdge func(parent, child, agent string)) {
+func applySwarmEdges(agyDir string, allIDs []string, cache *SharedCache, addEdge func(parent, child, agent string)) {
 	for _, pid := range allIDs {
-		_, data, _, readErr := readRegularFileBounded(swarmMembersPath(agyDir, pid), maxSwarmMembersBytes)
-		if readErr != "" {
-			continue
-		}
-		roster, err := parseSwarmRoster(data)
-		if err != nil {
+		roster, ok := cache.ReadSwarmRoster(agyDir, pid)
+		if !ok {
 			continue
 		}
 		for _, name := range sortedRosterNames(roster) {

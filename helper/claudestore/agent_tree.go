@@ -1,0 +1,1597 @@
+package claudestore
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	claudeDirCacheMaxEntries  = 512
+	claudeMetaCacheMaxEntries = 2048
+	claudeFileCacheMaxEntries = 1024
+	claudeSnapCacheMaxEntries = 256
+	claudeMsgPreviewMaxRunes  = 400
+	claudeSummaryMaxRunes     = 200
+)
+
+type claudeFileStat struct {
+	exists  bool
+	regular bool
+	size    int64
+	mtimeNs int64
+}
+
+func statClaudeFile(path string) claudeFileStat {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return claudeFileStat{}
+	}
+	return claudeFileStat{
+		exists:  true,
+		regular: fi.Mode().IsRegular(),
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+}
+
+func statClaudeDir(dir string) claudeFileStat {
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return claudeFileStat{}
+	}
+	return claudeFileStat{
+		exists:  true,
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+}
+
+type claudeDirCacheEntry struct {
+	stat      claudeFileStat
+	metaNames []string
+}
+
+type claudeAgentMeta struct {
+	AgentType     string `json:"agentType"`
+	Description   string `json:"description"`
+	Model         string `json:"model"`
+	ToolUseID     string `json:"toolUseId"`
+	ParentAgentID string `json:"parentAgentId"`
+	SpawnDepth    int    `json:"spawnDepth"`
+	Finished      bool   `json:"finished"`
+	StoppedByUser bool   `json:"stoppedByUser"`
+}
+
+type claudeMetaCacheEntry struct {
+	stat claudeFileStat
+	meta claudeAgentMeta
+	ok   bool
+}
+
+type claudeSpawnInfo struct {
+	description string
+	preview     string
+	truncated   bool
+	hasPrompt   bool
+	tsMs        int64
+	timeStr     string
+}
+
+type claudeToolResultInfo struct {
+	isError    bool
+	isAsync    bool
+	hasContent bool
+	summary    string
+	tsMs       int64
+}
+
+type claudeSendMsg struct {
+	id        string
+	to        string
+	title     string
+	preview   string
+	truncated bool
+	tsMs      int64
+	timeStr   string
+}
+
+type claudePeerMsg struct {
+	id        string
+	fromName  string
+	preview   string
+	truncated bool
+	tsMs      int64
+	timeStr   string
+}
+
+type claudeTranscriptScan struct {
+	stat                 claudeFileStat
+	offset               int64
+	lineNo               int64
+	model                string
+	steps                int
+	toolUses             int
+	startedAt            int64
+	updatedAt            int64
+	lastActivity         string
+	lastActivityKind     string
+	lastAnswer           string
+	lastAnswerTs         int64
+	lastAnswerTime       string
+	lastStopReason       string
+	lastEventKind        string
+	lastError            string
+	lastUserTs           int64
+	lastInterruptTs      int64
+	hasFirstPrompt       bool
+	firstPromptPreview   string
+	firstPromptTruncated bool
+	firstPromptTs        int64
+	firstPromptTime      string
+	seenMsgIDs           map[string]bool
+	pendingTools         map[string]string
+	pendingToolNames     map[string]string
+	spawns               map[string]claudeSpawnInfo
+	toolResults          map[string]claudeToolResultInfo
+	sendMsgs             []claudeSendMsg
+	peerMsgs             []claudePeerMsg
+}
+
+type claudeTreeSnapEntry struct {
+	subDir     string
+	subDirStat claudeFileStat
+	watchDirs  map[string]claudeFileStat // subDir 为空（无 subagents 目录）时记录待复核目录的 stat，避免轮询反复 ReadDir
+	rootFile   string
+	rootStat   claudeFileStat
+	metaStats  map[string]claudeFileStat
+	jsonlStats map[string]claudeFileStat
+	snap       *sessionproto.AgentTreeSnapshot
+}
+
+type claudeScanCacheEntry struct {
+	committed *claudeTranscriptScan // 止于最后一个 \n 的状态与偏移
+	view      *claudeTranscriptScan // 含本次临时应用的 EOF 未换行完整尾行（无尾行时与 committed 同指针）
+}
+
+// AgentTreeReader 是带文件级 stat 缓存、并发安全的 Claude Code 多层执行树只读读取器。
+// 磁盘 I/O 期间不持锁，避免高频轮询重复全量扫描大文件。
+type AgentTreeReader struct {
+	dirMu    sync.Mutex
+	dirCache map[string]*claudeDirCacheEntry
+
+	metaMu    sync.Mutex
+	metaCache map[string]*claudeMetaCacheEntry
+
+	fileMu    sync.Mutex
+	fileCache map[string]*claudeScanCacheEntry
+
+	snapMu   sync.Mutex
+	snaps    map[string]*claudeTreeSnapEntry
+	rebuilds int
+}
+
+// NewAgentTreeReader 构造 Claude Code 多层执行树读取器。
+func NewAgentTreeReader() *AgentTreeReader {
+	return &AgentTreeReader{
+		dirCache:  map[string]*claudeDirCacheEntry{},
+		metaCache: map[string]*claudeMetaCacheEntry{},
+		fileCache: map[string]*claudeScanCacheEntry{},
+		snaps:     map[string]*claudeTreeSnapEntry{},
+	}
+}
+
+// Read 读取 Claude Code 会话 sessionID 的完整多层执行树快照（含代理间消息预览）；无子代理时返回 nil。
+func (r *AgentTreeReader) Read(projectsDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(projectsDir, sessionID, true)
+}
+
+// ReadSummary 读取 Claude Code 会话 sessionID 的轻量多层执行树快照（不含消息流）；无子代理时返回 nil。
+func (r *AgentTreeReader) ReadSummary(projectsDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(projectsDir, sessionID, false)
+}
+
+func (r *AgentTreeReader) readSession(projectsDir, sessionID string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+	if projectsDir == "" || !fsutil.IsSafePathSegment(sessionID) {
+		return nil
+	}
+	modeBit := "0"
+	if includeMessages {
+		modeBit = "1"
+	}
+	snapKey := filepath.Clean(projectsDir) + "\x00" + sessionID + "\x00" + modeBit
+
+	r.snapMu.Lock()
+	prev := r.snaps[snapKey]
+	r.snapMu.Unlock()
+
+	if prev != nil && canReuseClaudeSnap(prev) {
+		return prev.snap
+	}
+
+	built, entry := r.buildSessionTree(projectsDir, sessionID, includeMessages)
+	r.snapMu.Lock()
+	r.rebuilds++
+	if len(r.snaps) >= claudeSnapCacheMaxEntries {
+		clear(r.snaps)
+	}
+	if entry != nil {
+		r.snaps[snapKey] = entry
+	} else {
+		delete(r.snaps, snapKey)
+	}
+	r.snapMu.Unlock()
+	return built
+}
+
+func collectClaudeNegativeWatchDirs(projectsDir, sessionID string) map[string]claudeFileStat {
+	watch := map[string]claudeFileStat{
+		projectsDir: statClaudeDir(projectsDir),
+	}
+	for _, project := range fsutil.GlobNames(projectsDir, true, nil) {
+		projDir := fsutil.JoinPath(projectsDir, project)
+		watch[projDir] = statClaudeDir(projDir)
+		sessDir := fsutil.JoinPath(projDir, sessionID)
+		if st := statClaudeDir(sessDir); st.exists {
+			watch[sessDir] = st
+		}
+	}
+	return watch
+}
+
+func canReuseClaudeSnap(prev *claudeTreeSnapEntry) bool {
+	if prev == nil {
+		return false
+	}
+	if prev.subDir == "" {
+		if len(prev.watchDirs) == 0 {
+			return false
+		}
+		for dir, want := range prev.watchDirs {
+			if statClaudeDir(dir) != want {
+				return false
+			}
+		}
+		return true
+	}
+	if statClaudeDir(prev.subDir) != prev.subDirStat {
+		return false
+	}
+	if prev.rootFile != "" && statClaudeFile(prev.rootFile) != prev.rootStat {
+		return false
+	}
+	for p, want := range prev.metaStats {
+		if statClaudeFile(p) != want {
+			return false
+		}
+	}
+	for p, want := range prev.jsonlStats {
+		if statClaudeFile(p) != want {
+			return false
+		}
+	}
+	return true
+}
+
+type claudeAgentRecord struct {
+	id        string
+	meta      claudeAgentMeta
+	jsonlPath string
+	scan      *claudeTranscriptScan
+}
+
+type claudeTopology struct {
+	order    []string
+	parentOf map[string]string
+	depthOf  map[string]int
+}
+
+func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includeMessages bool) (*sessionproto.AgentTreeSnapshot, *claudeTreeSnapEntry) {
+	dirs := subagentDirs(projectsDir, []string{sessionID})
+	if len(dirs) == 0 {
+		return nil, &claudeTreeSnapEntry{
+			watchDirs: collectClaudeNegativeWatchDirs(projectsDir, sessionID),
+		}
+	}
+	subDir := dirs[0]
+	subDirStat := statClaudeDir(subDir)
+	metaNames := r.readSubagentMetaNames(subDir, subDirStat)
+	if len(metaNames) == 0 {
+		return nil, &claudeTreeSnapEntry{
+			subDir:     subDir,
+			subDirStat: subDirStat,
+		}
+	}
+
+	rootFile, rootStat := locateClaudeRootFile(subDir)
+	entry := &claudeTreeSnapEntry{
+		subDir:     subDir,
+		subDirStat: subDirStat,
+		rootFile:   rootFile,
+		rootStat:   rootStat,
+		metaStats:  make(map[string]claudeFileStat, len(metaNames)),
+		jsonlStats: make(map[string]claudeFileStat, len(metaNames)),
+	}
+
+	records, rawIDs := r.loadClaudeAgentRecords(subDir, metaNames, entry)
+	if len(records) == 0 {
+		return nil, entry
+	}
+	var rootScan *claudeTranscriptScan
+	if rootStat.exists && rootStat.regular {
+		rootScan = r.readTranscriptScan(rootFile, rootStat)
+	}
+
+	topo := buildClaudeTopology(sessionID, rawIDs, records, rootScan, entry.jsonlStats)
+	scanOf := func(id string) *claudeTranscriptScan {
+		if id == sessionID {
+			return rootScan
+		}
+		if rec := records[id]; rec != nil {
+			return rec.scan
+		}
+		return nil
+	}
+	builtByID, alerts := computeClaudeNodesAndAlerts(sessionID, topo, records, entry.jsonlStats, scanOf)
+	snap := assembleClaudeSnapshot(sessionID, topo, builtByID, alerts, includeMessages, scanOf, records)
+	entry.snap = snap
+	return snap, entry
+}
+
+// locateClaudeRootFile 始终返回预期的父会话 .jsonl 路径及对应 stat（不存在时 exists=false），
+// 使 canReuseClaudeSnap 能感知根 .jsonl 后续新建。
+func locateClaudeRootFile(subDir string) (string, claudeFileStat) {
+	rootFile := filepath.Dir(subDir) + ".jsonl"
+	return rootFile, statClaudeFile(rootFile)
+}
+
+func (r *AgentTreeReader) loadClaudeAgentRecords(
+	subDir string,
+	metaNames []string,
+	entry *claudeTreeSnapEntry,
+) (map[string]*claudeAgentRecord, []string) {
+	records := make(map[string]*claudeAgentRecord, len(metaNames))
+	var rawIDs []string
+	for _, name := range metaNames {
+		agentID := name[len("agent-") : len(name)-len(".meta.json")]
+		if !fsutil.IsSafePathSegment(agentID) {
+			continue
+		}
+		metaPath := filepath.Join(subDir, name)
+		mst := statClaudeFile(metaPath)
+		entry.metaStats[metaPath] = mst
+		meta, ok := r.readMetaCached(metaPath, mst)
+		if !ok {
+			continue
+		}
+		jsonlPath := filepath.Join(subDir, "agent-"+agentID+".jsonl")
+		jst := statClaudeFile(jsonlPath)
+		entry.jsonlStats[jsonlPath] = jst
+		var scan *claudeTranscriptScan
+		if jst.exists && jst.regular {
+			scan = r.readTranscriptScan(jsonlPath, jst)
+		}
+		records[agentID] = &claudeAgentRecord{
+			id:        agentID,
+			meta:      meta,
+			jsonlPath: jsonlPath,
+			scan:      scan,
+		}
+		rawIDs = append(rawIDs, agentID)
+	}
+	return records, rawIDs
+}
+
+func buildClaudeTopology(
+	sessionID string,
+	rawIDs []string,
+	records map[string]*claudeAgentRecord,
+	rootScan *claudeTranscriptScan,
+	jsonlStats map[string]claudeFileStat,
+) claudeTopology {
+	spawnOwner := collectClaudeSpawnOwners(sessionID, rawIDs, records, rootScan)
+	parentOf := resolveClaudeParents(sessionID, rawIDs, records, spawnOwner)
+	childrenOf := groupSortedClaudeChildren(rawIDs, parentOf, records, jsonlStats)
+
+	order := make([]string, 0, len(records))
+	depthOf := map[string]int{sessionID: 0}
+	queue := []string{sessionID}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		for _, ch := range childrenOf[cur] {
+			if _, seen := depthOf[ch]; seen {
+				continue
+			}
+			d := depthOf[cur] + 1
+			if cur == sessionID && records[ch].meta.SpawnDepth > 1 && strings.TrimSpace(records[ch].meta.ParentAgentID) != "" {
+				d = records[ch].meta.SpawnDepth
+			}
+			depthOf[ch] = d
+			order = append(order, ch)
+			queue = append(queue, ch)
+		}
+	}
+	for _, id := range rawIDs {
+		if _, seen := depthOf[id]; !seen {
+			depthOf[id] = 1
+			parentOf[id] = sessionID
+			order = append(order, id)
+		}
+	}
+	return claudeTopology{order: order, parentOf: parentOf, depthOf: depthOf}
+}
+
+func collectClaudeSpawnOwners(
+	sessionID string,
+	rawIDs []string,
+	records map[string]*claudeAgentRecord,
+	rootScan *claudeTranscriptScan,
+) map[string]string {
+	spawnOwner := map[string]string{}
+	if rootScan != nil {
+		for tid := range rootScan.spawns {
+			spawnOwner[tid] = sessionID
+		}
+	}
+	for _, id := range rawIDs {
+		if sc := records[id].scan; sc != nil {
+			for tid := range sc.spawns {
+				spawnOwner[tid] = id
+			}
+		}
+	}
+	return spawnOwner
+}
+
+func resolveClaudeParents(
+	sessionID string,
+	rawIDs []string,
+	records map[string]*claudeAgentRecord,
+	spawnOwner map[string]string,
+) map[string]string {
+	parentOf := make(map[string]string, len(records))
+	for _, id := range rawIDs {
+		m := records[id].meta
+		pid := strings.TrimSpace(m.ParentAgentID)
+		if (pid == "" || pid == id) && m.ToolUseID != "" {
+			if owner := spawnOwner[m.ToolUseID]; owner != "" && owner != id {
+				pid = owner
+			}
+		}
+		if pid == "" || pid == id || (pid != sessionID && records[pid] == nil) {
+			pid = sessionID
+		}
+		parentOf[id] = pid
+	}
+	for _, id := range rawIDs {
+		if hasClaudeCycle(parentOf, sessionID, id) {
+			parentOf[id] = sessionID
+		}
+	}
+	return parentOf
+}
+
+func groupSortedClaudeChildren(
+	rawIDs []string,
+	parentOf map[string]string,
+	records map[string]*claudeAgentRecord,
+	jsonlStats map[string]claudeFileStat,
+) map[string][]string {
+	childrenOf := map[string][]string{}
+	for _, id := range rawIDs {
+		pid := parentOf[id]
+		childrenOf[pid] = append(childrenOf[pid], id)
+	}
+	startOf := func(id string) int64 {
+		rec := records[id]
+		if rec == nil {
+			return 0
+		}
+		if rec.scan != nil && rec.scan.startedAt > 0 {
+			return rec.scan.startedAt
+		}
+		return jsonlStats[rec.jsonlPath].mtimeNs / int64(time.Millisecond)
+	}
+	for pid, list := range childrenOf {
+		slices.SortFunc(list, func(a, b string) int {
+			if c := cmp.Compare(startOf(a), startOf(b)); c != 0 {
+				return c
+			}
+			return cmp.Compare(a, b)
+		})
+		childrenOf[pid] = list
+	}
+	return childrenOf
+}
+
+func claudeScanCutoffTs(sc *claudeTranscriptScan) int64 {
+	if sc == nil {
+		return 0
+	}
+	return max(sc.lastUserTs, sc.lastInterruptTs)
+}
+
+func computeClaudeAncestorCutoffs(
+	sessionID string,
+	topo claudeTopology,
+	scanOf func(string) *claudeTranscriptScan,
+) map[string]int64 {
+	cutoffs := make(map[string]int64, len(topo.order)+1)
+	cutoffs[sessionID] = claudeScanCutoffTs(scanOf(sessionID))
+	for _, id := range topo.order {
+		pid := topo.parentOf[id]
+		cutoffs[id] = max(cutoffs[pid], claudeScanCutoffTs(scanOf(id)))
+	}
+	return cutoffs
+}
+
+func claudeChildRefTs(rec *claudeAgentRecord, pScan *claudeTranscriptScan) int64 {
+	if rec.scan != nil && rec.scan.updatedAt > 0 {
+		return rec.scan.updatedAt
+	}
+	if pScan != nil && rec.meta.ToolUseID != "" {
+		return pScan.spawns[rec.meta.ToolUseID].tsMs
+	}
+	return 0
+}
+
+func computeClaudeNodesAndAlerts(
+	sessionID string,
+	topo claudeTopology,
+	records map[string]*claudeAgentRecord,
+	jsonlStats map[string]claudeFileStat,
+	scanOf func(string) *claudeTranscriptScan,
+) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert) {
+	builtByID := make(map[string]sessionproto.AgentTreeNode, len(topo.order))
+	hasRunningDesc := map[string]bool{}
+	hasWaitingDesc := map[string]bool{}
+	ancestorCutoffTs := computeClaudeAncestorCutoffs(sessionID, topo, scanOf)
+	var alerts []sessionproto.AgentTreeAlert
+
+	for i := len(topo.order) - 1; i >= 0; i-- {
+		id := topo.order[i]
+		rec := records[id]
+		pid := topo.parentOf[id]
+		pScan := scanOf(pid)
+
+		var parentRes claudeToolResultInfo
+		hasParentRes := false
+		if pScan != nil && rec.meta.ToolUseID != "" {
+			parentRes, hasParentRes = pScan.toolResults[rec.meta.ToolUseID]
+		}
+		childRefTs := claudeChildRefTs(rec, pScan)
+		parentStoppedAfter := childRefTs > 0 && ancestorCutoffTs[pid] > childRefTs
+		status, waitReason, failure := computeClaudeNodeStatus(
+			rec.meta, rec.scan, parentRes, hasParentRes, parentStoppedAfter, hasRunningDesc[id], hasWaitingDesc[id],
+		)
+		if status == sessionproto.AgentNodeRunning || hasRunningDesc[id] {
+			hasRunningDesc[pid] = true
+		}
+		if status == sessionproto.AgentNodeWaiting || hasWaitingDesc[id] {
+			hasWaitingDesc[pid] = true
+		}
+
+		node := buildClaudeTreeNode(rec, pid, topo.depthOf[id], jsonlStats[rec.jsonlPath], status, waitReason, failure)
+		builtByID[id] = node
+		if failure != nil {
+			alerts = append(alerts, sessionproto.AgentTreeAlert{
+				ID:     "sys-" + id + "-" + failure.Kind,
+				Kind:   failure.Kind,
+				NodeID: id,
+				Label:  node.Label,
+				Detail: failure.Text,
+			})
+		}
+	}
+	slices.Reverse(alerts)
+	return builtByID, alerts
+}
+
+func buildClaudeTreeNode(
+	rec *claudeAgentRecord,
+	pid string,
+	depth int,
+	st claudeFileStat,
+	status, waitReason string,
+	failure *sessionproto.AgentFailure,
+) sessionproto.AgentTreeNode {
+	m := rec.meta
+	sc := rec.scan
+	label := cmp.Or(strings.TrimSpace(m.Description), strings.TrimSpace(m.AgentType), rec.id)
+	model := strings.TrimSpace(m.Model)
+	trMtime := st.mtimeNs / int64(time.Millisecond)
+
+	var steps, toolUses int
+	var activity, activityKind, summary string
+	var startedAt, updatedAt int64
+	if sc != nil {
+		if sc.model != "" {
+			model = sc.model
+		}
+		steps = sc.steps
+		toolUses = sc.toolUses
+		startedAt = sc.startedAt
+		updatedAt = sc.updatedAt
+		if status == sessionproto.AgentNodeRunning {
+			activity = sc.lastActivity
+			activityKind = sc.lastActivityKind
+		}
+		if sc.lastAnswer != "" {
+			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), claudeSummaryMaxRunes)
+		}
+	}
+	if updatedAt == 0 {
+		updatedAt = trMtime
+	}
+	if startedAt == 0 {
+		startedAt = updatedAt
+	}
+	return sessionproto.AgentTreeNode{
+		ID:              rec.id,
+		ParentID:        pid,
+		Depth:           depth,
+		TypeName:        strings.TrimSpace(m.AgentType),
+		Role:            strings.TrimSpace(m.Description),
+		Label:           label,
+		Model:           model,
+		Status:          status,
+		WaitReason:      waitReason,
+		Steps:           steps,
+		ToolUses:        toolUses,
+		Activity:        activity,
+		ActivityKind:    activityKind,
+		Summary:         summary,
+		Failure:         failure,
+		StartedAt:       startedAt,
+		UpdatedAt:       updatedAt,
+		TranscriptMtime: trMtime,
+	}
+}
+
+func assembleClaudeSnapshot(
+	sessionID string,
+	topo claudeTopology,
+	builtByID map[string]sessionproto.AgentTreeNode,
+	alerts []sessionproto.AgentTreeAlert,
+	includeMessages bool,
+	scanOf func(string) *claudeTranscriptScan,
+	records map[string]*claudeAgentRecord,
+) *sessionproto.AgentTreeSnapshot {
+	outNodes := make([]sessionproto.AgentTreeNode, 0, len(topo.order))
+	labelOf := make(map[string]string, len(topo.order)+1)
+	labelOf[sessionID] = "main"
+	inTree := make(map[string]bool, len(topo.order)+1)
+	inTree[sessionID] = true
+
+	for _, id := range topo.order {
+		n := builtByID[id]
+		outNodes = append(outNodes, n)
+		labelOf[id] = n.Label
+		inTree[id] = true
+	}
+
+	var outMsgs []sessionproto.AgentTreeMessage
+	if includeMessages {
+		outMsgs = assembleClaudeTreeMessages(sessionID, topo, inTree, labelOf, builtByID, scanOf, records)
+	}
+	return sessionproto.NewAgentTreeSnapshot(sessionID, outNodes, outMsgs, alerts, len(outMsgs))
+}
+
+func hasClaudeNonSubagentTool(sc *claudeTranscriptScan) bool {
+	if sc == nil {
+		return false
+	}
+	for _, name := range sc.pendingToolNames {
+		if name != "Agent" && name != "Task" {
+			return true
+		}
+	}
+	return false
+}
+
+func computeClaudeNodeStatus(
+	meta claudeAgentMeta,
+	sc *claudeTranscriptScan,
+	parentRes claudeToolResultInfo,
+	hasParentRes, parentStoppedAfter bool,
+	hasRunningDesc, hasWaitingDesc bool,
+) (status, waitReason string, failure *sessionproto.AgentFailure) {
+	if meta.StoppedByUser {
+		return sessionproto.AgentNodeStopped, "", nil
+	}
+
+	syncDone := hasParentRes && !parentRes.isAsync && (parentRes.hasContent || parentRes.isError)
+	syncErr := hasParentRes && parentRes.isError
+	errText := ""
+	if sc != nil && sc.lastError != "" {
+		errText = sc.lastError
+	} else if syncErr {
+		errText = cmp.Or(parentRes.summary, "subagent error")
+	}
+	if errText != "" {
+		return sessionproto.AgentNodeFailed, "", sessionproto.ClassifyAgentFailure(errText)
+	}
+
+	if hasRunningDesc || hasWaitingDesc {
+		if hasClaudeNonSubagentTool(sc) {
+			return sessionproto.AgentNodeRunning, "", nil
+		}
+		return sessionproto.AgentNodeWaiting, "subagent", nil
+	}
+
+	if meta.Finished || syncDone {
+		return sessionproto.AgentNodeCompleted, "", nil
+	}
+	if sc != nil && len(sc.pendingTools) == 0 && sc.lastEventKind == "assistant_text" && (sc.lastStopReason == "" || sc.lastStopReason == "end_turn") {
+		return sessionproto.AgentNodeCompleted, "", nil
+	}
+	if (sc != nil && sc.lastEventKind == "interrupted") || parentStoppedAfter {
+		return sessionproto.AgentNodeStopped, "", nil
+	}
+	return sessionproto.AgentNodeRunning, "", nil
+}
+
+type claudeMsgBuilder struct {
+	topo    claudeTopology
+	inTree  map[string]bool
+	labelOf map[string]string
+	dedup   map[string]sessionproto.AgentTreeMessage
+}
+
+func (b *claudeMsgBuilder) add(m sessionproto.AgentTreeMessage) {
+	if m.ID == "" || m.Preview == "" {
+		return
+	}
+	if _, exists := b.dedup[m.ID]; !exists {
+		b.dedup[m.ID] = m
+	}
+}
+
+func (b *claudeMsgBuilder) resolveTarget(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if b.inTree[raw] {
+		return raw
+	}
+	for _, id := range b.topo.order {
+		if strings.EqualFold(b.labelOf[id], raw) {
+			return id
+		}
+	}
+	return ""
+}
+
+func (b *claudeMsgBuilder) kindByDepth(fromID, toID string) string {
+	if !b.inTree[fromID] || !b.inTree[toID] {
+		return "message"
+	}
+	return sessionproto.AgentMessageKindByDepth(b.topo.depthOf[fromID], b.topo.depthOf[toID])
+}
+
+func assembleClaudeTreeMessages(
+	rootID string,
+	topo claudeTopology,
+	inTree map[string]bool,
+	labelOf map[string]string,
+	nodes map[string]sessionproto.AgentTreeNode,
+	scanOf func(string) *claudeTranscriptScan,
+	records map[string]*claudeAgentRecord,
+) []sessionproto.AgentTreeMessage {
+	b := &claudeMsgBuilder{
+		topo:    topo,
+		inTree:  inTree,
+		labelOf: labelOf,
+		dedup:   map[string]sessionproto.AgentTreeMessage{},
+	}
+	for _, id := range topo.order {
+		b.appendDelegateAndReport(id, topo.parentOf[id], records[id].meta, nodes[id], scanOf(topo.parentOf[id]), scanOf(id))
+	}
+	b.appendSendAndPeer(rootID, scanOf(rootID))
+	for _, id := range topo.order {
+		b.appendSendAndPeer(id, scanOf(id))
+	}
+
+	out := make([]sessionproto.AgentTreeMessage, 0, len(b.dedup))
+	for _, m := range b.dedup {
+		out = append(out, m)
+	}
+	sessionproto.SortAgentTreeMessages(out)
+	return out
+}
+
+func (b *claudeMsgBuilder) appendDelegateAndReport(
+	id, pid string,
+	m claudeAgentMeta,
+	node sessionproto.AgentTreeNode,
+	pScan, cScan *claudeTranscriptScan,
+) {
+	addedDelegate := false
+	if pScan != nil && m.ToolUseID != "" {
+		if sp, ok := pScan.spawns[m.ToolUseID]; ok && sp.hasPrompt {
+			b.add(sessionproto.AgentTreeMessage{
+				ID:        "delegate-" + m.ToolUseID,
+				NodeID:    pid,
+				FromID:    pid,
+				FromLabel: b.labelOf[pid],
+				ToID:      id,
+				ToLabel:   b.labelOf[id],
+				Kind:      "delegate",
+				Title:     cmp.Or(sp.description, b.labelOf[id]),
+				Preview:   sp.preview,
+				Truncated: sp.truncated,
+				Read:      true,
+				Timestamp: sp.tsMs,
+				Time:      sp.timeStr,
+			})
+			addedDelegate = true
+		}
+	}
+	if !addedDelegate && cScan != nil && cScan.hasFirstPrompt {
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        "delegate-prompt-" + id,
+			NodeID:    id,
+			FromID:    pid,
+			FromLabel: b.labelOf[pid],
+			ToID:      id,
+			ToLabel:   b.labelOf[id],
+			Kind:      "delegate",
+			Title:     b.labelOf[id],
+			Preview:   cScan.firstPromptPreview,
+			Truncated: cScan.firstPromptTruncated,
+			Read:      true,
+			Timestamp: cScan.firstPromptTs,
+			Time:      cScan.firstPromptTime,
+		})
+	}
+	if node.Status == sessionproto.AgentNodeCompleted && cScan != nil && strings.TrimSpace(cScan.lastAnswer) != "" {
+		preview, trunc := fsutil.ClipPreview(strings.TrimSpace(cScan.lastAnswer), claudeMsgPreviewMaxRunes)
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        "report-" + id,
+			NodeID:    id,
+			FromID:    id,
+			FromLabel: b.labelOf[id],
+			ToID:      pid,
+			ToLabel:   b.labelOf[pid],
+			Kind:      "report",
+			Title:     b.labelOf[id],
+			Preview:   preview,
+			Truncated: trunc,
+			Read:      true,
+			Timestamp: cScan.lastAnswerTs,
+			Time:      cScan.lastAnswerTime,
+		})
+	}
+}
+
+func (b *claudeMsgBuilder) appendSendAndPeer(ownerID string, sc *claudeTranscriptScan) {
+	if sc == nil {
+		return
+	}
+	for _, sm := range sc.sendMsgs {
+		toID := b.resolveTarget(sm.to)
+		toLabel := sm.to
+		if toID != "" {
+			toLabel = b.labelOf[toID]
+		} else {
+			toID = sm.to
+		}
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        sm.id,
+			NodeID:    ownerID,
+			FromID:    ownerID,
+			FromLabel: b.labelOf[ownerID],
+			ToID:      toID,
+			ToLabel:   toLabel,
+			Kind:      b.kindByDepth(ownerID, toID),
+			Title:     sm.title,
+			Preview:   sm.preview,
+			Truncated: sm.truncated,
+			Read:      true,
+			Timestamp: sm.tsMs,
+			Time:      sm.timeStr,
+		})
+	}
+	for _, pm := range sc.peerMsgs {
+		fromID := b.resolveTarget(pm.fromName)
+		fromLabel := pm.fromName
+		if fromID != "" {
+			fromLabel = b.labelOf[fromID]
+		} else {
+			fromID = pm.fromName
+		}
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        pm.id,
+			NodeID:    ownerID,
+			FromID:    fromID,
+			FromLabel: fromLabel,
+			ToID:      ownerID,
+			ToLabel:   b.labelOf[ownerID],
+			Kind:      b.kindByDepth(fromID, ownerID),
+			Preview:   pm.preview,
+			Truncated: pm.truncated,
+			Read:      true,
+			Timestamp: pm.tsMs,
+			Time:      pm.timeStr,
+		})
+	}
+}
+
+func (r *AgentTreeReader) readSubagentMetaNames(subDir string, st claudeFileStat) []string {
+	if !st.exists {
+		r.dirMu.Lock()
+		delete(r.dirCache, subDir)
+		r.dirMu.Unlock()
+		return nil
+	}
+	r.dirMu.Lock()
+	if hit := r.dirCache[subDir]; hit != nil && hit.stat == st {
+		names := hit.metaNames
+		r.dirMu.Unlock()
+		return names
+	}
+	r.dirMu.Unlock()
+
+	entries, err := os.ReadDir(subDir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if strings.HasPrefix(n, "agent-") && strings.HasSuffix(n, ".meta.json") && len(n) >= len("agent-")+len(".meta.json")+1 {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+
+	r.dirMu.Lock()
+	if len(r.dirCache) >= claudeDirCacheMaxEntries {
+		clear(r.dirCache)
+	}
+	r.dirCache[subDir] = &claudeDirCacheEntry{stat: st, metaNames: names}
+	r.dirMu.Unlock()
+	return names
+}
+
+func (r *AgentTreeReader) readMetaCached(path string, st claudeFileStat) (claudeAgentMeta, bool) {
+	if !st.exists || !st.regular {
+		return claudeAgentMeta{}, false
+	}
+	r.metaMu.Lock()
+	if hit := r.metaCache[path]; hit != nil && hit.stat == st {
+		m, ok := hit.meta, hit.ok
+		r.metaMu.Unlock()
+		return m, ok
+	}
+	r.metaMu.Unlock()
+
+	data, err := os.ReadFile(path)
+	var m claudeAgentMeta
+	ok := err == nil && len(bytes.TrimSpace(data)) > 0 && json.Unmarshal(bytes.TrimSpace(data), &m) == nil
+
+	r.metaMu.Lock()
+	if len(r.metaCache) >= claudeMetaCacheMaxEntries {
+		clear(r.metaCache)
+	}
+	r.metaCache[path] = &claudeMetaCacheEntry{stat: st, meta: m, ok: ok}
+	r.metaMu.Unlock()
+	return m, ok
+}
+
+func (r *AgentTreeReader) readTranscriptScan(path string, st claudeFileStat) *claudeTranscriptScan {
+	if !st.exists || !st.regular {
+		return nil
+	}
+	r.fileMu.Lock()
+	hit := r.fileCache[path]
+	if hit != nil && hit.view.stat == st {
+		view := hit.view
+		r.fileMu.Unlock()
+		return view
+	}
+	r.fileMu.Unlock()
+
+	var base claudeTranscriptScan
+	if hit != nil && st.size >= hit.committed.offset && hit.committed.offset > 0 {
+		base = cloneClaudeScan(hit.committed)
+	} else {
+		base = newClaudeScan()
+	}
+
+	committed, view := scanClaudeTranscriptFrom(path, base)
+	if committed == nil {
+		if hit != nil {
+			return hit.view
+		}
+		return nil
+	}
+
+	r.fileMu.Lock()
+	if len(r.fileCache) >= claudeFileCacheMaxEntries {
+		clear(r.fileCache)
+	}
+	r.fileCache[path] = &claudeScanCacheEntry{committed: committed, view: view}
+	r.fileMu.Unlock()
+	return view
+}
+
+func newClaudeScan() claudeTranscriptScan {
+	return claudeTranscriptScan{
+		seenMsgIDs:       map[string]bool{},
+		pendingTools:     map[string]string{},
+		pendingToolNames: map[string]string{},
+		spawns:           map[string]claudeSpawnInfo{},
+		toolResults:      map[string]claudeToolResultInfo{},
+	}
+}
+
+func cloneClaudeScan(src *claudeTranscriptScan) claudeTranscriptScan {
+	cp := *src
+	cp.seenMsgIDs = maps.Clone(src.seenMsgIDs)
+	cp.pendingTools = maps.Clone(src.pendingTools)
+	cp.pendingToolNames = maps.Clone(src.pendingToolNames)
+	cp.spawns = maps.Clone(src.spawns)
+	cp.toolResults = maps.Clone(src.toolResults)
+	cp.sendMsgs = slices.Clone(src.sendMsgs)
+	cp.peerMsgs = slices.Clone(src.peerMsgs)
+	return cp
+}
+
+func scanClaudeTranscriptFrom(path string, state claudeTranscriptScan) (committed, view *claudeTranscriptScan) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, nil
+	}
+	st := claudeFileStat{
+		exists:  true,
+		regular: true,
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+	if st.size < state.offset {
+		state = newClaudeScan()
+	}
+	if state.offset > 0 {
+		if _, err := f.Seek(state.offset, io.SeekStart); err != nil {
+			return nil, nil
+		}
+	}
+	br := bufio.NewReaderSize(f, 64*1024)
+	var eofTail []byte
+	for {
+		line, rerr := br.ReadBytes('\n')
+		if len(line) == 0 {
+			break
+		}
+		// 仅将带换行符的完整行提交进缓存状态；未换行 EOF 完整尾行仅应用到本次返回的副本，避免下次续扫重复累加。
+		hasNL := line[len(line)-1] == '\n'
+		if !hasNL {
+			trimmed := bytes.TrimSpace(line)
+			if len(trimmed) > 0 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' {
+				eofTail = trimmed
+			}
+			break
+		}
+		state.offset += int64(len(line))
+		state.lineNo++
+		applyClaudeTranscriptLine(line, state.lineNo, &state)
+		if rerr != nil {
+			break
+		}
+	}
+	state.stat = st
+	if len(eofTail) > 0 {
+		v := cloneClaudeScan(&state)
+		applyClaudeTranscriptLine(eofTail, state.lineNo+1, &v)
+		return &state, &v
+	}
+	return &state, &state
+}
+
+func applyClaudeTranscriptLine(raw []byte, lineNo int64, st *claudeTranscriptScan) {
+	if !fsutil.HasAny(raw, `"type":"user"`, `"type":"assistant"`, `"type":"attachment"`, `"queued_command"`) {
+		return
+	}
+	o, ok := fsutil.ParseObject(raw)
+	if !ok {
+		return
+	}
+	tsMs := timestampMillis(o)
+	timeStr := fsutil.AsString(o["timestamp"])
+	if tsMs > 0 {
+		if st.startedAt == 0 || tsMs < st.startedAt {
+			st.startedAt = tsMs
+		}
+		if tsMs > st.updatedAt {
+			st.updatedAt = tsMs
+		}
+	}
+
+	switch o["type"] {
+	case "attachment":
+		att := fsutil.AsObj(o["attachment"])
+		if name, body, ok := PeerMessage(att); ok && body != "" {
+			preview, trunc := fsutil.ClipPreview(body, claudeMsgPreviewMaxRunes)
+			id := "peer-" + cmp.Or(fsutil.AsString(o["uuid"]), "l"+strconv.FormatInt(lineNo, 10))
+			st.peerMsgs = append(st.peerMsgs, claudePeerMsg{
+				id:        id,
+				fromName:  name,
+				preview:   preview,
+				truncated: trunc,
+				tsMs:      tsMs,
+				timeStr:   timeStr,
+			})
+		}
+	case "assistant":
+		if fsutil.Truthy(o["isMeta"]) {
+			return
+		}
+		applyClaudeAssistantLine(o, lineNo, tsMs, timeStr, st)
+	case "user":
+		if fsutil.Truthy(o["isMeta"]) || fsutil.Truthy(o["isCompactSummary"]) {
+			return
+		}
+		applyClaudeUserLine(o, tsMs, timeStr, st)
+	}
+}
+
+func applyClaudeAssistantLine(o fsutil.Obj, lineNo, tsMs int64, timeStr string, st *claudeTranscriptScan) {
+	msg := fsutil.AsObj(o["message"])
+	if len(msg) == 0 {
+		return
+	}
+	msgID := fsutil.AsString(msg["id"])
+	if msgID == "" || !st.seenMsgIDs[msgID] {
+		if msgID != "" {
+			st.seenMsgIDs[msgID] = true
+		}
+		st.steps++
+	}
+	if model := fsutil.AsString(msg["model"]); RealModel(model) {
+		st.model = model
+	}
+	if sr := fsutil.AsString(msg["stop_reason"]); sr != "" {
+		st.lastStopReason = sr
+	}
+
+	isErrMsg := fsutil.Truthy(o["isApiErrorMessage"])
+	var texts []string
+	var thinking string
+	sawTool := false
+	for _, item := range fsutil.AsList(msg["content"]) {
+		blk := fsutil.AsObj(item)
+		switch blk["type"] {
+		case "text":
+			if t := strings.TrimSpace(fsutil.AsString(blk["text"])); t != "" {
+				texts = append(texts, t)
+			}
+		case "thinking":
+			if t := strings.TrimSpace(fsutil.AsString(blk["thinking"])); t != "" {
+				thinking = t
+			}
+		case "tool_use", "server_tool_use":
+			sawTool = true
+			st.toolUses++
+			tid := fsutil.AsString(blk["id"])
+			tname := fsutil.AsString(blk["name"])
+			tin := fsutil.AsObj(blk["input"])
+			act := cmp.Or(ToolDetail(tname, tin, nil), tname)
+			if tid != "" {
+				st.pendingTools[tid] = act
+				st.pendingToolNames[tid] = tname
+			}
+			st.lastActivity = act
+			st.lastActivityKind = "tool"
+			recordClaudeToolMessage(tname, tid, lineNo, tsMs, timeStr, tin, st)
+		}
+	}
+
+	joinedText := strings.TrimSpace(strings.Join(texts, "\n"))
+	switch {
+	case isErrMsg:
+		st.lastError = cmp.Or(joinedText, "API error")
+		st.lastEventKind = "error"
+	case sawTool:
+		st.lastError = ""
+		st.lastEventKind = "assistant_tool"
+	case joinedText != "":
+		st.lastError = ""
+		st.lastAnswer = joinedText
+		st.lastAnswerTs = tsMs
+		st.lastAnswerTime = timeStr
+		st.lastEventKind = "assistant_text"
+		if len(st.pendingTools) == 0 {
+			st.lastActivity = ""
+			st.lastActivityKind = ""
+		}
+	case thinking != "":
+		st.lastEventKind = "assistant_thinking"
+		if len(st.pendingTools) == 0 {
+			st.lastActivity = fsutil.TruncateRunes(fsutil.FirstLine(thinking), 80)
+			st.lastActivityKind = "thinking"
+		}
+	}
+}
+
+func recordClaudeToolMessage(tname, tid string, lineNo, tsMs int64, timeStr string, tin fsutil.Obj, st *claudeTranscriptScan) {
+	switch tname {
+	case "Agent", "Task":
+		if tid == "" {
+			return
+		}
+		prompt := strings.TrimSpace(fsutil.AsString(tin["prompt"]))
+		desc := strings.TrimSpace(cmp.Or(fsutil.AsString(tin["description"]), fsutil.AsString(tin["name"])))
+		preview, trunc := fsutil.ClipPreview(prompt, claudeMsgPreviewMaxRunes)
+		st.spawns[tid] = claudeSpawnInfo{
+			description: desc,
+			preview:     preview,
+			truncated:   trunc,
+			hasPrompt:   prompt != "",
+			tsMs:        tsMs,
+			timeStr:     timeStr,
+		}
+	case "SendMessage":
+		to := strings.TrimSpace(cmp.Or(fsutil.AsString(tin["to"]), fsutil.AsString(tin["recipient"])))
+		body := strings.TrimSpace(cmp.Or(fsutil.AsString(tin["message"]), fsutil.AsString(tin["content"])))
+		if body == "" {
+			return
+		}
+		title := strings.TrimSpace(fsutil.AsString(tin["summary"]))
+		preview, trunc := fsutil.ClipPreview(body, claudeMsgPreviewMaxRunes)
+		id := "send-" + cmp.Or(tid, "l"+strconv.FormatInt(lineNo, 10))
+		st.sendMsgs = append(st.sendMsgs, claudeSendMsg{
+			id:        id,
+			to:        to,
+			title:     title,
+			preview:   preview,
+			truncated: trunc,
+			tsMs:      tsMs,
+			timeStr:   timeStr,
+		})
+	}
+}
+
+func applyClaudeUserLine(o fsutil.Obj, tsMs int64, timeStr string, st *claudeTranscriptScan) {
+	content := fsutil.AsObj(o["message"])["content"]
+	if HasToolResult(content) {
+		tuRes := fsutil.AsObj(o["toolUseResult"])
+		resAsync := fsutil.AsString(tuRes["status"]) == "async_launched" || fsutil.Truthy(tuRes["isAsync"])
+		for _, item := range fsutil.AsList(content) {
+			blk := fsutil.AsObj(item)
+			if blk["type"] != "tool_result" {
+				continue
+			}
+			tid := fsutil.AsString(blk["tool_use_id"])
+			if tid == "" {
+				continue
+			}
+			delete(st.pendingTools, tid)
+			delete(st.pendingToolNames, tid)
+			txt := RawUserText(blk["content"])
+			if strings.Contains(txt, "[Request interrupted") && tsMs > st.lastInterruptTs {
+				st.lastInterruptTs = tsMs
+			}
+			isAsync := resAsync || strings.HasPrefix(txt, "Async agent launched")
+			st.toolResults[tid] = claudeToolResultInfo{
+				isError:    fsutil.Truthy(blk["is_error"]),
+				isAsync:    isAsync,
+				hasContent: strings.TrimSpace(txt) != "",
+				summary:    fsutil.TruncateRunes(fsutil.FirstLine(txt), 160),
+				tsMs:       tsMs,
+			}
+		}
+		st.lastEventKind = "tool_result"
+		return
+	}
+	rawText := strings.TrimSpace(RawUserText(content))
+	if strings.HasPrefix(rawText, "[Request interrupted") {
+		if tsMs > st.lastInterruptTs {
+			st.lastInterruptTs = tsMs
+		}
+		st.lastEventKind = "interrupted"
+		return
+	}
+	text := strings.TrimSpace(UserText(content))
+	if text == "" {
+		return
+	}
+	if tsMs > st.lastUserTs {
+		st.lastUserTs = tsMs
+	}
+	if !st.hasFirstPrompt {
+		st.hasFirstPrompt = true
+		st.firstPromptPreview, st.firstPromptTruncated = fsutil.ClipPreview(text, claudeMsgPreviewMaxRunes)
+		st.firstPromptTs = tsMs
+		st.firstPromptTime = timeStr
+	}
+	st.lastEventKind = "user"
+	st.lastError = ""
+}
+
+// ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，按需从对应记录文件读取单条执行树消息全文。
+func (r *AgentTreeReader) ReadMessageContent(
+	projectsDir string,
+	rootSessions []string,
+	nodeID, messageID string,
+) (sessionproto.AgentTreeMessageContent, error) {
+	if projectsDir == "" || !fsutil.IsSafePathSegment(nodeID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidNode")
+	}
+	if !fsutil.IsSafePathSegment(messageID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidMessage")
+	}
+
+	path, ok := r.resolveAuthorizedNodePath(projectsDir, rootSessions, nodeID)
+	if !ok {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeNodeNotInConv")
+	}
+	realPath, err := fsutil.ResolveContainedPath(projectsDir, path)
+	if err != nil {
+		if errors.Is(err, fsutil.ErrPathOutsideBase) {
+			return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreePathOutOfBounds")
+		}
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+	}
+
+	return readClaudeMessageFromFile(realPath, nodeID, messageID)
+}
+
+func (r *AgentTreeReader) resolveAuthorizedNodePath(projectsDir string, rootSessions []string, nodeID string) (string, bool) {
+	for _, root := range rootSessions {
+		if !fsutil.IsSafePathSegment(root) {
+			continue
+		}
+		if root == nodeID {
+			if files := RecordsNamed(projectsDir, root); len(files) > 0 {
+				return files[0], true
+			}
+			continue
+		}
+		snap := r.ReadSummary(projectsDir, root)
+		if snap == nil {
+			continue
+		}
+		if _, found := snap.NodeByID(nodeID); !found {
+			continue
+		}
+		for _, subDir := range subagentDirs(projectsDir, []string{root}) {
+			p := filepath.Join(subDir, "agent-"+nodeID+".jsonl")
+			if fsutil.IsRegularFollow(p) {
+				return p, true
+			}
+		}
+	}
+	return "", false
+}
+
+type claudeMsgLookup struct {
+	nodeID           string
+	messageID        string
+	wantDelegate     string
+	isDelegate       bool
+	isDelegatePrompt bool
+	wantSend         string
+	isSend           bool
+	wantPeer         string
+	isPeer           bool
+	isReport         bool
+	lastAnswer       string
+	lastAnswerTs     int64
+	lastAnswerTime   string
+}
+
+func newClaudeMsgLookup(nodeID, messageID string) claudeMsgLookup {
+	wantDelegate, isDelegate := strings.CutPrefix(messageID, "delegate-")
+	_, isDelegatePrompt := strings.CutPrefix(messageID, "delegate-prompt-")
+	wantSend, isSend := strings.CutPrefix(messageID, "send-")
+	wantPeer, isPeer := strings.CutPrefix(messageID, "peer-")
+	_, isReport := strings.CutPrefix(messageID, "report-")
+	return claudeMsgLookup{
+		nodeID:           nodeID,
+		messageID:        messageID,
+		wantDelegate:     wantDelegate,
+		isDelegate:       isDelegate && !isDelegatePrompt,
+		isDelegatePrompt: isDelegatePrompt,
+		wantSend:         wantSend,
+		isSend:           isSend,
+		wantPeer:         wantPeer,
+		isPeer:           isPeer,
+		isReport:         isReport,
+	}
+}
+
+func readClaudeMessageFromFile(path, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return sessionproto.AgentTreeMessageContent{}, err
+	}
+	defer f.Close()
+
+	lk := newClaudeMsgLookup(nodeID, messageID)
+	br := bufio.NewReaderSize(f, 64*1024)
+	var lineNo int64
+	for {
+		line, rerr := br.ReadBytes('\n')
+		if len(line) > 0 {
+			lineNo++
+			if res, hit := lk.inspectLine(line, lineNo); hit {
+				return res, nil
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if lk.isReport && lk.lastAnswer != "" {
+		return sessionproto.AgentTreeMessageContent{
+			ID:        messageID,
+			NodeID:    nodeID,
+			FromID:    nodeID,
+			Content:   lk.lastAnswer,
+			Timestamp: lk.lastAnswerTs,
+			Time:      lk.lastAnswerTime,
+		}, nil
+	}
+	return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+}
+
+func (lk *claudeMsgLookup) inspectLine(line []byte, lineNo int64) (sessionproto.AgentTreeMessageContent, bool) {
+	o, ok := fsutil.ParseObject(line)
+	if !ok {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	tsMs := timestampMillis(o)
+	timeStr := fsutil.AsString(o["timestamp"])
+	switch o["type"] {
+	case "attachment":
+		return lk.inspectPeer(o, lineNo, tsMs, timeStr)
+	case "assistant":
+		return lk.inspectAssistant(o, lineNo, tsMs, timeStr)
+	case "user":
+		return lk.inspectUserPrompt(o, tsMs, timeStr)
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+func (lk *claudeMsgLookup) inspectPeer(o fsutil.Obj, lineNo, tsMs int64, timeStr string) (sessionproto.AgentTreeMessageContent, bool) {
+	if !lk.isPeer {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	name, body, ok := PeerMessage(fsutil.AsObj(o["attachment"]))
+	if !ok || body == "" {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	curKey := cmp.Or(fsutil.AsString(o["uuid"]), "l"+strconv.FormatInt(lineNo, 10))
+	if curKey != lk.wantPeer {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	return sessionproto.AgentTreeMessageContent{
+		ID:        lk.messageID,
+		NodeID:    lk.nodeID,
+		FromID:    name,
+		FromLabel: name,
+		ToID:      lk.nodeID,
+		Content:   body,
+		Timestamp: tsMs,
+		Time:      timeStr,
+	}, true
+}
+
+func (lk *claudeMsgLookup) inspectAssistant(o fsutil.Obj, lineNo, tsMs int64, timeStr string) (sessionproto.AgentTreeMessageContent, bool) {
+	if fsutil.Truthy(o["isMeta"]) {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	msg := fsutil.AsObj(o["message"])
+	var texts []string
+	sawTool := false
+	for _, item := range fsutil.AsList(msg["content"]) {
+		blk := fsutil.AsObj(item)
+		switch blk["type"] {
+		case "text":
+			if t := strings.TrimSpace(fsutil.AsString(blk["text"])); t != "" {
+				texts = append(texts, t)
+			}
+		case "tool_use", "server_tool_use":
+			sawTool = true
+			if res, hit := lk.inspectToolUse(blk, lineNo, tsMs, timeStr); hit {
+				return res, true
+			}
+		}
+	}
+	if !sawTool && lk.isReport && !fsutil.Truthy(o["isApiErrorMessage"]) && len(texts) > 0 {
+		lk.lastAnswer = strings.TrimSpace(strings.Join(texts, "\n"))
+		lk.lastAnswerTs = tsMs
+		lk.lastAnswerTime = timeStr
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+func (lk *claudeMsgLookup) inspectToolUse(blk fsutil.Obj, lineNo, tsMs int64, timeStr string) (sessionproto.AgentTreeMessageContent, bool) {
+	tid := fsutil.AsString(blk["id"])
+	tname := fsutil.AsString(blk["name"])
+	tin := fsutil.AsObj(blk["input"])
+	if lk.isDelegate && (tname == "Agent" || tname == "Task") && tid == lk.wantDelegate {
+		return sessionproto.AgentTreeMessageContent{
+			ID:        lk.messageID,
+			NodeID:    lk.nodeID,
+			FromID:    lk.nodeID,
+			Title:     strings.TrimSpace(cmp.Or(fsutil.AsString(tin["description"]), fsutil.AsString(tin["name"]))),
+			Content:   strings.TrimSpace(fsutil.AsString(tin["prompt"])),
+			Timestamp: tsMs,
+			Time:      timeStr,
+		}, true
+	}
+	if lk.isSend && tname == "SendMessage" && cmp.Or(tid, "l"+strconv.FormatInt(lineNo, 10)) == lk.wantSend {
+		return sessionproto.AgentTreeMessageContent{
+			ID:        lk.messageID,
+			NodeID:    lk.nodeID,
+			FromID:    lk.nodeID,
+			ToID:      strings.TrimSpace(cmp.Or(fsutil.AsString(tin["to"]), fsutil.AsString(tin["recipient"]))),
+			Title:     strings.TrimSpace(fsutil.AsString(tin["summary"])),
+			Content:   strings.TrimSpace(cmp.Or(fsutil.AsString(tin["message"]), fsutil.AsString(tin["content"]))),
+			Timestamp: tsMs,
+			Time:      timeStr,
+		}, true
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+func (lk *claudeMsgLookup) inspectUserPrompt(o fsutil.Obj, tsMs int64, timeStr string) (sessionproto.AgentTreeMessageContent, bool) {
+	if !lk.isDelegatePrompt || fsutil.Truthy(o["isMeta"]) || fsutil.Truthy(o["isCompactSummary"]) {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	content := fsutil.AsObj(o["message"])["content"]
+	if HasToolResult(content) {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	text := strings.TrimSpace(UserText(content))
+	if text == "" {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	return sessionproto.AgentTreeMessageContent{
+		ID:        lk.messageID,
+		NodeID:    lk.nodeID,
+		ToID:      lk.nodeID,
+		Content:   text,
+		Timestamp: tsMs,
+		Time:      timeStr,
+	}, true
+}
+
+func hasClaudeCycle(parentOf map[string]string, rootID, id string) bool {
+	seen := map[string]bool{id: true}
+	cur := parentOf[id]
+	for cur != "" && cur != rootID {
+		if seen[cur] {
+			return true
+		}
+		seen[cur] = true
+		cur = parentOf[cur]
+	}
+	return false
+}

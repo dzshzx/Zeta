@@ -121,4 +121,132 @@ import Testing
         #expect(remote.params()["kind"] as? String == "remote")
         #expect(remote.params()["url"] as? String == "https://example.com/p.png")
     }
+
+    private var sampleAgentTreePageJSON: String {
+        #"""
+        {"watched":true,"loaded":true,"rev":4,"sessionId":"sess-root","mode":"boost","boostKind":"coding",
+         "title":"深度编码","subtitle":"1 运行中 · 1 告警","totalNodes":3,"activeCount":1,"alertCount":1,
+         "totalMessages":2,"readError":"","readNotice":"","stale":false,"nodeFilter":"",
+         "nodes":[{"id":"coord-1","depth":1,"typeName":"deep_coder_coordinator","role":"DeepCoder",
+                   "label":"协调调度","model":"pro","modelName":"Pro","status":"waiting","statusText":"等待中",
+                   "displayStatusText":"等待中","steps":3,"toolUses":2,"durationMs":12000},
+                  {"id":"arch-1","parentId":"coord-1","depth":2,"typeName":"architect","role":"架构规划",
+                   "stageKind":"architect","stageLabel":"架构规划","modelName":"Pro","status":"completed",
+                   "statusText":"已完成","displayStatusText":"已完成","summary":"输出方案","steps":5,"durationMs":32000},
+                  {"id":"impl-1","parentId":"coord-1","depth":2,"typeName":"implementer","role":"代码实现",
+                   "stageKind":"implementer","stageLabel":"代码实现","modelName":"Flash","status":"running",
+                   "statusText":"运行中","displayStatusText":"出错","alertSeverity":"error",
+                   "activity":"编辑路由","failure":{"kind":"error","text":"构建失败"},"steps":2,"durationMs":8000}],
+         "pipelines":[{"kind":"coding","title":"深度编码",
+                       "coordinator":{"id":"coord-1","depth":1,"role":"DeepCoder","status":"waiting",
+                                      "statusText":"等待中","displayStatusText":"等待中"},
+                       "rounds":[{"index":1,"label":"第 1 轮",
+                                  "stages":[{"id":"arch-1","parentId":"coord-1","depth":2,"role":"架构规划",
+                                             "stageLabel":"架构规划","status":"completed","statusText":"已完成",
+                                             "displayStatusText":"已完成"},
+                                            {"id":"impl-1","parentId":"coord-1","depth":2,"role":"代码实现",
+                                             "stageLabel":"代码实现","status":"running","statusText":"运行中",
+                                             "displayStatusText":"出错","alertSeverity":"error"}]}]}],
+         "messages":[{"id":"m1","nodeId":"coord-1","fromId":"arch-1","fromLabel":"架构规划",
+                      "toId":"coord-1","toLabel":"DeepCoder","kind":"report","kindText":"汇报",
+                      "title":"方案完成","preview":"已输出架构方案摘要…","truncated":true,"read":true,
+                      "timestamp":1733500000,"time":"12:00:00","shortTime":"12:00"}],
+         "alerts":[{"id":"al-1","kind":"error","nodeId":"impl-1","label":"代码实现",
+                    "detail":"构建失败","since":1733500100,"text":"代码实现：构建失败","severity":"error"}]}
+        """#
+    }
+
+    /// 多代理执行树慢变摘要、完整看板快照、按需全文消息与子代理失败/通用状态字段解码。
+    @Test func agentTreeAndMessageContentDecoding() throws {
+        let summaryJSON = #"""
+            {"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,"totalNodes":3,
+             "activeCount":1,"alertCount":1,"activeLabel":"代码实现","activeAction":"编辑路由",
+             "roots":[{"id":"coord-1","typeName":"deep_coder_coordinator","role":"DeepCoder",
+                       "label":"协调调度","status":"running","killed":false,"swarm":false,
+                       "statusText":"运行中","stageKind":"coordinator"}]}
+            """#
+        let summary = try JSONDecoder().decode(ChatAgentTree.self, from: Data(summaryJSON.utf8))
+        #expect(summary.mode == "boost" && summary.boostKind == "coding")
+        #expect(summary.hasNonSwarm && summary.hasBoard)
+        #expect(summary.totalNodes == 3 && summary.activeCount == 1 && summary.alertCount == 1)
+        #expect(summary.activeDetail == "代码实现 · 编辑路由")
+        #expect(summary.roots.count == 1 && summary.roots[0].id == "coord-1")
+
+        let page = try JSONDecoder().decode(AgentTreePage.self, from: Data(sampleAgentTreePageJSON.utf8))
+        #expect(page.watched && page.loaded && page.rev == 4 && page.mode == "boost")
+        #expect(page.nodes.count == 3 && page.pipelines.count == 1)
+        #expect(page.pipelines[0].rounds.count == 1 && page.pipelines[0].rounds[0].stages.count == 2)
+        #expect(page.nodes[2].failure?.kind == "error" && page.nodes[2].failure?.text == "构建失败")
+        #expect(page.messages.count == 1 && page.messages[0].uniqueKey == "coord-1:m1")
+        #expect(page.messages[0].truncated && page.messages[0].kindLabel == "汇报")
+        #expect(page.alerts.count == 1 && page.alerts[0].id == "al-1" && page.alerts[0].severity == "error")
+
+        let contentJSON = #"""
+            {"id":"m1","nodeId":"coord-1","fromId":"arch-1","fromLabel":"架构规划",
+             "toId":"coord-1","toLabel":"DeepCoder","title":"方案完成",
+             "content":"完整的架构方案正文","truncated":false,"timestamp":1733500000,"time":"12:00:00"}
+            """#
+        let content = try JSONDecoder().decode(AgentTreeMessageContent.self, from: Data(contentJSON.utf8))
+        #expect(content.id == "m1" && content.nodeId == "coord-1")
+        #expect(content.content == "完整的架构方案正文" && !content.truncated)
+
+        let subagentJSON = #"""
+            {"meta":{"agent_type":"implementer","description":"代码实现","model":"flash","failed":true},
+             "state":"failed","swarm_status":"waiting","swarmStatusText":"等待","prompt":"修单测",
+             "tool_uses":2,"running":false,"failure":"","items":[],"rev":2,"watched":true,"modelName":"Flash"}
+            """#
+        let subagent = try JSONDecoder().decode(SubagentPage.self, from: Data(subagentJSON.utf8))
+        #expect(subagent.meta?.failed == true)
+        #expect(subagent.swarmStatus == "waiting" && subagent.swarmStatusText == "等待")
+    }
+
+    /// 无存活进程时，dedupActiveTasks 不回退计入执行树与协同工作板的未收口活跃数；有存活进程时正常回退。
+    @Test func dedupActiveTasksIgnoresTreeAndSwarmWhenProcessDead() throws {
+        let basePrefix = #"""
+            {"conv_id":"c-1","backend":"dev-1","session":"s-1","title":"历史会话","device":"box","cwd":"/w",
+             "opening":false,"problem":"","link_problem":"","connected":true,"busy":false,"blocked":false,
+             "status":"","model":"","earlier":0,"items":[],"finished":[],
+             "agent_tree":{"mode":"boost","boostKind":"coding","title":"深度编码","hasNonSwarm":true,
+                           "totalNodes":2,"activeCount":1,"roots":[{"id":"n-1","role":"DeepCoder","status":"running"}]},
+             "swarm":{"title":"Demo","workingCount":2,"members":[{"name":"alpha","status":"working"}]}
+            """#
+        let dead = try JSONDecoder().decode(ChatState.self, from: Data((basePrefix + #","process":false}"#).utf8))
+        #expect(dead.activeTasks == 0)
+        #expect(dead.dedupActiveTasks == 0)
+
+        let alive = try JSONDecoder().decode(ChatState.self, from: Data((basePrefix + #","process":true}"#).utf8))
+        #expect(alive.dedupActiveTasks == 3)
+    }
+
+    /// 纯 /swarm 会话且 tasks 含成员任务时，extraBackgroundTasks 排除 swarm 成员与执行树根节点，仅保留额外任务。
+    @Test func extraBackgroundTasksExcludesSwarmAndTreeMembers() throws {
+        let json = #"""
+            {"conv_id":"c-2","backend":"dev-1","session":"s-2","title":"Swarm","device":"box","cwd":"/w",
+             "opening":false,"problem":"","link_problem":"","connected":true,"busy":false,"blocked":false,
+             "status":"","model":"","earlier":0,"items":[],"process":true,"finished":[],
+             "agent_tree":{"mode":"swarm","hasNonSwarm":false,"totalNodes":2,"activeCount":1,
+                           "roots":[{"id":"root-gamma","role":"gamma","status":"completed","swarm":true}]},
+             "swarm":{"title":"Pure Swarm","workingCount":1,
+                      "members":[{"name":"alpha","status":"working","conversationId":"conv-alpha"},
+                                 {"name":"beta","status":"waiting","conversationId":"conv-beta"}]},
+             "tasks":[
+               {"id":"conv-alpha","kind":"agent","description":"alpha","started_at":1000,
+                "state":"running","running":true,"readable":false},
+               {"id":"task-beta","kind":"agent","description":"beta","tool_use_id":"conv-beta",
+                "started_at":1100,"state":"running","running":true,"readable":false},
+               {"id":"root-gamma","kind":"agent","description":"gamma","started_at":1200,
+                "state":"completed","running":false,"readable":false}
+             ]}
+            """#
+        let pureSwarm = try JSONDecoder().decode(ChatState.self, from: Data(json.utf8))
+        #expect(pureSwarm.extraBackgroundTasks.isEmpty)
+
+        let extraTaskJSON = #"""
+            ,{"id":"cmd-1","kind":"command","description":"go test","started_at":1300,
+              "state":"running","running":true,"readable":true}]}
+            """#
+        let withCmdJSON = json.replacingOccurrences(of: "]}", with: extraTaskJSON)
+        let withCmd = try JSONDecoder().decode(ChatState.self, from: Data(withCmdJSON.utf8))
+        #expect(withCmd.extraBackgroundTasks.map(\.id) == ["cmd-1"])
+    }
 }

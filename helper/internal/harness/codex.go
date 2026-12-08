@@ -55,11 +55,22 @@ func (codexHarness) RelayOps(home string) claudecfg.RelayOps {
 
 func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	quota := h.Quota(e)
-	cfgPath := codexstore.Dir(e.Home) + "/config.toml"
+	codexDir := codexstore.Dir(e.Home)
+	cfgPath := codexDir + "/config.toml"
+	agentTree := codexstore.NewAgentTreeReader()
 	return &conv.Harness{
 		DefaultMode: (&DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}).Get,
 		Quota:       acctrpc.NewQuotaSink(quota, quotaChanged),
 		QueryQuota:  func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+			if includeMessages {
+				return agentTree.Read(codexDir, session)
+			}
+			return agentTree.ReadSummary(codexDir, session)
+		},
+		ReadAgentTreeMessage: func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
+			return agentTree.ReadMessageContent(codexDir, sessions, nodeID, messageID)
+		},
 	}
 }
 

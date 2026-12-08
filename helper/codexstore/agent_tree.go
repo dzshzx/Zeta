@@ -1,0 +1,1617 @@
+package codexstore
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	codexPathCacheMaxEntries = 2048
+	codexScanCacheMaxEntries = 1024
+	codexSnapCacheMaxEntries = 256
+	codexMsgPreviewMaxRunes  = 400
+	codexSummaryMaxRunes     = 200
+)
+
+type codexFileStat struct {
+	exists  bool
+	regular bool
+	size    int64
+	mtimeNs int64
+}
+
+func statCodexFile(path string) codexFileStat {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return codexFileStat{}
+	}
+	return codexFileStat{
+		exists:  true,
+		regular: fi.Mode().IsRegular(),
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+}
+
+func statCodexDir(dir string) codexFileStat {
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return codexFileStat{}
+	}
+	return codexFileStat{
+		exists:  true,
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+}
+
+func isSendInputToolName(name string) bool {
+	switch name {
+	case "send_input", "sendInput", "followup_task", "followupTask", "send_message", "sendMessage":
+		return true
+	}
+	return false
+}
+
+func isWaitAgentToolName(name string) bool {
+	switch name {
+	case "wait", "wait_agent", "waitAgent":
+		return true
+	}
+	return false
+}
+
+func isCloseAgentToolName(name string) bool {
+	switch name {
+	case "close_agent", "closeAgent", "interrupt_agent", "interruptAgent":
+		return true
+	}
+	return false
+}
+
+func extractSendInputArgs(in map[string]any) (target, body string) {
+	str := func(keys ...string) string {
+		for _, k := range keys {
+			if s, ok := in[k].(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+		return ""
+	}
+	target = str("id", "target", "agent_id", "agentId", "thread_id", "threadId", "receiver", "to", "receiver_thread_id", "receiverThreadId")
+	body = str("message", "input", "content", "text", "prompt")
+	if body == "" {
+		if items, ok := in["items"].([]any); ok {
+			var parts []string
+			for _, it := range items {
+				if m, ok := it.(map[string]any); ok {
+					if s, ok := m["text"].(string); ok && strings.TrimSpace(s) != "" {
+						parts = append(parts, strings.TrimSpace(s))
+					}
+				}
+			}
+			body = strings.TrimSpace(strings.Join(parts, "\n"))
+		}
+	}
+	return target, body
+}
+
+func extractSpawnPrompt(in map[string]any) string {
+	for _, k := range []string{"prompt", "message"} {
+		if s, ok := in[k].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+type codexPendingSpawn struct {
+	callID    string
+	spec      subagentCallSpec
+	preview   string
+	truncated bool
+	hasPrompt bool
+	tsMs      int64
+	timeStr   string
+}
+
+type codexSpawnEdge struct {
+	callID    string
+	childID   string
+	spec      subagentCallSpec
+	preview   string
+	truncated bool
+	hasPrompt bool
+	tsMs      int64
+	timeStr   string
+}
+
+type codexSendRecord struct {
+	id        string
+	target    string
+	preview   string
+	truncated bool
+	tsMs      int64
+	timeStr   string
+}
+
+type codexRolloutScan struct {
+	stat             codexFileStat
+	offset           int64
+	lineNo           int64
+	metaRole         string
+	metaNickname     string
+	model            string
+	steps            int
+	toolUses         int
+	startedAt        int64
+	updatedAt        int64
+	lastActivity     string
+	lastActivityKind string
+	lastAnswer       string
+	lastAnswerTs     int64
+	lastAnswerTime   string
+	completed        bool
+	aborted          bool
+	failed           bool
+	errorText        string
+	lastUserTs       int64
+	lastAbortTs      int64
+	pendingTools     map[string]string
+	pendingToolNames map[string]string
+	pendingSpawns    map[string]codexPendingSpawn
+	pendingSends     map[string]int // callID -> index in sends
+	pendingCloses    map[string]int64
+	spawns           []codexSpawnEdge
+	sends            []codexSendRecord
+	closedTargets    map[string]int64
+}
+
+type codexTreeSnapEntry struct {
+	fileStats       map[string]codexFileStat
+	missingIDs      []string
+	missingDirStats map[string]codexFileStat
+	snap            *sessionproto.AgentTreeSnapshot
+}
+
+type codexScanCacheEntry struct {
+	committed *codexRolloutScan // 止于最后一个 \n 的状态与偏移
+	view      *codexRolloutScan // 含本次临时应用的 EOF 未换行完整尾行（无尾行时与 committed 同指针）
+}
+
+// AgentTreeReader 是带文件级 stat 缓存、并发安全的 Codex 多层执行树只读读取器。
+// 磁盘 I/O 期间不持锁，避免高频轮询重复全量扫描未变化的 rollout 文件。
+type AgentTreeReader struct {
+	pathMu    sync.Mutex
+	pathCache map[string]string
+
+	scanMu    sync.Mutex
+	scanCache map[string]*codexScanCacheEntry
+
+	snapMu   sync.Mutex
+	snaps    map[string]*codexTreeSnapEntry
+	rebuilds int
+}
+
+// NewAgentTreeReader 构造 Codex 多层执行树读取器。
+func NewAgentTreeReader() *AgentTreeReader {
+	return &AgentTreeReader{
+		pathCache: map[string]string{},
+		scanCache: map[string]*codexScanCacheEntry{},
+		snaps:     map[string]*codexTreeSnapEntry{},
+	}
+}
+
+// Read 读取 Codex 会话 sessionID 的完整多层执行树快照（含 spawn_agent / send_input / 汇报消息预览）；无子代理时返回 nil。
+func (r *AgentTreeReader) Read(codexDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(codexDir, sessionID, true)
+}
+
+// ReadSummary 读取 Codex 会话 sessionID 的轻量多层执行树快照（不含消息流）；无子代理时返回 nil。
+func (r *AgentTreeReader) ReadSummary(codexDir, sessionID string) *sessionproto.AgentTreeSnapshot {
+	return r.readSession(codexDir, sessionID, false)
+}
+
+func (r *AgentTreeReader) readSession(codexDir, sessionID string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
+	if codexDir == "" || !IsSessionID(sessionID) {
+		return nil
+	}
+	modeBit := "0"
+	if includeMessages {
+		modeBit = "1"
+	}
+	snapKey := filepath.Clean(codexDir) + "\x00" + strings.ToLower(sessionID) + "\x00" + modeBit
+
+	r.snapMu.Lock()
+	prev := r.snaps[snapKey]
+	r.snapMu.Unlock()
+
+	if prev != nil {
+		if reuse, refreshedDirs := r.canReuseSnap(codexDir, prev); reuse {
+			if refreshedDirs != nil {
+				r.snapMu.Lock()
+				if r.snaps[snapKey] == prev {
+					cp := *prev
+					cp.missingDirStats = refreshedDirs
+					r.snaps[snapKey] = &cp
+				}
+				r.snapMu.Unlock()
+			}
+			return prev.snap
+		}
+	}
+
+	built, entry := r.buildSessionTree(codexDir, sessionID, includeMessages)
+	r.snapMu.Lock()
+	r.rebuilds++
+	if len(r.snaps) >= codexSnapCacheMaxEntries {
+		clear(r.snaps)
+	}
+	if entry != nil {
+		r.snaps[snapKey] = entry
+	} else {
+		delete(r.snaps, snapKey)
+	}
+	r.snapMu.Unlock()
+	return built
+}
+
+func (r *AgentTreeReader) canReuseSnap(codexDir string, prev *codexTreeSnapEntry) (reuse bool, refreshedDirs map[string]codexFileStat) {
+	if prev == nil {
+		return false, nil
+	}
+	for p, want := range prev.fileStats {
+		if statCodexFile(p) != want {
+			return false, nil
+		}
+	}
+	if len(prev.missingIDs) == 0 {
+		return true, nil
+	}
+	dirChanged := len(prev.missingDirStats) == 0
+	for dir, want := range prev.missingDirStats {
+		if statCodexDir(dir) != want {
+			dirChanged = true
+			break
+		}
+	}
+	if !dirChanged {
+		return true, nil
+	}
+	// 先采样目录 stat 再单次遍历批量查找 missingIDs，既避免 O(M×F) 遍历也避免竞态漏检新文件。
+	freshDirs := collectCodexMissingDirStats(codexDir, prev.fileStats)
+	if len(r.findRolloutPathsBatch(codexDir, prev.missingIDs)) > 0 {
+		return false, nil
+	}
+	return true, freshDirs
+}
+
+func collectCodexMissingDirStats(codexDir string, fileStats map[string]codexFileStat) map[string]codexFileStat {
+	stats := map[string]codexFileStat{}
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		if _, seen := stats[dir]; !seen {
+			stats[dir] = statCodexDir(dir)
+		}
+	}
+	for _, dir := range WatchDirs(codexDir, 32) {
+		if dir != codexDir {
+			add(dir)
+		}
+	}
+	add(filepath.Join(codexDir, "archived_sessions"))
+	for p := range fileStats {
+		add(filepath.Dir(p))
+	}
+	return stats
+}
+
+func (r *AgentTreeReader) findRolloutPathsBatch(codexDir string, ids []string) map[string]string {
+	if codexDir == "" || len(ids) == 0 {
+		return nil
+	}
+	cleanDir := filepath.Clean(codexDir)
+	want := make(map[string]struct{}, len(ids))
+	found := map[string]string{}
+	for _, id := range ids {
+		if !IsSessionID(id) {
+			continue
+		}
+		lower := strings.ToLower(id)
+		if _, ok := found[lower]; ok {
+			continue
+		}
+		if _, ok := want[lower]; ok {
+			continue
+		}
+		r.pathMu.Lock()
+		cached := r.pathCache[cleanDir+"\x00"+lower]
+		r.pathMu.Unlock()
+		if cached != "" {
+			if st := statCodexFile(cached); st.exists && st.regular {
+				found[lower] = cached
+				continue
+			}
+		}
+		want[lower] = struct{}{}
+	}
+	if len(want) == 0 {
+		return found
+	}
+	walkMissingRollouts(codexDir, want, found)
+	if len(found) > 0 {
+		r.cacheRolloutPaths(cleanDir, found)
+	}
+	return found
+}
+
+func walkMissingRollouts(codexDir string, want map[string]struct{}, found map[string]string) {
+	match := func(path string) bool {
+		_, gotID, ok := ParseTranscriptPath(path)
+		if !ok {
+			return true
+		}
+		lower := strings.ToLower(gotID)
+		if _, needed := want[lower]; needed {
+			found[lower] = path
+			delete(want, lower)
+			return len(want) > 0
+		}
+		return true
+	}
+	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
+	if len(want) > 0 {
+		walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
+	}
+}
+
+func (r *AgentTreeReader) cacheRolloutPaths(cleanDir string, found map[string]string) {
+	r.pathMu.Lock()
+	if len(r.pathCache)+len(found) >= codexPathCacheMaxEntries {
+		clear(r.pathCache)
+	}
+	for lower, p := range found {
+		r.pathCache[cleanDir+"\x00"+lower] = p
+	}
+	r.pathMu.Unlock()
+}
+
+func (r *AgentTreeReader) resolveRolloutPath(codexDir, id string) string {
+	if codexDir == "" || !IsSessionID(id) {
+		return ""
+	}
+	key := filepath.Clean(codexDir) + "\x00" + strings.ToLower(id)
+	r.pathMu.Lock()
+	cached := r.pathCache[key]
+	r.pathMu.Unlock()
+	if cached != "" {
+		if st := statCodexFile(cached); st.exists && st.regular {
+			return cached
+		}
+	}
+	files := RecordsNamed(codexDir, id)
+	if len(files) == 0 {
+		if cached != "" {
+			r.pathMu.Lock()
+			delete(r.pathCache, key)
+			r.pathMu.Unlock()
+		}
+		return ""
+	}
+	found := files[0]
+	r.pathMu.Lock()
+	if len(r.pathCache) >= codexPathCacheMaxEntries {
+		clear(r.pathCache)
+	}
+	r.pathCache[key] = found
+	r.pathMu.Unlock()
+	return found
+}
+
+type discoveredCodexNode struct {
+	id       string
+	parentID string
+	depth    int
+	spawn    codexSpawnEdge
+}
+
+type codexDiscoveredTree struct {
+	nodes   map[string]*discoveredCodexNode
+	order   []string
+	depthOf map[string]int
+	scans   map[string]*codexRolloutScan
+	paths   map[string]string
+}
+
+func (r *AgentTreeReader) buildSessionTree(codexDir, sessionID string, includeMessages bool) (*sessionproto.AgentTreeSnapshot, *codexTreeSnapEntry) {
+	rootPath := r.resolveRolloutPath(codexDir, sessionID)
+	if rootPath == "" {
+		return nil, nil
+	}
+	entry := &codexTreeSnapEntry{
+		fileStats: map[string]codexFileStat{},
+	}
+	tree := r.discoverCodexTree(codexDir, sessionID, rootPath, entry)
+	if len(entry.missingIDs) > 0 {
+		entry.missingDirStats = collectCodexMissingDirStats(codexDir, entry.fileStats)
+	}
+	if len(tree.order) == 0 {
+		entry.snap = nil
+		return nil, entry
+	}
+	builtByID, alerts := computeCodexNodesAndAlerts(codexDir, sessionID, tree, entry.fileStats)
+	snap := assembleCodexSnapshot(codexDir, sessionID, tree, builtByID, alerts, includeMessages)
+	entry.snap = snap
+	return snap, entry
+}
+
+func (r *AgentTreeReader) discoverCodexTree(
+	codexDir, sessionID, rootPath string,
+	entry *codexTreeSnapEntry,
+) codexDiscoveredTree {
+	tree := codexDiscoveredTree{
+		nodes:   map[string]*discoveredCodexNode{},
+		depthOf: map[string]int{sessionID: 0},
+		scans:   map[string]*codexRolloutScan{},
+		paths:   map[string]string{sessionID: rootPath},
+	}
+	loadScan := func(id string) *codexRolloutScan {
+		if sc, ok := tree.scans[id]; ok {
+			return sc
+		}
+		p, resolved := tree.paths[id]
+		if !resolved {
+			p = r.resolveRolloutPath(codexDir, id)
+			tree.paths[id] = p
+		}
+		if p == "" {
+			entry.missingIDs = append(entry.missingIDs, id)
+			tree.scans[id] = nil
+			return nil
+		}
+		st := statCodexFile(p)
+		entry.fileStats[p] = st
+		sc := r.readRolloutScan(codexDir, p, st)
+		tree.scans[id] = sc
+		return sc
+	}
+
+	queue := []string{sessionID}
+	visited := map[string]bool{sessionID: true}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		sc := loadScan(cur)
+		if sc == nil {
+			continue
+		}
+		var newIDs []string
+		for _, sp := range sc.spawns {
+			cid := sp.childID
+			if !IsSessionID(cid) || cid == sessionID || cid == cur || visited[cid] {
+				continue
+			}
+			visited[cid] = true
+			d := tree.depthOf[cur] + 1
+			tree.depthOf[cid] = d
+			tree.nodes[cid] = &discoveredCodexNode{
+				id:       cid,
+				parentID: cur,
+				depth:    d,
+				spawn:    sp,
+			}
+			tree.order = append(tree.order, cid)
+			queue = append(queue, cid)
+			newIDs = append(newIDs, cid)
+		}
+		if len(newIDs) > 0 {
+			found := r.findRolloutPathsBatch(codexDir, newIDs)
+			for _, cid := range newIDs {
+				tree.paths[cid] = found[strings.ToLower(cid)]
+			}
+		}
+	}
+	for _, id := range tree.order {
+		loadScan(id)
+	}
+	return tree
+}
+
+func codexScanCutoffTs(sc *codexRolloutScan) int64 {
+	if sc == nil {
+		return 0
+	}
+	return max(sc.lastUserTs, sc.lastAbortTs)
+}
+
+func computeCodexAncestorStopInfo(sessionID string, tree codexDiscoveredTree) (cutoffTs map[string]int64, aborted map[string]bool) {
+	cutoffTs = make(map[string]int64, len(tree.order)+1)
+	aborted = make(map[string]bool, len(tree.order)+1)
+	rootScan := tree.scans[sessionID]
+	cutoffTs[sessionID] = codexScanCutoffTs(rootScan)
+	aborted[sessionID] = rootScan != nil && rootScan.aborted
+	for _, id := range tree.order {
+		pid := tree.nodes[id].parentID
+		sc := tree.scans[id]
+		cutoffTs[id] = max(cutoffTs[pid], codexScanCutoffTs(sc))
+		aborted[id] = aborted[pid] || (sc != nil && sc.aborted)
+	}
+	return cutoffTs, aborted
+}
+
+func codexParentStoppedAfter(dn *discoveredCodexNode, sc *codexRolloutScan, parentCutoffTs int64, parentAborted bool) bool {
+	childRefTs := dn.spawn.tsMs
+	if sc != nil && sc.updatedAt > 0 {
+		childRefTs = sc.updatedAt
+	}
+	if childRefTs > 0 && parentCutoffTs > childRefTs {
+		return true
+	}
+	return parentAborted && (parentCutoffTs == 0 || childRefTs == 0 || parentCutoffTs >= childRefTs)
+}
+
+func computeCodexNodesAndAlerts(
+	codexDir, sessionID string,
+	tree codexDiscoveredTree,
+	fileStats map[string]codexFileStat,
+) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert) {
+	builtByID := make(map[string]sessionproto.AgentTreeNode, len(tree.order))
+	hasRunningDesc := map[string]bool{}
+	hasWaitingDesc := map[string]bool{}
+	ancestorCutoffTs, ancestorAborted := computeCodexAncestorStopInfo(sessionID, tree)
+	var alerts []sessionproto.AgentTreeAlert
+
+	for i := len(tree.order) - 1; i >= 0; i-- {
+		id := tree.order[i]
+		dn := tree.nodes[id]
+		pid := dn.parentID
+		sc := tree.scans[id]
+		var closeTs int64
+		if pScan := tree.scans[pid]; pScan != nil {
+			closeTs = pScan.closedTargets[id]
+		}
+		parentStopped := codexParentStoppedAfter(dn, sc, ancestorCutoffTs[pid], ancestorAborted[pid])
+		status, waitReason, failure := computeCodexNodeStatus(sc, closeTs, parentStopped, hasRunningDesc[id], hasWaitingDesc[id])
+		if status == sessionproto.AgentNodeRunning || hasRunningDesc[id] {
+			hasRunningDesc[pid] = true
+		}
+		if status == sessionproto.AgentNodeWaiting || hasWaitingDesc[id] {
+			hasWaitingDesc[pid] = true
+		}
+
+		node := buildCodexTreeNode(codexDir, dn, sc, fileStats[tree.paths[id]], status, waitReason, failure)
+		builtByID[id] = node
+		if failure != nil {
+			alerts = append(alerts, sessionproto.AgentTreeAlert{
+				ID:     "sys-" + id + "-" + failure.Kind,
+				Kind:   failure.Kind,
+				NodeID: id,
+				Label:  node.Label,
+				Detail: failure.Text,
+			})
+		}
+	}
+	slices.Reverse(alerts)
+	return builtByID, alerts
+}
+
+func buildCodexTreeNode(
+	codexDir string,
+	dn *discoveredCodexNode,
+	sc *codexRolloutScan,
+	st codexFileStat,
+	status, waitReason string,
+	failure *sessionproto.AgentFailure,
+) sessionproto.AgentTreeNode {
+	typeName := dn.spawn.spec.agentType
+	role := dn.spawn.spec.description
+	model := dn.spawn.spec.model
+	trMtime := st.mtimeNs / int64(time.Millisecond)
+
+	var steps, toolUses int
+	var activity, activityKind, summary string
+	var startedAt, updatedAt int64
+	if sc != nil {
+		typeName = cmp.Or(sc.metaRole, typeName)
+		role = cmp.Or(sc.metaNickname, role)
+		model = cmp.Or(sc.model, model)
+		steps = sc.steps
+		toolUses = sc.toolUses
+		startedAt = sc.startedAt
+		updatedAt = sc.updatedAt
+		if status == sessionproto.AgentNodeRunning {
+			activity = sc.lastActivity
+			activityKind = sc.lastActivityKind
+		}
+		if sc.lastAnswer != "" {
+			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), codexSummaryMaxRunes)
+		}
+	}
+	label := cmp.Or(role, typeName, ReadTitle(codexDir, dn.id), dn.id)
+	if startedAt == 0 {
+		startedAt = dn.spawn.tsMs
+	}
+	if updatedAt == 0 {
+		updatedAt = cmp.Or(trMtime, startedAt)
+	}
+	return sessionproto.AgentTreeNode{
+		ID:              dn.id,
+		ParentID:        dn.parentID,
+		Depth:           dn.depth,
+		TypeName:        typeName,
+		Role:            role,
+		Label:           label,
+		Model:           model,
+		Status:          status,
+		WaitReason:      waitReason,
+		Steps:           steps,
+		ToolUses:        toolUses,
+		Activity:        activity,
+		ActivityKind:    activityKind,
+		Summary:         summary,
+		Failure:         failure,
+		StartedAt:       startedAt,
+		UpdatedAt:       updatedAt,
+		TranscriptMtime: trMtime,
+	}
+}
+
+func assembleCodexSnapshot(
+	codexDir, sessionID string,
+	tree codexDiscoveredTree,
+	builtByID map[string]sessionproto.AgentTreeNode,
+	alerts []sessionproto.AgentTreeAlert,
+	includeMessages bool,
+) *sessionproto.AgentTreeSnapshot {
+	outNodes := make([]sessionproto.AgentTreeNode, 0, len(tree.order))
+	labelOf := make(map[string]string, len(tree.order)+1)
+	labelOf[sessionID] = cmp.Or(ReadTitle(codexDir, sessionID), "main")
+	inTree := make(map[string]bool, len(tree.order)+1)
+	inTree[sessionID] = true
+
+	for _, id := range tree.order {
+		n := builtByID[id]
+		outNodes = append(outNodes, n)
+		labelOf[id] = n.Label
+		inTree[id] = true
+	}
+
+	var outMsgs []sessionproto.AgentTreeMessage
+	if includeMessages {
+		outMsgs = assembleCodexTreeMessages(sessionID, tree, inTree, labelOf, builtByID)
+	}
+	return sessionproto.NewAgentTreeSnapshot(sessionID, outNodes, outMsgs, alerts, len(outMsgs))
+}
+
+func hasCodexNonWaitTool(sc *codexRolloutScan) bool {
+	for _, name := range sc.pendingToolNames {
+		if !isWaitAgentToolName(name) && !isSubagentToolName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func computeCodexNodeStatus(
+	sc *codexRolloutScan,
+	closeTs int64,
+	parentStoppedAfter bool,
+	hasRunningDesc, hasWaitingDesc bool,
+) (status, waitReason string, failure *sessionproto.AgentFailure) {
+	if sc == nil {
+		if hasRunningDesc || hasWaitingDesc {
+			return sessionproto.AgentNodeWaiting, "subagent", nil
+		}
+		if closeTs > 0 || parentStoppedAfter {
+			return sessionproto.AgentNodeStopped, "", nil
+		}
+		return sessionproto.AgentNodeRunning, "", nil
+	}
+	if sc.failed && sc.errorText != "" {
+		return sessionproto.AgentNodeFailed, "", sessionproto.ClassifyAgentFailure(sc.errorText)
+	}
+	if sc.aborted {
+		return sessionproto.AgentNodeStopped, "", nil
+	}
+	closedByParent := closeTs > 0 && (sc.updatedAt == 0 || sc.updatedAt <= closeTs)
+	if closedByParent {
+		if sc.completed {
+			return sessionproto.AgentNodeCompleted, "", nil
+		}
+		return sessionproto.AgentNodeStopped, "", nil
+	}
+	if hasRunningDesc || hasWaitingDesc {
+		if hasCodexNonWaitTool(sc) {
+			return sessionproto.AgentNodeRunning, "", nil
+		}
+		return sessionproto.AgentNodeWaiting, "subagent", nil
+	}
+	if sc.completed && len(sc.pendingTools) == 0 {
+		return sessionproto.AgentNodeCompleted, "", nil
+	}
+	if parentStoppedAfter {
+		return sessionproto.AgentNodeStopped, "", nil
+	}
+	return sessionproto.AgentNodeRunning, "", nil
+}
+
+type codexMsgBuilder struct {
+	tree    codexDiscoveredTree
+	inTree  map[string]bool
+	labelOf map[string]string
+	dedup   map[string]sessionproto.AgentTreeMessage
+}
+
+func (b *codexMsgBuilder) add(m sessionproto.AgentTreeMessage) {
+	if m.ID == "" || m.Preview == "" {
+		return
+	}
+	if _, exists := b.dedup[m.ID]; !exists {
+		b.dedup[m.ID] = m
+	}
+}
+
+func (b *codexMsgBuilder) resolveTarget(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if b.inTree[raw] {
+		return raw
+	}
+	for _, id := range b.tree.order {
+		if strings.EqualFold(id, raw) || strings.EqualFold(b.labelOf[id], raw) {
+			return id
+		}
+	}
+	return ""
+}
+
+func (b *codexMsgBuilder) kindByDepth(fromID, toID string) string {
+	if !b.inTree[fromID] || !b.inTree[toID] {
+		return "message"
+	}
+	return sessionproto.AgentMessageKindByDepth(b.tree.depthOf[fromID], b.tree.depthOf[toID])
+}
+
+func assembleCodexTreeMessages(
+	rootID string,
+	tree codexDiscoveredTree,
+	inTree map[string]bool,
+	labelOf map[string]string,
+	built map[string]sessionproto.AgentTreeNode,
+) []sessionproto.AgentTreeMessage {
+	b := &codexMsgBuilder{
+		tree:    tree,
+		inTree:  inTree,
+		labelOf: labelOf,
+		dedup:   map[string]sessionproto.AgentTreeMessage{},
+	}
+	for _, id := range tree.order {
+		b.appendSpawnAndReport(id, tree.nodes[id], built[id], tree.scans[id])
+	}
+	b.appendSends(rootID, tree.scans[rootID])
+	for _, id := range tree.order {
+		b.appendSends(id, tree.scans[id])
+	}
+
+	out := make([]sessionproto.AgentTreeMessage, 0, len(b.dedup))
+	for _, m := range b.dedup {
+		out = append(out, m)
+	}
+	sessionproto.SortAgentTreeMessages(out)
+	return out
+}
+
+func (b *codexMsgBuilder) appendSpawnAndReport(
+	id string,
+	dn *discoveredCodexNode,
+	node sessionproto.AgentTreeNode,
+	sc *codexRolloutScan,
+) {
+	pid := dn.parentID
+	if dn.spawn.hasPrompt {
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        "spawn-" + cmp.Or(dn.spawn.callID, id),
+			NodeID:    pid,
+			FromID:    pid,
+			FromLabel: b.labelOf[pid],
+			ToID:      id,
+			ToLabel:   b.labelOf[id],
+			Kind:      "delegate",
+			Title:     b.labelOf[id],
+			Preview:   dn.spawn.preview,
+			Truncated: dn.spawn.truncated,
+			Read:      true,
+			Timestamp: dn.spawn.tsMs,
+			Time:      dn.spawn.timeStr,
+		})
+	}
+	if node.Status == sessionproto.AgentNodeCompleted && sc != nil && strings.TrimSpace(sc.lastAnswer) != "" {
+		preview, trunc := fsutil.ClipPreview(strings.TrimSpace(sc.lastAnswer), codexMsgPreviewMaxRunes)
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        "report-" + id,
+			NodeID:    id,
+			FromID:    id,
+			FromLabel: b.labelOf[id],
+			ToID:      pid,
+			ToLabel:   b.labelOf[pid],
+			Kind:      "report",
+			Title:     b.labelOf[id],
+			Preview:   preview,
+			Truncated: trunc,
+			Read:      true,
+			Timestamp: sc.lastAnswerTs,
+			Time:      sc.lastAnswerTime,
+		})
+	}
+}
+
+func (b *codexMsgBuilder) appendSends(ownerID string, sc *codexRolloutScan) {
+	if sc == nil {
+		return
+	}
+	for _, sm := range sc.sends {
+		toID := b.resolveTarget(sm.target)
+		toLabel := sm.target
+		if toID != "" {
+			toLabel = b.labelOf[toID]
+		} else {
+			toID = sm.target
+		}
+		b.add(sessionproto.AgentTreeMessage{
+			ID:        sm.id,
+			NodeID:    ownerID,
+			FromID:    ownerID,
+			FromLabel: b.labelOf[ownerID],
+			ToID:      toID,
+			ToLabel:   toLabel,
+			Kind:      b.kindByDepth(ownerID, toID),
+			Preview:   sm.preview,
+			Truncated: sm.truncated,
+			Read:      true,
+			Timestamp: sm.tsMs,
+			Time:      sm.timeStr,
+		})
+	}
+}
+
+func (r *AgentTreeReader) readRolloutScan(codexDir, path string, st codexFileStat) *codexRolloutScan {
+	if !st.exists || !st.regular {
+		return nil
+	}
+	r.scanMu.Lock()
+	hit := r.scanCache[path]
+	if hit != nil && hit.view.stat == st {
+		view := hit.view
+		r.scanMu.Unlock()
+		return view
+	}
+	r.scanMu.Unlock()
+
+	var committed, view *codexRolloutScan
+	if strings.HasSuffix(path, ".zst") {
+		z := scanCodexZstRollout(codexDir, path, st)
+		committed, view = z, z
+	} else {
+		var base codexRolloutScan
+		if hit != nil && st.size >= hit.committed.offset && hit.committed.offset > 0 {
+			base = cloneCodexScan(hit.committed)
+		} else {
+			base = newCodexScan()
+		}
+		committed, view = scanCodexPlainRolloutFrom(codexDir, path, base)
+	}
+	if committed == nil {
+		if hit != nil {
+			return hit.view
+		}
+		return nil
+	}
+
+	r.scanMu.Lock()
+	if len(r.scanCache) >= codexScanCacheMaxEntries {
+		clear(r.scanCache)
+	}
+	r.scanCache[path] = &codexScanCacheEntry{committed: committed, view: view}
+	r.scanMu.Unlock()
+	return view
+}
+
+func newCodexScan() codexRolloutScan {
+	return codexRolloutScan{
+		pendingTools:     map[string]string{},
+		pendingToolNames: map[string]string{},
+		pendingSpawns:    map[string]codexPendingSpawn{},
+		pendingSends:     map[string]int{},
+		pendingCloses:    map[string]int64{},
+		closedTargets:    map[string]int64{},
+	}
+}
+
+func cloneCodexScan(src *codexRolloutScan) codexRolloutScan {
+	cp := *src
+	cp.pendingTools = maps.Clone(src.pendingTools)
+	cp.pendingToolNames = maps.Clone(src.pendingToolNames)
+	cp.pendingSpawns = maps.Clone(src.pendingSpawns)
+	cp.pendingSends = maps.Clone(src.pendingSends)
+	cp.pendingCloses = maps.Clone(src.pendingCloses)
+	cp.closedTargets = maps.Clone(src.closedTargets)
+	cp.spawns = slices.Clone(src.spawns)
+	cp.sends = slices.Clone(src.sends)
+	return cp
+}
+
+func scanCodexPlainRolloutFrom(codexDir, path string, state codexRolloutScan) (committed, view *codexRolloutScan) {
+	rr, err := openRollout(path)
+	if err != nil {
+		return nil, nil
+	}
+	defer rr.Close()
+	fi, err := rr.file.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, nil
+	}
+	st := codexFileStat{
+		exists:  true,
+		regular: true,
+		size:    fi.Size(),
+		mtimeNs: fi.ModTime().UnixNano(),
+	}
+	if st.size < state.offset {
+		state = newCodexScan()
+	}
+	if state.offset > 0 {
+		if _, err := rr.file.Seek(state.offset, io.SeekStart); err != nil {
+			return nil, nil
+		}
+		rr.r.Reset(rr.file)
+	}
+	var eofLine *rolloutLine
+	for {
+		line, rerr := rr.nextLine()
+		if len(line) == 0 {
+			break
+		}
+		// 仅将带换行符的完整行提交进缓存状态；未换行 EOF 完整尾行仅应用到本次返回的副本，避免下次续扫重复累加。
+		hasNL := line[len(line)-1] == '\n'
+		if !hasNL {
+			var rl rolloutLine
+			if json.Unmarshal(line, &rl) == nil {
+				eofLine = &rl
+			}
+			break
+		}
+		state.offset += int64(len(line))
+		state.lineNo++
+		var rl rolloutLine
+		if json.Unmarshal(line, &rl) == nil {
+			applyCodexScanLine(codexDir, rl, state.lineNo, &state)
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	state.stat = st
+	if eofLine != nil {
+		v := cloneCodexScan(&state)
+		applyCodexScanLine(codexDir, *eofLine, state.lineNo+1, &v)
+		return &state, &v
+	}
+	return &state, &state
+}
+
+func scanCodexZstRollout(codexDir, path string, st codexFileStat) *codexRolloutScan {
+	rr, err := openRollout(path)
+	if err != nil {
+		return nil
+	}
+	defer rr.Close()
+	state := newCodexScan()
+	for {
+		line, rerr := rr.nextLine()
+		if len(line) > 0 {
+			state.lineNo++
+			var rl rolloutLine
+			if json.Unmarshal(line, &rl) == nil {
+				applyCodexScanLine(codexDir, rl, state.lineNo, &state)
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	state.stat = st
+	return &state
+}
+
+type codexTreeEventPayload struct {
+	Type             string `json:"type"`
+	Message          string `json:"message"`
+	Reason           string `json:"reason"`
+	Error            string `json:"error"`
+	LastAgentMessage string `json:"last_agent_message"`
+}
+
+func applyCodexScanLine(codexDir string, rl rolloutLine, lineNo int64, st *codexRolloutScan) {
+	tsMs := parseTimestampMillis(rl.Timestamp)
+	if tsMs > 0 {
+		if st.startedAt == 0 || tsMs < st.startedAt {
+			st.startedAt = tsMs
+		}
+		if tsMs > st.updatedAt {
+			st.updatedAt = tsMs
+		}
+	}
+
+	switch rl.Type {
+	case "session_meta":
+		applyCodexScanSessionMeta(rl.Payload, st)
+	case "turn_context":
+		applyCodexScanTurnContext(rl.Payload, st)
+	case "event_msg":
+		applyCodexScanEventMsg(rl.Payload, rl.Timestamp, tsMs, st)
+	case "response_item":
+		applyCodexResponseItem(codexDir, rl, lineNo, tsMs, st)
+	}
+}
+
+func applyCodexScanSessionMeta(payload json.RawMessage, st *codexRolloutScan) {
+	var sm sessionMetaPayload
+	if json.Unmarshal(payload, &sm) != nil {
+		return
+	}
+	role, nick := parseSubagentSource(sm.Source)
+	st.metaRole = cmp.Or(st.metaRole, role, sm.AgentRole)
+	st.metaNickname = cmp.Or(st.metaNickname, nick, sm.AgentNickname)
+	if mts := parseTimestampMillis(sm.Timestamp); mts > 0 && (st.startedAt == 0 || mts < st.startedAt) {
+		st.startedAt = mts
+	}
+}
+
+func applyCodexScanTurnContext(payload json.RawMessage, st *codexRolloutScan) {
+	var tc turnContextPayload
+	if json.Unmarshal(payload, &tc) != nil {
+		return
+	}
+	if tc.Model != "" {
+		st.model = tc.Model
+	}
+}
+
+func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, tsMs int64, st *codexRolloutScan) {
+	var ev codexTreeEventPayload
+	if json.Unmarshal(payload, &ev) != nil {
+		return
+	}
+	switch ev.Type {
+	case "task_started", "user_message":
+		st.completed = false
+		st.aborted = false
+		st.failed = false
+		st.errorText = ""
+		if ev.Type == "user_message" && tsMs > st.lastUserTs {
+			st.lastUserTs = tsMs
+		}
+	case "task_complete":
+		st.completed = true
+		st.aborted = false
+		st.failed = false
+		st.errorText = ""
+		if txt := strings.TrimSpace(ev.LastAgentMessage); txt != "" {
+			st.lastAnswer = txt
+			st.lastAnswerTs = tsMs
+			st.lastAnswerTime = timeStr
+		}
+		if len(st.pendingTools) == 0 {
+			st.lastActivity = ""
+			st.lastActivityKind = ""
+		}
+	case "turn_aborted":
+		st.aborted = true
+		st.completed = false
+		if tsMs > st.lastAbortTs {
+			st.lastAbortTs = tsMs
+		}
+	case "error", "turn_failed", "task_failed":
+		st.failed = true
+		st.completed = false
+		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
+	}
+}
+
+func applyCodexResponseItem(codexDir string, rl rolloutLine, lineNo, tsMs int64, st *codexRolloutScan) {
+	var ri responseItemPayload
+	if json.Unmarshal(rl.Payload, &ri) != nil {
+		return
+	}
+	switch ri.Type {
+	case "function_call", "custom_tool_call":
+		applyCodexToolCall(ri, rl.Timestamp, lineNo, tsMs, st)
+	case "function_call_output", "custom_tool_call_output":
+		applyCodexToolOutput(codexDir, ri, st)
+	case "web_search_call", "local_shell_call", "image_generation_call", "mcp_call", "mcp_tool_call":
+		st.toolUses++
+		st.lastActivity = cmp.Or(ri.Tool, ri.Name, ri.Type)
+		st.lastActivityKind = "tool"
+	case "reasoning":
+		if txt := cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content)); txt != "" && len(st.pendingTools) == 0 {
+			st.lastActivity = fsutil.TruncateRunes(fsutil.FirstLine(txt), 80)
+			st.lastActivityKind = "thinking"
+		}
+	case "message":
+		applyCodexMessageItem(ri, rl.Timestamp, tsMs, st)
+	}
+}
+
+func applyCodexToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int64, st *codexRolloutScan) {
+	callID := cmp.Or(ri.CallID, "l"+strconv.FormatInt(lineNo, 10))
+	in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
+	st.toolUses++
+	st.completed = false
+	st.aborted = false
+	st.failed = false
+	st.errorText = ""
+
+	act := codexToolActivity(ri.Name, in)
+	st.pendingTools[callID] = act
+	st.pendingToolNames[callID] = ri.Name
+	st.lastActivity = act
+	st.lastActivityKind = "tool"
+
+	switch {
+	case isSubagentToolName(ri.Name):
+		prompt := extractSpawnPrompt(in)
+		preview, trunc := fsutil.ClipPreview(prompt, codexMsgPreviewMaxRunes)
+		st.pendingSpawns[callID] = codexPendingSpawn{
+			callID:    callID,
+			spec:      extractSpawnSpec(ri.Name, in),
+			preview:   preview,
+			truncated: trunc,
+			hasPrompt: prompt != "",
+			tsMs:      tsMs,
+			timeStr:   timeStr,
+		}
+	case isSendInputToolName(ri.Name):
+		target, body := extractSendInputArgs(in)
+		if body == "" {
+			return
+		}
+		preview, trunc := fsutil.ClipPreview(body, codexMsgPreviewMaxRunes)
+		idx := len(st.sends)
+		st.sends = append(st.sends, codexSendRecord{
+			id:        "send-" + callID,
+			target:    target,
+			preview:   preview,
+			truncated: trunc,
+			tsMs:      tsMs,
+			timeStr:   timeStr,
+		})
+		if target == "" {
+			st.pendingSends[callID] = idx
+		}
+	case isCloseAgentToolName(ri.Name):
+		target, _ := extractSendInputArgs(in)
+		if IsSessionID(target) {
+			if tsMs > st.closedTargets[target] {
+				st.closedTargets[target] = tsMs
+			}
+		} else {
+			st.pendingCloses[callID] = tsMs
+		}
+	}
+}
+
+func applyCodexToolOutput(codexDir string, ri responseItemPayload, st *codexRolloutScan) {
+	callID := ri.CallID
+	delete(st.pendingTools, callID)
+	delete(st.pendingToolNames, callID)
+	outText := decodeToolOutput(ri.Output)
+	if ps, ok := st.pendingSpawns[callID]; ok {
+		delete(st.pendingSpawns, callID)
+		if cid := extractChildThreadID(codexDir, outText); cid != "" {
+			st.spawns = append(st.spawns, codexSpawnEdge{
+				callID:    ps.callID,
+				childID:   cid,
+				spec:      ps.spec,
+				preview:   ps.preview,
+				truncated: ps.truncated,
+				hasPrompt: ps.hasPrompt,
+				tsMs:      ps.tsMs,
+				timeStr:   ps.timeStr,
+			})
+		}
+	}
+	if idx, ok := st.pendingSends[callID]; ok {
+		delete(st.pendingSends, callID)
+		if idx >= 0 && idx < len(st.sends) && st.sends[idx].target == "" {
+			if cid := extractChildThreadID(codexDir, outText); cid != "" {
+				st.sends[idx].target = cid
+			}
+		}
+	}
+	if closeTs, ok := st.pendingCloses[callID]; ok {
+		delete(st.pendingCloses, callID)
+		if cid := extractChildThreadID(codexDir, outText); cid != "" && closeTs > st.closedTargets[cid] {
+			st.closedTargets[cid] = closeTs
+		}
+	}
+}
+
+func applyCodexMessageItem(ri responseItemPayload, timeStr string, tsMs int64, st *codexRolloutScan) {
+	txt := extractContentText(ri.Content)
+	if txt == "" {
+		return
+	}
+	switch ri.Role {
+	case "user":
+		if !isInternalUserContext(txt) {
+			st.completed = false
+			st.aborted = false
+			st.failed = false
+			st.errorText = ""
+			if tsMs > st.lastUserTs {
+				st.lastUserTs = tsMs
+			}
+		}
+	case "assistant":
+		st.steps++
+		st.lastAnswer = txt
+		st.lastAnswerTs = tsMs
+		st.lastAnswerTime = timeStr
+		st.completed = true
+		st.failed = false
+		st.errorText = ""
+		if len(st.pendingTools) == 0 {
+			st.lastActivity = ""
+			st.lastActivityKind = ""
+		}
+	}
+}
+
+func codexToolActivity(name string, in map[string]any) string {
+	for _, k := range []string{"description", "cmd", "command", "path", "query"} {
+		if s, ok := in[k].(string); ok && strings.TrimSpace(s) != "" {
+			return fsutil.TruncateRunes(fsutil.FirstLine(s), 80)
+		}
+	}
+	return name
+}
+
+// FindSubagent 经缓存多层执行树按发起调用 toolUse 或规范线程 ID（hint / toolUse）查找任意层级的 Codex 子线程记录与元信息。
+func (r *AgentTreeReader) FindSubagent(codexDir, toolUse, hint string, sessions []string) (SubagentFound, bool) {
+	if codexDir == "" {
+		return SubagentFound{}, false
+	}
+	allParents, nodesByID := r.collectSubagentParents(codexDir, sessions)
+	if IsSessionID(hint) {
+		sp, _ := r.findSpawnEdgeInParents(codexDir, allParents, toolUse, hint)
+		if f, ok := r.buildFoundByID(codexDir, hint, sp.spec, nodesByID); ok {
+			return f, true
+		}
+		if toolUse == hint {
+			return SubagentFound{}, false
+		}
+	}
+	if IsSessionID(toolUse) && toolUse != hint {
+		sp, _ := r.findSpawnEdgeInParents(codexDir, allParents, "", toolUse)
+		if f, ok := r.buildFoundByID(codexDir, toolUse, sp.spec, nodesByID); ok {
+			return f, true
+		}
+	}
+	if sp, ok := r.findSpawnEdgeInParents(codexDir, allParents, toolUse, hint); ok {
+		return r.buildFoundByID(codexDir, sp.childID, sp.spec, nodesByID)
+	}
+	return SubagentFound{}, false
+}
+
+func (r *AgentTreeReader) collectSubagentParents(codexDir string, sessions []string) ([]string, map[string]sessionproto.AgentTreeNode) {
+	nodesByID := map[string]sessionproto.AgentTreeNode{}
+	allParents := make([]string, 0, len(sessions))
+	seen := map[string]bool{}
+	add := func(id string) {
+		if IsSessionID(id) && !seen[id] {
+			seen[id] = true
+			allParents = append(allParents, id)
+		}
+	}
+	for _, sid := range sessions {
+		add(sid)
+		snap := r.ReadSummary(codexDir, sid)
+		if snap == nil {
+			continue
+		}
+		for _, n := range snap.Nodes {
+			if _, exists := nodesByID[n.ID]; !exists {
+				nodesByID[n.ID] = n
+			}
+			add(n.ID)
+		}
+	}
+	return allParents, nodesByID
+}
+
+func (r *AgentTreeReader) findSpawnEdgeInParents(codexDir string, parents []string, toolUse, childID string) (codexSpawnEdge, bool) {
+	for _, pid := range parents {
+		sc := r.scanByID(codexDir, pid)
+		if sc == nil {
+			continue
+		}
+		for _, sp := range sc.spawns {
+			if (toolUse != "" && sp.callID == toolUse) || (childID != "" && strings.EqualFold(sp.childID, childID)) {
+				return sp, true
+			}
+		}
+	}
+	return codexSpawnEdge{}, false
+}
+
+func (r *AgentTreeReader) scanByID(codexDir, id string) *codexRolloutScan {
+	p := r.resolveRolloutPath(codexDir, id)
+	if p == "" {
+		return nil
+	}
+	return r.readRolloutScan(codexDir, p, statCodexFile(p))
+}
+
+func (r *AgentTreeReader) buildFoundByID(
+	codexDir, id string,
+	spec subagentCallSpec,
+	nodesByID map[string]sessionproto.AgentTreeNode,
+) (SubagentFound, bool) {
+	p := r.resolveRolloutPath(codexDir, id)
+	if p == "" {
+		return SubagentFound{}, false
+	}
+	f := buildSubagentFound(codexDir, id, p, spec)
+	if n, ok := nodesByID[id]; ok {
+		applyTreeNodeToMeta(&f.Meta, n, isActiveCodexHolder(id))
+	}
+	return f, true
+}
+
+func applyTreeNodeToMeta(meta *conv.SubagentMeta, n sessionproto.AgentTreeNode, activeHolder bool) {
+	if meta.AgentType == "" {
+		meta.AgentType = n.TypeName
+	}
+	if meta.Description == "" {
+		meta.Description = cmp.Or(n.Role, n.Label)
+	}
+	if meta.Model == "" {
+		meta.Model = n.Model
+	}
+	switch n.Status {
+	case sessionproto.AgentNodeFailed:
+		meta.Failed = true
+		meta.Finished = false
+	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+		meta.Stopped = true
+		meta.Finished = false
+	case sessionproto.AgentNodeCompleted:
+		meta.Finished = !activeHolder
+	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
+		meta.Finished = false
+	}
+}
+
+// ReadMessageContent 校验 nodeID 归属 rootSessions 任一执行树后，按需从对应 rollout 读取单条消息全文。
+func (r *AgentTreeReader) ReadMessageContent(
+	codexDir string,
+	rootSessions []string,
+	nodeID, messageID string,
+) (sessionproto.AgentTreeMessageContent, error) {
+	if codexDir == "" || !IsSessionID(nodeID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidNode")
+	}
+	if !fsutil.IsSafePathSegment(messageID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeInvalidMessage")
+	}
+	if !r.nodeInSessions(codexDir, rootSessions, nodeID) {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeNodeNotInConv")
+	}
+	path := r.resolveRolloutPath(codexDir, nodeID)
+	if path == "" {
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+	}
+	realPath, err := fsutil.ResolveContainedPath(codexDir, path)
+	if err != nil {
+		if errors.Is(err, fsutil.ErrPathOutsideBase) {
+			return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreePathOutOfBounds")
+		}
+		return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+	}
+	return readCodexMessageFromRollout(codexDir, realPath, nodeID, messageID)
+}
+
+func (r *AgentTreeReader) nodeInSessions(codexDir string, rootSessions []string, nodeID string) bool {
+	for _, root := range rootSessions {
+		if !IsSessionID(root) {
+			continue
+		}
+		if strings.EqualFold(root, nodeID) {
+			return true
+		}
+		if snap := r.ReadSummary(codexDir, root); snap != nil {
+			if _, ok := snap.NodeByID(nodeID); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type codexMsgLookup struct {
+	codexDir       string
+	nodeID         string
+	messageID      string
+	wantSpawn      string
+	isSpawn        bool
+	wantSend       string
+	isSend         bool
+	isReport       bool
+	lastAnswer     string
+	lastAnswerTs   int64
+	lastAnswerTime string
+	pendingSend    *sessionproto.AgentTreeMessageContent
+	pendingSendID  string
+}
+
+func newCodexMsgLookup(codexDir, nodeID, messageID string) codexMsgLookup {
+	wantSpawn, isSpawn := strings.CutPrefix(messageID, "spawn-")
+	wantSend, isSend := strings.CutPrefix(messageID, "send-")
+	_, isReport := strings.CutPrefix(messageID, "report-")
+	return codexMsgLookup{
+		codexDir:  codexDir,
+		nodeID:    nodeID,
+		messageID: messageID,
+		wantSpawn: wantSpawn,
+		isSpawn:   isSpawn,
+		wantSend:  wantSend,
+		isSend:    isSend,
+		isReport:  isReport,
+	}
+}
+
+func readCodexMessageFromRollout(codexDir, path, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
+	rr, err := openRollout(path)
+	if err != nil {
+		return sessionproto.AgentTreeMessageContent{}, err
+	}
+	defer rr.Close()
+
+	lk := newCodexMsgLookup(codexDir, nodeID, messageID)
+	var lineNo int64
+	for {
+		raw, rerr := rr.nextLine()
+		if len(raw) > 0 {
+			lineNo++
+			if res, hit := lk.inspectRaw(raw, lineNo); hit {
+				return res, nil
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if lk.pendingSend != nil {
+		return *lk.pendingSend, nil
+	}
+	if lk.isReport && lk.lastAnswer != "" {
+		return sessionproto.AgentTreeMessageContent{
+			ID:        messageID,
+			NodeID:    nodeID,
+			FromID:    nodeID,
+			Content:   lk.lastAnswer,
+			Timestamp: lk.lastAnswerTs,
+			Time:      lk.lastAnswerTime,
+		}, nil
+	}
+	return sessionproto.AgentTreeMessageContent{}, locales.Err("errAgentTreeMessageNotFound")
+}
+
+func (lk *codexMsgLookup) inspectRaw(raw []byte, lineNo int64) (sessionproto.AgentTreeMessageContent, bool) {
+	var rl rolloutLine
+	if json.Unmarshal(raw, &rl) != nil {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	tsMs := parseTimestampMillis(rl.Timestamp)
+	switch rl.Type {
+	case "event_msg":
+		lk.inspectEventMsg(rl.Payload, rl.Timestamp, tsMs)
+	case "response_item":
+		return lk.inspectResponseItem(rl.Payload, rl.Timestamp, lineNo, tsMs)
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+func (lk *codexMsgLookup) inspectEventMsg(payload json.RawMessage, timeStr string, tsMs int64) {
+	if !lk.isReport {
+		return
+	}
+	var ev codexTreeEventPayload
+	if json.Unmarshal(payload, &ev) == nil && ev.Type == "task_complete" && strings.TrimSpace(ev.LastAgentMessage) != "" {
+		lk.lastAnswer = strings.TrimSpace(ev.LastAgentMessage)
+		lk.lastAnswerTs = tsMs
+		lk.lastAnswerTime = timeStr
+	}
+}
+
+func (lk *codexMsgLookup) inspectResponseItem(payload json.RawMessage, timeStr string, lineNo, tsMs int64) (sessionproto.AgentTreeMessageContent, bool) {
+	var ri responseItemPayload
+	if json.Unmarshal(payload, &ri) != nil {
+		return sessionproto.AgentTreeMessageContent{}, false
+	}
+	switch ri.Type {
+	case "function_call", "custom_tool_call":
+		return lk.inspectToolCall(ri, timeStr, lineNo, tsMs)
+	case "function_call_output", "custom_tool_call_output":
+		if lk.pendingSend != nil && ri.CallID == lk.pendingSendID {
+			if cid := extractChildThreadID(lk.codexDir, decodeToolOutput(ri.Output)); cid != "" {
+				lk.pendingSend.ToID = cid
+			}
+			return *lk.pendingSend, true
+		}
+	case "message":
+		if lk.isReport && ri.Role == "assistant" {
+			if txt := extractContentText(ri.Content); txt != "" {
+				lk.lastAnswer = txt
+				lk.lastAnswerTs = tsMs
+				lk.lastAnswerTime = timeStr
+			}
+		}
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+func (lk *codexMsgLookup) inspectToolCall(ri responseItemPayload, timeStr string, lineNo, tsMs int64) (sessionproto.AgentTreeMessageContent, bool) {
+	callID := cmp.Or(ri.CallID, "l"+strconv.FormatInt(lineNo, 10))
+	in := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
+	if lk.isSpawn && isSubagentToolName(ri.Name) && callID == lk.wantSpawn {
+		spec := extractSpawnSpec(ri.Name, in)
+		return sessionproto.AgentTreeMessageContent{
+			ID:        lk.messageID,
+			NodeID:    lk.nodeID,
+			FromID:    lk.nodeID,
+			Title:     cmp.Or(spec.description, spec.agentType),
+			Content:   extractSpawnPrompt(in),
+			Timestamp: tsMs,
+			Time:      timeStr,
+		}, true
+	}
+	if lk.isSend && isSendInputToolName(ri.Name) && callID == lk.wantSend {
+		target, body := extractSendInputArgs(in)
+		res := sessionproto.AgentTreeMessageContent{
+			ID:        lk.messageID,
+			NodeID:    lk.nodeID,
+			FromID:    lk.nodeID,
+			ToID:      target,
+			Content:   body,
+			Timestamp: tsMs,
+			Time:      timeStr,
+		}
+		if target != "" {
+			return res, true
+		}
+		lk.pendingSend = &res
+		lk.pendingSendID = callID
+	}
+	return sessionproto.AgentTreeMessageContent{}, false
+}
+
+var defaultAgentTreeReader = NewAgentTreeReader()

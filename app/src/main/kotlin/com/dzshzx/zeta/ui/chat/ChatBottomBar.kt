@@ -77,6 +77,7 @@ internal fun BoxScope.ConversationBottomOverlay(
     flow: ChatFlowState,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
+    onOpenAgentTree: (String) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -154,6 +155,7 @@ internal fun BoxScope.ConversationBottomOverlay(
                         onRemoveFile = sink::remove,
                         onOpenTasks = onOpenTasks,
                         onOpenSwarm = onOpenSwarm,
+                        onOpenAgentTree = onOpenAgentTree,
                         composerFocus = composerFocus,
                         onOpenClaudeConfig = onOpenClaudeConfig,
                         modifier = bottomModifier,
@@ -179,6 +181,7 @@ private fun ConversationInput(
     onRemoveFile: (FileUpload) -> Unit,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
+    onOpenAgentTree: (String) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -198,6 +201,7 @@ private fun ConversationInput(
             conversation,
             onOpen = { onOpenTasks(conversation.key) },
             onOpenSwarm = { onOpenSwarm(conversation.key) },
+            onOpenAgentTree = { onOpenAgentTree(conversation.key) },
             modifier = Modifier.padding(bottom = 6.dp),
         )
         TodoStrip(

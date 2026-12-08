@@ -13,6 +13,7 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.components.StatusTone
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,6 +81,7 @@ class SwarmBoardHelpersTest {
         val conv = Conversation(runtime.conversations, "/workspace/demo", "s1", "Swarm")
         conv.core {
             it.copy(
+                process = true,
                 swarm =
                     SwarmState(
                         title = "Sample Swarm",
@@ -91,6 +93,11 @@ class SwarmBoardHelpersTest {
         assertEquals(2, conv.swarmWorkingCount)
         assertEquals(2, conv.backgroundTasks)
         assertTrue(conv.active)
+
+        conv.core { it.copy(process = false) }
+        assertEquals(0, conv.swarmWorkingCount)
+        assertEquals(0, conv.backgroundTasks)
+        assertFalse(conv.active)
     }
 
     @Test

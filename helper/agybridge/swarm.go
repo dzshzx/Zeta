@@ -23,15 +23,36 @@ func (b *bridge) outOfTurnTimeout() time.Duration {
 	return defaultOutOfTurnIdleTimeout
 }
 
+func (b *bridge) initReaders() {
+	b.readersOnce.Do(func() {
+		if b.sharedCache == nil {
+			b.sharedCache = agystore.NewSharedCache()
+		}
+		if b.swarmReader == nil {
+			b.swarmReader = agystore.NewSwarmReaderWithCache(b.sharedCache, b.Now)
+		}
+		if b.agentTreeReader == nil {
+			b.agentTreeReader = agystore.NewAgentTreeReader(b.sharedCache, b.Now)
+		}
+	})
+}
+
+func (b *bridge) getSwarmReader() *agystore.SwarmReader {
+	b.initReaders()
+	return b.swarmReader
+}
+
+func (b *bridge) getAgentTreeReader() *agystore.AgentTreeReader {
+	b.initReaders()
+	return b.agentTreeReader
+}
+
 func (b *bridge) readSwarmSnapshot() *agystore.SwarmSnapshot {
 	sid := b.SessionID()
 	if b.agyDir == "" || !agystore.IsSessionID(sid) {
 		return nil
 	}
-	if b.swarmReader == nil {
-		b.swarmReader = agystore.NewSwarmReader(b.Now)
-	}
-	return b.swarmReader.Read(b.agyDir, sid)
+	return b.getSwarmReader().Read(b.agyDir, sid)
 }
 
 func (b *bridge) resolveSwarmMemberLabel(agentID string) string {

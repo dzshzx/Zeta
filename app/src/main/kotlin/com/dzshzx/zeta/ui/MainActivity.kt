@@ -58,6 +58,7 @@ import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import com.dzshzx.zeta.ui.setup.SshScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
+import com.dzshzx.zeta.ui.tasks.AgentTreeBoardScreen
 import com.dzshzx.zeta.ui.tasks.AllConversations
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
 import com.dzshzx.zeta.ui.tasks.SwarmBoardScreen
@@ -326,6 +327,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                 onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
                 onOpenTasks = { pages.open(AppPage.Tasks(it)) },
                 onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
+                onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
                 onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
                 onOpenSubagent = { conversation, use ->
                     pages.open(AppPage.Subagent(conversation, use))
@@ -403,6 +405,15 @@ internal fun ZetaApp(conversationRequests: Int) {
             is AppPage.SwarmBoard ->
                 SwarmBoardScreen(
                     conversationKey = page.conversation,
+                    onBack = { pages.close(page) },
+                    onOpenConversation = { key ->
+                        conversations.openConversation(key)
+                        showChat()
+                    },
+                )
+            is AppPage.AgentTreeBoard ->
+                AgentTreeBoardScreen(
+                    conversationKey = page.conversationKey,
                     onBack = { pages.close(page) },
                     onOpenConversation = { key ->
                         conversations.openConversation(key)

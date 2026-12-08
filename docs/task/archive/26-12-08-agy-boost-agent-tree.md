@@ -6,10 +6,10 @@
 
 ## 进度
 
-- [ ] 建立 `agystore` 缓存层与 `AgentTreeReader`，替换 `agybridge` 全部无缓存遍历并与 `SwarmReader` 共用底层状态判定（见「内核缓存层与读取统一」）
-- [ ] 新增通用 `conv.agent_tree` 协议、泛化 `conv.subagent` 规范键直开、统一核心与中枢去重活跃计数及 `/boost` 流水线投影（见「通用协议、直开解耦与中枢投影」）
-- [ ] Android、Windows 与 iOS 三端复用现有看板骨架落地 `/boost` 流水线视图、汇报流与历史复盘入口（见「三端原生可视化首期」）
-- [ ] 收编 `agystore` 存量用量后代遍历，并为 Claude Code 与 Codex 接入同一 `AgentTree` 读口（见「存量收编与跨引擎扩展」）
+- [x] 建立 `agystore` 缓存层与 `AgentTreeReader`，替换 `agybridge` 全部无缓存遍历并与 `SwarmReader` 共用底层状态判定（见「内核缓存层与读取统一」）
+- [x] 新增通用 `conv.agent_tree` 协议、泛化 `conv.subagent` 规范键直开、统一核心与中枢去重活跃计数及 `/boost` 流水线投影（见「通用协议、直开解耦与中枢投影」）
+- [x] Android、Windows 与 iOS 三端复用现有看板骨架落地 `/boost` 流水线视图、汇报流与历史复盘入口（见「三端原生可视化首期」）
+- [x] 收编 `agystore` 存量用量后代遍历，并为 Claude Code 与 Codex 接入同一 `AgentTree` 读口（见「存量收编与跨引擎扩展」）
 
 ## 前置核实结论（`agy 1.5.25`）
 

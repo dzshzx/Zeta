@@ -37,8 +37,8 @@ func (s *subagentObserver) observe(e event, line []byte) {
 			s.observeTask(e.Subtype, sys)
 		}
 	case (e.Type == "assistant" || e.Type == "user") && e.Message != nil && e.ParentToolUseID != "":
-		// 直接输入的命令的子代理挂在 forked-command-<命令名> 下，查看页认的是补出来的调用
-		l := s.logs[cmp.Or(s.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
+		// 兼容 Claude Code（callID -> s.ids.get -> AgentID）、斜杠命令子代理（s.parents）与 Antigravity（直接 UUID）
+		l := s.resolveLog(cmp.Or(s.parents.get(e.ParentToolUseID), e.ParentToolUseID))
 		if l != nil && len(l.watchers) > 0 &&
 			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: s.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
 			s.publish(l)
@@ -51,7 +51,7 @@ func (s *subagentObserver) observe(e event, line []byte) {
 		}
 		for _, b := range e.Message.Content.Blocks {
 			if b.ToolUseID != "" {
-				s.ids.put(b.ToolUseID, r.ToolUseResult.AgentID)
+				s.bindCallToAgent(b.ToolUseID, r.ToolUseResult.AgentID)
 				return
 			}
 		}
@@ -85,7 +85,7 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 			// 键只有命令名：这种命令在前台跑、占着这一轮，同名的下一次要等它结束，不会同时有两个
 			s.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
-		s.ids.put(toolUse, sys.TaskID)
+		s.bindCallToAgent(toolUse, sys.TaskID)
 		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：
 		// 清掉上次结局并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
 		s.ended.drop(sys.TaskID)
@@ -110,6 +110,23 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 		}
 	}
 	s.refreshByAgentID(sys.TaskID)
+}
+
+// bindCallToAgent 记录 callID -> agentID 映射，并把按 callID 早开的查看页迁入规范 AgentID。
+func (s *subagentObserver) bindCallToAgent(callID, agentID string) {
+	if callID == "" || agentID == "" {
+		return
+	}
+	s.ids.put(callID, agentID)
+	if l := s.logs[callID]; l != nil {
+		if l.callID == "" {
+			l.callID = callID
+		}
+		if merged := s.promoteToCanonical(l, agentID); merged != l && len(merged.watchers) > 0 {
+			s.publish(merged)
+			s.follow(merged)
+		}
+	}
 }
 
 // refreshByAgentID：子代理 id 的结局变了，有人看着的那个重新算在不在跑、接着读记录。
@@ -164,28 +181,33 @@ func (s *subagentObserver) fillStatus(l *subagentLog, status *subagentStatus) {
 		return
 	}
 	call := s.agentCallOf(l)
+	tn := l.treeNode
+	if l.t.meta == nil && call == nil && tn == nil {
+		return
+	}
+	var meta SubagentMeta
 	if l.t.meta != nil {
-		meta := *l.t.meta
-		if call != nil {
-			meta.Description = cmp.Or(meta.Description, call.Description)
-			meta.AgentType = cmp.Or(meta.AgentType, call.AgentType)
-			meta.Model = cmp.Or(meta.Model, call.Model)
-			meta.Effort = cmp.Or(meta.Effort, call.Effort)
+		meta = *l.t.meta
+	}
+	if call != nil {
+		meta.Description = cmp.Or(meta.Description, call.Description)
+		meta.AgentType = cmp.Or(meta.AgentType, call.AgentType)
+		meta.Model = cmp.Or(meta.Model, call.Model)
+		meta.Effort = cmp.Or(meta.Effort, call.Effort)
+		if l.t.meta == nil && status.Prompt == "" {
+			status.Prompt = call.Prompt
 		}
-		if l.t.model != "" {
-			meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
-		}
-		status.Meta = &meta
-		return
 	}
-	if call == nil {
-		return
+	if tn != nil {
+		meta.AgentID = cmp.Or(meta.AgentID, tn.ID)
+		meta.Description = cmp.Or(meta.Description, tn.Role, tn.Label)
+		meta.AgentType = cmp.Or(meta.AgentType, tn.TypeName)
+		meta.Model = cmp.Or(meta.Model, tn.Model)
 	}
-	status.Meta = &SubagentMeta{AgentType: call.AgentType, Description: call.Description, Model: call.Model,
-		Effort: call.Effort}
-	if status.Prompt == "" {
-		status.Prompt = call.Prompt
+	if l.t.meta != nil && l.t.model != "" {
+		meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
 	}
+	status.Meta = &meta
 }
 
 // fillSwarmSubagentStatus 同 fillStatus，给 swarm 成员页：说明、类型以名册为准，指令用消息板上交给它的那一帖
@@ -223,8 +245,9 @@ func (s *subagentObserver) agentCallOf(l *subagentLog) *agentCall {
 	if l.call != nil {
 		return l.call
 	}
+	callID := cmp.Or(l.callID, l.key)
 	if s.host.mainItems != nil {
-		if call := findAgentCallInItems(s.host.mainItems(), l.toolUseID); call != nil {
+		if call := findAgentCallInItems(s.host.mainItems(), callID); call != nil {
 			l.call = call
 			return call
 		}
@@ -233,7 +256,7 @@ func (s *subagentObserver) agentCallOf(l *subagentLog) *agentCall {
 		if other == l {
 			continue
 		}
-		if raw := other.t.findToolInput(l.toolUseID); len(raw) > 0 {
+		if raw := other.t.findToolInput(callID); len(raw) > 0 {
 			if call := decodeAgentCall(raw); call != nil {
 				l.call = call
 				return call

@@ -116,6 +116,8 @@ type request struct {
 	Limit       int                 `json:"limit"`        // conv.swarm_earlier：单次条数上限
 	FromSeq     int                 `json:"fromSeq"`      // conv.swarm_earlier：定位区间起始序号
 	BoardEpoch  int                 `json:"boardEpoch"`   // conv.swarm_earlier：客户端持有的 boardEpoch 基线
+	NodeID      string              `json:"node_id"`      // conv.agent_tree_message：消息所属节点会话号
+	MessageID   string              `json:"message_id"`   // conv.agent_tree_message：单条消息标识
 	Message                         // conv.send / conv.adopt 等；其中的 AllowAll 也供 conv.set_allow_all 使用
 }
 
@@ -148,6 +150,9 @@ func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 	}
 	if method == "conv.tool_detail" {
 		return m.toolDetail(client, r)
+	}
+	if method == "conv.agent_tree_message" {
+		return m.agentTreeMessage(r)
 	}
 	if r.Conv == "" {
 		return nil, errors.New("缺 conv")
@@ -302,10 +307,12 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 			wasAway := c.allHoldersAway()
 			c.options[client] = *r.Options
 			c.syncLiveUsagePoll()
+			c.agentTree.syncPoll()
 			if wasAway && !c.allHoldersAway() {
 				if c.dirty {
 					c.flush()
 				}
+				c.agentTree.wakeFromAway()
 				if _, ok := c.liveUsagePollInterval(); ok {
 					c.refreshLiveUsage()
 				}
@@ -360,6 +367,9 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	},
 	"conv.swarm": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.swarm.watch(client, r.Watch)
+	},
+	"conv.agent_tree": func(c *Conversation, client int, r request) (any, error) {
+		return nil, c.agentTree.watch(client, r.Watch)
 	},
 	"conv.set_agent": func(c *Conversation, _ int, r request) (any, error) {
 		return nil, c.chooseAgent(value(r))
@@ -490,6 +500,8 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		c.unwatchTaskOutputs(client)
 		c.swarm.unwatch(client)
 		c.swarm.syncPoll()
+		c.agentTree.unwatch(client)
+		c.agentTree.syncPoll()
 		c.syncLiveUsagePoll()
 		return nil, nil
 	})
@@ -562,9 +574,9 @@ func (c *Conversation) releasable(now time.Time) bool {
 	return true
 }
 
-// active：在回答、在等用户回应，或者还有后台任务或 Swarm 成员在跑。
+// active：在回答、在等用户回应，或者还有去重后的活跃后台任务 / 代理在跑。
 func (c *Conversation) active() bool {
-	return c.busy || len(c.prompts) > 0 || c.backgroundTasks > 0 || c.swarm.workingCount() > 0
+	return c.busy || len(c.prompts) > 0 || c.activeBackgroundCount() > 0
 }
 
 // sessionChanged：对话拿到了（或换了）会话号，按会话号找对话的地方跟着换。

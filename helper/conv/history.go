@@ -186,6 +186,7 @@ func (c *Conversation) loadHistory(file string) {
 			c.attach(attach)
 		}
 		c.swarm.refresh()
+		c.agentTree.refreshAsync()
 		c.syncLiveUsagePoll()
 		c.changed()
 	})
@@ -220,6 +221,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.restoreModel(read.res.Model, read.res.SwitchedModel)
 	c.restoreEffort(read.res.Effort)
 	c.swarm.refresh()
+	c.agentTree.refreshAsync()
 	c.syncLiveUsagePoll()
 }
 

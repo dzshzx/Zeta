@@ -117,6 +117,8 @@ class HubWireTest {
         assertTrue(fullChat.commands.isPresent)
         assertTrue(fullChat.rawUsage.isPresent)
         assertNull(fullChat.rawUsage.valueOrNull())
+        assertTrue(fullChat.agentTree.isPresent)
+        assertNull(fullChat.agentTree.valueOrNull())
         assertTrue(fullChat.rawQueued.isPresent)
         assertEquals("q1", fullChat.rawQueued.valueOrNull()?.single()?.uuid)
 

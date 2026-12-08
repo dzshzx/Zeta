@@ -1,10 +1,31 @@
 import SwiftUI
 
-/// 任务页里往下走的一页：任务详情、子代理或协同工作板。
+/// 任务页里往下走的一页：任务详情、子代理、多代理执行树或协同工作板。
 enum TaskPage: Hashable {
     case task(String)
     case subagent(String)
     case swarmBoard
+    case agentTreeBoard
+}
+
+/// 单个对话的任务汇总分组：顶部并列呈现多代理执行树与协同工作板直达卡，下方列其余任务。
+private struct ChatTasksSections: View {
+    let chat: ChatState
+
+    var body: some View {
+        let hasTree = chat.agentTree?.hasNonSwarm == true
+        let hasSwarm = chat.swarm != nil
+        if let tree = chat.agentTree, hasTree {
+            AgentTreeEntrySection(tree: tree, processAlive: chat.process)
+        }
+        if let swarm = chat.swarm {
+            SwarmSection(swarm: swarm)
+        }
+        let extraTasks = chat.extraBackgroundTasks
+        if !extraTasks.isEmpty || (!hasTree && !hasSwarm) {
+            TaskRows(title: chat.title, tasks: extraTasks)
+        }
+    }
 }
 
 private struct SwarmSection: View {
@@ -54,13 +75,14 @@ private struct SwarmSection: View {
 }
 
 extension View {
-    /// 任务详情、子代理与协同工作板页的去处（放在任务页所在的 NavigationStack 里）。[close] 关掉任务面板、回到聊天（子代理页的「所属对话」）。
+    /// 任务详情、子代理、执行树与协同工作板页的去处（放在任务页 NavigationStack 里）。
     func taskPages(close: @escaping () -> Void) -> some View {
         navigationDestination(for: TaskPage.self) { page in
             switch page {
             case .task(let id): TaskDetailView(taskID: id)
             case .subagent(let id): SubagentView(toolUseID: id, openChat: close)
             case .swarmBoard: SwarmBoardView(openChat: close)
+            case .agentTreeBoard: AgentTreeBoardView(openChat: close)
             }
         }
     }
@@ -101,10 +123,7 @@ struct BackgroundTasksView: View {
                 Text("各设备上正在回复、等待回应或仍有后台任务的对话。")
             }
             if let chat = model.state.foregroundChat() {
-                if let swarm = chat.swarm {
-                    SwarmSection(swarm: swarm)
-                }
-                TaskRows(title: chat.title, tasks: chat.tasks)
+                ChatTasksSections(chat: chat)
             }
         }
         .navigationTitle("后台任务")
@@ -137,10 +156,7 @@ struct ChatTasksView: View {
     var body: some View {
         List {
             if let chat = model.state.foregroundChat() {
-                if let swarm = chat.swarm {
-                    SwarmSection(swarm: swarm)
-                }
-                TaskRows(title: chat.title, tasks: chat.tasks)
+                ChatTasksSections(chat: chat)
             }
         }
         .navigationTitle("后台任务")

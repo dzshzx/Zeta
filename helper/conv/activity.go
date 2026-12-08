@@ -1,5 +1,10 @@
 package conv
 
+import (
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
+)
+
 // 各会话的忙闲（conv.activity）：会话列表的进行中、等确认、有新回答这些标记用它。只报这个核心里的对话：
 // 别的 helper 版本的核心（比如手机和电脑装的版本不同）接着的进程，由那边的核心报。
 
@@ -14,15 +19,89 @@ type Activity struct {
 	TurnEnd int64 `json:"turn_end,omitempty"`
 }
 
+// activeBackgroundCount 返回按 AgentID 去重后的当前活跃后台计数（非代理任务 + 去重后的在跑代理集合）。
+func (c *Conversation) activeBackgroundCount() int {
+	nonAgent := 0
+	boardRunning := 0
+	activeAgents := map[string]bool{}
+
+	treeActive := c.agentTree.activeAgentIDs()
+	for _, id := range treeActive {
+		activeAgents[id] = true
+	}
+	for _, id := range c.swarm.workingAgentIDs() {
+		activeAgents[id] = true
+	}
+
+	for _, t := range c.tasks.Tasks() {
+		if !t.Running() {
+			continue
+		}
+		boardRunning++
+		agentID, known := c.resolveKnownAgentID(t)
+		if t.Kind == tasks.KindAgent || t.Type == "local_agent" || known {
+			// 若该代理在执行树中处于 waiting（等待已计入 activeAgents 的在跑子节点），不重复叠加父协调者
+			if len(treeActive) > 0 && c.agentTree.snap != nil {
+				if n, ok := c.agentTree.snap.NodeByID(agentID); ok && n.Status == sessionproto.AgentNodeWaiting {
+					continue
+				}
+			}
+			if agentID == "" {
+				agentID = t.ToolUseID
+			}
+			if agentID != "" {
+				activeAgents[agentID] = true
+			} else {
+				nonAgent++
+			}
+		} else {
+			nonAgent++
+		}
+	}
+	if extra := c.backgroundTasks - boardRunning; extra > 0 {
+		nonAgent += extra
+	}
+	return nonAgent + len(activeAgents)
+}
+
+func (c *Conversation) resolveKnownAgentID(t tasks.Task) (string, bool) {
+	if c.isKnownAgentID(t.ID) {
+		return t.ID, true
+	}
+	if t.ToolUseID != "" && c.isKnownAgentID(t.ToolUseID) {
+		return t.ToolUseID, true
+	}
+	return t.ID, false
+}
+
+func (c *Conversation) isKnownAgentID(id string) bool {
+	if id == "" {
+		return false
+	}
+	if c.agentTree.snap != nil {
+		if _, ok := c.agentTree.snap.NodeByID(id); ok {
+			return true
+		}
+	}
+	if c.swarm.state != nil {
+		for _, m := range c.swarm.state.Members {
+			if m.ConversationID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *Conversation) activity() Activity {
-	tasks := c.backgroundTasks + c.swarm.workingCount()
-	a := Activity{Tasks: tasks, TurnEnd: c.turnEnd}
+	n := c.activeBackgroundCount()
+	a := Activity{Tasks: n, TurnEnd: c.turnEnd}
 	switch {
 	case len(c.prompts) > 0:
 		a.State = "waiting"
 	case c.busy:
 		a.State = "answering"
-	case tasks > 0:
+	case n > 0:
 		a.State = "background"
 	case c.proc != nil:
 		a.State = "idle"

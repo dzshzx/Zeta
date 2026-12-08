@@ -1,0 +1,175 @@
+package com.dzshzx.zeta.core.hub
+
+import com.dzshzx.zeta.core.arr
+import com.dzshzx.zeta.core.conv.AgentTreeAlert
+import com.dzshzx.zeta.core.conv.AgentTreeFailure
+import com.dzshzx.zeta.core.conv.AgentTreeMessage
+import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
+import com.dzshzx.zeta.core.conv.AgentTreeNode
+import com.dzshzx.zeta.core.conv.AgentTreePage
+import com.dzshzx.zeta.core.conv.BoostPipeline
+import com.dzshzx.zeta.core.conv.BoostRound
+import com.dzshzx.zeta.core.conv.ChatAgentTree
+import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
+import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeWire
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.obj
+import com.dzshzx.zeta.core.str
+import kotlinx.serialization.json.JsonObject
+
+/** 解码中枢下发的多代理执行树慢变摘要（`chat.agent_tree`）、完整看板快照（`agent_tree`）与按需消息全文（`agent_tree.message`）。 */
+internal object HubAgentTreeDecoder {
+    fun decodeChatAgentTree(wire: ChatAgentTreeWire): ChatAgentTree =
+        ChatAgentTree(
+            mode = wire.mode,
+            boostKind = wire.boostKind,
+            title = wire.title,
+            hasNonSwarm = wire.hasNonSwarm,
+            totalNodes = wire.totalNodes,
+            activeCount = wire.activeCount,
+            alertCount = wire.alertCount,
+            activeLabel = wire.activeLabel,
+            activeAction = wire.activeAction,
+            roots = wire.roots.orEmpty().map(::decodeChatAgentTreeRoot),
+        )
+
+    private fun decodeChatAgentTreeRoot(wire: ChatAgentTreeRootWire): ChatAgentTreeRoot =
+        ChatAgentTreeRoot(
+            id = wire.id,
+            typeName = wire.typeName,
+            role = wire.role,
+            label = wire.label,
+            status = wire.status,
+            killed = wire.killed,
+            swarm = wire.swarm,
+            statusText = wire.statusText,
+            stageKind = wire.stageKind,
+        )
+
+    fun decodeAgentTreePage(obj: JsonObject): AgentTreePage =
+        AgentTreePage(
+            watched = obj.flag("watched"),
+            loaded = obj.flag("loaded"),
+            rev = obj.int("rev") ?: 0,
+            sessionId = obj.str("sessionId").orEmpty(),
+            mode = obj.str("mode").orEmpty(),
+            boostKind = obj.str("boostKind").orEmpty(),
+            title = obj.str("title").orEmpty(),
+            subtitle = obj.str("subtitle").orEmpty(),
+            totalNodes = obj.int("totalNodes") ?: 0,
+            activeCount = obj.int("activeCount") ?: 0,
+            alertCount = obj.int("alertCount") ?: 0,
+            totalMessages = obj.int("totalMessages") ?: 0,
+            readError = obj.str("readError").orEmpty(),
+            readNotice = obj.str("readNotice").orEmpty(),
+            stale = obj.flag("stale"),
+            nodeFilter = obj.str("nodeFilter").orEmpty(),
+            nodes = obj.objectArray("nodes").map(::decodeNode),
+            pipelines = obj.objectArray("pipelines").map(::decodePipeline),
+            messages = obj.objectArray("messages").map(::decodeMessage),
+            alerts = obj.objectArray("alerts").map(::decodeAlert),
+        )
+
+    fun decodeAgentTreeMessageContent(obj: JsonObject): AgentTreeMessageContent =
+        AgentTreeMessageContent(
+            id = obj.str("id").orEmpty(),
+            nodeId = obj.str("nodeId").orEmpty(),
+            fromId = obj.str("fromId").orEmpty(),
+            fromLabel = obj.str("fromLabel").orEmpty(),
+            toId = obj.str("toId").orEmpty(),
+            toLabel = obj.str("toLabel").orEmpty(),
+            title = obj.str("title").orEmpty(),
+            content = obj.str("content").orEmpty(),
+            truncated = obj.flag("truncated"),
+            timestamp = obj.long("timestamp") ?: 0L,
+            time = obj.str("time").orEmpty(),
+        )
+
+    private fun decodePipeline(obj: JsonObject): BoostPipeline =
+        BoostPipeline(
+            kind = obj.str("kind").orEmpty(),
+            title = obj.str("title").orEmpty(),
+            coordinator = obj.obj("coordinator")?.let(::decodeNode) ?: AgentTreeNode(id = ""),
+            rounds = obj.objectArray("rounds").map(::decodeRound),
+        )
+
+    private fun decodeRound(obj: JsonObject): BoostRound =
+        BoostRound(
+            index = obj.int("index") ?: 0,
+            label = obj.str("label").orEmpty(),
+            stages = obj.objectArray("stages").map(::decodeNode),
+        )
+
+    private fun decodeNode(obj: JsonObject): AgentTreeNode =
+        AgentTreeNode(
+            id = obj.str("id").orEmpty(),
+            parentId = obj.str("parentId").orEmpty(),
+            depth = obj.int("depth") ?: 0,
+            typeName = obj.str("typeName").orEmpty(),
+            role = obj.str("role").orEmpty(),
+            label = obj.str("label").orEmpty(),
+            model = obj.str("model").orEmpty(),
+            modelName = obj.str("modelName").orEmpty(),
+            status = obj.str("status").orEmpty(),
+            statusText = obj.str("statusText").orEmpty(),
+            displayStatusText = obj.str("displayStatusText").orEmpty(),
+            waitReason = obj.str("waitReason").orEmpty(),
+            killed = obj.flag("killed"),
+            terminated = obj.flag("terminated"),
+            swarmMember = obj.flag("swarmMember"),
+            stageKind = obj.str("stageKind").orEmpty(),
+            stageLabel = obj.str("stageLabel").orEmpty(),
+            steps = obj.int("steps") ?: 0,
+            toolUses = obj.int("toolUses") ?: 0,
+            activity = obj.str("activity").orEmpty(),
+            activityKind = obj.str("activityKind").orEmpty(),
+            summary = obj.str("summary").orEmpty(),
+            failure = obj.obj("failure")?.let(::decodeFailure),
+            alertSeverity = obj.str("alertSeverity").orEmpty(),
+            spawnStepIndex = obj.int("spawnStepIndex") ?: 0,
+            startedAt = obj.long("startedAt") ?: 0L,
+            updatedAt = obj.long("updatedAt") ?: 0L,
+            transcriptMtime = obj.long("transcriptMtime") ?: 0L,
+            durationMs = obj.long("durationMs") ?: 0L,
+        )
+
+    private fun decodeFailure(obj: JsonObject): AgentTreeFailure =
+        AgentTreeFailure(kind = obj.str("kind").orEmpty(), text = obj.str("text").orEmpty())
+
+    private fun decodeMessage(obj: JsonObject): AgentTreeMessage =
+        AgentTreeMessage(
+            id = obj.str("id").orEmpty(),
+            nodeId = obj.str("nodeId").orEmpty(),
+            fromId = obj.str("fromId").orEmpty(),
+            fromLabel = obj.str("fromLabel").orEmpty(),
+            toId = obj.str("toId").orEmpty(),
+            toLabel = obj.str("toLabel").orEmpty(),
+            kind = obj.str("kind").orEmpty(),
+            kindText = obj.str("kindText").orEmpty(),
+            title = obj.str("title").orEmpty(),
+            preview = obj.str("preview").orEmpty(),
+            truncated = obj.flag("truncated"),
+            read = obj.flag("read"),
+            timestamp = obj.long("timestamp") ?: 0L,
+            time = obj.str("time").orEmpty(),
+            shortTime = obj.str("shortTime").orEmpty(),
+        )
+
+    private fun decodeAlert(obj: JsonObject): AgentTreeAlert =
+        AgentTreeAlert(
+            id = obj.str("id").orEmpty(),
+            kind = obj.str("kind").orEmpty(),
+            nodeId = obj.str("nodeId").orEmpty(),
+            label = obj.str("label").orEmpty(),
+            detail = obj.str("detail").orEmpty(),
+            since = obj.long("since") ?: 0L,
+            text = obj.str("text").orEmpty(),
+            severity = obj.str("severity").orEmpty(),
+        )
+
+    private fun JsonObject.objectArray(key: String): List<JsonObject> =
+        arr(key).orEmpty().filterIsInstance<JsonObject>()
+}

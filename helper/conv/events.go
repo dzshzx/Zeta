@@ -690,6 +690,7 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 		}
 	}
 	c.swarm.refresh()
+	c.agentTree.refreshAsync()
 	c.refreshLiveUsage()
 	return true
 }
@@ -791,6 +792,7 @@ func (c *Conversation) setBusy() {
 	c.lastActivity = c.deps.now()
 	// 协同工作板闲着时磁盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
 	c.swarm.syncPoll()
+	c.agentTree.syncPoll()
 	c.syncLiveUsagePoll()
 	c.flush()
 	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} })
@@ -839,6 +841,7 @@ func (c *Conversation) setSession(id string) {
 	}
 	c.stopLiveUsagePoll()
 	c.swarm.refresh()
+	c.agentTree.sessionChanged()
 	c.refreshLiveUsage()
 	c.changed()
 }

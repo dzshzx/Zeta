@@ -11,10 +11,12 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
 	defaultAsyncPollInterval = 1500 * time.Millisecond
+	acpProgressDeferInterval = 4500 * time.Millisecond
 	asyncIdleConfirmPolls    = 2
 	asyncFailConfirmPolls    = 2
 	subagentReviveGrace      = 10 * time.Second
@@ -66,7 +68,7 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	for tid := range b.activeTasks {
 		roots = append(roots, tid)
 	}
-	lbl := agystore.FindSubagentLabel(b.agyDir, agentID, roots...)
+	lbl := b.getAgentTreeReader().FindLabel(b.agyDir, agentID, roots...)
 	if lbl != "" {
 		b.cacheSubagentLabel(agentID, lbl)
 	}
@@ -100,7 +102,7 @@ func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
 	if b.agyDir == "" {
 		return ""
 	}
-	tid := agystore.FindAncestorTask(b.agyDir, subagentID, activeIDs)
+	tid := b.getAgentTreeReader().FindAncestorTask(b.agyDir, subagentID, activeIDs)
 	if tid != "" {
 		if b.subagentTask == nil {
 			b.subagentTask = map[string]string{}
@@ -166,6 +168,7 @@ func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToo
 		return
 	}
 	target.idlePolls = 0
+	target.lastACPUpdate = b.Now()
 	target.lastToolUses++
 	target.lastProgress = progress
 	b.emitTaskProgress(tid, progress, target.lastToolUses)
@@ -244,7 +247,7 @@ func (b *bridge) reviveSubagentOnSendMessage(callID string, tr *trackedTool) {
 		if b.agyDir == "" || !agystore.IsSessionID(b.SessionID()) {
 			return
 		}
-		desc, agentType, ok := agystore.FindChildSubagentMeta(b.agyDir, b.SessionID(), id)
+		desc, agentType, ok := b.getAgentTreeReader().FindChildMeta(b.agyDir, b.SessionID(), id)
 		if !ok {
 			return
 		}
@@ -395,7 +398,7 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	return idle
 }
 
-// pollAsyncTasks 轮询所有异步子代理的进度与完成状态。
+// pollAsyncTasks 轮询所有异步子代理的进度与完成状态；每轮只读一次树供全部活跃任务复用。
 func (b *bridge) pollAsyncTasks() {
 	if b.agyDir == "" {
 		return
@@ -414,8 +417,13 @@ func (b *bridge) pollAsyncTasks() {
 	}) || len(ids) == 0 {
 		return
 	}
+	reader := b.getAgentTreeReader()
+	treeSnap := reader.ReadSummary(b.agyDir, parent)
 	for _, id := range ids {
-		prog := agystore.InspectSubagentProgress(b.agyDir, parent, id)
+		prog, ok := reader.ProgressFromSnapshot(b.agyDir, parent, id, treeSnap)
+		if !ok {
+			prog = reader.InspectProgress(b.agyDir, parent, id)
+		}
 		if !prog.Known {
 			continue
 		}
@@ -467,7 +475,8 @@ func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) 
 	t.failPolls = 0
 	t.revivedAt = time.Time{}
 	changed := false
-	if prog.Progress != "" && prog.Progress != t.lastProgress {
+	deferProgress := !t.lastACPUpdate.IsZero() && b.Now().Sub(t.lastACPUpdate) < acpProgressDeferInterval
+	if !deferProgress && prog.Progress != "" && prog.Progress != t.lastProgress {
 		t.lastProgress = prog.Progress
 		changed = true
 	}
@@ -544,11 +553,22 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		status  string
 		summary string
 	}
-	var toFinish []doneTask
+	var (
+		toFinish []doneTask
+		reader   *agystore.AgentTreeReader
+		treeSnap *sessionproto.AgentTreeSnapshot
+	)
+	if status == "completed" && b.agyDir != "" {
+		reader = b.getAgentTreeReader()
+		treeSnap = reader.ReadSummary(b.agyDir, parent)
+	}
 	for _, snap := range snaps {
 		item := doneTask{id: snap.id, status: status}
-		if status == "completed" && b.agyDir != "" {
-			prog := agystore.InspectSubagentProgress(b.agyDir, parent, snap.id)
+		if reader != nil {
+			prog, ok := reader.ProgressFromSnapshot(b.agyDir, parent, snap.id, treeSnap)
+			if !ok {
+				prog = reader.InspectProgress(b.agyDir, parent, snap.id)
+			}
 			if prog.Running || (snap.async && !prog.Known) {
 				continue
 			}

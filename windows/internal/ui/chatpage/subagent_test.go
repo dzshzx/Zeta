@@ -165,9 +165,11 @@ func TestSubagentStateText(t *testing.T) {
 		{"read_failed", "读取失败", "读不了", widget.StatusError},
 		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", widget.StatusDisabled},
 		{"running", "运行中", "暂无步骤", widget.StatusRunning},
+		{"waiting", "等待中", "暂无步骤", widget.StatusNeutral},
 		{"completed", "已完成", "暂无步骤", widget.StatusNeutral},
 		{"failed", "失败", "暂无步骤", widget.StatusError},
 		{"stopped", "已停止", "暂无步骤", widget.StatusDisabled},
+		{"killed", "已终止", "暂无步骤", widget.StatusDisabled},
 		{"unfinished", "未完成", "暂无步骤", widget.StatusDisabled},
 		{"paused", "未完成", "暂无步骤", widget.StatusDisabled}, // 认不出的值（核心以后加的）
 	} {

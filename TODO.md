@@ -29,9 +29,6 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **补齐 Antigravity 嵌套子代理低开销缓存追踪与准确终态判定。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
-- [ ] **补齐通用多代理执行树订阅、任意后代直开、去重活跃计数与 `/boost` 流水线投影。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
-- [ ] **统一 Claude Code 与 Codex 嵌套子代理执行树读取并收编 Antigravity 存量后代遍历。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
 
 ### 跨端界面、侧栏与交互
 
@@ -48,7 +45,6 @@
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **三端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **将结束/归档二次确认判定、确认文案、`/exit` 分发与归档前停进程编排下沉至中枢协议，消除三端重复推导与编排。**（起点 `hub/sessions.go`）
-- [ ] **三端落地多代理执行树与 Antigravity `/boost` 流水线看板、阶段汇报流与历史复盘入口。** [docs/task/26-12-08-agy-boost-agent-tree.md](docs/task/26-12-08-agy-boost-agent-tree.md)
 
 ### 安全、配置与远端连接
 

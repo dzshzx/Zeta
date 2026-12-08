@@ -322,19 +322,23 @@ private fun SubagentSummary(
 private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
     if (log.swarmStatusText.isNotBlank()) {
         val color =
-            if (log.state == SubagentState.Running) statusTextColor(StatusTone.Running)
-            else Color.Unspecified
+            when (log.state) {
+                SubagentState.Running -> statusTextColor(StatusTone.Running)
+                SubagentState.Failed -> statusTextColor(StatusTone.Error)
+                else -> Color.Unspecified
+            }
         return log.swarmStatusText to color
     }
     return when (log.state) {
         SubagentState.Running -> taskLabel(TaskState.Running)
+        SubagentState.Waiting -> Strings.agentTreeStatusWaiting() to Color.Unspecified
         SubagentState.Completed -> taskLabel(TaskState.Completed)
         SubagentState.Failed -> taskLabel(TaskState.Failed)
         SubagentState.Stopped -> taskLabel(TaskState.Stopped)
+        SubagentState.Killed -> Strings.agentTreeStatusKilled() to Color.Unspecified
         SubagentState.Loading -> Strings.commonReading() to Color.Unspecified
         SubagentState.ReadFailed -> Strings.chatReadFailed() to statusTextColor(StatusTone.Error)
         SubagentState.Missing -> Strings.chatNoRecord() to Color.Unspecified
-        SubagentState.Waiting,
         SubagentState.Unfinished -> Strings.chatUnfinished() to Color.Unspecified
     }
 }

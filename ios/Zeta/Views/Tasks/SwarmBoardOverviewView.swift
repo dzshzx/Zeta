@@ -7,35 +7,18 @@ struct SwarmOverviewSections: View {
 
     var body: some View {
         if !board.alerts.isEmpty {
-            alertsSection
+            BoardAlertsSection(items: board.alerts.map {
+                BoardAlertItem(
+                    id: $0.id,
+                    text: $0.displayText,
+                    severity: $0.severity,
+                    targetID: $0.conversationId)
+            })
         }
         if let plan = board.plan, plan.hasContent {
             planSection(plan)
         }
         membersSection
-    }
-
-    private var alertsSection: some View {
-        Section("告警") {
-            ForEach(board.alerts) { alert in
-                let color: Color = alert.severity == "error" ? .red : .orange
-                if !alert.conversationId.isEmpty {
-                    NavigationLink(value: TaskPage.subagent(alert.conversationId)) {
-                        alertLabel(alert, color: color)
-                    }
-                } else {
-                    alertLabel(alert, color: color)
-                }
-            }
-        }
-    }
-
-    private func alertLabel(_ alert: SwarmAlertView, color: Color) -> some View {
-        Label {
-            Text(alert.displayText).font(.footnote)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
-        }
     }
 
     private func planSection(_ plan: SwarmPlan) -> some View {

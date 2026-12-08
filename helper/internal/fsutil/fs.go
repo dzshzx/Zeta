@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -302,6 +303,35 @@ func ReadUpTo(f *os.File, n int) ([]byte, error) {
 		err = nil
 	}
 	return buf[:got], err
+}
+
+// ErrPathOutsideBase 表示解析符号链接后的目标路径超出了限定根目录。
+var ErrPathOutsideBase = errors.New("path outside base directory")
+
+// IsSafePathSegment 判断 s 是否可安全用作单段路径名（禁止空串、"."、".."、"/"、"\" 及空字节）。
+func IsSafePathSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	return !strings.ContainsAny(s, "/\\\x00")
+}
+
+// ResolveContainedPath 解析 baseDir 与 target 的符号链接，确认 target 严格位于 baseDir 之内。
+// 目录或目标不存在时返回底层 os.ErrNotExist 错误；路径与 baseDir 相同或越界时返回 ErrPathOutsideBase。
+func ResolveContainedPath(baseDir, target string) (string, error) {
+	realBase, err := filepath.EvalSymlinks(baseDir)
+	if err != nil {
+		return "", err
+	}
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(realBase, realTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", ErrPathOutsideBase
+	}
+	return realTarget, nil
 }
 
 // SafeChild 判断 root 下名叫 name 的一项能不能删：只认 root 的直接下一层；它自己和 root 都不是符号链接；

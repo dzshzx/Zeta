@@ -61,14 +61,15 @@ type SubagentMeta struct {
 	Model       string `json:"model"`
 	// Effort 是思考强度（low、medium 这些）：Model、Effort 是记录里最近一次回答实际用的，还没有回答时是派它时指定的。
 	Effort string `json:"effort"`
-	// Finished：做完了；Stopped：被停下了。
+	// Finished：做完了；Stopped：被停下了；Failed：失败结束。
 	Finished   bool  `json:"finished"`
 	Stopped    bool  `json:"stopped"`
+	Failed     bool  `json:"failed,omitempty"`
 	Background *bool `json:"background"`
 }
 
 // Subagent 是看着的子代理（SubagentTarget）此刻的样子，还没推来时条目以外只有下面垫上的几项；没在看着时 ok 为假。
-// 说明、类型和交给它的任务空着时（核心的第一份还没推到）用后台任务清单里它那一项的垫上，查看页一打开就有概要。
+// 说明、类型和交给它的任务空着时（核心的第一份还没推到）用后台任务清单、执行树或协同工作板名册里它那一项的垫上，查看页一打开就有概要。
 func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,17 +77,48 @@ func (c *Conversation) Subagent(toolUseID string) (s Subagent, ok bool) {
 	if p != nil {
 		s = *p
 	}
+	var meta SubagentMeta // 另起一份，不改记着的那份
+	if s.Meta != nil {
+		meta = *s.Meta
+	}
 	if t, listed := c.state.AgentTask(toolUseID); listed {
-		var meta SubagentMeta // 另起一份，不改记着的那份
-		if s.Meta != nil {
-			meta = *s.Meta
-		}
 		meta.Description = cmp.Or(meta.Description, t.Description)
 		meta.AgentType = cmp.Or(meta.AgentType, t.AgentType)
-		if meta != (SubagentMeta{}) {
-			s.Meta = &meta
-		}
 		s.Prompt = cmp.Or(s.Prompt, t.Command)
+	}
+	if b, _ := watchedAs[AgentTreeBoard](c, AgentTreeTarget()); b != nil {
+		for _, n := range b.Nodes {
+			if n.ID == toolUseID {
+				meta.AgentID = cmp.Or(meta.AgentID, n.ID)
+				meta.Description = cmp.Or(meta.Description, n.Role, n.Label)
+				meta.AgentType = cmp.Or(meta.AgentType, n.TypeName)
+				meta.Model = cmp.Or(meta.Model, n.Model)
+				break
+			}
+		}
+	}
+	if c.state.AgentTree != nil {
+		for _, r := range c.state.AgentTree.Roots {
+			if r.ID == toolUseID {
+				meta.AgentID = cmp.Or(meta.AgentID, r.ID)
+				meta.Description = cmp.Or(meta.Description, r.Role, r.Label)
+				meta.AgentType = cmp.Or(meta.AgentType, r.TypeName)
+				break
+			}
+		}
+	}
+	if c.state.Swarm != nil {
+		for _, m := range c.state.Swarm.Members {
+			if m.ConversationID == toolUseID {
+				meta.AgentID = cmp.Or(meta.AgentID, m.ConversationID)
+				meta.Description = cmp.Or(meta.Description, m.Name, m.Role)
+				meta.Model = cmp.Or(meta.Model, m.Model)
+				break
+			}
+		}
+	}
+	if meta != (SubagentMeta{}) {
+		s.Meta = &meta
 	}
 	return s, ok
 }
@@ -135,5 +167,6 @@ func (c *Conversation) applySubagent(line []byte) bool {
 	next := msg.Subagent
 	next.Items, next.Rev, next.changes = list, cur.Rev+1, kept[max(0, len(kept)-keptChanges):]
 	c.watched[target] = &next
+	c.revs.Watched++
 	return true
 }

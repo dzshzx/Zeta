@@ -194,60 +194,22 @@ func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 }
 
 func swarmTabBar(c *ui.Context, v *swarmView, memberCount, msgCount int) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(0, 16).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider).Children(func() {
-			ui.Row(c).Gap(20).AlignItems(ui.Center).Children(func() {
-				swarmTabButton(c, locales.SwarmTabOverview(memberCount), v.tab == swarmTabOverview, func() {
-					v.tab = swarmTabOverview
-				})
-				swarmTabButton(c, locales.SwarmTabMessages(msgCount), v.tab == swarmTabMessages, func() {
-					v.tab = swarmTabMessages
-				})
-			})
-			ui.Spacer(c)
-			ui.Text(c, locales.SwarmEscBack()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).Shrink(0)
-		})
-	})
-}
-
-func swarmTabButton(c *ui.Context, label string, active bool, onClick func()) {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c).Label(label).Padding(8, 2, 10, 2).Cursor(ui.CursorPointer)
-	ink := k.Secondary
-	weight := 0
-	if active {
-		ink = k.Text
-		weight = widget.Medium
-		b.BorderWidth(0, 0, 2, 0).BorderColor(k.Primary)
-	} else {
-		b.BorderWidth(0, 0, 2, 0).BorderColor(ui.Color{})
-		if b.Hovered() {
-			ink = k.Text
-		}
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyM).FontWeight(weight).TextColor(ink).SingleLine()
-	})
-	b.OnClick(onClick)
+	boardTabBar(c,
+		boardTab{label: locales.SwarmTabOverview(memberCount), active: v.tab == swarmTabOverview, click: func() { v.tab = swarmTabOverview }},
+		boardTab{label: locales.SwarmTabMessages(msgCount), active: v.tab == swarmTabMessages, click: func() { v.tab = swarmTabMessages }},
+	)
 }
 
 func swarmBoardNotices(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 	lang := c.Locale()
 	if v.watchFailed != "" {
-		ui.Column(c).FillWidth().Padding(4, 16, 8, 16).Children(func() {
-			widget.Notice(c, locales.SwarmWatchFailed(v.watchFailed), widget.Failure)
-		})
+		boardNoticeBox(c, locales.SwarmWatchFailed(v.watchFailed), widget.Failure)
 	}
 	if notice := board.RemoteNotice(lang); notice != "" {
-		ui.Column(c).FillWidth().Padding(4, 16, 8, 16).Children(func() {
-			widget.Notice(c, notice, widget.Caution)
-		})
+		boardNoticeBox(c, notice, widget.Caution)
 	}
 	if notice := board.ReadNotice(lang); notice != "" {
-		ui.Column(c).FillWidth().Padding(4, 16, 8, 16).Children(func() {
-			widget.Notice(c, notice, widget.Failure)
-		})
+		boardNoticeBox(c, notice, widget.Failure)
 	}
 }
 
@@ -267,65 +229,21 @@ func (a *Page) swarmOverviewBody(c *ui.Context, p *chatPane, v *swarmView, board
 	})
 }
 
-func swarmAlertTone(severity string) widget.StatusTone {
-	if severity == chat.SwarmAlertSeverityError {
-		return widget.StatusError
-	}
-	return widget.StatusWarning
-}
-
 func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard) {
 	if len(board.Alerts) == 0 {
 		return
 	}
-	k := widget.Of(c)
-	cardTone := widget.StatusWarning
+	lang := c.Locale()
+	items := make([]boardAlertItem, 0, len(board.Alerts))
 	for _, alert := range board.Alerts {
-		if alert.Severity == chat.SwarmAlertSeverityError {
-			cardTone = widget.StatusError
-			break
-		}
+		items = append(items, boardAlertItem{
+			key:      cmp.Or(alert.ID, alert.Member+"-"+alert.Kind),
+			text:     board.AlertText(alert.SwarmAlert, lang),
+			severity: alert.Severity,
+			targetID: alert.ConversationID,
+		})
 	}
-	card := widget.Surface{
-		Shape: widget.ShapeCard,
-		Fill:  widget.StatusFill(k, cardTone),
-		Edge:  widget.StatusEdge(k, cardTone),
-	}.Paint(ui.Column(c)).Margin(4, 16, 12, 16).Clip()
-	card.Children(func() {
-		for i, alert := range board.Alerts {
-			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 16).Background(widget.StatusEdge(k, cardTone))
-			}
-			a.swarmAlertRow(c, p, board, alert)
-		}
-	})
-}
-
-func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, alert chat.SwarmBoardAlert) {
-	k := widget.Of(c)
-	text := board.AlertText(alert.SwarmAlert, c.Locale())
-	convID := strings.TrimSpace(alert.ConversationID)
-	key := "alert/" + cmp.Or(alert.ID, alert.Member+"-"+alert.Kind)
-	var row ui.Element
-	if convID != "" {
-		row = ui.ButtonBase(c.Key(key)).Label(text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		switch {
-		case row.Pressed():
-			row.Background(k.Press)
-		case row.Hovered():
-			row.Background(k.Hover)
-		}
-		row.OnClick(func() { a.openSubagent(p, convID) })
-	} else {
-		row = ui.Row(c.Key(key))
-	}
-	row.FillWidth().MinHeight(40).Padding(8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, swarmAlertTone(alert.Severity))).Shrink(0)
-		ui.Text(c, text).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Grow(1).MinWidth(0)
-		if convID != "" {
-			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
-		}
-	})
+	boardAlertsCard(c, "alert/", items, func(convID string) { a.openSubagent(p, convID) })
 }
 
 func swarmPlanHasContent(plan *coreapi.SwarmPlan) bool {

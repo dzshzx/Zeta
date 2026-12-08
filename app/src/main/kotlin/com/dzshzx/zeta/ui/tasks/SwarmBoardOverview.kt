@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.MemberStatus
-import com.dzshzx.zeta.core.conv.SwarmAlertView
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmPlan
@@ -27,9 +26,7 @@ import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDot
-import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -54,7 +51,17 @@ internal fun LazyListScope.swarmOverviewItems(
 ) {
     if (board.alerts.isNotEmpty()) {
         item(key = "swarm-alerts") {
-            SwarmAlertsList(alerts = board.alerts, onOpenMember = onOpenMember)
+            val items =
+                remember(board.alerts) {
+                    board.alerts.map { alert ->
+                        BoardAlertItem(
+                            text = alert.text.ifBlank { alert.detail.ifBlank { alert.member } },
+                            severity = alert.severity,
+                            targetId = alert.conversationId,
+                        )
+                    }
+                }
+            BoardAlertsList(items = items, onOpenTarget = onOpenMember)
         }
     }
     val plan = board.plan
@@ -68,26 +75,6 @@ internal fun LazyListScope.swarmOverviewItems(
             onToggleTerminated = onToggleTerminated,
             onOpenMember = onOpenMember,
         )
-    }
-}
-
-@Composable
-private fun SwarmAlertsList(
-    alerts: List<SwarmAlertView>,
-    onOpenMember: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        alerts.forEach { alert ->
-            val convId = alert.conversationId
-            NoticeBlock(
-                text = alert.text.ifBlank { alert.detail.ifBlank { alert.member } },
-                tone = alertSeverityTone(alert.severity) ?: StatusTone.Warning,
-                onClick = if (convId.isNotBlank()) ({ onOpenMember(convId) }) else null,
-            )
-        }
     }
 }
 

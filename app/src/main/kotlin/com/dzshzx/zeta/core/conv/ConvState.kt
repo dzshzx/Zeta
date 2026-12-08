@@ -119,6 +119,11 @@ data class ConvState(
     val sandbox: Boolean = false,
     val artifacts: List<ArtifactInfo> = emptyList(),
     val swarm: SwarmState? = null,
+    val agentTree: ChatAgentTree? = null,
+    /** 中枢去重后的活跃后台任务数（非代理任务 + 去重后的在跑代理/协同/执行树节点）。 */
+    val activeTasks: Int = 0,
+    /** 订阅态单调序号（中枢 `watched_rev`），变化时触发已订阅看板/详情刷新。 */
+    val watchedRev: Long = 0L,
     /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */
     val sessionLink: String = "",
 ) {
@@ -496,6 +501,8 @@ data class SubagentMeta(
     val finished: Boolean = false,
     /** 被停下了：stoppedByUser。 */
     val stopped: Boolean = false,
+    /** 失败结束。 */
+    val failed: Boolean = false,
     /** 起的时候放没放后台（requestShape）；不知道时为 null。 */
     val background: Boolean? = null,
 )
@@ -515,7 +522,9 @@ enum class SubagentState(val wire: String) {
     Completed("completed"),
     Failed("failed"),
     Stopped("stopped"),
-    /** 协同工作板的成员在看板上等着被唤醒。 */
+    /** 不可唤醒终止。 */
+    Killed("killed"),
+    /** 协同工作板或执行树节点正在等待被唤醒。 */
     Waiting("waiting"),
     Unfinished("unfinished"),
 }
@@ -574,6 +583,7 @@ private fun subagentMetaOf(o: JsonObject): SubagentMeta =
         effort = o.textOrNull("effort"),
         finished = o.bool("finished") == true,
         stopped = o.bool("stopped") == true,
+        failed = o.bool("failed") == true,
         background = o.bool("background"),
     )
 

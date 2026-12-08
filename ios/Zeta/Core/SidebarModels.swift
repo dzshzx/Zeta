@@ -149,8 +149,12 @@ struct TaskOutput: Decodable, Sendable {
 /// 方法 subagent 的结果。
 struct SubagentPage: Decodable, Sendable {
     let meta: SubagentMeta?
-    /// 核心给的状态：running、loading、read_failed、missing、completed、failed、stopped、unfinished，还没推来时为空。
+    /// 核心给的状态：running、waiting、loading、read_failed、missing、completed、failed、stopped、killed、unfinished，还没推来时为空。
     let state: String
+    /// 协同工作板成员原始状态（working、waiting、killed），非成员时为 nil。
+    let swarmStatus: String?
+    /// 协同工作板成员在看板上的状态文案（按界面语言出好），非成员时为 nil 或空。
+    let swarmStatusText: String?
     let prompt: String
     let toolUses: Int
     let running: Bool
@@ -162,7 +166,8 @@ struct SubagentPage: Decodable, Sendable {
     let modelName: String?
 
     enum CodingKeys: String, CodingKey {
-        case meta, state, prompt, running, failure, items, rev, watched, modelName
+        case meta, state, prompt, running, failure, items, rev, watched, modelName, swarmStatusText
+        case swarmStatus = "swarm_status"
         case toolUses = "tool_uses"
     }
 }
@@ -174,9 +179,11 @@ struct SubagentMeta: Decodable, Sendable {
     let model: String
     /// 思考强度（low、medium 这些），不知道时没有。
     let effort: String?
+    /// 子代理是否失败结束（缺省为 false）。
+    @Zeroed var failed = false
 
     enum CodingKeys: String, CodingKey {
-        case description, model, effort
+        case description, model, effort, failed
         case agentType = "agent_type"
     }
 }
@@ -185,4 +192,49 @@ struct SubagentMeta: Decodable, Sendable {
 struct Exported: Decodable, Sendable {
     let name: String
     let content: String
+}
+
+extension ChatState {
+    /// 计算对话的去重活跃后台任务数：优先使用中枢下发的 `active_tasks`，缺省时按节点与成员去重回退（无存活进程时不计入执行树与协同工作板活跃数）。
+    var dedupActiveTasks: Int {
+        if activeTasks > 0 { return activeTasks }
+        if !process { return tasks.filter(\.running).count }
+        let treeActive = agentTree?.activeCount ?? 0
+        let rootStatus = Dictionary(
+            (agentTree?.roots ?? []).map { ($0.id, $0.status) },
+            uniquingKeysWith: { first, _ in first })
+        let extraRunning = tasks.filter { task in
+            guard task.running else { return false }
+            let status = rootStatus[task.id] ?? task.toolUseID.flatMap { rootStatus[$0] }
+            return !(treeActive > 0 && (status == "running" || status == "waiting"))
+        }.count
+        let swarmWorking = swarm?.workingCount ?? 0
+        let swarmInTree = treeActive > 0
+            ? (agentTree?.roots ?? []).filter { $0.swarm && $0.status == "running" }.count
+            : 0
+        let extraSwarm = max(swarmWorking - swarmInTree, 0)
+        return extraRunning + treeActive + extraSwarm
+    }
+
+    /// 排除已在 `agentTree.roots` 或 `swarm.members` 里登记的代理任务，避免执行树、协同工作板与普通后台任务重复展示。
+    var extraBackgroundTasks: [TaskInfo] {
+        guard !tasks.isEmpty else { return tasks }
+        var covered = Set<String>()
+        if let tree = agentTree {
+            for root in tree.roots where !root.id.isEmpty {
+                covered.insert(root.id)
+            }
+        }
+        if let swarm {
+            for member in swarm.members {
+                if let convID = member.conversationId, !convID.isEmpty {
+                    covered.insert(convID)
+                }
+            }
+        }
+        guard !covered.isEmpty else { return tasks }
+        return tasks.filter { task in
+            !covered.contains(task.id) && task.toolUseID.map { !covered.contains($0) } != false
+        }
+    }
 }

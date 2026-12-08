@@ -12,6 +12,8 @@ import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.chatItemOf
+import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
+import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
@@ -82,6 +84,7 @@ internal enum class ChatOmittedField {
     Todos,
     Artifacts,
     Swarm,
+    AgentTree,
     Prompts,
     RawQueued,
 }
@@ -121,6 +124,7 @@ internal data class HubChatState(
             todos = keepOrUse(ChatOmittedField.Todos, prev.todos, cur.todos),
             artifacts = keepOrUse(ChatOmittedField.Artifacts, prev.artifacts, cur.artifacts),
             swarm = keepOrUse(ChatOmittedField.Swarm, prev.swarm, cur.swarm),
+            agentTree = keepOrUse(ChatOmittedField.AgentTree, prev.agentTree, cur.agentTree),
             prompts = keepOrUse(ChatOmittedField.Prompts, prev.prompts, cur.prompts),
             queued = keepOrUse(ChatOmittedField.RawQueued, prev.queued, cur.queued),
         )
@@ -245,6 +249,7 @@ internal object HubChatDecoder {
                 wire.todos to ChatOmittedField.Todos,
                 wire.artifacts to ChatOmittedField.Artifacts,
                 wire.swarm to ChatOmittedField.Swarm,
+                wire.agentTree to ChatOmittedField.AgentTree,
                 wire.prompts to ChatOmittedField.Prompts,
                 wire.rawQueued to ChatOmittedField.RawQueued,
             )
@@ -320,6 +325,9 @@ internal object HubChatDecoder {
             sandbox = composer?.sandbox == true,
             artifacts = toArtifacts(wire.artifacts.valueOrNull()),
             swarm = wire.swarm.valueOrNull()?.let(::decodeSwarm),
+            agentTree = wire.agentTree.valueOrNull()?.let(HubAgentTreeDecoder::decodeChatAgentTree),
+            activeTasks = wire.activeTasks,
+            watchedRev = wire.watchedRev,
             sessionLink = wire.sessionLink,
         )
     }
@@ -483,6 +491,12 @@ internal object HubChatDecoder {
 
     fun decodeSwarmEarlier(obj: JsonObject): SwarmEarlierReply =
         HubSwarmDecoder.decodeSwarmEarlier(obj)
+
+    fun decodeAgentTreePage(obj: JsonObject): AgentTreePage =
+        HubAgentTreeDecoder.decodeAgentTreePage(obj)
+
+    fun decodeAgentTreeMessageContent(obj: JsonObject): AgentTreeMessageContent =
+        HubAgentTreeDecoder.decodeAgentTreeMessageContent(obj)
 
     fun decodeElicitProblems(result: JsonObject?): Map<String, String> {
         val problems = result?.get("problems") as? JsonObject ?: return emptyMap()

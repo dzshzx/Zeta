@@ -1,0 +1,531 @@
+package agystore
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+func writeSubagentReg(t *testing.T, agyDir, parentID, childID, typeName, role, state string, stepIdx int) string {
+	t.Helper()
+	dir := subagentsDirPath(agyDir, parentID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"conversationId": childID,
+		"subagentDescriptor": map[string]any{
+			"typeName": typeName,
+			"role":     role,
+		},
+		"state":          state,
+		"spawnStepIndex": stepIdx,
+		"workspaceUris":  []string{"file:///tmp/ws"},
+	}
+	b, _ := json.Marshal(payload)
+	path := filepath.Join(dir, childID+".json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func writeAgentMessage(t *testing.T, agyDir, ownerID, filename string, payload map[string]any) string {
+	t.Helper()
+	dir := messagesDirPath(agyDir, ownerID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(payload)
+	path := filepath.Join(dir, filename)
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAgentTreeBoostMessagesAndWhitelist(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "10000000-0000-4000-8000-000000000001"
+	coordID := "10000000-0000-4000-8000-000000000002"
+	l0ID := "10000000-0000-4000-8000-000000000003"
+	impID := "10000000-0000-4000-8000-000000000004"
+
+	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Zeta Boost Coordinator", "SUBAGENT_STATE_ALIVE", 2)
+	writeSubagentReg(t, agyDir, coordID, l0ID, "DeepCoderWorkerL0", "Layer 0 Coding Worker", "SUBAGENT_STATE_ALIVE", 3)
+	writeSubagentReg(t, agyDir, coordID, impID, "DeepCoderImprovementWorker", "Improvement Coding Worker", "SUBAGENT_STATE_ALIVE", 8)
+
+	// L0 已完成
+	writeTestTranscript(t, agyDir, l0ID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:00:05Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:00:05Z sender=`+coordID+` content=do L0\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:02:00Z","model":"gemini-4-neon-high","content":"L0 完成并提交。"}`,
+	)
+	// ImprovementWorker 正在运行
+	writeTestTranscript(t, agyDir, impID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:03:00Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:03:00Z sender=`+coordID+` content=review L0\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:03:20Z","model":"gemini-4-neon-medium","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test ./...\"","toolSummary":"\"Run race tests\""}}]}`,
+	)
+	// Coordinator 已输出等待，等待运行中的 ImprovementWorker
+	writeTestTranscript(t, agyDir, coordID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T01:00:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T01:00:01Z sender=`+rootID+` content=/boost\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T01:03:05Z","model":"gemini-4-neon-high","content":"等待 ImprovementWorker 回报。"}`,
+	)
+
+	// 树内合法消息（含跨目录重复 ID 应去重）+ 应过滤噪音（*/task-*、仅 stepPayload 空正文、[swarm] 广播、undelivered/）
+	longReport := strings.Repeat("详细审查结论", 120)
+	writeAgentMessage(t, agyDir, coordID, "msg-delegate-1.json", map[string]any{
+		"id": "msg-delegate-1", "sender": rootID, "recipient": coordID,
+		"timestamp": "2026-12-08T01:00:01Z", "content": "**Task**: /boost 落地执行树",
+		"renderDetails": map[string]any{"messageTitle": "Message from Parent Agent"},
+	})
+	writeAgentMessage(t, agyDir, coordID, "msg-report-l0.json", map[string]any{
+		"id": "msg-report-l0", "sender": l0ID, "recipient": coordID,
+		"timestamp": "2026-12-08T01:02:01Z", "content": longReport,
+		"renderDetails": map[string]any{"messageTitle": "Message from Layer 0 Coding Worker (DeepCoderWorkerL0)"},
+	})
+	// 重复消息 ID 落在 l0 目录，应去重
+	writeAgentMessage(t, agyDir, l0ID, "msg-report-l0.json", map[string]any{
+		"id": "msg-report-l0", "sender": l0ID, "recipient": coordID,
+		"timestamp": "2026-12-08T01:02:01Z", "content": longReport,
+	})
+	// 噪音：task-*、仅 stepPayload 空正文、[swarm] 广播、undelivered 子目录
+	writeAgentMessage(t, agyDir, rootID, "msg-task.json", map[string]any{
+		"id": "msg-task", "sender": rootID + "/task-42", "recipient": rootID,
+		"timestamp": "2026-12-08T01:01:00Z", "content": "Task id finished",
+	})
+	writeAgentMessage(t, agyDir, rootID, "msg-step-payload.json", map[string]any{
+		"id": "msg-step-payload", "sender": "user", "recipient": rootID,
+		"timestamp": "2026-12-08T01:01:10Z", "content": "", "stepPayload": "raw",
+	})
+	writeAgentMessage(t, agyDir, coordID, "msg-swarm.json", map[string]any{
+		"id": "msg-swarm", "sender": "system", "recipient": coordID,
+		"timestamp": "2026-12-08T01:01:20Z", "content": "[swarm] new board message #12",
+	})
+	undelivDir := filepath.Join(messagesDirPath(agyDir, coordID), "undelivered")
+	if err := os.MkdirAll(undelivDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(undelivDir, "msg-undeliv.json"), []byte(`{"id":"msg-undeliv","sender":"`+l0ID+`","recipient":"`+coordID+`","content":"ignored"}`), 0o644)
+	writeAgentMessage(t, agyDir, coordID, "read.json", map[string]any{"msg-delegate-1": true})
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 1, 5, 0, 0, time.UTC) })
+
+	// 轻量摘要不返回消息数组，但状态与活跃动作准确
+	sum := r.ReadSummary(agyDir, rootID)
+	if sum == nil || len(sum.Nodes) != 3 || len(sum.Messages) != 0 {
+		t.Fatalf("ReadSummary = %+v", sum)
+	}
+	if sum.ActiveCount != 1 || sum.ActiveLabel != "Improvement Coding Worker" || sum.ActiveAction != "Run race tests" {
+		t.Fatalf("ReadSummary active = (%d, %q, %q)", sum.ActiveCount, sum.ActiveLabel, sum.ActiveAction)
+	}
+	coordNode, _ := sum.NodeByID(coordID)
+	l0Node, _ := sum.NodeByID(l0ID)
+	impNode, _ := sum.NodeByID(impID)
+	if coordNode.Status != sessionproto.AgentNodeWaiting || coordNode.WaitReason != "subagent" {
+		t.Fatalf("coord status = %q wait=%q, want waiting/subagent", coordNode.Status, coordNode.WaitReason)
+	}
+	if l0Node.Status != sessionproto.AgentNodeCompleted || impNode.Status != sessionproto.AgentNodeRunning {
+		t.Fatalf("l0=%q imp=%q", l0Node.Status, impNode.Status)
+	}
+
+	// 完整 Read 返回白名单过滤并去重后的 2 条消息，包含截断与已读标记
+	full := r.Read(agyDir, rootID)
+	if full == nil || len(full.Messages) != 2 {
+		t.Fatalf("full messages len = %d, want 2: %+v", len(full.Messages), full.Messages)
+	}
+	if full.Messages[0].ID != "msg-delegate-1" || full.Messages[0].Kind != "delegate" || !full.Messages[0].Read {
+		t.Fatalf("msg[0] = %+v", full.Messages[0])
+	}
+	if full.Messages[1].ID != "msg-report-l0" || full.Messages[1].Kind != "report" || !full.Messages[1].Truncated || full.Messages[1].Read {
+		t.Fatalf("msg[1] = %+v", full.Messages[1])
+	}
+
+	// 原地覆写 read.json（不改目录 mtime）须检出已读位变化
+	readPath := filepath.Join(messagesDirPath(agyDir, coordID), "read.json")
+	future := time.Now().Add(2 * time.Second)
+	if err := os.WriteFile(readPath, []byte(`{"msg-delegate-1":true,"msg-report-l0":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(readPath, future, future)
+	full2 := r.Read(agyDir, rootID)
+	if !full2.Messages[1].Read {
+		t.Fatalf("read.json 原地覆写未被检出: %+v", full2.Messages[1])
+	}
+
+	// ReadMessageContent 正常读取全文 + 拦截越权节点与路径穿越
+	gotFull, err := r.ReadMessageContent(agyDir, []string{rootID}, coordID, "msg-report-l0")
+	if err != nil || gotFull.Content != longReport {
+		t.Fatalf("ReadMessageContent err=%v len=%d", err, len(gotFull.Content))
+	}
+	if _, err := r.ReadMessageContent(agyDir, []string{rootID}, "99999999-0000-4000-8000-000000000099", "msg-report-l0"); err == nil {
+		t.Fatal("越权节点应被拒绝")
+	} else if en := locales.Said(err, "en"); strings.Contains(en, "目标节点") || en == "" {
+		t.Fatalf("英文报错未走 locales: %q", en)
+	}
+	if _, err := r.ReadMessageContent(agyDir, []string{rootID}, coordID, "../subagents/x"); err == nil {
+		t.Fatal("路径穿越应被拒绝")
+	}
+}
+
+func TestAgentTreeCascadeKillAndMultiRoundReentry(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "20000000-0000-4000-8000-000000000001"
+	coordID := "20000000-0000-4000-8000-000000000002"
+	l0Round1 := "20000000-0000-4000-8000-000000000003"
+	l0Round2 := "20000000-0000-4000-8000-000000000004"
+
+	coordRegPath := writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Reentry Coord", "SUBAGENT_STATE_ALIVE", 1)
+	writeSubagentReg(t, agyDir, coordID, l0Round1, "DeepCoderWorkerL0", "Round 1 Worker", "SUBAGENT_STATE_ALIVE", 2)
+	writeSubagentReg(t, agyDir, coordID, l0Round2, "DeepCoderWorkerL0", "Round 2 Worker", "SUBAGENT_STATE_ALIVE", 12)
+
+	writeTestTranscript(t, agyDir, coordID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=round1\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":10,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:05:00Z","content":"Round 1 done"}`,
+		`{"step_index":11,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:10:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=round2\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":13,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:10:10Z","content":"Waiting round 2"}`,
+	)
+	writeTestTranscript(t, agyDir, l0Round1,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:00:05Z","content":"<SYSTEM_MESSAGE>\n[Message] content=r1\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:04:00Z","content":"Round 1 finished"}`,
+	)
+	// Round 2 worker 仍在运行
+	writeTestTranscript(t, agyDir, l0Round2,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T02:10:05Z","content":"<SYSTEM_MESSAGE>\n[Message] content=r2\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T02:10:15Z","tool_calls":[{"name":"read_file","args":{"Path":"\"a.go\""}}]}`,
+	)
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 2, 11, 0, 0, time.UTC) })
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil || snap.ActiveCount != 1 {
+		t.Fatalf("multi-round active = %+v", snap)
+	}
+
+	// 原地覆写 L1 subagents/<coordID>.json 为 KILLED，L2 文件仍保持 ALIVE（模拟异步落盘窗口）
+	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Reentry Coord", "SUBAGENT_STATE_KILLED", 1)
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(coordRegPath, future, future)
+
+	snapKilled := r.ReadSummary(agyDir, rootID)
+	if snapKilled.ActiveCount != 0 {
+		t.Fatalf("L1 killed 后不应再有活跃节点: %+v", snapKilled)
+	}
+	cNode, _ := snapKilled.NodeByID(coordID)
+	r1Node, _ := snapKilled.NodeByID(l0Round1)
+	r2Node, _ := snapKilled.NodeByID(l0Round2)
+	if cNode.Status != sessionproto.AgentNodeKilled || !cNode.Killed {
+		t.Fatalf("coord = %+v, want killed", cNode)
+	}
+	if r1Node.Status != sessionproto.AgentNodeCompleted || !r1Node.Killed {
+		t.Fatalf("已完成 L2 随协调者级联清理应保留 completed + Killed=true: %+v", r1Node)
+	}
+	if r2Node.Status != sessionproto.AgentNodeKilled || !r2Node.Killed {
+		t.Fatalf("运行中 L2 在异步落盘窗口应级联推导为 killed: %+v", r2Node)
+	}
+}
+
+func TestAgentTreeNoticeStopAndMessageErrors(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "30000000-0000-4000-8000-000000000001"
+	errChildMeta := "30000000-0000-4000-8000-000000000002"
+	errChildRegex := "30000000-0000-4000-8000-000000000003"
+	stoppedChild := "30000000-0000-4000-8000-000000000004"
+
+	writeSubagentReg(t, agyDir, rootID, errChildMeta, "research", "Err Meta Worker", "SUBAGENT_STATE_ALIVE", 1)
+	writeSubagentReg(t, agyDir, rootID, errChildRegex, "research", "Err Regex Worker", "SUBAGENT_STATE_ALIVE", 2)
+	writeSubagentReg(t, agyDir, rootID, stoppedChild, "research", "Stopped Worker", "SUBAGENT_STATE_ALIVE", 3)
+
+	for _, id := range []string{errChildMeta, errChildRegex, stoppedChild} {
+		writeTestTranscript(t, agyDir, id,
+			`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T03:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
+		)
+	}
+
+	// 1. sourceMetadata.conversationId 报错（429 -> quota）
+	writeAgentMessage(t, agyDir, rootID, "err-meta.json", map[string]any{
+		"id": "err-meta", "sender": "system", "recipient": rootID,
+		"timestamp": "2026-12-08T03:01:00Z",
+		"content":   "The subagent Err Meta Worker encountered an error: RESOURCE_EXHAUSTED 429",
+		"sourceMetadata": map[string]any{
+			"conversationId":     errChildMeta,
+			"rootConversationId": rootID,
+		},
+	})
+	// 2. 缺 sourceMetadata，正则回退提取 UUID
+	writeAgentMessage(t, agyDir, rootID, "err-regex.json", map[string]any{
+		"id": "err-regex", "sender": "system", "recipient": rootID,
+		"timestamp": "2026-12-08T03:01:05Z",
+		"content":   `The subagent Err Regex Worker (research) with id "` + errChildRegex + `" encountered an error and has stopped: INTERNAL 500`,
+	})
+	// 3. [Notice] 全量停止通知（不带 sourceMetadata，subagents/*.json 仍为 ALIVE）
+	writeAgentMessage(t, agyDir, rootID, "notice-stop.json", map[string]any{
+		"id": "notice-stop", "sender": "system", "recipient": rootID,
+		"timestamp": "2026-12-08T03:02:00Z",
+		"content":   "[Notice] All your subagents and background tasks have been stopped due to user force cancellation.",
+	})
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 3, 3, 0, 0, time.UTC) })
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil || snap.ActiveCount != 0 {
+		t.Fatalf("snap = %+v", snap)
+	}
+	n1, _ := snap.NodeByID(errChildMeta)
+	n2, _ := snap.NodeByID(errChildRegex)
+	n3, _ := snap.NodeByID(stoppedChild)
+	if n1.Status != sessionproto.AgentNodeFailed || n1.Failure == nil || n1.Failure.Kind != "quota" {
+		t.Fatalf("n1 = %+v, want failed/quota", n1)
+	}
+	if n2.Status != sessionproto.AgentNodeFailed || n2.Failure == nil || n2.Failure.Kind != "error" {
+		t.Fatalf("n2 = %+v, want failed/error", n2)
+	}
+	if n3.Status != sessionproto.AgentNodeStopped || n3.Killed {
+		t.Fatalf("n3 = %+v, want stopped & !killed", n3)
+	}
+}
+
+func TestAgentTreeLegacyFallbackWithoutSubagentsDir(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "40000000-0000-4000-8000-000000000001"
+	childID := "40000000-0000-4000-8000-000000000002"
+
+	// 无 subagents/ 目录，仅靠父 transcript.jsonl 的 invoke_subagent 增量扫描发现后代
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T04:00:00Z","content":"<USER_REQUEST>go</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T04:00:02Z","tool_calls":[{"name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Legacy Researcher\"","Prompt":"\"check\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T04:00:03Z","content":"Created the following subagent:\n{\"conversationId\":\"`+childID+`\"}"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T04:00:04Z","content":"<SYSTEM_MESSAGE>\n[Message] content=check\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T04:00:10Z","model":"gemini-4-flash","content":"done"}`,
+	)
+
+	r := NewAgentTreeReader(nil, nil)
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil || len(snap.Nodes) != 1 {
+		t.Fatalf("legacy fallback snap = %+v", snap)
+	}
+	n := snap.Nodes[0]
+	if n.ID != childID || n.Label != "Legacy Researcher" || n.TypeName != "research" || n.Status != sessionproto.AgentNodeCompleted || n.Model != "gemini-4-flash" {
+		t.Fatalf("legacy node = %+v", n)
+	}
+}
+
+func TestAgentTreeDBLocalRowIsolation(t *testing.T) {
+	requireSQLite(t)
+	agyDir := t.TempDir()
+	rootID := "50000000-0000-4000-8000-000000000001"
+	childID := "50000000-0000-4000-8000-000000000002"
+	otherID := "50000000-0000-4000-8000-000000000099"
+
+	writeSubagentReg(t, agyDir, rootID, childID, "research", "DB Test Worker", "SUBAGENT_STATE_ALIVE", 1)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T05:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=run\n</SYSTEM_MESSAGE>"}`,
+	)
+	seedBoostDB(t, agyDir,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+childID+`','','',1,'2026-12-08T05:00:00Z','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',0,0,'');`+
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+otherID+`','other','',1,'2026-12-08T05:00:00Z','','CASCADE_RUN_STATUS_IDLE','',0,0,'');`,
+	)
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 5, 1, 0, 0, time.UTC) })
+	snap1 := r.ReadSummary(agyDir, rootID)
+	if snap1 == nil || snap1.ActiveCount != 1 || r.stats().rebuilds != 1 {
+		t.Fatalf("snap1=%+v rebuilds=%d", snap1, r.stats().rebuilds)
+	}
+
+	// 修改无关会话 otherID 的 DB 行：不应触发当前树重建
+	seedBoostDB(t, agyDir, `UPDATE conversation_summaries SET step_count=99, title='changed' WHERE conversation_id='`+otherID+`';`)
+	_ = r.ReadSummary(agyDir, rootID)
+	if r.stats().rebuilds != 1 {
+		t.Fatalf("无关会话写 DB 触发了重建: rebuilds=%d, want 1", r.stats().rebuilds)
+	}
+
+	// 异步将树内节点 childID 置为 killed=1：应立即失效并检出 killed
+	seedBoostDB(t, agyDir, `UPDATE conversation_summaries SET killed=1 WHERE conversation_id='`+childID+`';`)
+	snap2 := r.ReadSummary(agyDir, rootID)
+	if r.stats().rebuilds != 2 {
+		t.Fatalf("树内节点 killed=1 未触发重建: rebuilds=%d, want 2", r.stats().rebuilds)
+	}
+	n, _ := snap2.NodeByID(childID)
+	if n.Status != sessionproto.AgentNodeKilled || !n.Killed {
+		t.Fatalf("child after DB killed=1 = %+v, want killed", n)
+	}
+}
+
+func TestSharedCacheConcurrentSwarmAndAgentTree(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "60000000-0000-4000-8000-000000000001"
+	workerID := "60000000-0000-4000-8000-000000000002"
+
+	writeSubagentReg(t, agyDir, rootID, workerID, "worker", "Swarm Worker (a)", "SUBAGENT_STATE_ALIVE", 1)
+	writeTestTranscript(t, agyDir, workerID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T06:00:00Z","content":"<SYSTEM_MESSAGE>\n[Message] content=hi\n</SYSTEM_MESSAGE>"}`,
+	)
+	swDir := swarmDirPath(agyDir, rootID)
+	if err := os.MkdirAll(swDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(swDir, "swarm.json"), []byte(`{"version":1,"backend":"local","swarm_id":"s1"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(swDir, "members.json"), []byte(`{"title":"T","members":{"a":{"conversation_id":"`+workerID+`","role":"worker"}}}`), 0o644)
+
+	cache := NewSharedCache()
+	sr := NewSwarmReaderWithCache(cache, nil)
+	tr := NewAgentTreeReader(cache, nil)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				_ = sr.Read(agyDir, rootID)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				_ = tr.Read(agyDir, rootID)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestIncrementalScanEOFNoNewlineNoDoubleCount(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "70000000-0000-4000-8000-000000000001"
+	child1 := "70000000-0000-4000-8000-000000000002"
+	child2 := "70000000-0000-4000-8000-000000000003"
+
+	p := TranscriptPath(agyDir, rootID)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line1 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T07:00:00Z","tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"First\""}}]}`
+	line2 := `{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T07:00:01Z","content":"Created the following subagent:\n{\"conversationId\":\"` + child1 + `\"}"}`
+	// 第一阶段：line2 末尾不带换行符
+	if err := os.WriteFile(p, []byte(line1+"\n"+line2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cache := NewSharedCache()
+	s1 := cache.ReadIncrementalScan(agyDir, rootID)
+	if s1 == nil || s1.toolUses != 1 || len(s1.invokedCalls) != 1 || s1.invokedCalls[0].childID != child1 {
+		t.Fatalf("s1 = %+v, want toolUses=1 invokedCalls=[%s]", s1, child1)
+	}
+
+	// 第二阶段：补上换行符并追加第二轮 invoke_subagent
+	line3 := `{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T07:00:02Z","tool_calls":[{"id":"c2","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Second\""}}]}`
+	line4 := `{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T07:00:03Z","content":"Created the following subagent:\n{\"conversationId\":\"` + child2 + `\"}"}`
+	if err := os.WriteFile(p, []byte(line1+"\n"+line2+"\n"+line3+"\n"+line4+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(p, future, future)
+
+	s2 := cache.ReadIncrementalScan(agyDir, rootID)
+	if s2 == nil || s2.toolUses != 2 || len(s2.invokedCalls) != 2 {
+		t.Fatalf("s2 = %+v, want toolUses=2 invokedCalls=2", s2)
+	}
+	if s2.invokedCalls[0].childID != child1 || s2.invokedCalls[1].childID != child2 {
+		t.Fatalf("invokedCalls = %+v", s2.invokedCalls)
+	}
+}
+
+func TestAgentTreeStopAllNotSelfAppliedMixedSubagentsAndLargeProbe(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "80000000-0000-4000-8000-000000000001"
+	coordID := "80000000-0000-4000-8000-000000000002"
+	l2ID := "80000000-0000-4000-8000-000000000003"
+	legacyChild := "80000000-0000-4000-8000-000000000004"
+
+	// rootID 同时有 subagents/<coordID>.json 与仅记录在 transcript.jsonl 的 legacyChild
+	writeSubagentReg(t, agyDir, rootID, coordID, "DeepCoder", "Coord", "SUBAGENT_STATE_ALIVE", 1)
+	writeSubagentReg(t, agyDir, coordID, l2ID, "DeepCoderWorkerL0", "L2 Worker", "SUBAGENT_STATE_ALIVE", 2)
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T08:00:00Z","content":"go"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:01Z","tool_calls":[{"id":"tc1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Transcript Only\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T08:00:02Z","content":"Created the following subagent:\n{\"conversationId\":\"`+legacyChild+`\"}"}`,
+	)
+	// coordID 仍在运行，且收到一条前置 10KB stepPayload 的全停通知（应只停它的子代理 l2ID，不反作用于 coordID 自身）
+	writeTestTranscript(t, agyDir, coordID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T08:00:03Z","content":"<SYSTEM_MESSAGE>\n[Message] content=start\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:05Z","tool_calls":[{"name":"read_file","args":{"Path":"\"x.go\""}}]}`,
+	)
+	writeTestTranscript(t, agyDir, l2ID,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T08:00:04Z","content":"<SYSTEM_MESSAGE>\n[Message] content=work\n</SYSTEM_MESSAGE>"}`,
+	)
+	writeTestTranscript(t, agyDir, legacyChild,
+		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-08T08:00:04Z","content":"<SYSTEM_MESSAGE>\n[Message] content=legacy\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T08:00:06Z","content":"legacy done"}`,
+	)
+
+	// 构造前置字段超过 4KB（~12KB）的全停通知，验证 64KB 探测窗能命中
+	bigMsgPath := filepath.Join(messagesDirPath(agyDir, coordID), "stop-all-big.json")
+	if err := os.MkdirAll(filepath.Dir(bigMsgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rawBig := `{"stepPayload":"` + strings.Repeat("A", 12000) + `","id":"stop-all-big","sender":"system","recipient":"` + coordID + `","timestamp":"2026-12-08T08:01:00Z","content":"` + stopAllSubagentsNotice + `"}`
+	if err := os.WriteFile(bigMsgPath, []byte(rawBig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	r := NewAgentTreeReader(nil, func() time.Time { return time.Date(2026, 12, 8, 8, 2, 0, 0, time.UTC) })
+	snap := r.ReadSummary(agyDir, rootID)
+	if snap == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	if _, ok := snap.NodeByID(legacyChild); !ok {
+		t.Fatalf("混合 subagents/ 目录时漏掉了 transcript 中的子代理 %s: %+v", legacyChild, snap.Nodes)
+	}
+	coordNode, _ := snap.NodeByID(coordID)
+	l2Node, _ := snap.NodeByID(l2ID)
+	if coordNode.Status == sessionproto.AgentNodeStopped {
+		t.Fatalf("coordID 不应因自身收到的全停通知反作用于自身: %+v", coordNode)
+	}
+	if l2Node.Status != sessionproto.AgentNodeStopped {
+		t.Fatalf("l2ID 应被父节点 coordID 的大文件全停通知收敛为 stopped: %+v", l2Node)
+	}
+}
+
+func TestSharedCacheSwarmRosterCacheAndInvalidation(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "60000000-0000-4000-8000-000000000001"
+	w1 := "60000000-0000-4000-8000-000000000002"
+	w2 := "60000000-0000-4000-8000-000000000003"
+
+	p := swarmMembersPath(agyDir, rootID)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"members":{"w1":{"conversation_id":"`+w1+`","role":"worker"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewSharedCache()
+	r1, ok := c.ReadSwarmRoster(agyDir, rootID)
+	if !ok || r1.Members["w1"] == nil || r1.Members["w1"].ConversationID != w1 {
+		t.Fatalf("r1 = (%+v, %v)", r1, ok)
+	}
+	// 命中缓存应返回相同成员指针（未重新 json.Unmarshal）
+	r2, ok := c.ReadSwarmRoster(agyDir, rootID)
+	if !ok || r2.Members["w1"] != r1.Members["w1"] {
+		t.Fatalf("expected cached roster hit without re-unmarshal")
+	}
+
+	// 文件变化后缓存失效并读取新成员
+	if err := os.WriteFile(p, []byte(`{"members":{"w1":{"conversation_id":"`+w1+`","role":"worker"},"w2":{"conversation_id":"`+w2+`","role":"reviewer"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(p, future, future)
+	r3, ok := c.ReadSwarmRoster(agyDir, rootID)
+	if !ok || len(r3.Members) != 2 || r3.Members["w2"] == nil {
+		t.Fatalf("after update r3 = (%+v, %v)", r3, ok)
+	}
+}

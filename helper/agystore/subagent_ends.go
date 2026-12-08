@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,50 +61,70 @@ var endsCache struct {
 	entries map[string]*endsScan
 }
 
+func (sc *endsScan) cloneForAppend() *endsScan {
+	return &endsScan{
+		stat:       sc.stat,
+		offset:     sc.offset,
+		headAnchor: sc.headAnchor,
+		tailAnchor: sc.tailAnchor,
+		calls:      slices.Clone(sc.calls),
+		children:   slices.Clone(sc.children),
+		ends:       sc.ends,
+	}
+}
+
+func evictEndsCache(path string) {
+	endsCache.mu.Lock()
+	delete(endsCache.entries, path)
+	endsCache.mu.Unlock()
+}
+
 // parentSubagentEnds 读父会话 parentID 的记录里关于子代理停下的记录：报错通知与 manage_subagents 的终止结果。
 // 协调者的记录可以有几十 MB，异步子代理的轮询每隔一两秒就要问一次，所以按文件缓存、每次只读上次之后追加的整行；
-// 文件被截断、原子替换或原地重写时校验 inode 与头尾锚点并从头重读。返回值各处共用，只读；几个 goroutine 同时问
-// 同一个父会话时，后面读到新内容的换上新的一份，已经交出去的那份不再变。
+// 文件被截断、原子替换或原地重写时校验 inode 与头尾锚点并从头重读。磁盘 I/O 均在锁外执行，避免慢盘阻塞其他会话；
+// 返回值各处共用、只读，已发布缓存条目不再原地修改。
 func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	if agyDir == "" || !IsSessionID(parentID) {
 		return subagentEnds{}
 	}
 	path := TranscriptPath(agyDir, parentID)
 	endsCache.mu.Lock()
-	defer endsCache.mu.Unlock()
-	if endsCache.entries == nil {
-		endsCache.entries = map[string]*endsScan{}
-	}
-	sc := endsCache.entries[path]
-	if sc != nil {
+	prev := endsCache.entries[path]
+	endsCache.mu.Unlock()
+
+	if prev != nil {
 		st := statFile(path)
 		if !st.exists || !st.regular {
-			delete(endsCache.entries, path)
+			evictEndsCache(path)
 			return subagentEnds{}
 		}
-		if sc.stat == st {
-			return sc.ends
+		if prev.stat == st {
+			return prev.ends
 		}
 	}
+
 	f, realStat, err := openRegularFile(path)
 	if err != nil {
-		delete(endsCache.entries, path)
+		evictEndsCache(path)
 		return subagentEnds{}
 	}
 	defer f.Close()
-	canAppend := sc != nil && sc.offset > 0 &&
-		realStat.ino == sc.stat.ino &&
-		realStat.size >= sc.offset &&
-		len(sc.headAnchor) > 0 && len(sc.tailAnchor) > 0 &&
-		anchorsMatch(f, sc.offset, sc.headAnchor, sc.tailAnchor)
-	if !canAppend {
+
+	canAppend := prev != nil && prev.offset > 0 &&
+		realStat.ino == prev.stat.ino &&
+		realStat.size >= prev.offset &&
+		len(prev.headAnchor) > 0 && len(prev.tailAnchor) > 0 &&
+		anchorsMatch(f, prev.offset, prev.headAnchor, prev.tailAnchor)
+	var sc *endsScan
+	if canAppend {
+		sc = prev.cloneForAppend()
+	} else {
 		sc = &endsScan{}
-		endsCache.entries[path] = sc
 	}
 	prevOffset := sc.offset
 	nextOffset, err := readCompleteLinesFromFile(f, sc.offset, realStat.size, sc.apply)
 	if err != nil {
-		delete(endsCache.entries, path)
+		evictEndsCache(path)
 		return sc.ends
 	}
 	sc.offset = nextOffset
@@ -112,12 +133,18 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	} else if !canAppend || sc.offset != prevOffset {
 		head, tail, ok := readAnchors(f, sc.offset)
 		if !ok {
-			delete(endsCache.entries, path)
+			evictEndsCache(path)
 			return sc.ends
 		}
 		sc.headAnchor, sc.tailAnchor = head, tail
 	}
 	sc.stat = realStat
+	endsCache.mu.Lock()
+	if endsCache.entries == nil {
+		endsCache.entries = map[string]*endsScan{}
+	}
+	endsCache.entries[path] = sc
+	endsCache.mu.Unlock()
 	return sc.ends
 }
 
@@ -301,15 +328,4 @@ func resolveSubagentStop(rows map[string]dbSummaryRow, ends subagentEnds, nid, l
 		return subagentStopState{}
 	}
 	return subagentStopState{stopped: SubagentFailed, reason: e.text, errorAt: e.at}
-}
-
-// subagentStop 判断子代理 nid 是否已经停下，返回停下的原因（SubagentFailed、SubagentKilled）、报错原因与报错时刻；还可能在跑时返回空。
-// parentID 是派发它的父会话（不知道时为空，只看摘要库）。
-// 报错通知只在子代理之后没有再写新步骤时算数：父会话可以再给它发消息让它接着跑，接着跑了的那次报错就不算。
-func subagentStop(agyDir string, rows map[string]dbSummaryRow, parentID, nid string, snap transcriptProgressSnap) subagentStopState {
-	var ends subagentEnds
-	if parentID != "" {
-		ends = parentSubagentEnds(agyDir, parentID)
-	}
-	return resolveSubagentStop(rows, ends, nid, snap.lastStepAt)
 }
