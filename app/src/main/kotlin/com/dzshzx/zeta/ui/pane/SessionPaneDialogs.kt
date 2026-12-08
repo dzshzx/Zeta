@@ -66,34 +66,49 @@ internal fun SessionPaneDialogs(
     )
 }
 
-/** 侧栏里结束 [sessions]：存在进行中或外部占用时返回确认框，全为空闲时返回 null（调用方直接结束）。 */
-internal fun askEnd(
+/** 侧栏里结束 [sessions]：存在进行中或外部占用时弹出确认框，全为空闲时直接结束并调 [onDone]。 */
+internal fun requestEndSessions(
     conversations: ConversationStore,
     sessionList: SessionList,
     sessions: List<SessionSummary>,
-): ConfirmPrompt? =
-    endPrompt(sessions, sessionList::isActive, handoffFor(conversations, sessions)) {
+    onConfirm: (ConfirmPrompt) -> Unit,
+    onDone: () -> Unit = {},
+) {
+    val prompt =
+        endPrompt(sessions, sessionList::isActive, handoffFor(conversations, sessions)) {
+            conversations.endSessions(sessions)
+        }
+    if (prompt != null) {
+        onConfirm(prompt)
+    } else {
         conversations.endSessions(sessions)
+        onDone()
     }
+}
 
-/** 侧栏里归档 [sessions]：存在进行中或外部占用时返回确认框，否则返回 null（调用方直接结束空闲进程并归档）。 */
-internal fun askArchive(
+/** 侧栏里归档或取消归档 [sessions]：归档且存在进行中或外部占用时弹出确认框，其余直接结束空闲运行进程并执行归档。 */
+internal fun requestArchiveSessions(
     conversations: ConversationStore,
     sessionList: SessionList,
     sessions: List<SessionSummary>,
     archive: Boolean,
-    onDone: () -> Unit = {},
-): ConfirmPrompt? =
-    archivePrompt(
-        sessions,
-        archive,
-        sessionList::isActive,
-        handoffFor(conversations, endable(sessions)),
-    ) { running ->
-        conversations.endSessions(running)
-        sessionList.archive(sessions, true)
-        onDone()
+    onConfirm: (ConfirmPrompt) -> Unit,
+    onApply: () -> Unit,
+) {
+    val live = if (archive) endable(sessions) else emptyList()
+    val prompt =
+        archivePrompt(sessions, archive, sessionList::isActive, handoffFor(conversations, live)) {
+            running ->
+            conversations.endSessions(running, releaseCurrent = true)
+            onApply()
+        }
+    if (prompt != null) {
+        onConfirm(prompt)
+    } else {
+        if (live.isNotEmpty()) conversations.endSessions(live, releaseCurrent = true)
+        onApply()
     }
+}
 
 /** 单条目标正是前台正开着的外部会话时，复用它已查到的 [HandoffCard] 以展示具体占用位置。 */
 private fun handoffFor(

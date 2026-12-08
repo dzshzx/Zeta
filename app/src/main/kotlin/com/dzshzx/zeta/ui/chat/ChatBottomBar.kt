@@ -372,12 +372,18 @@ private fun sendDraft(
             return
         }
     }
-    val images = draft.outgoingImages()
-    val files = draft.outgoingFiles()
-    if (actions.editing == null && isExitCommand(text, images.size + files.size)) {
+    val clearDraft = {
         draft.attachments.clear()
         draft.uploads.clear()
+        // 发出去了：存着的那份马上清掉，不等停手存盘
         drafts.save(draft, cleared = true)
+    }
+    val images = draft.outgoingImages()
+    val files = draft.outgoingFiles()
+    if (
+        actions.editing == null && isExitCommand(text, draft.attachments.size + draft.uploads.size)
+    ) {
+        clearDraft()
         onExit()
         return
     }
@@ -389,10 +395,7 @@ private fun sendDraft(
         draft.input.setTextAndPlaceCursorAtEnd(text)
         return
     }
-    draft.attachments.clear()
-    draft.uploads.clear()
-    // 发出去了：存着的那份马上清掉，不等停手存盘
-    drafts.save(draft, cleared = true)
+    clearDraft()
 }
 
 /**

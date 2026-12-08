@@ -210,9 +210,13 @@ extension AppModel {
     }
 
     /// 异步发输入框里的字和传好了的附件；答发出去了没有（没东西可发、还有在传的时不发），失败时记入 alert。
-    func sendComposer(_ text: String) async -> Sent {
+    func sendComposer(_ text: String, convID: String? = nil) async -> Sent {
         do {
-            return try await request("composer.send", ["text": text], as: Sent.self)
+            var params: [String: any Sendable] = ["text": text]
+            if let convID, !convID.isEmpty {
+                params["conv_id"] = convID
+            }
+            return try await request("composer.send", params, as: Sent.self)
         } catch {
             alert = error.localizedDescription
             return Sent(sent: false, open: nil, confirmEnd: nil)

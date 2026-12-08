@@ -464,7 +464,8 @@ func (c *Core) prepareComposerSend(ctx context.Context, m *iosComposer, text str
 		m.setText("")
 		return composerSendPrep{sent: &Sent{Sent: true, Open: cmd}}, nil
 	}
-	if sessionproto.IsExitCommand(text, len(m.att.Images)+len(m.att.Entries())) {
+	if ch.CwdProblem == nil && !m.att.Uploading() && sessionproto.IsExitCommand(text, 0) &&
+		len(m.att.Images) == 0 && len(m.att.Files) == 0 {
 		m.setText("")
 		st := conv.State()
 		if !st.CanEnd() {

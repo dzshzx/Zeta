@@ -166,18 +166,16 @@ struct SessionListView: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button("结束") {
-                    ops.requestEnd(chosen, model: model)
-                    picked = []
+                    ops.requestEnd(chosen, model: model) { picked = [] }
                 }
-                    .disabled(!chosen.contains { !$0.ended })
+                .disabled(!chosen.contains { !$0.ended })
                 Spacer()
                 Button("归档") {
-                    ops.requestArchive(chosen, archived: true, model: model)
-                    picked = []
+                    ops.requestArchive(chosen, archived: true, model: model) { picked = [] }
                 }
                 .disabled(chosen.isEmpty)
                 Spacer()
-                Button("删除", role: .destructive) { ops.ask(.delete, chosen) }
+                Button("删除", role: .destructive) { ops.ask(.delete, chosen) { picked = [] } }
                     .disabled(chosen.isEmpty)
             }
         } else {

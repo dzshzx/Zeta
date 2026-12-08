@@ -197,55 +197,19 @@ func init() {
 func (c *Core) endChat(convID string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 	defer cancel()
-
-	errCh := make(chan error, 1)
-	finish := func(err error) {
-		select {
-		case errCh <- err:
-		default:
-		}
-	}
-	started := false
-	panicked := c.wait(func() {
-		started = true
+	return c.await(func(done func(error)) {
 		resolvedID := convID
 		if resolvedID == "" {
 			resolvedID = c.hub.ForegroundID()
 		}
 		c.hub.WaitReady(ctx, resolvedID, func(_ *chat.Conversation, err error) {
 			if err != nil {
-				finish(err)
+				done(err)
 				return
 			}
-			c.hub.EndChat(resolvedID, finish)
+			c.hub.EndChat(resolvedID, done)
 		})
-	}, false)
-	if panicked != nil {
-		return nil, fmt.Errorf("internal panic: %v", panicked)
-	}
-	if !started {
-		return nil, errClosed
-	}
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			return nil, err
-		}
-		return ok, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-c.loopDone:
-		select {
-		case err := <-errCh:
-			if err != nil {
-				return nil, err
-			}
-			return ok, nil
-		default:
-			return nil, errClosed
-		}
-	}
+	})
 }
 
 func (c *Core) runFork(p forkParams, deliver func(any, error)) {
