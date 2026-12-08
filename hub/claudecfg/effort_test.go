@@ -1,0 +1,142 @@
+package claudecfg_test
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/claudecfg"
+)
+
+func TestBuildEffortConfigFixed(t *testing.T) {
+	claudeInfo := harnessdef.For(sessionproto.HarnessClaude).Info()
+	claudeDefault := []string{"low", "medium", "high", "xhigh", "max"}
+
+	models := []chat.ModelChoice{
+		// 同 ID 多条目（opus 与 opus[1m]）：只列一次，优先取显式声明的档位，且非 Older 覆盖 Older
+		{Value: "opus", Label: "Opus 5.5", ID: "claude-opus-5-5", IDName: "Opus 5.5", EffortLevels: nil},
+		{Value: "opus[1m]", Label: "Opus 5.5 (1M)", ID: "claude-opus-5-5", IDName: "Opus 5.5", Older: true, EffortLevels: []string{"high", "low", "ultra", "xhigh"}},
+		// 显式部分档位
+		{Value: "fable", Label: "Fable 5.2", ID: "claude-fable-5-2", IDName: "Fable 5.2", EffortLevels: []string{"low", "high"}},
+		// 显式不支持思考强度且未配置：应过滤掉
+		{Value: "lite", Label: "Lite", ID: "claude-lite-1", EffortLevels: []string{}},
+		// 显式不支持思考强度但已有遗留配置：保留展示且 Levels 为空切片 []，不回退到默认全档位
+		{Value: "legacy-off", Label: "Legacy Off", ID: "claude-legacy-off-1", EffortLevels: []string{}},
+		// 缺完整 ID（仅别名占位）：不列
+		{Value: "alias-only", Label: "Alias", ID: ""},
+		// 旧版模型：已配置时保留展示以便修改/清除，未配置时不单独列出（归入「其他模型」全局默认）
+		{Value: "claude-opus-4-6", Label: "Opus 4.6", ID: "claude-opus-4-6", IDName: "Opus 4.6", Older: true},
+		{Value: "claude-sonnet-4-6", Label: "Sonnet 4.6", ID: "claude-sonnet-4-6", IDName: "Sonnet 4.6", Older: true},
+	}
+	defaults := coreapi.Defaults{
+		Effort: "medium",
+		Efforts: []coreapi.ModelEffort{
+			{Model: "claude-opus-5-5", Level: "xhigh"},
+			{Model: "claude-legacy-off-1", Level: "high"},
+			{Model: "claude-opus-4-6", Level: "high"},
+			{Model: "claude-fable-5-1", Level: "low"}, // 已下线不在清单里的模型
+		},
+	}
+
+	got := claudecfg.BuildEffortConfig(claudeInfo, claudecfg.ModelSourceHarness, models, defaults)
+	if got.Mode != sessionproto.EffortFixed || got.InlineVisible {
+		t.Fatalf("mode=%q inline=%v", got.Mode, got.InlineVisible)
+	}
+	if !slices.Equal(got.DefaultLevels, claudeDefault) {
+		t.Fatalf("DefaultLevels = %v, want %v", got.DefaultLevels, claudeDefault)
+	}
+
+	wantRows := []claudecfg.EffortRow{
+		{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "xhigh", Levels: []string{"low", "high", "xhigh", "ultra"}},
+		{Model: "claude-fable-5-2", Title: "Fable 5.2", Value: "", Levels: []string{"low", "high"}},
+		{Model: "claude-legacy-off-1", Title: "Legacy Off", Value: "high", Levels: []string{}},
+		{Model: "claude-opus-4-6", Title: "Opus 4.6", Value: "high", Levels: claudeDefault},
+		{Model: "claude-fable-5-1", Title: "Fable 5.1", Value: "low", Levels: claudeDefault},
+		{Model: "", Title: "", Value: "medium", Levels: claudeDefault},
+	}
+	if !reflect.DeepEqual(got.Rows, wantRows) {
+		t.Fatalf("Rows mismatch:\ngot  = %#v\nwant = %#v", got.Rows, wantRows)
+	}
+}
+
+func TestBuildEffortConfigFixedRelayTitlesAndUnknownSource(t *testing.T) {
+	claudeInfo := harnessdef.For(sessionproto.HarnessClaude).Info()
+	claudeDefault := []string{"low", "medium", "high", "xhigh", "max"}
+
+	relayModels := []chat.ModelChoice{
+		{Value: "claude-opus-5-5", Label: "Relay Custom Opus", ID: "claude-opus-5-5", IDName: "Opus 5.5"},
+	}
+	relayGot := claudecfg.BuildEffortConfig(claudeInfo, claudecfg.ModelSourceRelay, relayModels, coreapi.Defaults{})
+	if len(relayGot.Rows) != 2 || relayGot.Rows[0].Title != "Relay Custom Opus" || relayGot.Rows[1].Model != "" {
+		t.Fatalf("中转应优先保留中转展示名且末尾附其他模型：%#v", relayGot.Rows)
+	}
+
+	// 模型清单尚未就绪时（unknown）仍列出已配置项与「其他模型」
+	unknownGot := claudecfg.BuildEffortConfig(claudeInfo, claudecfg.ModelSourceUnknown, nil, coreapi.Defaults{
+		Efforts: []coreapi.ModelEffort{{Model: "claude-opus-5-5", Level: "high"}},
+	})
+	wantUnknown := []claudecfg.EffortRow{
+		{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: claudeDefault},
+		{Model: "", Title: "", Value: "", Levels: claudeDefault},
+	}
+	if !reflect.DeepEqual(unknownGot.Rows, wantUnknown) {
+		t.Fatalf("unknown 来源行不对：\ngot  = %#v\nwant = %#v", unknownGot.Rows, wantUnknown)
+	}
+}
+
+func TestBuildEffortConfigPerModel(t *testing.T) {
+	agyInfo := harnessdef.For(sessionproto.HarnessAgy).Info()
+	models := []chat.ModelChoice{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon", EffortLevels: []string{"xhigh", "low", "medium", "high", "bogus"}},
+		{Value: "gpt-alias", Label: "GPT-5.4", ID: "gpt-5.4", EffortLevels: []string{"low", "medium", "high"}},
+		{Value: "gpt-oss-120b-medium", Label: "GPT-OSS 120B (Medium)", ID: "gpt-oss-120b-medium", EffortLevels: nil},
+		{Value: "gpt-oss-120b", Label: "GPT-OSS 120B", ID: "gpt-oss-120b", EffortLevels: []string{"low", "high"}},
+		{Value: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)", ID: "gemini-pro-orchestrator-neon", EffortLevels: []string{}, Orchestrator: true},
+	}
+
+	// 1) 精确命中并过滤非法档位、按标准顺序排序
+	got := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gemini-4-neon", Effort: "xhigh"})
+	if !got.InlineVisible || got.InlineValue != "xhigh" || !slices.Equal(got.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
+		t.Fatalf("精确命中异常：%+v", got)
+	}
+
+	// 2) 按 ID 命中并保留超出可选档位的当前值由前端展示
+	byID := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-5.4", Effort: "ultra"})
+	if !byID.InlineVisible || byID.InlineValue != "ultra" || !slices.Equal(byID.InlineLevels, []string{"low", "medium", "high"}) {
+		t.Fatalf("按 ID 命中异常：%+v", byID)
+	}
+
+	// 3) 变体后缀回落匹配基础模型
+	variant := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gemini-4-neon-xhigh", Effort: "xhigh"})
+	if !variant.InlineVisible || !slices.Equal(variant.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
+		t.Fatalf("变体后缀回落匹配异常：%+v", variant)
+	}
+
+	// 4) 精确命中未声明档位的条目时不再误剥离后缀匹配基础模型
+	exactUndeclared := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-oss-120b-medium", Effort: "low"})
+	if exactUndeclared.InlineVisible {
+		t.Fatalf("精确命中未声明档位条目不应回落剥离后缀：%+v", exactUndeclared)
+	}
+
+	// 5) 中转、未设模型、default、Orchestrator 均隐藏
+	for _, tc := range []struct {
+		name   string
+		source string
+		model  string
+	}{
+		{"relay", claudecfg.ModelSourceRelay, "gemini-4-neon"},
+		{"unknown", claudecfg.ModelSourceUnknown, "gemini-4-neon"},
+		{"empty", claudecfg.ModelSourceHarness, ""},
+		{"default", claudecfg.ModelSourceHarness, "default"},
+		{"orchestrator", claudecfg.ModelSourceHarness, "gemini-pro-orchestrator-neon"},
+	} {
+		res := claudecfg.BuildEffortConfig(agyInfo, tc.source, models, coreapi.Defaults{Model: tc.model, Effort: "high"})
+		if res.InlineVisible || len(res.InlineLevels) != 0 {
+			t.Errorf("%s 不应展示内联思考强度：%+v", tc.name, res)
+		}
+	}
+}

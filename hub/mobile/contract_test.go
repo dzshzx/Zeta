@@ -34,7 +34,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.suggest", "composer.complete", "composer.settings_command", "composer.send",
-		"core", "claudecfg.defaults", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
+		"core", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 	} {
 		if !slices.Contains(methods, mustHave) {
@@ -515,6 +515,14 @@ func TestCoreForwardContract(t *testing.T) {
 		},
 		Local: cfg.LocalSettings{
 			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents, AutoTitle: true, Cwd: "/work",
+		},
+		Effort: cfg.EffortConfig{
+			Mode: sessionproto.EffortFixed,
+			Rows: []cfg.EffortRow{
+				{Model: "claude-opus-5-5", Title: "Opus 5.5", Value: "high", Levels: []string{"low", "medium", "high"}},
+				{Model: "", Value: "", Levels: []string{"low", "medium", "high"}},
+			},
+			DefaultLevels: []string{"low", "medium", "high"},
 		},
 	}
 	rawDefaults, err := json.Marshal(defaultsReply)

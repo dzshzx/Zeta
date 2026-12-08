@@ -87,9 +87,44 @@ internal data class ClaudeLocalSetParamsWire(
 )
 
 @Serializable
+internal data class EffortRowWire(
+    val model: String = "",
+    val title: String = "",
+    val value: String = "",
+    val levels: List<String>? = null,
+)
+
+@Serializable
+internal data class EffortConfigWire(
+    val mode: String = "",
+    val rows: List<EffortRowWire>? = null,
+    val inlineVisible: Boolean = false,
+    val inlineValue: String = "",
+    val inlineLevels: List<String>? = null,
+    val defaultLevels: List<String>? = null,
+)
+
+@Serializable internal data class ModelEffortWire(val model: String = "", val level: String = "")
+
+@Serializable
+internal data class EffortDefaultsWire(
+    val model: String = "",
+    val effort: String = "",
+    val efforts: List<ModelEffortWire> = emptyList(),
+)
+
+@Serializable
+internal data class EffortConfigParamsWire(
+    val backend: String,
+    val harness: String,
+    val defaults: EffortDefaultsWire,
+)
+
+@Serializable
 internal data class DeviceDefaultsWire(
     val local: ClaudeLocalWire = ClaudeLocalWire(),
     val defaults: JsonObject? = null,
+    val effort: EffortConfigWire? = null,
 )
 
 @Serializable

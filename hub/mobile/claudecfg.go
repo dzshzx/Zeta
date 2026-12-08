@@ -33,6 +33,14 @@ type setLocalParams struct {
 	AutoTitle      *bool  `json:"autoTitle"`
 }
 
+type effortConfigParams struct {
+	Backend  string           `json:"backend"`
+	Harness  string           `json:"harness"`
+	Defaults coreapi.Defaults `json:"defaults"`
+	Source   string           `json:"source,omitempty"`
+	Models   []ModelChoice    `json:"models,omitempty"`
+}
+
 // ModelChoice 是默认模型下拉的一项，复用 hub/chat.ModelChoice 保持跨端口径一致。
 type ModelChoice = chat.ModelChoice
 
@@ -63,6 +71,7 @@ func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 
 func init() {
 	reading("claudecfg.local", func(c *Core, p backendParams) (any, error) { return c.claudeLocal(p.Backend) })
+	reading("claudecfg.effort", func(c *Core, p effortConfigParams) (any, error) { return c.effortConfig(p), nil })
 	blocking("claudecfg.defaults", func(c *Core, p backendParams) (any, error) {
 		return c.claudeDefaults(p.Backend, p.Harness)
 	})
@@ -70,6 +79,26 @@ func init() {
 		return c.setClaudeLocal(p)
 	})
 	blocking("claudecfg.models", func(c *Core, p backendParams) (any, error) { return c.modelChoices(p.Backend, p.Harness) })
+}
+
+func modelChoicesOf(s *hub.ModelSource) (string, []ModelChoice) {
+	if s == nil || !s.Available() {
+		return cfg.ModelSourceUnknown, nil
+	}
+	if s.Catalog().Relay != "" {
+		return cfg.ModelSourceRelay, s.BuildChoices()
+	}
+	return cfg.ModelSourceHarness, s.BuildChoices()
+}
+
+func (c *Core) effortConfig(p effortConfigParams) cfg.EffortConfig {
+	h := sessionproto.NormalizeHarness(p.Harness)
+	info := c.hub.Harness(p.Backend, h)
+	source, models := p.Source, p.Models
+	if source == "" {
+		source, models = modelChoicesOf(c.hub.CachedModelSource(p.Backend, h))
+	}
+	return cfg.BuildEffortConfig(info, source, models, p.Defaults)
 }
 
 func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, error) {
@@ -92,7 +121,16 @@ func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, erro
 	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 	defer cancel()
 	h := sessionproto.NormalizeHarness(harness)
-	return cfg.ReadDefaults(ctx, r.CoreFor(h), cfg.DeviceSettings(store, backend), cwd)
+	dd, err := cfg.ReadDefaults(ctx, r.CoreFor(h), cfg.DeviceSettings(store, backend), cwd)
+	if err != nil {
+		return cfg.DeviceDefaults{}, err
+	}
+	c.Do(func() {
+		info := c.hub.Harness(backend, h)
+		source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
+		dd.Effort = cfg.BuildEffortConfig(info, source, models, dd.Defaults)
+	})
+	return dd, nil
 }
 
 func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {

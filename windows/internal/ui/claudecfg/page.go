@@ -51,7 +51,7 @@ const (
 	ModelSourceRelay                          // 中转：清单是中转报的具体 ID
 )
 
-// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新双模型编排可选基础模型。
+// SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新中枢共享的模型清单与双模型编排可选基础模型。
 func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) {
 	p.models, p.modelSource, p.modelsPending = models, src, pending
 	choices := make([]chat.ModelChoice, len(models))
@@ -64,7 +64,23 @@ func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool
 			EffortLevels: m.EffortLevels,
 		}
 	}
+	p.modelChoices = choices
 	p.orchModels = cfg.OrchestratorModels(choices)
+}
+
+func (p *Page) modelSourceName() string {
+	switch p.modelSource {
+	case ModelSourceHarness:
+		return cfg.ModelSourceHarness
+	case ModelSourceRelay:
+		return cfg.ModelSourceRelay
+	default:
+		return cfg.ModelSourceUnknown
+	}
+}
+
+func (p *Page) effortConfig(d coreapi.Defaults) cfg.EffortConfig {
+	return cfg.BuildEffortConfig(p.harness(), p.modelSourceName(), p.modelChoices, d)
 }
 
 // 子页。
@@ -102,6 +118,7 @@ type Page struct {
 	defaultsErr    string
 	defaultsSlot   *async.Slot
 	models         []Model                 // 默认模型下拉的选项（SetModelChoices）
+	modelChoices   []chat.ModelChoice      // 供 hub/claudecfg 统一投影使用的模型清单（SetModelChoices 同步派生）
 	orchModels     []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
 	modelSource    ModelSourceKind         // 模型从哪来
 	modelsPending  bool                    // 还在读设备的模型清单

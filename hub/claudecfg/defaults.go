@@ -60,10 +60,11 @@ type LocalPatch struct {
 	AutoTitle      *bool `json:"autoTitle,omitempty"`
 }
 
-// DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults 与同步后的本地偏好。
+// DeviceDefaults 是合并后的设备默认配置视图：包含远端 defaults、同步后的本地偏好与统一投影的默认思考强度配置。
 type DeviceDefaults struct {
 	Defaults coreapi.Defaults `json:"defaults"`
 	Local    LocalSettings    `json:"local"`
+	Effort   EffortConfig     `json:"effort"`
 }
 
 // ReadLocal 读取设备 dev 的本地偏好快照。

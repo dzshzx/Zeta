@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.hub.HubConfigDecoder
@@ -9,7 +8,6 @@ import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.ui.chat.buildAgentModelEntries
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.settings.effortRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,32 +78,29 @@ internal val ReportedComposerModelMenu: ComposerModelMenu =
 
 /** 中枢下发的模型目录（[HubModelChoices]）、菜单投影（[ComposerModelMenu]）与界面分层菜单（[choiceEntries]）。 */
 class ModelMenuTest {
-    /** 默认思考强度页：旧版本排在最新的后面；没设过的标成收起，设过的照常列出。 */
+    /** `claudecfg.effort` 解码保留按模型分档、已配置旧版模型与「其他模型」尾行。 */
     @Test
-    fun effortRowsFoldUnsetOlderModels() {
-        val rows =
-            effortRows(
-                ReportedModelChoices,
-                ClaudeDefaults(null, null, mapOf("claude-opus-4-6" to "high"), null),
+    fun effortConfigDecoderPreservesRowsAndInlineFields() {
+        val raw =
+            ZetaHubProtocol.parseObject(
+                """
+                {
+                  "mode": "fixed",
+                  "defaultLevels": ["low", "medium", "high", "xhigh", "max"],
+                  "rows": [
+                    {"model": "claude-opus-5-5", "title": "Opus 5.5", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]},
+                    {"model": "claude-opus-4-6", "title": "Opus 4.6", "value": "high", "levels": ["low", "medium", "high", "xhigh", "max"]},
+                    {"model": "", "value": "", "levels": ["low", "medium", "high", "xhigh", "max"]}
+                  ]
+                }
+                """,
             )
+        val decoded = HubConfigDecoder.decodeEffortConfig(raw)
         assertEquals(
-            listOf("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"),
-            rows.filter { !it.older }.map { it.model }.take(4),
+            listOf("claude-opus-5-5", "claude-opus-4-6", ""),
+            decoded.rows.map { it.model },
         )
-        assertEquals(listOf("claude-opus-4-6"), rows.filter { !it.older }.drop(4).map { it.model })
-        assertEquals(
-            listOf(
-                "claude-opus-5",
-                "claude-opus-4-8",
-                "claude-opus-4-7",
-                "claude-fable-5-1",
-                "claude-fable-5",
-                "claude-sonnet-5",
-                "claude-sonnet-4-6",
-                "claude-haiku-4-5-20251001",
-            ),
-            rows.filter { it.older }.map { it.model },
-        )
+        assertEquals("high", decoded.rows[1].value)
     }
 
     /** `claudecfg.models` 解码保留全部字段（来源、旧版标记、完整 ID 的可读名、思考强度档位、Orchestrator 预设名）。 */

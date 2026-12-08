@@ -113,3 +113,58 @@ func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
 		t.Fatalf("local-only setlocal should update local without remote sync: %+v", localOnly)
 	}
 }
+
+// claudecfg.defaults 附带统一投影的 effort 配置，且 claudecfg.effort 可按当前缓存或显式传入模型清单无 I/O 重算。
+func TestClaudeEffortConfigRPC(t *testing.T) {
+	c, d := newCore(t)
+	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		switch call.Method {
+		case "config.models.read":
+			if call.Str("harness") == "agy" {
+				return json.RawMessage(`{"relay":"","model":"gemini-4-neon","models":[` +
+					`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+					`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+					`]}`), nil
+			}
+			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+		case "config.defaults.read":
+			if call.Str("harness") == "agy" {
+				return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"}`), nil
+			}
+			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[{"model":"claude-opus-5-5","level":"high"}],"effort":"medium"}`), nil
+		default:
+			return nil, nil
+		}
+	})
+
+	// 1) Claude Code（fixed）：claudecfg.defaults 返回已配置的模型行与「其他模型」行
+	dd := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	if dd.Effort.Mode != "fixed" || len(dd.Effort.Rows) < 2 {
+		t.Fatalf("claude defaults effort = %+v", dd.Effort)
+	}
+	if dd.Effort.Rows[0].Model != "claude-opus-5-5" || dd.Effort.Rows[0].Title != "Opus 5.5" || dd.Effort.Rows[0].Value != "high" {
+		t.Fatalf("claude first row = %+v", dd.Effort.Rows[0])
+	}
+	if last := dd.Effort.Rows[len(dd.Effort.Rows)-1]; last.Model != "" || last.Value != "medium" {
+		t.Fatalf("claude other-models row = %+v", last)
+	}
+
+	// 2) Antigravity（per_model）：先加载模型缓存，再拉 defaults 与 claudecfg.effort 均返回内联档位
+	_ = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
+	agyDD := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "agy"})
+	if !agyDD.Effort.InlineVisible || agyDD.Effort.InlineValue != "xhigh" || len(agyDD.Effort.InlineLevels) != 4 {
+		t.Fatalf("agy defaults effort = %+v", agyDD.Effort)
+	}
+	// 切到 Orchestrator 后调 claudecfg.effort 重算，内联下拉隐藏
+	orchEffort := call[cfg.EffortConfig](t, c, "claudecfg.effort", map[string]any{
+		"backend": id,
+		"harness": "agy",
+		"defaults": map[string]any{
+			"model":  "gemini-pro-orchestrator-neon",
+			"effort": "",
+		},
+	})
+	if orchEffort.InlineVisible {
+		t.Fatalf("Orchestrator 不应展示内联思考强度：%+v", orchEffort)
+	}
+}

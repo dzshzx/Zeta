@@ -263,10 +263,11 @@ class HubAccountsBridgeTest {
                 quota.relay == null
         }
 
-        // 5. 模型清单（claudecfg.models）与新对话默认值（config.defaults.*）读写
+        // 5. 模型清单（claudecfg.models）与新对话默认值（config.defaults.*、claudecfg.effort）读写
         deviceSettings.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
         awaitMain(30_000) {
             deviceSettings.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
+                deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)?.mode == "fixed" &&
                 !deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
                 deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
         }
@@ -278,6 +279,11 @@ class HubAccountsBridgeTest {
         val afterEffort = configClient.setDefaultEffort("claude-opus-4-6", "high")
         assertEquals("high", afterEffort.efforts["claude-opus-4-6"])
         deviceSettings.updateClaudeDefaults(host.id, afterEffort, Harnesses.CLAUDE)
+        awaitMain(30_000) {
+            deviceSettings.effortConfig(host.id, Harnesses.CLAUDE)?.rows?.any {
+                it.model == "claude-opus-4-6" && it.value == "high"
+            } == true
+        }
 
         // 6. 本地 Claude 设置（claudecfg.setlocal）与默认工具（device.setharness）写进 hubDir/zeta.json
         bridge.config.setLocalClaude(

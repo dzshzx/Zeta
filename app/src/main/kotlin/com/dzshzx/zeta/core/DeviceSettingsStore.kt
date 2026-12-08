@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubClaudeLocal
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
+import com.dzshzx.zeta.core.hub.HubEffortConfig
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
@@ -761,6 +762,9 @@ internal constructor(
     fun claudeDefaults(backend: String, harness: String = Harnesses.DEFAULT): ClaudeDefaults? =
         modelStates[harnessKey(backend, harness)]?.defaults
 
+    fun effortConfig(backend: String, harness: String = Harnesses.DEFAULT): HubEffortConfig? =
+        modelStates[harnessKey(backend, harness)]?.effortConfig
+
     fun claudeDefaultsError(backend: String, harness: String = Harnesses.DEFAULT): String? =
         modelStates[harnessKey(backend, harness)]?.defaultsError
 
@@ -773,11 +777,59 @@ internal constructor(
         backend: String,
         defaults: ClaudeDefaults,
         harness: String = Harnesses.DEFAULT,
+        effortConfig: HubEffortConfig? = null,
     ) {
         val state = modelState(backend, harness)
         state.readingDefaults = null
         state.defaultsError = null
         state.defaults = defaults
+        if (effortConfig != null) {
+            state.readingEffort = null
+            state.effortConfig = effortConfig
+        } else {
+            refreshEffortConfig(backend, harness, defaults)
+        }
+    }
+
+    @VisibleForTesting
+    fun updateEffortConfig(
+        backend: String,
+        config: HubEffortConfig,
+        harness: String = Harnesses.DEFAULT,
+    ) {
+        val state = modelState(backend, harness)
+        state.readingEffort = null
+        state.effortConfig = config
+    }
+
+    /** 在后台线程向中枢请求当前默认思考强度投影；中枢不可用或测试未模拟 `claudecfg.effort` 时返回 null。 */
+    internal fun fetchEffortConfigOrNull(
+        backend: String,
+        harness: String,
+        defaults: ClaudeDefaults,
+    ): HubEffortConfig? {
+        val activeBridge = bridgeProvider()?.config ?: return null
+        return runCatching { activeBridge.fetchEffortConfig(backend, harness, defaults) }
+            .getOrNull()
+    }
+
+    private fun refreshEffortConfig(
+        backend: String,
+        harness: String,
+        defaults: ClaudeDefaults,
+    ) {
+        val activeBridge = bridgeProvider()?.config ?: return
+        readOnce(
+            backend,
+            harness,
+            "zeta-effort",
+            { activeBridge.fetchEffortConfig(backend, harness, defaults) },
+            DeviceModelState::readingEffort,
+        ) { next ->
+            if (this.defaults == defaults) {
+                effortConfig = next
+            }
+        }
     }
 
     fun ensureClaudeDefaults(
@@ -816,6 +868,10 @@ internal constructor(
         ) { merged ->
             defaultsError = null
             defaults = merged.defaults
+            merged.effort?.let {
+                readingEffort = null
+                effortConfig = it
+            }
             merged.local?.let { applyHubClaudeLocal(backend, it, localGen) }
         }
     }
@@ -870,6 +926,13 @@ internal constructor(
         if (modelChoices(backend, harness).isUnknown) refreshModelChoices(backend, harness)
     }
 
+    fun ensureEffortConfig(backend: String, harness: String = Harnesses.DEFAULT) {
+        val state = modelStates[harnessKey(backend, harness)] ?: return
+        if (state.effortConfig != null || state.readingEffort != null) return
+        val cur = state.defaults ?: return
+        refreshEffortConfig(backend, harness, cur)
+    }
+
     fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingChoices != null || !usable(backend)) return
@@ -885,7 +948,10 @@ internal constructor(
             choices = next
             if (prev != null && !prev.isUnknown && !next.isUnknown && prev.source != next.source) {
                 defaults = null
+                effortConfig = null
                 readClaudeDefaults(backend, harness)
+            } else {
+                defaults?.let { refreshEffortConfig(backend, harness, it) }
             }
         }
     }
@@ -931,9 +997,11 @@ internal constructor(
 
     private class DeviceModelState {
         var defaults by mutableStateOf<ClaudeDefaults?>(null)
+        var effortConfig by mutableStateOf<HubEffortConfig?>(null)
         var defaultsError by mutableStateOf<String?>(null)
         var choices by mutableStateOf<HubModelChoices?>(null)
         var readingDefaults by mutableStateOf<Any?>(null)
         var readingChoices by mutableStateOf<Any?>(null)
+        var readingEffort by mutableStateOf<Any?>(null)
     }
 }

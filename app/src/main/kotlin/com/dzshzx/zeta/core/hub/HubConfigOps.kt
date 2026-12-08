@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SettingsWriteGenerations
 import com.dzshzx.zeta.core.callCore
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
@@ -79,6 +80,23 @@ internal constructor(
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
         return HubConfigDecoder.decodeDeviceDefaults(result)
+    }
+
+    fun fetchEffortConfig(
+        backend: String,
+        harness: String,
+        defaults: ClaudeDefaults,
+    ): HubEffortConfig {
+        val normalized = Harnesses.normalize(harness)
+        val client = readyClient()
+        val params = HubConfigDecoder.encodeEffortConfigParams(backend, normalized, defaults)
+        val result = runCatching {
+            client.call("claudecfg.effort", params, READ_WAIT_TIMEOUT_MS).jsonObject
+        }
+            .getOrElse { err ->
+                throw ServeError(err.message ?: err.javaClass.simpleName)
+            }
+        return HubConfigDecoder.decodeEffortConfig(result)
     }
 
     fun refreshPrefs() {

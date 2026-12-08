@@ -5,8 +5,12 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
 import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
+import com.dzshzx.zeta.core.hub.wire.EffortConfigParamsWire
+import com.dzshzx.zeta.core.hub.wire.EffortConfigWire
+import com.dzshzx.zeta.core.hub.wire.EffortDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ModelChoicesWire
+import com.dzshzx.zeta.core.hub.wire.ModelEffortWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
 import com.dzshzx.zeta.core.hub.wire.PrefsPatchWire
 import com.dzshzx.zeta.core.hub.wire.PrefsWire
@@ -85,10 +89,37 @@ data class HubModelChoice(
         get() = preset.ifEmpty { label }
 }
 
+/**
+ * 从 `zeta-hub` 的 `claudecfg.defaults` / `claudecfg.effort` 返回的默认思考强度配置页单行（对应
+ * `hub/claudecfg.EffortRow`）。
+ */
+@Immutable
+data class HubEffortRow(
+    val model: String,
+    val title: String = "",
+    val value: String = "",
+    val levels: List<String> = emptyList(),
+)
+
+/**
+ * 从 `zeta-hub` 的 `claudecfg.defaults` / `claudecfg.effort` 返回的默认思考强度配置统一投影（对应
+ * `hub/claudecfg.EffortConfig`）。
+ */
+@Immutable
+data class HubEffortConfig(
+    val mode: String = "",
+    val rows: List<HubEffortRow> = emptyList(),
+    val inlineVisible: Boolean = false,
+    val inlineValue: String = "",
+    val inlineLevels: List<String> = emptyList(),
+    val defaultLevels: List<String> = emptyList(),
+)
+
 /** 从 `zeta-hub` 的 `claudecfg.defaults` 返回的设备本地偏好与远端默认值合并快照。 */
 data class HubDeviceDefaults(
     val local: HubClaudeLocal?,
     val defaults: ClaudeDefaults,
+    val effort: HubEffortConfig? = null,
 )
 
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的 Orchestrator 可选基础模型与支持思考强度档位。 */
@@ -174,8 +205,54 @@ internal object HubConfigDecoder {
         return HubDeviceDefaults(
             local = decodeLocalWire(wire.local),
             defaults = parseDefaults(wire.defaults ?: JsonObject(emptyMap())),
+            effort = wire.effort?.let(::decodeEffortConfigWire),
         )
     }
+
+    fun decodeEffortConfig(obj: JsonObject): HubEffortConfig {
+        val wire = HubWireJson.decode(EffortConfigWire.serializer(), obj, "claudecfg.effort")
+        return decodeEffortConfigWire(wire)
+    }
+
+    fun encodeEffortConfigParams(
+        backend: String,
+        harness: String,
+        defaults: ClaudeDefaults,
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            EffortConfigParamsWire.serializer(),
+            EffortConfigParamsWire(
+                backend = backend,
+                harness = harness,
+                defaults =
+                    EffortDefaultsWire(
+                        model = defaults.model.orEmpty(),
+                        effort = defaults.effort.orEmpty(),
+                        efforts =
+                            defaults.efforts.map { (model, level) ->
+                                ModelEffortWire(model = model, level = level)
+                            },
+                    ),
+            ),
+        )
+
+    private fun decodeEffortConfigWire(wire: EffortConfigWire): HubEffortConfig =
+        HubEffortConfig(
+            mode = wire.mode,
+            rows =
+                wire.rows.orEmpty().map { row ->
+                    HubEffortRow(
+                        model = row.model,
+                        title = row.title,
+                        value = row.value,
+                        levels = row.levels.orEmpty(),
+                    )
+                },
+            inlineVisible = wire.inlineVisible,
+            inlineValue = wire.inlineValue,
+            inlineLevels = wire.inlineLevels.orEmpty(),
+            defaultLevels = wire.defaultLevels.orEmpty(),
+        )
 
     fun decodeModels(obj: JsonObject): HubModelChoices {
         val wire = HubWireJson.decode(ModelChoicesWire.serializer(), obj, "claudecfg.models")
