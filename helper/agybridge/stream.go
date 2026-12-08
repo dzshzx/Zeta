@@ -192,13 +192,7 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 			}
 			if sid := b.SessionID(); sid != "" && (b.currentModel != prevModel || b.currentEffort != prevEffort) {
 				curModel, curEffort := b.currentModel, b.currentEffort
-				b.PostConfigRPC(func() {
-					agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{
-						Model:       curModel,
-						Effort:      curEffort,
-						ClearEffort: curEffort == "",
-					})
-				})
+				b.PostConfigRPC(func() { b.saveModelEffortMeta(sid, curModel, curEffort) })
 			}
 		}
 	}

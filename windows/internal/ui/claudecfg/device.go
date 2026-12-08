@@ -569,25 +569,31 @@ type effortRow struct {
 func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 	var rows []effortRow
 	// 中转的 ID 没有统一写法，用它报的名字；Claude Code 的完整 ID 按 ID 写（别名和 [1m] 可能对应同一个 ID，它们的名字代表不了这个 ID）。
-	name := func(id string) string {
-		if p.modelSource != ModelSourceHarness {
-			if i := slices.IndexFunc(p.models, func(m Model) bool { return m.ID == id }); i >= 0 {
-				return p.models[i].Label
-			}
-		}
-		return chat.ReadableModel(id)
-	}
-	levelsFor := func(id string) []string {
+	findModel := func(id string) (label string, hasLabel bool, levels []string) {
 		for _, m := range p.models {
-			if m.ID == id && len(m.EffortLevels) > 0 {
-				return m.EffortLevels
+			if m.ID != id {
+				continue
+			}
+			if !hasLabel {
+				label, hasLabel = m.Label, true
+			}
+			if len(levels) == 0 && len(m.EffortLevels) > 0 {
+				levels = m.EffortLevels
+			}
+			if hasLabel && len(levels) > 0 {
+				break
 			}
 		}
-		return nil
+		return
 	}
 	listed := map[string]bool{}
 	for _, e := range d.Efforts {
-		rows = append(rows, effortRow{e.Model, name(e.Model), e.Level, levelsFor(e.Model)})
+		label, hasLabel, levels := findModel(e.Model)
+		title := chat.ReadableModel(e.Model)
+		if p.modelSource != ModelSourceHarness && hasLabel {
+			title = label
+		}
+		rows = append(rows, effortRow{e.Model, title, e.Level, levels})
 		listed[e.Model] = true
 	}
 	for _, m := range p.models {
@@ -595,11 +601,24 @@ func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 			continue
 		}
 		if m.ID != "" && !listed[m.ID] {
-			rows = append(rows, effortRow{m.ID, name(m.ID), "", m.EffortLevels})
+			title := chat.ReadableModel(m.ID)
+			if p.modelSource != ModelSourceHarness {
+				title = m.Label
+			}
+			rows = append(rows, effortRow{m.ID, title, "", m.EffortLevels})
 			listed[m.ID] = true
 		}
 	}
 	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort, nil})
+}
+
+func effortMenuLabels(followLabel string, levels []string) []string {
+	labels := make([]string, 0, len(levels)+1)
+	labels = append(labels, followLabel)
+	for _, v := range levels {
+		labels = append(labels, effortLabel(v))
+	}
+	return labels
 }
 
 // effortFooter 是默认思考强度页的底部说明：工具有终端斜杠命令（如 /effort）时说明与它共用配置，没有时省去该半句。
@@ -622,29 +641,30 @@ func (p *Page) effortPage(c *ui.Context) {
 			}
 			defaultLevels := p.harness().Caps.EffortLevels
 			followLabel := locales.ClaudecfgEffortFollow(p.harness().Names.Title)
+			defaultLabels := effortMenuLabels(followLabel, defaultLevels)
 			for _, row := range p.effortRows(*p.defaults) {
 				levels := row.levels
-				if len(levels) == 0 {
+				useDefault := len(levels) == 0
+				if useDefault {
 					levels = defaultLevels
 				}
-				rowLevels := levels
-				if row.value != "" && !slices.Contains(rowLevels, row.value) {
-					rowLevels = append(slices.Clone(levels), row.value)
+				extra := row.value != "" && !slices.Contains(levels, row.value)
+				if extra {
+					levels = append(slices.Clone(levels), row.value)
 				}
-				labels := make([]string, 0, len(rowLevels)+1)
-				labels = append(labels, followLabel)
-				for _, v := range rowLevels {
-					labels = append(labels, effortLabel(v))
+				labels := defaultLabels
+				if !useDefault || extra {
+					labels = effortMenuLabels(followLabel, levels)
 				}
 				selected := 0
 				if row.value != "" {
-					selected = slices.Index(rowLevels, row.value) + 1
+					selected = slices.Index(levels, row.value) + 1
 				}
 				item(l, row.title, "", func() {
 					choice(c, "effort-"+row.model, row.title, labels, selected, p.working, func(i int) {
 						level := ""
 						if i > 0 {
-							level = rowLevels[i-1]
+							level = levels[i-1]
 						}
 						p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 							return p.opts.Core.SetDefaultEffort(ctx, row.model, level)

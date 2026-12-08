@@ -415,38 +415,23 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "initialize":
 		b.PostConfigRPC(func() { b.controlInitialize(reqID) })
 	case "get_context_usage":
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
-			})
+		b.AfterConfigOnLoop(func() {
+			b.ReplyContextUsage(reqID, b.currentModel, b.windowSize, b.contextTokens)
 		})
 	case "get_settings":
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
-			})
+		b.AfterConfigOnLoop(func() {
+			b.ReplyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
 		})
 	case "get_usage":
 		go b.controlGetUsage(reqID)
 	case "set_model":
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				if req.Model == "" || req.Model == "default" {
-					b.currentModel = b.defaultModel
-				} else {
-					b.currentModel = req.Model
-				}
-				b.ReplyControlSuccess(reqID, map[string]any{})
-			})
+		b.AfterConfigOnLoop(func() {
+			if req.Model == "" || req.Model == "default" {
+				b.currentModel = b.defaultModel
+			} else {
+				b.currentModel = req.Model
+			}
+			b.ReplyControlSuccess(reqID, map[string]any{})
 		})
 	case "set_permission_mode":
 		if !validPermissionMode(req.Mode) {
@@ -546,28 +531,23 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 			}
 		}
 	}
-	if hasEffort {
-		b.PostConfigRPC(func() {
-			b.RunOnLoop(func() {
-				if b.Closing.Load() {
-					return
-				}
-				var lv string
-				_ = json.Unmarshal(rawEffort, &lv)
-				lv = strings.TrimSpace(lv)
-				if lv != "" {
-					b.currentEffort = lv
-					b.effortOverridden = true
-				} else {
-					b.currentEffort = b.defaultEffort
-					b.effortOverridden = false
-				}
-				b.ReplyControlSuccess(reqID, map[string]any{})
-			})
-		})
+	if !hasEffort {
+		b.ReplyControlSuccess(reqID, map[string]any{})
 		return
 	}
-	b.ReplyControlSuccess(reqID, map[string]any{})
+	b.AfterConfigOnLoop(func() {
+		var lv string
+		_ = json.Unmarshal(rawEffort, &lv)
+		lv = strings.TrimSpace(lv)
+		if lv != "" {
+			b.currentEffort = lv
+			b.effortOverridden = true
+		} else {
+			b.currentEffort = b.defaultEffort
+			b.effortOverridden = false
+		}
+		b.ReplyControlSuccess(reqID, map[string]any{})
+	})
 }
 
 func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {

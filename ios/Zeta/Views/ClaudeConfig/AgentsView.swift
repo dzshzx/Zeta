@@ -226,11 +226,9 @@ struct AgentEditView: View {
             : base + [draft.model]
     }
 
-    private static let fallbackEffortLevels = ["low", "medium", "high", "xhigh", "max", "ultra"]
-
     /// 思考强度的选项：跟随对话加工具的几档（未下发固定档位时回退标准 6 档）；文件里写的不在其中时加在最后，照原值显示。
     private var effortValues: [String] {
-        let levels = calls.info.caps.effortLevels.isEmpty ? Self.fallbackEffortLevels : calls.info.caps.effortLevels
+        let levels = calls.info.caps.effortLevels.isEmpty ? ConfigLabels.effortLevels : calls.info.caps.effortLevels
         let base = [""] + levels
         return base.contains(draft.effort) ? base : base + [draft.effort]
     }

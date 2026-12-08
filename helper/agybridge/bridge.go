@@ -446,12 +446,17 @@ func (b *bridge) openSessionOnce() error {
 	}) {
 		return errors.New("agy bridge closed")
 	}
-	agystore.WriteZetaMeta(b.agyDir, res.SessionID, agystore.ZetaMeta{
-		Cwd:         b.opts.Cwd,
-		Title:       initTitle,
-		Model:       appliedModel,
-		Effort:      appliedEffort,
-		ClearEffort: appliedEffort == "",
+	agystore.UpdateZetaMeta(b.agyDir, res.SessionID, func(m *agystore.ZetaMeta) {
+		if b.opts.Cwd != "" {
+			m.Cwd = b.opts.Cwd
+		}
+		if initTitle != "" {
+			m.Title = initTitle
+		}
+		if appliedModel != "" {
+			m.Model = appliedModel
+		}
+		m.Effort = appliedEffort
 	})
 	return nil
 }
@@ -654,30 +659,34 @@ func (b *bridge) setConfigOption(configID, value string) {
 	}
 	var res acpConfigUpdate
 	var curModel, curEffort string
-	if json.Unmarshal(resRaw, &res) == nil && len(res.ConfigOptions) > 0 {
-		if !b.RunOnLoop(func() {
-			b.applyConfigOptions(res.ConfigOptions)
-			curModel, curEffort = b.currentModel, b.currentEffort
-		}) {
-			return
-		}
-		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort, ClearEffort: curEffort == ""})
-		return
-	}
+	hasOptions := json.Unmarshal(resRaw, &res) == nil && len(res.ConfigOptions) > 0
 	if !b.RunOnLoop(func() {
-		switch configID {
-		case "model":
-			b.currentModel = value
-		case "thought_level":
-			b.currentEffort = value
-		case "mode":
-			b.acpMode = acpModeToZeta(value)
+		if hasOptions {
+			b.applyConfigOptions(res.ConfigOptions)
+		} else {
+			switch configID {
+			case "model":
+				b.currentModel = value
+			case "thought_level":
+				b.currentEffort = value
+			case "mode":
+				b.acpMode = acpModeToZeta(value)
+			}
 		}
 		curModel, curEffort = b.currentModel, b.currentEffort
 	}) {
 		return
 	}
-	agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort, ClearEffort: curEffort == ""})
+	b.saveModelEffortMeta(sid, curModel, curEffort)
+}
+
+func (b *bridge) saveModelEffortMeta(sid, model, effort string) {
+	agystore.UpdateZetaMeta(b.agyDir, sid, func(m *agystore.ZetaMeta) {
+		if model != "" {
+			m.Model = model
+		}
+		m.Effort = effort
+	})
 }
 
 // zetaModeToACP 把 Zeta 的权限模式换成 agy acp 的 mode 取值；空串是 default。agy 只有这四种模式，

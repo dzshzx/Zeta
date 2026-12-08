@@ -212,22 +212,8 @@ struct EffortMenu: View {
     @Environment(AppModel.self) private var model
     let composer: ComposerState
 
-    static let levels = ["low", "medium", "high", "xhigh", "max", "ultra"]
-
-    static func name(_ value: String) -> String {
-        switch value {
-        case "low": String(localized: "低")
-        case "medium": String(localized: "中")
-        case "high": String(localized: "高")
-        case "xhigh": String(localized: "超高")
-        case "max": String(localized: "最高")
-        case "ultra": String(localized: "极致")
-        default: value
-        }
-    }
-
     private var availableLevels: [String] {
-        composer.effortLevels ?? Self.levels
+        composer.effortLevels ?? ConfigLabels.effortLevels
     }
 
     private var pickerLevels: [String] {
@@ -244,7 +230,7 @@ struct EffortMenu: View {
                 Picker("思考强度", selection: choice) {
                     Text("默认").tag("")
                     ForEach(pickerLevels, id: \.self) { level in
-                        Text(Self.name(level)).tag(level)
+                        Text(ConfigLabels.effort(level)).tag(level)
                     }
                 }
             } label: {
@@ -254,8 +240,10 @@ struct EffortMenu: View {
     }
 
     private var label: String {
-        if !composer.effort.isEmpty { return String(localized: "思考 \(Self.name(composer.effort))") }
-        if !composer.appliedEffort.isEmpty { return String(localized: "思考 默认（\(Self.name(composer.appliedEffort))）") }
+        if !composer.effort.isEmpty { return String(localized: "思考 \(ConfigLabels.effort(composer.effort))") }
+        if !composer.appliedEffort.isEmpty {
+            return String(localized: "思考 默认（\(ConfigLabels.effort(composer.appliedEffort))）")
+        }
         return String(localized: "思考 默认")
     }
 

@@ -39,19 +39,18 @@ type Summary struct {
 
 // ZetaMeta 是 Zeta 在 brain/<id>/.zeta_meta.json 里记下的补充元数据（当主机没装 sqlite3 或会话刚建时兜底 cwd、标题、模型与思考强度）。
 type ZetaMeta struct {
-	Cwd         string `json:"cwd,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Parent      string `json:"parent,omitempty"`
-	Model       string `json:"model,omitempty"`
-	Effort      string `json:"effort,omitempty"`
-	ClearEffort bool   `json:"-"`
+	Cwd    string `json:"cwd,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 var zetaMetaMu sync.Mutex
 
-// WriteZetaMeta 在会话的 brain 目录存在时以原子替换方式合并写入补充元数据。
-func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
-	if !IsSessionID(id) {
+// UpdateZetaMeta 在会话的 brain 目录存在时持锁读取、修改并以原子替换写回补充元数据。
+func UpdateZetaMeta(agyDir, id string, update func(*ZetaMeta)) {
+	if !IsSessionID(id) || update == nil {
 		return
 	}
 	brain := filepath.Join(agyDir, "brain", id)
@@ -60,30 +59,34 @@ func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
 	}
 	zetaMetaMu.Lock()
 	defer zetaMetaMu.Unlock()
-	path := filepath.Join(brain, ".zeta_meta.json")
 	cur := ReadZetaMeta(agyDir, id)
-	if meta.Cwd != "" {
-		cur.Cwd = meta.Cwd
-	}
-	if meta.Title != "" {
-		cur.Title = meta.Title
-	}
-	if meta.Parent != "" {
-		cur.Parent = meta.Parent
-	}
-	if meta.Model != "" {
-		cur.Model = meta.Model
-	}
-	if meta.ClearEffort {
-		cur.Effort = ""
-	} else if meta.Effort != "" {
-		cur.Effort = meta.Effort
-	}
+	update(&cur)
 	b, err := json.Marshal(cur)
 	if err != nil {
 		return
 	}
-	_ = atomicfile.Write(path, b, 0o644)
+	_ = atomicfile.Write(filepath.Join(brain, ".zeta_meta.json"), b, 0o644)
+}
+
+// WriteZetaMeta 在会话的 brain 目录存在时以原子替换方式合并写入非空字段。
+func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
+	UpdateZetaMeta(agyDir, id, func(cur *ZetaMeta) {
+		if meta.Cwd != "" {
+			cur.Cwd = meta.Cwd
+		}
+		if meta.Title != "" {
+			cur.Title = meta.Title
+		}
+		if meta.Parent != "" {
+			cur.Parent = meta.Parent
+		}
+		if meta.Model != "" {
+			cur.Model = meta.Model
+		}
+		if meta.Effort != "" {
+			cur.Effort = meta.Effort
+		}
+	})
 }
 
 // ReadZetaMeta 读取 brain/<id>/.zeta_meta.json；不存在时返回零值。

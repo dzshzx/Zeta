@@ -75,10 +75,14 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 		active = fallbackModel
 	}
 	info := harnessInfo(s.Harness)
-	lists := make([][]ModelOption, 0, 1+len(fallbackLists))
-	if len(s.Models) > 0 {
-		lists = append(lists, s.Models)
+	if len(s.Models) == 0 {
+		return effortLevelsIn(info, active, fallbackLists...)
 	}
+	if len(fallbackLists) == 0 {
+		return effortLevelsIn(info, active, s.Models)
+	}
+	lists := make([][]ModelOption, 0, 1+len(fallbackLists))
+	lists = append(lists, s.Models)
 	lists = append(lists, fallbackLists...)
 	return effortLevelsIn(info, active, lists...)
 }
@@ -88,8 +92,8 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	if IsOrchestratorModel(model) {
 		return []string{}
 	}
-	if opt, ok := findModelOptionWhere(model, func(o ModelOption) bool { return o.DeclaredEffortLevels() != nil }, lists...); ok {
-		return opt.DeclaredEffortLevels()
+	if levels, ok := declaredEffortLevelsIn(model, lists...); ok {
+		return levels
 	}
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
@@ -100,29 +104,32 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	return out
 }
 
-// findModelOptionWhere 在 lists 里按两轮匹配找第一项满足 pred 的 model（先全列表精确匹配 Value 或 ResolvedModel，
-// 再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
-func findModelOptionWhere(model string, pred func(ModelOption) bool, lists ...[]ModelOption) (ModelOption, bool) {
+// declaredEffortLevelsIn 在 lists 里按两轮匹配找第一项显式声明了思考强度档位的 model
+// （先全列表精确匹配 Value 或 ResolvedModel，再按 SplitEffortVariant 剥离变体后缀后的基础 ID 匹配）；空值与 DefaultModel 不查。
+func declaredEffortLevelsIn(model string, lists ...[]ModelOption) ([]string, bool) {
 	if model == "" || model == DefaultModel {
-		return ModelOption{}, false
+		return nil, false
 	}
-	match := func(target string) (ModelOption, bool) {
+	match := func(target string) ([]string, bool) {
 		for _, models := range lists {
 			for _, opt := range models {
-				if (opt.Value == target || (opt.ResolvedModel != "" && opt.ResolvedModel == target)) && (pred == nil || pred(opt)) {
-					return opt, true
+				if opt.Value != target && (opt.ResolvedModel == "" || opt.ResolvedModel != target) {
+					continue
+				}
+				if levels := opt.DeclaredEffortLevels(); levels != nil {
+					return levels, true
 				}
 			}
 		}
-		return ModelOption{}, false
+		return nil, false
 	}
-	if opt, ok := match(model); ok {
-		return opt, true
+	if levels, ok := match(model); ok {
+		return levels, true
 	}
 	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
 		return match(base)
 	}
-	return ModelOption{}, false
+	return nil, false
 }
 
 // FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
