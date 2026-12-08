@@ -565,8 +565,11 @@ func TestHistoryAndSharing(t *testing.T) {
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:旧问题", "answer:旧回答"}) || h.state(1, "earlier") != float64(12) {
 		t.Fatalf("条目 %v，earlier %v", got, h.state(1, "earlier"))
 	}
-	if h.state(1, "effort") != "high" || h.state(1, "reported_model") != "claude-x" {
-		t.Fatalf("思考强度 %v，模型 %v", h.state(1, "effort"), h.state(1, "reported_model"))
+	if h.state(1, "effort") != nil || h.state(1, "reported_model") != "claude-x" {
+		t.Fatalf("未显式覆盖时 effort 应为 nil，模型为 claude-x；实际 effort=%v model=%v", h.state(1, "effort"), h.state(1, "reported_model"))
+	}
+	if u, _ := h.state(1, "usage").(map[string]any); u["applied_effort"] != "high" {
+		t.Fatalf("历史默认思考强度应写入 usage.applied_effort=high，实际 %v", u)
 	}
 	// 第二个客户端打开同一个会话：拿到的是同一个对话，名字是它自己起的
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
@@ -578,8 +581,13 @@ func TestHistoryAndSharing(t *testing.T) {
 	if h.client(1).state["conv"] != "a" || h.client(2).state["conv"] != "b" {
 		t.Fatalf("推送里的名字：%v、%v", h.client(1).state["conv"], h.client(2).state["conv"])
 	}
-	if args := strings.Join(h.starts[0].Args, " "); !strings.Contains(args, "--resume s1") || !strings.Contains(args, "--effort high") {
-		t.Fatalf("参数：%s", args)
+	if args := strings.Join(h.starts[0].Args, " "); !strings.Contains(args, "--resume s1") || strings.Contains(args, "--effort") {
+		t.Fatalf("历史默认思考强度不应固化为 --effort 参数：%s", args)
+	}
+	for _, raw := range h.starts[0].OnJoin {
+		if strings.Contains(string(raw), "effortLevel") {
+			t.Fatalf("历史默认思考强度不应随 OnJoin 固化为显式覆盖：%s", raw)
+		}
 	}
 }
 

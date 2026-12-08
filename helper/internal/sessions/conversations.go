@@ -36,6 +36,10 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 	if err != nil {
 		log.Print(err)
 	}
+	efforts, err := conv.LoadEffortStore(e.Home + "/.config/" + e.Name + "/session-efforts.json")
+	if err != nil {
+		log.Print(err)
+	}
 	tools := map[string]*conv.Harness{}
 	for _, t := range harness.All {
 		name := t.Name()
@@ -73,6 +77,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			SessionImage:   func(file, ref string) (conv.Image, error) { return ConvImage(e, file, ref) },
 			SessionTitles:  func(cwd string) []string { return SessionTitles(e, cwd) },
 			Windows:        windows,
+			Efforts:        efforts,
 			Commands:       conv.NewCommandStore(CommandsFile(e)).WithHome(e.Home),
 			Home:           e.Home,
 			FileVersion:    FileVersionOf,

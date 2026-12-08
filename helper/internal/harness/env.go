@@ -317,6 +317,7 @@ func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 		Pending:    snap.Pending,
 		Mode:       snap.Mode,
 		UserMode:   snap.Meta.UserMode,
+		UserEffort: snap.Meta.UserEffort,
 		AllowAll:   snap.Meta.AllowAll,
 		Tasks:      snap.Tasks,
 		TaskEvents: snap.TaskEvents,

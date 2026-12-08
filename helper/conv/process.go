@@ -150,6 +150,8 @@ func (c *Conversation) joinRequests(mode string) []map[string]any {
 	}
 	if c.effort != "" {
 		out = append(out, control("apply_flag_settings", "settings", map[string]any{"effortLevel": c.effort}))
+	} else if c.effortReset {
+		out = append(out, control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}))
 	}
 	return out
 }
@@ -191,6 +193,7 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	p.link = link
 	p.events = link.Events()
 	c.proc = p
+	c.effortReset = false
 	c.processStarted(p, c.carriedUsage(), o.CompactPercent)
 	return p
 }

@@ -2,9 +2,11 @@ package conv
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 核心起来时接回还在干活的托管进程：上一个核心崩溃、被结束，或升级换了核心时，host-run 托管的进程还在跑（它和核心不是父子关系）。
@@ -28,6 +30,8 @@ type Hosted struct {
 	Mode string `json:"mode"`
 	// UserMode 是用户在这个对话里的权限模式（核心记在托管目录的 user_mode，经 Deps.Host.UpdateMeta）；没记过时为空
 	UserMode string `json:"user_mode"`
+	// UserEffort 是用户在这个对话里显式覆盖的思考强度（核心记在托管目录的 user_effort）；未覆盖时为空
+	UserEffort string `json:"user_effort"`
 	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，经 Deps.Host.UpdateMeta）；没记过时为假
 	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
@@ -95,10 +99,14 @@ func (c *Conversation) adopt(h *Hosted) {
 	// 进程现在的模式可能是后台运行的，用户的另记在托管目录的 meta.json 里
 	c.modes.process = h.Mode
 	c.modes.user = h.UserMode
+	if slices.Contains(sessionproto.KnownEffortLevels, h.UserEffort) {
+		c.effort = h.UserEffort
+	}
 	// 托管目录记的是用户的开关；进程的可能被后台运行切成了别的，记成未知，用户或后台运行的下一条照它自己的开关发 set_allow_all
 	c.allow.user, c.allow.process, c.allow.processUnknown = h.AllowAll, h.AllowAll, true
 	c.syncedMeta.key = h.Key
 	c.syncedMeta.userMode = h.UserMode
+	c.syncedMeta.userEffort = c.effort
 	c.syncedMeta.allowAll = h.AllowAll
 	c.syncedMeta.valid = true
 	if h.File != "" {

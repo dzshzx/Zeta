@@ -266,6 +266,7 @@ func (h SessionOps) deleteSession(q sessionParams) (any, error) {
 			deleted = append(deleted, d)
 		}
 	}
+	h.Convs.ForgetSessionEffort(q.Session)
 	return fsutil.Obj{"deleted": deleted}, nil
 }
 

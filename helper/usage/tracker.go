@@ -420,6 +420,27 @@ func (t *Tracker) SettingsAnswered(answer []byte) bool {
 	return t.changed()
 }
 
+// AppliedEffort 返回当前记录的实际生效思考强度（来自进程 get_settings 或历史记录）。
+func (t *Tracker) AppliedEffort() string { return t.appliedEffort }
+
+// SeedAppliedEffort 在尚未收到实时进程回报前，用历史记录中的实际思考强度占位，不覆盖已有实时值。
+func (t *Tracker) SeedAppliedEffort(effort string) bool {
+	if t.appliedEffort != "" || effort == "" {
+		return false
+	}
+	t.appliedEffort = effort
+	return t.changed()
+}
+
+// ClearAppliedEffort 清除当前记录的实际生效思考强度（例如进程尚未启动时切换了模型或重置了覆盖）。
+func (t *Tracker) ClearAppliedEffort() bool {
+	if t.appliedEffort == "" {
+		return false
+	}
+	t.appliedEffort = ""
+	return t.changed()
+}
+
 // ObserveHistory 处理会话记录里的一行（格式同 stream-json）。读完后调 FinishHistory。
 func (t *Tracker) ObserveHistory(line []byte) {
 	var e event

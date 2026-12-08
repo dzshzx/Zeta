@@ -19,7 +19,7 @@ func (c *Conversation) startedBy(client int) {
 	c.device = c.deps.Coord.deviceOf(client)
 }
 
-// syncHostMeta 将本对话有变化的 user_mode、allow_all、client 合并为单次原子元信息更新发给托管进程。
+// syncHostMeta 将本对话有变化的 user_mode、user_effort、allow_all、client 合并为单次原子元信息更新发给托管进程。
 func (c *Conversation) syncHostMeta() {
 	if c.proc == nil || c.deps.Host.UpdateMeta == nil {
 		return
@@ -33,6 +33,11 @@ func (c *Conversation) syncHostMeta() {
 	if c.modes.user != "" && (!sameKey || c.syncedMeta.userMode != c.modes.user) {
 		m := c.modes.user
 		patch.UserMode = &m
+		changed = true
+	}
+	if !sameKey || c.syncedMeta.userEffort != c.effort {
+		e := c.effort
+		patch.UserEffort = &e
 		changed = true
 	}
 	if c.def().Caps().AllowAll {
@@ -53,8 +58,16 @@ func (c *Conversation) syncHostMeta() {
 	if c.deps.Host.UpdateMeta(key, patch) == nil {
 		c.syncedMeta.key = key
 		c.syncedMeta.userMode = c.modes.user
+		c.syncedMeta.userEffort = c.effort
 		c.syncedMeta.allowAll = c.allow.user
 		c.syncedMeta.device = c.device
 		c.syncedMeta.valid = true
 	}
+}
+
+func (c *Conversation) saveSessionEffort() {
+	if c.session == "" || c.deps.Store.Efforts == nil {
+		return
+	}
+	_ = c.deps.Store.Efforts.Set(c.session, c.effort)
 }

@@ -526,6 +526,14 @@ func (m *Manager) Idle() bool {
 	return len(m.all) == 0
 }
 
+// ForgetSessionEffort 清除已删除会话持久化的显式思考强度覆盖记录。
+func (m *Manager) ForgetSessionEffort(sessions ...string) {
+	if m == nil || m.deps.Store.Efforts == nil {
+		return
+	}
+	_ = m.deps.Store.Efforts.Delete(sessions...)
+}
+
 // sweep 收掉没人拿着、闲着满 releaseAfter 的对话：断开背后的进程，从核心里去掉。
 func (m *Manager) sweep() {
 	m.mu.Lock()
