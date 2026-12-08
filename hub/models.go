@@ -306,11 +306,21 @@ func (s *ModelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at tim
 	}
 }
 
+func equalBoolPtr(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func (s *ModelSource) setHarness(list []chat.ModelOption) {
 	h := s.harness
 	if slices.EqualFunc(h.list, list, func(a, b chat.ModelOption) bool {
 		return a.Value == b.Value && a.DisplayName == b.DisplayName && a.Description == b.Description &&
-			a.ResolvedModel == b.ResolvedModel && slices.Equal(a.SupportedEffortLevels, b.SupportedEffortLevels)
+			a.ResolvedModel == b.ResolvedModel &&
+			equalBoolPtr(a.SupportsEffort, b.SupportsEffort) &&
+			equalBoolPtr(a.SupportsFastMode, b.SupportsFastMode) &&
+			slices.Equal(a.SupportedEffortLevels, b.SupportedEffortLevels)
 	}) {
 		return
 	}

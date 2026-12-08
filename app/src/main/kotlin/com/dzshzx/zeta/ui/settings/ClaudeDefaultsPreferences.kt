@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.defaultEffortLevels
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.hub.HubModelChoices
@@ -375,7 +376,7 @@ internal fun DefaultEffortScreen(
                     item { DefaultsGroupPending(backend, harness, problem) }
                 } else {
                     effortItems(
-                        effortRows(choices, defaults),
+                        effortRows(choices, defaults, harness),
                         showOlder,
                         { showOlder = true },
                         harnessFollowLabel(harness),
@@ -439,12 +440,14 @@ internal data class EffortRow(
 internal fun effortRows(
     choices: HubModelChoices,
     defaults: ClaudeDefaults,
+    harness: String = Harnesses.DEFAULT,
 ): List<EffortRow> {
+    val fallbackLevels = defaultEffortLevels(harness)
     val listed = choices.models.filter { it.id.isNotEmpty() }.distinctBy { it.id }
     val rows = listed.mapNotNull { choice ->
-        val levels = EffortLevels.filter { level ->
-            choice.effortLevels?.contains(level.first) ?: true
-        }
+        val levels =
+            choice.effortLevels?.let { allowed -> EffortLevels.filter { it.first in allowed } }
+                ?: fallbackLevels
         val value = defaults.efforts[choice.id]
         if (levels.isEmpty() && value == null) null
         else
@@ -459,10 +462,10 @@ internal fun effortRows(
     val others =
         defaults.efforts
             .filterKeys { id -> listed.none { it.id == id } }
-            .map { (id, level) -> EffortRow(id, id, EffortLevels, level) }
+            .map { (id, level) -> EffortRow(id, id, fallbackLevels, level) }
     val rest =
         defaults.effort?.let {
-            EffortRow(null, Strings.settingsDefaultsOtherModels(), EffortLevels, it)
+            EffortRow(null, Strings.settingsDefaultsOtherModels(), fallbackLevels, it)
         }
     return rows + others + listOfNotNull(rest)
 }

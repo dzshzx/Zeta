@@ -554,10 +554,41 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 
 	// 传入带思考强度后缀的变体模型 ID（如历史记录遗留的 claude-opus-5-5-high），应回落匹配基础模型支持的档位
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	flagBefore := len(l.lines("control_request/apply_flag_settings"))
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5-high"})
 	if h.state(1, "effort") != nil {
 		t.Fatalf("切到不支持 xhigh 的变体模型 ID 时应清空 xhigh：%v", h.state(1, "effort"))
 	}
+	flags := l.lines("control_request/apply_flag_settings")
+	if len(flags) != flagBefore+1 {
+		t.Fatalf("切换模型清空 effort 后应下发 apply_flag_settings(effortLevel: null)，实际数=%d", len(flags)-flagBefore)
+	}
+	if req, _ := flags[len(flags)-1]["request"].(map[string]any); req != nil {
+		settings, _ := req["settings"].(map[string]any)
+		if v, exists := settings["effortLevel"]; !exists || v != nil {
+			t.Fatalf("清空 effort 的 apply_flag_settings 应携带 effortLevel: null，实际=%v", settings)
+		}
+	}
+
+	// set_model 失败时回滚 effort 并补发 apply_flag_settings 恢复后端思考强度覆盖
+	setModelReqs := l.lines("control_request/set_model")
+	setModelReqID := setModelReqs[len(setModelReqs)-1]["request_id"].(string)
+	flagBeforeRollback := len(l.lines("control_request/apply_flag_settings"))
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"error","request_id":"`+setModelReqID+`","error":"switch denied"}}`)
+	if h.state(1, "effort") != "xhigh" {
+		t.Fatalf("set_model 失败后应回滚 effort 为 xhigh：%v", h.state(1, "effort"))
+	}
+	flagsAfterRollback := l.lines("control_request/apply_flag_settings")
+	if len(flagsAfterRollback) != flagBeforeRollback+1 {
+		t.Fatalf("set_model 失败回滚 effort 时应补发 apply_flag_settings，实际数=%d", len(flagsAfterRollback)-flagBeforeRollback)
+	}
+	if req, _ := flagsAfterRollback[len(flagsAfterRollback)-1]["request"].(map[string]any); req != nil {
+		settings, _ := req["settings"].(map[string]any)
+		if settings["effortLevel"] != "xhigh" {
+			t.Fatalf("回滚 apply_flag_settings 应恢复 effortLevel=xhigh，实际=%v", settings)
+		}
+	}
+
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "medium"})
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon-xhigh"})
 	if h.state(1, "effort") != "medium" {

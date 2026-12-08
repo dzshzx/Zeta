@@ -108,10 +108,15 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		comp.Model.Latest[0].Value != "gemini-pro-orchestrator-neon" || comp.Model.Latest[1].Value != "gemini-4-neon" {
 		t.Fatalf("composer agy models (single orchestrator): %+v", comp.Model)
 	}
+	rawModels := string(x.c.Call("claudecfg.models", []byte(`{"backend":"`+id+`","harness":"agy"}`)))
+	if !strings.Contains(rawModels, `"effortLevels":[]`) {
+		t.Fatalf("claudecfg.models 不可调模型必须显式序列化 effortLevels:[]，实际：%s", rawModels)
+	}
 	got := call[modelChoices](t, x.c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
 	if got.Source != "harness" || len(got.Models) != 2 || got.Models[0].Value != "gemini-4-neon" ||
 		!slices.Equal(got.Models[0].EffortLevels, []string{"low", "medium", "high", "xhigh"}) ||
-		len(got.Models[1].EffortLevels) != 0 || !got.Models[1].Orchestrator || got.Models[1].Preset != "Neon" {
+		got.Models[1].EffortLevels == nil || len(got.Models[1].EffortLevels) != 0 ||
+		!got.Models[1].Orchestrator || got.Models[1].Preset != "Neon" {
 		t.Fatalf("claudecfg.models(agy): %+v", got)
 	}
 }

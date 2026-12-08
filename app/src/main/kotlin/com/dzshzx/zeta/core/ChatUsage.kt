@@ -89,10 +89,7 @@ data class ChatUsage(
     val level: ContextLevel = ContextLevel.Normal,
 )
 
-/**
- * Claude Code 支持的思考强度（`--effort`、`apply_flag_settings` 的 effortLevel）；null 表示不指定，沿用 Claude Code
- * 自己的设置。
- */
+/** 各工具共用的标准思考强度档位（从低到高，含 Antigravity 的 xhigh 与 Codex 的 ultra）；null 表示不指定，沿用工具自己的设置。 */
 val EffortLevels: List<Pair<String, String>>
     get() =
         listOf(
@@ -103,6 +100,12 @@ val EffortLevels: List<Pair<String, String>>
             "max" to Strings.coreEffortMax(),
             "ultra" to Strings.coreEffortUltra(),
         )
+
+/** 指定工具 [harness] 的默认思考强度档位：工具描述下发了固定档位表时只列那些档位，否则回退标准 6 档。 */
+fun defaultEffortLevels(harness: String): List<Pair<String, String>> {
+    val caps = Harnesses.desc(harness).caps.effortLevels
+    return if (caps.isEmpty()) EffortLevels else EffortLevels.filter { it.first in caps }
+}
 
 fun effortLabel(effort: String?): String? = effort?.let { value ->
     EffortLevels.firstOrNull { it.first == value }?.second ?: value

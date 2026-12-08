@@ -116,6 +116,23 @@ struct OrchestratorModel: Decodable, Sendable, Hashable {
     func matches(_ target: String) -> Bool {
         !target.isEmpty && (value == target || (!id.isEmpty && id == target))
     }
+
+    /// 按两轮匹配可选基础模型（先精确匹配 value 或非空 id，未命中再剥离思考强度变体后缀重查，同 hub/claudecfg.MatchOrchestratorModel）。
+    static func match(_ target: String, in candidates: [OrchestratorModel]) -> OrchestratorModel? {
+        guard !target.isEmpty else { return nil }
+        if let exact = candidates.first(where: { $0.matches(target) }) {
+            return exact
+        }
+        for level in ConfigLabels.effortLevels {
+            let suffix = "-\(level)"
+            guard target.hasSuffix(suffix) else { continue }
+            let base = String(target.dropLast(suffix.count))
+            if !base.isEmpty, let matched = candidates.first(where: { $0.matches(base) }) {
+                return matched
+            }
+        }
+        return nil
+    }
 }
 
 struct ModelChoices: Decodable, Sendable {

@@ -74,8 +74,9 @@ fun EffortChip(
     allowed: List<String>? = null,
     onChange: (String?) -> Unit,
 ) {
+    val lang = UiLanguage.current
     val shownLevels =
-        remember(allowed) {
+        remember(allowed, lang) {
             if (allowed == null) EffortLevels else EffortLevels.filter { it.first in allowed }
         }
     if (shownLevels.isEmpty()) return
@@ -85,7 +86,7 @@ fun EffortChip(
             Strings.composerEffortDefaultApplied(effortLabel(applied).orEmpty())
         else Strings.composerEffortDefault()
     val entries =
-        remember(defaultText, effort, shownLevels) {
+        remember(defaultText, effort, shownLevels, lang) {
             effortMenuEntries(defaultText, effort, shownLevels) { choose(it) }
         }
     // 第几档，从 1 数；不知道是哪档时为 0

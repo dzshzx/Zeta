@@ -7,12 +7,14 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
+import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.effortRows
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
 import com.dzshzx.zeta.ui.settings.perModelEffortChoices
+import com.dzshzx.zeta.ui.setup.findOrchestratorModel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -519,5 +521,53 @@ class ClaudeDefaultsTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(afterSuccessCalls, calls.get())
         }
+    }
+
+    /** Claude Code 未声明档位的模型、已下线配置与「其他模型」行均按工具能力过滤，不暴露 ultra。 */
+    @Test
+    fun claudeEffortRowsExcludeUltraAndOrchestratorMatchesVariants() {
+        val choices =
+            HubModelChoices(
+                source = "harness",
+                models =
+                    listOf(HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = null)),
+            )
+        val defaults = ClaudeDefaults(null, null, mapOf("claude-legacy-1" to "high"), "medium")
+        val rows = effortRows(choices, defaults, Harnesses.CLAUDE)
+        val expectedClaude = listOf("low", "medium", "high", "xhigh", "max")
+        assertEquals(3, rows.size)
+        rows.forEach { row ->
+            assertEquals(expectedClaude, row.choices.map { it.first })
+        }
+
+        val candidates =
+            listOf(
+                HubOrchestratorModel(
+                    value = "gemini-4-neon",
+                    label = "Gemini 4 Neon",
+                    id = "gemini-4-neon",
+                    effortLevels = listOf("low", "medium", "high", "xhigh"),
+                ),
+                HubOrchestratorModel(
+                    value = "gpt-oss-120b-medium",
+                    label = "GPT-OSS 120B (Medium)",
+                    id = "gpt-oss-120b-medium",
+                ),
+                HubOrchestratorModel(
+                    value = "gpt-oss-120b",
+                    label = "GPT-OSS 120B",
+                    id = "gpt-oss-120b",
+                    effortLevels = listOf("low", "high"),
+                ),
+            )
+        assertEquals(
+            "gemini-4-neon",
+            findOrchestratorModel(candidates, "gemini-4-neon-xhigh")?.value,
+        )
+        assertEquals(
+            "gpt-oss-120b-medium",
+            findOrchestratorModel(candidates, "gpt-oss-120b-medium")?.value,
+        )
+        assertNull(findOrchestratorModel(candidates, ""))
     }
 }

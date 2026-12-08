@@ -371,4 +371,23 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 	if IsDefaultTarget("claude-opus-5-5-high", withDefault) {
 		t.Fatal("IsDefaultTarget should not match unrelated model variant")
 	}
+
+	// DeclaredEffortLevels 按标准档位表过滤并规范排序，过滤 Codex 非标档位（minimal/none）避免表盘与菜单错位
+	unsorted := ModelOption{Value: "codex-x", SupportedEffortLevels: []string{"none", "high", "minimal", "low", "xhigh"}}
+	if got := unsorted.DeclaredEffortLevels(); !slices.Equal(got, []string{"low", "high", "xhigh"}) {
+		t.Fatalf("DeclaredEffortLevels should normalize and filter non-standard levels, got %v", got)
+	}
+	unknownOnly := ModelOption{Value: "codex-min", SupportedEffortLevels: []string{"minimal"}}
+	if got := unknownOnly.DeclaredEffortLevels(); got == nil || len(got) != 0 {
+		t.Fatalf("DeclaredEffortLevels with only unknown levels should return non-nil empty slice, got %#v", got)
+	}
+
+	// 精确命中未声明档位的条目时直接停止，不再剥离 -medium 误匹配到同名基础模型
+	undeclaredExact := []ModelOption{
+		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"},
+		{Value: "gpt-oss-120b", DisplayName: "GPT-OSS 120B", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "high"}},
+	}
+	if levels, ok := declaredEffortLevelsIn("gpt-oss-120b-medium", undeclaredExact); ok || levels != nil {
+		t.Fatalf("exact match without declared effort should not strip suffix to base model: (%v, %v)", levels, ok)
+	}
 }

@@ -355,9 +355,11 @@ func (c *Conversation) chooseModel(value string) {
 	c.model = nextModel
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
+	effortCleared := false
 	if c.effort != "" {
 		if known, levels := c.modelSupportedEfforts(value); known && !slices.Contains(levels, c.effort) {
 			c.effort = ""
+			effortCleared = true
 		}
 	}
 	if p := c.proc; p != nil {
@@ -368,11 +370,18 @@ func (c *Conversation) chooseModel(value string) {
 			if sameModel(c.model, nextModel) {
 				c.model = prevModel
 				c.reportedModel = prevReported
-				c.effort = prevEffort
+				if effortCleared && c.effort == "" {
+					c.effort = prevEffort
+					p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": prevEffort}), nil)
+					c.querySettings(p)
+				}
 			}
 			c.addControlError("切换模型失败", r.Error)
 			c.changed()
 		})
+		if effortCleared {
+			p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": nil}), nil)
+		}
 		c.queryUsage(p)
 	}
 	c.changed()
