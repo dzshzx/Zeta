@@ -32,26 +32,21 @@ val Colors.tonalFill: Color
 private const val TonalDarkAlpha = 36f / 255f
 private const val TonalLightAlpha = 15f / 255f
 
-/**
- * 置灰的主题色主按钮（disabledPrimaryButton）上的字和图标。浅色照 Miuix 默认；深色下 Miuix 的 disabledOnPrimaryButton
- * 落在深蓝底上对比度偏低，改用 52% 反白字（约 4:1），仍明显弱于可用态。
- */
+/** 置灰主按钮与主胶囊的前景色：禁用时底色去蓝退回中性灰（[tonalFill]），文字与图标统一用 40% 正文色，深浅色对比度均约 2.8–3.0:1，既能看清字又一眼分出不可点。 */
 val Colors.disabledOnPrimaryControl: Color
-    get() = if (isDark) onPrimary.copy(alpha = DisabledDarkAlpha) else disabledOnPrimaryButton
+    get() = onBackground.copy(alpha = DisabledPrimaryAlpha)
 
-/** 主按钮忙态（底色已压暗）时的加载转圈颜色：深色下略降亮度，避免纯白圈在暗蓝底上刺眼。 */
-val Colors.busyOnPrimaryControl: Color
-    get() = if (isDark) onPrimary.copy(alpha = BusyOnPrimaryDarkAlpha) else onPrimary
-
-/** 危险按钮禁用时的红字：深色灰底上提到 52% 以便认清，浅色沿用 Miuix 玻璃对话框的 30%。 */
+/** 危险按钮禁用时的红字：深浅色保持相近对比度，弱于可用态同时仍可清晰辨认。 */
 val Colors.disabledDestructiveText: Color
     get() =
         statusTextColor(StatusTone.Error, this)
-            .copy(alpha = if (isDark) DisabledDarkAlpha else DisabledDestructiveLightAlpha)
+            .copy(
+                alpha = if (isDark) DisabledDestructiveDarkAlpha else DisabledDestructiveLightAlpha,
+            )
 
-private const val DisabledDarkAlpha = 0.52f
-private const val DisabledDestructiveLightAlpha = 0.30f
-private const val BusyOnPrimaryDarkAlpha = 0.65f
+private const val DisabledPrimaryAlpha = 0.40f
+private const val DisabledDestructiveDarkAlpha = 0.52f
+private const val DisabledDestructiveLightAlpha = 0.50f
 
 /** 深的一档（16%），代码块的描边、分隔。 */
 val Colors.fill16: Color

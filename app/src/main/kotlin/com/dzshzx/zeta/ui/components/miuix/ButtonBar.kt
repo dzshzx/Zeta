@@ -25,10 +25,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.busyOnPrimaryControl
 import com.dzshzx.zeta.ui.components.disabledDestructiveText
 import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -111,7 +111,7 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
             ButtonRole.Primary ->
                 ButtonDefaults.buttonColors(
                     color = base.color,
-                    disabledColor = base.disabledColor,
+                    disabledColor = scheme.tonalFill,
                     contentColor = base.contentColor,
                     disabledContentColor = scheme.disabledOnPrimaryControl,
                 )
@@ -191,6 +191,7 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
         when (action.role) {
             ButtonRole.Primary ->
                 ButtonDefaults.buttonColorsPrimary(
+                    disabledColor = scheme.tonalFill,
                     disabledContentColor = scheme.disabledOnPrimaryControl,
                 )
             ButtonRole.Destructive ->
@@ -236,13 +237,7 @@ private fun ButtonLabel(action: ButtonBarAction) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (action.busy)
-            LoadingSpinner(
-                color =
-                    if (action.role == ButtonRole.Primary)
-                        MiuixTheme.colorScheme.busyOnPrimaryControl
-                    else MiuixTheme.colorScheme.primary,
-            )
+        if (action.busy) LoadingSpinner(color = MiuixTheme.colorScheme.primary)
     }
 }
 

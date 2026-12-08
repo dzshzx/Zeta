@@ -194,10 +194,11 @@ private val LightMenuMaterial =
 private val DarkMenuMaterial =
     frostedMaterial(blur = 26.dp, base = DarkGlassBase, baseAlpha = 0.50f, highlightAlpha = 0.08f)
 
-// 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字
-private val LightPanelBase = Color(0xFFF6F7F9)
+// 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字；
+// 浅色底保持柔和冷灰，让内部纯白 GlassSectionCard 轮廓清晰可辨，与深色模式层次一致
+private val LightPanelBase = Color(0xFFEEEFF2)
 private val LightPanelMaterial =
-    frostedMaterial(blur = 28.dp, base = LightPanelBase, baseAlpha = 0.85f, highlightAlpha = 0.094f)
+    frostedMaterial(blur = 28.dp, base = LightPanelBase, baseAlpha = 0.88f, highlightAlpha = 0.04f)
 private val DarkPanelMaterial =
     frostedMaterial(blur = 28.dp, base = DarkGlassBase, baseAlpha = 0.87f, highlightAlpha = 0.094f)
 

@@ -62,6 +62,7 @@ import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardFooterGap
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
@@ -537,14 +538,127 @@ class UiAlignmentContractTest : ShotTest() {
         val sampleX = ((body.left.value + body.right.value) * 0.5f * density).toInt()
         val sampleY = ((body.top.value + body.bottom.value) * 0.5f * density).toInt()
         val pixel = bitmap.getPixel(sampleX, sampleY)
+        val luma = pixelLuma(pixel)
+        assertTrue(
+            "深色模式 PageBottomSheet 底板亮度异常偏白（疑似叠加浅色 shading）：pixel=#${Integer.toHexString(pixel)} luma=$luma",
+            luma < 0.25,
+        )
+    }
+
+    @Test
+    fun lightModeGlassSectionCardSeparatesAndDisabledPrimaryIsNeutral() {
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = true) {
+                val backdrop = rememberPageBackdrop()
+                Scaffold {
+                    Box(Modifier.fillMaxSize().background(Color.White).pageBlurSource(backdrop))
+                    PageBlurHost(backdrop) {
+                        PageBottomSheet(
+                            show = true,
+                            onDismissRequest = {},
+                            title = "浅色层次校验",
+                            bottomBar = {
+                                ButtonBar(
+                                    ButtonBarAction(
+                                        "提交",
+                                        enabled = false,
+                                        role = ButtonRole.Primary,
+                                        onClick = {},
+                                    ),
+                                    modifier = Modifier.testTag("lightDisabledPrimary"),
+                                )
+                            },
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(24.dp).testTag("lightSheetGap"))
+                            GlassSectionCard {
+                                Box(Modifier.fillMaxWidth().height(80.dp).testTag("lightCardBody"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        settle(500)
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val sheetPixel = sampleTagCenter(bitmap, "lightSheetGap")
+        val cardPixel = sampleTagCenter(bitmap, "lightCardBody")
+        val sheetLuma = pixelLuma(sheetPixel)
+        val cardLuma = pixelLuma(cardPixel)
+        assertTrue(
+            "浅色 GlassSectionCard 应与磨砂弹层底板明显拉开层次：sheet=$sheetLuma card=$cardLuma",
+            cardLuma - sheetLuma >= 0.04,
+        )
+        val btnPixel = sampleTagLeftQuarter(bitmap, "lightDisabledPrimary")
+        val chroma =
+            abs(android.graphics.Color.blue(btnPixel) - android.graphics.Color.red(btnPixel))
+        assertTrue(
+            "浅色禁用主按钮应退回中性灰底而非淡蓝：pixel=#${Integer.toHexString(btnPixel)} chroma=$chroma",
+            chroma <= 10,
+        )
+    }
+
+    @Test
+    fun darkModeDisabledPrimaryButtonUsesNeutralGray() {
+        compose.setContent {
+            ZetaTheme(darkTheme = true, windowBackdrop = true) {
+                val backdrop = rememberPageBackdrop()
+                Scaffold {
+                    Box(Modifier.fillMaxSize().background(Color.Black).pageBlurSource(backdrop))
+                    PageBlurHost(backdrop) {
+                        PageBottomSheet(
+                            show = true,
+                            onDismissRequest = {},
+                            title = "深色禁用按钮校验",
+                            bottomBar = {
+                                ButtonBar(
+                                    ButtonBarAction(
+                                        "提交",
+                                        enabled = false,
+                                        role = ButtonRole.Primary,
+                                        onClick = {},
+                                    ),
+                                    modifier = Modifier.testTag("darkDisabledPrimary"),
+                                )
+                            },
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(60.dp))
+                        }
+                    }
+                }
+            }
+        }
+        settle(500)
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val btnPixel = sampleTagLeftQuarter(bitmap, "darkDisabledPrimary")
+        val chroma =
+            abs(android.graphics.Color.blue(btnPixel) - android.graphics.Color.red(btnPixel))
+        assertTrue(
+            "深色禁用主按钮应退回中性灰底而非暗蓝：pixel=#${Integer.toHexString(btnPixel)} chroma=$chroma",
+            chroma <= 10,
+        )
+    }
+
+    private fun sampleTagCenter(bitmap: android.graphics.Bitmap, tag: String): Int {
+        val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        val d = compose.density.density
+        val x = ((bounds.left.value + bounds.right.value) * 0.5f * d).toInt()
+        val y = ((bounds.top.value + bounds.bottom.value) * 0.5f * d).toInt()
+        return bitmap.getPixel(x, y)
+    }
+
+    private fun sampleTagLeftQuarter(bitmap: android.graphics.Bitmap, tag: String): Int {
+        val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        val d = compose.density.density
+        val x = ((bounds.left.value * 0.8f + bounds.right.value * 0.2f) * d).toInt()
+        val y = ((bounds.top.value + bounds.bottom.value) * 0.5f * d).toInt()
+        return bitmap.getPixel(x, y)
+    }
+
+    private fun pixelLuma(pixel: Int): Double {
         val r = android.graphics.Color.red(pixel)
         val g = android.graphics.Color.green(pixel)
         val b = android.graphics.Color.blue(pixel)
-        val luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-        assertTrue(
-            "深色模式 PageBottomSheet 底板亮度异常偏白（疑似叠加浅色 shading）：rgb=($r,$g,$b) luma=$luma",
-            luma < 0.25,
-        )
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
     }
 
     @Test
