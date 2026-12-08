@@ -948,7 +948,7 @@ func (h *Hub) RenameHost(id, name string) error {
 	return h.setHosts(hosts)
 }
 
-// SetHostCwd 更新设备 id 的默认工作目录。对本机设备总是将用户设置的目录写入文件保存（即使与当前推导的默认值相同），
+// SetHostCwd 更新设备 id 的默认工作目录。对本机设备总是将用户设置的目录写入配置文件（即使与当前推导的默认值相同），
 // 传空串时清除用户设置并回退到 Linux 环境默认值。主线程上调用。
 func (h *Hub) SetHostCwd(id, cwd string) error {
 	clean := strings.TrimSpace(cwd)

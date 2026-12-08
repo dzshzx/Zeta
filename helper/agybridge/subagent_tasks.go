@@ -512,7 +512,7 @@ type activeTaskSnap struct {
 	revivedAt time.Time
 }
 
-// reconcileActiveTasksAfterTurn 在 session/prompt 结束后结清仍停留在 activeTasks 中的子代理任务，
+// reconcileActiveTasksAfterTurn 在 session/prompt 结束后结束仍停留在 activeTasks 中的子代理任务，
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
 // 对刚派发尚未写入文件、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责结束。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {

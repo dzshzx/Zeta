@@ -392,7 +392,7 @@ func TestDirPickerConfirmLocalDefaultCwdPersisted(t *testing.T) {
 		"/home/zeta/c": {Path: "/home/zeta/c"},
 	}, nil)
 
-	// 1. 主动确认与推导默认值相同的目录，必须持久化保存至 LocalCwd
+	// 1. 主动确认与推导默认值相同的目录，必须写入配置至 LocalCwd
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": settings.Local, "mode": "default_cwd", "current": "/home/zeta/a",
 	})

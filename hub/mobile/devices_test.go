@@ -371,7 +371,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	}
 	call[LocalStatus](t, c, "local.set_env", env)
 
-	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并持久化保存
+	// 1. 经 device.checkcwd 选中与当前推导默认值相同的目录，必须核对并保存
 	chk := call[CwdCheck](t, c, "device.checkcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/a"})
 	if chk.Path != "/home/zeta/a" || chk.Problem != "" || chk.Unchecked != "" || chk.Off {
 		t.Fatalf("checkcwd same-as-default = %+v", chk)
@@ -390,7 +390,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
 	}
 
-	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样持久化保存
+	// 2. 清空后经 device.setcwd 再次保存与新默认值相同的目录，同样写入配置
 	c.Do(func() { _ = c.hub.SetHostCwd(settings.Local, "") })
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/b"})
 	c.Do(func() { saved = c.hub.LocalCwd() })
