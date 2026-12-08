@@ -113,7 +113,7 @@ func TestPhoneHubRegisterRoundTripAndCache(t *testing.T) {
 		t.Fatalf("register failed: %v", rep)
 	}
 
-	// 验证工具清单已原子落盘
+	// 验证工具清单已原子写入文件
 	cached, err := ReadCache(cachePath)
 	if err != nil {
 		t.Fatalf("ReadCache: %v", err)

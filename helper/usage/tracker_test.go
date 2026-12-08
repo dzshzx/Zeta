@@ -511,7 +511,7 @@ func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
 	)
 	baseSnap := meter.Snapshot(nil)
 
-	// 落盘与历史基线一致时，不得重复计入
+	// 磁盘记录与历史基线一致时，不得重复计入
 	meter.SetExternalUsage(ExternalUsage{
 		MainTotal:       Tokens{Input: 1000, Output: 100, CacheRead: 5000},
 		MainLatestModel: "gemini-4-neon-high",

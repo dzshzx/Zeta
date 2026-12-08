@@ -47,7 +47,7 @@ type Options struct {
 	ImageRefs bool `json:"image_refs,omitempty"`
 	// ItemAppend：推来的 conv.items 对流式增长的文本/思考只发追加增量（append），避免重发整条全文。
 	ItemAppend bool `json:"item_append,omitempty"`
-	// Away：这个客户端当前不在前台观看对话；所有持有者都 Away 时，核心放宽流式推送间隔并暂停落盘实时用量轮询。
+	// Away：这个客户端当前不在前台观看对话；所有持有者都 Away 时，核心放宽流式推送间隔并暂停磁盘实时用量轮询。
 	Away bool `json:"away,omitempty"`
 	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
 	LeanSteps bool `json:"lean_steps,omitempty"`

@@ -36,7 +36,7 @@ object HubExits {
         Device.run("[ -f $FILE ] && cat $FILE").let { Saved(if (it.ok) it.out.trim() else null) }
 
     /**
-     * 放回 [saved]，返回时测试版是停着的。测试版把记录留在内存里，每起一次子进程都整份写回：经 [Zeta.putFile] 停着写，写完读回来核对， 对不上（被 force-stop
+     * 放回 [saved]，返回时测试版是停着的。测试版把记录留在内存里，每起一次子进程都整份写回：经 [Zeta.putFile] 停着写，写完重新读取核对，对不上（被 force-stop
      * 后系统马上又把它拉起来、赶在前面写了）就再来，三次不成失败。开跑前没有这份文件时删掉。
      */
     fun restore(saved: Saved) {

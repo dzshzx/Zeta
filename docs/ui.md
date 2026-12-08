@@ -16,7 +16,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 - `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架，内嵌共用 `PageTopBar`，自动录制页面背景供顶栏与弹层做毛玻璃，宽屏时内容居中，键盘弹出时让位；顶栏按钮槽放 `IconActionButton`（自动渲染为玻璃圆钮，`LocalInGlassTopBar`）。
 - `PageTopBar`（`PageTopBar.kt`）：页面骨架、聊天页与看图页共用的玻璃顶栏（看图页用 `band` 切为透明底）。直接组合自控渐进模糊背景带（`topBarGlass`，滚离顶部时柔和渐显）与标题/按钮单次测量布局，经 `LocalEdgeBarBackdrop` 供按钮串联采样（同时保留 `LocalPageBackdrop` 给弹出菜单）；毛玻璃停用时滚离顶部铺一条不透明页面底色并柔化下缘。容器本身透传触摸，仅按钮槽、`bottomContent` 和 `titleContent` 里的可点击件拦截触摸（`TopBarTouchTest` 校验）。
-- `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（支持静止冻结，录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop, frozen)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面的顶/底渐进模糊边栏统一用 `rememberEdgeBarGlass(backdrop)` 加 `Modifier.topBarGlass(glass)` / `Modifier.bottomBarGlass(glass)`，边栏上的玻璃控件通过 `LocalEdgeBarBackdrop`（`glass.buttons`）串联采样；`LocalMiuixBlurEnabled`（默认开启，含 JVM 截图测试；悬浮窗与无需毛玻璃的行为单测按需关闭）。
+- `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（支持静止冻结，录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop, frozen)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面的顶/底渐进模糊边栏统一用 `rememberEdgeBarGlass(backdrop)` 加 `Modifier.topBarGlass(glass)` / `Modifier.bottomBarGlass(glass)`，边栏上的玻璃控件通过 `LocalEdgeBarBackdrop`（`glass.buttons`）串联采样；`LocalMiuixBlurEnabled`（默认开启，含 JVM 截图测试；悬浮窗与无需毛玻璃的行为单元测试按需关闭）。
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
 - `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移、停靠、摆放和遮罩阴影在同目录的 `PaneDrawer.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
@@ -111,7 +111,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 ## 侧栏的会话列表
 
 - 主列表按中枢下发的全局手动顺序固定分「置顶 / 对话」两组展示（归档视图下为「已归档」，排序规则见 `docs/core.md`「会话」），新会话默认排在「对话」首位，后台回复不会让列表跳动。
-- 常态主列表支持直接长按拖动排序（`ui/pane/SessionReorder.kt`、`ui/components/miuix/LongPressMenu.kt`）：长按会话行弹出玻璃菜单，松手则停留在菜单；长按后手指不松开直接上下拖动则立即收起菜单，浮起完整一行的液态玻璃卡片（位于 `PageBlurHost(paneBackdrop)` 内，直接采样侧栏列表做毛玻璃透射），原槽位隐身留空、其余行实时平滑让位。支持同组换位与跨组拖进置顶/拖回对话（原本无置顶时拖过「对话」标题上方自动现出「置顶」组），松手先乐观更新本地列表与置顶状态，再经中枢 `move` 落盘；读屏用户可通过会话行的无障碍自定义操作「上移 / 下移」完成调序。
+- 常态主列表支持直接长按拖动排序（`ui/pane/SessionReorder.kt`、`ui/components/miuix/LongPressMenu.kt`）：长按会话行弹出玻璃菜单，松手则停留在菜单；长按后手指不松开直接上下拖动则立即收起菜单，浮起完整一行的液态玻璃卡片（位于 `PageBlurHost(paneBackdrop)` 内，直接采样侧栏列表做毛玻璃透射），原槽位隐身留空、其余行实时平滑让位。支持同组换位与跨组拖进置顶/拖回对话（原本无置顶时拖过「对话」标题上方自动现出「置顶」组），松手先乐观更新本地列表与置顶状态，再经中枢 `move` 写入文件；读屏用户可通过会话行的无障碍自定义操作「上移 / 下移」完成调序。
 - 被选中的那一行用透明玻璃底加主色字（`ui/pane/SessionRowGlass.kt`，和顶栏玻璃圆钮同一种材质）：平时是正看着的对话，多选时换成勾上的那些，正看着的不再单独标出。玻璃取样的是列表下面单独录的一层侧栏底色（`RowGlassHost`），列表本身在侧栏毛玻璃的录制范围里，不能拿它取样，否则会自己采自己；毛玻璃关着时退回 `paneCardColor()` 实底。
 - 长按会话行弹出精简菜单：第一组为「置顶 / 取消置顶」「选择」「结束」（仅运行中显示）和「归档 / 取消归档」，分隔线下为「更多」二级菜单（含「重命名」「复制链接」「导出」「分享」及分隔线下的红色「删除」）。「复制链接」复用中枢生成的侧栏会话链接（`session_link`）。
 

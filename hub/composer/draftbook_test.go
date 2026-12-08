@@ -29,7 +29,7 @@ func openTestDraftStore(t *testing.T) (*settings.Drafts, string) {
 	return store, dir
 }
 
-// 帧驱动防抖（PollSave）与自动定时器防抖（AutoTimer）：连续打字不提前落盘，到期写一次，切走/Flush 取消旧定时器。
+// 帧驱动防抖（PollSave）与自动定时器防抖（AutoTimer）：连续打字不提前写入磁盘，到期写一次，切走/Flush 取消旧定时器。
 func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 	t.Run("poll", func(t *testing.T) {
 		store, _ := openTestDraftStore(t)
@@ -86,12 +86,12 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 		if len(timers) != 2 {
 			t.Fatalf("新一轮修改应挂第二个定时器，实际 %d 个", len(timers))
 		}
-		// 触发旧定时器：不应触发落盘
+		// 触发旧定时器：不应触发写入磁盘
 		timers[0]()
 		if saved := store.Load(); len(saved) != 1 || saved[0].Text != "一二" {
 			t.Fatalf("旧定时器不应把新草稿提前落盘：%+v", saved)
 		}
-		// 触发新定时器：落盘
+		// 触发新定时器：写入磁盘
 		timers[1]()
 		b.Wait()
 		if saved := store.Load(); len(saved) != 1 || saved[0].Text != "一二三" {

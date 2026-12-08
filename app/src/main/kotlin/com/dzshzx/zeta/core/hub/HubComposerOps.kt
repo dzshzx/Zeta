@@ -45,7 +45,7 @@ internal constructor(
     private val draftsSynced = AtomicBoolean(false)
     private val syncQueued = AtomicBoolean(false)
 
-    /** 仅在 [draftsLane] 单串行桶读写：各草稿在中枢已成功落盘的图片 ID，用于 `drafts.save` 省略已有图片 base64。 */
+    /** 仅在 [draftsLane] 单串行桶读写：各草稿在中枢已成功保存的图片 ID，用于 `drafts.save` 省略已有图片 base64。 */
     private val persistedImagesByKey = HashMap<String, Set<String>>()
 
     private var promptsState by mutableStateOf<List<SavedPrompt>>(emptyList())

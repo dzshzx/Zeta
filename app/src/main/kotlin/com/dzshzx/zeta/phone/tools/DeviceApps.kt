@@ -187,7 +187,7 @@ internal object DeviceApps {
         "pm clear --user 0 ${RootExec.quote(packageName)}"
 
     /**
-     * 以 root 把 [source] 抄到 Zeta 自己建好的空文件 [target] 里：抄进已有的文件，属主和 SELinux 标签还是 Zeta 的，Zeta 才读得了。
+     * 以 root 把 [source] 抄到 Zeta 自己建好的空文件 [target] 里：抄进已有的文件，所有者和 SELinux 标签还是 Zeta 的，Zeta 才读得了。
      * 不存在时退出 4，不是普通文件退出 3。
      */
     fun copyCommand(source: String, target: String): String {

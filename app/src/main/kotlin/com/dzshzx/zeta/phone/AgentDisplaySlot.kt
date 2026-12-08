@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
 import kotlin.concurrent.thread
 
-/** 主线程投递接缝：生产经主线程 [Handler] 投递，单测可同步或手动推进执行。 */
+/** 主线程投递接缝：生产经主线程 [Handler] 投递，单元测试可同步或手动推进执行。 */
 internal interface MainThread {
     fun post(action: Runnable)
 
@@ -94,7 +94,7 @@ internal class AgentDisplaySlot(
     private val audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     private val idleSleepMsProvider: () -> Long = { TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS) },
 ) {
-    /** 主线程记录的当前后台屏幕句柄（含单测假屏）。 */
+    /** 主线程记录的当前后台屏幕句柄（含单元测试假屏）。 */
     private var uiDisplay by mutableStateOf<AgentDisplay?>(null)
 
     /** 这个对话的后台屏幕（界面渲染用，只在主线程上改；internal set 是给截图测试摆状态的）。 */
@@ -104,7 +104,7 @@ internal class AgentDisplaySlot(
             uiDisplay = value
         }
 
-    /** 主线程看到的后台屏幕句柄（真屏或单测假屏）。 */
+    /** 主线程看到的后台屏幕句柄（真屏或单元测试假屏）。 */
     internal val displayOnUi: AgentDisplay?
         get() = uiDisplay
 
@@ -126,7 +126,7 @@ internal class AgentDisplaySlot(
     /** 这次调用前刚把休眠的后台屏幕唤醒：观察结果里提一句（持锁读写，[takeWokeNote] 取走时清掉）。 */
     var justWoke = false
 
-    /** 后台屏幕上的应用不抢音频焦点（生产全进程一份，单测可注入）。 */
+    /** 后台屏幕上的应用不抢音频焦点（生产全进程一份，单元测试可注入）。 */
     val audio by lazy(audioProvider)
 
     /** 有后台屏幕（醒着或睡着）。 */

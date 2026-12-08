@@ -63,7 +63,7 @@ import kotlinx.serialization.json.putJsonArray
  * - wake：authority → 取一下这个 Provider 再还掉，把它所在的进程拉起来（以 system 起时不受 HyperOS 关联启动管控，见
  *   [AppToolCall.bind]）
  *
- * 不写日志、不落盘，结果只经标准输出交回 Zeta。
+ * 不写日志、不写磁盘文件，结果只经标准输出交回 Zeta。
  */
 object ProviderHelper {
     const val MARK = "ZETA_PROVIDER:"

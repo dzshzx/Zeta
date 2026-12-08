@@ -15,12 +15,12 @@ import java.util.TimeZone
  *    `IdentityFile` 与 `UserKnownHostsFile`（`none` 视作未配置，补全 `~`/`%p`/`%n`）。
  * 2) 按 `UserKnownHostsFile` 逐文件执行 `ssh-keygen -F` 汇总全部 `known_hosts` 记录，交 Go `ssh.ParseKnownHosts`
  *    解析出可信主机公钥集合（兼容散列记录 `HashKnownHosts yes`）。
- * 3) 读取存在的候选私钥进内存，在 Go 中枢（`zeta-hub`）内存里做直连探测（绝不提前落盘、绝不自动信任指纹不符或无记录的主机）。
+ * 3) 读取存在的候选私钥进内存，在 Go 中枢（`zeta-hub`）内存里做直连探测（绝不提前写入磁盘、绝不自动信任指纹不符或无记录的主机）。
  * 4) 仅在探测完全成功后，才把认证通过的那把外部私钥加密存入密钥库，并返回可立即应用的目标地址、指纹与密钥编号。
  */
 object DebianDirectMigration {
     sealed interface Outcome {
-        /** 探测成功，外部私钥（若有）已在此步落盘入库；调用方可直接添加主机或切换连法。 */
+        /** 探测成功，外部私钥（若有）已在此步保存入库；调用方可直接添加主机或切换连法。 */
         data class Ready(
             val resolvedTarget: String,
             val probe: RemoteHosts.Probe.Ok,

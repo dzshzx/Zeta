@@ -332,7 +332,7 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 		_, last := h.subagentView(1, "toolu_1")
 		return last["running"] == true && last["loaded"] == true
 	})
-	// 结局以输出流的为准：报了结局就不在跑，最后那个没结果的工具调用收口成已中断
+	// 结局以输出流的为准：报了结局就不在跑，最后那个没结果的工具调用标记为已中断
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
 	items, last := h.subagentView(1, "toolu_1")
 	if last["running"] != false || last["outcome"] != "completed" {

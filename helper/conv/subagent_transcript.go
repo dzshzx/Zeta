@@ -264,7 +264,7 @@ func (t *subagentTranscript) uncovered(e SubagentEvent) (SubagentEvent, bool) {
 	return e, true
 }
 
-// items 归约出条目。running 时最后还没有结果的工具调用显示为进行中，否则收口成已中断。
+// items 归约出条目。running 时最后还没有结果的工具调用显示为进行中，否则标记为已中断。
 func (t *subagentTranscript) items(running bool) []*transcript.Item {
 	r := transcript.New("sa-")
 	for _, e := range t.fileEvents {

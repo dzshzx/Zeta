@@ -622,7 +622,7 @@ func assertDraftImageBytes(t *testing.T, c *Core, id, want string) {
 	}
 }
 
-// drafts.save 省略已落盘图片的 data 时保留既有磁盘图片，新增图片写入磁盘，删掉某图 id 同步清理磁盘文件，rekey 后图片保留。
+// drafts.save 省略已保存图片的 data 时保留既有磁盘图片，新增图片写入磁盘，删掉某图 id 同步清理磁盘文件，rekey 后图片保留。
 func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	dir := t.TempDir()
 	x := openComposer(t, dir)
@@ -640,7 +640,7 @@ func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 	})
 	assertDraftImageBytes(t, x.c, "img-1", "first-png")
 
-	// 2. 二次修改文字 + 新增 img-2，对已落盘的 img-1 省略 data
+	// 2. 二次修改文字 + 新增 img-2，对已保存的 img-1 省略 data
 	reply := call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key":  drafts.NewKey,
 		"text": "第二版",

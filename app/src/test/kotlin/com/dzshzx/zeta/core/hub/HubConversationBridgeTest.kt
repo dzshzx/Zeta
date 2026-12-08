@@ -859,7 +859,7 @@ class HubConversationBridgeTest {
         )
         awaitMain(10_000L) { conv.view.state.key == "k1" && env.bridge.convIdOf(conv) == "c1" }
 
-        // 高序号 delta（seq=5）先落盘后，旧序号事件（seq=3 turnFinished、seq=4 pendingChanged）到达
+        // 高序号 delta（seq=5）先生效后，旧序号事件（seq=3 turnFinished、seq=4 pendingChanged）到达
         env.transport.pushConversationsDelta(
             conversations =
                 listOf(

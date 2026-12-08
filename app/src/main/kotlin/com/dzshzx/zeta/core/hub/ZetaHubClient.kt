@@ -60,7 +60,7 @@ import kotlinx.serialization.json.jsonObject
  * - 反向回调接通 `public_key`、`sign`、`resolve`、`list_keys`、`imported_key`（绝不把私钥或口令写进日志）。
  * - 收到 `changed` / `event` 推送与显式快照请求后在独立单线程（`zeta-hub-push`）按统一 `seq` 顺序拉取状态与派发事件，跟踪最新 [stateSeq]。
  * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾）。
- * - 就绪过的子进程意外退出：记录落盘后结束应用进程（[exitApp]），由系统把应用重新拉起。起来不到 [stableUptimeMs] 就退出的另记一次连续启动失败；连续启动失败达到
+ * - 就绪过的子进程意外退出：记录写入文件后结束应用进程（[exitApp]），由系统把应用重新拉起。起来不到 [stableUptimeMs] 就退出的另记一次连续启动失败；连续启动失败达到
  *   [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），交给
  *   [ChildObserver.onStartFailed]（界面报错），这个应用进程里之后的调用都以带原因的报错失败。
  * - 就绪之前就失败的（起不来、握手或 `init` 不成）：不结束应用，记一次连续启动失败并交给 [ChildObserver.onStartFailed]，下一次调用再试。
@@ -544,7 +544,7 @@ class ZetaHubClient(
     }
 
     /**
-     * 子进程意外结束（[shutdown] 关掉的不算）。就绪之前就结束的按启动失败记（[startFailed]）。就绪过的：退出记录落盘后结束应用进程
+     * 子进程意外结束（[shutdown] 关掉的不算）。就绪之前就结束的按启动失败记（[startFailed]）。就绪过的：退出记录写入文件后结束应用进程
      * （[exitApp]），由系统按无障碍服务与数字助理把应用重新拉起；起来不到 [stableUptimeMs] 就退出的另记一次启动失败，连续启动失败 达到
      * [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），留在界面上报错，这个应用进程里不再起子进程。
      */

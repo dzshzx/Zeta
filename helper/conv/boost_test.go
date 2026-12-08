@@ -71,7 +71,7 @@ func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
 		t.Fatalf("不应回退到通用 agent_label_code: %s", promptsJSON)
 	}
 
-	// 2. 先 watch 一级子代理 DeepCoder，再 watch 其内部发起的二级子代理 L0（尚未落盘）
+	// 2. 先 watch 一级子代理 DeepCoder，再 watch 其内部发起的二级子代理 L0（记录尚未写入文件）
 	fastPace(c)
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "call_boost_1", "watch": true})
 	waitFor(t, "一级子代理加载完成", func() bool {

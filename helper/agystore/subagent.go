@@ -87,13 +87,13 @@ type SubagentCallArgs struct {
 	Role, TypeName, Prompt string
 }
 
-// SubagentMatch 是认出的子代理会话号和这次调用落盘的结果文字；没认出时都为空。
+// SubagentMatch 是认出的子代理会话号和这次调用写入记录的结果文字；没认出时都为空。
 type SubagentMatch struct {
 	ChildID, Output string
 }
 
 // FindSubagentsByCalls 按每次 invoke_subagent 的参数在父会话 transcript.jsonl 中反查最近一次匹配、
-// 且不在 claimed 里（已认给别的调用）的子代理会话号，连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
+// 且不在 claimed 里（已认给别的调用）的子代理会话号，连同这次调用写入记录的结果文字（后台子代理是「Created the following subagent: …」回执）。
 // 前面的调用认走的子代理，后面的不再认；claimed 本身不改。结果和 calls 一一对应。
 // 供 ACP 实时流未返回子代理 UUID 时使用：agy 1.5.20 的 ACP 在 invoke_subagent 完成时既不带 UUID 也不带结果文字。
 // ACP 报完成时 agy 不一定已把这次的结果写进记录，配不上时返回空，由调用方稍后再找，不拿别的派发顶替。
@@ -239,7 +239,7 @@ func (t *ToolOutputTail) FindAfter(toolName, callID string, rawInput json.RawMes
 }
 
 // FindToolOutputAfter 同 FindToolOutput，但过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，
-// 防止新调用落盘滞后时错把历史同名调用的输出顶替返回。
+// 防止新调用记录写入滞后时错把历史同名调用的输出顶替返回。
 func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
 	return ReadToolOutputTail(agyDir, sessionID).FindAfter(toolName, callID, rawInput, minStep, claimed)
 }
@@ -476,7 +476,7 @@ func (c subagentCall) matchesToolUse(toolUse string) bool {
 	return toolUse != "" && (c.callID == toolUse || c.altCallID == toolUse)
 }
 
-// scanTranscriptNode 单次读取并遍历 transcript.jsonl，同时产出进度快照与已落盘的 invoke_subagent 调用列表。
+// scanTranscriptNode 单次读取并遍历 transcript.jsonl，同时产出进度快照与已写入记录的 invoke_subagent 调用列表。
 func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap, []subagentCall) {
 	steps, err := readSteps(path)
 	if err != nil {
@@ -558,7 +558,7 @@ func childrenMapFromRows(rows map[string]dbSummaryRow) map[string][]string {
 }
 
 // FindSubagentLabel 查找任意子代理（含 /boost 的多层子代理）的可读名称（Role / TypeName / 标题），供权限确认框展示。
-// roots 为可选的根会话或活跃父任务会话，在缺少 SQLite 数据库或落盘滞后时沿后代树反查调用参数。
+// roots 为可选的根会话或活跃父任务会话，在缺少 SQLite 数据库或记录写入滞后时沿后代树反查调用参数。
 func FindSubagentLabel(agyDir, id string, roots ...string) string {
 	if !IsSessionID(id) {
 		return ""
@@ -726,7 +726,7 @@ func FindChildSubagentMeta(agyDir, parentID, childID string) (description, agent
 
 // isSubagentNodeRunning 只按子代理自己的记录与摘要库那一行判断它是否仍在运行（父会话记下的报错、终止见 subagentTree.nodeRunning）：
 // agy 1.5.20 会在子代理运行期间把 SQLite 行保持为 CASCADE_RUN_STATUS_IDLE/not_fully_idle=0，
-// 因此 transcript 尚未落盘终态回复或新派发子代理尚未生成 transcript 时也必须视为运行中。
+// 因此 transcript 尚未写入终态回复或新派发子代理尚未生成 transcript 时也必须视为运行中。
 func isSubagentNodeRunning(rows map[string]dbSummaryRow, nid string, snap transcriptProgressSnap) bool {
 	row, hasRow := rows[nid]
 	if hasRow && isRowRunning(row) {
@@ -1014,7 +1014,7 @@ func invokedChildID(agyDir string, call queuedCall, st rawStep) string {
 }
 
 // extractSubagentSessionID 从 invoke_subagent 结果提取子代理会话 ID：
-// 优先识别显式创建回执（conversationId / Created the following subagent:），即使子代理 transcript 尚未落盘也能识别。
+// 优先识别显式创建回执（conversationId / Created the following subagent:），即使子代理 transcript 尚未写入文件也能识别。
 func extractSubagentSessionID(agyDir, text string) string {
 	if strings.Contains(text, `"conversationId"`) || strings.Contains(text, "Created the following subagent:") {
 		if id := FindUUID(text); id != "" {

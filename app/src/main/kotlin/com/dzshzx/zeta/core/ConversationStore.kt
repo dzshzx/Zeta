@@ -11,7 +11,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import java.util.IdentityHashMap
 import kotlin.concurrent.thread
 
-/** 空实现 [PhoneRegistry]，供不挂载 Android 手机工具宿主的纯逻辑与设置单测复用。 */
+/** 空实现 [PhoneRegistry]，供不挂载 Android 手机工具宿主的纯逻辑与设置单元测试复用。 */
 internal object NoOpPhoneRegistry : PhoneRegistry {
     override fun phoneFor(key: String, backend: String): PhoneSession? = null
 
@@ -22,7 +22,7 @@ internal object NoOpPhoneRegistry : PhoneRegistry {
     override fun dropExcept(kept: Set<PhoneSession>) = Unit
 }
 
-/** 空实现 [TurnEvents]，供纯逻辑与协议单测复用。 */
+/** 空实现 [TurnEvents]，供纯逻辑与协议单元测试复用。 */
 internal object NoOpTurnEvents : TurnEvents {
     override fun watchChanged() = Unit
 

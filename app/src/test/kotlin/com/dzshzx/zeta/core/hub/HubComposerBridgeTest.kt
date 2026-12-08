@@ -47,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
  * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务，及经
  * [InMemoryHubTransport] 确定性验证草稿同步细节：
  * - 草稿同步、切换对话保留草稿、新对话共用草稿、改号（rekey）、删会话经中枢回推清草稿与侧栏预览
- * - `drafts.save` 仅传新增图片 `data`、已落盘图片省略 `data`、保存失败不污染集合、`rekey`/`forget` 同步更新集合
+ * - `drafts.save` 仅传新增图片 `data`、已保存图片省略 `data`、保存失败不污染集合、`rekey`/`forget` 同步更新集合
  * - 常用指令经 `prompts.*` RPC 增删改排
  * - 附件上传、取消移除与远端路径校验经 `zeta-hub` RPC 执行
  */
@@ -385,7 +385,7 @@ class HubComposerBridgeTest {
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "加第二张" }
 
-        // 4. 新增 img-3 但本次保存失败：绝不把 img-3 误记入已落盘集合
+        // 4. 新增 img-3 但本次保存失败：绝不把 img-3 误记入已保存集合
         draft.attachments += img3
         draft.input.setTextAndPlaceCursorAtEnd("加第三张")
         drafts.save(draft)
@@ -396,7 +396,7 @@ class HubComposerBridgeTest {
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s1") == "加第三张" }
 
-        // 6. rekey 到 s2 后保存：三张图仍都在已落盘集合里，全部省略 data
+        // 6. rekey 到 s2 后保存：三张图仍都在已保存集合里，全部省略 data
         draft.input.setTextAndPlaceCursorAtEnd("改号后")
         drafts.rekey(conv, "s1", "s2")
         bridge.flush()

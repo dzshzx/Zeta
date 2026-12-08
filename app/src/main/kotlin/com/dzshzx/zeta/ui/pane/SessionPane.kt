@@ -373,7 +373,7 @@ fun SessionPane(
     )
 }
 
-/** 构造单行会话的操作集合，把归档判定与流转更新集中收口。 */
+/** 构造单行会话的操作集合，把归档判定与流转更新集中处理。 */
 private fun paneRowActions(
     context: Context,
     focusManager: FocusManager,
@@ -538,7 +538,7 @@ private suspend fun findRevealTarget(
     return target
 }
 
-/** 多选与拖动状态的退出边界：侧栏收起、按返回键，或后台推送改变拖动组成员时自动收口。 */
+/** 多选与拖动状态的退出边界：侧栏收起、按返回键，或后台推送改变拖动组成员时自动退出。 */
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,

@@ -25,7 +25,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** 内存草稿服务端：挂在 [InMemoryHubTransport] 上，让聊天页草稿单测穿过真实 `HubComposerOps` 与 `@Serializable` 编解码路径。 */
+/** 内存草稿服务端：挂在 [InMemoryHubTransport] 上，让聊天页草稿单元测试穿过真实 `HubComposerOps` 与 `@Serializable` 编解码路径。 */
 internal class InMemoryDraftServer {
     val records = ConcurrentHashMap<String, DraftRecord>()
     val images = ConcurrentHashMap<String, String>()

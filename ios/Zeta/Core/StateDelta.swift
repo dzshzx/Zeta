@@ -161,7 +161,7 @@ extension ItemsChange {
 }
 
 extension CoreState {
-    /// 把一次增量 StateDelta 应用到当前状态上，返回新状态（纯函数，供 AppModel 与单测共用）。
+    /// 把一次增量 StateDelta 应用到当前状态上，返回新状态（纯函数，供 AppModel 与单元测试共用）。
     func applying(_ delta: StateDelta) -> CoreState {
         applyDelta(delta).state
     }

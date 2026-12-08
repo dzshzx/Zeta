@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * 状态的变化：在组合之外写的状态，挂上以后在主线程上发出通知，一阵写入只发一次也都带上，排上的通知被丢掉以后还能再排上。悬浮窗口在冷进程里真的挂出来由 devicetest 的
  * OverlaysColdTest 在模拟器上核对。
  *
- * 同一个测试进程里别的用例画过界面时 Compose 自己的 GlobalSnapshotManager 也在发通知，这个用例单独跑才分得出是不是靠它（变异检查这样跑）。
+ * 同一个测试进程里别的用例画过界面时 Compose 自己的 GlobalSnapshotManager 也在发通知，这个用例单独跑才分得出是不是靠它（变异测试这样跑）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

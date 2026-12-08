@@ -8,9 +8,9 @@ import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 
 /**
- * Android 平台协调模块：集中收口本机 Debian 环境、手机工具与虚拟屏宿主、超级岛/胶囊通知、定时任务与本机 `zeta-helper` 执行。
+ * Android 平台协调模块：集中管理本机 Debian 环境、手机工具与虚拟屏宿主、超级岛/胶囊通知、定时任务与本机 `zeta-helper` 执行。
  *
- * 与纯中枢状态（[DeviceSettingsStore]、[ConversationStore]）分离，使设置与协议单测无需挂载整套 Android 平台依赖。
+ * 与纯中枢状态（[DeviceSettingsStore]、[ConversationStore]）分离，使设置与协议单元测试无需挂载整套 Android 平台依赖。
  */
 class PlatformCoordinator
 internal constructor(

@@ -92,7 +92,7 @@ fun ChatScreen(
     val usable = deviceSettings.usable(conversation.backend)
     SyncChatEntry(deviceSettings = deviceSettings, conversation = conversation, usable = usable)
     val pageBackdrop = rememberPageBackdrop()
-    // 跨对话保持远程目录选择器打开序号单调递增；其他流转态随对话切换自动收口
+    // 跨对话保持远程目录选择器打开序号单调递增；其他流转态随对话切换自动重置
     val remoteCwdKeys = remember { RemoteCwdKeyCounter() }
     val flow = remember(conversation) { ChatFlowState(remoteCwdKeys) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }

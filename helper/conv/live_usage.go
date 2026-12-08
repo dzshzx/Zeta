@@ -4,7 +4,7 @@ import "time"
 
 const defaultLiveUsagePoll = 2 * time.Second
 
-// liveUsageState 管一个对话的落盘实时用量轮询定时器（Antigravity 主会话进行中步数与子代理 / swarm 成员）。
+// liveUsageState 管一个对话的磁盘实时用量轮询定时器（Antigravity 主会话进行中步数与子代理 / swarm 成员）。
 // 只在对话的 goroutine 里读写。
 type liveUsageState struct {
 	timer   *time.Timer
@@ -61,7 +61,7 @@ func (c *Conversation) syncLiveUsagePoll() {
 	c.liveUsage.timer = t
 }
 
-// refreshLiveUsage 异步读一次落盘主会话与子会话用量，写进 usage.Tracker 并同步轮询状态。
+// refreshLiveUsage 异步读一次磁盘上的主会话与子会话用量，写进 usage.Tracker 并同步轮询状态。
 // 若前一次读取尚未返回，登记 pending 并在其完成后立即补读，避免回合或任务结束时的终态刷新被丢弃。
 func (c *Conversation) refreshLiveUsage() {
 	read := c.tool().LiveUsage

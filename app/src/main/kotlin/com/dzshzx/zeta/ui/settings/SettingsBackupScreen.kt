@@ -601,7 +601,7 @@ private val HUB_STEPS =
 internal val HUB_STEP_KEYS: Set<String> = HUB_STEPS.flatMapTo(HashSet()) { it.keys }
 
 /**
- * 把导入要写的值中归属共用中枢的部分按 [HUB_STEPS] 逐步经中枢 RPC 同步落盘，每写成一步就把它的项记进 [written]； 负责的中枢桥没挂上或有一步没写成时停在那一步、返回
+ * 把导入要写的值中归属共用中枢的部分按 [HUB_STEPS] 逐步经中枢 RPC 同步保存，每写成一步就把它的项记进 [written]； 负责的中枢桥没挂上或有一步没写成时停在那一步、返回
  * false。耗时，别在主线程调用。
  */
 internal fun restoreHubBackup(

@@ -179,7 +179,7 @@ func TestHubViaDebianProbeAddUpdateAndDropAll(t *testing.T) {
 // 同时绝不误杀另一台仍保持连接的 ViaDebian 主机共用的同一目标。
 func TestHubClosesUnopenedViaDebianMastersOnDisconnectRemoveUpdateAndDropAll(t *testing.T) {
 	dir := t.TempDir()
-	// 先模拟上一进程已落盘的 ViaDebian 主机清单，在全新的 Hub 中直接加载（从未发起任何连接或探测）
+	// 先模拟上一进程已保存的 ViaDebian 主机清单，在全新的 Hub 中直接加载（从未发起任何连接或探测）
 	pre, err := settings.Load(dir)
 	if err != nil {
 		t.Fatal(err)

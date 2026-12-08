@@ -611,7 +611,7 @@ class ZetaHubClientTest {
         assertEquals(Strings.sshNoResponse(), err!!.message)
     }
 
-    /** 正常运行过（这里把门槛设成 0）再被 kill -9：退出记录先落盘，再结束应用进程；不起新的子进程。 */
+    /** 正常运行过（这里把门槛设成 0）再被 kill -9：退出记录先写入文件，再结束应用进程；不起新的子进程。 */
     @Test
     fun exitAfterRunningEndsTheAppAfterTheRecordIsOnDisk() {
         val exitFile = File(tempDir, "diag/hub-exits.json")

@@ -7,7 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 侧栏密封流转态（[SessionPaneFlowState]、[SessionPaneMode]、[SessionPaneDialog]）的纯 JVM 状态转移单测。 */
+/** 侧栏密封流转态（[SessionPaneFlowState]、[SessionPaneMode]、[SessionPaneDialog]）的纯 JVM 状态转移单元测试。 */
 class SessionPaneStateTest {
     private fun session(
         id: String,

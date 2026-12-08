@@ -10,4 +10,4 @@
 
 - **现状**：`hub/settings/store.go` 已将设备本机设置的读改写收进文件锁内原子完成，但 `windows/internal/ui/claudecfg/device.go` 的 `compactRows` 仍保留着为规避并发丢项而在后台写远端、主线程写本机的绕行代码，并带有专门测试 `TestAutoCompactWritesLocalOnTheUIThread`（`windows/internal/ui/claudecfg/failures_test.go`）。
 - **做法**：恢复在 `p.async` 中直接调用 `cfg.SetLocal`，并移除仅验证该绕行路径的 `TestAutoCompactWritesLocalOnTheUIThread`。
-- **验收**：`windows/internal/ui/claudecfg` 全部单测通过，保存本机设置走统一路径且无并发丢项。
+- **验收**：`windows/internal/ui/claudecfg` 全部单元测试通过，保存本机设置走统一路径且无并发丢项。

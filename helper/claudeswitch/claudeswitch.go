@@ -23,7 +23,7 @@
 // 在用的是哪个号按 ~/.claude.json 的 accountUuid 认：对照同目录 accounts.json 与各存档里记下的编号，
 // 没见过的编号只在还没记过当前号时登记为当前号（当前是非账号目标时一律拒绝），否则拒绝，不把别的账号的令牌存进错的存档；
 // 凭据里有跟账号走的字段、~/.claude.json 却没有 accountUuid 时认不出是哪个号，同样拒绝（存档同理）。
-// 换号先把整份计划写进 pending.json 再落盘，做完删掉。中途出错（或调用的进程在这期间被结束）时它留着当现场，之后每次
+// 换号先把整份计划写进 pending.json 并同步写盘，做完删掉。中途出错（或调用的进程在这期间被结束）时它留着当现场，之后每次
 // 换号、删号都拒绝、等人核对，不自动补做：补做会把这期间续期出的新令牌覆盖掉。调用方要在退出前等换号做完。
 //
 // 还有 Claude Code 进程在跑（会话、claude rc、后台进程、Desktop 远程会话；用别的配置目录的不算）就拒绝（*BusyError）：
@@ -231,7 +231,7 @@ func readJSON(path string) (*object, error) {
 	return o, nil
 }
 
-// writeJSON 以两格缩进写 JSON，整份替换、落盘，权限正好是 mode。
+// writeJSON 以两格缩进写 JSON，整份替换并同步写盘，权限正好是 mode。
 func writeJSON(path string, data any, mode os.FileMode) error {
 	text, err := pretty(data)
 	if err != nil {
@@ -524,7 +524,7 @@ func (s *Switcher) relabel(p paths, pl plan) error {
 	return nil
 }
 
-// apply 按计划落盘，最后删掉 pending.json。
+// apply 按计划写入磁盘，最后删掉 pending.json。
 func (s *Switcher) apply(p paths, pl plan) error {
 	if pl.park != nil {
 		if err := s.write(p.slot(pl.live), pl.park, 0o600); err != nil {

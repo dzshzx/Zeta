@@ -72,7 +72,7 @@ func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 	}
 }
 
-// 落盘格式：.zeta_images.json 是 [{turn, file, mediaType}]。照这个格式写的旧索引读得出；没记类型的按扩展名认。
+// 文件格式：.zeta_images.json 是 [{turn, file, mediaType}]。照这个格式写的旧索引读得出；没记类型的按扩展名认。
 func TestUserImagesIndexFormat(t *testing.T) {
 	agyDir := t.TempDir()
 	brain := filepath.Join(agyDir, "brain", imagesSID)

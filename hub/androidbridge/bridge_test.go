@@ -723,7 +723,7 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		t.Fatalf("expected re-fetched imported key: err=%v calls=%d", err, importedCalls.Load())
 	}
 
-	// onKeyMatched 直接写进中枢 SetHostMatchedKey：落盘并推 changed，不拆连接，也不再发送 key_matched 管道消息。
+	// onKeyMatched 直接写进中枢 SetHostMatchedKey：保存并推 changed，不拆连接，也不再发送 key_matched 管道消息。
 	added := decodeAs[mobile.AddReply](t, h.call("device.add", map[string]any{
 		"target": "alice@example.com",
 		"via":    sshlink.ViaDirect,
@@ -842,7 +842,7 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 	}
 }
 
-// init 打开 runlog 后应将标准库 log 接入 <dir>/diag/zeta.log，确保中枢日志真正落盘。
+// init 打开 runlog 后应将标准库 log 接入 <dir>/diag/zeta.log，确保中枢日志真正写入文件。
 func TestBridgeInitRedirectsStdLogToRunlog(t *testing.T) {
 	h := startHarness(t)
 	dir := t.TempDir()

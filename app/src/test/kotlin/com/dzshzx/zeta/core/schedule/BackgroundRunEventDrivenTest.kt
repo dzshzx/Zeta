@@ -57,7 +57,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 后台对话运行全事件化收尾的确定性单测（无轮询、不等真实秒数），覆盖全部 5 条路径与 6 类场景：
+ * 后台对话运行全事件化收尾的确定性单元测试（无轮询、不等真实秒数），覆盖全部 5 条路径与 6 类场景：
  * - ① `turnFinished` 正常收尾与未订阅后台对话的 `conv_rekey`（`applyHubSession`）；
  * - ② 断连（`applyHubClosed`、远程主机开关断开）、切环境释放（`dropConversations` ->
  *   `detachLocally`）、重连快照落回（`applyHubProjection`）；

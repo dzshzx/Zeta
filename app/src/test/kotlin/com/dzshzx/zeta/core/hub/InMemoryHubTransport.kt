@@ -22,7 +22,7 @@ import kotlinx.serialization.json.put
 
 /**
  * [HubTransport] 的纯 JVM 内存测试适配器：不启动真实 `zeta-hub` 子进程， 支持注册 RPC
- * 处理器、记录请求序列、模拟启动失败、确定性推送增量/事件及全量快照重同步， 让上层桥接与业务单测直接穿过真实 `@Serializable` 解码与状态投影路径。
+ * 处理器、记录请求序列、模拟启动失败、确定性推送增量/事件及全量快照重同步， 让上层桥接与业务单元测试直接穿过真实 `@Serializable` 解码与状态投影路径。
  */
 internal class InMemoryHubTransport(
     private val syntheticPid: Long = 10_001L,

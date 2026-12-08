@@ -54,7 +54,7 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	h.setPinned(s, !h.Pinned(s), true, nil, failed)
 }
 
-// setPinned 统一处理置顶状态变更、本机待迁置顶的乐观移除/落盘/回滚，以及可选的取消归档；供 TogglePin 与跨组 Move 共用。
+// setPinned 统一处理置顶状态变更、本机待迁置顶的乐观移除/保存/回滚，以及可选的取消归档；供 TogglePin 与跨组 Move 共用。
 func (h *Hub) setPinned(s hostlink.Session, pinned, allowUnarchive bool, onSuccess func(), onFail func(error)) {
 	hadCorePin := s.Pinned
 	if cur, ok := h.Session(s.Backend, s.ID); ok {
@@ -170,7 +170,7 @@ func loadPins(s *settings.Settings) localPins {
 	return p
 }
 
-// SyncPins 用外部（如备份恢复）同步过来的置顶清单替换本机待迁置顶并落盘；
+// SyncPins 用外部（如备份恢复）同步过来的置顶清单替换本机待迁置顶并保存；
 // 已收到招呼且仍在订阅中的设备随即向核心迁移，界面立即可见最新置顶状态。
 func (h *Hub) SyncPins(pins []string) error {
 	clean := normalizePins(pins)

@@ -19,7 +19,7 @@
     2. **自动审批**：`approvalPolicy = on-request`、`approvalsReviewer = auto_review`
     3. **完全放行**：`approvalPolicy = never`
   - **桥接与会话层**：`helper/codexbridge` 以 `config.toml` 的 `sandbox_mode` 为基线（再叠加 `--sandbox` 收紧与 `--add-dir` 可写目录），仅按聊天页审批模式覆盖 `approvalPolicy` / `approvalsReviewer`；旧会话或外部传入的 `read-only` / `plan` / `full-auto` / `danger-full-access` 等旧模式名在桥接层做兼容映射，不再出现在界面选项中；后台运行切回用户默认时恢复配置基线，不再经有损快捷档展开。
-- **验收**：单测覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页三端可独立读写三项，聊天页只展示 3 档并正确下发。
+- **验收**：单元测试覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页三端可独立读写三项，聊天页只展示 3 档并正确下发。
 
 ## 控制应答与通知隔离
 

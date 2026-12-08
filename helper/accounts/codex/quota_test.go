@@ -208,7 +208,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("空窗口通知应忽略：info=%s err=%v", emptyInfo, err)
 	}
 
-	// 6. 核对默认桶与 Spark 桶的 LimitID / WindowMinutes / 显式步长 1 及自动落盘读数日志
+	// 6. 核对默认桶与 Spark 桶的 LimitID / WindowMinutes / 显式步长 1 及自动保存的读数日志
 	if stored.Windows[0].LimitID != "codex" || stored.Windows[0].WindowMinutes != 300 || stored.Windows[0].Step != 1 ||
 		stored.Windows[1].LimitID != "codex" || stored.Windows[1].WindowMinutes != 10080 || stored.Windows[1].Step != 1 ||
 		stored.Windows[2].LimitID != "codex_bengalfox" || stored.Windows[2].WindowMinutes != 300 || stored.Windows[2].Step != 1 ||

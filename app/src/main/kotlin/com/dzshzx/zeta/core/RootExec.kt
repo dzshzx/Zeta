@@ -113,7 +113,7 @@ object RootExec {
     fun run(script: String, timeoutMs: Long = 15_000, stdin: String? = null): CommandResult =
         capture(start(script, mergeStderr = false), stdin?.toByteArray(), timeoutMs)
 
-    /** 同 [run]，标准输出按字节原样收（以 root 读文件用），不经文本、不在别处落盘。 */
+    /** 同 [run]，标准输出按字节原样收（以 root 读文件用），不经文本、不在别处写磁盘文件。 */
     fun runBytes(script: String, timeoutMs: Long = 15_000): BytesResult =
         captureBytes(start(script, mergeStderr = false), null, timeoutMs, drainMs = 5_000)
 

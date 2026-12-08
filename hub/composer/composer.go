@@ -1,4 +1,4 @@
-// Package composer 收口与界面框架无关的输入栏纯规则：发送/排队/插话/停止/压缩按钮可用性、
+// Package composer 统一封装与界面框架无关的输入栏纯规则：发送/排队/插话/停止/压缩按钮可用性、
 // 权限模式与斜杠命令补全、草稿键/签名/预览/撤回拼接、排队消息摘要与用量文本格式化。
 // Windows（windows/internal/ui）与核心桥（hub/mobile）共用本包。
 package composer
@@ -244,7 +244,7 @@ func DraftSignature(text string, imageHashes, fileEntries []string) string {
 	return b.String()
 }
 
-// BuildDraftRecord 构造一份落盘草稿记录（光标置于末尾，按 UTF-16 计数）。
+// BuildDraftRecord 构造一份待保存的草稿记录（光标置于末尾，按 UTF-16 计数）。
 func BuildDraftRecord(key, text string, at time.Time, images []drafts.Image, files []drafts.File) drafts.Draft {
 	n := drafts.UTF16Len(text)
 	return drafts.Draft{

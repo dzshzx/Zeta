@@ -33,7 +33,7 @@ var (
 	anyHTTPSURL   = regexp.MustCompile(`https://\S+`)
 )
 
-// LoginCommandFunc 生成执行 `codex login` 的子进程；单测可替换。
+// LoginCommandFunc 生成执行 `codex login` 的子进程；单元测试可替换。
 var LoginCommandFunc = defaultLoginCommand
 
 func defaultLoginCommand(home string) *exec.Cmd {
@@ -54,7 +54,7 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	return cmd
 }
 
-// APIKeyLoginCommandFunc 生成执行 `codex login --with-api-key` 的子进程；单测可替换。
+// APIKeyLoginCommandFunc 生成执行 `codex login --with-api-key` 的子进程；单元测试可替换。
 var APIKeyLoginCommandFunc = defaultAPIKeyLoginCommand
 
 func defaultAPIKeyLoginCommand(ctx context.Context, home string) *exec.Cmd {

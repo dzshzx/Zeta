@@ -1,4 +1,4 @@
-// Package unattended 固定后台运行时按规则隐藏定时任务工具、按发送方切换权限模式与默认值落盘的 Claude Code 行为（2.1.328 实测）。
+// Package unattended 固定后台运行时按规则隐藏定时任务工具、按发送方切换权限模式与写入默认值的 Claude Code 行为（2.1.328 实测）。
 package unattended
 
 import (

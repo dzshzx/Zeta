@@ -9,15 +9,15 @@ import (
 )
 
 // agy 的 ACP 不带工具读到的图片数据：read_file 读一张图片，完成时只推一句「Showing binary file of type image/png」，
-// 图存在会话的 logs/media 目录里，由会话记录那一步的 media 字段指过去。桥看那个目录里新落盘的文件，到记录里找它属于哪一步、
+// 图存在会话的 logs/media 目录里，由会话记录那一步的 media 字段指过去。桥看那个目录里新写入的文件，到记录里找它属于哪一步、
 // 哪次调用，把图的位置补进那次调用的结果。
 //
-// 「工具完成」的通知和图、记录行落盘没有固定的先后（agy 1.5.21 实测前后只差几毫秒，两种顺序都有），所以不止在收到通知时查：
+// 「工具完成」的通知和图、记录行写入磁盘没有固定的先后（agy 1.5.21 实测前后只差几毫秒，两种顺序都有），所以不止在收到通知时查：
 // 结果里还没有图的调用先记着，过 mediaRecheckDelay 再查（连查 mediaLookupTries 次），之后每个工具完成、这一轮结束时也查；
 // 结果已经发出去的调用配上图时，把带图的结果再发一遍（核心按调用号盖掉先前那份）。
 
 const (
-	// mediaLookupTries：工具完成后定时复查这么多次；一个新落盘的文件复查这么多次还没配上调用，就不再为它读记录。
+	// mediaLookupTries：工具完成后定时复查这么多次；一个新写入的文件复查这么多次还没配上调用，就不再为它读记录。
 	mediaLookupTries = 3
 	// mediaRecheckDelay：两次定时复查之间隔多久。
 	mediaRecheckDelay = 100 * time.Millisecond
@@ -34,14 +34,14 @@ type awaitingTool struct {
 // toolMedia 记着会话 logs/media 目录里哪些文件已经看过、哪些还没配上调用，和哪些调用还可能等到图。只在事件循环上用。
 type toolMedia struct {
 	seen        map[string]bool
-	unclaimed   map[string]int // 新落盘、还没配上调用的文件 -> 定时复查时已经为它查过几次
+	unclaimed   map[string]int // 新写入、还没配上调用的文件 -> 定时复查时已经为它查过几次
 	awaiting    []awaitingTool // 按完成的先后
 	rechecks    int            // 还要定时复查几次
 	stopRecheck func() bool    // 排着的那次复查；没排时是 nil
 }
 
-// baseline 把目录里现有的文件都算作看过：会话建好或接上、还没发出任何一轮时调用，接着用的旧会话里以前的图不算新落盘的。
-// 不能等到第一个工具开始时再记：读文件这类工具从开始到落盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
+// baseline 把目录里现有的文件都算作看过：会话建好或接上、还没发出任何一轮时调用，接着用的旧会话里以前的图不算新写入的。
+// 不能等到第一个工具开始时再记：读文件这类工具从开始到写入磁盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
 func (m *toolMedia) baseline(names []string) {
 	m.reset()
 	m.markSeen(names)
@@ -90,7 +90,7 @@ func (m *toolMedia) await(callID string, tr *trackedTool) {
 
 // claim 把 step 配给等着图的调用里最对得上的一次并返回它；图不再算没配上的。没有对得上的调用时 ok 为假。
 // 把握一样时：入参对得上的取最早的一次（几次读同一个路径，图按先后配）；只有工具名对得上的取最近的一次
-// （图刚落盘，多半是刚完成的那次调用的）。
+// （图刚写入磁盘，多半是刚完成的那次调用的）。
 func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 	best, level := -1, agystore.NoMatch
 	for i, a := range m.awaiting {
@@ -123,7 +123,7 @@ func (m *toolMedia) rechecked() {
 	}
 }
 
-// fillToolImagesFromDisk 在工具完成、结果还没发出时调用：ACP 没带图的，这次调用落盘的图已经在盘上就把位置补进 tr.images，
+// fillToolImagesFromDisk 在工具完成、结果还没发出时调用：ACP 没带图的，这次调用写出的图已经在盘上就把位置补进 tr.images，
 // 还不在就记着并排上复查。图不在这里读：结果里只带位置（同会话记录里读出来的工具结果），界面画到时经 sessions.image 取。
 func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 	if len(tr.images) > 0 {
@@ -137,7 +137,7 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 	}
 }
 
-// claimToolMedia 看 logs/media 里有没有新落盘的文件，有就到记录里找它们各属于哪一步，配给等着图的调用；
+// claimToolMedia 看 logs/media 里有没有新写入的文件，有就到记录里找它们各属于哪一步，配给等着图的调用；
 // 配上的调用结果已经发出去时，把带图的结果再发一遍。
 func (b *bridge) claimToolMedia() {
 	m := &b.media
@@ -184,8 +184,8 @@ func (b *bridge) onMediaRecheck() {
 }
 
 // beginTurnToolMedia 在新的一轮开始、还没把消息交给 agy 时调用：这时没有等着图的调用的话，盘上还没配上调用的图都是上一轮
-// 结束以后才落盘的，不留给这一轮的调用（再读同一个路径时会配错）。抢占前一轮的那种开始、轮外流开始时不调：
-// 那时 agy 可能正有工具在跑，它的图也许已经落盘，算作看过会把它丢掉。
+// 结束以后才写入磁盘的，不留给这一轮的调用（再读同一个路径时会配错）。抢占前一轮的那种开始、轮外流开始时不调：
+// 那时 agy 可能正有工具在跑，它的图也许已经写入磁盘，算作看过会把它丢掉。
 func (b *bridge) beginTurnToolMedia() {
 	if m := &b.media; len(m.awaiting) == 0 {
 		m.markSeen(agystore.MediaFiles(b.agyDir, b.SessionID()))

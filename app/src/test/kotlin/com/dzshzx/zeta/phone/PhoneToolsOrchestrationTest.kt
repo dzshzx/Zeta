@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [PhoneTools] 4 条核心编排不变量的毫秒级纯 JVM 单测：
+ * [PhoneTools] 4 条核心编排不变量的毫秒级纯 JVM 单元测试：
  * 1. 用户手动操作后台屏后，盲操作（tap/swipe/type_text/press_key 等）跳过、作废旧编号并交回新画面，而 screen/open_app 不跳过；
  * 2. 同回复内连续动作锁定同一份 seen 编号，直至 onReply 换新消息号才切到 latest；
  * 3. 后台屏意外消失后保持 onAgentDisplay = true 并报失屏说明，绝不静默退回主屏误点；
@@ -122,7 +122,7 @@ class PhoneToolsOrchestrationTest {
                 "$name 跳过时不得发出任何 input 命令：${shell.commands}",
                 shell.commands.none { it.startsWith("input ") },
             )
-            // 旧编号已作废（latest 是刚读回的新画面，seen 已清空）
+            // 旧编号已作废（latest 是刚重新读取的新画面，seen 已清空）
             assertEquals("新画面-$name", phone.listed(0)?.label)
         }
 

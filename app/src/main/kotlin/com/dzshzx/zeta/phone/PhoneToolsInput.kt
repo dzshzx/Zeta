@@ -71,7 +71,7 @@ private fun PhoneTools.editableAt(
     return node
 }
 
-/** 把输入框的内容设成 [value]（[append] 时接在原有内容后面），设上了再读回来核对，对不上在 [notes] 里说。返回设没设上。 */
+/** 把输入框的内容设成 [value]（[append] 时接在原有内容后面），设上了再重新读取核对，对不上在 [notes] 里说。返回设没设上。 */
 private fun PhoneTools.setText(
     node: AccessibilityNodeInfo,
     value: String,
@@ -87,7 +87,7 @@ private fun PhoneTools.setText(
         node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
     }
         .getOrDefault(false)
-    // 读回来核对一下（提交前读：发送之类的提交会清空输入框）。密码框读不到真实内容，不核对
+    // 重新读取核对一下（提交前读：发送之类的提交会清空输入框）。密码框读不到真实内容，不核对
     if (done && !node.isPassword && runCatching { node.refresh() }.getOrDefault(false)) {
         val now = node.text?.toString()
         if (!textLanded(full, now, node.hintText?.toString())) {
@@ -142,7 +142,7 @@ private fun PhoneTools.paste(notes: MutableList<String>): String? {
         rootError("input -d $display keyevent 279")?.let {
             return it
         }
-    // 剪贴板空着、或者锁屏时应用读不到剪贴板，粘贴什么也不发生，也不报错：读回来看看
+    // 剪贴板空着、或者锁屏时应用读不到剪贴板，粘贴什么也不发生，也不报错：重新读取核对一下
     if (
         focused != null &&
             runCatching { focused.refresh() }.getOrDefault(false) &&

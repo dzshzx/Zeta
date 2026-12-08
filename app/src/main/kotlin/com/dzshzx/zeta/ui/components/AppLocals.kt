@@ -47,7 +47,7 @@ val LocalOptionalPlatform = compositionLocalOf<PlatformCoordinator?> { null }
 /** 是否自动加载回答中的网络图片（未提供完整运行时时默认 false，由用户点按确认）。 */
 val LocalAutoLoadRemoteImages = compositionLocalOf { false }
 
-/** 唯一统一中枢桥接（在未装配桥接的纯离线单测中可为 null）。 */
+/** 唯一统一中枢桥接（在未装配桥接的纯离线单元测试中可为 null）。 */
 val LocalHubBridge = compositionLocalOf<HubBridge?> { null }
 
 /** SSH 密钥库与主机探测入口。 */

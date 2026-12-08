@@ -6,7 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// listArtifacts 是这个会话的工件；工具没有工件或还没有会话号时是空的。
+// listArtifacts 是这个会话的产物；工具没有产物或还没有会话号时是空的。
 func (c *Conversation) listArtifacts() []sessionproto.ArtifactInfo {
 	artifacts := c.tool().Artifacts
 	if c.session == "" || artifacts == nil {

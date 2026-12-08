@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// testEchoBridge 是用于测试进程内桥接的轻量替身：打印一条 init，之后回显收到的每行，收到 end_session 时退出。
+// testEchoBridge 是用于测试进程内桥接的轻量模拟桥：打印一条 init，之后回显收到的每行，收到 end_session 时退出。
 func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, `{"type":"system","subtype":"init","session_id":"agy-sess-1","permissionMode":"default","args":%q}`+"\n", strings.Join(args, " "))
 	done := make(chan struct{})

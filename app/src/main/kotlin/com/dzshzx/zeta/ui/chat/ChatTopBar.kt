@@ -218,7 +218,7 @@ internal fun AgentModelPill(
     }
 }
 
-/** Agent / 模型下拉菜单的公共锚点容器，收口展开状态、懒加载菜单项与 [AnchoredMenu]。 */
+/** Agent / 模型下拉菜单的公共锚点容器，统一管理展开状态、懒加载菜单项与 [AnchoredMenu]。 */
 @Composable
 private fun AgentModelMenuBox(
     conversation: Conversation,

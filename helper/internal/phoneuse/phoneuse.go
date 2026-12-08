@@ -34,7 +34,7 @@ const (
 	maxJSONRPCLineBytes       = 16 << 20
 )
 
-// Options 是启动 zeta-phone-use 时的运行选项，便于单测注入环境变量、路径与重试时长。
+// Options 是启动 zeta-phone-use 时的运行选项，便于单元测试注入环境变量、路径与重试时长。
 type Options struct {
 	Version            string
 	Argv0              string
@@ -371,7 +371,7 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 	}
 }
 
-// fetchToolsOnce 仅在缓存文件尚未落盘且核心恰好在线时，用短超时拉取一次工具定义并落盘，不拉起孤立核心。
+// fetchToolsOnce 仅在缓存文件尚未写入磁盘且核心恰好在线时，用短超时拉取一次工具定义并保存，不拉起孤立核心。
 func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool) {
 	conn, _, err := core.DialExisting(s.paths)
 	if err != nil {

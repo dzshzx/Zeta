@@ -16,7 +16,7 @@ import (
 
 // 协同工作板看板订阅（conv.swarm）、慢变状态刷新（conv.state.swarm）与更早帖子分页（conv.swarm_earlier）：
 // 客户端发 conv.swarm {watch: true} 后先推整份快照（默认最新 200 条帖子与省略条数），
-// 之后在有人看着时按轮询节奏检查落盘，只推增量或变化；取消订阅、放开对话或断开连接时自动停看。
+// 之后在有人看着时按轮询节奏检查磁盘状态，只推增量或变化；取消订阅、放开对话或断开连接时自动停看。
 
 const (
 	swarmSnapshotWindow      = 200
@@ -25,7 +25,7 @@ const (
 	defaultSwarmPoll         = 3 * time.Second
 	defaultSwarmWatchPoll    = time.Second
 	// defaultSwarmIdlePoll：没有成员在干活时，成员只会被不经协调者输出流的事唤醒（比如它自己的后台任务做完），
-	// 这时落盘轮询是发现它醒来的唯一途径，只影响任务数、活动状态这些计数晚几秒更新，所以放慢。
+	// 这时磁盘轮询是发现它醒来的唯一途径，只影响任务数、活动状态这些计数晚几秒更新，所以放慢。
 	defaultSwarmIdlePoll = 10 * time.Second
 )
 
@@ -88,7 +88,7 @@ type swarmHost struct {
 	onSnapshot  func(*sessionproto.SwarmSnapshot)
 }
 
-// swarmObserver 管一个对话的协同工作板慢变状态、看板订阅者与统一的落盘轮询定时器，只在对话的 goroutine 里读写。
+// swarmObserver 管一个对话的协同工作板慢变状态、看板订阅者与统一的磁盘轮询定时器，只在对话的 goroutine 里读写。
 type swarmObserver struct {
 	host     swarmHost
 	state    *sessionproto.SwarmState
@@ -134,13 +134,13 @@ func (s *swarmObserver) readSnapshot() *sessionproto.SwarmSnapshot {
 	return read(session)
 }
 
-// refreshOnly 从落盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 onChanged 和轮询启停）。
+// refreshOnly 从磁盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 onChanged 和轮询启停）。
 func (s *swarmObserver) refreshOnly() bool {
 	s.readGen++
 	return s.applySnapshot(s.readSnapshot())
 }
 
-// refresh 从落盘刷新 swarm 状态，变化时通知主对话并同步轮询状态。
+// refresh 从磁盘刷新 swarm 状态，变化时通知主对话并同步轮询状态。
 func (s *swarmObserver) refresh() {
 	if s.refreshOnly() && s.host.onChanged != nil {
 		s.host.onChanged()
@@ -154,7 +154,7 @@ func (s *swarmObserver) processEnded() {
 	s.refresh()
 }
 
-// observeAssistant 记录新发起的 swarm 相关工具调用并在有落盘时顺手刷新。
+// observeAssistant 记录新发起的 swarm 相关工具调用并在磁盘有记录时顺手刷新。
 func (s *swarmObserver) observeAssistant(m *transcript.Message) {
 	if s.host.reader == nil || s.host.reader() == nil || m == nil {
 		return
@@ -176,7 +176,7 @@ func (s *swarmObserver) observeAssistant(m *transcript.Message) {
 	}
 }
 
-// observeUser 在 swarm 相关工具调用返回结果后立即刷新落盘状态（第一次 swarm 调用完成后落盘目录已存在）。
+// observeUser 在 swarm 相关工具调用返回结果后立即刷新磁盘状态（第一次 swarm 调用完成后对应目录已存在）。
 func (s *swarmObserver) observeUser(m *transcript.Message) {
 	if s.host.reader == nil || s.host.reader() == nil || m == nil || len(s.toolIDs) == 0 {
 		return
@@ -194,7 +194,7 @@ func (s *swarmObserver) observeUser(m *transcript.Message) {
 }
 
 // watch：客户端 client 开始（watch 为真）或停止订阅当前对话的协同工作板。
-// 开始时先同步读一次落盘并推整份快照，随后由单条轮询线按节奏刷新；再发一次 watch:true 从整份重推。
+// 开始时先同步读一次磁盘并推整份快照，随后由单条轮询线按节奏刷新；再发一次 watch:true 从整份重推。
 func (s *swarmObserver) watch(client int, watch bool) error {
 	if !watch {
 		s.unwatch(client)
@@ -222,8 +222,8 @@ func (s *swarmObserver) stopPoll() {
 	s.interval = 0
 }
 
-// pollInterval 返回当前应采用的 swarm 落盘轮询间隔：
-// 有看板订阅者时用看板高频间隔；否则在已有落盘 swarm 且进程存活或有客户端看着时用低频间隔，
+// pollInterval 返回当前应采用的 swarm 磁盘轮询间隔：
+// 有看板订阅者时用看板高频间隔；否则在磁盘已有 swarm 记录且进程存活或有客户端看着时用低频间隔，
 // 其中有客户端拿着、没有成员在干活、协调者也没在回答时再放慢到空闲间隔；其余情况停轮询。
 // 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
 func (s *swarmObserver) pollInterval() (time.Duration, bool) {
@@ -309,7 +309,7 @@ func (s *swarmObserver) readAsync() {
 	}()
 }
 
-// applySnapshot 用最新落盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
+// applySnapshot 用最新磁盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
 // 慢变状态有变化时返回 true。
 func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
 	next := snap.State()
@@ -501,7 +501,7 @@ func lastBoardPostTime(msgs []sessionproto.SwarmMessage) string {
 	return fallback
 }
 
-// startSwarmEarlier 校验参数并在 Pending 中读取落盘切片，不阻塞同一连接上的后续请求。
+// startSwarmEarlier 校验参数并在 Pending 中读取磁盘切片，不阻塞同一连接上的后续请求。
 func startSwarmEarlier(c *Conversation, r request) (any, error) {
 	if r.BeforeSeq <= 0 {
 		return nil, errors.New("缺 beforeSeq")

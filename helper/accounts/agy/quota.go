@@ -19,7 +19,7 @@ import (
 
 const usageQueryTimeout = 25 * time.Second
 
-// UsageCommandFunc 执行 `agy usage --json` 并返回标准输出；单测可替换。
+// UsageCommandFunc 执行 `agy usage --json` 并返回标准输出；单元测试可替换。
 var UsageCommandFunc = defaultUsageCommand
 
 func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {

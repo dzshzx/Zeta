@@ -21,7 +21,7 @@ const (
 	CodeNoLogin         = clilogin.CodeNoLogin
 )
 
-// 登录各步的时限；单测调短。
+// 登录各步的时限；单元测试调短。
 var (
 	loginURLWait    = clilogin.DefaultURLWait
 	loginCodeWait   = clilogin.DefaultCodeWait
@@ -34,7 +34,7 @@ var (
 	anyHTTPSURL   = regexp.MustCompile(`https://\S+`)
 )
 
-// LoginCommandFunc 生成执行 `agy acp --login` 的子进程；单测可替换。
+// LoginCommandFunc 生成执行 `agy acp --login` 的子进程；单元测试可替换。
 var LoginCommandFunc = defaultLoginCommand
 
 func defaultLoginCommand(home string) *exec.Cmd {

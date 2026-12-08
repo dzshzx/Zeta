@@ -266,8 +266,8 @@ func (v *vd) writePrefs(text string) {
 	v.androidIn(fmt.Sprintf("am force-stop %[1]s; cat > %[2]s; am force-stop %[1]s", v.pkg, v.prefsFile()), []byte(text))
 }
 
-// writeHubPrefs 写回测试版的中枢设置文件：文件已存在时原地写以保留属主与 SELinux 标签；
-// 尚不存在时以 run-as 创建 files/hub/zeta.json，确保属主与应用一致。
+// writeHubPrefs 写回测试版的中枢设置文件：文件已存在时原地写以保留所有者与 SELinux 标签；
+// 尚不存在时以 run-as 创建 files/hub/zeta.json，确保所有者与应用一致。
 func (v *vd) writeHubPrefs(data []byte) {
 	cmd := fmt.Sprintf(
 		`am force-stop %[1]s; if [ -f %[2]s ]; then cat > %[2]s; else run-as %[1]s sh -c 'mkdir -p files/hub && cat > files/hub/zeta.json'; fi; am force-stop %[1]s`,

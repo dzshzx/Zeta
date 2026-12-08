@@ -512,9 +512,9 @@ type activeTaskSnap struct {
 	revivedAt time.Time
 }
 
-// reconcileActiveTasksAfterTurn 在 session/prompt 结束后收口仍停留在 activeTasks 中的子代理任务，
+// reconcileActiveTasksAfterTurn 在 session/prompt 结束后结清仍停留在 activeTasks 中的子代理任务，
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
-// 对刚派发尚未落盘、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责收口。
+// 对刚派发尚未写入文件、刚被 send_message 唤醒或仍在后台运行的异步子代理保持跟踪，由异步轮询负责结束。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {
 	var (
 		snaps  []activeTaskSnap
@@ -588,7 +588,7 @@ func stoppedTaskSummary(prog agystore.SubagentProgress) string {
 }
 
 // applySubagentKill 在本会话的 manage_subagents kill / kill_all 成功后结束被终止的后台任务（kill 连同后代一起终止）。
-// 被终止的子代理不会写下终态回复，不在这里收口的话只能等轮询从父会话记录里读到终止结果。
+// 被终止的子代理不会写下终态回复，不在这里标记结束的话只能等轮询从父会话记录里读到终止结果。
 // 成没成和读父会话记录的那边（agystore 的 parentSubagentEnds）认同一句：结果文字带来了就看 agystore.KillSucceeded，
 // 没带来时（ACP 不一定带结果文字）按没报失败算，说没成的留给轮询按记录定。
 func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {

@@ -20,7 +20,7 @@
 - 标准输入的用户消息可携带 `uuid`，即该消息在会话记录中的 `uuid`；标准输出包含 `command_lifecycle`（`queued` / `started` / `completed` / `cancelled`）。
 - 会话记录的 `parentUuid` 不是单链（并行工具调用会分叉），从末尾单向回溯会漏步骤。
 - `rewind_conversation` 将会话截断到某条用户消息之前（`target_message_uuid`），会话 ID 不变，支持截断第一条。须携带 `last_seen_user_message_uuid`，否则目标之后有新轮次会返回 `stale_target`。截断失败也可能回 `success`，须检查 `rewound` 与 `reason`。记录文件只追加一行 `last-prompt`（`explicit`、`rewound`、`cutUuid`），旧内容仍在文件里，读历史时须据此裁剪。不使用隐藏参数 `--resume-session-at`（它不写裁剪标记）。
-- `--resume <id> --fork-session` 的新会话在收到首条消息时才落盘记录，`--name` 指定标题。
+- `--resume <id> --fork-session` 的新会话在收到首条消息时才写入记录文件，`--name` 指定标题。
 
 ### 模型、权限模式与默认值（2.1.328–329）
 - **续接模型**：`--resume`（含 `--fork-session`）不带 `--model` 时沿用记录里的模型；`--model default` 强制使用内置默认模型（覆盖 `settings.json` 与记录）；思考强度不自动恢复。记录里的模型下线时仍会尝试，API 拒绝后可用 `set_model` 切换（`helper/tests/contract/resume`）。终端里用 `/model` 切过的模型不会自动恢复，仅在记录中留下一句 `Set model to …`，核心读历史时（`helper/claudestore/timeline.go` 与 `helper/internal/sessions/history.go`）据此提取 `switched_model`，由 Zeta 启动进程时显式传入。

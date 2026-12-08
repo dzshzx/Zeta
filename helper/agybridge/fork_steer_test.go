@@ -22,7 +22,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	h.b.opts.Resume = srcSID
 	h.b.opts.ForkSession = true
 	h.b.title = "分支 · 原对话"
-	// 模拟 agy acp 在 session/fork 时创建的 brain/<forkSID> 目录，以便 WriteZetaMeta 落盘。
+	// 模拟 agy acp 在 session/fork 时创建的 brain/<forkSID> 目录，以便 WriteZetaMeta 写入文件。
 	if err := os.MkdirAll(filepath.Join(h.b.agyDir, "brain", forkSID), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 		t.Fatalf("initialize 应声明 interrupt_send_now_v1，实际 %v", caps)
 	}
 
-	// 核对 zeta-meta.json 落盘标题与继承模型
+	// 核对 zeta-meta.json 保存的标题与继承模型
 	meta := agystore.ReadZetaMeta(h.b.agyDir, forkSID)
 	if meta.Title != "分支 · 原对话" || meta.Model != "gemini-inherited" || meta.Effort != "high" {
 		t.Fatalf("fork 会话元数据不对：%+v", meta)
@@ -372,7 +372,7 @@ func TestSteerCancelDuringDualPrompt(t *testing.T) {
 		t.Fatalf("取消后 stop_reason = %v，期望 cancelled", res["stop_reason"])
 	}
 
-	// 取消收口后，后续新消息应正常启动新轮次
+	// 取消结束后，后续新消息应正常启动新轮次
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-3", "message": map[string]any{"content": "下一轮"}})
 	p3Req := h.waitACP("P3 session/prompt", func(m bridgekit.RPCMessage) bool { return m.Method == "session/prompt" })
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": p3Req.ID, "result": map[string]any{"stopReason": "end_turn"}})

@@ -71,8 +71,8 @@ type Conversation struct {
 	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
 	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
-	swarm              swarmObserver      // 协同工作板慢变状态、看板订阅与统一落盘轮询（见 swarm.go）
-	liveUsage          liveUsageState     // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
+	swarm              swarmObserver      // 协同工作板慢变状态、看板订阅与统一磁盘轮询（见 swarm.go）
+	liveUsage          liveUsageState     // 磁盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
 	steeringUUID       string
 	recalled           *outgoing
@@ -159,7 +159,7 @@ type Options struct {
 	ImageRefs bool `json:"image_refs"`
 	// ItemAppend：推给这个客户端的 conv.items 对流式增长的文本/思考只发追加增量（append）
 	ItemAppend bool `json:"item_append"`
-	// Away：这个客户端当前不在前台观看对话；全部持有者都 Away 时放宽流式推送间隔并暂停落盘实时用量轮询
+	// Away：这个客户端当前不在前台观看对话；全部持有者都 Away 时放宽流式推送间隔并暂停磁盘实时用量轮询
 	Away bool `json:"away"`
 	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
 	LeanSteps bool `json:"lean_steps"`

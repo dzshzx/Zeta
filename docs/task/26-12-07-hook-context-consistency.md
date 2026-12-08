@@ -14,7 +14,7 @@
 
 - **现状**：agy 1.5.21 实测：hook 输出的 `injectSteps` 会写成会话记录中的一步，读取历史记录时可正常显示（`helper/agystore/transcript.go` 的 `parseHookStep`）；但 ACP 的 `session/update` 不包含这一步，导致对话进行中看不到、重开对话后才出现。实测确认该步在回答第一段内容到达前已写入记录，且只在新会话第一轮出现（恢复已有会话时 hook 不再运行）。
 - **做法**：`helper/agybridge` 在新会话第一轮收到第一段内容时读取一次记录，读到则发送 `system`/`hook_context` 事件，未读到则在整轮结束时补读一次；核心收到后参照 `helper/conv/hookcontext.go` 的 `addHookContext` 添加提示条目。
-- **验收**：Antigravity 新会话首轮进行中即可看到 SessionStart hook 注入提示，重开历史后不重复出现，单测覆盖首段读到与轮尾补读两条路径。
+- **验收**：Antigravity 新会话首轮进行中即可看到 SessionStart hook 注入提示，重开历史后不重复出现，单元测试覆盖首段读到与轮尾补读两条路径。
 
 ## 超长 hook 附加上下文一致化
 

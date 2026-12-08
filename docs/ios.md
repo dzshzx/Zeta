@@ -58,7 +58,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 界面位于 `ios/Zeta/Views/Composer/`，数据来自中枢 `conversations` 中前台对话（`foreground_conv_id`）的 `composer`（共享的草稿、模型菜单、斜杠命令、排队与用量规则见 `docs/core.md`）：
 
-- 文本与光标：输入框文本由 Swift 托管，每次修改经 `composer.draft` 同步给中枢（光标按 UTF-16 计算）；中枢回写文本时递增 `rev`，界面据此刷新。草稿约每秒自动保存，切换对话或退后台时立即落盘。
+- 文本与光标：输入框文本由 Swift 托管，每次修改经 `composer.draft` 同步给中枢（光标按 UTF-16 计算）；中枢回写文本时递增 `rev`，界面据此刷新。草稿约每秒自动保存，切换对话或退后台时立即写入磁盘。
 - 附件与拍照：通过 `PhotosPicker`（进程外选择，无需相册权限，HEIC 等格式先转 JPEG）、`fileImporter` 与 `UIImagePickerController`（需相机权限）写入 App 临时目录后交给 `composer.attach`。
 - 工具与启动项：新对话开始前在输入栏上方展示工具胶囊与「启动项」按钮（`LaunchButton`）。
 

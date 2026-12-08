@@ -114,7 +114,7 @@ class SessionList(
 
     /**
      * 移动会话 [session] 到目标组（[targetPinned] 决定置顶或对话组）里 [target] 的上面或下面（[target]
-     * 为空表示移入当前为空的目标组，或放到目标组首位）。 先乐观更新本地列表与置顶集合，再经中枢 `move` 落盘；新顺序由中枢算好推来。
+     * 为空表示移入当前为空的目标组，或放到目标组首位）。 先乐观更新本地列表与置顶集合，再经中枢 `move` 保存；新顺序由中枢算好推来。
      */
     fun move(
         session: SessionSummary,

@@ -117,7 +117,7 @@ type DraftBook struct {
 	after     func(time.Duration, func())
 
 	records map[string]drafts.Draft
-	images  map[string][]byte // 主循环维护的待落盘图片字节（按内容哈希，随 records 裁剪）
+	images  map[string][]byte // 主循环维护的待保存图片字节（按内容哈希，随 records 裁剪）
 	live    map[string]DraftSnapshot
 	liveOn  map[string]string
 	// key 是当前正打开对话的草稿键（空表示不存）；sig 是上次记录时的签名；
@@ -443,7 +443,7 @@ func checkMissingPaths(paths []string, check func(string) (hostlink.PathKind, er
 	return missing
 }
 
-// Leave 离开对话时收起内存快照并立即排盘写下尚未落盘的变更。
+// Leave 离开对话时收起内存快照并立即排盘写下尚未保存的变更。
 func (b *DraftBook) Leave(key, backend string, snap DraftSnapshot, now time.Time) {
 	if key != "" && key == b.dropped {
 		b.dropped = ""
@@ -585,7 +585,7 @@ func (b *DraftBook) FlushAsync(extra map[string][]byte) (wait func()) {
 	return b.Wait
 }
 
-// FlushSync 立即写完当前草稿并阻塞直到落盘结束（关窗退出时调用）。
+// FlushSync 立即写完当前草稿并阻塞直到写入磁盘结束（关窗退出时调用）。
 func (b *DraftBook) FlushSync() {
 	b.clearSchedule()
 	if b.scheduleSave(nil) {

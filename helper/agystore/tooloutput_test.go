@@ -174,7 +174,7 @@ func TestFindSubagentsByCallsParallelTruncatedClaimed(t *testing.T) {
 		`{"name":"invoke_subagent","args":{"Role":"\"C\"","TypeName":"\"self\"","Prompt":` + agyTruncatedArg(longC) + `}}]}`
 	user := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"分头查"}`
 
-	// 只写到 A 的结果：B 刚报完成，结果还没落盘
+	// 只写到 A 的结果：B 刚报完成，结果还没写入文件
 	writeTestTranscript(t, agyDir, sid, user, planner, receipt(2, childA))
 	if got, _ := findByCall(agyDir, sid, "B", "self", longB, map[string]bool{childA: true}); got != "" {
 		t.Fatalf("B 的结果没落盘时不该认成别的子代理：%q", got)

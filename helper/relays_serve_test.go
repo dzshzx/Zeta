@@ -292,7 +292,7 @@ func mapsEqual(a, b map[string]any) bool {
 }
 
 // tmux 窗口里接回会话（desk 的 runResume）：走中转时带 --settings，交互 shell 的环境里自己配了 ANTHROPIC_BASE_URL 时不带。
-// 这里用 bash -c 代替 -ic（不读测试机的 ~/.bashrc），claude 换成报参数的替身。
+// 这里用 bash -c 代替 -ic（不读测试机的 ~/.bashrc），claude 换成打印参数的模拟脚本。
 func TestResumeCommandRelaySettings(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$*\"\n"), 0o755); err != nil {

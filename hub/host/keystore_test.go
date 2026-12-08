@@ -20,7 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// memProbeServer 是用于验证 KeyStoreResolver 与两步 TOFU 探测的进程内 SSH 测试桩（只经 127.0.0.1 回环建连，不起任何子进程）。
+// memProbeServer 是用于验证 KeyStoreResolver 与两步 TOFU 探测的进程内 SSH 模拟服务（只经 127.0.0.1 回环建连，不起任何子进程）。
 type memProbeServer struct {
 	listener     net.Listener
 	hostKey      ssh.Signer
@@ -215,7 +215,7 @@ type keyStoreProfile struct {
 	wantOwnUnavailFn func(err error) string
 }
 
-// 用进程内 SSH 测试桩一次覆盖 Android 与 iOS 两端共用 KeyStoreResolver 的认证解析、错误文案与两步 TOFU 原语。
+// 用进程内 SSH 模拟服务一次覆盖 Android 与 iOS 两端共用 KeyStoreResolver 的认证解析、错误文案与两步 TOFU 原语。
 func TestKeyStoreResolverAndTwoStepTOFUForAndroidAndIOS(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 

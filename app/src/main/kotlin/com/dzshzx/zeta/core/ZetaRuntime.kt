@@ -11,9 +11,9 @@ import java.io.File
 
 /**
  * 应用启动处的纯模块装配容器：只持有并装配各自独立的深度模块（[deviceSettings]、[conversations]、
- * [sessionList]、[drafts]、[prompts]、[accounts]、[platform]、[host]、[bridge]），不提供任何薄转发门面方法。
+ * [sessionList]、[drafts]、[prompts]、[accounts]、[platform]、[host]、[bridge]），不提供任何薄转发包装方法。
  *
- * 界面、服务、广播接收器与单测均按需直接取用自己真正依赖的单个模块。
+ * 界面、服务、广播接收器与单元测试均按需直接取用自己真正依赖的单个模块。
  */
 class ZetaRuntime
 internal constructor(

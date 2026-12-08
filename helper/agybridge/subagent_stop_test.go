@@ -46,7 +46,7 @@ func taskNotifications(t *testing.T, out *bytes.Buffer) map[string]map[string]an
 func TestPolledStoppedSubagentFinishesAtOnce(t *testing.T) {
 	var out bytes.Buffer
 	b := newStopTestBridge(&out)
-	// killed 立即收口，failed 先留一次确认窗口再收口，避免刚报错就被 send_message 唤醒或写入新步骤时误判
+	// killed 立即结束，failed 先留一次确认窗口再结束，避免刚报错就被 send_message 唤醒或写入新步骤时误判
 	b.applyPolledProgress(stopTaskA, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentFailed, Error: "NOT_FOUND (code 404): Requested entity was not found."})
 	b.applyPolledProgress(stopTaskB, agystore.SubagentProgress{Known: true, Stopped: agystore.SubagentKilled})
 	if b.activeTasks[stopTaskA] == nil {
@@ -187,7 +187,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 	h.b.SetNowFunc(func() time.Time { return now })
 	h.b.RunOnLoop(func() { h.b.asyncPollInterval = time.Hour })
 
-	// 预先写入子代理已完成的记录，确保第 1 轮结束后任务会正常收口为 completed
+	// 预先写入子代理已完成的记录，确保第 1 轮结束后任务会正常标记为 completed
 	childTranscript := agystore.TranscriptPath(agyDir, childID)
 	if err := os.MkdirAll(filepath.Dir(childTranscript), 0o755); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatalf("第 1 轮结束且子代理已答完时 activeTasks 应清空，实际 %d", activeAfterTurn1)
 	}
 
-	// 第 2 轮：send_message 唤醒已完成的子代理，协调者随后 end_turn；宽限窗口内不应被 reconcile 误收口
+	// 第 2 轮：send_message 唤醒已完成的子代理，协调者随后 end_turn；宽限窗口内不应被 reconcile 误判结束
 	now = now.Add(5 * time.Second)
 	h.sendStdin(map[string]any{"type": "user", "uuid": "u-2", "message": map[string]any{"content": "wake"}})
 	p2 := h.waitACP("p2", func(m bridgekit.RPCMessage) bool {
@@ -260,7 +260,7 @@ func TestSendMessageRevivesCompletedAndFailedSubagent(t *testing.T) {
 		t.Fatalf("send_message 唤醒后在宽限窗口内应保持活跃跟踪")
 	}
 
-	// 验证旧报错在唤醒宽限窗口内不误判失败，超过宽限期仍无新步骤时再收口为 failed
+	// 验证旧报错在唤醒宽限窗口内不误判失败，超过宽限期仍无新步骤时再标记为 failed
 	oldErrAt := now.Add(-2 * time.Second)
 	h.b.RunOnLoop(func() {
 		h.b.applyPolledProgress(childID, agystore.SubagentProgress{

@@ -48,7 +48,7 @@ type (
 func CloneSwarm(s *SwarmState) *SwarmState { return sessionproto.CloneSwarm(s) }
 
 // ---------------------------------------------------------------------------
-// 落盘 JSON 解析结构与缓存
+// 磁盘 JSON 解析结构与缓存
 // ---------------------------------------------------------------------------
 
 type rawSwarmAnchor struct {
@@ -180,7 +180,7 @@ type swarmReaderMetrics struct {
 	derivedRebuilds  int
 }
 
-// SwarmReader 是 Antigravity 原生 swarm 落盘状态的只读读取器。并发安全。
+// SwarmReader 是 Antigravity 原生 swarm 磁盘状态的只读读取器。并发安全。
 type SwarmReader struct {
 	mu              sync.Mutex
 	now             func() time.Time

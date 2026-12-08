@@ -236,7 +236,7 @@ wait
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	// 等事件（stdout 打印 ready 且 3 个 PID 都落盘），不硬编码 sleep
+	// 等事件（stdout 打印 ready 且 3 个 PID 都写入文件），不硬编码 sleep
 	rd := bufio.NewReader(p.Stdout)
 	line, err := rd.ReadString('\n')
 	if err != nil || strings.TrimSpace(line) != "ready" {

@@ -343,7 +343,7 @@ func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {
 		}
 	}
 
-	// 一旦拿到 session_id 再报错：会话已落盘，不再把首条消息放回 recalled。
+	// 一旦拿到 session_id 再报错：会话已写入文件，不再把首条消息放回 recalled。
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二次尝试"})
 	h.feed(c, l,
 		`{"type":"system","subtype":"init","session_id":"s-ok"}`,

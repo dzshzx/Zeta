@@ -109,7 +109,7 @@ func shown(f *fixture, text string) bool {
 	return slices.ContainsFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Value == text })
 }
 
-// 各配置页整页重读：打开、还没读回来时返回再打开，后一次先回来，前一次晚到的结果不盖掉它。
+// 各配置页整页重读：打开、还没返回结果时返回再打开，后一次先回来，前一次晚到的结果不盖掉它。
 func TestLateReloadOfAPageIsDropped(t *testing.T) {
 	for _, c := range []struct {
 		name, harness, method string
@@ -152,7 +152,7 @@ func TestLateReloadOfAPageIsDropped(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, Options{Harness: c.harness})
-			item := "fresh" // 读回什么：测试在执行前一次读取前换成 stale，当作它在早先的时刻读到的
+			item := "fresh" // 读取结果：测试在执行前一次读取前换成 stale，当作它在早先的时刻读到的
 			f.script(func(method string, _ map[string]any) (any, bool, error) {
 				switch method {
 				case c.method:

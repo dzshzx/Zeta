@@ -180,7 +180,7 @@ type timerKind int
 
 const (
 	timerOutOfTurnIdle      timerKind = iota // 轮外流没有新事件满了时限
-	timerMediaRecheck                        // 工具完成后复查落盘的图
+	timerMediaRecheck                        // 工具完成后复查写入磁盘的图
 	timerSwarmOutputRecheck                  // 协同工具完成后延迟补读记录输出
 )
 

@@ -87,7 +87,7 @@ func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge 
 	return &chatPane{convID: c.ConvID, src: c, list: list}
 }
 
-// leavePane 离开旧窗格时关闭其模态对话框并把草稿落盘。
+// leavePane 离开旧窗格时关闭其模态对话框并保存草稿。
 func (a *Page) leavePane(p *chatPane) {
 	if p == nil {
 		return

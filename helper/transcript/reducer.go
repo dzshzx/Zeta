@@ -524,13 +524,13 @@ func (r *Reducer) image(b Block, sessionFile, liveKey string) *Image {
 	return nil
 }
 
-// FinishTurn：一轮结束（或进程退出），把还显示为进行中的内容收口，去掉空的回答。keepRunningTools 用于载入历史后
+// FinishTurn：一轮结束（或进程退出），把还显示为进行中的内容结束掉，去掉空的回答。keepRunningTools 用于载入历史后
 // 还要接着跟读进程的情况：最后那几步其实还在跑。
 func (r *Reducer) FinishTurn(keepRunningTools bool) {
 	r.FinishTurnAt(keepRunningTools, 0)
 }
 
-// FinishTurnAt 同 FinishTurn，另带收口时刻 at（Unix 毫秒，0 表示未知），用来记被中断的工具调用结束时刻。
+// FinishTurnAt 同 FinishTurn，另带结束时刻 at（Unix 毫秒，0 表示未知），用来记被中断的工具调用结束时刻。
 func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 	kept := r.Items[:0]
 	for _, it := range r.Items {
@@ -554,7 +554,7 @@ func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 	r.Items = kept
 }
 
-// finishStep 收口一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。返回这步是否改过。
+// finishStep 结束一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。返回这步是否改过。
 func finishStep(s *Step, keepRunningTools bool, at int64) bool {
 	changed := s.Running
 	s.Running = false

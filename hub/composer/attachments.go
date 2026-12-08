@@ -157,7 +157,7 @@ type AttachmentSnapshot struct {
 }
 
 // Attachments 管理单个对话输入栏的待发文件、内联图片、缩图编码与上传队列。
-// 所有状态读写均在主循环执行，上传与缩图编码经 Runner 调度到后台并回主循环落盘状态。
+// 所有状态读写均在主循环执行，上传与缩图编码经 Runner 调度到后台并回主循环保存状态。
 type Attachments struct {
 	Images   []*InlineImage
 	Files    []*QueuedFile
@@ -493,7 +493,7 @@ func AttachmentsSignature(text string, images []*InlineImage, files []*QueuedFil
 	return DraftSignature(text, imageHashes, fileEntries)
 }
 
-// BuildAttachmentsDraft 构造一份落盘草稿记录（仅包含已上传或引用的文件）。
+// BuildAttachmentsDraft 构造一份待保存的草稿记录（仅包含已上传或引用的文件）。
 func BuildAttachmentsDraft(key, text string, at time.Time, images []*InlineImage, files []*QueuedFile) drafts.Draft {
 	var imgs []drafts.Image
 	for _, im := range images {

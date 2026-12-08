@@ -57,7 +57,7 @@ object Zeta {
         Device.sh("am force-stop $PKG\n$script\nam force-stop $PKG")
 
     /**
-     * 测试版停着时把它的数据文件 [path]（[DATA] 下）写成 [data]，[data] 为 null 时删掉。文件已在时原地写，保住属主与 SELinux 标签； 还没有时经
+     * 测试版停着时把它的数据文件 [path]（[DATA] 下）写成 [data]，[data] 为 null 时删掉。文件已在时原地写，保住所有者与 SELinux 标签； 还没有时经
      * run-as 以应用的身份建（连同目录）。返回时测试版是停着的。
      */
     fun putFile(path: String, data: ByteArray?) {

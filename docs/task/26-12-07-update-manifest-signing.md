@@ -13,4 +13,4 @@
   - 开工前先由维护者确认三项：验签落地前是否保留 `gh-proxy.com` 回退、是否与 Android 共用验签机制、以及是否评估 MSI 代码签名。
   - 在 `.github/workflows/release.yml` 的 `sign` 任务中用独立 Ed25519 私钥对 `update.json` 签名，桌面端（及按确认结果包含 Android）内置公钥验签。
   - 两端校验清单内安装包下载地址（`url`、`msiUrl`）时统一收紧为 `https://github.com/dzshzx/Zeta/releases/download/`（仅在测试覆盖开关下放行 `http://`，正式版清单地址继续固定为 `LatestURL` / `LATEST_URL`）。
-- **验收**：单测覆盖有效签名通过、篡改清单/伪造签名拒绝、非官方下载源拒绝以及测试开关放行；发版流程生成的 `update.json` 签名校验通过。
+- **验收**：单元测试覆盖有效签名通过、篡改清单/伪造签名拒绝、非官方下载源拒绝以及测试开关放行；发版流程生成的 `update.json` 签名校验通过。

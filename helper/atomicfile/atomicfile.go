@@ -1,4 +1,4 @@
-// Package atomicfile 提供同目录临时文件落盘后原子替换的写文件工具。
+// Package atomicfile 提供同目录临时文件同步写盘后原子替换的写文件工具。
 package atomicfile
 
 import (
@@ -13,7 +13,7 @@ func tempPath(path, token string) string {
 	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+token+".tmp")
 }
 
-// Write 先确保父目录存在（按 0700 创建），再以精确权限 mode 落盘并原子替换 path（含文件与父目录同步）。
+// Write 先确保父目录存在（按 0700 创建），再以精确权限 mode 同步写入并原子替换 path（含文件与父目录同步）。
 func Write(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

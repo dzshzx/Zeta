@@ -108,7 +108,7 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client, dev Device, cwd str
 }
 
 // SetLocal 修改设备本地偏好；当改动 autoCompact 且工具支持自动压缩且远端可用时，
-// 先同步写远端 settings.json 的 autoCompactEnabled，成功后再落盘本地，失败时两边都不改。
+// 先同步写远端 settings.json 的 autoCompactEnabled，成功后再保存到本地，失败时两边都不改。
 func SetLocal(
 	ctx context.Context,
 	core *coreapi.Client,

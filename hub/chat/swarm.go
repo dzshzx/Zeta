@@ -182,7 +182,7 @@ func SwarmRemoteNotice(backend, lang string) string {
 	return msgs.SwarmRemoteUnsupported()
 }
 
-// SwarmReadNotice 返回读取协同工作板落盘出错时的本地化提示；readError 为空时返回空串。
+// SwarmReadNotice 返回读取协同工作板磁盘文件出错时的本地化提示；readError 为空时返回空串。
 func SwarmReadNotice(readError string, stale, hasData bool, lang string) string {
 	detail := strings.TrimSpace(readError)
 	if detail == "" {
@@ -203,7 +203,7 @@ func (b SwarmBoard) RemoteNotice(lang string) string {
 	return SwarmRemoteNotice(b.Backend, lang)
 }
 
-// ReadNotice 在读取落盘出错（ReadError 非空）时返回按 lang 本地化的提示，否则返回空串。
+// ReadNotice 在读取磁盘文件出错（ReadError 非空）时返回按 lang 本地化的提示，否则返回空串。
 func (b SwarmBoard) ReadNotice(lang string) string {
 	return SwarmReadNotice(b.ReadError, b.Stale, len(b.Members) > 0 || len(b.Messages) > 0, lang)
 }
