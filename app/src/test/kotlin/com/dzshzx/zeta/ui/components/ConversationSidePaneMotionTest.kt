@@ -25,6 +25,7 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -155,6 +156,7 @@ class ConversationSidePaneMotionTest {
         compose.onRoot().performTouchInput { up() }
         advance(1000)
         assertTrue("抬手后仍停在收起处 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
+        assertFalse(revealed)
         assertEquals(0, opened + dismissed)
     }
 }

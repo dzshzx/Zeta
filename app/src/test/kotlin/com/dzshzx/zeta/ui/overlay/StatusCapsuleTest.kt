@@ -33,7 +33,7 @@ import org.junit.Test
 
 /** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。借截图测试的 Robolectric 环境，不出图；胶囊的样子和外部入口那种见 CapsuleShots。 */
 class StatusCapsuleTest : ShotTest() {
-    /** Zeta 里的对话展开后有“补充”和可点开的对话标题（外部入口操作手机时两样都没有，见 CapsuleShots.bridgeClient）。 */
+    /** Zeta 里的对话展开后有“补充”和可点开的对话标题。 */
     @Test
     fun conversationHasSupplementAndTitle() {
         Fixtures.readyRuntime(app)
@@ -48,6 +48,32 @@ class StatusCapsuleTest : ShotTest() {
         }
         compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
         compose.onNodeWithText("整理相册里的截图").assertExists()
+    }
+
+    /** 外部客户端（inZeta = false）展开后只有暂停和停止，不显示“补充”与可点开的对话标题。 */
+    @Test
+    fun bridgeClientOmitsSupplementAndTitle() {
+        Fixtures.readyRuntime(app)
+        val expanded =
+            CapsuleState().apply {
+                focus =
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "点按「截图」",
+                        thought = "电脑在操作 · 相册",
+                        title = "电脑在操作",
+                        inZeta = false,
+                    )
+                shown = true
+                this.expanded = true
+            }
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) { StatusCapsule(expanded, NoCapsuleControls) }
+        }
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertDoesNotExist()
+        compose.onNodeWithText("电脑在操作").assertDoesNotExist()
+        compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
+        compose.onNodeWithContentDescription(Strings.overlayStop()).assertExists()
     }
 
     /**

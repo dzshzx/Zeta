@@ -6,11 +6,13 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.Base64
 import java.util.Collections
 import kotlin.concurrent.thread
 import org.apache.sshd.common.config.keys.KeyUtils
 import org.apache.sshd.common.kex.KexProposalOption
 import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.util.buffer.ByteArrayBuffer
 import org.apache.sshd.server.Environment
 import org.apache.sshd.server.ExitCallback
 import org.apache.sshd.server.SshServer
@@ -28,13 +30,21 @@ class TestSshServer(
     val home: File,
     private val authorizedFingerprint: String = clientKey.fingerprint,
 ) : AutoCloseable {
+    // 用 MINA 自己生成 Ed25519 主机密钥：它经 BouncyCastle 认 Ed25519 密钥，认不出 JDK 的
+    private val hostKeyPair = KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256)
+
+    /** SSH 主机公钥（无算法前缀的纯 Base64，格式同 `client/sshlink/host.go` 的 `EncodeHostKey`）。 */
+    val hostKey: String =
+        Base64.getEncoder()
+            .encodeToString(
+                ByteArrayBuffer().apply { putRawPublicKey(hostKeyPair.public) }.compactData,
+            )
+
     private val server =
         SshServer.setUpDefaultServer().apply {
             host = "127.0.0.1"
             port = 0
-            // 和 OpenSSH 一样优先给 Ed25519 的主机密钥（用 MINA 自己生成：它经 BouncyCastle 认 Ed25519 密钥，认不出 JDK 的）
-            keyPairProvider =
-                KeyPairProvider.wrap(KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256))
+            keyPairProvider = KeyPairProvider.wrap(hostKeyPair)
             // 按指纹比：服务器自己按 OpenSSH 的线上格式编码收到的公钥，和 Zeta 拼的对得上才算
             setPublickeyAuthenticator { _, key, _ ->
                 KeyUtils.getFingerPrint(key) == authorizedFingerprint

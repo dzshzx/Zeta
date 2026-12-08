@@ -44,7 +44,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -67,21 +66,14 @@ class HubSessionBridgeTest {
     private val tempDir: File
         get() = tempDirRule.file
 
-    private lateinit var hubDir: File
-    private lateinit var assetsDir: File
-    private lateinit var key: SshKey
+    private val hubDir: File by lazy { File(tempDir, "hub").apply { mkdirs() } }
+    private val assetsDir: File by lazy { fakeHubAssets(tempDir, "session-bridge-test") }
+    private val key: SshKey by lazy { SshKey.generate("zeta-session-bridge-test") }
     private val clients = mutableListOf<ZetaHubClient>()
     private val transports = mutableListOf<InMemoryHubTransport>()
     private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val runtimes = mutableListOf<ZetaRuntime>()
-
-    @Before
-    fun setUp() {
-        hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir = fakeHubAssets(tempDir, "session-bridge-test")
-        key = SshKey.generate("zeta-session-bridge-test")
-    }
 
     @After
     fun tearDown() {
@@ -115,9 +107,6 @@ class HubSessionBridgeTest {
             )
         File(dir, "$id.jsonl").writeText(lines.joinToString("\n") + "\n")
     }
-
-    private fun probeHostKey(target: String): String =
-        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
     private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(key, assetsDir, dir, "Pixel-Bridge", realHelperAssets()).also(clients::add)
@@ -197,7 +186,7 @@ class HubSessionBridgeTest {
                 home = home1.path,
                 defaultCwd = home1.path,
                 via = RemoteHost.Via.Direct,
-                hostKey = probeHostKey(target1),
+                hostKey = srv1.hostKey,
                 connected = true,
             )
         val host2 =
@@ -208,7 +197,7 @@ class HubSessionBridgeTest {
                 home = home2.path,
                 defaultCwd = home2.path,
                 via = RemoteHost.Via.Direct,
-                hostKey = probeHostKey(target2),
+                hostKey = srv2.hostKey,
                 connected = true,
             )
         val badHost =

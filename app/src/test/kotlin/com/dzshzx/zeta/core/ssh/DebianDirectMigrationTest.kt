@@ -128,6 +128,7 @@ class DebianDirectMigrationTest {
             assertTrue(unknown.toString(), unknown is DebianDirectMigration.Outcome.ConfirmTrust)
             unknown as DebianDirectMigration.Outcome.ConfirmTrust
             assertFalse(unknown.mismatch)
+            assertEquals(server.hostKey, unknown.seenHostKey)
             assertTrue(keyStore.list().isEmpty())
             val actualHostKey = unknown.seenHostKey
 

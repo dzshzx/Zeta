@@ -5,7 +5,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import java.io.File
 
-// hub 测试共用的夹具：zeta-hub 程序路径、假资产目录、真实 zeta-hub 客户端与主机公钥探测。
+// hub 测试共用的夹具：zeta-hub 程序路径、假资产目录与真实 zeta-hub 客户端。
 
 /** Gradle 测试任务编出的 `zeta-hub`（路径经 `zeta.programs.zeta-hub` 传入）。 */
 internal fun hubBinary(): File =
@@ -54,32 +54,3 @@ internal fun realHubClient(
         },
         program = ::hubBinary,
     )
-
-/** 起一个临时 `zeta-hub` 探测 [target] 的主机公钥；[track] 登记这个客户端，供测试收尾时关掉。 */
-internal fun probeHubHostKey(
-    key: SshKey,
-    assetsDir: File,
-    tempDir: File,
-    target: String,
-    track: (ZetaHubClient) -> Unit,
-): String {
-    val probeClient =
-        realHubClient(
-                key = key,
-                assetsDir = assetsDir,
-                dir = File(tempDir, "probe-${System.nanoTime()}").apply { mkdirs() },
-                device = "Pixel-Probe",
-            )
-            .also(track)
-    val reply =
-        probeClient.probeCandidates(
-            target = target,
-            command = "echo ok",
-            linuxName = "zeta-test",
-            timeZone = "UTC",
-            trustedHostKeys = emptyList(),
-        )
-    val hostKey = checkNotNull(reply.hostKey) { "probe hostKey failed: ${reply.problem}" }
-    probeClient.shutdown()
-    return hostKey
-}

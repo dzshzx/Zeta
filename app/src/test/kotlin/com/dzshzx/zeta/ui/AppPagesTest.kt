@@ -41,7 +41,6 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * 整个应用（真的 MainActivity）里页面怎么打开、返回键怎么一层层退回聊天页：聊天里的裸命令 /permissions、/config， 通知深链（无障碍提醒带的
@@ -51,7 +50,6 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 class AppPagesTest {
     private val app: Application
@@ -185,19 +183,6 @@ class AppPagesTest {
         }
     }
 
-    /** 手机操作页的深链：返回先回设置首页，再回聊天页。 */
-    @Test
-    fun phoneLinkOpensThePhonePage() {
-        val phonePage = Strings.settingsPhoneTools()
-        await(greeting)
-        link("Phone")
-        on(phonePage)
-        back()
-        on(settingsHome, phonePage)
-        back()
-        on(greeting, settingsHome)
-    }
-
     /** 设置首页 › 手机 › 默认思考强度：点了进它的子页（不是在主机页上展开下拉），返回键一层层退回聊天页。 */
     @Test
     fun hostEffortIsASubPageAndBackUnwinds() {
@@ -206,6 +191,7 @@ class AppPagesTest {
             com.dzshzx.zeta.ui.settings.effortFooter(waiting = false, harness = Harnesses.CLAUDE)
         await(greeting)
         link("Phone")
+        on(Strings.settingsPhoneTools())
         back()
         on(settingsHome)
         compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()

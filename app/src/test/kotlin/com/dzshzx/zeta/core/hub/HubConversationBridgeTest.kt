@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.FocusCoordinator
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
@@ -53,7 +54,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -80,21 +80,14 @@ class HubConversationBridgeTest {
     private val tempDir: File
         get() = tempDirRule.file
 
-    private lateinit var hubDir: File
-    private lateinit var assetsDir: File
-    private lateinit var key: SshKey
+    private val hubDir: File by lazy { File(tempDir, "hub").apply { mkdirs() } }
+    private val assetsDir: File by lazy { fakeHubAssets(tempDir, "conv-bridge-test") }
+    private val key: SshKey by lazy { SshKey.generate("zeta-conv-bridge-test") }
 
     private val clients = mutableListOf<ZetaHubClient>()
     private val transports = mutableListOf<InMemoryHubTransport>()
     private val servers = mutableListOf<TestSshServer>()
     private val runtimes = mutableListOf<ZetaRuntime>()
-
-    @Before
-    fun setUp() {
-        hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir = fakeHubAssets(tempDir, "conv-bridge-test")
-        key = SshKey.generate("zeta-conv-bridge-test")
-    }
 
     @After
     fun tearDown() {
@@ -243,9 +236,6 @@ class HubConversationBridgeTest {
         wrapper.setExecutable(true)
     }
 
-    private fun probeHostKey(target: String): String =
-        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
-
     private fun buildTestEnv(
         scenarioLines: List<String>,
         wireDeviceBridge: Boolean = false,
@@ -263,7 +253,7 @@ class HubConversationBridgeTest {
                 home = home.path,
                 defaultCwd = home.path,
                 via = RemoteHost.Via.Direct,
-                hostKey = probeHostKey(target),
+                hostKey = srv.hostKey,
                 connected = true,
             )
         val allHosts = listOf(host)
@@ -562,29 +552,92 @@ class HubConversationBridgeTest {
     /** 换 Debian 环境时，桥只撤掉 [com.dzshzx.zeta.core.DeviceSettingsStore] 认定要靠 Debian 的主机上的对话登记。 */
     @Test
     fun droppingDebianEnvDetachesOnlyHostsTheHubPicks() {
-        val env =
-            buildTestEnv(
-                listOf("""{"title":"直连对话","steps":[{"text":"直连回复","chunk":4,"delay":10}]}"""),
+        val debianHost =
+            RemoteHost(
+                id = "r-deb0001",
+                customName = "经 Debian 主机",
+                target = "deb-box",
+                home = "/home/deb",
+                defaultCwd = "/home/deb",
+                via = RemoteHost.Via.Debian,
+                connected = true,
             )
+        val env = buildInMemoryEnv { transport ->
+            transport.onCall("new") {
+                buildJsonObject {
+                    put("ok", true)
+                    put("conv_id", "c-direct")
+                }
+            }
+        }
+        env.transport.setSnapshot(
+            StateWire(
+                seq = 1L,
+                devices =
+                    listOf(
+                        DeviceWire(
+                            id = env.host.id,
+                            name = env.host.customName.orEmpty(),
+                            customName = env.host.customName.orEmpty(),
+                            target = env.host.target,
+                            home = env.host.home,
+                            defaultCwd = env.host.defaultCwd,
+                            needsDebian = false,
+                        ),
+                        DeviceWire(
+                            id = debianHost.id,
+                            name = debianHost.customName.orEmpty(),
+                            customName = debianHost.customName.orEmpty(),
+                            target = debianHost.target,
+                            home = debianHost.home,
+                            defaultCwd = debianHost.defaultCwd,
+                            via = "debian",
+                            needsDebian = true,
+                        ),
+                    ),
+                backend = env.host.id,
+            ),
+        )
+        env.transport.requestSnapshot()
+        awaitMain(10_000L) {
+            env.runtime.deviceSettings.needsDebian(debianHost.id) &&
+                !env.runtime.deviceSettings.needsDebian(env.host.id)
+        }
         val conversations = env.runtime.conversations
         conversations.startNew()
         val directConv = conversations.current
-        directConv.send("测试直连")
-        awaitMain(20_000L) {
-            directConv.items.any { it is AnswerItem && it.text.contains("直连回复") } &&
-                !directConv.busy
+        assertEquals(env.host.id, directConv.backend)
+        env.bridge.flush()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-direct","backend":"r-conv0001","connected":true,"busy":false,"key":"k-direct","items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
+                    ),
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-deb","backend":"r-deb0001","session":"s-deb","title":"经 Debian","cwd":"/home/deb","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
+                    ),
+                ),
+            foregroundConvId = "c-direct",
+            deltaSeq = 2L,
+        )
+        awaitMain(10_000L) {
+            env.bridge.convIdOf(directConv) == "c-direct" &&
+                directConv.view.connected &&
+                conversations.parkedConversations.any { it.sessionId == "s-deb" }
         }
-        val convId = env.bridge.convIdOf(directConv)
-        assertNotNull(convId)
+        val debianConv = conversations.parkedConversations.single { it.sessionId == "s-deb" }
+        assertEquals("c-deb", env.bridge.convIdOf(debianConv))
 
-        // 直连主机不要靠 Debian：换环境后它的对话登记和当前对话都留着
+        // 直连主机不依赖 Debian：清掉 Debian 环境时只撤经 Debian 的对话，直连的对话登记和当前对话都留着
         conversations.dropConversations()
         env.bridge.flush()
+        assertEquals(null, env.bridge.convIdOf(debianConv))
         assertSame(directConv, conversations.current)
-        assertEquals(convId, env.bridge.convIdOf(directConv))
+        assertEquals("c-direct", env.bridge.convIdOf(directConv))
         assertTrue(directConv.view.connected)
 
-        // 桥照调用方给的判断撤登记：把这台算作要靠 Debian，它的对话登记就撤掉
+        // 桥按调用方给的判断撤登记：把直连主机算作要靠 Debian 时，它的对话登记也撤掉
         env.bridge.conversations.dropDebianConversations { it == env.host.id }
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(directConv))
@@ -780,10 +833,7 @@ class HubConversationBridgeTest {
     }
 
     /** Antigravity 对话的本对话全部放行：开关经中枢发出去，开着与否、模式清单照中枢推来的输入栏状态。 */
-    @Test
-    fun agyAllowAllFollowsHubComposerState() {
-        val env = buildTestEnv(emptyList())
-        val conversations = env.runtime.conversations
+    private fun assertAgyAllowAllFollowsHubComposerState(conversations: ConversationStore) {
         conversations.startNew()
         val conv = conversations.current
         awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 6 }
@@ -835,6 +885,7 @@ class HubConversationBridgeTest {
             reopened.items.any { it is AnswerItem && it.text.contains("重开后答复") } && !reopened.busy
         }
         assertEquals(sid, reopened.sessionId)
+        assertAgyAllowAllFollowsHubComposerState(conversations)
     }
 
     @Test

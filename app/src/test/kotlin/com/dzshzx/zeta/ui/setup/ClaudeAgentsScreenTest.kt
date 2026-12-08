@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -218,5 +219,39 @@ class ClaudeAgentsScreenTest : ShotTest() {
 
         // Codex 为 per_model（caps.effortLevels 为空），回退完整 6 档含极致
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+    }
+
+    @Test
+    fun claudeNewAgentEditorShowsFiveEffortChoices() {
+        val current = setUpEmptyAgents()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.setupAgentsNone()))
+
+        compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.setupAgentsEffort()).assertExists()
+        compose.onNodeWithText(Strings.setupAgentsEffort()).scrollIntoView()
+        compose.tap(Strings.setupAgentsEffort())
+
+        assertTrue(
+            compose
+                .onAllNodes(hasText(Strings.setupAgentsEffortFollow()) and IsPlaced)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        for (level in listOf("low", "medium", "high", "xhigh", "max")) {
+            compose.onNode(hasText(effortLabel(level)!!) and IsPlaced).assertExists()
+        }
+        compose.onAllNodes(hasText(effortLabel("ultra")!!) and IsPlaced).assertCountEquals(0)
     }
 }

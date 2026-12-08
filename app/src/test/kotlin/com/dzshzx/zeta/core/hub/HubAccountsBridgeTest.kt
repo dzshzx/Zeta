@@ -88,9 +88,6 @@ class HubAccountsBridgeTest {
         servers.clear()
     }
 
-    private fun probeHostKey(target: String): String =
-        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
-
     private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(
                 key,
@@ -170,7 +167,7 @@ class HubAccountsBridgeTest {
                 home = home.path,
                 defaultCwd = home.path,
                 via = RemoteHost.Via.Direct,
-                hostKey = probeHostKey(target),
+                hostKey = srv.hostKey,
                 connected = true,
             )
 

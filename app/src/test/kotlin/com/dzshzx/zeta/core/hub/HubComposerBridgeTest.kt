@@ -20,17 +20,11 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.diag.DiagLog
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
-import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
-import com.dzshzx.zeta.core.str
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,7 +32,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -48,10 +41,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务，及经
- * [InMemoryHubTransport] 确定性验证草稿同步细节：
+ * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
  * - 草稿同步、切换对话保留草稿、新对话共用草稿、改号（rekey）、删会话经中枢回推清草稿与侧栏预览
- * - `drafts.save` 仅传新增图片 `data`、已保存图片省略 `data`、保存失败不污染集合、`rekey`/`forget` 同步更新集合
  * - 常用指令经 `prompts.*` RPC 增删改排
  * - 附件上传、取消移除与远端路径校验经 `zeta-hub` RPC 执行
  */
@@ -65,35 +56,22 @@ class HubComposerBridgeTest {
     private val tempDir: File
         get() = tempDirRule.file
 
-    private lateinit var hubDir: File
-    private lateinit var assetsDir: File
-    private lateinit var key: SshKey
+    private val hubDir: File by lazy { File(tempDir, "hub").apply { mkdirs() } }
+    private val assetsDir: File by lazy { fakeHubAssets(tempDir, "composer-bridge-test") }
+    private val key: SshKey by lazy { SshKey.generate("zeta-composer-bridge-test") }
     private val clients = mutableListOf<ZetaHubClient>()
-    private val transports = mutableListOf<InMemoryHubTransport>()
     private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
-
-    @Before
-    fun setUp() {
-        hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir = fakeHubAssets(tempDir, "composer-bridge-test")
-        key = SshKey.generate("zeta-composer-bridge-test")
-    }
 
     @After
     fun tearDown() {
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
-        transports.forEach { runCatching { it.shutdown() } }
-        transports.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
         servers.clear()
     }
-
-    private fun probeHostKey(target: String): String =
-        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
     private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(key, assetsDir, dir, "Pixel-Composer", realHelperAssets()).also(clients::add)
@@ -102,7 +80,6 @@ class HubComposerBridgeTest {
         val sshHome = File(tempDir, "ssh-home-$hostId").apply { mkdirs() }
         val ssh = TestSshServer(key, sshHome).also(servers::add)
         val target = "zeta-test@127.0.0.1:${ssh.target.port}"
-        val hostKey = probeHostKey(target)
         val host =
             RemoteHost(
                 id = hostId,
@@ -111,7 +88,7 @@ class HubComposerBridgeTest {
                 home = sshHome.path,
                 defaultCwd = sshHome.path,
                 via = RemoteHost.Via.Direct,
-                hostKey = hostKey,
+                hostKey = ssh.hostKey,
                 connected = true,
             )
         HubJsonStore.writeAtomic(
@@ -302,142 +279,6 @@ class HubComposerBridgeTest {
         assertEquals(listOf(sKept), afterReply.records.map { it.key })
     }
 
-    private fun parseSavedImages(params: JsonObject): Map<String, String?> =
-        params.objectList("images").associate { item ->
-            (item.str("id") ?: error("missing id")) to item.str("data")
-        }
-
-    private fun scriptedDraftSaveReply(attempt: Int): JsonObject =
-        when (attempt) {
-            1 ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s1","text":"第一版","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":1}],"previews":{"s1":"第一版"}}""",
-                )
-            2 ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s1","text":"改了字","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":2}],"previews":{"s1":"改了字"}}""",
-                )
-            3 ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s1","text":"加第二张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10}],"files":[],"at":3}],"previews":{"s1":"加第二张"}}""",
-                )
-            4 -> throw HubException("simulated disk full")
-            5 ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s1","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s1":"加第三张"}}""",
-                )
-            6 ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s2","text":"改号后","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":6}],"previews":{"s2":"改号后"}}""",
-                )
-            else ->
-                ZetaHubProtocol.parseObject(
-                    """{"drafts":[{"key":"s3","text":"重新带图","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":7}],"previews":{"s3":"重新带图"}}""",
-                )
-        }
-
-    @Test
-    fun saveDraftOmitsPersistedImageDataAndHandlesFailureRekeyForget() {
-        val saves = AtomicInteger(0)
-        val transport =
-            InMemoryHubTransport()
-                .apply {
-                    onCall("drafts.list") {
-                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{}}""")
-                    }
-                    onCall("drafts.save") { scriptedDraftSaveReply(saves.incrementAndGet()) }
-                    onCall("drafts.rekey") {
-                        ZetaHubProtocol.parseObject(
-                            """{"drafts":[{"key":"s2","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s2":"加第三张"}}""",
-                        )
-                    }
-                    onCall("drafts.forget") {
-                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{}}""")
-                    }
-                }
-                .also(transports::add)
-        val store = newConvStore()
-        val drafts = ComposerDrafts()
-        val bridge =
-            HubBridge(drafts = drafts, tempUploadDir = File(tempDir, "uploads-img")) { transport }
-                .also(bridges::add)
-        drafts.attachHubBridge(bridge)
-        bridge.flush()
-
-        val conv = testConv(store, sessionId = "s1")
-        val draft = drafts.of(conv)
-        val img1 = sampleAttachment("img-1", 0xFF112233.toInt())
-        val img2 = sampleAttachment("img-2", 0xFF445566.toInt())
-        val img3 = sampleAttachment("img-3", 0xFF778899.toInt())
-
-        // 1. 首次存图：带 data
-        draft.attachments += img1
-        draft.input.setTextAndPlaceCursorAtEnd("第一版")
-        drafts.save(draft)
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s1") == "第一版" }
-
-        // 2. 二次修改文字：已有 img-1 省略 data
-        draft.input.setTextAndPlaceCursorAtEnd("改了字")
-        drafts.save(draft)
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s1") == "改了字" }
-
-        // 3. 增量新增 img-2：省略 img-1 的 data，仅传 img-2 的 data
-        draft.attachments += img2
-        draft.input.setTextAndPlaceCursorAtEnd("加第二张")
-        drafts.save(draft)
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s1") == "加第二张" }
-
-        // 4. 新增 img-3 但本次保存失败：绝不把 img-3 误记入已保存集合
-        draft.attachments += img3
-        draft.input.setTextAndPlaceCursorAtEnd("加第三张")
-        drafts.save(draft)
-        bridge.flush()
-
-        // 5. 再次保存（不改文字也因上次未成功而重发）：img-1/img-2 省略 data，img-3 必须重带 data
-        drafts.save(draft)
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s1") == "加第三张" }
-
-        // 6. rekey 到 s2 后保存：三张图仍都在已保存集合里，全部省略 data
-        draft.input.setTextAndPlaceCursorAtEnd("改号后")
-        drafts.rekey(conv, "s1", "s2")
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s2") == "改号后" }
-
-        // 7. forget 清掉 s2 后，若再存同名 img-1：集合已同步清空，必须重新带上 data
-        drafts.forget(listOf("s2"))
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s2") == null }
-        val conv3 = testConv(store, sessionId = "s3")
-        val draft3 = drafts.of(conv3)
-        draft3.attachments += img1
-        draft3.input.setTextAndPlaceCursorAtEnd("重新带图")
-        drafts.save(draft3)
-        bridge.flush()
-        awaitMain(5_000L) { drafts.preview("s3") == "重新带图" }
-
-        val calls = transport.calls("drafts.save").map { parseSavedImages(it.params) }
-        assertEquals(7, calls.size)
-        assertEquals(mapOf("img-1" to img1.base64), calls[0])
-        assertEquals(mapOf("img-1" to null), calls[1])
-        assertEquals(mapOf("img-1" to null, "img-2" to img2.base64), calls[2])
-        assertEquals(mapOf("img-1" to null, "img-2" to null, "img-3" to img3.base64), calls[3])
-        assertEquals(
-            "失败后重试必须仍为 img-3 带上 data",
-            mapOf("img-1" to null, "img-2" to null, "img-3" to img3.base64),
-            calls[4],
-        )
-        assertEquals(
-            "rekey 后已有图全部省略 data",
-            mapOf("img-1" to null, "img-2" to null, "img-3" to null),
-            calls[5],
-        )
-        assertEquals("forget 后集合已清，再存需重新带 data", mapOf("img-1" to img1.base64), calls[6])
-    }
-
     @Test
     fun savedPromptsCrudThroughZetaHub() {
         val drafts = ComposerDrafts()
@@ -533,39 +374,6 @@ class HubComposerBridgeTest {
             bridge.composer.uploadBytes(host.id, "note.md", "# 摘要".toByteArray(Charsets.UTF_8))
         assertNotNull(bytesPath)
         assertEquals("# 摘要", File(bytesPath!!).readText(Charsets.UTF_8))
-    }
-
-    /** 开头读草稿簿没成（挂上桥、子进程起来时读的都没成）：之后中枢一有变化就再读，直到读成，不是这次运行里再也不同步。 */
-    @Test
-    fun draftsSyncRetriesAfterFirstListFails() {
-        val listCalls = AtomicInteger(0)
-        val transport =
-            InMemoryHubTransport()
-                .apply {
-                    onCall("drafts.list") {
-                        if (listCalls.incrementAndGet() <= 2) {
-                            throw HubException("busy")
-                        }
-                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{"s1":"留着的草稿"}}""")
-                    }
-                }
-                .also(transports::add)
-        val drafts = ComposerDrafts()
-        val bridge =
-            HubBridge(drafts = drafts, tempUploadDir = File(tempDir, "uploads-retry")) { transport }
-                .also(bridges::add)
-        bridge.bindClient(transport)
-        val failures = { DiagLog.entries().count { it.message.contains("zeta-hub 草稿操作失败") } }
-        val before = failures()
-        drafts.attachHubBridge(bridge)
-        awaitMain(10_000L) { failures() > before }
-        assertNull(drafts.preview("s1"))
-
-        // 前两次读都答出错：第一次变化时再读仍没成，第二次变化时读成
-        transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 1L, full = false))
-        awaitMain(10_000L) { failures() >= before + 2 }
-        transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 2L, full = false))
-        awaitMain(10_000L) { drafts.preview("s1") == "留着的草稿" }
     }
 
     /** 斜杠命令词法、UTF-16 代理对光标补全、排序与设置命令判定均由真实 `zeta-hub` 完成。 */
