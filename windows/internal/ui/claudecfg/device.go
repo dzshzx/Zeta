@@ -369,54 +369,45 @@ func valueChoice(l *widget.List, key, title string, values, labels []string, cur
 	})
 }
 
-func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, presets []int64, current int64, disabled bool, apply func(int64)) {
 	c := l.Context()
-	windows := slices.Clone(compactWindows)
-	if d.CompactWindow != 0 && !slices.Contains(windows, d.CompactWindow) {
-		windows = append(windows, d.CompactWindow)
+	values := slices.Clone(presets)
+	if current > 0 && !slices.Contains(values, current) {
+		values = append(values, current)
 	}
-	labels := []string{locales.ClaudecfgContextWindowModel()}
+	labels := []string{defaultLabel}
 	selected := 0
-	for i, w := range windows {
-		labels = append(labels, formatTokens(w))
-		if w == d.CompactWindow {
+	for i, v := range values {
+		labels = append(labels, formatTokens(v))
+		if v == current {
 			selected = i + 1
 		}
 	}
-	item(l, locales.ClaudecfgContextWindow(), "", func() {
-		choice(c, "context-window", locales.ClaudecfgContextWindow(), labels, selected, disabled, func(i int) {
+	item(l, title, "", func() {
+		choice(c, key, title, labels, selected, disabled, func(i int) {
 			var tokens int64
 			if i > 0 {
-				tokens = windows[i-1]
+				tokens = values[i-1]
 			}
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
+			apply(tokens)
 		})
 	})
 }
 
+func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), compactWindows, d.CompactWindow, disabled, func(tokens int64) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
+	})
+}
+
 func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled bool) {
-	c := l.Context()
-	limits := slices.Clone(autoCompactLimits)
-	if d.AutoCompactTokenLimit > 0 && !slices.Contains(limits, d.AutoCompactTokenLimit) {
-		limits = append(limits, d.AutoCompactTokenLimit)
-	}
-	limitLabels := []string{locales.ClaudecfgAutoCompactLimitDefault()}
-	selected := 0
-	for i, v := range limits {
-		limitLabels = append(limitLabels, formatTokens(v))
-		if v == d.AutoCompactTokenLimit {
-			selected = i + 1
+	p.tokenChoiceRow(l, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactLimitDefault(), autoCompactLimits, d.AutoCompactTokenLimit, disabled, func(tokens int64) {
+		scope := d.AutoCompactTokenLimitScope
+		if tokens == 0 {
+			scope = ""
 		}
-	}
-	item(l, locales.ClaudecfgAutoCompactLimit(), "", func() {
-		choice(c, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), limitLabels, selected, disabled, func(i int) {
-			var tokens int64
-			if i > 0 {
-				tokens = limits[i-1]
-			}
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetAutoCompactLimit(ctx, tokens, d.AutoCompactTokenLimitScope)
-			})
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+			return p.opts.Core.SetAutoCompactLimit(ctx, tokens, scope)
 		})
 	})
 

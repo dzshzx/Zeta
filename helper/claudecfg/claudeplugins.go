@@ -20,22 +20,7 @@ func defaultRunClaudePluginCmd(ctx context.Context, home string, args ...string)
 	if bin := strings.TrimSpace(os.Getenv("ZETA_CLAUDE_BIN")); bin != "" {
 		extraEnv = append(extraEnv, "ZETA_CLAUDE_BIN="+bin)
 	}
-	cmd := loginShellCommand(ctx, home, script, args, extraEnv, []string{"ZETA_CLAUDE_BIN"})
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
-		}
-		if msg != "" {
-			return nil, rawError(msg)
-		}
-		return nil, err
-	}
-	return stdout.Bytes(), nil
+	return runPluginShellCmd(ctx, home, script, args, extraEnv, []string{"ZETA_CLAUDE_BIN"})
 }
 
 type claudePluginRaw struct {

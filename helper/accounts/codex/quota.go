@@ -88,11 +88,22 @@ func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
 // FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
 // 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex 桥接复用现有 app-server 连接，免于多起子进程）。
 func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
+	formatted, _, _, err := FormatUsageAndMetaFromRaw(accountRaw, rateLimitsRaw)
+	return formatted, err
+}
+
+// FormatUsageAndMetaFromRaw 一次解析 account/read 与 account/rateLimits/read 原始 JSON，
+// 同时返回 accounts.ParseUsage 兼容的载荷与规范化后的邮箱、套餐名。
+func FormatUsageAndMetaFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (formatted json.RawMessage, email, plan string, err error) {
 	snap, err := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
-	return FormatUsageSnapshot(snap)
+	formatted, err = FormatUsageSnapshot(snap)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return formatted, strings.TrimSpace(snap.Email), formatPlanType(snap.PlanType), nil
 }
 
 // ExtractUsageMeta 从 account/read 与 account/rateLimits/read 原始 JSON 提取规范化后的邮箱与套餐名称。

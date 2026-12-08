@@ -733,32 +733,32 @@ func (s *Store) syncRefreshedCredLocked(home string, ds *DiskState, slots map[st
 	}
 	slots[ds.Current] = activeRef
 	oldKey, newKey := oldSlot.key, activeRef.key
-	dsDirty := false
-	if plan := ds.Plans[oldKey]; plan != "" && oldKey != newKey {
-		if ds.Plans == nil {
-			ds.Plans = map[string]string{}
+	if oldKey != newKey {
+		pair := legacyKeyPair{oldKey: oldKey, newKey: newKey}
+		plansMoved := migrateStringMapKey(&ds.Plans, pair, nil)
+		emailsMoved := migrateStringMapKey(&ds.Emails, pair, nil)
+		if plansMoved || emailsMoved {
+			_ = s.saveDiskState(home, *ds)
 		}
-		if ds.Plans[newKey] == "" {
-			ds.Plans[newKey] = plan
-		}
-		delete(ds.Plans, oldKey)
-		dsDirty = true
-	}
-	if email := ds.Emails[oldKey]; email != "" && oldKey != newKey {
-		if ds.Emails == nil {
-			ds.Emails = map[string]string{}
-		}
-		if ds.Emails[newKey] == "" {
-			ds.Emails[newKey] = email
-		}
-		delete(ds.Emails, oldKey)
-		dsDirty = true
-	}
-	if dsDirty {
-		_ = s.saveDiskState(home, *ds)
 	}
 	s.migrateQuotaSlot(home, oldKey, newKey)
 	s.syncQuotaCache(home)
+}
+
+func (s *Store) matchedSlotForKey(home, current, key string) string {
+	if key == "" {
+		return ""
+	}
+	if current != "" {
+		if slotRef, slotInfo := s.inspectCredFile(s.SlotPath(home, current)); slotInfo.Valid && slotRef.key == key {
+			return current
+		}
+	}
+	slots, ok := s.readSlots(home)
+	if !ok {
+		return ""
+	}
+	return matchSlot(key, current, slots)
 }
 
 // SaveCurrentMeta 将上游报出的真实邮箱与套餐名按活跃凭据的稳定身份键持久化到 state.json。
@@ -777,7 +777,11 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 	if !info.Valid || ref.key == "" {
 		return
 	}
-	if !metaNeedsUpdate(ds, ref.key, email, plan) {
+	matched := ""
+	if email != "" {
+		matched = s.matchedSlotForKey(home, ds.Current, ref.key)
+	}
+	if !metaNeedsUpdate(ds, ref.key, matched, email, plan) {
 		return
 	}
 	_ = s.withStateLock(home, func() error {
@@ -785,9 +789,9 @@ func (s *Store) SaveCurrentMeta(home, email, plan string) {
 	})
 }
 
-func metaNeedsUpdate(ds DiskState, key, email, plan string) bool {
+func metaNeedsUpdate(ds DiskState, key, matched, email, plan string) bool {
 	planChanged := plan != "" && ds.Plans[key] != plan
-	emailChanged := email != "" && (ds.Emails[key] != email || (ds.Current != "" && ds.Accounts[ds.Current].Email != email))
+	emailChanged := email != "" && (ds.Emails[key] != email || (matched != "" && ds.Accounts[matched].Email != email))
 	return planChanged || emailChanged
 }
 
@@ -800,8 +804,12 @@ func (s *Store) saveCurrentMetaLocked(home, email, plan string) error {
 	if !info.Valid || ref.key == "" {
 		return nil
 	}
+	matched := ""
+	if email != "" {
+		matched = s.matchedSlotForKey(home, cur.Current, ref.key)
+	}
 	changed := applyPlanMeta(&cur, ref, plan)
-	if applyEmailMeta(&cur, ref, email) {
+	if applyEmailMeta(&cur, ref, matched, email) {
 		changed = true
 	}
 	if !changed {
@@ -824,7 +832,7 @@ func applyPlanMeta(cur *DiskState, ref slotRef, plan string) bool {
 	return true
 }
 
-func applyEmailMeta(cur *DiskState, ref slotRef, email string) bool {
+func applyEmailMeta(cur *DiskState, ref slotRef, matched, email string) bool {
 	if email == "" {
 		return false
 	}
@@ -839,14 +847,14 @@ func applyEmailMeta(cur *DiskState, ref slotRef, email string) bool {
 		}
 		changed = true
 	}
-	if cur.Current != "" {
+	if matched != "" {
 		if cur.Accounts == nil {
 			cur.Accounts = map[string]SavedMeta{}
 		}
-		meta := cur.Accounts[cur.Current]
+		meta := cur.Accounts[matched]
 		if meta.Email != email {
 			meta.Email = email
-			cur.Accounts[cur.Current] = meta
+			cur.Accounts[matched] = meta
 			changed = true
 		}
 	}

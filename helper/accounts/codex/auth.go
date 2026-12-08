@@ -66,8 +66,7 @@ func ParseAuthStatus(data []byte) AuthStatus {
 	hasKey := isNonEmptyJSONValue(raw.APIKey)
 	hasTokens := isNonEmptyJSONValue(raw.Tokens)
 	mode := parseAuthMode(raw.AuthMode, hasTokens, hasKey)
-	accountID := parseAccountID(mode, raw.Tokens, raw.APIKey)
-	email := parseTokenEmail(mode, raw.Tokens)
+	accountID, email := parseCredentialsMeta(mode, raw.Tokens, raw.APIKey)
 	return AuthStatus{
 		LoggedIn:    mode != AuthNone,
 		Mode:        mode,
@@ -79,17 +78,26 @@ func ParseAuthStatus(data []byte) AuthStatus {
 	}
 }
 
-func parseTokenEmail(mode AuthMode, rawTokens json.RawMessage) string {
-	if mode != AuthChatGPT {
-		return ""
+func parseCredentialsMeta(mode AuthMode, rawTokens, rawAPIKey json.RawMessage) (accountID, email string) {
+	switch mode {
+	case AuthChatGPT:
+		var tokens struct {
+			AccountID string `json:"account_id"`
+			IDToken   string `json:"id_token"`
+		}
+		if json.Unmarshal(rawTokens, &tokens) == nil {
+			return strings.TrimSpace(tokens.AccountID), parseJWTEmail(tokens.IDToken)
+		}
+	case AuthAPIKey:
+		var key string
+		if json.Unmarshal(rawAPIKey, &key) == nil {
+			if key = strings.TrimSpace(key); key != "" {
+				sum := sha256.Sum256([]byte(key))
+				return "apikey:" + hex.EncodeToString(sum[:]), ""
+			}
+		}
 	}
-	var tokens struct {
-		IDToken string `json:"id_token"`
-	}
-	if json.Unmarshal(rawTokens, &tokens) != nil {
-		return ""
-	}
-	return parseJWTEmail(tokens.IDToken)
+	return "", ""
 }
 
 // parseJWTEmail 只读解码 JWT payload 中的 email 声明，不校验签名，也不保留或输出任何令牌原文。
@@ -115,27 +123,6 @@ func parseJWTEmail(token string) string {
 		return ""
 	}
 	return strings.TrimSpace(claims.Email)
-}
-
-func parseAccountID(mode AuthMode, rawTokens, rawAPIKey json.RawMessage) string {
-	switch mode {
-	case AuthChatGPT:
-		var tokens struct {
-			AccountID string `json:"account_id"`
-		}
-		if json.Unmarshal(rawTokens, &tokens) == nil {
-			return strings.TrimSpace(tokens.AccountID)
-		}
-	case AuthAPIKey:
-		var key string
-		if json.Unmarshal(rawAPIKey, &key) == nil {
-			if key = strings.TrimSpace(key); key != "" {
-				sum := sha256.Sum256([]byte(key))
-				return "apikey:" + hex.EncodeToString(sum[:])
-			}
-		}
-	}
-	return ""
 }
 
 func parseAuthMode(raw string, hasTokens, hasKey bool) AuthMode {

@@ -394,22 +394,26 @@ func autoModeSummary(am *coreapi.AutoModeConfig) string {
 	return locales.ClaudecfgPermAutoModeSummary(len(am.Allow), len(am.Environment), len(am.HardDeny), len(am.SoftDeny))
 }
 
+func (p *Page) submitPermDialog(saving, open *bool, problem *string, op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error)) {
+	*saving, *problem = true, ""
+	p.applyPermissions(op, func(err error) {
+		*saving = false
+		if err != nil {
+			*problem = err.Error()
+			return
+		}
+		*open = false
+	})
+}
+
 func (p *Page) saveAdditionalDirs() {
 	e := p.perm.dirsEdit
 	if e == nil || e.saving {
 		return
 	}
 	dirs := envLines(e.text)
-	e.saving, e.problem = true, ""
-	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+	p.submitPermDialog(&e.saving, &e.open, &e.problem, func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
 		return p.opts.Core.SetAdditionalDirectories(ctx, pv, dirs)
-	}, func(err error) {
-		e.saving = false
-		if err != nil {
-			e.problem = err.Error()
-			return
-		}
-		e.open = false
 	})
 }
 
@@ -431,16 +435,8 @@ func (p *Page) saveAutoMode() {
 			SoftDeny:    soft,
 		}
 	}
-	e.saving, e.problem = true, ""
-	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+	p.submitPermDialog(&e.saving, &e.open, &e.problem, func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
 		return p.opts.Core.SetAutoMode(ctx, pv, cfg)
-	}, func(err error) {
-		e.saving = false
-		if err != nil {
-			e.problem = err.Error()
-			return
-		}
-		e.open = false
 	})
 }
 
@@ -460,19 +456,11 @@ func (p *Page) saveRule() {
 		return
 	}
 	original := e.original
-	e.saving, e.problem = true, ""
-	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
+	p.submitPermDialog(&e.saving, &e.open, &e.problem, func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
 		if original == nil {
 			return p.opts.Core.AddPermissionRule(ctx, pv, nw)
 		}
 		return p.opts.Core.ReplacePermissionRule(ctx, pv, *original, nw)
-	}, func(err error) {
-		e.saving = false
-		if err != nil {
-			e.problem = err.Error()
-			return
-		}
-		e.open = false
 	})
 }
 
@@ -576,34 +564,24 @@ func (p *Page) autoModeDialog(c *ui.Context, e *autoModeEdit) {
 			ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
 				ui.Text(c, locales.ClaudecfgPermAutoModeHint()).
 					FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary)
-				widget.FormField(c, locales.ClaudecfgPermAutoModeAllow(), "", "", func() {
-					area(c.Key("am-allow"), &e.allow, 2, 5).
-						Label(locales.ClaudecfgPermAutoModeAllow()).
-						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
-						Disabled(e.saving).
-						FillWidth()
-				})
-				widget.FormField(c, locales.ClaudecfgPermAutoModeEnv(), "", "", func() {
-					area(c.Key("am-env"), &e.environment, 2, 5).
-						Label(locales.ClaudecfgPermAutoModeEnv()).
-						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
-						Disabled(e.saving).
-						FillWidth()
-				})
-				widget.FormField(c, locales.ClaudecfgPermAutoModeHardDeny(), "", "", func() {
-					area(c.Key("am-hard-deny"), &e.hardDeny, 2, 5).
-						Label(locales.ClaudecfgPermAutoModeHardDeny()).
-						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
-						Disabled(e.saving).
-						FillWidth()
-				})
-				widget.FormField(c, locales.ClaudecfgPermAutoModeSoftDeny(), "", "", func() {
-					area(c.Key("am-soft-deny"), &e.softDeny, 2, 5).
-						Label(locales.ClaudecfgPermAutoModeSoftDeny()).
-						Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
-						Disabled(e.saving).
-						FillWidth()
-				})
+				fields := []struct {
+					key, label string
+					val        *string
+				}{
+					{"am-allow", locales.ClaudecfgPermAutoModeAllow(), &e.allow},
+					{"am-env", locales.ClaudecfgPermAutoModeEnv(), &e.environment},
+					{"am-hard-deny", locales.ClaudecfgPermAutoModeHardDeny(), &e.hardDeny},
+					{"am-soft-deny", locales.ClaudecfgPermAutoModeSoftDeny(), &e.softDeny},
+				}
+				for _, f := range fields {
+					widget.FormField(c, f.label, "", "", func() {
+						area(c.Key(f.key), f.val, 2, 5).
+							Label(f.label).
+							Placeholder(locales.ClaudecfgPermAutoModeLineHint()).
+							Disabled(e.saving).
+							FillWidth()
+					})
+				}
 				if e.problem != "" {
 					problemText(c, e.problem)
 				}

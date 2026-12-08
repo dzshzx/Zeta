@@ -291,13 +291,11 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	f.page.Load()
 	f.see("275K", locales.ClaudecfgAutoCompactScopeTotal())
 
-	// 恢复默认后两项均被清除（“默认”在页上也是其他标题的子串，用精确无障碍名点菜单项）
+	// 仅将阈值恢复默认即应同步清空阈值与计数范围，与 Android/iOS 联动契约一致
 	f.press(locales.ClaudecfgAutoCompactLimit())
 	f.press(locales.ClaudecfgAutoCompactLimitDefault())
-	f.press(locales.ClaudecfgAutoCompactScope())
-	f.press(locales.ClaudecfgAutoCompactScopeDefault())
 	if raw := f.serve.Read(".codex/config.toml"); strings.Contains(raw, "model_auto_compact_token_limit") {
-		t.Fatalf("恢复默认后应清除自动压缩阈值与范围：%s", raw)
+		t.Fatalf("恢复默认后应同步清除自动压缩阈值与范围：%s", raw)
 	}
 
 	// Claude Code 无 AutoCompactLimit，不显示这两行
