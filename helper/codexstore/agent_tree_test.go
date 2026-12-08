@@ -436,3 +436,95 @@ func TestAgentTreeMissingIDsDirStatCacheAndBatchLookup(t *testing.T) {
 		t.Fatalf("ReadSummary should reuse full cache without rebuild: sum=%+v rebuilds=%d", sum, r2.rebuilds)
 	}
 }
+
+func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+	rootID := "019c5555-0000-7000-8000-000000000001"
+	retryDoneID := "019c5555-0000-7000-8000-000000000002"
+	midToolRunID := "019c5555-0000-7000-8000-000000000003"
+	closedMidID := "019c5555-0000-7000-8000-000000000004"
+	turnFailedID := "019c5555-0000-7000-8000-000000000005"
+
+	writeRollout(t, codexDir, "08", rootID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"c1","name":"spawn_agent","arguments":"{\"nickname\":\"RetryDone\",\"prompt\":\"p1\"}"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:01Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"{\"agent_id\":\"` + retryDoneID + `\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-08T06:00:02Z","type":"response_item","payload":{"type":"function_call","call_id":"c2","name":"spawn_agent","arguments":"{\"nickname\":\"MidTool\",\"prompt\":\"p2\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-08T06:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"{\"agent_id\":\"` + midToolRunID + `\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-08T06:00:04Z","type":"response_item","payload":{"type":"function_call","call_id":"c3","name":"spawn_agent","arguments":"{\"nickname\":\"ClosedMid\",\"prompt\":\"p3\"}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-08T06:00:05Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c3","output":"{\"agent_id\":\"` + closedMidID + `\"}"}}`,
+		`{"ordinal":7,"timestamp":"2026-12-08T06:00:06Z","type":"response_item","payload":{"type":"function_call","call_id":"c4","name":"spawn_agent","arguments":"{\"nickname\":\"TurnFailed\",\"prompt\":\"p4\"}"}}`,
+		`{"ordinal":8,"timestamp":"2026-12-08T06:00:07Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c4","output":"{\"agent_id\":\"` + turnFailedID + `\"}"}}`,
+		`{"ordinal":9,"timestamp":"2026-12-08T06:00:20Z","type":"response_item","payload":{"type":"function_call","call_id":"c_close","name":"close_agent","arguments":"{\"target\":\"` + closedMidID + `\"}"}}`,
+	})
+
+	// 1. will_retry:true 不判失败，task_complete 后追加 thread_settings_applied 仍保持 completed
+	writeRollout(t, codexDir, "08", retryDoneID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:02Z","type":"event_msg","payload":{"type":"error","will_retry":true,"message":"429 retrying"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-08T06:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"重试后完成"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-08T06:00:06Z","type":"event_msg","payload":{"type":"task_complete"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-08T06:00:07Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}`,
+	})
+
+	// 2. assistant 说明后出现 web_search_call 工具调用，且仍有悬空工具时不判 completed
+	writeRollout(t, codexDir, "08", midToolRunID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"先查资料"}]}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:04Z","type":"response_item","payload":{"type":"web_search_call","call_id":"ws1","query":"zeta"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-08T06:00:05Z","type":"response_item","payload":{"type":"function_call","call_id":"fc1","name":"exec_command","arguments":"{\"cmd\":\"ls\"}"}}`,
+		`{"ordinal":4,"timestamp":"2026-12-08T06:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"正在等待命令结果"}]}}`,
+	})
+
+	// 3. task_started 未配对 task_complete，中间有 assistant 文本后被 close_agent 关闭，应判 stopped
+	writeRollout(t, codexDir, "08", closedMidID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:05Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:08Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"中间进展说明"}]}}`,
+	})
+
+	// 4. turn_failed 仍判 failed，且 inspectChildRollout/FindSubagent 同步 meta.Failed
+	writeRollout(t, codexDir, "08", turnFailedID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:07Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:09Z","type":"event_msg","payload":{"type":"turn_failed","reason":"upstream crashed"}}`,
+	})
+
+	r := NewAgentTreeReader()
+	snap := r.ReadSummary(codexDir, rootID)
+	if snap == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	assertStatus := func(id, want string) {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != want {
+			t.Fatalf("node %s = %+v (ok=%v), want %q", id, n, ok, want)
+		}
+	}
+	assertStatus(retryDoneID, sessionproto.AgentNodeCompleted)
+	assertStatus(midToolRunID, sessionproto.AgentNodeRunning)
+	assertStatus(closedMidID, sessionproto.AgentNodeStopped)
+	assertStatus(turnFailedID, sessionproto.AgentNodeFailed)
+
+	// 验证 inspectChildRollout 直接解析也与执行树一致
+	retryMeta := inspectChildRollout(codexDir, retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
+	if !retryMeta.Finished || retryMeta.Failed || retryMeta.Stopped {
+		t.Fatalf("inspectChildRollout(retryDone) = %+v, want Finished=true", retryMeta)
+	}
+	midMeta := inspectChildRollout(codexDir, midToolRunID, r.resolveRolloutPath(codexDir, midToolRunID))
+	if midMeta.Finished || midMeta.Failed || midMeta.Stopped {
+		t.Fatalf("inspectChildRollout(midTool) = %+v, want unfinished", midMeta)
+	}
+	failMeta := inspectChildRollout(codexDir, turnFailedID, r.resolveRolloutPath(codexDir, turnFailedID))
+	if !failMeta.Failed || failMeta.Finished {
+		t.Fatalf("inspectChildRollout(turnFailed) = %+v, want Failed=true", failMeta)
+	}
+	// 验证 will_retry:true 在未结束前不误判 meta.Failed
+	retryOnlyID := "019c5555-0000-7000-8000-000000000006"
+	retryOnlyPath := writeRollout(t, codexDir, "08", retryOnlyID, []string{
+		`{"ordinal":1,"timestamp":"2026-12-08T06:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-08T06:00:02Z","type":"event_msg","payload":{"type":"error","will_retry":true,"message":"retrying"}}`,
+	})
+	retryOnlyMeta := inspectChildRollout(codexDir, retryOnlyID, retryOnlyPath)
+	if retryOnlyMeta.Failed || retryOnlyMeta.Finished {
+		t.Fatalf("inspectChildRollout(will_retry) = %+v, want neither failed nor finished", retryOnlyMeta)
+	}
+}

@@ -130,6 +130,7 @@ type codexRolloutScan struct {
 	lastAnswer       string
 	lastAnswerTs     int64
 	lastAnswerTime   string
+	inTurn           bool
 	completed        bool
 	aborted          bool
 	failed           bool
@@ -712,7 +713,7 @@ func computeCodexNodeStatus(
 	}
 	closedByParent := closeTs > 0 && (sc.updatedAt == 0 || sc.updatedAt <= closeTs)
 	if closedByParent {
-		if sc.completed {
+		if sc.completed && !sc.inTurn {
 			return sessionproto.AgentNodeCompleted, "", nil
 		}
 		return sessionproto.AgentNodeStopped, "", nil
@@ -1022,6 +1023,7 @@ type codexTreeEventPayload struct {
 	Message          string `json:"message"`
 	Reason           string `json:"reason"`
 	Error            string `json:"error"`
+	WillRetry        bool   `json:"will_retry"`
 	LastAgentMessage string `json:"last_agent_message"`
 }
 
@@ -1077,15 +1079,22 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, tsMs int64,
 		return
 	}
 	switch ev.Type {
-	case "task_started", "user_message":
+	case "task_started":
+		st.inTurn = true
 		st.completed = false
 		st.aborted = false
 		st.failed = false
 		st.errorText = ""
-		if ev.Type == "user_message" && tsMs > st.lastUserTs {
+	case "user_message":
+		st.completed = false
+		st.aborted = false
+		st.failed = false
+		st.errorText = ""
+		if tsMs > st.lastUserTs {
 			st.lastUserTs = tsMs
 		}
 	case "task_complete":
+		st.inTurn = false
 		st.completed = true
 		st.aborted = false
 		st.failed = false
@@ -1100,12 +1109,24 @@ func applyCodexScanEventMsg(payload json.RawMessage, timeStr string, tsMs int64,
 			st.lastActivityKind = ""
 		}
 	case "turn_aborted":
+		st.inTurn = false
 		st.aborted = true
 		st.completed = false
+		st.failed = false
+		st.errorText = ""
 		if tsMs > st.lastAbortTs {
 			st.lastAbortTs = tsMs
 		}
-	case "error", "turn_failed", "task_failed":
+	case "error":
+		if ev.WillRetry {
+			return
+		}
+		st.inTurn = false
+		st.failed = true
+		st.completed = false
+		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
+	case "turn_failed", "task_failed":
+		st.inTurn = false
 		st.failed = true
 		st.completed = false
 		st.errorText = cmp.Or(strings.TrimSpace(ev.Message), strings.TrimSpace(ev.Error), strings.TrimSpace(ev.Reason), "turn failed")
@@ -1124,6 +1145,10 @@ func applyCodexResponseItem(codexDir string, rl rolloutLine, lineNo, tsMs int64,
 		applyCodexToolOutput(codexDir, ri, st)
 	case "web_search_call", "local_shell_call", "image_generation_call", "mcp_call", "mcp_tool_call":
 		st.toolUses++
+		st.completed = false
+		st.aborted = false
+		st.failed = false
+		st.errorText = ""
 		st.lastActivity = cmp.Or(ri.Tool, ri.Name, ri.Type)
 		st.lastActivityKind = "tool"
 	case "reasoning":
@@ -1251,7 +1276,10 @@ func applyCodexMessageItem(ri responseItemPayload, timeStr string, tsMs int64, s
 		st.lastAnswer = txt
 		st.lastAnswerTs = tsMs
 		st.lastAnswerTime = timeStr
-		st.completed = true
+		// 仅在无未完结 turn 且无悬空工具调用时，允许无 task_complete 的简化 rollout 以 assistant 文本收敛完成态。
+		if !st.inTurn && len(st.pendingTools) == 0 {
+			st.completed = true
+		}
 		st.failed = false
 		st.errorText = ""
 		if len(st.pendingTools) == 0 {
@@ -1376,13 +1404,19 @@ func applyTreeNodeToMeta(meta *conv.SubagentMeta, n sessionproto.AgentTreeNode, 
 	case sessionproto.AgentNodeFailed:
 		meta.Failed = true
 		meta.Finished = false
+		meta.Stopped = false
 	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
 		meta.Stopped = true
 		meta.Finished = false
+		meta.Failed = false
 	case sessionproto.AgentNodeCompleted:
 		meta.Finished = !activeHolder
+		meta.Failed = false
+		meta.Stopped = false
 	case sessionproto.AgentNodeRunning, sessionproto.AgentNodeWaiting:
 		meta.Finished = false
+		meta.Failed = false
+		meta.Stopped = false
 	}
 }
 

@@ -520,6 +520,172 @@ func TestAgentTreeNewSubagentWithoutJSONLUsesParentSpawnTimestamp(t *testing.T) 
 	}
 }
 
+func TestAgentTreeTransientErrorSettleAndClearBranches(t *testing.T) {
+	home := t.TempDir()
+	projDir := ProjectsDir(Dir(home))
+	rootID := "66666666-2222-4333-8444-555555555555"
+	subDir := filepath.Join(projDir, "-demo", rootID, "subagents")
+
+	rateLimitID := "a6000000000000001"
+	serverErrID := "a6000000000000002"
+	textRetryID := "a6000000000000007"
+	invalidReqID := "a6000000000000003"
+	thinkingClearedID := "a6000000000000004"
+	interruptedID := "a6000000000000005"
+	peerWokenID := "a6000000000000006"
+
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	tsStr := base.Format(time.RFC3339)
+
+	writeClaudeMeta(t, subDir, rateLimitID, map[string]any{"agentType": "revise", "description": "RateLimit", "finished": true})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+rateLimitID+".jsonl"),
+		`{"type":"user","uuid":"u1","timestamp":"`+tsStr+`","message":{"content":"go"}}`+"\n"+
+			`{"type":"assistant","uuid":"a1","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"rate_limit","message":{"id":"m1","model":"<synthetic>","content":[{"type":"text","text":"rate limit"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, serverErrID, map[string]any{"agentType": "revise", "description": "ServerErr"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+serverErrID+".jsonl"),
+		`{"type":"assistant","uuid":"a2","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"server_error","message":{"id":"m2","model":"<synthetic>","content":[{"type":"text","text":"internal server error"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, textRetryID, map[string]any{"agentType": "revise", "description": "TextRetry"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+textRetryID+".jsonl"),
+		`{"type":"assistant","uuid":"a2b","timestamp":"`+tsStr+`","isApiErrorMessage":true,"message":{"id":"m2b","model":"<synthetic>","content":[{"type":"text","text":"503 service unavailable, please try again"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, invalidReqID, map[string]any{"agentType": "revise", "description": "InvalidReq", "finished": true})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+invalidReqID+".jsonl"),
+		`{"type":"assistant","uuid":"a3","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"verification_required","message":{"id":"m3","model":"<synthetic>","content":[{"type":"text","text":"verification required"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, thinkingClearedID, map[string]any{"agentType": "revise", "description": "ThinkingRecovered"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+thinkingClearedID+".jsonl"),
+		`{"type":"assistant","uuid":"a4","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"invalid_request","message":{"id":"m4","model":"<synthetic>","content":[{"type":"text","text":"transient fail"}]}}`+"\n"+
+			`{"type":"assistant","uuid":"a5","timestamp":"`+tsStr+`","message":{"id":"m5","model":"claude-opus-5-5","content":[{"type":"thinking","thinking":"继续分析实现"}]}}`+"\n")
+
+	writeClaudeMeta(t, subDir, interruptedID, map[string]any{"agentType": "revise", "description": "ErrThenInterrupted"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+interruptedID+".jsonl"),
+		`{"type":"assistant","uuid":"a6","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"invalid_request","message":{"id":"m6","model":"<synthetic>","content":[{"type":"text","text":"bad request"}]}}`+"\n"+
+			`{"type":"user","uuid":"u2","timestamp":"`+tsStr+`","message":{"content":"[Request interrupted by user]"}}`+"\n")
+
+	writeClaudeMeta(t, subDir, peerWokenID, map[string]any{"agentType": "revise", "description": "ErrThenPeer"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+peerWokenID+".jsonl"),
+		`{"type":"assistant","uuid":"a7","timestamp":"`+tsStr+`","isApiErrorMessage":true,"error":"invalid_request","message":{"id":"m7","model":"<synthetic>","content":[{"type":"text","text":"bad request"}]}}`+"\n"+
+			`{"type":"attachment","uuid":"p1","timestamp":"`+tsStr+`","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"coord","body":"换方案继续"}}}`+"\n")
+
+	now := base.Add(30 * time.Second)
+	r := newAgentTreeReaderWithClock(func() time.Time { return now })
+
+	s1 := r.ReadSummary(projDir, rootID)
+	if s1 == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	assertNodeStatus := func(snap *sessionproto.AgentTreeSnapshot, id, want string) {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != want {
+			t.Fatalf("node %s = %+v (ok=%v), want status %q", id, n, ok, want)
+		}
+	}
+	// 静置期内 rate_limit / server_error / 空 error 瞬时文本保持 running，非瞬时立即 failed；
+	// thinking / interrupt / peer 唤醒清除旧 lastError。
+	assertNodeStatus(s1, rateLimitID, sessionproto.AgentNodeRunning)
+	assertNodeStatus(s1, serverErrID, sessionproto.AgentNodeRunning)
+	assertNodeStatus(s1, textRetryID, sessionproto.AgentNodeRunning)
+	assertNodeStatus(s1, invalidReqID, sessionproto.AgentNodeFailed)
+	assertNodeStatus(s1, thinkingClearedID, sessionproto.AgentNodeRunning)
+	assertNodeStatus(s1, interruptedID, sessionproto.AgentNodeStopped)
+	assertNodeStatus(s1, peerWokenID, sessionproto.AgentNodeRunning)
+
+	// 快照缓存到期前命中缓存不重建；跨过 60s 静置期后自动失效重建并收敛为 failed，且 FindSubagent 同步终态。
+	now = base.Add(59 * time.Second)
+	_ = r.ReadSummary(projDir, rootID)
+	if r.rebuilds != 1 {
+		t.Fatalf("静置期内应命中快照缓存，rebuilds=%d", r.rebuilds)
+	}
+
+	now = base.Add(61 * time.Second)
+	s2 := r.ReadSummary(projDir, rootID)
+	if r.rebuilds != 2 {
+		t.Fatalf("超过静置阈值后快照缓存应失效重建，rebuilds=%d", r.rebuilds)
+	}
+	assertNodeStatus(s2, rateLimitID, sessionproto.AgentNodeFailed)
+	assertNodeStatus(s2, serverErrID, sessionproto.AgentNodeFailed)
+	assertNodeStatus(s2, textRetryID, sessionproto.AgentNodeFailed)
+
+	// 包级 FindSubagent 对历史已过静置期的记录也应同步 failed / stopped 终态
+	fPkgFail, ok, err := FindSubagent(projDir, invalidReqID, invalidReqID, []string{rootID})
+	if err != nil || !ok || !fPkgFail.Meta.Failed || fPkgFail.Meta.Finished {
+		t.Fatalf("包级 FindSubagent 应同步 failed 终态：(%+v, %v, %v)", fPkgFail, ok, err)
+	}
+
+	fFail, ok, err := r.FindSubagent(projDir, rateLimitID, rateLimitID, []string{rootID})
+	if err != nil || !ok || !fFail.Meta.Failed || fFail.Meta.Finished {
+		t.Fatalf("FindSubagent 应同步 failed 终态并覆盖旧 finished：(%+v, %v, %v)", fFail, ok, err)
+	}
+	fStop, ok, err := r.FindSubagent(projDir, interruptedID, interruptedID, []string{rootID})
+	if err != nil || !ok || !fStop.Meta.Stopped || fStop.Meta.Finished {
+		t.Fatalf("FindSubagent 应同步 stopped 终态：(%+v, %v, %v)", fStop, ok, err)
+	}
+}
+
+func TestAgentTreeSyncErrDoesNotSuppressLaterActivityOrCompletion(t *testing.T) {
+	home := t.TempDir()
+	projDir := ProjectsDir(Dir(home))
+	rootID := "77777777-2222-4333-8444-555555555555"
+	proj := filepath.Join(projDir, "-demo")
+	subDir := filepath.Join(proj, rootID, "subagents")
+
+	wokenDoneID := "a7000000000000001"
+	wokenRunID := "a7000000000000002"
+	metaDoneID := "a7000000000000003"
+	realFailID := "a7000000000000004"
+
+	rootLines := []string{
+		`{"type":"user","uuid":"u0","timestamp":"2026-12-08T06:00:00Z","message":{"content":"start"}}`,
+		`{"type":"user","uuid":"u1","timestamp":"2026-12-08T06:00:10Z","message":{"content":[{"type":"tool_result","tool_use_id":"tu_wd","is_error":true,"content":"initial sync error"},{"type":"tool_result","tool_use_id":"tu_wr","is_error":true,"content":"initial sync error"},{"type":"tool_result","tool_use_id":"tu_md","is_error":true,"content":"initial sync error"},{"type":"tool_result","tool_use_id":"tu_rf","is_error":true,"content":"fatal error"}]}}`,
+	}
+	writeClaudeFile(t, filepath.Join(proj, rootID+".jsonl"), strings.Join(rootLines, "\n")+"\n")
+
+	// 1. SendMessage 唤醒后继续执行并完成：sc.updatedAt > parentRes.tsMs
+	writeClaudeMeta(t, subDir, wokenDoneID, map[string]any{"agentType": "revise", "description": "WokenDone", "toolUseId": "tu_wd"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+wokenDoneID+".jsonl"), strings.Join([]string{
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-12-08T06:00:05Z","message":{"id":"m1","stop_reason":"end_turn","content":[{"type":"text","text":"old"}]}}`,
+		`{"type":"attachment","uuid":"p1","timestamp":"2026-12-08T06:00:20Z","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"main","body":"continue"}}}`,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-12-08T06:00:25Z","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"new done"}]}}`,
+	}, "\n")+"\n")
+
+	// 2. SendMessage 唤醒后仍在执行工具：sc.updatedAt > parentRes.tsMs
+	writeClaudeMeta(t, subDir, wokenRunID, map[string]any{"agentType": "revise", "description": "WokenRun", "toolUseId": "tu_wr"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+wokenRunID+".jsonl"), strings.Join([]string{
+		`{"type":"attachment","uuid":"p2","timestamp":"2026-12-08T06:00:20Z","attachment":{"type":"queued_command","origin":{"kind":"peer","name":"main","body":"retry"}}}`,
+		`{"type":"assistant","uuid":"a3","timestamp":"2026-12-08T06:00:25Z","message":{"id":"m3","stop_reason":"tool_use","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"go test"}}]}}`,
+	}, "\n")+"\n")
+
+	// 3. meta.Finished 已为 true，即使无后续时间戳也不应被 syncErr 压制
+	writeClaudeMeta(t, subDir, metaDoneID, map[string]any{"agentType": "revise", "description": "MetaDone", "toolUseId": "tu_md", "finished": true})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+metaDoneID+".jsonl"),
+		`{"type":"user","uuid":"u2","timestamp":"2026-12-08T06:00:05Z","message":{"content":"work"}}`+"\n")
+
+	// 4. 真实同步失败且无后续活动
+	writeClaudeMeta(t, subDir, realFailID, map[string]any{"agentType": "revise", "description": "RealFail", "toolUseId": "tu_rf"})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-"+realFailID+".jsonl"),
+		`{"type":"user","uuid":"u3","timestamp":"2026-12-08T06:00:05Z","message":{"content":"work"}}`+"\n")
+
+	r := NewAgentTreeReader()
+	snap := r.ReadSummary(projDir, rootID)
+	if snap == nil {
+		t.Fatal("ReadSummary returned nil")
+	}
+	check := func(id, want string) {
+		t.Helper()
+		n, ok := snap.NodeByID(id)
+		if !ok || n.Status != want {
+			t.Fatalf("node %s = %+v (ok=%v), want %q", id, n, ok, want)
+		}
+	}
+	check(wokenDoneID, sessionproto.AgentNodeCompleted)
+	check(wokenRunID, sessionproto.AgentNodeRunning)
+	check(metaDoneID, sessionproto.AgentNodeCompleted)
+	check(realFailID, sessionproto.AgentNodeFailed)
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

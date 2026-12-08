@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -937,6 +938,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 		return
 	}
 	if !b.RunOnLoop(func() {
+		b.stopAllActiveTasks()
 		b.SetSessionID("")
 		b.contextTokens = 0
 		b.lastUsage = nil
@@ -967,6 +969,20 @@ func (b *bridge) runClearTurn(t *turnState) {
 		})
 		b.Emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})
+}
+
+func (b *bridge) stopAllActiveTasks() {
+	if len(b.activeTasks) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(b.activeTasks))
+	for id := range b.activeTasks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		b.finishSubagentTask(id, "stopped")
+	}
 }
 
 func (b *bridge) runCompactTurn(t *turnState) {
