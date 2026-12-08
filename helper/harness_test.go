@@ -56,12 +56,6 @@ func TestHarnessPicking(t *testing.T) {
 	if got := harness.SessionHarness(e, agyID).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("有 agy 数据的会话号认成了 %s", got)
 	}
-	if got := harness.DeskHarness(e, agyID, claudeRecord).Name(); got != sessionproto.HarnessClaude {
-		t.Errorf("有记录时应按记录认，认成了 %s", got)
-	}
-	if got := harness.DeskHarness(e, "", agyRecord).Name(); got != sessionproto.HarnessAgy {
-		t.Errorf("只给 agy 的记录时认成了 %s", got)
-	}
 	// 打开对话：记录路径认不出是哪个工具（不规范）时再按会话号认；认得出时照记录
 	if got := harness.OpenHarness(e, agyID, "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("记录路径不规范的 agy 会话打开时认成了 %s", got)
@@ -190,7 +184,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 // 删会话：agy 的会话只剩它自己存储里的数据、没有会话记录文件时，照 agy 的做法删掉；Claude Code 没有这种数据。
 func TestDeleteSessionWithoutRecord(t *testing.T) {
 	e := testEnv(t)
-	fakeTmux(t, true, func([]string) (string, error) { return "", nil })
 	convFile := filepath.Join(e.Agy, "conversations", agyParentID+".pb")
 	writeFile(t, convFile, "pb")
 	c := startSessions(t, e)

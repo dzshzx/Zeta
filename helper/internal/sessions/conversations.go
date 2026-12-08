@@ -10,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/occupancy"
@@ -79,15 +78,10 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			FileVersion:    FileVersionOf,
 		},
 		Coord: conv.SessionCoord{
-			Occupant:     e.Occupancy,
-			Handoff:      e.HandOff,
-			ClientDevice: h.device,
-			ClientLang:   h.lang,
-			Desk: func(session, cwd string) {
-				if _, err := desk.Open(e.Home, e.Name, session, cwd); err != nil {
-					log.Print("开 tmux 窗口：", err)
-				}
-			},
+			Occupant:          e.Occupancy,
+			Handoff:           e.HandOff,
+			ClientDevice:      h.device,
+			ClientLang:        h.lang,
 			PhoneReplyStarted: phone.ReplyStarted,
 			PhoneCancel:       phone.Cancel,
 		},

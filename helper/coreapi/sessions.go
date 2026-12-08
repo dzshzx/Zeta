@@ -67,10 +67,9 @@ type DeletedRecord struct {
 	Dir  bool   `json:"dir"`
 }
 
-// Deletion 是 sessions.delete 的结果：删掉的各份记录（已经没有记录时为空），和关掉的 tmux 窗口数。
+// Deletion 是 sessions.delete 的结果：删掉的各份记录（已经没有记录时为空）。
 type Deletion struct {
 	Deleted []DeletedRecord `json:"deleted"`
-	Closed  int             `json:"closed"`
 }
 
 // DeleteSession 删掉会话（sessions.delete）。会话正在进行时不删，答出错，code 为 sessionproto.CodeActive。

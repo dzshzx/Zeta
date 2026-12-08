@@ -73,8 +73,8 @@ func TestSessionsMethods(t *testing.T) {
 		{"pin", func(cl *Client) (any, error) { return nil, cl.PinSession(ctx, "s1", false) },
 			"sessions.pin", `{"pinned":false,"session":"s1"}`, `{"pinned":false}`, nil},
 		{"delete", func(cl *Client) (any, error) { return cl.DeleteSession(ctx, "s1") },
-			"sessions.delete", `{"session":"s1"}`, `{"deleted":[{"file":"/p/s1.jsonl","dir":true}],"closed":1}`,
-			Deletion{Deleted: []DeletedRecord{{File: "/p/s1.jsonl", Dir: true}}, Closed: 1}},
+			"sessions.delete", `{"session":"s1"}`, `{"deleted":[{"file":"/p/s1.jsonl","dir":true}]}`,
+			Deletion{Deleted: []DeletedRecord{{File: "/p/s1.jsonl", Dir: true}}}},
 		{"export", func(cl *Client) (any, error) { return cl.ExportSessions(ctx, []string{"a", "b", "c"}, 480) },
 			"sessions.export", `{"sessions":["a","b","c"],"utc_offset":480}`,
 			`{"title":"2个对话","markdown":"# 甲\n\n---\n\n# 乙\n","file_name":"Zeta-2个对话-20261123-0930.md","exported":["a","b"],"failed":["c"],` +

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -17,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/storage"
@@ -201,12 +199,6 @@ func (codexHarness) OwnsSession(e *Env, id string) bool {
 }
 
 func (codexHarness) Mark(*Env, string, string, bool) (bool, error) { return false, nil }
-
-func (codexHarness) Resume(w io.Writer, _ *Env, id, cwd string) {
-	desk.ResumeCodex(w, id, cwd)
-}
-
-func (codexHarness) ResumeCommand(id string) string { return "codex resume " + id }
 
 type codexRecord struct {
 	h        codexHarness

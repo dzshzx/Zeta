@@ -34,8 +34,6 @@ type Server struct {
 	HostKey ssh.Signer
 	Home    string
 
-	// tmuxDir 是命令里的 TMUX_TMPDIR：命令起的 tmux 用这里的服务器，不碰跑测试的人自己的 tmux
-	tmuxDir    string
 	listener   net.Listener
 	authorized [][]byte
 	opts       Options
@@ -91,22 +89,11 @@ func StartWithOptions(t testing.TB, home string, opts Options, authorized ...ssh
 	for _, key := range authorized {
 		s.authorized = append(s.authorized, key.Marshal())
 	}
-	// 路径要短：tmux 的套接字在它下面的 tmux-<uid>/default，Unix 套接字路径最多一百来个字节
-	s.tmuxDir, err = os.MkdirTemp("", "zt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 收尾按注册逆序跑：先 Close 禁起新命令，再停 tmux，再结束仍用着 Home 的进程并等所有 run 收尸，
+	// 收尾按注册逆序跑：先 Close 禁起新命令，再结束仍用着 Home 的进程并等所有 run 收尸，
 	// 全部退干净后才轮到调用方 t.TempDir() 删目录。
 	t.Cleanup(func() {
 		cleanupDirProcesses(t, s.Home)
 		s.wg.Wait()
-	})
-	t.Cleanup(func() {
-		kill := exec.Command("tmux", "kill-server")
-		kill.Env = append(os.Environ(), "TMUX_TMPDIR="+s.tmuxDir, "TMUX=")
-		_ = kill.Run() // 没装 tmux、命令没起过 tmux 时失败，都不用管
-		_ = os.RemoveAll(s.tmuxDir)
 	})
 	go s.accept()
 	t.Cleanup(s.Close)
@@ -272,7 +259,7 @@ func (s *Server) run(channel ssh.Channel, command string) int {
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = s.Home
 	// PATH 只有系统的目录，像一台新装的设备：这台电脑上装在用户目录里的东西（比如 claude）不算
-	cmd.Env = []string{"HOME=" + s.Home, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "USER=zeta", "LANG=C.UTF-8", "TMUX_TMPDIR=" + s.tmuxDir}
+	cmd.Env = []string{"HOME=" + s.Home, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "USER=zeta", "LANG=C.UTF-8"}
 	cmd.Stdout = channel
 	cmd.Stderr = channel.Stderr()
 	stdin, err := cmd.StdinPipe()

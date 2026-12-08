@@ -834,9 +834,6 @@ func (c *Conversation) setSession(id string) {
 	before := c.session
 	c.session = id
 	c.unopened = nil
-	if before == "" {
-		c.openDesk()
-	}
 	if c.deps.Coord.SessionChanged != nil {
 		c.deps.Coord.SessionChanged(c, before, id)
 	}

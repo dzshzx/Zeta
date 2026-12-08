@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
@@ -169,151 +168,6 @@ var (
 	turnOn   = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`}
 )
 
-func TestDeskRejectsMalformedArgs(t *testing.T) {
-	e := testEnv(t)
-	for _, args := range [][]string{{"desk", handoffID}, {"desk", "../x", "/tmp"}, {"desk", handoffID, "/tmp", "x"}} {
-		if _, err := call(t, e, args...); err == nil {
-			t.Fatalf("%v was accepted", args)
-		}
-	}
-}
-
-// fakeTmux 换掉 tmux：记下每条命令，按 answer 作答。
-func fakeTmux(t *testing.T, present bool, answer func(args []string) (string, error)) *[]string {
-	t.Helper()
-	var calls []string
-	oldRun, oldPresent := desk.TmuxRun, desk.TmuxPresent
-	desk.TmuxRun = func(args ...string) (string, error) {
-		calls = append(calls, strings.Join(args, " "))
-		return answer(args)
-	}
-	desk.TmuxPresent = func() bool { return present }
-	t.Cleanup(func() { desk.TmuxRun, desk.TmuxPresent = oldRun, oldPresent })
-	return &calls
-}
-
-func TestDeskOpenStartsTheZetaSessionThenAddsWindows(t *testing.T) {
-	e := testEnv(t)
-	hasSession := false
-	calls := fakeTmux(t, true, func(args []string) (string, error) {
-		switch args[0] {
-		case "list-windows":
-			return "", nil
-		case "has-session":
-			if !hasSession {
-				return "", os.ErrNotExist
-			}
-		case "new-session", "new-window":
-			hasSession = true
-			return "@7", nil
-		}
-		return "", nil
-	})
-	got := deskOpened(t, e, handoffID, "/work/a b")
-	if got["window"] != "@7" {
-		t.Fatalf("got %v", got)
-	}
-	joined := strings.Join(*calls, "\n")
-	want := "new-session -d -s zeta -P -F #{window_id} -n eeeeeeee -c /work/a b '" + e.Home +
-		"/.cache/zeta/bin/zeta-helper' desk '" + handoffID + "' '/work/a b'"
-	if !strings.Contains(joined, want) || !strings.Contains(joined, "set-option -w -t @7 @zeta_session "+handoffID) {
-		t.Fatalf("calls:\n%s", joined)
-	}
-	deskOpened(t, e, "ffffffff-1111-4222-8333-444444444444", "/w")
-	if last := strings.Join(*calls, "\n"); !strings.Contains(last, "new-window -d -t =zeta: -P -F #{window_id} -n ffffffff -c /w") {
-		t.Fatalf("calls:\n%s", last)
-	}
-}
-
-func TestDeskOpenLeavesAnExistingWindow(t *testing.T) {
-	e := testEnv(t)
-	calls := fakeTmux(t, true, func(args []string) (string, error) {
-		if args[0] == "list-windows" {
-			return "@1 \n@3 " + handoffID, nil
-		}
-		return "", nil
-	})
-	if got := deskOpened(t, e, handoffID, "/w"); got["window"] != "@3" {
-		t.Fatalf("got %v", got)
-	}
-	if joined := strings.Join(*calls, "\n"); joined != "list-windows -a -F #{window_id} #{@zeta_session}" {
-		t.Fatalf("calls:\n%s", joined)
-	}
-}
-
-func TestRenameOwnWindowTargetsItsPane(t *testing.T) {
-	calls := fakeTmux(t, true, func([]string) (string, error) { return "", nil })
-	t.Setenv("TMUX_PANE", "")
-	desk.RenameOwnWindow("x")
-	t.Setenv("TMUX_PANE", "%5")
-	desk.RenameOwnWindow("修 bug")
-	if joined := strings.Join(*calls, "\n"); joined != "rename-window -t %5 修 bug" {
-		t.Fatalf("calls:\n%s", joined)
-	}
-}
-
-func TestDeskOpenWithoutTmux(t *testing.T) {
-	e := testEnv(t)
-	fakeTmux(t, false, func([]string) (string, error) { t.Fatal("ran tmux"); return "", nil })
-	if got := deskOpened(t, e, handoffID, "/w"); got["window"] != nil {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestDeskCloseKillsOnlyThoseWindows(t *testing.T) {
-	calls := fakeTmux(t, true, func(args []string) (string, error) {
-		if args[0] == "list-windows" {
-			return "@1 " + handoffID + "\n@2 ffffffff-1111-4222-8333-444444444444", nil
-		}
-		return "", nil
-	})
-	if got := desk.Close([]string{handoffID, "aaaaaaaa-1111-4222-8333-444444444444"}); got != 1 {
-		t.Fatalf("got %v", got)
-	}
-	if joined := strings.Join(*calls, "\n"); !strings.Contains(joined, "kill-window -t @1") || strings.Contains(joined, "@2") {
-		t.Fatalf("calls:\n%s", joined)
-	}
-}
-
-func TestDeskGoneWhenTheSessionIsDeletedOrStale(t *testing.T) {
-	e := testEnv(t)
-	seen, opened := false, time.Now()
-	gone := func(opened time.Time) bool {
-		_, g := desk.Gone(e.SessionFilesNamed(handoffID), &seen, opened)
-		return g
-	}
-	if gone(opened) {
-		t.Fatal("a window opened before the record was written is gone")
-	}
-	if !gone(opened.Add(-desk.FirstRecord - time.Minute)) {
-		t.Fatal("a record that never showed up is kept")
-	}
-	file := filepath.Join(e.Root, "-w", handoffID+".jsonl")
-	writeLines(t, file, `{"type":"user"}`)
-	if got, g := desk.Gone(e.SessionFilesNamed(handoffID), &seen, opened); g || !seen || got != file {
-		t.Fatal("a fresh session is gone")
-	}
-	age(t, file, desk.Stale+time.Hour)
-	if !gone(opened) {
-		t.Fatal("a stale session is kept")
-	}
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	if !gone(opened) {
-		t.Fatal("a deleted session is kept")
-	}
-}
-
-func TestDeskTitle(t *testing.T) {
-	if got := desk.Title("  一行\n两行  ", handoffID); got != "一行 两行" {
-		t.Fatalf("got %q", got)
-	}
-	if got := desk.Title("", handoffID); got != "eeeeeeee" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 // 刚起、还没有输出的托管进程（第一条消息之前）：按 meta.json 里记下的 session 认出它托管的会话。
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
@@ -448,14 +302,4 @@ func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 	if r := c.next("zeta_reply"); r["ok"] != false {
 		t.Fatalf("没接过来却能发消息：%v", r)
 	}
-}
-
-// deskOpened 跑 deskOpen，结果写成 {"window": 窗口 id 或 null}。
-func deskOpened(t *testing.T, e *env, id, cwd string) obj {
-	t.Helper()
-	window, err := desk.Open(e.Home, e.Name, id, cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return jsonObj(t, obj{"window": window})
 }

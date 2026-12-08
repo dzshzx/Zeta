@@ -121,15 +121,6 @@ func (c *Conversation) launchOptions() Options {
 	return Options{}
 }
 
-// openDesk：远程主机上给这个会话在「Zeta」tmux 会话里开窗口。新会话拿到会话号时开，之后每次起进程、接上进程时再开一次（已经有就不动），
-// 这样 tmux 服务器没了（主机重启、被停掉）丢掉的窗口，下次用到那个会话就回来。在后台跑，不等结果。
-func (c *Conversation) openDesk() {
-	if c.session == "" || c.deps.Coord.Desk == nil || !c.launchOptions().Desk {
-		return
-	}
-	go c.deps.Coord.Desk(c.session, c.cwd)
-}
-
 // launchArgs 是起进程的参数（harnessdef.Harness.LaunchArgs）。没指定模型时不指定：接着已有会话时照记录用原来的模型；
 // 终端里换过模型、之后还没有回答的指定换成的那个。
 func (c *Conversation) launchArgs(mode string, o Options) []string {
@@ -242,7 +233,6 @@ func (c *Conversation) onHostEvent(p *process, ev host.Event) {
 func (c *Conversation) processStarted(p *process, carried *usage.Carried, compactPercent int) {
 	c.sendNow = false
 	c.inited = false
-	c.openDesk()
 	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
 	if !c.def().Caps().AutoCompact {
 		compactPercent = 0

@@ -162,7 +162,7 @@ func (h *Hub) Rename(s hostlink.Session, title string, failed func(error)) {
 	})
 }
 
-// SetArchived 归档（archived 为真）或取消归档 list：只是列表里显不显示，会话记录不动；归档时核心顺手关掉它在 tmux 里的窗口。
+// SetArchived 归档（archived 为真）或取消归档 list：只是列表里显不显示，会话记录不动。
 // 归档的里面有聊天窗格正开着的，聊天窗格关掉它（还在进行的在核心里接着跑完）。没改成的改回去，原因交给 failed。
 func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(error)) {
 	list = slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Archived == archived || s.ID == "" })
@@ -201,7 +201,7 @@ type someFailed struct {
 func (e *someFailed) Error() string { return locales.HubSessionSomeFailed(e.bad, e.first.Error()) }
 func (e *someFailed) Unwrap() error { return e.first }
 
-// Delete 删掉 list 里的会话：会话记录连同 Claude Code 存在同名目录里的东西（核心顺手结束开着它的进程、关掉 tmux 里的窗口）。
+// Delete 删掉 list 里的会话：会话记录连同 Claude Code 存在同名目录里的东西（核心顺手结束开着它的进程）。
 // 能不能删由核心定，这边不预先筛（docs/core.md「会话」的 sessions.delete）：正在进行的它不删，答 active，这边换成 ErrActive。
 // 列表里、新回答的标记马上去掉，删成了的聊天窗格开着时关掉；答 active 的核心没动，照原样放回列表；别的没删成的不知道删到哪一步，
 // 收尾时那几台各重订一次列表、拿整份对上。原因交给 failed（几个里有没删成的时包着第一个原因）。

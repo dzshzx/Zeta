@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
@@ -289,30 +287,4 @@ func mapsEqual(a, b map[string]any) bool {
 		}
 	}
 	return true
-}
-
-// tmux 窗口里接回会话（desk 的 runResume）：走中转时带 --settings，交互 shell 的环境里自己配了 ANTHROPIC_BASE_URL 时不带。
-// 这里用 bash -c 代替 -ic（不读测试机的 ~/.bashrc），claude 换成打印参数的模拟脚本。
-func TestResumeCommandRelaySettings(t *testing.T) {
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$*\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ settings, baseURL, want string }{
-		{"", "", "--resume s1"},
-		{"/h/relay.json", "", "--resume s1 --settings /h/relay.json"},
-		{"/h/relay.json", "https://own.example.com", "--resume s1"},
-	} {
-		args := desk.ResumeArgs("s1", c.settings)
-		if args[0] != "-ic" {
-			t.Fatalf("交给 shell 的参数 %q", args)
-		}
-		cmd := exec.Command("bash", append([]string{"-c"}, args[1:]...)...)
-		// BASH_ENV 置空：跑测试的人的 shell 配置（比如给 claude 套一层、按当前中转加 --settings 的函数）不能混进来
-		cmd.Env = append(os.Environ(), "BASH_ENV=", "PATH="+bin+":"+os.Getenv("PATH"), "ANTHROPIC_BASE_URL="+c.baseURL)
-		out, err := cmd.Output()
-		if err != nil || strings.TrimSpace(string(out)) != c.want {
-			t.Errorf("%+v：%q %v", c, out, err)
-		}
-	}
 }

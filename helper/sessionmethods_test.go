@@ -40,12 +40,6 @@ func upserted(id string, want func(obj) bool) func(obj) bool {
 // 侧栏的一串操作：改名、归档、按会话号查、导出、搜索、删除都经核心，订阅着的列表跟着变。
 func TestSessionsMethodsThroughServe(t *testing.T) {
 	e := testEnv(t)
-	calls := fakeTmux(t, true, func(args []string) (string, error) {
-		if args[0] == "list-windows" {
-			return "@4 " + sessionA, nil
-		}
-		return "", nil
-	})
 	a := writeSession(t, e, sessionA, "说说天气")
 	age(t, a, time.Hour)
 	writeSession(t, e, sessionB, "另一个话题")
@@ -59,14 +53,11 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	}
 	c.nextWhere("zeta_sessions", upserted(sessionA, func(it obj) bool { return it["title"] == "天气 预报" }))
 
-	// 归档：列表推来 archived，它的 tmux 窗口一并关掉；取消归档再推回来
+	// 归档：列表推来 archived；取消归档再推回来
 	if got := c.ok("sessions.archive", `"session":"`+sessionA+`","archived":true`); asObj(got)["archived"] != true {
 		t.Fatalf("归档：%v", got)
 	}
 	c.nextWhere("zeta_sessions", upserted(sessionA, func(it obj) bool { return it["archived"] == true }))
-	if !slices.Contains(*calls, "kill-window -t @4") {
-		t.Fatalf("归档没关窗口：%v", *calls)
-	}
 
 	// 按会话号查：每项和列表推来的一项相同，找不到的不在里面
 	got := asList(c.ok("sessions.lookup", `"sessions":["`+sessionA+`","cccccccc-0000-0000-0000-000000000003"]`))
@@ -98,10 +89,10 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 		t.Fatalf("搜索的推送：%v", m)
 	}
 
-	// 删除：记录和同名目录都没了，窗口关掉，列表推来 remove
+	// 删除：记录和同名目录都没了，列表推来 remove
 	writeFile(t, e.Root+"/-w/"+sessionA+"/subagents/agent-1.jsonl", "{}\n")
 	deleted := asObj(c.ok("sessions.delete", `"session":"`+sessionA+`"`))
-	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a || asObj(d[0])["dir"] != true || num(t, deleted["closed"]) != 1 {
+	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a || asObj(d[0])["dir"] != true {
 		t.Fatalf("删除：%v", deleted)
 	}
 	if lexists(a) || lexists(e.Root+"/-w/"+sessionA) {
@@ -305,7 +296,6 @@ func TestSessionsMethodsReachOpenConversation(t *testing.T) {
 // 两边最后看到的都和核心一致。客户端照界面的做法，自己的写操作先在本地改上。
 func TestSessionsWritesPushAtOnce(t *testing.T) {
 	e := testEnv(t)
-	fakeTmux(t, true, func([]string) (string, error) { return "", nil })
 	writeSession(t, e, sessionA, "一")
 	writeSession(t, e, sessionB, "二")
 	// 防抖长得等不到：推来的只能是写操作马上推的

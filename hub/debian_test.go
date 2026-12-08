@@ -9,7 +9,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -40,7 +39,7 @@ func TestHubWithoutLocalKeepsDesktopBehavior(t *testing.T) {
 	}
 }
 
-// 启用本机 Debian 后：local 可用并排在首位，开新对话不启用 Desk，招呼不覆盖本机名称；停用后清理并回退到远程主机。
+// 启用本机 Debian 后：local 可用并排在首位，招呼不覆盖本机名称；停用后清理并回退到远程主机。
 func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
@@ -80,26 +79,20 @@ func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 		t.Fatalf("local name overwritten to %q", got)
 	}
 
-	// 在 local 上开新对话：cwd 为 /workspace 且不启用 Desk（tmux 窗口）
+	// 在 local 上开新对话：cwd 为 /workspace
 	h.NewChat()
 	calls := d.Chat(settings.Local).Took()
 	if len(calls) == 0 || calls[0].Method != "conv.open" || calls[0].Str("cwd") != "/workspace" {
 		t.Fatalf("local NewChat calls: %+v", calls)
 	}
-	if opts := h.options(settings.Local, sessionproto.HarnessClaude); opts.Desk {
-		t.Fatal("local backend should have Desk=false")
-	}
 
-	// 添加一台远程主机后，local 仍在首位且远程主机 Desk=true
+	// 添加一台远程主机后，local 仍在首位
 	remote, err := h.AddHost("me@srv", "", d.Found("srv"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ids := []string{h.Hosts()[0].ID, h.Hosts()[1].ID}; !reflect.DeepEqual(ids, []string{settings.Local, remote.ID}) {
 		t.Fatalf("Hosts order = %v", ids)
-	}
-	if opts := h.options(remote.ID, sessionproto.HarnessClaude); !opts.Desk {
-		t.Fatal("remote backend should have Desk=true")
 	}
 	// settings.Hosts() 不应把 local 写进远程主机清单
 	if stored := s.Hosts(); len(stored) != 1 || stored[0].ID != remote.ID {

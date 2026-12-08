@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
-	"github.com/dzshzx/Zeta/helper/internal/desk"
 	"github.com/dzshzx/Zeta/helper/internal/files"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -234,20 +233,4 @@ func writeSessionStartErr(stderr io.Writer, err error) {
 	if stderr != nil && err != nil {
 		fmt.Fprintf(stderr, "zeta-helper session-start: %v\n", err)
 	}
-}
-
-// CmdDesk 运行 tmux 里的 desk 接续循环。
-func CmdDesk(e *harness.Env, w io.Writer, id, cwd string) error {
-	var titles harness.TitleFollower
-	return desk.Run(w, id, cwd, desk.RunHooks{
-		SessionFilesNamed: e.SessionFilesNamed,
-		ReadTitle:         titles.Read,
-		ResumeCommand: func(id, file string) string {
-			return harness.DeskHarness(e, id, file).ResumeCommand(id)
-		},
-		Resume: func(w io.Writer, id, file, cwd string) {
-			harness.DeskHarness(e, id, file).Resume(w, e, id, cwd)
-		},
-		Release: e.ReleaseSession,
-	})
 }

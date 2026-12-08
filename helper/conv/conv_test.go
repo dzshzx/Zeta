@@ -107,12 +107,11 @@ type harness struct {
 	history     HistoryResult
 	historyReqs []HistoryRequest
 	historyHold chan struct{} // 不为空时读历史要等它关上才返回
-	desks       chan string   // 开过的 tmux 窗口：会话号 工作目录
 	attaches    []string      // 接上过的托管进程：标识@从第几行读起
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, clients: map[int]*fakeClient{}, desks: make(chan string, 16)}
+	h := &harness{t: t, clients: map[int]*fakeClient{}}
 	deps := Deps{
 		Host: HostRuntime{
 			Attach: func(key string, from int) (Link, error) {
@@ -145,9 +144,6 @@ func newHarness(t *testing.T) *harness {
 				h.historyReqs = append(h.historyReqs, req)
 				return h.history, nil
 			},
-		},
-		Coord: SessionCoord{
-			Desk: func(session, cwd string) { h.desks <- session + " " + cwd },
 		},
 	}
 	h.m = NewManager(deps, func(client int, msg any) {

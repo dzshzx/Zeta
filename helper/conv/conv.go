@@ -153,8 +153,6 @@ type Options struct {
 	SystemPrompt   string            `json:"system_prompt"`
 	AutoTitle      bool              `json:"auto_title"`
 	CompactPercent int               `json:"compact_percent"`
-	// Desk：这台主机是远程主机（不是客户端所在的设备），核心给会话在远程的「Zeta」tmux 会话里开窗口，回到电脑前在终端里接着
-	Desk bool `json:"desk"`
 	// ImageRefs：推给这个客户端的条目里实时收到的图只带 key、不带原文，要看时用 conv.image 取（images.go）
 	ImageRefs bool `json:"image_refs"`
 	// ItemAppend：推给这个客户端的 conv.items 对流式增长的文本/思考只发追加增量（append）
