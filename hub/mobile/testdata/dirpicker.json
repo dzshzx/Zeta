@@ -1,0 +1,35 @@
+{
+  "picker_id": "dp-1",
+  "state_seq": 2,
+  "path": "/home/me",
+  "parent": "/home",
+  "input": "/home/me",
+  "status": "ready",
+  "loading": false,
+  "checking": false,
+  "entries": [
+    {
+      "name": "work",
+      "target": "/mnt/work"
+    }
+  ],
+  "total": 1,
+  "truncated": false,
+  "problem_kind": "denied",
+  "problem": "无权限访问",
+  "unreachable": "设备离线",
+  "shortcuts": [
+    {
+      "kind": "home",
+      "path": "/home/me",
+      "label": "家"
+    }
+  ],
+  "can_confirm": true,
+  "dirty": false,
+  "dim_list": false,
+  "show_hidden": true,
+  "confirm_outcome": "accept",
+  "confirm_path": "/home/me",
+  "unchecked_reason": "离线待校验"
+}

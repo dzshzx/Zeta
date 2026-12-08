@@ -60,5 +60,14 @@ internal object HubWireJson {
     fun encodeBase64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
     fun decodeBase64(text: String?): ByteArray =
-        if (text.isNullOrEmpty()) ByteArray(0) else Base64.getDecoder().decode(text)
+        if (text.isNullOrEmpty()) ByteArray(0)
+        else
+            try {
+                Base64.getDecoder().decode(text)
+            } catch (err: IllegalArgumentException) {
+                throw HubFormatException(
+                    "base64",
+                    "valid base64 (${err.message ?: err.javaClass.simpleName})",
+                )
+            }
 }

@@ -1,0 +1,76 @@
+{
+  "loaded": true,
+  "accounts": [
+    {
+      "name": "work",
+      "title": "工作号",
+      "email": "me@example.com",
+      "plan": "Max",
+      "current": true,
+      "expired": false,
+      "organization": "Acme",
+      "display_name": "工作账号",
+      "subscription": "max_5x"
+    }
+  ],
+  "relays": [
+    {
+      "name": "gw",
+      "baseUrl": "https://relay.example.com",
+      "model": "claude-opus-5-5",
+      "hasKey": true,
+      "keyEditable": true,
+      "current": false
+    }
+  ],
+  "unsaved": false,
+  "blocker": "",
+  "working": "",
+  "problem": "",
+  "login": {
+    "url": "https://claude.ai/login",
+    "notice": "请粘贴授权码"
+  },
+  "relay": "",
+  "quota": {
+    "plan": "Max",
+    "unavailable": false,
+    "login_ended": false,
+    "blocked": false,
+    "blocked_until": "",
+    "windows": [
+      {
+        "label": "5 小时",
+        "percent": 42,
+        "used": 0.42,
+        "severity": "normal",
+        "reset": "2 小时后重置"
+      }
+    ],
+    "extra": {
+      "amount": "$7.00 / $20.00",
+      "used": 0.35
+    },
+    "footnote": "刚刚更新",
+    "refreshing": false,
+    "headline": {
+      "label": "5 小时",
+      "percent": 42,
+      "used": 0.42,
+      "severity": "normal",
+      "reset": "2 小时后重置"
+    }
+  },
+  "current_account": {
+    "name": "work",
+    "title": "工作号",
+    "email": "me@example.com",
+    "plan": "Max",
+    "current": true,
+    "expired": false,
+    "organization": "Acme",
+    "display_name": "工作账号",
+    "subscription": "max_5x"
+  },
+  "draft": null
+}

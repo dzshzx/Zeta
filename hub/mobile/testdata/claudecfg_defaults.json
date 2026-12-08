@@ -1,0 +1,64 @@
+{
+  "defaults": {
+    "model": "opus",
+    "permissionMode": "default",
+    "efforts": [
+      {
+        "model": "claude-opus-5-5",
+        "level": "high"
+      }
+    ],
+    "effort": "medium",
+    "compactWindow": 200000,
+    "autoCompactEnabled": true,
+    "toolPermission": "proceed-in-sandbox",
+    "approvalPolicy": "on-request",
+    "sandboxMode": "workspace-write",
+    "autoCompactTokenLimit": 250000,
+    "autoCompactTokenLimitScope": "total"
+  },
+  "local": {
+    "autoCompact": true,
+    "compactPercent": 70,
+    "compactPercents": [
+      50,
+      60,
+      70,
+      80,
+      90
+    ],
+    "autoTitle": true,
+    "cwd": "/work"
+  },
+  "effort": {
+    "mode": "fixed",
+    "rows": [
+      {
+        "model": "claude-opus-5-5",
+        "title": "Opus 5.5",
+        "value": "high",
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "model": "",
+        "value": "",
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ]
+      }
+    ],
+    "inlineValue": "high",
+    "inlineLevels": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "inlineClearable": true
+  }
+}

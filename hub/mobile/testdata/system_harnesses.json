@@ -1,0 +1,153 @@
+{
+  "harnesses": [
+    {
+      "name": "agy",
+      "names": {
+        "title": "Antigravity",
+        "short": "Antigravity",
+        "cli": "Antigravity CLI",
+        "command": "agy",
+        "site": "antigravity.google",
+        "provider": "Google"
+      },
+      "files": {
+        "instructions": "AGENTS.md",
+        "instructions_alt": "GEMINI.md",
+        "global_rules": "~/.gemini/config/rules/AGENTS.md",
+        "rules_dir": ".agents/rules",
+        "memory_index": "MEMORY.md",
+        "config_dir": "~/.gemini",
+        "settings": "~/.gemini/settings.json",
+        "agents": "~/.gemini/agents",
+        "skills": "~/.gemini/skills",
+        "readonly_skills": [
+          ".agents/skills"
+        ],
+        "hooks": "~/.gemini/hooks.json",
+        "project_hooks": ".gemini/hooks.json",
+        "sidecars": "~/.gemini/sidecars.json"
+      },
+      "login": "code_or_url",
+      "relay": {
+        "protocol": "Gemini API",
+        "key_hint": "AIza…",
+        "url_optional": true
+      },
+      "rule_example": "command(git status)",
+      "effort_command": "/effort",
+      "caps": {
+        "mcp_panel": true,
+        "sandbox": true,
+        "allow_all": true,
+        "auto_compact": true,
+        "auto_compact_limit": true,
+        "context_window": true,
+        "auto_memory": true,
+        "rule_files": true,
+        "skill_toggle": true,
+        "dollar_skill_trigger": true,
+        "tool_permission": true,
+        "permission_rules": true,
+        "permission_extras": true,
+        "subagent_effort": true,
+        "auto_title": true,
+        "in_process_quota": true,
+        "catalog_models": true,
+        "effort": "per_model",
+        "effort_levels": [
+          "low",
+          "high"
+        ],
+        "effort_standalone": true,
+        "hook_toggle": "per_entry",
+        "pages": [
+          "agy_settings"
+        ]
+      },
+      "permission_modes": [
+        "default",
+        "plan"
+      ],
+      "permission_mode_options": [
+        {
+          "value": "plan",
+          "label": "规划模式",
+          "label_code": "permPlan",
+          "description": "仅规划不修改",
+          "description_code": "permPlanDesc",
+          "risk": "plan"
+        }
+      ],
+      "default_mode": "default",
+      "mode_unset": {
+        "value": "",
+        "label": "默认",
+        "label_code": "permDefault"
+      },
+      "tool_permissions": [
+        "request-review"
+      ],
+      "tool_permission_options": [
+        {
+          "value": "request-review",
+          "label": "逐项确认",
+          "label_code": "toolPermReview"
+        }
+      ],
+      "auto_compact_limit_scopes": [
+        {
+          "value": "total",
+          "label": "总上下文",
+          "label_code": "compactScopeTotal"
+        }
+      ],
+      "approval_policies": [
+        {
+          "value": "on-request",
+          "label": "按需审批",
+          "label_code": "approvalOnRequest"
+        }
+      ],
+      "sandbox_modes": [
+        {
+          "value": "workspace-write",
+          "label": "工作区可写",
+          "label_code": "sandboxWorkspaceWrite"
+        }
+      ],
+      "fallback_models": [
+        {
+          "value": "gemini-3-pro",
+          "label": "Gemini 3 Pro"
+        }
+      ],
+      "model_efforts": [
+        {
+          "match": "gemini-3",
+          "levels": [
+            "low",
+            "high"
+          ]
+        }
+      ],
+      "subagent_models": [
+        {
+          "value": "inherit",
+          "label": "跟随主对话",
+          "label_code": "subagentInherit"
+        }
+      ],
+      "tools": [
+        {
+          "name": "run_command",
+          "label": "运行命令",
+          "label_code": "toolRunCommand",
+          "common": true
+        }
+      ],
+      "hook_events": [
+        "PreToolUse"
+      ]
+    }
+  ]
+}

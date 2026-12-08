@@ -2,11 +2,39 @@ package com.dzshzx.zeta.core.hub.wire
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
 
 // ---- 账号、中转与额度（对应 `hub/mobile/accounts.go`）----
 
 @Serializable internal data class AccountLoginWire(val url: String = "", val notice: String = "")
+
+@Serializable
+internal data class QuotaWindowWire(
+    val label: String? = null,
+    val percent: Double? = null,
+    val used: Double? = null,
+    val severity: String = "",
+    val reset: String = "",
+)
+
+@Serializable
+internal data class QuotaExtraWire(
+    val amount: String = "",
+    val used: Double? = null,
+)
+
+@Serializable
+internal data class QuotaViewWire(
+    val plan: String = "",
+    val unavailable: Boolean = false,
+    @SerialName("login_ended") val loginEnded: Boolean = false,
+    val blocked: Boolean = false,
+    @SerialName("blocked_until") val blockedUntil: String = "",
+    val windows: List<QuotaWindowWire>? = null,
+    val extra: QuotaExtraWire? = null,
+    val footnote: String = "",
+    val refreshing: Boolean = false,
+    val headline: QuotaWindowWire? = null,
+)
 
 @Serializable
 internal data class AccountRowWire(
@@ -42,7 +70,7 @@ internal data class AccountsWire(
     val problem: String = "",
     val login: AccountLoginWire? = null,
     val relay: String = "",
-    val quota: JsonObject? = null,
+    val quota: QuotaViewWire? = null,
     val reading: Boolean = false,
 )
 
@@ -120,9 +148,24 @@ internal data class EffortConfigParamsWire(
 )
 
 @Serializable
+internal data class ClaudeDefaultsWire(
+    val model: String = "",
+    val permissionMode: String = "",
+    val efforts: List<ModelEffortWire>? = null,
+    val effort: String = "",
+    val compactWindow: Long = 0L,
+    val autoCompactEnabled: Boolean? = null,
+    val toolPermission: String = "",
+    val approvalPolicy: String = "",
+    val sandboxMode: String = "",
+    val autoCompactTokenLimit: Long = 0L,
+    val autoCompactTokenLimitScope: String = "",
+)
+
+@Serializable
 internal data class DeviceDefaultsWire(
     val local: ClaudeLocalWire = ClaudeLocalWire(),
-    val defaults: JsonObject? = null,
+    val defaults: ClaudeDefaultsWire? = null,
     val effort: EffortConfigWire? = null,
 )
 
@@ -144,6 +187,7 @@ internal data class OrchestratorModelWire(
     val label: String = "",
     val id: String = "",
     val effortLevels: List<String>? = null,
+    val defaultEffort: String = "",
 )
 
 @Serializable
