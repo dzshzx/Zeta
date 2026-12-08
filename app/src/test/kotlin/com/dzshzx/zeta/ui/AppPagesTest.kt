@@ -20,12 +20,15 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.FixedMotion
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,6 +69,15 @@ class AppPagesTest {
                 transport =
                     InMemoryHubTransport()
                         .installDefaultConvHandlers()
+                        .onCall("composer.settings_command") { params ->
+                            val cmd =
+                                when (params.str("text").orEmpty().trim()) {
+                                    "/config" -> "config"
+                                    "/permissions" -> "permissions"
+                                    else -> ""
+                                }
+                            buildJsonObject { put("command", cmd) }
+                        }
                         .failCall("claudecfg.models", "offline")
                         .failCall("claudecfg.defaults", "offline")
                 runtime = Fixtures.readyRuntime(app, transport = transport)

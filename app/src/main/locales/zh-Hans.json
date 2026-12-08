@@ -13112,5 +13112,13 @@
   "agentTreeMessageTruncatedNote": "全文超过上限，仅展示前段内容",
   "@agentTreeMessageTruncatedNote": {
     "description": "按需拉取的消息全文仍被服务端截断时的说明。"
+  },
+  "agentTreeStatusWaiting": "等待中",
+  "@agentTreeStatusWaiting": {
+    "description": "子代理通用状态：等待中。"
+  },
+  "agentTreeStatusKilled": "已终止",
+  "@agentTreeStatusKilled": {
+    "description": "子代理通用状态：已终止。"
   }
 }

@@ -123,18 +123,6 @@ data class SlashCommand(
     val kind: String = "",
 )
 
-/** 斜杠命令清单：核心 conv.state 里的 commands（Claude Code 在 initialize 的应答里报的那份）。没有名字的项跳过。 */
-fun parseSlashCommands(list: JsonArray): List<SlashCommand> = list.mapNotNull {
-    (it as? JsonObject)?.let { c ->
-        SlashCommand(
-            c.str("name") ?: return@let null,
-            c.str("description").orEmpty(),
-            c.str("argumentHint").orEmpty(),
-            c.str("kind").orEmpty(),
-        )
-    }
-}
-
 /** 发送时把附件（见 [AttachedPaths]）写成消息开头的几行，Claude 据此去读。 */
 fun withAttachedFiles(text: String, files: List<String>): String =
     if (files.isEmpty()) text

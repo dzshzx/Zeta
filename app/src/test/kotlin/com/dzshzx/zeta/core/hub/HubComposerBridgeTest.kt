@@ -10,11 +10,13 @@ import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -561,5 +563,94 @@ class HubComposerBridgeTest {
         awaitMain(10_000L) { failures() >= before + 2 }
         transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 2L, full = false))
         awaitMain(10_000L) { drafts.preview("s1") == "留着的草稿" }
+    }
+
+    /** 斜杠命令词法、UTF-16 代理对光标补全、排序与设置命令判定均由真实 `zeta-hub` 完成。 */
+    @Test
+    fun slashSuggestCompleteAndSettingsCommandThroughZetaHub() {
+        val client = startRealHubClient(hubDir)
+        assertTrue(client.start() > 0L)
+        val bridge =
+            HubBridge(
+                    tempUploadDir = File(tempDir, "stage-slash"),
+                    clientProvider = { client },
+                )
+                .also(bridges::add)
+        bridge.bindClient(client)
+
+        val cmds =
+            listOf(
+                SlashCommand("recompact", "包含匹配", ""),
+                SlashCommand("compact", "前缀匹配", "<说明>"),
+                SlashCommand("grill-me", "技能", "", kind = "skill"),
+            )
+        // 前缀匹配优先于包含匹配，Claude 下追加 /config
+        val suggested =
+            bridge.composer.suggestSlash(
+                convId = null,
+                text = "😀 /co",
+                caretUtf16 = 6,
+                allowSettings = true,
+                harness = Harnesses.CLAUDE,
+                fallbackCommands = cmds,
+            )
+        assertTrue(suggested.typing)
+        assertEquals('/', suggested.trigger)
+        assertEquals(listOf("compact", "config", "recompact"), suggested.commands.map { it.name })
+
+        // 越界 UTF-16 光标不提示
+        val oob =
+            bridge.composer.suggestSlash(
+                convId = null,
+                text = "/c",
+                caretUtf16 = 3,
+                allowSettings = true,
+                harness = Harnesses.CLAUDE,
+                fallbackCommands = cmds,
+            )
+        assertFalse(oob.typing)
+        assertTrue(oob.commands.isEmpty())
+
+        // 含 emoji 代理对的 UTF-16 光标补全
+        val done =
+            bridge.composer.completeSlash(
+                convId = null,
+                text = "😀 /co",
+                caretUtf16 = 6,
+                name = "compact",
+                harness = Harnesses.CLAUDE,
+            )
+        assertEquals(HubComposerOps.SlashCompleted("😀 /compact ", 12), done)
+
+        // Codex 下 $ 仅提示 skill 且不拦截 /permissions
+        val dollar =
+            bridge.composer.suggestSlash(
+                convId = null,
+                text = "\$gr",
+                caretUtf16 = 3,
+                allowSettings = true,
+                harness = Harnesses.CODEX,
+                fallbackCommands = cmds,
+            )
+        assertTrue(dollar.typing)
+        assertEquals('$', dollar.trigger)
+        assertEquals(listOf("grill-me"), dollar.commands.map { it.name })
+
+        assertEquals(
+            "permissions",
+            bridge.composer.resolveSettingsCommand(null, "/permissions", false, Harnesses.CLAUDE),
+        )
+        assertEquals(
+            "",
+            bridge.composer.resolveSettingsCommand(null, "/permissions", false, Harnesses.CODEX),
+        )
+        assertEquals(
+            "",
+            bridge.composer.resolveSettingsCommand(null, "/config", true, Harnesses.CLAUDE),
+        )
+        assertEquals(
+            "config",
+            bridge.composer.resolveSettingsCommand(null, " /config ", false, Harnesses.CODEX),
+        )
     }
 }

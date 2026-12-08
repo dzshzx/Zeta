@@ -7,13 +7,18 @@ import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.Uploads
 import com.dzshzx.zeta.core.cleanName
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.hub.wire.CompletedWire
 import com.dzshzx.zeta.core.hub.wire.ComposerCheckPathsParamsWire
 import com.dzshzx.zeta.core.hub.wire.ComposerCheckPathsReplyWire
+import com.dzshzx.zeta.core.hub.wire.ComposerCompleteParamsWire
 import com.dzshzx.zeta.core.hub.wire.ComposerRemoveUploadParamsWire
+import com.dzshzx.zeta.core.hub.wire.ComposerSettingsCommandParamsWire
+import com.dzshzx.zeta.core.hub.wire.ComposerSuggestParamsWire
 import com.dzshzx.zeta.core.hub.wire.ComposerUploadParamsWire
 import com.dzshzx.zeta.core.hub.wire.ComposerUploadReplyWire
 import com.dzshzx.zeta.core.hub.wire.DraftForgetParamsWire
@@ -23,6 +28,9 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PromptAddParamsWire
 import com.dzshzx.zeta.core.hub.wire.PromptMoveParamsWire
 import com.dzshzx.zeta.core.hub.wire.PromptUpdateParamsWire
+import com.dzshzx.zeta.core.hub.wire.SettingsCommandReplyWire
+import com.dzshzx.zeta.core.hub.wire.SlashCommandWire
+import com.dzshzx.zeta.core.hub.wire.SlashViewWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import java.io.File
 import java.io.FileOutputStream
@@ -447,5 +455,131 @@ internal constructor(
 
     companion object {
         private const val UPLOAD_TIMEOUT_MS = 120_000L
+    }
+
+    /** 中枢 `composer.suggest` 的结果：光标处是否在输入斜杠/技能词、是否应预启动进程、触发符与排好序的候选列表。 */
+    data class SlashQueryResult(
+        val typing: Boolean = false,
+        val canPrepare: Boolean = false,
+        val trigger: Char = '/',
+        val commands: List<SlashCommand> = emptyList(),
+    )
+
+    /** 中枢 `composer.complete` 的结果：替换后的全文与 UTF-16 光标偏移。 */
+    data class SlashCompleted(val text: String, val caret: Int)
+
+    /** 经中枢计算 UTF-16 光标处的斜杠命令或 `$` 技能候选列表；不可用或出错时返回空结果。 */
+    fun suggestSlash(
+        convId: String?,
+        text: String,
+        caretUtf16: Int,
+        allowSettings: Boolean,
+        harness: String = "",
+        fallbackCommands: List<SlashCommand> = emptyList(),
+    ): SlashQueryResult {
+        val client = runtime.obtainClient() ?: return SlashQueryResult()
+        val id = convId.orEmpty()
+        val wireCommands =
+            if (id.isEmpty() && fallbackCommands.isNotEmpty()) {
+                fallbackCommands.map {
+                    SlashCommandWire(it.name, it.description, it.argumentHint, it.kind)
+                }
+            } else {
+                null
+            }
+        val params =
+            HubWireJson.encodeObject(
+                ComposerSuggestParamsWire.serializer(),
+                ComposerSuggestParamsWire(
+                    convId = id,
+                    text = text,
+                    caret = caretUtf16,
+                    allowSettings = allowSettings,
+                    harness = harness,
+                    commands = wireCommands,
+                ),
+            )
+        return runCatching {
+            val reply =
+                HubWireJson.decode(
+                    SlashViewWire.serializer(),
+                    client.call("composer.suggest", params),
+                    "composer.suggest",
+                )
+            val trigger = reply.trigger.firstOrNull() ?: '/'
+            val commands =
+                reply.commands.orEmpty().mapNotNull { item ->
+                    val name = item.name?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                    SlashCommand(name, item.description, item.argumentHint, item.kind)
+                }
+            SlashQueryResult(
+                typing = reply.typing,
+                canPrepare = reply.canPrepare,
+                trigger = trigger,
+                commands = commands,
+            )
+        }
+            .getOrElse { SlashQueryResult() }
+    }
+
+    /** 经中枢在 UTF-16 光标处补全斜杠命令或 `$` 技能；中枢不可用或出错时返回 null。 */
+    fun completeSlash(
+        convId: String?,
+        text: String,
+        caretUtf16: Int,
+        name: String,
+        harness: String = "",
+    ): SlashCompleted? {
+        val client = runtime.obtainClient() ?: return null
+        val params =
+            HubWireJson.encodeObject(
+                ComposerCompleteParamsWire.serializer(),
+                ComposerCompleteParamsWire(
+                    convId = convId.orEmpty(),
+                    text = text,
+                    caret = caretUtf16,
+                    name = name,
+                    harness = harness,
+                ),
+            )
+        return runCatching {
+            val reply =
+                HubWireJson.decode(
+                    CompletedWire.serializer(),
+                    client.call("composer.complete", params),
+                    "composer.complete",
+                )
+            SlashCompleted(text = reply.text, caret = reply.caret)
+        }
+            .getOrNull()
+    }
+
+    /** 经中枢判定是否为裸设置命令（`"config"` / `"permissions"`）；非设置命令或不可用时返回空串。 */
+    fun resolveSettingsCommand(
+        convId: String?,
+        text: String,
+        editing: Boolean = false,
+        harness: String = "",
+    ): String {
+        val client = runtime.obtainClient() ?: return ""
+        val params =
+            HubWireJson.encodeObject(
+                ComposerSettingsCommandParamsWire.serializer(),
+                ComposerSettingsCommandParamsWire(
+                    convId = convId.orEmpty(),
+                    text = text,
+                    editing = editing,
+                    harness = harness,
+                ),
+            )
+        return runCatching {
+                HubWireJson.decode(
+                        SettingsCommandReplyWire.serializer(),
+                        client.call("composer.settings_command", params),
+                        "composer.settings_command",
+                    )
+                    .command
+            }
+            .getOrDefault("")
     }
 }

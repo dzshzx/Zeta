@@ -363,16 +363,13 @@ struct ModelDecodingTests {
             """#
         let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(harnessJSON.utf8)).harnesses
         let codex = try #require(HarnessInfo.find(list, Harness.codex))
-        #expect(!codex.caps.permissionRules)
-        #expect(codex.caps.dollarSkillTrigger)
-        #expect(codex.hasOrthogonalPermissions)
+        #expect(!codex.caps.permissionRules && codex.caps.dollarSkillTrigger && codex.hasOrthogonalPermissions)
         #expect(codex.permissionModeLabel("read-only") == "只读规划")
         #expect(codex.permissionModeRisk("danger-full-access") == HarnessInfo.Option.riskDanger)
         #expect(codex.autoCompactLimitScopes.map(\.value) == ["total"])
         #expect(codex.autoCompactLimitScopes.first?.label == "全量上下文")
         let agy = try #require(HarnessInfo.find(list, Harness.agy))
-        #expect(!agy.caps.dollarSkillTrigger)
-        #expect(agy.resolvedToolPermissionOptions.map(\.label) == ["逐项审核", "严格"])
+        #expect(!agy.caps.dollarSkillTrigger && agy.resolvedToolPermissionOptions.map(\.label) == ["逐项审核", "严格"])
     }
 }
 

@@ -86,6 +86,32 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if ShouldPrepareForSlash(true, true, true, "", chat.State{}) {
 		t.Fatal("should not prepare repeatedly while already typing")
 	}
+
+	// UTF-16 越界与代理对边界（emoji 占 2 个 UTF-16 代码单元）
+	emojiText := "😀 /co"
+	// "😀" (2) + " " (1) + "/co" (3) = 6
+	if _, _, typing := SuggestCommandsUTF16(emojiText, 7, chat.State{}, true); typing {
+		t.Fatal("out-of-bounds UTF-16 caret should not match")
+	}
+	if _, _, typing := SuggestCommandsUTF16(emojiText, -1, chat.State{}, true); typing {
+		t.Fatal("negative UTF-16 caret should not match")
+	}
+	if _, _, typing := SuggestCommandsUTF16("😀/co", 1, chat.State{}, true); typing {
+		t.Fatal("caret inside UTF-16 surrogate pair should not match")
+	}
+	slash, cmds, typing := SuggestCommandsUTF16(emojiText, 6, chat.State{
+		Commands: []chat.Command{{Name: "compact", Description: "压缩"}},
+	}, true)
+	if !typing || slash.Prefix != "co" || len(cmds) != 2 || cmds[0].Name != "compact" {
+		t.Fatalf("emoji SuggestCommandsUTF16 = (%+v, %+v, %v)", slash, cmds, typing)
+	}
+	next, caret := CompleteUTF16For(emojiText, 6, "compact", "claude")
+	if next != "😀 /compact " || caret != 12 {
+		t.Fatalf("emoji CompleteUTF16For = (%q, %d), want (%q, 12)", next, caret, "😀 /compact ")
+	}
+	if unchanged, sameCaret := CompleteUTF16For("/x", 3, "compact", "claude"); unchanged != "/x" || sameCaret != 3 {
+		t.Fatalf("out-of-bounds CompleteUTF16For should keep text unchanged: (%q, %d)", unchanged, sameCaret)
+	}
 }
 
 func TestDraftAndUsageHelpers(t *testing.T) {
