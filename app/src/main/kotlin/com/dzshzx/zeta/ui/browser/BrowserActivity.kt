@@ -75,6 +75,7 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
+import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -427,7 +428,7 @@ private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Stri
                         )
                         .padding(
                             horizontal = GlassTopAppBarDefaults.HorizontalPadding,
-                            vertical = 8.dp,
+                            vertical = BottomBarVerticalPadding,
                         ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

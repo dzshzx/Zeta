@@ -32,13 +32,13 @@ fun CardListSegment(
     val bottomPadding =
         when {
             !last -> 0.dp
-            footerBelow -> 8.dp
-            else -> 12.dp
+            footerBelow -> CardFooterGap
+            else -> CardGroupBottomGap
         }
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = CardGroupHorizontalPadding)
             .padding(bottom = bottomPadding)
             .then(segmentSurface(first = index == 0, last = last)),
         content = content,

@@ -139,10 +139,16 @@ fun QuotaDialogSection(
         view.plan.ifEmpty { null },
         valueColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     )
-    if (!view.unavailable) QuotaWindows(view)
-    SmallNote(view.footnote, Modifier.padding(top = 8.dp))
+    val showWindows = view.hasVisibleWindows()
+    if (showWindows) QuotaWindows(view)
+    if (view.footnote.isNotBlank()) {
+        SmallNote(view.footnote, if (showWindows) Modifier.padding(top = 8.dp) else Modifier)
+    }
     Spacer(Modifier.height(UsageSectionGap))
 }
+
+private fun QuotaView.hasVisibleWindows(): Boolean =
+    !unavailable && (blocked || windows.isNotEmpty() || extra != null)
 
 /** 登录失效那句下面的「重新登录」：查着时换成「正在检查…」，准备不成（有对话在忙）时报原因。 */
 @Composable

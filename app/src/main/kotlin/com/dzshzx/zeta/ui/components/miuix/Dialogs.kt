@@ -143,13 +143,10 @@ private fun ColumnScope.DialogScrollArea(
             .fillMaxWidth()
             .overflowFade(scroll, Orientation.Vertical)
             .verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
     ) {
         if (summary != null) {
-            DialogSummaryText(
-                summary,
-                Modifier.padding(horizontal = DialogContentPadding)
-                    .padding(bottom = if (customContent != null) DialogBlockGap else 0.dp),
-            )
+            DialogSummaryText(summary, Modifier.padding(horizontal = DialogContentPadding))
         }
         if (customContent != null) OnGlassPanel(customContent)
     }

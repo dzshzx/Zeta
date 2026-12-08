@@ -417,11 +417,12 @@ private fun LazyListScope.browserItems(
     val entries = (listing as? LinuxListing.Entries)?.entries.orEmpty()
     // 上级目录和各项连成一张卡片；项目可能很多，所以逐项放进列表，不用 PreferenceGroup
     val offset = if (parent != null) 1 else 0
+    val hasFooter = listing is LinuxListing.Entries && listing.truncated
     // 正在读、读不出、空目录时，卡片里上级目录下面是说明这件事的一行
     val count = offset + maxOf(entries.size, 1)
     if (parent != null) {
         item(key = "..") {
-            CardListSegment(index = 0, count = count) {
+            CardListSegment(index = 0, count = count, footerBelow = hasFooter) {
                 ArrowPreference(
                     title = Strings.setupLinuxFilesParent(),
                     summary = parent,
@@ -449,7 +450,7 @@ private fun LazyListScope.browserItems(
         is LinuxListing.Entries -> {
             if (entries.isEmpty())
                 item(key = "empty") {
-                    CardListSegment(index = offset, count = count) {
+                    CardListSegment(index = offset, count = count, footerBelow = hasFooter) {
                         EmptyRow(Strings.setupLinuxFilesEmpty())
                     }
                 }
@@ -459,6 +460,7 @@ private fun LazyListScope.browserItems(
                 key = { index, entry -> "e$index:" + entry.name },
                 leading = offset,
                 total = count,
+                footerBelow = hasFooter,
             ) { _, entry ->
                 val target = LinuxFiles.child(path, entry.name)
                 EntryRow(

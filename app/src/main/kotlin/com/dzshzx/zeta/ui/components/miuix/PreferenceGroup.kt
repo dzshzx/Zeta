@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +40,21 @@ private class PreferenceGroupScopeImpl : PreferenceGroupScope {
     }
 }
 
+/** 卡片分组离屏幕边的标准水平外边距（与 Miuix `Card` / 玻璃顶栏一致）。 */
+val CardGroupHorizontalPadding = 12.dp
+
+/** 卡片内部行的标准水平内边距（与 `BasicComponentDefaults.InsideMargin` 一致）。 */
+val CardRowHorizontalPadding = 16.dp
+
+/** 卡片分组底部留给下一组的标准间距。 */
+val CardGroupBottomGap = 12.dp
+
+/** 卡片底部紧接 [FooterHint] 时的标准间距。 */
+val CardFooterGap = 8.dp
+
+/** 页面底板文字与分组卡片内文字对齐的标准水平缩进（`12dp + 16dp = 28dp`，与 `SmallTitle` 一致）。 */
+val CardTextInset = CardGroupHorizontalPadding + CardRowHorizontalPadding
+
 /**
  * 设置页的一组：分类标题、圆角卡片里的一组设置行、卡片下面的说明文字。行用 Miuix 的设置项（SwitchPreference、ArrowPreference、
  * DropdownPreference、BasicComponent……）写在 `item { }` 里；HyperOS 的卡片里行与行之间不画分隔线。
@@ -55,7 +71,11 @@ fun PreferenceGroup(
     val onGlass = LocalOnGlassPanel.current
     GroupFrame(title, footer, modifier) {
         if (onGlass) {
-            GlassCard { PreferenceRows(rows) }
+            GlassCard {
+                CompositionLocalProvider(LocalOptionRowPadding provides CardRowHorizontalPadding) {
+                    PreferenceRows(rows)
+                }
+            }
         } else {
             Card { PreferenceRows(rows) }
         }
@@ -82,13 +102,15 @@ internal fun GroupFrame(
         if (title != null) SmallTitle(text = title)
         Box(
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = if (footer == null) 12.dp else 0.dp),
+                .padding(horizontal = CardGroupHorizontalPadding)
+                .padding(bottom = if (footer == null) CardGroupBottomGap else 0.dp),
             propagateMinConstraints = true,
         ) {
             content()
         }
-        if (footer != null) FooterHint(summary = footer, modifier = Modifier.padding(top = 8.dp))
+        if (footer != null) {
+            FooterHint(summary = footer, modifier = Modifier.padding(top = CardFooterGap))
+        }
     }
 }
 
@@ -103,7 +125,11 @@ fun FooterHint(summary: String, modifier: Modifier = Modifier) {
         text = summary,
         style = MiuixTheme.textStyles.body2,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = CardTextInset)
+                .padding(bottom = CardGroupBottomGap),
     )
 }
 

@@ -40,7 +40,7 @@ internal fun CodeBlockView(block: MarkdownCodeBlock, scope: MarkdownScope, modif
                 Modifier.fillMaxWidth()
                     .heightIn(min = 34.dp)
                     .background(style.container)
-                    .padding(start = 14.dp, end = 4.dp),
+                    .padding(start = 14.dp, end = 14.dp - IconButtonSize.Small.inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val language = block.language
