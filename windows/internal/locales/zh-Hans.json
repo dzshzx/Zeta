@@ -5965,22 +5965,6 @@
   "@claudecfgSandboxMode": {
     "description": "设备页「新对话默认」组里选 Codex 沙箱模式（sandbox_mode）的那一行。"
   },
-  "claudecfgToolPermReview": "逐项审核",
-  "@claudecfgToolPermReview": {
-    "description": "默认工具放行选 request-review：每次用工具都要用户确认。"
-  },
-  "claudecfgToolPermSandbox": "沙箱内放行",
-  "@claudecfgToolPermSandbox": {
-    "description": "默认工具放行选 proceed-in-sandbox：在终端沙箱里跑的直接放行。"
-  },
-  "claudecfgToolPermAlways": "全部放行",
-  "@claudecfgToolPermAlways": {
-    "description": "默认工具放行选 always-proceed：工具一律直接放行。"
-  },
-  "claudecfgToolPermStrict": "严格",
-  "@claudecfgToolPermStrict": {
-    "description": "默认工具放行选 strict。"
-  },
   "composerModeGroup": "模式",
   "@composerModeGroup": {
     "description": "对话权限菜单分两组时（工具描述的 allow_all）第一组的小标题。"
@@ -6468,14 +6452,6 @@
   "claudecfgAutoCompactScopeDefault": "默认",
   "@claudecfgAutoCompactScopeDefault": {
     "description": "自动压缩计数范围下拉的第一项：恢复工具默认。"
-  },
-  "claudecfgAutoCompactScopeTotal": "全量上下文",
-  "@claudecfgAutoCompactScopeTotal": {
-    "description": "自动压缩计数范围选项 total。"
-  },
-  "claudecfgAutoCompactScopeBodyAfterPrefix": "前缀后正文",
-  "@claudecfgAutoCompactScopeBodyAfterPrefix": {
-    "description": "自动压缩计数范围选项 body_after_prefix。"
   },
   "subagentStateWaiting": "等待中",
   "@subagentStateWaiting": {

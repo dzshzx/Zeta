@@ -36,6 +36,10 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var defaultMode = ""
     /// 新对话默认值里「默认工具放行」的几档（caps.toolPermission 为真时才有）
     @Zeroed var toolPermissions: [String] = []
+    /// 结构化默认工具放行选项（含本地化叫法）；缺失时回退 toolPermissions
+    @Zeroed var toolPermissionOptions: [Option] = []
+    /// 自动压缩计数范围的非空选项（caps.autoCompactLimit 为真时才有）
+    @Zeroed var autoCompactLimitScopes: [Option] = []
     /// 正交权限模型的审批策略与沙箱模式选项（Codex CLI）
     @Zeroed var approvalPolicies: [Option] = []
     @Zeroed var sandboxModes: [Option] = []
@@ -108,6 +112,7 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         /// 记忆页列的是规则文件（规则目录里的 .md），不是自动记忆
         @Zeroed var ruleFiles = false
         @Zeroed var skillToggle = false
+        @Zeroed var dollarSkillTrigger = false
         @Zeroed var toolPermission = false
         @Zeroed var permissionRules = false
         @Zeroed var permissionExtras = false
@@ -153,6 +158,13 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
 
     /// 是否采用审批策略 × 沙箱模式的正交权限模型（Codex）。
     var hasOrthogonalPermissions: Bool { !approvalPolicies.isEmpty && !sandboxModes.isEmpty }
+
+    /// 结构化默认工具放行选项；旧版核心未下发时回退 toolPermissions。
+    var resolvedToolPermissionOptions: [Option] {
+        toolPermissionOptions.isEmpty
+            ? toolPermissions.map { Option(value: $0, label: $0) }
+            : toolPermissionOptions
+    }
 
     /// 结构化权限模式选项；旧版核心未下发时回退 permissionModes。
     var resolvedPermissionModeOptions: [Option] {
@@ -211,6 +223,8 @@ extension HarnessInfo {
         case permissionModeOptions = "permission_mode_options"
         case defaultMode = "default_mode"
         case toolPermissions = "tool_permissions"
+        case toolPermissionOptions = "tool_permission_options"
+        case autoCompactLimitScopes = "auto_compact_limit_scopes"
         case approvalPolicies = "approval_policies"
         case sandboxModes = "sandbox_modes"
         case subagentModels = "subagent_models"
@@ -252,6 +266,7 @@ extension HarnessInfo.Caps: ZeroValue {
         case autoMemory = "auto_memory"
         case ruleFiles = "rule_files"
         case skillToggle = "skill_toggle"
+        case dollarSkillTrigger = "dollar_skill_trigger"
         case toolPermission = "tool_permission"
         case permissionRules = "permission_rules"
         case permissionExtras = "permission_extras"

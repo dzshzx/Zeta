@@ -201,11 +201,7 @@ internal fun AutoCompactLimitScopePreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
-    val choices =
-        listOf(
-            "total" to Strings.settingsDefaultsAutoCompactScopeTotal(),
-            "body_after_prefix" to Strings.settingsDefaultsAutoCompactScopeBodyAfterPrefix(),
-        )
+    val choices = Harnesses.desc(harness).autoCompactLimitScopes.map { it.value to it.label }
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactScope(),
         choices = choices,

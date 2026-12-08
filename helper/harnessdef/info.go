@@ -84,6 +84,12 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		modeOption("plan", locales.M("harnessModePlan"), sessionproto.RiskPlan),
 		modeOption("auto", locales.M("harnessModeAuto"), sessionproto.RiskAuto),
 	}
+	toolPermOpts := []sessionproto.HarnessOption{
+		option(AgyToolRequestReview, locales.M("harnessAgyToolPermRequestReview")),
+		option(AgyToolProceedInSandbox, locales.M("harnessAgyToolPermProceedInSandbox")),
+		option(AgyToolAlwaysProceed, locales.M("harnessAgyToolPermAlwaysProceed")),
+		option(AgyToolStrict, locales.M("harnessAgyToolPermStrict")),
+	}
 	return sessionproto.HarnessInfo{
 		Name:  a.Name(),
 		Names: sessionproto.HarnessNames{Title: a.DisplayName(), Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy", Provider: "Google"},
@@ -99,7 +105,8 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		PermissionModeOptions: modeOpts,
 		DefaultMode:           "auto",
 		ModeUnset:             option("", locales.M("harnessModeUnsetMode")),
-		ToolPermissions:       []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict},
+		ToolPermissions:       optionValues(toolPermOpts),
+		ToolPermissionOptions: toolPermOpts,
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
 		Tools:      infoTools(a.Tools()),
@@ -107,12 +114,18 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	}
 })
 
-// Antigravity 的默认工具放行（settings.json 的 toolPermission）取值，描述里的 ToolPermissions 按配置页的顺序列它们。
+// Antigravity 的默认工具放行（settings.json 的 toolPermission）取值，描述里的 ToolPermissionOptions 按配置页的顺序列它们。
 const (
 	AgyToolRequestReview    = "request-review"
 	AgyToolProceedInSandbox = "proceed-in-sandbox"
 	AgyToolAlwaysProceed    = "always-proceed"
 	AgyToolStrict           = "strict"
+)
+
+// Codex 的自动压缩计数范围（config.toml 的 model_auto_compact_token_limit_scope）非空取值。
+const (
+	CodexCompactScopeTotal           = "total"
+	CodexCompactScopeBodyAfterPrefix = "body_after_prefix"
 )
 
 // Info 同 claude.Info。
@@ -136,6 +149,10 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		option(CodexSandboxWorkspaceWrite, locales.M("harnessCodexSandboxWorkspaceWrite")),
 		option(CodexSandboxDangerFullAccess, locales.M("harnessCodexSandboxDangerFullAccess")),
 	}
+	autoCompactLimitScopes := []sessionproto.HarnessOption{
+		option(CodexCompactScopeTotal, locales.M("harnessCodexCompactScopeTotal")),
+		option(CodexCompactScopeBodyAfterPrefix, locales.M("harnessCodexCompactScopeBodyAfterPrefix")),
+	}
 	return sessionproto.HarnessInfo{
 		Name:  c.Name(),
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Codex", CLI: "Codex CLI", Command: "codex", Provider: "OpenAI"},
@@ -143,15 +160,16 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			ConfigDir: "~/.codex", Settings: "~/.codex/config.toml",
 			Agents: "~/.codex/agents", Skills: "~/.codex/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"},
 			Hooks: "~/.codex/hooks.json", ProjectHooks: ".codex/hooks.json"},
-		Login:                 sessionproto.LoginCodeOrURL,
-		Relay:                 sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
-		Caps:                  c.Caps().HarnessCaps,
-		PermissionModes:       optionValues(modeOpts),
-		PermissionModeOptions: modeOpts,
-		DefaultMode:           CodexModeOnRequest,
-		ModeUnset:             option("", locales.M("harnessModeUnsetPermissions")),
-		ApprovalPolicies:      approvalPolicies,
-		SandboxModes:          sandboxModes,
+		Login:                  sessionproto.LoginCodeOrURL,
+		Relay:                  sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
+		Caps:                   c.Caps().HarnessCaps,
+		PermissionModes:        optionValues(modeOpts),
+		PermissionModeOptions:  modeOpts,
+		DefaultMode:            CodexModeOnRequest,
+		ModeUnset:              option("", locales.M("harnessModeUnsetPermissions")),
+		AutoCompactLimitScopes: autoCompactLimitScopes,
+		ApprovalPolicies:       approvalPolicies,
+		SandboxModes:           sandboxModes,
 		FallbackModels: []sessionproto.HarnessOption{
 			fixed("gpt-5.4", "GPT-5.4"),
 			fixed("gpt-5.3-codex", "GPT-5.3 Codex"),

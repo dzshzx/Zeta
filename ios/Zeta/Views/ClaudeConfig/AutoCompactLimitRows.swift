@@ -12,7 +12,8 @@ struct AutoCompactLimitRows: View {
         }
         .disabled(store.working)
         Picker("自动压缩计数范围", selection: scopeBinding) {
-            ForEach(scopeChoices, id: \.self) { Text(ConfigLabels.autoCompactScope($0)).tag($0) }
+            Text("默认").tag("")
+            ForEach(scopeChoices, id: \.value) { Text($0.label).tag($0.value) }
         }
         .disabled(store.working)
     }
@@ -23,10 +24,12 @@ struct AutoCompactLimitRows: View {
         return current <= 0 || base.contains(current) ? base : base + [current]
     }
 
-    private var scopeChoices: [String] {
+    private var scopeChoices: [HarnessInfo.Option] {
         let current = defaults.autoCompactTokenLimitScope
-        let base = ConfigLabels.autoCompactScopes
-        return current.isEmpty || base.contains(current) ? base : base + [current]
+        let base = store.info.autoCompactLimitScopes
+        return current.isEmpty || base.contains { $0.value == current }
+            ? base
+            : base + [HarnessInfo.Option(value: current, label: current)]
     }
 
     private var limitBinding: Binding<Int64> {

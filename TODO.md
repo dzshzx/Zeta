@@ -29,8 +29,6 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
-- [ ] **将 `$` 技能触发能力纳入 `HarnessCaps`，消除核心、中枢与客户端对 Codex 工具名的硬编码分支。**（起点 `helper/sessionproto/harness.go`）
-- [ ] **将 `tool_permissions` 与 `auto_compact_limit_scope` 档位选项收口到 `HarnessInfo` 的 `[]HarnessOption` 按语言下发，移除三端硬编码。**（起点 `helper/sessionproto/harness.go`）
 
 ### 跨端界面、侧栏与交互
 

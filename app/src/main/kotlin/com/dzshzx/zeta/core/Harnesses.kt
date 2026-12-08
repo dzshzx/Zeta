@@ -150,6 +150,7 @@ data class HarnessCaps(
     val autoMemory: Boolean = false,
     val ruleFiles: Boolean = false,
     val skillToggle: Boolean = false,
+    val dollarSkillTrigger: Boolean = false,
     val toolPermission: Boolean = false,
     val permissionRules: Boolean = false,
     val permissionExtras: Boolean = false,
@@ -235,6 +236,10 @@ data class HarnessDesc(
     val defaultMode: String = "",
     /** 默认工具放行的几档（只有 [HarnessCaps.toolPermission] 的工具有） */
     val toolPermissions: List<String> = emptyList(),
+    /** 结构化默认工具放行选项（含本地化叫法）；缺失时回退 [toolPermissions] */
+    val toolPermissionOptions: List<HarnessOption> = emptyList(),
+    /** 自动压缩计数范围的非空选项（只有 [HarnessCaps.autoCompactLimit] 的工具有） */
+    val autoCompactLimitScopes: List<HarnessOption> = emptyList(),
     /** 正交权限模型的审批策略与沙箱模式选项（Codex CLI） */
     val approvalPolicies: List<HarnessOption> = emptyList(),
     val sandboxModes: List<HarnessOption> = emptyList(),
@@ -256,6 +261,10 @@ data class HarnessDesc(
     /** 是否采用审批策略 × 沙箱模式的正交权限模型（Codex） */
     val hasOrthogonalPermissions: Boolean
         get() = approvalPolicies.isNotEmpty() && sandboxModes.isNotEmpty()
+
+    /** 结构化默认工具放行选项；旧版核心未下发时从 [toolPermissions] 构造兜底。 */
+    val resolvedToolPermissionOptions: List<HarnessOption>
+        get() = toolPermissionOptions.ifEmpty { toolPermissions.map { HarnessOption(it, it) } }
 
     /** 结构化模式选项；旧版核心未下发时从 [permissionModes] 构造兜底。 */
     val resolvedPermissionModeOptions: List<HarnessOption>
@@ -327,6 +336,8 @@ data class HarnessDesc(
                 permissionModeOptions = optionsOf(o, "permission_mode_options"),
                 defaultMode = o.str("default_mode").orEmpty(),
                 toolPermissions = o.strings("tool_permissions"),
+                toolPermissionOptions = optionsOf(o, "tool_permission_options"),
+                autoCompactLimitScopes = optionsOf(o, "auto_compact_limit_scopes"),
                 approvalPolicies = optionsOf(o, "approval_policies"),
                 sandboxModes = optionsOf(o, "sandbox_modes"),
                 subagentModels = optionsOf(o, "subagent_models"),
@@ -370,6 +381,7 @@ data class HarnessDesc(
                 autoMemory = c.bool("auto_memory") == true,
                 ruleFiles = c.bool("rule_files") == true,
                 skillToggle = c.bool("skill_toggle") == true,
+                dollarSkillTrigger = c.bool("dollar_skill_trigger") == true,
                 toolPermission = c.bool("tool_permission") == true,
                 permissionRules = c.bool("permission_rules") == true,
                 permissionExtras = c.bool("permission_extras") == true,

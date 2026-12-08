@@ -15423,66 +15423,6 @@ func (msgs Messages) ClaudecfgSandboxMode() string {
 	return Catalog.Format(msgs.locale, "claudecfgSandboxMode", nil)
 }
 
-// ClaudecfgToolPermReview says "逐项审核"
-// in the language the app shows.
-//
-// 默认工具放行选
-// request-review：每次用工具都要用户确认。
-func ClaudecfgToolPermReview() string { return In(i18n.Locale()).ClaudecfgToolPermReview() }
-
-// ClaudecfgToolPermReview says "逐项审核"
-// in the language of msgs.
-//
-// 默认工具放行选
-// request-review：每次用工具都要用户确认。
-func (msgs Messages) ClaudecfgToolPermReview() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolPermReview", nil)
-}
-
-// ClaudecfgToolPermSandbox says "沙箱内放行"
-// in the language the app shows.
-//
-// 默认工具放行选
-// proceed-in-sandbox：在终端沙箱里跑的直接放行。
-func ClaudecfgToolPermSandbox() string { return In(i18n.Locale()).ClaudecfgToolPermSandbox() }
-
-// ClaudecfgToolPermSandbox says "沙箱内放行"
-// in the language of msgs.
-//
-// 默认工具放行选
-// proceed-in-sandbox：在终端沙箱里跑的直接放行。
-func (msgs Messages) ClaudecfgToolPermSandbox() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolPermSandbox", nil)
-}
-
-// ClaudecfgToolPermAlways says "全部放行"
-// in the language the app shows.
-//
-// 默认工具放行选 always-proceed：工具一律直接放行。
-func ClaudecfgToolPermAlways() string { return In(i18n.Locale()).ClaudecfgToolPermAlways() }
-
-// ClaudecfgToolPermAlways says "全部放行"
-// in the language of msgs.
-//
-// 默认工具放行选 always-proceed：工具一律直接放行。
-func (msgs Messages) ClaudecfgToolPermAlways() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolPermAlways", nil)
-}
-
-// ClaudecfgToolPermStrict says "严格"
-// in the language the app shows.
-//
-// 默认工具放行选 strict。
-func ClaudecfgToolPermStrict() string { return In(i18n.Locale()).ClaudecfgToolPermStrict() }
-
-// ClaudecfgToolPermStrict says "严格"
-// in the language of msgs.
-//
-// 默认工具放行选 strict。
-func (msgs Messages) ClaudecfgToolPermStrict() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolPermStrict", nil)
-}
-
 // ComposerModeGroup says "模式"
 // in the language the app shows.
 //
@@ -16701,38 +16641,6 @@ func ClaudecfgAutoCompactScopeDefault() string {
 // 自动压缩计数范围下拉的第一项：恢复工具默认。
 func (msgs Messages) ClaudecfgAutoCompactScopeDefault() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeDefault", nil)
-}
-
-// ClaudecfgAutoCompactScopeTotal says "全量上下文"
-// in the language the app shows.
-//
-// 自动压缩计数范围选项 total。
-func ClaudecfgAutoCompactScopeTotal() string {
-	return In(i18n.Locale()).ClaudecfgAutoCompactScopeTotal()
-}
-
-// ClaudecfgAutoCompactScopeTotal says "全量上下文"
-// in the language of msgs.
-//
-// 自动压缩计数范围选项 total。
-func (msgs Messages) ClaudecfgAutoCompactScopeTotal() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeTotal", nil)
-}
-
-// ClaudecfgAutoCompactScopeBodyAfterPrefix says "前缀后正文"
-// in the language the app shows.
-//
-// 自动压缩计数范围选项 body_after_prefix。
-func ClaudecfgAutoCompactScopeBodyAfterPrefix() string {
-	return In(i18n.Locale()).ClaudecfgAutoCompactScopeBodyAfterPrefix()
-}
-
-// ClaudecfgAutoCompactScopeBodyAfterPrefix says "前缀后正文"
-// in the language of msgs.
-//
-// 自动压缩计数范围选项 body_after_prefix。
-func (msgs Messages) ClaudecfgAutoCompactScopeBodyAfterPrefix() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoCompactScopeBodyAfterPrefix", nil)
 }
 
 // SubagentStateWaiting says "等待中"

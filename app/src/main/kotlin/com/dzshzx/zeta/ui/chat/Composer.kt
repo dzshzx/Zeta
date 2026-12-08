@@ -125,16 +125,7 @@ fun permissionModesOf(harness: String): List<Pair<String, String>> =
 
 /** 工具 [harness] 默认工具放行的几档和名字，按工具描述里的先后；认不出的档位显示原值。 */
 fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).toolPermissions.map { it to toolPermissionLabel(it) }
-
-private fun toolPermissionLabel(value: String): String =
-    when (value) {
-        "request-review" -> Strings.settingsAgyToolPermRequestReview()
-        "proceed-in-sandbox" -> Strings.settingsAgyToolPermSandbox()
-        "always-proceed" -> Strings.settingsAgyToolPermAlways()
-        "strict" -> Strings.settingsAgyToolPermStrict()
-        else -> value
-    }
+    Harnesses.desc(harness).resolvedToolPermissionOptions.map { it.value to it.label }
 
 fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)
@@ -325,7 +316,7 @@ private fun ComposerSlash(
 ) {
     val typed = state.text.toString()
     val cursor = state.selection
-    val allowDollar = harness == Harnesses.CODEX
+    val allowDollar = Harnesses.desc(harness).caps.dollarSkillTrigger
     val slash = if (cursor.collapsed) SlashToken.at(typed, cursor.start, allowDollar) else null
     LaunchedEffect(slash != null) { if (slash != null) onSlashTyped() }
     if (slash == null) return

@@ -89,6 +89,10 @@ func TestLaunchArgs(t *testing.T) {
 	if !Codex.Caps().Fork || Codex.Caps().Rewind {
 		t.Errorf("Codex 能力应为 Fork=true Rewind=false：%+v", Codex.Caps())
 	}
+	if !Codex.Caps().DollarSkillTrigger || Claude.Caps().DollarSkillTrigger || Agy.Caps().DollarSkillTrigger {
+		t.Errorf("DollarSkillTrigger 仅应由 Codex 启用：claude=%v agy=%v codex=%v",
+			Claude.Caps().DollarSkillTrigger, Agy.Caps().DollarSkillTrigger, Codex.Caps().DollarSkillTrigger)
+	}
 }
 
 // 描述自洽：能力照 Caps，叫法的种类码都在核心文字表里，各张表彼此对得上。
@@ -166,6 +170,22 @@ func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
 	}
 	if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
 		t.Errorf("%s 的工具放行档位和能力对不上", info.Name)
+	}
+	if len(info.ToolPermissionOptions) != len(info.ToolPermissions) {
+		t.Errorf("%s 的 ToolPermissionOptions(%d) 与 ToolPermissions(%d) 长度不一致",
+			info.Name, len(info.ToolPermissionOptions), len(info.ToolPermissions))
+	}
+	for i, opt := range info.ToolPermissionOptions {
+		if i < len(info.ToolPermissions) && opt.Value != info.ToolPermissions[i] {
+			t.Errorf("%s 的工具放行选项[%d] %q 与 ToolPermissions %q 不一致", info.Name, i, opt.Value, info.ToolPermissions[i])
+		}
+		checkLabel(t, info.Name+" 的工具放行 "+opt.Value, opt.Label, opt.LabelCode)
+	}
+	if (len(info.AutoCompactLimitScopes) > 0) != info.Caps.AutoCompactLimit {
+		t.Errorf("%s 的自动压缩计数范围和能力对不上", info.Name)
+	}
+	for _, opt := range info.AutoCompactLimitScopes {
+		checkLabel(t, info.Name+" 的压缩范围 "+opt.Value, opt.Label, opt.LabelCode)
 	}
 }
 

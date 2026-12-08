@@ -6394,6 +6394,114 @@ func (msgs Messages) HarnessCodexSandboxDangerFullAccess() string {
 	return Catalog.Format(msgs.locale, "harnessCodexSandboxDangerFullAccess", nil)
 }
 
+// HarnessAgyToolPermRequestReview says "逐项审核"
+// in the language the app shows.
+//
+// Antigravity
+// 默认工具放行（toolPermission=request-review）：每次调用工具都需要确认。
+func HarnessAgyToolPermRequestReview() string {
+	return In(i18n.Locale()).HarnessAgyToolPermRequestReview()
+}
+
+// HarnessAgyToolPermRequestReview says "逐项审核"
+// in the language of msgs.
+//
+// Antigravity
+// 默认工具放行（toolPermission=request-review）：每次调用工具都需要确认。
+func (msgs Messages) HarnessAgyToolPermRequestReview() string {
+	return Catalog.Format(msgs.locale, "harnessAgyToolPermRequestReview", nil)
+}
+
+// HarnessAgyToolPermProceedInSandbox says "沙箱内放行"
+// in the language the app shows.
+//
+// Antigravity
+// 默认工具放行（toolPermission=proceed-in-sandbox）：沙箱内操作自动放行。
+func HarnessAgyToolPermProceedInSandbox() string {
+	return In(i18n.Locale()).HarnessAgyToolPermProceedInSandbox()
+}
+
+// HarnessAgyToolPermProceedInSandbox says "沙箱内放行"
+// in the language of msgs.
+//
+// Antigravity
+// 默认工具放行（toolPermission=proceed-in-sandbox）：沙箱内操作自动放行。
+func (msgs Messages) HarnessAgyToolPermProceedInSandbox() string {
+	return Catalog.Format(msgs.locale, "harnessAgyToolPermProceedInSandbox", nil)
+}
+
+// HarnessAgyToolPermAlwaysProceed says "全部放行"
+// in the language the app shows.
+//
+// Antigravity
+// 默认工具放行（toolPermission=always-proceed）：所有工具一律直接放行。
+func HarnessAgyToolPermAlwaysProceed() string {
+	return In(i18n.Locale()).HarnessAgyToolPermAlwaysProceed()
+}
+
+// HarnessAgyToolPermAlwaysProceed says "全部放行"
+// in the language of msgs.
+//
+// Antigravity
+// 默认工具放行（toolPermission=always-proceed）：所有工具一律直接放行。
+func (msgs Messages) HarnessAgyToolPermAlwaysProceed() string {
+	return Catalog.Format(msgs.locale, "harnessAgyToolPermAlwaysProceed", nil)
+}
+
+// HarnessAgyToolPermStrict says "严格"
+// in the language the app shows.
+//
+// Antigravity
+// 默认工具放行（toolPermission=strict）：严格审核所有工具与写入操作。
+func HarnessAgyToolPermStrict() string { return In(i18n.Locale()).HarnessAgyToolPermStrict() }
+
+// HarnessAgyToolPermStrict says "严格"
+// in the language of msgs.
+//
+// Antigravity
+// 默认工具放行（toolPermission=strict）：严格审核所有工具与写入操作。
+func (msgs Messages) HarnessAgyToolPermStrict() string {
+	return Catalog.Format(msgs.locale, "harnessAgyToolPermStrict", nil)
+}
+
+// HarnessCodexCompactScopeTotal says "全量上下文"
+// in the language the app shows.
+//
+// Codex
+// 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文
+// token 计数。
+func HarnessCodexCompactScopeTotal() string { return In(i18n.Locale()).HarnessCodexCompactScopeTotal() }
+
+// HarnessCodexCompactScopeTotal says "全量上下文"
+// in the language of msgs.
+//
+// Codex
+// 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文
+// token 计数。
+func (msgs Messages) HarnessCodexCompactScopeTotal() string {
+	return Catalog.Format(msgs.locale, "harnessCodexCompactScopeTotal", nil)
+}
+
+// HarnessCodexCompactScopeBodyAfterPrefix says "前缀后正文"
+// in the language the app shows.
+//
+// Codex
+// 自动压缩计数范围选项（model_auto_compact_token_limit_scope=body_after_prefix）：仅计算前缀之后的正文
+// token。
+func HarnessCodexCompactScopeBodyAfterPrefix() string {
+	return In(i18n.Locale()).HarnessCodexCompactScopeBodyAfterPrefix()
+}
+
+// HarnessCodexCompactScopeBodyAfterPrefix says "前缀后正文"
+// in the language of msgs.
+//
+// Codex
+// 自动压缩计数范围选项（model_auto_compact_token_limit_scope=body_after_prefix）：仅计算前缀之后的正文
+// token。
+func (msgs Messages) HarnessCodexCompactScopeBodyAfterPrefix() string {
+	return Catalog.Format(msgs.locale, "harnessCodexCompactScopeBodyAfterPrefix", nil)
+}
+
 // HarnessToolRead says "读取文件"
 // in the language the app shows.
 //

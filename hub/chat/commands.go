@@ -19,8 +19,8 @@ type Command struct {
 	Kind         string `json:"kind,omitempty"`
 }
 
-// Slash 是输入框里光标前正在打的斜杠命令或 Codex 技能触发词（同 SlashToken.kt）。
-// 光标前那个词以触发符（/，Codex 下兼认 $）开头、在开头或空白后面就提示，句中空一格再打也算；
+// Slash 是输入框里光标前正在打的斜杠命令或技能触发词。
+// 光标前那个词以触发符（/，启用 DollarSkillTrigger 时兼认 $）开头、在开头或空白后面就提示，句中空一格再打也算；
 // 紧挨着别的字（「hello/co」「你好，/co」）或光标前已经打了空白时不提示。
 type Slash struct {
 	// Trigger 是触发字符（'/' 或 '$'）；零值按 '/' 处理。
@@ -45,7 +45,7 @@ func SlashAt(text string, caret int) (s Slash, ok bool) {
 	return SlashAtFor(text, caret, "")
 }
 
-// SlashAtFor 按工具 harness 找 text 里光标 caret（按字符）前正在打的命令或技能触发词；Codex 下同时识别 / 与 $。
+// SlashAtFor 按工具 harness 找 text 里光标 caret（按字符）前正在打的命令或技能触发词；工具支持 DollarSkillTrigger 时同时识别 / 与 $。
 func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 	r := []rune(text)
 	if caret < 0 || caret > len(r) {
@@ -59,7 +59,7 @@ func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 		return Slash{}, false
 	}
 	trigger := r[start]
-	allowDollar := harnessdef.For(harness) == harnessdef.Codex
+	allowDollar := harnessdef.For(harness).Caps().DollarSkillTrigger
 	if trigger != '/' && (!allowDollar || trigger != '$') {
 		return Slash{}, false
 	}

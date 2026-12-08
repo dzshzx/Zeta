@@ -105,3 +105,32 @@ func TestHarnessInfoPermissionModeOptionsAndOrthogonal(t *testing.T) {
 		t.Fatal("In 改了原对象")
 	}
 }
+
+func TestHarnessInfoToolPermissionAndCompactScopeOptions(t *testing.T) {
+	h := HarnessInfo{
+		Name:            HarnessAgy,
+		ToolPermissions: []string{"request-review", "strict"},
+		ToolPermissionOptions: []HarnessOption{
+			{Value: "request-review", Label: "逐项审核", LabelCode: "harnessAgyToolPermRequestReview"},
+			{Value: "strict", Label: "严格", LabelCode: "harnessAgyToolPermStrict"},
+		},
+		AutoCompactLimitScopes: []HarnessOption{
+			{Value: "total", Label: "全量上下文", LabelCode: "harnessCodexCompactScopeTotal"},
+			{Value: "body_after_prefix", Label: "前缀后正文", LabelCode: "harnessCodexCompactScopeBodyAfterPrefix"},
+		},
+	}
+	en := h.In("en")
+	if en.ToolPermissionOptions[0].Label != "Review each" || en.ToolPermissionOptions[1].Label != "Strict" {
+		t.Fatalf("英文工具放行选项 = %+v", en.ToolPermissionOptions)
+	}
+	if en.AutoCompactLimitScopes[0].Label != "Total context" || en.AutoCompactLimitScopes[1].Label != "Body after prefix" {
+		t.Fatalf("英文压缩计数范围 = %+v", en.AutoCompactLimitScopes)
+	}
+	if h.ToolPermissionOptions[0].Label != "逐项审核" || h.AutoCompactLimitScopes[0].Label != "全量上下文" {
+		t.Fatal("In 改了原对象")
+	}
+	legacy := HarnessInfo{ToolPermissions: []string{"request-review", "strict"}}
+	if got := legacy.ResolvedToolPermissionOptions(); len(got) != 2 || got[0].Value != "request-review" || got[0].Label != "request-review" {
+		t.Fatalf("旧版兜底选项 = %+v", got)
+	}
+}

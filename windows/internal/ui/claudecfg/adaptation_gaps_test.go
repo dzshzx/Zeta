@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -278,7 +279,7 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 		t.Fatalf("未写入自动压缩阈值：%s", raw)
 	}
 
-	f.pick(locales.ClaudecfgAutoCompactScope(), locales.ClaudecfgAutoCompactScopeBodyAfterPrefix())
+	f.pick(locales.ClaudecfgAutoCompactScope(), corelocales.HarnessCodexCompactScopeBodyAfterPrefix())
 	raw := f.serve.Read(".codex/config.toml")
 	if !strings.Contains(raw, "model_auto_compact_token_limit = 200000") ||
 		!strings.Contains(raw, "model_auto_compact_token_limit_scope = ") ||
@@ -289,7 +290,7 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	// 非预设阈值（如 275000）也应展示原值 275K
 	f.serve.Write(t, ".codex/config.toml", "model_auto_compact_token_limit = 275000\nmodel_auto_compact_token_limit_scope = \"total\"\n")
 	f.page.Load()
-	f.see("275K", locales.ClaudecfgAutoCompactScopeTotal())
+	f.see("275K", corelocales.HarnessCodexCompactScopeTotal())
 
 	// 仅将阈值恢复默认即应同步清空阈值与计数范围，与 Android/iOS 联动契约一致
 	f.press(locales.ClaudecfgAutoCompactLimit())

@@ -3,7 +3,6 @@ package claudecfg
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -200,7 +199,7 @@ func (st *Store) SetAutoCompactLimit(ctx context.Context, tokens int64, scope st
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	scope = strings.TrimSpace(scope)
-	if scope != "" && scope != "total" && scope != "body_after_prefix" {
+	if scope != "" && !hasOptionValue(st.spec.Info().AutoCompactLimitScopes, scope) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
@@ -237,13 +236,13 @@ func applyDefaultMode(s *object, mode string) error {
 	return nil
 }
 
-// SetDefaultToolPermission 设默认工具放行（settings.json 的 toolPermission，st.spec.Info().ToolPermissions 之一），其余键原样留着。
+// SetDefaultToolPermission 设默认工具放行（settings.json 的 toolPermission，st.spec.Info().ToolPermissionOptions 之一），其余键原样留着。
 // 工具没有这一项（harnessdef.Caps.ToolPermission）时出错。
 func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (Defaults, error) {
 	if !st.spec.Caps().ToolPermission {
 		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
 	}
-	if !slices.Contains(st.spec.Info().ToolPermissions, value) {
+	if !hasOptionValue(st.spec.Info().ToolPermissionOptions, value) {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	return st.withEffectiveModel(ctx, func() (Defaults, error) {
