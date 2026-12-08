@@ -403,16 +403,13 @@ type FileStat struct {
 
 // StatFromInfo 从 os.FileInfo 构造 FileStat。
 func StatFromInfo(fi os.FileInfo) FileStat {
-	st := FileStat{
+	return FileStat{
 		Exists:  true,
 		Regular: fi.Mode().IsRegular(),
 		Size:    fi.Size(),
 		MtimeNs: fi.ModTime().UnixNano(),
+		Ino:     fileStatInode(fi),
 	}
-	if sys, ok := fi.Sys().(*syscall.Stat_t); ok && sys != nil {
-		st.Ino = sys.Ino
-	}
-	return st
 }
 
 // StatFile 读取路径的文件元数据；不存在或不可访问时返回零值。
