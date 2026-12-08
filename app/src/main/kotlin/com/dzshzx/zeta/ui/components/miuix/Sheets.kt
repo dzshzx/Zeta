@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
@@ -435,8 +436,9 @@ private fun SheetBody(
 }
 
 /**
- * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：复用 Miuix `GlassCardDefaults.colors()` 配色，表面采用与玻璃外壳同源的
- * [ContinuousRoundedShape]（默认 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角，避免卡内按钮圆角大于卡片。
+ * 玻璃面板（[PageBottomSheet]、[PageDialog]）里的分组卡片：深色复用 Miuix
+ * `GlassCardDefaults.colors()`，浅色使用高不透明纯白底与冷灰磨砂面板 拉开层次，表面采用与玻璃外壳同源的 [ContinuousRoundedShape]（默认
+ * 20dp，与 32dp 面板 − 12dp 留白同心），并同步向内部下发选项行缩进与嵌套按钮圆角， 避免卡内按钮圆角大于卡片。
  */
 @Composable
 fun GlassSectionCard(
@@ -445,7 +447,9 @@ fun GlassSectionCard(
     insideMargin: PaddingValues = GlassCardDefaults.InsideMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scheme = MiuixTheme.colorScheme
     val colors = GlassCardDefaults.colors()
+    val containerColor = if (scheme.isDark) colors.color else scheme.background.copy(alpha = 0.92f)
     val shape = remember(cornerRadius) { ContinuousRoundedShape(cornerRadius) }
     val direction = LocalLayoutDirection.current
     val outerHorizontal =
@@ -457,7 +461,7 @@ fun GlassSectionCard(
     val nestedButtonCorner = (cornerRadius - outerHorizontal).coerceAtLeast(ZetaCorner.Nested)
     Column(
         modifier =
-            modifier.fillMaxWidth().clip(shape).background(colors.color).padding(insideMargin),
+            modifier.fillMaxWidth().clip(shape).background(containerColor).padding(insideMargin),
     ) {
         CompositionLocalProvider(
             LocalContentColor provides colors.contentColor,
