@@ -124,6 +124,8 @@ internal constructor(
 
     private var inverseLayerScope: BackdropInverseLayerScope? = null
 
+    internal var onInvalidateDraw: (() -> Unit)? = null
+
     internal fun hasValidRecording(size: IntSize, background: Color): Boolean =
         hasRecorded &&
             size.width > 0 &&
@@ -142,6 +144,7 @@ internal constructor(
         hasRecorded = false
         recordedSize = IntSize.Zero
         recordedBackgroundColor = Color.Unspecified
+        onInvalidateDraw?.invoke()
     }
 
     override fun DrawScope.drawBackdrop(
@@ -617,6 +620,7 @@ private class PageBlurSourceNode(
     private var lastSize: IntSize = IntSize.Zero
     private var observedLifecycle: Lifecycle? = null
     private var paused: Boolean = false
+    private val requestDraw: () -> Unit = { if (isAttached) invalidateDraw() }
 
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         when (event) {
@@ -626,13 +630,13 @@ private class PageBlurSourceNode(
                 if (paused) {
                     paused = false
                     backdrop.invalidateRecording()
-                    invalidateDraw()
                 }
             else -> Unit
         }
     }
 
     override fun onAttach() {
+        backdrop.onInvalidateDraw = requestDraw
         backdrop.invalidateRecording()
         val lifecycle = currentValueOf(LocalLifecycleOwner).lifecycle
         paused =
@@ -645,11 +649,12 @@ private class PageBlurSourceNode(
     fun updateState(newBackdrop: PageLayerBackdrop, newFrozen: Boolean) {
         if (backdrop !== newBackdrop) {
             if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
+            if (backdrop.onInvalidateDraw === requestDraw) backdrop.onInvalidateDraw = null
             backdrop = newBackdrop
+            backdrop.onInvalidateDraw = requestDraw
             backdrop.layerCoordinates = coordinates?.takeIf { it.isAttached }
             backdrop.invalidateRecording()
             frozen = newFrozen
-            invalidateDraw()
             return
         }
         val wasFrozen = frozen
@@ -706,6 +711,7 @@ private class PageBlurSourceNode(
         observedLifecycle = null
         paused = false
         if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
+        if (backdrop.onInvalidateDraw === requestDraw) backdrop.onInvalidateDraw = null
         coordinates = null
         lastSize = IntSize.Zero
     }

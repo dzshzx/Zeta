@@ -22,8 +22,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -380,99 +382,156 @@ private fun ConversationBody(
             .collect { backToBottom.visible = it }
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
-    Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
-        val showEmpty = !conversation.loadingHistory && !hasItems
-        var containerSize by remember { mutableStateOf(IntSize.Zero) }
-        val blurFrozen =
-            rememberChatBlurFrozen(
-                backdrop = pageBackdrop,
-                conversation = conversation,
-                listState = listState,
-                showEmpty = showEmpty,
-                overlayOpen =
-                    flow.hasOverlayOpen(
-                        paneOpen = paneOpen,
-                        pending = conversation.pending,
-                        usable = true,
-                        hasItems = hasItems,
-                        mcpAvailable = mcpAvailable,
-                    ),
-                find = find,
-                actions = actions,
-                prompts = prompts,
-                pathAttach = pathAttach,
-                sink = sink,
-                markdownCache = markdownCache,
-                bottomBarHeightPx = bottomBarHeightPx,
-                containerSize = containerSize,
-            )
-        // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
-        Box(
-            Modifier.fillMaxSize()
-                .onSizeChanged { containerSize = it }
-                .pageBlurSource(pageBackdrop, frozen = blurFrozen)
-                .background(baseSurfaceColor()),
-        ) {
-            ConversationMessagesLayer(
-                conversation = conversation,
-                showEmpty = showEmpty,
-                actions = actions,
-                find = find,
-                prompts = prompts,
-                markdownCache = markdownCache,
-                openSubagent = openSubagent,
-                listState = listState,
-                padding = padding,
-                bottomBarHeightPx = bottomBarHeightPx,
-                earlierPaging = earlierPaging,
-                swipeKeyboard = swipeKeyboard,
-                follow = follow,
-            )
-        }
-        if (showEmpty) {
-            val emptyPadding =
-                rememberBottomBarPadding(
-                    base = padding,
-                    bottomExtra = 24.dp,
-                    bottomPx = bottomBarHeightPx,
-                )
-            EmptyState(
-                conversation = conversation,
-                cwd = conversation.cwd,
-                // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
-                needsLogin =
-                    conversation.backend == Backends.LOCAL &&
-                        platform.environment.loggedOut(conversation.harness),
-                onLogin = onOpenLogin,
-                flow = flow,
-                contentPadding = emptyPadding,
-            )
-        }
-        ConversationBottomOverlay(
+    val showEmpty = !conversation.loadingHistory && !hasItems
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val blurFrozen =
+        rememberChatBlurFrozen(
+            backdrop = pageBackdrop,
             conversation = conversation,
-            draft = draft,
+            listState = listState,
+            showEmpty = showEmpty,
+            overlayOpen =
+                flow.hasOverlayOpen(
+                    paneOpen = paneOpen,
+                    pending = conversation.pending,
+                    usable = true,
+                    hasItems = hasItems,
+                    mcpAvailable = mcpAvailable,
+                ),
+            find = find,
             actions = actions,
-            follow = follow,
             prompts = prompts,
             pathAttach = pathAttach,
-            pickers = pickers,
             sink = sink,
-            find = find,
-            paneOpen = paneOpen,
-            flow = flow,
-            onOpenTasks = onOpenTasks,
-            onOpenSwarm = onOpenSwarm,
-            onOpenAgentTree = onOpenAgentTree,
-            composerFocus = composerFocus,
-            onOpenClaudeConfig = onOpenClaudeConfig,
-            backToBottom = backToBottom,
-            pageBackdrop = pageBackdrop,
+            markdownCache = markdownCache,
+            bottomBarHeightPx = bottomBarHeightPx,
+            containerSize = containerSize,
         )
-    }
+    ChatBottomAwareLayout(
+        modifier = Modifier.fillMaxSize().findViewport(find),
+        initialBottomBarHeightPx = backToBottom.bottomBarHeightPx,
+        bottomBar = {
+            ConversationBottomOverlay(
+                conversation = conversation,
+                draft = draft,
+                actions = actions,
+                follow = follow,
+                prompts = prompts,
+                pathAttach = pathAttach,
+                pickers = pickers,
+                sink = sink,
+                find = find,
+                paneOpen = paneOpen,
+                flow = flow,
+                onOpenTasks = onOpenTasks,
+                onOpenSwarm = onOpenSwarm,
+                onOpenAgentTree = onOpenAgentTree,
+                composerFocus = composerFocus,
+                onOpenClaudeConfig = onOpenClaudeConfig,
+                backToBottom = backToBottom,
+                pageBackdrop = pageBackdrop,
+            )
+        },
+        messages = { measuredBottomHeightPx ->
+            // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
+            Box(
+                Modifier.fillMaxSize()
+                    .onSizeChanged { containerSize = it }
+                    .pageBlurSource(pageBackdrop, frozen = blurFrozen)
+                    .background(baseSurfaceColor()),
+            ) {
+                ConversationMessagesLayer(
+                    conversation = conversation,
+                    showEmpty = showEmpty,
+                    actions = actions,
+                    find = find,
+                    prompts = prompts,
+                    markdownCache = markdownCache,
+                    openSubagent = openSubagent,
+                    listState = listState,
+                    padding = padding,
+                    bottomBarHeightPx = measuredBottomHeightPx,
+                    findBottomInsetPx = bottomBarHeightPx,
+                    earlierPaging = earlierPaging,
+                    swipeKeyboard = swipeKeyboard,
+                    follow = follow,
+                    pageBackdrop = pageBackdrop,
+                )
+            }
+        },
+        empty =
+            if (showEmpty) {
+                { measuredBottomHeightPx ->
+                    val emptyPadding =
+                        rememberBottomBarPadding(
+                            base = padding,
+                            bottomExtra = 24.dp,
+                            bottomPx = measuredBottomHeightPx,
+                        )
+                    EmptyState(
+                        conversation = conversation,
+                        cwd = conversation.cwd,
+                        // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
+                        needsLogin =
+                            conversation.backend == Backends.LOCAL &&
+                                platform.environment.loggedOut(conversation.harness),
+                        onLogin = onOpenLogin,
+                        flow = flow,
+                        contentPadding = emptyPadding,
+                    )
+                }
+            } else {
+                null
+            },
+    )
     MessageActionDialogs(actions)
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
+}
+
+/**
+ * 聊天主体布局：先测量底栏拿本帧精确像素高度，再同帧测量消息列表与空状态页，最后仍按「列表 → 空状态 → 底栏」叠放。 待回应弹层展开导致底栏暂不渲染时沿用上次实测高度，避免底层列表突然下坠。
+ */
+@Composable
+private fun ChatBottomAwareLayout(
+    modifier: Modifier,
+    initialBottomBarHeightPx: Int,
+    bottomBar: @Composable () -> Unit,
+    messages: @Composable (bottomBarHeightPx: Int) -> Unit,
+    empty: (@Composable (bottomBarHeightPx: Int) -> Unit)?,
+) {
+    val retainedBottomHeight = remember { IntArray(1).apply { this[0] = initialBottomBarHeightPx } }
+    SubcomposeLayout(modifier) { constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val bottomPlaceables = subcompose("bottom", bottomBar).map { it.measure(loose) }
+        val bottomHeight =
+            if (bottomPlaceables.isNotEmpty()) {
+                bottomPlaceables.maxOf { it.height }.also { retainedBottomHeight[0] = it }
+            } else {
+                retainedBottomHeight[0]
+            }
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val full = Constraints.fixed(width, height)
+        val messagePlaceables =
+            subcompose("messages") { messages(bottomHeight) }.map { it.measure(full) }
+        val emptyPlaceables =
+            if (empty != null) {
+                subcompose("empty") { empty(bottomHeight) }.map { it.measure(full) }
+            } else {
+                emptyList()
+            }
+        layout(width, height) {
+            messagePlaceables.forEach { it.placeRelative(0, 0) }
+            emptyPlaceables.forEach { it.placeRelative(0, 0) }
+            bottomPlaceables.forEach { placeable ->
+                val x = (width - placeable.width) / 2
+                val y = height - placeable.height
+                placeable.placeRelative(x, y)
+            }
+        }
+    }
 }
 
 /** 仅包裹消息列表与查找驱动的内层作用域：流式出字只让这里重组，输入栏与外层对话壳完全跳过。 */
@@ -487,10 +546,12 @@ private fun ConversationMessagesLayer(
     openSubagent: (String) -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
-    bottomBarHeightPx: () -> Int,
+    bottomBarHeightPx: Int,
+    findBottomInsetPx: () -> Int,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
+    pageBackdrop: PageLayerBackdrop?,
 ) {
     val items = whileStarted { conversation.items }
     DiscardFinishedMarkdownStates(markdownCache, items)
@@ -508,7 +569,7 @@ private fun ConversationMessagesLayer(
         listState = listState,
         leading = leading,
         topInset = padding.calculateTopPadding(),
-        bottomInsetPx = bottomBarHeightPx,
+        bottomInsetPx = findBottomInsetPx,
         onJump = follow::pause,
     )
     val rows =
@@ -542,6 +603,7 @@ private fun ConversationMessagesLayer(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
+            pageBackdrop = pageBackdrop,
         )
     }
 }

@@ -140,6 +140,7 @@ fun MiuixPage(
     topBarBottomContent: @Composable () -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    listModifier: Modifier = Modifier,
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
@@ -159,7 +160,7 @@ fun MiuixPage(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.miuixPageScroll(scope),
+                modifier = Modifier.miuixPageScroll(scope).then(listModifier),
                 contentPadding = scope.contentPadding,
             ) {
                 content()
