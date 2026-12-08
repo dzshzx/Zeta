@@ -13,8 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// EffortOrder 是 Antigravity 支持的思考强度档位顺序（从低到高）。
-var EffortOrder = []string{"low", "medium", "high", "xhigh", "max"}
+// EffortOrder 是 Antigravity 识别的思考强度档位顺序（从低到高），与 sessionproto.KnownEffortLevels 保持一致。
+var EffortOrder = sessionproto.KnownEffortLevels
 
 // BaseModelInput 是 ACP configOptions[id="model"].options 里的一项基础模型输入。
 type BaseModelInput struct {

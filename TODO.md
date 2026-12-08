@@ -29,6 +29,7 @@
 - [ ] **修正 Codex 桥接控制应答错误吞没与跨会话错误通知隔离。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **修正 Codex `/review`、`/compact`、图片失败处理、用量复用与模型分页。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
 - [ ] **补齐 Codex 历史用户图片恢复。** [docs/task/26-12-07-codex-fixes.md](docs/task/26-12-07-codex-fixes.md)
+- [ ] **区分历史会话的默认思考强度与显式覆盖，避免空闲托管进程经 `conv.open` 恢复后将默认档位固化为显式覆盖。**（起点 `helper/conv/history.go`）
 
 ### 跨端界面、侧栏与交互
 
