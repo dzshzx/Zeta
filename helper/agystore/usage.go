@@ -401,10 +401,14 @@ type PendingCallState struct {
 	Args      map[string]any `json:"args,omitempty"`
 }
 
-// TranscriptUsageState 保存单个 Antigravity transcript.jsonl 的增量读取位点与模型归因状态。
+// TranscriptUsageState 保存单个 Antigravity transcript.jsonl 的增量读取位点、文件指纹与模型归因状态。
 type TranscriptUsageState struct {
 	Offset          int64              `json:"offset,omitempty"`
 	Scanned         bool               `json:"scanned,omitempty"`
+	Ino             uint64             `json:"ino,omitempty"`
+	MtimeNs         int64              `json:"mtime_ns,omitempty"`
+	HeadAnchor      []byte             `json:"head_anchor,omitempty"`
+	TailAnchor      []byte             `json:"tail_anchor,omitempty"`
 	RealModel       string             `json:"real_model,omitempty"`
 	Effort          string             `json:"effort,omitempty"`
 	InvokedChildren []ChildSessionRef  `json:"invoked_children,omitempty"`
@@ -474,6 +478,7 @@ func AllTranscriptFiles(agyDir string) []string {
 }
 
 // ScanTranscriptUsage 按 state.Offset 增量读取单个 Antigravity transcript.jsonl 的步骤用量与 invoke_subagent 子会话边。
+// 文件被截断、原子替换或原地重写时校验 inode 与头尾锚点并自动回退到文件开头重扫。
 func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (TranscriptUsageResult, error) {
 	parsedDir, sid, ok := ParseTranscriptPath(path)
 	if !ok {
@@ -486,39 +491,61 @@ func ScanTranscriptUsage(agyDir, path string, state TranscriptUsageState) (Trans
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
-	if !fi.Mode().IsRegular() {
+	st := statFromInfo(fi)
+	if !st.regular {
 		return TranscriptUsageResult{State: state}, os.ErrInvalid
 	}
-	size := fi.Size()
-	if size < state.Offset {
-		state = TranscriptUsageState{}
-	}
-	if state.Scanned && size == state.Offset {
+	sameMeta := (state.Ino == 0 || state.Ino == st.ino) &&
+		(state.MtimeNs == 0 || state.MtimeNs == st.mtimeNs)
+	if state.Scanned && st.size == state.Offset && sameMeta {
 		return TranscriptUsageResult{State: state}, nil
 	}
 
-	steps, nextOffset, err := readTranscriptStepsFrom(path, state.Offset, size)
+	f, err := os.Open(path)
+	if err != nil {
+		return TranscriptUsageResult{State: state}, err
+	}
+	defer f.Close()
+	rfi, err := f.Stat()
+	if err != nil {
+		return TranscriptUsageResult{State: state}, err
+	}
+	realStat := statFromInfo(rfi)
+	if !realStat.regular {
+		return TranscriptUsageResult{State: state}, os.ErrInvalid
+	}
+
+	rewritten := realStat.size < state.Offset ||
+		(state.Offset > 0 && ((state.Ino != 0 && state.Ino != realStat.ino) ||
+			!anchorsMatch(f, state.Offset, state.HeadAnchor, state.TailAnchor)))
+	if rewritten {
+		state = TranscriptUsageState{}
+	}
+
+	steps, nextOffset, err := readTranscriptStepsFromFile(f, state.Offset, realStat.size)
 	if err != nil {
 		return TranscriptUsageResult{State: state}, err
 	}
 	res := extractStepsUsage(agyDir, sid, path, steps, state)
 	res.State.Offset = nextOffset
 	res.State.Scanned = true
+	res.State.Ino = realStat.ino
+	res.State.MtimeNs = realStat.mtimeNs
+	res.State.HeadAnchor, res.State.TailAnchor = readAnchors(f, nextOffset)
 	res.FilesRead = true
 	return res, nil
 }
 
-func readTranscriptStepsFrom(path string, offset, size int64) ([]rawStep, int64, error) {
-	if size == 0 {
-		return nil, 0, nil
+func readTranscriptStepsFromFile(f *os.File, offset, size int64) ([]rawStep, int64, error) {
+	if size == 0 || size <= offset {
+		return nil, offset, nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, offset, err
-	}
-	defer f.Close()
 	if offset > 0 {
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return nil, offset, err
+		}
+	} else {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return nil, offset, err
 		}
 	}

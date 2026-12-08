@@ -39,10 +39,13 @@ type subagentEnds struct {
 
 // endsScan 是 parentSubagentEnds 对一份父会话记录的增量扫描状态：offset 之前的整行已读过。
 type endsScan struct {
-	offset   int64
-	calls    []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
-	children []string         // 至今以后台方式派发出去的子代理（kill_all 的对象）
-	ends     subagentEnds
+	stat       fileStat
+	offset     int64
+	headAnchor []byte
+	tailAnchor []byte
+	calls      []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
+	children   []string         // 至今以后台方式派发出去的子代理（kill_all 的对象）
+	ends       subagentEnds
 }
 
 type pendingEndCall struct {
@@ -62,8 +65,8 @@ var endsCache struct {
 
 // parentSubagentEnds 读父会话 parentID 的记录里关于子代理停下的记录：报错通知与 manage_subagents 的终止结果。
 // 协调者的记录可以有几十 MB，异步子代理的轮询每隔一两秒就要问一次，所以按文件缓存、每次只读上次之后追加的整行；
-// 文件变短（被改写）时从头重读。返回值各处共用，只读；几个 goroutine 同时问同一个父会话时，后面读到新内容的换上新的一份，
-// 已经交出去的那份不再变。
+// 文件被截断、原子替换或原地重写时校验 inode 与头尾锚点并从头重读。返回值各处共用，只读；几个 goroutine 同时问
+// 同一个父会话时，后面读到新内容的换上新的一份，已经交出去的那份不再变。
 func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	if agyDir == "" || !IsSessionID(parentID) {
 		return subagentEnds{}
@@ -76,26 +79,50 @@ func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 		delete(endsCache.entries, path)
 		return subagentEnds{}
 	}
+	st := statFromInfo(fi)
+	if !st.regular {
+		delete(endsCache.entries, path)
+		return subagentEnds{}
+	}
 	if endsCache.entries == nil {
 		endsCache.entries = map[string]*endsScan{}
 	}
 	sc := endsCache.entries[path]
-	if sc == nil || fi.Size() < sc.offset {
+	if sc != nil && sc.stat == st {
+		return sc.ends
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		delete(endsCache.entries, path)
+		return subagentEnds{}
+	}
+	defer f.Close()
+	rfi, err := f.Stat()
+	if err != nil {
+		return subagentEnds{}
+	}
+	realStat := statFromInfo(rfi)
+	if !realStat.regular {
+		delete(endsCache.entries, path)
+		return subagentEnds{}
+	}
+	canAppend := sc != nil && sc.offset > 0 &&
+		realStat.ino == sc.stat.ino &&
+		realStat.size >= sc.offset &&
+		anchorsMatch(f, sc.offset, sc.headAnchor, sc.tailAnchor)
+	if !canAppend {
 		sc = &endsScan{}
 		endsCache.entries[path] = sc
 	}
-	if fi.Size() > sc.offset {
-		sc.readFrom(path)
+	if realStat.size > sc.offset {
+		sc.readFromFile(f)
 	}
+	sc.stat = realStat
+	sc.headAnchor, sc.tailAnchor = readAnchors(f, sc.offset)
 	return sc.ends
 }
 
-func (sc *endsScan) readFrom(path string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer f.Close()
+func (sc *endsScan) readFromFile(f *os.File) {
 	if _, err := f.Seek(sc.offset, io.SeekStart); err != nil {
 		return
 	}

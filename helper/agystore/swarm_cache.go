@@ -209,6 +209,39 @@ func nextHeadAnchor(prev, complete []byte) []byte {
 	return bytes.Clone(keep)
 }
 
+func anchorsMatch(f *os.File, offset int64, head, tail []byte) bool {
+	if len(head) > 0 {
+		got, ok := readExactAt(f, int64(len(head)), 0)
+		if !ok || !bytes.Equal(got, head) {
+			return false
+		}
+	}
+	if len(tail) > 0 {
+		if offset < int64(len(tail)) {
+			return false
+		}
+		got, ok := readExactAt(f, int64(len(tail)), offset-int64(len(tail)))
+		if !ok || !bytes.Equal(got, tail) {
+			return false
+		}
+	}
+	return true
+}
+
+func readAnchors(f *os.File, offset int64) (head, tail []byte) {
+	if offset <= 0 {
+		return nil, nil
+	}
+	n := min(int64(swarmAnchorCheckBytes), offset)
+	if b, ok := readExactAt(f, n, 0); ok {
+		head = b
+	}
+	if b, ok := readExactAt(f, n, offset-n); ok {
+		tail = b
+	}
+	return head, tail
+}
+
 func readAppendedTail(path string, hitStat fileStat, hitOffset int64, hitHead, hitTail, hitRem []byte, maxBytes int64) (*fileChunk, bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -223,17 +256,8 @@ func readAppendedTail(path string, hitStat fileStat, hitOffset int64, hitHead, h
 	if !st.regular || st.ino != hitStat.ino || st.size < hitStat.size || hitOffset > st.size || st.size > maxBytes {
 		return nil, false
 	}
-	if len(hitHead) > 0 {
-		head, ok := readExactAt(f, int64(len(hitHead)), 0)
-		if !ok || !bytes.Equal(head, hitHead) {
-			return nil, false
-		}
-	}
-	if len(hitTail) > 0 {
-		tail, ok := readExactAt(f, int64(len(hitTail)), hitOffset-int64(len(hitTail)))
-		if !ok || !bytes.Equal(tail, hitTail) {
-			return nil, false
-		}
+	if !anchorsMatch(f, hitOffset, hitHead, hitTail) {
+		return nil, false
 	}
 	slice, ok := readExactAt(f, st.size-hitOffset, hitOffset)
 	if !ok {
