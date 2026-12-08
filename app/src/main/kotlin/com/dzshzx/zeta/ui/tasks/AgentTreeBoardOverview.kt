@@ -148,7 +148,7 @@ private fun nodeDetailText(node: AgentTreeNode, isRunning: Boolean): String =
     when {
         isRunning && node.activity.isNotBlank() -> node.activity
         node.summary.isNotBlank() -> node.summary
-        !node.failure?.text.isNullOrBlank() -> node.failure?.text.orEmpty()
+        !node.failure?.text.isNullOrBlank() -> node.failure.text
         node.activity.isNotBlank() -> node.activity
         else -> ""
     }

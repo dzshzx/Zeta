@@ -4,7 +4,7 @@ import SwiftUI
 struct ChatView: View {
     /// 需要二次确认的结束对话提示（含发起时的 convID，由中枢按当前界面语言算出）。
     private struct PendingEndConfirm {
-        let convID: String
+        let convID: String?
         let confirm: ActionConfirm
     }
 
@@ -58,7 +58,7 @@ struct ChatView: View {
                     if let pending = endConfirm {
                         Button(pending.confirm.button, role: .destructive) {
                             endConfirm = nil
-                            model.perform("chat.end", ["conv_id": pending.convID, "confirmed": true])
+                            model.perform("chat.end", endChatParams(pending.convID, confirmed: true))
                         }
                     }
                 } message: {
@@ -129,10 +129,21 @@ struct ChatView: View {
         .padding(.bottom, 8)
     }
 
-    private func requestEndChat(_ originConvID: String) {
+    private func endChatParams(_ convID: String?, confirmed: Bool = false) -> [String: any Sendable] {
+        var params: [String: any Sendable] = [:]
+        if let convID, !convID.isEmpty {
+            params["conv_id"] = convID
+        }
+        if confirmed {
+            params["confirmed"] = true
+        }
+        return params
+    }
+
+    private func requestEndChat(_ originConvID: String?) {
         Task {
             do {
-                let reply = try await model.request("chat.end", ["conv_id": originConvID], as: ActionReply.self)
+                let reply = try await model.request("chat.end", endChatParams(originConvID), as: ActionReply.self)
                 if let confirm = reply.confirm, model.state.foregroundChat()?.convID == originConvID {
                     endConfirm = PendingEndConfirm(convID: originConvID, confirm: confirm)
                 }

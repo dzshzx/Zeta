@@ -247,6 +247,22 @@ class ConversationEndTest {
         }
     }
 
+    /** 输入栏带上传失败文件芯片时发 /exit，需把总附件数透传给中枢 chat.send，防止被误判为纯 /exit。 */
+    @Test
+    fun sendExitForwardsDraftAttachmentCountToHub() {
+        harness().use { h ->
+            val chat = h.opened("s-exit-att", connect = true)
+            var sentAttachmentCount: String? = null
+            h.transport.onCall("chat.send") { params ->
+                sentAttachmentCount = params["attachment_count"]?.toString()
+                buildJsonObject { put("ok", true) }
+            }
+            chat.send("/exit", attachmentCount = 1)
+            h.flush()
+            assertEquals("1", sentAttachmentCount)
+        }
+    }
+
     /** 结束进程后接着做的事（引用文件夹前换核心）：执行收尾回调；没打开过的对话也照做。 */
     @Test
     fun shutdownRunsTheNextStepAfterTheEnd() {

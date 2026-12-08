@@ -253,6 +253,16 @@ func TestChatSendExitDispatch(t *testing.T) {
 			t.Fatalf("确认前不应发 %s", call.Method)
 		}
 	}
+
+	// 4. 输入栏挂有未上传成功的附件芯片（attachment_count > 0 但 files/images 为空）：不视为纯 /exit，按普通消息发给 conv.send
+	_ = l.Took()
+	gotWithAtt := call[ActionReply](t, c, "chat.send", map[string]any{"text": "/exit", "attachment_count": 1})
+	if !gotWithAtt.OK || gotWithAtt.Confirm != nil {
+		t.Fatalf("带附件占位数的 /exit 应按普通消息发送：%+v", gotWithAtt)
+	}
+	if sent := countMethod("conv.send"); sent != 1 {
+		t.Fatalf("带附件占位数的 /exit 应发 conv.send，实际 %d", sent)
+	}
 }
 
 // elicit：表单填得不对时答各项的原因，填对了答空。

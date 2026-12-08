@@ -479,6 +479,7 @@ class Conversation(
         text: String,
         attachments: List<Attachment> = emptyList(),
         files: List<String> = emptyList(),
+        attachmentCount: Int = attachments.size + files.size,
         onConfirmEnd: (ActionConfirm) -> Unit = {},
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
@@ -494,6 +495,7 @@ class Conversation(
             text = text,
             images = images,
             files = files,
+            attachmentCount = attachmentCount,
             onFailed = { reason -> failLocalSend(reason, text, attachments, files) },
             onConfirmEnd = onConfirmEnd,
             onDone = { reduceAndPublish(ConversationEvent.SendSucceeded) },

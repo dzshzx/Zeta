@@ -9,7 +9,7 @@ struct ComposerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     let chat: ChatState
-    var onConfirmEnd: (String, ActionConfirm) -> Void = { _, _ in }
+    var onConfirmEnd: (String?, ActionConfirm) -> Void = { _, _ in }
 
     @State private var text = ""
     @State private var selection: TextSelection?

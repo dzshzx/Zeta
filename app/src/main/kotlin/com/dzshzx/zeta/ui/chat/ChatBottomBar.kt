@@ -378,7 +378,13 @@ private fun sendDraft(
     val files = draft.outgoingFiles()
     follow.resume()
     if (actions.editing == null) {
-        conversation.send(text, images, files, onConfirmEnd = flow::openEndConfirm)
+        conversation.send(
+            text = text,
+            attachments = images,
+            files = files,
+            attachmentCount = draft.attachments.size + draft.uploads.size,
+            onConfirmEnd = flow::openEndConfirm,
+        )
     } else if (!actions.submitEdit(text, images, files)) {
         // 还不能改写：内容留在输入框里
         draft.input.setTextAndPlaceCursorAtEnd(text)

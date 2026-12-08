@@ -348,9 +348,10 @@ internal constructor(
         files: List<String>,
         onFailed: (String) -> Unit,
         onConfirmEnd: (ActionConfirm) -> Unit = {},
+        attachmentCount: Int = images.size + files.size,
         onDone: () -> Unit,
     ) {
-        val params = HubConvParams.sendParams(text, images, files)
+        val params = HubConvParams.sendParams(text, images, files, attachmentCount)
         val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
         submitConvWrite(conversation, onUnavailable = unavailable) { client ->
             runCatching {

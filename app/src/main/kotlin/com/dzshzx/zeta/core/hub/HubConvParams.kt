@@ -91,6 +91,7 @@ internal object HubConvParams {
         text: String,
         images: List<ConvImage> = emptyList(),
         files: List<String> = emptyList(),
+        attachmentCount: Int = 0,
     ): JsonObject =
         HubWireJson.encodeObject(
             ConvSendParamsWire.serializer(),
@@ -98,6 +99,8 @@ internal object HubConvParams {
                 text = text,
                 images = images.map(::toWireImage),
                 files = files,
+                attachmentCount =
+                    if (attachmentCount > images.size + files.size) attachmentCount else 0,
             ),
         )
 

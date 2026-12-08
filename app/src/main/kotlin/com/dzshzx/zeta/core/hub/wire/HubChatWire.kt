@@ -249,6 +249,7 @@ internal data class ConvSendParamsWire(
     val text: String,
     val images: List<ConvImageWire> = emptyList(),
     val files: List<String> = emptyList(),
+    @SerialName("attachment_count") val attachmentCount: Int = 0,
 )
 
 @Serializable
