@@ -46,6 +46,8 @@ import top.yukonga.miuix.kmp.utils.MiuixIndication
  */
 internal val LocalPanelButtonCorner = staticCompositionLocalOf { ZetaCorner.Card }
 
+private val PageButtonSquircleShape = SquircleShape(ButtonDefaults.CornerRadius)
+
 /** 按钮的角色：普通、主操作（主题色）、危险操作（红字）。 */
 enum class ButtonRole {
     Normal,
@@ -199,14 +201,12 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
             ButtonRole.Normal -> ButtonDefaults.buttonColors()
         }
     if (!LocalSquircleEnabled.current) {
-        val cornerRadius = ButtonDefaults.CornerRadius
-        val shape = remember(cornerRadius) { SquircleShape(cornerRadius) }
         ShapedButtonBox(
             action = action,
             modifier = modifier,
             colors = colors,
             indication = LocalIndication.current,
-            shape = shape,
+            shape = PageButtonSquircleShape,
             minWidth = 0.dp,
             minHeight = ButtonDefaults.MinHeight,
             insideMargin = narrowed(ButtonDefaults.InsideMargin),

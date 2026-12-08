@@ -122,7 +122,6 @@ internal fun PromptCardSheet(
         title = pendingPromptTitle(prompt),
         endAction = onMinimize?.let { { PromptMinimizeAction(it) } },
         allowDismiss = onMinimize != null,
-        showCloseButton = false,
         showDragHandle = false,
         bottomBar = bottomBar,
         content = content,

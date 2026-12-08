@@ -24,9 +24,14 @@ class ShapeSourcesTest {
             """^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialogButton|\*)$|\bGlassDialogButton\s*\(""",
         )
 
-    private val glassDialogCall = Regex("""\bGlassDialog\s*\(""")
+    private val directGlassDialog =
+        Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassDialog|\*)$|\bGlassDialog\s*\(""")
 
-    private val glassPanelCall = Regex("""\.glassPanel\s*\(""")
+    private val directGlassPanel =
+        Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(glassPanel|\*)$|\.glassPanel\s*\(""")
+
+    private val directGlassCard =
+        Regex("""^import top\.yukonga\.miuix\.kmp\.glass\.(GlassCard|\*)$|\bGlassCard\s*\(""")
 
     private val rawSwiftCorners =
         Regex(
@@ -50,52 +55,28 @@ class ShapeSourcesTest {
         )
 
     @Test
-    fun glassDialogAlwaysPinsCornerRadius() {
-        val srcRoot = File("src/main/kotlin")
-        val missing =
-            srcRoot
-                .walk()
-                .filter { it.extension == "kt" }
-                .filter { f ->
-                    val text = f.readText()
-                    glassDialogCall.findAll(text).any { match ->
-                        val callWindow = text.substring(match.range.first).take(500)
-                        !callWindow.contains("cornerRadius =")
-                    }
-                }
-                .map { it.relativeTo(srcRoot).path }
-                .toList()
+    fun noDirectMiuixGlassDialog() =
         assertEquals(
-            "GlassDialog 必须显式传 cornerRadius =，避免上游按机型屏幕物理圆角动态撑大到 48dp",
+            "对话框统一走 PageDialog（由 Dialogs.kt 锁定 32dp 圆角、底栏对齐与连续曲率回退），不直接调 Miuix GlassDialog",
             emptyList<String>(),
-            missing,
+            sourcesMatching("src/main/kotlin", directGlassDialog),
         )
-    }
 
     @Test
-    fun glassPanelNeverUsesDefaultLightShadingWithMaterial() {
-        val srcRoot = File("src/main/kotlin")
-        val offending =
-            srcRoot
-                .walk()
-                .filter { it.extension == "kt" }
-                .filter { f ->
-                    val text = f.readText()
-                    glassPanelCall.findAll(text).any { match ->
-                        val callWindow = text.substring(match.range.first).take(400)
-                        callWindow.contains("material =") &&
-                            !callWindow.contains("shading = false") &&
-                            !callWindow.contains("style =")
-                    }
-                }
-                .map { it.relativeTo(srcRoot).path }
-                .toList()
+    fun noDirectMiuixGlassPanelOutsideClearGlass() =
         assertEquals(
-            "glassPanel 搭配 material 时必须传 shading = false 或显式 style =，避免深色模式叠加默认浅色高光发白",
+            "玻璃面板统一走 ClearGlass 入口（固定深色 shading 与材质），不直接调 Miuix glassPanel",
             emptyList<String>(),
-            offending,
+            sourcesMatching("src/main/kotlin", directGlassPanel, except = setOf("ClearGlass.kt")),
         )
-    }
+
+    @Test
+    fun noDirectMiuixGlassCard() =
+        assertEquals(
+            "玻璃面板内分组卡片统一走 GlassSectionCard（与玻璃外壳同曲率并下发嵌套圆角），不直接调 Miuix GlassCard",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", directGlassCard),
+        )
 
     @Test
     fun noRawOrCircularCornerShapesInIosSources() {

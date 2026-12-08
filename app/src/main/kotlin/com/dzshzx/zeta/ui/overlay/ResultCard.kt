@@ -360,7 +360,7 @@ private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
                 start = ContentPadding,
                 end = ContentPadding,
                 top = 4.dp,
-                bottom = 20.dp,
+                bottom = ContentPadding,
             ),
     )
 }

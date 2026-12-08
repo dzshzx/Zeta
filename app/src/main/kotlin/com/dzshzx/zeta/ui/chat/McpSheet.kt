@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -94,6 +95,8 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
                 }
             },
     ) {
+        // 登录子视图里系统返回先退回服务器列表，与左上角返回钮一致；列表态不拦截，交由弹层本身关闭。
+        BackHandler(enabled = show && login != null, onBack = state::closeLogin)
         if (login != null)
             McpLoginBody(
                 view = login,

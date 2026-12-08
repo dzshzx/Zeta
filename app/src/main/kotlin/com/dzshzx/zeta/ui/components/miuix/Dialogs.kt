@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -53,15 +55,23 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
 import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
+import top.yukonga.miuix.kmp.glass.glassDialogSurface
 import top.yukonga.miuix.kmp.layout.DialogDefaults
+import top.yukonga.miuix.kmp.layout.DialogMotion
+import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 对话框外框圆角：与底部面板及聊天底栏统一为 32dp。 */
 private val DialogCornerRadius = ZetaCorner.Sheet
 
+/** 无毛玻璃或不支持着色器时的对话框架回退轮廓：使用连续曲率路径而非 `GlassShape` 默认的固定圆弧。 */
+private val DialogFallbackShape = ContinuousRoundedShape(DialogCornerRadius)
+
 /** 对话框外边距：左右 12dp、底距导航栏 8dp，与底部面板和输入浮岛同底对齐。 */
-private val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
+internal val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
 
 /** 对话框内容左右与底部留白：16dp，与 32dp 外壳减 16dp 得到 16dp 按钮圆角严格同心，也与卡片行内边距一致。 */
 val DialogContentPadding: Dp = CardRowHorizontalPadding
@@ -76,7 +86,8 @@ private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
 private const val CenteredSummaryMaxLines = 2
 
 /**
- * 玻璃对话框（Miuix `GlassDialog`，模糊当前页面录下的背景 [LocalPageBackdrop]），自上而下是：
+ * 玻璃对话框（基于 Miuix `OverlayDialog` + `glassDialogSurface`，模糊当前页面录下的背景
+ * [LocalPageBackdrop]，无背景图或不支持着色器时退回 [ContinuousRoundedShape] 连续曲率实底），自上而下是：
  * - 标题 [title]：居中，最多两行，按标题方式断行（各行长度接近，末行不会只剩一两个字）。
  * - 可滚动区：说明 [summary]（见 [DialogSummaryText]）和自定义内容 [customContent]。面板放不下时只有这一块滚动，标题和按钮栏始终露着；
  *   自定义内容铺满面板整宽，里面的纵向懒加载列表必须自己限定最大高度。
@@ -94,17 +105,32 @@ fun PageDialog(
     customContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    GlassDialog(
-        onDismissRequest = onDismissRequest,
+    val backdrop = LocalPageBackdrop.current
+    val fallbackColor = ClearGlass.panelFallbackColor()
+    val surface: @Composable DialogSurfaceScope.() -> Modifier =
+        if (backdrop != null && isRuntimeShaderSupported()) {
+            glassDialogSurface(
+                backdrop = backdrop,
+                material = ClearGlass.panelMaterial(),
+                stroke = ClearGlass.stroke(),
+                containerColor = fallbackColor,
+            )
+        } else {
+            remember(fallbackColor) {
+                { Modifier.clip(DialogFallbackShape).background(fallbackColor) }
+            }
+        }
+    OverlayDialog(
         show = show,
-        backdrop = LocalPageBackdrop.current,
         modifier = modifier,
-        cornerRadius = DialogCornerRadius,
+        backgroundColor = fallbackColor,
+        onDismissRequest = onDismissRequest,
         outsideMargin = DialogOutsideMargin,
-        material = ClearGlass.panelMaterial(),
-        stroke = ClearGlass.stroke(),
-        containerColor = ClearGlass.panelFallbackColor(),
         insideMargin = PanelInsideMargin,
+        cornerRadius = DialogCornerRadius,
+        dimColor = GlassDialogDefaults.ScrimColor,
+        motion = DialogMotion.Glass,
+        surface = surface,
     ) {
         OutsideEdgeBar {
             CompositionLocalProvider(LocalPanelButtonCorner provides ZetaCorner.Card) {

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -296,8 +297,8 @@ private const val ArcSeg1C2X = 0.6520175f
 private const val ArcSeg1C2Y = 0.04620755f
 private const val ArcJoinHigh = 0.5f
 private const val ArcJoinLow = 0.1339746f
-private const val ArcMidHigh = 0.3479825f
-private const val ArcMidLow = 0.22174195f
+// 纯 G2 曲线在接点 P1 处的段 2 出向手柄长度与段 1 入向手柄长度之比（圆弧为 1.0）。
+private const val G2JoinHandleRatio = 1.1f
 
 private fun Path.addContinuousRoundedRect(
     width: Float,
@@ -308,20 +309,65 @@ private fun Path.addContinuousRoundedRect(
     bottomLeft: Float,
 ) {
     val minHalf = minOf(width, height) * 0.5f
+    val maxPureR = minHalf / ContinuousExtent
     val tlR = topLeft.coerceIn(0f, minHalf)
     val trR = topRight.coerceIn(0f, minHalf)
     val brR = bottomRight.coerceIn(0f, minHalf)
     val blR = bottomLeft.coerceIn(0f, minHalf)
+    val tlT = continuousCornerTile(tlR, minHalf)
+    val trT = continuousCornerTile(trR, minHalf)
+    val brT = continuousCornerTile(brR, minHalf)
+    val blT = continuousCornerTile(blR, minHalf)
 
-    moveTo(continuousCornerTile(tlR, minHalf), 0f)
-    lineTo(width - continuousCornerTile(trR, minHalf), 0f)
-    addContinuousCorner(width, 0f, trR, minHalf, inX = -1f, inY = 0f, outX = 0f, outY = 1f)
-    lineTo(width, height - continuousCornerTile(brR, minHalf))
-    addContinuousCorner(width, height, brR, minHalf, inX = 0f, inY = -1f, outX = -1f, outY = 0f)
-    lineTo(continuousCornerTile(blR, minHalf), height)
-    addContinuousCorner(0f, height, blR, minHalf, inX = 1f, inY = 0f, outX = 0f, outY = -1f)
-    lineTo(0f, continuousCornerTile(tlR, minHalf))
-    addContinuousCorner(0f, 0f, tlR, minHalf, inX = 0f, inY = 1f, outX = 1f, outY = 0f)
+    moveTo(tlT, 0f)
+    lineTo(width - trT, 0f)
+    addContinuousCorner(
+        width,
+        0f,
+        trR,
+        trT,
+        continuousCornerBlend(trR, maxPureR, minHalf),
+        inX = -1f,
+        inY = 0f,
+        outX = 0f,
+        outY = 1f,
+    )
+    lineTo(width, height - brT)
+    addContinuousCorner(
+        width,
+        height,
+        brR,
+        brT,
+        continuousCornerBlend(brR, maxPureR, minHalf),
+        inX = 0f,
+        inY = -1f,
+        outX = -1f,
+        outY = 0f,
+    )
+    lineTo(blT, height)
+    addContinuousCorner(
+        0f,
+        height,
+        blR,
+        blT,
+        continuousCornerBlend(blR, maxPureR, minHalf),
+        inX = 1f,
+        inY = 0f,
+        outX = 0f,
+        outY = -1f,
+    )
+    lineTo(0f, tlT)
+    addContinuousCorner(
+        0f,
+        0f,
+        tlR,
+        tlT,
+        continuousCornerBlend(tlR, maxPureR, minHalf),
+        inX = 0f,
+        inY = 1f,
+        outX = 1f,
+        outY = 0f,
+    )
     close()
 }
 
@@ -332,37 +378,85 @@ private fun continuousCornerTile(r: Float, minHalf: Float): Float =
         else -> minOf(ContinuousExtent * r, minHalf)
     }
 
+private fun continuousCornerBlend(r: Float, maxPureR: Float, minHalf: Float): Float =
+    if (r <= maxPureR) 0f else ((r - maxPureR) / (minHalf - maxPureR)).coerceIn(0f, 1f)
+
 /** 从入边切点（距角顶 `tile * in`）沿三段连续曲线画到出边切点（距角顶 `tile * out`）。 */
 private fun Path.addContinuousCorner(
     vx: Float,
     vy: Float,
     r: Float,
-    minHalf: Float,
+    t: Float,
+    u: Float,
     inX: Float,
     inY: Float,
     outX: Float,
     outY: Float,
 ) {
-    if (r <= 0f) return
-    if (r < 0.5f) {
-        val h = r * (1f - CircleKappa)
-        cubicTo(
-            vx + h * inX,
-            vy + h * inY,
-            vx + h * outX,
-            vy + h * outY,
-            vx + r * outX,
-            vy + r * outY,
-        )
-        return
+    when {
+        r <= 0f -> return
+        r < 0.5f -> {
+            val h = r * (1f - CircleKappa)
+            cubicTo(
+                vx + h * inX,
+                vy + h * inY,
+                vx + h * outX,
+                vy + h * outY,
+                vx + r * outX,
+                vy + r * outY,
+            )
+        }
+        u == 0f -> addPureG2Corner(vx, vy, t, inX, inY, outX, outY)
+        else -> addBlendedCorner(vx, vy, t, u, inX, inY, outX, outY)
     }
-    val maxPureR = minHalf / ContinuousExtent
-    val t = minOf(ContinuousExtent * r, minHalf)
-    val u = if (r <= maxPureR) 0f else ((r - maxPureR) / (minHalf - maxPureR)).coerceIn(0f, 1f)
-    addBlendedCorner(vx, vy, t, u, inX, inY, outX, outY)
 }
 
-/** `u = 0` 时为纯 G2 连续圆角，`u = 1` 时为纯 90° 三段圆弧，中间按 `u` 在等长 `tile = minHalf` 上线性插值。 */
+/** `r <= minHalf / ContinuousExtent` 时的纯 G2 连续圆角快路径，免去与圆弧插值。 */
+private fun Path.addPureG2Corner(
+    vx: Float,
+    vy: Float,
+    t: Float,
+    inX: Float,
+    inY: Float,
+    outX: Float,
+    outY: Float,
+) {
+    val c1a = t * BezierEdgeA
+    val c2a = t * BezierEdgeB
+    val jHigh = t * BezierJoinY
+    val jLow = t * BezierJoinX
+    val mHigh = t * BezierMidY
+    val mLow = t * BezierMidX
+
+    cubicTo(
+        vx + c1a * inX,
+        vy + c1a * inY,
+        vx + c2a * inX,
+        vy + c2a * inY,
+        vx + jHigh * inX + jLow * outX,
+        vy + jHigh * inY + jLow * outY,
+    )
+    cubicTo(
+        vx + mHigh * inX + mLow * outX,
+        vy + mHigh * inY + mLow * outY,
+        vx + mLow * inX + mHigh * outX,
+        vy + mLow * inY + mHigh * outY,
+        vx + jLow * inX + jHigh * outX,
+        vy + jLow * inY + jHigh * outY,
+    )
+    cubicTo(
+        vx + c2a * outX,
+        vy + c2a * outY,
+        vx + c1a * outX,
+        vy + c1a * outY,
+        vx + t * outX,
+        vy + t * outY,
+    )
+}
+
+/**
+ * `u > 0` 时在纯 G2 连续圆角与 90° 三段圆弧间按 `u` 在等长 `tile = minHalf` 上过渡，并令中段起止手柄沿接点切线共线伸展，保证全程严格 G1 切线连续与凸性。
+ */
 private fun Path.addBlendedCorner(
     vx: Float,
     vy: Float,
@@ -373,13 +467,14 @@ private fun Path.addBlendedCorner(
     outX: Float,
     outY: Float,
 ) {
-    val c1a = t * lerpCorner(BezierEdgeA, ArcSeg1C1X, u)
-    val c2a = t * lerpCorner(BezierEdgeB, ArcSeg1C2X, u)
-    val c2b = t * lerpCorner(0f, ArcSeg1C2Y, u)
-    val jHigh = t * lerpCorner(BezierJoinY, ArcJoinHigh, u)
-    val jLow = t * lerpCorner(BezierJoinX, ArcJoinLow, u)
-    val mHigh = t * lerpCorner(BezierMidY, ArcMidHigh, u)
-    val mLow = t * lerpCorner(BezierMidX, ArcMidLow, u)
+    val c1a = t * lerp(BezierEdgeA, ArcSeg1C1X, u)
+    val c2a = t * lerp(BezierEdgeB, ArcSeg1C2X, u)
+    val c2b = t * lerp(0f, ArcSeg1C2Y, u)
+    val jHigh = t * lerp(BezierJoinY, ArcJoinHigh, u)
+    val jLow = t * lerp(BezierJoinX, ArcJoinLow, u)
+    val handleRatio = lerp(G2JoinHandleRatio, 1f, u)
+    val mHigh = jHigh + handleRatio * (jHigh - c2a)
+    val mLow = jLow + handleRatio * (jLow - c2b)
 
     cubicTo(
         vx + c1a * inX,
@@ -406,8 +501,6 @@ private fun Path.addBlendedCorner(
         vy + t * outY,
     )
 }
-
-private fun lerpCorner(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 /**
  * 全应用统一的语义圆角档位（4dp 步进 + 唯一 `Compact` 6dp 微调档），配合同心嵌套法则使用： 内层圆角 = 外层圆角 − 内边距（例如 `Sheet(32) - 12 =

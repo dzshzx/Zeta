@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -117,6 +118,9 @@ class UiAlignmentContractTest : ShotTest() {
         val diff = abs(expected.value - actual.value)
         assertTrue("$label: 期望 $expected，实际 $actual（差 ${diff}dp）", diff <= tolerance.value)
     }
+
+    private fun countByDescription(description: String): Int =
+        compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().size
 
     @Test
     fun paneTopBarAlignsVerticallyWithPageTopBarUnderRealInsetsAndIme() {
@@ -416,10 +420,7 @@ class UiAlignmentContractTest : ShotTest() {
         assertEquals(
             "PageBottomSheet 默认保留顶部拖拽条，不再自动绘制重复的右上角关闭钮",
             0,
-            compose
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonClose()))
-                .fetchSemanticsNodes()
-                .size,
+            countByDescription(Strings.commonClose()),
         )
     }
 
@@ -465,14 +466,7 @@ class UiAlignmentContractTest : ShotTest() {
                 )
             }
         }
-        assertEquals(
-            "用量面板不显示右上角关闭圆钮",
-            0,
-            compose
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonClose()))
-                .fetchSemanticsNodes()
-                .size,
-        )
+        assertEquals("用量面板不显示右上角关闭圆钮", 0, countByDescription(Strings.commonClose()))
         assertEquals("用量面板底部不再显示重复的关闭按钮", 0, placed(Strings.commonClose()))
         assertEquals("用量面板底部只保留压缩上下文主操作", 1, placed(Strings.composerCompact()))
     }
@@ -494,27 +488,31 @@ class UiAlignmentContractTest : ShotTest() {
                 override fun loginCallback(name: String, callbackUrl: String) =
                     emptyList<McpServer>()
             }
+        val serverName = "enterprise-workspace-production-mcp-server"
         val state = McpPanelState(actions, Dispatchers.Unconfined)
-        runBlocking { state.startLogin("notion") }
+        runBlocking { state.startLogin(serverName) }
+        var dismissed = 0
         setThemedContent {
-            Scaffold { McpSheet(show = true, state = state, onDismissRequest = {}) }
+            Scaffold { McpSheet(show = true, state = state, onDismissRequest = { dismissed++ }) }
         }
-        assertEquals(
-            "MCP 登录视图顶栏应显示返回列表按钮",
-            1,
-            compose
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonBack()))
-                .fetchSemanticsNodes()
-                .size,
-        )
+        assertEquals("MCP 登录视图顶栏应显示返回列表按钮", 1, countByDescription(Strings.commonBack()))
         assertEquals(
             "MCP 登录视图不再用取消/关闭图标表达退回列表",
             0,
-            compose
-                .onAllNodes(androidx.compose.ui.test.hasContentDescription(Strings.commonCancel()))
-                .fetchSemanticsNodes()
-                .size,
+            countByDescription(Strings.commonCancel()),
         )
+        val backBounds =
+            compose.onNodeWithContentDescription(Strings.commonBack()).getUnclippedBoundsInRoot()
+        val titleBounds =
+            compose.onNodeWithText(Strings.chatMcpLoginTitle(serverName)).getUnclippedBoundsInRoot()
+        assertTrue(
+            "长服务器名标题不应覆盖左上角返回按钮：title.left=${titleBounds.left} back.right=${backBounds.right}",
+            titleBounds.left >= backBounds.right - 0.5.dp,
+        )
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals("登录子视图按系统返回应退回列表而非关闭整张面板", null, state.login)
+        assertEquals("登录子视图按系统返回不应触发整张面板关闭回调", 0, dismissed)
     }
 
     @Test

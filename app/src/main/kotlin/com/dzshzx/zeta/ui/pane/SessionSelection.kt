@@ -249,7 +249,7 @@ private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Mod
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .clip(SquircleShape(ZetaCorner.Nested))
+                .clip(SquircleShape(ZetaCorner.Panel))
                 .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

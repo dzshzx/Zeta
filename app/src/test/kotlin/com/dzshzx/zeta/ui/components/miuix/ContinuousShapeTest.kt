@@ -50,6 +50,36 @@ class ContinuousShapeTest {
         assertEquals("20dp 对角内缩应与标准同心深度 r*(√2-1) 贴合", 40f * 0.41421356f, d20, 0.8f)
     }
 
+    @Test
+    fun continuousRoundedShapeBlendedCornerStaysStrictlyConvex() {
+        val outline =
+            ContinuousRoundedShape(20.dp)
+                .createOutline(Size(300f, 100f), LayoutDirection.Ltr, density) as Outline.Generic
+        val raw = outline.path.asAndroidPath().approximate(0.05f)
+        val xs = ArrayList<Float>()
+        val ys = ArrayList<Float>()
+        var i = 0
+        while (i + 2 < raw.size) {
+            val x = raw[i + 1]
+            val y = raw[i + 2]
+            if (xs.isEmpty() || hypot(x - xs.last(), y - ys.last()) > 0.25f) {
+                xs.add(x)
+                ys.add(y)
+            }
+            i += 3
+        }
+        assertTrue("路径应有足够采样点验证凸性", xs.size > 20)
+        // 路径按顺时针绘制（屏幕坐标 y 向下）：任意连续三点的二维叉积应始终非负（无内凹折角）
+        for (k in 1 until xs.size - 1) {
+            val ax = xs[k] - xs[k - 1]
+            val ay = ys[k] - ys[k - 1]
+            val bx = xs[k + 1] - xs[k]
+            val by = ys[k + 1] - ys[k]
+            val cross = ax * by - ay * bx
+            assertTrue("过渡区间曲线出现内凹折角：k=$k cross=$cross", cross >= -1e-2f)
+        }
+    }
+
     private fun topLeftCornerDistance(radius: Dp, size: Size): Float {
         val outline =
             ContinuousRoundedShape(radius).createOutline(size, LayoutDirection.Ltr, density)

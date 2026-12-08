@@ -34,7 +34,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
-- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。`title` 是框上方的字段名，`label` 是框里的占位字（举例、写格式），两者不写成一样的字。表单内各字段名（输入框、单选/多选字段）共用 `FieldLabel`（footnote1、`onBackgroundVariant`）。同一容器里的字段名、选项组标题、开关标题共用一条左缘：编辑页上字段名缩进到框里的字，和分组小标题、组下说明一条线；对话框里（`DialogTextField`）字段名对齐框的外缘，和选项组小标题、`DialogOptionRow` 的标题一条线。框的底在页面上是 `secondaryContainer`，在玻璃面板（对话框、玻璃底部面板）上是和玻璃按钮同一档的半透明底，放进面板里的 `GlassCard` 也分得出。
+- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。`title` 是框上方的字段名，`label` 是框里的占位字（举例、写格式），两者不写成一样的字。表单内各字段名（输入框、单选/多选字段）共用 `FieldLabel`（footnote1、`onBackgroundVariant`）。同一容器里的字段名、选项组标题、开关标题共用一条左缘：编辑页上字段名缩进到框里的字，和分组小标题、组下说明一条线；对话框里（`DialogTextField`）字段名对齐框的外缘，和选项组小标题、`DialogOptionRow` 的标题一条线。框的底在页面上是 `secondaryContainer`，在玻璃面板（对话框、玻璃底部面板）上是和玻璃按钮同一档的半透明底，放进面板里的 `GlassSectionCard` 也分得出。
 - `textBlock`（`TextBlock.kt`）：设置风格的页面里一张卡片放一段能选中的文字（命令、输出、日志、文件预览、许可证全文），卡片上方是分类标题。`mono` 用等宽小字；`chunked` 按换行切段放进列表，用于可能很长的文字；`collapsible` 默认只露几行，末尾一行「展开」。
 - `PickerRow`、`PickerList`（`PickerRow.kt`）：弹层、对话框和输入框上方的列表里「点一项选它」的一行（常用指令、斜杠命令、目录浏览）：可选的行首图标、标题、说明、行尾，字号和颜色同 Miuix 标准行。行里的内容对齐所在内容区的左右缘，按下的高亮往两边各伸出 8dp，所以容器两边要留出比 8dp 大的内边距。要滚动时放进 `PickerList`，高亮才不被列表的裁剪切掉。
 - `FolderBrowserContent`（`FolderPicker.kt`）：目录浏览对话框的内容：路径输入框、系统选择器链接、子文件夹列表（每行是 `PickerRow`），下面接各对话框自己的说明。
@@ -134,7 +134,7 @@ Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfm
 - 图标按钮不能点时不变灰，也没有按钮角色（`IconButtonContainer` 不给内容提供 `LocalContentColor`，禁用时不加 `clickable`）。补在 `IconActionButton`：自己换 tint，补上按钮角色和「已停用」。
 - 分段标签 `TabRowWithContour` 没有 `enabled`，也不认调用方给的宽度（先 `fillMaxWidth()` 再接 `modifier`，给的宽度不起作用）。补在 `SegmentedTabs`：外面套一层 `Box` 承接 `modifier`，不能点时忽略点击，文字和选中块换成 Miuix 不可用的颜色（`disabledOnSecondaryVariant`、`disabledSecondaryVariant`）。应用代码里的分段标签都用它。`MiuixGapsTest` 只测得出宽度这一条。
 - 输入框 `TextField` 的 String 版本把光标初始化在开头，文字从外面改了（清除按钮、调用方重设）以后光标也不跟到末尾：自动聚焦的输入框里打的字插到原有内容前面，点清除后打完第一个字光标又跳回开头。补在 `TextField`（`TextFields.kt`）：用 Miuix 的 TextFieldValue 版本，光标自己管；`TextInputDialog`、`DialogTextField`、`FieldGroup` 里的输入框都用它。应用代码不直接用 Miuix 的 `TextField`（`TextFieldSourcesTest` 断言）。`MiuixGapsTest` 只测得出第一个现象；第二个现象要真的输入法才出现，在设备上验：打开「外观与主题 › 界面缩放」，点清除，依次输入 9、5，应是 95（有缺口时是 59）。
-- `GlassShape.createOutline()` 始终返回固定圆弧 `Outline.Rounded`：在 `ClearGlass.kt`（`glassOutlineShape`）与 `Sheets.kt` 回退态改用 `ContinuousRoundedShape`，保证液态玻璃的外描边、内容裁切与无着色器回退都和 `supercircleSdf` 轮廓重合（`MiuixGapsTest` 守护）。
+- `GlassShape.createOutline()` 始终返回固定圆弧 `Outline.Rounded`：在 `ClearGlass.kt`（`glassOutlineShape`）、`Dialogs.kt` 与 `Sheets.kt` 回退态改用 `ContinuousRoundedShape`，保证液态玻璃的外描边、内容裁切与无着色器回退都和 `supercircleSdf` 轮廓重合（`MiuixGapsTest` 守护）。
 - `GlassDialogButton` 内部硬编码固定圆弧 `RoundedCornerShape(16.dp)`：补在 `ButtonBar.kt`（`GlassBarButton`），复用 `GlassDialogButtonDefaults` 的配色、高度与按压反馈，表面改用 `ContinuousRoundedShape` 与玻璃外壳曲率同源，并按 `LocalPanelButtonCorner` 跟随所在面板同心圆角（`MiuixGapsTest` 与 `ShapeSourcesTest` 守护）。`GlassPopupItem` 按压高亮上游同样为固定圆弧，待上游统一后同步清理。
 
 ## 图标
@@ -169,7 +169,7 @@ Android 端每次更新在 `Dispatchers.Default` 上解析回答（`StreamingGfm
 | 顶栏、底栏与页面边缘安全区 | 不随键盘抬起的位置统一用 `barSafeInsets()`（`displayCutout.union(systemBars)`），仅随键盘抬起的输入底栏显式用 `barSafeWithImeInsets()`；顶栏主行高与底留白复用 `PageTopBarRowHeight` / `PageTopBarBottomPadding` / `PageTopBarTotalHeight`，底栏垂直留白复用 `BottomBarVerticalPadding` |
 | 卡片分组与列表条目共享缩进 | 卡片外边距 `CardGroupHorizontalPadding`（12dp）、行内边距 `CardRowHorizontalPadding`（16dp）、底板文字缩进 `CardTextInset`（28dp）；聊天页、子代理页与数字助理浮窗复用 `LocalChatItemInsets` 传递正文/卡片缩进，不在调用点逐个手传 `inset` |
 | 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；支持 `options` + `content` 槽）、`NoticeDialog`（支持 `content` 槽）、`TextInputDialog`；业务对话框优先使用这些封装，不直接裸调 `PageDialog` 手写边距 |
-| 底部弹层（如聊天页 MCP、Prompt、设置选择面板） | 统一用 `PageBottomSheet(show, onDismissRequest, title, bottomBar)`（由容器统一控制区块与底栏间距，置于页面 `Scaffold` 内；默认保留顶部拖拽条下滑/点暗幕关闭，不自动渲染重复的右上角关闭钮；纯查看类面板底栏不放纯「关闭/取消」键）；选项组包进 `GlassSectionCard` 自动下发标准 16dp `LocalOptionRowPadding` 与嵌套按钮同心圆角，选项指示器与首行文字由 `DialogOptionRow` 按字号行高自动居中 |
+| 底部弹层（如聊天页 MCP、Prompt、设置选择面板） | 统一用 `PageBottomSheet(show, onDismissRequest, title, bottomBar)`（由容器统一控制区块与底栏间距，置于页面 `Scaffold` 内；保留顶部拖拽条下滑/点暗幕关闭，不自动渲染右上角关闭钮；纯查看类面板底栏不放纯「关闭/取消」键）；选项组包进 `GlassSectionCard` 自动下发标准 16dp `LocalOptionRowPadding` 与嵌套按钮同心圆角，选项指示器与首行文字由 `DialogOptionRow` 按字号行高自动居中 |
 | 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单用 `IconMenuButton(图标, 说明, entries)` |
 | 长按菜单 | `LongPressMenu(entries) { 内容 }` |
 | 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中 |

@@ -80,6 +80,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -191,7 +192,7 @@ fun Composer(
                 .fillMaxWidth()
                 .chatPanelSurface()
                 .border(1.dp, talkBorder, ChatPanelShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(ChatPanelContentPadding),
     ) {
         OnGlassPanel {
             if (slash.suggestions.isNotEmpty()) {
