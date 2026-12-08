@@ -607,4 +607,85 @@ class ClaudeDefaultsTest {
         )
         assertNull(findOrchestratorModel(candidates, ""))
     }
+
+    /** 并发拉取模型与默认值时，若模型先返回，迟到的默认值不锁死过时投影；且投影失败时清空旧值并支持重试。 */
+    @Test
+    fun concurrentModelsBeforeDefaultsAndEffortFailureRetry() {
+        val defaultsGate = CountDownLatch(1)
+        val failEffort = java.util.concurrent.atomic.AtomicBoolean(false)
+        val transport =
+            InMemoryHubTransport()
+                .onCall("claudecfg.models") {
+                    Json.parseToJsonElement(
+                        """{"source":"harness","models":[{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]}]}""",
+                    )
+                }
+                .onCall("claudecfg.defaults") {
+                    defaultsGate.await(5, TimeUnit.SECONDS)
+                    // 模拟中枢在模型探测完成前按 unknown 算出的过时投影（inlineLevels 为空）
+                    Json.parseToJsonElement(
+                        """{"defaults":{"model":"gemini-4-neon","permissionMode":"auto","efforts":[],"effort":"xhigh"},""" +
+                            """"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[50,70],"autoTitle":true,"cwd":"/w"},""" +
+                            """"effort":{"mode":"per_model","rows":[]}}""",
+                    )
+                }
+                .onCall("claudecfg.effort") { params ->
+                    if (failEffort.get()) error("hub effort failed")
+                    val defs = params["defaults"] as kotlinx.serialization.json.JsonObject
+                    val model = defs.str("model").orEmpty()
+                    if (model == "gemini-4-neon") {
+                        Json.parseToJsonElement(
+                            """{"mode":"per_model","rows":[],"inlineValue":"xhigh","inlineLevels":["low","medium","high","xhigh"]}""",
+                        )
+                    } else {
+                        Json.parseToJsonElement("""{"mode":"per_model","rows":[]}""")
+                    }
+                }
+        testDeviceHarness(app, transport = transport).use { h ->
+            h.bridge.start()
+            h.flush()
+            h.deviceSettings.refreshClaudeDefaults(Backends.LOCAL, Harnesses.AGY)
+            // 等待模型先到达客户端
+            awaitCore { !h.deviceSettings.modelChoices(Backends.LOCAL, Harnesses.AGY).isUnknown }
+            // 再放行迟到的 claudecfg.defaults，应自动触发 claudecfg.effort 重算而非停在空 inlineLevels
+            defaultsGate.countDown()
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY)?.inlineLevels ==
+                    listOf("low", "medium", "high", "xhigh")
+            }
+
+            // 修改无关字段（preserveEffort = true）保留当前新投影
+            val fresh = checkNotNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("gemini-4-neon", "plan", emptyMap(), "xhigh"),
+                Harnesses.AGY,
+                preserveEffort = true,
+            )
+            assertEquals(fresh, h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+
+            // 切模型且 claudecfg.effort 失败时：清空旧投影并记错，重试后恢复
+            failEffort.set(true)
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("gemini-pro-orchestrator-neon", "plan", emptyMap(), null),
+                Harnesses.AGY,
+            )
+            assertNull(h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY))
+            awaitCore { h.deviceSettings.effortConfigError(Backends.LOCAL, Harnesses.AGY) != null }
+
+            failEffort.set(false)
+            h.deviceSettings.retryEffortConfig(Backends.LOCAL, Harnesses.AGY)
+            awaitCore {
+                h.deviceSettings.effortConfig(Backends.LOCAL, Harnesses.AGY) != null &&
+                    h.deviceSettings.effortConfigError(Backends.LOCAL, Harnesses.AGY) == null
+            }
+            assertTrue(
+                h.deviceSettings
+                    .effortConfig(Backends.LOCAL, Harnesses.AGY)
+                    ?.inlineLevels
+                    ?.isEmpty() == true,
+            )
+        }
+    }
 }

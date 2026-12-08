@@ -418,3 +418,59 @@ func TestResetEffortBeforeHistoryLoadsDoesNotReseed(t *testing.T) {
 		t.Fatalf("重置回默认后接回带旧覆盖的托管进程应下发 effortLevel: null，实际 present=%v val=%v", present, val)
 	}
 }
+
+// Adopt 接管有历史文件且带 UserEffort 的活跃进程：在历史加载返回前用户先清空思考强度，
+// 历史返回时不应回填旧 applied_effort，且附着进程后应立即补发 apply_flag_settings(effortLevel: null)。
+func TestAdoptResetEffortDuringHistoryLoadSyncsAttachedProcess(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
+	store, err := LoadEffortStore(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Set("s-adopt-race", "low")
+
+	h := newHarness(t)
+	h.m.deps.Store.Efforts = store
+	gate := make(chan struct{})
+	h.m.deps.Store.History = func(HistoryRequest) (HistoryResult, error) {
+		<-gate
+		return HistoryResult{
+			Model:  "claude-opus-5-5",
+			Effort: "low",
+			Events: []HistoryEvent{histUser("u1", "跑着")},
+		}, nil
+	}
+	h.m.Adopt([]Hosted{{
+		Key: "k-adopt-race", Session: "s-adopt-race", File: "/s.jsonl", Cwd: "/w",
+		Busy: true, Lines: 5, UserEffort: "low",
+	}})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-adopt-race", "file": "/s.jsonl", "cwd": "/w"})
+	c := h.conv(1, "a")
+	h.settle(c)
+	if h.state(1, "effort") != "low" {
+		t.Fatalf("Adopt 后应先恢复 UserEffort=low，实际 %v", h.state(1, "effort"))
+	}
+
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": nil})
+	h.settle(c)
+	close(gate)
+	waitLoaded(t, h, c)
+	h.settle(c)
+
+	if h.state(1, "effort") != nil {
+		t.Fatalf("清空后 effort 应保持 nil，实际 %v", h.state(1, "effort"))
+	}
+	if got := appliedEffortOf(h, 1); got != "" {
+		t.Fatalf("Adopt 历史返回后不应回填旧档位 applied_effort，实际 %q", got)
+	}
+	l := h.link(0)
+	reqs := l.lines("control_request/apply_flag_settings")
+	if len(reqs) != 1 {
+		t.Fatalf("附着已运行进程后应补发 1 条 apply_flag_settings，实际 %d 条：%v", len(reqs), reqs)
+	}
+	req, _ := reqs[0]["request"].(map[string]any)
+	settings, _ := req["settings"].(map[string]any)
+	if val, ok := settings["effortLevel"]; !ok || val != nil {
+		t.Fatalf("附着已运行进程后应补发 effortLevel: null，实际 settings=%v", settings)
+	}
+}

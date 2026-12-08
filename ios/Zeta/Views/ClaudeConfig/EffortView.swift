@@ -7,7 +7,9 @@ struct EffortView: View {
     var body: some View {
         Form {
             Section {
-                if store.defaults != nil, let effort = store.effortConfig {
+                if store.defaults == nil {
+                    DefaultsPendingRow(store: store)
+                } else if let effort = store.effortConfig {
                     ForEach(effort.rows) { row in
                         let title = row.model.isEmpty ? String(localized: "其他模型") : row.title
                         Picker(title, selection: Binding { row.value } set: { level in
@@ -23,8 +25,14 @@ struct EffortView: View {
                         }
                         .disabled(store.working)
                     }
+                } else if !store.effortProblem.isEmpty {
+                    RetryRow(
+                        title: String(localized: "暂未读取到 \(store.info.names.title) 设置"),
+                        summary: store.effortProblem,
+                        retry: { Task { await store.retryEffort() } })
                 } else {
-                    DefaultsPendingRow(store: store)
+                    LoadingRow()
+                        .task { await store.retryEffort() }
                 }
             } footer: {
                 Text(footerText)
