@@ -254,7 +254,12 @@ val hubModule: Directory = rootProject.layout.projectDirectory.dir("hub")
  * 当原生库 lib/arm64-v8a/libzeta_hub.so 打进包里；测试版另编一份 linux/amd64 给 x86_64 模拟器用， zetaHubHost 编一份宿主机版给
  * JVM 单元测试真跑。
  */
-fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
+fun GoProgramTask.configureZetaHub(
+    target: String,
+    path: String,
+    dir: String,
+    embedVersion: Boolean = false,
+) {
     pkg.set("./cmd/zeta-hub")
     module.set(hubModule)
     buildTags.set(listOf("no_embed_assets", "no_mathtex"))
@@ -294,13 +299,19 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
     )
     targets.put(target, path)
     outputDir.set(layout.buildDirectory.dir("generated/$dir"))
-    // 版本写进 hub/appversion（同 ios/scripts/core.sh、windows/installer/build.sh）：中枢靠它判断是不是正式版，
-    // 定远程主机上用哪个包的目录（hub/host 的 LinuxName：正式版 zeta，别的 zeta-dev），和 AppVariant 一致。
+    // 只有正式版变体写入版本到 hub/appversion（同 ios/scripts/core.sh、windows/installer/build.sh）：
+    // 中枢靠它判断是不是正式版，定远程主机目录（hub/host 的 LinuxName：正式版 zeta，别的 zeta-dev）。
+    // 测试版变体（zetaHubDebug、zetaHubEmulator）与单元测试（zetaHubHost）不写版本：即使在发版 tag
+    // 提交上构建测试版，中枢也始终保持开发构建身份（zeta-dev），与 AppVariant 一致。
     linkVars.set(
-        mapOf(
-            "github.com/dzshzx/Zeta/hub/appversion.versionName" to versionLabel,
-            "github.com/dzshzx/Zeta/hub/appversion.versionCode" to commitCount.toString(),
-        ),
+        if (embedVersion) {
+            mapOf(
+                "github.com/dzshzx/Zeta/hub/appversion.versionName" to versionLabel,
+                "github.com/dzshzx/Zeta/hub/appversion.versionCode" to commitCount.toString(),
+            )
+        } else {
+            emptyMap()
+        },
     )
     segmentAlign.set(65536)
 }
@@ -308,7 +319,17 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
 val zetaHub =
     tasks.register<GoProgramTask>("zetaHub") {
         // 文件名同 ZetaHubClient.LIBRARY；要是 lib*.so，安装时才会被解出来
-        configureZetaHub("android/arm64", "arm64-v8a/libzeta_hub.so", "zeta-hub")
+        configureZetaHub(
+            "android/arm64",
+            "arm64-v8a/libzeta_hub.so",
+            "zeta-hub",
+            embedVersion = true,
+        )
+    }
+
+val zetaHubDebug =
+    tasks.register<GoProgramTask>("zetaHubDebug") {
+        configureZetaHub("android/arm64", "arm64-v8a/libzeta_hub.so", "zeta-hub-debug")
     }
 
 val zetaHubEmulatorLibrary = "libzeta_hub_x86_64.so"
@@ -346,8 +367,6 @@ val zetaHubHost =
         val arch =
             if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
         configureZetaHub("linux/$arch", "zeta-hub", "zeta-hub-host")
-        // 单元测试用的这份不写版本：在发版的那个提交上跑也是开发构建，用 zeta-dev
-        linkVars.set(emptyMap())
     }
 
 // Robolectric 的 Android 系统镜像（android-all，约 250 MB）交给 Gradle 下载，测试进程直接从 Gradle 缓存里离线取用：
@@ -486,7 +505,6 @@ androidComponents {
         goPrograms.values.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
         }
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(zetaHub, GoProgramTask::outputDir)
     }
     onVariants(selector().withBuildType("debug")) { variant ->
         // 测试版的原生库不压缩（安装时照样解出来，见 packaging）：压缩着时系统核对不了包里的库，每次冷启动都在真屏上弹
@@ -494,12 +512,17 @@ androidComponents {
         // 不压缩的 .so 又过不了发版核对的 zipalign -P 16（AGP 解出式打包不按 16 KB 对齐包里的偏移，见 tools/release/apk.go）
         variant.androidResources.noCompress.add("so")
         variant.sources.jniLibs?.addGeneratedSourceDirectory(
+            zetaHubDebug,
+            GoProgramTask::outputDir,
+        )
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(
             zetaHubEmulator,
             GoProgramTask::outputDir,
         )
     }
     // 正式版的文件名就是 Release 里的资产名 Zeta-v<版本名>.apk（只有 arm64 一个包）
     onVariants(selector().withBuildType("release")) { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(zetaHub, GoProgramTask::outputDir)
         variant.outputs.forEach { output ->
             output.outputFileName.set(output.versionName.map { "Zeta-v$it.apk" })
         }
