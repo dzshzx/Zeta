@@ -376,15 +376,8 @@ INSERT INTO conversation_summaries (conversation_id, step_count, parent_conversa
 func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 	agyDir := t.TempDir()
 	sid := "cccccccc-1111-2222-3333-444444444444"
-	path := TranscriptPath(agyDir, sid)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	line0 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:00Z","model":"gemini-4-neon-high","input_tokens":100,"output_tokens":10}` + "\n"
-	if err := os.WriteFile(path, []byte(line0), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	line0 := `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T05:00:00Z","model":"gemini-4-neon-high","input_tokens":100,"output_tokens":10}`
+	path := writeTestTranscript(t, agyDir, sid, line0)
 
 	res1, err := ScanTranscriptUsage(agyDir, path, TranscriptUsageState{})
 	if err != nil || !res1.FilesRead || len(res1.Steps) != 1 || res1.Steps[0].FreshInputTokens != 100 {
@@ -446,5 +439,25 @@ func TestScanTranscriptUsageRewriteAndAtomicReplace(t *testing.T) {
 	}
 	if res3.Steps[0].FreshInputTokens != 300 || res3.Steps[2].FreshInputTokens != 60 {
 		t.Fatalf("replaced steps = %+v", res3.Steps)
+	}
+
+	// 非旧版状态（已带 Ino/MtimeNs）若缺失锚点且文件有新增内容，必须视为不可信并从头重扫
+	broken := res3.State
+	broken.HeadAnchor = nil
+	broken.TailAnchor = nil
+	broken.MtimeNs-- // 避开快速跳过，模拟文件变动后进入锚点校验
+	res4, err := ScanTranscriptUsage(agyDir, path, broken)
+	if err != nil || !res4.FilesRead || len(res4.Steps) != 3 || len(res4.State.HeadAnchor) == 0 || len(res4.State.TailAnchor) == 0 {
+		t.Fatalf("missing anchors on non-legacy state should rescan and refill anchors: (%+v, %v)", res4, err)
+	}
+
+	// readAnchors 在偏移超过文件长度时必须报告 ok=false（避免并发截断后产生空锚点）
+	f, _, err := openRegularFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if h, tl, ok := readAnchors(f, res4.State.Offset+1024); ok || h != nil || tl != nil {
+		t.Fatalf("readAnchors beyond EOF should fail: ok=%v head=%v tail=%v", ok, h, tl)
 	}
 }
