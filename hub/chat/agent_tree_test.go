@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -365,5 +366,166 @@ func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
 	r2, _, _ := conv.Versions()
 	if r2.AgentTree <= r1.AgentTree {
 		t.Fatalf("process 变化应推进 Revs.AgentTree：before=%d after=%d", r1.AgentTree, r2.AgentTree)
+	}
+}
+
+func nodeIDs(nodes []AgentTreeBoardNode) []string {
+	out := make([]string, len(nodes))
+	for i, n := range nodes {
+		out[i] = n.ID
+	}
+	return out
+}
+
+func TestProjectAgentTreeOrderingNewestFirstAndDFS(t *testing.T) {
+	// 1. 同层按 SpawnStepIndex 降序，同步按 StartedAt 降序，刚派发尚未落盘（StartedAt=0 且 running）置最前。
+	byStep := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "old-1", ParentID: "s1", Depth: 1, Role: "旧1", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 21, StartedAt: 1000},
+			{ID: "old-2", ParentID: "s1", Depth: 1, Role: "旧2", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 21, StartedAt: 1500},
+			{ID: "mid-1", ParentID: "s1", Depth: 1, Role: "中1", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 511, StartedAt: 5000},
+			{ID: "new-1", ParentID: "s1", Depth: 1, Role: "新1", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 820, StartedAt: 9000},
+			{ID: "new-2", ParentID: "s1", Depth: 1, Role: "新2", Status: sessionproto.AgentNodeRunning, SpawnStepIndex: 820, StartedAt: 0},
+		},
+	}, 1)
+	wantStep := []string{"new-2", "new-1", "mid-1", "old-2", "old-1"}
+	if got := nodeIDs(byStep.Nodes); !slices.Equal(got, wantStep) {
+		t.Fatalf("SpawnStepIndex 排序不对：got=%v want=%v", got, wantStep)
+	}
+
+	// 2. 无 SpawnStepIndex（Claude / Codex 风格）：按 StartedAt 降序，新建无时间 running 置顶、缺失记录非 running 置底。
+	byStart := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "orphan", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeStopped, UpdatedAt: 500},
+			{ID: "old", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeCompleted, StartedAt: 1000},
+			{ID: "mid", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeCompleted, StartedAt: 2000},
+			{ID: "fresh", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning, StartedAt: 0},
+		},
+	}, 1)
+	wantStart := []string{"fresh", "mid", "old", "orphan"}
+	if got := nodeIDs(byStart.Nodes); !slices.Equal(got, wantStart) {
+		t.Fatalf("StartedAt 排序不对：got=%v want=%v", got, wantStart)
+	}
+
+	// 3. 无时间也无步号：仅按输入逆序（后出现的新节点在前），不因运行状态跳行。
+	noMeta := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "n1", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeRunning},
+			{ID: "n2", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeCompleted},
+			{ID: "n3", ParentID: "s1", Depth: 1, Status: sessionproto.AgentNodeCompleted},
+		},
+	}, 1)
+	if got := nodeIDs(noMeta.Nodes); !slices.Equal(got, []string{"n3", "n2", "n1"}) {
+		t.Fatalf("无时间戳输入逆序不对：got=%v", got)
+	}
+
+	// 4. 多层 BFS 输入重组为先序 DFS：子节点紧跟真实父节点，且每层兄弟新在前旧在后。
+	nested := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "p1", ParentID: "s1", Depth: 1, SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "p2", ParentID: "s1", Depth: 1, SpawnStepIndex: 20, StartedAt: 2000},
+			{ID: "p1-c1", ParentID: "p1", Depth: 2, SpawnStepIndex: 2, StartedAt: 1100},
+			{ID: "p1-c2", ParentID: "p1", Depth: 2, SpawnStepIndex: 5, StartedAt: 1200},
+			{ID: "p2-c1", ParentID: "p2", Depth: 2, SpawnStepIndex: 1, StartedAt: 2100},
+			{ID: "p1-c1-g1", ParentID: "p1-c1", Depth: 3, SpawnStepIndex: 1, StartedAt: 1150},
+		},
+	}, 1)
+	wantNested := []string{"p2", "p2-c1", "p1", "p1-c2", "p1-c1", "p1-c1-g1"}
+	if got := nodeIDs(nested.Nodes); !slices.Equal(got, wantNested) {
+		t.Fatalf("多层先序 DFS 排序不对：got=%v want=%v", got, wantNested)
+	}
+
+	// 5. 异常环引用与空 ID 不丢节点也不死循环。
+	cyclic := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "r1", ParentID: "s1", Depth: 1},
+			{ID: "cy1", ParentID: "cy2", Depth: 2},
+			{ID: "cy2", ParentID: "cy1", Depth: 2},
+			{ID: "", ParentID: "s1", Depth: 1},
+		},
+	}, 1)
+	if len(cyclic.Nodes) != 4 {
+		t.Fatalf("环引用与空 ID 不应丢节点：got=%v", nodeIDs(cyclic.Nodes))
+	}
+}
+
+func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
+	// 1. 多根节点慢变摘要：兜底列表与静默入口优先最新根节点，模式识别取最新 /boost 类型。
+	st := &coreapi.AgentTreeState{
+		TotalNodes: 2,
+		Roots: []coreapi.AgentTreeRootSummary{
+			{ID: "old-r", TypeName: "research", Role: "旧调研", Status: sessionproto.AgentNodeCompleted},
+			{ID: "new-r", TypeName: "research", Role: "新审查", Status: sessionproto.AgentNodeCompleted},
+		},
+	}
+	fb := AgentTreeBoardFromState(st, nil, false)
+	if got := nodeIDs(fb.Nodes); !slices.Equal(got, []string{"new-r", "old-r"}) {
+		t.Fatalf("兜底看板应按新节点在前：got=%v", got)
+	}
+	entry := AgentTreeEntry(st, nil, false, "zh-Hans")
+	if entry == nil || entry.PrimaryRootTitle != "新审查" || entry.IdleDetail != "新审查 · 旧调研" {
+		t.Fatalf("入口摘要应优先展示最新根节点：%+v", entry)
+	}
+	mode, boostKind := AgentTreeModeFromState(&coreapi.AgentTreeState{
+		Roots: []coreapi.AgentTreeRootSummary{
+			{ID: "inv-1", TypeName: "DeepInvestigator"},
+			{ID: "cod-2", TypeName: "DeepCoder"},
+		},
+	})
+	if mode != AgentTreeModeBoost || boostKind != BoostKindCoding {
+		t.Fatalf("多 /boost 根应取最新类型：mode=%q kind=%q", mode, boostKind)
+	}
+
+	// 2. 普通树模式重名节点：芯片随列表新在前，但 #1/#2 编号按产生先后固定不漂移。
+	tree2 := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "w1", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "w2", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 50, StartedAt: 5000},
+		},
+	}, 1)
+	c2 := tree2.FilterChoices("zh-Hans")
+	if len(c2) != 2 || c2[0].ID != "w2" || c2[0].Label != "Worker #2" || c2[1].ID != "w1" || c2[1].Label != "Worker #1" {
+		t.Fatalf("普通树重名芯片编号不对：%+v", c2)
+	}
+	tree3 := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "w1", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "w2", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 50, StartedAt: 5000},
+			{ID: "w3", ParentID: "s1", Depth: 1, Role: "Worker", SpawnStepIndex: 90, StartedAt: 9000},
+		},
+	}, 2)
+	c3 := tree3.FilterChoices("zh-Hans")
+	if len(c3) != 3 || c3[0].Label != "Worker #3" || c3[1].Label != "Worker #2" || c3[2].Label != "Worker #1" {
+		t.Fatalf("新增重名节点后既有编号不应漂移：%+v", c3)
+	}
+
+	// 3. 多轮 /boost 与多流水线 /boost：单流水线芯片按轮次顺序且 #1/#2 对应先后；多流水线新协调者在前。
+	multiBoost := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "dc-old", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "旧编码", SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "l0-old", ParentID: "dc-old", Depth: 2, TypeName: "DeepCoderWorkerL0", Role: "初版", SpawnStepIndex: 12, StartedAt: 1500},
+			{ID: "dc-new", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "新编码", SpawnStepIndex: 100, StartedAt: 5000},
+			{ID: "l0-new", ParentID: "dc-new", Depth: 2, TypeName: "DeepCoderWorkerL0", Role: "初版", SpawnStepIndex: 2, StartedAt: 5500},
+		},
+	}, 1)
+	if len(multiBoost.Pipelines) != 2 || multiBoost.Pipelines[0].Coordinator.ID != "dc-new" || multiBoost.Title != "新编码" {
+		t.Fatalf("多 /boost 流水线应新协调者在前：%+v", multiBoost.Pipelines)
+	}
+	mbChoices := multiBoost.FilterChoices("zh-Hans")
+	wantLabels := []string{"协调调度 #2", "初版实现 #2", "协调调度 #1", "初版实现 #1"}
+	gotLabels := make([]string, len(mbChoices))
+	for i, ch := range mbChoices {
+		gotLabels[i] = ch.Label
+	}
+	if !slices.Equal(gotLabels, wantLabels) {
+		t.Fatalf("多流水线芯片编号不对：got=%v want=%v", gotLabels, wantLabels)
 	}
 }

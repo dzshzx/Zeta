@@ -267,6 +267,7 @@ func canReuseClaudeSnap(prev *claudeTreeSnapEntry) bool {
 type claudeAgentRecord struct {
 	id        string
 	meta      claudeAgentMeta
+	metaPath  string
 	jsonlPath string
 	scan      *claudeTranscriptScan
 }
@@ -314,7 +315,6 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		rootScan = r.readTranscriptScan(rootFile, rootStat)
 	}
 
-	topo := buildClaudeTopology(sessionID, rawIDs, records, rootScan, entry.jsonlStats)
 	scanOf := func(id string) *claudeTranscriptScan {
 		if id == sessionID {
 			return rootScan
@@ -324,7 +324,8 @@ func (r *AgentTreeReader) buildSessionTree(projectsDir, sessionID string, includ
 		}
 		return nil
 	}
-	builtByID, alerts := computeClaudeNodesAndAlerts(sessionID, topo, records, entry.jsonlStats, scanOf)
+	topo := buildClaudeTopology(sessionID, rawIDs, records, rootScan, scanOf, entry.jsonlStats, entry.metaStats)
+	builtByID, alerts := computeClaudeNodesAndAlerts(sessionID, topo, records, entry.jsonlStats, entry.metaStats, scanOf)
 	snap := assembleClaudeSnapshot(sessionID, topo, builtByID, alerts, includeMessages, scanOf, records)
 	entry.snap = snap
 	return snap, entry
@@ -366,6 +367,7 @@ func (r *AgentTreeReader) loadClaudeAgentRecords(
 		records[agentID] = &claudeAgentRecord{
 			id:        agentID,
 			meta:      meta,
+			metaPath:  metaPath,
 			jsonlPath: jsonlPath,
 			scan:      scan,
 		}
@@ -379,11 +381,12 @@ func buildClaudeTopology(
 	rawIDs []string,
 	records map[string]*claudeAgentRecord,
 	rootScan *claudeTranscriptScan,
-	jsonlStats map[string]fsutil.FileStat,
+	scanOf func(string) *claudeTranscriptScan,
+	jsonlStats, metaStats map[string]fsutil.FileStat,
 ) claudeTopology {
 	spawnOwner := collectClaudeSpawnOwners(sessionID, rawIDs, records, rootScan)
 	parentOf := resolveClaudeParents(sessionID, rawIDs, records, spawnOwner)
-	childrenOf := groupSortedClaudeChildren(rawIDs, parentOf, records, jsonlStats)
+	childrenOf := groupSortedClaudeChildren(rawIDs, parentOf, records, scanOf, jsonlStats, metaStats)
 
 	order := make([]string, 0, len(records))
 	depthOf := map[string]int{sessionID: 0}
@@ -463,11 +466,40 @@ func resolveClaudeParents(
 	return parentOf
 }
 
+func claudeNodeStartTs(
+	rec *claudeAgentRecord,
+	pScan *claudeTranscriptScan,
+	jsonlStat, metaStat fsutil.FileStat,
+) int64 {
+	if rec == nil {
+		return 0
+	}
+	if rec.scan != nil && rec.scan.startedAt > 0 {
+		return rec.scan.startedAt
+	}
+	if pScan != nil && rec.meta.ToolUseID != "" {
+		if ts := pScan.spawns[rec.meta.ToolUseID].tsMs; ts > 0 {
+			return ts
+		}
+	}
+	if rec.scan != nil && rec.scan.updatedAt > 0 {
+		return rec.scan.updatedAt
+	}
+	if jsonlStat.MtimeNs > 0 {
+		return jsonlStat.MtimeNs / int64(time.Millisecond)
+	}
+	if metaStat.MtimeNs > 0 {
+		return metaStat.MtimeNs / int64(time.Millisecond)
+	}
+	return 0
+}
+
 func groupSortedClaudeChildren(
 	rawIDs []string,
 	parentOf map[string]string,
 	records map[string]*claudeAgentRecord,
-	jsonlStats map[string]fsutil.FileStat,
+	scanOf func(string) *claudeTranscriptScan,
+	jsonlStats, metaStats map[string]fsutil.FileStat,
 ) map[string][]string {
 	childrenOf := map[string][]string{}
 	for _, id := range rawIDs {
@@ -479,10 +511,7 @@ func groupSortedClaudeChildren(
 		if rec == nil {
 			return 0
 		}
-		if rec.scan != nil && rec.scan.startedAt > 0 {
-			return rec.scan.startedAt
-		}
-		return jsonlStats[rec.jsonlPath].MtimeNs / int64(time.Millisecond)
+		return claudeNodeStartTs(rec, scanOf(parentOf[id]), jsonlStats[rec.jsonlPath], metaStats[rec.metaPath])
 	}
 	for pid, list := range childrenOf {
 		slices.SortFunc(list, func(a, b string) int {
@@ -531,7 +560,7 @@ func computeClaudeNodesAndAlerts(
 	sessionID string,
 	topo claudeTopology,
 	records map[string]*claudeAgentRecord,
-	jsonlStats map[string]fsutil.FileStat,
+	jsonlStats, metaStats map[string]fsutil.FileStat,
 	scanOf func(string) *claudeTranscriptScan,
 ) (map[string]sessionproto.AgentTreeNode, []sessionproto.AgentTreeAlert) {
 	builtByID := make(map[string]sessionproto.AgentTreeNode, len(topo.order))
@@ -563,7 +592,7 @@ func computeClaudeNodesAndAlerts(
 			hasWaitingDesc[pid] = true
 		}
 
-		node := buildClaudeTreeNode(rec, pid, topo.depthOf[id], jsonlStats[rec.jsonlPath], status, waitReason, failure)
+		node := buildClaudeTreeNode(rec, pid, topo.depthOf[id], pScan, jsonlStats[rec.jsonlPath], metaStats[rec.metaPath], status, waitReason, failure)
 		builtByID[id] = node
 		if failure != nil {
 			alerts = append(alerts, sessionproto.AgentTreeAlert{
@@ -583,7 +612,8 @@ func buildClaudeTreeNode(
 	rec *claudeAgentRecord,
 	pid string,
 	depth int,
-	st fsutil.FileStat,
+	pScan *claudeTranscriptScan,
+	st, metaStat fsutil.FileStat,
 	status, waitReason string,
 	failure *sessionproto.AgentFailure,
 ) sessionproto.AgentTreeNode {
@@ -595,14 +625,13 @@ func buildClaudeTreeNode(
 
 	var steps, toolUses int
 	var activity, activityKind, summary string
-	var startedAt, updatedAt int64
+	var updatedAt int64
 	if sc != nil {
 		if sc.model != "" {
 			model = sc.model
 		}
 		steps = sc.steps
 		toolUses = sc.toolUses
-		startedAt = sc.startedAt
 		updatedAt = sc.updatedAt
 		if status == sessionproto.AgentNodeRunning {
 			activity = sc.lastActivity
@@ -612,11 +641,9 @@ func buildClaudeTreeNode(
 			summary = fsutil.TruncateRunes(strings.TrimSpace(sc.lastAnswer), claudeSummaryMaxRunes)
 		}
 	}
+	startedAt := claudeNodeStartTs(rec, pScan, st, metaStat)
 	if updatedAt == 0 {
-		updatedAt = trMtime
-	}
-	if startedAt == 0 {
-		startedAt = updatedAt
+		updatedAt = cmp.Or(trMtime, startedAt)
 	}
 	return sessionproto.AgentTreeNode{
 		ID:              rec.id,

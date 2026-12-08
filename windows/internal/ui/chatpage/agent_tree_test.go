@@ -272,25 +272,27 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.see(t, "读取最新落盘失败，当前显示上次快照：disk busy", "多代理执行树可视化改造")
 }
 
-// 非 /boost 的普通多层子代理树：按 Depth 缩进渲染节点列表，任意节点可点击直达子代理详情页。
+// 非 /boost 的普通多层子代理树：新节点排在旧节点上方、子节点紧跟真实父节点按 Depth 缩进渲染，任意节点可点击直达子代理详情页。
 func TestAgentTreeGenericTreeMode(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"process":true,"key":"k-tree","agent_tree":{"totalNodes":2,"activeCount":1,"roots":[{"id":"r1","typeName":"research","role":"调研协议层","label":"Research-1","status":"waiting"}]}`)
+	f.push(`"process":true,"key":"k-tree","agent_tree":{"totalNodes":3,"activeCount":1,"roots":[{"id":"r1","typeName":"research","role":"调研协议层","label":"Research-1","status":"waiting"},{"id":"r3","typeName":"worker","role":"最新修复任务","label":"Worker-3","status":"running"}]}`)
 	f.click(t, "查看执行树")
-	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":2,"activeCount":1,"totalMessages":0,
+	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":3,"activeCount":1,"totalMessages":0,
 		"nodes":[
-			{"id":"r1","parentId":"s1","depth":1,"typeName":"research","role":"调研协议层","label":"Research-1","model":"claude-sonnet-4-5","status":"waiting","steps":5},
-			{"id":"r2","parentId":"r1","depth":2,"typeName":"Explore","role":"检索 hub 调用点","label":"Explore-2","model":"claude-haiku-4-5","status":"running","steps":3,"activity":"Grep AgentTreeBoard"}
+			{"id":"r1","parentId":"s1","depth":1,"typeName":"research","role":"调研协议层","label":"Research-1","model":"claude-sonnet-4-5","status":"waiting","steps":5,"spawnStepIndex":10,"startedAt":1000},
+			{"id":"r3","parentId":"s1","depth":1,"typeName":"worker","role":"最新修复任务","label":"Worker-3","model":"claude-sonnet-4-5","status":"running","steps":2,"spawnStepIndex":50,"startedAt":5000},
+			{"id":"r2","parentId":"r1","depth":2,"typeName":"Explore","role":"检索 hub 调用点","label":"Explore-2","model":"claude-haiku-4-5","status":"running","steps":3,"activity":"Grep AgentTreeBoard","spawnStepIndex":2,"startedAt":1200}
 		],"messages":[]}`)
 
-	f.see(t, "多代理执行树", "执行节点", "调研协议层", "检索 hub 调用点", "Grep AgentTreeBoard")
+	f.see(t, "多代理执行树", "执行节点", "最新修复任务", "调研协议层", "检索 hub 调用点", "Grep AgentTreeBoard")
+	newest, ok0 := f.tt.Find("Worker-3")
 	top, ok1 := f.tt.Find("Research-1")
 	sub, ok2 := f.tt.Find("Explore-2")
 	act, ok3 := f.tt.Find("Grep AgentTreeBoard")
 	topBtn, ok4 := f.tt.AccessByRole(ui.RoleButton, "调研协议层")
-	if !ok1 || !ok2 || !ok3 || !ok4 || act.X <= topBtn.Bounds.X+20 || sub.X <= top.X {
-		t.Fatalf("子节点应按 Depth 缩进：topBtn=%v top=%v sub=%v act=%v", topBtn.Bounds, top, sub, act)
+	if !ok0 || !ok1 || !ok2 || !ok3 || !ok4 || newest.Y >= top.Y || sub.Y <= top.Y || act.X <= topBtn.Bounds.X+20 || sub.X <= top.X {
+		t.Fatalf("应新节点在上、子节点紧跟父节点缩进：newest=%v topBtn=%v top=%v sub=%v act=%v", newest, topBtn.Bounds, top, sub, act)
 	}
 	f.click(t, "检索 hub 调用点")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"r2","watch":true}` {

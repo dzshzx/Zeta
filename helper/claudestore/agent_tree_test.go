@@ -477,6 +477,49 @@ func TestAgentTreeNegativeCacheReusesUntilSubagentCreated(t *testing.T) {
 	}
 }
 
+func TestAgentTreeNewSubagentWithoutJSONLUsesParentSpawnTimestamp(t *testing.T) {
+	projDir := t.TempDir()
+	proj := filepath.Join(projDir, "demo")
+	rootID := "sess-spawn-ts"
+	subDir := filepath.Join(proj, rootID, "subagents")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeClaudeFile(t, filepath.Join(proj, rootID+".jsonl"), strings.Join([]string{
+		`{"type":"assistant","uuid":"u1","timestamp":"2026-12-08T05:00:00Z","message":{"id":"m1","content":[{"type":"tool_use","id":"tu-old","name":"Agent","input":{"description":"旧子代理","prompt":"first"}}]}}`,
+		`{"type":"assistant","uuid":"u2","timestamp":"2026-12-08T05:05:00Z","message":{"id":"m2","content":[{"type":"tool_use","id":"tu-new","name":"Agent","input":{"description":"新子代理","prompt":"second"}}]}}`,
+	}, "\n")+"\n")
+
+	writeClaudeMeta(t, subDir, "z-old", map[string]any{
+		"agentType":   "Explore",
+		"description": "旧子代理",
+		"toolUseId":   "tu-old",
+		"finished":    true,
+	})
+	writeClaudeFile(t, filepath.Join(subDir, "agent-z-old.jsonl"),
+		`{"type":"assistant","uuid":"o1","timestamp":"2026-12-08T05:00:02Z","message":{"id":"om1","stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`+"\n")
+
+	// 故意让新子代理 ID 字典序更小且尚未落盘 .jsonl，验证会回退取父会话的 spawn 时间戳。
+	writeClaudeMeta(t, subDir, "a-new", map[string]any{
+		"agentType":   "Explore",
+		"description": "新子代理",
+		"toolUseId":   "tu-new",
+	})
+
+	r := NewAgentTreeReader()
+	snap := r.Read(projDir, rootID)
+	if snap == nil || len(snap.Nodes) != 2 {
+		t.Fatalf("应读出 2 个子代理节点：%+v", snap)
+	}
+	if snap.Nodes[0].ID != "z-old" || snap.Nodes[1].ID != "a-new" {
+		t.Fatalf("核心拓扑应按启动时间升序（旧在前新在后）：%v -> %v", snap.Nodes[0].ID, snap.Nodes[1].ID)
+	}
+	if snap.Nodes[1].StartedAt <= snap.Nodes[0].StartedAt {
+		t.Fatalf("未落盘 .jsonl 的新子代理应继承父调用时间戳：old=%d new=%d", snap.Nodes[0].StartedAt, snap.Nodes[1].StartedAt)
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
