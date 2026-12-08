@@ -33,6 +33,7 @@ type CommandStore struct {
 	mu     sync.Mutex
 	loaded bool
 	byCwd  map[string]*commandEntry
+	usage  usageCache
 }
 
 // commandEntry 是一个工作目录的命令和更新的先后（越大越新）。
@@ -103,11 +104,7 @@ func sameCommandHarness(bucketKey, harness string) bool {
 
 // RecallFor 是引擎 harness 在工作目录 cwd 上次拿到的命令（已按使用记录重排并剥离内部字段）；没有时用同一引擎最近拿到的那份。
 func (s *CommandStore) RecallFor(harness, cwd string) json.RawMessage {
-	rawList := s.recallRawFor(harness, cwd)
-	if len(rawList) == 0 {
-		return nil
-	}
-	return s.RankFor(harness, rawList)
+	return s.RankFor(harness, s.recallRawFor(harness, cwd))
 }
 
 func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
@@ -134,26 +131,7 @@ func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 
 // RankFor 按引擎 harness 的使用记录稳定重排 rawList，并剥离仅核心使用的内部字段。
 func (s *CommandStore) RankFor(harness string, rawList json.RawMessage) json.RawMessage {
-	if len(rawList) == 0 {
-		return nil
-	}
-	if s == nil {
-		return stripCommandsSlice(rawList)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.rankAndStripCommands(harness, rawList)
-}
-
-func stripCommandsSlice(rawList json.RawMessage) json.RawMessage {
-	var items []json.RawMessage
-	if json.Unmarshal(rawList, &items) != nil {
-		return rawList
-	}
-	for i, item := range items {
-		items[i] = stripInternalCommandFields(item)
-	}
-	return raw(nonNilSlice(items))
 }
 
 // RememberFor 记下引擎 harness 在工作目录 cwd 刚拿到的命令 list，写进文件；和记着的一样时不写。
@@ -222,5 +200,6 @@ func (c *Conversation) recordCommandUsage(text string) {
 	}
 	if c.deps.Store.Commands.RecordFromMessage(c.harness, text, c.rawCommands) {
 		c.commands = c.deps.Store.Commands.RankFor(c.harness, c.rawCommands)
+		c.changed()
 	}
 }

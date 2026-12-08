@@ -58,9 +58,10 @@ type bridge struct {
 
 	sessMu sync.Mutex
 
-	skillsMu    sync.RWMutex
-	skills      []codexSkill
-	skillByName map[string]codexSkill
+	skillsReloadMu sync.Mutex
+	skillsMu       sync.RWMutex
+	skills         []codexSkill
+	skillByName    map[string]codexSkill
 
 	title         string
 	currentModel  string
@@ -162,8 +163,17 @@ func (b *bridge) start() error {
 		b.shutdown()
 		return fmt.Errorf("codex initialize: %w", err)
 	}
-	b.loadModels()
-	b.loadSkills()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		b.loadModels()
+	}()
+	go func() {
+		defer wg.Done()
+		b.loadSkills()
+	}()
+	wg.Wait()
 	return nil
 }
 
@@ -971,13 +981,7 @@ func (b *bridge) buildUserInputs(blocks []bridgekit.InboundBlock, notes []string
 		switch blk.Kind {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
-			for _, sk := range b.matchSkillsInText(blk.Text) {
-				key := strings.ToLower(sk.Name)
-				if !seenSkills[key] {
-					seenSkills[key] = true
-					attachedSkills = append(attachedSkills, sk)
-				}
-			}
+			attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
 		case "image":
 			if p, err := b.writeTempImage(blk.MediaType, blk.Data); err == nil {
 				out = append(out, map[string]any{"type": "localImage", "path": p})

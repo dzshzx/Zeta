@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -75,9 +76,7 @@ func SlashAtFor(text string, caret int, harness string) (s Slash, ok bool) {
 }
 
 // isNameChar 说 c 是不是命令名里会出现的字符：ASCII 字母、数字和 - _ : .（插件的技能写成 plugin:skill）。
-func isNameChar(c rune) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_:.", c)
-}
+func isNameChar(c rune) bool { return sessionproto.IsCommandNameRune(c) }
 
 // Complete 是选了命令 name 以后输入框里的字和光标：那一段换成「/name」，后面接着空白时用它、不然补一个空格，光标放在空格后面接着打参数。
 // / 后面的字正好以 name 开头时整个名字一起换掉：名字里有命令名字符以外的字（中文名）、光标停在名字中间时不留下后半截。

@@ -68,6 +68,8 @@ struct ComposerView: View {
             if uuid != nil { model.perform("composer.take_recalled") }
         }
         .onChange(of: text) { typed() }
+        .onChange(of: chat.harness) { typed() }
+        .onChange(of: chat.convID) { typed() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.flushDrafts() }
         }

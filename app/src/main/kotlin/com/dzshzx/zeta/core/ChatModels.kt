@@ -130,6 +130,7 @@ fun parseSlashCommands(list: JsonArray): List<SlashCommand> = list.mapNotNull {
             c.str("name") ?: return@let null,
             c.str("description").orEmpty(),
             c.str("argumentHint").orEmpty(),
+            c.str("kind").orEmpty(),
         )
     }
 }

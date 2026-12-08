@@ -175,7 +175,6 @@ struct SlashCommand: Decodable, Sendable, Hashable, Identifiable {
     let name: String
     let description: String
     let argumentHint: String
-    let kind: String?
 
     var id: String { name }
 }

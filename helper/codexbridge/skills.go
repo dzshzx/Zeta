@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"strings"
-	"unicode"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 type codexSkill struct {
@@ -31,27 +33,29 @@ func isBuiltinCodexCommand(lowerName string) bool {
 	return false
 }
 
-func (b *bridge) loadSkills() {
+func (b *bridge) loadSkills() bool {
 	params := map[string]any{}
 	if strings.TrimSpace(b.opts.Cwd) != "" {
 		params["cwds"] = []string{b.opts.Cwd}
 	}
 	raw, err := b.rpc.Call("skills/list", params)
 	if err != nil {
-		return
+		return false
 	}
 	skills, byName := parseSkillsList(raw)
 	b.skillsMu.Lock()
 	b.skills = skills
 	b.skillByName = byName
 	b.skillsMu.Unlock()
+	return true
 }
 
 func (b *bridge) reloadSkillsAndEmit() {
-	if b.Closing.Load() {
+	b.skillsReloadMu.Lock()
+	defer b.skillsReloadMu.Unlock()
+	if b.Closing.Load() || !b.loadSkills() {
 		return
 	}
-	b.loadSkills()
 	cmds := b.buildCommandsList()
 	b.PostToLoop(func() {
 		if b.Closing.Load() {
@@ -100,17 +104,13 @@ func parseSkillsList(raw json.RawMessage) ([]codexSkill, map[string]codexSkill) 
 			if s.Interface != nil {
 				ifaceDesc = strings.TrimSpace(s.Interface.ShortDescription)
 			}
-			desc := singleLineText(cmp.Or(ifaceDesc, strings.TrimSpace(s.ShortDescription), strings.TrimSpace(s.Description)))
+			desc := fsutil.Squash(cmp.Or(ifaceDesc, strings.TrimSpace(s.ShortDescription), strings.TrimSpace(s.Description)))
 			sk := codexSkill{Name: name, Description: desc, Path: path}
 			byName[key] = sk
 			ordered = append(ordered, sk)
 		}
 	}
 	return ordered, byName
-}
-
-func singleLineText(s string) string {
-	return strings.Join(strings.Fields(s), " ")
 }
 
 // buildCommandsList 汇总内置 / 命令与已启用技能：重名时内置命令占住 /name，同名技能仍可在 skillByName 中经 $name 调用。
@@ -120,71 +120,48 @@ func (b *bridge) buildCommandsList() []map[string]any {
 	b.skillsMu.RUnlock()
 
 	cmds := make([]map[string]any, 0, len(builtinCodexCommands)+len(skills))
-	seen := make(map[string]bool, len(builtinCodexCommands)+len(skills))
 	for _, c := range builtinCodexCommands {
-		seen[c.Name] = true
 		cmds = append(cmds, map[string]any{
 			"name":        c.Name,
 			"description": c.Description,
 		})
 	}
 	for _, s := range skills {
-		key := strings.ToLower(s.Name)
-		if seen[key] {
+		if isBuiltinCodexCommand(strings.ToLower(s.Name)) {
 			continue
 		}
-		seen[key] = true
-		item := map[string]any{
+		cmds = append(cmds, map[string]any{
 			"name":        s.Name,
 			"description": s.Description,
 			"kind":        "skill",
 			"skillPath":   s.Path,
-		}
-		cmds = append(cmds, item)
+		})
 	}
 	return cmds
 }
 
-// matchSkillsInText 扫描正文里的 /技能名 与 $技能名，返回命中当前已启用技能的有序去重列表。
-// 后面紧跟 '/' 时视为文件路径跳过；/ 开头的内置命令名不作为技能注入，$ 开头允许显式命中同名技能。
-func (b *bridge) matchSkillsInText(text string) []codexSkill {
+// appendMatchedSkills 扫描正文里的 /技能名 与 $技能名，把命中当前已启用技能且尚未记录的项追加到 dst。
+// / 开头的内置命令名不作为技能注入，$ 开头允许显式命中同名技能。
+func (b *bridge) appendMatchedSkills(dst []codexSkill, seen map[string]bool, text string) []codexSkill {
+	tokens := sessionproto.ScanCommandTokens(text, true)
+	if len(tokens) == 0 {
+		return dst
+	}
 	b.skillsMu.RLock()
 	byName := b.skillByName
 	b.skillsMu.RUnlock()
-	if len(byName) == 0 || text == "" {
-		return nil
+	if len(byName) == 0 {
+		return dst
 	}
-	r := []rune(text)
-	seen := map[string]bool{}
-	var out []codexSkill
-	for i := 0; i < len(r); i++ {
-		if r[i] != '/' && r[i] != '$' {
-			continue
-		}
-		if i > 0 && !unicode.IsSpace(r[i-1]) {
-			continue
-		}
-		j := i + 1
-		for j < len(r) && isSkillNameRune(r[j]) {
-			j++
-		}
-		if j == i+1 || (j < len(r) && r[j] == '/') {
-			continue
-		}
-		key := strings.ToLower(string(r[i+1 : j]))
-		if r[i] == '/' && isBuiltinCodexCommand(key) {
-			i = j - 1
+	for _, tok := range tokens {
+		key := strings.ToLower(tok.Name)
+		if tok.Trigger == '/' && isBuiltinCodexCommand(key) {
 			continue
 		}
 		if sk, ok := byName[key]; ok && !seen[key] {
 			seen[key] = true
-			out = append(out, sk)
+			dst = append(dst, sk)
 		}
-		i = j - 1
 	}
-	return out
-}
-
-func isSkillNameRune(c rune) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_:.", c)
+	return dst
 }

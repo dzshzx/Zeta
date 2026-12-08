@@ -464,6 +464,7 @@ func TestReadTimelineFiltersInjectedSkillMessage(t *testing.T) {
 		`{"ordinal":1,"timestamp":"2026-12-08T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"/demo-skill 帮我检查"}]}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<skill>\n<name>demo-skill</name>\n<path>/s/SKILL.md</path>\nAlways check.\n</skill>"}]}}`,
 		`{"ordinal":3,"timestamp":"2026-12-08T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"检查完成"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-08T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<skill> 标签怎么用？"}]}}`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -472,10 +473,13 @@ func TestReadTimelineFiltersInjectedSkillMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadTimeline: %v", err)
 	}
-	if len(tl.Events) != 2 {
-		t.Fatalf("应过滤掉 <skill> 注入消息，仅留 2 条，实得 %d 条：%+v", len(tl.Events), tl.Events)
+	if len(tl.Events) != 3 {
+		t.Fatalf("应过滤掉注入块并保留用户手写 <skill> 提问，仅留 3 条，实得 %d 条：%+v", len(tl.Events), tl.Events)
 	}
 	if tl.Events[0].Type != "user" || tl.Events[0].Message.Content.Blocks[0].Text != "/demo-skill 帮我检查" {
 		t.Fatalf("首条用户消息不对：%+v", tl.Events[0])
+	}
+	if tl.Events[2].Type != "user" || tl.Events[2].Message.Content.Blocks[0].Text != "<skill> 标签怎么用？" {
+		t.Fatalf("用户手写 <skill> 消息被误滤：%+v", tl.Events[2])
 	}
 }

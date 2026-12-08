@@ -726,7 +726,14 @@ func isInternalUserContext(text string) bool {
 	return strings.HasPrefix(trimmed, "<environment_context>") ||
 		strings.HasPrefix(trimmed, "<INSTRUCTIONS>") ||
 		strings.HasPrefix(trimmed, "<user_instructions>") ||
-		strings.HasPrefix(trimmed, "<skill>")
+		isCodexSkillInjection(trimmed)
+}
+
+func isCodexSkillInjection(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "<skill>") &&
+		strings.HasSuffix(trimmed, "</skill>") &&
+		strings.Contains(trimmed, "<name>") &&
+		strings.Contains(trimmed, "<path>")
 }
 
 func parseTimestampMillis(s string) int64 {
