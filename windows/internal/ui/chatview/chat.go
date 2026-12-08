@@ -162,6 +162,9 @@ func New() *Chat {
 	}
 	ch.answer.OnLink = onLink
 	ch.thinking.OnLink = onLink
+	linkMenu := MarkdownLinkMenu(&ch.linkCtx)
+	ch.answer.LinkMenu = linkMenu
+	ch.thinking.LinkMenu = linkMenu
 	setMath(&ch.answer, &ch.answerTheme, answerMathScale)
 	setMath(&ch.thinking, &ch.thinkingTheme, thinkingMathScale)
 	return ch

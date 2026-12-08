@@ -263,6 +263,7 @@ func stylePlan(c *ui.Context, openConv func(string)) {
 			}
 			docLink(raw)
 		}
+		planMarkdown.LinkMenu = chatview.MarkdownLinkMenu(&planCtx)
 	}
 }
 

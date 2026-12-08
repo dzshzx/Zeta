@@ -246,6 +246,13 @@ object Strings {
     fun chatFilePathCopied(): String = catalog.say("chatFilePathCopied")
 
     /**
+     * 「复制链接」
+     *
+     * 回答、思考、文档等 Markdown 里的超链接长按或右键菜单项：把链接地址复制到剪贴板。
+     */
+    fun chatCopyLink(): String = catalog.say("chatCopyLink")
+
+    /**
      * 「收藏为常用指令」
      *
      * 提问气泡长按菜单：存进常用指令。

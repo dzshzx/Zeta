@@ -131,6 +131,7 @@ fun FindableText(
     softWrap: Boolean = true,
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     itemId: String? = LocalFindItem.current,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val finder = LocalTextFinder.current
     val query = finder?.query.orEmpty()
@@ -142,7 +143,10 @@ fun FindableText(
             color = color,
             softWrap = softWrap,
             inlineContent = inlineContent,
-            onTextLayout = { backdrop?.onTextLayout(it) },
+            onTextLayout = {
+                backdrop?.onTextLayout(it)
+                onTextLayout?.invoke(it)
+            },
             style = style,
         )
         return
@@ -177,6 +181,7 @@ fun FindableText(
         onTextLayout = {
             place[0] = it
             backdrop?.onTextLayout(it)
+            onTextLayout?.invoke(it)
             report()
         },
         style = style,

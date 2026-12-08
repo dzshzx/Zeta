@@ -34,6 +34,7 @@
   "chatCopy": "Copy",
   "chatCopyFilePath": "Copy path",
   "chatFilePathCopied": "Path copied",
+  "chatCopyLink": "Copy link",
   "chatSaveAsPrompt": "Add to saved prompts",
   "chatEdit": "Edit",
   "chatDelete": "Delete",

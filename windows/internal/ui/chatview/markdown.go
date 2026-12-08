@@ -110,6 +110,7 @@ func NewDocument() *Document {
 	d.opts.Theme = &d.theme
 	d.opts.CodeBlock = codeBlockFor(&d.opts)
 	d.opts.OnLink = DocumentLinkHandler(&d.opts, &d.ctx)
+	d.opts.LinkMenu = MarkdownLinkMenu(&d.ctx)
 	setMath(&d.opts, &d.theme, answerMathScale)
 	return d
 }

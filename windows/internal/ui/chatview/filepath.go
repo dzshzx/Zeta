@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -45,6 +46,56 @@ func CopyFilePathItem(c *ui.Context, m *ui.Menu, path string) {
 	if m.Item(locales.ChatCopyFilePath()).Chosen() {
 		CopyFilePath(c, path)
 	}
+}
+
+// CopyLink 把超链接地址写入剪贴板，并弹出简短提示。
+func CopyLink(c *ui.Context, url string) {
+	if url == "" {
+		return
+	}
+	c.Services().WriteClipboard(url)
+	c.Toast(locales.ChatLinkCopied())
+}
+
+// CopyLinkItem 往右键菜单中加入「复制链接」项；url 为空时不添加。
+func CopyLinkItem(c *ui.Context, m *ui.Menu, url string) {
+	if url == "" {
+		return
+	}
+	if m.Item(locales.ChatCopyLink()).Chosen() {
+		CopyLink(c, url)
+	}
+}
+
+// MarkdownLinkMenu 返回 Markdown 超链接右键菜单回调：file:// 链接提供「复制路径」，
+// 安全网址（http、https、mailto）与合法 conversation:// 链接提供「复制链接」，末尾保留文本的「复制」与「全选」。
+func MarkdownLinkMenu(ctx **ui.Context) func(m *ui.Menu, url string) {
+	return func(m *ui.Menu, url string) {
+		if ctx == nil || *ctx == nil {
+			return
+		}
+		c := *ctx
+		if path, ok := hostlink.FileURLPath(url); ok {
+			CopyFilePathItem(c, m, path)
+			m.Separator()
+		} else if isCopyableLink(url) {
+			CopyLinkItem(c, m, strings.TrimSpace(url))
+			m.Separator()
+		}
+		m.EditItems()
+	}
+}
+
+func isCopyableLink(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	if ui.SafeToOpen(trimmed) {
+		return true
+	}
+	_, ok := sessionproto.ParseConversationURL(trimmed)
+	return ok
 }
 
 // filePathBar 是一行紧凑的文件路径条：可选的前置说明（新文件、已重写等）、单行等宽完整路径与右侧复制按钮。
