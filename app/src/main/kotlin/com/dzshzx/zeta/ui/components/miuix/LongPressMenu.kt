@@ -137,7 +137,7 @@ private fun Modifier.contextMenuGesture(
 }
 
 /** 等待长按超时：期间手指未抬起、未被消费且未移出触摸容差则返回 true。 */
-private suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean =
+internal suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean =
     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         val slop = viewConfiguration.touchSlop
         var ended = false
@@ -213,7 +213,7 @@ private suspend fun AwaitPointerEventScope.trackDrag(
     }
 }
 
-private suspend fun AwaitPointerEventScope.consumeUntilUp() {
+internal suspend fun AwaitPointerEventScope.consumeUntilUp() {
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         event.changes.forEach { it.consume() }

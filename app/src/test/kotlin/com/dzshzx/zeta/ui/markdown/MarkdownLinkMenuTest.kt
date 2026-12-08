@@ -166,4 +166,51 @@ class MarkdownLinkMenuTest : ShotTest() {
         assertTrue("滑动链接不应打开链接", harness.openedUris.isEmpty())
         compose.onNodeWithText(Strings.chatCopyLink()).assertDoesNotExist()
     }
+
+    @Test
+    fun switchingLinksInSameParagraphCopiesEachUrl() {
+        val firstUrl = "https://example.com/first"
+        val secondUrl = "https://example.com/second"
+        val harness = mountMarkdown("[甲链]($firstUrl) 与 [乙链]($secondUrl)")
+        val node = compose.onNodeWithText("甲链 与 乙链")
+
+        node.performTouchInput { longClick(Offset(20f, 16f)) }
+        settle(600)
+        compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
+        settle(500)
+        assertEquals(firstUrl, harness.clipboardText())
+
+        node.performTouchInput { longClick(Offset(right - 20f, 16f)) }
+        settle(600)
+        compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
+        settle(500)
+        assertEquals(secondUrl, harness.clipboardText())
+    }
+
+    @Test
+    fun longPressEmojiLinkRightHalfCopiesUrl() {
+        val url = "https://example.com/emoji"
+        val harness = mountMarkdown("[🔗]($url)")
+        val node = compose.onNodeWithText("🔗")
+
+        node.performTouchInput { longClick(Offset(right - 2f, centerY)) }
+        settle(600)
+        assertTrue("长按 Emoji 链接不应打开链接", harness.openedUris.isEmpty())
+        compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
+        settle(500)
+        assertEquals(url, harness.clipboardText())
+    }
+
+    @Test
+    fun tableCellWithFillMaxWidthKeepsLinkMenuAnchored() {
+        val url = "https://example.com/table-doc"
+        val harness = mountMarkdown("| 栏目 | 链接 |\n| --- | --- |\n| 月报 | [查看]($url) |")
+
+        compose.onNodeWithText("查看").performTouchInput { longClick(Offset(20f, 16f)) }
+        settle(600)
+        assertTrue("长按表格单元格链接不应打开链接", harness.openedUris.isEmpty())
+        compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
+        settle(500)
+        assertEquals(url, harness.clipboardText())
+    }
 }

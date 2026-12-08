@@ -6,19 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -33,18 +33,23 @@ import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.awaitLongPress
+import com.dzshzx.zeta.ui.components.miuix.consumeUntilUp
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val LINK_CLIP_LABEL = "link"
 private const val PATH_CLIP_LABEL = "path"
 
 /** 命中超链接后的地址和该链接所在行的锚点矩形（控件局部像素坐标）。 */
 internal data class LinkHit(val url: String, val anchor: IntRect)
+
+/** 一次链接菜单会话：[seq] 递增保证每次挂载新锚点实例，避免复用上一次锚点的过期坐标。 */
+private data class ActiveLinkMenu(val seq: Int, val hit: LinkHit)
 
 /** 持有最新文字排版结果而不触发 Compose 重组。 */
 private class LayoutHolder {
@@ -56,40 +61,56 @@ internal fun AnnotatedString.hasUrlLinks(): Boolean =
     getLinkAnnotations(0, length).any { it.item is LinkAnnotation.Url }
 
 /**
- * 为含超链接的 Markdown 文字块提供长按与鼠标右键菜单：仅当按下点精确落在超链接字形上时接管长按， 避免与外层 `SelectionContainer`
- * 的长按选字冲突；短按打开链接、垂直滚动列表和长按普通文字均照常工作。
+ * 为含超链接的 Markdown 文字块提供长按与鼠标右键菜单：无链接或当前宿主禁用长按菜单时直接透传渲染， 不额外包外层容器；仅当按下点精确落在超链接字形上时接管长按，避免与外层
+ * `SelectionContainer` 冲突， 短按打开链接、垂直滚动列表和长按普通文字均照常工作。
  */
 @Composable
 internal fun MarkdownLinkMenuHost(
     text: AnnotatedString,
     modifier: Modifier = Modifier,
-    content: @Composable (onTextLayout: (TextLayoutResult) -> Unit) -> Unit,
+    content: @Composable (Modifier, ((TextLayoutResult) -> Unit)?) -> Unit,
 ) {
+    val active = LocalLongPressMenuEnabled.current && remember(text) { text.hasUrlLinks() }
+    if (!active) {
+        content(modifier, null)
+        return
+    }
     val layoutHolder = remember { LayoutHolder() }
-    val textState = rememberUpdatedState(text)
     val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
-    var activeHit by remember { mutableStateOf<LinkHit?>(null) }
+    var nextSeq by remember { mutableIntStateOf(0) }
+    var activeMenu by remember { mutableStateOf<ActiveLinkMenu?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     val onOpen =
         remember(hapticState) {
             { hit: LinkHit, longPress: Boolean ->
-                if (longPress) performLongPressHaptic(hapticState.value)
-                activeHit = hit
-                showMenu = true
+                if (longPress) {
+                    hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+                showMenu = false
+                nextSeq += 1
+                activeMenu = ActiveLinkMenu(nextSeq, hit)
             }
         }
     val onDismiss = remember { { showMenu = false } }
+    // 等新锚点完成布局与 onPlaced 后再展开菜单，确保 AnchoredMenu 读到当前链接的精确窗口坐标与宽度
+    LaunchedEffect(activeMenu?.seq) {
+        if (activeMenu != null) {
+            withFrameNanos {}
+            showMenu = true
+        }
+    }
     Box(
-        modifier = modifier.linkContextMenuGesture(textState, layoutHolder, onOpen),
+        modifier = modifier.linkContextMenuGesture(layoutHolder, onOpen),
         propagateMinConstraints = true,
     ) {
-        content { layoutHolder.value = it }
-        activeHit?.let { hit -> LinkAnchoredMenu(hit, showMenu, onDismiss) }
+        content(Modifier) { layoutHolder.value = it }
+        // 单独一层不传播最小尺寸约束的 overlay，避免表格单元格等 fillMaxWidth 约束拉宽锚点
+        activeMenu?.let { current ->
+            Box(Modifier.matchParentSize()) {
+                key(current.seq) { LinkAnchoredMenu(current.hit, showMenu, onDismiss) }
+            }
+        }
     }
-}
-
-private fun performLongPressHaptic(haptic: HapticFeedback) {
-    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 }
 
 @Composable
@@ -120,7 +141,6 @@ private fun LinkAnchoredMenu(hit: LinkHit, show: Boolean, onDismiss: () -> Unit)
  * - 确认长按后在 Initial 阶段消费后续事件直到抬起，防止松手时误触发短按打开链接。
  */
 private fun Modifier.linkContextMenuGesture(
-    textState: State<AnnotatedString>,
     layoutHolder: LayoutHolder,
     onOpen: (LinkHit, Boolean) -> Unit,
 ): Modifier =
@@ -128,57 +148,51 @@ private fun Modifier.linkContextMenuGesture(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
             val layout = layoutHolder.value ?: return@awaitEachGesture
-            val hit = findLinkHit(textState.value, layout, down.position) ?: return@awaitEachGesture
+            val hit = findLinkHit(layout, down.position) ?: return@awaitEachGesture
             down.consume()
             if (currentEvent.buttons.isSecondaryPressed) {
                 onOpen(hit, false)
                 consumeUntilUp()
                 return@awaitEachGesture
             }
-            if (!awaitLinkLongPress(down)) return@awaitEachGesture
+            if (!awaitLongPress(down)) return@awaitEachGesture
             onOpen(hit, true)
             consumeUntilUp()
         }
     }
 
-/** 等待长按超时：期间手指抬起、移动超出触摸容差或事件被消费时取消并返回 false。 */
-private suspend fun AwaitPointerEventScope.awaitLinkLongPress(down: PointerInputChange): Boolean =
-    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-        val slop = viewConfiguration.touchSlop
-        var ended = false
-        while (!ended) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id }
-            ended =
-                change == null ||
-                    !change.pressed ||
-                    change.isConsumed ||
-                    (change.position - down.position).getDistance() > slop
-        }
-        true
-    } == null
-
-private suspend fun AwaitPointerEventScope.consumeUntilUp() {
-    while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        event.changes.forEach { it.consume() }
-        if (event.changes.none { it.pressed }) break
-    }
-}
-
-/** 根据局部坐标查找命中的超链接；落在行外或行首尾空白处返回 null。 */
-internal fun findLinkHit(text: AnnotatedString, layout: TextLayoutResult, pos: Offset): LinkHit? {
+/** 根据局部坐标查找命中的超链接；直接读取 [layout] 对应的输入文本以保证与排版严格同步。 */
+internal fun findLinkHit(layout: TextLayoutResult, pos: Offset): LinkHit? {
+    val text = layout.layoutInput.text
     if (text.isEmpty() || pos.x < 0f || pos.y < 0f) return null
     val line = layout.getLineForVerticalPosition(pos.y)
     if (pos.y < layout.getLineTop(line) || pos.y > layout.getLineBottom(line)) return null
     if (pos.x < layout.getLineLeft(line) || pos.x > layout.getLineRight(line)) return null
-    val index = hitCharIndex(layout, text.length, pos) ?: return null
-    val range =
-        text.getLinkAnnotations(index, index + 1).firstOrNull { it.item is LinkAnnotation.Url }
-            ?: return null
+    val range = findLinkRangeAt(text, layout, line, pos) ?: return null
     val url = (range.item as LinkAnnotation.Url).url
-    val anchor = linkAnchorRect(layout, line, range.start, range.end)
-    return LinkHit(url, anchor)
+    return LinkHit(url, linkAnchorRect(layout, line, range.start, range.end))
+}
+
+/** 先按最近光标位置快速定位链接，若落在代理对低位或行内占位零宽框则回退扫描当前行的链接字符框。 */
+private fun findLinkRangeAt(
+    text: AnnotatedString,
+    layout: TextLayoutResult,
+    line: Int,
+    pos: Offset,
+): AnnotatedString.Range<LinkAnnotation>? {
+    val index = hitCharIndex(layout, text.length, pos)
+    if (index != null) {
+        return text.getLinkAnnotations(index, index + 1).firstOrNull {
+            it.item is LinkAnnotation.Url
+        }
+    }
+    val lineStart = layout.getLineStart(line)
+    val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+    if (lineStart >= lineEnd) return null
+    return text.getLinkAnnotations(lineStart, lineEnd).firstOrNull { range ->
+        range.item is LinkAnnotation.Url &&
+            rangeContainsPos(layout, maxOf(range.start, lineStart), minOf(range.end, lineEnd), pos)
+    }
 }
 
 /** 从最近光标位置精确定位实际包含 [pos] 的字符下标。 */
@@ -188,6 +202,19 @@ private fun hitCharIndex(layout: TextLayoutResult, length: Int, pos: Offset): In
     val prev = offset - 1
     if (prev in 0 until length && layout.getBoundingBox(prev).contains(pos)) return prev
     return null
+}
+
+private fun rangeContainsPos(
+    layout: TextLayoutResult,
+    start: Int,
+    end: Int,
+    pos: Offset,
+): Boolean {
+    for (i in start until end) {
+        val box = layout.getBoundingBox(i)
+        if (!box.isEmpty && box.contains(pos)) return true
+    }
+    return false
 }
 
 /** 计算超链接在命中的 [line] 这一行上的水平包络框作为菜单锚点。 */
@@ -207,6 +234,7 @@ private fun linkAnchorRect(
     var right = Float.NEGATIVE_INFINITY
     for (i in start until end) {
         val box = layout.getBoundingBox(i)
+        if (box.isEmpty) continue
         if (box.left < left) left = box.left
         if (box.right > right) right = box.right
     }

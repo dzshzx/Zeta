@@ -27,6 +27,7 @@ struct ChatList: View {
                     earlier
                     ForEach(items) { item in
                         ItemView(item: item, highlighted: matches.indices.contains(hit) && matches[hit] == item.id)
+                            .environment(\.markdownLinkContextMenuEnabled, false)
                             .id(item.id)
                             .contextMenu { menu(item, rounds) }
                     }
@@ -122,6 +123,9 @@ struct ChatList: View {
     private func menu(_ item: Item, _ rounds: Rounds) -> some View {
         if !item.text.isEmpty, item.kind != .work {
             Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.text }
+        }
+        if item.kind == .answer || item.kind == .thought {
+            CopyLinksMenuButtons(links: MarkdownBlock.copyableLinks(in: item.displayText), nested: true)
         }
         if item.kind == .user {
             Button("收藏为常用指令", systemImage: "star") {
