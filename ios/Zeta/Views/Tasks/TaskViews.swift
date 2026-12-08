@@ -16,7 +16,7 @@ private struct ChatTasksSections: View {
         let hasTree = chat.agentTree?.hasNonSwarm == true
         let hasSwarm = chat.swarm != nil
         if let tree = chat.agentTree, hasTree {
-            AgentTreeEntrySection(tree: tree, processAlive: chat.process)
+            AgentTreeEntrySection(tree: tree)
         }
         if let swarm = chat.swarm {
             SwarmSection(swarm: swarm)

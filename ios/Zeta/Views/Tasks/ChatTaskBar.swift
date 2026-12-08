@@ -143,20 +143,14 @@ struct ChatTaskBar: View {
     }
 
     private func agentTreeSummary(_ tree: ChatAgentTree) -> StripSummary {
-        let baseTitle = tree.displayTitle.singleLine
-        if chat.process && tree.activeCount > 0 {
-            let status = String(localized: "\(tree.activeCount) 项运行中")
-            return StripSummary(
-                title: "\(baseTitle) · \(status)",
-                detail: tree.activeDetail,
-                symbol: tree.alertCount > 0 ? "exclamationmark.triangle" : "arrow.triangle.branch",
-                destination: .agentTree)
-        }
-        let nodes = String(localized: "共 \(tree.nonSwarmNodeCount) 个节点")
+        let entry = tree.entry
+        let title = (entry?.stripHeadline.isEmpty == false ? entry?.stripHeadline : nil) ?? tree.displayTitle.singleLine
+        let detail = entry?.stripDetail ?? ""
+        let symbol = entry?.stripTone == "warning" ? "exclamationmark.triangle" : "arrow.triangle.branch"
         return StripSummary(
-            title: "\(baseTitle) · \(nodes)",
-            detail: tree.idleDetail,
-            symbol: "arrow.triangle.branch",
+            title: title,
+            detail: detail,
+            symbol: symbol,
             destination: .agentTree)
     }
 
@@ -215,8 +209,9 @@ struct ChatTaskBar: View {
         runningExtra: [TaskInfo], tree: ChatAgentTree?, swarm: SwarmState?
     ) -> String {
         var parts: [String] = []
-        if chat.process, let tree, tree.activeCount > 0 {
-            parts.append(tree.activeDetail)
+        if let entry = tree?.entry, entry.running {
+            let detail = entry.activeDetail.isEmpty ? entry.idleDetail : entry.activeDetail
+            if !detail.isEmpty { parts.append(detail) }
         }
         if let first = runningExtra.first {
             let progress = first.progress?.singleLine ?? ""
@@ -226,8 +221,8 @@ struct ChatTaskBar: View {
             let label = swarm.title?.singleLine ?? ""
             if !label.isEmpty { parts.append(label) }
         }
-        if parts.isEmpty, let tree {
-            parts.append(tree.idleDetail)
+        if parts.isEmpty, let idle = tree?.entry?.idleDetail, !idle.isEmpty {
+            parts.append(idle)
         }
         return parts.joined(separator: " · ")
     }

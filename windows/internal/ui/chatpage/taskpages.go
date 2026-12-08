@@ -196,7 +196,7 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 	hasExtra := hasExtraBackgroundTasks(s)
 
 	if hasTree && !hasSwarm && !hasExtra {
-		return agentTreeStripInfo(s, active), true
+		return agentTreeStripInfo(s), true
 	}
 	if hasSwarm && !hasTree && !hasExtra {
 		tone := widget.StatusNeutral
@@ -283,13 +283,13 @@ func coexistRunningDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang
 		parts = append(parts, extra)
 	}
 	if hasTree {
-		treePart := agentTreeStateTitle(s.AgentTree, lang)
-		if extra == "" {
-			if act := agentTreeActiveDetail(s.AgentTree); act != "" {
-				treePart += " · " + act
+		if entry := s.AgentTreeEntry(lang); entry != nil {
+			treePart := entry.Title
+			if extra == "" && entry.ActiveDetail != "" {
+				treePart += " · " + entry.ActiveDetail
 			}
+			parts = append(parts, treePart)
 		}
-		parts = append(parts, treePart)
 	}
 	if hasSwarm {
 		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))
@@ -303,7 +303,9 @@ func coexistRunningDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang
 func coexistEndedDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang string) string {
 	var parts []string
 	if hasTree {
-		parts = append(parts, agentTreeStateTitle(s.AgentTree, lang))
+		if entry := s.AgentTreeEntry(lang); entry != nil {
+			parts = append(parts, entry.Title)
+		}
 	}
 	if hasSwarm {
 		parts = append(parts, cmp.Or(tasks.SingleLine(swarmStateTitle(s.Swarm)), locales.TasksSwarmTitle()))

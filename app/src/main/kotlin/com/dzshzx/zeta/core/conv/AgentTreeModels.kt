@@ -16,6 +16,28 @@ data class ChatAgentTreeRoot(
     val stageKind: String = "",
 )
 
+/** 汇报流节点筛选芯片项（同角色重名节点已由中枢消歧，对应 `hub/chat.AgentTreeFilterChoice`）。 */
+@Immutable data class AgentTreeFilterChoice(val id: String, val label: String)
+
+/** 聊天底条与后台任务页入口卡片共用的多代理执行树摘要投影（对应 `hub/chat.AgentTreeEntrySummary`）。 */
+@Immutable
+data class AgentTreeEntrySummary(
+    val title: String = "",
+    val primaryRootTitle: String = "",
+    val nodeCount: Int = 0,
+    val running: Boolean = false,
+    val activeCount: Int = 0,
+    val alertCount: Int = 0,
+    val activeDetail: String = "",
+    val idleDetail: String = "",
+    val stripHeadline: String = "",
+    val stripDetail: String = "",
+    val stripTone: String = "",
+    val entrySummary: String = "",
+    val entryEndText: String = "",
+    val entryEndTone: String = "",
+)
+
 /** 对话慢变状态里的多代理执行树摘要（对应 `hub/mobile.ChatAgentTree`）。 */
 @Immutable
 data class ChatAgentTree(
@@ -29,6 +51,8 @@ data class ChatAgentTree(
     val activeLabel: String = "",
     val activeAction: String = "",
     val roots: List<ChatAgentTreeRoot> = emptyList(),
+    val entry: AgentTreeEntrySummary? = null,
+    val fallback: AgentTreePage? = null,
 )
 
 /** 执行树节点失败时的归类详情（对应 `sessionproto.AgentFailure`，仅含 `error` | `quota`）。 */
@@ -54,6 +78,9 @@ data class AgentTreeNode(
     val swarmMember: Boolean = false,
     val stageKind: String = "",
     val stageLabel: String = "",
+    val displayTitle: String = "",
+    val detailText: String = "",
+    val metaLine: String = "",
     val steps: Int = 0,
     val toolUses: Int = 0,
     val activity: String = "",
@@ -137,6 +164,7 @@ data class AgentTreePage(
     val readNotice: String = "",
     val stale: Boolean = false,
     val nodeFilter: String = "",
+    val filterChoices: List<AgentTreeFilterChoice> = emptyList(),
     val nodes: List<AgentTreeNode> = emptyList(),
     val pipelines: List<BoostPipeline> = emptyList(),
     val messages: List<AgentTreeMessage> = emptyList(),

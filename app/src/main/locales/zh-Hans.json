@@ -13005,41 +13005,6 @@
   "@tasksAgentTreeTitle": {
     "description": "后台任务页与执行树看板默认标题。"
   },
-  "tasksBoostCodingTitle": "深度编码",
-  "@tasksBoostCodingTitle": {
-    "description": "/boost 编码模式（DeepCoder）的默认标题。"
-  },
-  "tasksBoostInvestigateTitle": "深度调查",
-  "@tasksBoostInvestigateTitle": {
-    "description": "/boost 调查模式（DeepInvestigator）的默认标题。"
-  },
-  "tasksStripAgentTreeRunning": "{count} 项运行中",
-  "@tasksStripAgentTreeRunning": {
-    "description": "聊天页任务条里执行树运行中的节点数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "tasksStripAgentTreeNodes": "共 {count} 个节点",
-  "@tasksStripAgentTreeNodes": {
-    "description": "聊天页静默复盘条与后台任务入口里执行树的总节点数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "tasksAgentTreeEntryRunning": "{count} 运行中",
-  "@tasksAgentTreeEntryRunning": {
-    "description": "后台任务页执行树直达卡片里正在运行的节点数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "tasksStripCoexistRunning": "{count} 项运行中 · 含{sources}",
   "@tasksStripCoexistRunning": {
     "description": "聊天页任务条多来源共存且有活跃任务时的归并标题。",
@@ -13147,80 +13112,5 @@
   "agentTreeMessageTruncatedNote": "全文超过上限，仅展示前段内容",
   "@agentTreeMessageTruncatedNote": {
     "description": "按需拉取的消息全文仍被服务端截断时的说明。"
-  },
-  "agentTreeNodeSteps": "{count} 步",
-  "@agentTreeNodeSteps": {
-    "description": "执行树节点行里已执行的步数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "agentTreeNodeTools": "{count} 次工具",
-  "@agentTreeNodeTools": {
-    "description": "执行树节点行里工具调用次数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "agentTreeStatusRunning": "运行中",
-  "@agentTreeStatusRunning": {
-    "description": "执行树与子代理通用状态：运行中。"
-  },
-  "agentTreeStatusWaiting": "等待中",
-  "@agentTreeStatusWaiting": {
-    "description": "执行树与子代理通用状态：等待中。"
-  },
-  "agentTreeStatusCompleted": "已完成",
-  "@agentTreeStatusCompleted": {
-    "description": "执行树与子代理通用状态：已完成。"
-  },
-  "agentTreeStatusFailed": "出错",
-  "@agentTreeStatusFailed": {
-    "description": "执行树与子代理通用状态：出错。"
-  },
-  "agentTreeStatusStopped": "已停止",
-  "@agentTreeStatusStopped": {
-    "description": "执行树与子代理通用状态：已停止。"
-  },
-  "agentTreeStatusKilled": "已终止",
-  "@agentTreeStatusKilled": {
-    "description": "执行树与子代理通用状态：已终止。"
-  },
-  "agentTreeMsgDelegate": "委派",
-  "@agentTreeMsgDelegate": {
-    "description": "汇报流消息类型徽标：委派。"
-  },
-  "agentTreeMsgReport": "汇报",
-  "@agentTreeMsgReport": {
-    "description": "汇报流消息类型徽标：汇报。"
-  },
-  "agentTreeMsgError": "报错",
-  "@agentTreeMsgError": {
-    "description": "汇报流消息类型徽标：报错。"
-  },
-  "agentTreeMsgNotice": "通知",
-  "@agentTreeMsgNotice": {
-    "description": "汇报流消息类型徽标：通知。"
-  },
-  "agentTreeMsgMessage": "消息",
-  "@agentTreeMsgMessage": {
-    "description": "汇报流消息类型徽标：普通消息。"
-  },
-  "agentTreeRoundLabel": "第 {round} 轮",
-  "@agentTreeRoundLabel": {
-    "description": "/boost 流水线轮次分组的默认标题。",
-    "placeholders": {
-      "round": {
-        "type": "int"
-      }
-    }
-  },
-  "agentTreeHistoryHint": "点击查看阶段与汇报复盘",
-  "@agentTreeHistoryHint": {
-    "description": "已结束或历史会话的执行树静默复盘条第二行兜底提示。"
   }
 }

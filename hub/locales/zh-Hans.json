@@ -1587,5 +1587,87 @@
   "agentTreeMsgNotice": "通知",
   "@agentTreeMsgNotice": {
     "description": "执行树汇报流消息类型：系统停止通知。"
+  },
+  "agentTreeStripRunning": "{title} · {count} 项运行中",
+  "@agentTreeStripRunning": {
+    "description": "聊天页执行树单来源状态条第一行（运行中）。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "深度编码"
+      },
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeStripNodes": "{title} · 共 {count} 个节点",
+  "@agentTreeStripNodes": {
+    "description": "聊天页执行树单来源状态条第一行（已结束或历史复盘）。",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "深度编码"
+      },
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "agentTreeEntryNodes": "共 {count} 个节点",
+  "@agentTreeEntryNodes": {
+    "description": "后台任务页执行树入口卡片摘要里的总节点数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "agentTreeEntryRunning": "{count} 运行中",
+  "@agentTreeEntryRunning": {
+    "description": "后台任务页执行树入口卡片行尾的运行中数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeEntryAlerts": "{count} 条告警",
+  "@agentTreeEntryAlerts": {
+    "description": "执行树状态条与入口卡片上的告警数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "agentTreeHistoryHint": "点击查看阶段与汇报复盘",
+  "@agentTreeHistoryHint": {
+    "description": "执行树已结束且无根节点名称时的入口提示语。"
+  },
+  "agentTreeNodeSteps": "{count} 步",
+  "@agentTreeNodeSteps": {
+    "description": "执行树节点行元信息里的执行步数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "14"
+      }
+    }
+  },
+  "agentTreeNodeTools": "{count} 次工具",
+  "@agentTreeNodeTools": {
+    "description": "执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
   }
 }

@@ -249,3 +249,121 @@ func TestStateCoveredTaskIDsAndExtraTasks(t *testing.T) {
 		t.Fatalf("ToolUseID 去重 ActiveBackgroundCount = %d, want 4", got)
 	}
 }
+
+func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
+	board := AgentTreeBoard{
+		Loaded:    true,
+		Mode:      AgentTreeModeBoost,
+		BoostKind: BoostKindCoding,
+		Nodes: []AgentTreeBoardNode{
+			{
+				AgentTreeNode: coreapi.AgentTreeNode{
+					ID: "dc-1", TypeName: "DeepCoder", Role: "DeepCoder", Status: sessionproto.AgentNodeWaiting,
+					Model: "claude-opus-4-6", Steps: 3, Summary: "汇总结论",
+				},
+				StageKind:  BoostStageCoordinator,
+				DurationMs: 12_000,
+			},
+			{
+				AgentTreeNode: coreapi.AgentTreeNode{
+					ID: "l0-1", TypeName: "DeepCoderWorkerL0", Role: "Worker", Status: sessionproto.AgentNodeCompleted,
+					ToolUses: 4, Summary: "初版完成",
+				},
+				StageKind: BoostStageL0,
+			},
+			{
+				AgentTreeNode: coreapi.AgentTreeNode{
+					ID: "l0-2", TypeName: "DeepCoderWorkerL0", Role: "Worker", Status: sessionproto.AgentNodeRunning,
+					Activity: "运行单测", Summary: "旧摘要", Failure: &sessionproto.AgentFailure{Kind: "error", Text: "旧报错"},
+				},
+				StageKind: BoostStageL0,
+			},
+			{AgentTreeNode: coreapi.AgentTreeNode{ID: "  ", Role: "Ignored"}},
+		},
+	}
+
+	choices := board.FilterChoices("zh-Hans")
+	if len(choices) != 3 || choices[0].Label != "协调调度" || choices[1].Label != "初版实现 #1" || choices[2].Label != "初版实现 #2" {
+		t.Fatalf("中文消歧芯片不对：%+v", choices)
+	}
+	enChoices := board.FilterChoices("en")
+	if len(enChoices) != 3 || enChoices[0].Label != "Coordinator" || enChoices[1].Label != "Initial pass #1" || enChoices[2].Label != "Initial pass #2" {
+		t.Fatalf("英文消歧芯片不对：%+v", enChoices)
+	}
+
+	// 运行中节点优先展示 Activity，不让旧 Failure/Summary 抢位；元信息全空且有工具调用时回退 toolUses。
+	if got := board.Nodes[2].DetailText(); got != "运行单测" {
+		t.Fatalf("运行中 DetailText = %q, want 运行单测", got)
+	}
+	if got := board.Nodes[1].MetaLine("", "zh-Hans"); got != "4 次工具" {
+		t.Fatalf("toolUses 兜底 MetaLine = %q, want 4 次工具", got)
+	}
+	if got := board.Nodes[0].MetaLine("Opus", "en"); got != "Opus · 3 steps · 12 s" {
+		t.Fatalf("英文 MetaLine = %q", got)
+	}
+
+	// 兜底看板：过滤 swarm 成员、死进程归零 ActiveCount，且未加载态始终返回加载中文案。
+	st := &coreapi.AgentTreeState{
+		TotalNodes:  3,
+		ActiveCount: 2,
+		AlertCount:  1,
+		Roots: []coreapi.AgentTreeRootSummary{
+			{ID: "dc-1", TypeName: "DeepCoder", Role: "编码协调", Status: sessionproto.AgentNodeRunning},
+			{ID: "sw-1", TypeName: "worker", Role: "SwarmWorker", Status: sessionproto.AgentNodeRunning},
+		},
+	}
+	sw := &coreapi.SwarmState{Members: []coreapi.SwarmMember{{Name: "alpha", ConversationID: "sw-1"}}}
+	fb := AgentTreeBoardFromState(st, sw, false)
+	if len(fb.Nodes) != 1 || fb.Nodes[0].ID != "dc-1" || fb.ActiveCount != 0 || fb.Loaded {
+		t.Fatalf("兜底看板不对：%+v", fb)
+	}
+	if got := fb.Subtitle("zh-Hans"); got != "正在读取执行树…" {
+		t.Fatalf("未加载兜底 Subtitle = %q, want 正在读取执行树…", got)
+	}
+}
+
+func TestAgentTreeEntryAndProcessFlipRevs(t *testing.T) {
+	// 标签与动作相同时去重；含告警时切 warning 并附告警数。
+	running := State{
+		Process: true,
+		AgentTree: &coreapi.AgentTreeState{
+			TotalNodes:   4,
+			ActiveCount:  2,
+			AlertCount:   1,
+			ActiveLabel:  "初版实现",
+			ActiveAction: "初版实现",
+			Roots:        []coreapi.AgentTreeRootSummary{{ID: "dc-1", TypeName: "DeepCoder", Role: "编码协调", Status: sessionproto.AgentNodeRunning}},
+		},
+	}
+	entry := running.AgentTreeEntry("zh-Hans")
+	if entry == nil || !entry.Running || entry.ActiveDetail != "初版实现" || entry.StripTone != "warning" {
+		t.Fatalf("运行中入口摘要不对：%+v", entry)
+	}
+	if entry.StripHeadline != "深度编码 · 2 项运行中" || entry.StripDetail != "初版实现 · 1 条告警" {
+		t.Fatalf("运行中聊天条投影不对：%+v", entry)
+	}
+	if entry.EntrySummary != "共 4 个节点 · 初版实现" || entry.EntryEndText != "1 条告警" || entry.EntryEndTone != "warning" {
+		t.Fatalf("运行中入口卡投影不对：%+v", entry)
+	}
+
+	// 死进程压制运行态，回退静默复盘。
+	dead := running
+	dead.Process = false
+	deadEntry := dead.AgentTreeEntry("zh-Hans")
+	if deadEntry == nil || deadEntry.Running || deadEntry.ActiveCount != 0 || deadEntry.StripTone != "neutral" {
+		t.Fatalf("死进程入口摘要应压制运行态：%+v", deadEntry)
+	}
+	if deadEntry.StripHeadline != "深度编码 · 共 4 个节点" || deadEntry.EntrySummary != "共 4 个节点 · 编码协调" {
+		t.Fatalf("死进程复盘投影不对：%+v", deadEntry)
+	}
+
+	// 进程存活态翻转且存在 agent_tree 时，必须推进 Revs.AgentTree。
+	_, client, conv, _ := opened(t)
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":true,"agent_tree":{"totalNodes":1,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepCoder","status":"running"}]}}`))
+	r1, _, _ := conv.Versions()
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"process":false}`))
+	r2, _, _ := conv.Versions()
+	if r2.AgentTree <= r1.AgentTree {
+		t.Fatalf("process 变化应推进 Revs.AgentTree：before=%d after=%d", r1.AgentTree, r2.AgentTree)
+	}
+}

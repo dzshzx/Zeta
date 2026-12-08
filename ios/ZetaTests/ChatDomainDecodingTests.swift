@@ -134,14 +134,18 @@ import Testing
         {"watched":true,"loaded":true,"rev":4,"sessionId":"sess-root","mode":"boost","boostKind":"coding",
          "title":"深度编码","subtitle":"1 运行中 · 1 告警","totalNodes":3,"activeCount":1,"alertCount":1,
          "totalMessages":2,"readError":"","readNotice":"","stale":false,"nodeFilter":"",
+         "filterChoices":[{"id":"coord-1","label":"协调调度"},{"id":"arch-1","label":"架构规划"},{"id":"impl-1","label":"代码实现"}],
          "nodes":[{"id":"coord-1","depth":1,"typeName":"deep_coder_coordinator","role":"DeepCoder",
-                   "label":"协调调度","model":"pro","modelName":"Pro","status":"waiting","statusText":"等待中",
+                   "label":"协调调度","displayTitle":"DeepCoder","metaLine":"Pro · 3 步 · 12 秒",
+                   "model":"pro","modelName":"Pro","status":"waiting","statusText":"等待中",
                    "displayStatusText":"等待中","steps":3,"toolUses":2,"durationMs":12000},
                   {"id":"arch-1","parentId":"coord-1","depth":2,"typeName":"architect","role":"架构规划",
-                   "stageKind":"architect","stageLabel":"架构规划","modelName":"Pro","status":"completed",
+                   "stageKind":"architect","stageLabel":"架构规划","displayTitle":"架构规划","detailText":"输出方案",
+                   "metaLine":"Pro · 5 步 · 32 秒","modelName":"Pro","status":"completed",
                    "statusText":"已完成","displayStatusText":"已完成","summary":"输出方案","steps":5,"durationMs":32000},
                   {"id":"impl-1","parentId":"coord-1","depth":2,"typeName":"implementer","role":"代码实现",
-                   "stageKind":"implementer","stageLabel":"代码实现","modelName":"Flash","status":"running",
+                   "stageKind":"implementer","stageLabel":"代码实现","displayTitle":"代码实现","detailText":"编辑路由",
+                   "metaLine":"Flash · 2 步 · 8 秒","modelName":"Flash","status":"running",
                    "statusText":"运行中","displayStatusText":"出错","alertSeverity":"error",
                    "activity":"编辑路由","failure":{"kind":"error","text":"构建失败"},"steps":2,"durationMs":8000}],
          "pipelines":[{"kind":"coding","title":"深度编码",
@@ -170,18 +174,31 @@ import Testing
              "activeCount":1,"alertCount":1,"activeLabel":"代码实现","activeAction":"编辑路由",
              "roots":[{"id":"coord-1","typeName":"deep_coder_coordinator","role":"DeepCoder",
                        "label":"协调调度","status":"running","killed":false,"swarm":false,
-                       "statusText":"运行中","stageKind":"coordinator"}]}
+                       "statusText":"运行中","stageKind":"coordinator"}],
+             "entry":{"title":"深度编码","primaryRootTitle":"DeepCoder","nodeCount":3,"running":true,
+                      "activeCount":1,"alertCount":1,"activeDetail":"代码实现 · 编辑路由",
+                      "idleDetail":"DeepCoder","stripHeadline":"深度编码 · 1 项运行中",
+                      "stripDetail":"代码实现 · 编辑路由 · 1 条告警","stripTone":"warning",
+                      "entrySummary":"共 3 个节点 · 代码实现 · 编辑路由","entryEndText":"1 条告警",
+                      "entryEndTone":"warning"},
+             "fallback":{"mode":"boost","boostKind":"coding","title":"深度编码","subtitle":"正在读取执行树…",
+                         "totalNodes":3,"filterChoices":[{"id":"coord-1","label":"协调调度"}],
+                         "nodes":[{"id":"coord-1","displayTitle":"DeepCoder"}]}}
             """#
         let summary = try JSONDecoder().decode(ChatAgentTree.self, from: Data(summaryJSON.utf8))
         #expect(summary.mode == "boost" && summary.boostKind == "coding")
         #expect(summary.hasNonSwarm && summary.hasBoard)
         #expect(summary.totalNodes == 3 && summary.activeCount == 1 && summary.alertCount == 1)
-        #expect(summary.activeDetail == "代码实现 · 编辑路由")
+        #expect(summary.entry?.activeDetail == "代码实现 · 编辑路由")
+        #expect(summary.entry?.stripHeadline == "深度编码 · 1 项运行中")
+        #expect(summary.fallback?.subtitle == "正在读取执行树…")
         #expect(summary.roots.count == 1 && summary.roots[0].id == "coord-1")
 
         let page = try JSONDecoder().decode(AgentTreePage.self, from: Data(sampleAgentTreePageJSON.utf8))
         #expect(page.watched && page.loaded && page.rev == 4 && page.mode == "boost")
+        #expect(page.filterChoices.map(\.label) == ["协调调度", "架构规划", "代码实现"])
         #expect(page.nodes.count == 3 && page.pipelines.count == 1)
+        #expect(page.nodes[2].detailText == "编辑路由" && page.nodes[2].metaLine == "Flash · 2 步 · 8 秒")
         #expect(page.pipelines[0].rounds.count == 1 && page.pipelines[0].rounds[0].stages.count == 2)
         #expect(page.nodes[2].failure?.kind == "error" && page.nodes[2].failure?.text == "构建失败")
         #expect(page.messages.count == 1 && page.messages[0].uniqueKey == "coord-1:m1")

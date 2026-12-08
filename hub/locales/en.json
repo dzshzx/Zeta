@@ -236,5 +236,13 @@
   "agentTreeMsgReport": "Report",
   "agentTreeMsgMessage": "Message",
   "agentTreeMsgError": "Error",
-  "agentTreeMsgNotice": "Notice"
+  "agentTreeMsgNotice": "Notice",
+  "agentTreeStripRunning": "{title} · {count} running",
+  "agentTreeStripNodes": "{count, plural, one {{title} · # node} other {{title} · # nodes}}",
+  "agentTreeEntryNodes": "{count, plural, one {# node} other {# nodes}}",
+  "agentTreeEntryRunning": "{count} running",
+  "agentTreeEntryAlerts": "{count, plural, one {# alert} other {# alerts}}",
+  "agentTreeHistoryHint": "Review stages & reports",
+  "agentTreeNodeSteps": "{count, plural, one {# step} other {# steps}}",
+  "agentTreeNodeTools": "{count, plural, one {# tool call} other {# tool calls}}"
 }
