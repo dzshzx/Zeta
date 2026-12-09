@@ -94,6 +94,11 @@ type chatConn struct {
 	remoteInFlight atomic.Int32
 	// 在途的手机工具调用数量（phone.call 到达至 phone.reply 发完）：> 0 时 SetAway 不关连接。
 	phoneInFlight atomic.Int32
+	// 正在进行 OAuth 账号登录的工具数：> 0 时息屏静默不退订 quota.watch，避免丢失 QuotaPush.Login 回调。
+	loginActive atomic.Int32
+	// 额度订阅状态：串行发送 WatchQuota(true/false) 并避免重复订阅或退出静默漏订。
+	quotaMu      sync.Mutex
+	quotaWatched bool
 }
 
 // slowCall：一个请求等应答超过这么久就记进运行日志。
@@ -618,7 +623,7 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 			if h.conns[id] == c {
 				if r := h.Remote(id); r != nil {
 					r.QuotaFor(st.Harness).ApplyState(st)
-					h.accountsSeq.Add(1)
+					h.quotaSeq.Add(1)
 				}
 			}
 		})
@@ -660,7 +665,28 @@ func (c *chatConn) cancelReconnect() {
 	}
 }
 
+func (c *chatConn) resetQuotaWatched() {
+	c.quotaMu.Lock()
+	c.quotaWatched = false
+	c.quotaMu.Unlock()
+}
+
+func (c *chatConn) syncQuotaWatch(ctx context.Context, want bool) {
+	c.quotaMu.Lock()
+	defer c.quotaMu.Unlock()
+	if c.quotaWatched == want {
+		return
+	}
+	api := coreapi.New(c)
+	// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
+	for _, info := range builtinHarnesses {
+		_ = api.WithHarness(info.Name).WatchQuota(ctx, want)
+	}
+	c.quotaWatched = want
+}
+
 func (c *chatConn) handleConnected(h *Hub) {
+	c.resetQuotaWatched()
 	c.reconnMu.Lock()
 	c.reconnGen++
 	gen := c.reconnGen
@@ -705,11 +731,10 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	if ctx.Err() != nil || !c.isCurrentGen(gen) {
 		return
 	}
-	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
-	defer qcancel()
-	// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
-	for _, info := range builtinHarnesses {
-		_ = api.WithHarness(info.Name).WatchQuota(qctx, true)
+	if !h.Silent() || c.loginActive.Load() > 0 {
+		qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
+		defer qcancel()
+		c.syncQuotaWatch(qctx, true)
 	}
 }
 

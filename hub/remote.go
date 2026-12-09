@@ -45,8 +45,11 @@ func (r *Remote) AccountsFor(harness string) *accounts.Service { return r.tool(h
 // QuotaFor 是这台设备上工具 harness 的额度。
 func (r *Remote) QuotaFor(harness string) *accounts.Quota { return r.tool(harness).quota }
 
-// AccountsSeq 返回账号与额度异步状态变更的累计序号（可在任意 goroutine 调用）。
+// AccountsSeq 返回账号与中转异步状态变更的累计序号（可在任意 goroutine 调用）。
 func (h *Hub) AccountsSeq() uint64 { return h.accountsSeq.Load() }
+
+// QuotaSeq 返回额度快照异步推送的累计序号（可在任意 goroutine 调用）。
+func (h *Hub) QuotaSeq() uint64 { return h.quotaSeq.Load() }
 
 // Remote 是设备 id 的那几样；没有这台、它的「连接」关着、或依赖的本机 Debian 未就绪时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
 func (h *Hub) Remote(id string) *Remote {
@@ -82,7 +85,16 @@ func (h *Hub) Remote(id string) *Remote {
 		name := d.Name()
 		c := core.WithHarness(name)
 		q := accounts.NewQuota(c, usageSource{conn: conn, harness: name}, loop, nil)
-		r.tools[name] = remoteTool{core: c, accounts: accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop), quota: q}
+		svc := accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop)
+		svc.SetOnLoginActive(func(active bool) {
+			if active {
+				conn.loginActive.Add(1)
+			} else {
+				conn.loginActive.Add(-1)
+			}
+			h.syncConnQuotaWatch(conn)
+		})
+		r.tools[name] = remoteTool{core: c, accounts: svc, quota: q}
 	}
 	h.remotes[id] = r
 	return r
@@ -207,6 +219,7 @@ func (h *Hub) options(backend, harness string) coreapi.Options {
 		LeanSteps:  true,
 		StepPatch:  true,
 		Away:       h.effectiveAway(),
+		Silent:     h.silent.Load(),
 	}
 	o.Env, o.CompactPercent = d.CompactEnv(h.Harness(backend, harness).Caps.AutoCompact)
 	return o
@@ -220,7 +233,7 @@ func (h *Hub) ApplyOptions(backend string) {
 		}
 		o := h.options(backend, e.conv.State().Harness)
 		h.RunOnConv(context.Background(), e.id, func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.SetOptions(ctx, o)
+			return conv.SetBaseOptions(ctx, o)
 		}, func(err error) {
 			if err != nil {
 				log.Printf("zeta: 对话的设置没改成：%v", err)

@@ -55,6 +55,7 @@ type convEntry struct {
 	opening       *openAttempt
 	keepAlive     bool
 	closeWhenIdle bool
+	fromActivity  bool
 	unattended    *Unattended
 	handoff       Handoff
 	problem       error

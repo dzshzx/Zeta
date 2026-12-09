@@ -122,7 +122,7 @@ func TestSwarmObserverStandalone(t *testing.T) {
 		reader: func() func(string) *sessionproto.SwarmSnapshot {
 			return func(string) *sessionproto.SwarmSnapshot { return snap }
 		},
-		context:   func() (bool, bool, int) { return true, false, 1 },
+		context:   func() (bool, bool, bool, int) { return true, false, false, 1 },
 		onChanged: func() { changed++ },
 	})
 	defer obs.stopPoll()

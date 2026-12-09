@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -85,9 +86,14 @@ fun SubagentScreen(
         }
         return
     }
+    WatchWhileStarted(
+        conversation,
+        toolUseId,
+        onStart = { conversation.watchSubagent(toolUseId, true) },
+        onStop = { conversation.watchSubagent(toolUseId, false) },
+    )
     DisposableEffect(conversation, toolUseId) {
-        conversation.watchSubagent(toolUseId, true)
-        onDispose { conversation.watchSubagent(toolUseId, false) }
+        onDispose { conversation.clearSubagent(toolUseId) }
     }
     var nested by remember { mutableStateOf<String?>(null) }
     val task =
@@ -100,6 +106,7 @@ fun SubagentScreen(
     }
     val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
     val context = LocalContext.current
+    val log = whileStarted { conversation.subagent(toolUseId) } ?: ConvSubagent(toolUseId)
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
@@ -119,12 +126,13 @@ fun SubagentScreen(
             },
     ) {
         SubagentPage(
-            conversation.subagent(toolUseId) ?: ConvSubagent(toolUseId),
+            log,
             onBack,
             onOpenSubagent = { nested = it },
             modelName = models::idName,
             onRetry = {
-                // 重新订阅：中枢收到开始看就重读一遍记录，页面先回到「正在读取」
+                // 重新订阅：清空本地旧结果让页面立即回到「正在读取」，再请中枢重读一遍记录
+                conversation.clearSubagent(toolUseId)
                 conversation.watchSubagent(toolUseId, false)
                 conversation.watchSubagent(toolUseId, true)
             },

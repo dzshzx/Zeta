@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.widget.Toast
 import com.dzshzx.zeta.core.diag.DiagLevel
@@ -369,6 +370,9 @@ internal constructor(
             displayName = deviceName,
         )
 
+    private fun isScreenInteractive(): Boolean =
+        app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+
     private fun buildHubInitConfig(): HubInitConfig {
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
@@ -383,6 +387,7 @@ internal constructor(
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
             away = !conversationsProvider().foreground,
+            silent = !isScreenInteractive(),
             phoneConfig = phoneSpec,
         )
     }
@@ -392,16 +397,26 @@ internal constructor(
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action != Intent.ACTION_SCREEN_OFF) return
-                    platformProvider().phoneHost.sleepIdleScreens()
-                    releaseIdleBrowser()
+                    when (intent.action) {
+                        Intent.ACTION_SCREEN_OFF -> {
+                            platformProvider().phoneHost.sleepIdleScreens()
+                            releaseIdleBrowser()
+                            hubBridge?.sessions?.setSilent(true)
+                            platformProvider().turnEvents.activityChanged()
+                        }
+                        Intent.ACTION_SCREEN_ON -> {
+                            hubBridge?.sessions?.setSilent(false)
+                            platformProvider().turnEvents.activityChanged()
+                        }
+                    }
                 }
             }
-        app.registerReceiver(
-            receiver,
-            IntentFilter(Intent.ACTION_SCREEN_OFF),
-            Context.RECEIVER_NOT_EXPORTED,
-        )
+        val filter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+        app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         screenOffReceiver = receiver
     }
 

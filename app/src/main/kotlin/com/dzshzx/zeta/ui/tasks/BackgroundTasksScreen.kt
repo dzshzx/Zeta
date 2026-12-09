@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +42,7 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
@@ -446,14 +446,16 @@ private fun TaskDetail(
     onOpenConversation: () -> Unit,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
-    // 详情开着时请核心推输出（变了才推，任务结束后核心读完最后一次就不再问），关了就停；子代理读不了输出，不看
+    // 详情可见时请核心推输出（变了才推，任务结束后核心读完最后一次就不再问），退后台或关闭时停止订阅；子代理读不了输出，不看
     if (task.readable) {
-        DisposableEffect(conversation, task.id) {
-            conversation.watchTaskOutput(task.id, true)
-            onDispose { conversation.watchTaskOutput(task.id, false) }
-        }
+        WatchWhileStarted(
+            conversation,
+            task.id,
+            onStart = { conversation.watchTaskOutput(task.id, true) },
+            onStop = { conversation.watchTaskOutput(task.id, false) },
+        )
     }
-    val output = conversation.tasks.outputs[task.id]
+    val output = whileStarted { conversation.tasks.outputs[task.id] }
     MiuixPage(
         title = TaskLabels.page(task),
         onBack = onBack,

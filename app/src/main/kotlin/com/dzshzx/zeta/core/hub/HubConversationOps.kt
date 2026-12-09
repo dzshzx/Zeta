@@ -94,6 +94,8 @@ internal constructor(
     private var extrasFallback: Runnable? = null
 
     private var watchingCount: Int = 0
+    private val watchLiveCounts = IdentityHashMap<Conversation, Int>()
+    private val activeDetailWatchers = IdentityHashMap<Conversation, MutableSet<String>>()
     private var sentWatching: Pair<Long, Boolean>? = null
 
     private val phoneBridge =
@@ -719,6 +721,7 @@ internal constructor(
 
     fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
         if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
+        updateDetailWatch(conversation, "task:$taskId", watching)
         submitConvWrite(conversation) { client ->
             val convId = optionalConvId(conversation)
             client.call(
@@ -736,6 +739,7 @@ internal constructor(
 
     fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
         if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
+        updateDetailWatch(conversation, "subagent:$toolUseId", watching)
         submitConvWrite(conversation) { client ->
             val convId = optionalConvId(conversation)
             client.call(
@@ -752,6 +756,7 @@ internal constructor(
     }
 
     fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") {
+        updateDetailWatch(conversation, "swarm", watching)
         if (watching) {
             watchedSwarm = conversation
             watchedSwarmMember = member
@@ -779,6 +784,7 @@ internal constructor(
     }
 
     fun watchAgentTree(conversation: Conversation, on: Boolean, nodeId: String = "") {
+        updateDetailWatch(conversation, "agent_tree", on)
         if (on) {
             watchedAgentTree = conversation
             watchedAgentTreeNodeId = nodeId
@@ -836,6 +842,27 @@ internal constructor(
         }
     }
 
+    private fun updateDetailWatch(conversation: Conversation, key: String, on: Boolean) {
+        synchronized(mapLock) {
+            if (on) {
+                activeDetailWatchers.getOrPut(conversation) { HashSet() }.add(key)
+            } else {
+                val set = activeDetailWatchers[conversation]
+                if (set != null) {
+                    set.remove(key)
+                    if (set.isEmpty()) activeDetailWatchers.remove(conversation)
+                }
+            }
+        }
+    }
+
+    /** 报告 [conversation] 当前是否正在被悬浮/助理实时观看或处于活跃详情页订阅中。 */
+    fun isConversationWatched(conversation: Conversation): Boolean =
+        synchronized(mapLock) {
+            (watchLiveCounts[conversation] ?: 0) > 0 ||
+                !activeDetailWatchers[conversation].isNullOrEmpty()
+        }
+
     val isWatchingLive: Boolean
         get() = synchronized(mapLock) { watchingCount > 0 }
 
@@ -843,6 +870,10 @@ internal constructor(
         val changed =
             synchronized(mapLock) {
                 val before = watchingCount > 0
+                val prevConv = watchLiveCounts[conversation] ?: 0
+                val nextConv = (prevConv + if (watching) 1 else -1).coerceAtLeast(0)
+                if (nextConv == 0) watchLiveCounts.remove(conversation)
+                else watchLiveCounts[conversation] = nextConv
                 watchingCount = (watchingCount + if (watching) 1 else -1).coerceAtLeast(0)
                 before != (watchingCount > 0)
             }

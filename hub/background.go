@@ -144,8 +144,9 @@ func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Ac
 		}
 		listed := h.listed(id, sid)
 		h.openConv(openRequest{
-			foreground: false,
-			backend:    id,
+			foreground:    false,
+			closeWhenIdle: true,
+			backend:       id,
 			session: hostlink.Session{
 				Backend: id,
 				ID:      sid,

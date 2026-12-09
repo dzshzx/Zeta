@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -34,10 +35,15 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 			}
 			return convs.Manager.LookupByHostKey(hostKey, providerClient)
 		},
+		SyncHostClients: func(hostKey string, clients []string) {
+			_, _ = e.HostManager().UpdateMeta(hostKey, host.MetaPatch{PhoneClients: &clients})
+		},
 	})
 	convs = sessions.NewConversations(e, quota, sessions.PhoneHooks{
 		ReplyStarted: phone.OnReplyStarted,
 		Cancel:       phone.OnCancel,
+		HostExited:   phone.OnHostExited,
+		AdoptHosted:  phone.AdoptHosted,
 	})
 	m.Handle("conv.", convs)
 	m.Handle("phone.", phone)
@@ -58,6 +64,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 
 	accts := acctrpc.Handler{Resolver: harness.AccountsResolver(e), Quota: quota}
 	m.HandleAsync("accounts.", accts)
+	m.Handle("quota.watch", accts)
 	m.HandleAsync("quota.", accts)
 
 	cfgStore := configrpc.NewStoreFor(e.Home, e.Name, func(h harnessdef.Harness, home string) claudecfg.RelayOps {

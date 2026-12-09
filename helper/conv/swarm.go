@@ -80,7 +80,7 @@ type swarmHost struct {
 	poll        PollConfig
 	session     func() string
 	reader      func() func(string) *sessionproto.SwarmSnapshot
-	context     func() (hasProc, busy bool, holderCount int)
+	context     func() (hasProc, busy, allAway bool, holderCount int)
 	holderName  func(client int) (string, bool)
 	send        Send
 	onChanged   func()
@@ -111,7 +111,7 @@ func (s *swarmObserver) workingAgentIDs() []string {
 	if s.state == nil || s.host.context == nil {
 		return nil
 	}
-	hasProc, _, _ := s.host.context()
+	hasProc, _, _, _ := s.host.context()
 	if !hasProc || s.state.WorkingCount == 0 {
 		return nil
 	}
@@ -225,16 +225,31 @@ func (s *swarmObserver) workingCount() int {
 	if s.state == nil || s.host.context == nil {
 		return 0
 	}
-	hasProc, _, _ := s.host.context()
+	hasProc, _, _, _ := s.host.context()
 	if !hasProc {
 		return 0
 	}
 	return s.state.WorkingCount
 }
 
+// wakeFromAway 在客户端切回前台时立即恢复协同工作板磁盘刷新与轮询。
+func (s *swarmObserver) wakeFromAway() {
+	if s.host.session == nil || s.host.reader == nil || s.host.context == nil {
+		return
+	}
+	if s.host.session() == "" || s.host.reader() == nil {
+		return
+	}
+	_, _, allAway, _ := s.host.context()
+	if allAway || s.state == nil {
+		return
+	}
+	s.readAsync()
+}
+
 // pollInterval 返回当前应采用的 swarm 磁盘轮询间隔：
 // 有看板订阅者时用看板高频间隔；否则在磁盘已有 swarm 记录且进程存活或有客户端看着时用低频间隔，
-// 其中有客户端拿着、没有成员在干活、协调者也没在回答时再放慢到空闲间隔；其余情况停轮询。
+// 其中没有成员在干活、协调者也没在回答时，全员退后台则暂停轮询，前台持有者则放慢到空闲间隔；其余情况停轮询。
 // 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
 func (s *swarmObserver) pollInterval() (time.Duration, bool) {
 	if s.host.session == nil || s.host.reader == nil || s.host.context == nil {
@@ -246,12 +261,17 @@ func (s *swarmObserver) pollInterval() (time.Duration, bool) {
 	if len(s.watchers) > 0 {
 		return firstPositive(s.host.poll.SwarmWatch, s.host.poll.Swarm, defaultSwarmWatchPoll), true
 	}
-	hasProc, busy, holders := s.host.context()
+	hasProc, busy, allAway, holders := s.host.context()
 	if s.state == nil || (!hasProc && holders == 0) {
 		return 0, false
 	}
-	if holders > 0 && !busy && s.workingCount() == 0 {
-		return firstPositive(s.host.poll.SwarmIdle, defaultSwarmIdlePoll), true
+	if !busy && s.workingCount() == 0 {
+		if allAway {
+			return 0, false
+		}
+		if holders > 0 {
+			return firstPositive(s.host.poll.SwarmIdle, defaultSwarmIdlePoll), true
+		}
 	}
 	return firstPositive(s.host.poll.Swarm, defaultSwarmPoll), true
 }

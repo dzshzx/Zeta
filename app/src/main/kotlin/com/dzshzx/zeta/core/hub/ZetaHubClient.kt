@@ -224,11 +224,14 @@ class ZetaHubClient(
             }
     }
 
-    /** 通知中枢界面是否在后台及是否有后台观察者（悬浮胶囊/数字助理面板）正在观看流式输出。 */
-    override fun setAway(away: Boolean, watching: Boolean) {
+    /** 通知中枢界面是否在后台、是否有后台观察者（悬浮胶囊/数字助理面板）及屏幕是否息屏静默。 */
+    override fun setAway(away: Boolean, watching: Boolean, silent: Boolean?) {
         call(
             "away",
-            HubWireJson.encodeObject(AwayParamsWire.serializer(), AwayParamsWire(away, watching)),
+            HubWireJson.encodeObject(
+                AwayParamsWire.serializer(),
+                AwayParamsWire(away, watching, silent),
+            ),
         )
     }
 

@@ -370,7 +370,11 @@ func (c *Conversation) closeProcess(end bool) {
 	p.dropUnanswered()
 	c.abortRewind(errClosed.Msg)
 	if end {
+		key := p.link.Key()
 		p.link.Stop()
+		if key != "" && c.deps.Coord.PhoneHostExited != nil {
+			c.deps.Coord.PhoneHostExited(key)
+		}
 	} else {
 		p.link.Leave()
 	}
@@ -422,6 +426,9 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	if e.Reason == host.ReasonReleased || e.Reason == host.ReasonHeldElsewhere {
 		c.handedAway(e.Reason == host.ReasonReleased)
 		return
+	}
+	if key := p.link.Key(); key != "" && c.deps.Coord.PhoneHostExited != nil {
+		c.deps.Coord.PhoneHostExited(key)
 	}
 	wasBusy := c.busy
 	c.recallAllUnopened()

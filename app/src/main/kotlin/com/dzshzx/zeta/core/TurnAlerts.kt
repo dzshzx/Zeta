@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -22,12 +23,16 @@ interface TurnEvents {
     /** [conversation] 这一轮就要结束，[text] 是停留的那一句（“已完成”）。 */
     fun turnEnding(conversation: Conversation, text: String)
 
-    /** [conversation] 这一轮结束了：[stopped] 是用户叫停的，[text] 是结束的那一句，[preview] 是回复（或失败提示）的纯文本开头。 */
+    /**
+     * [conversation] 这一轮结束了：[stopped] 是用户叫停的，[text] 是结束的那一句，[preview] 是回复（或失败提示）的纯文本开头，[answer]
+     * 是本轮最终回答正文。
+     */
     fun turnFinished(
         conversation: Conversation,
         stopped: Boolean,
         text: String = Strings.coreTurnDone(),
         preview: String = "",
+        answer: String = "",
     )
 
     /** [conversation] 等用户回答的请求变了。 */
@@ -38,6 +43,9 @@ interface TurnEvents {
 
     /** 活跃对话、环境维护或手机工具状态发生变化，需刷新保活与焦点状态。 */
     fun activityChanged() {}
+
+    /** [conversation] 当前是否正在悬浮胶囊或结果卡片中展示，延迟回收时需排除。 */
+    fun isRetainedByOverlay(conversation: Conversation): Boolean = false
 }
 
 /**
@@ -140,6 +148,7 @@ internal constructor(
         stopped: Boolean,
         text: String,
         preview: String,
+        answer: String,
     ) {
         val showed =
             offerResultCard(
@@ -161,7 +170,7 @@ internal constructor(
                 preview = preview,
             )
         applyCompleted(action)
-        if (!stopped) autoRead(conversation)
+        if (!stopped) autoRead(conversation, answer)
     }
 
     /** 对话等着的请求变了（来了一个、处理掉了、Claude Code 撤回了、进程没了）：统一经协调器刷新焦点与响铃状态。 */
@@ -221,6 +230,10 @@ internal constructor(
         return fetchedSync
     }
 
+    override fun isRetainedByOverlay(conversation: Conversation): Boolean =
+        (overlayFocus as? ConversationFocus)?.conversation === conversation ||
+            resultCard?.conversation === conversation
+
     private fun snapshot(): FocusSnapshot {
         val capsuleVisible = OverlayBridge.capsuleBounds != null
         val capsuleKey =
@@ -244,6 +257,7 @@ internal constructor(
                 )
             }
         val phoneHost = phoneHostProvider()
+        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
         return FocusSnapshot(
             conversations = statuses,
             environmentWorking = isEnvironmentWorking(),
@@ -252,6 +266,7 @@ internal constructor(
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
             watchingKey = watchingKey,
+            interactive = interactive,
             monoNowMs = SystemClock.elapsedRealtime(),
             wallNowMs = System.currentTimeMillis(),
         )
@@ -355,15 +370,19 @@ internal constructor(
         carded == conversation.openKey
 
     /** 开了“回答自动朗读”时，正显示着的对话这一轮以回答收尾就念出来（出错、停在工具步骤上的不念）。 定时任务起的对话不念：用户多半不在跟前。 */
-    private fun autoRead(conversation: Conversation) {
+    private fun autoRead(conversation: Conversation, eventAnswer: String = "") {
         if (
             !settings.autoReadAnswers ||
                 conversation !== conversations.current ||
                 conversation.unattended != null
         )
             return
-        val answer = conversation.items.lastOrNull() as? AnswerItem ?: return
-        if (answer.text.isNotBlank()) ReadAloud.speak(app, answer.id, answer.text)
+        val localAnswer = conversation.items.lastOrNull() as? AnswerItem
+        val text = eventAnswer.ifBlank { localAnswer?.text.orEmpty() }
+        if (text.isBlank()) return
+        val readId =
+            localAnswer?.id ?: "turn:${conversation.openKey}:${SystemClock.elapsedRealtime()}"
+        ReadAloud.speak(app, readId, text)
     }
 
     /** 有对话在回答时按协调器给的间隔刷新当前步骤（步骤文字变化不会触发活动回调）。 */

@@ -45,8 +45,10 @@ type Options struct {
 	ImageRefs bool `json:"image_refs,omitempty"`
 	// ItemAppend：推来的 conv.items 对流式增长的文本/思考只发追加增量（append），避免重发整条全文。
 	ItemAppend bool `json:"item_append,omitempty"`
-	// Away：这个客户端当前不在前台观看对话；所有持有者都 Away 时，核心放宽流式推送间隔并暂停磁盘实时用量轮询。
+	// Away：这个客户端当前不在前台观看对话；单个客户端 Away 时独立按 2 秒节流推送，全部持有者都 Away/Silent 时暂停磁盘实时用量与空闲轮询。
 	Away bool `json:"away,omitempty"`
+	// Silent：这个客户端当前处于息屏静默态，暂停推送 conv.items 流式增量与非紧急 conv.state，仅即时放行关键状态与 turnFinished，切回时整份补齐。
+	Silent bool `json:"silent,omitempty"`
 	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
 	LeanSteps bool `json:"lean_steps,omitempty"`
 	// StepPatch：工作组内已有步骤变更或追加新步骤时，通过 step_patch 仅下发变化的单步而非整组重推。

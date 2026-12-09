@@ -26,6 +26,7 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -61,10 +62,12 @@ fun AgentTreeBoardScreen(
     var nodeFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
     var openedNode by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(conversation) {
-        conversation.watchAgentTree(true, nodeId = nodeFilter)
-        onDispose { conversation.watchAgentTree(false) }
-    }
+    WatchWhileStarted(
+        conversation,
+        onStart = { conversation.watchAgentTree(true, nodeId = nodeFilter) },
+        onStop = { conversation.watchAgentTree(false) },
+    )
+    DisposableEffect(conversation) { onDispose { conversation.clearAgentTreeBoard() } }
 
     val liveBoard = whileStarted { conversation.agentTreeBoard }
     val board =

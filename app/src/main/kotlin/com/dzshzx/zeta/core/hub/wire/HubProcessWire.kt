@@ -46,7 +46,12 @@ internal data class PhoneSetConfigParamsWire(
 )
 
 /** `away` RPC 参数。 */
-@Serializable internal data class AwayParamsWire(val away: Boolean, val watching: Boolean)
+@Serializable
+internal data class AwayParamsWire(
+    val away: Boolean,
+    val watching: Boolean,
+    val silent: Boolean? = null,
+)
 
 /** `state.delta` RPC 参数（`since` 始终显式写出，包括 `0`）。 */
 @Serializable internal data class StateDeltaParamsWire(val since: Long, val cursor: String? = null)
@@ -65,6 +70,7 @@ internal data class InitParamsWire(
     @SerialName("timezone") val timeZone: String = "",
     @SerialName("track_running") val trackRunning: Boolean? = null,
     val away: Boolean = false,
+    val silent: Boolean = false,
     val phone: Boolean = false,
     @SerialName("phone_tools") val phoneTools: List<JsonElement> = emptyList(),
     @SerialName("phone_instructions") val phoneInstructions: String = "",

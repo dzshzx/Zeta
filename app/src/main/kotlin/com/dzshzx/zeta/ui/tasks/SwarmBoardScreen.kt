@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -63,10 +64,12 @@ fun SwarmBoardScreen(
     var memberFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
     var openedMember by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(conversation) {
-        conversation.watchSwarm(true, member = memberFilter)
-        onDispose { conversation.watchSwarm(false) }
-    }
+    WatchWhileStarted(
+        conversation,
+        onStart = { conversation.watchSwarm(true, member = memberFilter) },
+        onStop = { conversation.watchSwarm(false) },
+    )
+    DisposableEffect(conversation) { onDispose { conversation.clearSwarmBoard() } }
 
     val liveBoard = whileStarted { conversation.swarmBoard }
     val board = liveBoard ?: fallbackSwarmPage(conversation.swarm)

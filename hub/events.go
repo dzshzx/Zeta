@@ -357,6 +357,9 @@ func (h *Hub) reapIfIdle(convID string) {
 	if e == nil || e.keepAlive || !e.closeWhenIdle || e.conv == nil || isConvActive(e.conv) {
 		return
 	}
+	if e.fromActivity && h.trackRunning && h.activityInProgress(e.backend, e.sessionID()) {
+		return
+	}
 	h.convs.remove(convID)
 	h.closeConv(e.conv, nil)
 }

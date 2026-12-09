@@ -737,4 +737,91 @@ class FocusCoordinatorTest {
         assertEquals("session-9", rekeyedLive.key)
         assertEquals(50_000L, rekeyedLive.startedAt)
     }
+
+    @Test
+    fun nonInteractiveFreezesProgressAndStopsTicksWithoutBreakingWaitingOrCompletion() {
+        val coordinator = FocusCoordinator()
+
+        // 亮屏退后台建立初始超级岛进度
+        val awake =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", step = Step("读文件", StepKind.TOOL))),
+                    interactive = true,
+                    monoNowMs = 1_000L,
+                    wallNowMs = 50_000L,
+                ),
+            )
+        val initialProgress = awake.service.focus as AgentFocus.Progress
+        assertEquals("读文件", initialProgress.live.text)
+        assertEquals(FocusCoordinator.BACKGROUND_TICK_MS, awake.liveTickDelayMs)
+
+        // 息屏（即使胶囊标志仍为真且步骤变化）：保持原 Progress 冻结，停掉 liveTick 与 progressFlush
+        val screenOff =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", step = Step("改代码", StepKind.TOOL))),
+                    capsuleVisible = true,
+                    interactive = false,
+                    monoNowMs = 10_000L,
+                    wallNowMs = 59_000L,
+                ),
+            )
+        assertEquals(initialProgress, screenOff.service.focus)
+        assertNull(screenOff.liveTickDelayMs)
+        assertNull(screenOff.progressFlushDelayMs)
+
+        // 息屏期间到来等待确认：必须正常切换为 Waiting 且响铃，不滞留冻结进度
+        val waitingWhileOff =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "c1",
+                                step = Step("改代码", StepKind.TOOL),
+                                pending = questionPrompt("q-off"),
+                            ),
+                        ),
+                    interactive = false,
+                    monoNowMs = 11_000L,
+                    wallNowMs = 60_000L,
+                ),
+            )
+        val waitingFocus = waitingWhileOff.service.focus as AgentFocus.Waiting
+        assertEquals("q-off", waitingFocus.requestId)
+        assertFalse(waitingFocus.silent)
+        assertNull(waitingWhileOff.liveTickDelayMs)
+        assertNull(waitingWhileOff.progressFlushDelayMs)
+
+        // 确认处理完后亮屏：立即恢复最新步骤与后台轮询
+        val woke =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", step = Step("跑测试", StepKind.TOOL))),
+                    interactive = true,
+                    monoNowMs = 12_000L,
+                    wallNowMs = 61_000L,
+                ),
+            )
+        val wokeProgress = woke.service.focus as AgentFocus.Progress
+        assertEquals("跑测试", wokeProgress.live.text)
+        assertEquals(FocusCoordinator.BACKGROUND_TICK_MS, woke.liveTickDelayMs)
+
+        // 息屏期间轮次结束：正常发出完成通知
+        val completed =
+            coordinator.onTurnFinished(
+                snapshot = FocusSnapshot(conversations = emptyList(), interactive = false),
+                conversationKey = "c1",
+                title = "任务",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "已完成",
+                preview = "全部改完",
+            )
+        assertTrue(completed is CompletedNoticeAction.Post)
+        assertEquals("全部改完", (completed as CompletedNoticeAction.Post).text)
+    }
 }

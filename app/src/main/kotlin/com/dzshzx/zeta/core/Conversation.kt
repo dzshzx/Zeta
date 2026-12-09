@@ -831,10 +831,14 @@ class Conversation(
     /** 子代理查看页要看的那个子代理此刻的样子；还没推来时为 null。可观察。 */
     fun subagent(toolUseId: String): ConvSubagent? = subagents[toolUseId]
 
-    /** 查看页开着（[watching]）时订阅这个子代理的记录，关了就停。 */
+    /** 查看页可见（[watching]）时订阅或暂停这个子代理的远端推送；离开页面再调用 [clearSubagent] 清理本地缓存。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
-        if (!watching) subagents = subagents - toolUseId
         hubBridge?.watchSubagent(this, toolUseId, watching)
+    }
+
+    /** 离开子代理查看页或重试重读时清理本地缓存。 */
+    fun clearSubagent(toolUseId: String) {
+        subagents = subagents - toolUseId
     }
 
     /** 看着的子代理有了变化。 */
@@ -842,16 +846,24 @@ class Conversation(
         main.post { subagents = subagents + (subagent.toolUseId to subagent) }
     }
 
-    /** 看板开着（[watching]）时订阅协同工作板推送，关了就停。 */
+    /** 看板可见（[watching]）时订阅或暂停协同工作板远端推送；离开页面再调用 [clearSwarmBoard] 清理本地缓存。 */
     fun watchSwarm(watching: Boolean, member: String = "") {
-        if (!watching) swarmBoard = null
         hubBridge?.watchSwarm(this, watching, member)
     }
 
-    /** 看板开着（[on]）时订阅多代理执行树推送，关了就停。 */
+    /** 离开协同工作板页面时清理本地缓存快照。 */
+    fun clearSwarmBoard() {
+        swarmBoard = null
+    }
+
+    /** 看板可见（[on]）时订阅或暂停多代理执行树远端推送；离开页面再调用 [clearAgentTreeBoard] 清理本地缓存。 */
     fun watchAgentTree(on: Boolean, nodeId: String = "") {
-        if (!on) agentTreeBoard = null
         hubBridge?.watchAgentTree(this, on, nodeId)
+    }
+
+    /** 离开多代理执行树页面时清理本地缓存快照。 */
+    fun clearAgentTreeBoard() {
+        agentTreeBoard = null
     }
 
     /** 按节点筛选刷新多代理执行树看板快照（空串表示全部）。 */

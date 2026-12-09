@@ -38,6 +38,7 @@ internal object NoOpTurnEvents : TurnEvents {
         stopped: Boolean,
         text: String,
         preview: String,
+        answer: String,
     ) = Unit
 
     override fun sessionChanged(from: String, to: String) = Unit
@@ -93,13 +94,12 @@ internal constructor(
 
     private var shown by mutableStateOf(false)
 
-    /** 界面是否正在显示（可观察）。切到后台时闲置对话按延迟释放。 */
+    /** 界面是否正在显示（可观察）。切到后台时普通闲置前台对话不主动释放，由中枢按 away 关闭空闲远端连接。 */
     var foreground: Boolean
         get() = shown
         set(value) {
             shown = value
             onForegroundChanged(value)
-            if (!value) retireWhenIdle(current)
             turnEvents.watchChanged()
         }
 
@@ -112,6 +112,9 @@ internal constructor(
     /** 正在被后台运行（定时任务、通知触发、数字助理等）观察的对话及其监听集合。 */
     private val backgroundObservers =
         IdentityHashMap<Conversation, MutableList<BackgroundRunObserver>>()
+
+    /** 每个对话当前排期的延迟回收任务，重复触发时先取消旧任务避免堆积。 */
+    private val retireTasks = IdentityHashMap<Conversation, Runnable>()
 
     /** Zeta 手上的全部对话：当前对话在前，随后是切到后台仍在跑的对话（可观察）。 */
     val liveConversations: List<Conversation>
@@ -536,7 +539,7 @@ internal constructor(
         answer: String = "",
     ) {
         retireWhenIdle(conversation)
-        turnEvents.turnFinished(conversation, stopped, text, preview)
+        turnEvents.turnFinished(conversation, stopped, text, preview, answer)
         notifyBackgroundObservers(conversation) { it.onTurnFinished(stopped, text, answer) }
         if (conversation.backend !in deviceSettings.listedBackends) return
         if (conversation.sessionId == null) sessionListProvider()?.refresh()
@@ -544,20 +547,32 @@ internal constructor(
 
     fun onBackgroundTasksDone(conversation: Conversation) = retireWhenIdle(conversation)
 
+    private fun shouldRetire(conversation: Conversation): Boolean {
+        if (conversation === current || isWatching(conversation) || conversation.active) {
+            return false
+        }
+        if (convOps?.isConversationWatched(conversation) == true) return false
+        if (turnEvents.isRetainedByOverlay(conversation)) return false
+        return true
+    }
+
     private fun retireWhenIdle(conversation: Conversation) {
-        main.postDelayed(
-            {
-                if (!isWatching(conversation) && !conversation.active) {
-                    if (conversation !== current) parked.remove(conversation)
-                    conversation.leave()
-                    phoneRegistry.prune()
-                }
-            },
-            RETIRE_DELAY_MS,
-        )
+        retireTasks.remove(conversation)?.let { main.removeCallbacks(it) }
+        if (conversation === current) return
+        val task = Runnable {
+            retireTasks.remove(conversation)
+            if (shouldRetire(conversation)) {
+                parked.remove(conversation)
+                conversation.leave()
+                phoneRegistry.prune()
+            }
+        }
+        retireTasks[conversation] = task
+        main.postDelayed(task, RETIRE_DELAY_MS)
     }
 
     fun onPendingChanged(conversation: Conversation) {
+        retireWhenIdle(conversation)
         turnEvents.pendingChanged(conversation)
         notifyBackgroundObservers(conversation) { it.onPendingChanged() }
     }

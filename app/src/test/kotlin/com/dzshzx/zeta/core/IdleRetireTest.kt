@@ -10,7 +10,6 @@ import com.dzshzx.zeta.shots.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -93,17 +92,15 @@ class IdleRetireTest {
             assertTrue("到点时又回来看着了，不放", runtime.conversations.current.isProcessAlive)
 
             runtime.conversations.foreground = false
-            elapse(limit - 1_000)
-            assertTrue("切出去一会儿还拿着", runtime.conversations.current.isProcessAlive)
-            elapse(1_001)
-            assertFalse("切到后台、闲着，几秒后就放开", runtime.conversations.current.isProcessAlive)
+            elapse(limit * 2)
+            assertTrue("普通闲置前台对话切后台不误杀", runtime.conversations.current.isProcessAlive)
         } finally {
             runtime.host.shutdown()
         }
     }
 
     @Test
-    fun answeringCurrentWaitsForTheTurnToEnd() {
+    fun answeringCurrentIsNotRetiredAfterTurnEndsWhileCurrent() {
         val (runtime, transport) = newRuntime()
         try {
             val convId = liveCurrent(runtime, transport)
@@ -116,10 +113,8 @@ class IdleRetireTest {
             pushConv(transport, convId, process = true, busy = false)
             awaitCore { !runtime.conversations.current.busy }
             runtime.conversations.onTurnFinished(runtime.conversations.current)
-            elapse(limit - 1_000)
-            assertTrue("从这一轮结束时算起", runtime.conversations.current.isProcessAlive)
-            elapse(1_001)
-            assertFalse(runtime.conversations.current.isProcessAlive)
+            elapse(limit * 2)
+            assertTrue("仍是前台当前对话时，后台一轮结束不误释放", runtime.conversations.current.isProcessAlive)
         } finally {
             runtime.host.shutdown()
         }

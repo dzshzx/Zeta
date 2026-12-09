@@ -64,6 +64,8 @@ internal constructor(
 
     fun refresh() = submitRpc("refresh")
 
+    @Volatile private var silentState: Boolean = false
+
     fun setAway(away: Boolean) {
         if (away && runtime.binding.running == null) return
         if (runtime.closed.get()) return
@@ -71,7 +73,30 @@ internal constructor(
             if (runtime.closed.get()) return@executeOnControl
             val client = runtime.ensureReadyClient("sessions") ?: return@executeOnControl
             val watching = isWatchingLive()
-            runCatching { client.setAway(away = away, watching = watching) }
+            runCatching { client.setAway(away = away, watching = watching, silent = silentState) }
+                .onFailure { err ->
+                    handleRpcFailure(
+                        client,
+                        "away",
+                        err,
+                        notifyOnError = false,
+                        resyncOnError = false,
+                    )
+                }
+        }
+    }
+
+    fun setSilent(silent: Boolean) {
+        silentState = silent
+        if (runtime.closed.get()) return
+        if (runtime.binding.running == null) return
+        runtime.executeOnControl {
+            if (runtime.closed.get()) return@executeOnControl
+            val client = runtime.binding.running ?: return@executeOnControl
+            val watching = isWatchingLive()
+            runCatching {
+                client.setAway(away = !isForeground(), watching = watching, silent = silent)
+            }
                 .onFailure { err ->
                     handleRpcFailure(
                         client,

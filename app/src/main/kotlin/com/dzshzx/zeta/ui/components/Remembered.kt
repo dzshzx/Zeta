@@ -3,9 +3,11 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -16,6 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.WallClock
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
 /** 记住最后一个非空值：对话框、页面退场动画期间内容还在，不会先变空再消失。 */
@@ -57,6 +60,33 @@ fun <T> whileStarted(read: () -> T): T {
 
 /** [whileStarted] 记下的最后一份：普通字段，不是快照状态，看不见时不读 [read] 就不订阅它的变化。 */
 private class LastValue<T>(var value: T)
+
+/**
+ * 随界面可见生命周期（至少 STARTED）配对执行订阅与暂停：进入前台调用 [onStart]，退到后台或离开组合时调用 [onStop]。 回调经 [rememberUpdatedState]
+ * 包装，筛选词等非键状态变化后下次回到前台按最新回调恢复订阅；通过 [key] 隔离不同订阅目标，避免切换键时误用新回调取消旧目标。
+ */
+@Composable
+fun WatchWhileStarted(
+    vararg keys: Any?,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    key(keys.toList()) {
+        val currentOnStart by rememberUpdatedState(onStart)
+        val currentOnStop by rememberUpdatedState(onStop)
+        LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                currentOnStart()
+                try {
+                    awaitCancellation()
+                } finally {
+                    currentOnStop()
+                }
+            }
+        }
+    }
+}
 
 /** 按 [style] 排一行字的高度：图标、记号放在这么高的框里居中，就对着第一行字的中线。量的是一个中文字（中文字形比拉丁字母高，取高的那个）， 只跟样式走，文字变了不用重量。 */
 @Composable

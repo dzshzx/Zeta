@@ -150,6 +150,8 @@ type initParams struct {
 	PhoneInstructions string                  `json:"phone_instructions"`
 	// Away：起来时界面就不在眼前（应用在后台被拉起），先不订阅会话列表，见 hub.SetAway。
 	Away bool `json:"away"`
+	// Silent：起来时屏幕已息屏，先进入静默态，见 hub.SetSilent。
+	Silent bool `json:"silent"`
 }
 
 type (
@@ -348,6 +350,7 @@ func (s *server) handleInit(r request) {
 		KeyStore:     androidKeyStore{s},
 		TrackRunning: trackRunning,
 		Away:         p.Away,
+		Silent:       p.Silent,
 		Changed: func() {
 			if cur := coreRef.Load(); cur != nil {
 				_ = s.send(changedMsg{Type: "changed", Seq: cur.Seq()})

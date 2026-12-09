@@ -94,6 +94,11 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 		}
 	}
 	h.openRunningFromActivity(id, sessions)
+	for _, e := range h.convs.forBackend(id) {
+		if e.closeWhenIdle {
+			h.reapIfIdle(e.id)
+		}
+	}
 }
 
 // showing：聊天窗格正开着设备 backend 上的会话 session。

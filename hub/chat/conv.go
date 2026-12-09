@@ -152,6 +152,8 @@ type Turn struct {
 	Code string `json:"code"`
 	// Preview 是本轮回答（或失败提示）的纯文本开头预览，用于完成通知正文。
 	Preview string `json:"preview,omitempty"`
+	// Answer 是核心在 conv.turn(finished) 附带的本轮最终回答正文，供息屏静默未拉取 conv.items 的客户端使用。
+	Answer string `json:"answer,omitempty"`
 }
 
 // Said 是结局那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
@@ -557,7 +559,7 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		c.mu.Lock()
 		c.turnRunning = true
 		if fn != nil || needFallbackPreview {
-			answer = lastAnswerText(c.items)
+			answer = cmp.Or(t.Answer, lastAnswerText(c.items))
 		}
 		if needFallbackPreview && answer != "" {
 			src := answer

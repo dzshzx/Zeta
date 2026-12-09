@@ -73,6 +73,7 @@ type deltaCursor struct {
 	Tomb      uint64                `json:"tb,omitempty"`
 	Side      uint64                `json:"sd,omitempty"`
 	Acct      uint64                `json:"ac,omitempty"`
+	Quota     uint64                `json:"qt,omitempty"`
 	DraftsRow uint64                `json:"dr,omitempty"`
 	Convs     map[string]convCursor `json:"cv,omitempty"`
 }
@@ -111,6 +112,7 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	tombHead := h.TombstoneHead()
 	sideHead := c.sidebar.headSeq()
 	acctSeq := c.accountsSeqValue()
+	quotaSeq := h.QuotaSeq()
 	busySend := c.busySendRev
 	draftsRow := c.draftsRowRev
 
@@ -123,6 +125,7 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 		Tomb:      tombHead,
 		Side:      sideHead,
 		Acct:      acctSeq,
+		Quota:     quotaSeq,
 		DraftsRow: draftsRow,
 	}
 
@@ -228,7 +231,7 @@ func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed 
 	if len(removed) > 0 {
 		d.RemovedConvIDs = removed
 	}
-	if next.Acct != prev.Acct {
+	if next.Acct != prev.Acct || next.Quota != prev.Quota {
 		d.AccountsChanged = true
 	}
 }
