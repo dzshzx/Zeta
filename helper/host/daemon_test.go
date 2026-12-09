@@ -673,6 +673,7 @@ func TestStartRejectsUnenterableWorkDir(t *testing.T) {
 func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 	mark := "zeta-test-reap/" + t.Name()
 	pidCh := make(chan int, 1)
+	waitErr := make(chan error, 1)
 	bc := startBridgeChild(func(ctx context.Context, _ []string, _ io.Reader, _, _ io.Writer) int {
 		cmd := exec.Command("bash", "-c", `trap '' TERM; exec sleep 60`)
 		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
@@ -682,8 +683,8 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 		}
 		pidCh <- cmd.Process.Pid
 		<-ctx.Done()
-		// 模拟桥接退出或被强杀前未等子孙退出的情形：直接返回，交由 bridgeChild.Kill 兜底清掉。
-		_ = cmd.Wait()
+		// 桥接只取消上下文、不自己杀子进程：子进程能结束只能是 bridgeChild.Kill 按标记发了 SIGKILL。
+		waitErr <- cmd.Wait()
 		return 0
 	}, nil, io.Discard, mark)
 
@@ -696,15 +697,25 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 	})
 
 	bc.Kill()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(findMarkedPIDs(mark)) == 0 {
-			bc.Wait()
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	// 等子进程被回收这一事件，不按秒数轮询 /proc：负载高时 SIGKILL 生效可能晚于任何固定时限。
+	// waitLimit 只是防卡死的上限，子进程没被杀掉时它要睡满 60 秒才会退出。
+	var err error
+	select {
+	case err = <-waitErr:
+	case <-time.After(waitLimit):
+		t.Fatalf("bridgeChild.Kill 后带 ZETA_HOST=%s 的子进程没有退出：%v", mark, findMarkedPIDs(mark))
 	}
-	t.Fatalf("bridgeChild.Kill 后仍残留带 ZETA_HOST=%s 的子进程：%v", mark, findMarkedPIDs(mark))
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("子进程不是被信号结束的：%v", err)
+	}
+	if ws, ok := exitErr.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
+		t.Fatalf("子进程应被 SIGKILL 结束，实际 %v", err)
+	}
+	bc.Wait()
+	if left := findMarkedPIDs(mark); len(left) != 0 {
+		t.Fatalf("bridgeChild.Kill 后仍残留带 ZETA_HOST=%s 的子进程：%v", mark, left)
+	}
 }
 
 func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGrace, unopenedIdle, idleStep time.Duration) (*daemon, <-chan struct{}, *int) {
