@@ -191,17 +191,18 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 }
 
 // 登录进程收到码后先往错误输出写一行（如提示）再以 0 退出，保存比 ComplaintSettle 慢：仍答保存的账号名，不当成码没收完。
+// ComplaintSettle 留 400ms 余量给负载高时的进程退出判定，保存用时须长过它才测得出差别。
 func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
 	var p loginProbe
 	var f Flow
 	hooks := p.hooks(`printf "https://example.com/auth\n"; IFS= read -r _; echo "warning: something" >&2; exit 0`)
 	finish := hooks.Finish
 	hooks.Finish = func(ctx context.Context, name string) (string, error) {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(800 * time.Millisecond)
 		return finish(ctx, name)
 	}
 	_, err := f.Start(context.Background(), hooks,
-		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute, ComplaintSettle: 20 * time.Millisecond})
+		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute, ComplaintSettle: 400 * time.Millisecond})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -229,5 +230,88 @@ func TestFlowLastResultKeepsFinishError(t *testing.T) {
 	waitUntil(t, "OnAbort 被调用", func() bool { return p.aborts.Load() == 1 })
 	if _, err := f.Submit(context.Background(), "late"); !errors.Is(err, saveErr) {
 		t.Fatalf("err = %v, want %v", err, saveErr)
+	}
+}
+
+// 登录进程自己完成登录、正在保存新账号时开始下一个登录：等保存做完再 Prepare，不和它交错。
+func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
+	var f Flow
+	release := make(chan struct{})
+	var finishing, prepared atomic.Bool
+	var order []string
+	var orderMu sync.Mutex
+	note := func(s string) { orderMu.Lock(); order = append(order, s); orderMu.Unlock() }
+	first := Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
+		Finish: func(context.Context, string) (string, error) {
+			finishing.Store(true)
+			<-release
+			note("finish")
+			return "acct-b", nil
+		},
+	}
+	if _, err := f.Start(context.Background(), first, Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "开始保存", finishing.Load)
+	second := Hooks{
+		Prepare: func(context.Context) (string, error) { note("prepare"); prepared.Store(true); return "acct-c", nil },
+		Command: func() *exec.Cmd {
+			return exec.Command("bash", "-c", `printf "https://example.com/auth\n"; IFS= read -r _`)
+		},
+	}
+	started := make(chan error, 1)
+	go func() {
+		_, err := f.Start(context.Background(), second, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+		started <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if prepared.Load() {
+		t.Fatal("上一个登录还在保存时就 Prepare 了")
+	}
+	close(release)
+	if err := <-started; err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	defer f.Cancel()
+	orderMu.Lock()
+	defer orderMu.Unlock()
+	if len(order) != 2 || order[0] != "finish" || order[1] != "prepare" {
+		t.Fatalf("order = %v, want [finish prepare]", order)
+	}
+}
+
+// 贴码答了结果之后，几乎同时到的另一次贴码说没有在等的登录，不再答一遍。
+func TestFlowResultAnsweredOnce(t *testing.T) {
+	var p loginProbe
+	var f Flow
+	_, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; IFS= read -r code; [ "$code" = ok ]`),
+		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := f.Submit(context.Background(), "ok")
+			results <- err
+		}()
+	}
+	var ok, noLogin int
+	for range 2 {
+		err := <-results
+		var pr Problem
+		switch {
+		case err == nil:
+			ok++
+		case errors.As(err, &pr) && pr.Code() == CodeNoLogin:
+			noLogin++
+		default:
+			t.Fatalf("unexpected err: %v", err)
+		}
+	}
+	if ok != 1 || noLogin != 1 {
+		t.Fatalf("ok=%d noLogin=%d, want 1 and 1", ok, noLogin)
 	}
 }
