@@ -143,18 +143,12 @@ func TestUnfocusedSlowsIndicators(t *testing.T) {
 		widget.SetAnimationsSlow(false)
 	})
 
-	draws := 0
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(markSize, markSize).Draw(func(p *ui.Painter, r ui.Rect) {
-			draws++
-			drawMark(p, r, hub.Answering, ui.Color{A: 255})
-		})
-	}, 100, 100)
+		statusLabel(c, hub.Status{Activity: hub.Answering})
+	}, 40, 40)
 	tt.Frame()
-	start := draws
-	tt.Advance(2 * time.Second)
 	// 2 秒按 400ms 步进约 5 次（允许首尾边界误差 ±1），远低于聚焦时的 20 次
-	if got := draws - start; got < 4 || got > 6 {
+	if got := countVisualSteps(tt, 2*time.Second, 50*time.Millisecond); got < 4 || got > 6 {
 		t.Fatalf("失焦状态下 2 秒重画了 %d 次，期望约 5 次（SlowStepTick=%v）", got, widget.SlowStepTick)
 	}
 }

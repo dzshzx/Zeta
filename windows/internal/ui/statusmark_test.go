@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -9,57 +10,73 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 回答中的记号转着，但一秒只重画 markSteps 次左右：按显示器刷新率一直重画会让桌面版在有会话回答时一直占着 CPU。
+// countVisualSteps 按 step 推进 total，统计真实渲染画面发生变化的帧数。
+func countVisualSteps(tt *ui.Tester, total, step time.Duration) int {
+	prev := append([]byte(nil), tt.Image().Pix...)
+	changes := 0
+	for elapsed := time.Duration(0); elapsed < total; elapsed += step {
+		tt.Advance(step)
+		cur := tt.Image().Pix
+		if !bytes.Equal(prev, cur) {
+			changes++
+			prev = append(prev[:0], cur...)
+		}
+	}
+	return changes
+}
+
+// 回答中的记号复用 widget.SpinnerColored，一秒只按 StepTick（10 FPS）重画约 10 次，不按刷新率空转。
 func TestAnsweringMarkRepaintsInSteps(t *testing.T) {
 	widget.SetAnimationsPaused(false)
-	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
+	widget.SetAnimationsSlow(false)
+	t.Cleanup(func() {
+		widget.SetAnimationsPaused(false)
+		widget.SetAnimationsSlow(false)
+	})
 
-	draws := 0
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Size(markSize, markSize).Draw(func(p *ui.Painter, r ui.Rect) {
-			draws++
-			drawMark(p, r, hub.Answering, ui.Color{A: 255})
-		})
-	}, 100, 100)
+		statusLabel(c, hub.Status{Activity: hub.Answering})
+	}, 40, 40)
 	tt.Frame()
-	start := draws
-	tt.Advance(time.Second)
-	if got := draws - start; got < markSteps-1 || got > markSteps+1 {
-		t.Fatalf("一秒重画了 %d 次，要约 %d 次", got, markSteps)
+	const wantFPS = int(time.Second / widget.StepTick)
+	if got := countVisualSteps(tt, time.Second, 20*time.Millisecond); got < wantFPS-1 || got > wantFPS+1 {
+		t.Fatalf("一秒重画了 %d 次，要约 %d 次", got, wantFPS)
 	}
 }
 
 // 侧栏状态记号与转圈指示器共享同一个 100ms 墙上时钟节拍，合在一帧里重画、不重建视图树，且窗口不可见时完全停绘。
 func TestCombinedIndicatorsShareSingleTickAndPause(t *testing.T) {
 	widget.SetAnimationsPaused(false)
-	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
+	widget.SetAnimationsSlow(false)
+	t.Cleanup(func() {
+		widget.SetAnimationsPaused(false)
+		widget.SetAnimationsSlow(false)
+	})
 
-	builds, markDraws := 0, 0
+	builds := 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		builds++
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Box(c).Size(markSize, markSize).Draw(func(p *ui.Painter, r ui.Rect) {
-				markDraws++
-				drawMark(p, r, hub.Answering, ui.Color{A: 255})
-			})
+			statusLabel(c, hub.Status{Activity: hub.Answering})
 			widget.Spinner(c).Size(14, 14)
 		})
-	}, 120, 60)
+	}, 80, 40)
 	tt.Frame()
-	baseBuilds, baseDraws := builds, markDraws
-	tt.Advance(time.Second)
+	baseBuilds := builds
+	const wantFPS = int(time.Second / widget.StepTick)
+	if got := countVisualSteps(tt, time.Second, 20*time.Millisecond); got < wantFPS-1 || got > wantFPS+1 {
+		t.Fatalf("组合动画一秒触发了 %d 次视觉更新，未合并到同一 %d FPS 节拍", got, wantFPS)
+	}
 	if builds != baseBuilds {
 		t.Fatalf("组合动画期间重建了 %d 次视图树，期望 0 次", builds-baseBuilds)
-	}
-	if got := markDraws - baseDraws; got < markSteps-1 || got > markSteps+1 {
-		t.Fatalf("组合动画一秒触发了 %d 次绘制，未合并到同一 %d FPS 节拍", got, markSteps)
 	}
 
 	widget.SetAnimationsPaused(true)
 	tt.Frame()
-	pausedDraws := markDraws
-	tt.Advance(2 * time.Second)
-	if markDraws != pausedDraws {
-		t.Fatalf("窗口不可见时仍触发了 %d 次重画，期望 0 次", markDraws-pausedDraws)
+	if tt.FramePending() {
+		t.Fatal("窗口不可见时仍挂着待画帧")
+	}
+	if got := countVisualSteps(tt, 2*time.Second, 100*time.Millisecond); got != 0 {
+		t.Fatalf("窗口不可见时仍触发了 %d 次视觉更新，期望 0 次", got)
 	}
 }

@@ -79,7 +79,7 @@ func (a *App) sidebarTop(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c).Height(widget.TitleBarHeight).Padding(0, 10, 0, 20).Gap(8).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 		brand(c, 22)
-		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
+		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineXS).FontWeight(widget.SemiBold).TextColor(k.Text)
 		ui.Spacer(c)
 		widget.IconButton(c, widget.IconSidebar, locales.SidebarCollapse()).OnClick(a.toggleSidebar)
 	})
@@ -221,9 +221,10 @@ func (a *App) currentSession() hostlink.Session {
 	return hub.MergeCurrentSession(c, nil)
 }
 
-// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃会话带绿点）；中间两行——标题与副标题
-// （搜索命中片段、红字草稿开头，或目录名——全部设备时前缀设备名，别处运行与搜索中的已归档追加在后）；
-// 行尾只放纯图标状态记号（搜索结果中无状态时显示置顶图钉），多选态改在最右显示勾选框，非多选悬停或当前时显示「…」。
+// sessionRow 是一行会话（与移动端 SessionRow 对齐）：左侧工具图标（活跃用正文色、已结束用弱化图标色）；中间两行——标题与副标题
+// （搜索命中片段、警告色草稿开头，或目录名——全部设备时前缀设备名，别处运行与搜索中的已归档追加在后）；
+// 行尾为固定 24×24 槽位：多选态画标准方框勾选标记，非多选态默认放状态记号（搜索结果中无状态时显示置顶图钉），
+// 悬停、菜单展开或键盘聚焦时原地切换为操作键（等确认态不因悬停遮挡提示）。
 // movable 时能拖动改位置或跨组置顶（sidebarsort.go）。
 func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, movable bool) {
 	k := widget.Of(c)
@@ -246,15 +247,14 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	st := a.rowStatus(s, current)
 	key := hub.Key(s)
-	row := ui.Row(c.Key(key)).Margin(0.5, 10).MinHeight(52).Padding(7, 8, 7, 10).Gap(10).AlignItems(ui.Center).
+	row := ui.Row(c.Key(key)).Margin(2, 10).MinHeight(52).Padding(7, 8, 7, 10).Gap(10).AlignItems(ui.Center).
 		Focusable().FocusRingOffset(-2).Label(chatpage.RowTitle(s)).Description(desc).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	a.rowCard(c, row, s, st, draft, hasDraft, searching)
 	line := noLine
 	if movable {
 		line = a.movable(row, s)
 	}
-	// 标题一律正文色，选中的加字重；活跃会话行首图标配绿色活态点。已结束（没有活着的托管进程）只由行首图标变灰、
-	// 去掉绿点来表示，字照常：已结束的会话照样能点开、接着聊，整行发灰会看着像点不了。
+	// 标题一律正文色，选中的加字重；已结束（没有活着的托管进程）仅由行首图标弱化表示，标题字照常。
 	hovered := row.Hovered()
 	chosen := a.ops.selected[key]
 	emphasized := current
@@ -265,14 +265,11 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if emphasized {
 		titleWeight = widget.Medium
 	}
-	rowBg := k.Sidebar
 	switch {
 	case emphasized:
-		rowBg = k.Selected
-		widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected}.Paint(row)
+		widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected, Edge: k.Divider}.Paint(row)
 	case hovered:
-		rowBg = k.SidebarHover
-		widget.Surface{Shape: widget.ShapeRow, Fill: k.Hover}.Paint(row)
+		widget.Surface{Shape: widget.ShapeRow, Fill: k.SidebarHover}.Paint(row)
 	default:
 		widget.Surface{Shape: widget.ShapeRow}.Paint(row) // 焦点框跟着圆角
 	}
@@ -281,32 +278,50 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	row.PopoverMenu(func(m *ui.Menu) { a.sessionMenu(c, m, s) })
 	row.Children(func() {
-		harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended, emphasized, rowBg)
+		harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, k.Text).SingleLine().Ellipsis("…")
 			sessionSubtitle(c, place, snippet, needle, draft, hasDraft)
 		})
-		if st.Activity != hub.Quiet {
-			statusLabel(c, st)
-		} else if searching && pinned && !selecting && !hovered {
-			ui.Icon(c, widget.IconPin).Size(14, 14).TextColor(k.Tertiary).Shrink(0).Label(locales.SidebarPinned())
-		}
+		a.rowTrailingSlot(c, s, key, st, selecting, chosen, hovered, row.FocusVisible(), searching, pinned)
+		line.draw(c)
+	})
+}
+
+// rowTrailingSlot 是会话行尾固定 24×24 槽位：多选态画标准复选标记，非多选态在状态记号与操作键之间原地切换，
+// 保证标题与行尾中心横坐标零跳动；高优先级待确认状态不因悬停或行聚焦而遮挡。
+func (a *App) rowTrailingSlot(c *ui.Context, s hostlink.Session, key string, st hub.Status, selecting, chosen, hovered, focused, searching, pinned bool) {
+	k := widget.Of(c)
+	ui.Box(c).Size(24, 24).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		if selecting {
-			selectionCheck(c, chosen)
-		} else if open := a.ops.moreOpen == key; hovered || current || open {
-			// 菜单开着时照建按钮（见 sessionOps.moreOpen）
+			widget.MarkLook(c, widget.MarkCheck, chosen)
+			return
+		}
+		open := a.ops.moreOpen == key
+		showMore := open || ((hovered || focused || a.ops.moreFocus == key) && st.Activity != hub.Waiting)
+		if showMore {
 			more := ui.ButtonBase(c.Key("more")).PopoverMenuButton(func(m *ui.Menu) { a.sessionMenu(c, m, s) },
 				ui.PopoverMenuButtonOptions{Open: &open})
 			if open {
 				a.ops.moreOpen, a.ops.moreSeen = key, true
 			}
+			if more.Focused() {
+				a.ops.moreFocus, a.ops.moreFocusSeen = key, true
+			}
 			widget.FlatButtonOf(c, more, widget.IconMore, locales.SidebarRowActions(), 24, 16)
+			return
 		}
-		line.draw(c)
+		if st.Activity != hub.Quiet {
+			statusLabel(c, st)
+			return
+		}
+		if searching && pinned {
+			ui.Icon(c, widget.IconPin).Size(14, 14).TextColor(k.Tertiary).Shrink(0).Label(locales.SidebarPinned())
+		}
 	})
 }
 
-// sessionSubtitle 是标题下方的一行说明：优先显示搜索命中片段，其次红字草稿开头，默认显示所在目录（全部设备时含设备名）。
+// sessionSubtitle 是标题下方的一行说明：优先显示搜索命中片段，其次警告色草稿开头，默认显示所在目录（全部设备时含设备名）。
 func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDraft bool) {
 	k := widget.Of(c)
 	switch {
@@ -314,7 +329,7 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 		highlighted(c, snippet, needle, widget.SizeBodyXS, 0, k.Secondary).MaxLines(2).Ellipsis("…")
 	case hasDraft:
 		ui.RichText(c,
-			ui.Span{Text: locales.SidebarDraft() + " ", Size: widget.SizeBodyXS, Color: k.Error},
+			ui.Span{Text: locales.SidebarDraft() + " ", Size: widget.SizeBodyXS, Weight: widget.Medium, Color: k.Warning},
 			ui.Span{Text: draft, Size: widget.SizeBodyXS, Color: k.Secondary},
 		).SingleLine().Ellipsis("…")
 	default:
@@ -322,25 +337,15 @@ func sessionSubtitle(c *ui.Context, place, snippet, needle, draft string, hasDra
 	}
 }
 
-// harnessMark 是会话行首固定宽度的工具图标（读屏读工具名 title）：各种工具对等标出，
-// 在跑的会话右下角叠一枚绿点，已结束的弱化、没有绿点。
-func harnessMark(c *ui.Context, harness, title string, ended, emphasized bool, bg ui.Color) {
+// harnessMark 是会话行首固定宽度的工具图标（读屏读工具名 title）：活跃会话用正文色，已结束会话用弱化图标色。
+func harnessMark(c *ui.Context, harness, title string, ended bool) {
 	k := widget.Of(c)
-	ink := k.Text.Alpha(0.78)
-	switch {
-	case ended:
+	ink := k.Text
+	if ended {
 		ink = k.EndedIcon
-	case emphasized:
-		ink = k.Text
 	}
-	box := ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Label(title)
-	box.Children(func() {
+	ui.Box(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Label(title).Children(func() {
 		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(16, 16).TextColor(ink)
-		if !ended {
-			ui.Box(c).Absolute().Right(0).Bottom(0).Size(7, 7).Radius(3.5).
-				Background(k.Success).Border(1, bg)
-		}
 	})
 }
 
@@ -370,7 +375,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 		tip.Children(func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).
+					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if s.Updated > 0 {
 						ui.Text(c, ago(time.UnixMilli(s.Updated), a.now())).FontSize(widget.SizeBodyXS).
@@ -380,7 +385,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, st hub.
 				if st.Activity != hub.Quiet {
 					color := statusColor(k, st.Activity)
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(14, 14).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color) })
+						statusMark(c, st, widget.SpinnerXS)
 						ui.Text(c, statusText(st)).FontSize(widget.SizeBodyS).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0)
 					})
 				}

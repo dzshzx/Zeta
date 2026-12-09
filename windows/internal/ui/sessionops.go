@@ -25,11 +25,12 @@ type sessionOps struct {
 	selected map[string]bool // 非 nil 表示处于多选模式（空 map 表示多选态下 0 选中，nil 表示非多选态）；键为 hub.Key
 	anchor   string          // 上次不带 Shift 点的那个（hub.Key），Shift+点击从它选起
 	archived bool            // 侧栏在看归档
-	// moreOpen 是行尾「…」的菜单开着的那一行（hub.Key）：按钮平时只在悬停时出现，菜单开着时也要照建，
-	// 不然鼠标一移到菜单上行就不算悬停，按钮不建，mygo 连菜单一起收掉。moreSeen 是这一帧建到了菜单开着的那一行：
-	// 一帧建完没建到（菜单关了、行被搜索滤掉、侧栏收起、进了设置）就清掉 moreOpen（App.frame），免得那一行再出现时菜单自己弹开
-	moreOpen string
-	moreSeen bool
+	// moreOpen 是行尾操作菜单开着的那一行（hub.Key）；moreFocus 是行尾操作键当前持有键盘焦点的那一行：
+	// 两者在按钮本应隐藏的帧里保活，待帧尾未再建到（菜单关闭、失焦、行被滤掉或侧栏收起）时由 App.frame 清零。
+	moreOpen      string
+	moreSeen      bool
+	moreFocus     string
+	moreFocusSeen bool
 
 	renaming struct {
 		target hostlink.Session
@@ -437,7 +438,7 @@ func selectionActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, d
 	}
 	b := ui.ButtonBase(c).Label(label).Disabled(!enabled).Grow(1).Width(0).MinHeight(44).Padding(5, 2).
 		Justify(ui.Center).AlignItems(ui.Center)
-	widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(c, b)
+	widget.Surface{Shape: widget.ShapeRow}.PaintSidebarInteractive(c, b)
 	if enabled {
 		b.OnClick(onClick)
 	}
@@ -447,19 +448,6 @@ func selectionActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, d
 			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(ink).SingleLine().Ellipsis("…")
 		})
 	})
-}
-
-// selectionCheck 是多选态会话行尾的圆形勾选指示器（跟随整行点击切换）。
-func selectionCheck(c *ui.Context, checked bool) {
-	k := widget.Of(c)
-	box := ui.Box(c).Size(18, 18).Radius(9).Shrink(0).Center()
-	if checked {
-		box.Background(k.Primary).Children(func() {
-			ui.Icon(c, widget.IconOK).Size(12, 12).TextColor(k.OnPrimary)
-		})
-		return
-	}
-	box.Border(1.5, k.Quaternary)
 }
 
 // archiveToggle 是侧栏底部归档的入口（同手机版 ArchiveToggle）：看归档时是返回全部对话，有归档的会话时是进归档，都没有时不显示。

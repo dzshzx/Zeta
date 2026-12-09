@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"math"
 	"strings"
 
 	"github.com/dzshzx/Zeta/hub"
@@ -162,27 +161,33 @@ func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
-// statusLabel 是会话行尾的状态记号（同 Compose 的 SessionStatusLabel）：只画 16×16 图标，不带文字，
-// 状态文字写入无障碍标签与悬停卡片。
+// statusLabel 是会话行尾的状态记号：只画 16×16 图标，不带文字，状态文字写入无障碍标签与悬停卡片。
 func statusLabel(c *ui.Context, st hub.Status) {
-	color := statusColor(widget.Of(c), st.Activity)
-	ui.Box(c).Size(markSize, markSize).Shrink(0).Label(statusText(st)).
-		Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color) })
+	statusMark(c, st, widget.SpinnerSM)
+}
+
+// statusMark 按指定尺寸画会话状态记号：回答中复用 widget.SpinnerColored，其余四种静态状态按 12 格设计稿绘制。
+func statusMark(c *ui.Context, st hub.Status, size float32) {
+	k := widget.Of(c)
+	color := statusColor(k, st.Activity)
+	label := statusText(st)
+	if st.Activity == hub.Answering {
+		widget.SpinnerColored(c, color).Size(size, size).Label(label)
+		return
+	}
+	checkInk := k.OnPrimary
+	ui.Box(c).Size(size, size).Shrink(0).Label(label).
+		Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color, checkInk) })
 }
 
 const (
-	markSize   = 16
 	markGrid   = 12
 	markStroke = 1.4
 )
 
-// markSteps 是回答中的记号一圈（一秒）走几步，按 widget.StepTick（100ms）对齐。
-const markSteps = 10
-
-// drawMark 按 12 格设计稿等比画状态记号（同 Compose 的 StatusMark）：
-// 新回答是绿色实心圆加白对勾；回答中是细圆环内绕行旋转的小圆点（一秒一圈，分 markSteps 步）；
-// 等确认是细圆环内感叹号；后台任务是细圆环内钟面两针；闲置是空心细圆环。
-func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
+// drawMark 按 12 格设计稿等比画四种静态状态记号：
+// 新回答是绿色实心圆加反色对勾；等确认是细圆环内感叹号；后台任务是细圆环内钟面两针；闲置是空心细圆环。
+func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color, checkInk ui.Color) {
 	dim := min(r.W, r.H)
 	unit := dim / markGrid
 	stroke := markStroke * unit
@@ -199,16 +204,7 @@ func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
 			MoveTo(cx-2.5*unit, cy+0.1*unit).
 			LineTo(cx-0.8*unit, cy+1.8*unit).
 			LineTo(cx+2.6*unit, cy-1.6*unit)
-		p.StrokePath(check, stroke, ui.RGB(255, 255, 255))
-	case hub.Answering:
-		ring()
-		dot := stroke
-		orbit := radius - 2*dot
-		phase := widget.PaintStep(p, markSteps)
-		angle := float64(phase)*2*math.Pi - math.Pi/2
-		dx := orbit * float32(math.Cos(angle))
-		dy := orbit * float32(math.Sin(angle))
-		p.FillPath(new(ui.Path).Circle(cx+dx, cy+dy, dot), color)
+		p.StrokePath(check, stroke, checkInk)
 	case hub.Waiting:
 		ring()
 		bar(0, -2.6, 0, 0.4)

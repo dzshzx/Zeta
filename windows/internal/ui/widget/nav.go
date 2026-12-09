@@ -29,9 +29,9 @@ func navRow(c *ui.Context, icon *ui.SVG, label string, selected bool, end func()
 		if !row.IsDisabled() {
 			row.Cursor(ui.CursorPointer)
 		}
-		Surface{Shape: ShapeControl, Fill: k.Selected}.Paint(row)
+		Surface{Shape: ShapeControl, Fill: k.Selected, Edge: k.Divider}.Paint(row)
 	} else {
-		Surface{Shape: ShapeControl}.PaintInteractive(c, row)
+		Surface{Shape: ShapeControl}.PaintSidebarInteractive(c, row)
 	}
 	row.Children(func() {
 		if icon != nil {
