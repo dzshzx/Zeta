@@ -88,8 +88,10 @@ type Hooks struct {
 
 // Flow 管理单个正在进行的 CLI OAuth 登录，同时最多一个（零值可用，并发安全）。
 type Flow struct {
-	mu  sync.Mutex
-	cur *loginRun
+	// starting 让 Start 一个接一个做：后到的先结束前一个再开始，免得两个登录都拿到网址、前一个没人管。
+	starting sync.Mutex
+	mu       sync.Mutex
+	cur      *loginRun
 	// last 是拿到授权网址的最近一次登录（结束后仍留着）：Cancel 等它收尾做完；
 	// 用户在登录已经自己完成后才贴回授权码时按它的结果答。
 	last *loginRun
@@ -130,6 +132,8 @@ func (f *Flow) Active() bool {
 
 // Start 取消上一个登录并等它收尾做完、执行 Prepare 并启动登录进程等待授权网址，返回 {url, name}。
 func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[string]string, error) {
+	f.starting.Lock()
+	defer f.starting.Unlock()
 	f.Cancel()
 	f.mu.Lock()
 	f.last = nil
