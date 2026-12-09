@@ -79,13 +79,14 @@ type AgentTreeMessage struct {
 
 // AgentTreeRootSummary 是顶层子代理根节点的轻量摘要（随 conv.state.agent_tree 推送）。
 type AgentTreeRootSummary struct {
-	ID       string `json:"id"`
-	TypeName string `json:"typeName,omitempty"`
-	Role     string `json:"role,omitempty"`
-	Label    string `json:"label,omitempty"`
-	Status   string `json:"status"`
-	Killed   bool   `json:"killed,omitempty"`
-	Swarm    bool   `json:"swarm,omitempty"`
+	ID               string `json:"id"`
+	TypeName         string `json:"typeName,omitempty"`
+	Role             string `json:"role,omitempty"`
+	Label            string `json:"label,omitempty"`
+	Status           string `json:"status"`
+	Killed           bool   `json:"killed,omitempty"`
+	Swarm            bool   `json:"swarm,omitempty"`
+	HasNonSwarmChild bool   `json:"hasNonSwarmChild,omitempty"`
 }
 
 // AgentTreeState 是随 conv.state.agent_tree 推送的引擎无关慢变摘要。
@@ -182,32 +183,89 @@ func (s *AgentTreeSnapshot) Summary() *AgentTreeSnapshot {
 	return &cp
 }
 
+// FilterNonSwarmAgentTreeNodes 过滤掉纯 /swarm 成员，保留所有非 swarm 节点及挂有非 swarm 后代的 swarm 祖先链。
+func FilterNonSwarmAgentTreeNodes(src []AgentTreeNode) (filtered []AgentTreeNode, hasNonSwarmChild map[string]bool) {
+	if len(src) == 0 {
+		return nil, nil
+	}
+	parentByID := make(map[string]string, len(src))
+	for _, n := range src {
+		if id := strings.TrimSpace(n.ID); id != "" {
+			parentByID[id] = strings.TrimSpace(n.ParentID)
+		}
+	}
+	hasNonSwarmChild = map[string]bool{}
+	for _, n := range src {
+		if n.SwarmMember {
+			continue
+		}
+		pid := strings.TrimSpace(n.ParentID)
+		for pid != "" && !hasNonSwarmChild[pid] {
+			hasNonSwarmChild[pid] = true
+			pid = parentByID[pid]
+		}
+	}
+	filtered = make([]AgentTreeNode, 0, len(src))
+	for _, n := range src {
+		if n.SwarmMember && !hasNonSwarmChild[strings.TrimSpace(n.ID)] {
+			continue
+		}
+		filtered = append(filtered, n)
+	}
+	return filtered, hasNonSwarmChild
+}
+
 // State 投影出适合随 conv.state.agent_tree 推送的慢变摘要；无节点时返回 nil。
+// 汇总计数、告警与活跃动作仅统计非 swarm 子树（与看板 FilterNonSwarmAgentTreeNodes 同口径），
+// 同时在 Roots 中标记拥有非 swarm 后代的 swarm 根节点。
 func (s *AgentTreeSnapshot) State() *AgentTreeState {
 	if s == nil || len(s.Nodes) == 0 {
 		return nil
+	}
+	nonSwarmNodes, hasNonSwarmChild := FilterNonSwarmAgentTreeNodes(s.Nodes)
+	nonSwarmIDs := make(map[string]bool, len(nonSwarmNodes))
+	var activeCount, activeDepth int
+	var activeLabel, activeAction string
+	for _, n := range nonSwarmNodes {
+		nonSwarmIDs[n.ID] = true
+		if n.Status != AgentNodeRunning || n.Killed {
+			continue
+		}
+		activeCount++
+		if (activeAction == "" && n.Activity != "") || (n.Depth >= activeDepth && (n.Activity != "" || activeAction == "")) {
+			activeLabel = n.Label
+			activeAction = n.Activity
+			activeDepth = n.Depth
+		}
+	}
+	alertCount := 0
+	for _, a := range s.Alerts {
+		if nonSwarmIDs[a.NodeID] {
+			alertCount++
+		}
 	}
 	roots := []AgentTreeRootSummary{}
 	for _, n := range s.Nodes {
 		if n.Depth == 1 || n.ParentID == s.SessionID {
 			roots = append(roots, AgentTreeRootSummary{
-				ID:       n.ID,
-				TypeName: n.TypeName,
-				Role:     n.Role,
-				Label:    n.Label,
-				Status:   n.Status,
-				Killed:   n.Killed,
-				Swarm:    n.SwarmMember,
+				ID:               n.ID,
+				TypeName:         n.TypeName,
+				Role:             n.Role,
+				Label:            n.Label,
+				Status:           n.Status,
+				Killed:           n.Killed,
+				Swarm:            n.SwarmMember,
+				HasNonSwarmChild: hasNonSwarmChild[strings.TrimSpace(n.ID)],
 			})
 		}
 	}
 	return &AgentTreeState{
 		Roots:        roots,
-		TotalNodes:   s.TotalNodes,
-		ActiveCount:  s.ActiveCount,
-		AlertCount:   s.AlertCount,
-		ActiveLabel:  s.ActiveLabel,
-		ActiveAction: s.ActiveAction,
+		TotalNodes:   len(nonSwarmNodes),
+		ActiveCount:  activeCount,
+		AlertCount:   alertCount,
+		ActiveLabel:  activeLabel,
+		ActiveAction: activeAction,
 	}
 }
 

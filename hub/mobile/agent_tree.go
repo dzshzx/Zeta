@@ -103,16 +103,21 @@ func chatAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, process
 	}
 }
 
-// AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段、模型显示名与摘要行均已按界面语言填好。
+// AgentTreeNodeView 是移动端看板中的单个节点视图，所有状态、阶段、标题消重、语义色、模型显示名与摘要行均已按界面语言填好。
 type AgentTreeNodeView struct {
 	coreapi.AgentTreeNode
 	StageKind         string `json:"stageKind,omitempty"`
 	StageLabel        string `json:"stageLabel,omitempty"`
+	StageTag          string `json:"stageTag,omitempty"`
+	PrimaryTitle      string `json:"primaryTitle,omitempty"`
+	SecondaryTitle    string `json:"secondaryTitle,omitempty"`
 	DisplayTitle      string `json:"displayTitle,omitempty"`
 	DetailText        string `json:"detailText,omitempty"`
 	MetaLine          string `json:"metaLine,omitempty"`
 	StatusText        string `json:"statusText"`
 	DisplayStatusText string `json:"displayStatusText"`
+	Tone              string `json:"tone,omitempty"`
+	ToneHollow        bool   `json:"toneHollow,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
 	Terminated        bool   `json:"terminated,omitempty"`
 	AlertSeverity     string `json:"alertSeverity,omitempty"`
@@ -139,6 +144,7 @@ type AgentTreeMessageView struct {
 	coreapi.AgentTreeMessage
 	ShortTime string `json:"shortTime,omitempty"`
 	KindText  string `json:"kindText,omitempty"`
+	KindTone  string `json:"kindTone,omitempty"`
 }
 
 // AgentTreeAlertView 是移动端看板告警视图。
@@ -199,15 +205,23 @@ func init() {
 
 func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, modelLists ...[]chat.ModelOption) AgentTreeNodeView {
 	modelName := chat.ModelName(n.Model, modelLists...)
+	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
+	primary, tag, secondary := n.TitleParts(stageLabel)
+	tone, hollow := n.Tone()
 	return AgentTreeNodeView{
 		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
-		StageLabel:        chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale),
+		StageLabel:        stageLabel,
+		StageTag:          tag,
+		PrimaryTitle:      primary,
+		SecondaryTitle:    secondary,
 		DisplayTitle:      n.DisplayTitle(),
 		DetailText:        n.DetailText(),
 		MetaLine:          n.MetaLine(modelName, locale),
 		StatusText:        chat.AgentTreeStatusText(n.Status, locale),
 		DisplayStatusText: n.DisplayStatusText(locale),
+		Tone:              tone,
+		ToneHollow:        hollow,
 		ModelName:         modelName,
 		Terminated:        n.Terminated,
 		AlertSeverity:     n.AlertSeverity,
@@ -265,6 +279,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 			AgentTreeMessage: msg,
 			ShortTime:        cmp.Or(m.ShortTime, msg.Time),
 			KindText:         chat.AgentTreeMessageKindText(m.Kind, locale),
+			KindTone:         chat.AgentTreeMessageTone(m.Kind),
 		}
 	}
 

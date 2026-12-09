@@ -156,14 +156,19 @@ private fun AgentTreeMessageFilterBar(
     }
 }
 
-@Composable
-private fun messageKindAccentTone(kind: String): StatusTone? =
-    when (kind.trim().lowercase()) {
-        "report" -> StatusTone.Running
+private fun messageKindAccentTone(msg: AgentTreeMessage): StatusTone? {
+    val fromHub = hubBoardTone(msg.kindTone)
+    if (fromHub != null) {
+        return fromHub.takeIf { it != StatusTone.Neutral && it != StatusTone.Disabled }
+    }
+    return when (msg.kind.trim().lowercase()) {
+        "delegate" -> StatusTone.Running
+        "report" -> StatusTone.Success
         "error" -> StatusTone.Error
         "notice" -> StatusTone.Warning
         else -> null
     }
+}
 
 @Composable
 private fun AgentTreeMessageCard(
@@ -175,7 +180,7 @@ private fun AgentTreeMessageCard(
     onCollapse: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val accentTone = messageKindAccentTone(msg.kind)
+    val accentTone = messageKindAccentTone(msg)
     val accentColor = accentTone?.let { statusColor(it) }
     val bodyText = expanded?.content?.ifBlank { msg.preview } ?: msg.preview
 

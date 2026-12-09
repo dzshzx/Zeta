@@ -18,6 +18,18 @@ internal fun hubEntryTone(raw: String): StatusTone? =
         else -> null
     }
 
+/** 将中枢下发的通用节点/消息语义色码映射为界面语义色。 */
+internal fun hubBoardTone(raw: String): StatusTone? =
+    when (raw) {
+        "error" -> StatusTone.Error
+        "warning" -> StatusTone.Warning
+        "running" -> StatusTone.Running
+        "success" -> StatusTone.Success
+        "disabled" -> StatusTone.Disabled
+        "neutral" -> StatusTone.Neutral
+        else -> null
+    }
+
 /** 节点状态的圆点语义色（无告警时）：运行中蓝、已完成绿、出错红、等待中中性、已停止/已终止停用。 */
 internal fun agentNodeDotTone(status: String): StatusTone =
     when (status.trim().lowercase()) {

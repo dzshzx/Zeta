@@ -83,7 +83,10 @@ internal fun LazyListScope.swarmFeedItems(
 ) {
     val channels = board.visibleChannels
     item(key = "feed-filters") {
-        val members = remember(board.members, board.messages) { memberFilterChoices(board) }
+        val members =
+            remember(board.filterChoices, board.members, board.messages) {
+                board.filterChoices.ifEmpty { memberFilterChoices(board) }
+            }
         SwarmFeedFilterSection(
             members = members,
             channels = channels,
@@ -284,30 +287,9 @@ private fun SwarmPostCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SwarmPostHeader(msg, isBrief)
-            val fallbackControl =
-                if (msg.text.isBlank()) {
-                    msg.control?.let { ctrl ->
-                        listOf(
-                                ctrl.op.trim(),
-                                ctrl.channel.trim().takeIf { it.isNotEmpty() }?.let { "#$it" },
-                            )
-                            .filterNotNull()
-                            .filter { it.isNotEmpty() }
-                            .joinToString(" ")
-                    }
-                } else {
-                    null
-                }
             if (msg.text.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 SwarmMessageBody(msg = msg, onLocateSeq = onLocateSeq)
-            } else if (!fallbackControl.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = fallbackControl,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                )
             }
         }
     }

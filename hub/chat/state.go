@@ -308,7 +308,7 @@ func activeTreeRootStatusOf(process bool, tree *coreapi.AgentTreeState, id strin
 		return "", false
 	}
 	for _, r := range tree.Roots {
-		if r.ID == id {
+		if r.ID == id && (!r.Swarm || r.HasNonSwarmChild) {
 			return r.Status, true
 		}
 	}
