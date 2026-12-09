@@ -286,9 +286,9 @@ func (w QuotaWindow) LabelIn(locale string) string {
 func (w QuotaWindow) PercentText() string { return FormatPercent(w.Used*100, w.Step) }
 
 // percentDigits 是读数精度步长 step（百分点）对应的显示小数位：step 有几位小数就显示几位，最多 2 位；
-// 连续浮点或不知道精度（step 为 0）时取 2 位。
+// 连续浮点、不知道精度（step 为 0）或步长细于 0.01 时取 2 位。
 func percentDigits(step float64) int {
-	if !(step > 0) || math.IsInf(step, 0) {
+	if !(step >= 0.01) || math.IsInf(step, 0) {
 		return maxPercentDigits
 	}
 	for d := range maxPercentDigits {
