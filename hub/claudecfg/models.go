@@ -100,7 +100,6 @@ type effortModelAgg struct {
 }
 
 func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) []EffortRow {
-	defaultLevels := info.EffortLevelsFor("")
 	configured := make(map[string]string, len(defaults.Efforts))
 	for _, e := range defaults.Efforts {
 		if e.Model != "" {
@@ -135,14 +134,14 @@ func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models [
 			Model:  e.Model,
 			Title:  cmp.Or(chat.ReadableModel(e.Model), e.Model),
 			Value:  e.Level,
-			Levels: nonNilStrings(info.EffortLevelsFor(e.Model)),
+			Levels: info.EffortLevelsFor(e.Model),
 		})
 	}
 
 	rows = append(rows, EffortRow{
 		Model:  "",
 		Value:  defaults.Effort,
-		Levels: nonNilStrings(slices.Clone(defaultLevels)),
+		Levels: info.EffortLevelsFor(""),
 	})
 	return rows
 }

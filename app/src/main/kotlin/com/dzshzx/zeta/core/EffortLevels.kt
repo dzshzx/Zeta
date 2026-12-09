@@ -18,9 +18,9 @@ val EffortLevels: List<Pair<String, String>>
             "ultra" to Strings.coreEffortUltra(),
         )
 
-/** 工具 [harness] 的工具级思考强度菜单（工具描述的 effortMenu，核心按工具算好），还不知道是哪个模型、或模型没声明档位时用。 */
+/** 工具 [harness] 的工具级思考强度菜单（工具描述的 effortMenu，核心按工具算好），还不知道是哪个模型、或模型没声明档位时用；先后照核心给的，本版不认得的档位照原值显示。 */
 fun defaultEffortLevels(harness: String): List<Pair<String, String>> =
-    filterEffortLevels(Harnesses.desc(harness).effortMenu)
+    effortChoices(Harnesses.desc(harness).effortMenu)
 
 /** 将档位值列表按顺序映射为「值 → 本地化显示名」选项，未收录的档位原样显示。 */
 fun effortChoices(levels: List<String>): List<Pair<String, String>> = levels.map {
