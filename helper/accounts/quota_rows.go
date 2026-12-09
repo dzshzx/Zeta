@@ -82,13 +82,29 @@ type UsageExtra struct {
 	DecimalPlaces  *int     `json:"decimal_places,omitempty"`
 }
 
-// MarshalUsagePayload 将额度行列表序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
-func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow) (json.RawMessage, error) {
-	return MarshalUsagePayloadWithExtra(subscriptionType, planName, rows, nil)
+// NewCreditsExtra 构造积分余额型 UsageExtra；balance 为 NaN、Inf 或负数时返回 nil。
+func NewCreditsExtra(balance float64) *UsageExtra {
+	if math.IsNaN(balance) || math.IsInf(balance, 0) || balance < 0 {
+		return nil
+	}
+	rounded := math.Round(balance)
+	if math.IsInf(rounded, 0) {
+		return nil
+	}
+	if rounded == 0 {
+		rounded = 0 // 归一化 -0.0
+	}
+	dp := 0
+	return &UsageExtra{
+		Enabled:        true,
+		BalanceCredits: &rounded,
+		Currency:       "credits",
+		DecimalPlaces:  &dp,
+	}
 }
 
-// MarshalUsagePayloadWithExtra 将额度行列表与可选额外用量序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
-func MarshalUsagePayloadWithExtra(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra) (json.RawMessage, error) {
+// MarshalUsagePayload 将额度行列表与可选额外用量序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
+func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra) (json.RawMessage, error) {
 	if rows == nil {
 		rows = []UsageRow{}
 	}

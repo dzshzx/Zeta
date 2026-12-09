@@ -89,12 +89,13 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 
 // FormatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
 func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
+	// FormatUsageSnapshot 仅在既无窗口也无启用的额外额度时判定无订阅额度。
 	rows := buildUsageRows(snap, true)
 	extra := buildUsageExtra(snap.Credits)
-	if len(rows) == 0 && extra == nil {
+	if len(rows) == 0 && (extra == nil || !extra.Enabled) {
 		return nil, locales.Err("errNoSubscription")
 	}
-	return accounts.MarshalUsagePayloadWithExtra("codex", formatPlanType(snap.PlanType), rows, extra)
+	return accounts.MarshalUsagePayload("codex", formatPlanType(snap.PlanType), rows, extra)
 }
 
 // FormatUsageAndMetaFromRaw 一次解析 account/read 与 account/rateLimits/read 原始 JSON，
@@ -214,7 +215,7 @@ func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
 }
 
 func pickCreditsSnapshot(top *RateLimitBucket, byID map[string]*RateLimitBucket) *CreditsSnapshot {
-	if top != nil && top.Credits != nil && top.Credits.HasCredits {
+	if top != nil && top.Credits != nil {
 		return top.Credits
 	}
 	if len(byID) == 0 {
@@ -225,17 +226,28 @@ func pickCreditsSnapshot(top *RateLimitBucket, byID map[string]*RateLimitBucket)
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
+	var fallback *CreditsSnapshot
 	for _, k := range keys {
-		if b := byID[k]; b != nil && b.Credits != nil && b.Credits.HasCredits {
+		b := byID[k]
+		if b == nil || b.Credits == nil {
+			continue
+		}
+		if b.Credits.HasCredits {
 			return b.Credits
 		}
+		if fallback == nil {
+			fallback = b.Credits
+		}
 	}
-	return nil
+	return fallback
 }
 
 func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
-	if c == nil || !c.HasCredits {
+	if c == nil {
 		return nil
+	}
+	if !c.HasCredits {
+		return &accounts.UsageExtra{Enabled: false}
 	}
 	if c.Unlimited {
 		return &accounts.UsageExtra{
@@ -245,18 +257,8 @@ func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
 		}
 	}
 	if bal, ok := parseCreditBalance(c.Balance); ok {
-		rounded := math.Round(bal)
-		if !math.IsInf(rounded, 0) {
-			if rounded == 0 {
-				rounded = 0
-			}
-			dp := 0
-			return &accounts.UsageExtra{
-				Enabled:        true,
-				BalanceCredits: &rounded,
-				Currency:       "credits",
-				DecimalPlaces:  &dp,
-			}
+		if extra := accounts.NewCreditsExtra(bal); extra != nil {
+			return extra
 		}
 	}
 	return &accounts.UsageExtra{
@@ -266,36 +268,30 @@ func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
 }
 
 func parseCreditBalance(v any) (float64, bool) {
+	var (
+		f   float64
+		err error
+	)
 	switch x := v.(type) {
 	case string:
 		s := strings.TrimSpace(x)
 		if s == "" {
 			return 0, false
 		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
-			return 0, false
-		}
-		return f, true
+		f, err = strconv.ParseFloat(s, 64)
 	case json.Number:
-		f, err := x.Float64()
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
-			return 0, false
-		}
-		return f, true
+		f, err = x.Float64()
 	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) || x < 0 {
-			return 0, false
-		}
-		return x, true
+		f = x
 	case int64:
-		if x < 0 {
-			return 0, false
-		}
-		return float64(x), true
+		f = float64(x)
 	default:
 		return 0, false
 	}
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+		return 0, false
+	}
+	return f, true
 }
 
 func isDefaultBucket(limitID string) bool {

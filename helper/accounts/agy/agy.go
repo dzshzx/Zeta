@@ -352,6 +352,9 @@ func scanAgyProcs(home string) []accounts.Proc {
 		if seen[holder.PID] {
 			continue
 		}
+		if cmd := agystore.ReadCmdline(holder.PID); len(cmd) > 0 && filepath.Base(cmd[0]) == "agy" && !agystore.IsAgySessionCmdline(cmd) {
+			continue
+		}
 		seen[holder.PID] = true
 		status := "idle"
 		if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy {

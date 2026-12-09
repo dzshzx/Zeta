@@ -264,7 +264,7 @@ func TestCodexCreditsParsing(t *testing.T) {
 		}
 	})
 
-	t.Run("hasCredits 为假时不生成 Extra", func(t *testing.T) {
+	t.Run("hasCredits 为假时显式标记未启用", func(t *testing.T) {
 		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
@@ -279,8 +279,8 @@ func TestCodexCreditsParsing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if snap.Extra != nil {
-			t.Fatalf("hasCredits=false 不应生成 Extra：%+v", snap.Extra)
+		if snap.Extra == nil || snap.Extra.Enabled {
+			t.Fatalf("hasCredits=false 应返回 Enabled=false：%+v", snap.Extra)
 		}
 	})
 }
@@ -327,6 +327,21 @@ func TestCodexCreditsEventUpdates(t *testing.T) {
 		t.Fatalf("credits 扣减应触发更新：changed=%v err=%v", changed, err)
 	}
 	assertCodexCreditsBalance(t, snap2.Extra, 421)
+
+	ev3, err := FormatRateLimitEventInfo(json.RawMessage(`{
+		"rateLimits": {
+			"limitId": "codex",
+			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
+			"credits": {"hasCredits": false, "unlimited": false, "balance": "0"}
+		}
+	}`))
+	if err != nil || len(ev3) == 0 {
+		t.Fatalf("ev3=%s err=%v", ev3, err)
+	}
+	snap3, changed, err := qs.Event(ev3, now.Add(3*time.Second))
+	if err != nil || !changed || snap3.Extra == nil || snap3.Extra.Enabled {
+		t.Fatalf("hasCredits=false 事件应清除旧积分：changed=%v err=%v extra=%+v", changed, err, snap3.Extra)
+	}
 }
 
 func assertCodexCreditsBalance(t *testing.T, extra *accounts.Extra, want float64) {

@@ -74,8 +74,8 @@ fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
         }
         quota.extra?.let { extra ->
             QuotaLine(
-                extra.label.ifEmpty { Strings.composerExtraUsage() },
-                extra.amount.ifEmpty { Strings.composerExtraOn() },
+                extra.label,
+                extra.amount,
                 extra.used,
                 QuotaSeverity.Normal,
                 extra.detail.ifEmpty { null },
