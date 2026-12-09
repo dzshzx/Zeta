@@ -125,25 +125,32 @@ fun ChatScreen(
                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                         ),
                 topBar = {
-                    ChatTopBar(
-                        backdrop = pageBackdrop,
-                        listState = listState.takeIf { usable },
-                        onOpenPane = onOpenPane,
-                        onNewChat = conversations::startNew,
-                        onEnd = {
+                    val endAction =
+                        remember(conversations, flow) {
+                            {
                                 conversations.endCurrent(
                                     confirmed = false,
                                     onConfirm = flow::openEndConfirm,
                                 )
                             }
-                                .takeIf { canEnd(usable, conversation) },
+                        }
+                    val openArtifactsAction =
+                        remember(onOpenArtifacts, conversation.key) {
+                            { onOpenArtifacts(conversation.key) }
+                        }
+                    ChatTopBar(
+                        backdrop = pageBackdrop,
+                        listState = listState.takeIf { usable },
+                        onOpenPane = onOpenPane,
+                        onNewChat = conversations::startNew,
+                        onEnd = endAction.takeIf { canEnd(usable, conversation) },
                         onOpenSettings = onOpenSettings,
                         onFind = find::open.takeIf { usable && conversation.hasItems },
                         onLaunch = flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
                         launchActive = conversation.hasLaunchOptions(),
                         onMcp = flow::openMcp.takeIf { mcpAvailable },
                         artifactCount = conversation.artifacts.size,
-                        onArtifacts = { onOpenArtifacts(conversation.key) },
+                        onArtifacts = openArtifactsAction,
                         onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
                     ) {
                         ChatTopBarTitle(conversation = conversation, usable = usable)
@@ -335,6 +342,7 @@ private fun ConversationBody(
     val input = draft.input
     val uploads = draft.uploads
     val markdownCache = remember { StreamingMarkdownStateCache() }
+    val expandedWork = remember { ExpandedWorkTracker() }
     val scope = rememberCoroutineScope()
     // 附件菜单里的“文件夹”“输入路径”：引用 Linux 里本来就有的路径
     val pathAttach = remember { PathAttach() }
@@ -437,6 +445,7 @@ private fun ConversationBody(
                 sink = sink,
                 markdownCache = markdownCache,
                 bottomBarHeightPx = bottomBarHeightPx,
+                expandedWork = expandedWork,
             ) {
                 ConversationMessagesLayer(
                     conversation = conversation,
@@ -445,6 +454,7 @@ private fun ConversationBody(
                     find = find,
                     prompts = prompts,
                     markdownCache = markdownCache,
+                    expandedWork = expandedWork,
                     openSubagent = openSubagent,
                     listState = listState,
                     padding = padding,
@@ -496,6 +506,7 @@ private fun ChatBlurSourceBox(
     sink: IntakeSink,
     markdownCache: StreamingMarkdownStateCache,
     bottomBarHeightPx: () -> Int,
+    expandedWork: ExpandedWorkTracker,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -514,6 +525,7 @@ private fun ChatBlurSourceBox(
             markdownCache = markdownCache,
             bottomBarHeightPx = bottomBarHeightPx,
             containerSize = containerSize,
+            expandedWork = expandedWork,
         )
     // 列表与纯底板录进 pageBackdrop；空状态页、底部浮层与回到底部按钮在录制范围之外，直接复用外层 pageBackdrop，避免自采样与双倍录制
     Box(
@@ -584,6 +596,7 @@ private fun ConversationMessagesLayer(
     find: ChatFindState,
     prompts: PromptsUi,
     markdownCache: StreamingMarkdownStateCache,
+    expandedWork: ExpandedWorkTracker,
     openSubagent: (String) -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
@@ -592,7 +605,7 @@ private fun ConversationMessagesLayer(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
 ) {
-    val items = whileStarted { conversation.items }
+    val items = whileStarted { conversation.listItems }
     DiscardFinishedMarkdownStates(markdownCache, items)
     // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组
     val turnList = remember(items) { userTurns(items) }
@@ -619,6 +632,7 @@ private fun ConversationMessagesLayer(
             find,
             prompts,
             markdownCache,
+            expandedWork,
             openSubagent,
         ) {
             ChatRows(
@@ -629,6 +643,7 @@ private fun ConversationMessagesLayer(
                 prompts,
                 markdownCache,
                 openSubagent,
+                expandedWork,
             )
         }
     if (!showEmpty) {

@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvState
@@ -12,9 +14,12 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ChatOmittedField
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubChatState
+import com.dzshzx.zeta.phone.testSettings
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -541,5 +546,190 @@ class ConversationReducerTest {
 
         val lateBound = ConversationReducer.reduce(released.snapshot, ConversationEvent.HubBound)
         assertEquals(ConversationOpenPhase.Released, lateBound.snapshot.openPhase)
+    }
+
+    @Test
+    fun collapsedThinkingAppendsKeepListItemsReferenceUntilStatusOrToolChanges() {
+        val conv =
+            Conversation(
+                ConversationStore(DeviceSettingsStore(testSettings())),
+                "/workspace",
+                null,
+                "",
+            )
+        val initialItems =
+            listOf<ChatItem>(
+                UserItem("u1", "你好"),
+                WorkItem("w1", listOf(ThinkingStep("t1", "", running = true, seconds = null))),
+            )
+        assertTrue(
+            conv.applyHubProjection(
+                chatState(
+                    busy = true,
+                    items =
+                        listOf(ItemsChange(full = true, at = 0, remove = 0, items = initialItems)),
+                ),
+                seq = 1L,
+                full = true,
+            ),
+        )
+        val afterBlank = conv.listItems
+        assertEquals("", ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text)
+
+        fun appendThinking(seq: Long, delta: String) {
+            assertTrue(
+                conv.applyHubProjection(
+                    chatState(
+                        busy = true,
+                        items =
+                            listOf(
+                                ItemsChange(
+                                    full = false,
+                                    at = 1,
+                                    remove = 0,
+                                    items = emptyList(),
+                                    append = ItemAppend(id = "w1", stepId = "t1", text = delta),
+                                ),
+                            ),
+                    ),
+                    seq = seq,
+                    full = false,
+                ),
+            )
+        }
+
+        // 首次从空白变为非空白时放行一次 listItems 更新，使展开标记生效
+        appendThinking(2L, "先想")
+        val afterFirstNonBlank = conv.listItems
+        assertNotSame("首次出现非空白思考应更新 listItems", afterBlank, afterFirstNonBlank)
+        assertEquals("先想", ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text)
+
+        // 后续连续思考正文追加时 listItems 保持同一引用，而 items 与 liveWorkSteps 保持最新正文
+        appendThinking(3L, "一步")
+        assertSame(afterFirstNonBlank, conv.listItems)
+        appendThinking(4L, "，再算")
+        assertSame(afterFirstNonBlank, conv.listItems)
+        appendThinking(5L, "一下")
+        assertSame("连续非空白思考追加应保持同一 listItems 引用", afterFirstNonBlank, conv.listItems)
+        assertEquals(
+            "先想一步，再算一下",
+            ((conv.items[1] as WorkItem).steps.single() as ThinkingStep).text,
+        )
+        assertEquals(
+            "先想一步，再算一下",
+            (conv.liveWorkSteps(conv.listItems[1] as WorkItem).single() as ThinkingStep).text,
+        )
+
+        // 思考结束（running 翻转与耗时写入）时立即同步进 listItems
+        val finishPatch =
+            ItemsChange(
+                full = false,
+                at = 1,
+                remove = 0,
+                items = emptyList(),
+                stepPatch =
+                    StepPatch(
+                        id = "w1",
+                        updates =
+                            listOf(
+                                StepPatchUpdate(
+                                    index = 0,
+                                    step =
+                                        ThinkingStep(
+                                            "t1",
+                                            "先想一步，再算一下",
+                                            running = false,
+                                            seconds = 4,
+                                        ),
+                                ),
+                            ),
+                    ),
+            )
+        assertTrue(
+            conv.applyHubProjection(
+                chatState(busy = true, items = listOf(finishPatch)),
+                seq = 6L,
+                full = false,
+            ),
+        )
+        assertNotSame("思考状态结束必须立即更新 listItems", afterFirstNonBlank, conv.listItems)
+        val finishedStep = (conv.listItems[1] as WorkItem).steps.single() as ThinkingStep
+        assertFalse(finishedStep.running)
+        assertEquals(4, finishedStep.seconds)
+        assertEquals("先想一步，再算一下", finishedStep.text)
+    }
+
+    @Test
+    fun notStartedAndHarnessChecksDoNotSubscribeToStreamingTextWhenHasItemsTrue() {
+        val conv =
+            Conversation(
+                ConversationStore(DeviceSettingsStore(testSettings())),
+                "/workspace",
+                null,
+                "",
+            )
+        assertTrue(
+            conv.applyHubProjection(
+                chatState(
+                    busy = true,
+                    items =
+                        listOf(
+                            ItemsChange(
+                                full = true,
+                                at = 0,
+                                remove = 0,
+                                items =
+                                    listOf(
+                                        UserItem("u1", "你好"),
+                                        AnswerItem("a1", "回", streaming = true),
+                                    ),
+                            ),
+                        ),
+                ),
+                seq = 1L,
+                full = true,
+            ),
+        )
+
+        var invalidations = 0
+        val observer = SnapshotStateObserver { it() }
+        observer.start()
+        try {
+            observer.observeReads("guards", { invalidations++ }) {
+                conv.notStarted
+                conv.canSwitchHarness
+                conv.canEditLaunch
+            }
+            Snapshot.sendApplyNotifications()
+            assertEquals(0, invalidations)
+
+            assertTrue(
+                conv.applyHubProjection(
+                    chatState(
+                        busy = true,
+                        items =
+                            listOf(
+                                ItemsChange(
+                                    full = false,
+                                    at = 1,
+                                    remove = 0,
+                                    items = emptyList(),
+                                    append = ItemAppend(id = "a1", stepId = "", text = "答流式内容"),
+                                ),
+                            ),
+                    ),
+                    seq = 2L,
+                    full = false,
+                ),
+            )
+            Snapshot.sendApplyNotifications()
+            assertEquals(
+                "已有非空条目后追加流式文本不应触发 notStarted / canSwitchHarness / canEditLaunch 失效",
+                0,
+                invalidations,
+            )
+        } finally {
+            observer.stop()
+        }
     }
 }

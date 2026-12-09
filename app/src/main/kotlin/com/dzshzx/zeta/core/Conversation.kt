@@ -151,8 +151,26 @@ class Conversation(
             return if (notices.isEmpty()) base else base + notices
         }
 
+    /** 供聊天列表与毛玻璃冻结订阅的条目快照：过滤未展开工作组内非空白 [ThinkingStep] 的纯正文流式追加。 */
+    internal val listItems: List<ChatItem>
+        get() {
+            val notices = slots.localNotices
+            val base = slots.listItems
+            return if (notices.isEmpty()) base else base + notices
+        }
+
+    /** 按工作组 id 取完整实时步骤（包含被 [listItems] 隔离的思考流式正文），仅在工作组展开时订阅。 */
+    internal fun liveWorkSteps(work: WorkItem): List<WorkStep> {
+        val live = items
+        val last = live.lastOrNull() as? WorkItem
+        val matched =
+            if (last != null && last.id == work.id) last
+            else live.firstOrNull { it is WorkItem && it.id == work.id } as? WorkItem
+        return matched?.steps ?: work.steps
+    }
+
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
-    val hasItems by derivedStateOf { items.isNotEmpty() }
+    val hasItems by derivedStateOf { listItems.isNotEmpty() }
 
     /** 在回答：核心说的，加上刚发出还没答的、这一轮的结束还没处理完的。 */
     val busy: Boolean
@@ -212,7 +230,7 @@ class Conversation(
 
     /** 还没开始的新对话：没有会话号、没有内容、没在跑。 */
     val notStarted: Boolean
-        get() = sessionId == null && items.isEmpty() && !active
+        get() = sessionId == null && !hasItems && !active
 
     /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String
@@ -222,7 +240,7 @@ class Conversation(
     val canSwitchHarness: Boolean
         get() =
             !slots.released &&
-                items.isEmpty() &&
+                !hasItems &&
                 if (slots.everOpened) slots.canSwitchHarness
                 else sessionId == null && !isProcessAlive && !active
 
@@ -230,7 +248,7 @@ class Conversation(
     val canEditLaunch: Boolean
         get() =
             !slots.released &&
-                items.isEmpty() &&
+                !hasItems &&
                 if (slots.everOpened) slots.canEditLaunch
                 else sessionId == null && !isProcessAlive && !active
 
@@ -1089,6 +1107,8 @@ class Conversation(
     private class PublishedSlots(initial: ConversationSnapshot) {
         var viewItems by
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
+        var listItems by
+            mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
         var localNotices by mutableStateOf(initial.localNotices)
         var localRecalled by mutableStateOf(initial.localRecalled)
 
@@ -1156,6 +1176,12 @@ class Conversation(
 
         fun publish(before: ConversationSnapshot, next: ConversationSnapshot) {
             if (next.view.items !== before.view.items) viewItems = next.view.items
+            if (
+                next.view.items !== listItems &&
+                    !isNonBlankThinkingTextUpdateOnly(listItems, next.view.items)
+            ) {
+                listItems = next.view.items
+            }
             publishLifecycle(next)
             if (next.view.state !== before.view.state) {
                 publishIdentityAndRuntime(next.view.state)
@@ -1258,3 +1284,45 @@ sealed interface EarlierState {
     /** 没读到。[retry] 为 false 时重试也没用（会话记录在别处改过，要重新打开对话）。 */
     data class Failed(val message: String, val retry: Boolean) : EarlierState
 }
+
+/** 判断列表变化是否仅由工作组内已显露 [ThinkingStep] 的纯正文追加引起，用于隔离折叠态思考流式刷新。 */
+internal fun isNonBlankThinkingTextUpdateOnly(
+    previous: List<ChatItem>,
+    current: List<ChatItem>,
+): Boolean {
+    if (previous.size != current.size || previous.isEmpty()) return false
+    var changed = false
+    for (i in previous.indices) {
+        val p = previous[i]
+        val c = current[i]
+        if (p === c) continue
+        if (p !is WorkItem || c !is WorkItem || !isSameWorkExceptNonBlankThinkingText(p, c)) {
+            return false
+        }
+        changed = true
+    }
+    return changed
+}
+
+private fun isSameWorkExceptNonBlankThinkingText(prev: WorkItem, curr: WorkItem): Boolean {
+    if (prev.id != curr.id || prev.steps.size != curr.steps.size) return false
+    var changed = false
+    for (i in prev.steps.indices) {
+        val ps = prev.steps[i]
+        val cs = curr.steps[i]
+        if (ps === cs) continue
+        if (!isNonBlankThinkingTextAppend(ps, cs)) return false
+        changed = true
+    }
+    return changed
+}
+
+private fun isNonBlankThinkingTextAppend(a: WorkStep, b: WorkStep): Boolean =
+    a is ThinkingStep &&
+        b is ThinkingStep &&
+        a.id == b.id &&
+        a.running == b.running &&
+        a.seconds == b.seconds &&
+        a.startedAt == b.startedAt &&
+        a.text.isNotBlank() &&
+        b.text.isNotBlank()

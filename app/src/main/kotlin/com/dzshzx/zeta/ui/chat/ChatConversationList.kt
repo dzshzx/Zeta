@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.collectLatest
 private const val IdleHintSeconds = 15
 
 /** 聊天列表里画一条消息要用的东西：这个对话、各轮能做的操作、Markdown 缓存和打开子代理查看页。 */
+@Stable
 internal class ChatRows(
     val conversation: Conversation,
     val turns: TurnIndex,
@@ -55,6 +57,7 @@ internal class ChatRows(
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
     val openSubagent: (String) -> Unit,
+    val expandedWork: ExpandedWorkTracker? = null,
 )
 
 /** 消息 [key] 在聊天列表里是第几项（前面有 [leading] 项不是消息）；不在了是 -1。 */
@@ -292,7 +295,20 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             }
         is WorkItem ->
             Column {
-                WorkGroup(item, onOpenSubagent = rows.openSubagent)
+                val liveSteps =
+                    remember(conversation, item) { { conversation.liveWorkSteps(item) } }
+                val onExpandedChange =
+                    rows.expandedWork?.let { tracker ->
+                        remember(tracker, item.id) {
+                            { open: Boolean -> tracker.setExpanded(item.id, open) }
+                        }
+                    }
+                WorkGroup(
+                    item,
+                    onOpenSubagent = rows.openSubagent,
+                    liveSteps = liveSteps,
+                    onExpandedChange = onExpandedChange,
+                )
                 TurnActionRow(item.id, turns, conversation, actions)
             }
         is NoticeItem ->
