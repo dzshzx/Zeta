@@ -215,6 +215,7 @@ func specimenControls(c *ui.Context, st *specimenState) {
 }
 
 func specimenFormsAndStates(c *ui.Context, st *specimenState) {
+	widget.HeaderCrumb(c, "Device", "Tool page", func() {})
 	widget.FormField(c, "Endpoint", "", "Invalid endpoint format", func() {
 		widget.PasswordInput(c, "secret", &st.secret, &st.showPass, "API Key", "Enter key", false)
 	})
@@ -225,6 +226,7 @@ func specimenFormsAndStates(c *ui.Context, st *specimenState) {
 	})
 	widget.StatLine(c, "Context", "42.0%")
 	widget.Card(c, func(l *widget.List) {
+		l.Row(widget.Row{Title: "Row with tag", Summary: "1.0 · 12% used", Tag: "Default", Arrow: true, OnClick: func() {}})
 		widget.LoadingRow(l, "Loading…")
 		widget.EmptyRow(l, "No items yet.")
 		l.CustomRow("custom", "Custom action", 12, func() {}, func() {

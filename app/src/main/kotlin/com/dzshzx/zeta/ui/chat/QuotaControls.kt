@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
@@ -52,6 +53,21 @@ fun KeepQuotaCurrent(quota: QuotaService) {
         while (true) {
             delay(QUOTA_REREAD_MS)
             quota.reread()
+        }
+    }
+}
+
+/**
+ * 订阅着的额度全部每分钟重读一次（一次同步全部订阅，见 `HubAccountsOps.rereadQuota`）。一页上列着好几份额度时（设备页的工具列表）用它，不用每份各开一个
+ * [KeepQuotaCurrent]。
+ */
+@Composable
+fun KeepWatchedQuotasCurrent() {
+    val bridge = LocalHubBridge.current
+    LaunchedEffect(bridge) {
+        while (true) {
+            delay(QUOTA_REREAD_MS)
+            bridge?.accounts?.rereadQuota()
         }
     }
 }

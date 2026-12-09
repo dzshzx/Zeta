@@ -30,12 +30,14 @@ func (s scripted) Call(ctx context.Context, method string, params map[string]any
 // script 让 answer 认得的方法不经底层核心，按它回。
 func (f *fixture) script(answer func(method string, params map[string]any) (any, bool, error)) {
 	f.page.opts.Core = coreapi.New(scripted{Caller: f.base, answer: answer}).WithHarness(f.page.opts.Harness)
+	f.host.core = f.page.opts.Core
 }
 
 // queued 让后台的活不再当场跑：排进返回的队列，测试按想要的先后逐个执行（每个连同交回主线程的那步一起做完）。
 func (f *fixture) queued() *[]func() {
 	var q []func()
 	f.page.opts.Run = func(fn func()) { q = append(q, fn) }
+	f.host.run = f.page.opts.Run
 	return &q
 }
 
@@ -356,8 +358,8 @@ func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 	if f.controlDisabled(locales.ClaudecfgIdleTimeout()) {
 		t.Fatal("闲置超时保存完成后应恢复可用")
 	}
-	if f.page.idle == nil || *f.page.idle != 30 {
-		t.Fatalf("保存后 idle = %v, want 30", f.page.idle)
+	if f.host.idle == nil || *f.host.idle != 30 {
+		t.Fatalf("保存后 idle = %v, want 30", f.host.idle)
 	}
 }
 

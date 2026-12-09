@@ -38,8 +38,8 @@ func withPrepare(f *settingsFixture) *[]string {
 	return &methods
 }
 
-// 没开对话时打开设备页：去那台上开一个不发消息的对话要模型清单，要到后结束进程、放开对话；默认模型的下拉换成真实清单，
-// 旧版本收在「更多模型」里。再打开设备页不再去要。
+// 没开对话时打开工具页：去那台上开一个不发消息的对话要模型清单，要到后结束进程、放开对话；默认模型的下拉换成真实清单，
+// 旧版本收在「更多模型」里。再打开工具页不再去要。
 func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f := newSettingsFixture(t)
 	f.ensureServe(t)
@@ -49,6 +49,7 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f.tt.SetSize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "要到清单、读到默认", func() bool { return f.shows("Sonnet 5.5") })
 	convCalls := func() []string {
 		var out []string
@@ -72,9 +73,10 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 
-	// 换到常规再回来：记着清单，不再去要
+	// 换到常规再回来（回到设备首页，再点进工具页）：记着清单，不再去要
 	f.click(t, "常规")
 	f.clickButton(t, "box", 0)
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到默认", func() bool { return f.shows("Sonnet 5.5") })
 	if n := len(convCalls()); n != 4 {
 		t.Fatalf("又去要了：%q", convCalls())
@@ -88,6 +90,7 @@ func TestDefaultModelWhenTheDeviceCannotReport(t *testing.T) {
 	f.tt.SetSize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认、没要到清单", func() bool {
 		return f.shows("Claude Code 内置默认") && !f.tt.HasText("正在读取该设备的模型清单。")
 	})
@@ -115,6 +118,7 @@ func TestDefaultModelUsesActiveRelay(t *testing.T) {
 	f.tt.SetSize(1280, 1600)
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到中转列表和默认模型", func() bool { return f.shows("Custom A") })
 	f.press(t, "默认模型")
 	f.see(t, "Custom B")
@@ -129,5 +133,6 @@ func TestDefaultModelUsesActiveRelay(t *testing.T) {
 	f.serve.Write(t, ".local/state/claude-switch/current", "claude\n")
 	f.click(t, "常规")
 	f.clickButton(t, "box", 0)
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "换回账号后仍用原来的用户级默认", func() bool { return f.shows("Sonnet 5.5") })
 }

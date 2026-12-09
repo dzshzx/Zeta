@@ -732,7 +732,7 @@
       }
     }
   },
-  "claudecfgClaudeFooter": "仅作用于 Zeta 在该设备上启动的对话。闲置超时立即生效，其余设置将在下次启动进程时生效。未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。",
+  "claudecfgClaudeFooter": "仅作用于 Zeta 在该设备上启动的对话，下次启动进程时生效。未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。",
   "@claudecfgClaudeFooter": {
     "description": "设备页运行与版本一组的说明；command 是终端里的命令。",
     "placeholders": {
@@ -5468,9 +5468,35 @@
   "@deviceDefaultHarnessSummary": {
     "description": "设备设置页「新对话默认工具」一行的副标题说明。"
   },
-  "deviceToolSwitch": "切换配置与账号的工具",
-  "@deviceToolSwitch": {
-    "description": "设备设置页切换 Claude Code 与 Antigravity 配置区的分段控件读屏名字。"
+  "deviceThisDevice": "这台设备",
+  "@deviceThisDevice": {
+    "description": "设备设置页里整台设备一份、不分工具的设置一组的标题（默认对话工具、闲置超时）。"
+  },
+  "deviceThisDeviceFooter": "闲置超时对这台设备上的所有工具生效，改了立即生效。",
+  "@deviceThisDeviceFooter": {
+    "description": "设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。"
+  },
+  "deviceTools": "编程工具",
+  "@deviceTools": {
+    "description": "设备设置页列出那台上各个命令行工具（Claude Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。"
+  },
+  "deviceToolsFooter": "点进一个工具，管理它的新对话默认、账号与额度和配置。",
+  "@deviceToolsFooter": {
+    "description": "设备设置页「编程工具」一组下面的说明。"
+  },
+  "deviceToolSummary": "{version} · 额度已用 {percent}%",
+  "@deviceToolSummary": {
+    "description": "设备设置页「编程工具」里一个工具一行的小字：那台上的 CLI 版本和最要紧的订阅额度窗口用了多少（没有订阅额度时只写版本）。",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "2.1.330"
+      },
+      "percent": {
+        "type": "int",
+        "example": "12"
+      }
+    }
   },
   "claudecfgRules": "规则与指令",
   "@claudecfgRules": {

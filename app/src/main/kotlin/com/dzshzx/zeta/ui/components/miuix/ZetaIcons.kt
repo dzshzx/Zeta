@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Harnesses
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -453,6 +454,14 @@ object ZetaIcons {
             line("M12.8 14.4H15.8", width = 1.95f)
         }
     }
+
+    /** 工具 [harness]（[Harnesses] 的工具名）的标识；认不出的工具名按默认工具画。 */
+    fun harness(harness: String): ImageVector =
+        when (Harnesses.normalize(harness)) {
+            Harnesses.AGY -> HarnessAgy
+            Harnesses.CODEX -> HarnessCodex
+            else -> HarnessClaude
+        }
 
     /** 自动折行：文本自动折行与取消折行切换。 */
     val WrapText: ImageVector by lazy {

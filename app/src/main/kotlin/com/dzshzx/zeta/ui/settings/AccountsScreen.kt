@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
+import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
@@ -97,6 +98,48 @@ private fun entrySummary(problem: String?, account: EntryAccount?): String =
         else -> account.email ?: Strings.settingsAccountsSignedIn()
     }
 
+/** 账号入口读得了那台的账号与额度：手机本机要 Debian 就绪、查到了 Linux 用户，远程设备要用得了。 */
+@Composable
+private fun entryReady(backend: String): Boolean {
+    val settings = LocalSettings.current
+    return if (backend == Backends.LOCAL)
+        LocalPlatform.current.environment.setup == SetupState.Ready && settings.env != null
+    else LocalDeviceSettings.current.usable(backend)
+}
+
+/**
+ * 那台上 [harness] 最要紧的一个额度窗口，读得了时订阅着保持最新。只在登录着订阅账号时有：在用中转时没有订阅额度， 也不显示上一个账号留下的数；没登录、还没读到、读不了时为 null。
+ */
+@Composable
+private fun watchedHeadline(
+    backend: String,
+    harness: String,
+    ready: Boolean,
+    account: EntryAccount?,
+    keepCurrent: Boolean = true,
+): QuotaWindow? {
+    val quota = LocalAccounts.current.quota(backend, harness)
+    LaunchedEffect(backend, harness, ready) { if (ready) quota.watch() }
+    if (ready && keepCurrent) KeepQuotaCurrent(quota)
+    return quota.view?.headline?.takeIf { ready && account?.loggedIn == true && quota.subscribed }
+}
+
+/**
+ * 设备页「编程工具」一行要写的额度：和账号入口右边的是同一个窗口（[AccountsEntry]），没有时为 null。只订阅不定时重读：一次重读同步全部已订阅的额度，
+ * 设备页自己开一个（`KeepWatchedQuotasCurrent`），不用每行各开一个。
+ */
+@Composable
+internal fun entryQuotaHeadline(backend: String, harness: String): QuotaWindow? {
+    val ready = entryReady(backend)
+    return watchedHeadline(
+        backend,
+        harness,
+        ready,
+        entryAccount(backend, harness, ready),
+        keepCurrent = false,
+    )
+}
+
 /** 各台设备页上的入口：那台上当前的账号，和最要紧的一个额度窗口。 */
 @Composable
 internal fun AccountsEntry(
@@ -106,17 +149,10 @@ internal fun AccountsEntry(
 ) {
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
-    val accounts = LocalAccounts.current
     val platform = LocalPlatform.current
-    val ready =
-        if (backend == Backends.LOCAL)
-            platform.environment.setup == SetupState.Ready && settings.env != null
-        else deviceSettings.usable(backend)
+    val ready = entryReady(backend)
     val account = entryAccount(backend, harness, ready)
-    val quota = accounts.quota(backend, harness)
-    LaunchedEffect(backend, harness, ready) { if (ready) quota.watch() }
-    if (ready) KeepQuotaCurrent(quota)
-    val headline = quota.view?.headline
+    val headline = watchedHeadline(backend, harness, ready, account)
     // 摘要只放账号，最要紧的额度窗口用了多少放右侧（按紧张程度上色）；是哪个窗口点进去看，摘要才不折行
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
@@ -133,8 +169,7 @@ internal fun AccountsEntry(
             ),
         startAction = { SettingsIcon(MiuixSymbolIcons.ContactsBook, enabled = ready) },
         endActions = {
-            // 在用中转时没有订阅额度，也不显示上一个账号留下的数
-            if (ready && account?.loggedIn == true && quota.subscribed && headline != null) {
+            if (headline != null) {
                 PreferenceValue(
                     Strings.settingsAccountsUsedPercent(headline.percent),
                     color = severityColor(headline.severity, Color.Unspecified),

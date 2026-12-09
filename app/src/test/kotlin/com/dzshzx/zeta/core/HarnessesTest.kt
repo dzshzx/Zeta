@@ -235,5 +235,6 @@ class HarnessesTest {
         assertNull(Harnesses.defaultFor(listOf(Harnesses.AGY, Harnesses.CLAUDE)))
         assertNull(Harnesses.defaultFor(emptyList()))
         assertNull(Harnesses.defaultFor(listOf("other")))
+        assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.CODEX, Harnesses.AGY)))
     }
 }

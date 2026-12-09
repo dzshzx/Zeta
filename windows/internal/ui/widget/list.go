@@ -39,6 +39,19 @@ func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
 	})
 }
 
+// HeaderCrumb 同 Header，标题是一段路径「parent › title」：parent 用次要色，title 是这一页（设备页里点进的工具页）。
+func HeaderCrumb(c *ui.Context, parent, title string, back func()) {
+	k := Of(c)
+	TitleRow(c).Children(func() {
+		if back != nil {
+			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
+		}
+		ui.Text(c, parent).FontSize(SizeHeadlineS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Icon(c, IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
+		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(0)
+	})
+}
+
 // SectionHeading 画分组小标题（12px Medium 次要色）。
 func SectionHeading(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(c).Secondary).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
@@ -119,6 +132,8 @@ type Row struct {
 	SummaryMaxLines int
 	// Value 是右边的值（14，淡）。
 	Value string
+	// Tag 是右边一个中性的小标签（Tag，如「默认」），在 Value 前面。
+	Tag string
 	// Arrow：右边画箭头（点进下一页）。
 	Arrow bool
 	// Danger：标题用红色（删除这类）。
@@ -161,8 +176,11 @@ func (l *List) Row(r Row) ui.Element {
 			ui.Icon(c, r.Icon).Size(20, 20).TextColor(k.Secondary).Shrink(0)
 		}
 		r.texts(c, k)
-		if r.Value != "" || r.End != nil || r.Arrow {
+		if r.Tag != "" || r.Value != "" || r.End != nil || r.Arrow {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				if r.Tag != "" {
+					Tag(c, r.Tag, StatusNeutral)
+				}
 				if r.Value != "" {
 					ui.Text(c, r.Value).FontSize(SizeBodyM).TextColor(k.Tertiary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				}

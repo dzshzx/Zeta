@@ -83,7 +83,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底有 `tonalFill`（照 Miuix 玻璃按钮 tonal 比例，浅色 15/255、深色 36/255，用于按钮开启态、小胶囊、下拉胶囊、缩略图占位与深色玻璃输入框）、`fill8`（侧栏卡片提亮、细描边、行内代码与浅色玻璃输入框的底）和 `fill16`（代码块的描边、分隔），另有内嵌块专用的一档 `nestedBlockColor()`（`Surfaces.kt` 里私有，正文色浅色 4%、深色 6%，只经 `Modifier.nestedBlock()` 用）；按钮禁用共用色 `disabledOnTonalFill`、`disabledDestructiveText`，输入框占位色 `fieldPlaceholder`；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；强调色 `accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
 - 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
 - `SquircleShape`、`AbsoluteSquircleShape`、`ContinuousRoundedShape`、`drawSquircleRect`、`ZetaCorner`（`SquircleShape.kt`）：全端禁用固定圆弧（由 `ShapeSourcesTest` 守卫）。常规卡片、气泡、控件统一用 `SquircleShape` / `AbsoluteSquircleShape` / `drawSquircleRect` 或 Miuix `squircle*`（纯 CPU 路径在悬浮窗下同样生效）；液态玻璃层使用 `clearGlassShape`（`GlassShape`，`smoothing = 1f`）搭配轮廓精确贴合的 `ContinuousRoundedShape`（外描边、裁切、无着色器回退与玻璃面板内的 `GlassSectionCard`、`ButtonBar` 共用，半径高于 `minHalf / 1.528665` 时平滑过渡至圆弧保持同心深度不截停）；正圆与胶囊用 `CircleShape`。圆角统一取语义档位 `ZetaCorner`（`Micro` 4dp、`Compact` 6dp、`Control` 8dp、`Nested` 12dp、`Card` 16dp、`Surface` 20dp、`Panel` 24dp、`Sheet` 32dp），遵循嵌套同心法则 `r_inner = r_outer - padding`（底部浮卡与模态容器统一 32dp：`PageBottomSheet` 32dp 外壳减三边 12dp 留白内嵌 20dp `GlassSectionCard` 与底部按钮、`PageDialog` 32dp 外壳减 16dp 留白内嵌 16dp 按钮、`Composer` 32dp 外壳减左右 14dp 留白与 36dp 底栏圆钮同心），不在页面里手写裸数字。
-- `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
+- `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表，`ZetaIcons.harness(工具名)` 是该工具的标识。
 
 ### 聊天页输入栏一带
 
@@ -99,7 +99,7 @@ Android 端界面采用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 照 Eta 的设置页：首页是一张按「管什么」分组的入口清单，说明文字放进子页。
 
 - 首页的组和顺序：设备 → 手机与工具 → 通用 → 关于。界面上手机和远程主机都叫「设备」（SSH 的术语照旧：主机指纹、主机密钥、地址里的「用户@主机」）。
-  - 设备：手机和各台远程主机各一行（右侧展示默认模型与思考强度或不可用原因），末尾为「添加远程设备」。点入对应设备页（`HostSettingsScreen`，配置与账号规则见 `docs/core.md`）：包含新对话默认、账号与额度（`AccountsScreen` 及草稿式编辑页 `RelayScreen`）、自动压缩与自动标题、该设备上的定时任务与通知触发、以及各工具配置页；手机端另含「自定义设备名」与 Linux 环境入口，远程主机另含「连接」开关与自定义设备名。
+  - 设备：手机和各台远程主机各一行（右侧展示默认模型与思考强度或不可用原因），末尾为「添加远程设备」。点入对应设备页（`HostSettingsScreen`，配置与账号规则见 `docs/core.md`）：上面是新对话默认工具；「编程工具」一组每个工具一行（工具标识、全名，摘要是版本与额度，默认工具标「默认」），点进工具子页（`HarnessSettingsScreen`：新对话默认、账号与额度（`AccountsScreen` 及草稿式编辑页 `RelayScreen`）、自动压缩与自动标题、远程设备的 CLI 更新、该工具的各配置页；对话里的 `/config` 直接打开对话所用工具的这一页）；「这台设备」一组是不分工具的手机工具、闲置超时、定时任务与通知触发；手机端另含「自定义设备名」与 Linux 环境入口，远程主机另含「连接」开关与自定义设备名。
   - 手机与工具（手机操作、数字助理、浏览器、权限健康）、通用（外观、屏幕常亮、网络图片、朗读、存储、备份）、关于：Zeta 自身的应用级设置。
   - 新入口按职责归入上述分组；每个设置项只在单一位置提供修改入口，其他页面需要时在说明文字中指引跳转。
 - 首页每行行首一个 `SettingsIcon`。

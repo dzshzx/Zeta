@@ -13871,20 +13871,82 @@ func (msgs Messages) DeviceDefaultHarnessSummary() string {
 	return Catalog.Format(msgs.locale, "deviceDefaultHarnessSummary", nil)
 }
 
-// DeviceToolSwitch says "切换配置与账号的工具"
+// DeviceThisDevice says "这台设备"
 // in the language the app shows.
 //
-// 设备设置页切换 Claude Code 与 Antigravity
-// 配置区的分段控件读屏名字。
-func DeviceToolSwitch() string { return In(i18n.Locale()).DeviceToolSwitch() }
+// 设备设置页里整台设备一份、不分工具的设置一组的标题（默认对话工具、闲置超时）。
+func DeviceThisDevice() string { return In(i18n.Locale()).DeviceThisDevice() }
 
-// DeviceToolSwitch says "切换配置与账号的工具"
+// DeviceThisDevice says "这台设备"
 // in the language of msgs.
 //
-// 设备设置页切换 Claude Code 与 Antigravity
-// 配置区的分段控件读屏名字。
-func (msgs Messages) DeviceToolSwitch() string {
-	return Catalog.Format(msgs.locale, "deviceToolSwitch", nil)
+// 设备设置页里整台设备一份、不分工具的设置一组的标题（默认对话工具、闲置超时）。
+func (msgs Messages) DeviceThisDevice() string {
+	return Catalog.Format(msgs.locale, "deviceThisDevice", nil)
+}
+
+// DeviceThisDeviceFooter says "闲置超时对这台设备上的所有工具生效，改了立即生效。"
+// in the language the app shows.
+//
+// 设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。
+func DeviceThisDeviceFooter() string { return In(i18n.Locale()).DeviceThisDeviceFooter() }
+
+// DeviceThisDeviceFooter says "闲置超时对这台设备上的所有工具生效，改了立即生效。"
+// in the language of msgs.
+//
+// 设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。
+func (msgs Messages) DeviceThisDeviceFooter() string {
+	return Catalog.Format(msgs.locale, "deviceThisDeviceFooter", nil)
+}
+
+// DeviceTools says "编程工具"
+// in the language the app shows.
+//
+// 设备设置页列出那台上各个命令行工具（Claude
+// Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。
+func DeviceTools() string { return In(i18n.Locale()).DeviceTools() }
+
+// DeviceTools says "编程工具"
+// in the language of msgs.
+//
+// 设备设置页列出那台上各个命令行工具（Claude
+// Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。
+func (msgs Messages) DeviceTools() string {
+	return Catalog.Format(msgs.locale, "deviceTools", nil)
+}
+
+// DeviceToolsFooter says "点进一个工具，管理它的新对话默认、账号与额度和配置。"
+// in the language the app shows.
+//
+// 设备设置页「编程工具」一组下面的说明。
+func DeviceToolsFooter() string { return In(i18n.Locale()).DeviceToolsFooter() }
+
+// DeviceToolsFooter says "点进一个工具，管理它的新对话默认、账号与额度和配置。"
+// in the language of msgs.
+//
+// 设备设置页「编程工具」一组下面的说明。
+func (msgs Messages) DeviceToolsFooter() string {
+	return Catalog.Format(msgs.locale, "deviceToolsFooter", nil)
+}
+
+// DeviceToolSummary says "{version} · 额度已用 {percent}%"
+// in the language the app shows.
+//
+// 设备设置页「编程工具」里一个工具一行的小字：那台上的
+// CLI
+// 版本和最要紧的订阅额度窗口用了多少（没有订阅额度时只写版本）。
+func DeviceToolSummary(version string, percent int) string {
+	return In(i18n.Locale()).DeviceToolSummary(version, percent)
+}
+
+// DeviceToolSummary says "{version} · 额度已用 {percent}%"
+// in the language of msgs.
+//
+// 设备设置页「编程工具」里一个工具一行的小字：那台上的
+// CLI
+// 版本和最要紧的订阅额度窗口用了多少（没有订阅额度时只写版本）。
+func (msgs Messages) DeviceToolSummary(version string, percent int) string {
+	return Catalog.Format(msgs.locale, "deviceToolSummary", map[string]any{"version": version, "percent": percent})
 }
 
 // ClaudecfgRules says "规则与指令"

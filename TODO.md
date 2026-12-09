@@ -32,6 +32,7 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，三端只渲染（现为 Android、桌面各读各拼，iOS 只显示额度）。**（起点 `hub/harnesses.go`）
 - [ ] **正常渲染产物文档中嵌入的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **在聊天中显示 MCP 工具返回结果里的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)
 - [ ] **修复桌面版展开的长工具组滚动时悬浮「收起」按钮遮挡右侧状态且高度多 8 DIP 的问题。**（起点 `windows/internal/ui/chatview/work.go`）

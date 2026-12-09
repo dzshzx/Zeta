@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -36,8 +37,8 @@ func TestHarnessesFromCore(t *testing.T) {
 	if got := f.hub.Harnesses("没有这台"); !reflect.DeepEqual(got, BuiltinHarnesses()) {
 		t.Fatalf("没连上的设备：%+v", got)
 	}
-	if len(BuiltinHarnesses()) != len(harnessdef.All) || BuiltinHarnesses()[0].Name != harnessdef.Default.Name() {
-		t.Fatalf("中枢自带的：%+v", BuiltinHarnesses())
+	if len(BuiltinHarnesses()) != len(harnessdef.All) || !slices.IsSortedFunc(BuiltinHarnesses(), compareTitle) {
+		t.Fatalf("中枢自带的应齐全且按界面名排好：%+v", BuiltinHarnesses())
 	}
 
 	f.hub.Remote(f.id) // 连上
@@ -53,8 +54,8 @@ func TestHarnessesFromCore(t *testing.T) {
 	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
 		t.Errorf("核心没下发的工具应是零值：%+v", agy)
 	}
-	// 照编进去的订阅：claude、agy、codex 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
-	if watches := l.QuotaWatches()[start:]; len(watches) != 3 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" || watches[2].Str("harness") != "codex" {
+	// 照编进去的订阅：agy、claude（默认工具不写名字）、codex 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
+	if watches := l.QuotaWatches()[start:]; len(watches) != 3 || watches[0].Str("harness") != "agy" || watches[1].Str("harness") != "" || watches[2].Str("harness") != "codex" {
 		t.Fatalf("额度订阅：%+v", watches)
 	}
 
@@ -65,6 +66,25 @@ func TestHarnessesFromCore(t *testing.T) {
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {
 		t.Errorf("没答成时订阅了 %d 种工具的额度", n)
+	}
+}
+
+// 核心按自己的先后下发（默认工具在最前），中枢存的时候按界面名排好，各端照着画。
+func TestHarnessesSortedByTitle(t *testing.T) {
+	f := newChatFixture(t)
+	f.hub.Remote(f.id)
+	f.reconnect(func() (json.RawMessage, error) {
+		return json.RawMessage(`{"harnesses":[
+			{"name":"claude","names":{"title":"Claude Code"}},
+			{"name":"codex","names":{"title":"Codex"}},
+			{"name":"agy","names":{"title":"Antigravity"}}]}`), nil
+	})
+	var names []string
+	for _, h := range f.hub.Harnesses(f.id) {
+		names = append(names, h.Name)
+	}
+	if want := []string{"agy", "claude", "codex"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("先后 = %v，想要 %v", names, want)
 	}
 }
 

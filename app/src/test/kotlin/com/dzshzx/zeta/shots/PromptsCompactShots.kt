@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ContextLevel
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.UsageTurnView
@@ -27,7 +28,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.PromptsUi
 import com.dzshzx.zeta.ui.chat.SavedPromptsDialogs
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.settings.HostSettingsScreen
+import com.dzshzx.zeta.ui.settings.HarnessSettingsScreen
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -210,11 +211,12 @@ class PromptsCompactShots : ShotTest() {
         runtime.deviceSettings.setLocalClaude(Backends.LOCAL, compactPercent = 70)
         shoot("settings-compact", prepare = { scrollListTo(Strings.settingsCompactTiming()) }) {
             ProvideAppModules(runtime) {
-                HostSettingsScreen(
+                HarnessSettingsScreen(
                     backend = Backends.LOCAL,
+                    harness = Harnesses.CLAUDE,
+                    page = null,
+                    onOpen = {},
                     onBack = {},
-                    onOpenLinux = {},
-                    onShowChat = {},
                 )
             }
         }

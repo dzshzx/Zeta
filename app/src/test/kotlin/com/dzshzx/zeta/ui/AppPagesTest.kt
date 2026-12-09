@@ -3,11 +3,15 @@ package com.dzshzx.zeta.ui
 import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Intent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -157,10 +161,13 @@ class AppPagesTest {
         back()
         on(greeting, Strings.setupToolPermTitle())
 
+        // /config 直接打开对话所用工具的子页：返回先回设备页，再回聊天页
         send("/config")
         on(Strings.settingsHostDefaults())
         back()
-        on(greeting, Strings.settingsHostDefaults())
+        on(Strings.settingsHostHarnesses(), Strings.settingsHostDefaults())
+        back()
+        on(greeting, Strings.settingsHostHarnesses())
 
         compose.runOnIdle {
             assertTrue("命令被当成消息发出去了", runtime.conversations.current.items.isEmpty())
@@ -183,10 +190,11 @@ class AppPagesTest {
         }
     }
 
-    /** 设置首页 › 手机 › 默认思考强度：点了进它的子页（不是在主机页上展开下拉），返回键一层层退回聊天页。 */
+    /** 设置首页 › 手机 › Claude Code › 默认思考强度：点了进它的子页（不是在工具子页上展开下拉），返回键一层层退回聊天页。 */
     @Test
     fun hostEffortIsASubPageAndBackUnwinds() {
-        val hostPage = Strings.settingsHostDefaultHarness()
+        val hostPage = Strings.settingsHostHarnesses()
+        val toolPage = Strings.settingsHostDefaults()
         val effortPage =
             com.dzshzx.zeta.ui.settings.effortFooter(waiting = false, harness = Harnesses.CLAUDE)
         await(greeting)
@@ -196,17 +204,21 @@ class AppPagesTest {
         on(settingsHome)
         compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
         on(hostPage)
+        harnessRow(Harnesses.CLAUDE).performClick()
+        on(toolPage)
         compose.onNodeWithText(Strings.settingsDefaultsEffort()).performClick()
         on(effortPage)
         back()
-        on(hostPage, effortPage)
+        on(toolPage, effortPage)
+        back()
+        on(hostPage, toolPage)
         back()
         on(settingsHome, hostPage)
         back()
         on(greeting, settingsHome)
     }
 
-    /** 主机页读取默认值失败时原地显示错误原因与重试按钮，不退出页面点重试即可恢复显示默认值行。 */
+    /** 工具子页读取默认值失败时原地显示错误原因与重试按钮，不退出页面点重试即可恢复显示默认值行。 */
     @Test
     fun hostDefaultsFailureShowsErrorAndRetriesInPlace() {
         val hostPage = Strings.settingsHostDefaultHarness()
@@ -220,6 +232,8 @@ class AppPagesTest {
         on(settingsHome)
         compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
         on(hostPage)
+        harnessRow(Harnesses.CLAUDE).performClick()
+        on(Strings.settingsHostDefaults())
 
         await(notRead)
         assertTrue(
@@ -234,8 +248,20 @@ class AppPagesTest {
                 """{"defaults":{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0},"local":{"autoCompact":true,"compactPercent":0,"compactPercents":[0,50,70,90],"autoTitle":true,"cwd":"/work"}}""",
             )
         }
-        compose.onAllNodesWithContentDescription(Strings.commonRetry()).onFirst().performClick()
+        // 设备页上闲置超时那一行也读不出来、也有重试键：点默认值那一行的
+        compose
+            .onNode(
+                hasContentDescription(Strings.commonRetry()) and hasAnySibling(hasText(notRead)),
+            )
+            .performClick()
         await(Strings.settingsDefaultsEffort())
         await(notRead, present = false)
     }
+
+    /** 设备页「编程工具」里工具 [harness] 那一行（顶上「新对话默认工具」下拉的值也是工具名，排除它）。 */
+    private fun harnessRow(harness: String) =
+        compose.onNode(
+            hasText(Harnesses.title(harness)) and
+                !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList),
+        )
 }

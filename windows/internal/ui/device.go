@@ -2,7 +2,6 @@ package ui
 
 import (
 	"errors"
-	"slices"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
@@ -22,15 +21,16 @@ import (
 // toolEditState 是设备页上单个工具的配置页和模型来源状态。
 type toolEditState struct {
 	cfg    *claudecfg.Page
-	loaded bool
+	loaded bool                  // 工具页已读过新对话默认和账号额度
 	models chatpage.DeviceModels // 配置页用着的模型来源（chatpage 的 models.go）
 }
 
 // editing 是一台设备的页面上的状态。
 type editing struct {
-	loaded     bool                      // 已加载设备首页；直达子页时不读首页数据
-	tool       string                    // 当前正在查看、编辑的工具名
+	loaded     bool                      // 已加载设备首页；直达工具页或它的子页时不读首页数据
+	tool       string                    // 点进的工具页（工具名），空时在设备首页；非空当且仅当 App.cfg 非空
 	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
+	host       *claudecfg.Host           // 整台主机一份的设置（闲置超时）；「连接」关着时是 nil
 	remote     *hub.Remote               // 配置页绑定的设备连接
 	name       string                    // 名称输入框
 	checking   bool                      // 正在检查连接
@@ -60,61 +60,81 @@ func (e *editing) toolState(tool string) *toolEditState {
 	return e.tools[name]
 }
 
-func (a *App) editTool(id string) string {
-	if a.edit.tool != "" {
-		return sessionproto.NormalizeHarness(a.edit.tool)
-	}
-	return a.hub.DefaultHarness(id)
-}
-
-// startEditing 打开一台设备的页面：输入框里放上现在的值。
+// startEditing 打开一台设备的页面（首页）：输入框里放上现在的值。
 func (a *App) startEditing() {
 	x, _ := a.hub.Host(a.device)
-	a.edit = editing{name: x.CustomName, tool: a.hub.DefaultHarness(x.ID)}
+	a.edit = editing{name: x.CustomName}
 	a.acct = nil
 	a.startDeviceConfig(x)
 }
 
-func (a *App) ensureActiveCfgLoaded() {
-	ts := a.edit.toolState(a.edit.tool)
-	if ts.cfg == nil || ts.loaded {
+// refreshAccounts 读那台上工具 tool 的账号和额度，已有或正在读时不再读。
+func refreshAccounts(r *hub.Remote, tool string) {
+	acct, q := r.AccountsFor(tool), r.QuotaFor(tool)
+	if _, ok := acct.State(); !ok && acct.Working() == "" {
+		acct.Refresh()
+	}
+	if _, ok := q.Snapshot(); !ok && !q.Refreshing() {
+		q.Refresh(false)
+	}
+}
+
+// openDeviceTool 点进这台设备上工具 tool 的工具页；那台「连接」关着（没有配置页）时不开。数据等工具页画出来时再读。
+func (a *App) openDeviceTool(tool string) {
+	h := sessionproto.NormalizeHarness(tool)
+	ts := a.edit.toolState(h)
+	if ts.cfg == nil {
+		return
+	}
+	a.edit.tool = h
+	a.cfg = ts.cfg
+}
+
+// closeDeviceTool 从工具页回到设备首页（工具页的状态留着，再点进去不重新读）。
+func (a *App) closeDeviceTool() {
+	a.edit.tool = ""
+	a.cfg = nil
+}
+
+// loadDeviceTool 第一次画工具页时读它的新对话默认、CLI 版本和账号额度。
+func (a *App) loadDeviceTool(ts *toolEditState) {
+	if ts.loaded {
 		return
 	}
 	ts.loaded = true
 	ts.cfg.Load()
+	if r := a.edit.remote; r != nil {
+		refreshAccounts(r, a.edit.tool)
+	}
 }
 
-func (a *App) selectDeviceTool(x sshlink.Host, tool string) {
-	h := sessionproto.NormalizeHarness(tool)
-	a.edit.tool = h
-	a.cfg = a.edit.toolState(h).cfg
+// loadDeviceHome 第一次画设备首页时读私钥清单、闲置超时，和工具列表上每种工具的 CLI 版本、账号额度。
+func (a *App) loadDeviceHome(x sshlink.Host) {
 	if a.edit.loaded {
-		a.ensureActiveCfgLoaded()
-		if r := a.hub.Remote(x.ID); r != nil {
-			acct, q := r.AccountsFor(h), r.QuotaFor(h)
-			if _, ok := acct.State(); !ok && acct.Working() == "" {
-				acct.Refresh()
-			}
-			if _, ok := q.Snapshot(); !ok && !q.Refreshing() {
-				q.Refresh(false)
-			}
+		return
+	}
+	a.edit.loaded = true
+	a.async(func() func() {
+		keys := a.hub.Keys()
+		return func() { a.add.keys = keys }
+	})
+	if a.edit.host != nil {
+		a.edit.host.Load()
+	}
+	r := a.edit.remote
+	if r == nil {
+		return
+	}
+	for _, h := range a.hub.Harnesses(x.ID) {
+		if ts := a.edit.tools[h.Name]; ts != nil && ts.cfg != nil {
+			ts.cfg.LoadCLI()
 		}
+		refreshAccounts(r, h.Name)
 	}
 }
 
-func (a *App) loadDeviceHome() {
-	if !a.edit.loaded {
-		a.edit.loaded = true
-		a.async(func() func() {
-			keys := a.hub.Keys()
-			return func() { a.add.keys = keys }
-		})
-	}
-	a.ensureActiveCfgLoaded()
-}
-
-// devicePage 是一台设备：连接（名称、地址、SSH 密钥、指纹、家目录、默认工作目录、新对话默认工具）、检查连接、
-// Claude Code / Antigravity 工具切换与各自的账号额度及配置、删除。
+// devicePage 是一台设备。首页：连接（名称、地址、SSH 密钥、指纹、家目录、默认工作目录、检查连接）、这台设备（默认对话工具、
+// 闲置超时）、编程工具（每种工具一行，点进工具页）、删除。点进去的一层按账号与额度、工具配置子页、工具页的顺序先画在上面的那层。
 func (a *App) devicePage(c *ui.Context) {
 	x, ok := a.hub.Host(a.device)
 	if !ok {
@@ -126,27 +146,41 @@ func (a *App) devicePage(c *ui.Context) {
 		return
 	}
 	if a.cfg != nil && a.cfg.Open() {
-		if a.edit.loaded {
+		if a.edit.toolState(a.edit.tool).loaded {
 			a.syncDeviceModels(x)
 		}
 		a.cfg.SubPage(c)
 		return
 	}
-	a.loadDeviceHome()
-	a.syncDeviceModels(x)
+	if a.cfg != nil {
+		a.deviceToolPage(c, x)
+		return
+	}
+	a.loadDeviceHome(x)
 	widget.Header(c, x.Name(), nil)
 	widget.Body(c, "device", func() {
 		a.connectionSection(c, x)
-		a.deviceToolSwitchRow(c, x)
-		a.accountsEntry(c, x)
-		if a.cfg != nil {
-			a.cfg.Sections(c)
-		}
+		a.thisDeviceSection(c, x)
+		a.toolsSection(c, x)
 		widget.Group(c, "", "", func(l *widget.List) {
 			l.Row(widget.Row{Title: locales.DeviceRemove(), Danger: true, OnClick: func() { a.edit.removing = true }})
 		})
 	})
 	a.deviceDialogs(c, x)
+	if a.edit.host != nil {
+		a.edit.host.Dialogs(c)
+	}
+}
+
+// deviceToolPage 是设备上一种工具的页：标题是「设备名 › 工具名」带返回，下面是新对话默认、账号与额度、运行与版本、配置入口。
+func (a *App) deviceToolPage(c *ui.Context, x sshlink.Host) {
+	a.loadDeviceTool(a.edit.toolState(a.edit.tool))
+	a.syncDeviceModels(x)
+	title := chatpage.Harness(a.hub, x.ID, a.edit.tool).Names.Title
+	widget.HeaderCrumb(c, x.Name(), title, a.closeDeviceTool)
+	widget.Body(c, "device-tool", func() {
+		a.cfg.Sections(c, func() { a.accountsEntry(c, x) })
+	})
 }
 
 func (a *App) checkConnectionRow(c *ui.Context, l *widget.List, x sshlink.Host) {
@@ -163,25 +197,7 @@ func (a *App) checkConnectionRow(c *ui.Context, l *widget.List, x sshlink.Host) 
 	})
 }
 
-func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
-	if a.edit.remote == nil {
-		return
-	}
-	tools := a.hub.Harnesses(x.ID)
-	cur := a.editTool(x.ID)
-	idx := slices.IndexFunc(tools, func(h sessionproto.HarnessInfo) bool { return h.Name == cur })
-	labels := make([]string, len(tools))
-	for i, h := range tools {
-		labels[i] = h.Names.Title
-	}
-	ui.Row(c).FillWidth().Justify(ui.Start).Padding(0, 16, 12, 16).Children(func() {
-		if widget.Segmented(c, "device-tool", locales.DeviceToolSwitch(), &idx, labels...) {
-			a.selectDeviceTool(x, tools[idx].Name)
-		}
-	})
-}
-
-// connectionSection 是「连接」开关、名称、地址、私钥、指纹、家目录、默认工作目录。
+// connectionSection 是「连接」开关、名称、地址、私钥、指纹、家目录、默认工作目录、检查连接。
 func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 	k := widget.Of(c)
 	widget.Group(c, locales.DeviceConnection(), "", func(l *widget.List) {
@@ -210,8 +226,21 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 		l.Row(widget.Row{Title: locales.DeviceDefaultCwd(), Summary: x.DefaultCwd, Arrow: true, OnClick: func() {
 			a.openCwdPicker(x)
 		}})
-		a.defaultHarnessRow(c, l, x)
 		a.checkConnectionRow(c, l, x)
+	})
+}
+
+// thisDeviceSection 是整台设备一份、不分工具的设置：新对话默认用哪种工具（存在这台电脑上）和闲置超时（存在那台主机上，连着时才有）。
+func (a *App) thisDeviceSection(c *ui.Context, x sshlink.Host) {
+	footer := ""
+	if a.edit.host != nil {
+		footer = locales.DeviceThisDeviceFooter()
+	}
+	widget.Group(c, locales.DeviceThisDevice(), footer, func(l *widget.List) {
+		a.defaultHarnessRow(c, l, x)
+		if a.edit.host != nil {
+			a.edit.host.IdleRow(l)
+		}
 	})
 }
 
@@ -235,12 +264,54 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	}})
 }
 
-// accountsEntry 是进这台账号与额度页的一行，右边显示当前所选工具的额度或中转提示；「连接」关着时置灰并保留说明。
+// toolsSection 是「编程工具」：那台的工具描述里每种工具一行（按中枢给的顺序），图标、名字、版本与额度，新对话默认的那种带「默认」，
+// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了。
+func (a *App) toolsSection(c *ui.Context, x sshlink.Host) {
+	r := a.edit.remote
+	def := a.hub.DefaultHarness(x.ID)
+	widget.Group(c, locales.DeviceTools(), locales.DeviceToolsFooter(), func(l *widget.List) {
+		for _, h := range a.hub.Harnesses(x.ID) {
+			row := widget.Row{Key: h.Name, Icon: chatpage.HarnessIcon(h.Name), Title: h.Names.Title, Arrow: true}
+			if h.Name == def {
+				row.Tag = locales.ComposerDefault()
+			}
+			if r == nil {
+				l.Row(row).Opacity(0.55)
+				continue
+			}
+			row.Summary = a.toolSummary(c, r, h.Name)
+			row.OnClick = func() { a.openDeviceTool(h.Name) }
+			l.Row(row)
+		}
+	})
+}
+
+// toolSummary 是工具列表里一行的小字：CLI 版本（读取中、未安装），登录的账号有订阅额度时接上最要紧的窗口用了多少；版本没读成时空着。
+func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
+	ts := a.edit.tools[tool]
+	if ts == nil || ts.cfg == nil {
+		return ""
+	}
+	version, loaded, failed := ts.cfg.CLIVersion()
+	switch {
+	case failed:
+		return ""
+	case !loaded:
+		return locales.CommonLoading()
+	case version == "":
+		return locales.ClaudecfgClaudeNotInstalled()
+	}
+	if h, ok := headline(r.QuotaFor(tool), c.Now()); ok {
+		return locales.DeviceToolSummary(version, h.Percent())
+	}
+	return version
+}
+
+// accountsEntry 是工具页里进这台这种工具账号与额度页的一行，右边显示额度或中转提示；「连接」关着时置灰并保留说明。
 func (a *App) accountsEntry(c *ui.Context, x sshlink.Host) {
-	tool := a.editTool(x.ID)
 	connected := a.hub.Remote(x.ID) != nil
 	widget.Group(c, "", "", func(l *widget.List) {
-		row := widget.Row{Title: locales.SettingsAccounts(), Value: a.accountsHintFor(c, x, tool), Arrow: true}
+		row := widget.Row{Title: locales.SettingsAccounts(), Value: a.accountsHintFor(c, x, a.edit.tool), Arrow: true}
 		if connected {
 			row.OnClick = a.openAccounts
 		} else {
@@ -429,11 +500,11 @@ func (a *App) setCwd(id, cwd string) {
 	}
 }
 
-// syncDeviceModels 把设备页上那台、在看的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。
+// syncDeviceModels 把设备页上那台、点进的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。
 func (a *App) syncDeviceModels(x sshlink.Host) {
 	if a.cfg == nil {
 		return
 	}
-	tool := a.editTool(x.ID)
+	tool := a.edit.tool
 	a.chat.SyncDeviceModels(a.cfg, x, tool, a.edit.remote, &a.edit.toolState(tool).models)
 }

@@ -11668,6 +11668,30 @@
   "@settingsHostDefaultHarnessSummary": {
     "description": "设备设置页“新对话默认工具”下面的说明。"
   },
+  "settingsHostHarnesses": "编程工具",
+  "@settingsHostHarnesses": {
+    "description": "设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。"
+  },
+  "settingsHostHarnessDefaultTag": "默认",
+  "@settingsHostHarnessDefaultTag": {
+    "description": "设备页「编程工具」一组里，新对话默认工具那一行右边的小标签。"
+  },
+  "settingsHostHarnessQuota": "{version} · 额度已用 {percent}%",
+  "@settingsHostHarnessQuota": {
+    "description": "设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几。",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsHostThisDevice": "这台设备",
+  "@settingsHostThisDevice": {
+    "description": "设备页一组的标题：不分工具、整台设备的设置（手机工具、闲置超时、定时任务、通知触发）。"
+  },
   "settingsHostRules": "规则与指令",
   "@settingsHostRules": {
     "description": "Antigravity 配置分组下对应规则文件与全局指令的入口标题。"

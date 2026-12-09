@@ -224,7 +224,7 @@ internal fun HarnessPreference(
 ) =
     FollowDropdownPreference(
         Strings.setupInstallCli(),
-        Harnesses.ALL.map { it to Harnesses.shortTitle(it) },
+        Harnesses.DISPLAY.map { it to Harnesses.shortTitle(it) },
         harness,
         followLabel = followLabel,
         onChange = onChange,

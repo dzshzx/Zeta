@@ -1,6 +1,6 @@
-// Package claudecfg 是设置里一台设备上一种工具（Claude Code、Antigravity）的界面，做成能嵌进设置窗口的组件：设备页上的三组（新对话默认、
+// Package claudecfg 是设置里一台设备上一种工具（Claude Code、Antigravity、Codex）的界面，做成能嵌进设置窗口的组件：工具页上的几组（新对话默认、
 // 运行与版本、配置的入口），和点进去的各页（默认思考强度、记忆、Skills、MCP 服务器、Subagent、
-// 工具权限）。只画、把操作经 helper/coreapi 交给那台的核心（config.*、system.idle），要等设备的事放到后台，结果交回主线程再改状态。
+// 工具权限）；另有整台主机一份的设置（Host，闲置超时）。只画、把操作经 helper/coreapi 交给那台的核心（config.*、system.*），要等设备的事放到后台，结果交回主线程再改状态。
 package claudecfg
 
 import (
@@ -20,7 +20,7 @@ import (
 
 // Options 是嵌进来时要给的。
 type Options struct {
-	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、闲置超时（system.idle）
+	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、CLI 版本（system.cli*）
 	Harness string          // 配的是哪种工具（协议里的工具名），空是默认工具
 	Cwd     string          // 这台设备的默认工作目录（记忆的默认项目、MCP 的本地配置按它找），空是那边的家目录
 	Device  cfg.Device      // 这台设备的自动压缩、自动标题（客户端本地存的）
@@ -175,8 +175,6 @@ type Page struct {
 	modelsPending  bool                    // 还在读设备的模型清单
 	working        bool                    // 正在改新对话默认
 	compactWorking bool                    // 正在同步自动压缩开关
-	idle           *int                    // 这台主机的闲置超时（分钟），还没读到时是 nil
-	idleWorking    bool                    // 正在改闲置超时
 	claude         claudeState
 
 	notice *notice
@@ -212,18 +210,10 @@ func New(opts Options) *Page {
 	return p
 }
 
-// Load 读这台的新对话默认（可能在那边的终端里改过）和闲置超时：打开设备页时调。读不到闲置超时（那边的 Zeta 服务比这个旧）时那一项灰着。
+// Load 读这种工具的新对话默认（可能在那边的终端里改过）和 CLI 版本（设备首页的工具列表读过就不再读）：打开工具页时调。
 func (p *Page) Load() {
 	p.RefreshDefaults()
-	p.loadClaude()
-	p.async(func(ctx context.Context) func() {
-		m, err := p.opts.Core.IdleMinutes(ctx)
-		return func() {
-			if err == nil {
-				p.idle = &m
-			}
-		}
-	})
+	p.LoadCLI()
 }
 
 // RefreshDefaults 重读生效的默认值并同步远端 autoCompactEnabled 到本地；较早的读取或写入回包不能覆盖它。

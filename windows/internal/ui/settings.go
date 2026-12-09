@@ -35,14 +35,7 @@ func (a *App) startSettings() {
 		if r == nil {
 			continue
 		}
-		dh := a.hub.DefaultHarness(x.ID)
-		acctSvc, q := r.AccountsFor(dh), r.QuotaFor(dh)
-		if _, ok := acctSvc.State(); !ok && acctSvc.Working() == "" {
-			acctSvc.Refresh()
-		}
-		if _, ok := q.Snapshot(); !ok && !q.Refreshing() {
-			q.Refresh(false)
-		}
+		refreshAccounts(r, a.hub.DefaultHarness(x.ID))
 	}
 }
 
@@ -64,7 +57,7 @@ func (a *App) escapeSettings() {
 	a.leaveSettings()
 }
 
-// escBack 是这时按 Esc 先退回的那一层：设备页里开着账号与额度或工具配置子页、诊断页点开着日志；没有时是 nil，Esc 回到对话，
+// escBack 是这时按 Esc 先退回的那一层：设备页里开着账号与额度、工具配置子页或工具页，诊断页点开着日志；没有时是 nil，Esc 回到对话，
 // 「返回应用」旁边也只在这时标 Esc。
 func (a *App) escBack() func() {
 	switch {
@@ -72,6 +65,8 @@ func (a *App) escBack() func() {
 		return a.accountsBack
 	case a.page == pageDevice && a.cfg != nil && a.cfg.Open():
 		return func() { a.cfg.Back() }
+	case a.page == pageDevice && a.edit.tool != "":
+		return a.closeDeviceTool
 	case a.page == pageDiag && a.diag != nil && a.diag.Nested():
 		return a.diag.Back
 	}
@@ -263,10 +258,10 @@ func (a *App) subPage(c *ui.Context, title, key string, back, fn func()) {
 	widget.Body(c, key, fn)
 }
 
-// openAccounts 在设备页里打开 a.device 那台当前工具的账号与额度；「连接」关着（没有 serve 连接）时不开。
+// openAccounts 在工具页里打开 a.device 那台这种工具的账号与额度；「连接」关着（没有 serve 连接）时不开。
 func (a *App) openAccounts() {
 	if r := a.hub.Remote(a.device); r != nil {
-		tool := a.editTool(a.device)
+		tool := a.edit.tool
 		accts := r.AccountsFor(tool)
 		quota := r.QuotaFor(tool)
 		core := r.CoreFor(tool)
@@ -290,7 +285,7 @@ func (a *App) openAccounts() {
 	}
 }
 
-// accountsPage 是一台的账号与额度，设备页里的一层（a.acct 不为空时设备页画它）：返回键和 Esc 回到设备页，
+// accountsPage 是一台的账号与额度，工具页里的一层（a.acct 不为空时设备页画它）：返回键和 Esc 回到工具页，
 // 在编辑中转时先回到账号页。几台设备时标题带设备名。
 func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
 	title := locales.SettingsAccounts()
@@ -303,7 +298,7 @@ func (a *App) accountsPage(c *ui.Context, x sshlink.Host) {
 	a.subPage(c, title, "accounts", a.accountsBack, func() { a.acct.View(c) })
 }
 
-// accountsBack 是账号页的返回：在编辑中转时回到账号页，不然回到设备页（设备页的状态还在，不重新读）。
+// accountsBack 是账号页的返回：在编辑中转时回到账号页，不然回到工具页（工具页的状态还在，不重新读）。
 func (a *App) accountsBack() {
 	if !a.acct.Back() {
 		a.acct = nil
@@ -318,7 +313,7 @@ func (a *App) aboutPage(c *ui.Context) {
 	})
 }
 
-// openChatDeviceSettings 从对话打开它所在设备 id 与对应工具 tool 的设置，不用侧栏所选的设备；permissions 时直接进权限，
+// openChatDeviceSettings 从对话打开它所在设备 id 上工具 tool 的工具页，不用侧栏所选的设备；permissions 时直接进权限，
 // 工作目录是对话的 cwd（空时用设备的默认目录）。
 func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd string) bool {
 	x, ok := a.hub.Host(id)
@@ -327,24 +322,27 @@ func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd stri
 	}
 	a.device = x.ID
 	a.open(pageDevice)
-	a.selectDeviceTool(x, tool)
+	a.openDeviceTool(tool)
 	if permissions && a.cfg != nil {
 		a.cfg.OpenPermissions(cmp.Or(cwd, x.DefaultCwd))
 	}
 	return true
 }
 
-// startDeviceConfig 打开设备页时给那台的工具描述里本版认得的每种工具建配置部分，数据等显示对应页面时再读。
+// startDeviceConfig 打开设备页时给那台的工具描述里本版认得的每种工具建配置部分、给整台主机建闲置超时，数据等显示对应页面时再读。
+// 「连接」关着时都没有，开着工具页的回到首页。
 func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.loaded = false
 	a.edit.tools = nil
+	a.edit.host = nil
 	r := a.hub.Remote(x.ID)
 	a.edit.remote = r
 	if r == nil {
 		a.hub.ForgetModels(x.ID)
-		a.cfg = nil
+		a.closeDeviceTool()
 		return
 	}
+	a.edit.host = claudecfg.NewHost(r.CoreFor(a.hub.DefaultHarness(x.ID)), a.run, a.post)
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
 			Core:     r.CoreFor(tool),
@@ -366,7 +364,10 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	for _, h := range a.hub.Harnesses(x.ID) {
 		a.edit.toolState(h.Name).cfg = makeCfg(h.Name)
 	}
-	a.cfg = a.edit.toolState(a.editTool(x.ID)).cfg
+	a.cfg = nil
+	if a.edit.tool != "" {
+		a.cfg = a.edit.toolState(a.edit.tool).cfg
+	}
 }
 
 // defaultAbout 是没给关于页时用的：本程序的版本，不查更新（测试里；窗口由入口换成接了自动更新的）。

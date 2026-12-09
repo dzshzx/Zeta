@@ -39,8 +39,9 @@ func TestHarnessFallsBackToBuiltin(t *testing.T) {
 			t.Errorf("%s 没有名字", info.Name)
 		}
 	}
-	if got := Harness(h, "no-such-device", ""); got.Name != list[0].Name {
-		t.Errorf("空的工具名得到 %q，要默认工具 %q", got.Name, list[0].Name)
+	def, _ := sessionproto.FindHarness(list, "")
+	if got := Harness(h, "no-such-device", ""); got.Name != def.Name {
+		t.Errorf("空的工具名得到 %q，要默认工具 %q", got.Name, def.Name)
 	}
 }
 

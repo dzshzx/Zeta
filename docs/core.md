@@ -287,7 +287,7 @@ Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关�
 
 前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；`harnesses` 里名字不认识的工具整项忽略（中枢存描述时就去掉它不认识的工具，各端拿到的只有画得了的；额度只给编进去的那几种订阅），按名字查描述用 `sessionproto.FindHarness`（空串是默认工具，不分大小写和首尾空白，不认识的名字不归成默认工具）。
 
-中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单和未选时的叫法、模型菜单的后备清单与先拿目录当清单、思考强度档位、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致）。手机版构建时把它打进包里（`app/build.gradle.kts` 的 `catalogResources`），`Harnesses` 启动时同步读，叫法按 `label_code` 用核心文字表出字，不起 `zeta-hub` 时也读得到；它不调中枢的 `harnesses`。
+中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；中枢存的两份都按界面名（源语言 `names.title`）字母序排好，桌面和 iOS 列工具照这个先后，手机版自带一份清单，界面照 `Harnesses.DISPLAY`（由界面名算出的同一种字母序）列，核心自己的 `All` 先后不变（决定谁先认领钩子输入、探测时推荐哪个当默认）；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单和未选时的叫法、模型菜单的后备清单与先拿目录当清单、思考强度档位、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致）。手机版构建时把它打进包里（`app/build.gradle.kts` 的 `catalogResources`），`Harnesses` 启动时同步读，叫法按 `label_code` 用核心文字表出字，不起 `zeta-hub` 时也读得到；它不调中枢的 `harnesses`。
 
 ## 手机工具
 
