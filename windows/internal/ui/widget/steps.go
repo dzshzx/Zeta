@@ -79,9 +79,12 @@ var spinnerSpokes = func() (dirs [spinnerSpokeCount][2]float32) {
 // 不响应链式 .TextColor），按 StepTick（10 FPS）对齐墙上时钟分步重画，与侧栏和聊天里的其余指示器合并在同一帧，
 // 且在窗口不可见时暂停重画。
 func Spinner(c *ui.Context) ui.Element {
-	t := c.Theme()
-	size := t.FontSize * 1.25
-	color := t.TextMuted
+	return SpinnerColored(c, c.Theme().TextMuted)
+}
+
+// SpinnerColored 画指定颜色的 12 辐条转圈指示器，与 Spinner 共用同一墙上时钟节拍与窗口暂停开关。
+func SpinnerColored(c *ui.Context, color ui.Color) ui.Element {
+	size := c.Theme().FontSize * 1.25
 	return ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1).Draw(func(p *ui.Painter, r ui.Rect) {
 		const spokes = spinnerSpokeCount
 		lead := int(math.Round(float64(PaintStep(p, spokes)*spokes))) % spokes

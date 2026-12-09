@@ -332,11 +332,11 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 // statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；
 // 完成是常态，不标状态，只在耗时满 1 秒时显示耗时；失败显示红点标签，耗时满 1 秒时附带总耗时；思考步骤没有。
 func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
-	if s.Kind != items.Tool {
-		return
-	}
 	if s.Running() {
 		ch.runningStepElapsed(c, &s)
+		return
+	}
+	if s.Kind != items.Tool {
 		return
 	}
 	switch s.Status {
@@ -358,7 +358,7 @@ func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 }
 
 func (ch *Chat) runningStepElapsed(c *ui.Context, running *items.Step) {
-	if running == nil || running.Kind != items.Tool || running.StartedAt <= 0 {
+	if running == nil || running.StartedAt <= 0 {
 		return
 	}
 	ms, ok := running.ElapsedMs(ch.nowMs())

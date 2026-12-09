@@ -376,3 +376,28 @@ func TestInlineImageAfterCloseNoPanic(t *testing.T) {
 		t.Fatalf("关掉对话后取内联图应返回错误，实际 %s", raw)
 	}
 }
+
+func TestChatProjectsTurnActivity(t *testing.T) {
+	c, _, l, changed := openChat(t, nil)
+	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","process":true,"busy":true}`)
+	l.Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"t1","name":"run_command","icon":"terminal","title":"go test ./...","status":"running","started_at":12345}]}]}`)
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(c.hub.ForegroundID())
+		return ch != nil && ch.Conv != nil && ch.Conv.State().Busy && len(ch.Conv.Items()) == 1
+	})
+	st := fullState(t, c)
+	var fg *Chat
+	for i := range st.Conversations {
+		if st.Conversations[i].ConvID == st.ForegroundConvID {
+			fg = &st.Conversations[i]
+			break
+		}
+	}
+	if fg == nil || fg.TurnActivity == nil {
+		t.Fatalf("missing foreground TurnActivity: %+v", fg)
+	}
+	act := fg.TurnActivity
+	if act.Kind != "tool" || act.Text != "正在执行第 1 步 · go test ./..." || act.QueueNote != "等待当前命令完成后发送" || act.StartedAt != 12345 || act.WorkRow != 0 || act.Target != "work" {
+		t.Fatalf("unexpected TurnActivity projection: %+v", act)
+	}
+}

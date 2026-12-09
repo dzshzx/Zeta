@@ -85,6 +85,7 @@ internal fun ConversationBottomOverlay(
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
     onOpenAgentTree: (String) -> Unit,
+    onLocateWork: ((Int) -> Unit)? = null,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
@@ -163,6 +164,7 @@ internal fun ConversationBottomOverlay(
                         onOpenTasks = onOpenTasks,
                         onOpenSwarm = onOpenSwarm,
                         onOpenAgentTree = onOpenAgentTree,
+                        onLocateWork = onLocateWork,
                         composerFocus = composerFocus,
                         onOpenClaudeConfig = onOpenClaudeConfig,
                         modifier = bottomModifier,
@@ -189,6 +191,7 @@ private fun ConversationInput(
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
     onOpenAgentTree: (String) -> Unit,
+    onLocateWork: ((Int) -> Unit)? = null,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -227,9 +230,18 @@ private fun ConversationInput(
         QueueStrip(
             queued = conversation.queued,
             steering = conversation.steering,
+            waitNote = conversation.turnActivity?.queueNote,
             onSteer = conversation::steerNow,
             onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
             onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        TurnActivityStrip(
+            conversation = conversation,
+            onLocateWork = onLocateWork,
+            onOpenTasks = { onOpenTasks(conversation.key) },
+            onOpenSwarm = { onOpenSwarm(conversation.key) },
+            onOpenAgentTree = { onOpenAgentTree(conversation.key) },
             modifier = Modifier.padding(bottom = 6.dp),
         )
         val voice = rememberHoldToTalk()

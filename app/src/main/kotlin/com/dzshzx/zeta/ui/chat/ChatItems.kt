@@ -590,7 +590,7 @@ fun WorkGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = inset, vertical = 4.dp),
-        trailing = runningTool?.let { { StepElapsedLabel(it) } },
+        trailing = running?.let { { RunningStepElapsedLabel(it) } },
         // 折叠着也直接露出改了哪些文件
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
     ) {
@@ -773,7 +773,36 @@ internal fun StepElapsedLabel(step: ToolStep) {
 }
 
 @Composable
+private fun RunningStepElapsedLabel(step: WorkStep) {
+    when (step) {
+        is ToolStep -> StepElapsedLabel(step)
+        is ThinkingStep -> ThinkingElapsedLabel(step)
+    }
+}
+
+@Composable
+private fun ThinkingElapsedLabel(step: ThinkingStep) {
+    if (!step.running || step.startedAt <= 0L) return
+    val ms = step.elapsedMs(rememberNow()) ?: return
+    Text(
+        text = formatElapsed(ms),
+        style =
+            MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 12.sp,
+                fontFeatureSettings = "tnum",
+            ),
+        color = rememberWorkInk().muted,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 8.dp),
+    )
+}
+
+@Composable
 private fun ToolStatusTrail(step: WorkStep) {
+    if (step is ThinkingStep) {
+        ThinkingElapsedLabel(step)
+        return
+    }
     val tool = step as? ToolStep ?: return
     when (tool.status) {
         // 完成是常态，不标状态：只在用时够长时留一个用时。要留意的只有失败。

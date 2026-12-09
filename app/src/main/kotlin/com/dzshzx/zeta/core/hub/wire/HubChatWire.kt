@@ -27,6 +27,7 @@ internal data class ChatWire(
     val busy: Boolean = false,
     val blocked: Boolean = false,
     val status: String = "",
+    @SerialName("turn_activity") val turnActivity: TurnActivityWire? = null,
     val model: String = "",
     val earlier: Int = 0,
     val process: Boolean = false,
@@ -61,6 +62,16 @@ internal data class ChatWire(
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")
     val rawQueued: OptionalField<List<ConvMessageWire>?> = OptionalField.Absent,
+)
+
+@Serializable
+internal data class TurnActivityWire(
+    val kind: String = "",
+    val text: String = "",
+    @SerialName("queue_note") val queueNote: String = "",
+    @SerialName("started_at") val startedAt: Long = 0L,
+    @SerialName("work_row") val workRow: Int = -1,
+    val target: String = "",
 )
 
 @Serializable

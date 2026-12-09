@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -76,13 +77,13 @@ func TestIdleHint(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.push(`"busy":true,"last_activity":1000`)
-	f.see(t, "正在回答")
+	f.see(t, "等待模型响应")
 	f.tt.Advance(14 * time.Second)
 	f.notSee(t, "已等待")
 	f.tt.Advance(time.Second)
-	f.see(t, "正在回答 · 已等待 15 秒")
+	f.see(t, "等待模型响应 · 已等待 15 秒")
 	f.tt.Advance(5 * time.Second)
-	f.see(t, "正在回答 · 已等待 20 秒")
+	f.see(t, "等待模型响应 · 已等待 20 秒")
 	// 有了新输出：重新算
 	f.push(`"last_activity":21000`)
 	f.notSee(t, "已等待")
@@ -97,10 +98,10 @@ func TestIdleHint(t *testing.T) {
 	f.push(`"prompts":[]`)
 	f.notSee(t, "已等待")
 	f.tt.Advance(15 * time.Second)
-	f.see(t, "正在回答 · 已等待 15 秒")
+	f.see(t, "等待模型响应 · 已等待 15 秒")
 	// 答完了不写，下一轮从头算
 	f.push(`"busy":false`)
-	f.notSee(t, "已等待", "正在回答")
+	f.notSee(t, "已等待", "等待模型响应")
 	f.push(`"busy":true`)
 	f.tt.Advance(10 * time.Second)
 	f.notSee(t, "已等待")
@@ -179,5 +180,32 @@ func TestUsageBarFollowsLevel(t *testing.T) {
 				t.Errorf("条子是 %v，要 %v", got, want)
 			}
 		})
+	}
+}
+
+// 底部运行状态条展示具体占用原因与秒表，排队条呼应等待对象；等子代理时点击状态条直达执行树。
+func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	started := now.Add(-6 * time.Second).UnixMilli()
+	f.push(`"busy":true,"queued":[{"uuid":"q1","text":"查一下全部Agent"}]`)
+	f.pushItems(fmt.Sprintf(`[{"kind":"work","id":"w1","steps":[`+
+		`{"kind":"tool","id":"t1","name":"read_file","icon":"file","title":"读取 AGENTS.md","status":"success"},`+
+		`{"kind":"tool","id":"t2","name":"run_command","icon":"terminal","title":"跑单测","status":"running","started_at":%d}`+
+		`]}]`, started))
+	f.see(t, "正在执行第 2 步 · 跑单测", "6 秒", "定位", "· 等待当前命令完成后发送")
+
+	// 工具完成、主代理说完话后挂着等子代理：状态条与排队条切到子代理，点状态条打开执行树。
+	subStarted := now.Add(-18 * time.Second).UnixMilli()
+	f.pushItems(`[{"kind":"answer","id":"a1","text":"正在等子代理回报。"}]`)
+	f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"查一下全部Agent"}],`+
+		`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
+		`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
+	f.see(t, "正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看", "· 等待后台子代理完成后发送")
+	f.link().Took()
+	f.click(t, "查看")
+	got := f.sent(coreapi.MethodConvAgentTree)
+	if len(got) == 0 || !strings.Contains(got[0], `"watch":true`) {
+		t.Fatalf("点击等待子代理状态条应打开执行树并订阅 conv.agent_tree：%v", got)
 	}
 }

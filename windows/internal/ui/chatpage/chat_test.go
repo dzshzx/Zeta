@@ -149,7 +149,7 @@ func TestComposerSendsWithEnter(t *testing.T) {
 	f.replay("permission")
 	f.replay("permission-answered")
 	f.replay("queued")
-	f.see(t, "正在回答", "排队中", "先说重点")
+	f.see(t, "正在回复", "排队中", "等待本轮回复完成后发送", "先说重点")
 	f.click(t, "消息")
 	f.tt.Type("再补一句")
 	f.click(t, "发送")

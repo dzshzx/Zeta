@@ -136,8 +136,12 @@ func TestStepElapsedMs(t *testing.T) {
 		t.Fatal("缺少结束时刻的已完成步骤不应返回耗时")
 	}
 	thinking := Step{Kind: Thinking, Thinking: true, StartedAt: 10_000}
-	if _, ok := thinking.ElapsedMs(15_000); ok {
-		t.Fatal("思考步骤不应走工具耗时")
+	if ms, ok := thinking.ElapsedMs(15_000); !ok || ms != 5_000 {
+		t.Fatalf("进行中的思考步骤应返回已耗时 5000，得到 %d, %v", ms, ok)
+	}
+	thinkingDone := Step{Kind: Thinking, Thinking: false, StartedAt: 10_000}
+	if _, ok := thinkingDone.ElapsedMs(15_000); ok {
+		t.Fatal("已完成的思考步骤不应走工具耗时")
 	}
 }
 

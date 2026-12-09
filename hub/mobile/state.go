@@ -168,6 +168,7 @@ type Chat struct {
 	Busy             bool                                  `json:"busy"`
 	Blocked          bool                                  `json:"blocked"`
 	Status           string                                `json:"status"`
+	TurnActivity     *chat.TurnActivity                    `json:"turn_activity,omitempty"`
 	Model            string                                `json:"model"`
 	Earlier          int                                   `json:"earlier"`
 	Prompts          OptionalField[[]prompt.Prompt]        `json:"prompts,omitzero"`
@@ -338,6 +339,10 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
 	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, u.Busy, s.Blocked, s.Earlier
 	out.Status = s.StatusIn(locale)
+	if s.Busy {
+		act := s.TurnActivity(ch.Conv.Items(), locale)
+		out.TurnActivity = &act
+	}
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
 	if s.Blocked {

@@ -250,6 +250,14 @@ func (ch *Chat) Scrolled() bool { return ch.scrolled }
 // ScrollToEnd 回到底部并跟着新内容走（发消息、点「回到底部」时）。
 func (ch *Chat) ScrollToEnd() { ch.list.ScrollToEnd() }
 
+// ScrollToRow 滚动定位到第 row 条消息的顶部（点击底部运行状态条定位到进行中的工作组时用）。
+func (ch *Chat) ScrollToRow(row int) {
+	if row < 0 || row >= len(ch.items) {
+		return
+	}
+	ch.list.ScrollTo(row, ui.Start)
+}
+
 // AtEnd 报告上一帧显示着底部；不在底部时调用方显示「回到底部」。还没排过版（刚打开的第一帧）、没有条目时也算在底部。
 func (ch *Chat) AtEnd() bool {
 	if first, last := ch.list.Visible(); last < first {

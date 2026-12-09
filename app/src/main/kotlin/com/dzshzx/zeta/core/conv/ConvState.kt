@@ -34,6 +34,27 @@ import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
 
+/** 中枢算好的当前轮次占用原因摘要（对应 `hub/chat.TurnActivity`）。 */
+@Immutable
+data class TurnActivity(
+    val kind: String = "",
+    val text: String = "",
+    val queueNote: String = "",
+    val startedAt: Long = 0L,
+    val workRow: Int = -1,
+    val target: String = "",
+) {
+    /** 是否需要以高亮状态条强调（区别于普通流式出字或短暂等首字）。 */
+    val prominent: Boolean
+        get() =
+            kind == "prompt" ||
+                kind == "system" ||
+                kind == "tool" ||
+                kind == "thinking" ||
+                kind == "subagent" ||
+                kind == "background"
+}
+
 /**
  * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 docs/core.md「对话」、helper/conv/state.go 的 stateFields）。
  * 没推来的字段是默认值。 每次推送都换一份新的，拿着它不会被后来的推送改掉。
@@ -57,6 +78,8 @@ data class ConvState(
     /** [status] 的种类码和参数（docs/i18n.md「核心种类码清单」）；没有时为空。 */
     val statusCode: String = "",
     val statusArgs: JsonObject? = null,
+    /** 中枢算好的当前轮次占用原因摘要（执行工具、思考、等子代理/后台命令、流式回复等）。 */
+    val turnActivity: TurnActivity? = null,
     /** 会话正被 Zeta 之外的进程占着。 */
     val blocked: Boolean = false,
     /** [blocked] 时占着会话的那个进程的样子（核心每 3 秒查一次，变了才推）；不 blocked 或还没查到时为 null。 */

@@ -500,7 +500,15 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	resText := toolResultText(tr, u.RawOutput)
 	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
 	b.emitToolResult(callID, tr)
-	if tr.name != "invoke_subagent" {
+	switch tr.name {
+	case "run_command":
+		b.settleBackgroundCommand(callID, tr, resText)
+		return
+	case "manage_task":
+		b.applyManageTaskUpdate(tr, resText)
+		return
+	case "invoke_subagent":
+	default:
 		return
 	}
 	if tr.subagentID == "" {

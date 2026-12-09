@@ -1,0 +1,118 @@
+package chat
+
+import (
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/hub/chat/items"
+)
+
+func TestTurnActivityPriorityAndModes(t *testing.T) {
+	t.Run("idle", func(t *testing.T) {
+		got := (State{Busy: false}).TurnActivity(nil, "zh-Hans")
+		if got.Kind != TurnIdle || got.WorkRow != -1 || got.Prominent() {
+			t.Fatalf("idle = %+v", got)
+		}
+	})
+
+	t.Run("prompt_wins_over_everything", func(t *testing.T) {
+		s := State{
+			Busy:    true,
+			Prompts: []prompt.Prompt{{RequestID: "p1"}},
+		}
+		got := s.TurnActivity(nil, "zh-Hans")
+		if got.Kind != TurnPrompt || got.Text != "等待你确认" || got.QueueNote != "等待你确认后继续" {
+			t.Fatalf("prompt = %+v", got)
+		}
+	})
+
+	t.Run("running_command_step", func(t *testing.T) {
+		list := []items.Item{
+			{Kind: items.User, ID: "u1", Text: "hi"},
+			{Kind: items.Work, ID: "w1", Steps: []items.Step{
+				{Kind: items.Tool, ID: "t1", Name: "read_file", Status: items.ToolSuccess},
+				{Kind: items.Tool, ID: "t2", Name: "run_command", Icon: "terminal", Title: "go test ./...", Status: items.ToolRunning, StartedAt: 12_000},
+			}},
+		}
+		got := (State{Busy: true}).TurnActivity(list, "zh-Hans")
+		if got.Kind != TurnTool || got.WorkRow != 1 || got.Target != TurnTargetWork || got.StartedAt != 12_000 {
+			t.Fatalf("running tool = %+v", got)
+		}
+		if got.Text != "正在执行第 2 步 · go test ./..." || got.QueueNote != "等待当前命令完成后发送" {
+			t.Fatalf("unexpected text/queueNote: %+v", got)
+		}
+	})
+
+	t.Run("running_thinking_step", func(t *testing.T) {
+		list := []items.Item{
+			{Kind: items.Work, ID: "w1", Steps: []items.Step{
+				{Kind: items.Thinking, ID: "th1", Thinking: true, StartedAt: 34_000},
+			}},
+		}
+		got := (State{Busy: true}).TurnActivity(list, "zh-Hans")
+		if got.Kind != TurnThinking || got.WorkRow != 0 || got.StartedAt != 34_000 || got.QueueNote != "等待思考完成后发送" {
+			t.Fatalf("thinking = %+v", got)
+		}
+	})
+
+	t.Run("waiting_subagent_after_answer", func(t *testing.T) {
+		list := []items.Item{
+			{Kind: items.Answer, ID: "a1", Text: "还在等桌面端调研结果。", Streaming: false},
+		}
+		s := State{
+			Busy: true,
+			Tasks: []tasks.Task{
+				{ID: "sub-win", Kind: tasks.KindAgent, State: tasks.StateRunning, Description: "Windows Desktop Researcher", StartedAt: 55_000},
+			},
+			AgentTree: &coreapi.AgentTreeState{
+				TotalNodes:   2,
+				ActiveCount:  1,
+				ActiveLabel:  "Windows Desktop Researcher",
+				ActiveAction: "Read hub.go",
+				Roots:        []coreapi.AgentTreeRootSummary{{ID: "sub-win", Status: "running"}},
+			},
+		}
+		got := s.TurnActivity(list, "zh-Hans")
+		if got.Kind != TurnSubagent || got.Target != TurnTargetAgentTree || got.StartedAt != 55_000 {
+			t.Fatalf("subagent = %+v", got)
+		}
+		if got.Text != "正在等待子代理 · Windows Desktop Researcher · Read hub.go" || got.QueueNote != "等待后台子代理完成后发送" {
+			t.Fatalf("unexpected subagent text/queueNote: %+v", got)
+		}
+	})
+
+	t.Run("waiting_background_command", func(t *testing.T) {
+		s := State{
+			Busy: true,
+			Tasks: []tasks.Task{
+				{ID: "b1", Kind: tasks.KindCommand, State: tasks.StateRunning, Description: "npm run build", StartedAt: 70_000},
+			},
+		}
+		got := s.TurnActivity(nil, "zh-Hans")
+		if got.Kind != TurnBackground || got.Target != TurnTargetTasks || got.StartedAt != 70_000 {
+			t.Fatalf("background command = %+v", got)
+		}
+		if got.Text != "正在等待后台命令 · npm run build" || got.QueueNote != "等待后台命令完成后发送" {
+			t.Fatalf("unexpected background text/queueNote: %+v", got)
+		}
+	})
+
+	t.Run("streaming_answer", func(t *testing.T) {
+		list := []items.Item{
+			{Kind: items.Answer, ID: "a1", Text: "已经开始输出", Streaming: true},
+		}
+		got := (State{Busy: true}).TurnActivity(list, "zh-Hans")
+		if got.Kind != TurnStreaming || got.Prominent() || got.Text != "正在回复" {
+			t.Fatalf("streaming = %+v", got)
+		}
+	})
+
+	t.Run("waiting_model_fallback", func(t *testing.T) {
+		got := (State{Busy: true}).TurnActivity(nil, "zh-Hans")
+		if got.Kind != TurnWaiting || got.Prominent() || got.Text != "等待模型响应" {
+			t.Fatalf("waiting = %+v", got)
+		}
+	})
+}

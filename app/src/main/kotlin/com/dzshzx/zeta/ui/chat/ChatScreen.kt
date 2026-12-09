@@ -56,6 +56,7 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 private const val MaxAttachments = 4
@@ -405,6 +406,11 @@ private fun ConversationBody(
                 onOpenTasks = onOpenTasks,
                 onOpenSwarm = onOpenSwarm,
                 onOpenAgentTree = onOpenAgentTree,
+                onLocateWork = { row ->
+                    val offset = if (conversation.earlier != null) 1 else 0
+                    follow.pause()
+                    scope.launch { listState.animateScrollToItem(row + offset) }
+                },
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
                 backToBottom = backToBottom,

@@ -3840,3 +3840,295 @@ func AccountsCreditsUnit(amount string) string { return In(i18n.Locale()).Accoun
 func (msgs Messages) AccountsCreditsUnit(amount string) string {
 	return Catalog.Format(msgs.locale, "accountsCreditsUnit", map[string]any{"amount": amount})
 }
+
+// TurnActivityWaitingPrompt says "等待你确认"
+// in the language the app shows.
+//
+// 对话运行状态条：当前轮次正等待用户确认权限或回答提问。
+func TurnActivityWaitingPrompt() string { return In(i18n.Locale()).TurnActivityWaitingPrompt() }
+
+// TurnActivityWaitingPrompt says "等待你确认"
+// in the language of msgs.
+//
+// 对话运行状态条：当前轮次正等待用户确认权限或回答提问。
+func (msgs Messages) TurnActivityWaitingPrompt() string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingPrompt", nil)
+}
+
+// TurnActivityRunningStep says "正在执行第 {step} 步 · {title}"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正在执行工作组中的第几步工具调用。
+func TurnActivityRunningStep(step int, title string) string {
+	return In(i18n.Locale()).TurnActivityRunningStep(step, title)
+}
+
+// TurnActivityRunningStep says "正在执行第 {step} 步 · {title}"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正在执行工作组中的第几步工具调用。
+func (msgs Messages) TurnActivityRunningStep(step int, title string) string {
+	return Catalog.Format(msgs.locale, "turnActivityRunningStep", map[string]any{"step": step, "title": title})
+}
+
+// TurnActivityThinking says "正在思考"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正在思考或生成工具参数。
+func TurnActivityThinking() string { return In(i18n.Locale()).TurnActivityThinking() }
+
+// TurnActivityThinking says "正在思考"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正在思考或生成工具参数。
+func (msgs Messages) TurnActivityThinking() string {
+	return Catalog.Format(msgs.locale, "turnActivityThinking", nil)
+}
+
+// TurnActivityWaitingSubagent says "正在等待子代理 · {detail}"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理已停下输出，正等待后台子代理回报。
+func TurnActivityWaitingSubagent(detail string) string {
+	return In(i18n.Locale()).TurnActivityWaitingSubagent(detail)
+}
+
+// TurnActivityWaitingSubagent says "正在等待子代理 · {detail}"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理已停下输出，正等待后台子代理回报。
+func (msgs Messages) TurnActivityWaitingSubagent(detail string) string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingSubagent", map[string]any{"detail": detail})
+}
+
+// TurnActivityWaitingSubagentPlain says "正在等待后台子代理"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正在等待后台子代理回报，但没有具体名称。
+func TurnActivityWaitingSubagentPlain() string {
+	return In(i18n.Locale()).TurnActivityWaitingSubagentPlain()
+}
+
+// TurnActivityWaitingSubagentPlain says "正在等待后台子代理"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正在等待后台子代理回报，但没有具体名称。
+func (msgs Messages) TurnActivityWaitingSubagentPlain() string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingSubagentPlain", nil)
+}
+
+// TurnActivityWaitingSwarm says "正在等待协同成员 · {detail}"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正等待协同工作板成员回报。
+func TurnActivityWaitingSwarm(detail string) string {
+	return In(i18n.Locale()).TurnActivityWaitingSwarm(detail)
+}
+
+// TurnActivityWaitingSwarm says "正在等待协同成员 · {detail}"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正等待协同工作板成员回报。
+func (msgs Messages) TurnActivityWaitingSwarm(detail string) string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingSwarm", map[string]any{"detail": detail})
+}
+
+// TurnActivityWaitingCommand says "正在等待后台命令 · {detail}"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正等待后台命令结束。
+func TurnActivityWaitingCommand(detail string) string {
+	return In(i18n.Locale()).TurnActivityWaitingCommand(detail)
+}
+
+// TurnActivityWaitingCommand says "正在等待后台命令 · {detail}"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正等待后台命令结束。
+func (msgs Messages) TurnActivityWaitingCommand(detail string) string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingCommand", map[string]any{"detail": detail})
+}
+
+// TurnActivityWaitingTask says "正在等待后台任务 · {detail}"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正等待其他后台任务结束。
+func TurnActivityWaitingTask(detail string) string {
+	return In(i18n.Locale()).TurnActivityWaitingTask(detail)
+}
+
+// TurnActivityWaitingTask says "正在等待后台任务 · {detail}"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正等待其他后台任务结束。
+func (msgs Messages) TurnActivityWaitingTask(detail string) string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingTask", map[string]any{"detail": detail})
+}
+
+// TurnActivityReplying says "正在回复"
+// in the language the app shows.
+//
+// 对话运行状态条：主代理正在流式输出正文回复。
+func TurnActivityReplying() string { return In(i18n.Locale()).TurnActivityReplying() }
+
+// TurnActivityReplying says "正在回复"
+// in the language of msgs.
+//
+// 对话运行状态条：主代理正在流式输出正文回复。
+func (msgs Messages) TurnActivityReplying() string {
+	return Catalog.Format(msgs.locale, "turnActivityReplying", nil)
+}
+
+// TurnActivityWaitingModel says "等待模型响应"
+// in the language the app shows.
+//
+// 对话运行状态条：这一轮已发出请求，正在等待模型返回首字或下一步。
+func TurnActivityWaitingModel() string { return In(i18n.Locale()).TurnActivityWaitingModel() }
+
+// TurnActivityWaitingModel says "等待模型响应"
+// in the language of msgs.
+//
+// 对话运行状态条：这一轮已发出请求，正在等待模型返回首字或下一步。
+func (msgs Messages) TurnActivityWaitingModel() string {
+	return Catalog.Format(msgs.locale, "turnActivityWaitingModel", nil)
+}
+
+// TurnQueueWaitPrompt says "等待你确认后继续"
+// in the language the app shows.
+//
+// 排队条副说明：当前正等待用户确认。
+func TurnQueueWaitPrompt() string { return In(i18n.Locale()).TurnQueueWaitPrompt() }
+
+// TurnQueueWaitPrompt says "等待你确认后继续"
+// in the language of msgs.
+//
+// 排队条副说明：当前正等待用户确认。
+func (msgs Messages) TurnQueueWaitPrompt() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitPrompt", nil)
+}
+
+// TurnQueueWaitSystem says "等待当前操作完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前正在执行系统操作（如压缩上下文或重试）。
+func TurnQueueWaitSystem() string { return In(i18n.Locale()).TurnQueueWaitSystem() }
+
+// TurnQueueWaitSystem says "等待当前操作完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前正在执行系统操作（如压缩上下文或重试）。
+func (msgs Messages) TurnQueueWaitSystem() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitSystem", nil)
+}
+
+// TurnQueueWaitCommand says "等待当前命令完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前正在执行终端命令。
+func TurnQueueWaitCommand() string { return In(i18n.Locale()).TurnQueueWaitCommand() }
+
+// TurnQueueWaitCommand says "等待当前命令完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前正在执行终端命令。
+func (msgs Messages) TurnQueueWaitCommand() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitCommand", nil)
+}
+
+// TurnQueueWaitStep says "等待当前步骤完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前正在执行工具步骤。
+func TurnQueueWaitStep() string { return In(i18n.Locale()).TurnQueueWaitStep() }
+
+// TurnQueueWaitStep says "等待当前步骤完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前正在执行工具步骤。
+func (msgs Messages) TurnQueueWaitStep() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitStep", nil)
+}
+
+// TurnQueueWaitThinking says "等待思考完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前正在思考。
+func TurnQueueWaitThinking() string { return In(i18n.Locale()).TurnQueueWaitThinking() }
+
+// TurnQueueWaitThinking says "等待思考完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前正在思考。
+func (msgs Messages) TurnQueueWaitThinking() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitThinking", nil)
+}
+
+// TurnQueueWaitSubagent says "等待后台子代理完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前轮次正在等待后台子代理结束。
+func TurnQueueWaitSubagent() string { return In(i18n.Locale()).TurnQueueWaitSubagent() }
+
+// TurnQueueWaitSubagent says "等待后台子代理完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前轮次正在等待后台子代理结束。
+func (msgs Messages) TurnQueueWaitSubagent() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitSubagent", nil)
+}
+
+// TurnQueueWaitSwarm says "等待协同成员完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前轮次正在等待协同成员结束。
+func TurnQueueWaitSwarm() string { return In(i18n.Locale()).TurnQueueWaitSwarm() }
+
+// TurnQueueWaitSwarm says "等待协同成员完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前轮次正在等待协同成员结束。
+func (msgs Messages) TurnQueueWaitSwarm() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitSwarm", nil)
+}
+
+// TurnQueueWaitBackground says "等待后台命令完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前轮次正在等待后台命令结束。
+func TurnQueueWaitBackground() string { return In(i18n.Locale()).TurnQueueWaitBackground() }
+
+// TurnQueueWaitBackground says "等待后台命令完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前轮次正在等待后台命令结束。
+func (msgs Messages) TurnQueueWaitBackground() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitBackground", nil)
+}
+
+// TurnQueueWaitTask says "等待后台任务完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前轮次正在等待后台任务结束。
+func TurnQueueWaitTask() string { return In(i18n.Locale()).TurnQueueWaitTask() }
+
+// TurnQueueWaitTask says "等待后台任务完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前轮次正在等待后台任务结束。
+func (msgs Messages) TurnQueueWaitTask() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitTask", nil)
+}
+
+// TurnQueueWaitReply says "等待本轮回复完成后发送"
+// in the language the app shows.
+//
+// 排队条副说明：当前正在回复或等待模型响应。
+func TurnQueueWaitReply() string { return In(i18n.Locale()).TurnQueueWaitReply() }
+
+// TurnQueueWaitReply says "等待本轮回复完成后发送"
+// in the language of msgs.
+//
+// 排队条副说明：当前正在回复或等待模型响应。
+func (msgs Messages) TurnQueueWaitReply() string {
+	return Catalog.Format(msgs.locale, "turnQueueWaitReply", nil)
+}
