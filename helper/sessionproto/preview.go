@@ -3,6 +3,7 @@ package sessionproto
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -12,10 +13,6 @@ import (
 const MaxTurnPreviewRunes = 140
 
 var (
-	previewHeadingRe    = regexp.MustCompile(`^#{1,6}\s+`)
-	previewListRe       = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s+`)
-	previewQuoteRe      = regexp.MustCompile(`^>\s?`)
-	previewDividerRe    = regexp.MustCompile(`^[-*_|: ]{3,}$`)
 	previewImageRe      = regexp.MustCompile(`!\[([^\]]*)]\([^)]*\)`)
 	previewLinkRe       = regexp.MustCompile(`\[([^\]]+)]\([^)]*\)`)
 	previewInlineMarkRe = regexp.MustCompile("(\\*\\*|__|`)")
@@ -25,38 +22,96 @@ var (
 // 去掉常见 Markdown 标记与代码围栏、折叠空白，并在超过 limit 个字符时截断加省略号。
 func TurnPreviewText(text string, limit int) string {
 	var b strings.Builder
-	for rest := text; rest != ""; {
-		raw, next, ok := strings.Cut(rest, "\n")
-		if ok {
-			rest = next
-		} else {
-			rest = ""
-		}
+	runes := 0
+	for raw := range strings.SplitSeq(text, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			continue
 		}
-		line = previewHeadingRe.ReplaceAllString(line, "")
-		line = previewListRe.ReplaceAllString(line, "")
-		line = previewQuoteRe.ReplaceAllString(line, "")
-		line = strings.TrimSpace(line)
-		if line == "" || previewDividerRe.MatchString(line) {
+		line = stripPreviewLinePrefix(line)
+		if line == "" || isPreviewDivider(line) {
+			continue
+		}
+		line = cleanPreviewInline(line)
+		if line == "" {
 			continue
 		}
 		if b.Len() > 0 {
 			b.WriteByte(' ')
+			runes++
 		}
 		b.WriteString(line)
+		runes += utf8.RuneCountInString(line)
+		if limit > 0 && runes > limit {
+			break
+		}
 	}
 	plain := b.String()
-	plain = previewImageRe.ReplaceAllString(plain, "$1")
-	plain = previewLinkRe.ReplaceAllString(plain, "$1")
-	plain = previewInlineMarkRe.ReplaceAllString(plain, "")
-	plain = fsutil.Squash(plain)
 	if limit <= 0 || plain == "" {
 		return plain
 	}
 	return clipRunes(plain, limit)
+}
+
+func cleanPreviewInline(line string) string {
+	if strings.Contains(line, "![") {
+		line = previewImageRe.ReplaceAllString(line, "$1")
+	}
+	if strings.Contains(line, "](") {
+		line = previewLinkRe.ReplaceAllString(line, "$1")
+	}
+	if strings.ContainsAny(line, "*_`") {
+		line = previewInlineMarkRe.ReplaceAllString(line, "")
+	}
+	return fsutil.Squash(line)
+}
+
+func stripPreviewLinePrefix(line string) string {
+	for strings.HasPrefix(line, ">") {
+		line = strings.TrimLeft(strings.TrimPrefix(line, ">"), " \t")
+	}
+	line = stripHeadingPrefix(line)
+	line = stripListPrefix(line)
+	return strings.TrimSpace(line)
+}
+
+func stripHeadingPrefix(s string) string {
+	n := 0
+	for n < len(s) && n < 6 && s[n] == '#' {
+		n++
+	}
+	if n > 0 && n < len(s) && (s[n] == ' ' || s[n] == '\t') {
+		return strings.TrimLeft(s[n:], " \t")
+	}
+	return s
+}
+
+func stripListPrefix(s string) string {
+	if len(s) >= 2 && (s[0] == '-' || s[0] == '*' || s[0] == '+') && (s[1] == ' ' || s[1] == '\t') {
+		return strings.TrimLeft(s[1:], " \t")
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(s) && (s[i] == '.' || s[i] == ')') && (s[i+1] == ' ' || s[i+1] == '\t') {
+		return strings.TrimLeft(s[i+1:], " \t")
+	}
+	return s
+}
+
+func isPreviewDivider(s string) bool {
+	if len(s) < 3 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '-', '*', '_', '|', ':', ' ':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func clipRunes(s string, limit int) string {
@@ -69,9 +124,6 @@ func clipRunes(s string, limit int) string {
 			cut = i
 		}
 		if count == limit {
-			if limit == 1 {
-				return "…"
-			}
 			return strings.TrimSpace(s[:cut]) + "…"
 		}
 		count++

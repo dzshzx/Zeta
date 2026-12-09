@@ -368,9 +368,6 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	title := h.convTitle(backend, conv, st)
 	stopped := turn.Outcome == chat.OutcomeStopped
 	text := turn.Said(i18n.Locale())
-	if answer == "" {
-		answer = conv.LastAnswer()
-	}
 
 	ev := ConvEvent{
 		Type:       EventTurnEnding,

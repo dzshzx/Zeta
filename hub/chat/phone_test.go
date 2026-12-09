@@ -82,3 +82,23 @@ func TestLastAnswerDoesNotCrossTurnBoundary(t *testing.T) {
 		t.Fatalf("image-only final answer leaked earlier text: %q", got)
 	}
 }
+
+func TestFallbackTurnPreviewStripsImageAltBeforeAsyncStat(t *testing.T) {
+	_, client, conv, _ := opened(t)
+	var gotPreview string
+	client.SetEvents(Events{
+		OnTurnFinish: func(_ *Conversation, turn Turn, _ string, clearBusy func()) {
+			gotPreview = turn.Preview
+			clearBusy()
+		},
+	})
+	client.Handle(line(`{"type":"conv.state","conv":"w1","key":"c1","cwd":"/tmp","busy":true}`))
+	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"started"}`))
+	// 模拟核心异步 stat 未落盘（无 answer_images）且纯图收尾（preview 为空）
+	client.Handle(line(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u1","text":"看图"},{"kind":"answer","id":"a1","text":"![截图](/tmp/out.png)"}]}`))
+	client.Handle(line(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","text":"已完成"}`))
+	if gotPreview != "" {
+		t.Fatalf("image-only fallback preview should be empty, got %q", gotPreview)
+	}
+	_ = conv.Close(context.Background())
+}
