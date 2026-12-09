@@ -23,8 +23,6 @@ type Accounts struct {
 	Loaded   bool            `json:"loaded"`
 	Accounts []AccountRow    `json:"accounts"`
 	Relays   []coreapi.Relay `json:"relays"`
-	// Unsaved：在用的登录还没记过（终端里 /login 的新号），能「记下」。
-	Unsaved bool `json:"unsaved"`
 	// Blocker 说别的包或终端里的 Claude Code 挡着换号；Working 是正在做的事；Problem 是上一件事为什么没做成。
 	Blocker string `json:"blocker"`
 	Working string `json:"working"`
@@ -36,7 +34,7 @@ type Accounts struct {
 	Quota *QuotaView `json:"quota"`
 	// Reading：账号还在重读（accounts.open、accounts.refresh 发出的），读完时变回假；要等重读完的界面（Android）看它。
 	Reading bool `json:"reading,omitempty"`
-	// CurrentAccount 在当前登录尚未存档（Unsaved 为真）时携带在用登录的详情。
+	// CurrentAccount 在当前登录尚未存档（终端里 /login 的新号，能「记下」）时携带在用登录的详情。
 	CurrentAccount *AccountRow `json:"current_account,omitempty"`
 	// Draft 是正在添加或编辑的中转，没有时为 null。
 	Draft *DraftView `json:"draft"`
@@ -348,8 +346,7 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 		Problem: svc.Problem(), Relay: q.Relay(), Reading: svc.Reading()}
 	if st, loaded := svc.State(); loaded {
 		out.Loaded, out.Blocker = true, st.Blocker
-		out.Unsaved = st.Current != nil && st.Current.Name == ""
-		if out.Unsaved {
+		if st.Current != nil && st.Current.Name == "" {
 			row := accountRow(*st.Current, true, now)
 			out.CurrentAccount = &row
 		}

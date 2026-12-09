@@ -287,7 +287,7 @@ internal object ThirdParty {
             )
 
     /**
-     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets no_mathtex 构建标签）在 [GO_MODULES]
+     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets 构建标签）在 [GO_MODULES]
      * 之外额外静态链接的第三方模块（hub/go-deps-allowlist.txt 中实际编进 Android 二进制的模块，版本取自仓根 go.mod；wazero 与 x/sys
      * 未链接）。
      */

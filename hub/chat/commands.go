@@ -130,7 +130,7 @@ func SuggestFor(commands []Command, slash Slash, local ...Command) []Command {
 	return Suggest(commands, slash.Prefix, local...)
 }
 
-// Zeta 自己的两条斜杠命令（桌面版、iOS 版）：单独发出 /config 打开这台设备的 Claude Code 配置页，/permissions 打开工具权限页，
+// Zeta 自己的两条斜杠命令（桌面版）：单独发出 /config 打开这台设备的 Claude Code 配置页，/permissions 打开工具权限页，
 // 都不发给 Claude Code。提示时跟在 Claude Code 的命令后面（Suggest 的 local）。
 const (
 	ConfigCommand      = "config"

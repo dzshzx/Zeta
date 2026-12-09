@@ -141,7 +141,7 @@ type Session struct {
 	Snippet  string `json:"snippet"`
 	// Draft 是这个会话存着的没发出的草稿的一行预览（输入栏正跟着的那个不算），没有时为空。
 	Draft string `json:"draft"`
-	// 以下可选字段供 Android 会话列表展示（零值省略，iOS 不用）。
+	// 以下可选字段供 Android 会话列表展示（零值省略）。
 	File        string `json:"file,omitempty"`
 	Cwd         string `json:"cwd,omitempty"`
 	Preview     string `json:"preview,omitempty"`
@@ -159,7 +159,6 @@ type Chat struct {
 	Harness          string                                `json:"harness"`
 	CanSwitchHarness bool                                  `json:"can_switch_harness"`
 	Title            string                                `json:"title"`
-	Device           string                                `json:"device"`
 	Cwd              string                                `json:"cwd"`
 	Off              bool                                  `json:"off,omitempty"`
 	Opening          bool                                  `json:"opening"`
@@ -182,7 +181,6 @@ type Chat struct {
 	WatchedRev       uint64                                `json:"watched_rev,omitempty"`
 	Process          bool                                  `json:"process"`
 	CanEnd           bool                                  `json:"can_end,omitempty"`
-	Finished         []string                              `json:"finished"`
 	Composer         OptionalField[*Composer]              `json:"composer,omitzero"`
 	CanRewind        bool                                  `json:"can_rewind"`
 	Rewinding        bool                                  `json:"rewinding"`
@@ -191,7 +189,6 @@ type Chat struct {
 	Handing          bool                                  `json:"handing"`
 	HandoffProblem   string                                `json:"handoff_problem"`
 	Handoff          *chat.HandoffCard                     `json:"handoff,omitempty"`
-	AutoImages       bool                                  `json:"auto_images"`
 	SessionLink      string                                `json:"session_link,omitempty"`
 	Key              string                                `json:"key,omitempty"`
 	LoadingHistory   bool                                  `json:"loading_history,omitempty"`
@@ -268,7 +265,7 @@ func (c *Core) buildSessions(locale string) []Session {
 		if ch.Conv != nil {
 			s := ch.Conv.State()
 			local = hub.LocalFromState(s)
-			if c.uiDrafts && c.draftBook != nil {
+			if c.draftBook != nil {
 				activeDraftKey = draftKey(ch, s)
 			}
 		}
@@ -311,7 +308,6 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		Session:        ch.Session.ID,
 		Harness:        ch.Harness(),
 		Title:          hub.SessionLabel(ch.Session, locale),
-		Device:         h.Name(ch.Backend),
 		Cwd:            ch.Session.Cwd,
 		Off:            h.Off(ch.Backend),
 		Opening:        ch.Opening,
@@ -319,10 +315,8 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 		LinkProblem:    h.ConvLinkProblem(ch.ConvID),
 		Handing:        ch.Handoff.Handing,
 		HandoffProblem: locales.ErrorText(ch.Handoff.Problem),
-		AutoImages:     h.Settings().AutoLoadRemoteImages(),
 		SessionLink:    h.ChatLink(ch),
 		Items:          []chat.ItemsChange{},
-		Finished:       []string{},
 	}
 	if ch.Conv == nil || u == nil {
 		if fullItems {
@@ -361,14 +355,9 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	return out
 }
 
-// appendChatDeltas 把 u 的轮次结局与条目变化按界面语言出字后追加到 out。owned 为真时 u.Items 的条目切片归调用方独占
+// appendChatDeltas 把 u 的条目变化按界面语言出字后追加到 out。owned 为真时 u.Items 的条目切片归调用方独占
 // （ReadSince 的 forceFull 读取），就地出字；否则它们是对话变更日志里的原件，出字改在副本上。
 func appendChatDeltas(out *Chat, u *chat.Update, owned bool, locale string) {
-	for _, t := range u.Turns {
-		if t.Phase == chat.TurnFinished {
-			out.Finished = append(out.Finished, t.Said(locale))
-		}
-	}
 	for _, change := range u.Items {
 		if len(change.Items) > 0 {
 			if owned {

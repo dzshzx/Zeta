@@ -35,7 +35,7 @@ type Client struct {
 	events Events
 }
 
-// SetEvents 设置结构化生命周期与手机工具事件回调（桌面与 iOS 不调用时保持零行为变化）。
+// SetEvents 设置结构化生命周期与手机工具事件回调（桌面版不调用时保持零行为变化）。
 func (c *Client) SetEvents(e Events) {
 	c.mu.Lock()
 	c.events = e

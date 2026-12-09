@@ -140,7 +140,7 @@ class ThirdPartyTest {
     }
 
     /**
-     * 仓根 go.mod 与 hub/go-deps-allowlist.txt：zeta-hub（带 no_embed_assets no_mathtex 标签）在 GO_MODULES
+     * 仓根 go.mod 与 hub/go-deps-allowlist.txt：zeta-hub（带 no_embed_assets 标签）在 GO_MODULES
      * 之外链接的第三方模块与白名单减去不链接的排除项一致，版本取自仓根 go.mod；排除项不在白名单里时测试失败。
      */
     @Test

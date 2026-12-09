@@ -1,5 +1,5 @@
 // zeta-hub 是 Android 版调用 Go 共用中枢的子进程入口：经标准输入/输出收发 JSON-line 协议（见 hub/androidbridge）。
-// 构建精简 Android 二进制时带 -tags "no_embed_assets no_mathtex"，不内嵌 gen/ 资产且不链接 wazero/ratex.wasm。
+// 构建精简 Android 二进制时带 -tags no_embed_assets，不内嵌 gen/ 资产。
 package main
 
 import (

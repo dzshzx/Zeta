@@ -26,7 +26,7 @@ object Harnesses {
     /** 这一版 Android 认得的工具（有图标、有对应的配置页），先后同核心 `harnessdef.All`（[defaultFor] 照它挑）；描述里别的工具忽略。 */
     val ALL: List<String> = listOf(CLAUDE, AGY, CODEX)
 
-    /** 界面上列工具的先后：照打包的描述（核心 `harnessdef.Infos` 按界面名排好的），同中枢给桌面与 iOS 的。 */
+    /** 界面上列工具的先后：照打包的描述（核心 `harnessdef.Infos` 按界面名排好的），同中枢给桌面版的。 */
     val DISPLAY: List<String> by lazy { descs.keys.toList() }
 
     private val descs: Map<String, HarnessDesc> by lazy {

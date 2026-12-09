@@ -51,7 +51,6 @@ internal class InMemoryDraftServer {
                 val data = images[params.str("id").orEmpty()].orEmpty()
                 buildJsonObject { put("data", data) }
             }
-            .onCall("composer.flush") { InMemoryHubTransport.OK_REPLY }
     }
 
     private fun handleSave(params: JsonObject) {

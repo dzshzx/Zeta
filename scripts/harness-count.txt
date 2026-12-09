@@ -1,4 +1,3 @@
 android 46
-ios 7
 windows 7
-hub 12
+hub 7

@@ -63,13 +63,6 @@ if [[ -n $direct_tmp ]]; then
   exit 1
 fi
 
-# iOS 连续曲率守门（不依赖 Gradle，仅改 ios/ 时同样生效）：与 ShapeSourcesTest 规则一致。
-raw_ios_corners=$(grep -rnE '\b(RoundedRectangle\(|UnevenRoundedRectangle\b|Capsule\()|\.rect\(cornerRadius:|\.capsule\b|\.circular\b' ios/Zeta --include='*.swift' --exclude='ZetaCorner.swift' || true)
-if [[ -n $raw_ios_corners ]]; then
-  printf 'gate: iOS 视图统一使用 ZetaCorner 与 .zetaRect(...) / .zetaCapsule：\n%s\n' "$raw_ios_corners" >&2
-  exit 1
-fi
-
 # 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，各自输出落独立临时文件后按登记顺序回放，
 # 避免日志交错；任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
 par_dir=$(mktemp -d)
@@ -113,7 +106,7 @@ fi
 
 # 1. 独立只读检查与 hub 内嵌资源生成并行：
 # Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找；
-# 三个界面端和 hub/ 里按工具名判断的行数只许降不许升（scripts/harness-count.sh）；
+# 两个界面端和 hub/ 里按工具名判断的行数只许降不许升（scripts/harness-count.sh）；
 # hub/scripts/assets.sh 放好中枢要嵌进程序的 zeta-helper 和脚本，供后面的主模块检查使用。
 par_start scripts/format.sh --check
 par_start scripts/format.sh --lint

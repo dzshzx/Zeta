@@ -7,12 +7,12 @@ import (
 )
 
 // List 是排好的一条公式：Items 的坐标以 em 为单位，原点在左上角，基线在 Height 处；Width 宽，基线上 Height、下 Depth。
-// 同一条公式各次 Layout 交回同一个 *List，调用方不要改它。JSON 是 iOS 版拿去画的样子。
+// 同一条公式各次 Layout 交回同一个 *List，调用方不要改它。
 type List struct {
-	Items  []Item  `json:"items"`
-	Width  float32 `json:"width"`
-	Height float32 `json:"height"`
-	Depth  float32 `json:"depth"`
+	Items  []Item
+	Width  float32
+	Height float32
+	Depth  float32
 }
 
 // Kind 是绘制项的种类（ratex-types 的 DisplayItem）。
@@ -27,31 +27,31 @@ const (
 
 // Item 是一个绘制项；DefaultInk 为真时用正文的颜色（没写 \color 的部分），否则用 Color（0–255 的 R、G、B、A）。
 type Item struct {
-	Kind       Kind      `json:"kind"`
-	X          float32   `json:"x"`
-	Y          float32   `json:"y"`
-	Font       string    `json:"font,omitempty"`
-	Char       rune      `json:"char,omitempty"`
-	Scale      float32   `json:"scale,omitempty"`
-	Width      float32   `json:"width,omitempty"`
-	Height     float32   `json:"height,omitempty"`
-	Thickness  float32   `json:"thickness,omitempty"`
-	Dashed     bool      `json:"dashed,omitempty"`
-	Fill       bool      `json:"fill,omitempty"`
-	Commands   []Command `json:"commands,omitempty"`
-	Color      [4]uint8  `json:"color"`
-	DefaultInk bool      `json:"defaultInk,omitempty"`
+	Kind       Kind
+	X          float32
+	Y          float32
+	Font       string
+	Char       rune
+	Scale      float32
+	Width      float32
+	Height     float32
+	Thickness  float32
+	Dashed     bool
+	Fill       bool
+	Commands   []Command
+	Color      [4]uint8
+	DefaultInk bool
 }
 
 // Command 是路径的一步：Op 是 MoveTo、LineTo、QuadTo、CubicTo、Close；坐标以 em 为单位。
 type Command struct {
-	Op string  `json:"op"`
-	X1 float32 `json:"x1,omitempty"`
-	Y1 float32 `json:"y1,omitempty"`
-	X2 float32 `json:"x2,omitempty"`
-	Y2 float32 `json:"y2,omitempty"`
-	X  float32 `json:"x"`
-	Y  float32 `json:"y"`
+	Op string
+	X1 float32
+	Y1 float32
+	X2 float32
+	Y2 float32
+	X  float32
+	Y  float32
 }
 
 type rawItem struct {

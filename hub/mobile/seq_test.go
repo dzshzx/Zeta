@@ -42,8 +42,8 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 		}
 	})
 
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
-	call[OKReply](t, c, "add", map[string]string{"token": p.Token})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 
 	dc := newDeltaClient(t, c)
@@ -124,8 +124,8 @@ func newGatedSeqEnv(t *testing.T) *gatedSeqEnv {
 			return env.handleCall(l, req)
 		})
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
-	call[OKReply](t, c, "add", map[string]string{"token": p.Token})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	env.hostID = fullState(t, c).Devices[0].ID
 	return env
 }

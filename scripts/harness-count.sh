@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 统计三个界面端和 hub/ 里按工具名（Claude Code、Antigravity、Codex）判断的代码行数，不含注释和测试。
+# 统计两个界面端和 hub/ 里按工具名（Claude Code、Antigravity、Codex）判断的代码行数，不含注释和测试。
 # 「工具知识只在核心」要把这些数降下去：新的判断放进核心下发，各端照着画。
 # 核心 helper/ 不统计：各工具自己的实现里照样按名字登记。
 # 用法：scripts/harness-count.sh [--check]
@@ -32,8 +32,6 @@ counts() {
   local rev=${1:-} n
   n=$(count "$rev" 'Harnesses\.(AGY|CLAUDE|CODEX)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'app/src/main/*.kt')
   echo "android $n"
-  n=$(count "$rev" 'Harness\.(agy|claude|codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'ios/*.swift' ':!ios/ZetaTests/*')
-  echo "ios $n"
   n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'windows/*.go' ':!windows/*_test.go')
   echo "windows $n"
   n=$(count "$rev" 'Harness(Agy|Claude|Codex)|isAgy\w*|isClaude\w*|isCodex\w*|"agy"|"claude"|"codex"' 'hub/*.go' ':!hub/*_test.go')

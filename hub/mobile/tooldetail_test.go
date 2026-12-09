@@ -94,7 +94,7 @@ func TestToolDetail(t *testing.T) {
 func TestToolDetailFromConvRPC(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	backend := added.ID
 

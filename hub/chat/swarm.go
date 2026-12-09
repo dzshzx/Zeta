@@ -15,7 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// 协同工作板告警严重度取值（供三端统一着色与状态归类；空串表示卡住等非错误/额度类提示）。
+// 协同工作板告警严重度取值（供两端统一着色与状态归类；空串表示卡住等非错误/额度类提示）。
 const (
 	SwarmAlertSeverityError   = "error"
 	SwarmAlertSeverityWarning = "warning"

@@ -56,7 +56,7 @@ type ChatSwarmMember struct {
 	ModelName  string `json:"modelName,omitempty"`
 }
 
-// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字与模型显示名；members 至少是空数组（iOS 按非空数组解码）。
+// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字与模型显示名；members 至少是空数组（界面按数组解码）。
 func chatSwarm(s *coreapi.SwarmState, locale string, modelLists ...[]chat.ModelOption) *ChatSwarm {
 	if s == nil {
 		return nil

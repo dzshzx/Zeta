@@ -33,9 +33,9 @@ func TestHarnesses(t *testing.T) {
 		})
 		l.Connect()
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	id := call[AddReply](t, c, "add", map[string]string{"token": p.Token}).ID
-	call[[]DeviceInfo](t, c, "devices", nil) // 设置页读设备时连上那台
+	call[OKReply](t, c, "settings.open", nil) // 打开设置时连上那台
 	var first *[]sessionproto.HarnessInfo
 	until(t, c, changed, func() bool {
 		first = c.stateDelta(0, "").State.Devices[0].Harnesses

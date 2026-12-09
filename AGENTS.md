@@ -4,12 +4,11 @@
 
 ## 架构与产品红线（变动前先征得确认）
 
-- 跨端逻辑进 Go 核心与中枢（`helper/`、`client/`、`hub/`），各端（`app/`、`windows/`、`ios/`）只写原生界面与平台能力。
+- 跨端逻辑进 Go 核心与中枢（`helper/`、`client/`、`hub/`），各端（`app/`、`windows/`）只写原生界面与平台能力。
 - Zeta 按 Apache-2.0 授权（`LICENSE`、`NOTICE`）。拷进仓里的第三方代码只收宽松许可证（Apache、MIT、BSD 等），登记在 `core/about/ThirdParty.kt` 的 `BUNDLED`；GPL 等 copyleft 项目（如 Eta）只参考设计与做法，不拷代码，也不照着逐行翻译。
 - 不引入 Web UI，不自建终端或模型客户端；工具配置按 `harness` 直接读写真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
 - 正式版仅发版时递增 `patch`，版本号保持 `0.x.x`；递增 `minor` 须维护者确认。
 - 改动 `hub/` 或 `windows/` 前先执行 `hub/scripts/assets.sh` 生成内嵌资源。
-- iOS 客户端仅存在代码，无任何可用性验证：`ios/` 跟着另两端一起改，涉及 iOS 的协议适配、本地存储与配置直接按最新设计同步改动（共用层 `hub/mobile/`、`hub/settings/` 的升级与协议兼容面向 Android 与 Windows）。编译测试的 `ios-ci.yml`、打 ipa 的 `ios-build.yml`、装机和人工试用，都等维护者开口再做。
 
 ## 本机配置（`tools/config.sh`）
 
@@ -26,7 +25,7 @@
 ## 构建、检查与测试
 
 - **构建**：统一使用 `tools/gradle <任务>`，不直接运行 `./gradlew`。手机 Debian（arm64）同一时间只跑一个 Gradle 进程。
-- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、仓根 Go 模块、debug 构建与快速单元测试（Android 仅跑纯 JVM 单元测试，通过 `@Category(RobolectricTests::class)` 排除 Robolectric 与截图测试并由 `RobolectricCategoryTest` 守门；Go 带 `-short` 且保留持久化测试缓存）。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`（补齐全部 Robolectric、截图测试、`helper/client/hub` `-race -count=1`、Go 端到端与桌面无图预览），每晚 `ci.yml` 与发版 `--gate` 执行。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
+- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、仓根 Go 模块、debug 构建与快速单元测试（Android 仅跑纯 JVM 单元测试，通过 `@Category(RobolectricTests::class)` 排除 Robolectric 与截图测试并由 `RobolectricCategoryTest` 守门；Go 带 `-short` 且保留持久化测试缓存）。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`（补齐全部 Robolectric、截图测试、`helper/client/hub` `-race -count=1`、Go 端到端与桌面无图预览），每晚 `ci.yml` 与发版 `--gate` 执行。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **测试分层**：分三层——无设备单元测试（分快速层纯 JVM / Go `-short` 随 `wt land` 每次必跑，以及全量层 Robolectric / 截图测试 / Go 端到端与 `-race` 随每晚 `ci.yml` 与 `ZETA_GATE_FULL=1` 全跑）、模拟器仪器测试（`devicetest/`，原生 Android 系统行为，跑测试版 `com.dzshzx.zeta.dev`）、真机手动验证（`docs/manual-checks.md`，查实过的 HyperOS 差异）；手机仅用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。

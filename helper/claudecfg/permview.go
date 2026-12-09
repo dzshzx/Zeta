@@ -103,7 +103,7 @@ func behaviorLocaleMsg(b Behavior) locales.Msg {
 	}
 }
 
-// formatBulkSummary 生成一键开启/关闭确认弹窗的本地化摘要文案，三端直接展示不再各自拼接。
+// formatBulkSummary 生成一键开启/关闭确认弹窗的本地化摘要文案，两端直接展示不再各自拼接。
 func formatBulkSummary(ch BulkChange, warnNoTools bool, toolName, lang string) string {
 	if ch.Empty() {
 		return ""

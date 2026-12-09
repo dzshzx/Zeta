@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"slices"
 
 	"github.com/dzshzx/Zeta/hub"
@@ -48,7 +49,6 @@ type convCursor struct {
 	Meta      uint64 `json:"m,omitempty"`
 	ConnProb  uint64 `json:"p,omitempty"`
 	ItemSeq   uint64 `json:"i,omitempty"`
-	TurnSeq   uint64 `json:"t,omitempty"`
 	Core      uint64 `json:"c,omitempty"`
 	Conn      uint64 `json:"n,omitempty"`
 	Cmd       uint64 `json:"cm,omitempty"`
@@ -69,13 +69,11 @@ type deltaCursor struct {
 	Locale    string                `json:"l"`
 	FGID      string                `json:"f,omitempty"`
 	Hub       hub.StateRevs         `json:"h"`
-	AutoImg   uint64                `json:"ai,omitempty"`
 	BusySend  uint64                `json:"bs,omitempty"`
 	Tomb      uint64                `json:"tb,omitempty"`
 	Side      uint64                `json:"sd,omitempty"`
 	Acct      uint64                `json:"ac,omitempty"`
 	DraftsRow uint64                `json:"dr,omitempty"`
-	IOSDraft  uint64                `json:"id,omitempty"`
 	Convs     map[string]convCursor `json:"cv,omitempty"`
 }
 
@@ -113,23 +111,19 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	tombHead := h.TombstoneHead()
 	sideHead := c.sidebar.headSeq()
 	acctSeq := c.accountsSeqValue()
-	autoImg := c.autoImagesRev
 	busySend := c.busySendRev
 	draftsRow := c.draftsRowRev
-	iosDraft := c.iosDraftRev()
 
 	nextCur := deltaCursor{
 		Seq:       seq,
 		Locale:    locale,
 		FGID:      fgID,
 		Hub:       hubRevs,
-		AutoImg:   autoImg,
 		BusySend:  busySend,
 		Tomb:      tombHead,
 		Side:      sideHead,
 		Acct:      acctSeq,
 		DraftsRow: draftsRow,
-		IOSDraft:  iosDraft,
 	}
 
 	prevCur, cursorOK := decodeCursor(rawCursor)
@@ -169,8 +163,6 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 		devices:  hubRevs.Devices != prevCur.Hub.Devices,
 		models:   hubRevs.Models != prevCur.Hub.Models,
 		accounts: acctSeq != prevCur.Acct,
-		autoImg:  autoImg != prevCur.AutoImg,
-		iosDraft: iosDraft != prevCur.IOSDraft,
 	}
 	for _, ch := range convs {
 		if patch, changed := c.diffConversation(ch, fgID, prevCur, nextCur.Convs, env, locale); changed {
@@ -186,12 +178,10 @@ type deltaEnvFlags struct {
 	devices  bool
 	models   bool
 	accounts bool
-	autoImg  bool
-	iosDraft bool
 }
 
 func (e deltaEnvFlags) any() bool {
-	return e.devices || e.models || e.accounts || e.autoImg || e.iosDraft
+	return e.devices || e.models || e.accounts
 }
 
 func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed []string, locale string) {
@@ -267,23 +257,24 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 
 	if ch.Conv == nil {
 		nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
-		if ch.MetaRev != prevCC.Meta || connProb != prevCC.ConnProb || env.devices || env.autoImg {
+		if ch.MetaRev != prevCC.Meta || connProb != prevCC.ConnProb || env.devices {
 			return c.buildChat(ch, isFG, nil, chatFieldMask{}, false, locale), true
 		}
 		return Chat{}, false
 	}
 
-	// 先只比版本号：对话、元数据、连接问题、环境与前后台都没变时 ReadSince 读不出条目与轮次、也不会出补丁，
+	// 先只比版本号：对话、元数据、连接问题、环境与前后台都没变时 ReadSince 读不出条目、也不会出补丁，
 	// 游标原样沿用，省掉锁内复制整份状态
 	if !env.any() && isFG == wasFG && ch.MetaRev == prevCC.Meta && connProb == prevCC.ConnProb {
-		revs, itemSeq, turnSeq := ch.Conv.Versions()
-		if cc := convCursorFromRevs(curGen, ch.MetaRev, connProb, revs, itemSeq, turnSeq); cc == prevCC {
+		revs, itemSeq, _ := ch.Conv.Versions()
+		if cc := convCursorFromRevs(curGen, ch.MetaRev, connProb, revs, itemSeq); cc == prevCC {
 			nextConvs[ch.ConvID] = cc
 			return Chat{}, false
 		}
 	}
 
-	u := ch.Conv.ReadSince(prevCC.ItemSeq, prevCC.TurnSeq, false)
+	// 轮次结局不进状态（回合结束经 Config.Event 推），轮次游标给最大值，ReadSince 不读轮次
+	u := ch.Conv.ReadSince(prevCC.ItemSeq, math.MaxUint64, false)
 	nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
 
 	mask := convFieldMask(ch, prevCC, u, isFG, wasFG, env)
@@ -292,9 +283,8 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		u.Revs.Watched != prevCC.Watched ||
 		ch.MetaRev != prevCC.Meta ||
 		connProb != prevCC.ConnProb ||
-		env.devices ||
-		env.autoImg
-	if coreChanged || mask.any() || len(u.Items) > 0 || len(u.Turns) > 0 {
+		env.devices
+	if coreChanged || mask.any() || len(u.Items) > 0 {
 		return c.buildChat(ch, isFG, &u, mask, false, locale), true
 	}
 	return Chat{}, false
@@ -307,8 +297,7 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		u.Revs.Connected != prevCC.Conn ||
 		ch.MetaRev != prevCC.Meta ||
 		env.models ||
-		env.accounts ||
-		env.iosDraft
+		env.accounts
 	return chatFieldMask{
 		commands:  u.Revs.Commands != prevCC.Cmd,
 		tasks:     u.Revs.Tasks != prevCC.Tasks,
@@ -323,16 +312,15 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 }
 
 func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor {
-	return convCursorFromRevs(gen, meta, connProb, u.Revs, u.ItemSeq, u.TurnSeq)
+	return convCursorFromRevs(gen, meta, connProb, u.Revs, u.ItemSeq)
 }
 
-func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq, turnSeq uint64) convCursor {
+func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq uint64) convCursor {
 	return convCursor{
 		Gen:       gen,
 		Meta:      meta,
 		ConnProb:  connProb,
 		ItemSeq:   itemSeq,
-		TurnSeq:   turnSeq,
 		Core:      r.Core,
 		Conn:      r.Connected,
 		Cmd:       r.Commands,
@@ -386,7 +374,7 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 }
 
 // ApplyDelta 把一次增量 StateDelta 应用到上一份客户端状态 prev 上，得到最新状态（用于跨端对齐验证与参考实现）。
-// 瞬态一次性事件（Alerts、Side.Failed、Side.DraftsForgotten、Chat.Finished）在未携带新块时自动清空，
+// 瞬态一次性事件（Side.Failed、Side.DraftsForgotten）在未携带新块时自动清空，
 // Chat.Items 按 ItemsChange（Full 覆盖 / Splice 增量 / Append 流式追加）合并到已有条目列表上，
 // Chat 中被省略的 OptionalField 沿用 prev 中对应字段的值，RemovedConvIDs 中的对话从集合中移除。
 func ApplyDelta(prev State, d StateDelta) State {
@@ -429,15 +417,9 @@ func ApplyDelta(prev State, d StateDelta) State {
 }
 
 func resetOneShotSide(s Side) Side {
-	s.Alerts = []Alert{}
 	s.Failed = ""
 	s.DraftsForgotten = nil
 	return s
-}
-
-func withoutOneShots(ch Chat) Chat {
-	ch.Finished = []string{}
-	return ch
 }
 
 func applyOptional[T any](dst *OptionalField[T], prev OptionalField[T]) {
@@ -469,7 +451,7 @@ func mergeConversations(prev, delta []Chat, removed []string) []Chat {
 		if slices.Contains(removed, p.ConvID) {
 			continue
 		}
-		out = append(out, withoutOneShots(p))
+		out = append(out, p)
 	}
 	for _, patch := range delta {
 		i := slices.IndexFunc(out, func(x Chat) bool { return x.ConvID == patch.ConvID })

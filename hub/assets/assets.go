@@ -1,7 +1,7 @@
 // Package assets 是客户端随包分发且变动频率较低的资源：排公式的 RaTeX（ratex/ratex.wasm 和 ratex/fonts/ 下的 KaTeX 字体，见 mathtex），
 // 以及关于页列的开源许可全文 licenses/；频繁随 helper/ 变动的 zeta-helper 二进制独立在 hub/assets/helperbin。
 //
-// 默认构建（桌面版与 iOS 版）经 //go:embed gen 编进二进制（assets_embed.go）；
+// 默认构建（桌面版）经 //go:embed gen 编进二进制（assets_embed.go）；
 // 使用 -tags no_embed_assets 构建（Android 子进程 zeta-hub）时不嵌入 gen/，由运行期通过 SetExternalDir 或 SetFile 注入外部路径（同时覆盖 assets 与 helperbin）。
 package assets
 

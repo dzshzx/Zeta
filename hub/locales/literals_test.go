@@ -6,11 +6,11 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales/literalcheck"
 )
 
-// 界面上的字从文字表来（docs/i18n.md「怎么加一句话」）：扫客户端共用的中枢一侧（桌面版和 iOS 版都用）的非测试 Go 文件，
+// 界面上的字从文字表来（docs/i18n.md「怎么加一句话」）：扫客户端共用的中枢一侧（桌面版和手机版都用）的非测试 Go 文件，
 // 含汉字的字符串字面量只能是下面例外清单里的。新加的给人看的话进文字表；确实不该翻译的（日志、交给 Claude 或主机的）加一条例外，写明理由。
 
 // scanned 是要扫的目录（相对 hub/，含子目录；"." 是中枢的根包本身；"../client/sshlink" 扫 SSH 连接层）。
-var scanned = []string{".", "chat", "accounts", "composer", "diagbundle", "dirpicker", "mobile", "host", "androidbridge", "cmd/zeta-ios", "../client/sshlink"}
+var scanned = []string{".", "chat", "accounts", "composer", "diagbundle", "dirpicker", "mobile", "host", "androidbridge", "cmd/zeta-hub", "../client/sshlink"}
 
 // whyBundle：诊断包里的文件名，维护者按固定的名字找。
 const whyBundle = "诊断包里的文件名：维护者按固定的名字找，不随界面语言变"

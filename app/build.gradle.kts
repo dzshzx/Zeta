@@ -259,10 +259,9 @@ val clientModule: Directory = rootProject.layout.projectDirectory.dir("client")
 val hubModule: Directory = rootProject.layout.projectDirectory.dir("hub")
 
 /**
- * Go 共用中枢子进程 zeta-hub（仓根 hub/cmd/zeta-hub，见 core/hub/ZetaHubClient.kt）：带 no_embed_assets 与
- * no_mathtex 构建标签，不内嵌 assets/gen 与 wazero/ratex.wasm（运行期直接读取从 APK assets 解出的外部目录）， 编成 android/arm64
- * 当原生库 lib/arm64-v8a/libzeta_hub.so 打进包里；测试版另编一份 linux/amd64 给 x86_64 模拟器用， zetaHubHost 编一份宿主机版给
- * JVM 单元测试真跑。
+ * Go 共用中枢子进程 zeta-hub（仓根 hub/cmd/zeta-hub，见 core/hub/ZetaHubClient.kt）：带 no_embed_assets 构建标签，不内嵌
+ * assets/gen（运行期直接读取从 APK assets 解出的外部目录）， 编成 android/arm64 当原生库 lib/arm64-v8a/libzeta_hub.so
+ * 打进包里；测试版另编一份 linux/amd64 给 x86_64 模拟器用， zetaHubHost 编一份宿主机版给 JVM 单元测试真跑。
  */
 fun GoProgramTask.configureZetaHub(
     target: String,
@@ -272,7 +271,7 @@ fun GoProgramTask.configureZetaHub(
 ) {
     pkg.set("./cmd/zeta-hub")
     module.set(hubModule)
-    buildTags.set(listOf("no_embed_assets", "no_mathtex"))
+    buildTags.set(listOf("no_embed_assets"))
     sources.from(
         fileTree(hubModule) {
             exclude(
@@ -322,7 +321,7 @@ fun GoProgramTask.configureZetaHub(
     )
     targets.put(target, path)
     outputDir.set(layout.buildDirectory.dir("generated/$dir"))
-    // 只有正式版变体写入版本到 hub/appversion（同 ios/scripts/core.sh、windows/installer/build.sh）：
+    // 只有正式版变体写入版本到 hub/appversion（同 windows/installer/build.sh）：
     // 中枢靠它判断是不是正式版，定远程主机目录（hub/host 的 LinuxName：正式版 zeta，别的 zeta-dev）。
     // 测试版变体（zetaHubDebug、zetaHubEmulator）与单元测试（zetaHubHost）不写版本：即使在发版 tag
     // 提交上构建测试版，中枢也始终保持开发构建身份（zeta-dev），与 AppVariant 一致。

@@ -1214,7 +1214,7 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	}
 }
 
-// Android 起的核心草稿归界面管（mobile.Config.UIDrafts）：新对话拿到会话号时，界面存的带图草稿中枢的输入栏不动，
+// 核心的草稿归界面管：新对话拿到会话号时，界面存的带图草稿中枢的输入栏不动，
 // 等界面经 drafts.rekey 改记。
 func TestBridgeDraftsOwnedByUI(t *testing.T) {
 	h := startHarness(t)

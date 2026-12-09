@@ -131,12 +131,12 @@ func (dc *deltaClient) pullRaw(t *testing.T, c *Core) ([]byte, StateDelta) {
 // 加设备要先探测，探测的凭据只能用一次；加上以后列着它的会话，点开一个就是聊天页里正在打开的对话。
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
-	p := call[Probed](t, c, "probe", map[string]string{"target": " me@box "})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": " me@box "})
 	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" {
 		t.Fatalf("探测 %+v", p)
 	}
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	if !added.OK || added.ID == "" || added.Device.ID != added.ID {
+	if added.ID == "" || added.Device.ID != added.ID {
 		t.Fatalf("add 返回异常：%+v", added)
 	}
 	if why := failure(c, "add", `{"token":"`+p.Token+`"}`); why != locales.MobileProbeFirst() {

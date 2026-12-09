@@ -8,7 +8,7 @@
 - [ ] 修正控制应答错误吞没与跨会话错误通知隔离（见「控制应答与通知隔离」）
 - [ ] 修正 `/review`、`/compact`、图片失败处理、用量复用与模型分页（见「命令、输入与模型列表」）
 - [ ] 补齐历史用户图片恢复（见「历史用户图片恢复」）
-- [ ] 补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与三端弹窗（见「远程设备码 OAuth 登录」）
+- [ ] 补齐 Codex 远程 OAuth（`--device-auth`）设备码登录协议与两端弹窗（见「远程设备码 OAuth 登录」）
 
 ## 权限模型分离
 
@@ -20,7 +20,7 @@
     2. **自动审批**：`approvalPolicy = on-request`、`approvalsReviewer = auto_review`
     3. **完全放行**：`approvalPolicy = never`
   - **桥接与会话层**：`helper/codexbridge` 以 `config.toml` 的 `sandbox_mode` 为基线（再叠加 `--sandbox` 收紧与 `--add-dir` 可写目录），仅按聊天页审批模式覆盖 `approvalPolicy` / `approvalsReviewer`；旧会话或外部传入的 `read-only` / `plan` / `full-auto` / `danger-full-access` 等旧模式名在桥接层做兼容映射，不再出现在界面选项中；后台运行切回用户默认时恢复配置基线，不再经有损快捷档展开。
-- **验收**：单元测试覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页三端可独立读写三项，聊天页只展示 3 档并正确下发。
+- **验收**：单元测试覆盖 `danger-full-access + on-request + auto_review`、`danger-full-access + never`、`danger-full-access + on-request + user`、后台运行切回用户默认以及 `--sandbox` / `--add-dir` 叠加，均不篡改沙箱或审批策略；设置页两端可独立读写三项，聊天页只展示 3 档并正确下发。
 
 ## 控制应答与通知隔离
 
@@ -52,6 +52,6 @@
 
 ## 远程设备码 OAuth 登录
 
-- **现状**：`helper/accounts/codex/login.go` 的 `defaultLoginCommand` 启动 `codex login --device-auth` 并在后台轮询授权，不从 `stdin` 读回调 URL；目前 `helper/clilogin/flow.go` 仅提取验证网址而丢弃一次性设备码，且 `helper/harnessdef/info.go` 标为 `code_or_url`，三端引导粘贴授权码无法完成 OAuth 登录（当前仅 `sk-` API Key 登录与本机已有登录态可用）。
-- **做法**：实测确认 `codex login --device-auth` 的设备码输出格式与退出行为，扩展核心登录协议返回设备码并在后台等待轮询结束，三端登录弹窗同步支持展示设备码与打开验证链接。
-- **验收**：单元测试覆盖设备码解析、轮询成功/失败/取消路径；三端登录弹窗可完整走通 Codex 设备码远程 OAuth 登录。
+- **现状**：`helper/accounts/codex/login.go` 的 `defaultLoginCommand` 启动 `codex login --device-auth` 并在后台轮询授权，不从 `stdin` 读回调 URL；目前 `helper/clilogin/flow.go` 仅提取验证网址而丢弃一次性设备码，且 `helper/harnessdef/info.go` 标为 `code_or_url`，两端引导粘贴授权码无法完成 OAuth 登录（当前仅 `sk-` API Key 登录与本机已有登录态可用）。
+- **做法**：实测确认 `codex login --device-auth` 的设备码输出格式与退出行为，扩展核心登录协议返回设备码并在后台等待轮询结束，两端登录弹窗同步支持展示设备码与打开验证链接。
+- **验收**：单元测试覆盖设备码解析、轮询成功/失败/取消路径；两端登录弹窗可完整走通 Codex 设备码远程 OAuth 登录。

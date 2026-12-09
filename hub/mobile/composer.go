@@ -1,7 +1,7 @@
 package mobile
 
 // 输入栏（双端共用控制投影与常用指令）：模型菜单、思考强度、权限模式、排队、用量与额度、常用指令，
-// 以及共用的草稿簿访问入口。iOS 专属的有状态草稿与附件状态机拆至 ios_composer.go，仅在 !uiDrafts 时挂载。
+// 以及草稿簿访问入口。输入框里的字、附件与草稿归界面管，经 drafts.* 交来。
 
 import (
 	"cmp"
@@ -40,7 +40,7 @@ func (c *Core) draftRunner() comp.Runner {
 }
 
 // drafts 返回草稿簿实例（首次调用时懒打开 zeta_drafts.json）。
-// UIDrafts == true 时仅由显式 drafts.* 路由与删会话回调调用，状态投影读路径绝不触发懒打开。
+// 仅由显式 drafts.* 路由与删会话回调调用，状态投影读路径绝不触发懒打开。
 func (c *Core) drafts() *comp.DraftBook {
 	if c.draftBook == nil {
 		store, err := settings.OpenDrafts(c.hub.Settings().DraftsDir())
@@ -57,19 +57,12 @@ func (c *Core) drafts() *comp.DraftBook {
 }
 
 // rowDraft 返回会话列表一行要标的草稿预览（纯只读）：
-// 当前前台正在编辑的 activeKey 不标草稿；UIDrafts == true 且草稿簿尚未被 drafts.* 路由打开时直接返回空串，避免误打开 zeta_drafts.json。
+// 当前前台正在编辑的 activeKey 不标草稿；草稿簿尚未被 drafts.* 路由打开时直接返回空串，避免误打开 zeta_drafts.json。
 func (c *Core) rowDraft(id, activeKey string) string {
-	if activeKey != "" && id == activeKey {
+	if activeKey != "" && id == activeKey || c.draftBook == nil {
 		return ""
 	}
-	if c.uiDrafts {
-		if c.draftBook == nil {
-			return ""
-		}
-		draft, _ := c.draftBook.RowPreview(id)
-		return draft
-	}
-	draft, _ := c.drafts().RowPreview(id)
+	draft, _ := c.draftBook.RowPreview(id)
 	return draft
 }
 
@@ -260,14 +253,6 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 
 // Composer 是 state 里 conversation.composer：输入栏要画的。
 type Composer struct {
-	Text          string         `json:"text"`
-	Rev           int            `json:"rev"`
-	Ready         bool           `json:"ready"`
-	Uploading     bool           `json:"uploading"`
-	Attachments   []Attachment   `json:"attachments"`
-	Problems      []string       `json:"problems"`
-	TooLarge      bool           `json:"too_large"`
-	Process       bool           `json:"process"`
 	Model         ModelMenu      `json:"model"`
 	Effort        string         `json:"effort"`
 	AppliedEffort string         `json:"applied_effort"`
@@ -282,36 +267,13 @@ type Composer struct {
 	Queued        []Queued       `json:"queued"`
 	Steering      bool           `json:"steering"`
 	Usage         UsageView      `json:"usage"`
-	Quota         *QuotaView     `json:"quota"`
 	AllowAll      *chat.AllowAll `json:"allow_all,omitempty"`
 }
 
-// Attachment 是输入栏上方一个待发的：Picture 的画成缩略图（Thumb 是本机的图片文件，空是灰块），别的画成文件标签。
-type Attachment struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	Icon      string `json:"icon,omitempty"`
-	Picture   bool   `json:"picture"`
-	Thumb     string `json:"thumb"`
-	Uploading bool   `json:"uploading"`
-	Percent   int    `json:"percent"`
-	Failed    string `json:"failed"`
-}
-
-// Queued 是排队等发的一条：Preview 是正文的一行（空白并成一个空格），Extra 是另带的图和文件数。
+// Queued 是排队等发的一条：Preview 是正文的一行（空白并成一个空格）。
 type Queued struct {
 	UUID    string `json:"uuid"`
 	Preview string `json:"preview"`
-	Images  int    `json:"images"`
-	Extra   int    `json:"extra"`
-}
-
-// Sent 是 composer.send 的结果：发出去了（字和附件从输入栏拿掉）；Open 不为空时没发，是要打开设置页 config 或 permissions；
-// Confirm 非空时没发，是要由界面按 Confirm 弹出结束对话确认框。
-type Sent struct {
-	Sent    bool               `json:"sent"`
-	Open    string             `json:"open,omitempty"`
-	Confirm *hub.ActionConfirm `json:"confirm,omitempty"`
 }
 
 // SlashView 是输入框上方要提示的斜杠命令或 $ 技能：没在打时 typing 为假、commands 为空。
@@ -325,12 +287,12 @@ type SlashView struct {
 func queued(list []comp.QueuedItem) []Queued {
 	out := make([]Queued, 0, len(list))
 	for _, x := range list {
-		out = append(out, Queued{UUID: x.UUID, Preview: x.Preview, Images: x.Images, Extra: x.Extra})
+		out = append(out, Queued{UUID: x.UUID, Preview: x.Preview})
 	}
 	return out
 }
 
-// projectComposer 无副作用地为前台对话构建输入栏投影；!uiDrafts 时合并 iOS 草稿状态机快照。
+// projectComposer 无副作用地为前台对话构建输入栏投影。
 func (c *Core) projectComposer(ch *hub.Chat, s chat.State, connected, convCanSwitch bool, locale string) *Composer {
 	if ch == nil || ch.Conv == nil {
 		return nil
@@ -338,46 +300,18 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, connected, convCanSwi
 	menu, fallbackModel, latest, older := c.modelMenu(ch.ConvID, ch.Backend, s)
 	effort := chat.BuildEffortSpec(s, fallbackModel, latest, older)
 
-	var (
-		text           string
-		rev            int
-		uploading      bool
-		attachments    = []Attachment{}
-		problems       = []string{}
-		tooLarge       bool
-		imageCount     int
-		fileEntryCount int
-	)
-	if !c.uiDrafts && c.ios != nil {
-		text = c.ios.text
-		rev = c.ios.rev
-		uploading = c.ios.att.Uploading()
-		attachments = c.ios.attachments()
-		if len(c.ios.att.Problems) > 0 {
-			problems = slices.Clone(c.ios.att.Problems)
-		}
-		tooLarge = c.ios.att.TooLarge
-		imageCount = len(c.ios.att.Images)
-		fileEntryCount = len(c.ios.att.Entries())
-	}
-
 	proj := comp.Project(comp.ProjectionInput{
-		HasConv:        true,
-		Connected:      connected,
-		CwdProblem:     locales.ErrorText(ch.CwdProblem),
-		Uploading:      uploading,
-		Text:           text,
-		ImageCount:     imageCount,
-		FileEntryCount: fileEntryCount,
-		EmptySession:   ch.Session.ID == "",
-		ConvCanSwitch:  convCanSwitch,
-		Harness:        ch.Harness(),
-		State:          s,
+		HasConv:       true,
+		Connected:     connected,
+		CwdProblem:    locales.ErrorText(ch.CwdProblem),
+		EmptySession:  ch.Session.ID == "",
+		ConvCanSwitch: convCanSwitch,
+		Harness:       ch.Harness(),
+		State:         s,
 	})
 	supportsAutoCompact := harnessdef.For(cmp.Or(s.Harness, ch.Harness())).Caps().AutoCompact
 	v := &Composer{
-		Text: text, Rev: rev, Ready: proj.Ready, Uploading: uploading, Attachments: attachments,
-		Problems: problems, TooLarge: tooLarge, Process: s.Process, Model: menu,
+		Model:  menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
 		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
@@ -389,11 +323,6 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, connected, convCanSwi
 	v.ExtraDirs = slices.Clone(s.ExtraDirs)
 	v.Sandbox = s.Sandbox
 	v.CanEditLaunch = proj.CanEditLaunch
-	if r := c.hub.Remote(ch.Backend); r != nil {
-		if q := r.QuotaFor(s.Harness); q.Shown() {
-			v.Quota = quotaView(q, c.Now())
-		}
-	}
 	return v
 }
 
@@ -467,9 +396,6 @@ type (
 		UUID   string `json:"uuid"`
 		Recall bool   `json:"recall"`
 	}
-	forceParams struct {
-		Force bool `json:"force"`
-	}
 	promptParams struct {
 		ID     string `json:"id"`
 		Name   string `json:"name"`
@@ -541,15 +467,7 @@ func init() {
 			Command: comp.ResolveSettingsCommandFor(harness, p.Text, p.Editing),
 		}, nil
 	})
-	onLoop("composer.quota", func(c *Core, p forceParams) (any, error) {
-		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {
-			if r := c.hub.Remote(ch.Backend); r != nil {
-				r.QuotaFor(ch.Harness()).Refresh(p.Force)
-				c.accountsSeq++
-			}
-		}
-		return ok, nil
-	})
+
 	inChat("composer.harness", func(p harnessValueParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, p.Value) }, nil
 	})

@@ -11,84 +11,14 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」（见 docs/ios.md「设置与工具配置」）。连接开关和删除是 mobile.go 的
+// 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」。连接开关和删除是 mobile.go 的
 // connect、remove。
-
-// DeviceInfo 是设置里的一台设备：设备页要的全部，和首页那一行右边写的（额度已用比例或在用的中转）。
-type DeviceInfo struct {
-	ID string `json:"id"`
-	// Name 是界面上的名字；CustomName 是用户起的（没起是空），Original 是没起名字时的名字（改名框的占位）。
-	Name       string `json:"name"`
-	CustomName string `json:"custom_name"`
-	Original   string `json:"original"`
-	Target     string `json:"target"`
-	Home       string `json:"home"`
-	DefaultCwd string `json:"default_cwd"`
-	Via        string `json:"via"`
-	Hostname   string `json:"hostname"`
-	Key        string `json:"key"`
-	HostKey    string `json:"host_key,omitempty"`
-	// Fingerprint 是记下的主机指纹。
-	Fingerprint    string `json:"fingerprint"`
-	Off            bool   `json:"off"`
-	DefaultHarness string `json:"default_harness"`
-	// Relay 是在用的中转名（这时不写额度）；Used 是最要紧的额度窗口已用百分比的显示文字（带百分号，
-	// 按上游读数精度最多 2 位小数，见 accounts.PercentLabel），没有数、不显示额度时为空。
-	Relay       string `json:"relay"`
-	Used        string `json:"used"`
-	ClaudeRelay string `json:"claude_relay,omitempty"`
-	ClaudeUsed  string `json:"claude_used"`
-	AgyRelay    string `json:"agy_relay,omitempty"`
-	AgyUsed     string `json:"agy_used"`
-	CodexRelay  string `json:"codex_relay,omitempty"`
-	CodexUsed   string `json:"codex_used"`
-}
-
-func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
-	original := x
-	original.CustomName = ""
-	dh := c.hub.DefaultHarness(x.ID)
-	d := DeviceInfo{ID: x.ID, Name: x.Name(), CustomName: x.CustomName, Original: original.Name(), Target: x.Target,
-		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, HostKey: x.HostKey, Fingerprint: x.Fingerprint(), Off: x.Off,
-		DefaultHarness: dh}
-	r := c.hub.Remote(x.ID)
-	if r == nil {
-		return d
-	}
-	readQuota := func(h string) (string, string) {
-		q := r.QuotaFor(h)
-		relay := q.Relay()
-		used := ""
-		if s, ok := q.Snapshot(); ok && relay == "" && q.Shown() {
-			if s = s.At(now); !s.Unavailable {
-				if w, ok := s.Headline(); ok {
-					used = accounts.PercentLabel(w)
-				}
-			}
-		}
-		return relay, used
-	}
-	d.ClaudeRelay, d.ClaudeUsed = readQuota(sessionproto.HarnessClaude)
-	d.AgyRelay, d.AgyUsed = readQuota(sessionproto.HarnessAgy)
-	d.CodexRelay, d.CodexUsed = readQuota(sessionproto.HarnessCodex)
-	switch dh {
-	case sessionproto.HarnessAgy:
-		d.Relay, d.Used = d.AgyRelay, d.AgyUsed
-	case sessionproto.HarnessCodex:
-		d.Relay, d.Used = d.CodexRelay, d.CodexUsed
-	default:
-		d.Relay, d.Used = d.ClaudeRelay, d.ClaudeUsed
-	}
-	return d
-}
 
 type (
 	deviceRenameParams struct {
@@ -183,15 +113,7 @@ type PinsReply struct {
 }
 
 func init() {
-	// devices 是设置里的各台（只读）；settings.open 在打开设置时让各台还没读过的账号、额度读一遍（首页那一行右边要写）。
-	reading("devices", func(c *Core, _ none) (any, error) {
-		out := []DeviceInfo{}
-		now := c.Now()
-		for _, x := range c.hub.Hosts() {
-			out = append(out, c.deviceInfo(x, now))
-		}
-		return out, nil
-	})
+	// settings.open 在打开设置时让各台还没读过的账号、额度读一遍（首页那一行右边要写）。
 	onLoop("settings.open", func(c *Core, _ none) (any, error) {
 		for _, x := range c.hub.Hosts() {
 			c.refreshDeviceAll(x.ID)
@@ -269,9 +191,6 @@ func (c *Core) dropDirectKey(key string) {
 	if c.keys != nil {
 		c.keys.DropKey(key)
 	}
-	if c.links != nil {
-		c.links.DropKey(key)
-	}
 }
 
 func (c *Core) clearHostsKey(key string) error {
@@ -348,7 +267,7 @@ func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
 	if addErr != nil {
 		return AddReply{}, addErr
 	}
-	return AddReply{OK: true, ID: x.ID, Device: dev}, nil
+	return AddReply{ID: x.ID, Device: dev}, nil
 }
 
 func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
@@ -559,7 +478,6 @@ func (c *Core) setPrefs(p prefsParams) error {
 		if err := s.SetAutoLoadRemoteImages(*p.AutoLoadRemoteImages); err != nil {
 			return err
 		}
-		c.autoImagesRev++
 	}
 	if p.AutoUpdateCheck != nil {
 		s.SetAutoUpdateCheck(*p.AutoUpdateCheck)

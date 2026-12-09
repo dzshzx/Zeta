@@ -20,7 +20,7 @@ func addDevice(t *testing.T, c *Core, d *hubtest.Devices, list ...hostlink.Sessi
 	if d.OnChat == nil {
 		d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: list})
@@ -196,11 +196,10 @@ func TestSearch(t *testing.T) {
 	}
 }
 
-// 核心报的忙闲：行尾标在跑、等你，后台对话列出来；调过 alerts 后开始等你、答完一轮按游标交付提醒，推进游标后不再重复。
-func TestActivityAndAlerts(t *testing.T) {
+// 核心报的忙闲：行尾标在跑、等你，后台对话列出来。
+func TestActivity(t *testing.T) {
 	c, d := newCore(t)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Title: "一", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
-	call[map[string]bool](t, c, "alerts", nil)
 	d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "idle"}, "s2": {State: "idle"}})
 	c.Do(func() {})
 	dc := newDeltaClient(t, c)
@@ -213,19 +212,6 @@ func TestActivityAndAlerts(t *testing.T) {
 	}
 	if len(st.Side.Background) != 2 || st.Side.Background[0].ID != "s1" || st.Side.Background[0].Title != "一" {
 		t.Fatalf("后台对话 %+v", st.Side.Background)
-	}
-	if len(st.Side.Alerts) != 1 || st.Side.Alerts[0].Kind != "waiting" || st.Side.Alerts[0].ID != "s1" {
-		t.Fatalf("提醒 %+v", st.Side.Alerts)
-	}
-	d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "idle", TurnEnd: 5}, "s2": {State: "answering", Tasks: 2}})
-	c.Do(func() {})
-	dc.pull(t, c)
-	if len(dc.state.Side.Alerts) != 1 || dc.state.Side.Alerts[0].Kind != "finished" {
-		t.Fatalf("答完一轮的提醒 %+v", dc.state.Side.Alerts)
-	}
-	dc.pull(t, c)
-	if len(dc.state.Side.Alerts) != 0 {
-		t.Fatalf("推进游标后还在 %+v", dc.state.Side.Alerts)
 	}
 }
 

@@ -534,12 +534,6 @@ class HubSessionBridgeTest {
                             "activity": "answering", "tasks": 1, "harness": "claude"
                           }
                         ],
-                        "alerts": [
-                          {
-                            "backend": "r-1", "id": "s-alert-only", "title": "仅提醒",
-                            "kind": "finished"
-                          }
-                        ],
                         "failed": ""
                       }
                     }
@@ -562,7 +556,6 @@ class HubSessionBridgeTest {
             SessionStatus(SessionStatus.Activity.Unread),
             sessionList.sessionStatus("s-unread"),
         )
-        assertNull("side.alerts 不再单独制造本地未读状态", sessionList.sessionStatus("s-alert-only"))
         assertEquals(
             SessionStatus(SessionStatus.Activity.Answering, tasks = 1),
             sessionList.sessionStatus("s-bg"),
@@ -603,7 +596,6 @@ class HubSessionBridgeTest {
                         "searching": true,
                         "search": "done",
                         "background": [],
-                        "alerts": [],
                         "failed": ""
                       },
                       "sessions": [

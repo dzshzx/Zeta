@@ -47,7 +47,7 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 		_, loaded := r.AccountsFor(sessionproto.HarnessAgy).State()
 		return loaded && !r.QuotaFor(sessionproto.HarnessAgy).Refreshing() && r.QuotaFor(sessionproto.HarnessAgy).Shown()
 	})
-	if got := device(t, c, id); got.DefaultHarness != "agy" || got.Used != "65%" {
+	if got := device(t, c, id); got.DefaultHarness != "agy" {
 		t.Fatalf("agy device hint: %+v", got)
 	}
 

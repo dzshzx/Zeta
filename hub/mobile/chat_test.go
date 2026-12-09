@@ -42,7 +42,7 @@ func TestChatItemsAndAnswer(t *testing.T) {
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
@@ -119,7 +119,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 			return nil, nil
 		})
 	}
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := fullState(t, c).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})

@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// 默认未配置本机 Debian 时，Hub 保持桌面/iOS 行为：无 local，Backend 忽略存着的 "local"。
+// 默认未配置本机 Debian 时，Hub 保持桌面版行为：无 local，Backend 忽略存着的 "local"。
 func TestHubWithoutLocalKeepsDesktopBehavior(t *testing.T) {
 	s, err := settings.Load(t.TempDir())
 	if err != nil {

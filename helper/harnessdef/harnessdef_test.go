@@ -322,7 +322,7 @@ func TestCodexModeMappingSymmetry(t *testing.T) {
 	}
 }
 
-// Infos 按界面名字母序排（三端列工具都照它），All 的先后不跟着变（钩子认领、探测推荐默认靠它）。
+// Infos 按界面名字母序排（各端列工具都照它），All 的先后不跟着变（钩子认领、探测推荐默认靠它）。
 func TestInfosSortedByTitle(t *testing.T) {
 	var titles, names []string
 	for _, info := range Infos() {

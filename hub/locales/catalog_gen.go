@@ -1314,59 +1314,29 @@ func (msgs Messages) AccountsRelayRemoveFailed(error string) string {
 // MobileImportedKeyRejected says "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
 // in the language the app shows.
 //
-// iOS 版：用导入的私钥登录、SSH
+// 手机版：用导入的私钥登录、SSH
 // 登录被拒时设备页和聊天页说的原因。
 func MobileImportedKeyRejected() string { return In(i18n.Locale()).MobileImportedKeyRejected() }
 
 // MobileImportedKeyRejected says "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
 // in the language of msgs.
 //
-// iOS 版：用导入的私钥登录、SSH
+// 手机版：用导入的私钥登录、SSH
 // 登录被拒时设备页和聊天页说的原因。
 func (msgs Messages) MobileImportedKeyRejected() string {
 	return Catalog.Format(msgs.locale, "mobileImportedKeyRejected", nil)
 }
 
-// MobileKeyNeedsPassphrase says "该私钥受密码保护，请填写密码后再导入"
-// in the language the app shows.
-//
-// iOS 版：导入加了密码的私钥、没填密码时说的原因。
-func MobileKeyNeedsPassphrase() string { return In(i18n.Locale()).MobileKeyNeedsPassphrase() }
-
-// MobileKeyNeedsPassphrase says "该私钥受密码保护，请填写密码后再导入"
-// in the language of msgs.
-//
-// iOS 版：导入加了密码的私钥、没填密码时说的原因。
-func (msgs Messages) MobileKeyNeedsPassphrase() string {
-	return Catalog.Format(msgs.locale, "mobileKeyNeedsPassphrase", nil)
-}
-
-// MobileKeyUnreadable says "无法识别该私钥：请提供 OpenSSH 或 PEM 格式的私钥（非公钥），并确保密码正确"
-// in the language the app shows.
-//
-// iOS
-// 版：导入的私钥解析不了（格式不对、是公钥、密码错）时说的原因。
-func MobileKeyUnreadable() string { return In(i18n.Locale()).MobileKeyUnreadable() }
-
-// MobileKeyUnreadable says "无法识别该私钥：请提供 OpenSSH 或 PEM 格式的私钥（非公钥），并确保密码正确"
-// in the language of msgs.
-//
-// iOS
-// 版：导入的私钥解析不了（格式不对、是公钥、密码错）时说的原因。
-func (msgs Messages) MobileKeyUnreadable() string {
-	return Catalog.Format(msgs.locale, "mobileKeyUnreadable", nil)
-}
-
 // MobileKeyRejected says "服务器未接受 Zeta 的公钥：请在设置中复制公钥，并添加到该设备的 ~/.ssh/authorized_keys"
 // in the language the app shows.
 //
-// iOS 版：SSH 登录被拒时设备页和聊天页说的原因。
+// 手机版：SSH 登录被拒时设备页和聊天页说的原因。
 func MobileKeyRejected() string { return In(i18n.Locale()).MobileKeyRejected() }
 
 // MobileKeyRejected says "服务器未接受 Zeta 的公钥：请在设置中复制公钥，并添加到该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
 //
-// iOS 版：SSH 登录被拒时设备页和聊天页说的原因。
+// 手机版：SSH 登录被拒时设备页和聊天页说的原因。
 func (msgs Messages) MobileKeyRejected() string {
 	return Catalog.Format(msgs.locale, "mobileKeyRejected", nil)
 }
@@ -1374,13 +1344,13 @@ func (msgs Messages) MobileKeyRejected() string {
 // MobileSessionGone says "该对话已不在列表中"
 // in the language the app shows.
 //
-// iOS 版：点开的会话在会话列表里找不到了。
+// 手机版：点开的会话在会话列表里找不到了。
 func MobileSessionGone() string { return In(i18n.Locale()).MobileSessionGone() }
 
 // MobileSessionGone says "该对话已不在列表中"
 // in the language of msgs.
 //
-// iOS 版：点开的会话在会话列表里找不到了。
+// 手机版：点开的会话在会话列表里找不到了。
 func (msgs Messages) MobileSessionGone() string {
 	return Catalog.Format(msgs.locale, "mobileSessionGone", nil)
 }
@@ -1388,13 +1358,13 @@ func (msgs Messages) MobileSessionGone() string {
 // MobileProbeFirst says "请先检查连接，再添加设备"
 // in the language the app shows.
 //
-// iOS 版：添加设备时探测结果已过期或没探测过。
+// 手机版：添加设备时探测结果已过期或没探测过。
 func MobileProbeFirst() string { return In(i18n.Locale()).MobileProbeFirst() }
 
 // MobileProbeFirst says "请先检查连接，再添加设备"
 // in the language of msgs.
 //
-// iOS 版：添加设备时探测结果已过期或没探测过。
+// 手机版：添加设备时探测结果已过期或没探测过。
 func (msgs Messages) MobileProbeFirst() string {
 	return Catalog.Format(msgs.locale, "mobileProbeFirst", nil)
 }
@@ -1402,13 +1372,13 @@ func (msgs Messages) MobileProbeFirst() string {
 // MobileChatNotOpen says "对话尚未打开"
 // in the language the app shows.
 //
-// iOS 版：对话还在打开时就发消息、停止或回应确认。
+// 对话还在打开时就发消息、停止或回应确认。
 func MobileChatNotOpen() string { return In(i18n.Locale()).MobileChatNotOpen() }
 
 // MobileChatNotOpen says "对话尚未打开"
 // in the language of msgs.
 //
-// iOS 版：对话还在打开时就发消息、停止或回应确认。
+// 对话还在打开时就发消息、停止或回应确认。
 func (msgs Messages) MobileChatNotOpen() string {
 	return Catalog.Format(msgs.locale, "mobileChatNotOpen", nil)
 }
@@ -1416,7 +1386,7 @@ func (msgs Messages) MobileChatNotOpen() string {
 // MobileAttachUnreadable says "无法读取 {name}"
 // in the language the app shows.
 //
-// iOS 版输入栏：选的文件读不出来，没收进附件。
+// 桌面版输入栏：选的文件读不出来，没收进附件。
 func MobileAttachUnreadable(name string) string {
 	return In(i18n.Locale()).MobileAttachUnreadable(name)
 }
@@ -1424,7 +1394,7 @@ func MobileAttachUnreadable(name string) string {
 // MobileAttachUnreadable says "无法读取 {name}"
 // in the language of msgs.
 //
-// iOS 版输入栏：选的文件读不出来，没收进附件。
+// 桌面版输入栏：选的文件读不出来，没收进附件。
 func (msgs Messages) MobileAttachUnreadable(name string) string {
 	return Catalog.Format(msgs.locale, "mobileAttachUnreadable", map[string]any{"name": name})
 }
@@ -1432,7 +1402,7 @@ func (msgs Messages) MobileAttachUnreadable(name string) string {
 // MobileAttachTooMany says "单次最多添加 {max} 个文件，其余 {dropped} 个未添加"
 // in the language the app shows.
 //
-// iOS 版输入栏：一次选的文件超过上限。
+// 桌面版输入栏：一次选的文件超过上限。
 func MobileAttachTooMany(max int, dropped int) string {
 	return In(i18n.Locale()).MobileAttachTooMany(max, dropped)
 }
@@ -1440,7 +1410,7 @@ func MobileAttachTooMany(max int, dropped int) string {
 // MobileAttachTooMany says "单次最多添加 {max} 个文件，其余 {dropped} 个未添加"
 // in the language of msgs.
 //
-// iOS 版输入栏：一次选的文件超过上限。
+// 桌面版输入栏：一次选的文件超过上限。
 func (msgs Messages) MobileAttachTooMany(max int, dropped int) string {
 	return Catalog.Format(msgs.locale, "mobileAttachTooMany", map[string]any{"max": max, "dropped": dropped})
 }
@@ -1448,15 +1418,13 @@ func (msgs Messages) MobileAttachTooMany(max int, dropped int) string {
 // MobilePromptExists says "常用指令中已存在该条目"
 // in the language the app shows.
 //
-// iOS
-// 版：把消息收藏为常用指令时，清单里已经有同样内容的。
+// 手机版：把消息收藏为常用指令时，清单里已经有同样内容的。
 func MobilePromptExists() string { return In(i18n.Locale()).MobilePromptExists() }
 
 // MobilePromptExists says "常用指令中已存在该条目"
 // in the language of msgs.
 //
-// iOS
-// 版：把消息收藏为常用指令时，清单里已经有同样内容的。
+// 手机版：把消息收藏为常用指令时，清单里已经有同样内容的。
 func (msgs Messages) MobilePromptExists() string {
 	return Catalog.Format(msgs.locale, "mobilePromptExists", nil)
 }
@@ -1464,16 +1432,16 @@ func (msgs Messages) MobilePromptExists() string {
 // ChatSlashConfig says "{name} 配置"
 // in the language the app shows.
 //
-// 斜杠命令 /config 的说明（桌面版、iOS
-// 版），单独发出是打开这台设备上对话所用工具的配置页；name
+// 斜杠命令 /config
+// 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name
 // 是工具名（Claude Code、Antigravity）。
 func ChatSlashConfig(name string) string { return In(i18n.Locale()).ChatSlashConfig(name) }
 
 // ChatSlashConfig says "{name} 配置"
 // in the language of msgs.
 //
-// 斜杠命令 /config 的说明（桌面版、iOS
-// 版），单独发出是打开这台设备上对话所用工具的配置页；name
+// 斜杠命令 /config
+// 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name
 // 是工具名（Claude Code、Antigravity）。
 func (msgs Messages) ChatSlashConfig(name string) string {
 	return Catalog.Format(msgs.locale, "chatSlashConfig", map[string]any{"name": name})
@@ -1482,15 +1450,15 @@ func (msgs Messages) ChatSlashConfig(name string) string {
 // ChatSlashPermissions says "工具权限"
 // in the language the app shows.
 //
-// 斜杠命令 /permissions 的说明（桌面版、iOS
-// 版），单独发出是打开工具权限页。
+// 斜杠命令 /permissions
+// 的说明（桌面版），单独发出是打开工具权限页。
 func ChatSlashPermissions() string { return In(i18n.Locale()).ChatSlashPermissions() }
 
 // ChatSlashPermissions says "工具权限"
 // in the language of msgs.
 //
-// 斜杠命令 /permissions 的说明（桌面版、iOS
-// 版），单独发出是打开工具权限页。
+// 斜杠命令 /permissions
+// 的说明（桌面版），单独发出是打开工具权限页。
 func (msgs Messages) ChatSlashPermissions() string {
 	return Catalog.Format(msgs.locale, "chatSlashPermissions", nil)
 }
@@ -1558,13 +1526,13 @@ func (msgs Messages) DiagBundleTruncated(size int) string {
 // MobileDeviceGone says "该设备已被删除"
 // in the language the app shows.
 //
-// iOS 版：设备页上操作的那台设备已经不在设置里了。
+// 手机版：设备页上操作的那台设备已经不在设置里了。
 func MobileDeviceGone() string { return In(i18n.Locale()).MobileDeviceGone() }
 
 // MobileDeviceGone says "该设备已被删除"
 // in the language of msgs.
 //
-// iOS 版：设备页上操作的那台设备已经不在设置里了。
+// 手机版：设备页上操作的那台设备已经不在设置里了。
 func (msgs Messages) MobileDeviceGone() string {
 	return Catalog.Format(msgs.locale, "mobileDeviceGone", nil)
 }
@@ -1572,13 +1540,13 @@ func (msgs Messages) MobileDeviceGone() string {
 // MobileCwdNotAbsolute says "请填写以 / 或 ~ 开头的目录路径"
 // in the language the app shows.
 //
-// iOS 版：设备页改默认工作目录时填的不是绝对路径。
+// 手机版：设备页改默认工作目录时填的不是绝对路径。
 func MobileCwdNotAbsolute() string { return In(i18n.Locale()).MobileCwdNotAbsolute() }
 
 // MobileCwdNotAbsolute says "请填写以 / 或 ~ 开头的目录路径"
 // in the language of msgs.
 //
-// iOS 版：设备页改默认工作目录时填的不是绝对路径。
+// 手机版：设备页改默认工作目录时填的不是绝对路径。
 func (msgs Messages) MobileCwdNotAbsolute() string {
 	return Catalog.Format(msgs.locale, "mobileCwdNotAbsolute", nil)
 }
@@ -1586,15 +1554,13 @@ func (msgs Messages) MobileCwdNotAbsolute() string {
 // MobileAccountGone says "该账号或中转已不在列表中"
 // in the language the app shows.
 //
-// iOS
-// 版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。
+// 手机版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。
 func MobileAccountGone() string { return In(i18n.Locale()).MobileAccountGone() }
 
 // MobileAccountGone says "该账号或中转已不在列表中"
 // in the language of msgs.
 //
-// iOS
-// 版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。
+// 手机版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。
 func (msgs Messages) MobileAccountGone() string {
 	return Catalog.Format(msgs.locale, "mobileAccountGone", nil)
 }
@@ -1602,33 +1568,15 @@ func (msgs Messages) MobileAccountGone() string {
 // MobileRelayDraftGone says "中转编辑页已关闭"
 // in the language the app shows.
 //
-// iOS
-// 版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。
+// 手机版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。
 func MobileRelayDraftGone() string { return In(i18n.Locale()).MobileRelayDraftGone() }
 
 // MobileRelayDraftGone says "中转编辑页已关闭"
 // in the language of msgs.
 //
-// iOS
-// 版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。
+// 手机版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。
 func (msgs Messages) MobileRelayDraftGone() string {
 	return Catalog.Format(msgs.locale, "mobileRelayDraftGone", nil)
-}
-
-// MobileLicensesUnreadable says "无法读取许可证清单"
-// in the language the app shows.
-//
-// iOS
-// 版：关于页的开源许可清单格式不对，或要看的许可不在清单里。
-func MobileLicensesUnreadable() string { return In(i18n.Locale()).MobileLicensesUnreadable() }
-
-// MobileLicensesUnreadable says "无法读取许可证清单"
-// in the language of msgs.
-//
-// iOS
-// 版：关于页的开源许可清单格式不对，或要看的许可不在清单里。
-func (msgs Messages) MobileLicensesUnreadable() string {
-	return Catalog.Format(msgs.locale, "mobileLicensesUnreadable", nil)
 }
 
 // SshConfigHint says "输入 SSH 配置中的主机名，或 用户@主机[:端口]。"

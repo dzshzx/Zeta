@@ -109,7 +109,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": false})
 	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Watched })
 
-	// conv.state.swarm 缺 members 时 state.delta 下发仍保证 members 为 []（兼容 iOS 非空数组解码）。
+	// conv.state.swarm 缺 members 时 state.delta 下发仍保证 members 为 []（界面按数组解码）。
 	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"远端","remoteUnsupported":true,"backend":"cloud"}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
 	rawState := c.Call("state.delta", []byte(`{"since":0}`))

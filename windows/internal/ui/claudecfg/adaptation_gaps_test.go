@@ -293,7 +293,7 @@ func TestCodexAutoCompactLimit(t *testing.T) {
 	f.page.Load()
 	f.see("275K", corelocales.HarnessCodexCompactScopeTotal())
 
-	// 仅将阈值恢复默认即应同步清空阈值与计数范围，与 Android/iOS 联动契约一致
+	// 仅将阈值恢复默认即应同步清空阈值与计数范围，与 Android 联动契约一致
 	f.press(locales.ClaudecfgAutoCompactLimit())
 	f.press(locales.ClaudecfgAutoCompactLimitDefault())
 	if raw := f.serve.Read(".codex/config.toml"); strings.Contains(raw, "model_auto_compact_token_limit") {

@@ -171,9 +171,6 @@ func NewDraftBook(opts DraftBookOptions) *DraftBook {
 // Store 返回底层草稿存储（用于直接读图或测试检查）。
 func (b *DraftBook) Store() *settings.Drafts { return b.store }
 
-// ActiveKey 返回当前活跃对话的草稿键。
-func (b *DraftBook) ActiveKey() string { return b.key }
-
 // Record 读取 key 对应的草稿记录。
 func (b *DraftBook) Record(key string) (drafts.Draft, bool) {
 	r, ok := b.records[key]
@@ -480,7 +477,7 @@ func (b *DraftBook) PollSave(now time.Time) time.Duration {
 	return 0
 }
 
-// SaveRecord 直接写入或清空一条草稿记录并立即排后台写盘（供 UIDrafts 模式的 drafts.save 路由使用）。
+// SaveRecord 直接写入或清空一条草稿记录并立即排后台写盘（供界面经 drafts.save 交草稿时使用）。
 func (b *DraftBook) SaveRecord(rec drafts.Draft, extra map[string][]byte) (wait func()) {
 	if rec.Key == "" {
 		return nil

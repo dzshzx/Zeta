@@ -13948,15 +13948,13 @@ func (msgs Messages) DeviceToolsFooter() string {
 // DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
 // in the language the app shows.
 //
-// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用（同
-// iOS）。
+// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。
 func DeviceToolsOffFooter() string { return In(i18n.Locale()).DeviceToolsOffFooter() }
 
 // DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
 // in the language of msgs.
 //
-// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用（同
-// iOS）。
+// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。
 func (msgs Messages) DeviceToolsOffFooter() string {
 	return Catalog.Format(msgs.locale, "deviceToolsOffFooter", nil)
 }

@@ -1,4 +1,4 @@
-// Package appversion 是这个客户端程序（桌面版、iOS 版）的版本：构建时经 -ldflags -X 写进来。
+// Package appversion 是这个客户端程序（桌面版、Android 的 zeta-hub）的版本：构建时经 -ldflags -X 写进来。
 
 package appversion
 
