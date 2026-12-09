@@ -117,7 +117,7 @@
           "older": []
         },
         "effort": "",
-        "applied_effort": "",
+        "applied_effort": "medium",
         "effort_levels": [],
         "mode": "plan",
         "mode_label": "计划",
@@ -147,30 +147,37 @@
         ],
         "steering": false,
         "usage": {
-          "fraction": null,
-          "level": "",
-          "context": "",
-          "context_known": false,
-          "context_estimated": false,
+          "fraction": 0.25,
+          "level": "warning",
+          "context": "50K / 200K · 25.0%",
+          "context_known": true,
+          "context_estimated": true,
           "auto_compact_off": false,
-          "compact_at": "",
-          "compact_percent": null,
-          "compactions": 0,
-          "model": "",
-          "applied_effort": "",
-          "show_totals": false,
-          "show_cache_read": false,
-          "show_cache_write": false,
-          "cache_hit_rate": "",
-          "input": "0",
-          "cache_read": "0",
-          "cache_write": "0",
-          "output": "0",
-          "cost": "—",
-          "cost_partial": false,
+          "compact_at": "160K",
+          "compact_percent": 80,
+          "compactions": 1,
+          "model": "Gemini 3 Pro",
+          "applied_effort": "medium",
+          "show_totals": true,
+          "show_cache_read": true,
+          "show_cache_write": true,
+          "cache_hit_rate": "37.5%",
+          "input": "10",
+          "cache_read": "30",
+          "cache_write": "40",
+          "output": "20",
+          "cost": "≈$0.5000",
+          "cost_partial": true,
           "earlier": false,
-          "turn_count": 0,
-          "turns": []
+          "turn_count": 1,
+          "turns": [
+            {
+              "n": 1,
+              "duration": "1 秒",
+              "cost": "≈$0.5000",
+              "detail": "输入 10 · 缓存读 30 (37.5%) · 缓存写 40 · 输出 20"
+            }
+          ]
         },
         "quota": null,
         "allow_all": {
@@ -200,43 +207,6 @@
           "argumentHint": "[文件]"
         }
       ],
-      "raw_usage": {
-        "context_tokens": 50000,
-        "context_estimated": true,
-        "context_window": 200000,
-        "model": "gemini-3-pro",
-        "turns": [
-          {
-            "tokens": {
-              "input": 10,
-              "output": 20,
-              "cache_read": 30,
-              "cache_write": 40,
-              "total": 100
-            },
-            "cost_usd": 0.5,
-            "duration_ms": 1200,
-            "cost_estimated": true
-          }
-        ],
-        "compactions": 1,
-        "applied_effort": "medium",
-        "auto_compact": true,
-        "compact_at": 160000,
-        "total": {
-          "input": 10,
-          "output": 20,
-          "cache_read": 30,
-          "cache_write": 40,
-          "total": 100
-        },
-        "total_cost": 0.5,
-        "cost_partial": true,
-        "cost_estimated": true,
-        "fraction": 0.25,
-        "compact_fraction": 0.8,
-        "level": "warning"
-      },
       "last_activity": 1700000003000,
       "raw_queued": [
         {
@@ -298,7 +268,6 @@
       "auto_images": false,
       "model_from_session": true,
       "commands": [],
-      "raw_usage": null,
       "raw_queued": []
     }
   ],

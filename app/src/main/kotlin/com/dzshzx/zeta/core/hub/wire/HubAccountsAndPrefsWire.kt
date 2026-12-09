@@ -101,6 +101,10 @@ internal data class PrefsPatchWire(
 internal data class ClaudeLocalWire(
     val autoCompact: Boolean = false,
     val compactPercent: Int = 0,
+    val compactPercents: List<Int>? = null,
+    val compactWindows: List<Long>? = null,
+    val autoCompactLimits: List<Long>? = null,
+    val idleChoices: List<Int>? = null,
     val autoTitle: Boolean = false,
     val cwd: String = "",
 )

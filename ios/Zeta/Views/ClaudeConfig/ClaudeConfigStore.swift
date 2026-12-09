@@ -119,7 +119,7 @@ final class ClaudeConfigStore {
 
     private func loadLocal(gen: Int) async {
         do {
-            let loaded = try await calls.hub("claudecfg.local", as: ClaudeLocal.self)
+            let loaded = try await calls.hub("claudecfg.local", ["harness": calls.harness], as: ClaudeLocal.self)
             guard defaultsGen == gen else { return }
             local = loaded
         } catch {
@@ -272,10 +272,10 @@ final class ClaudeConfigStore {
         }
     }
 
-    /// 给人看的模型名：模型清单里有就用清单的标签，没有按 ID 写。
+    /// 给人看的模型名：模型清单里有就用清单的显示名，没有按 ID 写。
     func modelName(_ id: String) -> String {
         if let found = models.models.first(where: { $0.id == id || $0.value == id }) {
-            return found.label
+            return found.shownName(isRelay: models.source == "relay")
         }
         return ConfigLabels.readableModel(id)
     }

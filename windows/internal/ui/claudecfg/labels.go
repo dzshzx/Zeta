@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -15,53 +14,29 @@ import (
 
 // 界面上的说法：模型、思考强度、权限模式、权限规则的表、闲置超时、token 数、文件大小。
 
-// option 是下拉里的一项：value 写进配置，label 是按界面当前的语言给人看的说法。
-type option struct {
-	value string
-	label func() string
+// Option 是下拉里的一项：Value 写进配置，Label 是按界面当前的语言给人看的说法。
+type Option struct {
+	Value string
+	Label func() string
 }
 
 // fixed 是不分语言的说法（服务器类型这类）。
 func fixed(s string) func() string { return func() string { return s } }
 
-// effortLevels 是思考强度的几档。
-var effortLevels = []option{
+// EffortLevels 是思考强度的几档。
+var EffortLevels = []Option{
 	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
 	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
 }
 
-func effortLabel(v string) string {
-	for _, l := range effortLevels {
-		if l.value == v {
-			return l.label()
+// EffortLabel 返回思考强度档位 v 对应的界面标签，未知值原样返回。
+func EffortLabel(v string) string {
+	for _, l := range EffortLevels {
+		if l.Value == v {
+			return l.Label()
 		}
 	}
 	return v
-}
-
-// compactWindows 是上下文窗口下拉里的几档（token 数）。
-var compactWindows = []int64{200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000}
-
-// autoCompactLimits 是自动压缩阈值下拉里的几档（token 数）。
-var autoCompactLimits = []int64{100_000, 150_000, 200_000, 300_000, 400_000, 500_000}
-
-// formatTokens：1234 → 1.2K，400000 → 400K，1000000 → 1M。
-func formatTokens(v int64) string {
-	trim := func(s string) string {
-		if strings.Contains(s, ".") {
-			s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
-		}
-		return s
-	}
-	switch {
-	case v >= 999_500:
-		return trim(strconv.FormatFloat(float64(v)/1e6, 'f', 2, 64)) + "M"
-	case v >= 99_950:
-		return trim(strconv.FormatFloat(float64(v)/1e3, 'f', 0, 64)) + "K"
-	case v >= 1_000:
-		return trim(strconv.FormatFloat(float64(v)/1e3, 'f', 1, 64)) + "K"
-	}
-	return strconv.FormatInt(max(v, 0), 10)
 }
 
 // sizeText 是文件大小。
@@ -73,6 +48,14 @@ func sizeText(n int64) string {
 		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
 	}
 	return fmt.Sprintf("%.2f MiB", float64(n)/(1<<20))
+}
+
+// sizeLimitText 是上限的文件大小说法，整 MiB 时省去小数（如 1 MiB）。
+func sizeLimitText(n int64) string {
+	if n >= 1<<20 && n%(1<<20) == 0 {
+		return fmt.Sprintf("%d MiB", n>>20)
+	}
+	return sizeText(n)
 }
 
 // clipLine 把多行压成一行、截到 n 个字符。
@@ -95,7 +78,7 @@ func openZipDialog() (string, []byte, error) {
 	if err != nil {
 		return "", nil, errors.New(locales.ClaudecfgZipUnreadable())
 	}
-	if st.Size() > 45<<20 {
+	if st.Size() > coreapi.MaxSkillZip {
 		return "", nil, errors.New(locales.ClaudecfgZipTooLarge())
 	}
 	data, err := os.ReadFile(paths[0])
@@ -120,9 +103,6 @@ func behaviorLabel(b coreapi.Behavior) string {
 	}
 	return locales.ClaudecfgBehaviorNone()
 }
-
-// idleChoices 是闲置超时可选的几档（分钟），0 是不自动结束；和手机上的设置页一样。
-var idleChoices = []int{5, 10, 30, 60, 120, 0}
 
 // idleLabel 是闲置超时的说法：「不自动结束」「30 分钟」「2 小时」。
 func idleLabel(minutes int) string {

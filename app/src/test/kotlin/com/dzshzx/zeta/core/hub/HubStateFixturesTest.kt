@@ -1,15 +1,14 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.ActionConfirm
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SlashCommand
-import com.dzshzx.zeta.core.TokenCounts
-import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -123,7 +122,11 @@ class HubStateFixturesTest {
         assertEquals("claude-opus-4-6", state.reportedModel)
         assertEquals("输入栏选的模型", "opus", state.model)
         assertEquals("high", state.effort)
+        assertEquals("high", state.appliedEffort)
+        assertFalse(state.canSwitchHarness)
+        assertFalse(state.canEditLaunch)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
+        assertEquals(fullUsageView, state.usage)
         assertEquals(ConvMode(shown = "default"), state.mode)
         assertEquals("默认", state.modeLabel)
         assertEquals(listOf("default" to "默认"), state.modes)
@@ -243,6 +246,9 @@ class HubStateFixturesTest {
         assertEquals("conv_id", "c-7", chat.convId)
         val state = chat.state
         assertTrue("can_end", state.canEnd)
+        assertFalse("can_switch_harness", state.canSwitchHarness)
+        assertTrue("composer.can_edit_launch", state.canEditLaunch)
+        assertEquals("composer.applied_effort", "medium", state.appliedEffort)
         assertEquals("key", "k-7", state.key)
         assertTrue("loading_history", state.loadingHistory)
         assertEquals("chosen_model 优先于输入栏菜单", "gemini-3-pro", state.model)
@@ -252,7 +258,7 @@ class HubStateFixturesTest {
             state.mode,
         )
         assertEquals("commands", listOf(SlashCommand("review", "审查改动", "[文件]")), state.commands)
-        assertEquals("raw_usage", rawUsage, state.usage)
+        assertEquals("composer.usage", androidUsageView, state.usage)
         assertEquals("last_activity", 1_700_000_003_000L, state.lastActivity)
         assertEquals(
             "raw_queued 优先于输入栏的 queued",
@@ -326,36 +332,78 @@ class HubStateFixturesTest {
         const val NOTES_LINK =
             "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记"
 
-        private val tokens =
-            TokenCounts(input = 10, output = 20, cacheRead = 30, cacheWrite = 40, total = 100)
-
-        /** state_android.json 的 chat.raw_usage 解出来的样子：每一项都不是默认值。 */
-        val rawUsage =
-            ChatUsage(
-                contextTokens = 50_000,
-                contextEstimated = true,
-                contextWindow = 200_000,
-                model = "gemini-3-pro",
+        /** state_full.json 的 composer.usage 解出来的样子。 */
+        val fullUsageView =
+            UsageView(
+                fraction = null,
+                level = ContextLevel.Normal,
+                context = "",
+                contextKnown = false,
+                contextEstimated = false,
+                autoCompactOff = false,
+                compactAt = "",
+                compactPercent = null,
+                compactions = 0,
+                model = "",
+                appliedEffort = "high",
+                showTotals = true,
+                showCacheRead = true,
+                showCacheWrite = true,
+                cacheHitRate = "80.0%",
+                input = "10",
+                cacheRead = "80",
+                cacheWrite = "10",
+                output = "20",
+                cost = "$0.0100",
+                costPartial = false,
+                earlier = false,
+                turnCount = 1,
                 turns =
                     listOf(
-                        TurnUsage(
-                            tokens = tokens,
-                            costUsd = 0.5,
-                            durationMs = 1_200,
-                            costEstimated = true,
+                        UsageTurnView(
+                            n = 1,
+                            duration = "3 秒",
+                            cost = "$0.0100",
+                            detail = "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
                         ),
                     ),
-                compactions = 1,
-                appliedEffort = "medium",
-                autoCompact = true,
-                compactAt = 160_000,
-                total = tokens,
-                totalCost = 0.5,
-                costPartial = true,
-                costEstimated = true,
+            )
+
+        /** state_android.json 的 composer.usage 解出来的样子：每一项都不是默认值。 */
+        val androidUsageView =
+            UsageView(
                 fraction = 0.25f,
-                compactFraction = 0.8f,
                 level = ContextLevel.Warning,
+                context = "50K / 200K · 25.0%",
+                contextKnown = true,
+                contextEstimated = true,
+                autoCompactOff = false,
+                compactAt = "160K",
+                compactPercent = 80,
+                compactions = 1,
+                model = "Gemini 3 Pro",
+                appliedEffort = "medium",
+                showTotals = true,
+                showCacheRead = true,
+                showCacheWrite = true,
+                cacheHitRate = "37.5%",
+                input = "10",
+                cacheRead = "30",
+                cacheWrite = "40",
+                output = "20",
+                cost = "≈$0.5000",
+                costPartial = true,
+                earlier = false,
+                turnCount = 1,
+                turns =
+                    listOf(
+                        UsageTurnView(
+                            n = 1,
+                            duration = "1 秒",
+                            cost = "≈$0.5000",
+                            detail = "输入 10 · 缓存读 30 (37.5%) · 缓存写 40 · 输出 20",
+                        ),
+                    ),
             )
     }
 }

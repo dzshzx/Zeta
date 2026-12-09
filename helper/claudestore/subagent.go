@@ -52,11 +52,6 @@ func subagentDirs(projectsDir string, sessions []string) []string {
 	return subagentDirsWithProjects(projectsDir, sessions, fsutil.GlobNames(projectsDir, true, nil))
 }
 
-// FindSubagent 在 Claude Code 的会话目录下找子代理记录（支持按规范 agentID 或发起 toolUseId 查找含多层嵌套后代），并同步执行树终态。
-func FindSubagent(projectsDir, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
-	return defaultAgentTreeReader.FindSubagent(projectsDir, toolUse, hint, sessions)
-}
-
 func findSubagentFile(projectsDir, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
 	for _, dir := range subagentDirs(projectsDir, sessions) {
 		if hint != "" && fsutil.IsSafePathSegment(hint) {

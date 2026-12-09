@@ -67,21 +67,23 @@ func TestSubagentStoppedByParentRecords(t *testing.T) {
 		{endsParentB, endsC3, false, SubagentKilled, ""},
 		{endsParentB, endsC6, false, SubagentKilled, ""},
 	}
+	tree := NewAgentTreeReader(nil, nil)
 	for _, c := range cases {
-		got := InspectSubagentProgress(agyDir, c.parent, c.id)
+		got := tree.InspectProgress(agyDir, c.parent, c.id)
 		if !got.Known || got.Running != c.running || got.Stopped != c.stopped || got.Error != c.errS {
 			t.Errorf("%s: got %+v, want running=%v stopped=%q error=%q", c.id, got, c.running, c.stopped, c.errS)
 		}
 	}
 	// 不知道父会话、也没有摘要库时只能看子代理自己的记录：没有终态回复就还算在跑
-	if got := InspectSubagentProgress(agyDir, "", endsC1); !got.Running {
+	if got := tree.InspectProgress(agyDir, "", endsC1); !got.Running {
 		t.Errorf("no parent: got %+v, want running", got)
 	}
 }
 
 func TestSubagentEndsReadsAppendedLines(t *testing.T) {
 	agyDir := seedSubagentEnds(t)
-	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); !got.Running {
+	tree := NewAgentTreeReader(nil, nil)
+	if got := tree.InspectProgress(agyDir, endsParentA, endsC5); !got.Running {
 		t.Fatalf("before error: got %+v, want running", got)
 	}
 	f, err := os.OpenFile(TranscriptPath(agyDir, endsParentA), os.O_APPEND|os.O_WRONLY, 0)
@@ -94,14 +96,14 @@ func TestSubagentEndsReadsAppendedLines(t *testing.T) {
 	if _, err := f.WriteString(line[:half]); err != nil {
 		t.Fatal(err)
 	}
-	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); !got.Running {
+	if got := tree.InspectProgress(agyDir, endsParentA, endsC5); !got.Running {
 		t.Fatalf("half line: got %+v, want running", got)
 	}
 	if _, err := f.WriteString(line[half:]); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
-	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); got.Running || got.Stopped != SubagentFailed {
+	if got := tree.InspectProgress(agyDir, endsParentA, endsC5); got.Running || got.Stopped != SubagentFailed {
 		t.Fatalf("after error: got %+v, want failed", got)
 	}
 }
@@ -111,22 +113,23 @@ func TestSubagentKilledInSummaryDB(t *testing.T) {
 	agyDir := seedSubagentEnds(t)
 	seedBoostDB(t, agyDir,
 		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+endsC5+`','','',2,'2026-12-01T06:28:20Z','','CASCADE_RUN_STATUS_IDLE','',0,1,'');`)
-	if got := InspectSubagentProgress(agyDir, "", endsC5); got.Running || got.Stopped != SubagentKilled {
+	if got := NewAgentTreeReader(nil, nil).InspectProgress(agyDir, "", endsC5); got.Running || got.Stopped != SubagentKilled {
 		t.Fatalf("got %+v, want killed", got)
 	}
 }
 
 func TestFindSubagentFinishedAfterParentError(t *testing.T) {
 	agyDir := seedSubagentEnds(t)
-	f, ok := FindSubagent(agyDir, "", endsC1, []string{endsParentA})
+	tree := NewAgentTreeReader(nil, nil)
+	f, ok := tree.FindSubagent(agyDir, "", endsC1, []string{endsParentA})
 	if !ok || !f.Meta.Failed || f.Meta.Finished || f.Meta.Stopped {
 		t.Fatalf("errored child: ok=%v meta=%+v, want Failed=true Finished=false", ok, f.Meta)
 	}
-	f, ok = FindSubagent(agyDir, "", endsC2, []string{endsParentA})
+	f, ok = tree.FindSubagent(agyDir, "", endsC2, []string{endsParentA})
 	if !ok || !f.Meta.Stopped || f.Meta.Finished || f.Meta.Failed {
 		t.Fatalf("killed child: ok=%v meta=%+v, want Stopped=true Finished=false", ok, f.Meta)
 	}
-	f, ok = FindSubagent(agyDir, "", endsC4, []string{endsParentA})
+	f, ok = tree.FindSubagent(agyDir, "", endsC4, []string{endsParentA})
 	if !ok || f.Meta.Finished || f.Meta.Failed || f.Meta.Stopped {
 		t.Fatalf("resumed child: ok=%v meta=%+v, want running", ok, f.Meta)
 	}

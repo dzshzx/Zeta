@@ -94,6 +94,13 @@
           "label_code": "toolPermReview"
         }
       ],
+      "artifact_review_policies": [
+        {
+          "value": "asks-for-review",
+          "label": "每次请你审查",
+          "label_code": "harnessAgyReviewAsk"
+        }
+      ],
       "auto_compact_limit_scopes": [
         {
           "value": "total",

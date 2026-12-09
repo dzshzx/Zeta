@@ -159,7 +159,7 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 
 func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath string) {
 	t.Helper()
-	sub, found := FindSubagent(agyDir, "call-sub-1", "", []string{parentID})
+	sub, found := NewAgentTreeReader(nil, nil).FindSubagent(agyDir, "call-sub-1", "", []string{parentID})
 	if !found || sub.Meta.AgentID != childID || sub.Meta.AgentType != "research" {
 		t.Fatalf("FindSubagent = %+v, found=%v", sub, found)
 	}
@@ -189,7 +189,7 @@ func TestFindSubagentReadsContentField(t *testing.T) {
 		`{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:02Z","content":"read"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:03Z","content":"ok"}`,
 	)
-	sub, found := FindSubagent(agyDir, "call-sub-content", "", []string{parentID})
+	sub, found := NewAgentTreeReader(nil, nil).FindSubagent(agyDir, "call-sub-content", "", []string{parentID})
 	if !found || sub.Meta.AgentID != childID || sub.Meta.Description != "File Reader" {
 		t.Fatalf("FindSubagent from content = %+v, found=%v", sub, found)
 	}

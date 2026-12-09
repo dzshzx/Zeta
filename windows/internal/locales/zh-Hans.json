@@ -5550,18 +5550,6 @@
   "@claudecfgAgyArtifactReview": {
     "description": "Antigravity artifactReviewPolicy 下拉。"
   },
-  "claudecfgAgyReviewAsk": "每次请你审查",
-  "@claudecfgAgyReviewAsk": {
-    "description": "Antigravity 产物审查策略 asks-for-review。"
-  },
-  "claudecfgAgyReviewAgent": "由模型自行判断",
-  "@claudecfgAgyReviewAgent": {
-    "description": "Antigravity 产物审查策略 agent-decides。"
-  },
-  "claudecfgAgyReviewProceed": "不审查，直接继续",
-  "@claudecfgAgyReviewProceed": {
-    "description": "Antigravity 产物审查策略 always-proceed。"
-  },
   "claudecfgAgyUseG1Credits": "使用 Google One AI Credits",
   "@claudecfgAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"

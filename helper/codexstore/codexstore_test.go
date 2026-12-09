@@ -331,7 +331,7 @@ func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
 	}
 
 	// Zstd subagent rollout can be located and decompressed.
-	gf, ok := FindSubagent(codexDir, "sub-nested", grandChildID, []string{parentID, childID})
+	gf, ok := NewAgentTreeReader().FindSubagent(codexDir, "sub-nested", grandChildID, []string{parentID, childID})
 	if !ok || gf.Path != grandPath || gf.Meta.AgentID != grandChildID {
 		t.Fatalf("FindSubagent(grandchild) = (%+v, %v)", gf, ok)
 	}

@@ -1909,5 +1909,5 @@ func (r *AgentTreeReader) DirectChildEdges(agyDir, parentID string, includeScan 
 	return out
 }
 
-// defaultAgentTreeReader 供包级兼容函数（InspectSubagentProgress 等）复用，免去重复无缓存扫盘。
+// defaultAgentTreeReader 供 usage.go（HistoryUsage 与 BuildSessionGraph）无外部读取器时复用，免去重复无缓存扫盘。
 var defaultAgentTreeReader = NewAgentTreeReader(nil, nil)

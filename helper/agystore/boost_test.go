@@ -96,8 +96,9 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+l0ID+`','','',3,'2026-11-29T06:50:48Z','','CASCADE_RUN_STATUS_RUNNING','`+coordID+`',1,'');`,
 	)
 
+	tree := NewAgentTreeReader(nil, nil)
 	// 3. FindSubagent 可从根会话依次下钻 L1 Coordinator 与 L2 Worker
-	coordSub, found := FindSubagent(agyDir, rootUseID, "", []string{rootID})
+	coordSub, found := tree.FindSubagent(agyDir, rootUseID, "", []string{rootID})
 	if !found || coordSub.Meta.AgentID != coordID || coordSub.Meta.Description != "Zeta Boost Adapter" || coordSub.Meta.AgentType != "DeepCoder" {
 		t.Fatalf("FindSubagent L1 = %+v, found=%v", coordSub, found)
 	}
@@ -120,7 +121,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 	}
 
 	// 从仅传入 rootID 的 sessions 中也能定位 L2 Worker！
-	l0Sub, found := FindSubagent(agyDir, l0CallID, "", []string{rootID})
+	l0Sub, found := tree.FindSubagent(agyDir, l0CallID, "", []string{rootID})
 	if !found || l0Sub.Meta.AgentID != l0ID || l0Sub.Meta.Description != "Layer 0 Coding Worker" || l0Sub.Meta.AgentType != "DeepCoderWorkerL0" {
 		t.Fatalf("FindSubagent L2 = %+v, found=%v", l0Sub, found)
 	}
@@ -142,15 +143,15 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatalf("L0 GENERIC content lost: %q", toolOut)
 	}
 
-	// 4. FindSubagentLabel 能为嵌套 L2 Worker 解析出 Role
-	if lbl := FindSubagentLabel(agyDir, l0ID); lbl != "Layer 0 Coding Worker" {
-		t.Fatalf("FindSubagentLabel(L0) = %q, want Layer 0 Coding Worker", lbl)
+	// 4. FindLabel 能为嵌套 L2 Worker 解析出 Role
+	if lbl := tree.FindLabel(agyDir, l0ID); lbl != "Layer 0 Coding Worker" {
+		t.Fatalf("FindLabel(L0) = %q, want Layer 0 Coding Worker", lbl)
 	}
 
-	// 5. InspectSubagentProgress 汇报运行中阶段与累计工具数
-	prog := InspectSubagentProgress(agyDir, "", coordID)
+	// 5. InspectProgress 汇报运行中阶段与累计工具数
+	prog := tree.InspectProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running || prog.ToolUses != 2 || !strings.Contains(prog.Progress, "Layer 0 Coding Worker") || !strings.Contains(prog.Progress, "Run unit tests") {
-		t.Fatalf("InspectSubagentProgress running = %+v", prog)
+		t.Fatalf("InspectProgress running = %+v", prog)
 	}
 
 	// 6. HistoryUsage 经 GENERIC.content 正确汇总嵌套子代理 token
@@ -159,7 +160,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatalf("HistoryUsage.ByCall = %+v, want input=4200 output=200", toks)
 	}
 
-	// 7. 全部完成后状态转为 finished，InspectSubagentProgress.Running 变假
+	// 7. 全部完成后状态转为 finished，InspectProgress.Running 变假
 	seedBoostDB(t, agyDir,
 		`UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE', not_fully_idle=0;`,
 	)
@@ -167,11 +168,11 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-29T06:50:40Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:40Z sender=`+coordID+` priority=MESSAGE_PRIORITY_HIGH content=task\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","model":"gemini-4-neon-high","content":"Done."}`,
 	)
-	progDone := InspectSubagentProgress(agyDir, "", coordID)
+	progDone := tree.InspectProgress(agyDir, "", coordID)
 	if !progDone.Known || progDone.Running {
-		t.Fatalf("InspectSubagentProgress done = %+v, want Running=false", progDone)
+		t.Fatalf("InspectProgress done = %+v, want Running=false", progDone)
 	}
-	coordDone, ok := FindSubagent(agyDir, rootUseID, "", []string{rootID})
+	coordDone, ok := tree.FindSubagent(agyDir, rootUseID, "", []string{rootID})
 	if !ok || !coordDone.Meta.Finished {
 		t.Fatalf("Coordinator done meta = %+v, want finished=true", coordDone.Meta)
 	}
@@ -221,8 +222,9 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test\""}}]}`,
 	)
 
+	tree := NewAgentTreeReader(nil, nil)
 	rootUse := "agy-" + rootID + "-1-0"
-	sub, ok := FindSubagent(agyDir, rootUse, "", []string{rootID})
+	sub, ok := tree.FindSubagent(agyDir, rootUse, "", []string{rootID})
 	if !ok {
 		t.Fatal("FindSubagent failed")
 	}
@@ -242,7 +244,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:41Z","content":"Waiting for L0."}`,
 		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:51Z sender=`+l0ID+` priority=MESSAGE_PRIORITY_HIGH content=L0 report\n</SYSTEM_MESSAGE>"}`,
 	)
-	sub, ok = FindSubagent(agyDir, rootUse, "", []string{rootID})
+	sub, ok = tree.FindSubagent(agyDir, rootUse, "", []string{rootID})
 	if !ok || sub.Meta.Finished {
 		t.Fatalf("Coordinator 收到 L0 汇报尚未回复时不应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
@@ -256,7 +258,7 @@ func TestBoostCoordinatorRunningWithoutSQLiteDB(t *testing.T) {
 		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:51Z sender=`+l0ID+` priority=MESSAGE_PRIORITY_HIGH content=L0 report\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","content":"All done."}`,
 	)
-	sub, ok = FindSubagent(agyDir, rootUse, "", []string{rootID})
+	sub, ok = tree.FindSubagent(agyDir, rootUse, "", []string{rootID})
 	if !ok || !sub.Meta.Finished {
 		t.Fatalf("Coordinator 最终完成后应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
@@ -300,14 +302,15 @@ func TestBoostRunningWhenDBReportsIdle(t *testing.T) {
 			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+l1ID+`','','',2,'2026-11-29T07:35:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,'');`,
 	)
 
-	prog := InspectSubagentProgress(agyDir, "", coordID)
+	tree := NewAgentTreeReader(nil, nil)
+	prog := tree.InspectProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running {
 		t.Fatalf("SQLite 报 IDLE 但 L1 transcript 未终结时应仍为 Running: %+v", prog)
 	}
 	if !strings.Contains(prog.Progress, "Improvement Coding Worker") || !strings.Contains(prog.Progress, "Verify fix") {
 		t.Fatalf("Progress 应优先汇报活跃 L1 节点: %+v", prog)
 	}
-	sub, ok := FindSubagent(agyDir, "agy-"+rootID+"-1-0", "", []string{rootID})
+	sub, ok := tree.FindSubagent(agyDir, "agy-"+rootID+"-1-0", "", []string{rootID})
 	if !ok || sub.Meta.Finished {
 		t.Fatalf("L1 运行中时 Coordinator 不应标为 finished: ok=%v meta=%+v", ok, sub.Meta)
 	}
@@ -333,13 +336,14 @@ func TestFindSubagentLabelAndPendingChildWithoutDB(t *testing.T) {
 		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Waiting for L0."}`,
 	)
 
-	if lbl := FindSubagentLabel(agyDir, l0ID, rootID, coordID); lbl != "Layer 0 Coding Worker" {
-		t.Fatalf("无 DB 且无 .zeta_meta.json 时 FindSubagentLabel = %q, want Layer 0 Coding Worker", lbl)
+	tree := NewAgentTreeReader(nil, nil)
+	if lbl := tree.FindLabel(agyDir, l0ID, rootID, coordID); lbl != "Layer 0 Coding Worker" {
+		t.Fatalf("无 DB 且无 .zeta_meta.json 时 FindLabel = %q, want Layer 0 Coding Worker", lbl)
 	}
-	if anc := FindAncestorTask(agyDir, l0ID, []string{otherCoordID, coordID}); anc != coordID {
+	if anc := tree.FindAncestorTask(agyDir, l0ID, []string{otherCoordID, coordID}); anc != coordID {
 		t.Fatalf("FindAncestorTask = %q, want %q", anc, coordID)
 	}
-	prog := InspectSubagentProgress(agyDir, "", coordID)
+	prog := tree.InspectProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running || prog.Progress != "Layer 0 Coding Worker" {
 		t.Fatalf("新派发子代理尚未落盘时应视为运行中: %+v", prog)
 	}

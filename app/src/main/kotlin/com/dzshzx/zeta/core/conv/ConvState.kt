@@ -3,9 +3,7 @@ package com.dzshzx.zeta.core.conv
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.CodeRewind
-import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.HandoffCard
@@ -21,9 +19,8 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoList
-import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.ToolLook
-import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
@@ -88,6 +85,8 @@ data class ConvState(
     val reportedModel: String? = null,
     /** 这个对话指定的思考强度；null 是用默认。 */
     val effort: String? = null,
+    /** 工具实际生效的思考强度（`composer.applied_effort`）；为空或未推来时为 null。 */
+    val appliedEffort: String? = null,
     val mode: ConvMode = ConvMode(),
     /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；还没推来时为空。 */
     val modeLabel: String = "",
@@ -101,9 +100,11 @@ data class ConvState(
     val composerModel: ComposerModelMenu = ComposerModelMenu(),
     /** 当前模型支持的思考强度档位（`composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>? = null,
-    /** 用量弹窗里由中枢格式化好的模型名（`composer.usage.model`）；为空或未推来时为 null。 */
-    val usageModelLabel: String? = null,
-    val usage: ChatUsage = ChatUsage(),
+    val usage: UsageView = UsageView(),
+    /** 这个对话能否切换命令行工具（中枢 `can_switch_harness`）。 */
+    val canSwitchHarness: Boolean = false,
+    /** 这个对话能否修改启动项（中枢 `composer.can_edit_launch`）。 */
+    val canEditLaunch: Boolean = false,
     /** 能还原到某条消息之前（核心第二批的字段，没推来时为 false）。 */
     val canRewind: Boolean = false,
     /** 正在等 Claude Code 剪会话或还原代码（谁发起的都算）：这期间输入栏不收字。 */
@@ -354,46 +355,6 @@ internal fun taskOutputOf(o: JsonObject): TaskOutput =
         truncated = o.bool("truncated") == true,
         error = o.textOrNull("error"),
         errorCode = o.str("error_code").orEmpty(),
-    )
-
-/** 用量（helper/usage/snapshot.go 的 Usage）：合计、费用、比例、提醒档位都照核心算好的读。 */
-internal fun chatUsageOf(o: JsonObject): ChatUsage =
-    ChatUsage(
-        contextTokens = o.long("context_tokens"),
-        contextEstimated = o.bool("context_estimated") == true,
-        contextWindow = o.long("context_window"),
-        model = o.textOrNull("model"),
-        turns = o.arr("turns").orEmpty().filterIsInstance<JsonObject>().map(::turnUsageOf),
-        compactions = o.int("compactions") ?: 0,
-        appliedEffort = o.textOrNull("applied_effort"),
-        autoCompact = o.bool("auto_compact"),
-        compactAt = o.long("compact_at"),
-        total = tokensOf(o.obj("total")),
-        totalCost = o.double("total_cost"),
-        costPartial = o.bool("cost_partial") == true,
-        costEstimated = o.bool("cost_estimated") == true,
-        fraction = o.double("fraction")?.toFloat(),
-        compactFraction = o.double("compact_fraction")?.toFloat(),
-        level =
-            ContextLevel.entries.firstOrNull { it.name.lowercase() == o.str("level") }
-                ?: ContextLevel.Normal,
-    )
-
-private fun tokensOf(t: JsonObject?): TokenCounts {
-    val input = t?.long("input") ?: 0
-    val output = t?.long("output") ?: 0
-    val cacheRead = t?.long("cache_read") ?: 0
-    val cacheWrite = t?.long("cache_write") ?: 0
-    val total = t?.long("total") ?: (input + output + cacheRead + cacheWrite)
-    return TokenCounts(input, output, cacheRead, cacheWrite, total)
-}
-
-private fun turnUsageOf(o: JsonObject): TurnUsage =
-    TurnUsage(
-        tokens = tokensOf(o.obj("tokens")),
-        costUsd = o.double("cost_usd"),
-        durationMs = o.long("duration_ms"),
-        costEstimated = o.bool("cost_estimated") == true,
     )
 
 /**

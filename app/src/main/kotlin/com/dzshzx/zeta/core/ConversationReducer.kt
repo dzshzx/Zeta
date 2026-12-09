@@ -525,6 +525,8 @@ internal object ConversationReducer {
                 rewinding = false,
                 canRewind = false,
                 canEnd = false,
+                canSwitchHarness = false,
+                canEditLaunch = false,
             )
         val nextView =
             if (cleared != st || cur.view.connected) {

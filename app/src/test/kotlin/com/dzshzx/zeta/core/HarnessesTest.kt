@@ -61,6 +61,11 @@ class HarnessesTest {
         assertTrue(agy.toolPermissions.isNotEmpty())
         assertEquals(agy.toolPermissions, agy.toolPermissionOptions.map { it.value })
         assertTrue(agy.toolPermissionOptions.all { it.labelCode.isNotEmpty() })
+        assertEquals(
+            listOf("asks-for-review", "agent-decides", "always-proceed"),
+            agy.artifactReviewPolicies.map { it.value },
+        )
+        assertTrue(agy.artifactReviewPolicies.all { it.labelCode.isNotEmpty() })
         assertEquals("Google", agy.provider)
         assertEquals("", agy.site)
         assertEquals("GEMINI.md", agy.instructionsAltFile)
@@ -128,13 +133,16 @@ class HarnessesTest {
         assertTrue(read.labelCode.isNotEmpty())
         UiLanguage.within(UiLanguage.SOURCE) { assertEquals("读取文件", read.label) }
         val agyTool = Harnesses.desc(Harnesses.AGY).toolPermissionOptions.first()
+        val agyReview = Harnesses.desc(Harnesses.AGY).artifactReviewPolicies.first()
         val codexScope = Harnesses.desc(Harnesses.CODEX).autoCompactLimitScopes.first()
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals("逐项审核", agyTool.label)
+            assertEquals("每次请你审查", agyReview.label)
             assertEquals("全量上下文", codexScope.label)
         }
         UiLanguage.within("en") {
             assertEquals("Review each", agyTool.label)
+            assertEquals("Always ask for review", agyReview.label)
             assertEquals("Total context", codexScope.label)
         }
         val legacyAgy =

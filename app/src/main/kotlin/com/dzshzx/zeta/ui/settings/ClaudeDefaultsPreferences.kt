@@ -170,8 +170,8 @@ internal fun PerModelEffortPreference(
     }
 }
 
-/** 「自动压缩阈值」下拉里给的几档（token 数，Codex）。 */
-internal val AutoCompactLimits: List<Long> =
+/** 「自动压缩阈值」下拉里兜底的几档（token 数，Codex）；优先用中枢下发的 `local.autoCompactLimits`。 */
+private val DefaultAutoCompactLimits: List<Long> =
     listOf(100_000, 150_000, 200_000, 300_000, 400_000, 500_000)
 
 /** Codex 的「自动压缩阈值」（~/.codex/config.toml 的 model_auto_compact_token_limit）。 */
@@ -183,9 +183,17 @@ internal fun AutoCompactLimitPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val limits =
+        deviceSettings
+            .claudeLocal(backend)
+            .autoCompactLimits
+            .filter { it > 0L }
+            .ifEmpty {
+                DefaultAutoCompactLimits
+            }
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactLimit(),
-        choices = AutoCompactLimits.map { it.toString() to formatTokens(it) },
+        choices = limits.map { it.toString() to formatTokens(it) },
         value = defaults?.autoCompactTokenLimit?.toString(),
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
@@ -216,8 +224,8 @@ internal fun AutoCompactLimitScopePreference(
     }
 }
 
-/** 「上下文窗口」下拉里给的几档（token 数）。 */
-internal val CompactWindows: List<Long> =
+/** 「上下文窗口」下拉里兜底的几档（token 数）；优先用中枢下发的 `local.compactWindows`。 */
+private val DefaultCompactWindows: List<Long> =
     listOf(200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000)
 
 /**
@@ -232,9 +240,17 @@ internal fun CompactWindowPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val windows =
+        deviceSettings
+            .claudeLocal(backend)
+            .compactWindows
+            .filter { it > 0L }
+            .ifEmpty {
+                DefaultCompactWindows
+            }
     FollowDropdownPreference(
         title = Strings.settingsDefaultsContextWindow(),
-        choices = CompactWindows.map { it.toString() to formatTokens(it) },
+        choices = windows.map { it.toString() to formatTokens(it) },
         value = defaults?.compactWindow?.toString(),
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsContextWindowModel(),

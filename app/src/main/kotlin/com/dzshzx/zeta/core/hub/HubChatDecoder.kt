@@ -3,7 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.ChatUsage
+import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
@@ -11,6 +11,8 @@ import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.chatItemOf
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
@@ -33,7 +35,6 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
-import com.dzshzx.zeta.core.conv.chatUsageOf
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.wire.ActionReplyWire
 import com.dzshzx.zeta.core.hub.wire.AllowAllWire
@@ -41,6 +42,8 @@ import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
 import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
+import com.dzshzx.zeta.core.hub.wire.ComposerTurnWire
+import com.dzshzx.zeta.core.hub.wire.ComposerUsageWire
 import com.dzshzx.zeta.core.hub.wire.ComposerWire
 import com.dzshzx.zeta.core.hub.wire.ConvMessageWire
 import com.dzshzx.zeta.core.hub.wire.ConvModeWire
@@ -82,7 +85,6 @@ internal data class HubChatPatch(
 internal enum class ChatOmittedField {
     Commands,
     Composer,
-    RawUsage,
     Tasks,
     Todos,
     Artifacts,
@@ -122,7 +124,6 @@ internal data class HubChatState(
     private fun mergeBlockFields(cur: ConvState, prev: ConvState): ConvState =
         cur.copy(
             commands = keepOrUse(ChatOmittedField.Commands, prev.commands, cur.commands),
-            usage = keepOrUse(ChatOmittedField.RawUsage, prev.usage, cur.usage),
             tasks = keepOrUse(ChatOmittedField.Tasks, prev.tasks, cur.tasks),
             todos = keepOrUse(ChatOmittedField.Todos, prev.todos, cur.todos),
             artifacts = keepOrUse(ChatOmittedField.Artifacts, prev.artifacts, cur.artifacts),
@@ -136,16 +137,18 @@ internal data class HubChatState(
         cur.copy(
             model = cur.model ?: prev.composerModel.chosen.ifEmpty { null },
             effort = prev.effort,
+            appliedEffort = prev.appliedEffort,
             effortLevels = prev.effortLevels,
             mode = cur.mode.copy(shown = cur.mode.shown.ifEmpty { prev.mode.shown }),
             modeLabel = prev.modeLabel,
             modes = prev.modes,
             allowAll = prev.allowAll,
             composerModel = prev.composerModel,
-            usageModelLabel = prev.usageModelLabel,
+            usage = prev.usage,
             agent = prev.agent,
             extraDirs = prev.extraDirs,
             sandbox = prev.sandbox,
+            canEditLaunch = prev.canEditLaunch,
             steering = prev.steering,
         )
 
@@ -261,7 +264,6 @@ internal object HubChatDecoder {
         listOf(
                 wire.commands to ChatOmittedField.Commands,
                 wire.composer to ChatOmittedField.Composer,
-                wire.rawUsage to ChatOmittedField.RawUsage,
                 wire.tasks to ChatOmittedField.Tasks,
                 wire.todos to ChatOmittedField.Todos,
                 wire.artifacts to ChatOmittedField.Artifacts,
@@ -324,6 +326,7 @@ internal object HubChatDecoder {
             model = model,
             reportedModel = wire.model.ifEmpty { null },
             effort = composer?.effort?.ifEmpty { null },
+            appliedEffort = composer?.appliedEffort?.ifEmpty { null },
             mode = mode,
             modeLabel = composer?.modeLabel.orEmpty(),
             modes = toModes(composer?.modes),
@@ -331,8 +334,9 @@ internal object HubChatDecoder {
             commands = toCommands(wire.commands.valueOrNull()),
             composerModel = composerModel,
             effortLevels = composer?.effortLevels,
-            usageModelLabel = composer?.usage?.model?.ifEmpty { null },
-            usage = wire.rawUsage.valueOrNull()?.let(::chatUsageOf) ?: ChatUsage(),
+            usage = toUsageView(composer?.usage),
+            canSwitchHarness = wire.canSwitchHarness,
+            canEditLaunch = composer?.canEditLaunch == true,
             canRewind = wire.canRewind,
             rewinding = wire.rewinding,
             lastActivity = wire.lastActivity,
@@ -349,6 +353,44 @@ internal object HubChatDecoder {
             sessionLink = wire.sessionLink,
         )
     }
+
+    private fun toUsageView(wire: ComposerUsageWire?): UsageView {
+        if (wire == null) return UsageView()
+        return UsageView(
+            fraction = wire.fraction,
+            level = ContextLevel.of(wire.level),
+            context = wire.context,
+            contextKnown = wire.contextKnown,
+            contextEstimated = wire.contextEstimated,
+            autoCompactOff = wire.autoCompactOff,
+            compactAt = wire.compactAt,
+            compactPercent = wire.compactPercent,
+            compactions = wire.compactions,
+            model = wire.model,
+            appliedEffort = wire.appliedEffort,
+            showTotals = wire.showTotals,
+            showCacheRead = wire.showCacheRead,
+            showCacheWrite = wire.showCacheWrite,
+            cacheHitRate = wire.cacheHitRate,
+            input = wire.input,
+            cacheRead = wire.cacheRead,
+            cacheWrite = wire.cacheWrite,
+            output = wire.output,
+            cost = wire.cost,
+            costPartial = wire.costPartial,
+            earlier = wire.earlier,
+            turnCount = wire.turnCount,
+            turns = wire.turns.orEmpty().map(::toUsageTurnView),
+        )
+    }
+
+    private fun toUsageTurnView(wire: ComposerTurnWire): UsageTurnView =
+        UsageTurnView(
+            n = wire.n,
+            duration = wire.duration,
+            cost = wire.cost,
+            detail = wire.detail,
+        )
 
     private fun toAllowAll(wire: AllowAllWire): AllowAll =
         AllowAll(on = wire.on, locked = wire.locked)

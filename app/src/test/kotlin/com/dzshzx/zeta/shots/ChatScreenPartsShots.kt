@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ElicitField
@@ -35,6 +34,7 @@ import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -205,16 +205,15 @@ class ChatScreenPartsShots : ShotTest() {
                 busy = true,
                 mode = ConvMode(user = "auto", shown = "auto"),
                 effort = "xhigh",
-                // 核心算好的比例和档位：压缩点 26.6 万，过了它的八成要提醒
+                appliedEffort = "xhigh",
                 usage =
-                    ChatUsage(
-                        contextTokens = 214_300,
-                        contextWindow = 400_000,
-                        autoCompact = true,
-                        compactAt = 266_000,
+                    UsageView(
                         fraction = 214_300f / 400_000,
-                        compactFraction = 266_000f / 400_000,
                         level = ContextLevel.Warning,
+                        context = "214K / 400K · 53.6%",
+                        contextKnown = true,
+                        compactAt = "266K",
+                        compactPercent = 66,
                     ),
             )
         }

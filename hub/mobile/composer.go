@@ -227,7 +227,7 @@ func usageView(u usage.Usage, earlier int, supportsAutoCompact bool, locale stri
 	f := usage.FormatTokens
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
-	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
+	out := UsageView{Fraction: u.Fraction, Level: cmp.Or(string(u.Level), string(usage.LevelNormal)), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
 		ContextEstimated: u.ContextEstimated, AutoCompactOff: supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
 		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),

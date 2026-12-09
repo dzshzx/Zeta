@@ -393,7 +393,7 @@ func (p *Page) documentTitleActions(c *ui.Context) {
 func (p *Page) documentHeaderRow(c *ui.Context, size int64, over bool) {
 	s := &p.doc
 	k := widget.Of(c)
-	info := s.doc.file + " · " + sizeText(size) + " / 1 MiB"
+	info := s.doc.file + " · " + sizeText(size) + " / " + sizeLimitText(coreapi.MaxMemoryFile)
 	if over {
 		info += " · " + locales.ClaudecfgDocumentOverLimit()
 	}

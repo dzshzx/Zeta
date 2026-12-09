@@ -14091,48 +14091,6 @@ func (msgs Messages) ClaudecfgAgyArtifactReview() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyArtifactReview", nil)
 }
 
-// ClaudecfgAgyReviewAsk says "每次请你审查"
-// in the language the app shows.
-//
-// Antigravity 产物审查策略 asks-for-review。
-func ClaudecfgAgyReviewAsk() string { return In(i18n.Locale()).ClaudecfgAgyReviewAsk() }
-
-// ClaudecfgAgyReviewAsk says "每次请你审查"
-// in the language of msgs.
-//
-// Antigravity 产物审查策略 asks-for-review。
-func (msgs Messages) ClaudecfgAgyReviewAsk() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyReviewAsk", nil)
-}
-
-// ClaudecfgAgyReviewAgent says "由模型自行判断"
-// in the language the app shows.
-//
-// Antigravity 产物审查策略 agent-decides。
-func ClaudecfgAgyReviewAgent() string { return In(i18n.Locale()).ClaudecfgAgyReviewAgent() }
-
-// ClaudecfgAgyReviewAgent says "由模型自行判断"
-// in the language of msgs.
-//
-// Antigravity 产物审查策略 agent-decides。
-func (msgs Messages) ClaudecfgAgyReviewAgent() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyReviewAgent", nil)
-}
-
-// ClaudecfgAgyReviewProceed says "不审查，直接继续"
-// in the language the app shows.
-//
-// Antigravity 产物审查策略 always-proceed。
-func ClaudecfgAgyReviewProceed() string { return In(i18n.Locale()).ClaudecfgAgyReviewProceed() }
-
-// ClaudecfgAgyReviewProceed says "不审查，直接继续"
-// in the language of msgs.
-//
-// Antigravity 产物审查策略 always-proceed。
-func (msgs Messages) ClaudecfgAgyReviewProceed() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyReviewProceed", nil)
-}
-
 // ClaudecfgAgyUseG1Credits says "使用 Google One AI Credits"
 // in the language the app shows.
 //

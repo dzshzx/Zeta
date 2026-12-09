@@ -91,11 +91,6 @@ func extractChildThreadID(codexDir, output string) string {
 	return ""
 }
 
-// FindSubagent 按发起它的调用 toolUse 或已知子线程 ID（hint / toolUse）在父会话 sessions 及其多层后代树中定位 Codex 子线程 rollout 文件与元信息。
-func FindSubagent(codexDir, toolUse, hint string, sessions []string) (SubagentFound, bool) {
-	return defaultAgentTreeReader.FindSubagent(codexDir, toolUse, hint, sessions)
-}
-
 func buildSubagentFound(codexDir, id, path string, spec subagentCallSpec) SubagentFound {
 	meta := inspectChildRollout(codexDir, id, path)
 	if meta.AgentType == "" {

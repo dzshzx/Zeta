@@ -97,6 +97,8 @@ internal data class HarnessInfoWire(
     @SerialName("tool_permissions") val toolPermissions: List<String>? = null,
     @SerialName("tool_permission_options")
     val toolPermissionOptions: List<HarnessOptionWire>? = null,
+    @SerialName("artifact_review_policies")
+    val artifactReviewPolicies: List<HarnessOptionWire>? = null,
     @SerialName("auto_compact_limit_scopes")
     val autoCompactLimitScopes: List<HarnessOptionWire>? = null,
     @SerialName("approval_policies") val approvalPolicies: List<HarnessOptionWire>? = null,

@@ -106,7 +106,7 @@ private struct DefaultsSection: View {
                 } else {
                     // 另有默认工具放行一行的工具，这一行只管模式
                     Picker(info.caps.toolPermission ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
-                        ForEach(modes(defaults), id: \.self) { Text(info.permissionModeLabel($0)).tag($0) }
+                        ForEach(modeChoices(defaults), id: \.value) { Text($0.label).tag($0.value) }
                     }
                     .disabled(store.working)
                 }
@@ -193,23 +193,23 @@ private struct DefaultsSection: View {
         }
     }
 
-    /// 这台这个工具能选的默认模式。
-    private var modeOptions: [String] { info.permissionModes }
-
     /// 设着的默认模式；没写时是工具自己的默认。
     private func currentMode(_ defaults: ConfigDefaults) -> String {
         defaults.permissionMode.isEmpty ? info.defaultMode : defaults.permissionMode
     }
 
-    private func modes(_ defaults: ConfigDefaults) -> [String] {
-        modeOptions.contains(currentMode(defaults)) ? modeOptions : modeOptions + [currentMode(defaults)]
+    private func modeChoices(_ defaults: ConfigDefaults) -> [HarnessInfo.Option] {
+        ConfigLabels.optionsWithCurrent(
+            info.resolvedPermissionModeOptions,
+            current: currentMode(defaults),
+            allowEmpty: false)
     }
 
     private func modeBinding(_ defaults: ConfigDefaults) -> Binding<String> {
         Binding {
             currentMode(defaults)
         } set: { mode in
-            if modeOptions.contains(mode) {
+            if info.resolvedPermissionModeOptions.contains(where: { $0.value == mode }) {
                 store.setDefault("config.defaults.setPermissionMode", ["value": mode])
             }
         }
@@ -262,7 +262,8 @@ private struct DefaultsSection: View {
     }
 
     private func windows(_ defaults: ConfigDefaults) -> [Int64] {
-        let all = ConfigLabels.compactWindows
+        let localWindows = store.local?.compactWindows ?? []
+        let all = localWindows.isEmpty ? ConfigLabels.compactWindows : localWindows
         let current = defaults.compactWindow
         return current == 0 || all.contains(current) ? all : all + [current]
     }
@@ -355,8 +356,9 @@ private struct ClaudeSection: View {
 
     @ViewBuilder private var idleRow: some View {
         if let idle = store.idle {
-            let all = ConfigLabels.idleChoices.contains(idle)
-                ? ConfigLabels.idleChoices : ConfigLabels.idleChoices + [idle]
+            let localChoices = store.local?.idleChoices ?? []
+            let choices = localChoices.isEmpty ? ConfigLabels.idleChoices : localChoices
+            let all = choices.contains(idle) ? choices : choices + [idle]
             Picker("闲置超时", selection: Binding { idle } set: { store.setIdle($0) }) {
                 ForEach(all, id: \.self) { Text(ConfigLabels.idle($0)).tag($0) }
             }

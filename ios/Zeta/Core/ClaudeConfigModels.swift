@@ -78,6 +78,9 @@ struct ClaudeLocal: Decodable, Sendable {
     let autoCompact: Bool
     let compactPercent: Int
     @OrEmpty var compactPercents: [Int]
+    @OrEmpty var compactWindows: [Int64]
+    @OrEmpty var autoCompactLimits: [Int64]
+    @OrEmpty var idleChoices: [Int]
     let autoTitle: Bool
     let cwd: String
 }
@@ -114,14 +117,37 @@ struct ModelChoice: Decodable, Sendable, Hashable {
     let value: String
     let label: String
     let id: String
+    let idName: String?
     let older: Bool
     let effortLevels: [String]?
     let orchestrator: Bool?
     let preset: String?
 
+    init(
+        value: String, label: String, id: String, idName: String? = nil,
+        older: Bool, effortLevels: [String]?, orchestrator: Bool?, preset: String?
+    ) {
+        self.value = value
+        self.label = label
+        self.id = id
+        self.idName = idName
+        self.older = older
+        self.effortLevels = effortLevels
+        self.orchestrator = orchestrator
+        self.preset = preset
+    }
+
     var isOrchestrator: Bool { orchestrator == true }
     var presetLabel: String {
         if let preset, !preset.isEmpty { return preset }
+        return label
+    }
+
+    /// 按模型说是哪个模型时给人看的名字：非中转且 idName 非空且不等于 id 时返回 idName，否则返回 label。
+    func shownName(isRelay: Bool) -> String {
+        if !isRelay, let idName, !idName.isEmpty, idName != id {
+            return idName
+        }
         return label
     }
 }

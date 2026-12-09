@@ -105,7 +105,7 @@ func TestAgentTreeMultiLevelSendInputStatusAndReadContent(t *testing.T) {
 	r := NewAgentTreeReader()
 	assertCodexMultiLevelSummary(t, r.ReadSummary(codexDir, rootID), rootID, l1ID, l2RunID, l2DoneID, l2FailID, l2StopID)
 	assertCodexMultiLevelMessages(t, r, codexDir, rootID, l1ID, l2DoneID, longSpawnPrompt, longSendRoot, longSendL1, longReport)
-	assertCodexNestedFindSubagent(t, codexDir, rootID, l2DoneID, l2FailID, l2DonePath)
+	assertCodexNestedFindSubagent(t, r, codexDir, rootID, l2DoneID, l2FailID, l2DonePath)
 }
 
 func assertCodexMultiLevelSummary(t *testing.T, sum *sessionproto.AgentTreeSnapshot, rootID, l1ID, l2RunID, l2DoneID, l2FailID, l2StopID string) {
@@ -196,17 +196,17 @@ func assertCodexMultiLevelMessages(
 	}
 }
 
-func assertCodexNestedFindSubagent(t *testing.T, codexDir, rootID, l2DoneID, l2FailID, l2DonePath string) {
+func assertCodexNestedFindSubagent(t *testing.T, r *AgentTreeReader, codexDir, rootID, l2DoneID, l2FailID, l2DonePath string) {
 	t.Helper()
-	fByCall, ok := FindSubagent(codexDir, "call_l2_done", "", []string{rootID})
+	fByCall, ok := r.FindSubagent(codexDir, "call_l2_done", "", []string{rootID})
 	if !ok || fByCall.Path != l2DonePath || fByCall.Meta.AgentID != l2DoneID || fByCall.Meta.AgentType != "reviewer" || !fByCall.Meta.Finished {
 		t.Fatalf("FindSubagent(callID) = (%+v, %v)", fByCall, ok)
 	}
-	fByUUID, ok := FindSubagent(codexDir, l2DoneID, "", []string{rootID})
+	fByUUID, ok := r.FindSubagent(codexDir, l2DoneID, "", []string{rootID})
 	if !ok || fByUUID.Path != l2DonePath || fByUUID.Meta.AgentID != l2DoneID || fByUUID.Meta.Description != "L2-Done" {
 		t.Fatalf("FindSubagent(UUID) = (%+v, %v)", fByUUID, ok)
 	}
-	fFail, ok := FindSubagent(codexDir, l2FailID, l2FailID, []string{rootID})
+	fFail, ok := r.FindSubagent(codexDir, l2FailID, l2FailID, []string{rootID})
 	if !ok || !fFail.Meta.Failed || fFail.Meta.Finished {
 		t.Fatalf("FindSubagent(failed) = (%+v, %v)", fFail, ok)
 	}

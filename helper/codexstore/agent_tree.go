@@ -1592,5 +1592,3 @@ func (lk *codexMsgLookup) inspectToolCall(ri responseItemPayload, timeStr string
 	}
 	return sessionproto.AgentTreeMessageContent{}, false
 }
-
-var defaultAgentTreeReader = NewAgentTreeReader()

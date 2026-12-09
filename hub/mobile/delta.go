@@ -311,7 +311,6 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 		env.iosDraft
 	return chatFieldMask{
 		commands:  u.Revs.Commands != prevCC.Cmd,
-		rawUsage:  u.Revs.Usage != prevCC.Usage,
 		tasks:     u.Revs.Tasks != prevCC.Tasks,
 		todos:     u.Revs.Todos != prevCC.Todos,
 		artifacts: u.Revs.Artifacts != prevCC.Art,
@@ -452,7 +451,6 @@ func applyChatDelta(prev *Chat, delta Chat) Chat {
 	if prev != nil {
 		applyOptional(&merged.Commands, prev.Commands)
 		applyOptional(&merged.Composer, prev.Composer)
-		applyOptional(&merged.RawUsage, prev.RawUsage)
 		applyOptional(&merged.Tasks, prev.Tasks)
 		applyOptional(&merged.Todos, prev.Todos)
 		applyOptional(&merged.Artifacts, prev.Artifacts)

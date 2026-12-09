@@ -208,24 +208,6 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 	}
 }
 
-// effortLevels 是思考强度的几档（Claude Code 的 effort）。
-var effortLevels = []struct {
-	value string
-	label func() string
-}{
-	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
-	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
-}
-
-func effortLabel(v string) string {
-	for _, l := range effortLevels {
-		if l.value == v {
-			return l.label()
-		}
-	}
-	return v
-}
-
 // effortMenu 是思考强度：「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
 func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
@@ -236,26 +218,26 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 	label := locales.ComposerEffortDefault()
 	switch {
 	case chosen != "":
-		label = locales.ComposerEffortChosen(effortLabel(chosen))
+		label = locales.ComposerEffortChosen(claudecfg.EffortLabel(chosen))
 	case spec.Applied != "":
-		label = locales.ComposerEffortApplied(effortLabel(spec.Applied))
+		label = locales.ComposerEffortApplied(claudecfg.EffortLabel(spec.Applied))
 	}
 	icon := widget.Gauge(spec.ActiveIndex, len(spec.Levels))
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, ui.Color{}) }, func(m *widget.Menu) {
 		if m.Choice(locales.ComposerDefault(), chosen == "") {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
 		}
-		for _, l := range effortLevels {
-			if !slices.Contains(spec.Levels, l.value) {
+		for _, l := range claudecfg.EffortLevels {
+			if !slices.Contains(spec.Levels, l.Value) {
 				continue
 			}
-			if m.Choice(l.label(), l.value == chosen) {
-				value := l.value
+			if m.Choice(l.Label(), l.Value == chosen) {
+				value := l.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
 			}
 		}
 		if chosen != "" && !slices.Contains(spec.Levels, chosen) {
-			m.Choice(effortLabel(chosen), true)
+			m.Choice(claudecfg.EffortLabel(chosen), true)
 		}
 	})
 }

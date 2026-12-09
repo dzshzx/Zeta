@@ -40,9 +40,6 @@ import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-internal val HookEvents =
-    listOf("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
-
 private val HookScopeValues = listOf("user", "project")
 
 /** 钩子页下面的说明：用户级、项目级钩子文件照工具描述说，描述里没给时不说。 */
@@ -61,10 +58,10 @@ internal fun AgyHooksScreen(
     val state = rememberConfigState<AgyHooksView>()
     val desc = Harnesses.desc(harness)
     val isGlobalToggle = desc.caps.hookToggle == HarnessCaps.HOOK_TOGGLE_GLOBAL
-    val hookEvents = remember(desc) { desc.hookEvents.ifEmpty { HookEvents } }
+    val hookEvents = desc.hookEvents
     val defaultEvent =
         remember(hookEvents) {
-            if ("PreToolUse" in hookEvents) "PreToolUse" else hookEvents.first()
+            if ("PreToolUse" in hookEvents) "PreToolUse" else hookEvents.firstOrNull().orEmpty()
         }
     val footer = hooksFooter(desc)
     val view = state.value
@@ -316,14 +313,13 @@ internal fun HookEditorDialog(
     saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (AgyHookDraft) -> Unit,
-    events: List<String> = HookEvents,
+    events: List<String> = emptyList(),
     requireName: Boolean = true,
 ) {
     val shown = rememberRetained(draft)
-    val eventOptions = remember(events) { events.ifEmpty { HookEvents } }
     var name by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf("user") }
-    var event by remember { mutableStateOf(eventOptions.first()) }
+    var event by remember { mutableStateOf(events.firstOrNull().orEmpty()) }
     var matcher by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
     var timeout by remember { mutableStateOf("") }
@@ -331,7 +327,7 @@ internal fun HookEditorDialog(
         if (draft != null) {
             name = draft.name
             scope = draft.scope.ifBlank { "user" }
-            event = draft.event.ifBlank { eventOptions.first() }
+            event = draft.event.ifBlank { events.firstOrNull().orEmpty() }
             matcher = draft.matcher
             command = draft.command
             timeout = if (draft.timeout > 0) draft.timeout.toString() else ""
@@ -375,7 +371,7 @@ internal fun HookEditorDialog(
             name = name,
             onNameChange = { name = it },
             event = event,
-            eventOptions = eventOptions,
+            eventOptions = events,
             onEventChange = { event = it },
             matcher = matcher,
             onMatcherChange = { matcher = it },

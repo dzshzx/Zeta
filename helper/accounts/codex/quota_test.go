@@ -70,9 +70,9 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	for range 20 {
-		raw, err := FormatUsageFromRaw(acctRaw, limitsRaw)
-		if err != nil {
-			t.Fatalf("FormatUsageFromRaw: %v", err)
+		raw, email, plan, err := FormatUsageAndMetaFromRaw(acctRaw, limitsRaw)
+		if err != nil || email != "dev@example.com" || plan != "ChatGPT Pro" {
+			t.Fatalf("FormatUsageAndMetaFromRaw: email=%q plan=%q err=%v", email, plan, err)
 		}
 		snap, err := accounts.ParseUsage(raw, now)
 		if err != nil {
@@ -107,7 +107,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 }
 
 func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T) {
-	raw, err := FormatUsageFromRaw(nil, json.RawMessage(`{
+	raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex_bengalfox",
 			"limitName": "GPT-5.3-Codex-Spark",
@@ -127,7 +127,7 @@ func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T)
 		}
 	}`))
 	if err != nil {
-		t.Fatalf("FormatUsageFromRaw: %v", err)
+		t.Fatalf("FormatUsageAndMetaFromRaw: %v", err)
 	}
 	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
 	if err != nil || len(snap.Windows) != 3 {
@@ -148,7 +148,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 
 	// 1. 初始默认桶快照
-	initUsage, err := FormatUsageFromRaw(nil, json.RawMessage(`{
+	initUsage, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 15, "resetsAt": 1893456000, "windowDurationMins": 300},

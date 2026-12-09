@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactGroup
@@ -154,8 +155,9 @@ class HubChatDecoderTest {
                             """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
                             """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
+                            """"applied_effort":"high","can_edit_launch":true,""" +
                             """"effort_levels":["low","medium","high"],""" +
-                            """"usage":{"model":"Opus 5.5"}}}""",
+                            """"usage":{"model":"Opus 5.5","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25}}}""",
                     ),
                 )
                 .conversations
@@ -177,8 +179,12 @@ class HubChatDecoderTest {
             state.composerModel,
         )
         assertEquals("opus", state.model)
+        assertEquals("high", state.appliedEffort)
+        assertTrue(state.canEditLaunch)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
-        assertEquals("Opus 5.5", state.usageModelLabel)
+        assertEquals("Opus 5.5", state.usage.model)
+        assertEquals("50K / 200K · 25.0%", state.usage.context)
+        assertTrue(state.usage.contextKnown)
 
         // 能不能点开只看中枢给的 can_open：有可选项但 can_open 为假时不能点开，缺这个字段时按不能、不报错
         val closed =
@@ -212,7 +218,8 @@ class HubChatDecoderTest {
                 .single()
                 .state
         assertEquals(emptyList<String>(), locked.effortLevels)
-        assertNull(locked.usageModelLabel)
+        assertEquals(UsageView(), locked.usage)
+        assertNull(locked.appliedEffort)
 
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(
@@ -471,14 +478,13 @@ class HubChatDecoderTest {
         val snapObj =
             ZetaHubProtocol.parseObject(
                 """{"seq":1,"foreground_conv_id":"r1/w1","conversations":[{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
-                    """"chosen_model":"opus",""" +
+                    """"can_switch_harness":true,"chosen_model":"opus",""" +
                     """"commands":[{"name":"review","description":"审查改动","argumentHint":"[文件]"}],""" +
                     """"composer":{"mode":"plan","mode_label":"计划","modes":[{"value":"plan","name":"计划"}],""" +
-                    """"effort":"high","effort_levels":["low","high"],"agent":"reviewer","extra_dirs":["/lib"],"sandbox":true,""" +
-                    """"steering":true,"allow_all":{"on":true,"locked":false},""" +
+                    """"effort":"high","applied_effort":"high","effort_levels":["low","high"],"agent":"reviewer","extra_dirs":["/lib"],"sandbox":true,""" +
+                    """"can_edit_launch":true,"steering":true,"allow_all":{"on":true,"locked":false},""" +
                     """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus","in_use":"Opus"},""" +
-                    """"usage":{"model":"Opus"}},""" +
-                    """"raw_usage":{"context_tokens":50000,"context_window":200000,"model":"opus","level":"normal","total":{"input":10,"output":20,"total":30}},""" +
+                    """"usage":{"model":"Opus","context":"50K / 200K · 25.0%","context_known":true,"fraction":0.25,"level":"normal","show_totals":true,"input":"10","output":"20"}},""" +
                     """"tasks":[{"id":"t1","kind":"bash","description":"build","state":"running"}],""" +
                     """"todos":[{"key":"k1","content":"修增量","status":"in_progress"}],""" +
                     """"artifacts":[{"name":"plan.md","kind":"markdown","group":"document","size":10}],""" +
@@ -491,11 +497,11 @@ class HubChatDecoderTest {
             conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).foregroundChat()!!),
         )
 
-        // 仅带标量字段与 items.append 的增量：省略全部 9 个大字段，原有字段必须完整保留
+        // 仅带标量字段与 items.append 的增量：省略全部 9 个大字段，原有大字段必须完整保留
         val slimDelta =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,"chosen_model":"opus",""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,"can_switch_harness":true,"chosen_model":"opus",""" +
                             """"items":[{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}]}""",
                     ),
                 )
@@ -506,18 +512,22 @@ class HubChatDecoderTest {
         assertEquals(listOf(SlashCommand("review", "审查改动", "[文件]")), kept.commands)
         assertEquals("opus", kept.model)
         assertEquals("high", kept.effort)
+        assertEquals("high", kept.appliedEffort)
         assertEquals(listOf("low", "high"), kept.effortLevels)
         assertEquals("计划", kept.modeLabel)
         assertEquals(listOf("plan" to "计划"), kept.modes)
         assertEquals("plan", kept.mode.shown)
         assertEquals(AllowAll(on = true, locked = false), kept.allowAll)
         assertEquals("Opus", kept.composerModel.inUse)
-        assertEquals("Opus", kept.usageModelLabel)
+        assertEquals("Opus", kept.usage.model)
+        assertEquals("50K / 200K · 25.0%", kept.usage.context)
+        assertTrue(kept.usage.contextKnown)
         assertEquals("reviewer", kept.agent)
         assertEquals(listOf("/lib"), kept.extraDirs)
         assertTrue(kept.sandbox)
+        assertTrue(kept.canEditLaunch)
+        assertTrue(kept.canSwitchHarness)
         assertTrue(kept.steering)
-        assertEquals(50_000L, kept.usage.contextTokens)
         assertEquals(1, kept.tasks.size)
         assertEquals(1, kept.todos?.entries?.size)
         assertEquals(1, kept.artifacts.size)
@@ -530,9 +540,9 @@ class HubChatDecoderTest {
         val clearDelta =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":false,""" +
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":false,"can_switch_harness":false,""" +
                             """"commands":[],"tasks":[],"todos":[],"artifacts":[],"prompts":[],"raw_queued":[],""" +
-                            """"swarm":null,"raw_usage":null,"composer":null,"items":[]}""",
+                            """"swarm":null,"composer":null,"items":[]}""",
                     ),
                 )
                 .conversations
@@ -546,7 +556,10 @@ class HubChatDecoderTest {
         assertNull(cleared.swarm)
         assertTrue(cleared.prompts.isEmpty())
         assertTrue(cleared.queued.isEmpty())
-        assertNull(cleared.usage.contextTokens)
+        assertEquals(UsageView(), cleared.usage)
+        assertNull(cleared.appliedEffort)
+        assertFalse(cleared.canEditLaunch)
+        assertFalse(cleared.canSwitchHarness)
         assertNull(cleared.allowAll)
         assertEquals("", cleared.modeLabel)
     }

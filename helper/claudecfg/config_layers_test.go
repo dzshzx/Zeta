@@ -44,13 +44,25 @@ func TestMcpFormParsingAndValidation(t *testing.T) {
 	} else if le, ok := errors.AsType[*locales.Error](err); !ok || le.Code() != "cfgMcpURLInvalid" {
 		t.Fatalf("want cfgMcpURLInvalid, got %v", err)
 	}
-	if err := s.AddStdioServerForm(ctx, "ok_name", "   ", "", ""); err == nil {
+	addStdioForm := func(name, command, argsText, envText string) error {
+		parsedEnv, err := ParseMcpEnvText(envText)
+		if err != nil {
+			return err
+		}
+		return s.AddStdioServer(ctx, name, command, SplitMcpArgs(argsText), parsedEnv)
+	}
+	if err := addStdioForm("ok_name", "   ", "", ""); err == nil {
 		t.Fatal("expected missing command error")
 	} else if le, ok := errors.AsType[*locales.Error](err); !ok || le.Code() != "cfgMcpCommandMissing" {
 		t.Fatalf("want cfgMcpCommandMissing, got %v", err)
 	}
-	if err := s.AddStdioServerForm(ctx, "ok_name", "npx", "-y pkg", "INVALID"); err == nil {
+	if err := addStdioForm("ok_name", "npx", "-y pkg", "INVALID"); err == nil {
 		t.Fatal("expected invalid env error")
+	} else if le, ok := errors.AsType[*locales.Error](err); !ok || le.Code() != "cfgMcpEnvInvalid" {
+		t.Fatalf("want cfgMcpEnvInvalid, got %v", err)
+	}
+	if err := s.AddStdioServer(ctx, "ok_name", "npx", SplitMcpArgs("-y pkg"), map[string]string{"BAD KEY": "1"}); err == nil {
+		t.Fatal("expected invalid env key error")
 	} else if le, ok := errors.AsType[*locales.Error](err); !ok || le.Code() != "cfgMcpEnvInvalid" {
 		t.Fatalf("want cfgMcpEnvInvalid, got %v", err)
 	}

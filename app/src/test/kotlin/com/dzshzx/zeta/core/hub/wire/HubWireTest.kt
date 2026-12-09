@@ -124,9 +124,12 @@ class HubWireTest {
         assertEquals(false, fullState.devices?.single()?.needsDebian)
         assertEquals("s1", fullState.sessions?.single()?.id)
         val fullChat = fullState.conversations!!.single()
+        assertFalse(fullChat.canSwitchHarness)
         assertTrue(fullChat.commands.isPresent)
-        assertTrue(fullChat.rawUsage.isPresent)
-        assertNull(fullChat.rawUsage.valueOrNull())
+        assertEquals("high", fullChat.composer.valueOrNull()?.appliedEffort)
+        assertFalse(fullChat.composer.valueOrNull()?.canEditLaunch == true)
+        assertEquals(1, fullChat.composer.valueOrNull()?.usage?.turnCount)
+        assertEquals("$0.0100", fullChat.composer.valueOrNull()?.usage?.turns?.single()?.cost)
         assertTrue(fullChat.agentTree.isPresent)
         assertNull(fullChat.agentTree.valueOrNull())
         assertTrue(fullChat.rawQueued.isPresent)
@@ -163,9 +166,9 @@ class HubWireTest {
         assertEquals(listOf("c-9"), deltaAndroid.removedConvIds)
         val deltaChat = deltaAndroid.conversations.valueOrNull()!!.single()
         assertEquals("c-8", deltaChat.convId)
+        assertFalse(deltaChat.canSwitchHarness)
         assertTrue(deltaChat.commands.isAbsent)
         assertTrue(deltaChat.composer.isAbsent)
-        assertTrue(deltaChat.rawUsage.isAbsent)
         assertTrue(deltaChat.tasks.isAbsent)
         assertTrue(deltaChat.todos.isAbsent)
         assertTrue(deltaChat.artifacts.isAbsent)
@@ -439,6 +442,16 @@ class HubWireTest {
         val defaults =
             HubConfigDecoder.decodeDeviceDefaults(parseFixture("claudecfg_defaults.json"))
         assertEquals("opus", defaultsWire.defaults?.model)
+        assertEquals(listOf(50, 60, 70, 80, 90), defaults.local?.compactPercents)
+        assertEquals(
+            listOf(200_000L, 300_000L, 400_000L, 500_000L, 600_000L, 800_000L, 1_000_000L),
+            defaults.local?.compactWindows,
+        )
+        assertEquals(
+            listOf(100_000L, 150_000L, 200_000L, 300_000L, 400_000L, 500_000L),
+            defaults.local?.autoCompactLimits,
+        )
+        assertEquals(listOf(5, 10, 30, 60, 120, 0), defaults.local?.idleChoices)
         assertEquals(250_000L, defaults.defaults.autoCompactTokenLimit)
         assertEquals("total", defaults.defaults.autoCompactTokenLimitScope)
         assertEquals(true, defaults.defaults.autoCompactEnabled)
@@ -475,6 +488,8 @@ class HubWireTest {
         assertTrue(agy.caps.effortStandalone)
         assertTrue(agy.caps.autoCompactLimit)
         assertEquals("/effort", agy.effortCommand)
+        assertEquals(listOf("asks-for-review"), agy.artifactReviewPolicies.map { it.value })
+        assertEquals("harnessAgyReviewAsk", agy.artifactReviewPolicies.single().labelCode)
     }
 
     @Test
@@ -573,7 +588,6 @@ class HubWireTest {
 
         val CONVERSATION_BASE_IGNORED_PATHS =
             setOf(
-                "conversations[].can_switch_harness", // 桌面/iOS 端输入栏切换工具提示
                 "conversations[].device", // 桌面/iOS 端标题栏设备名展示
                 "conversations[].finished", // 桌面/iOS 端轮询消费，Android 走独立 event 流
                 "conversations[].auto_images", // Android 由本地 prefs 控制
@@ -593,44 +607,15 @@ class HubWireTest {
                     "conversations[].composer.problems",
                     "conversations[].composer.too_large",
                     "conversations[].composer.process",
-                    "conversations[].composer.applied_effort",
-                    "conversations[].composer.can_edit_launch",
                     "conversations[].composer.quota",
                     "conversations[].composer.queued[].images", // Android 从 raw_queued 渲染排队附件
                     "conversations[].composer.queued[].extra",
-                    // Android 从 raw_usage 自行渲染用量，composer.usage 仅取 model 字段
-                    "conversations[].composer.usage.fraction",
-                    "conversations[].composer.usage.level",
-                    "conversations[].composer.usage.context",
-                    "conversations[].composer.usage.context_known",
-                    "conversations[].composer.usage.context_estimated",
-                    "conversations[].composer.usage.auto_compact_off",
-                    "conversations[].composer.usage.compact_at",
-                    "conversations[].composer.usage.compact_percent",
-                    "conversations[].composer.usage.compactions",
-                    "conversations[].composer.usage.applied_effort",
-                    "conversations[].composer.usage.show_totals",
-                    "conversations[].composer.usage.show_cache_read",
-                    "conversations[].composer.usage.show_cache_write",
-                    "conversations[].composer.usage.cache_hit_rate",
-                    "conversations[].composer.usage.input",
-                    "conversations[].composer.usage.cache_read",
-                    "conversations[].composer.usage.cache_write",
-                    "conversations[].composer.usage.output",
-                    "conversations[].composer.usage.cost",
-                    "conversations[].composer.usage.cost_partial",
-                    "conversations[].composer.usage.earlier",
-                    "conversations[].composer.usage.turn_count",
-                    "conversations[].composer.usage.turns",
                     "side.alerts", // 桌面/iOS 端提醒队列，Android 走独立 event 提醒
                 )
 
         val STATE_DELTA_ANDROID_IGNORED_PATHS = CONVERSATION_BASE_IGNORED_PATHS
 
-        val CLAUDECFG_DEFAULTS_IGNORED_PATHS =
-            setOf(
-                "local.compactPercents", // 桌面端下拉选项清单，Android 使用本地常量 AutoCompact.Percents
-            )
+        val CLAUDECFG_DEFAULTS_IGNORED_PATHS = emptySet<String>()
 
         val ACCOUNTS_IGNORED_PATHS =
             setOf(

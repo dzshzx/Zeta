@@ -18,7 +18,12 @@
       "harnesses": [
         {
           "name": "claude",
-          "names": { "title": "Claude Code", "short": "Claude", "cli": "Claude Code", "command": "claude" },
+          "names": {
+            "title": "Claude Code",
+            "short": "Claude",
+            "cli": "Claude Code",
+            "command": "claude"
+          },
           "files": {
             "instructions": "CLAUDE.md",
             "global_rules": "~/.claude/CLAUDE.md",
@@ -29,17 +34,48 @@
             "skills": "~/.claude/skills"
           },
           "login": "code_with_state",
-          "relay": { "protocol": "Anthropic Messages", "key_hint": "sk-…" },
+          "relay": {
+            "protocol": "Anthropic Messages",
+            "key_hint": "sk-…"
+          },
           "rule_example": "Bash(npm run test:*)",
-          "caps": { "mcp_panel": true, "effort": "fixed", "effort_levels": ["low", "high"] },
-          "permission_modes": ["default", "plan"],
-          "default_mode": "default",
-          "mode_unset": { "value": "", "label": "默认权限", "label_code": "harnessModeUnsetPermissions" },
-          "subagent_models": [
-            { "value": "", "label": "默认", "label_code": "harnessModelDefault" },
-            { "value": "opus", "label": "Opus" }
+          "caps": {
+            "mcp_panel": true,
+            "effort": "fixed",
+            "effort_levels": [
+              "low",
+              "high"
+            ]
+          },
+          "permission_modes": [
+            "default",
+            "plan"
           ],
-          "tools": [{ "name": "Read", "label": "读取文件", "label_code": "harnessToolRead", "common": true }]
+          "default_mode": "default",
+          "mode_unset": {
+            "value": "",
+            "label": "默认权限",
+            "label_code": "harnessModeUnsetPermissions"
+          },
+          "subagent_models": [
+            {
+              "value": "",
+              "label": "默认",
+              "label_code": "harnessModelDefault"
+            },
+            {
+              "value": "opus",
+              "label": "Opus"
+            }
+          ],
+          "tools": [
+            {
+              "name": "Read",
+              "label": "读取文件",
+              "label_code": "harnessToolRead",
+              "common": true
+            }
+          ]
         }
       ]
     }
@@ -146,7 +182,7 @@
         "steering": false,
         "usage": {
           "fraction": null,
-          "level": "",
+          "level": "normal",
           "context": "",
           "context_known": false,
           "context_estimated": false,
@@ -187,7 +223,6 @@
       "handoff_problem": "",
       "auto_images": false,
       "commands": [],
-      "raw_usage": null,
       "raw_queued": [
         {
           "uuid": "q1",

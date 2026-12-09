@@ -1,15 +1,13 @@
 package claudeswitch
 
-// 用例在临时 HOME 里跑：凭据与账号字段在在用文件与各号存档之间搬动，共用设置留下；同一配置目录上有 Claude Code 进程
-// （原生安装、Desktop 远程 CLI、被替换的文件或名为 claude 的进程）时拒绝；在用的登录按 accountUuid 认；中途出错的换号
-// 之后一律拒绝、不补做；非账号目标只退出登录、不存档。命令在进程内运行，有一条用例走真实命令行（本测试二进制充当 claude-switch）。
+// 用例在临时 HOME 里直接调 Switcher 的 Go 接口测试：凭据与账号字段在在用文件与各号存档之间搬动，共用设置留下；
+// 同一配置目录上有 Claude Code 进程（原生安装、Desktop 远程 CLI、被替换的文件或名为 claude 的进程）时拒绝；
+// 在用的登录按 accountUuid 认；中途出错的换号之后一律拒绝、不补做；非账号目标只退出登录、不存档。
 // 令牌、邮箱、编号都是假数据。
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -22,15 +20,6 @@ import (
 	"testing"
 	"time"
 )
-
-// TestMain：带 CLAUDE_SWITCH_TEST_MAIN=1 时本测试二进制充当 claude-switch。
-func TestMain(m *testing.M) {
-	if os.Getenv("CLAUDE_SWITCH_TEST_MAIN") == "1" {
-		home, _ := os.UserHomeDir()
-		os.Exit(New(home).Run(os.Args[1:], os.Stdout, os.Stderr))
-	}
-	os.Exit(m.Run())
-}
 
 type obj = map[string]any
 
@@ -73,7 +62,6 @@ type env struct {
 	procs                      []*exec.Cmd
 	lockTimeout                time.Duration
 	writeJSON                  func(string, any, os.FileMode) error
-	stdout, stderr             string
 }
 
 // setup：默认账号 claude 在用，second 有存档（还没记进 accounts.json）。
@@ -173,7 +161,6 @@ func (e *env) switcher() *Switcher {
 		LockTimeout: e.lockTimeout,
 		WriteJSON:   e.writeJSON,
 		Proc:        e.proc,
-		DataDir:     filepath.Join(e.home, ".local/share/agent-usage"),
 	}
 }
 
@@ -187,19 +174,29 @@ func (e *env) status() Status {
 	return st
 }
 
-func (e *env) run(args ...string) int {
-	var out, errb bytes.Buffer
-	code := e.switcher().Run(args, &out, &errb)
-	e.stdout, e.stderr = out.String(), errb.String()
-	return code
+func (e *env) switchTo(name string) Result {
+	e.t.Helper()
+	r, err := e.switcher().Switch(name)
+	if err != nil {
+		e.t.Fatalf("Switch(%q) 失败：%v", name, err)
+	}
+	return r
 }
 
-func (e *env) ok(args ...string) string {
+func (e *env) add(name string) Result {
 	e.t.Helper()
-	if code := e.run(args...); code != 0 {
-		e.t.Fatalf("claude-switch %v 退出 %d：%s", args, code, e.stderr)
+	r, err := e.switcher().Add(name)
+	if err != nil {
+		e.t.Fatalf("Add(%q) 失败：%v", name, err)
 	}
-	return e.stdout
+	return r
+}
+
+func (e *env) remove(name string) {
+	e.t.Helper()
+	if err := e.switcher().Remove(name); err != nil {
+		e.t.Fatalf("Remove(%q) 失败：%v", name, err)
+	}
 }
 
 func (e *env) exists(path string) bool {
@@ -225,19 +222,21 @@ func (e *env) snapshot() map[string]string {
 	return out
 }
 
-// assertRefused：拒绝时退出码与提示对，且凭据、配置与 claude-switch 状态目录一个字节都没变。
-func (e *env) assertRefused(code int, text string, args ...string) {
+// assertRefused：拒绝时报错并包含 text，且凭据、配置与 claude-switch 状态目录一个字节都没变。
+func (e *env) assertRefused(text string, fn func() error) error {
 	e.t.Helper()
 	before := e.snapshot()
-	if got := e.run(args...); got != code {
-		e.t.Errorf("claude-switch %v 退出 %d，期望 %d：%s", args, got, code, e.stderr)
+	err := fn()
+	if err == nil {
+		e.t.Fatalf("期望拒绝（包含 %q），实际成功", text)
 	}
-	if !strings.Contains(e.stderr, text) {
-		e.t.Errorf("标准错误没有 %q：%s", text, e.stderr)
+	if !strings.Contains(err.Error(), text) {
+		e.t.Errorf("错误 %q 不包含 %q", err.Error(), text)
 	}
 	if after := e.snapshot(); !reflect.DeepEqual(after, before) {
 		e.t.Errorf("拒绝后文件变了")
 	}
+	return err
 }
 
 func contains(t *testing.T, got, want string) {
@@ -320,7 +319,10 @@ func (e *env) stopFakes() {
 func TestRoundTripMovesAccountAndKeepsShared(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.ok("second")
+	r := e.switchTo("second")
+	if r.Target != "second" || r.Live != "claude" || !r.Parked || r.Login == nil || r.Login.Name != "second" {
+		t.Errorf("Switch(second) = %+v", r)
+	}
 	e.same(e.read(e.creds), merge(sharedCreds, secondCreds), "凭据")
 	config := e.read(e.config)
 	e.same(config["oauthAccount"].(obj)["accountUuid"], "uuid-b", "accountUuid")
@@ -356,7 +358,10 @@ func TestRoundTripMovesAccountAndKeepsShared(t *testing.T) {
 	config["theme"] = "light"
 	e.write(e.config, config)
 
-	e.ok("claude")
+	r = e.switchTo("claude")
+	if r.Target != "claude" || r.Live != "second" || !r.Parked || r.Login == nil || r.Login.Name != "claude" {
+		t.Errorf("Switch(claude) = %+v", r)
+	}
 	e.same(e.read(e.creds), mainCreds, "换回后的凭据")
 	e.same(e.read(e.config), merge(mainConfig, obj{"theme": "light"}), "换回后的配置")
 	if e.current() != "claude" || e.exists(e.slot("claude")) {
@@ -369,7 +374,10 @@ func TestTargetParksAccountAndSwitchesBack(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	settings := e.target("gateway", gatewaySettings)
-	contains(t, e.ok("gateway"), "已换到 gateway；claude 已存档：非账号目标，claude 要带 --settings "+settings+" 启动")
+	r := e.switchTo("gateway")
+	if r.Target != "gateway" || r.Live != "claude" || !r.Parked || r.Settings != settings || r.Login != nil {
+		t.Errorf("Switch(gateway) = %+v", r)
+	}
 	e.same(e.read(e.creds), sharedCreds, "目标下的凭据")
 	e.same(e.read(e.config), obj{"projects": mainConfig["projects"], "theme": "dark"}, "目标下的配置")
 	if e.current() != "gateway" || e.exists(e.slot("gateway")) || !e.exists(e.slot("claude")) {
@@ -378,32 +386,45 @@ func TestTargetParksAccountAndSwitchesBack(t *testing.T) {
 	if data, _ := os.ReadFile(settings); string(data) != gatewaySettings {
 		t.Errorf("设置文件被改了：%s", data)
 	}
-	status := e.ok()
-	contains(t, status, "当前目标：gateway（非账号目标），claude 要带 --settings "+settings+" 启动\n")
-	contains(t, status, "已存档：claude，登录为 a@example.com")
-	contains(t, status, "已存档：second")
-	contains(t, e.ok("gateway"), "已是 gateway")
+	st := e.status()
+	if st.Current != "gateway" || st.Live != nil || len(st.Targets) != 1 || st.Targets[0] != (Target{Name: "gateway", Settings: settings}) {
+		t.Errorf("status = %+v", st)
+	}
+	if len(st.Accounts) != 2 || st.Accounts[0].Name != "claude" || !st.Accounts[0].Parked || st.Accounts[0].Email != "a@example.com" || st.Accounts[1].Name != "second" || !st.Accounts[1].Parked {
+		t.Errorf("accounts = %+v", st.Accounts)
+	}
+	r = e.switchTo("gateway")
+	if r.Target != "gateway" || r.Before != "gateway" || r.Parked || r.Settings != settings {
+		t.Errorf("再次 Switch(gateway) = %+v", r)
+	}
 
 	// 目标下写进 ~/.claude.json 的账号类缓存不带进默认账号
 	e.write(e.config, merge(e.read(e.config), obj{"cachedGrowthBookFeatures": obj{}}))
-	contains(t, e.ok("claude"), "已换到 claude，登录为 a@example.com")
+	r = e.switchTo("claude")
+	if r.Target != "claude" || r.Before != "gateway" || r.Parked || r.Login == nil || r.Login.Email != "a@example.com" {
+		t.Errorf("Switch(claude) = %+v", r)
+	}
 	e.same(e.read(e.creds), mainCreds, "换回后的凭据")
 	e.same(e.read(e.config), mainConfig, "换回后的配置")
 	if e.current() != "claude" {
 		t.Errorf("current = %s", e.current())
 	}
 	e.same(e.read(filepath.Join(e.state, "accounts.json")), obj{"claude": "uuid-a", "second": "uuid-b"}, "accounts.json")
-	contains(t, e.ok(), "非账号目标：gateway（"+settings+"）")
+	st = e.status()
+	if len(st.Targets) != 1 || st.Targets[0] != (Target{Name: "gateway", Settings: settings}) {
+		t.Errorf("targets = %+v", st.Targets)
+	}
 }
 
 func TestTargetWithBadSettingsChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.assertRefused(2, "没有叫 gateway", "gateway")
+	s := e.switcher()
+	e.assertRefused("没有叫 gateway", func() error { _, err := s.Switch("gateway"); return err })
 	e.target("gateway", "[]")
-	e.assertRefused(2, "不是 JSON 对象", "gateway")
+	e.assertRefused("不是 JSON 对象", func() error { _, err := s.Switch("gateway"); return err })
 	e.target("gateway", `{"env":`)
-	e.assertRefused(2, "读不了", "gateway")
+	e.assertRefused("读不了", func() error { _, err := s.Switch("gateway"); return err })
 	// 不是普通文件、名字不合写法的不算目标
 	if err := os.Remove(filepath.Join(e.targets, "gateway.json")); err != nil {
 		t.Fatal(err)
@@ -412,21 +433,22 @@ func TestTargetWithBadSettingsChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.target("Upper", "{}")
-	e.assertRefused(2, "没有叫 gateway", "gateway")
-	if out := e.ok(); strings.Contains(out, "非账号目标") {
-		t.Errorf("状态里列了不算数的目标：%s", out)
+	e.assertRefused("没有叫 gateway", func() error { _, err := s.Switch("gateway"); return err })
+	if st := e.status(); len(st.Targets) != 0 {
+		t.Errorf("状态里列了不算数的目标：%+v", st.Targets)
 	}
 }
 
 func TestTargetNamesAreNotAccountNames(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
+	s := e.switcher()
 	e.target("gateway", "{}")
-	e.assertRefused(2, "是非账号目标", "add", "gateway")
-	e.assertRefused(2, "是非账号目标", "remove", "gateway")
+	e.assertRefused("是非账号目标", func() error { _, err := s.Add("gateway"); return err })
+	e.assertRefused("是非账号目标", func() error { return s.Remove("gateway") })
 	// 同名的账号存档：认不清要换到哪个，拒绝
 	e.write(e.slot("gateway"), secondSlot)
-	e.assertRefused(2, "既是账号又是非账号目标", "gateway")
+	e.assertRefused("既是账号又是非账号目标", func() error { _, err := s.Switch("gateway"); return err })
 }
 
 func TestUnknownLoginUnderTargetIsNotRecordedAsTarget(t *testing.T) {
@@ -434,14 +456,18 @@ func TestUnknownLoginUnderTargetIsNotRecordedAsTarget(t *testing.T) {
 	// 目标下用 /login 登了一个没记过的号：不能把它的令牌当成目标存档或记编号
 	e := setup(t)
 	e.target("gateway", gatewaySettings)
-	e.ok("gateway")
+	e.switchTo("gateway")
 	stranger := obj{"oauthAccount": obj{"accountUuid": "uuid-c", "emailAddress": "c@example.com"}}
 	e.write(e.creds, merge(sharedCreds, obj{"claudeAiOauth": obj{"refreshToken": "c"}}))
 	e.write(e.config, merge(obj{"theme": "dark"}, stranger))
-	e.assertRefused(1, "c@example.com", "second")
-	e.assertRefused(1, "c@example.com", "gateway")
+	s := e.switcher()
+	e.assertRefused("c@example.com", func() error { _, err := s.Switch("second"); return err })
+	e.assertRefused("c@example.com", func() error { _, err := s.Switch("gateway"); return err })
 	// add 给它起名，不改登录
-	contains(t, e.ok("add", "third"), "已把在用的登录记成 third，登录为 c@example.com")
+	r := e.add("third")
+	if r.Target != "third" || r.Live != "third" || r.Parked || r.Login == nil || r.Login.Email != "c@example.com" {
+		t.Errorf("Add(third) = %+v", r)
+	}
 	e.same(e.read(filepath.Join(e.state, "accounts.json"))["third"], "uuid-c", "third 的编号")
 }
 
@@ -450,7 +476,7 @@ func TestUnlistedCredentialFollowsAccount(t *testing.T) {
 	// 以后新增的令牌默认跟账号走，不留给另一个号用
 	e := setup(t)
 	e.write(e.creds, merge(mainCreds, obj{"futureOauth": obj{"refreshToken": "f"}}))
-	e.ok("second")
+	e.switchTo("second")
 	if _, ok := e.read(e.creds)["futureOauth"]; ok {
 		t.Error("新令牌留在了 second 的凭据里")
 	}
@@ -462,13 +488,18 @@ func TestUnlistedCredentialFollowsAccount(t *testing.T) {
 func TestStatusListsCurrentAndParked(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	out := e.ok()
-	contains(t, out, "当前账号：claude，登录为 a@example.com")
-	contains(t, out, "已存档：second，登录为 b@example.com")
+	st := e.status()
+	if st.Current != "claude" || st.Live == nil || st.Live.Email != "a@example.com" {
+		t.Errorf("status = %+v", st)
+	}
+	if len(st.Accounts) != 2 || st.Accounts[0].Name != "claude" || !st.Accounts[0].Current ||
+		st.Accounts[1].Name != "second" || !st.Accounts[1].Parked || st.Accounts[1].Email != "b@example.com" {
+		t.Errorf("accounts = %+v", st.Accounts)
+	}
 }
 
-// 登录已结束：Claude Code 把续期令牌清成空字符串（LoginEnded）。在用的、存着档的都报；文字状态里标「登录已失效」，
-// 续期凭证过了到期时刻的（Expired）也标。没有续期令牌字段的（走密钥）、是 null 的、续期令牌还在的都不算结束。
+// 登录已结束：Claude Code 把续期令牌清成空字符串（LoginEnded）。在用的、存着档的都报，
+// 续期凭证过了到期时刻的（Expired）也失效。没有续期令牌字段的（走密钥）、是 null 的、续期令牌还在的都不算结束。
 func TestStatusReportsLoginEnded(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -478,7 +509,7 @@ func TestStatusReportsLoginEnded(t *testing.T) {
 		"config":      secondConfig,
 	})
 	got := e.status()
-	if got.Live == nil || !got.Live.LoginEnded {
+	if got.Live == nil || !got.Live.LoginEnded || !got.Live.Expired(time.Now()) {
 		t.Errorf("在用的登录续期令牌是空的，live = %+v", got.Live)
 	}
 	for _, a := range got.Accounts {
@@ -489,11 +520,8 @@ func TestStatusReportsLoginEnded(t *testing.T) {
 	if out, err := e.switcher().LoginEnded(); err != nil || !out {
 		t.Errorf("LoginEnded() = %v, %v", out, err)
 	}
-	out := e.ok()
-	contains(t, out, "当前账号：claude，登录为 a@example.com，登录已失效")
-	contains(t, out, "已存档：second，登录为 b@example.com，登录已失效")
 
-	// 续期凭证过了期：没结束（令牌还在），但已失效，文字里照样标
+	// 续期凭证过了期：没结束（令牌还在），但已失效
 	e.write(e.slot("second"), obj{
 		"credentials": obj{"claudeAiOauth": obj{"accessToken": "b-token", "refreshToken": "b-refresh", "refreshTokenExpiresAt": 1000}},
 		"config":      secondConfig,
@@ -503,7 +531,6 @@ func TestStatusReportsLoginEnded(t *testing.T) {
 			t.Errorf("过了期的 second：%+v", a)
 		}
 	}
-	contains(t, e.ok(), "已存档：second，登录为 b@example.com，登录已失效")
 
 	for _, creds := range []obj{
 		mainCreds, // 续期令牌还在
@@ -530,7 +557,10 @@ func TestStatusReportsLoginEnded(t *testing.T) {
 func TestSameAccountChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	contains(t, e.ok("claude"), "已是 claude")
+	r := e.switchTo("claude")
+	if r.Target != "claude" || r.Live != "claude" || r.Parked {
+		t.Errorf("Switch(claude) = %+v", r)
+	}
 	e.same(e.read(e.creds), mainCreds, "凭据")
 	e.same(e.read(e.config), mainConfig, "配置")
 	if !e.exists(e.slot("second")) {
@@ -542,11 +572,13 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	pid, _ := e.fakeClaude("", "")
-	e.run("second")
-	contains(t, e.stderr, "  "+strconv.Itoa(pid)+" ")
-	e.assertRefused(1, "还有 Claude Code 进程在跑", "second")
+	s := e.switcher()
+	err := e.assertRefused("还有 Claude Code 进程在跑", func() error {
+		_, err := s.Switch("second")
+		return err
+	})
+	contains(t, err.Error(), "  "+strconv.Itoa(pid)+" ")
 	// 接口给的是带类型的出错，带着挡着的进程
-	_, err := e.switcher().Switch("second")
 	var busy *BusyError
 	if !errors.As(err, &busy) || len(busy.Processes) != 1 || busy.Processes[0].PID != pid {
 		t.Errorf("换号的出错 = %#v", err)
@@ -561,7 +593,7 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 func TestRunningClaudeAllowsRelabel(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.ok("second")
+	e.switchTo("second")
 	if err := os.WriteFile(filepath.Join(e.state, "current"), []byte("third\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +601,7 @@ func TestRunningClaudeAllowsRelabel(t *testing.T) {
 	e.fakeClaude("", "")
 	untouched := e.inodes(e.config, e.creds)
 
-	e.ok("second")
+	e.switchTo("second")
 	untouched()
 	if got := e.current(); got != "second" {
 		t.Errorf("切换记录 = %q", got)
@@ -578,10 +610,11 @@ func TestRunningClaudeAllowsRelabel(t *testing.T) {
 		t.Error("登录前的旧存档或 pending.json 还在")
 	}
 	// 要搬令牌的、把没记过的登录记成新名字的照旧拒绝
-	e.assertRefused(1, "还有 Claude Code 进程在跑", "claude")
+	s := e.switcher()
+	e.assertRefused("还有 Claude Code 进程在跑", func() error { _, err := s.Switch("claude"); return err })
 	e.login("uuid-x", "x@example.com", "x-refresh")
-	e.assertRefused(1, "还有 Claude Code 进程在跑", "add", "fourth")
-	e.assertRefused(1, "还有 Claude Code 进程在跑", "fourth")
+	e.assertRefused("还有 Claude Code 进程在跑", func() error { _, err := s.Add("fourth"); return err })
+	e.assertRefused("还有 Claude Code 进程在跑", func() error { _, err := s.Switch("fourth"); return err })
 }
 
 // inodes 记下几个文件现在是哪一份，返回的函数核对它们没被重写过（原子写会换成新文件）。
@@ -610,10 +643,12 @@ func TestUnreadableProcBlocksSwitch(t *testing.T) {
 	// 读不了 /proc（不是 Linux，或 procfs 没挂上）时确认不了有没有进程，拒绝，不当作没有
 	e := setup(t)
 	e.proc = filepath.Join(e.home, "no-proc")
-	e.assertRefused(2, "确认不了有没有 Claude Code 在跑", "second")
-	e.assertRefused(2, "确认不了有没有 Claude Code 在跑", "--json")
-	// 文字状态不列进程，照样显示
-	contains(t, e.ok(), "当前账号：claude，登录为 a@example.com")
+	s := e.switcher()
+	e.assertRefused("确认不了有没有 Claude Code 在跑", func() error { _, err := s.Switch("second"); return err })
+	e.assertRefused("确认不了有没有 Claude Code 在跑", func() error { _, err := s.Add("work"); return err })
+	if _, err := s.Status(); err == nil || !strings.Contains(err.Error(), "确认不了有没有 Claude Code 在跑") {
+		t.Errorf("Status() = %v", err)
+	}
 }
 
 func TestClaudeOnOtherConfigDirDoesNotBlock(t *testing.T) {
@@ -621,7 +656,7 @@ func TestClaudeOnOtherConfigDirDoesNotBlock(t *testing.T) {
 	e := setup(t)
 	e.fakeClaude("", "", "CLAUDE_CONFIG_DIR="+filepath.Join(e.home, "batch"))
 	e.fakeClaude("", "claude", "HOME="+filepath.Join(e.home, "other-user"))
-	e.ok("second")
+	e.switchTo("second")
 	if e.current() != "second" {
 		t.Errorf("current = %s", e.current())
 	}
@@ -637,8 +672,11 @@ func TestDesktopReplacedAndNamedExecutablesBlockSwitch(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.where, func(t *testing.T) {
 			pid, _ := e.fakeClaude(c.where, c.name)
-			e.run("second")
-			contains(t, e.stderr, "  "+strconv.Itoa(pid)+" ")
+			err := e.assertRefused("还有 Claude Code 进程在跑", func() error {
+				_, err := e.switcher().Switch("second")
+				return err
+			})
+			contains(t, err.Error(), "  "+strconv.Itoa(pid)+" ")
 			e.stopFakes()
 		})
 	}
@@ -647,9 +685,15 @@ func TestDesktopReplacedAndNamedExecutablesBlockSwitch(t *testing.T) {
 	if err := os.Remove(exe); err != nil {
 		t.Fatal(err)
 	}
-	e.run("second")
-	contains(t, e.stderr, "  "+strconv.Itoa(pid)+" ")
-	e.assertRefused(1, "还有 Claude Code 进程在跑", "second")
+	err := e.assertRefused("还有 Claude Code 进程在跑", func() error {
+		_, err := e.switcher().Switch("second")
+		return err
+	})
+	contains(t, err.Error(), "  "+strconv.Itoa(pid)+" ")
+	var busy *BusyError
+	if !errors.As(err, &busy) || len(busy.Processes) != 1 || busy.Processes[0].PID != pid {
+		t.Errorf("换号的出错 = %#v", err)
+	}
 }
 
 func TestMissingSlotLogsOutForLogin(t *testing.T) {
@@ -659,7 +703,10 @@ func TestMissingSlotLogsOutForLogin(t *testing.T) {
 	if err := os.Remove(e.slot("second")); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, e.ok("second"), "/login 登录 second")
+	r := e.switchTo("second")
+	if r.Target != "second" || !r.Parked || r.Login != nil {
+		t.Errorf("Switch(second) = %+v", r)
+	}
 	e.same(e.read(e.creds), sharedCreds, "凭据")
 	e.same(e.read(e.config), obj{"projects": mainConfig["projects"], "theme": "dark"}, "配置")
 	if e.current() != "second" || !e.exists(e.slot("claude")) {
@@ -669,9 +716,9 @@ func TestMissingSlotLogsOutForLogin(t *testing.T) {
 
 func TestDefaultAccountIsAlwaysATarget(t *testing.T) {
 	t.Parallel()
-	// 从 second 起步、默认账号从没登录过：claude 照样能换过去（退出登录后 /login），--json 在它登录过之前不列它
+	// 从 second 起步、默认账号从没登录过：claude 照样能换过去（退出登录后 /login），Status 在它登录过之前不列它
 	e := setup(t)
-	e.ok("second")
+	e.switchTo("second")
 	if err := os.Remove(e.slot("claude")); err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +726,10 @@ func TestDefaultAccountIsAlwaysATarget(t *testing.T) {
 	if got := e.status(); len(got.Accounts) != 1 || got.Accounts[0].Name != "second" {
 		t.Errorf("accounts = %+v", got.Accounts)
 	}
-	contains(t, e.ok("claude"), "/login 登录 claude")
+	r := e.switchTo("claude")
+	if r.Target != "claude" || !r.Parked || r.Login != nil {
+		t.Errorf("Switch(claude) = %+v", r)
+	}
 	if e.current() != "claude" || !e.exists(e.slot("second")) {
 		t.Errorf("current = %s，second 的存档在 = %v", e.current(), e.exists(e.slot("second")))
 	}
@@ -691,8 +741,10 @@ func TestLoginAlreadyOnTargetOnlyFixesRecord(t *testing.T) {
 	e := setup(t)
 	e.write(e.config, merge(mainConfig, secondConfig))
 	beforeCreds, beforeConfig := e.read(e.creds), e.read(e.config)
-	contains(t, e.ok(), "实际登录的是 second")
-	e.ok("second")
+	if st := e.status(); st.Current != "claude" || st.Live == nil || st.Live.Name != "second" {
+		t.Errorf("status = %+v", st)
+	}
+	e.switchTo("second")
 	if e.current() != "second" {
 		t.Errorf("current = %s", e.current())
 	}
@@ -714,7 +766,7 @@ func TestLoginIntoOtherAccountIsParkedUnderItsName(t *testing.T) {
 	newCreds := obj{"claudeAiOauth": obj{"refreshToken": "b-new"}}
 	e.write(e.creds, merge(sharedCreds, newCreds))
 	e.write(e.config, merge(obj{"theme": "dark"}, secondConfig))
-	e.ok("claude")
+	e.switchTo("claude")
 	e.same(e.read(e.slot("second"))["credentials"], newCreds, "second 的存档")
 	if e.exists(e.slot("claude")) {
 		t.Error("默认账号存档还在")
@@ -730,7 +782,7 @@ func TestUnknownAccountChangesNothing(t *testing.T) {
 	e := setup(t)
 	e.recordAccounts()
 	e.write(e.config, merge(mainConfig, obj{"oauthAccount": obj{"accountUuid": "uuid-c", "emailAddress": "c@example.com"}}))
-	e.assertRefused(1, "c@example.com", "second")
+	e.assertRefused("c@example.com", func() error { _, err := e.switcher().Switch("second"); return err })
 }
 
 func TestInterruptedSwitchBlocksUntilHandled(t *testing.T) {
@@ -742,22 +794,25 @@ func TestInterruptedSwitchBlocksUntilHandled(t *testing.T) {
 		}
 		return writeJSON(path, data, mode)
 	}
-	if code := e.run("second"); code != 2 {
-		t.Errorf("写凭据失败时退出 %d，期望 2", code)
+	if _, err := e.switcher().Switch("second"); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("写凭据失败时错误 = %v，期望 disk full", err)
 	}
 	e.writeJSON = nil
 	if !e.exists(e.pending) {
 		t.Fatal("没有留下 pending.json")
 	}
-	contains(t, e.ok(), "中途出错")
+	if st := e.status(); st.Pending == nil || st.Pending.Target != "second" || !strings.Contains(st.Pending.String(), "中途出错") {
+		t.Errorf("Pending = %+v", st.Pending)
+	}
 	// 之后照常用了 claude，令牌续期变新：再跑也不能拿计划里的旧令牌覆盖它
 	creds := e.read(e.creds)
 	creds["claudeAiOauth"].(obj)["refreshToken"] = "a-refresh-2"
 	e.write(e.creds, creds)
+	s := e.switcher()
 	for _, target := range []string{"second", "claude"} {
-		e.assertRefused(1, "中途出错", target)
+		e.assertRefused("中途出错", func() error { _, err := s.Switch(target); return err })
 	}
-	e.assertRefused(1, "中途出错", "remove", "second")
+	e.assertRefused("中途出错", func() error { return s.Remove("second") })
 }
 
 func TestTokensWithoutIdentityChangeNothing(t *testing.T) {
@@ -768,7 +823,7 @@ func TestTokensWithoutIdentityChangeNothing(t *testing.T) {
 	for _, creds := range []obj{mainCreds, merge(sharedCreds, obj{"designOauth": obj{"refreshToken": "d"}})} {
 		t.Run(strconv.Itoa(len(creds)), func(t *testing.T) {
 			e.write(e.creds, creds)
-			e.assertRefused(1, "认不出", "second")
+			e.assertRefused("认不出", func() error { _, err := e.switcher().Switch("second"); return err })
 		})
 	}
 }
@@ -779,7 +834,7 @@ func TestSlotWithoutIdentityIsNotLoaded(t *testing.T) {
 	for _, credentials := range []obj{secondCreds, {"designOauth": obj{"refreshToken": "d"}}} {
 		t.Run(strconv.Itoa(len(credentials)), func(t *testing.T) {
 			e.write(e.slot("second"), obj{"credentials": credentials, "config": obj{}})
-			e.assertRefused(1, "没有账号身份", "second")
+			e.assertRefused("没有账号身份", func() error { _, err := e.switcher().Switch("second"); return err })
 		})
 	}
 }
@@ -789,8 +844,13 @@ func TestLoggedOutLoadsTargetWithoutParking(t *testing.T) {
 	e := setup(t)
 	e.write(e.creds, sharedCreds)
 	e.write(e.config, obj{"theme": "dark"})
-	contains(t, e.ok(), "当前账号：claude，未登录")
-	contains(t, e.ok("second"), "已换到 second，登录为 b@example.com")
+	if st := e.status(); st.Current != "claude" || st.Live != nil {
+		t.Errorf("未登录状态不对：%+v", st)
+	}
+	r := e.switchTo("second")
+	if r.Target != "second" || r.Parked || r.Login == nil || r.Login.Email != "b@example.com" {
+		t.Errorf("Switch(second) = %+v", r)
+	}
 	e.same(e.read(e.creds), merge(sharedCreds, secondCreds), "凭据")
 	if e.exists(e.slot("claude")) {
 		t.Error("未登录时不该存档")
@@ -804,7 +864,7 @@ func TestBusyLockChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.lockTimeout = 0
-	e.assertRefused(2, "一直被占用", "second")
+	e.assertRefused("一直被占用", func() error { _, err := e.switcher().Switch("second"); return err })
 	if e.exists(filepath.Join(e.home, ".claude/.oauth_refresh.lock")) {
 		t.Error("先取的锁没放掉")
 	}
@@ -839,13 +899,13 @@ func TestStaleLocksAreTakenOver(t *testing.T) {
 			}
 			e.lockTimeout = 0
 			if !c.took {
-				e.assertRefused(2, "一直被占用", "second")
+				e.assertRefused("一直被占用", func() error { _, err := e.switcher().Switch("second"); return err })
 				if !e.exists(dir) {
 					t.Error("没过期的锁不该删")
 				}
 				return
 			}
-			e.ok("second")
+			e.switchTo("second")
 			e.same(e.read(e.creds), merge(sharedCreds, secondCreds), "凭据")
 			for _, l := range []string{".claude.json.lock", ".claude/.oauth_refresh.lock"} {
 				if e.exists(filepath.Join(e.home, l)) {
@@ -854,27 +914,6 @@ func TestStaleLocksAreTakenOver(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCommandLineUsageError(t *testing.T) {
-	t.Parallel()
-	e := setup(t)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(self, "add")
-	cmd.Env = append(os.Environ(), "HOME="+e.home, "CLAUDE_SWITCH_TEST_MAIN=1")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	cmd.Stdout = io.Discard
-	err = cmd.Run()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
-		t.Errorf("退出 %v，期望 2", err)
-	}
-	contains(t, stderr.String(), "用法")
-	contains(t, e.ok("--help"), "用法")
 }
 
 // login 模拟用 /login 登进了编号为 uuid 的号。
@@ -889,18 +928,32 @@ func (e *env) login(uuid, email, refresh string) {
 func TestAddParksLiveAndRecordsTheNewLoginLater(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	contains(t, e.ok("add", "work"), "/login 登录 work")
+	r := e.add("work")
+	if r.Target != "work" || !r.Parked || r.Login != nil {
+		t.Errorf("Add(work) = %+v", r)
+	}
 	if e.current() != "work" || !e.exists(e.slot("claude")) {
 		t.Fatalf("current = %s，默认账号存档在 = %v", e.current(), e.exists(e.slot("claude")))
 	}
 	e.same(e.read(e.creds), sharedCreds, "凭据")
 	e.login("uuid-w", "w@example.com", "w-refresh")
-	contains(t, e.ok(), "当前账号：work，登录为 w@example.com")
-	e.ok("second")
+	if st := e.status(); st.Current != "work" || st.Live == nil || st.Live.Email != "w@example.com" {
+		t.Errorf("status = %+v", st)
+	}
+	e.switchTo("second")
 	e.same(e.read(filepath.Join(e.state, "accounts.json"))["work"], "uuid-w", "work 的编号")
 	e.same(e.read(e.slot("work"))["credentials"].(obj)["claudeAiOauth"].(obj)["refreshToken"], "w-refresh", "work 的存档")
-	contains(t, e.ok(), "已存档：work，登录为 w@example.com")
-	e.ok("work")
+	st := e.status()
+	var work Account
+	for _, a := range st.Accounts {
+		if a.Name == "work" {
+			work = a
+		}
+	}
+	if !work.Parked || work.Email != "w@example.com" {
+		t.Errorf("work account = %+v", work)
+	}
+	e.switchTo("work")
 	if e.current() != "work" || e.exists(e.slot("work")) {
 		t.Errorf("current = %s，work 的存档还在 = %v", e.current(), e.exists(e.slot("work")))
 	}
@@ -912,13 +965,16 @@ func TestAddNamesAnUnknownLoginWithoutTouchingIt(t *testing.T) {
 	e := setup(t)
 	e.recordAccounts()
 	e.login("uuid-c", "c@example.com", "c-refresh")
-	e.assertRefused(1, "claude-switch add", "second")
+	e.assertRefused("claude-switch add", func() error { _, err := e.switcher().Switch("second"); return err })
 	creds, config := e.read(e.creds), e.read(e.config)
-	contains(t, e.ok("add", "third"), "已把在用的登录记成 third，登录为 c@example.com")
+	r := e.add("third")
+	if r.Target != "third" || r.Live != "third" || r.Parked || r.Login == nil || r.Login.Email != "c@example.com" {
+		t.Errorf("Add(third) = %+v", r)
+	}
 	e.same(e.read(e.creds), creds, "凭据")
 	e.same(e.read(e.config), config, "配置")
 	e.same(e.read(filepath.Join(e.state, "accounts.json"))["third"], "uuid-c", "third 的编号")
-	e.ok("second")
+	e.switchTo("second")
 	if !e.exists(e.slot("third")) {
 		t.Error("third 没有存档")
 	}
@@ -927,27 +983,51 @@ func TestAddNamesAnUnknownLoginWithoutTouchingIt(t *testing.T) {
 func TestAddAndSwitchCheckTheName(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.assertRefused(2, "claude-switch add work", "work")
-	for _, args := range [][]string{{"add", "second"}, {"add", "claude"}} {
-		e.assertRefused(2, "已经有叫", args...)
-	}
-	for _, args := range [][]string{{"add", "accounts"}, {"add", "pending"}, {"add", "Work"}, {"remove", "add"}, {"x", "y"}, {"version", "x"}} {
-		e.assertRefused(2, "用法", args...)
-	}
-	// 接口：没有的名字、不合写法的名字都认得出是 ErrNotFound；加号时名字不合写法、已被占用不是
 	s := e.switcher()
-	for _, name := range []string{"work", "Work", ""} {
-		if _, err := s.Switch(name); !errors.Is(err, ErrNotFound) {
-			t.Errorf("Switch(%q) = %v", name, err)
+	e.assertRefused("claude-switch add work", func() error { _, err := s.Switch("work"); return err })
+	for _, name := range []string{"second", "claude"} {
+		e.assertRefused("已经有叫", func() error { _, err := s.Add(name); return err })
+	}
+	// 没有的名字、不合写法或保留的名字在 Switch/Remove 时认得出是 ErrNotFound；加号时名字不合写法、保留名或已被占用不是
+	for _, name := range []string{"work", "Work", "", "accounts", "pending", "add", "remove", "version", "settings"} {
+		err := e.assertRefused("", func() error { _, err := s.Switch(name); return err })
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("Switch(%q) = %v, want ErrNotFound", name, err)
 		}
-		if err := s.Remove(name); !errors.Is(err, ErrNotFound) {
-			t.Errorf("Remove(%q) = %v", name, err)
+		err = e.assertRefused("", func() error { return s.Remove(name) })
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("Remove(%q) = %v, want ErrNotFound", name, err)
 		}
 	}
-	for _, name := range []string{"second", "Work"} {
-		if _, err := s.Add(name); err == nil || errors.Is(err, ErrNotFound) {
-			t.Errorf("Add(%q) = %v", name, err)
+	for _, name := range []string{"second", "claude", "Work", "", "accounts", "pending", "add", "remove", "version", "settings"} {
+		err := e.assertRefused("", func() error { _, err := s.Add(name); return err })
+		if errors.Is(err, ErrNotFound) {
+			t.Errorf("Add(%q) 不应为 ErrNotFound：%v", name, err)
 		}
+	}
+}
+
+// settings 是保留名，不能当账号或非账号目标名。
+func TestSettingsIsNotAName(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.target("settings", gatewaySettings)
+	s := e.switcher()
+	e.assertRefused("不能当账号名", func() error { _, err := s.Add("settings"); return err })
+	err := e.assertRefused("不是能用的账号名", func() error { _, err := s.Switch("settings"); return err })
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("Switch(\"settings\") = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCurrentAccountID(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	if got := CurrentAccountID(e.home); got != "uuid-a" {
+		t.Errorf("CurrentAccountID = %q, want uuid-a", got)
+	}
+	if got := CurrentAccountID(t.TempDir()); got != "" {
+		t.Errorf("未登录目录 CurrentAccountID = %q, want empty", got)
 	}
 }
 
@@ -955,14 +1035,11 @@ func TestRemoveDeletesOnlyAParkedAccount(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	e.recordAccounts()
+	s := e.switcher()
 	for name, want := range map[string]string{"claude": "在用的账号", "work": "没有叫 work"} {
-		code := 1
-		if name == "work" {
-			code = 2
-		}
-		e.assertRefused(code, want, "remove", name)
+		e.assertRefused(want, func() error { return s.Remove(name) })
 	}
-	contains(t, e.ok("remove", "second"), "claude-switch add second")
+	e.remove("second")
 	if e.exists(e.slot("second")) {
 		t.Error("存档还在")
 	}
@@ -971,25 +1048,28 @@ func TestRemoveDeletesOnlyAParkedAccount(t *testing.T) {
 	}
 	e.same(e.read(e.creds), mainCreds, "凭据")
 	// 默认账号删掉以后不用 add，直接换回去
-	e.ok("add", "work")
-	contains(t, e.ok("remove", "claude"), "以后要用就 claude-switch claude 后")
+	e.add("work")
+	e.remove("claude")
 }
 
-// 状态里有身份没有令牌：接口读到的和 --json 打出来的都一样（--json 就是 Status 编成 JSON）。
+// 状态里有身份没有令牌：序列化 Status 后核对不泄露令牌或目标配置内容。
 func TestStatusHasIdentitiesButNoTokens(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	settings := e.target("gateway", gatewaySettings)
-	e.ok("add", "work")
+	e.add("work")
 	e.login("uuid-w", "w@example.com", "w-refresh")
-	out := e.ok("--json")
+	got := e.status()
+	raw, err := marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(raw)
 	for _, secret := range []string{"a-token", "a-refresh", "a-design", "b-token", "b-refresh", "w-refresh", "mcp", "llm-gateway"} {
 		if strings.Contains(out, secret) {
-			t.Errorf("--json 里有令牌或设置的内容 %q", secret)
+			t.Errorf("Status JSON 里有令牌或设置的内容 %q", secret)
 		}
 	}
-	got := e.status()
-	e.same(json.RawMessage(out), got, "--json")
 	if got.Current != "work" || got.Live == nil || got.Live.Name != "work" || got.Live.Subscription != "max" || got.Pending != nil ||
 		len(got.Running) != 0 || got.Live.RefreshExpiresAt != 1900000000000 {
 		t.Errorf("current/live/pending/running 不对：%+v", got)
@@ -1002,7 +1082,7 @@ func TestStatusHasIdentitiesButNoTokens(t *testing.T) {
 	e.same(got.Targets, []Target{{Name: "gateway", Settings: settings}}, "targets")
 
 	// 登进了没记过的号：live 的 name 为空，不列进 accounts
-	e.ok("second")
+	e.switchTo("second")
 	e.login("uuid-x", "x@example.com", "x-refresh")
 	if got := e.status(); got.Live == nil || got.Live.Name != "" || got.Live.Email != "x@example.com" {
 		t.Errorf("live = %+v", got.Live)
@@ -1071,7 +1151,9 @@ func TestSwitchWithoutClaudeDirectory(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(e.home, ".claude")); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, e.ok("gateway"), "已换到 gateway")
+	if r := e.switchTo("gateway"); r.Target != "gateway" {
+		t.Errorf("Switch(gateway) = %+v", r)
+	}
 	if !e.exists(filepath.Join(e.home, ".claude")) {
 		t.Error("没建 ~/.claude")
 	}
@@ -1084,7 +1166,10 @@ func TestStatusWithoutEmailAddress(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	e.login("uuid-a", "", "a-refresh")
-	contains(t, e.ok(), "当前账号：claude，已登录（没有邮箱记录）")
+	st := e.status()
+	if st.Current != "claude" || st.Live == nil || st.Live.Email != "" || who(st.Live) != "已登录（没有邮箱记录）" {
+		t.Errorf("status = %+v", st)
+	}
 }
 
 // 2.1.337 新增账号/组织级键在切号时随原账号存档、不残留在目标号配置里，切回时原样恢复；共用设置（如 migrationVersion）保持不动。
@@ -1107,7 +1192,7 @@ func TestSwitchDoesNotLeakNewAccountKeys(t *testing.T) {
 	}
 	e.write(e.config, merge(mainConfig, extraAccountKeys, sharedKeys))
 
-	e.ok("second")
+	e.switchTo("second")
 	after := e.read(e.config)
 	for k := range extraAccountKeys {
 		if _, leaked := after[k]; leaked {
@@ -1123,7 +1208,7 @@ func TestSwitchDoesNotLeakNewAccountKeys(t *testing.T) {
 	}
 
 	// 切回 claude 后所有账号键恢复
-	e.ok("claude")
+	e.switchTo("claude")
 	restored := e.read(e.config)
 	for k, want := range extraAccountKeys {
 		e.same(restored[k], want, "切回 claude 后的键 "+k)

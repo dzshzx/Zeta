@@ -44,7 +44,7 @@ class SessionRestoreTest {
         assertFalse(conversation.modelFromSession)
         // 中枢还没推来模型名时写「默认」
         assertEquals("默认", conversation.shownModelName)
-        assertNull(conversation.usageModelLabel)
+        assertEquals("", conversation.usage.model)
         // 中枢报了在用的具体模型
         conversation.core {
             it.copy(
@@ -56,12 +56,12 @@ class SessionRestoreTest {
                         inUse = "Opus 5.5",
                         inUseDefault = true,
                     ),
-                usageModelLabel = "Opus 5.5",
+                usage = UsageView(model = "Opus 5.5"),
                 effortLevels = listOf("low", "medium", "high"),
             )
         }
         assertEquals("Opus 5.5", conversation.shownModelName)
-        assertEquals("Opus 5.5", conversation.usageModelLabel)
+        assertEquals("Opus 5.5", conversation.usage.model)
         assertEquals(listOf("low", "medium", "high"), conversation.effortLevels)
         // 对话里选了的模型优先于 inUse
         conversation.core {

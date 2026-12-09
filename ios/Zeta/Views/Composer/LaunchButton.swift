@@ -128,7 +128,7 @@ private struct LaunchSheet: View {
 
     private func loadAgents() async {
         guard hasAgents else { return }
-        let calls = ConfigCalls(model: model, id: backend, harness: harness)
+        let calls = ConfigCalls(model: model, backend: backend, harness: harness)
         guard let list = try? await calls.get("config.agents.list", as: ListOf<Subagent>.self).items else { return }
         var seen = Set<String>()
         candidates = list.map { $0.name.trimmingCharacters(in: .whitespaces) }.filter {

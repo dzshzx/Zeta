@@ -4,7 +4,6 @@ package attach
 
 import (
 	"bytes"
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -13,10 +12,10 @@ import (
 	_ "image/png"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/locales"
 	xdraw "golang.org/x/image/draw"
 
@@ -126,28 +125,5 @@ func TooLargeReason(name string, size int64) string {
 	return locales.AttachTooLarge(name, FormatBytes(MaxBytes))
 }
 
-// FormatBytes 是给人看的大小，按 1000 进位，三位有效数字（同 app/.../core/Bytes.kt 的 formatBytes）：999 B、1.5 KB、12.3 MB、200 MB。
-func FormatBytes(n int64) string {
-	if n < 1000 {
-		return strconv.FormatInt(n, 10) + " B"
-	}
-	units := []string{"KB", "MB", "GB", "TB"}
-	value, unit := float64(n)/1000, 0
-	for value >= 999.5 && unit < len(units)-1 {
-		value /= 1000
-		unit++
-	}
-	var text string
-	switch {
-	case value >= 100:
-		text = fmt.Sprintf("%.0f", value)
-	case value >= 10:
-		text = fmt.Sprintf("%.1f", value)
-	default:
-		text = fmt.Sprintf("%.2f", value)
-	}
-	if strings.Contains(text, ".") {
-		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
-	}
-	return text + " " + units[unit]
-}
+// FormatBytes 是给人看的大小，按 1000 进位，三位有效数字（同 helper/tasks.FormatBytes）：999 B、1.5 KB、12.3 MB、200 MB。
+func FormatBytes(n int64) string { return tasks.FormatBytes(n) }

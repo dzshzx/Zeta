@@ -79,103 +79,68 @@ struct ModelDecodingTests {
         #expect(try JSONDecoder().decode(ConfigDefaults.self, from: Data(claude.utf8)).toolPermission == nil)
     }
 
-    /// Antigravity 设置补丁的 JSON 编码：区分 trustedWorkspaces 省略与清空、留空不发密码、编排模型与思考强度成对下发。
-    @Test func agySettingsPatchEncoding() throws {
-        let encoder = JSONEncoder()
-        let toggleData = try encoder.encode(AgySettingsPatch(enableTerminalSandbox: true))
-        let toggle = try #require(JSONSerialization.jsonObject(with: toggleData) as? [String: Any])
-        #expect(toggle["enableTerminalSandbox"] as? Bool == true)
-        #expect(toggle["trustedWorkspaces"] == nil)
-
-        let savePatch = AgySettingsPatch(
-            sandboxProxy: AgySandboxProxyPatch(
-                http: "http://127.0.0.1:7890",
-                https: "",
-                noProxy: "localhost",
-                username: "alice",
-                password: ""),
-            trustedWorkspaces: [],
-            customModelsConfig: "",
-            gcp: AgyGCP(project: "p1", location: "us-central1"))
-        let saveData = try encoder.encode(savePatch)
-        let save = try #require(JSONSerialization.jsonObject(with: saveData) as? [String: Any])
-        let workspaces = try #require(save["trustedWorkspaces"] as? [String])
-        #expect(workspaces.isEmpty)
-        let proxy = try #require(save["sandboxProxy"] as? [String: Any])
-        #expect(proxy["http"] as? String == "http://127.0.0.1:7890")
-        #expect(proxy["password"] == nil)
-        #expect(proxy["clearPassword"] == nil)
-
-        let clearData = try encoder.encode(
-            AgySettingsPatch(sandboxProxy: AgySandboxProxyPatch(clearPassword: true)))
-        let clear = try #require(JSONSerialization.jsonObject(with: clearData) as? [String: Any])
-        let clearProxy = try #require(clear["sandboxProxy"] as? [String: Any])
-        #expect(clearProxy["clearPassword"] as? Bool == true)
-        #expect(clearProxy.count == 1)
-
-        let orchData = try encoder.encode(
-            AgySettingsPatch(orchestrator: AgyOrchestratorPatch.planner(model: "gemini-4-neon", effort: "high")))
-        let orchBody = try #require(JSONSerialization.jsonObject(with: orchData) as? [String: Any])
-        let orch = try #require(orchBody["orchestrator"] as? [String: Any])
-        #expect(orch["plannerModel"] as? String == "gemini-4-neon")
-        #expect(orch["plannerEffort"] as? String == "high")
-    }
-
-    /// Antigravity 设置里的 trustedWorkspaces 为 null 时解成空数组。
-    @Test func agySettingsDecodesNullWorkspaces() throws {
+    /// Antigravity 整页草稿初始化、Equatable / 脏检查与 AgySettingsSaveParams JSON 编码：
+    /// 顶层 harness/base/draft、密码省略与 clearPassword、空数组 trustedWorkspaces。
+    @Test func agySettingsDraftAndSaveParamsEncoding() throws {
         let json = #"""
-            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
-            "useG1Credits":false,"orchestrator":{"planner":"","executor":""},\#
-            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":false},\#
-            "trustedWorkspaces":null,"customModelsConfig":"","gcp":{"project":"","location":""}}
-            """#
-        let parsed = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
-        #expect(parsed.enableTerminalSandbox)
-        #expect(parsed.trustedWorkspaces.isEmpty)
-    }
-
-    /// 保存文本框带上读到的设置作为 base；草稿里没动的编排模型照原值（按 ID 写的不换成别的写法），留空的密码不算改动。
-    @Test func agySettingsSaveSendsBaseAndDraft() throws {
-        let json = #"""
-            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
-            "useG1Credits":false,"orchestrator":{"planner":"","executor":"gemini-4-neon-low",\#
+            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"agent-decides",\#
+            "useG1Credits":true,"orchestrator":{"planner":"custom-raw","executor":"gemini-4-neon-low",\#
             "executorModel":"gemini-4-neon","executorEffort":"low"},\#
-            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":true},\#
-            "trustedWorkspaces":["/w/a"],"customModelsConfig":"","gcp":{"project":"","location":""}}
+            "sandboxProxy":{"http":"http://127.0.0.1:7890","https":"","noProxy":"localhost",\#
+            "username":"alice","hasPassword":true},\#
+            "trustedWorkspaces":["/w/a"],"customModelsConfig":"/m.json",\#
+            "gcp":{"project":"p1","location":"us-central1"}}
             """#
         let base = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
-        var draft = AgySettingsDraft(base)
-        draft.trustedWorkspaces = ["/w/a", "/w/b"]
-        let data = try JSONEncoder().encode(AgySettingsSaveParams(harness: "agy", base: base, draft: draft))
-        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let sentBase = try #require(body["base"] as? [String: Any])
-        #expect(sentBase["trustedWorkspaces"] as? [String] == ["/w/a"])
-        #expect((sentBase["sandboxProxy"] as? [String: Any])?["hasPassword"] as? Bool == true)
+        let initial = AgySettingsDraft(base)
+        #expect(initial == AgySettingsDraft(base))
+        #expect(!initial.isDirty(against: base))
+        #expect(initial.orchestrator.plannerModel == "custom-raw")
+        #expect(initial.orchestrator.plannerEffort.isEmpty)
+        #expect(initial.orchestrator.executorModel == "gemini-4-neon")
+        #expect(initial.orchestrator.executorEffort == "low")
+        #expect(initial.sandboxProxy.password.isEmpty && !initial.sandboxProxy.clearPassword)
+
+        var dirtyDraft = initial
+        dirtyDraft.trustedWorkspaces = []
+        dirtyDraft.sandboxProxy.password = "pw123"
+        #expect(dirtyDraft != initial)
+        #expect(dirtyDraft.isDirty(against: base))
+
+        let encoder = JSONEncoder()
+        let saveData = try encoder.encode(AgySettingsSaveParams(harness: "agy", base: base, draft: dirtyDraft))
+        let body = try #require(JSONSerialization.jsonObject(with: saveData) as? [String: Any])
+        #expect(body["harness"] as? String == "agy")
+        #expect(body["base"] is [String: Any])
         let sentDraft = try #require(body["draft"] as? [String: Any])
-        #expect(sentDraft["trustedWorkspaces"] as? [String] == ["/w/a", "/w/b"])
-        let orch = try #require(sentDraft["orchestrator"] as? [String: Any])
-        #expect(orch["executorModel"] as? String == "gemini-4-neon")
-        #expect(orch["plannerModel"] as? String == "")
-        #expect((sentDraft["sandboxProxy"] as? [String: Any])?["password"] as? String == "")
+        let workspaces = try #require(sentDraft["trustedWorkspaces"] as? [String])
+        #expect(workspaces.isEmpty)
+        let proxy = try #require(sentDraft["sandboxProxy"] as? [String: Any])
+        #expect(proxy["password"] as? String == "pw123")
+        #expect(proxy["clearPassword"] == nil)
+
+        var clearDraft = initial
+        clearDraft.sandboxProxy.password = "ignored"
+        clearDraft.sandboxProxy.clearPassword = true
+        #expect(clearDraft.isDirty(against: base))
+        let clearData = try encoder.encode(AgySettingsSaveParams(harness: "agy", base: base, draft: clearDraft))
+        let clearBody = try #require(JSONSerialization.jsonObject(with: clearData) as? [String: Any])
+        let clearProxy = try #require((clearBody["draft"] as? [String: Any])?["sandboxProxy"] as? [String: Any])
+        #expect(clearProxy["clearPassword"] as? Bool == true)
+        #expect(clearProxy["password"] == nil)
     }
 
     /// CLI 安装/更新回包中的 before、version 为 null 时解成空串，note 存在时解码、缺省为空串。
     @Test func claudeUpdateDecodesNullVersions() throws {
         let installedJSON = #"{"ok":true,"before":null,"version":"1.5.20","output":"installed","note":"已安装 1.5.20"}"#
         let installed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(installedJSON.utf8))
-        #expect(installed.succeeded)
-        #expect(installed.before.isEmpty)
-        #expect(installed.version == "1.5.20")
-        #expect(installed.output == "installed")
-        #expect(installed.note == "已安装 1.5.20")
+        #expect(installed.succeeded && installed.before.isEmpty && installed.version == "1.5.20")
+        #expect(installed.output == "installed" && installed.note == "已安装 1.5.20")
 
         let failedJSON = #"{"ok":false,"before":null,"version":null,"output":"network error"}"#
         let failed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(failedJSON.utf8))
-        #expect(!failed.succeeded)
-        #expect(failed.before.isEmpty)
-        #expect(failed.version.isEmpty)
-        #expect(failed.output == "network error")
-        #expect(failed.note.isEmpty)
+        #expect(!failed.succeeded && failed.before.isEmpty && failed.version.isEmpty)
+        #expect(failed.output == "network error" && failed.note.isEmpty)
     }
 
     /// 工具描述（方法 harnesses）：比自己新的核心多给的字段不解，没给的字段按零值；不认识的工具不列，按名字找时大小写、空白不算，
@@ -202,35 +167,22 @@ struct ModelDecodingTests {
         #expect(list.count == 3)
 
         let claude = try #require(HarnessInfo.find(list, " Claude "))
-        #expect(claude.caps.mcpPanel)
-        #expect(!claude.caps.sandbox)
-        #expect(claude.caps.effortLevels == ["low", "high"])
+        #expect(claude.caps.mcpPanel && !claude.caps.sandbox && claude.caps.effortLevels == ["low", "high"])
         #expect(claude.commonTools == ["Read"])
-        #expect(claude.toolLabel("Task") == "子任务")
-        #expect(claude.toolLabel("Other") == "Other")
-        #expect(claude.modelLabel("OPUS") == "Opus")
-        #expect(claude.modelLabel("") == "默认")
-        #expect(claude.names.site == "claude.ai")
+        #expect(claude.toolLabel("Task") == "子任务" && claude.toolLabel("Other") == "Other")
+        #expect(claude.modelLabel("OPUS") == "Opus" && claude.modelLabel("") == "默认")
+        #expect(claude.names.site == "claude.ai" && claude.names.provider.isEmpty)
         #expect(claude.effortCommand == "/effort")
-        #expect(claude.names.provider.isEmpty)
-        #expect(claude.files.globalRules == "~/.claude/CLAUDE.md")
-        #expect(claude.files.instructions.isEmpty)
-        #expect(claude.files.readonlySkills.isEmpty)
-        #expect(HarnessInfo.find(list, "")?.name == "claude")
+        #expect(claude.files.globalRules == "~/.claude/CLAUDE.md" && claude.files.instructions.isEmpty)
+        #expect(claude.files.readonlySkills.isEmpty && HarnessInfo.find(list, "")?.name == "claude")
 
         let agy = try #require(HarnessInfo.find(list, "agy"))
-        #expect(agy.login == HarnessInfo.loginCodeOrURL)
-        #expect(agy.effortCommand.isEmpty)
-        #expect(agy.names.provider == "Google")
-        #expect(agy.names.site.isEmpty)
-        #expect(agy.files.instructionsAlt == "GEMINI.md")
-        #expect(agy.files.rulesDir == ".agents/rules")
+        #expect(agy.login == HarnessInfo.loginCodeOrURL && agy.effortCommand.isEmpty)
+        #expect(agy.names.provider == "Google" && agy.names.site.isEmpty)
+        #expect(agy.files.instructionsAlt == "GEMINI.md" && agy.files.rulesDir == ".agents/rules")
         #expect(agy.files.readonlySkills == [".agents/skills", "~/.agents/skills"])
-        #expect(agy.files.hooks == "~/.gemini/config/hooks.json")
-        #expect(agy.files.projectHooks == ".agents/hooks.json")
-        #expect(agy.files.sidecars == "~/.gemini/config/config.json")
-        #expect(agy.relay.urlOptional)
-        #expect(agy.tools.isEmpty)
+        #expect(agy.files.hooks == "~/.gemini/config/hooks.json" && agy.files.projectHooks == ".agents/hooks.json")
+        #expect(agy.files.sidecars == "~/.gemini/config/config.json" && agy.relay.urlOptional && agy.tools.isEmpty)
         #expect(agy.caps.pages.compactMap(HarnessPage.init(rawValue:)) == [.agySettings])
         #expect(HarnessInfo.find(list, "nope") == nil)
     }
@@ -246,19 +198,11 @@ struct ModelDecodingTests {
               {"kind":"root","path":"/"},{"kind":"recent","path":"/home/u/work/Zeta","label":"Zeta"}]}
             """#
         let snap = try JSONDecoder().decode(DirPickerSnapshot.self, from: Data(snapJSON.utf8))
-        #expect(snap.pickerID == "dp-1")
-        #expect(snap.stateSeq == 2)
-        #expect(snap.path == "/home/u/work")
-        #expect(snap.parent == "/home/u")
-        #expect(snap.truncated)
-        #expect(snap.canConfirm)
-        #expect(!snap.isStale && !snap.isClosed)
-        #expect(snap.entries.count == 3)
-        #expect(snap.entries[0].isHidden)
-        #expect(snap.entries[2].linkTarget == "/mnt/data/notes")
-        #expect(snap.shortcuts.count == 4)
-        #expect(snap.shortcuts[3].isRecent)
-        #expect(snap.shortcuts[3].title == "Zeta")
+        #expect(snap.pickerID == "dp-1" && snap.stateSeq == 2 && snap.path == "/home/u/work")
+        #expect(snap.parent == "/home/u" && snap.truncated && snap.canConfirm)
+        #expect(!snap.isStale && !snap.isClosed && snap.entries.count == 3)
+        #expect(snap.entries[0].isHidden && snap.entries[2].linkTarget == "/mnt/data/notes")
+        #expect(snap.shortcuts.count == 4 && snap.shortcuts[3].isRecent && snap.shortcuts[3].title == "Zeta")
 
         let closedJSON = #"""
             {"picker_id":"dp-1","state_seq":0,"closed":true,"path":"","parent":"","input":"",
@@ -266,11 +210,8 @@ struct ModelDecodingTests {
              "shortcuts":[],"can_confirm":false}
             """#
         let closed = try JSONDecoder().decode(DirPickerSnapshot.self, from: Data(closedJSON.utf8))
-        #expect(closed.isClosed)
-        #expect(closed.entries.isEmpty)
-
-        #expect(DirPath.lastSegment("/home/u/Zeta") == "Zeta")
-        #expect(DirPath.lastSegment("/") == "/")
+        #expect(closed.isClosed && closed.entries.isEmpty)
+        #expect(DirPath.lastSegment("/home/u/Zeta") == "Zeta" && DirPath.lastSegment("/") == "/")
     }
 
     /// 诊断文件列表中的 harness 可选字段：新核心带工具名，旧核心缺省时为 nil。
@@ -282,9 +223,49 @@ struct ModelDecodingTests {
             ]}
             """#
         let parsed = try JSONDecoder().decode(DiagFiles.self, from: Data(json.utf8))
-        #expect(parsed.files.count == 2)
-        #expect(parsed.files[0].harness == "agy")
-        #expect(parsed.files[1].harness == nil)
+        #expect(parsed.files.count == 2 && parsed.files[0].harness == "agy" && parsed.files[1].harness == nil)
+    }
+}
+
+@Suite struct AgySettingsDecodingTests {
+    /// Antigravity 设置里的 trustedWorkspaces 为 null 时解成空数组；没有已保存密码时 clearPassword 不标脏。
+    @Test func agySettingsDecodesNullWorkspaces() throws {
+        let json = #"""
+            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
+            "useG1Credits":false,"orchestrator":{"planner":"","executor":""},\#
+            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":false},\#
+            "trustedWorkspaces":null,"customModelsConfig":"","gcp":{"project":"","location":""}}
+            """#
+        let parsed = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
+        #expect(parsed.enableTerminalSandbox && parsed.trustedWorkspaces.isEmpty)
+        var draft = AgySettingsDraft(parsed)
+        draft.sandboxProxy.clearPassword = true
+        #expect(!draft.isDirty(against: parsed))
+    }
+
+    /// 保存文本框带上读到的设置作为 base；草稿里没动的编排模型照原值（按 ID 写的不换成别的写法），留空的密码省略不编码。
+    @Test func agySettingsSaveSendsBaseAndDraft() throws {
+        let json = #"""
+            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
+            "useG1Credits":false,"orchestrator":{"planner":"","executor":"gemini-4-neon-low",\#
+            "executorModel":"gemini-4-neon","executorEffort":"low"},\#
+            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":true},\#
+            "trustedWorkspaces":["/w/a"],"customModelsConfig":"","gcp":{"project":"","location":""}}
+            """#
+        let base = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
+        var draft = AgySettingsDraft(base)
+        draft.trustedWorkspaces = ["/w/a", "/w/b"]
+        let data = try JSONEncoder().encode(AgySettingsSaveParams(harness: "agy", base: base, draft: draft))
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sentBase = try #require(body["base"] as? [String: Any])
+        #expect(sentBase["trustedWorkspaces"] as? [String] == ["/w/a"])
+        #expect((sentBase["sandboxProxy"] as? [String: Any])?["hasPassword"] as? Bool == true)
+        let sentDraft = try #require(body["draft"] as? [String: Any])
+        #expect(sentDraft["trustedWorkspaces"] as? [String] == ["/w/a", "/w/b"])
+        let orch = try #require(sentDraft["orchestrator"] as? [String: Any])
+        #expect(orch["executorModel"] as? String == "gemini-4-neon" && orch["plannerModel"] as? String == "")
+        let proxy = try #require(sentDraft["sandboxProxy"] as? [String: Any])
+        #expect(proxy["password"] == nil && proxy["clearPassword"] == nil)
     }
 }
 
@@ -358,6 +339,10 @@ struct ModelDecodingTests {
               {"name":"agy","names":{"title":"Antigravity"},
                "tool_permissions":["request-review","strict"],
                "tool_permission_options":[{"value":"request-review","label":"逐项审核"},{"value":"strict","label":"严格"}],
+               "artifact_review_policies":[
+                 {"value":"asks-for-review","label":"每次请你审查"},
+                 {"value":"agent-decides","label":"由模型自行判断"}
+               ],
                "caps":{"tool_permission":true}}
             ]}
             """#
@@ -368,8 +353,11 @@ struct ModelDecodingTests {
         #expect(codex.permissionModeRisk("danger-full-access") == HarnessInfo.Option.riskDanger)
         #expect(codex.autoCompactLimitScopes.map(\.value) == ["total"])
         #expect(codex.autoCompactLimitScopes.first?.label == "全量上下文")
+        #expect(codex.artifactReviewPolicies.isEmpty)
         let agy = try #require(HarnessInfo.find(list, Harness.agy))
         #expect(!agy.caps.dollarSkillTrigger && agy.resolvedToolPermissionOptions.map(\.label) == ["逐项审核", "严格"])
+        #expect(agy.artifactReviewPolicies.map(\.value) == ["asks-for-review", "agent-decides"])
+        #expect(agy.artifactReviewPolicies.map(\.label) == ["每次请你审查", "由模型自行判断"])
     }
 }
 

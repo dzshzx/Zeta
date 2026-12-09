@@ -367,6 +367,23 @@
           "label_code": "harnessAgyToolPermStrict"
         }
       ],
+      "artifact_review_policies": [
+        {
+          "value": "asks-for-review",
+          "label": "每次请你审查",
+          "label_code": "harnessAgyReviewAsk"
+        },
+        {
+          "value": "agent-decides",
+          "label": "由模型自行判断",
+          "label_code": "harnessAgyReviewAgent"
+        },
+        {
+          "value": "always-proceed",
+          "label": "不审查，直接继续",
+          "label_code": "harnessAgyReviewProceed"
+        }
+      ],
       "model_efforts": [
         {
           "match": "",

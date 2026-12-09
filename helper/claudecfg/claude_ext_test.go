@@ -178,7 +178,7 @@ func TestClaudeAutoModeAndExtraPermissions(t *testing.T) {
 	path := settingsPath(home)
 	write(t, path, "{\n  \"autoMode\": {\n    \"customKey\": true\n  },\n  \"permissions\": {\n    \"defaultMode\": \"auto\",\n    \"allow\": [\"Read\"]\n  }\n}\n")
 
-	am, err := c.SetAutoMode(&AutoModeConfig{
+	view, err := c.SetAutoModeView(PermissionsQuery{}, &AutoModeConfig{
 		Allow:       []string{"allow git status", " allow git status "},
 		Environment: []string{"trusted dev box"},
 		HardDeny:    []string{"no rm -rf"},
@@ -187,44 +187,47 @@ func TestClaudeAutoModeAndExtraPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(am.Allow, []string{"allow git status"}) ||
-		!slices.Equal(am.Environment, []string{"trusted dev box"}) ||
-		!slices.Equal(am.HardDeny, []string{"no rm -rf"}) ||
-		!slices.Equal(am.SoftDeny, []string{"ask before push"}) {
-		t.Fatalf("autoMode = %+v", am)
+	if view.AutoMode == nil ||
+		!slices.Equal(view.AutoMode.Allow, []string{"allow git status"}) ||
+		!slices.Equal(view.AutoMode.Environment, []string{"trusted dev box"}) ||
+		!slices.Equal(view.AutoMode.HardDeny, []string{"no rm -rf"}) ||
+		!slices.Equal(view.AutoMode.SoftDeny, []string{"ask before push"}) {
+		t.Fatalf("autoMode = %+v", view.AutoMode)
 	}
 
-	dirs, err := c.SetAdditionalDirectories([]string{"/opt/shared", " /opt/shared ", "/tmp/data"})
-	if err != nil || !slices.Equal(dirs, []string{"/opt/shared", "/tmp/data"}) {
-		t.Fatalf("additionalDirectories = %v, err=%v", dirs, err)
+	if _, err := c.SetAdditionalDirectoriesView(PermissionsQuery{ExpectedVersion: "stale"}, []string{"/tmp/bad"}); err == nil {
+		t.Error("stale ExpectedVersion accepted on SetAdditionalDirectoriesView")
 	}
-	if v, err := c.SetDisableBypassPermissionsMode("disable"); err != nil || v != "disable" {
-		t.Fatalf("disableBypassPermissionsMode = %q, err=%v", v, err)
+	view, err = c.SetAdditionalDirectoriesView(PermissionsQuery{ExpectedVersion: view.Version}, []string{"/opt/shared", " /opt/shared ", "/tmp/data"})
+	if err != nil || !slices.Equal(view.AdditionalDirectories, []string{"/opt/shared", "/tmp/data"}) {
+		t.Fatalf("additionalDirectories = %v, err=%v", view.AdditionalDirectories, err)
 	}
-	if _, err := c.SetDisableBypassPermissionsMode("invalid"); err == nil {
+	if view, err = c.SetDisableBypassPermissionsModeView(PermissionsQuery{ExpectedVersion: view.Version}, "disable"); err != nil || view.DisableBypassPermissionsMode != "disable" {
+		t.Fatalf("disableBypassPermissionsMode = %q, err=%v", view.DisableBypassPermissionsMode, err)
+	}
+	if _, err := c.SetDisableBypassPermissionsModeView(PermissionsQuery{}, "invalid"); err == nil {
 		t.Error("invalid disableBypassPermissionsMode accepted")
 	}
 
-	// PermissionsView 透出新增字段。
-	rs, err := c.Permissions()
+	// ReadPermissionsView 透出新增字段。
+	readView, err := c.ReadPermissionsView(PermissionsQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := c.PermissionsView(rs, "", "", nil)
-	if view.AutoMode == nil || len(view.AutoMode.HardDeny) != 1 ||
-		!slices.Equal(view.AdditionalDirectories, []string{"/opt/shared", "/tmp/data"}) ||
-		view.DisableBypassPermissionsMode != "disable" {
-		t.Fatalf("PermissionsView = %+v", view)
+	if readView.Version != view.Version || readView.AutoMode == nil || len(readView.AutoMode.HardDeny) != 1 ||
+		!slices.Equal(readView.AdditionalDirectories, []string{"/opt/shared", "/tmp/data"}) ||
+		readView.DisableBypassPermissionsMode != "disable" {
+		t.Fatalf("ReadPermissionsView = %+v", readView)
 	}
 
 	// 清空时保留未知键与 permissions.defaultMode。
-	if _, err := c.SetAutoMode(nil); err != nil {
+	if view, err = c.SetAutoModeView(PermissionsQuery{ExpectedVersion: readView.Version}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.SetAdditionalDirectories(nil); err != nil {
+	if view, err = c.SetAdditionalDirectoriesView(PermissionsQuery{ExpectedVersion: view.Version}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.SetDisableBypassPermissionsMode(""); err != nil {
+	if _, err = c.SetDisableBypassPermissionsModeView(PermissionsQuery{ExpectedVersion: view.Version}, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw := read(t, path)

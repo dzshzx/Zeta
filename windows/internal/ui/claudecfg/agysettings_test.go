@@ -7,8 +7,11 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -160,7 +163,7 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	})
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
 	f.see(
-		locales.ClaudecfgAgyReviewAsk(),
+		corelocales.HarnessAgyReviewAsk(),
 		locales.ClaudecfgAgyGCPProject(),
 		locales.ClaudecfgAgyGCPLocation(),
 		locales.ClaudecfgAgyProxyHTTP(),
@@ -293,8 +296,39 @@ func TestAgySettingsLoadFailureRetry(t *testing.T) {
 		t.Fatalf("初次加载失败不应弹窗：%+v", f.page.notice)
 	}
 	f.click(locales.CommonRetry())
-	f.see(locales.ClaudecfgAgyReviewAsk())
+	f.see(corelocales.HarnessAgyReviewAsk())
 	if attempts != 2 {
 		t.Fatalf("期望重试后共请求 2 次，实际 %d 次", attempts)
+	}
+}
+
+// 产物审查策略下拉从工具描述的 ArtifactReviewPolicies 动态构造，支持按当前界面语言重说及自定义选项。
+func TestAgyArtifactReviewPoliciesFollowDescriptor(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "en" })
+
+	info := builtin(t, sessionproto.HarnessAgy)
+	info.ArtifactReviewPolicies = append(slices.Clone(info.ArtifactReviewPolicies), sessionproto.HarnessOption{
+		Value: "custom-policy",
+		Label: "Custom review",
+	})
+	f := newMemFixture(t, Options{
+		Harness:  sessionproto.HarnessAgy,
+		Describe: func(string) sessionproto.HarnessInfo { return info },
+	})
+	f.script(func(method string, _ map[string]any) (any, bool, error) {
+		if method == "config.agy.settings.read" {
+			return coreapi.AgySettings{ArtifactReviewPolicy: "asks-for-review"}, true, nil
+		}
+		return nil, false, nil
+	})
+	f.tt.SetLocale("en")
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
+	f.see(corelocales.In("en").HarnessAgyReviewAsk())
+	f.press(locales.ClaudecfgAgyArtifactReview())
+	f.see(locales.ComposerDefault(), corelocales.In("en").HarnessAgyReviewAgent(), corelocales.In("en").HarnessAgyReviewProceed(), "Custom review")
+	f.click("Custom review")
+	if f.page.agySet.artifactReviewPolicy != "custom-policy" {
+		t.Fatalf("选择自定义策略后应更新为 custom-policy，实际 %q", f.page.agySet.artifactReviewPolicy)
 	}
 }

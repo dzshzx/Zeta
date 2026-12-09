@@ -682,15 +682,6 @@ func (s *Store) AddStdioServer(ctx context.Context, name, command string, args [
 	return s.addServer(ctx, name, cfg)
 }
 
-// AddStdioServerForm 直接接受原始参数串与多行环境变量文本，统一解析校验后添加命令行服务器。
-func (s *Store) AddStdioServerForm(ctx context.Context, name, command, argsText, envText string) error {
-	env, err := ParseMcpEnvText(envText)
-	if err != nil {
-		return err
-	}
-	return s.AddStdioServer(ctx, name, command, SplitMcpArgs(argsText), env)
-}
-
 // RemoveMcp 删掉一个服务器（claude mcp remove）。
 func (s *Store) RemoveMcp(ctx context.Context, scope, name, cwd string) error {
 	if !slices.Contains(mcpScopes, scope) {

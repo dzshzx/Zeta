@@ -144,8 +144,8 @@ func TestCodexSubagentEffortFallback(t *testing.T) {
 		t.Fatalf("回退思考强度档位数不对：got=%d want=%d", len(got), len(sessionproto.KnownEffortLevels)+1)
 	}
 	for i, lv := range sessionproto.KnownEffortLevels {
-		if got[i+1].value != lv {
-			t.Errorf("第 %d 档不匹配：got=%q want=%q", i+1, got[i+1].value, lv)
+		if got[i+1].Value != lv {
+			t.Errorf("第 %d 档不匹配：got=%q want=%q", i+1, got[i+1].Value, lv)
 		}
 	}
 

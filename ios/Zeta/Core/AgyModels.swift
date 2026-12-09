@@ -1,6 +1,6 @@
 import Foundation
 
-struct AgyOrchestrator: Codable, Sendable {
+struct AgyOrchestrator: Codable, Sendable, Equatable {
     var planner: String
     var executor: String
     var plannerModel: String?
@@ -9,24 +9,7 @@ struct AgyOrchestrator: Codable, Sendable {
     var executorEffort: String?
 }
 
-struct AgyOrchestratorPatch: Encodable, Sendable {
-    var planner: String?
-    var executor: String?
-    var plannerModel: String?
-    var plannerEffort: String?
-    var executorModel: String?
-    var executorEffort: String?
-
-    static func planner(model: String, effort: String? = nil) -> Self {
-        Self(plannerModel: model, plannerEffort: effort)
-    }
-
-    static func executor(model: String, effort: String? = nil) -> Self {
-        Self(executorModel: model, executorEffort: effort)
-    }
-}
-
-struct AgySandboxProxy: Codable, Sendable {
+struct AgySandboxProxy: Codable, Sendable, Equatable {
     let http: String
     let https: String
     let noProxy: String
@@ -34,39 +17,12 @@ struct AgySandboxProxy: Codable, Sendable {
     let hasPassword: Bool
 }
 
-struct AgySandboxProxyPatch: Encodable, Sendable {
-    var http: String?
-    var https: String?
-    var noProxy: String?
-    var username: String?
-    var password: String?
-    var clearPassword = false
-
-    enum CodingKeys: String, CodingKey {
-        case http, https, noProxy, username, password, clearPassword
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(http, forKey: .http)
-        try container.encodeIfPresent(https, forKey: .https)
-        try container.encodeIfPresent(noProxy, forKey: .noProxy)
-        try container.encodeIfPresent(username, forKey: .username)
-        if let password, !password.isEmpty {
-            try container.encode(password, forKey: .password)
-        }
-        if clearPassword {
-            try container.encode(true, forKey: .clearPassword)
-        }
-    }
-}
-
-struct AgyGCP: Codable, Sendable {
+struct AgyGCP: Codable, Sendable, Equatable {
     var project: String
     var location: String
 }
 
-struct AgySettings: Codable, Sendable {
+struct AgySettings: Codable, Sendable, Equatable {
     let enableTerminalSandbox: Bool
     let allowNonWorkspaceAccess: Bool
     let artifactReviewPolicy: String
@@ -78,30 +34,18 @@ struct AgySettings: Codable, Sendable {
     let gcp: AgyGCP
 }
 
-struct AgySettingsPatch: Encodable, Sendable {
-    var enableTerminalSandbox: Bool?
-    var allowNonWorkspaceAccess: Bool?
-    var artifactReviewPolicy: String?
-    var useG1Credits: Bool?
-    var orchestrator: AgyOrchestratorPatch?
-    var sandboxProxy: AgySandboxProxyPatch?
-    var trustedWorkspaces: [String]?
-    var customModelsConfig: String?
-    var gcp: AgyGCP?
-}
-
 /// 设置页的整页草稿（对应 Go coreapi.AgySettingsDraft），和打开时读到的 AgySettings 一起发给 config.agy.settings.update：
 /// 核心只写草稿相对读到的设置改过的字段，页面打开期间别处对 settings.json 的修改不被盖掉。
 /// 代理密码留空表示不变；编排模型照读到的原值填就不会被改写。
-struct AgySettingsDraft: Encodable, Sendable {
-    struct Orchestrator: Encodable, Sendable {
+struct AgySettingsDraft: Encodable, Sendable, Equatable {
+    struct Orchestrator: Encodable, Sendable, Equatable {
         var plannerModel: String
         var plannerEffort: String
         var executorModel: String
         var executorEffort: String
     }
 
-    struct SandboxProxy: Encodable, Sendable {
+    struct SandboxProxy: Encodable, Sendable, Equatable {
         var http: String
         var https: String
         var noProxy: String
@@ -142,10 +86,51 @@ struct AgySettingsDraft: Encodable, Sendable {
         gcp = settings.gcp
     }
 
+    /// 去掉 trustedWorkspaces、代理密码与 clearPassword 后的草稿副本，供低复杂度的脏检查比较。
+    private func normalizedForCompare() -> Self {
+        var copy = self
+        copy.trustedWorkspaces = []
+        copy.sandboxProxy.password = ""
+        copy.sandboxProxy.clearPassword = false
+        return copy
+    }
+
+    /// 相对打开时读到的设置是否有未保存改动；可传入未同步回草稿的可信工作区列表。
+    func isDirty(against base: AgySettings, workspaces: [String]? = nil) -> Bool {
+        if normalizedForCompare() != Self(base).normalizedForCompare() {
+            return true
+        }
+        if (workspaces ?? trustedWorkspaces) != base.trustedWorkspaces {
+            return true
+        }
+        let clearing = sandboxProxy.clearPassword && base.sandboxProxy.hasPassword
+        return clearing || (!sandboxProxy.clearPassword && !sandboxProxy.password.isEmpty)
+    }
+
     /// 编排角色的模型：按目录认出的基础模型，认不出时用 settings.json 里的原串（同 Go 的 cmp.Or）。
     private static func model(_ resolved: String?, raw: String) -> String {
         guard let resolved, !resolved.isEmpty else { return raw }
         return resolved
+    }
+}
+
+extension AgySettingsDraft.SandboxProxy {
+    enum CodingKeys: String, CodingKey {
+        case http, https, noProxy, username, password, clearPassword
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(http, forKey: .http)
+        try container.encode(https, forKey: .https)
+        try container.encode(noProxy, forKey: .noProxy)
+        try container.encode(username, forKey: .username)
+        if !clearPassword, !password.isEmpty {
+            try container.encode(password, forKey: .password)
+        }
+        if clearPassword {
+            try container.encode(true, forKey: .clearPassword)
+        }
     }
 }
 

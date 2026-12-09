@@ -422,13 +422,6 @@ type BulkChange struct {
 // Empty：已经全是那个状态，没什么可改的。
 func (c BulkChange) Empty() bool { return len(c.Add) == 0 && len(c.Remove) == 0 }
 
-// Bulk 算整组开启（设为允许）或关闭（设为拒绝）要加、要删的规则。加：内置工具没有通配写法，每个工具一条；MCP 服务器一条整个
-// 服务器的规则；已经有了的不加。删：组里每个工具上和目标相反的规则，带参数的也算（开启删拒绝和询问，关闭删允许和询问），不然
-// 它们按“拒绝 > 询问 > 允许”会盖住整组的设置。认不出的写法不动。
-func (rs Rules) Bulk(g PermissionGroup, enable bool) BulkChange {
-	return claudePermissions.bulk(rs, g, enable)
-}
-
 var claudePermissions = &permissionSpec{
 	commonTools:   CommonTools,
 	otherTools:    OtherTools,
@@ -578,12 +571,6 @@ func (s *Store) editPermissionsChecked(expectedVersion string, edit func(*object
 	return settings, rs, nil
 }
 
-// editPermissions 按读到的最新内容改，返回写完以后的规则。
-func (s *Store) editPermissions(edit func(*object) error) (Rules, error) {
-	_, rs, err := s.editPermissionsChecked("", edit)
-	return rs, err
-}
-
 func (s *Store) mutatePermissionsView(q PermissionsQuery, edit func(*permissionSpec, *object) error) (PermissionsView, error) {
 	p, err := s.requirePermissions()
 	if err != nil {
@@ -687,59 +674,6 @@ func (s *Store) SetDisableBypassPermissionsModeView(q PermissionsQuery, val stri
 	})
 }
 
-// SetToolPermission 把整个工具（内置工具，或整个 MCP 服务器 mcp__xxx；agy 为 action(*) / mcp(server/*)）设成允许、询问、拒绝，空是去掉。
-func (s *Store) SetToolPermission(tool string, b Behavior) (Rules, error) {
-	p, err := s.requirePermissions()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkBehavior(b, true); err != nil {
-		return nil, err
-	}
-	return s.editPermissions(func(o *object) error { return p.withTool(o, tool, b) })
-}
-
-// AddPermissionRule 加一条规则。
-func (s *Store) AddPermissionRule(r Rule) (Rules, error) {
-	p, err := s.requirePermissions()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkRuleFor(p, r); err != nil {
-		return nil, err
-	}
-	return s.editPermissions(func(o *object) error { return withRule(o, r.Behavior, r.Text) })
-}
-
-// RemovePermissionRule 删一条规则。
-func (s *Store) RemovePermissionRule(r Rule) (Rules, error) {
-	if _, err := s.requirePermissions(); err != nil {
-		return nil, err
-	}
-	return s.editPermissions(func(o *object) error { return withoutRule(o, r.Behavior, r.Text) })
-}
-
-// ReplacePermissionRule 把 old 换成 nw；old 已经被别人删了或改了时报错，界面重新读。
-func (s *Store) ReplacePermissionRule(old, nw Rule) (Rules, error) {
-	p, err := s.requirePermissions()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkRuleFor(p, nw); err != nil {
-		return nil, err
-	}
-	return s.editPermissions(func(o *object) error { return replaceRule(o, old.Behavior, old.Text, nw.Behavior, nw.Text) })
-}
-
-// SetGroupPermission 一键开启或关闭一组工具；按文件里最新的内容算要加、要删的。
-func (s *Store) SetGroupPermission(g PermissionGroup, enable bool) (Rules, error) {
-	p, err := s.requirePermissions()
-	if err != nil {
-		return nil, err
-	}
-	return s.editPermissions(func(o *object) error { return p.withBulk(o, g, enable) })
-}
-
 func checkBehavior(b Behavior, allowEmpty bool) error {
 	if b == Allow || b == Ask || b == Deny || (allowEmpty && b == "") {
 		return nil
@@ -796,22 +730,6 @@ func setStringListKey(o *object, key string, items []string) {
 	o.set(key, toAnySlice(cleaned))
 }
 
-// AutoMode 读取 settings.json 顶层 autoMode 配置；未设置时返回 nil。
-func (s *Store) AutoMode() (*AutoModeConfig, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return nil, err
-	}
-	settings, err := s.readSettings()
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := autoModeOf(settings)
-	if err == errInvalidSettings {
-		return nil, invalidSettingsErr(s.settingsDisplayPath())
-	}
-	return cfg, err
-}
-
 func (s *Store) applyAutoMode(o *object, cfg *AutoModeConfig) error {
 	if cfg == nil {
 		v, ok := o.get("autoMode")
@@ -844,21 +762,6 @@ func (s *Store) applyAutoMode(o *object, cfg *AutoModeConfig) error {
 	return nil
 }
 
-// SetAutoMode 写入或清空 settings.json 顶层 autoMode（保留 autoMode 中未知键和 settings 中其他键）。
-func (s *Store) SetAutoMode(cfg *AutoModeConfig) (*AutoModeConfig, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return nil, err
-	}
-	defer s.lockPermissions()()
-	settings, err := s.updateSettings(func(o *object) error {
-		return s.applyAutoMode(o, cfg)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return autoModeOf(settings)
-}
-
 func additionalDirectoriesOf(s *object) ([]string, error) {
 	p, err := permissionsOf(s)
 	if err != nil || p == nil {
@@ -872,19 +775,6 @@ func additionalDirectoriesOf(s *object) ([]string, error) {
 		return nil, errInvalidPermissions
 	}
 	return stringItems(v), nil
-}
-
-// AdditionalDirectories 读取 permissions.additionalDirectories。
-func (s *Store) AdditionalDirectories() ([]string, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return nil, err
-	}
-	settings, err := s.readSettings()
-	if err != nil {
-		return nil, err
-	}
-	dirs, err := additionalDirectoriesOf(settings)
-	return dirs, s.wrapPermissionsErr(err)
 }
 
 func setPermissionsKey(o *object, key string, val any) error {
@@ -914,41 +804,12 @@ func applyAdditionalDirectories(o *object, dirs []string) error {
 	return setPermissionsKey(o, "additionalDirectories", toAnySlice(cleaned))
 }
 
-// SetAdditionalDirectories 设置 permissions.additionalDirectories；为空时移除该键。
-func (s *Store) SetAdditionalDirectories(dirs []string) ([]string, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return nil, err
-	}
-	defer s.lockPermissions()()
-	settings, err := s.updateSettings(func(o *object) error {
-		return applyAdditionalDirectories(o, dirs)
-	})
-	if err != nil {
-		return nil, s.wrapPermissionsErr(err)
-	}
-	out, err := additionalDirectoriesOf(settings)
-	return out, s.wrapPermissionsErr(err)
-}
-
 func disableBypassPermissionsModeOf(s *object) (string, error) {
 	p, err := permissionsOf(s)
 	if err != nil || p == nil {
 		return "", err
 	}
 	return nonBlank(p, "disableBypassPermissionsMode"), nil
-}
-
-// DisableBypassPermissionsMode 读取 permissions.disableBypassPermissionsMode（通常为 "disable" 或空）。
-func (s *Store) DisableBypassPermissionsMode() (string, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return "", err
-	}
-	settings, err := s.readSettings()
-	if err != nil {
-		return "", err
-	}
-	v, err := disableBypassPermissionsModeOf(settings)
-	return v, s.wrapPermissionsErr(err)
 }
 
 func validateDisableBypassPermissionsMode(val string) (string, error) {
@@ -964,24 +825,4 @@ func applyDisableBypassPermissionsMode(o *object, val string) error {
 		return setPermissionsKey(o, "disableBypassPermissionsMode", nil)
 	}
 	return setPermissionsKey(o, "disableBypassPermissionsMode", val)
-}
-
-// SetDisableBypassPermissionsMode 设置 permissions.disableBypassPermissionsMode（仅允许 "" 或 "disable"）。
-func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
-	if _, err := s.requireClaudePermissions(); err != nil {
-		return "", err
-	}
-	val, err := validateDisableBypassPermissionsMode(val)
-	if err != nil {
-		return "", err
-	}
-	defer s.lockPermissions()()
-	settings, err := s.updateSettings(func(o *object) error {
-		return applyDisableBypassPermissionsMode(o, val)
-	})
-	if err != nil {
-		return "", s.wrapPermissionsErr(err)
-	}
-	v, err := disableBypassPermissionsModeOf(settings)
-	return v, s.wrapPermissionsErr(err)
 }

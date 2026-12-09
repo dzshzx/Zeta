@@ -6464,6 +6464,54 @@ func (msgs Messages) HarnessAgyToolPermStrict() string {
 	return Catalog.Format(msgs.locale, "harnessAgyToolPermStrict", nil)
 }
 
+// HarnessAgyReviewAsk says "每次请你审查"
+// in the language the app shows.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=asks-for-review）：每次产物都请用户审查。
+func HarnessAgyReviewAsk() string { return In(i18n.Locale()).HarnessAgyReviewAsk() }
+
+// HarnessAgyReviewAsk says "每次请你审查"
+// in the language of msgs.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=asks-for-review）：每次产物都请用户审查。
+func (msgs Messages) HarnessAgyReviewAsk() string {
+	return Catalog.Format(msgs.locale, "harnessAgyReviewAsk", nil)
+}
+
+// HarnessAgyReviewAgent says "由模型自行判断"
+// in the language the app shows.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=agent-decides）：由模型自行判断是否请求审查。
+func HarnessAgyReviewAgent() string { return In(i18n.Locale()).HarnessAgyReviewAgent() }
+
+// HarnessAgyReviewAgent says "由模型自行判断"
+// in the language of msgs.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=agent-decides）：由模型自行判断是否请求审查。
+func (msgs Messages) HarnessAgyReviewAgent() string {
+	return Catalog.Format(msgs.locale, "harnessAgyReviewAgent", nil)
+}
+
+// HarnessAgyReviewProceed says "不审查，直接继续"
+// in the language the app shows.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=always-proceed）：不请求审查，直接继续执行。
+func HarnessAgyReviewProceed() string { return In(i18n.Locale()).HarnessAgyReviewProceed() }
+
+// HarnessAgyReviewProceed says "不审查，直接继续"
+// in the language of msgs.
+//
+// Antigravity
+// 产物审查策略（artifactReviewPolicy=always-proceed）：不请求审查，直接继续执行。
+func (msgs Messages) HarnessAgyReviewProceed() string {
+	return Catalog.Format(msgs.locale, "harnessAgyReviewProceed", nil)
+}
+
 // HarnessCodexCompactScopeTotal says "全量上下文"
 // in the language the app shows.
 //

@@ -41,11 +41,6 @@ type SubagentProgress struct {
 	ErrorAt time.Time
 }
 
-// FindSubagent 按发起它的 invoke_subagent 调用 toolUse（或已知的会话号 hint）在父会话 sessions 及其后代子代理树下找子代理记录。
-func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFound, bool) {
-	return defaultAgentTreeReader.FindSubagent(agyDir, toolUse, hint, sessions)
-}
-
 // SubagentCallArgs 是一次 invoke_subagent 的参数，按它到父会话记录里认派出去的子代理。
 type SubagentCallArgs struct {
 	Role, TypeName, Prompt string
@@ -98,7 +93,7 @@ type pairedToolResult struct {
 	res         rawStep
 }
 
-// toolOutputTailBytes、toolOutputFullTailBytes 是 FindToolOutput 在 transcript.jsonl、transcript_full.jsonl 里看的文件尾部窗口：
+// toolOutputTailBytes、toolOutputFullTailBytes 是 FindToolOutputAfter 在 transcript.jsonl、transcript_full.jsonl 里看的文件尾部窗口：
 // 它在桥的事件队列上、工具刚完成时调用，要找的这一步就在文件末尾附近；协调者的记录在长时间的 swarm 里能到几十 MB，
 // 不能每完成一个工具就整份读一遍。这一步的那一行比窗口还大时找不到，工具输出照 ACP 报的（空）。
 const (
@@ -122,13 +117,6 @@ func MaxTranscriptStepIndex(agyDir, sessionID string) int {
 		}
 	}
 	return maxIdx
-}
-
-// FindToolOutput 扫描会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes），按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
-// 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl 的尾部窗口，跳过完整时间线构建与元信息读取。
-func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
-	out, _, _ := FindToolOutputAfter(agyDir, sessionID, toolName, callID, rawInput, 0, nil)
-	return out
 }
 
 type sessionContextLoader struct {
@@ -202,8 +190,9 @@ func (t *ToolOutputTail) FindAfter(toolName, callID string, rawInput json.RawMes
 	return pickCandidateToolOutputAfter(t.path, candidates, marshalJSONFieldValues(rawInput), minStep, claimed)
 }
 
-// FindToolOutputAfter 同 FindToolOutput，但过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，
-// 防止新调用记录写入滞后时错把历史同名调用的输出顶替返回。
+// FindToolOutputAfter 扫描会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes），按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出，
+// 并过滤掉 step_index 小于 minStep 以及已在 claimed 中认领过的结果步骤，防止新调用记录写入滞后时错把历史同名调用的输出顶替返回。
+// 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl 的尾部窗口，跳过完整时间线构建与元信息读取。
 func FindToolOutputAfter(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage, minStep int, claimed map[int]bool) (output string, stepIndex int, found bool) {
 	return ReadToolOutputTail(agyDir, sessionID).FindAfter(toolName, callID, rawInput, minStep, claimed)
 }
@@ -499,17 +488,6 @@ func childrenMapFromRows(rows map[string]dbSummaryRow) map[string][]string {
 	return children
 }
 
-// FindSubagentLabel 查找任意子代理（含 /boost 的多层子代理）的可读名称（Role / TypeName / 标题），供权限确认框展示。
-// roots 为可选的根会话或活跃父任务会话，在缺少 SQLite 数据库或记录写入滞后时沿后代树反查调用参数。
-func FindSubagentLabel(agyDir, id string, roots ...string) string {
-	return defaultAgentTreeReader.FindLabel(agyDir, id, roots...)
-}
-
-// FindAncestorTask 判断子代理 subagentID 归属 taskIDs 中的哪一个顶层后台任务。
-func FindAncestorTask(agyDir, subagentID string, taskIDs []string) string {
-	return defaultAgentTreeReader.FindAncestorTask(agyDir, subagentID, taskIDs)
-}
-
 func ancestorTaskInDB(id string, taskIDs []string, rows map[string]dbSummaryRow) string {
 	visited := map[string]bool{id: true}
 	cur := id
@@ -530,12 +508,6 @@ func labelFromCallArgs(args map[string]any) string {
 	role, _ := args["Role"].(string)
 	typeName, _ := args["TypeName"].(string)
 	return cmp.Or(strings.TrimSpace(role), strings.TrimSpace(typeName))
-}
-
-// InspectSubagentProgress 扫描异步子代理 rootID 及其后代树，返回运行状态、当前阶段/工具进展、累计工具调用数与最终摘要。
-// parentID 是派发它的父会话，用来读父会话收到的报错通知与终止记录；摘要库记着父会话时以库为准，都没有时传空。
-func InspectSubagentProgress(agyDir, parentID, rootID string) SubagentProgress {
-	return defaultAgentTreeReader.InspectProgress(agyDir, parentID, rootID)
 }
 
 func sessionIDFromToolUseID(toolUse string) string {

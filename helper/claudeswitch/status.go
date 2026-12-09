@@ -198,18 +198,6 @@ func listAccounts(p paths, live *Account, known *object, names []string, current
 // Status 读账号状态。读不了 /proc（确认不了有没有 Claude Code 在跑）时出错。
 func (s *Switcher) Status() (Status, error) {
 	p := newPaths(s.Home)
-	st, err := accountsStatus(p)
-	if err != nil {
-		return Status{}, err
-	}
-	if st.Running, err = s.running(p.home); err != nil {
-		return Status{}, err
-	}
-	return st, nil
-}
-
-// accountsStatus 是 Status 里不看进程的那部分（Running 为空）。文字状态不列进程，用它：读不了 /proc 时照样显示。
-func accountsStatus(p paths) (Status, error) {
 	known, names, err := knownAccounts(p)
 	if err != nil {
 		return Status{}, err
@@ -231,6 +219,9 @@ func accountsStatus(p paths) (Status, error) {
 	for _, name := range targets {
 		st.Targets = append(st.Targets, Target{Name: name, Settings: p.settings(name)})
 	}
+	if st.Running, err = s.running(p.home); err != nil {
+		return Status{}, err
+	}
 	return st, nil
 }
 
@@ -243,7 +234,7 @@ func (s *Switcher) Remove(name string) error {
 	p := newPaths(s.Home)
 	return s.locked([]lockDir{p.refreshLock, p.configLock}, func() error {
 		if exists(p.pending) {
-			return fail(1, "%s", interrupted(p))
+			return fail("%s", interrupted(p))
 		}
 		config, err := readJSON(p.config)
 		if err != nil {
@@ -260,11 +251,11 @@ func (s *Switcher) Remove(name string) error {
 		_, isRecorded := recorded.get(name)
 		switch {
 		case !isRecorded && !exists(p.slot(name)) && p.isTarget(name):
-			return fail(2, "%s 是非账号目标，没有存档可删，未改动；不用它了就删掉 %s", name, p.settings(name))
+			return fail("%s 是非账号目标，没有存档可删，未改动；不用它了就删掉 %s", name, p.settings(name))
 		case !isRecorded && !exists(p.slot(name)):
 			return notFound("没有叫 %s 的账号存档或记录，未改动", name)
 		case name == account.Current(p.home) || name == nameFor(accountUUID(config), known):
-			return fail(1, "%s 是在用的账号，未改动；先换到别的号再删", name)
+			return fail("%s 是在用的账号，未改动；先换到别的号再删", name)
 		}
 		if isRecorded {
 			if err := s.write(p.accounts, recorded.filter(func(k string) bool { return k != name }), 0o600); err != nil {

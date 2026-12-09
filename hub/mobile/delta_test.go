@@ -10,7 +10,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -294,7 +293,7 @@ func TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes(t *testing.T) {
 			t.Fatalf("delta 缺少 conversations：%s", raw)
 		}
 		chatKeys := convList[0]
-		for _, omitted := range []string{"commands", "composer", "raw_usage", "tasks", "todos", "artifacts", "swarm", "prompts", "raw_queued"} {
+		for _, omitted := range []string{"commands", "composer", "tasks", "todos", "artifacts", "swarm", "prompts", "raw_queued"} {
 			if _, present := chatKeys[omitted]; present {
 				t.Fatalf("未变化的大字段 %q 不应出现在流式 state.delta 中", omitted)
 			}
@@ -350,7 +349,7 @@ func TestOptionalFieldExplicitClearAndOmit(t *testing.T) {
 		ConvID:    "r1/w1",
 		Backend:   "r1",
 		Commands:  SomeSlice[chat.Command](nil),
-		RawUsage:  SomeField[*usage.Usage](nil),
+		Swarm:     SomeField[*ChatSwarm](nil),
 		RawQueued: SomeSlice[coreapi.Message](nil),
 	}
 	raw, err := json.Marshal(ch)
@@ -364,13 +363,13 @@ func TestOptionalFieldExplicitClearAndOmit(t *testing.T) {
 	if string(obj["commands"]) != "[]" {
 		t.Fatalf("清空 commands 应显式输出 []，实际 %q", obj["commands"])
 	}
-	if string(obj["raw_usage"]) != "null" {
-		t.Fatalf("清空 raw_usage 应显式输出 null，实际 %q", obj["raw_usage"])
+	if string(obj["swarm"]) != "null" {
+		t.Fatalf("清空 swarm 应显式输出 null，实际 %q", obj["swarm"])
 	}
 	if string(obj["raw_queued"]) != "[]" {
 		t.Fatalf("清空 raw_queued 应显式输出 []，实际 %q", obj["raw_queued"])
 	}
-	for _, unset := range []string{"prompts", "tasks", "todos", "artifacts", "swarm", "composer"} {
+	for _, unset := range []string{"prompts", "tasks", "todos", "artifacts", "agent_tree", "composer"} {
 		if _, present := obj[unset]; present {
 			t.Fatalf("未设置字段 %q 应被 omitzero 省略，实际 %s", unset, obj[unset])
 		}

@@ -17,7 +17,7 @@ import (
 )
 
 func newTestConfigStore(home string) *claudecfg.Store {
-	return NewStore(home, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	return NewStoreFor(home, "", func(h harnessdef.Harness, home string) claudecfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 }

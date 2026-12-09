@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.ShotTest
@@ -310,10 +310,10 @@ class GlassBackdropContractTest : ShotTest() {
                             )
                             EffortChip(effort = "high", applied = "high", onChange = {})
                             UsageButton(
-                                ChatUsage(
-                                    contextTokens = 100_000,
-                                    contextWindow = 200_000,
+                                UsageView(
                                     fraction = 0.5f,
+                                    context = "100K / 200K · 50.0%",
+                                    contextKnown = true,
                                 ),
                                 onClick = {},
                             )
