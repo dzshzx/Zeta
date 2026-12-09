@@ -104,14 +104,14 @@ func TestDeliverCallbackUsesPastedCodeAndState(t *testing.T) {
 		"state":        {"s1"},
 	}.Encode()
 	// 贴回网址的主机不被请求，只取其中的 code 与 state。
-	if err := deliverCallback(authURL, "http://evil.example/auth/callback?code=c2&state=s2#frag"); err != nil {
+	if err := deliverCallback(context.Background(), authURL, "http://evil.example/auth/callback?code=c2&state=s2#frag"); err != nil {
 		t.Fatal(err)
 	}
 	if got.Get("code") != "c2" || got.Get("state") != "s2" {
 		t.Fatalf("query = %v", got)
 	}
 	var p LoginProblem
-	if err := deliverCallback(authURL, "http://127.0.0.1:1455/auth/callback?code=&state=s1"); !errors.As(err, &p) || p.Code() != CodeLoginIncomplete {
+	if err := deliverCallback(context.Background(), authURL, "http://127.0.0.1:1455/auth/callback?code=&state=s1"); !errors.As(err, &p) || p.Code() != CodeLoginIncomplete {
 		t.Fatalf("缺 code 的网址应以 %s 拒收，得到 %v", CodeLoginIncomplete, err)
 	}
 }
