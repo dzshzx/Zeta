@@ -26,8 +26,8 @@
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **测试分层**：见 `docs/testing.md`「测试分层」；手机仅用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。
 - **设备占用锁**：统一经 `ZETA_PHONE_OWNER=<任务名> tools/devicetest [类名…]` 或 `tools/phone-run <脚本>` 排队取锁，子代理按此排队执行。细则见 `docs/testing.md`。
-- **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`（装过 R8 测试版后须装回普通测试版）。
-- **签名**：签名方式见 `docs/release.md`。
+- **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`（装过 R8 测试版后须装回普通测试版）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务启用状态）。
+- **签名**：签名不匹配时严禁卸载重装（会清空用户设置）；签名方式见 `docs/release.md`。
 
 ## 合入与发版
 
