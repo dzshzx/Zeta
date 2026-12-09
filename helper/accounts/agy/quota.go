@@ -270,19 +270,25 @@ func cleanAgyResetTime(raw string) string {
 	return s
 }
 
+// parseAgyCreditsExtra 读 `/credits` 的应答：查询失败（没有 credits 命令的应答）时返回 nil，合并时沿用旧余额；
+// 应答里没有 remaining_credits 时返回未启用，清掉旧余额。
 func parseAgyCreditsExtra(raw []byte) *accounts.UsageExtra {
 	type creditsEnvelope struct {
 		Command *struct {
+			Name string `json:"name"`
 			Data *struct {
 				RemainingCredits *float64 `json:"remaining_credits"`
 			} `json:"data"`
 		} `json:"command"`
 	}
 	env, err := decodeJSONMatch(raw, func(v creditsEnvelope) bool {
-		return v.Command != nil && v.Command.Data != nil && v.Command.Data.RemainingCredits != nil
+		return v.Command != nil && v.Command.Name == "credits"
 	})
 	if err != nil {
 		return nil
+	}
+	if env.Command.Data == nil || env.Command.Data.RemainingCredits == nil {
+		return &accounts.UsageExtra{Enabled: false}
 	}
 	return accounts.NewCreditsExtra(*env.Command.Data.RemainingCredits)
 }
