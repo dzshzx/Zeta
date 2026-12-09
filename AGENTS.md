@@ -1,6 +1,6 @@
 # Zeta 开发约束
 
-默认分支为 `master`。架构、模块分工与产品背景见 `docs/architecture.md`；Go 核心协议与方法表见 `docs/core.md`。维护者本机环境信息不入库，记录在主工作区未跟踪的 `CLAUDE.local.md`（worktree 中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
+默认分支为 `master`。Go 核心非显性约束见 `docs/core.md`（RPC 方法与类型以 `helper/coreapi/`、`helper/corehandlers.go` 为准）。维护者本机环境信息不入库，记录在主工作区未跟踪的 `CLAUDE.local.md`（worktree 中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
 
 ## 架构与产品红线（变动前先征得确认）
 

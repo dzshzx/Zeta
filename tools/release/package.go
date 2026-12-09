@@ -37,7 +37,7 @@ func assetNames(version string, full bool) []string {
 	return names
 }
 
-// update 是 update.json：应用内检查更新读的就是它，字段的说明见 docs/release.md「update.json」。
+// update 是 update.json：应用内检查更新读的就是它；以后加字段只加不改（见 docs/release.md）。
 type update struct {
 	VersionCode  int    `json:"versionCode"`
 	VersionName  string `json:"versionName"`
