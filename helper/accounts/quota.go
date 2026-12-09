@@ -193,6 +193,8 @@ type Snapshot struct {
 	// Plan 是套餐的展示名（Pro、Max、Ultra…），由 QuotaStore 取在用登录的资料（见 QuotaStore.login）；没有时省略，界面回落到
 	// Subscription。
 	Plan string `json:"plan,omitempty"`
+	// PlanCode 同 Account.PlanCode。
+	PlanCode string `json:"planCode,omitempty"`
 	// Unavailable：这种登录方式没有订阅额度（API key、Bedrock、Vertex，或登录缺 profile 权限）。
 	Unavailable bool `json:"unavailable,omitempty"`
 	// Blocked：请求已经被拒，到了上限，BlockedUntil 解除（不知道时为零值）。
@@ -205,7 +207,7 @@ type Snapshot struct {
 // withPlan 在 plan 不为空时把套餐展示名换成它：额度都是在用登录的，登录资料里的名字比存着的新。
 func (s Snapshot) withPlan(plan string) Snapshot {
 	if plan != "" {
-		s.Plan = plan
+		s.Plan, s.PlanCode = plan, ""
 	}
 	return s
 }

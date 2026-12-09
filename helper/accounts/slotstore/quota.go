@@ -103,6 +103,7 @@ func (q QuotaStore) loadCachedQuota(path, wantAccount, fallbackPlan string) (*ac
 func (q QuotaStore) normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) accounts.Snapshot {
 	s.Subscription = cmp.Or(s.Subscription, q.Store.spec.Subscription)
 	s.Plan = cmp.Or(fallbackPlan, s.Plan, q.Store.spec.DefaultPlan)
+	s.PlanCode = q.Store.planCode(s.Plan)
 	// v0.8.1 之前的缓存把剩余积分存在 limitMinor，读盘时挪到 balanceMinor；本机积分缓存刷新过一次后即不再命中，各主机都升到 v0.8.1 及以上后可删。
 	if s.Extra != nil && accounts.IsCredits(s.Extra.Currency) &&
 		s.Extra.BalanceMin == nil && s.Extra.LimitMin != nil {

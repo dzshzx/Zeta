@@ -25,7 +25,7 @@ while IFS= read -r line; do
     sid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     mkdir -p "$HOME/.gemini/antigravity-cli/conversations" "$HOME/.gemini/antigravity-cli/brain/$sid"
     : > "$HOME/.gemini/antigravity-cli/conversations/$sid.db"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","models":{"currentModelId":"gemini-4-neon-high","availableModels":[{"modelId":"gemini-4-neon-low","name":"Gemini 4 Neon (Low)"},{"modelId":"gemini-4-neon-high","name":"Gemini 4 Neon (High)"},{"modelId":"gemini-4-neon-xhigh","name":"Gemini 4 Neon (XHigh)"},{"modelId":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},{"modelId":"gpt-oss-120b-medium","name":"GPT-OSS 120B (Medium)"}]},"configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},{"value":"gpt-oss-120b-medium","name":"GPT-OSS 120B (Medium)"}]},{"id":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"},{"value":"xhigh","name":"Extra"}]}]}}\n' "$id" "$sid"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","_meta":{"antigravity":{"tier":{"name":" Google AI Ultra ","id":"g1-ultra-tier"}}},"models":{"currentModelId":"gemini-4-neon-high","availableModels":[{"modelId":"gemini-4-neon-low","name":"Gemini 4 Neon (Low)"},{"modelId":"gemini-4-neon-high","name":"Gemini 4 Neon (High)"},{"modelId":"gemini-4-neon-xhigh","name":"Gemini 4 Neon (XHigh)"},{"modelId":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},{"modelId":"gpt-oss-120b-medium","name":"GPT-OSS 120B (Medium)"}]},"configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},{"value":"gpt-oss-120b-medium","name":"GPT-OSS 120B (Medium)"}]},{"id":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"},{"value":"xhigh","name":"Extra"}]}]}}\n' "$id" "$sid"
   elif [[ "$line" == *'"method":"session/close"'* ]]; then
     printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
     exit 0
@@ -40,6 +40,10 @@ done
 	cat, err := ProbeModels(context.Background(), tmp)
 	if err != nil {
 		t.Fatalf("ProbeModels: %v", err)
+	}
+	// 同一次探测的 session/new 报了套餐名：ProbeTier 取出来（去掉首尾空白）
+	if tier, err := ProbeTier(context.Background(), tmp); err != nil || tier != "Google AI Ultra" {
+		t.Fatalf("ProbeTier = %q, %v", tier, err)
 	}
 	if len(cat.Models) != 3 {
 		t.Fatalf("len(Models) = %d, want 3", len(cat.Models))

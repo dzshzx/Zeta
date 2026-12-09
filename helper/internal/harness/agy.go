@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/claudestore"
@@ -39,7 +40,9 @@ type agyHarness struct{ harnessdef.Harness }
 func (agyHarness) LoginFlow(e *Env) *clilogin.Flow { return e.AgyLogin.Flow() }
 
 func (agyHarness) Accounts(e *Env, lang string) acctrpc.Host {
-	return agy.NewHost(e.Tilde(), lang, e.Name, e.AccountGate, e.AgyLogin, func() { e.EndIdleHosted() })
+	h := agy.NewHost(e.Tilde(), lang, e.Name, e.AccountGate, e.AgyLogin, func() { e.EndIdleHosted() })
+	h.ProbePlan = agybridge.ProbeTier
+	return h
 }
 
 func (h agyHarness) Quota(e *Env) acctrpc.QuotaBackend {

@@ -18,6 +18,18 @@ import (
 
 // ProbeModels 起一次临时 ACP 会话获取当前账号的 Antigravity 模型目录并写入磁盘缓存，退出前关闭并删除临时会话文件。
 func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error) {
+	cat, _, err := probe(ctx, home)
+	return cat, err
+}
+
+// ProbeTier 同 ProbeModels 起一次临时 ACP 会话，返回 agy 在 session/new 里报的当前账号套餐名（如 Google AI Ultra）；
+// 没报时为空。模型目录顺带写入磁盘缓存。
+func ProbeTier(ctx context.Context, home string) (string, error) {
+	_, tier, err := probe(ctx, home)
+	return tier, err
+}
+
+func probe(ctx context.Context, home string) (agystore.ModelCatalog, string, error) {
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
@@ -31,7 +43,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	}
 	acp, err := startACP(bin, home, cwd, nil, "", false, io.Discard, nil, nil)
 	if err != nil {
-		return agystore.ModelCatalog{}, err
+		return agystore.ModelCatalog{}, "", err
 	}
 	stopWatch := context.AfterFunc(probeCtx, func() { acp.Close() })
 	defer func() {
@@ -43,7 +55,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal": false,
 	}); err != nil {
-		return agystore.ModelCatalog{}, err
+		return agystore.ModelCatalog{}, "", err
 	}
 
 	resRaw, err := acp.Call("session/new", map[string]any{
@@ -51,11 +63,11 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 		"mcpServers": []any{},
 	})
 	if err != nil {
-		return agystore.ModelCatalog{}, err
+		return agystore.ModelCatalog{}, "", err
 	}
 	var res acpSessionResult
 	if json.Unmarshal(resRaw, &res) != nil || res.SessionID == "" {
-		return agystore.ModelCatalog{}, errors.New("agy acp returned empty sessionId")
+		return agystore.ModelCatalog{}, "", errors.New("agy acp returned empty sessionId")
 	}
 	defer func() {
 		_, _ = acp.Call("session/close", map[string]any{"sessionId": res.SessionID})
@@ -68,7 +80,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	if len(cat.Models) > 0 {
 		_ = agystore.SaveModelCatalog(home, cat)
 	}
-	return cat, nil
+	return cat, res.tierName(), nil
 }
 
 // resolveAgyBin 找探测用的 agy：先按本进程的 PATH 找，与对话（startACP）一致；找不到时与 Zeta

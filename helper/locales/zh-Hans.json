@@ -528,6 +528,10 @@
   "@exportToolResult": {
     "description": "导出里出错的工具调用的结果摘要。"
   },
+  "planUnknown": "套餐未知",
+  "@planUnknown": {
+    "description": "账号或额度的套餐名：还不知道这个号是什么套餐（Antigravity 要开过一次会话才报，Codex 要读过一次账号资料）。"
+  },
   "quotaSession": "5 小时",
   "@quotaSession": {
     "description": "额度窗口的名字：5 小时窗口。"

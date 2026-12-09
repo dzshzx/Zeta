@@ -1998,6 +1998,22 @@ func (msgs Messages) ExportToolResult(detail string) string {
 	return Catalog.Format(msgs.locale, "exportToolResult", map[string]any{"detail": detail})
 }
 
+// PlanUnknown says "套餐未知"
+// in the language the app shows.
+//
+// 账号或额度的套餐名：还不知道这个号是什么套餐（Antigravity
+// 要开过一次会话才报，Codex 要读过一次账号资料）。
+func PlanUnknown() string { return In(i18n.Locale()).PlanUnknown() }
+
+// PlanUnknown says "套餐未知"
+// in the language of msgs.
+//
+// 账号或额度的套餐名：还不知道这个号是什么套餐（Antigravity
+// 要开过一次会话才报，Codex 要读过一次账号资料）。
+func (msgs Messages) PlanUnknown() string {
+	return Catalog.Format(msgs.locale, "planUnknown", nil)
+}
+
 // QuotaSession says "5 小时"
 // in the language the app shows.
 //

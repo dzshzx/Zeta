@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
@@ -133,6 +135,8 @@ func antigravityConfigDirs(home string) []string {
 type Host struct {
 	*slotstore.Host
 	Login *LoginFlow
+	// ProbePlan 起一次临时 ACP 会话问当前账号的套餐名（agybridge.ProbeTier）；为 nil 时登录后不问。
+	ProbePlan func(ctx context.Context, home string) (string, error)
 }
 
 // NewHost 创建一台主机上的 Antigravity 账号管理器。
@@ -151,6 +155,28 @@ func NewHost(home, lang, pkg string, gate *accounts.Gate, login *LoginFlow, endI
 		},
 		Login: login,
 	}
+}
+
+// planProbeWait 是登录收尾问套餐最多等多久（实测约 4 秒）。
+const planProbeWait = 10 * time.Second
+
+// finishLogin 记下新号后问一次它的套餐名存下：agy 只在开会话（session/new）时报套餐，不问的话新号要等第一次
+// 对话后才知道套餐。在收尾里问完再答登录完成（最多 planProbeWait），客户端登录后重读的账号列表就带着套餐；
+// 账号列表没有推送，放到后台问的话要等下次重读才显示。账号闸门在 FinishLogin 返回时已放开，不挡别的操作。
+// 问不到只记日志，不影响登录。
+func (h *Host) finishLogin(ctx context.Context, name string) (string, error) {
+	saved, err := h.FinishLogin(ctx, name)
+	if err != nil || h.ProbePlan == nil {
+		return saved, err
+	}
+	pctx, cancel := context.WithTimeout(ctx, planProbeWait)
+	defer cancel()
+	if plan, perr := h.ProbePlan(pctx, h.Home); perr != nil {
+		log.Printf("agy: 登录后问套餐失败: %v", perr)
+	} else if plan != "" {
+		SaveCurrentPlan(h.Home, plan)
+	}
+	return saved, nil
 }
 
 func (h *Host) loginFlow() *LoginFlow {

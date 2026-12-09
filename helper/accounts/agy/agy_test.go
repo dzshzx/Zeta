@@ -741,3 +741,58 @@ func TestAgyEmailDisplaySingleAndMultiAccount(t *testing.T) {
 		t.Fatalf("未选中槽位缺少邮箱：%+v", st.Accounts[1])
 	}
 }
+
+// 登录记下新号后问一次套餐名存下；问不到时套餐名仍是占位的 Antigravity，带「套餐未知」的种类码，额度也一样。
+func TestLoginProbesPlanAndUnknownUntilKnown(t *testing.T) {
+	home, h := setupAgyHost(t)
+	orig := LoginCommandFunc
+	t.Cleanup(func() { LoginCommandFunc = orig })
+	tokenPath := oauthTokenPath(home)
+	LoginCommandFunc = func(string) *exec.Cmd {
+		script := printAgyLoginURL + `IFS= read -r line; mkdir -p "$(dirname "$1")"; printf "tok-%s" "$line" > "$1"`
+		return exec.Command("bash", "-c", script, "--", tokenPath)
+	}
+	login := func(code string, probe func(context.Context, string) (string, error)) accounts.Account {
+		t.Helper()
+		h.ProbePlan = probe
+		var flow LoginFlow
+		if _, err := flow.Start(context.Background(), h); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		if _, err := flow.Submit(context.Background(), h, code); err != nil {
+			t.Fatalf("Submit: %v", err)
+		}
+		st, err := h.List(context.Background())
+		if err != nil || st.Current == nil {
+			t.Fatalf("List = %+v, %v", st, err)
+		}
+		return *st.Current
+	}
+
+	cur := login("4/0FirstCode", func(context.Context, string) (string, error) { return "", errors.New("agy acp 没起来") })
+	if cur.Plan != "Antigravity" || cur.PlanCode != accounts.PlanUnknown {
+		t.Fatalf("问不到套餐时 = %q/%q，want Antigravity/planUnknown", cur.Plan, cur.PlanCode)
+	}
+	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	qs := NewQuotaStore(home)
+	if _, _, err := qs.Usage(payload, time.Now()); err != nil {
+		t.Fatalf("Usage: %v", err)
+	}
+	if snap, err := qs.Get(); err != nil || snap == nil || snap.PlanCode != accounts.PlanUnknown {
+		t.Fatalf("额度 = %+v, %v，want planUnknown", snap, err)
+	}
+	SaveCurrentPlan(home, "Google AI Pro")
+	if snap, err := qs.Get(); err != nil || snap == nil || snap.Plan != "Google AI Pro" || snap.PlanCode != "" {
+		t.Fatalf("知道套餐后额度 = %+v, %v", snap, err)
+	}
+
+	var probedHome string
+	cur = login("4/0SecondCode", func(_ context.Context, home string) (string, error) {
+		probedHome = home
+		return "Google AI Ultra", nil
+	})
+	if probedHome != home || cur.Plan != "Google AI Ultra" || cur.PlanCode != "" {
+		t.Fatalf("问到套餐后 = %q/%q（问的家目录 %q）", cur.Plan, cur.PlanCode, probedHome)
+	}
+}

@@ -130,6 +130,7 @@
   "exportToolUnknown": "result unknown",
   "exportToolInput": "Input: {detail}",
   "exportToolResult": "Result: {detail}",
+  "planUnknown": "Plan unknown",
   "quotaSession": "5-hour",
   "quotaSessionScoped": "5-hour · {scope}",
   "quotaWeeklyAll": "Weekly · All models",
