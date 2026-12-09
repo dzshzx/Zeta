@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	acct "github.com/dzshzx/Zeta/hub/accounts"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -302,7 +303,7 @@ func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 		return locales.ClaudecfgClaudeNotInstalled()
 	}
 	if h, ok := headline(r.QuotaFor(tool), c.Now()); ok {
-		return locales.DeviceToolSummary(version, h.PercentText())
+		return locales.DeviceToolSummary(version, acct.PercentLabel(h))
 	}
 	return version
 }

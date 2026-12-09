@@ -41,7 +41,7 @@
     "windows": [
       {
         "label": "5 小时",
-        "percent": "42",
+        "percent": "42%",
         "used": 0.42,
         "severity": "normal",
         "reset": "2 小时后重置"
@@ -57,7 +57,7 @@
     "refreshing": false,
     "headline": {
       "label": "5 小时",
-      "percent": "42",
+      "percent": "42%",
       "used": 0.42,
       "severity": "normal",
       "reset": "2 小时后重置"

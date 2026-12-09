@@ -466,7 +466,7 @@ class HubWireTest {
         val accounts = HubAccountsDecoder.decode(parseFixture("accounts.json"))
         assertEquals("Max", accountsWire.quota?.plan)
         assertEquals("Max", accounts.quota?.plan)
-        assertEquals("42", accounts.quota?.headline?.percent)
+        assertEquals("42%", accounts.quota?.headline?.percent)
         assertEquals("额外用量（本月）", accounts.quota?.extra?.label)
         assertEquals("剩余 $13.00", accounts.quota?.extra?.amount)
         assertEquals("已用 $7.00 / $20.00", accounts.quota?.extra?.detail)

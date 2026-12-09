@@ -19,12 +19,12 @@ class QuotaTest {
             """
         {"plan":"Max","unavailable":false,"login_ended":false,"blocked":true,"blocked_until":"45 分钟后重置",
          "windows":[
-           {"label":"5 小时","percent":"31.5","used":0.315,"severity":"normal","reset":"2 小时 5 分钟后重置"},
-           {"label":"每周 · 全部模型","percent":"86","used":0.86,"severity":"warning","reset":"周六 01:00 重置"},
-           {"label":"每周 · Fable","percent":"78","used":0.78,"severity":"critical","reset":""}],
+           {"label":"5 小时","percent":"31.5%","used":0.315,"severity":"normal","reset":"2 小时 5 分钟后重置"},
+           {"label":"每周 · 全部模型","percent":"86%","used":0.86,"severity":"warning","reset":"周六 01:00 重置"},
+           {"label":"每周 · Fable","percent":"78%","used":0.78,"severity":"critical","reset":""}],
          "extra":{"label":"额外用量（本月）","amount":"剩余 $37.66","used":0.25,"detail":"已用 $12.34 / $50.00"},
          "footnote":"3 分钟前更新","refreshing":true,
-         "headline":{"label":"每周 · 全部模型","percent":"86","used":0.86,"severity":"warning","reset":"周六 01:00 重置"}}
+         "headline":{"label":"每周 · 全部模型","percent":"86%","used":0.86,"severity":"warning","reset":"周六 01:00 重置"}}
         """,
         )
 
@@ -35,7 +35,7 @@ class QuotaTest {
         assertTrue(v.blocked)
         assertEquals("45 分钟后重置", v.blockedUntil)
         assertEquals(listOf("5 小时", "每周 · 全部模型", "每周 · Fable"), v.windows.map { it.label })
-        assertEquals(listOf("31.5", "86", "78"), v.windows.map { it.percent })
+        assertEquals(listOf("31.5%", "86%", "78%"), v.windows.map { it.percent })
         assertEquals(
             listOf(QuotaSeverity.Normal, QuotaSeverity.Warning, QuotaSeverity.Critical),
             v.windows.map { it.severity },
@@ -62,7 +62,7 @@ class QuotaTest {
         val v =
             HubAccountsDecoder.decodeQuota(
                 obj(
-                    """{"plan":null,"footnote":null,"extra":{"label":"","amount":"   "},"windows":[null,{"percent":"3"},{"label":"x","percent":"3","used":0.03}]}""",
+                    """{"plan":null,"footnote":null,"extra":{"label":"","amount":"   "},"windows":[null,{"percent":"3%"},{"label":"x","percent":"3%","used":0.03}]}""",
                 ),
             )!!
         // 显式 null 字段回落默认值、空 extra 对象忽略、null 或缺名字/比例的窗口不画

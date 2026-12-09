@@ -258,7 +258,7 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 			widget.InlineError(c, text)
 		}
 		for _, w := range s.Windows {
-			line(c, w.LabelIn(c.Locale()), w.PercentText()+"%", &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
+			line(c, w.LabelIn(c.Locale()), acct.PercentLabel(w), &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
 		}
 		if e := s.Extra; e != nil && e.Enabled {
 			d := acct.FormatExtra(*e, s.Subscription)

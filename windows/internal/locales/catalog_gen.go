@@ -8551,16 +8551,18 @@ func (msgs Messages) SettingsUpdateHint(version string) string {
 	return Catalog.Format(msgs.locale, "settingsUpdateHint", map[string]any{"version": version})
 }
 
-// SettingsQuotaUsed says "已用 {percent}%"
+// SettingsQuotaUsed says "已用 {percent}"
 // in the language the app shows.
 //
-// 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少。
+// 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少（percent
+// 是中枢写好的带百分号文字）。
 func SettingsQuotaUsed(percent string) string { return In(i18n.Locale()).SettingsQuotaUsed(percent) }
 
-// SettingsQuotaUsed says "已用 {percent}%"
+// SettingsQuotaUsed says "已用 {percent}"
 // in the language of msgs.
 //
-// 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少。
+// 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少（percent
+// 是中枢写好的带百分号文字）。
 func (msgs Messages) SettingsQuotaUsed(percent string) string {
 	return Catalog.Format(msgs.locale, "settingsQuotaUsed", map[string]any{"percent": percent})
 }
@@ -13929,7 +13931,7 @@ func (msgs Messages) DeviceToolsFooter() string {
 	return Catalog.Format(msgs.locale, "deviceToolsFooter", nil)
 }
 
-// DeviceToolSummary says "{version} · 额度已用 {percent}%"
+// DeviceToolSummary says "{version} · 额度已用 {percent}"
 // in the language the app shows.
 //
 // 设备设置页「编程工具」里一个工具一行的小字：那台上的
@@ -13939,7 +13941,7 @@ func DeviceToolSummary(version string, percent string) string {
 	return In(i18n.Locale()).DeviceToolSummary(version, percent)
 }
 
-// DeviceToolSummary says "{version} · 额度已用 {percent}%"
+// DeviceToolSummary says "{version} · 额度已用 {percent}"
 // in the language of msgs.
 //
 // 设备设置页「编程工具」里一个工具一行的小字：那台上的

@@ -16,7 +16,7 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     let fingerprint: String
     let off: Bool
     private let rawKey: String?
-    /// 在用的中转名；used 是最要紧的额度窗口已用百分数的显示文字（不带百分号，中枢按读数精度写好），没有时为空。
+    /// 在用的中转名；used 是最要紧的额度窗口已用百分比的显示文字（带百分号，中枢按读数精度写好），没有时为空。
     let relay: String
     let used: String
     let claudeRelay: String?
@@ -67,8 +67,7 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     private static func formatHint(relay: String, used: String) -> String {
         if !relay.isEmpty { return String(localized: "中转 \(relay)") }
         guard !used.isEmpty else { return "" }
-        let shown = used + "%"
-        return String(localized: "已用 \(shown)")
+        return String(localized: "已用 \(used)")
     }
 }
 
@@ -153,7 +152,7 @@ struct QuotaView: Decodable, Sendable {
 
 struct QuotaWindow: Decodable, Sendable, Identifiable {
     let label: String
-    /// 已用百分数的显示文字（不带百分号），按上游读数精度最多 2 位小数，由中枢写好。
+    /// 已用百分比的显示文字（带百分号，按上游读数精度最多 2 位小数），由中枢写好。
     let percent: String
     let used: Double
     let severity: String

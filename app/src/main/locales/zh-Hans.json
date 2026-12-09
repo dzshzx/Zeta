@@ -10209,9 +10209,9 @@
   "@settingsAccountsSignedIn": {
     "description": "「账号与额度」一行的摘要：登录着，但不知道邮箱。"
   },
-  "settingsAccountsUsedPercent": "已用 {percent}%",
+  "settingsAccountsUsedPercent": "已用 {percent}",
   "@settingsAccountsUsedPercent": {
-    "description": "「账号与额度」一行右边：最要紧的额度窗口用了百分之几。",
+    "description": "「账号与额度」一行右边：最要紧的额度窗口用了百分之几（percent 是中枢写好的带百分号文字）。",
     "placeholders": {
       "percent": {
         "type": "String"
@@ -11676,9 +11676,9 @@
   "@settingsHostHarnessDefaultTag": {
     "description": "设备页「编程工具」一组里，新对话默认工具那一行右边的小标签。"
   },
-  "settingsHostHarnessQuota": "{version} · 额度已用 {percent}%",
+  "settingsHostHarnessQuota": "{version} · 额度已用 {percent}",
   "@settingsHostHarnessQuota": {
-    "description": "设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几。",
+    "description": "设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几（percent 是中枢写好的带百分号文字）。",
     "placeholders": {
       "version": {
         "type": "String"

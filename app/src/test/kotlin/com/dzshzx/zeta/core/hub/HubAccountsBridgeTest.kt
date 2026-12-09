@@ -215,7 +215,7 @@ class HubAccountsBridgeTest {
         assertEquals("alpha@example.com", listed.get()?.current?.email)
         awaitMain(30_000) {
             service.state?.current?.email == "alpha@example.com" &&
-                quota.view?.windows?.firstOrNull()?.percent == "42"
+                quota.view?.windows?.firstOrNull()?.percent == "42%"
         }
         assertEquals(QuotaSeverity.Warning, quota.view!!.windows.first().severity)
         assertEquals(quota.view!!.windows.first(), quota.view!!.headline)

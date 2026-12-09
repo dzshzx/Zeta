@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -39,8 +40,8 @@ type DeviceInfo struct {
 	Fingerprint    string `json:"fingerprint"`
 	Off            bool   `json:"off"`
 	DefaultHarness string `json:"default_harness"`
-	// Relay 是在用的中转名（这时不写额度）；Used 是最要紧的额度窗口已用百分数的显示文字（不带百分号，
-	// 按上游读数精度最多 2 位小数，见 coreapi.FormatPercent），没有数、不显示额度时为空。
+	// Relay 是在用的中转名（这时不写额度）；Used 是最要紧的额度窗口已用百分比的显示文字（带百分号，
+	// 按上游读数精度最多 2 位小数，见 accounts.PercentLabel），没有数、不显示额度时为空。
 	Relay       string `json:"relay"`
 	Used        string `json:"used"`
 	ClaudeRelay string `json:"claude_relay,omitempty"`
@@ -69,7 +70,7 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 		if s, ok := q.Snapshot(); ok && relay == "" && q.Shown() {
 			if s = s.At(now); !s.Unavailable {
 				if w, ok := s.Headline(); ok {
-					used = w.PercentText()
+					used = accounts.PercentLabel(w)
 				}
 			}
 		}
