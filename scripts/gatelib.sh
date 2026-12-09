@@ -14,8 +14,6 @@ SHFMT_PY_VERSION=4.2.0
 SHELLCHECK_VERSION=0.11.0
 # PyPI 包 shellcheck-py 分发 shellcheck，该版本内置上面的 shellcheck。
 SHELLCHECK_PY_VERSION=0.11.0.1
-RUFF_VERSION=0.17.6
-COMPLEXIPY_VERSION=9.0.0
 LIZARD_VERSION=1.26.1
 KTFMT_VERSION=0.65
 # 该版本 GitHub Release 文件 ktfmt-<版本>-with-dependencies.jar 的 SHA-256。
@@ -28,7 +26,7 @@ DETEKT_CLI_SHA256=d46ca62ea4d62769b5d5c3ba94d49fa9b80ba11c7dba74ddb6df7fcc2c19c5
 STATICCHECK=honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOCOGNIT=github.com/uudashr/gocognit/cmd/gocognit@v1.3.0
 
-# 上限：单个代码文件的行数；单个函数的复杂度（Python、Kotlin 量认知复杂度，Java、C# 量圈复杂度）；
+# 上限：单个代码文件的行数；单个函数的复杂度（Kotlin 量认知复杂度，Java 量圈复杂度）；
 # 单个 Go 函数的认知复杂度。Go 与 Kotlin 的测试代码不查复杂度：Go 见 gate_gocognit，Kotlin 在 format.sh 里从 detekt 的输入中去掉。
 MAX_LINES=2000
 MAX_COMPLEXITY=15
@@ -122,19 +120,20 @@ gate_no_marker() {
 # 只能是清单列出的，清单默认 scripts/python-allowlist.txt。清单每行是精确路径，或以 / 结尾的目录（# 起注释），
 # 每一行都要还对得上至少一个文件。没有清单文件时仓里不许有任何 Python 文件。
 gate_python_allowlist() {
-  local list py
+  local list tracked py
   list=${1:-scripts/python-allowlist.txt}
-  py=$(
-    git -c core.quotepath=false ls-files -- '*.py' '*.pyi' '*.pyw'
-    git -c core.quotepath=false ls-files | awk -F/ '$NF !~ /\./' | while IFS= read -r f; do
-      [ -f "$f" ] || continue
-      first=
-      IFS= read -r first <"$f" || true
-      case $first in
-        '#!'*python* | '#!'*'uv run'*) printf '%s\n' "$f" ;;
-      esac
-    done
-  ) || return
+  tracked=$(git -c core.quotepath=false ls-files) || return
+  py=
+  if [ -n "$tracked" ]; then
+    py=$(printf '%s\n' "$tracked" | awk -F/ '
+      /\.(py|pyi|pyw)$/ { print; next }
+      $NF !~ /\./ {
+        first = ""
+        rc = (getline first < $0)
+        close($0)
+        if (rc > 0 && (first ~ /^#!.*python/ || first ~ /^#!.*uv run/)) print
+      }') || return
+  fi
   if [ ! -f "$list" ]; then
     if [ -n "$py" ]; then
       printf 'gate: 仓里不许有 Python 文件，改用 Go：\n%s\n' "$py" >&2

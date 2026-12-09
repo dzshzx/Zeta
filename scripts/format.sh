@@ -3,8 +3,8 @@
 # 用法：scripts/format.sh [--check | --lint]
 #   无参数：就地格式化本仓跟踪的文件与未被忽略的新文件；--check：只检查格式，不一致时列出文件并非零退出，另查排除项都还对得上文件；
 #   --lint：跑本仓启用的检查器与复杂度上限，并检查代码文件不超过行数上限，有问题时非零退出。后两种检查用。
-# 格式化：prettier、shfmt、ruff format、gofmt、ktfmt；检查：shellcheck、ruff check 与 complexipy、lizard、detekt、行数上限。
-# 各工具自己的配置（.prettierrc.json、.prettierignore、.editorconfig、ruff.toml 等）照常生效。
+# 格式化：prettier、shfmt、gofmt、ktfmt；检查：shellcheck、lizard、detekt、行数上限。
+# 各工具自己的配置（.prettierrc.json、.prettierignore、.editorconfig 等）照常生效。
 # 本文件与 scripts/gatelib.sh 在各仓逐字节相同，由同步命令 gate-sync 从同一份源头写入，不在各仓里单独改。
 set -euo pipefail
 
@@ -35,25 +35,22 @@ source scripts/gatelib.sh
 
 # scripts/format.conf 可设的项（bash 语法），没写的项取下面的默认值，默认什么都不启用：
 #   EXCLUDE          不格式化也不检查的路径，git pathspec，如 ':(exclude)**/testdata/**'。每一项都要还对得上受跟踪的文件
-#   LINT_EXCLUDE     只对 --lint 生效的排除：这些路径照常格式化，但不做检查。同样每一项都要对得上文件
 #   PRETTIER         npx：经 npx 取 PRETTIER_VERSION；node_modules：用本仓 devDependency，版本须等于 PRETTIER_VERSION
 #   PRETTIER_EXT     交给 prettier 的文件扩展名
-#   SHFMT、SHELLCHECK、PYTHON、GOFMT    设为 1 即启用；PYTHON 是 ruff format、ruff check 与 complexipy
+#   SHFMT、SHELLCHECK、GOFMT    设为 1 即启用
 #   KOTLIN           设为 1 即启用：.kt、.kts 用 ktfmt（kotlinlang 风格）格式化，--lint 时 detekt 查函数认知复杂度（测试源集不查），
 #                    并计入行数上限。两者都是 jar，要有 JDK：JAVA_HOME 下的 java，没设时用 PATH 上的
 #   SHELLCHECK_ARGS  shellcheck 的额外参数
-#   SHEBANG          1：没有扩展名的文件按首行 shebang 归入 Shell，启用 PYTHON 时也归入 Python
+#   SHEBANG          1：没有扩展名的文件按首行 shebang 归入 Shell
 #   CHEZMOI          1：chezmoi 源文件按去掉属性前缀后的目标名归类，.bashrc、.profile 算 Shell
-#   LIZARD           查函数圈复杂度的语言：java、csharp
-#   LINES_EXT        Shell、Python 之外计入行数上限的代码文件扩展名；MAX_LINES=0 时不查行数
+#   LIZARD           查函数圈复杂度的语言：java
+#   LINES_EXT        Shell、Kotlin 之外计入行数上限的代码文件扩展名；MAX_LINES=0 时不查行数
 EXCLUDE=()
-LINT_EXCLUDE=()
 PRETTIER=
 PRETTIER_EXT=(js mjs cjs jsx ts mts cts tsx md yml yaml json)
 SHFMT=0
 SHELLCHECK=0
 SHELLCHECK_ARGS=()
-PYTHON=0
 GOFMT=0
 KOTLIN=0
 SHEBANG=0
@@ -72,6 +69,7 @@ source scripts/format.conf
 # 文件减去这一条排除掉的，数目和全部文件一样就是什么也没排除。git pathspec 的普通写法里 * 能跨目录，但 **/ 不匹配
 # 零层目录（'**/x.json' 匹配不到仓根的 x.json）；要用 .gitignore 式的 **，写成 ':(exclude,glob)…'。
 unused_excludes() {
+  [ $# -gt 0 ] || return 0
   local e total status=0
   total=$(git ls-files | wc -l)
   for e in "$@"; do
@@ -82,7 +80,7 @@ unused_excludes() {
   done
   return "$status"
 }
-if [ "$CHECK" -eq 1 ] && ! unused_excludes "${EXCLUDE[@]}" "${LINT_EXCLUDE[@]}"; then
+if [ "$CHECK" -eq 1 ] && ! unused_excludes "${EXCLUDE[@]}"; then
   echo "format: 删掉这些排除项，或改成匹配得到文件的写法（.gitignore 式的 ** 写成 ':(exclude,glob)…'）" >&2
   exit 1
 fi
@@ -108,11 +106,9 @@ chezmoi_target() {
 
 PRETTIER_FILES=()
 SH=()
-PY=()
 GO=()
 KT=()
 JAVA=()
-CS=()
 LINE_FILES=()
 prettier_ext=" ${PRETTIER_EXT[*]} "
 lines_ext=" ${LINES_EXT[*]} "
@@ -125,23 +121,22 @@ classify() {
   if [ "$CHEZMOI" -eq 1 ]; then
     chezmoi_target "$name"
     name=$TARGET
-    case $name in .bashrc | .profile) ext="sh" ;; esac
   fi
-  if [ -z "$ext" ]; then
-    case $name in
-      *.*) ext=${name##*.} ;;
-      *)
-        [ "$SHEBANG" -eq 1 ] || return 0
-        first=
-        IFS= read -r first <"$f" || true
-        case $first in
-          '#!'*zsh*) ;;
-          '#!'*bash* | '#!'*/sh | '#!'*/sh' '* | '#!'*' sh' | '#!'*' sh '*) ext="sh" ;;
-          '#!'*python* | '#!'*'uv run'*) ext="py" ;;
-        esac
-        ;;
-    esac
-  fi
+  case $name in
+    .bashrc | .profile)
+      [ "$CHEZMOI" -eq 1 ] && ext="sh" || ext=${name##*.}
+      ;;
+    *.*) ext=${name##*.} ;;
+    *)
+      [ "$SHEBANG" -eq 1 ] || return 0
+      first=
+      IFS= read -r first <"$f" || true
+      case $first in
+        '#!'*zsh*) ;;
+        '#!'*bash* | '#!'*/sh | '#!'*/sh' '* | '#!'*' sh' | '#!'*' sh '*) ext="sh" ;;
+      esac
+      ;;
+  esac
   [ -n "$ext" ] || return 0
   if [ -n "$PRETTIER" ] && [[ $prettier_ext == *" $ext "* ]]; then PRETTIER_FILES+=("$f"); fi
   case $ext in
@@ -149,13 +144,6 @@ classify() {
       SH+=("$f")
       LINE_FILES+=("$f")
       return 0
-      ;;
-    py | pyi)
-      if [ "$PYTHON" -eq 1 ]; then
-        PY+=("$f")
-        LINE_FILES+=("$f")
-        return 0
-      fi
       ;;
     kt | kts)
       if [ "$KOTLIN" -eq 1 ]; then
@@ -165,53 +153,34 @@ classify() {
       fi
       ;;
     go) if [ "$GOFMT" -eq 1 ]; then GO+=("$f"); fi ;;
-  esac
-  case $ext in
     java) if [[ $lizard_langs == *" java "* ]]; then JAVA+=("$f"); fi ;;
-    cs) if [[ $lizard_langs == *" csharp "* ]]; then CS+=("$f"); fi ;;
   esac
   if [[ $lines_ext == *" $ext "* ]]; then LINE_FILES+=("$f"); fi
 }
 
-pathspec=("${EXCLUDE[@]}")
-if [ "$LINT" -eq 1 ]; then pathspec+=("${LINT_EXCLUDE[@]}"); fi
 while IFS= read -r -d '' f; do
   # 跳过工作区里已不存在的跟踪文件（删了还没 git rm）与符号链接。
   [ -f "$f" ] && [ ! -L "$f" ] || continue
   classify "$f"
-done < <(git ls-files -z --cached --others --exclude-standard -- "${pathspec[@]}")
+done < <(git ls-files -z --cached --others --exclude-standard -- "${EXCLUDE[@]}")
 # 进程替换的退出码不会自动传出：wait "$!" 取回，git ls-files 失败时随 set -e 退出。
 wait "$!"
 
-# 经 uvx 运行固定的版本：缓存里已有就离线启动（不联网确认），缓存缺失时在线取。uvx 的包参数与工具参数用 -- 分隔。
-uvx_pinned() {
-  local spec=()
-  while [ "$1" != -- ]; do
-    spec+=("$1")
-    shift
-  done
-  shift
-  if uvx --offline -q "${spec[@]}" --version >/dev/null 2>&1; then
-    uvx --offline -q "${spec[@]}" "$@"
-  else
-    uvx -q "${spec[@]}" "$@"
-  fi
-}
-
-# py_tool <PyPI 包==版本> <命令> [参数...]：经 uvx 运行，没有 uvx 时经 pipx。
+# py_tool <PyPI 包==版本> <命令> [参数...]：经 uvx 运行（缓存里已有就离线启动，缓存缺失时在线取），没有 uvx 时经 pipx。
 py_tool() {
   local pkg=$1 cmd=$2
   shift 2
   if command -v uvx >/dev/null 2>&1; then
-    uvx_pinned --from "$pkg" "$cmd" -- "$@"
+    if uvx --offline -q --from "$pkg" "$cmd" --version >/dev/null 2>&1; then
+      uvx --offline -q --from "$pkg" "$cmd" "$@"
+    else
+      uvx -q --from "$pkg" "$cmd" "$@"
+    fi
   else
     pipx run --spec "$pkg" "$cmd" "$@"
   fi
 }
 
-ruff() { py_tool "ruff==$RUFF_VERSION" ruff "$@"; }
-# 缓存放仓外：complexipy 默认在当前目录建 .complexipy_cache。
-complexipy() { py_tool "complexipy==$COMPLEXIPY_VERSION" complexipy --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/complexipy" "$@"; }
 lizard() { py_tool "lizard==$LIZARD_VERSION" lizard "$@"; }
 
 shfmt() {
@@ -286,20 +255,24 @@ fetch_pinned() {
   return "$status"
 }
 
-# java_jar <jar> [参数...]：用 JAVA_HOME 下的 java 运行 jar，没设 JAVA_HOME 时用 PATH 上的 java。
+# java_jar <jar> [参数...]：用 JAVA_HOME 下的 java 运行 jar，没设 JAVA_HOME 时用 PATH 上的 java；同一轮只探测一次。
 # JDK 23 起，detekt 内置的 IntelliJ 代码调用 sun.misc.Unsafe 会打印四行 WARNING；JDK 认得关掉它的参数时才加上。
+JAVA_CMD=()
 java_jar() {
-  local java=java opts=()
-  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
-    java=$JAVA_HOME/bin/java
-  elif ! command -v java >/dev/null 2>&1; then
-    echo "format: Kotlin 的工具要 JDK：设 JAVA_HOME，或把 java 放进 PATH" >&2
-    return 1
+  if [ ${#JAVA_CMD[@]} -eq 0 ]; then
+    local java=java
+    if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+      java=$JAVA_HOME/bin/java
+    elif ! command -v java >/dev/null 2>&1; then
+      echo "format: Kotlin 的工具要 JDK：设 JAVA_HOME，或把 java 放进 PATH" >&2
+      return 1
+    fi
+    JAVA_CMD=("$java")
+    if "$java" --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
+      JAVA_CMD+=(--sun-misc-unsafe-memory-access=allow)
+    fi
   fi
-  if "$java" --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
-    opts+=(--sun-misc-unsafe-memory-access=allow)
-  fi
-  "$java" "${opts[@]}" -jar "$@"
+  "${JAVA_CMD[@]}" -jar "$@"
 }
 
 # ktfmt 不认 -- 分隔参数，文件名直接跟在选项后面。不读 .editorconfig（没有 --enable-editorconfig），各仓风格一致。
@@ -321,6 +294,14 @@ detekt() {
 # detekt 认注解参数里的规则名 CognitiveComplexMethod、规则集名 complexity 与 all（可带 detekt: 或 detekt. 前缀，
 # 注解可以加在函数、类或整个文件上）。每个文件先拼成一行再找，跨多行的注解也找得到。
 kotlin_suppressions() {
+  local hits=() rc=0
+  mapfile -t hits < <(grep -Fl 'Suppress' -- "$@")
+  wait "$!" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "lint: 检查 Kotlin 豁免注解失败（grep 退出码 $rc）" >&2
+    exit "$rc"
+  fi
+  [ ${#hits[@]} -gt 0 ] || return 0
   awk '
     function check(file, text, m) {
       while (match(text, /@(file:)?Suppress(Warnings)?[[:space:]]*\([^)]*\)/)) {
@@ -335,39 +316,11 @@ kotlin_suppressions() {
     FNR == 1 { if (NR > 1) check(name, buf); name = FILENAME; buf = "" }
     { buf = buf " " $0 }
     END { if (NR > 0) check(name, buf); exit bad }
-  ' "$@"
-}
-
-# lizard_check <lizard 语言名> <显示名> [文件...]：函数圈复杂度不超过 MAX_COMPLEXITY。
-lizard_check() {
-  local lang=$1 label=$2
-  shift 2
-  [ $# -gt 0 ] || return 0
-  echo "== $label 函数圈复杂度不超过 $MAX_COMPLEXITY"
-  lizard -l "$lang" -C "$MAX_COMPLEXITY" -w -- "$@"
-  # 复杂度不认豁免：lizard 会放过带 #lizard forgives 注释的函数、注释里含 GENERATED CODE 的整个文件
-  # 和仓根 whitelizard.txt 里列的函数，所以另查一遍。
-  if grep -n -i -e 'lizard forgive' -e 'generated code' -- "$@" || [ -e whitelizard.txt ]; then
-    echo "lint: 不接受 lizard 的豁免注释（#lizard forgives、GENERATED CODE）与 whitelizard.txt" >&2
-    exit 1
-  fi
+  ' "${hits[@]}"
 }
 
 if [ "$LINT" -eq 1 ]; then
   # 每一步直接调用工具并原样透出它的输出，非零即随 set -e 退出。
-  if [ "$PYTHON" -eq 1 ]; then
-    if [ ${#PY[@]} -gt 0 ]; then
-      echo "== ruff check"
-      ruff check --output-format concise -- "${PY[@]}"
-      # --no-ignore：不认行内的 noqa: complexipy；--snapshot-ignore：不认基线快照 complexipy-snapshot.json；
-      # --isolated：不读 pyproject.toml、complexipy.toml 里的配置。要放宽只能改 MAX_COMPLEXITY。
-      echo "== Python 函数认知复杂度不超过 $MAX_COMPLEXITY"
-      complexipy --max-complexity-allowed "$MAX_COMPLEXITY" --no-ignore --snapshot-ignore --isolated --failed --plain \
-        -- "${PY[@]}"
-    else
-      echo "== ruff check、函数认知复杂度：没有要查的 Python 文件"
-    fi
-  fi
   if [ "$SHELLCHECK" -eq 1 ] && [ ${#SH[@]} -gt 0 ]; then
     echo "== shellcheck"
     shellcheck "${SHELLCHECK_ARGS[@]}" -- "${SH[@]}"
@@ -410,8 +363,16 @@ EOF
       exit 1
     fi
   fi
-  lizard_check java Java "${JAVA[@]}"
-  lizard_check csharp 'C#' "${CS[@]}"
+  if [ ${#JAVA[@]} -gt 0 ]; then
+    echo "== Java 函数圈复杂度不超过 $MAX_COMPLEXITY"
+    lizard -l java -C "$MAX_COMPLEXITY" -w -- "${JAVA[@]}"
+    # 复杂度不认豁免：lizard 会放过带 #lizard forgives 注释的函数、注释里含 GENERATED CODE 的整个文件
+    # 和仓根 whitelizard.txt 里列的函数，所以另查一遍。
+    if grep -n -i -e 'lizard forgive' -e 'generated code' -- "${JAVA[@]}" || [ -e whitelizard.txt ]; then
+      echo "lint: 不接受 lizard 的豁免注释（#lizard forgives、GENERATED CODE）与 whitelizard.txt" >&2
+      exit 1
+    fi
+  fi
   if [ "$MAX_LINES" -gt 0 ]; then
     echo "== 代码文件不超过 $MAX_LINES 行"
     # 列出超过上限的文件并非零退出。末尾加 /dev/null 保证 wc 总会多打一行合计，sed 把这一行去掉。
@@ -422,13 +383,13 @@ EOF
 fi
 
 FAIL=0
-if [ ${#PY[@]} -gt 0 ]; then
-  if [ "$CHECK" -eq 1 ]; then
-    ruff format --check --output-format concise -- "${PY[@]}" || FAIL=1
-  else
-    ruff format -- "${PY[@]}"
-  fi
-fi
+check_listed() {
+  local label=$1 rc=0 bad
+  shift
+  bad=$("$@") || rc=$?
+  if [ -n "$bad" ]; then printf '%s: 需要重排：\n%s\n' "$label" "$bad"; fi
+  if [ -n "$bad" ] || [ "$rc" -ne 0 ]; then FAIL=1; fi
+}
 if [ ${#PRETTIER_FILES[@]} -gt 0 ]; then
   if [ "$CHECK" -eq 1 ]; then
     prettier --check -- "${PRETTIER_FILES[@]}" || FAIL=1
@@ -438,13 +399,7 @@ if [ ${#PRETTIER_FILES[@]} -gt 0 ]; then
 fi
 if [ "$SHFMT" -eq 1 ] && [ ${#SH[@]} -gt 0 ]; then
   if [ "$CHECK" -eq 1 ]; then
-    # -l 在有不一致文件或解析失败时都非零退出，两种都算失败。
-    rc=0
-    bad=$(shfmt -l -- "${SH[@]}") || rc=$?
-    if [ -n "$bad" ] || [ "$rc" -ne 0 ]; then
-      printf 'shfmt: 需要重排：\n%s\n' "$bad"
-      FAIL=1
-    fi
+    check_listed shfmt shfmt -l -- "${SH[@]}"
   else
     shfmt -w -- "${SH[@]}"
   fi
@@ -452,10 +407,7 @@ fi
 if [ ${#KT[@]} -gt 0 ]; then
   if [ "$CHECK" -eq 1 ]; then
     # --dry-run 把需要重排的文件列到标准输出；有这样的文件或解析失败（原因在 stderr）时都非零退出，两种都算失败。
-    rc=0
-    bad=$(ktfmt --dry-run --set-exit-if-changed "${KT[@]}") || rc=$?
-    if [ -n "$bad" ]; then printf 'ktfmt: 需要重排：\n%s\n' "$bad"; fi
-    if [ -n "$bad" ] || [ "$rc" -ne 0 ]; then FAIL=1; fi
+    check_listed ktfmt ktfmt --dry-run --set-exit-if-changed "${KT[@]}"
   else
     # ktfmt 有时一遍排不到稳定（Kotlin/ktfmt#521：带 lambda 的调用后接链式调用、整行要折开时，第二遍才把 lambda
     # 体的缩进退回去），排完的文件 --check 可能还不过。所以先用 --dry-run 列出要改的文件，只重排这些，再查一遍，
@@ -505,15 +457,7 @@ if [ ${#GO[@]} -gt 0 ]; then
     fi
     gofmt_bin="$(cd "$mod" && go env GOROOT)/bin/gofmt"
     if [ "$CHECK" -eq 1 ]; then
-      # 解析失败时非零退出、原因已在 stderr；有输出则列出需要重排的文件。
-      rc=0
-      bad=$("$gofmt_bin" -l -- "${members[@]}") || rc=$?
-      if [ "$rc" -ne 0 ]; then
-        FAIL=1
-      elif [ -n "$bad" ]; then
-        printf 'gofmt: 需要重排：\n%s\n' "$bad"
-        FAIL=1
-      fi
+      check_listed gofmt "$gofmt_bin" -l -- "${members[@]}"
     else
       "$gofmt_bin" -w -- "${members[@]}"
     fi
