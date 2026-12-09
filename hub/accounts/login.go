@@ -99,7 +99,8 @@ func (s *Service) CancelLogin() {
 	if s.login == nil {
 		return
 	}
-	s.login, s.ended = nil, s.login.id
+	// 取消收尾前推来的这次登录先记着（working 挡住），收尾后再认，免得两次收尾交错清掉之后那件事的 working
+	s.login, s.ended, s.working = nil, s.login.id, locales.AccountsCancellingLogin
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()

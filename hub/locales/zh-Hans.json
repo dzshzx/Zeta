@@ -386,6 +386,10 @@
   "@accountsPreparingLogin": {
     "description": "账号页：点了添加账号，正在设备上起登录命令。"
   },
+  "accountsCancellingLogin": "正在取消登录",
+  "@accountsCancellingLogin": {
+    "description": "账号页：用户取消了添加账号，正在请主机结束登录。"
+  },
   "accountsLoggingIn": "正在登录",
   "@accountsLoggingIn": {
     "description": "账号页：交上授权码，正在登录。"
