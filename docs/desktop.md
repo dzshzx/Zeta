@@ -31,13 +31,13 @@ windows/
 
 侧栏、设置、输入栏、托盘等的做法写在 `internal/ui`、`cmd/zeta` 各文件开头的注释里，下面只记代码里看不出的。
 
-- 聊天顶栏右侧「…」对话菜单：新对话、对话内查找、MCP 服务器（仅支持 `mcp_panel` 的工具；对话框在 `internal/ui/chatpage/mcp.go`，协议见 `docs/core.md`「对话」`conv.mcp_*`）、复制会话链接。
+- 聊天顶栏右侧「⋮」对话菜单（窗口统一启用 `ui.PopoverMenus` 自绘右键菜单）：新对话、对话内查找、MCP 服务器（仅支持 `mcp_panel` 的工具；对话框在 `internal/ui/chatpage/mcp.go`，协议见 `docs/core.md`「对话」`conv.mcp_*`）、复制会话链接。
 - 快捷键表在 `internal/ui/layout.go` 的 `shortcuts`。加快捷键先查 ChatGPT 客户端的默认键（安装包 `resources/app.asar` 命令表里每条命令的 `electron.defaultKeybindings`，Windows 看 `platformDefaultKeybindings.default`）：它有的同功能键都接上，Zeta 自己的功能另起不撞它的键。
 - 界面缩放见 `internal/ui/zoom.go`；小键盘的加号 mygo 认不出，不管用。
 
 ### 共用零件（`windows/internal/ui/widget/`）
 
-页面拼装共用零件，不再各处手写同类组件或重复映射状态色。
+页面拼装共用零件（含 `DockSurface`/`DockTray`、`DialogList`、`TabBar`、`ExpandChevron` 等），不再各处手写同类组件或重复映射状态色；由 `widget/design_lint_test.go`（`go/ast` 规范门禁）与 `widget/colors_test.go`（对比度与侧栏明度层级测试）防回潮。
 
 ## 功能
 
