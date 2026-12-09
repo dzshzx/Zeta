@@ -17,20 +17,31 @@ import (
 // collapsedCards：工作组折叠时，在摘要下面直接露出的改动最多几处。
 const collapsedCards = 3
 
-// workGroup 画一组连续的思考与工具调用：圆角细边框的卡片，默认折叠成一行摘要，点开是逐步的时间线；
-// 折叠着也直接露出改了哪些文件。工具结果里的图（Read 打开的图片、截图）不收在卡片里，画在卡片下面（workImages）。
+// workGroup 画一组连续的思考与工具调用：仅含 1 步时扁平化为单层卡片，消除父子复读；
+// 含多步时默认折叠成一行摘要（折叠时露出改了哪些文件），展开后顶行整行吸顶；
+// 工具结果里的图（Read 打开的图片、截图）画在卡片下面（workImages）。
 func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
+	ch.syncWorkExpandState(it)
+	if len(it.Steps) == 1 {
+		ch.singleStepCard(c, it.Steps[0], row)
+		ch.workImages(c, it.Steps)
+		return
+	}
 	k := widget.Of(c)
 	open := ch.flag("work:"+it.ID, ch.ExpandWork)
 	running, tools := items.LastRunningStep(it.Steps)
-	widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().MarginY(4).Clip().Children(func() {
+	card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().MarginY(4).Clip()
+	card.Children(func() {
 		p := ui.CollapsibleBase(c, open)
 		if p.Trigger.Changed() {
-			// 点开最后一张卡时，点的那一行留在原处，不跟着底部往上跑
-			ch.list.HoldPlace()
+			ch.holdOrScrollWork(card, *open, row)
 		}
 		const summaryHeight = 42
-		p.Trigger.MinHeight(summaryHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2).Children(func() {
+		trig := p.Trigger.FillWidth().MinHeight(summaryHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		if *open {
+			trig.Sticky().Top(ch.Top).Background(ch.surface(c)).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider)
+		}
+		trig.Children(func() {
 			ic := iconDone
 			if running != nil {
 				ic = stepIcon(*running)
@@ -38,39 +49,167 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			stepLeadIcon(c, ic, running != nil && !ch.WaitingPrompt)
 			stepTitleText(c, workTitle(tools, running, c.Locale())).Grow(1)
 			ch.runningStepElapsed(c, running)
-			if *open {
-				ui.Box(c).Size(16, 16).Shrink(0) // 给同一位置的整组收起按钮留空
-			} else {
-				widget.FoldChevronProgress(c, p.Progress(), 16)
-			}
+			widget.FoldChevronProgress(c, p.Progress(), 16)
 		})
-		if *open {
-			// 按钮与摘要共用一行，但直接属于整张卡：摘要滚走后它还能留在视野里，卡片滚走时一起离开。
-			p.Trigger.Margin(0, 0, -summaryHeight, 0)
-			b := widget.IconButton(c.Key("collapse-work"), widget.IconChevronUp, locales.ChatCollapse())
-			b.AlignSelf(ui.End).Margin(5, 6, 5, 0).Sticky().Top(ch.Top)
-			if !b.Hovered() && !b.Pressed() {
-				b.Background(ch.surface(c)) // 卡片本身透明，按钮底色同卡片底下那一层，浮在步骤上时盖住底下的字
+		if !*open {
+			ch.workRunning[row] = trig.Bounds()
+			if p.Progress() == 0 {
+				ch.collapsedChanges(c, it.Steps, open)
 			}
-			b.OnClick(func() {
-				*open = false
-				ch.list.ScrollTo(row, ui.Start)
-			})
-		}
-		if !*open && p.Progress() == 0 {
-			ch.collapsedChanges(c, it.Steps, open)
 		}
 		panel := p.Panel(func() {
-			ui.Box(c).FillWidth().Height(1).Background(k.Divider).Margin(0, 0, 4, 0)
+			ch.workRow = row
 			for _, s := range it.Steps {
 				ui.Column(c.Key(s.ID)).FillWidth().Children(func() { ch.stepRow(c, s) })
 			}
+			ch.workRow = -1
 		})
 		if panel.Valid() {
-			panel.FillWidth().Padding(0, 14, 8, 14)
+			panel.FillWidth().Padding(4, 14, 8, 14)
 		}
 	})
+	if *open {
+		if _, ok := ch.workRunning[row]; !ok {
+			ch.workRunning[row] = card.Bounds()
+		}
+	}
 	ch.workImages(c, it.Steps)
+}
+
+// syncWorkExpandState 在工作组从单步流式增长到多步（1 → 2+）时，将单步展开状态键同步迁移到整组，避免已展开卡片突然收起。
+func (ch *Chat) syncWorkExpandState(it items.Item) {
+	n := len(it.Steps)
+	if n == 0 {
+		return
+	}
+	prev := ch.workLen[it.ID]
+	if prev == 1 && n > 1 {
+		s0 := it.Steps[0]
+		if ch.isOpen("step:"+s0.ID) || ch.isOpen("edit:"+s0.ID) {
+			*ch.flag("work:"+it.ID, true) = true
+		}
+	}
+	ch.workLen[it.ID] = n
+}
+
+func (ch *Chat) isOpen(key string) bool {
+	p, ok := ch.open[key]
+	return ok && *p
+}
+
+// holdOrScrollWork 在工作组折叠/展开切换时保住视口位置：展开或卡片顶部仍在视口内时原地不动，
+// 卡片顶部已滚出视口上方（吸顶态收起）时滚回该工作组顶部。
+func (ch *Chat) holdOrScrollWork(card ui.Element, nowOpen bool, row int) {
+	if !nowOpen {
+		if b := card.Bounds(); b.H > 0 && b.Y < ch.viewport.Y {
+			ch.list.ScrollTo(row, ui.Start)
+			return
+		}
+	}
+	ch.list.HoldPlace()
+}
+
+// singleStepCard 将仅含 1 步的工作组扁平渲染为单层卡片，兼容文件改动、子代理跳页、不可展开与普通可展开步骤。
+func (ch *Chat) singleStepCard(c *ui.Context, s items.Step, row int) {
+	k := widget.Of(c)
+	const singleHeight = 42
+	card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().MarginY(4).Clip()
+	card.Children(func() {
+		if v := ch.changeView(s); v != nil {
+			ch.singleEditCard(c, card, s, v, row, singleHeight)
+			return
+		}
+		locale := c.Locale()
+		title, expandable := stepText(s, locale)
+		path := s.FilePath()
+		styleHead := func(e ui.Element) ui.Element {
+			e = e.FillWidth().MinHeight(singleHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).FocusRingOffset(-2)
+			if path != "" {
+				e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
+			}
+			return e
+		}
+		if s.Subagent && ch.OpenSubagent != nil {
+			open := ch.OpenSubagent
+			b := styleHead(ui.ButtonBase(c)).Label(title).Description(locales.ChatViewSubagentSteps()).Cursor(ui.CursorPointer)
+			widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(c, b)
+			b.Children(func() {
+				stepLeadIcon(c, stepIcon(s), s.Running() && !ch.WaitingPrompt)
+				stepTitleText(c, title).Grow(1)
+				ch.statusMark(c, s)
+				ui.Icon(c, iconForward).Size(16, 16).TextColor(k.PrimaryText).Shrink(0)
+			})
+			b.OnClick(func() { open(s.ID) })
+			ch.workRunning[row] = b.Bounds()
+			return
+		}
+		if !expandable {
+			r := styleHead(ui.Row(c))
+			r.Children(func() {
+				stepLeadIcon(c, stepIcon(s), s.Running() && !ch.WaitingPrompt)
+				stepTitleText(c, title).Grow(1)
+				ch.statusMark(c, s)
+			})
+			ch.workRunning[row] = r.Bounds()
+			return
+		}
+		open := ch.flag("step:"+s.ID, false)
+		p := ui.CollapsibleBase(c, open)
+		if p.Trigger.Changed() {
+			ch.holdOrScrollWork(card, *open, row)
+		}
+		trig := styleHead(p.Trigger).Cursor(ui.CursorPointer)
+		if *open {
+			trig.Sticky().Top(ch.Top).Background(ch.surface(c)).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider)
+		}
+		trig.Children(func() {
+			stepLeadIcon(c, stepIcon(s), s.Running() && !ch.WaitingPrompt)
+			stepTitleText(c, title).Grow(1)
+			ch.statusMark(c, s)
+			widget.FoldChevronProgress(c, p.Progress(), 16)
+		})
+		ch.workRunning[row] = trig.Bounds()
+		panel := p.Panel(func() {
+			ch.stepDetailView(c, s, ch.stepBody(c, s, locale))
+		})
+		if panel.Valid() {
+			// 单步卡片触发行左内边距 14 + 图标 15 + 间距 10 = 39 DIP，展开详情左缘与之对齐。
+			panel.FillWidth().Gap(4).Padding(6, 14, 10, 39)
+		}
+	})
+}
+
+// singleEditCard 是单步文件改动工作组的单层卡片：触发行直接展示编辑标题、增删行数、耗时/状态与折叠箭头，展开直接渲染对比。
+func (ch *Chat) singleEditCard(c *ui.Context, card ui.Element, s items.Step, v *changeView, row int, minH float32) {
+	k := widget.Of(c)
+	look := lookOf(s, c.Locale())
+	open := ch.editOpen(s.ID)
+	p := ui.CollapsibleBase(c, open)
+	if p.Trigger.Changed() {
+		ch.holdOrScrollWork(card, *open, row)
+	}
+	path := s.FilePath()
+	trig := p.Trigger.FillWidth().MinHeight(minH).Padding(0, 14).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+	if path != "" {
+		trig.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
+	}
+	if *open {
+		trig.Sticky().Top(ch.Top).Background(ch.surface(c)).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider)
+	}
+	trig.Children(func() {
+		stepLeadIcon(c, look.icon, s.Running() && !ch.WaitingPrompt)
+		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
+			stepTitleText(c, look.title)
+			changeCounts(c, v)
+		})
+		ch.statusMark(c, s)
+		widget.FoldChevronProgress(c, p.Progress(), 16)
+	})
+	ch.workRunning[row] = trig.Bounds()
+	panel := p.Panel(func() { ch.changeCard(c, s.ID, v, false) })
+	if panel.Valid() {
+		panel.FillWidth().Padding(6, 14, 10, 14)
+	}
 }
 
 // workImages 画一组工具结果里的全部图：卡片下面一行（放不下折行），按步骤先后；点了看大图，左右翻的是这一组的全部图。
@@ -138,10 +277,13 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 			ui.Icon(c, iconForward).Size(16, 16).TextColor(k.PrimaryText)
 		})
 		b.OnClick(func() { open(s.ID) })
+		ch.recordRunningStep(s, b)
 		return
 	}
 	if !expandable {
-		rowStyle(ui.Row(c)).Children(func() { header(0, false) })
+		r := rowStyle(ui.Row(c))
+		r.Children(func() { header(0, false) })
+		ch.recordRunningStep(s, r)
 		return
 	}
 	open := ch.flag("step:"+s.ID, false)
@@ -149,7 +291,9 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	if p.Trigger.Changed() {
 		ch.list.HoldPlace()
 	}
-	rowStyle(p.Trigger).Cursor(ui.CursorPointer).Children(func() { header(p.Progress(), true) })
+	trig := rowStyle(p.Trigger).Cursor(ui.CursorPointer)
+	trig.Children(func() { header(p.Progress(), true) })
+	ch.recordRunningStep(s, trig)
 	panel := p.Panel(func() {
 		ch.stepDetailView(c, s, ch.stepBody(c, s, locale))
 	})
@@ -376,18 +520,24 @@ func (ch *Chat) stepElapsedText(c *ui.Context, s items.Step) string {
 	return tasks.FormatElapsedIn(c.Locale(), ms)
 }
 
-func stepElapsedLabel(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
+func (ch *Chat) recordRunningStep(s items.Step, el ui.Element) {
+	if ch.workRow >= 0 && s.Running() {
+		ch.workRunning[ch.workRow] = el.Bounds()
+	}
 }
 
-// stepLeadIcon 画工作组或步骤行首的图标：进行中时用强调色并在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。
+func stepElapsedLabel(c *ui.Context, text string) {
+	ui.Text(c, text).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
+}
+
+// stepLeadIcon 画工作组或步骤行首的图标：进行中时用 StatusRunning 并在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。
 func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool) {
 	k := widget.Of(c)
 	if !active {
 		ui.Icon(c, ic).Size(15, 15).TextColor(k.Tertiary).Shrink(0)
 		return
 	}
-	color := k.Primary
+	color := widget.StatusColor(k, widget.StatusRunning)
 	ui.Box(c).Size(15, 15).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		phase := widget.PaintStep(p, 16)
 		p.Icon(ic, r, color.Alpha(0.35+0.65*triangle(phase)))

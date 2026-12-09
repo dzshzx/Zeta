@@ -141,12 +141,8 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 }
 
 // taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑、有协同工作板或有多代理执行树时出现，
-// 单一来源时一步直达对应看板，多来源共存时保持单条汇总并点进后台任务列表页。
-func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
-	info, ok := taskStripSummary(p.state)
-	if !ok {
-		return
-	}
+// 单一来源时一步直达对应看板，多来源共存时保持单条汇总并点进后台任务列表页。elapsed 非空时在行尾透出当前轮次等待秒表。
+func (a *Page) taskStrip(c *ui.Context, p *chatPane, info taskStripInfo, elapsed string) {
 	k := widget.Of(c)
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 10, 4, stripContentX).Gap(8).AlignItems(ui.Center).
@@ -160,6 +156,10 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 				})
 				ui.Text(c, info.detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
 			})
+			if elapsed != "" {
+				ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
+					TextColor(k.Secondary).SingleLine().Shrink(0)
+			}
 			ui.Icon(c, widget.IconForward).Size(18, 18).TextColor(k.Tertiary).Shrink(0)
 		})
 		switch info.direct {
