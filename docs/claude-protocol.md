@@ -23,14 +23,14 @@
 - `--resume <id> --fork-session` 的新会话在收到首条消息时才写入记录文件，`--name` 指定标题。
 
 ### 模型、权限模式与默认值（2.1.328–329）
-- **续接模型**：`--resume`（含 `--fork-session`）不带 `--model` 时沿用记录里的模型；`--model default` 强制使用内置默认模型（覆盖 `settings.json` 与记录）；思考强度不自动恢复。记录里的模型下线时仍会尝试，API 拒绝后可用 `set_model` 切换（`helper/tests/contract/resume`）。终端里用 `/model` 切过的模型不会自动恢复，仅在记录中留下一句 `Set model to …`，核心读历史时（`helper/claudestore/timeline.go` 与 `helper/internal/sessions/history.go`）据此提取 `switched_model`，由 Zeta 启动进程时显式传入。
-- **权限模式**：`set_permission_mode` 无需等待应答即可紧跟发消息，本轮即按新模式执行。启动进程若不带 `--allow-dangerously-skip-permissions` 则无法切入 `bypassPermissions`（报 `bypass_not_launched`），因此 Zeta 启动进程始终携带该参数（实测其本身不放行权限，也不改变发给模型的提示词与工具清单；`helper/tests/contract/unattended`）。
+- **续接模型**：`--resume`/`--fork-session` 与 `--model default` 下模型和思考强度的恢复规则见 `helper/tests/contract/resume`。终端里用 `/model` 切过的模型只在记录中留一句 `Set model to …`，核心读历史时（`helper/claudestore/timeline.go` 与 `helper/internal/sessions/history.go`）据此提取 `switched_model`，由 Zeta 启动进程时显式传入。
+- **权限模式**：`set_permission_mode` 无需等待应答即可紧跟发消息，本轮即按新模式执行。Zeta 启动进程始终携带 `--allow-dangerously-skip-permissions`：不带则切不进 `bypassPermissions`；它本身不放行权限，也不改变发给模型的提示词与工具清单（`helper/tests/contract/unattended`）。
 - **默认值**：不带 `--permission-mode`、`--model` 启动时读取 `settings.json` 的 `permissions.defaultMode` 与 `model`；`update_settings`（`source: userSettings`）把思考强度写入 `modelSettings.<完整模型 ID>.effortLevel`。使用已保存中转时，默认模型改写该中转配置。
 
 ### 会话结束、插话与轮次边界（2.1.329–330）
-- `-p` 模式不识别 `/exit`，须发控制请求 `end_session`：返回 `success`，进行中的轮次按打断收尾，正常触发 `SessionEnd` hook（`reason=other`），即使输入管道未关也会自行退出（空闲退出码 0，中途停止退出码 1）。`host-run` 先发 `end_session`，超时未退再依次 `SIGTERM`、`SIGKILL`（`helper/tests/contract/code`）。
+- `-p` 模式不识别 `/exit`，须发控制请求 `end_session`（应答、退出码与 `SessionEnd` 见 `helper/tests/contract/code` 的 `TestEndSession*`）。`host-run` 先发 `end_session`，超时未退再依次 `SIGTERM`、`SIGKILL`。
 - 交互式终端中的 `claude` 收到 `SIGINT` 行为等同 `/exit`（退出码 0，打印 `claude --resume <id>`；`SIGTERM`/`SIGHUP` 退出码分别为 143/129）。`~/.claude/sessions/<pid>.json` 的 `status` 包括 `idle`、`busy`、`shell`（跑 `!` 命令）、`waiting`（带 `waitingFor`）。
-- 轮次进行中发来的消息会触发 `command_lifecycle started` 并在下一个工具边界并入当前轮次，两条消息只产出一个 `result`。`interrupt` 回应包含 `still_queued`；`cancel_async_message` 可撤回排队消息。在 `initialize` 中声明 `perTaskStopAffordance` 后，`interrupt` 只停当前轮次，不连带杀掉后台子代理（`helper/tests/contract/task`）。
+- 轮次中插话并入当前轮次只出一个 `result`、`interrupt` 回应的 `still_queued`（`helper/tests/contract/code`），以及声明 `perTaskStopAffordance` 后 `interrupt` 不杀后台子代理（`helper/tests/contract/task`）均由契约测试锁定；`cancel_async_message` 可撤回排队消息。
 - `result` 行 JSON 键序不固定，且其后仍可能出现 `command_lifecycle`、`task_notification`、`background_tasks_changed`；判断轮次起止看最后一个开始/结束事件，不看最后一行。后台任务结束时 Claude Code 会主动发起新一轮（无前置用户消息的 `system init`）。
 
 ### 后台任务、交互确认与子代理（2.1.328–332）
