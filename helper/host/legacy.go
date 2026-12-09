@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // legacyDirAlive 判断 dir 是否仍是旧版脚本托管（无 host.sock、含 pid 或 attach.d）且仍在运行的目录。
@@ -48,7 +50,7 @@ func legacyHostProcessAlive(dir string) bool {
 	if err != nil || pid <= 0 {
 		return false
 	}
-	state, _, ok := legacyProcStat(pid)
+	_, state, ok := fsutil.ProcStat(pid)
 	if !ok || state == 'Z' || state == 'X' {
 		return false
 	}
@@ -61,26 +63,9 @@ func legacyAttacherAlive(pid int, wantStart string) bool {
 	if wantStart == "" {
 		return false
 	}
-	state, start, ok := legacyProcStat(pid)
+	start, state, ok := fsutil.ProcStat(pid)
 	if !ok || state == 'Z' || state == 'X' {
 		return false
 	}
 	return start == wantStart
-}
-
-func legacyProcStat(pid int) (state byte, start string, ok bool) {
-	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return 0, "", false
-	}
-	s := string(data)
-	idx := strings.LastIndexByte(s, ')')
-	if idx < 0 || idx+2 >= len(s) {
-		return 0, "", false
-	}
-	fields := strings.Fields(s[idx+2:])
-	if len(fields) <= 19 || len(fields[0]) == 0 {
-		return 0, "", false
-	}
-	return fields[0][0], fields[19], true
 }
