@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
-# （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数不超过基线（scripts/harness-count.sh）；检查仓根 Go 模块，
+# （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数只许降不许升（scripts/harness-count.sh）；检查仓根 Go 模块，
 # 覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
