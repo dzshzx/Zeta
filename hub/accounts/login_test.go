@@ -149,11 +149,26 @@ func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
 	f.svc.CancelLogin()
-	f.loop.until(t, "取消发出", func() bool { return f.serve.called("accounts.login_cancel") })
+	f.loop.until(t, "取消收尾", func() bool { return f.serve.called("accounts.login_cancel") && f.svc.Working() == "" })
 	f.svc.Switch(coreapi.Account{Name: "claude-b"})
 	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
 	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
 	if f.svc.LoginSaved() != "" || f.svc.Working() != "" {
 		t.Fatalf("saved = %q, working = %q：换号之后不该再认取消掉的登录", f.svc.LoginSaved(), f.svc.Working())
 	}
+}
+
+// 取消还没收尾时推来这次登录：先记着（不另起一次收尾和取消的收尾交错），取消收尾后再认，照样说登录成功。
+func TestLoginSavedPushDuringCancelWaits(t *testing.T) {
+	f := newFixture()
+	startLogin(t, f)
+	f.svc.CancelLogin()
+	hostHasC(f)
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	if f.svc.LoginSaved() != "" || f.svc.Working() == "" {
+		t.Fatalf("saved = %q, working = %q：取消收尾前不该认", f.svc.LoginSaved(), f.svc.Working())
+	}
+	f.loop.until(t, "取消收尾后认领", func() bool {
+		return f.svc.Working() == "" && f.svc.LoginSaved() == "claude-c" && current(f.svc) == "claude-c"
+	})
 }

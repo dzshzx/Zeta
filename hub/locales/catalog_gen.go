@@ -899,6 +899,20 @@ func (msgs Messages) AccountsPreparingLogin() string {
 	return Catalog.Format(msgs.locale, "accountsPreparingLogin", nil)
 }
 
+// AccountsCancellingLogin says "正在取消登录"
+// in the language the app shows.
+//
+// 账号页：用户取消了添加账号，正在请主机结束登录。
+func AccountsCancellingLogin() string { return In(i18n.Locale()).AccountsCancellingLogin() }
+
+// AccountsCancellingLogin says "正在取消登录"
+// in the language of msgs.
+//
+// 账号页：用户取消了添加账号，正在请主机结束登录。
+func (msgs Messages) AccountsCancellingLogin() string {
+	return Catalog.Format(msgs.locale, "accountsCancellingLogin", nil)
+}
+
 // AccountsLoggingIn says "正在登录"
 // in the language the app shows.
 //

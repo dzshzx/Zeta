@@ -172,9 +172,13 @@ func (h *Host) finishLogin(ctx context.Context, name string) (string, error) {
 	}
 	pctx, cancel := context.WithTimeout(ctx, planProbeWait)
 	defer cancel()
-	if plan, perr := h.ProbePlan(pctx, h.Home); perr != nil {
+	// 问的这几秒里别处可能换了号：套餐按写入时在用的号记，换过就不记，免得记到别的号上
+	id := store.ActiveAccountID(h.Home)
+	plan, perr := h.ProbePlan(pctx, h.Home)
+	switch {
+	case perr != nil:
 		log.Printf("agy: 登录后问套餐失败: %v", perr)
-	} else if plan != "" {
+	case plan != "" && id != "" && store.ActiveAccountID(h.Home) == id:
 		SaveCurrentPlan(h.Home, plan)
 	}
 	return saved, nil

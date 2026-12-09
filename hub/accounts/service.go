@@ -160,14 +160,14 @@ func (s *Service) Remove(target coreapi.Account) {
 	})
 }
 
-// change 做一件改登录状态的事：本客户端有对话在进行、别的 Claude Code 开着时不做，说清原因；能做时先收掉本客户端闲着的
-// 对话进程，再请主机去做。做成了账号和额度都重读。
 // begin 开始做一件改登录状态的事（界面线程上）：working 说正在做什么，清掉上一件事的报错和登录结果；
 // 也忘掉刚没等到新号就结束的登录（ended），之后晚到的推送不再当成登录成功盖掉这件事。
 func (s *Service) begin(working func() string) {
 	s.problem, s.working, s.saved, s.ended = nil, working, "", ""
 }
 
+// change 做一件改登录状态的事：本客户端有对话在进行、别的 Claude Code 开着时不做，说清原因；能做时先收掉本客户端闲着的
+// 对话进程，再请主机去做。做成了账号和额度都重读。
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
 	switch {
 	case s.working != nil:

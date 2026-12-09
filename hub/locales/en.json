@@ -58,6 +58,7 @@
   "accountsCodeEmpty": "Enter the authorization code",
   "accountsCodeIncomplete": "The authorization code is incomplete: copy the # in the middle and everything after it too",
   "accountsPreparingLogin": "Preparing to sign in…",
+  "accountsCancellingLogin": "Cancelling sign-in…",
   "accountsLoggingIn": "Signing in…",
   "accountsLoginFailed": "Sign-in didn't succeed: {error}",
   "accountsQuotaTimedOut": "Gave up waiting for a result",

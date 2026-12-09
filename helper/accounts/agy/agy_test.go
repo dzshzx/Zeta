@@ -815,3 +815,33 @@ func TestSavedPlanEqualToPlaceholderIsKnown(t *testing.T) {
 		t.Fatalf("额度 = %+v, %v", snap, err)
 	}
 }
+
+// 问套餐的这几秒里换了号（在用的凭据变了）：问到的套餐不记到换上来的号名下。
+func TestLoginProbeSkipsPlanAfterSwitch(t *testing.T) {
+	home, h := setupAgyHost(t)
+	orig := LoginCommandFunc
+	t.Cleanup(func() { LoginCommandFunc = orig })
+	tokenPath := oauthTokenPath(home)
+	LoginCommandFunc = func(string) *exec.Cmd {
+		script := printAgyLoginURL + `IFS= read -r line; mkdir -p "$(dirname "$1")"; printf "tok-%s" "$line" > "$1"`
+		return exec.Command("bash", "-c", script, "--", tokenPath)
+	}
+	h.ProbePlan = func(context.Context, string) (string, error) {
+		writeFakeToken(t, home, "tok-someone-else") // 别处换成了另一个号
+		return "Google AI Ultra", nil
+	}
+	var flow LoginFlow
+	if _, err := flow.Start(context.Background(), h); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := flow.Submit(context.Background(), h, "4/0Code"); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	st, err := h.List(context.Background())
+	if err != nil || st.Current == nil {
+		t.Fatalf("List = %+v, %v", st, err)
+	}
+	if st.Current.Plan == "Google AI Ultra" {
+		t.Fatalf("换上来的号被记成了新号的套餐：%+v", st.Current)
+	}
+}
