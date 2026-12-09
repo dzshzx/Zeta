@@ -117,6 +117,38 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.tt.Move(x+20, b.Y+b.H*3/4)
 		f.tt.Frame()
 	},
+	// 全部设备视图：置顶（无图钉）+ 对话，行内副标题同时显示主机名与目录，覆盖全套纯图标状态与底栏归档入口
+	"sidebar-all-hosts": func(t *testing.T, f *chatFixture) {
+		f.openChat(t)
+		hosts := f.withHosts(t, "box", "lab")
+		box, lab := hosts[0].ID, hosts[1].ID
+		f.hub.ListAll()
+		f.devices.Push(box, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+			{ID: "p1", File: "/home/box/.claude/projects/-w/p1.jsonl", Title: "梳理构建脚本与依赖清单", Cwd: "/home/box/workspace", Updated: at(15), Pinned: true},
+			{ID: "p2", File: "/home/box/.claude/projects/-w/p2.jsonl", Title: "排查连接断开后的重连延迟", Cwd: "/home/box/core-service", Harness: "agy", Updated: at(14), Pinned: true},
+			{ID: "c1", File: "/home/box/.claude/projects/-w/c1.jsonl", Title: "重构侧栏多选与状态图标", Cwd: "/home/box/desktop-app", Harness: "agy", Updated: at(13), External: true},
+			{ID: "c2", File: "/home/box/.claude/projects/-w/c2.jsonl", Title: "清理旧日志脚本", Cwd: "/srv/scripts", Updated: at(11), Ended: true},
+			{ID: "arch1", File: "/home/box/.claude/projects/-w/arch1.jsonl", Title: "已归档的历史对话", Cwd: "/srv/archive", Updated: at(9), Archived: true},
+		}})
+		f.devices.Push(lab, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+			{ID: "e1", File: "/home/lab/.claude/projects/-w/e1.jsonl", Title: "分析页面内存占用波动", Cwd: "/home/lab/monitor", Updated: at(12)},
+			{ID: "e2", File: "/home/lab/.claude/projects/-w/e2.jsonl", Title: "同步开发环境配置", Cwd: "/home/lab/dotfiles", Updated: at(10)},
+		}})
+		f.devices.PushActivity(box, map[string]hostlink.Activity{
+			"p1": {State: "waiting"},
+			"p2": {State: "answering"},
+			"c1": {State: "background", Tasks: 2},
+		})
+		f.devices.PushActivity(lab, map[string]hostlink.Activity{
+			"e1": {State: "idle"},
+		})
+		f.tt.Frame()
+		// 模拟 e2 收到新回答（Replied 递增触发 Unread 绿圆白勾）
+		f.devices.Push(lab, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+			{ID: "e2", File: "/home/lab/.claude/projects/-w/e2.jsonl", Title: "同步开发环境配置", Cwd: "/home/lab/dotfiles", Updated: at(16), Replied: at(16)},
+		}})
+		f.tt.Frame()
+	},
 	// 后台任务面板：别的两个会话在后台进行，当前对话有两个后台任务
 	"all-tasks": func(t *testing.T, f *chatFixture) {
 		f.openChat(t)
@@ -252,18 +284,20 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 	}
 }
 
-// 鼠标停在会话行上一会儿，右边出一张卡片：标题、目录、设备、别处在运行；行尾只有图标（读屏名是那几个字），目录平时不出现。
+// 侧栏列表行副标题直接显示目录和别处运行中标记；鼠标停在会话行上一会儿，右边出悬停卡片列出标题、状态、目录、设备、别处在运行等。
 func TestRowHoverCard(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s4", File: "/home/box/.claude/projects/-w/s4.jsonl", Title: "终端里的对话", Cwd: "/srv/term", Updated: at(13), External: true},
 	}})
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s4": {State: "waiting"}})
 	f.tt.Frame()
-	if !f.shows("别处运行中") {
-		t.Fatal("行尾没有别处运行中的图标")
+	if !f.tt.HasText("term · 别处运行中") {
+		t.Fatalf("行内副标题缺少目录与别处运行中：%q", f.tt.Texts())
 	}
-	if f.tt.HasText("term") {
-		t.Fatalf("没悬停就出了目录：%q", f.tt.Texts())
+	// 悬停前卡片尚未弹出：仅存在于悬停卡片里的相对时间与独立目录行均不可见
+	if f.tt.HasText("2 小时前") || f.shows("term") {
+		t.Fatalf("没悬停就弹出了悬停卡片：%q", f.tt.Texts())
 	}
 	r, ok := f.tt.Find("终端里的对话")
 	if !ok {
@@ -272,10 +306,13 @@ func TestRowHoverCard(t *testing.T) {
 	f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	f.tt.Advance(700 * time.Millisecond)
 	f.tt.Frame()
-	for _, want := range []string{"term", "别处运行中"} {
+	for _, want := range []string{"2 小时前", "term", "别处运行中", "等你确认"} {
 		if !f.tt.HasText(want) {
 			t.Errorf("卡片里没有 %q：%q", want, f.tt.Texts())
 		}
+	}
+	if !f.shows("term") {
+		t.Errorf("悬停后卡片里没有独立的目录行：%q", f.tt.Texts())
 	}
 }
 
@@ -299,7 +336,7 @@ func TestAgo(t *testing.T) {
 	}
 }
 
-// 侧栏里有没发出的草稿的会话行尾标「草稿」（同手机版），草稿的开头接在悬停提示里；正开着的那个不标。
+// 侧栏里有没发出的草稿的会话副标题标红字「[草稿]」加草稿开头（同手机版），正开着的那个不标。
 // 什么时候有草稿、提示里写什么在 chatpage 的 TestRowDrafts。
 func TestSidebarMarksDrafts(t *testing.T) {
 	f := newChatFixture(t)
@@ -309,7 +346,7 @@ func TestSidebarMarksDrafts(t *testing.T) {
 		if !ok {
 			t.Fatalf("没有这一行：%q", f.tt.Texts())
 		}
-		return f.shows("草稿"), row.Description
+		return f.tt.HasText("[草稿] 登录页的按钮"), row.Description
 	}
 	f.click(t, "修登录页")
 	f.click(t, "消息")

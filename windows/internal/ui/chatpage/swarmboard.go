@@ -300,16 +300,21 @@ func swarmMessageRecipients(m chat.SwarmBoardMessage) string {
 func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage) {
 	k := widget.Of(c)
 	tokens := m.Tokens
-	if len(tokens) == 0 {
-		text := m.Text
-		if text == "" && m.Control != nil {
-			text = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
+	plain, isPlain := "", false
+	switch {
+	case len(tokens) == 0:
+		plain = m.Text
+		if plain == "" && m.Control != nil {
+			plain = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
 		}
-		ui.Text(c, text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
-		return
+		isPlain = true
+	case len(tokens) == 1 && tokens[0].Kind == chat.SwarmTokenPlain:
+		plain, isPlain = tokens[0].Text, true
 	}
-	if len(tokens) == 1 && tokens[0].Kind == chat.SwarmTokenPlain {
-		ui.Text(c, tokens[0].Text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
+	if isPlain {
+		ui.Box(c).FillWidth().Selectable().Children(func() {
+			ui.Text(c, plain).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth()
+		})
 		return
 	}
 	ui.RichText(c).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Children(func() {

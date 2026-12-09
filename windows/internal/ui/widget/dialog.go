@@ -69,9 +69,9 @@ func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 			if _, winH := c.Size(); winH > 0 && winH*0.55 < maxH {
 				maxH = winH * 0.55
 			}
-			ui.Scroll(c.Key("dialog-message")).FillWidth().MaxHeight(maxH).Shrink(1).Children(func() {
+			ui.Scroll(c.Key("dialog-message")).FillWidth().MaxHeight(maxH).Shrink(1).Selectable().Children(func() {
 				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
-					FillWidth().Padding(0, ScrollbarTrack, 0, 0).Selectable()
+					FillWidth().Padding(0, ScrollbarTrack, 0, 0)
 			})
 		}
 	})

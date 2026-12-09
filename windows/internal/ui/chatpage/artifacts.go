@@ -317,7 +317,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 			d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
 		} else {
 			for i, chunk := range d.chunks {
-				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).Selectable()
+				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text)
 				if !d.wrapLines {
 					el.NoWrap()
 				}
@@ -325,7 +325,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 		}
 		if d.content.Truncated {
 			ui.Text(c, locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))).FontSize(widget.SizeBodyXS).
-				TextColor(k.Secondary).Padding(12, 0, 0, 0)
+				TextColor(k.Secondary).Padding(12, 0, 0, 0).Unselectable()
 		}
 	}
 	if isMarkdown {
@@ -337,9 +337,9 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
 		var box ui.Element
 		if d.wrapLines {
-			box = ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).FillWidth()
+			box = ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).FillWidth().Selectable()
 		} else {
-			box = ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth()
+			box = ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth().Selectable()
 		}
 		widget.CardSurface(k).Paint(box)
 		box.Children(func() {

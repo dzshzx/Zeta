@@ -561,7 +561,9 @@ func (a *Page) agentTreeMessageBody(c *ui.Context, p *chatPane, v *agentTreeView
 		body = exp.content
 	}
 	if body != "" {
-		ui.Text(c, body).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
+		ui.Box(c).FillWidth().Selectable().Children(func() {
+			ui.Text(c, body).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth()
+		})
 	}
 	if exp != nil && exp.open && exp.loaded && exp.truncated {
 		ui.Text(c, locales.AgentTreeTruncatedNote()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).FillWidth()

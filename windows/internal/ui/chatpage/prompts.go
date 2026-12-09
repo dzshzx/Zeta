@@ -162,9 +162,9 @@ func detailBlock(c *ui.Context, text string) {
 	}
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260)
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260).Selectable()
 		box.Children(func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Text.Alpha(0.8)).Padding(10, 12).Selectable()
+			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Text.Alpha(0.8)).Padding(10, 12)
 		})
 	})
 }

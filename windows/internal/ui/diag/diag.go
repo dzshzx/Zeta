@@ -377,11 +377,10 @@ func (p *Page) fileView(c *ui.Context) {
 			case v.tail.Text == "":
 				widget.Group(c, "", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
-				box := ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16)
+				box := ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
 				widget.CardSurface(k).Paint(box)
 				box.Children(func() {
-					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16).
-						Selectable()
+					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16)
 				})
 			}
 		})

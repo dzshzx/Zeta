@@ -3,6 +3,7 @@ package chatview
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -845,6 +846,67 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 type contextErr string
 
 func (e contextErr) Error() string { return string(e) }
+
+// 长用户气泡向下拖选和无顶栏遮挡时的长 Markdown 回答向上拖选均应触发列表边缘自动滚动。
+func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
+	makeLines := func(prefix string, n int) string {
+		var b strings.Builder
+		for i := range n {
+			if i > 0 {
+				b.WriteString("\n\n")
+			}
+			fmt.Fprintf(&b, "%s line %02d with enough text to scroll", prefix, i)
+		}
+		return b.String()
+	}
+
+	// 用户气泡（容器级 Selectable）向下拖选触发自动滚动
+	userText := makeLines("User", 36)
+	ch := New()
+	ch.SetItems([]items.Item{{ID: "u1", Kind: items.User, Text: userText}})
+	ch.list.ScrollTo(0, ui.Start)
+	tt := newTester(ch, 800, 360, false)
+	tt.Frame()
+	r, ok := tt.Find(userText)
+	if !ok {
+		t.Fatal("未找到用户气泡")
+	}
+	yBefore := r.Y
+	tt.Press(r.X+20, yBefore+15)
+	tt.Move(r.X+20, 350)
+	for range 10 {
+		tt.Frame()
+	}
+	rAfter, _ := tt.Find(userText)
+	tt.Release(r.X+20, 350)
+	tt.Key(ui.Cmd, ui.KeyC)
+	if rAfter.Y >= yBefore || !strings.Contains(tt.Clipboard(), "User line 20") {
+		t.Fatalf("长用户气泡向下拖选未自动滚动：yBefore=%.1f yAfter=%.1f clipLen=%d", yBefore, rAfter.Y, len(tt.Clipboard()))
+	}
+
+	// 无浮层遮挡（Top == 0）时长 Markdown 回答从底部向上拖到列表顶边 32 DIP 内即触发向上滚动
+	mdText := makeLines("Reply", 36)
+	ch2 := New()
+	ch2.SetItems([]items.Item{{ID: "a1", Kind: items.Answer, Text: mdText}})
+	tt2 := newTester(ch2, 800, 360, false)
+	tt2.Frame()
+	lastLine := "Reply line 35 with enough text to scroll"
+	rLast, ok := tt2.Find(lastLine)
+	if !ok {
+		t.Fatal("未找到回答末行")
+	}
+	yStart := rLast.Y
+	tt2.Press(rLast.X+5, rLast.Y+5)
+	tt2.Move(rLast.X+5, 16)
+	for range 10 {
+		tt2.Frame()
+	}
+	rUp, _ := tt2.Find(lastLine)
+	tt2.Release(rLast.X+5, 16)
+	if rUp.Y <= yStart {
+		t.Fatalf("长 Markdown 回答向上拖到顶边未自动滚动：yStart=%.1f yUp=%.1f", yStart, rUp.Y)
+	}
+}
 
 // firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
 func firstLine(text string, limit int) string {

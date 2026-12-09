@@ -43,11 +43,12 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 					widget.FoldChevron(c, expanded, 16)
 				}
 			})
-			body := ch.bubbleText(c, it).Selectable().FontSize(widget.SizeBodyL).LineHeight(1.44).TextColor(k.Text).
-				Padding(0, 14, 10, 14).ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, text) })
-			if long && !expanded {
-				body.MaxLines(peerLines).Ellipsis("…")
-			}
+			ui.Box(c).FillWidth().Padding(0, 14, 10, 14).Selectable().ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, text) }).Children(func() {
+				body := ch.bubbleText(c, it).FontSize(widget.SizeBodyL).LineHeight(1.44).TextColor(k.Text)
+				if long && !expanded {
+					body.MaxLines(peerLines).Ellipsis("…")
+				}
+			})
 		})
 	})
 }

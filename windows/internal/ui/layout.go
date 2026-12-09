@@ -43,9 +43,12 @@ func (a *App) SaveLayout() {
 	}
 }
 
-// toggleSidebar 收起或展开侧栏，马上存。
+// toggleSidebar 收起或展开侧栏，马上存；收起时退出多选，避免隐藏后的快捷键劫持聊天页。
 func (a *App) toggleSidebar() {
 	a.layout.hidden = !a.layout.hidden
+	if a.layout.hidden {
+		a.clearSelection()
+	}
 	a.hub.Settings().SetSidebarHidden(a.layout.hidden)
 }
 
@@ -190,9 +193,11 @@ func shortcutsSection(c *ui.Context) {
 
 // openSession 在聊天窗格里打开会话 s。
 func (a *App) openSession(s hostlink.Session) {
+	a.clearSelection()
 	a.page = pageHome
 	a.query = ""
 	a.layout.searchOpen = false
+	a.hub.SetQuery("")
 	a.hub.OpenSession(s)
 }
 

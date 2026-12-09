@@ -325,8 +325,9 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		return
 	}
 	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Text(c, detail)).Selectable().Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).
-		FillWidth().Padding(8, 10)
+	widget.Surface{Shape: widget.ShapeControl, Fill: k.NestedBlock}.Paint(ui.Box(c)).FillWidth().Padding(8, 10).Selectable().Children(func() {
+		ui.Text(c, detail).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).FillWidth()
+	})
 }
 
 // statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；

@@ -41,14 +41,15 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 		}
 		k := widget.Of(c)
 		text := it.Text
-		// 同手机版的气泡（ChatItems.kt）：淡蓝灰，三个角 22、右下角 4，字 16
+		// 同手机版的气泡（ChatItems.kt）：淡蓝灰，三个角 22、右下角 4，字 16；外层盒子开 Selectable 让拖选触发列表滚动
 		bubble := widget.Surface{Shape: widget.ShapeBubble, Fill: k.Bubble, Edge: ch.editingEdge(c, it)}
-		bubble.Paint(ch.bubbleText(c, it)).Selectable().FontSize(widget.SizeBodyXL).LineHeight(1.44).TextColor(k.Text).MaxWidthPercent(bubbleWidthPercent).
-			Padding(10.5, 16).ContextMenu(func(m *ui.Menu) {
+		bubble.Paint(ui.Box(c)).Selectable().MaxWidthPercent(bubbleWidthPercent).Padding(10.5, 16).ContextMenu(func(m *ui.Menu) {
 			widget.CopyItem(c, m, text)
 			if ch.UserMenu != nil {
 				ch.UserMenu(c, m, it, ch.laterThan(row))
 			}
+		}).Children(func() {
+			ch.bubbleText(c, it).FontSize(widget.SizeBodyXL).LineHeight(1.44).TextColor(k.Text)
 		})
 	})
 }
@@ -162,8 +163,8 @@ func noticeRow(c *ui.Context, it items.Item) {
 		widget.Notice(c, said, widget.Failure).MarginY(6)
 		return
 	}
-	ui.Row(c).FillWidth().Justify(ui.Center).PaddingY(8).Children(func() {
-		ui.Text(c, said).Selectable().FontSize(widget.SizeBodyS).TextColor(k.Secondary).ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, said) })
+	ui.Row(c).FillWidth().Justify(ui.Center).PaddingY(8).Selectable().ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, said) }).Children(func() {
+		ui.Text(c, said).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 	})
 }
 
