@@ -1,0 +1,2 @@
+# 更新清单签名的 Ed25519 公钥（与 release/update-signing.pub 相同），按设计公开，不是凭据
+82742a136cbdc4fe881cdbb441424121b56fcc0f:windows/internal/update/signature.go:generic-api-key:11
