@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 func startLegacyWaitProc(t *testing.T, mark string) int {
@@ -50,7 +52,7 @@ func TestListPreservesLiveLegacyHostDir(t *testing.T) {
 	writeFile(t, filepath.Join(reusedDir, "pid"), strconv.Itoa(selfPID)+"\n", 0o644)
 
 	// 3. 已写 exit 但仍有活着的 attach.d 接入方（启动时刻匹配）的旧版目录不得被删掉
-	_, selfStart, ok := legacyProcStat(selfPID)
+	selfStart, _, ok := fsutil.ProcStat(selfPID)
 	if !ok {
 		t.Fatal("读取当前进程 /proc/stat 失败")
 	}
