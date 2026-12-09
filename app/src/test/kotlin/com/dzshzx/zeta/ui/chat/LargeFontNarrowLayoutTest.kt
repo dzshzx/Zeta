@@ -17,12 +17,12 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
@@ -203,15 +203,15 @@ class LargeFontNarrowLayoutTest : ShotTest() {
                 busy = true,
                 mode = ConvMode(user = "auto", shown = "auto"),
                 effort = "xhigh",
+                appliedEffort = "xhigh",
                 usage =
-                    ChatUsage(
-                        contextTokens = 214_300,
-                        contextWindow = 400_000,
-                        autoCompact = true,
-                        compactAt = 266_000,
+                    UsageView(
                         fraction = 214_300f / 400_000,
-                        compactFraction = 266_000f / 400_000,
                         level = ContextLevel.Warning,
+                        context = "214K / 400K · 53.6%",
+                        contextKnown = true,
+                        compactAt = "266K",
+                        compactPercent = 66,
                     ),
             )
         }

@@ -34,7 +34,7 @@ type agentsState struct {
 type agentDraft struct {
 	name, description, model, effort, prompt string
 	allTools                                 bool
-	builtins                                 []option
+	builtins                                 []Option
 	checked                                  map[string]bool
 	others                                   string
 }
@@ -42,21 +42,21 @@ type agentDraft struct {
 var agentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // agentModelList 是模型下拉里的选项：工具描述的 subagent_models（值为空是不写，Subagent 跟随主对话的模型），叫法按界面语言。
-func (p *Page) agentModelList() []option {
-	var out []option
+func (p *Page) agentModelList() []Option {
+	var out []Option
 	for _, m := range p.harness().SubagentModels {
-		out = append(out, option{m.Value, func() string { return m.In(i18n.Locale()).Label }})
+		out = append(out, Option{m.Value, func() string { return m.In(i18n.Locale()).Label }})
 	}
 	return out
 }
 
 // agentToolList 是编辑页上逐个勾选的常用工具：工具描述的 tools 里 common 的那些，按表里的先后；别的（比如 MCP 工具
 // mcp__服务器__工具）写进“其他工具”。
-func (p *Page) agentToolList() []option {
-	var out []option
+func (p *Page) agentToolList() []Option {
+	var out []Option
 	for _, t := range p.harness().Tools {
 		if t.Common {
-			out = append(out, option{t.Name, func() string { return t.In(i18n.Locale()).Label }})
+			out = append(out, Option{t.Name, func() string { return t.In(i18n.Locale()).Label }})
 		}
 	}
 	return out
@@ -64,18 +64,18 @@ func (p *Page) agentToolList() []option {
 
 func (p *Page) agentModelLabel(model string) string {
 	for _, m := range p.agentModelList() {
-		if strings.EqualFold(m.value, model) {
-			return m.label()
+		if strings.EqualFold(m.Value, model) {
+			return m.Label()
 		}
 	}
 	return model
 }
 
-func isInToolList(list []option, name string) bool {
-	return slices.ContainsFunc(list, func(t option) bool { return t.value == name })
+func isInToolList(list []Option, name string) bool {
+	return slices.ContainsFunc(list, func(t Option) bool { return t.Value == name })
 }
 
-func draftOfTools(a *coreapi.Subagent, list []option) agentDraft {
+func draftOfTools(a *coreapi.Subagent, list []Option) agentDraft {
 	d := agentDraft{allTools: true, builtins: list, checked: map[string]bool{}}
 	if a == nil {
 		return d
@@ -101,8 +101,8 @@ func (d agentDraft) tools() []string {
 	}
 	out := []string{}
 	for _, t := range d.builtins {
-		if d.checked[t.value] {
-			out = append(out, t.value)
+		if d.checked[t.Value] {
+			out = append(out, t.Value)
 		}
 	}
 	for _, t := range strings.FieldsFunc(d.others, func(r rune) bool { return r == ',' || r == '，' }) {
@@ -274,13 +274,13 @@ func agentDraftEqual(a, b agentDraft) bool {
 
 // agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档；
 // 工具采用 per_model 分档导致描述的 effort_levels 为空时，回退到全部已知思考强度档位（sessionproto.KnownEffortLevels）。
-func agentEfforts(levels []string) []option {
+func agentEfforts(levels []string) []Option {
 	if len(levels) == 0 {
 		levels = sessionproto.KnownEffortLevels
 	}
-	out := []option{{"", locales.ClaudecfgAgentEffortFollow}}
+	out := []Option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {
-		out = append(out, option{v, func() string { return effortLabel(v) }})
+		out = append(out, Option{v, func() string { return EffortLabel(v) }})
 	}
 	return out
 }
@@ -303,11 +303,11 @@ func (p *Page) agentModelSection(c *ui.Context) {
 }
 
 // agentChoice 是编辑页的一个下拉；*value 不在 list 里时加在最后，显示原值。
-func agentChoice(c *ui.Context, key, name string, list []option, value *string, same func(a, b string) bool, disabled bool) {
+func agentChoice(c *ui.Context, key, name string, list []Option, value *string, same func(a, b string) bool, disabled bool) {
 	values := []string{}
 	labels := []string{}
 	for _, m := range list {
-		values, labels = append(values, m.value), append(labels, m.label())
+		values, labels = append(values, m.Value), append(labels, m.Label())
 	}
 	selected := slices.IndexFunc(values, func(v string) bool { return same(v, *value) })
 	if selected < 0 {
@@ -327,12 +327,12 @@ func (p *Page) agentToolsSection(c *ui.Context) {
 			return
 		}
 		for _, tool := range d.builtins {
-			on := d.checked[tool.value]
+			on := d.checked[tool.Value]
 			var onClick func()
 			if !saving {
-				onClick = func() { d.checked[tool.value] = !on }
+				onClick = func() { d.checked[tool.Value] = !on }
 			}
-			l.CheckRow("tool-"+tool.value, tool.label(), tool.value, on, onClick).Role(ui.RoleCheckBox).Checked(on)
+			l.CheckRow("tool-"+tool.Value, tool.Label(), tool.Value, on, onClick).Role(ui.RoleCheckBox).Checked(on)
 		}
 		item(l, locales.ClaudecfgOtherTools(), "", func() {
 			widget.Input(c.Key("others"), &d.others).Placeholder("mcp__github__create_issue, …").Label(locales.ClaudecfgOtherTools()).Disabled(saving).Width(320)

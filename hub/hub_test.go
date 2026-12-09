@@ -488,8 +488,8 @@ func TestLookupSession(t *testing.T) {
 		{ID: "cached-1", File: "/tmp/cached-1.jsonl", Title: "本地已有"},
 	}})
 
-	if got, ok, err := h.LookupSession(t.Context(), a.ID, "cached-1"); err != nil || !ok || got.Title != "本地已有" {
-		t.Fatalf("缓存命中失败：got=%+v ok=%v err=%v", got, ok, err)
+	if got, ok := h.Session(a.ID, "cached-1"); !ok || got.Title != "本地已有" {
+		t.Fatalf("缓存命中失败：got=%+v ok=%v", got, ok)
 	}
 	if calls := d.TakeCallStrings("sessions.lookup"); len(calls) != 0 {
 		t.Fatalf("缓存命中不应发起远端 lookup：%v", calls)
@@ -508,11 +508,11 @@ func TestLookupSession(t *testing.T) {
 		})
 	}
 
-	got, ok, err := h.LookupSession(t.Context(), a.ID, "remote-2")
+	got, ok, err := LookupRemoteSession(t.Context(), h.Remote(a.ID), a.ID, "remote-2")
 	if err != nil || !ok || got.ID != "remote-2" || got.Backend != a.ID || got.Harness != "agy" || got.Title != "远端命中" {
 		t.Fatalf("远端 lookup 失败：got=%+v ok=%v err=%v", got, ok, err)
 	}
-	if _, ok, err := h.LookupSession(t.Context(), a.ID, "missing-3"); err != nil || ok {
+	if _, ok, err := LookupRemoteSession(t.Context(), h.Remote(a.ID), a.ID, "missing-3"); err != nil || ok {
 		t.Fatalf("缺失会话不应命中：ok=%v err=%v", ok, err)
 	}
 }

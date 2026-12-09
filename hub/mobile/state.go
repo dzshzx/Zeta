@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
-	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -151,7 +150,7 @@ type Session struct {
 }
 
 // Chat 是一条活跃对话的投影（前台与后台共用）。Items 是按游标切片的条目增量：Full 时第一项是整份，界面依次套上。
-// 9 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、Composer、Commands、RawUsage、RawQueued）
+// 8 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、Composer、Commands、RawQueued）
 // 统一使用 OptionalField + omitzero：全量快照与发生变更时显式写出（清空写出 [] 或 null），未变化时从 JSON 中省略。
 type Chat struct {
 	ConvID           string                                `json:"conv_id,omitempty"`
@@ -200,7 +199,6 @@ type Chat struct {
 	ModelFromSession bool                                  `json:"model_from_session,omitempty"`
 	ConvMode         *chat.Mode                            `json:"conv_mode,omitempty"`
 	Commands         OptionalField[[]chat.Command]         `json:"commands,omitzero"`
-	RawUsage         OptionalField[*usage.Usage]           `json:"raw_usage,omitzero"`
 	LastActivity     int64                                 `json:"last_activity,omitempty"`
 	RawQueued        OptionalField[[]coreapi.Message]      `json:"raw_queued,omitzero"`
 	Recalled         *coreapi.Message                      `json:"recalled,omitempty"`
@@ -210,7 +208,6 @@ type Chat struct {
 type chatFieldMask struct {
 	commands  bool
 	composer  bool
-	rawUsage  bool
 	tasks     bool
 	todos     bool
 	artifacts bool
@@ -221,12 +218,12 @@ type chatFieldMask struct {
 }
 
 var allChatFields = chatFieldMask{
-	commands: true, composer: true, rawUsage: true, tasks: true, todos: true,
+	commands: true, composer: true, tasks: true, todos: true,
 	artifacts: true, swarm: true, agentTree: true, prompts: true, rawQueued: true,
 }
 
 func (m chatFieldMask) any() bool {
-	return m.commands || m.composer || m.rawUsage || m.tasks || m.todos ||
+	return m.commands || m.composer || m.tasks || m.todos ||
 		m.artifacts || m.swarm || m.agentTree || m.prompts || m.rawQueued
 }
 
@@ -412,9 +409,6 @@ func fillEmptyChatFields(out *Chat, mask chatFieldMask) {
 	if mask.commands {
 		out.Commands = SomeSlice[chat.Command](nil)
 	}
-	if mask.rawUsage {
-		out.RawUsage = SomeField[*usage.Usage](nil)
-	}
 	if mask.rawQueued {
 		out.RawQueued = SomeSlice[coreapi.Message](nil)
 	}
@@ -447,9 +441,6 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 	if mask.commands {
 		out.Commands = SomeSlice(s.Commands)
 	}
-	if mask.rawUsage {
-		out.RawUsage = SomeField(projectRawUsage(s.Usage))
-	}
 	if mask.rawQueued {
 		out.RawQueued = SomeSlice(s.Queued)
 	}
@@ -477,14 +468,6 @@ func (c *Core) projectSwarm(backend string, s chat.State, locale string) *ChatSw
 	return chatSwarm(s.Swarm, locale)
 }
 
-func projectRawUsage(u usage.Usage) *usage.Usage {
-	if !hasUsageData(u) {
-		return nil
-	}
-	cp := u
-	return &cp
-}
-
 func fillAndroidScalarFields(out *Chat, s chat.State) {
 	out.Key = s.Key
 	out.LoadingHistory = s.LoadingHistory
@@ -499,12 +482,6 @@ func fillAndroidScalarFields(out *Chat, s chat.State) {
 	}
 	out.LastActivity = s.LastActivity
 	out.Recalled = s.Recalled
-}
-
-func hasUsageData(u usage.Usage) bool {
-	return u.ContextTokens != nil || u.ContextWindow != nil || u.Model != "" ||
-		len(u.Turns) > 0 || u.Compactions > 0 || u.AppliedEffort != "" ||
-		u.Total.Total() > 0 || u.TotalCost != nil
 }
 
 // said 把条目里核心按种类码写的字（提示、工具结果、工具调用的标题）换成界面语言说的，界面只管显示 text、result、title。改的是副本。

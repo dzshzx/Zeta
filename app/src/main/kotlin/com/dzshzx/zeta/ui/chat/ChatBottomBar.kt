@@ -37,7 +37,6 @@ import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -290,7 +289,7 @@ private fun ConversationInput(
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度
                 EffortChip(
                     effort = conversation.effort,
-                    applied = conversation.usage.appliedEffort,
+                    applied = conversation.appliedEffort,
                     enabled = !conversation.loadingHistory,
                     allowed = conversation.effortLevels,
                     onChange = conversation::chooseEffort,
@@ -312,12 +311,9 @@ private fun ConversationInput(
         UsageDialog(
             visible = viewingUsage,
             usage = conversation.usage,
-            skippedHistory = conversation.skippedHistory,
             canCompact = !conversation.busy && !conversation.loadingHistory && hasMessages,
             onCompact = conversation::compact,
             onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
-            supportsAutoCompact = Harnesses.desc(conversation.harness).caps.autoCompact,
-            modelLabel = { conversation.usageModelLabel },
             quota = {
                 QuotaDialogSection(
                     backend = conversation.backend,

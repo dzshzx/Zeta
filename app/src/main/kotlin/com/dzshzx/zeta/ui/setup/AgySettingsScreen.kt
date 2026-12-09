@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AgyGCP
@@ -40,15 +41,6 @@ import com.dzshzx.zeta.ui.settings.harnessFollowLabel
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-
-// 空字符串是跟随 Antigravity，菜单里是第一项「跟随」；认不出的值照原样显示
-private val AgyReviewPols: List<Pair<String, String>>
-    get() =
-        listOf(
-            "asks-for-review" to Strings.setupAgyReviewAsk(),
-            "agent-decides" to Strings.setupAgyReviewAgent(),
-            "always-proceed" to Strings.setupAgyReviewProceed(),
-        )
 
 @Serializable
 internal data class AgySettingsDraft(
@@ -154,7 +146,8 @@ internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
     var draft by
         rememberSaveable(backend, stateSaver = AgySettingsDraftSaver) { mutableStateOf(null) }
 
-    val orchestratorModels = deviceSettings.modelChoices(backend, Harnesses.AGY).orchestratorModels
+    val desc = remember { Harnesses.desc(Harnesses.AGY) }
+    val orchestratorModels = deviceSettings.modelChoices(backend, desc.name).orchestratorModels
     val dirty = remember(baseline, draft) { agySettingsDirty(baseline, draft) }
 
     LaunchedEffect(loaded) {
@@ -165,8 +158,7 @@ internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
     }
 
     fun load() {
-        if (deviceSettings.usable(backend))
-            deviceSettings.ensureModelChoices(backend, Harnesses.AGY)
+        if (deviceSettings.usable(backend)) deviceSettings.ensureModelChoices(backend, desc.name)
         state.load(Strings.setupAgySettingsLoadFailed()) {
             (bridge ?: throw ServeError(Strings.coreNotConnected())).readAgySettings(backend)
         }
@@ -207,6 +199,7 @@ internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
             base = baseline,
             draft = draft,
             loadError = state.loadError,
+            desc = desc,
             orchestratorModels = orchestratorModels,
             working = working,
             onRetry = ::load,
@@ -226,6 +219,7 @@ private fun LazyListScope.agySettingsBody(
     base: AgySettings?,
     draft: AgySettingsDraft?,
     loadError: String?,
+    desc: HarnessDesc,
     orchestratorModels: List<HubOrchestratorModel>,
     working: Boolean,
     onRetry: () -> Unit,
@@ -239,7 +233,7 @@ private fun LazyListScope.agySettingsBody(
         }
         return
     }
-    item(key = "policy") { AgyPolicyGroup(draft, working, onDraft) }
+    item(key = "policy") { AgyPolicyGroup(desc, draft, working, onDraft) }
     item(key = "orchestrator") { AgyOrchestratorGroup(draft, orchestratorModels, working, onDraft) }
     item(key = "models") { AgyModelsGroup(draft, working, onDraft) }
     item(key = "proxy") { AgyProxyGroup(base.sandboxProxy.hasPassword, draft, working, onDraft) }
@@ -271,10 +265,14 @@ private fun AgyWorkspacesGroup(
 
 @Composable
 private fun AgyPolicyGroup(
+    desc: HarnessDesc,
     draft: AgySettingsDraft,
     working: Boolean,
     onDraft: (AgySettingsDraft) -> Unit,
 ) {
+    val lang = UiLanguage.current
+    val reviewPolicies =
+        remember(desc, lang) { desc.artifactReviewPolicies.map { it.value to it.label } }
     // 工具放行（toolPermission）在设备页「新对话默认」的「默认工具放行」里改，这里不重复
     PreferenceGroup(title = Strings.setupAgyPolicyGroup()) {
         item {
@@ -296,8 +294,9 @@ private fun AgyPolicyGroup(
         item {
             AgyDropdown(
                 title = Strings.setupAgyArtifactReview(),
-                values = AgyReviewPols,
+                values = reviewPolicies,
                 selected = draft.artifactReviewPolicy,
+                followLabel = harnessFollowLabel(desc.name),
                 enabled = !working,
             ) {
                 onDraft(draft.copy(artifactReviewPolicy = it))
@@ -319,6 +318,7 @@ private fun AgyDropdown(
     title: String,
     values: List<Pair<String, String>>,
     selected: String,
+    followLabel: String,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) =
@@ -326,7 +326,7 @@ private fun AgyDropdown(
         title = title,
         choices = values,
         value = selected.ifEmpty { null },
-        followLabel = harnessFollowLabel(Harnesses.AGY),
+        followLabel = followLabel,
         enabled = enabled,
     ) {
         onSelect(it.orEmpty())

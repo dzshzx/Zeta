@@ -24,7 +24,7 @@ func configCall(t *testing.T, line string) (string, error) {
 	if err := json.Unmarshal([]byte(line), &req); err != nil {
 		t.Fatal(err)
 	}
-	store := configrpc.NewStore(os.Getenv("HOME"), func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	store := configrpc.NewStoreFor(os.Getenv("HOME"), "", func(h harnessdef.Harness, home string) claudecfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 	result, err := configrpc.Handle(context.Background(), store, req.Method, json.RawMessage(line))

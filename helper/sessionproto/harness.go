@@ -37,6 +37,8 @@ type HarnessInfo struct {
 	ToolPermissions []string `json:"tool_permissions,omitempty"`
 	// ToolPermissionOptions 是带本地化叫法的默认工具放行选项清单（顺序同 ToolPermissions）
 	ToolPermissionOptions []HarnessOption `json:"tool_permission_options,omitempty"`
+	// ArtifactReviewPolicies 是 Antigravity 高级设置「产物审查策略」（artifactReviewPolicy）的非空选项；空串表示跟随默认
+	ArtifactReviewPolicies []HarnessOption `json:"artifact_review_policies,omitempty"`
 	// AutoCompactLimitScopes 是新对话默认值里「自动压缩计数范围」的非空选项（Caps.AutoCompactLimit 为真时才有）；空串表示清除恢复默认
 	AutoCompactLimitScopes []HarnessOption `json:"auto_compact_limit_scopes,omitempty"`
 	// ApprovalPolicies 与 SandboxModes 是原生采用正交「审批策略 + 沙箱模式」模型的工具（如 Codex CLI）的默认设置选项；
@@ -304,6 +306,7 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 	optIn := func(o HarnessOption) HarnessOption { return o.In(lang) }
 	h.PermissionModeOptions = mapped(h.PermissionModeOptions, optIn)
 	h.ToolPermissionOptions = mapped(h.ToolPermissionOptions, optIn)
+	h.ArtifactReviewPolicies = mapped(h.ArtifactReviewPolicies, optIn)
 	h.AutoCompactLimitScopes = mapped(h.AutoCompactLimitScopes, optIn)
 	h.ApprovalPolicies = mapped(h.ApprovalPolicies, optIn)
 	h.SandboxModes = mapped(h.SandboxModes, optIn)
@@ -381,7 +384,7 @@ func mapped[T any](in []T, f func(T) T) []T {
 }
 
 // McpToolLabel 是规范化的 MCP 工具名（mcp__服务器__工具，或整个服务器 mcp__服务器）给人看的叫法：「服务器 · 工具」或「服务器」。
-// 不是这种写法时 ok 为假。核心把两种工具的 MCP 工具名都规范成这种写法（Antigravity 的见 helper/agystore 的 NormalizeMCPToolName）。
+// 不是这种写法时 ok 为假。核心把各工具的 MCP 工具名都规范成这种写法（Antigravity 的见 helper/agystore 的 NormalizeMCPToolNameFor）。
 func McpToolLabel(name string) (label string, ok bool) {
 	rest, ok := strings.CutPrefix(name, "mcp__")
 	if !ok || rest == "" {

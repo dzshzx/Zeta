@@ -1,4 +1,4 @@
-android 48
+android 46
 ios 7
 windows 7
 hub 12

@@ -24,7 +24,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
@@ -38,11 +37,11 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.core.ThinkingStep
-import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
-import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -116,31 +115,42 @@ class ChatPartsShots : ShotTest() {
     }
 
     private val usage =
-        ChatUsage(
-            contextTokens = 214_300,
-            contextWindow = 400_000,
-            model = "claude-opus-5-5",
+        UsageView(
+            fraction = 214_300f / 400_000,
+            level = ContextLevel.Warning,
+            context = "214K / 400K · 53.6%",
+            contextKnown = true,
+            compactAt = "266K",
+            compactPercent = 66,
+            compactions = 1,
+            model = "Opus 5.5",
+            appliedEffort = "high",
+            showTotals = true,
+            showCacheRead = true,
+            showCacheWrite = true,
+            cacheHitRate = "97.3%",
+            input = "1.5K",
+            cacheRead = "395K",
+            cacheWrite = "9.3K",
+            output = "2K",
+            cost = "≈$0.4878",
+            earlier = true,
+            turnCount = 2,
             turns =
                 listOf(
-                    TurnUsage(TokenCounts(1200, 860, 205_000, 7_240, 214_300), 0.41, 18_200),
-                    TurnUsage(
-                        TokenCounts(300, 1_100, 190_000, 2_100, 193_500),
-                        0.0778,
-                        6_400,
-                        costEstimated = true,
+                    UsageTurnView(
+                        n = 2,
+                        duration = "6 秒",
+                        cost = "≈$0.0778",
+                        detail = "输入 300 · 缓存读 190K (98.8%) · 缓存写 2.1K · 输出 1.1K",
+                    ),
+                    UsageTurnView(
+                        n = 1,
+                        duration = "18 秒",
+                        cost = "$0.4100",
+                        detail = "输入 1.2K · 缓存读 205K (95.6%) · 缓存写 7.2K · 输出 860",
                     ),
                 ),
-            appliedEffort = "high",
-            autoCompact = true,
-            compactAt = 266_000,
-            compactions = 1,
-            // 下面几项是核心算好的
-            total = TokenCounts(1_500, 1_960, 395_000, 9_340, 407_800),
-            totalCost = 0.4878,
-            costEstimated = true,
-            fraction = 214_300f / 400_000,
-            compactFraction = 266_000f / 400_000,
-            level = ContextLevel.Warning,
         )
 
     /** 用户消息（正在编辑的描边、附件）、回答、通知、图片占位、附件标签、打字中。 */
@@ -293,9 +303,9 @@ class ChatPartsShots : ShotTest() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    UsageButton(usage.copy(contextTokens = 120_000), onClick = {})
+                    UsageButton(usage.copy(fraction = 120_000f / 400_000), onClick = {})
                     UsageButton(usage, onClick = {})
-                    UsageButton(usage.copy(contextTokens = 260_000), onClick = {})
+                    UsageButton(usage.copy(fraction = 260_000f / 400_000), onClick = {})
                 }
                 // 负载标识：闲、忙、满载（只放得下两位，写 99）；还不知道时不画，这一排里少一个
                 Row(
@@ -321,7 +331,7 @@ class ChatPartsShots : ShotTest() {
                     PermissionModeChip(harness = Harnesses.CLAUDE, mode = "auto", onChange = {})
                     EffortChip(effort = "high", applied = "high", onChange = {})
                     HostCpuButton({ HostCpu(23, 8) }, onClick = {})
-                    UsageButton(usage.copy(contextTokens = 60_000), onClick = {})
+                    UsageButton(usage.copy(fraction = 60_000f / 400_000), onClick = {})
                 }
             }
         }
@@ -356,11 +366,9 @@ class ChatPartsShots : ShotTest() {
                     UsageDialog(
                         visible = true,
                         usage = usage,
-                        skippedHistory = 2,
                         canCompact = true,
                         onCompact = {},
                         onDismissRequest = {},
-                        modelLabel = { "Opus 5.5" },
                         quota = { QuotaDialogSection(Backends.LOCAL, visible = true) },
                     )
                 }
@@ -373,31 +381,46 @@ class ChatPartsShots : ShotTest() {
     fun usageDialogNoCacheWrite() {
         Fixtures.readyRuntime(app)
         val implicitCacheUsage =
-            ChatUsage(
-                contextTokens = 49_320,
-                contextWindow = 200_000,
-                model = "gemini-3-pro",
-                turns =
-                    listOf(
-                        TurnUsage(TokenCounts(1_200, 640, 0, 0, 1_840), null, 4_200),
-                        TurnUsage(TokenCounts(400, 920, 48_000, 0, 49_320), null, 6_800),
-                        TurnUsage(TokenCounts(), null, 1_200),
-                    ),
-                total = TokenCounts(1_600, 1_560, 48_000, 0, 51_160),
+            UsageView(
                 fraction = 49_320f / 200_000,
                 level = ContextLevel.Normal,
+                context = "49.3K / 200K · 24.7%",
+                contextKnown = true,
+                model = "Gemini 3 Pro",
+                showTotals = true,
+                showCacheRead = true,
+                showCacheWrite = false,
+                cacheHitRate = "96.8%",
+                input = "1.6K",
+                cacheRead = "48K",
+                output = "1.6K",
+                cost = "—",
+                turnCount = 3,
+                turns =
+                    listOf(
+                        UsageTurnView(n = 3, duration = "1 秒", cost = "—", detail = ""),
+                        UsageTurnView(
+                            n = 2,
+                            duration = "7 秒",
+                            cost = "—",
+                            detail = "输入 400 · 缓存读 48K (99.2%) · 输出 920",
+                        ),
+                        UsageTurnView(
+                            n = 1,
+                            duration = "4 秒",
+                            cost = "—",
+                            detail = "输入 1.2K · 缓存读 0 · 输出 640",
+                        ),
+                    ),
             )
         shoot("chat-parts-usage-no-cache-write") {
             Host {
                 UsageDialog(
                     visible = true,
                     usage = implicitCacheUsage,
-                    skippedHistory = 0,
                     canCompact = true,
                     onCompact = {},
                     onDismissRequest = {},
-                    supportsAutoCompact = false,
-                    modelLabel = { "Gemini 3 Pro" },
                 )
             }
         }

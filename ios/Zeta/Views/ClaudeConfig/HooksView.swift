@@ -12,9 +12,7 @@ struct HooksView: View {
         calls.info.caps.hookToggle == HarnessInfo.hookToggleGlobal
     }
 
-    private var hookEvents: [String] {
-        calls.info.hookEvents.isEmpty ? HookEditorSheet.defaultEvents : calls.info.hookEvents
-    }
+    private var hookEvents: [String] { calls.info.hookEvents }
 
     private var defaultHookEvent: String {
         hookEvents.contains("PreToolUse") ? "PreToolUse" : (hookEvents.first ?? "PreToolUse")
@@ -198,8 +196,6 @@ private struct HookEditorSheet: View {
     let events: [String]
     let globalToggle: Bool
     let onSave: (HookForm) -> Void
-
-    static let defaultEvents = ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"]
 
     private var canSave: Bool {
         let hasCommand = !form.command.trimmingCharacters(in: .whitespaces).isEmpty

@@ -272,9 +272,9 @@ private fun rememberOpenConversationLink(conversation: Conversation): (String) -
 private fun canEnd(usable: Boolean, conversation: Conversation): Boolean =
     usable && conversation.canEnd
 
-/** 新对话发第一条消息前可改启动项。 */
+/** 新对话发第一条消息前可改启动项（由中枢 `composer.can_edit_launch` 给出）。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =
-    usable && conversation.canSwitchHarness
+    usable && conversation.canEditLaunch
 
 @Composable
 private fun SyncChatEntry(

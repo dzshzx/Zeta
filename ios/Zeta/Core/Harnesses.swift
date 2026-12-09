@@ -38,6 +38,8 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var toolPermissions: [String] = []
     /// 结构化默认工具放行选项（含本地化叫法）；缺失时回退 toolPermissions
     @Zeroed var toolPermissionOptions: [Option] = []
+    /// 产物审查策略的非空选项（Antigravity 高级设置）
+    @OrEmpty var artifactReviewPolicies: [Option] = []
     /// 自动压缩计数范围的非空选项（caps.autoCompactLimit 为真时才有）
     @Zeroed var autoCompactLimitScopes: [Option] = []
     /// 正交权限模型的审批策略与沙箱模式选项（Codex CLI）
@@ -222,6 +224,7 @@ extension HarnessInfo {
         case defaultMode = "default_mode"
         case toolPermissions = "tool_permissions"
         case toolPermissionOptions = "tool_permission_options"
+        case artifactReviewPolicies = "artifact_review_policies"
         case autoCompactLimitScopes = "auto_compact_limit_scopes"
         case approvalPolicies = "approval_policies"
         case sandboxModes = "sandbox_modes"

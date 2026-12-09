@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
-	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
@@ -98,7 +97,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 			Process: true, CanEnd: true, Finished: []string{},
-			Commands: SomeSlice[chat.Command](nil), RawUsage: SomeField[*usage.Usage](nil),
+			Commands:  SomeSlice[chat.Command](nil),
 			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
 			Composer: SomeField(&Composer{
 				Rev: 1, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
@@ -110,7 +109,7 @@ func TestJSONContractFixtures(t *testing.T) {
 				Mode: "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
 				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
 				Usage: UsageView{
-					AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
+					Level: "normal", AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
 					Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
 					Turns: []TurnView{{
 						N: 1, Duration: "3 秒", Cost: "$0.0100",
@@ -162,13 +161,24 @@ func TestJSONContractFixtures(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
-			fixtureBytes, err := os.ReadFile(filepath.Join("testdata", tc.file))
-			if err != nil {
-				t.Fatalf("read fixture %s: %v", tc.file, err)
-			}
+			path := filepath.Join("testdata", tc.file)
 			gotBytes, err := json.Marshal(tc.value)
 			if err != nil {
 				t.Fatalf("marshal %T: %v", tc.value, err)
+			}
+			if os.Getenv("UPDATE_GOLDEN") == "1" {
+				var buf bytes.Buffer
+				if err := json.Indent(&buf, gotBytes, "", "  "); err != nil {
+					t.Fatalf("indent %s: %v", tc.file, err)
+				}
+				buf.WriteByte('\n')
+				if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+					t.Fatalf("write fixture %s: %v", tc.file, err)
+				}
+			}
+			fixtureBytes, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read fixture %s: %v", tc.file, err)
 			}
 			var want, got any
 			if err := json.Unmarshal(fixtureBytes, &want); err != nil {
@@ -200,21 +210,19 @@ func androidBackgroundChat() Chat {
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
-		RawUsage: SomeField[*usage.Usage](nil), RawQueued: SomeSlice[coreapi.Message](nil),
-		Finished: []string{}, ModelFromSession: true,
+		RawQueued: SomeSlice[coreapi.Message](nil),
+		Finished:  []string{}, ModelFromSession: true,
 	}
 }
 
 // androidState 是 state_android.json：Android 解码器读的可选字段（零值省略，state_full.json 里不出现）都取非零值，
 // HubStateFixturesTest 逐个断言，任一边改了字段名都会失败。
 func androidState() State {
-	contextTokens, contextWindow, compactAt, durationMs := int64(50000), int64(200000), int64(160000), int64(1200)
-	cost, autoCompact := 0.5, true
-	fraction, compactFraction := float32(0.25), float32(0.8)
-	tokens := usage.Tokens{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40}
+	fraction := float32(0.25)
+	compactPct := 80
 	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
 	fg := Chat{
-		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
+		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", CanSwitchHarness: false, Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
 		Connected: true, Model: "gemini-3-pro",
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
@@ -227,11 +235,23 @@ func androidState() State {
 				Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
 				Latest:        []Choice{{Value: "gemini-3-flash", Name: "Gemini 3 Flash"}}, Older: []Choice{},
 			},
-			EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
+			AppliedEffort: "medium", EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
 			Modes: []Choice{{Value: "plan", Name: "计划"}, {Value: "default", Name: "默认"}},
 			Agent: "reviewer", ExtraDirs: []string{"/home/me/lib"}, Sandbox: true, CanEditLaunch: true,
-			Queued:   []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
-			Usage:    UsageView{Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0", Cost: "—", Turns: []TurnView{}},
+			Queued: []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
+			Usage: UsageView{
+				Fraction: &fraction, Level: "warning", Context: "50K / 200K · 25.0%",
+				ContextKnown: true, ContextEstimated: true, AutoCompactOff: false,
+				CompactAt: "160K", CompactPercent: &compactPct, Compactions: 1,
+				Model: "Gemini 3 Pro", AppliedEffort: "medium",
+				ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "37.5%",
+				Input: "10", CacheRead: "30", CacheWrite: "40", Output: "20",
+				Cost: "≈$0.5000", CostPartial: true, Earlier: false, TurnCount: 1,
+				Turns: []TurnView{{
+					N: 1, Duration: "1 秒", Cost: "≈$0.5000",
+					Detail: "输入 10 · 缓存读 30 (37.5%) · 缓存写 40 · 输出 20",
+				}},
+			},
 			AllowAll: &chat.AllowAll{On: true, Locked: true},
 		}),
 		SessionLink:    notes,
@@ -240,14 +260,7 @@ func androidState() State {
 		ChosenModel:    "gemini-3-pro",
 		ConvMode:       &chat.Mode{User: "plan", Process: "default"},
 		Commands:       SomeSlice([]chat.Command{{Name: "review", Description: "审查改动", ArgumentHint: "[文件]"}}),
-		RawUsage: SomeField(&usage.Usage{
-			ContextTokens: &contextTokens, ContextEstimated: true, ContextWindow: &contextWindow, Model: "gemini-3-pro",
-			Turns:       []usage.Turn{{Tokens: tokens, CostUSD: &cost, DurationMs: &durationMs, CostEstimated: true}},
-			Compactions: 1, AppliedEffort: "medium", AutoCompact: &autoCompact, CompactAt: &compactAt,
-			Total: tokens, TotalCost: &cost, CostPartial: true, CostEstimated: true,
-			Fraction: &fraction, CompactFraction: &compactFraction, Level: usage.LevelWarning,
-		}),
-		LastActivity: 1700000003000,
+		LastActivity:   1700000003000,
 		RawQueued: SomeSlice([]coreapi.Message{{
 			UUID: "q2", Text: "再跑一遍", Files: []string{"/home/me/a.png"},
 			Images: []coreapi.Image{{MediaType: "image/png", Data: []byte("png"), Original: "/home/me/a.png"}},
@@ -521,7 +534,9 @@ func TestCoreForwardContract(t *testing.T) {
 			AutoCompactEnabled: &autoCompact,
 		},
 		Local: cfg.LocalSettings{
-			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents, AutoTitle: true, Cwd: "/work",
+			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
+			CompactWindows: cfg.CompactWindows, AutoCompactLimits: cfg.AutoCompactLimits, IdleChoices: cfg.IdleChoices,
+			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
 			Mode: sessionproto.EffortFixed,
@@ -582,7 +597,9 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 			AutoCompactTokenLimitScope: "total",
 		},
 		Local: cfg.LocalSettings{
-			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents, AutoTitle: true, Cwd: "/work",
+			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents,
+			CompactWindows: cfg.CompactWindows, AutoCompactLimits: cfg.AutoCompactLimits, IdleChoices: cfg.IdleChoices,
+			AutoTitle: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
 			Mode: sessionproto.EffortFixed,
@@ -694,6 +711,9 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 			ToolPermissions: []string{"request-review"},
 			ToolPermissionOptions: []sessionproto.HarnessOption{{
 				Value: "request-review", Label: "逐项确认", LabelCode: "toolPermReview",
+			}},
+			ArtifactReviewPolicies: []sessionproto.HarnessOption{{
+				Value: "asks-for-review", Label: "每次请你审查", LabelCode: "harnessAgyReviewAsk",
 			}},
 			AutoCompactLimitScopes: []sessionproto.HarnessOption{{
 				Value: "total", Label: "总上下文", LabelCode: "compactScopeTotal",

@@ -12,6 +12,7 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
+	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -141,7 +142,7 @@ func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.
 		meta = append(meta, chat.ModelName(u.Model, modelLists...))
 	}
 	if u.AppliedEffort != "" {
-		meta = append(meta, locales.ComposerEffortMeta(effortLabel(u.AppliedEffort)))
+		meta = append(meta, locales.ComposerEffortMeta(claudecfg.EffortLabel(u.AppliedEffort)))
 	}
 	if len(meta) > 0 {
 		notes = append(notes, strings.Join(meta, " · "))

@@ -22,7 +22,8 @@ struct AutoCompactLimitRows: View {
 
     private var limitChoices: [Int64] {
         let current = defaults.autoCompactTokenLimit
-        let base = ConfigLabels.autoCompactLimits
+        let localLimits = store.local?.autoCompactLimits ?? []
+        let base = localLimits.isEmpty ? ConfigLabels.autoCompactLimits : localLimits
         return current <= 0 || base.contains(current) ? base : base + [current]
     }
 

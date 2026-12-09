@@ -236,7 +236,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 	t.Cleanup(func() { configrpc.ProbeAgyModels = origProbe })
 
-	store := configrpc.NewStore(home, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+	store := configrpc.NewStoreFor(home, "", func(h harnessdef.Harness, home string) claudecfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
 	ctx := context.Background()

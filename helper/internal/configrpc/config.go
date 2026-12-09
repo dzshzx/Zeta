@@ -18,11 +18,6 @@ var errConfigParams = errors.New("参数不对")
 // ProbeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；测试可替换。
 var ProbeAgyModels = agybridge.ProbeModels
 
-// NewStore 构造带中转回调与 Antigravity 模型探测注入的 claudecfg.Store。
-func NewStore(home string, relay func(harnessdef.Harness, string) claudecfg.RelayOps) *claudecfg.Store {
-	return NewStoreFor(home, "", relay)
-}
-
 // NewStoreFor 构造绑定指定 ZETA_NAME（正式版 zeta、测试版 zeta-dev）的 claudecfg.Store。
 func NewStoreFor(home, zetaName string, relay func(harnessdef.Harness, string) claudecfg.RelayOps) *claudecfg.Store {
 	return claudecfg.NewWithOptions(home, claudecfg.Options{

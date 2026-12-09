@@ -41,4 +41,77 @@ struct ClaudeConfigDecodingTests {
         #expect(effort.inlineLevels == ["low", "medium", "high", "xhigh"])
         #expect(effort.inlineClearable)
     }
+
+    /// ClaudeLocal 解码服务端下发的 compactWindows / autoCompactLimits / idleChoices，缺省或 null 时为空数组。
+    @Test func claudeLocalChoiceListsDecoding() throws {
+        let fullJSON = #"""
+            {"autoCompact":true,"compactPercent":70,"compactPercents":[50,70],
+             "compactWindows":[200000,500000],"autoCompactLimits":[100000,300000],
+             "idleChoices":[5,30,0],"autoTitle":true,"cwd":"/work"}
+            """#
+        let full = try JSONDecoder().decode(ClaudeLocal.self, from: Data(fullJSON.utf8))
+        #expect(full.compactWindows == [200_000, 500_000])
+        #expect(full.autoCompactLimits == [100_000, 300_000])
+        #expect(full.idleChoices == [5, 30, 0])
+
+        let nullJSON = #"""
+            {"autoCompact":false,"compactPercent":0,"compactPercents":[],
+             "compactWindows":null,"autoCompactLimits":null,"idleChoices":null,
+             "autoTitle":false,"cwd":"/w"}
+            """#
+        let legacy = try JSONDecoder().decode(ClaudeLocal.self, from: Data(nullJSON.utf8))
+        #expect(legacy.compactWindows.isEmpty)
+        #expect(legacy.autoCompactLimits.isEmpty)
+        #expect(legacy.idleChoices.isEmpty)
+    }
+
+    /// ModelChoice.idName 解码与 shownName(isRelay:) 规则对齐。
+    @Test func modelChoiceIdNameAndShownName() throws {
+        let json = #"""
+            {"source":"harness","models":[
+              {"value":"opus","label":"Opus","id":"claude-opus-5-5","idName":"Opus 5.5","older":false},
+              {"value":"custom-1","label":"Custom","id":"custom-1","idName":"custom-1","older":false},
+              {"value":"sonnet","label":"Sonnet","id":"claude-sonnet-4-6","older":false}
+            ]}
+            """#
+        let choices = try JSONDecoder().decode(ModelChoices.self, from: Data(json.utf8))
+        #expect(choices.models[0].idName == "Opus 5.5")
+        #expect(choices.models[0].shownName(isRelay: false) == "Opus 5.5")
+        #expect(choices.models[0].shownName(isRelay: true) == "Opus")
+        #expect(choices.models[1].shownName(isRelay: false) == "Custom")
+        #expect(choices.models[2].idName == nil)
+        #expect(choices.models[2].shownName(isRelay: false) == "Sonnet")
+    }
+
+    /// ConfigLabels.readableModel 对齐 hub/chat.ReadableModel：标准 ID、-thinking、历史倒序 ID 与内置别名。
+    @Test func readableModelFormatting() {
+        let cases: [(String, String)] = [
+            ("claude-opus-5-5", "Opus 5.5"),
+            ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+            ("claude-opus-5-5[1m]", "Opus 5.5 (1M)"),
+            ("claude-opus-4-6-thinking", "Opus 4.6 (Thinking)"),
+            ("claude-3-5-sonnet-20241022", "Sonnet 3.5"),
+            ("claude-3-7-sonnet-20250219", "Sonnet 3.7"),
+            ("claude-3-opus-20240229", "Opus 3"),
+            ("claude-3-5-sonnet-20241022[1m]", "Sonnet 3.5 (1M)"),
+            ("opus", "Opus"),
+            ("OPUS", "Opus"),
+            ("sonnet", "Sonnet"),
+            ("haiku", "Haiku"),
+            ("fable", "Fable"),
+            ("flash_lite", "Flash Lite"),
+            ("flash", "Flash"),
+            ("pro", "Pro"),
+            ("gpt-5.4", "GPT-5.4"),
+            ("gpt-5.3-codex", "GPT-5.3 Codex"),
+            ("gpt-5.2-codex", "GPT-5.2 Codex"),
+            ("inherit", "inherit"),
+            ("gpt", "gpt"),
+            ("", ""),
+            ("   ", "")
+        ]
+        for (input, want) in cases {
+            #expect(ConfigLabels.readableModel(input) == want)
+        }
+    }
 }

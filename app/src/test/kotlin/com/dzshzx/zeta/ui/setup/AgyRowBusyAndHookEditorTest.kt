@@ -116,6 +116,7 @@ class AgyRowBusyAndHookEditorTest : ShotTest() {
                         HookEditorDialog(
                             draft = initial,
                             saving = false,
+                            events = Harnesses.desc(Harnesses.AGY).hookEvents,
                             onDismiss = {},
                             onSave = { saved = it },
                         )

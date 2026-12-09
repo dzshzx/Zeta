@@ -23,19 +23,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.EffortLevels
-import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.contextNotes
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.filterEffortLevels
-import com.dzshzx.zeta.core.formatCost
-import com.dzshzx.zeta.core.formatElapsed
-import com.dzshzx.zeta.core.formatExactTokens
-import com.dzshzx.zeta.core.formatTokens
-import com.dzshzx.zeta.core.formatTurnTokens
-import com.dzshzx.zeta.core.shouldShowTotals
 import com.dzshzx.zeta.core.totalsNotes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -150,12 +144,14 @@ private fun levelColor(level: ContextLevel): Color =
 
 /** 思考强度后面的用量按钮：单色上下文圆环，百分比在读屏说明和用量弹窗里。点开是用量弹窗（订阅额度、上下文、累计）。 上下文用量还不知道时是空环，照样点得开。 */
 @Composable
-fun UsageButton(usage: ChatUsage, onClick: () -> Unit) {
+fun UsageButton(usage: UsageView, onClick: () -> Unit) {
     val percent = usage.fraction?.let { (it * 100).toInt() }
     BarButton(
         description =
             percent?.let { Strings.composerContextUsagePercent(it) }
-                ?: usage.contextTokens?.let { Strings.composerContextUsageTokens(formatTokens(it)) }
+                ?: usage.context
+                    .takeIf { usage.contextKnown && it.isNotEmpty() }
+                    ?.let { Strings.composerContextUsageTokens(it) }
                 ?: Strings.composerContextUsage(),
         onClick = onClick,
     ) {
@@ -190,13 +186,10 @@ private fun ContextRing(fraction: Float?) {
 @Composable
 fun UsageDialog(
     visible: Boolean,
-    usage: ChatUsage,
-    skippedHistory: Int,
+    usage: UsageView,
     canCompact: Boolean,
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
-    supportsAutoCompact: Boolean = true,
-    modelLabel: () -> String? = { usage.model },
     quota: (@Composable () -> Unit)? = null,
 ) {
     PageBottomSheet(
@@ -208,7 +201,7 @@ fun UsageDialog(
                 ButtonBarAction(
                     Strings.composerCompact(),
                     // 还没有上下文的数（一轮都没答完）时没有可压缩的
-                    enabled = canCompact && usage.contextTokens != null,
+                    enabled = canCompact && usage.contextKnown,
                     role = ButtonRole.Primary,
                     onClick = {
                         onDismissRequest()
@@ -221,12 +214,10 @@ fun UsageDialog(
         GlassSectionCard(insideMargin = UsageCardPadding) {
             // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
             quota?.invoke()
-            ContextSection(usage, modelLabel(), supportsAutoCompact)
+            ContextSection(usage)
         }
-        if (shouldShowTotals(usage, skippedHistory)) {
-            GlassSectionCard(insideMargin = UsageCardPadding) {
-                TotalsSection(usage, skippedHistory)
-            }
+        if (usage.showTotals) {
+            GlassSectionCard(insideMargin = UsageCardPadding) { TotalsSection(usage) }
         }
         if (usage.turns.isNotEmpty()) {
             GlassSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
@@ -234,72 +225,51 @@ fun UsageDialog(
     }
 }
 
-/** 本对话累计：各类 token 和按 API 标价算的费用，有缺的注明。 */
+/** 本对话累计：各类 token 和费用，有缺的注明。 */
 @Composable
-private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
+private fun TotalsSection(usage: UsageView) {
     UsageSectionHeader(
         Strings.composerTotals(),
-        if (usage.turns.isEmpty()) null else Strings.composerTurnCount(usage.turns.size),
+        if (usage.turnCount == 0) null else Strings.composerTurnCount(usage.turnCount),
     )
     TotalsLines(usage)
-    val notes = totalsNotes(usage, skippedHistory)
+    val notes = totalsNotes(usage)
     if (notes.isNotEmpty()) SmallNote(notes, Modifier.padding(top = 8.dp))
 }
 
 @Composable
-private fun TotalsLines(usage: ChatUsage) {
-    val total = usage.total
-    val showCacheRead = total.cacheRead > 0
-    val showCacheWrite = total.cacheWrite > 0
+private fun TotalsLines(usage: UsageView) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatLine(Strings.composerInput(), "${formatExactTokens(total.input)} tok")
-        if (showCacheRead) {
-            StatLine(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
-            total.formatCacheHitRate()?.let { StatLine(Strings.composerCacheRate(), it) }
+        StatLine(Strings.composerInput(), usage.input)
+        if (usage.showCacheRead) {
+            StatLine(Strings.composerCacheRead(), usage.cacheRead)
+            if (usage.cacheHitRate.isNotEmpty()) {
+                StatLine(Strings.composerCacheRate(), usage.cacheHitRate)
+            }
         }
-        if (showCacheWrite) {
-            StatLine(Strings.composerCacheWrite(), "${formatExactTokens(total.cacheWrite)} tok")
+        if (usage.showCacheWrite) {
+            StatLine(Strings.composerCacheWrite(), usage.cacheWrite)
         }
-        StatLine(Strings.composerOutput(), "${formatExactTokens(total.output)} tok")
-        StatLine(
-            Strings.composerCost(),
-            usage.totalCost?.let { costLabel(it, usage.costEstimated) } ?: "—",
-        )
+        StatLine(Strings.composerOutput(), usage.output)
+        StatLine(Strings.composerCost(), usage.cost.ifEmpty { "—" })
     }
 }
 
-/** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
+/** 各轮明细（中枢已按新在前排好并截断到最近 50 轮）。 */
 @Composable
-private fun TurnsSection(usage: ChatUsage) {
-    val showCacheRead = usage.total.cacheRead > 0
-    val showCacheWrite = usage.total.cacheWrite > 0
-    val firstIndex = maxOf(0, usage.turns.size - 50)
+private fun TurnsSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerPerTurn(), null)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (index in usage.turns.lastIndex downTo firstIndex) {
-            key(index) { TurnRow(index + 1, usage.turns[index], showCacheRead, showCacheWrite) }
+        for (turn in usage.turns) {
+            key(turn.n) { TurnRow(turn) }
         }
     }
 }
 
 @Composable
-private fun ContextSection(
-    usage: ChatUsage,
-    modelLabel: String? = usage.model,
-    supportsAutoCompact: Boolean = true,
-) {
-    val tokens = usage.contextTokens
-    val window = usage.contextWindow
-    val percent = usage.fraction?.let { String.format(java.util.Locale.US, "%.1f%%", it * 100) }
-    UsageSectionHeader(
-        Strings.composerContext(),
-        when {
-            tokens == null -> null
-            window == null -> "${formatTokens(tokens)} tokens"
-            else -> "${formatTokens(tokens)} / ${formatTokens(window)} · $percent"
-        },
-    )
-    val detail = contextNotes(usage, modelLabel, supportsAutoCompact)
+private fun ContextSection(usage: UsageView) {
+    UsageSectionHeader(Strings.composerContext(), usage.context.ifEmpty { null })
+    val detail = contextNotes(usage)
     usage.fraction?.let { fraction ->
         val color = levelColor(usage.level)
         UsageBar(fraction, color)
@@ -351,32 +321,18 @@ internal fun UsageSectionHeader(
     }
 }
 
-/** 费用的写法：估出来的前面加 ≈。 */
-private fun costLabel(usd: Double, estimated: Boolean): String =
-    (if (estimated) "≈" else "") + formatCost(usd)
-
 @Composable
-private fun TurnRow(
-    number: Int,
-    turn: TurnUsage,
-    showCacheRead: Boolean,
-    showCacheWrite: Boolean,
-) {
+private fun TurnRow(turn: UsageTurnView) {
     val colors = MiuixTheme.colorScheme
-    val lang = UiLanguage.current
-    val detail =
-        remember(turn.tokens, showCacheRead, showCacheWrite, lang) {
-            formatTurnTokens(turn.tokens, showCacheRead, showCacheWrite)
-        }
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
-            Strings.composerTurnNumber(number.toString()) +
-                (turn.durationMs?.let { " · ${formatElapsed(it)}" } ?: ""),
-            turn.costUsd?.let { costLabel(it, turn.costEstimated) } ?: "—",
+            Strings.composerTurnNumber(turn.n.toString()) +
+                if (turn.duration.isNotEmpty()) " · ${turn.duration}" else "",
+            turn.cost.ifEmpty { "—" },
         )
-        if (detail.isNotEmpty()) {
+        if (turn.detail.isNotEmpty()) {
             Text(
-                text = detail,
+                text = turn.detail,
                 style =
                     MiuixTheme.textStyles.footnote1.copy(
                         fontSize = 11.5.sp,

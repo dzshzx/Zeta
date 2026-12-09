@@ -45,12 +45,12 @@ type serverForm struct {
 	working                                   bool
 }
 
-var serverTypes = []option{{"http", fixed("HTTP")}, {"sse", fixed("SSE")}, {"stdio", locales.ClaudecfgMcpTypeCommand}}
+var serverTypes = []Option{{"http", fixed("HTTP")}, {"sse", fixed("SSE")}, {"stdio", locales.ClaudecfgMcpTypeCommand}}
 
 func typeName(t string) string {
 	for _, st := range serverTypes {
-		if st.value == t {
-			return st.label()
+		if st.Value == t {
+			return st.Label()
 		}
 	}
 	if t == "ws" {
@@ -227,13 +227,13 @@ func (p *Page) addServerDialog(c *ui.Context) {
 		labels := []string{}
 		selected := 0
 		for i, st := range serverTypes {
-			labels = append(labels, st.label())
-			if st.value == f.typ {
+			labels = append(labels, st.Label())
+			if st.Value == f.typ {
 				selected = i
 			}
 		}
 		labeled(c, locales.ClaudecfgMcpType(), func() {
-			choice(c, "type", locales.ClaudecfgMcpType(), labels, selected, f.working, func(i int) { f.typ = serverTypes[i].value })
+			choice(c, "type", locales.ClaudecfgMcpType(), labels, selected, f.working, func(i int) { f.typ = serverTypes[i].Value })
 		})
 		ui.Column(c).FillWidth().Gap(12).Children(func() {
 			widget.FormField(c, locales.ClaudecfgName(), "", "", func() {

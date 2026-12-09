@@ -8,12 +8,11 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
-import com.dzshzx.zeta.core.TokenCounts
-import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.UsageTurnView
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
@@ -80,29 +79,34 @@ class PromptsCompactShots : ShotTest() {
         // 40 万压缩窗口，Zeta 设了 70%：压缩点 26.6 万
         runtime.conversations.current.core {
             it.copy(
-                // 中枢推来的模型显示名（composer.usage.model），用量弹窗里写它，不写原始 id
-                usageModelLabel = "Opus 5.5",
                 usage =
-                    ChatUsage(
-                        contextTokens = 214_300,
-                        contextWindow = 400_000,
-                        model = "claude-opus-5-5",
+                    UsageView(
+                        fraction = 214_300f / 400_000,
+                        level = ContextLevel.Warning,
+                        context = "214K / 400K · 53.6%",
+                        contextKnown = true,
+                        compactAt = "266K",
+                        compactPercent = 66,
+                        model = "Opus 5.5",
+                        showTotals = true,
+                        showCacheRead = true,
+                        showCacheWrite = true,
+                        cacheHitRate = "95.9%",
+                        input = "1.2K",
+                        cacheRead = "205K",
+                        cacheWrite = "7.2K",
+                        output = "860",
+                        cost = "$0.4100",
+                        turnCount = 1,
                         turns =
                             listOf(
-                                TurnUsage(
-                                    TokenCounts(1200, 860, 205_000, 7_240, 214_300),
-                                    0.41,
-                                    18_200,
+                                UsageTurnView(
+                                    n = 1,
+                                    duration = "18 秒",
+                                    cost = "$0.4100",
+                                    detail = "输入 1.2K · 缓存读 205K (95.9%) · 缓存写 7.2K · 输出 860",
                                 ),
                             ),
-                        autoCompact = true,
-                        compactAt = 266_000,
-                        // 下面几项是核心算好的
-                        total = TokenCounts(1200, 860, 205_000, 7_240, total = 214_300),
-                        totalCost = 0.41,
-                        fraction = 214_300f / 400_000,
-                        compactFraction = 266_000f / 400_000,
-                        level = ContextLevel.Warning,
                     ),
             )
         }

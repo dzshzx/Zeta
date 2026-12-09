@@ -44,13 +44,16 @@ func shouldRetryDefaults(ctx context.Context, err error) bool {
 	return !errors.Is(err, sshlink.ErrPassphraseMissing)
 }
 
-// LocalSettings 是客户端本地存的每台设备的自动压缩、压缩时机、自动标题与默认工作目录。
+// LocalSettings 是客户端本地存的每台设备的自动压缩、压缩时机、自动标题、默认工作目录与跨端共用的预设选项档位。
 type LocalSettings struct {
-	AutoCompact     bool   `json:"autoCompact"`
-	CompactPercent  int    `json:"compactPercent"` // 0 是工具自带默认点（接近上限时）
-	CompactPercents []int  `json:"compactPercents"`
-	AutoTitle       bool   `json:"autoTitle"`
-	Cwd             string `json:"cwd"`
+	AutoCompact       bool    `json:"autoCompact"`
+	CompactPercent    int     `json:"compactPercent"` // 0 是工具自带默认点（接近上限时）
+	CompactPercents   []int   `json:"compactPercents"`
+	CompactWindows    []int64 `json:"compactWindows,omitempty"`
+	AutoCompactLimits []int64 `json:"autoCompactLimits,omitempty"`
+	IdleChoices       []int   `json:"idleChoices,omitempty"`
+	AutoTitle         bool    `json:"autoTitle"`
+	Cwd               string  `json:"cwd"`
 }
 
 // LocalPatch 是修改设备本地偏好的局部参数；nil 字段不改。
@@ -70,11 +73,14 @@ type DeviceDefaults struct {
 // ReadLocal 读取设备 dev 的本地偏好快照。
 func ReadLocal(dev Device, cwd string) LocalSettings {
 	return LocalSettings{
-		AutoCompact:     dev.AutoCompact(),
-		CompactPercent:  dev.CompactPercent(),
-		CompactPercents: CompactPercents,
-		AutoTitle:       dev.AutoTitle(),
-		Cwd:             cwd,
+		AutoCompact:       dev.AutoCompact(),
+		CompactPercent:    dev.CompactPercent(),
+		CompactPercents:   CompactPercents,
+		CompactWindows:    CompactWindows,
+		AutoCompactLimits: AutoCompactLimits,
+		IdleChoices:       IdleChoices,
+		AutoTitle:         dev.AutoTitle(),
+		Cwd:               cwd,
 	}
 }
 

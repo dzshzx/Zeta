@@ -16031,27 +16031,6 @@ object Strings {
     fun setupAgyArtifactReview(): String = catalog.say("setupAgyArtifactReview")
 
     /**
-     * 「每次请你审查」
-     *
-     * Antigravity 产物审查策略 asks-for-review。
-     */
-    fun setupAgyReviewAsk(): String = catalog.say("setupAgyReviewAsk")
-
-    /**
-     * 「由模型自行判断」
-     *
-     * Antigravity 产物审查策略 agent-decides。
-     */
-    fun setupAgyReviewAgent(): String = catalog.say("setupAgyReviewAgent")
-
-    /**
-     * 「不审查，直接继续」
-     *
-     * Antigravity 产物审查策略 always-proceed。
-     */
-    fun setupAgyReviewProceed(): String = catalog.say("setupAgyReviewProceed")
-
-    /**
      * 「使用 Google One AI Credits」
      *
      * Antigravity useG1Credits 开关。

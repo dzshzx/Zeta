@@ -302,6 +302,7 @@ class AgySupportTest {
                             put("conv_id", convId)
                             put("backend", Backends.LOCAL)
                             put("harness", Harnesses.AGY)
+                            put("can_switch_harness", true)
                             put("key", "k-agy")
                             put("connected", true)
                         },
@@ -322,6 +323,7 @@ class AgySupportTest {
                             put("conv_id", convId)
                             put("backend", Backends.LOCAL)
                             put("harness", Harnesses.CLAUDE)
+                            put("can_switch_harness", true)
                             put("key", "k-agy")
                             put("connected", true)
                         },
@@ -370,7 +372,7 @@ class AgySupportTest {
 
             // 中枢推送新工具后才生效，随后重建空白对话沿用该工具
             transport.clearCalls()
-            conv.core { it.copy(harness = Harnesses.AGY) }
+            conv.core { it.copy(harness = Harnesses.AGY, canSwitchHarness = true) }
             assertEquals(Harnesses.AGY, conv.harness)
             conv.setHarness(Harnesses.AGY)
             runtime.host.flushSync()

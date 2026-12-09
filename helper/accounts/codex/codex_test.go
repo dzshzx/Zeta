@@ -221,13 +221,13 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 		t.Fatal("API Key 模式 QueryUsageJSON 应返回错误")
 	}
 
-	// FormatUsageFromRaw + sk- API Key 登录
-	out, err := FormatUsageFromRaw(
+	// FormatUsageAndMetaFromRaw + sk- API Key 登录
+	out, email, plan, err := FormatUsageAndMetaFromRaw(
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@b.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300},"planType":"plus"}}`),
 	)
-	if err != nil || !strings.Contains(string(out), `"ChatGPT Plus"`) {
-		t.Fatalf("FormatUsageFromRaw = %s (%v)", out, err)
+	if err != nil || !strings.Contains(string(out), `"ChatGPT Plus"`) || email != "a@b.com" || plan != "ChatGPT Plus" {
+		t.Fatalf("FormatUsageAndMetaFromRaw = %s email=%q plan=%q (%v)", out, email, plan, err)
 	}
 
 	home2 := t.TempDir()
@@ -443,12 +443,18 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 		t.Fatalf("无槽位 SaveCurrentMeta 回填失败：%+v (%v)", listed2.Current, err)
 	}
 
-	// ExtractUsageMeta 正确规范化套餐名并兼容仅 rateLimits 携带 planType。
-	email, plan := ExtractUsageMeta(
+	// FormatUsageAndMetaFromRaw 正确规范化套餐名并兼容仅 rateLimits 携带 planType。
+	_, email, plan, err := FormatUsageAndMetaFromRaw(
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"from-rpc@example.com","planType":"plus"}}`),
-		json.RawMessage(`{"rateLimits":{"planType":"pro"}}`),
+		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	)
-	if email != "from-rpc@example.com" || plan != "ChatGPT Plus" {
-		t.Fatalf("ExtractUsageMeta = (%q, %q)", email, plan)
+	if err != nil || email != "from-rpc@example.com" || plan != "ChatGPT Plus" {
+		t.Fatalf("FormatUsageAndMetaFromRaw = (%q, %q, %v)", email, plan, err)
+	}
+	if _, email2, plan2, err := FormatUsageAndMetaFromRaw(
+		nil,
+		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
+	); err != nil || email2 != "" || plan2 != "ChatGPT Pro" {
+		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
 }

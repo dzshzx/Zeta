@@ -327,23 +327,24 @@ func TestFindSubagentNestedAndCanonicalID(t *testing.T) {
 	l2Path := filepath.Join(subDir, "agent-"+l2ID+".jsonl")
 	writeClaudeFile(t, l2Path, `{"type":"user","message":{"content":"c"}}`+"\n")
 
+	r := NewAgentTreeReader()
 	// 1. 按嵌套节点的 toolUseId 查找
-	f1, ok, err := FindSubagent(projDir, "toolu_nested", "", []string{rootID})
+	f1, ok, err := r.FindSubagent(projDir, "toolu_nested", "", []string{rootID})
 	if err != nil || !ok || f1.Path != l2Path || f1.Meta.AgentID != l2ID {
 		t.Fatalf("FindSubagent(toolUse) = (%+v, %v, %v)", f1, ok, err)
 	}
 	// 2. 按规范 agentID 作为 toolUse+hint 直开（执行树看板点击路径）
-	f2, ok, err := FindSubagent(projDir, l2ID, l2ID, []string{rootID})
+	f2, ok, err := r.FindSubagent(projDir, l2ID, l2ID, []string{rootID})
 	if err != nil || !ok || f2.Path != l2Path || f2.Meta.AgentID != l2ID || f2.Meta.Description != "Nested Child" {
 		t.Fatalf("FindSubagent(canonical both) = (%+v, %v, %v)", f2, ok, err)
 	}
 	// 3. 仅按规范 agentID 作为 toolUse 查找
-	f3, ok, err := FindSubagent(projDir, l2ID, "", []string{rootID})
+	f3, ok, err := r.FindSubagent(projDir, l2ID, "", []string{rootID})
 	if err != nil || !ok || f3.Path != l2Path || f3.Meta.AgentID != l2ID {
 		t.Fatalf("FindSubagent(canonical toolUse) = (%+v, %v, %v)", f3, ok, err)
 	}
 	// 4. toolUse 与 hint 指向不同调用时不误配
-	if _, ok, err := FindSubagent(projDir, "toolu_other", l2ID, []string{rootID}); err != nil || ok {
+	if _, ok, err := r.FindSubagent(projDir, "toolu_other", l2ID, []string{rootID}); err != nil || ok {
 		t.Fatalf("mismatched toolUse+hint should not match: ok=%v err=%v", ok, err)
 	}
 }
@@ -609,10 +610,10 @@ func TestAgentTreeTransientErrorSettleAndClearBranches(t *testing.T) {
 	assertNodeStatus(s2, serverErrID, sessionproto.AgentNodeFailed)
 	assertNodeStatus(s2, textRetryID, sessionproto.AgentNodeFailed)
 
-	// 包级 FindSubagent 对历史已过静置期的记录也应同步 failed / stopped 终态
-	fPkgFail, ok, err := FindSubagent(projDir, invalidReqID, invalidReqID, []string{rootID})
-	if err != nil || !ok || !fPkgFail.Meta.Failed || fPkgFail.Meta.Finished {
-		t.Fatalf("包级 FindSubagent 应同步 failed 终态：(%+v, %v, %v)", fPkgFail, ok, err)
+	// 真实时钟的 AgentTreeReader 对历史已过静置期的记录也应同步 failed / stopped 终态
+	fRealFail, ok, err := NewAgentTreeReader().FindSubagent(projDir, invalidReqID, invalidReqID, []string{rootID})
+	if err != nil || !ok || !fRealFail.Meta.Failed || fRealFail.Meta.Finished {
+		t.Fatalf("NewAgentTreeReader().FindSubagent 应同步 failed 终态：(%+v, %v, %v)", fRealFail, ok, err)
 	}
 
 	fFail, ok, err := r.FindSubagent(projDir, rateLimitID, rateLimitID, []string{rootID})

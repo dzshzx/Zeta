@@ -61,6 +61,10 @@ data class HubClaudeLocal(
     val compactPercent: Int?,
     val autoTitle: Boolean,
     val cwd: String,
+    val compactPercents: List<Int> = emptyList(),
+    val compactWindows: List<Long> = emptyList(),
+    val autoCompactLimits: List<Long> = emptyList(),
+    val idleChoices: List<Int> = emptyList(),
 )
 
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的单个模型选项（对应 `hub/chat.ModelChoice`）。 */
@@ -199,6 +203,10 @@ internal object HubConfigDecoder {
             compactPercent = wire.compactPercent.takeIf { it in 1..100 },
             autoTitle = wire.autoTitle,
             cwd = wire.cwd,
+            compactPercents = wire.compactPercents.orEmpty(),
+            compactWindows = wire.compactWindows.orEmpty(),
+            autoCompactLimits = wire.autoCompactLimits.orEmpty(),
+            idleChoices = wire.idleChoices.orEmpty(),
         )
 
     fun decodeDeviceDefaults(obj: JsonObject): HubDeviceDefaults {

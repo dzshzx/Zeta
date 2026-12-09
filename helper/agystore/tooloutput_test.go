@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// FindToolOutput 在桥的事件队列上调用，只看 transcript.jsonl 尾部的窗口：窗口前的同名调用不再当候选；
+// FindToolOutputAfter 在桥的事件队列上调用，只看 transcript.jsonl 尾部的窗口：窗口前的同名调用不再当候选；
 // 窗口前发起、窗口里才出结果的调用，不按先后配给窗口里别的调用。
 func TestFindToolOutputReadsOnlyTheTail(t *testing.T) {
 	agyDir := t.TempDir()
@@ -41,11 +41,11 @@ func TestFindToolOutputReadsOnlyTheTail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := FindToolOutput(agyDir, sid, "read_board", "c-board", nil); got != "" {
-		t.Fatalf("窗口前的结果不该读到：%q", got)
+	if got, _, ok := FindToolOutputAfter(agyDir, sid, "read_board", "c-board", nil, 0, nil); ok || got != "" {
+		t.Fatalf("窗口前的结果不该读到：%q (ok=%v)", got, ok)
 	}
-	if got := FindToolOutput(agyDir, sid, "post_message", "c-new", []byte(`{"text":"new"}`)); got != "POSTED NEW" {
-		t.Fatalf("窗口里这一步的输出：%q", got)
+	if got, _, ok := FindToolOutputAfter(agyDir, sid, "post_message", "c-new", []byte(`{"text":"new"}`), 0, nil); !ok || got != "POSTED NEW" {
+		t.Fatalf("窗口里这一步的输出：%q (ok=%v)", got, ok)
 	}
 }
 

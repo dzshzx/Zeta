@@ -217,9 +217,19 @@ class Conversation(
     val harness: String
         get() = if (slots.everOpened) slots.harness else slots.initialHarness
 
-    /** 尚未开始的新对话（无会话号、无消息条目、无运行中进程）可以切换工具。 */
+    /** 可以切换工具：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `can_switch_harness` 为准。 */
     val canSwitchHarness: Boolean
-        get() = sessionId == null && items.isEmpty() && !isProcessAlive && !active
+        get() =
+            !slots.released &&
+                if (slots.everOpened) slots.canSwitchHarness
+                else sessionId == null && items.isEmpty() && !isProcessAlive && !active
+
+    /** 可以改新对话启动项：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `composer.can_edit_launch` 为准。 */
+    val canEditLaunch: Boolean
+        get() =
+            !slots.released &&
+                if (slots.everOpened) slots.canEditLaunch
+                else sessionId == null && items.isEmpty() && !isProcessAlive && !active
 
     /** 打开、登记这个对话用的标识：会话号，新对话还没有会话号时用 [key]。 */
     val openKey: String
@@ -251,10 +261,6 @@ class Conversation(
     /** 当前模型支持的思考强度档位（中枢 `composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>?
         get() = slots.effortLevels
-
-    /** 用量弹窗显示的模型名（中枢 `composer.usage.model` 格式化好的名字，没有时是原始模型 ID）。 */
-    val usageModelLabel: String?
-        get() = slots.usageModelLabel ?: slots.usage.model
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
@@ -291,8 +297,12 @@ class Conversation(
     val effort: String?
         get() = slots.effort
 
-    /** 上下文占用与用量统计（核心算好的）。 */
-    val usage: ChatUsage
+    /** 实际生效的思考强度（中枢 `composer.applied_effort`）；还没有时为 null。 */
+    val appliedEffort: String?
+        get() = slots.appliedEffort
+
+    /** 上下文占用与用量视图（中枢格式化好的）。 */
+    val usage: UsageView
         get() = slots.usage
 
     /** 排队中的消息。 */
@@ -1106,6 +1116,7 @@ class Conversation(
         var reportedModel by mutableStateOf(initial.view.state.reportedModel)
         var composerModel by mutableStateOf(initial.view.state.composerModel)
         var effort by mutableStateOf(initial.view.state.effort)
+        var appliedEffort by mutableStateOf(initial.view.state.appliedEffort)
         var effortLevels by mutableStateOf(initial.view.state.effortLevels)
         var mode by mutableStateOf(initial.view.state.mode)
         var modeLabel by mutableStateOf(initial.view.state.modeLabel)
@@ -1113,7 +1124,8 @@ class Conversation(
         var allowAll by mutableStateOf(initial.view.state.allowAll)
         var commands by mutableStateOf(initial.view.state.commands)
         var usage by mutableStateOf(initial.view.state.usage)
-        var usageModelLabel by mutableStateOf(initial.view.state.usageModelLabel)
+        var canSwitchHarness by mutableStateOf(initial.view.state.canSwitchHarness)
+        var canEditLaunch by mutableStateOf(initial.view.state.canEditLaunch)
         var agent by mutableStateOf(initial.view.state.agent)
         var extraDirs by mutableStateOf(initial.view.state.extraDirs)
         var sandbox by mutableStateOf(initial.view.state.sandbox)
@@ -1182,6 +1194,7 @@ class Conversation(
             setIfChanged(reportedModel, st.reportedModel) { reportedModel = it }
             setIfChanged(composerModel, st.composerModel) { composerModel = it }
             setIfChanged(effort, st.effort) { effort = it }
+            setIfChanged(appliedEffort, st.appliedEffort) { appliedEffort = it }
             setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
             setIfChanged(mode, st.mode) { mode = it }
             setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }
@@ -1189,7 +1202,8 @@ class Conversation(
             setIfChanged(allowAll, st.allowAll) { allowAll = it }
             setIfChanged(commands, st.commands) { commands = it }
             setIfChanged(usage, st.usage) { usage = it }
-            setIfChanged(usageModelLabel, st.usageModelLabel) { usageModelLabel = it }
+            setIfChanged(canSwitchHarness, st.canSwitchHarness) { canSwitchHarness = it }
+            setIfChanged(canEditLaunch, st.canEditLaunch) { canEditLaunch = it }
             setIfChanged(agent, st.agent) { agent = it }
             setIfChanged(extraDirs, st.extraDirs) { extraDirs = it }
             setIfChanged(sandbox, st.sandbox) { sandbox = it }

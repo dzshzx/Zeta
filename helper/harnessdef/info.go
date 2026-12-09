@@ -90,6 +90,11 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		option(AgyToolAlwaysProceed, locales.M("harnessAgyToolPermAlwaysProceed")),
 		option(AgyToolStrict, locales.M("harnessAgyToolPermStrict")),
 	}
+	artifactReviewPols := []sessionproto.HarnessOption{
+		option(AgyReviewAsk, locales.M("harnessAgyReviewAsk")),
+		option(AgyReviewAgent, locales.M("harnessAgyReviewAgent")),
+		option(AgyReviewProceed, locales.M("harnessAgyReviewProceed")),
+	}
 	return sessionproto.HarnessInfo{
 		Name:  a.Name(),
 		Names: sessionproto.HarnessNames{Title: a.DisplayName(), Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy", Provider: "Google"},
@@ -97,17 +102,18 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			RulesDir: ".agents/rules", ConfigDir: "~/.gemini", Settings: "~/.gemini/antigravity-cli/settings.json",
 			Agents: "~/.gemini/config/agents", Skills: "~/.gemini/config/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"},
 			Hooks: "~/.gemini/config/hooks.json", ProjectHooks: ".agents/hooks.json", Sidecars: "~/.gemini/config/config.json"},
-		Login:                 sessionproto.LoginCodeOrURL,
-		Relay:                 sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
-		RuleExample:           "command(git status)",
-		Caps:                  a.Caps().HarnessCaps,
-		PermissionModes:       optionValues(modeOpts),
-		PermissionModeOptions: modeOpts,
-		DefaultMode:           "auto",
-		ModeUnset:             option("", locales.M("harnessModeUnsetMode")),
-		ToolPermissions:       optionValues(toolPermOpts),
-		ToolPermissionOptions: toolPermOpts,
-		ModelEfforts:          []sessionproto.HarnessModelEffort{{Match: "", Levels: []string{"low", "medium", "high", "xhigh"}}},
+		Login:                  sessionproto.LoginCodeOrURL,
+		Relay:                  sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
+		RuleExample:            "command(git status)",
+		Caps:                   a.Caps().HarnessCaps,
+		PermissionModes:        optionValues(modeOpts),
+		PermissionModeOptions:  modeOpts,
+		DefaultMode:            "auto",
+		ModeUnset:              option("", locales.M("harnessModeUnsetMode")),
+		ToolPermissions:        optionValues(toolPermOpts),
+		ToolPermissionOptions:  toolPermOpts,
+		ArtifactReviewPolicies: artifactReviewPols,
+		ModelEfforts:           []sessionproto.HarnessModelEffort{{Match: "", Levels: []string{"low", "medium", "high", "xhigh"}}},
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
 		Tools:      infoTools(a.Tools()),
@@ -121,6 +127,13 @@ const (
 	AgyToolProceedInSandbox = "proceed-in-sandbox"
 	AgyToolAlwaysProceed    = "always-proceed"
 	AgyToolStrict           = "strict"
+)
+
+// Antigravity 的产物审查策略（settings.json 的 artifactReviewPolicy）非空取值。
+const (
+	AgyReviewAsk     = "asks-for-review"
+	AgyReviewAgent   = "agent-decides"
+	AgyReviewProceed = "always-proceed"
 )
 
 // Codex 的自动压缩计数范围（config.toml 的 model_auto_compact_token_limit_scope）非空取值。

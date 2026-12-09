@@ -49,15 +49,15 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	if got := labels(f.page.agentToolList()); len(got) != 1 || got[0] != "跑命令" {
 		t.Errorf("常用工具：%q", got)
 	}
-	if got := agentEfforts(info.Caps.EffortLevels); len(got) != 3 || got[1].value != "low" || got[2].value != "high" {
+	if got := agentEfforts(info.Caps.EffortLevels); len(got) != 3 || got[1].Value != "low" || got[2].Value != "high" {
 		t.Errorf("思考强度选项：%+v", got)
 	}
 }
 
-func labels(list []option) []string {
+func labels(list []Option) []string {
 	out := make([]string, len(list))
 	for i, o := range list {
-		out[i] = o.label()
+		out[i] = o.Label()
 	}
 	return out
 }

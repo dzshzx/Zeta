@@ -1701,5 +1701,3 @@ func (r *AgentTreeReader) FindSubagent(projectsDir, toolUse, hint string, sessio
 	}
 	return found, true, nil
 }
-
-var defaultAgentTreeReader = NewAgentTreeReader()

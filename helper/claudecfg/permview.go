@@ -34,7 +34,7 @@ type RuleView struct {
 }
 
 // ToolView 是一个工具一行。State 是生效的状态（MCP 工具算上整个服务器的设置）；Own 是它自己那条规则，下拉里显示的是它，
-// 改的时候把 Rule 交给 SetToolPermission。
+// 改的时候把 Rule 交给 SetToolPermissionView。
 type ToolView struct {
 	ToolInfo
 	Rule  string    `json:"rule"`
@@ -266,13 +266,4 @@ func (p *permissionSpec) view(s *Store, settings *object, rs Rules, cwd, server 
 		}
 	}
 	return v
-}
-
-// PermissionsView 把规则 rs 摊成页面：cwd 是默认工作目录（列 MCP 服务器用，空是家目录）；server 不空时另算它整体的设置和它的 tools。
-// 不支持工具权限表的引擎返回空视图。
-func (s *Store) PermissionsView(rs Rules, cwd, server string, tools []string) PermissionsView {
-	if s.spec.permissions == nil || !s.spec.Caps().PermissionRules {
-		return emptyPermissionsView()
-	}
-	return s.spec.permissions.view(s, s.lenientSettings(), rs, cwd, server, tools)
 }

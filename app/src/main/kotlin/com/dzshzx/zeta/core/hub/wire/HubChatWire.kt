@@ -17,6 +17,7 @@ internal data class ChatWire(
     val backend: String = "",
     val session: String = "",
     val harness: String = "",
+    @SerialName("can_switch_harness") val canSwitchHarness: Boolean = false,
     val title: String = "",
     val cwd: String = "",
     val opening: Boolean = false,
@@ -46,10 +47,9 @@ internal data class ChatWire(
     @SerialName("last_activity") val lastActivity: Long = 0L,
     val recalled: ConvMessageWire? = null,
     val items: List<ItemsChangeWire>? = null,
-    // 10 个可省略大字段（OptionalField 三态语义）
+    // 9 个可省略大字段（OptionalField 三态语义）
     val commands: OptionalField<List<SlashCommandWire>?> = OptionalField.Absent,
     val composer: OptionalField<ComposerWire?> = OptionalField.Absent,
-    @SerialName("raw_usage") val rawUsage: OptionalField<JsonObject?> = OptionalField.Absent,
     val tasks: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     val todos: OptionalField<List<TodoWire>?> = OptionalField.Absent,
     val artifacts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
@@ -158,7 +158,41 @@ internal data class ComposerModelMenuWire(
     val older: List<ComposerChoiceWire>? = null,
 )
 
-@Serializable internal data class ComposerUsageSummaryWire(val model: String = "")
+@Serializable
+internal data class ComposerTurnWire(
+    val n: Int = 0,
+    val duration: String = "",
+    val cost: String = "",
+    val detail: String = "",
+)
+
+@Serializable
+internal data class ComposerUsageWire(
+    val fraction: Float? = null,
+    val level: String = "",
+    val context: String = "",
+    @SerialName("context_known") val contextKnown: Boolean = false,
+    @SerialName("context_estimated") val contextEstimated: Boolean = false,
+    @SerialName("auto_compact_off") val autoCompactOff: Boolean = false,
+    @SerialName("compact_at") val compactAt: String = "",
+    @SerialName("compact_percent") val compactPercent: Int? = null,
+    val compactions: Int = 0,
+    val model: String = "",
+    @SerialName("applied_effort") val appliedEffort: String = "",
+    @SerialName("show_totals") val showTotals: Boolean = false,
+    @SerialName("show_cache_read") val showCacheRead: Boolean = false,
+    @SerialName("show_cache_write") val showCacheWrite: Boolean = false,
+    @SerialName("cache_hit_rate") val cacheHitRate: String = "",
+    val input: String = "",
+    @SerialName("cache_read") val cacheRead: String = "",
+    @SerialName("cache_write") val cacheWrite: String = "",
+    val output: String = "",
+    val cost: String = "",
+    @SerialName("cost_partial") val costPartial: Boolean = false,
+    val earlier: Boolean = false,
+    @SerialName("turn_count") val turnCount: Int = 0,
+    val turns: List<ComposerTurnWire>? = null,
+)
 
 @Serializable
 internal data class ComposerQueuedPreviewWire(val uuid: String = "", val preview: String = "")
@@ -167,15 +201,17 @@ internal data class ComposerQueuedPreviewWire(val uuid: String = "", val preview
 internal data class ComposerWire(
     val model: ComposerModelMenuWire? = null,
     val effort: String = "",
+    @SerialName("applied_effort") val appliedEffort: String = "",
     @SerialName("effort_levels") val effortLevels: List<String>? = null,
     val mode: String = "",
     @SerialName("mode_label") val modeLabel: String = "",
     val modes: List<ComposerChoiceWire>? = null,
     @SerialName("allow_all") val allowAll: AllowAllWire? = null,
-    val usage: ComposerUsageSummaryWire? = null,
+    val usage: ComposerUsageWire? = null,
     val agent: String = "",
     @SerialName("extra_dirs") val extraDirs: List<String>? = null,
     val sandbox: Boolean = false,
+    @SerialName("can_edit_launch") val canEditLaunch: Boolean = false,
     val steering: Boolean = false,
     val queued: List<ComposerQueuedPreviewWire>? = null,
 )

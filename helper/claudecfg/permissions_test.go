@@ -50,41 +50,53 @@ func TestToolStates(t *testing.T) {
 	if McpServerName("claude.ai Google Drive") != "mcp__claude_ai_Google_Drive" {
 		t.Error(McpServerName("claude.ai Google Drive"))
 	}
-	ch := rs.Bulk(PermissionGroup{Tools: []string{"Bash", "WebFetch", "Read"}}, true)
+	ch := claudePermissions.bulk(rs, PermissionGroup{Tools: []string{"Bash", "WebFetch", "Read"}}, true)
 	if !slices.Equal(ch.Remove, []Rule{{Deny, "WebFetch"}, {Ask, "Bash"}}) ||
 		!slices.Equal(ch.Add, []Rule{{Allow, "Bash"}, {Allow, "WebFetch"}, {Allow, "Read"}}) {
 		t.Errorf("bulk %+v", ch)
 	}
-	if ch := rs.Bulk(PermissionGroup{Server: "gh"}, false); !slices.Equal(ch.Remove, []Rule{{Allow, "mcp__gh"}}) || len(ch.Add) != 1 {
+	if ch := claudePermissions.bulk(rs, PermissionGroup{Server: "gh"}, false); !slices.Equal(ch.Remove, []Rule{{Allow, "mcp__gh"}}) || len(ch.Add) != 1 {
 		t.Errorf("server bulk %+v", ch)
 	}
+}
+
+func rulesOfView(v PermissionsView) Rules {
+	out := make(Rules, len(v.Rules))
+	for i, r := range v.Rules {
+		out[i] = r.Rule
+	}
+	return out
 }
 
 func TestPermissionEditsKeepOtherSettings(t *testing.T) {
 	home, c := newHost(t)
 	path := filepath.Join(home, ".claude", "settings.json")
 	write(t, path, "{\n  \"permissions\": {\n    \"defaultMode\": \"plan\",\n    \"allow\": [\"Bash(ls:*)\", 7]\n  },\n  \"model\": \"opus\"\n}\n")
-	rs, err := c.SetToolPermission("Task", Deny)
+	v, err := c.SetToolPermissionView(PermissionsQuery{}, "Task", Deny)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(rs.Of(Deny), []string{"Agent"}) {
-		t.Errorf("deny %v", rs)
+	if !slices.Equal(rulesOfView(v).Of(Deny), []string{"Agent"}) {
+		t.Errorf("deny %v", v.Rules)
 	}
-	if rs, err = c.AddPermissionRule(Rule{Ask, "Bash(ls:*)"}); err != nil || len(rs.Of(Allow)) != 0 || len(rs.Of(Ask)) != 1 {
-		t.Errorf("move rule %v %v", rs, err)
+	if v, err = c.AddPermissionRuleView(PermissionsQuery{ExpectedVersion: v.Version}, Rule{Ask, "Bash(ls:*)"}); err != nil || len(rulesOfView(v).Of(Allow)) != 0 || len(rulesOfView(v).Of(Ask)) != 1 {
+		t.Errorf("move rule %v %v", v.Rules, err)
 	}
-	if rs, err = c.ReplacePermissionRule(Rule{Ask, "Bash(ls:*)"}, Rule{Ask, "Bash(ls -la:*)"}); err != nil || rs.Of(Ask)[0] != "Bash(ls -la:*)" {
-		t.Errorf("replace %v %v", rs, err)
+	staleVer := v.Version
+	if v, err = c.ReplacePermissionRuleView(PermissionsQuery{ExpectedVersion: v.Version}, Rule{Ask, "Bash(ls:*)"}, Rule{Ask, "Bash(ls -la:*)"}); err != nil || rulesOfView(v).Of(Ask)[0] != "Bash(ls -la:*)" {
+		t.Errorf("replace %v %v", v.Rules, err)
 	}
-	if _, err = c.ReplacePermissionRule(Rule{Ask, "gone"}, Rule{Ask, "x"}); err == nil {
+	if _, err = c.ReplacePermissionRuleView(PermissionsQuery{ExpectedVersion: staleVer}, Rule{Ask, "Bash(ls -la:*)"}, Rule{Ask, "Bash(ls:*)"}); err == nil {
+		t.Error("stale ExpectedVersion should fail")
+	}
+	if _, err = c.ReplacePermissionRuleView(PermissionsQuery{}, Rule{Ask, "gone"}, Rule{Ask, "x"}); err == nil {
 		t.Error("replacing a missing rule")
 	}
-	if _, err = c.AddPermissionRule(Rule{Allow, "Bash("}); err == nil {
+	if _, err = c.AddPermissionRuleView(PermissionsQuery{}, Rule{Allow, "Bash("}); err == nil {
 		t.Error("malformed rule accepted")
 	}
-	if rs, err = c.SetGroupPermission(BuiltinGroup(), false); err != nil || !slices.Contains(rs.Of(Deny), "Bash") || len(rs.Of(Ask)) != 0 {
-		t.Errorf("bulk %v %v", rs, err)
+	if v, err = c.SetGroupPermissionView(PermissionsQuery{ExpectedVersion: v.Version}, BuiltinGroup(), false); err != nil || !slices.Contains(rulesOfView(v).Of(Deny), "Bash") || len(rulesOfView(v).Of(Ask)) != 0 {
+		t.Errorf("bulk %v %v", v.Rules, err)
 	}
 	got := read(t, path)
 	// 不认识的值（7）、defaultMode、别的键和顺序原样；原来有的表删空了留着 []
@@ -92,8 +104,11 @@ func TestPermissionEditsKeepOtherSettings(t *testing.T) {
 		!strings.Contains(got, "\"ask\": []") || !strings.HasSuffix(got, "\n  },\n  \"model\": \"opus\"\n}\n") {
 		t.Errorf("settings:\n%s", got)
 	}
+	if v, err = c.RemovePermissionRuleView(PermissionsQuery{ExpectedVersion: v.Version}, Rule{Deny, "Agent"}); err != nil || slices.Contains(rulesOfView(v).Of(Deny), "Agent") {
+		t.Errorf("remove rule %v %v", v.Rules, err)
+	}
 	write(t, path, `{"permissions":"bad"}`)
-	if _, err := c.SetToolPermission("Bash", Allow); err == nil || !strings.Contains(err.Error(), "permissions 不是对象") {
+	if _, err := c.SetToolPermissionView(PermissionsQuery{}, "Bash", Allow); err == nil || !strings.Contains(err.Error(), "permissions 不是对象") {
 		t.Errorf("bad permissions: %v", err)
 	}
 }
@@ -179,49 +194,51 @@ func runPermissionContract(t *testing.T, tc permissionContractCase) {
 	s := New(home).ForHarness(tc.harness)
 
 	for _, bad := range tc.badRules {
-		if _, err := s.AddPermissionRule(Rule{Allow, bad}); err == nil {
+		if _, err := s.AddPermissionRuleView(PermissionsQuery{}, Rule{Allow, bad}); err == nil {
 			t.Errorf("非法规则 %q 被接受", bad)
 		}
 	}
 
-	rs := applyPermissionContractMutations(t, s, tc)
-	assertPermissionContractView(t, s, rs, home, tc)
+	applyPermissionContractMutations(t, s, tc)
+	assertPermissionContractView(t, s, home, tc)
 
 	// 整组关闭内置工具不影响 MCP 规则
-	rs, err := s.SetGroupPermission(tc.builtinGroup, false)
+	v, err := s.SetGroupPermissionView(PermissionsQuery{}, tc.builtinGroup, false)
 	if err != nil {
-		t.Fatalf("SetGroupPermission(disable): %v", err)
+		t.Fatalf("SetGroupPermissionView(disable): %v", err)
 	}
+	rs := rulesOfView(v)
 	if !slices.Contains(rs.Of(Deny), tc.expectedDeny) || !slices.Contains(rs.Of(Allow), tc.serverRule) {
 		t.Fatalf("bulk disable 后规则异常: %+v", rs)
 	}
 }
 
-func applyPermissionContractMutations(t *testing.T, s *Store, tc permissionContractCase) Rules {
+func applyPermissionContractMutations(t *testing.T, s *Store, tc permissionContractCase) {
 	t.Helper()
-	if _, err := s.AddPermissionRule(Rule{Allow, tc.specificRule}); err != nil {
-		t.Fatalf("AddPermissionRule(%q): %v", tc.specificRule, err)
+	if _, err := s.AddPermissionRuleView(PermissionsQuery{}, Rule{Allow, tc.specificRule}); err != nil {
+		t.Fatalf("AddPermissionRuleView(%q): %v", tc.specificRule, err)
 	}
-	rs, err := s.SetToolPermission(tc.wholeToolArg, Allow)
+	v, err := s.SetToolPermissionView(PermissionsQuery{}, tc.wholeToolArg, Allow)
 	if err != nil {
-		t.Fatalf("SetToolPermission(%q): %v", tc.wholeToolArg, err)
+		t.Fatalf("SetToolPermissionView(%q): %v", tc.wholeToolArg, err)
 	}
-	if !slices.Contains(rs.Of(Allow), tc.wholeToolRule) {
-		t.Fatalf("allow 缺少 %q: %+v", tc.wholeToolRule, rs)
+	if !slices.Contains(rulesOfView(v).Of(Allow), tc.wholeToolRule) {
+		t.Fatalf("allow 缺少 %q: %+v", tc.wholeToolRule, v.Rules)
 	}
-	if _, err = s.SetToolPermission(tc.serverRule, Allow); err != nil {
-		t.Fatalf("SetToolPermission(%q): %v", tc.serverRule, err)
+	if _, err = s.SetToolPermissionView(PermissionsQuery{}, tc.serverRule, Allow); err != nil {
+		t.Fatalf("SetToolPermissionView(%q): %v", tc.serverRule, err)
 	}
-	rs, err = s.AddPermissionRule(Rule{Deny, tc.serverToolDel})
-	if err != nil {
-		t.Fatalf("AddPermissionRule(%q): %v", tc.serverToolDel, err)
+	if _, err = s.AddPermissionRuleView(PermissionsQuery{}, Rule{Deny, tc.serverToolDel}); err != nil {
+		t.Fatalf("AddPermissionRuleView(%q): %v", tc.serverToolDel, err)
 	}
-	return rs
 }
 
-func assertPermissionContractView(t *testing.T, s *Store, rs Rules, home string, tc permissionContractCase) {
+func assertPermissionContractView(t *testing.T, s *Store, home string, tc permissionContractCase) {
 	t.Helper()
-	v := s.PermissionsView(rs, home, "gh", []string{"list", "delete"})
+	v, err := s.ReadPermissionsView(PermissionsQuery{Cwd: home, Server: "gh", Tools: []string{"list", "delete"}})
+	if err != nil {
+		t.Fatalf("ReadPermissionsView(gh): %v", err)
+	}
 	if len(v.Builtin) != tc.builtinCount || !v.Builtin[len(v.Builtin)-1].More {
 		t.Fatalf("builtin len=%d, last=%+v", len(v.Builtin), v.Builtin[len(v.Builtin)-1])
 	}
@@ -241,12 +258,18 @@ func assertPermissionContractView(t *testing.T, s *Store, rs Rules, home string,
 	}
 
 	// 不在配置里的服务器（例如手机端 phone）也能计算 Focus 与批量切换
-	phone := s.PermissionsView(Rules{{Deny, tc.phoneToolDel}}, home, "phone", []string{"screen"})
+	phone, err := s.AddPermissionRuleView(PermissionsQuery{Cwd: home, Server: "phone", Tools: []string{"screen"}}, Rule{Deny, tc.phoneToolDel})
+	if err != nil {
+		t.Fatalf("AddPermissionRuleView(phone): %v", err)
+	}
 	if f := phone.Focus; f == nil || f.Rule != tc.phoneRule || f.Scope != "" || f.State.Behavior != "" || len(f.Bulk.Enable.Remove) != 1 {
 		t.Fatalf("phone focus = %+v", phone.Focus)
 	}
-	if s.PermissionsView(nil, home, "", nil).Focus != nil {
-		t.Error("未指定 server 时 Focus 应为 nil")
+	if _, err := s.RemovePermissionRuleView(PermissionsQuery{ExpectedVersion: phone.Version}, Rule{Deny, tc.phoneToolDel}); err != nil {
+		t.Fatalf("RemovePermissionRuleView(phone): %v", err)
+	}
+	if empty, err := s.ReadPermissionsView(PermissionsQuery{Cwd: home}); err != nil || empty.Focus != nil {
+		t.Errorf("未指定 server 时 Focus 应为 nil：focus=%+v err=%v", empty.Focus, err)
 	}
 }
 
@@ -322,8 +345,14 @@ func TestDefaults(t *testing.T) {
 // 工具权限页的说明是 Zeta 自己写的，按发请求的客户端的语言写；出错是 *locales.Error，由核心按连接的语言出字。
 func TestPermissionsViewInClientLanguage(t *testing.T) {
 	home := t.TempDir()
-	en := New(home).In("en").PermissionsView(nil, "", "", nil)
-	zh := New(home).PermissionsView(nil, "", "", nil)
+	en, err := New(home).In("en").ReadPermissionsView(PermissionsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zh, err := New(home).ReadPermissionsView(PermissionsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if en.Builtin[0].Name != "Bash" || en.Builtin[0].Label != "Run commands" || zh.Builtin[0].Label != "运行命令" {
 		t.Fatalf("英文 %+v，中文 %+v", en.Builtin[0], zh.Builtin[0])
 	}
@@ -337,7 +366,10 @@ func TestPermissionsViewInClientLanguage(t *testing.T) {
 
 func TestAgyBuiltinToolLabelsHaveNoClaudeWording(t *testing.T) {
 	home := t.TempDir()
-	view := New(home).ForHarness("agy").PermissionsView(nil, "", "", nil)
+	view, err := New(home).ForHarness("agy").ReadPermissionsView(PermissionsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tool := range view.Builtin {
 		for _, forbidden := range []string{"Bash", "Write", "旧名 Task"} {
 			if strings.Contains(tool.Label, forbidden) {

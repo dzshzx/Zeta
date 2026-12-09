@@ -540,13 +540,9 @@ func resolveSessionContext(agyDir, sessionID string, steps []rawStep) (home, cwd
 	return home, cmp.Or(metaCwd, dbCwd, stepCwd)
 }
 
-// NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
-// 配的服务器名切（mcpnames.go）；对不上已知服务器名的，恰好分得出两段才切，否则原样留着。
-func NormalizeMCPToolName(name string) string {
-	return NormalizeMCPToolNameFor(name, "", "")
-}
-
-// NormalizeMCPToolNameFor 在家目录 home 和工作区 cwd 的有效 MCP 配置范围（用户级、启用插件、工作区插件）内规范化 MCP 工具名。
+// NormalizeMCPToolNameFor 在家目录 home 和工作区 cwd 的有效 MCP 配置范围（用户级、启用插件、工作区插件）内，
+// 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按配置的服务器名切（mcpnames.go）；
+// 对不上已知服务器名的，恰好分得出两段才切，否则原样留着。
 func NormalizeMCPToolNameFor(name, home, cwd string) string {
 	return (&mcpNameResolver{home: home, cwd: cwd}).normalizeMCP(name)
 }

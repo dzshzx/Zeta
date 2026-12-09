@@ -169,7 +169,7 @@ func (s MediaStep) Match(toolName, callID string, rawInput json.RawMessage) Call
 }
 
 // FindMediaSteps 在会话记录里找 media 字段指到 names（logs/media 下的文件名）里某个文件的各步工具结果，从旧到新。
-// 它在桥的事件队列上调用，要找的是刚写入磁盘的图，那几步就在记录末尾：只读文件尾部窗口 toolOutputTailBytes（同 FindToolOutput）；
+// 它在桥的事件队列上调用，要找的是刚写入磁盘的图，那几步就在记录末尾：只读文件尾部窗口 toolOutputTailBytes（同 FindToolOutputAfter）；
 // 找到的步骤里有调用的入参被截断时，再到 transcript_full.jsonl 的尾部窗口里补全。
 // 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。记录行还没写上的文件不在结果里。
 func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {

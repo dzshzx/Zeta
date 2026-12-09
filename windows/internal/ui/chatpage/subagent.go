@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -198,7 +199,7 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 		facts = append(facts, locales.SubagentModel(a.modelDisplayName(p, meta.Model)))
 	}
 	if meta.Effort != "" {
-		facts = append(facts, locales.SubagentEffort(effortLabel(meta.Effort)))
+		facts = append(facts, locales.SubagentEffort(claudecfg.EffortLabel(meta.Effort)))
 	}
 	if s.ToolUses > 0 {
 		facts = append(facts, locales.SubagentToolUses(s.ToolUses))

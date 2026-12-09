@@ -1,10 +1,5 @@
 import SwiftUI
 
-private struct AgySettingsUpdateParams: Encodable, Sendable {
-    let harness: String
-    let patch: AgySettingsPatch
-}
-
 /// 保存整页草稿：带上打开（或上次保存）时读到的设置，核心只写改过的字段。
 struct AgySettingsSaveParams: Encodable, Sendable {
     let harness: String
@@ -47,14 +42,6 @@ struct ConfigCalls {
 
     func agySettings() async throws -> AgySettings {
         try await get("config.agy.settings.read", as: AgySettings.self)
-    }
-
-    func updateAgySettings(_ patch: AgySettingsPatch) async throws -> AgySettings {
-        try await model.device(
-            backend,
-            "config.agy.settings.update",
-            params: AgySettingsUpdateParams(harness: harness, patch: patch),
-            as: AgySettings.self)
     }
 
     func saveAgySettings(base: AgySettings, draft: AgySettingsDraft) async throws -> AgySettings {
@@ -184,13 +171,54 @@ enum ConfigLabels {
         return String(format: "%.2f MiB", Double(bytes) / Double(1 << 20))
     }
 
-    /// 完整模型 ID 写成人看的名字（claude-opus-5-5 → Opus 5.5，[1m] 加 (1M)），别名原样（同 hub/chat.ReadableModel）。
+    private static let knownModelNames: [String: String] = [
+        "fable": "Fable",
+        "opus": "Opus",
+        "sonnet": "Sonnet",
+        "haiku": "Haiku",
+        "flash_lite": "Flash Lite",
+        "flash": "Flash",
+        "pro": "Pro",
+        "gpt-5.4": "GPT-5.4",
+        "gpt-5.3-codex": "GPT-5.3 Codex",
+        "gpt-5.2-codex": "GPT-5.2 Codex"
+    ]
+
+    /// 完整模型 ID、历史型号与内置别名写成人看的名字（claude-opus-5-5 → Opus 5.5，-thinking 加 (Thinking)，[1m] 加 (1M)），
+    /// 认不出的原样返回（同 hub/chat.ReadableModel）。
     static func readableModel(_ id: String) -> String {
-        guard let match = id.wholeMatch(of: /claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?/) else { return id }
-        let family = String(match.1)
-        let version = String(match.2).replacingOccurrences(of: "-", with: ".")
-        var name = family.prefix(1).uppercased() + String(family.dropFirst()) + " " + version
-        if match.3 != nil { name += " (1M)" }
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.hasSuffix("-thinking") {
+            let base = String(trimmed.dropLast("-thinking".count))
+            if !base.isEmpty, let name = readableClaudeModel(base) {
+                return name + " (Thinking)"
+            }
+        }
+        if let name = readableClaudeModel(trimmed) {
+            return name
+        }
+        return knownModelNames[trimmed.lowercased()] ?? trimmed
+    }
+
+    private static func readableClaudeModel(_ id: String) -> String? {
+        let series: String
+        let version: String
+        let has1M: Bool
+        if let match = id.wholeMatch(of: /claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?/) {
+            series = String(match.1)
+            version = String(match.2)
+            has1M = match.3 != nil
+        } else if let match = id.wholeMatch(of: /claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?/) {
+            version = String(match.1)
+            series = String(match.2)
+            has1M = match.3 != nil
+        } else {
+            return nil
+        }
+        var name = series.prefix(1).uppercased() + String(series.dropFirst())
+            + " " + version.replacingOccurrences(of: "-", with: ".")
+        if has1M { name += " (1M)" }
         return name
     }
 

@@ -24,8 +24,8 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 
-/** 「闲置超时」可选的几档（分钟），0 是不自动结束。 */
-private val IdleChoices = listOf(5, 10, 30, 60, 120, 0)
+/** 「闲置超时」兜底可选的几档（分钟），0 是不自动结束；优先用中枢下发的 `local.idleChoices`。 */
+private val DefaultIdleChoices = listOf(5, 10, 30, 60, 120, 0)
 
 internal fun idleLabel(minutes: Int): String =
     if (minutes == 0) Strings.settingsIdleNever() else NotifyRules.cooldownText(minutes)
@@ -70,8 +70,16 @@ internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String?
         )
         return
     }
+    val base =
+        deviceSettings
+            .claudeLocal(backend)
+            .idleChoices
+            .filter { it >= 0 }
+            .ifEmpty {
+                DefaultIdleChoices
+            }
     // 存着的值不在几档里时（比如在别的客户端上设的）也列出来，免得显示成别的
-    val choices = IdleChoices + listOfNotNull(current?.takeIf { it !in IdleChoices })
+    val choices = base + listOfNotNull(current?.takeIf { it !in base })
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
         summary = if (current != null) null else hostError ?: Strings.commonReading(),

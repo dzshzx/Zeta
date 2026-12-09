@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -184,19 +185,19 @@ func effortChoiceRow(l *widget.List, key, title string, allowed []string, curren
 			selected = 0
 		}
 	}
-	for _, lv := range effortLevels {
-		if !slices.Contains(allowed, lv.value) {
+	for _, lv := range EffortLevels {
+		if !slices.Contains(allowed, lv.Value) {
 			continue
 		}
-		if lv.value == current {
+		if lv.Value == current {
 			selected = len(values)
 		}
-		values = append(values, lv.value)
-		labels = append(labels, lv.label())
+		values = append(values, lv.Value)
+		labels = append(labels, lv.Label())
 	}
 	if current != "" && selected < 0 {
 		values = append(values, current)
-		labels = append(labels, effortLabel(current))
+		labels = append(labels, EffortLabel(current))
 		selected = len(values) - 1
 	}
 	if len(values) == 0 {
@@ -392,7 +393,7 @@ func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, p
 	labels := []string{defaultLabel}
 	selected := 0
 	for i, v := range values {
-		labels = append(labels, formatTokens(v))
+		labels = append(labels, usage.FormatTokens(v))
 		if v == current {
 			selected = i + 1
 		}
@@ -409,13 +410,13 @@ func (p *Page) tokenChoiceRow(l *widget.List, key, title, defaultLabel string, p
 }
 
 func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), compactWindows, d.CompactWindow, disabled, func(tokens int64) {
+	p.tokenChoiceRow(l, "context-window", locales.ClaudecfgContextWindow(), locales.ClaudecfgContextWindowModel(), cfg.CompactWindows, d.CompactWindow, disabled, func(tokens int64) {
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return p.opts.Core.SetCompactWindow(ctx, tokens) })
 	})
 }
 
 func (p *Page) autoCompactLimitRows(l *widget.List, d coreapi.Defaults, disabled bool) {
-	p.tokenChoiceRow(l, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactLimitDefault(), autoCompactLimits, d.AutoCompactTokenLimit, disabled, func(tokens int64) {
+	p.tokenChoiceRow(l, "auto-compact-limit", locales.ClaudecfgAutoCompactLimit(), locales.ClaudecfgAutoCompactLimitDefault(), cfg.AutoCompactLimits, d.AutoCompactTokenLimit, disabled, func(tokens int64) {
 		scope := d.AutoCompactTokenLimitScope
 		if tokens == 0 {
 			scope = ""
@@ -449,15 +450,15 @@ func effortSummary(ec cfg.EffortConfig, name string) string {
 			rest = row.Value
 			continue
 		}
-		parts = append(parts, locales.ClaudecfgEffortModelLevel(row.Title, effortLabel(row.Value)))
+		parts = append(parts, locales.ClaudecfgEffortModelLevel(row.Title, EffortLabel(row.Value)))
 	}
 	switch {
 	case len(parts) == 0 && rest == "":
 		return locales.ClaudecfgEffortUnset(name)
 	case len(parts) == 0:
-		return effortLabel(rest)
+		return EffortLabel(rest)
 	case rest != "":
-		parts = append(parts, locales.ClaudecfgEffortModelLevel(locales.ClaudecfgEffortOtherModels(), effortLabel(rest)))
+		parts = append(parts, locales.ClaudecfgEffortModelLevel(locales.ClaudecfgEffortOtherModels(), EffortLabel(rest)))
 	}
 	return strings.Join(parts, locales.ClaudecfgCommaSeparator())
 }
@@ -530,7 +531,7 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 // idleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
 func (p *Page) idleRow(l *widget.List) {
 	c := l.Context()
-	points := slices.Clone(idleChoices)
+	points := slices.Clone(cfg.IdleChoices)
 	selected := -1
 	if p.idle != nil {
 		if !slices.Contains(points, *p.idle) {
@@ -578,7 +579,7 @@ func effortMenuLabels(followLabel string, levels []string) []string {
 	labels := make([]string, 0, len(levels)+1)
 	labels = append(labels, followLabel)
 	for _, v := range levels {
-		labels = append(labels, effortLabel(v))
+		labels = append(labels, EffortLabel(v))
 	}
 	return labels
 }

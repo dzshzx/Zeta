@@ -3053,6 +3053,27 @@ object CoreStrings {
     fun harnessAgyToolPermStrict(): String = catalog.say("harnessAgyToolPermStrict")
 
     /**
+     * 「每次请你审查」
+     *
+     * Antigravity 产物审查策略（artifactReviewPolicy=asks-for-review）：每次产物都请用户审查。
+     */
+    fun harnessAgyReviewAsk(): String = catalog.say("harnessAgyReviewAsk")
+
+    /**
+     * 「由模型自行判断」
+     *
+     * Antigravity 产物审查策略（artifactReviewPolicy=agent-decides）：由模型自行判断是否请求审查。
+     */
+    fun harnessAgyReviewAgent(): String = catalog.say("harnessAgyReviewAgent")
+
+    /**
+     * 「不审查，直接继续」
+     *
+     * Antigravity 产物审查策略（artifactReviewPolicy=always-proceed）：不请求审查，直接继续执行。
+     */
+    fun harnessAgyReviewProceed(): String = catalog.say("harnessAgyReviewProceed")
+
+    /**
      * 「全量上下文」
      *
      * Codex 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文 token 计数。

@@ -691,14 +691,6 @@ func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
 	return hostlink.Session{}, false
 }
 
-// LookupSession 先在本地已知会话里查找 backend 上的 id；未命中且设备连接可用时，向该台核心发 sessions.lookup 核对。
-func (h *Hub) LookupSession(ctx context.Context, backend, id string) (hostlink.Session, bool, error) {
-	if s, ok := h.Session(backend, id); ok {
-		return s, true, nil
-	}
-	return LookupRemoteSession(ctx, h.Remote(backend), backend, id)
-}
-
 // LookupRemoteSession 经已取到的远端核心句柄 r 向 backend 发起 sessions.lookup 查询单个会话 id，供界面后台 goroutine 调用。
 func LookupRemoteSession(ctx context.Context, r *Remote, backend, id string) (hostlink.Session, bool, error) {
 	if r == nil || backend == "" || id == "" {

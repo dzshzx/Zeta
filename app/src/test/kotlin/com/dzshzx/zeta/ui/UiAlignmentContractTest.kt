@@ -30,13 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
@@ -464,8 +464,12 @@ class UiAlignmentContractTest : ShotTest() {
             Scaffold {
                 UsageDialog(
                     visible = true,
-                    usage = ChatUsage(contextTokens = 10_000, contextWindow = 200_000),
-                    skippedHistory = 0,
+                    usage =
+                        UsageView(
+                            fraction = 0.05f,
+                            context = "10K / 200K · 5.0%",
+                            contextKnown = true,
+                        ),
                     canCompact = true,
                     onCompact = {},
                     onDismissRequest = {},

@@ -53,7 +53,7 @@ internal fun ConversationLaunchDialog(
     val accounts = LocalAccounts.current
     val desc = Harnesses.desc(conversation.harness)
     val sandboxable = desc.caps.sandbox
-    val visible = open && available && conversation.canSwitchHarness
+    val visible = open && available && conversation.canEditLaunch
     var availableAgents by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(visible, conversation.backend, conversation.harness) {
         if (!visible || desc.agentsDir.isBlank()) {

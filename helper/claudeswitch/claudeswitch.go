@@ -1,5 +1,5 @@
-// Package claudeswitch：本机多个 claude.ai 账号与非账号目标之间冷切换，同一时间只用一个。命令行 claude-switch（Run）
-// 和 Zeta 的核心都调这里的接口：Switcher.Status 读状态，Switch 换号，Add 加号，Remove 删号。
+// Package claudeswitch：本机多个 claude.ai 账号与非账号目标之间冷切换，同一时间只用一个。
+// Zeta 的核心与命令行经 Switcher 接口调用：Status 读状态，Switch 换号，Add 加号，Remove 删号。
 //
 // 名字的写法见 account.Valid。account.Default（claude）总能用作目标；别的账号先 Add，之后在 accounts.json 里
 // 有记录或在状态目录里有存档就能换到。Add 一个名字时：在用的登录还没记过，就把它记成这个名字，不改登录；否则在用的号照常
@@ -107,22 +107,21 @@ func (e *BusyError) Error() string {
 	return "还有 Claude Code 进程在跑，先全部退出再换号：\n  " + strings.Join(lines, "\n  ")
 }
 
-// failure 是其余的拒绝或错误：msg 是给人看的说明，code 是命令行的退出码，kind 不为空时 errors.Is 认得出它（ErrNotFound）。
+// failure 是其余的拒绝或错误：msg 是给人看的说明，kind 不为空时 errors.Is 认得出它（ErrNotFound）。
 type failure struct {
 	msg  string
-	code int
 	kind error
 }
 
 func (f *failure) Error() string { return f.msg }
 func (f *failure) Unwrap() error { return f.kind }
 
-func fail(code int, format string, args ...any) error {
-	return &failure{msg: fmt.Sprintf(format, args...), code: code}
+func fail(format string, args ...any) error {
+	return &failure{msg: fmt.Sprintf(format, args...)}
 }
 
 func notFound(format string, args ...any) error {
-	return &failure{msg: fmt.Sprintf(format, args...), code: 2, kind: ErrNotFound}
+	return &failure{msg: fmt.Sprintf(format, args...), kind: ErrNotFound}
 }
 
 // Switcher 在 Home 下换号。方法都在调用的 goroutine 里做完，不打印东西；可以并发调用（同一个 Home 上改登录状态的
@@ -133,8 +132,6 @@ type Switcher struct {
 	LockTimeout time.Duration
 	WriteJSON   func(path string, data any, mode os.FileMode) error
 	Proc        string
-	// DataDir 是 CLI 切换日志的数据目录；为空时按 acctlog.DataDir(Home) 定位。
-	DataDir string
 }
 
 // New 返回操作 home 的 Switcher。
@@ -153,7 +150,7 @@ func (s *Switcher) proc() string {
 func (s *Switcher) running(home string) ([]Process, error) {
 	found, err := claudeProcesses(s.proc(), home)
 	if err != nil {
-		return nil, fail(2, "读不了 %s，确认不了有没有 Claude Code 在跑，未改动：%v", s.proc(), err)
+		return nil, fail("读不了 %s，确认不了有没有 Claude Code 在跑，未改动：%v", s.proc(), err)
 	}
 	return found, nil
 }
@@ -196,7 +193,7 @@ func targetNames(p paths) ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fail(2, "读不了 %s：%v", p.targets, err)
+		return nil, fail("读不了 %s：%v", p.targets, err)
 	}
 	var names []string
 	for _, entry := range entries {
@@ -219,14 +216,14 @@ func readJSON(path string) (*object, error) {
 		return newObject(), nil
 	}
 	if err != nil {
-		return nil, fail(2, "读不了 %s：%v", path, err)
+		return nil, fail("读不了 %s：%v", path, err)
 	}
 	o, err := parseObject(data)
 	if errors.Is(err, errNotObject) {
-		return nil, fail(2, "%s 不是 JSON 对象", path)
+		return nil, fail("%s 不是 JSON 对象", path)
 	}
 	if err != nil {
-		return nil, fail(2, "读不了 %s：%v", path, err)
+		return nil, fail("读不了 %s：%v", path, err)
 	}
 	return o, nil
 }
@@ -320,7 +317,7 @@ func accountNames(p paths, recorded *object) ([]string, error) {
 	add(account.Current(p.home))
 	entries, err := os.ReadDir(p.state)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fail(2, "读不了 %s：%v", p.state, err)
+		return nil, fail("读不了 %s：%v", p.state, err)
 	}
 	for _, entry := range entries {
 		if name, ok := strings.CutSuffix(entry.Name(), ".json"); ok && entry.Type().IsRegular() {
@@ -348,7 +345,7 @@ func knownAccounts(p paths) (*object, []string, error) {
 		}
 		config, err := slot.child("config")
 		if err != nil {
-			return nil, nil, fail(2, "%s 的 config 不是 JSON 对象", p.slot(name))
+			return nil, nil, fail("%s 的 config 不是 JSON 对象", p.slot(name))
 		}
 		if uuid := accountUUID(config); uuid != "" {
 			setUUID(known, name, uuid)
@@ -369,12 +366,12 @@ func (pt part) MarshalJSON() ([]byte, error) {
 // unidentified：有跟账号走的凭据却没有账号身份时认不出是哪个号，拒绝，免得这些凭据被丢掉或载错。
 func unidentified(where string, pt part) error {
 	if pt.credentials.len() > 0 && accountUUID(pt.config) == "" {
-		return fail(1, "%s 有登录令牌，但没有账号身份，认不出是哪个号，未改动；先手工核对这个文件", where)
+		return fail("%s 有登录令牌，但没有账号身份，认不出是哪个号，未改动；先手工核对这个文件", where)
 	}
 	return nil
 }
 
-// liveAccount 是在用的号；未登录为空串。没记过的登录先归切换记录里还没记过的当前号，adding 时再归 target（claude-switch add）。
+// liveAccount 是在用的号；未登录为空串。没记过的登录先归切换记录里还没记过的当前号，adding 时再归 target（Switcher.Add）。
 func liveAccount(p paths, config, known *object, target string, adding bool) (string, error) {
 	uuid := accountUUID(config)
 	if uuid == "" {
@@ -394,7 +391,7 @@ func liveAccount(p paths, config, known *object, target string, adding bool) (st
 	if listed == "" {
 		listed = "还没有"
 	}
-	return "", fail(1, "在用的账号（%s）不在已记过的账号里（%s），未改动。"+
+	return "", fail("在用的账号（%s）不在已记过的账号里（%s），未改动。"+
 		"如果是用 /login 换了号，先在 claude 里 /logout 再运行 claude-switch %s；"+
 		"如果是有意登录了一个新账号，运行 claude-switch add <账号名> 把它记下",
 		whoIs(config), listed, target)
@@ -439,11 +436,11 @@ func parkedPart(p paths, target string) (part, error) {
 	}
 	credentials, err := slot.child("credentials")
 	if err != nil {
-		return part{}, fail(2, "%s 的 credentials 不是 JSON 对象", p.slot(target))
+		return part{}, fail("%s 的 credentials 不是 JSON 对象", p.slot(target))
 	}
 	config, err := slot.child("config")
 	if err != nil {
-		return part{}, fail(2, "%s 的 config 不是 JSON 对象", p.slot(target))
+		return part{}, fail("%s 的 config 不是 JSON 对象", p.slot(target))
 	}
 	return part{credentials: credentials, config: config}, nil
 }
@@ -454,14 +451,14 @@ func checkTarget(p paths, target string, adding bool, known *object, names []str
 	_, recorded := known.get(target)
 	switch {
 	case p.isTarget(target) && adding:
-		return fail(2, "%s 是非账号目标（%s），不能再当账号名，未改动", target, p.settings(target))
+		return fail("%s 是非账号目标（%s），不能再当账号名，未改动", target, p.settings(target))
 	case p.isTarget(target) && (recorded || exists(p.slot(target))):
-		return fail(2, "%s 既是账号又是非账号目标（%s），未改动；给其中一个改个名字", target, p.settings(target))
+		return fail("%s 既是账号又是非账号目标（%s），未改动；给其中一个改个名字", target, p.settings(target))
 	case p.isTarget(target):
 		_, err := readJSON(p.settings(target))
 		return err
 	case adding && slices.Contains(names, target):
-		return fail(2, "已经有叫 %s 的账号，未改动；换到它用 claude-switch %s", target, target)
+		return fail("已经有叫 %s 的账号，未改动；换到它用 claude-switch %s", target, target)
 	case !adding && !slices.Contains(names, target):
 		return notFound("没有叫 %s 的账号或非账号目标，未改动；加新账号用 claude-switch add %s", target, target)
 	}
@@ -622,7 +619,7 @@ func (s *Switcher) locked(locks []lockDir, run func() error) error {
 			continue
 		}
 		if !time.Now().Before(deadline) {
-			return fail(2, "%s 一直被占用：有 Claude Code 拿着它，或拿着它的进程刚结束（%v 没更新才算过期）；稍后再试", l.path, l.stale)
+			return fail("%s 一直被占用：有 Claude Code 拿着它，或拿着它的进程刚结束（%v 没更新才算过期）；稍后再试", l.path, l.stale)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -663,7 +660,7 @@ func (s *Switcher) Switch(name string) (Result, error) {
 // Add 加一个账号 name：在用的登录还没记过时把它记成 name，不改登录；否则在用的号存档并退出登录，之后登录的号记成 name。
 func (s *Switcher) Add(name string) (Result, error) {
 	if !account.Valid(name) {
-		return Result{}, fail(2, "%q 不能当账号名，未改动", name)
+		return Result{}, fail("%q 不能当账号名，未改动", name)
 	}
 	return s.switchTo(newPaths(s.Home), name, true)
 }
@@ -693,7 +690,7 @@ func (s *Switcher) switchTo(p paths, target string, adding bool) (Result, error)
 			return s.relabel(p, pl)
 		}
 		if exists(p.pending) {
-			return fail(1, "%s", interrupted(p))
+			return fail("%s", interrupted(p))
 		}
 		before = account.Current(p.home)
 		if pl, err = makePlan(p, target, adding); err != nil {

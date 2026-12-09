@@ -244,6 +244,8 @@ data class HarnessDesc(
     val toolPermissions: List<String> = emptyList(),
     /** 结构化默认工具放行选项（含本地化叫法）；缺失时回退 [toolPermissions] */
     val toolPermissionOptions: List<HarnessOption> = emptyList(),
+    /** Antigravity 产物审查策略选项 */
+    val artifactReviewPolicies: List<HarnessOption> = emptyList(),
     /** 自动压缩计数范围的非空选项（只有 [HarnessCaps.autoCompactLimit] 的工具有） */
     val autoCompactLimitScopes: List<HarnessOption> = emptyList(),
     /** 正交权限模型的审批策略与沙箱模式选项（Codex CLI） */
@@ -350,6 +352,7 @@ data class HarnessDesc(
                 defaultMode = wire.defaultMode,
                 toolPermissions = wire.toolPermissions.orEmpty(),
                 toolPermissionOptions = optionsOf(wire.toolPermissionOptions),
+                artifactReviewPolicies = optionsOf(wire.artifactReviewPolicies),
                 autoCompactLimitScopes = optionsOf(wire.autoCompactLimitScopes),
                 approvalPolicies = optionsOf(wire.approvalPolicies),
                 sandboxModes = optionsOf(wire.sandboxModes),
