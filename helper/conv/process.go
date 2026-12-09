@@ -370,11 +370,7 @@ func (c *Conversation) closeProcess(end bool) {
 	p.dropUnanswered()
 	c.abortRewind(errClosed.Msg)
 	if end {
-		key := p.link.Key()
 		p.link.Stop()
-		if key != "" && c.deps.Coord.PhoneHostExited != nil {
-			c.deps.Coord.PhoneHostExited(key)
-		}
 	} else {
 		p.link.Leave()
 	}
@@ -423,9 +419,6 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()
-	if key := p.link.Key(); key != "" && c.deps.Coord.PhoneHostExited != nil {
-		c.deps.Coord.PhoneHostExited(key)
-	}
 	if e.Reason == host.ReasonReleased || e.Reason == host.ReasonHeldElsewhere {
 		c.handedAway(e.Reason == host.ReasonReleased)
 		return

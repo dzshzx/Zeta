@@ -33,9 +33,8 @@ type Service struct {
 	loop        Loop
 	requireHash bool
 
-	state         *coreapi.AccountList
-	login         *Login // 正在进行的登录，见 login.go
-	onLoginActive func(bool)
+	state *coreapi.AccountList
+	login *Login // 正在进行的登录，见 login.go
 	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事时清掉。
 	// 只在 login 为空时写入，所以 login 有值时 saved 必为空。
 	saved string
@@ -62,20 +61,6 @@ func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, qu
 		quota.onLogin = s.loginSaved
 	}
 	return s
-}
-
-// SetOnLoginActive 设置登录进行中状态变化时的回调（在主线程调用）。
-func (s *Service) SetOnLoginActive(fn func(bool)) {
-	s.onLoginActive = fn
-}
-
-func (s *Service) setLogin(l *Login) {
-	was := s.login != nil
-	s.login = l
-	now := s.login != nil
-	if was != now && s.onLoginActive != nil {
-		s.onLoginActive(now)
-	}
 }
 
 // setState 收下读到的账号（界面线程上），告诉额度在用的是不是中转、在用的登录结束了没有。

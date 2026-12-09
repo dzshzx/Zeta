@@ -14,6 +14,7 @@ type PhoneBinding struct {
 	HostKey   string
 	SessionID string
 	Harness   string
+	MessageID string // 对话最近一条回复消息号，随 phone.call 惰性带给手机提供端推进控件编号
 	Conv      string // 仅当指定提供端客户端同时持有该对话时非空
 	DeniedAll bool
 	Denied    map[string]bool
@@ -146,6 +147,7 @@ func (m *Manager) LookupByHostKey(hostKey string, providerClient int) (PhoneBind
 				HostKey:   hostKey,
 				SessionID: c.session,
 				Harness:   c.harness,
+				MessageID: c.lastReply,
 				DeniedAll: c.deniedAllPhone,
 				Denied:    maps.Clone(c.deniedPhone),
 			}

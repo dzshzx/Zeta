@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -288,7 +287,21 @@ func TestPhoneHubCallerDisconnectPushesCancel(t *testing.T) {
 }
 
 func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
-	hub := New(Options{ZetaName: "zeta"})
+	hub := New(Options{
+		ZetaName: "zeta",
+		Lookup: func(hostKey string, _ int) (conv.PhoneBinding, bool) {
+			if hostKey == "hk-win" {
+				return conv.PhoneBinding{
+					ConvKey:   "c2",
+					HostKey:   "hk-win",
+					SessionID: "sess-win",
+					Harness:   "claude",
+					MessageID: "msg-42",
+				}, true
+			}
+			return conv.PhoneBinding{}, false
+		},
+	})
 	var mux core.Mux
 	mux.Handle("phone.", hub)
 	p, _, _ := startTestCore(t, &mux, time.Minute)
@@ -297,7 +310,7 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	provider.send(t, map[string]any{"id": "r1", "method": "phone.register", "tools": []any{}})
 	provider.readMap(t)
 
-	// 先通过一次成功的 phone.call 为 hk-win 登记手机工具使用，再验证未持有该对话时也能收到 reply_started。
+	// 模拟 Windows 端持有对话、Android 提供端未持有该对话：phone.call 惰性附带 message_id 且省略 conv 字段
 	caller := dialTestCore(t, p)
 	caller.send(t, map[string]any{
 		"id":         "c1",
@@ -307,8 +320,11 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 		"message":    map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "screen"}},
 	})
 	callPush := provider.readMap(t)
-	if callPush["type"] != "phone.call" {
-		t.Fatalf("expected phone.call, got %v", callPush)
+	if callPush["type"] != "phone.call" || callPush["conv_key"] != "c2" || callPush["message_id"] != "msg-42" {
+		t.Fatalf("expected phone.call with message_id msg-42, got %v", callPush)
+	}
+	if _, hasConv := callPush["conv"]; hasConv {
+		t.Fatalf("provider does not hold conv, should omit conv field: %v", callPush)
 	}
 	provider.send(t, map[string]any{
 		"id":         "rep1",
@@ -318,23 +334,6 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	})
 	provider.readMap(t)
 	caller.readMap(t)
-
-	// 模拟 Windows 端持有对话（clientID=999），Android 提供端未持有该对话
-	hub.OnReplyStarted(conv.PhoneHostEvent{
-		ConvKey:   "c2",
-		HostKey:   "hk-win",
-		SessionID: "sess-win",
-		Harness:   "claude",
-		MessageID: "msg-42",
-		Holders:   map[int]string{999: "win-conv-1"},
-	})
-	push := provider.readMap(t)
-	if push["type"] != "phone.reply_started" || push["conv_key"] != "c2" || push["message_id"] != "msg-42" {
-		t.Fatalf("unexpected reply_started push: %v", push)
-	}
-	if _, hasConv := push["conv"]; hasConv {
-		t.Fatalf("provider does not hold conv, should omit conv field: %v", push)
-	}
 
 	hub.OnCancel(conv.PhoneHostEvent{
 		ConvKey:   "c2",
@@ -346,98 +345,5 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	cancelPush := provider.readMap(t)
 	if cancelPush["type"] != "phone.cancel" || cancelPush["conv_key"] != "c2" {
 		t.Fatalf("unexpected cancel push: %v", cancelPush)
-	}
-}
-
-func TestPhoneHubReplyStartedGatedByUsedHostsAndHandover(t *testing.T) {
-	var syncedHost string
-	var syncedClients []string
-	hub := New(Options{
-		ZetaName: "zeta",
-		SyncHostClients: func(hostKey string, clients []string) {
-			syncedHost = hostKey
-			syncedClients = append([]string(nil), clients...)
-		},
-	})
-	var mux core.Mux
-	mux.Handle("phone.", hub)
-	p, _, _ := startTestCore(t, &mux, time.Minute)
-
-	provider := dialTestCore(t, p)
-	provider.send(t, map[string]any{"id": "r1", "method": "phone.register", "tools": []any{}})
-	provider.readMap(t)
-
-	// 未调用过手机工具的托管进程（含子代理）不转发 reply_started；用紧随其后的 OnCancel 作为栅栏断言。
-	hub.OnReplyStarted(conv.PhoneHostEvent{ConvKey: "c1", HostKey: "hk-unused", MessageID: "m0"})
-	hub.OnCancel(conv.PhoneHostEvent{ConvKey: "c1", HostKey: "hk-unused"})
-	if msg := provider.readMap(t); msg["type"] != "phone.cancel" {
-		t.Fatalf("expected unused host reply_started to be suppressed, got %v", msg)
-	}
-
-	// 同一 host 下分别用空 client_key 与具名 client_key 发起调用。
-	caller := dialTestCore(t, p)
-	for i, ck := range []string{"", "sub-1"} {
-		caller.send(t, map[string]any{
-			"id":         fmt.Sprintf("c%d", i),
-			"method":     "phone.call",
-			"host":       "zeta/hk-used",
-			"client_key": ck,
-			"message":    map[string]any{"jsonrpc": "2.0", "id": i + 1, "method": "tools/call", "params": map[string]any{"name": "screen"}},
-		})
-		cp := provider.readMap(t)
-		provider.send(t, map[string]any{
-			"id":         fmt.Sprintf("rep%d", i),
-			"method":     "phone.reply",
-			"request_id": cp["request_id"],
-			"response":   map[string]any{"jsonrpc": "2.0", "id": i + 1, "result": map[string]any{}},
-		})
-		provider.readMap(t)
-		caller.readMap(t)
-	}
-	if syncedHost != "hk-used" || len(syncedClients) != 2 {
-		t.Fatalf("expected 2 synced clients for hk-used, got host=%q clients=%v", syncedHost, syncedClients)
-	}
-
-	// 关闭一个 client_key 后，仍保留另一个，reply_started 照常转发。
-	caller.send(t, map[string]any{"id": "cl1", "method": "phone.client_closed", "host": "zeta/hk-used", "client_key": "sub-1"})
-	caller.readMap(t)
-	provider.readMap(t) // phone.client_closed
-
-	hub.OnReplyStarted(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used", MessageID: "m1"})
-	if msg := provider.readMap(t); msg["type"] != "phone.reply_started" || msg["message_id"] != "m1" {
-		t.Fatalf("expected reply_started while empty client_key still active, got %v", msg)
-	}
-
-	// 模拟 core.handover：新 Hub 通过 AdoptHosted 恢复剩余的空 client_key 登记。
-	hub2 := New(Options{ZetaName: "zeta"})
-	hub2.AdoptHosted([]conv.Hosted{{Key: "hk-used", PhoneClients: syncedClients}})
-	var mux2 core.Mux
-	mux2.Handle("phone.", hub2)
-	p2, _, _ := startTestCore(t, &mux2, time.Minute)
-	prov2 := dialTestCore(t, p2)
-	prov2.send(t, map[string]any{"id": "r2", "method": "phone.register", "tools": []any{}})
-	prov2.readMap(t)
-
-	hub2.OnReplyStarted(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used", MessageID: "m2"})
-	if msg := prov2.readMap(t); msg["type"] != "phone.reply_started" || msg["message_id"] != "m2" {
-		t.Fatalf("expected reply_started after AdoptHosted handover, got %v", msg)
-	}
-
-	// 托管进程退出后清理登记，不再转发。
-	hub2.OnHostExited("hk-used")
-	hub2.OnReplyStarted(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used", MessageID: "m3"})
-	hub2.OnCancel(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used"})
-	if msg := prov2.readMap(t); msg["type"] != "phone.cancel" {
-		t.Fatalf("expected reply_started suppressed after OnHostExited, got %v", msg)
-	}
-
-	// 原 Hub 关掉最后一个空 client_key 后同样停止转发。
-	caller.send(t, map[string]any{"id": "cl2", "method": "phone.client_closed", "host": "zeta/hk-used", "client_key": ""})
-	caller.readMap(t)
-	provider.readMap(t) // phone.client_closed
-	hub.OnReplyStarted(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used", MessageID: "m4"})
-	hub.OnCancel(conv.PhoneHostEvent{ConvKey: "c2", HostKey: "hk-used"})
-	if msg := provider.readMap(t); msg["type"] != "phone.cancel" {
-		t.Fatalf("expected reply_started suppressed after all clients closed, got %v", msg)
 	}
 }

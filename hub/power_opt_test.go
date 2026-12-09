@@ -118,23 +118,10 @@ func TestTrackRunningActivityGhostEntryReapedWhenActivityClears(t *testing.T) {
 	}
 }
 
-// TestSilentPausesAndResumesQuotaWatchRespectingLogin 验证息屏静默时非登录态暂停 quota.watch，
-// 退出静默补订；OAuth 登录进行中进入静默不退订。
-func TestSilentPausesAndResumesQuotaWatchRespectingLogin(t *testing.T) {
+// TestSilentPausesAndResumesQuotaWatch 验证息屏静默时暂停 quota.watch，退出静默补订。
+func TestSilentPausesAndResumesQuotaWatch(t *testing.T) {
 	f := newChatFixture(t)
-	h, id := f.hub, f.id
-	f.devices.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-			if c.Method == "accounts.list" {
-				return json.RawMessage(`{"accounts":[],"blockers":[]}`), nil
-			}
-			if c.Method == "accounts.login_start" {
-				return json.RawMessage(`{"url":"https://example.test/oauth","id":"login-1"}`), nil
-			}
-			return nil, nil
-		})
-	}
+	h := f.hub
 	h.Start()
 	h.NewChat()
 	link := f.link()
@@ -159,7 +146,7 @@ func TestSilentPausesAndResumesQuotaWatchRespectingLogin(t *testing.T) {
 	waitWatch(true, 1)
 	afterInit := len(link.QuotaWatches())
 
-	// 进入息屏静默（非登录态）：退订 quota.watch=false
+	// 进入息屏静默：退订 quota.watch=false
 	h.SetSilent(true)
 	waitWatch(false, afterInit+1)
 	afterPause := len(link.QuotaWatches())
@@ -167,29 +154,48 @@ func TestSilentPausesAndResumesQuotaWatchRespectingLogin(t *testing.T) {
 	// 退出息屏静默：补订 quota.watch=true
 	h.SetSilent(false)
 	waitWatch(true, afterPause+1)
-	afterResume := len(link.QuotaWatches())
+}
 
-	// 开始 OAuth 登录后进入息屏静默：必须保持订阅不发 watch=false
-	r := h.Remote(id)
-	if r == nil {
-		t.Fatal("预期拿到 Remote")
+// TestAwayParksIdleForegroundAndReattachesOnReturn 验证退后台后闲置前台对话在宽限期满后释放远端句柄并关闭空闲连接，
+// 回前台时沿用原 convID 无缝重接。
+func TestAwayParksIdleForegroundAndReattachesOnReturn(t *testing.T) {
+	f := newChatFixture(t)
+	h := f.hub
+	h.awayParkDelay = 30 * time.Millisecond
+	h.Start()
+	fgID := h.OpenSession(hostlink.Session{Backend: f.id, ID: "sid-fg-idle", Cwd: "/w"})
+	link := f.link()
+	if link == nil || link.Closed() {
+		t.Fatal("预期前台对话打开后连接处于存活状态")
 	}
-	r.AccountsFor("claude").StartLogin()
+
+	h.SetAway(true)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, ok := r.AccountsFor("claude").Login(); ok {
+		if link.Closed() {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, ok := r.AccountsFor("claude").Login(); !ok {
-		t.Fatal("预期 StartLogin 进入登录态")
+	if !link.Closed() {
+		t.Fatal("退后台宽限期满后闲置前台对话应释放远端句柄并关闭空闲连接")
 	}
-	h.SetSilent(true)
-	time.Sleep(60 * time.Millisecond)
-	for _, w := range link.QuotaWatches()[afterResume:] {
-		if v, _ := w.Params["watch"].(bool); !v {
-			t.Fatalf("OAuth 登录进行中进入静默不应退订 quota.watch，收到 %+v", link.QuotaWatches()[afterResume:])
+	if h.ForegroundID() != fgID {
+		t.Fatalf("释放远端句柄后应保留前台条目 convID=%q，实际 %q", fgID, h.ForegroundID())
+	}
+
+	// 回到前台：沿用同一 convID 无缝重接
+	h.SetAway(false)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		ch := h.Conv(fgID)
+		if ch != nil && ch.Conv != nil && !ch.Opening {
+			break
 		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ch := h.Conv(fgID)
+	if ch == nil || ch.Conv == nil || ch.Opening {
+		t.Fatalf("回前台后应沿用原 convID 无缝重接，实际 %+v", ch)
 	}
 }

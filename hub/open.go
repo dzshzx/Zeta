@@ -235,6 +235,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	e.keepAlive = e.keepAlive || req.keepAlive
 	e.closeWhenIdle = req.closeWhenIdle
 	e.fromActivity = req.fromActivity
+	e.awayDetached = false
 	e.setUnattended(req.unattended)
 	e.lastIdent = cmp.Or(sess.ID, req.key, e.lastIdent)
 	e.touchUrgent(h.convs)
@@ -545,6 +546,7 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	e.keyOnly = !wasForeground && s.ID == "" && key != ""
 	e.checkCwd = wasForeground && s.ID == "" && key == ""
 	e.status = convOpening
+	e.awayDetached = false
 	e.problem = nil
 	e.cwdProblem = nil
 	e.touchUrgent(h.convs)
