@@ -150,7 +150,7 @@ type Session struct {
 }
 
 // Chat 是一条活跃对话的投影（前台与后台共用）。Items 是按游标切片的条目增量：Full 时第一项是整份，界面依次套上。
-// 8 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、Composer、Commands、RawQueued）
+// 9 个可省略大字段（Prompts、Tasks、Todos、Artifacts、Swarm、AgentTree、Composer、Commands、RawQueued）
 // 统一使用 OptionalField + omitzero：全量快照与发生变更时显式写出（清空写出 [] 或 null），未变化时从 JSON 中省略。
 type Chat struct {
 	ConvID           string                                `json:"conv_id,omitempty"`
