@@ -282,18 +282,6 @@ func (w QuotaWindow) LabelIn(locale string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(locale, w.Label)
 }
 
-// Percent 是已用的百分数，四舍五入取整（避免 0.29*100 浮点截断成 28）。
-func (w QuotaWindow) Percent() int {
-	pct := math.Round(w.Used * 100)
-	if math.IsNaN(pct) || pct <= 0 {
-		return 0
-	}
-	if pct >= float64(math.MaxInt) {
-		return math.MaxInt
-	}
-	return int(pct)
-}
-
 // PercentText 是界面上显示的已用百分数（不带百分号），按上游读数精度取小数位，见 FormatPercent。
 func (w QuotaWindow) PercentText() string { return FormatPercent(w.Used*100, w.Step) }
 
@@ -301,21 +289,21 @@ func (w QuotaWindow) PercentText() string { return FormatPercent(w.Used*100, w.S
 // 连续浮点或不知道精度（step 为 0）时取 2 位。
 func percentDigits(step float64) int {
 	if !(step > 0) || math.IsInf(step, 0) {
-		return maxpercentDigits
+		return maxPercentDigits
 	}
-	for d := range maxpercentDigits {
+	for d := range maxPercentDigits {
 		scaled := step * math.Pow10(d)
 		if math.Abs(scaled-math.Round(scaled)) < 1e-9 {
 			return d
 		}
 	}
-	return maxpercentDigits
+	return maxPercentDigits
 }
 
-const maxpercentDigits = 2
+const maxPercentDigits = 2
 
-// RoundPercent 把百分数 pct 按读数精度 step 四舍五入到 percentDigits 位小数；NaN 与负数为 0。
-func RoundPercent(pct, step float64) float64 {
+// roundPercent 把百分数 pct 按读数精度 step 四舍五入到 percentDigits 位小数；NaN 与负数为 0。
+func roundPercent(pct, step float64) float64 {
 	if math.IsNaN(pct) || pct <= 0 {
 		return 0
 	}
@@ -323,14 +311,11 @@ func RoundPercent(pct, step float64) float64 {
 	return math.Round(pct*scale) / scale
 }
 
-// FormatPercent 是百分数 pct 的显示文字（不带百分号）：按 RoundPercent 取位后去掉末尾的 0，整数不带小数点
+// FormatPercent 是百分数 pct 的显示文字（不带百分号）：按 roundPercent 取位后去掉末尾的 0，整数不带小数点
 // （精度 0.1 的 12.0 显示 12，连续浮点的 99.5538 显示 99.55）。
 func FormatPercent(pct, step float64) string {
-	s := strconv.FormatFloat(RoundPercent(pct, step), 'f', percentDigits(step), 64)
-	if strings.Contains(s, ".") {
-		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	}
-	return s
+	// 值已按位数舍入，最短表示自然没有末尾的 0。
+	return strconv.FormatFloat(roundPercent(pct, step), 'f', -1, 64)
 }
 
 // QuotaExtra 是额外用量（超出套餐后按量付费或积分余额），金额按 Currency 的最小单位计（默认 2 位小数；DecimalPlaces 给定精度）。

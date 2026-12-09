@@ -100,7 +100,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 			t.Fatalf("Active 标记错误：default=%v spark=%v", snap.Windows[1].Active, snap.Windows[4].Active)
 		}
 		h, ok := toCoreAPISnapshot(t, snap).Headline()
-		if !ok || h.Kind != "weekly_all" || h.Scope != "" || h.Percent() != 25 {
+		if !ok || h.Kind != "weekly_all" || h.Scope != "" || h.PercentText() != "25" {
 			t.Fatalf("Headline 被非默认桶抢占：%+v (ok=%v)", h, ok)
 		}
 	}
@@ -198,7 +198,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 	if err != nil || stored == nil || len(stored.Windows) != 4 {
 		t.Fatalf("Get: %+v (%v)", stored, err)
 	}
-	if h, ok := toCoreAPISnapshot(t, *stored).Headline(); !ok || h.Kind != "weekly_all" || h.Scope != "" || h.Percent() != 30 {
+	if h, ok := toCoreAPISnapshot(t, *stored).Headline(); !ok || h.Kind != "weekly_all" || h.Scope != "" || h.PercentText() != "30" {
 		t.Fatalf("Headline 应保持默认桶周限：%+v (ok=%v)", h, ok)
 	}
 

@@ -16,15 +16,15 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     let fingerprint: String
     let off: Bool
     private let rawKey: String?
-    /// 在用的中转名；used 是最要紧的额度窗口用了百分之几（按上游读数精度最多 2 位小数），没有时是 -1。
+    /// 在用的中转名；used 是最要紧的额度窗口已用百分数的显示文字（不带百分号，中枢按读数精度写好），没有时为空。
     let relay: String
-    let used: Double
+    let used: String
     let claudeRelay: String?
-    let claudeUsed: Double?
+    let claudeUsed: String?
     let agyRelay: String?
-    let agyUsed: Double?
+    let agyUsed: String?
     let codexRelay: String?
-    let codexUsed: Double?
+    let codexUsed: String?
     private let rawDefaultHarness: String?
 
     enum CodingKeys: String, CodingKey {
@@ -61,13 +61,13 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
             Harness.codex: (codexRelay, codexUsed)
         ]
         let (relayName, usedShare) = fields[harness] ?? (nil, nil)
-        return Self.formatHint(relay: relayName ?? "", used: usedShare ?? -1)
+        return Self.formatHint(relay: relayName ?? "", used: usedShare ?? "")
     }
 
-    private static func formatHint(relay: String, used: Double) -> String {
+    private static func formatHint(relay: String, used: String) -> String {
         if !relay.isEmpty { return String(localized: "中转 \(relay)") }
-        guard used >= 0 else { return "" }
-        let shown = (used / 100).formatted(.percent.precision(.fractionLength(0...2)))
+        guard !used.isEmpty else { return "" }
+        let shown = used + "%"
         return String(localized: "已用 \(shown)")
     }
 }

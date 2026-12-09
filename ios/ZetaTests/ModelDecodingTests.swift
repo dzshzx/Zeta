@@ -299,14 +299,15 @@ struct ModelDecodingTests {
         let json = #"""
             {"id":"d1","name":"dev","custom_name":"","original":"dev","target":"u@h","home":"/home/u",
              "default_cwd":"/home/u","via":"ssh","hostname":"h","fingerprint":"fp","off":false,
-             "relay":"oai","used":-1,"claude_relay":"","claude_used":42,
-             "agy_relay":"","agy_used":-1,"codex_relay":"oai","codex_used":35,
+             "relay":"oai","used":"","claude_relay":"","claude_used":"42.5",
+             "agy_relay":"","agy_used":"","codex_relay":"oai","codex_used":"35",
              "default_harness":"codex"}
             """#
         let dev = try JSONDecoder().decode(DeviceInfo.self, from: Data(json.utf8))
         #expect(dev.defaultHarness == Harness.codex)
         #expect(dev.codexRelay == "oai")
-        #expect(dev.codexUsed == 35)
+        #expect(dev.codexUsed == "35")
+        #expect(dev.hint(for: Harness.claude).contains("42.5%"))
         #expect(dev.hint(for: Harness.codex).contains("oai"))
         #expect(!dev.hint(for: Harness.claude).isEmpty)
         #expect(dev.hint(for: Harness.agy).isEmpty)

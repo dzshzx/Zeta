@@ -299,7 +299,7 @@ func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 		{Kind: "weekly_all", Group: "weekly", Used: 0.12},
 		{Kind: "weekly_scoped", Group: "weekly", Scope: "Fable", Used: 0.10},
 	}}
-	if h, ok := claude.Headline(); !ok || h.Kind != "weekly_all" || h.Percent() != 12 {
+	if h, ok := claude.Headline(); !ok || h.Kind != "weekly_all" || h.PercentText() != "12" {
 		t.Fatalf("Claude 头条应取全部模型周限：%+v %v", h, ok)
 	}
 
@@ -310,7 +310,7 @@ func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 		{Kind: "weekly_scoped", Group: "weekly", Scope: "Claude / GPT", Used: 0.50, Active: true},
 		{Kind: "session_scoped", Group: "session", Scope: "Claude / GPT", Used: 0},
 	}}
-	if h, ok := agy.Headline(); !ok || h.Scope != "Gemini" || h.Group != "weekly" || h.Percent() != 19 {
+	if h, ok := agy.Headline(); !ok || h.Scope != "Gemini" || h.Group != "weekly" || h.PercentText() != "19" {
 		t.Fatalf("Antigravity 头条应取 Gemini 周限：%+v %v", h, ok)
 	}
 
@@ -324,7 +324,7 @@ func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 	if after.Windows[0].Active {
 		t.Fatalf("过期窗口的 Active 应被清除：%+v", after.Windows[0])
 	}
-	if h, ok := after.Headline(); !ok || h.Scope != "B" || h.Percent() != 40 {
+	if h, ok := after.Headline(); !ok || h.Scope != "B" || h.PercentText() != "40" {
 		t.Fatalf("过期后头条应落到剩余非零窗口：%+v %v", h, ok)
 	}
 }
