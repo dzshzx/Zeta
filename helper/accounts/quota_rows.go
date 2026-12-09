@@ -3,6 +3,7 @@ package accounts
 import (
 	"encoding/json"
 	"math"
+	"strings"
 )
 
 // UsageRow 是各工具构造 get_usage 兼容载荷与多桶 rate_limit_event 时共用的单条额度窗口行，
@@ -82,15 +83,20 @@ type UsageExtra struct {
 	DecimalPlaces  *int     `json:"decimal_places,omitempty"`
 }
 
+// CurrencyCredits 是积分余额型额外额度的币种名。
+const CurrencyCredits = "credits"
+
+// IsCredits 判断币种是否为积分（忽略大小写与首尾空白）。
+func IsCredits(currency string) bool {
+	return strings.EqualFold(strings.TrimSpace(currency), CurrencyCredits)
+}
+
 // NewCreditsExtra 构造积分余额型 UsageExtra；balance 为 NaN、Inf 或负数时返回 nil。
 func NewCreditsExtra(balance float64) *UsageExtra {
 	if math.IsNaN(balance) || math.IsInf(balance, 0) || balance < 0 {
 		return nil
 	}
 	rounded := math.Round(balance)
-	if math.IsInf(rounded, 0) {
-		return nil
-	}
 	if rounded == 0 {
 		rounded = 0 // 归一化 -0.0
 	}
@@ -98,7 +104,7 @@ func NewCreditsExtra(balance float64) *UsageExtra {
 	return &UsageExtra{
 		Enabled:        true,
 		BalanceCredits: &rounded,
-		Currency:       "credits",
+		Currency:       CurrencyCredits,
 		DecimalPlaces:  &dp,
 	}
 }
