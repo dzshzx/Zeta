@@ -87,6 +87,7 @@ import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -400,25 +401,13 @@ fun AnswerBlock(
     ) {
         when {
             item.text.isBlank() && item.streaming -> TypingIndicator(Modifier.padding(top = 4.dp))
-            streamingState != null && (item.streaming || !revealComplete) -> {
-                // 显示流式排版期间占着这份状态：回答结束时列表不删它，换成静态排版或滚出列表时才放开
-                DisposableEffect(streamingState) {
-                    streamingState.attachContent()
-                    onDispose { streamingState.detachContent() }
-                }
-                StreamingMarkdown(
-                    state = streamingState,
-                    content = displayText,
+            streamingState != null && (item.streaming || !revealComplete) ->
+                StreamingAnswerContent(
+                    streamingState = streamingState,
+                    displayText = displayText,
                     isStreaming = item.streaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { complete ->
-                        // 先把终态排版交给静态缓存，换过去的第一帧就是最终排版，不经过原文占位
-                        if (complete) streamingState.snapshot?.let(staticMarkdownDocumentCache::put)
-                        revealComplete = complete
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    onRevealCompleteChange = { revealComplete = it },
                 )
-            }
             else ->
                 SelectionContainer {
                     StaticMarkdown(
@@ -444,6 +433,42 @@ fun AnswerBlock(
             }
         }
     }
+}
+
+/** 流式回答内容：挂载缓存引用并用稳定回调驱动 [StreamingMarkdown]，同时隔离 [AnswerBlock] 复杂度。 */
+@Composable
+private fun StreamingAnswerContent(
+    streamingState: StreamingMarkdownState,
+    displayText: String,
+    isStreaming: Boolean,
+    onRevealCompleteChange: (Boolean) -> Unit,
+) {
+    // 显示流式排版期间占着这份状态：回答结束时列表不删它，换成静态排版或滚出列表时才放开
+    DisposableEffect(streamingState) {
+        streamingState.attachContent()
+        onDispose { streamingState.detachContent() }
+    }
+    val latestDisplayText = rememberUpdatedState(displayText)
+    val contentProvider = remember(latestDisplayText) { { latestDisplayText.value } }
+    val latestRevealCompleteChange by rememberUpdatedState(onRevealCompleteChange)
+    val onRevealComplete =
+        remember(streamingState) {
+            { complete: Boolean ->
+                // 先把终态排版交给静态缓存，换过去的第一帧就是最终排版，不经过原文占位
+                if (complete) {
+                    streamingState.snapshot?.let(staticMarkdownDocumentCache::put)
+                }
+                latestRevealCompleteChange(complete)
+            }
+        }
+    StreamingMarkdown(
+        state = streamingState,
+        contentProvider = contentProvider,
+        isStreaming = isStreaming,
+        tone = MarkdownTone.Answer,
+        onRevealCompleteChange = onRevealComplete,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** 中间说明：同回答一样排正文，不带复制键。 */
@@ -571,8 +596,17 @@ fun WorkGroup(
     onOpenSubagent: ((String) -> Unit)? = null,
     /** 卡片左右离页面边的距离：默认取 [LocalChatItemInsets]，聊天页 20dp，子代理页 12dp。 */
     inset: Dp = LocalChatItemInsets.current.card,
+    liveSteps: (() -> List<WorkStep>)? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
+    if (expanded && onExpandedChange != null) {
+        val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
+        DisposableEffect(item.id) {
+            latestOnExpandedChange(true)
+            onDispose { latestOnExpandedChange(false) }
+        }
+    }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
     val runningTool = running as? ToolStep
@@ -594,10 +628,11 @@ fun WorkGroup(
         // 折叠着也直接露出改了哪些文件
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
     ) {
+        val steps = liveSteps?.invoke() ?: item.steps
         Column {
             WorkCardDivider()
             Spacer(Modifier.height(4.dp))
-            item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
+            steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
         }
     }
 }

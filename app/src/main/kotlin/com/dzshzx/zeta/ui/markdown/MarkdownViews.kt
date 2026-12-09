@@ -10,13 +10,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -89,7 +89,7 @@ fun LazyStaticMarkdown(
 @Composable
 fun StreamingMarkdown(
     state: StreamingMarkdownState,
-    content: String,
+    contentProvider: () -> String,
     isStreaming: Boolean,
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
@@ -97,29 +97,31 @@ fun StreamingMarkdown(
 ) {
     val style = rememberMarkdownStyle(tone)
     val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
-    val latestContent by rememberUpdatedState(content)
-    DisposableEffect(state, content, isStreaming, style.inline) {
-        state.submit(content, isStreaming, style.inline)
-        onDispose {}
+    val latestStreamingState = rememberUpdatedState(isStreaming)
+    LaunchedEffect(state, style.inline) {
+        snapshotFlow { contentProvider() to latestStreamingState.value }
+            .collect { (text, streaming) -> state.submit(text, streaming, style.inline) }
     }
     LaunchedEffect(state) { state.runParser() }
     if (reveal != null) {
         LifecycleResumeEffect(reveal) {
-            reveal.onResume(latestContent)
+            reveal.onResume(contentProvider())
             onPauseOrDispose { reveal.onPause() }
         }
         LaunchedEffect(reveal) { reveal.run() }
     }
     val snapshot = state.snapshot
-    RevealCompletion(state, snapshot, content, isStreaming, reveal, onRevealCompleteChange)
+    RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
     if (snapshot == null) return
     if (reveal != null) {
         val epoch = reveal.epoch
         LaunchedEffect(snapshot, epoch) {
             reveal.retain(leafKeys(snapshot.document))
-            // 等这份文档完成组合与排版
-            withFrameNanos {}
-            reveal.onDocumentShown(snapshot.originalSource, epoch, latestContent)
+            if (reveal.catchingUp) {
+                // 等这份文档完成组合与排版
+                withFrameNanos {}
+                reveal.onDocumentShown(snapshot.originalSource, epoch, contentProvider())
+            }
         }
     }
     val scope = remember(style, reveal) { MarkdownScope(style, reveal, wrapCode = false) }
@@ -133,29 +135,28 @@ fun StreamingMarkdown(
 private fun RevealCompletion(
     state: StreamingMarkdownState,
     snapshot: StreamingGfmSnapshot?,
-    content: String,
+    contentProvider: () -> String,
     isStreaming: Boolean,
     reveal: RevealCoordinator?,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
     val callback by rememberUpdatedState(onRevealCompleteChange)
-    val latestContent by rememberUpdatedState(content)
-    val latestStreaming by rememberUpdatedState(isStreaming)
-    LaunchedEffect(snapshot, content, isStreaming) {
-        fun finished(): Boolean {
-            val shown = state.snapshot
-            return !latestStreaming &&
-                shown != null &&
-                shown.isComplete &&
-                shown.originalSource == latestContent
-        }
-        if (!finished()) {
+    if (isStreaming) {
+        LaunchedEffect(callback) { callback(false) }
+        return
+    }
+    val targetContent = contentProvider()
+    LaunchedEffect(snapshot, targetContent) {
+        val shown = state.snapshot
+        val finished = shown != null && shown.isComplete && shown.originalSource == targetContent
+        if (!finished) {
             callback(false)
             return@LaunchedEffect
         }
         withFrameNanos {}
         reveal?.drained?.first { it }
-        callback(finished())
+        val latest = state.snapshot
+        callback(latest != null && latest.isComplete && latest.originalSource == targetContent)
     }
 }
 

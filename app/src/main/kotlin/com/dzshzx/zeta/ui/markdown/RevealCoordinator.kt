@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -37,6 +38,7 @@ private const val NANOS_PER_MILLI = 1_000_000L
  * 每个参与显现的块（文字块、块级公式）按它在原文里的起始位置各有一份进度（[RevealTracker]）。帧推进只改这些进度、 让对应的绘制节点重画，不写会引起重组的状态；
  * 唯一的快照状态是「已开始显现的块」，只在图层阶段读（列表记号的透明度）。全部在界面线程上读写。
  */
+@Stable
 class RevealCoordinator internal constructor() {
     private val drainedFlow = MutableStateFlow(true)
 

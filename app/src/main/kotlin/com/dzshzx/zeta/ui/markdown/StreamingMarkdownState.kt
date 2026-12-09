@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
  * 一条正在流式输出（或刚结束还在收尾）的回答的状态：解析会话（块复用）、最近交给界面的解析结果、逐字显现进度。 由 [StreamingMarkdownStateCache] 按消息 id
  * 保留，条目被回收再挂上时直接接着用，不重新解析、不重播。
  */
+@Stable
 class StreamingMarkdownState {
     private var holders by mutableIntStateOf(0)
 
@@ -111,6 +113,7 @@ class StreamingMarkdownState {
 }
 
 /** 一个聊天列表按消息 id 保留的流式状态。 */
+@Stable
 class StreamingMarkdownStateCache {
     private val map = mutableStateMapOf<String, StreamingMarkdownState>()
 

@@ -1,14 +1,25 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.ItemAppend
+import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.hub.HubChatState
+import com.dzshzx.zeta.phone.testSettings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -359,5 +370,110 @@ class ChatBlurFreezeTest {
             editingUserId = null,
             resumeToken = 0,
         )
+    }
+
+    @Test
+    fun collapsedThinkingAppendsKeepBlurFrozenUntilCardExpanded() = runTest {
+        val conv =
+            Conversation(
+                ConversationStore(DeviceSettingsStore(testSettings())),
+                "/workspace",
+                null,
+                "",
+            )
+        val initialItems =
+            listOf<ChatItem>(
+                UserItem("u1", "你好"),
+                WorkItem("w1", listOf(ThinkingStep("t1", "开始思考", running = true, seconds = null))),
+            )
+        conv.applyHubProjection(
+            HubChatState(
+                convId = "c-1",
+                backend = Backends.LOCAL,
+                opening = false,
+                connected = true,
+                problem = null,
+                handing = false,
+                handoffProblem = null,
+                state = ConvState(session = "s-1", busy = true),
+                itemChanges =
+                    listOf(ItemsChange(full = true, at = 0, remove = 0, items = initialItems)),
+            ),
+            seq = 1L,
+            full = true,
+        )
+        val expandedWork = ExpandedWorkTracker()
+        val base = baseSignal()
+        val signals = snapshotFlow {
+            val activeItems = if (expandedWork.hasAnyExpanded) conv.items else conv.listItems
+            base.copy(items = activeItems, shown = activeItems, busy = true)
+        }
+        var frozen = false
+        val job = launch {
+            observeChatBlurFrozen(signals, awaitRenderedFrame = {}).collect { frozen = it }
+        }
+        runCurrent()
+        advanceTimeBy(CHAT_BLUR_FREEZE_SETTLE_MS)
+        runCurrent()
+        assertTrue("思考卡片折叠且界面布局稳定后应进入冻结态", frozen)
+
+        fun pushThinkingDelta(seq: Long, text: String) {
+            conv.applyHubProjection(
+                HubChatState(
+                    convId = "c-1",
+                    backend = Backends.LOCAL,
+                    opening = false,
+                    connected = true,
+                    problem = null,
+                    handing = false,
+                    handoffProblem = null,
+                    state = ConvState(session = "s-1", busy = true),
+                    itemChanges =
+                        listOf(
+                            ItemsChange(
+                                full = false,
+                                at = 1,
+                                remove = 0,
+                                items = emptyList(),
+                                append = ItemAppend(id = "w1", stepId = "t1", text = text),
+                            ),
+                        ),
+                ),
+                seq = seq,
+                full = false,
+            )
+            Snapshot.sendApplyNotifications()
+        }
+
+        // 折叠状态下每 80ms 到思考文本增量：不得打断冻结态
+        repeat(3) { idx ->
+            pushThinkingDelta(seq = 2L + idx, text = "段落$idx")
+            advanceTimeBy(80)
+            runCurrent()
+            assertTrue("折叠思考第 $idx 次追加期间必须保持冻结态", frozen)
+        }
+
+        // 用户展开工作卡片：必须立即切换为订阅 live items 并解冻
+        expandedWork.setExpanded("w1", true)
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        assertFalse("展开思考卡片后必须立刻解冻", frozen)
+
+        // 展开状态下继续追加思考文本（不足 150ms）：持续保持活跃不冻结
+        pushThinkingDelta(seq = 10L, text = "展开后续写")
+        advanceTimeBy(100)
+        runCurrent()
+        assertFalse("卡片展开且思考持续流出时不应冻结", frozen)
+
+        // 收起卡片并稳定满 150ms 后恢复冻结
+        expandedWork.setExpanded("w1", false)
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        assertFalse("收起瞬间未满 150ms 稳定窗口不应提前冻结", frozen)
+        advanceTimeBy(CHAT_BLUR_FREEZE_SETTLE_MS)
+        runCurrent()
+        assertTrue("收起后稳定满 150ms 应恢复冻结态", frozen)
+
+        job.cancel()
     }
 }
