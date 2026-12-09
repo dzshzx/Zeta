@@ -178,10 +178,13 @@ var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
 	return out
 })
 
-// CatalogModels 是工具 harness 的模型目录 catalog 当作它自己的模型清单时的那份（描述的 Caps.CatalogModels，对话还没报清单时
-// 先用它）；不是这样的工具、在用中转时是 nil。
+// CatalogIsList 报告工具 harness 的模型目录是否就是它自己的模型清单（描述的 Caps.CatalogModels）。
+func CatalogIsList(harness string) bool { return harnessInfo(harness).Caps.CatalogModels }
+
+// CatalogModels 是工具 harness 的模型目录 catalog 当作它自己的模型清单时的那份（描述的 Caps.CatalogModels，设备设置与还没报清单的
+// 对话都用它）；不是这样的工具、在用中转时是 nil。
 func CatalogModels(harness string, catalog coreapi.ModelCatalog) []ModelOption {
-	if catalog.Relay != "" || !harnessInfo(harness).Caps.CatalogModels {
+	if catalog.Relay != "" || !CatalogIsList(harness) {
 		return nil
 	}
 	return CatalogModelOptions(catalog.Models)
