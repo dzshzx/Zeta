@@ -229,7 +229,7 @@ class UpdateHttpTest {
         // sha256 不对
         github.routes[apkPath] = 200 to apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
         assertEquals(
-            "从 $g 下载的文件 sha256 与清单不一致，已删除；$p 返回 HTTP 404",
+            "从 $g 下载的文件 SHA-256 与清单不一致，已删除；$p 返回 HTTP 404",
             reason { http().download(m.apkPackage, dest) {} },
         )
         assertEquals(emptyList<String>(), dir.list()!!.toList())

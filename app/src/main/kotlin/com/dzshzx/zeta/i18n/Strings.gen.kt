@@ -1821,7 +1821,7 @@ object Strings {
     fun composerCostPartialNote(): String = catalog.say("composerCostPartialNote")
 
     /**
-     * 「未含更早历史」
+     * 「未含更早的记录」
      *
      * 用量对话框累计一节下的注：更早的记录没载入。
      */
