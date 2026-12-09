@@ -182,15 +182,24 @@ func (a *Page) agentTreeOverviewBody(c *ui.Context, p *chatPane, v *agentTreeVie
 	widget.Body(c, "agent-tree/overview", func() {
 		agentTreeBoardNotices(c, v, board)
 		if !board.Loaded && v.watchFailed == "" {
-			widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+			boardLoadingGroup(c)
 			return
 		}
 		a.agentTreeAlertsCard(c, p, board)
-		if board.Mode == chat.AgentTreeModeBoost && len(board.Pipelines) > 0 {
-			a.agentTreePipelines(c, p, board)
+		if len(board.Pipelines) > 0 {
+			extra := board.UnpipelinedNodes()
+			if len(extra) > 0 && board.UnpipelinedFirst() {
+				a.agentTreeNodesCard(c, p, extra, false)
+				a.agentTreePipelines(c, p, board, true)
+				return
+			}
+			a.agentTreePipelines(c, p, board, len(extra) == 0)
+			if len(extra) > 0 {
+				a.agentTreeNodesCard(c, p, extra, true)
+			}
 			return
 		}
-		a.agentTreeNodesCard(c, p, board)
+		a.agentTreeNodesCard(c, p, board.Nodes, true)
 	})
 }
 
@@ -212,17 +221,19 @@ func (a *Page) agentTreeAlertsCard(c *ui.Context, p *chatPane, board chat.AgentT
 	boardAlertsCard(c, "tree-alert/", items, func(nodeID string) { a.openSubagent(p, nodeID) })
 }
 
-func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTreeBoard) {
+func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTreeBoard, showFooter bool) {
 	lang := c.Locale()
+	modelLists := a.modelLists(p)
 	for pi, pl := range board.Pipelines {
-		lastPipeline := pi == len(board.Pipelines)-1
+		lastPipeline := showFooter && pi == len(board.Pipelines)-1
 		coordFooter := ""
 		if lastPipeline && len(pl.Rounds) == 0 {
 			coordFooter = locales.AgentTreeNodesFooter()
 		}
 		widget.Group(c, locales.AgentTreeCoordinatorGroup(), coordFooter, func(l *widget.List) {
-			a.agentTreeNodeRow(c, l, p, pl.Coordinator, "", 0)
+			a.agentTreeNodeRow(c, l, p, pl.Coordinator, "", 0, modelLists)
 		})
+		stageBaseDepth := pl.Coordinator.Depth + 1
 		for ri, round := range pl.Rounds {
 			footer := ""
 			if lastPipeline && ri == len(pl.Rounds)-1 {
@@ -230,32 +241,38 @@ func (a *Page) agentTreePipelines(c *ui.Context, p *chatPane, board chat.AgentTr
 			}
 			widget.Group(c, clientlocales.In(lang).AgentTreeRoundLabel(round.Index), footer, func(l *widget.List) {
 				for _, stage := range round.Stages {
-					stageLabel := chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
-					a.agentTreeNodeRow(c, l, p, stage, stageLabel, 0)
+					extraDepth := max(stage.Depth-stageBaseDepth, 0)
+					stageLabel := ""
+					if extraDepth == 0 {
+						stageLabel = chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
+					}
+					indent := float32(min(extraDepth, 4)) * 20
+					a.agentTreeNodeRow(c, l, p, stage, stageLabel, indent, modelLists)
 				}
 			})
 		}
 	}
 }
 
-func (a *Page) agentTreeNodesCard(c *ui.Context, p *chatPane, board chat.AgentTreeBoard) {
+func (a *Page) agentTreeNodesCard(c *ui.Context, p *chatPane, nodes []chat.AgentTreeBoardNode, showFooter bool) {
 	footer := ""
-	if len(board.Nodes) > 0 {
+	if showFooter && len(nodes) > 0 {
 		footer = locales.AgentTreeNodesFooter()
 	}
+	modelLists := a.modelLists(p)
 	widget.Group(c, locales.AgentTreeNodesGroup(), footer, func(l *widget.List) {
-		if len(board.Nodes) == 0 {
+		if len(nodes) == 0 {
 			l.Message(locales.AgentTreeNodesEmpty())
 			return
 		}
-		for _, node := range board.Nodes {
+		for _, node := range nodes {
 			indent := float32(min(max(node.Depth-1, 0), 4)) * 20
-			a.agentTreeNodeRow(c, l, p, node, "", indent)
+			a.agentTreeNodeRow(c, l, p, node, "", indent, modelLists)
 		}
 	})
 }
 
-func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32) {
+func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32, modelLists [][]chat.ModelOption) {
 	k := widget.Of(c)
 	nodeID := strings.TrimSpace(n.ID)
 	primary, tag, secondary := agentTreeNodeTitles(n, stageLabel)
@@ -272,16 +289,16 @@ func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n ch
 		if indent > 0 {
 			ui.Row(c).Padding(0, 0, 0, indent).Gap(16).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 				ui.Box(c).Width(2).Height(24).Radius(widget.RadiusPill).Background(k.Divider).Shrink(0)
-				a.agentTreeNodeLeft(c, p, n, primary, tag, secondary)
+				agentTreeNodeLeft(c, n, primary, tag, secondary, modelLists)
 			})
 		} else {
-			a.agentTreeNodeLeft(c, p, n, primary, tag, secondary)
+			agentTreeNodeLeft(c, n, primary, tag, secondary, modelLists)
 		}
 		agentTreeNodeRight(c, n, nodeID != "")
 	})
 }
 
-func (a *Page) agentTreeNodeLeft(c *ui.Context, p *chatPane, n chat.AgentTreeBoardNode, primary, tag, secondary string) {
+func agentTreeNodeLeft(c *ui.Context, n chat.AgentTreeBoardNode, primary, tag, secondary string, modelLists [][]chat.ModelOption) {
 	k := widget.Of(c)
 	lang := c.Locale()
 	nameColor := k.Text
@@ -302,7 +319,7 @@ func (a *Page) agentTreeNodeLeft(c *ui.Context, p *chatPane, n chat.AgentTreeBoa
 		if detail := tasks.SingleLine(n.DetailText()); detail != "" {
 			ui.Text(c, detail).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
-		if meta := n.MetaLine(a.modelDisplayName(p, n.Model), lang); meta != "" {
+		if meta := n.MetaLine(chat.ModelName(n.Model, modelLists...), lang); meta != "" {
 			ui.Text(c, meta).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
 	})
@@ -348,11 +365,14 @@ func agentTreeNodeTitles(n chat.AgentTreeBoardNode, stageLabel string) (primary,
 }
 
 func agentTreeNodeTone(n chat.AgentTreeBoardNode) (tone widget.StatusTone, hollow bool) {
-	if n.AlertSeverity == chat.SwarmAlertSeverityError || n.Status == sessionproto.AgentNodeFailed {
+	if n.AlertSeverity == chat.SwarmAlertSeverityError {
 		return widget.StatusError, false
 	}
 	if n.AlertSeverity == chat.SwarmAlertSeverityWarning {
 		return widget.StatusWarning, false
+	}
+	if n.Status == sessionproto.AgentNodeFailed {
+		return widget.StatusError, false
 	}
 	switch n.Status {
 	case sessionproto.AgentNodeRunning:
@@ -377,11 +397,7 @@ func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
 
 func agentTreeStatusDot(c *ui.Context, n chat.AgentTreeBoardNode) {
 	tone, hollow := agentTreeNodeTone(n)
-	if hollow {
-		widget.StatusDotHollow(c, tone, widget.StatusDotMD)
-		return
-	}
-	widget.StatusDot(c, tone, widget.StatusDotMD)
+	boardStatusDot(c, tone, hollow)
 }
 
 // --- Tab 2: 汇报与交接 ---
@@ -395,7 +411,7 @@ func (a *Page) agentTreeMessagesBody(c *ui.Context, p *chatPane, v *agentTreeVie
 
 		if !board.Loaded && v.watchFailed == "" {
 			widget.Body(c, "agent-tree/msg-loading", func() {
-				widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+				boardLoadingGroup(c)
 			})
 			return
 		}

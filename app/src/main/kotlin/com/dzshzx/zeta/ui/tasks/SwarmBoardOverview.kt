@@ -100,7 +100,7 @@ private fun SwarmPlanGroup(
     members: List<SwarmBoardMember>,
 ) {
     val byName = remember(members) { members.associateBy { it.name.lowercase() } }
-    val sections = planSections(plan)
+    val sections = remember(plan) { planSections(plan) }
     val goal = plan.goal ?: SwarmPlanGoal()
     PreferenceGroup(title = Strings.swarmPlanTitle()) {
         if (goal.title.isNotBlank() || goal.line.isNotBlank()) {

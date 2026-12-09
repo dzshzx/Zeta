@@ -61,8 +61,11 @@ func (m SwarmBoardMember) StatusText(lang string) string {
 	return SwarmStatusText(m.Status, lang)
 }
 
-// DisplayStatusText 返回该成员在名册与任务行尾展示的状态词：活跃成员有告警时说「出错」或「额度用完」，否则用原始状态词。
+// DisplayStatusText 返回该成员在名册与任务行尾展示的状态词：活跃成员有告警时说「出错」或「额度用完」，已终止成员或无告警时用原始状态词。
 func (m SwarmBoardMember) DisplayStatusText(lang string) string {
+	if m.Terminated {
+		return m.StatusText(lang)
+	}
 	msgs := locales.In(lang)
 	switch m.AlertSeverity {
 	case SwarmAlertSeverityError:
@@ -215,7 +218,7 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	if !b.Loaded && len(b.Members) == 0 && !b.RemoteUnsupported {
 		return msgs.SwarmLoading()
 	}
-	active, terminated := b.rosterGroups()
+	active, terminatedCount := b.subtitleRoster()
 	var working, waiting, errored, outOfQuota int
 	for _, m := range active {
 		switch m.AlertSeverity {
@@ -232,7 +235,7 @@ func (b SwarmBoard) Subtitle(lang string) string {
 			}
 		}
 	}
-	if len(b.Members) == 0 && len(active) == 0 && len(terminated) == 0 {
+	if len(b.Members) == 0 && len(active) == 0 && terminatedCount == 0 {
 		working = b.WorkingCount
 	}
 	var parts []string
@@ -248,8 +251,8 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	if outOfQuota > 0 {
 		parts = append(parts, msgs.SwarmSummaryOutOfQuota(outOfQuota))
 	}
-	if len(terminated) > 0 {
-		parts = append(parts, msgs.SwarmSummaryTerminated(len(terminated)))
+	if terminatedCount > 0 {
+		parts = append(parts, msgs.SwarmSummaryTerminated(terminatedCount))
 	}
 	if t := SwarmShortTime(b.LastPostTime); t != "" {
 		parts = append(parts, msgs.SwarmSummaryLastPost(t))
@@ -257,20 +260,31 @@ func (b SwarmBoard) Subtitle(lang string) string {
 	return strings.Join(parts, " · ")
 }
 
-func (b SwarmBoard) rosterGroups() (active, terminated []SwarmBoardMember) {
+func (b SwarmBoard) subtitleRoster() (active []SwarmBoardMember, terminatedCount int) {
 	if len(b.ActiveMembers) > 0 || len(b.TerminatedMembers) > 0 || len(b.Members) == 0 {
-		return b.ActiveMembers, b.TerminatedMembers
+		return b.ActiveMembers, len(b.TerminatedMembers)
 	}
-	rawMembers := make([]coreapi.SwarmBoardMember, len(b.Members))
-	for i, m := range b.Members {
-		rawMembers[i] = m.SwarmBoardMember
+	var sevByMember map[string]string
+	if len(b.Alerts) > 0 {
+		rawAlerts := make([]coreapi.SwarmAlert, len(b.Alerts))
+		for i, a := range b.Alerts {
+			rawAlerts[i] = a.SwarmAlert
+		}
+		sevByMember = swarmSeveritiesByMember(rawAlerts)
 	}
-	rawAlerts := make([]coreapi.SwarmAlert, len(b.Alerts))
-	for i, a := range b.Alerts {
-		rawAlerts[i] = a.SwarmAlert
+	active = make([]SwarmBoardMember, 0, len(b.Members))
+	for _, m := range b.Members {
+		if m.Terminated || IsSwarmTerminated(m.Status) {
+			terminatedCount++
+			continue
+		}
+		if m.AlertSeverity == "" {
+			key := strings.ToLower(strings.TrimSpace(m.Name))
+			m.AlertSeverity = memberAlertSeverity(sevByMember[key], m.Failure)
+		}
+		active = append(active, m)
 	}
-	_, active, terminated, _ = organizeSwarmRoster(rawMembers, rawAlerts)
-	return active, terminated
+	return active, terminatedCount
 }
 
 // VisibleChannels 过滤出非 main 且未归档的自定义频道（按名称不区分大小写去重）。
@@ -391,7 +405,7 @@ func FilterSwarmMessages(msgs []SwarmBoardMessage, member string) []SwarmBoardMe
 		if len(msgs) == 0 {
 			return []SwarmBoardMessage{}
 		}
-		return slices.Clone(msgs)
+		return msgs
 	}
 	out := make([]SwarmBoardMessage, 0, len(msgs))
 	for _, m := range msgs {
@@ -591,10 +605,15 @@ func organizeSwarmRoster(rawMembers []coreapi.SwarmBoardMember, rawAlerts []core
 		if id := strings.TrimSpace(m.ConversationID); id != "" && convByMember[key] == "" {
 			convByMember[key] = id
 		}
+		terminatedFlag := IsSwarmTerminated(m.Status)
+		sev := ""
+		if !terminatedFlag {
+			sev = memberAlertSeverity(sevByMember[key], m.Failure)
+		}
 		bm := SwarmBoardMember{
 			SwarmBoardMember: m,
-			Terminated:       IsSwarmTerminated(m.Status),
-			AlertSeverity:    memberAlertSeverity(sevByMember[key], m.Failure),
+			Terminated:       terminatedFlag,
+			AlertSeverity:    sev,
 		}
 		if bm.Terminated {
 			terminated = append(terminated, bm)

@@ -377,7 +377,7 @@ func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, 
 		return 0
 	}
 	for _, m := range swarm.Members {
-		if m.Role == "coordinator" || m.Status != "working" {
+		if isSwarmNonWorkerMember(m.Name, m.Role) || m.Status != "working" {
 			continue
 		}
 		id := m.ConversationID
@@ -390,6 +390,19 @@ func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, 
 		addUniqueAgent(activeAgents, id)
 	}
 	return 0
+}
+
+// isSwarmNonWorkerMember 排除协调者与观察者角色（narrator/monitor），与 agystore.WorkingCount 口径对齐。
+func isSwarmNonWorkerMember(name, role string) bool {
+	if role != "" && role != "worker" {
+		return true
+	}
+	for _, prefix := range []string{"narrator", "monitor"} {
+		if name == prefix || strings.HasPrefix(name, prefix+"-") {
+			return true
+		}
+	}
+	return false
 }
 
 // ModelOption 是模型菜单里的一项：Claude Code 或 Antigravity 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。

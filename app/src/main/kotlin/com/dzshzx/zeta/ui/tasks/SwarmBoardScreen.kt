@@ -80,8 +80,8 @@ fun SwarmBoardScreen(
             conversation.fetchSwarmBoard(next)
         },
         onLoadEarlier = { onDone ->
-            val firstSeq = board.messages.firstOrNull()?.seq ?: 0
-            conversation.loadSwarmEarlier(beforeSeq = firstSeq, member = memberFilter) { _, err ->
+            // 传 0 交由中枢按未筛选的全量最早序号向前翻页，避免按成员筛选时卡在筛选后的最早帖子序号。
+            conversation.loadSwarmEarlier(beforeSeq = 0, member = memberFilter) { _, err ->
                 onDone(err?.message)
             }
         },
@@ -190,9 +190,16 @@ fun SwarmBoardPage(
     val overviewState = rememberLazyListState()
     val feedState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val effectiveChannel =
+        remember(board.visibleChannels, ui.channelFilter) {
+            reconcileChannelFilter(ui.channelFilter, board.visibleChannels)
+        }
+    LaunchedEffect(effectiveChannel, ui.channelFilter) {
+        if (effectiveChannel != ui.channelFilter) ui.channelFilter = effectiveChannel
+    }
     val displayedMessages =
-        remember(board.messages, ui.channelFilter) {
-            filterMessagesByChannel(board.messages, ui.channelFilter)
+        remember(board.messages, effectiveChannel) {
+            filterMessagesByChannel(board.messages, effectiveChannel)
         }
 
     SwarmFeedEffects(

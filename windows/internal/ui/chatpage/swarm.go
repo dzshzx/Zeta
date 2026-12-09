@@ -100,9 +100,11 @@ func swarmStateTitle(s *coreapi.SwarmState) string {
 	return strings.TrimSpace(s.Title)
 }
 
-func swarmStripHeadline(s *coreapi.SwarmState) string {
-	if w := swarmWorkingCount(s); w > 0 {
-		return locales.SwarmStripWorking(w)
+func swarmStripHeadline(s *coreapi.SwarmState, processAlive bool) string {
+	if processAlive {
+		if w := swarmWorkingCount(s); w > 0 {
+			return locales.SwarmStripWorking(w)
+		}
 	}
 	if active := swarmActiveCount(s); active > 0 {
 		return locales.SwarmStripActive(active)
@@ -217,7 +219,7 @@ func (a *Page) swarmOverviewBody(c *ui.Context, p *chatPane, v *swarmView, board
 	widget.Body(c, "swarm/overview", func() {
 		swarmBoardNotices(c, v, board)
 		if !board.Loaded && v.watchFailed == "" {
-			widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+			boardLoadingGroup(c)
 			return
 		}
 		if board.RemoteUnsupported && len(board.Members) == 0 {
@@ -340,13 +342,14 @@ func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board 
 	if len(active)+len(ended) > 0 {
 		footer = locales.SwarmMembersFooter()
 	}
+	modelLists := a.modelLists(p)
 	widget.Group(c, locales.SwarmMembersTitle(), footer, func(l *widget.List) {
 		if len(active) == 0 && len(ended) == 0 {
 			l.Message(locales.SwarmMembersEmpty())
 			return
 		}
 		for _, m := range active {
-			a.swarmMemberRow(l, p, m)
+			a.swarmMemberRow(l, p, m, modelLists)
 		}
 		if len(ended) == 0 {
 			return
@@ -354,7 +357,7 @@ func (a *Page) swarmMembersCard(c *ui.Context, p *chatPane, v *swarmView, board 
 		swarmEndedToggleRow(c, l, len(ended), &v.endedOpen)
 		if v.endedOpen {
 			for _, m := range ended {
-				a.swarmMemberRow(l, p, m)
+				a.swarmMemberRow(l, p, m, modelLists)
 			}
 		}
 	})
@@ -379,7 +382,7 @@ func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
 	})
 }
 
-func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmBoardMember) {
+func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmBoardMember, modelLists [][]chat.ModelOption) {
 	c := l.Context()
 	convID := strings.TrimSpace(m.ConversationID)
 	var onClick func()
@@ -387,12 +390,12 @@ func (a *Page) swarmMemberRow(l *widget.List, p *chatPane, m chat.SwarmBoardMemb
 		onClick = func() { a.openSubagent(p, convID) }
 	}
 	l.CustomRow("member/"+m.Name, m.Name, 16, onClick, func() {
-		a.swarmMemberLeft(c, p, m)
+		swarmMemberLeft(c, m, modelLists)
 		swarmMemberRight(c, m, convID != "")
 	})
 }
 
-func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMember) {
+func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, modelLists [][]chat.ModelOption) {
 	k := widget.Of(c)
 	nameColor := k.Text
 	if m.Terminated {
@@ -402,7 +405,7 @@ func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMemb
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			swarmStatusDot(c, m)
 			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-			if meta := swarmMemberMeta(m, c.Locale(), a.modelDisplayName(p, m.Model)); meta != "" {
+			if meta := swarmMemberMeta(m, c.Locale(), chat.ModelName(m.Model, modelLists...)); meta != "" {
 				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
@@ -443,11 +446,7 @@ func swarmMemberTone(m chat.SwarmBoardMember) (tone widget.StatusTone, hollow bo
 
 func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember) {
 	tone, hollow := swarmMemberTone(m)
-	if hollow {
-		widget.StatusDotHollow(c, tone, widget.StatusDotMD)
-		return
-	}
-	widget.StatusDot(c, tone, widget.StatusDotMD)
+	boardStatusDot(c, tone, hollow)
 }
 
 func swarmMemberMeta(m chat.SwarmBoardMember, lang, modelLabel string) string {

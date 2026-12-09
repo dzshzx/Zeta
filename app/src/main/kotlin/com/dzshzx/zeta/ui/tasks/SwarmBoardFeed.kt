@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -83,8 +83,9 @@ internal fun LazyListScope.swarmFeedItems(
 ) {
     val channels = board.visibleChannels
     item(key = "feed-filters") {
+        val members = remember(board.members, board.messages) { memberFilterChoices(board) }
         SwarmFeedFilterSection(
-            members = memberFilterChoices(board),
+            members = members,
             channels = channels,
             memberFilter = callbacks.memberFilter,
             channelFilter = callbacks.channelFilter,
@@ -124,7 +125,10 @@ internal fun LazyListScope.swarmFeedItems(
         }
         return
     }
-    items(displayedMessages, key = { "msg:${it.seq}" }) { msg ->
+    itemsIndexed(
+        displayedMessages,
+        key = { index, msg -> if (msg.seq > 0) "msg:${msg.seq}" else "msg:unseq:$index" },
+    ) { _, msg ->
         SwarmPostCard(
             msg = msg,
             highlighted = callbacks.highlightedSeq == msg.seq,
@@ -224,6 +228,12 @@ private fun SwarmChannelFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val mainSelected = selectedChannel.equals("main", ignoreCase = true)
+        SelectPill(
+            text = "#main",
+            selected = mainSelected,
+            onClick = { onSelectChannel(if (mainSelected) "" else "main") },
+        )
         channels.forEach { channel ->
             val selected = selectedChannel.equals(channel.name, ignoreCase = true)
             SelectPill(
@@ -274,9 +284,30 @@ private fun SwarmPostCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SwarmPostHeader(msg, isBrief)
+            val fallbackControl =
+                if (msg.text.isBlank()) {
+                    msg.control?.let { ctrl ->
+                        listOf(
+                                ctrl.op.trim(),
+                                ctrl.channel.trim().takeIf { it.isNotEmpty() }?.let { "#$it" },
+                            )
+                            .filterNotNull()
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" ")
+                    }
+                } else {
+                    null
+                }
             if (msg.text.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 SwarmMessageBody(msg = msg, onLocateSeq = onLocateSeq)
+            } else if (!fallbackControl.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = fallbackControl,
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                )
             }
         }
     }

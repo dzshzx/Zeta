@@ -3,7 +3,6 @@ package chatpage
 import (
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -35,7 +34,11 @@ func (a *Page) TasksEntry(c *ui.Context) {
 	running, finished := 0, 0
 	if p := a.pane; p != nil {
 		running = p.state.ActiveBackgroundCount()
-		finished = len(p.state.Tasks) - p.state.RunningTasks()
+		for _, t := range p.state.ExtraTasks() {
+			if !t.Running() {
+				finished++
+			}
+		}
 	}
 	widget.NavCount(c, widget.IconTimer, locales.TasksTitle(), len(chats)+running, backgroundSummary(len(chats), running, finished),
 		a.shell.TasksShown()).OnClick(a.openAllTasks)
@@ -52,27 +55,11 @@ func (a *Page) TasksPanel(c *ui.Context) {
 	running := false
 	widget.Body(c, "all-tasks", func() {
 		a.backgroundChats(c)
-		hasTree := p != nil && hasAgentTreeEntry(p.state)
-		hasSwarm := p != nil && hasSwarmEntry(p.state.Swarm)
-		if hasTree {
-			a.agentTreeEntryCard(c, p, p.state)
-		}
-		if hasSwarm {
-			a.swarmEntryCard(c, p, p.state.Swarm)
-		}
-		var list []tasks.Task
+		var groupTitle string
 		if p != nil {
-			list = p.state.ExtraTasks()
+			groupTitle = locales.TasksCurrentChat(a.chatTitle(p))
 		}
-		if len(list) == 0 {
-			if !hasTree && !hasSwarm {
-				noTasks(c)
-			}
-			return
-		}
-		widget.Group(c, locales.TasksCurrentChat(a.chatTitle(p)), locales.TasksListFooter(), func(l *widget.List) {
-			running = a.taskRows(c, l, p, list)
-		})
+		running = a.chatTasksBody(c, p, groupTitle)
 	})
 	if running {
 		c.After(time.Second) // 已运行的时间每秒走一次

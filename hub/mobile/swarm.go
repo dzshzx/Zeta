@@ -194,9 +194,17 @@ func projectSwarmMembers(src []chat.SwarmBoardMember, locale string, modelLists 
 }
 
 func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]chat.ModelOption) SwarmPage {
-	members := projectSwarmMembers(b.Members, locale, modelLists...)
 	active := projectSwarmMembers(b.ActiveMembers, locale, modelLists...)
 	terminated := projectSwarmMembers(b.TerminatedMembers, locale, modelLists...)
+	var members []SwarmMemberView
+	if len(active) > 0 || len(terminated) > 0 || len(b.Members) == 0 {
+		members = slices.Concat(active, terminated)
+		if members == nil {
+			members = []SwarmMemberView{}
+		}
+	} else {
+		members = projectSwarmMembers(b.Members, locale, modelLists...)
+	}
 	alerts := make([]SwarmAlertView, len(b.Alerts))
 	for i, a := range b.Alerts {
 		alerts[i] = SwarmAlertView{

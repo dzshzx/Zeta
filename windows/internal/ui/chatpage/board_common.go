@@ -179,3 +179,15 @@ func boardBackToLatestOverlay(c *ui.Context, show bool, label string, onJump fun
 			widget.FloatingButton(c, widget.IconArrowDown, label).OnClick(onJump)
 		})
 }
+
+func boardLoadingGroup(c *ui.Context) {
+	widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+}
+
+func boardStatusDot(c *ui.Context, tone widget.StatusTone, hollow bool) {
+	if hollow {
+		widget.StatusDotHollow(c, tone, widget.StatusDotMD)
+		return
+	}
+	widget.StatusDot(c, tone, widget.StatusDotMD)
+}

@@ -53,21 +53,68 @@ internal fun LazyListScope.agentTreeOverviewItems(
             BoardAlertsList(items = items, onOpenTarget = onOpenNode)
         }
     }
-    if (board.mode == "boost" && board.pipelines.isNotEmpty()) {
-        boostPipelinesItems(board.pipelines, onOpenNode)
+    if (board.pipelines.isNotEmpty()) {
+        val (extraNodes, extraFirst) = partitionUnpipelinedNodes(board)
+        if (extraNodes.isNotEmpty() && extraFirst) {
+            item(key = "tree-extra-nodes") {
+                GenericTreeNodesGroup(
+                    nodes = extraNodes,
+                    loaded = board.loaded,
+                    showFooter = false,
+                    onOpenNode = onOpenNode,
+                )
+            }
+            boostPipelinesItems(board.pipelines, showFooter = true, onOpenNode = onOpenNode)
+            return
+        }
+        boostPipelinesItems(
+            pipelines = board.pipelines,
+            showFooter = extraNodes.isEmpty(),
+            onOpenNode = onOpenNode,
+        )
+        if (extraNodes.isNotEmpty()) {
+            item(key = "tree-extra-nodes") {
+                GenericTreeNodesGroup(
+                    nodes = extraNodes,
+                    loaded = board.loaded,
+                    showFooter = true,
+                    onOpenNode = onOpenNode,
+                )
+            }
+        }
         return
     }
     item(key = "tree-nodes") {
-        GenericTreeNodesGroup(board = board, onOpenNode = onOpenNode)
+        GenericTreeNodesGroup(
+            nodes = board.nodes,
+            loaded = board.loaded,
+            showFooter = true,
+            onOpenNode = onOpenNode,
+        )
     }
+}
+
+private fun partitionUnpipelinedNodes(board: AgentTreePage): Pair<List<AgentTreeNode>, Boolean> {
+    val covered = buildSet {
+        board.pipelines.forEach { pl ->
+            pl.coordinator.id.trim().takeIf { it.isNotEmpty() }?.let(::add)
+            pl.rounds.forEach { r ->
+                r.stages.forEach { st -> st.id.trim().takeIf { it.isNotEmpty() }?.let(::add) }
+            }
+        }
+    }
+    val extra = board.nodes.filter { it.id.trim() !in covered }
+    val firstUnpipelined = board.nodes.firstOrNull()?.id?.trim()?.let { it !in covered } ?: false
+    return extra to firstUnpipelined
 }
 
 private fun LazyListScope.boostPipelinesItems(
     pipelines: List<BoostPipeline>,
+    showFooter: Boolean,
     onOpenNode: (String) -> Unit,
 ) {
     pipelines.forEachIndexed { pIdx, pipeline ->
-        val isLastPipeline = pIdx == pipelines.lastIndex
+        val isLastPipeline = showFooter && pIdx == pipelines.lastIndex
         val coordTitle =
             if (pipelines.size == 1) {
                 Strings.agentTreeCoordinatorSection()
@@ -85,11 +132,12 @@ private fun LazyListScope.boostPipelinesItems(
                     AgentTreeNodeRow(
                         node = pipeline.coordinator,
                         showStagePill = false,
-                        onOpen = nodeClickAction(pipeline.coordinator.id, onOpenNode),
+                        onOpenNode = onOpenNode,
                     )
                 }
             }
         }
+        val stageBaseDepth = pipeline.coordinator.depth + 1
         pipeline.rounds.forEachIndexed { rIdx, round ->
             val isLastGroup = isLastPipeline && rIdx == pipeline.rounds.lastIndex
             item(key = "round:$pIdx:${round.index}") {
@@ -98,11 +146,13 @@ private fun LazyListScope.boostPipelinesItems(
                     footer = if (isLastGroup) Strings.agentTreeNodesFooter() else null,
                 ) {
                     round.stages.forEach { stage ->
+                        val extraDepth = (stage.depth - stageBaseDepth).coerceAtLeast(0)
                         item(key = "stage:${stage.id}") {
                             AgentTreeNodeRow(
                                 node = stage,
-                                showStagePill = true,
-                                onOpen = nodeClickAction(stage.id, onOpenNode),
+                                showStagePill = extraDepth == 0,
+                                indentLevel = extraDepth.coerceAtMost(4),
+                                onOpenNode = onOpenNode,
                             )
                         }
                     }
@@ -114,34 +164,33 @@ private fun LazyListScope.boostPipelinesItems(
 
 @Composable
 private fun GenericTreeNodesGroup(
-    board: AgentTreePage,
+    nodes: List<AgentTreeNode>,
+    loaded: Boolean,
+    showFooter: Boolean,
     onOpenNode: (String) -> Unit,
 ) {
-    val hasAny = board.nodes.isNotEmpty()
-    val footer = if (hasAny) Strings.agentTreeNodesFooter() else null
+    val hasAny = nodes.isNotEmpty()
+    val footer = if (showFooter && hasAny) Strings.agentTreeNodesFooter() else null
     PreferenceGroup(title = Strings.agentTreeTreeSection(), footer = footer) {
         if (!hasAny) {
             item(key = "empty") {
-                if (board.loaded) EmptyRow(Strings.agentTreeNodesEmpty())
+                if (loaded) EmptyRow(Strings.agentTreeNodesEmpty())
                 else LoadingRow(Strings.agentTreeLoading())
             }
             return@PreferenceGroup
         }
-        board.nodes.forEach { node ->
+        nodes.forEach { node ->
             item(key = "node:${node.id}") {
                 AgentTreeNodeRow(
                     node = node,
                     showStagePill = node.stageLabel.isNotBlank(),
                     indentLevel = (node.depth - 1).coerceIn(0, 4),
-                    onOpen = nodeClickAction(node.id, onOpenNode),
+                    onOpenNode = onOpenNode,
                 )
             }
         }
     }
 }
-
-private fun nodeClickAction(nodeId: String, onOpenNode: (String) -> Unit): (() -> Unit)? =
-    nodeId.takeIf { it.isNotBlank() }?.let { id -> { onOpenNode(id) } }
 
 /** 执行树单个节点行：状态圆点 + 可选阶段标签胶囊 + 角色名；第二行动作或摘要；第三行模型·步数·耗时；行尾状态词与箭头。 */
 @Composable
@@ -149,12 +198,16 @@ private fun AgentTreeNodeRow(
     node: AgentTreeNode,
     showStagePill: Boolean,
     indentLevel: Int = 0,
-    onOpen: (() -> Unit)?,
+    onOpenNode: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val isRunning = node.status.equals("running", ignoreCase = true)
     val indentModifier =
         if (indentLevel > 0) Modifier.padding(start = (indentLevel * 16).dp) else Modifier
+    val onOpen =
+        remember(node.id, onOpenNode) {
+            node.id.takeIf { it.isNotBlank() }?.let { id -> { onOpenNode(id) } }
+        }
     BasicComponent(
         endActions = {
             NodeStatusValue(node)
