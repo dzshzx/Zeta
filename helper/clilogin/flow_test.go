@@ -360,7 +360,7 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 	waitUntil(t, "失败的登录中止", func() bool { return failed.aborts.Load() == 1 })
 
 	var p loginProbe
-	res, err := f.Start(WithBefore(context.Background(), "acct-a"), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+	res, err := f.Start(WithBefore(context.Background(), func() string { return "acct-a" }), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
 		Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -401,5 +401,38 @@ func TestFlowRecord(t *testing.T) {
 	f.Record("acct-l", "acct-k")
 	if len(got) != 2 || got[1].ID == got[0].ID {
 		t.Fatalf("两次的编号应不同：%+v", got)
+	}
+}
+
+// 上一个登录没取消就开始下一个：登录前的号在上一个登录被结束、存档前的号恢复之后才读，不读成登录中途的空号。
+func TestFlowBeforeReadAfterPreviousRestored(t *testing.T) {
+	var f Flow
+	var mu sync.Mutex
+	current := "" // 登录中途：在用的号已存档并退出
+	read := func() string { mu.Lock(); defer mu.Unlock(); return current }
+	got := make(chan Saved, 1)
+	f.OnSaved(func(s Saved) { got <- s })
+	first := Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+		Command: func() *exec.Cmd {
+			return exec.Command("bash", "-c", `printf "https://example.com/auth\n"; IFS= read -r _`)
+		},
+		OnAbort: func() { mu.Lock(); current = "acct-a"; mu.Unlock() }, // 恢复登录前的号
+	}
+	if _, err := f.Start(WithBefore(context.Background(), read), first, Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	var p loginProbe
+	if _, err := f.Start(WithBefore(context.Background(), read), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+		Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	select {
+	case s := <-got:
+		if s.Before != "acct-a" {
+			t.Fatalf("Before = %q, want acct-a", s.Before)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("等不到 OnSaved")
 	}
 }

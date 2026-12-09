@@ -36,7 +36,9 @@ type Service struct {
 	state *coreapi.AccountList
 	login *Login // 正在进行的登录，见 login.go
 	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事或取消登录时清掉。
-	saved         string
+	saved string
+	// pushed 是额度推送最近报的「记下了新号的登录」：交码中途推来时先记着，交码答「码不完整」后再认一次。
+	pushed        *coreapi.SavedLogin
 	modelRevision uint64 // 影响有效模型来源的操作成功后递增
 	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
 	working func() string

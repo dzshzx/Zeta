@@ -115,10 +115,11 @@ var loginIDs bridgekit.IDSource
 
 type beforeKey struct{}
 
-// WithBefore 把开始登录前在用的号放进 Start 的 ctx，收尾记下新号时随 Saved.Before 交给 OnSaved。
+// WithBefore 把「读现在在用的号」放进 Start 的 ctx：Start 结束上一个登录（上一个登录存档前的号已恢复）之后、
+// Prepare 之前调它，得到的号在收尾记下新号时随 Saved.Before 交给 OnSaved。
 // 从放进去到 Flow.Start 之间的各层都要原样转交 ctx（不换成 context.Background 之类），否则 Before 为空。
-func WithBefore(ctx context.Context, before string) context.Context {
-	return context.WithValue(ctx, beforeKey{}, before)
+func WithBefore(ctx context.Context, current func() string) context.Context {
+	return context.WithValue(ctx, beforeKey{}, current)
 }
 
 // OnSaved 设置登录收尾记下新号后要做的事（记切换日志、推送账号变化等），在收尾的 goroutine 里、
@@ -187,6 +188,10 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	f.mu.Lock()
 	f.last = nil
 	f.mu.Unlock()
+	before := ""
+	if current, ok := ctx.Value(beforeKey{}).(func() string); ok && current != nil {
+		before = current()
+	}
 	timeouts = timeouts.withDefaults()
 	name, err := hooks.Prepare(ctx)
 	if err != nil {
@@ -203,7 +208,7 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	case u := <-run.url:
 		f.mu.Lock()
 		run.id = loginIDs.Next("")
-		run.before, _ = ctx.Value(beforeKey{}).(string)
+		run.before = before
 		f.cur, f.last = run, run
 		run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
 		f.mu.Unlock()

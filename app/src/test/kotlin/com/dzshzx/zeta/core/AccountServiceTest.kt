@@ -198,6 +198,26 @@ class AccountServiceTest {
     }
 
     @Test
+    fun staleLoginSavedWhileStartingIsIgnored() {
+        // 上一次登录刚成功，中枢还没收到这次开始时推来的旧快照：不当成这次登录成功
+        accountsReply = encodeAccounts(AccountsWire(loaded = true, loginSaved = "codex-b"))
+        login.start()
+        flush()
+        assertEquals(LoginState.Starting, login.state)
+
+        accountsReply =
+            encodeAccounts(
+                AccountsWire(
+                    loaded = true,
+                    login = AccountLoginWire(url = "https://auth.openai.com/oauth/authorize?x=1"),
+                ),
+            )
+        service.refresh()
+        flush()
+        assertTrue(login.state is LoginState.WaitingCode)
+    }
+
+    @Test
     fun loginOutcomeFollowsHubLoginSaved() {
         val waiting =
             encodeAccounts(

@@ -65,3 +65,27 @@ func TestLoginSavedAfterCode(t *testing.T) {
 		t.Fatal("开始下一件事时应清掉")
 	}
 }
+
+// 交码的这会儿登录命令自己完成了登录：推送因为在交码被搁下，交码答「码不完整」后再认一次，登录照样结束。
+func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
+	f := newFixture()
+	startLogin(t, f)
+	f.serve.mu.Lock()
+	f.serve.loginIncomplete = true
+	f.serve.accounts = append(f.serve.accounts, accountC)
+	f.serve.current = "claude-c"
+	f.serve.mu.Unlock()
+
+	f.svc.SubmitCode("half#")
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	if _, ok := f.svc.Login(); !ok {
+		t.Fatal("交码中途推来的不该马上结束登录")
+	}
+	f.loop.until(t, "交码答回后登录结束", func() bool {
+		_, logging := f.svc.Login()
+		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c"
+	})
+	if f.svc.LoginSaved() != "claude-c" {
+		t.Fatalf("saved = %q", f.svc.LoginSaved())
+	}
+}
