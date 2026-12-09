@@ -77,7 +77,8 @@ type Hooks struct {
 	ScanStderrURL bool
 	// ExplainError 把登录进程错误输出的一行转成给用户看的错误；nil 时原样返回 errors.New(line)。
 	ExplainError func(line string) error
-	// Finish 在登录进程以 0 退出后保存/归档新账号，返回最终账号名。
+	// Finish 在登录进程以 0 退出后保存/归档新账号，返回最终账号名。登录进程自己完成登录退出（浏览器把回调直接送到了
+	// 本机的登录进程，用户没贴回授权码）时同样调用。
 	Finish func(ctx context.Context, name string) (string, error)
 	// OnAbort 在 Prepare 成功后，因启动失败、无网址、超时、取消、退出失败或 Finish 失败而中止时调用（保证最多调用一次）。
 	OnAbort func()
@@ -87,6 +88,8 @@ type Hooks struct {
 type Flow struct {
 	mu  sync.Mutex
 	cur *loginRun
+	// last 是自己退出了、结果还没答给贴码的人的上一个登录：用户在登录已经完成后才贴回授权码时按它的结果答，只答一次。
+	last *loginRun
 }
 
 type loginRun struct {
@@ -103,6 +106,10 @@ type loginRun struct {
 	done       chan struct{}
 	life       *time.Timer
 	abortOnce  sync.Once
+	stopped    atomic.Bool   // 被取消、超时或转交授权码失败而结束，不是登录进程自己退出
+	settled    chan struct{} // 收尾做完后关闭，之后 saved、err 可读
+	saved      string
+	err        error
 
 	mu      sync.Mutex
 	lastErr string
@@ -121,6 +128,9 @@ func (f *Flow) Active() bool {
 // Start 取消上一个登录、执行 Prepare 并启动登录进程等待授权网址，返回 {url, name}。
 func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[string]string, error) {
 	f.Cancel()
+	f.mu.Lock()
+	f.last = nil
+	f.mu.Unlock()
 	timeouts = timeouts.withDefaults()
 	name, err := hooks.Prepare(ctx)
 	if err != nil {
@@ -137,12 +147,9 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	case u := <-run.url:
 		f.mu.Lock()
 		f.cur = run
+		run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
 		f.mu.Unlock()
-		run.life = time.AfterFunc(timeouts.Life, func() {
-			if f.end(run) {
-				run.abort()
-			}
-		})
+		go f.watch(run)
 		return map[string]string{"url": u, "name": name}, nil
 	case <-run.done:
 		run.abort()
@@ -154,13 +161,44 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	}
 }
 
-// Submit 把授权码交给等待中的登录进程（默认写入标准输入，见 Hooks.Deliver），等待结果并在成功时调用 Finish 返回 {name}。
+// watch 等登录进程退出后收尾：进程以 0 退出就调 Finish 保存新账号，否则中止。
+// 不论是用户贴回授权码后退出，还是浏览器把回调直接送到登录进程、进程自己完成登录退出，都走这里。
+func (f *Flow) watch(run *loginRun) {
+	<-run.done
+	f.mu.Lock()
+	if f.cur == run {
+		f.cur = nil
+		f.last = run
+	}
+	f.mu.Unlock()
+	if run.life != nil {
+		run.life.Stop()
+	}
+	defer close(run.settled)
+	switch {
+	case run.stopped.Load():
+		run.err = Problem{CodeNoLogin, locales.Err("errLoginEnded")}
+	case run.cmd.ProcessState == nil || run.cmd.ProcessState.ExitCode() != 0:
+		run.err = run.failure(locales.Err("errLoginFailed"))
+	case run.hooks.Finish != nil:
+		run.saved, run.err = run.hooks.Finish(context.Background(), run.name)
+	default:
+		run.saved = run.name
+	}
+	if run.err != nil {
+		run.abort()
+	}
+}
+
+// Submit 把授权码交给等待中的登录进程（默认写入标准输入，见 Hooks.Deliver），等登录进程退出、收尾做完后返回 {name}。
+// 登录进程已经自己完成了登录时直接答那次的结果。
 func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, error) {
 	f.mu.Lock()
-	run := f.cur
+	run, last := f.cur, f.last
+	f.last = nil
 	f.mu.Unlock()
 	if run == nil {
-		return nil, Problem{CodeNoLogin, locales.Err("errLoginEnded")}
+		return f.lastResult(ctx, last)
 	}
 	code = strings.TrimSpace(code)
 	if run.hooks.ValidateCode != nil {
@@ -176,51 +214,65 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 		if errors.As(err, &p) {
 			return nil, p
 		}
-		if f.end(run) {
-			run.abort()
+		// 转交失败可能是登录进程刚自己完成登录退出了（回调服务已关）：稍等它收尾，等到就答收尾的结果。
+		select {
+		case <-run.settled:
+			return run.result()
+		case <-time.After(run.timeouts.ComplaintSettle):
 		}
+		f.stop(run)
 		return nil, Problem{CodeNoLogin, locales.Err("errLoginExited")}
 	}
-	if err := f.waitResult(run); err != nil {
-		var p Problem
-		if !errors.As(err, &p) || p.ErrCode != CodeIncomplete {
-			run.abort()
-		}
-		return nil, err
+	res, err := f.waitResult(run)
+	// 这次的结果已经答给了贴码的人，之后再交码说没有在等的登录。
+	f.mu.Lock()
+	if f.last == run {
+		f.last = nil
 	}
-	saved := run.name
-	if run.hooks.Finish != nil {
-		var err error
-		saved, err = run.hooks.Finish(ctx, run.name)
-		if err != nil {
-			run.abort()
-			return nil, err
-		}
-	}
-	return map[string]string{"name": saved}, nil
+	f.mu.Unlock()
+	return res, err
 }
 
-func (f *Flow) waitResult(run *loginRun) error {
+// lastResult 答已经自己结束了的上一个登录：成功时返回它保存的账号名，否则说没有在等的登录。
+func (f *Flow) lastResult(ctx context.Context, last *loginRun) (map[string]string, error) {
+	if last == nil {
+		return nil, Problem{CodeNoLogin, locales.Err("errLoginEnded")}
+	}
 	select {
-	case <-run.done:
+	case <-last.settled:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if last.err != nil {
+		return nil, Problem{CodeNoLogin, locales.Err("errLoginEnded")}
+	}
+	return last.result()
+}
+
+func (r *loginRun) result() (map[string]string, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	return map[string]string{"name": r.saved}, nil
+}
+
+func (f *Flow) waitResult(run *loginRun) (map[string]string, error) {
+	select {
+	case <-run.settled:
 	case line := <-run.complaints:
 		// 授权码不对时进程也可能先写 stderr 再立刻退出：稍等片刻，还活着才表示在等改过的码。
 		select {
-		case <-run.done:
+		case <-run.settled:
 		case <-time.After(run.timeouts.ComplaintSettle):
-			return Problem{CodeIncomplete, run.explain(line)}
+			return nil, Problem{CodeIncomplete, run.explain(line)}
 		}
 	case <-time.After(run.timeouts.CodeWait):
-		f.end(run)
-		return locales.Err("errLoginCodeTimeout")
+		if f.stop(run) {
+			return nil, locales.Err("errLoginCodeTimeout")
+		}
+		<-run.settled
 	}
-	if !f.end(run) {
-		return Problem{CodeNoLogin, locales.Err("errLoginEnded")}
-	}
-	if run.cmd.ProcessState == nil || run.cmd.ProcessState.ExitCode() != 0 {
-		return run.failure(locales.Err("errLoginFailed"))
-	}
-	return nil
+	return run.result()
 }
 
 // Cancel 终止正在进行的登录进程并触发 OnAbort（没有时什么也不做）。
@@ -231,23 +283,30 @@ func (f *Flow) Cancel() {
 	f.mu.Lock()
 	run := f.cur
 	f.mu.Unlock()
-	if run != nil && f.end(run) {
-		run.abort()
+	if run != nil {
+		f.stop(run)
 	}
 }
 
-func (f *Flow) end(run *loginRun) bool {
+// stop 在 run 仍是当前登录时结束它（取消、超时、转交失败）：标记为被结束、杀掉登录进程并中止，返回是否由这次结束。
+// 登录进程已经自己退出、交给 watch 收尾的不再动。
+func (f *Flow) stop(run *loginRun) bool {
 	f.mu.Lock()
 	wasCur := f.cur == run
 	if wasCur {
 		f.cur = nil
+		run.stopped.Store(true)
 	}
 	f.mu.Unlock()
+	if !wasCur {
+		return false
+	}
 	if run.life != nil {
 		run.life.Stop()
 	}
 	run.kill()
-	return wasCur
+	run.abort()
+	return true
 }
 
 func startRun(name string, hooks Hooks, timeouts Timeouts) (*loginRun, error) {
@@ -276,6 +335,7 @@ func startRun(name string, hooks Hooks, timeouts Timeouts) (*loginRun, error) {
 		url:        make(chan string, 1),
 		complaints: make(chan string, 16),
 		done:       make(chan struct{}),
+		settled:    make(chan struct{}),
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
