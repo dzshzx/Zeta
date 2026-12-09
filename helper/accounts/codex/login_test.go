@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // 假 codex login 的回调服务：行为照 codex-cli 0.175 实测，state 不符回 400 且继续等；
@@ -35,9 +36,14 @@ func TestLoginForwardsPastedCallbackToLocalServer(t *testing.T) {
 		mu.Lock()
 		gotCodes = append(gotCodes, r.URL.Query().Get("code"))
 		mu.Unlock()
-		if err := os.WriteFile(fifo, []byte("ok\n"), 0o600); err != nil {
+		// 非阻塞打开：假进程已不在读时立刻失败，不让请求挂住整个测试。
+		f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
 			t.Error(err)
+			return
 		}
+		_, _ = f.WriteString("ok\n")
+		_ = f.Close()
 		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(srv.Close)
@@ -113,5 +119,53 @@ func TestDeliverCallbackUsesPastedCodeAndState(t *testing.T) {
 	var p LoginProblem
 	if err := deliverCallback(context.Background(), authURL, "http://127.0.0.1:1455/auth/callback?code=&state=s1"); !errors.As(err, &p) || p.Code() != CodeLoginIncomplete {
 		t.Fatalf("缺 code 的网址应以 %s 拒收，得到 %v", CodeLoginIncomplete, err)
+	}
+	// 用户拒绝授权的回调网址把 error 转给回调服务，由 codex login 报出原因；其他参数的编码错误不影响。
+	if err := deliverCallback(context.Background(), authURL, "http://127.0.0.1:1455/auth/callback?error=access_denied&error_description=User+denied&scope=a%zz"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("error") != "access_denied" || got.Get("error_description") != "User denied" || got.Get("state") != "s1" || got.Has("code") || got.Has("scope") {
+		t.Fatalf("query = %v", got)
+	}
+}
+
+func TestDeliverCallbackOnlyToLoopbackAndRefusedMeansExited(t *testing.T) {
+	for redirect, ok := range map[string]bool{
+		"http://127.0.0.1:1455/auth/callback":   true,
+		"http://localhost:1455/auth/callback":   true,
+		"http://[::1]:1455/auth/callback":       true,
+		"http://example.com/auth/callback":      false,
+		"https://127.0.0.1:1455/auth/callback":  false,
+		"http://127.0.0.1.example.com/callback": false,
+	} {
+		auth := "https://auth.openai.com/oauth/authorize?" + url.Values{"redirect_uri": {redirect}}.Encode()
+		if _, _, err := callbackTarget(auth); (err == nil) != ok {
+			t.Errorf("callbackTarget(%s) err = %v, 应接受 = %v", redirect, err, ok)
+		}
+	}
+	// 回调服务已随登录进程退出：连接被拒，按普通错误交给登录流程结束本次登录。
+	srv := httptest.NewServer(http.NotFoundHandler())
+	gone := "https://auth.openai.com/oauth/authorize?" + url.Values{
+		"redirect_uri": {srv.URL + "/auth/callback"}, "state": {"s"},
+	}.Encode()
+	srv.Close()
+	err := deliverCallback(context.Background(), gone, "c")
+	var p LoginProblem
+	if err == nil || errors.As(err, &p) {
+		t.Fatalf("连接被拒应返回普通错误，得到 %v", err)
+	}
+	// 提交请求被取消：回调可能已送达，不结束登录，交给登录进程的退出结果决定。
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := deliverCallback(ctx, gone, "c"); err != nil {
+		t.Fatalf("请求被取消应返回 nil，得到 %v", err)
+	}
+}
+
+func TestExplainCodexLoginTokenExchangeFailed(t *testing.T) {
+	// codex-cli 0.175 授权码无效时打印的原文。
+	got := explainCodexLogin("Error logging in: Token exchange failed: token endpoint returned status 401 Unauthorized")
+	if got.Error() != locales.Err("errLoginRejected").Error() {
+		t.Fatalf("explain = %v", got)
 	}
 }

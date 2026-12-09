@@ -851,7 +851,7 @@
   "setupLoginPreparing": "Preparing to sign in…",
   "setupLoginSuccess": "Signed in",
   "setupLoginStep1": "Step 1",
-  "setupLoginStep1Footer": "Sign in with {account} in the browser and approve access, {format, select, url {then paste the full redirect URL or the authorization code below.} other {and the page then shows an authorization code.}}",
+  "setupLoginStep1Footer": "Sign in with {account} in the browser and approve access, {format, select, url {then paste the authorization code the page shows, or the full URL from the address bar after the redirect, below (it's fine if that local page doesn't load).} other {and the page then shows an authorization code.}}",
   "setupLoginAccountOf": "your {provider} account",
   "setupLoginAccountToAdd": "the account you want to add",
   "setupLoginOpenPage": "Open sign-in page",

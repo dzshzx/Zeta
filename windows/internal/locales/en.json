@@ -1101,7 +1101,7 @@
   "swarmLocateFailed": "Couldn't locate #{seq}: {error}",
   "swarmMessagesListLabel": "Shared message board",
   "composerLaunchTitle": "{name} launch options",
-  "accountsLoginUrlFooter": "Open the authorization page in your browser and sign in to {account}, then paste either the authorization code or the full callback URL (http://localhost:…/oauth-callback?code=…) here.",
+  "accountsLoginUrlFooter": "Open the authorization page in your browser and sign in to {account}, then paste the authorization code the page shows, or the full URL from the address bar after the redirect (it's fine if that local page doesn't load).",
   "accountsCodeOrUrl": "Authorization code or callback URL",
   "accountsRelayUrlOptionalNote": "Leave blank to connect directly to the official {protocol} endpoint, or enter a compatible relay base URL.",
   "accountsRelayOfficialEndpoint": "Official {protocol} endpoint",
