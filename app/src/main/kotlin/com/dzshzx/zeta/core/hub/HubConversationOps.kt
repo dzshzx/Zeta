@@ -843,16 +843,23 @@ internal constructor(
     }
 
     private fun updateDetailWatch(conversation: Conversation, key: String, on: Boolean) {
-        synchronized(mapLock) {
-            if (on) {
-                activeDetailWatchers.getOrPut(conversation) { HashSet() }.add(key)
-            } else {
-                val set = activeDetailWatchers[conversation]
-                if (set != null) {
-                    set.remove(key)
-                    if (set.isEmpty()) activeDetailWatchers.remove(conversation)
+        val released =
+            synchronized(mapLock) {
+                if (on) {
+                    activeDetailWatchers.getOrPut(conversation) { HashSet() }.add(key)
+                    false
+                } else {
+                    val set = activeDetailWatchers[conversation]
+                    if (set != null) {
+                        set.remove(key)
+                        if (set.isEmpty()) activeDetailWatchers.remove(conversation)
+                    }
+                    (watchLiveCounts[conversation] ?: 0) == 0 &&
+                        activeDetailWatchers[conversation].isNullOrEmpty()
                 }
             }
+        if (released) {
+            conversations?.onWatchOrOverlayReleased(conversation)
         }
     }
 
@@ -867,6 +874,7 @@ internal constructor(
         get() = synchronized(mapLock) { watchingCount > 0 }
 
     fun watchLive(conversation: Conversation, watching: Boolean) {
+        var released = false
         val changed =
             synchronized(mapLock) {
                 val before = watchingCount > 0
@@ -875,9 +883,17 @@ internal constructor(
                 if (nextConv == 0) watchLiveCounts.remove(conversation)
                 else watchLiveCounts[conversation] = nextConv
                 watchingCount = (watchingCount + if (watching) 1 else -1).coerceAtLeast(0)
+                if (
+                    !watching && nextConv == 0 && activeDetailWatchers[conversation].isNullOrEmpty()
+                ) {
+                    released = true
+                }
                 before != (watchingCount > 0)
             }
         if (changed) scheduleWatchingSync()
+        if (released) {
+            conversations?.onWatchOrOverlayReleased(conversation)
+        }
     }
 
     private fun scheduleWatchingSync() {

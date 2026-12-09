@@ -21,17 +21,6 @@ type Events struct {
 	OnClose func(conv *Conversation, key, session string)
 }
 
-// SetDesiredAway 同步更新本地 away 期望状态；值变化或此前下发失败尚未对齐时返回 true，提示调用方触发 FlushOptions。
-func (c *Conversation) SetDesiredAway(away bool) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.spec.Options.Away != away {
-		c.spec.Options.Away = away
-		c.optSeq++
-	}
-	return c.optSeq > c.sentOptSeq
-}
-
 // SetDesiredPresence 同步更新本地 away 与 silent 期望状态；值变化或此前下发失败尚未对齐时返回 true。
 func (c *Conversation) SetDesiredPresence(away, silent bool) bool {
 	c.mu.Lock()
@@ -44,23 +33,21 @@ func (c *Conversation) SetDesiredPresence(away, silent bool) bool {
 	return c.optSeq > c.sentOptSeq
 }
 
-// SetBaseOptions 更新除 Away 与 Silent 外的进程选项并统一经 FlushOptions 串行下发，避免并发覆盖后台/静默状态。
-func (c *Conversation) SetBaseOptions(ctx context.Context, o coreapi.Options) error {
+func (c *Conversation) applyOptions(ctx context.Context, mutate func(*coreapi.Options)) error {
 	c.mu.Lock()
-	o.Away = c.spec.Options.Away
-	o.Silent = c.spec.Options.Silent
-	c.spec.Options = o
+	mutate(&c.spec.Options)
 	c.optSeq++
 	c.mu.Unlock()
 	return c.FlushOptions(ctx)
 }
 
-// SetAway 通知核心该对话的持有者当前是否不在前台观看（经 conv.options 串行下发，重连时沿用）。已对齐时跳过发送。
-func (c *Conversation) SetAway(ctx context.Context, away bool) error {
-	if !c.SetDesiredAway(away) {
-		return nil
-	}
-	return c.FlushOptions(ctx)
+// SetBaseOptions 更新除 Away 与 Silent 外的进程选项并统一经 FlushOptions 串行下发，避免并发覆盖后台/静默状态。
+func (c *Conversation) SetBaseOptions(ctx context.Context, o coreapi.Options) error {
+	return c.applyOptions(ctx, func(cur *coreapi.Options) {
+		o.Away = cur.Away
+		o.Silent = cur.Silent
+		*cur = o
+	})
 }
 
 // FlushOptions 在单对话串行锁保护下把最新 Options 下发给核心；

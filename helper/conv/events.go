@@ -812,17 +812,29 @@ func (c *Conversation) endTurn(outcome string) {
 }
 
 // turnFinished 先定稿回复预览并把状态推出去（客户端据此判断结束的是哪个对话），再说这一轮结束了。
+func (c *Conversation) hasSilentHolder() bool {
+	for client := range c.holders {
+		if c.options[client].Silent {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Conversation) turnFinished(outcome string) {
 	c.syncRichItems()
 	c.turnEnd = c.deps.now()
 	c.turnOutcome = outcome
 	c.turnPreview = turnPreviewOf(c.r.Items, outcome, c.cwd, c.deps.Store.Home)
-	answer := turnAnswerOf(c.r.Items, outcome)
+	var answer string
+	if c.hasSilentHolder() {
+		answer = turnAnswerOf(c.r.Items, outcome)
+	}
 	c.urgentFlush = true
 	c.flushSynced()
 	said := sessionproto.TurnOutcomeMsg(outcome)
-	c.broadcast(func(name string) any {
-		return &turnMsg{
+	for client, name := range c.holders {
+		msg := &turnMsg{
 			Type:    "conv.turn",
 			Conv:    name,
 			Phase:   "finished",
@@ -830,27 +842,36 @@ func (c *Conversation) turnFinished(outcome string) {
 			Text:    said.String(),
 			Code:    said.Key,
 			Preview: c.turnPreview,
-			Answer:  answer,
 		}
-	})
+		if c.options[client].Silent {
+			msg.Answer = answer
+		}
+		c.send(client, msg)
+	}
 }
 
-func turnAnswerOf(items []*transcript.Item, outcome string) string {
-	if outcome == outcomeStopped || outcome == outcomeInterrupted {
-		return ""
+func lastTurnAnswerItem(items []*transcript.Item, outcome string) *transcript.Item {
+	if outcome == outcomeStopped || outcome == outcomeInterrupted || outcome == outcomeFailed {
+		return nil
 	}
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
 		if it.Kind == transcript.KindUser {
-			return ""
+			return nil
 		}
-		if it.Kind == transcript.KindAnswer {
-			if disp := strings.TrimSpace(it.DisplayText()); disp != "" || strings.TrimSpace(it.Text) != "" {
-				return disp
-			}
+		if it.Kind == transcript.KindAnswer && (strings.TrimSpace(it.Text) != "" || strings.TrimSpace(it.DisplayText()) != "") {
+			return it
 		}
 	}
-	return ""
+	return nil
+}
+
+func turnAnswerOf(items []*transcript.Item, outcome string) string {
+	it := lastTurnAnswerItem(items, outcome)
+	if it == nil {
+		return ""
+	}
+	return strings.TrimSpace(it.DisplayText())
 }
 
 // turnPreviewOf 从本轮（最后一条用户消息之后）提取适合通知展示的纯文本预览；
@@ -859,26 +880,27 @@ func turnPreviewOf(items []*transcript.Item, outcome, cwd, home string) string {
 	if outcome == outcomeStopped || outcome == outcomeInterrupted {
 		return ""
 	}
-	for i := len(items) - 1; i >= 0; i-- {
-		it := items[i]
-		switch {
-		case it.Kind == transcript.KindUser:
-			return ""
-		case it.Kind == transcript.KindAnswer:
-			if strings.TrimSpace(it.Text) == "" && strings.TrimSpace(it.DisplayText()) == "" {
-				continue
-			}
-			if outcome == outcomeFailed {
+	if outcome == outcomeFailed {
+		for i := len(items) - 1; i >= 0; i-- {
+			it := items[i]
+			switch {
+			case it.Kind == transcript.KindUser:
 				return ""
-			}
-			return sessionproto.TurnPreviewText(answerPreviewSource(it, cwd, home), sessionproto.MaxTurnPreviewRunes)
-		case outcome == outcomeFailed && it.Kind == transcript.KindNotice && it.Error:
-			if src := noticePreviewSource(it); src != "" {
-				return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
+			case it.Kind == transcript.KindAnswer && (strings.TrimSpace(it.Text) != "" || strings.TrimSpace(it.DisplayText()) != ""):
+				return ""
+			case it.Kind == transcript.KindNotice && it.Error:
+				if src := noticePreviewSource(it); src != "" {
+					return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
+				}
 			}
 		}
+		return ""
 	}
-	return ""
+	it := lastTurnAnswerItem(items, outcome)
+	if it == nil {
+		return ""
+	}
+	return sessionproto.TurnPreviewText(answerPreviewSource(it, cwd, home), sessionproto.MaxTurnPreviewRunes)
 }
 
 // answerPreviewSource 取回答条目适合通知预览的正文：已定稿的 RenderedText/AnswerImages 直接复用；

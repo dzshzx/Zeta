@@ -60,6 +60,7 @@ type Hub struct {
 	syncHostClients func(hostKey string, clients []string)
 
 	mu        sync.Mutex
+	syncMu    sync.Mutex // 串行化向 host meta.json 写回 phone_clients，避免并发乱序覆盖
 	provider  *core.Client
 	device    string
 	hasSnap   bool
@@ -213,54 +214,41 @@ func (h *Hub) snapshotHostClientsLocked(hostKey string) []string {
 	return out
 }
 
-func (h *Hub) markHostUsed(hostKey, clientKey string) {
+func (h *Hub) setHostClientUsed(hostKey, clientKey string, used bool) {
 	if hostKey == "" {
 		return
 	}
 	ck := normalizeClientKey(clientKey)
 	h.mu.Lock()
-	set := h.usedHosts[hostKey]
-	if set == nil {
-		set = map[string]struct{}{}
-		h.usedHosts[hostKey] = set
-	}
-	_, existed := set[ck]
-	var clients []string
-	if !existed {
-		set[ck] = struct{}{}
-		if h.syncHostClients != nil {
-			clients = h.snapshotHostClientsLocked(hostKey)
+	changed := false
+	if used {
+		set := h.usedHosts[hostKey]
+		if set == nil {
+			set = map[string]struct{}{}
+			h.usedHosts[hostKey] = set
+		}
+		if _, existed := set[ck]; !existed {
+			set[ck] = struct{}{}
+			changed = true
+		}
+	} else if set := h.usedHosts[hostKey]; set != nil {
+		if _, existed := set[ck]; existed {
+			delete(set, ck)
+			if len(set) == 0 {
+				delete(h.usedHosts, hostKey)
+			}
+			changed = true
 		}
 	}
 	syncFn := h.syncHostClients
 	h.mu.Unlock()
-	if !existed && syncFn != nil {
+	if changed && syncFn != nil {
+		h.syncMu.Lock()
+		h.mu.Lock()
+		clients := h.snapshotHostClientsLocked(hostKey)
+		h.mu.Unlock()
 		syncFn(hostKey, clients)
-	}
-}
-
-func (h *Hub) unmarkHostClient(hostKey, clientKey string) {
-	if hostKey == "" {
-		return
-	}
-	ck := normalizeClientKey(clientKey)
-	h.mu.Lock()
-	set := h.usedHosts[hostKey]
-	_, existed := set[ck]
-	var clients []string
-	if existed {
-		delete(set, ck)
-		if len(set) == 0 {
-			delete(h.usedHosts, hostKey)
-		}
-		if h.syncHostClients != nil {
-			clients = h.snapshotHostClientsLocked(hostKey)
-		}
-	}
-	syncFn := h.syncHostClients
-	h.mu.Unlock()
-	if existed && syncFn != nil {
-		syncFn(hostKey, clients)
+		h.syncMu.Unlock()
 	}
 }
 
@@ -499,7 +487,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 		}
 		return nil, errors.New("手机端连接已断开，无法发送手机工具调用")
 	}
-	h.markHostUsed(hostKey, p.ClientKey)
+	h.setHostClientUsed(hostKey, p.ClientKey, true)
 	return core.Later, nil
 }
 
@@ -537,7 +525,7 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 		return nil, err
 	}
 	hostKey := h.extractHostKey(p.Host)
-	h.unmarkHostClient(hostKey, p.ClientKey)
+	h.setHostClientUsed(hostKey, p.ClientKey, false)
 	h.mu.Lock()
 	prov := h.provider
 	h.mu.Unlock()

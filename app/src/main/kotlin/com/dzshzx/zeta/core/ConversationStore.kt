@@ -547,6 +547,13 @@ internal constructor(
 
     fun onBackgroundTasksDone(conversation: Conversation) = retireWhenIdle(conversation)
 
+    /** 详情页订阅、watchLive 或悬浮胶囊/结果卡片解除占用后，若后台对话已空闲则重新排期延迟回收。 */
+    internal fun onWatchOrOverlayReleased(conversation: Conversation) {
+        if (conversation !== current && conversation in parked && !conversation.active) {
+            retireWhenIdle(conversation)
+        }
+    }
+
     private fun shouldRetire(conversation: Conversation): Boolean {
         if (conversation === current || isWatching(conversation) || conversation.active) {
             return false

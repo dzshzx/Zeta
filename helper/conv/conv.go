@@ -481,11 +481,18 @@ func (c *Conversation) flushSynced() {
 	activeBg := c.activeBackgroundCount() > 0
 	activeBgToggled := activeBg != c.lastActiveBg
 	c.lastActiveBg = activeBg
-	if fields := c.stateDelta(); len(fields) > 0 {
-		fields["type"] = raw("conv.state")
-		c.broadcastState(fields, urgent, activeBgToggled)
+	fields := c.stateDelta()
+	d, ap, sp := c.published.delta(c.r.Items)
+	if len(fields) == 0 && d == nil {
+		return
 	}
-	if d, ap, sp := c.published.delta(c.r.Items); d != nil {
+	now := time.UnixMilli(c.deps.now())
+	skipAway, pushedAway := c.prepareAwayFlush(now, urgent)
+	if len(fields) > 0 {
+		fields["type"] = raw("conv.state")
+		c.broadcastState(fields, activeBgToggled, skipAway)
+	}
+	if d != nil {
 		d.Type = "conv.items"
 		if ap != nil {
 			ap.Type = "conv.items"
@@ -493,7 +500,10 @@ func (c *Conversation) flushSynced() {
 		if sp != nil {
 			sp.Type = "conv.items"
 		}
-		c.broadcastItems(d, ap, sp, urgent)
+		c.broadcastItems(d, ap, sp, skipAway)
+	}
+	for client := range pushedAway {
+		c.awayLastPush[client] = now
 	}
 }
 
@@ -607,8 +617,45 @@ func (c *Conversation) shouldThrottleAwayClient(client int, now time.Time, urgen
 	return ok && now.Sub(last) < awayPublishDelay
 }
 
-func (c *Conversation) broadcastState(fields map[string]json.RawMessage, urgent, activeBgToggled bool) {
-	now := time.UnixMilli(c.deps.now())
+// prepareAwayFlush 在单轮 flushSynced 开始前统一判定非静默客户端的放行、节流或整份重同步，
+// 避免同帧先推 conv.state 刷新 awayLastPush 后误节流 conv.items，也保证 urgent 仅条目变化时先补齐整份快照。
+func (c *Conversation) prepareAwayFlush(now time.Time, urgent bool) (skip, pushedAway map[int]bool) {
+	mark := func(m *map[int]bool, client int) {
+		if *m == nil {
+			*m = map[int]bool{}
+		}
+		(*m)[client] = true
+	}
+	for client, name := range c.holders {
+		opts := c.options[client]
+		if opts.Silent {
+			continue
+		}
+		if !opts.Away {
+			if c.awayResync[client] {
+				mark(&skip, client)
+			}
+			continue
+		}
+		if c.shouldThrottleAwayClient(client, now, urgent) {
+			c.awayResync[client] = true
+			c.scheduleAwayFlush()
+			mark(&skip, client)
+			continue
+		}
+		if c.awayResync[client] {
+			c.sendFullSnapshot(client, name, opts)
+			delete(c.awayResync, client)
+			c.awayLastPush[client] = now
+			mark(&skip, client)
+			continue
+		}
+		mark(&pushedAway, client)
+	}
+	return skip, pushedAway
+}
+
+func (c *Conversation) broadcastState(fields map[string]json.RawMessage, activeBgToggled bool, skipAway map[int]bool) {
 	var silentCrit map[string]json.RawMessage
 	var silentSkipped, silentBuilt bool
 	for client, name := range c.holders {
@@ -626,22 +673,8 @@ func (c *Conversation) broadcastState(fields map[string]json.RawMessage, urgent,
 			}
 			continue
 		}
-		if !opts.Away && c.awayResync[client] {
+		if skipAway[client] {
 			continue
-		}
-		if opts.Away {
-			if c.shouldThrottleAwayClient(client, now, urgent) {
-				c.awayResync[client] = true
-				c.scheduleAwayFlush()
-				continue
-			}
-			if c.awayResync[client] {
-				c.sendFullSnapshot(client, name, opts)
-				delete(c.awayResync, client)
-				c.awayLastPush[client] = now
-				continue
-			}
-			c.awayLastPush[client] = now
 		}
 		c.sendStateToClient(client, name, fields, opts)
 	}
@@ -656,13 +689,12 @@ func (c *Conversation) broadcast(msg func(name string) any) {
 
 // broadcastItems 把条目的一次变化发给拿着这个对话的各个客户端：
 // 优先向 item_append 客户端发 ap；其次向 step_patch 客户端发 sp；否则发 d；并按各客户端的 image_refs / lean_steps 做一次共享浅裁剪。
-func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg, urgent bool) {
+func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg, skipAway map[int]bool) {
 	type cacheKey struct {
 		isPatch   bool
 		imageRefs bool
 		leanSteps bool
 	}
-	now := time.UnixMilli(c.deps.now())
 	cache := map[cacheKey]*itemsMsg{}
 	for client, name := range c.holders {
 		opts := c.options[client]
@@ -670,16 +702,8 @@ func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg, urgent bool) {
 			c.awayResync[client] = true
 			continue
 		}
-		if !opts.Away && c.awayResync[client] {
+		if skipAway[client] {
 			continue
-		}
-		if opts.Away {
-			if c.shouldThrottleAwayClient(client, now, urgent) {
-				c.awayResync[client] = true
-				c.scheduleAwayFlush()
-				continue
-			}
-			c.awayLastPush[client] = now
 		}
 		if ap != nil && opts.ItemAppend {
 			ap.Conv = name

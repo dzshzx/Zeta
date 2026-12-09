@@ -423,12 +423,12 @@ func (c *Conversation) onExit(p *process, e host.Exit) {
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()
+	if key := p.link.Key(); key != "" && c.deps.Coord.PhoneHostExited != nil {
+		c.deps.Coord.PhoneHostExited(key)
+	}
 	if e.Reason == host.ReasonReleased || e.Reason == host.ReasonHeldElsewhere {
 		c.handedAway(e.Reason == host.ReasonReleased)
 		return
-	}
-	if key := p.link.Key(); key != "" && c.deps.Coord.PhoneHostExited != nil {
-		c.deps.Coord.PhoneHostExited(key)
 	}
 	wasBusy := c.busy
 	c.recallAllUnopened()

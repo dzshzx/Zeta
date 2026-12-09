@@ -97,7 +97,7 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("亮屏退后台客户端在 2 秒节流窗口内不应被桌面端 100ms 输出拖累，实际收到 %d 帧: %v", len(awayMsgs), awayMsgs)
 	}
 
-	// 推进时钟满 2 秒：亮屏退后台客户端收到更新，息屏静默客户端仍为 0 帧
+	// 推进时钟满 2 秒：亮屏退后台客户端通过自然 flush 同时收到 conv.state 与 conv.items 增量（不同帧自节流），息屏静默客户端仍为 0 帧
 	nowMu.Lock()
 	now = now.Add(awayPublishDelay + 100*time.Millisecond)
 	nowMu.Unlock()
@@ -110,6 +110,32 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 	}
 	if got := take(2); len(got) != 0 {
 		t.Fatalf("静默客户端不应在 awayFlushClients 时收到流式补推，实际收到: %v", got)
+	}
+
+	// 再推进时钟满 2 秒并自然 flush：同帧既有 conv.state（last_activity）又有 conv.items 变更，Away 客户端须同帧两者均收到
+	nowMu.Lock()
+	now = now.Add(awayPublishDelay + 100*time.Millisecond)
+	nowMu.Unlock()
+	_, _ = c.Call(func() (any, error) {
+		c.lastActivity = c.deps.now()
+		c.r.ApplyAssistantAt(transcript.Message{
+			ID:      "ans-natural-2s",
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "满两秒同帧自然增量"}}},
+		}, false, c.deps.now())
+		c.flush()
+		return nil, nil
+	})
+	var naturalState, naturalItems bool
+	for _, m := range take(3) {
+		if m["type"] == "conv.state" {
+			naturalState = true
+		}
+		if m["type"] == "conv.items" {
+			naturalItems = true
+		}
+	}
+	if !naturalState || !naturalItems {
+		t.Fatalf("满 2 秒自然 flush 时 Away 客户端应同帧同时收到 conv.state 与 conv.items，实际 state=%v items=%v", naturalState, naturalItems)
 	}
 
 	// 触发等待用户确认：静默客户端必须即时收到 prompts，且不夹带 conv.items

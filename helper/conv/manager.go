@@ -303,42 +303,43 @@ var asks = map[string]askSpec{
 // handlers 是各个只改一个对话的请求。
 var handlers = map[string]func(c *Conversation, client int, r request) (any, error){
 	"conv.options": func(c *Conversation, client int, r request) (any, error) {
-		if r.Options != nil {
-			prev := c.options[client]
-			next := *r.Options
-			wasAway := c.allHoldersAway()
-			c.options[client] = next
-			c.syncLiveUsagePoll()
-			c.agentTree.syncPoll()
-			c.swarm.syncPoll()
-			if wasAway && !c.allHoldersAway() {
-				if c.dirty {
-					c.flush()
-				}
-				c.agentTree.wakeFromAway()
-				c.swarm.wakeFromAway()
-				if _, ok := c.liveUsagePollInterval(); ok {
-					c.refreshLiveUsage()
-				}
+		if r.Options == nil {
+			return nil, nil
+		}
+		prev := c.options[client]
+		next := *r.Options
+		wasAway := c.allHoldersAway()
+		c.options[client] = next
+		c.syncLiveUsagePoll()
+		c.agentTree.syncPoll()
+		c.swarm.syncPoll()
+		if wasAway && !c.allHoldersAway() {
+			if c.dirty {
+				c.flush()
 			}
-			leftSilent := prev.Silent && !next.Silent
-			leftAway := prev.Away && !next.Away && !next.Silent
-			if leftSilent || leftAway {
-				if c.dirty {
-					c.flush()
-				}
-				if c.awayResync[client] {
-					if name, ok := c.holders[client]; ok {
-						c.sendFullSnapshot(client, name, next)
-					}
-					delete(c.awayResync, client)
-				}
+			c.agentTree.wakeFromAway()
+			c.swarm.wakeFromAway()
+			if _, ok := c.liveUsagePollInterval(); ok {
+				c.refreshLiveUsage()
 			}
-			if !next.Away && !next.Silent {
-				delete(c.awayLastPush, client)
-			} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
-				c.awayLastPush[client] = time.UnixMilli(c.deps.now())
+		}
+		leftSilent := prev.Silent && !next.Silent
+		leftAway := prev.Away && !next.Away && !next.Silent
+		if leftSilent || leftAway {
+			if c.dirty {
+				c.flush()
 			}
+			if c.awayResync[client] {
+				if name, ok := c.holders[client]; ok {
+					c.sendFullSnapshot(client, name, next)
+				}
+				delete(c.awayResync, client)
+			}
+		}
+		if !next.Away && !next.Silent {
+			delete(c.awayLastPush, client)
+		} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
+			c.awayLastPush[client] = time.UnixMilli(c.deps.now())
 		}
 		return nil, nil
 	},

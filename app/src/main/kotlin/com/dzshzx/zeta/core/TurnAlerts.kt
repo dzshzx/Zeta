@@ -80,7 +80,11 @@ internal constructor(
     private class Linger(val focus: ConversationFocus, val text: String)
 
     private var linger by mutableStateOf<Linger?>(null)
-    private val endLinger = Runnable { linger = null }
+    private val endLinger = Runnable {
+        val released = linger?.focus?.conversation
+        linger = null
+        if (released != null) conversations.onWatchOrOverlayReleased(released)
+    }
 
     /**
      * 屏幕底部的结果卡片要显示的那一轮；没有时为 null。一轮结束时按 [ResultCardPolicy.shows] 建， 悬浮层在 [keepsResultCard]
@@ -362,7 +366,10 @@ internal constructor(
 
     /** 收起结果卡片（用户关掉、超时，或不再留）。 */
     fun dismissResultCard(card: TurnResult) {
-        if (resultCard === card) resultCard = null
+        if (resultCard === card) {
+            resultCard = null
+            conversations.onWatchOrOverlayReleased(card.conversation)
+        }
     }
 
     /** [conversation] 最近一次结束时弹了结果卡片：它的完成提醒不必再响铃。 */
@@ -378,11 +385,21 @@ internal constructor(
         )
             return
         val localAnswer = conversation.items.lastOrNull() as? AnswerItem
-        val text = eventAnswer.ifBlank { localAnswer?.text.orEmpty() }
-        if (text.isBlank()) return
-        val readId =
-            localAnswer?.id ?: "turn:${conversation.openKey}:${SystemClock.elapsedRealtime()}"
-        ReadAloud.speak(app, readId, text)
+        if (eventAnswer.isNotBlank()) {
+            val readId =
+                if (localAnswer != null && localAnswer.text.trim() == eventAnswer.trim()) {
+                    localAnswer.id
+                } else {
+                    "turn:${conversation.openKey}:${SystemClock.elapsedRealtime()}"
+                }
+            ReadAloud.speak(app, readId, eventAnswer)
+            return
+        }
+        val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        if (!interactive) return
+        if (localAnswer != null && localAnswer.text.isNotBlank()) {
+            ReadAloud.speak(app, localAnswer.id, localAnswer.text)
+        }
     }
 
     /** 有对话在回答时按协调器给的间隔刷新当前步骤（步骤文字变化不会触发活动回调）。 */

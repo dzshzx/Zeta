@@ -59,6 +59,10 @@
 
 ### 安全、配置与远端连接
 
+- [ ] **将 OAuth 登录完成推送与 `quota.watch` 订阅解耦，移除中枢连接层对账号登录态的回调透传。**（起点 `helper/internal/acctrpc/accounts.go`）
+- [ ] **在 `phone.call` 附带最近回复消息号惰性推进控件编号，取代主动推送 `phone.reply_started` 与主机客户端持久化登记。**（起点 `helper/internal/phonehub/hub.go`）
+- [ ] **将对话流式推送游标下沉到按客户端/节奏维度，消除多端混合时 `Away` 客户端 2 秒到期退化为整份快照的开销。**（起点 `helper/conv/conv.go`）
+- [ ] **中枢退后台后对闲置前台对话增加延迟释放与回前台无缝重接机制，避免切后台时闲置前台对话持续占用远端连接。**（起点 `hub/away.go`）
 - [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。**（起点 `app/src/main/assets/zeta_image_android.sh`）
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)

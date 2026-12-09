@@ -544,13 +544,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("away", func(c *Core, p awayParams) (any, error) {
-		if p.Watching != nil {
-			c.hub.SetBackgroundWatching(*p.Watching)
-		}
-		if p.Silent != nil {
-			c.hub.SetSilent(*p.Silent)
-		}
-		c.hub.SetAway(p.Away)
+		c.hub.SetPresence(p.Away, p.Watching, p.Silent)
 		return ok, nil
 	})
 	registerChatRoutes()
