@@ -285,7 +285,7 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 	}
 }
 
-// 工具描述声明目录即工具清单（caps.catalog_models）且无中转时，设备清单以目录为准，之前有过的清单也换成目录的；
+// 工具描述声明目录即工具清单（caps.catalog_models）且无中转时，设备清单以目录为准，之前有过的清单也换成目录的（relay 写 empty 表示目录为空，保留已有清单）；
 // 中转与其他工具不动。
 func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
@@ -297,13 +297,15 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 		{sessionproto.HarnessAgy, "", nil, []string{"gemini-4-neon"}},
 		{sessionproto.HarnessAgy, "r", nil, nil},
 		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-neon"}},
+		{sessionproto.HarnessAgy, "empty", reported, []string{"gemini-4-flash"}},
 		{sessionproto.HarnessClaude, "", nil, nil},
 	} {
 		s := &ModelSource{tool: c.tool, harness: &ModelHarness{list: c.had}}
-		s.setCatalog(coreapi.ModelCatalog{
-			Relay:  c.relay,
-			Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
-		}, nil, time.Now())
+		catalog := coreapi.ModelCatalog{Relay: c.relay, Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}}
+		if c.relay == "empty" {
+			catalog = coreapi.ModelCatalog{}
+		}
+		s.setCatalog(catalog, nil, time.Now())
 		var got []string
 		for _, m := range s.HarnessModels() {
 			got = append(got, m.Value)
@@ -617,7 +619,7 @@ func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	}
 }
 
-// 不是目录即清单的工具也一样：对话报过清单时，它的输入栏列它自己的，不列别的对话写进设备清单的。
+// 不是目录即清单的工具也一样：对话报过清单时，它的输入栏列它自己的，不列别的对话写进设备清单的；显示名仍可从设备清单查。
 func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
 	s := &ModelSource{tool: sessionproto.HarnessClaude, ready: true, harness: &ModelHarness{
 		list: []chat.ModelOption{{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"}},
@@ -630,5 +632,56 @@ func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"claude-sonnet-5-5"}) {
 		t.Fatalf("输入栏应列对话自己报的清单：%v", got)
+	}
+	mine := "my-model"
+	s.harness.list = append(s.harness.list, chat.ModelOption{Value: mine, DisplayName: "我的模型"})
+	spec := s.BuildMenu(sessionproto.HarnessClaude, chat.State{
+		Model:  &mine,
+		Models: []chat.ModelOption{{Value: "claude-sonnet-5-5", DisplayName: "Sonnet 5.5"}},
+	})
+	if spec.ChosenName != "我的模型" {
+		t.Fatalf("对话清单里没有的模型应从设备清单解析显示名：%q", spec.ChosenName)
+	}
+}
+
+// 目录即清单的工具：对不上触发的重读失败时留着已有目录，来源仍可用；只是排序不同的清单不算对不上；
+// 目录为空时退回采纳对话报的清单。
+func TestModelSourceCatalogRereadEdges(t *testing.T) {
+	syncFn := func(fn func()) { fn() }
+	h, d := newModelCacheHub(t, syncFn, syncFn)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	calls := 0
+	failRead := false
+	catalog := `{"relay":"","models":[{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"id":"gemini-4-carbon","displayName":"Gemini 4 Carbon"}]}`
+	d.Chat(x.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
+		calls++
+		if failRead {
+			return nil, errors.New("超时")
+		}
+		return json.RawMessage(catalog), nil
+	})
+	s := h.ModelSourceFor(x.ID, sessionproto.HarnessAgy, r, false)
+
+	reordered := []chat.ModelOption{{Value: "gemini-4-carbon"}, {Value: "gemini-4-neon"}}
+	s.ObserveConversation(nil, sessionproto.HarnessAgy, reordered)
+	if calls != 1 {
+		t.Fatalf("只是排序不同不应重读：calls=%d", calls)
+	}
+
+	failRead = true
+	s.ObserveConversation(nil, sessionproto.HarnessAgy, []chat.ModelOption{{Value: "gemini-4-hydrogen"}})
+	if calls != 2 || !s.Ready() || s.Pending() || len(s.BuildChoices()) != 2 {
+		t.Fatalf("重读失败应留着已有目录：calls=%d ready=%v pending=%v choices=%d",
+			calls, s.Ready(), s.Pending(), len(s.BuildChoices()))
+	}
+
+	empty := &ModelSource{tool: sessionproto.HarnessAgy, ready: true, harness: &ModelHarness{}}
+	empty.ObserveConversation(nil, sessionproto.HarnessAgy, []chat.ModelOption{{Value: "gemini-4-hydrogen"}})
+	if got := empty.HarnessModels(); len(got) != 1 || got[0].Value != "gemini-4-hydrogen" {
+		t.Fatalf("目录为空时应采纳对话报的清单：%+v", got)
 	}
 }

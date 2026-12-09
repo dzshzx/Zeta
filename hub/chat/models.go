@@ -591,9 +591,15 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 		Latest: []MenuChoice{},
 		Older:  []MenuChoice{},
 	}
+	// 不走中转且对话报过清单时，它的输入栏列它这次会话能选的；设备清单（HarnessModels，可能来自目录或别的对话）只用来解析显示名。
+	// 走中转时对话报的是工具自己的清单，「默认」指向的不是中转的模型，不能拿来判断在用的是不是默认
+	own := in.HarnessModels
+	if len(in.State.Models) > 0 && in.Catalog.Relay == "" {
+		own = in.State.Models
+	}
 	var latest, older []ModelOption
 	if in.Ready {
-		latest, older = ResolveModelOptions(in.Catalog, in.HarnessModels, in.Tool)
+		latest, older = ResolveModelOptions(in.Catalog, own, in.Tool)
 		spec.FallbackModel = in.Catalog.Model
 	}
 	spec.LatestOptions, spec.OlderOptions = latest, older
@@ -604,7 +610,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	nameLists := modelNameLists(latest, older, in)
 	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
 		spec.InUse = resolveModelName(reported, nameLists, in.Catalog.Models)
-		spec.InUseIsDefault = IsDefaultTarget(reported, in.HarnessModels, latest, older)
+		spec.InUseIsDefault = IsDefaultTarget(reported, own, latest, older)
 	}
 	if in.State.Model != nil && *in.State.Model != DefaultModel {
 		spec.Chosen = *in.State.Model
