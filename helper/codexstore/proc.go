@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,9 +17,9 @@ type Holder struct {
 }
 
 // IsCodexSessionCmdline 判断命令行 argv 是否为活着的 Codex 会话进程（交互式 codex、codex app-server、zeta-helper host-run --harness codex），
-// 排除短命令（--version、help、login、mcp、features、completion）。
+// 排除短命令（--version、help、login、mcp、features、completion）与 Codex 自管的常驻后台服务（见 IsCodexManagedDaemonCmdline）。
 func IsCodexSessionCmdline(argv []string) bool {
-	if len(argv) == 0 {
+	if len(argv) == 0 || IsCodexManagedDaemonCmdline(argv) {
 		return false
 	}
 	base := filepath.Base(argv[0])
@@ -38,6 +39,23 @@ func IsCodexSessionCmdline(argv []string) bool {
 		}
 	}
 	return true
+}
+
+// IsCodexManagedDaemonCmdline 判断 argv 是否为 Codex 自管的常驻后台服务：
+// 远程控制用的 `codex app-server --managed-daemon`，以及 `codex app-server daemon <子命令>`（看门更新进程 pid-update-loop、start/restart 等管理命令）。
+// 这类进程由 Codex 自己拉起和续命，不是用户能退出的会话；账号切换后由 accounts/codex 重启服务让它读到新登录。
+func IsCodexManagedDaemonCmdline(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	if base := filepath.Base(argv[0]); base != "codex" && !strings.HasPrefix(base, "codex-") {
+		return false
+	}
+	i := slices.Index(argv, "app-server")
+	if i < 0 {
+		return false
+	}
+	return slices.Contains(argv[i+1:], "--managed-daemon") || (i+1 < len(argv) && argv[i+1] == "daemon")
 }
 
 func isHostRunCodex(argv []string) bool {

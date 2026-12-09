@@ -207,6 +207,10 @@ func TestCmdlineMatching(t *testing.T) {
 		{[]string{"/path/to/zeta-helper", "host-run", "--harness", "agy", "--", "--resume", testSID2}, false, testSID2},
 		{[]string{"codex", "--version"}, false, ""},
 		{[]string{"codex", "login", "status"}, false, ""},
+		// Codex 自管的远程控制后台服务与看门进程（实机 codex 0.175 的真实命令行）不算会话
+		{[]string{"/opt/codex/bin/codex", "app-server", "--remote-control", "--listen", "unix://", "--analytics-default-enabled", "--managed-daemon"}, false, ""},
+		{[]string{"/opt/codex/bin/codex", "app-server", "daemon", "pid-update-loop"}, false, ""},
+		{[]string{"codex", "app-server", "daemon", "restart"}, false, ""},
 		{[]string{"claude", "-p"}, false, ""},
 	}
 	for _, tc := range cases {
@@ -481,5 +485,24 @@ func TestReadTimelineFiltersInjectedSkillMessage(t *testing.T) {
 	}
 	if tl.Events[2].Type != "user" || tl.Events[2].Message.Content.Blocks[0].Text != "<skill> 标签怎么用？" {
 		t.Fatalf("用户手写 <skill> 消息被误滤：%+v", tl.Events[2])
+	}
+}
+
+func TestManagedDaemonCmdline(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"/opt/codex/bin/codex", "app-server", "--remote-control", "--listen", "unix://", "--managed-daemon"}, true},
+		{[]string{"/opt/codex/bin/codex", "app-server", "daemon", "pid-update-loop"}, true},
+		{[]string{"codex", "app-server", "--listen", "stdio://"}, false},
+		{[]string{"codex", "resume", "daemon"}, false},
+		{[]string{"/path/to/zeta-helper", "host-run", "--harness", "codex", "--", "app-server", "--managed-daemon"}, false},
+		{nil, false},
+	}
+	for _, tc := range cases {
+		if got := IsCodexManagedDaemonCmdline(tc.argv); got != tc.want {
+			t.Errorf("IsCodexManagedDaemonCmdline(%v) = %v, want %v", tc.argv, got, tc.want)
+		}
 	}
 }

@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +25,17 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const fakeCodexEnv = "ZETA_CODEX_TEST_FAKE_CODEX"
+const (
+	fakeCodexEnv        = "ZETA_CODEX_TEST_FAKE_CODEX"
+	daemonRestartedMark = "daemon-restarted"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeCodexEnv) == "1" {
+		if slices.Equal(os.Args[1:], []string{"app-server", "daemon", "restart"}) {
+			_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), daemonRestartedMark), nil, 0o600)
+			os.Exit(0)
+		}
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
@@ -456,5 +465,39 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	); err != nil || email2 != "" || plan2 != "ChatGPT Pro" {
 		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
+	}
+}
+
+// Codex 自管的远程控制后台服务与看门进程不拦切换；切换后重启本账号目录下的后台服务，别的家目录下的不动。
+func TestManagedDaemonRestartedOnSwitch(t *testing.T) {
+	home := t.TempDir()
+	otherHome := t.TempDir()
+	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	ctx := context.Background()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-a"}}`)
+	if _, err := host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.SaveRelay(ctx, accounts.RelayInput{Name: "r1", Key: "k1", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	daemonArgs := []string{"app-server", "--remote-control", "--listen", "unix://", "--managed-daemon"}
+	spawnFakeCodex(t, home, daemonArgs)
+	spawnFakeCodex(t, home, []string{"app-server", "daemon", "pid-update-loop"})
+	spawnFakeCodex(t, otherHome, daemonArgs)
+	if procs := host.Procs(); len(procs) != 0 {
+		t.Fatalf("后台服务与看门进程不应算作阻碍：%+v", procs)
+	}
+
+	t.Setenv(fakeCodexEnv, "1") // 让被调起的 restart 命令走假 codex 分支
+	if err := host.Switch(ctx, "r1"); err != nil {
+		t.Fatalf("Switch: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, daemonRestartedMark)); err != nil {
+		t.Fatalf("切换后应重启本账号目录的后台服务：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(otherHome, daemonRestartedMark)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("不应重启别的家目录下的后台服务：%v", err)
 	}
 }
