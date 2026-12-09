@@ -128,7 +128,7 @@ type daemon struct {
 	inClosed bool
 
 	stopOnce     sync.Once
-	attachWG     sync.WaitGroup
+	connWG       sync.WaitGroup // 套接字上还没处理完的连接；退出前等它们收尾，带 wait 的停止请求才回得出「完成」
 	stopGrace    time.Duration
 	termGrace    time.Duration
 	unopenedIdle time.Duration
@@ -268,16 +268,17 @@ func (d *daemon) run() int {
 	d.mu.Unlock()
 
 	_ = d.ln.Close()
-	d.waitAttachers(detachGrace)
+	d.waitConns(detachGrace)
 	_ = d.outFile.Close()
 	_ = os.RemoveAll(d.dir)
 	return 0
 }
 
-func (d *daemon) waitAttachers(timeout time.Duration) {
+// waitConns 等套接字上的连接都处理完（附着的把剩下的输出和退出事件送完，带 wait 的停止请求回完「完成」），最多等 timeout。
+func (d *daemon) waitConns(timeout time.Duration) {
 	done := make(chan struct{})
 	go func() {
-		d.attachWG.Wait()
+		d.connWG.Wait()
 		close(done)
 	}()
 	select {
@@ -418,7 +419,11 @@ func (d *daemon) acceptLoop() {
 		if err != nil {
 			return
 		}
-		go d.handleConn(conn)
+		d.connWG.Add(1)
+		go func() {
+			defer d.connWG.Done()
+			d.handleConn(conn)
+		}()
 	}
 }
 
@@ -501,9 +506,6 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 	if from < 1 {
 		from = 1
 	}
-	d.attachWG.Add(1)
-	defer d.attachWG.Done()
-
 	d.mu.Lock()
 	d.attachers++
 	d.mu.Unlock()
