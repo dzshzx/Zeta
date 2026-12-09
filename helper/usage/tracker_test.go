@@ -395,6 +395,13 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 		"gemini-pro-orchestrator-neon":   3,
 		"gpt-5.4-ultra":                  2.5,
 		"gpt-5.4-ultra-20261101":         2.5,
+		"gpt-6.2-astra":                  8,
+		"gpt-6.2-sol":                    2,
+		"gpt-6.1-sol":                    2,
+		"gpt-6.1-terra":                  1,
+		"gpt-6-sol":                      2,
+		"gpt-6-luna":                     0.1,
+		"gpt-6-cyber":                    20,
 		"gemini-4-neon-xhigh-20261101":   3,
 		"claude-opus-5-5-ultra-20261101": 4,
 	} {
@@ -719,4 +726,20 @@ func TestObserveHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
 	// 主对话：Opus 5.5 输入 4.0，5m 缓存写入 1.25x = 5.0，fast 2x = 10.0
 	// 子代理：Sonnet 5.5 普通 1M input = 2.0，fast 1M input = 4.0
 	near(t, "turn cost", turn.CostUSD, 16.0, 1e-9)
+}
+
+func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
+	meter := New()
+	meter.ProcessStarted(&Carried{}, 0)
+	// 首轮未先收到带 model 的 assistant，result 仅通过 modelUsage 携带模型键 gpt-6.2-astra
+	observe(meter,
+		`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},`+
+			`"modelUsage":{"gpt-6.2-astra":{"inputTokens":200000,"outputTokens":20000,"cacheReadInputTokens":1000000,"cacheCreationInputTokens":0}}}`,
+	)
+	snap := meter.Snapshot(nil)
+	eq(t, "model", snap.Model, "gpt-6.2-astra")
+	// 200k * 8 + 1M * 0.4 + 20k * 40 = 1.6 + 0.4 + 0.8 = 2.8 USD
+	near(t, "total cost", snap.TotalCost, 2.8, 1e-9)
+	eq(t, "cost estimated", snap.CostEstimated, true)
+	eq(t, "cost partial", snap.CostPartial, false)
 }

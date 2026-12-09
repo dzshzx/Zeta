@@ -88,10 +88,13 @@ type WindowView struct {
 	Reset    string  `json:"reset"`
 }
 
-// ExtraView 是开着的额外用量：Amount 是「已用 / 上限」（没有金额时为空），Used 是已用比例（不知道时为 null）。
+// ExtraView 是开着的额外付费额度：Label、Amount（主值，优先显示剩余额度）与 Detail（副行说明）均由中枢按界面语言写好，
+// Used 是已用比例（不知道时为 null）。
 type ExtraView struct {
+	Label  string   `json:"label,omitempty"`
 	Amount string   `json:"amount"`
 	Used   *float64 `json:"used"`
+	Detail string   `json:"detail,omitempty"`
 }
 
 // DraftView 是添加或编辑中的中转。密钥不交回去：界面自己留着用户填的那份。
@@ -398,9 +401,12 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 		v.Headline = &hv
 	}
 	if e := s.Extra; e != nil && e.Enabled {
+		d := accounts.FormatExtra(*e, s.Subscription)
 		v.Extra = &ExtraView{
-			Amount: accounts.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency),
-			Used:   e.Used,
+			Label:  d.Label,
+			Amount: d.Value,
+			Used:   d.Used,
+			Detail: d.Detail,
 		}
 	}
 	return v

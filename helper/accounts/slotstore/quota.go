@@ -193,7 +193,8 @@ func snapshotUnchanged(a, b accounts.Snapshot) bool {
 		a.Unavailable == b.Unavailable &&
 		a.Blocked == b.Blocked &&
 		a.BlockedUntil.Equal(b.BlockedUntil) &&
-		slices.EqualFunc(a.Windows, b.Windows, accounts.Window.Equal)
+		slices.EqualFunc(a.Windows, b.Windows, accounts.Window.Equal) &&
+		a.Extra.Equal(b.Extra)
 }
 
 func (q QuotaStore) save(key string, snap accounts.Snapshot) error {

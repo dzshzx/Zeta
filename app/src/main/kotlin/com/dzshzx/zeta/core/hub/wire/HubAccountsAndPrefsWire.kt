@@ -18,8 +18,10 @@ internal data class QuotaWindowWire(
 
 @Serializable
 internal data class QuotaExtraWire(
+    val label: String = "",
     val amount: String = "",
     val used: Double? = null,
+    val detail: String = "",
 )
 
 @Serializable

@@ -2,7 +2,10 @@ package agy
 
 import (
 	"context"
+	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,7 +18,14 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 	writeFakeToken(t, home, `{"id_token_email":"dev@example.com"}`)
 
 	origRunner := UsageCommandFunc
-	t.Cleanup(func() { UsageCommandFunc = origRunner })
+	origCredits := CreditsCommandFunc
+	t.Cleanup(func() {
+		UsageCommandFunc = origRunner
+		CreditsCommandFunc = origCredits
+	})
+	CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("credits unavailable")
+	}
 	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 		return []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
 			`{"name":"Gemini Models","buckets":[` +
@@ -71,5 +81,50 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 		if l.Step == nil || *l.Step != 0 {
 			t.Fatalf("agy 读数 line[%d] 应显式带 step=0：%+v", i, l)
 		}
+	}
+}
+
+func TestQueryUsageCreditsAndTempConversationCleanup(t *testing.T) {
+	home, _ := setupAgyHost(t)
+	writeFakeToken(t, home, `{"id_token_email":"dev@example.com"}`)
+
+	convID := "12345678-1234-4123-8123-123456789abc"
+	convDir := filepath.Join(AgyDir(home), "brain", convID)
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(convDir, "meta.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origUsage := UsageCommandFunc
+	origCredits := CreditsCommandFunc
+	t.Cleanup(func() {
+		UsageCommandFunc = origUsage
+		CreditsCommandFunc = origCredits
+	})
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
+			`{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-12T22:01:12Z"}]}]}}}`), nil
+	}
+	CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"conversation_id":"` + convID + `","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":0}}}`), nil
+	}
+
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatalf("QueryUsageJSON: %v", err)
+	}
+	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseUsage: %v", err)
+	}
+	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" ||
+		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 0 ||
+		snap.Extra.DecimalPlaces == nil || *snap.Extra.DecimalPlaces != 0 {
+		t.Fatalf("0 积分余额应保留显示：%+v", snap.Extra)
+	}
+	if _, err := os.Stat(convDir); !os.IsNotExist(err) {
+		t.Fatalf("credits 返回临时会话 ID 时应清理目录，但 stat=%v", err)
 	}
 }

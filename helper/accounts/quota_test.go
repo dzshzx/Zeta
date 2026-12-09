@@ -516,3 +516,108 @@ func TestApplyEventUpgradesLegacyWindowMetadata(t *testing.T) {
 		t.Fatalf("读数条目步长不对：%+v", entries)
 	}
 }
+
+func TestParseUsageMergesSpendBalanceAndLimit(t *testing.T) {
+	t.Run("spend.balance 补齐预付余额与精度", func(t *testing.T) {
+		raw := `{
+			"subscription_type": "max",
+			"rate_limits_available": true,
+			"rate_limits": {
+				"limits": [
+					{"kind": "weekly_all", "group": "weekly", "percent": 99, "severity": "critical", "resets_at": "2026-12-09T04:00:00Z", "is_active": true}
+				],
+				"extra_usage": {
+					"is_enabled": true,
+					"monthly_limit": null,
+					"used_credits": 750,
+					"utilization": null,
+					"currency": "USD",
+					"decimal_places": 2
+				},
+				"spend": {
+					"used": {"amount_minor": 750, "currency": "USD", "exponent": 2},
+					"limit": {"amount_minor": 5000, "currency": "USD", "exponent": 2},
+					"balance": {"amount_minor": 4250, "currency": "USD", "exponent": 2},
+					"percent": 15,
+					"enabled": true
+				}
+			}
+		}`
+		s, err := ParseUsage([]byte(raw), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ex := s.Extra
+		if ex == nil || !ex.Enabled || ex.Currency != "USD" || ex.DecimalPlaces == nil || *ex.DecimalPlaces != 2 {
+			t.Fatalf("extra 基础字段不对：%+v", ex)
+		}
+		if ex.UsedMin == nil || *ex.UsedMin != 750 || ex.LimitMin == nil || *ex.LimitMin != 5000 ||
+			ex.BalanceMin == nil || *ex.BalanceMin != 4250 || ex.Used == nil || math.Abs(*ex.Used-0.15) > 1e-9 {
+			t.Fatalf("spend 合并结果不对：%+v", ex)
+		}
+	})
+
+	t.Run("仅 spend 存在且无上限时不生成误导性 Used 比例", func(t *testing.T) {
+		raw := `{
+			"subscription_type": "max",
+			"rate_limits_available": true,
+			"rate_limits": {
+				"limits": [],
+				"spend": {
+					"used": {"amount_minor": 0, "currency": "USD", "exponent": 2},
+					"limit": null,
+					"cap": null,
+					"balance": {"amount_minor": 1800, "currency": "USD", "exponent": 2},
+					"percent": 0,
+					"enabled": true
+				}
+			}
+		}`
+		s, err := ParseUsage([]byte(raw), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ex := s.Extra
+		if ex == nil || !ex.Enabled || ex.BalanceMin == nil || *ex.BalanceMin != 1800 || ex.Used != nil || ex.LimitMin != nil {
+			t.Fatalf("纯 spend 余额解析不对：%+v", ex)
+		}
+	})
+}
+
+func TestApplyEventUpdatesExtraBalanceIdempotently(t *testing.T) {
+	dp := 0
+	bal1 := 48212.0
+	raw, err := MarshalUsagePayloadWithExtra("codex", "ChatGPT Plus", []UsageRow{
+		NewUsageRow("session", "session", "", 18000, 4, "2026-12-09T05:45:18Z").WithMeta("codex", 1),
+	}, &UsageExtra{
+		Enabled:        true,
+		BalanceCredits: &bal1,
+		Currency:       "credits",
+		DecimalPlaces:  &dp,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := ParseUsage(raw, now)
+	if err != nil || base.Extra == nil || base.Extra.BalanceMin == nil || *base.Extra.BalanceMin != 48212 {
+		t.Fatalf("初始解析不对：%+v (%v)", base, err)
+	}
+
+	// 同值 extra_usage 事件不触发变化
+	sameEv := []byte(`{"extra_usage":{"is_enabled":true,"balance_credits":48212,"currency":"credits","decimal_places":0}}`)
+	if _, changed, err := ApplyEvent(&base, sameEv, now.Add(time.Second)); err != nil || changed {
+		t.Fatalf("同值 extra 事件不应算变化：changed=%v err=%v", changed, err)
+	}
+
+	// 余额扣减后触发变化并保留既有窗口
+	decEv := []byte(`{"extra_usage":{"is_enabled":true,"balance_credits":48100,"currency":"credits","decimal_places":0}}`)
+	next, changed, err := ApplyEvent(&base, decEv, now.Add(2*time.Second))
+	if err != nil || !changed || len(next.Windows) != 1 || next.Extra == nil || next.Extra.BalanceMin == nil || *next.Extra.BalanceMin != 48100 {
+		t.Fatalf("余额更新失败：changed=%v err=%v snap=%+v", changed, err, next)
+	}
+
+	// ParseQuotaPayload 接受纯 extra_usage 事件
+	if snap, err := ParseQuotaPayload(decEv, now); err != nil || snap.Extra == nil || snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 48100 {
+		t.Fatalf("ParseQuotaPayload(extra) = %+v (%v)", snap, err)
+	}
+}

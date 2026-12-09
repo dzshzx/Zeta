@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -54,4 +55,78 @@ func TestTextsInEnglish(t *testing.T) {
 			t.Errorf("第 %d 项：%q，要 %q", i, c.got, c.want)
 		}
 	}
+}
+
+func TestFormatExtraAcrossAgents(t *testing.T) {
+	dp0 := 0
+	dp2 := 2
+
+	t.Run("中文文案覆盖三家额外额度", func(t *testing.T) {
+		agy := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, BalanceMin: new(2331.0), Currency: "credits", DecimalPlaces: &dp0,
+		}, "antigravity")
+		if agy.Label != "AI Credits" || agy.Value != "剩余 2,331 积分" || agy.Detail != "" || agy.Used != nil {
+			t.Fatalf("agy = %+v", agy)
+		}
+
+		codex := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, BalanceMin: new(48212.0), Currency: "credits", DecimalPlaces: &dp0,
+		}, "codex")
+		if codex.Label != "额外积分" || codex.Value != "剩余 48,212 积分" || codex.Detail != "" || codex.Used != nil {
+			t.Fatalf("codex = %+v", codex)
+		}
+
+		codexUnlimited := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, Unlimited: true, Currency: "credits",
+		}, "codex")
+		if codexUnlimited.Label != "额外积分" || codexUnlimited.Value != "无上限" {
+			t.Fatalf("codex unlimited = %+v", codexUnlimited)
+		}
+
+		claudeMonthly := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, UsedMin: new(767.0), LimitMin: new(1000.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.767),
+		}, "max")
+		if claudeMonthly.Label != "额外用量（本月）" || claudeMonthly.Value != "剩余 $2.33" ||
+			claudeMonthly.Detail != "已用 $7.67 / $10.00" || claudeMonthly.Used == nil || *claudeMonthly.Used != 0.767 {
+			t.Fatalf("claude monthly = %+v", claudeMonthly)
+		}
+
+		claudePrepaid := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, UsedMin: new(750.0), BalanceMin: new(4250.0), Currency: "USD", DecimalPlaces: &dp2,
+		}, "max")
+		if claudePrepaid.Label != "额外用量" || claudePrepaid.Value != "剩余 $42.50" || claudePrepaid.Detail != "本月已用 $7.50" {
+			t.Fatalf("claude prepaid = %+v", claudePrepaid)
+		}
+
+		claudeNoLimit := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, UsedMin: new(0.0), Currency: "USD", DecimalPlaces: &dp2,
+		}, "max")
+		if claudeNoLimit.Label != "额外用量（本月）" || claudeNoLimit.Value != "已用 $0.00" || claudeNoLimit.Detail != "无月度上限" || claudeNoLimit.Used != nil {
+			t.Fatalf("claude no limit = %+v", claudeNoLimit)
+		}
+	})
+
+	t.Run("英文文案对齐", func(t *testing.T) {
+		i18n.SetLocaleFunc(func() string { return "en" })
+		defer i18n.SetLocaleFunc(nil)
+
+		agy := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, BalanceMin: new(2331.0), Currency: "credits", DecimalPlaces: &dp0,
+		}, "antigravity")
+		if agy.Label != "AI Credits" || agy.Value != "2,331 credits left" {
+			t.Fatalf("en agy = %+v", agy)
+		}
+		codex := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, BalanceMin: new(48212.0), Currency: "credits", DecimalPlaces: &dp0,
+		}, "codex")
+		if codex.Label != "Credits" || codex.Value != "48,212 credits left" {
+			t.Fatalf("en codex = %+v", codex)
+		}
+		claude := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, UsedMin: new(700.0), LimitMin: new(2000.0), Currency: "USD", DecimalPlaces: &dp2,
+		}, "max")
+		if claude.Label != "Extra usage (this month)" || claude.Value != "$13.00 left" || claude.Detail != "Used $7.00 / $20.00" {
+			t.Fatalf("en claude = %+v", claude)
+		}
+	})
 }

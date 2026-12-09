@@ -913,8 +913,6 @@
   "accountsUnnamed": "Not saved yet",
   "accountsBlocked": "Limit reached. Requests can't be sent for now",
   "accountsBlockedUntil": "Limit reached. Requests can't be sent for now. {reset}",
-  "accountsExtraOn": "On",
-  "accountsExtraUsage": "Extra usage (this month)",
   "accountsLoginTitle": "Sign in to a new account",
   "accountsLoginFooter": "Open the authorization page in your browser, sign in to {account}, then paste the authorization code it gives you here.",
   "accountsLoginAccount": "the account you want to add",

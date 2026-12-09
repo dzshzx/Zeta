@@ -48,8 +48,10 @@
       }
     ],
     "extra": {
-      "amount": "$7.00 / $20.00",
-      "used": 0.35
+      "label": "额外用量（本月）",
+      "amount": "剩余 $13.00",
+      "used": 0.35,
+      "detail": "已用 $7.00 / $20.00"
     },
     "footnote": "刚刚更新",
     "refreshing": false,

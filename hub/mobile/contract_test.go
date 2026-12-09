@@ -635,8 +635,13 @@ func contractAccounts() Accounts {
 		Relay:   "",
 		Quota: &QuotaView{
 			Plan: "Max", Unavailable: false, LoginEnded: false, Blocked: false, BlockedText: "",
-			Windows:    []WindowView{headline},
-			Extra:      &ExtraView{Amount: "$7.00 / $20.00", Used: &extraUsed},
+			Windows: []WindowView{headline},
+			Extra: &ExtraView{
+				Label:  "额外用量（本月）",
+				Amount: "剩余 $13.00",
+				Used:   &extraUsed,
+				Detail: "已用 $7.00 / $20.00",
+			},
 			Footnote:   "刚刚更新",
 			Refreshing: false,
 			Headline:   &headline,

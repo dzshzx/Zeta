@@ -106,7 +106,15 @@ internal object HubAccountsDecoder {
             blocked = wire.blocked,
             blockedUntil = wire.blockedUntil,
             windows = wire.windows.orEmpty().filterNotNull().mapNotNull(::toQuotaWindow),
-            extra = wire.extra?.let { ExtraUsage(amount = it.amount, used = it.used) },
+            extra =
+                wire.extra?.let {
+                    ExtraUsage(
+                        amount = it.amount,
+                        used = it.used,
+                        label = it.label,
+                        detail = it.detail,
+                    )
+                },
             footnote = wire.footnote,
             refreshing = wire.refreshing,
             headline = wire.headline?.let(::toQuotaWindow),

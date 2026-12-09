@@ -140,11 +140,25 @@ type ExtraWindow struct {
 	ResetsAt time.Time `json:"resetsAt,omitzero"`
 }
 
-// Extra 是额外用量（超出套餐后按量付费）。金额是 Currency 的最小单位（默认 2 位小数，美元是分；若服务端给了 DecimalPlaces 按其精度），不知道时为 nil。
+// Equal 比较两个额外用量时间窗口是否语义相同。
+func (w *ExtraWindow) Equal(other *ExtraWindow) bool {
+	if w == nil || other == nil {
+		return w == other
+	}
+	return equalFloatPtr(w.UsedMin, other.UsedMin) &&
+		equalFloatPtr(w.LimitMin, other.LimitMin) &&
+		equalFloatPtr(w.Used, other.Used) &&
+		w.ResetsAt.Equal(other.ResetsAt)
+}
+
+// Extra 是额外用量（超出套餐后按量付费或积分余额）。金额按 Currency 的最小单位计（默认 2 位小数，美元是分；若服务端给了
+// DecimalPlaces 按其精度，如 credits 为 0 位整数），不知道时为 nil。
 type Extra struct {
 	Enabled           bool         `json:"enabled"`
 	UsedMin           *float64     `json:"usedMinor,omitempty"`
 	LimitMin          *float64     `json:"limitMinor,omitempty"`
+	BalanceMin        *float64     `json:"balanceMinor,omitempty"`
+	Unlimited         bool         `json:"unlimited,omitempty"`
 	Currency          string       `json:"currency,omitempty"`
 	Used              *float64     `json:"used,omitempty"`
 	DecimalPlaces     *int         `json:"decimalPlaces,omitempty"`
@@ -153,6 +167,40 @@ type Extra struct {
 	SpendLimitReached bool         `json:"spendLimitReached,omitempty"`
 	Daily             *ExtraWindow `json:"daily,omitempty"`
 	Weekly            *ExtraWindow `json:"weekly,omitempty"`
+}
+
+// Equal 比较两份额外用量信息是否语义相同。
+func (e *Extra) Equal(other *Extra) bool {
+	if e == nil || other == nil {
+		return e == other
+	}
+	return e.Enabled == other.Enabled &&
+		equalFloatPtr(e.UsedMin, other.UsedMin) &&
+		equalFloatPtr(e.LimitMin, other.LimitMin) &&
+		equalFloatPtr(e.BalanceMin, other.BalanceMin) &&
+		e.Unlimited == other.Unlimited &&
+		e.Currency == other.Currency &&
+		equalFloatPtr(e.Used, other.Used) &&
+		equalIntPtr(e.DecimalPlaces, other.DecimalPlaces) &&
+		e.DisabledReason == other.DisabledReason &&
+		e.UserDisabled == other.UserDisabled &&
+		e.SpendLimitReached == other.SpendLimitReached &&
+		e.Daily.Equal(other.Daily) &&
+		e.Weekly.Equal(other.Weekly)
+}
+
+func equalFloatPtr(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func equalIntPtr(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Snapshot 是一个账号的订阅额度。
@@ -220,20 +268,41 @@ type usage struct {
 		SevenDayOpus   *usageWindow  `json:"seven_day_opus"`
 		SevenDaySonnet *usageWindow  `json:"seven_day_sonnet"`
 		ModelScoped    []usageWindow `json:"model_scoped"`
-		Extra          *struct {
-			Enabled           bool              `json:"is_enabled"`
-			UsedCredits       *float64          `json:"used_credits"`
-			Monthly           *float64          `json:"monthly_limit"`
-			Currency          string            `json:"currency"`
-			Utilization       *float64          `json:"utilization"`
-			DecimalPlaces     *int              `json:"decimal_places"`
-			DisabledReason    string            `json:"disabled_reason"`
-			UserDisabled      bool              `json:"user_disabled"`
-			SpendLimitReached bool              `json:"spend_limit_reached"`
-			Daily             *usageExtraWindow `json:"daily"`
-			Weekly            *usageExtraWindow `json:"weekly"`
-		} `json:"extra_usage"`
+		Extra          *usageExtra   `json:"extra_usage"`
+		Spend          *usageSpend   `json:"spend"`
 	} `json:"rate_limits"`
+}
+
+type usageExtra struct {
+	Enabled           bool              `json:"is_enabled"`
+	UsedCredits       *float64          `json:"used_credits"`
+	Monthly           *float64          `json:"monthly_limit"`
+	BalanceCredits    *float64          `json:"balance_credits"`
+	Unlimited         bool              `json:"unlimited"`
+	Currency          string            `json:"currency"`
+	Utilization       *float64          `json:"utilization"`
+	DecimalPlaces     *int              `json:"decimal_places"`
+	DisabledReason    string            `json:"disabled_reason"`
+	UserDisabled      bool              `json:"user_disabled"`
+	SpendLimitReached bool              `json:"spend_limit_reached"`
+	Daily             *usageExtraWindow `json:"daily"`
+	Weekly            *usageExtraWindow `json:"weekly"`
+}
+
+type usageSpendMoney struct {
+	AmountMinor *float64 `json:"amount_minor"`
+	Currency    string   `json:"currency"`
+	Exponent    *int     `json:"exponent"`
+}
+
+type usageSpend struct {
+	Used           *usageSpendMoney `json:"used"`
+	Limit          *usageSpendMoney `json:"limit"`
+	Cap            *usageSpendMoney `json:"cap"`
+	Balance        *usageSpendMoney `json:"balance"`
+	Percent        *float64         `json:"percent"`
+	Enabled        bool             `json:"enabled"`
+	DisabledReason string           `json:"disabled_reason"`
 }
 
 type usageExtraWindow struct {
@@ -292,25 +361,97 @@ func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
 		s.Windows = fixedWindows(l.FiveHour, l.SevenDay, l.SevenDayOpus, l.SevenDaySonnet, l.ModelScoped)
 	}
 	label(s.Windows)
-	if e := l.Extra; e != nil {
-		s.Extra = &Extra{
-			Enabled:           e.Enabled,
-			UsedMin:           e.UsedCredits,
-			LimitMin:          e.Monthly,
-			Currency:          e.Currency,
-			DecimalPlaces:     e.DecimalPlaces,
-			DisabledReason:    e.DisabledReason,
-			UserDisabled:      e.UserDisabled,
-			SpendLimitReached: e.SpendLimitReached,
-			Daily:             parseExtraWindow(e.Daily),
-			Weekly:            parseExtraWindow(e.Weekly),
-		}
+	s.Extra = parseExtra(l.Extra, l.Spend)
+	return s, nil
+}
+
+func parseExtra(e *usageExtra, sp *usageSpend) *Extra {
+	if e == nil && sp == nil {
+		return nil
+	}
+	out := &Extra{}
+	if e != nil {
+		out.Enabled = e.Enabled
+		out.UsedMin = cloneFloatPtr(e.UsedCredits)
+		out.LimitMin = cloneFloatPtr(e.Monthly)
+		out.BalanceMin = cloneFloatPtr(e.BalanceCredits)
+		out.Unlimited = e.Unlimited
+		out.Currency = e.Currency
+		out.DecimalPlaces = cloneIntPtr(e.DecimalPlaces)
+		out.DisabledReason = e.DisabledReason
+		out.UserDisabled = e.UserDisabled
+		out.SpendLimitReached = e.SpendLimitReached
+		out.Daily = parseExtraWindow(e.Daily)
+		out.Weekly = parseExtraWindow(e.Weekly)
 		if e.Utilization != nil {
 			v := *e.Utilization / 100
-			s.Extra.Used = &v
+			out.Used = &v
 		}
 	}
-	return s, nil
+	if sp != nil {
+		mergeSpendIntoExtra(out, sp)
+	}
+	return out
+}
+
+func mergeSpendIntoExtra(out *Extra, sp *usageSpend) {
+	if sp.Enabled {
+		out.Enabled = true
+	}
+	if out.DisabledReason == "" {
+		out.DisabledReason = sp.DisabledReason
+	}
+	if out.UsedMin == nil && sp.Used != nil {
+		out.UsedMin = cloneFloatPtr(sp.Used.AmountMinor)
+	}
+	if out.LimitMin == nil {
+		switch {
+		case sp.Limit != nil && sp.Limit.AmountMinor != nil:
+			out.LimitMin = cloneFloatPtr(sp.Limit.AmountMinor)
+		case sp.Cap != nil && sp.Cap.AmountMinor != nil:
+			out.LimitMin = cloneFloatPtr(sp.Cap.AmountMinor)
+		}
+	}
+	if out.BalanceMin == nil && sp.Balance != nil {
+		out.BalanceMin = cloneFloatPtr(sp.Balance.AmountMinor)
+	}
+	for _, m := range []*usageSpendMoney{sp.Balance, sp.Limit, sp.Cap, sp.Used} {
+		if m == nil {
+			continue
+		}
+		if out.Currency == "" && m.Currency != "" {
+			out.Currency = m.Currency
+		}
+		if out.DecimalPlaces == nil && m.Exponent != nil {
+			out.DecimalPlaces = cloneIntPtr(m.Exponent)
+		}
+	}
+	if out.Used == nil && out.LimitMin != nil && *out.LimitMin > 0 {
+		switch {
+		case sp.Percent != nil:
+			v := *sp.Percent / 100
+			out.Used = &v
+		case out.UsedMin != nil:
+			v := *out.UsedMin / *out.LimitMin
+			out.Used = &v
+		}
+	}
+}
+
+func cloneFloatPtr(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {
@@ -501,7 +642,8 @@ type rateLimitInfo struct {
 		FiveHour *eventWindow `json:"five_hour"`
 		SevenDay *eventWindow `json:"seven_day"`
 	} `json:"unifiedWindows"`
-	Limits []usageRow `json:"limits"`
+	Limits []usageRow  `json:"limits"`
+	Extra  *usageExtra `json:"extra_usage"`
 }
 
 type eventWindow struct {
@@ -547,11 +689,22 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 			windows, cloned = mergeWindow(windows, w, cloned)
 		}
 	}
-	clearedUnavailable := hasWindow && base.Unavailable
-	if !cloned && !clearedUnavailable && ev.Status == "" {
+	extraChanged := false
+	nextExtra := base.Extra
+	if ev.Extra != nil {
+		parsedExtra := parseExtra(ev.Extra, nil)
+		if !base.Extra.Equal(parsedExtra) {
+			nextExtra = parsedExtra
+			extraChanged = true
+		}
+	}
+	hasExtra := ev.Extra != nil && ev.Extra.Enabled
+	clearedUnavailable := (hasWindow || hasExtra) && base.Unavailable
+	if !cloned && !extraChanged && !clearedUnavailable && ev.Status == "" {
 		return base, false, nil
 	}
 	base.Windows = windows
+	base.Extra = nextExtra
 	if clearedUnavailable {
 		base.Unavailable = false
 	}
@@ -644,6 +797,10 @@ func isQuotaEventObject(obj map[string]json.RawMessage) bool {
 	if limits, has := obj["limits"]; has && !isJSONNull(limits) {
 		trimmed := bytes.TrimSpace(limits)
 		return len(trimmed) > 0 && trimmed[0] == '['
+	}
+	if extra, has := obj["extra_usage"]; has && !isJSONNull(extra) {
+		_, ok := parseJSONObject(extra)
+		return ok
 	}
 	if status, has := obj["status"]; has && !isJSONNull(status) {
 		var s string

@@ -244,5 +244,19 @@
   "agentTreeEntryAlerts": "{count, plural, one {# alert} other {# alerts}}",
   "agentTreeHistoryHint": "Review stages & reports",
   "agentTreeNodeSteps": "{count, plural, one {# step} other {# steps}}",
-  "agentTreeNodeTools": "{count, plural, one {# tool call} other {# tool calls}}"
+  "agentTreeNodeTools": "{count, plural, one {# tool call} other {# tool calls}}",
+  "accountsExtraUsage": "Extra usage",
+  "accountsExtraUsageMonthly": "Extra usage (this month)",
+  "accountsExtraCreditsTitle": "Credits",
+  "accountsExtraOn": "On",
+  "accountsExtraAvailable": "Available",
+  "accountsExtraUnlimited": "Unlimited",
+  "accountsExtraRemaining": "{amount} left",
+  "accountsExtraUsed": "Used {amount}",
+  "accountsExtraUsedOfLimit": "Used {used} / {limit}",
+  "accountsExtraMonthlyUsed": "Used {amount} this month",
+  "accountsExtraMonthlyUsedOfLimit": "Used {used} / {limit} this month",
+  "accountsExtraLimit": "Limit {amount}",
+  "accountsExtraNoMonthlyLimit": "No monthly limit",
+  "accountsCreditsUnit": "{amount} credits"
 }

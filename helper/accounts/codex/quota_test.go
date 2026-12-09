@@ -220,3 +220,120 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Codex ReadLog = %d 条 (bad=%d err=%v): %+v", len(lines), bad, err, lines)
 	}
 }
+
+func TestCodexCreditsParsing(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+
+	t.Run("字符串余额四舍五入并透传 credits 单位", func(t *testing.T) {
+		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+			"rateLimits": {
+				"limitId": "codex",
+				"primary": {"usedPercent": 4, "windowDurationMins": 300, "resetsAt": 1796795118},
+				"secondary": {"usedPercent": 35, "windowDurationMins": 10080, "resetsAt": 1796890687},
+				"credits": {"hasCredits": true, "unlimited": false, "balance": "48211.6841785000"},
+				"planType": "plus"
+			}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := accounts.ParseUsage(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCodexCreditsBalance(t, snap.Extra, 48212)
+	})
+
+	t.Run("unlimited 与仅 credits 无窗口均有效", func(t *testing.T) {
+		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+			"rateLimits": {
+				"limitId": "codex",
+				"credits": {"hasCredits": true, "unlimited": true, "balance": null},
+				"planType": "enterprise"
+			}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := accounts.ParseUsage(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.Extra == nil || !snap.Extra.Enabled || !snap.Extra.Unlimited || snap.Extra.Currency != "credits" {
+			t.Fatalf("unlimited credits 解析不对：%+v", snap.Extra)
+		}
+	})
+
+	t.Run("hasCredits 为假时不生成 Extra", func(t *testing.T) {
+		raw, _, _, err := FormatUsageAndMetaFromRaw(nil, json.RawMessage(`{
+			"rateLimits": {
+				"limitId": "codex",
+				"primary": {"usedPercent": 10, "windowDurationMins": 300},
+				"credits": {"hasCredits": false, "unlimited": false, "balance": "0"}
+			}
+		}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := accounts.ParseUsage(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.Extra != nil {
+			t.Fatalf("hasCredits=false 不应生成 Extra：%+v", snap.Extra)
+		}
+	})
+}
+
+func TestCodexCreditsEventUpdates(t *testing.T) {
+	t.Setenv("AGENT_USAGE_DATA_DIR", "")
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-tok","account_id":"acct-codex-credits"}}`)
+	qs := NewQuotaStore(home)
+
+	ev1, err := FormatRateLimitEventInfo(json.RawMessage(`{
+		"rateLimits": {
+			"limitId": "codex",
+			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
+			"credits": {"hasCredits": true, "unlimited": false, "balance": "500.2"}
+		}
+	}`))
+	if err != nil || len(ev1) == 0 {
+		t.Fatalf("ev1=%s err=%v", ev1, err)
+	}
+	snap1, changed, err := qs.Event(ev1, now)
+	if err != nil || !changed {
+		t.Fatalf("初次事件不对：changed=%v err=%v", changed, err)
+	}
+	assertCodexCreditsBalance(t, snap1.Extra, 500)
+
+	if _, changed, err := qs.Event(ev1, now.Add(time.Second)); err != nil || changed {
+		t.Fatalf("同值 credits 事件不应触发变化：changed=%v err=%v", changed, err)
+	}
+
+	ev2, err := FormatRateLimitEventInfo(json.RawMessage(`{
+		"rateLimits": {
+			"limitId": "codex",
+			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
+			"credits": {"hasCredits": true, "unlimited": false, "balance": "420.9"}
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap2, changed, err := qs.Event(ev2, now.Add(2*time.Second))
+	if err != nil || !changed {
+		t.Fatalf("credits 扣减应触发更新：changed=%v err=%v", changed, err)
+	}
+	assertCodexCreditsBalance(t, snap2.Extra, 421)
+}
+
+func assertCodexCreditsBalance(t *testing.T, extra *accounts.Extra, want float64) {
+	t.Helper()
+	if extra == nil || !extra.Enabled || extra.Unlimited || extra.Currency != "credits" ||
+		extra.BalanceMin == nil || *extra.BalanceMin != want ||
+		extra.DecimalPlaces == nil || *extra.DecimalPlaces != 0 {
+		t.Fatalf("Codex credits 解析不对：%+v, want %.0f", extra, want)
+	}
+}

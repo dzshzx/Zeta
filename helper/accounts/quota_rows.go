@@ -70,15 +70,36 @@ func (r UsageRow) ScopeName() string {
 	return r.Scope.Model.DisplayName
 }
 
+// UsageExtra 是构造 get_usage 兼容载荷或多桶 rate_limit_event 时附带的额外用量/积分余额。
+type UsageExtra struct {
+	Enabled        bool     `json:"is_enabled"`
+	UsedCredits    *float64 `json:"used_credits,omitempty"`
+	MonthlyLimit   *float64 `json:"monthly_limit,omitempty"`
+	BalanceCredits *float64 `json:"balance_credits,omitempty"`
+	Unlimited      bool     `json:"unlimited,omitempty"`
+	Currency       string   `json:"currency,omitempty"`
+	Utilization    *float64 `json:"utilization,omitempty"`
+	DecimalPlaces  *int     `json:"decimal_places,omitempty"`
+}
+
 // MarshalUsagePayload 将额度行列表序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
 func MarshalUsagePayload(subscriptionType, planName string, rows []UsageRow) (json.RawMessage, error) {
+	return MarshalUsagePayloadWithExtra(subscriptionType, planName, rows, nil)
+}
+
+// MarshalUsagePayloadWithExtra 将额度行列表与可选额外用量序列化为 ParseUsage 兼容的 get_usage 应答 JSON。
+func MarshalUsagePayloadWithExtra(subscriptionType, planName string, rows []UsageRow, extra *UsageExtra) (json.RawMessage, error) {
 	if rows == nil {
 		rows = []UsageRow{}
+	}
+	limits := map[string]any{"limits": rows}
+	if extra != nil {
+		limits["extra_usage"] = extra
 	}
 	payload := map[string]any{
 		"rate_limits_available": true,
 		"subscription_type":     subscriptionType,
-		"rate_limits":           map[string]any{"limits": rows},
+		"rate_limits":           limits,
 	}
 	if planName != "" {
 		payload["plan_name"] = planName

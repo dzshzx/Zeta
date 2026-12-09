@@ -161,8 +161,10 @@ struct QuotaWindow: Decodable, Sendable, Identifiable {
 }
 
 struct QuotaExtra: Decodable, Sendable {
+    let label: String?
     let amount: String
     let used: Double?
+    let detail: String?
 }
 
 struct RelayModel: Decodable, Sendable, Identifiable, Hashable {
