@@ -22,6 +22,7 @@ const futureDescriptor = `{
            "pages": ["agy_hooks", "foo_dashboard"], "time_travel": true},
   "permission_modes": ["default", "plan"],
   "default_mode": "plan",
+  "effort_menu": ["low", "high"],
   "subagent_models": [{"value": "", "label": "默认", "label_code": "harnessModelDefault"}, {"value": "turbo", "label": "Turbo"}],
   "tools": [{"name": "shell", "label": "跑命令", "label_code": "harnessToolFromTheFuture", "common": true, "danger": 3}],
   "telemetry": {"enabled": false}
@@ -49,7 +50,7 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	if got := labels(f.page.agentToolList()); len(got) != 1 || got[0] != "跑命令" {
 		t.Errorf("常用工具：%q", got)
 	}
-	if got := agentEfforts(info.Caps.EffortLevels); len(got) != 3 || got[1].Value != "low" || got[2].Value != "high" {
+	if got := agentEfforts(info.EffortMenu); len(got) != 3 || got[1].Value != "low" || got[2].Value != "high" {
 		t.Errorf("思考强度选项：%+v", got)
 	}
 }

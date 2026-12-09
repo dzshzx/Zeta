@@ -107,26 +107,6 @@ class EffortChipTest : ShotTest() {
     }
 
     @Test
-    fun effortChipWithoutAllowedListsFallbackLevelsWithoutNone() {
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                        EffortChip(effort = null, applied = "high", onChange = {})
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        compose.onNode(hasContentDescription(Strings.chatEffort(), substring = true)).performClick()
-        compose.waitForIdle()
-
-        compose.onNodeWithText(effortLabel("low")!!).assertExists()
-        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
-        compose.onAllNodesWithText(effortLabel("none")!!).assertCountEquals(0)
-    }
-
-    @Test
     fun effortChipHidesWhenAllowedIsEmpty() {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {

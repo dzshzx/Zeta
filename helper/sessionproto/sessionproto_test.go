@@ -128,6 +128,34 @@ func TestKnownAndFallbackEffortLevels(t *testing.T) {
 	}
 }
 
+// 模型没声明档位时的几档：不能设的为空；ModelEfforts 按 Match（不分大小写）限定，空 Match 兜底；固定分档只认 Caps.EffortLevels；都不给 none。
+func TestEffortLevelsFor(t *testing.T) {
+	fixed := HarnessInfo{Caps: HarnessCaps{Effort: EffortFixed, EffortLevels: []string{"none", "low", "medium", "high"}},
+		ModelEfforts: []HarnessModelEffort{{Match: "Haiku", Levels: []string{"low", "max"}}}}
+	perModel := HarnessInfo{Caps: HarnessCaps{Effort: EffortPerModel},
+		ModelEfforts: []HarnessModelEffort{{Match: "mini", Levels: []string{"high", "low"}}, {Match: "", Levels: []string{"none", "low", "xhigh"}}}}
+	bare := HarnessInfo{Caps: HarnessCaps{Effort: EffortPerModel}}
+	cases := []struct {
+		name  string
+		info  HarnessInfo
+		model string
+		want  []string
+	}{
+		{"不能设", HarnessInfo{}, "", []string{}},
+		{"固定分档", fixed, "opus", []string{"low", "medium", "high"}},
+		{"固定分档的工具级菜单", fixed, "", []string{"low", "medium", "high"}},
+		{"按模型限定", fixed, "claude-HAIKU-5", []string{"low", "max"}},
+		{"先对上的限定优先", perModel, "gpt-mini", []string{"low", "high"}},
+		{"空 Match 兜底", perModel, "", []string{"low", "xhigh"}},
+		{"没有限定", bare, "", FallbackEffortLevels},
+	}
+	for _, c := range cases {
+		if got := c.info.EffortLevelsFor(c.model); got == nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: EffortLevelsFor(%q) = %#v, want %v", c.name, c.model, got, c.want)
+		}
+	}
+}
+
 func TestAgentTreeSharedHelpers(t *testing.T) {
 	msgs := []AgentTreeMessage{
 		{ID: "b", Timestamp: 20},

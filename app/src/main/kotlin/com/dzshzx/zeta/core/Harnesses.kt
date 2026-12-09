@@ -260,6 +260,8 @@ data class HarnessDesc(
     val tools: List<HarnessTool> = emptyList(),
     /** 钩子页可选的事件列表 */
     val hookEvents: List<String> = emptyList(),
+    /** 工具级的思考强度菜单：还不知道是哪个模型、或模型没声明档位时列的几档（核心按工具算好下发，同 `HarnessInfo.EffortMenu`） */
+    val effortMenu: List<String> = emptyList(),
 ) {
     /** 授权码里带着 state（用 # 隔开），没有 # 的是没复制全 */
     val loginCodeHasState: Boolean
@@ -372,6 +374,7 @@ data class HarnessDesc(
                         }
                     },
                 hookEvents = wire.hookEvents.orEmpty(),
+                effortMenu = wire.effortMenu.orEmpty(),
             )
         }
 

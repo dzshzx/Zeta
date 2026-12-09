@@ -51,6 +51,9 @@ type HarnessInfo struct {
 	// ModelEfforts 是模型清单没说某个模型有哪几档思考强度时，按模型 ID 认的限定：ID（不分大小写）含 Match 的模型只有 Levels
 	// 这几档；都对不上的照 Caps.EffortLevels
 	ModelEfforts []HarnessModelEffort `json:"model_efforts,omitempty"`
+	// EffortMenu 是工具级的思考强度菜单：还不知道是哪个模型、或模型没声明档位又不按模型分时列的几档（Subagent 的思考强度、
+	// 设备设置里没选具体模型时的默认思考强度），从低到高；不能设思考强度时省略。由 harnessdef 按 EffortLevelsFor("") 算好下发，各端照着列，不自己兜底
+	EffortMenu []string `json:"effort_menu,omitempty"`
 	// SubagentModels 是 Subagent 定义里模型（model）的选项，按菜单里的先后；值为空是不写（默认），inherit 是跟随主对话
 	SubagentModels []HarnessOption `json:"subagent_models"`
 	// Tools 是给 Subagent 定义里的工具（tools）起叫法用的表：Common 为真的是编辑页上逐个勾选的常用工具（按这里的先后），

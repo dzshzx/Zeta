@@ -75,6 +75,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 截图里思考强度按钮列的几档（同 Claude Code 工具描述的思考强度菜单）。 */
+private val ShotEffortLevels = listOf("low", "medium", "high", "xhigh", "max")
+
 /**
  * 聊天页里的部件单独画：消息气泡、通知、图片、附件标签、折叠的工作组和文件改动卡片、输入栏右边的用量控件、用量弹窗、 引用文件夹和路径的对话框。部件里的对话框和菜单要在 Miuix 的
  * Scaffold 里才显示，这里外面包一层。
@@ -295,8 +298,18 @@ class ChatPartsShots : ShotTest() {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    EffortChip(effort = null, applied = "high", onChange = {})
-                    EffortChip(effort = "max", applied = "max", onChange = {})
+                    EffortChip(
+                        effort = null,
+                        applied = "high",
+                        allowed = ShotEffortLevels,
+                        onChange = {},
+                    )
+                    EffortChip(
+                        effort = "max",
+                        applied = "max",
+                        allowed = ShotEffortLevels,
+                        onChange = {},
+                    )
                 }
                 Row(
                     Modifier.padding(16.dp),
@@ -329,7 +342,12 @@ class ChatPartsShots : ShotTest() {
                         Icon(ZetaIcons.Plus, contentDescription = null)
                     }
                     PermissionModeChip(harness = Harnesses.CLAUDE, mode = "auto", onChange = {})
-                    EffortChip(effort = "high", applied = "high", onChange = {})
+                    EffortChip(
+                        effort = "high",
+                        applied = "high",
+                        allowed = ShotEffortLevels,
+                        onChange = {},
+                    )
                     HostCpuButton({ HostCpu(23, 8) }, onClick = {})
                     UsageButton(usage.copy(fraction = 60_000f / 400_000), onClick = {})
                 }
@@ -349,7 +367,12 @@ class ChatPartsShots : ShotTest() {
         ) {
             Host {
                 Row(Modifier.padding(16.dp)) {
-                    EffortChip(effort = "xhigh", applied = "xhigh", onChange = {})
+                    EffortChip(
+                        effort = "xhigh",
+                        applied = "xhigh",
+                        allowed = ShotEffortLevels,
+                        onChange = {},
+                    )
                 }
             }
         }

@@ -308,7 +308,12 @@ class GlassBackdropContractTest : ShotTest() {
                                 mode = "bypassPermissions",
                                 onChange = {},
                             )
-                            EffortChip(effort = "high", applied = "high", onChange = {})
+                            EffortChip(
+                                effort = "high",
+                                applied = "high",
+                                allowed = listOf("low", "medium", "high"),
+                                onChange = {},
+                            )
                             UsageButton(
                                 UsageView(
                                     fraction = 0.5f,

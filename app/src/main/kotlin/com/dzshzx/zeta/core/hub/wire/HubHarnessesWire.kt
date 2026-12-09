@@ -106,6 +106,7 @@ internal data class HarnessInfoWire(
     @SerialName("subagent_models") val subagentModels: List<HarnessOptionWire>? = null,
     val tools: List<HarnessToolWire>? = null,
     @SerialName("hook_events") val hookEvents: List<String>? = null,
+    @SerialName("effort_menu") val effortMenu: List<String>? = null,
 )
 
 @Serializable

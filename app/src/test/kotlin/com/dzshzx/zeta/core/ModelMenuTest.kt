@@ -14,6 +14,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** 样例模型声明的思考强度档位。 */
+private val SampleEffortLevels = listOf("low", "medium", "high", "xhigh", "max", "ultra")
+
 /** 中枢 `claudecfg.models` 返回的 Claude Code 模型清单样例（按最新/旧版分好层）；截图（ModelMenuShots）也用它。 */
 internal val ReportedModelChoices: HubModelChoices =
     HubModelChoices(
@@ -32,7 +35,7 @@ internal val ReportedModelChoices: HubModelChoices =
                         id = resolved,
                         idName = name,
                         older = false,
-                        effortLevels = FallbackEffortLevels.map { it.first },
+                        effortLevels = SampleEffortLevels,
                     )
                 } +
                 listOf(
@@ -53,7 +56,7 @@ internal val ReportedModelChoices: HubModelChoices =
                             id = id,
                             idName = name,
                             older = true,
-                            effortLevels = FallbackEffortLevels.map { it.first },
+                            effortLevels = SampleEffortLevels,
                         )
                     },
     )

@@ -222,13 +222,14 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
 		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
-	if !supportsEffort(harnessInfo(""), "gemini-4-neon-high", "xhigh") || !supportsEffort(harnessInfo(""), "claude-opus-4-6-thinking", "xhigh") {
+	claudeHas := func(model, level string) bool { return slices.Contains(harnessInfo("").EffortLevelsFor(model), level) }
+	if !claudeHas("gemini-4-neon-high", "xhigh") || !claudeHas("claude-opus-4-6-thinking", "xhigh") {
 		t.Error("xhigh should be supported on non-haiku models")
 	}
-	if !supportsEffort(harnessInfo(""), "claude-haiku-5-5", "xhigh") || !supportsEffort(harnessInfo(""), "haiku", "max") {
+	if !claudeHas("claude-haiku-5-5", "xhigh") || !claudeHas("haiku", "max") {
 		t.Error("haiku should support xhigh and max")
 	}
-	if supportsEffort(harnessInfo(""), "opus", "unknown") {
+	if claudeHas("opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
 	// 模型声明的 none 认得，排在 low 前；没声明档位的兜底不给 none
@@ -239,7 +240,7 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon-none", noneModels); !slices.Equal(got, []string{"none", "low"}) {
 		t.Errorf("none variant effort levels = %v", got)
 	}
-	if got := FallbackEffortLevels(harnessInfo(sessionproto.HarnessCodex), "gpt-6-future"); slices.Contains(got, "none") {
+	if got := harnessInfo(sessionproto.HarnessCodex).EffortLevelsFor("gpt-6-future"); slices.Contains(got, "none") {
 		t.Errorf("fallback should not offer none: %v", got)
 	}
 }

@@ -226,11 +226,9 @@ struct AgentEditView: View {
             : base + [draft.model]
     }
 
-    /// 思考强度的选项：跟随对话加工具的几档（未下发固定档位时回退 ConfigLabels.fallbackEffortLevels）；文件里写的不在其中时加在最后，照原值显示。
+    /// 思考强度的选项：跟随对话，再是工具描述里的工具级思考强度菜单（effortMenu）；文件里写的不在其中时加在最后，照原值显示。
     private var effortValues: [String] {
-        let caps = calls.info.caps.effortLevels
-        let levels = caps.isEmpty ? ConfigLabels.fallbackEffortLevels : caps
-        let base = [""] + levels
+        let base = [""] + calls.info.effortMenu
         return base.contains(draft.effort) ? base : base + [draft.effort]
     }
 

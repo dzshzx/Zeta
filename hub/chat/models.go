@@ -15,27 +15,6 @@ import (
 // harnessInfo 是工具 name 编进去的描述（hub/chat 不分设备，同 PermissionModesFor）。
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
 
-// supportsEffort 报告工具描述 info 下的模型 model 支不支持思考强度档位 level：Orchestrator 预设不支持；描述按模型 ID 限定了档位
-// （ModelEfforts）的只认那几档（空 Match 作该工具的兜底档位）；固定分档工具（EffortFixed）只认 Caps.EffortLevels。
-func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
-	if !slices.Contains(sessionproto.KnownEffortLevels, level) || IsOrchestratorModel(model) {
-		return false
-	}
-	if info.Caps.Effort == "" {
-		return false
-	}
-	m := strings.ToLower(strings.TrimSpace(model))
-	for _, e := range info.ModelEfforts {
-		if strings.Contains(m, strings.ToLower(e.Match)) {
-			return slices.Contains(e.Levels, level)
-		}
-	}
-	if info.Caps.Effort == sessionproto.EffortFixed && len(info.Caps.EffortLevels) > 0 {
-		return slices.Contains(info.Caps.EffortLevels, level)
-	}
-	return true
-}
-
 // CatalogModelOptions 把核心目录项（config.models.read）转为界面共用的 ModelOption，保留档位声明。
 func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 	out := make([]ModelOption, len(models))
@@ -64,21 +43,6 @@ func NormalizeEffortLevels(allowed []string) []string {
 	}
 	if len(out) == 0 {
 		return nil
-	}
-	return out
-}
-
-// FallbackEffortLevels 返回工具描述 info 下模型 model 未显式声明档位时的兜底思考强度档位（Orchestrator 预设或无档位时返回非 nil 空切片），
-// 从 sessionproto.FallbackEffortLevels 里挑，所以不会给出 none。
-func FallbackEffortLevels(info sessionproto.HarnessInfo, model string) []string {
-	if IsOrchestratorModel(model) {
-		return []string{}
-	}
-	out := make([]string, 0, len(sessionproto.FallbackEffortLevels))
-	for _, lv := range sessionproto.FallbackEffortLevels {
-		if supportsEffort(info, model, lv) {
-			out = append(out, lv)
-		}
 	}
 	return out
 }
@@ -161,7 +125,7 @@ func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]Mode
 	if levels, ok := declaredEffortLevelsIn(model, lists...); ok {
 		return levels
 	}
-	return FallbackEffortLevels(info, model)
+	return info.EffortLevelsFor(model)
 }
 
 // declaredEffortLevelsIn 在 lists 里按两轮匹配找第一项显式声明了思考强度档位的 model
