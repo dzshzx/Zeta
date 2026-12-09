@@ -2227,6 +2227,13 @@ object CoreStrings {
     fun errCodexLoginCodeEmpty(): String = catalog.say("errCodexLoginCodeEmpty")
 
     /**
+     * 「贴回的网址不是这一次登录的，请从刚打开的登录页重新登录后复制跳转后的网址」
+     *
+     * 出错应答（code 是 login_incomplete）：Codex 登录贴回的回调网址 state 与本次登录不符，登录进程仍在等。
+     */
+    fun errCodexLoginStateMismatch(): String = catalog.say("errCodexLoginStateMismatch")
+
+    /**
      * 「对话已开始，无法再切换引擎」
      *
      * 出错应答：已有消息、会话号或运行中进程时调用 conv.harness 切换引擎。
