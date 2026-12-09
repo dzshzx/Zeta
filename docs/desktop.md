@@ -1,4 +1,4 @@
-| 页面骨架与列表 | `TitleRow`/`Header`/`HeaderWith`/`HeaderCrumb`（带返回键的面包屑标题）、# Windows 桌面版（Go + mygo）
+# Windows 桌面版（Go + mygo）
 
 `windows/` 是基于 Go + mygo 的 Windows 桌面原生客户端，聚焦经 SSH 连接远程 Linux 主机上的多个 Code Agent（Claude Code、Antigravity CLI `agy`、Codex CLI `codex`）进行开发，覆盖多端共有的开发能力（模块分工与 Android 独有能力见 `docs/architecture.md`），随正式版发布 MSI 安装包。对话与业务状态由主机上的 `zeta-helper` 与共用中枢 `hub/` 承载（见 `docs/core.md`），桌面端只负责原生界面与 Windows 平台集成。
 
@@ -62,7 +62,7 @@ windows/
 | 提示与告警 | `Notice`（`Info`/`Caution`/`Failure`/`Success`，行首状态图标 + 淡底细边 + 默认字色）、`InlineError`、`Tooltip`（避让容器上边框的悬停提示） | `notice.go`、`form.go`、`tooltip.go` |
 | 表单与输入 | `Input`、`TextArea`、`LineInput`、`SearchField`、`FormField`（标题一律在框上方）、`PasswordInput`（默认遮罩 + 显示/隐藏切换） | `controls.go`、`form.go` |
 | 按钮与菜单 | `ControlSM`/`ControlMD`/`ControlLG`、`PrimaryButton` 与 `Small*`、`DialogButton`、`TextButton`、`IconButton`/`IconButtonTip`/`IconButtonOf`/`ToggleIconButton`/`CopyIconButton`、`FlatButton`/`FlatButtonTip`/`FlatToggleButton`/`FlatCopyButton`、`SendButton`/`StopButton`、`Pill`/`ToolPill`/`Dropdown`、`Menu`/`MenuButton`/`SelectMenu`/`SelectMenuWithValue`、`Switch`/`Segmented`/`Choice` | `controls.go`、`menu.go`、`select.go`、`choice.go` |
-| 页面骨架与列表 | `TitleRow`/`Header`/`HeaderWith`、`Body`、`Card`/`Group`/`GroupWith`/`List`/`Row`/`CustomRow`/`Block`（`Row` 可带中性小标签，如工具列表的「默认」）、`NavItem`/`NavItemTip`/`NavCount`、`LoadingRow`/`EmptyRow`/`ErrorRow`/`PageMessage`/`StatLine`、`FoldChevron`（收起 `>`、展开 `∨`）、`Spinner` | `titlebar.go`、`list.go`、`nav.go`、`navcount.go`、`rows.go`、`fold.go`、`steps.go` |
+| 页面骨架与列表 | `TitleRow`/`Header`/`HeaderWith`/`HeaderCrumb`（带返回键的面包屑标题）、`Body`、`Card`/`Group`/`GroupWith`/`List`/`Row`/`CustomRow`/`Block`（`Row` 可带中性小标签，如工具列表的「默认」）、`NavItem`/`NavItemTip`/`NavCount`、`LoadingRow`/`EmptyRow`/`ErrorRow`/`PageMessage`/`StatLine`、`FoldChevron`（收起 `>`、展开 `∨`）、`Spinner` | `titlebar.go`、`list.go`、`nav.go`、`navcount.go`、`rows.go`、`fold.go`、`steps.go` |
 | 弹窗与面板 | `Dialog`/`WideDialog`/`DialogTitle`/`Actions`/`ButtonBar`/`Alert`/`InputDialog`、`Panel`（贴输入栏的确认/提问卡片） | `dialog.go` |
 
 ## 功能
@@ -76,7 +76,7 @@ windows/
 - **后台任务面板**：侧栏「后台任务」在右侧主区展示「后台对话」（来自各设备 `conv.activity` 的活跃会话）与当前对话后台任务，行尾角标统计在跑总数。
 - **设置、诊断与关于**：
   - 常规设置包含外观、半透明开关（`desktopTranslucent`，默认开启，控制 `widget.Frost` 遮罩与顶栏模糊）、界面语言（切语言即时同步核心）、界面缩放（`desktopZoom`）、自动加载网络图片与快捷键一览。
-  - 设备页从上到下是「连接」（含 `hub.SetConnected` 开关）、「这台设备」（新对话默认工具、闲置超时）、「编程工具」（按 `hub.Harnesses` 的先后即界面名字母序，每个工具一行：图标、版本与额度、默认工具带「默认」标签）、删除设备。工具子页里是这个工具的新对话默认（模型、思考强度等）、账号与额度页（中转表单占整页，Esc 返回）、运行设置（自动压缩、自动标题、CLI 安装更新）与各配置页（记忆与规则文件默认先以 `chatview.Document` 预览再切编辑）；从对话里打开设置（`/config`、`/permissions`）直接进对应的工具子页。
+  - 设备页从上到下是「连接」（含 `hub.SetConnected` 开关）、新对话默认工具、「编程工具」（按 `hub.Harnesses` 的先后即界面名字母序，每个工具一行：图标、版本与额度、默认工具带「默认」标签）、「这台设备」（闲置超时，连着时才有）、删除设备；「连接」关着时工具行灰着、组下说明先开「连接」。三端的分组异同见 `docs/ui.md`。工具子页里是这个工具的新对话默认（模型、思考强度等）、账号与额度页（中转表单占整页，Esc 返回）、运行设置（自动压缩、自动标题、CLI 安装更新）与各配置页（记忆与规则文件默认先以 `chatview.Document` 预览再切编辑）；从对话里打开设置（`/config`、`/permissions`）直接进对应的工具子页。
   - 诊断页包含 `hub/runlog` 运行日志（`diag/zeta.log`，满 512 KB 轮转，内存留 1000 条）、环境摘要、远程设备日志（最后 64 KB）与一键导出打码诊断包（含 `crash.log` 与安装记录）。
   - 关于页列出版本、源码 tag/提交、桌面端鸣谢与开源许可，由 `about` 测试核对与 `go.mod` 依赖一致；启动时自动检查更新并在窗口底部提示。
 

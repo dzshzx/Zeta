@@ -28,13 +28,15 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 
 /**
  * 远程主机页上命令行工具 [harness] 的一行（标题是工具描述里的全名）：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑更新 （docs/core.md「主机」的
- * system.claude*、system.agy*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
+ * system.claude*、system.agy*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。[read] 是设备页读好的
+ * 那份版本，装好、更新后写回它，设备页的工具行跟着变。
  */
 @Composable
 internal fun CliUpdateRow(
     backend: String,
     harness: String,
     ready: Boolean,
+    read: CliVersionRead,
     unusableReason: String? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -45,24 +47,26 @@ internal fun CliUpdateRow(
     val runInstall = { activeBridge().installCli(backend, harness) }
     val runUpdate = { activeBridge().updateCli(backend, harness) }
     val onChanged = { deviceSettings.refreshModelChoices(backend, harness) }
-    val read = rememberCliVersion(backend, harness, ready)
-    val version = read.version
-    val loaded = read.loaded
     var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
     var actionNote by remember(key) { mutableStateOf<String?>(null) }
     val note = actionNote ?: read.failure
     val scope = rememberCoroutineScope()
-    val notInstalled = loaded && version == null
-    val usable = ready && loaded && busyAction == null
+    val notInstalled = read.loaded && read.version == null
+    val usable = ready && read.loaded && busyAction == null
     val reason = resolveCliUnusableReason(unusableReason, ready, deviceSettings, backend)
     BasicComponent(
         title = title,
         summary = cliRowSummary(reason, busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
-            cliVersionLabel(reading = ready && !loaded && note == null, loaded, version)?.let {
-                PreferenceValue(it, enabled = usable)
-            }
+            cliVersionLabel(
+                    reading = ready && !read.loaded && note == null,
+                    read.loaded,
+                    read.version,
+                )
+                ?.let {
+                    PreferenceValue(it, enabled = usable)
+                }
         },
         enabled = usable,
         onClick = {
@@ -97,7 +101,8 @@ internal class CliVersionRead {
     /** 一行里写的版本：版本号、「未安装」、读不出来的原因，没读完时「正在读取…」。 */
     val label: String
         get() =
-            failure ?: cliVersionLabel(reading = true, loaded, version) ?: Strings.commonReading()
+            failure
+                ?: if (loaded) version ?: Strings.commonNotInstalled() else Strings.commonReading()
 }
 
 /** 主机 [backend] 上 [harness] 的版本（`system.<工具名>`）：[ready] 时读一次，换主机或工具重读。设备页的工具行和工具子页的版本行共用。 */
@@ -108,10 +113,11 @@ internal fun rememberCliVersion(backend: String, harness: String, ready: Boolean
     LaunchedEffect(backend, harness, ready, bridge) {
         if (!ready) return@LaunchedEffect
         runConfig({ requireCliBridge(bridge).cliVersion(backend, harness) }) { result ->
-            result
-                .onSuccess { read.version = it }
-                .onFailure {
-                    read.failure = Strings.settingsClaudeUpdateVersionFailed(it.problem())
+            // 重读时整份换掉：上次没读成的原因、上次读到的版本都不留
+            read.version = result.getOrNull()
+            read.failure =
+                result.exceptionOrNull()?.let {
+                    Strings.settingsClaudeUpdateVersionFailed(it.problem())
                 }
             read.loaded = result.isSuccess
         }

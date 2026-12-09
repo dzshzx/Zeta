@@ -161,8 +161,9 @@ func (a *App) devicePage(c *ui.Context) {
 	widget.Header(c, x.Name(), nil)
 	widget.Body(c, "device", func() {
 		a.connectionSection(c, x)
-		a.thisDeviceSection(c, x)
+		widget.Group(c, "", "", func(l *widget.List) { a.defaultHarnessRow(c, l, x) })
 		a.toolsSection(c, x)
+		a.thisDeviceSection(c)
 		widget.Group(c, "", "", func(l *widget.List) {
 			l.Row(widget.Row{Title: locales.DeviceRemove(), Danger: true, OnClick: func() { a.edit.removing = true }})
 		})
@@ -231,17 +232,13 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 	})
 }
 
-// thisDeviceSection 是整台设备一份、不分工具的设置：新对话默认用哪种工具（存在这台电脑上）和闲置超时（存在那台主机上，连着时才有）。
-func (a *App) thisDeviceSection(c *ui.Context, x sshlink.Host) {
-	footer := ""
-	if a.edit.host != nil {
-		footer = locales.DeviceThisDeviceFooter()
+// thisDeviceSection 是整台设备一份、不分工具、存在那台主机上的设置（现在是闲置超时）；没连着时整组不画。
+func (a *App) thisDeviceSection(c *ui.Context) {
+	if a.edit.host == nil {
+		return
 	}
-	widget.Group(c, locales.DeviceThisDevice(), footer, func(l *widget.List) {
-		a.defaultHarnessRow(c, l, x)
-		if a.edit.host != nil {
-			a.edit.host.IdleRow(l)
-		}
+	widget.Group(c, locales.DeviceThisDevice(), locales.DeviceThisDeviceFooter(), func(l *widget.List) {
+		a.edit.host.IdleRow(l)
 	})
 }
 
@@ -266,11 +263,15 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 }
 
 // toolsSection 是「编程工具」：那台的工具描述里每种工具一行（按中枢给的顺序），图标、名字、版本与额度，新对话默认的那种带「默认」，
-// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了。
+// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了，组下说明换成先开「连接」（同 iOS）。
 func (a *App) toolsSection(c *ui.Context, x sshlink.Host) {
 	r := a.edit.remote
 	def := a.hub.DefaultHarness(x.ID)
-	widget.Group(c, locales.DeviceTools(), locales.DeviceToolsFooter(), func(l *widget.List) {
+	footer := locales.DeviceToolsFooter()
+	if r == nil {
+		footer = locales.DeviceToolsOffFooter()
+	}
+	widget.Group(c, locales.DeviceTools(), footer, func(l *widget.List) {
 		for _, h := range a.hub.Harnesses(x.ID) {
 			row := widget.Row{Key: h.Name, Icon: chatpage.HarnessIcon(h.Name), Title: h.Names.Title, Arrow: true}
 			if h.Name == def {
@@ -287,20 +288,15 @@ func (a *App) toolsSection(c *ui.Context, x sshlink.Host) {
 	})
 }
 
-// toolSummary 是工具列表里一行的小字：CLI 版本（读取中、未安装），登录的账号有订阅额度时接上最要紧的窗口用了多少；版本没读成时空着。
+// toolSummary 是工具列表里一行的小字：CLI 版本（读取中、未安装、没读成的原因），登录的账号有订阅额度时接上最要紧的窗口用了多少。
 func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 	ts := a.edit.tools[tool]
 	if ts == nil || ts.cfg == nil {
 		return ""
 	}
-	version, loaded, failed := ts.cfg.CLIVersion()
-	switch {
-	case failed:
-		return ""
-	case !loaded:
-		return locales.CommonLoading()
-	case version == "":
-		return locales.ClaudecfgClaudeNotInstalled()
+	version, installed := ts.cfg.CLIVersionText()
+	if !installed {
+		return version
 	}
 	if h, ok := headline(r.QuotaFor(tool), c.Now()); ok {
 		return locales.DeviceToolSummary(version, acct.PercentLabel(h))

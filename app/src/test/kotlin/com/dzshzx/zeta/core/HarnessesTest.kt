@@ -237,4 +237,11 @@ class HarnessesTest {
         assertNull(Harnesses.defaultFor(listOf("other")))
         assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.CODEX, Harnesses.AGY)))
     }
+
+    /** 界面列工具照打包描述的先后，这一版认得的工具一个不少（描述里少了哪个，设备页就列不出它）。 */
+    @Test
+    fun displayCoversAll() {
+        assertEquals(Harnesses.ALL.toSet(), Harnesses.DISPLAY.toSet())
+        assertEquals(Harnesses.ALL.size, Harnesses.DISPLAY.size)
+    }
 }

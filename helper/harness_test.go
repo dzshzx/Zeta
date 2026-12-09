@@ -199,7 +199,7 @@ func TestDeleteSessionWithoutRecord(t *testing.T) {
 	}
 }
 
-// system.harnesses 经核心的处理器答每种工具的描述，默认工具在最前；描述里的能力和核心给对话的部件对得上。
+// system.harnesses 经核心的处理器答每种工具的描述，先后同 harnessdef.Infos（界面名字母序）；描述里的能力和核心给对话的部件对得上。
 func TestSystemHarnesses(t *testing.T) {
 	e := testEnv(t)
 	got, err := sessions.OneShotHandler{Env: e}.Request(nil, core.Request{Method: "system.harnesses", Raw: []byte(`{}`)})
@@ -214,7 +214,7 @@ func TestSystemHarnesses(t *testing.T) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Harnesses) != len(harnessdef.All) || r.Harnesses[0].Name != harnessdef.Default.Name() {
+	if len(r.Harnesses) != len(harnessdef.All) || !reflect.DeepEqual(r.Harnesses, harnessdef.Infos()) {
 		t.Fatalf("下发的工具：%s", b)
 	}
 	for _, info := range r.Harnesses {

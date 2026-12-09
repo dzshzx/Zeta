@@ -321,3 +321,20 @@ func TestCodexModeMappingSymmetry(t *testing.T) {
 		t.Fatal("NormalizeCodexMode(bogus) 应失败")
 	}
 }
+
+// Infos 按界面名字母序排（三端列工具都照它），All 的先后不跟着变（钩子认领、探测推荐默认靠它）。
+func TestInfosSortedByTitle(t *testing.T) {
+	var titles, names []string
+	for _, info := range Infos() {
+		titles = append(titles, strings.ToLower(info.Names.Title))
+	}
+	for _, h := range All {
+		names = append(names, h.Name())
+	}
+	if !slices.IsSorted(titles) {
+		t.Errorf("Infos 没按界面名排：%v", titles)
+	}
+	if names[0] != Default.Name() {
+		t.Errorf("All 第一个应是默认工具 %s：%v", Default.Name(), names)
+	}
+}

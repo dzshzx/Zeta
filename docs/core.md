@@ -268,7 +268,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `system.cli` | 可选 `harness`（空为默认工具 `claude`） | `{version}`：这台主机上对应 CLI 的版本（`--version` 提取的版本号，没装或跑不起来时为 `null`；Claude Code 另附 `installMethod`、`autoUpdatesChannel`、`lastUpdateResult`）。和对话起的是同一个 CLI：登录 shell 的环境，PATH 末尾补 `~/.local/bin`（`helper/internal/sysops/cli.go`，核心同步兼容按工具名调用的旧别名） |
 | `system.cli_update` | 可选 `harness` | 在这台主机上更新对应 CLI（Claude Code 跑 `claude update`，Antigravity 跑 `agy update`，Codex 跑 `codex update`；最多 5 分钟），`{ok, before, version, output, note}`：`ok` 是退出码为 0，`before`、`version` 是更新前后的版本（没装为 `null`），`output` 是输出的最后 8 行，`note` 是核心按客户端语言生成的结果说明文案。各工具独立互斥锁，已在跑的对话进程不受影响 |
 | `system.cli_install` | 可选 `harness` | 在这台主机上安装对应 CLI（三者均走各自官方独立版安装脚本；最多 5 分钟），返回格式同 `system.cli_update`；与对应工具的更新共用互斥锁，Antigravity 成功时清掉模型目录缓存，装完读不到可执行版本时 `ok` 为假 |
-| `system.harnesses` | 无 | `{harnesses: [...]}`：核心认得的每种工具的描述，默认工具在最前，见下面「工具描述」 |
+| `system.harnesses` | 无 | `{harnesses: [...]}`：核心认得的每种工具的描述，按界面名字母序，见下面「工具描述」 |
 
 闲置时长存在主机上的 `~/.config/<ZETA_NAME>/idle-minutes`（`helper/internal/sysops/idle.go`），`host-run` 内置闲置计时器每轮重读（`helper/host` 的 `ReadIdleLimit`）：没有客户端附着、又闲着的进程数满这么多分钟就优雅结束，改了对已经在跑的进程马上生效；几个客户端连同一台主机看到的是同一个值。设置页每台主机一项「闲置超时」。客户端只在有人看着时拿着对话：切走的、Zeta 切到后台时的当前对话，闲着就在几秒后放开（`ConversationStore.retireWhenIdle`）；手机上的前台服务只在有对话在忙时保着 Zeta，闲着的进程不靠它（托管的进程不随应用退出），所以进程什么时候结束只看这一个时长。例外是等不了的几处：换账号、登录前（`accounts.*` 里改登录的，对应工具仍有对话进程开着就不换，留着的进程以后被接回时还用着旧登录）和 `core-takeover` 换核心看新挂载时，核心先结束本包闲着的托管进程（`endIdleHosted`），在忙的不动。
 
@@ -276,7 +276,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 ## 工具描述
 
-Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关与配置表由核心经 `system.harnesses` 统一下发，中枢与各端数据驱动渲染。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/harnessdef/harnessdef.go` 的 `All`（`harnessdef.Infos`）逐个答。每一项：
+Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关与配置表由核心经 `system.harnesses` 统一下发，中枢与各端数据驱动渲染。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/harnessdef/harnessdef.go` 的 `All` 逐个取描述，再按界面名（源语言 `names.title`，不分大小写）字母序排好答（`harnessdef.Infos`）：三端列工具都照这个先后，排序规则只在这一处；`All` 自己的先后不变（决定谁先认领钩子输入、探测时推荐哪个当默认）。每一项：
 
 - `name`：协议里的工具名（`claude`、`agy`、`codex`）。
 - 名称与文案：`names` 含界面名称 `title`、短名 `short`、命令行工具名 `cli`、终端命令 `command`，以及可选的账号网站 `site`（如 `claude.ai`，用于管理账号同步的 Skill 与 MCP 连接器）和登录账号提供商 `provider`（如 `Google`）。`files` 含给人看的配置路径（家目录写 `~`，工作区写相对路径）：项目指令 `instructions`（如 `CLAUDE.md`/`AGENTS.md`）及备用名 `instructions_alt`、用户级通用规则 `global_rules`、工作区规则目录 `rules_dir`、自动记忆索引 `memory_index`、`config_dir`、`settings`、`agents`、`skills`、只读技能目录 `readonly_skills`、用户级与项目级钩子 `hooks`/`project_hooks`、Sidecars 配置 `sidecars`，配置页说明按这些字段直接拼接。其余字段：`login` 为登录粘贴类型（`code_with_state` 带 `#` 授权码；`code_or_url` 回调网址或授权码）；`relay` 含中转协议 `protocol`、密钥占位 `key_hint` 与地址可选 `url_optional`；`rule_example` 为权限规则示例；`effort_command` 为终端保存默认思考强度的斜杠命令（如 `/effort`，无则省略）。
@@ -287,7 +287,7 @@ Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关�
 
 前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；`harnesses` 里名字不认识的工具整项忽略（中枢存描述时就去掉它不认识的工具，各端拿到的只有画得了的；额度只给编进去的那几种订阅），按名字查描述用 `sessionproto.FindHarness`（空串是默认工具，不分大小写和首尾空白，不认识的名字不归成默认工具）。
 
-中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；中枢存的两份都按界面名（源语言 `names.title`）字母序排好，桌面和 iOS 列工具照这个先后，手机版自带一份清单，界面照 `Harnesses.DISPLAY`（由界面名算出的同一种字母序）列，核心自己的 `All` 先后不变（决定谁先认领钩子输入、探测时推荐哪个当默认）；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单和未选时的叫法、模型菜单的后备清单与先拿目录当清单、思考强度档位、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致）。手机版构建时把它打进包里（`app/build.gradle.kts` 的 `catalogResources`），`Harnesses` 启动时同步读，叫法按 `label_code` 用核心文字表出字，不起 `zeta-hub` 时也读得到；它不调中枢的 `harnesses`。
+中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；中枢存的两份都照核心给的先后，桌面和 iOS 照着画；手机版照打包的 `harnesses.json` 的先后（`Harnesses.DISPLAY`）；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单和未选时的叫法、模型菜单的后备清单与先拿目录当清单、思考强度档位、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致）。手机版构建时把它打进包里（`app/build.gradle.kts` 的 `catalogResources`），`Harnesses` 启动时同步读，叫法按 `label_code` 用核心文字表出字，不起 `zeta-hub` 时也读得到；它不调中枢的 `harnesses`。
 
 ## 手机工具
 
