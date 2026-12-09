@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
@@ -40,16 +39,16 @@ type DeviceInfo struct {
 	Fingerprint    string `json:"fingerprint"`
 	Off            bool   `json:"off"`
 	DefaultHarness string `json:"default_harness"`
-	// Relay 是在用的中转名（这时不写额度）；Used 是最要紧的额度窗口用了百分之几（按上游读数精度最多 2 位小数，
-	// 见 coreapi.RoundPercent），没有数、不显示额度时是 -1。
-	Relay       string  `json:"relay"`
-	Used        float64 `json:"used"`
-	ClaudeRelay string  `json:"claude_relay,omitempty"`
-	ClaudeUsed  float64 `json:"claude_used"`
-	AgyRelay    string  `json:"agy_relay,omitempty"`
-	AgyUsed     float64 `json:"agy_used"`
-	CodexRelay  string  `json:"codex_relay,omitempty"`
-	CodexUsed   float64 `json:"codex_used"`
+	// Relay 是在用的中转名（这时不写额度）；Used 是最要紧的额度窗口已用百分数的显示文字（不带百分号，
+	// 按上游读数精度最多 2 位小数，见 coreapi.FormatPercent），没有数、不显示额度时为空。
+	Relay       string `json:"relay"`
+	Used        string `json:"used"`
+	ClaudeRelay string `json:"claude_relay,omitempty"`
+	ClaudeUsed  string `json:"claude_used"`
+	AgyRelay    string `json:"agy_relay,omitempty"`
+	AgyUsed     string `json:"agy_used"`
+	CodexRelay  string `json:"codex_relay,omitempty"`
+	CodexUsed   string `json:"codex_used"`
 }
 
 func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
@@ -58,19 +57,19 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 	dh := c.hub.DefaultHarness(x.ID)
 	d := DeviceInfo{ID: x.ID, Name: x.Name(), CustomName: x.CustomName, Original: original.Name(), Target: x.Target,
 		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, HostKey: x.HostKey, Fingerprint: x.Fingerprint(), Off: x.Off,
-		DefaultHarness: dh, Used: -1, ClaudeUsed: -1, AgyUsed: -1, CodexUsed: -1}
+		DefaultHarness: dh}
 	r := c.hub.Remote(x.ID)
 	if r == nil {
 		return d
 	}
-	readQuota := func(h string) (string, float64) {
+	readQuota := func(h string) (string, string) {
 		q := r.QuotaFor(h)
 		relay := q.Relay()
-		used := -1.0
+		used := ""
 		if s, ok := q.Snapshot(); ok && relay == "" && q.Shown() {
 			if s = s.At(now); !s.Unavailable {
 				if w, ok := s.Headline(); ok {
-					used = coreapi.RoundPercent(w.Used*100, w.Step)
+					used = w.PercentText()
 				}
 			}
 		}

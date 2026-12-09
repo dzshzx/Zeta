@@ -389,7 +389,7 @@ func TestQuotaWithoutSource(t *testing.T) {
 	q.Refresh(true)
 	l.until(t, "读完", func() bool { return !q.Refreshing() })
 	s, ok := q.Snapshot()
-	if h, _ := s.Headline(); !ok || h.Percent() != 40 || h.Label != "每周 · 全部模型" {
+	if h, _ := s.Headline(); !ok || h.PercentText() != "40" || h.Label != "每周 · 全部模型" {
 		t.Fatalf("%+v", s)
 	}
 	if serve.called("quota.usage") {
@@ -406,7 +406,7 @@ func TestQuotaAsksCoreWhenNoProcessToBorrow(t *testing.T) {
 	f.quota.Refresh(true)
 	f.loop.until(t, "取到", func() bool { return !f.quota.Refreshing() })
 	s, ok := f.quota.Snapshot()
-	if h, _ := s.Headline(); !ok || h.Percent() != 86 || !f.serve.called("quota.usage(自己问)") {
+	if h, _ := s.Headline(); !ok || h.PercentText() != "86" || !f.serve.called("quota.usage(自己问)") {
 		t.Fatalf("%+v %v %q", s, ok, f.serve.calls)
 	}
 	if f.quota.Footnote(clock) != "刚刚更新" {

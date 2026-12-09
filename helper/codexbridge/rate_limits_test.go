@@ -119,7 +119,7 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	if err := json.Unmarshal(rawSnap, &apiSnap); err != nil {
 		t.Fatal(err)
 	}
-	if head, ok := apiSnap.Headline(); !ok || head.Kind != "weekly_all" || head.Scope != "" || head.Percent() != 34 {
+	if head, ok := apiSnap.Headline(); !ok || head.Kind != "weekly_all" || head.Scope != "" || head.PercentText() != "34" {
 		t.Fatalf("Headline 应为默认周限(34%%)：%+v (ok=%v)", head, ok)
 	}
 
