@@ -68,6 +68,9 @@ type Hooks struct {
 	Command func() *exec.Cmd
 	// ValidateCode 预检用户提交的授权码（已 TrimSpace）；返回非 nil 错误时以 CodeIncomplete 拒收，不终止登录进程。
 	ValidateCode func(code string) error
+	// Deliver 把用户提交的授权码交给登录进程，authURL 是本次登录给出的授权网址；nil 时写入登录进程标准输入。
+	// 返回 Problem 时原样交给客户端、登录进程继续等；返回其他错误按登录进程已退出处理。
+	Deliver func(authURL, code string) error
 	// ExtractURL 从输出文本里提取授权网址；nil 时按默认 https://\S+ 匹配。
 	ExtractURL func(text string) string
 	// ScanStderrURL 为真时也从标准错误里提取授权网址。
@@ -93,6 +96,7 @@ type loginRun struct {
 	cmd        *exec.Cmd
 	stdin      io.WriteCloser
 	url        chan string
+	authURL    string // 发进 url 之前写入，读取方都在从 url 收到之后
 	urlOnce    sync.Once
 	urlSent    atomic.Bool
 	complaints chan string
@@ -150,7 +154,7 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	}
 }
 
-// Submit 把授权码写入等待中的登录进程标准输入，等待结果并在成功时调用 Finish 返回 {name}。
+// Submit 把授权码交给等待中的登录进程（默认写入标准输入，见 Hooks.Deliver），等待结果并在成功时调用 Finish 返回 {name}。
 func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, error) {
 	f.mu.Lock()
 	run := f.cur
@@ -167,7 +171,11 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 	for len(run.complaints) > 0 {
 		<-run.complaints
 	}
-	if _, err := io.WriteString(run.stdin, code+"\n"); err != nil {
+	if err := run.deliver(code); err != nil {
+		var p Problem
+		if errors.As(err, &p) {
+			return nil, p
+		}
 		if f.end(run) {
 			run.abort()
 		}
@@ -332,10 +340,19 @@ func (r *loginRun) trySendURL(text string) bool {
 		return false
 	}
 	r.urlOnce.Do(func() {
+		r.authURL = u
 		r.urlSent.Store(true)
 		r.url <- u
 	})
 	return true
+}
+
+func (r *loginRun) deliver(code string) error {
+	if r.hooks.Deliver != nil {
+		return r.hooks.Deliver(r.authURL, code)
+	}
+	_, err := io.WriteString(r.stdin, code+"\n")
+	return err
 }
 
 func (r *loginRun) recordComplaint(raw string) {

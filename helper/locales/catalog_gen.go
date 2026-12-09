@@ -4718,6 +4718,24 @@ func (msgs Messages) ErrCodexLoginCodeEmpty() string {
 	return Catalog.Format(msgs.locale, "errCodexLoginCodeEmpty", nil)
 }
 
+// ErrCodexLoginStateMismatch says "贴回的网址不是这一次登录的，请从刚打开的登录页重新登录后复制跳转后的网址"
+// in the language the app shows.
+//
+// 出错应答（code 是 login_incomplete）：Codex
+// 登录贴回的回调网址 state
+// 与本次登录不符，登录进程仍在等。
+func ErrCodexLoginStateMismatch() string { return In(i18n.Locale()).ErrCodexLoginStateMismatch() }
+
+// ErrCodexLoginStateMismatch says "贴回的网址不是这一次登录的，请从刚打开的登录页重新登录后复制跳转后的网址"
+// in the language of msgs.
+//
+// 出错应答（code 是 login_incomplete）：Codex
+// 登录贴回的回调网址 state
+// 与本次登录不符，登录进程仍在等。
+func (msgs Messages) ErrCodexLoginStateMismatch() string {
+	return Catalog.Format(msgs.locale, "errCodexLoginStateMismatch", nil)
+}
+
 // ErrHarnessLocked says "对话已开始，无法再切换引擎"
 // in the language the app shows.
 //
