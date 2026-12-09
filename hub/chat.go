@@ -32,6 +32,8 @@ type Chat struct {
 	Conv *chat.Conversation
 	// Opening：正在打开（连设备、核心载入历史）。
 	Opening bool
+	// Parked：退后台闲置后已释放远端句柄的前台占位态，回前台或访问时沿用同 ConvID 无缝重接。
+	Parked bool
 	// Problem 是没打开成的原因，显示时用 locales.ErrorText 说。
 	Problem error
 	// CwdProblem：新对话的工作目录在设备上进不去，起不了 Claude Code；显示时用 locales.ErrorText 说。
@@ -299,6 +301,9 @@ func (h *Hub) Focus(convID string) bool {
 	}
 	h.defocusCurrent()
 	h.setForeground(convID)
+	if h.effectiveAway() {
+		h.scheduleAwayParkForeground()
+	}
 	return true
 }
 
@@ -446,6 +451,13 @@ func (h *Hub) WaitReady(ctx context.Context, convID string, done func(conv *chat
 		done(e.conv, nil)
 	case convOpening:
 		h.registerReadyWaiter(e, ctx, done)
+	case convParked:
+		if ctx != nil && ctx.Err() != nil {
+			done(nil, ctx.Err())
+			return
+		}
+		h.registerReadyWaiter(e, ctx, done)
+		h.reopenEntry(e)
 	default:
 		if e.problem != nil {
 			done(nil, e.problem)

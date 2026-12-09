@@ -447,21 +447,35 @@ func (h Handler) Request(c *core.Client, r core.Request) (result any, err error)
 		h.Quota.WatchFor(c, hdr.Harness, hdr.Watch == nil || *hdr.Watch)
 		return nil, nil
 	}
+	// 在启动 OAuth 登录前先以当前已有登录 ID 为基线登记 loginClients，避免与异步 OnSaved 回调竞态；失败时撤回。
+	if r.Method == "accounts.login_start" && h.Quota != nil {
+		h.Quota.WatchLogin(c, hdr.Harness, true)
+	}
 	var v any
 	if h.HandleFn != nil {
 		v, err = h.HandleFn(context.Background(), r.Method, c.Lang(), r.Raw)
 	} else {
 		v, err = Handle(context.Background(), h.Resolver, r.Method, c.Lang(), r.Raw)
 	}
-	if err == nil && h.Quota != nil {
-		switch r.Method {
-		case "accounts.login_start":
-			h.Quota.WatchLogin(c, hdr.Harness, true)
-		case "accounts.login_cancel", "accounts.login_code":
-			h.Quota.WatchLogin(c, hdr.Harness, false)
-		}
-		if changesQuota[r.Method] {
-			h.Quota.ChangedFor(hdr.Harness)
+	if h.Quota != nil {
+		if err != nil {
+			switch r.Method {
+			case "accounts.login_start":
+				h.Quota.WatchLogin(c, hdr.Harness, false)
+			case "accounts.login_code":
+				var ce interface{ Code() string }
+				if !errors.As(err, &ce) || ce.Code() != CodeLoginIncomplete {
+					h.Quota.WatchLogin(c, hdr.Harness, false)
+				}
+			}
+		} else {
+			switch r.Method {
+			case "accounts.login_cancel", "accounts.login_code":
+				h.Quota.WatchLogin(c, hdr.Harness, false)
+			}
+			if changesQuota[r.Method] {
+				h.Quota.ChangedFor(hdr.Harness)
+			}
 		}
 	}
 	return v, err

@@ -35,7 +35,7 @@ func (h *Hub) SetAway(away bool) {
 	h.SetPresence(away, nil, nil)
 }
 
-// SetSilent 设设备是否处于息屏静默态：同步所有活跃对话的 silent 选项，并在非登录态下暂停或恢复额度订阅。主线程上调用。
+// SetSilent 设设备是否处于息屏静默态：同步所有活跃对话的 silent 选项，并暂停或恢复额度订阅。主线程上调用。
 func (h *Hub) SetSilent(silent bool) {
 	h.SetPresence(h.away.Load(), nil, &silent)
 }
@@ -93,15 +93,22 @@ func (h *Hub) stopAwayParkTimer() {
 	h.awayParkMu.Unlock()
 }
 
+func (h *Hub) parkableForeground() *convEntry {
+	if !h.effectiveAway() {
+		return nil
+	}
+	e := h.convs.foreground()
+	if e == nil || e.status != convReady || e.conv == nil || e.keepAlive || isConvActive(e.conv) {
+		return nil
+	}
+	return e
+}
+
 // scheduleAwayParkForeground 在有效退后台且前台对话已闲置时排期延迟释放其远端句柄，
 // 以便 closeIdleConnsIfAway 关闭空闲 SSH 连接，同时保留条目元信息供回前台无缝重接。主线程上调用。
 func (h *Hub) scheduleAwayParkForeground() {
 	h.stopAwayParkTimer()
-	if !h.effectiveAway() {
-		return
-	}
-	e := h.convs.foreground()
-	if e == nil || e.status != convReady || e.conv == nil || e.keepAlive || isConvActive(e.conv) {
+	if h.parkableForeground() == nil {
 		return
 	}
 	h.awayParkMu.Lock()
@@ -121,29 +128,29 @@ func (h *Hub) scheduleAwayParkForeground() {
 }
 
 func (h *Hub) parkIdleForegroundIfAway() {
-	if !h.effectiveAway() {
-		return
-	}
-	e := h.convs.foreground()
-	if e == nil || e.status != convReady || e.conv == nil || e.keepAlive || isConvActive(e.conv) {
+	e := h.parkableForeground()
+	if e == nil {
 		return
 	}
 	conv := e.conv
 	st := conv.State()
-	e.session.ID = cmp.Or(st.Session, conv.Session(), e.session.ID)
-	e.key = cmp.Or(conv.Key(), st.Key, e.key)
+	e.syncBackgroundState(st)
+	e.session.ID = cmp.Or(e.session.ID, conv.Session())
+	e.key = cmp.Or(conv.Key(), e.key)
+	su, is, cn := conv.AwayRevs()
+	e.parkedGen = conv.Gen()
+	e.parkedAway = [3]uint64{su, is, cn}
+	e.status = convParked
 	e.conv = nil
-	e.awayDetached = true
 	h.convs.unbindConv(conv)
 	h.closeConv(conv, nil)
 }
 
 func (h *Hub) reattachAwayForeground() {
 	e := h.convs.foreground()
-	if e == nil || !e.awayDetached {
+	if e == nil || e.status != convParked {
 		return
 	}
-	e.awayDetached = false
 	h.reopenEntry(e)
 }
 
@@ -184,7 +191,7 @@ func (h *Hub) syncOneConvAway(c *chat.Conversation) {
 	})
 }
 
-// syncQuotaWatch 按当前息屏静默态与登录态，暂停或恢复各已连设备的额度订阅。主线程上调用。
+// syncQuotaWatch 按当前息屏静默态暂停或恢复各已连设备的额度订阅。主线程上调用。
 func (h *Hub) syncQuotaWatch() {
 	for _, conn := range h.conns {
 		h.syncConnQuotaWatch(conn)

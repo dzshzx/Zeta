@@ -1,6 +1,6 @@
 // Package phonehub 实现 zeta-helper core 内的手机工具反向中转（phone.*）：
 // 接收手机提供端注册（并原子缓存工具清单）、把独立 MCP 进程 zeta-phone-use 发来的 phone.call
-// 解析到活跃对话（附带无人值守规则实时拦截）后转发给手机端，并把对话的主机级事件（reply_started / cancel）
+// 解析到活跃对话（附带无人值守规则实时拦截）后转发给手机端，并把对话的主机级取消事件（phone.cancel）
 // 直接推送给提供端。
 package phonehub
 
@@ -140,10 +140,6 @@ func (h *Hub) Registered() bool {
 
 // OnCancel 把对话被打断/插话事件推给当前注册的手机提供端。
 func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
-	h.pushHostEvent("phone.cancel", ev)
-}
-
-func (h *Hub) pushHostEvent(typ string, ev conv.PhoneHostEvent) {
 	h.mu.Lock()
 	prov := h.provider
 	h.mu.Unlock()
@@ -151,7 +147,7 @@ func (h *Hub) pushHostEvent(typ string, ev conv.PhoneHostEvent) {
 		return
 	}
 	msg := map[string]any{
-		"type":     typ,
+		"type":     "phone.cancel",
 		"conv_key": ev.ConvKey,
 	}
 	if ev.HostKey != "" {
@@ -162,9 +158,6 @@ func (h *Hub) pushHostEvent(typ string, ev conv.PhoneHostEvent) {
 	}
 	if ev.Harness != "" {
 		msg["harness"] = ev.Harness
-	}
-	if ev.MessageID != "" {
-		msg["message_id"] = ev.MessageID
 	}
 	if name := ev.Holders[int(prov.ID())]; name != "" {
 		msg["conv"] = name

@@ -46,7 +46,7 @@ type Config struct {
 	TrackRunning bool
 	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
 	Away bool
-	// Silent 为真时起来就处于息屏静默态（hub.SetSilent）：暂停流式条目与非登录态额度订阅。
+	// Silent 为真时起来就处于息屏静默态（hub.SetSilent）：暂停流式条目与额度订阅。
 	Silent bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它）；设备时区变了时跟着换它记时刻用的时区。
 	Log *runlog.Log

@@ -249,7 +249,7 @@ func (c *Conversation) interrupt() {
 // cancelPhone：暂停、接管着的手机操作一并作废，否则放开后它会接着点下去。
 func (c *Conversation) cancelPhone() {
 	if c.deps.Coord.PhoneCancel != nil {
-		c.deps.Coord.PhoneCancel(c.phoneHostEvent(""))
+		c.deps.Coord.PhoneCancel(c.phoneHostEvent())
 	}
 }
 

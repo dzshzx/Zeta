@@ -279,8 +279,12 @@ func QuotaBackends(e *Env) []acctrpc.QuotaBackend {
 
 // WatchLogins 给 e 主机上各工具的登录挂上收尾回调：记下了新号时记一条 login 切换日志，再在后台调 changed(工具名)
 // 让额度推送带上这次登录（客户端据此结束添加账号的对话框；推送慢的客户端不拖住贴码的应答）。登录命令自己完成登录、
-// 用户没贴码时同样会调到。登录中止（登录前的号已恢复）时也在后台调 changed。每个 Env 只接一次（核心启动时），再接会换掉上一次的回调。
-func WatchLogins(e *Env, changed func(harness string)) {
+// 用户没贴码时同样会调到。登录中止（登录前的号已恢复）时也在后台调 aborted（为空时回退到 changed）。每个 Env 只接一次（核心启动时），再接会换掉上一次的回调。
+func WatchLogins(e *Env, changed func(harness string), aborted ...func(harness string)) {
+	onAbort := changed
+	if len(aborted) > 0 && aborted[0] != nil {
+		onAbort = aborted[0]
+	}
 	for _, h := range All {
 		name := h.Name()
 		flow := h.LoginFlow(e)
@@ -289,7 +293,7 @@ func WatchLogins(e *Env, changed func(harness string)) {
 			go changed(name)
 		})
 		// 中止时登录前的号已恢复：同样推一行，免得别的客户端一直停在「登录已失效」。
-		flow.OnAborted(func() { go changed(name) })
+		flow.OnAborted(func() { go onAbort(name) })
 	}
 }
 

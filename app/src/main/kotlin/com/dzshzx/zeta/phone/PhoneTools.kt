@@ -384,12 +384,14 @@ internal constructor(
     }
 
     /** Claude 开始了一条新回复（消息 id 变了）：上一批工具结果它已经看到了，从这里起按其中最新的控件列表编号。 */
+    @Synchronized
     override fun onReply(messageId: String) {
         if (messageId == replyId) return
         replyId = messageId
         seen = latest
     }
 
+    @Synchronized
     internal fun forget() {
         seen = emptyList()
         latest = emptyList()
