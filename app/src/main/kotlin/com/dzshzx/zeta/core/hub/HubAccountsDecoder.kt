@@ -23,6 +23,8 @@ internal data class HubAccountsPatch(
     val problem: String?,
     val loginUrl: String?,
     val loginNotice: String?,
+    /** 刚结束的那次登录记下的新号名：中枢说登录成功了（贴码完成或登录命令自己完成）。 */
+    val loginSaved: String? = null,
     val relay: String?,
     /** 中枢写好的订阅额度（`quota`）；在用中转、中枢说不显示时为 null。 */
     val quota: QuotaView?,
@@ -43,6 +45,7 @@ internal object HubAccountsDecoder {
             problem = wire.problem.ifBlank { null },
             loginUrl = wire.login?.url?.ifBlank { null },
             loginNotice = wire.login?.notice?.ifBlank { null },
+            loginSaved = wire.loginSaved.ifBlank { null },
             relay = relay,
             quota = if (relay == null) wire.quota?.let(::toQuotaView) else null,
             reading = wire.reading,

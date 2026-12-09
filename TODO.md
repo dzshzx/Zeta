@@ -31,7 +31,6 @@
 
 ### 跨端界面、侧栏与交互
 
-- [ ] **登录命令自己完成登录（浏览器回调直达主机）时由核心通知客户端，添加账号对话框自动结束，不再等用户贴码；这种登录同样记入账号切换日志（登录前的号取开始登录时的）。**（起点 `hub/accounts/login.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染（现为 Android、桌面各读各拼）。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页按那台设备下发的工具描述列工具（现按编进包的 `Harnesses.DISPLAY` 列，那台的 Zeta 服务较旧时会多列它不认的工具，桌面版已按设备列；改用状态里的 `devices[].harnesses`，还没有设备时调中枢 `harnesses` 路由、不带 `backend` 取中枢编进去的那份）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
 - [ ] **正常渲染产物文档中嵌入的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)

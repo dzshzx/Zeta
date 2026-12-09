@@ -48,6 +48,8 @@ type Quota struct {
 	err       error
 	stale     bool
 	lastAsked time.Time
+	// onLogin 收下推送里报的最近一次记下了新号的登录（这台主机同一种工具的 Service 挂上）。
+	onLogin func(coreapi.SavedLogin)
 }
 
 // NewQuota 返回一台主机的额度。source 为 nil 时只读主机上存着的数；now 为 nil 时用 time.Now。
@@ -199,6 +201,9 @@ func (q *Quota) switched() {
 
 // ApplyState 收下核心推送的 quota.snapshot（界面线程上）。
 func (q *Quota) ApplyState(st coreapi.QuotaState) {
+	if st.Login != nil && q.onLogin != nil {
+		q.onLogin(*st.Login)
+	}
 	q.follow(st.Relay, st.LoginEnded)
 	if st.Relay != "" || st.LoginEnded {
 		q.gen++

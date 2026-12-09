@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -29,6 +30,8 @@ const CodexStorageProjectDir = "__codex__"
 var errCodexNotImplemented = errors.New("codex backend not yet implemented")
 
 type codexHarness struct{ harnessdef.Harness }
+
+func (codexHarness) LoginFlow(e *Env) *clilogin.Flow { return e.CodexLogin.Flow() }
 
 func (codexHarness) Accounts(e *Env, lang string) acctrpc.Host {
 	return codex.NewHost(e.Tilde(), lang, e.Name, e.AccountGate, e.CodexLogin, func() { e.EndIdleHosted() })

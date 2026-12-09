@@ -11,11 +11,14 @@ import (
 
 // 添加账号：在那台主机上登录一个新号。登录命令由核心跑（accounts.login_start、accounts.login_code，见 docs/core.md
 // 「账号与额度」），这里只管拿到授权网址给用户打开、把用户贴回来的授权码交回去。手机版走的是同一组方法。
+// 登录命令也可能不等授权码自己完成登录（浏览器把回调直接送到了主机上的登录命令）：核心这时推一行额度，带着记下了
+// 新号的那次登录（coreapi.QuotaState.Login），这里认出是自己开始的那次就当登录成功收尾（loginSaved）。
 
 // Login 是一次正在进行的登录：授权网址，和上一次交的授权码为什么被退回（没有时为 nil；显示时用 locales.ErrorText 说）。
 type Login struct {
 	URL    string
 	Notice error
+	id     string // 核心给这次登录编的号（coreapi.LoginStart.ID），旧核心不给时为空
 }
 
 // errIncompleteCode 是授权码少了 # 和后半段时说的话（核心对同样的码也这么说）。
@@ -38,7 +41,7 @@ func (s *Service) StartLogin() {
 	s.change(locales.AccountsPreparingLogin, func(ctx context.Context) error {
 		start, err := s.core.LoginStart(ctx)
 		if err == nil {
-			s.loop.Post(func() { s.login = &Login{URL: start.URL} })
+			s.loop.Post(func() { s.login, s.saved = &Login{URL: start.URL, id: start.ID}, "" })
 		}
 		return err
 	})
@@ -64,7 +67,7 @@ func (s *Service) SubmitCode(code string) {
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
-		_, err := s.core.LoginCode(ctx, code)
+		name, err := s.core.LoginCode(ctx, code)
 		if code, _ := hostlink.ReplyCode(err); code == coreapi.CodeLoginIncomplete {
 			s.loop.Post(func() { s.working, l.Notice = nil, err })
 			return
@@ -72,6 +75,9 @@ func (s *Service) SubmitCode(code string) {
 		s.loop.Post(func() {
 			if s.login == l {
 				s.login = nil
+				if err == nil {
+					s.saved = name
+				}
 			}
 		})
 		switched := err == nil
@@ -87,11 +93,29 @@ func (s *Service) CancelLogin() {
 	if s.login == nil {
 		return
 	}
-	s.login = nil
+	s.login, s.saved = nil, ""
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
 		_ = s.core.LoginCancel(ctx)
 		s.finish(ctx, nil, false, nil)
+	})
+}
+
+// LoginSaved 是刚结束的那次登录记下的新号名：贴码完成或登录命令自己完成时有，界面据此说登录成功；没有时为空。
+func (s *Service) LoginSaved() string { return s.saved }
+
+// loginSaved 收下额度推送里报的「记下了新号的登录」（界面线程上）：是本客户端正在进行的那次、用户没在交码时，
+// 登录已在主机上完成（登录命令自己完成了登录），结束这次登录，账号和额度重读。用户正在交码时交给 SubmitCode 收尾。
+func (s *Service) loginSaved(l coreapi.SavedLogin) {
+	if s.login == nil || !l.Is(s.login.id) || s.working != nil {
+		return
+	}
+	s.login, s.saved = nil, l.Name
+	s.problem, s.working = nil, locales.AccountsLoggingIn
+	s.loop.Run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
+		defer cancel()
+		s.finish(ctx, nil, true, nil)
 	})
 }

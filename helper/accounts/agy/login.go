@@ -101,6 +101,14 @@ func (f *LoginFlow) Submit(ctx context.Context, _ *Host, code string) (map[strin
 	return f.flow.Submit(ctx, code)
 }
 
+// Flow 返回底下的登录状态机（挂收尾回调、读最近一次记下的新号用）。
+func (f *LoginFlow) Flow() *clilogin.Flow {
+	if f == nil {
+		return nil
+	}
+	return &f.flow
+}
+
 // Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转。
 func (f *LoginFlow) Cancel() {
 	if f == nil {

@@ -35,6 +35,8 @@ func (a claudeAccounts) LoginSubmit(ctx context.Context, code string) (any, erro
 	return a.e.ClaudeLogin.Submit(ctx, code)
 }
 func (a claudeAccounts) LoginCancel() { a.e.ClaudeLogin.Cancel() }
+
+func (claudeHarness) LoginFlow(e *Env) *clilogin.Flow { return e.ClaudeLogin }
 func (a claudeAccounts) LoginActive() bool {
 	return a.e != nil && a.e.ClaudeLogin.Active()
 }

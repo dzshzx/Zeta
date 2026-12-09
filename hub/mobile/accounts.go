@@ -29,6 +29,8 @@ type Accounts struct {
 	Problem string `json:"problem"`
 	// Login 是正在进行的登录，没有时为 null。
 	Login *LoginState `json:"login"`
+	// LoginSaved 是刚结束的那次登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；没有时省略。
+	LoginSaved string `json:"login_saved,omitempty"`
 	// Relay 是在用的中转名；Quota 是订阅额度，不显示时（在用中转、还不知道）为 null（只看 accounts.Quota.Shown）。
 	Relay string     `json:"relay"`
 	Quota *QuotaView `json:"quota"`
@@ -363,6 +365,7 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 	if l, ok := svc.Login(); ok {
 		out.Login = &LoginState{URL: l.URL, Notice: locales.ErrorText(l.Notice)}
 	}
+	out.LoginSaved = svc.LoginSaved()
 	if out.Relay == "" && q.Shown() {
 		out.Quota = quotaView(q, now)
 	}

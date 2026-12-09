@@ -71,6 +71,8 @@ internal data class AccountsWire(
     val working: String = "",
     val problem: String = "",
     val login: AccountLoginWire? = null,
+    /** 刚结束的那次登录记下的新号名（贴码完成或登录命令自己完成）；没有时为空。 */
+    @SerialName("login_saved") val loginSaved: String = "",
     val relay: String = "",
     val quota: QuotaViewWire? = null,
     val reading: Boolean = false,
