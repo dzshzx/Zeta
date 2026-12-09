@@ -285,8 +285,8 @@ func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
 	}
 }
 
-// 工具描述声明目录即工具清单（caps.catalog_models）时，无中转且尚无对话自报清单时先拿目录顶上；
-// 中转、其他工具或已有对话自报清单时不覆盖。
+// 工具描述声明目录即工具清单（caps.catalog_models）且无中转时，设备清单以目录为准，之前有过的清单也换成目录的；
+// 中转与其他工具不动。
 func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
 	for _, c := range []struct {
@@ -296,7 +296,7 @@ func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
 	}{
 		{sessionproto.HarnessAgy, "", nil, []string{"gemini-4-neon"}},
 		{sessionproto.HarnessAgy, "r", nil, nil},
-		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-flash"}},
+		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-neon"}},
 		{sessionproto.HarnessClaude, "", nil, nil},
 	} {
 		s := &ModelSource{tool: c.tool, harness: &ModelHarness{list: c.had}}
@@ -535,5 +535,71 @@ func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
 	got := s.HarnessModels()
 	if len(got) != 1 || got[0].SupportsEffort == nil || *got[0].SupportsEffort {
 		t.Fatalf("ModelSource 未更新 SupportsEffort=false：%+v", got)
+	}
+}
+
+// 目录即工具清单的工具：开场时拿到旧清单的对话不能把设备清单改成它的；它报的和目录对不上时重读一次目录，
+// 同一份清单不反复重读；对话自己的输入栏列它自己报的，设置页与还没报清单的对话列目录的。
+func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
+	syncFn := func(fn func()) { fn() }
+	h, d := newModelCacheHub(t, syncFn, syncFn)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	catalogs := []string{
+		`{"relay":"","models":[{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"id":"gemini-4-carbon","displayName":"Gemini 4 Carbon"}]}`,
+		`{"relay":"","models":[{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},{"id":"gemini-4-carbon","displayName":"Gemini 4 Carbon"},{"id":"gemini-4-hydrogen","displayName":"Gemini 4 Hydrogen"}]}`,
+	}
+	calls := 0
+	d.Chat(x.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
+		calls++
+		return json.RawMessage(catalogs[min(calls, len(catalogs))-1]), nil
+	})
+	values := func(list []chat.ModelOption) []string {
+		var out []string
+		for _, m := range list {
+			out = append(out, m.Value)
+		}
+		return out
+	}
+
+	s := h.ModelSourceFor(x.ID, sessionproto.HarnessAgy, r, false)
+	if got := values(s.HarnessModels()); !slices.Equal(got, []string{"gemini-4-neon", "gemini-4-carbon"}) || calls != 1 {
+		t.Fatalf("设备清单应取目录：%v calls=%d", got, calls)
+	}
+
+	stale := []chat.ModelOption{{Value: "gemini-4-hydrogen", DisplayName: "Gemini 4 Hydrogen"}}
+	var token *ModelHarness
+	s.ObserveConversation(&token, sessionproto.HarnessAgy, stale)
+	want := []string{"gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"}
+	if got := values(s.HarnessModels()); !slices.Equal(got, want) || calls != 2 {
+		t.Fatalf("对话清单和目录不同应重读目录、设备清单仍取目录：%v calls=%d", got, calls)
+	}
+	s.ObserveConversation(&token, sessionproto.HarnessAgy, stale)
+	if calls != 2 {
+		t.Fatalf("同一份对话清单不应反复重读：calls=%d", calls)
+	}
+	var choices []string
+	for _, c := range s.BuildChoices() {
+		choices = append(choices, c.Value)
+	}
+	if !slices.Equal(choices, want) {
+		t.Fatalf("设置页下拉应列目录：%v", choices)
+	}
+
+	menuValues := func(state chat.State) []string {
+		var out []string
+		for _, c := range s.BuildMenu(sessionproto.HarnessAgy, state).Latest {
+			out = append(out, c.Value)
+		}
+		return out
+	}
+	if got := menuValues(chat.State{Models: stale}); !slices.Equal(got, []string{"gemini-4-hydrogen"}) {
+		t.Fatalf("对话输入栏应列它自己报的清单：%v", got)
+	}
+	if got := menuValues(chat.State{}); !slices.Equal(got, want) {
+		t.Fatalf("还没报清单的对话应列目录：%v", got)
 	}
 }
