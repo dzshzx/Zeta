@@ -104,7 +104,7 @@ func (q QuotaStore) normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) 
 	s.Subscription = cmp.Or(s.Subscription, q.Store.spec.Subscription)
 	s.Plan = cmp.Or(fallbackPlan, s.Plan, q.Store.spec.DefaultPlan)
 	// 兼容旧磁盘缓存中用 limitMinor 存放剩余积分（credits）的情况，在读盘边界归一至 balanceMinor。
-	if s.Extra != nil && strings.EqualFold(strings.TrimSpace(s.Extra.Currency), "credits") &&
+	if s.Extra != nil && accounts.IsCredits(s.Extra.Currency) &&
 		s.Extra.BalanceMin == nil && s.Extra.LimitMin != nil {
 		s.Extra.BalanceMin, s.Extra.LimitMin = s.Extra.LimitMin, nil
 	}

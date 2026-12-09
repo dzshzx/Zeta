@@ -64,7 +64,7 @@ func formatMoney(minor *float64, currency string, decimalPlaces *int) string {
 	}
 	scale := math.Pow10(places)
 	val := *minor / scale
-	if strings.EqualFold(strings.TrimSpace(currency), "credits") {
+	if isCredits(currency) {
 		rounded := math.Round(val)
 		if math.Abs(rounded) < 0.5 {
 			rounded = 0
@@ -86,12 +86,6 @@ func formatDigitsWithCommas(s string) string {
 	neg := strings.HasPrefix(s, "-")
 	if neg {
 		s = s[1:]
-	}
-	if len(s) <= 3 {
-		if neg {
-			return "-" + s
-		}
-		return s
 	}
 	var b strings.Builder
 	if neg {
@@ -119,7 +113,7 @@ type ExtraDisplay struct {
 
 // FormatExtra 将各家 Agent 的额外付费额度统一整理为突出剩余额度的展示行；知道已用比例时副行带上已用百分比。
 func FormatExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay {
-	if strings.EqualFold(strings.TrimSpace(e.Currency), "credits") {
+	if isCredits(e.Currency) {
 		return formatCreditsExtra(e, subscription)
 	}
 	if e.Unlimited {
@@ -216,4 +210,9 @@ func formatMonetaryExtra(e coreapi.QuotaExtra) ExtraDisplay {
 		Value: locales.AccountsExtraOn(),
 		Used:  e.Used,
 	}
+}
+
+// isCredits 判断币种是否为积分（与 helper/accounts.IsCredits 同一规则；中枢不依赖 helper/accounts）。
+func isCredits(currency string) bool {
+	return strings.EqualFold(strings.TrimSpace(currency), "credits")
 }

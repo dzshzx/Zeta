@@ -327,9 +327,7 @@ func (t *Tracker) observeResult(e *event) bool {
 
 func (t *Tracker) seedModelFromResult(e *event) {
 	if e.TotalCostUSD == nil && t.model == "" {
-		if m := singleModelKey(e.ModelUsage); m != "" {
-			t.model = m
-		}
+		t.model = singleModelKey(e.ModelUsage)
 	}
 }
 

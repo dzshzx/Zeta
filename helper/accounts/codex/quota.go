@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"slices"
@@ -253,7 +252,7 @@ func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
 		return &accounts.UsageExtra{
 			Enabled:   true,
 			Unlimited: true,
-			Currency:  "credits",
+			Currency:  accounts.CurrencyCredits,
 		}
 	}
 	if bal, ok := parseCreditBalance(c.Balance); ok {
@@ -263,35 +262,20 @@ func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
 	}
 	return &accounts.UsageExtra{
 		Enabled:  true,
-		Currency: "credits",
+		Currency: accounts.CurrencyCredits,
 	}
 }
 
+// parseCreditBalance 把 json.Unmarshal 解出的 balance（数字或数字字符串）转成 float64；取值是否合法由 NewCreditsExtra 判定。
 func parseCreditBalance(v any) (float64, bool) {
-	var (
-		f   float64
-		err error
-	)
 	switch x := v.(type) {
-	case string:
-		s := strings.TrimSpace(x)
-		if s == "" {
-			return 0, false
-		}
-		f, err = strconv.ParseFloat(s, 64)
-	case json.Number:
-		f, err = x.Float64()
 	case float64:
-		f = x
-	case int64:
-		f = float64(x)
-	default:
-		return 0, false
+		return x, true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return f, err == nil
 	}
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
-		return 0, false
-	}
-	return f, true
+	return 0, false
 }
 
 func isDefaultBucket(limitID string) bool {
