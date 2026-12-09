@@ -50,7 +50,15 @@ func TestMessageActionPreviews(t *testing.T) {
 			})
 			f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","text":"这几张截图里登录页哪里不对？",
 				"images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"},{"kind":"session","file":"/s.jsonl","ref":"3"}]}]}`)
-			waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
+			waitFor(t, f, func() bool {
+				n := 0
+				for _, a := range f.tt.AccessAll() {
+					if a.Role == ui.RoleImage && a.Name == "图片" {
+						n++
+					}
+				}
+				return n == 3
+			})
 			f.click(t, "图片")
 			f.tt.Key(0, ui.KeyRight)
 			waitFor(t, f, func() bool { return f.tt.HasText("2 / 3") })
