@@ -629,12 +629,19 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 	extraDisabled := &Extra{Enabled: false}
 	win := Window{Kind: "session", Group: "session", Used: 0.2, ResetsAt: now.Add(time.Hour)}
 
-	// 1. prev 有窗口，新快照无窗口但启用了 Extra：视为有效额度并覆盖
+	// 1. prev 有窗口，新快照无窗口只带 Extra（这次没取到窗口）：窗口留着旧的、换上新 Extra，fresh=false
 	prevWithWin := Snapshot{Windows: []Window{win}, UpdatedAt: now}
 	parsedExtraOnly := Snapshot{Extra: extraEnabled, UpdatedAt: now.Add(time.Minute)}
 	merged, fresh := MergeUsage(&prevWithWin, parsedExtraOnly, now.Add(time.Minute))
-	if !fresh || len(merged.Windows) != 0 || merged.Extra == nil || !merged.Extra.Enabled || *merged.Extra.BalanceMin != 2331 {
-		t.Fatalf("纯 Extra 快照应合并为 fresh：fresh=%v snap=%+v", fresh, merged)
+	if fresh || len(merged.Windows) != 1 || merged.Windows[0].Used != 0.2 ||
+		merged.Extra == nil || !merged.Extra.Enabled || *merged.Extra.BalanceMin != 2331 {
+		t.Fatalf("没取到窗口时应保留旧窗口并换上新 Extra：fresh=%v snap=%+v", fresh, merged)
+	}
+
+	// 1b. prev 没有窗口，新快照只带 Extra（只有积分的账号）：照常合并为 fresh
+	merged, fresh = MergeUsage(&Snapshot{UpdatedAt: now}, parsedExtraOnly, now.Add(time.Minute))
+	if !fresh || len(merged.Windows) != 0 || merged.Extra == nil || *merged.Extra.BalanceMin != 2331 {
+		t.Fatalf("只有积分的快照应合并为 fresh：fresh=%v snap=%+v", fresh, merged)
 	}
 
 	// 2. prev 只有 Extra，新快照既无窗口也无启用 Extra：保留 prev（fresh=false）
@@ -659,5 +666,14 @@ func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
 	cleared, fresh := MergeUsage(&prevBoth, parsedExplicitOff, now.Add(time.Minute))
 	if !fresh || cleared.Extra == nil || cleared.Extra.Enabled {
 		t.Fatalf("显式关闭的 Extra 应覆盖旧缓存：fresh=%v snap=%+v", fresh, cleared)
+	}
+
+	// 5. 金额型 Extra（Claude 的额外用量）跟着每次应答走：新应答不带时不沿用旧的
+	usd := 1300.0
+	dp2 := 2
+	prevUSD := Snapshot{Windows: []Window{win}, Extra: &Extra{Enabled: true, LimitMin: &usd, Currency: "USD", DecimalPlaces: &dp2}, UpdatedAt: now}
+	dropped, fresh := MergeUsage(&prevUSD, parsedWinNoExtra, now.Add(time.Minute))
+	if !fresh || dropped.Extra != nil {
+		t.Fatalf("新应答不带金额型 Extra 时不应沿用旧的：fresh=%v snap=%+v", fresh, dropped)
 	}
 }

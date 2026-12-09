@@ -182,3 +182,26 @@ func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
 		t.Fatal("usage 失败返回前应已取消并等待 credits 协程结束")
 	}
 }
+
+func TestParseAgyCreditsExtraDistinguishesFailureFromNoCredits(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		wantNil bool
+		enabled bool
+	}{
+		{"查询失败无输出", "", true, false},
+		{"输出无法识别", "Error: something went wrong", true, false},
+		{"应答没有余额字段", `{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{}}}`, false, false},
+		{"有余额", `{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":2331}}}`, false, true},
+	}
+	for _, c := range cases {
+		got := parseAgyCreditsExtra([]byte(c.raw))
+		if (got == nil) != c.wantNil {
+			t.Fatalf("%s：nil=%v，期望 nil=%v", c.name, got == nil, c.wantNil)
+		}
+		if got != nil && got.Enabled != c.enabled {
+			t.Fatalf("%s：Enabled=%v，期望 %v", c.name, got.Enabled, c.enabled)
+		}
+	}
+}

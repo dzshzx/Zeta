@@ -135,14 +135,26 @@ func hasQuotaData(s Snapshot) bool {
 	return len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)
 }
 
-// MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并（未取到有效额度时保留旧值，新应答未带 Extra 时沿用旧 Extra，沿用被拒状态并按 now 归零过期窗口）。
+// MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并，沿用被拒状态并按 now 归零过期窗口：
+//   - 新应答没有窗口而旧快照有时，窗口留着旧的、fresh 为 false（新应答带的 Extra 照样换上）；
+//   - 新应答既无窗口也无启用的 Extra 而旧快照有额度时，整份保留旧的；
+//   - 新应答未带 Extra 时只沿用旧的积分余额（积分查询偶发失败），金额型 Extra 跟着每次应答走。
 func MergeUsage(prev *Snapshot, parsed Snapshot, now time.Time) (Snapshot, bool) {
 	if prev != nil {
-		if !parsed.Unavailable && !hasQuotaData(parsed) && hasQuotaData(*prev) {
-			return *prev, false
-		}
-		if !parsed.Unavailable && parsed.Extra == nil && prev.Extra != nil {
-			parsed.Extra = prev.Extra
+		if !parsed.Unavailable {
+			if len(parsed.Windows) == 0 && len(prev.Windows) > 0 {
+				kept := *prev
+				if parsed.Extra != nil {
+					kept.Extra = parsed.Extra
+				}
+				return kept, false
+			}
+			if !hasQuotaData(parsed) && hasQuotaData(*prev) {
+				return *prev, false
+			}
+			if parsed.Extra == nil && prev.Extra != nil && IsCredits(prev.Extra.Currency) {
+				parsed.Extra = prev.Extra
+			}
 		}
 		parsed.Blocked, parsed.BlockedUntil = prev.Blocked, prev.BlockedUntil
 	}

@@ -57,7 +57,8 @@ func formatMoney(minor *float64, currency string, decimalPlaces *int) string {
 	if minor == nil || math.IsNaN(*minor) || math.IsInf(*minor, 0) {
 		return ""
 	}
-	// 未显式带 decimalPlaces 时一律默认 2 位小数（兼容法币分单位以及旧缓存里按值 × 100 存盘的 credits）。
+	// 未显式带 decimalPlaces 时默认 2 位小数：法币按分存；没写 decimalPlaces 的积分是 v0.8.1 之前的 zeta-helper 按值 × 100 存的。
+	// 各主机的 zeta-helper 都到 v0.8.1 及以上、积分缓存都刷新过一次后，积分这一半兼容可删（法币的 2 位默认保留）。
 	places := 2
 	if decimalPlaces != nil {
 		places = min(max(*decimalPlaces, 0), 6)
@@ -151,7 +152,7 @@ func formatCreditsExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay 
 	if e.Unlimited {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraUnlimited()}
 	}
-	// 兼容尚未升级的远端旧版 zeta-helper 发出的 limitMinor 积分余额。
+	// 兼容 v0.8.1 之前的 zeta-helper 放在 limitMinor 的积分余额；各主机都升到 v0.8.1 及以上后可删 LimitMin 这一项。
 	if s := formatMoney(cmp.Or(e.BalanceMin, e.LimitMin), e.Currency, e.DecimalPlaces); s != "" {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraRemaining(s)}
 	}
