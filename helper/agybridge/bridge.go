@@ -58,6 +58,14 @@ type acpSessionResult struct {
 	} `json:"_meta"`
 }
 
+// tierName 是 _meta.antigravity.tier.name：agy 报的当前账号套餐展示名，没报时为空。
+func (r acpSessionResult) tierName() string {
+	if r.Meta == nil || r.Meta.Antigravity == nil || r.Meta.Antigravity.Tier == nil {
+		return ""
+	}
+	return strings.TrimSpace(r.Meta.Antigravity.Tier.Name)
+}
+
 type acpUsage struct {
 	InputTokens       int64 `json:"inputTokens"`
 	OutputTokens      int64 `json:"outputTokens"`
@@ -483,10 +491,10 @@ func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, ma
 }
 
 func (b *bridge) reportSessionTier(res acpSessionResult) {
-	if b.opts.TierReporter == nil || res.Meta == nil || res.Meta.Antigravity == nil || res.Meta.Antigravity.Tier == nil {
+	if b.opts.TierReporter == nil {
 		return
 	}
-	if tier := strings.TrimSpace(res.Meta.Antigravity.Tier.Name); tier != "" {
+	if tier := res.tierName(); tier != "" {
 		b.opts.TierReporter(b.home, tier)
 	}
 }

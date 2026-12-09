@@ -36,8 +36,10 @@ type Account struct {
 	DisplayName  string `json:"displayName,omitempty"`
 	// Subscription 是订阅类型（pro、max、team…）；Max 与 Ultra 都是 max，分不开。
 	Subscription string `json:"subscription,omitempty"`
-	// Plan 是套餐的展示名（Pro、Max、Ultra…）；旧的存档里没有时为空。显示用 PlanLabel。
+	// Plan 是套餐的展示名（Pro、Max、Ultra…）；旧的存档里没有时为空。显示用 PlanLabelIn。
 	Plan string `json:"plan,omitempty"`
+	// PlanCode 是套餐名的种类码（planUnknown：还不知道套餐，Plan 只是占位名）；没有时为空。
+	PlanCode string `json:"planCode,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
 	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串），只能重新登录。
@@ -59,6 +61,11 @@ func (a Account) Title() string {
 
 // PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
 func (a Account) PlanLabel() string { return planLabel(a.Plan, a.Subscription) }
+
+// PlanLabelIn 是套餐名用界面语言 locale 说出来的文字：有种类码（套餐未知）时按它说，否则同 PlanLabel。
+func (a Account) PlanLabelIn(locale string) string {
+	return locales.Msg{Key: a.PlanCode}.InOr(locale, a.PlanLabel())
+}
 
 // Expired 报告这个号在 now 时只能重新登录：Claude Code 结束了它的登录（LoginEnded），或续期凭证过了期。两种对用户是一回事，
 // 界面都说「登录已失效」；在用的号是这样时额度那里也只说这一句，「当前」换成「重新登录」。
@@ -335,14 +342,21 @@ type QuotaExtra struct {
 // PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
 func (s QuotaSnapshot) PlanLabel() string { return planLabel(s.Plan, s.Subscription) }
 
+// PlanLabelIn 同 Account.PlanLabelIn。
+func (s QuotaSnapshot) PlanLabelIn(locale string) string {
+	return locales.Msg{Key: s.PlanCode}.InOr(locale, s.PlanLabel())
+}
+
 // QuotaSnapshot 是一个账号的订阅额度（quota.* 结果里的 snapshot，同 helper/accounts 的 Snapshot）。
 type QuotaSnapshot struct {
 	Windows []QuotaWindow `json:"windows"`
 	Extra   *QuotaExtra   `json:"extra,omitempty"`
 	// Subscription 是订阅类型；Max 与 Ultra 都是 max，分不开。
 	Subscription string `json:"subscription,omitempty"`
-	// Plan 是套餐的展示名（Pro、Max、Ultra…）；旧的快照里没有时为空。显示用 PlanLabel。
+	// Plan 是套餐的展示名（Pro、Max、Ultra…）；旧的快照里没有时为空。显示用 PlanLabelIn。
 	Plan string `json:"plan,omitempty"`
+	// PlanCode 同 Account.PlanCode。
+	PlanCode string `json:"planCode,omitempty"`
 	// Unavailable：这种登录没有订阅额度。
 	Unavailable  bool      `json:"unavailable,omitempty"`
 	Blocked      bool      `json:"blocked,omitempty"`

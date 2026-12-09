@@ -86,7 +86,7 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 		},
 		ScanStderrURL: true,
 		ExplainError:  explainAgyLogin,
-		Finish:        h.FinishLogin,
+		Finish:        h.finishLogin,
 		OnAbort:       h.RestorePendingLogin,
 	}, clilogin.Timeouts{
 		URLWait:         loginURLWait,

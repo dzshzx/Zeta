@@ -179,7 +179,7 @@ func (p *Page) accounts(c *ui.Context) {
 func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Time) {
 	c := l.Context()
 	idle := p.Accounts.Working() == ""
-	row := widget.Row{Key: "account:" + a.Name, Title: a.Title(), Summary: summary(a, now)}
+	row := widget.Row{Key: "account:" + a.Name, Title: a.Title(), Summary: summary(a, c.Locale(), now)}
 	_, logging := p.Accounts.Login()
 	switch {
 	case current && a.Name == "":
@@ -224,9 +224,9 @@ func (p *Page) runLogout() {
 }
 
 // summary 是账号一行的说明：名字（和终端里 claude-switch 列的一样）、组织、套餐，末尾是登录失效了没有。
-func summary(a coreapi.Account, now time.Time) string {
+func summary(a coreapi.Account, locale string, now time.Time) string {
 	var parts []string
-	for _, s := range []string{a.Name, a.Organization, a.PlanLabel()} {
+	for _, s := range []string{a.Name, a.Organization, a.PlanLabelIn(locale)} {
 		if s != "" {
 			parts = append(parts, s)
 		}

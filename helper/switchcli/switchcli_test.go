@@ -384,3 +384,16 @@ func TestSwitchClaudeSettingsHonorsEnvOverrides(t *testing.T) {
 		t.Fatalf("切号日志不应受 CLAUDE_CONFIG_DIR 污染：%+v", switches[0])
 	}
 }
+
+// 终端列账号时还不知道套餐的号说「套餐未知」，不报占位名。
+func TestAccountSummaryPlanUnknown(t *testing.T) {
+	cases := map[string]accounts.Account{
+		"a@example.com · 套餐未知":            {Name: "agy-b", Email: "a@example.com", Subscription: "antigravity", Plan: "Antigravity", PlanCode: accounts.PlanUnknown},
+		"a@example.com · Google AI Ultra": {Name: "agy-b", Email: "a@example.com", Subscription: "antigravity", Plan: "Google AI Ultra"},
+	}
+	for want, a := range cases {
+		if got := accountSummary(a); got != want {
+			t.Errorf("accountSummary(%+v) = %q, want %q", a, got, want)
+		}
+	}
+}

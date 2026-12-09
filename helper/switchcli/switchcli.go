@@ -514,7 +514,8 @@ func accountSummary(a accounts.Account) string {
 	if title := a.Title(); title != "" && title != a.Name {
 		parts = append(parts, title)
 	}
-	if plan := cmp.Or(a.Plan, a.Subscription); plan != "" {
+	// 终端里的话都是中文；还不知道套餐时说「套餐未知」，不报占位名
+	if plan := (locales.Msg{Key: a.PlanCode}).InOr("zh-Hans", cmp.Or(a.Plan, a.Subscription)); plan != "" {
 		parts = append(parts, plan)
 	}
 	if len(parts) == 0 {

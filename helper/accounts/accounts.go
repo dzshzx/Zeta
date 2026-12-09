@@ -26,6 +26,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
+// PlanUnknown 是 Account.PlanCode、Snapshot.PlanCode 的种类码（核心文字表的键）：还不知道套餐，界面说「套餐未知」。
+const PlanUnknown = "planUnknown"
+
 // Account 是记下的一个账号：身份和套餐，没有令牌。
 type Account struct {
 	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
@@ -37,6 +40,8 @@ type Account struct {
 	Subscription string `json:"subscription,omitempty"`
 	// Plan 是套餐的展示名（Pro、Max、Ultra…），Claude Code 照服务器的账号资料写的；存档里没有时为空，界面回落到 Subscription。
 	Plan string `json:"plan,omitempty"`
+	// PlanCode 是套餐名的种类码：PlanUnknown 表示还不知道套餐，Plan 只是占位的默认名（给不认识种类码的旧客户端）。
+	PlanCode string `json:"planCode,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
 	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串，见 claudeswitch.Account），只能重新登录。

@@ -19,8 +19,8 @@ func QuotaDetails(c *ui.Context, q *acct.Quota) {
 	s, ok := q.Snapshot()
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.AccountsQuotaTitle()).FontSize(widget.SizeHeadlineXS).FontWeight(widget.Medium).TextColor(k.Text).Grow(1)
-		if ok && s.PlanLabel() != "" {
-			ui.Text(c, s.PlanLabel()).FontSize(widget.SizeBodyM).TextColor(k.Tertiary)
+		if plan := s.PlanLabelIn(c.Locale()); ok && plan != "" {
+			ui.Text(c, plan).FontSize(widget.SizeBodyM).TextColor(k.Tertiary)
 		}
 	})
 	if ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)) {

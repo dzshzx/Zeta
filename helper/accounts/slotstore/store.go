@@ -61,13 +61,14 @@ type CredInfo struct {
 
 // Spec 定义单引擎在磁盘布局、文案键名、凭据检查、配置钩子与进程扫描上的差异。
 type Spec struct {
-	StateRelDir     string
-	LockFile        string
-	SlotsDir        string
-	SlotExt         string
-	Builtin         string
-	QuotaPrefix     string
-	Subscription    string
+	StateRelDir  string
+	LockFile     string
+	SlotsDir     string
+	SlotExt      string
+	Builtin      string
+	QuotaPrefix  string
+	Subscription string
+	// DefaultPlan 是还不知道套餐时占位的套餐名：账号和额度的套餐名是它时带 accounts.PlanUnknown。
 	DefaultPlan     string
 	DefaultDisplay  string
 	TrimFingerprint bool
@@ -397,15 +398,25 @@ func (s *Store) metaDefaults(authMode string) (display, plan string) {
 
 func (s *Store) makeAccount(name string, meta SavedMeta, plan string, current, parked bool) accounts.Account {
 	defDisplay, defPlan := s.metaDefaults(meta.AuthMode)
+	plan = cmp.Or(plan, defPlan)
 	return accounts.Account{
 		Name:         name,
 		Email:        meta.Email,
 		DisplayName:  cmp.Or(meta.DisplayName, defDisplay),
 		Subscription: s.spec.Subscription,
-		Plan:         cmp.Or(plan, defPlan),
+		Plan:         plan,
+		PlanCode:     s.planCode(plan),
 		Current:      current,
 		Parked:       parked,
 	}
+}
+
+// planCode 是套餐名 plan 的种类码：是占位的 DefaultPlan 时为 accounts.PlanUnknown。
+func (s *Store) planCode(plan string) string {
+	if plan == s.spec.DefaultPlan {
+		return accounts.PlanUnknown
+	}
+	return ""
 }
 
 type stateSnapshot struct {
@@ -528,12 +539,14 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 			cur = &live
 		} else {
 			defDisplay, defPlan := s.metaDefaults(activeInfo.AuthMode)
+			plan = cmp.Or(plan, activeInfo.DefaultPlan, defPlan)
 			live := accounts.Account{
 				Name:         "",
 				Email:        activeEmail,
 				DisplayName:  cmp.Or(activeInfo.DisplayName, defDisplay),
 				Subscription: s.spec.Subscription,
-				Plan:         cmp.Or(plan, activeInfo.DefaultPlan, defPlan),
+				Plan:         plan,
+				PlanCode:     s.planCode(plan),
 				Current:      true,
 			}
 			cur = &live

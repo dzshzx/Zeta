@@ -918,6 +918,13 @@ object CoreStrings {
     fun exportToolResult(detail: String): String = catalog.say("exportToolResult", mapOf("detail" to detail))
 
     /**
+     * 「套餐未知」
+     *
+     * 账号或额度的套餐名：还不知道这个号是什么套餐（Antigravity 要开过一次会话才报，Codex 要读过一次账号资料）。
+     */
+    fun planUnknown(): String = catalog.say("planUnknown")
+
+    /**
      * 「5 小时」
      *
      * 额度窗口的名字：5 小时窗口。

@@ -333,7 +333,7 @@ func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 		Name:         a.Name,
 		Title:        a.Title(),
 		Email:        a.Email,
-		Plan:         a.PlanLabel(),
+		Plan:         a.PlanLabelIn(i18n.Locale()),
 		Current:      current,
 		Expired:      a.Expired(now),
 		Organization: a.Organization,
@@ -383,7 +383,7 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 	}
 	s = s.At(now)
 	locale := i18n.Locale()
-	v.Plan, v.Unavailable, v.Blocked = s.PlanLabel(), s.Unavailable, s.Blocked
+	v.Plan, v.Unavailable, v.Blocked = s.PlanLabelIn(locale), s.Unavailable, s.Blocked
 	if s.Blocked {
 		v.BlockedText = accounts.ResetText(s.BlockedUntil, now)
 	}
