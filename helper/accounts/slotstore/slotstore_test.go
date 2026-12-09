@@ -10,12 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
@@ -248,7 +250,7 @@ func TestRefreshSyncMigratesPlanAndQuotaSlot(t *testing.T) {
 		t.Fatalf("刷新后不应多出重复账号：%d", len(st.Accounts))
 	}
 	snap, err := rig.quota.Get()
-	if err != nil || snap == nil || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 35 {
+	if err != nil || snap == nil || len(snap.Windows) != 1 || coreapi.FormatPercent(snap.Windows[0].Used*100, snap.Windows[0].Step) != "35" {
 		t.Fatalf("刷新后额度缓存未迁移：%+v (%v)", snap, err)
 	}
 }
@@ -365,7 +367,7 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 	if err := rig.host.Switch(ctx, "eng"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := rig.quota.Get(); err != nil || got == nil || got.Windows[0].Percent() != 15 {
+	if got, err := rig.quota.Get(); err != nil || got == nil || coreapi.FormatPercent(got.Windows[0].Used*100, got.Windows[0].Step) != "15" {
 		t.Fatalf("切回 A 后额度未恢复：%+v (%v)", got, err)
 	}
 
@@ -657,7 +659,7 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 	if got := rig.readCred(t); got != credA2 {
 		t.Fatalf("切回 A 后未恢复刷新令牌：%q", got)
 	}
-	if snap, err := rig.quota.Get(); err != nil || snap == nil || snap.Windows[0].Percent() != 35 {
+	if snap, err := rig.quota.Get(); err != nil || snap == nil || coreapi.FormatPercent(snap.Windows[0].Used*100, snap.Windows[0].Step) != "35" {
 		t.Fatalf("切回 A 后额度丢失：%+v (%v)", snap, err)
 	}
 
@@ -747,7 +749,7 @@ func TestUpgradeMigrationMigratesPlansQuotaAndCleansOrphans(t *testing.T) {
 
 	// 升级后首次直接调用 QuotaStore.Get 即完成迁移与清理。
 	snap, err := rig.quota.Get()
-	if err != nil || snap == nil || snap.Plan != "Alpha Pro" || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 42 {
+	if err != nil || snap == nil || snap.Plan != "Alpha Pro" || len(snap.Windows) != 1 || coreapi.FormatPercent(snap.Windows[0].Used*100, snap.Windows[0].Step) != "42" {
 		t.Fatalf("首次 Get 迁移失败：%+v (%v)", snap, err)
 	}
 
@@ -761,13 +763,13 @@ func verifyMigratedState(t *testing.T, rig *testRig, oldKeyA, oldKeyB, newKeyA, 
 		gotDS.Plans[oldKeyA] != "" || gotDS.Plans[oldKeyB] != "" {
 		t.Fatalf("迁移后 plans = %+v", gotDS.Plans)
 	}
-	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyA)); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
+	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyA)); c.Account != newKeyA || coreapi.FormatPercent(c.Windows[0].Used*100, c.Windows[0].Step) != "42" {
 		t.Fatalf("新键 A 缓存异常：%+v", c)
 	}
-	if c := readCachedQuotaFile(t, rig.quota.activePath()); c.Account != newKeyA || c.Windows[0].Percent() != 42 {
+	if c := readCachedQuotaFile(t, rig.quota.activePath()); c.Account != newKeyA || coreapi.FormatPercent(c.Windows[0].Used*100, c.Windows[0].Step) != "42" {
 		t.Fatalf("活跃镜像缓存未更新 Account：%+v", c)
 	}
-	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyB)); c.Account != newKeyB || c.Windows[0].Percent() != 77 {
+	if c := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKeyB)); c.Account != newKeyB || coreapi.FormatPercent(c.Windows[0].Used*100, c.Windows[0].Step) != "77" {
 		t.Fatalf("新键 B 缓存异常：%+v", c)
 	}
 	wantFiles := []string{
@@ -786,7 +788,7 @@ func verifyMigratedState(t *testing.T, rig *testRig, oldKeyA, oldKeyB, newKeyA, 
 	if err := rig.host.Switch(context.Background(), "eng-b"); err != nil {
 		t.Fatal(err)
 	}
-	if snapB, err := rig.quota.Get(); err != nil || snapB == nil || snapB.Plan != "Beta Ultra" || snapB.Windows[0].Percent() != 77 {
+	if snapB, err := rig.quota.Get(); err != nil || snapB == nil || snapB.Plan != "Beta Ultra" || coreapi.FormatPercent(snapB.Windows[0].Used*100, snapB.Windows[0].Step) != "77" {
 		t.Fatalf("切到 B 后额度异常：%+v (%v)", snapB, err)
 	}
 }
@@ -843,7 +845,7 @@ func verifyExistingNewKeyMigration(t *testing.T, oldTime, newTime time.Time, wan
 		t.Fatalf("旧缓存文件未删除：%v", err)
 	}
 	gotC := readCachedQuotaFile(t, rig.quota.slotPathByKey(newKey))
-	if gotC.Account != newKey || gotC.Windows[0].Percent() != wantPercent {
+	if gotC.Account != newKey || coreapi.FormatPercent(gotC.Windows[0].Used*100, gotC.Windows[0].Step) != strconv.Itoa(wantPercent) {
 		t.Fatalf("合并后新键缓存 = %+v, want account=%s percent=%d", gotC, newKey, wantPercent)
 	}
 }

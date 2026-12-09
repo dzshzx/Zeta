@@ -19,6 +19,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -250,7 +251,7 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 		t.Fatalf("Usage: snap=%+v fresh=%v err=%v", snap, fresh, err)
 	}
 	if snap.Windows[0].Scope != "Gemini" || !snap.Windows[0].ResetsAt.IsZero() || !snap.Windows[0].Active ||
-		snap.Windows[1].Percent() != 25 || snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 {
+		coreapi.FormatPercent(snap.Windows[1].Used*100, snap.Windows[1].Step) != "25" || snap.Windows[2].Scope != "Claude / GPT" || coreapi.FormatPercent(snap.Windows[2].Used*100, snap.Windows[2].Step) != "60" {
 		t.Fatalf("unexpected windows: %+v", snap.Windows)
 	}
 	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" ||
@@ -685,7 +686,7 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 	if slotRaw, err := os.ReadFile(store.SlotPath(home1, name)); err != nil || string(slotRaw) != tok2 {
 		t.Fatalf("刷新后的 agy 令牌未写回槽位：%q (%v)", string(slotRaw), err)
 	}
-	if snap, err := qs1.Get(); err != nil || snap == nil || snap.Plan != "Google AI Ultra" || snap.Windows[0].Percent() != 20 {
+	if snap, err := qs1.Get(); err != nil || snap == nil || snap.Plan != "Google AI Ultra" || coreapi.FormatPercent(snap.Windows[0].Used*100, snap.Windows[0].Step) != "20" {
 		t.Fatalf("刷新后额度缓存异常：%+v (%v)", snap, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(home1, ".cache/zeta-quota"))

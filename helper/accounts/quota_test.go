@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
 var now = time.UnixMilli(1_795_000_000_000)
@@ -43,7 +45,7 @@ func TestServerRowsAreShownAsSent(t *testing.T) {
 	}
 	w := s.Windows[0]
 	want := time.Date(2026, 11, 21, 17, 0, 0, 685462000, time.UTC)
-	if w.Percent() != 86 || w.Severity != Warning || !w.ResetsAt.Equal(want) || !w.Active {
+	if coreapi.FormatPercent(w.Used*100, w.Step) != "86" || w.Severity != Warning || !w.ResetsAt.Equal(want) || !w.Active {
 		t.Fatalf("第一个窗口 %+v", w)
 	}
 	if s.Subscription != "max" || s.Extra == nil || s.Extra.Enabled || s.Unavailable {
@@ -158,23 +160,6 @@ func TestSnapshotRoundTrips(t *testing.T) {
 	again, _ := json.Marshal(back)
 	if string(again) != string(data) {
 		t.Fatalf("存了再读变了：\n%s\n%s", data, again)
-	}
-}
-
-func TestWindowPercentRoundingAndGuards(t *testing.T) {
-	for _, tc := range []struct {
-		used float64
-		want int
-	}{
-		{0.29, 29},
-		{0.57, 57},
-		{0.58, 58},
-		{-0.1, 0},
-		{math.NaN(), 0},
-	} {
-		if got := (Window{Used: tc.used}).Percent(); got != tc.want {
-			t.Errorf("Percent(%v) = %d, want %d", tc.used, got, tc.want)
-		}
 	}
 }
 
