@@ -6527,11 +6527,11 @@
   "@assistantNotSent": {
     "description": "数字助理浮窗发问失败、又没有更具体的原因时的报错。"
   },
-  "assistantRoleSelf": "是 Zeta",
+  "assistantRoleSelf": "Zeta",
   "@assistantRoleSelf": {
     "description": "设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta。"
   },
-  "assistantRoleSelfDev": "是 Zeta（本测试版）",
+  "assistantRoleSelfDev": "Zeta（本测试版）",
   "@assistantRoleSelfDev": {
     "description": "设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta 测试版。"
   },
@@ -6539,7 +6539,7 @@
   "@assistantRoleNone": {
     "description": "设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：系统里没设。"
   },
-  "assistantRoleOther": "是 {name}",
+  "assistantRoleOther": "{name}",
   "@assistantRoleOther": {
     "description": "设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：别的应用（或另一个 Zeta 版本）；name 是应用名或包名。",
     "placeholders": {
