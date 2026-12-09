@@ -89,6 +89,10 @@ func (p *agyCatalogProber) get(ctx context.Context, home string) (agystore.Model
 			return agystore.ModelCatalog{}, ctx.Err()
 		}
 	}
+	if cat, ok := agystore.LoadModelCatalog(home, agyCatalogTTL); ok {
+		p.mu.Unlock()
+		return cat, nil
+	}
 	call := &agyProbeCall{done: make(chan struct{})}
 	p.calls[home] = call
 	p.mu.Unlock()
