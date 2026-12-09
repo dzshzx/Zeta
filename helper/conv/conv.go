@@ -489,10 +489,16 @@ func (c *Conversation) flushSynced() {
 	if len(c.holders) == 0 {
 		return
 	}
-	nowState := c.stateFields()
+	var nowState map[string]json.RawMessage
+	getNowState := func() map[string]json.RawMessage {
+		if nowState == nil {
+			nowState = c.stateFields()
+		}
+		return nowState
+	}
 	now := time.UnixMilli(c.deps.now())
 	for client, name := range c.holders {
-		c.flushClient(client, name, c.options[client], nowState, now, urgent, activeBgToggled)
+		c.flushClient(client, name, c.options[client], getNowState, now, urgent, activeBgToggled)
 	}
 }
 
@@ -500,17 +506,17 @@ func (c *Conversation) flushClient(
 	client int,
 	name string,
 	opts Options,
-	nowState map[string]json.RawMessage,
+	getNowState func() map[string]json.RawMessage,
 	now time.Time,
 	urgent, activeBgToggled bool,
 ) {
 	cur := c.cursors[client]
 	if cur == nil {
-		c.initClientSnapshot(client, name, opts, nowState, now)
+		c.initClientSnapshot(client, name, opts, getNowState(), now)
 		return
 	}
 	if opts.Silent {
-		c.flushSilentClient(client, name, opts, cur, nowState, activeBgToggled)
+		c.flushSilentClient(client, name, opts, cur, getNowState(), activeBgToggled)
 		return
 	}
 	if opts.Away && !urgent && !cur.lastPush.IsZero() && now.Sub(cur.lastPush) < awayPublishDelay {
@@ -518,7 +524,7 @@ func (c *Conversation) flushClient(
 		c.scheduleAwayFlush()
 		return
 	}
-	c.pushClientDelta(client, name, opts, cur, nowState, now)
+	c.pushClientDelta(client, name, opts, cur, getNowState(), now)
 }
 
 func (c *Conversation) flushSilentClient(
@@ -531,16 +537,10 @@ func (c *Conversation) flushSilentClient(
 ) {
 	delta := stateDeltaFrom(cur.lastState, nowState)
 	if len(delta) > 0 {
-		delta["type"] = raw("conv.state")
-		crit, skipped := filterSilentState(delta, activeBgToggled)
-		if skipped {
-			cur.dirty = true
-		}
-		if len(crit) > 0 {
+		if crit := filterSilentState(delta, activeBgToggled); len(crit) > 0 {
+			cur.lastState = maps.Clone(cur.lastState)
 			for k, v := range crit {
-				if k != "type" && k != "conv" {
-					cur.lastState[k] = v
-				}
+				cur.lastState[k] = v
 			}
 			c.sendStateToClient(client, name, crit, opts)
 		}
@@ -557,8 +557,7 @@ func (c *Conversation) pushClientDelta(
 	now time.Time,
 ) {
 	if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
-		delta["type"] = raw("conv.state")
-		cur.lastState = maps.Clone(nowState)
+		cur.lastState = nowState
 		c.sendStateToClient(client, name, delta, opts)
 	}
 	if d, ap, sp := cur.published.delta(c.r.Items); d != nil {
@@ -598,25 +597,29 @@ func (c *Conversation) initClientSnapshot(
 	now time.Time,
 ) {
 	state := maps.Clone(nowState)
-	state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
-	if opts.LeanSteps && len(c.prompts) > 0 {
-		state["prompts"] = raw(leanPrompts(c.prompts))
-	}
-	c.send(client, state)
+	state["full"] = raw(true)
+	c.sendStateToClient(client, name, state, opts)
 	c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
-	cur := &clientCursor{lastState: maps.Clone(nowState)}
-	cur.published.delta(c.r.Items)
+	cur := &clientCursor{lastState: nowState}
+	cur.published.update(c.r.Items, 0, 0)
 	if opts.Away && !opts.Silent {
 		cur.lastPush = now
 	}
 	c.cursors[client] = cur
 }
 
-func (c *Conversation) scheduleAwayFlush() {
+func (c *Conversation) scheduleAwayFlushAfter(d time.Duration) {
 	if c.awayFlushTimer != nil {
 		return
 	}
-	c.awayFlushTimer = time.AfterFunc(awayPublishDelay, func() { c.do(c.flushAwayClients) })
+	if d <= 0 {
+		d = awayPublishDelay
+	}
+	c.awayFlushTimer = time.AfterFunc(d, func() { c.do(c.flushAwayClients) })
+}
+
+func (c *Conversation) scheduleAwayFlush() {
+	c.scheduleAwayFlushAfter(awayPublishDelay)
 }
 
 func (c *Conversation) flushAwayClients() {
@@ -624,15 +627,30 @@ func (c *Conversation) flushAwayClients() {
 	if c.dirty {
 		c.flush()
 	}
-	nowState := c.stateFields()
+	var nowState map[string]json.RawMessage
 	now := time.UnixMilli(c.deps.now())
+	var nextWait time.Duration
 	for client, name := range c.holders {
 		opts := c.options[client]
 		cur := c.cursors[client]
 		if opts.Silent || !opts.Away || cur == nil || !cur.dirty {
 			continue
 		}
+		if !cur.lastPush.IsZero() {
+			if rem := awayPublishDelay - now.Sub(cur.lastPush); rem > 0 {
+				if nextWait == 0 || rem < nextWait {
+					nextWait = rem
+				}
+				continue
+			}
+		}
+		if nowState == nil {
+			nowState = c.stateFields()
+		}
 		c.pushClientDelta(client, name, opts, cur, nowState, now)
+	}
+	if nextWait > 0 {
+		c.scheduleAwayFlushAfter(nextWait)
 	}
 }
 
@@ -664,31 +682,26 @@ func isSilentCriticalField(k string, activeBgToggled bool) bool {
 	}
 }
 
-func filterSilentState(fields map[string]json.RawMessage, activeBgToggled bool) (crit map[string]json.RawMessage, skipped bool) {
+func filterSilentState(fields map[string]json.RawMessage, activeBgToggled bool) map[string]json.RawMessage {
+	var crit map[string]json.RawMessage
 	for k, v := range fields {
-		if k == "type" || k == "conv" {
-			continue
-		}
 		if isSilentCriticalField(k, activeBgToggled) {
 			if crit == nil {
-				crit = map[string]json.RawMessage{"type": fields["type"]}
+				crit = map[string]json.RawMessage{}
 			}
 			crit[k] = v
-		} else {
-			skipped = true
 		}
 	}
-	return crit, skipped
+	return crit
 }
 
 func (c *Conversation) sendStateToClient(client int, name string, fields map[string]json.RawMessage, opts Options) {
-	out := fields
+	fields["type"] = raw("conv.state")
+	fields["conv"] = raw(name)
 	if _, hasPrompts := fields["prompts"]; hasPrompts && len(c.prompts) > 0 && opts.LeanSteps {
-		out = maps.Clone(fields)
-		out["prompts"] = raw(leanPrompts(c.prompts))
+		fields["prompts"] = raw(leanPrompts(c.prompts))
 	}
-	out["conv"] = raw(name)
-	c.send(client, out)
+	c.send(client, fields)
 }
 
 // broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。
@@ -700,9 +713,12 @@ func (c *Conversation) broadcast(msg func(name string) any) {
 
 // stateDeltaFrom 计算 now 相对于 prev 发生变化的字段。
 func stateDeltaFrom(prev, now map[string]json.RawMessage) map[string]json.RawMessage {
-	delta := map[string]json.RawMessage{}
+	var delta map[string]json.RawMessage
 	for k, v := range now {
 		if old, ok := prev[k]; !ok || string(old) != string(v) {
+			if delta == nil {
+				delta = map[string]json.RawMessage{}
+			}
 			delta[k] = v
 		}
 	}

@@ -518,6 +518,9 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 	delete(m.byName[client], name)
 	m.mu.Unlock()
 	_, _ = c.Call(func() (any, error) {
+		if c.holders[client] != name {
+			return nil, nil
+		}
 		delete(c.holders, client)
 		delete(c.options, client)
 		delete(c.cursors, client)

@@ -22,7 +22,7 @@ func coreHandler(e *harness.Env) core.Handler {
 func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	var m core.Mux
 	quota := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
-	harness.WatchLogins(e, quota.ChangedFor)
+	harness.WatchLogins(e, quota.ChangedFor, quota.AbortedFor)
 
 	var convs *sessions.Conversations
 	phone := phonehub.New(phonehub.Options{

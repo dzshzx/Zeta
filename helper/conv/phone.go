@@ -28,13 +28,12 @@ func (b PhoneBinding) IsDenied(tool string) bool {
 	return b.Denied[tool]
 }
 
-// PhoneHostEvent 是核心向手机提供端发出的主机级事件负载（reply_started / cancel）。
+// PhoneHostEvent 是核心向手机提供端发出的主机级取消事件负载。
 type PhoneHostEvent struct {
 	ConvKey   string
 	HostKey   string
 	SessionID string
 	Harness   string
-	MessageID string
 	Holders   map[int]string
 }
 
@@ -49,13 +48,12 @@ func (c *Conversation) currentHostKey() string {
 	return ""
 }
 
-func (c *Conversation) phoneHostEvent(messageID string) PhoneHostEvent {
+func (c *Conversation) phoneHostEvent() PhoneHostEvent {
 	return PhoneHostEvent{
 		ConvKey:   c.ID,
 		HostKey:   c.currentHostKey(),
 		SessionID: c.session,
 		Harness:   c.harness,
-		MessageID: messageID,
 		Holders:   maps.Clone(c.holders),
 	}
 }

@@ -448,6 +448,8 @@ type QuotaState struct {
 	LoginEnded bool           `json:"loginEnded"`
 	// Login 是最近一次收尾记下了新号的登录（只在 quota.snapshot 推送里有，quota.get 不填）：ID 同 LoginStart.ID。
 	Login *SavedLogin `json:"login,omitempty"`
+	// LoginOnly 为真表示本次推送仅用于交付 Login 完成通知，不携带有效额度/中转快照，客户端不应覆盖现有额度状态。
+	LoginOnly bool `json:"login_only,omitempty"`
 }
 
 // SavedLogin 是一次收尾记下了新号的登录。

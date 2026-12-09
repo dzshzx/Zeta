@@ -191,7 +191,7 @@ type Hub struct {
 	hasEventHandler atomic.Bool         // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
 	trackRunning    bool                // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
 	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
-	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与非登录态额度订阅（away.go）
+	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与额度订阅（away.go）
 	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 	awayParkMu      sync.Mutex          // 保护 awayParkTimer 启停
 	awayParkTimer   *time.Timer         // 退后台后延迟释放闲置前台对话远端句柄的定时器（away.go）
@@ -294,6 +294,11 @@ func (h *Hub) AwayUrgentHash() uint64 {
 			acc = mix(acc, su)
 			acc = mix(acc, is)
 			acc = mix(acc, cn)
+		} else if e.status == convParked {
+			acc = mix(acc, e.parkedGen)
+			acc = mix(acc, e.parkedAway[0])
+			acc = mix(acc, e.parkedAway[1])
+			acc = mix(acc, e.parkedAway[2])
 		}
 	}
 	return acc

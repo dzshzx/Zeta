@@ -25,6 +25,8 @@ const (
 	convReady
 	// convFailed：打开失败或设备离线时的前台占位条目，离焦即移除。
 	convFailed
+	// convParked：退后台闲置后已释放远端句柄以关闭空闲连接的前台条目，回前台或访问时沿用同 convID 无缝重接。
+	convParked
 )
 
 // openAttempt 标识一次在途 conv.open 请求，与 convEntry 解耦以便重开或切连接时单独作废旧尝试。
@@ -56,13 +58,14 @@ type convEntry struct {
 	keepAlive     bool
 	closeWhenIdle bool
 	fromActivity  bool
-	awayDetached  bool // 退后台闲置后已释放远端句柄以关闭空闲连接，回前台时沿用同 convID 无缝重接
 	unattended    *Unattended
 	handoff       Handoff
 	problem       error
 	cwdProblem    error
 	lastIdent     string
 	lastPrompts   []string
+	parkedGen     uint64    // convParked 时缓存释放前的 Conv.Gen()，保持 AwayUrgentHash 稳定避免后台误唤醒
+	parkedAway    [3]uint64 // convParked 时缓存释放前的 Conv.AwayRevs()
 	metaRev       uint64
 	urgentRev     uint64
 	openWaiters   []func(conv *chat.Conversation, convID string, err error)
@@ -188,6 +191,7 @@ func (e *convEntry) snapshot(foreground bool) *Chat {
 		Session:    e.session,
 		Conv:       e.conv,
 		Opening:    e.status == convOpening,
+		Parked:     e.status == convParked,
 		Problem:    e.problem,
 		CwdProblem: e.cwdProblem,
 		Handoff:    e.handoff,

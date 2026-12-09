@@ -204,6 +204,9 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 	if st.Login != nil && q.onLogin != nil {
 		q.onLogin(*st.Login)
 	}
+	if st.LoginOnly {
+		return
+	}
 	q.follow(st.Relay, st.LoginEnded)
 	if st.Relay != "" || st.LoginEnded {
 		q.gen++

@@ -250,6 +250,11 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 	// 新对话或底层 *chat.Conversation 实例更换（Opening->Ready / 重连重建）：整份交付该对话
 	if !existed || prevCC.Gen != curGen {
 		if ch.Conv == nil {
+			// 退后台停泊或重接打开期间保留客户端现有条目与大字段，避免下发空全量 Items 清空界面。
+			if existed && prevCC.Gen != 0 && (ch.Parked || ch.Opening) {
+				nextConvs[ch.ConvID] = prevCC
+				return Chat{}, false
+			}
 			nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
 			return c.buildChat(ch, isFG, nil, allChatFields, true, locale), true
 		}

@@ -91,10 +91,7 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 	case convReady:
 		wasBg := h.convs.foregroundID != e.id
 		if req.foreground && wasBg {
-			if !req.keepChat {
-				h.defocusCurrent()
-			}
-			h.setForeground(e.id)
+			h.focusEntry(e.id, req.keepChat)
 		}
 		if e.conv != nil {
 			if !req.foreground || wasBg {
@@ -106,15 +103,15 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 		notify(e.conv, e.id, nil)
 		return e.id, true
 
-	case convOpening:
+	case convOpening, convParked:
 		if req.foreground && h.convs.foregroundID != e.id {
-			if !req.keepChat {
-				h.defocusCurrent()
-			}
-			h.setForeground(e.id)
+			h.focusEntry(e.id, req.keepChat)
 		}
 		if req.done != nil {
 			e.openWaiters = append(e.openWaiters, req.done)
+		}
+		if e.status == convParked {
+			h.reopenEntry(e)
 		}
 		return e.id, true
 
@@ -126,6 +123,13 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 		notify(nil, "", errors.New(h.Unavailable(req.backend)))
 		return "", true
 	}
+}
+
+func (h *Hub) focusEntry(convID string, keepChat bool) {
+	if !keepChat {
+		h.defocusCurrent()
+	}
+	h.setForeground(convID)
 }
 
 func mergeSession(base, incoming hostlink.Session) hostlink.Session {
@@ -235,7 +239,6 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	e.keepAlive = e.keepAlive || req.keepAlive
 	e.closeWhenIdle = req.closeWhenIdle
 	e.fromActivity = req.fromActivity
-	e.awayDetached = false
 	e.setUnattended(req.unattended)
 	e.lastIdent = cmp.Or(sess.ID, req.key, e.lastIdent)
 	e.touchUrgent(h.convs)
@@ -372,6 +375,9 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		h.retryPendingActivity(e.backend)
 	}
 	h.reapIfIdle(e.id)
+	if inForeground && h.effectiveAway() {
+		h.scheduleAwayParkForeground()
+	}
 }
 
 func (h *Hub) refreshOpenedOptions(e *convEntry, conv *chat.Conversation, harness string) {
@@ -546,7 +552,6 @@ func (h *Hub) reopenEntry(e *convEntry) {
 	e.keyOnly = !wasForeground && s.ID == "" && key != ""
 	e.checkCwd = wasForeground && s.ID == "" && key == ""
 	e.status = convOpening
-	e.awayDetached = false
 	e.problem = nil
 	e.cwdProblem = nil
 	e.touchUrgent(h.convs)

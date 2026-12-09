@@ -122,6 +122,7 @@ class HubPhoneBridgeTest {
         backend: String = "r-1",
         harness: String = "",
         convKey: String = "",
+        messageId: String = "",
         method: String = "initialize",
     ): HubEvent =
         HubEvent(
@@ -134,6 +135,7 @@ class HubPhoneBridgeTest {
                         put("request_id", requestId)
                         if (harness.isNotEmpty()) put("harness", harness)
                         if (convKey.isNotEmpty()) put("conv_key", convKey)
+                        if (messageId.isNotEmpty()) put("message_id", messageId)
                         putJsonObject("message") {
                             put("jsonrpc", "2.0")
                             put("id", 2)
@@ -466,5 +468,36 @@ class HubPhoneBridgeTest {
         // 超时之后主线程队列才执行，不得泄漏 onBridgeCall(started = true)
         awaitMain(1_000L) { true }
         assertTrue("超时后主线程延迟执行不得触发 onBridgeCall", registry.calls.isEmpty())
+    }
+
+    @Test
+    fun phoneCallAdvancesOnReplyFromMessageId() {
+        val main = MainHandler()
+        val replyLatch = CountDownLatch(1)
+        val session = RecordingSession()
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = RecordingRegistry(bridged = session),
+                main = main,
+                resolveConversation = { null },
+                sendMcpReply = { _, _, _ -> replyLatch.countDown() },
+            )
+
+        assertTrue(
+            bridge.handleEvent(
+                phoneCallEvent(
+                    requestId = "req-msg-1",
+                    convId = "",
+                    backend = "r-1",
+                    convKey = "term-lazy",
+                    messageId = "msg-lazy-42",
+                    method = "tools/call",
+                ),
+            ),
+        )
+        awaitMain(2_000L) { replyLatch.count == 0L }
+        assertTrue("phone.call 应回送 MCP 应答", replyLatch.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("msg-lazy-42"), session.replies)
     }
 }

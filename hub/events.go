@@ -235,8 +235,29 @@ func (h *Hub) handleHostPhonePush(backend string, c *chatConn, kind string, raw 
 		ev.Key = cmp.Or(st.Key, head.ConvKey)
 		ev.Title = h.convTitle(backend, conv, st)
 		ev.Unattended = u
+	} else if e := h.findParkedEntry(backend, head.SessionID, head.ConvKey); e != nil {
+		ev.ConvID = e.id
+		ev.SessionID = cmp.Or(e.session.ID, head.SessionID)
+		ev.Key = cmp.Or(e.key, head.ConvKey)
+		ev.Title = e.session.Title
+		ev.Unattended = cloneUnattended(e.unattended)
 	}
 	h.emitConvEvent(ev)
+}
+
+func (h *Hub) findParkedEntry(backend, sessionID, convKey string) *convEntry {
+	if sessionID == "" && convKey == "" {
+		return nil
+	}
+	for _, e := range h.convs.entries {
+		if e.backend != backend || e.status != convParked {
+			continue
+		}
+		if (sessionID != "" && e.session.ID == sessionID) || (convKey != "" && e.key == convKey) {
+			return e
+		}
+	}
+	return nil
 }
 
 func (h *Hub) findTrackedConv(backend, sessionID, convKey string) *chat.Conversation {

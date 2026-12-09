@@ -47,7 +47,7 @@ type Options struct {
 	ItemAppend bool `json:"item_append,omitempty"`
 	// Away：这个客户端当前不在前台观看对话；单个客户端 Away 时独立按 2 秒节流推送，全部持有者都 Away/Silent 时暂停磁盘实时用量与空闲轮询。
 	Away bool `json:"away,omitempty"`
-	// Silent：这个客户端当前处于息屏静默态，暂停推送 conv.items 流式增量与非紧急 conv.state，仅即时放行关键状态与 turnFinished，切回时整份补齐。
+	// Silent：这个客户端当前处于息屏静默态，暂停推送 conv.items 流式增量与非紧急 conv.state，仅即时放行关键状态与 turnFinished，切回时按独立游标补齐增量。
 	Silent bool `json:"silent,omitempty"`
 	// LeanSteps：推给这个客户端的条目与工具确认只保留轻量摘要（除直连手机工具外的完整参数由 conv.tool_detail 按需取）。
 	LeanSteps bool `json:"lean_steps,omitempty"`
