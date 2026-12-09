@@ -10,14 +10,14 @@ import (
 func TestEmptyChat(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.see(t, "有什么可以帮你？")
+	f.see(t, "开始新对话")
 	f.replay("turn")
-	f.notSee(t, "有什么可以帮你？")
+	f.notSee(t, "开始新对话")
 	f.see(t, "你好，介绍一下自己")
 
 	// 接着旧会话打开的不显示，哪怕一条条目也没有
 	f.click(t, "修登录页")
-	f.notSee(t, "有什么可以帮你？")
+	f.notSee(t, "开始新对话")
 	conv := ""
 	for _, c := range f.link().Took() {
 		if c.Method == "conv.open" {
@@ -29,7 +29,7 @@ func TestEmptyChat(t *testing.T) {
 	if len(f.app.pane.list.Items()) != 0 {
 		t.Fatalf("条目没清空：%d", len(f.app.pane.list.Items()))
 	}
-	f.notSee(t, "有什么可以帮你？")
+	f.notSee(t, "开始新对话")
 }
 
 // hostPill 是空白页上设备胶囊读屏读的名字。
@@ -46,7 +46,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	}
 	f.hub.ListAll() // 侧栏的设备切换里选「全部设备」
 	f.tt.Frame()
-	f.see(t, "有什么可以帮你？")
+	f.see(t, "开始新对话")
 	f.click(t, hostPill("box"))
 	f.clickMenuItem(t, "lab")
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Backend != lab.ID || c.Session.Cwd != "/home/lab" || !c.Fresh() {
@@ -58,7 +58,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	if !f.hub.AllHosts() {
 		t.Error("换设备以后侧栏不列全部了")
 	}
-	f.see(t, "有什么可以帮你？", "修登录页") // box 上的会话还列着
+	f.see(t, "开始新对话", "修登录页") // box 上的会话还列着
 	if !f.showsPrefix("lab · ") {
 		t.Errorf("顶栏第二行不是 lab：%q", f.tt.Texts())
 	}

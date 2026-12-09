@@ -69,7 +69,7 @@ func TestSwarmEntryAndNoEmptyGroup(t *testing.T) {
 		t.Fatalf("直接进看板应订阅 conv.swarm：%v", got)
 	}
 	f.pushSwarm(sampleSwarmPushJSON)
-	f.see(t, "Sample Swarm", "总览与成员 (4)", "消息板 (4)")
+	f.see(t, "Sample Swarm", "总览与成员（4）", "消息板（4）")
 
 	// Esc 返回聊天页并取消订阅。
 	f.tt.Key(0, ui.KeyEscape)
@@ -131,8 +131,8 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 		"beta 执行出错：step timed out",
 		"出错",
 		"Running command: echo alpha-ok",
-		"8 步 · 1 帖 · 0 未读",
-		"已终止成员 (1)",
+		"8 步 · 1 帖 · 0 条未读",
+		"已终止成员（1）",
 	)
 	// 已终止成员默认收起，看不到 gamma。
 	f.notSee(t, "gamma")
@@ -146,7 +146,7 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 	}
 
 	// 展开已终止成员并可点击进入子代理页。
-	f.click(t, "已终止成员 (1)")
+	f.click(t, "已终止成员（1）")
 	f.see(t, "gamma", "收起")
 	f.click(t, "gamma")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"conv_gamma","watch":true}` {
@@ -157,7 +157,7 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 		t.Fatalf("从子代理返回应停订子代理：%v", got)
 	}
 	// 再次点击收起已终止成员。
-	f.click(t, "已终止成员 (1)")
+	f.click(t, "已终止成员（1）")
 	f.notSee(t, "gamma")
 
 	// 点击告警条直接打开 beta 的子代理详情页。
@@ -197,7 +197,7 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 		]}`)
 
 	// 切到消息板页签。
-	f.click(t, "消息板 (4)")
+	f.click(t, "消息板（4）")
 	f.see(t, "加载更早消息（已省略 2 条）", "[done] alpha-ok", "[done] beta-ok", "跟随最新")
 	// 没有非 main 频道时不画频道筛选芯片。
 	f.notSee(t, "全部频道")
@@ -260,7 +260,7 @@ func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
 			{"seq":3,"agent":"alpha","text":"@coordinator [done] alpha-ok","time":"21:53","mentions":["coordinator"]},
 			{"seq":4,"agent":"beta","text":"@coordinator [done] beta-ok (ref #1)","time":"21:53","mentions":["coordinator"],"seqRefs":[1]}
 		]}`)
-	f.click(t, "消息板 (4)")
+	f.click(t, "消息板（4）")
 
 	// 应答不是对象，中枢解码出错，LocateSwarmSeq 返回错误。
 	f.answers["conv.swarm_earlier"] = `"not an object"`
@@ -283,7 +283,7 @@ func TestSwarmPendingScrollClearedByFilterAndFollow(t *testing.T) {
 	f.push(`"process":true,` + sampleSwarmStateJSON)
 	f.click(t, "查看协同工作板")
 	f.pushSwarm(sampleSwarmPushJSON)
-	f.click(t, "消息板 (4)")
+	f.click(t, "消息板（4）")
 	v := f.app.pane.pages.stack[0].swarm
 
 	v.pendingScrollSeq = 99
@@ -317,7 +317,7 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	// 读盘失败（stale=true）：显示错误提示同时保留成员数据。
 	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Sample Swarm","backend":"local",
 		"readError":"invalid json","stale":true,"members":[{"name":"alpha","role":"worker","status":"waiting","steps":4,"posts":1}],"messages":[]}`)
-	f.see(t, "读取最新落盘失败，当前显示上次快照：invalid json", "alpha")
+	f.see(t, "读取最新数据失败，当前显示上次快照：invalid json", "alpha")
 }
 
 // 覆盖：手动点击「加载更早消息」、上滚取消跟随最新并出现「回到最新」、点「回到最新」恢复跟随。
@@ -335,7 +335,7 @@ func TestSwarmLoadEarlierAndFollowLatest(t *testing.T) {
 		"head":30,"boardEpoch":1,"omitted":5,"total":30,"lastPostTime":"21:53",
 		"members":[{"name":"alpha","role":"worker","status":"working"}],
 		"messages":[` + strings.Join(msgs, ",") + `]}`)
-	f.click(t, "消息板 (30)")
+	f.click(t, "消息板（30）")
 	f.tt.Advance(2 * time.Second)
 	f.tt.Frame()
 
@@ -387,7 +387,7 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 			{"seq":10,"agent":"alpha","text":"Message 10","time":"21:51"},
 			{"seq":20,"agent":"alpha","text":"See #5 and #10","time":"21:53","seqRefs":[5,10]}
 		]}`)
-	f.click(t, "消息板 (20)")
+	f.click(t, "消息板（20）")
 	v := f.app.pane.pages.stack[0].swarm
 
 	// 发起一次定位后，在回调回到主线程前又发起新定位：先发起的旧槽占用应被取消并失效。
@@ -454,7 +454,7 @@ func TestSwarmBoardPreviews(t *testing.T) {
 			f.click(t, "查看协同工作板")
 			f.pushSwarm(pushPreview)
 			if scene.messages {
-				f.click(t, "消息板 (16)")
+				f.click(t, "消息板（16）")
 			}
 			look.Speak(t, f.tt)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)

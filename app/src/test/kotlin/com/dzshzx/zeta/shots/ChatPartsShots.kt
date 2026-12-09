@@ -145,13 +145,13 @@ class ChatPartsShots : ShotTest() {
                         n = 2,
                         duration = "6 秒",
                         cost = "≈$0.0778",
-                        detail = "输入 300 · 缓存读 190K (98.8%) · 缓存写 2.1K · 输出 1.1K",
+                        detail = "输入 300 · 缓存读 190K（98.8%） · 缓存写 2.1K · 输出 1.1K",
                     ),
                     UsageTurnView(
                         n = 1,
                         duration = "18 秒",
                         cost = "$0.4100",
-                        detail = "输入 1.2K · 缓存读 205K (95.6%) · 缓存写 7.2K · 输出 860",
+                        detail = "输入 1.2K · 缓存读 205K（95.6%） · 缓存写 7.2K · 输出 860",
                     ),
                 ),
         )
@@ -426,7 +426,7 @@ class ChatPartsShots : ShotTest() {
                             n = 2,
                             duration = "7 秒",
                             cost = "—",
-                            detail = "输入 400 · 缓存读 48K (99.2%) · 输出 920",
+                            detail = "输入 400 · 缓存读 48K（99.2%） · 输出 920",
                         ),
                         UsageTurnView(
                             n = 1,

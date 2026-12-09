@@ -313,7 +313,7 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	if len(cached.Turns) != 3 {
 		t.Fatalf("turns = %d, want 3", len(cached.Turns))
 	}
-	if cached.Turns[0].Detail != "输入 27 · 缓存读 973 (97.3%) · 输出 10" {
+	if cached.Turns[0].Detail != "输入 27 · 缓存读 973（97.3%） · 输出 10" {
 		t.Fatalf("最新轮明细 = %q", cached.Turns[0].Detail)
 	}
 	if cached.Turns[1].Detail != "" {

@@ -91,14 +91,14 @@ func TestSSHLinkHelpersAndDescribeFollowLocale(t *testing.T) {
 		en   string
 	}{
 		{"ConfigHint", sshlink.ConfigHint, "输入 SSH 配置中的主机名，或 用户@主机[:端口]。", "Enter a host from your SSH config, or user@host[:port]."},
-		{"NameTooLong", func() string { return sshlink.NameProblem(strings.Repeat("a", 41), nil) }, "名字太长了", "Name is too long"},
-		{"NameTaken", func() string { return sshlink.NameProblem("lab", []string{"lab"}) }, "已经有叫「lab」的设备了", "A device named “lab” already exists"},
-		{"HostKeyChanged", func() string { return sshlink.Describe(&sshlink.HostKeyChangedError{Seen: "abc"}) }, "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）", "The host key fingerprint doesn't match the saved one (the device may have been reinstalled, or this may be a different machine)"},
+		{"NameTooLong", func() string { return sshlink.NameProblem(strings.Repeat("a", 41), nil) }, "名称过长", "Name is too long"},
+		{"NameTaken", func() string { return sshlink.NameProblem("lab", []string{"lab"}) }, "已存在名为「lab」的设备", "A device named “lab” already exists"},
+		{"HostKeyChanged", func() string { return sshlink.Describe(&sshlink.HostKeyChangedError{Seen: "abc"}) }, "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）", "The host key fingerprint doesn't match the saved one (the device may have been reinstalled, or this may be a different machine)"},
 		{"Passphrase", func() string { return sshlink.Describe(sshlink.ErrPassphraseMissing) }, "私钥受密码保护，请输入密码", "This private key is protected by a passphrase; enter it"},
-		{"DNS", func() string { return sshlink.Describe(&net.DNSError{Name: "x"}) }, "找不到这台设备（地址解析失败）", "Can't find this device (couldn't resolve the address)"},
+		{"DNS", func() string { return sshlink.Describe(&net.DNSError{Name: "x"}) }, "无法找到该设备（地址解析失败）", "Can't find this device (couldn't resolve the address)"},
 		{"Unreachable", func() string { return sshlink.Describe(syscall.ENETUNREACH) }, "网络不通", "Network unreachable"},
 		{"Timeout", func() string { return sshlink.Describe(os.ErrDeadlineExceeded) }, "连接超时", "Connection timed out"},
-		{"Refused", func() string { return sshlink.Describe(syscall.ECONNREFUSED) }, "对方拒绝连接（端口上没有 SSH 服务）", "Connection refused (no SSH service on that port)"},
+		{"Refused", func() string { return sshlink.Describe(syscall.ECONNREFUSED) }, "连接被拒绝（该端口未运行 SSH 服务）", "Connection refused (no SSH service on that port)"},
 		{"NoCommonAlgo", func() string { return sshlink.Describe(errors.New("ssh: no common algorithm for key exchange")) }, "无法与服务器协商加密算法：ssh: no common algorithm for key exchange", "Couldn't negotiate a common encryption algorithm with the server: ssh: no common algorithm for key exchange"},
 		{"EOF", func() string { return sshlink.Describe(io.EOF) }, "对方断开了连接", "The remote host closed the connection"},
 	}

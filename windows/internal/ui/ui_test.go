@@ -102,7 +102,7 @@ func TestFirstRunAddsADeviceFromTheSSHConfig(t *testing.T) {
 
 func TestManualAddExplainsWhatWentWrong(t *testing.T) {
 	f := newFixture(t)
-	f.devices.Probes["zeta@lab:2222"] = hubtest.Probe{Err: sshlink.Problem("对方拒绝连接（端口上没有 SSH 服务）")}
+	f.devices.Probes["zeta@lab:2222"] = hubtest.Probe{Err: sshlink.Problem("连接被拒绝（该端口未运行 SSH 服务）")}
 	f.app.open(pageDevices)
 	f.tt.Frame()
 	f.click(t, "地址")
@@ -116,7 +116,7 @@ func TestManualAddExplainsWhatWentWrong(t *testing.T) {
 	f.app.add.draft = " ssh://zeta@lab:2222/ "
 	f.tt.Frame()
 	f.click(t, "添加")
-	f.see(t, "无法添加「zeta@lab:2222」", "对方拒绝连接（端口上没有 SSH 服务）")
+	f.see(t, "无法添加「zeta@lab:2222」", "连接被拒绝（该端口未运行 SSH 服务）")
 	if len(f.hub.Hosts()) != 0 || f.devices.Probed()[0] != "zeta@lab:2222" {
 		t.Errorf("hosts %v, probed %v", f.hub.Hosts(), f.devices.Probed())
 	}
@@ -189,7 +189,7 @@ func TestEditingADevice(t *testing.T) {
 	f.click(t, "自定义设备名")
 	f.app.edit.name = "lab"
 	f.tt.Frame()
-	f.see(t, "已经有叫「lab」的设备了")
+	f.see(t, "已存在名为「lab」的设备")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "确定"); !a.Disabled {
 		t.Error("重名也能确定")
 	}

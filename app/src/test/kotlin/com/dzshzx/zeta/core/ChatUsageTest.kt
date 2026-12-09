@@ -43,7 +43,7 @@ class ChatUsageTest {
 
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals(
-                listOf("Opus 5.5 · 思考 高", "自动压缩 266K (66%) · 已压缩 1 次"),
+                listOf("Opus 5.5 · 思考 高", "自动压缩 266K（66%） · 已压缩 1 次"),
                 contextNotes(typical),
             )
             assertEquals(
@@ -159,10 +159,10 @@ class ChatUsageTest {
     fun totalsNotesJoinsCostPartialAndEarlierFlags() {
         UiLanguage.within(UiLanguage.SOURCE) {
             assertEquals("", totalsNotes(UsageView()))
-            assertEquals("部分轮次未计费", totalsNotes(UsageView(costPartial = true)))
-            assertEquals("未含更早历史", totalsNotes(UsageView(earlier = true)))
+            assertEquals("部分轮次的费用未计入", totalsNotes(UsageView(costPartial = true)))
+            assertEquals("未含更早的记录", totalsNotes(UsageView(earlier = true)))
             assertEquals(
-                "部分轮次未计费 · 未含更早历史",
+                "部分轮次的费用未计入 · 未含更早的记录",
                 totalsNotes(UsageView(costPartial = true, earlier = true)),
             )
         }

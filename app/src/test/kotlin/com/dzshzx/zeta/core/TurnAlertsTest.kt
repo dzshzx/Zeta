@@ -110,7 +110,7 @@ class TurnAlertsTest {
                         multiSelect = false,
                     ),
                 ),
-            notice = "Zeta 有问题要问你",
+            notice = "有问题需要你回答",
             asksInput = true,
         )
 

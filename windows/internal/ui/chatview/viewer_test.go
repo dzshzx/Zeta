@@ -248,7 +248,7 @@ func TestImagesNeedOpener(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Access("看大图"); ok {
+	if _, ok := tt.Access("查看大图"); ok {
 		t.Fatal("没接 OpenImages 却打开了看大图")
 	}
 }

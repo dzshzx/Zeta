@@ -344,7 +344,7 @@ class HubChatDecoderTest {
                 """{"watched":true,"loaded":true,"rev":3,"id":"sw-1","title":"Sample Swarm",""" +
                     """"subtitle":"1 工作中 · 1 出错 · 1 已终止 · 最新消息 21:53","backend":"local",""" +
                     """"head":12,"boardEpoch":2,"workingCount":1,"alertCount":1,"omitted":8,"total":12,""" +
-                    """"readError":"io err","readNotice":"读取最新落盘失败","stale":true,"lastPostTime":"21:53:00",""" +
+                    """"readError":"io err","readNotice":"读取最新数据失败","stale":true,"lastPostTime":"21:53:00",""" +
                     """"memberFilter":"alpha",""" +
                     """"plan":{"goal":{"title":"Run test","line":"Dispatch commands"},"tasks":{"alpha":"Run echo"},""" +
                     """"threads":[{"id":"t1","title":"Minimal","goal":"Check echo","tasks":["alpha"]}]},""" +

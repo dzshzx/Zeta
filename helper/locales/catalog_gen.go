@@ -798,14 +798,14 @@ func (msgs Messages) RewindNotDoneUnknown() string {
 	return Catalog.Format(msgs.locale, "rewindNotDoneUnknown", nil)
 }
 
-// RestoreRefused says "Claude Code 拒绝了此次操作：{detail}"
+// RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language the app shows.
 //
 // 还原代码没成的提示：Claude Code 答了出错，detail
 // 是原文。
 func RestoreRefused(detail string) string { return In(i18n.Locale()).RestoreRefused(detail) }
 
-// RestoreRefused says "Claude Code 拒绝了此次操作：{detail}"
+// RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
 // in the language of msgs.
 //
 // 还原代码没成的提示：Claude Code 答了出错，detail
@@ -814,13 +814,13 @@ func (msgs Messages) RestoreRefused(detail string) string {
 	return Catalog.Format(msgs.locale, "restoreRefused", map[string]any{"detail": detail})
 }
 
-// RestoreRefusedUnknown says "Claude Code 拒绝了此次操作：未知错误"
+// RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language the app shows.
 //
 // 还原代码没成的提示：Claude Code 答了出错，没给原文。
 func RestoreRefusedUnknown() string { return In(i18n.Locale()).RestoreRefusedUnknown() }
 
-// RestoreRefusedUnknown says "Claude Code 拒绝了此次操作：未知错误"
+// RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
 // in the language of msgs.
 //
 // 还原代码没成的提示：Claude Code 答了出错，没给原文。
@@ -898,13 +898,13 @@ func (msgs Messages) PromptMcpForm(server string) string {
 	return Catalog.Format(msgs.locale, "promptMcpForm", map[string]any{"server": server})
 }
 
-// PromptPlan says "Zeta 已提交计划，等待审批"
+// PromptPlan says "计划已提交，等待审批"
 // in the language the app shows.
 //
 // 等你回应的通知：计划审批。
 func PromptPlan() string { return In(i18n.Locale()).PromptPlan() }
 
-// PromptPlan says "Zeta 已提交计划，等待审批"
+// PromptPlan says "计划已提交，等待审批"
 // in the language of msgs.
 //
 // 等你回应的通知：计划审批。
@@ -912,13 +912,13 @@ func (msgs Messages) PromptPlan() string {
 	return Catalog.Format(msgs.locale, "promptPlan", nil)
 }
 
-// PromptQuestion says "Zeta 有问题要问你"
+// PromptQuestion says "有问题需要你回答"
 // in the language the app shows.
 //
 // 等你回应的通知：Claude 提问（AskUserQuestion）。
 func PromptQuestion() string { return In(i18n.Locale()).PromptQuestion() }
 
-// PromptQuestion says "Zeta 有问题要问你"
+// PromptQuestion says "有问题需要你回答"
 // in the language of msgs.
 //
 // 等你回应的通知：Claude 提问（AskUserQuestion）。
@@ -926,13 +926,13 @@ func (msgs Messages) PromptQuestion() string {
 	return Catalog.Format(msgs.locale, "promptQuestion", nil)
 }
 
-// PromptTool says "Zeta 请求使用 {tool}"
+// PromptTool says "请求使用 {tool}"
 // in the language the app shows.
 //
 // 等你回应的通知：工具确认，tool 是工具名。
 func PromptTool(tool string) string { return In(i18n.Locale()).PromptTool(tool) }
 
-// PromptTool says "Zeta 请求使用 {tool}"
+// PromptTool says "请求使用 {tool}"
 // in the language of msgs.
 //
 // 等你回应的通知：工具确认，tool 是工具名。
@@ -1176,13 +1176,13 @@ func (msgs Messages) ErrHistoryLoading() string {
 	return Catalog.Format(msgs.locale, "errHistoryLoading", nil)
 }
 
-// ErrClaudeNoAnswer says "等待 30 秒后 Zeta 仍无响应"
+// ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
 // in the language the app shows.
 //
 // 出错应答：等 Claude Code 的控制应答超时。
 func ErrClaudeNoAnswer() string { return In(i18n.Locale()).ErrClaudeNoAnswer() }
 
-// ErrClaudeNoAnswer says "等待 30 秒后 Zeta 仍无响应"
+// ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
 // in the language of msgs.
 //
 // 出错应答：等 Claude Code 的控制应答超时。
@@ -1190,13 +1190,13 @@ func (msgs Messages) ErrClaudeNoAnswer() string {
 	return Catalog.Format(msgs.locale, "errClaudeNoAnswer", nil)
 }
 
-// ErrNoProcess says "该对话没有运行中的 Zeta 进程"
+// ErrNoProcess says "该对话的命令行工具进程未在运行"
 // in the language the app shows.
 //
 // 出错应答：要问额度等时对话没有进程。
 func ErrNoProcess() string { return In(i18n.Locale()).ErrNoProcess() }
 
-// ErrNoProcess says "该对话没有运行中的 Zeta 进程"
+// ErrNoProcess says "该对话的命令行工具进程未在运行"
 // in the language of msgs.
 //
 // 出错应答：要问额度等时对话没有进程。
@@ -1204,14 +1204,14 @@ func (msgs Messages) ErrNoProcess() string {
 	return Catalog.Format(msgs.locale, "errNoProcess", nil)
 }
 
-// ErrNoQuotaAnswer says "Zeta 未返回额度信息：{detail}"
+// ErrNoQuotaAnswer says "获取额度信息失败：{detail}"
 // in the language the app shows.
 //
 // 出错应答：问额度时 Claude Code 答了出错，detail
 // 是原文。
 func ErrNoQuotaAnswer(detail string) string { return In(i18n.Locale()).ErrNoQuotaAnswer(detail) }
 
-// ErrNoQuotaAnswer says "Zeta 未返回额度信息：{detail}"
+// ErrNoQuotaAnswer says "获取额度信息失败：{detail}"
 // in the language of msgs.
 //
 // 出错应答：问额度时 Claude Code 答了出错，detail
@@ -1466,13 +1466,13 @@ func (msgs Messages) ErrAllowAllAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errAllowAllAgyOnly", nil)
 }
 
-// ErrRewinding says "正在等待 Claude Code 回退对话，请完成后再发送"
+// ErrRewinding says "正在等待 Claude Code 回退对话，请等回退完成后再发送"
 // in the language the app shows.
 //
 // 出错应答：正在剪会话时发了消息。
 func ErrRewinding() string { return In(i18n.Locale()).ErrRewinding() }
 
-// ErrRewinding says "正在等待 Claude Code 回退对话，请完成后再发送"
+// ErrRewinding says "正在等待 Claude Code 回退对话，请等回退完成后再发送"
 // in the language of msgs.
 //
 // 出错应答：正在剪会话时发了消息。
@@ -1664,13 +1664,13 @@ func (msgs Messages) ErrResendEmpty() string {
 	return Catalog.Format(msgs.locale, "errResendEmpty", nil)
 }
 
-// ErrSessionImageUnsupported says "当前主机不支持获取对话记录中的图片"
+// ErrSessionImageUnsupported says "当前设备不支持获取对话记录中的图片"
 // in the language the app shows.
 //
 // 取不回图的原因：没有取会话记录里的图的办法。
 func ErrSessionImageUnsupported() string { return In(i18n.Locale()).ErrSessionImageUnsupported() }
 
-// ErrSessionImageUnsupported says "当前主机不支持获取对话记录中的图片"
+// ErrSessionImageUnsupported says "当前设备不支持获取对话记录中的图片"
 // in the language of msgs.
 //
 // 取不回图的原因：没有取会话记录里的图的办法。
@@ -2666,14 +2666,14 @@ func (msgs Messages) ErrLoginStart(detail string) string {
 	return Catalog.Format(msgs.locale, "errLoginStart", map[string]any{"detail": detail})
 }
 
-// ErrLogout says "退出登录没成：{detail}"
+// ErrLogout says "退出登录失败：{detail}"
 // in the language the app shows.
 //
 // 出错应答：退出登录的命令失败了（accounts.logout），detail
 // 是它说的话或原因原文。
 func ErrLogout(detail string) string { return In(i18n.Locale()).ErrLogout(detail) }
 
-// ErrLogout says "退出登录没成：{detail}"
+// ErrLogout says "退出登录失败：{detail}"
 // in the language of msgs.
 //
 // 出错应答：退出登录的命令失败了（accounts.logout），detail
@@ -2802,13 +2802,13 @@ func (msgs Messages) ErrCliInstallTimeout() string {
 	return Catalog.Format(msgs.locale, "errCliInstallTimeout", nil)
 }
 
-// ErrClaudeUpdating says "当前主机正在安装或更新 Claude Code"
+// ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
 // in the language the app shows.
 //
 // 出错应答：已经有一次 Claude Code 安装或更新在跑。
 func ErrClaudeUpdating() string { return In(i18n.Locale()).ErrClaudeUpdating() }
 
-// ErrClaudeUpdating says "当前主机正在安装或更新 Claude Code"
+// ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
 // in the language of msgs.
 //
 // 出错应答：已经有一次 Claude Code 安装或更新在跑。
@@ -3054,13 +3054,13 @@ func (msgs Messages) CfgPermissionsInvalid(path string) string {
 	return Catalog.Format(msgs.locale, "cfgPermissionsInvalid", map[string]any{"path": path})
 }
 
-// CfgRuleChanged says "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取"
+// CfgRuleChanged says "该规则已被修改（可能在对话中或终端里修改），已重新读取"
 // in the language the app shows.
 //
 // 工具权限页出错：规则在别处被改过。
 func CfgRuleChanged() string { return In(i18n.Locale()).CfgRuleChanged() }
 
-// CfgRuleChanged says "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取"
+// CfgRuleChanged says "该规则已被修改（可能在对话中或终端里修改），已重新读取"
 // in the language of msgs.
 //
 // 工具权限页出错：规则在别处被改过。
@@ -3334,13 +3334,13 @@ func (msgs Messages) CfgAgentNotEditable() string {
 	return Catalog.Format(msgs.locale, "cfgAgentNotEditable", nil)
 }
 
-// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
+// CfgAgentChanged says "该子代理在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
 // in the language the app shows.
 //
 // Subagent 页出错：编辑期间被改过。
 func CfgAgentChanged(tool string) string { return In(i18n.Locale()).CfgAgentChanged(tool) }
 
-// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
+// CfgAgentChanged says "该子代理在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
 // in the language of msgs.
 //
 // Subagent 页出错：编辑期间被改过。
@@ -3462,13 +3462,13 @@ func (msgs Messages) CfgUnknownBehavior(behavior string) string {
 	return Catalog.Format(msgs.locale, "cfgUnknownBehavior", map[string]any{"behavior": behavior})
 }
 
-// CfgAgentExists says "已存在名为 {name} 的 Subagent"
+// CfgAgentExists says "已存在名为 {name} 的子代理"
 // in the language the app shows.
 //
 // Subagent 页出错：重名。
 func CfgAgentExists(name string) string { return In(i18n.Locale()).CfgAgentExists(name) }
 
-// CfgAgentExists says "已存在名为 {name} 的 Subagent"
+// CfgAgentExists says "已存在名为 {name} 的子代理"
 // in the language of msgs.
 //
 // Subagent 页出错：重名。
@@ -3852,13 +3852,13 @@ func (msgs Messages) CfgAgentBadName() string {
 	return Catalog.Format(msgs.locale, "cfgAgentBadName", nil)
 }
 
-// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent"
+// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该子代理"
 // in the language the app shows.
 //
 // Subagent 页出错：没写 description。
 func CfgAgentNoDescription(tool string) string { return In(i18n.Locale()).CfgAgentNoDescription(tool) }
 
-// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent"
+// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该子代理"
 // in the language of msgs.
 //
 // Subagent 页出错：没写 description。
@@ -3922,13 +3922,13 @@ func (msgs Messages) CfgRuleNewline() string {
 	return Catalog.Format(msgs.locale, "cfgRuleNewline", nil)
 }
 
-// CfgRuleMalformed says "括号不匹配，格式应为 工具名 或 工具名(参数)"
+// CfgRuleMalformed says "括号不匹配，格式应为「工具名」或「工具名(参数)」"
 // in the language the app shows.
 //
 // 工具权限页出错：括号不配对。
 func CfgRuleMalformed() string { return In(i18n.Locale()).CfgRuleMalformed() }
 
-// CfgRuleMalformed says "括号不匹配，格式应为 工具名 或 工具名(参数)"
+// CfgRuleMalformed says "括号不匹配，格式应为「工具名」或「工具名(参数)」"
 // in the language of msgs.
 //
 // 工具权限页出错：括号不配对。
@@ -3992,13 +3992,13 @@ func (msgs Messages) ToolBash() string {
 	return Catalog.Format(msgs.locale, "toolBash", nil)
 }
 
-// ToolRead says "读取文件，同时覆盖按文件名查找和内容搜索"
+// ToolRead says "读取文件；规则同样适用于按文件名查找和内容搜索"
 // in the language the app shows.
 //
 // 工具权限页 Read 一行的说明。
 func ToolRead() string { return In(i18n.Locale()).ToolRead() }
 
-// ToolRead says "读取文件，同时覆盖按文件名查找和内容搜索"
+// ToolRead says "读取文件；规则同样适用于按文件名查找和内容搜索"
 // in the language of msgs.
 //
 // 工具权限页 Read 一行的说明。
@@ -4076,13 +4076,13 @@ func (msgs Messages) ToolWebSearch() string {
 	return Catalog.Format(msgs.locale, "toolWebSearch", nil)
 }
 
-// ToolAgent says "调用 Subagent（旧名 Task）"
+// ToolAgent says "调用子代理（旧名 Task）"
 // in the language the app shows.
 //
 // 工具权限页 Agent 一行的说明。
 func ToolAgent() string { return In(i18n.Locale()).ToolAgent() }
 
-// ToolAgent says "调用 Subagent（旧名 Task）"
+// ToolAgent says "调用子代理（旧名 Task）"
 // in the language of msgs.
 //
 // 工具权限页 Agent 一行的说明。
@@ -4146,13 +4146,13 @@ func (msgs Messages) ToolMonitor() string {
 	return Catalog.Format(msgs.locale, "toolMonitor", nil)
 }
 
-// ToolWorkflow says "运行编排多个 Subagent 的工作流脚本"
+// ToolWorkflow says "运行编排多个子代理的工作流脚本"
 // in the language the app shows.
 //
 // 工具权限页 Workflow 一行的说明。
 func ToolWorkflow() string { return In(i18n.Locale()).ToolWorkflow() }
 
-// ToolWorkflow says "运行编排多个 Subagent 的工作流脚本"
+// ToolWorkflow says "运行编排多个子代理的工作流脚本"
 // in the language of msgs.
 //
 // 工具权限页 Workflow 一行的说明。
@@ -4216,13 +4216,13 @@ func (msgs Messages) ToolScheduleWakeup() string {
 	return Catalog.Format(msgs.locale, "toolScheduleWakeup", nil)
 }
 
-// ToolSendMessage says "向 Subagent 或其他对话发送消息"
+// ToolSendMessage says "向子代理或其他对话发送消息"
 // in the language the app shows.
 //
 // 工具权限页 SendMessage 一行的说明。
 func ToolSendMessage() string { return In(i18n.Locale()).ToolSendMessage() }
 
-// ToolSendMessage says "向 Subagent 或其他对话发送消息"
+// ToolSendMessage says "向子代理或其他对话发送消息"
 // in the language of msgs.
 //
 // 工具权限页 SendMessage 一行的说明。
@@ -4230,13 +4230,13 @@ func (msgs Messages) ToolSendMessage() string {
 	return Catalog.Format(msgs.locale, "toolSendMessage", nil)
 }
 
-// ToolListAgents says "列出可发送消息的 Subagent 和对话"
+// ToolListAgents says "列出可发送消息的子代理和对话"
 // in the language the app shows.
 //
 // 工具权限页 ListAgents 一行的说明。
 func ToolListAgents() string { return In(i18n.Locale()).ToolListAgents() }
 
-// ToolListAgents says "列出可发送消息的 Subagent 和对话"
+// ToolListAgents says "列出可发送消息的子代理和对话"
 // in the language of msgs.
 //
 // 工具权限页 ListAgents 一行的说明。
@@ -4398,13 +4398,13 @@ func (msgs Messages) FormRequired() string {
 	return Catalog.Format(msgs.locale, "formRequired", nil)
 }
 
-// FormMinLength says "至少 {n, plural, other {# 个字}}"
+// FormMinLength says "至少 {n, plural, other {# 个字符}}"
 // in the language the app shows.
 //
 // MCP 表单一项的错误：字太少。
 func FormMinLength(n int) string { return In(i18n.Locale()).FormMinLength(n) }
 
-// FormMinLength says "至少 {n, plural, other {# 个字}}"
+// FormMinLength says "至少 {n, plural, other {# 个字符}}"
 // in the language of msgs.
 //
 // MCP 表单一项的错误：字太少。
@@ -4412,13 +4412,13 @@ func (msgs Messages) FormMinLength(n int) string {
 	return Catalog.Format(msgs.locale, "formMinLength", map[string]any{"n": n})
 }
 
-// FormMaxLength says "最多 {n, plural, other {# 个字}}"
+// FormMaxLength says "最多 {n, plural, other {# 个字符}}"
 // in the language the app shows.
 //
 // MCP 表单一项的错误：字太多。
 func FormMaxLength(n int) string { return In(i18n.Locale()).FormMaxLength(n) }
 
-// FormMaxLength says "最多 {n, plural, other {# 个字}}"
+// FormMaxLength says "最多 {n, plural, other {# 个字符}}"
 // in the language of msgs.
 //
 // MCP 表单一项的错误：字太多。
@@ -4542,13 +4542,13 @@ func (msgs Messages) ErrSkillZipTooBig() string {
 	return Catalog.Format(msgs.locale, "errSkillZipTooBig", nil)
 }
 
-// ErrAgyUpdating says "当前主机正在安装或更新 Antigravity"
+// ErrAgyUpdating says "当前设备正在安装或更新 Antigravity"
 // in the language the app shows.
 //
 // 出错应答：已经有一次 Antigravity 安装或更新在跑。
 func ErrAgyUpdating() string { return In(i18n.Locale()).ErrAgyUpdating() }
 
-// ErrAgyUpdating says "当前主机正在安装或更新 Antigravity"
+// ErrAgyUpdating says "当前设备正在安装或更新 Antigravity"
 // in the language of msgs.
 //
 // 出错应答：已经有一次 Antigravity 安装或更新在跑。
@@ -4570,13 +4570,13 @@ func (msgs Messages) ErrAgyInstallVerify() string {
 	return Catalog.Format(msgs.locale, "errAgyInstallVerify", nil)
 }
 
-// ErrCodexUpdating says "当前主机正在安装或更新 Codex"
+// ErrCodexUpdating says "当前设备正在安装或更新 Codex"
 // in the language the app shows.
 //
 // 出错应答：已经有一次 Codex 安装或更新在跑。
 func ErrCodexUpdating() string { return In(i18n.Locale()).ErrCodexUpdating() }
 
-// ErrCodexUpdating says "当前主机正在安装或更新 Codex"
+// ErrCodexUpdating says "当前设备正在安装或更新 Codex"
 // in the language of msgs.
 //
 // 出错应答：已经有一次 Codex 安装或更新在跑。
@@ -4814,14 +4814,14 @@ func (msgs Messages) CfgToolPermissionAgyOnly() string {
 	return Catalog.Format(msgs.locale, "cfgToolPermissionAgyOnly", nil)
 }
 
-// CfgAgyRuleMalformed says "规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/*)"
+// CfgAgyRuleMalformed says "规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/*)"
 // in the language the app shows.
 //
 // Antigravity 工具权限页出错：规则不符合 action(target)
 // 语法。
 func CfgAgyRuleMalformed() string { return In(i18n.Locale()).CfgAgyRuleMalformed() }
 
-// CfgAgyRuleMalformed says "规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/*)"
+// CfgAgyRuleMalformed says "规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/*)"
 // in the language of msgs.
 //
 // Antigravity 工具权限页出错：规则不符合 action(target)
@@ -4900,13 +4900,13 @@ func (msgs Messages) ToolAgyMcp() string {
 	return Catalog.Format(msgs.locale, "toolAgyMcp", nil)
 }
 
-// ToolAgyExecuteUrl says "浏览器打开网页"
+// ToolAgyExecuteUrl says "用浏览器打开网页"
 // in the language the app shows.
 //
 // Antigravity 工具权限页 execute_url 一行的说明。
 func ToolAgyExecuteUrl() string { return In(i18n.Locale()).ToolAgyExecuteUrl() }
 
-// ToolAgyExecuteUrl says "浏览器打开网页"
+// ToolAgyExecuteUrl says "用浏览器打开网页"
 // in the language of msgs.
 //
 // Antigravity 工具权限页 execute_url 一行的说明。
@@ -4914,13 +4914,13 @@ func (msgs Messages) ToolAgyExecuteUrl() string {
 	return Catalog.Format(msgs.locale, "toolAgyExecuteUrl", nil)
 }
 
-// ToolAgyDownloadUrl says "浏览器下载文件"
+// ToolAgyDownloadUrl says "用浏览器下载文件"
 // in the language the app shows.
 //
 // Antigravity 工具权限页 download_url 一行的说明。
 func ToolAgyDownloadUrl() string { return In(i18n.Locale()).ToolAgyDownloadUrl() }
 
-// ToolAgyDownloadUrl says "浏览器下载文件"
+// ToolAgyDownloadUrl says "用浏览器下载文件"
 // in the language of msgs.
 //
 // Antigravity 工具权限页 download_url 一行的说明。
@@ -4970,7 +4970,7 @@ func (msgs Messages) ErrAgyTaskOutputMissing() string {
 	return Catalog.Format(msgs.locale, "errAgyTaskOutputMissing", nil)
 }
 
-// ErrAgyTooOld says "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antig…"
+// ErrAgyTooOld says "这台设备上的 Antigravity CLI 版本为 {version}，Zeta 需要 {min} …"
 // in the language the app shows.
 //
 // 起 Antigravity 对话或探测模型清单时出错：agy 版本低于
@@ -4980,7 +4980,7 @@ func ErrAgyTooOld(version string, min string) string {
 	return In(i18n.Locale()).ErrAgyTooOld(version, min)
 }
 
-// ErrAgyTooOld says "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antig…"
+// ErrAgyTooOld says "这台设备上的 Antigravity CLI 版本为 {version}，Zeta 需要 {min} …"
 // in the language of msgs.
 //
 // 起 Antigravity 对话或探测模型清单时出错：agy 版本低于
@@ -5034,13 +5034,13 @@ func (msgs Messages) ErrCodexRelayName() string {
 	return Catalog.Format(msgs.locale, "errCodexRelayName", nil)
 }
 
-// CfgHookNameEmpty says "钩子名称不能为空"
+// CfgHookNameEmpty says "hook 名称不能为空"
 // in the language the app shows.
 //
 // Antigravity 钩子配置出错：名称为空。
 func CfgHookNameEmpty() string { return In(i18n.Locale()).CfgHookNameEmpty() }
 
-// CfgHookNameEmpty says "钩子名称不能为空"
+// CfgHookNameEmpty says "hook 名称不能为空"
 // in the language of msgs.
 //
 // Antigravity 钩子配置出错：名称为空。
@@ -5048,13 +5048,13 @@ func (msgs Messages) CfgHookNameEmpty() string {
 	return Catalog.Format(msgs.locale, "cfgHookNameEmpty", nil)
 }
 
-// CfgHookNotFound says "找不到钩子：{name}"
+// CfgHookNotFound says "找不到 hook：{name}"
 // in the language the app shows.
 //
 // Antigravity 钩子配置出错：找不到指定钩子。
 func CfgHookNotFound(name string) string { return In(i18n.Locale()).CfgHookNotFound(name) }
 
-// CfgHookNotFound says "找不到钩子：{name}"
+// CfgHookNotFound says "找不到 hook：{name}"
 // in the language of msgs.
 //
 // Antigravity 钩子配置出错：找不到指定钩子。
@@ -5062,13 +5062,13 @@ func (msgs Messages) CfgHookNotFound(name string) string {
 	return Catalog.Format(msgs.locale, "cfgHookNotFound", map[string]any{"name": name})
 }
 
-// CfgHookNameCmdEmpty says "钩子名称和命令不能为空"
+// CfgHookNameCmdEmpty says "hook 名称和命令不能为空"
 // in the language the app shows.
 //
 // Antigravity 钩子配置出错：名称或命令为空。
 func CfgHookNameCmdEmpty() string { return In(i18n.Locale()).CfgHookNameCmdEmpty() }
 
-// CfgHookNameCmdEmpty says "钩子名称和命令不能为空"
+// CfgHookNameCmdEmpty says "hook 名称和命令不能为空"
 // in the language of msgs.
 //
 // Antigravity 钩子配置出错：名称或命令为空。
@@ -5076,7 +5076,7 @@ func (msgs Messages) CfgHookNameCmdEmpty() string {
 	return Catalog.Format(msgs.locale, "cfgHookNameCmdEmpty", nil)
 }
 
-// CfgHookUnsupportedEvent says "不支持的钩子事件：{event}"
+// CfgHookUnsupportedEvent says "不支持的 hook 事件：{event}"
 // in the language the app shows.
 //
 // Antigravity 钩子配置出错：事件名不支持。
@@ -5084,7 +5084,7 @@ func CfgHookUnsupportedEvent(event string) string {
 	return In(i18n.Locale()).CfgHookUnsupportedEvent(event)
 }
 
-// CfgHookUnsupportedEvent says "不支持的钩子事件：{event}"
+// CfgHookUnsupportedEvent says "不支持的 hook 事件：{event}"
 // in the language of msgs.
 //
 // Antigravity 钩子配置出错：事件名不支持。
@@ -5092,14 +5092,14 @@ func (msgs Messages) CfgHookUnsupportedEvent(event string) string {
 	return Catalog.Format(msgs.locale, "cfgHookUnsupportedEvent", map[string]any{"event": event})
 }
 
-// CfgHookNoCwd says "未提供工作目录，无法写入项目级钩子"
+// CfgHookNoCwd says "未提供工作目录，无法写入项目级 hook"
 // in the language the app shows.
 //
 // Antigravity
 // 钩子配置出错：写项目级钩子但没有工作目录。
 func CfgHookNoCwd() string { return In(i18n.Locale()).CfgHookNoCwd() }
 
-// CfgHookNoCwd says "未提供工作目录，无法写入项目级钩子"
+// CfgHookNoCwd says "未提供工作目录，无法写入项目级 hook"
 // in the language of msgs.
 //
 // Antigravity
@@ -5108,13 +5108,13 @@ func (msgs Messages) CfgHookNoCwd() string {
 	return Catalog.Format(msgs.locale, "cfgHookNoCwd", nil)
 }
 
-// CfgHookPluginReadOnly says "插件钩子为只读，无法修改"
+// CfgHookPluginReadOnly says "插件 hook 为只读，无法修改"
 // in the language the app shows.
 //
 // Antigravity 钩子配置出错：尝试修改插件钩子。
 func CfgHookPluginReadOnly() string { return In(i18n.Locale()).CfgHookPluginReadOnly() }
 
-// CfgHookPluginReadOnly says "插件钩子为只读，无法修改"
+// CfgHookPluginReadOnly says "插件 hook 为只读，无法修改"
 // in the language of msgs.
 //
 // Antigravity 钩子配置出错：尝试修改插件钩子。
@@ -5324,13 +5324,13 @@ func (msgs Messages) ChatToolPlan() string {
 	return Catalog.Format(msgs.locale, "chatToolPlan", nil)
 }
 
-// ChatToolSkill says "技能 {name}"
+// ChatToolSkill says "Skill {name}"
 // in the language the app shows.
 //
 // 工具步骤的标题：调用技能，name 是技能名。
 func ChatToolSkill(name string) string { return In(i18n.Locale()).ChatToolSkill(name) }
 
-// ChatToolSkill says "技能 {name}"
+// ChatToolSkill says "Skill {name}"
 // in the language of msgs.
 //
 // 工具步骤的标题：调用技能，name 是技能名。
@@ -6280,14 +6280,14 @@ func (msgs Messages) HarnessModeCodexOnRequest() string {
 	return Catalog.Format(msgs.locale, "harnessModeCodexOnRequest", nil)
 }
 
-// HarnessModeCodexFullAuto says "全自动工作区"
+// HarnessModeCodexFullAuto says "全自动（限工作区）"
 // in the language the app shows.
 //
 // Codex 权限快捷档：approval_policy=never +
 // sandbox_mode=workspace-write。
 func HarnessModeCodexFullAuto() string { return In(i18n.Locale()).HarnessModeCodexFullAuto() }
 
-// HarnessModeCodexFullAuto says "全自动工作区"
+// HarnessModeCodexFullAuto says "全自动（限工作区）"
 // in the language of msgs.
 //
 // Codex 权限快捷档：approval_policy=never +
@@ -6666,13 +6666,13 @@ func (msgs Messages) HarnessToolWebFetch() string {
 	return Catalog.Format(msgs.locale, "harnessToolWebFetch", nil)
 }
 
-// HarnessToolWebSearch says "网络搜索"
+// HarnessToolWebSearch says "网页搜索"
 // in the language the app shows.
 //
 // Subagent 可用工具的叫法：网页搜索的工具。
 func HarnessToolWebSearch() string { return In(i18n.Locale()).HarnessToolWebSearch() }
 
-// HarnessToolWebSearch says "网络搜索"
+// HarnessToolWebSearch says "网页搜索"
 // in the language of msgs.
 //
 // Subagent 可用工具的叫法：网页搜索的工具。
@@ -6722,13 +6722,13 @@ func (msgs Messages) HarnessToolSubagent() string {
 	return Catalog.Format(msgs.locale, "harnessToolSubagent", nil)
 }
 
-// HarnessToolAsk says "向用户提问"
+// HarnessToolAsk says "向你提问"
 // in the language the app shows.
 //
 // Subagent 可用工具的叫法：向用户提问的工具。
 func HarnessToolAsk() string { return In(i18n.Locale()).HarnessToolAsk() }
 
-// HarnessToolAsk says "向用户提问"
+// HarnessToolAsk says "向你提问"
 // in the language of msgs.
 //
 // Subagent 可用工具的叫法：向用户提问的工具。
@@ -6892,13 +6892,13 @@ func (msgs Messages) HarnessToolCommandStatus() string {
 	return Catalog.Format(msgs.locale, "harnessToolCommandStatus", nil)
 }
 
-// HarnessToolSchedule says "定时计划"
+// HarnessToolSchedule says "定时任务"
 // in the language the app shows.
 //
 // Subagent 可用工具的叫法：定时任务的工具。
 func HarnessToolSchedule() string { return In(i18n.Locale()).HarnessToolSchedule() }
 
-// HarnessToolSchedule says "定时计划"
+// HarnessToolSchedule says "定时任务"
 // in the language of msgs.
 //
 // Subagent 可用工具的叫法：定时任务的工具。

@@ -230,7 +230,7 @@ func TestPermissionCardKeys(t *testing.T) {
 func TestPlanAndQuestionCards(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"1. 改登录页\n2. 跑测试"},"is_plan":true,"notice":"Zeta 已提交计划，等待审批"}]`)
+	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"1. 改登录页\n2. 跑测试"},"is_plan":true,"notice":"计划已提交，等待审批"}]`)
 	f.see(t, "按这个计划执行？", "改登录页", "跑测试", "批准，自动接受改动")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "继续完善"); !a.Disabled {
 		t.Error("没写要改什么也能继续完善")
@@ -244,7 +244,7 @@ func TestPlanAndQuestionCards(t *testing.T) {
 	f.push(`"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","input":{},"asks_input":true,
 		"questions":[{"question":"用哪个库？","header":"库","options":[{"label":"标准库","description":"不加依赖"},{"label":"第三方","description":"","preview":"go get x"}],"takes_notes":true},
 		{"question":"要测试吗？","header":"测试","options":[{"label":"单元"},{"label":"端到端"}],"multi_select":true}]}]`)
-	f.see(t, "需要你的选择", "库", "测试", "1 / 2", "用哪个库？", "标准库", "不加依赖")
+	f.see(t, "请选择", "库", "测试", "1 / 2", "用哪个库？", "标准库", "不加依赖")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "下一题"); !a.Disabled {
 		t.Error("当前题没答完也能点下一题")
 	}
@@ -259,7 +259,7 @@ func TestPlanAndQuestionCards(t *testing.T) {
 	}
 	f.click(t, "单元")
 	f.click(t, "其他")
-	f.click(t, "自己写")
+	f.click(t, "自行填写")
 	f.tt.Type("冒烟")
 	f.click(t, "确定")
 	got := f.sent("conv.answer")
@@ -293,7 +293,7 @@ func TestElicitationForm(t *testing.T) {
 	}
 
 	f.push(`"prompts":[{"kind":"elicitation","request_id":"e2","server":"登录","url":"https://example.com/auth","notice":"","asks_input":true}]`)
-	f.see(t, "登录 请你去网页上操作", "https://example.com/auth")
+	f.see(t, "登录 需要你在网页上操作", "https://example.com/auth")
 	f.click(t, "打开网页")
 	if urls := f.tt.OpenedURLs(); len(urls) != 1 || urls[0] != "https://example.com/auth" {
 		t.Errorf("打开的网址：%v", urls)
@@ -307,7 +307,7 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.DirProblems = map[string]error{"/home/box": host.DirProblem("zeta_dir missing\n", "box", "/home/box")}
 	f.click(t, "新对话")
-	f.see(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
+	f.see(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "发送"); !a.Disabled {
 		t.Error("进不去还能发")
 	}
@@ -340,7 +340,7 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f.click(t, "前往")
 	f.click(t, "使用此目录")
 	f.tt.Frame()
-	f.notSee(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
+	f.notSee(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。")
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != nil {
 		t.Fatalf("换目录后：%+v", c)
 	}

@@ -296,8 +296,8 @@ func TestAgentTreeFilterChoicesNodeProjectionAndFallback(t *testing.T) {
 	if got := board.Nodes[2].DetailText(); got != "运行单测" {
 		t.Fatalf("运行中 DetailText = %q, want 运行单测", got)
 	}
-	if got := board.Nodes[1].MetaLine("", "zh-Hans"); got != "4 次工具" {
-		t.Fatalf("toolUses 兜底 MetaLine = %q, want 4 次工具", got)
+	if got := board.Nodes[1].MetaLine("", "zh-Hans"); got != "4 次工具调用" {
+		t.Fatalf("toolUses 兜底 MetaLine = %q, want 4 次工具调用", got)
 	}
 	if got := board.Nodes[0].MetaLine("Opus", "en"); got != "Opus · 3 steps · 12 s" {
 		t.Fatalf("英文 MetaLine = %q", got)

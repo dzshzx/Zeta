@@ -334,7 +334,7 @@ func TestRestoreCode(t *testing.T) {
 	h.call(1, "conv.restore_code", map[string]any{"conv": "a", "target": second["id"]})
 	_, id = lastRequest(t, l, "rewind_files")
 	h.respond(c, l, id, "", "denied")
-	if got := h.texts(1); got[len(got)-1] != "notice:Claude Code 拒绝了此次操作：denied" {
+	if got := h.texts(1); got[len(got)-1] != "notice:Claude Code 拒绝了这次操作：denied" {
 		t.Fatalf("被拒的条目：%v", got)
 	}
 	if n := len(l.lines("control_request/rewind_conversation")); n != 0 {

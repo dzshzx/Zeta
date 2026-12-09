@@ -359,7 +359,7 @@ func TestPermissionsViewInClientLanguage(t *testing.T) {
 	if got := locales.Said(RuleProblem("Bash("), "en"); got != "Unbalanced parentheses. Write Tool or Tool(argument)." {
 		t.Errorf("英文的出错：%q", got)
 	}
-	if got := locales.Said(RuleProblem("Bash("), ""); got != "括号不匹配，格式应为 工具名 或 工具名(参数)" {
+	if got := locales.Said(RuleProblem("Bash("), ""); got != "括号不匹配，格式应为「工具名」或「工具名(参数)」" {
 		t.Errorf("中文的出错：%q", got)
 	}
 }

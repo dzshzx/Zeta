@@ -298,8 +298,8 @@ func TestRestoreCode(t *testing.T) {
 	}
 	f.tt.Frame()
 	f.see(t, "还原代码？", "将文件还原至该消息之前的状态，对话记录保持不变。该消息之后修改了 2 个文件（+12 −4）。", "web/login.go", "/etc/hosts",
-		"同时删除这一轮及之后的")
-	f.click(t, "同时删除这一轮及之后的")
+		"同时删除这一轮及之后的对话")
+	f.click(t, "同时删除这一轮及之后的对话")
 	f.click(t, "还原")
 	if got := f.sent("conv.restore_code"); len(got) != 1 || got[0] != `{"conv":"w1","drop":true,"target":"u-3"}` {
 		t.Fatalf("还原：%v", got)

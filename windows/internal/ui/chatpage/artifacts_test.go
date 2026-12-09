@@ -56,7 +56,7 @@ func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	})
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
-	f.clickMenuItem(t, "产物 (6)")
+	f.clickMenuItem(t, "产物（6）")
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
 }
 
@@ -66,7 +66,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
 	f.see(t, "对话产物", "mockup_android.png", "mockup_windows.png", "implementation_plan.md", "产物页改版", "task.md", "桌面版产物页",
-		"build.log", "不能在这里预览的文件", "trace.perfetto")
+		"build.log", "无法在此预览的文件", "trace.perfetto")
 	for _, gone := range []string{"文档", "其他文件"} {
 		if slices.Contains(f.tt.Texts(), gone) {
 			t.Errorf("页面不该再有分组标题 %q", gone)
@@ -101,7 +101,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f.see(t, "内容较长，只显示了前 512 KiB（共 48.3 KB）")
 	f.click(t, "返回")
 	f.click(t, "返回")
-	if _, ok := f.tt.Access("产物 (6)"); ok {
+	if _, ok := f.tt.Access("产物（6）"); ok {
 		t.Error("输入栏不该再有产物按钮")
 	}
 }
@@ -158,7 +158,7 @@ func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
 	})
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
-	f.clickMenuItem(t, "产物 (6)")
+	f.clickMenuItem(t, "产物（6）")
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "implementation_plan.md") })
 
 	f.click(t, "implementation_plan.md")
@@ -260,7 +260,7 @@ func TestArtifactsImageRequestsMinAndMaxEdgeOnce(t *testing.T) {
 	})
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
-	f.clickMenuItem(t, "产物 (6)")
+	f.clickMenuItem(t, "产物（6）")
 	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
 	f.tt.Frame()
 	for _, ref := range []string{"agy-artifact:mockup_android.png", "agy-artifact:mockup_windows.png"} {

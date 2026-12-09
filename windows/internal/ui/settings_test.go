@@ -209,7 +209,7 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
 	f.notSee(t, "账号与额度")
 	f.clickButton(t, "lab", 0)
-	f.see(t, "编程工具", "检查连接", "这台设备", "闲置超时")
+	f.see(t, "命令行工具", "检查连接", "这台设备", "闲置超时")
 	f.until(t, "工具列表读到版本和额度", func() bool {
 		return f.shows("2.1.330 · 额度已用 86%") && f.shows("未安装") && f.shows("30 分钟")
 	})
@@ -217,8 +217,8 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	if f.app.edit.tool != sessionproto.HarnessClaude || f.app.cfg == nil {
 		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
 	}
-	f.see(t, "账号与额度", "新对话默认", "Claude Code 配置")
-	f.notSee(t, "检查连接", "闲置超时", "默认对话工具")
+	f.see(t, "账号与额度", "新对话默认设置", "Claude Code 配置")
+	f.notSee(t, "检查连接", "闲置超时", "默认命令行工具")
 	f.click(t, "账号与额度")
 	if f.app.page != pageDevice || f.app.acct == nil || f.app.device != hosts[1].ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
@@ -273,12 +273,12 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	if f.app.page != pageDevice || f.app.device != x.ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
-	f.see(t, "连接", "检查连接", "这台设备", "默认对话工具", "闲置超时", "编程工具", "Antigravity", "Claude Code", "Codex", "删除设备")
+	f.see(t, "连接", "检查连接", "这台设备", "默认命令行工具", "闲置超时", "命令行工具", "Antigravity", "Claude Code", "Codex", "删除设备")
 	f.notSee(t, "默认模型", "Claude Code 配置")
 	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-	f.see(t, "box", "新对话默认", "默认模型", "账号与额度", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
-	f.notSee(t, "检查连接", "默认对话工具", "删除设备")
+	f.see(t, "box", "新对话默认设置", "默认模型", "账号与额度", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
+	f.notSee(t, "检查连接", "默认命令行工具", "删除设备")
 
 	// 关掉自动压缩：存在这台的设置里，离开设备页时交给开着的对话（这里没有对话，只看存上了）
 	// 先改远端 settings.json，成了回到界面线程再存本机这一项

@@ -158,7 +158,7 @@
   "@aboutLicensesApp": {
     "description": "开源许可里的一组标题：Windows 程序带着的第三方组件。"
   },
-  "aboutLicensesHost": "主机端 zeta-helper 依赖的组件",
+  "aboutLicensesHost": "设备端 zeta-helper 依赖的组件",
   "@aboutLicensesHost": {
     "description": "开源许可里的一组标题：带到远程主机上的程序带着的第三方组件。"
   },
@@ -614,7 +614,7 @@
   "@claudecfgMcpServers": {
     "description": "Claude Code 配置的一项，也是那一页的标题；工具权限页里的一组标题。"
   },
-  "claudecfgSubagents": "Subagent",
+  "claudecfgSubagents": "子代理",
   "@claudecfgSubagents": {
     "description": "Claude Code 配置的一项，也是那一页的标题。"
   },
@@ -622,7 +622,7 @@
   "@claudecfgPermissions": {
     "description": "Claude Code 配置的一项，也是那一页的标题。"
   },
-  "claudecfgDefaultsTitle": "新对话默认",
+  "claudecfgDefaultsTitle": "新对话默认设置",
   "@claudecfgDefaultsTitle": {
     "description": "设备页上一组的标题。"
   },
@@ -843,15 +843,15 @@
   "@claudecfgAgentWhenMissing": {
     "description": "Subagent 编辑页：还没写什么时候用时的提示。"
   },
-  "claudecfgAgentsLoadFailed": "读取 Subagent 失败",
+  "claudecfgAgentsLoadFailed": "读取子代理失败",
   "@claudecfgAgentsLoadFailed": {
     "description": "Subagent 页读取失败时弹出提示的标题。"
   },
-  "claudecfgAgentNew": "新建 Subagent",
+  "claudecfgAgentNew": "新建子代理",
   "@claudecfgAgentNew": {
     "description": "新建按钮的读屏名字，也是新建页的标题。"
   },
-  "claudecfgAgentEdit": "编辑 Subagent",
+  "claudecfgAgentEdit": "编辑子代理",
   "@claudecfgAgentEdit": {
     "description": "编辑页的标题。"
   },
@@ -869,7 +869,7 @@
       }
     }
   },
-  "claudecfgAgentsCount": "自定义 Subagent · {count}",
+  "claudecfgAgentsCount": "自定义子代理 · {count}",
   "@claudecfgAgentsCount": {
     "description": "Subagent 页一组的标题和个数。",
     "placeholders": {
@@ -879,7 +879,7 @@
       }
     }
   },
-  "claudecfgAgentsEmpty": "暂无自定义 Subagent",
+  "claudecfgAgentsEmpty": "暂无自定义子代理",
   "@claudecfgAgentsEmpty": {
     "description": "Subagent 页没有时的一行。"
   },
@@ -899,7 +899,7 @@
   "@claudecfgAgentWhen": {
     "description": "Subagent 编辑页的一组和输入框。"
   },
-  "claudecfgAgentWhenFooter": "模型依据这段说明判断是否调用该 Subagent，请写明它擅长的任务。",
+  "claudecfgAgentWhenFooter": "模型依据这段说明判断是否调用该子代理，请写明它擅长的任务。",
   "@claudecfgAgentWhenFooter": {
     "description": "Subagent 编辑页什么时候用一组下面的说明。"
   },
@@ -975,7 +975,7 @@
   "@claudecfgOtherTools": {
     "description": "Subagent 编辑页的输入框：不在清单里的工具。"
   },
-  "claudecfgAgentDeleteTitle": "删除 Subagent",
+  "claudecfgAgentDeleteTitle": "删除子代理",
   "@claudecfgAgentDeleteTitle": {
     "description": "删除 Subagent 的确认框标题。"
   },
@@ -1125,7 +1125,7 @@
   "@claudecfgConflictTitle": {
     "description": "保存记忆文件时发现文件在编辑期间被改过的确认框标题。"
   },
-  "claudecfgConflictMessage": "编辑期间该文件已被修改，可能是在对话中被更新了。继续保存将用当前内容覆盖。",
+  "claudecfgConflictMessage": "编辑期间该文件已有改动，可能来自对话。继续保存将用当前内容覆盖。",
   "@claudecfgConflictMessage": {
     "description": "文件已经变了确认框的说明。"
   },
@@ -1461,7 +1461,7 @@
   "@claudecfgPermAddRule": {
     "description": "工具权限页右上角的按钮，也是添加规则对话框的标题。"
   },
-  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。即使开启全部放行，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
+  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，更具体的规则也不例外。即使开启完全放行，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
   "@claudecfgPermissionsIntro": {
     "description": "工具权限页顶上的说明。"
   },
@@ -1615,7 +1615,7 @@
   "@claudecfgPermRule": {
     "description": "添加、编辑规则对话框输入框的读屏名字。"
   },
-  "claudecfgPermRuleHelp": "格式为 工具名 或 工具名(参数)，例如 {example}。",
+  "claudecfgPermRuleHelp": "格式为「工具名」或「工具名(参数)」，例如 {example}。",
   "@claudecfgPermRuleHelp": {
     "description": "添加工具权限规则时输入框下的说明；example 是工具描述里的规则写法举例（rule_example）。",
     "placeholders": {
@@ -1931,7 +1931,7 @@
   "@aboutCreditWazero": {
     "description": "关于页鸣谢里 wazero 的介绍。"
   },
-  "aboutCreditCompress": "用于解压 Codex zstd 会话记录的压缩库（BSD-3-Clause）",
+  "aboutCreditCompress": "用于解压 Codex zstd 对话记录的压缩库（BSD-3-Clause）",
   "@aboutCreditCompress": {
     "description": "关于页鸣谢里 klauspost/compress 的介绍。"
   },
@@ -2154,7 +2154,7 @@
       }
     }
   },
-  "composerCompactAtPercent": "自动压缩 {tokens} ({percent}%)",
+  "composerCompactAtPercent": "自动压缩 {tokens}（{percent}%）",
   "@composerCompactAtPercent": {
     "description": "用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。",
     "placeholders": {
@@ -2175,11 +2175,11 @@
       }
     }
   },
-  "usageCostPartial": "部分轮次未计费",
+  "usageCostPartial": "部分轮次的费用未计入",
   "@usageCostPartial": {
     "description": "用量弹出框累计一节下面的说明：有的轮次算不出费用。"
   },
-  "usageEarlierNotCounted": "未含更早历史",
+  "usageEarlierNotCounted": "未含更早的记录",
   "@usageEarlierNotCounted": {
     "description": "用量弹出框累计一节下面的说明：更早的记录没载入。"
   },
@@ -2251,7 +2251,7 @@
       }
     }
   },
-  "chatCwdProblem": "{tool} 无法启动：{why}。请点击上方工作目录切换，或在「设备」页修改默认工作目录。",
+  "chatCwdProblem": "{tool} 无法启动：{why}。请点击上方的工作目录重新选择，或在「设备」页修改默认工作目录。",
   "@chatCwdProblem": {
     "description": "输入栏上方的红条：选的工作目录进不去，CLI 启动不了。",
     "placeholders": {
@@ -2342,7 +2342,7 @@
       }
     }
   },
-  "emptyChatTitle": "有什么可以帮你？",
+  "emptyChatTitle": "开始新对话",
   "@emptyChatTitle": {
     "description": "新对话空白页的标题。"
   },
@@ -2432,11 +2432,11 @@
   "@findNoResults": {
     "description": "查找栏的计数：没有命中。"
   },
-  "findScope": "搜索提问与回答，不含工具步骤和思考过程",
+  "findScope": "查找提问与回答，不含工具步骤和思考过程",
   "@findScope": {
     "description": "查找栏下面的说明。"
   },
-  "findScopeFailed": "搜索提问与回答，不含工具步骤和思考过程；{failed}，更早的 {count} 条未搜索",
+  "findScopeFailed": "查找提问与回答，不含工具步骤和思考过程；{failed}，更早的 {count} 条未查找",
   "@findScopeFailed": {
     "description": "查找栏下面的说明：更早的记录没载入成功，failed 是原因。",
     "placeholders": {
@@ -2448,7 +2448,7 @@
       }
     }
   },
-  "findScopeLoading": "搜索提问与回答，不含工具步骤和思考过程；正在载入更早的 {count} 条…",
+  "findScopeLoading": "查找提问与回答，不含工具步骤和思考过程；正在载入更早的 {count} 条…",
   "@findScopeLoading": {
     "description": "查找栏下面的说明：正在载入更早的记录接着找。",
     "placeholders": {
@@ -2590,7 +2590,7 @@
       }
     }
   },
-  "hostLoadDenied": "设备负载：无权限读取主机 CPU 计数（/proc/stat）",
+  "hostLoadDenied": "设备负载：无权限读取设备的 CPU 计数（/proc/stat）",
   "@hostLoadDenied": {
     "description": "顶栏 CPU 读数的悬停提示：那台主机读不了 CPU 计数。"
   },
@@ -3012,7 +3012,7 @@
   "@tasksNone": {
     "description": "没有后台任务时的一行标题。"
   },
-  "tasksNoneSummary": "后台运行的命令、Monitor 和后台子代理会显示在这里",
+  "tasksNoneSummary": "后台运行的命令、监视器和后台子代理会显示在这里",
   "@tasksNoneSummary": {
     "description": "没有后台任务时那一行的说明。"
   },
@@ -3044,7 +3044,7 @@
       }
     }
   },
-  "tasksListFooter": "对话中启动的后台命令、监视器和子代理。它们运行在当前对话进程内：对话闲置释放或进程结束时，未完成的任务也会随之终止。已结束的任务最多保留最近 20 条。",
+  "tasksListFooter": "对话中启动的后台命令、监视器和子代理。它们运行在当前对话进程内：对话因闲置被释放或进程结束时，未完成的任务也会随之终止。已结束的任务最多保留最近 20 条。",
   "@tasksListFooter": {
     "description": "后台任务列表下面的说明。"
   },
@@ -3114,7 +3114,7 @@
       }
     }
   },
-  "tasksProgress": "正在做",
+  "tasksProgress": "当前进度",
   "@tasksProgress": {
     "description": "子代理详情页里子代理正在做什么那一行。"
   },
@@ -3412,7 +3412,7 @@
   "@settingsTranslucent": {
     "description": "设置「常规」外观里的开关（也是开关的读屏名字）：看大图的遮罩、聊天顶栏这些毛玻璃透不透出底下的界面。"
   },
-  "settingsTranslucentSummary": "大图遮罩与聊天顶栏会透出下方的模糊界面；关闭时显示为不透明底色。不跟随 Windows 的透明效果设置",
+  "settingsTranslucentSummary": "大图遮罩与聊天顶栏会透出下方的模糊界面；关闭时显示为不透明底色。此开关不跟随 Windows 的「透明效果」设置。",
   "@settingsTranslucentSummary": {
     "description": "半透明开关下面的说明。「透明效果」是 Windows 设置「个性化 > 颜色」里的开关。"
   },
@@ -3492,7 +3492,7 @@
   "@shortcutZoomOut": {
     "description": "快捷键一览：界面缩放缩小一档。"
   },
-  "shortcutZoomReset": "界面恢复 100%",
+  "shortcutZoomReset": "界面缩放恢复为 100%",
   "@shortcutZoomReset": {
     "description": "快捷键一览：界面缩放回到 100%。"
   },
@@ -3648,7 +3648,7 @@
   "@deviceFingerprint": {
     "description": "设备页的一行：加设备时记下的 SSH 主机指纹。"
   },
-  "deviceHome": "家目录",
+  "deviceHome": "主目录",
   "@deviceHome": {
     "description": "设备页的一行：那台设备上用户的家目录。"
   },
@@ -3656,7 +3656,7 @@
   "@deviceDefaultCwd": {
     "description": "设备页的一行和改它的对话框的标题。"
   },
-  "deviceKeyChangeFailed": "无法改为 {key}",
+  "deviceKeyChangeFailed": "无法将 SSH 密钥改为 {key}",
   "@deviceKeyChangeFailed": {
     "description": "设备页改私钥时用新的连不上，提示框的标题；正文是原因。",
     "placeholders": {
@@ -3896,7 +3896,7 @@
   "@notifyWaiting": {
     "description": "系统通知的正文：没开着的对话在等用户确认或回答（标题是对话标题）。"
   },
-  "notifyElicitationUrl": "{server} 请你去网页上操作",
+  "notifyElicitationUrl": "{server} 需要你在网页上操作",
   "@notifyElicitationUrl": {
     "description": "系统通知的正文：MCP 服务器要用户打开网页操作。",
     "placeholders": {
@@ -4014,11 +4014,11 @@
   "@promptPlanApprove": {
     "description": "计划审批卡的批准按钮。"
   },
-  "promptQuestionTitle": "需要你的选择",
+  "promptQuestionTitle": "请选择",
   "@promptQuestionTitle": {
     "description": "提问卡的标题：一次问了几个问题时。"
   },
-  "promptQuestionClarify": "先不回答，先聊聊这些问题",
+  "promptQuestionClarify": "暂不回答，先讨论这些问题",
   "@promptQuestionClarify": {
     "description": "提问卡底部的链接：先不作答，把已选的带上和 Claude 聊。"
   },
@@ -4055,7 +4055,7 @@
   "@promptOther": {
     "description": "提问卡每题最后一项：自己写回答。"
   },
-  "promptOtherInput": "自己写",
+  "promptOtherInput": "自行填写",
   "@promptOtherInput": {
     "description": "提问卡选了「其他」后输入框的占位和读屏名字。"
   },
@@ -4077,7 +4077,7 @@
       }
     }
   },
-  "promptElicitUrl": "{server} 请你去网页上操作",
+  "promptElicitUrl": "{server} 需要你在网页上操作",
   "@promptElicitUrl": {
     "description": "MCP 服务器要用户去网页上操作时卡片的标题。",
     "placeholders": {
@@ -4165,7 +4165,7 @@
   "@messageAlsoDropRound": {
     "description": "还原代码确认框的勾选项。"
   },
-  "messageAlsoDropLater": "同时删除这一轮及之后的",
+  "messageAlsoDropLater": "同时删除这一轮及之后的对话",
   "@messageAlsoDropLater": {
     "description": "还原代码确认框的勾选项：之后还有别的轮。"
   },
@@ -4195,7 +4195,7 @@
   "@messageRegenerateTitle": {
     "description": "重新生成确认框的标题。"
   },
-  "messageRegenerateSummary": "这一轮的回复将换成新生成的。",
+  "messageRegenerateSummary": "这一轮的回复将替换为重新生成的内容。",
   "@messageRegenerateSummary": {
     "description": "重新生成确认框的说明：最后一轮。"
   },
@@ -4609,7 +4609,7 @@
       }
     }
   },
-  "diagErrorCount": "{count} 条出错",
+  "diagErrorCount": "{count} 条错误",
   "@diagErrorCount": {
     "description": "「查看运行日志」一行右边的红字：有几条出错。",
     "placeholders": {
@@ -4711,7 +4711,7 @@
       }
     }
   },
-  "diagBundleHeader": "Zeta 桌面版诊断包\n打包时刻：{time}",
+  "diagBundleHeader": "Zeta 桌面版诊断包\n打包时间：{time}",
   "@diagBundleHeader": {
     "description": "诊断包里环境.txt 的开头两行。",
     "placeholders": {
@@ -4829,7 +4829,7 @@
   "@chatEmptyFile": {
     "description": "改动卡片里：新建的文件没有内容。"
   },
-  "chatDiffClipped": "内容过长，记录仅保留前段，对比至截断处为止",
+  "chatDiffClipped": "内容过长，记录只保留了开头部分，对比只显示到截断处",
   "@chatDiffClipped": {
     "description": "改动卡片底下：会话记录里改文件的参数被截断了。"
   },
@@ -4968,15 +4968,15 @@
       }
     }
   },
-  "chatConversationNotFound": "当前主机上找不到该会话",
+  "chatConversationNotFound": "当前设备上找不到该对话",
   "@chatConversationNotFound": {
     "description": "点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。"
   },
-  "chatToggleFullText": "展开、收起全文",
+  "chatToggleFullText": "展开或收起全文",
   "@chatToggleFullText": {
     "description": "别的会话发来的长消息，顶上一行点了展开、收起（读屏说明）。"
   },
-  "chatViewer": "看大图",
+  "chatViewer": "查看大图",
   "@chatViewer": {
     "description": "看大图的读屏名字。"
   },
@@ -5460,11 +5460,11 @@
       }
     }
   },
-  "composerHarness": "对话工具",
+  "composerHarness": "命令行工具",
   "@composerHarness": {
     "description": "新对话输入栏里切换 Claude Code 与 Antigravity 的按钮读屏名字。"
   },
-  "deviceDefaultHarness": "默认对话工具",
+  "deviceDefaultHarness": "默认命令行工具",
   "@deviceDefaultHarness": {
     "description": "设备设置页里选择这台设备新建对话默认用哪个命令行工具的一行标题。"
   },
@@ -5476,15 +5476,15 @@
   "@deviceThisDevice": {
     "description": "设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。"
   },
-  "deviceThisDeviceFooter": "闲置超时对这台设备上的所有工具生效，改了立即生效。",
+  "deviceThisDeviceFooter": "闲置超时适用于这台设备上的所有工具，修改后立即生效。",
   "@deviceThisDeviceFooter": {
     "description": "设备设置页「这台设备」一组下面的说明（连着时才有闲置超时一行）。"
   },
-  "deviceTools": "编程工具",
+  "deviceTools": "命令行工具",
   "@deviceTools": {
     "description": "设备设置页列出那台上各个命令行工具（Claude Code、Antigravity、Codex）的一组标题，每个工具一行，点进工具页。"
   },
-  "deviceToolsFooter": "点进一个工具，管理它的新对话默认、账号与额度和配置。",
+  "deviceToolsFooter": "点击工具可管理它的新对话默认设置、账号与额度以及配置。",
   "@deviceToolsFooter": {
     "description": "设备设置页「编程工具」一组下面的说明。"
   },
@@ -5514,7 +5514,7 @@
   "@claudecfgWorkspaceRules": {
     "description": "记忆页列规则文件时，选择工作区或全局规则目录一组的标题。"
   },
-  "claudecfgWorkspaceRulesFooter": "所选工作区的 {dir} 下的 .md 规则文件和 {files}。",
+  "claudecfgWorkspaceRulesFooter": "所选工作区中 {dir} 下的 .md 规则文件，以及 {files}。",
   "@claudecfgWorkspaceRulesFooter": {
     "description": "记忆页列规则文件（工具描述的 rule_files）时第二组的说明；files 是项目指令文件名（files.instructions，有 files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。",
     "placeholders": {
@@ -5580,7 +5580,7 @@
   "@claudecfgAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"
   },
-  "settingsBusySendMode": "回复中发新消息",
+  "settingsBusySendMode": "回复过程中发送新消息",
   "@settingsBusySendMode": {
     "description": "设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。"
   },
@@ -5648,7 +5648,7 @@
   "@claudecfgAgyProxyHTTPS": {
     "description": "沙箱代理 https 输入框标题。"
   },
-  "claudecfgAgyProxyBypass": "不走代理的地址",
+  "claudecfgAgyProxyBypass": "不使用代理的地址",
   "@claudecfgAgyProxyBypass": {
     "description": "沙箱代理 noProxy 输入框标题。"
   },
@@ -5720,15 +5720,15 @@
   "@claudecfgAgyPluginUninstall": {
     "description": "卸载插件确认框标题。"
   },
-  "claudecfgAgyHooks": "钩子",
+  "claudecfgAgyHooks": "Hook",
   "@claudecfgAgyHooks": {
     "description": "Antigravity 钩子管理页标题与入口。"
   },
-  "claudecfgAgyHooksLoadFailed": "读取钩子失败",
+  "claudecfgAgyHooksLoadFailed": "读取 hook 失败",
   "@claudecfgAgyHooksLoadFailed": {
     "description": "读取钩子失败标题。"
   },
-  "claudecfgAgyHooksFooter": "聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。",
+  "claudecfgAgyHooksFooter": "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。",
   "@claudecfgAgyHooksFooter": {
     "description": "钩子页底部说明；user、project 是用户级、项目级的钩子文件（工具描述的 files.hooks、files.project_hooks），缺一个时不显示这句。",
     "placeholders": {
@@ -5742,11 +5742,11 @@
       }
     }
   },
-  "claudecfgAgyHooksEmpty": "暂未配置钩子",
+  "claudecfgAgyHooksEmpty": "暂未配置 hook",
   "@claudecfgAgyHooksEmpty": {
     "description": "钩子列表为空时提示。"
   },
-  "claudecfgAgyHookAdd": "添加钩子",
+  "claudecfgAgyHookAdd": "添加 hook",
   "@claudecfgAgyHookAdd": {
     "description": "添加钩子按钮。"
   },
@@ -5816,7 +5816,7 @@
       }
     }
   },
-  "claudecfgAgySidecarsLoadFailed": "读取 Sidecars 失败",
+  "claudecfgAgySidecarsLoadFailed": "读取 Sidecar 服务失败",
   "@claudecfgAgySidecarsLoadFailed": {
     "description": "读取 Sidecars 失败标题。"
   },
@@ -5838,11 +5838,11 @@
   "@composerLaunch": {
     "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。"
   },
-  "composerLaunchAgentPlaceholder": "可选子代理名称",
+  "composerLaunchAgentPlaceholder": "子代理名称（选填）",
   "@composerLaunchAgentPlaceholder": {
     "description": "--agent 输入框占位。"
   },
-  "chatArtifactsCount": "产物 ({count})",
+  "chatArtifactsCount": "产物（{count}）",
   "@chatArtifactsCount": {
     "description": "聊天页顶栏对话菜单里打开对话产物页的一项，带产物个数。",
     "placeholders": {
@@ -5859,11 +5859,11 @@
   "@chatArtifactsEmpty": {
     "description": "对话产物页没有任何产物时的一行。"
   },
-  "chatArtifactsOther": "不能在这里预览的文件",
+  "chatArtifactsOther": "无法在此预览的文件",
   "@chatArtifactsOther": {
     "description": "对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
   },
-  "chatArtifactLoadFailed": "读不到这份产物：{reason}",
+  "chatArtifactLoadFailed": "无法读取该产物：{reason}",
   "@chatArtifactLoadFailed": {
     "description": "打开一份文档产物、正文没读到时页面中间的一行。reason 是出错原因。",
     "placeholders": {
@@ -5893,7 +5893,7 @@
   "@mcpTitle": {
     "description": "对话菜单里打开 MCP 面板的一项，也是面板的标题（只在 Claude Code 对话里有）。"
   },
-  "mcpSummary": "只对这个对话生效；要长期增删服务器，去「设置 → {device} → MCP 服务器」。",
+  "mcpSummary": "仅对此对话生效；如需长期添加或删除服务器，请前往「设置 → {device} → MCP 服务器」。",
   "@mcpSummary": {
     "description": "MCP 面板标题下的说明；device 是对话所在设备的名字（设置侧栏里那一项）。",
     "placeholders": {
@@ -5906,7 +5906,7 @@
   "@mcpLoading": {
     "description": "MCP 面板第一次读状态时（可能要先起 Claude Code，几秒）。"
   },
-  "mcpEmpty": "这个对话没有连着 MCP 服务器",
+  "mcpEmpty": "此对话未连接 MCP 服务器",
   "@mcpEmpty": {
     "description": "MCP 面板列表为空时。"
   },
@@ -5931,7 +5931,7 @@
       }
     }
   },
-  "mcpLoginStepOpened": "已在浏览器打开登录页（没打开就点下面的按钮）",
+  "mcpLoginStepOpened": "已在浏览器中打开登录页（如未打开，请点击下方按钮）",
   "@mcpLoginStepOpened": {
     "description": "MCP 登录视图的第一步。"
   },
@@ -5939,7 +5939,7 @@
   "@mcpLoginStepApprove": {
     "description": "MCP 登录视图的第二步。"
   },
-  "mcpLoginStepPaste": "浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里",
+  "mcpLoginStepPaste": "浏览器会跳转到以 localhost 开头的网址，页面打不开也没关系；复制地址栏中的完整网址并粘贴到这里",
   "@mcpLoginStepPaste": {
     "description": "MCP 登录视图的第三步。"
   },
@@ -5959,7 +5959,7 @@
   "@mcpLoginSubmit": {
     "description": "MCP 登录视图的主按钮：交回浏览器最后的网址。"
   },
-  "mcpLoginNoCallback": "在浏览器里登录完成后，回来点刷新",
+  "mcpLoginNoCallback": "在浏览器中完成登录后，返回此处点击「刷新」",
   "@mcpLoginNoCallback": {
     "description": "MCP 登录视图：不用粘贴网址的服务器（claude.ai 连接器）只说这一句。"
   },
@@ -5991,11 +5991,11 @@
   "@composerAllowAll": {
     "description": "对话权限菜单里可勾选的一项（工具描述的 allow_all）：只对当前对话放行全部工具。"
   },
-  "composerAllowAllHint": "只管这一个对话，不改设置",
+  "composerAllowAllHint": "仅对此对话生效，不修改设置",
   "@composerAllowAllHint": {
     "description": "「本对话全部放行」下面的副文字。"
   },
-  "composerAllowAllLocked": "设置里已是全部放行",
+  "composerAllowAllLocked": "设置中已全部放行",
   "@composerAllowAllLocked": {
     "description": "设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。"
   },
@@ -6043,7 +6043,7 @@
       }
     }
   },
-  "swarmTabOverview": "总览与成员 ({count})",
+  "swarmTabOverview": "总览与成员（{count}）",
   "@swarmTabOverview": {
     "description": "协同工作板看板的第一个页签：总览与成员，括号内为成员数。",
     "placeholders": {
@@ -6053,7 +6053,7 @@
       }
     }
   },
-  "swarmTabMessages": "消息板 ({count})",
+  "swarmTabMessages": "消息板（{count}）",
   "@swarmTabMessages": {
     "description": "协同工作板看板的第二个页签：消息板，括号内为帖子总数。",
     "placeholders": {
@@ -6093,7 +6093,7 @@
   "@swarmMembersEmpty": {
     "description": "协同工作板尚无成员时的空状态说明。"
   },
-  "swarmMemberStats": "{steps} 步 · {posts} 帖 · {unread} 未读",
+  "swarmMemberStats": "{steps} 步 · {posts} 帖 · {unread} 条未读",
   "@swarmMemberStats": {
     "description": "协同工作板成员行中的统计信息：步数、发帖数、未读数。",
     "placeholders": {
@@ -6111,7 +6111,7 @@
       }
     }
   },
-  "swarmEndedMembers": "已终止成员 ({count})",
+  "swarmEndedMembers": "已终止成员（{count}）",
   "@swarmEndedMembers": {
     "description": "协同工作板成员名册底部折叠已终止成员的行标题。",
     "placeholders": {
@@ -6311,7 +6311,7 @@
   "@dirPickerShortcutDefault": {
     "description": "目录选择器快捷入口的固定第一项：设备的默认工作目录。"
   },
-  "dirPickerShortcutHome": "家目录",
+  "dirPickerShortcutHome": "主目录",
   "@dirPickerShortcutHome": {
     "description": "目录选择器快捷入口的固定第二项：设备的家目录。"
   },
@@ -6347,11 +6347,11 @@
   "@dirPickerOfflineHint": {
     "description": "目录选择器连不上设备时列表区重试按钮下方的辅助提示。"
   },
-  "claudecfgHooksGlobalEnable": "启用全部钩子",
+  "claudecfgHooksGlobalEnable": "启用全部 hook",
   "@claudecfgHooksGlobalEnable": {
     "description": "钩子页顶部的全局启停开关标题（仅支持全局开关的工具显示）。"
   },
-  "claudecfgHooksGlobalEnableSummary": "关闭后暂停执行所有钩子，配置条目仍保留",
+  "claudecfgHooksGlobalEnableSummary": "关闭后暂停执行所有 hook，配置条目仍保留",
   "@claudecfgHooksGlobalEnableSummary": {
     "description": "钩子页顶部全局启停开关的说明。"
   },
@@ -6367,7 +6367,7 @@
   "@claudecfgPermAdvanced": {
     "description": "工具权限页的高级权限设置分组标题。"
   },
-  "claudecfgPermDisableBypass": "禁用跳过权限模式",
+  "claudecfgPermDisableBypass": "禁用完全放行模式",
   "@claudecfgPermDisableBypass": {
     "description": "工具权限页「禁用跳过权限模式」开关的标题。"
   },
@@ -6393,7 +6393,7 @@
       }
     }
   },
-  "claudecfgPermAdditionalDirsHint": "每行填写一个目录路径，留空保存可清空。",
+  "claudecfgPermAdditionalDirsHint": "每行填写一个目录路径，留空并保存即可清空。",
   "@claudecfgPermAdditionalDirsHint": {
     "description": "额外工作目录弹窗中输入框的说明。"
   },
@@ -6487,7 +6487,7 @@
   "@agentTreeOpen": {
     "description": "聊天页任务条直接打开多代理执行树看板时的读屏名字。"
   },
-  "agentTreeTabOverview": "总览与阶段 ({count})",
+  "agentTreeTabOverview": "总览与阶段（{count}）",
   "@agentTreeTabOverview": {
     "description": "执行树看板第一个页签：总览与阶段，括号内为节点数。",
     "placeholders": {
@@ -6497,7 +6497,7 @@
       }
     }
   },
-  "agentTreeTabMessages": "汇报与交接 ({count})",
+  "agentTreeTabMessages": "汇报与交接（{count}）",
   "@agentTreeTabMessages": {
     "description": "执行树看板第二个页签：汇报与交接，括号内为消息总数。",
     "placeholders": {
@@ -6575,7 +6575,7 @@
       }
     }
   },
-  "agentTreeTruncatedNote": "内容过长，仅展示截断后的部分。",
+  "agentTreeTruncatedNote": "内容过长，已截断显示。",
   "@agentTreeTruncatedNote": {
     "description": "单条消息全文超过上限仍被截断时的底部提示。"
   },

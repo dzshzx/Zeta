@@ -227,7 +227,7 @@ func TestFormatTurnDetail(t *testing.T) {
 			tokens:         full,
 			showCacheRead:  true,
 			showCacheWrite: false,
-			want:           "输入 27 · 缓存读 973 (97.3%) · 输出 1.2K",
+			want:           "输入 27 · 缓存读 973（97.3%） · 输出 1.2K",
 		},
 		{
 			name:           "zh cache write only",
@@ -243,7 +243,7 @@ func TestFormatTurnDetail(t *testing.T) {
 			tokens:         withWrite,
 			showCacheRead:  true,
 			showCacheWrite: true,
-			want:           "输入 200 · 缓存读 1.6K (80.0%) · 缓存写 200 · 输出 500",
+			want:           "输入 200 · 缓存读 1.6K（80.0%） · 缓存写 200 · 输出 500",
 		},
 		{
 			name:           "zh cache read zero this turn omits parens",

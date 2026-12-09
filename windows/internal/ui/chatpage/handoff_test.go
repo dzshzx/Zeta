@@ -19,7 +19,7 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	f.push(`"occupant":{"status":"busy","waiting_for":null,"hands_over":false,"app":"terminal","device":"work-pc"}`)
 	f.see(t, "对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲")
 	f.push(`"occupant":{"status":"idle","waiting_for":null,"hands_over":true,"app":"zeta-dev","local":true}`)
-	f.see(t, "对话正在本机的 Zeta 测试版中运行", "当前空闲。接管后原设备将停止运行，对话转至此设备继续。", "接管对话")
+	f.see(t, "对话正在本机的 Zeta 测试版中运行", "当前空闲。接管后原设备上的对话将停止运行，并转至此设备继续。", "接管对话")
 	if _, ok := f.tt.AccessByRole(ui.RoleTextField, "消息"); ok {
 		t.Error("输入栏还在")
 	}

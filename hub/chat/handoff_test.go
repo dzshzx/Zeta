@@ -69,7 +69,7 @@ func TestBuildHandoffCard(t *testing.T) {
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "terminal", Local: true}, false, "",
 			"对话正在本机终端中运行", "当前空闲。接管后对方将退出，对话转至 Zeta 继续。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "zeta-dev", Device: "Xiaomi 17"}, false, "",
-			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备将停止运行", "接管对话", true},
+			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备上的对话将停止运行", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("waiting"), WaitingFor: strPtr("Bash"), HandsOver: true}, false, "",
 			"对话正在别处运行", "正在等待确认：Bash。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "",

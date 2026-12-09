@@ -115,7 +115,7 @@ func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 	}, nil)
 
 	f.open(hubpicker.ModeNewChat, "/home/box/work")
-	uitest.See(t, f.tt, "默认目录", "家目录", "根目录", "a/app", "b/app", "zeta", "Zeta", "notes", "→ /mnt/data/notes")
+	uitest.See(t, f.tt, "默认目录", "主目录", "根目录", "a/app", "b/app", "zeta", "Zeta", "notes", "→ /mnt/data/notes")
 	uitest.NotSee(t, f.tt, ".git")
 
 	// 打开「显示隐藏文件夹」：不重新发请求，立即露出 .git

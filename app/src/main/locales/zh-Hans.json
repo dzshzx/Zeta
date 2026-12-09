@@ -72,7 +72,7 @@
   "@chatSettings": {
     "description": "聊天页右上角菜单：打开设置。"
   },
-  "chatEmptyGreeting": "有什么可以帮你？",
+  "chatEmptyGreeting": "开始新对话",
   "@chatEmptyGreeting": {
     "description": "新对话空白页的大标题。"
   },
@@ -298,7 +298,7 @@
   "@chatShare": {
     "description": "看图页的按钮。"
   },
-  "chatZoomActual": "原大",
+  "chatZoomActual": "原始大小",
   "@chatZoomActual": {
     "description": "看图页读屏报的缩放：原始大小。"
   },
@@ -454,7 +454,7 @@
       }
     }
   },
-  "chatCpuExplain": "{host}：{reading}\n\n统计整机所有进程的 CPU 占用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。",
+  "chatCpuExplain": "{host}：{reading}\n\n统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。",
   "@chatCpuExplain": {
     "description": "负载说明框的正文：host 是设备名，reading 是 chatCpuNotRead、chatCpuNoAccess 或 chatCpuUsage 之一。",
     "placeholders": {
@@ -478,7 +478,7 @@
   "@chatChatClosed": {
     "description": "子代理查看页：所在的对话已经不在了。"
   },
-  "chatConversationNotFound": "当前主机上找不到该会话",
+  "chatConversationNotFound": "当前设备上找不到该对话",
   "@chatConversationNotFound": {
     "description": "点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。"
   },
@@ -687,7 +687,7 @@
   "@chatNeedRoot": {
     "description": "聊天页：没有 root 时的标题，和「没有 Linux 环境」同一个说法。"
   },
-  "chatNeedRootBody": "要用 root 才能进手机上的 Linux 环境：在 root 管理器（KernelSU、SukiSU、Magisk）里给 Zeta 授权后重新检查，或连接远程设备。",
+  "chatNeedRootBody": "需要 root 权限才能进入手机上的 Linux 环境：请在 root 管理器（KernelSU、SukiSU、Magisk）中为 Zeta 授权后重新检查，或连接远程设备。",
   "@chatNeedRootBody": {
     "description": "聊天页：没有 root 时的说明，一句话。"
   },
@@ -703,7 +703,7 @@
   "@chatNoLinuxEnv": {
     "description": "聊天页：手机上还没装 Debian 时的标题。"
   },
-  "chatNoLinuxEnvBody": "Zeta 需在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。",
+  "chatNoLinuxEnvBody": "Zeta 需要在 Linux 环境中运行：请在手机上安装 Debian（约 1 GB）、在设置中指定已有的 Linux 环境，或连接远程设备。",
   "@chatNoLinuxEnvBody": {
     "description": "聊天页：手机上还没装 Debian 时的说明，一句话。"
   },
@@ -747,7 +747,7 @@
   "@composerAgyAllowAllSummary": {
     "description": "「本对话全部放行」下面的副文字。"
   },
-  "composerAgyAllowAllFromSettings": "设置里已是全部放行",
+  "composerAgyAllowAllFromSettings": "设置中已全部放行",
   "@composerAgyAllowAllFromSettings": {
     "description": "设置里的工具放行已是 always-proceed 时，「本对话全部放行」打勾且不可点，下面写这一句。"
   },
@@ -939,7 +939,7 @@
       }
     }
   },
-  "composerRegenerateOnly": "本轮回复将被重新生成的内容替换。",
+  "composerRegenerateOnly": "重新生成的内容将替换本轮回复。",
   "@composerRegenerateOnly": {
     "description": "重新生成确认框的说明：这是最后一轮。"
   },
@@ -1049,7 +1049,7 @@
   "@composerApprove": {
     "description": "计划对话框的批准按钮。"
   },
-  "composerQuestionTitle": "需要你的选择",
+  "composerQuestionTitle": "请选择",
   "@composerQuestionTitle": {
     "description": "Claude 一次问多个问题时对话框的标题。"
   },
@@ -1310,7 +1310,7 @@
       }
     }
   },
-  "composerContextUsageTokens": "上下文用量：{tokens} tokens",
+  "composerContextUsageTokens": "上下文用量：{tokens} token",
   "@composerContextUsageTokens": {
     "description": "输入栏上下文用量按钮的无障碍说明：不知道窗口多大时说用了多少 token。",
     "placeholders": {
@@ -1366,7 +1366,7 @@
   "@composerCost": {
     "description": "用量对话框的一行：本对话累计费用。"
   },
-  "composerCostPartialNote": "部分轮次未计费",
+  "composerCostPartialNote": "部分轮次的费用未计入",
   "@composerCostPartialNote": {
     "description": "用量对话框累计一节下的注：有的模型不知道价钱。"
   },
@@ -1412,7 +1412,7 @@
       }
     }
   },
-  "composerCompactAtPercent": "自动压缩 {tokens} ({percent}%)",
+  "composerCompactAtPercent": "自动压缩 {tokens}（{percent}%）",
   "@composerCompactAtPercent": {
     "description": "上下文一节：到多少 token 时自动压缩，占窗口百分之几。",
     "placeholders": {
@@ -1474,11 +1474,11 @@
   "@composerQuotaTitle": {
     "description": "用量对话框最上面一节的标题：订阅账号的用量额度。"
   },
-  "composerIsFolder": "这是一个文件夹",
+  "composerIsFolder": "这是文件夹",
   "@composerIsFolder": {
     "description": "引用路径：要的是文件，输入的却是文件夹。"
   },
-  "composerIsFileNotFolder": "这是一个文件，不是文件夹",
+  "composerIsFileNotFolder": "这是文件，不是文件夹",
   "@composerIsFileNotFolder": {
     "description": "引用文件夹：选的却是文件。"
   },
@@ -1530,7 +1530,7 @@
   "@composerAttachRef": {
     "description": "引用文件夹、路径对话框的确认按钮。"
   },
-  "composerBrowseFailed": "打不开这个目录（它不存在，或拿不到 root 权限）。返回上一层，或用系统文件选择器选。",
+  "composerBrowseFailed": "无法打开此目录（目录不存在，或未获得 root 权限）。请返回上一层，或使用系统文件选择器选择。",
   "@composerBrowseFailed": {
     "description": "引用文件夹：列不出这个目录的子文件夹。"
   },
@@ -2221,7 +2221,7 @@
       }
     }
   },
-  "sidebarLookupEmpty": "侧栏中无此对话（没有可显示的内容）",
+  "sidebarLookupEmpty": "该对话没有可显示的内容",
   "@sidebarLookupEmpty": {
     "description": "按会话 id 打开对话、而它没有可显示的内容时的提示。"
   },
@@ -2294,7 +2294,7 @@
   "@sidebarAllRunning": {
     "description": "多选删除时选中的都在进行中。"
   },
-  "sidebarRunningNotDeleted": "该对话正在进行中，未予删除",
+  "sidebarRunningNotDeleted": "该对话正在进行中，未删除",
   "@sidebarRunningNotDeleted": {
     "description": "删除确认框开着时对话开始进行了。"
   },
@@ -2337,7 +2337,7 @@
       }
     }
   },
-  "sidebarDeleteManySummary": "对话记录以及保存的工具结果、Subagent 记录等将一并删除，无法恢复。",
+  "sidebarDeleteManySummary": "对话记录以及保存的工具结果、子代理记录等将一并删除，无法恢复。",
   "@sidebarDeleteManySummary": {
     "description": "多选删除的确认框说明。"
   },
@@ -2422,7 +2422,7 @@
   "@scheduleOutcomeRunning": {
     "description": "定时任务一次运行的结果。"
   },
-  "scheduleOutcomeDone": "完成",
+  "scheduleOutcomeDone": "已完成",
   "@scheduleOutcomeDone": {
     "description": "定时任务一次运行的结果。"
   },
@@ -2438,7 +2438,7 @@
   "@scheduleOutcomeStopped": {
     "description": "定时任务一次运行的结果：用户叫停了。"
   },
-  "scheduleOutcomeInterrupted": "中途被中断",
+  "scheduleOutcomeInterrupted": "已中断",
   "@scheduleOutcomeInterrupted": {
     "description": "定时任务一次运行的结果：Zeta 在这一轮结束前被关掉了。"
   },
@@ -2455,7 +2455,7 @@
       }
     }
   },
-  "schedulePromptMissing": "请输入要交给 Zeta 执行的指令",
+  "schedulePromptMissing": "请输入要执行的指令",
   "@schedulePromptMissing": {
     "description": "定时任务不能保存的原因：没写指令。"
   },
@@ -2472,7 +2472,7 @@
   "@scheduleCwdNotAbsolute": {
     "description": "定时任务不能保存的原因：工作目录不是绝对路径。"
   },
-  "scheduleTimePassed": "所选时间已过期",
+  "scheduleTimePassed": "所选时间已过",
   "@scheduleTimePassed": {
     "description": "单次定时任务不能保存的原因：时间已过。"
   },
@@ -2773,7 +2773,7 @@
   "@coreStorageZetaFilesTitle": {
     "description": "存储页能清理的一类：发给 Claude 的文件在 Linux 环境里的副本。"
   },
-  "coreStorageZetaFilesWhat": "发送给 Zeta 的文件在 Linux 环境中的副本",
+  "coreStorageZetaFilesWhat": "对话中发送的文件在 Linux 环境中的副本",
   "@coreStorageZetaFilesWhat": {
     "description": "存储页确认框「删除：」后面：附件删什么。不带句号。"
   },
@@ -2785,7 +2785,7 @@
   "@coreStorageZetaHostsTitle": {
     "description": "存储页能清理的一类：后台对话里进程已结束的输出记录。"
   },
-  "coreStorageZetaHostsWhat": "后台对话输出记录中对应 Zeta 进程已结束的文件（对话内容保存在对话记录中，不受影响）",
+  "coreStorageZetaHostsWhat": "Zeta 进程已结束的后台对话输出记录（对话内容保存在对话记录中，不受影响）",
   "@coreStorageZetaHostsWhat": {
     "description": "存储页确认框「删除：」后面。不带句号。"
   },
@@ -2845,7 +2845,7 @@
   "@coreStorageClaudeImageCacheTitle": {
     "description": "存储页能清理的一类：Claude Code 为对话里的图片存的副本。"
   },
-  "coreStorageClaudeImageCacheWhat": "Claude Code 为对话图片保存的副本（~/.claude/image-cache），其自身启动时也会清理其他对话的缓存",
+  "coreStorageClaudeImageCacheWhat": "Claude Code 为对话图片保存的副本（~/.claude/image-cache），Claude Code 启动时也会自行清理其他对话的缓存",
   "@coreStorageClaudeImageCacheWhat": {
     "description": "存储页确认框「删除：」后面。不带句号。"
   },
@@ -3119,7 +3119,7 @@
   "@coreStatusWorking": {
     "description": "常驻通知的标题：有对话在跑。"
   },
-  "coreStatusHolding": "Zeta 对话保持中",
+  "coreStatusHolding": "Zeta 正在保持对话",
   "@coreStatusHolding": {
     "description": "常驻通知的标题：没有对话在跑，但会话还开着。"
   },
@@ -3639,7 +3639,7 @@
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
   },
-  "coreCwdNoticeLocal": "Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
+  "coreCwdNoticeLocal": "对话未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeLocal": {
     "description": "手机本机的工作目录进不去时聊天页上的提示。",
     "placeholders": {
@@ -3649,7 +3649,7 @@
       }
     }
   },
-  "coreCwdNoticeRemote": "Zeta 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
+  "coreCwdNoticeRemote": "对话未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeRemote": {
     "description": "远程设备上的工作目录进不去时聊天页上的提示。",
     "placeholders": {
@@ -3739,7 +3739,7 @@
       }
     }
   },
-  "coreAccountsOwnBusy": "当前仍有对话在进行（正在回答、等待确认或有后台任务），请等其结束后再切换",
+  "coreAccountsOwnBusy": "当前仍有对话在进行（回复中、等待确认或有后台任务），请等其结束后再切换",
   "@coreAccountsOwnBusy": {
     "description": "账号页：本机还有对话在进行，不能换账号或添加账号。 ¦"
   },
@@ -3747,7 +3747,7 @@
   "@coreAccountsBusy": {
     "description": "账号页：上一次切换或检查还在进行。 ¦"
   },
-  "coreAccountsLoggingIn": "正在登录中，请先完成或取消当前登录",
+  "coreAccountsLoggingIn": "正在登录，请先完成或取消当前登录",
   "@coreAccountsLoggingIn": {
     "description": "账号页：登录还没完时又点了切换。 ¦"
   },
@@ -4177,7 +4177,7 @@
   "@coreConvClosed": {
     "description": "对话已经关了还在发请求。 ¦"
   },
-  "coreConvHostLost": "与主机的连接已断开，正在重连",
+  "coreConvHostLost": "与设备的连接已断开，正在重连",
   "@coreConvHostLost": {
     "description": "对话请求发出时和设备的连接断着。 ¦"
   },
@@ -4271,7 +4271,7 @@
   "@setupRemoveNode": {
     "description": "卸载 Node.js 前的说明。"
   },
-  "setupRemoveApk": "删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。仅当 Java 为 Zeta 此前随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。",
+  "setupRemoveApk": "删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。Java 仅在当初由 Zeta 随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。",
   "@setupRemoveApk": {
     "description": "卸载 APK 分析工具前的说明。"
   },
@@ -4407,7 +4407,7 @@
   "@setupPitchApk": {
     "description": "可选工具 APK 分析的说明。"
   },
-  "setupHealth": "体检",
+  "setupHealth": "健康检查",
   "@setupHealth": {
     "description": "Linux 环境页一组的标题：检查和修复环境。"
   },
@@ -4473,7 +4473,7 @@
   "@setupFileBrowser": {
     "description": "Linux 环境页的一行：进文件浏览页。"
   },
-  "setupFileBrowserSummary": "浏览与预览文件，支持与手机互传导入导出",
+  "setupFileBrowserSummary": "浏览与预览文件，可与手机互相导入导出",
   "@setupFileBrowserSummary": {
     "description": "「文件浏览」的说明。"
   },
@@ -4836,7 +4836,7 @@
   "@setupLinuxFilesWorkDir": {
     "description": "文件浏览页右上角菜单项：跳到默认工作目录。"
   },
-  "setupLinuxFilesHome": "家目录",
+  "setupLinuxFilesHome": "主目录",
   "@setupLinuxFilesHome": {
     "description": "文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。"
   },
@@ -5087,7 +5087,7 @@
   "@setupClaudeConflictTitle": {
     "description": "编辑 CLAUDE.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。"
   },
-  "setupClaudeConflictSummary": "编辑期间该文件已被修改，可能是 Zeta 在对话中更新过。继续保存将用当前内容覆盖。",
+  "setupClaudeConflictSummary": "编辑期间该文件已被修改（可能是在对话中更新的）。继续保存将用当前内容覆盖。",
   "@setupClaudeConflictSummary": {
     "description": "文件冲突确认框的说明。"
   },
@@ -5400,7 +5400,7 @@
   "@setupSkillsInstalled": {
     "description": "导入 Skill 后告知框的标题。"
   },
-  "setupSkillsInstalledOn": "「{name}」已安装，Zeta 会按需调用。",
+  "setupSkillsInstalledOn": "「{name}」已安装，之后会在需要时调用。",
   "@setupSkillsInstalledOn": {
     "description": "导入 Skill 后告知框的说明。",
     "placeholders": {
@@ -5418,7 +5418,7 @@
       }
     }
   },
-  "setupSkillsNotSkill": "该文件夹中缺少 SKILL.md，Zeta 不会将其识别为 Skill。",
+  "setupSkillsNotSkill": "该文件夹中缺少 SKILL.md，不会被识别为 Skill。",
   "@setupSkillsNotSkill": {
     "description": "Skill 说明对话框：文件夹里没有 SKILL.md。"
   },
@@ -5509,15 +5509,15 @@
   "@setupSkillsShowDescription": {
     "description": "Skill 一行「更多」菜单里看说明的项。"
   },
-  "setupAgentsLoadFailed": "读取 Subagent 失败",
+  "setupAgentsLoadFailed": "读取 子代理 失败",
   "@setupAgentsLoadFailed": {
     "description": "Subagent 页读取出错时告知框的标题。"
   },
-  "setupAgentsNew": "新建 Subagent",
+  "setupAgentsNew": "新建 子代理",
   "@setupAgentsNew": {
     "description": "Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。"
   },
-  "setupAgentsDeleteTitle": "删除 Subagent",
+  "setupAgentsDeleteTitle": "删除 子代理",
   "@setupAgentsDeleteTitle": {
     "description": "删除 Subagent 确认框的标题。"
   },
@@ -5530,7 +5530,7 @@
       }
     }
   },
-  "setupAgentsCustom": "自定义 Subagent",
+  "setupAgentsCustom": "自定义 子代理",
   "@setupAgentsCustom": {
     "description": "Subagent 页自定义一组的标题；读到后由 setupGroupCount 带上个数。"
   },
@@ -5538,7 +5538,7 @@
   "@setupAgentsCustomFooter": {
     "description": "Subagent 页列表下面的说明。{dir} 为 Subagent 目录，{tool} 为命令行工具简称。"
   },
-  "setupAgentsNone": "暂无自定义 Subagent",
+  "setupAgentsNone": "暂无自定义 子代理",
   "@setupAgentsNone": {
     "description": "Subagent 列表是空的时的一行。"
   },
@@ -5576,7 +5576,7 @@
       }
     }
   },
-  "setupAgentsEdit": "编辑 Subagent",
+  "setupAgentsEdit": "编辑 子代理",
   "@setupAgentsEdit": {
     "description": "编辑 Subagent 页的标题。"
   },
@@ -5592,7 +5592,7 @@
   "@setupAgentsWhen": {
     "description": "编辑 Subagent 页「什么时候用」（description）一组的标题。"
   },
-  "setupAgentsWhenFooter": "Zeta 会依据此描述决定是否调用它，请写明其适用任务与专长。",
+  "setupAgentsWhenFooter": "主对话会依据此描述决定是否调用它，请写明其适用任务与专长。",
   "@setupAgentsWhenFooter": {
     "description": "「什么时候用」一组下面的说明。"
   },
@@ -5914,7 +5914,7 @@
   "@setupClaudeNoTools": {
     "description": "「工具」一组：服务器没有工具。"
   },
-  "setupToolPermSemantics": "规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。完全放行模式下，询问和拒绝依然生效。",
+  "setupToolPermSemantics": "规则按「拒绝 > 询问 > 允许」取最严格的一项，与规则粒度无关。完全放行模式下，询问和拒绝依然生效。",
   "@setupToolPermSemantics": {
     "description": "工具权限页顶部说明的第一句：规则的优先级（helper/tests/contract/code 固定的语义）。"
   },
@@ -6038,7 +6038,7 @@
   "@setupToolPermPhone": {
     "description": "工具权限页「手机工具」一组的标题。"
   },
-  "setupToolPermPhoneOff": "手机操作当前已关闭，Zeta 无法使用这些工具。",
+  "setupToolPermPhoneOff": "手机操作当前已关闭，这些工具不可用。",
   "@setupToolPermPhoneOff": {
     "description": "「手机工具」一组下面的说明：设置里手机操作关着。"
   },
@@ -6130,15 +6130,15 @@
       }
     }
   },
-  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
   "@setupRemoteAddFooter": {
     "description": "添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。"
   },
-  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
   "@setupRemoteAddFooterDirect": {
     "description": "添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。"
   },
-  "setupRemoteKeyFooter": "Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，导不出来。添加设备时会记下对方的主机指纹，之后只认这个指纹。",
+  "setupRemoteKeyFooter": "Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，无法导出。添加设备时会记下对方的主机指纹，之后只认这个指纹。",
   "@setupRemoteKeyFooter": {
     "description": "添加远程设备页「Zeta 直连用的密钥」一组下面的说明。"
   },
@@ -6201,7 +6201,7 @@
   "@setupRemoteTypeAddress": {
     "description": "添加远程设备页的一行和输入地址对话框的标题。"
   },
-  "setupRemoteTypeViaDebian": "经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令慢约 50 毫秒。{hint}",
+  "setupRemoteTypeViaDebian": "经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令约增加 50 毫秒延迟。{hint}",
   "@setupRemoteTypeViaDebian": {
     "description": "输入地址对话框的说明（经 Debian 连）；hint 是地址写法的提示。",
     "placeholders": {
@@ -6417,7 +6417,7 @@
   "@setupRemoteVia": {
     "description": "远程设备页的下拉：经手机 Debian 或 Zeta 直连。"
   },
-  "setupRemoteSwitching": "正在{via}连接…",
+  "setupRemoteSwitching": "正在切换为{via}…",
   "@setupRemoteSwitching": {
     "description": "「连接方式」下拉的说明：正在按新连法连；via 是连法的名字。",
     "placeholders": {
@@ -6446,7 +6446,7 @@
   "@setupRemoteFingerprint": {
     "description": "远程设备页的一行：记下的主机指纹。"
   },
-  "setupRemoteHome": "家目录",
+  "setupRemoteHome": "主目录",
   "@setupRemoteHome": {
     "description": "远程设备页的一行：那台的家目录。"
   },
@@ -6486,15 +6486,15 @@
   "@browserReload": {
     "description": "浏览器页刷新按钮的无障碍说明。"
   },
-  "browserEmpty": "尚未打开网页\nZeta 使用浏览器时，页面会显示在这里；你也可以在上方输入网址",
+  "browserEmpty": "尚未打开网页\n对话中使用浏览器时，页面会显示在这里；你也可以在上方输入网址",
   "@browserEmpty": {
     "description": "浏览器页没有网页时中间的两行字。"
   },
-  "browserUserControlling": "你正在操作，Zeta 等待中",
+  "browserUserControlling": "你正在操作，自动操作已暂停",
   "@browserUserControlling": {
     "description": "浏览器页下方的条：用户接管了页面，Claude 暂停。"
   },
-  "browserClaudeActing": "Zeta 正在操作：{action}",
+  "browserClaudeActing": "正在自动操作：{action}",
   "@browserClaudeActing": {
     "description": "浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。",
     "placeholders": {
@@ -6503,7 +6503,7 @@
       }
     }
   },
-  "browserHandBack": "交还 Zeta",
+  "browserHandBack": "交还控制",
   "@browserHandBack": {
     "description": "浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。"
   },
@@ -6631,7 +6631,7 @@
   "@assistantAnalyzed": {
     "description": "数字助理浮窗工作过程那一行：做完了，又没有思考和工具可数。"
   },
-  "assistantWaitingFor": "等待处理：{what}，请前往 Zeta 处理",
+  "assistantWaitingFor": "等待处理：{what}，请前往 Zeta 操作",
   "@assistantWaitingFor": {
     "description": "数字助理浮窗的状态行：对话在等用户确认；what 是在等什么。",
     "placeholders": {
@@ -6838,7 +6838,7 @@
   "@phoneToolShell": {
     "description": "设置「工具权限」页上手机工具 shell 的名字，手机宽度下一行要放得下。"
   },
-  "phoneToolDeviceState": "查看、切换 WLAN、蓝牙、亮度等",
+  "phoneToolDeviceState": "查看和调整 WLAN、蓝牙、亮度等",
   "@phoneToolDeviceState": {
     "description": "设置「工具权限」页上手机工具 device_state 的名字，手机宽度下一行要放得下。"
   },
@@ -7744,7 +7744,7 @@
   "@phoneAccessibilityRepeatedOffTitle": {
     "description": "通知标题：Zeta 的无障碍服务短时间内被关掉多次，不再自动加回。"
   },
-  "phoneAccessibilityRepeatedOffText": "Zeta 已停止自动开启，点此查看权限健康",
+  "phoneAccessibilityRepeatedOffText": "Zeta 已停止自动开启，点此查看权限健康页",
   "@phoneAccessibilityRepeatedOffText": {
     "description": "通知正文，接 phoneAccessibilityRepeatedOffTitle；点开到设置的「权限健康」页。"
   },
@@ -8086,7 +8086,7 @@
   "@settingsPermA11yNoRoot": {
     "description": "无障碍服务一项的说明（没有 root、没开时）。"
   },
-  "settingsPermBatterySummary": "长时间息屏时不被系统限制",
+  "settingsPermBatterySummary": "长时间熄屏时不受系统限制",
   "@settingsPermBatterySummary": {
     "description": "后台运行一项的说明。"
   },
@@ -8126,7 +8126,7 @@
   "@settingsPermAutoStartOff": {
     "description": "自启动一项的说明（未允许时）。"
   },
-  "settingsPermMicSummary": "按住发送键进行语音输入时使用",
+  "settingsPermMicSummary": "按住发送键语音输入时使用",
   "@settingsPermMicSummary": {
     "description": "麦克风一项的说明。"
   },
@@ -8238,7 +8238,7 @@
   "@settingsAssistantNoLog": {
     "description": "诊断页数字助理一组下面的说明：读不到 LSPosed 模块的日志。"
   },
-  "settingsAssistantEnableModule": "如需长按电源键唤起 Zeta，请在 LSPosed 中启用本应用（{packageName}）模块，作用域勾选「系统框架」，然后重启手机。当前尚无记录，可能尚未启用或未重启。",
+  "settingsAssistantEnableModule": "如需长按电源键唤起 Zeta，请在 LSPosed 中启用 Zeta 模块（{packageName}），作用域勾选「系统框架」，然后重启手机。目前没有模块日志，可能尚未启用模块或尚未重启。",
   "@settingsAssistantEnableModule": {
     "description": "诊断页数字助理一组下面的说明：模块还没有记录时说怎么启用。{packageName} 是本包的包名。"
   },
@@ -8290,7 +8290,7 @@
   "@settingsStorageCleanupPeriod": {
     "description": "存储页 Claude Code 一组的一行：Claude Code 的 cleanupPeriodDays。"
   },
-  "settingsStorageNeedsLinux": "需先配置好 Linux 环境后才能查看",
+  "settingsStorageNeedsLinux": "配置好 Linux 环境后才能查看",
   "@settingsStorageNeedsLinux": {
     "description": "存储页 Linux 一侧的行在环境没就绪时的说明。"
   },
@@ -8367,11 +8367,11 @@
   "@settingsStorageArchived": {
     "description": "存储页一个会话的说明：已归档。"
   },
-  "settingsHostConfigFooter": "此处修改的是该设备上 {tool} 的配置（{dir}），终端中的 {command} 同样生效。",
+  "settingsHostConfigFooter": "此处修改的是该设备上 {tool} 的配置（{dir}），在终端中运行 {command} 时同样生效。",
   "@settingsHostConfigFooter": {
     "description": "设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。"
   },
-  "settingsHostLinuxFooter": "手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。",
+  "settingsHostLinuxFooter": "手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件、SSH 服务，以及它们的版本和登录状态。",
   "@settingsHostLinuxFooter": {
     "description": "手机的设备页「设备」一组下面的说明。"
   },
@@ -8391,7 +8391,7 @@
   "@settingsHostMcpServers": {
     "description": "设备页的一行。"
   },
-  "settingsHostSubagents": "Subagent",
+  "settingsHostSubagents": "子代理",
   "@settingsHostSubagents": {
     "description": "设备页的一行：Claude Code 的子代理。"
   },
@@ -8423,11 +8423,11 @@
   "@settingsBackupMachinePhoneDisplay": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
-  "settingsBackupMachineUpdateDevManifest": "测试版调试应用内更新使用的清单地址，仅对当次测试有效",
+  "settingsBackupMachineUpdateDevManifest": "调试测试版应用内更新时使用的清单地址，仅对当次测试有效",
   "@settingsBackupMachineUpdateDevManifest": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
-  "settingsBackupMachineUpdateDevCert": "测试版调试应用内更新使用的信任证书，仅对当次测试有效",
+  "settingsBackupMachineUpdateDevCert": "调试测试版应用内更新时使用的信任证书，仅对当次测试有效",
   "@settingsBackupMachineUpdateDevCert": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
@@ -8439,7 +8439,7 @@
   "@settingsBackupMachineAlarms": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
-  "settingsBackupKeepScreenOn": "对话进行中保持屏幕常亮",
+  "settingsBackupKeepScreenOn": "对话中保持屏幕常亮",
   "@settingsBackupKeepScreenOn": {
     "description": "备份确认清单里的设置项名。"
   },
@@ -8753,11 +8753,11 @@
   "@settingsBackupHubNotReady": {
     "description": "导入设置时负责写入的 Zeta 中枢还没接上的提示。"
   },
-  "settingsBackupHubFailed": "没能写入 Zeta 中枢，本机设置未作改动，请再导入一次",
+  "settingsBackupHubFailed": "未能写入 Zeta 中枢，本机设置未作改动，请再导入一次",
   "@settingsBackupHubFailed": {
     "description": "导入设置时写入 Zeta 中枢的那一段没写成的提示；本机部分还没写。"
   },
-  "settingsBackupLocalFailed": "Zeta 中枢里的设置已导入，本机设置没写成，请再导入一次",
+  "settingsBackupLocalFailed": "Zeta 中枢里的设置已导入，本机设置写入失败，请再导入一次",
   "@settingsBackupLocalFailed": {
     "description": "导入设置时中枢部分已写成、手机本机部分没写成的提示。"
   },
@@ -8935,7 +8935,7 @@
       }
     }
   },
-  "notifyListFooter": "当选定应用收到通知时，在后台新建对话执行指令，完成后发送通知。",
+  "notifyListFooter": "选定的应用收到通知时，在后台新建对话执行指令，完成后发送通知。",
   "@notifyListFooter": {
     "description": "「通知触发」页规则列表下面的说明。"
   },
@@ -8987,7 +8987,7 @@
   "@notifyListenerMissing": {
     "description": "「通知触发」页顶上的提示行标题。"
   },
-  "notifyListenerMissingSummary": "规则不会触发。",
+  "notifyListenerMissingSummary": "规则不会触发",
   "@notifyListenerMissingSummary": {
     "description": "「通知触发」页顶上提示行的说明。"
   },
@@ -9169,7 +9169,7 @@
       }
     }
   },
-  "notifyRunFooter": "外部通知可能被用于诱导 Zeta，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。",
+  "notifyRunFooter": "外部通知可能含有诱导性的文字，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。",
   "@notifyRunFooter": {
     "description": "「运行方式」一组下面的说明。"
   },
@@ -9242,7 +9242,7 @@
   "@notifyNoAppFoundHint": {
     "description": "选应用页搜索没有结果那一行的说明，下面一行就是「手动输入包名」。"
   },
-  "settingsScheduleListFooter": "到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接下达，例如「每天早上 8 点汇总通知和日程」。",
+  "settingsScheduleListFooter": "到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接布置定时任务，例如「每天早上 8 点汇总通知和日程」。",
   "@settingsScheduleListFooter": {
     "description": "定时任务列表页一组下面的说明。"
   },
@@ -9381,11 +9381,11 @@
       }
     }
   },
-  "settingsScheduleStartDate": "从哪天开始",
+  "settingsScheduleStartDate": "开始日期",
   "@settingsScheduleStartDate": {
     "description": "间隔任务选开始日期的那一行。"
   },
-  "settingsScheduleStartTime": "从几点开始",
+  "settingsScheduleStartTime": "开始时间",
   "@settingsScheduleStartTime": {
     "description": "间隔任务选开始时刻的那一行。"
   },
@@ -9393,7 +9393,7 @@
   "@settingsScheduleRunGroup": {
     "description": "编辑定时任务页一组的标题：工作目录、模型、权限模式、开不开新对话。"
   },
-  "settingsScheduleRunFooter": "后台运行时无人值守。默认的「自动判断」由 Zeta 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。",
+  "settingsScheduleRunFooter": "后台运行时无人值守。默认的「自动判断」由命令行工具自行判断每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。",
   "@settingsScheduleRunFooter": {
     "description": "「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。"
   },
@@ -9418,7 +9418,7 @@
   "@settingsScheduleNewSessionOff": {
     "description": "「每次开新对话」关着时的摘要。"
   },
-  "settingsScheduleSkippedBusy": "上一次尚未运行完成",
+  "settingsScheduleSkippedBusy": "上一次运行尚未完成",
   "@settingsScheduleSkippedBusy": {
     "description": "运行记录里「跳过了 N 次」的原因。"
   },
@@ -9494,7 +9494,7 @@
   "@settingsScheduleOnlyOnChangeOff": {
     "description": "「只在有变化时提醒」关着时的摘要。"
   },
-  "settingsScheduleOnlyOnChangeFooter": "开启后，Zeta 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。",
+  "settingsScheduleOnlyOnChangeFooter": "开启后，每次运行完成时由命令行工具判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。",
   "@settingsScheduleOnlyOnChangeFooter": {
     "description": "「提醒」一组下面的说明。"
   },
@@ -9594,7 +9594,7 @@
       }
     }
   },
-  "diagStderrUnavailable": "无法进入环境时，无法查看对话进程的日志",
+  "diagStderrUnavailable": "Linux 环境不可用，无法查看对话进程的日志",
   "@diagStderrUnavailable": {
     "description": "Linux 环境不可用时「对话进程的错误输出」一组里的说明。"
   },
@@ -9781,7 +9781,7 @@
   "@diagHubTitle": {
     "description": "诊断页「zeta-hub 子进程」一组的标题。"
   },
-  "diagHubFooter": "{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}",
+  "diagHubFooter": "{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数在 Zeta 重启后继续累计，最近 {count} 次保留完整记录。}}",
   "@diagHubFooter": {
     "description": "「zeta-hub 子进程」一组下面的说明（还没有记录时）。",
     "placeholders": {
@@ -9790,7 +9790,7 @@
       }
     }
   },
-  "diagHubFooterSince": "{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}",
+  "diagHubFooterSince": "{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计（Zeta 重启后继续累计），最近 {count} 次保留完整记录。}}",
   "@diagHubFooterSince": {
     "description": "「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。",
     "placeholders": {
@@ -9810,7 +9810,7 @@
   "@diagHubFailures": {
     "description": "「zeta-hub 子进程」一组里连续启动失败次数那一行（子进程稳定运行过一次就归零）。"
   },
-  "hubStartFailed": "{count, plural, other {Zeta 中枢没能启动（连续第 {count} 次）：{reason}}}",
+  "hubStartFailed": "{count, plural, other {Zeta 中枢启动失败（连续第 {count} 次）：{reason}}}",
   "@hubStartFailed": {
     "description": "zeta-hub 子进程启动即失败（起不来、握手不成、起来很快又退出）时弹出的提示；reason 是退出原因。",
     "placeholders": {
@@ -9868,7 +9868,7 @@
   "@diagHubKindZeta": {
     "description": "退出原因：输出断了或握手不成，Zeta 结束了它。"
   },
-  "diagHubKindUnknown": "已退出（没拿到退出码）",
+  "diagHubKindUnknown": "已退出（未获取到退出码）",
   "@diagHubKindUnknown": {
     "description": "退出原因：没拿到退出码。"
   },
@@ -9893,7 +9893,7 @@
   "@diagHubExitTime": {
     "description": "退出详情页的一行。"
   },
-  "diagHubExitCause": "怎么结束的",
+  "diagHubExitCause": "结束方式",
   "@diagHubExitCause": {
     "description": "退出详情页的一行：被信号结束、Go 崩溃等。"
   },
@@ -9909,7 +9909,7 @@
   "@diagHubExitPhase": {
     "description": "退出详情页的一行：启动中退出时显示。"
   },
-  "diagHubExitReason": "最后一句输出",
+  "diagHubExitReason": "最后一行输出",
   "@diagHubExitReason": {
     "description": "退出详情页的一行：标准错误里崩溃那一行或最后一行。"
   },
@@ -10169,7 +10169,7 @@
   "@settingsHomeAutoLoadImages": {
     "description": "设置首页的开关：回答里的网络图片自动取来显示，关着时点一下才取。"
   },
-  "settingsHomeAutoRead": "回答自动朗读",
+  "settingsHomeAutoRead": "自动朗读回答",
   "@settingsHomeAutoRead": {
     "description": "设置首页的开关：一轮回答完了用系统朗读引擎念出来。"
   },
@@ -10496,7 +10496,7 @@
       }
     }
   },
-  "settingsDefaultsEffortFooterPending": "此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。",
+  "settingsDefaultsEffortFooterPending": "此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。",
   "@settingsDefaultsEffortFooterPending": {
     "description": "默认思考强度页下面的说明，还没拿到模型清单时多一句（工具没有对应终端命令时）。{tool} 为命令行工具的名字。",
     "placeholders": {
@@ -10505,7 +10505,7 @@
       }
     }
   },
-  "settingsDefaultsEffortFooterPendingWithCommand": "此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。",
+  "settingsDefaultsEffortFooterPendingWithCommand": "此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。",
   "@settingsDefaultsEffortFooterPendingWithCommand": {
     "description": "默认思考强度页下面的说明，还没拿到模型清单时多一句（工具有对应的终端命令时）。{command} 为终端里的命令，{tool} 为命令行工具的名字。",
     "placeholders": {
@@ -10706,7 +10706,7 @@
   "@aboutBundled": {
     "description": "「开源许可」页上手写条目那一组的标题。"
   },
-  "aboutBundledFooter": "不在依赖库里的：改写自其他项目的代码、字体、原生库和 zeta-helper 里的代码。",
+  "aboutBundledFooter": "依赖库以外的组件：改写自其他项目的代码、字体、原生库，以及 zeta-helper 中的代码。",
   "@aboutBundledFooter": {
     "description": "「开源许可」页手写条目那一组下面的说明。"
   },
@@ -10735,7 +10735,7 @@
   "@aboutIncludes": {
     "description": "组件页里它包含的各部分那一组的标题。"
   },
-  "aboutRepoFiles": "仓里的文件",
+  "aboutRepoFiles": "仓库中的文件",
   "@aboutRepoFiles": {
     "description": "组件页里列出 Zeta 仓里哪些文件来自它的那一组标题。"
   },
@@ -10811,7 +10811,7 @@
   "@updateCurrentVersion": {
     "description": "「版本更新」页上现在装着的版本一行。"
   },
-  "updateInstallNote": "下载后会校验文件大小、sha256 与签名，若不匹配则立即删除。安装新版本会关闭 Zeta 界面，进行中的对话仍会继续运行完成；若有手机操作正在执行，会等待当前步骤结束后再安装。具备 root 权限时将直接安装并在完成后自动重启应用；无 root 权限时则交由系统安装程序确认。",
+  "updateInstallNote": "下载后会校验文件大小、SHA-256 与签名，若不匹配则立即删除。安装新版本会关闭 Zeta 界面，进行中的对话会继续运行直至完成；若有手机操作正在执行，会等待当前步骤结束后再安装。具备 root 权限时将直接安装并在完成后自动重启应用；无 root 权限时则交由系统安装程序确认。",
   "@updateInstallNote": {
     "description": "「版本更新」页新版本那一行下面的说明。"
   },
@@ -10823,7 +10823,7 @@
   "@updateDownloading": {
     "description": "新版本一行的说明：已下载 / 总大小（已格式化的大小）。"
   },
-  "updateVerifying": "正在校验大小、sha256 和签名",
+  "updateVerifying": "正在校验大小、SHA-256 和签名",
   "@updateVerifying": {
     "description": "新版本一行的说明：下完在核对。"
   },
@@ -10851,7 +10851,7 @@
   "@updateActionUpdate": {
     "description": "新版本一行右边的胶囊按钮：开始下载（地方只够两个汉字、一个短词）。"
   },
-  "updateActionVerify": "核对",
+  "updateActionVerify": "校验",
   "@updateActionVerify": {
     "description": "胶囊按钮：正在核对（不能点）。"
   },
@@ -10931,7 +10931,7 @@
   "@updateDownloadTooSmall": {
     "description": "下载失败的原因。"
   },
-  "updateDownloadBadHash": "从 {host} 下载的文件 sha256 与清单不一致，已删除",
+  "updateDownloadBadHash": "从 {host} 下载的文件 SHA-256 与清单不一致，已删除",
   "@updateDownloadBadHash": {
     "description": "下载失败的原因。"
   },
@@ -11185,7 +11185,7 @@
   "@thirdPartyRustStd": {
     "description": "开源许可页 › RaTeX 原生库里的 Rust 代码：Rust 标准库那一项的名字。"
   },
-  "thirdPartyMygoNote": "zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言出字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+  "thirdPartyMygoNote": "zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言输出文字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
   "@thirdPartyMygoNote": {
     "description": "开源许可页 mygo 一条的说明：它是什么、在 APK 的哪里。"
   },
@@ -11241,7 +11241,7 @@
   "@thirdPartyXImageNote": {
     "description": "开源许可页 golang.org/x/image 一条的说明。"
   },
-  "thirdPartyCouiNote": "长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。",
+  "thirdPartyCouiNote": "长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。",
   "@thirdPartyCouiNote": {
     "description": "开源许可页 COUI 2 一条的说明。"
   },
@@ -11262,7 +11262,7 @@
       }
     }
   },
-  "thirdPartyKatexNote": "RaTeX {version} 排公式用的字体，随它的 AAR 打进 assets/fonts/（{count} 个 KaTeX_*.ttf），未修改。",
+  "thirdPartyKatexNote": "RaTeX {version} 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（{count} 个 KaTeX_*.ttf），未修改。",
   "@thirdPartyKatexNote": {
     "description": "开源许可页 KaTeX 字体一条的说明：count 是字体文件数。",
     "placeholders": {
@@ -11278,7 +11278,7 @@
   "@thirdPartyRatexRust": {
     "description": "开源许可页一条的名字：RaTeX 原生库静态链接的 Rust 标准库和 crate。"
   },
-  "thirdPartyRatexRustNote": "RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见 RaTeX Android 一条）。",
+  "thirdPartyRatexRustNote": "RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见「RaTeX Android」条目）。",
   "@thirdPartyRatexRustNote": {
     "description": "开源许可页 RaTeX 原生库里的 Rust 代码一条的说明。"
   },
@@ -11286,7 +11286,7 @@
   "@thirdPartyGoStd": {
     "description": "开源许可页一条的名字：Go 程序静态链接的标准库和运行时。"
   },
-  "thirdPartyGoStdNote": "zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。",
+  "thirdPartyGoStdNote": "zeta-helper 是 Go 程序，编译为 linux 的 arm64、amd64 两个版本，打包进 assets/zeta-helper/；共用中枢 zeta-hub 同样是 Go 程序，编译为 android/arm64 版本，打包进 lib/arm64-v8a/libzeta_hub.so。两者都静态链接 Go 标准库和运行时。",
   "@thirdPartyGoStdNote": {
     "description": "开源许可页 Go 标准库与运行时一条的说明。"
   },
@@ -11379,7 +11379,7 @@
       }
     }
   },
-  "setupImageAllocated": "实际占用手机",
+  "setupImageAllocated": "手机实际占用",
   "@setupImageAllocated": {
     "description": "「镜像」一组的一行：镜像文件实际占了手机多少存储。"
   },
@@ -11672,7 +11672,7 @@
   "@settingsHostDefaultHarnessSummary": {
     "description": "设备设置页“新对话默认工具”下面的说明。"
   },
-  "settingsHostHarnesses": "编程工具",
+  "settingsHostHarnesses": "命令行工具",
   "@settingsHostHarnesses": {
     "description": "设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。"
   },
@@ -11908,23 +11908,23 @@
   "@setupAgyPluginUninstall": {
     "description": "卸载插件确认框标题。"
   },
-  "setupAgyHooksTitle": "钩子",
+  "setupAgyHooksTitle": "Hook",
   "@setupAgyHooksTitle": {
     "description": "Antigravity 钩子管理页标题与入口。"
   },
-  "setupAgyHooksLoadFailed": "读取钩子失败",
+  "setupAgyHooksLoadFailed": "读取 hook 失败",
   "@setupAgyHooksLoadFailed": {
     "description": "读取钩子失败提示。"
   },
-  "setupAgyHooksFooter": "聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。",
+  "setupAgyHooksFooter": "汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。",
   "@setupAgyHooksFooter": {
     "description": "钩子管理页底部说明。{user}、{project} 为用户级、项目级钩子文件。"
   },
-  "setupAgyHooksEmpty": "暂未配置钩子",
+  "setupAgyHooksEmpty": "暂未配置 hook",
   "@setupAgyHooksEmpty": {
     "description": "钩子列表为空时提示。"
   },
-  "setupAgyHookAdd": "添加钩子",
+  "setupAgyHookAdd": "添加 hook",
   "@setupAgyHookAdd": {
     "description": "添加钩子按钮。"
   },
@@ -11972,7 +11972,7 @@
   "@setupAgyHookOptionalHint": {
     "description": "钩子编辑弹窗：可选字段占位提示。"
   },
-  "setupAgySidecarsLoadFailed": "读取 Sidecars 失败",
+  "setupAgySidecarsLoadFailed": "读取 Sidecar 服务失败",
   "@setupAgySidecarsLoadFailed": {
     "description": "读取 Sidecars 失败提示。"
   },
@@ -11988,11 +11988,11 @@
   "@composerLaunch": {
     "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。"
   },
-  "composerLaunchAgentPlaceholder": "可选，Subagent 名称",
+  "composerLaunchAgentPlaceholder": "子代理名称（选填）",
   "@composerLaunchAgentPlaceholder": {
     "description": "启动选项弹窗里 --agent 输入框的占位。"
   },
-  "chatArtifactsCount": "产物 ({count})",
+  "chatArtifactsCount": "产物（{count}）",
   "@chatArtifactsCount": {
     "description": "聊天页「更多」菜单里打开对话产物页的一项，带产物个数。",
     "placeholders": {
@@ -12013,7 +12013,7 @@
   "@chatArtifactsOther": {
     "description": "对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
   },
-  "chatArtifactLoadFailed": "读不到这份产物",
+  "chatArtifactLoadFailed": "读取产物失败",
   "@chatArtifactLoadFailed": {
     "description": "打开一份文档产物、正文没读到时页面中间的一行。"
   },
@@ -12034,7 +12034,7 @@
   "@composerClaudeLaunchTitle": {
     "description": "新对话启动选项弹窗的标题。{tool} 为工具显示名。"
   },
-  "composerLaunchAgent": "Subagent（--agent）",
+  "composerLaunchAgent": "子代理（--agent）",
   "@composerLaunchAgent": {
     "description": "启动选项弹窗里 --agent 输入框上的标题。Subagent 和设置页的叫法一致。"
   },
@@ -12054,11 +12054,11 @@
   "@chatMcpRefresh": {
     "description": "MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
   },
-  "chatMcpHint": "只对这个对话生效。要长期增删服务器，去设置里这台设备的工具配置 › MCP 服务器。",
+  "chatMcpHint": "仅对此对话生效。如需长期增删服务器，请前往设置中该设备的「工具配置 › MCP 服务器」。",
   "@chatMcpHint": {
     "description": "MCP 服务器面板标题下的说明。"
   },
-  "chatMcpEmpty": "这个对话没有连着 MCP 服务器",
+  "chatMcpEmpty": "此对话未连接 MCP 服务器",
   "@chatMcpEmpty": {
     "description": "MCP 服务器面板：一台服务器也没有时。"
   },
@@ -12087,7 +12087,7 @@
       }
     }
   },
-  "chatMcpLoginStep1": "已在浏览器打开登录页（没打开就点下面的按钮）",
+  "chatMcpLoginStep1": "已在浏览器中打开登录页（如未打开，请点击下方按钮）",
   "@chatMcpLoginStep1": {
     "description": "MCP 登录视图的第一步说明。"
   },
@@ -12095,11 +12095,11 @@
   "@chatMcpLoginStep2": {
     "description": "MCP 登录视图的第二步说明。"
   },
-  "chatMcpLoginStep3": "浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里",
+  "chatMcpLoginStep3": "浏览器会跳转到以 localhost 开头的网址，页面打不开也没关系；复制地址栏中的完整网址并粘贴到这里",
   "@chatMcpLoginStep3": {
     "description": "MCP 登录视图的第三步说明：把 OAuth 回调网址粘回来。"
   },
-  "chatMcpLoginNoCallback": "在浏览器里登录完成后，回来点刷新",
+  "chatMcpLoginNoCallback": "在浏览器中完成登录后，返回此处点击「刷新」",
   "@chatMcpLoginNoCallback": {
     "description": "MCP 登录视图：不用粘贴网址的登录（claude.ai 连接器）时唯一的说明。"
   },
@@ -12307,7 +12307,7 @@
   "@setupRemoteTrustUnknownTitle": {
     "description": "Debian 的 known_hosts 中没有该主机记录时的确认弹窗标题。"
   },
-  "setupRemoteTrustUnknownSummary": "Debian 的 known_hosts 中没有「{target}」的记录。\n当前主机指纹：{fingerprint}\n确认这是您要连接的主机后再继续。",
+  "setupRemoteTrustUnknownSummary": "Debian 的 known_hosts 中没有「{target}」的记录。\n当前主机指纹：{fingerprint}\n确认这是你要连接的主机后再继续。",
   "@setupRemoteTrustUnknownSummary": {
     "description": "known_hosts 无记录时的弹窗说明。",
     "placeholders": {
@@ -12379,7 +12379,7 @@
   "@tasksSwarmRemoteShort": {
     "description": "成员分布在多台设备上的协同工作板，在后台任务页入口和聊天页任务条里的简短说明。"
   },
-  "swarmTabOverview": "总览与成员 ({count})",
+  "swarmTabOverview": "总览与成员（{count}）",
   "@swarmTabOverview": {
     "description": "协同工作板页签：总览与成员（带成员数）。",
     "placeholders": {
@@ -12388,7 +12388,7 @@
       }
     }
   },
-  "swarmTabFeed": "消息 ({count})",
+  "swarmTabFeed": "消息（{count}）",
   "@swarmTabFeed": {
     "description": "协同工作板页签：成员发的消息（带帖子总数）。",
     "placeholders": {
@@ -12444,7 +12444,7 @@
       }
     }
   },
-  "swarmTerminatedGroup": "已终止成员 ({count})",
+  "swarmTerminatedGroup": "已终止成员（{count}）",
   "@swarmTerminatedGroup": {
     "description": "成员名册底部折叠的已终止成员分组标题。",
     "placeholders": {
@@ -12545,7 +12545,7 @@
   "@dirPickerShortcutDefault": {
     "description": "远程目录选择器快捷入口：设备默认工作目录。"
   },
-  "dirPickerShortcutHome": "家目录",
+  "dirPickerShortcutHome": "主目录",
   "@dirPickerShortcutHome": {
     "description": "远程目录选择器快捷入口：设备用户的家目录。"
   },
@@ -12585,7 +12585,7 @@
   "@dirPickerUncheckedTitle": {
     "description": "修改默认工作目录时连不上或未连接设备，询问是否仍然保存的确认框标题。"
   },
-  "dirPickerUncheckedMessage": "无法连接「{device}」，暂时无法确认 {path} 是否可访问：{reason}。",
+  "dirPickerUncheckedMessage": "无法连接「{device}」（{reason}），暂时无法确认 {path} 是否可访问。",
   "@dirPickerUncheckedMessage": {
     "description": "修改默认工作目录时连不上设备的确认框正文。",
     "placeholders": {
@@ -12656,7 +12656,7 @@
   "@setupPhoneMcpEntrySummary": {
     "description": "主机设置页里「手机工具（zeta-phone-use）」入口行的副标题说明。"
   },
-  "setupPhoneMcpLoadFailed": "读不到手机工具安装状态",
+  "setupPhoneMcpLoadFailed": "读取手机工具安装状态失败",
   "@setupPhoneMcpLoadFailed": {
     "description": "主机级手机工具 MCP 页读取 config.phone_mcp.status 失败时的错误行标题。"
   },
@@ -12797,11 +12797,11 @@
   "@settingsPhoneMcpFooter": {
     "description": "手机操作页里各设备 MCP 安装分组的底部说明。"
   },
-  "setupAgyHooksGlobalEnable": "启用钩子",
+  "setupAgyHooksGlobalEnable": "启用 hook",
   "@setupAgyHooksGlobalEnable": {
     "description": "仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。"
   },
-  "setupAgyHooksGlobalEnableSummary": "关闭后将停用所有已配置的钩子",
+  "setupAgyHooksGlobalEnableSummary": "关闭后将停用所有已配置的 hook",
   "@setupAgyHooksGlobalEnableSummary": {
     "description": "钩子页顶部全局启停开关的说明。"
   },
@@ -12842,7 +12842,7 @@
   "@setupToolPermAutoModeTitle": {
     "description": "配置顶层 autoMode 规则集的设置项标题与编辑弹窗标题。"
   },
-  "setupToolPermAutoModeSummary": "配置自动判断模式（autoMode）的放行、环境与拒绝规则",
+  "setupToolPermAutoModeSummary": "配置自动判断模式（autoMode）的允许、环境与拒绝规则",
   "@setupToolPermAutoModeSummary": {
     "description": "尚未配置 autoMode 规则集时的说明文字。"
   },
@@ -12972,7 +12972,7 @@
   "@agentTreeTabOverview": {
     "description": "多代理执行树看板第一个页签标题：总览与阶段。"
   },
-  "agentTreeTabMessages": "汇报与交接 ({count})",
+  "agentTreeTabMessages": "汇报与交接（{count}）",
   "@agentTreeTabMessages": {
     "description": "多代理执行树看板第二个页签标题：汇报与交接（带消息数）。",
     "placeholders": {
