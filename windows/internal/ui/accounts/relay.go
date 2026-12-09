@@ -141,33 +141,37 @@ func (p *Page) editorFooter(c *ui.Context, d *acct.RelayDraft) {
 	svc := p.Accounts
 	idle := svc.Working() == ""
 	k := widget.Of(c)
-	ui.Column(c).Padding(0, 16, 16, 16).Gap(12).Children(func() {
-		if d.Current {
-			widget.Notice(c, locales.AccountsRelayCurrentNote(), widget.Info)
-		}
-		if w := svc.Working(); w != "" {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Label(w)
-				ui.Text(c, w).FontSize(widget.SizeBodyM).TextColor(k.Text)
-			})
-		}
-		if problem := svc.Problem(); problem != "" {
-			widget.Notice(c, problem, widget.Failure)
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if !d.Create {
-				widget.SmallDangerButton(c.Key("relay-delete"), locales.CommonDelete()).Disabled(!idle || d.Current).OnClick(func() {
-					p.removingRelay, p.askRemoveRelay = d.Name, true
+	if d.Current || svc.Working() != "" || svc.Problem() != "" {
+		ui.Column(c).Padding(0, 16, 4, 16).Gap(12).Children(func() {
+			if d.Current {
+				widget.Notice(c, locales.AccountsRelayCurrentNote(), widget.Info)
+			}
+			if w := svc.Working(); w != "" {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Label(w)
+					ui.Text(c, w).FontSize(widget.SizeBodyM).TextColor(k.Text)
 				})
 			}
-			ui.Spacer(c)
-			widget.SmallButton(c.Key("relay-cancel"), locales.CommonCancel()).OnClick(func() { p.Back() })
-			widget.SmallPrimaryButton(c.Key("relay-save"), locales.CommonSave()).Disabled(!idle || !d.Ready()).OnClick(func() {
-				svc.SaveRelay(d, func() {
-					if p.edit == d {
-						p.edit = nil
-					}
-				})
+			if problem := svc.Problem(); problem != "" {
+				widget.Notice(c, problem, widget.Failure)
+			}
+		})
+	}
+	var left func()
+	if !d.Create {
+		left = func() {
+			widget.SmallDangerButton(c.Key("relay-delete"), locales.CommonDelete()).Disabled(!idle || d.Current).OnClick(func() {
+				p.removingRelay, p.askRemoveRelay = d.Name, true
+			})
+		}
+	}
+	widget.ButtonBarWith(c, left, func() {
+		widget.SmallButton(c.Key("relay-cancel"), locales.CommonCancel()).OnClick(func() { p.Back() })
+		widget.SmallPrimaryButton(c.Key("relay-save"), locales.CommonSave()).Disabled(!idle || !d.Ready()).OnClick(func() {
+			svc.SaveRelay(d, func() {
+				if p.edit == d {
+					p.edit = nil
+				}
 			})
 		})
 	})
@@ -199,9 +203,9 @@ func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 				widget.LineInput(c.Key("relay-model"), &d.Model, 1).Placeholder(locales.AccountsRelayModelNone()).
 					Label(locales.AccountsRelayModel())
 			})
-			widget.SmallButton(c.Key("relay-model-clear"), locales.AccountsRelayClearModel()).MinHeight(widget.ControlLG).Disabled(d.Model == "").
+			widget.SmallButton(c.Key("relay-model-clear"), locales.AccountsRelayClearModel(), widget.ButtonHeight(widget.ControlLG)).Disabled(d.Model == "").
 				OnClick(func() { d.Model = "" })
-			widget.SmallButton(c.Key("relay-fetch"), locales.AccountsRelayFetchModels()).MinHeight(widget.ControlLG).Disabled(!d.CanFetch()).
+			widget.SmallButton(c.Key("relay-fetch"), locales.AccountsRelayFetchModels(), widget.ButtonHeight(widget.ControlLG)).Disabled(!d.CanFetch()).
 				OnClick(func() { svc.FetchRelayModels(d) })
 		})
 		switch {

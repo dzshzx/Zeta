@@ -259,9 +259,9 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
 	case s.servers != nil:
 		own, zeta := splitMCP(s.servers)
 		ui.Scroll(c.Key("mcp-list")).FillWidth().MaxHeight(440).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(4, 8, 0, 8).Children(func() {
-				a.mcpGroup(c, p, s, own)
-				a.mcpGroup(c, p, s, zeta)
+			ui.Column(c).FillWidth().Padding(4, 0).Gap(12).Children(func() {
+				a.mcpGroup(c.Key("own"), p, s, own)
+				a.mcpGroup(c.Key("zeta"), p, s, zeta)
 			})
 		})
 	}
@@ -287,42 +287,44 @@ func (a *Page) mcpGroup(c *ui.Context, p *chatPane, s *mcpPanel, list []coreapi.
 	if len(list) == 0 {
 		return
 	}
-	widget.Group(c, "", "", func(l *widget.List) {
-		for _, srv := range list {
-			a.mcpRow(c.Key("mcp/"+srv.Name), l, p, s, srv)
+	k := widget.Of(c)
+	widget.DialogList(c, func() {
+		for i, srv := range list {
+			if i > 0 {
+				ui.Box(c).Height(1).Margin(0, 16).Background(k.Divider)
+			}
+			a.mcpRow(c.Key("mcp/"+srv.Name), p, s, srv)
 		}
 	})
 }
 
 // mcpRow 是一台服务器一行：状态点、名字和核心给的小字（出错时用 InlineError），右边核心给的操作；那一行上次操作没成的原因在小字下面。
-func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
+func (a *Page) mcpRow(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	k := widget.Of(c)
-	l.Custom(func() {
-		row := ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center)
-		if srv.CanLogout {
-			row.ContextMenu(func(m *ui.Menu) {
-				if m.Item(locales.McpLogout()).Chosen() {
-					a.mcpAct(p, srv.Name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
-						return conv.MCPLogout(ctx, srv.Name)
-					})
-				}
-			})
-		}
-		row.Children(func() {
-			widget.StatusDot(c, mcpTone(srv.Status), widget.StatusDotMD)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…")
-				if srv.Status == "failed" && srv.Summary != "" {
-					widget.InlineError(c, srv.Summary).MaxLines(3).Ellipsis("…")
-				} else if srv.Summary != "" {
-					ui.Text(c, srv.Summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).MaxLines(3).Ellipsis("…").Selectable()
-				}
-				if err := s.rowFailed[srv.Name]; err != nil {
-					widget.InlineError(c, clientlocales.ErrorText(err)).MaxLines(4).Ellipsis("…")
-				}
-			})
-			a.mcpAction(c, p, s, srv)
+	row := ui.Row(c).FillWidth().MinHeight(44).Padding(8, 16).Gap(12).AlignItems(ui.Center)
+	if srv.CanLogout {
+		row.ContextMenu(func(m *ui.Menu) {
+			if m.Item(locales.McpLogout()).Chosen() {
+				a.mcpAct(p, srv.Name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
+					return conv.MCPLogout(ctx, srv.Name)
+				})
+			}
 		})
+	}
+	row.Children(func() {
+		widget.StatusDot(c, mcpTone(srv.Status), widget.StatusDotMD)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…")
+			if srv.Status == "failed" && srv.Summary != "" {
+				widget.InlineError(c, srv.Summary).MaxLines(3).Ellipsis("…")
+			} else if srv.Summary != "" {
+				ui.Text(c, srv.Summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).MaxLines(3).Ellipsis("…").Selectable()
+			}
+			if err := s.rowFailed[srv.Name]; err != nil {
+				widget.InlineError(c, clientlocales.ErrorText(err)).MaxLines(4).Ellipsis("…")
+			}
+		})
+		a.mcpAction(c, p, s, srv)
 	})
 }
 

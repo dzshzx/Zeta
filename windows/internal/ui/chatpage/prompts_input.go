@@ -136,9 +136,7 @@ func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt, qsStat
 			ui.Column(c).FillWidth().Gap(4).Padding(10, widget.DialogPadding, 6, widget.DialogPadding).Children(func() {
 				ui.Text(c, activeQ.Question).FontSize(widget.SizeBodyL).TextColor(k.Text)
 				if activeQ.MultiSelect {
-					widget.Surface{Shape: widget.ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).AlignSelf(ui.Start).Padding(1, 6).Children(func() {
-						ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-					})
+					widget.Tag(c, locales.PromptQuestionMultiHint(), widget.StatusNeutral).AlignSelf(ui.Start)
 				}
 			})
 			questionOptions(c, activeQ, &qsState.answers[activeIdx])
@@ -179,26 +177,8 @@ func questionStepBar(c *ui.Context, qs []prompt.Question, s *questionPromptState
 				if label == "" {
 					label = locales.PromptQuestionStep(idx + 1)
 				}
-				selected := idx == s.active
-				done := s.answers[idx].text(q) != ""
-				btn := ui.ButtonBase(c.Key("step/"+strconv.Itoa(idx))).Label(label).
-					Padding(4, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer)
-				if selected {
-					btn.Background(k.Card).Border(1, k.Edge)
-				} else {
-					btn.Background(k.Chip).Border(1, ui.Color{})
-				}
-				btn.OnClick(func() { s.active = idx })
-				btn.Children(func() {
-					if done {
-						ui.Icon(c, widget.IconOK).Size(12, 12).TextColor(k.PrimaryText)
-					}
-					textColor := k.Secondary
-					if selected || done {
-						textColor = k.Text
-					}
-					ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(textColor).SingleLine()
-				})
+				widget.FilterChip(c.Key("step/"+strconv.Itoa(idx)), label, idx == s.active).
+					OnClick(func() { s.active = idx })
 			}
 		})
 		ui.Text(c, strconv.Itoa(s.active+1)+" / "+strconv.Itoa(len(qs))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Shrink(0)
@@ -405,9 +385,7 @@ func elicitField(c *ui.Context, field prompt.Field, es *elicitPromptState) {
 		ui.Row(c).Padding(10, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 			if field.Kind == prompt.FieldMulti {
-				widget.Surface{Shape: widget.ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).Padding(1, 6).Children(func() {
-					ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-				})
+				widget.Tag(c, locales.PromptQuestionMultiHint(), widget.StatusNeutral)
 			}
 		})
 		mark := widget.MarkRadio

@@ -540,17 +540,27 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	})
 }
 
-// textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字。
+// textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字与代码块表面。
 func textBlock(c *ui.Context, title, text string, mono bool) {
-	widget.Group(c, title, "", func(l *widget.List) {
-		k := widget.Of(c)
-		ui.Box(c).FillWidth().Padding(12, 16).Selectable().Children(func() {
-			t := ui.Text(c, text).TextColor(k.Text).FillWidth()
-			if mono {
-				t.Font(widget.Mono).FontSize(11.5).LineHeight(16.0 / 11.5)
-			} else {
-				t.FontSize(widget.SizeBodyM).LineHeight(1.5)
-			}
+	k := widget.Of(c)
+	if !mono {
+		widget.Group(c, title, "", func(l *widget.List) {
+			ui.Box(c).FillWidth().Padding(12, 16).Selectable().Children(func() {
+				ui.Text(c, text).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text).FillWidth()
+			})
 		})
+		return
+	}
+	ui.Column(c).FillWidth().Children(func() {
+		if title != "" {
+			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
+				widget.SectionHeading(c, title).Grow(1)
+			})
+		}
+		widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.
+			Paint(ui.Box(c)).Margin(0, 16).Clip().Padding(12, 16).Selectable().Children(func() {
+			ui.Text(c, text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).FillWidth()
+		})
+		ui.Box(c).Height(16)
 	})
 }

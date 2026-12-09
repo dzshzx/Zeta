@@ -196,10 +196,12 @@ func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 }
 
 func swarmTabBar(c *ui.Context, v *swarmView, memberCount, msgCount int) {
-	boardTabBar(c,
-		boardTab{label: locales.SwarmTabOverview(memberCount), active: v.tab == swarmTabOverview, click: func() { v.tab = swarmTabOverview }},
-		boardTab{label: locales.SwarmTabMessages(msgCount), active: v.tab == swarmTabMessages, click: func() { v.tab = swarmTabMessages }},
-	)
+	ui.Box(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
+		widget.TabBar(c, v.tab, []widget.TabItem{
+			{Key: "overview", Label: locales.SwarmTabOverview(memberCount)},
+			{Key: "messages", Label: locales.SwarmTabMessages(msgCount)},
+		}, func(i int) { v.tab = i })
+	})
 }
 
 func swarmBoardNotices(c *ui.Context, v *swarmView, board chat.SwarmBoard) {

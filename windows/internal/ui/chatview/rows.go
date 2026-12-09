@@ -133,7 +133,7 @@ func copyButton(c *ui.Context, host ui.Element, text string) {
 
 // typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。
 func typingDots(c *ui.Context) {
-	muted := c.Theme().TextMuted
+	muted := widget.Of(c).Secondary
 	ui.Box(c).Size(26, 6).Margin(8, 0).Label(locales.ChatAnswering()).Draw(func(p *ui.Painter, r ui.Rect) {
 		phase := widget.PaintStep(p, 12)
 		for k := range 3 {

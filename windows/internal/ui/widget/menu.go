@@ -125,19 +125,10 @@ func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 	return it.Clicked()
 }
 
-// popupShadow 是菜单的阴影色。
-func popupShadow(k *Colors) ui.Color {
-	if k.Dark {
-		return ui.RGBA(0, 0, 0, 0.35)
-	}
-	return ui.RGBA(0, 0, 0, 0.08)
-}
-
 // menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280，上下留 4 与菜单项 8px 圆角同心。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
-	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Clip().Padding(4, 0).
-		Shadow(0, 4, 16, 0, popupShadow(k))
+	return Shadow(Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Clip().Padding(4, 0), k)
 }
 
 // Sub 加一项点开二级菜单的（「更多模型」这类，同手机版的 DropdownItem 带 children）：鼠标移上去、点它或按右键打开，右边一个箭头；

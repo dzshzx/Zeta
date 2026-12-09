@@ -69,7 +69,7 @@ func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, 
 		if *show {
 			toggleLabel = locales.AccountsRelayHideKey()
 		}
-		SmallButton(c.Key("toggle"), toggleLabel).MinHeight(ControlLG).Disabled(disabled).OnClick(func() { *show = !*show })
+		SmallButton(c.Key("toggle"), toggleLabel, ButtonHeight(ControlLG)).Disabled(disabled).OnClick(func() { *show = !*show })
 	})
 	return in
 }

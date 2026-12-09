@@ -152,7 +152,8 @@ func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
 
 // View 是窗口的内容：黑白灰配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
 func (a *App) View(c *ui.Context) {
-	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
+	c.SetTheme(widget.Theme(a.dark(widget.SystemDark(c))))
+	c.SetMenuPresentation(ui.PopoverMenus)
 	widget.SetTranslucent(a.hub.Settings().Translucent())
 	a.SetVisible(a.Window.Visible())
 	a.SetFocused(a.Window.Foreground())
@@ -236,7 +237,7 @@ func (a *App) home(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
 		brand(c, 56)
-		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(600).TextColor(k.Text)
+		ui.Text(c, "Zeta").FontSize(widget.SizeHeadlineM + 4).FontWeight(widget.SemiBold).TextColor(k.Text)
 		if len(a.hub.Hosts()) > 0 {
 			return
 		}

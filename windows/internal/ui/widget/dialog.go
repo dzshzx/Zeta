@@ -90,13 +90,22 @@ func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
 		if winW > 32 && w > winW-32 {
 			w = winW - 32
 		}
-		Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(w).Clip().
-			Shadow(0, 12, 48, 0, popupShadow(k))
+		DialogShadow(Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(w).Clip(), k)
 		if winH > 0 {
 			panel.MaxHeight(winH * 0.9)
 		}
 		panel.Children(fn)
 	})
+}
+
+// DialogList 是居中对话框内嵌的列表卡片容器：左右对齐 DialogPadding，避免在弹窗内嵌套整页级 Group。
+func DialogList(c *ui.Context, fn func()) ui.Element {
+	k := Of(c)
+	var card ui.Element
+	ui.Box(c).FillWidth().Padding(0, DialogPadding).Children(func() {
+		card = CardSurface(k).Paint(ui.Column(c)).FillWidth().Clip().Children(fn)
+	})
+	return card
 }
 
 // Actions 是对话框底下一排按钮，返回这一帧点了第几个（没点是 -1）。推荐的那个（没有时是危险操作那个）带焦点，Enter 点它。

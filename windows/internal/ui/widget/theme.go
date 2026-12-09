@@ -1,8 +1,12 @@
 package widget
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
+)
 
-// 界面字号（单位 DIP）。字重：Medium 是 500。
+// 界面字号（单位 DIP）。字重：Medium 是 500，SemiBold 是 600，Bold 是 700。
 const (
 	SizeHeadlineM  = 20 // 侧栏的 Zeta
 	SizeHeadlineS  = 18 // 对话框标题、小顶栏标题
@@ -14,7 +18,42 @@ const (
 	SizeBodyXS     = 12 // 分组标题、小字
 	Medium         = 500
 	SemiBold       = 600
+	Bold           = 700
 )
+
+// SystemDark 返回窗口当前是否处于深色模式（封装 c.Theme().Dark，避免业务层直接读取 mygo Theme）。
+func SystemDark(c *ui.Context) bool { return c.Theme().Dark }
+
+// MarkdownBaseTheme 返回桌面端统一的 Markdown 排版基础主题（含代码字体、代码块表面与深色勾选框修正），
+// 供聊天消息、关于页、确认卡计划预览等所有 Markdown 视图复用。
+func MarkdownBaseTheme(c *ui.Context, fontSize float32) markdown.Theme {
+	k := Of(c)
+	if fontSize <= 0 {
+		fontSize = SizeBodyXL
+	}
+	checkbox := k.Primary
+	if k.Dark {
+		// mygo markdown.View 的勾选框对勾固定画成白色，深色下 k.Primary（#EDEDED）会白底白勾不可见，改用中灰底保对比度。
+		checkbox = k.Quaternary
+	}
+	return markdown.Theme{
+		FontSize: fontSize, LineHeight: 25.0 / 16 / 1.17, CodeFont: Mono, CodeLineHeight: 20.0 / 13 / 1.17,
+		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: Bold,
+		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
+		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
+		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: RadiusCard, CodeBlockPadding: 14.0 / fontSize,
+		Checkbox: checkbox,
+	}
+}
+
+// EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 NestedBlock）。
+func EditorTheme(c *ui.Context, bg ui.Color) *editor.Theme {
+	th := editor.DefaultTheme(c.Theme())
+	if bg.A > 0 {
+		th.Background = bg
+	}
+	return th
+}
 
 // Mono 是等宽字：Windows 上的 Cascadia Mono、Consolas，别处是系统的等宽字。
 const Mono = "Cascadia Mono, Consolas, monospace"

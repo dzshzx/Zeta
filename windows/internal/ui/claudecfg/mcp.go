@@ -98,6 +98,25 @@ func stateLabel(st *coreapi.McpState) string {
 	return locales.ClaudecfgMcpStateUnknown()
 }
 
+func stateTone(st *coreapi.McpState) widget.StatusTone {
+	if st == nil {
+		return widget.StatusRunning
+	}
+	switch st.State {
+	case "connected":
+		return widget.StatusSuccess
+	case "partial", "auth":
+		return widget.StatusWarning
+	case "failed", "rejected":
+		return widget.StatusError
+	case "pending":
+		return widget.StatusRunning
+	case "disabled":
+		return widget.StatusDisabled
+	}
+	return widget.StatusNeutral
+}
+
 // stateOf 是列表和详情里显示的状态：核心已在配置层确定终态（如 shadowed）时直接采用，否则看健康检查的结果。
 func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
 	if s.State != nil {
@@ -175,8 +194,16 @@ func (p *Page) mcpPage(c *ui.Context) {
 				emptyRow(l, locales.ClaudecfgMcpEmpty(), locales.ClaudecfgMcpEmptyHint())
 			}
 			for _, s := range m.servers {
+				st := m.stateOf(s)
 				ui.Column(c.Key(s.Key())).Children(func() {
-					entry(l, s.Name, s.Name, serverSummary(s), stateLabel(m.stateOf(s)), true, func() { p.openMcpServer(s) })
+					l.Row(widget.Row{
+						Key:     s.Name,
+						Title:   s.Name,
+						Summary: serverSummary(s),
+						Arrow:   true,
+						End:     func() { widget.Tag(c, stateLabel(st), stateTone(st)) },
+						OnClick: func() { p.openMcpServer(s) },
+					}).Label(locales.ClaudecfgOpenEntry(s.Name))
 				})
 			}
 		})
@@ -185,7 +212,10 @@ func (p *Page) mcpPage(c *ui.Context) {
 			widget.Group(c, locales.ClaudecfgMcpConnectors(names.Short), managedOn(names.Site), func(l *widget.List) {
 				for _, cn := range m.status.Connectors {
 					st := cn.State
-					valueItem(l, cn.Label, stateLabel(&st))
+					l.Row(widget.Row{
+						Title: cn.Label,
+						End:   func() { widget.Tag(c, stateLabel(&st), stateTone(&st)) },
+					})
 				}
 			})
 		}

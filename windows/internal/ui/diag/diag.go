@@ -355,7 +355,7 @@ func (p *Page) fileView(c *ui.Context) {
 	k := widget.Of(c)
 	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
 		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
-		widget.SmallButton(c, locales.CommonRefresh()).MinHeight(widget.ControlMD).Disabled(v.loading).OnClick(p.reload)
+		widget.SmallButton(c, locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(p.reload)
 	})
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 0, 16, 0).Gap(8).
 		Children(func() {
@@ -378,7 +378,7 @@ func (p *Page) fileView(c *ui.Context) {
 				widget.Group(c, "", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
 				box := ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16).Selectable()
-				widget.CardSurface(k).Paint(box)
+				widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(box)
 				box.Children(func() {
 					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16)
 				})

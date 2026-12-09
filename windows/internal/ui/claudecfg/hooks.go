@@ -142,7 +142,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry, gl
 	}
 	l.Row(widget.Row{Title: h.Name, Summary: summary, SummaryMaxLines: maxLines, End: func() {
 		if h.ReadOnly {
-			ui.Text(c, locales.ClaudecfgAgyHookReadOnly()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Tertiary)
+			widget.Tag(c, locales.ClaudecfgAgyHookReadOnly(), widget.StatusNeutral)
 			return
 		}
 		if !globalToggle {

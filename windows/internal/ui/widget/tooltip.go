@@ -23,9 +23,8 @@ func Tooltip(c *ui.Context, anchor ui.Element, text string, extraGap float32) {
 		if ink == ui.Transparent {
 			ink = t.Background
 		}
-		Surface{Shape: ShapeCompact, Fill: fill}.Paint(tip).MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).
-			TextColor(ink).FontSize(t.FontSize-1).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
+		TooltipShadow(Surface{Shape: ShapeCompact, Fill: fill}.Paint(tip).MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).
+			TextColor(ink).FontSize(t.FontSize-1), Of(c)).
 			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, extraGap+t.Space(1.5), 0).
 			Children(func() { ui.Text(c, text) })
 	})

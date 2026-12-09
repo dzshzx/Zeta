@@ -231,9 +231,7 @@ func changeBody(c *ui.Context, v *changeView) {
 	} else {
 		st := v.state()
 		if st.Theme == nil || st.Theme.Background != k.NestedBlock {
-			th := editor.DefaultTheme(c.Theme())
-			th.Background = k.NestedBlock
-			st.Theme = th
+			st.Theme = widget.EditorTheme(c, k.NestedBlock)
 		}
 		editor.DiffView(c.Key("diff"), st).FillWidth()
 	}

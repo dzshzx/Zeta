@@ -235,11 +235,7 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m c
 	k := widget.Of(c)
 	fill := k.Card
 	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
-		alpha := float32(0.12)
-		if k.Dark {
-			alpha = 0.20
-		}
-		fill = k.PrimaryText.Alpha(alpha)
+		fill = widget.StatusFill(k, widget.StatusRunning)
 	}
 	key := strconv.Itoa(m.Seq)
 	if m.Seq <= 0 {
@@ -321,7 +317,7 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat
 				ref := ui.Text(c.Key(i), tok.Text).
 					TextColor(k.PrimaryText).
 					FontWeight(widget.Medium).
-					Background(k.PrimaryText.Alpha(0.12)).
+					Background(widget.StatusFill(k, widget.StatusRunning)).
 					Cursor(ui.CursorPointer).
 					Role(ui.RoleButton).
 					Label(locales.SwarmJumpToSeq(seq)).

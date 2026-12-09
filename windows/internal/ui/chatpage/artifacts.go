@@ -158,11 +158,12 @@ func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 
 // artifactImages 是图片产物的一格格大图，排不下时折行；点一格看大图，左右能翻到别的图片产物。文件名和大小压在图底下一条渐深的带子上。
 func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
+	k := widget.Of(c)
+	subInk := widget.For(true).Secondary
 	list := make([]items.Image, len(images))
 	for i, art := range images {
 		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
 	}
-	white, scrim := ui.RGB(255, 255, 255), ui.RGB(0, 0, 0).Alpha(0.62)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Wrap().Children(func() {
 		for i, art := range images {
 			ratio := p.list.Aspect(c, chatview.TileThumbnail(list[i]))
@@ -173,10 +174,10 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
 				widget.Surface{
 					Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
-					Gradient: ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180},
+					Gradient: ui.LinearGradient{From: ui.Transparent, To: k.Mask, Angle: 180},
 				}.Paint(ui.Column(c)).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).Children(func() {
-					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(white).SingleLine().Ellipsis("…")
-					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(white.Alpha(0.78)).SingleLine()
+					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.OnDanger).SingleLine().Ellipsis("…")
+					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(subInk).SingleLine()
 				})
 			})
 		}
@@ -209,9 +210,8 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 	c = c.Key(art.Name)
 	card := widget.CardSurface(k).Paint(ui.Column(c)).Grow(1).Basis(0).MinWidth(0).Clip()
 	card.Children(func() {
-		black := ui.RGB(0, 0, 0)
 		ui.Column(c).FillWidth().Height(artifactPreviewHeight).Padding(14, 18, 0, 18).Clip().
-			MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: black, At: 0}, {Color: black, At: 0.62}, {Color: ui.Transparent, At: 1}}}).
+			MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: k.Text, At: 0}, {Color: k.Text, At: 0.62}, {Color: ui.Transparent, At: 1}}}).
 			Children(func() {
 				if art.Kind == coreapi.ArtifactMarkdown {
 					p.artifactPreview.View(c, art.Preview).FillWidth().Shrink(0)
@@ -243,23 +243,17 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 16, 8, 16)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
 		for _, art := range others {
+			surface := widget.Surface{Shape: widget.ShapeControl, Fill: k.Tint}
 			var chip ui.Element
-			bg := k.Tint
 			if art.Path != "" {
-				btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Cursor(ui.CursorPointer).Tooltip(art.Path).
+				btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Tooltip(art.Path).
 					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
-				switch {
-				case btn.Pressed():
-					bg = k.Press
-				case btn.Hovered():
-					bg = k.Hover
-				}
 				btn.OnClick(func() { chatview.CopyFilePath(c, art.Path) })
-				chip = btn
+				chip = surface.PaintInteractive(c, btn)
 			} else {
-				chip = ui.Row(c.Key(art.Name))
+				chip = surface.Paint(ui.Row(c.Key(art.Name)))
 			}
-			widget.Surface{Shape: widget.ShapeControl, Fill: bg}.Paint(chip).Gap(8).AlignItems(ui.Center).Padding(5, 10).Children(func() {
+			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Children(func() {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 				if art.Path != "" {

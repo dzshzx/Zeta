@@ -388,11 +388,11 @@ func (a *App) updateBar(c *ui.Context) {
 	k := widget.Of(c)
 	bar := ui.Row(c.Key("update-bar")).Margin(0, 16, 12, 16).Padding(8, 8, 8, 20).Gap(10).AlignItems(ui.Center).Shrink(0).
 		AlignSelf(ui.Center).MaxWidth(widget.PageWidth - 32).Clip()
-	widget.Shadow(widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.PopupEdge}.Paint(bar), k)
+	widget.Shadow(widget.CardSurface(k).Paint(bar), k)
 	bar.Children(func() {
-		widget.StatusDot(c, widget.StatusError, widget.StatusDotSM)
+		ui.Icon(c, widget.IconInfo).Size(16, 16).TextColor(widget.StatusColor(k, widget.StatusRunning)).Shrink(0)
 		ui.Text(c, locales.UpdateAvailableNotice(a.updateVersion)).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0)
-		widget.SmallPrimaryButton(c, locales.SettingsUpdateView()).MinHeight(widget.ControlMD).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.SettingsUpdateView(), widget.ButtonHeight(widget.ControlMD)).OnClick(func() {
 			a.updateVersion = ""
 			a.open(pageAbout)
 		})

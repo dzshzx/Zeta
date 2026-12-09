@@ -162,9 +162,9 @@ func detailBlock(c *ui.Context, text string) {
 	}
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
-		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260).Selectable()
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260).Selectable()
 		box.Children(func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Text.Alpha(0.8)).Padding(10, 12)
+			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Secondary).Padding(10, 12)
 		})
 	})
 }
@@ -238,18 +238,11 @@ var (
 )
 
 func stylePlan(c *ui.Context, openConv func(string)) {
-	k := widget.Of(c)
 	planCtx = c
 	planOpenConv = openConv
-	planTheme = *markdown.DefaultTheme(c.Theme())
-	planTheme.FontSize, planTheme.Text, planTheme.Strong, planTheme.Link = widget.SizeBodyS, k.Text, k.Text, k.PrimaryText
-	if k.Dark {
-		planTheme.Checkbox = k.Quaternary
-	} else {
-		planTheme.Checkbox = k.Primary
-	}
+	planTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyS)
 	for i := range planTheme.Headings {
-		planTheme.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 600, Top: 0.6, Bottom: 0.3}
+		planTheme.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: widget.SemiBold, Top: 0.6, Bottom: 0.3}
 	}
 	planMarkdown.Theme = &planTheme
 	if planMarkdown.OnLink == nil {

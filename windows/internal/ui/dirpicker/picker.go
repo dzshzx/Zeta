@@ -201,30 +201,12 @@ func (d *Dialog) shortcutRow(c *ui.Context) {
 }
 
 func (d *Dialog) shortcutChip(c *ui.Context, sc hubpicker.Shortcut) {
-	k := widget.Of(c)
 	label := shortcutLabel(sc)
-	b := ui.ButtonBase(c.Key("sc/"+string(sc.Kind)+"/"+sc.Path)).Height(28).Padding(0, 11).Radius(widget.RadiusPill).
-		Gap(5).AlignItems(ui.Center).Shrink(0).Border(1, k.Divider).
-		Label(label).Tooltip(sc.Path).Disabled(d.state.Checking)
-	fill := k.Card
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.12)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.06)
-		}
-	}
-	b.Background(fill)
-	b.Children(func() {
-		if sc.Kind == hubpicker.ShortcutRecent {
-			ui.Icon(c, widget.IconClock).Size(13, 13).TextColor(k.Tertiary).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Text).SingleLine()
-	})
 	path := sc.Path
-	b.OnClick(func() { d.startLoad(d.state.BeginLoad(path)) })
+	selected := !d.state.DimList() && d.state.Path == path
+	widget.FilterChip(c.Key("sc/"+string(sc.Kind)+"/"+path), label, selected).
+		Tooltip(path).Disabled(d.state.Checking).
+		OnClick(func() { d.startLoad(d.state.BeginLoad(path)) })
 }
 
 func shortcutLabel(sc hubpicker.Shortcut) string {
