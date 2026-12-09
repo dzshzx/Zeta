@@ -295,15 +295,20 @@ func (e *env) fakeClaude(where, name string, extra ...string) (int, string) {
 	}
 	_ = stdin
 	e.procs = append(e.procs, cmd)
-	link := "/proc/" + strconv.Itoa(cmd.Process.Pid) + "/exe"
-	// 等子进程换成假 claude 的可执行文件（/proc/<pid>/exe 指向它）；到点还没换成就失败，不带着没起好的进程往下测
+	procDir := "/proc/" + strconv.Itoa(cmd.Process.Pid)
+	link := procDir + "/exe"
+	// 等子进程完成 execve（exe 指向假程序且 cmdline、environ 与 HOME 均已可读），
+	// 与 claudeProcesses 的读取条件一致，避免进程尚在 exec 途中被当成未启动而跳过。
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		got, err := os.Readlink(link)
-		if got == exe {
+		cmdline, cmdErr := os.ReadFile(procDir + "/cmdline")
+		environ, envErr := os.ReadFile(procDir + "/environ")
+		if got == exe && cmdErr == nil && len(cmdline) > 0 && envErr == nil && len(environ) > 0 && parseEnviron(environ)["HOME"] != "" {
 			return cmd.Process.Pid, exe
 		}
 		if time.Now().After(deadline) {
-			e.t.Fatalf("5 秒内 %s 没指向 %s：现在是 %q（%v）", link, exe, got, err)
+			e.t.Fatalf("5 秒内 %s 未就绪：exe=%q（%v）cmdline=%dB（%v）environ=%dB（%v）",
+				procDir, got, err, len(cmdline), cmdErr, len(environ), envErr)
 		}
 	}
 }
