@@ -4803,6 +4803,13 @@ object Strings {
     fun coreAccountsBadReply(): String = catalog.say("coreAccountsBadReply")
 
     /**
+     * 「不思考」
+     *
+     * 思考强度的一档（Antigravity CLI 的 none：不思考）。 ¦
+     */
+    fun coreEffortNone(): String = catalog.say("coreEffortNone")
+
+    /**
      * 「低」
      *
      * 思考强度的一档。 ¦

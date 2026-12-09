@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
@@ -1544,5 +1545,26 @@ func TestControlEndSessionCancelsPromptsAndInterruptsTurn(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout waiting for RequestExit(0)")
+	}
+}
+
+// model/list 没回来时的回退模型表：没按模型限定档位的用 sessionproto.FallbackEffortLevels，不冒出 none（Codex 的模型目前都不提供它）。
+func TestFallbackModelsEffortLevelsExcludeNone(t *testing.T) {
+	models, _ := fallbackModels()
+	if len(models) == 0 {
+		t.Fatal("回退模型表为空")
+	}
+	full := 0
+	for _, m := range models {
+		levels, _ := m["supportedEffortLevels"].([]string)
+		if slices.Contains(levels, "none") {
+			t.Errorf("%v 的档位不该含 none：%v", m["value"], levels)
+		}
+		if slices.Equal(levels, sessionproto.FallbackEffortLevels) {
+			full++
+		}
+	}
+	if full == 0 {
+		t.Errorf("没有一个回退模型用了 FallbackEffortLevels：%v", models)
 	}
 }

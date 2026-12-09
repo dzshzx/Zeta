@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.FallbackEffortLevels
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
@@ -453,11 +453,11 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；工具描述下发了固定档位时只列那些档位，否则回退标准 6 档。 */
+/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；工具描述下发了固定档位时只列那些档位，否则回退 [FallbackEffortLevels]。 */
 private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> = buildList {
     add("" to Strings.setupAgentsEffortFollow())
     if (desc.caps.effortLevels.isEmpty()) {
-        addAll(EffortLevels)
+        addAll(FallbackEffortLevels)
     } else {
         addAll(effortChoices(desc.caps.effortLevels))
     }

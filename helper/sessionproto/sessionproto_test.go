@@ -1,6 +1,7 @@
 package sessionproto
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,8 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 	}{
 		{"gemini-4-neon-high", "gemini-4-neon", "high", true},
 		{"gemini-4-neon-xhigh", "gemini-4-neon", "xhigh", true},
+		{"x-none", "x", "none", true},
+		{"gemini-4-neon-none", "gemini-4-neon", "none", true},
 		{"gpt-5.4-ultra", "gpt-5.4", "ultra", true},
 		{"claude-opus-5-5-max", "claude-opus-5-5", "max", true},
 		{"gemini-4-neon", "", "", false},
@@ -97,6 +100,7 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 	}
 
 	for in, want := range map[string]string{
+		"Gemini 4 Neon (None)":   "Gemini 4 Neon",
 		"Gemini 4 Neon (Low)":    "Gemini 4 Neon",
 		"Gemini 4 Neon (Medium)": "Gemini 4 Neon",
 		"Gemini 4 Neon (High)":   "Gemini 4 Neon",
@@ -110,6 +114,17 @@ func TestSplitEffortVariantAndStripDisplaySuffix(t *testing.T) {
 		if got := StripDisplayEffortSuffix(in); got != want {
 			t.Errorf("StripDisplayEffortSuffix(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// 认得的档位含 none 且排在 low 前；没声明档位时的菜单是它去掉 none，其余顺序不变。
+func TestKnownAndFallbackEffortLevels(t *testing.T) {
+	if KnownEffortLevels[0] != "none" || KnownEffortLevels[1] != "low" {
+		t.Fatalf("KnownEffortLevels = %v，want none 在 low 前", KnownEffortLevels)
+	}
+	want := slices.DeleteFunc(slices.Clone(KnownEffortLevels), func(lv string) bool { return lv == "none" })
+	if !slices.Equal(FallbackEffortLevels, want) {
+		t.Fatalf("FallbackEffortLevels = %v, want %v", FallbackEffortLevels, want)
 	}
 }
 

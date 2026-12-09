@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ContextLevel
-import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.FallbackEffortLevels
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.contextNotes
@@ -72,7 +72,7 @@ fun EffortChip(
     val lang = UiLanguage.current
     val shownLevels =
         remember(allowed, lang) {
-            if (allowed == null) EffortLevels else filterEffortLevels(allowed)
+            if (allowed == null) FallbackEffortLevels else filterEffortLevels(allowed)
         }
     if (shownLevels.isEmpty()) return
     val choose by rememberUpdatedState(onChange)

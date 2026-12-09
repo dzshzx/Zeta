@@ -685,6 +685,7 @@
   "coreAccountsChecking": "Checking",
   "coreAccountsCodeIncomplete": "The authorization code is incomplete: copy the # in the middle and everything after it too",
   "coreAccountsBadReply": "Couldn't read the accounts from Zeta's service on the host",
+  "coreEffortNone": "None",
   "coreEffortLow": "Low",
   "coreEffortMedium": "Medium",
   "coreEffortHigh": "High",

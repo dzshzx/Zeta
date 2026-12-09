@@ -96,11 +96,15 @@ extension View {
 
 /// 界面上的说法：思考强度、权限模式、规则所在的表、闲置超时、token 数、文件大小（同桌面版 labels.go）。
 enum ConfigLabels {
-    /// 认得的思考强度档位，从低到高：每个模型各有几档时按它排序、只列认得的。固定分档的几档在工具描述里（caps.effortLevels）。
-    static let effortLevels = ["low", "medium", "high", "xhigh", "max", "ultra"]
+    /// 认得的思考强度档位，从低到高（同核心的 KnownEffortLevels）：每个模型各有几档时按它排序、只列认得的。固定分档的几档在工具描述里（caps.effortLevels）。
+    static let effortLevels = ["none", "low", "medium", "high", "xhigh", "max", "ultra"]
+
+    /// 没声明档位时整张拿来当菜单的几档（同核心的 FallbackEffortLevels）：effortLevels 去掉 none，不思考只有模型声明了才列。
+    static let fallbackEffortLevels = effortLevels.filter { $0 != "none" }
 
     static func effort(_ value: String) -> String {
         switch value {
+        case "none": String(localized: "不思考")
         case "low": String(localized: "低")
         case "medium": String(localized: "中")
         case "high": String(localized: "高")

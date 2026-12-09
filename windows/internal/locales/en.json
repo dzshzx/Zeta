@@ -77,6 +77,7 @@
   "claudecfgZipDialogTitle": "Choose a Skill package",
   "claudecfgZipUnreadable": "Can't read this file",
   "claudecfgZipTooLarge": "The file is over 45 MB, which is too large for a Skill package",
+  "claudecfgEffortNone": "None",
   "claudecfgEffortLow": "Low",
   "claudecfgEffortMedium": "Medium",
   "claudecfgEffortHigh": "High",

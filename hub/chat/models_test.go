@@ -231,6 +231,17 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if supportsEffort(harnessInfo(""), "opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
+	// 模型声明的 none 认得，排在 low 前；没声明档位的兜底不给 none
+	if got := NormalizeEffortLevels([]string{"high", "none", "low"}); !slices.Equal(got, []string{"none", "low", "high"}) {
+		t.Errorf("NormalizeEffortLevels with none = %v", got)
+	}
+	noneModels := []ModelOption{{Value: "gemini-4-neon", SupportedEffortLevels: []string{"low", "none"}}}
+	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon-none", noneModels); !slices.Equal(got, []string{"none", "low"}) {
+		t.Errorf("none variant effort levels = %v", got)
+	}
+	if got := FallbackEffortLevels(harnessInfo(sessionproto.HarnessCodex), "gpt-6-future"); slices.Contains(got, "none") {
+		t.Errorf("fallback should not offer none: %v", got)
+	}
 }
 
 func TestOrchestratorModelHelpers(t *testing.T) {
@@ -296,14 +307,14 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatalf("gpt-oss-120b-medium should not strip to gpt-oss-120b: %+v", specOSS)
 	}
 
-	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型保留全部 6 档
+	// agy 未知/下线模型回退只允许 low..xhigh（不含 max/ultra），Codex 未知模型给没声明档位时的全部 6 档（不含 none）
 	retiredAgy := State{Harness: sessionproto.HarnessAgy, ReportedModel: "gemini-2-retired", Models: agyModels}.EffortLevels("")
 	if want := []string{"low", "medium", "high", "xhigh"}; !slices.Equal(retiredAgy, want) {
 		t.Fatalf("retired agy fallback = %v, want %v", retiredAgy, want)
 	}
 	unknownCodex := State{Harness: sessionproto.HarnessCodex, ReportedModel: "gpt-6-future"}.EffortLevels("")
-	if !slices.Equal(unknownCodex, sessionproto.KnownEffortLevels) {
-		t.Fatalf("codex fallback = %v, want %v", unknownCodex, sessionproto.KnownEffortLevels)
+	if !slices.Equal(unknownCodex, sessionproto.FallbackEffortLevels) {
+		t.Fatalf("codex fallback = %v, want %v", unknownCodex, sessionproto.FallbackEffortLevels)
 	}
 
 	// s.Models 中某模型未声明思考强度时应继续查找 fallbackLists；若 s.Models 显式声明则以 s.Models 为准
@@ -372,9 +383,9 @@ func TestEffortMappingVariantsAndGaugeScaling(t *testing.T) {
 		t.Fatal("IsDefaultTarget should not match unrelated model variant")
 	}
 
-	// DeclaredEffortLevels 按标准档位表过滤并规范排序，过滤 Codex 非标档位（minimal/none）避免表盘与菜单错位
+	// DeclaredEffortLevels 按认得的档位表过滤并规范排序：模型声明的 none 认得、排在最前，不认得的（Codex 的 minimal）过滤掉，避免表盘与菜单错位
 	unsorted := ModelOption{Value: "codex-x", SupportedEffortLevels: []string{"none", "high", "minimal", "low", "xhigh"}}
-	if got := unsorted.DeclaredEffortLevels(); !slices.Equal(got, []string{"low", "high", "xhigh"}) {
+	if got := unsorted.DeclaredEffortLevels(); !slices.Equal(got, []string{"none", "low", "high", "xhigh"}) {
 		t.Fatalf("DeclaredEffortLevels should normalize and filter non-standard levels, got %v", got)
 	}
 	unknownOnly := ModelOption{Value: "codex-min", SupportedEffortLevels: []string{"minimal"}}

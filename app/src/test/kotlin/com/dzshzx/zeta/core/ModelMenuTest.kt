@@ -32,7 +32,7 @@ internal val ReportedModelChoices: HubModelChoices =
                         id = resolved,
                         idName = name,
                         older = false,
-                        effortLevels = EffortLevels.map { it.first },
+                        effortLevels = FallbackEffortLevels.map { it.first },
                     )
                 } +
                 listOf(
@@ -53,7 +53,7 @@ internal val ReportedModelChoices: HubModelChoices =
                             id = id,
                             idName = name,
                             older = true,
-                            effortLevels = EffortLevels.map { it.first },
+                            effortLevels = FallbackEffortLevels.map { it.first },
                         )
                     },
     )

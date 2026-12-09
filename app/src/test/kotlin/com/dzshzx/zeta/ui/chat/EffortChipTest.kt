@@ -23,7 +23,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** [EffortChip]、[effortGauge] 与 [effortMenuEntries] 的刻度缩放、6 档包含与超范围值勾选。 */
+/** [EffortChip]、[effortGauge] 与 [effortMenuEntries] 的刻度缩放、全部档位包含（没声明档位时不含不思考）与超范围值勾选。 */
 class EffortChipTest : ShotTest() {
     @Test
     fun effortGaugeScalesToStepCountAndCaches() {
@@ -62,7 +62,7 @@ class EffortChipTest : ShotTest() {
         outOfRange[1].onClick?.invoke()
         assertEquals(listOf<String?>("ultra", "low"), picked)
 
-        val allSix =
+        val all =
             effortMenuEntries(
                     defaultText = "默认",
                     effort = "ultra",
@@ -72,11 +72,11 @@ class EffortChipTest : ShotTest() {
                 .single()
                 .items
         assertEquals(
-            listOf("默认", "低", "中", "高", "超高", "最高", "极致"),
-            allSix.map { it.text },
+            listOf("默认", "不思考", "低", "中", "高", "超高", "最高", "极致"),
+            all.map { it.text },
         )
-        assertEquals(1, allSix.count { it.selected })
-        assertTrue(allSix.last().selected)
+        assertEquals(1, all.count { it.selected })
+        assertTrue(all.last().selected)
     }
 
     @Test
@@ -104,6 +104,26 @@ class EffortChipTest : ShotTest() {
         compose.onNodeWithText(effortLabel("medium")!!).performClick()
         compose.waitForIdle()
         assertEquals(listOf<String?>("medium"), chosen)
+    }
+
+    @Test
+    fun effortChipWithoutAllowedListsFallbackLevelsWithoutNone() {
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                        EffortChip(effort = null, applied = "high", onChange = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription(Strings.chatEffort(), substring = true)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(effortLabel("low")!!).assertExists()
+        compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        compose.onAllNodesWithText(effortLabel("none")!!).assertCountEquals(0)
     }
 
     @Test

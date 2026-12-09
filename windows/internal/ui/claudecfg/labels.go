@@ -23,9 +23,10 @@ type Option struct {
 // fixed 是不分语言的说法（服务器类型这类）。
 func fixed(s string) func() string { return func() string { return s } }
 
-// EffortLevels 是思考强度的几档。
+// EffortLevels 是认得的思考强度档位与说法，从低到高（同 sessionproto.KnownEffortLevels）：按允许的档位过滤着用；
+// 没声明档位时的默认几档是 sessionproto.FallbackEffortLevels。
 var EffortLevels = []Option{
-	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
+	{"none", locales.ClaudecfgEffortNone}, {"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
 	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
 }
 

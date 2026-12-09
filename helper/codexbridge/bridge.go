@@ -292,7 +292,7 @@ func fallbackModels() ([]map[string]any, string) {
 			}
 		}
 		if len(levels) == 0 && info.Caps.Effort != "" {
-			levels = sessionproto.KnownEffortLevels
+			levels = sessionproto.FallbackEffortLevels
 		}
 		if len(levels) > 0 {
 			entry["supportsEffort"] = true

@@ -500,6 +500,10 @@
   "@claudecfgZipTooLarge": {
     "description": "导入 Skill 时选的文件太大。"
   },
+  "claudecfgEffortNone": "不思考",
+  "@claudecfgEffortNone": {
+    "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。"
+  },
   "claudecfgEffortLow": "低",
   "@claudecfgEffortLow": {
     "description": "思考强度的一档。"
