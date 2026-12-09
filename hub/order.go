@@ -65,11 +65,10 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 	return true
 }
 
-// rankBatch 是一次排序变动里待持久化与可回滚的会话集合。
+// rankBatch 是一次排序变动里待持久化与可回滚的会话集合（moved 中的每项保留改动前的旧 Rank）。
 type rankBatch struct {
-	moved    []hostlink.Session
-	ranks    map[string]float64
-	oldRanks map[string]float64
+	moved []hostlink.Session
+	ranks map[string]float64
 }
 
 func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
@@ -77,13 +76,11 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 		return rankBatch{}
 	}
 	b := rankBatch{
-		moved:    make([]hostlink.Session, 0, len(changes)),
-		ranks:    make(map[string]float64, len(changes)),
-		oldRanks: make(map[string]float64, len(changes)),
+		moved: make([]hostlink.Session, 0, len(changes)),
+		ranks: make(map[string]float64, len(changes)),
 	}
 	for _, c := range changes {
-		key := Key(c.s)
-		b.ranks[key], b.oldRanks[key] = c.rank, c.s.Rank
+		b.ranks[Key(c.s)] = c.rank
 		b.moved = append(b.moved, c.s)
 		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
 	}
@@ -91,12 +88,12 @@ func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
 }
 
 func (b rankBatch) commit(h *Hub, failed func(error)) {
-	h.orderMoved(b.moved, b.ranks, b.oldRanks, failed)
+	h.orderMoved(b.moved, b.ranks, failed)
 }
 
 func (b rankBatch) revert(h *Hub) {
 	for _, m := range b.moved {
-		h.revertRank(m, b.ranks[Key(m)], b.oldRanks[Key(m)])
+		h.revertRank(m, b.ranks[Key(m)], m.Rank)
 	}
 }
 
@@ -158,9 +155,8 @@ func partitionEntrySessions(list []hostlink.Session, targetPinned func(hostlink.
 }
 
 type entryRankTracker struct {
-	origRank     map[string]float64
-	finalRank    map[string]float64
-	finalSession map[string]hostlink.Session
+	orig      map[string]hostlink.Session
+	finalRank map[string]float64
 }
 
 func (t *entryRankTracker) insertAll(dst *[]hostlink.Session, items []hostlink.Session, at int) {
@@ -170,11 +166,11 @@ func (t *entryRankTracker) insertAll(dst *[]hostlink.Session, items []hostlink.S
 }
 
 func (t *entryRankTracker) insertOne(dst *[]hostlink.Session, s hostlink.Session, at int) {
-	next := slices.Insert(slices.Clone(*dst), at, s)
+	next := slices.Insert(*dst, at, s)
 	if len(next) >= 2 && !between(next, at, s.Rank) {
 		changes := placeRanks(next, at)
 		t.record(changes)
-		applyRanksToSlice(next, changes)
+		applyRanksToSlice(next[at:], changes)
 	}
 	*dst = next
 }
@@ -183,18 +179,16 @@ func (t *entryRankTracker) record(changes []rankChange) {
 	if len(changes) == 0 {
 		return
 	}
-	if t.origRank == nil {
-		t.origRank = map[string]float64{}
+	if t.orig == nil {
+		t.orig = map[string]hostlink.Session{}
 		t.finalRank = map[string]float64{}
-		t.finalSession = map[string]hostlink.Session{}
 	}
 	for _, c := range changes {
 		k := Key(c.s)
-		if _, ok := t.origRank[k]; !ok {
-			t.origRank[k] = c.s.Rank
+		if _, ok := t.orig[k]; !ok {
+			t.orig[k] = c.s
 		}
 		t.finalRank[k] = c.rank
-		t.finalSession[k] = c.s
 	}
 }
 
@@ -204,10 +198,8 @@ func (t *entryRankTracker) changes() []rankChange {
 	}
 	out := make([]rankChange, 0, len(t.finalRank))
 	for k, r := range t.finalRank {
-		if r != t.origRank[k] {
-			s := t.finalSession[k]
-			s.Rank = t.origRank[k]
-			out = append(out, rankChange{s: s, rank: r})
+		if orig := t.orig[k]; r != orig.Rank {
+			out = append(out, rankChange{s: orig, rank: r})
 		}
 	}
 	slices.SortFunc(out, func(a, b rankChange) int { return strings.Compare(Key(a.s), Key(b.s)) })
@@ -219,6 +211,7 @@ func applyRanksToSlice(list []hostlink.Session, changes []rankChange) {
 		for i := range list {
 			if sameSession(list[i], c.s) {
 				list[i].Rank = c.rank
+				break
 			}
 		}
 	}
@@ -233,7 +226,7 @@ func lastLiveIndex(list []hostlink.Session) int {
 	return -1
 }
 
-func (h *Hub) orderMoved(moved []hostlink.Session, ranks, oldRanks map[string]float64, failed func(error)) {
+func (h *Hub) orderMoved(moved []hostlink.Session, ranks map[string]float64, failed func(error)) {
 	if len(moved) == 0 {
 		return
 	}
@@ -241,7 +234,7 @@ func (h *Hub) orderMoved(moved []hostlink.Session, ranks, oldRanks map[string]fl
 		return core.OrderSession(ctx, s.ID, ranks[Key(s)])
 	}, func(s hostlink.Session, err error) {
 		if err != nil {
-			h.revertRank(s, ranks[Key(s)], oldRanks[Key(s)])
+			h.revertRank(s, ranks[Key(s)], s.Rank)
 		}
 	}, failed)
 }

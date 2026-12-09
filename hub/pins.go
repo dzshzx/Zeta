@@ -56,12 +56,13 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 		s = cur
 	}
 	nextPinned := !h.Pinned(s)
-	batch := h.applyRankChanges(h.entryRankChanges(s, nextPinned))
-	var onSuccess func()
-	if len(batch.moved) > 0 {
-		onSuccess = func() { batch.commit(h, failed) }
+	var batch rankBatch
+	if !s.Archived || nextPinned {
+		batch = h.applyRankChanges(h.entryRankChanges(s, nextPinned))
 	}
-	h.setPinned(s, nextPinned, true, onSuccess, func(err error) {
+	h.setPinned(s, nextPinned, true, func() {
+		batch.commit(h, failed)
+	}, func(err error) {
 		batch.revert(h)
 		if failed != nil {
 			failed(err)

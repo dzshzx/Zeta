@@ -136,29 +136,36 @@ class SessionList(
 
     /** 置顶或取消置顶 [summary]：乐观更新本地投影与分组落位并经 `pin` RPC 同步到中枢。在主线程上调用。 */
     fun togglePin(summary: SessionSummary) {
-        val nextPinned = summary.pinKey !in hubPinnedKeys
-        hubPinnedKeys =
-            if (nextPinned) hubPinnedKeys + summary.pinKey else hubPinnedKeys - summary.pinKey
-        sessions =
-            sessions.enteredGroup(
-                key = summary.pinKey,
-                targetPinned = nextPinned,
-                pins = hubPinnedKeys,
-                clearArchived = nextPinned,
-            )
+        val key = summary.pinKey
+        val nextPinned = key !in hubPinnedKeys
+        val latest =
+            (if (searching) searchResults else sessions).firstOrNull { it.pinKey == key } ?: summary
+        hubPinnedKeys = if (nextPinned) hubPinnedKeys + key else hubPinnedKeys - key
+        if (!latest.archived || nextPinned) {
+            sessions =
+                sessions.enteredGroup(
+                    key = key,
+                    targetPinned = nextPinned,
+                    pins = hubPinnedKeys,
+                    clearArchived = nextPinned,
+                )
+        } else {
+            patchSession(summary.backend, summary.id) { it.copy(pinned = false) }
+        }
         if (searching) {
-            searchResults = searchResults.map {
-                if (it.backend == summary.backend && it.id == summary.id) {
-                    it.copy(
-                        pinned = nextPinned,
-                        archived = if (nextPinned) false else it.archived,
-                    )
-                } else {
-                    it
-                }
-            }
+            patchPinnedSearchResult(summary.backend, summary.id, nextPinned)
         }
         sessionOps?.togglePin(summary.backend, summary.id)
+    }
+
+    private fun patchPinnedSearchResult(backend: String, id: String, nextPinned: Boolean) {
+        searchResults = searchResults.map {
+            if (it.backend == backend && it.id == id) {
+                it.copy(pinned = nextPinned, archived = it.archived && !nextPinned)
+            } else {
+                it
+            }
+        }
     }
 
     internal fun replacePinnedKeys(keys: Set<String>) {
@@ -433,19 +440,14 @@ class SessionList(
     }
 
     private fun applyArchivedLocally(summaries: List<SessionSummary>, archived: Boolean) {
+        val pinKeys = summaries.mapTo(LinkedHashSet()) { it.pinKey }
         val ids = summaries.mapTo(LinkedHashSet()) { it.id }
         if (archived && currentSessionId() in ids) onStartNew()
-        sessions =
-            if (archived) {
-                sessions.map { if (it.id in ids) it.copy(archived = true) else it }
-            } else {
-                sessions.unarchivedToGroups(ids, hubPinnedKeys)
-            }
-        if (searching) {
-            searchResults = searchResults.map {
-                if (it.id in ids) it.copy(archived = archived) else it
-            }
+        val markArchived: (SessionSummary) -> SessionSummary = {
+            if (it.pinKey in pinKeys) it.copy(archived = archived) else it
         }
+        sessions = sessions.map(markArchived)
+        if (searching) searchResults = searchResults.map(markArchived)
     }
 
     fun delete(summary: SessionSummary) = delete(listOf(summary))
@@ -534,46 +536,16 @@ internal fun List<SessionSummary>.enteredGroup(
             archived = if (clearArchived) false else existing.archived,
         )
     val rest = filterNot { it.pinKey == key }.toMutableList()
-    val dst = rest.filter {
-        !it.archived && if (targetPinned) it.pinKey in pins else it.pinKey !in pins
+    val inTargetGroup: (SessionSummary) -> Boolean = {
+        !it.archived && (it.pinKey in pins) == targetPinned
     }
-    val (anchor, below) =
-        when {
-            targetPinned || updated.live -> dst.firstOrNull() to false
-            else -> {
-                val lastLive = dst.lastOrNull { it.live }
-                if (lastLive != null) lastLive to true else dst.firstOrNull() to false
-            }
+    val at =
+        if (targetPinned || updated.live) {
+            rest.indexOfFirst(inTargetGroup).coerceAtLeast(0)
+        } else {
+            val lastLive = rest.indexOfLast { inTargetGroup(it) && it.live }
+            if (lastLive >= 0) lastLive + 1 else rest.indexOfFirst(inTargetGroup).coerceAtLeast(0)
         }
-    if (anchor == null) {
-        rest.add(0, updated)
-        return rest
-    }
-    val at = rest.indexOfFirst { it.pinKey == anchor.pinKey }
-    if (at < 0) return this
-    rest.add(if (below) at + 1 else at, updated)
+    rest.add(at, updated)
     return rest
 }
-
-/** 批量取消归档 [ids] 中的会话并按各自目标分组落位，保持组内原有相对顺序。 */
-private fun List<SessionSummary>.unarchivedToGroups(
-    ids: Set<String>,
-    pins: Set<String>,
-): List<SessionSummary> {
-    val targets = filter { it.id in ids && it.archived }
-    val (pinEnter, chatEnter) = targets.partition { it.pinKey in pins }
-    val (chatLive, chatEnded) = chatEnter.partition { it.live }
-    var next = this
-    next = next.enterAll(pinEnter, targetPinned = true, pins = pins)
-    next = next.enterAll(chatLive, targetPinned = false, pins = pins)
-    return next.enterAll(chatEnded, targetPinned = false, pins = pins)
-}
-
-private fun List<SessionSummary>.enterAll(
-    items: List<SessionSummary>,
-    targetPinned: Boolean,
-    pins: Set<String>,
-): List<SessionSummary> =
-    items.asReversed().fold(this) { acc, s ->
-        acc.enteredGroup(s.pinKey, targetPinned = targetPinned, pins = pins, clearArchived = true)
-    }
