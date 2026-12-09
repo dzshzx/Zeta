@@ -10,26 +10,20 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-func TestProjectActionAvailability(t *testing.T) {
+func TestProjectLaunchModeAndQueued(t *testing.T) {
 	p := Project(ProjectionInput{
 		HasConv:       true,
-		Connected:     true,
-		Text:          "  hello ",
 		EmptySession:  true,
 		ConvCanSwitch: true,
 		State: chat.State{
-			Busy: false,
 			Mode: chat.Mode{Process: "plan"},
 			Queued: []coreapi.Message{
 				{UUID: "q1", Text: "first\n  line", Images: []coreapi.Image{{Original: "/a.png"}}, Files: []string{"/a.png", "/b.txt"}},
 			},
 		},
 	})
-	if !p.Ready || !p.CanSend || p.CanStop || !p.CanCompact || !p.CanSteer || !p.CanCancelQueued {
-		t.Fatalf("unexpected projection flags: %+v", p)
-	}
-	if !p.CanSwitchHarness || !p.CanEditLaunch {
-		t.Fatalf("expected harness/launch editable: %+v", p)
+	if !p.CanEditLaunch {
+		t.Fatalf("expected launch editable: %+v", p)
 	}
 	if p.EffectiveMode != "plan" {
 		t.Fatalf("EffectiveMode = %q, want plan", p.EffectiveMode)
@@ -37,21 +31,18 @@ func TestProjectActionAvailability(t *testing.T) {
 	if len(p.Queued) != 1 || p.Queued[0].Preview != "first line" || p.Queued[0].Extra != 2 {
 		t.Fatalf("unexpected queued summary: %+v", p.Queued)
 	}
-
-	// 上传中或工作目录不可用时禁止发送；忙时可停止、不可压缩
-	busy := Project(ProjectionInput{
-		HasConv:    true,
-		Connected:  true,
-		CwdProblem: "",
-		Uploading:  true,
-		Text:       "hi",
-		State:      chat.State{Busy: true, Steering: true, Queued: []coreapi.Message{{UUID: "q1", Text: "x"}}},
-	})
-	if busy.CanSend {
-		t.Fatal("uploading should block CanSend")
+	// 对话已有会话号时不能再改启动项
+	if Project(ProjectionInput{HasConv: true, ConvCanSwitch: true}).CanEditLaunch {
+		t.Fatal("non-empty session should not edit launch")
 	}
-	if !busy.CanStop || busy.CanCompact || busy.CanSteer || !busy.CanCancelQueued {
-		t.Fatalf("unexpected busy projection: %+v", busy)
+}
+
+func TestCanSend(t *testing.T) {
+	if !CanSend(true, false, "  hello ", 0, 0) || !CanSend(true, false, "", 1, 0) || !CanSend(true, false, "", 0, 1) {
+		t.Fatal("ready with text, image or file should send")
+	}
+	if CanSend(false, false, "hi", 0, 0) || CanSend(true, true, "hi", 0, 0) || CanSend(true, false, "  ", 0, 0) {
+		t.Fatal("not ready, uploading or blank should not send")
 	}
 }
 

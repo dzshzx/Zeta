@@ -436,7 +436,7 @@ func (c *Core) fillChatLargeFields(out *Chat, ch *hub.Chat, isFG bool, u *chat.U
 	if mask.composer {
 		var comp *Composer
 		if isFG {
-			comp = c.projectComposer(ch, s, out.Connected, u.CanSwitchHarness, locale)
+			comp = c.projectComposer(ch, s, u.CanSwitchHarness, locale)
 		}
 		out.Composer = SomeField(comp)
 	}
