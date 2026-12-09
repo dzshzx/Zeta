@@ -21,7 +21,15 @@ func runPublish(args []string) error {
 	if err != nil {
 		return err
 	}
-	u, err := checkAssets(*assets, *version, true)
+	root, err := repoRoot()
+	if err != nil {
+		return err
+	}
+	pub, err := registeredUpdateKey(root)
+	if err != nil {
+		return err
+	}
+	u, err := checkAssets(*assets, *version, pub)
 	if err != nil {
 		return err
 	}

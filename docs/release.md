@@ -138,6 +138,30 @@ keytool -genkeypair -keystore "$work/zeta-release.p12" -storetype PKCS12 -storep
 以后要再换密钥时，用 `apksigner rotate --in release/lineage.bin` 在现有 lineage 后面接上新证书，同样追加到
 `release/signing-certs.txt`。
 
+## 更新清单的签名
+
+`update.json` 另有一把 Ed25519 密钥签名，和 APK 的签名密钥无关：sign 那个 job 的打包一步（`tools/release package`）
+用 Secret `ZETA_UPDATE_SIGNING_KEY` 签 `update.json` 的原始字节，写出 `update.json.sig`；打包和 publish 都用仓里登记的公钥
+`release/update-signing.pub` 核对一遍，私钥与它不是一对时打包直接失败。桌面版内置同一把公钥
+（`windows/internal/update/signature.go` 的 `releaseKey`，由 `TestReleaseKeyIsRegistered` 核对与登记的相同），取清单时
+先验签。手机版不读这个签名：它装之前核对 APK 的签名证书，被换掉的清单指不到别的包。
+
+生成（只做一次，私钥同时存进维护者的密码管理器）：
+
+```sh
+umask 077
+work=$(mktemp -d)
+openssl genpkey -algorithm ed25519 -out "$work/key.pem"
+# Ed25519 的 PKCS8 DER 与公钥 DER 最后 32 字节分别是种子和公钥
+openssl pkey -in "$work/key.pem" -outform DER | tail -c 32 | base64 -w0 | gh secret set ZETA_UPDATE_SIGNING_KEY --env release --repo dzshzx/Zeta
+openssl pkey -in "$work/key.pem" -pubout -outform DER | tail -c 32 | base64 -w0 >release/update-signing.pub; echo >>release/update-signing.pub
+```
+
+再把 `signature.go` 的 `releaseKey` 改成 `release/update-signing.pub` 的内容，一起提交，最后 `rm -rf "$work"`。
+
+换钥匙（私钥泄露或丢失时）：照上面重新生成，Secret、`release/update-signing.pub`、`releaseKey` 一起换掉后发版。
+已装的桌面版内置的是旧公钥，验不过新清单，要手动下载一次新版的 MSI 装上，之后的应用内更新照常。
+
 ## GitHub 上的设置
 
 - environment `release`：只有 sign 那个 job 用它；部署分支只放 `master`，所以 dry run 也要在 `master` 上跑才能签名。
@@ -149,6 +173,7 @@ keytool -genkeypair -keystore "$work/zeta-release.p12" -storetype PKCS12 -storep
   | `ZETA_RELEASE_KEY_ALIAS` | 密钥库里正式发版密钥的别名 |
   | `ZETA_RELEASE_STORE_PASSWORD` | 密钥库的口令 |
   | `ZETA_RELEASE_KEY_PASSWORD` | 密钥的口令（PKCS12 时与密钥库口令相同） |
+  | `ZETA_UPDATE_SIGNING_KEY` | 签 `update.json` 的 Ed25519 私钥：32 字节种子的标准 base64（见「更新清单的签名」） |
 
 - 工作流的权限都写在 YAML 里：默认只读，只有 publish 能写仓库内容。
 - `ci.yml` 默认跑在带 `self-hosted`、`nerv` 标签的 runner 上，每个 job 用新的 HOME；runner 的 `.env` 给
@@ -162,6 +187,7 @@ keytool -genkeypair -keystore "$work/zeta-release.p12" -storetype PKCS12 -storep
 | `Zeta-vX.Y.Z.apk` | 签好名的正式版，只有 arm64-v8a 一个包 |
 | `Zeta-vX.Y.Z.apk.sha256` | `sha256sum` 的格式：`<sha256>  Zeta-vX.Y.Z.apk` |
 | `update.json` | 应用内检查更新读的，格式见下 |
+| `update.json.sig` | `update.json` 原始字节的 Ed25519 签名，标准 base64 一行；桌面版先验它再读清单 |
 | `Zeta-vX.Y.Z.msi` | Windows 桌面版（`windows/`，Go + mygo）的安装包（`windows/installer/build.sh` 打的，未做代码签名），按用户装到 `%LOCALAPPDATA%\Programs\Zeta` |
 | `Zeta-vX.Y.Z.msi.sha256` | 同上的格式 |
 | `zeta-helper-linux-amd64.gz`、`zeta-helper-linux-arm64.gz` | 装到主机上的 zeta-helper，gzip 压过：`tools/release package` 从签好的 APK 里带的那两份压出来，解开后和包里的逐字节相同。主机装 zeta-helper 时自己下载它（见 `docs/desktop.md`「和手机版的约定」），客户端按自己带的那一份的哈希核对，所以没有 `.sha256` |
@@ -241,7 +267,9 @@ android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity 
   （同一个版本只提示一次）；「关于」里随时手动查。清单和手机是同一个地址，versionCode 比自己大、清单里有 `msi`
   四项才算新版本。
 - **下载和核对**：MSI 下到 `%LOCALAPPDATA%\Zeta\update`（别的系统上是设置目录下的 `update/`），镜像回退和手机一样，
-  大小和 sha256 对不上清单就删掉、说原因。MSI 没做代码签名，最后靠 sha256 对清单把关。
+  大小和 sha256 对不上清单就删掉、说原因。清单从哪一处取，就从同一处取旁边的 `update.json.sig`，用内置的发版公钥
+  （`signature.go` 的 `releaseKey`）验过才读，签名不对就换下一处；所以 gh-proxy 换不了清单，也就换不了 MSI。MSI 本身
+  没做代码签名，只影响第一次运行时 SmartScreen 的提示。
 - **安装**：只在 Windows 上。在 MSI 旁写一个 `install.ps1`，它等 Zeta 的进程退出（两分钟还没退出就不装），
   `msiexec /i <msi> /passive /norestart` 装完（不弹安装向导，装回原来的安装位置，见 `docs/desktop.md`；记录在设置目录的 `diag/msi-install.log`），再用 Zeta 启动时的同一条
   命令重新打开（没装上时 MSI 已回滚到旧版，照样重开）；起好后 Zeta 退出。脚本写成 UTF-8 带 BOM（Windows
@@ -255,6 +283,8 @@ android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity 
 - 任何一步失败，修好后用同一条触发命令重跑即可：打 tag 前失败会按同一 `bump` 重新计算版本并覆盖旧草稿；打 tag 后失败会识别已有 tag 并沿用该版本继续发布，无需手工处理 tag 或草稿。
 - 签名一步报 lineage 或证书对不上：`release/lineage.bin`、`release/signing-certs.txt` 和 Secrets 里的密钥不是同一套，
   按上面「生成正式发版密钥」核对。
+- 打包一步报 `ZETA_UPDATE_SIGNING_KEY` 与 `release/update-signing.pub` 不是一对：Secret 和仓里登记的公钥不是同一把，
+  按「更新清单的签名」核对；不要只改公钥了事，已装的桌面版内置的是旧公钥。
 
 ## 手动装到手机上
 

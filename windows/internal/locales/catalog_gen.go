@@ -16980,3 +16980,19 @@ func AgentTreeTruncatedNote() string { return In(i18n.Locale()).AgentTreeTruncat
 func (msgs Messages) AgentTreeTruncatedNote() string {
 	return Catalog.Format(msgs.locale, "agentTreeTruncatedNote", nil)
 }
+
+// UpdateManifestBadSignature says "{host} 返回的更新清单签名无效，已忽略"
+// in the language the app shows.
+//
+// 检查更新失败的原因：某处给的清单没有通过发版密钥的签名核对（被改过或不是正式发版写的）。
+func UpdateManifestBadSignature(host string) string {
+	return In(i18n.Locale()).UpdateManifestBadSignature(host)
+}
+
+// UpdateManifestBadSignature says "{host} 返回的更新清单签名无效，已忽略"
+// in the language of msgs.
+//
+// 检查更新失败的原因：某处给的清单没有通过发版密钥的签名核对（被改过或不是正式发版写的）。
+func (msgs Messages) UpdateManifestBadSignature(host string) string {
+	return Catalog.Format(msgs.locale, "updateManifestBadSignature", map[string]any{"host": host})
+}

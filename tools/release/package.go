@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,12 +23,12 @@ func apkAsset(version string) string { return "Zeta-v" + version + ".apk" }
 // msiAsset 是 Windows 桌面版的安装包（未做代码签名）。
 func msiAsset(version string) string { return "Zeta-v" + version + ".msi" }
 
-// assetNames 是一次 Release 的资产，按名字排好：手机的 APK、它的 .sha256 和 update.json；full 时再加桌面版的
-// MSI、它的 .sha256 和主机自己下载的两份 zeta-helper（发布时是全套；tools/install.sh 只下手机的那几个）。
+// assetNames 是一次 Release 的资产，按名字排好：手机的 APK、它的 .sha256 和 update.json；full 时再加 update.json 的签名、
+// 桌面版的 MSI、它的 .sha256 和主机自己下载的两份 zeta-helper（发布时是全套；tools/install.sh 只下手机的那几个）。
 func assetNames(version string, full bool) []string {
 	names := []string{apkAsset(version), apkAsset(version) + ".sha256", updateFile}
 	if full {
-		names = append(names, msiAsset(version), msiAsset(version)+".sha256")
+		names = append(names, sigFile, msiAsset(version), msiAsset(version)+".sha256")
 		for _, arch := range helperArches {
 			names = append(names, helperAsset(arch))
 		}
@@ -95,8 +96,9 @@ func commitTitles(previous, commit string) ([]string, error) {
 }
 
 // writeAssets 把签好的包拷成 Zeta-vX.Y.Z.apk，桌面版的 msi 拷成 Zeta-vX.Y.Z.msi，各写一个 .sha256（sha256sum 的格式），
-// 再写 update.json；APK 里带的两份 zeta-helper 各写成一个资产（见 writeHelpers）。u 里与这两个文件有关的字段（apk、url、size、sha256 和 msi 开头的四项）由这里填。
-func writeAssets(dir, apk, msi, repo string, u update) (update, error) {
+// 再写 update.json 并用 key 签名（update.json.sig）；APK 里带的两份 zeta-helper 各写成一个资产（见 writeHelpers）。
+// u 里与这两个文件有关的字段（apk、url、size、sha256 和 msi 开头的四项）由这里填。
+func writeAssets(dir, apk, msi, repo string, u update, key ed25519.PrivateKey) (update, error) {
 	download := "https://github.com/" + repo + "/releases/download/" + u.Tag + "/"
 	var err error
 	u.MSI = msiAsset(u.VersionName)
@@ -116,7 +118,10 @@ func writeAssets(dir, apk, msi, repo string, u update) (update, error) {
 	if err != nil {
 		return u, err
 	}
-	return u, os.WriteFile(filepath.Join(dir, updateFile), append(data, '\n'), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, updateFile), append(data, '\n'), 0o644); err != nil {
+		return u, err
+	}
+	return u, signUpdate(dir, key)
 }
 
 // copyWithChecksum 把 src 拷到 dst，旁边写 dst.sha256，返回 dst 的字节数和 sha256。
@@ -135,10 +140,12 @@ func copyWithChecksum(src, dst string) (int64, string, error) {
 	return info.Size(), sum, os.WriteFile(dst+".sha256", []byte(sum+"  "+filepath.Base(dst)+"\n"), 0o644)
 }
 
-// checkAssets 核对一套资产：正好是 assetNames 那几个文件（full 时含桌面版的 MSI 和两份 zeta-helper），各个 .sha256 对得上，
-// update.json 写的版本和 APK 的文件名、地址、大小、sha256 与文件相符；full 时 msi 开头的四项也要与 MSI 相符，
-// 两份 zeta-helper 解开后要和 APK 里带的相同（check-download 只下手机的那几个，不管它们）。返回读到的 update.json。
-func checkAssets(dir, version string, full bool) (update, error) {
+// checkAssets 核对一套资产：正好是 assetNames 那几个文件，各个 .sha256 对得上，update.json 写的版本和 APK 的文件名、地址、
+// 大小、sha256 与文件相符。给了 pub 时是发布的整套：再含 update.json 的签名、桌面版的 MSI 和两份 zeta-helper，
+// update.json.sig 要是 pub 对 update.json 的签名，msi 开头的四项要与 MSI 相符，两份 zeta-helper 解开后要和 APK 里带的相同；
+// pub 为 nil 时只核对手机的那几个（check-download 只下这几个）。返回读到的 update.json。
+func checkAssets(dir, version string, pub ed25519.PublicKey) (update, error) {
+	full := pub != nil
 	var u update
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -178,6 +185,9 @@ func checkAssets(dir, version string, full bool) (update, error) {
 		problems = append(problems, found...)
 	}
 	if full {
+		if err := checkUpdateSig(dir, pub); err != nil {
+			problems = append(problems, err)
+		}
 		if err := checkHelpers(dir, filepath.Join(dir, apkAsset(version))); err != nil {
 			problems = append(problems, err)
 		}
@@ -285,7 +295,15 @@ func runPackage(args []string) error {
 	if *code <= 0 {
 		return errors.New("缺少 -version-code")
 	}
-	_, bt, certs, err := signingSetup()
+	root, bt, certs, err := signingSetup()
+	if err != nil {
+		return err
+	}
+	pub, err := registeredUpdateKey(root)
+	if err != nil {
+		return err
+	}
+	key, err := updateSigningKey(pub)
 	if err != nil {
 		return err
 	}
@@ -307,11 +325,11 @@ func runPackage(args []string) error {
 		VersionCode: facts.VersionCode, VersionName: facts.VersionName, Tag: "v" + *version,
 		PublishedAt: time.Now().UTC().Format(time.RFC3339), Notes: formatNotes(titles),
 		Certificate: facts.Signers[0], SourceCommit: *commit,
-	})
+	}, key)
 	if err != nil {
 		return err
 	}
-	if _, err := checkAssets(*out, *version, true); err != nil {
+	if _, err := checkAssets(*out, *version, pub); err != nil {
 		return err
 	}
 	summary, err := assetSummary(*out, u)
@@ -349,7 +367,7 @@ func checkDownload(dir string) (update, string, error) {
 	if err := json.Unmarshal(data, &head); err != nil {
 		return update{}, "", fmt.Errorf("%s 读不了：%w", updateFile, err)
 	}
-	u, err := checkAssets(dir, head.VersionName, false)
+	u, err := checkAssets(dir, head.VersionName, nil)
 	if err != nil {
 		return update{}, "", err
 	}

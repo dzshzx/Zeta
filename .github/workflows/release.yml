@@ -259,8 +259,11 @@ jobs:
       - name: 核对签名、证书、包名和版本
         run: '"$RUNNER_TEMP/release" verify -apk "$RUNNER_TEMP/signed/Zeta-v$VERSION.apk" -version "$VERSION" -version-code "$VERSION_CODE"'
 
-      # 资产目录里只放 Release 的资产：APK、MSI、各自的 .sha256、update.json，和从 APK 里取出压好的两份 zeta-helper；运行摘要列出各自的 sha256
+      # 资产目录里只放 Release 的资产：APK、MSI、各自的 .sha256、update.json 和它的签名 update.json.sig，和从 APK 里取出压好的两份 zeta-helper；
+      # 运行摘要列出各自的 sha256。签 update.json 的 Ed25519 私钥只经环境变量交给这一步
       - name: 打包
+        env:
+          ZETA_UPDATE_SIGNING_KEY: ${{ secrets.ZETA_UPDATE_SIGNING_KEY }}
         run: |
           "$RUNNER_TEMP/release" package -apk "$RUNNER_TEMP/signed/Zeta-v$VERSION.apk" -msi "$RUNNER_TEMP/desktop/Zeta-v$VERSION.msi" \
             -version "$VERSION" -version-code "$VERSION_CODE" -commit "$GITHUB_SHA" -repo "$GITHUB_REPOSITORY" -out "$RUNNER_TEMP/assets"

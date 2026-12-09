@@ -1168,5 +1168,6 @@
   "agentTreeCollapseFull": "Collapse",
   "agentTreeLoadingFull": "Loading full message…",
   "agentTreeLoadFullFailed": "Couldn't load full message: {error}",
-  "agentTreeTruncatedNote": "Long message: truncated for display."
+  "agentTreeTruncatedNote": "Long message: truncated for display.",
+  "updateManifestBadSignature": "The update manifest from {host} failed signature verification and was ignored"
 }

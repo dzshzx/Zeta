@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +18,11 @@ const (
 	// 与证书无关的公钥摘要：不能被当成证书读出来
 	publicKey = "d471617fb254631b77b088195c45684905f00d72a1331b0f51d5118ca49c2235"
 )
+
+// testUpdateKey 是测试里签 update.json 的私钥，fakeRepo 登记它的公钥。
+var testUpdateKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+
+func testUpdatePub() ed25519.PublicKey { return testUpdateKey.Public().(ed25519.PublicKey) }
 
 // apksigner verify -v --print-certs 对「新密钥加 lineage、只签 v3」的包的输出（签名规则见 docs/release.md「签名」）
 const verifyRotated = `Verifies
@@ -110,6 +118,7 @@ func fakeRepo(t *testing.T, certs string) string {
 		filepath.Join(root, "app/build.gradle.kts"):           "android {\n    buildToolsVersion = \"37.0.0\"\n}\n",
 		filepath.Join(root, certsFile):                        certs,
 		filepath.Join(root, lineageFile):                      "lineage",
+		filepath.Join(root, updateKeyFile):                    base64.StdEncoding.EncodeToString(testUpdatePub()) + "\n",
 		filepath.Join(sdk, "build-tools/37.0.0/apksigner"):    "",
 		filepath.Join(root, "app/build/outputs/unsigned.apk"): "apk",
 	}

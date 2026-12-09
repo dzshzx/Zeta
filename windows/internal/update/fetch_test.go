@@ -49,10 +49,10 @@ func TestManifest(t *testing.T) {
 	var agent string
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		agent = r.UserAgent()
-		w.Write([]byte(manifestJSON(nil)))
+		w.Write([]byte(signedFiles(manifestJSON(nil))[r.URL.Path]))
 	}))
 	defer s.Close()
-	c := &Client{URL: s.URL + "/update.json", UserAgent: "Zeta-Desktop/0.7.5"}
+	c := &Client{URL: s.URL + "/update.json", UserAgent: "Zeta-Desktop/0.7.5", Key: testPub()}
 	m, err := c.Manifest(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -67,21 +67,21 @@ func TestManifest(t *testing.T) {
 
 // 前一个地址出错（HTTP 错误、内容不对）就换下一个；都不行时每个地址各一句原因。
 func TestManifestMirrors(t *testing.T) {
-	bad := serve(t, map[string]string{"/update.json": "<html>blocked</html>"})
-	good := serve(t, map[string]string{"/update.json": manifestJSON(nil)})
+	bad := serve(t, map[string]string{"/update.json": "<html>blocked</html>", "/update.json.sig": "<html>blocked</html>"})
+	good := serve(t, signedFiles(manifestJSON(nil)))
 	missing := serve(t, nil)
 	mirrors := func(first ...string) func(string) []string {
 		return func(string) []string { return first }
 	}
 
-	c := &Client{Mirrors: mirrors(missing.URL+"/update.json", bad.URL+"/update.json", good.URL+"/update.json")}
+	c := &Client{Key: testPub(), Mirrors: mirrors(missing.URL+"/update.json", bad.URL+"/update.json", good.URL+"/update.json")}
 	if m, err := c.Manifest(context.Background()); err != nil || m.VersionCode != 812 {
 		t.Fatalf("fallback: %+v, %v", m, err)
 	}
 
-	c = &Client{Mirrors: mirrors(missing.URL+"/update.json", bad.URL+"/update.json")}
+	c = &Client{Key: testPub(), Mirrors: mirrors(missing.URL+"/update.json", bad.URL+"/update.json")}
 	_, err := c.Manifest(context.Background())
-	want := host(missing.URL) + " 返回 HTTP 404；" + host(bad.URL) + " 返回的更新清单格式无效：不是 JSON 对象"
+	want := host(missing.URL) + " 返回 HTTP 404；" + host(bad.URL) + " 返回的更新清单签名无效，已忽略"
 	if err == nil || err.Error() != want {
 		t.Errorf("error %v, want %s", err, want)
 	}
@@ -116,9 +116,9 @@ func TestManifestStalls(t *testing.T) {
 	}))
 	defer slow.Close()
 	defer close(release)
-	good := serve(t, map[string]string{"/update.json": manifestJSON(nil)})
+	good := serve(t, signedFiles(manifestJSON(nil)))
 
-	c := &Client{Stall: 50 * time.Millisecond, Mirrors: func(string) []string { return []string{slow.URL, slow.URL} }}
+	c := &Client{Key: testPub(), Stall: 50 * time.Millisecond, Mirrors: func(string) []string { return []string{slow.URL, slow.URL} }}
 	_, err := c.Manifest(context.Background())
 	want := "连接 " + host(slow.URL) + " 超时；连接 " + host(slow.URL) + " 超时"
 	if err == nil || err.Error() != want {
