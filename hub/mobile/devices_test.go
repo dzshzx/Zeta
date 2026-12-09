@@ -195,7 +195,7 @@ func TestDeviceHint(t *testing.T) {
 		r := c.hub.Remote(id)
 		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == ""
 	})
-	if h := device(t, c, id); h.Relay != "" || h.Used != "42" {
+	if h := device(t, c, id); h.Relay != "" || h.Used != "42%" {
 		t.Fatalf("在用订阅 %+v", h)
 	}
 }

@@ -86,7 +86,7 @@ fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
             )
         }
         quota.windows.forEach {
-            QuotaLine(it.label, "${it.percent}%", it.used, it.severity, it.reset.ifEmpty { null })
+            QuotaLine(it.label, it.percent, it.used, it.severity, it.reset.ifEmpty { null })
         }
         quota.extra?.let { extra ->
             QuotaLine(

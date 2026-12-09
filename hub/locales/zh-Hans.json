@@ -1766,19 +1766,29 @@
   "@accountsExtraNoMonthlyLimit": {
     "description": "额外用量已开启但未设月度上限时的副行说明。"
   },
-  "accountsExtraUsedPercent": "已用 {percent}%",
-  "@accountsExtraUsedPercent": {
-    "description": "额外用量没有其他副行说明时的副行：已用百分比（按读数精度最多 2 位小数）。",
+  "accountsPercent": "{percent}%",
+  "@accountsPercent": {
+    "description": "额度百分比的显示文字：percent 是按读数精度取好位的数（最多 2 位小数，不带百分号）。各端显示额度百分比都用这句，不自己拼百分号。",
     "placeholders": {
       "percent": {
         "type": "String",
-        "example": "76.7"
+        "example": "42.5"
       }
     }
   },
-  "accountsExtraDetailPercent": "{detail}（{percent}%）",
+  "accountsExtraUsedPercent": "已用 {percent}",
+  "@accountsExtraUsedPercent": {
+    "description": "额外用量没有其他副行说明时的副行：已用百分比（percent 是 accountsPercent 写好的带百分号文字）。",
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "76.7%"
+      }
+    }
+  },
+  "accountsExtraDetailPercent": "{detail}（{percent}）",
   "@accountsExtraDetailPercent": {
-    "description": "额外用量副行说明后面带上已用百分比（按读数精度最多 2 位小数）。",
+    "description": "额外用量副行说明后面带上已用百分比（percent 是 accountsPercent 写好的带百分号文字）。",
     "placeholders": {
       "detail": {
         "type": "String",
@@ -1786,7 +1796,7 @@
       },
       "percent": {
         "type": "String",
-        "example": "76.7"
+        "example": "76.7%"
       }
     }
   },

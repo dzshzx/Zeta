@@ -127,7 +127,7 @@ func (a *App) accountsHintFor(c *ui.Context, x sshlink.Host, tool string) string
 		return locales.SettingsAccountsRelay(relay)
 	}
 	if h, ok := headline(q, c.Now()); ok {
-		return locales.SettingsQuotaUsed(h.PercentText())
+		return locales.SettingsQuotaUsed(acct.PercentLabel(h))
 	}
 	return ""
 }

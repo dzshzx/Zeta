@@ -37,7 +37,7 @@ struct QuotaSection: View {
             if !quota.unavailable {
                 ForEach(quota.windows) { window in
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent(window.label, value: "\(window.percent)%")
+                        LabeledContent(window.label, value: window.percent)
                         ProgressView(value: Self.clampedFraction(window.used)).tint(Self.color(window.severity))
                         if !window.reset.isEmpty {
                             Text(window.reset).font(.caption).foregroundStyle(.secondary)

@@ -13588,9 +13588,9 @@ object Strings {
     fun settingsAccountsSignedIn(): String = catalog.say("settingsAccountsSignedIn")
 
     /**
-     * 「已用 {percent}%」
+     * 「已用 {percent}」
      *
-     * 「账号与额度」一行右边：最要紧的额度窗口用了百分之几。
+     * 「账号与额度」一行右边：最要紧的额度窗口用了百分之几（percent 是中枢写好的带百分号文字）。
      */
     fun settingsAccountsUsedPercent(percent: String): String = catalog.say("settingsAccountsUsedPercent", mapOf("percent" to percent))
 
@@ -15863,9 +15863,9 @@ object Strings {
     fun settingsHostHarnessDefaultTag(): String = catalog.say("settingsHostHarnessDefaultTag")
 
     /**
-     * 「{version} · 额度已用 {percent}%」
+     * 「{version} · 额度已用 {percent}」
      *
-     * 设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几。
+     * 设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几（percent 是中枢写好的带百分号文字）。
      */
     fun settingsHostHarnessQuota(version: String, percent: String): String = catalog.say("settingsHostHarnessQuota", mapOf("version" to version, "percent" to percent))
 
