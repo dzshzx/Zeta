@@ -1,6 +1,10 @@
 package sessionproto
 
-import "github.com/dzshzx/Zeta/helper/locales"
+import (
+	"slices"
+
+	"github.com/dzshzx/Zeta/helper/locales"
+)
 
 // EffortLevels 是 Claude Code 认的几档思考强度（--effort、settings 的 effortLevel、Subagent 前言的 effort），从低到高。
 // 核心、中枢和桌面版共用这一份。
@@ -12,7 +16,7 @@ var KnownEffortLevels = []string{"none", "low", "medium", "high", "xhigh", "max"
 
 // FallbackEffortLevels 是工具没声明档位时整张拿来当菜单的几档，从低到高：KnownEffortLevels 去掉 none。
 // none（不思考）只有模型自己声明了才列出来，Claude Code、Codex 等不认它的工具不会冒出这一档。
-var FallbackEffortLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+var FallbackEffortLevels = slices.DeleteFunc(slices.Clone(KnownEffortLevels), func(lv string) bool { return lv == "none" })
 
 // Todo 是 Claude 当前任务清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
 type Todo struct {

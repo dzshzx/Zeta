@@ -122,7 +122,7 @@ func TestKnownAndFallbackEffortLevels(t *testing.T) {
 	if KnownEffortLevels[0] != "none" || KnownEffortLevels[1] != "low" {
 		t.Fatalf("KnownEffortLevels = %v，want none 在 low 前", KnownEffortLevels)
 	}
-	want := slices.DeleteFunc(slices.Clone(KnownEffortLevels), func(lv string) bool { return lv == "none" })
+	want := []string{"low", "medium", "high", "xhigh", "max", "ultra"}
 	if !slices.Equal(FallbackEffortLevels, want) {
 		t.Fatalf("FallbackEffortLevels = %v, want %v", FallbackEffortLevels, want)
 	}
