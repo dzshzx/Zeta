@@ -140,37 +140,37 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 	return true
 }
 
-// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑、有协同工作板或有多代理执行树时出现，
-// 单一来源时一步直达对应看板，多来源共存时保持单条汇总并点进后台任务列表页。elapsed 非空时在行尾透出当前轮次等待秒表。
+// taskStrip 是附着托盘内的后台任务紧凑单行（34 DIP）：带完整悬停/按下态反馈，
+// 单一来源时一步直达对应看板，多来源共存时点进后台任务列表页；elapsed 非空时在行尾透出当前轮次等待秒表。
 func (a *Page) taskStrip(c *ui.Context, p *chatPane, info taskStripInfo, elapsed string) {
 	k := widget.Of(c)
-	panel(c, func() {
-		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 10, 4, stripContentX).Gap(8).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		b.Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					widget.StatusDot(c, info.tone, widget.StatusDotSM)
-					ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-						TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				})
-				ui.Text(c, info.detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
-			})
-			if elapsed != "" {
-				ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
-					TextColor(k.Secondary).SingleLine().Shrink(0)
-			}
-			ui.Icon(c, widget.IconForward).Size(18, 18).TextColor(k.Tertiary).Shrink(0)
-		})
-		switch info.direct {
-		case stripDirectAgentTree:
-			b.OnClick(func() { a.openAgentTree(p) })
-		case stripDirectSwarm:
-			b.OnClick(func() { a.openSwarm(p) })
-		default:
-			b.OnClick(p.openTasks)
+	b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(widget.DockRowHeight).
+		Padding(0, 10, 0, stripContentX).Gap(8).AlignItems(ui.Center).FocusRingOffset(-2)
+	paintDockRowInteractive(c, b)
+	b.Children(func() {
+		widget.StatusDot(c, info.tone, widget.StatusDotSM)
+		ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
+			TextColor(k.Text).SingleLine().Shrink(0)
+		if info.detail != "" {
+			ui.Text(c, "·").FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
+			ui.Text(c, info.detail).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		} else {
+			ui.Spacer(c)
 		}
+		if elapsed != "" {
+			ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
+				TextColor(k.Secondary).SingleLine().Shrink(0)
+		}
+		ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
 	})
+	switch info.direct {
+	case stripDirectAgentTree:
+		b.OnClick(func() { a.openAgentTree(p) })
+	case stripDirectSwarm:
+		b.OnClick(func() { a.openSwarm(p) })
+	default:
+		b.OnClick(p.openTasks)
+	}
 }
 
 type stripDirect int

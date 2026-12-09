@@ -27,9 +27,9 @@ type Colors struct {
 	Tint, Chip, Hover, Press ui.Color
 	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色。
 	Button, DialogBlock ui.Color
-	// Field 是输入栏、排队条的面板，Edge 是它的细边；
+	// Field 是输入栏主底座的面板，Edge 是它的细边；DockTray 是附着在主底座顶部的托盘底色；
 	// CodeBody 是代码块底色，CodeEdge 是代码块的边。
-	Field, Edge, CodeBody, CodeEdge ui.Color
+	Field, Edge, DockTray, CodeBody, CodeEdge ui.Color
 	// Bubble 是用户消息的气泡底色（中性灰）。
 	Bubble ui.Color
 	// Divider 是分隔线。
@@ -79,6 +79,7 @@ var (
 
 		Field:    ui.Hex("#FFFFFF"),
 		Edge:     argb(0x1A000000),
+		DockTray: ui.Hex("#F5F5F5"),
 		CodeBody: ui.Hex("#F9F9F9"),
 		CodeEdge: argb(0x0F000000),
 		Bubble:   argb(0x80E9E9E9),
@@ -140,6 +141,7 @@ var (
 
 		Field:    ui.Hex("#1A1A1A"),
 		Edge:     argb(0x22FFFFFF),
+		DockTray: ui.Hex("#151515"),
 		CodeBody: ui.Hex("#1A1A1A"),
 		CodeEdge: argb(0x14FFFFFF),
 		Bubble:   argb(0xD92E2E2E),

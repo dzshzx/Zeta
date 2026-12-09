@@ -134,7 +134,8 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 	m := &p.slash
 	m.chosen = min(max(m.chosen, 0), len(list)-1)
 	trigger := string(s.TriggerChar())
-	widget.Surface{Shape: widget.ShapeCard}.Paint(ui.Scroll(c.Key("slash"))).FillWidth().MaxHeight(slashCommandHeight).Margin(0, 0, 4, 0).Label(locales.SlashCommands()).Children(func() {
+	innerShape := widget.ShapeComposer.Inner(10)
+	widget.Surface{Shape: innerShape}.Paint(ui.Scroll(c.Key("slash"))).FillWidth().MaxHeight(slashCommandHeight).Margin(0, 0, 4, 0).Label(locales.SlashCommands()).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, cmd := range list {
 				row := slashRow(c.Key("slash/"+cmd.Name), cmd, trigger, i == m.chosen)
@@ -158,10 +159,10 @@ func slashRow(c *ui.Context, cmd chat.Command, trigger string, chosen bool) ui.E
 	if chosen || row.Hovered() {
 		fill = k.Hover
 	}
-	widget.Surface{Shape: widget.ShapeCard, Fill: fill}.Paint(row)
+	widget.Surface{Shape: widget.ShapeComposer.Inner(10), Fill: fill}.Paint(row)
 	row.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(500).TextColor(k.PrimaryText).SingleLine().Shrink(0)
+			ui.Text(c, prefix).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.PrimaryText).SingleLine().Shrink(0)
 			if cmd.ArgumentHint != "" {
 				ui.Text(c, cmd.ArgumentHint).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").
 					Shrink(1).MinWidth(0)
