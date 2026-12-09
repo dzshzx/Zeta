@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -27,8 +28,8 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	}
 }
 
-// chatStatus 是等待指示一行：在回答时转圈和核心给的一句（后台任务在输入栏上方的 taskStrip 里）；一轮里 idleHint 没有新动静时
-// 后面写「已等待 N 秒」（同手机版的 IdleHintSeconds），每秒走一次。等你回应的卡片开着时不算：那是在等你。
+// chatStatus 是输入栏上方的运行状态条：由中枢的 TurnActivity 统一给出当前轮次被什么占用（执行工具、思考、等子代理/后台命令、
+// 系统操作或流式回复）。高关注阻塞态用浅状态底色条带突出显示当前步骤、实时秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量单行。
 func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 	s := p.state
 	now := c.Now()
@@ -36,9 +37,10 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 	if !s.Busy {
 		return
 	}
-	k := widget.Of(c)
-	waiting := len(s.Prompts) > 0
-	status := s.StatusIn(c.Locale())
+	locale := c.Locale()
+	act := s.TurnActivity(p.list.Items(), locale)
+	waiting := act.Kind == chat.TurnPrompt
+	status := act.Text
 	if status == "" {
 		if waiting {
 			status = locales.TasksChatWaiting()
@@ -46,7 +48,8 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 			status = locales.ChatAnswering()
 		}
 	}
-	if !waiting {
+	elapsedText := a.turnElapsedText(c, act, waiting, locale)
+	if !waiting && elapsedText == "" {
 		if idle >= idleHint {
 			status = locales.ChatWaited(status, int(idle/time.Second))
 			c.After(time.Second - idle%time.Second)
@@ -54,14 +57,86 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 			c.After(idleHint - idle)
 		}
 	}
+	if !act.Prominent() {
+		a.chatStatusCompact(c, status, waiting)
+		return
+	}
+	a.chatStatusBar(c, p, act, status, elapsedText, waiting)
+}
+
+func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting bool, locale string) string {
+	if waiting || act.StartedAt <= 0 {
+		return ""
+	}
+	ms := max(a.now().UnixMilli()-act.StartedAt, 0)
+	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
+	return tasks.FormatElapsedIn(locale, ms)
+}
+
+func (a *Page) chatStatusCompact(c *ui.Context, status string, waiting bool) {
+	k := widget.Of(c)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
 		if waiting {
 			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
 		} else {
-			widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
+			widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
 		}
-		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
+}
+
+func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, status, elapsed string, waiting bool) {
+	k := widget.Of(c)
+	tone := widget.StatusRunning
+	if waiting {
+		tone = widget.StatusWarning
+	}
+	actionText, onClick := a.turnStatusAction(p, act)
+	surf := widget.Surface{Shape: widget.ShapeRow, Fill: widget.StatusFill(k, tone), Edge: widget.StatusEdge(k, tone)}
+	drawContent := func() {
+		if waiting {
+			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
+		} else {
+			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerSM, widget.SpinnerSM)
+		}
+		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).
+			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if elapsed != "" {
+			widget.Badge(c, elapsed, tone).Font(widget.Mono)
+		}
+		if actionText != "" {
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, actionText).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).
+					TextColor(widget.StatusTextColor(k, tone)).SingleLine()
+				ui.Icon(c, widget.IconForward).Size(14, 14).TextColor(widget.StatusTextColor(k, tone))
+			})
+		}
+	}
+	if onClick != nil {
+		b := surf.PaintInteractive(c, ui.ButtonBase(c).Label(status).FillWidth().MinHeight(38).
+			Padding(6, 12).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2))
+		b.Children(drawContent)
+		b.OnClick(onClick)
+		return
+	}
+	surf.Paint(ui.Row(c)).FillWidth().MinHeight(38).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(drawContent)
+}
+
+func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, func()) {
+	switch act.Target {
+	case chat.TurnTargetWork:
+		if act.WorkRow >= 0 {
+			row := act.WorkRow
+			return locales.ChatStatusLocate(), func() { p.list.ScrollToRow(row) }
+		}
+	case chat.TurnTargetAgentTree:
+		return locales.ChatStatusView(), func() { a.openAgentTree(p) }
+	case chat.TurnTargetSwarm:
+		return locales.ChatStatusView(), func() { a.openSwarm(p) }
+	case chat.TurnTargetTasks:
+		return locales.ChatStatusView(), p.openTasks
+	}
+	return "", nil
 }
 
 // idleHint 是一轮里多久没有新动静就在等待行上写「已等待 N 秒」。
@@ -95,6 +170,10 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 		return
 	}
 	k := widget.Of(c)
+	var queueNote string
+	if !p.state.Steering && p.state.Busy {
+		queueNote = p.state.TurnActivity(p.list.Items(), c.Locale()).QueueNote
+	}
 	panel(c, func() {
 		ui.Row(c).Padding(3, stripEdgeX, 3, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
 			widget.StatusDot(c, widget.StatusRunning, widget.StatusDotSM)
@@ -105,11 +184,14 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 			case len(queued) > 1:
 				title = locales.ChatQueuedCount(len(queued))
 			}
-			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Text)
+			ui.Text(c, title).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Shrink(0)
+			if queueNote != "" {
+				ui.Text(c, "· "+queueNote).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			}
 			ui.Spacer(c)
 			if !p.state.Steering {
 				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).
-					Cursor(ui.CursorPointer)
+					Cursor(ui.CursorPointer).Shrink(0)
 				if steer.Hovered() {
 					steer.Background(k.Halftone)
 				}

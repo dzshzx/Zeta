@@ -199,15 +199,15 @@ func (s Step) Running() bool {
 	return s.Status == ToolRunning
 }
 
-// ElapsedMs 返回工具调用的已执行或总耗时（毫秒）：还在跑时算到 now，已完成时算到 EndedAt；没有起止时刻时 ok 为假。
+// ElapsedMs 返回步骤的已执行或总耗时（毫秒）：工具与思考还在跑时算到 now，已完成工具算到 EndedAt；没有起止时刻时 ok 为假。
 func (s Step) ElapsedMs(now int64) (int64, bool) {
-	if s.Kind != Tool || s.StartedAt <= 0 {
+	if s.StartedAt <= 0 {
 		return 0, false
 	}
 	if s.Running() {
 		return max(now-s.StartedAt, 0), true
 	}
-	if s.EndedAt <= 0 || s.EndedAt < s.StartedAt {
+	if s.Kind != Tool || s.EndedAt <= 0 || s.EndedAt < s.StartedAt {
 		return 0, false
 	}
 	return s.EndedAt - s.StartedAt, true

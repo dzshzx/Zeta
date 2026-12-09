@@ -207,7 +207,11 @@ data class ThinkingStep(
     val text: String,
     override val running: Boolean,
     val seconds: Int?,
-) : WorkStep
+    val startedAt: Long = 0L,
+) : WorkStep {
+    fun elapsedMs(now: Long): Long? =
+        if (running && startedAt > 0L) (now - startedAt).coerceAtLeast(0L) else null
+}
 
 enum class ToolStatus {
     Running,

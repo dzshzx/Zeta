@@ -1797,5 +1797,119 @@
         "example": "2,331"
       }
     }
+  },
+  "turnActivityWaitingPrompt": "等待你确认",
+  "@turnActivityWaitingPrompt": {
+    "description": "对话运行状态条：当前轮次正等待用户确认权限或回答提问。"
+  },
+  "turnActivityRunningStep": "正在执行第 {step} 步 · {title}",
+  "@turnActivityRunningStep": {
+    "description": "对话运行状态条：主代理正在执行工作组中的第几步工具调用。",
+    "placeholders": {
+      "step": {
+        "type": "int",
+        "example": "73"
+      },
+      "title": {
+        "type": "String",
+        "example": "运行命令"
+      }
+    }
+  },
+  "turnActivityThinking": "正在思考",
+  "@turnActivityThinking": {
+    "description": "对话运行状态条：主代理正在思考或生成工具参数。"
+  },
+  "turnActivityWaitingSubagent": "正在等待子代理 · {detail}",
+  "@turnActivityWaitingSubagent": {
+    "description": "对话运行状态条：主代理已停下输出，正等待后台子代理回报。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "Windows Desktop Researcher · Read hub.go"
+      }
+    }
+  },
+  "turnActivityWaitingSubagentPlain": "正在等待后台子代理",
+  "@turnActivityWaitingSubagentPlain": {
+    "description": "对话运行状态条：主代理正在等待后台子代理回报，但没有具体名称。"
+  },
+  "turnActivityWaitingSwarm": "正在等待协同成员 · {detail}",
+  "@turnActivityWaitingSwarm": {
+    "description": "对话运行状态条：主代理正等待协同工作板成员回报。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "2 名工作中"
+      }
+    }
+  },
+  "turnActivityWaitingCommand": "正在等待后台命令 · {detail}",
+  "@turnActivityWaitingCommand": {
+    "description": "对话运行状态条：主代理正等待后台命令结束。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "go test ./..."
+      }
+    }
+  },
+  "turnActivityWaitingTask": "正在等待后台任务 · {detail}",
+  "@turnActivityWaitingTask": {
+    "description": "对话运行状态条：主代理正等待其他后台任务结束。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "构建"
+      }
+    }
+  },
+  "turnActivityReplying": "正在回复",
+  "@turnActivityReplying": {
+    "description": "对话运行状态条：主代理正在流式输出正文回复。"
+  },
+  "turnActivityWaitingModel": "等待模型响应",
+  "@turnActivityWaitingModel": {
+    "description": "对话运行状态条：这一轮已发出请求，正在等待模型返回首字或下一步。"
+  },
+  "turnQueueWaitPrompt": "等待你确认后继续",
+  "@turnQueueWaitPrompt": {
+    "description": "排队条副说明：当前正等待用户确认。"
+  },
+  "turnQueueWaitSystem": "等待当前操作完成后发送",
+  "@turnQueueWaitSystem": {
+    "description": "排队条副说明：当前正在执行系统操作（如压缩上下文或重试）。"
+  },
+  "turnQueueWaitCommand": "等待当前命令完成后发送",
+  "@turnQueueWaitCommand": {
+    "description": "排队条副说明：当前正在执行终端命令。"
+  },
+  "turnQueueWaitStep": "等待当前步骤完成后发送",
+  "@turnQueueWaitStep": {
+    "description": "排队条副说明：当前正在执行工具步骤。"
+  },
+  "turnQueueWaitThinking": "等待思考完成后发送",
+  "@turnQueueWaitThinking": {
+    "description": "排队条副说明：当前正在思考。"
+  },
+  "turnQueueWaitSubagent": "等待后台子代理完成后发送",
+  "@turnQueueWaitSubagent": {
+    "description": "排队条副说明：当前轮次正在等待后台子代理结束。"
+  },
+  "turnQueueWaitSwarm": "等待协同成员完成后发送",
+  "@turnQueueWaitSwarm": {
+    "description": "排队条副说明：当前轮次正在等待协同成员结束。"
+  },
+  "turnQueueWaitBackground": "等待后台命令完成后发送",
+  "@turnQueueWaitBackground": {
+    "description": "排队条副说明：当前轮次正在等待后台命令结束。"
+  },
+  "turnQueueWaitTask": "等待后台任务完成后发送",
+  "@turnQueueWaitTask": {
+    "description": "排队条副说明：当前轮次正在等待后台任务结束。"
+  },
+  "turnQueueWaitReply": "等待本轮回复完成后发送",
+  "@turnQueueWaitReply": {
+    "description": "排队条副说明：当前正在回复或等待模型响应。"
   }
 }

@@ -135,8 +135,11 @@ private fun ConversationList(
                 }
             }
         }
-    val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }
-    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText)
+    val turnActivity = conversation.turnActivity
+    val waitingText = turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
+    val statusText =
+        conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) } ?: waitingText
+    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText, turnActivity)
     val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     LazyColumn(
         state = listState,
@@ -165,13 +168,15 @@ private fun ConversationList(
     }
 }
 
-/** 要不要在列表末尾显示等待行：这一轮在跑，又看不出在出东西（有状态说明，或最后一条不是正在写的回答、正在跑的步骤）。 等的是用户自己（确认或提问弹层开着）时不算"已等待"。 */
+/** 要不要在列表末尾显示等待行：高关注阻塞态已由输入栏上方状态条承接，不重复显示；其余场景在未明显出字或有状态说明时显示。 */
 private fun showsWaiting(
     conversation: Conversation,
     last: ChatItem?,
     statusText: String?,
+    turnActivity: com.dzshzx.zeta.core.conv.TurnActivity?,
 ): Boolean {
     if (!conversation.busy || conversation.pending != null) return false
+    if (turnActivity?.prominent == true) return false
     if (statusText != null) return true
     val producing =
         (last is AnswerItem && last.streaming) ||

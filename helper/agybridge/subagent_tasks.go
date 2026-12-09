@@ -398,28 +398,40 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	return idle
 }
 
-// pollAsyncTasks 轮询所有异步子代理的进度与完成状态；每轮只读一次树供全部活跃任务复用。
+// pollAsyncTasks 轮询所有异步子代理与异步后台命令的进度与完成状态；每轮只读一次树供全部活跃子代理复用。
 func (b *bridge) pollAsyncTasks() {
 	if b.agyDir == "" {
 		return
 	}
-	var (
-		ids    []string
-		parent string
-	)
-	if !b.RunOnLoop(func() {
+	parent, agentIDs, bashIDs := b.collectAsyncTaskIDs()
+	b.pollAsyncAgentIDs(parent, agentIDs)
+	b.pollAsyncBgCommandIDs(parent, bashIDs)
+}
+
+func (b *bridge) collectAsyncTaskIDs() (parent string, agentIDs, bashIDs []string) {
+	b.RunOnLoop(func() {
 		parent = b.SessionID()
 		for id, t := range b.activeTasks {
-			if t.async {
-				ids = append(ids, id)
+			if !t.async {
+				continue
+			}
+			if activeTaskType(t) == "local_bash" {
+				bashIDs = append(bashIDs, id)
+			} else {
+				agentIDs = append(agentIDs, id)
 			}
 		}
-	}) || len(ids) == 0 {
+	})
+	return parent, agentIDs, bashIDs
+}
+
+func (b *bridge) pollAsyncAgentIDs(parent string, agentIDs []string) {
+	if len(agentIDs) == 0 {
 		return
 	}
 	reader := b.getAgentTreeReader()
 	treeSnap := reader.ReadSummary(b.agyDir, parent)
-	for _, id := range ids {
+	for _, id := range agentIDs {
 		prog, ok := reader.ProgressFromSnapshot(b.agyDir, parent, id, treeSnap)
 		if !ok {
 			prog = reader.InspectProgress(b.agyDir, parent, id)
@@ -431,6 +443,23 @@ func (b *bridge) pollAsyncTasks() {
 			b.applyPolledProgress(id, prog)
 		})
 	}
+}
+
+func (b *bridge) pollAsyncBgCommandIDs(parent string, bashIDs []string) {
+	if len(bashIDs) == 0 {
+		return
+	}
+	outcomes := inspectParentBgCommands(b.agyDir, parent, bashIDs)
+	if len(outcomes) == 0 {
+		return
+	}
+	b.RunOnLoop(func() {
+		for id, o := range outcomes {
+			if o.done {
+				b.finishActiveTask(id, o.status, "")
+			}
+		}
+	})
 }
 
 func inReviveGrace(now, revivedAt time.Time, prog agystore.SubagentProgress) bool {
@@ -523,6 +552,7 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 
 type activeTaskSnap struct {
 	id        string
+	taskType  string
 	async     bool
 	revivedAt time.Time
 }
@@ -547,7 +577,7 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		now = b.Now()
 		snaps = make([]activeTaskSnap, 0, len(b.activeTasks))
 		for id, t := range b.activeTasks {
-			snaps = append(snaps, activeTaskSnap{id: id, async: t.async, revivedAt: t.revivedAt})
+			snaps = append(snaps, activeTaskSnap{id: id, taskType: activeTaskType(t), async: t.async, revivedAt: t.revivedAt})
 		}
 	}) || len(snaps) == 0 {
 		return
@@ -562,8 +592,26 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		reader = b.getAgentTreeReader()
 		treeSnap = reader.ReadSummary(b.agyDir, parent)
 	}
+	var bashIDs []string
+	for _, snap := range snaps {
+		if snap.taskType == "local_bash" {
+			bashIDs = append(bashIDs, snap.id)
+		}
+	}
+	var bashOutcomes map[string]bgCommandOutcome
+	if stopReason != "cancelled" && b.agyDir != "" && len(bashIDs) > 0 {
+		bashOutcomes = inspectParentBgCommands(b.agyDir, parent, bashIDs)
+	}
 	var toFinish []reconciledTask
 	for _, snap := range snaps {
+		if snap.taskType == "local_bash" {
+			if stopReason == "cancelled" {
+				toFinish = append(toFinish, reconciledTask{id: snap.id, status: "stopped"})
+			} else if o := bashOutcomes[snap.id]; o.done {
+				toFinish = append(toFinish, reconciledTask{id: snap.id, status: o.status})
+			}
+			continue
+		}
 		if item, done := b.reconcileTaskSnap(reader, treeSnap, parent, now, snap, fallbackStatus); done {
 			toFinish = append(toFinish, item)
 		}
@@ -670,8 +718,10 @@ func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {
 
 func (b *bridge) stopAllActiveTasks() {
 	ids := make([]string, 0, len(b.activeTasks))
-	for id := range b.activeTasks {
-		ids = append(ids, id)
+	for id, t := range b.activeTasks {
+		if activeTaskType(t) == "local_agent" {
+			ids = append(ids, id)
+		}
 	}
 	for _, id := range ids {
 		b.finishActiveTask(id, "stopped", "")

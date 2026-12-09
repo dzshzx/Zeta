@@ -33,6 +33,7 @@ import com.dzshzx.zeta.core.conv.StepPatchUpdate
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
 import com.dzshzx.zeta.core.conv.userPromptOf
@@ -55,6 +56,7 @@ import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.hub.wire.StepPatchWire
 import com.dzshzx.zeta.core.hub.wire.TodoWire
+import com.dzshzx.zeta.core.hub.wire.TurnActivityWire
 import com.dzshzx.zeta.core.workStepOf
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -311,6 +313,7 @@ internal object HubChatDecoder {
             canEnd = wire.canEnd,
             busy = wire.busy,
             status = wire.status,
+            turnActivity = wire.turnActivity?.let(::toTurnActivity),
             blocked = wire.blocked,
             occupant = wire.occupant?.let(Occupant::of),
             handoff = wire.handoff?.let(HandoffCard::of),
@@ -353,6 +356,18 @@ internal object HubChatDecoder {
             sessionLink = wire.sessionLink,
         )
     }
+
+    private fun toTurnActivity(wire: TurnActivityWire): TurnActivity? =
+        if (wire.kind.isEmpty() && wire.text.isEmpty()) null
+        else
+            TurnActivity(
+                kind = wire.kind,
+                text = wire.text,
+                queueNote = wire.queueNote,
+                startedAt = wire.startedAt,
+                workRow = wire.workRow,
+                target = wire.target,
+            )
 
     private fun toUsageView(wire: ComposerUsageWire?): UsageView {
         if (wire == null) return UsageView()

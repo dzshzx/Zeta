@@ -16994,3 +16994,31 @@ func UpdateManifestBadSignature(host string) string {
 func (msgs Messages) UpdateManifestBadSignature(host string) string {
 	return Catalog.Format(msgs.locale, "updateManifestBadSignature", map[string]any{"host": host})
 }
+
+// ChatStatusLocate says "定位"
+// in the language the app shows.
+//
+// 聊天页底部运行状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
+func ChatStatusLocate() string { return In(i18n.Locale()).ChatStatusLocate() }
+
+// ChatStatusLocate says "定位"
+// in the language of msgs.
+//
+// 聊天页底部运行状态条右端的短动作词：点击滚动定位到当前正在执行的工作组。
+func (msgs Messages) ChatStatusLocate() string {
+	return Catalog.Format(msgs.locale, "chatStatusLocate", nil)
+}
+
+// ChatStatusView says "查看"
+// in the language the app shows.
+//
+// 聊天页底部运行状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
+func ChatStatusView() string { return In(i18n.Locale()).ChatStatusView() }
+
+// ChatStatusView says "查看"
+// in the language of msgs.
+//
+// 聊天页底部运行状态条右端的短动作词：点击查看正在等待的子代理、协同工作板或后台任务。
+func (msgs Messages) ChatStatusView() string {
+	return Catalog.Format(msgs.locale, "chatStatusView", nil)
+}

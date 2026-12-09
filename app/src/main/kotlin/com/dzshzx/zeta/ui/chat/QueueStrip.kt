@@ -48,15 +48,27 @@ fun QueueStrip(
     onRecall: (ConvMessage) -> Unit,
     onRemove: (ConvMessage) -> Unit,
     modifier: Modifier = Modifier,
+    waitNote: String? = null,
 ) {
     if (queued.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val multiple = queued.size > 1
     LaunchedEffect(multiple) { if (!multiple) expanded = false }
+    val note = waitNote?.takeIf { !steering && it.isNotBlank() }
 
     ChatStrip(
         modifier = modifier,
         below = {
+            if (note != null) {
+                Text(
+                    text = note,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 6.dp),
+                )
+            }
             ChatStripList(expanded && multiple, maxHeight = 148.dp) {
                 queued.forEachIndexed { index, message ->
                     ChatStripDivider()

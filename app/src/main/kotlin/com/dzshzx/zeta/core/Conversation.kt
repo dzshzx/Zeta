@@ -331,6 +331,10 @@ class Conversation(
     val status: String?
         get() = slots.statusText.ifEmpty { null } ?: offlineText()
 
+    /** 中枢算好的当前轮次占用原因摘要（未在回答或未下发时为 null）。 */
+    val turnActivity: com.dzshzx.zeta.core.conv.TurnActivity?
+        get() = if (busy) slots.turnActivity else null
+
     private fun offlineText(): String? {
         if (!offline) return null
         val reason = slots.problem
@@ -1096,6 +1100,7 @@ class Conversation(
         var process by mutableStateOf(initial.view.state.process)
         var canEnd by mutableStateOf(initial.view.state.canEnd)
         var statusText by mutableStateOf(initial.view.state.statusSaid())
+        var turnActivity by mutableStateOf(initial.view.state.turnActivity)
         var blocked by mutableStateOf(initial.view.state.blocked)
         var occupant by mutableStateOf(initial.view.state.occupant)
         var handoff by mutableStateOf(initial.view.state.handoff)
@@ -1170,6 +1175,7 @@ class Conversation(
             setIfChanged(process, st.process) { process = it }
             setIfChanged(canEnd, st.canEnd) { canEnd = it }
             setIfChanged(statusText, st.statusSaid()) { statusText = it }
+            setIfChanged(turnActivity, st.turnActivity) { turnActivity = it }
             setIfChanged(blocked, st.blocked) { blocked = it }
             setIfChanged(occupant, st.occupant) { occupant = it }
             setIfChanged(handoff, st.handoff) { handoff = it }

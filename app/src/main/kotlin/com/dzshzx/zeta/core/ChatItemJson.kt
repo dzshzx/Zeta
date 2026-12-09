@@ -65,7 +65,13 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
     val id = o.str("id").orEmpty()
     return when (o.str("kind")) {
         "thinking" ->
-            ThinkingStep(id, o.str("text").orEmpty(), o.bool("running") == true, o.int("seconds"))
+            ThinkingStep(
+                id,
+                o.str("text").orEmpty(),
+                o.bool("running") == true,
+                o.int("seconds"),
+                o.long("started_at") ?: 0L,
+            )
         "tool" ->
             ToolStep(
                 id = id,

@@ -138,7 +138,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 			lb = &liveBlock{kind: b.Type, item: it}
 			break
 		}
-		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true}
+		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true, StartedAt: now}
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now, fold: b.Fold}
 	case "tool_use", "server_tool_use":
 		id := b.ID
