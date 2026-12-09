@@ -118,31 +118,58 @@ gate_no_marker() {
   fi
 }
 
-# gate_python_allowlist [清单文件]：受跟踪的 *.py 只能是清单列出的，清单默认 scripts/python-allowlist.txt。
-# 清单每行是精确路径，或以 / 结尾的目录（# 起注释），每一行都要还对得上至少一个文件。只按路径判断，不读文件内容。
-# 没有清单文件时仓里不许有任何 .py。
+# gate_python_allowlist [清单文件]：受跟踪的 Python 文件（*.py、*.pyi、*.pyw 及无扩展名的 python / uv run 脚本）
+# 只能是清单列出的，清单默认 scripts/python-allowlist.txt。清单每行是精确路径，或以 / 结尾的目录（# 起注释），
+# 每一行都要还对得上至少一个文件。没有清单文件时仓里不许有任何 Python 文件。
 gate_python_allowlist() {
   local list py
   list=${1:-scripts/python-allowlist.txt}
+  py=$(
+    git -c core.quotepath=false ls-files -- '*.py' '*.pyi' '*.pyw'
+    git -c core.quotepath=false ls-files | awk -F/ '$NF !~ /\./' | while IFS= read -r f; do
+      [ -f "$f" ] || continue
+      first=
+      IFS= read -r first <"$f" || true
+      case $first in
+        '#!'*python* | '#!'*'uv run'*) printf '%s\n' "$f" ;;
+      esac
+    done
+  ) || return
   if [ ! -f "$list" ]; then
-    py=$(git ls-files -- '*.py')
     if [ -n "$py" ]; then
       printf 'gate: 仓里不许有 Python 文件，改用 Go：\n%s\n' "$py" >&2
       return 1
     fi
     return 0
   fi
-  git ls-files -z -- '*.py' | tr '\0' '\n' | awk -v list="$list" '
-    NR == FNR { if ($0 != "" && $0 !~ /^#/) { allow[$0] = 1; used[$0] = 0 } next }
+  if [ -n "$py" ]; then printf '%s\n' "$py"; fi | LIST="$list" awk '
+    BEGIN {
+      list = ENVIRON["LIST"]
+      while ((rc = (getline line < list)) > 0) {
+        sub(/\r$/, "", line)
+        if (line !~ /^[[:space:]]*(#|$)/) {
+          allow[line] = 1
+          used[line] = 0
+        }
+      }
+      if (rc < 0) {
+        print "gate: 无法读取 " list
+        bad = 1
+        exit 1
+      }
+      close(list)
+    }
     {
       hit = 0
       for (a in allow) if ($0 == a || (a ~ /\/$/ && index($0, a) == 1)) { used[a] = 1; hit = 1 }
       if (!hit) { print "gate: " $0 " 是 Python，不在 " list " 里；改用 Go，或登记进清单并写明原因"; bad = 1 }
     }
     END {
-      for (a in used) if (!used[a]) { print "gate: " list " 这一行没有对应的文件：" a; bad = 1 }
-      exit bad
-    }' "$list" - >&2
+      if (rc >= 0) {
+        for (a in used) if (!used[a]) { print "gate: " list " 这一行没有对应的文件：" a; bad = 1 }
+      }
+      exit (bad ? 1 : 0)
+    }' >&2
 }
 
 # gate_go_goos <系统> [包模式...]：按 <系统>/amd64 再跑一遍 go vet 和 staticcheck（含测试），包模式默认 ./...。只在那个系统上
@@ -172,7 +199,7 @@ gate_go_deps() {
   want=$(mktemp)
   got=$(mktemp)
   status=0
-  grep -v '^[[:space:]]*\(#\|$\)' "$list" >"$want" || [ -f "$list" ] || status=1
+  grep -E -v '^[[:space:]]*(#|$)' "$list" >"$want" || [ $? -eq 1 ] || status=1
   if [ "$status" -eq 0 ] && ! LC_ALL=C sort -u -c "$want" 2>/dev/null; then
     echo "gate: $list 须按字典序排列且不重复" >&2
     status=1
