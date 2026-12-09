@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -72,8 +73,8 @@ type ModelSource struct {
 	probing     bool
 	readAt      time.Time
 	gen         uint64 // 可选模型或默认模型每次变化递增
-	// rereadFor 是上一次因对话报的清单和目录对不上而重读目录时的那份对话清单；同一份清单只触发一次重读
-	rereadFor []chat.ModelOption
+	// rereadFor 是已因和目录对不上而触发过重读的对话清单（按模型值拼成的键）：一份对不上的清单重读过一次，再读也不会变
+	rereadFor map[string]bool
 
 	catalogDone chan struct{}
 	probeDone   chan struct{}
@@ -283,12 +284,9 @@ func (s *ModelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at tim
 	s.catalog = catalog
 	s.catalogOpts = chat.CatalogModelOptions(catalog.Models)
 	s.ready, s.pending, s.readAt = ModelCatalogReady(catalog, err), false, at
-	// 工具描述声明模型目录即工具清单（caps.catalog_models）且未走中转时，设备的清单以目录为准：
-	// 目录在每次开对话时由核心按服务端最新答复更新，对话自报的只是它开场那一刻的清单
-	if s.harness != nil {
-		if opts := chat.CatalogModels(s.tool, catalog); len(opts) > 0 {
-			s.setHarness(opts)
-		}
+	// 目录即工具清单时设备的清单以目录为准：目录在每次开对话时由核心按服务端最新答复更新，对话自报的只是它开场那一刻的清单。
+	if s.catalogIsList() {
+		s.setHarness(s.catalogOpts)
 	}
 	s.gen++
 	if s.hub != nil {
@@ -322,7 +320,7 @@ func (s *ModelSource) setHarness(list []chat.ModelOption) {
 }
 
 // ObserveConversation 在对话工具与当前来源匹配时绑定 token，并在非中转且 token 仍指向当前来源时采纳工具自报的模型清单；
-// 目录即工具清单的工具（chat.CatalogModels）不采纳，只在对不上时重读目录。
+// 目录即工具清单的工具（catalogIsList）不采纳，只在对不上时重读目录。
 // token 可为 nil（调用方不按对话跟踪来源切换时）。
 func (s *ModelSource) ObserveConversation(token **ModelHarness, tool string, reported []chat.ModelOption) {
 	if s == nil || sessionproto.NormalizeHarness(tool) != s.tool {
@@ -347,18 +345,30 @@ func (s *ModelSource) ObserveConversation(token **ModelHarness, tool string, rep
 }
 
 // rereadIfDiffers 用于目录即工具清单的工具：对话报的清单和目录对不上，多半是目录在这次对话开场时刚更新过，
-// 重读一次目录；同一份对话清单只触发一次，免得开场时清单就和现在不同的旧对话反复触发。
+// 重读一次目录；同一份对话清单只触发一次，免得开场时清单就和现在不同的几个旧对话轮流触发。
 func (s *ModelSource) rereadIfDiffers(reported []chat.ModelOption) {
-	sameModels := func(a, b chat.ModelOption) bool { return a.Value == b.Value }
-	if s.pending || s.hub == nil || slices.EqualFunc(reported, s.harness.list, sameModels) ||
-		slices.EqualFunc(reported, s.rereadFor, sameModels) {
+	if s.pending || s.hub == nil || slices.EqualFunc(reported, s.harness.list, sameModelValue) {
 		return
 	}
-	s.rereadFor = reported
+	values := make([]string, len(reported))
+	for i, m := range reported {
+		values[i] = m.Value
+	}
+	key := strings.Join(values, "\n")
+	if s.rereadFor[key] {
+		return
+	}
+	if s.rereadFor == nil {
+		s.rereadFor = map[string]bool{}
+	}
+	s.rereadFor[key] = true
 	s.hub.readModelCatalog(s)
 }
 
-// catalogIsList 报告设备清单是否以目录为准：工具声明目录即工具清单、未走中转且目录里有模型。
+func sameModelValue(a, b chat.ModelOption) bool { return a.Value == b.Value }
+
+// catalogIsList 报告设备清单是否以目录为准：工具声明目录即工具清单、未走中转且目录里有模型；
+// 目录为空（核心还没探测到）时退回采纳对话报的清单。
 func (s *ModelSource) catalogIsList() bool {
 	return s.catalog.Relay == "" && len(s.catalogOpts) > 0 && chat.CatalogIsList(s.tool)
 }
@@ -415,8 +425,8 @@ func (s *ModelSource) BuildMenu(tool string, state chat.State) chat.ModelMenuSpe
 		in.Tool = s.tool
 		in.Catalog = s.catalog
 		in.HarnessModels = s.harness.list
-		// 目录即工具清单时设备清单不收对话报的，对话自己的输入栏仍列它这次会话能选的
-		if len(state.Models) > 0 && s.catalogIsList() {
+		// 对话报过清单时，它自己的输入栏列它这次会话能选的；设备清单可能来自目录或别的对话
+		if len(state.Models) > 0 {
 			in.HarnessModels = state.Models
 		}
 		in.Ready = s.ready

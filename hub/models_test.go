@@ -539,7 +539,7 @@ func TestModelSourceSetHarnessDetectsSupportsEffortChange(t *testing.T) {
 }
 
 // 目录即工具清单的工具：开场时拿到旧清单的对话不能把设备清单改成它的；它报的和目录对不上时重读一次目录，
-// 同一份清单不反复重读；对话自己的输入栏列它自己报的，设置页与还没报清单的对话列目录的。
+// 同一份清单（几个旧对话轮流上报时也一样）不反复重读；对话自己的输入栏列它自己报的，设置页与还没报清单的对话列目录的。
 func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	syncFn := func(fn func()) { fn() }
 	h, d := newModelCacheHub(t, syncFn, syncFn)
@@ -581,6 +581,19 @@ func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("同一份对话清单不应反复重读：calls=%d", calls)
 	}
+	other := []chat.ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}
+	var otherToken *ModelHarness
+	s.ObserveConversation(&otherToken, sessionproto.HarnessAgy, other)
+	if calls != 3 {
+		t.Fatalf("另一份对不上的对话清单应重读一次：calls=%d", calls)
+	}
+	for range 3 {
+		s.ObserveConversation(&token, sessionproto.HarnessAgy, stale)
+		s.ObserveConversation(&otherToken, sessionproto.HarnessAgy, other)
+	}
+	if calls != 3 {
+		t.Fatalf("两个旧对话轮流上报不应来回重读：calls=%d", calls)
+	}
 	var choices []string
 	for _, c := range s.BuildChoices() {
 		choices = append(choices, c.Value)
@@ -601,5 +614,21 @@ func TestModelSourceCatalogListIgnoresConversationReport(t *testing.T) {
 	}
 	if got := menuValues(chat.State{}); !slices.Equal(got, want) {
 		t.Fatalf("还没报清单的对话应列目录：%v", got)
+	}
+}
+
+// 不是目录即清单的工具也一样：对话报过清单时，它的输入栏列它自己的，不列别的对话写进设备清单的。
+func TestModelSourceMenuUsesConversationOwnModels(t *testing.T) {
+	s := &ModelSource{tool: sessionproto.HarnessClaude, ready: true, harness: &ModelHarness{
+		list: []chat.ModelOption{{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"}},
+	}}
+	var got []string
+	for _, c := range s.BuildMenu(sessionproto.HarnessClaude, chat.State{
+		Models: []chat.ModelOption{{Value: "claude-sonnet-5-5", DisplayName: "Sonnet 5.5"}},
+	}).Latest {
+		got = append(got, c.Value)
+	}
+	if !slices.Equal(got, []string{"claude-sonnet-5-5"}) {
+		t.Fatalf("输入栏应列对话自己报的清单：%v", got)
 	}
 }
