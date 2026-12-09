@@ -5,19 +5,17 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"io"
 	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -98,8 +96,7 @@ type Flow struct {
 	// last 是拿到授权网址的最近一次登录（结束后仍留着）：Cancel 等它收尾做完；
 	// 用户在登录已经自己完成后才贴回授权码时按它的结果答。
 	last *loginRun
-	// seq 给每个拿到授权网址的登录编号（Start 结果里的 id 是 bootID 加它）；saved 是最近一次收尾记下了新号的登录。
-	seq   uint64
+	// saved 是最近一次收尾记下了新号的登录。
 	saved Saved
 	// onSaved 在登录收尾记下新号后调用（见 OnSaved）。
 	onSaved func(Saved)
@@ -113,16 +110,13 @@ type Saved struct {
 	Before string `json:"-"`
 }
 
-// bootID 是这个进程启动时随机取的前缀：登录编号带上它，核心重启后从 1 数起的编号不会和重启前的撞上。
-var bootID = func() string {
-	var b [4]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}()
+// loginIDs 给登录编号（Start 结果里的 id）：整个进程共用一个序号、带本进程的随机段，各工具的登录、核心重启前后都不重号。
+var loginIDs bridgekit.IDSource
 
 type beforeKey struct{}
 
 // WithBefore 把开始登录前在用的号放进 Start 的 ctx，收尾记下新号时随 Saved.Before 交给 OnSaved。
+// 从放进去到 Flow.Start 之间的各层都要原样转交 ctx（不换成 context.Background 之类），否则 Before 为空。
 func WithBefore(ctx context.Context, before string) context.Context {
 	return context.WithValue(ctx, beforeKey{}, before)
 }
@@ -208,8 +202,7 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	select {
 	case u := <-run.url:
 		f.mu.Lock()
-		f.seq++
-		run.id = bootID + "-" + strconv.FormatUint(f.seq, 10)
+		run.id = loginIDs.Next("")
 		run.before, _ = ctx.Value(beforeKey{}).(string)
 		f.cur, f.last = run, run
 		run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
@@ -255,7 +248,18 @@ func (f *Flow) watch(run *loginRun) {
 		run.abort()
 		return
 	}
-	saved := Saved{ID: run.id, Name: run.saved, Before: run.before}
+	f.record(Saved{ID: run.id, Name: run.saved, Before: run.before})
+}
+
+// Record 记下一次不经 Start 完成的登录（如 Codex 用 API Key 登录）：编一个号，同收尾一样更新 LastSaved、调 OnSaved，
+// 让所有登录都从同一个出口记切换日志、通知客户端。before 是登录前在用的号。
+func (f *Flow) Record(name, before string) {
+	if f != nil && name != "" {
+		f.record(Saved{ID: loginIDs.Next(""), Name: name, Before: before})
+	}
+}
+
+func (f *Flow) record(saved Saved) {
 	f.mu.Lock()
 	f.saved = saved
 	onSaved := f.onSaved

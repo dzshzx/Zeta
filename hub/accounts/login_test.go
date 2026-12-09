@@ -49,7 +49,7 @@ func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	}
 }
 
-// 用户贴码完成登录：同样记下新号名，界面说登录成功；开始下一次登录时清掉。
+// 用户贴码完成登录：同样记下新号名，界面说登录成功；开始下一件事（这里是切换）时清掉。
 func TestLoginSavedAfterCode(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
@@ -59,8 +59,9 @@ func TestLoginSavedAfterCode(t *testing.T) {
 	if f.svc.LoginSaved() != "claude-c" {
 		t.Fatalf("saved = %q", f.svc.LoginSaved())
 	}
-	startLogin(t, f)
+	f.svc.Switch(coreapi.Account{Name: "claude-b"})
+	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
 	if f.svc.LoginSaved() != "" {
-		t.Fatal("开始下一次登录时应清掉")
+		t.Fatal("开始下一件事时应清掉")
 	}
 }
