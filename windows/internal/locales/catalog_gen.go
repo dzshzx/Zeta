@@ -13935,7 +13935,7 @@ func (msgs Messages) DeviceToolsFooter() string {
 // 设备设置页「编程工具」里一个工具一行的小字：那台上的
 // CLI
 // 版本和最要紧的订阅额度窗口用了多少（没有订阅额度时只写版本）。
-func DeviceToolSummary(version string, percent int) string {
+func DeviceToolSummary(version string, percent string) string {
 	return In(i18n.Locale()).DeviceToolSummary(version, percent)
 }
 
@@ -13945,7 +13945,7 @@ func DeviceToolSummary(version string, percent int) string {
 // 设备设置页「编程工具」里一个工具一行的小字：那台上的
 // CLI
 // 版本和最要紧的订阅额度窗口用了多少（没有订阅额度时只写版本）。
-func (msgs Messages) DeviceToolSummary(version string, percent int) string {
+func (msgs Messages) DeviceToolSummary(version string, percent string) string {
 	return Catalog.Format(msgs.locale, "deviceToolSummary", map[string]any{"version": version, "percent": percent})
 }
 
