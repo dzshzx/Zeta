@@ -3,7 +3,7 @@
 # 用法：scripts/format.sh [--check | --lint]
 #   无参数：就地格式化本仓跟踪的文件与未被忽略的新文件；--check：只检查格式，不一致时列出文件并非零退出，另查排除项都还对得上文件；
 #   --lint：跑本仓启用的检查器与复杂度上限，并检查代码文件不超过行数上限，有问题时非零退出。后两种检查用。
-# 格式化：prettier、shfmt、ruff format、gofmt、ktfmt；检查：shellcheck、ruff check 与 complexipy、SwiftLint、lizard、detekt、行数上限。
+# 格式化：prettier、shfmt、ruff format、gofmt、ktfmt；检查：shellcheck、ruff check 与 complexipy、lizard、detekt、行数上限。
 # 各工具自己的配置（.prettierrc.json、.prettierignore、.editorconfig、ruff.toml 等）照常生效。
 # 本文件与 scripts/gatelib.sh 在各仓逐字节相同，由同步命令 gate-sync 从同一份源头写入，不在各仓里单独改。
 set -euo pipefail
@@ -38,13 +38,13 @@ source scripts/gatelib.sh
 #   LINT_EXCLUDE     只对 --lint 生效的排除：这些路径照常格式化，但不做检查。同样每一项都要对得上文件
 #   PRETTIER         npx：经 npx 取 PRETTIER_VERSION；node_modules：用本仓 devDependency，版本须等于 PRETTIER_VERSION
 #   PRETTIER_EXT     交给 prettier 的文件扩展名
-#   SHFMT、SHELLCHECK、PYTHON、GOFMT、SWIFTLINT    设为 1 即启用；PYTHON 是 ruff format、ruff check 与 complexipy
+#   SHFMT、SHELLCHECK、PYTHON、GOFMT    设为 1 即启用；PYTHON 是 ruff format、ruff check 与 complexipy
 #   KOTLIN           设为 1 即启用：.kt、.kts 用 ktfmt（kotlinlang 风格）格式化，--lint 时 detekt 查函数认知复杂度（测试源集不查），
 #                    并计入行数上限。两者都是 jar，要有 JDK：JAVA_HOME 下的 java，没设时用 PATH 上的
 #   SHELLCHECK_ARGS  shellcheck 的额外参数
 #   SHEBANG          1：没有扩展名的文件按首行 shebang 归入 Shell，启用 PYTHON 时也归入 Python
 #   CHEZMOI          1：chezmoi 源文件按去掉属性前缀后的目标名归类，.bashrc、.profile 算 Shell
-#   LIZARD           查函数圈复杂度的语言：java、swift、csharp
+#   LIZARD           查函数圈复杂度的语言：java、csharp
 #   LINES_EXT        Shell、Python 之外计入行数上限的代码文件扩展名；MAX_LINES=0 时不查行数
 EXCLUDE=()
 LINT_EXCLUDE=()
@@ -55,7 +55,6 @@ SHELLCHECK=0
 SHELLCHECK_ARGS=()
 PYTHON=0
 GOFMT=0
-SWIFTLINT=0
 KOTLIN=0
 SHEBANG=0
 CHEZMOI=0
@@ -111,8 +110,6 @@ PRETTIER_FILES=()
 SH=()
 PY=()
 GO=()
-SWIFT=()
-SWIFT_LIZARD=()
 KT=()
 JAVA=()
 CS=()
@@ -168,11 +165,9 @@ classify() {
       fi
       ;;
     go) if [ "$GOFMT" -eq 1 ]; then GO+=("$f"); fi ;;
-    swift) if [ "$SWIFTLINT" -eq 1 ]; then SWIFT+=("$f"); fi ;;
   esac
   case $ext in
     java) if [[ $lizard_langs == *" java "* ]]; then JAVA+=("$f"); fi ;;
-    swift) if [[ $lizard_langs == *" swift "* ]]; then SWIFT_LIZARD+=("$f"); fi ;;
     cs) if [[ $lizard_langs == *" csharp "* ]]; then CS+=("$f"); fi ;;
   esac
   if [[ $lines_ext == *" $ext "* ]]; then LINE_FILES+=("$f"); fi
@@ -274,45 +269,21 @@ prettier() {
 # 从官方 Release 下载的工具放在仓外的用户缓存目录，之后复用。
 GATE_TOOLS="${XDG_CACHE_HOME:-$HOME/.cache}/gate-tools"
 
-# fetch_pinned <URL> <SHA-256> <目标路径> [zip 里的文件名]：目标路径已有文件就直接返回；否则下载、校验 SHA-256，
-# 给了 zip 里的文件名就只取出这一个文件，再放到目标路径。校验与解压都成功后才放到位，中断不会留下半个文件。
+# fetch_pinned <URL> <SHA-256> <目标路径>：目标路径已有文件就直接返回；否则下载、校验 SHA-256，
+# 校验成功后才放到目标路径，中断不会留下半个文件。
 # 调用方可能在 || 或 $( ) 里调用它，那里 set -e 不生效，所以每一步自己判断失败。
 fetch_pinned() {
-  local url=$1 sum=$2 dest=$3 member=${4:-} dir tmp status=1 sha=(sha256sum)
+  local url=$1 sum=$2 dest=$3 dir tmp status=1 sha=(sha256sum)
   [ ! -f "$dest" ] || return 0
   command -v sha256sum >/dev/null 2>&1 || sha=(shasum -a 256)
   dir=${dest%/*}
-  mkdir -p "$dir" && tmp=$(mktemp -d "$dir/download.XXXXXX") || return 1
-  if curl -fsSL --retry 3 -o "$tmp/download" "$url" && echo "$sum  $tmp/download" | "${sha[@]}" -c --quiet - >&2; then
-    if [ -z "$member" ]; then
-      mv "$tmp/download" "$dest" && status=0
-    elif unzip -q "$tmp/download" "$member" -d "$tmp"; then
-      mv "$tmp/$member" "$dest" && status=0
-    fi
+  mkdir -p "$dir" && tmp=$(mktemp "$dir/download.XXXXXX") || return 1
+  if curl -fsSL --retry 3 -o "$tmp" "$url" && echo "$sum  $tmp" | "${sha[@]}" -c --quiet - >&2; then
+    mv "$tmp" "$dest" && status=0
   fi
-  rm -rf "$tmp"
+  rm -f "$tmp"
   [ "$status" -eq 0 ] || echo "format: 下载或校验失败：$url" >&2
   return "$status"
-}
-
-swiftlint() {
-  # 本机已装同版本（如 macOS 的 Homebrew）则直接用。否则在 Linux x86_64 上用官方 Release 里的静态二进制。
-  # 静态版不带 SourceKit：默认规则里只有 statement_position 依赖它，在这里会被跳过，并打印一行 warning；
-  # 其余默认规则照常检查。
-  local have bin
-  have=$(command swiftlint version 2>/dev/null || true)
-  if [ "$have" = "$SWIFTLINT_VERSION" ]; then
-    command swiftlint "$@"
-    return
-  fi
-  if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
-    echo "swiftlint: 需要 SwiftLint ${SWIFTLINT_VERSION}；只有 Linux x86_64 会自动下载，其他平台请先安装该版本" >&2
-    return 1
-  fi
-  bin="$GATE_TOOLS/swiftlint-$SWIFTLINT_VERSION/swiftlint-static"
-  fetch_pinned "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/swiftlint_linux_amd64.zip" \
-    "$SWIFTLINT_LINUX_AMD64_SHA256" "$bin" swiftlint-static
-  "$bin" "$@"
 }
 
 # java_jar <jar> [参数...]：用 JAVA_HOME 下的 java 运行 jar，没设 JAVA_HOME 时用 PATH 上的 java。
@@ -401,10 +372,6 @@ if [ "$LINT" -eq 1 ]; then
     echo "== shellcheck"
     shellcheck "${SHELLCHECK_ARGS[@]}" -- "${SH[@]}"
   fi
-  if [ ${#SWIFT[@]} -gt 0 ]; then
-    echo "== SwiftLint"
-    swiftlint lint --strict --quiet --no-cache -- "${SWIFT[@]}"
-  fi
   # 测试源集（src/ 下名字以 test 开头或含 Test 的目录，如 src/test、src/androidTest、src/commonTest）里的 Kotlin 不查复杂度；
   # 整个模块都是测试、源集仍叫 src/main 的（如 com.android.test 模块）照查。
   KT_COMPLEX=()
@@ -444,7 +411,6 @@ EOF
     fi
   fi
   lizard_check java Java "${JAVA[@]}"
-  lizard_check swift Swift "${SWIFT_LIZARD[@]}"
   lizard_check csharp 'C#' "${CS[@]}"
   if [ "$MAX_LINES" -gt 0 ]; then
     echo "== 代码文件不超过 $MAX_LINES 行"

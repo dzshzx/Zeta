@@ -17,9 +17,6 @@ SHELLCHECK_PY_VERSION=0.11.0.1
 RUFF_VERSION=0.17.6
 COMPLEXIPY_VERSION=9.0.0
 LIZARD_VERSION=1.26.1
-SWIFTLINT_VERSION=0.65.1
-# 该版本 GitHub Release 文件 swiftlint_linux_amd64.zip 的 SHA-256。
-SWIFTLINT_LINUX_AMD64_SHA256=caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
 KTFMT_VERSION=0.65
 # 该版本 GitHub Release 文件 ktfmt-<版本>-with-dependencies.jar 的 SHA-256。
 KTFMT_JAR_SHA256=aba9753b6ab387926179ab7318ba8e0c33dad483ebc72f633e79522265b15214
@@ -31,7 +28,7 @@ DETEKT_CLI_SHA256=d46ca62ea4d62769b5d5c3ba94d49fa9b80ba11c7dba74ddb6df7fcc2c19c5
 STATICCHECK=honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOCOGNIT=github.com/uudashr/gocognit/cmd/gocognit@v1.3.0
 
-# 上限：单个代码文件的行数；单个函数的复杂度（Python、Kotlin 量认知复杂度，Java、Swift、C# 量圈复杂度）；
+# 上限：单个代码文件的行数；单个函数的复杂度（Python、Kotlin 量认知复杂度，Java、C# 量圈复杂度）；
 # 单个 Go 函数的认知复杂度。Go 与 Kotlin 的测试代码不查复杂度：Go 见 gate_gocognit，Kotlin 在 format.sh 里从 detekt 的输入中去掉。
 MAX_LINES=2000
 MAX_COMPLEXITY=15
