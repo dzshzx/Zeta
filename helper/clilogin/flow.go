@@ -188,6 +188,10 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	f.mu.Lock()
 	f.last = nil
 	f.mu.Unlock()
+	// 排队等锁、等上一个登录收尾可能耗掉整个请求时限；请求已经结束就不再存档账号、起登录进程。
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	before := ""
 	if current, ok := ctx.Value(beforeKey{}).(func() string); ok && current != nil {
 		before = current()
@@ -229,12 +233,7 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 // run 已不是当前登录说明它是被 stop 结束的（取消、超时、转交失败）。
 func (f *Flow) watch(run *loginRun) {
 	<-run.done
-	f.mu.Lock()
-	stopped := f.cur != run
-	if !stopped {
-		f.cur = nil
-	}
-	f.mu.Unlock()
+	stopped := !f.take(run)
 	run.life.Stop()
 	defer close(run.settled)
 	switch {
@@ -362,31 +361,48 @@ func (f *Flow) Cancel() {
 	if f == nil {
 		return
 	}
+	f.Stop()
 	f.mu.Lock()
-	run, last := f.cur, f.last
+	last := f.last
+	f.mu.Unlock()
+	if last != nil {
+		<-last.settled
+	}
+}
+
+// Stop 终止正在进行的登录进程并触发 OnAbort，不等收尾做完就返回（「取消登录」请求用）；
+// 进程已经自己退出、正在保存新账号的不受影响。没有时什么也不做。
+func (f *Flow) Stop() {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	run := f.cur
 	f.mu.Unlock()
 	if run != nil {
 		f.stop(run)
-	}
-	if last != nil {
-		<-last.settled
 	}
 }
 
 // stop 在 run 仍是当前登录时结束它（取消、超时、转交失败）：杀掉登录进程并中止，返回是否由这次结束。
 // 登录进程已经自己退出、交给 watch 收尾的不再动；计时器由 watch 在进程退出后停掉。
 func (f *Flow) stop(run *loginRun) bool {
-	f.mu.Lock()
-	wasCur := f.cur == run
-	if wasCur {
-		f.cur = nil
-	}
-	f.mu.Unlock()
-	if !wasCur {
+	if !f.take(run) {
 		return false
 	}
 	run.kill()
 	run.abort()
+	return true
+}
+
+// take 在 run 仍是当前登录时把它取下，返回是否取下；watch 与 stop 谁先取下谁负责收尾或中止。
+func (f *Flow) take(run *loginRun) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cur != run {
+		return false
+	}
+	f.cur = nil
 	return true
 }
 

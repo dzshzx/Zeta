@@ -283,6 +283,67 @@ func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
 	}
 }
 
+// 「取消登录」只结束正在等授权码的登录、立即返回，不等已经在保存的上一个登录收尾。
+func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
+	var f Flow
+	release := make(chan struct{})
+	defer close(release)
+	var finishing atomic.Bool
+	_, err := f.Start(context.Background(), Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
+		Finish: func(context.Context, string) (string, error) {
+			finishing.Store(true)
+			<-release
+			return "acct-b", nil
+		},
+	}, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "开始保存", finishing.Load)
+	stopped := make(chan struct{})
+	go func() { f.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop 在等上一个登录保存完")
+	}
+}
+
+// 排队等上一个登录收尾时请求已经超时：不再 Prepare、不起登录进程。
+func TestFlowStartSkipsPrepareAfterDeadline(t *testing.T) {
+	var f Flow
+	release := make(chan struct{})
+	var finishing, prepared atomic.Bool
+	_, err := f.Start(context.Background(), Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-b", nil },
+		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
+		Finish: func(context.Context, string) (string, error) {
+			finishing.Store(true)
+			<-release
+			return "acct-b", nil
+		},
+	}, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "开始保存", finishing.Load)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	go func() { <-ctx.Done(); close(release) }()
+	_, err = f.Start(ctx, Hooks{
+		Prepare: func(context.Context) (string, error) { prepared.Store(true); return "acct-c", nil },
+		Command: func() *exec.Cmd { return exec.Command("bash", "-c", `printf "https://example.com/auth\n"`) },
+	}, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want DeadlineExceeded", err)
+	}
+	if prepared.Load() {
+		t.Fatal("请求超时后仍 Prepare 了")
+	}
+}
+
 // 贴码答了结果之后，几乎同时到的另一次贴码说没有在等的登录，不再答一遍。
 func TestFlowResultAnsweredOnce(t *testing.T) {
 	var p loginProbe

@@ -35,7 +35,8 @@ type Service struct {
 
 	state *coreapi.AccountList
 	login *Login // 正在进行的登录，见 login.go
-	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事或取消登录时清掉。
+	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事时清掉。
+	// 只在 login 置空的同时写入，所以 login 有值时 saved 必为空。
 	saved string
 	// pushed 是额度推送最近报的「记下了新号的登录」：交码中途推来时先记着，交码答「码不完整」后再认一次。
 	pushed        *coreapi.SavedLogin

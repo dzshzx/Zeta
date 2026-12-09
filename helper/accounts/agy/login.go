@@ -109,12 +109,12 @@ func (f *LoginFlow) Flow() *clilogin.Flow {
 	return &f.flow
 }
 
-// Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转。
+// Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转；不等收尾做完。
 func (f *LoginFlow) Cancel() {
 	if f == nil {
 		return
 	}
-	f.flow.Cancel()
+	f.flow.Stop()
 }
 
 func explainAgyLogin(line string) error {
