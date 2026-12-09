@@ -170,6 +170,7 @@ func TestBashKind(t *testing.T) {
 		"gh release create v1.0.0":                 "merge_release",
 		"until [ -s rc ]; do sleep 5; done":        "wait_poll",
 		"cd repo && bash scripts/check.sh | tail":  "gate_test",
+		"wt -C /tree check":                        "gate_test",
 		"go test ./... -run TestX":                 "gate_test",
 		"timeout 60 ssh build-host 'uptime'":       "remote",
 		"sed -n '1,20p' main.go; grep -n foo *.go": "other",
