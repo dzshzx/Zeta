@@ -44,13 +44,10 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
-import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +64,7 @@ import kotlinx.coroutines.withContext
 /** 停手这么久后把草稿存盘。 */
 private const val DraftSaveDelayMs = 600L
 
-/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
+/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；未弹键盘时在底边铺轻渐隐遮挡碎字。 */
 @Composable
 internal fun ConversationBottomOverlay(
     conversation: Conversation,
@@ -89,7 +86,6 @@ internal fun ConversationBottomOverlay(
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
-    pageBackdrop: PageLayerBackdrop?,
 ) {
     val pending = conversation.pending
     val promptMinimized = flow.isPromptMinimized(pending)
@@ -103,8 +99,6 @@ internal fun ConversationBottomOverlay(
     ) {
         return
     }
-    val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
-    val fallbackFade = if (bottomGlass == null) Modifier.bottomEdgeFade() else Modifier
     // 侧栏展开时忽略全局软键盘高度，避免侧栏搜索弹出键盘把右侧被推开的聊天输入栏一并顶起
     val bottomInsets =
         if (paneOpen) {
@@ -112,12 +106,8 @@ internal fun ConversationBottomOverlay(
         } else {
             barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
         }
-    Box(modifier = Modifier.fillMaxWidth().then(fallbackFade)) {
-        if (bottomGlass != null) {
-            // 渐进模糊铺在独立兄弟背景层并贴齐输入浮岛上沿，绝不能挂在包含子内容的父 Box 上防自采样死循环
-            Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
-        }
-        EdgeBarBackdropHost(bottomGlass?.buttons) {
+    Box(modifier = Modifier.fillMaxWidth().bottomEdgeFade()) {
+        EdgeBarHost {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
                     .windowInsetsPadding(bottomInsets)

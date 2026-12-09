@@ -414,7 +414,6 @@ private fun ConversationBody(
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
                 backToBottom = backToBottom,
-                pageBackdrop = pageBackdrop,
             )
         },
         content = { measuredBottomHeightPx ->

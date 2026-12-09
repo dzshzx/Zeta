@@ -70,7 +70,7 @@ import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
@@ -83,7 +83,6 @@ import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import java.time.LocalDateTime
@@ -92,14 +91,14 @@ import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
-/** 毛玻璃关着时（截图测试里）顶栏和底栏后面渐变压暗最深处的不透明度。 */
-private const val BarFallbackAlpha = 0.7f
+/** 顶栏和底栏后面渐变压暗最深处的不透明度。 */
+private const val BarScrimAlpha = 0.7f
 
 /**
  * 全屏看图，照 ColorOS 相册的看图页：黑底铺满整屏，状态栏和导航栏透明、图标浅色。图片层录成毛玻璃的来源，上面盖两条栏：顶上是玻璃
- * 顶栏（返回钮，多张时标题是第几张），底部是装着保存到相册、分享两项的玻璃胶囊，多张时上方是圆点页码；两条栏后面都是往图片中间渐渐淡掉的毛玻璃，
- * 和聊天页顶栏一个样子，没有分明的边。点一下图两条栏一起淡出或淡入，打开时露着；双指缩放（能缩到比铺满屏幕小）、双击放大或还原、放大后拖动；左右滑换一张，放大时不翻页。不管外面是浅色还是深色，
- * 里面都用 Miuix 的深色配色。进出都淡入淡出，关掉时把停在第几张交给 [onDismiss]。
+ * 顶栏（返回钮，多张时标题是第几张），底部是装着保存到相册、分享两项的玻璃胶囊，多张时上方是圆点页码；两条栏后面都是往图片中间渐渐淡掉的暗色渐变，
+ * 没有分明的边。点一下图两条栏一起淡出或淡入，打开时露着；双指缩放（能缩到比铺满屏幕小）、双击放大或还原、放大后拖动；左右滑换一张，放大时不翻页。不管外面是浅色还是深色， 里面都用 Miuix
+ * 的深色配色。进出都淡入淡出，关掉时把停在第几张交给 [onDismiss]。
  */
 @Composable
 fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
@@ -195,26 +194,20 @@ private fun ViewerBars(
     }
 }
 
-/** 顶栏：共用的玻璃顶栏（只有返回钮接点按，顶栏后面的图照样能点、能拖），后面是往下渐渐淡掉的毛玻璃，没有一条分明的边；毛玻璃关着时是渐变压暗。 */
+/** 顶栏：共用的玻璃顶栏（只有返回钮接点按，顶栏后面的图照样能点、能拖），后面是往下渐渐淡掉的暗色渐变，没有一条分明的边。 */
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     val backdrop = LocalPageBackdrop.current
     Box(
         Modifier.fillMaxWidth()
-            .then(
-                if (backdrop == null) {
-                    Modifier.topBarFallbackScrim(
-                        midAlpha = BarFallbackAlpha / 2f,
-                        edgeAlpha = BarFallbackAlpha,
-                    )
-                } else {
-                    Modifier
-                },
+            .topBarFallbackScrim(
+                midAlpha = BarScrimAlpha / 2f,
+                edgeAlpha = BarScrimAlpha,
             ),
     ) {
         PageTopBar(
             title = title,
-            // 毛玻璃关着时返回钮也显出底色（Miuix 只在内容滚离顶部时给按钮垫底）
+            // 返回钮在未滚动的静态看图页上也显出玻璃圆钮底色
             isContentScrolled = true,
             backdrop = backdrop,
             band = SolidColor(Color.Transparent),
@@ -229,32 +222,27 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     }
 }
 
-/**
- * 底栏：多张时上面是圆点页码，保存到相册、分享两个图标装在一个玻璃胶囊里（毛玻璃关着时胶囊是不透明底色），多张时圆点页码在它上方。后面和顶栏对称：从屏幕底边往上渐渐淡掉的毛玻璃，毛玻璃关着时是渐变压暗。这张图的字节还拿不到时两项都置灰。
- */
+/** 底栏：多张时上面是圆点页码，保存到相册、分享两个图标装在一个玻璃胶囊里，后面和顶栏对称，从屏幕底边往上渐渐淡掉。这张图的字节还拿不到时两项都置灰。 */
 @Composable
 private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?) {
     val exporter = rememberPhoneImageExporter()
     val export = remember(ref, bytes) { ImageExport.of(ref, bytes, LocalDateTime.now()) }
-    val backdrop = LocalPageBackdrop.current
-    val glass = backdrop?.let { rememberEdgeBarGlass(it) }
     Box(Modifier.fillMaxWidth()) {
-        // 渐变的毛玻璃：导航栏以上 [BottomBarBandHeight]，再铺到屏幕底边，和顶栏那条一样高（顶栏是状态栏加同样的高度）
+        // 暗色渐变：导航栏以上 [BottomBarBandHeight]，再铺到屏幕底边，和顶栏那条一样高
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .bottomBarSurface(
-                    glass = glass,
-                    fallbackMidAlpha = BarFallbackAlpha / 2f,
-                    fallbackEdgeAlpha = BarFallbackAlpha,
+                    midAlpha = BarScrimAlpha / 2f,
+                    edgeAlpha = BarScrimAlpha,
                 ),
         ) {
             BarExtent(BottomBarBandHeight)
         }
         // 胶囊的位置由这一段定：导航栏以上 [BottomBarHeight] 再铺到屏幕底边，胶囊立在它的正中，不跟着渐变的高度走
         BarExtent(BottomBarHeight)
-        // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套：一样的材质和描边，透出来的也是压暗后的画面
-        EdgeBarBackdropHost(glass?.buttons) {
+        // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套材质和描边，直接采样页面图片背景
+        EdgeBarHost {
             GlassActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
                 BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
                     export?.let(exporter::save)

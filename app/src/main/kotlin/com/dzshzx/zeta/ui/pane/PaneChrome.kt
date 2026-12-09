@@ -46,8 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassPillActionGap
 import com.dzshzx.zeta.ui.components.miuix.GlassPillEndInset
@@ -55,11 +54,9 @@ import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
-import com.dzshzx.zeta.ui.components.miuix.TopBarBlurOverhang
-import com.dzshzx.zeta.ui.components.miuix.TopBarWithOverhang
+import com.dzshzx.zeta.ui.components.miuix.TopBarBand
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
@@ -67,40 +64,35 @@ import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
-import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
-import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
-import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 
-/** 侧栏顶部叠层：负责顶部安全区与渐进模糊尾迹，行内高度与边距由 [PaneTopBarRow] 对齐聊天页 [PageTopBar]。 */
+/** 侧栏顶部叠层：负责顶部安全区与标准渐变色带，行内高度与边距由 [PaneTopBarRow] 对齐聊天页 [PageTopBar]。 */
 @Composable
 internal fun BoxScope.PaneTopOverlay(
-    backdrop: PageLayerBackdrop?,
-    blurEnabled: Boolean,
     isScrolled: () -> Boolean,
     surface: Color,
     onHeightChanged: (Int) -> Unit,
     bar: @Composable () -> Unit,
 ) {
-    val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
-    val overhangPx = with(LocalDensity.current) { TopBarBlurOverhang.roundToPx() }
     val topInsets = WindowInsetsSides.Top + WindowInsetsSides.Start
-    TopBarWithOverhang(
+    Box(
         modifier =
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
                 onHeightChanged(it.height)
             },
-        overhangPx = overhangPx,
-        background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, isScrolled(), surface)) },
-        foreground = {
-            EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
-                Box(
-                    Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
-                ) {
-                    bar()
-                }
+    ) {
+        TopBarBand(
+            surface = surface,
+            visible = isScrolled(),
+            modifier = Modifier.matchParentSize(),
+        )
+        EdgeBarHost {
+            Box(
+                Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
+            ) {
+                bar()
             }
-        },
-    )
+        }
+    }
 }
 
 /** 侧栏顶栏的标准主行壳：最小高度、底部留白与水平边距统一对齐聊天页 [PageTopBar]，供常态与多选顶栏共用，超大字号下允许自适应撑高防裁切。 */
@@ -117,16 +109,13 @@ internal fun PaneTopBarRow(content: @Composable RowScope.() -> Unit) {
     )
 }
 
-/** 侧栏底部浮层容器：渐进模糊贴齐底栏上沿，并向搜索胶囊与操作胶囊组下发边栏背景与玻璃上下文。 */
+/** 侧栏底部浮层容器：渐变色带托底，并向搜索胶囊与操作胶囊组下发边栏玻璃样式上下文。 */
 @Composable
 internal fun BoxScope.PaneBottomOverlay(
-    backdrop: PageLayerBackdrop?,
-    blurEnabled: Boolean,
     surface: Color,
     onHeightChanged: (Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
     val bottomInsets = WindowInsetsSides.Bottom + WindowInsetsSides.Start
     Box(
         modifier =
@@ -134,11 +123,8 @@ internal fun BoxScope.PaneBottomOverlay(
                 onHeightChanged(it.height)
             },
     ) {
-        Box(
-            Modifier.matchParentSize()
-                .bottomBarSurface(edgeGlass, surface, blurEnabled = blurEnabled),
-        )
-        EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
+        Box(Modifier.matchParentSize().bottomBarSurface(surface = surface))
+        EdgeBarHost {
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -148,19 +134,6 @@ internal fun BoxScope.PaneBottomOverlay(
             }
         }
     }
-}
-
-@Composable
-private fun paneTopBgModifier(
-    edgeGlass: EdgeBarGlass?,
-    blurEnabled: Boolean,
-    scrolled: Boolean,
-    surface: Color,
-): Modifier {
-    if (edgeGlass != null) {
-        return Modifier.topBarGlass(edgeGlass, surface, visible = blurEnabled && scrolled)
-    }
-    return if (scrolled) Modifier.topBarFallbackScrim(surface) else Modifier
 }
 
 /** 空搜索态下软键盘被系统返回收起时自动退出搜索；已输入关键词时保留搜索结果，由下一次返回退出。 */

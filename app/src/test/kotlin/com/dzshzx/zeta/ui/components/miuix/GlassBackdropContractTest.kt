@@ -3,22 +3,13 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -50,7 +40,6 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -184,7 +173,7 @@ class GlassBackdropContractTest : ShotTest() {
     }
 
     @Test
-    fun pageTopBarGlassControlsSampleEdgeBarBackdropInSeries() {
+    fun pageTopBarGlassControlsSamplePageBackdropDirectly() {
         var pageBackdrop: Backdrop? = null
         var navEffectiveBackdrop: Backdrop? = null
         var actionEffectiveBackdrop: Backdrop? = null
@@ -194,7 +183,7 @@ class GlassBackdropContractTest : ShotTest() {
                 val recorded = rememberPageBackdrop()
                 pageBackdrop = recorded
                 PageTopBar(
-                    title = "顶栏串联验证",
+                    title = "顶栏直采验证",
                     isContentScrolled = true,
                     backdrop = recorded,
                     navigationIcon = { navEffectiveBackdrop = currentGlassBackdrop() },
@@ -208,12 +197,9 @@ class GlassBackdropContractTest : ShotTest() {
         compose.waitForIdle()
 
         assertNotNull("测试环境开启毛玻璃后应有页面背景", pageBackdrop)
-        assertNotNull("顶栏左侧槽应拿到边栏合成背景", navEffectiveBackdrop)
-        assertNotNull("顶栏右侧槽应拿到边栏合成背景", actionEffectiveBackdrop)
-        assertNotSame("顶栏左侧玻璃按钮必须串联采样边栏合成背景而非原始页面图", pageBackdrop, navEffectiveBackdrop)
-        assertNotSame("顶栏右侧玻璃按钮必须串联采样边栏合成背景而非原始页面图", pageBackdrop, actionEffectiveBackdrop)
-        assertSame("顶栏左右两侧按钮应共享同一份边栏合成背景", navEffectiveBackdrop, actionEffectiveBackdrop)
-        assertSame("顶栏内的 LocalPageBackdrop 仍应指向原始页面背景供弹出菜单使用", pageBackdrop, actionPageBackdrop)
+        assertSame("顶栏左侧玻璃按钮应直接采样页面背景", pageBackdrop, navEffectiveBackdrop)
+        assertSame("顶栏右侧玻璃按钮应直接采样页面背景", pageBackdrop, actionEffectiveBackdrop)
+        assertSame("顶栏内的 LocalPageBackdrop 应指向原始页面背景供弹出菜单使用", pageBackdrop, actionPageBackdrop)
     }
 
     @Test
@@ -484,14 +470,14 @@ class GlassBackdropContractTest : ShotTest() {
     }
 
     @Test
-    fun miuixPageBottomBarProvidesEdgeBackdropAndInGlassBarContext() {
+    fun miuixPageBottomBarProvidesPageBackdropAndInGlassBarContext() {
         var pageBackdrop: Backdrop? = null
         var bottomEffectiveBackdrop: Backdrop? = null
         var bottomInGlassBar = false
         compose.setContent {
             ZetaTheme(windowBackdrop = true) {
                 MiuixPage(
-                    title = "底栏串联验证",
+                    title = "底栏直采验证",
                     onBack = {},
                     bottomBar = {
                         bottomEffectiveBackdrop = currentGlassBackdrop()
@@ -506,17 +492,16 @@ class GlassBackdropContractTest : ShotTest() {
         compose.waitForIdle()
 
         assertNotNull("测试环境开启毛玻璃后应有页面背景", pageBackdrop)
-        assertNotNull("底栏应拿到边栏合成背景", bottomEffectiveBackdrop)
-        assertNotSame("底栏玻璃控件应串联采样边栏合成背景而非原始页面图", pageBackdrop, bottomEffectiveBackdrop)
+        assertSame("底栏玻璃控件应直接采样页面背景", pageBackdrop, bottomEffectiveBackdrop)
         assertTrue("底栏应下发 LocalInGlassTopBar 供栏内玻璃控件使用", bottomInGlassBar)
     }
 
     @Test
     fun glassPanelSuppressesNestedBackdropSamplingWhileKeepingPageBackdropForPopups() {
+        var pageRef: Backdrop? = null
         var outsideBackdrop: Backdrop? = null
         var insideBackdrop: Backdrop? = null
         var insidePageBackdrop: Backdrop? = null
-        var insideEdgeBackdrop: Backdrop? = null
         var insideGlassTopBar = true
         var modalOnGlassPanel = true
         var modalBackdrop: Backdrop? = null
@@ -526,14 +511,13 @@ class GlassBackdropContractTest : ShotTest() {
             ZetaTheme(windowBackdrop = true) {
                 val page = rememberPageBackdrop()
                 val modalPage = rememberPageBackdrop()
+                pageRef = page
                 PageBlurHost(page) {
-                    val edge = rememberEdgeBarGlass(page!!)
-                    EdgeBarBackdropHost(edge.buttons) {
+                    EdgeBarHost {
                         outsideBackdrop = currentGlassBackdrop()
                         OnGlassPanel {
                             insideBackdrop = currentGlassBackdrop()
                             insidePageBackdrop = LocalPageBackdrop.current
-                            insideEdgeBackdrop = LocalEdgeBarBackdrop.current
                             insideGlassTopBar = LocalInGlassTopBar.current
                             // 模拟从输入浮岛打开全屏看图页（PageBlurHost 需隔断外层 OnGlassPanel）
                             PageBlurHost(modalPage) {
@@ -553,9 +537,8 @@ class GlassBackdropContractTest : ShotTest() {
         }
         compose.waitForIdle()
 
-        assertNotNull("玻璃面板外应能取到边栏合成背景", outsideBackdrop)
+        assertSame("玻璃面板外应直接采样页面背景", pageRef, outsideBackdrop)
         assertNull("OnGlassPanel 内应禁止二次采样底层背景", insideBackdrop)
-        assertNull("OnGlassPanel 内应清除 LocalEdgeBarBackdrop", insideEdgeBackdrop)
         assertFalse("OnGlassPanel 内应清除 LocalInGlassTopBar 防止边栏样式泄漏", insideGlassTopBar)
         assertNotNull("OnGlassPanel 内仍应保留 LocalPageBackdrop 供弹出菜单取样", insidePageBackdrop)
         assertFalse("OnGlassPanel 内开启的新 PageBlurHost 应重置 LocalOnGlassPanel", modalOnGlassPanel)
@@ -635,120 +618,5 @@ class GlassBackdropContractTest : ShotTest() {
 
         assertTrue("浅色玻璃应配置暗背景托亮避免黑底黑图标", lightBrightness > 0f && lightColorWhite > 0f)
         assertTrue("深色玻璃应开启亮背景自适应压暗避免白底白图标", darkDarker > 0f)
-    }
-
-    @Test
-    fun bottomBarShrinkInvalidatesPinnedGlassPanelBackdropDraw() {
-        val expanded = mutableStateOf(true)
-        var drawCount = 0
-        var panelTopY = Float.NaN
-        var edgeGlass: EdgeBarGlass? = null
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val page = rememberPageBackdrop()
-                Box(Modifier.size(320.dp, 600.dp)) {
-                    Box(Modifier.fillMaxSize().pageBlurSource(page))
-                    val bottomGlass = rememberEdgeBarGlass(page!!)
-                    edgeGlass = bottomGlass
-                    val countingBackdrop =
-                        remember(bottomGlass.buttons) {
-                            CountingBackdrop(bottomGlass.buttons) { drawCount++ }
-                        }
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
-                        EdgeBarBackdropHost(countingBackdrop) {
-                            Column(Modifier.fillMaxWidth()) {
-                                CollapsibleEdgeBarSpacer(expanded::value)
-                                Box(
-                                    Modifier.fillMaxWidth()
-                                        .height(80.dp)
-                                        .onGloballyPositioned {
-                                            panelTopY = it.positionInWindow().y
-                                        }
-                                        .chatPanelSurface(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        val glass = edgeGlass!!
-        val boundsBefore = glass.bounds
-        val topBefore = panelTopY
-        val drawsBefore = drawCount
-        assertTrue("初始绘制应采样边栏背景", drawsBefore > 0)
-
-        expanded.value = false
-        compose.waitForIdle()
-
-        val boundsAfter = glass.bounds
-        assertEquals("贴底浮岛自身窗口纵坐标应保持不变", topBefore, panelTopY, 0.5f)
-        assertTrue("收起上方条后底栏背景应明显变矮", boundsAfter.size.height < boundsBefore.size.height)
-        assertTrue(
-            "收起上方条后底栏背景顶边应下移",
-            boundsAfter.positionInWindow.y > boundsBefore.positionInWindow.y,
-        )
-        assertTrue(
-            "底栏缩高但贴底浮岛位置未变时仍应重录采样偏移（前=$drawsBefore，后=$drawCount）",
-            drawCount > drawsBefore,
-        )
-    }
-
-    @Test
-    fun edgeBarGlassPreservesGeometryWhenPageBackdropRebuildsWithoutRelayout() {
-        val useSecondPage = mutableStateOf(false)
-        var currentGlass: EdgeBarGlass? = null
-        compose.setContent {
-            ZetaTheme(windowBackdrop = true) {
-                val pageA = rememberPageBackdrop()!!
-                val pageB = rememberPageBackdrop()!!
-                val activePage = if (useSecondPage.value) pageB else pageA
-                Box(Modifier.size(320.dp, 600.dp)) {
-                    Box(Modifier.fillMaxSize().pageBlurSource(activePage))
-                    val bottomGlass = rememberEdgeBarGlass(activePage)
-                    currentGlass = bottomGlass
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(80.dp)) {
-                        Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        val first = checkNotNull(currentGlass)
-        assertNotNull("初始定位后应记录边栏坐标", first.geometry.coordinates)
-        assertTrue("初始定位后应记录非零边栏高度", first.bounds.size.height > 0)
-
-        useSecondPage.value = true
-        compose.waitForIdle()
-
-        val second = checkNotNull(currentGlass)
-        assertNotSame("页面背景换新实例时应返回新的不可变 EdgeBarGlass", first, second)
-        assertSame("页面背景换新实例且布局未变时应复用既有几何状态", first.geometry, second.geometry)
-        assertNotNull("换新实例后底层绘制坐标不应重置为 null", second.geometry.coordinates)
-        assertEquals("换新实例后边栏边界快照应保持一致", first.bounds, second.bounds)
-    }
-}
-
-@Composable
-private fun CollapsibleEdgeBarSpacer(expanded: () -> Boolean) {
-    if (expanded()) Box(Modifier.fillMaxWidth().height(160.dp))
-}
-
-private class CountingBackdrop(
-    private val delegate: Backdrop,
-    private val onDraw: () -> Unit,
-) : Backdrop by delegate {
-    override fun DrawScope.drawBackdrop(
-        density: Density,
-        coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-        downscaleFactor: Float,
-    ) {
-        onDraw()
-        with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
     }
 }

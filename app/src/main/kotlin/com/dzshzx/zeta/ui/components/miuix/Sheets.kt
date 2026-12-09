@@ -363,7 +363,6 @@ private fun SheetHeaderActionHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
         LocalInGlassTopBar provides true,
-        LocalEdgeBarBackdrop provides null,
         content = content,
     )
 }
