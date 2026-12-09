@@ -263,7 +263,7 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 }
 
 // toolsSection 是「编程工具」：那台的工具描述里每种工具一行（按中枢给的顺序），图标、名字、版本与额度，新对话默认的那种带「默认」，
-// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了，组下说明换成先开「连接」（同 iOS）。
+// 点进工具页；没装的也能点进去（工具页里能安装）。「连接」关着时灰着、点不了，组下说明换成先开「连接」。
 func (a *App) toolsSection(c *ui.Context, x sshlink.Host) {
 	r := a.edit.remote
 	def := a.hub.DefaultHarness(x.ID)

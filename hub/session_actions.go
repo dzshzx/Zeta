@@ -11,7 +11,7 @@ import (
 )
 
 // ActionConfirm 是需要界面二次确认的操作提示（标题、说明、确认按钮文案），
-// 由中枢按当前界面语言统一算出，三端直接展示，不再各自拼装文案。
+// 由中枢按当前界面语言统一算出，两端直接展示，不再各自拼装文案。
 type ActionConfirm struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`

@@ -588,41 +588,20 @@ class HubWireTest {
     private companion object {
         val STRICT_JSON = Json { ignoreUnknownKeys = false }
 
-        val CONVERSATION_BASE_IGNORED_PATHS =
-            setOf(
-                "conversations[].device", // 桌面/iOS 端标题栏设备名展示
-                "conversations[].finished", // 桌面/iOS 端轮询消费，Android 走独立 event 流
-                "conversations[].auto_images", // Android 由本地 prefs 控制
-            )
-
-        // 以下白名单均按 JSON 路径精确声明，仅涵盖跨端由桌面/iOS/核心消费、Android 端有意不读的字段；
+        // 以下白名单均按 JSON 路径精确声明，仅涵盖由核心或中枢自用、Android 端有意不读的字段；
         // 任一路径不再出现在样本里时 decodeStrict 会主动报错提醒清理。
         val STATE_ANDROID_IGNORED_PATHS =
-            CONVERSATION_BASE_IGNORED_PATHS +
-                setOf(
-                    "devices[].harnesses", // Android 独立维护内置与按需同步的 harnesses
-                    "conversations[].composer.text", // 桌面/iOS 端输入栏草稿状态
-                    "conversations[].composer.rev",
-                    "conversations[].composer.ready",
-                    "conversations[].composer.uploading",
-                    "conversations[].composer.attachments",
-                    "conversations[].composer.problems",
-                    "conversations[].composer.too_large",
-                    "conversations[].composer.process",
-                    "conversations[].composer.quota",
-                    "conversations[].composer.queued[].images", // Android 从 raw_queued 渲染排队附件
-                    "conversations[].composer.queued[].extra",
-                    "side.alerts", // 桌面/iOS 端提醒队列，Android 走独立 event 提醒
-                )
+            setOf(
+                "devices[].harnesses", // Android 独立维护内置与按需同步的 harnesses
+            )
 
-        val STATE_DELTA_ANDROID_IGNORED_PATHS = CONVERSATION_BASE_IGNORED_PATHS
+        val STATE_DELTA_ANDROID_IGNORED_PATHS = emptySet<String>()
 
         val CLAUDECFG_DEFAULTS_IGNORED_PATHS = emptySet<String>()
 
         val ACCOUNTS_IGNORED_PATHS =
             setOf(
-                "unsaved", // 桌面/iOS 端提示是否保存终端新登录账号
-                "draft", // 桌面/iOS 端中转编辑草稿态
+                "draft", // 中转编辑草稿态，Android 等中转操作时按原始 JSON 读，不走强类型解码
             )
 
         val SYSTEM_HARNESSES_IGNORED_PATHS =

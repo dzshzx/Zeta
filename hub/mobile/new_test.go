@@ -29,7 +29,7 @@ func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 		})
 	}
 	for _, target := range []string{"me@box", "me@box2"} {
-		p := call[Probed](t, c, "probe", map[string]string{"target": target})
+		p := call[Probed](t, c, "probe.via", map[string]string{"target": target})
 		call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	}
 	var id string

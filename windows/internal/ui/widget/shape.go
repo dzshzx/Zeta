@@ -8,7 +8,7 @@ import (
 )
 
 // Shape 描述四角独立的 G2 连续圆角矩形（延伸系数 1.528665，每角三段三次贝塞尔曲线，
-// 与 Android ContinuousRoundedShape、iOS SwiftUI .continuous 及 mygo macOS 端同源）。
+// 与 Android ContinuousRoundedShape 及 mygo macOS 端同源）。
 // Radii 依次是左上、右上、右下、左下，每角半径各自不超过短边的一半。
 type Shape struct {
 	Radii [4]float32

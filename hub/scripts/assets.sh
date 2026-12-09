@@ -1,5 +1,5 @@
 #!/bin/bash
-# 把桌面版和 iOS 版要带到主机上的程序和资源放进两处内嵌目录（go:embed 读它们，不进 Git）：
+# 把桌面版要带到主机上的程序和资源放进两处内嵌目录（go:embed 读它们，不进 Git）：
 # 1. hub/assets/helperbin/gen：zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
 #    与 APK 里的逐字节一致，主机按内容哈希装的是同一份；独立目录避免改 helper/ 击穿下游仅依赖 ratex/licenses 的 Go 测试缓存。
 # 2. hub/assets/gen：排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）与关于页列的开源许可全文。
@@ -54,7 +54,7 @@ sync_dir() { # <源目录> <目标目录>：增量同步，仅覆盖内容或权
 build=$(git -C "$root" log -1 --format=%ct -- helper go.mod go.sum 2>/dev/null || true)
 
 # 排公式的 RaTeX（同手机版的 ratex-android，版本取 gradle/libs.versions.toml 的 ratex）：npm 包 ratex-wasm 里编好的 wasm 和 KaTeX 的 TTF 字体，
-# 桌面版和 iOS 版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
+# 桌面版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
 # 手机版升级 RaTeX 后这里对不上版本会失败：把 ratex_version、ratex_sha256 改成新版本的（npm 包的 sha256）。
 ratex_version=0.1.16
 ratex_sha256=8d43782743633071097884384e534476b27e95f5249a95df3eac031b40d3fcf8
@@ -127,7 +127,7 @@ pids+=("$!")
 wait_all "${pids[@]}"
 sync_dir "$tmp/helper" "$helper_out"
 
-# 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
+# 第三方许可证全文，关于页列它们（windows/internal/ui/about）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
 # 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$tmp/licenses
@@ -137,7 +137,7 @@ cp "$root/LICENSE" "$lic/Zeta"
   read -r go_root
 } < <(cd "$root/windows" && go env GOVERSION GOROOT)
 cp "$go_root/LICENSE" "$lic/Go"
-printf '%s\tGo\t%s\tGo\n' app "$go_version" ios "$go_version" host "$go_version" >"$lic/index.tsv"
+printf '%s\tGo\t%s\tGo\n' app "$go_version" host "$go_version" >"$lic/index.tsv"
 
 list_licenses() { # <模块目录> <GOOS> <包模式...>
   local dir=$1 goos=$2
@@ -188,8 +188,6 @@ write_licenses() { # <用在哪> <列表文件>
 pids=()
 list_licenses "$root/windows" windows ./... >"$tmp/app.list" &
 pids+=("$!")
-list_licenses "$root/hub" ios ./mobile ./runlog >"$tmp/ios.list" &
-pids+=("$!")
 list_licenses "$root/helper" linux ./... >"$tmp/host.list" &
 pids+=("$!")
 wait_all "${pids[@]}"
@@ -210,20 +208,14 @@ else
     printf '\nratex.wasm 静态链接的 Rust 标准库和 crate 按各自的许可证（MIT、Apache-2.0、Unicode-3.0）分发，清单见 https://github.com/erweixin/RaTeX/blob/v%s/Cargo.lock\n' "$ratex_version"
   } >"$lic/ratex"
 fi
-# 桌面版和 iOS 版都带着它们（iOS 经 hub/mathtex 排、Swift 用这些字体画），两组各列一项
-for where in app ios; do
-  printf '%s\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$where" "$ratex_version" >>"$lic/index.tsv"
-done
+# 桌面版带着它们（hub/mathtex 排、用这些字体画）
+printf 'app\tgithub.com/erweixin/RaTeX（ratex-wasm）\t%s\tratex\n' "$ratex_version" >>"$lic/index.tsv"
 {
   printf 'Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>)\n'
   printf 'Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>),\n'
   printf 'with Reserved Font Names KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1, KaTeX_Size2, KaTeX_Size3, KaTeX_Size4, KaTeX_Typewriter.\n\n'
   cat "$root/app/src/main/assets/licenses/OFL-1.1.txt"
 } >"$lic/katex-fonts"
-for where in app ios; do
-  printf '%s\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$where" "$ratex_version" >>"$lic/index.tsv"
-done
-# iOS 版链接的（按 ios 编的核心桥 hub/mobile 和它的入口用到的包）记作 ios，iOS 的关于页列 ios 和 host 两组
-write_licenses ios "$tmp/ios.list"
+printf 'app\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$ratex_version" >>"$lic/index.tsv"
 write_licenses host "$tmp/host.list"
 sync_dir "$lic" "$out/licenses"

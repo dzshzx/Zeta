@@ -1,4 +1,4 @@
-// Package diagbundle 是设置里「导出诊断包」打的 zip（桌面版和 iOS 版共用）：环境、各台连着的设备上 Claude Code 那边的日志
+// Package diagbundle 是设置里「导出诊断包」打的 zip（桌面版用）：环境、各台连着的设备上 Claude Code 那边的日志
 // （核心的 diag.*，核心打码）、这台客户端上 Zeta 自己诊断目录里的文件（这里打码）。存到哪、怎么交出去由各端自己做。
 package diagbundle
 

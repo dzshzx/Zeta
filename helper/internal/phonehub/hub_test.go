@@ -296,7 +296,7 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 	provider.send(t, map[string]any{"id": "r1", "method": "phone.register", "tools": []any{}})
 	provider.readMap(t)
 
-	// 模拟 Windows/iOS 端持有对话（clientID=999），Android 提供端未持有该对话
+	// 模拟 Windows 端持有对话（clientID=999），Android 提供端未持有该对话
 	hub.OnReplyStarted(conv.PhoneHostEvent{
 		ConvKey:   "c2",
 		HostKey:   "hk-win",

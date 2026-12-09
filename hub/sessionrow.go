@@ -136,7 +136,7 @@ type SessionRow struct {
 	Draft    string
 }
 
-// SessionRow 计算单行会话的展示状态，供 Windows 与 iOS/Android 核心桥共用。
+// SessionRow 计算单行会话的展示状态，供 Windows 与 Android 核心桥共用。
 func (h *Hub) SessionRow(s, current hostlink.Session, local Local, locale, draft string) SessionRow {
 	s.Harness = sessionproto.NormalizeHarness(s.Harness)
 	isCurrent := IsSameSession(s, current)

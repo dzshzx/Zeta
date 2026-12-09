@@ -6,7 +6,7 @@ import (
 )
 
 // HandoffCard 是「别处运行」接管卡片的本地化展示结构，由中枢按 occupant、接管状态、
-// 失败原因、工具清单与界面语言统一算出，三端直接展示不再各自拼装文案。
+// 失败原因、工具清单与界面语言统一算出，两端直接展示不再各自拼装文案。
 type HandoffCard struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`

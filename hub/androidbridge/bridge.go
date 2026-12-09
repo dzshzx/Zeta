@@ -341,7 +341,6 @@ func (s *server) handleInit(r request) {
 	var coreRef atomic.Pointer[mobile.Core]
 	c, err := mobile.Start(mobile.Config{
 		Dir:          p.Dir,
-		Device:       p.Device,
 		Log:          rl,
 		TimeZone:     p.TimeZone,
 		Location:     loc,
@@ -349,8 +348,6 @@ func (s *server) handleInit(r request) {
 		KeyStore:     androidKeyStore{s},
 		TrackRunning: trackRunning,
 		Away:         p.Away,
-		// Android 的输入框自己管字，草稿经 drafts.* 交来
-		UIDrafts: true,
 		Changed: func() {
 			if cur := coreRef.Load(); cur != nil {
 				_ = s.send(changedMsg{Type: "changed", Seq: cur.Seq()})

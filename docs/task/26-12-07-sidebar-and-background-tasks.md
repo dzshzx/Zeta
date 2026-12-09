@@ -1,19 +1,19 @@
-# 侧栏统一、后台任务状态同步与三端文案收敛
+# 侧栏统一、后台任务状态同步与两端文案收敛
 
-目标：统一核心与中枢的后台任务入口汇总口径，补齐三端侧栏投影、复合键操作、导出 RPC 与扩展状态版本号同步，并收敛侧栏和后台任务文字表。
+目标：统一核心与中枢的后台任务入口汇总口径，补齐两端侧栏投影、复合键操作、导出 RPC 与扩展状态版本号同步，并收敛侧栏和后台任务文字表。
 
 ## 进度
 
-- [ ] 后台任务入口汇总统一到 `helper`/`hub/mobile` 并补齐 iOS 侧栏缺口（见「后台任务入口统一与 iOS 侧栏补齐」）
+- [ ] 后台任务入口汇总统一到 `helper`/`hub/mobile`（见「后台任务入口统一」）
 - [ ] Android 侧栏会话操作全面切复合键 `pinKey` 并迁移导出至中枢 RPC（见「Android 侧栏切 pinKey 与导出迁中枢」）
 - [ ] 中枢 `StateDelta` 暴露 `watched` 扩展状态版本号，取代 Android 端字段嗅探与延迟轮询（见「StateDelta 暴露 watched 版本号」）
-- [ ] 三端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
+- [ ] 两端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
 
-## 后台任务入口统一与 iOS 侧栏补齐
+## 后台任务入口统一
 
-- **现状**：后台任务入口计数与显隐口径目前分散在各端统计，`helper/tasks/labels.go` 尚未汇总 `swarmBoards`，`hub/mobile/state.go` 未统一改用 `SessionTitle`，`ios/Zeta/` 侧栏缺少分组、行尾状态与归档前结束运行中会话的校验。
-- **做法**：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，四端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`；同步补齐 `ios/Zeta/` 侧栏分组、行尾状态与归档前结束运行中会话的校验。
-- **验收**：核心与中枢单元测试覆盖含 `swarmBoards` 的入口计数和显隐，四端消费统一字段，iOS 侧栏代码同步并通过 SwiftLint。
+- **现状**：后台任务入口计数与显隐口径目前分散在各端统计，`helper/tasks/labels.go` 尚未汇总 `swarmBoards`，`hub/mobile/state.go` 未统一改用 `SessionTitle`。
+- **做法**：在 `helper/tasks/labels.go` 补齐 `swarmBoards` 汇总并经 `hub/mobile` 统一下发后台入口计数与显隐口径，各端不再各自统计；`hub/mobile/state.go` 改用 `SessionTitle`。
+- **验收**：核心与中枢单元测试覆盖含 `swarmBoards` 的入口计数和显隐，各端消费统一字段。
 
 ## Android 侧栏切 pinKey 与导出迁中枢
 
@@ -32,6 +32,6 @@
 
 ## 侧栏与后台任务文案表收敛
 
-- **现状**：`helper/locales/`、`app/src/main/locales/` 与 `windows/` 中存在重复的 `tasks*` 条目及 Android 内部重复键；Windows 侧栏存在 `searchStatus*` 命名、`Monitor` 文案与英文复数形式问题；`ios/Zeta/` 的 `Localizable.xcstrings` 存在缺项且「置顶」英文动词不统一。
-- **做法**：合并三端与核心重复的 `tasks*` 条目和 Android 内部重复键；修正 Windows 侧栏 `searchStatus*` 命名、`Monitor` 文案与英文复数形式；补齐 `ios/Zeta/` 的 `Localizable.xcstrings` 缺项并统一「置顶」英文动词。
-- **验收**：中文字面量扫描与文字表完整性测试全部通过，三端中英文界面无缺词、无重复键。
+- **现状**：`helper/locales/`、`app/src/main/locales/` 与 `windows/` 中存在重复的 `tasks*` 条目及 Android 内部重复键；Windows 侧栏存在 `searchStatus*` 命名、`Monitor` 文案与英文复数形式问题。
+- **做法**：合并两端与核心重复的 `tasks*` 条目和 Android 内部重复键；修正 Windows 侧栏 `searchStatus*` 命名、`Monitor` 文案与英文复数形式。
+- **验收**：中文字面量扫描与文字表完整性测试全部通过，两端中英文界面无缺词、无重复键。

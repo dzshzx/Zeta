@@ -110,7 +110,6 @@
       "harness": "claude",
       "can_switch_harness": false,
       "title": "修 Bug",
-      "device": "box",
       "cwd": "/home/me/proj",
       "opening": false,
       "problem": "",
@@ -130,16 +129,7 @@
       "agent_tree": null,
       "process": true,
       "can_end": true,
-      "finished": [],
       "composer": {
-        "text": "",
-        "rev": 1,
-        "ready": true,
-        "uploading": false,
-        "attachments": [],
-        "problems": [],
-        "too_large": false,
-        "process": true,
         "model": {
           "available": true,
           "can_open": true,
@@ -174,9 +164,7 @@
         "queued": [
           {
             "uuid": "q1",
-            "preview": "接着检查测试",
-            "images": 0,
-            "extra": 0
+            "preview": "接着检查测试"
           }
         ],
         "steering": false,
@@ -212,8 +200,7 @@
               "detail": "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20"
             }
           ]
-        },
-        "quota": null
+        }
       },
       "can_rewind": false,
       "rewinding": false,
@@ -221,7 +208,6 @@
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "auto_images": false,
       "commands": [],
       "raw_queued": [
         {
@@ -237,7 +223,6 @@
     "searching": false,
     "search": "",
     "background": [],
-    "alerts": [],
     "failed": ""
   }
 }

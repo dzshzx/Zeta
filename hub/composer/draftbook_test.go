@@ -184,7 +184,7 @@ func TestDraftBookImageCoalescingAndFailedWritePreservesPending(t *testing.T) {
 	})
 }
 
-// UIDrafts 模式：SaveRecord 与 Rekey 完整保留磁盘图片，RowPreview 反映重命名后的草稿预览，保存空草稿清理磁盘图片。
+// 界面交来的草稿：SaveRecord 与 Rekey 完整保留磁盘图片，RowPreview 反映重命名后的草稿预览，保存空草稿清理磁盘图片。
 func TestDraftBookSaveRecordAndRekey(t *testing.T) {
 	store, dir := openTestDraftStore(t)
 	b := NewDraftBook(DraftBookOptions{Store: store})

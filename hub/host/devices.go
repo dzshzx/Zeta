@@ -33,7 +33,7 @@ type Devices struct {
 	Helper *hostlink.Program
 	// Device 是这台设备的名字，对话连接连上时报给核心（core.client），空是不报（见 ThisDevice）。
 	Device string
-	// Local 是手机本机 Debian 环境（可选）；为 nil 时仅支持直连 SSH（桌面版和 iOS 版保持为 nil）。
+	// Local 是手机本机 Debian 环境（可选）；为 nil 时仅支持直连 SSH（桌面版保持为 nil）。
 	Local *hostlink.DebianEnv
 
 	mu             sync.Mutex

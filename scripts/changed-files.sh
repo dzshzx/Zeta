@@ -18,7 +18,7 @@ outside_app() {
   case $1 in
     AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | docs/*) ;;
     .github/* | .gitignore | .gitleaks-test-values.toml) ;;
-    windows/* | ios/*) ;;
+    windows/*) ;;
     tools/release/* | tools/shots) ;;
     *) return 1 ;;
   esac

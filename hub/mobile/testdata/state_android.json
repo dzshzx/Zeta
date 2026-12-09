@@ -64,7 +64,6 @@
       "harness": "agy",
       "can_switch_harness": false,
       "title": "整理笔记",
-      "device": "pc",
       "cwd": "/home/me/notes",
       "opening": false,
       "problem": "",
@@ -84,16 +83,7 @@
       "agent_tree": null,
       "process": true,
       "can_end": true,
-      "finished": [],
       "composer": {
-        "text": "",
-        "rev": 2,
-        "ready": true,
-        "uploading": false,
-        "attachments": [],
-        "problems": [],
-        "too_large": false,
-        "process": true,
         "model": {
           "available": true,
           "can_open": true,
@@ -140,9 +130,7 @@
         "queued": [
           {
             "uuid": "q2",
-            "preview": "再跑一遍",
-            "images": 1,
-            "extra": 0
+            "preview": "再跑一遍"
           }
         ],
         "steering": false,
@@ -179,7 +167,6 @@
             }
           ]
         },
-        "quota": null,
         "allow_all": {
           "on": true,
           "locked": true
@@ -191,7 +178,6 @@
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "auto_images": false,
       "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记",
       "key": "k-7",
       "loading_history": true,
@@ -238,7 +224,6 @@
       "harness": "agy",
       "can_switch_harness": false,
       "title": "后台跑测试",
-      "device": "pc",
       "cwd": "/home/me/notes",
       "opening": false,
       "problem": "",
@@ -257,7 +242,6 @@
       "swarm": null,
       "agent_tree": null,
       "process": false,
-      "finished": [],
       "composer": null,
       "can_rewind": false,
       "rewinding": false,
@@ -265,7 +249,6 @@
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "auto_images": false,
       "model_from_session": true,
       "commands": [],
       "raw_queued": []
@@ -284,7 +267,6 @@
         "harness": "agy"
       }
     ],
-    "alerts": [],
     "failed": "",
     "drafts_forgotten": [
       "s-old"

@@ -8,8 +8,8 @@ import java.io.InputStream
 /**
  * 把 APK `assets/` 中供 `zeta-hub` 使用的外部资产（`zeta-helper` 双架构二进制）按版本戳原子提取到应用私有目录 `files/hub-assets/`。
  *
- * `zeta-hub` 在 Android 上使用 `-tags "no_embed_assets no_mathtex"` 构建，不把资产编进二进制，启动 `init` 时经
- * `assets_dir` 直接读取这里提取出的目录；同一版本（版本戳一致且必需文件齐全）跳过重复拷贝。
+ * `zeta-hub` 在 Android 上使用 `-tags no_embed_assets` 构建，不把资产编进二进制，启动 `init` 时经 `assets_dir`
+ * 直接读取这里提取出的目录；同一版本（版本戳一致且必需文件齐全）跳过重复拷贝。
  */
 object HubAssets {
     /** 私有目录 `files/` 下存放提取资产的子目录名。 */

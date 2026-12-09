@@ -6,7 +6,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// KeyStore 是直连 SSH 认证所需的极窄密钥库接缝：iOS 内存密钥库与 Android 回调密钥库各自作为薄适配器实现它。
+// KeyStore 是直连 SSH 认证所需的极窄密钥库接缝：Android 回调密钥库作为薄适配器实现它。
 type KeyStore interface {
 	// OwnSigner 返回 Zeta 自身密钥的签名器。
 	OwnSigner() (ssh.Signer, error)
@@ -26,7 +26,7 @@ type KeyStoreErrors struct {
 	OwnRejected      func() error
 }
 
-// KeyStoreResolver 是基于 KeyStore 的唯一移动端直连 SSH 认证解析器，供 iOS 与 Android 共用。
+// KeyStoreResolver 是基于 KeyStore 的移动端直连 SSH 认证解析器（Android 用）。
 type KeyStoreResolver struct {
 	Store  KeyStore
 	Errors KeyStoreErrors

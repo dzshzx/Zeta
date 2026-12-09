@@ -5490,7 +5490,7 @@
   },
   "deviceToolsOffFooter": "开启「连接」后才能查看账号与配置。",
   "@deviceToolsOffFooter": {
-    "description": "设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用（同 iOS）。"
+    "description": "设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用。"
   },
   "deviceToolSummary": "{version} · 额度已用 {percent}",
   "@deviceToolSummary": {

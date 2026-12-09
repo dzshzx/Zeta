@@ -16,7 +16,7 @@ const (
 	ModelSourceRelay   = "relay"
 )
 
-// EffortRow 是默认思考强度配置页（EffortFixed）中的一行，由 hub/claudecfg 统一按模型分档与行过滤规则计算后下发三端。
+// EffortRow 是默认思考强度配置页（EffortFixed）中的一行，由 hub/claudecfg 统一按模型分档与行过滤规则计算后下发两端。
 // Model 为空串表示顶层「其他模型」（未单独设置的旧版或其他模型共用的全局默认档位），此时 Title 为空，由各端按本地化文案展示。
 type EffortRow struct {
 	Model  string   `json:"model"`

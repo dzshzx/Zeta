@@ -27,13 +27,12 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	}
 	for _, mustHave := range []string{
 		"state.delta",
-		"probe", "add", "remove", "open", "new", "close", "list", "backend",
-		"key", "key.load", "key.import", "key.delete",
+		"probe.via", "add", "remove", "open", "new", "close", "list", "backend",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
-		"composer.draft", "composer.suggest", "composer.complete", "composer.settings_command", "composer.send",
+		"composer.suggest", "composer.complete", "composer.settings_command",
 		"core", "claudecfg.defaults", "claudecfg.effort", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 	} {
@@ -91,16 +90,15 @@ func TestJSONContractFixtures(t *testing.T) {
 		Problem:          "",
 		ForegroundConvID: "c-1",
 		Conversations: []Chat{{
-			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug", Device: "box",
+			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug",
 			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "claude-opus-4-6",
 			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-			Process: true, CanEnd: true, Finished: []string{},
+			Process: true, CanEnd: true,
 			Commands:  SomeSlice[chat.Command](nil),
 			RawQueued: SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
 			Composer: SomeField(&Composer{
-				Rev: 1, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
 				Model: ModelMenu{
 					Available: true, CanOpen: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
 					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
@@ -119,7 +117,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			}),
 		}},
 		Side: Side{
-			Background: []BackgroundChat{}, Alerts: []Alert{},
+			Background: []BackgroundChat{},
 		},
 	}
 
@@ -129,7 +127,7 @@ func TestJSONContractFixtures(t *testing.T) {
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
 		ForegroundConvID: "", Conversations: []Chat{},
-		Side: Side{Background: []BackgroundChat{}, Alerts: []Alert{}},
+		Side: Side{Background: []BackgroundChat{}},
 	}
 
 	cases := []struct {
@@ -204,14 +202,14 @@ func TestJSONContractFixtures(t *testing.T) {
 // androidBackgroundChat 是 state_android.json 里统一 conversations 通道中的后台对话：会话号来自会话记录（model_from_session）。
 func androidBackgroundChat() Chat {
 	return Chat{
-		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Device: "pc", Cwd: "/home/me/notes",
+		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
 		Connected: true, Busy: true,
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Composer: SomeField[*Composer](nil), Commands: SomeSlice[chat.Command](nil),
-		RawQueued: SomeSlice[coreapi.Message](nil),
-		Finished:  []string{}, ModelFromSession: true,
+		RawQueued:        SomeSlice[coreapi.Message](nil),
+		ModelFromSession: true,
 	}
 }
 
@@ -222,14 +220,13 @@ func androidState() State {
 	compactPct := 80
 	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
 	fg := Chat{
-		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", CanSwitchHarness: false, Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
+		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", CanSwitchHarness: false, Title: "整理笔记", Cwd: "/home/me/notes",
 		Connected: true, Model: "gemini-3-pro",
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*ChatSwarm](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-		Process: true, CanEnd: true, Finished: []string{},
+		Process: true, CanEnd: true,
 		Composer: SomeField(&Composer{
-			Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
 			Model: ModelMenu{
 				Available: true, CanOpen: true, Harness: true, InUse: "Gemini 3 Pro", InUseDefault: true,
 				Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
@@ -238,7 +235,7 @@ func androidState() State {
 			AppliedEffort: "medium", EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
 			Modes: []Choice{{Value: "plan", Name: "计划"}, {Value: "default", Name: "默认"}},
 			Agent: "reviewer", ExtraDirs: []string{"/home/me/lib"}, Sandbox: true, CanEditLaunch: true,
-			Queued: []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
+			Queued: []Queued{{UUID: "q2", Preview: "再跑一遍"}},
 			Usage: UsageView{
 				Fraction: &fraction, Level: "warning", Context: "50K / 200K · 25.0%",
 				ContextKnown: true, ContextEstimated: true, AutoCompactOff: false,
@@ -285,7 +282,6 @@ func androidState() State {
 		Conversations:    []Chat{fg, androidBackgroundChat()},
 		Side: Side{
 			Background:      []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
-			Alerts:          []Alert{},
 			DraftsForgotten: []string{"s-old"},
 		},
 	}
@@ -295,8 +291,8 @@ func androidState() State {
 func androidDelta() StateDelta {
 	localName := "新手机名"
 	bg := Chat{
-		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Device: "pc", Cwd: "/home/me/notes",
-		Connected: true, Busy: false, Items: []chat.ItemsChange{}, Finished: []string{}, ModelFromSession: true,
+		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
+		Connected: true, Busy: false, Items: []chat.ItemsChange{}, ModelFromSession: true,
 	}
 	return StateDelta{
 		Seq:            8,
@@ -342,7 +338,7 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 }
 
 func TestSwarmContractCompatibility(t *testing.T) {
-	// 旧端 / iOS 仅解码 SwarmState 的旧字段（title、members[{name, model, role, status}]），
+	// 旧端仅解码 SwarmState 的旧字段（title、members[{name, model, role, status}]），
 	// 新字段全部为只加不改的可选字段，且 members 即使为空也必须是数组 [] 而非 null。
 	raw, err := json.Marshal(coreapi.SwarmState{
 		Title:             "发布",
@@ -627,7 +623,6 @@ func contractAccounts() Accounts {
 			Name: "gw", BaseURL: "https://relay.example.com", Model: "claude-opus-5-5",
 			HasKey: true, KeyEditable: true, Current: false,
 		}},
-		Unsaved: false,
 		Blocker: "",
 		Working: "",
 		Problem: "",

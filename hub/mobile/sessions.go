@@ -21,9 +21,7 @@ type Side struct {
 	Search    string `json:"search"`
 	// Background 是后台任务面板的「后台对话」（hub.BackgroundChats）。
 	Background []BackgroundChat `json:"background"`
-	// Alerts 是上次 state 以后中枢报来的别的会话的提醒（hub.Alert），交出去就清掉；要先调过 alerts 才有。
-	Alerts []Alert `json:"alerts"`
-	Failed string  `json:"failed"`
+	Failed     string           `json:"failed"`
 	// DraftsForgotten 是刚被删掉会话、已由中枢清掉草稿的会话号，交出去一次就清掉，供界面同步清理内存草稿。
 	DraftsForgotten []string `json:"drafts_forgotten,omitempty"`
 }
@@ -38,21 +36,9 @@ type BackgroundChat struct {
 	Harness  string `json:"harness,omitempty"`
 }
 
-// Alert 是一个提醒：Kind 是 finished（答完一轮）、waiting（开始等你回应）、settled（不再等了，撤掉等回应的通知）。
-type Alert struct {
-	Backend string `json:"backend"`
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Kind    string `json:"kind"`
-}
-
 const maxSideLogEntries = 128
 
 type (
-	sideAlertEntry struct {
-		seq   uint64
-		alert Alert
-	}
 	sideFailedEntry struct {
 		seq uint64
 		msg string
@@ -69,7 +55,6 @@ type sidebar struct {
 	seq       uint64
 	minSeq    uint64
 	urgentRev uint64
-	alerts    []sideAlertEntry
 	failed    []sideFailedEntry
 	forgotten []sideForgottenEntry
 }
@@ -82,19 +67,6 @@ func (s *sidebar) canRead(since uint64) bool {
 
 func (s *sidebar) hasSince(since uint64) bool {
 	return since < s.seq
-}
-
-func (s *sidebar) recordAlert(a Alert) {
-	s.seq++
-	s.urgentRev++
-	s.alerts = append(s.alerts, sideAlertEntry{seq: s.seq, alert: a})
-	if len(s.alerts) > maxSideLogEntries {
-		drop := len(s.alerts) - maxSideLogEntries
-		if base := s.alerts[drop-1].seq; base > s.minSeq {
-			s.minSeq = base
-		}
-		s.alerts = slices.Clone(s.alerts[drop:])
-	}
 }
 
 func (s *sidebar) recordFailed(msg string) {
@@ -131,14 +103,8 @@ func (c *Core) sideSince(since uint64, full bool) Side {
 		Searching:  h.Searching(),
 		Search:     h.SearchProgress().String(),
 		Background: []BackgroundChat{},
-		Alerts:     []Alert{},
 	}
 	if !full {
-		for _, e := range c.sidebar.alerts {
-			if e.seq > since {
-				out.Alerts = append(out.Alerts, e.alert)
-			}
-		}
 		for i := len(c.sidebar.failed) - 1; i >= 0; i-- {
 			if c.sidebar.failed[i].seq > since {
 				out.Failed = c.sidebar.failed[i].msg
@@ -205,13 +171,6 @@ type Exported struct {
 const exportTimeout = 90 * time.Second
 
 func init() {
-	onLoop("alerts", func(c *Core, _ none) (any, error) {
-		c.hub.OnAlert(func(a hub.Alert) {
-			c.sidebar.recordAlert(Alert{Backend: a.Session.Backend, ID: a.Session.ID,
-				Title: hub.SessionLabel(a.Session, i18n.Locale()), Kind: a.Kind.String()})
-		})
-		return ok, nil
-	})
 	onLoop("pin", func(c *Core, p sessionRef) (any, error) {
 		s, err := c.find(p)
 		if err == nil {
@@ -325,7 +284,7 @@ func (c *Core) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
 		c.sidebar.recordForgotten(ids)
 		c.draftsRowRev++
 	}
-	if c.draftBook == nil && c.uiDrafts {
+	if c.draftBook == nil {
 		return nil
 	}
 	return c.drafts().Forget(ids)

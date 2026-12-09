@@ -26,15 +26,15 @@ body:
     id: device
     attributes:
       label: 设备与系统版本
-      description: 平台（Windows / Android / iOS）、设备型号与系统版本
-      placeholder: Windows 11 24H2 / Xiaomi 17，Android 16，HyperOS 3.0.5 / iPhone，iOS 27
+      description: 平台（Windows / Android）、设备型号与系统版本
+      placeholder: Windows 11 24H2 / Xiaomi 17，Android 16，HyperOS 3.0.5
     validations:
       required: true
   - type: input
     id: root
     attributes:
       label: root 方案（仅 Android 本机功能相关时填写）
-      description: KernelSU、SukiSU、Magisk 等；用了 LSPosed 也写上；Windows / iOS 或仅远程开发场景可留空
+      description: KernelSU、SukiSU、Magisk 等；用了 LSPosed 也写上；Windows 或仅远程开发场景可留空
       placeholder: KernelSU v1.0.5
     validations:
       required: false

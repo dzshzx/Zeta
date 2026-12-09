@@ -152,7 +152,7 @@ func (s *memProbeServer) close() {
 	s.wg.Wait()
 }
 
-// stubKeyStore 记录密钥库读取与 DropKey 调用，以同一接口同时覆盖 iOS 内存库与 Android 回调库两套行为。
+// stubKeyStore 记录密钥库读取与 DropKey 调用，以同一接口覆盖默认文案与 Android 自定义文案两套行为。
 type stubKeyStore struct {
 	mu          sync.Mutex
 	own         ssh.Signer
@@ -215,13 +215,13 @@ type keyStoreProfile struct {
 	wantOwnUnavailFn func(err error) string
 }
 
-// 用进程内 SSH 模拟服务一次覆盖 Android 与 iOS 两端共用 KeyStoreResolver 的认证解析、错误文案与两步 TOFU 原语。
-func TestKeyStoreResolverAndTwoStepTOFUForAndroidAndIOS(t *testing.T) {
+// 用进程内 SSH 模拟服务一次覆盖 KeyStoreResolver 在默认文案与 Android 文案下的认证解析、错误文案与两步 TOFU 原语。
+func TestKeyStoreResolverAndTwoStepTOFU(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 
 	profiles := []keyStoreProfile{
 		{
-			name:             "iOS",
+			name:             "default",
 			errs:             KeyStoreErrors{},
 			wantOwnRejected:  locales.MobileKeyRejected,
 			wantImpRejected:  locales.MobileImportedKeyRejected,

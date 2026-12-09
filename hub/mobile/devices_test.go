@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -46,20 +45,20 @@ func (s *stubMobileKeyStore) DropKey(id string) {
 // addBareDevice 加一台设备，不管它的连接怎么应答。
 func addBareDevice(t *testing.T, c *Core) string {
 	t.Helper()
-	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	p := call[Probed](t, c, "probe.via", map[string]string{"target": "me@box"})
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	return added.ID
 }
 
-func device(t *testing.T, c *Core, id string) DeviceInfo {
+func device(t *testing.T, c *Core, id string) Device {
 	t.Helper()
-	for _, d := range call[[]DeviceInfo](t, c, "devices", nil) {
+	for _, d := range fullState(t, c).Devices {
 		if d.ID == id {
 			return d
 		}
 	}
 	t.Fatalf("没有设备 %s", id)
-	return DeviceInfo{}
+	return Device{}
 }
 
 // failed 是调 method 答的出错原因；没出错时测试失败。
@@ -78,7 +77,7 @@ func TestDeviceRename(t *testing.T) {
 	c, _ := newCore(t)
 	id := addBareDevice(t, c)
 	call[map[string]bool](t, c, "device.rename", map[string]string{"id": id, "name": " 工作站 "})
-	if d := device(t, c, id); d.Name != "工作站" || d.CustomName != "工作站" || d.Original != "me@box" {
+	if d := device(t, c, id); d.Name != "工作站" || d.CustomName != "工作站" {
 		t.Fatalf("改名后 %+v", d)
 	}
 	call[map[string]bool](t, c, "device.rename", map[string]string{"id": id, "name": ""})
@@ -116,7 +115,7 @@ func TestPrefs(t *testing.T) {
 		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
 
-	// 只传单个字段（iOS 兼容写法），其他字段保持不变。
+	// 只传单个字段，其他字段保持不变。
 	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": true})
 	afterImg := call[Prefs](t, c, "prefs", nil)
 	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil {
@@ -156,50 +155,6 @@ func quotaAnswer(relay string) json.RawMessage {
 		`"label":"5 小时"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)
 }
 
-// 首页那一行：在用中转时写中转名、不写额度；在用订阅时写最要紧的窗口用了多少。
-func TestDeviceHint(t *testing.T) {
-	c, d, changed := newWatchedCore(t)
-	var mu sync.Mutex
-	relay := "r1"
-	d.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
-			if call.Method == "quota.get" {
-				mu.Lock()
-				defer mu.Unlock()
-				return quotaAnswer(relay), nil
-			}
-			if call.Method == "accounts.list" { // 和 quota.get 说的一致：读到账号时也告诉额度在用的是不是中转
-				mu.Lock()
-				defer mu.Unlock()
-				return json.RawMessage(`{"accounts":[],"relays":[{"name":"r1","current":` + strconv.FormatBool(relay != "") + `}]}`), nil
-			}
-			return json.RawMessage(`{}`), nil
-		})
-	}
-	id := addBareDevice(t, c)
-	call[map[string]bool](t, c, "settings.open", nil)
-	until(t, c, changed, func() bool { // 账号和额度都读完：晚到的那份会改额度认的中转
-		r := c.hub.Remote(id)
-		_, loaded := r.AccountsFor("").State()
-		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "r1"
-	})
-	if h := device(t, c, id); h.Relay != "r1" || h.Used != "" {
-		t.Fatalf("在用中转 %+v", h)
-	}
-	mu.Lock()
-	relay = ""
-	mu.Unlock()
-	c.Do(func() { c.hub.Remote(id).QuotaFor("").Refresh(true) })
-	until(t, c, changed, func() bool {
-		r := c.hub.Remote(id)
-		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == ""
-	})
-	if h := device(t, c, id); h.Relay != "" || h.Used != "42%" {
-		t.Fatalf("在用订阅 %+v", h)
-	}
-}
-
 // device.add、backend、device.setharness（含 if_unset）与 pins.list / pins.import。
 func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	c, d := newCore(t)
@@ -213,7 +168,7 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 		"host_key": hostKey,
 		"key":      "k-1",
 	})
-	if !first.OK || first.ID == "" || first.Device.ID != first.ID || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
+	if first.ID == "" || first.Device.ID != first.ID || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
 		t.Fatalf("first device.add = %+v", first)
 	}
 	call[OKReply](t, c, "device.rename", map[string]string{"id": first.ID, "name": "工作站"})
@@ -225,7 +180,7 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	})
 	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
 
-	list := call[[]DeviceInfo](t, c, "devices", nil)
+	list := fullState(t, c).Devices
 	if len(list) != 2 || list[0].ID != first.ID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off || list[1].DefaultHarness != "agy" {
 		t.Fatalf("devices = %+v", list)
 	}
@@ -474,23 +429,23 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	foundAuto.MatchedKey = "k-matched"
 	d.Probes["auto@box"] = hubtest.Probe{Found: foundAuto}
 
-	p1 := call[Probed](t, c, "probe", map[string]string{"target": "auto@box"})
+	p1 := call[Probed](t, c, "probe.via", map[string]string{"target": "auto@box"})
 	if p1.MatchedKey != "k-matched" {
 		t.Fatalf("p1.MatchedKey = %q, want k-matched", p1.MatchedKey)
 	}
-	call[OKReply](t, c, "add", map[string]string{"token": p1.Token})
+	call[AddReply](t, c, "add", map[string]string{"token": p1.Token})
 
-	p2 := call[Probed](t, c, "probe", map[string]string{"target": "explicit@box", "key": sshlink.KeyZeta})
+	p2 := call[Probed](t, c, "probe.via", map[string]string{"target": "explicit@box", "key": sshlink.KeyZeta})
 	if p2.MatchedKey != sshlink.KeyZeta {
 		t.Fatalf("p2.MatchedKey = %q, want %q", p2.MatchedKey, sshlink.KeyZeta)
 	}
-	call[OKReply](t, c, "add", map[string]string{"token": p2.Token})
+	call[AddReply](t, c, "add", map[string]string{"token": p2.Token})
 
 	if got := d.ProbedKeys(); len(got) != 2 || got[0] != "" || got[1] != sshlink.KeyZeta {
 		t.Fatalf("ProbedKeys = %v", got)
 	}
 
-	devs := call[[]DeviceInfo](t, c, "devices", nil)
+	devs := fullState(t, c).Devices
 	if len(devs) != 2 || devs[0].Key != "k-matched" || devs[1].Key != sshlink.KeyZeta {
 		t.Fatalf("devices keys = %+v", devs)
 	}
@@ -517,13 +472,9 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 		t.Fatalf("device key after set auto = %q", got.Key)
 	}
 
-	// 带 c.auth 的实例上可选中已导入密钥。
-	sc := startCore(t)
-	_, pemText := sshtest.NewKeyPEM(t, "")
-	imported := call[ImportKeyReply](t, sc, "key.import", map[string]string{
-		"name": "ed",
-		"key":  pemText,
-	})
+	// 密钥库里有的已导入密钥可以选中。
+	sc, _ := newCore(t)
+	sc.keys = importedKeys{"imp-1"}
 	var hostID string
 	sc.Do(func() {
 		h, err := sc.hub.AddHost("me@box", "", host.Found{
@@ -534,11 +485,19 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 		}
 		hostID = h.ID
 	})
-	call[OKReply](t, sc, "device.setkey", map[string]string{"id": hostID, "key": imported.ID})
-	if got := device(t, sc, hostID); got.Key != imported.ID {
-		t.Fatalf("startCore device key = %q, want %q", got.Key, imported.ID)
+	call[OKReply](t, sc, "device.setkey", map[string]string{"id": hostID, "key": "imp-1"})
+	if got := device(t, sc, hostID); got.Key != "imp-1" {
+		t.Fatalf("device key = %q, want imp-1", got.Key)
 	}
 }
+
+// importedKeys 是只列出已导入密钥编号的密钥库（签名器用不到）。
+type importedKeys []string
+
+func (importedKeys) OwnSigner() (ssh.Signer, error)            { return nil, errors.New("no own key") }
+func (importedKeys) ImportedSigner(string) (ssh.Signer, error) { return nil, errors.New("no signer") }
+func (k importedKeys) ImportedIDs() ([]string, error)          { return k, nil }
+func (importedKeys) DropKey(string)                            {}
 
 func TestLocalConfigHosts(t *testing.T) {
 	c, d := newCore(t)

@@ -12,7 +12,6 @@
       "harness": "agy",
       "can_switch_harness": false,
       "title": "后台跑测试",
-      "device": "pc",
       "cwd": "/home/me/notes",
       "opening": false,
       "problem": "",
@@ -25,14 +24,12 @@
       "earlier": 0,
       "items": [],
       "process": false,
-      "finished": [],
       "can_rewind": false,
       "rewinding": false,
       "earlier_loading": false,
       "occupant": null,
       "handing": false,
       "handoff_problem": "",
-      "auto_images": false,
       "model_from_session": true
     }
   ],

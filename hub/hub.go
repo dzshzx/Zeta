@@ -75,7 +75,7 @@ type SSHConfig interface {
 	Keys() []string
 }
 
-// LocalEnv 是手机本机 Debian 环境的可选平台扩展端口：Android 注入 *host.Devices，桌面版与 iOS 留 nil。
+// LocalEnv 是手机本机 Debian 环境的可选平台扩展端口：Android 注入 *host.Devices，桌面版留 nil。
 type LocalEnv interface {
 	// SetLocal 直接设置（nil 表示停用）本机 Debian 执行环境。
 	SetLocal(env *hostlink.DebianEnv)
@@ -90,7 +90,7 @@ type LocalEnv interface {
 }
 
 // Ports 是中枢依赖的设备端口集合：Conn 与 Files 为必选核心端口，
-// SSHConfig（Windows）与 Local（Android）按平台按需注入（iOS 均留 nil，无空壳实现）。
+// SSHConfig（Windows）与 Local（Android）按平台按需注入（不需要的平台留 nil，无空壳实现）。
 type Ports struct {
 	Conn      Connector
 	Files     Files
@@ -155,7 +155,7 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	local       *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面/iOS 行为）
+	local       *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面版行为）
 	started     bool         // Start 调用后为真
 	hosts       []sshlink.Host
 	pins        localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
@@ -309,7 +309,7 @@ func (h *Hub) Start() {
 	h.Refresh()
 }
 
-// HasLocal 表示当前中枢是否已配置并启用了本机 Debian 环境（桌面版与 iOS 版默认为 false）。
+// HasLocal 表示当前中枢是否已配置并启用了本机 Debian 环境（桌面版默认为 false）。
 func (h *Hub) HasLocal() bool { return h.local != nil }
 
 // SetLocal 按 cfg 启用或更新本机 Debian 环境；cfg.Rootfs 为空时停用本机 Debian。主线程上调用。

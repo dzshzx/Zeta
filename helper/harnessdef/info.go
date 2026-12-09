@@ -208,7 +208,7 @@ func withEffortMenu(info sessionproto.HarnessInfo) sessionproto.HarnessInfo {
 }
 
 // Infos 是全部工具的描述：system.harnesses 的结果，也是中枢编进去的那份（harnesses.json，手机版打进包里）。按界面名
-// （源语言的 Names.Title，不分大小写）字母序排，三端列工具都照这个先后，规则只在这里；All 的先后另有用处（谁先认领钩子
+// （源语言的 Names.Title，不分大小写）字母序排，各端列工具都照这个先后，规则只在这里；All 的先后另有用处（谁先认领钩子
 // 输入、探测后推荐哪个当默认），不跟着排。
 func Infos() []sessionproto.HarnessInfo {
 	out := make([]sessionproto.HarnessInfo, len(All))

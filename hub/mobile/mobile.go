@@ -1,13 +1,12 @@
-// Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）与 iOS（经 cmd/zeta-ios）共用的移动端核心桥：
-// 把桌面版的中枢（hub）跑在移动端，使用自身 Ed25519 密钥或导入私钥认证（不读 ~/.ssh），向上层只露按方法名调用的 JSON
-// Call 和「有变化了」回调；协议写在 docs/core.md「移动端共用中枢（hub/mobile）」与 docs/ios.md「核心桥」。
+// Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）的移动端核心桥：
+// 把桌面版的中枢（hub）跑在手机上，SSH 认证经 Android 注入的密钥库端口完成（不读 ~/.ssh），向上层只露按方法名调用的 JSON
+// Call 和「有变化了」回调；协议写在 docs/core.md「移动端中枢（hub/mobile）」与「Android 共用中枢（zeta-hub）」。
 //
 // 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次 Call
 // 都排进它，逐个跑完后通知界面一次。会阻塞的（探测）不进这个 goroutine，在调用方的线程上跑。
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,13 +16,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	_ "time/tzdata" // Android x86_64 模拟器（GOOS=linux）与 iOS 无系统 zoneinfo，内嵌一份保证 LoadLocation 可用
+	_ "time/tzdata" // Android x86_64 模拟器（GOOS=linux）无系统 zoneinfo，内嵌一份保证 LoadLocation 可用
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/assets/helperbin"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -34,26 +32,21 @@ import (
 
 // Config 是起核心要的几样。
 type Config struct {
-	// Dir 是设置目录（应用的 Application Support 下），设置文件的格式同桌面版。
+	// Dir 是设置目录（Android 应用私有目录 files/ 下），设置文件的格式同桌面版。
 	Dir string
-	// KeyStore 是直连 SSH 认证与导入密钥管理的统一密钥库端口：iOS 传入 MemoryKeyStore，Android 传入管道回调适配器。
+	// KeyStore 是直连 SSH 认证的密钥库端口（Android 传入管道回调适配器，必填），删导入密钥时经它丢掉缓存的私钥。
 	KeyStore host.KeyStore
-	// Device 是这台手机的名字，对话连接连上时报给核心（core.client），别的客户端看到会话被占着时说在哪台设备上。空是不报。
-	Device string
 	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state.delta")。
 	Changed func()
-	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/phone.call 等）时调；iOS 传 nil 不受影响。
+	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/phone.call 等）时调；nil 时不推送。
 	Event func(Event)
-	// Ports 可选的自定义设备端口集合（Android 子进程注入带管道 SSH 认证与本机 Debian 的端口）；Conn 为 nil 时按 iOS 默认用 KeyStore 构建（不注入 SSHConfig 与 Local）。
+	// Ports 是设备端口集合（Android 子进程注入带管道 SSH 认证与本机 Debian 的端口），Conn 与 Files 必填。
 	Ports hub.Ports
-	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
+	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话。
 	TrackRunning bool
 	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
 	Away bool
-	// UIDrafts 为真时输入框的字和草稿归界面管（Android）：界面经 drafts.save、drafts.rekey、drafts.forget 交草稿，
-	// 输入栏（composer.go）不跟着对话记草稿，草稿只有界面一个写入方。iOS 为假，字经 composer.draft 交给输入栏管。
-	UIDrafts bool
-	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它），设置里的诊断页看它；nil 时诊断页没有这一组。
+	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它）；设备时区变了时跟着换它记时刻用的时区。
 	Log *runlog.Log
 	// TimeZone 是设备当前的 IANA 时区（如 "Asia/Shanghai"）；Android 上 Go 的 time.Local 固定为 UTC，靠此字段按设备时区格式化本地时间。
 	TimeZone string
@@ -63,18 +56,12 @@ type Config struct {
 
 // Core 见包的说明。
 type Core struct {
-	hub      *hub.Hub
-	conn     hub.Connector
-	changed  func()
-	keys     host.KeyStore
-	memKeys  *MemoryKeyStore // 传入 MemoryKeyStore（iOS）时可用，提供 key / key.load / key.import / key.delete
-	resolver sshlink.Resolver
-	links    *sshlink.Links // Start 按默认方式构建时持有，供 dropDirectKey 断开正在用该密钥的直连
-	// uiDrafts 见 Config.UIDrafts。
-	uiDrafts bool
-	dir      string                        // 设置目录，诊断包带上它下面 diag/ 里的文件
-	log      *runlog.Log                   // Zeta 自己的运行日志，见 Config.Log
-	loc      atomic.Pointer[time.Location] // 设备时区，供格式化重置时间、会话列表日期等；nil 时回退 time.Local
+	hub     *hub.Hub
+	conn    hub.Connector
+	changed func()
+	keys    host.KeyStore
+	log     *runlog.Log                   // Zeta 自己的运行日志，见 Config.Log
+	loc     atomic.Pointer[time.Location] // 设备时区，供格式化重置时间、会话列表日期等；nil 时回退 time.Local
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
@@ -95,15 +82,13 @@ type Core struct {
 	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
 
 	// 下面只在核心的 goroutine 上读写。
-	sidebar       sidebar                  // 侧栏的提醒和没成的操作（sessions.go）
-	draftBook     *comp.DraftBook          // 草稿簿（Android drafts.* 与 iOS iosComposer 共用；UIDrafts=true 时不在状态读中懒打开）
-	ios           *iosComposer             // 仅 !uiDrafts 时挂载的 iOS 输入栏草稿与附件状态机（ios_composer.go）
-	modelTokens   map[string]*modelToken   // 各对话的模型来源观测标记（composer.go）
-	relay         *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
-	said          map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
-	autoImagesRev uint64                   // prefs.set 修改 auto_load_remote_images 时递增
-	busySendRev   uint64                   // prefs.set 修改 busy_send_mode 时递增
-	draftsRowRev  uint64                   // 草稿预览变化时递增
+	sidebar      sidebar                  // 侧栏的提醒和没成的操作（sessions.go）
+	draftBook    *comp.DraftBook          // 草稿簿（输入框的字和草稿归界面管，经 drafts.* 交来；状态读路径不懒打开它）
+	modelTokens  map[string]*modelToken   // 各对话的模型来源观测标记（composer.go）
+	relay        *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
+	said         map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
+	busySendRev  uint64                   // prefs.set 修改 busy_send_mode 时递增
+	draftsRowRev uint64                   // 草稿预览变化时递增
 
 	// 退后台省电唤醒闸门：hub.Away() && !hub.BackgroundWatching() 时，仅当任一活跃对话的
 	// (StateUrgent, ItemsStruct, Connected) 或 Hub/Side/Accounts 级变更递增时放行唤醒，纯流式追加不唤醒界面。
@@ -129,7 +114,7 @@ type probed struct {
 	found  host.Found
 }
 
-// Start 起核心：读设置、取编进来的 zeta-helper，订阅列着的设备的会话列表。
+// Start 起核心：读设置，订阅列着的设备的会话列表。
 func Start(c Config) (core *Core, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -141,39 +126,15 @@ func Start(c Config) (core *Core, err error) {
 	if err != nil {
 		log.Printf("zeta: %v", err)
 	}
-	ports := c.Ports
-	var resolver sshlink.Resolver
-	var links *sshlink.Links
-	if ports.Conn == nil {
-		if c.KeyStore == nil {
-			return nil, errors.New("key store is required")
-		}
-		resolver = &host.KeyStoreResolver{Store: c.KeyStore}
-		helper, err := host.LoadProgram(helperbin.Read, hostlink.ZetaHelper)
-		if err != nil {
-			return nil, err
-		}
-		set := host.NewDevices(resolver, helper)
-		set.Device = c.Device
-		links = set.Links
-		ports = hub.Ports{Conn: set, Files: set}
+	if c.Ports.Conn == nil || c.Ports.Files == nil {
+		return nil, errors.New("device ports are required")
 	}
-	core = New(prefs, ports, c.Changed)
+	if c.KeyStore == nil {
+		return nil, errors.New("key store is required")
+	}
+	core = New(prefs, c.Ports, c.Changed)
 	core.keys = c.KeyStore
-	core.memKeys, _ = c.KeyStore.(*MemoryKeyStore)
-	core.resolver = resolver
-	core.links = links
-	core.uiDrafts = c.UIDrafts
-	if links != nil {
-		links.SetOnKeyMatched(func(hostID, keyID string) {
-			core.post(func() {
-				if err := core.hub.SetHostMatchedKey(hostID, keyID); err != nil {
-					log.Printf("zeta: save matched key for %s: %v", hostID, err)
-				}
-			})
-		})
-	}
-	core.dir, core.log = c.Dir, c.Log
+	core.log = c.Log
 	switch {
 	case c.Location != nil:
 		core.setLocation(c.Location)
@@ -214,12 +175,11 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 	run := func(f func()) { sshlink.Go("mobile.run", f) }
 	c.hub = hub.New(s, p, run, c.post)
 	c.hub.OnForegroundChange(func() {
-		if c.uiDrafts && c.draftBook != nil {
+		if c.draftBook != nil {
 			if _, previews := c.draftBook.List(); len(previews) > 0 {
 				c.draftsRowRev++
 			}
 		}
-		c.syncIOSComposer()
 	})
 	c.hub.OnHostRemoved(func(id string) {
 		delete(c.said, id)
@@ -462,7 +422,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
-// 方法见 docs/core.md「移动端共用中枢（hub/mobile）」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
+// 方法见 docs/core.md「移动端中枢（hub/mobile）」。可以在任意线程上调；probe.via 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
 	c.CallWith(method, params, func(b []byte) { out = b })
 	return out
@@ -515,15 +475,8 @@ var ok = OKReply{OK: true}
 
 var errUnknown = errors.New("unknown method")
 
-// errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、key.load、key.import、key.delete 答的。
-var errNoKeyMgmt = errors.New("key management not available in this mode")
-
-// 聊天页和设备的方法（见 docs/core.md「移动端共用中枢（hub/mobile）」）。别的领域在各自的文件里登记。
+// 聊天页和设备的方法（见 docs/core.md「移动端中枢（hub/mobile）」）。别的领域在各自的文件里登记。
 type (
-	probeParams struct {
-		Target string `json:"target"`
-		Key    string `json:"key,omitempty"`
-	}
 	tokenParams struct {
 		Token string `json:"token"`
 	}
@@ -555,7 +508,7 @@ type (
 )
 
 func init() {
-	blocking("probe", func(c *Core, p probeParams) (any, error) { return c.probe(p) })
+
 	reading("state.delta", func(c *Core, p deltaParams) (any, error) {
 		return c.stateDelta(p.Since, p.Cursor), nil
 	})
@@ -664,7 +617,7 @@ func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 	return c.hub.Session(backend, id)
 }
 
-// Probed 是探测（probe、probe.via）与连接检查（device.check）共用的单一结果结构：
+// Probed 是探测（probe.via）与连接检查（device.check）共用的单一结果结构：
 // 探测时带 Token 供 add 使用，检查已有设备时带更新后的 Device，指纹变化时 HostKeyChanged 为真并带回新公钥与指纹。
 type Probed struct {
 	Token          string  `json:"token"`
@@ -711,24 +664,8 @@ func probeError(err error) (Probed, error) {
 	return Probed{}, err
 }
 
-func (c *Core) probe(p probeParams) (Probed, error) {
-	target := strings.TrimSpace(p.Target)
-	key := strings.TrimSpace(p.Key)
-	f, err := c.hub.Probe(target, "", key)
-	if err != nil {
-		return probeError(err)
-	}
-	matched := cmp.Or(key, f.MatchedKey)
-	token := sshlink.NewID()
-	c.mu.Lock()
-	c.probes[token] = probed{target: target, key: matched, found: f}
-	c.mu.Unlock()
-	return probedFromFound(f, token, matched, nil), nil
-}
-
-// AddReply 是 add 与 device.add 的结果：保留 ok:true 兼容 iOS，并带上新设备的编号和完整设备投影。
+// AddReply 是 add 与 device.add 的结果：新设备的编号和完整设备投影。
 type AddReply struct {
-	OK     bool   `json:"ok"`
 	ID     string `json:"id"`
 	Device Device `json:"device"`
 }
@@ -753,5 +690,5 @@ func (c *Core) add(token string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return AddReply{OK: true, ID: x.ID, Device: c.device(x)}, nil
+	return AddReply{ID: x.ID, Device: c.device(x)}, nil
 }

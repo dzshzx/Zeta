@@ -59,7 +59,7 @@ func RegisteredMethods() []string {
 // 三种跑法：
 //   - onLoop：在核心 goroutine 上跑（读写中枢都在这里），很快返回。
 //   - inChat：按 conv_id（空则解析为 foregroundID）等待对话就绪并执行，等待真实结果直接回传错误。
-//   - blocking：在调用方的线程上跑，可以等网络（Swift 在后台线程上调）；要碰中枢时自己 c.Do。
+//   - blocking：在调用方的线程上跑，可以等网络（界面在后台线程上调）；要碰中枢时自己 c.Do。
 var routes = map[string]route{}
 
 // convDo 是 inChat 的方法算出来、要对目标活跃对话做的事。

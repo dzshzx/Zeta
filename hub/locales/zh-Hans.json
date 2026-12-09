@@ -604,35 +604,27 @@
   },
   "mobileImportedKeyRejected": "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys，或在设备页更换登录密钥",
   "@mobileImportedKeyRejected": {
-    "description": "iOS 版：用导入的私钥登录、SSH 登录被拒时设备页和聊天页说的原因。"
-  },
-  "mobileKeyNeedsPassphrase": "该私钥受密码保护，请填写密码后再导入",
-  "@mobileKeyNeedsPassphrase": {
-    "description": "iOS 版：导入加了密码的私钥、没填密码时说的原因。"
-  },
-  "mobileKeyUnreadable": "无法识别该私钥：请提供 OpenSSH 或 PEM 格式的私钥（非公钥），并确保密码正确",
-  "@mobileKeyUnreadable": {
-    "description": "iOS 版：导入的私钥解析不了（格式不对、是公钥、密码错）时说的原因。"
+    "description": "手机版：用导入的私钥登录、SSH 登录被拒时设备页和聊天页说的原因。"
   },
   "mobileKeyRejected": "服务器未接受 Zeta 的公钥：请在设置中复制公钥，并添加到该设备的 ~/.ssh/authorized_keys",
   "@mobileKeyRejected": {
-    "description": "iOS 版：SSH 登录被拒时设备页和聊天页说的原因。"
+    "description": "手机版：SSH 登录被拒时设备页和聊天页说的原因。"
   },
   "mobileSessionGone": "该对话已不在列表中",
   "@mobileSessionGone": {
-    "description": "iOS 版：点开的会话在会话列表里找不到了。"
+    "description": "手机版：点开的会话在会话列表里找不到了。"
   },
   "mobileProbeFirst": "请先检查连接，再添加设备",
   "@mobileProbeFirst": {
-    "description": "iOS 版：添加设备时探测结果已过期或没探测过。"
+    "description": "手机版：添加设备时探测结果已过期或没探测过。"
   },
   "mobileChatNotOpen": "对话尚未打开",
   "@mobileChatNotOpen": {
-    "description": "iOS 版：对话还在打开时就发消息、停止或回应确认。"
+    "description": "对话还在打开时就发消息、停止或回应确认。"
   },
   "mobileAttachUnreadable": "无法读取 {name}",
   "@mobileAttachUnreadable": {
-    "description": "iOS 版输入栏：选的文件读不出来，没收进附件。",
+    "description": "桌面版输入栏：选的文件读不出来，没收进附件。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -642,7 +634,7 @@
   },
   "mobileAttachTooMany": "单次最多添加 {max} 个文件，其余 {dropped} 个未添加",
   "@mobileAttachTooMany": {
-    "description": "iOS 版输入栏：一次选的文件超过上限。",
+    "description": "桌面版输入栏：一次选的文件超过上限。",
     "placeholders": {
       "max": {
         "type": "int",
@@ -656,11 +648,11 @@
   },
   "mobilePromptExists": "常用指令中已存在该条目",
   "@mobilePromptExists": {
-    "description": "iOS 版：把消息收藏为常用指令时，清单里已经有同样内容的。"
+    "description": "手机版：把消息收藏为常用指令时，清单里已经有同样内容的。"
   },
   "chatSlashConfig": "{name} 配置",
   "@chatSlashConfig": {
-    "description": "斜杠命令 /config 的说明（桌面版、iOS 版），单独发出是打开这台设备上对话所用工具的配置页；name 是工具名（Claude Code、Antigravity）。",
+    "description": "斜杠命令 /config 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name 是工具名（Claude Code、Antigravity）。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -670,7 +662,7 @@
   },
   "chatSlashPermissions": "工具权限",
   "@chatSlashPermissions": {
-    "description": "斜杠命令 /permissions 的说明（桌面版、iOS 版），单独发出是打开工具权限页。"
+    "description": "斜杠命令 /permissions 的说明（桌面版），单独发出是打开工具权限页。"
   },
   "diagBundleEnvLine": "{name}：{value}",
   "@diagBundleEnvLine": {
@@ -722,23 +714,19 @@
   },
   "mobileDeviceGone": "该设备已被删除",
   "@mobileDeviceGone": {
-    "description": "iOS 版：设备页上操作的那台设备已经不在设置里了。"
+    "description": "手机版：设备页上操作的那台设备已经不在设置里了。"
   },
   "mobileCwdNotAbsolute": "请填写以 / 或 ~ 开头的目录路径",
   "@mobileCwdNotAbsolute": {
-    "description": "iOS 版：设备页改默认工作目录时填的不是绝对路径。"
+    "description": "手机版：设备页改默认工作目录时填的不是绝对路径。"
   },
   "mobileAccountGone": "该账号或中转已不在列表中",
   "@mobileAccountGone": {
-    "description": "iOS 版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。"
+    "description": "手机版：账号页上要切换、删除、编辑的账号或中转在读到的列表里找不到了。"
   },
   "mobileRelayDraftGone": "中转编辑页已关闭",
   "@mobileRelayDraftGone": {
-    "description": "iOS 版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。"
-  },
-  "mobileLicensesUnreadable": "无法读取许可证清单",
-  "@mobileLicensesUnreadable": {
-    "description": "iOS 版：关于页的开源许可清单格式不对，或要看的许可不在清单里。"
+    "description": "手机版：中转的编辑页关掉以后才到的操作（获取模型列表、保存）。"
   },
   "sshConfigHint": "输入 SSH 配置中的主机名，或 用户@主机[:端口]。",
   "@sshConfigHint": {

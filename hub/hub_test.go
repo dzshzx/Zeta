@@ -416,25 +416,25 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	d.KeyList = []string{"~/.ssh/id_ed25519"}
 	sync := func(f func()) { f() }
 
-	// 1. iOS 形态：只注入必选 Conn + Files，不注入 SSHConfig 与 Local
-	sIOS, err := settings.Load(t.TempDir())
+	// 1. 最小形态：只注入必选 Conn + Files，不注入 SSHConfig 与 Local
+	sMin, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	hIOS := New(sIOS, Ports{Conn: d, Files: d}, sync, sync)
-	if hosts, err := hIOS.ConfigHosts(nil); err != nil || hosts != nil {
-		t.Fatalf("iOS ConfigHosts = %v, %v", hosts, err)
+	hMin := New(sMin, Ports{Conn: d, Files: d}, sync, sync)
+	if hosts, err := hMin.ConfigHosts(nil); err != nil || hosts != nil {
+		t.Fatalf("minimal ConfigHosts = %v, %v", hosts, err)
 	}
-	if keys := hIOS.Keys(); keys != nil {
-		t.Fatalf("iOS Keys = %v, want nil", keys)
+	if keys := hMin.Keys(); keys != nil {
+		t.Fatalf("minimal Keys = %v, want nil", keys)
 	}
-	if _, err := hIOS.EnsureLocalHelper(); err == nil {
-		t.Fatal("iOS EnsureLocalHelper should fail without LocalEnv port")
+	if _, err := hMin.EnsureLocalHelper(); err == nil {
+		t.Fatal("minimal EnsureLocalHelper should fail without LocalEnv port")
 	}
-	hIOS.SetLocal(hostlink.DebianConfig{Rootfs: hostlink.DebianOwnRootfs, User: "zeta", Home: "/home/zeta"})
-	hIOS.SetLocalSharedFolders([]hostlink.SharedFolder{{Name: "dl", Source: "/sdcard"}})
-	if hIOS.HasLocal() {
-		t.Fatal("iOS hub must stay without local device when LocalEnv port is nil")
+	hMin.SetLocal(hostlink.DebianConfig{Rootfs: hostlink.DebianOwnRootfs, User: "zeta", Home: "/home/zeta"})
+	hMin.SetLocalSharedFolders([]hostlink.SharedFolder{{Name: "dl", Source: "/sdcard"}})
+	if hMin.HasLocal() {
+		t.Fatal("minimal hub must stay without local device when LocalEnv port is nil")
 	}
 
 	// 2. Windows 形态：Conn + Files + SSHConfig（不注入 Local）
@@ -470,11 +470,11 @@ func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
 	}
 
 	// 4. 两步 TOFU 探测原语直通 Connector 端口
-	info, err := hIOS.FetchHostKey(t.Context(), "me@box")
+	info, err := hMin.FetchHostKey(t.Context(), "me@box")
 	if err != nil || info.HostKey != d.HostKey() || info.Fingerprint == "" {
 		t.Fatalf("FetchHostKey = %+v, %v", info, err)
 	}
-	if found, err := hIOS.ProbeVerified(t.Context(), "me@box", info.HostKey, ""); err != nil || found.HostKey != info.HostKey {
+	if found, err := hMin.ProbeVerified(t.Context(), "me@box", info.HostKey, ""); err != nil || found.HostKey != info.HostKey {
 		t.Fatalf("ProbeVerified = %+v, %v", found, err)
 	}
 }

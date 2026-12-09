@@ -111,7 +111,7 @@ rules=(
   "hub/pins.go|$stored"
   "hub/order.go|$stored"
   "client/drafts/*|$stored"
-  # 草稿的写入方：Android 经 drafts.* 交来、iOS 由输入栏记（输入栏也在对话主干上）
+  # 草稿的写入方：Android 经 drafts.* 交来；输入栏在对话主干上
   "hub/mobile/drafts_bridge.go|$stored"
   "hub/mobile/composer.go|$main upgrade"
   "helper/internal/storage/storage.go|$stored"
