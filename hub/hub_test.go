@@ -146,8 +146,11 @@ func TestGroupsAndPins(t *testing.T) {
 		t.Errorf("发出 %q，本机记的 %v", got, s.Pins())
 	}
 	h.TogglePin(h.Sessions()[1], failed)
-	if got := d.TakeCallStrings("sessions."); len(h.Groups(now, hostlink.Session{}).Pinned) != 0 || len(got) != 1 || !strings.Contains(got[0], `"pinned":false`) {
-		t.Errorf("取消置顶：发出 %q", got)
+	g = h.Groups(now, hostlink.Session{})
+	if got := d.TakeCallStrings("sessions."); len(g.Pinned) != 0 ||
+		!reflect.DeepEqual(ids(g.Chats), []string{"pinned-old", "new", "old"}) ||
+		len(got) != 2 || !strings.Contains(got[0], `"pinned":false`) || !strings.Contains(got[1], `sessions.order`) {
+		t.Errorf("取消置顶：chats=%v 发出 %q", ids(g.Chats), got)
 	}
 }
 

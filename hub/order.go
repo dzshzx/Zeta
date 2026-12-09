@@ -49,30 +49,188 @@ func (h *Hub) Move(s hostlink.Session, target *hostlink.Session, targetPinned, b
 	if !crossGroup && len(changes) == 0 {
 		return false
 	}
-	ranks := map[string]float64{}
-	oldRanks := map[string]float64{}
-	var moved []hostlink.Session
-	for _, c := range changes {
-		key := Key(c.s)
-		ranks[key], oldRanks[key] = c.rank, c.s.Rank
-		moved = append(moved, c.s)
-		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
-	}
+	batch := h.applyRankChanges(changes)
 	if crossGroup {
 		h.setPinned(s, targetPinned, false, func() {
-			h.orderMoved(moved, ranks, oldRanks, failed)
+			batch.commit(h, failed)
 		}, func(err error) {
-			for _, m := range moved {
-				h.revertRank(m, ranks[Key(m)], oldRanks[Key(m)])
-			}
+			batch.revert(h)
 			if failed != nil {
 				failed(err)
 			}
 		})
 		return true
 	}
-	h.orderMoved(moved, ranks, oldRanks, failed)
+	batch.commit(h, failed)
 	return true
+}
+
+// rankBatch 是一次排序变动里待持久化与可回滚的会话集合。
+type rankBatch struct {
+	moved    []hostlink.Session
+	ranks    map[string]float64
+	oldRanks map[string]float64
+}
+
+func (h *Hub) applyRankChanges(changes []rankChange) rankBatch {
+	if len(changes) == 0 {
+		return rankBatch{}
+	}
+	b := rankBatch{
+		moved:    make([]hostlink.Session, 0, len(changes)),
+		ranks:    make(map[string]float64, len(changes)),
+		oldRanks: make(map[string]float64, len(changes)),
+	}
+	for _, c := range changes {
+		key := Key(c.s)
+		b.ranks[key], b.oldRanks[key] = c.rank, c.s.Rank
+		b.moved = append(b.moved, c.s)
+		h.patch(c.s, func(x *hostlink.Session) { x.Rank = c.rank })
+	}
+	return b
+}
+
+func (b rankBatch) commit(h *Hub, failed func(error)) {
+	h.orderMoved(b.moved, b.ranks, b.oldRanks, failed)
+}
+
+func (b rankBatch) revert(h *Hub) {
+	for _, m := range b.moved {
+		h.revertRank(m, b.ranks[Key(m)], b.oldRanks[Key(m)])
+	}
+}
+
+// entryRankChanges 计算会话 s 进入目标分组（targetPinned 决定置顶区或对话区）开头所需的 Rank 变动：
+// 进置顶区放首位；进对话区时，活动会话放首位，已结束会话放最后一个活动会话的下方（无活动会话时即首位）。
+// 若当前 Rank 已严格满足落点位置，或目标分组内只有它自己，则返回 nil。
+func (h *Hub) entryRankChanges(s hostlink.Session, targetPinned bool) []rankChange {
+	return h.batchEntryRankChanges([]hostlink.Session{s}, func(hostlink.Session) bool { return targetPinned })
+}
+
+// batchEntryRankChanges 计算一组会话分别进入各自目标分组开头所需的 Rank 变动（同组内保持 list 中的相对顺序）。
+func (h *Hub) batchEntryRankChanges(list []hostlink.Session, targetPinned func(hostlink.Session) bool) []rankChange {
+	if len(list) == 0 {
+		return nil
+	}
+	v := &h.view
+	if !v.fresh {
+		v = h.sorted(v.now, v.current)
+	}
+	movingKeys := make(map[string]bool, len(list))
+	for _, s := range list {
+		movingKeys[Key(s)] = true
+	}
+	pinned := excludeSessionKeys(v.groups.Pinned, movingKeys)
+	chats := excludeSessionKeys(v.groups.Chats, movingKeys)
+	pinEnter, chatLive, chatEnded := partitionEntrySessions(list, targetPinned)
+
+	var tracker entryRankTracker
+	tracker.insertAll(&pinned, pinEnter, 0)
+	tracker.insertAll(&chats, chatLive, 0)
+	if len(chatEnded) > 0 {
+		tracker.insertAll(&chats, chatEnded, lastLiveIndex(chats)+1)
+	}
+	return tracker.changes()
+}
+
+func excludeSessionKeys(src []hostlink.Session, drop map[string]bool) []hostlink.Session {
+	out := make([]hostlink.Session, 0, len(src))
+	for _, x := range src {
+		if !drop[Key(x)] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func partitionEntrySessions(list []hostlink.Session, targetPinned func(hostlink.Session) bool) (pinEnter, chatLive, chatEnded []hostlink.Session) {
+	for _, s := range list {
+		switch {
+		case targetPinned(s):
+			pinEnter = append(pinEnter, s)
+		case !s.Ended:
+			chatLive = append(chatLive, s)
+		default:
+			chatEnded = append(chatEnded, s)
+		}
+	}
+	return pinEnter, chatLive, chatEnded
+}
+
+type entryRankTracker struct {
+	origRank     map[string]float64
+	finalRank    map[string]float64
+	finalSession map[string]hostlink.Session
+}
+
+func (t *entryRankTracker) insertAll(dst *[]hostlink.Session, items []hostlink.Session, at int) {
+	for i := len(items) - 1; i >= 0; i-- {
+		t.insertOne(dst, items[i], at)
+	}
+}
+
+func (t *entryRankTracker) insertOne(dst *[]hostlink.Session, s hostlink.Session, at int) {
+	next := slices.Insert(slices.Clone(*dst), at, s)
+	if len(next) >= 2 && !between(next, at, s.Rank) {
+		changes := placeRanks(next, at)
+		t.record(changes)
+		applyRanksToSlice(next, changes)
+	}
+	*dst = next
+}
+
+func (t *entryRankTracker) record(changes []rankChange) {
+	if len(changes) == 0 {
+		return
+	}
+	if t.origRank == nil {
+		t.origRank = map[string]float64{}
+		t.finalRank = map[string]float64{}
+		t.finalSession = map[string]hostlink.Session{}
+	}
+	for _, c := range changes {
+		k := Key(c.s)
+		if _, ok := t.origRank[k]; !ok {
+			t.origRank[k] = c.s.Rank
+		}
+		t.finalRank[k] = c.rank
+		t.finalSession[k] = c.s
+	}
+}
+
+func (t *entryRankTracker) changes() []rankChange {
+	if len(t.finalRank) == 0 {
+		return nil
+	}
+	out := make([]rankChange, 0, len(t.finalRank))
+	for k, r := range t.finalRank {
+		if r != t.origRank[k] {
+			s := t.finalSession[k]
+			s.Rank = t.origRank[k]
+			out = append(out, rankChange{s: s, rank: r})
+		}
+	}
+	slices.SortFunc(out, func(a, b rankChange) int { return strings.Compare(Key(a.s), Key(b.s)) })
+	return out
+}
+
+func applyRanksToSlice(list []hostlink.Session, changes []rankChange) {
+	for _, c := range changes {
+		for i := range list {
+			if sameSession(list[i], c.s) {
+				list[i].Rank = c.rank
+			}
+		}
+	}
+}
+
+func lastLiveIndex(list []hostlink.Session) int {
+	for i := len(list) - 1; i >= 0; i-- {
+		if !list[i].Ended {
+			return i
+		}
+	}
+	return -1
 }
 
 func (h *Hub) orderMoved(moved []hostlink.Session, ranks, oldRanks map[string]float64, failed func(error)) {

@@ -486,8 +486,15 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 	if len(f.hub.Archived(now, f.hub.Conv(s2ID).Session)) != 0 {
 		t.Fatalf("s2 仍留在归档分组：%+v", f.hub.Archived(now, f.hub.Conv(s2ID).Session))
 	}
-	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"s2"}` {
-		t.Fatalf("核心调用 = %v", got)
+	wantCalls := []string{
+		f.id + ` sessions.archive {"archived":false,"session":"s2"}`,
+		f.id + ` sessions.order {"rank":1030,"session":"s2"}`,
+	}
+	if got := f.devices.TakeCallStrings("sessions."); !slices.Equal(got, wantCalls) {
+		t.Fatalf("核心调用 = %v, want %v", got, wantCalls)
+	}
+	if chats := ids(f.hub.Groups(now, f.hub.Conv(s2ID).Session).Chats); len(chats) == 0 || chats[0] != "s2" {
+		t.Fatalf("自动取消归档后 s2 应在对话区首位：%v", chats)
 	}
 
 	// 2. 未归档会话 s1 发送时不触发 sessions.archive
@@ -510,11 +517,15 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatal("超限旧归档会话发送后仍为 Archived")
 	}
 	groups := f.hub.Groups(now, cur)
-	if !slices.ContainsFunc(groups.Chats, func(s hostlink.Session) bool { return s.ID == "old-archived" }) {
-		t.Fatalf("old-archived 未出现在主列表 Chats 分组：%+v", groups.Chats)
+	if len(groups.Chats) == 0 || groups.Chats[0].ID != "old-archived" {
+		t.Fatalf("old-archived 未出现在主列表 Chats 分组首位：%+v", groups.Chats)
 	}
-	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || got[0] != f.id+` sessions.archive {"archived":false,"session":"old-archived"}` {
-		t.Fatalf("超限旧归档核心调用 = %v", got)
+	wantOldCalls := []string{
+		f.id + ` sessions.archive {"archived":false,"session":"old-archived"}`,
+		f.id + ` sessions.order {"rank":2030,"session":"old-archived"}`,
+	}
+	if got := f.devices.TakeCallStrings("sessions."); !slices.Equal(got, wantOldCalls) {
+		t.Fatalf("超限旧归档核心调用 = %v, want %v", got, wantOldCalls)
 	}
 
 	// 4. /exit、/quit 与空白消息不取消归档
