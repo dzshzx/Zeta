@@ -41,7 +41,7 @@ func (s *Service) StartLogin() {
 	s.change(locales.AccountsPreparingLogin, func(ctx context.Context) error {
 		start, err := s.core.LoginStart(ctx)
 		if err == nil {
-			s.loop.Post(func() { s.login, s.ended = &Login{URL: start.URL, id: start.ID}, "" })
+			s.loop.Post(func() { s.login = &Login{URL: start.URL, id: start.ID} })
 		}
 		return err
 	})
@@ -132,7 +132,7 @@ func (s *Service) claimPushed() {
 	default:
 		return
 	}
-	s.ended, s.saved = "", p.Name
+	s.ended, s.saved, s.pushed = "", p.Name, nil
 	s.problem, s.working = nil, locales.AccountsLoggingIn
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)

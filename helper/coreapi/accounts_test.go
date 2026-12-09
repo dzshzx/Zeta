@@ -343,10 +343,10 @@ func TestPlanLabel(t *testing.T) {
 		{"", "", ""},
 	}
 	for _, c := range cases {
-		if got := (Account{Plan: c.plan, Subscription: c.subscription}).PlanLabel(); got != c.want {
+		if got := (Account{Plan: c.plan, Subscription: c.subscription}).PlanLabelIn("zh-Hans"); got != c.want {
 			t.Errorf("账号 plan=%q subscription=%q：%q，期望 %q", c.plan, c.subscription, got, c.want)
 		}
-		if got := (QuotaSnapshot{Plan: c.plan, Subscription: c.subscription}).PlanLabel(); got != c.want {
+		if got := (QuotaSnapshot{Plan: c.plan, Subscription: c.subscription}).PlanLabelIn("zh-Hans"); got != c.want {
 			t.Errorf("额度 plan=%q subscription=%q：%q，期望 %q", c.plan, c.subscription, got, c.want)
 		}
 	}

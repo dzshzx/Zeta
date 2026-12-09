@@ -796,3 +796,22 @@ func TestLoginProbesPlanAndUnknownUntilKnown(t *testing.T) {
 		t.Fatalf("问到套餐后 = %q/%q（问的家目录 %q）", cur.Plan, cur.PlanCode, probedHome)
 	}
 }
+
+// 存过的套餐名就是真的，哪怕恰好和占位名一样（Antigravity）也不说「套餐未知」；额度同样。
+func TestSavedPlanEqualToPlaceholderIsKnown(t *testing.T) {
+	home, h := loggedInAgy(t)
+	SaveCurrentPlan(home, "Antigravity")
+	st, err := h.List(context.Background())
+	if err != nil || st.Current == nil || st.Current.Plan != "Antigravity" || st.Current.PlanCode != "" {
+		t.Fatalf("List = %+v, %v", st.Current, err)
+	}
+	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	qs := NewQuotaStore(home)
+	if _, _, err := qs.Usage(payload, time.Now()); err != nil {
+		t.Fatalf("Usage: %v", err)
+	}
+	if snap, err := qs.Get(); err != nil || snap == nil || snap.Plan != "Antigravity" || snap.PlanCode != "" {
+		t.Fatalf("额度 = %+v, %v", snap, err)
+	}
+}

@@ -41,7 +41,7 @@ type Service struct {
 	// pushed 是额度推送最近报的「记下了新号的登录」：正在做别的事时推来的先记着，那件事收尾后再认（claimPushed）。
 	pushed *coreapi.SavedLogin
 	// ended 是本客户端最近一次没等到新号就结束的登录（取消、交码失败）的编号：核心随后仍可能把新号存下
-	// （取消时已在保存、交码等不及保存完就超时），推送报到它时照样当登录成功收尾。开始下一次登录时清掉。
+	// （取消时已在保存、交码等不及保存完就超时），推送报到它时照样当登录成功收尾。开始下一件事时清掉（begin）。
 	ended         string
 	modelRevision uint64 // 影响有效模型来源的操作成功后递增
 	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
@@ -148,7 +148,7 @@ func (s *Service) Remove(target coreapi.Account) {
 		s.problem = errBusy
 		return
 	}
-	s.problem, s.working, s.saved = nil, func() string { return locales.AccountsRemoving(target.Title()) }, ""
+	s.begin(func() string { return locales.AccountsRemoving(target.Title()) })
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -162,6 +162,12 @@ func (s *Service) Remove(target coreapi.Account) {
 
 // change 做一件改登录状态的事：本客户端有对话在进行、别的 Claude Code 开着时不做，说清原因；能做时先收掉本客户端闲着的
 // 对话进程，再请主机去做。做成了账号和额度都重读。
+// begin 开始做一件改登录状态的事（界面线程上）：working 说正在做什么，清掉上一件事的报错和登录结果；
+// 也忘掉刚没等到新号就结束的登录（ended），之后晚到的推送不再当成登录成功盖掉这件事。
+func (s *Service) begin(working func() string) {
+	s.problem, s.working, s.saved, s.ended = nil, working, "", ""
+}
+
 func (s *Service) change(working func() string, op func(ctx context.Context) error) {
 	switch {
 	case s.working != nil:
@@ -171,7 +177,7 @@ func (s *Service) change(working func() string, op func(ctx context.Context) err
 		s.problem = errOwnBusy
 		return
 	}
-	s.problem, s.working, s.saved = nil, working, ""
+	s.begin(working)
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		st, err := s.core.ListAccounts(ctx)

@@ -143,3 +143,17 @@ func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
 		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
 	})
 }
+
+// 取消登录后接着做了别的事（这里是换号）：之后才推来的那次登录不再当成登录成功盖掉这件事。
+func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
+	f := newFixture()
+	startLogin(t, f)
+	f.svc.CancelLogin()
+	f.loop.until(t, "取消发出", func() bool { return f.serve.called("accounts.login_cancel") })
+	f.svc.Switch(coreapi.Account{Name: "claude-b"})
+	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	if f.svc.LoginSaved() != "" || f.svc.Working() != "" {
+		t.Fatalf("saved = %q, working = %q：换号之后不该再认取消掉的登录", f.svc.LoginSaved(), f.svc.Working())
+	}
+}

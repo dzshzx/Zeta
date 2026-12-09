@@ -162,7 +162,8 @@ const planProbeWait = 10 * time.Second
 
 // finishLogin 记下新号后问一次它的套餐名存下：agy 只在开会话（session/new）时报套餐，不问的话新号要等第一次
 // 对话后才知道套餐。在收尾里问完再答登录完成（最多 planProbeWait），客户端登录后重读的账号列表就带着套餐；
-// 账号列表没有推送，放到后台问的话要等下次重读才显示。账号闸门在 FinishLogin 返回时已放开，不挡别的操作。
+// 账号列表没有推送，放到后台问的话要等下次重读才显示。账号闸门在 FinishLogin 返回时已放开，不挡换号等操作；
+// 紧接着开始的下一次登录要等这次收尾做完，会多等这一下。
 // 问不到只记日志，不影响登录。
 func (h *Host) finishLogin(ctx context.Context, name string) (string, error) {
 	saved, err := h.FinishLogin(ctx, name)
