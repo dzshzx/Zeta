@@ -292,14 +292,14 @@ private fun AgyPolicyGroup(
             )
         }
         item {
-            AgyDropdown(
+            FollowDropdownPreference(
                 title = Strings.setupAgyArtifactReview(),
-                values = reviewPolicies,
-                selected = draft.artifactReviewPolicy,
+                choices = reviewPolicies,
+                value = draft.artifactReviewPolicy.ifEmpty { null },
                 followLabel = harnessFollowLabel(desc.name),
                 enabled = !working,
             ) {
-                onDraft(draft.copy(artifactReviewPolicy = it))
+                onDraft(draft.copy(artifactReviewPolicy = it.orEmpty()))
             }
         }
         item {
@@ -312,25 +312,6 @@ private fun AgyPolicyGroup(
         }
     }
 }
-
-@Composable
-private fun AgyDropdown(
-    title: String,
-    values: List<Pair<String, String>>,
-    selected: String,
-    followLabel: String,
-    enabled: Boolean,
-    onSelect: (String) -> Unit,
-) =
-    FollowDropdownPreference(
-        title = title,
-        choices = values,
-        value = selected.ifEmpty { null },
-        followLabel = followLabel,
-        enabled = enabled,
-    ) {
-        onSelect(it.orEmpty())
-    }
 
 private enum class OrchestratorSlot {
     Planner,

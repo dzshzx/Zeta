@@ -1912,41 +1912,6 @@ object Strings {
     fun composerTurnNumber(number: String): String = catalog.say("composerTurnNumber", mapOf("number" to number))
 
     /**
-     * 「输入 {tokens}」
-     *
-     * 用量对话框各轮明细：这一轮的输入 token。
-     */
-    fun composerTurnInput(tokens: String): String = catalog.say("composerTurnInput", mapOf("tokens" to tokens))
-
-    /**
-     * 「缓存读 {tokens}」
-     *
-     * 用量对话框各轮明细：这一轮从缓存读取的 token（无命中率时）。
-     */
-    fun composerTurnCacheRead(tokens: String): String = catalog.say("composerTurnCacheRead", mapOf("tokens" to tokens))
-
-    /**
-     * 「缓存读 {tokens} ({rate})」
-     *
-     * 用量对话框各轮明细：这一轮从缓存读取的 token 与命中率。
-     */
-    fun composerTurnCacheReadRate(tokens: String, rate: String): String = catalog.say("composerTurnCacheReadRate", mapOf("tokens" to tokens, "rate" to rate))
-
-    /**
-     * 「缓存写 {tokens}」
-     *
-     * 用量对话框各轮明细：这一轮写入缓存的 token。
-     */
-    fun composerTurnCacheWrite(tokens: String): String = catalog.say("composerTurnCacheWrite", mapOf("tokens" to tokens))
-
-    /**
-     * 「输出 {tokens}」
-     *
-     * 用量对话框各轮明细：这一轮的输出 token。
-     */
-    fun composerTurnOutput(tokens: String): String = catalog.say("composerTurnOutput", mapOf("tokens" to tokens))
-
-    /**
      * 「已达额度上限，暂时无法发送请求。」
      *
      * 订阅额度用完时额度一节最上面的红字。

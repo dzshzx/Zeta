@@ -53,9 +53,6 @@ import (
 // builtinAccounts 是总能用作目标的账号，状态显示时排在最前。
 var builtinAccounts = []string{account.Default}
 
-// TargetsDir 是非账号目标的设置文件所在目录（相对 HOME），见 account.TargetsDir。
-const TargetsDir = account.TargetsDir
-
 // sharedCredentialKeys 是凭据里各号共用的字段：Claude Code 完整退出登录时只写回 coworkRemoteDevice，
 // mcpOAuth 是用户自配 MCP 服务的授权，换号时留着免得逐个重新授权。
 var sharedCredentialKeys = []string{"coworkRemoteDevice", "mcpOAuth"}
@@ -169,7 +166,7 @@ func newPaths(home string) paths {
 		state:       state,
 		accounts:    filepath.Join(state, "accounts.json"),
 		pending:     filepath.Join(state, "pending.json"),
-		targets:     filepath.Join(home, TargetsDir),
+		targets:     filepath.Join(home, account.TargetsDir),
 		refreshLock: lockDir{filepath.Join(home, ".claude/.oauth_refresh.lock"), refreshLockStale},
 		configLock:  lockDir{filepath.Join(home, ".claude.json.lock"), configLockStale},
 	}
@@ -263,27 +260,12 @@ func setUUID(known *object, name, uuid string) {
 	known.set(name, raw)
 }
 
-// who 是一个登录给人看的说法；a 为 nil 或没有登录编号时是未登录，登录已经失效（Account.Expired）的在末尾标出来。
-func who(a *Account) string {
-	var s string
-	switch {
-	case a == nil || a.UUID == "":
-		return "未登录"
-	case a.Email == "":
-		s = "已登录（没有邮箱记录）"
-	default:
-		s = "登录为 " + a.Email
-	}
-	if a.Expired(time.Now()) {
-		s += "，登录已失效，要重新 /login"
-	}
-	return s
-}
-
-// whoIs 同 who，说的是 ~/.claude.json 里的那份登录。
+// whoIs 返回 ~/.claude.json 中已登录账号给人看的标识，无邮箱时明确说明。
 func whoIs(config *object) string {
-	a := describe("", config, newObject())
-	return who(&a)
+	if email := str(oauthField(config, "emailAddress")); email != "" {
+		return "登录为 " + email
+	}
+	return "已登录（没有邮箱记录）"
 }
 
 // nameFor 是编号为 uuid 的账号名，没有为空串。

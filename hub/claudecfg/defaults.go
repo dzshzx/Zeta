@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -75,10 +76,10 @@ func ReadLocal(dev Device, cwd string) LocalSettings {
 	return LocalSettings{
 		AutoCompact:       dev.AutoCompact(),
 		CompactPercent:    dev.CompactPercent(),
-		CompactPercents:   CompactPercents,
-		CompactWindows:    CompactWindows,
-		AutoCompactLimits: AutoCompactLimits,
-		IdleChoices:       IdleChoices,
+		CompactPercents:   slices.Clone(CompactPercents),
+		CompactWindows:    slices.Clone(CompactWindows),
+		AutoCompactLimits: slices.Clone(AutoCompactLimits),
+		IdleChoices:       slices.Clone(IdleChoices),
 		AutoTitle:         dev.AutoTitle(),
 		Cwd:               cwd,
 	}

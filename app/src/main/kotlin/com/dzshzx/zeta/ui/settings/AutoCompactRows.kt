@@ -10,8 +10,6 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-private val DefaultCompactPercents = listOf(50, 60, 70, 80, 90)
-
 internal fun compactPercentLabel(percent: Int?): String =
     if (percent == null) Strings.settingsCompactDefault()
     else Strings.settingsCompactAtPercent(percent)
@@ -64,7 +62,7 @@ internal fun CompactTimingPreference(
     val deviceSettings = LocalDeviceSettings.current
     val claude = deviceSettings.claudeLocal(backend)
     val percent = claude.compactPercent
-    val base = claude.compactPercents.filter { it in 1..100 }.ifEmpty { DefaultCompactPercents }
+    val base = claude.effectiveCompactPercents()
     // 菜单第一项是“默认”（null）；存着的值不在可选的几档里时也列出来，免得显示成别的
     val choices = listOf<Int?>(null) + base + listOfNotNull(percent?.takeIf { it !in base })
     DropdownPreference(

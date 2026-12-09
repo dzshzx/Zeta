@@ -10,7 +10,6 @@ import (
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -228,44 +227,16 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 	}
 }
 
-func (p *Page) agyArtifactPolicies() []Option {
-	pols := p.harness().ArtifactReviewPolicies
-	opts := make([]Option, 0, len(pols)+1)
-	opts = append(opts, Option{"", locales.ComposerDefault})
-	for _, pol := range pols {
-		opts = append(opts, Option{pol.Value, func() string { return pol.In(i18n.Locale()).Label }})
-	}
-	return opts
-}
-
 func (p *Page) agyPolicyGroup(c *ui.Context) {
 	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
 		l.SwitchRow("agy-sandbox", locales.ClaudecfgSandbox(), "", &s.enableTerminalSandbox, s.working)
 		l.SwitchRow("agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), "", &s.allowNonWorkspaceAccess, s.working)
-		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), p.agyArtifactPolicies(), &s.artifactReviewPolicy)
-		l.SwitchRow("agy-g1", locales.ClaudecfgAgyUseG1Credits(), "", &s.useG1Credits, s.working)
-	})
-}
-
-// agyChoice 是一行取值为 opts 的下拉设置；opts[0] 为空串，显示成「默认」，未知值原样显示不静默回退。
-func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, opts []Option, cur *string) {
-	item(l, title, "", func() {
-		labels := make([]string, len(opts))
-		idx := -1
-		for i, o := range opts {
-			labels[i] = o.Label()
-			if o.Value == *cur {
-				idx = i
-			}
-		}
-		shown := *cur
-		if idx >= 0 {
-			shown = labels[idx]
-		}
-		widget.SelectMenuWithValue(c, key, title, shown, labels, idx, p.agySet.working, func(i int) {
-			*cur = opts[i].Value
+		values, labels := optionChoices(p.harness().ArtifactReviewPolicies, locales.ComposerDefault())
+		valueChoice(l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), values, labels, s.artifactReviewPolicy, s.working, func(v string) {
+			s.artifactReviewPolicy = v
 		})
+		l.SwitchRow("agy-g1", locales.ClaudecfgAgyUseG1Credits(), "", &s.useG1Credits, s.working)
 	})
 }
 

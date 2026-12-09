@@ -262,10 +262,11 @@ private struct DefaultsSection: View {
     }
 
     private func windows(_ defaults: ConfigDefaults) -> [Int64] {
-        let localWindows = store.local?.compactWindows ?? []
-        let all = localWindows.isEmpty ? ConfigLabels.compactWindows : localWindows
-        let current = defaults.compactWindow
-        return current == 0 || all.contains(current) ? all : all + [current]
+        ConfigLabels.choicesWithCurrent(
+            store.local?.compactWindows,
+            fallback: ConfigLabels.compactWindows,
+            current: defaults.compactWindow,
+            skipCurrent: { $0 == 0 })
     }
 
     private func windowBinding() -> Binding<Int64> {
@@ -356,9 +357,10 @@ private struct ClaudeSection: View {
 
     @ViewBuilder private var idleRow: some View {
         if let idle = store.idle {
-            let localChoices = store.local?.idleChoices ?? []
-            let choices = localChoices.isEmpty ? ConfigLabels.idleChoices : localChoices
-            let all = choices.contains(idle) ? choices : choices + [idle]
+            let all = ConfigLabels.choicesWithCurrent(
+                store.local?.idleChoices,
+                fallback: ConfigLabels.idleChoices,
+                current: idle)
             Picker("闲置超时", selection: Binding { idle } set: { store.setIdle($0) }) {
                 ForEach(all, id: \.self) { Text(ConfigLabels.idle($0)).tag($0) }
             }

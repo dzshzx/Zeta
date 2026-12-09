@@ -217,19 +217,21 @@ class Conversation(
     val harness: String
         get() = if (slots.everOpened) slots.harness else slots.initialHarness
 
-    /** 可以切换工具：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `can_switch_harness` 为准。 */
+    /** 可以切换工具：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `can_switch_harness` 与本地无条目共同约束。 */
     val canSwitchHarness: Boolean
         get() =
             !slots.released &&
+                items.isEmpty() &&
                 if (slots.everOpened) slots.canSwitchHarness
-                else sessionId == null && items.isEmpty() && !isProcessAlive && !active
+                else sessionId == null && !isProcessAlive && !active
 
-    /** 可以改新对话启动项：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `composer.can_edit_launch` 为准。 */
+    /** 可以改新对话启动项：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `composer.can_edit_launch` 与本地无条目共同约束。 */
     val canEditLaunch: Boolean
         get() =
             !slots.released &&
+                items.isEmpty() &&
                 if (slots.everOpened) slots.canEditLaunch
-                else sessionId == null && items.isEmpty() && !isProcessAlive && !active
+                else sessionId == null && !isProcessAlive && !active
 
     /** 打开、登记这个对话用的标识：会话号，新对话还没有会话号时用 [key]。 */
     val openKey: String
