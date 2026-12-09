@@ -54,7 +54,7 @@ func legacyHostProcessAlive(dir string) bool {
 	}
 	cleanDir := filepath.Clean(dir)
 	mark := filepath.Base(filepath.Dir(filepath.Dir(cleanDir))) + "/" + filepath.Base(cleanDir)
-	return procHasEnv(pid, []byte("ZETA_HOST="+mark))
+	return procHasMark(pid, mark)
 }
 
 func legacyAttacherAlive(pid int, wantStart string) bool {

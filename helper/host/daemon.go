@@ -253,7 +253,7 @@ func (d *daemon) run() int {
 
 	<-d.stdoutDone
 	code := d.child.Wait()
-	signalMarked(d.name+"/"+d.key, syscall.SIGKILL)
+	signalHosted(d.name+"/"+d.key, nil, syscall.SIGKILL)
 	d.closeInput()
 	_ = d.errFile.Close()
 	_ = archiveStderr(d.cacheDir, d.key, d.harness, code, d.errPath, time.Now())

@@ -25,6 +25,23 @@ func ProcStat(pid int) (start string, state byte, ok bool) {
 	return fields[19], fields[0][0], true
 }
 
+// ProcLinks 读一次 /proc/<pid>/stat，给出状态（第 3 项）、父进程、进程组与会话（第 4 至 6 项）。
+// 这几项进程 exec 途中、清空环境以后都照样读得到，按归属找后代靠它们。
+func ProcLinks(pid int) (state byte, ppid, pgrp, sid int, ok bool) {
+	fields := procStatFields(pid)
+	if len(fields) < 4 {
+		return 0, 0, 0, 0, false
+	}
+	var err [3]error
+	ppid, err[0] = strconv.Atoi(fields[1])
+	pgrp, err[1] = strconv.Atoi(fields[2])
+	sid, err[2] = strconv.Atoi(fields[3])
+	if err[0] != nil || err[1] != nil || err[2] != nil {
+		return 0, 0, 0, 0, false
+	}
+	return fields[0][0], ppid, pgrp, sid, true
+}
+
 func procStatFields(pid int) []string {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
