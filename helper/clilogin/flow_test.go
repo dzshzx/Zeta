@@ -178,9 +178,56 @@ func TestFlowAbortsWhenLoginFailsOnItsOwn(t *testing.T) {
 	if p.finished.Load() != 0 {
 		t.Fatalf("Finish called %d times, want 0", p.finished.Load())
 	}
+	// 之后贴码答登录失败（不带代号，客户端照样当登录已结束）；再贴一次就没有可答的了。
 	_, err = f.Submit(context.Background(), "code")
 	var pr Problem
+	if err == nil || errors.As(err, &pr) {
+		t.Fatalf("err = %v, want 登录失败 without code", err)
+	}
+	_, err = f.Submit(context.Background(), "code")
 	if !errors.As(err, &pr) || pr.Code() != CodeNoLogin {
-		t.Fatalf("err = %v, want code %s", err, CodeNoLogin)
+		t.Fatalf("second err = %v, want code %s", err, CodeNoLogin)
+	}
+}
+
+// 登录进程收到码后先往错误输出写一行（如提示）再以 0 退出，保存比 ComplaintSettle 慢：仍答保存的账号名，不当成码没收完。
+func TestFlowSubmitWaitsForSlowFinishAfterComplaint(t *testing.T) {
+	var p loginProbe
+	var f Flow
+	hooks := p.hooks(`printf "https://example.com/auth\n"; IFS= read -r _; echo "warning: something" >&2; exit 0`)
+	finish := hooks.Finish
+	hooks.Finish = func(ctx context.Context, name string) (string, error) {
+		time.Sleep(100 * time.Millisecond)
+		return finish(ctx, name)
+	}
+	_, err := f.Start(context.Background(), hooks,
+		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute, ComplaintSettle: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	res, err := f.Submit(context.Background(), "ok")
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if res["name"] != "acct-b-saved" {
+		t.Fatalf("name = %q, want acct-b-saved", res["name"])
+	}
+}
+
+// 登录进程自己完成登录但保存失败：之后贴码答保存失败的原因，不笼统说没有在等的登录。
+func TestFlowLastResultKeepsFinishError(t *testing.T) {
+	var p loginProbe
+	var f Flow
+	saveErr := errors.New("存档失败")
+	hooks := p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`)
+	hooks.Finish = func(context.Context, string) (string, error) { return "", saveErr }
+	_, err := f.Start(context.Background(), hooks,
+		Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "OnAbort 被调用", func() bool { return p.aborts.Load() == 1 })
+	if _, err := f.Submit(context.Background(), "late"); !errors.Is(err, saveErr) {
+		t.Fatalf("err = %v, want %v", err, saveErr)
 	}
 }
