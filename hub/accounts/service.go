@@ -36,10 +36,13 @@ type Service struct {
 	state *coreapi.AccountList
 	login *Login // 正在进行的登录，见 login.go
 	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事时清掉。
-	// 只在 login 置空的同时写入，所以 login 有值时 saved 必为空。
+	// 只在 login 为空时写入，所以 login 有值时 saved 必为空。
 	saved string
-	// pushed 是额度推送最近报的「记下了新号的登录」：交码中途推来时先记着，交码答「码不完整」后再认一次。
-	pushed        *coreapi.SavedLogin
+	// pushed 是额度推送最近报的「记下了新号的登录」：正在做别的事时推来的先记着，那件事收尾后再认（claimPushed）。
+	pushed *coreapi.SavedLogin
+	// ended 是本客户端最近一次没等到新号就结束的登录（取消、交码失败）的编号：核心随后仍可能把新号存下
+	// （取消时已在保存、交码等不及保存完就超时），推送报到它时照样当登录成功收尾。开始下一次登录时清掉。
+	ended         string
 	modelRevision uint64 // 影响有效模型来源的操作成功后递增
 	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
 	working func() string
@@ -212,6 +215,7 @@ func (s *Service) finish(ctx context.Context, err error, switched bool, done fun
 			s.setState(st)
 		}
 		s.problem = err
+		defer s.claimPushed()
 		if switched {
 			s.modelRevision++
 			if s.quota != nil {
