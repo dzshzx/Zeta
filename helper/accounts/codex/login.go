@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -176,39 +177,46 @@ var callbackClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+// callbackParams 是贴回的回调网址里转给回调服务的参数：授权成功时带 code，用户拒绝或出错时带 error，
+// codex login 收到 error 会打印原因并退出。
+var callbackParams = []string{"code", "state", "error", "error_description"}
+
 // deliverCallback 把用户贴回的回调网址或授权码转给本机 codex login 的回调服务。
-// 回调地址与缺省的 state 取自本次授权网址，不用贴回网址里的主机，只转发其中的 code 与 state。
+// 回调地址与缺省的 state 取自本次授权网址，只请求本机回环地址，不请求贴回网址里的主机。
 func deliverCallback(ctx context.Context, authURL, input string) error {
-	auth, err := url.Parse(authURL)
+	redirect, state, err := callbackTarget(authURL)
 	if err != nil {
 		return err
 	}
-	aq := auth.Query()
-	redirect := aq.Get("redirect_uri")
-	if redirect == "" {
-		return errors.New("authorization URL has no redirect_uri")
-	}
-	code, state := input, aq.Get("state")
-	if strings.Contains(input, "code=") {
+	fwd := url.Values{"code": {input}, "state": {state}}
+	if strings.Contains(input, "code=") || strings.Contains(input, "error=") {
 		raw := input
 		if _, after, ok := strings.Cut(raw, "?"); ok {
 			raw = after
 		}
 		raw, _, _ = strings.Cut(raw, "#")
-		q, err := url.ParseQuery(raw)
-		if err != nil || q.Get("code") == "" {
+		q, _ := url.ParseQuery(raw) // 个别参数编码不合法时其余参数照常取
+		if q.Get("code") == "" && q.Get("error") == "" {
 			return LoginProblem{ErrCode: CodeLoginIncomplete, Err: locales.Err("errCodexLoginCodeEmpty")}
 		}
-		code, state = q.Get("code"), cmp.Or(q.Get("state"), state)
+		fwd = url.Values{"state": {state}}
+		for _, k := range callbackParams {
+			if v := q.Get(k); v != "" {
+				fwd.Set(k, v)
+			}
+		}
 	}
-	target := redirect + "?" + url.Values{"code": {code}, "state": {state}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, redirect+"?"+fwd.Encode(), nil)
 	if err != nil {
 		return err
 	}
 	resp, err := callbackClient.Do(req)
 	if err != nil {
-		return err
+		// 连接被拒说明回调服务已随登录进程退出；超时或请求被取消时回调可能已送达，结果以登录进程是否退出为准。
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return err
+		}
+		return nil
 	}
 	_ = resp.Body.Close()
 	// 回调服务对 state 不符的请求回 400 并继续等待：多半贴了旧一次登录的网址。
@@ -216,6 +224,28 @@ func deliverCallback(ctx context.Context, authURL, input string) error {
 		return LoginProblem{ErrCode: CodeLoginIncomplete, Err: locales.Err("errCodexLoginStateMismatch")}
 	}
 	return nil
+}
+
+// callbackTarget 从授权网址取回调地址与 state；回调地址须是本机回环地址，免得把授权码发到别处。
+func callbackTarget(authURL string) (redirect, state string, err error) {
+	auth, err := url.Parse(authURL)
+	if err != nil {
+		return "", "", err
+	}
+	q := auth.Query()
+	cb, err := url.Parse(q.Get("redirect_uri"))
+	if err != nil || cb.Scheme != "http" || !isLoopbackHost(cb.Hostname()) {
+		return "", "", errors.New("authorization URL has no local redirect_uri")
+	}
+	return cb.String(), q.Get("state"), nil
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func explainCodexLogin(line string) error {

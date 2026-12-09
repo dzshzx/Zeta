@@ -5965,7 +5965,7 @@ object Strings {
     fun setupLoginStep1(): String = catalog.say("setupLoginStep1")
 
     /**
-     * 「在浏览器里用{account}登录并同意授权，{format, select, url {把跳转后的完整网址或授权码粘贴到下面。} other {页面最后会给出一串授权码。}}」
+     * 「在浏览器里用{account}登录并同意授权，{format, select, url {把页面给出的授权码或跳转后地址栏里的完整网址粘贴到下面（跳到的本机页面打不开也没关系）。} other {页面最后会给出一串授权码。}}」
      *
      * 登录页第一步下面的说明。{account} 为 setupLoginAccountOf 或 setupLoginAccountToAdd 的话；{format} 为 url 时能粘贴跳转后的网址。
      */
