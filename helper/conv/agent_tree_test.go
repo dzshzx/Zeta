@@ -646,7 +646,7 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 								Offset: 50,
 								Line:   1,
 								IdleMs: subagentSettleMs,
-								Events: []SubagentEvent{promptEvent},
+								Events: subagentEventsBefore(req.Offset, 50, promptEvent),
 							}, nil
 						}
 						return SubagentResult{
@@ -655,7 +655,7 @@ func TestAgentTreeHealsStaleEndedAndMetaDeadlock(t *testing.T) {
 							Offset: 120,
 							Line:   2,
 							IdleMs: subagentSettleMs,
-							Events: []SubagentEvent{reportEvent},
+							Events: subagentEventsBefore(req.Offset, 120, reportEvent),
 						}, nil
 					},
 				},
@@ -914,6 +914,13 @@ func newAgentTreeHarness(t *testing.T, deps Deps) *harness {
 		h.m.deps.Poll = deps.Poll
 	}
 	return h
+}
+
+func subagentEventsBefore(offset, end int64, ev SubagentEvent) []SubagentEvent {
+	if offset < end {
+		return []SubagentEvent{ev}
+	}
+	return nil
 }
 
 func newAgentTreeTestConv(t *testing.T, sid string, deps Deps) (*harness, *Conversation, *fakeLink) {
