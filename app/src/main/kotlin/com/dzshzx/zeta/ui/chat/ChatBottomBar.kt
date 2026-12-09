@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
-import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +71,7 @@ private const val DraftSaveDelayMs = 600L
 @Composable
 internal fun ConversationBottomOverlay(
     conversation: Conversation,
+    hasItems: Boolean,
     draft: ComposerDraft,
     actions: MessageActions,
     follow: FollowBottom,
@@ -151,6 +151,7 @@ internal fun ConversationBottomOverlay(
                 else ->
                     ConversationInput(
                         conversation = conversation,
+                        hasItems = hasItems,
                         draft = draft,
                         actions = actions,
                         follow = follow,
@@ -178,6 +179,7 @@ internal fun ConversationBottomOverlay(
 @Composable
 private fun ConversationInput(
     conversation: Conversation,
+    hasItems: Boolean,
     draft: ComposerDraft,
     actions: MessageActions,
     follow: FollowBottom,
@@ -205,8 +207,7 @@ private fun ConversationInput(
     val uploads = draft.uploads
     Column(modifier = modifier) {
         // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
-        val hasMessages = whileStarted { conversation.hasItems }
-        val hostCpu = rememberHostCpu(conversation.backend, active = hasMessages)
+        val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
         AgentDisplayRow(conversation, Modifier.padding(bottom = 6.dp))
         BackgroundTaskStrip(
             conversation,
@@ -307,7 +308,7 @@ private fun ConversationInput(
                     onChange = conversation::chooseEffort,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)
-                if (hasMessages) HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
+                if (hasItems) HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
             },
             voice = voice,
             focus = composerFocus,
@@ -323,7 +324,7 @@ private fun ConversationInput(
         UsageDialog(
             visible = viewingUsage,
             usage = conversation.usage,
-            canCompact = !conversation.busy && !conversation.loadingHistory && hasMessages,
+            canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
             onCompact = conversation::compact,
             onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
             quota = {

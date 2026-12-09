@@ -65,6 +65,18 @@ class IndicatorClockTest {
         assertEquals(true, shouldUpdateSlowIndicator(250L, 100L))
     }
 
+    @Test
+    fun secondClockDelayAndTransitionAlignToWholeSeconds() {
+        assertEquals(1_000L, nextSecondDelayMs(0L))
+        assertEquals(1_000L, nextSecondDelayMs(2_000L))
+        assertEquals(750L, nextSecondDelayMs(1_250L))
+        assertEquals(1L, nextSecondDelayMs(1_999L))
+
+        assertEquals(false, shouldUpdateSecondClock(1_500L, 1_100L))
+        assertEquals(true, shouldUpdateSecondClock(2_000L, 1_900L))
+        assertEquals(true, shouldUpdateSecondClock(900L, 1_100L))
+    }
+
     /**
      * 一直循环的提示动画走 [rememberIndicatorClock]：`rememberInfiniteTransition`、`infiniteRepeatable` 与直接用
      * `InfiniteProgressIndicator` 都会每帧要新画面，手机上回答进行中会一直按刷新率整窗重画。

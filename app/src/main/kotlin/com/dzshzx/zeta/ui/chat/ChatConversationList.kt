@@ -11,8 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -31,12 +32,15 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** 一轮里多久没有输出就在等待行上显示“已等待 N 秒”。 */
 private const val IdleHintSeconds = 15
@@ -121,22 +125,7 @@ private fun ConversationList(
     follow: FollowBottom,
     rows: ChatRows,
 ) {
-    // 每秒看一次离上次输出多久，够长要显示时才有值：回答流式输出时这一页不因它重组；退到后台时暂停计时
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val idleSeconds by
-        produceState<Int?>(null, conversation.busy, lifecycle) {
-            value = null
-            if (!conversation.busy) return@produceState
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (conversation.busy) {
-                    value =
-                        conversation.lastActivityAt
-                            ?.let { ((WallClock.millis() - it) / 1000).toInt() }
-                            ?.takeIf { it >= IdleHintSeconds }
-                    delay(1000)
-                }
-            }
-        }
+    val idleReached = rememberIdleReached(conversation)
     val activityProminent by
         remember(conversation) { derivedStateOf { conversation.turnActivity?.prominent == true } }
     val waitingText by
@@ -145,14 +134,8 @@ private fun ConversationList(
                 conversation.turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
             }
         }
-    val statusText =
-        conversation.status
-            ?: idleSeconds?.let { sec ->
-                val waited = Strings.chatWaitedSeconds(sec)
-                if (waitingText != null) "$waitingText · $waited" else waited
-            }
-            ?: waitingText
-    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText, activityProminent)
+    val hasWaitingHint = conversation.status != null || idleReached || waitingText != null
+    val waiting = showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
     val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     LazyColumn(
         state = listState,
@@ -177,20 +160,88 @@ private fun ConversationList(
             }
         }
         items(shown, key = { it.id }, contentType = { it::class }) { item -> ChatRow(item, rows) }
-        if (waiting) item(key = CHAT_WAITING_ITEM_KEY) { TypingRow(statusText) }
+        if (waiting) {
+            item(key = CHAT_WAITING_ITEM_KEY) {
+                ConversationWaitingRow(
+                    conversation = conversation,
+                    waitingText = waitingText,
+                    idleReached = idleReached,
+                )
+            }
+        }
     }
+}
+
+/** 超过 [IdleHintSeconds] 无新输出时仅单次翻转可见态，用 snapshotFlow 追踪 lastActivityAt 避免列表随活动时间戳频繁重组。 */
+@Composable
+private fun rememberIdleReached(conversation: Conversation): Boolean {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val indicatorsActive = LocalIndicatorsActive.current
+    var idleReached by remember(conversation) { mutableStateOf(false) }
+    LaunchedEffect(conversation, lifecycle, indicatorsActive) {
+        if (!indicatorsActive) {
+            idleReached = false
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { conversation.busy to conversation.lastActivityAt }
+                .collectLatest { (busy, lastAt) ->
+                    idleReached = false
+                    if (!busy || lastAt == null) return@collectLatest
+                    awaitIdleThreshold(lastAt)
+                    idleReached = true
+                }
+        }
+    }
+    return idleReached
+}
+
+private suspend fun awaitIdleThreshold(lastAt: Long) {
+    while (true) {
+        val remaining = IdleHintSeconds * 1_000L - (WallClock.millis() - lastAt)
+        if (remaining <= 0L) return
+        delay(remaining)
+    }
+}
+
+/** 列表末尾等待行：仅在需要展示“已等待 N 秒”时订阅共享整秒时钟，避免每秒重组外层列表。 */
+@Composable
+private fun ConversationWaitingRow(
+    conversation: Conversation,
+    waitingText: String?,
+    idleReached: Boolean,
+) {
+    val status = conversation.status
+    val text =
+        if (status != null) {
+            status
+        } else if (idleReached) {
+            val lastAt = conversation.lastActivityAt
+            val sec = lastAt?.let {
+                ((rememberNow() - it) / 1_000L).toInt().coerceAtLeast(IdleHintSeconds)
+            }
+            if (sec != null) {
+                val waited = Strings.chatWaitedSeconds(sec)
+                if (waitingText != null) "$waitingText · $waited" else waited
+            } else {
+                waitingText
+            }
+        } else {
+            waitingText
+        }
+    TypingRow(text)
 }
 
 /** 要不要在列表末尾显示等待行：高关注阻塞态已由输入栏上方状态条承接，不重复显示；其余场景在未明显出字或有状态说明时显示。 */
 private fun showsWaiting(
     conversation: Conversation,
     last: ChatItem?,
-    statusText: String?,
+    hasStatusHint: Boolean,
     activityProminent: Boolean,
 ): Boolean {
     if (!conversation.busy || conversation.pending != null) return false
     if (activityProminent) return false
-    if (statusText != null) return true
+    if (hasStatusHint) return true
     val producing =
         (last is AnswerItem && last.streaming) ||
             (last is ThoughtItem && last.streaming) ||

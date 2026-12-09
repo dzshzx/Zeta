@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -187,55 +188,58 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanelSurface()
-                .border(1.dp, talkBorder, ChatPanelShape)
-                .padding(ChatPanelContentPadding),
-    ) {
-        OnGlassPanel {
-            if (slash.suggestions.isNotEmpty()) {
-                SlashSuggestions(slash.suggestions, slash.trigger, onPickSlash)
-            }
-            if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
-            }
-            ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
-            val lang = com.dzshzx.zeta.i18n.UiLanguage.current
-            val attachEntries =
-                remember(
-                    onTakePhoto,
-                    onPickImages,
-                    onPickFiles,
-                    onPickFolder,
-                    onEnterPath,
-                    onOpenPrompts,
-                    lang,
-                ) {
-                    attachmentMenuEntries(
-                        onTakePhoto = onTakePhoto,
-                        onPickImages = onPickImages,
-                        onPickFiles = onPickFiles,
-                        onPickFolder = onPickFolder,
-                        onEnterPath = onEnterPath,
-                        onOpenPrompts = onOpenPrompts,
-                    )
+    // 玻璃底铺在独立兄弟背景层，避免输入框光标闪烁、语音光晕与边框颜色变化牵连整卡液态玻璃重算
+    Box(modifier = modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.matchParentSize().graphicsLayer().chatPanelSurface())
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(ChatPanelShape)
+                    .border(1.dp, talkBorder, ChatPanelShape)
+                    .padding(ChatPanelContentPadding),
+        ) {
+            OnGlassPanel {
+                if (slash.suggestions.isNotEmpty()) {
+                    SlashSuggestions(slash.suggestions, slash.trigger, onPickSlash)
                 }
-            ComposerActionRow(
-                state = state,
-                talk = talk,
-                cancelling = cancelling,
-                busy = busy,
-                canSend = canSend,
-                enabled = enabled,
-                attachEntries = attachEntries,
-                tools = tools,
-                voice = voice,
-                onSend = onSend,
-                onStop = onStop,
-            )
+                if (attachments.isNotEmpty() || files.isNotEmpty()) {
+                    ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
+                }
+                ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
+                val lang = com.dzshzx.zeta.i18n.UiLanguage.current
+                val attachEntries =
+                    remember(
+                        onTakePhoto,
+                        onPickImages,
+                        onPickFiles,
+                        onPickFolder,
+                        onEnterPath,
+                        onOpenPrompts,
+                        lang,
+                    ) {
+                        attachmentMenuEntries(
+                            onTakePhoto = onTakePhoto,
+                            onPickImages = onPickImages,
+                            onPickFiles = onPickFiles,
+                            onPickFolder = onPickFolder,
+                            onEnterPath = onEnterPath,
+                            onOpenPrompts = onOpenPrompts,
+                        )
+                    }
+                ComposerActionRow(
+                    state = state,
+                    talk = talk,
+                    cancelling = cancelling,
+                    busy = busy,
+                    canSend = canSend,
+                    enabled = enabled,
+                    attachEntries = attachEntries,
+                    tools = tools,
+                    voice = voice,
+                    onSend = onSend,
+                    onStop = onStop,
+                )
+            }
         }
     }
 }

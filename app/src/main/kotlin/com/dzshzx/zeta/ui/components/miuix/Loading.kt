@@ -24,8 +24,6 @@ import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.turn
-import kotlin.math.cos
-import kotlin.math.sin
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -45,25 +43,22 @@ fun LoadingSpinner(
 ) {
     val clock = rememberIndicatorClock(IndicatorPace.Fast)
     Spacer(
-        modifier.size(size).drawWithCache {
-            val stroke =
-                ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorStrokeWidth.toPx()
-            val dot =
-                ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorOrbitingDotSize.toPx()
-            val ringStyle = Stroke(width = stroke)
-            val radius = (this.size.minDimension - stroke) / 2f
-            val orbit = (radius - 2f * dot).coerceAtLeast(0f)
-            onDrawBehind {
-                drawCircle(color = color, radius = radius, style = ringStyle)
-                val angle = Math.toRadians(turn(clock.value, 800).toDouble())
-                drawCircle(
-                    color = color,
-                    radius = dot,
-                    center =
-                        center + Offset(orbit * cos(angle).toFloat(), orbit * sin(angle).toFloat()),
-                )
-            }
-        },
+        modifier
+            .size(size)
+            .graphicsLayer { rotationZ = turn(clock.value, 800) }
+            .drawWithCache {
+                val stroke =
+                    ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorStrokeWidth.toPx()
+                val dot =
+                    ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorOrbitingDotSize.toPx()
+                val ringStyle = Stroke(width = stroke)
+                val radius = (this.size.minDimension - stroke) / 2f
+                val orbit = (radius - 2f * dot).coerceAtLeast(0f)
+                onDrawBehind {
+                    drawCircle(color = color, radius = radius, style = ringStyle)
+                    drawCircle(color = color, radius = dot, center = center + Offset(orbit, 0f))
+                }
+            },
     )
 }
 
