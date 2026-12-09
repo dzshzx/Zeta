@@ -9,6 +9,8 @@ import (
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // TestStatusTones 核对浅深色下状态语义取色、淡底与细边均为有效颜色，且主按钮悬停混色不再与底色相同。
@@ -70,6 +72,7 @@ type specimenState struct {
 	input, search string
 	path, secret  string
 	copiedAt      time.Time
+	diff          *editor.DiffState
 }
 
 func runSpecimen(t *testing.T, dir, name string, dark bool) {
@@ -79,11 +82,18 @@ func runSpecimen(t *testing.T, dir, name string, dark bool) {
 		search: "keyword",
 		path:   "/workspace/project",
 		secret: "example-secret-value",
+		diff: &editor.DiffState{
+			Layout:     editor.DiffUnified,
+			Indicators: editor.DiffClassic,
+			FitContent: true,
+			Old:        editor.NewBuffer("old := 1\n"),
+			New:        editor.NewBuffer("new := 2\n"),
+		},
 	}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(widget.SystemDark(c)))
 		renderSpecimenPage(c, st)
-	}, 900, 1860, ui.TesterOptions{Dark: dark})
+	}, 900, 2060, ui.TesterOptions{Dark: dark})
 	tt.Frame()
 	if dir == "" {
 		return
@@ -111,6 +121,7 @@ func renderSpecimenPage(c *ui.Context, st *specimenState) {
 			specimenSection(c, "Notices", func() { specimenNotices(c) })
 			specimenSection(c, "Controls & Inputs", func() { specimenControls(c, st) })
 			specimenSection(c, "Tabs, Dock & DialogList", func() { specimenTabsAndDock(c, st) })
+			specimenSection(c, "Markdown & Code Themes", func() { specimenMarkdownAndEditor(c, st) })
 			specimenSection(c, "Forms & States", func() { specimenFormsAndStates(c, st) })
 		})
 	})
@@ -242,6 +253,16 @@ func specimenTabsAndDock(c *ui.Context, st *specimenState) {
 		widget.DockShadow(widget.DockSurface(k).Paint(ui.Box(c)).FillWidth().Padding(14).Children(func() {
 			ui.Text(c, "DockSurface primary base").FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 		}), k)
+	})
+}
+
+func specimenMarkdownAndEditor(c *ui.Context, st *specimenState) {
+	k := widget.Of(c)
+	mdTheme := widget.MarkdownBaseTheme(c, widget.SizeBodyM)
+	markdown.View(c, "Inline `code` and **bold** text.\n\n```go\nfmt.Println(\"ok\")\n```", &markdown.Options{Theme: &mdTheme}).FillWidth()
+	st.diff.Theme = widget.EditorTheme(c, k.NestedBlock)
+	widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock, Edge: k.Divider}.Paint(ui.Box(c)).FillWidth().Clip().Children(func() {
+		editor.DiffView(c.Key("diff"), st.diff).FillWidth()
 	})
 }
 
