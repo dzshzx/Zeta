@@ -302,7 +302,7 @@ func (a *App) toolSummary(c *ui.Context, r *hub.Remote, tool string) string {
 		return locales.ClaudecfgClaudeNotInstalled()
 	}
 	if h, ok := headline(r.QuotaFor(tool), c.Now()); ok {
-		return locales.DeviceToolSummary(version, h.Percent())
+		return locales.DeviceToolSummary(version, h.PercentText())
 	}
 	return version
 }

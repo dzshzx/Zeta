@@ -5493,7 +5493,7 @@
         "example": "2.1.330"
       },
       "percent": {
-        "type": "int",
+        "type": "String",
         "example": "12"
       }
     }
