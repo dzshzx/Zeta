@@ -8555,13 +8555,13 @@ func (msgs Messages) SettingsUpdateHint(version string) string {
 // in the language the app shows.
 //
 // 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少。
-func SettingsQuotaUsed(percent int) string { return In(i18n.Locale()).SettingsQuotaUsed(percent) }
+func SettingsQuotaUsed(percent string) string { return In(i18n.Locale()).SettingsQuotaUsed(percent) }
 
 // SettingsQuotaUsed says "已用 {percent}%"
 // in the language of msgs.
 //
 // 设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少。
-func (msgs Messages) SettingsQuotaUsed(percent int) string {
+func (msgs Messages) SettingsQuotaUsed(percent string) string {
 	return Catalog.Format(msgs.locale, "settingsQuotaUsed", map[string]any{"percent": percent})
 }
 

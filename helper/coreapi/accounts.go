@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -262,6 +263,8 @@ type QuotaWindow struct {
 	Group string `json:"group"`
 	// Scope 是按模型或入口分的窗口的显示名，不分的为空。
 	Scope string `json:"scope,omitempty"`
+	// Step 是上游读数精度步长（百分点）：1% 整数为 1、0.1% 精确读数为 0.1、连续浮点或不知道时为 0。
+	Step float64 `json:"step,omitempty"`
 	// Used 是已用比例，通常 0～1。
 	Used float64 `json:"used"`
 	// ResetsAt 是重置时刻，不知道时为零值。
@@ -289,6 +292,45 @@ func (w QuotaWindow) Percent() int {
 		return math.MaxInt
 	}
 	return int(pct)
+}
+
+// PercentText 是界面上显示的已用百分数（不带百分号），按上游读数精度取小数位，见 FormatPercent。
+func (w QuotaWindow) PercentText() string { return FormatPercent(w.Used*100, w.Step) }
+
+// percentDigits 是读数精度步长 step（百分点）对应的显示小数位：step 有几位小数就显示几位，最多 2 位；
+// 连续浮点或不知道精度（step 为 0）时取 2 位。
+func percentDigits(step float64) int {
+	if !(step > 0) || math.IsInf(step, 0) {
+		return maxpercentDigits
+	}
+	for d := range maxpercentDigits {
+		scaled := step * math.Pow10(d)
+		if math.Abs(scaled-math.Round(scaled)) < 1e-9 {
+			return d
+		}
+	}
+	return maxpercentDigits
+}
+
+const maxpercentDigits = 2
+
+// RoundPercent 把百分数 pct 按读数精度 step 四舍五入到 percentDigits 位小数；NaN 与负数为 0。
+func RoundPercent(pct, step float64) float64 {
+	if math.IsNaN(pct) || pct <= 0 {
+		return 0
+	}
+	scale := math.Pow10(percentDigits(step))
+	return math.Round(pct*scale) / scale
+}
+
+// FormatPercent 是百分数 pct 的显示文字（不带百分号）：按 RoundPercent 取位后去掉末尾的 0，整数不带小数点
+// （精度 0.1 的 12.0 显示 12，连续浮点的 99.5538 显示 99.55）。
+func FormatPercent(pct, step float64) string {
+	s := strconv.FormatFloat(RoundPercent(pct, step), 'f', percentDigits(step), 64)
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
+	return s
 }
 
 // QuotaExtra 是额外用量（超出套餐后按量付费或积分余额），金额按 Currency 的最小单位计（默认 2 位小数；DecimalPlaces 给定精度）。

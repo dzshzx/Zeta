@@ -12,7 +12,8 @@ enum class QuotaSeverity {
 @Immutable
 data class QuotaWindow(
     val label: String,
-    val percent: Int,
+    /** 已用百分数的显示文字（不带百分号），按上游读数精度最多 2 位小数，由中枢写好。 */
+    val percent: String,
     /** 已用比例，通常 0～1；超过上限后偶尔会大于 1。 */
     val used: Double,
     val severity: QuotaSeverity,

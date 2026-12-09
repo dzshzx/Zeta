@@ -1766,6 +1766,30 @@
   "@accountsExtraNoMonthlyLimit": {
     "description": "额外用量已开启但未设月度上限时的副行说明。"
   },
+  "accountsExtraUsedPercent": "已用 {percent}%",
+  "@accountsExtraUsedPercent": {
+    "description": "额外用量没有其他副行说明时的副行：已用百分比（按读数精度最多 2 位小数）。",
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "76.7"
+      }
+    }
+  },
+  "accountsExtraDetailPercent": "{detail}（{percent}%）",
+  "@accountsExtraDetailPercent": {
+    "description": "额外用量副行说明后面带上已用百分比（按读数精度最多 2 位小数）。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "已用 $7.67 / $10.00"
+      },
+      "percent": {
+        "type": "String",
+        "example": "76.7"
+      }
+    }
+  },
   "accountsCreditsUnit": "{amount} 积分",
   "@accountsCreditsUnit": {
     "description": "积分型额外额度的数量与单位，例如 2,331 积分。",

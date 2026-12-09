@@ -258,5 +258,7 @@
   "accountsExtraMonthlyUsedOfLimit": "Used {used} / {limit} this month",
   "accountsExtraLimit": "Limit {amount}",
   "accountsExtraNoMonthlyLimit": "No monthly limit",
+  "accountsExtraUsedPercent": "{percent}% used",
+  "accountsExtraDetailPercent": "{detail} ({percent}%)",
   "accountsCreditsUnit": "{amount} credits"
 }

@@ -616,7 +616,7 @@ func contractClaudeCfgDefaults() cfg.DeviceDefaults {
 
 func contractAccounts() Accounts {
 	extraUsed := 0.35
-	headline := WindowView{Label: "5 小时", Percent: 42, Used: 0.42, Severity: "normal", Reset: "2 小时后重置"}
+	headline := WindowView{Label: "5 小时", Percent: "42", Used: 0.42, Severity: "normal", Reset: "2 小时后重置"}
 	return Accounts{
 		Loaded: true,
 		Accounts: []AccountRow{{

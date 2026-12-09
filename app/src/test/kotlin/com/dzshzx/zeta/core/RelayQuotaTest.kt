@@ -78,7 +78,7 @@ class RelayQuotaTest {
         QuotaView(
             plan = plan,
             loginEnded = loginEnded,
-            windows = listOf(QuotaWindow("5 小时", 42, 0.42, QuotaSeverity.Normal)),
+            windows = listOf(QuotaWindow("5 小时", "42", 0.42, QuotaSeverity.Normal)),
             footnote = "刚刚更新",
             refreshing = refreshing,
         )

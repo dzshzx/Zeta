@@ -3825,6 +3825,42 @@ func (msgs Messages) AccountsExtraNoMonthlyLimit() string {
 	return Catalog.Format(msgs.locale, "accountsExtraNoMonthlyLimit", nil)
 }
 
+// AccountsExtraUsedPercent says "已用 {percent}%"
+// in the language the app shows.
+//
+// 额外用量没有其他副行说明时的副行：已用百分比（按读数精度最多
+// 2 位小数）。
+func AccountsExtraUsedPercent(percent string) string {
+	return In(i18n.Locale()).AccountsExtraUsedPercent(percent)
+}
+
+// AccountsExtraUsedPercent says "已用 {percent}%"
+// in the language of msgs.
+//
+// 额外用量没有其他副行说明时的副行：已用百分比（按读数精度最多
+// 2 位小数）。
+func (msgs Messages) AccountsExtraUsedPercent(percent string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraUsedPercent", map[string]any{"percent": percent})
+}
+
+// AccountsExtraDetailPercent says "{detail}（{percent}%）"
+// in the language the app shows.
+//
+// 额外用量副行说明后面带上已用百分比（按读数精度最多
+// 2 位小数）。
+func AccountsExtraDetailPercent(detail string, percent string) string {
+	return In(i18n.Locale()).AccountsExtraDetailPercent(detail, percent)
+}
+
+// AccountsExtraDetailPercent says "{detail}（{percent}%）"
+// in the language of msgs.
+//
+// 额外用量副行说明后面带上已用百分比（按读数精度最多
+// 2 位小数）。
+func (msgs Messages) AccountsExtraDetailPercent(detail string, percent string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraDetailPercent", map[string]any{"detail": detail, "percent": percent})
+}
+
 // AccountsCreditsUnit says "{amount} 积分"
 // in the language the app shows.
 //

@@ -3387,8 +3387,8 @@
     "description": "设置侧栏一台设备右边、设备页「账号与额度」一行右边的小字：最要紧的额度窗口用了多少。",
     "placeholders": {
       "percent": {
-        "type": "int",
-        "example": "42"
+        "type": "String",
+        "example": "42.5"
       }
     }
   },

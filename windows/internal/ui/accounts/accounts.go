@@ -3,7 +3,6 @@
 package accounts
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -259,7 +258,7 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 			widget.InlineError(c, text)
 		}
 		for _, w := range s.Windows {
-			line(c, w.LabelIn(c.Locale()), percent(w.Percent()), &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
+			line(c, w.LabelIn(c.Locale()), w.PercentText()+"%", &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
 		}
 		if e := s.Extra; e != nil && e.Enabled {
 			d := acct.FormatExtra(*e, s.Subscription)
@@ -296,5 +295,3 @@ func Color(t *ui.Theme, sev coreapi.Severity, normal ui.Color) ui.Color {
 	}
 	return normal
 }
-
-func percent(n int) string { return strconv.Itoa(n) + "%" }

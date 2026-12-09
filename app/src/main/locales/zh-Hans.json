@@ -10214,7 +10214,7 @@
     "description": "「账号与额度」一行右边：最要紧的额度窗口用了百分之几。",
     "placeholders": {
       "percent": {
-        "type": "int"
+        "type": "String"
       }
     }
   },

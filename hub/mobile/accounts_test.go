@@ -99,7 +99,7 @@ func TestAccountsSwitch(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
 	if !v.Loaded || len(v.Accounts) != 2 || !v.Accounts[0].Current || v.Accounts[1].Current || v.Quota == nil ||
-		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != 42 || v.Quota.Windows[0].Severity != "warning" {
+		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != "42" || v.Quota.Windows[0].Severity != "warning" {
 		t.Fatalf("打开时 %+v", v)
 	}
 	if h := v.Quota.Headline; h == nil || *h != v.Quota.Windows[0] {
