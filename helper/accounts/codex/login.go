@@ -143,6 +143,7 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 		return nil, locales.Err("errLoginRejected")
 	}
 	f.Cancel()
+	before, _, _ := CurrentAccount(h.Home)
 	name, err := h.PrepareLogin(ctx)
 	if err != nil {
 		return nil, err
@@ -160,6 +161,7 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 		h.RestorePendingLogin()
 		return nil, err
 	}
+	f.flow.Record(saved, before)
 	return map[string]string{"name": saved}, nil
 }
 

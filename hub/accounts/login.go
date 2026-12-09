@@ -108,7 +108,7 @@ func (s *Service) LoginSaved() string { return s.saved }
 // loginSaved 收下额度推送里报的「记下了新号的登录」（界面线程上）：是本客户端正在进行的那次、用户没在交码时，
 // 登录已在主机上完成（登录命令自己完成了登录），结束这次登录，账号和额度重读。用户正在交码时交给 SubmitCode 收尾。
 func (s *Service) loginSaved(l coreapi.SavedLogin) {
-	if s.login == nil || !l.Is(s.login.id) || s.working != nil {
+	if s.login == nil || s.login.id == "" || l.ID != s.login.id || s.working != nil {
 		return
 	}
 	s.login, s.saved = nil, l.Name

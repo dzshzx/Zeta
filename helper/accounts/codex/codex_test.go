@@ -256,6 +256,10 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	if m, _ := res.(map[string]string); m["name"] != "codex" {
 		t.Fatalf("expected codex, got %v", res)
 	}
+	// API Key 登录不经 Start，同样从登录状态机的出口记下（切换日志、额度推送都从这里走）
+	if saved := host2.loginFlow().Flow().LastSaved(); saved.Name != "codex" || saved.ID == "" {
+		t.Fatalf("LastSaved after api key login = %+v", saved)
+	}
 }
 
 func spawnFakeCodex(t *testing.T, home string, args []string, env ...string) (int, io.Closer) {

@@ -443,11 +443,6 @@ type SavedLogin struct {
 	Name string `json:"name"`
 }
 
-// Is 报告这是不是编号为 id（LoginStart.ID）的那次登录；id 为空（旧核心）时不是。
-func (l *SavedLogin) Is(id string) bool {
-	return l != nil && id != "" && l.ID == id
-}
-
 // Subscribed 是在用订阅账号（不是中转）：只有这时才有订阅额度一节（登录失效时这一节只说「登录已失效」）。
 func (s QuotaState) Subscribed() bool { return s.Relay == "" }
 

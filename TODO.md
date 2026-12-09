@@ -31,6 +31,8 @@
 
 ### 跨端界面、侧栏与交互
 
+- [ ] **桌面版添加账号因登录完成而结束时说明登录成功（如「已登录 X」），与手机版一致。**（起点 `windows/internal/ui/accounts/accounts.go`）
+- [ ] **「登录已记下新号」从额度推送拆成独立的账号推送，中枢的额度对象不再替账号服务转发。**（起点 `helper/internal/acctrpc/quotawatch.go`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，两端只渲染（现为 Android、桌面各读各拼）。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页按那台设备下发的工具描述列工具（现按编进包的 `Harnesses.DISPLAY` 列，那台的 Zeta 服务较旧时会多列它不认的工具，桌面版已按设备列；改用状态里的 `devices[].harnesses`，还没有设备时调中枢 `harnesses` 路由、不带 `backend` 取中枢编进去的那份）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
 - [ ] **正常渲染产物文档中嵌入的图片。** [docs/task/26-12-07-images-and-artifacts-rendering.md](docs/task/26-12-07-images-and-artifacts-rendering.md)

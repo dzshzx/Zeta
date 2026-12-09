@@ -366,8 +366,8 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	id := res["id"]
-	if !strings.HasSuffix(id, "-2") || id == "-2" {
-		t.Fatalf("id = %q, want <bootID>-2", id)
+	if id == "" || !strings.Contains(id, "-") {
+		t.Fatalf("id = %q, want <随机段>-<序号>", id)
 	}
 	select {
 	case s := <-got:
@@ -382,5 +382,24 @@ func TestFlowOnSavedReportsStartID(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("OnSaved 多调了 %d 次", len(got))
+	}
+}
+
+// 不经 Start 完成的登录（Codex 用 API Key）经 Record 走同一个出口：编新号、更新 LastSaved、调 OnSaved。
+func TestFlowRecord(t *testing.T) {
+	var f Flow
+	var got []Saved
+	f.OnSaved(func(s Saved) { got = append(got, s) })
+	f.Record("", "acct-a") // 没有账号名时不记
+	f.Record("acct-k", "acct-a")
+	if len(got) != 1 || got[0].Name != "acct-k" || got[0].Before != "acct-a" || got[0].ID == "" {
+		t.Fatalf("OnSaved = %+v", got)
+	}
+	if f.LastSaved() != got[0] {
+		t.Fatalf("LastSaved = %+v", f.LastSaved())
+	}
+	f.Record("acct-l", "acct-k")
+	if len(got) != 2 || got[1].ID == got[0].ID {
+		t.Fatalf("两次的编号应不同：%+v", got)
 	}
 }

@@ -35,7 +35,7 @@ type Service struct {
 
 	state *coreapi.AccountList
 	login *Login // 正在进行的登录，见 login.go
-	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始或取消登录时清掉。
+	// saved 是刚结束的登录记下的新号名（贴码完成或登录命令自己完成），界面据此说登录成功；开始下一件事或取消登录时清掉。
 	saved         string
 	modelRevision uint64 // 影响有效模型来源的操作成功后递增
 	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
@@ -142,7 +142,7 @@ func (s *Service) Remove(target coreapi.Account) {
 		s.problem = errBusy
 		return
 	}
-	s.problem, s.working = nil, func() string { return locales.AccountsRemoving(target.Title()) }
+	s.problem, s.working, s.saved = nil, func() string { return locales.AccountsRemoving(target.Title()) }, ""
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -165,7 +165,7 @@ func (s *Service) change(working func() string, op func(ctx context.Context) err
 		s.problem = errOwnBusy
 		return
 	}
-	s.problem, s.working = nil, working
+	s.problem, s.working, s.saved = nil, working, ""
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		st, err := s.core.ListAccounts(ctx)

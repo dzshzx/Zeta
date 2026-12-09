@@ -285,9 +285,7 @@ func WatchLogins(e *Env, changed func(harness string)) {
 		name := h.Name()
 		h.LoginFlow(e).OnSaved(func(s clilogin.Saved) {
 			acctrpc.RecordLoginSaved(e.Tilde(), name, s.Name, s.Before)
-			if changed != nil {
-				go changed(name)
-			}
+			go changed(name)
 		})
 	}
 }
