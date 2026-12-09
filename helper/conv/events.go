@@ -758,15 +758,11 @@ func failureText(e event) string {
 
 // 一轮的结局（conv.turn 的 outcome）和结束的那一句。
 const (
-	outcomeDone        = "done"
-	outcomeStopped     = "stopped"
-	outcomeFailed      = "failed"
-	outcomeInterrupted = "interrupted" // 进程意外没了
+	outcomeDone        = sessionproto.TurnOutcomeDone
+	outcomeStopped     = sessionproto.TurnOutcomeStopped
+	outcomeFailed      = sessionproto.TurnOutcomeFailed
+	outcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
-
-// outcomeSaid 是各结局的那一句。
-var outcomeSaid = map[string]locales.Msg{outcomeDone: locales.M("turnDone"), outcomeStopped: locales.M("turnStopped"),
-	outcomeFailed: locales.M("turnFailed"), outcomeInterrupted: locales.M("turnInterrupted")}
 
 // turnMsg 是 conv.turn。
 type turnMsg struct {
@@ -793,6 +789,8 @@ func (c *Conversation) setBusy() {
 		return
 	}
 	c.busy = true
+	c.turnOutcome = ""
+	c.turnPreview = ""
 	c.lastActivity = c.deps.now()
 	// 协同工作板闲着时磁盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
 	c.swarm.syncPoll()
@@ -813,20 +811,20 @@ func (c *Conversation) endTurn(outcome string) {
 
 // turnFinished 先定稿回复预览并把状态推出去（客户端据此判断结束的是哪个对话），再说这一轮结束了。
 func (c *Conversation) turnFinished(outcome string) {
-	c.syncAnswerImages()
-	c.syncConversationLinks()
+	c.syncRichItems()
 	c.turnEnd = c.deps.now()
 	c.turnOutcome = outcome
-	c.turnPreview = turnPreviewOf(c.r.Items, outcome)
-	c.flush()
+	c.turnPreview = turnPreviewOf(c.r.Items, outcome, c.cwd, c.deps.Store.Home)
+	c.flushSynced()
+	said := sessionproto.TurnOutcomeMsg(outcome)
 	c.broadcast(func(name string) any {
 		return &turnMsg{
 			Type:    "conv.turn",
 			Conv:    name,
 			Phase:   "finished",
 			Outcome: outcome,
-			Text:    outcomeSaid[outcome].String(),
-			Code:    outcomeSaid[outcome].Key,
+			Text:    said.String(),
+			Code:    said.Key,
 			Preview: c.turnPreview,
 		}
 	})
@@ -834,50 +832,52 @@ func (c *Conversation) turnFinished(outcome string) {
 
 // turnPreviewOf 从本轮（最后一条用户消息之后）提取适合通知展示的纯文本预览；
 // 用户叫停或进程中断返回空串，避免把上一轮或半截输出当成新回答展示。
-func turnPreviewOf(items []*transcript.Item, outcome string) string {
+func turnPreviewOf(items []*transcript.Item, outcome, cwd, home string) string {
 	if outcome == outcomeStopped || outcome == outcomeInterrupted {
 		return ""
 	}
-	var answerText, errorText string
-	var answerIdx, errorIdx = -1, -1
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
-		if it.Kind == transcript.KindUser {
-			break
-		}
-		if it.Kind == transcript.KindNotice && it.Error && errorIdx < 0 {
-			if s := noticePreviewSource(it); s != "" {
-				errorText, errorIdx = s, i
+		switch {
+		case it.Kind == transcript.KindUser:
+			return ""
+		case it.Kind == transcript.KindAnswer:
+			if strings.TrimSpace(it.Text) == "" && strings.TrimSpace(it.DisplayText()) == "" {
+				continue
+			}
+			if outcome == outcomeFailed {
+				return ""
+			}
+			src := answerPreviewSource(it, cwd, home)
+			if src == "" {
+				return ""
+			}
+			return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
+		case outcome == outcomeFailed && it.Kind == transcript.KindNotice && it.Error:
+			if src := noticePreviewSource(it); src != "" {
+				return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
 			}
 		}
-		if it.Kind == transcript.KindAnswer && answerIdx < 0 {
-			if s := answerDisplayText(it); s != "" {
-				answerText, answerIdx = s, i
-			}
-		}
 	}
-	if outcome == outcomeFailed {
-		if errorIdx >= 0 && errorIdx > answerIdx {
-			return sessionproto.TurnPreviewText(errorText, sessionproto.MaxTurnPreviewRunes)
-		}
-		return ""
-	}
-	if answerIdx < 0 {
-		return ""
-	}
-	return sessionproto.TurnPreviewText(answerText, sessionproto.MaxTurnPreviewRunes)
+	return ""
 }
 
-func answerDisplayText(it *transcript.Item) string {
+// answerPreviewSource 取回答条目适合通知预览的正文：已定稿的 RenderedText/AnswerImages 直接复用；
+// 异步 stat 尚未落盘时做纯内存无 I/O 归一，剥离 Markdown 图片并规范化 conversation:// 链接。
+func answerPreviewSource(it *transcript.Item, cwd, home string) string {
 	if s := strings.TrimSpace(it.RenderedText); s != "" {
 		return s
 	}
+	base := it.Text
 	if it.AnswerImages != nil {
-		if s := strings.TrimSpace(it.AnswerImages.Text); s != "" {
-			return s
-		}
+		base = it.AnswerImages.Text
+	} else if parsed := sessionproto.SplitMarkdownImages(base, cwd, home); parsed != nil {
+		base = parsed.Text
 	}
-	return strings.TrimSpace(it.Text)
+	if rewritten, links := sessionproto.RewriteConversationLinks(base, func(string) bool { return true }); len(links) > 0 {
+		base = rewritten
+	}
+	return strings.TrimSpace(base)
 }
 
 func noticePreviewSource(it *transcript.Item) string {

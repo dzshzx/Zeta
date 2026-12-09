@@ -3,6 +3,8 @@ package sessionproto
 import (
 	"regexp"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // MaxTurnPreviewRunes 是一轮结束通知预览的最大字符数（按 Unicode 码点计）。
@@ -17,15 +19,19 @@ var (
 	previewImageRe      = regexp.MustCompile(`!\[([^\]]*)]\([^)]*\)`)
 	previewLinkRe       = regexp.MustCompile(`\[([^\]]+)]\([^)]*\)`)
 	previewInlineMarkRe = regexp.MustCompile("(\\*\\*|__|`)")
-	previewSpacesRe     = regexp.MustCompile(`\s+`)
 )
 
 // TurnPreviewText 把助手回复或错误文本洗成适合系统通知的一段纯文本预览：
 // 去掉常见 Markdown 标记与代码围栏、折叠空白，并在超过 limit 个字符时截断加省略号。
 func TurnPreviewText(text string, limit int) string {
-	lines := strings.Split(text, "\n")
-	parts := make([]string, 0, len(lines))
-	for _, raw := range lines {
+	var b strings.Builder
+	for rest := text; rest != ""; {
+		raw, next, ok := strings.Cut(rest, "\n")
+		if ok {
+			rest = next
+		} else {
+			rest = ""
+		}
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			continue
@@ -37,13 +43,16 @@ func TurnPreviewText(text string, limit int) string {
 		if line == "" || previewDividerRe.MatchString(line) {
 			continue
 		}
-		parts = append(parts, line)
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(line)
 	}
-	plain := strings.Join(parts, " ")
+	plain := b.String()
 	plain = previewImageRe.ReplaceAllString(plain, "$1")
 	plain = previewLinkRe.ReplaceAllString(plain, "$1")
 	plain = previewInlineMarkRe.ReplaceAllString(plain, "")
-	plain = strings.TrimSpace(previewSpacesRe.ReplaceAllString(plain, " "))
+	plain = fsutil.Squash(plain)
 	if limit <= 0 || plain == "" {
 		return plain
 	}
@@ -51,12 +60,21 @@ func TurnPreviewText(text string, limit int) string {
 }
 
 func clipRunes(s string, limit int) string {
-	r := []rune(s)
-	if len(r) <= limit {
+	if len(s) <= limit {
 		return s
 	}
-	if limit == 1 {
-		return "…"
+	count, cut := 0, -1
+	for i := range s {
+		if count == limit-1 {
+			cut = i
+		}
+		if count == limit {
+			if limit == 1 {
+				return "…"
+			}
+			return strings.TrimSpace(s[:cut]) + "…"
+		}
+		count++
 	}
-	return strings.TrimSpace(string(r[:limit-1])) + "…"
+	return s
 }

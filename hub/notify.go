@@ -37,13 +37,7 @@ func alertOf(was, now hostlink.Activity) (AlertKind, bool) {
 	switch {
 	case now.State == "waiting" && was.State != "waiting":
 		return AlertWaiting, true
-	case now.TurnEnd > was.TurnEnd:
-		if now.TurnOutcome == chat.OutcomeStopped {
-			if was.State == "waiting" {
-				return AlertSettled, true
-			}
-			return 0, false
-		}
+	case now.TurnEnd > was.TurnEnd && now.TurnOutcome != chat.OutcomeStopped:
 		return AlertFinished, true
 	case was.State == "waiting" && now.State != "waiting":
 		return AlertSettled, true

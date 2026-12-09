@@ -72,4 +72,13 @@ func TestLastAnswerDoesNotCrossTurnBoundary(t *testing.T) {
 	if got := lastAnswerText(list); got != "本轮回答" {
 		t.Fatalf("got %q, want 本轮回答", got)
 	}
+	// 纯图片最终回答（DisplayText 为空）不越过它回溯到本轮早先的过渡文字
+	list = append(list, items.Item{
+		Kind:         items.Answer,
+		Text:         "![图](/tmp/out.png)",
+		AnswerImages: &items.AnswerImages{Text: ""},
+	})
+	if got := lastAnswerText(list); got != "" {
+		t.Fatalf("image-only final answer leaked earlier text: %q", got)
+	}
 }

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -93,7 +94,10 @@ func lastAnswerText(list []items.Item) string {
 			break
 		}
 		if list[i].Kind == items.Answer {
-			return list[i].Text
+			if strings.TrimSpace(list[i].Text) == "" && strings.TrimSpace(list[i].DisplayText()) == "" {
+				continue
+			}
+			return strings.TrimSpace(list[i].DisplayText())
 		}
 	}
 	return ""

@@ -7,7 +7,6 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -67,11 +66,7 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 		if t.Phase != chat.TurnFinished || t.Outcome == chat.OutcomeStopped {
 			continue
 		}
-		preview := t.Preview
-		if preview == "" && t.Outcome == chat.OutcomeDone && p.conv != nil {
-			preview = sessionproto.TurnPreviewText(p.conv.LastAnswer(), sessionproto.MaxTurnPreviewRunes)
-		}
-		bodies = append(bodies, finishedBody(preview, t.Outcome, t.Said(i18n.Locale())))
+		bodies = append(bodies, finishedBody(t.Preview, t.Outcome, t.Said(i18n.Locale())))
 	}
 	waiting := false
 	if len(p.state.Prompts) > 0 {

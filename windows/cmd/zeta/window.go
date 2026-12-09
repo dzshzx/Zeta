@@ -90,22 +90,22 @@ func (mygoLanguage) Choose(tag string) { mygo.App.SetLocale(tag) }
 
 // clipUTF16 按 UTF-16 码元上限截断字符串，保证停在完整 Unicode 码点边界并追加省略号。
 func clipUTF16(s string, maxUnits int) string {
-	if maxUnits <= 0 || len(utf16.Encode([]rune(s))) <= maxUnits {
+	if maxUnits <= 0 || len(s) <= maxUnits {
 		return s
 	}
-	if maxUnits == 1 {
-		return "…"
-	}
-	var b strings.Builder
-	used := 0
-	limit := maxUnits - 1
-	for _, r := range s {
-		n := len(utf16.Encode([]rune{r}))
-		if used+n > limit {
-			break
+	used, cut := 0, -1
+	for i, r := range s {
+		n := utf16.RuneLen(r)
+		if cut < 0 && used+n > maxUnits-1 {
+			cut = i
 		}
-		b.WriteRune(r)
 		used += n
+		if used > maxUnits {
+			if maxUnits == 1 {
+				return "…"
+			}
+			return strings.TrimSpace(s[:cut]) + "…"
+		}
 	}
-	return strings.TrimSpace(b.String()) + "…"
+	return s
 }
