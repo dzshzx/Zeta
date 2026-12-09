@@ -65,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -180,7 +181,7 @@ fun BackgroundTasksScreen(
     val all = scope == AllConversations
     val shown = if (all) live else live.filter { it.key == scope }
     val opened = remember { OpenedTask() }
-    val finished = shown.any { c -> c.tasks.list.any { !it.running } }
+    val finished = shown.any { c -> extraBackgroundTasks(c).any { !it.running } }
 
     MiuixPage(
         title = Strings.tasksTitle(),
@@ -627,13 +628,15 @@ fun BackgroundTaskStrip(
 ) {
     val colors = MiuixTheme.colorScheme
     val model =
-        buildTaskStripModel(
-            conversation = conversation,
-            namesColor = colors.onSurfaceVariantSummary,
-            onOpen = onOpen,
-            onOpenSwarm = onOpenSwarm,
-            onOpenAgentTree = onOpenAgentTree,
-        ) ?: return
+        whileStarted {
+            buildTaskStripModel(
+                conversation = conversation,
+                namesColor = colors.onSurfaceVariantSummary,
+                onOpen = onOpen,
+                onOpenSwarm = onOpenSwarm,
+                onOpenAgentTree = onOpenAgentTree,
+            )
+        } ?: return
     ChatStrip(modifier = modifier, onClick = model.onClick, onClickLabel = Strings.tasksOpen()) {
         // 两行的内容上下各多留 3dp，和后台屏幕条的缩略图一样离边 6dp
         ChatStripStatusLines(
@@ -687,7 +690,7 @@ internal fun buildTaskStripModel(
 ): TaskStripModel? {
     val swarm = conversation.swarm
     val activeSwarm = swarm?.members.orEmpty().filterNot { memberStatus(it.status).terminated }
-    val hasSwarm = swarm != null && (activeSwarm.isNotEmpty() || swarm.remoteUnsupported)
+    val hasSwarm = swarm?.hasBoard == true
     val tree = conversation.agentTree
     val hasTree = tree?.hasNonSwarm == true
     val extraTasks = extraBackgroundTasks(conversation)
@@ -868,7 +871,9 @@ internal fun hasBackgroundTasksEntry(conversations: ConversationStore): Boolean 
     if (conversations.parkedConversations.isNotEmpty()) return true
     val live = conversations.liveConversations
     return live.any { c ->
-        c.tasks.list.isNotEmpty() || c.swarm?.hasBoard == true || c.agentTree?.hasNonSwarm == true
+        extraBackgroundTasks(c).isNotEmpty() ||
+            c.swarm?.hasBoard == true ||
+            c.agentTree?.hasNonSwarm == true
     }
 }
 
@@ -879,7 +884,9 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val conversations = conversationsStore.parkedConversations.size
     val live = conversationsStore.liveConversations
     val runningTasks = live.sumOf { it.backgroundTasks }
-    val finishedTasks = live.sumOf { c -> extraBackgroundTasks(c).count { !it.running } }
+    val finishedTasks = live.sumOf { c ->
+        if (c.tasks.list.any { !it.running }) extraBackgroundTasks(c).count { !it.running } else 0
+    }
     val swarmBoards = live.count { it.swarm?.hasBoard == true }
     val treeBoards = live.count { it.agentTree?.hasNonSwarm == true }
     if (

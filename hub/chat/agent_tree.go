@@ -167,15 +167,20 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 	return false
 }
 
-// AgentTreeModeFromState 从慢变摘要无状态投影出执行树展示模式与最新的 /boost 类型。
+// AgentTreeModeFromState 从慢变摘要无状态投影出执行树展示模式与最新的 /boost 类型：
+// 仅当最新非 swarm 顶层根属于 /boost 时返回 boost 模式，避免用过 /boost 后发起的普通子代理仍沿用 /boost 标题。
 func AgentTreeModeFromState(s *coreapi.AgentTreeState) (mode, boostKind string) {
 	if s == nil || len(s.Roots) == 0 {
 		return AgentTreeModeTree, ""
 	}
 	for i := len(s.Roots) - 1; i >= 0; i-- {
+		if s.Roots[i].Swarm {
+			continue
+		}
 		if k := BoostKindOf(s.Roots[i].TypeName); k != "" {
 			return AgentTreeModeBoost, k
 		}
+		return AgentTreeModeTree, ""
 	}
 	return AgentTreeModeTree, ""
 }
@@ -341,8 +346,55 @@ func (b AgentTreeBoard) FilterChoices(lang string) []AgentTreeFilterChoice {
 	return out
 }
 
+// PipelineNodeIDs 返回已归入任意 /boost 流水线的节点 ID 集合。
+func (b AgentTreeBoard) PipelineNodeIDs() map[string]bool {
+	if len(b.Pipelines) == 0 {
+		return nil
+	}
+	ids := make(map[string]bool, len(b.Nodes))
+	for pi := range b.Pipelines {
+		pl := &b.Pipelines[pi]
+		if id := strings.TrimSpace(pl.Coordinator.ID); id != "" {
+			ids[id] = true
+		}
+		for ri := range pl.Rounds {
+			for si := range pl.Rounds[ri].Stages {
+				if id := strings.TrimSpace(pl.Rounds[ri].Stages[si].ID); id != "" {
+					ids[id] = true
+				}
+			}
+		}
+	}
+	return ids
+}
+
+// UnpipelinedNodes 返回看板节点中未归入任何 /boost 流水线的其余节点（保持原有先序与新在前顺序）。
+func (b AgentTreeBoard) UnpipelinedNodes() []AgentTreeBoardNode {
+	if len(b.Pipelines) == 0 {
+		return b.Nodes
+	}
+	covered := b.PipelineNodeIDs()
+	var out []AgentTreeBoardNode
+	for _, n := range b.Nodes {
+		if !covered[strings.TrimSpace(n.ID)] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// UnpipelinedFirst 报告最新顶层节点是否属于未归入 /boost 流水线的普通子代理；
+// 为真时，混合总览页应把普通子代理分组排在旧 /boost 流水线上方。
+func (b AgentTreeBoard) UnpipelinedFirst() bool {
+	if len(b.Pipelines) == 0 || len(b.Nodes) == 0 {
+		return false
+	}
+	covered := b.PipelineNodeIDs()
+	return !covered[strings.TrimSpace(b.Nodes[0].ID)]
+}
+
 func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
-	if b.Mode != AgentTreeModeBoost || len(b.Pipelines) == 0 {
+	if len(b.Pipelines) == 0 {
 		out := make([]*AgentTreeBoardNode, len(b.Nodes))
 		for i := range b.Nodes {
 			out[i] = &b.Nodes[i]
@@ -359,16 +411,32 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 		seen[id] = true
 		out = append(out, n)
 	}
-	for pi := range b.Pipelines {
-		pl := &b.Pipelines[pi]
-		appendNode(&pl.Coordinator)
-		for ri := range pl.Rounds {
-			stages := pl.Rounds[ri].Stages
-			for si := range stages {
-				appendNode(&stages[si])
+	appendPipelines := func() {
+		for pi := range b.Pipelines {
+			pl := &b.Pipelines[pi]
+			appendNode(&pl.Coordinator)
+			for ri := range pl.Rounds {
+				stages := pl.Rounds[ri].Stages
+				for si := range stages {
+					appendNode(&stages[si])
+				}
 			}
 		}
 	}
+	if b.UnpipelinedFirst() {
+		covered := b.PipelineNodeIDs()
+		for i := range b.Nodes {
+			if !covered[strings.TrimSpace(b.Nodes[i].ID)] {
+				appendNode(&b.Nodes[i])
+			}
+		}
+		appendPipelines()
+		for i := range b.Nodes {
+			appendNode(&b.Nodes[i])
+		}
+		return out
+	}
+	appendPipelines()
 	for i := range b.Nodes {
 		appendNode(&b.Nodes[i])
 	}
@@ -632,7 +700,7 @@ func AgentTreeBoardFromRoots(s *coreapi.AgentTreeState, roots []coreapi.AgentTre
 				SwarmMember: r.Swarm,
 			},
 			StageKind:  BoostStageKindOf(r.TypeName),
-			Terminated: r.Killed || r.Status == sessionproto.AgentNodeKilled || r.Status == sessionproto.AgentNodeStopped,
+			Terminated: isAgentNodeTerminated(r.Status, r.Killed),
 			chronOrder: len(roots) - i,
 		})
 	}
@@ -692,29 +760,22 @@ func (c *Conversation) applyAgentTree(line []byte) bool {
 }
 
 // ProjectAgentTree 无状态地将核心下发的通用 AgentTreePush 投影为看板视图：
-// 自动识别 DeepCoder / DeepInvestigator 节点并按协调者与重入轮次分组产出流水线视图；非 /boost 树输出默认树视图。
+// 自动识别 DeepCoder / DeepInvestigator 节点并按协调者与重入轮次分组产出流水线视图；
+// 仅当最新顶层节点属于 /boost 流水线时顶栏采用 boost 模式，其余普通子代理仍保留在 Nodes 中供混合展示。
 func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 	alerts, alertSevByNode := projectAgentTreeAlerts(push.Alerts)
 	nodes, nodeMap := projectAgentTreeNodes(push.Nodes, alertSevByNode)
-	msgs := projectAgentTreeMessages(push.Messages, nodeMap)
+	msgs := projectAgentTreeMessages(push.Messages, nodeMap, len(push.Nodes) > 0)
 	pipelines := buildBoostPipelines(nodes)
-	mode, boostKind, title := AgentTreeModeTree, "", ""
-	if len(pipelines) > 0 {
-		mode = AgentTreeModeBoost
-		boostKind = pipelines[0].Kind
-		title = pipelines[0].Title
-	}
 	activeCount := countActiveBoardNodes(nodes)
 	filteredAlerts := filterBoardAlerts(alerts, nodeMap)
 
-	return AgentTreeBoard{
+	board := AgentTreeBoard{
 		Watched:       true,
 		Loaded:        true,
 		Rev:           rev,
 		SessionID:     push.SessionID,
-		Mode:          mode,
-		BoostKind:     boostKind,
-		Title:         title,
+		Mode:          AgentTreeModeTree,
 		Nodes:         nodes,
 		Pipelines:     pipelines,
 		Messages:      msgs,
@@ -726,6 +787,19 @@ func ProjectAgentTree(push coreapi.AgentTreePush, rev int) AgentTreeBoard {
 		ReadError:     push.ReadError,
 		Stale:         push.Stale,
 	}
+	if len(pipelines) > 0 && !board.UnpipelinedFirst() {
+		board.Mode = AgentTreeModeBoost
+		board.BoostKind = pipelines[0].Kind
+		board.Title = pipelines[0].Title
+	}
+	return board
+}
+
+func isAgentNodeTerminated(status string, killed bool) bool {
+	if status == sessionproto.AgentNodeCompleted {
+		return false
+	}
+	return killed || status == sessionproto.AgentNodeKilled || status == sessionproto.AgentNodeStopped
 }
 
 func projectAgentTreeAlerts(raw []coreapi.AgentTreeAlert) ([]AgentTreeBoardAlert, map[string]string) {
@@ -761,7 +835,7 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 		bn := AgentTreeBoardNode{
 			AgentTreeNode: n,
 			StageKind:     BoostStageKindOf(n.TypeName),
-			Terminated:    n.Killed || n.Status == sessionproto.AgentNodeKilled || n.Status == sessionproto.AgentNodeStopped,
+			Terminated:    isAgentNodeTerminated(n.Status, n.Killed),
 			AlertSeverity: sev,
 			DurationMs:    dur,
 			chronOrder:    i + 1,
@@ -901,10 +975,10 @@ func compareAgentNodeChronAsc(a, b *AgentTreeBoardNode, useSpawnStep, anyStarted
 	return 0
 }
 
-func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBoardNode) []AgentTreeBoardMessage {
+func projectAgentTreeMessages(raw []coreapi.AgentTreeMessage, nodeMap map[string]AgentTreeBoardNode, hadRawNodes bool) []AgentTreeBoardMessage {
 	msgs := make([]AgentTreeBoardMessage, 0, len(raw))
 	for _, m := range raw {
-		if len(nodeMap) > 0 && m.Kind != "notice" && !messageHitsNodes(m, nodeMap) {
+		if hadRawNodes && m.Kind != "notice" && !messageHitsNodes(m, nodeMap) {
 			continue
 		}
 		msgs = append(msgs, AgentTreeBoardMessage{
@@ -950,16 +1024,26 @@ func filterBoardNodes(src []coreapi.AgentTreeNode) []coreapi.AgentTreeNode {
 	if len(src) == 0 {
 		return nil
 	}
+	parentByID := make(map[string]string, len(src))
+	for _, n := range src {
+		if id := strings.TrimSpace(n.ID); id != "" {
+			parentByID[id] = strings.TrimSpace(n.ParentID)
+		}
+	}
 	hasNonSwarmChild := map[string]bool{}
-	for i := len(src) - 1; i >= 0; i-- {
-		n := src[i]
-		if !n.SwarmMember || hasNonSwarmChild[n.ID] {
-			hasNonSwarmChild[n.ParentID] = true
+	for _, n := range src {
+		if n.SwarmMember {
+			continue
+		}
+		pid := strings.TrimSpace(n.ParentID)
+		for pid != "" && !hasNonSwarmChild[pid] {
+			hasNonSwarmChild[pid] = true
+			pid = parentByID[pid]
 		}
 	}
 	out := make([]coreapi.AgentTreeNode, 0, len(src))
 	for _, n := range src {
-		if n.SwarmMember && !hasNonSwarmChild[n.ID] {
+		if n.SwarmMember && !hasNonSwarmChild[strings.TrimSpace(n.ID)] {
 			continue
 		}
 		out = append(out, n)
@@ -987,6 +1071,9 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 		kind := BoostKindOf(coord.TypeName)
 		children := sortBoostChildrenAsc(childrenByParent[coord.ID])
 		rounds := groupBoostRounds(children)
+		for ri := range rounds {
+			rounds[ri].Stages = expandStageDescendants(rounds[ri].Stages, childrenByParent)
+		}
 		pipelines = append(pipelines, BoostPipeline{
 			Kind:        kind,
 			Title:       cmp.Or(coord.Role, coord.Label),
@@ -995,6 +1082,42 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 		})
 	}
 	return pipelines
+}
+
+// expandStageDescendants 把每个阶段节点下派生的深层后代（Depth >= 3）按 DFS 顺序紧跟在其父节点下方展开，避免孙子节点丢失。
+func expandStageDescendants(stages []AgentTreeBoardNode, childrenByParent map[string][]AgentTreeBoardNode) []AgentTreeBoardNode {
+	hasDesc := false
+	for _, st := range stages {
+		if len(childrenByParent[st.ID]) > 0 {
+			hasDesc = true
+			break
+		}
+	}
+	if !hasDesc {
+		return stages
+	}
+	out := make([]AgentTreeBoardNode, 0, len(stages))
+	visited := make(map[string]bool, len(stages))
+	var appendSubtree func(n AgentTreeBoardNode)
+	appendSubtree = func(n AgentTreeBoardNode) {
+		if n.ID != "" {
+			if visited[n.ID] {
+				return
+			}
+			visited[n.ID] = true
+		}
+		out = append(out, n)
+		for _, ch := range childrenByParent[n.ID] {
+			if IsBoostCoordinator(ch.TypeName) {
+				continue
+			}
+			appendSubtree(ch)
+		}
+	}
+	for _, st := range stages {
+		appendSubtree(st)
+	}
+	return out
 }
 
 func sortBoostChildrenAsc(src []AgentTreeBoardNode) []AgentTreeBoardNode {

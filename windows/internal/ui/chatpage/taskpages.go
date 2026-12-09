@@ -207,7 +207,7 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 			tone = widget.StatusWarning
 		}
 		return taskStripInfo{
-			headline: swarmStripHeadline(s.Swarm),
+			headline: swarmStripHeadline(s.Swarm, s.Process),
 			detail:   swarmStripDetail(s.Swarm),
 			label:    locales.SwarmOpen(),
 			direct:   stripDirectSwarm,
@@ -318,30 +318,40 @@ func coexistEndedDetail(s chat.State, hasTree, hasSwarm bool, alerts int, lang s
 func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
-	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；已归并到执行树或协同工作板的代理任务不再重复列出
 	running := false
 	widget.Body(c, "tasks", func() {
-		hasTree := hasAgentTreeEntry(p.state)
-		hasSwarm := hasSwarmEntry(p.state.Swarm)
-		if hasTree {
-			a.agentTreeEntryCard(c, p, p.state)
-		}
-		if hasSwarm {
-			a.swarmEntryCard(c, p, p.state.Swarm)
-		}
-		if len(list) == 0 {
-			if !hasTree && !hasSwarm {
-				noTasks(c)
-			}
-			return
-		}
-		widget.Group(c, a.chatTitle(p), locales.TasksListFooter(), func(l *widget.List) {
-			running = a.taskRows(c, l, p, list)
-		})
+		running = a.chatTasksBody(c, p, a.chatTitle(p))
 	})
 	if running {
 		c.After(time.Second) // 已运行的时间每秒走一次
 	}
+}
+
+// chatTasksBody 渲染单个对话的看板入口卡片与普通后台任务分组（taskListPage 与 TasksPanel 共用）；返回是否有在跑任务。
+func (a *Page) chatTasksBody(c *ui.Context, p *chatPane, groupTitle string) (running bool) {
+	if p == nil {
+		noTasks(c)
+		return false
+	}
+	hasTree := hasAgentTreeEntry(p.state)
+	hasSwarm := hasSwarmEntry(p.state.Swarm)
+	if hasTree {
+		a.agentTreeEntryCard(c, p, p.state)
+	}
+	if hasSwarm {
+		a.swarmEntryCard(c, p, p.state.Swarm)
+	}
+	list := p.state.ExtraTasks() // 核心给的顺序：在跑的在前，各自按开始时间新的在前；已归并到执行树或协同工作板的代理任务不再重复列出
+	if len(list) == 0 {
+		if !hasTree && !hasSwarm {
+			noTasks(c)
+		}
+		return false
+	}
+	widget.Group(c, groupTitle, locales.TasksListFooter(), func(l *widget.List) {
+		running = a.taskRows(c, l, p, list)
+	})
+	return running
 }
 
 // taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页和后台任务面板共用）；返回有没有在跑的。

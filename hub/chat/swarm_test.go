@@ -437,4 +437,17 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 	if !reflect.DeepEqual(punct, wantPunct) {
 		t.Fatalf("punct Tokens = %+v", punct)
 	}
+
+	// 已终止成员不保留告警状态词，与副摘要口径一致。
+	if len(board.TerminatedMembers) == 0 {
+		t.Fatal("应包含已终止成员")
+	}
+	for _, tm := range board.TerminatedMembers {
+		if tm.AlertSeverity != "" {
+			t.Fatalf("已终止成员 %q 不应保留 AlertSeverity=%q", tm.Name, tm.AlertSeverity)
+		}
+		if got := tm.DisplayStatusText("zh-Hans"); got != tm.StatusText("zh-Hans") {
+			t.Fatalf("已终止成员 %q DisplayStatusText=%q, want %q", tm.Name, got, tm.StatusText("zh-Hans"))
+		}
+	}
 }

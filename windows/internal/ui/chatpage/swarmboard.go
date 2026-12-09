@@ -39,7 +39,7 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 
 		if !board.Loaded && v.watchFailed == "" {
 			widget.Body(c, "swarm/msg-loading", func() {
-				widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
+				boardLoadingGroup(c)
 			})
 			return
 		}
@@ -52,6 +52,7 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 
 func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 	members, channels := v.filterMeta(board)
+	v.reconcileChannelFilter(channels)
 
 	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -126,7 +127,29 @@ func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []strin
 	return members, channels
 }
 
+func (v *swarmView) reconcileChannelFilter(channels []string) {
+	cur := strings.TrimSpace(v.filterChannel)
+	if cur == "" {
+		return
+	}
+	if len(channels) == 0 {
+		v.setFilter(v.filterMember, "")
+		return
+	}
+	if strings.EqualFold(cur, "main") {
+		return
+	}
+	for _, ch := range channels {
+		if strings.EqualFold(cur, ch) {
+			return
+		}
+	}
+	v.setFilter(v.filterMember, "")
+}
+
 func (v *swarmView) filteredMessages(board chat.SwarmBoard) []chat.SwarmBoardMessage {
+	_, channels := v.filterMeta(board)
+	v.reconcileChannelFilter(channels)
 	if board.Rev > 0 && v.cachedFilterRev == board.Rev &&
 		v.cachedFilterMember == v.filterMember &&
 		v.cachedFilterChannel == v.filterChannel {
@@ -187,10 +210,10 @@ func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, boa
 	}
 	v.msgList.FollowEnd = v.followLatest
 	v.msgList.Key = func(row int) any {
-		if row >= 0 && row < len(msgs) {
+		if row >= 0 && row < len(msgs) && msgs[row].Seq > 0 {
 			return msgs[row].Seq
 		}
-		return row
+		return "unseq/" + strconv.Itoa(row)
 	}
 
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
@@ -199,7 +222,7 @@ func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, boa
 				if row == 0 && board.Omitted > 0 {
 					a.swarmLoadEarlierButton(c, p, v, board.Omitted)
 				}
-				a.swarmMessageSegment(c, p, v, msgs[row], row == 0, row == len(msgs)-1)
+				a.swarmMessageSegment(c, p, v, msgs[row], row, row == 0, row == len(msgs)-1)
 			})
 		})
 		list.Children(func() {
@@ -240,7 +263,7 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 	})
 }
 
-func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, first, last bool) {
+func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m chat.SwarmBoardMessage, row int, first, last bool) {
 	k := widget.Of(c)
 	fill := k.Card
 	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
@@ -250,7 +273,11 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m c
 		}
 		fill = k.PrimaryText.Alpha(alpha)
 	}
-	boardMessageSegment(c, strconv.Itoa(m.Seq), fill, first, last, func() {
+	key := strconv.Itoa(m.Seq)
+	if m.Seq <= 0 {
+		key = "unseq/" + strconv.Itoa(row)
+	}
+	boardMessageSegment(c, key, fill, first, last, func() {
 		swarmMessageHeader(c, m)
 		a.swarmMessageBody(c, p, v, m)
 	})

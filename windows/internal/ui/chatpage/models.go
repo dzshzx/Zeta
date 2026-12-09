@@ -13,17 +13,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// modelLists 返回用于解析当前对话模型显示名的候选清单切片；批量渲染行时在循环外调用一次即可。
+func (a *Page) modelLists(p *chatPane) [][]chat.ModelOption {
+	if p == nil {
+		return nil
+	}
+	if a != nil && a.hub != nil && p.src != nil {
+		return a.hub.ModelLists(p.src.Backend, p.tool(), p.state.Models)
+	}
+	if len(p.state.Models) > 0 {
+		return [][]chat.ModelOption{p.state.Models}
+	}
+	return nil
+}
+
 // modelDisplayName 用中枢 chat.ModelName 解析模型显示名（先查对话与设备的模型清单，查不到回退可读名或原 ID）。
 func (a *Page) modelDisplayName(p *chatPane, id string) string {
-	var lists [][]chat.ModelOption
-	if p != nil {
-		if a != nil && a.hub != nil && p.src != nil {
-			lists = a.hub.ModelLists(p.src.Backend, p.tool(), p.state.Models)
-		} else if len(p.state.Models) > 0 {
-			lists = [][]chat.ModelOption{p.state.Models}
-		}
-	}
-	return chat.ModelName(id, lists...)
+	return chat.ModelName(id, a.modelLists(p)...)
 }
 
 // modelFeed 是设备页上次交给配置页的模型来源；没变就不再交。

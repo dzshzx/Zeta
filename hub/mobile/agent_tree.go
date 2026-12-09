@@ -218,8 +218,18 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, boostKind, locale string, m
 func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists ...[]chat.ModelOption) AgentTreePage {
 	msgs := locales.In(locale)
 	nodes := make([]AgentTreeNodeView, len(b.Nodes))
+	nodeIdxByID := make(map[string]int, len(b.Nodes))
 	for i, n := range b.Nodes {
 		nodes[i] = projectAgentTreeNode(n, b.BoostKind, locale, modelLists...)
+		if n.ID != "" {
+			nodeIdxByID[n.ID] = i
+		}
+	}
+	resolvePipelineNode := func(n chat.AgentTreeBoardNode, plKind string) AgentTreeNodeView {
+		if idx, ok := nodeIdxByID[n.ID]; ok && (plKind == b.BoostKind || chat.BoostKindOf(n.TypeName) != "") {
+			return nodes[idx]
+		}
+		return projectAgentTreeNode(n, plKind, locale, modelLists...)
 	}
 
 	pipelines := make([]BoostPipelineView, len(b.Pipelines))
@@ -228,7 +238,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 		for j, r := range pl.Rounds {
 			stages := make([]AgentTreeNodeView, len(r.Stages))
 			for k, st := range r.Stages {
-				stages[k] = projectAgentTreeNode(st, pl.Kind, locale, modelLists...)
+				stages[k] = resolvePipelineNode(st, pl.Kind)
 			}
 			rounds[j] = BoostRoundView{
 				Index:  r.Index,
@@ -239,7 +249,7 @@ func buildAgentTreePage(b chat.AgentTreeBoard, nodeID, locale string, modelLists
 		pipelines[i] = BoostPipelineView{
 			Kind:        pl.Kind,
 			Title:       chat.AgentTreeTitle(chat.AgentTreeModeBoost, pl.Kind, pl.Title, locale),
-			Coordinator: projectAgentTreeNode(pl.Coordinator, pl.Kind, locale, modelLists...),
+			Coordinator: resolvePipelineNode(pl.Coordinator, pl.Kind),
 			Rounds:      rounds,
 		}
 	}

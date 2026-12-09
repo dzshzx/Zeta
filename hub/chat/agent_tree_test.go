@@ -566,3 +566,98 @@ func TestAgentTreeRootsFallbackAndFilterChoicesOrder(t *testing.T) {
 		t.Fatalf("第 2 轮阶段不对：%+v", freshRound2.Pipelines[0].Rounds)
 	}
 }
+
+func TestProjectAgentTreeMixedBoostAndGenericSubagents(t *testing.T) {
+	// 1. 先用过 /boost，再发起普通子代理，且 /boost 阶段下还有第 3 层孙子节点：
+	//    - 普通子代理不在 Pipelines 中但经 UnpipelinedNodes 保留，且因更新而排在前面（UnpipelinedFirst=true）；
+	//    - 顶栏模式回退为 tree，不黏滞在旧 /boost；
+	//    - /boost 阶段下的孙子节点展开跟在对应阶段之后；
+	//    - 父节点被 kill 前已正常完成的子节点不标为 Terminated。
+	board := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepInvestigator", Role: "旧调查", Status: sessionproto.AgentNodeKilled, Killed: true, SpawnStepIndex: 10, StartedAt: 1000},
+			{ID: "l0-1", ParentID: "dc-1", Depth: 2, TypeName: "DeepInvestigatorWorkerL0", Role: "首轮", Status: sessionproto.AgentNodeCompleted, Killed: true, SpawnStepIndex: 2, StartedAt: 1100},
+			{ID: "grand-1", ParentID: "l0-1", Depth: 3, TypeName: "explore", Role: "孙子检索", Status: sessionproto.AgentNodeCompleted, SpawnStepIndex: 3, StartedAt: 1200},
+			{ID: "gen-1", ParentID: "s1", Depth: 1, TypeName: "worker", Role: "后续修复", Status: sessionproto.AgentNodeRunning, SpawnStepIndex: 50, StartedAt: 5000},
+		},
+	}, 1)
+	if board.Mode != AgentTreeModeTree || board.Title != "" {
+		t.Fatalf("最新根为普通子代理时模式应回退 tree：mode=%q title=%q", board.Mode, board.Title)
+	}
+	if !board.UnpipelinedFirst() {
+		t.Fatal("新发起的普通子代理应排在旧 /boost 流水线之前")
+	}
+	extra := board.UnpipelinedNodes()
+	if len(extra) != 1 || extra[0].ID != "gen-1" {
+		t.Fatalf("未归入流水线的普通子代理丢失：%+v", extra)
+	}
+	if len(board.Pipelines) != 1 || len(board.Pipelines[0].Rounds) != 1 || len(board.Pipelines[0].Rounds[0].Stages) != 2 {
+		t.Fatalf("孙子节点应随所属阶段展开：%+v", board.Pipelines)
+	}
+	stages := board.Pipelines[0].Rounds[0].Stages
+	if stages[0].ID != "l0-1" || stages[1].ID != "grand-1" {
+		t.Fatalf("阶段与孙子节点顺序不对：%+v", stages)
+	}
+	if stages[0].Terminated {
+		t.Fatal("父节点被 kill 前已正常完成的子节点不应标为 Terminated")
+	}
+	choices := board.FilterChoices("zh-Hans")
+	if len(choices) != 4 || choices[0].ID != "gen-1" {
+		t.Fatalf("筛选芯片应把新普通子代理排在前面且包含全部节点：%+v", choices)
+	}
+
+	// 2. AgentTreeModeFromState 在最新非 swarm 根不是 /boost 时回退 tree。
+	mode, kind := AgentTreeModeFromState(&coreapi.AgentTreeState{
+		Roots: []coreapi.AgentTreeRootSummary{
+			{ID: "dc-1", TypeName: "DeepInvestigator"},
+			{ID: "gen-1", TypeName: "worker"},
+		},
+	})
+	if mode != AgentTreeModeTree || kind != "" {
+		t.Fatalf("最新根为普通子代理时慢变模式应回退 tree：mode=%q kind=%q", mode, kind)
+	}
+
+	// 3. 非拓扑序的 swarm 祖先保留与全纯 swarm 滤空时不放行 swarm 消息。
+	nonTopo := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "leaf", ParentID: "mid", Depth: 3, SwarmMember: false, Role: "普通孙子"},
+			{ID: "mid", ParentID: "root", Depth: 2, SwarmMember: true, Role: "中间成员"},
+			{ID: "root", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "顶层成员"},
+		},
+	}, 1)
+	if len(nonTopo.Nodes) != 3 {
+		t.Fatalf("非拓扑序下含非 swarm 后代的祖先链应全部保留：got=%d", len(nonTopo.Nodes))
+	}
+	pureSwarm := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "sw-1", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "worker-1"},
+		},
+		Messages: []coreapi.AgentTreeMessage{
+			{ID: "m1", NodeID: "sw-1", Kind: "report", Preview: "不应泄露"},
+		},
+	}, 1)
+	if len(pureSwarm.Nodes) != 0 || len(pureSwarm.Messages) != 0 {
+		t.Fatalf("纯 swarm 节点滤空后不应放行其消息：nodes=%d msgs=%d", len(pureSwarm.Nodes), len(pureSwarm.Messages))
+	}
+}
+
+func TestCountWorkingSwarmExcludesRoleObservers(t *testing.T) {
+	st := State{
+		Process: true,
+		Swarm: &coreapi.SwarmState{
+			WorkingCount: 1,
+			Members: []coreapi.SwarmMember{
+				{Name: "coordinator", Role: "coordinator", Status: "working"},
+				{Name: "narrator-1", Role: "worker", Status: "working"},
+				{Name: "monitor", Role: "monitor", Status: "working"},
+				{Name: "alpha", Role: "worker", Status: "working", ConversationID: "c-alpha"},
+			},
+		},
+	}
+	if got := st.ActiveBackgroundCount(); got != 1 {
+		t.Fatalf("角色观察者不应计入 ActiveBackgroundCount：got=%d want=1", got)
+	}
+}

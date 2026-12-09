@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.tasks
 
 import com.dzshzx.zeta.core.conv.MemberStatus
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
+import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
@@ -46,15 +47,32 @@ internal fun memberMetaLine(member: SwarmBoardMember): String = buildList {
 }
     .joinToString(" · ")
 
-/** 若用户选中了非空频道芯片，只保留该频道内或提及该频道的帖子。 */
+/** 若当前选中的自定义频道已被归档或看板无自定义频道，自动重置为空避免卡在空列表。 */
+internal fun reconcileChannelFilter(
+    channelFilter: String,
+    visibleChannels: List<SwarmChannel>,
+): String {
+    val target = channelFilter.trim()
+    if (target.isEmpty() || visibleChannels.isEmpty()) return ""
+    if (target.equals("main", ignoreCase = true)) return target
+    return if (visibleChannels.any { it.name.trim().equals(target, ignoreCase = true) }) {
+        target
+    } else {
+        ""
+    }
+}
+
+/** 若用户选中了非空频道芯片，只保留该频道内或提及该频道的帖子；空白频道归入 `"main"`，与中枢一致。 */
 internal fun filterMessagesByChannel(
     messages: List<SwarmMessage>,
     channelFilter: String,
 ): List<SwarmMessage> {
-    if (channelFilter.isEmpty()) return messages
+    val target = channelFilter.trim()
+    if (target.isEmpty()) return messages
     return messages.filter { msg ->
-        msg.channel.equals(channelFilter, ignoreCase = true) ||
-            msg.channelMentions.any { it.equals(channelFilter, ignoreCase = true) }
+        val ch = msg.channel.trim().ifEmpty { "main" }
+        ch.equals(target, ignoreCase = true) ||
+            msg.channelMentions.any { it.trim().equals(target, ignoreCase = true) }
     }
 }
 
@@ -107,6 +125,8 @@ internal fun swarmEntrySummary(
     conversation?.takeIf { it.isNotBlank() }?.let(::add)
     if (swarm.remoteUnsupported) {
         add(Strings.tasksSwarmRemoteShort())
+    } else if (swarm.members.isEmpty() && swarm.readError.isNotBlank()) {
+        add(swarm.readError.trim())
     } else {
         if (swarm.members.isNotEmpty()) add(Strings.tasksStripSwarmCount(swarm.members.size))
         val working = if (processAlive) swarm.workingCount else 0

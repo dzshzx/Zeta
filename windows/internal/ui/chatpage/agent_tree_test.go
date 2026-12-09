@@ -300,6 +300,32 @@ func TestAgentTreeGenericTreeMode(t *testing.T) {
 	}
 }
 
+// 用过 /boost 后再发起普通子代理（及 /boost 阶段下派生孙子节点）：所有节点均在总览页可见且新普通子代理排在旧 /boost 上方。
+func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"key":"k-mix","agent_tree":{"totalNodes":4,"activeCount":1,"roots":[{"id":"dc-1","typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed"},{"id":"gen-1","typeName":"worker","role":"后续修复任务","label":"Worker-New","status":"running"}]}`)
+	f.click(t, "查看执行树")
+	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":4,"activeCount":1,"totalMessages":0,
+		"nodes":[
+			{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepInvestigator","role":"旧调查","label":"DeepInvestigator","status":"completed","steps":18,"spawnStepIndex":10,"startedAt":1000},
+			{"id":"l0-1","parentId":"dc-1","depth":2,"typeName":"DeepInvestigatorWorkerL0","role":"首轮排查","label":"L0","status":"completed","steps":50,"spawnStepIndex":2,"startedAt":1100},
+			{"id":"grand-1","parentId":"l0-1","depth":3,"typeName":"explore","role":"深层孙子检索","label":"Explore","status":"completed","steps":5,"spawnStepIndex":3,"startedAt":1200},
+			{"id":"gen-1","parentId":"s1","depth":1,"typeName":"worker","role":"后续修复任务","label":"Worker-New","status":"running","steps":3,"spawnStepIndex":60,"startedAt":5000}
+		],"messages":[]}`)
+
+	f.see(t, "多代理执行树", "总览与阶段（4）", "后续修复任务", "协调调度", "旧调查", "首轮调查", "深层孙子检索")
+	newer, ok1 := f.tt.Find("后续修复任务")
+	coord, ok2 := f.tt.Find("旧调查")
+	if !ok1 || !ok2 || newer.Y >= coord.Y {
+		t.Fatalf("后续普通子代理应排在旧 /boost 流水线上方：newer=%v coord=%v", newer, coord)
+	}
+	f.click(t, "后续修复任务")
+	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"gen-1","watch":true}` {
+		t.Fatalf("点击后续普通子代理应直达子代理详情：%v", got)
+	}
+}
+
 // TestAgentTreePreviews 在设了 ZETA_PREVIEW_DIR 时生成 4 张浅色中文真实整窗预览截图。
 func TestAgentTreePreviews(t *testing.T) {
 	dir := uitest.PreviewDir(t)
