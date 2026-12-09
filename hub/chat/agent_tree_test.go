@@ -648,17 +648,18 @@ func TestCountWorkingSwarmExcludesRoleObservers(t *testing.T) {
 	st := State{
 		Process: true,
 		Swarm: &coreapi.SwarmState{
-			WorkingCount: 1,
+			WorkingCount: 2,
 			Members: []coreapi.SwarmMember{
 				{Name: "coordinator", Role: "coordinator", Status: "working"},
 				{Name: "narrator-1", Role: "worker", Status: "working"},
 				{Name: "monitor", Role: "monitor", Status: "working"},
+				{Name: "monitor-api", Role: "worker", Status: "working", ConversationID: "c-mon-api"},
 				{Name: "alpha", Role: "worker", Status: "working", ConversationID: "c-alpha"},
 			},
 		},
 	}
-	if got := st.ActiveBackgroundCount(); got != 1 {
-		t.Fatalf("角色观察者不应计入 ActiveBackgroundCount：got=%d want=1", got)
+	if got := st.ActiveBackgroundCount(); got != 2 {
+		t.Fatalf("观察者角色应排除，但 monitor-api 常规 worker 应计入：got=%d want=2", got)
 	}
 }
 
@@ -723,5 +724,18 @@ func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
 	}
 	if AgentTreeMessageTone("delegate") != "running" || AgentTreeMessageTone("report") != "success" {
 		t.Fatalf("AgentTreeMessageTone 结果不对")
+	}
+
+	// 4. 嵌套 BoostCoordinator 不在父流水线中重复展开。
+	nested := ProjectAgentTree(coreapi.AgentTreePush{
+		SessionID: "s1",
+		Nodes: []coreapi.AgentTreeNode{
+			{ID: "dc-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "外层编码", StartedAt: 1000},
+			{ID: "dc-2", ParentID: "dc-1", Depth: 2, TypeName: "DeepCoder", Role: "内层编码", StartedAt: 2000},
+			{ID: "l0-2", ParentID: "dc-2", Depth: 3, TypeName: "DeepCoderWorkerL0", Role: "初版", StartedAt: 2100},
+		},
+	}, 1)
+	if len(nested.Pipelines) != 2 || len(nested.Pipelines[0].Rounds) != 0 || len(nested.Pipelines[1].Rounds) != 1 {
+		t.Fatalf("嵌套协调者不应混入父流水线轮次：%+v", nested.Pipelines)
 	}
 }

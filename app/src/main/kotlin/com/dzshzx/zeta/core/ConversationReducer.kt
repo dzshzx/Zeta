@@ -818,7 +818,12 @@ internal fun dedupActiveTasks(
     if (activeTasks > 0) return activeTasks
     if (!process) return tasks.count { it.running }
     val treeActive = agentTree?.activeCount ?: 0
-    val treeRootStatus = agentTree?.roots.orEmpty().associate { it.id to it.status }
+    val treeRootStatus =
+        agentTree
+            ?.roots
+            .orEmpty()
+            .filter { !it.swarm || it.hasNonSwarmChild }
+            .associate { it.id to it.status }
     val extraRunningTasks = tasks.count { task ->
         if (!task.running) return@count false
         val st = treeRootStatus[task.id] ?: task.toolUseId?.let(treeRootStatus::get)
@@ -826,8 +831,13 @@ internal fun dedupActiveTasks(
     }
     val swarmWorking = swarm?.workingCount ?: 0
     val swarmInTree =
-        if (treeActive > 0) agentTree?.roots.orEmpty().count { it.swarm && it.status == "running" }
-        else 0
+        if (treeActive > 0) {
+            agentTree?.roots.orEmpty().count {
+                it.swarm && it.hasNonSwarmChild && it.status == "running"
+            }
+        } else {
+            0
+        }
     val extraSwarmWorking = (swarmWorking - swarmInTree).coerceAtLeast(0)
     return extraRunningTasks + treeActive + extraSwarmWorking
 }

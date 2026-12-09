@@ -100,7 +100,7 @@ private fun AgentTreeEntriesGroup(
                         .joinToString(" · ")
                         .singleLine()
                 val endText = entry?.entryEndText?.ifBlank { null }
-                val endTone = entry?.let { hubEntryTone(it.entryEndTone) }
+                val endTone = entry?.let { hubBoardTone(it.entryEndTone) }
                 ListRow(
                     title = title,
                     summary = summary.ifBlank { null },
@@ -181,7 +181,10 @@ fun BackgroundTasksScreen(
     val all = scope == AllConversations
     val shown = if (all) live else live.filter { it.key == scope }
     val opened = remember { OpenedTask() }
-    val finished = shown.any { c -> extraBackgroundTasks(c).any { !it.running } }
+    val withTasks = shown.mapNotNull { c ->
+        extraBackgroundTasks(c).takeIf { it.isNotEmpty() }?.let { c to it }
+    }
+    val finished = withTasks.any { (_, list) -> list.any { !it.running } }
 
     MiuixPage(
         title = Strings.tasksTitle(),
@@ -195,7 +198,7 @@ fun BackgroundTasksScreen(
                 )
         },
     ) {
-        backgroundTaskPageItems(conversations, shown, all, opened, onOpenConversation)
+        backgroundTaskPageItems(conversations, shown, withTasks, all, opened, onOpenConversation)
     }
 
     BackgroundTaskOverlays(live, opened, onOpenConversation)
@@ -204,6 +207,7 @@ fun BackgroundTasksScreen(
 private fun LazyListScope.backgroundTaskPageItems(
     conversations: ConversationStore,
     shown: List<Conversation>,
+    withTasks: List<Pair<Conversation, List<BackgroundTask>>>,
     all: Boolean,
     opened: OpenedTask,
     onOpenConversation: (String) -> Unit,
@@ -212,9 +216,6 @@ private fun LazyListScope.backgroundTaskPageItems(
         item(key = "conversations") { ParkedConversationsGroup(onOpenConversation) }
     }
     val hasBoards = backgroundBoardEntryItems(conversations, shown, all, opened)
-    val withTasks = shown.mapNotNull { c ->
-        extraBackgroundTasks(c).takeIf { it.isNotEmpty() }?.let { c to it }
-    }
     if (withTasks.isEmpty() && !hasBoards) {
         item(key = "empty") { NoTasksGroup(gone = !all && shown.isEmpty()) }
     }
@@ -728,7 +729,7 @@ private fun agentTreeStripModel(
     onOpenAgentTree: () -> Unit,
 ): TaskStripModel {
     val entry = tree.entry
-    val tone = entry?.let { hubEntryTone(it.stripTone) } ?: StatusTone.Neutral
+    val tone = entry?.let { hubBoardTone(it.stripTone) } ?: StatusTone.Neutral
     return TaskStripModel(
         tone = tone,
         header = entry?.stripHeadline?.ifBlank { null } ?: treeDisplayTitle(tree),
@@ -868,14 +869,26 @@ private fun stripDetail(task: BackgroundTask): String {
     return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
 }
 
+private fun isTaskCoveredByBoards(task: BackgroundTask, conversation: Conversation): Boolean {
+    val id = task.id
+    val toolUseId = task.toolUseId.orEmpty()
+    val matchesId: (String) -> Boolean = { candidate ->
+        candidate.isNotEmpty() &&
+            (candidate == id || (toolUseId.isNotEmpty() && candidate == toolUseId))
+    }
+    return conversation.agentTree?.roots.orEmpty().any { matchesId(it.id) } ||
+        conversation.swarm?.members.orEmpty().any { matchesId(it.conversationId) }
+}
+
+private fun hasExtraBackgroundTasks(conversation: Conversation): Boolean =
+    conversation.tasks.list.any { !isTaskCoveredByBoards(it, conversation) }
+
 /** 侧栏「后台运行」入口当前是否可见。 */
 internal fun hasBackgroundTasksEntry(conversations: ConversationStore): Boolean {
     if (conversations.parkedConversations.isNotEmpty()) return true
     val live = conversations.liveConversations
     return live.any { c ->
-        extraBackgroundTasks(c).isNotEmpty() ||
-            c.swarm?.hasBoard == true ||
-            c.agentTree?.hasNonSwarm == true
+        hasExtraBackgroundTasks(c) || c.swarm?.hasBoard == true || c.agentTree?.hasNonSwarm == true
     }
 }
 

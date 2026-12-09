@@ -177,11 +177,15 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 // AgentTreeModeFromState 从慢变摘要无状态投影出执行树展示模式与最新的 /boost 类型：
 // 仅当最新非 swarm 顶层根属于 /boost 时返回 boost 模式，避免用过 /boost 后发起的普通子代理仍沿用 /boost 标题。
 func AgentTreeModeFromState(s *coreapi.AgentTreeState) (mode, boostKind string) {
+	return agentTreeModeFromState(s, nil)
+}
+
+func agentTreeModeFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) (mode, boostKind string) {
 	if s == nil || len(s.Roots) == 0 {
 		return AgentTreeModeTree, ""
 	}
 	for i := len(s.Roots) - 1; i >= 0; i-- {
-		if s.Roots[i].Swarm && !s.Roots[i].HasNonSwarmChild {
+		if isPureSwarmRoot(s.Roots[i], swarm) {
 			continue
 		}
 		if k := BoostKindOf(s.Roots[i].TypeName); k != "" {
@@ -443,29 +447,53 @@ func (b AgentTreeBoard) PipelineNodeIDs() map[string]bool {
 	return ids
 }
 
-// UnpipelinedNodes 返回看板节点中未归入任何 /boost 流水线的其余节点（保持原有先序与新在前顺序）。
-func (b AgentTreeBoard) UnpipelinedNodes() []AgentTreeBoardNode {
+// PartitionUnpipelined 单次扫描返回未归入任何 /boost 流水线的其余节点，以及最新顶层节点是否位于该集合中。
+func (b AgentTreeBoard) PartitionUnpipelined() (extra []AgentTreeBoardNode, extraFirst bool) {
 	if len(b.Pipelines) == 0 {
-		return b.Nodes
+		return b.Nodes, len(b.Nodes) > 0
 	}
 	covered := b.PipelineNodeIDs()
-	var out []AgentTreeBoardNode
 	for _, n := range b.Nodes {
 		if !covered[strings.TrimSpace(n.ID)] {
-			out = append(out, n)
+			extra = append(extra, n)
 		}
 	}
-	return out
+	if len(b.Nodes) > 0 && !covered[strings.TrimSpace(b.Nodes[0].ID)] {
+		extraFirst = true
+	}
+	return extra, extraFirst
 }
 
-// UnpipelinedFirst 报告最新顶层节点是否属于未归入 /boost 流水线的普通子代理；
+// UnpipelinedNodes 返回看板节点中未归入任何 /boost 流水线的其余节点（保持原有先序与新在前顺序）。
+func (b AgentTreeBoard) UnpipelinedNodes() []AgentTreeBoardNode {
+	extra, _ := b.PartitionUnpipelined()
+	return extra
+}
+
+// UnpipelinedFirst 报告最新顶层节点是否属于未归入 /boost 流水线的普通子代理（零分配短路判断）；
 // 为真时，混合总览页应把普通子代理分组排在旧 /boost 流水线上方。
 func (b AgentTreeBoard) UnpipelinedFirst() bool {
 	if len(b.Pipelines) == 0 || len(b.Nodes) == 0 {
 		return false
 	}
-	covered := b.PipelineNodeIDs()
-	return !covered[strings.TrimSpace(b.Nodes[0].ID)]
+	target := strings.TrimSpace(b.Nodes[0].ID)
+	if target == "" {
+		return true
+	}
+	for pi := range b.Pipelines {
+		pl := &b.Pipelines[pi]
+		if strings.TrimSpace(pl.Coordinator.ID) == target {
+			return false
+		}
+		for ri := range pl.Rounds {
+			for si := range pl.Rounds[ri].Stages {
+				if strings.TrimSpace(pl.Rounds[ri].Stages[si].ID) == target {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
@@ -486,32 +514,26 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 		seen[id] = true
 		out = append(out, n)
 	}
-	appendPipelines := func() {
-		for pi := range b.Pipelines {
-			pl := &b.Pipelines[pi]
-			appendNode(&pl.Coordinator)
-			for ri := range pl.Rounds {
-				stages := pl.Rounds[ri].Stages
-				for si := range stages {
-					appendNode(&stages[si])
+	if len(b.Nodes) > 0 {
+		covered := b.PipelineNodeIDs()
+		if !covered[strings.TrimSpace(b.Nodes[0].ID)] {
+			for i := range b.Nodes {
+				if !covered[strings.TrimSpace(b.Nodes[i].ID)] {
+					appendNode(&b.Nodes[i])
 				}
 			}
 		}
 	}
-	if b.UnpipelinedFirst() {
-		covered := b.PipelineNodeIDs()
-		for i := range b.Nodes {
-			if !covered[strings.TrimSpace(b.Nodes[i].ID)] {
-				appendNode(&b.Nodes[i])
+	for pi := range b.Pipelines {
+		pl := &b.Pipelines[pi]
+		appendNode(&pl.Coordinator)
+		for ri := range pl.Rounds {
+			stages := pl.Rounds[ri].Stages
+			for si := range stages {
+				appendNode(&stages[si])
 			}
 		}
-		appendPipelines()
-		for i := range b.Nodes {
-			appendNode(&b.Nodes[i])
-		}
-		return out
 	}
-	appendPipelines()
 	for i := range b.Nodes {
 		appendNode(&b.Nodes[i])
 	}
@@ -563,7 +585,7 @@ func AgentTreeEntry(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState, proces
 	if len(roots) == 0 {
 		return nil
 	}
-	mode, boostKind := AgentTreeModeFromState(s)
+	mode, boostKind := agentTreeModeFromState(s, swarm)
 	return AgentTreeEntryFromRoots(s, roots, mode, boostKind, processAlive, lang)
 }
 
@@ -752,7 +774,7 @@ func AgentTreeBoardFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmStat
 	if s == nil {
 		return AgentTreeBoard{Mode: AgentTreeModeTree, Nodes: []AgentTreeBoardNode{}, Messages: []AgentTreeBoardMessage{}}
 	}
-	mode, boostKind := AgentTreeModeFromState(s)
+	mode, boostKind := agentTreeModeFromState(s, swarm)
 	return AgentTreeBoardFromRoots(s, NonSwarmAgentTreeRoots(s, swarm), mode, boostKind, processAlive)
 }
 
@@ -1107,7 +1129,7 @@ func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {
 		if IsBoostCoordinator(n.TypeName) {
 			coords = append(coords, n)
 		}
-		if n.ParentID != "" {
+		if n.ParentID != "" && !IsBoostCoordinator(n.TypeName) {
 			childrenByParent[n.ParentID] = append(childrenByParent[n.ParentID], n)
 		}
 	}

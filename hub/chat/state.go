@@ -227,6 +227,17 @@ func (s State) HasExtraTasks() bool {
 	return false
 }
 
+// FinishedExtraTasksCount 统计 s.Tasks 中已结束且未被执行树根节点或协同工作板成员覆盖的普通任务数，无额外堆分配。
+func (s State) FinishedExtraTasksCount() int {
+	n := 0
+	for _, t := range s.Tasks {
+		if !t.Running() && !isTaskCovered(t, s.AgentTree, s.Swarm) {
+			n++
+		}
+	}
+	return n
+}
+
 func isTaskCovered(t tasks.Task, tree *coreapi.AgentTreeState, swarm *coreapi.SwarmState) bool {
 	if tree != nil {
 		for _, r := range tree.Roots {
@@ -392,17 +403,32 @@ func countWorkingSwarm(process bool, swarm *coreapi.SwarmState, treeActive int, 
 	return 0
 }
 
-// isSwarmNonWorkerMember 排除协调者与观察者角色（narrator/monitor），与 agystore.WorkingCount 口径对齐。
+// isSwarmNonWorkerMember 排除协调者与观察者角色（narrator/monitor 及 narrator-<数字>/monitor-<数字>），与 agystore.WorkingCount 口径对齐。
 func isSwarmNonWorkerMember(name, role string) bool {
 	if role != "" && role != "worker" {
 		return true
 	}
 	for _, prefix := range []string{"narrator", "monitor"} {
-		if name == prefix || strings.HasPrefix(name, prefix+"-") {
+		if name == prefix {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(name, prefix+"-"); ok && isAllASCIIDigits(rest) {
 			return true
 		}
 	}
 	return false
+}
+
+func isAllASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // ModelOption 是模型菜单里的一项：Claude Code 或 Antigravity 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。

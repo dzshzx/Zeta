@@ -50,7 +50,9 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 
 func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 	members, channels := v.filterMeta(board)
-	v.reconcileChannelFilter(channels)
+	if board.Loaded {
+		v.reconcileChannelFilter(channels)
+	}
 
 	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -146,8 +148,6 @@ func (v *swarmView) reconcileChannelFilter(channels []string) {
 }
 
 func (v *swarmView) filteredMessages(board chat.SwarmBoard) []chat.SwarmBoardMessage {
-	_, channels := v.filterMeta(board)
-	v.reconcileChannelFilter(channels)
 	if board.Rev > 0 && v.cachedFilterRev == board.Rev &&
 		v.cachedFilterMember == v.filterMember &&
 		v.cachedFilterChannel == v.filterChannel {
