@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
@@ -53,13 +54,18 @@ func (claudeHarness) Accounts(e *Env, lang string) acctrpc.Host {
 
 func (h claudeHarness) Quota(e *Env) acctrpc.QuotaBackend {
 	home := e.Tilde()
-	return acctrpc.NewQuotaBackend(
+	store := accounts.QuotaStore{Home: home}
+	b := acctrpc.NewQuotaBackend(
 		h.Name(),
-		accounts.QuotaStore{Home: home},
+		store,
 		func() string { return accounts.CurrentRelay(home) },
 		func() bool { return acctrpc.ClaudeLoginEnded(home) },
 		func(ctx context.Context) (json.RawMessage, error) { return accounts.QueryUsage(ctx, home, e.Name) },
 	)
+	b.RefreshBalance = func(ctx context.Context) (accounts.Snapshot, bool, error) {
+		return store.RefreshPrepaid(ctx, time.Now())
+	}
+	return b
 }
 
 func (claudeHarness) Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string) {

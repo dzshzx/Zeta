@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -58,6 +59,8 @@ type QuotaBackend struct {
 	LoginEnded   func() bool
 	LoginStamp   func() string
 	FetchUsage   func(context.Context) (json.RawMessage, error)
+	// RefreshBalance 另问一次余额并进已存的额度（Claude 的预付余额不在 get_usage 里）；没有时不问。changed 为真时返回现在的额度。
+	RefreshBalance func(context.Context) (accounts.Snapshot, bool, error)
 }
 
 // NewQuotaBackend 构造带登录指纹检查的额度后端。
@@ -84,6 +87,24 @@ func NewQuotaBackend(
 }
 
 func (b QuotaBackend) isLoginEnded() bool { return b.LoginEnded != nil && b.LoginEnded() }
+
+// balanceTimeout：另问余额最多等这么久，问不到就先用没有新余额的额度（quota.usage 的应答要等它）。
+const balanceTimeout = 5 * time.Second
+
+// refreshBalance 另问一次余额（RefreshBalance）；问不到只记日志。
+func (b QuotaBackend) refreshBalance(ctx context.Context) (accounts.Snapshot, bool) {
+	if b.RefreshBalance == nil {
+		return accounts.Snapshot{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, balanceTimeout)
+	defer cancel()
+	snap, changed, err := b.RefreshBalance(ctx)
+	if err != nil {
+		log.Printf("问余额（%s）：%v", b.Harness, err)
+		return accounts.Snapshot{}, false
+	}
+	return snap, changed
+}
 
 // ClaudeLoginEnded 报告这台主机在用的 Claude 登录已经结束；读不了凭据时当作没结束。
 func ClaudeLoginEnded(home string) bool {
@@ -268,6 +289,9 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 		if err != nil {
 			return nil, err
 		}
+		if withBalance, changed := b.refreshBalance(ctx); changed {
+			snap = withBalance
+		}
 		return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": fresh}, nil
 	case "quota.event":
 		snap, changed, err := b.Store.Event(info, now)
@@ -305,6 +329,8 @@ type QuotaSink struct {
 	mu        sync.Mutex
 	lastAsked time.Time
 	askedAs   string
+	// balanceBusy：后台正在补问余额，这时再来的 get_usage 不另起一个。
+	balanceBusy atomic.Bool
 }
 
 func NewQuotaSink(b QuotaBackend, changed func()) *QuotaSink {
@@ -362,8 +388,17 @@ func (q *QuotaSink) Usage(response json.RawMessage) {
 	}
 	if _, _, err := q.Backend.Store.Usage(response, q.Now()); err != nil {
 		log.Print(q.logPrefix+"（get_usage）：", err)
-	} else {
-		q.stored()
+		return
+	}
+	q.stored()
+	if q.Backend.RefreshBalance != nil && q.balanceBusy.CompareAndSwap(false, true) {
+		// 余额要联网另问，放到后台：这里是对话处理进程输出的地方，不能等。
+		go func() {
+			defer q.balanceBusy.Store(false)
+			if _, changed := q.Backend.refreshBalance(context.Background()); changed {
+				q.stored()
+			}
+		}()
 	}
 }
 

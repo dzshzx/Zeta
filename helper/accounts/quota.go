@@ -657,7 +657,7 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 	extraChanged := false
 	nextExtra := base.Extra
 	if ev.Extra != nil {
-		parsedExtra := parseExtra(ev.Extra, nil)
+		parsedExtra := carryBalance(parseExtra(ev.Extra, nil), base.Extra)
 		if !base.Extra.Equal(parsedExtra) {
 			nextExtra = parsedExtra
 			extraChanged = true

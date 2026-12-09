@@ -22,8 +22,8 @@ import (
 // 终端里的 claude 共用的，所以额度也共用，各次 serve、各个客户端读到的是同一份。按账号分开存：换了号读到的是新号的
 // （还没有就是没有），换回来还看得到上次的数。账号按 ~/.claude.json 里的登录编号认，文件名是它的哈希。
 //
-// 数是对话核心交来的：get_usage 的应答（Usage）和对话里的 rate_limit_event（Event）。读写都是小文件，可以并发调用：
-// 写先写临时文件再改名，两个同时写时后写的那份留下。
+// 数是对话核心交来的：get_usage 的应答（Usage）和对话里的 rate_limit_event（Event），预付余额另问（RefreshPrepaid）。
+// 读写都是小文件，可以并发调用：写先写临时文件再改名，两个同时写时后写的那份留下。
 type QuotaStore struct {
 	Home string
 }
@@ -34,11 +34,12 @@ const quotaDir = ".cache/zeta-quota"
 // credentialsFile 是 Claude Code 存登录令牌的文件（相对家目录）。
 const credentialsFile = ".claude/.credentials.json"
 
-// login 是在用的登录（~/.claude.json 的 oauthAccount）：登录编号和套餐展示名（Claude Code 照服务器的账号资料写的，Max 20x
-// 现在叫 Ultra，get_usage 报的订阅类型仍是 max）。没登录时都为空。只解码这两项。
+// login 是在用的登录（~/.claude.json 的 oauthAccount）：登录编号、套餐展示名（Claude Code 照服务器的账号资料写的，Max 20x
+// 现在叫 Ultra，get_usage 报的订阅类型仍是 max）和所属组织（问预付余额用）。没登录时都为空。只解码这三项。
 type login struct {
 	UUID string
 	Plan string
+	Org  string
 }
 
 func (s QuotaStore) login() (login, error) {
@@ -53,6 +54,7 @@ func (s QuotaStore) login() (login, error) {
 		OAuth *struct {
 			UUID string `json:"accountUuid"`
 			Plan string `json:"planDisplayName"`
+			Org  string `json:"organizationUuid"`
 		} `json:"oauthAccount"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
@@ -61,7 +63,7 @@ func (s QuotaStore) login() (login, error) {
 	if config.OAuth == nil {
 		return login{}, nil
 	}
-	return login{UUID: config.OAuth.UUID, Plan: config.OAuth.Plan}, nil
+	return login{UUID: config.OAuth.UUID, Plan: config.OAuth.Plan, Org: config.OAuth.Org}, nil
 }
 
 func (s QuotaStore) path(account string) string {
@@ -138,23 +140,22 @@ func hasQuotaData(s Snapshot) bool {
 // MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并，沿用被拒状态并按 now 归零过期窗口：
 //   - 新应答没有窗口而旧快照有时，窗口留着旧的、fresh 为 false（新应答带的 Extra 照样换上）；
 //   - 新应答既无窗口也无启用的 Extra 而旧快照有额度时，整份保留旧的；
-//   - 新应答未带 Extra 时只沿用旧的积分余额（积分查询偶发失败），金额型 Extra 跟着每次应答走。
+//   - 余额按 carryBalance 沿用：新应答未带 Extra 时只沿用旧的积分余额（积分查询偶发失败），金额型 Extra 跟着每次应答走，
+//     但应答里没有的预付余额留着旧的。
 func MergeUsage(prev *Snapshot, parsed Snapshot, now time.Time) (Snapshot, bool) {
 	if prev != nil {
 		if !parsed.Unavailable {
 			if len(parsed.Windows) == 0 && len(prev.Windows) > 0 {
 				kept := *prev
 				if parsed.Extra != nil {
-					kept.Extra = parsed.Extra
+					kept.Extra = carryBalance(parsed.Extra, prev.Extra)
 				}
 				return kept, false
 			}
 			if !hasQuotaData(parsed) && hasQuotaData(*prev) {
 				return *prev, false
 			}
-			if parsed.Extra == nil && prev.Extra != nil && IsCredits(prev.Extra.Currency) {
-				parsed.Extra = prev.Extra
-			}
+			parsed.Extra = carryBalance(parsed.Extra, prev.Extra)
 		}
 		parsed.Blocked, parsed.BlockedUntil = prev.Blocked, prev.BlockedUntil
 	}
