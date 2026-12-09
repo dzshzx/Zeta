@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
-# 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
+# 核对仓里没有 Python；Kotlin 按 ktfmt 排版、Go 按 gofmt 排版，Kotlin 函数认知复杂度不超过上限、文件不超过行数上限
 # （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数只许降不许升（scripts/harness-count.sh）；检查仓根 Go 模块，
 # 覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
-# tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
+# tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 与截图测试（依据见 app/build.gradle.kts 的测试任务）。
@@ -121,11 +121,6 @@ go_root=$(go env GOROOT)
 main_mod=$(go list -m)
 main_dirs=(helper tools/release tools/vdisplay client hub windows)
 main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
-unformatted=$("$go_root/bin/gofmt" -l "${main_dirs[@]}")
-if [[ -n $unformatted ]]; then
-  printf 'gate: 这些 Go 文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
-  exit 1
-fi
 gate_no_marker 'gocognit:ignore' "${main_dirs[@]/%//*.go}"
 
 # check_main_deps <目录> <系统> <允许链接的本仓目录...>：
