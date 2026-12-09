@@ -743,7 +743,7 @@
   "@composerAgyAllowAll": {
     "description": "Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。"
   },
-  "composerAgyAllowAllSummary": "只管这一个对话，不改设置",
+  "composerAgyAllowAllSummary": "仅对此对话生效，不修改设置",
   "@composerAgyAllowAllSummary": {
     "description": "「本对话全部放行」下面的副文字。"
   },
@@ -2221,7 +2221,7 @@
       }
     }
   },
-  "sidebarLookupEmpty": "该对话没有可显示的内容",
+  "sidebarLookupEmpty": "侧栏中找不到该对话（没有可显示的内容）",
   "@sidebarLookupEmpty": {
     "description": "按会话 id 打开对话、而它没有可显示的内容时的提示。"
   },
@@ -5509,15 +5509,15 @@
   "@setupSkillsShowDescription": {
     "description": "Skill 一行「更多」菜单里看说明的项。"
   },
-  "setupAgentsLoadFailed": "读取 子代理 失败",
+  "setupAgentsLoadFailed": "读取子代理失败",
   "@setupAgentsLoadFailed": {
     "description": "Subagent 页读取出错时告知框的标题。"
   },
-  "setupAgentsNew": "新建 子代理",
+  "setupAgentsNew": "新建子代理",
   "@setupAgentsNew": {
     "description": "Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。"
   },
-  "setupAgentsDeleteTitle": "删除 子代理",
+  "setupAgentsDeleteTitle": "删除子代理",
   "@setupAgentsDeleteTitle": {
     "description": "删除 Subagent 确认框的标题。"
   },
@@ -5530,7 +5530,7 @@
       }
     }
   },
-  "setupAgentsCustom": "自定义 子代理",
+  "setupAgentsCustom": "自定义子代理",
   "@setupAgentsCustom": {
     "description": "Subagent 页自定义一组的标题；读到后由 setupGroupCount 带上个数。"
   },
@@ -5538,7 +5538,7 @@
   "@setupAgentsCustomFooter": {
     "description": "Subagent 页列表下面的说明。{dir} 为 Subagent 目录，{tool} 为命令行工具简称。"
   },
-  "setupAgentsNone": "暂无自定义 子代理",
+  "setupAgentsNone": "暂无自定义子代理",
   "@setupAgentsNone": {
     "description": "Subagent 列表是空的时的一行。"
   },
@@ -5576,7 +5576,7 @@
       }
     }
   },
-  "setupAgentsEdit": "编辑 子代理",
+  "setupAgentsEdit": "编辑子代理",
   "@setupAgentsEdit": {
     "description": "编辑 Subagent 页的标题。"
   },
@@ -8375,7 +8375,7 @@
   "@settingsHostLinuxFooter": {
     "description": "手机的设备页「设备」一组下面的说明。"
   },
-  "settingsHostDefaults": "新对话默认",
+  "settingsHostDefaults": "新对话默认设置",
   "@settingsHostDefaults": {
     "description": "设备页一组的标题：新对话的默认模型、思考强度、权限模式。"
   },
@@ -9594,7 +9594,7 @@
       }
     }
   },
-  "diagStderrUnavailable": "Linux 环境不可用，无法查看对话进程的日志",
+  "diagStderrUnavailable": "该设备的环境不可用，无法查看对话进程的日志",
   "@diagStderrUnavailable": {
     "description": "Linux 环境不可用时「对话进程的错误输出」一组里的说明。"
   },
@@ -9790,7 +9790,7 @@
       }
     }
   },
-  "diagHubFooterSince": "{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计（Zeta 重启后继续累计），最近 {count} 次保留完整记录。}}",
+  "diagHubFooterSince": "{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计，Zeta 重启后不清零，最近 {count} 次保留完整记录。}}",
   "@diagHubFooterSince": {
     "description": "「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。",
     "placeholders": {
@@ -11776,7 +11776,7 @@
   "@setupAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"
   },
-  "settingsHomeBusySendMode": "回复中发新消息",
+  "settingsHomeBusySendMode": "回复中发送新消息",
   "@settingsHomeBusySendMode": {
     "description": "设置首页「通用」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。"
   },
@@ -11844,7 +11844,7 @@
   "@setupAgyProxyHttps": {
     "description": "沙箱代理 https 输入框的字段名。"
   },
-  "setupAgyProxyBypass": "不走代理的地址",
+  "setupAgyProxyBypass": "不使用代理的地址",
   "@setupAgyProxyBypass": {
     "description": "沙箱代理 noProxy 输入框的字段名：逗号隔开的主机名。"
   },
@@ -12009,7 +12009,7 @@
   "@chatArtifactsEmpty": {
     "description": "对话产物页没有任何产物时的一行。"
   },
-  "chatArtifactsOther": "不能在这里预览的文件",
+  "chatArtifactsOther": "无法在此预览的文件",
   "@chatArtifactsOther": {
     "description": "对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
   },

@@ -71,7 +71,7 @@ class AssistantRoleTest {
                 .keepsOnBoot,
         )
         assertEquals("未设置", AssistantOwner(true, dev, null, null).recognizerSummary)
-        assertEquals("是 Zeta 测试版", AssistantOwner(true, dev, null, dev).recognizerSummary)
-        assertEquals("是 Zeta 正式版", AssistantOwner(false, "com.dzshzx.zeta", null, null).summary)
+        assertEquals("Zeta 测试版", AssistantOwner(true, dev, null, dev).recognizerSummary)
+        assertEquals("Zeta 正式版", AssistantOwner(false, "com.dzshzx.zeta", null, null).summary)
     }
 }

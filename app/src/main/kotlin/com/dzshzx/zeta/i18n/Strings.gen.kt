@@ -981,7 +981,7 @@ object Strings {
     fun composerAgyAllowAll(): String = catalog.say("composerAgyAllowAll")
 
     /**
-     * 「只管这一个对话，不改设置」
+     * 「仅对此对话生效，不修改设置」
      *
      * 「本对话全部放行」下面的副文字。
      */
@@ -2885,7 +2885,7 @@ object Strings {
     fun sidebarLookupDevice(name: String): String = catalog.say("sidebarLookupDevice", mapOf("name" to name))
 
     /**
-     * 「该对话没有可显示的内容」
+     * 「侧栏中找不到该对话（没有可显示的内容）」
      *
      * 按会话 id 打开对话、而它没有可显示的内容时的提示。
      */
@@ -7155,21 +7155,21 @@ object Strings {
     fun setupSkillsShowDescription(): String = catalog.say("setupSkillsShowDescription")
 
     /**
-     * 「读取 子代理 失败」
+     * 「读取子代理失败」
      *
      * Subagent 页读取出错时告知框的标题。
      */
     fun setupAgentsLoadFailed(): String = catalog.say("setupAgentsLoadFailed")
 
     /**
-     * 「新建 子代理」
+     * 「新建子代理」
      *
      * Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。
      */
     fun setupAgentsNew(): String = catalog.say("setupAgentsNew")
 
     /**
-     * 「删除 子代理」
+     * 「删除子代理」
      *
      * 删除 Subagent 确认框的标题。
      */
@@ -7183,7 +7183,7 @@ object Strings {
     fun setupAgentsDeleteSummary(name: String): String = catalog.say("setupAgentsDeleteSummary", mapOf("name" to name))
 
     /**
-     * 「自定义 子代理」
+     * 「自定义子代理」
      *
      * Subagent 页自定义一组的标题；读到后由 setupGroupCount 带上个数。
      */
@@ -7197,7 +7197,7 @@ object Strings {
     fun setupAgentsCustomFooter(dir: String, tool: String): String = catalog.say("setupAgentsCustomFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
-     * 「暂无自定义 子代理」
+     * 「暂无自定义子代理」
      *
      * Subagent 列表是空的时的一行。
      */
@@ -7246,7 +7246,7 @@ object Strings {
     fun setupAgentsExtraKeys(keys: String): String = catalog.say("setupAgentsExtraKeys", mapOf("keys" to keys))
 
     /**
-     * 「编辑 子代理」
+     * 「编辑子代理」
      *
      * 编辑 Subagent 页的标题。
      */
@@ -11166,7 +11166,7 @@ object Strings {
     fun settingsHostLinuxFooter(): String = catalog.say("settingsHostLinuxFooter")
 
     /**
-     * 「新对话默认」
+     * 「新对话默认设置」
      *
      * 设备页一组的标题：新对话的默认模型、思考强度、权限模式。
      */
@@ -12804,7 +12804,7 @@ object Strings {
     fun diagStderrFooter(count: Int): String = catalog.say("diagStderrFooter", mapOf("count" to count))
 
     /**
-     * 「Linux 环境不可用，无法查看对话进程的日志」
+     * 「该设备的环境不可用，无法查看对话进程的日志」
      *
      * Linux 环境不可用时「对话进程的错误输出」一组里的说明。
      */
@@ -13063,7 +13063,7 @@ object Strings {
     fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
 
     /**
-     * 「{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计（Zeta 重启后继续累计），最近 {count} 次保留完整记录。}}」
+     * 「{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计，Zeta 重启后不清零，最近 {count} 次保留完整记录。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
      */
@@ -16024,7 +16024,7 @@ object Strings {
     fun setupAgyUseG1Credits(): String = catalog.say("setupAgyUseG1Credits")
 
     /**
-     * 「回复中发新消息」
+     * 「回复中发送新消息」
      *
      * 设置首页「通用」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
      */
@@ -16143,7 +16143,7 @@ object Strings {
     fun setupAgyProxyHttps(): String = catalog.say("setupAgyProxyHttps")
 
     /**
-     * 「不走代理的地址」
+     * 「不使用代理的地址」
      *
      * 沙箱代理 noProxy 输入框的字段名：逗号隔开的主机名。
      */
@@ -16423,7 +16423,7 @@ object Strings {
     fun chatArtifactsEmpty(): String = catalog.say("chatArtifactsEmpty")
 
     /**
-     * 「不能在这里预览的文件」
+     * 「无法在此预览的文件」
      *
      * 对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
      */

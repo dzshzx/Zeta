@@ -14169,13 +14169,13 @@ func (msgs Messages) ClaudecfgAgyUseG1Credits() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyUseG1Credits", nil)
 }
 
-// SettingsBusySendMode says "回复过程中发送新消息"
+// SettingsBusySendMode says "回复中发送新消息"
 // in the language the app shows.
 //
 // 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
 func SettingsBusySendMode() string { return In(i18n.Locale()).SettingsBusySendMode() }
 
-// SettingsBusySendMode says "回复过程中发送新消息"
+// SettingsBusySendMode says "回复中发送新消息"
 // in the language of msgs.
 //
 // 设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。
