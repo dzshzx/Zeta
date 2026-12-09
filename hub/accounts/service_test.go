@@ -36,6 +36,8 @@ type fakeServe struct {
 	failQuota bool
 	// loginEnded：在用的登录已经结束（loginended_test.go）。
 	loginEnded bool
+	// loginCode 是 accounts.login_code 答的新号名（login_test.go）。
+	loginCode string
 }
 
 type codeErr struct{ code, msg string }
@@ -64,6 +66,11 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		f.unknown.Name = "claude-c"
 		f.accounts = append(f.accounts, *f.unknown)
 		f.current, f.unknown = "claude-c", nil
+	case "accounts.login_start":
+		out = map[string]string{"url": "https://example.com/auth", "name": "claude-c", "id": "boot-7"}
+	case "accounts.login_cancel":
+	case "accounts.login_code":
+		out = map[string]string{"name": f.loginCode}
 	case "accounts.remove":
 		if name == f.current {
 			return nil, errors.New("claude-b 是在用的账号，未改动")

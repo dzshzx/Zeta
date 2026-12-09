@@ -259,10 +259,11 @@ class LoginFlow internal constructor(private val service: AccountService) {
         }
         if (!hubActive || patch.working != null) return
         hubActive = false
+        // 登录成没成以中枢说的为准（贴码完成或登录命令自己完成都带 loginSaved），不按本地状态推断。
         state =
             when {
                 patch.problem != null -> LoginState.Failed(patch.problem)
-                state == LoginState.Verifying -> LoginState.Done
+                patch.loginSaved != null -> LoginState.Done
                 else -> LoginState.Idle
             }
     }

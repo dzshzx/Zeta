@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -339,5 +340,47 @@ func TestFlowConcurrentStartsSerialize(t *testing.T) {
 	wg.Wait()
 	if prepares.Load() != 2 || aborts.Load() != 1 || !f.Active() {
 		t.Fatalf("prepares=%d aborts=%d active=%v, want 2, 1, true", prepares.Load(), aborts.Load(), f.Active())
+	}
+}
+
+// 登录收尾记下新号时调 OnSaved，带的 id 同 Start 结果里的 id；LastSaved 报的也是它。失败的登录不调。
+func TestFlowOnSavedReportsStartID(t *testing.T) {
+	var f Flow
+	got := make(chan Saved, 4)
+	f.OnSaved(func(s Saved) { got <- s })
+	if s := f.LastSaved(); s.ID != "" {
+		t.Fatalf("LastSaved before any login = %+v", s)
+	}
+
+	var failed loginProbe
+	if _, err := f.Start(context.Background(), failed.hooks(`printf "https://example.com/auth\n"; exit 1`),
+		Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "失败的登录中止", func() bool { return failed.aborts.Load() == 1 })
+
+	var p loginProbe
+	res, err := f.Start(WithBefore(context.Background(), "acct-a"), p.hooks(`printf "https://example.com/auth\n"; sleep 0.05`),
+		Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	id := res["id"]
+	if !strings.HasSuffix(id, "-2") || id == "-2" {
+		t.Fatalf("id = %q, want <bootID>-2", id)
+	}
+	select {
+	case s := <-got:
+		if s != (Saved{ID: id, Name: "acct-b-saved", Before: "acct-a"}) {
+			t.Fatalf("OnSaved = %+v", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("等不到 OnSaved")
+	}
+	if s := f.LastSaved(); s.ID != id || s.Name != "acct-b-saved" {
+		t.Fatalf("LastSaved = %+v", s)
+	}
+	if len(got) != 0 {
+		t.Fatalf("OnSaved 多调了 %d 次", len(got))
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
@@ -226,5 +228,58 @@ exit 0
 	wantArgs := []string{"auth", "login", "--console", "--email", "dev@example.com"}
 	if !slices.Equal(gotArgs, wantArgs) {
 		t.Fatalf("传给 claude 的参数 = %v，期望 %v", gotArgs, wantArgs)
+	}
+}
+
+// 登录收尾记下新号时：核心经 harness.WatchLogins 记一条 login 切换日志（before 是开始登录前在用的号）、
+// 通知额度推送，推送里的 login 报的是 accounts.login_start 结果里那次登录的 id。
+func TestAccountsLoginSavedNotifiesAndLogs(t *testing.T) {
+	e := accountsHome(t)
+	fakeLoginClaude(t, e)
+	t.Cleanup(e.ClaudeLogin.Cancel)
+	changed := make(chan string, 4)
+	harness.WatchLogins(e, func(h string) { changed <- h })
+
+	start := mustAccounts(t, e, "accounts.login_start", ``)
+	id, _ := start["id"].(string)
+	if id == "" {
+		t.Fatalf("开始登录的结果没有 id：%v", start)
+	}
+	if got := mustAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); got["name"] != "claude-b" {
+		t.Fatalf("登录成功：%v", got)
+	}
+	select {
+	case h := <-changed:
+		if h != "claude" {
+			t.Fatalf("通知的工具 = %q", h)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("登录收尾后没通知额度推送")
+	}
+	var last clilogin.Saved
+	for _, b := range harness.QuotaBackends(e) {
+		if b.Harness == "claude" {
+			last = b.LastLogin()
+		}
+	}
+	if last.ID != id || last.Name != "claude-b" {
+		t.Fatalf("额度推送里的登录 = %+v, want id %s claude-b", last, id)
+	}
+	w := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
+	if push := w.Snapshot("claude"); push.Login == nil || *push.Login != last {
+		t.Fatalf("额度推送 = %+v", push)
+	}
+	entries, _, err := acctlog.ReadSwitches(acctlog.DataDir(e.Home), acctlog.ToolClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logins []acctlog.SwitchEntry
+	for _, s := range entries {
+		if s.Action == "login" {
+			logins = append(logins, s)
+		}
+	}
+	if len(logins) != 1 || logins[0].Account != "claude-b" || logins[0].Before != "claude" {
+		t.Fatalf("切换日志里的登录：%+v", logins)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
@@ -41,6 +42,8 @@ type Harness interface {
 	harnessdef.Harness
 
 	Accounts(e *Env, lang string) acctrpc.Host
+	// LoginFlow 是这台主机上这种工具的添加账号登录状态机（核心里常驻一个）。
+	LoginFlow(e *Env) *clilogin.Flow
 	Quota(e *Env) acctrpc.QuotaBackend
 	Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string)
 	RelayOps(home string) claudecfg.RelayOps
@@ -263,13 +266,30 @@ func StorageProviders() []storage.Provider {
 	return out
 }
 
-// QuotaBackends 返回 e 主机上所有引擎的额度后端。
+// QuotaBackends 返回 e 主机上所有引擎的额度后端；额度推送顺带报最近一次记下了新号的登录。
 func QuotaBackends(e *Env) []acctrpc.QuotaBackend {
 	out := make([]acctrpc.QuotaBackend, 0, len(All))
 	for _, h := range All {
-		out = append(out, h.Quota(e))
+		b := h.Quota(e)
+		b.LastLogin = h.LoginFlow(e).LastSaved
+		out = append(out, b)
 	}
 	return out
+}
+
+// WatchLogins 给 e 主机上各工具的登录挂上收尾回调：记下了新号时记一条 login 切换日志，再在后台调 changed(工具名)
+// 让额度推送带上这次登录（客户端据此结束添加账号的对话框；推送慢的客户端不拖住贴码的应答）。登录命令自己完成登录、
+// 用户没贴码时同样会调到。每个 Env 只接一次（核心启动时），再接会换掉上一次的回调。
+func WatchLogins(e *Env, changed func(harness string)) {
+	for _, h := range All {
+		name := h.Name()
+		h.LoginFlow(e).OnSaved(func(s clilogin.Saved) {
+			acctrpc.RecordLoginSaved(e.Tilde(), name, s.Name, s.Before)
+			if changed != nil {
+				go changed(name)
+			}
+		})
+	}
 }
 
 // AccountsResolver 构造绑定到 e 的账号/额度解析器。

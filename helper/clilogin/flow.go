@@ -5,10 +5,13 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -95,9 +98,60 @@ type Flow struct {
 	// last 是拿到授权网址的最近一次登录（结束后仍留着）：Cancel 等它收尾做完；
 	// 用户在登录已经自己完成后才贴回授权码时按它的结果答。
 	last *loginRun
+	// seq 给每个拿到授权网址的登录编号（Start 结果里的 id 是 bootID 加它）；saved 是最近一次收尾记下了新号的登录。
+	seq   uint64
+	saved Saved
+	// onSaved 在登录收尾记下新号后调用（见 OnSaved）。
+	onSaved func(Saved)
+}
+
+// Saved 是一次收尾记下了新号的登录：ID 是 Start 结果里的 id，Name 是记下的账号名，Before 是开始登录时
+// 调用方经 WithBefore 交来的登录前在用的号（不推给客户端）。ID 为空时表示还没有过。
+type Saved struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Before string `json:"-"`
+}
+
+// bootID 是这个进程启动时随机取的前缀：登录编号带上它，核心重启后从 1 数起的编号不会和重启前的撞上。
+var bootID = func() string {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}()
+
+type beforeKey struct{}
+
+// WithBefore 把开始登录前在用的号放进 Start 的 ctx，收尾记下新号时随 Saved.Before 交给 OnSaved。
+func WithBefore(ctx context.Context, before string) context.Context {
+	return context.WithValue(ctx, beforeKey{}, before)
+}
+
+// OnSaved 设置登录收尾记下新号后要做的事（记切换日志、推送账号变化等），在收尾的 goroutine 里、
+// 答复贴码之前同步调用，耗时的事要自己放到后台。不论登录是用户贴回授权码完成的，还是登录命令自己完成的，
+// 都会调到。只有一个回调位，再设会换掉上一个。
+func (f *Flow) OnSaved(fn func(Saved)) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	f.onSaved = fn
+	f.mu.Unlock()
+}
+
+// LastSaved 返回最近一次收尾记下了新号的登录；还没有过时 ID 为空。
+func (f *Flow) LastSaved() Saved {
+	if f == nil {
+		return Saved{}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved
 }
 
 type loginRun struct {
+	id         string // 拿到授权网址时编的号
+	before     string // 开始登录时调用方交来的登录前在用的号（WithBefore）
 	name       string
 	hooks      Hooks
 	timeouts   Timeouts
@@ -130,7 +184,8 @@ func (f *Flow) Active() bool {
 	return f.cur != nil
 }
 
-// Start 取消上一个登录并等它收尾做完、执行 Prepare 并启动登录进程等待授权网址，返回 {url, name}。
+// Start 取消上一个登录并等它收尾做完、执行 Prepare 并启动登录进程等待授权网址，返回 {url, name, id}：
+// id 是这次登录的编号，收尾记下新号后 LastSaved 报的就是它。
 func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[string]string, error) {
 	f.starting.Lock()
 	defer f.starting.Unlock()
@@ -153,11 +208,14 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	select {
 	case u := <-run.url:
 		f.mu.Lock()
+		f.seq++
+		run.id = bootID + "-" + strconv.FormatUint(f.seq, 10)
+		run.before, _ = ctx.Value(beforeKey{}).(string)
 		f.cur, f.last = run, run
 		run.life = time.AfterFunc(timeouts.Life, func() { f.stop(run) })
 		f.mu.Unlock()
 		go f.watch(run)
-		return map[string]string{"url": u, "name": name}, nil
+		return map[string]string{"url": u, "name": name, "id": run.id}, nil
 	case <-run.done:
 		run.abort()
 		return nil, run.failure(locales.Err("errLoginNoURL"))
@@ -195,6 +253,15 @@ func (f *Flow) watch(run *loginRun) {
 	}
 	if run.err != nil {
 		run.abort()
+		return
+	}
+	saved := Saved{ID: run.id, Name: run.saved, Before: run.before}
+	f.mu.Lock()
+	f.saved = saved
+	onSaved := f.onSaved
+	f.mu.Unlock()
+	if onSaved != nil {
+		onSaved(saved)
 	}
 }
 

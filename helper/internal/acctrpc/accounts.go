@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -58,7 +59,9 @@ type QuotaBackend struct {
 	CurrentRelay func() string
 	LoginEnded   func() bool
 	LoginStamp   func() string
-	FetchUsage   func(context.Context) (json.RawMessage, error)
+	// LastLogin 报最近一次收尾记下了新号的登录，进额度推送（QuotaPush.Login）；可以为 nil。
+	LastLogin  func() clilogin.Saved
+	FetchUsage func(context.Context) (json.RawMessage, error)
 	// RefreshBalance 另问一次余额并进已存的额度（Claude 的预付余额不在 get_usage 里）；没有时不问。changed 为真时返回现在的额度。
 	RefreshBalance func(context.Context) (accounts.Snapshot, bool, error)
 }
@@ -160,7 +163,7 @@ func dispatchAccounts(ctx context.Context, home, method string, p accountsParams
 	)
 	if home != "" {
 		switch method {
-		case "accounts.switch", "accounts.save", "accounts.login_code":
+		case "accounts.switch", "accounts.save", "accounts.login_start":
 			beforeName, _, _ = CurrentAccount(home, p.Harness)
 		}
 	}
@@ -179,7 +182,7 @@ func dispatchAccounts(ctx context.Context, home, method string, p accountsParams
 		name, err = h.PrepareLogin(ctx)
 		result = map[string]string{"name": name}
 	case "accounts.login_start":
-		result, err = h.LoginStart(ctx)
+		result, err = h.LoginStart(clilogin.WithBefore(ctx, beforeName))
 	case "accounts.login_code":
 		result, err = h.LoginSubmit(ctx, p.Code)
 	case "accounts.login_cancel":
@@ -213,6 +216,21 @@ func dispatchAccounts(ctx context.Context, home, method string, p accountsParams
 	return result, nil
 }
 
+// RecordLoginSaved 在登录收尾记下新号 name 后记一条 login 切换日志，before 是开始这次登录前在用的号。
+// 不论登录是用户贴回授权码完成的，还是登录命令自己完成的，都由登录状态机的收尾回调调到这里（harness.WatchLogins）。
+func RecordLoginSaved(home, harness, name, before string) {
+	if home != "" && name != "" {
+		recordSwitchLogged(home, harness, name, before, "login")
+	}
+}
+
+// recordSwitchLogged 记一条切换日志，记不下只写进核心日志。
+func recordSwitchLogged(home, harness, target, before, action string) {
+	if err := RecordSwitch(home, harness, target, before, action, time.Now()); err != nil {
+		log.Printf("记录账号切换日志失败（%s/%s）：%v", NormalizeTool(harness), action, err)
+	}
+}
+
 func recordAccountRPC(home, method string, p accountsParams, result any, beforeName string) {
 	var action, target string
 	switch method {
@@ -222,21 +240,11 @@ func recordAccountRPC(home, method string, p accountsParams, result any, beforeN
 		if m, ok := result.(map[string]string); ok && m["name"] != "" {
 			action, target = "save", m["name"]
 		}
-	case "accounts.login_code":
-		if m, ok := result.(map[string]string); ok && m["name"] != "" {
-			action, target = "login", m["name"]
-		} else if m, ok := result.(map[string]any); ok {
-			if name, _ := m["name"].(string); name != "" {
-				action, target = "login", name
-			}
-		}
 	}
 	if action == "" {
 		return
 	}
-	if err := RecordSwitch(home, p.Harness, target, beforeName, action, time.Now()); err != nil {
-		log.Printf("记录账号切换日志失败（%s/%s）：%v", NormalizeTool(p.Harness), action, err)
-	}
+	recordSwitchLogged(home, p.Harness, target, beforeName, action)
 }
 
 func accountsError(err error) error {

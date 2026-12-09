@@ -208,7 +208,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `accounts.save` | | 在用的登录还没记过（在终端里登录了新号）时给它起个空闲的名字记下，`result` 是 `{name}`；在用的是记过的号、切换记录却指着别的账号名（登录时登回了记过的号，比如重新登录失效的号）时把切换记录改回这个号的名字、删掉它登录前存下的旧存档，`name` 是它原来的名字 |
 | `accounts.prepare_login` | | 登录另一个号之前：起好新号的名字，把在用的号存档并退出登录，`result` 是 `{name}`；之后的登录（`claude auth login`）由调用方自己跑，登录后的新号由核心的账号逻辑（`helper/claudeswitch` / `helper/accounts`；终端子命令为 `zeta-helper switch`）记成这个名字。手机版和桌面版都用 `accounts.login_start`，这个方法留给自己跑登录命令的调用方（`helper/tests/contract/quota` 就这样用：真的 `claude auth login` 会打开浏览器） |
 | `accounts.remove` | `name` | 删掉一个不在用的号在这台主机上的存档与记录（服务端仍是登录状态） |
-| `accounts.login_start` | | 在这台主机上登录一个新号：先同 `accounts.prepare_login` 把在用的号存档并退出登录，再起对应 CLI 登录流程（登录 shell 的环境），`result` 是 `{url, name}`：授权网址和登录后新号的名字（没登录过时 `name` 为空）。客户端打开网址、让用户把授权码或回调网址贴回来。账号页上在用的号登录已失效时的「重新登录」走的也是它：失效的号照常存档，同一个号登回来时 `accounts.login_code` 记下新号用的是 `accounts.save` 的做法，仍记在原来的名字下。核心里同时只有一个登录，再开始时结束上一个；15 分钟没交成授权码就结束它。登录命令不等授权码自己完成了登录（浏览器把回调直接送到了主机上的登录命令，如 WSL 镜像网络下的 `codex login`）时，核心同样记下新号，之后再交 `accounts.login_code` 答这次的 `{name}` |
+| `accounts.login_start` | | 在这台主机上登录一个新号：先同 `accounts.prepare_login` 把在用的号存档并退出登录，再起对应 CLI 登录流程（登录 shell 的环境），`result` 是 `{url, name, id}`：授权网址、登录后新号的名字（没登录过时 `name` 为空）和这次登录的编号（额度推送的 `login` 报到这个编号时，登录已经完成）。客户端打开网址、让用户把授权码或回调网址贴回来。账号页上在用的号登录已失效时的「重新登录」走的也是它：失效的号照常存档，同一个号登回来时 `accounts.login_code` 记下新号用的是 `accounts.save` 的做法，仍记在原来的名字下。核心里同时只有一个登录，再开始时结束上一个；15 分钟没交成授权码就结束它。登录命令不等授权码自己完成了登录（浏览器把回调直接送到了主机上的登录命令，如 WSL 镜像网络下的 `codex login`）时，核心同样记下新号，之后再交 `accounts.login_code` 答这次的 `{name}`（一次登录的结果只答一次），并推一行额度（`quota.snapshot` 的 `login`，见下），中枢据此结束添加账号的对话框。登录收尾记下新号时，核心往账号切换日志记一条 `login`，`before` 是开始登录前在用的号（`harness.WatchLogins`） |
 | `accounts.login_code` | `code` | 把授权码交给在等的登录命令，最多等 1 分钟。成功时记下新号（同 `accounts.save`），`result` 是 `{name}`。出错时 `code` 为 `login_incomplete`：授权码不完整（少了 `#` 和后半段），登录还在等，改了再交；`no_login`：没有在等的登录（没开始、取消了、超时），要重新开始；不带 `code` 的（码没被接受、登录命令出错）登录已经结束，也要重新开始 |
 | `accounts.login_cancel` | | 结束正在进行的登录，没有时什么也不做。在用的号已经存档，换号能换回去 |
 | `accounts.logout` | | 退出这台主机上在用的登录：Claude Code 在登录 shell 里跑 `claude auth logout`；Antigravity 与 Codex 删掉在用的凭据、撤下在用的中转并恢复中转前的设置（等它的对话进程都闲下来）。手机版本机环境页的「退出登录」经中枢的同名方法用它（做完中枢重读账号与额度） |
@@ -226,7 +226,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 三条路进来的数（`accounts.QuotaStore` 与 `slotstore.QuotaStore` 的 `Event`、`Usage`）也都交给 `helper/reading` 包，在进程内记进那台主机上的数据目录（`~/.local/share/agent-usage`，按工具与账号分文件，读数有变化才追加一行）：`zeta-helper usage`（`helper/usagestats`）统计各工具与各账号的用量和订阅等值美元，靠这些带精度步长的读数估算周期总额度。记不下只写日志，不影响这边的额度。
 
-要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude`、`agy` 与 `codex` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy"|"codex","snapshot":…,"relay":…,"loginEnded":…}`（同 `quota.get` 的结果），之后这个核心存了新的数或换了号时，存着的额度（连同 `updatedAt`）和上次推的不一样就再推一行。别的包的核心、终端里的 `zeta-helper switch` 改的推不到，只读一次的用 `quota.get`。
+要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude`、`agy` 与 `codex` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy"|"codex","snapshot":…,"relay":…,"loginEnded":…,"login":…}`（同 `quota.get` 的结果，另带 `login`），之后这个核心存了新的数、换了号或登录收尾记下了新号时，推的内容（存着的额度连同 `updatedAt`、`login`）和上次推的不一样就再推一行。`login` 是这个核心里这种工具最近一次收尾记下了新号的登录 `{id, name}`（`id` 同 `accounts.login_start` 结果里的 `id`），还没有过时省略：登录命令自己完成了登录（浏览器把回调直接送到了主机上的登录命令）时，客户端靠它得知，不必等用户贴码；旧核心不给 `id`，客户端照旧等用户贴码。别的包的核心、终端里的 `zeta-helper switch` 改的推不到，只读一次的用 `quota.get`。
 
 | 方法 | 参数 | 做什么 |
 |---|---|---|

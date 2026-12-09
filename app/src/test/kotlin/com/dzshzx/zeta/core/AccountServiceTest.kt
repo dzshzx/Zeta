@@ -198,6 +198,37 @@ class AccountServiceTest {
     }
 
     @Test
+    fun loginOutcomeFollowsHubLoginSaved() {
+        val waiting =
+            encodeAccounts(
+                AccountsWire(
+                    loaded = true,
+                    login = AccountLoginWire(url = "https://auth.openai.com/oauth/authorize?x=1"),
+                ),
+            )
+        accountsReply = waiting
+        login.start()
+        flush()
+        assertTrue(login.state is LoginState.WaitingCode)
+
+        // 登录没了、中枢没说记下了哪个号：不算登录成功
+        accountsReply = encodeAccounts(AccountsWire(loaded = true))
+        service.refresh()
+        flush()
+        assertEquals(LoginState.Idle, login.state)
+
+        // 登录命令自己完成了登录：中枢结束登录并说记下了新号
+        accountsReply = waiting
+        login.start()
+        flush()
+        accountsReply = encodeAccounts(AccountsWire(loaded = true, loginSaved = "codex-b"))
+        service.refresh()
+        flush()
+        assertEquals(LoginState.Done, login.state)
+        assertEquals(0, transport.calls("accounts.cancel").size)
+    }
+
+    @Test
     fun relayActionsDelegateToBridge() {
         val draft = RelayDraft(name = "gw", baseUrl = "https://relay.example.com", key = "sk-test")
         accountsReply =

@@ -196,10 +196,12 @@ const (
 	CodeNoLogin         = "no_login"         // 没有在等的登录：重新开始
 )
 
-// LoginStart 是开始登录的结果：授权网址，和登录后新号会记成的名字（没登录过时为空）。
+// LoginStart 是开始登录的结果：授权网址，和登录后新号会记成的名字（没登录过时为空）；ID 是这次登录的编号，
+// 额度推送的 Login 报到它时登录已经完成（旧核心不给，为空）。
 type LoginStart struct {
 	URL  string `json:"url"`
 	Name string `json:"name"`
+	ID   string `json:"id,omitempty"`
 }
 
 // LoginStart 把在用的号存档并退出登录，在主机上起 claude auth login，返回授权网址（accounts.login_start）。
@@ -431,6 +433,19 @@ type QuotaState struct {
 	Snapshot   *QuotaSnapshot `json:"snapshot"`
 	Relay      string         `json:"relay"`
 	LoginEnded bool           `json:"loginEnded"`
+	// Login 是最近一次收尾记下了新号的登录（只在额度推送里有）：ID 同 LoginStart.ID。
+	Login *SavedLogin `json:"login,omitempty"`
+}
+
+// SavedLogin 是一次收尾记下了新号的登录。
+type SavedLogin struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Is 报告这是不是编号为 id（LoginStart.ID）的那次登录；id 为空（旧核心）时不是。
+func (l *SavedLogin) Is(id string) bool {
+	return l != nil && id != "" && l.ID == id
 }
 
 // Subscribed 是在用订阅账号（不是中转）：只有这时才有订阅额度一节（登录失效时这一节只说「登录已失效」）。

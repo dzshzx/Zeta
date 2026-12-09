@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/core"
 )
 
@@ -26,13 +27,15 @@ type quotaBucket struct {
 	last    []byte
 }
 
-// QuotaPush 是推给订阅的客户端的一行。
+// QuotaPush 是推给订阅的客户端的一行。Login 是最近一次收尾记下了新号的登录（id 同 accounts.login_start
+// 结果里的 id），还没有过时省略：客户端看到自己开始的那次登录在这里，就知道登录已经完成，不必等用户贴码。
 type QuotaPush struct {
 	Type       string             `json:"type"`
 	Harness    string             `json:"harness"`
 	Snapshot   *accounts.Snapshot `json:"snapshot"`
 	Relay      string             `json:"relay"`
 	LoginEnded bool               `json:"loginEnded"`
+	Login      *clilogin.Saved    `json:"login,omitempty"`
 }
 
 // NewQuotaWatch 为各引擎构造额度推送监听器；resolve 将输入 harness 名规范化为桶键。
@@ -50,6 +53,11 @@ func newQuotaBucket(b QuotaBackend) *quotaBucket {
 		clients: map[*core.Client]bool{},
 		read: func() (QuotaPush, error) {
 			push := QuotaPush{Type: "quota.snapshot", Harness: b.Harness}
+			if b.LastLogin != nil {
+				if s := b.LastLogin(); s.ID != "" {
+					push.Login = &s
+				}
+			}
 			if push.Relay = b.CurrentRelay(); push.Relay != "" {
 				return push, nil
 			}
