@@ -39,6 +39,8 @@ type fakeServe struct {
 	// loginCode 是 accounts.login_code 答的新号名（login_test.go）；loginIncomplete 为真时答「码不完整」。
 	loginCode       string
 	loginIncomplete bool
+	// loginErr 不为空时 accounts.login_code 答这个错（如中枢先等到时限）。
+	loginErr error
 }
 
 type codeErr struct{ code, msg string }
@@ -73,6 +75,9 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 	case "accounts.login_code":
 		if f.loginIncomplete {
 			return nil, codeErr{coreapi.CodeLoginIncomplete, "授权码不完整"}
+		}
+		if f.loginErr != nil {
+			return nil, f.loginErr
 		}
 		out = map[string]string{"name": f.loginCode}
 	case "accounts.remove":

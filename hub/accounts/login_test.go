@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -88,4 +89,57 @@ func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 	if f.svc.LoginSaved() != "claude-c" {
 		t.Fatalf("saved = %q", f.svc.LoginSaved())
 	}
+}
+
+// hostHasC 让主机上已经存下并切到 claude-c（核心收尾保存完的样子）。
+func hostHasC(f *fixture) {
+	f.serve.mu.Lock()
+	f.serve.accounts = append(f.serve.accounts, accountC)
+	f.serve.current = "claude-c"
+	f.serve.mu.Unlock()
+}
+
+// 取消时登录命令其实已自己完成、核心正在保存：取消不等保存完，之后推来的这次登录照样当成功收尾，账号重读。
+func TestLoginSavedPushAfterCancel(t *testing.T) {
+	f := newFixture()
+	startLogin(t, f)
+	f.svc.CancelLogin()
+	f.loop.until(t, "取消发出", func() bool { return f.serve.called("accounts.login_cancel") })
+	hostHasC(f)
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.loop.until(t, "读到新号", func() bool {
+		return f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+	})
+}
+
+// 交码等到时限先报了失败，核心随后才保存完：推来的这次登录改说成功，错误清掉，账号重读。
+func TestLoginSavedPushAfterCodeTimeout(t *testing.T) {
+	f := newFixture()
+	startLogin(t, f)
+	f.serve.mu.Lock()
+	f.serve.loginErr = context.DeadlineExceeded
+	f.serve.mu.Unlock()
+	f.svc.SubmitCode("good#code")
+	f.loop.until(t, "交码报失败", func() bool { return f.svc.Working() == "" && f.svc.Problem() != "" })
+	hostHasC(f)
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.loop.until(t, "改说成功", func() bool {
+		return f.svc.Working() == "" && f.svc.Problem() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+	})
+}
+
+// 开始登录还没收尾（拿到网址、账号还在重读）时推来这次登录：先记着，收尾后再认，登录照样结束。
+func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
+	f := newFixture()
+	f.svc.StartLogin()
+	f.loop.until(t, "拿到授权网址", func() bool { _, ok := f.svc.Login(); return ok })
+	if f.svc.Working() == "" {
+		t.Fatal("测试前提：开始登录还没收尾")
+	}
+	hostHasC(f)
+	f.quota.ApplyState(coreapi.QuotaState{Login: &coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"}})
+	f.loop.until(t, "登录结束并读到新号", func() bool {
+		_, logging := f.svc.Login()
+		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+	})
 }

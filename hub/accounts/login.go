@@ -41,7 +41,7 @@ func (s *Service) StartLogin() {
 	s.change(locales.AccountsPreparingLogin, func(ctx context.Context) error {
 		start, err := s.core.LoginStart(ctx)
 		if err == nil {
-			s.loop.Post(func() { s.login = &Login{URL: start.URL, id: start.ID} })
+			s.loop.Post(func() { s.login, s.ended = &Login{URL: start.URL, id: start.ID}, "" })
 		}
 		return err
 	})
@@ -72,21 +72,21 @@ func (s *Service) SubmitCode(code string) {
 			s.loop.Post(func() {
 				s.working, l.Notice = nil, err
 				// 交码的这会儿登录命令可能已经自己完成了登录（推送因为在交码被搁下）
-				if p := s.pushed; p != nil {
-					s.loginSaved(*p)
-				}
+				s.claimPushed()
 			})
 			return
 		}
+		switched := err == nil
 		s.loop.Post(func() {
 			if s.login == l {
 				s.login = nil
-				if err == nil {
+				if switched {
 					s.saved = name
+				} else {
+					s.ended = l.id
 				}
 			}
 		})
-		switched := err == nil
 		if err != nil {
 			err = locales.Wrap(err, locales.AccountsLoginFailed)
 		}
@@ -99,7 +99,7 @@ func (s *Service) CancelLogin() {
 	if s.login == nil {
 		return
 	}
-	s.login = nil
+	s.login, s.ended = nil, s.login.id
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -111,15 +111,28 @@ func (s *Service) CancelLogin() {
 // LoginSaved 是刚结束的那次登录记下的新号名：贴码完成或登录命令自己完成时有，界面据此说登录成功；没有时为空。
 func (s *Service) LoginSaved() string { return s.saved }
 
-// loginSaved 收下额度推送里报的「记下了新号的登录」（界面线程上）：是本客户端正在进行的那次、用户没在交码时，
-// 登录已在主机上完成（登录命令自己完成了登录），结束这次登录，账号和额度重读。用户正在交码时交给 SubmitCode 收尾
-// （交码答「码不完整」时 SubmitCode 再拿 pushed 认一次）。
+// loginSaved 收下额度推送里报的「记下了新号的登录」（界面线程上），能认就认（claimPushed）。
 func (s *Service) loginSaved(l coreapi.SavedLogin) {
 	s.pushed = &l
-	if s.login == nil || s.login.id == "" || l.ID != s.login.id || s.working != nil {
+	s.claimPushed()
+}
+
+// claimPushed 认 pushed（界面线程上）：报的是本客户端正在进行的那次，或刚没等到新号就结束的那次（ended），
+// 登录已在主机上完成，结束这次登录、说登录成功，账号和额度重读。正在做别的事（含交码）时先不认，
+// 那件事收尾（finish、交码答「码不完整」）后再认一次。
+func (s *Service) claimPushed() {
+	p := s.pushed
+	if p == nil || p.ID == "" || s.working != nil {
 		return
 	}
-	s.login, s.saved = nil, l.Name
+	switch {
+	case s.login != nil && s.login.id == p.ID:
+		s.login = nil
+	case s.login == nil && s.ended == p.ID:
+	default:
+		return
+	}
+	s.ended, s.saved = "", p.Name
 	s.problem, s.working = nil, locales.AccountsLoggingIn
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
