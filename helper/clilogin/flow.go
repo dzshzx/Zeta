@@ -70,7 +70,7 @@ type Hooks struct {
 	ValidateCode func(code string) error
 	// Deliver 把用户提交的授权码交给登录进程，authURL 是本次登录给出的授权网址；nil 时写入登录进程标准输入。
 	// 返回 Problem 时原样交给客户端、登录进程继续等；返回其他错误按登录进程已退出处理。
-	Deliver func(authURL, code string) error
+	Deliver func(ctx context.Context, authURL, code string) error
 	// ExtractURL 从输出文本里提取授权网址；nil 时按默认 https://\S+ 匹配。
 	ExtractURL func(text string) string
 	// ScanStderrURL 为真时也从标准错误里提取授权网址。
@@ -171,7 +171,7 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 	for len(run.complaints) > 0 {
 		<-run.complaints
 	}
-	if err := run.deliver(code); err != nil {
+	if err := run.deliver(ctx, code); err != nil {
 		var p Problem
 		if errors.As(err, &p) {
 			return nil, p
@@ -347,9 +347,9 @@ func (r *loginRun) trySendURL(text string) bool {
 	return true
 }
 
-func (r *loginRun) deliver(code string) error {
+func (r *loginRun) deliver(ctx context.Context, code string) error {
 	if r.hooks.Deliver != nil {
-		return r.hooks.Deliver(r.authURL, code)
+		return r.hooks.Deliver(ctx, r.authURL, code)
 	}
 	_, err := io.WriteString(r.stdin, code+"\n")
 	return err

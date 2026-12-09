@@ -178,7 +178,7 @@ var callbackClient = &http.Client{
 
 // deliverCallback 把用户贴回的回调网址或授权码转给本机 codex login 的回调服务。
 // 回调地址与缺省的 state 取自本次授权网址，不用贴回网址里的主机，只转发其中的 code 与 state。
-func deliverCallback(authURL, input string) error {
+func deliverCallback(ctx context.Context, authURL, input string) error {
 	auth, err := url.Parse(authURL)
 	if err != nil {
 		return err
@@ -202,7 +202,11 @@ func deliverCallback(authURL, input string) error {
 		code, state = q.Get("code"), cmp.Or(q.Get("state"), state)
 	}
 	target := redirect + "?" + url.Values{"code": {code}, "state": {state}}.Encode()
-	resp, err := callbackClient.Get(target)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := callbackClient.Do(req)
 	if err != nil {
 		return err
 	}
