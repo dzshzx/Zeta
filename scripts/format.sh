@@ -87,6 +87,28 @@ if [ "$CHECK" -eq 1 ] && ! unused_excludes "${EXCLUDE[@]}" "${LINT_EXCLUDE[@]}";
   exit 1
 fi
 
+# repo_conventions：各仓共用的两条约定，--check 时查，看受跟踪与未被忽略的新文件。
+# - 仓根的项目规则只放 AGENTS.md，不放 CLAUDE.md：三家宿主都读 AGENTS.md（Claude Code 经内置插件），两份并存会分叉。
+# - eslint 配置都设 linterOptions.noInlineConfig: true：放宽只写在配置文件里、带原因，行内 eslint-disable 不认。
+repo_conventions() {
+  local f status=0
+  if [ -n "$(git ls-files --cached --others --exclude-standard -- CLAUDE.md)" ]; then
+    echo "format: 仓根有 CLAUDE.md；项目规则只放 AGENTS.md，把内容并进去后删掉 CLAUDE.md" >&2
+    status=1
+  fi
+  while IFS= read -r f; do
+    case ${f##*/} in eslint.config.*) ;; *) continue ;; esac
+    if ! grep -Eq 'noInlineConfig:[[:space:]]*true' -- "$f"; then
+      echo "format: $f 要在 linterOptions 里设 noInlineConfig: true，放宽只写在配置里" >&2
+      status=1
+    fi
+  done < <(git ls-files --cached --others --exclude-standard -- '*eslint.config.*' | sort -u)
+  return "$status"
+}
+if [ "$CHECK" -eq 1 ] && ! repo_conventions; then
+  exit 1
+fi
+
 # chezmoi 源文件名去掉属性前缀后的目标名写进 TARGET，例如 private_dot_zshrc → .zshrc、executable_foo.sh → foo.sh。
 chezmoi_target() {
   local b=$1 prev=
