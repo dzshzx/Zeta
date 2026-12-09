@@ -9,8 +9,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -135,11 +137,22 @@ private fun ConversationList(
                 }
             }
         }
-    val turnActivity = conversation.turnActivity
-    val waitingText = turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
+    val activityProminent by
+        remember(conversation) { derivedStateOf { conversation.turnActivity?.prominent == true } }
+    val waitingText by
+        remember(conversation) {
+            derivedStateOf {
+                conversation.turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
+            }
+        }
     val statusText =
-        conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) } ?: waitingText
-    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText, turnActivity)
+        conversation.status
+            ?: idleSeconds?.let { sec ->
+                val waited = Strings.chatWaitedSeconds(sec)
+                if (waitingText != null) "$waitingText · $waited" else waited
+            }
+            ?: waitingText
+    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText, activityProminent)
     val pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
     LazyColumn(
         state = listState,
@@ -173,10 +186,10 @@ private fun showsWaiting(
     conversation: Conversation,
     last: ChatItem?,
     statusText: String?,
-    turnActivity: com.dzshzx.zeta.core.conv.TurnActivity?,
+    activityProminent: Boolean,
 ): Boolean {
     if (!conversation.busy || conversation.pending != null) return false
-    if (turnActivity?.prominent == true) return false
+    if (activityProminent) return false
     if (statusText != null) return true
     val producing =
         (last is AnswerItem && last.streaming) ||

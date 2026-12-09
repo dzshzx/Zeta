@@ -250,7 +250,7 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 			nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
 			return c.buildChat(ch, isFG, nil, allChatFields, true, locale), true
 		}
-		u := ch.Conv.ReadSince(0, 0, true)
+		u := ch.Conv.ReadSinceIn(0, 0, true, locale)
 		nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
 		return c.buildChat(ch, isFG, &u, allChatFields, true, locale), true
 	}
@@ -273,8 +273,8 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		}
 	}
 
-	// 轮次结局不进状态（回合结束经 Config.Event 推），轮次游标给最大值，ReadSince 不读轮次
-	u := ch.Conv.ReadSince(prevCC.ItemSeq, math.MaxUint64, false)
+	// 轮次结局不进状态（回合结束经 Config.Event 推），轮次游标给最大值，ReadSinceIn 不读轮次
+	u := ch.Conv.ReadSinceIn(prevCC.ItemSeq, math.MaxUint64, false, locale)
 	nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
 
 	mask := convFieldMask(ch, prevCC, u, isFG, wasFG, env)
@@ -364,7 +364,7 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 			st.Conversations = append(st.Conversations, c.buildChat(ch, isFG, nil, allChatFields, true, locale))
 			continue
 		}
-		u := ch.Conv.ReadSince(0, 0, true)
+		u := ch.Conv.ReadSinceIn(0, 0, true, locale)
 		if cursors != nil {
 			cursors[ch.ConvID] = convCursorFromUpdate(ch.Conv.Gen(), ch.MetaRev, connProb, u)
 		}

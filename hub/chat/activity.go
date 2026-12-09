@@ -39,6 +39,7 @@ const (
 // TurnActivity 是跨端共用的当前轮次占用原因摘要（桌面版直接读取，手机版经 hub/mobile 下发）。
 type TurnActivity struct {
 	Kind      TurnActivityKind   `json:"kind,omitempty"`
+	Prominent bool               `json:"prominent,omitempty"`
 	Text      string             `json:"text,omitempty"`
 	QueueNote string             `json:"queue_note,omitempty"`
 	StartedAt int64              `json:"started_at,omitempty"`
@@ -46,9 +47,8 @@ type TurnActivity struct {
 	Target    TurnActivityTarget `json:"target,omitempty"`
 }
 
-// Prominent 报告此状态是否需要以高亮条带强调（非普通流式出字或短暂等待首字）。
-func (a TurnActivity) Prominent() bool {
-	switch a.Kind {
+func isProminentTurnKind(k TurnActivityKind) bool {
+	switch k {
 	case TurnPrompt, TurnSystem, TurnTool, TurnThinking, TurnSubagent, TurnBackground:
 		return true
 	}
@@ -57,6 +57,12 @@ func (a TurnActivity) Prominent() bool {
 
 // TurnActivity 基于对话状态与条目列表，按优先级算出当前轮次正在被什么占用。
 func (s State) TurnActivity(list []items.Item, locale string) TurnActivity {
+	act := s.computeTurnActivity(list, locale)
+	act.Prominent = isProminentTurnKind(act.Kind)
+	return act
+}
+
+func (s State) computeTurnActivity(list []items.Item, locale string) TurnActivity {
 	if !s.Busy {
 		return TurnActivity{WorkRow: -1}
 	}
@@ -93,28 +99,24 @@ func (s State) TurnActivity(list []items.Item, locale string) TurnActivity {
 }
 
 func activeListTurnActivity(list []items.Item, locale string, msgs locales.Messages) (TurnActivity, bool) {
-	if len(list) == 0 {
-		return TurnActivity{}, false
-	}
-	last := list[len(list)-1]
-	if (last.Kind == items.Answer || last.Kind == items.Thought) && last.Streaming && strings.TrimSpace(last.Text) != "" {
-		return TurnActivity{
-			Kind:      TurnStreaming,
-			Text:      msgs.TurnActivityReplying(),
-			QueueNote: msgs.TurnQueueWaitReply(),
-			WorkRow:   -1,
-		}, true
-	}
-	// 从末尾往前找当前仍在进行中的工作组：末尾可能是刚创建的空流式回答占位块。
+	// 从末尾往前找当前仍在进行中的流式正文或工作组：跳过刚创建的空流式占位块。
 	for i := len(list) - 1; i >= 0; i-- {
 		it := list[i]
-		if (it.Kind == items.Answer || it.Kind == items.Thought) && it.Streaming && strings.TrimSpace(it.Text) == "" {
+		if (it.Kind == items.Answer || it.Kind == items.Thought) && it.Streaming {
+			if strings.TrimSpace(it.Text) != "" {
+				return TurnActivity{
+					Kind:      TurnStreaming,
+					Text:      msgs.TurnActivityReplying(),
+					QueueNote: msgs.TurnQueueWaitReply(),
+					WorkRow:   -1,
+				}, true
+			}
 			continue
 		}
 		if it.Kind != items.Work {
 			return TurnActivity{}, false
 		}
-		running, tools := lastRunningStep(it.Steps)
+		running, tools := items.LastRunningStep(it.Steps)
 		if running == nil {
 			return TurnActivity{}, false
 		}
@@ -145,18 +147,6 @@ func activeListTurnActivity(list []items.Item, locale string, msgs locales.Messa
 	return TurnActivity{}, false
 }
 
-func lastRunningStep(steps []items.Step) (running *items.Step, toolCount int) {
-	for i := range steps {
-		if steps[i].Kind == items.Tool {
-			toolCount++
-		}
-		if steps[i].Running() {
-			running = &steps[i]
-		}
-	}
-	return running, toolCount
-}
-
 func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages) (TurnActivity, bool) {
 	if HasNonSwarmAgentTree(s.AgentTree, s.Swarm) && s.AgentTree.ActiveCount > 0 {
 		detail := AgentTreeActiveDetail(s.AgentTree)
@@ -174,7 +164,7 @@ func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages
 		}, true
 	}
 	if s.Swarm != nil && s.Swarm.WorkingCount > 0 {
-		detail := workingSwarmSummary(s.Swarm)
+		detail := workingSwarmSummary(s.Swarm, locale)
 		text := msgs.TurnActivityWaitingSubagentPlain()
 		if detail != "" {
 			text = msgs.TurnActivityWaitingSwarm(detail)
@@ -191,7 +181,7 @@ func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages
 	if t, ok := firstRunningTask(s.Tasks, tasks.KindCommand, tasks.KindMonitor); ok {
 		return TurnActivity{
 			Kind:      TurnBackground,
-			Text:      msgs.TurnActivityWaitingCommand(taskDetailLine(t)),
+			Text:      msgs.TurnActivityWaitingCommand(t.DetailLineIn(locale)),
 			QueueNote: msgs.TurnQueueWaitBackground(),
 			StartedAt: t.StartedAt,
 			WorkRow:   -1,
@@ -199,7 +189,7 @@ func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages
 		}, true
 	}
 	if t, ok := firstRunningTask(s.Tasks, tasks.KindAgent); ok {
-		detail := taskDetailLine(t)
+		detail := t.DetailLineIn(locale)
 		text := msgs.TurnActivityWaitingSubagentPlain()
 		if detail != "" {
 			text = msgs.TurnActivityWaitingSubagent(detail)
@@ -216,7 +206,7 @@ func waitingBackgroundTurnActivity(s State, locale string, msgs locales.Messages
 	if t, ok := firstRunningTask(s.Tasks); ok {
 		return TurnActivity{
 			Kind:      TurnBackground,
-			Text:      msgs.TurnActivityWaitingTask(taskDetailLine(t)),
+			Text:      msgs.TurnActivityWaitingTask(t.DetailLineIn(locale)),
 			QueueNote: msgs.TurnQueueWaitTask(),
 			StartedAt: t.StartedAt,
 			WorkRow:   -1,
@@ -256,18 +246,7 @@ func runningTaskStart(list []tasks.Task, kind tasks.Kind) int64 {
 	return earliest
 }
 
-func taskDetailLine(t tasks.Task) string {
-	title := tasks.SingleLine(cmp.Or(t.Description, t.Command, t.ID))
-	if prog := tasks.SingleLine(t.Progress); prog != "" && prog != title {
-		if title == "" {
-			return prog
-		}
-		return title + " · " + prog
-	}
-	return title
-}
-
-func workingSwarmSummary(s *coreapi.SwarmState) string {
+func workingSwarmSummary(s *coreapi.SwarmState, locale string) string {
 	if s == nil {
 		return ""
 	}
@@ -280,7 +259,11 @@ func workingSwarmSummary(s *coreapi.SwarmState) string {
 		}
 	}
 	if len(names) > 0 {
-		return strings.Join(names[:min(len(names), 2)], "、")
+		sep := ", "
+		if locale == "" || strings.HasPrefix(strings.ToLower(locale), "zh") {
+			sep = "、"
+		}
+		return strings.Join(names[:min(len(names), 2)], sep)
 	}
 	return tasks.SingleLine(s.Title)
 }

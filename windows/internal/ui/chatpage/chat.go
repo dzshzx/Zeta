@@ -290,13 +290,14 @@ func (a *Page) View(c *ui.Context) {
 		ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 12, 12).Gap(6).Children(func() {
 			a.chatNotices(c, p)
 			if p.src.Conv != nil {
+				act := p.state.TurnActivity(p.list.Items(), c.Locale())
 				a.taskStrip(c, p)
 				a.todoStrip(c, p)
-				a.queueStrip(c, p)
+				a.queueStrip(c, p, act)
 				if len(p.state.Prompts) == 0 {
 					a.editStrip(c, p)
 				}
-				a.chatStatus(c, p)
+				a.chatStatus(c, p, act)
 			}
 			switch {
 			case p.src.Conv != nil && len(p.state.Prompts) > 0:

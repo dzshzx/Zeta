@@ -363,15 +363,6 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 		b.claimedSubagents = map[string]bool{}
 	}
 	b.claimedSubagents[tr.subagentID] = true
-	if b.activeTasks == nil {
-		b.activeTasks = map[string]*bgTask{}
-	}
-	b.activeTasks[tr.subagentID] = &bgTask{
-		id:          tr.subagentID,
-		taskType:    "local_agent",
-		description: tr.subagentDesc,
-		agentType:   tr.subagentType,
-	}
 	if b.knownSubagents == nil {
 		b.knownSubagents = map[string]knownSubagent{}
 	}
@@ -380,21 +371,12 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 		description: tr.subagentDesc,
 		agentType:   tr.subagentType,
 	}
-	b.emitBackgroundTasksChanged()
-	ev := map[string]any{
-		"type":        "system",
-		"subtype":     "task_started",
-		"task_id":     tr.subagentID,
-		"tool_use_id": callID,
-		"task_type":   "local_agent",
-	}
-	if tr.subagentDesc != "" {
-		ev["description"] = tr.subagentDesc
-	}
-	if tr.subagentType != "" {
-		ev["subagent_type"] = tr.subagentType
-	}
-	b.Emit(ev)
+	b.registerActiveTask(&bgTask{
+		id:          tr.subagentID,
+		taskType:    "local_agent",
+		description: tr.subagentDesc,
+		agentType:   tr.subagentType,
+	}, callID, false)
 }
 
 func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) {
@@ -721,6 +703,8 @@ func inferFromInputKeysFor(in map[string]any, kind, home, cwd string) string {
 	case in["TaskId"] == nil && isManageSubagentsAction(in["Action"]):
 		// manage_task（管后台任务的）也有 Action，它带 TaskId
 		return "manage_subagents"
+	case in["TaskId"] != nil && in["Action"] != nil:
+		return "manage_task"
 	case in["CommandLine"] != nil:
 		return "run_command"
 	case in["Target"] != nil && in["Replacement"] != nil:

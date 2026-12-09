@@ -97,6 +97,15 @@ func (t Task) TitleIn(lang string) string {
 	return t.KindLabelIn(lang)
 }
 
+// DetailLineIn 返回任务的一行「标题 · 进度」摘要（无额外进度或与标题相同时只返回标题）。
+func (t Task) DetailLineIn(lang string) string {
+	title := t.TitleIn(lang)
+	if prog := SingleLine(t.Progress); prog != "" && prog != title {
+		return title + " · " + prog
+	}
+	return title
+}
+
 // StateLabelIn 返回任务当前状态在语言 lang 下的文字。
 func (t Task) StateLabelIn(lang string) string {
 	return StateLabelIn(lang, t.State, t.Stopping)

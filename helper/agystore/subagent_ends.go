@@ -3,12 +3,15 @@ package agystore
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -32,10 +35,11 @@ type subagentError struct {
 	text string
 }
 
-// subagentEnds 是一个父会话记录里关于其子代理停下的记录。
+// subagentEnds 是一个父会话记录里关于其子代理与后台命令停下的记录。
 type subagentEnds struct {
-	errors map[string]subagentError // 子代理会话号 → 最近一次报错通知
-	killed map[string]bool          // 被 manage_subagents 终止的子代理会话号
+	errors  map[string]subagentError // 子代理会话号 → 最近一次报错通知
+	killed  map[string]bool          // 被 manage_subagents 终止的子代理会话号
+	bgEnded map[string]string        // 后台命令任务号 → 终态（completed / failed / stopped）
 }
 
 // endsScan 是 parentSubagentEnds 对一份父会话记录的增量扫描状态：offset 之前的整行已读过。
@@ -46,6 +50,7 @@ type endsScan struct {
 	tailAnchor []byte
 	calls      []pendingEndCall // 最近一个 PLANNER_RESPONSE 里还没见到结果的调用队列
 	children   []string         // 至今以后台方式派发出去的子代理（kill_all 的对象）
+	bgTasks    []string         // 至今转入异步后台的命令任务号（全停通知的对象）
 	ends       subagentEnds
 }
 
@@ -72,6 +77,7 @@ func (sc *endsScan) cloneForAppend() *endsScan {
 		tailAnchor: sc.tailAnchor,
 		calls:      slices.Clone(sc.calls),
 		children:   slices.Clone(sc.children),
+		bgTasks:    slices.Clone(sc.bgTasks),
 		ends:       sc.ends,
 	}
 }
@@ -158,9 +164,122 @@ var (
 	markManage       = []byte(`manage_subagents`)
 	markErrored      = []byte(`encountered an error`)
 	markAsyncReceipt = []byte(`Created the following subagent:`)
+	markBgCmdReceipt = []byte(`Tool is running as a background task with task id:`)
+	markTaskFinished = []byte(`finished with result:`)
+	markStopAllTasks = []byte(stopAllSubagentsNotice)
 )
 
-// apply 处理一行记录。大多数行和子代理停下无关，先按字面筛掉，不做 JSON 解码。
+var (
+	bgTaskFinishedRe = regexp.MustCompile(`\[Message\][^\n]*?content=Task id "([^"]+)" finished with result:`)
+	bgCmdExitCodeRe  = regexp.MustCompile(`(?m)^Command exited with code (\d+)\.?$`)
+)
+
+// BgCommandExitStatus 根据命令输出中的首条退出码行判定完成状态（非 "0" 退出码按 failed 计，避免命令标准输出干扰或前缀误判）。
+func BgCommandExitStatus(out string) string {
+	head := out
+	if before, _, ok := strings.Cut(out, "\nCommand output:"); ok {
+		head = before
+	}
+	if m := bgCmdExitCodeRe.FindStringSubmatch(head); len(m) == 2 {
+		if m[1] != "0" {
+			return "failed"
+		}
+		return "completed"
+	}
+	if m := bgCmdExitCodeRe.FindStringSubmatch(out); len(m) == 2 && m[1] != "0" {
+		return "failed"
+	}
+	return "completed"
+}
+
+// ParseBgCommandID 从 run_command 转后台回执的首条正文行提取任务编号，
+// 跳过可选的 Created At / Completed At 头行，避免把命令标准输出或文件读取内容误判为后台回执。
+func ParseBgCommandID(out string) string {
+	const prefix = "Tool is running as a background task with task id:"
+	for _, rawLine := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "Created At:") || strings.HasPrefix(line, "Completed At:") {
+			continue
+		}
+		rest, ok := strings.CutPrefix(line, prefix)
+		if !ok {
+			return ""
+		}
+		if fields := strings.Fields(rest); len(fields) > 0 {
+			return strings.Trim(fields[0], `"',.`)
+		}
+		return ""
+	}
+	return ""
+}
+
+// BgCommandLogPath 把 Antigravity 后台命令任务号（<sessionID>/task-<n>）映射为对应日志文件绝对路径；
+// 任务号格式不合法或含路径穿越段时返回 false。
+func BgCommandLogPath(agyDir, taskID string) (string, bool) {
+	if agyDir == "" {
+		return "", false
+	}
+	sid, taskName, ok := strings.Cut(taskID, "/")
+	if !ok || !IsSessionID(sid) || !fsutil.IsSafePathSegment(taskName) {
+		return "", false
+	}
+	return filepath.Join(agyDir, "brain", sid, ".system_generated", "tasks", taskName+".log"), true
+}
+
+// ReadBgCommandLogTail 读取 Antigravity 后台命令日志末尾至多 maxBytes 字节，并在截断时对齐 UTF-8 字符边界。
+func ReadBgCommandLogTail(agyDir, taskID string, maxBytes int) (text string, total int, truncated bool, err error) {
+	path, ok := BgCommandLogPath(agyDir, taskID)
+	if !ok {
+		return "", 0, false, fsutil.ErrPathOutsideBase
+	}
+	f, st, err := fsutil.OpenRegularFile(path)
+	if err != nil {
+		return "", 0, false, err
+	}
+	defer f.Close()
+	total = int(st.Size)
+	limit := int64(maxBytes)
+	if limit > 0 && st.Size > limit {
+		truncated = true
+		if _, err := f.Seek(st.Size-limit, io.SeekStart); err != nil {
+			return "", 0, false, err
+		}
+	}
+	var reader io.Reader = f
+	if limit > 0 {
+		reader = io.LimitReader(f, limit)
+	}
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return "", 0, false, err
+	}
+	if truncated {
+		for len(raw) > 0 && !utf8.RuneStart(raw[0]) {
+			raw = raw[1:]
+		}
+	}
+	return string(raw), total, truncated, nil
+}
+
+// ParentBgCommandEnds 经增量缓存读取父会话记录，返回给定后台命令中已结束的任务终态（completed / failed / stopped）。
+func ParentBgCommandEnds(agyDir, parentID string, ids []string) map[string]string {
+	if len(ids) == 0 {
+		return nil
+	}
+	ends := parentSubagentEnds(agyDir, parentID)
+	if len(ends.bgEnded) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(ids))
+	for _, id := range ids {
+		if st := ends.bgEnded[id]; st != "" {
+			out[id] = st
+		}
+	}
+	return out
+}
+
+// apply 处理一行记录。大多数行和子代理/后台命令停下无关，先按字面筛掉，不做 JSON 解码。
 func (sc *endsScan) apply(line []byte) {
 	isPlanner := bytes.Contains(line, markPlanner)
 	if isPlanner || bytes.Contains(line, markUserInput) {
@@ -169,32 +288,90 @@ func (sc *endsScan) apply(line []byte) {
 	}
 	switch {
 	case isPlanner && bytes.Contains(line, markManage):
-		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "PLANNER_RESPONSE" {
-			for _, tc := range st.ToolCalls {
-				var kp *killCall
-				if kc, ok := parseKillCall(tc); ok {
-					kp = &kc
-				}
-				sc.calls = append(sc.calls, pendingEndCall{id: tc.ID, kill: kp})
-			}
-		}
-	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt)):
-		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" {
-			out := st.genericOutput()
-			sc.consumeGenericCall(st, out)
-			if strings.Contains(out, "Created the following subagent:") {
-				if id := FindUUID(out); id != "" {
-					sc.children = append(sc.children, id)
-				}
-			}
-		}
-	case bytes.Contains(line, markErrored):
+		sc.applyPlanner(line)
+	case bytes.Contains(line, markGeneric) && (len(sc.calls) > 0 || bytes.Contains(line, markAsyncReceipt) || bytes.Contains(line, markBgCmdReceipt)):
+		sc.applyGeneric(line)
+	case bytes.Contains(line, markErrored) || bytes.Contains(line, markTaskFinished) || bytes.Contains(line, markStopAllTasks):
 		var st rawStep
 		if json.Unmarshal(line, &st) == nil && st.Type == "SYSTEM_MESSAGE" {
-			sc.applyErrors(st)
+			sc.applySystemNotices(st)
 		}
+	}
+}
+
+func (sc *endsScan) applyPlanner(line []byte) {
+	var st rawStep
+	if json.Unmarshal(line, &st) != nil || st.Type != "PLANNER_RESPONSE" {
+		return
+	}
+	for _, tc := range st.ToolCalls {
+		var kp *killCall
+		if kc, ok := parseKillCall(tc); ok {
+			kp = &kc
+		}
+		sc.calls = append(sc.calls, pendingEndCall{id: tc.ID, kill: kp})
+	}
+}
+
+func (sc *endsScan) applyGeneric(line []byte) {
+	var st rawStep
+	if json.Unmarshal(line, &st) != nil || st.Type != "GENERIC" {
+		return
+	}
+	out := st.genericOutput()
+	sc.consumeGenericCall(st, out)
+	if strings.Contains(out, "Created the following subagent:") {
+		if id := FindUUID(out); id != "" {
+			sc.children = append(sc.children, id)
+		}
+	}
+	if id := ParseBgCommandID(out); id != "" {
+		if !slices.Contains(sc.bgTasks, id) {
+			sc.bgTasks = append(sc.bgTasks, id)
+		}
+		if sc.ends.bgEnded[id] != "" {
+			ended := maps.Clone(sc.ends.bgEnded)
+			delete(ended, id)
+			sc.ends.bgEnded = ended
+		}
+	}
+}
+
+func (sc *endsScan) applySystemNotices(st rawStep) {
+	if strings.Contains(st.Content, "encountered an error") {
+		sc.applyErrors(st)
+	}
+	if strings.Contains(st.Content, stopAllSubagentsNotice) && len(sc.bgTasks) > 0 {
+		ended := maps.Clone(sc.ends.bgEnded)
+		if ended == nil {
+			ended = map[string]string{}
+		}
+		for _, id := range sc.bgTasks {
+			if ended[id] == "" {
+				ended[id] = "stopped"
+			}
+		}
+		sc.ends.bgEnded = ended
+	}
+	if locs := bgTaskFinishedRe.FindAllStringSubmatchIndex(st.Content, -1); len(locs) > 0 {
+		ended := maps.Clone(sc.ends.bgEnded)
+		if ended == nil {
+			ended = map[string]string{}
+		}
+		for i, loc := range locs {
+			id := st.Content[loc[2]:loc[3]]
+			segStart := loc[1]
+			segEnd := len(st.Content)
+			if i+1 < len(locs) {
+				segEnd = locs[i+1][0]
+			}
+			seg := st.Content[segStart:segEnd]
+			if next := strings.Index(seg, "\n[Message] "); next >= 0 {
+				seg = seg[:next]
+			}
+			ended[id] = BgCommandExitStatus(seg)
+		}
+		sc.ends.bgEnded = ended
 	}
 }
 

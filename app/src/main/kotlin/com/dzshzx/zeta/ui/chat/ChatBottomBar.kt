@@ -230,7 +230,7 @@ private fun ConversationInput(
         QueueStrip(
             queued = conversation.queued,
             steering = conversation.steering,
-            waitNote = conversation.turnActivity?.queueNote,
+            waitNote = { conversation.turnActivity?.queueNote },
             onSteer = conversation::steerNow,
             onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
             onRemove = { conversation.cancelQueued(it.uuid, recall = false) },

@@ -252,15 +252,12 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 }
 
 func runningTaskDetail(list []tasks.Task, skip map[string]bool) string {
+	lang := i18n.Locale()
 	for _, t := range list {
 		if !t.Running() || (len(skip) > 0 && (skip[t.ID] || (t.ToolUseID != "" && skip[t.ToolUseID]))) {
 			continue
 		}
-		detail := taskTitle(t)
-		if p := tasks.SingleLine(t.Progress); p != "" && p != detail {
-			detail += " · " + p
-		}
-		return detail
+		return t.DetailLineIn(lang)
 	}
 	return ""
 }

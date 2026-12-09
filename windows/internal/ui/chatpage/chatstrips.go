@@ -30,7 +30,7 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 
 // chatStatus 是输入栏上方的运行状态条：由中枢的 TurnActivity 统一给出当前轮次被什么占用（执行工具、思考、等子代理/后台命令、
 // 系统操作或流式回复）。高关注阻塞态用浅状态底色条带突出显示当前步骤、实时秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量单行。
-func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
+func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	s := p.state
 	now := c.Now()
 	idle := p.wait.idle(s, now)
@@ -38,16 +38,8 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		return
 	}
 	locale := c.Locale()
-	act := s.TurnActivity(p.list.Items(), locale)
 	waiting := act.Kind == chat.TurnPrompt
 	status := act.Text
-	if status == "" {
-		if waiting {
-			status = locales.TasksChatWaiting()
-		} else {
-			status = locales.ChatAnswering()
-		}
-	}
 	elapsedText := a.turnElapsedText(c, act, waiting, locale)
 	if !waiting && elapsedText == "" {
 		if idle >= idleHint {
@@ -57,8 +49,8 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 			c.After(idleHint - idle)
 		}
 	}
-	if !act.Prominent() {
-		a.chatStatusCompact(c, status, waiting)
+	if !act.Prominent {
+		a.chatStatusCompact(c, status)
 		return
 	}
 	a.chatStatusBar(c, p, act, status, elapsedText, waiting)
@@ -73,14 +65,10 @@ func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting boo
 	return tasks.FormatElapsedIn(locale, ms)
 }
 
-func (a *Page) chatStatusCompact(c *ui.Context, status string, waiting bool) {
+func (a *Page) chatStatusCompact(c *ui.Context, status string) {
 	k := widget.Of(c)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		if waiting {
-			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
-		} else {
-			widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
-		}
+		widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
 		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
 }
@@ -125,7 +113,7 @@ func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, 
 func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, func()) {
 	switch act.Target {
 	case chat.TurnTargetWork:
-		if act.WorkRow >= 0 {
+		if act.WorkRow >= 0 && act.WorkRow < p.list.ShownRows() {
 			row := act.WorkRow
 			return locales.ChatStatusLocate(), func() { p.list.ScrollToRow(row) }
 		}
@@ -164,7 +152,7 @@ func (w *waitMark) idle(s chat.State, now time.Time) time.Duration {
 
 // queueStrip 是输入栏上方的排队条（同手机版 QueueStrip.kt）：回答中发的消息排在这里。点正文撤回到输入框接着改，
 // 「立即插话」把排队的马上送进这一轮，「删除」撤回不要。
-func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
+func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	queued := p.state.Queued
 	if len(queued) == 0 {
 		return
@@ -172,7 +160,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	var queueNote string
 	if !p.state.Steering && p.state.Busy {
-		queueNote = p.state.TurnActivity(p.list.Items(), c.Locale()).QueueNote
+		queueNote = act.QueueNote
 	}
 	panel(c, func() {
 		ui.Row(c).Padding(3, stripEdgeX, 3, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {

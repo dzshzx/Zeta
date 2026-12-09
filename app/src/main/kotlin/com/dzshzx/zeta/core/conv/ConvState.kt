@@ -38,22 +38,13 @@ import kotlinx.serialization.json.JsonObject
 @Immutable
 data class TurnActivity(
     val kind: String = "",
+    val prominent: Boolean = false,
     val text: String = "",
     val queueNote: String = "",
     val startedAt: Long = 0L,
     val workRow: Int = -1,
     val target: String = "",
-) {
-    /** 是否需要以高亮状态条强调（区别于普通流式出字或短暂等首字）。 */
-    val prominent: Boolean
-        get() =
-            kind == "prompt" ||
-                kind == "system" ||
-                kind == "tool" ||
-                kind == "thinking" ||
-                kind == "subagent" ||
-                kind == "background"
-}
+)
 
 /**
  * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 docs/core.md「对话」、helper/conv/state.go 的 stateFields）。

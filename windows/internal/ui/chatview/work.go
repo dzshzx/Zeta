@@ -22,7 +22,7 @@ const collapsedCards = 3
 func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 	k := widget.Of(c)
 	open := ch.flag("work:"+it.ID, ch.ExpandWork)
-	running := lastRunning(it.Steps)
+	running, tools := items.LastRunningStep(it.Steps)
 	widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().MarginY(4).Clip().Children(func() {
 		p := ui.CollapsibleBase(c, open)
 		if p.Trigger.Changed() {
@@ -36,7 +36,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 				ic = stepIcon(*running)
 			}
 			stepLeadIcon(c, ic, running != nil && !ch.WaitingPrompt)
-			stepTitleText(c, workTitle(it.Steps, running, c.Locale())).Grow(1)
+			stepTitleText(c, workTitle(tools, running, c.Locale())).Grow(1)
 			ch.runningStepElapsed(c, running)
 			if *open {
 				ui.Box(c).Size(16, 16).Shrink(0) // 给同一位置的整组收起按钮留空
@@ -86,13 +86,7 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 }
 
 // workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步。
-func workTitle(steps []items.Step, running *items.Step, locale string) string {
-	tools := 0
-	for _, s := range steps {
-		if s.Kind == items.Tool {
-			tools++
-		}
-	}
+func workTitle(tools int, running *items.Step, locale string) string {
 	switch {
 	case running != nil && running.Kind == items.Tool:
 		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
@@ -102,16 +96,6 @@ func workTitle(steps []items.Step, running *items.Step, locale string) string {
 		return locales.ChatStepsDone(tools)
 	}
 	return locales.ChatThinkingDone()
-}
-
-// lastRunning 是组里最后一个还在进行的步骤，没有时为 nil。
-func lastRunning(steps []items.Step) *items.Step {
-	for i := len(steps) - 1; i >= 0; i-- {
-		if steps[i].Running() {
-			return &steps[i]
-		}
-	}
-	return nil
 }
 
 func stepIcon(s items.Step) *ui.SVG {

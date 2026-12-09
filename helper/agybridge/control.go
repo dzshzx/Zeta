@@ -3,6 +3,8 @@ package agybridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"strings"
 	"time"
 
@@ -109,6 +111,11 @@ func (b *bridge) applyAllowAllAndReply(reqID string, on bool) {
 }
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
+	const maxOut = 8192
+	if _, ok := agystore.BgCommandLogPath(b.agyDir, taskID); ok {
+		b.controlGetBgCommandOutput(reqID, taskID, maxOut)
+		return
+	}
 	if !agystore.IsSessionID(taskID) {
 		b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
@@ -119,7 +126,6 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
-	const maxOut = 8192
 	total := len(text)
 	truncated := false
 	if len(text) > maxOut {
@@ -133,6 +139,37 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 			"truncated":   truncated,
 		})
 	})
+}
+
+func (b *bridge) controlGetBgCommandOutput(reqID, taskID string, maxOut int) {
+	text, total, truncated, err := agystore.ReadBgCommandLogTail(b.agyDir, taskID, maxOut)
+	if err == nil {
+		b.PostToLoop(func() {
+			b.ReplyControlSuccess(reqID, map[string]any{
+				"output":      text,
+				"total_bytes": total,
+				"truncated":   truncated,
+			})
+		})
+		return
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		var active bool
+		if !b.RunOnLoop(func() { active = b.activeTasks[taskID] != nil }) {
+			return
+		}
+		if active {
+			b.PostToLoop(func() {
+				b.ReplyControlSuccess(reqID, map[string]any{
+					"output":      "",
+					"total_bytes": 0,
+					"truncated":   false,
+				})
+			})
+			return
+		}
+	}
+	b.PostToLoop(func() { b.ReplyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 }
 
 func (b *bridge) controlInitialize(reqID string) {

@@ -199,6 +199,19 @@ func (s Step) Running() bool {
 	return s.Status == ToolRunning
 }
 
+// LastRunningStep 扫描工作组步骤，返回最后一个仍在进行的步骤指针（无则为 nil）与工具步骤总数。
+func LastRunningStep(steps []Step) (running *Step, toolCount int) {
+	for i := range steps {
+		if steps[i].Kind == Tool {
+			toolCount++
+		}
+		if steps[i].Running() {
+			running = &steps[i]
+		}
+	}
+	return running, toolCount
+}
+
 // ElapsedMs 返回步骤的已执行或总耗时（毫秒）：工具与思考还在跑时算到 now，已完成工具算到 EndedAt；没有起止时刻时 ok 为假。
 func (s Step) ElapsedMs(now int64) (int64, bool) {
 	if s.StartedAt <= 0 {
