@@ -257,10 +257,8 @@ fun SessionPane(
                 onCancelDrag = cancelDrag,
                 onOpenBackgroundTasks = onOpenBackgroundTasks,
             )
-            PageBlurHost(paneBackdrop) {
+            PageBlurHost(paneBackdrop.takeIf { revealed }) {
                 PaneTopOverlay(
-                    backdrop = paneBackdrop,
-                    blurEnabled = revealed,
                     isScrolled = isTopScrolled,
                     surface = fadeColor,
                     onHeightChanged = { headerHeightPx = it },
@@ -280,8 +278,6 @@ fun SessionPane(
                     )
                 }
                 PaneBottomOverlay(
-                    backdrop = paneBackdrop,
-                    blurEnabled = revealed,
                     surface = fadeColor,
                     onHeightChanged = { footerHeightPx = it },
                 ) {

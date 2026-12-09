@@ -76,12 +76,11 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -97,7 +96,6 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -407,22 +405,20 @@ internal const val BrowserBottomBarBackgroundTag = "browser_bottom_bar_backgroun
 /** 底部悬浮玻璃导航栏：左侧圆形玻璃后退钮，右侧三合一玻璃胶囊（前进、刷新/停止、外部打开）。 */
 @Composable
 internal fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
-    val backdrop = LocalPageBackdrop.current
-    val glass = backdrop?.let { rememberEdgeBarGlass(it) }
     val bottomSafe = barSafeInsets()
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .testTag(BrowserBottomBarBackgroundTag)
-                .bottomBarSurface(glass),
+                .bottomBarSurface(),
         ) {
             Column {
                 Spacer(Modifier.height(BottomBarBandHeight))
                 Spacer(Modifier.windowInsetsBottomHeight(bottomSafe))
             }
         }
-        EdgeBarBackdropHost(glass?.buttons) {
+        EdgeBarHost {
             Row(
                 modifier =
                     Modifier.align(Alignment.BottomCenter)

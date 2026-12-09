@@ -271,7 +271,7 @@ val LocalOnGlassPanel = staticCompositionLocalOf { false }
 /**
  * 玻璃面板容器内部作用域：
  * - 标记 [LocalOnGlassPanel] 为 true，通知内部按钮、输入框与卡片改用面板内样式且禁止二次采样底层背景；
- * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]、[LocalEdgeBarBackdrop]），防止边栏样式泄漏进面板；
+ * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]），防止边栏样式泄漏进面板；
  * - 保留 [LocalPageBackdrop]，供面板内弹出的菜单或对话框正常取样整页背景。
  */
 @Composable
@@ -279,19 +279,17 @@ fun OnGlassPanel(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
         LocalInGlassTopBar provides false,
-        LocalEdgeBarBackdrop provides null,
         content = content,
     )
 }
 
 /**
- * 当前玻璃控件应采样的背景：已在玻璃面板内（[LocalOnGlassPanel]）时返回 null，禁止二次采样底层绕过外层模糊； 否则在渐进模糊顶/底栏内优先取边栏合成背景，再退回整页背景。
+ * 当前玻璃控件应采样的背景：已在玻璃面板内（[LocalOnGlassPanel]）时返回 null，禁止二次采样底层绕过外层模糊；否则直接采样整页背景 [LocalPageBackdrop]。
  */
 @Composable
 @ReadOnlyComposable
 internal fun currentGlassBackdrop(): Backdrop? =
-    if (LocalOnGlassPanel.current) null
-    else LocalEdgeBarBackdrop.current ?: LocalPageBackdrop.current
+    if (LocalOnGlassPanel.current) null else LocalPageBackdrop.current
 
 /** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =

@@ -227,17 +227,16 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
-/** 页面骨架底栏：底栏有内容高度时同帧铺上对称的渐进模糊（降级模式用表面色渐隐垫底）并留出底部导航栏高度；无内容时收起为 0 高度，不留空模糊带。 */
+/** 页面骨架底栏：底栏有内容高度时同帧铺上渐变色带并留出底部导航栏高度；无内容时收起为 0 高度，不留空带。 */
 @Composable
 private fun MiuixPageBottomBar(
     pageBackdrop: Backdrop?,
     bottomInset: Dp,
     bottomBar: @Composable () -> Unit,
 ) {
-    val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
-    val bgModifier = Modifier.bottomBarSurface(bottomGlass)
+    val bgModifier = Modifier.bottomBarSurface()
     PageBlurHost(pageBackdrop) {
-        EdgeBarBackdropHost(bottomGlass?.buttons) {
+        EdgeBarHost {
             Layout(
                 modifier = Modifier.fillMaxWidth(),
                 content = {

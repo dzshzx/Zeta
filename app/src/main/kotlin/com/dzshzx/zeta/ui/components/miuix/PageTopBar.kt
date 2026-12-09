@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,21 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.LinearGradientShader
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeMeasureScope
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,18 +35,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面的玻璃顶栏（HyperOS 4 渐进模糊玻璃样式），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
- * - 页面录了背景（[backdrop]）时是渐进模糊的玻璃，内容从下面滚过去透出来。
- * - 毛玻璃用不了（系统不支持运行时着色器、截图测试）时，[isContentScrolled] 后铺一条不透明的页面底色，只在下缘外那一截淡掉，标题不和下面滚上来的字叠在一起。[band]
- *   换掉这条底：看图页给透明的，后面自己画往图片中间淡掉的压暗。
+ * 页面的玻璃顶栏（对标 Miuix `GlassTopAppBar` 默认做法），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
+ * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带，
+ *   不叠加整条渐进模糊和二次离屏录制；[band] 可覆盖默认色带（看图页传透明并自绘暗色渐变）。
+ * - 按钮槽里的 [IconActionButton] 直接采样整页 [backdrop] 呈现液态玻璃圆钮。
  * - [centeredTitle] 为 true 或提供 [titleContent] 时，标题区按左右 [navigationIcon] / [actions] 实测宽度对称避让并水平居中。
  * - 顶栏容器本身不拦截触摸，只有按钮槽（[navigationIcon]、[actions]）、[bottomContent] 和 [titleContent]
- *   内的可点击件接触摸，空白处和纯文本标题直接透给下面的页面，也不需要整条顶栏的离屏重录图层。
- * - 按钮槽里的 [IconActionButton] 画成玻璃圆钮。
+ *   内的可点击件接触摸，空白处和纯文本标题直接透给下面的页面。
  */
 @Composable
 fun PageTopBar(
@@ -69,22 +59,18 @@ fun PageTopBar(
     band: Brush? = null,
     titleContent: (@Composable () -> Unit)? = null,
 ) {
-    val edgeGlass =
-        backdrop?.takeIf { isRuntimeShaderSupported() }?.let { rememberEdgeBarGlass(it) }
-    val blurEnabled = edgeGlass != null
     val useCenteredTitle = centeredTitle || titleContent != null
     PageBlurHost(backdrop) {
-        EdgeBarBackdropHost(edgeGlass?.buttons) {
+        EdgeBarHost {
             PageTopBarLayout(
                 modifier = modifier,
                 useCenteredTitle = useCenteredTitle,
-                progressiveBlur = blurEnabled,
-                background = { startFraction ->
-                    PageTopBarBackground(
-                        edgeGlass = edgeGlass,
-                        contentScrolled = isContentScrolled,
+                background = {
+                    TopBarBand(
+                        surface = MiuixTheme.colorScheme.surface,
+                        visible = isContentScrolled,
                         band = band,
-                        startFraction = startFraction,
+                        modifier = Modifier.testTag(PageTopBarBackgroundTag),
                     )
                 },
                 navigationIcon = navigationIcon,
@@ -129,42 +115,26 @@ val PageTopBarTotalHeight = PageTopBarRowHeight + PageTopBarBottomPadding
 /** 顶栏右侧多个独立玻璃圆钮之间的标准间距。 */
 private val PageTopBarActionGap = 8.dp
 
-@Composable
-private fun PageTopBarBackground(
-    edgeGlass: EdgeBarGlass?,
-    contentScrolled: Boolean,
-    band: Brush?,
-    startFraction: Float,
-    modifier: Modifier = Modifier,
-) {
-    val surface = MiuixTheme.colorScheme.surface
-    val tagged = modifier.testTag(PageTopBarBackgroundTag)
-    if (edgeGlass != null) {
-        Box(
-            modifier =
-                tagged.topBarGlass(
-                    glass = edgeGlass,
-                    surface = surface,
-                    visible = contentScrolled,
-                    startFraction = startFraction,
-                    thickScrim = band == null,
-                ),
-        )
-    } else {
-        SolidTopBarBand(
-            surface = surface,
-            visible = contentScrolled,
-            band = band,
-            modifier = tagged,
-        )
-    }
-}
+/** 顶栏渐变色带向下探出栏底的柔和延展高度。 */
+private val TopBarBandOverhang = 16.dp
 
+/** 顶栏渐变色带在栏底以上开始渐隐的距离，确保标题与副标题落在高不透明度区段内不与下方正文叠字。 */
+private val TopBarBandFadeInset = 24.dp
+
+/** 顶栏渐变色带顶部最高不透明度，对标 Miuix 玻璃顶栏的柔和压底。 */
+private const val TopBarBandMaxAlpha = 0.96f
+
+private const val TopBarBandSteps = 16
+
+/**
+ * 顶栏固定底端渐隐色带（对标 Miuix `GlassTopAppBar` 内部 `TopAppBarFixedFadeBrush`）： 上方区段保持 [TopBarBandMaxAlpha]
+ * 托住状态栏、主标题与副标题，仅底端固定高度按五次平滑阶跃渐隐至透明， 并在栏底向下延展 [TopBarBandOverhang] 消除硬边；不占布局高度，也不分配离屏层。
+ */
 @Composable
-private fun SolidTopBarBand(
+internal fun TopBarBand(
     surface: Color,
     visible: Boolean,
-    band: Brush?,
+    band: Brush? = null,
     modifier: Modifier = Modifier,
 ) {
     val bandProgress =
@@ -173,18 +143,37 @@ private fun SolidTopBarBand(
             animationSpec = tween(durationMillis = BandFadeDurationMs, easing = LinearEasing),
             label = "pageTopBarBand",
         )
-    val overhangPx = with(LocalDensity.current) { GlassTopAppBarDefaults.BandOverhang.toPx() }
-    val solidBand = remember(surface, overhangPx) { SolidBandBrush(surface, overhangPx) }
     Box(
         modifier =
-            modifier
-                .graphicsLayer {
-                    alpha = bandProgress.value
-                    transformOrigin = TransformOrigin(0.5f, 0f)
-                    scaleY = if (size.height > 0f) (size.height + overhangPx) / size.height else 1f
+            modifier.drawWithCache {
+                val overhangPx = TopBarBandOverhang.toPx()
+                val totalHeight = size.height + overhangPx
+                val drawSize = Size(size.width, totalHeight)
+                val resolvedBrush =
+                    band
+                        ?: topBarFixedFadeBrush(
+                            surface,
+                            totalHeight,
+                            overhangPx + TopBarBandFadeInset.toPx(),
+                        )
+                onDrawBehind {
+                    val alpha = bandProgress.value
+                    if (alpha <= 0f) return@onDrawBehind
+                    drawRect(brush = resolvedBrush, size = drawSize, alpha = alpha)
                 }
-                .background(band ?: solidBand),
+            },
     )
+}
+
+private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight: Float): Brush {
+    val startY = (totalHeight - fadeHeight).coerceAtLeast(0f)
+    val stops =
+        Array(TopBarBandSteps + 1) { i ->
+            val t = i.toFloat() / TopBarBandSteps
+            val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
+            t to surface.copy(alpha = TopBarBandMaxAlpha * (1f - smooth))
+        }
+    return Brush.verticalGradient(colorStops = stops, startY = startY, endY = totalHeight)
 }
 
 @Composable
@@ -224,8 +213,7 @@ private fun PageTopBarTitle(
 private fun PageTopBarLayout(
     modifier: Modifier,
     useCenteredTitle: Boolean,
-    progressiveBlur: Boolean,
-    background: @Composable (Float) -> Unit,
+    background: @Composable () -> Unit,
     navigationIcon: @Composable () -> Unit,
     title: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -238,7 +226,6 @@ private fun PageTopBarLayout(
             constraints = constraints,
             insets = insets,
             useCenteredTitle = useCenteredTitle,
-            progressiveBlur = progressiveBlur,
             background = background,
             navigationIcon = navigationIcon,
             title = title,
@@ -271,8 +258,7 @@ private fun SubcomposeMeasureScope.measureTopBar(
     constraints: Constraints,
     insets: TopBarInsets,
     useCenteredTitle: Boolean,
-    progressiveBlur: Boolean,
-    background: @Composable (Float) -> Unit,
+    background: @Composable () -> Unit,
     navigationIcon: @Composable () -> Unit,
     title: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -331,9 +317,8 @@ private fun SubcomposeMeasureScope.measureTopBar(
                 ),
             )
     val totalHeight = insets.top + contentTop + bottom.height
-    val startFraction = computeStartFraction(progressiveBlur, bottom.height, totalHeight)
     val backgroundPlaceable =
-        subcompose(SlotBackground) { background(startFraction) }
+        subcompose(SlotBackground) { background() }
             .first()
             .measure(Constraints.fixed(width, totalHeight))
     val verticalCenter = insets.top + collapsedHeight / 2
@@ -361,17 +346,6 @@ private fun SubcomposeMeasureScope.measureTopBar(
         }
     }
 }
-
-private fun computeStartFraction(
-    progressiveBlur: Boolean,
-    bottomHeight: Int,
-    totalHeight: Int,
-): Float =
-    if (progressiveBlur && totalHeight > 0 && bottomHeight > 0) {
-        (bottomHeight.toFloat() / totalHeight.toFloat()).coerceIn(0f, 0.95f)
-    } else {
-        0f
-    }
 
 private const val SlotBackground = "background"
 private const val SlotNavigation = "navigation"
@@ -430,54 +404,4 @@ private fun resolveTitleX(width: Int, titleWidth: Int, spec: TitlePlacementSpec)
     val canCenter =
         centeredX >= spec.leadingInset && centeredX + titleWidth <= width - spec.trailingInset
     return if (canCenter) centeredX else spec.leadingInset
-}
-
-/**
- * 没有毛玻璃时顶栏的底：整条顶栏是不透明的 [color]，下缘外 [overhang] 那一截淡到透明。画顶栏高的一块，再纵向拉长 [overhang]， 所以顶栏下缘在刷子里的位置是
- * 高×高/(高+[overhang])。
- */
-private class SolidBandBrush(private val color: Color, private val overhang: Float) :
-    ShaderBrush() {
-    override fun createShader(size: Size): Shader {
-        val height = size.height.coerceAtLeast(1f)
-        val barBottom = height * height / (height + overhang)
-        return LinearGradientShader(
-            from = Offset(0f, barBottom),
-            to = Offset(0f, height),
-            colors = listOf(color, color.copy(alpha = 0f)),
-        )
-    }
-
-    override fun equals(other: Any?) =
-        other is SolidBandBrush && other.color == color && other.overhang == overhang
-
-    override fun hashCode() = 31 * color.hashCode() + overhang.hashCode()
-}
-
-/**
- * 顶栏容器：报告的布局高度只等于前景内容（[foreground]），而背景层（[background]）在高度上向下多探出 [overhangPx]，
- * 让顶部渐进模糊在按钮下沿柔和淡出，同时不撑高侧栏顶部布局占位。
- */
-@Composable
-internal fun TopBarWithOverhang(
-    overhangPx: Int,
-    modifier: Modifier = Modifier,
-    background: @Composable () -> Unit,
-    foreground: @Composable () -> Unit,
-) {
-    Layout(
-        modifier = modifier,
-        content = {
-            background()
-            foreground()
-        },
-    ) { measurables, constraints ->
-        val fg = measurables[1].measure(constraints.copy(minHeight = 0))
-        val bgHeight = if (fg.height > 0) fg.height + overhangPx else 0
-        val bg = measurables[0].measure(Constraints.fixed(fg.width, bgHeight))
-        layout(fg.width, fg.height) {
-            bg.placeRelative(0, 0)
-            fg.placeRelative(0, 0)
-        }
-    }
 }
