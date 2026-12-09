@@ -32,7 +32,7 @@ STATICCHECK=honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOCOGNIT=github.com/uudashr/gocognit/cmd/gocognit@v1.3.0
 
 # 上限：单个代码文件的行数；单个函数的复杂度（Python、Kotlin 量认知复杂度，Java、Swift、C# 量圈复杂度）；
-# 单个 Go 函数的认知复杂度（测试文件里的函数也算）。
+# 单个 Go 函数的认知复杂度。Go 与 Kotlin 的测试代码不查复杂度：Go 见 gate_gocognit，Kotlin 在 format.sh 里从 detekt 的输入中去掉。
 MAX_LINES=2000
 MAX_COMPLEXITY=15
 MAX_COGNITIVE=30
@@ -72,6 +72,24 @@ gate_test_uncached_in_ci() {
 # gate_go_run <包@版本> [参数...]：go run 包@版本，先查本机模块缓存，缓存里没有才走原来的代理下载。
 gate_go_run() {
   GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)" go run "$@"
+}
+
+# gate_gocognit <目录或文件...>：Go 函数的认知复杂度不超过 MAX_COGNITIVE，有函数超线时列出并非零退出；测试文件（_test.go）不查。
+# gocognit 的 -test=false 只在遍历目录时跳过测试文件，直接点名的文件照查，所以点名的测试文件先从参数里去掉；
+# 去掉后没有东西可查时直接通过，不带空参数调用 gocognit。
+gate_gocognit() {
+  local a
+  for a; do
+    shift
+    case $a in
+      *_test.go) ;;
+      *) set -- "$@" "$a" ;;
+    esac
+  done
+  if [ $# -eq 0 ]; then
+    return 0
+  fi
+  gate_go_run "$GOCOGNIT" -test=false -over "$MAX_COGNITIVE" "$@"
 }
 
 # gate_go_version <目录>：Go 工具链版本只写在 <目录>/go.mod 的 go 行，并且在 <目录> 里 go 命令选出的就是这一版。

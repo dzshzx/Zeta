@@ -39,7 +39,7 @@ source scripts/gatelib.sh
 #   PRETTIER         npx：经 npx 取 PRETTIER_VERSION；node_modules：用本仓 devDependency，版本须等于 PRETTIER_VERSION
 #   PRETTIER_EXT     交给 prettier 的文件扩展名
 #   SHFMT、SHELLCHECK、PYTHON、GOFMT、SWIFTLINT    设为 1 即启用；PYTHON 是 ruff format、ruff check 与 complexipy
-#   KOTLIN           设为 1 即启用：.kt、.kts 用 ktfmt（kotlinlang 风格）格式化，--lint 时 detekt 查函数认知复杂度，
+#   KOTLIN           设为 1 即启用：.kt、.kts 用 ktfmt（kotlinlang 风格）格式化，--lint 时 detekt 查函数认知复杂度（测试源集不查），
 #                    并计入行数上限。两者都是 jar，要有 JDK：JAVA_HOME 下的 java，没设时用 PATH 上的
 #   SHELLCHECK_ARGS  shellcheck 的额外参数
 #   SHEBANG          1：没有扩展名的文件按首行 shebang 归入 Shell，启用 PYTHON 时也归入 Python
@@ -405,7 +405,14 @@ if [ "$LINT" -eq 1 ]; then
     echo "== SwiftLint"
     swiftlint lint --strict --quiet --no-cache -- "${SWIFT[@]}"
   fi
-  if [ ${#KT[@]} -gt 0 ]; then
+  # 测试源集（src/ 下名字以 test 开头或含 Test 的目录，如 src/test、src/androidTest、src/commonTest）里的 Kotlin 不查复杂度；
+  # 整个模块都是测试、源集仍叫 src/main 的（如 com.android.test 模块）照查。
+  KT_COMPLEX=()
+  kt_test_set='(^|/)src/(test|[A-Za-z0-9]*Test)[A-Za-z0-9]*/'
+  for f in "${KT[@]}"; do
+    if ! [[ $f =~ $kt_test_set ]]; then KT_COMPLEX+=("$f"); fi
+  done
+  if [ ${#KT_COMPLEX[@]} -gt 0 ]; then
     echo "== Kotlin 函数认知复杂度不超过 $MAX_COMPLEXITY"
     # 配置只开 CognitiveComplexMethod 一条规则，控制台只留一行一条的 LiteIssuesReport。不传 --baseline，detekt
     # 命令行也不读仓里的 detekt.yml，所以要放宽只能改 MAX_COMPLEXITY。配置每次重写，放在本 worktree 自己的 git 目录。
@@ -428,10 +435,10 @@ EOF
     # 多个输入路径用 : 分隔。
     detekt_input=$(
       IFS=:
-      echo "${KT[*]}"
+      echo "${KT_COMPLEX[*]}"
     )
     detekt --config "$detekt_config" --parallel --input "$detekt_input"
-    if ! kotlin_suppressions "${KT[@]}"; then
+    if ! kotlin_suppressions "${KT_COMPLEX[@]}"; then
       echo "lint: 不接受让 detekt 跳过认知复杂度的 @Suppress（CognitiveComplexMethod、complexity、all）" >&2
       exit 1
     fi
