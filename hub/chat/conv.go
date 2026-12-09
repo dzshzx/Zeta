@@ -532,11 +532,20 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		c.mu.Unlock()
 		return true
 	case TurnFinished:
+		fn := c.client.eventsSnapshot().OnTurnFinish
+		needFallbackPreview := t.Preview == "" && t.Outcome == OutcomeDone
+		var answer string
 		c.mu.Lock()
 		c.turnRunning = true
-		answer := lastAnswerText(c.items)
-		if t.Preview == "" && t.Outcome == OutcomeDone && answer != "" {
-			t.Preview = sessionproto.TurnPreviewText(answer, sessionproto.MaxTurnPreviewRunes)
+		if fn != nil || needFallbackPreview {
+			answer = lastAnswerText(c.items)
+		}
+		if needFallbackPreview && answer != "" {
+			src := answer
+			if parsed := sessionproto.SplitMarkdownImages(src, c.state.Cwd, ""); parsed != nil {
+				src = parsed.Text
+			}
+			t.Preview = sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
 		}
 		c.appendTurnLocked(t)
 		c.revs.StateUrgent++
@@ -555,7 +564,7 @@ func (c *Conversation) applyTurn(line []byte) bool {
 				c.client.notify()
 			})
 		}
-		if fn := c.client.eventsSnapshot().OnTurnFinish; fn != nil {
+		if fn != nil {
 			fn(c, t, answer, clearBusy)
 		} else {
 			clearBusy()

@@ -111,9 +111,5 @@ func TurnOutcomeMsg(outcome string) locales.Msg { return turnOutcomeMsg[outcome]
 
 // TurnOutcomeSaid 按界面语言 locale 返回结局短语；未知结局返回空串。
 func TurnOutcomeSaid(outcome, locale string) string {
-	m := turnOutcomeMsg[outcome]
-	if m.Key == "" {
-		return ""
-	}
-	return m.InOr(locale, "")
+	return turnOutcomeMsg[outcome].InOr(locale, "")
 }

@@ -848,11 +848,7 @@ func turnPreviewOf(items []*transcript.Item, outcome, cwd, home string) string {
 			if outcome == outcomeFailed {
 				return ""
 			}
-			src := answerPreviewSource(it, cwd, home)
-			if src == "" {
-				return ""
-			}
-			return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
+			return sessionproto.TurnPreviewText(answerPreviewSource(it, cwd, home), sessionproto.MaxTurnPreviewRunes)
 		case outcome == outcomeFailed && it.Kind == transcript.KindNotice && it.Error:
 			if src := noticePreviewSource(it); src != "" {
 				return sessionproto.TurnPreviewText(src, sessionproto.MaxTurnPreviewRunes)
@@ -863,21 +859,18 @@ func turnPreviewOf(items []*transcript.Item, outcome, cwd, home string) string {
 }
 
 // answerPreviewSource 取回答条目适合通知预览的正文：已定稿的 RenderedText/AnswerImages 直接复用；
-// 异步 stat 尚未落盘时做纯内存无 I/O 归一，剥离 Markdown 图片并规范化 conversation:// 链接。
+// 异步 stat 尚未落盘时做纯内存无 I/O 归一，分别补齐未剥离的 Markdown 图片与未改写的 conversation:// 链接。
 func answerPreviewSource(it *transcript.Item, cwd, home string) string {
-	if s := strings.TrimSpace(it.RenderedText); s != "" {
-		return s
+	base := it.DisplayText()
+	if it.AnswerImages == nil {
+		if parsed := sessionproto.SplitMarkdownImages(base, cwd, home); parsed != nil {
+			base = parsed.Text
+		}
 	}
-	base := it.Text
-	if it.AnswerImages != nil {
-		base = it.AnswerImages.Text
-	} else if parsed := sessionproto.SplitMarkdownImages(base, cwd, home); parsed != nil {
-		base = parsed.Text
+	if it.RenderedText == "" {
+		base, _ = sessionproto.RewriteConversationLinks(base, func(string) bool { return true })
 	}
-	if rewritten, links := sessionproto.RewriteConversationLinks(base, func(string) bool { return true }); len(links) > 0 {
-		base = rewritten
-	}
-	return strings.TrimSpace(base)
+	return base
 }
 
 func noticePreviewSource(it *transcript.Item) string {

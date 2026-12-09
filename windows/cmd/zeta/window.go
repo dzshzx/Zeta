@@ -101,9 +101,6 @@ func clipUTF16(s string, maxUnits int) string {
 		}
 		used += n
 		if used > maxUnits {
-			if maxUnits == 1 {
-				return "…"
-			}
 			return strings.TrimSpace(s[:cut]) + "…"
 		}
 	}

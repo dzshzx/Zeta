@@ -36,6 +36,24 @@ func TestTurnPreviewText(t *testing.T) {
 			limit: 5,
 			want:  "12345",
 		},
+		{
+			name:  "limit one",
+			in:    "你好",
+			limit: 1,
+			want:  "…",
+		},
+		{
+			name:  "ordered list and long multiline early stop",
+			in:    "12. 第一项\n3) 第二项\n" + strings.Repeat("后续行内容\n", 500),
+			limit: 12,
+			want:  "第一项 第二项 后续行…",
+		},
+		{
+			name:  "nested quote with heading and list",
+			in:    "> ### 结论\n> - 第一项\n> > 细节",
+			limit: 140,
+			want:  "结论 第一项 细节",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

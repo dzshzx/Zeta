@@ -50,6 +50,20 @@ func TestTurnPreviewOf(t *testing.T) {
 		}
 	})
 
+	t.Run("strips raw markdown image even when rendered text arrived before async answer images", func(t *testing.T) {
+		items := []*transcript.Item{
+			{Kind: transcript.KindUser, Text: "查一下"},
+			{
+				Kind:         transcript.KindAnswer,
+				Text:         "![截图](/tmp/out.png)\n详情见 <conversation://12345678-abcd-ef01-2345-6789abcdef01>",
+				RenderedText: "![截图](/tmp/out.png)\n详情见 [12345678](conversation://12345678-abcd-ef01-2345-6789abcdef01)",
+			},
+		}
+		if got := turnPreviewOf(items, outcomeDone, "/tmp", "/home/u"); got != "详情见 12345678" {
+			t.Fatalf("got %q, want %q", got, "详情见 12345678")
+		}
+	})
+
 	t.Run("image-only final answer does not fall back to earlier transition text", func(t *testing.T) {
 		items := []*transcript.Item{
 			{Kind: transcript.KindUser, Text: "截个图"},
