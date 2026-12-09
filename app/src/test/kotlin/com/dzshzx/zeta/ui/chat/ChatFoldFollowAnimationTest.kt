@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlin.math.abs

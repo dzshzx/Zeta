@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +17,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -280,6 +286,203 @@ class PageBlurFreezeTest : ShotTest() {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         assertTrue("解冻后应立即重录一帧最新内容", recorded.recordCount > countAtFreeze)
+    }
+
+    @Test
+    fun parentBackdropStaysFrozenWhileChildSkipsAndInvalidatesOnChildRerecord() {
+        var parentBackdrop: PageLayerBackdrop? = null
+        var childBackdrop: PageLayerBackdrop? = null
+        var childFrozen by mutableStateOf(true)
+        var pulse by mutableIntStateOf(0)
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val parent = rememberPageBackdrop()
+                parentBackdrop = parent
+                Box(Modifier.size(160.dp).pageBlurSource(parent, frozen = true)) {
+                    PageBlurHost(parent) {
+                        val child =
+                            rememberPageBackdrop(
+                                parent = LocalPageBackdrop.current as? PageLayerBackdrop,
+                            )
+                        childBackdrop = child
+                        Box(
+                            Modifier.size(120.dp)
+                                .pageBlurSource(child, frozen = childFrozen)
+                                .drawBehind {
+                                    drawRect(if (pulse % 2 == 0) Color.Red else Color.Blue)
+                                },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val parent = checkNotNull(parentBackdrop)
+        val child = checkNotNull(childBackdrop)
+        assertTrue("父背景应完成首帧有效录制", parent.hasRecorded)
+        assertTrue("子背景应完成首帧有效录制", child.hasRecorded)
+        val parentBaseline = parent.recordCount
+        val childBaseline = child.recordCount
+
+        // 子背景冻结时局部重绘跳过离屏重录，父背景保持冻结不重录
+        pulse++
+        compose.waitForIdle()
+        assertEquals("子背景冻结态重绘不应触发重录", childBaseline, child.recordCount)
+        assertEquals("子背景未重录时父背景不应被连带失效", parentBaseline, parent.recordCount)
+
+        // 子背景解冻并发生重录后，自动使冻结中的父背景失效并重录最新画面
+        childFrozen = false
+        pulse++
+        compose.waitForIdle()
+        assertTrue("子背景解冻重绘后应重录", child.recordCount > childBaseline)
+        assertTrue("子背景重录应联动失效并促使冻结中的父背景重录", parent.recordCount > parentBaseline)
+    }
+
+    @Test
+    fun miuixPageFreezesAfter150MsAndUnfreezesOnLayoutOrInteraction() {
+        compose.mainClock.autoAdvance = false
+        var pageBackdrop: PageLayerBackdrop? = null
+        var itemCount by mutableIntStateOf(2)
+        var pulse by mutableIntStateOf(0)
+        var drawCalls = 0
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                MiuixPage(title = "二级页测试", modifier = Modifier.testTag("miuix_page_root")) {
+                    items(itemCount, key = { it }) { index ->
+                        if (index == 0) {
+                            pageBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().height(48.dp).drawBehind {
+                                if (index == 0) {
+                                    drawCalls++
+                                    drawRect(if (pulse % 2 == 0) Color.Cyan else Color.Magenta)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val recorded = checkNotNull(pageBackdrop) { "MiuixPage 应通过 LocalPageBackdrop 提供页面背景" }
+        assertTrue("首帧渲染后应已完成有效录制", recorded.hasRecorded)
+        assertFalse("刚渲染完未满稳定期不应冻结", recorded.isFrozen)
+
+        compose.mainClock.advanceTimeBy(164)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("二级页静止满 150ms 后应自动冻结", recorded.isFrozen)
+
+        val countAtFreeze = recorded.recordCount
+        val drawsAtFreeze = drawCalls
+        compose.runOnUiThread {
+            pulse++
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        assertTrue("冻结态页内局部重绘仍应画到主屏", drawCalls > drawsAtFreeze)
+        assertEquals("冻结态页内重绘不应触发整页离屏重录", countAtFreeze, recorded.recordCount)
+
+        // 列表项变化：首帧布局监听立刻重录，下一帧状态机重组切回解冻态
+        compose.runOnUiThread {
+            itemCount++
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("列表布局变化首帧应立即重录一帧", recorded.recordCount > countAtFreeze)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertFalse("列表布局变化后应立即解冻", recorded.isFrozen)
+
+        // 再次静止后恢复冻结，触摸交互立即解冻并重录
+        compose.mainClock.advanceTimeBy(164)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("布局变化稳定后应重新冻结", recorded.isFrozen)
+        val countBeforeTouch = recorded.recordCount
+        compose.onNodeWithTag("miuix_page_root").performTouchInput { click() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertFalse("用户点击页面后应立即解冻", recorded.isFrozen)
+        assertTrue("触摸解冻后应重录最新画面", recorded.recordCount > countBeforeTouch)
+    }
+
+    @Test
+    fun staticBlurFrozenUnfreezesOnBlockedAndExtraKeyChange() {
+        compose.mainClock.autoAdvance = false
+        var backdrop: PageLayerBackdrop? = null
+        var blocked by mutableStateOf(true)
+        var offsetKey by mutableIntStateOf(0)
+        var pulse by mutableIntStateOf(0)
+
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val created = rememberPageBackdrop()
+                backdrop = created
+                val interaction = remember { BlurInteractionTracker() }
+                val frozen =
+                    rememberStaticBlurFrozen(
+                        backdrop = created,
+                        interaction = interaction,
+                        blocked = { blocked },
+                        extraKey = { offsetKey },
+                    )
+                Box(
+                    Modifier.size(120.dp)
+                        .trackBlurInteraction(interaction)
+                        .pageBlurSource(created, frozen = frozen)
+                        .drawBehind {
+                            drawRect(if (pulse % 2 == 0) Color.Green else Color.Yellow)
+                        },
+                )
+            }
+        }
+
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val recorded = checkNotNull(backdrop)
+        compose.mainClock.advanceTimeBy(200)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertFalse("blocked 为真时持续超过稳定期也绝不冻结", recorded.isFrozen)
+
+        // 解除阻断并静置 150ms 后冻结
+        compose.runOnUiThread {
+            blocked = false
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeBy(164)
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("解除阻断并静置满 150ms 后应冻结", recorded.isFrozen)
+
+        val countAtFreeze = recorded.recordCount
+        compose.runOnUiThread {
+            pulse++
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        assertEquals("静态容器冻结态局部重绘应跳过离屏重录", countAtFreeze, recorded.recordCount)
+
+        // extraKey 变化（如抽屉位移变化）立刻解冻并重录
+        compose.runOnUiThread {
+            offsetKey = 120
+            Snapshot.sendApplyNotifications()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertFalse("extraKey 变化应立即解冻", recorded.isFrozen)
+        assertTrue("解冻后应重录一帧", recorded.recordCount > countAtFreeze)
     }
 
     private class FakeLifecycleOwner : LifecycleOwner {

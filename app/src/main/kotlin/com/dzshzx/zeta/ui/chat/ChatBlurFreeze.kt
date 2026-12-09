@@ -14,12 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.node.GlobalPositionAwareModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -32,19 +27,18 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.PAGE_BLUR_FREEZE_SETTLE_MS
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
+import com.dzshzx.zeta.ui.components.miuix.observeBlurFrozen
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.transformLatest
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天列表全部视觉信号稳定多久后再进入页面毛玻璃静止冻结态（不随系统动画倍率缩放）。 */
-internal const val CHAT_BLUR_FREEZE_SETTLE_MS = 150L
+internal const val CHAT_BLUR_FREEZE_SETTLE_MS = PAGE_BLUR_FREEZE_SETTLE_MS
 
 /** 列表末尾等待行的 LazyColumn item key，与 [ConversationList] 保持一致。 */
 internal const val CHAT_WAITING_ITEM_KEY = "waiting"
@@ -172,16 +166,12 @@ internal fun observeChatBlurFrozen(
     settleMs: Long = CHAT_BLUR_FREEZE_SETTLE_MS,
     awaitRenderedFrame: suspend () -> Unit = { withFrameNanos {} },
 ): Flow<Boolean> =
-    signals
-        .distinctUntilChanged()
-        .transformLatest { signal ->
-            emit(false)
-            if (signal.blocksFreeze) return@transformLatest
-            delay(settleMs)
-            awaitRenderedFrame()
-            emit(true)
-        }
-        .distinctUntilChanged()
+    observeBlurFrozen(
+        signals = signals,
+        blocksFreeze = { it.blocksFreeze },
+        settleMs = settleMs,
+        awaitRenderedFrame = awaitRenderedFrame,
+    )
 
 /** 供 [rememberChatBlurFrozen] 聚合组合期参数的不可变快照，避免 [LaunchedEffect] 频繁重启。 */
 private data class ChatBlurComposeInputs(
@@ -393,88 +383,4 @@ private fun rememberRevealingMarkdown(
             }
     }
     return revealing
-}
-
-/**
- * 列表布局或滚动位置发生变化时在绘制前立刻失效静止冻结的离屏录制，避免折叠展开或滚动首帧先画出一帧旧毛玻璃。
- * 空闲态仅发生重绘（如跳点/呼吸）不改布局几何，不触发失效，保持静止冻结省电语义；活跃非冻结态跳过失效调用。
- */
-internal fun Modifier.invalidateBackdropOnLayoutChange(
-    backdrop: PageLayerBackdrop?,
-    listState: LazyListState,
-): Modifier = backdrop?.let { this then BackdropLayoutInvalidateElement(it, listState) } ?: this
-
-private data class BackdropLayoutInvalidateElement(
-    private val backdrop: PageLayerBackdrop,
-    private val listState: LazyListState,
-) : ModifierNodeElement<BackdropLayoutInvalidateNode>() {
-    override fun create(): BackdropLayoutInvalidateNode =
-        BackdropLayoutInvalidateNode(backdrop, listState)
-
-    override fun update(node: BackdropLayoutInvalidateNode) {
-        node.updateTarget(backdrop, listState)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "invalidateBackdropOnLayoutChange"
-    }
-}
-
-private class BackdropLayoutInvalidateNode(
-    private var backdrop: PageLayerBackdrop,
-    private var listState: LazyListState,
-) : Modifier.Node(), GlobalPositionAwareModifierNode {
-    private var hasFingerprint = false
-    private var lastFingerprint = 0L
-
-    fun updateTarget(newBackdrop: PageLayerBackdrop, newListState: LazyListState) {
-        val targetChanged = backdrop !== newBackdrop || listState !== newListState
-        backdrop = newBackdrop
-        listState = newListState
-        if (targetChanged) {
-            hasFingerprint = false
-            lastFingerprint = 0L
-        }
-    }
-
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        if (!coordinates.isAttached) return
-        val current = layoutGeometryFingerprint(listState.layoutInfo)
-        val shouldInvalidate = !hasFingerprint || current != lastFingerprint
-        hasFingerprint = true
-        lastFingerprint = current
-        if (shouldInvalidate && backdrop.isFrozen && backdrop.hasRecorded) {
-            backdrop.invalidateRecording()
-        }
-    }
-
-    override fun onDetach() {
-        if (backdrop.isFrozen && backdrop.hasRecorded) {
-            backdrop.invalidateRecording()
-        }
-        hasFingerprint = false
-        lastFingerprint = 0L
-    }
-}
-
-/** 零分配计算当前列表可见项与视口留白的几何指纹，仅用于探测静止冻结后首帧布局变化。 */
-private fun layoutGeometryFingerprint(info: LazyListLayoutInfo): Long {
-    var h = 1125899906842597L
-    h = h * 31L + info.totalItemsCount
-    h = h * 31L + info.viewportStartOffset
-    h = h * 31L + info.viewportEndOffset
-    h = h * 31L + info.viewportSize.width
-    h = h * 31L + info.viewportSize.height
-    h = h * 31L + info.beforeContentPadding
-    h = h * 31L + info.afterContentPadding
-    val visible = info.visibleItemsInfo
-    h = h * 31L + visible.size
-    for (i in 0 until visible.size) {
-        val item = visible[i]
-        h = h * 31L + item.key.hashCode()
-        h = h * 31L + item.index
-        h = h * 31L + item.offset
-        h = h * 31L + item.size
-    }
-    return h
 }

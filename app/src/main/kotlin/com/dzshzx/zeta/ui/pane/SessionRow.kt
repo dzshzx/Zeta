@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -58,7 +59,11 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
+import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.statusColor
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -67,6 +72,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 行内文字离卡片边 16dp，复用标准卡片行内边距；分组标题因此离侧栏边 28dp（12+16），与 SmallTitle 默认一致
 internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
+
+/** 拖动排序浮卡沿用的圆角形状，与会话行卡片圆角一致。 */
+internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
+
+/** 行图标活态点外圈的颜色：选中态有卡片实底时取卡片色，常态取侧栏底色。 */
+@Composable
+@ReadOnlyComposable
+internal fun rowRingColor(filled: Boolean): Color = if (filled) paneCardColor() else paneBaseColor()
 
 /** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */
 @Immutable
@@ -216,11 +229,12 @@ private fun SessionRow(
     // 菜单项的点击读最新的那组操作（RowActions 每次重组都是新的，不拿它当记忆的键）
     val currentActions by rememberUpdatedState(actions)
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
-    // 玻璃底标出被选中的那一行：平时是正看着的，多选时是勾上的
-    val glass = if (selecting) checked else selected
+    // 卡片实底标出被选中的那一行：平时是正看着的，多选时是勾上的
+    val highlighted = if (selecting) checked else selected
     val showPin = showPinMark && pinned && !selecting
     val surfaceModifier =
-        if (glass) Modifier.rowGlass() else Modifier.cardSurface(Color.Transparent)
+        if (highlighted) Modifier.cardSurface(paneCardColor())
+        else Modifier.cardSurface(Color.Transparent)
     val a11yReorder = rememberReorderSemantics(moveUp, moveDown)
     val clickModifier =
         a11yReorder.combinedClickable(
@@ -249,11 +263,11 @@ private fun SessionRow(
             SessionRowSurface(surfaceModifier = surfaceModifier, modifier = clickModifier) {
                 SessionRowContent(
                     session = session,
-                    highlighted = glass,
+                    highlighted = highlighted,
                     status = status,
                     draft = draft,
                     showPin = showPin,
-                    ringColor = rowRingColor(filled = glass),
+                    ringColor = rowRingColor(filled = highlighted),
                     snippet = snippet,
                     highlight = highlight,
                 )

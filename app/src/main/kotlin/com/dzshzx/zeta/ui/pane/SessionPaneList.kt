@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.pane
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,11 +37,14 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
+import com.dzshzx.zeta.ui.components.miuix.invalidateBackdropOnLayoutChange
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.rememberLazyListBlurFrozen
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import com.dzshzx.zeta.ui.tasks.hasBackgroundTasksEntry
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -87,10 +91,26 @@ internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, ski
     }
 }
 
-/** 侧栏底层列表区域：先挂 pageBlurSource，底色由里面的 [RowGlassHost] 铺，确保深色底板一并录入侧栏玻璃背景。 */
+/** 侧栏列表静止冻结键：任一展示数据或选择态变化立即解冻，保证侧栏玻璃顶/底栏采到最新画面。 */
+private data class PaneListBlurKey(
+    val selecting: Boolean,
+    val searching: Boolean,
+    val selectedIds: Set<String>,
+    val currentSessionId: String?,
+    val flash: String?,
+    val pins: Set<String>,
+    val groups: SessionGroups,
+    val results: List<SessionSummary>,
+    val hits: Map<String, String>,
+    val searchProgress: SessionSearchProgress,
+    val problem: String?,
+)
+
+/** 侧栏底层列表区域：先挂 pageBlurSource 再铺底色，确保侧栏底板一并录入侧栏玻璃背景，并在列表静止后冻结离屏重录。 */
 @Composable
 internal fun PaneListLayer(
     activeBackdrop: PageLayerBackdrop?,
+    interaction: BlurInteractionTracker,
     fadeColor: Color,
     sessionList: SessionList,
     listState: LazyListState,
@@ -106,42 +126,67 @@ internal fun PaneListLayer(
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop)) {
-        RowGlassHost(enabled = activeBackdrop != null, base = fadeColor) {
-            LazyColumn(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
-                state = listState,
-                userScrollEnabled = !reorderDragging,
-                contentPadding = listPadding,
-            ) {
-                if (!selecting && !searching) {
-                    item(key = "pane_background_tasks") {
-                        BackgroundTasksEntry(
-                            onOpen = {
-                                onCancelDrag()
-                                onOpenBackgroundTasks()
-                            },
-                            modifier =
-                                Modifier.padding(
-                                    start = PaneHorizontalPadding,
-                                    end = PaneHorizontalPadding,
-                                    bottom = 6.dp,
-                                ),
-                        )
-                    }
-                }
-                paneItems(
+    val blurFrozen =
+        rememberLazyListBlurFrozen(
+            backdrop = activeBackdrop,
+            listState = listState,
+            interaction = interaction,
+            blocked = { reorderDragging },
+            extraKey = {
+                PaneListBlurKey(
+                    selecting = selecting,
                     searching = searching,
+                    selectedIds = rows.selected,
+                    currentSessionId = rows.currentSessionId,
+                    flash = rows.flash,
+                    pins = rows.pins,
+                    groups = groups,
                     results = results,
                     hits = hits,
                     searchProgress = searchProgress,
-                    groups = groups,
                     problem = sessionList.problem,
-                    rows = rows,
                 )
+            },
+        )
+    Box(
+        Modifier.fillMaxSize()
+            .pageBlurSource(activeBackdrop, frozen = blurFrozen)
+            .background(fadeColor),
+    ) {
+        LazyColumn(
+            modifier =
+                Modifier.fillMaxSize()
+                    .invalidateBackdropOnLayoutChange(activeBackdrop, listState)
+                    .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
+            state = listState,
+            userScrollEnabled = !reorderDragging,
+            contentPadding = listPadding,
+        ) {
+            if (!selecting && !searching) {
+                item(key = "pane_background_tasks") {
+                    BackgroundTasksEntry(
+                        onOpen = {
+                            onCancelDrag()
+                            onOpenBackgroundTasks()
+                        },
+                        modifier =
+                            Modifier.padding(
+                                start = PaneHorizontalPadding,
+                                end = PaneHorizontalPadding,
+                                bottom = 6.dp,
+                            ),
+                    )
+                }
             }
+            paneItems(
+                searching = searching,
+                results = results,
+                hits = hits,
+                searchProgress = searchProgress,
+                groups = groups,
+                problem = sessionList.problem,
+                rows = rows,
+            )
         }
     }
 }

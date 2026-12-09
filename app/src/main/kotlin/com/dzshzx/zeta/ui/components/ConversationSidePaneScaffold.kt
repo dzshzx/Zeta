@@ -35,12 +35,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.rememberStaticBlurFrozen
+import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -111,7 +115,7 @@ private fun SidePaneDrawer(
     val backdrop = rememberPageBackdrop()
     val recording = rememberBlurRecording(drawer, visible)
     val indicatorsActive = LocalIndicatorsActive.current
-    RecordedArea(backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
+    RecordedArea(drawer, backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
         PaneDrawerLayout(
             drawer = drawer,
             paneWidthPx = paneWidthPx,
@@ -295,13 +299,32 @@ private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): St
     return recording
 }
 
-/** 录制范围。开关录制只让这一层重组，里面的两个槽位不跟着重组。 */
+/** 录制范围。开关录制或静止冻结变化只让这一层重组，里面的两个槽位不跟着重组。 */
 @Composable
 private fun RecordedArea(
+    drawer: PaneDrawerState,
     backdrop: PageLayerBackdrop?,
     recording: State<Boolean>,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.pageBlurSource(backdrop.takeIf { recording.value })) { content() }
+    val activeBackdrop = backdrop.takeIf { recording.value }
+    val interaction = remember { BlurInteractionTracker() }
+    val frozen =
+        rememberStaticBlurFrozen(
+            backdrop = activeBackdrop,
+            interaction = interaction,
+            blocked = { drawer.dragging || drawer.anchored.isAnimationRunning },
+            extraKey = { paneOffsetKey(drawer) },
+        )
+    Box(
+        modifier.trackBlurInteraction(interaction).pageBlurSource(activeBackdrop, frozen = frozen),
+    ) {
+        content()
+    }
+}
+
+private fun paneOffsetKey(drawer: PaneDrawerState): Int {
+    val offset = drawer.anchored.offset
+    return if (offset.isFinite()) offset.roundToInt() else 0
 }
