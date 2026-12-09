@@ -61,13 +61,7 @@ func (p *Page) claudeRow(l *widget.List) {
 		l.Row(widget.Row{Title: title, Summary: summary})
 		return
 	}
-	value := "…"
-	if st.loaded {
-		value = st.version
-		if value == "" {
-			value = locales.ClaudecfgClaudeNotInstalled()
-		}
-	}
+	value, _ := p.CLIVersionText()
 	action, actionLabel := cliUpdating, locales.ClaudecfgClaudeUpdate()
 	if st.loaded && st.version == "" {
 		action, actionLabel = cliInstalling, locales.ClaudecfgClaudeInstall()
@@ -116,8 +110,17 @@ func (p *Page) LoadCLI() {
 	}
 }
 
-// CLIVersion 是读到的 CLI 版本（空是没装）；loaded 为 false 时还没读到或没读成，failed 区分是没读成。
-func (p *Page) CLIVersion() (version string, loaded, failed bool) {
+// CLIVersionText 是 CLI 版本那格的字：读到的版本号，没装时「未安装」，还在读时「读取中」，没读成时是原因（同手机版）；installed 是读到了且装着。
+// 工具页的版本行和设备页工具列表的小字都用它。
+func (p *Page) CLIVersionText() (text string, installed bool) {
 	st := &p.claude
-	return st.version, st.loaded, !st.loaded && st.note != nil
+	switch {
+	case st.loaded && st.version != "":
+		return st.version, true
+	case st.loaded:
+		return locales.ClaudecfgClaudeNotInstalled(), false
+	case st.note != nil:
+		return st.note(), false
+	}
+	return locales.CommonLoading(), false
 }

@@ -70,14 +70,16 @@ struct DeviceSettingsView: View {
             }
             .tint(.primary)
             loginKeyPicker(info)
+        } footer: {
+            if isSelectedKeyInvalid(info) {
+                Text("导入的密钥已失效，请重新导入").foregroundStyle(.red)
+            }
+        }
+        Section {
             Picker("新对话默认工具", selection: defaultHarnessBinding(info)) {
                 ForEach(model.harnesses(on: id), id: \.name) { item in
                     Text(item.names.title).tag(item.name)
                 }
-            }
-        } footer: {
-            if isSelectedKeyInvalid(info) {
-                Text("导入的密钥已失效，请重新导入").foregroundStyle(.red)
             }
         }
         harnessSection(info)
@@ -121,7 +123,7 @@ struct DeviceSettingsView: View {
                     .background(.quaternary, in: .zetaCapsule)
             }
             Spacer()
-            Text(info.hint(for: item.name)).foregroundStyle(.secondary)
+            Text(info.off ? "" : info.hint(for: item.name)).foregroundStyle(.secondary)
         }
     }
 
@@ -190,6 +192,7 @@ struct HarnessSettingsView: View {
                     Text("配置")
                 }
             }
+            .disabled(info?.off ?? true)
         }
         .navigationTitle(model.harness(harness, on: id).names.title)
     }

@@ -13876,13 +13876,13 @@ func (msgs Messages) DeviceDefaultHarnessSummary() string {
 // DeviceThisDevice says "这台设备"
 // in the language the app shows.
 //
-// 设备设置页里整台设备一份、不分工具的设置一组的标题（默认对话工具、闲置超时）。
+// 设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。
 func DeviceThisDevice() string { return In(i18n.Locale()).DeviceThisDevice() }
 
 // DeviceThisDevice says "这台设备"
 // in the language of msgs.
 //
-// 设备设置页里整台设备一份、不分工具的设置一组的标题（默认对话工具、闲置超时）。
+// 设备设置页里整台设备一份、不分工具的设置一组的标题（现在是闲置超时，连着时才有这一组）。
 func (msgs Messages) DeviceThisDevice() string {
 	return Catalog.Format(msgs.locale, "deviceThisDevice", nil)
 }
@@ -13929,6 +13929,22 @@ func DeviceToolsFooter() string { return In(i18n.Locale()).DeviceToolsFooter() }
 // 设备设置页「编程工具」一组下面的说明。
 func (msgs Messages) DeviceToolsFooter() string {
 	return Catalog.Format(msgs.locale, "deviceToolsFooter", nil)
+}
+
+// DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
+// in the language the app shows.
+//
+// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用（同
+// iOS）。
+func DeviceToolsOffFooter() string { return In(i18n.Locale()).DeviceToolsOffFooter() }
+
+// DeviceToolsOffFooter says "开启「连接」后才能查看账号与配置。"
+// in the language of msgs.
+//
+// 设备设置页「编程工具」一组下面的说明，「连接」关着、工具行灰着时用（同
+// iOS）。
+func (msgs Messages) DeviceToolsOffFooter() string {
+	return Catalog.Format(msgs.locale, "deviceToolsOffFooter", nil)
 }
 
 // DeviceToolSummary says "{version} · 额度已用 {percent}"

@@ -352,14 +352,16 @@ func (p *Page) SubPage(c *ui.Context) {
 	p.noticeDialog(c)
 }
 
-func (p *Page) noticeDialog(c *ui.Context) {
-	n := p.notice
-	if n == nil {
+func (p *Page) noticeDialog(c *ui.Context) { drawNotice(c, &p.notice) }
+
+// drawNotice 画 *n 这条提示框（没有时什么都不画），点掉后清空。Page 和 Host 共用。
+func drawNotice(c *ui.Context, n **notice) {
+	if *n == nil {
 		return
 	}
-	widget.Alert(c, &n.open, n.title, n.message, widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend})
-	if !n.open {
-		p.notice = nil
+	widget.Alert(c, &(*n).open, (*n).title, (*n).message, widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend})
+	if !(*n).open {
+		*n = nil
 	}
 }
 

@@ -962,6 +962,7 @@
   "deviceThisDeviceFooter": "The idle timeout applies to every tool on this device and takes effect immediately.",
   "deviceTools": "Coding tools",
   "deviceToolsFooter": "Open a tool to manage its new conversation defaults, accounts and usage, and configuration.",
+  "deviceToolsOffFooter": "Turn on Connect to view accounts and configuration.",
   "deviceToolSummary": "{version} · {percent} of quota used",
   "claudecfgRules": "Rules and instructions",
   "claudecfgWorkspaceRules": "Workspace and rule files",

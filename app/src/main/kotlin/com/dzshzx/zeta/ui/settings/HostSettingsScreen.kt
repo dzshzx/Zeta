@@ -64,10 +64,18 @@ internal fun HostSettingsScreen(
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
     var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
-    // 打开着的工具子页（工具名）和它往下的一层
+    // 打开着的工具子页（工具名）和它往下的一层：只经 openHarness、closeHarness 改，两个一起换，不留上一个工具的下一层
     var harness by
         rememberSaveable(backend) { mutableStateOf(initialHarness?.let(Harnesses::normalize)) }
     var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }
+    val openHarness = { target: String, sub: HarnessPage? ->
+        harness = Harnesses.normalize(target)
+        harnessPage = sub
+    }
+    val closeHarness = {
+        harness = null
+        harnessPage = null
+    }
     val close = { page = null }
     val ready = deviceSettings.usable(backend)
     val problem =
@@ -76,12 +84,15 @@ internal fun HostSettingsScreen(
     LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalClaude(backend) }
     // 各工具一行的额度：只订阅，这一页统一每分钟重读一次
     if (ready) KeepWatchedQuotasCurrent()
+    // 各工具的版本：这一页读一份，工具行和工具子页里的版本行共用（子页里装好、更新后工具行跟着变）
+    val versions = Harnesses.DISPLAY.associateWith { rememberCliVersion(backend, it, ready) }
     val items: LazyListScope.() -> Unit = {
         hostCliItems(
             backend = backend,
             ready = ready,
             problem = problem,
-            onOpenHarness = { harness = it },
+            versions = versions,
+            onOpenHarness = { openHarness(it, null) },
             onOpen = { page = it },
         )
     }
@@ -94,19 +105,21 @@ internal fun HostSettingsScreen(
             else {
                 {
                     close()
-                    harness = null
-                    harnessPage = null
+                    closeHarness()
                     if (backend == Backends.LOCAL) onOpenLinux()
                 }
             }
         CompositionLocalProvider(LocalHostSetup provides setup) {
-            SlideInPage(harness, onBack = { harness = null }) { shown ->
+            SlideInPage(harness, onBack = closeHarness) { shown ->
                 HarnessSettingsScreen(
                     backend = backend,
                     harness = shown,
                     page = harnessPage,
                     onOpen = { harnessPage = it },
-                    onBack = { harness = null },
+                    onBack = closeHarness,
+                    ready = ready,
+                    problem = problem,
+                    cliVersion = versions.getValue(Harnesses.normalize(shown)),
                 )
             }
             SlideInPage(page, onBack = close) { shown ->
@@ -118,8 +131,7 @@ internal fun HostSettingsScreen(
                     // 手机工具页里「去设置」某个工具的工具权限：落到那个工具子页的工具权限页，返回先回工具子页
                     onOpenToolPermissions = { target ->
                         close()
-                        harness = Harnesses.normalize(target)
-                        harnessPage = HarnessPage.ToolPermissions
+                        openHarness(target, HarnessPage.ToolPermissions)
                     },
                 )
             }
@@ -179,6 +191,7 @@ private fun LazyListScope.hostCliItems(
     backend: String,
     ready: Boolean,
     problem: HostState?,
+    versions: Map<String, CliVersionRead>,
     onOpenHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
@@ -186,7 +199,11 @@ private fun LazyListScope.hostCliItems(
     item(key = "harnesses") {
         PreferenceGroup(title = Strings.settingsHostHarnesses()) {
             Harnesses.DISPLAY.forEach { harness ->
-                item { HarnessRow(backend, harness, ready, problem) { onOpenHarness(harness) } }
+                item {
+                    HarnessRow(backend, harness, versions.getValue(harness), problem) {
+                        onOpenHarness(harness)
+                    }
+                }
             }
         }
     }
@@ -212,16 +229,15 @@ private fun LazyListScope.hostCliItems(
 private fun HarnessRow(
     backend: String,
     harness: String,
-    ready: Boolean,
+    version: CliVersionRead,
     problem: HostState?,
     onClick: () -> Unit,
 ) {
     val isDefault = LocalDeviceSettings.current.defaultHarness(backend) == harness
-    val version = rememberCliVersion(backend, harness, ready).label
     val headline = entryQuotaHeadline(backend, harness)
     ArrowPreference(
         title = Harnesses.title(harness),
-        summary = harnessSummary(problem, version, headline),
+        summary = harnessSummary(problem, version.label, headline),
         startAction = { SettingsIcon(ZetaIcons.harness(harness)) },
         endActions = { if (isDefault) TextTag(Strings.settingsHostHarnessDefaultTag()) },
         onClick = onClick,

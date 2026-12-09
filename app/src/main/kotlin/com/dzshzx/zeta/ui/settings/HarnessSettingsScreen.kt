@@ -46,7 +46,8 @@ internal enum class HarnessPage {
 /**
  * 设置 › 一台设备 › 一个编程工具（标题是工具全名）：这个工具在这台设备上的新对话默认值、账号与额度、自动压缩与自动标题、CLI 版本更新（远程设备）和
  * 它自己的配置（规则/记忆、Skills、MCP、Subagent、工具权限、额外页）。往下一层的页由设备页管着（[page]、[onOpen]），
- * 手机工具页能直接打开某个工具的工具权限页；[onOpen] 传 null 关掉那一层，回到本页。
+ * 手机工具页能直接打开某个工具的工具权限页；[onOpen] 传 null 关掉那一层，回到本页。[ready]、[problem]、[cliVersion] 由设备页传入它算好、
+ * 读好的那份（工具行和版本行看同一份版本），单独画这一页时自己算。
  */
 @Composable
 internal fun HarnessSettingsScreen(
@@ -55,13 +56,19 @@ internal fun HarnessSettingsScreen(
     page: HarnessPage?,
     onOpen: (HarnessPage?) -> Unit,
     onBack: () -> Unit,
+    ready: Boolean = LocalDeviceSettings.current.usable(backend),
+    problem: HostState? =
+        hostProblem(
+            LocalDeviceSettings.current,
+            backend,
+            LocalPlatform.current.environment.setup,
+            LocalSettings.current.env?.user,
+        ),
+    cliVersion: CliVersionRead = rememberCliVersion(backend, harness, ready),
 ) {
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
     val platform = LocalPlatform.current
-    val ready = deviceSettings.usable(backend)
-    val problem =
-        hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
     val reason =
         unusableReason(
             deviceSettings,
@@ -77,7 +84,9 @@ internal fun HarnessSettingsScreen(
     Box(Modifier.fillMaxSize()) {
         MiuixPage(title = Harnesses.title(harness), onBack = onBack) {
             item(key = "defaults") { hostDefaultsGroup(backend, harness, problem, onOpen) }
-            item(key = "runtime") { harnessRuntimeGroup(backend, harness, ready, reason, onOpen) }
+            item(key = "runtime") {
+                harnessRuntimeGroup(backend, harness, ready, reason, cliVersion, onOpen)
+            }
             item(key = "config") { hostConfigGroup(harness, ready, onOpen) }
         }
         SlideInPage(page, onBack = { onOpen(null) }) { shown ->
@@ -216,6 +225,7 @@ private fun harnessRuntimeGroup(
     harness: String,
     ready: Boolean,
     unusableReason: String?,
+    cliVersion: CliVersionRead,
     onOpen: (HarnessPage) -> Unit,
 ) {
     val caps = Harnesses.desc(harness).caps
@@ -226,7 +236,7 @@ private fun harnessRuntimeGroup(
             item { CompactTimingPreference(backend, harness) }
         }
         if (backend != Backends.LOCAL) {
-            item { CliUpdateRow(backend, harness, ready, unusableReason) }
+            item { CliUpdateRow(backend, harness, ready, cliVersion, unusableReason) }
         }
         if (caps.autoTitle) item { AutoTitleSwitch(backend, harness) }
     }

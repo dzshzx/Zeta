@@ -108,7 +108,8 @@ private fun entryReady(backend: String): Boolean {
 }
 
 /**
- * 那台上 [harness] 最要紧的一个额度窗口，读得了时订阅着保持最新。只在登录着订阅账号时有：在用中转时没有订阅额度， 也不显示上一个账号留下的数；没登录、还没读到、读不了时为 null。
+ * 那台上 [harness] 最要紧的一个额度窗口，读得了时订阅着；定时重读由所在的设备页统一做（`KeepWatchedQuotasCurrent`，一次同步全部订阅）。只在登录着订阅账号时有：
+ * 在用中转时没有订阅额度，也不显示上一个账号留下的数；没登录、还没读到、读不了时为 null。
  */
 @Composable
 private fun watchedHeadline(
@@ -116,28 +117,17 @@ private fun watchedHeadline(
     harness: String,
     ready: Boolean,
     account: EntryAccount?,
-    keepCurrent: Boolean = true,
 ): QuotaWindow? {
     val quota = LocalAccounts.current.quota(backend, harness)
     LaunchedEffect(backend, harness, ready) { if (ready) quota.watch() }
-    if (ready && keepCurrent) KeepQuotaCurrent(quota)
     return quota.view?.headline?.takeIf { ready && account?.loggedIn == true && quota.subscribed }
 }
 
-/**
- * 设备页「编程工具」一行要写的额度：和账号入口右边的是同一个窗口（[AccountsEntry]），没有时为 null。只订阅不定时重读：一次重读同步全部已订阅的额度，
- * 设备页自己开一个（`KeepWatchedQuotasCurrent`），不用每行各开一个。
- */
+/** 设备页「编程工具」一行要写的额度：和账号入口右边的是同一个窗口（[AccountsEntry]），没有时为 null。 */
 @Composable
 internal fun entryQuotaHeadline(backend: String, harness: String): QuotaWindow? {
     val ready = entryReady(backend)
-    return watchedHeadline(
-        backend,
-        harness,
-        ready,
-        entryAccount(backend, harness, ready),
-        keepCurrent = false,
-    )
+    return watchedHeadline(backend, harness, ready, entryAccount(backend, harness, ready))
 }
 
 /** 各台设备页上的入口：那台上当前的账号，和最要紧的一个额度窗口。 */

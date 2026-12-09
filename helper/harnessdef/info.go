@@ -1,6 +1,9 @@
 package harnessdef
 
 import (
+	"cmp"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -198,11 +201,16 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	}
 })
 
-// Infos 是全部工具的描述，顺序同 All（默认工具在最前）：system.harnesses 的结果，也是中枢编进去的那份。
+// Infos 是全部工具的描述：system.harnesses 的结果，也是中枢编进去的那份（harnesses.json，手机版打进包里）。按界面名
+// （源语言的 Names.Title，不分大小写）字母序排，三端列工具都照这个先后，规则只在这里；All 的先后另有用处（谁先认领钩子
+// 输入、探测后推荐哪个当默认），不跟着排。
 func Infos() []sessionproto.HarnessInfo {
 	out := make([]sessionproto.HarnessInfo, len(All))
 	for i, h := range All {
 		out[i] = h.Info()
 	}
+	slices.SortStableFunc(out, func(a, b sessionproto.HarnessInfo) int {
+		return cmp.Compare(strings.ToLower(a.Names.Title), strings.ToLower(b.Names.Title))
+	})
 	return out
 }

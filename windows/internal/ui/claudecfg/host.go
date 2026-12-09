@@ -87,13 +87,4 @@ func (h *Host) IdleRow(l *widget.List) {
 }
 
 // Dialogs 是改没成时的提示框；和 IdleRow 画在同一页上。
-func (h *Host) Dialogs(c *ui.Context) {
-	n := h.notice
-	if n == nil {
-		return
-	}
-	widget.Alert(c, &n.open, n.title, n.message, widget.Action{Label: locales.ClaudecfgOK(), Style: widget.Recommend})
-	if !n.open {
-		h.notice = nil
-	}
-}
+func (h *Host) Dialogs(c *ui.Context) { drawNotice(c, &h.notice) }

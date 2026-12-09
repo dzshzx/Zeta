@@ -1,257 +1,6 @@
 {
   "harnesses": [
     {
-      "name": "claude",
-      "names": {
-        "title": "Claude Code",
-        "short": "Claude",
-        "cli": "Claude Code",
-        "command": "claude",
-        "site": "claude.ai"
-      },
-      "files": {
-        "instructions": "CLAUDE.md",
-        "global_rules": "~/.claude/CLAUDE.md",
-        "memory_index": "MEMORY.md",
-        "config_dir": "~/.claude",
-        "settings": "~/.claude/settings.json",
-        "agents": "~/.claude/agents",
-        "skills": "~/.claude/skills",
-        "hooks": "~/.claude/settings.json",
-        "project_hooks": ".claude/settings.json"
-      },
-      "login": "code_with_state",
-      "relay": {
-        "protocol": "Anthropic Messages",
-        "key_hint": "sk-…"
-      },
-      "rule_example": "Bash(npm run test:*)",
-      "effort_command": "/effort",
-      "caps": {
-        "mcp_panel": true,
-        "auto_compact": true,
-        "context_window": true,
-        "auto_memory": true,
-        "skill_toggle": true,
-        "permission_rules": true,
-        "permission_extras": true,
-        "subagent_effort": true,
-        "auto_title": true,
-        "effort": "fixed",
-        "effort_levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ],
-        "hook_toggle": "global",
-        "pages": [
-          "agy_plugins",
-          "agy_hooks"
-        ]
-      },
-      "permission_modes": [
-        "default",
-        "acceptEdits",
-        "plan",
-        "auto",
-        "dontAsk",
-        "bypassPermissions"
-      ],
-      "permission_mode_options": [
-        {
-          "value": "default",
-          "label": "逐项确认",
-          "label_code": "harnessModeDefault",
-          "risk": "safe"
-        },
-        {
-          "value": "acceptEdits",
-          "label": "自动接受编辑",
-          "label_code": "harnessModeAcceptEdits",
-          "risk": "edits"
-        },
-        {
-          "value": "plan",
-          "label": "计划模式",
-          "label_code": "harnessModePlan",
-          "risk": "plan"
-        },
-        {
-          "value": "auto",
-          "label": "自动判断",
-          "label_code": "harnessModeAuto",
-          "risk": "auto"
-        },
-        {
-          "value": "dontAsk",
-          "label": "不再询问",
-          "label_code": "harnessModeDontAsk",
-          "risk": "safe"
-        },
-        {
-          "value": "bypassPermissions",
-          "label": "完全放行",
-          "label_code": "harnessModeBypass",
-          "risk": "danger"
-        }
-      ],
-      "default_mode": "default",
-      "mode_unset": {
-        "value": "",
-        "label": "默认权限",
-        "label_code": "harnessModeUnsetPermissions"
-      },
-      "fallback_models": [
-        {
-          "value": "fable",
-          "label": "Fable"
-        },
-        {
-          "value": "opus",
-          "label": "Opus"
-        },
-        {
-          "value": "sonnet",
-          "label": "Sonnet"
-        },
-        {
-          "value": "haiku",
-          "label": "Haiku"
-        }
-      ],
-      "model_efforts": [
-        {
-          "match": "haiku",
-          "levels": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        }
-      ],
-      "subagent_models": [
-        {
-          "value": "",
-          "label": "默认",
-          "label_code": "harnessModelDefault"
-        },
-        {
-          "value": "inherit",
-          "label": "跟随主对话",
-          "label_code": "harnessModelInherit"
-        },
-        {
-          "value": "sonnet",
-          "label": "Sonnet"
-        },
-        {
-          "value": "opus",
-          "label": "Opus"
-        },
-        {
-          "value": "haiku",
-          "label": "Haiku"
-        },
-        {
-          "value": "fable",
-          "label": "Fable"
-        }
-      ],
-      "tools": [
-        {
-          "name": "Read",
-          "label": "读取文件",
-          "label_code": "harnessToolRead",
-          "common": true
-        },
-        {
-          "name": "Edit",
-          "label": "修改文件",
-          "label_code": "harnessToolEdit",
-          "common": true
-        },
-        {
-          "name": "Write",
-          "label": "新建或覆盖文件",
-          "label_code": "harnessToolWrite",
-          "common": true
-        },
-        {
-          "name": "Glob",
-          "label": "按文件名查找",
-          "label_code": "harnessToolGlob",
-          "common": true
-        },
-        {
-          "name": "Grep",
-          "label": "在文件中搜索",
-          "label_code": "harnessToolGrep",
-          "common": true
-        },
-        {
-          "name": "Bash",
-          "label": "执行命令",
-          "label_code": "harnessToolBash",
-          "common": true
-        },
-        {
-          "name": "WebFetch",
-          "label": "抓取网页",
-          "label_code": "harnessToolWebFetch",
-          "common": true
-        },
-        {
-          "name": "WebSearch",
-          "label": "网络搜索",
-          "label_code": "harnessToolWebSearch",
-          "common": true
-        },
-        {
-          "name": "NotebookEdit",
-          "label": "编辑 Jupyter 笔记本",
-          "label_code": "harnessToolNotebookEdit",
-          "common": true
-        },
-        {
-          "name": "Skill",
-          "label": "使用 Skill",
-          "label_code": "harnessToolSkill",
-          "common": true
-        }
-      ],
-      "hook_events": [
-        "PreToolUse",
-        "PostToolUse",
-        "PostToolUseFailure",
-        "PermissionRequest",
-        "Notification",
-        "UserPromptSubmit",
-        "Stop",
-        "StopFailure",
-        "SubagentStart",
-        "SubagentStop",
-        "PreCompact",
-        "PostCompact",
-        "SessionStart",
-        "SessionEnd",
-        "Setup",
-        "TeammateIdle",
-        "TaskCompleted",
-        "ConfigChange",
-        "InstructionsLoaded",
-        "WorktreeCreate",
-        "WorktreeRemove",
-        "Elicitation",
-        "ElicitationResult",
-        "CwdChanged",
-        "FileChanged"
-      ]
-    },
-    {
       "name": "agy",
       "names": {
         "title": "Antigravity",
@@ -588,6 +337,257 @@
         "PostToolUse",
         "PostInvocation",
         "Stop"
+      ]
+    },
+    {
+      "name": "claude",
+      "names": {
+        "title": "Claude Code",
+        "short": "Claude",
+        "cli": "Claude Code",
+        "command": "claude",
+        "site": "claude.ai"
+      },
+      "files": {
+        "instructions": "CLAUDE.md",
+        "global_rules": "~/.claude/CLAUDE.md",
+        "memory_index": "MEMORY.md",
+        "config_dir": "~/.claude",
+        "settings": "~/.claude/settings.json",
+        "agents": "~/.claude/agents",
+        "skills": "~/.claude/skills",
+        "hooks": "~/.claude/settings.json",
+        "project_hooks": ".claude/settings.json"
+      },
+      "login": "code_with_state",
+      "relay": {
+        "protocol": "Anthropic Messages",
+        "key_hint": "sk-…"
+      },
+      "rule_example": "Bash(npm run test:*)",
+      "effort_command": "/effort",
+      "caps": {
+        "mcp_panel": true,
+        "auto_compact": true,
+        "context_window": true,
+        "auto_memory": true,
+        "skill_toggle": true,
+        "permission_rules": true,
+        "permission_extras": true,
+        "subagent_effort": true,
+        "auto_title": true,
+        "effort": "fixed",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "hook_toggle": "global",
+        "pages": [
+          "agy_plugins",
+          "agy_hooks"
+        ]
+      },
+      "permission_modes": [
+        "default",
+        "acceptEdits",
+        "plan",
+        "auto",
+        "dontAsk",
+        "bypassPermissions"
+      ],
+      "permission_mode_options": [
+        {
+          "value": "default",
+          "label": "逐项确认",
+          "label_code": "harnessModeDefault",
+          "risk": "safe"
+        },
+        {
+          "value": "acceptEdits",
+          "label": "自动接受编辑",
+          "label_code": "harnessModeAcceptEdits",
+          "risk": "edits"
+        },
+        {
+          "value": "plan",
+          "label": "计划模式",
+          "label_code": "harnessModePlan",
+          "risk": "plan"
+        },
+        {
+          "value": "auto",
+          "label": "自动判断",
+          "label_code": "harnessModeAuto",
+          "risk": "auto"
+        },
+        {
+          "value": "dontAsk",
+          "label": "不再询问",
+          "label_code": "harnessModeDontAsk",
+          "risk": "safe"
+        },
+        {
+          "value": "bypassPermissions",
+          "label": "完全放行",
+          "label_code": "harnessModeBypass",
+          "risk": "danger"
+        }
+      ],
+      "default_mode": "default",
+      "mode_unset": {
+        "value": "",
+        "label": "默认权限",
+        "label_code": "harnessModeUnsetPermissions"
+      },
+      "fallback_models": [
+        {
+          "value": "fable",
+          "label": "Fable"
+        },
+        {
+          "value": "opus",
+          "label": "Opus"
+        },
+        {
+          "value": "sonnet",
+          "label": "Sonnet"
+        },
+        {
+          "value": "haiku",
+          "label": "Haiku"
+        }
+      ],
+      "model_efforts": [
+        {
+          "match": "haiku",
+          "levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "subagent_models": [
+        {
+          "value": "",
+          "label": "默认",
+          "label_code": "harnessModelDefault"
+        },
+        {
+          "value": "inherit",
+          "label": "跟随主对话",
+          "label_code": "harnessModelInherit"
+        },
+        {
+          "value": "sonnet",
+          "label": "Sonnet"
+        },
+        {
+          "value": "opus",
+          "label": "Opus"
+        },
+        {
+          "value": "haiku",
+          "label": "Haiku"
+        },
+        {
+          "value": "fable",
+          "label": "Fable"
+        }
+      ],
+      "tools": [
+        {
+          "name": "Read",
+          "label": "读取文件",
+          "label_code": "harnessToolRead",
+          "common": true
+        },
+        {
+          "name": "Edit",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit",
+          "common": true
+        },
+        {
+          "name": "Write",
+          "label": "新建或覆盖文件",
+          "label_code": "harnessToolWrite",
+          "common": true
+        },
+        {
+          "name": "Glob",
+          "label": "按文件名查找",
+          "label_code": "harnessToolGlob",
+          "common": true
+        },
+        {
+          "name": "Grep",
+          "label": "在文件中搜索",
+          "label_code": "harnessToolGrep",
+          "common": true
+        },
+        {
+          "name": "Bash",
+          "label": "执行命令",
+          "label_code": "harnessToolBash",
+          "common": true
+        },
+        {
+          "name": "WebFetch",
+          "label": "抓取网页",
+          "label_code": "harnessToolWebFetch",
+          "common": true
+        },
+        {
+          "name": "WebSearch",
+          "label": "网络搜索",
+          "label_code": "harnessToolWebSearch",
+          "common": true
+        },
+        {
+          "name": "NotebookEdit",
+          "label": "编辑 Jupyter 笔记本",
+          "label_code": "harnessToolNotebookEdit",
+          "common": true
+        },
+        {
+          "name": "Skill",
+          "label": "使用 Skill",
+          "label_code": "harnessToolSkill",
+          "common": true
+        }
+      ],
+      "hook_events": [
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PermissionRequest",
+        "Notification",
+        "UserPromptSubmit",
+        "Stop",
+        "StopFailure",
+        "SubagentStart",
+        "SubagentStop",
+        "PreCompact",
+        "PostCompact",
+        "SessionStart",
+        "SessionEnd",
+        "Setup",
+        "TeammateIdle",
+        "TaskCompleted",
+        "ConfigChange",
+        "InstructionsLoaded",
+        "WorktreeCreate",
+        "WorktreeRemove",
+        "Elicitation",
+        "ElicitationResult",
+        "CwdChanged",
+        "FileChanged"
       ]
     },
     {

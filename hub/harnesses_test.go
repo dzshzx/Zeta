@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -37,8 +36,8 @@ func TestHarnessesFromCore(t *testing.T) {
 	if got := f.hub.Harnesses("没有这台"); !reflect.DeepEqual(got, BuiltinHarnesses()) {
 		t.Fatalf("没连上的设备：%+v", got)
 	}
-	if len(BuiltinHarnesses()) != len(harnessdef.All) || !slices.IsSortedFunc(BuiltinHarnesses(), compareTitle) {
-		t.Fatalf("中枢自带的应齐全且按界面名排好：%+v", BuiltinHarnesses())
+	if len(BuiltinHarnesses()) != len(harnessdef.All) || !reflect.DeepEqual(BuiltinHarnesses(), harnessdef.Infos()) {
+		t.Fatalf("中枢自带的应和核心编进去的一样：%+v", BuiltinHarnesses())
 	}
 
 	f.hub.Remote(f.id) // 连上
@@ -66,25 +65,6 @@ func TestHarnessesFromCore(t *testing.T) {
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {
 		t.Errorf("没答成时订阅了 %d 种工具的额度", n)
-	}
-}
-
-// 核心按自己的先后下发（默认工具在最前），中枢存的时候按界面名排好，各端照着画。
-func TestHarnessesSortedByTitle(t *testing.T) {
-	f := newChatFixture(t)
-	f.hub.Remote(f.id)
-	f.reconnect(func() (json.RawMessage, error) {
-		return json.RawMessage(`{"harnesses":[
-			{"name":"claude","names":{"title":"Claude Code"}},
-			{"name":"codex","names":{"title":"Codex"}},
-			{"name":"agy","names":{"title":"Antigravity"}}]}`), nil
-	})
-	var names []string
-	for _, h := range f.hub.Harnesses(f.id) {
-		names = append(names, h.Name)
-	}
-	if want := []string{"agy", "claude", "codex"}; !reflect.DeepEqual(names, want) {
-		t.Fatalf("先后 = %v，想要 %v", names, want)
 	}
 }
 
