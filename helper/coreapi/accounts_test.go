@@ -3,6 +3,7 @@ package coreapi
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -371,6 +372,9 @@ func TestFormatPercent(t *testing.T) {
 		{"极小步长不当成整数", 33.3333, 1e-12, "33.33"},
 		{"零", 0, 0.1, "0"},
 		{"负数归零", -3, 1, "0"},
+		{"NaN 归零", math.NaN(), 1, "0"},
+		{"整数精度 0.57、0.58 不被浮点截断", 0.57 * 100, 1, "57"},
+		{"整数精度 0.58", 0.58 * 100, 1, "58"},
 		{"超出上限照实显示", 104.4, 1, "104"},
 	}
 	for _, tc := range cases {

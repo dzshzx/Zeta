@@ -120,18 +120,6 @@ func (w *Window) setLabel() {
 	}
 }
 
-// Percent 是已用的百分数，四舍五入取整（避免 0.29*100 浮点截断成 28）。
-func (w Window) Percent() int {
-	pct := math.Round(w.Used * 100)
-	if math.IsNaN(pct) || pct <= 0 {
-		return 0
-	}
-	if pct >= float64(math.MaxInt) {
-		return math.MaxInt
-	}
-	return int(pct)
-}
-
 // ExtraWindow 是额外用量的按日/按周子限额窗口（extra_usage.daily / weekly）。
 type ExtraWindow struct {
 	UsedMin  *float64  `json:"usedMinor,omitempty"`
