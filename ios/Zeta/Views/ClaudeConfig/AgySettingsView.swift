@@ -26,10 +26,11 @@ struct AgySettingsView: View {
 
     private var dirty: Bool {
         guard let base, let draft else { return false }
-        return draft.isDirty(against: base, workspaces: workspacesText.nonEmptyLines)
+        return draft.isDirty(against: base, workspacesText: workspacesText)
     }
 
     var body: some View {
+        let isDirty = dirty
         Form {
             if let base, let current = draft {
                 policySection(current)
@@ -47,8 +48,8 @@ struct AgySettingsView: View {
             }
         }
         .navigationTitle("\(store.info.names.title) 高级设置")
-        .navigationBarBackButtonHidden(dirty)
-        .toolbar { toolbar }
+        .navigationBarBackButtonHidden(isDirty)
+        .toolbar { toolbar(dirty: isDirty) }
         .task {
             async let loadSettings: Void = load()
             if store.models.source == "unknown" {
@@ -63,8 +64,8 @@ struct AgySettingsView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        if dirty {
+    private func toolbar(dirty isDirty: Bool) -> some ToolbarContent {
+        if isDirty {
             ToolbarItem(placement: .cancellationAction) {
                 Button("放弃") { leaving = true }
                     .disabled(working)
@@ -72,7 +73,7 @@ struct AgySettingsView: View {
         }
         ToolbarItem(placement: .confirmationAction) {
             Button(working ? String(localized: "保存中") : String(localized: "保存")) { save() }
-                .disabled(!dirty || working)
+                .disabled(!isDirty || working)
         }
     }
 

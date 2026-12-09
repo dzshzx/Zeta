@@ -123,6 +123,17 @@ enum ConfigLabels {
         return current.isEmpty ? options : options + [HarnessInfo.Option(value: current, label: current)]
     }
 
+    /// 优先使用中枢下发的预设选项（为空时回退默认值），并在需要时将未知当前值追加至末尾。
+    static func choicesWithCurrent<T: Equatable>(
+        _ local: [T]?,
+        fallback: [T],
+        current: T,
+        skipCurrent: (T) -> Bool = { _ in false }
+    ) -> [T] {
+        let base = (local?.isEmpty == false ? local : nil) ?? fallback
+        return skipCurrent(current) || base.contains(current) ? base : base + [current]
+    }
+
     static let behaviors = ["allow", "ask", "deny"]
 
     static func behavior(_ value: String) -> String {

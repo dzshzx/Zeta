@@ -170,9 +170,24 @@ internal fun PerModelEffortPreference(
     }
 }
 
-/** 「自动压缩阈值」下拉里兜底的几档（token 数，Codex）；优先用中枢下发的 `local.autoCompactLimits`。 */
-private val DefaultAutoCompactLimits: List<Long> =
-    listOf(100_000, 150_000, 200_000, 300_000, 400_000, 500_000)
+@Composable
+private fun TokenChoicePreference(
+    title: String,
+    presets: List<Long>,
+    current: Long?,
+    followLabel: String,
+    onSelect: (Long?) -> Unit,
+) {
+    FollowDropdownPreference(
+        title = title,
+        choices = presets.map { it.toString() to formatTokens(it) },
+        value = current?.toString(),
+        unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
+        followLabel = followLabel,
+    ) { value ->
+        onSelect(value?.toLong())
+    }
+}
 
 /** Codex 的「自动压缩阈值」（~/.codex/config.toml 的 model_auto_compact_token_limit）。 */
 @Composable
@@ -183,22 +198,12 @@ internal fun AutoCompactLimitPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
-    val limits =
-        deviceSettings
-            .claudeLocal(backend)
-            .autoCompactLimits
-            .filter { it > 0L }
-            .ifEmpty {
-                DefaultAutoCompactLimits
-            }
-    FollowDropdownPreference(
+    TokenChoicePreference(
         title = Strings.settingsDefaultsAutoCompactLimit(),
-        choices = limits.map { it.toString() to formatTokens(it) },
-        value = defaults?.autoCompactTokenLimit?.toString(),
-        unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
+        presets = deviceSettings.claudeLocal(backend).effectiveAutoCompactLimits(),
+        current = defaults?.autoCompactTokenLimit,
         followLabel = Strings.settingsDefaultsAutoCompactLimitDefault(),
-    ) { value ->
-        val tokens = value?.toLong()
+    ) { tokens ->
         val nextScope = if (tokens == null) "" else defaults?.autoCompactTokenLimitScope.orEmpty()
         write { setAutoCompactLimit(tokens, nextScope) }
     }
@@ -224,10 +229,6 @@ internal fun AutoCompactLimitScopePreference(
     }
 }
 
-/** 「上下文窗口」下拉里兜底的几档（token 数）；优先用中枢下发的 `local.compactWindows`。 */
-private val DefaultCompactWindows: List<Long> =
-    listOf(200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000)
-
 /**
  * 「上下文窗口」：settings.json 的 autoCompactWindow，会话用到这么多 token 就算满，自动压缩按它算；跟随是删掉它，按模型本身的窗口。 设置里是别的数
  * （终端里改的）时照样列出来。已经在跑的对话下次起进程时生效。
@@ -240,22 +241,13 @@ internal fun CompactWindowPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.claudeDefaults(backend, harness)
-    val windows =
-        deviceSettings
-            .claudeLocal(backend)
-            .compactWindows
-            .filter { it > 0L }
-            .ifEmpty {
-                DefaultCompactWindows
-            }
-    FollowDropdownPreference(
+    TokenChoicePreference(
         title = Strings.settingsDefaultsContextWindow(),
-        choices = windows.map { it.toString() to formatTokens(it) },
-        value = defaults?.compactWindow?.toString(),
-        unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
+        presets = deviceSettings.claudeLocal(backend).effectiveCompactWindows(),
+        current = defaults?.compactWindow,
         followLabel = Strings.settingsDefaultsContextWindowModel(),
-    ) { value ->
-        write { setCompactWindow(value?.toLong()) }
+    ) { tokens ->
+        write { setCompactWindow(tokens) }
     }
 }
 

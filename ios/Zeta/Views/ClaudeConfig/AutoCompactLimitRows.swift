@@ -21,10 +21,11 @@ struct AutoCompactLimitRows: View {
     }
 
     private var limitChoices: [Int64] {
-        let current = defaults.autoCompactTokenLimit
-        let localLimits = store.local?.autoCompactLimits ?? []
-        let base = localLimits.isEmpty ? ConfigLabels.autoCompactLimits : localLimits
-        return current <= 0 || base.contains(current) ? base : base + [current]
+        ConfigLabels.choicesWithCurrent(
+            store.local?.autoCompactLimits,
+            fallback: ConfigLabels.autoCompactLimits,
+            current: defaults.autoCompactTokenLimit,
+            skipCurrent: { $0 <= 0 })
     }
 
     private var scopeChoices: [HarnessInfo.Option] {

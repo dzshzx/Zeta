@@ -86,25 +86,50 @@ struct AgySettingsDraft: Encodable, Sendable, Equatable {
         gcp = settings.gcp
     }
 
-    /// 去掉 trustedWorkspaces、代理密码与 clearPassword 后的草稿副本，供低复杂度的脏检查比较。
-    private func normalizedForCompare() -> Self {
-        var copy = self
-        copy.trustedWorkspaces = []
-        copy.sandboxProxy.password = ""
-        copy.sandboxProxy.clearPassword = false
-        return copy
+    /// 相对打开时读到的设置是否有未保存改动；可传未拆分的工作区文本，仅在其余字段未变时才逐行比对。
+    func isDirty(against base: AgySettings, workspacesText: String? = nil) -> Bool {
+        if baseFieldsChanged(against: base) || proxyChanged(against: base.sandboxProxy) {
+            return true
+        }
+        if let workspacesText {
+            return !Self.matchesLines(workspacesText, expected: base.trustedWorkspaces)
+        }
+        return trustedWorkspaces != base.trustedWorkspaces
     }
 
-    /// 相对打开时读到的设置是否有未保存改动；可传入未同步回草稿的可信工作区列表。
-    func isDirty(against base: AgySettings, workspaces: [String]? = nil) -> Bool {
-        if normalizedForCompare() != Self(base).normalizedForCompare() {
+    private func baseFieldsChanged(against base: AgySettings) -> Bool {
+        let orch = base.orchestrator
+        return enableTerminalSandbox != base.enableTerminalSandbox
+            || allowNonWorkspaceAccess != base.allowNonWorkspaceAccess
+            || artifactReviewPolicy != base.artifactReviewPolicy
+            || useG1Credits != base.useG1Credits
+            || customModelsConfig != base.customModelsConfig
+            || gcp != base.gcp
+            || orchestrator != Orchestrator(
+                plannerModel: Self.model(orch.plannerModel, raw: orch.planner),
+                plannerEffort: orch.plannerEffort ?? "",
+                executorModel: Self.model(orch.executorModel, raw: orch.executor),
+                executorEffort: orch.executorEffort ?? "")
+    }
+
+    private func proxyChanged(against base: AgySandboxProxy) -> Bool {
+        if sandboxProxy.http != base.http || sandboxProxy.https != base.https
+            || sandboxProxy.noProxy != base.noProxy || sandboxProxy.username != base.username {
             return true
         }
-        if (workspaces ?? trustedWorkspaces) != base.trustedWorkspaces {
-            return true
-        }
-        let clearing = sandboxProxy.clearPassword && base.sandboxProxy.hasPassword
+        let clearing = sandboxProxy.clearPassword && base.hasPassword
         return clearing || (!sandboxProxy.clearPassword && !sandboxProxy.password.isEmpty)
+    }
+
+    private static func matchesLines(_ text: String, expected: [String]) -> Bool {
+        var index = 0
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            guard index < expected.count, expected[index] == trimmed else { return false }
+            index += 1
+        }
+        return index == expected.count
     }
 
     /// 编排角色的模型：按目录认出的基础模型，认不出时用 settings.json 里的原串（同 Go 的 cmp.Or）。

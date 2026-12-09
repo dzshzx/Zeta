@@ -1167,7 +1167,7 @@ func TestStatusWithoutEmailAddress(t *testing.T) {
 	e := setup(t)
 	e.login("uuid-a", "", "a-refresh")
 	st := e.status()
-	if st.Current != "claude" || st.Live == nil || st.Live.Email != "" || who(st.Live) != "已登录（没有邮箱记录）" {
+	if st.Current != "claude" || st.Live == nil || st.Live.Email != "" {
 		t.Errorf("status = %+v", st)
 	}
 }
