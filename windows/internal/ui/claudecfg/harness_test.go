@@ -80,7 +80,7 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 		{claude, "记忆", "~/.claude/CLAUDE.md 用于存放给 Claude 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
 			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Claude")},
 		{agy, "规则与指令", "~/.gemini/config/rules/AGENTS.md 用于存放给 Antigravity 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
-			"工作区与规则文件", "所选工作区的 .agents/rules 下的 .md 规则文件和 AGENTS.md（或 GEMINI.md）。"},
+			"工作区与规则文件", "所选工作区中 .agents/rules 下的 .md 规则文件，以及 AGENTS.md（或 GEMINI.md）。"},
 		{codex, "规则与指令", "~/.codex/AGENTS.md 用于存放给 Codex 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
 			"工作区与规则文件", ""},
 		{future, "规则与指令", "", "工作区与规则文件", ""},
@@ -110,13 +110,13 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 		}
 	}
 
-	if got := hooksFooter(agy.Files); got != "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。" {
+	if got := hooksFooter(agy.Files); got != "汇总显示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）hook 与只读的插件 hook。" {
 		t.Errorf("Antigravity 钩子页：%q", got)
 	}
-	if got := hooksFooter(claude.Files); got != "聚合展示用户级（~/.claude/settings.json）、项目级（.claude/settings.json）与只读插件钩子。" {
+	if got := hooksFooter(claude.Files); got != "汇总显示用户级（~/.claude/settings.json）、项目级（.claude/settings.json）hook 与只读的插件 hook。" {
 		t.Errorf("Claude 钩子页：%q", got)
 	}
-	if got := hooksFooter(codex.Files); got != "聚合展示用户级（~/.codex/hooks.json）、项目级（.codex/hooks.json）与只读插件钩子。" {
+	if got := hooksFooter(codex.Files); got != "汇总显示用户级（~/.codex/hooks.json）、项目级（.codex/hooks.json）hook 与只读的插件 hook。" {
 		t.Errorf("Codex 钩子页：%q", got)
 	}
 	if got := hooksFooter(future.Files); got != "" {

@@ -105,7 +105,7 @@ class PromptsCompactShots : ShotTest() {
                                     n = 1,
                                     duration = "18 秒",
                                     cost = "$0.4100",
-                                    detail = "输入 1.2K · 缓存读 205K (95.9%) · 缓存写 7.2K · 输出 860",
+                                    detail = "输入 1.2K · 缓存读 205K（95.9%） · 缓存写 7.2K · 输出 860",
                                 ),
                             ),
                     ),

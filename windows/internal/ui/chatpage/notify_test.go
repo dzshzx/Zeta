@@ -142,7 +142,7 @@ func TestWaitingText(t *testing.T) {
 		pr   prompt.Prompt
 		want string
 	}{
-		{prompt.Prompt{Kind: prompt.KindElicitation, Server: "github", URL: "https://example.com"}, "github 请你去网页上操作"},
+		{prompt.Prompt{Kind: prompt.KindElicitation, Server: "github", URL: "https://example.com"}, "github 需要你在网页上操作"},
 		{prompt.Prompt{Kind: prompt.KindElicitation, Server: "github"}, "github 需要你填写"},
 		{prompt.Prompt{Kind: prompt.KindPermission, Questions: []prompt.Question{{Question: " 用哪种数据库？ "}}}, "需要你回答：用哪种数据库？"},
 		{prompt.Prompt{Kind: prompt.KindPermission, Questions: []prompt.Question{{Question: "一"}, {Question: "二"}}}, "需要你回答"},

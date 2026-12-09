@@ -10,7 +10,7 @@ import (
 )
 
 // 用量弹出框里有各轮明细（同手机版）：新的在上，一行「第 N 轮 · 用时」和费用（估的带 ≈，算不出是 —），下面一行 token 明细；
-// 累计区展示缓存率，下面仅在部分轮次未计费或未含更早历史时给简短说明（不再额外解释 ≈ 估算）。
+// 累计区展示缓存率，下面仅在部分轮次的费用未计入或未含更早的记录时给简短说明（不再额外解释 ≈ 估算）。
 func TestUsagePopoverListsTurns(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -23,9 +23,9 @@ func TestUsagePopoverListsTurns(t *testing.T) {
 	f.click(t, "上下文 42%")
 	f.see(t, "本对话累计 · 3 轮", "缓存读取", "缓存率", "94.8%", "缓存写入", "费用", "各轮",
 		"第 1 轮 · 1 分 05 秒", "$0.0123", "输入 1.2K · 缓存读 0 · 缓存写 7K · 输出 56",
-		"第 2 轮", "—", "输入 10 · 缓存读 123K (100.0%) · 缓存写 0 · 输出 2K",
-		"第 3 轮 · 3 秒", "≈$1.50", "输入 5 · 缓存读 26.6K (100.0%) · 缓存写 0 · 输出 300",
-		"部分轮次未计费 · 未含更早历史")
+		"第 2 轮", "—", "输入 10 · 缓存读 123K（100.0%） · 缓存写 0 · 输出 2K",
+		"第 3 轮 · 3 秒", "≈$1.50", "输入 5 · 缓存读 26.6K（100.0%） · 缓存写 0 · 输出 300",
+		"部分轮次的费用未计入 · 未含更早的记录")
 	f.notSee(t, "按 API 标价", "价目表")
 	// 新的在上
 	newest, _ := f.tt.Find("第 3 轮 · 3 秒")
@@ -88,7 +88,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f.newChat(t)
 		f.push(`"earlier":5,"usage":{"level":"normal","total":{}}`)
 		f.click(t, "上下文")
-		f.see(t, "本对话累计", "未含更早历史")
+		f.see(t, "本对话累计", "未含更早的记录")
 		f.notSee(t, "0 轮", "缓存读取", "缓存率", "缓存写入", "各轮")
 	})
 
@@ -98,7 +98,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 		f.push(`"usage":{"level":"normal","total":{"input":1000,"output":200},"total_cost":0.12,"cost_estimated":true}`)
 		f.click(t, "上下文")
 		f.see(t, "本对话累计", "费用", "≈$0.120")
-		f.notSee(t, "部分轮次未计费", "未含更早历史", "估算")
+		f.notSee(t, "部分轮次的费用未计入", "未含更早的记录", "估算")
 	})
 }
 
@@ -111,7 +111,7 @@ func TestUsagePopoverHidesUnusedCache(t *testing.T) {
 			`"turns":[{"tokens":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}],` +
 			`"total":{"input":2700,"output":500,"cache_read":97300,"cache_write":0}}`)
 		f.click(t, "上下文")
-		f.see(t, "本对话累计 · 1 轮", "缓存读取", "缓存率", "97.3%", "输入 2.7K · 缓存读 97.3K (97.3%) · 输出 500")
+		f.see(t, "本对话累计 · 1 轮", "缓存读取", "缓存率", "97.3%", "输入 2.7K · 缓存读 97.3K（97.3%） · 输出 500")
 		f.notSee(t, "缓存写入", "缓存写")
 	})
 

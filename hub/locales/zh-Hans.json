@@ -56,7 +56,7 @@
   "@hostProbeNotConnected": {
     "description": "添加设备、检查连接时的结果：没连上，SSH 也没说原因。"
   },
-  "hostProbeNoClaude": "该设备上未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）（登录 shell 的 PATH 与 ~/.local/bin 中均未找到）",
+  "hostProbeNoClaude": "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）",
   "@hostProbeNoClaude": {
     "description": "添加设备、检查连接时的结果：那边既没装 Claude Code 也没装 Antigravity CLI。"
   },
@@ -298,7 +298,7 @@
   "@chatFormProblemSeparator": {
     "description": "chatFormInvalid 里各项之间的分隔。"
   },
-  "chatNotConnected": "与主机的连接已断开，正在重连",
+  "chatNotConnected": "与设备的连接已断开，正在重连",
   "@chatNotConnected": {
     "description": "对话没连上时操作（发消息、回应确认）给出的错误。"
   },
@@ -732,7 +732,7 @@
   "@sshConfigHint": {
     "description": "添加远程设备页手动输入地址时的格式提示，也是地址格式不对时的错误。"
   },
-  "sshDirectHint": "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口",
+  "sshDirectHint": "地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口",
   "@sshDirectHint": {
     "description": "直连远程设备时地址格式不对的提示。"
   },
@@ -846,7 +846,7 @@
   "@sshHostKeyMismatch": {
     "description": "直连迁移探测时主机指纹与 known_hosts 不一致的错误。"
   },
-  "sshHostKeyChanged": "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）",
+  "sshHostKeyChanged": "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）",
   "@sshHostKeyChanged": {
     "description": "连接已添加的直连设备时对方主机指纹变更的错误。"
   },
@@ -862,7 +862,7 @@
   "@sshCandidateKeysRejected": {
     "description": "直连探测时所有候选私钥都被服务器拒绝的错误。"
   },
-  "sshViaDebianOnly": "「{device}」要经手机的 Debian 连，电脑上连不了",
+  "sshViaDebianOnly": "「{device}」只能经手机的 Debian 连接，无法从电脑直连",
   "@sshViaDebianOnly": {
     "description": "桌面端尝试直连只能经手机 Debian 连接的设备时的错误。",
     "placeholders": {
@@ -872,7 +872,7 @@
       }
     }
   },
-  "sshMissingHostKey": "「{device}」没有记下主机指纹",
+  "sshMissingHostKey": "「{device}」没有已保存的主机指纹",
   "@sshMissingHostKey": {
     "description": "直连设备缺少已保存主机指纹时的错误。",
     "placeholders": {
@@ -882,7 +882,7 @@
       }
     }
   },
-  "sshCorruptHostKey": "记下的主机指纹坏了",
+  "sshCorruptHostKey": "已保存的主机指纹格式损坏",
   "@sshCorruptHostKey": {
     "description": "探测设备时已保存的预期主机公钥格式损坏的错误。"
   },
@@ -894,7 +894,7 @@
   "@sshPassphraseRequired": {
     "description": "解析或探测受密码保护的私钥但未提供密码时的提示。"
   },
-  "sshHostNotFound": "找不到这台设备（地址解析失败）",
+  "sshHostNotFound": "无法找到该设备（地址解析失败）",
   "@sshHostNotFound": {
     "description": "直连 SSH 域名解析失败时的错误。"
   },
@@ -906,7 +906,7 @@
   "@sshTimeout": {
     "description": "直连 SSH 建立连接或握手超时时的错误。"
   },
-  "sshRefused": "对方拒绝连接（端口上没有 SSH 服务）",
+  "sshRefused": "连接被拒绝（该端口未运行 SSH 服务）",
   "@sshRefused": {
     "description": "直连 SSH 目标端口拒绝连接时的错误。"
   },
@@ -924,11 +924,11 @@
   "@sshConnectionReset": {
     "description": "直连 SSH 握手或通信期间被对方重置或断开连接的错误。"
   },
-  "sshDeviceNameTooLong": "名字太长了",
+  "sshDeviceNameTooLong": "名称过长",
   "@sshDeviceNameTooLong": {
     "description": "设备改名时超过 40 个 UTF-16 字符上限的提示。"
   },
-  "sshDeviceNameTaken": "已经有叫「{name}」的设备了",
+  "sshDeviceNameTaken": "已存在名为「{name}」的设备",
   "@sshDeviceNameTaken": {
     "description": "设备改名时与已有设备重名的提示。",
     "placeholders": {
@@ -982,11 +982,11 @@
       }
     }
   },
-  "androidImportedKeyRejected": "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys",
+  "androidImportedKeyRejected": "服务器未接受指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys",
   "@androidImportedKeyRejected": {
     "description": "Android 端使用指定的导入私钥直连被服务器拒绝时的错误。"
   },
-  "androidZetaKeyRejected": "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys",
+  "androidZetaKeyRejected": "服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys",
   "@androidZetaKeyRejected": {
     "description": "Android 端使用 Zeta 自带密钥直连被服务器拒绝时的错误。"
   },
@@ -1122,7 +1122,7 @@
       }
     }
   },
-  "swarmReadErrorStale": "读取最新落盘失败，当前显示上次快照：{detail}",
+  "swarmReadErrorStale": "读取最新数据失败，当前显示上次快照：{detail}",
   "@swarmReadErrorStale": {
     "description": "协同工作板读取最新落盘失败但保留了上次快照时的提示。",
     "placeholders": {
@@ -1152,7 +1152,7 @@
       }
     }
   },
-  "usageTurnCacheReadRate": "缓存读 {tokens} ({rate})",
+  "usageTurnCacheReadRate": "缓存读 {tokens}（{rate}）",
   "@usageTurnCacheReadRate": {
     "description": "用量弹窗各轮明细里的一项：本轮缓存读取 token 数与缓存命中率。",
     "placeholders": {
@@ -1306,7 +1306,7 @@
   "@handoffBusy": {
     "description": "别处运行卡片的说明：那边正在回答。"
   },
-  "handoffEffectZeta": "接管后原设备将停止运行，对话转至此设备继续。",
+  "handoffEffectZeta": "接管后原设备上的对话将停止运行，并转至此设备继续。",
   "@handoffEffectZeta": {
     "description": "接管的后果：占着的是 Zeta。"
   },
@@ -1648,7 +1648,7 @@
       }
     }
   },
-  "agentTreeNodeTools": "{count} 次工具",
+  "agentTreeNodeTools": "{count} 次工具调用",
   "@agentTreeNodeTools": {
     "description": "执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。",
     "placeholders": {

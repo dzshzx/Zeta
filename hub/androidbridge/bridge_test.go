@@ -932,8 +932,8 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"私钥受密码保护，请输入密码",
 		"无法读取私钥（格式不对或密码有误）",
 		"SSH 配置中缺少 devbox 的 HostName",
-		"地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口",
-		"对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys",
+		"地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口",
+		"服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys",
 	)
 	check(
 		"en",

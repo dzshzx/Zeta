@@ -33,7 +33,7 @@ object Zeta {
     const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
 
     /** 空的新对话上的开场白。 */
-    const val GREETING = "有什么可以帮你？"
+    const val GREETING = "开始新对话"
 
     /** 设备 Debian 的根目录、Zeta 用的 Linux 用户（tools/devicetest 按本机配置传进来）和他的家目录。 */
     const val ROOTFS = "/data/local/zeta/debian/rootfs"

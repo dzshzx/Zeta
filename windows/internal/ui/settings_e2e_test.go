@@ -44,12 +44,12 @@ func TestSettingsThroughServe(t *testing.T) {
 	}
 	f.clickButton(t, x.Name(), 0)
 	// 新对话默认在工具页里：设备页的编程工具列表点进 Claude Code
-	f.until(t, "设备页的编程工具列表", func() bool { return f.shows("编程工具") })
+	f.until(t, "设备页的编程工具列表", func() bool { return f.shows("命令行工具") })
 	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认", func() bool {
 		return f.shows("Sonnet") || strings.Contains(strings.Join(f.tt.Texts(), "\n"), "读取失败")
 	})
-	f.see(t, "Sonnet", "新对话默认", "Claude Code 配置")
+	f.see(t, "Sonnet", "新对话默认设置", "Claude Code 配置")
 	f.notSee(t, "尚未读取到 Claude Code 的设置")
 }
 

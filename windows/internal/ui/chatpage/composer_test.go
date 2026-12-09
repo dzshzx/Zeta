@@ -115,7 +115,7 @@ func TestContextNotesAutoCompact(t *testing.T) {
 		t.Fatalf("不支持自动压缩时不应显示自动压缩点：%q", withoutCapOn)
 	}
 	withCapOn := contextNotes(u, true)
-	if !slices.Equal(withCapOn, []string{"Opus 5.5 · 思考 高", "自动压缩 180K (90%) · 已压缩 2 次"}) {
+	if !slices.Equal(withCapOn, []string{"Opus 5.5 · 思考 高", "自动压缩 180K（90%） · 已压缩 2 次"}) {
 		t.Fatalf("支持自动压缩时合并行不对：%q", withCapOn)
 	}
 	u.CompactFraction = nil

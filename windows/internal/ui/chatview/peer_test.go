@@ -48,7 +48,7 @@ func TestPeerMessage(t *testing.T) {
 	if _, ok := tt.Access("来自对话 home-repo-e8"); !ok {
 		t.Fatal("短的没有标题")
 	}
-	if b, ok := tt.Access("展开、收起全文"); ok && b.Name == "来自对话 home-repo-e8" {
+	if b, ok := tt.Access("展开或收起全文"); ok && b.Name == "来自对话 home-repo-e8" {
 		t.Error("短的不该能展开")
 	}
 	folded, _ := tt.Access(long)

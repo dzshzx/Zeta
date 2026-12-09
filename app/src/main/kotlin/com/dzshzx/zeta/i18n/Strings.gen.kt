@@ -106,7 +106,7 @@ object Strings {
     fun chatSettings(): String = catalog.say("chatSettings")
 
     /**
-     * 「有什么可以帮你？」
+     * 「开始新对话」
      *
      * 新对话空白页的大标题。
      */
@@ -400,7 +400,7 @@ object Strings {
     fun chatShare(): String = catalog.say("chatShare")
 
     /**
-     * 「原大」
+     * 「原始大小」
      *
      * 看图页读屏报的缩放：原始大小。
      */
@@ -568,7 +568,7 @@ object Strings {
     fun chatCpuUsage(percent: Int, cores: Int): String = catalog.say("chatCpuUsage", mapOf("percent" to percent, "cores" to cores))
 
     /**
-     * 「{host}：{reading} 统计整机所有进程的 CPU 占用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。」
+     * 「{host}：{reading} 统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。」
      *
      * 负载说明框的正文：host 是设备名，reading 是 chatCpuNotRead、chatCpuNoAccess 或 chatCpuUsage 之一。
      */
@@ -589,7 +589,7 @@ object Strings {
     fun chatChatClosed(): String = catalog.say("chatChatClosed")
 
     /**
-     * 「当前主机上找不到该会话」
+     * 「当前设备上找不到该对话」
      *
      * 点击回答里的 conversation:// 会话链接，但当前主机上查不到该会话时的提示。
      */
@@ -883,7 +883,7 @@ object Strings {
     fun chatNeedRoot(): String = catalog.say("chatNeedRoot")
 
     /**
-     * 「要用 root 才能进手机上的 Linux 环境：在 root 管理器（KernelSU、SukiSU、Magisk）里给 Zeta 授权后重新检查，或连接远程设备。」
+     * 「需要 root 权限才能进入手机上的 Linux 环境：请在 root 管理器（KernelSU、SukiSU、Magisk）中为 Zeta 授权后重新检查，或连接远程设备。」
      *
      * 聊天页：没有 root 时的说明，一句话。
      */
@@ -911,7 +911,7 @@ object Strings {
     fun chatNoLinuxEnv(): String = catalog.say("chatNoLinuxEnv")
 
     /**
-     * 「Zeta 需在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。」
+     * 「Zeta 需要在 Linux 环境中运行：请在手机上安装 Debian（约 1 GB）、在设置中指定已有的 Linux 环境，或连接远程设备。」
      *
      * 聊天页：手机上还没装 Debian 时的说明，一句话。
      */
@@ -988,7 +988,7 @@ object Strings {
     fun composerAgyAllowAllSummary(): String = catalog.say("composerAgyAllowAllSummary")
 
     /**
-     * 「设置里已是全部放行」
+     * 「设置中已全部放行」
      *
      * 设置里的工具放行已是 always-proceed 时，「本对话全部放行」打勾且不可点，下面写这一句。
      */
@@ -1282,7 +1282,7 @@ object Strings {
     fun composerRegenerateLater(count: Int): String = catalog.say("composerRegenerateLater", mapOf("count" to count))
 
     /**
-     * 「本轮回复将被重新生成的内容替换。」
+     * 「重新生成的内容将替换本轮回复。」
      *
      * 重新生成确认框的说明：这是最后一轮。
      */
@@ -1429,7 +1429,7 @@ object Strings {
     fun composerApprove(): String = catalog.say("composerApprove")
 
     /**
-     * 「需要你的选择」
+     * 「请选择」
      *
      * Claude 一次问多个问题时对话框的标题。
      */
@@ -1737,7 +1737,7 @@ object Strings {
     fun composerContextUsagePercent(percent: Int): String = catalog.say("composerContextUsagePercent", mapOf("percent" to percent))
 
     /**
-     * 「上下文用量：{tokens} tokens」
+     * 「上下文用量：{tokens} token」
      *
      * 输入栏上下文用量按钮的无障碍说明：不知道窗口多大时说用了多少 token。
      */
@@ -1814,7 +1814,7 @@ object Strings {
     fun composerCost(): String = catalog.say("composerCost")
 
     /**
-     * 「部分轮次未计费」
+     * 「部分轮次的费用未计入」
      *
      * 用量对话框累计一节下的注：有的模型不知道价钱。
      */
@@ -1884,7 +1884,7 @@ object Strings {
     fun composerCompactAt(tokens: String): String = catalog.say("composerCompactAt", mapOf("tokens" to tokens))
 
     /**
-     * 「自动压缩 {tokens} ({percent}%)」
+     * 「自动压缩 {tokens}（{percent}%）」
      *
      * 上下文一节：到多少 token 时自动压缩，占窗口百分之几。
      */
@@ -1933,14 +1933,14 @@ object Strings {
     fun composerQuotaTitle(): String = catalog.say("composerQuotaTitle")
 
     /**
-     * 「这是一个文件夹」
+     * 「这是文件夹」
      *
      * 引用路径：要的是文件，输入的却是文件夹。
      */
     fun composerIsFolder(): String = catalog.say("composerIsFolder")
 
     /**
-     * 「这是一个文件，不是文件夹」
+     * 「这是文件，不是文件夹」
      *
      * 引用文件夹：选的却是文件。
      */
@@ -2010,7 +2010,7 @@ object Strings {
     fun composerAttachRef(): String = catalog.say("composerAttachRef")
 
     /**
-     * 「打不开这个目录（它不存在，或拿不到 root 权限）。返回上一层，或用系统文件选择器选。」
+     * 「无法打开此目录（目录不存在，或未获得 root 权限）。请返回上一层，或使用系统文件选择器选择。」
      *
      * 引用文件夹：列不出这个目录的子文件夹。
      */
@@ -2885,7 +2885,7 @@ object Strings {
     fun sidebarLookupDevice(name: String): String = catalog.say("sidebarLookupDevice", mapOf("name" to name))
 
     /**
-     * 「侧栏中无此对话（没有可显示的内容）」
+     * 「该对话没有可显示的内容」
      *
      * 按会话 id 打开对话、而它没有可显示的内容时的提示。
      */
@@ -3004,7 +3004,7 @@ object Strings {
     fun sidebarAllRunning(): String = catalog.say("sidebarAllRunning")
 
     /**
-     * 「该对话正在进行中，未予删除」
+     * 「该对话正在进行中，未删除」
      *
      * 删除确认框开着时对话开始进行了。
      */
@@ -3053,7 +3053,7 @@ object Strings {
     fun sidebarDeleteMany(count: Int): String = catalog.say("sidebarDeleteMany", mapOf("count" to count))
 
     /**
-     * 「对话记录以及保存的工具结果、Subagent 记录等将一并删除，无法恢复。」
+     * 「对话记录以及保存的工具结果、子代理记录等将一并删除，无法恢复。」
      *
      * 多选删除的确认框说明。
      */
@@ -3193,7 +3193,7 @@ object Strings {
     fun scheduleOutcomeRunning(): String = catalog.say("scheduleOutcomeRunning")
 
     /**
-     * 「完成」
+     * 「已完成」
      *
      * 定时任务一次运行的结果。
      */
@@ -3221,7 +3221,7 @@ object Strings {
     fun scheduleOutcomeStopped(): String = catalog.say("scheduleOutcomeStopped")
 
     /**
-     * 「中途被中断」
+     * 「已中断」
      *
      * 定时任务一次运行的结果：Zeta 在这一轮结束前被关掉了。
      */
@@ -3242,7 +3242,7 @@ object Strings {
     fun scheduleNameTooLong(max: Int): String = catalog.say("scheduleNameTooLong", mapOf("max" to max))
 
     /**
-     * 「请输入要交给 Zeta 执行的指令」
+     * 「请输入要执行的指令」
      *
      * 定时任务不能保存的原因：没写指令。
      */
@@ -3263,7 +3263,7 @@ object Strings {
     fun scheduleCwdNotAbsolute(): String = catalog.say("scheduleCwdNotAbsolute")
 
     /**
-     * 「所选时间已过期」
+     * 「所选时间已过」
      *
      * 单次定时任务不能保存的原因：时间已过。
      */
@@ -3599,7 +3599,7 @@ object Strings {
     fun coreStorageZetaFilesTitle(): String = catalog.say("coreStorageZetaFilesTitle")
 
     /**
-     * 「发送给 Zeta 的文件在 Linux 环境中的副本」
+     * 「对话中发送的文件在 Linux 环境中的副本」
      *
      * 存储页确认框「删除：」后面：附件删什么。不带句号。
      */
@@ -3620,7 +3620,7 @@ object Strings {
     fun coreStorageZetaHostsTitle(): String = catalog.say("coreStorageZetaHostsTitle")
 
     /**
-     * 「后台对话输出记录中对应 Zeta 进程已结束的文件（对话内容保存在对话记录中，不受影响）」
+     * 「Zeta 进程已结束的后台对话输出记录（对话内容保存在对话记录中，不受影响）」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
@@ -3725,7 +3725,7 @@ object Strings {
     fun coreStorageClaudeImageCacheTitle(): String = catalog.say("coreStorageClaudeImageCacheTitle")
 
     /**
-     * 「Claude Code 为对话图片保存的副本（~/.claude/image-cache），其自身启动时也会清理其他对话的缓存」
+     * 「Claude Code 为对话图片保存的副本（~/.claude/image-cache），Claude Code 启动时也会自行清理其他对话的缓存」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
@@ -4033,7 +4033,7 @@ object Strings {
     fun coreStatusWorking(): String = catalog.say("coreStatusWorking")
 
     /**
-     * 「Zeta 对话保持中」
+     * 「Zeta 正在保持对话」
      *
      * 常驻通知的标题：没有对话在跑，但会话还开着。
      */
@@ -4684,14 +4684,14 @@ object Strings {
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
 
     /**
-     * 「Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
+     * 「对话未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 手机本机的工作目录进不去时聊天页上的提示。
      */
     fun coreCwdNoticeLocal(cwd: String): String = catalog.say("coreCwdNoticeLocal", mapOf("cwd" to cwd))
 
     /**
-     * 「Zeta 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
+     * 「对话未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 远程设备上的工作目录进不去时聊天页上的提示。
      */
@@ -4754,7 +4754,7 @@ object Strings {
     fun coreVariantNotificationTitle(title: String): String = catalog.say("coreVariantNotificationTitle", mapOf("title" to title))
 
     /**
-     * 「当前仍有对话在进行（正在回答、等待确认或有后台任务），请等其结束后再切换」
+     * 「当前仍有对话在进行（回复中、等待确认或有后台任务），请等其结束后再切换」
      *
      * 账号页：本机还有对话在进行，不能换账号或添加账号。 ¦
      */
@@ -4768,7 +4768,7 @@ object Strings {
     fun coreAccountsBusy(): String = catalog.say("coreAccountsBusy")
 
     /**
-     * 「正在登录中，请先完成或取消当前登录」
+     * 「正在登录，请先完成或取消当前登录」
      *
      * 账号页：登录还没完时又点了切换。 ¦
      */
@@ -5230,7 +5230,7 @@ object Strings {
     fun coreConvClosed(): String = catalog.say("coreConvClosed")
 
     /**
-     * 「与主机的连接已断开，正在重连」
+     * 「与设备的连接已断开，正在重连」
      *
      * 对话请求发出时和设备的连接断着。 ¦
      */
@@ -5356,7 +5356,7 @@ object Strings {
     fun setupRemoveNode(): String = catalog.say("setupRemoveNode")
 
     /**
-     * 「删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。仅当 Java 为 Zeta 此前随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。」
+     * 「删除 /opt/zeta/apk-analysis 中的 jadx、apktool 和 smali/baksmali。Java 仅在当初由 Zeta 随此工具安装时才会一并卸载，环境中原有的 Java（如 Android 构建所用）不受影响。」
      *
      * 卸载 APK 分析工具前的说明。
      */
@@ -5594,7 +5594,7 @@ object Strings {
     fun setupPitchApk(): String = catalog.say("setupPitchApk")
 
     /**
-     * 「体检」
+     * 「健康检查」
      *
      * Linux 环境页一组的标题：检查和修复环境。
      */
@@ -5692,7 +5692,7 @@ object Strings {
     fun setupFileBrowser(): String = catalog.say("setupFileBrowser")
 
     /**
-     * 「浏览与预览文件，支持与手机互传导入导出」
+     * 「浏览与预览文件，可与手机互相导入导出」
      *
      * 「文件浏览」的说明。
      */
@@ -6238,7 +6238,7 @@ object Strings {
     fun setupLinuxFilesWorkDir(): String = catalog.say("setupLinuxFilesWorkDir")
 
     /**
-     * 「家目录」
+     * 「主目录」
      *
      * 文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。
      */
@@ -6581,7 +6581,7 @@ object Strings {
     fun setupClaudeConflictTitle(): String = catalog.say("setupClaudeConflictTitle")
 
     /**
-     * 「编辑期间该文件已被修改，可能是 Zeta 在对话中更新过。继续保存将用当前内容覆盖。」
+     * 「编辑期间该文件已被修改（可能是在对话中更新的）。继续保存将用当前内容覆盖。」
      *
      * 文件冲突确认框的说明。
      */
@@ -7022,7 +7022,7 @@ object Strings {
     fun setupSkillsInstalled(): String = catalog.say("setupSkillsInstalled")
 
     /**
-     * 「「{name}」已安装，Zeta 会按需调用。」
+     * 「「{name}」已安装，之后会在需要时调用。」
      *
      * 导入 Skill 后告知框的说明。
      */
@@ -7036,7 +7036,7 @@ object Strings {
     fun setupSkillsInstalledOff(name: String): String = catalog.say("setupSkillsInstalledOff", mapOf("name" to name))
 
     /**
-     * 「该文件夹中缺少 SKILL.md，Zeta 不会将其识别为 Skill。」
+     * 「该文件夹中缺少 SKILL.md，不会被识别为 Skill。」
      *
      * Skill 说明对话框：文件夹里没有 SKILL.md。
      */
@@ -7155,21 +7155,21 @@ object Strings {
     fun setupSkillsShowDescription(): String = catalog.say("setupSkillsShowDescription")
 
     /**
-     * 「读取 Subagent 失败」
+     * 「读取 子代理 失败」
      *
      * Subagent 页读取出错时告知框的标题。
      */
     fun setupAgentsLoadFailed(): String = catalog.say("setupAgentsLoadFailed")
 
     /**
-     * 「新建 Subagent」
+     * 「新建 子代理」
      *
      * Subagent 页右上角新建按钮的无障碍说明，也是新建页的标题。
      */
     fun setupAgentsNew(): String = catalog.say("setupAgentsNew")
 
     /**
-     * 「删除 Subagent」
+     * 「删除 子代理」
      *
      * 删除 Subagent 确认框的标题。
      */
@@ -7183,7 +7183,7 @@ object Strings {
     fun setupAgentsDeleteSummary(name: String): String = catalog.say("setupAgentsDeleteSummary", mapOf("name" to name))
 
     /**
-     * 「自定义 Subagent」
+     * 「自定义 子代理」
      *
      * Subagent 页自定义一组的标题；读到后由 setupGroupCount 带上个数。
      */
@@ -7197,7 +7197,7 @@ object Strings {
     fun setupAgentsCustomFooter(dir: String, tool: String): String = catalog.say("setupAgentsCustomFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
-     * 「暂无自定义 Subagent」
+     * 「暂无自定义 子代理」
      *
      * Subagent 列表是空的时的一行。
      */
@@ -7246,7 +7246,7 @@ object Strings {
     fun setupAgentsExtraKeys(keys: String): String = catalog.say("setupAgentsExtraKeys", mapOf("keys" to keys))
 
     /**
-     * 「编辑 Subagent」
+     * 「编辑 子代理」
      *
      * 编辑 Subagent 页的标题。
      */
@@ -7274,7 +7274,7 @@ object Strings {
     fun setupAgentsWhen(): String = catalog.say("setupAgentsWhen")
 
     /**
-     * 「Zeta 会依据此描述决定是否调用它，请写明其适用任务与专长。」
+     * 「主对话会依据此描述决定是否调用它，请写明其适用任务与专长。」
      *
      * 「什么时候用」一组下面的说明。
      */
@@ -7792,7 +7792,7 @@ object Strings {
     fun setupClaudeNoTools(): String = catalog.say("setupClaudeNoTools")
 
     /**
-     * 「规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。完全放行模式下，询问和拒绝依然生效。」
+     * 「规则按「拒绝 > 询问 > 允许」取最严格的一项，与规则粒度无关。完全放行模式下，询问和拒绝依然生效。」
      *
      * 工具权限页顶部说明的第一句：规则的优先级（helper/tests/contract/code 固定的语义）。
      */
@@ -7946,7 +7946,7 @@ object Strings {
     fun setupToolPermPhone(): String = catalog.say("setupToolPermPhone")
 
     /**
-     * 「手机操作当前已关闭，Zeta 无法使用这些工具。」
+     * 「手机操作当前已关闭，这些工具不可用。」
      *
      * 「手机工具」一组下面的说明：设置里手机操作关着。
      */
@@ -8072,21 +8072,21 @@ object Strings {
     fun setupToolPermDisableAllTitle(group: String): String = catalog.say("setupToolPermDisableAllTitle", mapOf("group" to group))
 
     /**
-     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
      *
      * 添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。
      */
     fun setupRemoteAddFooter(): String = catalog.say("setupRemoteAddFooter")
 
     /**
-     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
      *
      * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。
      */
     fun setupRemoteAddFooterDirect(): String = catalog.say("setupRemoteAddFooterDirect")
 
     /**
-     * 「Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，导不出来。添加设备时会记下对方的主机指纹，之后只认这个指纹。」
+     * 「Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，无法导出。添加设备时会记下对方的主机指纹，之后只认这个指纹。」
      *
      * 添加远程设备页「Zeta 直连用的密钥」一组下面的说明。
      */
@@ -8170,7 +8170,7 @@ object Strings {
     fun setupRemoteTypeAddress(): String = catalog.say("setupRemoteTypeAddress")
 
     /**
-     * 「经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令慢约 50 毫秒。{hint}」
+     * 「经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令约增加 50 毫秒延迟。{hint}」
      *
      * 输入地址对话框的说明（经 Debian 连）；hint 是地址写法的提示。
      */
@@ -8429,7 +8429,7 @@ object Strings {
     fun setupRemoteVia(): String = catalog.say("setupRemoteVia")
 
     /**
-     * 「正在{via}连接…」
+     * 「正在切换为{via}…」
      *
      * 「连接方式」下拉的说明：正在按新连法连；via 是连法的名字。
      */
@@ -8471,7 +8471,7 @@ object Strings {
     fun setupRemoteFingerprint(): String = catalog.say("setupRemoteFingerprint")
 
     /**
-     * 「家目录」
+     * 「主目录」
      *
      * 远程设备页的一行：那台的家目录。
      */
@@ -8541,28 +8541,28 @@ object Strings {
     fun browserReload(): String = catalog.say("browserReload")
 
     /**
-     * 「尚未打开网页 Zeta 使用浏览器时，页面会显示在这里；你也可以在上方输入网址」
+     * 「尚未打开网页 对话中使用浏览器时，页面会显示在这里；你也可以在上方输入网址」
      *
      * 浏览器页没有网页时中间的两行字。
      */
     fun browserEmpty(): String = catalog.say("browserEmpty")
 
     /**
-     * 「你正在操作，Zeta 等待中」
+     * 「你正在操作，自动操作已暂停」
      *
      * 浏览器页下方的条：用户接管了页面，Claude 暂停。
      */
     fun browserUserControlling(): String = catalog.say("browserUserControlling")
 
     /**
-     * 「Zeta 正在操作：{action}」
+     * 「正在自动操作：{action}」
      *
      * 浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。
      */
     fun browserClaudeActing(action: String): String = catalog.say("browserClaudeActing", mapOf("action" to action))
 
     /**
-     * 「交还 Zeta」
+     * 「交还控制」
      *
      * 浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。
      */
@@ -8737,7 +8737,7 @@ object Strings {
     fun assistantAnalyzed(): String = catalog.say("assistantAnalyzed")
 
     /**
-     * 「等待处理：{what}，请前往 Zeta 处理」
+     * 「等待处理：{what}，请前往 Zeta 操作」
      *
      * 数字助理浮窗的状态行：对话在等用户确认；what 是在等什么。
      */
@@ -9073,7 +9073,7 @@ object Strings {
     fun phoneToolShell(): String = catalog.say("phoneToolShell")
 
     /**
-     * 「查看、切换 WLAN、蓝牙、亮度等」
+     * 「查看和调整 WLAN、蓝牙、亮度等」
      *
      * 设置「工具权限」页上手机工具 device_state 的名字，手机宽度下一行要放得下。
      */
@@ -10088,7 +10088,7 @@ object Strings {
     fun phoneAccessibilityRepeatedOffTitle(): String = catalog.say("phoneAccessibilityRepeatedOffTitle")
 
     /**
-     * 「Zeta 已停止自动开启，点此查看权限健康」
+     * 「Zeta 已停止自动开启，点此查看权限健康页」
      *
      * 通知正文，接 phoneAccessibilityRepeatedOffTitle；点开到设置的「权限健康」页。
      */
@@ -10669,7 +10669,7 @@ object Strings {
     fun settingsPermA11yNoRoot(): String = catalog.say("settingsPermA11yNoRoot")
 
     /**
-     * 「长时间息屏时不被系统限制」
+     * 「长时间熄屏时不受系统限制」
      *
      * 后台运行一项的说明。
      */
@@ -10739,7 +10739,7 @@ object Strings {
     fun settingsPermAutoStartOff(): String = catalog.say("settingsPermAutoStartOff")
 
     /**
-     * 「按住发送键进行语音输入时使用」
+     * 「按住发送键语音输入时使用」
      *
      * 麦克风一项的说明。
      */
@@ -10935,7 +10935,7 @@ object Strings {
     fun settingsAssistantNoLog(): String = catalog.say("settingsAssistantNoLog")
 
     /**
-     * 「如需长按电源键唤起 Zeta，请在 LSPosed 中启用本应用（{packageName}）模块，作用域勾选「系统框架」，然后重启手机。当前尚无记录，可能尚未启用或未重启。」
+     * 「如需长按电源键唤起 Zeta，请在 LSPosed 中启用 Zeta 模块（{packageName}），作用域勾选「系统框架」，然后重启手机。目前没有模块日志，可能尚未启用模块或尚未重启。」
      *
      * 诊断页数字助理一组下面的说明：模块还没有记录时说怎么启用。{packageName} 是本包的包名。
      */
@@ -11026,7 +11026,7 @@ object Strings {
     fun settingsStorageCleanupPeriod(): String = catalog.say("settingsStorageCleanupPeriod")
 
     /**
-     * 「需先配置好 Linux 环境后才能查看」
+     * 「配置好 Linux 环境后才能查看」
      *
      * 存储页 Linux 一侧的行在环境没就绪时的说明。
      */
@@ -11152,14 +11152,14 @@ object Strings {
     fun settingsStorageArchived(): String = catalog.say("settingsStorageArchived")
 
     /**
-     * 「此处修改的是该设备上 {tool} 的配置（{dir}），终端中的 {command} 同样生效。」
+     * 「此处修改的是该设备上 {tool} 的配置（{dir}），在终端中运行 {command} 时同样生效。」
      *
      * 设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。
      */
     fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
-     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
+     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、健康检查、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
      *
      * 手机的设备页「设备」一组下面的说明。
      */
@@ -11194,7 +11194,7 @@ object Strings {
     fun settingsHostMcpServers(): String = catalog.say("settingsHostMcpServers")
 
     /**
-     * 「Subagent」
+     * 「子代理」
      *
      * 设备页的一行：Claude Code 的子代理。
      */
@@ -11250,14 +11250,14 @@ object Strings {
     fun settingsBackupMachinePhoneDisplay(): String = catalog.say("settingsBackupMachinePhoneDisplay")
 
     /**
-     * 「测试版调试应用内更新使用的清单地址，仅对当次测试有效」
+     * 「调试测试版应用内更新时使用的清单地址，仅对当次测试有效」
      *
      * 导入设置时跳过的这台手机特有的一项的原因。
      */
     fun settingsBackupMachineUpdateDevManifest(): String = catalog.say("settingsBackupMachineUpdateDevManifest")
 
     /**
-     * 「测试版调试应用内更新使用的信任证书，仅对当次测试有效」
+     * 「调试测试版应用内更新时使用的信任证书，仅对当次测试有效」
      *
      * 导入设置时跳过的这台手机特有的一项的原因。
      */
@@ -11278,7 +11278,7 @@ object Strings {
     fun settingsBackupMachineAlarms(): String = catalog.say("settingsBackupMachineAlarms")
 
     /**
-     * 「对话进行中保持屏幕常亮」
+     * 「对话中保持屏幕常亮」
      *
      * 备份确认清单里的设置项名。
      */
@@ -11691,14 +11691,14 @@ object Strings {
     fun settingsBackupHubNotReady(): String = catalog.say("settingsBackupHubNotReady")
 
     /**
-     * 「没能写入 Zeta 中枢，本机设置未作改动，请再导入一次」
+     * 「未能写入 Zeta 中枢，本机设置未作改动，请再导入一次」
      *
      * 导入设置时写入 Zeta 中枢的那一段没写成的提示；本机部分还没写。
      */
     fun settingsBackupHubFailed(): String = catalog.say("settingsBackupHubFailed")
 
     /**
-     * 「Zeta 中枢里的设置已导入，本机设置没写成，请再导入一次」
+     * 「Zeta 中枢里的设置已导入，本机设置写入失败，请再导入一次」
      *
      * 导入设置时中枢部分已写成、手机本机部分没写成的提示。
      */
@@ -11908,7 +11908,7 @@ object Strings {
     fun notifyCooldownMinutes(count: Int): String = catalog.say("notifyCooldownMinutes", mapOf("count" to count))
 
     /**
-     * 「当选定应用收到通知时，在后台新建对话执行指令，完成后发送通知。」
+     * 「选定的应用收到通知时，在后台新建对话执行指令，完成后发送通知。」
      *
      * 「通知触发」页规则列表下面的说明。
      */
@@ -11971,7 +11971,7 @@ object Strings {
     fun notifyListenerMissing(): String = catalog.say("notifyListenerMissing")
 
     /**
-     * 「规则不会触发。」
+     * 「规则不会触发」
      *
      * 「通知触发」页顶上提示行的说明。
      */
@@ -12223,7 +12223,7 @@ object Strings {
     fun notifyTimes(count: Int): String = catalog.say("notifyTimes", mapOf("count" to count))
 
     /**
-     * 「外部通知可能被用于诱导 Zeta，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。」
+     * 「外部通知可能含有诱导性的文字，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。」
      *
      * 「运行方式」一组下面的说明。
      */
@@ -12342,7 +12342,7 @@ object Strings {
     fun notifyNoAppFoundHint(): String = catalog.say("notifyNoAppFoundHint")
 
     /**
-     * 「到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接下达，例如「每天早上 8 点汇总通知和日程」。」
+     * 「到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接布置定时任务，例如「每天早上 8 点汇总通知和日程」。」
      *
      * 定时任务列表页一组下面的说明。
      */
@@ -12524,14 +12524,14 @@ object Strings {
     fun settingsScheduleHours(hours: Int): String = catalog.say("settingsScheduleHours", mapOf("hours" to hours))
 
     /**
-     * 「从哪天开始」
+     * 「开始日期」
      *
      * 间隔任务选开始日期的那一行。
      */
     fun settingsScheduleStartDate(): String = catalog.say("settingsScheduleStartDate")
 
     /**
-     * 「从几点开始」
+     * 「开始时间」
      *
      * 间隔任务选开始时刻的那一行。
      */
@@ -12545,7 +12545,7 @@ object Strings {
     fun settingsScheduleRunGroup(): String = catalog.say("settingsScheduleRunGroup")
 
     /**
-     * 「后台运行时无人值守。默认的「自动判断」由 Zeta 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。」
+     * 「后台运行时无人值守。默认的「自动判断」由命令行工具自行判断每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。」
      *
      * 「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。
      */
@@ -12580,7 +12580,7 @@ object Strings {
     fun settingsScheduleNewSessionOff(): String = catalog.say("settingsScheduleNewSessionOff")
 
     /**
-     * 「上一次尚未运行完成」
+     * 「上一次运行尚未完成」
      *
      * 运行记录里「跳过了 N 次」的原因。
      */
@@ -12678,7 +12678,7 @@ object Strings {
     fun settingsScheduleOnlyOnChangeOff(): String = catalog.say("settingsScheduleOnlyOnChangeOff")
 
     /**
-     * 「开启后，Zeta 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。」
+     * 「开启后，每次运行完成时由命令行工具判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。」
      *
      * 「提醒」一组下面的说明。
      */
@@ -12804,7 +12804,7 @@ object Strings {
     fun diagStderrFooter(count: Int): String = catalog.say("diagStderrFooter", mapOf("count" to count))
 
     /**
-     * 「无法进入环境时，无法查看对话进程的日志」
+     * 「Linux 环境不可用，无法查看对话进程的日志」
      *
      * Linux 环境不可用时「对话进程的错误输出」一组里的说明。
      */
@@ -13056,14 +13056,14 @@ object Strings {
     fun diagHubTitle(): String = catalog.say("diagHubTitle")
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数在 Zeta 重启后继续累计，最近 {count} 次保留完整记录。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明（还没有记录时）。
      */
     fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 通过此子进程运行对话、对话列表和设备连接。子进程意外退出时，Zeta 随之退出并由系统重新打开；刚启动就退出记为一次启动失败，连续 3 次后 Zeta 不再随之退出，也不再启动它。次数自 {since} 起累计（Zeta 重启后继续累计），最近 {count} 次保留完整记录。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
      */
@@ -13084,7 +13084,7 @@ object Strings {
     fun diagHubFailures(): String = catalog.say("diagHubFailures")
 
     /**
-     * 「{count, plural, other {Zeta 中枢没能启动（连续第 {count} 次）：{reason}}}」
+     * 「{count, plural, other {Zeta 中枢启动失败（连续第 {count} 次）：{reason}}}」
      *
      * zeta-hub 子进程启动即失败（起不来、握手不成、起来很快又退出）时弹出的提示；reason 是退出原因。
      */
@@ -13140,7 +13140,7 @@ object Strings {
     fun diagHubKindZeta(): String = catalog.say("diagHubKindZeta")
 
     /**
-     * 「已退出（没拿到退出码）」
+     * 「已退出（未获取到退出码）」
      *
      * 退出原因：没拿到退出码。
      */
@@ -13175,7 +13175,7 @@ object Strings {
     fun diagHubExitTime(): String = catalog.say("diagHubExitTime")
 
     /**
-     * 「怎么结束的」
+     * 「结束方式」
      *
      * 退出详情页的一行：被信号结束、Go 崩溃等。
      */
@@ -13203,7 +13203,7 @@ object Strings {
     fun diagHubExitPhase(): String = catalog.say("diagHubExitPhase")
 
     /**
-     * 「最后一句输出」
+     * 「最后一行输出」
      *
      * 退出详情页的一行：标准错误里崩溃那一行或最后一行。
      */
@@ -13532,7 +13532,7 @@ object Strings {
     fun settingsHomeAutoLoadImages(): String = catalog.say("settingsHomeAutoLoadImages")
 
     /**
-     * 「回答自动朗读」
+     * 「自动朗读回答」
      *
      * 设置首页的开关：一轮回答完了用系统朗读引擎念出来。
      */
@@ -14015,14 +14015,14 @@ object Strings {
     fun settingsDefaultsEffortFooterWithCommand(command: String): String = catalog.say("settingsDefaultsEffortFooterWithCommand", mapOf("command" to command))
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
+     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。」
      *
      * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具没有对应终端命令时）。{tool} 为命令行工具的名字。
      */
     fun settingsDefaultsEffortFooterPending(tool: String): String = catalog.say("settingsDefaultsEffortFooterPending", mapOf("tool" to tool))
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
+     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。」
      *
      * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具有对应的终端命令时）。{command} 为终端里的命令，{tool} 为命令行工具的名字。
      */
@@ -14323,7 +14323,7 @@ object Strings {
     fun aboutBundled(): String = catalog.say("aboutBundled")
 
     /**
-     * 「不在依赖库里的：改写自其他项目的代码、字体、原生库和 zeta-helper 里的代码。」
+     * 「依赖库以外的组件：改写自其他项目的代码、字体、原生库，以及 zeta-helper 中的代码。」
      *
      * 「开源许可」页手写条目那一组下面的说明。
      */
@@ -14365,7 +14365,7 @@ object Strings {
     fun aboutIncludes(): String = catalog.say("aboutIncludes")
 
     /**
-     * 「仓里的文件」
+     * 「仓库中的文件」
      *
      * 组件页里列出 Zeta 仓里哪些文件来自它的那一组标题。
      */
@@ -14498,7 +14498,7 @@ object Strings {
     fun updateCurrentVersion(): String = catalog.say("updateCurrentVersion")
 
     /**
-     * 「下载后会校验文件大小、sha256 与签名，若不匹配则立即删除。安装新版本会关闭 Zeta 界面，进行中的对话仍会继续运行完成；若有手机操作正在执行，会等待当前步骤结束后再安装。具备 root 权限时将直接安装并在完成后自动重启应用；无 root 权限时则交由系统安装程序确认。」
+     * 「下载后会校验文件大小、SHA-256 与签名，若不匹配则立即删除。安装新版本会关闭 Zeta 界面，进行中的对话会继续运行直至完成；若有手机操作正在执行，会等待当前步骤结束后再安装。具备 root 权限时将直接安装并在完成后自动重启应用；无 root 权限时则交由系统安装程序确认。」
      *
      * 「版本更新」页新版本那一行下面的说明。
      */
@@ -14519,7 +14519,7 @@ object Strings {
     fun updateDownloading(done: String, total: String): String = catalog.say("updateDownloading", mapOf("done" to done, "total" to total))
 
     /**
-     * 「正在校验大小、sha256 和签名」
+     * 「正在校验大小、SHA-256 和签名」
      *
      * 新版本一行的说明：下完在核对。
      */
@@ -14568,7 +14568,7 @@ object Strings {
     fun updateActionUpdate(): String = catalog.say("updateActionUpdate")
 
     /**
-     * 「核对」
+     * 「校验」
      *
      * 胶囊按钮：正在核对（不能点）。
      */
@@ -14708,7 +14708,7 @@ object Strings {
     fun updateDownloadTooSmall(host: String, got: String, size: String): String = catalog.say("updateDownloadTooSmall", mapOf("host" to host, "got" to got, "size" to size))
 
     /**
-     * 「从 {host} 下载的文件 sha256 与清单不一致，已删除」
+     * 「从 {host} 下载的文件 SHA-256 与清单不一致，已删除」
      *
      * 下载失败的原因。
      */
@@ -15135,7 +15135,7 @@ object Strings {
     fun thirdPartyRustStd(): String = catalog.say("thirdPartyRustStd")
 
     /**
-     * 「zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言出字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     * 「zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言输出文字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
      *
      * 开源许可页 mygo 一条的说明：它是什么、在 APK 的哪里。
      */
@@ -15233,7 +15233,7 @@ object Strings {
     fun thirdPartyXImageNote(): String = catalog.say("thirdPartyXImageNote")
 
     /**
-     * 「长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。」
+     * 「长按菜单的手势处理（按住满长按时长才弹出菜单，不拦截普通点击）复制自 COUI 2 后改写，按 Apache-2.0 使用。」
      *
      * 开源许可页 COUI 2 一条的说明。
      */
@@ -15261,7 +15261,7 @@ object Strings {
     fun thirdPartyWithRatex(version: String): String = catalog.say("thirdPartyWithRatex", mapOf("version" to version))
 
     /**
-     * 「RaTeX {version} 排公式用的字体，随它的 AAR 打进 assets/fonts/（{count} 个 KaTeX_*.ttf），未修改。」
+     * 「RaTeX {version} 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（{count} 个 KaTeX_*.ttf），未修改。」
      *
      * 开源许可页 KaTeX 字体一条的说明：count 是字体文件数。
      */
@@ -15275,7 +15275,7 @@ object Strings {
     fun thirdPartyRatexRust(): String = catalog.say("thirdPartyRatexRust")
 
     /**
-     * 「RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见 RaTeX Android 一条）。」
+     * 「RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库和 crate（RaTeX 自己的代码见「RaTeX Android」条目）。」
      *
      * 开源许可页 RaTeX 原生库里的 Rust 代码一条的说明。
      */
@@ -15289,7 +15289,7 @@ object Strings {
     fun thirdPartyGoStd(): String = catalog.say("thirdPartyGoStd")
 
     /**
-     * 「zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。」
+     * 「zeta-helper 是 Go 程序，编译为 linux 的 arm64、amd64 两个版本，打包进 assets/zeta-helper/；共用中枢 zeta-hub 同样是 Go 程序，编译为 android/arm64 版本，打包进 lib/arm64-v8a/libzeta_hub.so。两者都静态链接 Go 标准库和运行时。」
      *
      * 开源许可页 Go 标准库与运行时一条的说明。
      */
@@ -15415,7 +15415,7 @@ object Strings {
     fun setupImageUsedValue(used: String, free: String): String = catalog.say("setupImageUsedValue", mapOf("used" to used, "free" to free))
 
     /**
-     * 「实际占用手机」
+     * 「手机实际占用」
      *
      * 「镜像」一组的一行：镜像文件实际占了手机多少存储。
      */
@@ -15856,7 +15856,7 @@ object Strings {
     fun settingsHostDefaultHarnessSummary(): String = catalog.say("settingsHostDefaultHarnessSummary")
 
     /**
-     * 「编程工具」
+     * 「命令行工具」
      *
      * 设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。
      */
@@ -16255,35 +16255,35 @@ object Strings {
     fun setupAgyPluginUninstall(): String = catalog.say("setupAgyPluginUninstall")
 
     /**
-     * 「钩子」
+     * 「Hook」
      *
      * Antigravity 钩子管理页标题与入口。
      */
     fun setupAgyHooksTitle(): String = catalog.say("setupAgyHooksTitle")
 
     /**
-     * 「读取钩子失败」
+     * 「读取 hook 失败」
      *
      * 读取钩子失败提示。
      */
     fun setupAgyHooksLoadFailed(): String = catalog.say("setupAgyHooksLoadFailed")
 
     /**
-     * 「聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。」
+     * 「汇总显示用户级（{user}）、项目级（{project}）hook 与只读的插件 hook。」
      *
      * 钩子管理页底部说明。{user}、{project} 为用户级、项目级钩子文件。
      */
     fun setupAgyHooksFooter(user: String, project: String): String = catalog.say("setupAgyHooksFooter", mapOf("user" to user, "project" to project))
 
     /**
-     * 「暂未配置钩子」
+     * 「暂未配置 hook」
      *
      * 钩子列表为空时提示。
      */
     fun setupAgyHooksEmpty(): String = catalog.say("setupAgyHooksEmpty")
 
     /**
-     * 「添加钩子」
+     * 「添加 hook」
      *
      * 添加钩子按钮。
      */
@@ -16367,7 +16367,7 @@ object Strings {
     fun setupAgyHookOptionalHint(): String = catalog.say("setupAgyHookOptionalHint")
 
     /**
-     * 「读取 Sidecars 失败」
+     * 「读取 Sidecar 服务失败」
      *
      * 读取 Sidecars 失败提示。
      */
@@ -16395,14 +16395,14 @@ object Strings {
     fun composerLaunch(): String = catalog.say("composerLaunch")
 
     /**
-     * 「可选，Subagent 名称」
+     * 「子代理名称（选填）」
      *
      * 启动选项弹窗里 --agent 输入框的占位。
      */
     fun composerLaunchAgentPlaceholder(): String = catalog.say("composerLaunchAgentPlaceholder")
 
     /**
-     * 「产物 ({count})」
+     * 「产物（{count}）」
      *
      * 聊天页「更多」菜单里打开对话产物页的一项，带产物个数。
      */
@@ -16430,7 +16430,7 @@ object Strings {
     fun chatArtifactsOther(): String = catalog.say("chatArtifactsOther")
 
     /**
-     * 「读不到这份产物」
+     * 「读取产物失败」
      *
      * 打开一份文档产物、正文没读到时页面中间的一行。
      */
@@ -16458,7 +16458,7 @@ object Strings {
     fun composerClaudeLaunchTitle(tool: String): String = catalog.say("composerClaudeLaunchTitle", mapOf("tool" to tool))
 
     /**
-     * 「Subagent（--agent）」
+     * 「子代理（--agent）」
      *
      * 启动选项弹窗里 --agent 输入框上的标题。Subagent 和设置页的叫法一致。
      */
@@ -16493,14 +16493,14 @@ object Strings {
     fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
 
     /**
-     * 「只对这个对话生效。要长期增删服务器，去设置里这台设备的工具配置 › MCP 服务器。」
+     * 「仅对此对话生效。如需长期增删服务器，请前往设置中该设备的「工具配置 › MCP 服务器」。」
      *
      * MCP 服务器面板标题下的说明。
      */
     fun chatMcpHint(): String = catalog.say("chatMcpHint")
 
     /**
-     * 「这个对话没有连着 MCP 服务器」
+     * 「此对话未连接 MCP 服务器」
      *
      * MCP 服务器面板：一台服务器也没有时。
      */
@@ -16542,7 +16542,7 @@ object Strings {
     fun chatMcpLoginTitle(name: String): String = catalog.say("chatMcpLoginTitle", mapOf("name" to name))
 
     /**
-     * 「已在浏览器打开登录页（没打开就点下面的按钮）」
+     * 「已在浏览器中打开登录页（如未打开，请点击下方按钮）」
      *
      * MCP 登录视图的第一步说明。
      */
@@ -16556,14 +16556,14 @@ object Strings {
     fun chatMcpLoginStep2(): String = catalog.say("chatMcpLoginStep2")
 
     /**
-     * 「浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里」
+     * 「浏览器会跳转到以 localhost 开头的网址，页面打不开也没关系；复制地址栏中的完整网址并粘贴到这里」
      *
      * MCP 登录视图的第三步说明：把 OAuth 回调网址粘回来。
      */
     fun chatMcpLoginStep3(): String = catalog.say("chatMcpLoginStep3")
 
     /**
-     * 「在浏览器里登录完成后，回来点刷新」
+     * 「在浏览器中完成登录后，返回此处点击「刷新」」
      *
      * MCP 登录视图：不用粘贴网址的登录（claude.ai 连接器）时唯一的说明。
      */
@@ -16857,7 +16857,7 @@ object Strings {
     fun setupRemoteTrustUnknownTitle(): String = catalog.say("setupRemoteTrustUnknownTitle")
 
     /**
-     * 「Debian 的 known_hosts 中没有「{target}」的记录。 当前主机指纹：{fingerprint} 确认这是您要连接的主机后再继续。」
+     * 「Debian 的 known_hosts 中没有「{target}」的记录。 当前主机指纹：{fingerprint} 确认这是你要连接的主机后再继续。」
      *
      * known_hosts 无记录时的弹窗说明。
      */
@@ -16920,14 +16920,14 @@ object Strings {
     fun tasksSwarmRemoteShort(): String = catalog.say("tasksSwarmRemoteShort")
 
     /**
-     * 「总览与成员 ({count})」
+     * 「总览与成员（{count}）」
      *
      * 协同工作板页签：总览与成员（带成员数）。
      */
     fun swarmTabOverview(count: Int): String = catalog.say("swarmTabOverview", mapOf("count" to count))
 
     /**
-     * 「消息 ({count})」
+     * 「消息（{count}）」
      *
      * 协同工作板页签：成员发的消息（带帖子总数）。
      */
@@ -16990,7 +16990,7 @@ object Strings {
     fun swarmMemberUnread(count: Int): String = catalog.say("swarmMemberUnread", mapOf("count" to count))
 
     /**
-     * 「已终止成员 ({count})」
+     * 「已终止成员（{count}）」
      *
      * 成员名册底部折叠的已终止成员分组标题。
      */
@@ -17123,7 +17123,7 @@ object Strings {
     fun dirPickerShortcutDefault(): String = catalog.say("dirPickerShortcutDefault")
 
     /**
-     * 「家目录」
+     * 「主目录」
      *
      * 远程目录选择器快捷入口：设备用户的家目录。
      */
@@ -17193,7 +17193,7 @@ object Strings {
     fun dirPickerUncheckedTitle(): String = catalog.say("dirPickerUncheckedTitle")
 
     /**
-     * 「无法连接「{device}」，暂时无法确认 {path} 是否可访问：{reason}。」
+     * 「无法连接「{device}」（{reason}），暂时无法确认 {path} 是否可访问。」
      *
      * 修改默认工作目录时连不上设备的确认框正文。
      */
@@ -17284,7 +17284,7 @@ object Strings {
     fun setupPhoneMcpEntrySummary(): String = catalog.say("setupPhoneMcpEntrySummary")
 
     /**
-     * 「读不到手机工具安装状态」
+     * 「读取手机工具安装状态失败」
      *
      * 主机级手机工具 MCP 页读取 config.phone_mcp.status 失败时的错误行标题。
      */
@@ -17487,14 +17487,14 @@ object Strings {
     fun settingsPhoneMcpFooter(): String = catalog.say("settingsPhoneMcpFooter")
 
     /**
-     * 「启用钩子」
+     * 「启用 hook」
      *
      * 仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。
      */
     fun setupAgyHooksGlobalEnable(): String = catalog.say("setupAgyHooksGlobalEnable")
 
     /**
-     * 「关闭后将停用所有已配置的钩子」
+     * 「关闭后将停用所有已配置的 hook」
      *
      * 钩子页顶部全局启停开关的说明。
      */
@@ -17557,7 +17557,7 @@ object Strings {
     fun setupToolPermAutoModeTitle(): String = catalog.say("setupToolPermAutoModeTitle")
 
     /**
-     * 「配置自动判断模式（autoMode）的放行、环境与拒绝规则」
+     * 「配置自动判断模式（autoMode）的允许、环境与拒绝规则」
      *
      * 尚未配置 autoMode 规则集时的说明文字。
      */
@@ -17718,7 +17718,7 @@ object Strings {
     fun agentTreeTabOverview(): String = catalog.say("agentTreeTabOverview")
 
     /**
-     * 「汇报与交接 ({count})」
+     * 「汇报与交接（{count}）」
      *
      * 多代理执行树看板第二个页签标题：汇报与交接（带消息数）。
      */

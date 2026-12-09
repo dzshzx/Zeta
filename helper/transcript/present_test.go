@@ -70,7 +70,7 @@ func TestPresentClaudeTools(t *testing.T) {
 		{"ask-en", "AskUserQuestion", `{"questions":[]}`, "en", IconQuestion, "Ask you a question", "", `"questions"`, ""},
 		{"plan-zh", "ExitPlanMode", `{"plan":"1. step one"}`, "zh-Hans", IconChecklist, "提交计划", "1. step one", "", ""},
 		{"plan-json-en", "ExitPlanMode", `{"other":true}`, "en", IconChecklist, "Submit plan", "", `"other": true`, ""},
-		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "技能 code-review", "", `"skill"`, ""},
+		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "Skill code-review", "", `"skill"`, ""},
 	})
 	if got := PresentLook("Bash", rawJSON(`{}`), "zh-Hans").Title; got != "执行命令" {
 		t.Fatalf("PresentLook fallback = %q", got)

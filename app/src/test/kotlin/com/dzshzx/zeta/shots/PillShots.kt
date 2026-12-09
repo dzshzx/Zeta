@@ -61,7 +61,7 @@ private fun PillsPage() {
                 }
                 SmallTitle("点了做一件事")
                 Specimens {
-                    ActionPill("家目录", onClick = {})
+                    ActionPill("主目录", onClick = {})
                     ActionPill("Zeta", onClick = {}, icon = ZetaIcons.Clock)
                     ActionPill("载入图片 example.com", onClick = {}, icon = MiuixSymbolIcons.Image)
                     ActionPill("载入更早的记录", onClick = {}, loading = true)
@@ -95,7 +95,7 @@ private fun PillsPage() {
                     Specimens {
                         SelectPill("一", selected = true, onClick = {})
                         SelectPill("二", selected = false, onClick = {})
-                        ActionPill("家目录", onClick = {}, icon = ZetaIcons.Clock)
+                        ActionPill("主目录", onClick = {}, icon = ZetaIcons.Clock)
                         ActionPill("载入中", onClick = {}, loading = true)
                         LabelPill("notes.md", icon = MiuixSymbolIcons.File)
                         TextTag("交办")

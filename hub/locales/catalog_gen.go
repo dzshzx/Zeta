@@ -125,14 +125,14 @@ func (msgs Messages) HostProbeNotConnected() string {
 	return Catalog.Format(msgs.locale, "hostProbeNotConnected", nil)
 }
 
-// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）（登录 shell 的 P…"
+// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy…"
 // in the language the app shows.
 //
 // 添加设备、检查连接时的结果：那边既没装 Claude Code
 // 也没装 Antigravity CLI。
 func HostProbeNoClaude() string { return In(i18n.Locale()).HostProbeNoClaude() }
 
-// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）（登录 shell 的 P…"
+// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Claude Code（claude）、Antigravity CLI（agy…"
 // in the language of msgs.
 //
 // 添加设备、检查连接时的结果：那边既没装 Claude Code
@@ -659,13 +659,13 @@ func (msgs Messages) ChatFormProblemSeparator() string {
 	return Catalog.Format(msgs.locale, "chatFormProblemSeparator", nil)
 }
 
-// ChatNotConnected says "与主机的连接已断开，正在重连"
+// ChatNotConnected says "与设备的连接已断开，正在重连"
 // in the language the app shows.
 //
 // 对话没连上时操作（发消息、回应确认）给出的错误。
 func ChatNotConnected() string { return In(i18n.Locale()).ChatNotConnected() }
 
-// ChatNotConnected says "与主机的连接已断开，正在重连"
+// ChatNotConnected says "与设备的连接已断开，正在重连"
 // in the language of msgs.
 //
 // 对话没连上时操作（发消息、回应确认）给出的错误。
@@ -1593,13 +1593,13 @@ func (msgs Messages) SshConfigHint() string {
 	return Catalog.Format(msgs.locale, "sshConfigHint", nil)
 }
 
-// SshDirectHint says "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
+// SshDirectHint says "地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口"
 // in the language the app shows.
 //
 // 直连远程设备时地址格式不对的提示。
 func SshDirectHint() string { return In(i18n.Locale()).SshDirectHint() }
 
-// SshDirectHint says "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
+// SshDirectHint says "地址格式为 用户@主机；端口不是 22 时写成 用户@主机:端口"
 // in the language of msgs.
 //
 // 直连远程设备时地址格式不对的提示。
@@ -1801,13 +1801,13 @@ func (msgs Messages) SshHostKeyMismatch() string {
 	return Catalog.Format(msgs.locale, "sshHostKeyMismatch", nil)
 }
 
-// SshHostKeyChanged says "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）"
+// SshHostKeyChanged says "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）"
 // in the language the app shows.
 //
 // 连接已添加的直连设备时对方主机指纹变更的错误。
 func SshHostKeyChanged() string { return In(i18n.Locale()).SshHostKeyChanged() }
 
-// SshHostKeyChanged says "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）"
+// SshHostKeyChanged says "主机指纹与添加设备时记录的不一致（设备重装过，或连接到了其他机器）"
 // in the language of msgs.
 //
 // 连接已添加的直连设备时对方主机指纹变更的错误。
@@ -1857,14 +1857,14 @@ func (msgs Messages) SshCandidateKeysRejected() string {
 	return Catalog.Format(msgs.locale, "sshCandidateKeysRejected", nil)
 }
 
-// SshViaDebianOnly says "「{device}」要经手机的 Debian 连，电脑上连不了"
+// SshViaDebianOnly says "「{device}」只能经手机的 Debian 连接，无法从电脑直连"
 // in the language the app shows.
 //
 // 桌面端尝试直连只能经手机 Debian
 // 连接的设备时的错误。
 func SshViaDebianOnly(device string) string { return In(i18n.Locale()).SshViaDebianOnly(device) }
 
-// SshViaDebianOnly says "「{device}」要经手机的 Debian 连，电脑上连不了"
+// SshViaDebianOnly says "「{device}」只能经手机的 Debian 连接，无法从电脑直连"
 // in the language of msgs.
 //
 // 桌面端尝试直连只能经手机 Debian
@@ -1873,13 +1873,13 @@ func (msgs Messages) SshViaDebianOnly(device string) string {
 	return Catalog.Format(msgs.locale, "sshViaDebianOnly", map[string]any{"device": device})
 }
 
-// SshMissingHostKey says "「{device}」没有记下主机指纹"
+// SshMissingHostKey says "「{device}」没有已保存的主机指纹"
 // in the language the app shows.
 //
 // 直连设备缺少已保存主机指纹时的错误。
 func SshMissingHostKey(device string) string { return In(i18n.Locale()).SshMissingHostKey(device) }
 
-// SshMissingHostKey says "「{device}」没有记下主机指纹"
+// SshMissingHostKey says "「{device}」没有已保存的主机指纹"
 // in the language of msgs.
 //
 // 直连设备缺少已保存主机指纹时的错误。
@@ -1887,13 +1887,13 @@ func (msgs Messages) SshMissingHostKey(device string) string {
 	return Catalog.Format(msgs.locale, "sshMissingHostKey", map[string]any{"device": device})
 }
 
-// SshCorruptHostKey says "记下的主机指纹坏了"
+// SshCorruptHostKey says "已保存的主机指纹格式损坏"
 // in the language the app shows.
 //
 // 探测设备时已保存的预期主机公钥格式损坏的错误。
 func SshCorruptHostKey() string { return In(i18n.Locale()).SshCorruptHostKey() }
 
-// SshCorruptHostKey says "记下的主机指纹坏了"
+// SshCorruptHostKey says "已保存的主机指纹格式损坏"
 // in the language of msgs.
 //
 // 探测设备时已保存的预期主机公钥格式损坏的错误。
@@ -1929,13 +1929,13 @@ func (msgs Messages) SshPassphraseRequired() string {
 	return Catalog.Format(msgs.locale, "sshPassphraseRequired", nil)
 }
 
-// SshHostNotFound says "找不到这台设备（地址解析失败）"
+// SshHostNotFound says "无法找到该设备（地址解析失败）"
 // in the language the app shows.
 //
 // 直连 SSH 域名解析失败时的错误。
 func SshHostNotFound() string { return In(i18n.Locale()).SshHostNotFound() }
 
-// SshHostNotFound says "找不到这台设备（地址解析失败）"
+// SshHostNotFound says "无法找到该设备（地址解析失败）"
 // in the language of msgs.
 //
 // 直连 SSH 域名解析失败时的错误。
@@ -1971,13 +1971,13 @@ func (msgs Messages) SshTimeout() string {
 	return Catalog.Format(msgs.locale, "sshTimeout", nil)
 }
 
-// SshRefused says "对方拒绝连接（端口上没有 SSH 服务）"
+// SshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
 // in the language the app shows.
 //
 // 直连 SSH 目标端口拒绝连接时的错误。
 func SshRefused() string { return In(i18n.Locale()).SshRefused() }
 
-// SshRefused says "对方拒绝连接（端口上没有 SSH 服务）"
+// SshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
 // in the language of msgs.
 //
 // 直连 SSH 目标端口拒绝连接时的错误。
@@ -2017,13 +2017,13 @@ func (msgs Messages) SshConnectionReset() string {
 	return Catalog.Format(msgs.locale, "sshConnectionReset", nil)
 }
 
-// SshDeviceNameTooLong says "名字太长了"
+// SshDeviceNameTooLong says "名称过长"
 // in the language the app shows.
 //
 // 设备改名时超过 40 个 UTF-16 字符上限的提示。
 func SshDeviceNameTooLong() string { return In(i18n.Locale()).SshDeviceNameTooLong() }
 
-// SshDeviceNameTooLong says "名字太长了"
+// SshDeviceNameTooLong says "名称过长"
 // in the language of msgs.
 //
 // 设备改名时超过 40 个 UTF-16 字符上限的提示。
@@ -2031,13 +2031,13 @@ func (msgs Messages) SshDeviceNameTooLong() string {
 	return Catalog.Format(msgs.locale, "sshDeviceNameTooLong", nil)
 }
 
-// SshDeviceNameTaken says "已经有叫「{name}」的设备了"
+// SshDeviceNameTaken says "已存在名为「{name}」的设备"
 // in the language the app shows.
 //
 // 设备改名时与已有设备重名的提示。
 func SshDeviceNameTaken(name string) string { return In(i18n.Locale()).SshDeviceNameTaken(name) }
 
-// SshDeviceNameTaken says "已经有叫「{name}」的设备了"
+// SshDeviceNameTaken says "已存在名为「{name}」的设备"
 // in the language of msgs.
 //
 // 设备改名时与已有设备重名的提示。
@@ -2153,14 +2153,14 @@ func (msgs Messages) AndroidZetaKeyUnavailable(error string) string {
 	return Catalog.Format(msgs.locale, "androidZetaKeyUnavailable", map[string]any{"error": error})
 }
 
-// AndroidImportedKeyRejected says "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+// AndroidImportedKeyRejected says "服务器未接受指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
 // in the language the app shows.
 //
 // Android
 // 端使用指定的导入私钥直连被服务器拒绝时的错误。
 func AndroidImportedKeyRejected() string { return In(i18n.Locale()).AndroidImportedKeyRejected() }
 
-// AndroidImportedKeyRejected says "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+// AndroidImportedKeyRejected says "服务器未接受指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
 //
 // Android
@@ -2169,14 +2169,14 @@ func (msgs Messages) AndroidImportedKeyRejected() string {
 	return Catalog.Format(msgs.locale, "androidImportedKeyRejected", nil)
 }
 
-// AndroidZetaKeyRejected says "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
+// AndroidZetaKeyRejected says "服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys"
 // in the language the app shows.
 //
 // Android 端使用 Zeta
 // 自带密钥直连被服务器拒绝时的错误。
 func AndroidZetaKeyRejected() string { return In(i18n.Locale()).AndroidZetaKeyRejected() }
 
-// AndroidZetaKeyRejected says "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
+// AndroidZetaKeyRejected says "服务器未接受 Zeta 的公钥：请将其添加到该设备的 ~/.ssh/authorized_keys"
 // in the language of msgs.
 //
 // Android 端使用 Zeta
@@ -2445,13 +2445,13 @@ func (msgs Messages) SwarmReadError(detail string) string {
 	return Catalog.Format(msgs.locale, "swarmReadError", map[string]any{"detail": detail})
 }
 
-// SwarmReadErrorStale says "读取最新落盘失败，当前显示上次快照：{detail}"
+// SwarmReadErrorStale says "读取最新数据失败，当前显示上次快照：{detail}"
 // in the language the app shows.
 //
 // 协同工作板读取最新落盘失败但保留了上次快照时的提示。
 func SwarmReadErrorStale(detail string) string { return In(i18n.Locale()).SwarmReadErrorStale(detail) }
 
-// SwarmReadErrorStale says "读取最新落盘失败，当前显示上次快照：{detail}"
+// SwarmReadErrorStale says "读取最新数据失败，当前显示上次快照：{detail}"
 // in the language of msgs.
 //
 // 协同工作板读取最新落盘失败但保留了上次快照时的提示。
@@ -2489,7 +2489,7 @@ func (msgs Messages) UsageTurnCacheRead(tokens string) string {
 	return Catalog.Format(msgs.locale, "usageTurnCacheRead", map[string]any{"tokens": tokens})
 }
 
-// UsageTurnCacheReadRate says "缓存读 {tokens} ({rate})"
+// UsageTurnCacheReadRate says "缓存读 {tokens}（{rate}）"
 // in the language the app shows.
 //
 // 用量弹窗各轮明细里的一项：本轮缓存读取 token
@@ -2498,7 +2498,7 @@ func UsageTurnCacheReadRate(tokens string, rate string) string {
 	return In(i18n.Locale()).UsageTurnCacheReadRate(tokens, rate)
 }
 
-// UsageTurnCacheReadRate says "缓存读 {tokens} ({rate})"
+// UsageTurnCacheReadRate says "缓存读 {tokens}（{rate}）"
 // in the language of msgs.
 //
 // 用量弹窗各轮明细里的一项：本轮缓存读取 token
@@ -2825,13 +2825,13 @@ func (msgs Messages) HandoffBusy() string {
 	return Catalog.Format(msgs.locale, "handoffBusy", nil)
 }
 
-// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
+// HandoffEffectZeta says "接管后原设备上的对话将停止运行，并转至此设备继续。"
 // in the language the app shows.
 //
 // 接管的后果：占着的是 Zeta。
 func HandoffEffectZeta() string { return In(i18n.Locale()).HandoffEffectZeta() }
 
-// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
+// HandoffEffectZeta says "接管后原设备上的对话将停止运行，并转至此设备继续。"
 // in the language of msgs.
 //
 // 接管的后果：占着的是 Zeta。
@@ -3567,13 +3567,13 @@ func (msgs Messages) AgentTreeNodeSteps(count int) string {
 	return Catalog.Format(msgs.locale, "agentTreeNodeSteps", map[string]any{"count": count})
 }
 
-// AgentTreeNodeTools says "{count} 次工具"
+// AgentTreeNodeTools says "{count} 次工具调用"
 // in the language the app shows.
 //
 // 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。
 func AgentTreeNodeTools(count int) string { return In(i18n.Locale()).AgentTreeNodeTools(count) }
 
-// AgentTreeNodeTools says "{count} 次工具"
+// AgentTreeNodeTools says "{count} 次工具调用"
 // in the language of msgs.
 //
 // 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。

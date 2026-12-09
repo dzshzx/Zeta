@@ -196,11 +196,11 @@
   "@rewindNotDoneUnknown": {
     "description": "剪会话没成的原因：Claude Code 没说为什么。"
   },
-  "restoreRefused": "Claude Code 拒绝了此次操作：{detail}",
+  "restoreRefused": "Claude Code 拒绝了这次操作：{detail}",
   "@restoreRefused": {
     "description": "还原代码没成的提示：Claude Code 答了出错，detail 是原文。"
   },
-  "restoreRefusedUnknown": "Claude Code 拒绝了此次操作：未知错误",
+  "restoreRefusedUnknown": "Claude Code 拒绝了这次操作：未知错误",
   "@restoreRefusedUnknown": {
     "description": "还原代码没成的提示：Claude Code 答了出错，没给原文。"
   },
@@ -224,15 +224,15 @@
   "@promptMcpForm": {
     "description": "等你回应的通知：MCP 服务器要用户填一张表。"
   },
-  "promptPlan": "Zeta 已提交计划，等待审批",
+  "promptPlan": "计划已提交，等待审批",
   "@promptPlan": {
     "description": "等你回应的通知：计划审批。"
   },
-  "promptQuestion": "Zeta 有问题要问你",
+  "promptQuestion": "有问题需要你回答",
   "@promptQuestion": {
     "description": "等你回应的通知：Claude 提问（AskUserQuestion）。"
   },
-  "promptTool": "Zeta 请求使用 {tool}",
+  "promptTool": "请求使用 {tool}",
   "@promptTool": {
     "description": "等你回应的通知：工具确认，tool 是工具名。"
   },
@@ -296,15 +296,15 @@
   "@errHistoryLoading": {
     "description": "出错应答：历史还没载入完。"
   },
-  "errClaudeNoAnswer": "等待 30 秒后 Zeta 仍无响应",
+  "errClaudeNoAnswer": "等待 30 秒后仍无响应",
   "@errClaudeNoAnswer": {
     "description": "出错应答：等 Claude Code 的控制应答超时。"
   },
-  "errNoProcess": "该对话没有运行中的 Zeta 进程",
+  "errNoProcess": "该对话的命令行工具进程未在运行",
   "@errNoProcess": {
     "description": "出错应答：要问额度等时对话没有进程。"
   },
-  "errNoQuotaAnswer": "Zeta 未返回额度信息：{detail}",
+  "errNoQuotaAnswer": "获取额度信息失败：{detail}",
   "@errNoQuotaAnswer": {
     "description": "出错应答：问额度时 Claude Code 答了出错，detail 是原文。"
   },
@@ -380,7 +380,7 @@
   "@errAllowAllAgyOnly": {
     "description": "出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。"
   },
-  "errRewinding": "正在等待 Claude Code 回退对话，请完成后再发送",
+  "errRewinding": "正在等待 Claude Code 回退对话，请等回退完成后再发送",
   "@errRewinding": {
     "description": "出错应答：正在剪会话时发了消息。"
   },
@@ -436,7 +436,7 @@
   "@errResendEmpty": {
     "description": "出错应答：重新生成的那条消息是空的。"
   },
-  "errSessionImageUnsupported": "当前主机不支持获取对话记录中的图片",
+  "errSessionImageUnsupported": "当前设备不支持获取对话记录中的图片",
   "@errSessionImageUnsupported": {
     "description": "取不回图的原因：没有取会话记录里的图的办法。"
   },
@@ -704,7 +704,7 @@
   "@errLoginStart": {
     "description": "出错应答：起不了登录命令，detail 是原因原文。"
   },
-  "errLogout": "退出登录没成：{detail}",
+  "errLogout": "退出登录失败：{detail}",
   "@errLogout": {
     "description": "出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。"
   },
@@ -740,7 +740,7 @@
   "@errCliInstallTimeout": {
     "description": "出错应答：CLI 安装脚本超时没跑完。"
   },
-  "errClaudeUpdating": "当前主机正在安装或更新 Claude Code",
+  "errClaudeUpdating": "当前设备正在安装或更新 Claude Code",
   "@errClaudeUpdating": {
     "description": "出错应答：已经有一次 Claude Code 安装或更新在跑。"
   },
@@ -812,7 +812,7 @@
   "@cfgPermissionsInvalid": {
     "description": "工具权限页出错：settings.json 的 permissions 不对。"
   },
-  "cfgRuleChanged": "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取",
+  "cfgRuleChanged": "该规则已被修改（可能在对话中或终端里修改），已重新读取",
   "@cfgRuleChanged": {
     "description": "工具权限页出错：规则在别处被改过。"
   },
@@ -892,7 +892,7 @@
   "@cfgAgentNotEditable": {
     "description": "Subagent 页出错：不能改这个文件。"
   },
-  "cfgAgentChanged": "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。",
+  "cfgAgentChanged": "该子代理在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。",
   "@cfgAgentChanged": {
     "description": "Subagent 页出错：编辑期间被改过。"
   },
@@ -928,7 +928,7 @@
   "@cfgUnknownBehavior": {
     "description": "工具权限页出错：behavior 不是 allow、ask、deny。"
   },
-  "cfgAgentExists": "已存在名为 {name} 的 Subagent",
+  "cfgAgentExists": "已存在名为 {name} 的子代理",
   "@cfgAgentExists": {
     "description": "Subagent 页出错：重名。"
   },
@@ -1036,7 +1036,7 @@
   "@cfgAgentBadName": {
     "description": "Subagent 页出错：名称不对。"
   },
-  "cfgAgentNoDescription": "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent",
+  "cfgAgentNoDescription": "请填写适用场景（description），{tool} 会据此决定是否交给该子代理",
   "@cfgAgentNoDescription": {
     "description": "Subagent 页出错：没写 description。"
   },
@@ -1061,7 +1061,7 @@
   "@cfgRuleNewline": {
     "description": "工具权限页出错：规则里有换行。"
   },
-  "cfgRuleMalformed": "括号不匹配，格式应为 工具名 或 工具名(参数)",
+  "cfgRuleMalformed": "括号不匹配，格式应为「工具名」或「工具名(参数)」",
   "@cfgRuleMalformed": {
     "description": "工具权限页出错：括号不配对。"
   },
@@ -1081,7 +1081,7 @@
   "@toolBash": {
     "description": "工具权限页 Bash 一行的说明。"
   },
-  "toolRead": "读取文件，同时覆盖按文件名查找和内容搜索",
+  "toolRead": "读取文件；规则同样适用于按文件名查找和内容搜索",
   "@toolRead": {
     "description": "工具权限页 Read 一行的说明。"
   },
@@ -1105,7 +1105,7 @@
   "@toolWebSearch": {
     "description": "工具权限页 WebSearch 一行的说明。"
   },
-  "toolAgent": "调用 Subagent（旧名 Task）",
+  "toolAgent": "调用子代理（旧名 Task）",
   "@toolAgent": {
     "description": "工具权限页 Agent 一行的说明。"
   },
@@ -1125,7 +1125,7 @@
   "@toolMonitor": {
     "description": "工具权限页 Monitor 一行的说明。"
   },
-  "toolWorkflow": "运行编排多个 Subagent 的工作流脚本",
+  "toolWorkflow": "运行编排多个子代理的工作流脚本",
   "@toolWorkflow": {
     "description": "工具权限页 Workflow 一行的说明。"
   },
@@ -1145,11 +1145,11 @@
   "@toolScheduleWakeup": {
     "description": "工具权限页 ScheduleWakeup 一行的说明。"
   },
-  "toolSendMessage": "向 Subagent 或其他对话发送消息",
+  "toolSendMessage": "向子代理或其他对话发送消息",
   "@toolSendMessage": {
     "description": "工具权限页 SendMessage 一行的说明。"
   },
-  "toolListAgents": "列出可发送消息的 Subagent 和对话",
+  "toolListAgents": "列出可发送消息的子代理和对话",
   "@toolListAgents": {
     "description": "工具权限页 ListAgents 一行的说明。"
   },
@@ -1197,11 +1197,11 @@
   "@formRequired": {
     "description": "MCP 表单一项的错误：必填项没填。"
   },
-  "formMinLength": "至少 {n, plural, other {# 个字}}",
+  "formMinLength": "至少 {n, plural, other {# 个字符}}",
   "@formMinLength": {
     "description": "MCP 表单一项的错误：字太少。"
   },
-  "formMaxLength": "最多 {n, plural, other {# 个字}}",
+  "formMaxLength": "最多 {n, plural, other {# 个字符}}",
   "@formMaxLength": {
     "description": "MCP 表单一项的错误：字太多。"
   },
@@ -1237,7 +1237,7 @@
   "@errSkillZipTooBig": {
     "description": "导入 Skill 时客户端先拦下的：文件太大（客户端自己出字，按界面语言用 locales.Said）。"
   },
-  "errAgyUpdating": "当前主机正在安装或更新 Antigravity",
+  "errAgyUpdating": "当前设备正在安装或更新 Antigravity",
   "@errAgyUpdating": {
     "description": "出错应答：已经有一次 Antigravity 安装或更新在跑。"
   },
@@ -1245,7 +1245,7 @@
   "@errAgyInstallVerify": {
     "description": "安装脚本退出码为 0，但安装后仍读不到 agy 版本。"
   },
-  "errCodexUpdating": "当前主机正在安装或更新 Codex",
+  "errCodexUpdating": "当前设备正在安装或更新 Codex",
   "@errCodexUpdating": {
     "description": "出错应答：已经有一次 Codex 安装或更新在跑。"
   },
@@ -1310,7 +1310,7 @@
   "@cfgToolPermissionAgyOnly": {
     "description": "配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。"
   },
-  "cfgAgyRuleMalformed": "规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/*)",
+  "cfgAgyRuleMalformed": "规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/*)",
   "@cfgAgyRuleMalformed": {
     "description": "Antigravity 工具权限页出错：规则不符合 action(target) 语法。"
   },
@@ -1334,11 +1334,11 @@
   "@toolAgyMcp": {
     "description": "Antigravity 工具权限页 mcp 一行的说明。"
   },
-  "toolAgyExecuteUrl": "浏览器打开网页",
+  "toolAgyExecuteUrl": "用浏览器打开网页",
   "@toolAgyExecuteUrl": {
     "description": "Antigravity 工具权限页 execute_url 一行的说明。"
   },
-  "toolAgyDownloadUrl": "浏览器下载文件",
+  "toolAgyDownloadUrl": "用浏览器下载文件",
   "@toolAgyDownloadUrl": {
     "description": "Antigravity 工具权限页 download_url 一行的说明。"
   },
@@ -1354,7 +1354,7 @@
   "@errAgyTaskOutputMissing": {
     "description": "后台任务页出错：读不到 Antigravity 后台任务输出。"
   },
-  "errAgyTooOld": "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI",
+  "errAgyTooOld": "这台设备上的 Antigravity CLI 版本为 {version}，Zeta 需要 {min} 或更高版本，请先在设置中更新 Antigravity CLI",
   "@errAgyTooOld": {
     "description": "起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。"
   },
@@ -1370,27 +1370,27 @@
   "@errCodexRelayName": {
     "description": "出错应答：添加 Codex 中转时名称不合规。"
   },
-  "cfgHookNameEmpty": "钩子名称不能为空",
+  "cfgHookNameEmpty": "hook 名称不能为空",
   "@cfgHookNameEmpty": {
     "description": "Antigravity 钩子配置出错：名称为空。"
   },
-  "cfgHookNotFound": "找不到钩子：{name}",
+  "cfgHookNotFound": "找不到 hook：{name}",
   "@cfgHookNotFound": {
     "description": "Antigravity 钩子配置出错：找不到指定钩子。"
   },
-  "cfgHookNameCmdEmpty": "钩子名称和命令不能为空",
+  "cfgHookNameCmdEmpty": "hook 名称和命令不能为空",
   "@cfgHookNameCmdEmpty": {
     "description": "Antigravity 钩子配置出错：名称或命令为空。"
   },
-  "cfgHookUnsupportedEvent": "不支持的钩子事件：{event}",
+  "cfgHookUnsupportedEvent": "不支持的 hook 事件：{event}",
   "@cfgHookUnsupportedEvent": {
     "description": "Antigravity 钩子配置出错：事件名不支持。"
   },
-  "cfgHookNoCwd": "未提供工作目录，无法写入项目级钩子",
+  "cfgHookNoCwd": "未提供工作目录，无法写入项目级 hook",
   "@cfgHookNoCwd": {
     "description": "Antigravity 钩子配置出错：写项目级钩子但没有工作目录。"
   },
-  "cfgHookPluginReadOnly": "插件钩子为只读，无法修改",
+  "cfgHookPluginReadOnly": "插件 hook 为只读，无法修改",
   "@cfgHookPluginReadOnly": {
     "description": "Antigravity 钩子配置出错：尝试修改插件钩子。"
   },
@@ -1450,7 +1450,7 @@
   "@chatToolPlan": {
     "description": "工具步骤的标题：退出计划模式并提交计划。"
   },
-  "chatToolSkill": "技能 {name}",
+  "chatToolSkill": "Skill {name}",
   "@chatToolSkill": {
     "description": "工具步骤的标题：调用技能，name 是技能名。"
   },
@@ -1757,7 +1757,7 @@
   "@harnessModeCodexOnRequest": {
     "description": "Codex 权限快捷档：approval_policy=on-request + sandbox_mode=workspace-write。"
   },
-  "harnessModeCodexFullAuto": "全自动工作区",
+  "harnessModeCodexFullAuto": "全自动（限工作区）",
   "@harnessModeCodexFullAuto": {
     "description": "Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。"
   },
@@ -1853,7 +1853,7 @@
   "@harnessToolWebFetch": {
     "description": "Subagent 可用工具的叫法：读网页的工具。"
   },
-  "harnessToolWebSearch": "网络搜索",
+  "harnessToolWebSearch": "网页搜索",
   "@harnessToolWebSearch": {
     "description": "Subagent 可用工具的叫法：网页搜索的工具。"
   },
@@ -1869,7 +1869,7 @@
   "@harnessToolSubagent": {
     "description": "Subagent 可用工具的叫法：调用子代理的工具。"
   },
-  "harnessToolAsk": "向用户提问",
+  "harnessToolAsk": "向你提问",
   "@harnessToolAsk": {
     "description": "Subagent 可用工具的叫法：向用户提问的工具。"
   },
@@ -1917,7 +1917,7 @@
   "@harnessToolCommandStatus": {
     "description": "Subagent 可用工具的叫法：查后台命令状态的工具。"
   },
-  "harnessToolSchedule": "定时计划",
+  "harnessToolSchedule": "定时任务",
   "@harnessToolSchedule": {
     "description": "Subagent 可用工具的叫法：定时任务的工具。"
   },

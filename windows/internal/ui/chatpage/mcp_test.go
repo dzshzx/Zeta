@@ -90,7 +90,7 @@ func TestMCPPanelListsAndActs(t *testing.T) {
 	if got := f.sent("conv.mcp_status"); len(got) != 1 {
 		t.Fatalf("conv.mcp_status：%v", got)
 	}
-	f.see(t, "只对这个对话生效；要长期增删服务器，去「设置 → box → MCP 服务器」。",
+	f.see(t, "仅对此对话生效；如需长期添加或删除服务器，请前往「设置 → box → MCP 服务器」。",
 		"github", "已连接 · 3 个工具 · 用户级", "已关闭 · 项目级",
 		"zeta-phone-use", "已连接 · 28 个工具 · 用户级",
 		"需要登录 · http", "ECONNREFUSED: Unable to connect", "连接中",
@@ -162,7 +162,7 @@ func TestMCPPanelEmpty(t *testing.T) {
 	m := f.fakeMCP()
 	m.answers["conv.mcp_status"] = `{"servers":[]}`
 	f.openMCPPanel(t)
-	f.see(t, "这个对话没有连着 MCP 服务器")
+	f.see(t, "此对话未连接 MCP 服务器")
 }
 
 // 核心说能退出登录的（can_logout）右键有「退出登录」；别的没有这个菜单。
@@ -195,7 +195,7 @@ func TestMCPLoginWithCallback(t *testing.T) {
 	if got := f.tt.OpenedURLs(); !slices.Equal(got, []string{"https://auth.example/notion"}) {
 		t.Fatalf("打开的网址：%v", got)
 	}
-	f.see(t, "登录 notion", "1. 已在浏览器打开登录页（没打开就点下面的按钮）", "2. 登录并同意授权", "再次打开登录页")
+	f.see(t, "登录 notion", "1. 已在浏览器中打开登录页（如未打开，请点击下方按钮）", "2. 登录并同意授权", "再次打开登录页")
 	f.notSee(t, "github")
 	f.click(t, "复制登录网址")
 	if got := f.tt.Clipboard(); got != "https://auth.example/notion" {
@@ -246,7 +246,7 @@ func TestMCPLoginWithoutCallback(t *testing.T) {
 	f.openMCPPanel(t)
 	m.answers["conv.mcp_login"] = `{"auth_url":"https://claude.ai/connect","callback_expected":false}`
 	f.click(t, "登录")
-	f.see(t, "登录 notion", "在浏览器里登录完成后，回来点刷新", "再次打开登录页")
+	f.see(t, "登录 notion", "在浏览器中完成登录后，返回此处点击「刷新」", "再次打开登录页")
 	f.notSee(t, "粘贴浏览器地址栏里的网址", "复制登录网址")
 	f.link().Took()
 	f.click(t, "刷新")

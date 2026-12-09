@@ -205,7 +205,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	f.click(t, "对话工具")
+	f.click(t, "命令行工具")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
 	f.click(t, "默认")
@@ -279,7 +279,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	f.click(t, "对话工具")
+	f.click(t, "命令行工具")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy","process":true,"reported_model":"claude-opus-5-5-high","effort":"high"`)
 

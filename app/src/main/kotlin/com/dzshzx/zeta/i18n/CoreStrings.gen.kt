@@ -351,14 +351,14 @@ object CoreStrings {
     fun rewindNotDoneUnknown(): String = catalog.say("rewindNotDoneUnknown")
 
     /**
-     * 「Claude Code 拒绝了此次操作：{detail}」
+     * 「Claude Code 拒绝了这次操作：{detail}」
      *
      * 还原代码没成的提示：Claude Code 答了出错，detail 是原文。
      */
     fun restoreRefused(detail: String): String = catalog.say("restoreRefused", mapOf("detail" to detail))
 
     /**
-     * 「Claude Code 拒绝了此次操作：未知错误」
+     * 「Claude Code 拒绝了这次操作：未知错误」
      *
      * 还原代码没成的提示：Claude Code 答了出错，没给原文。
      */
@@ -400,21 +400,21 @@ object CoreStrings {
     fun promptMcpForm(server: String): String = catalog.say("promptMcpForm", mapOf("server" to server))
 
     /**
-     * 「Zeta 已提交计划，等待审批」
+     * 「计划已提交，等待审批」
      *
      * 等你回应的通知：计划审批。
      */
     fun promptPlan(): String = catalog.say("promptPlan")
 
     /**
-     * 「Zeta 有问题要问你」
+     * 「有问题需要你回答」
      *
      * 等你回应的通知：Claude 提问（AskUserQuestion）。
      */
     fun promptQuestion(): String = catalog.say("promptQuestion")
 
     /**
-     * 「Zeta 请求使用 {tool}」
+     * 「请求使用 {tool}」
      *
      * 等你回应的通知：工具确认，tool 是工具名。
      */
@@ -526,21 +526,21 @@ object CoreStrings {
     fun errHistoryLoading(): String = catalog.say("errHistoryLoading")
 
     /**
-     * 「等待 30 秒后 Zeta 仍无响应」
+     * 「等待 30 秒后仍无响应」
      *
      * 出错应答：等 Claude Code 的控制应答超时。
      */
     fun errClaudeNoAnswer(): String = catalog.say("errClaudeNoAnswer")
 
     /**
-     * 「该对话没有运行中的 Zeta 进程」
+     * 「该对话的命令行工具进程未在运行」
      *
      * 出错应答：要问额度等时对话没有进程。
      */
     fun errNoProcess(): String = catalog.say("errNoProcess")
 
     /**
-     * 「Zeta 未返回额度信息：{detail}」
+     * 「获取额度信息失败：{detail}」
      *
      * 出错应答：问额度时 Claude Code 答了出错，detail 是原文。
      */
@@ -659,7 +659,7 @@ object CoreStrings {
     fun errAllowAllAgyOnly(): String = catalog.say("errAllowAllAgyOnly")
 
     /**
-     * 「正在等待 Claude Code 回退对话，请完成后再发送」
+     * 「正在等待 Claude Code 回退对话，请等回退完成后再发送」
      *
      * 出错应答：正在剪会话时发了消息。
      */
@@ -757,7 +757,7 @@ object CoreStrings {
     fun errResendEmpty(): String = catalog.say("errResendEmpty")
 
     /**
-     * 「当前主机不支持获取对话记录中的图片」
+     * 「当前设备不支持获取对话记录中的图片」
      *
      * 取不回图的原因：没有取会话记录里的图的办法。
      */
@@ -1226,7 +1226,7 @@ object CoreStrings {
     fun errLoginStart(detail: String): String = catalog.say("errLoginStart", mapOf("detail" to detail))
 
     /**
-     * 「退出登录没成：{detail}」
+     * 「退出登录失败：{detail}」
      *
      * 出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。
      */
@@ -1289,7 +1289,7 @@ object CoreStrings {
     fun errCliInstallTimeout(): String = catalog.say("errCliInstallTimeout")
 
     /**
-     * 「当前主机正在安装或更新 Claude Code」
+     * 「当前设备正在安装或更新 Claude Code」
      *
      * 出错应答：已经有一次 Claude Code 安装或更新在跑。
      */
@@ -1415,7 +1415,7 @@ object CoreStrings {
     fun cfgPermissionsInvalid(path: String): String = catalog.say("cfgPermissionsInvalid", mapOf("path" to path))
 
     /**
-     * 「该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取」
+     * 「该规则已被修改（可能在对话中或终端里修改），已重新读取」
      *
      * 工具权限页出错：规则在别处被改过。
      */
@@ -1555,7 +1555,7 @@ object CoreStrings {
     fun cfgAgentNotEditable(): String = catalog.say("cfgAgentNotEditable")
 
     /**
-     * 「该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。」
+     * 「该子代理在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。」
      *
      * Subagent 页出错：编辑期间被改过。
      */
@@ -1618,7 +1618,7 @@ object CoreStrings {
     fun cfgUnknownBehavior(behavior: String): String = catalog.say("cfgUnknownBehavior", mapOf("behavior" to behavior))
 
     /**
-     * 「已存在名为 {name} 的 Subagent」
+     * 「已存在名为 {name} 的子代理」
      *
      * Subagent 页出错：重名。
      */
@@ -1807,7 +1807,7 @@ object CoreStrings {
     fun cfgAgentBadName(): String = catalog.say("cfgAgentBadName")
 
     /**
-     * 「请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent」
+     * 「请填写适用场景（description），{tool} 会据此决定是否交给该子代理」
      *
      * Subagent 页出错：没写 description。
      */
@@ -1842,7 +1842,7 @@ object CoreStrings {
     fun cfgRuleNewline(): String = catalog.say("cfgRuleNewline")
 
     /**
-     * 「括号不匹配，格式应为 工具名 或 工具名(参数)」
+     * 「括号不匹配，格式应为「工具名」或「工具名(参数)」」
      *
      * 工具权限页出错：括号不配对。
      */
@@ -1877,7 +1877,7 @@ object CoreStrings {
     fun toolBash(): String = catalog.say("toolBash")
 
     /**
-     * 「读取文件，同时覆盖按文件名查找和内容搜索」
+     * 「读取文件；规则同样适用于按文件名查找和内容搜索」
      *
      * 工具权限页 Read 一行的说明。
      */
@@ -1919,7 +1919,7 @@ object CoreStrings {
     fun toolWebSearch(): String = catalog.say("toolWebSearch")
 
     /**
-     * 「调用 Subagent（旧名 Task）」
+     * 「调用子代理（旧名 Task）」
      *
      * 工具权限页 Agent 一行的说明。
      */
@@ -1954,7 +1954,7 @@ object CoreStrings {
     fun toolMonitor(): String = catalog.say("toolMonitor")
 
     /**
-     * 「运行编排多个 Subagent 的工作流脚本」
+     * 「运行编排多个子代理的工作流脚本」
      *
      * 工具权限页 Workflow 一行的说明。
      */
@@ -1989,14 +1989,14 @@ object CoreStrings {
     fun toolScheduleWakeup(): String = catalog.say("toolScheduleWakeup")
 
     /**
-     * 「向 Subagent 或其他对话发送消息」
+     * 「向子代理或其他对话发送消息」
      *
      * 工具权限页 SendMessage 一行的说明。
      */
     fun toolSendMessage(): String = catalog.say("toolSendMessage")
 
     /**
-     * 「列出可发送消息的 Subagent 和对话」
+     * 「列出可发送消息的子代理和对话」
      *
      * 工具权限页 ListAgents 一行的说明。
      */
@@ -2080,14 +2080,14 @@ object CoreStrings {
     fun formRequired(): String = catalog.say("formRequired")
 
     /**
-     * 「至少 {n, plural, other {# 个字}}」
+     * 「至少 {n, plural, other {# 个字符}}」
      *
      * MCP 表单一项的错误：字太少。
      */
     fun formMinLength(n: Int): String = catalog.say("formMinLength", mapOf("n" to n))
 
     /**
-     * 「最多 {n, plural, other {# 个字}}」
+     * 「最多 {n, plural, other {# 个字符}}」
      *
      * MCP 表单一项的错误：字太多。
      */
@@ -2150,7 +2150,7 @@ object CoreStrings {
     fun errSkillZipTooBig(): String = catalog.say("errSkillZipTooBig")
 
     /**
-     * 「当前主机正在安装或更新 Antigravity」
+     * 「当前设备正在安装或更新 Antigravity」
      *
      * 出错应答：已经有一次 Antigravity 安装或更新在跑。
      */
@@ -2164,7 +2164,7 @@ object CoreStrings {
     fun errAgyInstallVerify(): String = catalog.say("errAgyInstallVerify")
 
     /**
-     * 「当前主机正在安装或更新 Codex」
+     * 「当前设备正在安装或更新 Codex」
      *
      * 出错应答：已经有一次 Codex 安装或更新在跑。
      */
@@ -2269,7 +2269,7 @@ object CoreStrings {
     fun cfgToolPermissionAgyOnly(): String = catalog.say("cfgToolPermissionAgyOnly")
 
     /**
-     * 「规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/ *)」
+     * 「规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/ *)」
      *
      * Antigravity 工具权限页出错：规则不符合 action(target) 语法。
      */
@@ -2311,14 +2311,14 @@ object CoreStrings {
     fun toolAgyMcp(): String = catalog.say("toolAgyMcp")
 
     /**
-     * 「浏览器打开网页」
+     * 「用浏览器打开网页」
      *
      * Antigravity 工具权限页 execute_url 一行的说明。
      */
     fun toolAgyExecuteUrl(): String = catalog.say("toolAgyExecuteUrl")
 
     /**
-     * 「浏览器下载文件」
+     * 「用浏览器下载文件」
      *
      * Antigravity 工具权限页 download_url 一行的说明。
      */
@@ -2346,7 +2346,7 @@ object CoreStrings {
     fun errAgyTaskOutputMissing(): String = catalog.say("errAgyTaskOutputMissing")
 
     /**
-     * 「这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI」
+     * 「这台设备上的 Antigravity CLI 版本为 {version}，Zeta 需要 {min} 或更高版本，请先在设置中更新 Antigravity CLI」
      *
      * 起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。
      */
@@ -2374,42 +2374,42 @@ object CoreStrings {
     fun errCodexRelayName(): String = catalog.say("errCodexRelayName")
 
     /**
-     * 「钩子名称不能为空」
+     * 「hook 名称不能为空」
      *
      * Antigravity 钩子配置出错：名称为空。
      */
     fun cfgHookNameEmpty(): String = catalog.say("cfgHookNameEmpty")
 
     /**
-     * 「找不到钩子：{name}」
+     * 「找不到 hook：{name}」
      *
      * Antigravity 钩子配置出错：找不到指定钩子。
      */
     fun cfgHookNotFound(name: String): String = catalog.say("cfgHookNotFound", mapOf("name" to name))
 
     /**
-     * 「钩子名称和命令不能为空」
+     * 「hook 名称和命令不能为空」
      *
      * Antigravity 钩子配置出错：名称或命令为空。
      */
     fun cfgHookNameCmdEmpty(): String = catalog.say("cfgHookNameCmdEmpty")
 
     /**
-     * 「不支持的钩子事件：{event}」
+     * 「不支持的 hook 事件：{event}」
      *
      * Antigravity 钩子配置出错：事件名不支持。
      */
     fun cfgHookUnsupportedEvent(event: String): String = catalog.say("cfgHookUnsupportedEvent", mapOf("event" to event))
 
     /**
-     * 「未提供工作目录，无法写入项目级钩子」
+     * 「未提供工作目录，无法写入项目级 hook」
      *
      * Antigravity 钩子配置出错：写项目级钩子但没有工作目录。
      */
     fun cfgHookNoCwd(): String = catalog.say("cfgHookNoCwd")
 
     /**
-     * 「插件钩子为只读，无法修改」
+     * 「插件 hook 为只读，无法修改」
      *
      * Antigravity 钩子配置出错：尝试修改插件钩子。
      */
@@ -2514,7 +2514,7 @@ object CoreStrings {
     fun chatToolPlan(): String = catalog.say("chatToolPlan")
 
     /**
-     * 「技能 {name}」
+     * 「Skill {name}」
      *
      * 工具步骤的标题：调用技能，name 是技能名。
      */
@@ -2976,7 +2976,7 @@ object CoreStrings {
     fun harnessModeCodexOnRequest(): String = catalog.say("harnessModeCodexOnRequest")
 
     /**
-     * 「全自动工作区」
+     * 「全自动（限工作区）」
      *
      * Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。
      */
@@ -3144,7 +3144,7 @@ object CoreStrings {
     fun harnessToolWebFetch(): String = catalog.say("harnessToolWebFetch")
 
     /**
-     * 「网络搜索」
+     * 「网页搜索」
      *
      * Subagent 可用工具的叫法：网页搜索的工具。
      */
@@ -3172,7 +3172,7 @@ object CoreStrings {
     fun harnessToolSubagent(): String = catalog.say("harnessToolSubagent")
 
     /**
-     * 「向用户提问」
+     * 「向你提问」
      *
      * Subagent 可用工具的叫法：向用户提问的工具。
      */
@@ -3256,7 +3256,7 @@ object CoreStrings {
     fun harnessToolCommandStatus(): String = catalog.say("harnessToolCommandStatus")
 
     /**
-     * 「定时计划」
+     * 「定时任务」
      *
      * Subagent 可用工具的叫法：定时任务的工具。
      */

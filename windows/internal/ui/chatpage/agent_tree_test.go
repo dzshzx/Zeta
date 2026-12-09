@@ -77,7 +77,7 @@ func TestAgentTreeOnlyDirectAndHistoryReview(t *testing.T) {
 		t.Fatalf("直接进看板应订阅 conv.agent_tree：%v", got)
 	}
 	f.pushAgentTree(sampleBoostPushJSON)
-	f.see(t, "多代理执行树可视化改造", "总览与阶段 (4)", "汇报与交接 (4)", "编码")
+	f.see(t, "多代理执行树可视化改造", "总览与阶段（4）", "汇报与交接（4）", "编码")
 
 	// Esc 返回聊天页并退订 conv.agent_tree。
 	f.tt.Key(0, ui.KeyEscape)
@@ -238,7 +238,7 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	f.sent("conv.subagent")
 
 	// 切换到 Tab 2「汇报与交接」：同阶段重名节点已按序号消歧（初版实现 #1 / 初版实现 #2）。
-	f.click(t, "汇报与交接 (4)")
+	f.click(t, "汇报与交接（4）")
 	f.see(t, "全部", "协调调度", "初版实现 #1", "复核改进", "初版实现 #2", "跟随最新", "委派", "汇报", "报错", "第 1 轮实现委派", "展开全文")
 
 	// 节点筛选：选中复核改进后只看到与 Imp-1 相关的消息，看不到 L0-1 的第 1 轮实现委派。
@@ -265,11 +265,11 @@ func TestAgentTreeBoostOverviewAndMessages(t *testing.T) {
 	}
 
 	// 切回总览并推送读盘失败（stale=true）：显示错误提示并保留已有数据。
-	f.click(t, "总览与阶段 (4)")
+	f.click(t, "总览与阶段（4）")
 	f.pushAgentTree(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"readError":"disk busy","stale":true,
 		"nodes":[{"id":"dc-1","parentId":"s1","depth":1,"typeName":"DeepCoder","role":"多代理执行树可视化改造","label":"DeepCoder","status":"waiting"}],
 		"messages":[]}`)
-	f.see(t, "读取最新落盘失败，当前显示上次快照：disk busy", "多代理执行树可视化改造")
+	f.see(t, "读取最新数据失败，当前显示上次快照：disk busy", "多代理执行树可视化改造")
 }
 
 // 非 /boost 的普通多层子代理树：新节点排在旧节点上方、子节点紧跟真实父节点按 Depth 缩进渲染，任意节点可点击直达子代理详情页。
@@ -381,7 +381,7 @@ func TestAgentTreePreviews(t *testing.T) {
 		f.push(`"process":true,` + sampleBoostStateJSON)
 		f.click(t, "查看执行树")
 		f.pushAgentTree(sampleBoostPushJSON)
-		f.click(t, "汇报与交接 (4)")
+		f.click(t, "汇报与交接（4）")
 		// 展开第 2 条截断消息（m3），使截图中同时呈现未展开截断汇报（m2）和已展开全文汇报（m3）
 		f.clickButton(t, "展开全文", 1)
 		f.see(t, "复核结论与修复建议：", "收起全文", "展开全文")

@@ -156,7 +156,7 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/settings.json", "{\n  \"model\": \"sonnet\"\n}\n")
 	f.page.Load()
-	f.see("新对话默认", "默认权限模式", "Claude Code 配置", "自动压缩上下文")
+	f.see("新对话默认设置", "默认权限模式", "Claude Code 配置", "自动压缩上下文")
 
 	f.pick("默认权限模式", "完全放行")
 	if got := f.serve.Read(".claude/settings.json"); !strings.Contains(got, `"defaultMode": "bypassPermissions"`) || !strings.Contains(got, `"model": "sonnet"`) {
@@ -257,8 +257,8 @@ func skillZip(t *testing.T, skill string) []byte {
 // 新建的 Subagent 存好后出现在列表里；点开是从设备上重新读到的那份，填的各项都在。文件怎么写在 helper/claudecfg 的测试里。
 func TestNewSubagent(t *testing.T) {
 	f := newFixture(t, Options{})
-	f.press("打开Subagent")
-	f.press("新建 Subagent")
+	f.press("打开子代理")
+	f.press("新建子代理")
 	f.typeInto("名称", "code-reviewer")
 	f.typeInto("适用场景", "改完代码后审查")
 	f.press("全部工具")
@@ -745,7 +745,7 @@ func TestAgyDefaultModeAndToolPermission(t *testing.T) {
 func TestSubagentEffort(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\neffort: turbo\ncolor: green\n---\n快一点\n")
-	f.press("打开Subagent")
+	f.press("打开子代理")
 	f.press(locales.ClaudecfgOpenEntry("fast"))
 	f.see("turbo")
 	f.pick("思考强度", "跟随对话")
@@ -755,8 +755,8 @@ func TestSubagentEffort(t *testing.T) {
 	}
 
 	agy := newFixture(t, Options{Harness: "agy"})
-	agy.press("打开Subagent")
-	agy.press("新建 Subagent")
+	agy.press("打开子代理")
+	agy.press("新建子代理")
 	if agy.tt.HasText("思考强度") {
 		t.Error("Antigravity 的编辑页有思考强度")
 	}

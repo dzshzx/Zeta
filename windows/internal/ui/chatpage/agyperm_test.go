@@ -37,7 +37,7 @@ func (f *chatFixture) allowAllItem(t *testing.T) ui.AccessInfo {
 func TestAgyModeMenuAllowAll(t *testing.T) {
 	f := agyChat(t, `{"on":false,"locked":false}`)
 	f.click(t, "自动判断")
-	f.see(t, "模式", "工具放行", "只管这一个对话，不改设置")
+	f.see(t, "模式", "工具放行", "仅对此对话生效，不修改设置")
 	f.notSee(t, "完全放行")
 	var modes []string
 	for _, a := range f.menuItems(ui.RoleMenuItemRadio) {
@@ -77,8 +77,8 @@ func TestAgyModeMenuAllowAll(t *testing.T) {
 func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	f := agyChat(t, `{"on":true,"locked":true}`)
 	f.click(t, "自动判断")
-	f.see(t, "设置里已是全部放行")
-	f.notSee(t, "只管这一个对话，不改设置")
+	f.see(t, "设置中已全部放行")
+	f.notSee(t, "仅对此对话生效，不修改设置")
 	if it := f.allowAllItem(t); !it.Checked || !it.Disabled {
 		t.Fatalf("锁定时：%+v", it)
 	}

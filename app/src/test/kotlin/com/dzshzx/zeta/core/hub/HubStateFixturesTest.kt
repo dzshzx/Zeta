@@ -364,7 +364,7 @@ class HubStateFixturesTest {
                             n = 1,
                             duration = "3 秒",
                             cost = "$0.0100",
-                            detail = "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
+                            detail = "输入 10 · 缓存读 80（80.0%） · 缓存写 10 · 输出 20",
                         ),
                     ),
             )
@@ -401,7 +401,7 @@ class HubStateFixturesTest {
                             n = 1,
                             duration = "1 秒",
                             cost = "≈$0.5000",
-                            detail = "输入 10 · 缓存读 30 (37.5%) · 缓存写 40 · 输出 20",
+                            detail = "输入 10 · 缓存读 30（37.5%） · 缓存写 40 · 输出 20",
                         ),
                     ),
             )

@@ -111,7 +111,7 @@ func TestJSONContractFixtures(t *testing.T) {
 					Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
 					Turns: []TurnView{{
 						N: 1, Duration: "3 秒", Cost: "$0.0100",
-						Detail: "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20",
+						Detail: "输入 10 · 缓存读 80（80.0%） · 缓存写 10 · 输出 20",
 					}},
 				},
 			}),
@@ -246,7 +246,7 @@ func androidState() State {
 				Cost: "≈$0.5000", CostPartial: true, Earlier: false, TurnCount: 1,
 				Turns: []TurnView{{
 					N: 1, Duration: "1 秒", Cost: "≈$0.5000",
-					Detail: "输入 10 · 缓存读 30 (37.5%) · 缓存写 40 · 输出 20",
+					Detail: "输入 10 · 缓存读 30（37.5%） · 缓存写 40 · 输出 20",
 				}},
 			},
 			AllowAll: &chat.AllowAll{On: true, Locked: true},

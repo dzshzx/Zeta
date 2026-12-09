@@ -179,7 +179,7 @@ private val PermissionEntries =
             listOf(
                 MenuItem(
                     "本对话全部放行",
-                    summary = "设置里已是全部放行",
+                    summary = "设置中已全部放行",
                     enabled = false,
                     selected = true,
                 ),

@@ -213,7 +213,7 @@
         },
         {
           "name": "search_web",
-          "label": "网络搜索",
+          "label": "网页搜索",
           "label_code": "harnessToolWebSearch",
           "common": true
         },
@@ -225,7 +225,7 @@
         },
         {
           "name": "ask_question",
-          "label": "向用户提问",
+          "label": "向你提问",
           "label_code": "harnessToolAsk",
           "common": true
         },
@@ -312,7 +312,7 @@
         },
         {
           "name": "schedule",
-          "label": "定时计划",
+          "label": "定时任务",
           "label_code": "harnessToolSchedule"
         },
         {
@@ -558,7 +558,7 @@
         },
         {
           "name": "WebSearch",
-          "label": "网络搜索",
+          "label": "网页搜索",
           "label_code": "harnessToolWebSearch",
           "common": true
         },
@@ -672,7 +672,7 @@
         },
         {
           "value": "full-auto",
-          "label": "全自动工作区",
+          "label": "全自动（限工作区）",
           "label_code": "harnessModeCodexFullAuto",
           "risk": "auto"
         },
@@ -802,7 +802,7 @@
         },
         {
           "name": "web_search",
-          "label": "网络搜索",
+          "label": "网页搜索",
           "label_code": "harnessToolWebSearch",
           "common": true
         },
@@ -890,17 +890,17 @@
         },
         {
           "name": "sleep",
-          "label": "定时计划",
+          "label": "定时任务",
           "label_code": "harnessToolSchedule"
         },
         {
           "name": "request_user_input",
-          "label": "向用户提问",
+          "label": "向你提问",
           "label_code": "harnessToolAsk"
         },
         {
           "name": "request_user_input_async",
-          "label": "向用户提问",
+          "label": "向你提问",
           "label_code": "harnessToolAsk"
         },
         {
@@ -910,7 +910,7 @@
         },
         {
           "name": "_web_run",
-          "label": "网络搜索",
+          "label": "网页搜索",
           "label_code": "harnessToolWebSearch"
         },
         {
