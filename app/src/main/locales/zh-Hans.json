@@ -11684,7 +11684,7 @@
         "type": "String"
       },
       "percent": {
-        "type": "int"
+        "type": "String"
       }
     }
   },
