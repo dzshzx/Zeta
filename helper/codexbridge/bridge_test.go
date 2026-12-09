@@ -189,6 +189,9 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	srv.on("skills/list", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{"data": []any{}})
 	})
+	srv.on("config/read", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{"config": map[string]any{"approvals_reviewer": nil}, "origins": map[string]any{}, "layers": nil})
+	})
 	srv.on("thread/start", func(id, params json.RawMessage) {
 		srv.reply(id, map[string]any{
 			"model": "gpt-5.4",
@@ -230,6 +233,7 @@ func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	}
 	b.loadModels()
 	b.loadSkills()
+	b.loadApprovalsReviewer()
 	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
 }
 
@@ -676,8 +680,9 @@ while IFS= read -r line; do
     printf '{"id":%s,"result":{"data":[]}}\n' "$id"
   elif [[ "$line" == *'"method":"thread/start"'* ]]; then
     printf '{"id":%s,"result":{"model":"gpt-5.4","thread":{"id":"thr-inproc"}}}\n' "$id"
-  elif [[ "$line" == *'"method":"account/rateLimits/read"'* ]] || [[ "$line" == *'"method":"account/read"'* ]]; then
-    printf '{"id":%s,"error":{"code":-1,"message":"not supported"}}\n' "$id"
+  elif [[ -n "$id" ]]; then
+    # 同真实 app-server：不认识的请求立即回错误，不让调用方等到超时
+    printf '{"id":%s,"error":{"code":-32601,"message":"method not found"}}\n' "$id"
   fi
 done
 `
@@ -1224,7 +1229,7 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		if resp["subtype"] != "success" || h.b.SessionID() != "thr-old" {
 			t.Fatalf("resume failed: resp=%v sid=%q", resp, h.b.SessionID())
 		}
-		if gotParams["threadId"] != "thr-old" || gotParams["developerInstructions"] != "stay concise" {
+		if gotParams["threadId"] != "thr-old" || gotParams["developerInstructions"] != "stay concise" || gotParams["approvalsReviewer"] != "user" {
 			t.Fatalf("unexpected thread/resume params: %v", gotParams)
 		}
 		if nameSet != 0 {
@@ -1236,6 +1241,10 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		h := newTestHarness(t, RunOptions{Options: bridgekit.Options{
 			Cwd: "/repo", Resume: "thr-src", ForkSession: true, PermissionMode: "default",
 		}})
+		h.srv.on("config/read", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"config": map[string]any{"approvals_reviewer": "auto_review"}})
+		})
+		h.b.loadApprovalsReviewer()
 		var forkParams map[string]any
 		startCalls := 0
 		h.srv.on("thread/fork", func(id, params json.RawMessage) {
@@ -1252,7 +1261,7 @@ func TestThreadResumeAndForkOpenRequests(t *testing.T) {
 		if resp["subtype"] != "success" || h.b.SessionID() != "thr-forked" {
 			t.Fatalf("fork failed: resp=%v sid=%q", resp, h.b.SessionID())
 		}
-		if forkParams["threadId"] != "thr-src" {
+		if forkParams["threadId"] != "thr-src" || forkParams["approvalsReviewer"] != "auto_review" {
 			t.Fatalf("unexpected thread/fork params: %v", forkParams)
 		}
 

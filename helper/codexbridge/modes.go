@@ -1,6 +1,8 @@
 package codexbridge
 
 import (
+	"cmp"
+	"encoding/json"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -34,6 +36,37 @@ func threadSandboxMode(mode string, sandbox bool) string {
 func threadApprovalPolicy(mode string) string {
 	ap, _, _ := harnessdef.CodexModeToPolicy(normalizePermissionMode(mode))
 	return ap
+}
+
+// codexReviewerUser 是 approvalsReviewer 里「审批请求交给用户本人」的取值。
+const codexReviewerUser = "user"
+
+// loadApprovalsReviewer 经 config/read 读 Codex 在 cwd 下生效的 approvals_reviewer（含项目层），留给之后的
+// thread/start、thread/resume、thread/fork 与 turn/start 显式带上。读不到或没设时留空，按用户本人审批发：
+// Codex 0.175 起没设这个键时，符合条件的 OpenAI 会话默认交给自动审核（auto_review），而 Zeta 的按需询问档
+// 要的是用户本人确认；用户在 config.toml 里写了就照写的来。
+func (b *bridge) loadApprovalsReviewer() {
+	params := map[string]any{}
+	if b.opts.Cwd != "" {
+		params["cwd"] = b.opts.Cwd
+	}
+	raw, err := b.rpc.Call("config/read", params)
+	if err != nil {
+		return
+	}
+	var res struct {
+		Config struct {
+			ApprovalsReviewer string `json:"approvals_reviewer"`
+		} `json:"config"`
+	}
+	if json.Unmarshal(raw, &res) == nil {
+		b.approvalsReviewer = strings.TrimSpace(res.Config.ApprovalsReviewer)
+	}
+}
+
+// threadApprovalsReviewer 返回打开会话与每轮开始时带的 approvalsReviewer。
+func (b *bridge) threadApprovalsReviewer() string {
+	return cmp.Or(b.approvalsReviewer, codexReviewerUser)
 }
 
 type turnPolicy struct {

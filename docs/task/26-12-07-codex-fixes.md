@@ -12,7 +12,7 @@
 
 ## 权限模型分离
 
-- **现状**：`helper/harnessdef/codex_modes.go` 将 `approval_policy` 与 `sandbox_mode` 有损归约为 4 个快捷档，导致 `on-request + danger-full-access` 被归约为 `danger-full-access`、再展开为 `never + danger-full-access` 并关闭用户要求的审批；`helper/codexbridge/bridge.go` 与 `modes.go` 在未显式切换模式时也会用默认档覆盖 `config.toml` 的沙箱配置；Codex 协议新增的 `approvals_reviewer`（`user` / `auto_review`，对应 `--approve-for-me`）尚未接入。
+- **现状**：`helper/harnessdef/codex_modes.go` 将 `approval_policy` 与 `sandbox_mode` 有损归约为 4 个快捷档，导致 `on-request + danger-full-access` 被归约为 `danger-full-access`、再展开为 `never + danger-full-access` 并关闭用户要求的审批；`helper/codexbridge/bridge.go` 与 `modes.go` 在未显式切换模式时也会用默认档覆盖 `config.toml` 的沙箱配置；Codex 协议的 `approvals_reviewer`（`user` / `auto_review`，对应 `--approve-for-me`）目前只在桥接层接了一半：`helper/codexbridge/modes.go` 的 `loadApprovalsReviewer` 启动时经 `config/read` 读生效配置，`thread/start|resume|fork` 与 `turn/start` 显式带上，配置没设时按 `user` 发（`codex-cli 0.175.0` 起没设时符合条件的 OpenAI 会话默认 `auto_review`）；设置页与聊天页还没有入口。
 - **做法**：
   - **设置页**：独立暴露 Codex 原生 3 项配置，直接读写 `~/.codex/config.toml` 原值——`sandbox_mode`（`read-only` / `workspace-write` / `danger-full-access`）、`approval_policy`（`on-request` / `never`，兼容 `untrusted`）、`approvals_reviewer`（`user` / `auto_review`）。
   - **聊天页**：只保留 1 个 3 档模式选择器，**只切换审批方式、不改动沙箱范围**，移除只读档：
