@@ -1669,5 +1669,111 @@
         "example": "6"
       }
     }
+  },
+  "accountsExtraUsage": "额外用量",
+  "@accountsExtraUsage": {
+    "description": "额度列表里带预付余额的额外付费额度行标题。"
+  },
+  "accountsExtraUsageMonthly": "额外用量（本月）",
+  "@accountsExtraUsageMonthly": {
+    "description": "额度列表里按月计费的额外用量行标题。"
+  },
+  "accountsExtraCreditsTitle": "额外积分",
+  "@accountsExtraCreditsTitle": {
+    "description": "额度列表里 Codex 等通用积分余额行的标题。"
+  },
+  "accountsExtraOn": "已开启",
+  "@accountsExtraOn": {
+    "description": "额外用量已开启但未返回具体金额时的数值文字。"
+  },
+  "accountsExtraAvailable": "可用",
+  "@accountsExtraAvailable": {
+    "description": "额外积分可用但未返回具体余额时的数值文字。"
+  },
+  "accountsExtraUnlimited": "无上限",
+  "@accountsExtraUnlimited": {
+    "description": "额外付费额度为无上限时的数值文字。"
+  },
+  "accountsExtraRemaining": "剩余 {amount}",
+  "@accountsExtraRemaining": {
+    "description": "额外付费额度的剩余值，例如剩余 $2.33 或剩余 2,331 积分。",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "$2.33"
+      }
+    }
+  },
+  "accountsExtraUsed": "已用 {amount}",
+  "@accountsExtraUsed": {
+    "description": "未设月度上限且无预付余额时显示的已用金额。",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "$0.00"
+      }
+    }
+  },
+  "accountsExtraUsedOfLimit": "已用 {used} / {limit}",
+  "@accountsExtraUsedOfLimit": {
+    "description": "按月限额的额外用量副行说明，展示已用与月度上限。",
+    "placeholders": {
+      "used": {
+        "type": "String",
+        "example": "$7.67"
+      },
+      "limit": {
+        "type": "String",
+        "example": "$10.00"
+      }
+    }
+  },
+  "accountsExtraMonthlyUsed": "本月已用 {amount}",
+  "@accountsExtraMonthlyUsed": {
+    "description": "预付余额额外用量的副行说明，展示本月已用金额。",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "$7.50"
+      }
+    }
+  },
+  "accountsExtraMonthlyUsedOfLimit": "本月已用 {used} / {limit}",
+  "@accountsExtraMonthlyUsedOfLimit": {
+    "description": "预付余额额外用量且同时有月度上限时的副行说明。",
+    "placeholders": {
+      "used": {
+        "type": "String",
+        "example": "$7.50"
+      },
+      "limit": {
+        "type": "String",
+        "example": "$50.00"
+      }
+    }
+  },
+  "accountsExtraLimit": "上限 {amount}",
+  "@accountsExtraLimit": {
+    "description": "仅知道月度上限金额、缺少已用金额时的数值文字。",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "$50.00"
+      }
+    }
+  },
+  "accountsExtraNoMonthlyLimit": "无月度上限",
+  "@accountsExtraNoMonthlyLimit": {
+    "description": "额外用量已开启但未设月度上限时的副行说明。"
+  },
+  "accountsCreditsUnit": "{amount} 积分",
+  "@accountsCreditsUnit": {
+    "description": "积分型额外额度的数量与单位，例如 2,331 积分。",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "2,331"
+      }
+    }
   }
 }

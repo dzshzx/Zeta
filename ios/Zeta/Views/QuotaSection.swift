@@ -46,9 +46,13 @@ struct QuotaSection: View {
                 }
             }
             if let extra = quota.extra {
-                VStack(alignment: .leading) {
-                    LabeledContent("额外用量", value: extra.amount.isEmpty ? String(localized: "已开启") : extra.amount)
+                let label = extra.label.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "额外用量")
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(label, value: extra.amount.isEmpty ? String(localized: "已开启") : extra.amount)
                     if let used = extra.used { ProgressView(value: Self.clampedFraction(used)) }
+                    if let detail = extra.detail, !detail.isEmpty {
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             Button(quota.refreshing ? String(localized: "正在刷新") : String(localized: "刷新"),

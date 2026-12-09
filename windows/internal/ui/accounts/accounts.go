@@ -262,11 +262,8 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 			line(c, w.LabelIn(c.Locale()), percent(w.Percent()), &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
 		}
 		if e := s.Extra; e != nil && e.Enabled {
-			value := acct.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency)
-			if value == "" {
-				value = locales.AccountsExtraOn()
-			}
-			line(c, locales.AccountsExtraUsage(), value, e.Used, coreapi.SeverityNormal, "")
+			d := acct.FormatExtra(*e, s.Subscription)
+			line(c, d.Label, d.Value, d.Used, coreapi.SeverityNormal, d.Detail)
 		}
 	})
 }

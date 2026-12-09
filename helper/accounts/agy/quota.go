@@ -6,13 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -22,12 +25,23 @@ const usageQueryTimeout = 25 * time.Second
 // UsageCommandFunc 执行 `agy usage --json` 并返回标准输出；单元测试可替换。
 var UsageCommandFunc = defaultUsageCommand
 
+// CreditsCommandFunc 执行 `agy -p "/credits" --output-format json` 并返回标准输出；单元测试可替换。
+var CreditsCommandFunc = defaultCreditsCommand
+
 func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {
+	return runAgyCommand(ctx, home, "usage", "--json")
+}
+
+func defaultCreditsCommand(ctx context.Context, home string) ([]byte, error) {
+	return runAgyCommand(ctx, home, "-p", "/credits", "--output-format", "json")
+}
+
+func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte, error) {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.CommandContext(ctx, "bash", "-lc",
-		harnessdef.ShellPath+`exec `+harnessdef.AgyBin+` usage --json`)
+	args := append([]string{"-lc", harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`, "zeta-agy"}, agyArgs...)
+	cmd := exec.CommandContext(ctx, "bash", args...)
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -54,8 +68,8 @@ func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {
 	return stdout.Bytes(), err
 }
 
-// QueryUsageJSON 通过 `agy usage --json` 无会话查询订阅额度，
-// 返回符合 accounts.ParseUsage 输入格式的 JSON。
+// QueryUsageJSON 并发通过 `agy usage --json` 与 `agy -p "/credits" --output-format json` 无会话查询订阅额度与 AI Credits，
+// 返回符合 accounts.ParseUsage 输入格式的 JSON；积分查询失败时不影响订阅窗口。
 func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if CurrentRelay(home) != "" {
 		return nil, locales.Err("errNoSubscription")
@@ -66,12 +80,35 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
 
-	usageOut, usageErr := UsageCommandFunc(ctx, home)
+	var (
+		usageOut, creditsOut []byte
+		usageErr             error
+		wg                   sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		usageOut, usageErr = UsageCommandFunc(ctx, home)
+	}()
+	go func() {
+		defer wg.Done()
+		if CreditsCommandFunc == nil {
+			return
+		}
+		out, _ := CreditsCommandFunc(ctx, home)
+		if convID := extractConversationID(out); agystore.IsSessionID(convID) {
+			_, _ = agystore.Delete(AgyDir(home), convID)
+		}
+		creditsOut = out
+	}()
+	wg.Wait()
+
 	rows, err := parseAgyUsageRows(usageOut, usageErr)
 	if err != nil {
 		return nil, err
 	}
-	return accounts.MarshalUsagePayload("antigravity", "", rows)
+	extra := parseAgyCreditsExtra(creditsOut)
+	return accounts.MarshalUsagePayloadWithExtra("antigravity", "", rows, extra)
 }
 
 type agyUsageEnvelope struct {
@@ -235,6 +272,53 @@ func cleanAgyResetTime(raw string) string {
 		return ""
 	}
 	return s
+}
+
+func parseAgyCreditsExtra(raw []byte) *accounts.UsageExtra {
+	var env struct {
+		Command *struct {
+			Data *struct {
+				RemainingCredits *float64 `json:"remaining_credits"`
+			} `json:"data"`
+		} `json:"command"`
+	}
+	if decodeJSONEnvelope(raw, &env) != nil || env.Command == nil || env.Command.Data == nil || env.Command.Data.RemainingCredits == nil {
+		return nil
+	}
+	rem := *env.Command.Data.RemainingCredits
+	if math.IsNaN(rem) || math.IsInf(rem, 0) || rem < 0 {
+		return nil
+	}
+	rounded := math.Round(rem)
+	if math.IsInf(rounded, 0) {
+		return nil
+	}
+	if rounded == 0 {
+		rounded = 0
+	}
+	dp := 0
+	return &accounts.UsageExtra{
+		Enabled:        true,
+		BalanceCredits: &rounded,
+		Currency:       "credits",
+		DecimalPlaces:  &dp,
+	}
+}
+
+func extractConversationID(raw []byte) string {
+	var top struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	for line := range bytes.Lines(raw) {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 && trimmed[0] == '{' && json.Unmarshal(trimmed, &top) == nil && top.ConversationID != "" {
+			return top.ConversationID
+		}
+	}
+	if json.Unmarshal(bytes.TrimSpace(raw), &top) == nil {
+		return top.ConversationID
+	}
+	return ""
 }
 
 func decodeJSONEnvelope(raw []byte, dst any) error {

@@ -13199,34 +13199,6 @@ func (msgs Messages) AccountsBlockedUntil(reset string) string {
 	return Catalog.Format(msgs.locale, "accountsBlockedUntil", map[string]any{"reset": reset})
 }
 
-// AccountsExtraOn says "已开启"
-// in the language the app shows.
-//
-// 额度明细的额外用量一行：开着，但不知道金额。
-func AccountsExtraOn() string { return In(i18n.Locale()).AccountsExtraOn() }
-
-// AccountsExtraOn says "已开启"
-// in the language of msgs.
-//
-// 额度明细的额外用量一行：开着，但不知道金额。
-func (msgs Messages) AccountsExtraOn() string {
-	return Catalog.Format(msgs.locale, "accountsExtraOn", nil)
-}
-
-// AccountsExtraUsage says "额外用量（本月）"
-// in the language the app shows.
-//
-// 额度明细的最后一行：超出订阅额度后按量付费的用量。
-func AccountsExtraUsage() string { return In(i18n.Locale()).AccountsExtraUsage() }
-
-// AccountsExtraUsage says "额外用量（本月）"
-// in the language of msgs.
-//
-// 额度明细的最后一行：超出订阅额度后按量付费的用量。
-func (msgs Messages) AccountsExtraUsage() string {
-	return Catalog.Format(msgs.locale, "accountsExtraUsage", nil)
-}
-
 // AccountsLoginTitle says "登录新账号"
 // in the language the app shows.
 //

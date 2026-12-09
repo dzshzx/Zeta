@@ -164,6 +164,18 @@ func TestCodexSubscriptionRulesAndPricing(t *testing.T) {
 	if !ok || math.Abs(gotReview-want54) > 1e-12 {
 		t.Fatalf("codex-auto-review = %v (ok=%v), want %v", gotReview, ok, want54)
 	}
+
+	// 6. GPT-6.2 现役模型按官方 Standard 单价计（fast 档为 2x）
+	got62Astra, ok := EstimateSubscriptionCost("codex", "gpt-6.2-astra", "standard", solToks, at, false)
+	want62Astra := (1_000_000*8.0 + 1_000_000*0.40 + 100_000*40.0) / 1e6
+	if !ok || math.Abs(got62Astra-want62Astra) > 1e-12 {
+		t.Fatalf("gpt-6.2-astra = %v (ok=%v), want %v", got62Astra, ok, want62Astra)
+	}
+	got62Sol, ok := EstimateSubscriptionCost("codex", "gpt-6.2-sol", "standard", solToks, at, false)
+	want62Sol := (1_000_000*2.0 + 1_000_000*0.10 + 100_000*10.0) / 1e6
+	if !ok || math.Abs(got62Sol-want62Sol) > 1e-12 {
+		t.Fatalf("gpt-6.2-sol = %v (ok=%v), want %v", got62Sol, ok, want62Sol)
+	}
 }
 
 func TestClaudeSubscriptionMultipliersAndExtraUsage(t *testing.T) {

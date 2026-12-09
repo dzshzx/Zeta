@@ -125,7 +125,14 @@ var basePrices = map[string][]versionedPrice{
 	// gpt-5.6-sol 已于 2026-12-02 下架，下架前价格按实测修正为 5 / 0.5 / 30（非旧促销价 4 / 0.4 / 20）。
 	// gpt-5.2-codex / gpt-5.1-codex / gpt-5-codex 分别沿用同代 gpt-5.2 / gpt-5.1 / gpt-5 公开单价。
 	// gpt-5.3-codex-spark（codex_bengalfox 独立桶）在官方 API 价目表无公开单价，暂不强行估算。
+	"gpt-6.2-astra":     {{price: openaiLongPrice(8.0, 0.40, 10.0, 40.0, 272_000, 16.0, 0.80, 20.0, 60.0)}},
+	"gpt-6.2-sol":       {{price: openaiLongPrice(2.0, 0.10, 2.50, 10.0, 272_000, 4.0, 0.20, 5.0, 15.0)}},
+	"gpt-6.1-sol":       {{price: openaiLongPrice(2.0, 0.10, 2.50, 10.0, 272_000, 4.0, 0.20, 5.0, 15.0)}},
+	"gpt-6.1-terra":     {{price: openaiLongPrice(1.0, 0.05, 1.25, 5.0, 272_000, 2.0, 0.10, 2.50, 7.50)}},
 	"gpt-6-astra":       {{price: openaiLongPrice(10.0, 1.0, 12.5, 50.0, 272_000, 20.0, 2.0, 25.0, 75.0)}},
+	"gpt-6-sol":         {{price: openaiLongPrice(2.0, 0.20, 2.50, 10.0, 272_000, 4.0, 0.40, 5.0, 15.0)}},
+	"gpt-6-luna":        {{price: openaiLongPrice(0.10, 0.01, 0.125, 0.50, 272_000, 0.20, 0.02, 0.25, 0.75)}},
+	"gpt-6-cyber":       {{price: openaiLongPrice(20.0, 2.0, 25.0, 100.0, 272_000, 40.0, 4.0, 50.0, 150.0)}},
 	"gpt-5.6-sol":       {{price: openaiLongPrice(5.0, 0.50, 6.25, 30.0, 272_000, 10.0, 1.0, 12.5, 45.0)}},
 	"gpt-5.6-terra":     {{price: openaiLongPrice(2.0, 0.20, 2.50, 12.0, 272_000, 4.0, 0.40, 5.0, 18.0)}},
 	"gpt-5.6-luna":      {{price: openaiLongPrice(0.20, 0.02, 0.25, 1.20, 272_000, 0.40, 0.04, 0.50, 1.80)}},

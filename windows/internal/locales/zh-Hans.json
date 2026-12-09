@@ -5215,14 +5215,6 @@
       }
     }
   },
-  "accountsExtraOn": "已开启",
-  "@accountsExtraOn": {
-    "description": "额度明细的额外用量一行：开着，但不知道金额。"
-  },
-  "accountsExtraUsage": "额外用量（本月）",
-  "@accountsExtraUsage": {
-    "description": "额度明细的最后一行：超出订阅额度后按量付费的用量。"
-  },
   "accountsLoginTitle": "登录新账号",
   "@accountsLoginTitle": {
     "description": "账号页：添加账号进行中的一组标题。"

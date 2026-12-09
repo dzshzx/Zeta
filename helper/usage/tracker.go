@@ -307,6 +307,7 @@ func (t *Tracker) observeResult(e *event) bool {
 	if w := t.windowOf(e.ModelUsage); w != nil {
 		t.modelWindow = w
 	}
+	t.seedModelFromResult(e)
 	estimated := false
 	if turnCost == nil {
 		if usd, ok := t.estimateResultCost(e, tokens, own, baseKnown); ok {
@@ -319,17 +320,29 @@ func (t *Tracker) observeResult(e *event) bool {
 		if tokens.Total() > 0 {
 			t.mainSettled = t.mainSettled.Add(tokens)
 		}
-		if baseKnown {
-			clear(t.liveMsgs)
-		} else {
-			for id, m := range t.liveMsgs {
-				if m.main {
-					delete(t.liveMsgs, id)
-				}
-			}
-		}
+		t.clearSettledLiveMsgs(baseKnown)
 	}
 	return t.changed()
+}
+
+func (t *Tracker) seedModelFromResult(e *event) {
+	if e.TotalCostUSD == nil && t.model == "" {
+		if m := singleModelKey(e.ModelUsage); m != "" {
+			t.model = m
+		}
+	}
+}
+
+func (t *Tracker) clearSettledLiveMsgs(baseKnown bool) {
+	if baseKnown {
+		clear(t.liveMsgs)
+		return
+	}
+	for id, m := range t.liveMsgs {
+		if m.main {
+			delete(t.liveMsgs, id)
+		}
+	}
 }
 
 // estimateResultCost 在 result 没带实际费用时按标价估算：基线未知或单轮未混入额外增量时照 e.Usage 估；
@@ -339,9 +352,19 @@ func (t *Tracker) estimateResultCost(e *event, tokens, own Tokens, baseKnown boo
 		return estimateCost(t.model, e.Usage)
 	}
 	if e.TotalCostUSD == nil && len(e.ModelUsage) == 1 && tokens.Total() > 0 {
-		return estimateTokensCost(t.model, tokens)
+		return estimateTokensCost(cmp.Or(singleModelKey(e.ModelUsage), t.model), tokens)
 	}
 	return 0, false
+}
+
+func singleModelKey(models map[string]modelUsage) string {
+	if len(models) != 1 {
+		return ""
+	}
+	for k := range models {
+		return k
+	}
+	return ""
 }
 
 // windowOf 是 modelUsage 里主对话模型的 contextWindow，没有时取各模型里最大的。

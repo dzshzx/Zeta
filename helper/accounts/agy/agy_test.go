@@ -223,7 +223,14 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 	writeFakeToken(t, home, "active-sub-token")
 
 	origRunner := UsageCommandFunc
-	t.Cleanup(func() { UsageCommandFunc = origRunner })
+	origCredits := CreditsCommandFunc
+	t.Cleanup(func() {
+		UsageCommandFunc = origRunner
+		CreditsCommandFunc = origCredits
+	})
+	CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":2331}}}`), nil
+	}
 	UsageCommandFunc = func(_ context.Context, gotHome string) ([]byte, error) {
 		if gotHome != home {
 			t.Errorf("home = %q, want %q", gotHome, home)
@@ -245,6 +252,11 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 	if snap.Windows[0].Scope != "Gemini" || !snap.Windows[0].ResetsAt.IsZero() || !snap.Windows[0].Active ||
 		snap.Windows[1].Percent() != 25 || snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 {
 		t.Fatalf("unexpected windows: %+v", snap.Windows)
+	}
+	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" ||
+		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 2331 ||
+		snap.Extra.DecimalPlaces == nil || *snap.Extra.DecimalPlaces != 0 {
+		t.Fatalf("unexpected credits extra: %+v", snap.Extra)
 	}
 
 	// 切到中转后拒绝查询额度
@@ -279,9 +291,17 @@ func TestQueryUsageSubcommandErrorsAndLoggedOutSkip(t *testing.T) {
 	t.Run("logged_out_skips_process", func(t *testing.T) {
 		home, _ := setupAgyHost(t)
 		orig := UsageCommandFunc
-		t.Cleanup(func() { UsageCommandFunc = orig })
+		origCredits := CreditsCommandFunc
+		t.Cleanup(func() {
+			UsageCommandFunc = orig
+			CreditsCommandFunc = origCredits
+		})
 		UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 			t.Fatal("未登录不应调用 UsageCommandFunc")
+			return nil, nil
+		}
+		CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
+			t.Fatal("未登录不应调用 CreditsCommandFunc")
 			return nil, nil
 		}
 		_, err := QueryUsageJSON(context.Background(), home)

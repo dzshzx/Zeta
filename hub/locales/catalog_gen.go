@@ -3632,3 +3632,209 @@ func AgentTreeNodeTools(count int) string { return In(i18n.Locale()).AgentTreeNo
 func (msgs Messages) AgentTreeNodeTools(count int) string {
 	return Catalog.Format(msgs.locale, "agentTreeNodeTools", map[string]any{"count": count})
 }
+
+// AccountsExtraUsage says "额外用量"
+// in the language the app shows.
+//
+// 额度列表里带预付余额的额外付费额度行标题。
+func AccountsExtraUsage() string { return In(i18n.Locale()).AccountsExtraUsage() }
+
+// AccountsExtraUsage says "额外用量"
+// in the language of msgs.
+//
+// 额度列表里带预付余额的额外付费额度行标题。
+func (msgs Messages) AccountsExtraUsage() string {
+	return Catalog.Format(msgs.locale, "accountsExtraUsage", nil)
+}
+
+// AccountsExtraUsageMonthly says "额外用量（本月）"
+// in the language the app shows.
+//
+// 额度列表里按月计费的额外用量行标题。
+func AccountsExtraUsageMonthly() string { return In(i18n.Locale()).AccountsExtraUsageMonthly() }
+
+// AccountsExtraUsageMonthly says "额外用量（本月）"
+// in the language of msgs.
+//
+// 额度列表里按月计费的额外用量行标题。
+func (msgs Messages) AccountsExtraUsageMonthly() string {
+	return Catalog.Format(msgs.locale, "accountsExtraUsageMonthly", nil)
+}
+
+// AccountsExtraCreditsTitle says "额外积分"
+// in the language the app shows.
+//
+// 额度列表里 Codex 等通用积分余额行的标题。
+func AccountsExtraCreditsTitle() string { return In(i18n.Locale()).AccountsExtraCreditsTitle() }
+
+// AccountsExtraCreditsTitle says "额外积分"
+// in the language of msgs.
+//
+// 额度列表里 Codex 等通用积分余额行的标题。
+func (msgs Messages) AccountsExtraCreditsTitle() string {
+	return Catalog.Format(msgs.locale, "accountsExtraCreditsTitle", nil)
+}
+
+// AccountsExtraOn says "已开启"
+// in the language the app shows.
+//
+// 额外用量已开启但未返回具体金额时的数值文字。
+func AccountsExtraOn() string { return In(i18n.Locale()).AccountsExtraOn() }
+
+// AccountsExtraOn says "已开启"
+// in the language of msgs.
+//
+// 额外用量已开启但未返回具体金额时的数值文字。
+func (msgs Messages) AccountsExtraOn() string {
+	return Catalog.Format(msgs.locale, "accountsExtraOn", nil)
+}
+
+// AccountsExtraAvailable says "可用"
+// in the language the app shows.
+//
+// 额外积分可用但未返回具体余额时的数值文字。
+func AccountsExtraAvailable() string { return In(i18n.Locale()).AccountsExtraAvailable() }
+
+// AccountsExtraAvailable says "可用"
+// in the language of msgs.
+//
+// 额外积分可用但未返回具体余额时的数值文字。
+func (msgs Messages) AccountsExtraAvailable() string {
+	return Catalog.Format(msgs.locale, "accountsExtraAvailable", nil)
+}
+
+// AccountsExtraUnlimited says "无上限"
+// in the language the app shows.
+//
+// 额外付费额度为无上限时的数值文字。
+func AccountsExtraUnlimited() string { return In(i18n.Locale()).AccountsExtraUnlimited() }
+
+// AccountsExtraUnlimited says "无上限"
+// in the language of msgs.
+//
+// 额外付费额度为无上限时的数值文字。
+func (msgs Messages) AccountsExtraUnlimited() string {
+	return Catalog.Format(msgs.locale, "accountsExtraUnlimited", nil)
+}
+
+// AccountsExtraRemaining says "剩余 {amount}"
+// in the language the app shows.
+//
+// 额外付费额度的剩余值，例如剩余 $2.33 或剩余 2,331
+// 积分。
+func AccountsExtraRemaining(amount string) string {
+	return In(i18n.Locale()).AccountsExtraRemaining(amount)
+}
+
+// AccountsExtraRemaining says "剩余 {amount}"
+// in the language of msgs.
+//
+// 额外付费额度的剩余值，例如剩余 $2.33 或剩余 2,331
+// 积分。
+func (msgs Messages) AccountsExtraRemaining(amount string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraRemaining", map[string]any{"amount": amount})
+}
+
+// AccountsExtraUsed says "已用 {amount}"
+// in the language the app shows.
+//
+// 未设月度上限且无预付余额时显示的已用金额。
+func AccountsExtraUsed(amount string) string { return In(i18n.Locale()).AccountsExtraUsed(amount) }
+
+// AccountsExtraUsed says "已用 {amount}"
+// in the language of msgs.
+//
+// 未设月度上限且无预付余额时显示的已用金额。
+func (msgs Messages) AccountsExtraUsed(amount string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraUsed", map[string]any{"amount": amount})
+}
+
+// AccountsExtraUsedOfLimit says "已用 {used} / {limit}"
+// in the language the app shows.
+//
+// 按月限额的额外用量副行说明，展示已用与月度上限。
+func AccountsExtraUsedOfLimit(used string, limit string) string {
+	return In(i18n.Locale()).AccountsExtraUsedOfLimit(used, limit)
+}
+
+// AccountsExtraUsedOfLimit says "已用 {used} / {limit}"
+// in the language of msgs.
+//
+// 按月限额的额外用量副行说明，展示已用与月度上限。
+func (msgs Messages) AccountsExtraUsedOfLimit(used string, limit string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraUsedOfLimit", map[string]any{"used": used, "limit": limit})
+}
+
+// AccountsExtraMonthlyUsed says "本月已用 {amount}"
+// in the language the app shows.
+//
+// 预付余额额外用量的副行说明，展示本月已用金额。
+func AccountsExtraMonthlyUsed(amount string) string {
+	return In(i18n.Locale()).AccountsExtraMonthlyUsed(amount)
+}
+
+// AccountsExtraMonthlyUsed says "本月已用 {amount}"
+// in the language of msgs.
+//
+// 预付余额额外用量的副行说明，展示本月已用金额。
+func (msgs Messages) AccountsExtraMonthlyUsed(amount string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraMonthlyUsed", map[string]any{"amount": amount})
+}
+
+// AccountsExtraMonthlyUsedOfLimit says "本月已用 {used} / {limit}"
+// in the language the app shows.
+//
+// 预付余额额外用量且同时有月度上限时的副行说明。
+func AccountsExtraMonthlyUsedOfLimit(used string, limit string) string {
+	return In(i18n.Locale()).AccountsExtraMonthlyUsedOfLimit(used, limit)
+}
+
+// AccountsExtraMonthlyUsedOfLimit says "本月已用 {used} / {limit}"
+// in the language of msgs.
+//
+// 预付余额额外用量且同时有月度上限时的副行说明。
+func (msgs Messages) AccountsExtraMonthlyUsedOfLimit(used string, limit string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraMonthlyUsedOfLimit", map[string]any{"used": used, "limit": limit})
+}
+
+// AccountsExtraLimit says "上限 {amount}"
+// in the language the app shows.
+//
+// 仅知道月度上限金额、缺少已用金额时的数值文字。
+func AccountsExtraLimit(amount string) string { return In(i18n.Locale()).AccountsExtraLimit(amount) }
+
+// AccountsExtraLimit says "上限 {amount}"
+// in the language of msgs.
+//
+// 仅知道月度上限金额、缺少已用金额时的数值文字。
+func (msgs Messages) AccountsExtraLimit(amount string) string {
+	return Catalog.Format(msgs.locale, "accountsExtraLimit", map[string]any{"amount": amount})
+}
+
+// AccountsExtraNoMonthlyLimit says "无月度上限"
+// in the language the app shows.
+//
+// 额外用量已开启但未设月度上限时的副行说明。
+func AccountsExtraNoMonthlyLimit() string { return In(i18n.Locale()).AccountsExtraNoMonthlyLimit() }
+
+// AccountsExtraNoMonthlyLimit says "无月度上限"
+// in the language of msgs.
+//
+// 额外用量已开启但未设月度上限时的副行说明。
+func (msgs Messages) AccountsExtraNoMonthlyLimit() string {
+	return Catalog.Format(msgs.locale, "accountsExtraNoMonthlyLimit", nil)
+}
+
+// AccountsCreditsUnit says "{amount} 积分"
+// in the language the app shows.
+//
+// 积分型额外额度的数量与单位，例如 2,331 积分。
+func AccountsCreditsUnit(amount string) string { return In(i18n.Locale()).AccountsCreditsUnit(amount) }
+
+// AccountsCreditsUnit says "{amount} 积分"
+// in the language of msgs.
+//
+// 积分型额外额度的数量与单位，例如 2,331 积分。
+func (msgs Messages) AccountsCreditsUnit(amount string) string {
+	return Catalog.Format(msgs.locale, "accountsCreditsUnit", map[string]any{"amount": amount})
+}

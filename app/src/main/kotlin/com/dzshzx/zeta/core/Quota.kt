@@ -20,11 +20,13 @@ data class QuotaWindow(
     val reset: String = "",
 )
 
-/** 开着的额外用量（`hub/mobile` 的 `ExtraView`）：[amount] 是中枢写好的「已用 / 上限」，没有金额时为空。 */
+/** 开着的额外付费额度（`hub/mobile` 的 `ExtraView`）：[label]、[amount] 与 [detail] 均由中枢按界面语言写好。 */
 @Immutable
 data class ExtraUsage(
     val amount: String,
     val used: Double?,
+    val label: String = "",
+    val detail: String = "",
 )
 
 /**

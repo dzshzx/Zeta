@@ -291,13 +291,16 @@ func (w QuotaWindow) Percent() int {
 	return int(pct)
 }
 
-// QuotaExtra 是额外用量（超出套餐后按量付费），金额是 Currency 的最小单位。
+// QuotaExtra 是额外用量（超出套餐后按量付费或积分余额），金额按 Currency 的最小单位计（默认 2 位小数；DecimalPlaces 给定精度）。
 type QuotaExtra struct {
-	Enabled  bool     `json:"enabled"`
-	UsedMin  *float64 `json:"usedMinor,omitempty"`
-	LimitMin *float64 `json:"limitMinor,omitempty"`
-	Currency string   `json:"currency,omitempty"`
-	Used     *float64 `json:"used,omitempty"`
+	Enabled       bool     `json:"enabled"`
+	UsedMin       *float64 `json:"usedMinor,omitempty"`
+	LimitMin      *float64 `json:"limitMinor,omitempty"`
+	BalanceMin    *float64 `json:"balanceMinor,omitempty"`
+	Unlimited     bool     `json:"unlimited,omitempty"`
+	Currency      string   `json:"currency,omitempty"`
+	Used          *float64 `json:"used,omitempty"`
+	DecimalPlaces *int     `json:"decimalPlaces,omitempty"`
 }
 
 // PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
