@@ -2,6 +2,9 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -55,7 +58,7 @@ func writeSample(t *testing.T) (string, update) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	u, err := writeAssets(dir, apk, msi, "o/r", sampleUpdate())
+	u, err := writeAssets(dir, apk, msi, "o/r", sampleUpdate(), testUpdateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +100,7 @@ func TestWriteAssets(t *testing.T) {
 	if len(fields) != len(want) {
 		t.Errorf("update.json has %d fields, want %d: %v", len(fields), len(want), fields)
 	}
-	if got, err := checkAssets(dir, "0.7.1", true); err != nil || got != u {
+	if got, err := checkAssets(dir, "0.7.1", testUpdatePub()); err != nil || got != u {
 		t.Errorf("the written assets check out: %v, %+v", err, got)
 	}
 }
@@ -143,37 +146,45 @@ func TestCheckAssetsCatchesTampering(t *testing.T) {
 		{"update.json with the MSI elsewhere", func(dir string) error {
 			return rewriteUpdate(dir, func(u *update) { u.MSIURL = "https://example.com/Zeta-v0.7.1.msi" })
 		}, "msiUrl"},
+		{"update.json changed after signing", func(dir string) error {
+			return rewriteUpdate(dir, func(u *update) { u.Notes = "- 改过" })
+		}, sigFile + " 不是"},
+		{"no signature", func(dir string) error { return os.Remove(filepath.Join(dir, sigFile)) }, "应该正好是"},
+		{"a signature by another key", func(dir string) error {
+			other := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{8}, ed25519.SeedSize))
+			return signUpdate(dir, other)
+		}, sigFile + " 不是"},
 	}
 	for _, c := range cases {
 		dir, _ := writeSample(t)
 		if err := c.change(dir); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := checkAssets(dir, "0.7.1", true); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := checkAssets(dir, "0.7.1", testUpdatePub()); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 	dir, _ := writeSample(t)
-	if _, err := checkAssets(dir, "0.7.2", true); err == nil {
+	if _, err := checkAssets(dir, "0.7.2", testUpdatePub()); err == nil {
 		t.Error("assets of another version fail")
 	}
-	// tools/install.sh 只下手机的那几个：不带 MSI 也核对得过；发布的整套少了 MSI 不行
-	for _, name := range []string{"Zeta-v0.7.1.msi", "Zeta-v0.7.1.msi.sha256", "zeta-helper-linux-amd64.gz", "zeta-helper-linux-arm64.gz"} {
+	// tools/install.sh 只下手机的那几个：不带签名和 MSI 也核对得过；发布的整套少了 MSI 不行
+	for _, name := range []string{sigFile, "Zeta-v0.7.1.msi", "Zeta-v0.7.1.msi.sha256", "zeta-helper-linux-amd64.gz", "zeta-helper-linux-arm64.gz"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := checkAssets(dir, "0.7.1", false); err != nil {
+	if _, err := checkAssets(dir, "0.7.1", nil); err != nil {
 		t.Errorf("the phone assets alone check out: %v", err)
 	}
 	// 手机只看自己的那几项：MSI 的字段不对或没有（v0.7.5 及更早的清单）都不管
 	if err := rewriteUpdate(dir, func(u *update) { u.MSI, u.MSIURL, u.MSISize, u.MSISHA256 = "", "", 0, "" }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := checkAssets(dir, "0.7.1", false); err != nil {
+	if _, err := checkAssets(dir, "0.7.1", nil); err != nil {
 		t.Errorf("an update.json without the MSI fields checks out for the phone: %v", err)
 	}
-	if _, err := checkAssets(dir, "0.7.1", true); err == nil {
+	if _, err := checkAssets(dir, "0.7.1", testUpdatePub()); err == nil {
 		t.Error("a release without the MSI fails")
 	}
 }
@@ -238,10 +249,11 @@ func TestRunPackage(t *testing.T) {
 	})
 	summaryFile := filepath.Join(t.TempDir(), "summary.md")
 	t.Setenv("GITHUB_STEP_SUMMARY", summaryFile)
+	t.Setenv(updateKeyEnv, base64.StdEncoding.EncodeToString(testUpdateKey.Seed()))
 	out := t.TempDir()
 	args := []string{"-apk", apk, "-msi", msi, "-version", "0.7.1", "-version-code", "1234", "-commit", "c0ffee", "-repo", "o/r", "-out", out}
 	printed := captureStdout(t, func() error { return runPackage(args) })
-	u, err := checkAssets(out, "0.7.1", true)
+	u, err := checkAssets(out, "0.7.1", testUpdatePub())
 	if err != nil || u.Notes != "- feat(a): 一" || u.Certificate != newCert || u.VersionCode != 1234 {
 		t.Errorf("assets %+v, %v", u, err)
 	}

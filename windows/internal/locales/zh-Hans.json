@@ -6578,5 +6578,15 @@
   "agentTreeTruncatedNote": "内容过长，仅展示截断后的部分。",
   "@agentTreeTruncatedNote": {
     "description": "单条消息全文超过上限仍被截断时的底部提示。"
+  },
+  "updateManifestBadSignature": "{host} 返回的更新清单签名无效，已忽略",
+  "@updateManifestBadSignature": {
+    "description": "检查更新失败的原因：某处给的清单没有通过发版密钥的签名核对（被改过或不是正式发版写的）。",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "gh-proxy.com"
+      }
+    }
   }
 }
