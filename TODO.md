@@ -56,6 +56,10 @@
 
 ### 安全、配置与远端连接
 
+- [ ] **核心按单客户端拆分亮屏退后台与息屏静默推送，并收紧 Swarm 空闲轮询。** [docs/task/26-12-09-screen-off-power.md](docs/task/26-12-09-screen-off-power.md)
+- [ ] **收口 `phone.reply_started` 跨会话广播与额度推送级联唤醒。** [docs/task/26-12-09-screen-off-power.md](docs/task/26-12-09-screen-off-power.md)
+- [ ] **Android 息屏冻结超级岛进度并停掉 5 秒轮询，详情页改用保缓存的生命周期订阅。** [docs/task/26-12-09-screen-off-power.md](docs/task/26-12-09-screen-off-power.md)
+- [ ] **修复后台对话幽灵滞留、选项覆写竞态、`retireWhenIdle` 误杀并收紧 SSH 保活。** [docs/task/26-12-09-screen-off-power.md](docs/task/26-12-09-screen-off-power.md)
 - [ ] **消除 Debian 磁盘镜像维护卸载时的重连竞争窗口。**（起点 `app/src/main/assets/zeta_image_android.sh`）
 - [ ] **钩子保存补齐多命令保留、重命名碰撞校验与并发保护。**（起点 `helper/claudecfg/`）
 - [ ] **两端添加远程主机统一改为先确认指纹再认证的两步 TOFU，并退掉 Debian 多候选私钥试探旁路。** [docs/task/26-12-07-remote-host-tofu.md](docs/task/26-12-07-remote-host-tofu.md)
