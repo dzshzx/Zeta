@@ -8,8 +8,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
-
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -777,6 +777,8 @@ type turnMsg struct {
 	// Text 是结局那一句的源语言，给不认 Code 的旧客户端；Code 是它的种类码，客户端按自己的语言出字
 	Text string `json:"text,omitempty"`
 	Code string `json:"code,omitempty"`
+	// Preview 是本轮回答（或失败提示）的纯文本开头预览，用于完成通知正文
+	Preview string `json:"preview,omitempty"`
 }
 
 // startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。
@@ -809,14 +811,83 @@ func (c *Conversation) endTurn(outcome string) {
 	c.turnFinished(outcome)
 }
 
-// turnFinished 先把状态推出去（客户端据此判断结束的是哪个对话），再说这一轮结束了。
+// turnFinished 先定稿回复预览并把状态推出去（客户端据此判断结束的是哪个对话），再说这一轮结束了。
 func (c *Conversation) turnFinished(outcome string) {
+	c.syncAnswerImages()
+	c.syncConversationLinks()
 	c.turnEnd = c.deps.now()
+	c.turnOutcome = outcome
+	c.turnPreview = turnPreviewOf(c.r.Items, outcome)
 	c.flush()
 	c.broadcast(func(name string) any {
-		return &turnMsg{Type: "conv.turn", Conv: name, Phase: "finished", Outcome: outcome,
-			Text: outcomeSaid[outcome].String(), Code: outcomeSaid[outcome].Key}
+		return &turnMsg{
+			Type:    "conv.turn",
+			Conv:    name,
+			Phase:   "finished",
+			Outcome: outcome,
+			Text:    outcomeSaid[outcome].String(),
+			Code:    outcomeSaid[outcome].Key,
+			Preview: c.turnPreview,
+		}
 	})
+}
+
+// turnPreviewOf 从本轮（最后一条用户消息之后）提取适合通知展示的纯文本预览；
+// 用户叫停或进程中断返回空串，避免把上一轮或半截输出当成新回答展示。
+func turnPreviewOf(items []*transcript.Item, outcome string) string {
+	if outcome == outcomeStopped || outcome == outcomeInterrupted {
+		return ""
+	}
+	var answerText, errorText string
+	var answerIdx, errorIdx = -1, -1
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if it.Kind == transcript.KindUser {
+			break
+		}
+		if it.Kind == transcript.KindNotice && it.Error && errorIdx < 0 {
+			if s := noticePreviewSource(it); s != "" {
+				errorText, errorIdx = s, i
+			}
+		}
+		if it.Kind == transcript.KindAnswer && answerIdx < 0 {
+			if s := answerDisplayText(it); s != "" {
+				answerText, answerIdx = s, i
+			}
+		}
+	}
+	if outcome == outcomeFailed {
+		if errorIdx >= 0 && errorIdx > answerIdx {
+			return sessionproto.TurnPreviewText(errorText, sessionproto.MaxTurnPreviewRunes)
+		}
+		return ""
+	}
+	if answerIdx < 0 {
+		return ""
+	}
+	return sessionproto.TurnPreviewText(answerText, sessionproto.MaxTurnPreviewRunes)
+}
+
+func answerDisplayText(it *transcript.Item) string {
+	if s := strings.TrimSpace(it.RenderedText); s != "" {
+		return s
+	}
+	if it.AnswerImages != nil {
+		if s := strings.TrimSpace(it.AnswerImages.Text); s != "" {
+			return s
+		}
+	}
+	return strings.TrimSpace(it.Text)
+}
+
+func noticePreviewSource(it *transcript.Item) string {
+	if s := strings.TrimSpace(it.Text); s != "" {
+		return s
+	}
+	if it.Code != "" {
+		return strings.TrimSpace(locales.Msg{Key: it.Code, Args: it.Args}.String())
+	}
+	return ""
 }
 
 // replyStarted：新的一条回复开始（子代理的也算）。手机工具的控件编号从这里起换成上一批结果里的那份，通知主机级手机提供端。

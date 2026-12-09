@@ -22,11 +22,12 @@ interface TurnEvents {
     /** [conversation] 这一轮就要结束，[text] 是停留的那一句（“已完成”）。 */
     fun turnEnding(conversation: Conversation, text: String)
 
-    /** [conversation] 这一轮结束了：[stopped] 是用户叫停的，[text] 是结束的那一句。 */
+    /** [conversation] 这一轮结束了：[stopped] 是用户叫停的，[text] 是结束的那一句，[preview] 是回复（或失败提示）的纯文本开头。 */
     fun turnFinished(
         conversation: Conversation,
         stopped: Boolean,
         text: String = Strings.coreTurnDone(),
+        preview: String = "",
     )
 
     /** [conversation] 等用户回答的请求变了。 */
@@ -131,10 +132,15 @@ internal constructor(
     }
 
     /**
-     * 一轮结束了：弹不弹结果卡片、要不要提醒、念不念回答。[text] 是结束的那一句（“已完成”“出错了”“已中断”），提醒上也写它。
-     * [stopped]：这一轮是用户叫停的（聊天页或通知栏），不再提醒。
+     * 一轮结束了：弹不弹结果卡片、要不要提醒、念不念回答。[text] 是结束的那一句（“已完成”“出错了”“已中断”），[preview]
+     * 是本轮回复或失败提示的纯文本开头（非空时优先用作完成通知正文）。[stopped]：这一轮是用户叫停的（聊天页或通知栏），不再提醒。
      */
-    override fun turnFinished(conversation: Conversation, stopped: Boolean, text: String) {
+    override fun turnFinished(
+        conversation: Conversation,
+        stopped: Boolean,
+        text: String,
+        preview: String,
+    ) {
         val showed =
             offerResultCard(
                 conversation,
@@ -152,6 +158,7 @@ internal constructor(
                 quiet = quiet(conversation),
                 showedResultCard = showed,
                 text = text,
+                preview = preview,
             )
         applyCompleted(action)
         if (!stopped) autoRead(conversation)
@@ -268,6 +275,7 @@ internal constructor(
                     action.key,
                     action.title,
                     action.text,
+                    bigText = action.bigText,
                     silent = action.silent,
                 )
         }

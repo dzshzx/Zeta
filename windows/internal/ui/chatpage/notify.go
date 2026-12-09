@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -35,8 +36,7 @@ func noteID(backend, session string) string {
 }
 
 // Alert 是 hub 报来的、聊天窗格没开着的会话的提醒。答完了一轮也说明等的请求处理掉了：不发通知时（窗口在前台）撤掉等回应的那条，
-// 发了就是换掉它。
-// 别的会话的提醒只知道忙闲，不知道结局和等的是什么，说得笼统些。
+// 发了就是换掉它。完成通知优先展示核心报来的本轮回复开头，没有时按结局短语或通用文案兜底。
 func (a *Page) Alert(x hub.Alert) {
 	s := x.Session
 	id := noteID(s.Backend, s.ID)
@@ -50,11 +50,12 @@ func (a *Page) Alert(x hub.Alert) {
 	case x.Kind == hub.AlertWaiting:
 		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Open: func() { a.openListed(s) }}, true)
 	default:
-		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyFinished(), Open: func() { a.openListed(s) }}, false)
+		body := finishedBody(x.Preview, x.Outcome, locales.NotifyFinished())
+		a.notify(Note{ID: id, Title: RowTitle(s), Body: body, Open: func() { a.openListed(s) }}, false)
 	}
 }
 
-// paneAlerts 是聊天窗格开着的对话的提醒：turns 里结束的一轮，和新来的等回应的请求（每个请求只提醒一次）；
+// paneAlerts 是聊天窗格开着的对话的提醒：turns 里结束的一轮（用户手动叫停的不提醒），和新来的等回应的请求（每个请求只提醒一次）；
 // 提醒过的请求不在等着的里面了（这边或别处答了、被撤回、对话结束），撤掉它的通知。
 func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	if p.alertNote != "" && !slices.ContainsFunc(p.state.Prompts, func(pr prompt.Prompt) bool { return pr.RequestID == p.alerted }) {
@@ -63,9 +64,14 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	}
 	var bodies []string
 	for _, t := range turns {
-		if t.Phase == chat.TurnFinished {
-			bodies = append(bodies, t.Said(i18n.Locale()))
+		if t.Phase != chat.TurnFinished || t.Outcome == chat.OutcomeStopped {
+			continue
 		}
+		preview := t.Preview
+		if preview == "" && t.Outcome == chat.OutcomeDone && p.conv != nil {
+			preview = sessionproto.TurnPreviewText(p.conv.LastAnswer(), sessionproto.MaxTurnPreviewRunes)
+		}
+		bodies = append(bodies, finishedBody(preview, t.Outcome, t.Said(i18n.Locale())))
 	}
 	waiting := false
 	if len(p.state.Prompts) > 0 {
@@ -89,6 +95,17 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	if waiting {
 		p.alertNote = id
 	}
+}
+
+// finishedBody 决定完成通知正文：优先用本轮回复（或失败提示）的纯文本开头，没有时按结局短语或兜底文案。
+func finishedBody(preview, outcome, fallback string) string {
+	if s := strings.TrimSpace(preview); s != "" {
+		return s
+	}
+	if s := chat.OutcomeSaid(outcome, i18n.Locale()); s != "" {
+		return s
+	}
+	return fallback
 }
 
 // notify 发通知 n；waiting：它说的是等你回应，请求处理掉了要撤（withdraw）。同编号的后一条换掉前一条，换成答完了的那句就不必再撤。

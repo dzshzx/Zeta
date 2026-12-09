@@ -205,6 +205,7 @@ internal data class EventWire(
     val stopped: Boolean = false,
     val outcome: String = "",
     val text: String = "",
+    val preview: String = "",
     val answer: String = "",
     val busy: Boolean = false,
     val reason: String = "",

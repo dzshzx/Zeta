@@ -148,11 +148,29 @@ type Turn struct {
 	// Text 是结局的一句话（已完成、已停止……，源语言）；Code 是它的种类码，按界面语言出字用 Said。
 	Text string `json:"text"`
 	Code string `json:"code"`
+	// Preview 是本轮回答（或失败提示）的纯文本开头预览，用于完成通知正文。
+	Preview string `json:"preview,omitempty"`
 }
 
 // Said 是结局那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
 func (t Turn) Said(locale string) string {
 	return locales.Msg{Key: t.Code}.InOr(locale, t.Text)
+}
+
+// OutcomeSaid 按结局名称返回界面语言 locale 下的短语；未知结局返回空串。
+func OutcomeSaid(outcome, locale string) string {
+	switch outcome {
+	case OutcomeDone:
+		return locales.Msg{Key: "turnDone"}.InOr(locale, "")
+	case OutcomeStopped:
+		return locales.Msg{Key: "turnStopped"}.InOr(locale, "")
+	case OutcomeFailed:
+		return locales.Msg{Key: "turnFailed"}.InOr(locale, "")
+	case OutcomeInterrupted:
+		return locales.Msg{Key: "turnInterrupted"}.InOr(locale, "")
+	default:
+		return ""
+	}
 }
 
 // conv.turn 的 phase 和 outcome。

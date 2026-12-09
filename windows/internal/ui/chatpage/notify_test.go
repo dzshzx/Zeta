@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
@@ -155,6 +156,57 @@ func TestWaitingText(t *testing.T) {
 	if got := waitingText(prompt.Prompt{Kind: prompt.KindPermission, ToolName: "Bash", Input: []byte(`{"command":"ls"}`),
 		Look: transcript.Look{Icon: transcript.IconTerminal, Title: "ls"}}); got != locales.NotifyApprove("ls") {
 		t.Errorf("工具：%q", got)
+	}
+}
+
+// 完成通知正文：优先显示助手回复开头，其次按结局回退，用户手动叫停不发完成通知。
+func TestFinishedNotificationPreview(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.listSample()
+	f.push(`"session":"s9","title":"开着的对话","busy":true`)
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}, "s9": {State: "answering"}})
+	f.tt.Frame()
+	f.win.front = false
+
+	// 1. 后台会话：带 TurnPreview 时直接展示回复开头
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s1": {State: "idle", TurnEnd: 10, TurnOutcome: chat.OutcomeDone, TurnPreview: "已把通知正文改成对话回复开头"},
+		"s9": {State: "answering"},
+	})
+	f.tt.Frame()
+	// 2. 后台会话：失败且无预览时回退结局短语
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s1": {State: "idle", TurnEnd: 20, TurnOutcome: chat.OutcomeFailed},
+		"s9": {State: "answering"},
+	})
+	f.tt.Frame()
+	// 3. 后台会话：手动叫停不发完成提醒
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s1": {State: "idle", TurnEnd: 30, TurnOutcome: chat.OutcomeStopped},
+		"s9": {State: "answering"},
+	})
+	f.tt.Frame()
+
+	// 4. 当前打开的会话：优先用 conv.turn.preview
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成","preview":"直接展示了这一轮的回复开头"}`)
+	f.tt.Frame()
+	// 5. 当前打开的会话：兼容旧核心（未传 preview），从本轮回答洗出预览
+	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u1","text":"hi"},{"kind":"answer","id":"a1","text":"### 结论\n- 一切正常"}]}`)
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成"}`)
+	f.tt.Frame()
+	// 6. 当前打开的会话：手动叫停不发完成提醒
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"stopped","code":"turnStopped","text":"已停止"}`)
+	f.tt.Frame()
+
+	want := []string{
+		"改 README 的构建命令：已把通知正文改成对话回复开头",
+		"改 README 的构建命令：发生错误",
+		"开着的对话：直接展示了这一轮的回复开头",
+		"开着的对话：结论 一切正常",
+	}
+	if !reflect.DeepEqual(f.win.notes, want) {
+		t.Fatalf("通知正文：%q，要 %q", f.win.notes, want)
 	}
 }
 

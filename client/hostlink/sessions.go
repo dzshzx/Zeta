@@ -107,6 +107,10 @@ type Activity struct {
 	Tasks int `json:"tasks"`
 	// TurnEnd 是最后一轮结束的时刻（Unix 毫秒），这个核心里还没结束过一轮时为 0。
 	TurnEnd int64 `json:"turn_end"`
+	// TurnOutcome 是最后一轮结束的结局（done、stopped、failed、interrupted）。
+	TurnOutcome string `json:"turn_outcome,omitempty"`
+	// TurnPreview 是最后一轮回答（或失败提示）的纯文本开头预览。
+	TurnPreview string `json:"turn_preview,omitempty"`
 }
 
 // ParseActivity 解一行 conv.activity：整份的会话号 → 样子。

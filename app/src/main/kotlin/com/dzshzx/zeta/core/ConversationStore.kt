@@ -33,7 +33,12 @@ internal object NoOpTurnEvents : TurnEvents {
 
     override fun turnEnding(conversation: Conversation, text: String) = Unit
 
-    override fun turnFinished(conversation: Conversation, stopped: Boolean, text: String) = Unit
+    override fun turnFinished(
+        conversation: Conversation,
+        stopped: Boolean,
+        text: String,
+        preview: String,
+    ) = Unit
 
     override fun sessionChanged(from: String, to: String) = Unit
 }
@@ -527,10 +532,11 @@ internal constructor(
         conversation: Conversation,
         stopped: Boolean = false,
         text: String = Strings.coreTurnDone(),
+        preview: String = "",
         answer: String = "",
     ) {
         retireWhenIdle(conversation)
-        turnEvents.turnFinished(conversation, stopped, text)
+        turnEvents.turnFinished(conversation, stopped, text, preview)
         notifyBackgroundObservers(conversation) { it.onTurnFinished(stopped, text, answer) }
         if (conversation.backend !in deviceSettings.listedBackends) return
         if (conversation.sessionId == null) sessionListProvider()?.refresh()
