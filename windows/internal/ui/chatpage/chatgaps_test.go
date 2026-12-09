@@ -59,6 +59,17 @@ func init() {
 			`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
 			`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
 	}
+	// 满载附着托盘场景：后台任务 + 待办清单 + 排队消息 + 系统运行状态同时存在，验证单托盘 + 单底座视觉收口。
+	chatScenes["dock-full-load"] = func(t *testing.T, f *chatFixture) {
+		f.newChat(t)
+		f.pushItems(`[{"kind":"user","id":"u1","text":"继续收敛桌面端底部输入区"},{"kind":"answer","id":"a1","text":"已将后台任务、待办清单、排队消息与运行状态收口到单一无阴影附着托盘内。"}]`)
+		f.push(`"process":true,"busy":true,"status":"正在压缩上下文",` +
+			`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
+			`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
+			`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
+			`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
+			`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
+	}
 }
 
 // longChat 推来一段翻不完一屏的对话（20 轮），等跟到底部的动画走完。
@@ -344,4 +355,62 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 		f.push(`"busy":true,"status":"正在压缩上下文"`)
 		f.see(t, "正在压缩上下文")
 	})
+}
+
+// 满载附着托盘（后台任务 + 待办清单 + 排队消息 + 运行状态）与底座紧凑衔接、无底角悬空缝隙、总高度受控。
+func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
+	f := newChatFixture(t)
+	chatScenes["dock-full-load"](t, f)
+	f.tt.Frame()
+
+	taskRow, ok := f.tt.Find("查看后台任务")
+	if !ok {
+		t.Fatalf("找不到后台任务行：%q", f.tt.Texts())
+	}
+	todoRow, ok := f.tt.Find("展开任务清单")
+	if !ok {
+		t.Fatalf("找不到待办清单行：%q", f.tt.Texts())
+	}
+	statusRow, ok := f.tt.Find("正在压缩上下文")
+	if !ok {
+		t.Fatalf("找不到运行状态行：%q", f.tt.Texts())
+	}
+	composerInput, ok := f.tt.Find("消息")
+	if !ok {
+		t.Fatalf("找不到输入栏：%q", f.tt.Texts())
+	}
+	// 各段收在单一托盘内，段间仅 1px Divider，不再出现独立 6px 外边距与 28px 圆角叠加空隙。
+	if gap := todoRow.Y - (taskRow.Y + taskRow.H); gap < 0 || gap > 2 {
+		t.Errorf("托盘内后台任务行与待办清单行间距 %.1f 异常（期望 1px Divider）", gap)
+	}
+	// 满载托盘顶部到输入栏顶部总高度远低于重构前的叠罗汉（185 DIP）。
+	trayTotal := composerInput.Y - taskRow.Y
+	if trayTotal > 195 {
+		t.Errorf("满载托盘高度 %.1f 偏高，未实现紧凑收口", trayTotal)
+	}
+	// 托盘底段（运行状态行）紧贴底座顶边，无大间隙断层。
+	if gap := composerInput.Y - (statusRow.Y + statusRow.H); gap > 30 {
+		t.Errorf("托盘末行到底座输入区间距 %.1f 过大，疑似未贴合底座", gap)
+	}
+	// 校验托盘水平居中于主底座（左右对称内缩，绝不偏右悬空）。
+	composerMid := composerInput.X + composerInput.W/2
+	trayMid := taskRow.X + taskRow.W/2
+	if diff := trayMid - composerMid; diff < -2 || diff > 2 {
+		t.Errorf("托盘中点 %.1f 未与主底座中点 %.1f 对齐（taskRow=%v composerInput=%v）", trayMid, composerMid, taskRow, composerInput)
+	}
+	// 校验托盘左右边框与底座顶角衔接处像素连续（无窗口底色悬空缝隙）。
+	img := f.tt.Image()
+	bg := widget.For(false).Window
+	trayLeftX := int(taskRow.X) + 2
+	trayRightX := int(taskRow.X+taskRow.W) - 2
+	seamStartY := int(statusRow.Y + statusRow.H)
+	seamEndY := int(composerInput.Y)
+	for _, x := range []int{trayLeftX, trayRightX} {
+		for y := seamStartY; y < seamEndY; y++ {
+			p := img.RGBAAt(x, y)
+			if p.R == bg.R && p.G == bg.G && p.B == bg.B {
+				t.Fatalf("托盘与底座衔接处 (%d,%d) 出现窗口底色透缝 %v（期望托盘/底座连续衔接）", x, y, p)
+			}
+		}
+	}
 }

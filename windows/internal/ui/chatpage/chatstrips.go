@@ -28,17 +28,60 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	}
 }
 
-// chatStatus 是输入栏上方的运行状态条：由中枢的 TurnActivity 统一给出当前轮次被什么占用（执行工具、思考、等子代理/后台命令、
-// 系统操作或流式回复）。当下方已有确认卡、消息流中对应工作组可见或上方 taskStrip 已展示同一来源时，展示层抑制重复播报；
-// 高关注阻塞态用浅状态底色条带突出显示当前步骤、等宽弱字秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量单行。
-func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity, taskShown bool, taskInfo taskStripInfo) {
+// dockTray 将任务条、待办清单、排队消息、编辑提示与需展示的运行状态统一收口到主底座上方的单一无阴影附着托盘，
+// 各段之间用 1px Divider 分隔，消除多面板堆叠与多重阴影。
+func (a *Page) dockTray(c *ui.Context, p *chatPane) {
+	act := p.state.TurnActivity(p.list.Items(), c.Locale())
+	taskInfo, taskShown := taskStripSummary(p.state)
+	todoList := p.todo.list(p.state)
+	hasQueued := len(p.state.Queued) > 0
+	hasEdit := len(p.state.Prompts) == 0 && p.acts.editing != nil
+	showStatus := p.state.Busy && !shouldSuppressChatStatus(p, act, taskShown, taskInfo)
+	if !taskShown && todoList == nil && !hasQueued && !hasEdit && !showStatus {
+		// 即使不渲染状态条，也推进 waitMark 以免离开忙碌态后残留旧计时起点。
+		p.wait.idle(p.state, c.Now())
+		return
+	}
+	var sections []func()
+	if taskShown {
+		var taskElapsed string
+		if p.state.Busy && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
+			taskElapsed = a.turnElapsedText(c, act, false, c.Locale())
+		}
+		sections = append(sections, func() { a.taskStrip(c, p, taskInfo, taskElapsed) })
+	}
+	if todoList != nil {
+		sections = append(sections, func() { a.todoStrip(c, p, todoList) })
+	}
+	if hasQueued {
+		sections = append(sections, func() { a.queueStrip(c, p, act) })
+	}
+	if hasEdit {
+		sections = append(sections, func() { a.editStrip(c, p) })
+	}
+	if showStatus {
+		sections = append(sections, func() { a.chatStatus(c, p, act) })
+	} else {
+		p.wait.idle(p.state, c.Now())
+	}
+	k := widget.Of(c)
+	widget.DockTray(c, func() {
+		for i, build := range sections {
+			if i > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(k.Divider)
+			}
+			build()
+		}
+	})
+}
+
+// chatStatus 是附着托盘内的运行状态单行（34 DIP）：由中枢的 TurnActivity 统一给出当前轮次占用原因，
+// 高关注阻塞态展示当前步骤、等宽弱字秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量弱字单行。
+func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	s := p.state
 	now := c.Now()
 	idle := p.wait.idle(s, now)
 	if !s.Busy {
-		return
-	}
-	if shouldSuppressChatStatus(p, act, taskShown, taskInfo) {
 		return
 	}
 	locale := c.Locale()
@@ -98,7 +141,7 @@ func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting boo
 
 func (a *Page) chatStatusCompact(c *ui.Context, status string) {
 	k := widget.Of(c)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
+	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Gap(8).AlignItems(ui.Center).Padding(0, stripContentX).Children(func() {
 		widget.SpinnerColored(c, widget.StatusColor(k, widget.StatusRunning)).Size(widget.SpinnerXS, widget.SpinnerXS)
 		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
@@ -111,12 +154,11 @@ func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, 
 		tone = widget.StatusWarning
 	}
 	actionText, onClick := a.turnStatusAction(p, act)
-	surf := widget.Surface{Shape: widget.ShapeRow, Fill: widget.StatusFill(k, tone), Edge: widget.StatusEdge(k, tone)}
 	drawContent := func() {
 		if waiting {
 			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
 		} else {
-			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerSM, widget.SpinnerSM)
+			widget.SpinnerColored(c, widget.StatusColor(k, tone)).Size(widget.SpinnerXS, widget.SpinnerXS)
 		}
 		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
@@ -133,13 +175,28 @@ func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, 
 		}
 	}
 	if onClick != nil {
-		b := surf.PaintInteractive(c, ui.ButtonBase(c).Label(status).FillWidth().MinHeight(38).
-			Padding(6, 12).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2))
+		b := ui.ButtonBase(c).Label(status).FillWidth().MinHeight(widget.DockRowHeight).
+			Padding(0, stripContentX).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		paintDockRowInteractive(c, b)
 		b.Children(drawContent)
 		b.OnClick(onClick)
 		return
 	}
-	surf.Paint(ui.Row(c)).FillWidth().MinHeight(38).Padding(6, 12).Gap(8).AlignItems(ui.Center).Children(drawContent)
+	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripContentX).Gap(8).AlignItems(ui.Center).Children(drawContent)
+}
+
+func paintDockRowInteractive(c *ui.Context, b ui.Element) {
+	if b.IsDisabled() {
+		return
+	}
+	k := widget.Of(c)
+	b.Cursor(ui.CursorPointer)
+	switch {
+	case b.Pressed():
+		b.Background(k.Press)
+	case b.Hovered():
+		b.Background(k.Hover)
+	}
 }
 
 func (a *Page) turnStatusAction(p *chatPane, act chat.TurnActivity) (string, func()) {
@@ -182,8 +239,7 @@ func (w *waitMark) idle(s chat.State, now time.Time) time.Duration {
 	return now.Sub(w.since)
 }
 
-// queueStrip 是输入栏上方的排队条（同手机版 QueueStrip.kt）：回答中发的消息排在这里。点正文撤回到输入框接着改，
-// 「立即插话」把排队的马上送进这一轮，「删除」撤回不要。
+// queueStrip 是附着托盘内的排队消息段：首行显示排队状态与「立即插话」，其下紧凑列出排队消息。
 func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	queued := p.state.Queued
 	if len(queued) == 0 {
@@ -194,8 +250,8 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 	if !p.state.Steering && p.state.Busy {
 		queueNote = act.QueueNote
 	}
-	panel(c, func() {
-		ui.Row(c).Padding(3, stripEdgeX, 3, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
 			widget.StatusDot(c, widget.StatusRunning, widget.StatusDotSM)
 			title := locales.ChatQueued()
 			switch {
@@ -210,7 +266,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 			}
 			ui.Spacer(c)
 			if !p.state.Steering {
-				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).
+				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(4, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).
 					Cursor(ui.CursorPointer).Shrink(0)
 				if steer.Hovered() {
 					steer.Background(k.Halftone)
@@ -224,17 +280,15 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 				})
 			}
 		})
-		for i, m := range queued {
-			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, stripContentX).Background(k.Divider)
-			}
-			ui.Row(c.Key("queued/"+m.UUID)).Padding(2, stripEdgeX, 2, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
-				preview := ui.Text(c, queuedPreview(m)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").
+		for _, m := range queued {
+			ui.Box(c).FillWidth().Height(1).Margin(0, stripContentX).Background(k.Divider)
+			ui.Row(c.Key("queued/"+m.UUID)).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, stripContentX).Gap(8).AlignItems(ui.Center).Children(func() {
+				preview := ui.Text(c, queuedPreview(m)).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").
 					Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
 				preview.OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
 				})
-				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatMD, widget.FlatIconMD).OnClick(func() {
+				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatSM, widget.FlatIconSM).OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
 				})
 			})
@@ -257,18 +311,8 @@ func queuedPreview(m coreapi.Message) string {
 }
 
 const (
-	// stripPadY 是面板上下留白，单行 32 DIP 控件配上左右同距时与 ShapeComposer 外框同心。
-	stripPadY float32 = 6
-	// stripEdgeX 是面板里悬停区与行尾圆钮到左右外框的留白，与 stripPadY 一致。
+	// stripEdgeX 是托盘行尾小图标按钮到右边界的留白。
 	stripEdgeX float32 = 6
-	// stripContentX 是面板内图标、正文与分隔线的统一左右对齐边距。
+	// stripContentX 是托盘内图标、正文与分隔线的统一左右对齐边距。
 	stripContentX float32 = 14
 )
-
-// panel 是输入栏一带的一块面板，和输入栏一样（Composer.kt）：淡灰底、细边、大平滑圆角、淡淡的阴影；
-// 启用 Clip 保证悬停底色与列表内容不越出圆角外框。
-func panel(c *ui.Context, fn func()) {
-	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Clip().Padding(stripPadY, 0).Gap(2).
-		Shadow(0, 2, 16, 0, k.PanelShadow).Children(fn)
-}

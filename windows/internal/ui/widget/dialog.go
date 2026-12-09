@@ -177,8 +177,7 @@ func Panel(c *ui.Context, title, summary string, maxBody float32, body, buttons 
 	if limit := winH * 0.45; winH > 0 && limit < maxBody {
 		maxBody = limit
 	}
-	Surface{Shape: ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Clip().
-		Shadow(0, 2, 16, 0, k.PanelShadow).Children(func() {
+	DockShadow(DockSurface(k).Paint(ui.Column(c)).FillWidth().Clip(), k).Children(func() {
 		DialogTitle(c, title, summary)
 		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
 			// 上下留 3 DIP 安全区，避免首/末行控件默认外扩 3 DIP 的焦点环被滚动视口裁平。

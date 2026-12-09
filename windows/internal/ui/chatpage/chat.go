@@ -289,31 +289,19 @@ func (a *Page) View(c *ui.Context) {
 		})
 		ui.Column(c).FillWidth().MaxWidth(chatWidth).AlignSelf(ui.Center).Padding(4, 12, 12, 12).Gap(6).Children(func() {
 			a.chatNotices(c, p)
-			if p.src.Conv != nil {
-				act := p.state.TurnActivity(p.list.Items(), c.Locale())
-				taskInfo, taskShown := taskStripSummary(p.state)
-				if taskShown {
-					var taskElapsed string
-					if p.state.Busy && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
-						taskElapsed = a.turnElapsedText(c, act, false, c.Locale())
-					}
-					a.taskStrip(c, p, taskInfo, taskElapsed)
+			ui.Column(c).FillWidth().Gap(0).Children(func() {
+				if p.src.Conv != nil {
+					a.dockTray(c, p)
 				}
-				a.todoStrip(c, p)
-				a.queueStrip(c, p, act)
-				if len(p.state.Prompts) == 0 {
-					a.editStrip(c, p)
+				switch {
+				case p.src.Conv != nil && len(p.state.Prompts) > 0:
+					a.promptCard(c, p) // 等你回应：卡片顶替输入栏（prompts.go）
+				case p.state.Blocked && p.src.Conv != nil:
+					a.handoffCard(c, p) // 别处运行：输入栏换成接管的卡片（handoff.go）
+				default:
+					a.composer(c, p)
 				}
-				a.chatStatus(c, p, act, taskShown, taskInfo)
-			}
-			switch {
-			case p.src.Conv != nil && len(p.state.Prompts) > 0:
-				a.promptCard(c, p) // 等你回应：卡片顶替输入栏（prompts.go）
-			case p.state.Blocked && p.src.Conv != nil:
-				a.handoffCard(c, p) // 别处运行：输入栏换成接管的卡片（handoff.go）
-			default:
-				a.composer(c, p)
-			}
+			})
 		})
 	})
 }

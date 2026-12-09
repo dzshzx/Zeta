@@ -106,37 +106,30 @@ func TestTodoStripLayoutAndHover(t *testing.T) {
 		t.Fatal("缺少列表项状态标记")
 	}
 
-	// 标题按钮与关闭按钮等高（均为 FlatMD）且顶部齐平
-	if math.Abs(float64(head.H-closeBtn.H)) > 1 || math.Abs(float64(head.Y-closeBtn.Y)) > 1 {
-		t.Errorf("标题按钮 %v 与关闭按钮 %v 未等高齐平", head, closeBtn)
+	// 标题按钮为标准托盘行高（34 DIP），关闭按钮与其垂直居中对齐
+	headMid := head.Y + head.H/2
+	closeMid := closeBtn.Y + closeBtn.H/2
+	if math.Abs(float64(headMid-closeMid)) > 1 {
+		t.Errorf("标题按钮 %v 与关闭按钮 %v 垂直中线未对齐", head, closeBtn)
 	}
-	if math.Abs(float64(head.H-widget.FlatMD)) > 1 {
-		t.Errorf("标题按钮高度 %.1f 应贴合 %.1f", head.H, widget.FlatMD)
+	if math.Abs(float64(head.H-widget.DockRowHeight)) > 1 {
+		t.Errorf("标题按钮高度 %.1f 应贴合 %.1f", head.H, widget.DockRowHeight)
 	}
-	// 头部进度环左缘（head.X + (stripContentX - stripEdgeX)）与下方列表项状态标记（16x16 槽居中 15x15 圆）中心对齐
-	headRingCenter := head.X + (stripContentX - stripEdgeX) + 8
+	// 头部进度环左缘（head.X + stripContentX）与下方列表项状态标记（16x16 槽居中 15x15 圆）中心对齐
+	headRingCenter := head.X + stripContentX + 8
 	rowMarkCenter := doneMark.X + doneMark.W/2
 	if math.Abs(float64(headRingCenter-rowMarkCenter)) > 1 {
 		t.Errorf("头部进度环中心 %.1f 与列表图标中心 %.1f 未对齐（head=%v mark=%v）", headRingCenter, rowMarkCenter, head, doneMark)
 	}
-	// 标题按钮与关闭按钮在面板左右两侧对称留白（相对聊天列表中心对称）
-	if list, ok := f.tt.Find("对话内容"); ok {
-		stripCenter := (head.X + closeBtn.X + closeBtn.W) / 2
-		listCenter := list.X + list.W/2
-		if math.Abs(float64(stripCenter-listCenter)) > 1 {
-			t.Errorf("标题行未水平居中：中点 %.1f，内容区中点 %.1f（head=%v close=%v）", stripCenter, listCenter, head, closeBtn)
-		}
-	}
-	// 悬停后提示气泡出现且底边严格高于面板上边框（head.Y - stripPadY）
+	// 悬停后提示气泡出现且底边严格高于托盘上边框（head.Y）
 	f.tt.Move(head.X+head.W/2, head.Y+head.H/2)
 	f.tt.Advance(time.Second)
 	tip, ok := f.tt.Find("已完成 1 项，共 3 项")
 	if !ok {
 		t.Fatalf("悬停标题行后未出现进度提示：%q", f.tt.Texts())
 	}
-	panelTop := head.Y - stripPadY
-	if tip.Y+tip.H > panelTop-4 {
-		t.Errorf("进度提示 %v 过近或压住卡片顶边 %.1f", tip, panelTop)
+	if tip.Y+tip.H > head.Y-4 {
+		t.Errorf("进度提示 %v 过近或压住托盘顶边 %.1f", tip, head.Y)
 	}
 }
 

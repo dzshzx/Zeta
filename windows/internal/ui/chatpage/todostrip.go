@@ -63,31 +63,21 @@ func todoRingFraction(l []sessionproto.Todo) float32 {
 	return float32(todoPositionCount(l)) / float32(len(l))
 }
 
-// todoStrip 画任务清单条，样子照排队条（输入栏一带的面板）。
-func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
+// todoStrip 是附着托盘内的任务清单段：首行 34 DIP 紧凑单行（使用 ExpandChevron ∨/∧ 区分原地展开），展开清单直接内嵌在托盘内。
+func (a *Page) todoStrip(c *ui.Context, p *chatPane, l []sessionproto.Todo) {
 	s := &p.todo
-	l := s.list(p.state)
-	if l == nil {
-		return
-	}
 	k := widget.Of(c)
 	summary := todoSummary(l)
-	panel(c, func() {
-		ui.Row(c).Padding(0, stripEdgeX, 0, stripEdgeX).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, 0).Gap(2).AlignItems(ui.Center).Children(func() {
 			label := locales.TodoExpand()
 			if s.expanded {
 				label = locales.TodoCollapse()
 			}
-			headPadX := stripContentX - stripEdgeX
-			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).MinHeight(widget.FlatMD).
-				Padding(6, headPadX, 6, headPadX).Gap(8).AlignItems(ui.Center).
-				Radius(widget.RadiusPill).Cursor(ui.CursorPointer).Expanded(s.expanded)
-			switch {
-			case head.Pressed():
-				head.Background(k.Press)
-			case head.Hovered():
-				head.Background(k.Hover)
-			}
+			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).MinHeight(widget.DockRowHeight).
+				Padding(0, 8, 0, stripContentX).Gap(8).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).FocusRingOffset(-2).Expanded(s.expanded)
+			paintDockRowInteractive(c, head)
 			head.Children(func() {
 				todoRing(c, l)
 				tone := widget.StatusTextColor(k, widget.StatusRunning)
@@ -95,19 +85,19 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 					tone = widget.StatusTextColor(k, widget.StatusNeutral)
 				}
 				ui.Text(c, todoPosition(l)).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(tone)
-				ui.Text(c, summary).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				widget.FoldChevron(c, s.expanded, 16)
+				ui.Text(c, summary).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				widget.ExpandChevron(c, s.expanded, 16)
 			})
 			head.OnClick(func() { s.expanded = !s.expanded })
-			widget.Tooltip(c, head, locales.TodoProgress(todosDone(l), len(l)), stripPadY)
-			widget.FlatButtonTip(c, widget.IconClose, locales.TodoDismiss(), widget.FlatMD, widget.FlatIconMD, stripPadY).OnClick(func() { s.dismissed = l })
+			widget.Tooltip(c, head, locales.TodoProgress(todosDone(l), len(l)), 4)
+			widget.FlatButtonTip(c, widget.IconClose, locales.TodoDismiss(), widget.FlatSM, widget.FlatIconSM, 4).OnClick(func() { s.dismissed = l })
 		})
 		if !s.expanded {
 			return
 		}
-		ui.Box(c).Height(1).Margin(4, stripContentX, 0, stripContentX).Background(k.Divider)
-		ui.Scroll(c.Key("todo/list")).FillWidth().MaxHeight(232).Children(func() {
-			ui.Column(c).FillWidth().Padding(2, 0, 6, 0).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
+		ui.Scroll(c.Key("todo/list")).FillWidth().MaxHeight(220).Children(func() {
+			ui.Column(c).FillWidth().Padding(4, 0, 6, 0).Children(func() {
 				for _, t := range l {
 					todoRow(c.Key("todo/"+t.Key), t)
 				}
@@ -132,7 +122,7 @@ func todoRow(c *ui.Context, t sessionproto.Todo) {
 		case sessionproto.TodoInProgress:
 			text.TextColor(k.Text).FontWeight(widget.Medium)
 		default:
-			text.TextColor(k.Text.Alpha(0.85))
+			text.TextColor(k.Secondary)
 		}
 	})
 }

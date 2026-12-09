@@ -287,7 +287,7 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	return true
 }
 
-// editStrip 是输入栏上方的编辑提示条（同手机版 EditStrip，样子同排队条）：说发出后会替换什么，× 或 Esc 取消编辑。
+// editStrip 是附着托盘内的编辑提示单行（34 DIP）：说明发出后会替换什么，× 或 Esc 取消编辑。
 func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	r := p.acts.editing
 	if r == nil {
@@ -297,18 +297,16 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 		c.OnWindowShortcut(0, ui.KeyEscape, p.cancelEdit)
 	}
 	k := widget.Of(c)
-	panel(c, func() {
-		ui.Row(c).Padding(0, stripEdgeX, 0, stripContentX).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, widget.IconEdit).Size(14, 14).TextColor(k.PrimaryText)
-			ui.Text(c, locales.MessageEditing()).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText)
-			hint := locales.MessageEditHint()
-			if r.later > 0 {
-				hint = locales.MessageEditHintLater()
-			}
-			ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
-				Margin(0, 0, 0, 2)
-			widget.FlatButtonTip(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD, stripPadY).Disabled(r.submitting).OnClick(p.cancelEdit)
-		})
+	ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, stripEdgeX, 0, stripContentX).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, widget.IconEdit).Size(14, 14).TextColor(k.PrimaryText)
+		ui.Text(c, locales.MessageEditing()).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText)
+		hint := locales.MessageEditHint()
+		if r.later > 0 {
+			hint = locales.MessageEditHintLater()
+		}
+		ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
+			Margin(0, 0, 0, 2)
+		widget.FlatButtonTip(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatSM, widget.FlatIconSM, 4).Disabled(r.submitting).OnClick(p.cancelEdit)
 	})
 }
 
