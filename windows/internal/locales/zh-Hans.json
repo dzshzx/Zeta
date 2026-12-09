@@ -5580,7 +5580,7 @@
   "@claudecfgAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"
   },
-  "settingsBusySendMode": "回复过程中发送新消息",
+  "settingsBusySendMode": "回复中发送新消息",
   "@settingsBusySendMode": {
     "description": "设置「对话」分组里的全局发送模式：回答进行中发新消息时默认排队等待还是立即插话。"
   },

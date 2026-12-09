@@ -540,7 +540,7 @@ object CoreStrings {
     fun errNoProcess(): String = catalog.say("errNoProcess")
 
     /**
-     * 「获取额度信息失败：{detail}」
+     * 「未收到额度信息：{detail}」
      *
      * 出错应答：问额度时 Claude Code 答了出错，detail 是原文。
      */

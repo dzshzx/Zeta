@@ -1887,13 +1887,13 @@ func (msgs Messages) SshMissingHostKey(device string) string {
 	return Catalog.Format(msgs.locale, "sshMissingHostKey", map[string]any{"device": device})
 }
 
-// SshCorruptHostKey says "已保存的主机指纹格式损坏"
+// SshCorruptHostKey says "已保存的主机指纹已损坏"
 // in the language the app shows.
 //
 // 探测设备时已保存的预期主机公钥格式损坏的错误。
 func SshCorruptHostKey() string { return In(i18n.Locale()).SshCorruptHostKey() }
 
-// SshCorruptHostKey says "已保存的主机指纹格式损坏"
+// SshCorruptHostKey says "已保存的主机指纹已损坏"
 // in the language of msgs.
 //
 // 探测设备时已保存的预期主机公钥格式损坏的错误。
