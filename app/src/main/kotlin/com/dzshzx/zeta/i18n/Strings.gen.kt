@@ -8604,14 +8604,14 @@ object Strings {
     fun assistantNotSent(): String = catalog.say("assistantNotSent")
 
     /**
-     * 「是 Zeta」
+     * 「Zeta」
      *
      * 设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta。
      */
     fun assistantRoleSelf(): String = catalog.say("assistantRoleSelf")
 
     /**
-     * 「是 Zeta（本测试版）」
+     * 「Zeta（本测试版）」
      *
      * 设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta 测试版。
      */
@@ -8625,7 +8625,7 @@ object Strings {
     fun assistantRoleNone(): String = catalog.say("assistantRoleNone")
 
     /**
-     * 「是 {name}」
+     * 「{name}」
      *
      * 设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：别的应用（或另一个 Zeta 版本）；name 是应用名或包名。
      */
