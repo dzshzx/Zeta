@@ -15867,7 +15867,7 @@ object Strings {
      *
      * 设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几。
      */
-    fun settingsHostHarnessQuota(version: String, percent: Int): String = catalog.say("settingsHostHarnessQuota", mapOf("version" to version, "percent" to percent))
+    fun settingsHostHarnessQuota(version: String, percent: String): String = catalog.say("settingsHostHarnessQuota", mapOf("version" to version, "percent" to percent))
 
     /**
      * 「这台设备」

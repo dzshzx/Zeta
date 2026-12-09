@@ -164,7 +164,7 @@ class SettingsShots : ShotTest() {
     private val claudeAccountsReply: JsonObject = buildJsonObject {
         val window = buildJsonObject {
             put("label", "5 小时")
-            put("percent", 12)
+            put("percent", "12")
             put("used", 0.12)
             put("severity", "normal")
             put("reset", "3 小时 20 分钟后重置")
