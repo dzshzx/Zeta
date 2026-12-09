@@ -13592,7 +13592,7 @@ object Strings {
      *
      * 「账号与额度」一行右边：最要紧的额度窗口用了百分之几。
      */
-    fun settingsAccountsUsedPercent(percent: Int): String = catalog.say("settingsAccountsUsedPercent", mapOf("percent" to percent))
+    fun settingsAccountsUsedPercent(percent: String): String = catalog.say("settingsAccountsUsedPercent", mapOf("percent" to percent))
 
     /**
      * 「切换到 {name}？」

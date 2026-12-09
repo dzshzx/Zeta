@@ -117,7 +117,7 @@ type ExtraDisplay struct {
 	Used   *float64
 }
 
-// FormatExtra 将各家 Agent 的额外付费额度统一整理为突出剩余额度的展示行。
+// FormatExtra 将各家 Agent 的额外付费额度统一整理为突出剩余额度的展示行；知道已用比例时副行带上已用百分比。
 func FormatExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay {
 	if strings.EqualFold(strings.TrimSpace(e.Currency), "credits") {
 		return formatCreditsExtra(e, subscription)
@@ -128,7 +128,21 @@ func FormatExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay {
 			Value: locales.AccountsExtraUnlimited(),
 		}
 	}
-	return formatMonetaryExtra(e)
+	return withUsedPercent(formatMonetaryExtra(e))
+}
+
+// withUsedPercent 在副行末尾带上已用百分比。额外用量的比例是服务端给的浮点或按金额算出的，没有整数步长，按最多 2 位小数显示。
+func withUsedPercent(d ExtraDisplay) ExtraDisplay {
+	if d.Used == nil || math.IsNaN(*d.Used) || math.IsInf(*d.Used, 0) {
+		return d
+	}
+	pct := coreapi.FormatPercent(*d.Used*100, 0)
+	if d.Detail == "" {
+		d.Detail = locales.AccountsExtraUsedPercent(pct)
+	} else {
+		d.Detail = locales.AccountsExtraDetailPercent(d.Detail, pct)
+	}
+	return d
 }
 
 func creditTitle(subscription string) string {

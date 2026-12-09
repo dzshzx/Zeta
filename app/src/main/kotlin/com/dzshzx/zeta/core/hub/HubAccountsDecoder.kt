@@ -133,7 +133,7 @@ internal object HubAccountsDecoder {
             }
         return QuotaWindow(
             label = label,
-            percent = wire.percent?.toInt() ?: 0,
+            percent = wire.percent ?: "0",
             used = used,
             severity = severity,
             reset = wire.reset,

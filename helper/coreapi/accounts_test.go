@@ -350,3 +350,39 @@ func TestPlanLabel(t *testing.T) {
 		}
 	}
 }
+
+// 百分数按上游读数精度显示：步长有几位小数就显示几位，最多 2 位；连续浮点（步长 0）取 2 位；末尾的 0 和小数点都去掉。
+// 用例的读数取自各家实际缓存：Claude 的 percent_precise（步长 0.1）、Codex 的整数（步长 1）、Antigravity 的剩余比例（连续浮点）。
+func TestFormatPercent(t *testing.T) {
+	cases := []struct {
+		name      string
+		pct, step float64
+		want      string
+	}{
+		{"Claude 0.1 精度", 0.011000000000000001 * 100, 0.1, "1.1"},
+		{"Claude 0.1 精度整数省小数", 12.0, 0.1, "12"},
+		{"Codex 整数精度不受浮点误差影响", 0.13 * 100, 1, "13"},
+		{"Codex 整数精度四舍五入", 0.29 * 100, 1, "29"},
+		{"Antigravity 连续浮点取 2 位", 0.9955381560139358 * 100, 0, "99.55"},
+		{"连续浮点末尾 0 去掉", 76.7, 0, "76.7"},
+		{"连续浮点整数", 50, 0, "50"},
+		{"步长 0.25 取 2 位", 12.5, 0.25, "12.5"},
+		{"步长细于 0.01 仍最多 2 位", 1.23456, 0.001, "1.23"},
+		{"零", 0, 0.1, "0"},
+		{"负数归零", -3, 1, "0"},
+		{"超出上限照实显示", 104.4, 1, "104"},
+	}
+	for _, tc := range cases {
+		if got := FormatPercent(tc.pct, tc.step); got != tc.want {
+			t.Errorf("%s: FormatPercent(%v, %v) = %q，要 %q", tc.name, tc.pct, tc.step, got, tc.want)
+		}
+	}
+	// 精度从核心的 JSON 一路带到窗口上。
+	var w QuotaWindow
+	if err := json.Unmarshal([]byte(`{"kind":"weekly_all","step":0.1,"used":0.011000000000000001}`), &w); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.PercentText(); got != "1.1" {
+		t.Fatalf("PercentText = %q，要 1.1", got)
+	}
+}

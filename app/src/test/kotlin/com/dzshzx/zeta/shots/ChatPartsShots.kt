@@ -98,10 +98,10 @@ class ChatPartsShots : ShotTest() {
                     plan = "Max",
                     windows =
                         listOf(
-                            QuotaWindow("5 小时", 12, 0.12, QuotaSeverity.Normal, "3 小时 20 分钟后重置"),
+                            QuotaWindow("5 小时", "12", 0.12, QuotaSeverity.Normal, "3 小时 20 分钟后重置"),
                             QuotaWindow(
                                 "每周 · 全部模型",
-                                86,
+                                "86",
                                 0.86,
                                 QuotaSeverity.Warning,
                                 "周六 01:00 重置",
@@ -109,7 +109,7 @@ class ChatPartsShots : ShotTest() {
                         ),
                     footnote = "1 分钟前更新",
                     headline =
-                        QuotaWindow("每周 · 全部模型", 86, 0.86, QuotaSeverity.Warning, "周六 01:00 重置"),
+                        QuotaWindow("每周 · 全部模型", "86", 0.86, QuotaSeverity.Warning, "周六 01:00 重置"),
                 ),
             )
     }

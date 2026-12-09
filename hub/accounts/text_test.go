@@ -87,7 +87,7 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 			Enabled: true, UsedMin: new(767.0), LimitMin: new(1000.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.767),
 		}, "max")
 		if claudeMonthly.Label != "额外用量（本月）" || claudeMonthly.Value != "剩余 $2.33" ||
-			claudeMonthly.Detail != "已用 $7.67 / $10.00" || claudeMonthly.Used == nil || *claudeMonthly.Used != 0.767 {
+			claudeMonthly.Detail != "已用 $7.67 / $10.00（76.7%）" || claudeMonthly.Used == nil || *claudeMonthly.Used != 0.767 {
 			t.Fatalf("claude monthly = %+v", claudeMonthly)
 		}
 
@@ -103,6 +103,14 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 		}, "max")
 		if claudeNoLimit.Label != "额外用量（本月）" || claudeNoLimit.Value != "已用 $0.00" || claudeNoLimit.Detail != "无月度上限" || claudeNoLimit.Used != nil {
 			t.Fatalf("claude no limit = %+v", claudeNoLimit)
+		}
+
+		// 只有余额、没有副行说明但知道已用比例时，副行单独写已用百分比（连续浮点最多 2 位小数）。
+		claudeBalanceOnly := FormatExtra(coreapi.QuotaExtra{
+			Enabled: true, BalanceMin: new(4250.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.123456),
+		}, "max")
+		if claudeBalanceOnly.Value != "剩余 $42.50" || claudeBalanceOnly.Detail != "已用 12.35%" {
+			t.Fatalf("claude balance only = %+v", claudeBalanceOnly)
 		}
 	})
 
@@ -125,7 +133,7 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 		claude := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, UsedMin: new(700.0), LimitMin: new(2000.0), Currency: "USD", DecimalPlaces: &dp2,
 		}, "max")
-		if claude.Label != "Extra usage (this month)" || claude.Value != "$13.00 left" || claude.Detail != "Used $7.00 / $20.00" {
+		if claude.Label != "Extra usage (this month)" || claude.Value != "$13.00 left" || claude.Detail != "Used $7.00 / $20.00 (35%)" {
 			t.Fatalf("en claude = %+v", claude)
 		}
 	})

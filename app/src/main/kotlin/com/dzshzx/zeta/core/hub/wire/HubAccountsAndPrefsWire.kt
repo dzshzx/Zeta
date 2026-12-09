@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class QuotaWindowWire(
     val label: String? = null,
-    val percent: Double? = null,
+    val percent: String? = null,
     val used: Double? = null,
     val severity: String = "",
     val reset: String = "",
