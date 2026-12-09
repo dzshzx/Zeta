@@ -144,6 +144,12 @@
           ]
         }
       ],
+      "effort_menu": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
       "subagent_models": [
         {
           "value": "",
@@ -472,6 +478,13 @@
           ]
         }
       ],
+      "effort_menu": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "subagent_models": [
         {
           "value": "",
@@ -745,6 +758,14 @@
             "high"
           ]
         }
+      ],
+      "effort_menu": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
       ],
       "subagent_models": [
         {

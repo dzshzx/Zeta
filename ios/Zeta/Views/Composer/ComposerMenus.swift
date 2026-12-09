@@ -213,7 +213,7 @@ struct EffortMenu: View {
     let composer: ComposerState
 
     private var availableLevels: [String] {
-        composer.effortLevels ?? ConfigLabels.fallbackEffortLevels
+        composer.effortLevels ?? []
     }
 
     private var pickerLevels: [String] {

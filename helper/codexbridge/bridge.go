@@ -18,7 +18,6 @@ import (
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // RunOptions 是进程内启动 codex 桥接的完整配置，不依赖包级全局变量。
@@ -281,20 +280,7 @@ func fallbackModels() ([]map[string]any, string) {
 			"value":       m.Value,
 			"displayName": cmp.Or(m.Label, m.Value),
 		}
-		levels := info.Caps.EffortLevels
-		if len(levels) == 0 {
-			lower := strings.ToLower(m.Value)
-			for _, me := range info.ModelEfforts {
-				if strings.Contains(lower, strings.ToLower(me.Match)) && len(me.Levels) > 0 {
-					levels = me.Levels
-					break
-				}
-			}
-		}
-		if len(levels) == 0 && info.Caps.Effort != "" {
-			levels = sessionproto.FallbackEffortLevels
-		}
-		if len(levels) > 0 {
+		if levels := info.EffortLevelsFor(m.Value); len(levels) > 0 {
 			entry["supportsEffort"] = true
 			entry["supportedEffortLevels"] = levels
 		}

@@ -840,7 +840,7 @@ class ClaudeDefaultsTest {
                 emptyList<String>(),
                 assistantAllowedEfforts(h.deviceSettings, Harnesses.AGY, "gemini-4-neon"),
             )
-            // Codex 走中枢投影时按 FallbackEffortLevels 下发，不露出不支持的 max/ultra
+            // Codex 走中枢投影时按模型没声明档位时的规则下发，不露出不支持的 max/ultra
             val codexFallback =
                 h.deviceSettings.fetchEffortConfigOrNull(
                     Backends.LOCAL,

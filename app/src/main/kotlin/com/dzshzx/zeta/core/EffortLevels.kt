@@ -18,15 +18,9 @@ val EffortLevels: List<Pair<String, String>>
             "ultra" to Strings.coreEffortUltra(),
         )
 
-/** 没声明档位时整张拿来当菜单的几档（同核心的 FallbackEffortLevels）：[EffortLevels] 去掉 none，不思考只有模型声明了才列出来。 */
-val FallbackEffortLevels: List<Pair<String, String>>
-    get() = EffortLevels.filter { it.first != "none" }
-
-/** 指定工具 [harness] 的默认思考强度档位：工具描述下发了固定档位表时只列那些档位，否则回退 [FallbackEffortLevels]。 */
-fun defaultEffortLevels(harness: String): List<Pair<String, String>> {
-    val caps = Harnesses.desc(harness).caps.effortLevels
-    return if (caps.isEmpty()) FallbackEffortLevels else filterEffortLevels(caps)
-}
+/** 工具 [harness] 的工具级思考强度菜单（工具描述的 effortMenu，核心按工具算好），还不知道是哪个模型、或模型没声明档位时用。 */
+fun defaultEffortLevels(harness: String): List<Pair<String, String>> =
+    filterEffortLevels(Harnesses.desc(harness).effortMenu)
 
 /** 将档位值列表按顺序映射为「值 → 本地化显示名」选项，未收录的档位原样显示。 */
 fun effortChoices(levels: List<String>): List<Pair<String, String>> = levels.map {

@@ -73,7 +73,7 @@ import Testing
               {"name":"codex","names":{"title":"Codex"},
                "caps":{"auto_compact_limit":true,"skill_toggle":true,"subagent_effort":true,
                 "effort":"per_model","hook_toggle":"global","pages":["agy_plugins","agy_hooks"]},
-               "hook_events":["PreToolUse","Stop"]}
+               "hook_events":["PreToolUse","Stop"],"effort_menu":["low","medium","ultra"]}
             ]}
             """#
         let harnesses = try JSONDecoder().decode(HarnessesReply.self, from: Data(harnessJSON.utf8)).harnesses
@@ -85,6 +85,8 @@ import Testing
         #expect(codex.caps.autoCompactLimit)
         #expect(codex.caps.effortLevels.isEmpty)
         #expect(codex.hookEvents == ["PreToolUse", "Stop"])
+        #expect(codex.effortMenu == ["low", "medium", "ultra"])
+        #expect(claude.effortMenu.isEmpty)
 
         let hooksJSON = #"{"userPath":"/u/settings.json","disabled":true,"hooks":[]}"#
         let hooks = try JSONDecoder().decode(AgyHooksView.self, from: Data(hooksJSON.utf8))

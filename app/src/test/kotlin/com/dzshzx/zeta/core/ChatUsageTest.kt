@@ -184,12 +184,15 @@ class ChatUsageTest {
             listOf("none", "low", "medium", "high", "xhigh", "max", "ultra"),
             EffortLevels.map { it.first },
         )
-        // 没声明档位时的默认菜单不含 none（不思考只有模型声明了才列）
+        // 工具级思考强度菜单照打包的工具描述（核心按工具算好），不含 none（不思考只有模型声明了才列）
         assertEquals(
             listOf("low", "medium", "high", "xhigh", "max", "ultra"),
-            FallbackEffortLevels.map { it.first },
+            defaultEffortLevels(Harnesses.CODEX).map { it.first },
         )
-        assertEquals(FallbackEffortLevels, defaultEffortLevels(Harnesses.CODEX))
+        assertEquals(
+            listOf("low", "medium", "high", "xhigh", "max"),
+            defaultEffortLevels(Harnesses.CLAUDE).map { it.first },
+        )
         assertEquals(
             listOf("none", "medium", "ultra"),
             filterEffortLevels(listOf("ultra", "medium", "none")).map { it.first },

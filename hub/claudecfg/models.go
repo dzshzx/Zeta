@@ -78,7 +78,7 @@ func buildStandaloneEffort(info sessionproto.HarnessInfo, models []chat.ModelCho
 	); ok {
 		levels = chat.NormalizeEffortLevels(m.EffortLevels)
 	} else {
-		levels = chat.FallbackEffortLevels(info, model)
+		levels = info.EffortLevelsFor(model)
 	}
 	if len(levels) == 0 {
 		// 明确不支持思考强度的模型：未配置时隐藏，已配置旧值时仅展示该值并允许清回默认
@@ -100,10 +100,7 @@ type effortModelAgg struct {
 }
 
 func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) []EffortRow {
-	defaultLevels := chat.NormalizeEffortLevels(info.Caps.EffortLevels)
-	if len(defaultLevels) == 0 {
-		defaultLevels = slices.Clone(sessionproto.FallbackEffortLevels)
-	}
+	defaultLevels := info.EffortLevelsFor("")
 	configured := make(map[string]string, len(defaults.Efforts))
 	for _, e := range defaults.Efforts {
 		if e.Model != "" {
@@ -138,7 +135,7 @@ func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models [
 			Model:  e.Model,
 			Title:  cmp.Or(chat.ReadableModel(e.Model), e.Model),
 			Value:  e.Level,
-			Levels: nonNilStrings(chat.FallbackEffortLevels(info, e.Model)),
+			Levels: nonNilStrings(info.EffortLevelsFor(e.Model)),
 		})
 	}
 
@@ -190,7 +187,7 @@ func resolveAggEffortLevels(info sessionproto.HarnessInfo, agg effortModelAgg) [
 	if agg.hasDeny {
 		return []string{}
 	}
-	return chat.FallbackEffortLevels(info, agg.id)
+	return info.EffortLevelsFor(agg.id)
 }
 
 func effortModelTitle(m chat.ModelChoice, source string) string {

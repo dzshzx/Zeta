@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.FallbackEffortLevels
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
@@ -453,15 +452,9 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；工具描述下发了固定档位时只列那些档位，否则回退 [FallbackEffortLevels]。 */
-private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> = buildList {
-    add("" to Strings.setupAgentsEffortFollow())
-    if (desc.caps.effortLevels.isEmpty()) {
-        addAll(FallbackEffortLevels)
-    } else {
-        addAll(effortChoices(desc.caps.effortLevels))
-    }
-}
+/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度；再是工具描述里的工具级思考强度菜单（effortMenu）。 */
+private fun effortOptions(desc: HarnessDesc): List<Pair<String, String>> =
+    listOf("" to Strings.setupAgentsEffortFollow()) + effortChoices(desc.effortMenu)
 
 /** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
@@ -492,7 +485,7 @@ private fun AgentModelGroup(
         if (desc.caps.subagentEffort) {
             item(key = "effort") {
                 val lang = UiLanguage.current
-                val efforts = remember(desc.caps.effortLevels, lang) { effortOptions(desc) }
+                val efforts = remember(desc.effortMenu, lang) { effortOptions(desc) }
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
                     baseOptions = efforts,

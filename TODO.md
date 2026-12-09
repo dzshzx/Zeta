@@ -32,7 +32,6 @@
 
 ### 跨端界面、侧栏与交互
 
-- [ ] **工具没声明思考强度档位时的回退菜单改由中枢按工具与模型算好下发，删掉三端各自的回退清单与对缺档位的再兜底（现为 Android、iOS、桌面各写一份，规则各自实现）。**（起点 `hub/chat/models.go` 的 `FallbackEffortLevels`）
 - [ ] **设备页工具列表的 CLI 版本与「版本 · 额度」摘要收进中枢按设备与工具缓存，三端只渲染（现为 Android、桌面各读各拼，iOS 只显示额度）。**（起点 `hub/harnesses.go`）
 - [ ] **Android 设备页按那台设备下发的工具描述列工具（现按编进包的 `Harnesses.DISPLAY` 列，那台的 Zeta 服务较旧时会多列它不认的工具，桌面版和 iOS 已按设备列）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/HostSettingsScreen.kt`）
 - [ ] **iOS 设备页补「这台设备」一组，把闲置超时从各工具的配置页挪过来（同手机版、桌面版）。**（起点 `ios/Zeta/Views/Settings/DeviceSettingsView.swift`）
@@ -49,7 +48,8 @@
 - [ ] **由中枢精确推送后台扩展状态变更，消除 Android 端盲刷与延迟兜底。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **三端侧栏与后台任务文案表收敛。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **默认配置写入统一经中枢返回最新 `EffortConfig` 投影，移除 `claudecfg.effort` 与移动端二次同步状态机。**（起点 `hub/mobile/claudecfg.go`）
-- [ ] **工具能力描述符补齐子代理思考强度允许档位，消除三端按全集 6 档盲回退。**（起点 `helper/sessionproto/harness.go`）
+- [ ] **Android 助手设置的思考强度改为只认中枢 `BuildEffortConfig` 投影，删掉投影未到时按自己的规则推算的回退（现不看 `model_efforts`，换模型时据此清掉已选档位）。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/AssistantSettings.kt` 的 `assistantAllowedEfforts`）
+- [ ] **核实 Codex 子代理实际接受的思考强度档位并写进工具描述（现在工具级菜单 `effort_menu` 按全集给 6 档，含 max、ultra）。**（起点 `helper/harnessdef/info.go`）
 
 ### 安全、配置与远端连接
 

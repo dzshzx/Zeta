@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -272,12 +271,9 @@ func agentDraftEqual(a, b agentDraft) bool {
 		a.allTools == b.allTools && slices.Equal(a.tools(), b.tools())
 }
 
-// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档；
-// 工具采用 per_model 分档导致描述的 effort_levels 为空时，回退到没声明档位时的默认几档（sessionproto.FallbackEffortLevels，不含 none）。
+// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），
+// 再是工具描述里的工具级思考强度菜单（HarnessInfo.EffortMenu，核心按工具算好）。
 func agentEfforts(levels []string) []Option {
-	if len(levels) == 0 {
-		levels = sessionproto.FallbackEffortLevels
-	}
 	out := []Option{{"", locales.ClaudecfgAgentEffortFollow}}
 	for _, v := range levels {
 		out = append(out, Option{v, func() string { return EffortLabel(v) }})
@@ -296,7 +292,7 @@ func (p *Page) agentModelSection(c *ui.Context) {
 		})
 		if h := p.harness(); h.Caps.SubagentEffort {
 			item(l, locales.ClaudecfgAgentEffort(), "", func() {
-				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(h.Caps.EffortLevels), &d.effort, func(a, b string) bool { return a == b }, saving)
+				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(h.EffortMenu), &d.effort, func(a, b string) bool { return a == b }, saving)
 			})
 		}
 	})

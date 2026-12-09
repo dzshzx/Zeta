@@ -291,7 +291,7 @@ private fun ConversationInput(
                     effort = conversation.effort,
                     applied = conversation.appliedEffort,
                     enabled = !conversation.loadingHistory,
-                    allowed = conversation.effortLevels,
+                    allowed = conversation.effortLevels.orEmpty(),
                     onChange = conversation::chooseEffort,
                 )
                 UsageButton(conversation.usage, onClick = flow::openUsage)

@@ -24,7 +24,7 @@ type Option struct {
 func fixed(s string) func() string { return func() string { return s } }
 
 // EffortLevels 是认得的思考强度档位与说法，从低到高（同 sessionproto.KnownEffortLevels）：按允许的档位过滤着用；
-// 没声明档位时的默认几档是 sessionproto.FallbackEffortLevels。
+// 还不知道是哪个模型时的几档是工具描述里的 EffortMenu。
 var EffortLevels = []Option{
 	{"none", locales.ClaudecfgEffortNone}, {"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
 	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},

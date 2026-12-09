@@ -51,6 +51,8 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var tools: [Tool] = []
     /// 钩子页支持的生命周期事件清单，按界面选择顺序；不支持钩子页时为空
     @Zeroed var hookEvents: [String] = []
+    /// 工具级的思考强度菜单：还不知道是哪个模型、或模型没声明档位时列的几档（核心按工具算好下发，同 HarnessInfo.EffortMenu）
+    @Zeroed var effortMenu: [String] = []
 
     static let loginCodeOrURL = "code_or_url"
     static let effortFixed = "fixed"
@@ -230,6 +232,7 @@ extension HarnessInfo {
         case sandboxModes = "sandbox_modes"
         case subagentModels = "subagent_models"
         case hookEvents = "hook_events"
+        case effortMenu = "effort_menu"
     }
 }
 

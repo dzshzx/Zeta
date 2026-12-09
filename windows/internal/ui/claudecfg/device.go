@@ -565,7 +565,7 @@ func (p *Page) effortPage(c *ui.Context) {
 			}
 			ec := p.effortConfig(*p.defaults)
 			followLabel := locales.ClaudecfgEffortFollow(p.harness().Names.Title)
-			defaultLevels := p.harness().Caps.EffortLevels
+			defaultLevels := p.harness().EffortMenu
 			defaultLabels := effortMenuLabels(followLabel, defaultLevels)
 			for _, row := range ec.Rows {
 				title := row.Title

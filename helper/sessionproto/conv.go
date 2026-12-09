@@ -2,6 +2,7 @@ package sessionproto
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -11,7 +12,7 @@ import (
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
 // KnownEffortLevels 是所有工具认得的全部思考强度档位（含 Antigravity CLI 的 none 与 Codex 的 ultra），从低到高：
-// 认档位、按它排序和过滤工具声明的档位都用这份。工具没声明档位时给的菜单用 FallbackEffortLevels。
+// 认档位、按它排序和过滤工具声明的档位都用这份。模型没声明档位时的菜单见 HarnessInfo.EffortLevelsFor。
 var KnownEffortLevels = []string{"none", "low", "medium", "high", "xhigh", "max", "ultra"}
 
 // FallbackEffortLevels 是工具没声明档位时整张拿来当菜单的几档，从低到高：KnownEffortLevels 去掉 none。
@@ -65,3 +66,27 @@ const (
 	SubagentWaiting    = "waiting"
 	SubagentUnfinished = "unfinished"
 )
+
+// EffortLevelsFor 是工具 h 下的模型 model 没声明档位时的几档，从低到高，从 FallbackEffortLevels 里挑（不给 none），没有时是非 nil 空切片：
+// 不能设思考强度（Caps.Effort 为空）时为空；ModelEfforts 里第一条 Match 被 model 包含（不分大小写）的限定只有那几档，空 Match 是这种工具的兜底；
+// 都对不上时固定分档（EffortFixed）的只认 Caps.EffortLevels，别的给整张 FallbackEffortLevels。model 为空时就是工具级的菜单（EffortMenu）。
+// Orchestrator 预设不能调思考强度，也为空。
+func (h HarnessInfo) EffortLevelsFor(model string) []string {
+	out := []string{}
+	if h.Caps.Effort == "" || IsOrchestratorModel(model) {
+		return out
+	}
+	allowed := FallbackEffortLevels
+	m := strings.ToLower(strings.TrimSpace(model))
+	if i := slices.IndexFunc(h.ModelEfforts, func(e HarnessModelEffort) bool { return strings.Contains(m, strings.ToLower(e.Match)) }); i >= 0 {
+		allowed = h.ModelEfforts[i].Levels
+	} else if h.Caps.Effort == EffortFixed && len(h.Caps.EffortLevels) > 0 {
+		allowed = h.Caps.EffortLevels
+	}
+	for _, lv := range FallbackEffortLevels {
+		if slices.Contains(allowed, lv) {
+			out = append(out, lv)
+		}
+	}
+	return out
+}

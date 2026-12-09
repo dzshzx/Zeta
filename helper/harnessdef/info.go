@@ -52,7 +52,7 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		modeOption("dontAsk", locales.M("harnessModeDontAsk"), sessionproto.RiskSafe),
 		modeOption("bypassPermissions", locales.M("harnessModeBypass"), sessionproto.RiskDanger),
 	}
-	return sessionproto.HarnessInfo{
+	return withEffortMenu(sessionproto.HarnessInfo{
 		Name:  c.Name(),
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Claude", CLI: "Claude Code", Command: "claude", Site: "claude.ai"},
 		Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md",
@@ -73,7 +73,7 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			fixed("haiku", "Haiku"), fixed("fable", "Fable")),
 		Tools:      infoTools(c.Tools()),
 		HookEvents: sessionproto.ClaudeHookEvents,
-	}
+	})
 })
 
 // Info 同 claude.Info。
@@ -98,7 +98,7 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		option(AgyReviewAgent, locales.M("harnessAgyReviewAgent")),
 		option(AgyReviewProceed, locales.M("harnessAgyReviewProceed")),
 	}
-	return sessionproto.HarnessInfo{
+	return withEffortMenu(sessionproto.HarnessInfo{
 		Name:  a.Name(),
 		Names: sessionproto.HarnessNames{Title: a.DisplayName(), Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy", Provider: "Google"},
 		Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", InstructionsAlt: "GEMINI.md", GlobalRules: "~/.gemini/config/rules/AGENTS.md",
@@ -121,7 +121,7 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			fixed("pro", "Pro")),
 		Tools:      infoTools(a.Tools()),
 		HookEvents: sessionproto.AgyHookEvents,
-	}
+	})
 })
 
 // Antigravity 的默认工具放行（settings.json 的 toolPermission）取值，描述里的 ToolPermissionOptions 按配置页的顺序列它们。
@@ -170,7 +170,7 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		option(CodexCompactScopeTotal, locales.M("harnessCodexCompactScopeTotal")),
 		option(CodexCompactScopeBodyAfterPrefix, locales.M("harnessCodexCompactScopeBodyAfterPrefix")),
 	}
-	return sessionproto.HarnessInfo{
+	return withEffortMenu(sessionproto.HarnessInfo{
 		Name:  c.Name(),
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Codex", CLI: "Codex CLI", Command: "codex", Provider: "OpenAI"},
 		Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.codex/AGENTS.md",
@@ -198,8 +198,14 @@ var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 			fixed("gpt-5.3-codex", "GPT-5.3 Codex")),
 		Tools:      infoTools(c.Tools()),
 		HookEvents: sessionproto.CodexHookEvents,
-	}
+	})
 })
+
+// withEffortMenu 填上按描述算出的工具级思考强度菜单（HarnessInfo.EffortMenu）；三种工具的描述在只算一次的 OnceValue 里经它交出去。
+func withEffortMenu(info sessionproto.HarnessInfo) sessionproto.HarnessInfo {
+	info.EffortMenu = info.EffortLevelsFor("")
+	return info
+}
 
 // Infos 是全部工具的描述：system.harnesses 的结果，也是中枢编进去的那份（harnesses.json，手机版打进包里）。按界面名
 // （源语言的 Names.Title，不分大小写）字母序排，三端列工具都照这个先后，规则只在这里；All 的先后另有用处（谁先认领钩子

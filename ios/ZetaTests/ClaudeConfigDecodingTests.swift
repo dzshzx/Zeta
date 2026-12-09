@@ -115,10 +115,9 @@ struct ClaudeConfigDecodingTests {
         }
     }
 
-    /// 认得的思考强度含 none（排在 low 前，有自己的说法）；没声明档位时的默认菜单不含它。
-    @Test func effortLevelsKnowNoneButFallbackOmitsIt() {
+    /// 认得的思考强度含 none（排在 low 前，有自己的说法）。
+    @Test func effortLevelsKnowNone() {
         #expect(ConfigLabels.effortLevels == ["none", "low", "medium", "high", "xhigh", "max", "ultra"])
-        #expect(ConfigLabels.fallbackEffortLevels == ["low", "medium", "high", "xhigh", "max", "ultra"])
         #expect(["不思考", "None"].contains(ConfigLabels.effort("none")))
     }
 }
