@@ -181,11 +181,7 @@ func (c *Conversation) keepChoice(field **string, value *string) {
 
 // SetOptions 改起进程用的设置，下次起进程时生效；重连后重新打开时也用它。
 func (c *Conversation) SetOptions(ctx context.Context, o coreapi.Options) error {
-	c.mu.Lock()
-	c.spec.Options = o
-	c.optSeq++
-	c.mu.Unlock()
-	return c.FlushOptions(ctx)
+	return c.applyOptions(ctx, func(cur *coreapi.Options) { *cur = o })
 }
 
 // Prepare 只起好 Claude Code 进程、不发消息（conv.prepare；打 / 时、设置要设备的模型清单时）：起好后斜杠命令和模型清单随 conv.state 推来。

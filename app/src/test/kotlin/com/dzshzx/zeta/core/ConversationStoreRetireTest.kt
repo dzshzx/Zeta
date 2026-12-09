@@ -86,9 +86,8 @@ class ConversationStoreRetireTest {
                 .idleFor(Duration.ofMillis(ConversationStore.RETIRE_DELAY_MS + 1_000L))
             assertTrue(first in store.parkedConversations)
 
-            // 关闭 watchLive 并经 onPendingChanged 触发回收：到点后自动移出 parked
+            // 关闭 watchLive 后自动触发延迟回收（无需额外事件），到点后自动移出 parked
             first.watchLive(false)
-            store.onPendingChanged(first)
             shadowOf(Looper.getMainLooper())
                 .idleFor(Duration.ofMillis(ConversationStore.RETIRE_DELAY_MS + 1_000L))
             assertFalse(first in store.parkedConversations)

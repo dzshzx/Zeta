@@ -27,37 +27,42 @@ func (h *Hub) effectiveAway() bool { return h.away.Load() && !h.bgWatching }
 
 // SetAway 设界面在不在眼前。主线程上调用。
 func (h *Hub) SetAway(away bool) {
-	if h.away.Load() == away {
-		return
-	}
-	wasEffective := h.effectiveAway()
-	h.away.Store(away)
-	h.Refresh()
-	h.closeIdleConnsIfAway()
-	if h.effectiveAway() != wasEffective {
-		h.syncConvAway()
-	}
+	h.SetPresence(away, nil, nil)
 }
 
 // SetSilent 设设备是否处于息屏静默态：同步所有活跃对话的 silent 选项，并在非登录态下暂停或恢复额度订阅。主线程上调用。
 func (h *Hub) SetSilent(silent bool) {
-	if h.silent.Load() == silent {
-		return
-	}
-	h.silent.Store(silent)
-	h.syncConvAway()
-	h.syncQuotaWatch()
+	h.SetPresence(h.away.Load(), nil, &silent)
 }
 
 // SetBackgroundWatching 设当前是否有悬浮胶囊/数字助理正在后台观看对话（away.watching 为真）。主线程上调用。
 func (h *Hub) SetBackgroundWatching(watching bool) {
-	if h.bgWatching == watching {
-		return
-	}
+	h.SetPresence(h.away.Load(), &watching, nil)
+}
+
+// SetPresence 一次性合并更新 away、watching（可选）与 silent（可选），只执行一次连接/选项/额度同步。主线程上调用。
+func (h *Hub) SetPresence(away bool, watching, silent *bool) {
+	wasAway := h.away.Load()
 	wasEffective := h.effectiveAway()
-	h.bgWatching = watching
-	if h.effectiveAway() != wasEffective {
+	wasSilent := h.silent.Load()
+
+	if watching != nil {
+		h.bgWatching = *watching
+	}
+	if silent != nil {
+		h.silent.Store(*silent)
+	}
+	h.away.Store(away)
+
+	if away != wasAway {
+		h.Refresh()
+		h.closeIdleConnsIfAway()
+	}
+	if h.effectiveAway() != wasEffective || h.silent.Load() != wasSilent {
 		h.syncConvAway()
+	}
+	if h.silent.Load() != wasSilent {
+		h.syncQuotaWatch()
 	}
 }
 
@@ -109,11 +114,10 @@ func (h *Hub) syncConnQuotaWatch(c *chatConn) {
 	if c == nil {
 		return
 	}
-	want := !h.silent.Load() || c.loginActive.Load() > 0
 	h.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 		defer cancel()
-		c.syncQuotaWatch(ctx, want)
+		c.syncQuotaWatch(ctx, func() bool { return !h.Silent() || c.loginActive.Load() > 0 })
 	})
 }
 

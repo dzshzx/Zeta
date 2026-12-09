@@ -671,18 +671,24 @@ func (c *chatConn) resetQuotaWatched() {
 	c.quotaMu.Unlock()
 }
 
-func (c *chatConn) syncQuotaWatch(ctx context.Context, want bool) {
+func (c *chatConn) syncQuotaWatch(ctx context.Context, wantFn func() bool) {
 	c.quotaMu.Lock()
 	defer c.quotaMu.Unlock()
-	if c.quotaWatched == want {
-		return
-	}
 	api := coreapi.New(c)
-	// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
-	for _, info := range builtinHarnesses {
-		_ = api.WithHarness(info.Name).WatchQuota(ctx, want)
+	for {
+		want := wantFn()
+		if c.quotaWatched == want {
+			return
+		}
+		// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
+		for _, info := range builtinHarnesses {
+			_ = api.WithHarness(info.Name).WatchQuota(ctx, want)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		c.quotaWatched = want
 	}
-	c.quotaWatched = want
 }
 
 func (c *chatConn) handleConnected(h *Hub) {
@@ -731,11 +737,9 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	if ctx.Err() != nil || !c.isCurrentGen(gen) {
 		return
 	}
-	if !h.Silent() || c.loginActive.Load() > 0 {
-		qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
-		defer qcancel()
-		c.syncQuotaWatch(qctx, true)
-	}
+	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
+	defer qcancel()
+	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() || c.loginActive.Load() > 0 })
 }
 
 // reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。

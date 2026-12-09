@@ -64,39 +64,27 @@ internal constructor(
 
     fun refresh() = submitRpc("refresh")
 
-    @Volatile private var silentState: Boolean = false
+    @Volatile private var silentState: Boolean? = null
 
-    fun setAway(away: Boolean) {
-        if (away && runtime.binding.running == null) return
-        if (runtime.closed.get()) return
-        runtime.executeOnControl {
-            if (runtime.closed.get()) return@executeOnControl
-            val client = runtime.ensureReadyClient("sessions") ?: return@executeOnControl
-            val watching = isWatchingLive()
-            runCatching { client.setAway(away = away, watching = watching, silent = silentState) }
-                .onFailure { err ->
-                    handleRpcFailure(
-                        client,
-                        "away",
-                        err,
-                        notifyOnError = false,
-                        resyncOnError = false,
-                    )
-                }
-        }
-    }
+    fun setAway(away: Boolean) =
+        sendPresence(away = away, silent = silentState, startIfStopped = !away)
 
     fun setSilent(silent: Boolean) {
         silentState = silent
+        sendPresence(away = !isForeground(), silent = silent, startIfStopped = false)
+    }
+
+    private fun sendPresence(away: Boolean, silent: Boolean?, startIfStopped: Boolean) {
+        if (!startIfStopped && runtime.binding.running == null) return
         if (runtime.closed.get()) return
-        if (runtime.binding.running == null) return
         runtime.executeOnControl {
             if (runtime.closed.get()) return@executeOnControl
-            val client = runtime.binding.running ?: return@executeOnControl
+            val client =
+                if (startIfStopped) runtime.ensureReadyClient("sessions")
+                else runtime.binding.running
+            if (client == null) return@executeOnControl
             val watching = isWatchingLive()
-            runCatching {
-                client.setAway(away = !isForeground(), watching = watching, silent = silent)
-            }
+            runCatching { client.setAway(away = away, watching = watching, silent = silent) }
                 .onFailure { err ->
                     handleRpcFailure(
                         client,
