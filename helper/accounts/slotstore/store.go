@@ -398,25 +398,29 @@ func (s *Store) metaDefaults(authMode string) (display, plan string) {
 
 func (s *Store) makeAccount(name string, meta SavedMeta, plan string, current, parked bool) accounts.Account {
 	defDisplay, defPlan := s.metaDefaults(meta.AuthMode)
-	plan = cmp.Or(plan, defPlan)
+	plan, code := s.resolvePlan(plan, defPlan)
 	return accounts.Account{
 		Name:         name,
 		Email:        meta.Email,
 		DisplayName:  cmp.Or(meta.DisplayName, defDisplay),
 		Subscription: s.spec.Subscription,
 		Plan:         plan,
-		PlanCode:     s.planCode(plan),
+		PlanCode:     code,
 		Current:      current,
 		Parked:       parked,
 	}
 }
 
-// planCode 是套餐名 plan 的种类码：是占位的 DefaultPlan 时为 accounts.PlanUnknown。
-func (s *Store) planCode(plan string) string {
-	if plan == s.spec.DefaultPlan {
-		return accounts.PlanUnknown
+// resolvePlan 定下账号的套餐名与种类码：存过的套餐名 plan 不为空就用它；否则用兜底名 def（登录方式自带的，如
+// API Key），兜底名是占位的 DefaultPlan 时还不知道套餐，种类码为 accounts.PlanUnknown。
+func (s *Store) resolvePlan(plan, def string) (string, string) {
+	if plan != "" {
+		return plan, ""
 	}
-	return ""
+	if def == s.spec.DefaultPlan {
+		return def, accounts.PlanUnknown
+	}
+	return def, ""
 }
 
 type stateSnapshot struct {
@@ -539,14 +543,14 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 			cur = &live
 		} else {
 			defDisplay, defPlan := s.metaDefaults(activeInfo.AuthMode)
-			plan = cmp.Or(plan, activeInfo.DefaultPlan, defPlan)
+			plan, code := s.resolvePlan(plan, cmp.Or(activeInfo.DefaultPlan, defPlan))
 			live := accounts.Account{
 				Name:         "",
 				Email:        activeEmail,
 				DisplayName:  cmp.Or(activeInfo.DisplayName, defDisplay),
 				Subscription: s.spec.Subscription,
 				Plan:         plan,
-				PlanCode:     s.planCode(plan),
+				PlanCode:     code,
 				Current:      true,
 			}
 			cur = &live

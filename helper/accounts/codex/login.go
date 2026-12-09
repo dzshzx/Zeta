@@ -155,20 +155,22 @@ func (f *LoginFlow) loginAPIKey(ctx context.Context, h *Host, apiKey string) (ma
 	if err != nil {
 		return nil, err
 	}
+	// 存档了在用的号之后失败：恢复它，并照 Flow 自己的中止一样通知（推额度）
+	abort := func(err error) (map[string]string, error) {
+		h.RestorePendingLogin()
+		f.flow.Aborted()
+		return nil, err
+	}
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := APIKeyLoginCommandFunc(runCtx, h.Home)
 	cmd.Stdin = strings.NewReader(apiKey + "\n")
 	if err := cmd.Run(); err != nil {
-		h.RestorePendingLogin()
-		f.flow.Aborted()
-		return nil, locales.Err("errLoginRejected")
+		return abort(locales.Err("errLoginRejected"))
 	}
 	saved, err := h.FinishLogin(ctx, name)
 	if err != nil {
-		h.RestorePendingLogin()
-		f.flow.Aborted()
-		return nil, err
+		return abort(err)
 	}
 	f.flow.Record(saved, before)
 	return map[string]string{"name": saved}, nil

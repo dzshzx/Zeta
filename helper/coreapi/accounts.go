@@ -59,12 +59,9 @@ func (a Account) Title() string {
 	return a.Name
 }
 
-// PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
-func (a Account) PlanLabel() string { return planLabel(a.Plan, a.Subscription) }
-
-// PlanLabelIn 是套餐名用界面语言 locale 说出来的文字：有种类码（套餐未知）时按它说，否则同 PlanLabel。
+// PlanLabelIn 是套餐名用界面语言 locale 说出来的文字，见 PlanText。
 func (a Account) PlanLabelIn(locale string) string {
-	return locales.Msg{Key: a.PlanCode}.InOr(locale, a.PlanLabel())
+	return PlanText(locale, a.PlanCode, a.Plan, a.Subscription)
 }
 
 // Expired 报告这个号在 now 时只能重新登录：Claude Code 结束了它的登录（LoginEnded），或续期凭证过了期。两种对用户是一回事，
@@ -73,7 +70,12 @@ func (a Account) Expired(now time.Time) bool {
 	return a.LoginEnded || (a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli())
 }
 
-// planLabel 是套餐的显示名：展示名 plan 不为空就用它，否则把订阅类型（pro、max…）首字符大写。
+// PlanText 是套餐名用界面语言 locale 说出来的文字：有种类码 code（planUnknown：还不知道套餐）时按它说；
+// 否则展示名 plan 不为空就用它，再否则把订阅类型（pro、max…）首字符大写。各端显示套餐名都经它。
+func PlanText(locale, code, plan, subscription string) string {
+	return locales.Msg{Key: code}.InOr(locale, planLabel(plan, subscription))
+}
+
 func planLabel(plan, subscription string) string {
 	if plan = strings.TrimSpace(plan); plan != "" {
 		return plan
@@ -339,12 +341,9 @@ type QuotaExtra struct {
 	DecimalPlaces *int     `json:"decimalPlaces,omitempty"`
 }
 
-// PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
-func (s QuotaSnapshot) PlanLabel() string { return planLabel(s.Plan, s.Subscription) }
-
 // PlanLabelIn 同 Account.PlanLabelIn。
 func (s QuotaSnapshot) PlanLabelIn(locale string) string {
-	return locales.Msg{Key: s.PlanCode}.InOr(locale, s.PlanLabel())
+	return PlanText(locale, s.PlanCode, s.Plan, s.Subscription)
 }
 
 // QuotaSnapshot 是一个账号的订阅额度（quota.* 结果里的 snapshot，同 helper/accounts 的 Snapshot）。

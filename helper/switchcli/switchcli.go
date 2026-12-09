@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/claudeswitch/account"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -514,8 +515,8 @@ func accountSummary(a accounts.Account) string {
 	if title := a.Title(); title != "" && title != a.Name {
 		parts = append(parts, title)
 	}
-	// 终端里的话都是中文；还不知道套餐时说「套餐未知」，不报占位名
-	if plan := (locales.Msg{Key: a.PlanCode}).InOr("zh-Hans", cmp.Or(a.Plan, a.Subscription)); plan != "" {
+	// 终端里的话都是中文；套餐名的说法同各端界面（还不知道套餐时说「套餐未知」）
+	if plan := coreapi.PlanText("zh-Hans", a.PlanCode, a.Plan, a.Subscription); plan != "" {
 		parts = append(parts, plan)
 	}
 	if len(parts) == 0 {
