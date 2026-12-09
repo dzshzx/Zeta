@@ -118,7 +118,12 @@ class HubConversationBridgeTest {
             events += RecordedTurnEvent("ending", conversation, conversation.busy, text = text)
         }
 
-        override fun turnFinished(conversation: Conversation, stopped: Boolean, text: String) {
+        override fun turnFinished(
+            conversation: Conversation,
+            stopped: Boolean,
+            text: String,
+            preview: String,
+        ) {
             events += RecordedTurnEvent("finished", conversation, conversation.busy, stopped, text)
         }
 

@@ -44,6 +44,7 @@ internal sealed interface CompletedNoticeAction {
         val key: String,
         val title: String,
         val text: String,
+        val bigText: String? = null,
         val silent: Boolean,
     ) : CompletedNoticeAction
 }
@@ -128,14 +129,17 @@ internal class FocusCoordinator {
         quiet: Boolean,
         showedResultCard: Boolean,
         text: String,
+        preview: String = "",
     ): CompletedNoticeAction {
         val stillActive = conversationActive || isActive(snapshot)
         if (!stopped && !quiet && !stillActive) {
             completedKey = conversationKey
+            val trimmed = preview.trim()
             return CompletedNoticeAction.Post(
                 key = conversationKey,
                 title = title.ifBlank { "Zeta" },
-                text = text,
+                text = trimmed.ifEmpty { text },
+                bigText = trimmed.ifEmpty { null },
                 silent = showedResultCard,
             )
         }

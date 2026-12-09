@@ -17,6 +17,10 @@ type Activity struct {
 	Tasks int `json:"tasks,omitempty"`
 	// TurnEnd 是最后一轮结束的时刻（Unix 毫秒），客户端拿它算「不在眼前时答完了一轮、还没看」；这个核心里还没结束过一轮时为 0
 	TurnEnd int64 `json:"turn_end,omitempty"`
+	// TurnOutcome 是最后一轮结束的结局（done、stopped、failed、interrupted）；还没结束过一轮时为空
+	TurnOutcome string `json:"turn_outcome,omitempty"`
+	// TurnPreview 是最后一轮回答（或失败提示）的纯文本开头预览，用于后台完成通知
+	TurnPreview string `json:"turn_preview,omitempty"`
 }
 
 // activeBackgroundCount 返回按 AgentID 去重后的当前活跃后台计数（非代理任务 + 去重后的在跑代理集合）。
@@ -95,7 +99,12 @@ func (c *Conversation) isKnownAgentID(id string) bool {
 
 func (c *Conversation) activity() Activity {
 	n := c.activeBackgroundCount()
-	a := Activity{Tasks: n, TurnEnd: c.turnEnd}
+	a := Activity{
+		Tasks:       n,
+		TurnEnd:     c.turnEnd,
+		TurnOutcome: c.turnOutcome,
+		TurnPreview: c.turnPreview,
+	}
 	switch {
 	case len(c.prompts) > 0:
 		a.State = "waiting"

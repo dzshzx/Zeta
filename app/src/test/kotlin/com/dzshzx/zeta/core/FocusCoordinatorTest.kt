@@ -489,6 +489,57 @@ class FocusCoordinatorTest {
     }
 
     @Test
+    fun completedNoticePrefersPreviewOverFallbackText() {
+        val coordinator = FocusCoordinator()
+        val idleSnapshot = FocusSnapshot(conversations = listOf(conv(active = false, busy = false)))
+        val withPreview =
+            coordinator.onTurnFinished(
+                snapshot = idleSnapshot,
+                conversationKey = "c1",
+                title = "修复提醒文案",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "已完成",
+                preview = "  已把完成通知改为展示本轮回复开头  ",
+            )
+        assertEquals(
+            CompletedNoticeAction.Post(
+                key = "c1",
+                title = "修复提醒文案",
+                text = "已把完成通知改为展示本轮回复开头",
+                bigText = "已把完成通知改为展示本轮回复开头",
+                silent = false,
+            ),
+            withPreview,
+        )
+
+        val fallback =
+            coordinator.onTurnFinished(
+                snapshot = idleSnapshot,
+                conversationKey = "c1",
+                title = "修复提醒文案",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "发生错误",
+                preview = "   ",
+            )
+        assertEquals(
+            CompletedNoticeAction.Post(
+                key = "c1",
+                title = "修复提醒文案",
+                text = "发生错误",
+                bigText = null,
+                silent = false,
+            ),
+            fallback,
+        )
+    }
+
+    @Test
     fun waitingRingDeduplicationIsPerCoordinatorInstance() {
         val coordinator = FocusCoordinator()
         val prompt = questionPrompt("req-1")

@@ -1388,6 +1388,7 @@ internal constructor(
         conv.applyHubTurnFinished(
             stopped = event.stopped,
             text = turnEventText(event),
+            preview = event.preview,
             answer = event.answer,
             seq = event.seq,
         )

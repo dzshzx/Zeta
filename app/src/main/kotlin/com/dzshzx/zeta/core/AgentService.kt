@@ -90,6 +90,7 @@ internal object Notifier {
         key: String,
         title: String,
         text: String,
+        bigText: String? = null,
         silent: Boolean = false,
     ) =
         post(
@@ -99,6 +100,7 @@ internal object Notifier {
             title = title,
             text = text,
             open = conversationOpen(context, key),
+            bigText = bigText,
             silent = silent,
         )
 

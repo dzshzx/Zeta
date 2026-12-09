@@ -141,6 +141,8 @@ type Conversation struct {
 	idleFrom       time.Time       // 没人拿着、又闲着的起点；不是这样时为零
 
 	turnEnd         int64    // 最后一轮结束的时刻（Unix 毫秒）
+	turnOutcome     string   // 最后一轮结束的结局（done、stopped、failed、interrupted）
+	turnPreview     string   // 最后一轮回复（或出错提示）的纯文本预览，供系统通知使用
 	reported        Activity // 上次报给对话表的忙闲（conv.activity）
 	reportedSession string
 

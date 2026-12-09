@@ -395,7 +395,7 @@ func TestReconnectAndNotify(t *testing.T) {
 	f.newChat(t)
 	f.win.front = false
 	f.replay("turn")
-	if len(f.win.notes) != 1 || f.win.notes[0] != "假 Claude 起的标题：已完成" {
+	if len(f.win.notes) != 1 || f.win.notes[0] != "假 Claude 起的标题：你好，我是按剧本回话的假 Claude" {
 		t.Fatalf("通知：%v", f.win.notes)
 	}
 	f.link().Drop("连接断了：EOF")

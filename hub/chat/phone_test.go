@@ -3,6 +3,8 @@ package chat
 import (
 	"context"
 	"testing"
+
+	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
 func TestTurnFinishClearsBusyAfterTurnEnding(t *testing.T) {
@@ -53,5 +55,21 @@ func TestTurnFinishClearsBusyAfterTurnEnding(t *testing.T) {
 	}
 	if closedKey != "c1" || closedSession != "s1" {
 		t.Fatalf("OnClose got key=%q session=%q", closedKey, closedSession)
+	}
+}
+
+func TestLastAnswerDoesNotCrossTurnBoundary(t *testing.T) {
+	list := []items.Item{
+		{Kind: items.User, Text: "上一轮问题"},
+		{Kind: items.Answer, Text: "上一轮旧回答"},
+		{Kind: items.User, Text: "本轮问题"},
+		{Kind: items.Work},
+	}
+	if got := lastAnswerText(list); got != "" {
+		t.Fatalf("leaked previous turn answer: %q", got)
+	}
+	list = append(list, items.Item{Kind: items.Answer, Text: "本轮回答"})
+	if got := lastAnswerText(list); got != "本轮回答" {
+		t.Fatalf("got %q, want 本轮回答", got)
 	}
 }

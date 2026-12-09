@@ -114,6 +114,7 @@ internal sealed interface ConversationEvent {
     data class HubTurnFinished(
         val stopped: Boolean,
         val text: String,
+        val preview: String = "",
         val answer: String,
         val seq: Long = 0L,
         val preserveNewerState: Boolean = false,
@@ -173,6 +174,7 @@ internal data class ConversationEffects(
 internal data class TurnFinishedEffect(
     val stopped: Boolean,
     val text: String,
+    val preview: String,
     val answer: String,
 )
 
@@ -498,7 +500,8 @@ internal object ConversationReducer {
             next,
             ConversationEffects(
                 activityChanged = true,
-                turnFinished = TurnFinishedEffect(event.stopped, event.text, event.answer),
+                turnFinished =
+                    TurnFinishedEffect(event.stopped, event.text, event.preview, event.answer),
             ),
         )
     }

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub/chat"
 )
 
 // Activity 是会话列表里一个会话眼下在干什么（同 Kotlin 版的 SessionStatus.Activity）。
@@ -80,16 +81,16 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 		if !ok || h.showing(id, session) {
 			continue
 		}
-		if now.TurnEnd > was.TurnEnd {
+		if now.TurnEnd > was.TurnEnd && now.TurnOutcome != chat.OutcomeStopped {
 			h.unread[Key(hostlink.Session{Backend: id, ID: session})] = true
 		}
 		if kind, ok := alertOf(was, now); ok {
-			h.alert(id, session, kind)
+			h.alert(id, session, kind, now.TurnOutcome, now.TurnPreview)
 		}
 	}
 	for session, was := range before {
 		if _, ok := sessions[session]; !ok && was.State == "waiting" && !h.showing(id, session) {
-			h.alert(id, session, AlertSettled)
+			h.alert(id, session, AlertSettled, "", "")
 		}
 	}
 	h.openRunningFromActivity(id, sessions)

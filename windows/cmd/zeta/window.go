@@ -2,11 +2,19 @@ package main
 
 import (
 	"log"
+	"strings"
 	"sync/atomic"
+	"unicode/utf16"
 
 	zui "github.com/dzshzx/Zeta/windows/internal/ui"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
+)
+
+// Windows Shell_NotifyIcon (NOTIFYICONDATAW) 字段的可用 UTF-16 码元上限（各留 1 个终止零）。
+const (
+	winNotifyMaxTitleUTF16 = 63
+	winNotifyMaxBodyUTF16  = 255
 )
 
 // desktopWindow 是界面碰的真窗口（ui.Window）；show 把它叫回来（藏在托盘里的也显示出来，见 tray.go）。
@@ -28,7 +36,11 @@ func (w desktopWindow) Notify(n zui.Note) {
 	if !mygo.NotificationsSupported() {
 		return
 	}
-	m := mygo.NewNotification(mygo.NotificationOptions{ID: n.ID, Title: n.Title, Body: n.Body})
+	m := mygo.NewNotification(mygo.NotificationOptions{
+		ID:    n.ID,
+		Title: clipUTF16(n.Title, winNotifyMaxTitleUTF16),
+		Body:  clipUTF16(n.Body, winNotifyMaxBodyUTF16),
+	})
 	m.OnClick(func() {
 		w.show()
 		if n.Open != nil {
@@ -75,3 +87,25 @@ type mygoLanguage struct{}
 
 func (mygoLanguage) Chosen() string    { return mygo.App.ChosenLocale() }
 func (mygoLanguage) Choose(tag string) { mygo.App.SetLocale(tag) }
+
+// clipUTF16 按 UTF-16 码元上限截断字符串，保证停在完整 Unicode 码点边界并追加省略号。
+func clipUTF16(s string, maxUnits int) string {
+	if maxUnits <= 0 || len(utf16.Encode([]rune(s))) <= maxUnits {
+		return s
+	}
+	if maxUnits == 1 {
+		return "…"
+	}
+	var b strings.Builder
+	used := 0
+	limit := maxUnits - 1
+	for _, r := range s {
+		n := len(utf16.Encode([]rune{r}))
+		if used+n > limit {
+			break
+		}
+		b.WriteRune(r)
+		used += n
+	}
+	return strings.TrimSpace(b.String()) + "…"
+}

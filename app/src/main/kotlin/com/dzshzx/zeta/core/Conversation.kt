@@ -993,6 +993,7 @@ class Conversation(
     internal fun applyHubTurnFinished(
         stopped: Boolean,
         text: String,
+        preview: String = "",
         answer: String,
         seq: Long = 0L,
         preserveNewerState: Boolean = false,
@@ -1001,6 +1002,7 @@ class Conversation(
             ConversationEvent.HubTurnFinished(
                 stopped = stopped,
                 text = text,
+                preview = preview,
                 answer = answer,
                 seq = seq,
                 preserveNewerState = preserveNewerState,
@@ -1054,6 +1056,7 @@ class Conversation(
                 this,
                 stopped = finished.stopped,
                 text = finished.text,
+                preview = finished.preview,
                 answer = finished.answer,
             )
             return

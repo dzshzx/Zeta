@@ -80,7 +80,7 @@ func (c *Conversation) Busy() bool {
 	return c.state.Busy || c.turnRunning
 }
 
-// LastAnswer 返回当前条目中最后一条助手回答的文本，没有时为空。
+// LastAnswer 返回本轮（最后一条用户消息之后）最后一条助手回答的文本，没有时为空。
 func (c *Conversation) LastAnswer() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -89,6 +89,9 @@ func (c *Conversation) LastAnswer() string {
 
 func lastAnswerText(list []items.Item) string {
 	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].Kind == items.User {
+			break
+		}
 		if list[i].Kind == items.Answer {
 			return list[i].Text
 		}
