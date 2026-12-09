@@ -41,4 +41,6 @@ own_scope zeta-gradle 10G
 # 守护进程的 malloc 分配区限到 2 个（glibc 默认按核数开，本地内存碎得厉害），实测少占约 0.3G，构建不变慢。
 # 只对新起的守护进程生效；测试进程在 app/build.gradle.kts 里另设
 export MALLOC_ARENA_MAX=2
+# settings.gradle.kts 认这个变量：没经本脚本、直接运行 ./gradlew 的构建在那里失败
+export ZETA_TOOLS_GRADLE=1
 exec "${OWN_SCOPE[@]}" ./gradlew "$@"

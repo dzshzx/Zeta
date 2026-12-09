@@ -26,12 +26,12 @@ source scripts/changed-files.sh
 # 构建读 app/、helper/、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
 # 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-claude/、THIRD_PARTY.md。
 # 各仓共用的 scripts/gatelib.sh、scripts/format.sh 也读不到：它们的函数只用在上面的排版、lint 和 Go 模块检查里（那些
-# 每次都跑），下面起 Gradle 的那一段只经 tools/gradle。本文件不算：它决定 Gradle 怎么起。
+# 每次都跑），下面起 Gradle 的那一段只经 tools/gradle。scripts/source-rules.sh 只搜源码文字，同样每次都跑。本文件不算：它决定 Gradle 怎么起。
 # 这些和拿不准的路径都不往这里加：不在这里的一律当作会影响构建。
 gradle_blind() {
   outside_app "$1" && return 0
   case $1 in
-    scripts/gatelib.sh | scripts/format.sh) ;;
+    scripts/gatelib.sh | scripts/format.sh | scripts/source-rules.sh) ;;
     tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
     tools/vd | tools/vdisplay/*) ;;
     *) return 1 ;;
@@ -55,13 +55,8 @@ skip_gradle=$(gradle_skip_reason)
 source scripts/gatelib.sh
 gate_python_allowlist # 没有清单文件：仓里不许有 .py
 
-# 单元测试的临时目录统一由 TestDirs.kt（TestDir Rule 或 withTestDir）建和删，
-# 保证收尾前先结束用着目录的进程，不许直接调 createTempDirectory。
-direct_tmp=$(grep -rn 'createTempDirectory' app/src/test | grep -v '^app/src/test/kotlin/com/dzshzx/zeta/core/TestDirs\.kt:' || true)
-if [[ -n $direct_tmp ]]; then
-  printf 'gate: app/src/test 里不能直接调 createTempDirectory，改用 TestDir Rule 或 withTestDir（TestDirs.kt）：\n%s\n' "$direct_tmp" >&2
-  exit 1
-fi
+# 按源码文字查的禁用写法与命名规定（各条的缘由见脚本里的注释）
+scripts/source-rules.sh
 
 # 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，各自输出落独立临时文件后按登记顺序回放，
 # 避免日志交错；任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
@@ -147,6 +142,18 @@ check_main_deps() {
   fi
 }
 
+# 桌面版和 CLI 说话（起进程的参数、流协议、控制请求、确认的应答）都交给核心与 host-run，
+# windows/（含测试）不链接 CLI 协议桥、对话进程和托管进程的实现。
+check_desktop_no_cli_protocol() {
+  local hit
+  hit=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test ./windows/... |
+    sed 's/ \[.*\]$//' | grep -E "^$main_mod/helper/(bridgekit|agybridge|codexbridge|conv|host)(/|$)" | LC_ALL=C sort -u || true)
+  if [[ -n $hit ]]; then
+    printf 'gate: windows/ 不直接链接 CLI 协议桥与对话、托管进程，跟 CLI 说话经核心与 host-run（docs/desktop.md）：\n%s\n' "$hit" >&2
+    exit 1
+  fi
+}
+
 par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
 par_start gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
 # linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
@@ -164,6 +171,7 @@ par_start check_main_deps client windows client
 par_start check_main_deps hub linux hub client helper
 par_start check_main_deps hub windows hub client helper
 par_start check_main_deps windows windows windows hub client helper
+par_start check_desktop_no_cli_protocol
 par_wait
 
 # 文字表（docs/i18n.md）：mygo 的核对只把解析不了、占位对不上算错，英文缺了某句只警告、界面显示中文，这里警告也算失败；

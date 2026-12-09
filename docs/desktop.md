@@ -7,7 +7,6 @@
 - 只连远程主机，用 Zeta 自带的 SSH 直连（`client/sshlink`），认证照这台电脑的 OpenSSH 配置（`ssh -G`）。带口令的私钥、ProxyJump、ProxyCommand 不支持，遇到明说；x/crypto/ssh 没有 zlib，连接不压缩。
 - 安装包是 MSI，在 Linux 上用 wixl 打（`installer/build.sh`，release.yml 的 desktop 任务跑它）；向导、安装位置、升级替换的做法见 `installer/Zeta.wxs`、`ZetaUI.wxs`、`msi.sh` 开头，由 `installer_test.go`、`wizard_test.go` 钉住。自动更新见 `docs/release.md`「应用内更新」的桌面版一节。
 - 测试版：版本名不是干净 X.Y.Z 的构建是和正式版并存的另一个应用「Zeta Dev」（橙色图标），MSI 身份、exe 身份、设置与更新目录、托盘、主机上的包（`zeta-dev`）都和正式版分开，装它不碰正式版。程序里只看 `appversion.Current.Release`，名字取 `AppName`；MSI 身份见 `installer/Zeta.wxs` 开头，exe 身份见 `installer/build.sh` 开头。测试版的设置目录第一次是空的，设备要重新加，或把正式版的 `zeta.json` 拷过去。
-- 和 Claude Code、Antigravity CLI、Codex CLI 说话（起进程的参数、stream-json 输入或 `host-run` 进程内桥接、控制请求、确认的应答格式）由核心与 `host-run` 做，桌面版不直接碰底层流协议。
 
 ## 结构
 
@@ -38,7 +37,7 @@ windows/
 
 ### 共用零件（`windows/internal/ui/widget/`）
 
-页面拼装共用零件，不再各处手写同类组件或重复映射状态色。新增零件时同步补进 `widget/specimen_test.go` 的浅/深色样板图（`ZETA_PREVIEW_DIR` 触发）。
+页面拼装共用零件，不再各处手写同类组件或重复映射状态色。
 
 ## 功能
 

@@ -43,7 +43,7 @@
 ## 3. 测试版与正式版隔离
 
 - 正式版（`com.dzshzx.zeta`）与测试版（`com.dzshzx.zeta.dev`）可在手机上共存，互不替换。两个包共用同一个 Debian 与 Linux 用户，Claude Code 会话和登录态共享，测试版创建的测试会话须在测完后删除。
-- Zeta 自身在 Linux 里的目录按包隔离（正式版 `~/.cache/zeta`、`~/.config/zeta`，测试版 `zeta-dev`，经环境变量 `ZETA_NAME` 传入），两包不会互相接管或清理后台对话。包名相关组件一律从 `AppVariant` 读取，不写死包名。
+- Zeta 自身在 Linux 里的目录按包隔离（正式版 `~/.cache/zeta`、`~/.config/zeta`，测试版 `zeta-dev`，经环境变量 `ZETA_NAME` 传入），两包不会互相接管或清理后台对话。
 - `am force-stop <包名>` 会触发 AOSP `onPackagesForceStoppedLocked` 将该包从无障碍启用列表中移除，正式版操作红线见 `AGENTS.md`（`vd stop` 对正式版也只关虚拟屏）。测试版测完后由 `vd stop` 停止并恢复 `prefs-set` 修改过的设置。
 
 ## 4. 测量脚本（`tools/phone-run`）
@@ -77,9 +77,9 @@
 - 测试版开在模拟器的主屏（屏号 0）上，不建虚拟屏：模拟器的主屏没人用，UiAutomator、输入法都只认主屏；Zeta 的「主屏」（悬浮层、手机工具）也就是它，不用改 `phoneDisplay`。
 
 ### 怎么写
-测试放在 `devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/`，一个主题一个类，类名以 `Test` 结尾（对应的验收项目名规则见 `tools/acceptance` 开头）。每个类挂 `@get:Rule val zeta = ZetaRule()`。辅助库在同目录的 `kit/`，各函数的用法见其注释。测试之间不冷启动、靠干净状态隔离（见 `kit/ZetaRule.kt`、`kit/Clean.kt`）；要改设置或调短计时器（`TestTimer`、`kit/Prefs.kt` 的 `shortenTimers`）的测试挂 `@ColdStart`。
+测试放在 `devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/`，一个主题一个类（对应的验收项目名规则见 `tools/acceptance` 开头）。辅助库在同目录的 `kit/`，各函数的用法见其注释。测试之间不冷启动、靠干净状态隔离（见 `kit/ZetaRule.kt`、`kit/Clean.kt`）；要改设置或调短计时器（`TestTimer`、`kit/Prefs.kt` 的 `shortenTimers`）的测试挂 `@ColdStart`。
 
-**等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。不写 `Thread.sleep`、`SystemClock.sleep`。每次运行开头把模拟器的动画时长定好（窗口、切换动画关掉，其余 1 倍；被调成 10 倍时每次点按要卡 3 秒，动画途中的点按还会丢）。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
+**等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。每次运行开头把模拟器的动画时长定好（窗口、切换动画关掉，其余 1 倍；被调成 10 倍时每次点按要卡 3 秒，动画途中的点按还会丢）。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
 
 - 会串到下一个测试、收尾又收不掉的状态（比如要等很久才收起的悬浮窗口），在测试里自己收掉或调短计时器，不要留给下一个测试。
 

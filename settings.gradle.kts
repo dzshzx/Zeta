@@ -20,6 +20,15 @@ dependencyResolutionManagement {
     }
 }
 
+// 命令行构建只经 tools/gradle 起：它定 JDK 与 Android SDK、在几棵工作树之间排队并限内存。它设 ZETA_TOOLS_GRADLE=1；
+// IDE 发起的构建（idea.active）不经它，放行。
+if (
+    providers.environmentVariable("ZETA_TOOLS_GRADLE").orNull != "1" &&
+        providers.systemProperty("idea.active").orNull != "true"
+) {
+    throw GradleException("用 tools/gradle <任务> 构建（它定 JDK、SDK 并在工作树间排队），不直接运行 ./gradlew")
+}
+
 rootProject.name = "Zeta"
 
 include(":app")
