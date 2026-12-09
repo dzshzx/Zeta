@@ -258,15 +258,15 @@ class LoginFlow internal constructor(private val service: AccountService) {
             return
         }
         if (!hubActive || patch.working != null) return
-        // 刚点开始、中枢还没收到时推来的旧快照（可能还带着上一次登录的 loginSaved）：只认报错，别的等中枢开始后再说
+        // 刚点开始、中枢还没收到时推来的旧快照（可能还带着上一次登录的 loginSaved）：只认报错，别的等中枢开始后再说。
+        // 过了这道，没报错时一定已拿到过这次登录的授权网址（等贴码或正在核对）。
         if (state == LoginState.Starting && patch.problem == null) return
         hubActive = false
-        // 登录成没成以中枢说的为准（贴码完成或登录命令自己完成都带 loginSaved），只认这次拿到过授权网址的登录。
-        val sawUrl = state is LoginState.WaitingCode || state == LoginState.Verifying
+        // 登录成没成以中枢说的为准（贴码完成或登录命令自己完成都带 loginSaved）。
         state =
             when {
                 patch.problem != null -> LoginState.Failed(patch.problem)
-                sawUrl && patch.loginSaved != null -> LoginState.Done
+                patch.loginSaved != null -> LoginState.Done
                 else -> LoginState.Idle
             }
     }

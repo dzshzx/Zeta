@@ -142,7 +142,8 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 	if strings.ContainsAny(apiKey, "\r\n") {
 		return nil, locales.Err("errLoginRejected")
 	}
-	f.Cancel()
+	// 等上一个登录收尾做完再动账号状态，免得与它的 Finish、OnAbort 交错。
+	f.flow.Cancel()
 	before, _, _ := CurrentAccount(h.Home)
 	name, err := h.PrepareLogin(ctx)
 	if err != nil {
@@ -173,12 +174,12 @@ func (f *LoginFlow) Flow() *clilogin.Flow {
 	return &f.flow
 }
 
-// Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转。
+// Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转；不等收尾做完。
 func (f *LoginFlow) Cancel() {
 	if f == nil {
 		return
 	}
-	f.flow.Cancel()
+	f.flow.Stop()
 }
 
 // callbackClient 请求本机 codex login 的回调服务；不跟随跳转，回调处理完成即返回。
