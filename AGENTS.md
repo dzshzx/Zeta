@@ -22,10 +22,8 @@
 
 ## 构建、检查与测试
 
-- **构建**：统一使用 `tools/gradle <任务>`，不直接运行 `./gradlew`。
 - **合入前检查**：`bash scripts/check.sh`（检查项与 `ZETA_GATE_FULL=1` 全量模式见脚本开头注释；在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
-- **截图测试**：滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **测试分层**：见 `docs/testing.md`「测试分层」；手机仅用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。
 - **设备占用锁**：统一经 `ZETA_PHONE_OWNER=<任务名> tools/devicetest [类名…]` 或 `tools/phone-run <脚本>` 排队取锁，子代理按此排队执行。细则见 `docs/testing.md`。
 - **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`（装过 R8 测试版后须装回普通测试版）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务启用状态）。
@@ -49,6 +47,5 @@
 
 - `/workspace` 挂载自 `/data/local/zeta/workspace`，正式版与测试版共用，重装环境不动它；从 Android 侧移入 `/workspace` 的文件须保持 `system_data_file` SELinux 标签。
 - 应用进程无法直接给 `su` 子进程发信号（uid 不同），必须通过 root 结束（`RootExec.kill`）。
-- Android 上 `Process.waitFor(timeout)` 轮询间隔为 100 ms，等待进程结束统一使用 `Process.exitsWithin`（`core/ProcessWait.kt`）。
 - Compose 在界面退到后台后仍会重组，流式高频状态须通过 `whileStarted`（`ui/components/Remembered.kt`）订阅。
 - Kotlin 在 `VirtualDisplay.() -> Unit` 等带接收者的 lambda 中裸写 `surface` 会解析为 `VirtualDisplay.getSurface()`，而非外层字段。
