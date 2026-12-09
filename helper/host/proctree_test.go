@@ -22,6 +22,7 @@ import (
 const orphanScript = `env -i /bin/sh -c 'echo $$; exec sleep 300 >/dev/null 2>&1' &`
 
 // waitEOF 读完 r，读到 EOF 时（写端全部关闭，即持有它的进程都退出了）返回真；waitLimit 内没读完返回假。
+// 超时返回后读的 goroutine 还挂在 r 上，调用方结束写端的持有者（或关掉 r）后它才退出。
 func waitEOF(r io.Reader) bool {
 	done := make(chan struct{})
 	go func() {
@@ -36,17 +37,15 @@ func waitEOF(r io.Reader) bool {
 	}
 }
 
-func readPID(t *testing.T, r *bufio.Reader) int {
-	t.Helper()
+// readPID 读一行「进程号」，读不到时 ok 为假。
+func readPID(r *bufio.Reader) (pid int, line string, ok bool) {
 	line, err := r.ReadString('\n')
 	pid, convErr := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || convErr != nil || pid <= 0 {
-		t.Fatalf("没读到进程号：%q %v %v", line, err, convErr)
-	}
-	return pid
+	return pid, line, err == nil && convErr == nil && pid > 0
 }
 
-// 外部 CLI 子进程拉起的孙进程清空了环境、身上没有标记，停止时按父子关系也要认出来一起结束。
+// 外部 CLI 子进程拉起的孙进程清空了环境、身上没有标记，停止时按父子关系也要认出来一起结束；
+// 根进程的启动时刻对不上（已回收、进程号被复用）时不拿它当起点。
 func TestExecChildKillReapsUnmarkedGrandchild(t *testing.T) {
 	mark := "zeta-test-reap/" + t.Name()
 	env := append(os.Environ(), "ZETA_HOST="+mark)
@@ -54,25 +53,36 @@ func TestExecChildKillReapsUnmarkedGrandchild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		c.Kill()
+		c.Wait()
+	})
 	out := bufio.NewReader(c.Stdout())
-	grandchild := readPID(t, out)
+	grandchild, line, ok := readPID(out)
+	if !ok {
+		t.Fatalf("没读到孙进程的进程号：%q", line)
+	}
 	t.Cleanup(func() { _ = syscall.Kill(grandchild, syscall.SIGKILL) })
 	if procHasMark(grandchild, mark) {
 		t.Fatal("孙进程不该带标记，用例前提不成立")
 	}
-	if got := hostedPIDs(mark, c.PID()); !slices.Contains(got, grandchild) {
+	if got := hostedPIDs(mark, c.PID(), c.root.start); !slices.Contains(got, grandchild) {
 		t.Fatalf("按父子关系应认出孙进程 %d，得到 %v", grandchild, got)
+	}
+	if got := hostedPIDs(mark, c.PID(), c.root.start+"0"); slices.Contains(got, grandchild) {
+		t.Fatalf("根进程启动时刻对不上时不该拿它当起点，得到 %v", got)
 	}
 
 	c.Kill()
 	if !waitEOF(out) {
 		t.Fatalf("Kill 后孙进程 %d 仍持有输出管道", grandchild)
 	}
-	c.Wait()
 }
 
-// 守护进程是会话首进程时，后代退成孤儿、父子链断了、环境也清空了，按会话仍能认出来。
-// 本进程不是会话首进程，所以以 Setsid 重新起一份测试程序（TestMain 的 proctree-leader 分支）在那边做。
+// 守护进程自己开了新会话（detachSession）后，后代退成孤儿、父子链断了、环境也清空了，按会话仍能认出来；
+// 开会话之前就由它拉起的后台进程（登录 shell 读 profile 时用 & 起的）留在原来的会话里，不算后代。
+// 本进程不能改自己的会话，所以重新起一份测试程序（TestMain 的 proctree-leader 分支）在那边做，它先报出孤儿的进程号，
+// 这边据此在失败时也能把孤儿结束掉。
 func TestSessionLeaderReapsDetachedOrphan(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -81,26 +91,49 @@ func TestSessionLeaderReapsDetachedOrphan(t *testing.T) {
 	defer r.Close()
 	cmd := exec.Command(os.Args[0], "proctree-leader")
 	cmd.ExtraFiles = []*os.File{w}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	_ = w.Close()
-	if !waitEOF(r) {
+	orphan, line, ok := readPID(bufio.NewReader(stdout))
+	if ok {
+		t.Cleanup(func() { _ = syscall.Kill(orphan, syscall.SIGKILL) })
+	}
+	if !ok || !waitEOF(r) {
+		if ok {
+			_ = syscall.Kill(orphan, syscall.SIGKILL)
+		}
 		_ = cmd.Process.Kill()
-		t.Fatalf("会话首进程结束后代后，孤儿仍持有管道：%s", stderr.String())
+		_ = cmd.Wait()
+		t.Fatalf("孤儿没被结束（进程号行 %q）：%s", line, stderr.String())
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("proctree-leader 失败：%v：%s", err, stderr.String())
 	}
 }
 
-// runProctreeLeader 是 TestSessionLeaderReapsDetachedOrphan 在新会话里跑的一半：起一个清空了环境的孤儿（继承 fd 3），
-// 核对它已脱离父子链、不在本进程的进程组、仍在本会话，再按没有标记、没有根进程的情形结束本会话的后代。
+// runProctreeLeader 是 TestSessionLeaderReapsDetachedOrphan 在另一个进程里跑的一半：先起一个「profile 后台进程」，
+// 再开新会话，起一个清空了环境的孤儿（继承 fd 3）并把它的进程号写到标准输出；核对孤儿已脱离父子链、不在本进程的进程组、
+// 仍在本会话，按没有标记、没有根进程的情形认后代：认出孤儿、不认 profile 后台进程，最后结束本会话的后代。
 func runProctreeLeader() int {
 	fd3 := os.NewFile(3, "pipe")
+	profileJob := exec.Command("sleep", "300")
+	if err := profileJob.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() {
+		_ = profileJob.Process.Kill()
+		_ = profileJob.Wait()
+	}()
+	detachSession()
+
 	cmd := exec.Command("bash", "-c", orphanScript)
 	cmd.ExtraFiles = []*os.File{fd3}
 	// 起它的 bash 自成进程组（同桥接起子进程的 Setpgid），bash 退出后孤儿所在的组没有组长，按进程组也认不出，只剩会话。
@@ -116,16 +149,20 @@ func runProctreeLeader() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	fmt.Println(orphan)
 	self := os.Getpid()
 	_, ppid, pgrp, sid, ok := fsutil.ProcLinks(orphan)
 	if !ok || ppid == self || pgrp == self || sid != self {
 		fmt.Fprintf(os.Stderr, "孤儿 %d 的前提不成立：ppid=%d pgrp=%d sid=%d ok=%v\n", orphan, ppid, pgrp, sid, ok)
-		_ = syscall.Kill(orphan, syscall.SIGKILL)
 		return 1
 	}
-	if got := hostedPIDs("", 0); !slices.Contains(got, orphan) {
+	got := hostedPIDs("", 0, "")
+	if !slices.Contains(got, orphan) {
 		fmt.Fprintf(os.Stderr, "按会话应认出孤儿 %d，得到 %v\n", orphan, got)
-		_ = syscall.Kill(orphan, syscall.SIGKILL)
+		return 1
+	}
+	if slices.Contains(got, profileJob.Process.Pid) {
+		fmt.Fprintf(os.Stderr, "开会话之前拉起的后台进程 %d 不该算进来，得到 %v\n", profileJob.Process.Pid, got)
 		return 1
 	}
 	signalHosted("", nil, syscall.SIGKILL)
@@ -142,7 +179,7 @@ func TestHostedPIDsNotLeaderSparesUnrelated(t *testing.T) {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	if got := hostedPIDs("zeta-test-none/"+t.Name(), 0); slices.Contains(got, cmd.Process.Pid) {
+	if got := hostedPIDs("zeta-test-none/"+t.Name(), 0, ""); slices.Contains(got, cmd.Process.Pid) {
 		t.Fatalf("无关的子进程 %d 不该算进来：%v", cmd.Process.Pid, got)
 	}
 }

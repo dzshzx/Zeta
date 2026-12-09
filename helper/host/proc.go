@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // BridgeFunc 是进程内桥接（如 agy / codex）的运行入口。
@@ -31,6 +33,7 @@ type execChild struct {
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
 	mark   string // ZETA_HOST=<name>/<key>
+	root   hostRoot
 }
 
 func startExecChild(bin string, args []string, cwd string, env []string, errLog io.Writer, mark string) (*execChild, error) {
@@ -52,7 +55,8 @@ func startExecChild(bin string, args []string, cwd string, env []string, errLog 
 		_ = stdout.Close()
 		return nil, err
 	}
-	return &execChild{cmd: cmd, stdin: stdin, stdout: stdout, mark: mark}, nil
+	start, _ := fsutil.ProcStart(cmd.Process.Pid)
+	return &execChild{cmd: cmd, stdin: stdin, stdout: stdout, mark: mark, root: hostRoot{proc: cmd.Process, start: start}}, nil
 }
 
 func (c *execChild) PID() int              { return c.cmd.Process.Pid }
@@ -64,11 +68,11 @@ func (c *execChild) Wait() int {
 }
 
 func (c *execChild) Terminate() {
-	signalHosted(c.mark, c.cmd.Process, syscall.SIGTERM)
+	signalHosted(c.mark, &c.root, syscall.SIGTERM)
 }
 
 func (c *execChild) Kill() {
-	signalHosted(c.mark, c.cmd.Process, syscall.SIGKILL)
+	signalHosted(c.mark, &c.root, syscall.SIGKILL)
 }
 
 // bridgeChild 在 host-run 进程内直接运行桥接函数，不 fork 子进程。

@@ -359,8 +359,9 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 	}
 	daemonArgs = append(daemonArgs, opts.Args...)
 
+	// 不在这里给它开新会话：登录 shell 读 profile 时用 & 起的后台进程会落进那个会话，停止时被当成托管的后代一起杀掉。
+	// host-run 起来后自己开（detachSession），那时 shell 已经 exec 成它，之后拉起的才算它的。
 	cmd := m.buildSpawnCmd(bin, daemonArgs, opts.Env, harness, opts.Key)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
