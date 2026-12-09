@@ -107,6 +107,18 @@ func (it *Item) SetConversationLinks(rendered string, links []sessionproto.Conve
 	return true
 }
 
+// DisplayText 返回回答或思考在界面上排版的正文：优先返回经主机解析改写后的 RenderedText，
+// 其次返回拆出 Markdown 图片后的正文，否则返回原 Text。
+func (it *Item) DisplayText() string {
+	if it.RenderedText != "" {
+		return it.RenderedText
+	}
+	if it.AnswerImages != nil {
+		return it.AnswerImages.Text
+	}
+	return it.Text
+}
+
 // Running：工作组里还有在跑的一步。
 func (it *Item) Running() bool {
 	for _, s := range it.Steps {

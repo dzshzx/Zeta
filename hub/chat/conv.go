@@ -159,18 +159,7 @@ func (t Turn) Said(locale string) string {
 
 // OutcomeSaid 按结局名称返回界面语言 locale 下的短语；未知结局返回空串。
 func OutcomeSaid(outcome, locale string) string {
-	switch outcome {
-	case OutcomeDone:
-		return locales.Msg{Key: "turnDone"}.InOr(locale, "")
-	case OutcomeStopped:
-		return locales.Msg{Key: "turnStopped"}.InOr(locale, "")
-	case OutcomeFailed:
-		return locales.Msg{Key: "turnFailed"}.InOr(locale, "")
-	case OutcomeInterrupted:
-		return locales.Msg{Key: "turnInterrupted"}.InOr(locale, "")
-	default:
-		return ""
-	}
+	return sessionproto.TurnOutcomeSaid(outcome, locale)
 }
 
 // conv.turn 的 phase 和 outcome。
@@ -178,10 +167,10 @@ const (
 	TurnStarted  = "started"
 	TurnFinished = "finished"
 
-	OutcomeDone        = "done"
-	OutcomeStopped     = "stopped"
-	OutcomeFailed      = "failed"
-	OutcomeInterrupted = "interrupted" // 进程意外没了
+	OutcomeDone        = sessionproto.TurnOutcomeDone
+	OutcomeStopped     = sessionproto.TurnOutcomeStopped
+	OutcomeFailed      = sessionproto.TurnOutcomeFailed
+	OutcomeInterrupted = sessionproto.TurnOutcomeInterrupted
 )
 
 // newConversation：spec.Harness 只记调用方说了的工具（规范化过的名字），没说时留空，打开时照传，由核心按会话记录认
@@ -546,6 +535,9 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		c.mu.Lock()
 		c.turnRunning = true
 		answer := lastAnswerText(c.items)
+		if t.Preview == "" && t.Outcome == OutcomeDone && answer != "" {
+			t.Preview = sessionproto.TurnPreviewText(answer, sessionproto.MaxTurnPreviewRunes)
+		}
 		c.appendTurnLocked(t)
 		c.revs.StateUrgent++
 		c.mu.Unlock()

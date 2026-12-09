@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/i18n"
 )
@@ -372,10 +371,6 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	if answer == "" {
 		answer = conv.LastAnswer()
 	}
-	preview := turn.Preview
-	if preview == "" && turn.Outcome == chat.OutcomeDone && answer != "" {
-		preview = sessionproto.TurnPreviewText(answer, sessionproto.MaxTurnPreviewRunes)
-	}
 
 	ev := ConvEvent{
 		Type:       EventTurnEnding,
@@ -387,7 +382,7 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		Stopped:    stopped,
 		Outcome:    turn.Outcome,
 		Text:       text,
-		Preview:    preview,
+		Preview:    turn.Preview,
 		Answer:     answer,
 		Busy:       conv.Busy(),
 		Unattended: u,

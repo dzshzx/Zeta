@@ -431,14 +431,22 @@ func (c *Conversation) changedUrgent() {
 // flush 把攒下的变化推出去：先状态、再条目。忙闲先记进对话表再推：客户端看到回答就可能马上发 sessions.delete，
 // 核心拿对话表判断这一轮还在不在跑，表里得已经是回答中。
 func (c *Conversation) flush() {
+	c.syncRichItems()
+	c.flushSynced()
+}
+
+func (c *Conversation) syncRichItems() {
+	c.syncHostMeta()
+	c.syncAnswerImages()
+	c.syncConversationLinks()
+}
+
+func (c *Conversation) flushSynced() {
 	if c.flushTimer != nil {
 		c.flushTimer.Stop()
 		c.flushTimer = nil
 	}
 	c.dirty = false
-	c.syncHostMeta()
-	c.syncAnswerImages()
-	c.syncConversationLinks()
 	c.markRounds()
 	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {

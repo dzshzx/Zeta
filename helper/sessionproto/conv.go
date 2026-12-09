@@ -90,3 +90,30 @@ func (h HarnessInfo) EffortLevelsFor(model string) []string {
 	}
 	return out
 }
+
+// 一轮结束的结局种类（conv.turn 的 outcome 与 conv.activity 的 turn_outcome），核心与中枢共用。
+const (
+	TurnOutcomeDone        = "done"
+	TurnOutcomeStopped     = "stopped"
+	TurnOutcomeFailed      = "failed"
+	TurnOutcomeInterrupted = "interrupted" // 进程意外没了
+)
+
+var turnOutcomeMsg = map[string]locales.Msg{
+	TurnOutcomeDone:        locales.M("turnDone"),
+	TurnOutcomeStopped:     locales.M("turnStopped"),
+	TurnOutcomeFailed:      locales.M("turnFailed"),
+	TurnOutcomeInterrupted: locales.M("turnInterrupted"),
+}
+
+// TurnOutcomeMsg 返回结局对应的本地化消息条目；未知结局返回零值。
+func TurnOutcomeMsg(outcome string) locales.Msg { return turnOutcomeMsg[outcome] }
+
+// TurnOutcomeSaid 按界面语言 locale 返回结局短语；未知结局返回空串。
+func TurnOutcomeSaid(outcome, locale string) string {
+	m := turnOutcomeMsg[outcome]
+	if m.Key == "" {
+		return ""
+	}
+	return m.InOr(locale, "")
+}
