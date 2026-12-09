@@ -10,7 +10,7 @@
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。
-# 装到手机和真机上的体验不在此列，见 AGENTS.md「构建、检查与测试」。
+# 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

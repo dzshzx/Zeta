@@ -1,6 +1,6 @@
 #!/bin/bash
 # 设备测试（Android 仪器测试，devicetest/）的入口：构建一次，排队拿模拟器，装测试版和测试包，在一次 am instrument 里依次跑选中的测试，
-# 收结果和失败现场。只在模拟器上跑。怎么写、怎么跑见 docs/testing.md「仪器测试」。
+# 收结果和失败现场。只在模拟器上跑。编写约定见 docs/testing.md「模拟器环境与坑」。
 # 用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]
 #   不给类名时跑全部；类名写短名（LocalChatTest）或全名都行。--no-build 用上次构建的两个包（tools/acceptance 先构建好再调）。
 #   --repeat N：一次排队里连跑 N 遍（每遍一次 am instrument，测试版冷启动一次），一遍没过不停，最后列出各遍的结果；
