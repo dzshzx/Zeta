@@ -195,7 +195,13 @@ class ChatScreenPartsShots : ShotTest() {
                         ),
                     footnote = "1 分钟前更新",
                     headline =
-                        QuotaWindow("每周 · 全部模型", "95%", 0.95, QuotaSeverity.Critical, "周六 01:00 重置"),
+                        QuotaWindow(
+                            "每周 · 全部模型",
+                            "95%",
+                            0.95,
+                            QuotaSeverity.Critical,
+                            "周六 01:00 重置",
+                        ),
                 ),
             )
         val conversation = runtime.conversations.current
