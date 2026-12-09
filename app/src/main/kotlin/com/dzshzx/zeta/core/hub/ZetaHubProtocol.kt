@@ -56,6 +56,8 @@ data class HubInitConfig(
     val trackRunning: Boolean? = null,
     /** 起来时界面不在眼前（应用在后台被拉起）：中枢先不订阅会话列表，见 [SessionHubBridge.setAway]。 */
     val away: Boolean = false,
+    /** 起来时屏幕已息屏：中枢直接进入息屏静默态，暂停流式增量与非登录态额度订阅。 */
+    val silent: Boolean = false,
     val phoneConfig: PhoneConfigSpec? = null,
 )
 
@@ -135,6 +137,7 @@ internal object ZetaHubProtocol {
                         timeZone = config.timeZone,
                         trackRunning = config.trackRunning,
                         away = config.away,
+                        silent = config.silent,
                         phone = config.phoneConfig?.phone == true,
                         phoneTools = config.phoneConfig?.tools.orEmpty(),
                         phoneInstructions = config.phoneConfig?.instructions.orEmpty(),

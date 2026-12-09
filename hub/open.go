@@ -73,6 +73,11 @@ func (h *Hub) reuseExisting(req openRequest, notify func(*chat.Conversation, str
 	if req.keepAlive {
 		e.keepAlive = true
 		e.closeWhenIdle = false
+		e.fromActivity = false
+	}
+	if req.foreground {
+		e.closeWhenIdle = false
+		e.fromActivity = false
 	}
 	if req.unattended != nil {
 		e.setUnattended(req.unattended)
@@ -229,6 +234,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	e.handoff = Handoff{}
 	e.keepAlive = e.keepAlive || req.keepAlive
 	e.closeWhenIdle = req.closeWhenIdle
+	e.fromActivity = req.fromActivity
 	e.setUnattended(req.unattended)
 	e.lastIdent = cmp.Or(sess.ID, req.key, e.lastIdent)
 	e.touchUrgent(h.convs)
@@ -354,10 +360,10 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 		done("background")
 	}
 
-	// 将最新手机工具配置、away 状态与按实际 harness 刷新的 options 同步到刚就绪的对话，补齐打开途中变化的配置。
+	// 将最新手机工具配置、away/silent 状态与按实际 harness 刷新的 options 同步到刚就绪的对话，补齐打开途中变化的配置。
 	openedHarness := sessionproto.NormalizeHarness(cmp.Or(conv.State().Harness, e.session.Harness))
 	h.refreshOpenedOptions(e, conv, openedHarness)
-	h.syncOpenedConvConfig(conv)
+	h.syncOneConvAway(conv)
 
 	notifyReadyWaiters(e, conv, nil)
 	notifyOpenWaiters(e, conv, e.id, nil)
@@ -367,28 +373,12 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	h.reapIfIdle(e.id)
 }
 
-func (h *Hub) syncOpenedConvConfig(conv *chat.Conversation) {
-	if conv == nil {
-		return
-	}
-	if !conv.SetDesiredAway(h.effectiveAway()) {
-		return
-	}
-	h.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
-		defer cancel()
-		if err := conv.FlushOptions(ctx); err != nil {
-			log.Printf("hub: sync opened conv config: %v", err)
-		}
-	})
-}
-
 func (h *Hub) refreshOpenedOptions(e *convEntry, conv *chat.Conversation, harness string) {
 	if e.session.Harness != "" || harness == "" || harness == h.Harness(e.backend, "").Name {
 		return
 	}
 	o := h.options(e.backend, harness)
-	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return conv.SetOptions(ctx, o) }, func(err error) {
+	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return conv.SetBaseOptions(ctx, o) }, func(err error) {
 		if err != nil {
 			log.Printf("hub: failed to refresh opened options for conv %s: %v", e.id, err)
 		}

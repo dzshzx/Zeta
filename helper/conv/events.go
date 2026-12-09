@@ -775,6 +775,8 @@ type turnMsg struct {
 	Code string `json:"code,omitempty"`
 	// Preview 是本轮回答（或失败提示）的纯文本开头预览，用于完成通知正文
 	Preview string `json:"preview,omitempty"`
+	// Answer 是本轮最终回答正文，供息屏静默未拉取 conv.items 的客户端朗读或后台消费
+	Answer string `json:"answer,omitempty"`
 }
 
 // startTurn 标志一轮模型回答开始，与仅运行 ! 命令的忙态区分开。
@@ -815,6 +817,8 @@ func (c *Conversation) turnFinished(outcome string) {
 	c.turnEnd = c.deps.now()
 	c.turnOutcome = outcome
 	c.turnPreview = turnPreviewOf(c.r.Items, outcome, c.cwd, c.deps.Store.Home)
+	answer := turnAnswerOf(c.r.Items, outcome)
+	c.urgentFlush = true
 	c.flushSynced()
 	said := sessionproto.TurnOutcomeMsg(outcome)
 	c.broadcast(func(name string) any {
@@ -826,8 +830,27 @@ func (c *Conversation) turnFinished(outcome string) {
 			Text:    said.String(),
 			Code:    said.Key,
 			Preview: c.turnPreview,
+			Answer:  answer,
 		}
 	})
+}
+
+func turnAnswerOf(items []*transcript.Item, outcome string) string {
+	if outcome == outcomeStopped || outcome == outcomeInterrupted {
+		return ""
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if it.Kind == transcript.KindUser {
+			return ""
+		}
+		if it.Kind == transcript.KindAnswer {
+			if disp := strings.TrimSpace(it.DisplayText()); disp != "" || strings.TrimSpace(it.Text) != "" {
+				return disp
+			}
+		}
+	}
+	return ""
 }
 
 // turnPreviewOf 从本轮（最后一条用户消息之后）提取适合通知展示的纯文本预览；

@@ -49,13 +49,18 @@ type Conversation struct {
 	session string
 	file    string // 会话记录，载入历史用
 
-	r            *transcript.Reducer
-	published    publishedItems
-	answerImages map[*transcript.Item]answerImageStamp
-	convLinks    map[*transcript.Item]convLinkStamp
-	lastState    map[string]json.RawMessage
-	dirty        bool
-	flushTimer   *time.Timer
+	r              *transcript.Reducer
+	published      publishedItems
+	answerImages   map[*transcript.Item]answerImageStamp
+	convLinks      map[*transcript.Item]convLinkStamp
+	lastState      map[string]json.RawMessage
+	dirty          bool
+	flushTimer     *time.Timer
+	awayFlushTimer *time.Timer
+	awayResync     map[int]bool
+	awayLastPush   map[int]time.Time
+	lastActiveBg   bool
+	urgentFlush    bool
 
 	busy               bool
 	turnActive         bool                    // 模型回答轮正在进行（区分仅在跑 ! 命令与已有模型回答轮）
@@ -162,8 +167,10 @@ type Options struct {
 	ImageRefs bool `json:"image_refs"`
 	// ItemAppend：推给这个客户端的 conv.items 对流式增长的文本/思考只发追加增量（append）
 	ItemAppend bool `json:"item_append"`
-	// Away：这个客户端当前不在前台观看对话；全部持有者都 Away 时放宽流式推送间隔并暂停磁盘实时用量轮询
+	// Away：这个客户端当前不在前台观看对话；单客户端独立按 awayPublishDelay 节流推送，全员 Away/Silent 时暂停磁盘轮询
 	Away bool `json:"away"`
+	// Silent：这个客户端当前处于息屏静默态，暂停流式 conv.items 与非紧急 conv.state，仅即时放行关键状态与 turnFinished
+	Silent bool `json:"silent"`
 	// LeanSteps：推给这个客户端的工具步骤和确认请求只带轻量摘要，完整参数按需经 conv.tool_detail 取
 	LeanSteps bool `json:"lean_steps"`
 	// StepPatch：工作组内步骤变更与追加改为 step_patch 单步增量推送
@@ -190,6 +197,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
+		awayResync: map[int]bool{}, awayLastPush: map[int]time.Time{},
 		usage: usage.New(), tasks: tasks.New(),
 	}
 	c.initObservers()
@@ -223,7 +231,9 @@ func (c *Conversation) initObservers() {
 		poll:    c.deps.Poll,
 		session: func() string { return c.session },
 		reader:  func() func(string) *sessionproto.SwarmSnapshot { return c.tool().Swarm },
-		context: func() (bool, bool, int) { return c.proc != nil, c.busy, len(c.holders) },
+		context: func() (bool, bool, bool, int) {
+			return c.proc != nil, c.busy, c.allHoldersAway(), len(c.holders)
+		},
 		holderName: func(client int) (string, bool) {
 			name, ok := c.holders[client]
 			return name, ok
@@ -345,6 +355,10 @@ func (c *Conversation) loop() {
 			}
 			c.onHostEvent(proc, ev)
 		case <-c.quit:
+			if c.awayFlushTimer != nil {
+				c.awayFlushTimer.Stop()
+				c.awayFlushTimer = nil
+			}
 			c.swarm.stopPoll()
 			c.agentTree.stopPoll()
 			c.subagents.stopTimers()
@@ -388,17 +402,29 @@ func (c *Conversation) close() {
 	<-c.done
 }
 
-// allHoldersAway 报告是否有持有者且全部持有者当前都不在前台观看。
+// allHoldersAway 报告是否有持有者且全部持有者当前都不在前台观看（Away 或 Silent）。
 func (c *Conversation) allHoldersAway() bool {
 	if len(c.holders) == 0 {
 		return false
 	}
 	for client := range c.holders {
-		if !c.options[client].Away {
+		o := c.options[client]
+		if !o.Away && !o.Silent {
 			return false
 		}
 	}
 	return true
+}
+
+// anyHolderAwayOrSilent 报告是否有任意持有者处于 Away 或 Silent。
+func (c *Conversation) anyHolderAwayOrSilent() bool {
+	for client := range c.holders {
+		o := c.options[client]
+		if o.Away || o.Silent {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Conversation) publishDelay() time.Duration {
@@ -419,9 +445,10 @@ func (c *Conversation) changed() {
 	}
 }
 
-// changedUrgent 记下关键状态变化（如等待用户确认）：前台照常攒批，后台全 away 时立刻推出不延迟。
+// changedUrgent 记下关键状态变化（如等待用户确认）：存在后台或静默客户端时立刻推出不延迟，避免提醒被节流。
 func (c *Conversation) changedUrgent() {
-	if c.allHoldersAway() {
+	if c.anyHolderAwayOrSilent() {
+		c.urgentFlush = true
 		c.flush()
 		return
 	}
@@ -446,12 +473,17 @@ func (c *Conversation) flushSynced() {
 		c.flushTimer.Stop()
 		c.flushTimer = nil
 	}
+	urgent := c.urgentFlush
+	c.urgentFlush = false
 	c.dirty = false
 	c.markRounds()
 	c.reportActivity()
+	activeBg := c.activeBackgroundCount() > 0
+	activeBgToggled := activeBg != c.lastActiveBg
+	c.lastActiveBg = activeBg
 	if fields := c.stateDelta(); len(fields) > 0 {
 		fields["type"] = raw("conv.state")
-		c.broadcastState(fields)
+		c.broadcastState(fields, urgent, activeBgToggled)
 	}
 	if d, ap, sp := c.published.delta(c.r.Items); d != nil {
 		d.Type = "conv.items"
@@ -461,7 +493,46 @@ func (c *Conversation) flushSynced() {
 		if sp != nil {
 			sp.Type = "conv.items"
 		}
-		c.broadcastItems(d, ap, sp)
+		c.broadcastItems(d, ap, sp, urgent)
+	}
+}
+
+// sendFullSnapshot 向单个客户端补发当前完整的状态与条目快照。
+func (c *Conversation) sendFullSnapshot(client int, name string, opts Options) {
+	base := c.lastState
+	if base == nil {
+		base = c.stateFields()
+	}
+	state := maps.Clone(base)
+	state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
+	if opts.LeanSteps && len(c.prompts) > 0 {
+		state["prompts"] = raw(leanPrompts(c.prompts))
+	}
+	c.send(client, state)
+	c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
+}
+
+func (c *Conversation) scheduleAwayFlush() {
+	if c.awayFlushTimer != nil {
+		return
+	}
+	c.awayFlushTimer = time.AfterFunc(awayPublishDelay, func() { c.do(c.flushAwayClients) })
+}
+
+func (c *Conversation) flushAwayClients() {
+	c.awayFlushTimer = nil
+	if c.dirty {
+		c.flush()
+	}
+	now := time.UnixMilli(c.deps.now())
+	for client, name := range c.holders {
+		opts := c.options[client]
+		if opts.Silent || !opts.Away || !c.awayResync[client] {
+			continue
+		}
+		c.sendFullSnapshot(client, name, opts)
+		delete(c.awayResync, client)
+		c.awayLastPush[client] = now
 	}
 }
 
@@ -470,15 +541,14 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 	_, err := c.Call(func() (any, error) {
 		c.swarm.refreshOnly()
 		c.flush()
-		state := maps.Clone(c.lastState)
-		state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
-		if opts.LeanSteps && len(c.prompts) > 0 {
-			state["prompts"] = raw(leanPrompts(c.prompts))
-		}
-		c.send(client, state)
-		c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
+		c.sendFullSnapshot(client, name, opts)
 		c.holders[client] = name
 		c.options[client] = opts
+		delete(c.awayResync, client)
+		delete(c.awayLastPush, client)
+		if opts.Away && !opts.Silent {
+			c.awayLastPush[client] = time.UnixMilli(c.deps.now())
+		}
 		c.idleFrom = time.Time{}
 		c.swarm.syncPoll()
 		c.agentTree.ensureLoaded()
@@ -488,20 +558,92 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 	return err
 }
 
-func (c *Conversation) broadcastState(fields map[string]json.RawMessage) {
-	var leanFields map[string]json.RawMessage
-	_, hasPrompts := fields["prompts"]
-	for client, name := range c.holders {
-		out := fields
-		if hasPrompts && len(c.prompts) > 0 && c.options[client].LeanSteps {
-			if leanFields == nil {
-				leanFields = maps.Clone(fields)
-				leanFields["prompts"] = raw(leanPrompts(c.prompts))
-			}
-			out = leanFields
+func isSilentCriticalField(k string, activeBgToggled bool) bool {
+	switch k {
+	case "prompts", "blocked", "occupant", "session", "title", "process", "busy", "status", "status_code", "status_args":
+		return true
+	case "tasks", "swarm", "agent_tree":
+		return activeBgToggled
+	default:
+		return false
+	}
+}
+
+func filterSilentState(fields map[string]json.RawMessage, activeBgToggled bool) (crit map[string]json.RawMessage, skipped bool) {
+	for k, v := range fields {
+		if k == "type" || k == "conv" {
+			continue
 		}
-		out["conv"] = raw(name)
-		c.send(client, out)
+		if isSilentCriticalField(k, activeBgToggled) {
+			if crit == nil {
+				crit = map[string]json.RawMessage{"type": fields["type"]}
+			}
+			crit[k] = v
+		} else {
+			skipped = true
+		}
+	}
+	return crit, skipped
+}
+
+func (c *Conversation) sendStateToClient(client int, name string, fields map[string]json.RawMessage, opts Options) {
+	out := fields
+	if _, hasPrompts := fields["prompts"]; hasPrompts && len(c.prompts) > 0 && opts.LeanSteps {
+		out = maps.Clone(fields)
+		out["prompts"] = raw(leanPrompts(c.prompts))
+	}
+	out["conv"] = raw(name)
+	c.send(client, out)
+}
+
+func (c *Conversation) shouldThrottleAwayClient(client int, now time.Time, urgent bool) bool {
+	if urgent {
+		return false
+	}
+	if c.awayResync[client] {
+		return true
+	}
+	last, ok := c.awayLastPush[client]
+	return ok && now.Sub(last) < awayPublishDelay
+}
+
+func (c *Conversation) broadcastState(fields map[string]json.RawMessage, urgent, activeBgToggled bool) {
+	now := time.UnixMilli(c.deps.now())
+	var silentCrit map[string]json.RawMessage
+	var silentSkipped, silentBuilt bool
+	for client, name := range c.holders {
+		opts := c.options[client]
+		if opts.Silent {
+			if !silentBuilt {
+				silentCrit, silentSkipped = filterSilentState(fields, activeBgToggled)
+				silentBuilt = true
+			}
+			if silentSkipped {
+				c.awayResync[client] = true
+			}
+			if len(silentCrit) > 0 {
+				c.sendStateToClient(client, name, silentCrit, opts)
+			}
+			continue
+		}
+		if !opts.Away && c.awayResync[client] {
+			continue
+		}
+		if opts.Away {
+			if c.shouldThrottleAwayClient(client, now, urgent) {
+				c.awayResync[client] = true
+				c.scheduleAwayFlush()
+				continue
+			}
+			if c.awayResync[client] {
+				c.sendFullSnapshot(client, name, opts)
+				delete(c.awayResync, client)
+				c.awayLastPush[client] = now
+				continue
+			}
+			c.awayLastPush[client] = now
+		}
+		c.sendStateToClient(client, name, fields, opts)
 	}
 }
 
@@ -514,15 +656,31 @@ func (c *Conversation) broadcast(msg func(name string) any) {
 
 // broadcastItems 把条目的一次变化发给拿着这个对话的各个客户端：
 // 优先向 item_append 客户端发 ap；其次向 step_patch 客户端发 sp；否则发 d；并按各客户端的 image_refs / lean_steps 做一次共享浅裁剪。
-func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg) {
+func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg, urgent bool) {
 	type cacheKey struct {
 		isPatch   bool
 		imageRefs bool
 		leanSteps bool
 	}
+	now := time.UnixMilli(c.deps.now())
 	cache := map[cacheKey]*itemsMsg{}
 	for client, name := range c.holders {
 		opts := c.options[client]
+		if opts.Silent {
+			c.awayResync[client] = true
+			continue
+		}
+		if !opts.Away && c.awayResync[client] {
+			continue
+		}
+		if opts.Away {
+			if c.shouldThrottleAwayClient(client, now, urgent) {
+				c.awayResync[client] = true
+				c.scheduleAwayFlush()
+				continue
+			}
+			c.awayLastPush[client] = now
+		}
 		if ap != nil && opts.ItemAppend {
 			ap.Conv = name
 			c.send(client, ap)

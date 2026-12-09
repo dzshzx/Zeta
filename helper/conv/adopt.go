@@ -37,6 +37,8 @@ type Hosted struct {
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
 	Tasks      int               `json:"tasks"`
 	TaskEvents []json.RawMessage `json:"task_events"`
+	// PhoneClients 是该托管进程曾成功发起过 phone.call 的活跃 client_key 集合（用于 core.handover 交接）
+	PhoneClients []string `json:"phone_clients,omitempty"`
 }
 
 // Active：在回答、等确认或有后台任务，和 Conversation.active 同一口径。这一轮结束了但后台任务还在跑的也算，否则结束它会把任务一起杀掉。

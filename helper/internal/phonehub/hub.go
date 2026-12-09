@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,11 +21,22 @@ import (
 // LookupFunc 按托管进程 host_key 反查当前活跃对话快照；providerClient 为当前提供端的客户端 ID（<=0 表示不填 Conv）。
 type LookupFunc func(hostKey string, providerClient int) (conv.PhoneBinding, bool)
 
+// emptyClientKeySentinel 用于在 usedHosts 中记录 client_key 为空的手机工具调用。
+const emptyClientKeySentinel = "\x00"
+
+func normalizeClientKey(k string) string {
+	if k == "" {
+		return emptyClientKeySentinel
+	}
+	return k
+}
+
 // Options 是建 Hub 时的配置。
 type Options struct {
-	ZetaName  string     // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
-	CachePath string     // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
-	Lookup    LookupFunc // 反查活跃对话，可为 nil
+	ZetaName        string                                 // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
+	CachePath       string                                 // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
+	Lookup          LookupFunc                             // 反查活跃对话，可为 nil
+	SyncHostClients func(hostKey string, clients []string) // 持久化某托管进程使用过手机工具的 client_key 集合，供 core.handover 交接
 }
 
 type pendingCall struct {
@@ -42,17 +54,19 @@ type pendingCall struct {
 
 // Hub 挂在 core.Mux 的 "phone." 前缀上，管理单一活跃手机提供端与在途工具调用。
 type Hub struct {
-	zetaName  string
-	cachePath string
-	lookup    LookupFunc
+	zetaName        string
+	cachePath       string
+	lookup          LookupFunc
+	syncHostClients func(hostKey string, clients []string)
 
-	mu       sync.Mutex
-	provider *core.Client
-	device   string
-	hasSnap  bool
-	snapshot ToolCache
-	seq      uint64
-	pending  map[string]*pendingCall
+	mu        sync.Mutex
+	provider  *core.Client
+	device    string
+	hasSnap   bool
+	snapshot  ToolCache
+	seq       uint64
+	pending   map[string]*pendingCall
+	usedHosts map[string]map[string]struct{}
 }
 
 // New 建一个新的手机工具中转处理器。
@@ -62,10 +76,12 @@ func New(opts Options) *Hub {
 		name = "zeta"
 	}
 	return &Hub{
-		zetaName:  name,
-		cachePath: opts.CachePath,
-		lookup:    opts.Lookup,
-		pending:   map[string]*pendingCall{},
+		zetaName:        name,
+		cachePath:       opts.CachePath,
+		lookup:          opts.Lookup,
+		syncHostClients: opts.SyncHostClients,
+		pending:         map[string]*pendingCall{},
+		usedHosts:       map[string]map[string]struct{}{},
 	}
 }
 
@@ -137,9 +153,115 @@ func (h *Hub) Registered() bool {
 	return h.provider != nil
 }
 
-// OnReplyStarted 把对话新回复开始事件推给当前注册的手机提供端。
+// OnReplyStarted 把对话新回复开始事件推给当前注册的手机提供端；仅对已登记使用过手机工具的托管进程转发。
 func (h *Hub) OnReplyStarted(ev conv.PhoneHostEvent) {
+	if ev.HostKey == "" {
+		return
+	}
+	h.mu.Lock()
+	used := len(h.usedHosts[ev.HostKey]) > 0
+	h.mu.Unlock()
+	if !used {
+		return
+	}
 	h.pushHostEvent("phone.reply_started", ev)
+}
+
+// OnHostExited 在托管进程退出时清理其手机工具使用登记。
+func (h *Hub) OnHostExited(hostKey string) {
+	if hostKey == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(h.usedHosts, hostKey)
+	h.mu.Unlock()
+}
+
+// AdoptHosted 在核心启动或 core.handover 交接时恢复仍存活托管进程的手机工具使用登记。
+func (h *Hub) AdoptHosted(hosted []conv.Hosted) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, item := range hosted {
+		if item.Key == "" || len(item.PhoneClients) == 0 {
+			continue
+		}
+		set := h.usedHosts[item.Key]
+		if set == nil {
+			set = map[string]struct{}{}
+			h.usedHosts[item.Key] = set
+		}
+		for _, ck := range item.PhoneClients {
+			set[normalizeClientKey(ck)] = struct{}{}
+		}
+	}
+}
+
+func (h *Hub) snapshotHostClientsLocked(hostKey string) []string {
+	set := h.usedHosts[hostKey]
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		if k == emptyClientKeySentinel {
+			out = append(out, "")
+		} else {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (h *Hub) markHostUsed(hostKey, clientKey string) {
+	if hostKey == "" {
+		return
+	}
+	ck := normalizeClientKey(clientKey)
+	h.mu.Lock()
+	set := h.usedHosts[hostKey]
+	if set == nil {
+		set = map[string]struct{}{}
+		h.usedHosts[hostKey] = set
+	}
+	_, existed := set[ck]
+	var clients []string
+	if !existed {
+		set[ck] = struct{}{}
+		if h.syncHostClients != nil {
+			clients = h.snapshotHostClientsLocked(hostKey)
+		}
+	}
+	syncFn := h.syncHostClients
+	h.mu.Unlock()
+	if !existed && syncFn != nil {
+		syncFn(hostKey, clients)
+	}
+}
+
+func (h *Hub) unmarkHostClient(hostKey, clientKey string) {
+	if hostKey == "" {
+		return
+	}
+	ck := normalizeClientKey(clientKey)
+	h.mu.Lock()
+	set := h.usedHosts[hostKey]
+	_, existed := set[ck]
+	var clients []string
+	if existed {
+		delete(set, ck)
+		if len(set) == 0 {
+			delete(h.usedHosts, hostKey)
+		}
+		if h.syncHostClients != nil {
+			clients = h.snapshotHostClientsLocked(hostKey)
+		}
+	}
+	syncFn := h.syncHostClients
+	h.mu.Unlock()
+	if existed && syncFn != nil {
+		syncFn(hostKey, clients)
+	}
 }
 
 // OnCancel 把对话被打断/插话事件推给当前注册的手机提供端。
@@ -377,6 +499,7 @@ func (h *Hub) handleCall(c *core.Client, r core.Request) (any, error) {
 		}
 		return nil, errors.New("手机端连接已断开，无法发送手机工具调用")
 	}
+	h.markHostUsed(hostKey, p.ClientKey)
 	return core.Later, nil
 }
 
@@ -413,6 +536,8 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
+	hostKey := h.extractHostKey(p.Host)
+	h.unmarkHostClient(hostKey, p.ClientKey)
 	h.mu.Lock()
 	prov := h.provider
 	h.mu.Unlock()
@@ -423,7 +548,7 @@ func (h *Hub) handleClientClosed(raw []byte) (any, error) {
 		"type":       "phone.client_closed",
 		"client_key": p.ClientKey,
 	}
-	if hostKey := h.extractHostKey(p.Host); hostKey != "" {
+	if hostKey != "" {
 		msg["host_key"] = hostKey
 	}
 	_ = prov.Send(msg)

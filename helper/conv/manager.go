@@ -304,18 +304,40 @@ var asks = map[string]askSpec{
 var handlers = map[string]func(c *Conversation, client int, r request) (any, error){
 	"conv.options": func(c *Conversation, client int, r request) (any, error) {
 		if r.Options != nil {
+			prev := c.options[client]
+			next := *r.Options
 			wasAway := c.allHoldersAway()
-			c.options[client] = *r.Options
+			c.options[client] = next
 			c.syncLiveUsagePoll()
 			c.agentTree.syncPoll()
+			c.swarm.syncPoll()
 			if wasAway && !c.allHoldersAway() {
 				if c.dirty {
 					c.flush()
 				}
 				c.agentTree.wakeFromAway()
+				c.swarm.wakeFromAway()
 				if _, ok := c.liveUsagePollInterval(); ok {
 					c.refreshLiveUsage()
 				}
+			}
+			leftSilent := prev.Silent && !next.Silent
+			leftAway := prev.Away && !next.Away && !next.Silent
+			if leftSilent || leftAway {
+				if c.dirty {
+					c.flush()
+				}
+				if c.awayResync[client] {
+					if name, ok := c.holders[client]; ok {
+						c.sendFullSnapshot(client, name, next)
+					}
+					delete(c.awayResync, client)
+				}
+			}
+			if !next.Away && !next.Silent {
+				delete(c.awayLastPush, client)
+			} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
+				c.awayLastPush[client] = time.UnixMilli(c.deps.now())
 			}
 		}
 		return nil, nil
@@ -496,6 +518,8 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 	_, _ = c.Call(func() (any, error) {
 		delete(c.holders, client)
 		delete(c.options, client)
+		delete(c.awayResync, client)
+		delete(c.awayLastPush, client)
 		c.subagents.unwatchClient(client)
 		c.unwatchTaskOutputs(client)
 		c.swarm.unwatch(client)

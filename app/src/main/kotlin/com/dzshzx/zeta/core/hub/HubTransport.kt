@@ -55,11 +55,14 @@ interface HubTransport {
     /** 按当前运行生命周期去重触发一次初始全量快照；失败时允许后续重试。 */
     fun ensureInitialSnapshot()
 
-    /** 通知中枢界面是否在后台及是否有后台观察者正在观看流式输出。 */
-    fun setAway(away: Boolean, watching: Boolean = false) {
+    /** 通知中枢界面是否在后台、是否有后台观察者及屏幕是否息屏静默。 */
+    fun setAway(away: Boolean, watching: Boolean = false, silent: Boolean? = null) {
         call(
             "away",
-            HubWireJson.encodeObject(AwayParamsWire.serializer(), AwayParamsWire(away, watching)),
+            HubWireJson.encodeObject(
+                AwayParamsWire.serializer(),
+                AwayParamsWire(away, watching, silent),
+            ),
         )
     }
 

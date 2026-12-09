@@ -123,6 +123,7 @@ class HubConversationBridgeTest {
             stopped: Boolean,
             text: String,
             preview: String,
+            answer: String,
         ) {
             events += RecordedTurnEvent("finished", conversation, conversation.busy, stopped, text)
         }

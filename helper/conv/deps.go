@@ -87,6 +87,8 @@ type SessionCoord struct {
 	PhoneReplyStarted func(ev PhoneHostEvent)
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
+	// PhoneHostExited：托管进程退出，通知主机级手机中转清理该 host_key 的使用记录；可以是 nil。
+	PhoneHostExited func(hostKey string)
 }
 
 // PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。

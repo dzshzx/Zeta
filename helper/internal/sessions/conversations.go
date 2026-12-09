@@ -28,6 +28,8 @@ type Conversations struct {
 type PhoneHooks struct {
 	ReplyStarted func(conv.PhoneHostEvent)
 	Cancel       func(conv.PhoneHostEvent)
+	HostExited   func(hostKey string)
+	AdoptHosted  func([]conv.Hosted)
 }
 
 func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHooks) *Conversations {
@@ -89,10 +91,15 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			ClientLang:        h.lang,
 			PhoneReplyStarted: phone.ReplyStarted,
 			PhoneCancel:       phone.Cancel,
+			PhoneHostExited:   phone.HostExited,
 		},
 		Harnesses: tools,
 	}, h.send)
-	go h.Manager.Adopt(e.HostedProcesses())
+	hosted := e.HostedProcesses()
+	if phone.AdoptHosted != nil {
+		phone.AdoptHosted(hosted)
+	}
+	go h.Manager.Adopt(hosted)
 	return h
 }
 

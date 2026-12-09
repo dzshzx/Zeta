@@ -178,7 +178,8 @@ type Hub struct {
 	conns       map[string]*chatConn      // 各台给对话用的 serve 连接
 	bulks       map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
 	remotes     map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
-	accountsSeq atomic.Uint64             // 账号/额度异步回调推进序号，供 state.delta 发出显式变更信号
+	accountsSeq atomic.Uint64             // 账号/中转异步回调推进序号，驱动 AccountsChanged 与前台输入栏模型菜单刷新
+	quotaSeq    atomic.Uint64             // 额度快照异步推送序号，仅驱动 AccountsChanged，不唤醒后台也不触发 composerDirty
 	modelLists  map[modelKey]*ModelSource // 各台设备各工具的模型来源缓存（models.go）
 	modelSeq    uint64                    // 模型来源唯一键序号
 	alerted     func(Alert)               // 收提醒的（notify.go）
@@ -190,6 +191,7 @@ type Hub struct {
 	hasEventHandler atomic.Bool         // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
 	trackRunning    bool                // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
 	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
+	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与非登录态额度订阅（away.go）
 	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。

@@ -30,6 +30,7 @@ internal data class FocusSnapshot(
     val capsuleVisible: Boolean = false,
     val capsuleConversationKey: String? = null,
     val watchingKey: String? = null,
+    val interactive: Boolean = true,
     val monoNowMs: Long = 0L,
     val wallNowMs: Long = 0L,
 )
@@ -115,7 +116,8 @@ internal class FocusCoordinator {
             completed = completed,
             fetchToolDetail = outcome.fetchToolDetail,
             liveTickDelayMs = liveTickDelayMs,
-            progressFlushDelayMs = progressThrottle?.dueIn(snapshot.monoNowMs),
+            progressFlushDelayMs =
+                if (snapshot.interactive) progressThrottle?.dueIn(snapshot.monoNowMs) else null,
         )
     }
 
@@ -213,7 +215,7 @@ internal class FocusCoordinator {
         hasAnswering: Boolean,
         focus: AgentFocus?,
     ): Long? {
-        if (!hasAnswering) return null
+        if (!hasAnswering || !snapshot.interactive) return null
         return when {
             snapshot.capsuleVisible -> LIVE_TICK_MS
             focus is AgentFocus.Progress -> BACKGROUND_TICK_MS
@@ -235,6 +237,10 @@ internal class FocusCoordinator {
         val capsuleKey = snapshot.capsuleConversationKey.takeIf { snapshot.capsuleVisible }
         val running = visible.filter { it.busy && it.key != capsuleKey }
         if (running.isNotEmpty()) {
+            if (!snapshot.interactive) {
+                val frozen = lastProgress ?: resolveProgress(running, snapshot.monoNowMs)
+                return FocusOutcome(frozen)
+            }
             return FocusOutcome(resolveProgress(running, snapshot.monoNowMs))
         }
         progressThrottle = null

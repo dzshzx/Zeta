@@ -41,7 +41,7 @@ func (s *Service) StartLogin() {
 	s.change(locales.AccountsPreparingLogin, func(ctx context.Context) error {
 		start, err := s.core.LoginStart(ctx)
 		if err == nil {
-			s.loop.Post(func() { s.login = &Login{URL: start.URL, id: start.ID} })
+			s.loop.Post(func() { s.setLogin(&Login{URL: start.URL, id: start.ID}) })
 		}
 		return err
 	})
@@ -79,7 +79,7 @@ func (s *Service) SubmitCode(code string) {
 		switched := err == nil
 		s.loop.Post(func() {
 			if s.login == l {
-				s.login = nil
+				s.setLogin(nil)
 				if switched {
 					s.saved = name
 				} else {
@@ -100,7 +100,9 @@ func (s *Service) CancelLogin() {
 		return
 	}
 	// 取消收尾前推来的这次登录先记着（working 挡住），收尾后再认，免得两次收尾交错清掉之后那件事的 working
-	s.login, s.ended, s.working = nil, s.login.id, locales.AccountsCancellingLogin
+	id := s.login.id
+	s.setLogin(nil)
+	s.ended, s.working = id, locales.AccountsCancellingLogin
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
@@ -128,7 +130,7 @@ func (s *Service) claimPushed() {
 	}
 	switch {
 	case s.login != nil && s.login.id == p.ID:
-		s.login = nil
+		s.setLogin(nil)
 	case s.login == nil && s.ended == p.ID:
 	default:
 		return

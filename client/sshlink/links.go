@@ -128,15 +128,18 @@ func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Proc
 		lk.idleIfUnused(client)
 		return nil, err
 	}
-	p, err := lk.open(client, command)
-	if err != nil && reused {
+	p, err := lk.open(ctx, client, command)
+	if err != nil && reused && ctx.Err() == nil {
 		lk.drop(client)
 		if client, _, err = lk.client(ctx); err != nil {
 			return nil, err
 		}
-		p, err = lk.open(client, command)
+		p, err = lk.open(ctx, client, command)
 	}
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, Classify(err)
 	}
 	return p, nil
@@ -380,7 +383,8 @@ type link struct {
 	matchedKey       string        // 自动模式下上次拨号通过的那把密钥
 	promotedFromAuto bool          // 最初以自动模式建起、匹配到密钥后沿用给写回 Host.Key 的调用
 	gone             chan struct{} // conn 断了以后关掉
-	active           int           // 开着的通道
+	wake             chan struct{} // active 从 0 变为大于 0 时唤醒保活协程
+	active           int           // 开着或正在打开的通道
 	idle             idleTimer     // 最后一个通道关掉后断开的定时器
 }
 
@@ -411,7 +415,8 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 	}
 	lk.mu.Lock()
 	stop := make(chan struct{})
-	lk.conn, lk.gone, lk.matchedKey = c, stop, matched
+	wake := make(chan struct{}, 1)
+	lk.conn, lk.gone, lk.wake, lk.active, lk.matchedKey = c, stop, wake, 0, matched
 	lk.mu.Unlock()
 	if key == "" && matched != "" && lk.owner.onKeyMatched != nil {
 		cb := lk.owner.onKeyMatched
@@ -422,24 +427,47 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 		defer lk.forget(c)
 		_ = c.Wait() // 连接断了、被关掉
 	})
-	Go("sshlink.link.keepalive", func() { lk.keepalive(c, line, stop) })
+	Go("sshlink.link.keepalive", func() { lk.keepalive(c, line, stop, wake) })
 	lk.idleIfUnused(c)
 	return c, false, nil
 }
 
-// open 在连接 c 上开一个通道跑 command。
-func (lk *link) open(c *ssh.Client, command string) (*Process, error) {
-	session, err := lk.session(c)
-	if err != nil {
-		return nil, err
-	}
+// acquire 在开通道前占位并唤醒保活协程，避免复用闲置连接时无人探活而卡死在建会话阶段。
+func (lk *link) acquire(c *ssh.Client) bool {
 	lk.mu.Lock()
+	defer lk.mu.Unlock()
+	if lk.conn != c {
+		return false
+	}
 	lk.active++
 	if lk.idle != nil {
 		lk.idle.Stop()
 		lk.idle = nil
 	}
-	lk.mu.Unlock()
+	if lk.active == 1 && lk.wake != nil {
+		select {
+		case lk.wake <- struct{}{}:
+		default:
+		}
+	}
+	return true
+}
+
+// open 在连接 c 上开一个通道跑 command。
+func (lk *link) open(ctx context.Context, c *ssh.Client, command string) (*Process, error) {
+	if !lk.acquire(c) {
+		return nil, errGone
+	}
+	session, err := lk.session(ctx, c)
+	if err != nil {
+		lk.release(c)
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		_ = session.Close()
+		lk.release(c)
+		return nil, err
+	}
 	p, err := newProcess(session, command, func() { lk.release(c) })
 	if err != nil {
 		return nil, err
@@ -447,18 +475,27 @@ func (lk *link) open(c *ssh.Client, command string) (*Process, error) {
 	return p, nil
 }
 
-// release：一个通道关了；最后一个关掉后过 Idle 断开连接。
+// release：一个通道关了（或开通道中途失败）；最后一个关掉后过 Idle 断开连接。
 func (lk *link) release(c *ssh.Client) {
 	lk.mu.Lock()
-	lk.active--
-	lk.mu.Unlock()
-	lk.idleIfUnused(c)
+	defer lk.mu.Unlock()
+	if lk.conn != c {
+		return
+	}
+	if lk.active > 0 {
+		lk.active--
+	}
+	lk.armIdleLocked(c)
 }
 
 // idleIfUnused：c 上没有通道开着时，过 Idle 断开它。
 func (lk *link) idleIfUnused(c *ssh.Client) {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
+	lk.armIdleLocked(c)
+}
+
+func (lk *link) armIdleLocked(c *ssh.Client) {
 	if lk.active > 0 || lk.conn != c {
 		return
 	}
@@ -477,69 +514,144 @@ func (lk *link) idleIfUnused(c *ssh.Client) {
 	})
 }
 
-// heardConn 记下最近一次从对方收到数据的时刻，保活靠它分清「断了」和「忙着」。
+var heardEpoch = time.Now()
+
+func monoNow() time.Time { return heardEpoch.Add(time.Since(heardEpoch)) }
+
+// heardConn 记下最近一次从对方收到数据的时刻（基于单调时钟），保活靠它分清「断了」和「忙着」。
 type heardConn struct {
 	net.Conn
-	at atomic.Int64 // UnixNano
+	at atomic.Int64 // 相对 heardEpoch 的单调纳秒偏移（+1 哨兵，0 表示尚未收到过数据）
 }
 
 func (h *heardConn) Read(p []byte) (int, error) {
 	n, err := h.Conn.Read(p)
 	if n > 0 {
-		h.at.Store(time.Now().UnixNano())
+		h.at.Store(int64(time.Since(heardEpoch)) + 1)
 	}
 	return n, err
 }
 
-func (h *heardConn) heard() time.Time { return time.Unix(0, h.at.Load()) }
+func (h *heardConn) heard() time.Time {
+	ns := h.at.Load()
+	if ns == 0 {
+		return heardEpoch.Add(-365 * 24 * time.Hour)
+	}
+	return heardEpoch.Add(time.Duration(ns - 1))
+}
 
-// keepalive：有通道开着时隔一会儿发一次保活包，对方 keepaliveWait 这么久什么都没发来（回音也没有）就断开（上面的命令随即以
-// ConnectionFailed 结束）。只看回音不行：回音和别的内容走同一条连接、按先后排队，往慢的网络上传大块内容（装 zeta-helper、传附件）
-// 或对方正发来大块内容时，回音排在几 MB 后面，晚到几十秒是常事；这期间对方的窗口更新、输出一直在到，连接是好的。
-func (lk *link) keepalive(c *ssh.Client, line *heardConn, stop <-chan struct{}) {
+// keepalive：有通道开着时仅在距上次收到对端数据已满 keepalivePause 后才发保活包，对方 keepaliveWait 这么久什么都没发来（回音也没有）就断开
+// （上面的命令随即以 ConnectionFailed 结束）；没有活跃通道时挂起等待 wake，不定期唤醒。只看回音不行：回音和别的内容走同一条连接、
+// 按先后排队，往慢的网络上传大块内容（装 zeta-helper、传附件）或对方正发来大块内容时，回音排在几 MB 后面，晚到几十秒是常事；
+// 这期间对方的窗口更新、输出一直在到，连接是好的。
+func (lk *link) keepalive(c *ssh.Client, line *heardConn, stop, wake <-chan struct{}) {
+	pause := lk.owner.keepalivePause
 	wait := lk.owner.keepaliveWait
-	tick := time.NewTicker(lk.owner.keepalivePause)
-	defer tick.Stop()
+	timer := time.NewTimer(pause)
+	timer.Stop()
+	defer timer.Stop()
+	for {
+		if !lk.waitActive(c, stop, wake) {
+			return
+		}
+		ready, alive := lk.waitKeepalivePause(c, line, pause, timer, stop)
+		if !alive {
+			return
+		}
+		if !ready {
+			continue
+		}
+		if !lk.probeKeepalive(c, line, wait, timer, stop) {
+			return
+		}
+	}
+}
+
+func (lk *link) isActive(c *ssh.Client) bool {
+	lk.mu.Lock()
+	busy := lk.conn == c && lk.active > 0
+	lk.mu.Unlock()
+	return busy
+}
+
+// waitActive 在没有活跃通道时挂起等待唤醒信号，返回是否应继续保活（false 表示连接已断开）。
+func (lk *link) waitActive(c *ssh.Client, stop, wake <-chan struct{}) bool {
 	for {
 		select {
 		case <-stop:
-			return
-		case <-tick.C:
+			return false
+		default:
 		}
-		lk.mu.Lock()
-		busy := lk.active > 0
-		lk.mu.Unlock()
-		if !busy {
-			continue
+		if lk.isActive(c) {
+			return true
 		}
-		sent := time.Now()
-		reply := make(chan error, 1)
-		Go("sshlink.keepalive.send", func() {
-			var err error
-			defer func() { reply <- err }()
-			_, _, err = c.SendRequest("keepalive@openssh.com", true, nil)
-		})
-		for answered := false; !answered; {
-			// 从发保活包、或最近一次收到对方数据算起（取晚的），再等 wait
-			quiet := time.Since(sent)
-			if since := time.Since(line.heard()); since < quiet {
-				quiet = since
+		select {
+		case <-stop:
+			return false
+		case <-wake:
+		}
+	}
+}
+
+// waitKeepalivePause 按最近一次收到对端数据的时刻顺延等待保活间隔；返回是否已满间隔并可发包探测、以及连接是否仍未断开。
+func (lk *link) waitKeepalivePause(c *ssh.Client, line *heardConn, pause time.Duration, timer *time.Timer, stop <-chan struct{}) (ready, alive bool) {
+	prevHeard := line.heard()
+	for lk.isActive(c) {
+		since := max(time.Since(prevHeard), 0)
+		if since >= pause {
+			return true, true
+		}
+		timer.Reset(pause - since)
+		select {
+		case <-stop:
+			return false, false
+		case <-timer.C:
+		}
+		cur := line.heard()
+		if cur.Equal(prevHeard) {
+			return lk.isActive(c), true
+		}
+		prevHeard = cur
+	}
+	return false, true
+}
+
+// probeKeepalive 发送一次保活包并在 wait 内等回音或任何对端数据；超时无动静或发送失败时断开连接并返回 false。
+func (lk *link) probeKeepalive(c *ssh.Client, line *heardConn, wait time.Duration, timer *time.Timer, stop <-chan struct{}) bool {
+	sent := monoNow()
+	lastActivity := sent
+	prevHeard := line.heard()
+	reply := make(chan error, 1)
+	Go("sshlink.keepalive.send", func() {
+		var err error
+		defer func() { reply <- err }()
+		_, _, err = c.SendRequest("keepalive@openssh.com", true, nil)
+	})
+	for {
+		// 仅在收到新对端数据时推进活动时刻（并钳制在 [lastActivity, now]），防止越界值把静默期清零
+		now := monoNow()
+		if cur := line.heard(); !cur.Equal(prevHeard) {
+			prevHeard = cur
+			if since := max(now.Sub(cur), 0); since < now.Sub(lastActivity) {
+				lastActivity = now.Add(-since)
 			}
-			if quiet >= wait {
+		}
+		quiet := now.Sub(lastActivity)
+		if quiet >= wait {
+			lk.drop(c)
+			return false
+		}
+		timer.Reset(wait - quiet)
+		select {
+		case <-stop:
+			return false
+		case err := <-reply:
+			if err != nil {
 				lk.drop(c)
-				return
+				return false
 			}
-			select {
-			case <-stop:
-				return
-			case err := <-reply:
-				if err != nil {
-					lk.drop(c)
-					return
-				}
-				answered = true
-			case <-time.After(wait - quiet):
-			}
+			return true
+		case <-timer.C:
 		}
 	}
 }
@@ -550,6 +662,8 @@ func (lk *link) forget(c *ssh.Client) {
 	defer lk.mu.Unlock()
 	if lk.conn == c {
 		lk.conn = nil
+		lk.wake = nil
+		lk.active = 0
 		if lk.idle != nil {
 			lk.idle.Stop()
 			lk.idle = nil
@@ -854,8 +968,11 @@ func (p *Process) Capture(stdin []byte, timeout time.Duration) Result {
 var errGone = &Error{Code: CodeDisconnected}
 
 // session 在连接 c 上开一个会话通道。c 恰好在断时，x/crypto 可能在它丢掉所有通道之后才登记这个新通道，等确认就会一直等下去；
-// 所以同时等 c 断掉，断了就当没开成（那个还在等的 goroutine 留着，万一开成了就关掉）。
-func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
+// 所以同时等 c 断掉与 ctx 取消，任一发生就放弃（后台等建会话返回后顺手关掉遗留会话）。
+func (lk *link) session(ctx context.Context, c *ssh.Client) (*ssh.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	lk.mu.Lock()
 	gone := lk.gone
 	current := lk.conn == c
@@ -881,6 +998,13 @@ func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
 	select {
 	case r := <-done:
 		return r.s, r.err
+	case <-ctx.Done():
+		Go("sshlink.session.cleanup", func() {
+			if r := <-done; r.s != nil {
+				_ = r.s.Close()
+			}
+		})
+		return nil, ctx.Err()
 	case <-gone:
 		Go("sshlink.session.cleanup", func() {
 			if r := <-done; r.s != nil {

@@ -46,6 +46,8 @@ type Config struct {
 	TrackRunning bool
 	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
 	Away bool
+	// Silent 为真时起来就处于息屏静默态（hub.SetSilent）：暂停流式条目与非登录态额度订阅。
+	Silent bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它）；设备时区变了时跟着换它记时刻用的时区。
 	Log *runlog.Log
 	// TimeZone 是设备当前的 IANA 时区（如 "Asia/Shanghai"）；Android 上 Go 的 time.Local 固定为 UTC，靠此字段按设备时区格式化本地时间。
@@ -152,6 +154,9 @@ func Start(c Config) (core *Core, err error) {
 			core.hub.SetTrackRunning(true)
 		}
 		core.hub.SetAway(c.Away)
+		if c.Silent {
+			core.hub.SetSilent(true)
+		}
 		core.hub.Start()
 	})
 	return core, nil
@@ -487,6 +492,7 @@ type (
 	awayParams struct {
 		Away     bool  `json:"away"`
 		Watching *bool `json:"watching,omitempty"`
+		Silent   *bool `json:"silent,omitempty"`
 	}
 	openParams struct {
 		Backend string `json:"backend"`
@@ -540,6 +546,9 @@ func init() {
 	onLoop("away", func(c *Core, p awayParams) (any, error) {
 		if p.Watching != nil {
 			c.hub.SetBackgroundWatching(*p.Watching)
+		}
+		if p.Silent != nil {
+			c.hub.SetSilent(*p.Silent)
 		}
 		c.hub.SetAway(p.Away)
 		return ok, nil
