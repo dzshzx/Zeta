@@ -66,8 +66,9 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
 
     private static func formatHint(relay: String, used: Double) -> String {
         if !relay.isEmpty { return String(localized: "中转 \(relay)") }
-        if used >= 0 { return String(localized: "已用 \((used / 100).formatted(.percent.precision(.fractionLength(0...2))))") }
-        return ""
+        guard used >= 0 else { return "" }
+        let shown = (used / 100).formatted(.percent.precision(.fractionLength(0...2)))
+        return String(localized: "已用 \(shown)")
     }
 }
 
