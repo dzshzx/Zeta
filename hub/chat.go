@@ -409,6 +409,10 @@ func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {
 		}
 		s.Archived = true
 	}
+	if s.Ended {
+		s.Ended = false
+		h.patch(s, func(x *hostlink.Session) { x.Ended = false })
+	}
 	h.SetArchived([]hostlink.Session{s}, false, func(err error) {
 		log.Printf("chat: auto-unarchive %s/%s failed: %v", s.Backend, s.ID, err)
 	})

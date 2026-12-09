@@ -166,53 +166,92 @@ func (h *Hub) Rename(s hostlink.Session, title string, failed func(error)) {
 // 归档的里面有聊天窗格正开着的，聊天窗格关掉它（还在进行的在核心里接着跑完）；取消归档时移到目标分组开头（规则同 TogglePin）。
 // 没改成的改回去，原因交给 failed。
 func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(error)) {
-	list = slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Archived == archived || s.ID == "" })
+	list = h.archiveTargets(list, archived)
 	if len(list) == 0 {
 		return
-	}
-	for i, s := range list {
-		if cur, ok := h.Session(s.Backend, s.ID); ok {
-			list[i] = cur
-		}
 	}
 	var batch rankBatch
 	if !archived {
 		batch = h.applyRankChanges(h.batchEntryRankChanges(list, h.Pinned))
 	}
-	for _, s := range list {
-		if archived && h.showing(s.Backend, s.ID) {
-			h.defocusCurrent()
-		}
-		h.archiveGen[Key(s)]++
-		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
-	}
+	gens := h.markArchivedOptimistic(list, archived)
 	failedKeys := map[string]bool{}
 	succeeded := 0
 	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		return core.ArchiveSession(ctx, s.ID, archived)
 	}, func(s hostlink.Session, err error) {
 		if err != nil {
-			failedKeys[Key(s)] = true
-			h.patch(s, func(x *hostlink.Session) { x.Archived = !archived })
-			if rank, ok := batch.ranks[Key(s)]; ok {
-				h.revertRank(s, rank, batch.oldRanks[Key(s)])
-			}
+			key := Key(s)
+			failedKeys[key] = true
+			h.revertArchived(s, archived, gens[key], batch)
 			return
 		}
 		succeeded++
 	}, func(err error) {
-		if len(batch.moved) > 0 {
-			if succeeded == 0 {
-				batch.revert(h)
-			} else {
-				commitMoved := slices.DeleteFunc(slices.Clone(batch.moved), func(s hostlink.Session) bool { return failedKeys[Key(s)] })
-				h.orderMoved(commitMoved, batch.ranks, batch.oldRanks, failed)
-			}
-		}
+		h.finishUnarchiveOrder(batch, failedKeys, succeeded, failed)
 		if err != nil && failed != nil {
 			failed(err)
 		}
 	})
+}
+
+func (h *Hub) archiveTargets(list []hostlink.Session, archived bool) []hostlink.Session {
+	seen := make(map[string]bool, len(list))
+	out := make([]hostlink.Session, 0, len(list))
+	for _, s := range list {
+		if s.ID == "" {
+			continue
+		}
+		if cur, ok := h.Session(s.Backend, s.ID); ok {
+			s = cur
+		}
+		if s.Archived == archived || seen[Key(s)] {
+			continue
+		}
+		seen[Key(s)] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func (h *Hub) markArchivedOptimistic(list []hostlink.Session, archived bool) map[string]uint64 {
+	gens := make(map[string]uint64, len(list))
+	for _, s := range list {
+		if archived && h.showing(s.Backend, s.ID) {
+			h.defocusCurrent()
+		}
+		key := Key(s)
+		h.archiveGen[key]++
+		gens[key] = h.archiveGen[key]
+		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
+	}
+	return gens
+}
+
+func (h *Hub) revertArchived(s hostlink.Session, archived bool, gen uint64, batch rankBatch) {
+	key := Key(s)
+	if h.archiveGen[key] == gen {
+		h.patch(s, func(x *hostlink.Session) {
+			if x.Archived == archived {
+				x.Archived = !archived
+			}
+		})
+	}
+	if rank, ok := batch.ranks[key]; ok {
+		h.revertRank(s, rank, s.Rank)
+	}
+}
+
+func (h *Hub) finishUnarchiveOrder(batch rankBatch, failedKeys map[string]bool, succeeded int, failed func(error)) {
+	if len(batch.moved) == 0 {
+		return
+	}
+	if succeeded == 0 {
+		batch.revert(h)
+		return
+	}
+	commitMoved := slices.DeleteFunc(slices.Clone(batch.moved), func(s hostlink.Session) bool { return failedKeys[Key(s)] })
+	h.orderMoved(commitMoved, batch.ranks, failed)
 }
 
 // ErrActive：要删的会话正在进行，核心没删（sessions.delete 答 code active）。说法按界面当前的语言出。

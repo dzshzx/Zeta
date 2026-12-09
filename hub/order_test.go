@@ -378,6 +378,23 @@ func TestTogglePinMovesToGroupEntry(t *testing.T) {
 	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"l1", "l2", "p-end"}) {
 		t.Fatalf("全是活动会话时已结束会话取消置顶应在末尾：%v", got)
 	}
+
+	// 8. 已归档且已置顶会话取消置顶：留在归档组，不改写 Rank 也不发 sessions.order
+	d4 := hubtest.NewDevices()
+	h4, _ := newHub(t, d4)
+	x4, _ := h4.AddHost("box4", "", d4.Found("box4"))
+	d4.Push(x4.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "arch-pin", Rank: 10, Pinned: true, Archived: true, Ended: true},
+		{ID: "l1", Rank: 400, Ended: false},
+	}})
+	h4.Groups(now, hostlink.Session{})
+	h4.TogglePin(find(h4, "arch-pin"), func(err error) { t.Error(err) })
+	if s := find(h4, "arch-pin"); s.Pinned || !s.Archived || s.Rank != 10 {
+		t.Fatalf("已归档置顶会话取消置顶不应改 Rank：%+v", s)
+	}
+	if got := orders(t, d4); len(got) != 0 {
+		t.Fatalf("已归档置顶会话取消置顶不应发 sessions.order：%v", got)
+	}
 }
 
 // 取消归档落位规则：活动会话放对话区首位，已结束会话放最后一个活动会话下方，批量时保持各自相对顺序；失败时回滚 Rank。
@@ -409,8 +426,33 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 	d.FailMethod("sessions.archive", errors.New("写失败"))
 	var failed []error
 	oldRank := find(h, "a-fail").Rank
-	h.SetArchived([]hostlink.Session{find(h, "a-fail")}, false, func(err error) { failed = append(failed, err) })
+	h.SetArchived([]hostlink.Session{find(h, "a-fail"), find(h, "a-fail")}, false, func(err error) { failed = append(failed, err) })
 	if len(failed) != 1 || !find(h, "a-fail").Archived || find(h, "a-fail").Rank != oldRank {
 		t.Fatalf("取消归档失败未回滚：err=%v session=%+v", failed, find(h, "a-fail"))
+	}
+	if calls := d.TakeCallStrings("sessions."); len(calls) != 1 {
+		t.Fatalf("重复入参应去重，实际调用：%v", calls)
+	}
+
+	// 陈旧快照中仍为 Archived=true 但 Hub 已取消归档的会话应被过滤，不发 RPC 也不误回滚
+	stale := find(h, "a-live")
+	stale.Archived = true
+	h.SetArchived([]hostlink.Session{stale}, false, func(err error) { t.Errorf("不应触发：%v", err) })
+	if calls := d.TakeCallStrings("sessions."); len(calls) != 0 || find(h, "a-live").Archived {
+		t.Fatalf("陈旧快照未被过滤：calls=%v session=%+v", calls, find(h, "a-live"))
+	}
+
+	// 在途取消归档失败前，若核心已推来 Archived=false，则旧失败不应将其强行改回 Archived=true
+	var bg []func()
+	origRun := h.run
+	h.run = func(fn func()) { bg = append(bg, fn) }
+	h.SetArchived([]hostlink.Session{find(h, "a-fail")}, false, func(err error) { failed = append(failed, err) })
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "a-fail", Rank: oldRank, Archived: false, Ended: true}}})
+	h.run = origRun
+	for _, fn := range bg {
+		fn()
+	}
+	if find(h, "a-fail").Archived {
+		t.Fatal("核心已推来未归档后，旧 SetArchived 失败不应把 Archived 回滚为 true")
 	}
 }

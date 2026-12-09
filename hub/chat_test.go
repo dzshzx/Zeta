@@ -506,15 +506,15 @@ func TestSendUserUnarchivesArchivedSession(t *testing.T) {
 		t.Fatalf("未归档会话不应发 sessions.archive：%v", got)
 	}
 
-	// 3. 超出最近列表的旧归档会话（从搜索打开后关掉搜索框，只存在于当前聊天窗格）：发送后同样取消归档并显示在主列表
-	older := hostlink.Session{ID: "old-archived", File: "/f/old", Cwd: "/w", Backend: f.id, Title: "旧归档", Archived: true, Replied: now.UnixMilli()}
+	// 3. 超出最近列表的旧归档且已结束会话（从搜索打开后关掉搜索框，只存在于当前聊天窗格）：发送后唤醒并排到对话区首位（位于活动会话之前）
+	older := hostlink.Session{ID: "old-archived", File: "/f/old", Cwd: "/w", Backend: f.id, Title: "旧归档", Archived: true, Ended: true, Replied: now.UnixMilli()}
 	oldID := f.hub.OpenSession(older)
 	if err := f.hub.SendUser(context.Background(), f.hub.Conv(oldID).Conv, coreapi.Outgoing{Text: "复活"}); err != nil {
 		t.Fatalf("SendUser old-archived: %v", err)
 	}
 	cur := f.hub.Conv(oldID).Session
-	if cur.Archived {
-		t.Fatal("超限旧归档会话发送后仍为 Archived")
+	if cur.Archived || cur.Ended {
+		t.Fatalf("超限旧归档会话发送后应已取消归档且不再标记为已结束：%+v", cur)
 	}
 	groups := f.hub.Groups(now, cur)
 	if len(groups.Chats) == 0 || groups.Chats[0].ID != "old-archived" {

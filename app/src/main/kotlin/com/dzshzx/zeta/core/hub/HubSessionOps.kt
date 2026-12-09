@@ -134,6 +134,7 @@ internal constructor(
                 put("id", id)
             },
             notifyOnError = true,
+            resyncOnError = true,
         )
 
     fun listPins(): Set<String>? =
