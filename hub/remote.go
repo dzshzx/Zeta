@@ -85,16 +85,7 @@ func (h *Hub) Remote(id string) *Remote {
 		name := d.Name()
 		c := core.WithHarness(name)
 		q := accounts.NewQuota(c, usageSource{conn: conn, harness: name}, loop, nil)
-		svc := accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop)
-		svc.SetOnLoginActive(func(active bool) {
-			if active {
-				conn.loginActive.Add(1)
-			} else {
-				conn.loginActive.Add(-1)
-			}
-			h.syncConnQuotaWatch(conn)
-		})
-		r.tools[name] = remoteTool{core: c, accounts: svc, quota: q}
+		r.tools[name] = remoteTool{core: c, accounts: accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop), quota: q}
 	}
 	h.remotes[id] = r
 	return r

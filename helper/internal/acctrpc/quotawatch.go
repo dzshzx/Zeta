@@ -21,10 +21,12 @@ type quotaBucket struct {
 	harness string
 	read    func() (QuotaPush, error)
 
-	syncMu  sync.Mutex
-	mu      sync.Mutex
-	clients map[*core.Client]bool
-	last    []byte
+	syncMu       sync.Mutex
+	mu           sync.Mutex
+	clients      map[*core.Client]bool
+	loginClients map[*core.Client]bool // 发起过 accounts.login_start 的客户端，即使退订 quota.watch 仍接收 Login 完成通知
+	last         []byte
+	lastLoginID  string
 }
 
 // QuotaPush 是推给订阅的客户端的一行。Login 是最近一次收尾记下了新号的登录（id 同 accounts.login_start
@@ -49,8 +51,9 @@ func NewQuotaWatch(backends []QuotaBackend, resolve func(string) string) *QuotaW
 
 func newQuotaBucket(b QuotaBackend) *quotaBucket {
 	return &quotaBucket{
-		harness: b.Harness,
-		clients: map[*core.Client]bool{},
+		harness:      b.Harness,
+		clients:      map[*core.Client]bool{},
+		loginClients: map[*core.Client]bool{},
 		read: func() (QuotaPush, error) {
 			push := QuotaPush{Type: "quota.snapshot", Harness: b.Harness}
 			if b.LastLogin != nil {
@@ -126,9 +129,25 @@ func (w *QuotaWatch) WatchFor(c *core.Client, harness string, on bool) {
 	}
 }
 
+// WatchLogin 登记或移除发起 OAuth 登录的客户端，使其即使未订阅 quota.watch 也能收到登录完成通知。
+func (w *QuotaWatch) WatchLogin(c *core.Client, harness string, on bool) {
+	b := w.bucket(harness)
+	if b == nil || c == nil {
+		return
+	}
+	b.mu.Lock()
+	if on {
+		b.loginClients[c] = true
+	} else {
+		delete(b.loginClients, c)
+	}
+	b.mu.Unlock()
+}
+
 func (b *quotaBucket) gone(c *core.Client) {
 	b.mu.Lock()
 	delete(b.clients, c)
+	delete(b.loginClients, c)
 	b.mu.Unlock()
 }
 
@@ -138,7 +157,8 @@ func (w *QuotaWatch) Gone(c *core.Client) {
 	}
 }
 
-// ChangedFor：指定 harness 存额度或换号之后调，和上次推的一样时不推。
+// ChangedFor：指定 harness 存额度或换号之后调，和上次推的一样时不推；
+// 即使客户端已退订 quota.watch，发起过 accounts.login_start 的客户端仍能收到新的 Login 完成通知。
 func (w *QuotaWatch) ChangedFor(harness string) {
 	b := w.bucket(harness)
 	if b == nil {
@@ -147,25 +167,42 @@ func (w *QuotaWatch) ChangedFor(harness string) {
 	b.syncMu.Lock()
 	defer b.syncMu.Unlock()
 	b.mu.Lock()
-	if len(b.clients) == 0 {
-		b.mu.Unlock()
+	hasQuota := len(b.clients) > 0
+	hasLogin := len(b.loginClients) > 0
+	b.mu.Unlock()
+	if !hasQuota && !hasLogin {
 		return
 	}
-	b.mu.Unlock()
-	_, encoded := b.current()
+	push, encoded := b.current()
 	if len(encoded) == 0 {
 		return
 	}
 	b.mu.Lock()
-	if bytes.Equal(encoded, b.last) {
-		b.mu.Unlock()
-		return
+	var quotaTargets []*core.Client
+	if hasQuota && !bytes.Equal(encoded, b.last) {
+		b.last = encoded
+		for c := range b.clients {
+			quotaTargets = append(quotaTargets, c)
+		}
 	}
-	b.last = encoded
-	clients := make([]*core.Client, 0, len(b.clients))
-	for c := range b.clients {
-		clients = append(clients, c)
+	var loginTargets []*core.Client
+	if hasLogin && push.Login != nil && push.Login.ID != "" && push.Login.ID != b.lastLoginID {
+		b.lastLoginID = push.Login.ID
+		for c := range b.loginClients {
+			if !b.clients[c] {
+				loginTargets = append(loginTargets, c)
+			}
+		}
+		clear(b.loginClients)
 	}
 	b.mu.Unlock()
-	_ = core.SendAll(clients, json.RawMessage(encoded))
+	if len(quotaTargets) > 0 {
+		_ = core.SendAll(quotaTargets, json.RawMessage(encoded))
+	}
+	if len(loginTargets) > 0 {
+		loginPush, err := json.Marshal(QuotaPush{Type: "quota.snapshot", Harness: b.harness, Login: push.Login})
+		if err == nil {
+			_ = core.SendAll(loginTargets, json.RawMessage(loginPush))
+		}
+	}
 }

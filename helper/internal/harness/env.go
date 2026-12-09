@@ -355,22 +355,21 @@ func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
 		file = files[0]
 	}
 	return conv.Hosted{
-		Key:          snap.Key,
-		Cwd:          cmp.Or(snap.Meta.Cwd, e.Tilde()),
-		Title:        title,
-		Harness:      sessionproto.NormalizeHarness(snap.Meta.Harness),
-		Session:      session,
-		File:         file,
-		Lines:        snap.Lines,
-		Busy:         snap.Busy,
-		Pending:      snap.Pending,
-		Mode:         snap.Mode,
-		UserMode:     snap.Meta.UserMode,
-		UserEffort:   snap.Meta.UserEffort,
-		AllowAll:     snap.Meta.AllowAll,
-		Tasks:        snap.Tasks,
-		TaskEvents:   snap.TaskEvents,
-		PhoneClients: slices.Clone(snap.Meta.PhoneClients),
+		Key:        snap.Key,
+		Cwd:        cmp.Or(snap.Meta.Cwd, e.Tilde()),
+		Title:      title,
+		Harness:    sessionproto.NormalizeHarness(snap.Meta.Harness),
+		Session:    session,
+		File:       file,
+		Lines:      snap.Lines,
+		Busy:       snap.Busy,
+		Pending:    snap.Pending,
+		Mode:       snap.Mode,
+		UserMode:   snap.Meta.UserMode,
+		UserEffort: snap.Meta.UserEffort,
+		AllowAll:   snap.Meta.AllowAll,
+		Tasks:      snap.Tasks,
+		TaskEvents: snap.TaskEvents,
 	}
 }
 

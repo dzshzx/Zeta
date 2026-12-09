@@ -97,7 +97,7 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("亮屏退后台客户端在 2 秒节流窗口内不应被桌面端 100ms 输出拖累，实际收到 %d 帧: %v", len(awayMsgs), awayMsgs)
 	}
 
-	// 推进时钟满 2 秒：亮屏退后台客户端通过自然 flush 同时收到 conv.state 与 conv.items 增量（不同帧自节流），息屏静默客户端仍为 0 帧
+	// 推进时钟满 2 秒：亮屏退后台客户端按独立游标收到轻量增量（full!=true），息屏静默客户端仍为 0 帧
 	nowMu.Lock()
 	now = now.Add(awayPublishDelay + 100*time.Millisecond)
 	nowMu.Unlock()
@@ -105,8 +105,14 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		c.flushAwayClients()
 		return nil, nil
 	})
-	if got := take(3); len(got) == 0 {
-		t.Fatal("满 2 秒后亮屏退后台客户端应收到节流后的更新")
+	awayAfter2s := take(3)
+	if len(awayAfter2s) == 0 {
+		t.Fatal("满 2 秒后亮屏退后台客户端应收到节流后的增量更新")
+	}
+	for _, m := range awayAfter2s {
+		if m["full"] == true {
+			t.Fatalf("多端混合下 Away 客户端 2 秒到期应发轻量增量而非全量快照: %v", m)
+		}
 	}
 	if got := take(2); len(got) != 0 {
 		t.Fatalf("静默客户端不应在 awayFlushClients 时收到流式补推，实际收到: %v", got)
@@ -183,27 +189,27 @@ func TestSilentClientReceivesZeroStreamingFramesAndResyncsOnWake(t *testing.T) {
 		t.Fatalf("静默客户端应收到附带最终回答的 conv.turn(finished)，实际消息: %v", finishMsgs)
 	}
 
-	// 亮屏退出静默：按单客户端切回触发整份快照补齐，条目与状态完全对齐
+	// 亮屏退出静默：按单客户端独立游标补齐增量，条目与状态完全对齐
 	_, _ = c.Call(func() (any, error) {
 		opts := Options{Away: false, Silent: false}
 		_, err := handlers["conv.options"](c, 2, request{Options: &opts})
 		return nil, err
 	})
 	wakeMsgs := take(2)
-	var hasFullState, hasFullItemsWithAnswer bool
+	var hasStateDelta, hasItemsWithAnswer bool
 	for _, m := range wakeMsgs {
-		if m["type"] == "conv.state" && m["full"] == true {
-			hasFullState = true
+		if m["type"] == "conv.state" {
+			hasStateDelta = true
 		}
-		if m["type"] == "conv.items" && m["full"] == true {
+		if m["type"] == "conv.items" {
 			b, _ := json.Marshal(m)
 			if strings.Contains(string(b), "最终完整结论") {
-				hasFullItemsWithAnswer = true
+				hasItemsWithAnswer = true
 			}
 		}
 	}
-	if !hasFullState || !hasFullItemsWithAnswer {
-		t.Fatalf("退出静默后应补发整份状态与条目快照，实际消息: %v", wakeMsgs)
+	if !hasStateDelta || !hasItemsWithAnswer {
+		t.Fatalf("退出静默后应按独立游标补齐状态与最终回答条目，实际消息: %v", wakeMsgs)
 	}
 }
 

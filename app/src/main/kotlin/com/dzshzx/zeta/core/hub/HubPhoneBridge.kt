@@ -120,6 +120,7 @@ internal class HubPhoneBridge(
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val requestId = payload.str("request_id")?.takeIf { it.isNotEmpty() } ?: return
         val message = payload["message"] as? JsonObject ?: return
+        val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() }
         val directConv = resolveConversation(event)
         val explicitHarness = payload.str("harness").orEmpty()
         val backend = event.backend.ifEmpty { Backends.LOCAL }
@@ -136,7 +137,7 @@ internal class HubPhoneBridge(
                 } else {
                     resolveOnMainOrOpenBridged(event, explicitHarness, backend, externalKey)
                 }
-            val reply = executeCall(resolved, message, backend, externalKey)
+            val reply = executeCall(resolved, message, messageId, backend, externalKey)
             sendMcpReply(event, requestId, reply)
         }
     }
@@ -144,11 +145,15 @@ internal class HubPhoneBridge(
     private fun executeCall(
         resolved: ResolvedPhoneCall,
         message: JsonObject,
+        messageId: String?,
         backend: String,
         externalKey: String,
     ): JsonElement {
         val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
         return try {
+            if (messageId != null) {
+                phone.onReply(messageId)
+            }
             runCatching { phone.handle(message, resolved.harness) }
                 .getOrElse { err ->
                     DiagLog.warn(

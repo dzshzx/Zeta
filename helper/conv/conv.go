@@ -31,6 +31,14 @@ const (
 // Send 把一条消息发给一个客户端（编号由核心定）。要在调用时就编成 JSON：消息里的条目之后还会在对话的 goroutine 里改。
 type Send func(client int, msg any)
 
+// clientCursor 维护单个持有客户端独立的推送基线与节流时钟，使不同节奏客户端各自产出轻量增量。
+type clientCursor struct {
+	lastState map[string]json.RawMessage
+	published publishedItems
+	lastPush  time.Time
+	dirty     bool
+}
+
 // Conversation 是一个对话。
 type Conversation struct {
 	ID string
@@ -50,15 +58,12 @@ type Conversation struct {
 	file    string // 会话记录，载入历史用
 
 	r              *transcript.Reducer
-	published      publishedItems
 	answerImages   map[*transcript.Item]answerImageStamp
 	convLinks      map[*transcript.Item]convLinkStamp
-	lastState      map[string]json.RawMessage
 	dirty          bool
 	flushTimer     *time.Timer
 	awayFlushTimer *time.Timer
-	awayResync     map[int]bool
-	awayLastPush   map[int]time.Time
+	cursors        map[int]*clientCursor
 	lastActiveBg   bool
 	urgentFlush    bool
 
@@ -197,8 +202,8 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		options: map[int]Options{}, holders: map[int]string{},
-		awayResync: map[int]bool{}, awayLastPush: map[int]time.Time{},
-		usage: usage.New(), tasks: tasks.New(),
+		cursors: map[int]*clientCursor{},
+		usage:   usage.New(), tasks: tasks.New(),
 	}
 	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
@@ -481,45 +486,130 @@ func (c *Conversation) flushSynced() {
 	activeBg := c.activeBackgroundCount() > 0
 	activeBgToggled := activeBg != c.lastActiveBg
 	c.lastActiveBg = activeBg
-	fields := c.stateDelta()
-	d, ap, sp := c.published.delta(c.r.Items)
-	if len(fields) == 0 && d == nil {
+	if len(c.holders) == 0 {
 		return
 	}
+	nowState := c.stateFields()
 	now := time.UnixMilli(c.deps.now())
-	skipAway, pushedAway := c.prepareAwayFlush(now, urgent)
-	if len(fields) > 0 {
-		fields["type"] = raw("conv.state")
-		c.broadcastState(fields, activeBgToggled, skipAway)
-	}
-	if d != nil {
-		d.Type = "conv.items"
-		if ap != nil {
-			ap.Type = "conv.items"
-		}
-		if sp != nil {
-			sp.Type = "conv.items"
-		}
-		c.broadcastItems(d, ap, sp, skipAway)
-	}
-	for client := range pushedAway {
-		c.awayLastPush[client] = now
+	for client, name := range c.holders {
+		c.flushClient(client, name, c.options[client], nowState, now, urgent, activeBgToggled)
 	}
 }
 
-// sendFullSnapshot 向单个客户端补发当前完整的状态与条目快照。
-func (c *Conversation) sendFullSnapshot(client int, name string, opts Options) {
-	base := c.lastState
-	if base == nil {
-		base = c.stateFields()
+func (c *Conversation) flushClient(
+	client int,
+	name string,
+	opts Options,
+	nowState map[string]json.RawMessage,
+	now time.Time,
+	urgent, activeBgToggled bool,
+) {
+	cur := c.cursors[client]
+	if cur == nil {
+		c.initClientSnapshot(client, name, opts, nowState, now)
+		return
 	}
-	state := maps.Clone(base)
+	if opts.Silent {
+		c.flushSilentClient(client, name, opts, cur, nowState, activeBgToggled)
+		return
+	}
+	if opts.Away && !urgent && !cur.lastPush.IsZero() && now.Sub(cur.lastPush) < awayPublishDelay {
+		cur.dirty = true
+		c.scheduleAwayFlush()
+		return
+	}
+	c.pushClientDelta(client, name, opts, cur, nowState, now)
+}
+
+func (c *Conversation) flushSilentClient(
+	client int,
+	name string,
+	opts Options,
+	cur *clientCursor,
+	nowState map[string]json.RawMessage,
+	activeBgToggled bool,
+) {
+	delta := stateDeltaFrom(cur.lastState, nowState)
+	if len(delta) > 0 {
+		delta["type"] = raw("conv.state")
+		crit, skipped := filterSilentState(delta, activeBgToggled)
+		if skipped {
+			cur.dirty = true
+		}
+		if len(crit) > 0 {
+			for k, v := range crit {
+				if k != "type" && k != "conv" {
+					cur.lastState[k] = v
+				}
+			}
+			c.sendStateToClient(client, name, crit, opts)
+		}
+	}
+	cur.dirty = true
+}
+
+func (c *Conversation) pushClientDelta(
+	client int,
+	name string,
+	opts Options,
+	cur *clientCursor,
+	nowState map[string]json.RawMessage,
+	now time.Time,
+) {
+	if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
+		delta["type"] = raw("conv.state")
+		cur.lastState = maps.Clone(nowState)
+		c.sendStateToClient(client, name, delta, opts)
+	}
+	if d, ap, sp := cur.published.delta(c.r.Items); d != nil {
+		c.sendItemsDelta(client, name, opts, d, ap, sp)
+	}
+	cur.dirty = false
+	if opts.Away {
+		cur.lastPush = now
+	}
+}
+
+func (c *Conversation) sendItemsDelta(client int, name string, opts Options, d, ap, sp *itemsMsg) {
+	d.Type = "conv.items"
+	if ap != nil && opts.ItemAppend {
+		ap.Type = "conv.items"
+		ap.Conv = name
+		c.send(client, ap)
+		return
+	}
+	var msg *itemsMsg
+	if sp != nil && opts.StepPatch {
+		sp.Type = "conv.items"
+		msg = stepPatchFor(opts, sp)
+	} else {
+		msg = itemsMsgFor(opts, d)
+	}
+	msg.Conv = name
+	c.send(client, msg)
+}
+
+// initClientSnapshot 向新持有客户端下发整份快照，并建立其独立的增量游标基线。
+func (c *Conversation) initClientSnapshot(
+	client int,
+	name string,
+	opts Options,
+	nowState map[string]json.RawMessage,
+	now time.Time,
+) {
+	state := maps.Clone(nowState)
 	state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
 	if opts.LeanSteps && len(c.prompts) > 0 {
 		state["prompts"] = raw(leanPrompts(c.prompts))
 	}
 	c.send(client, state)
 	c.send(client, &itemsMsg{Type: "conv.items", Conv: name, Full: true, Items: nonNilSlice(itemsFor(opts, c.r.Items))})
+	cur := &clientCursor{lastState: maps.Clone(nowState)}
+	cur.published.delta(c.r.Items)
+	if opts.Away && !opts.Silent {
+		cur.lastPush = now
+	}
+	c.cursors[client] = cur
 }
 
 func (c *Conversation) scheduleAwayFlush() {
@@ -534,31 +624,26 @@ func (c *Conversation) flushAwayClients() {
 	if c.dirty {
 		c.flush()
 	}
+	nowState := c.stateFields()
 	now := time.UnixMilli(c.deps.now())
 	for client, name := range c.holders {
 		opts := c.options[client]
-		if opts.Silent || !opts.Away || !c.awayResync[client] {
+		cur := c.cursors[client]
+		if opts.Silent || !opts.Away || cur == nil || !cur.dirty {
 			continue
 		}
-		c.sendFullSnapshot(client, name, opts)
-		delete(c.awayResync, client)
-		c.awayLastPush[client] = now
+		c.pushClientDelta(client, name, opts, cur, nowState, now)
 	}
 }
 
-// Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后它和别人收到一样的增量。
+// Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后按其独立游标推增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
 	_, err := c.Call(func() (any, error) {
 		c.swarm.refreshOnly()
 		c.flush()
-		c.sendFullSnapshot(client, name, opts)
 		c.holders[client] = name
 		c.options[client] = opts
-		delete(c.awayResync, client)
-		delete(c.awayLastPush, client)
-		if opts.Away && !opts.Silent {
-			c.awayLastPush[client] = time.UnixMilli(c.deps.now())
-		}
+		c.initClientSnapshot(client, name, opts, c.stateFields(), time.UnixMilli(c.deps.now()))
 		c.idleFrom = time.Time{}
 		c.swarm.syncPoll()
 		c.agentTree.ensureLoaded()
@@ -606,80 +691,6 @@ func (c *Conversation) sendStateToClient(client int, name string, fields map[str
 	c.send(client, out)
 }
 
-func (c *Conversation) shouldThrottleAwayClient(client int, now time.Time, urgent bool) bool {
-	if urgent {
-		return false
-	}
-	if c.awayResync[client] {
-		return true
-	}
-	last, ok := c.awayLastPush[client]
-	return ok && now.Sub(last) < awayPublishDelay
-}
-
-// prepareAwayFlush 在单轮 flushSynced 开始前统一判定非静默客户端的放行、节流或整份重同步，
-// 避免同帧先推 conv.state 刷新 awayLastPush 后误节流 conv.items，也保证 urgent 仅条目变化时先补齐整份快照。
-func (c *Conversation) prepareAwayFlush(now time.Time, urgent bool) (skip, pushedAway map[int]bool) {
-	mark := func(m *map[int]bool, client int) {
-		if *m == nil {
-			*m = map[int]bool{}
-		}
-		(*m)[client] = true
-	}
-	for client, name := range c.holders {
-		opts := c.options[client]
-		if opts.Silent {
-			continue
-		}
-		if !opts.Away {
-			if c.awayResync[client] {
-				mark(&skip, client)
-			}
-			continue
-		}
-		if c.shouldThrottleAwayClient(client, now, urgent) {
-			c.awayResync[client] = true
-			c.scheduleAwayFlush()
-			mark(&skip, client)
-			continue
-		}
-		if c.awayResync[client] {
-			c.sendFullSnapshot(client, name, opts)
-			delete(c.awayResync, client)
-			c.awayLastPush[client] = now
-			mark(&skip, client)
-			continue
-		}
-		mark(&pushedAway, client)
-	}
-	return skip, pushedAway
-}
-
-func (c *Conversation) broadcastState(fields map[string]json.RawMessage, activeBgToggled bool, skipAway map[int]bool) {
-	var silentCrit map[string]json.RawMessage
-	var silentSkipped, silentBuilt bool
-	for client, name := range c.holders {
-		opts := c.options[client]
-		if opts.Silent {
-			if !silentBuilt {
-				silentCrit, silentSkipped = filterSilentState(fields, activeBgToggled)
-				silentBuilt = true
-			}
-			if silentSkipped {
-				c.awayResync[client] = true
-			}
-			if len(silentCrit) > 0 {
-				c.sendStateToClient(client, name, silentCrit, opts)
-			}
-			continue
-		}
-		if skipAway[client] {
-			continue
-		}
-		c.sendStateToClient(client, name, fields, opts)
-	}
-}
-
 // broadcast 发给拿着这个对话的各个客户端；msg 按各客户端给这个对话起的名字做出消息。
 func (c *Conversation) broadcast(msg func(name string) any) {
 	for client, name := range c.holders {
@@ -687,55 +698,14 @@ func (c *Conversation) broadcast(msg func(name string) any) {
 	}
 }
 
-// broadcastItems 把条目的一次变化发给拿着这个对话的各个客户端：
-// 优先向 item_append 客户端发 ap；其次向 step_patch 客户端发 sp；否则发 d；并按各客户端的 image_refs / lean_steps 做一次共享浅裁剪。
-func (c *Conversation) broadcastItems(d, ap, sp *itemsMsg, skipAway map[int]bool) {
-	type cacheKey struct {
-		isPatch   bool
-		imageRefs bool
-		leanSteps bool
-	}
-	cache := map[cacheKey]*itemsMsg{}
-	for client, name := range c.holders {
-		opts := c.options[client]
-		if opts.Silent {
-			c.awayResync[client] = true
-			continue
-		}
-		if skipAway[client] {
-			continue
-		}
-		if ap != nil && opts.ItemAppend {
-			ap.Conv = name
-			c.send(client, ap)
-			continue
-		}
-		usePatch := sp != nil && opts.StepPatch
-		k := cacheKey{isPatch: usePatch, imageRefs: opts.ImageRefs, leanSteps: opts.LeanSteps}
-		msg := cache[k]
-		if msg == nil {
-			if usePatch {
-				msg = stepPatchFor(opts, sp)
-			} else {
-				msg = itemsMsgFor(opts, d)
-			}
-			cache[k] = msg
-		}
-		msg.Conv = name
-		c.send(client, msg)
-	}
-}
-
-// stateDelta 是和上次推出去的相比变了的字段；第一次是整份。
-func (c *Conversation) stateDelta() map[string]json.RawMessage {
-	now := c.stateFields()
+// stateDeltaFrom 计算 now 相对于 prev 发生变化的字段。
+func stateDeltaFrom(prev, now map[string]json.RawMessage) map[string]json.RawMessage {
 	delta := map[string]json.RawMessage{}
 	for k, v := range now {
-		if old, ok := c.lastState[k]; !ok || string(old) != string(v) {
+		if old, ok := prev[k]; !ok || string(old) != string(v) {
 			delta[k] = v
 		}
 	}
-	c.lastState = maps.Clone(now)
 	return delta
 }
 

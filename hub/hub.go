@@ -193,6 +193,9 @@ type Hub struct {
 	away            atomic.Bool         // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
 	silent          atomic.Bool         // 屏幕息屏静默：对话仅接收关键状态与回合结束，暂停流式增量与非登录态额度订阅（away.go）
 	bgWatching      bool                // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
+	awayParkMu      sync.Mutex          // 保护 awayParkTimer 启停
+	awayParkTimer   *time.Timer         // 退后台后延迟释放闲置前台对话远端句柄的定时器（away.go）
+	awayParkDelay   time.Duration       // 退后台闲置前台对话延迟释放时长；<=0 时取 defaultAwayParkDelay（测试可改短）
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
@@ -354,6 +357,7 @@ func (h *Hub) SetTimeZone(tz string) {
 
 // DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
 func (h *Hub) DropAll() {
+	h.stopAwayParkTimer()
 	var targets []string
 	for _, x := range h.hosts {
 		if x.Via == sshlink.ViaDebian && x.Target != "" {

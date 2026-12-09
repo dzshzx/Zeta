@@ -928,15 +928,12 @@ func noticePreviewSource(it *transcript.Item) string {
 	return ""
 }
 
-// replyStarted：新的一条回复开始（子代理的也算）。手机工具的控件编号从这里起换成上一批结果里的那份，通知主机级手机提供端。
+// replyStarted 记录最近一条回复的消息号（子代理的也算），随下次 phone.call 惰性带给手机提供端推进控件编号。
 func (c *Conversation) replyStarted(id string) {
 	if id == "" || id == c.lastReply {
 		return
 	}
 	c.lastReply = id
-	if c.deps.Coord.PhoneReplyStarted != nil {
-		c.deps.Coord.PhoneReplyStarted(c.phoneHostEvent(id))
-	}
 }
 
 // setSession：Claude Code 报了会话号（新对话第一次、/clear 换了新会话）。核心按会话号找对话的地方跟着换。

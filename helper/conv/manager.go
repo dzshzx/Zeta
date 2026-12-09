@@ -329,17 +329,18 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 			if c.dirty {
 				c.flush()
 			}
-			if c.awayResync[client] {
+			if cur := c.cursors[client]; cur != nil && cur.dirty {
 				if name, ok := c.holders[client]; ok {
-					c.sendFullSnapshot(client, name, next)
+					c.pushClientDelta(client, name, next, cur, c.stateFields(), time.UnixMilli(c.deps.now()))
 				}
-				delete(c.awayResync, client)
 			}
 		}
-		if !next.Away && !next.Silent {
-			delete(c.awayLastPush, client)
-		} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
-			c.awayLastPush[client] = time.UnixMilli(c.deps.now())
+		if cur := c.cursors[client]; cur != nil {
+			if !next.Away && !next.Silent {
+				cur.lastPush = time.Time{}
+			} else if next.Away && !next.Silent && (prev.Silent || !prev.Away) {
+				cur.lastPush = time.UnixMilli(c.deps.now())
+			}
 		}
 		return nil, nil
 	},
@@ -519,8 +520,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 	_, _ = c.Call(func() (any, error) {
 		delete(c.holders, client)
 		delete(c.options, client)
-		delete(c.awayResync, client)
-		delete(c.awayLastPush, client)
+		delete(c.cursors, client)
 		c.subagents.unwatchClient(client)
 		c.unwatchTaskOutputs(client)
 		c.swarm.unwatch(client)

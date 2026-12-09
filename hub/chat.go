@@ -94,8 +94,6 @@ type chatConn struct {
 	remoteInFlight atomic.Int32
 	// 在途的手机工具调用数量（phone.call 到达至 phone.reply 发完）：> 0 时 SetAway 不关连接。
 	phoneInFlight atomic.Int32
-	// 正在进行 OAuth 账号登录的工具数：> 0 时息屏静默不退订 quota.watch，避免丢失 QuotaPush.Login 回调。
-	loginActive atomic.Int32
 	// 额度订阅状态：串行发送 WatchQuota(true/false) 并避免重复订阅或退出静默漏订。
 	quotaMu      sync.Mutex
 	quotaWatched bool
@@ -739,7 +737,7 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	}
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
-	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() || c.loginActive.Load() > 0 })
+	c.syncQuotaWatch(qctx, func() bool { return !h.Silent() })
 }
 
 // reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。

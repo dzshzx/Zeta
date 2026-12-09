@@ -83,12 +83,8 @@ type SessionCoord struct {
 	SessionChanged func(c *Conversation, before, after string)
 	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填。
 	ActivityChanged func(c *Conversation, session string, a Activity)
-	// PhoneReplyStarted：新一条回复开始，通知主机级手机提供端推进控件编号；可以是 nil。
-	PhoneReplyStarted func(ev PhoneHostEvent)
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
-	// PhoneHostExited：托管进程退出，通知主机级手机中转清理该 host_key 的使用记录；可以是 nil。
-	PhoneHostExited func(hostKey string)
 }
 
 // PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。

@@ -26,10 +26,7 @@ type Conversations struct {
 
 // PhoneHooks 把对话里的手机事件回调转给核心层的 phonehub。
 type PhoneHooks struct {
-	ReplyStarted func(conv.PhoneHostEvent)
-	Cancel       func(conv.PhoneHostEvent)
-	HostExited   func(hostKey string)
-	AdoptHosted  func([]conv.Hosted)
+	Cancel func(conv.PhoneHostEvent)
 }
 
 func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHooks) *Conversations {
@@ -85,21 +82,15 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, phone PhoneHook
 			FileVersion:    FileVersionOf,
 		},
 		Coord: conv.SessionCoord{
-			Occupant:          e.Occupancy,
-			Handoff:           e.HandOff,
-			ClientDevice:      h.device,
-			ClientLang:        h.lang,
-			PhoneReplyStarted: phone.ReplyStarted,
-			PhoneCancel:       phone.Cancel,
-			PhoneHostExited:   phone.HostExited,
+			Occupant:     e.Occupancy,
+			Handoff:      e.HandOff,
+			ClientDevice: h.device,
+			ClientLang:   h.lang,
+			PhoneCancel:  phone.Cancel,
 		},
 		Harnesses: tools,
 	}, h.send)
-	hosted := e.HostedProcesses()
-	if phone.AdoptHosted != nil {
-		phone.AdoptHosted(hosted)
-	}
-	go h.Manager.Adopt(hosted)
+	go h.Manager.Adopt(e.HostedProcesses())
 	return h
 }
 

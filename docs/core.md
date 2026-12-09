@@ -282,7 +282,7 @@ Claude Code、Antigravity CLI 与 Codex 的名称、文件路径、能力开关�
 | `phone.reply` | `request_id`、`response`（MCP JSON-RPC 应答） | 手机提供端交回对应 `phone.call` 的结果 |
 | `phone.client_closed` | `client_key`、可选 `host` | 外部独立 MCP 进程退出时通知手机提供端回收外部客户端状态 |
 
-主机级手机推送（发给当前注册的手机提供端连接）：`phone.call`（带 `request_id`、`message`、解析出的 `conv_key`/`host_key`/`session_id`/`harness`/`client_key` 及提供端持有该对话时附带的 `conv`）、`phone.reply_started`（带 `message_id` 及对话标识，替代旧的 `conv.reply`）、`phone.cancel`（对话打断/插话或调用方断连取消，替代旧的 `conv.phone_cancel`）、`phone.client_closed`（外部独立客户端退出）。
+主机级手机推送（发给当前注册的手机提供端连接）：`phone.call`（带 `request_id`、`message`、解析出的 `conv_key`/`host_key`/`session_id`/`harness`/`message_id`/`client_key` 及提供端持有该对话时附带的 `conv`；手机提供端在执行前按 `message_id` 惰性推进控件编号）、`phone.cancel`（对话打断/插话或调用方断连取消，替代旧的 `conv.phone_cancel`）、`phone.client_closed`（外部独立客户端退出）。
 
 ## 诊断
 

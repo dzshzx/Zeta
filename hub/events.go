@@ -347,6 +347,9 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		h.retryPendingActivity(backend)
 	}
 	h.reapIfIdle(convID)
+	if convID == h.convs.foregroundID && h.effectiveAway() {
+		h.scheduleAwayParkForeground()
+	}
 }
 
 func (h *Hub) reapIfIdle(convID string) {
@@ -405,6 +408,9 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		h.retryPendingActivity(backend)
 	}
 	h.reapIfIdle(convID)
+	if convID == h.convs.foregroundID && h.effectiveAway() {
+		h.scheduleAwayParkForeground()
+	}
 }
 
 // handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。

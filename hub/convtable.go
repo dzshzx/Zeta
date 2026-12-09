@@ -56,6 +56,7 @@ type convEntry struct {
 	keepAlive     bool
 	closeWhenIdle bool
 	fromActivity  bool
+	awayDetached  bool // 退后台闲置后已释放远端句柄以关闭空闲连接，回前台时沿用同 convID 无缝重接
 	unattended    *Unattended
 	handoff       Handoff
 	problem       error
