@@ -21,15 +21,18 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
+import com.dzshzx.zeta.ui.settings.HarnessSettingsScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SettingsBackupScreen
 import com.dzshzx.zeta.ui.settings.SettingsScreen
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Test
 
 class SettingsShots : ShotTest() {
@@ -142,10 +145,52 @@ class SettingsShots : ShotTest() {
         }
     }
 
-    /** 设置 › 手机：新对话默认、Claude Code 配置、设备（自定义设备名、Linux 环境）。 */
+    /**
+     * 假的核心与中枢：各工具的版本（system.<工具名>，Claude Code、Antigravity 装了，Codex 没装）、闲置超时 30 分钟， 手机上 Claude Code
+     * 登录着订阅账号、最要紧的额度窗口用了 12%（中枢的 accounts 应答，别的工具没登录）。
+     */
+    private fun versionsTransport(): InMemoryHubTransport =
+        InMemoryHubTransport()
+            .onCore("system.claude") { buildJsonObject { put("version", "2.1.330") } }
+            .onCore("system.agy") { buildJsonObject { put("version", "1.5.20") } }
+            .onCore("system.codex") { buildJsonObject { put("version", "") } }
+            .onCore("system.idle") { buildJsonObject { put("minutes", 30) } }
+            .onCall("claudecfg.models") { modelsReply }
+            .onCall("accounts") { params ->
+                val claude = (params["harness"] as? JsonPrimitive)?.content == Harnesses.CLAUDE
+                if (claude) claudeAccountsReply else buildJsonObject { put("loaded", true) }
+            }
+
+    private val claudeAccountsReply: JsonObject = buildJsonObject {
+        val window = buildJsonObject {
+            put("label", "5 小时")
+            put("percent", 12)
+            put("used", 0.12)
+            put("severity", "normal")
+            put("reset", "3 小时 20 分钟后重置")
+        }
+        val account = buildJsonObject {
+            put("name", "claude")
+            put("email", "shots@example.invalid")
+            put("subscription", "max")
+            put("current", true)
+        }
+        put("loaded", true)
+        put("current_account", account)
+        putJsonArray("accounts") { add(account) }
+        putJsonObject("quota") {
+            put("plan", "Max")
+            putJsonArray("windows") { add(window) }
+            put("headline", window)
+        }
+    }
+
+    /** 设置 › 手机：新对话默认工具；编程工具（每个工具一行：版本、额度，默认的标「默认」）；这台设备；设备（自定义设备名、Linux 环境）。 */
     @Test
     fun phoneHost() {
-        val runtime = hostsRuntime()
+        val runtime = hostsRuntime(versionsTransport())
+        ScheduleStore.update(app) { emptyList() }
+        NotifyRuleStore.update(app) { emptyList() }
         shoot("settings-host-phone") {
             ProvideAppModules(runtime) {
                 HostSettingsScreen(
@@ -153,6 +198,23 @@ class SettingsShots : ShotTest() {
                     onBack = {},
                     onOpenLinux = {},
                     onShowChat = {},
+                )
+            }
+        }
+    }
+
+    /** 设置 › 手机 › Claude Code：新对话默认、账号与额度和自动压缩这些、Claude Code 自己的配置。 */
+    @Test
+    fun phoneHarness() {
+        val runtime = hostsRuntime(versionsTransport())
+        shoot("settings-host-phone-claude") {
+            ProvideAppModules(runtime) {
+                HarnessSettingsScreen(
+                    backend = Backends.LOCAL,
+                    harness = Harnesses.CLAUDE,
+                    page = null,
+                    onOpen = {},
+                    onBack = {},
                 )
             }
         }
@@ -178,7 +240,10 @@ class SettingsShots : ShotTest() {
         }
     }
 
-    /** 设置 › 远程主机 ›「Claude Code」：版本从那台主机上的核心读（system.claude），点按在那台上跑 claude update。 */
+    /**
+     * 设置 › 远程设备 › Claude Code 子页里的「Claude Code」一行：版本从那台主机上的核心读（system.claude），点按在那台上跑 claude
+     * update。
+     */
     @Test
     fun remoteClaudeCode() {
         val transport =
@@ -188,11 +253,12 @@ class SettingsShots : ShotTest() {
         val runtime = hostsRuntime(transport)
         shoot("settings-host-remote-claude", prepare = { scrollListTo("Claude Code") }) {
             ProvideAppModules(runtime) {
-                HostSettingsScreen(
+                HarnessSettingsScreen(
                     backend = workstation.id,
+                    harness = Harnesses.CLAUDE,
+                    page = null,
+                    onOpen = {},
                     onBack = {},
-                    onOpenLinux = {},
-                    onShowChat = {},
                 )
             }
         }

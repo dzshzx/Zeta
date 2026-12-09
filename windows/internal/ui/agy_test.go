@@ -135,8 +135,9 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	return f, posts, x.ID
 }
 
-// 设备页：可设默认对话工具，分段切换 Claude Code / Antigravity 查看对应 CLI 版本与更新、规则与指令及各自账号与额度。
-func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
+// 设备页：首页可设默认对话工具（工具列表跟着标「默认」），工具列表点进 Claude Code / Antigravity 的工具页查看对应 CLI 版本与更新、
+// 规则与指令及各自账号与额度；工具页标题是「设备名 › 工具名」，返回回到首页。
+func TestDevicePageOpensClaudeAndAntigravity(t *testing.T) {
 	var agyUpdated bool
 	f, posts, hostID := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
 		return mockAgyDeviceAnswer(c, &agyUpdated)
@@ -144,21 +145,22 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
-	f.see(t, "默认对话工具", "Claude Code", "Antigravity")
+	f.see(t, "默认对话工具", "编程工具", "Claude Code", "Antigravity", "默认")
+	uitest.Until(t, f.tt, posts, "工具列表读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") })
 
-	// 先点分段控件切到 Antigravity 配置与账号，再把默认对话工具也改成 Antigravity
-	f.click(t, "Antigravity")
-	uitest.Until(t, f.tt, posts, "读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") && f.shows("Gemini 4 Neon") })
-	f.see(t, "Antigravity CLI", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")
-	f.press(t, "默认思考强度")
-	f.clickMenuItem(t, "超高")
-	uitest.Until(t, f.tt, posts, "保存 Antigravity 默认思考强度", 10*time.Second, func() bool { return f.shows("超高") })
-
+	// 首页把默认对话工具改成 Antigravity，再点进 Antigravity 的工具页
 	f.press(t, "默认对话工具")
 	f.clickMenuItem(t, "Antigravity")
 	if got := f.hub.DefaultHarness(hostID); got != "agy" {
 		t.Fatalf("DefaultHarness = %q", got)
 	}
+	f.clickButton(t, "Antigravity", 0)
+	uitest.Until(t, f.tt, posts, "读到 Antigravity 新对话默认", 10*time.Second, func() bool { return f.shows("Gemini 4 Neon") })
+	f.see(t, "box", "Antigravity CLI", "0.2.1", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")
+	f.notSee(t, "默认对话工具") // 工具页里不放「设为默认」，只在首页改
+	f.press(t, "默认思考强度")
+	f.clickMenuItem(t, "超高")
+	uitest.Until(t, f.tt, posts, "保存 Antigravity 默认思考强度", 10*time.Second, func() bool { return f.shows("超高") })
 
 	f.click(t, "更新")
 	uitest.Until(t, f.tt, posts, "更新完 Antigravity CLI", 10*time.Second, func() bool { return agyUpdated && f.shows("0.2.2") })
@@ -170,12 +172,24 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 		t.Fatalf("acct harness: %+v", f.app.acct)
 	}
 	f.click(t, "返回")
-	if f.app.cfg != cfgAgy {
-		t.Fatal("返回设备页时重建了 Antigravity 配置页")
+	if f.app.cfg != cfgAgy || f.app.edit.tool != "agy" {
+		t.Fatal("账号页返回时没回到原来的 Antigravity 工具页")
 	}
+
+	// 工具页返回到首页，首页的工具列表写着更新后的版本；再点进 Claude Code 是它自己的配置
+	f.click(t, "返回")
+	if f.app.edit.tool != "" || f.app.cfg != nil {
+		t.Fatalf("返回后还在工具页 %q", f.app.edit.tool)
+	}
+	f.see(t, "0.2.2", "检查连接")
+	f.clickButton(t, "Claude Code", 0)
+	if f.app.cfg == nil || f.app.cfg == cfgAgy || f.app.edit.tool != "claude" {
+		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
+	}
+	f.see(t, "Claude Code 配置")
 }
 
-// 远程主机未安装 Antigravity CLI 时，设备页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号、刷新模型目录并切回「更新」。
+// 远程主机未安装 Antigravity CLI 时，设备页的工具列表写「未安装」，工具页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号、刷新模型目录并切回「更新」。
 func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 	var agyInstalled, agyUpdated bool
 	f, posts, _ := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
@@ -209,7 +223,8 @@ func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
-	f.click(t, "Antigravity")
+	uitest.Until(t, f.tt, posts, "工具列表写着未安装", 10*time.Second, func() bool { return f.shows("未安装") })
+	f.clickButton(t, "Antigravity", 0)
 	hasButton := func(name string) bool { _, ok := f.tt.AccessByRole(ui.RoleButton, name); return ok }
 	uitest.Until(t, f.tt, posts, "读到未安装状态", 10*time.Second, func() bool { return f.shows("未安装") && hasButton("安装") })
 	if hasButton("更新") {

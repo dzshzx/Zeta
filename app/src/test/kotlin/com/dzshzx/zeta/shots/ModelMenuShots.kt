@@ -18,7 +18,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
-import com.dzshzx.zeta.ui.settings.HostSettingsScreen
+import com.dzshzx.zeta.ui.settings.HarnessSettingsScreen
 import com.dzshzx.zeta.ui.setup.AgyOrchestratorGroup
 import org.junit.Test
 
@@ -95,11 +95,12 @@ class ModelMenuShots : ShotTest() {
             },
         ) {
             ProvideAppModules(runtime) {
-                HostSettingsScreen(
+                HarnessSettingsScreen(
                     backend = Backends.LOCAL,
+                    harness = Harnesses.CLAUDE,
+                    page = null,
+                    onOpen = {},
                     onBack = {},
-                    onOpenLinux = {},
-                    onShowChat = {},
                 )
             }
         }

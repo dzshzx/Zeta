@@ -32,7 +32,7 @@ func TestPreviews(t *testing.T) {
 					page.SubPage(c)
 					return
 				}
-				widget.Body(c, "device", func() { page.Sections(c) })
+				widget.Body(c, "device", func() { page.Sections(c, nil) })
 			})
 		}, 900, 1000, ui.TesterOptions{Dark: look.Dark})
 		f.tt.SetLocale(look.Lang)

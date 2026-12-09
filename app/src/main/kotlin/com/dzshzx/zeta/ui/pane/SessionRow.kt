@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -433,13 +432,6 @@ private fun RowScope.SessionRowText(
     }
 }
 
-private fun harnessIcon(harness: String): ImageVector =
-    when (Harnesses.normalize(harness)) {
-        Harnesses.AGY -> ZetaIcons.HarnessAgy
-        Harnesses.CODEX -> ZetaIcons.HarnessCodex
-        else -> ZetaIcons.HarnessClaude
-    }
-
 /** 行首固定宽度的工具图标：各工具对等标出，活跃会话右下角带绿色活态点。 */
 @Composable
 private fun SessionHarnessMark(
@@ -457,7 +449,7 @@ private fun SessionHarnessMark(
         }
     Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
         Icon(
-            imageVector = harnessIcon(harness),
+            imageVector = ZetaIcons.harness(harness),
             contentDescription = Harnesses.title(harness),
             modifier = Modifier.size(18.dp),
             tint = iconTint,

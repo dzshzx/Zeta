@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/redact"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
@@ -84,6 +85,8 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 			return json.RawMessage("{}"), nil
 		}
 		return f.serve.Call(context.Background(), c.Method, c.Params)
+	case c.Method == "system.cli", c.Method == "system.idle":
+		return deviceSystemAnswer(c), nil
 	case c.Method == "accounts.list" && f.relay != "":
 		return json.RawMessage(`{"current":null,"accounts":[{"name":"claude","email":"a@example.com","subscription":"max"}],` +
 			`"procs":[],"relays":[{"name":"` + f.relay + `","baseUrl":"https://relay.example.com",` +
@@ -202,36 +205,56 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 	f := newSettingsFixture(t)
 	hosts := f.withHosts(t, "box", "lab")
 	f.click(t, "设置")
-	// 账号与额度不单列一组：侧栏只有设备，额度写在设备行上；设备页里一行进它
+	// 账号与额度不单列一组：侧栏只有设备，额度写在设备行上；设备页的工具列表写着各工具的版本和额度，点进工具页再一行进它
 	f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
 	f.notSee(t, "账号与额度")
 	f.clickButton(t, "lab", 0)
-	f.see(t, "账号与额度", "检查连接")
+	f.see(t, "编程工具", "检查连接", "这台设备", "闲置超时")
+	f.until(t, "工具列表读到版本和额度", func() bool {
+		return f.shows("2.1.330 · 额度已用 86%") && f.shows("未安装") && f.shows("30 分钟")
+	})
+	f.clickButton(t, "Claude Code", 0)
+	if f.app.edit.tool != sessionproto.HarnessClaude || f.app.cfg == nil {
+		t.Fatalf("没进 Claude Code 的工具页：%q", f.app.edit.tool)
+	}
+	f.see(t, "账号与额度", "新对话默认", "Claude Code 配置")
+	f.notSee(t, "检查连接", "闲置超时", "默认对话工具")
 	f.click(t, "账号与额度")
 	if f.app.page != pageDevice || f.app.acct == nil || f.app.device != hosts[1].ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
 	f.until(t, "账号页读完", func() bool { return f.shows("b@example.com") && f.shows("每周 · 全部模型") })
 	f.see(t, "lab · 账号与额度", "订阅额度", "每周 · 全部模型", "当前", "切换", "刷新")
-	f.notSee(t, "Esc") // 这里 Esc 回设备页，「返回应用」旁边不标
+	f.notSee(t, "Esc") // 这里 Esc 回工具页，「返回应用」旁边不标
 
-	// 返回键和 Esc 都回到那台的设备页（设备页的状态留着，不重新读），设备页上再按 Esc 才回到对话
+	// 返回键和 Esc 都回到那台的工具页（工具页的状态留着，不重新读），工具页上 Esc 回设备首页，首页上再按 Esc 才回到对话
 	cfg := f.app.cfg
 	f.click(t, "返回")
-	if f.app.page != pageDevice || f.app.acct != nil || f.app.device != hosts[1].ID {
-		t.Fatalf("返回到了 page %q, device %q", f.app.page, f.app.device)
+	if f.app.page != pageDevice || f.app.acct != nil || f.app.device != hosts[1].ID || f.app.edit.tool != sessionproto.HarnessClaude {
+		t.Fatalf("返回到了 page %q, device %q, tool %q", f.app.page, f.app.device, f.app.edit.tool)
 	}
 	if f.app.cfg != cfg {
-		t.Fatal("返回设备页时重建了设备页")
+		t.Fatal("返回工具页时重建了配置页")
 	}
-	f.see(t, "检查连接")
-	f.see(t, "Esc")
+	f.see(t, "账号与额度")
+	f.notSee(t, "Esc")
 	f.click(t, "账号与额度")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	if f.app.page != pageDevice || f.app.acct != nil {
-		t.Fatalf("Esc 以后在 %q，账号页开着：%v", f.app.page, f.app.acct != nil)
+	if f.app.page != pageDevice || f.app.acct != nil || f.app.edit.tool != sessionproto.HarnessClaude {
+		t.Fatalf("Esc 以后在 %q，账号页开着：%v，工具页 %q", f.app.page, f.app.acct != nil, f.app.edit.tool)
 	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.page != pageDevice || f.app.edit.tool != "" {
+		t.Fatalf("工具页上 Esc 以后在 %q，工具页 %q", f.app.page, f.app.edit.tool)
+	}
+	f.see(t, "检查连接", "Esc")
+	f.clickButton(t, "Claude Code", 0) // 再点进去不重建
+	if f.app.cfg != cfg {
+		t.Fatal("再进工具页时重建了配置页")
+	}
+	f.click(t, "返回")
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
 	if f.app.page != pageHome {
@@ -250,8 +273,12 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	if f.app.page != pageDevice || f.app.device != x.ID {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
+	f.see(t, "连接", "检查连接", "这台设备", "默认对话工具", "闲置超时", "编程工具", "Antigravity", "Claude Code", "Codex", "删除设备")
+	f.notSee(t, "默认模型", "Claude Code 配置")
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-	f.see(t, "连接", "检查连接", "新对话默认", "默认模型", "Claude Code", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限", "删除设备")
+	f.see(t, "box", "新对话默认", "默认模型", "账号与额度", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限")
+	f.notSee(t, "检查连接", "默认对话工具", "删除设备")
 
 	// 关掉自动压缩：存在这台的设置里，离开设备页时交给开着的对话（这里没有对话，只看存上了）
 	// 先改远端 settings.json，成了回到界面线程再存本机这一项
@@ -261,21 +288,27 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 		return strings.Contains(strings.Join(entries, ","), x.ID+"/autoCompact=false")
 	})
 
-	// 点进记忆是设备页里的子页，返回与 Esc 都回到设备页；子页开着时侧栏不标 Esc
+	// 点进记忆是工具页里的子页，返回与 Esc 都回到工具页；子页和工具页开着时侧栏不标 Esc，工具页上 Esc 回设备首页
 	f.click(t, "记忆")
 	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
 	f.notSee(t, "Esc")
 	f.click(t, "返回")
-	f.see(t, "检查连接", "Esc")
-	if f.app.page != pageDevice {
-		t.Fatalf("返回到了 %q", f.app.page)
+	f.see(t, "Claude Code 配置")
+	f.notSee(t, "Esc")
+	if f.app.page != pageDevice || f.app.edit.tool != sessionproto.HarnessClaude {
+		t.Fatalf("返回到了 %q，工具页 %q", f.app.page, f.app.edit.tool)
 	}
 	f.click(t, "记忆")
 	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	if f.app.page != pageDevice || f.app.cfg.Open() {
-		t.Fatalf("Esc 以后 page=%q cfgOpen=%v", f.app.page, f.app.cfg.Open())
+	if f.app.page != pageDevice || f.app.cfg.Open() || f.app.edit.tool != sessionproto.HarnessClaude {
+		t.Fatalf("Esc 以后 page=%q cfgOpen=%v tool=%q", f.app.page, f.app.cfg.Open(), f.app.edit.tool)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.page != pageDevice || f.app.edit.tool != "" {
+		t.Fatalf("工具页 Esc 以后 page=%q tool=%q", f.app.page, f.app.edit.tool)
 	}
 	f.see(t, "检查连接", "Esc")
 	f.tt.Key(0, ui.KeyEscape)
@@ -285,7 +318,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 	}
 }
 
-// TestSettingsPreviews 在设了 ZETA_PREVIEW_DIR 时把设置页、设备页（含默认模型的下拉和「更多模型」）、账号与额度、诊断（清单、点开的日志、运行日志）、关于（有新版本）、界面缩放 125% 的设置页画成 PNG（浅色、深色）。
+// TestSettingsPreviews 在设了 ZETA_PREVIEW_DIR 时把设置页、设备页、工具页（含默认模型的下拉和「更多模型」）、账号与额度、诊断（清单、点开的日志、运行日志）、关于（有新版本）、界面缩放 125% 的设置页画成 PNG（浅色、深色）。
 func TestSettingsPreviews(t *testing.T) {
 	dir := uitest.PreviewDir(t)
 	scenes := []struct {
@@ -297,15 +330,22 @@ func TestSettingsPreviews(t *testing.T) {
 			f.click(t, "设置")
 			f.until(t, "读到额度", func() bool { return f.shows("已用 86%") })
 		}},
-		{"settings-device", 1900, func(t *testing.T, f *settingsFixture) {
+		{"settings-device", 1100, func(t *testing.T, f *settingsFixture) {
 			f.click(t, "设置")
 			f.clickButton(t, "box", 0)
+			f.until(t, "读到版本和额度", func() bool { return f.shows("2.1.330 · 额度已用 86%") })
+		}},
+		{"settings-device-tool", 1500, func(t *testing.T, f *settingsFixture) {
+			f.click(t, "设置")
+			f.clickButton(t, "box", 0)
+			f.clickButton(t, "Claude Code", 0)
 			f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
 		}},
 		{"settings-device-models", 900, func(t *testing.T, f *settingsFixture) {
 			withPrepare(f)
 			f.click(t, "设置")
 			f.clickButton(t, "box", 0)
+			f.clickButton(t, "Claude Code", 0)
 			f.until(t, "要到清单", func() bool { return f.shows("Sonnet 5.5") })
 			f.press(t, "默认模型")
 			f.click(t, "更多模型")
@@ -313,6 +353,7 @@ func TestSettingsPreviews(t *testing.T) {
 		{"settings-accounts", 900, func(t *testing.T, f *settingsFixture) {
 			f.click(t, "设置")
 			f.clickButton(t, "box", 0)
+			f.clickButton(t, "Claude Code", 0)
 			f.click(t, "账号与额度")
 			f.until(t, "账号页读完", func() bool { return f.shows("b@example.com") && f.shows("每周 · 全部模型") })
 		}},
@@ -485,8 +526,11 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.click(t, "设置")
 	f.until(t, "读到中转", func() bool { return f.shows("中转 cpa") })
 	f.notSee(t, "已用 86%")
-	f.click(t, "中转 cpa") // 侧栏那台：进设备页，「账号与额度」一行也写着中转
-	f.until(t, "设备页写着中转", func() bool { return f.app.page == pageDevice && f.shows("检查连接") })
+	f.click(t, "中转 cpa") // 侧栏那台：进设备页，工具列表不写额度；工具页里「账号与额度」一行写着中转
+	f.until(t, "设备页读到版本", func() bool { return f.app.page == pageDevice && f.shows("检查连接") && f.shows("2.1.330") })
+	f.notSee(t, "额度已用")
+	f.clickButton(t, "Claude Code", 0)
+	f.see(t, "中转 cpa")
 	f.click(t, "账号与额度")
 	f.until(t, "账号页", func() bool { return f.shows("添加中转") })
 	f.see(t, "cpa", "当前", "https://relay.example.com", "a@example.com")

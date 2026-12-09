@@ -87,7 +87,7 @@ class RemoteHostShots : ShotTest() {
         shoot("ssh-keys") { ProvideAppModules(runtime) { SshKeysScreen(onBack = {}) } }
     }
 
-    /** 一台远程主机的页面：上面是那台上新对话的默认值和 Claude Code 的配置。 */
+    /** 一台远程主机的页面：上面是新对话默认工具、编程工具（各工具一行）和这台设备的几项。 */
     @Test
     fun hostPage() {
         val runtime = runtime()
@@ -130,7 +130,7 @@ class RemoteHostShots : ShotTest() {
         }
     }
 
-    /** 「连接」关着的主机：开关关着、写着已断开，上面 Claude Code 配置一组灰着。 */
+    /** 「连接」关着的主机：开关关着、写着已断开，上面这台设备一组灰着。 */
     @Test
     fun disconnectedHostPage() {
         val runtime = runtime()

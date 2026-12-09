@@ -3,8 +3,6 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,13 +14,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.HarnessCaps
-import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.KeepWatchedQuotasCurrent
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -31,45 +28,28 @@ import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
-import com.dzshzx.zeta.ui.setup.AgyHooksScreen
-import com.dzshzx.zeta.ui.setup.AgyPluginsScreen
-import com.dzshzx.zeta.ui.setup.AgySettingsScreen
-import com.dzshzx.zeta.ui.setup.AgySidecarsScreen
-import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
-import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
-import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
-import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
+import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.TextTag
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
-import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
+import com.dzshzx.zeta.ui.setup.problem
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 主机页往下的一层：这台主机上的默认思考强度、账号、定时任务、通知触发和各工具自己的配置。 */
+/** 设备页往下的一层（整台设备的，不分工具）：手机工具、定时任务、通知触发。 */
 private enum class HostPage {
     PhoneMcp,
-    DefaultEffort,
-    Accounts,
     Schedules,
     NotifyTriggers,
-    Memory,
-    Skills,
-    Mcp,
-    Agents,
-    ToolPermissions,
-    AgySettings,
-    AgyPlugins,
-    AgyHooks,
-    AgySidecars,
 }
 
 /**
- * 设置 › 一台主机（手机或一台远程主机）。支持选择这台设备上新建对话的默认工具（Claude Code / Antigravity）， 并可切换管理 Claude Code 与
- * Antigravity 的新对话默认值、账号与额度、CLI 版本更新以及各自的配置（规则/记忆、Skills、MCP、Subagent、工具权限）。
+ * 设置 › 一台设备（手机或一台远程设备）：新对话默认用哪个工具；「编程工具」一组每个工具一行（版本、额度），点进去是那个工具的子页
+ * （[HarnessSettingsScreen]）；「这台设备」一组是不分工具的手机工具、闲置超时、定时任务、通知触发。[initialHarness] 不为空时打开就在
+ * 那个工具的子页上（对话里的 /config），返回回到设备页。
  */
 @Composable
 internal fun HostSettingsScreen(
@@ -77,42 +57,31 @@ internal fun HostSettingsScreen(
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     onShowChat: () -> Unit,
-    initialHarness: String = LocalDeviceSettings.current.defaultHarness(backend),
+    initialHarness: String? = null,
 ) {
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
     var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
+    // 打开着的工具子页（工具名）和它往下的一层
     var harness by
-        rememberSaveable(backend) {
-            mutableStateOf(Harnesses.normalize(initialHarness))
-        }
+        rememberSaveable(backend) { mutableStateOf(initialHarness?.let(Harnesses::normalize)) }
+    var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }
     val close = { page = null }
     val ready = deviceSettings.usable(backend)
     val problem =
         hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
-    val reason =
-        unusableReason(
-            deviceSettings,
-            backend,
-            ready,
-            platform.environment.setup,
-            settings.env?.user,
-        )
-    // 默认值可能在那台的终端里改过（/model、/effort 存为默认）：每次打开或切换工具都重读
-    LaunchedEffect(backend, harness, ready, bridge) {
-        bridge?.config?.refreshLocalClaude(backend)
-        if (ready) deviceSettings.refreshClaudeDefaults(backend, harness)
-    }
+    // 这台的本地设置（闲置超时的选项、各工具的自动压缩等）可能在别处改过：每次打开设备页都重读
+    LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalClaude(backend) }
+    // 各工具一行的额度：只订阅，这一页统一每分钟重读一次
+    if (ready) KeepWatchedQuotasCurrent()
     val items: LazyListScope.() -> Unit = {
         hostCliItems(
             backend = backend,
-            harness = harness,
             ready = ready,
             problem = problem,
-            unusableReason = reason,
-            onSelectHarness = { harness = it },
+            onOpenHarness = { harness = it },
             onOpen = { page = it },
         )
     }
@@ -125,21 +94,32 @@ internal fun HostSettingsScreen(
             else {
                 {
                     close()
+                    harness = null
+                    harnessPage = null
                     if (backend == Backends.LOCAL) onOpenLinux()
                 }
             }
-        SlideInPage(page, onBack = close) { shown ->
-            CompositionLocalProvider(LocalHostSetup provides setup) {
+        CompositionLocalProvider(LocalHostSetup provides setup) {
+            SlideInPage(harness, onBack = { harness = null }) { shown ->
+                HarnessSettingsScreen(
+                    backend = backend,
+                    harness = shown,
+                    page = harnessPage,
+                    onOpen = { harnessPage = it },
+                    onBack = { harness = null },
+                )
+            }
+            SlideInPage(page, onBack = close) { shown ->
                 HostSubPage(
                     backend = backend,
-                    harness = harness,
-                    problem = problem,
                     shown = shown,
                     close = close,
                     onShowChat = onShowChat,
-                    onOpenToolPermissions = { targetHarness ->
-                        harness = Harnesses.normalize(targetHarness)
-                        page = HostPage.ToolPermissions
+                    // 手机工具页里「去设置」某个工具的工具权限：落到那个工具子页的工具权限页，返回先回工具子页
+                    onOpenToolPermissions = { target ->
+                        close()
+                        harness = Harnesses.normalize(target)
+                        harnessPage = HarnessPage.ToolPermissions
                     },
                 )
             }
@@ -150,13 +130,12 @@ internal fun HostSettingsScreen(
 @Composable
 private fun HostSubPage(
     backend: String,
-    harness: String,
-    problem: HostState?,
     shown: HostPage,
     close: () -> Unit,
     onShowChat: () -> Unit,
     onOpenToolPermissions: (String) -> Unit,
 ) {
+    val defaultHarness = LocalDeviceSettings.current.defaultHarness(backend)
     when (shown) {
         HostPage.PhoneMcp ->
             PhoneMcpScreen(
@@ -164,69 +143,55 @@ private fun HostSubPage(
                 onBack = close,
                 onOpenToolPermissions = onOpenToolPermissions,
             )
-        HostPage.DefaultEffort ->
-            DefaultEffortScreen(
-                backend = backend,
-                harness = harness,
-                onBack = close,
-                problem = problem,
-            )
-        HostPage.Accounts -> AccountsScreen(backend = backend, onBack = close, harness = harness)
         HostPage.Schedules ->
-            ScheduleScreen(backend, onBack = close, onShowChat, defaultHarness = harness)
+            ScheduleScreen(backend, onBack = close, onShowChat, defaultHarness = defaultHarness)
         HostPage.NotifyTriggers ->
-            NotifyTriggerScreen(backend, onBack = close, onShowChat, defaultHarness = harness)
-        HostPage.Memory -> ClaudeMemoryScreen(backend = backend, onBack = close, harness = harness)
-        HostPage.Skills -> ClaudeSkillsScreen(backend = backend, onBack = close, harness = harness)
-        HostPage.Mcp -> ClaudeMcpScreen(backend = backend, onBack = close, harness = harness)
-        HostPage.Agents -> ClaudeAgentsScreen(backend = backend, onBack = close, harness = harness)
-        HostPage.ToolPermissions ->
-            ToolPermissionsScreen(backend = backend, onBack = close, harness = harness)
-        HostPage.AgySettings -> AgySettingsScreen(backend = backend, onBack = close)
-        HostPage.AgyPlugins ->
-            AgyPluginsScreen(backend = backend, harness = harness, onBack = close)
-        HostPage.AgyHooks -> AgyHooksScreen(backend = backend, harness = harness, onBack = close)
-        HostPage.AgySidecars ->
-            AgySidecarsScreen(backend = backend, harness = harness, onBack = close)
+            NotifyTriggerScreen(
+                backend,
+                onBack = close,
+                onShowChat,
+                defaultHarness = defaultHarness,
+            )
     }
 }
 
 @Composable
-private fun DefaultHarnessPreference(
-    backend: String,
-    onSelected: (String) -> Unit,
-) {
+private fun DefaultHarnessPreference(backend: String) {
     val deviceSettings = LocalDeviceSettings.current
     val conversations = LocalConversations.current
     FollowDropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
         summary = Strings.settingsHostDefaultHarnessSummary(),
-        choices = Harnesses.ALL.map { it to Harnesses.shortTitle(it) },
+        choices = Harnesses.DISPLAY.map { it to Harnesses.title(it) },
         value = deviceSettings.defaultHarness(backend),
         followLabel = null,
         onChange = { picked ->
             val next = picked ?: return@FollowDropdownPreference
             deviceSettings.setDefaultHarness(backend, next)
-            onSelected(next)
             val conv = conversations.current
             if (conv.backend == backend && conv.canSwitchHarness) conv.setHarness(next)
         },
     )
 }
 
-/** 主机页上面几组：默认工具选择、工具切换栏、新对话默认、账号与运行、工具自身配置。各组按工具描述里的能力列项。 */
+/** 设备页上面几组：新对话默认工具；编程工具（每个工具一行，点进工具子页）；这台设备（不分工具的几项）。 */
 private fun LazyListScope.hostCliItems(
     backend: String,
-    harness: String,
     ready: Boolean,
     problem: HostState?,
-    unusableReason: String?,
-    onSelectHarness: (String) -> Unit,
+    onOpenHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
-    item(key = "default-harness") {
-        PreferenceGroup {
-            item { DefaultHarnessPreference(backend, onSelectHarness) }
+    item(key = "default-harness") { PreferenceGroup { item { DefaultHarnessPreference(backend) } } }
+    item(key = "harnesses") {
+        PreferenceGroup(title = Strings.settingsHostHarnesses()) {
+            Harnesses.DISPLAY.forEach { harness ->
+                item { HarnessRow(backend, harness, ready, problem) { onOpenHarness(harness) } }
+            }
+        }
+    }
+    item(key = "this-device") {
+        PreferenceGroup(title = Strings.settingsHostThisDevice()) {
             item {
                 ArrowPreference(
                     title = Strings.setupPhoneMcpTitle(),
@@ -235,172 +200,41 @@ private fun LazyListScope.hostCliItems(
                     onClick = { onOpen(HostPage.PhoneMcp) },
                 )
             }
+            item { IdleEndPreference(backend, ready, problem?.text) }
+            item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
+            item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }
         }
     }
-    item(key = "harness-tabs") {
-        SegmentedTabs(
-            tabs = Harnesses.ALL.map(Harnesses::shortTitle),
-            selectedIndex = Harnesses.ALL.indexOf(Harnesses.normalize(harness)).coerceAtLeast(0),
-            onSelect = { index -> Harnesses.ALL.getOrNull(index)?.let(onSelectHarness) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-    item(key = "defaults-$harness") { hostDefaultsGroup(backend, harness, problem, onOpen) }
-    item(key = "runtime-$harness") {
-        hostRuntimeGroup(backend, harness, ready, problem, unusableReason, onOpen)
-    }
-    item(key = "config-$harness") { hostConfigGroup(harness, ready, onOpen) }
 }
 
+/** 「编程工具」里的一行：工具标识、全名，摘要是那台上的版本和最要紧的额度窗口用了多少（和账号入口的同一个）；新对话默认用的那个右边标「默认」。 没装、设备用不了也能点进去看配置。 */
 @Composable
-private fun hostDefaultsGroup(
-    backend: String,
-    harness: String,
-    problem: HostState?,
-    onOpen: (HostPage) -> Unit,
-) {
-    val deviceSettings = LocalDeviceSettings.current
-    val desc = Harnesses.desc(harness)
-    val effortConfig =
-        if (desc.caps.effortPerModel) deviceSettings.effortConfig(backend, harness) else null
-    PreferenceGroup(
-        title = Strings.settingsHostDefaults(),
-        footer =
-            Strings.settingsDefaultsFooter(
-                desc.title,
-                desc.caps.effort,
-                if (desc.caps.contextWindow) "yes" else "no",
-            ),
-    ) {
-        if (deviceSettings.claudeDefaults(backend, harness) == null) {
-            item { DefaultsGroupPending(backend, harness, problem) }
-            return@PreferenceGroup
-        }
-        item {
-            DefaultModelPreference(
-                backend = backend,
-                harness = harness,
-                pendingSummary = problem?.text ?: Strings.settingsModelListReading(),
-            )
-        }
-        if (effortConfig != null && effortConfig.inlineLevels.isNotEmpty()) {
-            item {
-                PerModelEffortPreference(
-                    backend = backend,
-                    harness = harness,
-                    levels = effortConfig.inlineLevels,
-                    value = effortConfig.inlineValue.ifEmpty { null },
-                    clearable = effortConfig.inlineClearable,
-                )
-            }
-        }
-        if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
-            item {
-                DefaultEffortEntry(
-                    backend,
-                    harness,
-                    onOpen = { onOpen(HostPage.DefaultEffort) },
-                )
-            }
-        }
-        permissionDefaultItems(backend, harness, desc)
-        contextDefaultItems(backend, harness, desc)
-    }
-}
-
-private fun PreferenceGroupScope.contextDefaultItems(
-    backend: String,
-    harness: String,
-    desc: HarnessDesc,
-) {
-    if (desc.caps.contextWindow) {
-        item { CompactWindowPreference(backend, harness) }
-    }
-    if (desc.caps.autoCompactLimit) {
-        item { AutoCompactLimitPreference(backend, harness) }
-        if (desc.autoCompactLimitScopes.isNotEmpty()) {
-            item { AutoCompactLimitScopePreference(backend, harness) }
-        }
-    }
-}
-
-private fun PreferenceGroupScope.permissionDefaultItems(
-    backend: String,
-    harness: String,
-    desc: HarnessDesc,
-) {
-    if (desc.hasOrthogonalPermissions) {
-        item { DefaultApprovalPolicyPreference(backend, harness) }
-        item { DefaultSandboxModePreference(backend, harness) }
-    } else {
-        item { DefaultPermissionModePreference(backend, harness) }
-    }
-    if (desc.caps.toolPermission) {
-        item { DefaultToolPermissionPreference(backend, harness) }
-    }
-}
-
-@Composable
-private fun hostRuntimeGroup(
+private fun HarnessRow(
     backend: String,
     harness: String,
     ready: Boolean,
     problem: HostState?,
-    unusableReason: String?,
-    onOpen: (HostPage) -> Unit,
+    onClick: () -> Unit,
 ) {
-    val caps = Harnesses.desc(harness).caps
-    PreferenceGroup(title = Harnesses.shortTitle(harness)) {
-        item { AccountsEntry(backend, harness) { onOpen(HostPage.Accounts) } }
-        if (caps.autoCompact) {
-            item { AutoCompactSwitch(backend, harness) }
-            item { CompactTimingPreference(backend, harness) }
-        }
-        if (backend != Backends.LOCAL) {
-            item { CliUpdateRow(backend, harness, ready, unusableReason) }
-        }
-        if (caps.autoTitle) item { AutoTitleSwitch(backend, harness) }
-        item { IdleEndPreference(backend, ready, problem?.text) }
-        item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
-        item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }
-    }
+    val isDefault = LocalDeviceSettings.current.defaultHarness(backend) == harness
+    val version = rememberCliVersion(backend, harness, ready).label
+    val headline = entryQuotaHeadline(backend, harness)
+    ArrowPreference(
+        title = Harnesses.title(harness),
+        summary = harnessSummary(problem, version, headline),
+        startAction = { SettingsIcon(ZetaIcons.harness(harness)) },
+        endActions = { if (isDefault) TextTag(Strings.settingsHostHarnessDefaultTag()) },
+        onClick = onClick,
+    )
 }
 
-/** 工具描述里的额外配置页对应到的页面和标题；认不出的页忽略。 */
-private fun extraConfigPages(pages: List<String>): List<Pair<String, HostPage>> =
-    pages.mapNotNull { page ->
-        when (page) {
-            HarnessCaps.PAGE_AGY_SETTINGS -> Strings.setupAgySettingsTitle() to HostPage.AgySettings
-            HarnessCaps.PAGE_AGY_PLUGINS -> Strings.setupAgyPluginsTitle() to HostPage.AgyPlugins
-            HarnessCaps.PAGE_AGY_HOOKS -> Strings.setupAgyHooksTitle() to HostPage.AgyHooks
-            HarnessCaps.PAGE_AGY_SIDECARS -> "Sidecars" to HostPage.AgySidecars
-            else -> null
-        }
+/** 一行的摘要：设备用不了时是原因，否则是版本那一段，有订阅额度时后面接上用了多少。 */
+private fun harnessSummary(problem: HostState?, version: String, headline: QuotaWindow?): String =
+    when {
+        problem != null -> problem.text
+        headline != null -> Strings.settingsHostHarnessQuota(version, headline.percent)
+        else -> version
     }
-
-@Composable
-private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HostPage) -> Unit) {
-    val desc = Harnesses.desc(harness)
-    PreferenceGroup(
-        title = Strings.settingsHostClaudeConfig(desc.title),
-        footer = Strings.settingsHostConfigFooter(desc.cli, desc.configDir, desc.command),
-    ) {
-        fun entry(title: String, page: HostPage) = item {
-            ArrowPreference(title = title, enabled = ready, onClick = { onOpen(page) })
-        }
-        entry(
-            if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.settingsHostMemory(),
-            HostPage.Memory,
-        )
-        entry("Skills", HostPage.Skills)
-        entry(Strings.settingsHostMcpServers(), HostPage.Mcp)
-        entry(Strings.settingsHostSubagents(), HostPage.Agents)
-        if (desc.caps.permissionRules) {
-            entry(Strings.settingsHostToolPermissions(), HostPage.ToolPermissions)
-        }
-        extraConfigPages(desc.caps.pages).forEach { (title, page) -> entry(title, page) }
-    }
-}
 
 /** 设置 › 手机：工具配置，下面是这台手机的自定义设备名和 Linux 环境（手机里的 Debian）的入口。 */
 @Composable

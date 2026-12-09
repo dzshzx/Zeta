@@ -1,14 +1,17 @@
 package ui
 
 import (
+	"encoding/json"
 	"errors"
 	"image"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -279,8 +282,17 @@ func TestPreviews(t *testing.T) {
 			}})
 		},
 		"device": func(t *testing.T, f *fixture) {
-			f.app.device = f.withHosts(t, "box")[0].ID
+			f.app.device = f.serveDevice(t)
 			f.app.open(pageDevice)
+			f.tt.SetSize(1280, 1100)
+		},
+		"device-tool": func(t *testing.T, f *fixture) { // 设备页点进 Claude Code 的工具页
+			f.app.device = f.serveDevice(t)
+			f.app.open(pageDevice)
+			f.tt.Frame()
+			f.clickButton(t, "Claude Code", 0)
+			f.tt.SetSize(1280, 1100)
+			f.tt.Move(1275, 5) // 指针挪开，不留悬停的底色
 		},
 		"device-remove": func(t *testing.T, f *fixture) {
 			f.app.device = f.withHosts(t, "box")[0].ID
@@ -327,4 +339,36 @@ func (f *fixture) clickButton(t *testing.T, name string, n int) {
 func (f *fixture) clickMenuItem(t *testing.T, name string) {
 	t.Helper()
 	uitest.ClickMenuItem(t, f.tt, name)
+}
+
+// deviceSystemAnswer 是假设备对设备页那几个 system.* 的应答：各工具的 CLI 版本（Codex 没装）和闲置超时 30 分钟。
+func deviceSystemAnswer(c hubtest.Call) json.RawMessage {
+	if c.Method == "system.idle" {
+		return json.RawMessage(`{"minutes":30}`)
+	}
+	switch c.Str("harness") {
+	case sessionproto.HarnessAgy:
+		return json.RawMessage(`{"version":"1.4.2"}`)
+	case sessionproto.HarnessCodex:
+		return json.RawMessage(`{"version":null}`)
+	}
+	return json.RawMessage(`{"version":"2.1.330"}`)
+}
+
+// serveDevice 加好连着的 box：对话连接连上，设备页的 system.* 照 deviceSystemAnswer 答，config.* 答空的设置，别的答成功（设备页的预览用）。
+func (f *fixture) serveDevice(t *testing.T) string {
+	t.Helper()
+	f.devices.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "system.cli" || c.Method == "system.idle" {
+				return deviceSystemAnswer(c), nil
+			}
+			if strings.HasPrefix(c.Method, "config.") {
+				return json.RawMessage(`{}`), nil
+			}
+			return nil, nil
+		})
+	}
+	return f.withHosts(t, "box")[0].ID
 }

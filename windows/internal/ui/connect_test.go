@@ -2,6 +2,8 @@ package ui
 
 import (
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // 设备页拨掉「连接」：对话连接关掉，聊天窗格说已断开、给「连接」；设置首页注明已断开。点「连接」在新连接上重新打开那个会话。
@@ -19,7 +21,10 @@ func TestConnectSwitch(t *testing.T) {
 		t.Fatalf("拨掉以后：连接关了 %v，Off %v", first.Closed(), f.hub.Off(f.id))
 	}
 	f.see(t, "已断开：Zeta 不会连接该设备，设备上的对话仍会继续运行")
-	f.notSee(t, "新对话默认") // 断开时没有那台上的 Claude Code 配置
+	f.notSee(t, "闲置超时") // 断开时没有那台上的设置，工具列表灰着、点不进去
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Claude Code"); ok {
+		t.Fatal("断开时工具列表的行还能点")
+	}
 	f.app.open(pageSettings)
 	f.tt.Frame()
 	f.see(t, "已断开")

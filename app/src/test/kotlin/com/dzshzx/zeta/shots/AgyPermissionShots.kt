@@ -18,7 +18,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.settings.HostSettingsScreen
+import com.dzshzx.zeta.ui.settings.HarnessSettingsScreen
 import com.dzshzx.zeta.ui.setup.AgySettingsScreen
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -74,12 +74,12 @@ class AgyPermissionShots : ShotTest() {
     @Composable
     private fun Host(runtime: ZetaRuntime) {
         ProvideAppModules(runtime) {
-            HostSettingsScreen(
+            HarnessSettingsScreen(
                 backend = Backends.LOCAL,
+                harness = Harnesses.AGY,
+                page = null,
+                onOpen = {},
                 onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-                initialHarness = Harnesses.AGY,
             )
         }
     }

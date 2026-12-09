@@ -17,10 +17,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Sections 是设备页上的三组：新对话默认、CLI 运行与版本更新、配置的入口。
-func (p *Page) Sections(c *ui.Context) {
+// Sections 是工具页上的几组：新对话默认、accounts 画的一组（账号与额度，nil 时没有）、CLI 运行与版本更新、配置的入口。
+func (p *Page) Sections(c *ui.Context, accounts func()) {
 	h := p.harness()
 	p.defaultsSection(c)
+	if accounts != nil {
+		accounts()
+	}
 	p.runSection(c)
 	widget.Group(c, locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
 		for _, e := range []struct {
@@ -464,7 +467,7 @@ func effortSummary(ec cfg.EffortConfig, name string) string {
 }
 
 // runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（这几项存在这台电脑上，每台设备各设各的），
-// 再是闲置超时（存在那台主机上）和 CLI 的版本。
+// 再是 CLI 的版本。整台主机一份的闲置超时在 Host。
 func (p *Page) runSection(c *ui.Context) {
 	dev := p.opts.Device
 	h := p.harness()
@@ -478,7 +481,6 @@ func (p *Page) runSection(c *ui.Context) {
 				p.saveDevice(dev.SetAutoTitle(title))
 			}
 		}
-		p.idleRow(l)
 		p.claudeRow(l)
 	})
 }
@@ -524,47 +526,6 @@ func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 	item(l, locales.ClaudecfgCompactAt(), "", func() {
 		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !dev.AutoCompact() || p.compactWorking, func(i int) {
 			p.saveDevice(dev.SetCompactPercent(points[i]))
-		})
-	})
-}
-
-// idleRow 是「闲置超时」：存着的值不在几档里时（在别的客户端上设的）也列出来；还没读到时灰着。
-func (p *Page) idleRow(l *widget.List) {
-	c := l.Context()
-	points := slices.Clone(cfg.IdleChoices)
-	selected := -1
-	if p.idle != nil {
-		if !slices.Contains(points, *p.idle) {
-			points = append(points, *p.idle)
-		}
-		selected = slices.Index(points, *p.idle)
-	}
-	var labels []string
-	for _, m := range points {
-		labels = append(labels, idleLabel(m))
-	}
-	item(l, locales.ClaudecfgIdleTimeout(), "", func() {
-		value := "—"
-		if selected >= 0 && selected < len(labels) {
-			value = labels[selected]
-		}
-		widget.SelectMenuWithValue(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, p.idle == nil || p.idleWorking, func(i int) {
-			if p.idleWorking {
-				return
-			}
-			minutes := points[i]
-			p.idleWorking = true
-			p.async(func(ctx context.Context) func() {
-				m, err := p.opts.Core.SetIdleMinutes(ctx, minutes)
-				return func() {
-					p.idleWorking = false
-					if err != nil {
-						p.failed(locales.ClaudecfgChangeFailed(), err)
-						return
-					}
-					p.idle = &m
-				}
-			})
 		})
 	})
 }

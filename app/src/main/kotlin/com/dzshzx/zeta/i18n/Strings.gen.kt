@@ -15849,6 +15849,34 @@ object Strings {
     fun settingsHostDefaultHarnessSummary(): String = catalog.say("settingsHostDefaultHarnessSummary")
 
     /**
+     * 「编程工具」
+     *
+     * 设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。
+     */
+    fun settingsHostHarnesses(): String = catalog.say("settingsHostHarnesses")
+
+    /**
+     * 「默认」
+     *
+     * 设备页「编程工具」一组里，新对话默认工具那一行右边的小标签。
+     */
+    fun settingsHostHarnessDefaultTag(): String = catalog.say("settingsHostHarnessDefaultTag")
+
+    /**
+     * 「{version} · 额度已用 {percent}%」
+     *
+     * 设备页「编程工具」一组里一个工具的摘要：版本（或「未安装」）和最要紧的额度窗口用了百分之几。
+     */
+    fun settingsHostHarnessQuota(version: String, percent: Int): String = catalog.say("settingsHostHarnessQuota", mapOf("version" to version, "percent" to percent))
+
+    /**
+     * 「这台设备」
+     *
+     * 设备页一组的标题：不分工具、整台设备的设置（手机工具、闲置超时、定时任务、通知触发）。
+     */
+    fun settingsHostThisDevice(): String = catalog.say("settingsHostThisDevice")
+
+    /**
      * 「规则与指令」
      *
      * Antigravity 配置分组下对应规则文件与全局指令的入口标题。

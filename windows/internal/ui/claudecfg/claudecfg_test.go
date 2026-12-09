@@ -35,6 +35,7 @@ type fixture struct {
 	base  coreapi.Caller
 	prefs *settings.Store
 	page  *Page
+	host  *Host // 整台主机一份的闲置超时，画在各组后面
 	tt    *ui.Tester
 }
 
@@ -73,16 +74,22 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	}
 	page := New(opts)
 	page.Load()
+	host := NewHost(opts.Core, opts.Run, opts.Post)
+	host.Load()
 	view := func(c *ui.Context) {
 		if page.Open() {
 			ui.Column(c).Grow(1).Children(func() { page.SubPage(c) })
 			return
 		}
 		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(24).Gap(20).Children(func() { page.Sections(c) })
+			ui.Column(c).Padding(24).Gap(20).Children(func() {
+				page.Sections(c, nil)
+				widget.Group(c, "", "", host.IdleRow)
+				host.Dialogs(c)
+			})
 		})
 	}
-	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, tt: ui.NewTester(view, 1280, 1600)}
+	f := &fixture{t: t, serve: serve, base: base, prefs: prefs, page: page, host: host, tt: ui.NewTester(view, 1280, 1600)}
 	f.tt.Frame()
 	return f
 }
@@ -174,7 +181,7 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 		t.Errorf("idle-minutes %q", got)
 	}
 	f.serve.Write(t, ".config/zeta/idle-minutes", "45\n")
-	f.page.Load()
+	f.host.Load()
 	f.see("45 分钟")
 }
 

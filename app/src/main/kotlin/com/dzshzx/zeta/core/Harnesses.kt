@@ -23,8 +23,11 @@ object Harnesses {
     /** 没说是哪种工具、名字认不出时用的（同核心 `harnessdef.Default`）：协议里没写工具的旧数据都是它的。 */
     const val DEFAULT = CLAUDE
 
-    /** 这一版 Android 认得的工具（有图标、有对应的配置页），按显示顺序；描述里别的工具忽略。 */
+    /** 这一版 Android 认得的工具（有图标、有对应的配置页），先后同核心 `harnessdef.All`（[defaultFor] 照它挑）；描述里别的工具忽略。 */
     val ALL: List<String> = listOf(CLAUDE, AGY, CODEX)
+
+    /** 界面上列工具的先后：按界面名字母序，同中枢 `hub.Harnesses` 给桌面与 iOS 的。 */
+    val DISPLAY: List<String> by lazy { ALL.sortedBy { title(it).lowercase() } }
 
     private val descs: Map<String, HarnessDesc> by lazy {
         known(HarnessDesc.listOf(Json.parseToJsonElement(bundled())))

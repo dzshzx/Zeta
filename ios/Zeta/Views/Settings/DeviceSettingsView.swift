@@ -1,13 +1,12 @@
 import SwiftUI
 
 /// 一台设备的页面（同手机版的主机页）：「连接」开关；名字、默认工作目录、新对话默认工具；
-/// 切换管理 Claude Code 与 Antigravity 的账号与额度、配置；主机指纹；删除。
+/// 「编程工具」列表（每种工具一行，点进去是它的账号与额度、配置）；主机指纹；删除。
 struct DeviceSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var info: DeviceInfo?
-    @State private var selectedHarness: String?
     @State private var naming = false
     @State private var nameText = ""
     @State private var movingCwd = false
@@ -90,31 +89,39 @@ struct DeviceSettingsView: View {
         }
     }
 
+    /// 「编程工具」：这台设备上的每种工具一行（按中枢给的先后，即界面名字母序），右边是账号额度提示，新对话默认工具带「默认」；
+    /// 点进去是这种工具的账号与配置。
     private func harnessSection(_ info: DeviceInfo) -> some View {
-        let tool = selectedHarness ?? info.defaultHarness
-        return Section {
-            Picker("管理的工具", selection: Binding { tool } set: { selectedHarness = $0 }) {
-                ForEach(model.harnesses(on: id), id: \.name) { item in
-                    Text(item.names.title).tag(item.name)
+        Section {
+            ForEach(model.harnesses(on: id), id: \.name) { item in
+                NavigationLink {
+                    HarnessSettingsView(id: id, harness: item.name)
+                } label: {
+                    harnessRow(info, item)
                 }
+                .disabled(info.off)
             }
-            .pickerStyle(.segmented)
-            NavigationLink {
-                AccountsView(id: id, harness: tool)
-            } label: {
-                LabeledContent("账号与额度", value: info.off ? "" : info.hint(for: tool))
-            }
-            .disabled(info.off)
-            NavigationLink {
-                ClaudeConfigView(backend: id, harness: tool)
-            } label: {
-                Text("\(model.harness(tool, on: id).names.title) 配置")
-            }
-            .disabled(info.off)
         } header: {
-            Text("工具与账号")
+            Text("编程工具")
         } footer: {
             if info.off { Text("开启「连接」后才能查看账号与配置。") }
+        }
+    }
+
+    private func harnessRow(_ info: DeviceInfo, _ item: HarnessInfo) -> some View {
+        HStack(spacing: 12) {
+            HarnessMark(harness: item.name, title: item.names.title, live: false)
+            Text(item.names.title)
+            if item.name == info.defaultHarness {
+                Text("默认")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: .zetaCapsule)
+            }
+            Spacer()
+            Text(info.hint(for: item.name)).foregroundStyle(.secondary)
         }
     }
 
@@ -123,7 +130,6 @@ struct DeviceSettingsView: View {
             info.defaultHarness
         } set: { next in
             model.perform("device.setharness", ["id": id, "harness": next])
-            if selectedHarness == nil { selectedHarness = next }
         }
     }
 
@@ -160,5 +166,31 @@ struct DeviceSettingsView: View {
     private func reload() async {
         await model.reloadDevices()
         info = model.devices.first { $0.id == id }
+    }
+}
+
+/// 设备页里一种工具的页面：这台设备上它的账号与额度、配置（新对话默认、规则与记忆、Skills、MCP 等）。
+struct HarnessSettingsView: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+    let harness: String
+
+    var body: some View {
+        let info = model.devices.first { $0.id == id }
+        Form {
+            Section {
+                NavigationLink {
+                    AccountsView(id: id, harness: harness)
+                } label: {
+                    LabeledContent("账号与额度", value: info?.hint(for: harness) ?? "")
+                }
+                NavigationLink {
+                    ClaudeConfigView(backend: id, harness: harness)
+                } label: {
+                    Text("配置")
+                }
+            }
+        }
+        .navigationTitle(model.harness(harness, on: id).names.title)
     }
 }

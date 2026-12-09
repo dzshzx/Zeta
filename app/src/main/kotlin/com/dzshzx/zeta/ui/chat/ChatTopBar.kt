@@ -353,7 +353,7 @@ private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Lis
     listOf(
         MenuEntry(
             items =
-                Harnesses.ALL.map { h ->
+                Harnesses.DISPLAY.map { h ->
                     MenuItem(
                         text = Harnesses.title(h),
                         selected = current == h,

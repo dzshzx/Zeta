@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -446,7 +447,7 @@ private fun ClaudeConfigPage(
                 {
                     pages.open(
                         if (page.backend == Backends.LOCAL) AppPage.Linux
-                        else AppPage.ClaudeConfig(page.backend, harness = page.harness),
+                        else AppPage.ClaudeConfig(page.backend),
                     )
                 }
             }
@@ -455,7 +456,7 @@ private fun ClaudeConfigPage(
                 page.backend,
                 onBack = close,
                 cwd = cwd,
-                harness = page.harness,
+                harness = Harnesses.normalize(page.harness),
             )
         }
     } else {

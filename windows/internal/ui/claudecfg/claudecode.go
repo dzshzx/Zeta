@@ -22,14 +22,16 @@ const (
 
 // claudeState 是这台主机上当前 CLI 的版本和安装/更新进展。
 type claudeState struct {
+	started bool // 读过或正在读版本
 	loaded  bool
 	version string // 空是没装
 	action  cliAction
 	note    func() string // 读版本没成或上次更新/安装的结果，显示时按界面现在的语言出字；没有时为 nil
 }
 
-// loadClaude 读这台主机上当前工具（claude 或 agy）的版本（打开设备页时）。
+// loadClaude 读这台主机上这种工具的 CLI 版本。
 func (p *Page) loadClaude() {
+	p.claude.started = true
 	p.async(func(ctx context.Context) func() {
 		v, err := p.opts.Core.CLIVersion(ctx)
 		return func() {
@@ -105,4 +107,17 @@ func (p *Page) runCLI(action cliAction) {
 			}
 		}
 	})
+}
+
+// LoadCLI 读这台主机上这种工具的 CLI 版本；读过或正在读时不再读（设备页的工具列表打开时调）。
+func (p *Page) LoadCLI() {
+	if !p.claude.started {
+		p.loadClaude()
+	}
+}
+
+// CLIVersion 是读到的 CLI 版本（空是没装）；loaded 为 false 时还没读到或没读成，failed 区分是没读成。
+func (p *Page) CLIVersion() (version string, loaded, failed bool) {
+	st := &p.claude
+	return st.version, st.loaded, !st.loaded && st.note != nil
 }

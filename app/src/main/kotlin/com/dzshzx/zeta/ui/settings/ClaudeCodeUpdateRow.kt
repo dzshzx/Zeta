@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,25 +42,16 @@ internal fun CliUpdateRow(
     val title = Harnesses.cliName(harness)
     val key = "$backend:$harness"
     val activeBridge = { requireCliBridge(bridge) }
-    val loadVersion = { activeBridge().cliVersion(backend, harness) }
     val runInstall = { activeBridge().installCli(backend, harness) }
     val runUpdate = { activeBridge().updateCli(backend, harness) }
     val onChanged = { deviceSettings.refreshModelChoices(backend, harness) }
-    var version by remember(key) { mutableStateOf<String?>(null) }
-    var loaded by remember(key) { mutableStateOf(false) }
+    val read = rememberCliVersion(backend, harness, ready)
+    val version = read.version
+    val loaded = read.loaded
     var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
-    var note by remember(key) { mutableStateOf<String?>(null) }
+    var actionNote by remember(key) { mutableStateOf<String?>(null) }
+    val note = actionNote ?: read.failure
     val scope = rememberCoroutineScope()
-    LaunchedEffect(key, ready, bridge) {
-        if (ready) {
-            scope.runConfig(loadVersion) { result ->
-                result
-                    .onSuccess { version = it }
-                    .onFailure { note = Strings.settingsClaudeUpdateVersionFailed(it.problem()) }
-                loaded = result.isSuccess
-            }
-        }
-    }
     val notInstalled = loaded && version == null
     val usable = ready && loaded && busyAction == null
     val reason = resolveCliUnusableReason(unusableReason, ready, deviceSettings, backend)
@@ -82,11 +74,11 @@ internal fun CliUpdateRow(
                 action = action,
                 harness = harness,
                 task = if (action == CliAction.INSTALL) runInstall else runUpdate,
-                onVersion = { version = it },
+                onVersion = { read.version = it },
                 onChanged = onChanged,
             ) { newNote ->
                 busyAction = null
-                note = newNote
+                actionNote = newNote
             }
         },
     )
@@ -94,6 +86,38 @@ internal fun CliUpdateRow(
 
 private fun requireCliBridge(bridge: com.dzshzx.zeta.core.hub.HubBridge?) =
     bridge ?: throw ServeError(Strings.coreNotConnected())
+
+/** 那台上命令行工具的版本读数：[version] 为 null 且 [loaded] 时是没装；读不出来时 [failure] 是给人看的原因。 */
+@Stable
+internal class CliVersionRead {
+    var version by mutableStateOf<String?>(null)
+    var loaded by mutableStateOf(false)
+    var failure by mutableStateOf<String?>(null)
+
+    /** 一行里写的版本：版本号、「未安装」、读不出来的原因，没读完时「正在读取…」。 */
+    val label: String
+        get() =
+            failure ?: cliVersionLabel(reading = true, loaded, version) ?: Strings.commonReading()
+}
+
+/** 主机 [backend] 上 [harness] 的版本（`system.<工具名>`）：[ready] 时读一次，换主机或工具重读。设备页的工具行和工具子页的版本行共用。 */
+@Composable
+internal fun rememberCliVersion(backend: String, harness: String, ready: Boolean): CliVersionRead {
+    val bridge = LocalHubBridge.current
+    val read = remember(backend, harness) { CliVersionRead() }
+    LaunchedEffect(backend, harness, ready, bridge) {
+        if (!ready) return@LaunchedEffect
+        runConfig({ requireCliBridge(bridge).cliVersion(backend, harness) }) { result ->
+            result
+                .onSuccess { read.version = it }
+                .onFailure {
+                    read.failure = Strings.settingsClaudeUpdateVersionFailed(it.problem())
+                }
+            read.loaded = result.isSuccess
+        }
+    }
+    return read
+}
 
 private fun resolveCliUnusableReason(
     unusableReason: String?,

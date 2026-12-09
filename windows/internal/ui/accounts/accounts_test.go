@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -183,7 +184,7 @@ func newFixture() *fixture {
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
 	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, nil)
-	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: hub.BuiltinHarnesses()[0]}
+	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: builtinDefault()}
 	return f
 }
 
@@ -440,4 +441,10 @@ func TestBlockerAndLogout(t *testing.T) {
 	f.page.runLogout()
 	tt.Frame()
 	hasAll(t, tt, "退出失败")
+}
+
+// builtinDefault 是中枢自带描述里的默认工具（fixture 的账号服务管的就是它）；中枢按界面名排序，不能取第一个。
+func builtinDefault() sessionproto.HarnessInfo {
+	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), "")
+	return info
 }
