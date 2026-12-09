@@ -15,7 +15,7 @@ import (
 )
 
 // 整条链路：设置页经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve 和核心，账号一行读一次账号列表，
-// 进设备页读一次 Claude Code 的新对话默认（那边 ~/.claude/settings.json）。
+// 进设备页、点进 Claude Code 的工具页读一次它的新对话默认（那边 ~/.claude/settings.json）。
 func TestSettingsThroughServe(t *testing.T) {
 	f := newCoreFixture(t, 1800)
 	home := f.server.Home
@@ -43,6 +43,9 @@ func TestSettingsThroughServe(t *testing.T) {
 		t.Errorf("设备的名字 %q，主机名 %q", x.Name(), hostname)
 	}
 	f.clickButton(t, x.Name(), 0)
+	// 新对话默认在工具页里：设备页的编程工具列表点进 Claude Code
+	f.until(t, "设备页的编程工具列表", func() bool { return f.shows("编程工具") })
+	f.clickButton(t, "Claude Code", 0)
 	f.until(t, "读到新对话默认", func() bool {
 		return f.shows("Sonnet") || strings.Contains(strings.Join(f.tt.Texts(), "\n"), "读取失败")
 	})
