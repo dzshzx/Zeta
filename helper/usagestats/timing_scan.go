@@ -110,7 +110,7 @@ var bashKinds = []struct {
 }{
 	{"merge_release", regexp.MustCompile(`(^|[\s;&|(])(wt\s+(-C\s+\S+\s+)?(land|merge)\b|git\s+push\b|gh\s+(pr\s+merge|release\s+create)\b)`)},
 	{"wait_poll", regexp.MustCompile(`\bsleep\s+\d|\buntil\b|gh run watch|kill -0|tail -f|(^|[\s;&])wait(\s|$)`)},
-	{"gate_test", regexp.MustCompile(`(^|[\s;&|(])wt\s+(-C\s+\S+\s+)?check\b|check[\w-]*\.sh|go (test|vet|build)|golangci|pytest|staticcheck|` +
+	{"gate_test", regexp.MustCompile(`(^|[\s;&|(])wt\s+(-C\s+\S+\s+)?check(\s|$|[;&|)])|check[\w-]*\.sh|go (test|vet|build)|golangci|pytest|staticcheck|` +
 		`flutter (test|analyze|build)|npm (run )?(test|build|lint)|make (check|test|lint)`)},
 	{"remote", regexp.MustCompile(`(^|[\s;&|(])(ssh|scp|rsync)\s`)},
 }
