@@ -940,7 +940,7 @@ func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
 	raw, err := accounts.MarshalUsagePayload("testsub", "Pro", []accounts.UsageRow{
 		accounts.NewUsageRow("session_scoped", "session", "PoolA", 18000, 12.5, resets5h).WithMeta("pool_a", stepZero),
 		accounts.NewUsageRow("weekly_scoped", "weekly", "PoolA", 604800, 40, resets7d).WithMeta("pool_a", stepZero),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1109,5 +1109,48 @@ func TestEmailResolutionSingleAndMultiSlot(t *testing.T) {
 	}
 	if ds.Accounts[nameA].Email != "alpha-new@example.com" {
 		t.Fatalf("匹配槽位 %s 邮箱未更新：%q", nameA, ds.Accounts[nameA].Email)
+	}
+}
+
+func TestQuotaStoreMigratesLegacyCreditsLimitMinor(t *testing.T) {
+	rig := newAccountIDTestRig(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+	rig.writeCred(t, `{"account_id":"acct-legacy-credits","access_token":"tok-1"}`)
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := AccountKey("acct-legacy-credits", "")
+	cacheDir := filepath.Join(rig.home, quotaRelDir)
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacy := cachedQuota{
+		Account: key,
+		Snapshot: accounts.Snapshot{
+			Subscription: "antigravity",
+			UpdatedAt:    now,
+			Extra: &accounts.Extra{
+				Enabled:  true,
+				LimitMin: new(233100.0),
+				Currency: "credits",
+			},
+		},
+	}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rig.quota.slotPathByKey(key), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := rig.quota.Get()
+	if err != nil || snap == nil || snap.Extra == nil {
+		t.Fatalf("Get legacy credits = %+v (%v)", snap, err)
+	}
+	if snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 233100 || snap.Extra.LimitMin != nil || snap.Extra.DecimalPlaces != nil {
+		t.Fatalf("旧积分缓存应归一到 BalanceMin 且保留默认小数位语义：%+v", snap.Extra)
 	}
 }

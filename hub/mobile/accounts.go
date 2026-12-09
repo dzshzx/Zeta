@@ -91,7 +91,7 @@ type WindowView struct {
 // ExtraView 是开着的额外付费额度：Label、Amount（主值，优先显示剩余额度）与 Detail（副行说明）均由中枢按界面语言写好，
 // Used 是已用比例（不知道时为 null）。
 type ExtraView struct {
-	Label  string   `json:"label,omitempty"`
+	Label  string   `json:"label"`
 	Amount string   `json:"amount"`
 	Used   *float64 `json:"used"`
 	Detail string   `json:"detail,omitempty"`

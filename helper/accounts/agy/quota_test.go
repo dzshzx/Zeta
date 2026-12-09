@@ -128,3 +128,57 @@ func TestQueryUsageCreditsAndTempConversationCleanup(t *testing.T) {
 		t.Fatalf("credits 返回临时会话 ID 时应清理目录，但 stat=%v", err)
 	}
 }
+
+func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
+	home, _ := setupAgyHost(t)
+	writeFakeToken(t, home, `{"id_token_email":"dev@example.com"}`)
+
+	origUsage := UsageCommandFunc
+	origCredits := CreditsCommandFunc
+	t.Cleanup(func() {
+		UsageCommandFunc = origUsage
+		CreditsCommandFunc = origCredits
+	})
+
+	// 1. 多行 NDJSON 输出：前导 init 行与无关行不应阻断或污染后续 credits 行解析
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"type":"init"}` + "\n" +
+			`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-12T22:01:12Z"}]}]}}}`), nil
+	}
+	CreditsCommandFunc = func(context.Context, string) ([]byte, error) {
+		return []byte(`{"type":"init","status":"RUNNING"}` + "\n" +
+			`{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":2331}}}`), nil
+	}
+
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatalf("QueryUsageJSON(NDJSON): %v", err)
+	}
+	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseUsage(NDJSON): %v", err)
+	}
+	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 2331 {
+		t.Fatalf("NDJSON credits 解析不对：%+v", snap.Extra)
+	}
+
+	// 2. UsageCommandFunc 失败时提前取消 CreditsCommandFunc 上下文，不空等积分命令
+	cancelled := make(chan struct{})
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("usage boom")
+	}
+	CreditsCommandFunc = func(ctx context.Context, _ string) ([]byte, error) {
+		<-ctx.Done()
+		close(cancelled)
+		return nil, ctx.Err()
+	}
+
+	if _, err := QueryUsageJSON(context.Background(), home); err == nil {
+		t.Fatal("usage 失败时 QueryUsageJSON 应返回错误")
+	}
+	select {
+	case <-cancelled:
+	default:
+		t.Fatal("usage 失败返回前应已取消并等待 credits 协程结束")
+	}
+}

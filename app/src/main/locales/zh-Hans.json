@@ -1470,14 +1470,6 @@
       }
     }
   },
-  "composerExtraUsage": "额外用量（本月）",
-  "@composerExtraUsage": {
-    "description": "额度一节的一行：本月订阅之外的额外用量。"
-  },
-  "composerExtraOn": "已开启",
-  "@composerExtraOn": {
-    "description": "额外用量一行：开着但不知道用了多少、上限多少时。"
-  },
   "composerQuotaTitle": "订阅额度",
   "@composerQuotaTitle": {
     "description": "用量对话框最上面一节的标题：订阅账号的用量额度。"

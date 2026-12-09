@@ -327,7 +327,7 @@ func TestParseUsagePrefersPreciseReadings(t *testing.T) {
 			NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 120.5, "2026-11-28T17:00:00Z"),
 			NewUsageRow("session", "session", "", 18000, math.NaN(), ""),
 		}
-		raw, err := MarshalUsagePayload("antigravity", "", rows)
+		raw, err := MarshalUsagePayload("antigravity", "", rows, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +348,7 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 	initialRaw, err := MarshalUsagePayload("codex", "ChatGPT Pro", []UsageRow{
 		NewUsageRow("session", "session", "", 18000, 20, "2026-11-21T17:00:00Z"),
 		{Kind: "weekly_all", Group: "weekly", WindowSeconds: 604800, Percent: 35, ResetsAt: "2026-11-28T17:00:00Z", Active: true},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestWindowMetadataAndExplicitStep(t *testing.T) {
 	// 2. UsageRow.WithMeta 显式透传 limit_id 与 step=0（连续浮点）
 	rowsRaw, err := MarshalUsagePayload("antigravity", "", []UsageRow{
 		NewUsageRow("weekly_scoped", "weekly", "Gemini", 604800, 40, "2026-11-22T02:05:10Z").WithMeta("gemini", 0),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestParseUsageMergesSpendBalanceAndLimit(t *testing.T) {
 func TestApplyEventUpdatesExtraBalanceIdempotently(t *testing.T) {
 	dp := 0
 	bal1 := 48212.0
-	raw, err := MarshalUsagePayloadWithExtra("codex", "ChatGPT Plus", []UsageRow{
+	raw, err := MarshalUsagePayload("codex", "ChatGPT Plus", []UsageRow{
 		NewUsageRow("session", "session", "", 18000, 4, "2026-12-09T05:45:18Z").WithMeta("codex", 1),
 	}, &UsageExtra{
 		Enabled:        true,
@@ -619,5 +619,45 @@ func TestApplyEventUpdatesExtraBalanceIdempotently(t *testing.T) {
 	// ParseQuotaPayload 接受纯 extra_usage 事件
 	if snap, err := ParseQuotaPayload(decEv, now); err != nil || snap.Extra == nil || snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 48100 {
 		t.Fatalf("ParseQuotaPayload(extra) = %+v (%v)", snap, err)
+	}
+}
+
+func TestMergeUsageExtraRetentionAndTransitions(t *testing.T) {
+	dp0 := 0
+	bal := 2331.0
+	extraEnabled := &Extra{Enabled: true, BalanceMin: &bal, Currency: "credits", DecimalPlaces: &dp0}
+	extraDisabled := &Extra{Enabled: false}
+	win := Window{Kind: "session", Group: "session", Used: 0.2, ResetsAt: now.Add(time.Hour)}
+
+	// 1. prev 有窗口，新快照无窗口但启用了 Extra：视为有效额度并覆盖
+	prevWithWin := Snapshot{Windows: []Window{win}, UpdatedAt: now}
+	parsedExtraOnly := Snapshot{Extra: extraEnabled, UpdatedAt: now.Add(time.Minute)}
+	merged, fresh := MergeUsage(&prevWithWin, parsedExtraOnly, now.Add(time.Minute))
+	if !fresh || len(merged.Windows) != 0 || merged.Extra == nil || !merged.Extra.Enabled || *merged.Extra.BalanceMin != 2331 {
+		t.Fatalf("纯 Extra 快照应合并为 fresh：fresh=%v snap=%+v", fresh, merged)
+	}
+
+	// 2. prev 只有 Extra，新快照既无窗口也无启用 Extra：保留 prev（fresh=false）
+	prevExtraOnly := Snapshot{Extra: extraEnabled, UpdatedAt: now}
+	emptyParsed := Snapshot{UpdatedAt: now.Add(time.Minute)}
+	kept, fresh := MergeUsage(&prevExtraOnly, emptyParsed, now.Add(time.Minute))
+	if fresh || kept.Extra == nil || !kept.Extra.Enabled || *kept.Extra.BalanceMin != 2331 {
+		t.Fatalf("空快照不应冲掉既有 Extra：fresh=%v snap=%+v", fresh, kept)
+	}
+
+	// 3. prev 有 Extra，新快照带窗口但 Extra 为 nil（如积分探测偶发失败）：沿用 prev.Extra
+	prevBoth := Snapshot{Windows: []Window{win}, Extra: extraEnabled, UpdatedAt: now}
+	parsedWinNoExtra := Snapshot{Windows: []Window{{Kind: "session", Group: "session", Used: 0.5, ResetsAt: now.Add(time.Hour)}}, UpdatedAt: now.Add(time.Minute)}
+	retained, fresh := MergeUsage(&prevBoth, parsedWinNoExtra, now.Add(time.Minute))
+	if !fresh || len(retained.Windows) != 1 || retained.Windows[0].Used != 0.5 ||
+		retained.Extra == nil || !retained.Extra.Enabled || *retained.Extra.BalanceMin != 2331 {
+		t.Fatalf("新应答缺 Extra 时应保留旧 Extra：fresh=%v snap=%+v", fresh, retained)
+	}
+
+	// 4. 新快照显式上报 Extra.Enabled=false：覆盖旧 Extra（不再沿用旧余额）
+	parsedExplicitOff := Snapshot{Windows: []Window{win}, Extra: extraDisabled, UpdatedAt: now.Add(time.Minute)}
+	cleared, fresh := MergeUsage(&prevBoth, parsedExplicitOff, now.Add(time.Minute))
+	if !fresh || cleared.Extra == nil || cleared.Extra.Enabled {
+		t.Fatalf("显式关闭的 Extra 应覆盖旧缓存：fresh=%v snap=%+v", fresh, cleared)
 	}
 }

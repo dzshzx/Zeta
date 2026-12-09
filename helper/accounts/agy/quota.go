@@ -6,11 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -80,35 +78,31 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
 
-	var (
-		usageOut, creditsOut []byte
-		usageErr             error
-		wg                   sync.WaitGroup
-	)
-	wg.Add(2)
+	creditsCtx, cancelCredits := context.WithCancel(ctx)
+	defer cancelCredits()
+
+	creditsCh := make(chan []byte, 1)
 	go func() {
-		defer wg.Done()
-		usageOut, usageErr = UsageCommandFunc(ctx, home)
-	}()
-	go func() {
-		defer wg.Done()
 		if CreditsCommandFunc == nil {
+			creditsCh <- nil
 			return
 		}
-		out, _ := CreditsCommandFunc(ctx, home)
+		out, _ := CreditsCommandFunc(creditsCtx, home)
 		if convID := extractConversationID(out); agystore.IsSessionID(convID) {
 			_, _ = agystore.Delete(AgyDir(home), convID)
 		}
-		creditsOut = out
+		creditsCh <- out
 	}()
-	wg.Wait()
 
+	usageOut, usageErr := UsageCommandFunc(ctx, home)
 	rows, err := parseAgyUsageRows(usageOut, usageErr)
 	if err != nil {
+		cancelCredits()
+		<-creditsCh
 		return nil, err
 	}
-	extra := parseAgyCreditsExtra(creditsOut)
-	return accounts.MarshalUsagePayloadWithExtra("antigravity", "", rows, extra)
+	extra := parseAgyCreditsExtra(<-creditsCh)
+	return accounts.MarshalUsagePayload("antigravity", "", rows, extra)
 }
 
 type agyUsageEnvelope struct {
@@ -150,8 +144,10 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]accounts.UsageRow, error) {
 	if isAgyAuthRequired(raw, runErr) {
 		return nil, locales.Err("errNoSubscription")
 	}
-	var env agyUsageEnvelope
-	if err := decodeJSONEnvelope(raw, &env); err != nil {
+	env, err := decodeJSONMatch(raw, func(v agyUsageEnvelope) bool {
+		return (v.Command != nil && v.Command.Data != nil) || v.Error != ""
+	})
+	if err != nil {
 		if runErr != nil {
 			return nil, runErr
 		}
@@ -275,65 +271,53 @@ func cleanAgyResetTime(raw string) string {
 }
 
 func parseAgyCreditsExtra(raw []byte) *accounts.UsageExtra {
-	var env struct {
+	type creditsEnvelope struct {
 		Command *struct {
 			Data *struct {
 				RemainingCredits *float64 `json:"remaining_credits"`
 			} `json:"data"`
 		} `json:"command"`
 	}
-	if decodeJSONEnvelope(raw, &env) != nil || env.Command == nil || env.Command.Data == nil || env.Command.Data.RemainingCredits == nil {
+	env, err := decodeJSONMatch(raw, func(v creditsEnvelope) bool {
+		return v.Command != nil && v.Command.Data != nil && v.Command.Data.RemainingCredits != nil
+	})
+	if err != nil {
 		return nil
 	}
-	rem := *env.Command.Data.RemainingCredits
-	if math.IsNaN(rem) || math.IsInf(rem, 0) || rem < 0 {
-		return nil
-	}
-	rounded := math.Round(rem)
-	if math.IsInf(rounded, 0) {
-		return nil
-	}
-	if rounded == 0 {
-		rounded = 0
-	}
-	dp := 0
-	return &accounts.UsageExtra{
-		Enabled:        true,
-		BalanceCredits: &rounded,
-		Currency:       "credits",
-		DecimalPlaces:  &dp,
-	}
+	return accounts.NewCreditsExtra(*env.Command.Data.RemainingCredits)
 }
 
 func extractConversationID(raw []byte) string {
-	var top struct {
+	type convEnvelope struct {
 		ConversationID string `json:"conversation_id"`
 	}
-	for line := range bytes.Lines(raw) {
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 && trimmed[0] == '{' && json.Unmarshal(trimmed, &top) == nil && top.ConversationID != "" {
-			return top.ConversationID
-		}
+	top, err := decodeJSONMatch(raw, func(v convEnvelope) bool { return v.ConversationID != "" })
+	if err != nil {
+		return ""
 	}
-	if json.Unmarshal(bytes.TrimSpace(raw), &top) == nil {
-		return top.ConversationID
-	}
-	return ""
+	return top.ConversationID
 }
 
-func decodeJSONEnvelope(raw []byte, dst any) error {
+func decodeJSONMatch[T any](raw []byte, accept func(T) bool) (T, error) {
+	var zero T
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
-		return errors.New("empty json")
+		return zero, errors.New("empty json")
 	}
-	if json.Unmarshal(trimmed, dst) == nil {
-		return nil
+	matches := func(v T) bool { return accept == nil || accept(v) }
+	var whole T
+	if json.Unmarshal(trimmed, &whole) == nil && matches(whole) {
+		return whole, nil
 	}
 	for line := range bytes.Lines(trimmed) {
 		l := bytes.TrimSpace(line)
-		if len(l) > 0 && l[0] == '{' && json.Unmarshal(l, dst) == nil {
-			return nil
+		if len(l) == 0 || l[0] != '{' {
+			continue
+		}
+		var item T
+		if json.Unmarshal(l, &item) == nil && matches(item) {
+			return item, nil
 		}
 	}
-	return errors.New("invalid json")
+	return zero, errors.New("invalid json")
 }

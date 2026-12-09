@@ -1926,20 +1926,6 @@ object Strings {
     fun composerQuotaBlockedUntil(reset: String): String = catalog.say("composerQuotaBlockedUntil", mapOf("reset" to reset))
 
     /**
-     * 「额外用量（本月）」
-     *
-     * 额度一节的一行：本月订阅之外的额外用量。
-     */
-    fun composerExtraUsage(): String = catalog.say("composerExtraUsage")
-
-    /**
-     * 「已开启」
-     *
-     * 额外用量一行：开着但不知道用了多少、上限多少时。
-     */
-    fun composerExtraOn(): String = catalog.say("composerExtraOn")
-
-    /**
      * 「订阅额度」
      *
      * 用量对话框最上面一节的标题：订阅账号的用量额度。

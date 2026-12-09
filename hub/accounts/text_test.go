@@ -25,10 +25,10 @@ func TestTexts(t *testing.T) {
 		{AgeText(now.Add(-5*time.Minute), now), "5 分钟前"},
 		{AgeText(now.Add(-3*time.Hour), now), "3 小时前"},
 		{AgeText(now.Add(-50*time.Hour), now), "2 天前"},
-		{Money(new(1234.0), "USD"), "$12.34"},
-		{Money(new(-0.001), "USD"), "$0.00"},
-		{Money(new(500.0), "eur"), "5.00 EUR"},
-		{Money(nil, "USD"), ""},
+		{formatMoney(new(1234.0), "USD", nil), "$12.34"},
+		{formatMoney(new(-0.001), "USD", nil), "$0.00"},
+		{formatMoney(new(500.0), "eur", nil), "5.00 EUR"},
+		{formatMoney(nil, "USD", nil), ""},
 		{ResetText(at.Add(500*time.Microsecond), at), "1 分钟后重置"},
 	}
 	for i, c := range cases {
@@ -129,4 +129,28 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 			t.Fatalf("en claude = %+v", claude)
 		}
 	})
+}
+
+func TestFormatExtraLegacyAndLargeCredits(t *testing.T) {
+	dp0 := 0
+	// 兼容远端旧版 zeta-helper 发出的 limitMinor + decimalPlaces=nil 积分格式
+	legacyAgy := FormatExtra(coreapi.QuotaExtra{
+		Enabled: true, LimitMin: new(233100.0), Currency: "credits", DecimalPlaces: nil,
+	}, "antigravity")
+	if legacyAgy.Label != "AI Credits" || legacyAgy.Value != "剩余 2,331 积分" {
+		t.Fatalf("legacy agy = %+v", legacyAgy)
+	}
+	// 超大积分值不发生 int64 溢出，负零不输出 -0
+	hugeCredits := FormatExtra(coreapi.QuotaExtra{
+		Enabled: true, BalanceMin: new(1e20), Currency: "credits", DecimalPlaces: &dp0,
+	}, "codex")
+	if hugeCredits.Value != "剩余 100,000,000,000,000,000,000 积分" {
+		t.Fatalf("huge credits = %+v", hugeCredits)
+	}
+	negZeroCredits := FormatExtra(coreapi.QuotaExtra{
+		Enabled: true, BalanceMin: new(-0.1), Currency: "credits", DecimalPlaces: &dp0,
+	}, "codex")
+	if negZeroCredits.Value != "剩余 0 积分" {
+		t.Fatalf("negZero credits = %+v", negZeroCredits)
+	}
 }

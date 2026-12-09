@@ -145,9 +145,9 @@ func (w *ExtraWindow) Equal(other *ExtraWindow) bool {
 	if w == nil || other == nil {
 		return w == other
 	}
-	return equalFloatPtr(w.UsedMin, other.UsedMin) &&
-		equalFloatPtr(w.LimitMin, other.LimitMin) &&
-		equalFloatPtr(w.Used, other.Used) &&
+	return equalPtr(w.UsedMin, other.UsedMin) &&
+		equalPtr(w.LimitMin, other.LimitMin) &&
+		equalPtr(w.Used, other.Used) &&
 		w.ResetsAt.Equal(other.ResetsAt)
 }
 
@@ -175,13 +175,13 @@ func (e *Extra) Equal(other *Extra) bool {
 		return e == other
 	}
 	return e.Enabled == other.Enabled &&
-		equalFloatPtr(e.UsedMin, other.UsedMin) &&
-		equalFloatPtr(e.LimitMin, other.LimitMin) &&
-		equalFloatPtr(e.BalanceMin, other.BalanceMin) &&
+		equalPtr(e.UsedMin, other.UsedMin) &&
+		equalPtr(e.LimitMin, other.LimitMin) &&
+		equalPtr(e.BalanceMin, other.BalanceMin) &&
 		e.Unlimited == other.Unlimited &&
 		e.Currency == other.Currency &&
-		equalFloatPtr(e.Used, other.Used) &&
-		equalIntPtr(e.DecimalPlaces, other.DecimalPlaces) &&
+		equalPtr(e.Used, other.Used) &&
+		equalPtr(e.DecimalPlaces, other.DecimalPlaces) &&
 		e.DisabledReason == other.DisabledReason &&
 		e.UserDisabled == other.UserDisabled &&
 		e.SpendLimitReached == other.SpendLimitReached &&
@@ -189,14 +189,7 @@ func (e *Extra) Equal(other *Extra) bool {
 		e.Weekly.Equal(other.Weekly)
 }
 
-func equalFloatPtr(a, b *float64) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
-func equalIntPtr(a, b *int) bool {
+func equalPtr[T comparable](a, b *T) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
@@ -372,12 +365,12 @@ func parseExtra(e *usageExtra, sp *usageSpend) *Extra {
 	out := &Extra{}
 	if e != nil {
 		out.Enabled = e.Enabled
-		out.UsedMin = cloneFloatPtr(e.UsedCredits)
-		out.LimitMin = cloneFloatPtr(e.Monthly)
-		out.BalanceMin = cloneFloatPtr(e.BalanceCredits)
+		out.UsedMin = e.UsedCredits
+		out.LimitMin = e.Monthly
+		out.BalanceMin = e.BalanceCredits
 		out.Unlimited = e.Unlimited
 		out.Currency = e.Currency
-		out.DecimalPlaces = cloneIntPtr(e.DecimalPlaces)
+		out.DecimalPlaces = e.DecimalPlaces
 		out.DisabledReason = e.DisabledReason
 		out.UserDisabled = e.UserDisabled
 		out.SpendLimitReached = e.SpendLimitReached
@@ -402,18 +395,18 @@ func mergeSpendIntoExtra(out *Extra, sp *usageSpend) {
 		out.DisabledReason = sp.DisabledReason
 	}
 	if out.UsedMin == nil && sp.Used != nil {
-		out.UsedMin = cloneFloatPtr(sp.Used.AmountMinor)
+		out.UsedMin = sp.Used.AmountMinor
 	}
 	if out.LimitMin == nil {
 		switch {
 		case sp.Limit != nil && sp.Limit.AmountMinor != nil:
-			out.LimitMin = cloneFloatPtr(sp.Limit.AmountMinor)
+			out.LimitMin = sp.Limit.AmountMinor
 		case sp.Cap != nil && sp.Cap.AmountMinor != nil:
-			out.LimitMin = cloneFloatPtr(sp.Cap.AmountMinor)
+			out.LimitMin = sp.Cap.AmountMinor
 		}
 	}
 	if out.BalanceMin == nil && sp.Balance != nil {
-		out.BalanceMin = cloneFloatPtr(sp.Balance.AmountMinor)
+		out.BalanceMin = sp.Balance.AmountMinor
 	}
 	for _, m := range []*usageSpendMoney{sp.Balance, sp.Limit, sp.Cap, sp.Used} {
 		if m == nil {
@@ -423,7 +416,7 @@ func mergeSpendIntoExtra(out *Extra, sp *usageSpend) {
 			out.Currency = m.Currency
 		}
 		if out.DecimalPlaces == nil && m.Exponent != nil {
-			out.DecimalPlaces = cloneIntPtr(m.Exponent)
+			out.DecimalPlaces = m.Exponent
 		}
 	}
 	if out.Used == nil && out.LimitMin != nil && *out.LimitMin > 0 {
@@ -436,22 +429,6 @@ func mergeSpendIntoExtra(out *Extra, sp *usageSpend) {
 			out.Used = &v
 		}
 	}
-}
-
-func cloneFloatPtr(p *float64) *float64 {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func cloneIntPtr(p *int) *int {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
 }
 
 func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {

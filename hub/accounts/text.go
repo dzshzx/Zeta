@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -52,41 +53,26 @@ func AgeText(at, now time.Time) string {
 	return locales.AccountsAgeDays(minutes / (24 * 60))
 }
 
-// Money 把最小单位的金额写成「$12.34」「12.34 EUR」；不知道金额时为空。
-func Money(minor *float64, currency string) string {
-	return formatMoney(minor, currency, nil)
-}
-
 func formatMoney(minor *float64, currency string, decimalPlaces *int) string {
 	if minor == nil || math.IsNaN(*minor) || math.IsInf(*minor, 0) {
 		return ""
 	}
+	// 未显式带 decimalPlaces 时一律默认 2 位小数（兼容法币分单位以及旧缓存里按值 × 100 存盘的 credits）。
+	places := 2
+	if decimalPlaces != nil {
+		places = min(max(*decimalPlaces, 0), 6)
+	}
+	scale := math.Pow10(places)
+	val := *minor / scale
 	if strings.EqualFold(strings.TrimSpace(currency), "credits") {
-		val := *minor
-		if decimalPlaces == nil {
-			val /= 100
-		} else if dp := clampDecimalPlaces(*decimalPlaces); dp > 0 {
-			val /= math.Pow10(dp)
-		}
-		if math.IsNaN(val) || math.IsInf(val, 0) {
-			return ""
-		}
 		rounded := math.Round(val)
 		if math.Abs(rounded) < 0.5 {
 			rounded = 0
 		}
-		return locales.AccountsCreditsUnit(formatIntWithCommas(int64(rounded)))
+		digits := strconv.FormatFloat(rounded, 'f', 0, 64)
+		return locales.AccountsCreditsUnit(formatDigitsWithCommas(digits))
 	}
-	places := 2
-	if decimalPlaces != nil {
-		places = clampDecimalPlaces(*decimalPlaces)
-	}
-	val := *minor / math.Pow10(places)
-	if math.IsNaN(val) || math.IsInf(val, 0) {
-		return ""
-	}
-	halfUnit := 0.5 / math.Pow10(places)
-	if math.Abs(val) < halfUnit {
+	if math.Abs(val) < 0.5/scale {
 		val = 0
 	}
 	amount := fmt.Sprintf("%.*f", places, val)
@@ -96,22 +82,11 @@ func formatMoney(minor *float64, currency string, decimalPlaces *int) string {
 	return "$" + amount
 }
 
-func clampDecimalPlaces(dp int) int {
-	if dp < 0 {
-		return 0
-	}
-	if dp > 6 {
-		return 6
-	}
-	return dp
-}
-
-func formatIntWithCommas(n int64) string {
-	neg := n < 0
+func formatDigitsWithCommas(s string) string {
+	neg := strings.HasPrefix(s, "-")
 	if neg {
-		n = -n
+		s = s[1:]
 	}
-	s := strconv.FormatInt(n, 10)
 	if len(s) <= 3 {
 		if neg {
 			return "-" + s
@@ -132,17 +107,6 @@ func formatIntWithCommas(n int64) string {
 		b.WriteString(s[i : i+3])
 	}
 	return b.String()
-}
-
-// ExtraAmount 把额外用量的已用与上限金额拼成「$12.34 / $50.00」（缺一项时只留有值的一项，都缺时为空）。
-func ExtraAmount(usedMinor, limitMinor *float64, currency string) string {
-	var amounts []string
-	for _, m := range []string{Money(usedMinor, currency), Money(limitMinor, currency)} {
-		if m != "" {
-			amounts = append(amounts, m)
-		}
-	}
-	return strings.Join(amounts, " / ")
 }
 
 // ExtraDisplay 是额外付费额度在界面上的一行展示内容，由中枢按当前语言统一生成。
@@ -179,11 +143,8 @@ func formatCreditsExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay 
 	if e.Unlimited {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraUnlimited()}
 	}
-	bal := e.BalanceMin
-	if bal == nil {
-		bal = e.LimitMin // 兼容旧缓存中曾用 limitMinor 存放剩余积分的情况
-	}
-	if s := formatMoney(bal, e.Currency, e.DecimalPlaces); s != "" {
+	// 兼容尚未升级的远端旧版 zeta-helper 发出的 limitMinor 积分余额。
+	if s := formatMoney(cmp.Or(e.BalanceMin, e.LimitMin), e.Currency, e.DecimalPlaces); s != "" {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraRemaining(s)}
 	}
 	return ExtraDisplay{Label: label, Value: locales.AccountsExtraAvailable()}

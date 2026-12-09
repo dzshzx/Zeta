@@ -274,8 +274,6 @@
   "composerTurnNumber": "Turn {number}",
   "composerQuotaBlocked": "Limit reached. Requests can't be sent for now.",
   "composerQuotaBlockedUntil": "Limit reached. Requests can't be sent for now. {reset}.",
-  "composerExtraUsage": "Extra usage (this month)",
-  "composerExtraOn": "On",
   "composerQuotaTitle": "Plan usage limits",
   "composerIsFolder": "This is a folder",
   "composerIsFileNotFolder": "This is a file, not a folder",
