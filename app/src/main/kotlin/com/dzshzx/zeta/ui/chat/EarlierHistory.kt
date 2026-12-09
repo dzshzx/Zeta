@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,30 +130,7 @@ fun rememberEarlierPaging(
     // 记下是对哪段没载入的部分翻的：一页刚接上时，不能拿载入前的那次翻动再载一页
     val demand = remember(conversation) { mutableStateOf<Int?>(null) }
     val latestOnLoad by rememberUpdatedState(onLoad)
-    val connection =
-        remember(demand) {
-            object : NestedScrollConnection {
-                fun scrolled(y: Float) {
-                    // 手指往下拖（内容往上翻）时 y 为正
-                    if (y != 0f) demand.value = if (y > 0f) conversation.earlier else null
-                }
-
-                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (source == NestedScrollSource.UserInput) scrolled(available.y)
-                    return Offset.Zero
-                }
-
-                override fun onPostScroll(
-                    consumed: Offset,
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset {
-                    // 松手后的惯性滑动也算
-                    scrolled(consumed.y)
-                    return Offset.Zero
-                }
-            }
-        }
+    val connection = remember(demand) { EarlierPagingConnection(conversation, demand) }
     LaunchedEffect(conversation, listState) {
         snapshotFlow {
             val earlier = conversation.earlier
@@ -171,4 +150,30 @@ fun rememberEarlierPaging(
             }
     }
     return connection
+}
+
+@Stable
+private class EarlierPagingConnection(
+    private val conversation: Conversation,
+    private val demand: MutableState<Int?>,
+) : NestedScrollConnection {
+    private fun scrolled(y: Float) {
+        // 手指往下拖（内容往上翻）时 y 为正
+        if (y != 0f) demand.value = if (y > 0f) conversation.earlier else null
+    }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput) scrolled(available.y)
+        return Offset.Zero
+    }
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        // 松手后的惯性滑动也算
+        scrolled(consumed.y)
+        return Offset.Zero
+    }
 }

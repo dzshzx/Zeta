@@ -37,9 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +60,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
@@ -805,29 +808,32 @@ private fun SaveBar(
         enter = SaveBarEnter,
         exit = SaveBarExit,
     ) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .glassFloatSurface()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OnGlassPanel {
-                UnsavedHint(overLimit, Modifier.weight(1f))
-                ActionPill(
-                    text = Strings.setupClaudeDiscard(),
-                    enabled = !saving,
-                    onClick = onDiscard,
-                )
-                ActionPill(
-                    text = if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
-                    enabled = !overLimit,
-                    loading = saving,
-                    primary = true,
-                    onClick = onSave,
-                )
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Box(modifier = Modifier.matchParentSize().graphicsLayer().glassFloatSurface())
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(ChatPanelShape)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OnGlassPanel {
+                    UnsavedHint(overLimit, Modifier.weight(1f))
+                    ActionPill(
+                        text = Strings.setupClaudeDiscard(),
+                        enabled = !saving,
+                        onClick = onDiscard,
+                    )
+                    ActionPill(
+                        text =
+                            if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
+                        enabled = !overLimit,
+                        loading = saving,
+                        primary = true,
+                        onClick = onSave,
+                    )
+                }
             }
         }
     }

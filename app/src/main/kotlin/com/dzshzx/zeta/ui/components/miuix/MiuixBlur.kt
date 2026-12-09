@@ -664,6 +664,7 @@ private class PageBlurSourceNode(
             backdrop = newBackdrop
             backdrop.registerSource(requestDraw, newFrozen)
             backdrop.layerCoordinates = coordinates?.takeIf { it.isAttached }
+            lastSize = IntSize.Zero
             backdrop.invalidateRecording()
             frozen = newFrozen
             return

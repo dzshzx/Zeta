@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
@@ -345,7 +346,7 @@ class Conversation(
 
     /** 最近一次有动静的时刻（核心记的，Unix 毫秒），界面据此显示“已等待多久”。还没有过、或刚发出消息核心还没答（这时核心那份还是上一次的）时为 null。 */
     val lastActivityAt: Long?
-        get() = view.state.lastActivity.takeIf { it > 0 && !slots.sending }
+        get() = slots.lastActivity.takeIf { it > 0 && !slots.sending }
 
     /** 正在等 Claude Code 剪会话或还原代码（核心说的，谁发起的都算）：这期间输入栏不收字。 */
     val rewinding: Boolean
@@ -1112,6 +1113,7 @@ class Conversation(
         var process by mutableStateOf(initial.view.state.process)
         var canEnd by mutableStateOf(initial.view.state.canEnd)
         var statusText by mutableStateOf(initial.view.state.statusSaid())
+        var lastActivity by mutableLongStateOf(initial.view.state.lastActivity)
         var turnActivity by mutableStateOf(initial.view.state.turnActivity)
         var blocked by mutableStateOf(initial.view.state.blocked)
         var occupant by mutableStateOf(initial.view.state.occupant)
@@ -1187,6 +1189,7 @@ class Conversation(
             setIfChanged(process, st.process) { process = it }
             setIfChanged(canEnd, st.canEnd) { canEnd = it }
             setIfChanged(statusText, st.statusSaid()) { statusText = it }
+            setIfChanged(lastActivity, st.lastActivity) { lastActivity = it }
             setIfChanged(turnActivity, st.turnActivity) { turnActivity = it }
             setIfChanged(blocked, st.blocked) { blocked = it }
             setIfChanged(occupant, st.occupant) { occupant = it }

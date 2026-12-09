@@ -308,7 +308,6 @@ private fun OpGroup(op: DiskImageOp, onDismiss: () -> Unit) {
 /** 进行中的一项维护：开头一行是总共用了多久，下面每一步一行，做完的写「完成」，正在做的有进度条（复制时）或转圈加这一步用了多久，后面的灰着。时间每秒都在走，免得看着像卡住了。 */
 @Composable
 private fun OpProgressGroup(op: DiskImageOp) {
-    val now = nowSeconds()
     PreferenceGroup(title = opTitle(op.name)) {
         item(key = "total") {
             BasicComponent(
@@ -319,21 +318,22 @@ private fun OpProgressGroup(op: DiskImageOp) {
                         ?.let { started ->
                             {
                                 PreferenceValue(
-                                    Strings.setupImageElapsed(clockText(now - started)),
+                                    Strings.setupImageElapsed(clockText(nowSeconds() - started)),
                                 )
                             }
                         },
             )
         }
         op.steps.forEachIndexed { index, step ->
-            item(key = step) { OpStepRow(op, step, index, now) }
+            item(key = step) { OpStepRow(op, step, index) }
         }
     }
 }
 
 @Composable
-private fun OpStepRow(op: DiskImageOp, step: String, index: Int, now: Long) {
+private fun OpStepRow(op: DiskImageOp, step: String, index: Int) {
     val current = index == op.stepIndex
+    val now = if (current) nowSeconds() else 0L
     StepRow(
         title = stepTitle(step),
         state =

@@ -135,7 +135,8 @@ fun Modifier.glassFloatSurface(
 @Composable
 fun Modifier.chatPanelSurface(
     glassShape: GlassShape = ChatPanelGlassShape,
-): Modifier = glassFloatSurface(shape = glassShape)
+    fallbackShape: Shape? = if (glassShape == ChatPanelGlassShape) ChatPanelShape else null,
+): Modifier = glassFloatSurface(shape = glassShape, fallbackShape = fallbackShape)
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
 @Composable

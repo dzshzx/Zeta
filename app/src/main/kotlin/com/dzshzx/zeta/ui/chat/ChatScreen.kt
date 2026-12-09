@@ -394,6 +394,7 @@ private fun ConversationBody(
         bottomBar = {
             ConversationBottomOverlay(
                 conversation = conversation,
+                hasItems = hasItems,
                 draft = draft,
                 actions = actions,
                 follow = follow,

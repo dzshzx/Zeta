@@ -122,6 +122,44 @@ class IndicatorClockPhaseTest : ShotTest() {
         assertEquals(0L, fast!!.value)
     }
 
+    @Test
+    fun sharedNowPauseUnderInactiveSubtreeAndSyncsMultipleCallers() {
+        compose.mainClock.autoAdvance = false
+        var active by mutableStateOf(true)
+        var first = 0L
+        var second = 0L
+        compose.setContent {
+            ProvideIndicatorClock {
+                CompositionLocalProvider(LocalIndicatorsActive provides active) {
+                    first = rememberNow()
+                    second = rememberNow()
+                }
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals("同窗口多处 rememberNow 应读取同一共享时间戳", first, second)
+
+        active = false
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        val pausedFirst = first
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        assertEquals("LocalIndicatorsActive 为 false 时 rememberNow 不应继续推进", pausedFirst, first)
+
+        // 恢复后再暂停：不应倒退回第一次暂停时的陈旧时间
+        active = true
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        val resumedFirst = first
+        assertTrue("恢复后时间不应倒退", resumedFirst >= pausedFirst)
+        active = false
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertEquals("二次暂停应冻结在最新时间而不倒退", resumedFirst, first)
+    }
+
     private fun sampleDistinctValues(frames: Int, read: () -> Long): List<Long> {
         val values = mutableListOf<Long>()
         var last = read()

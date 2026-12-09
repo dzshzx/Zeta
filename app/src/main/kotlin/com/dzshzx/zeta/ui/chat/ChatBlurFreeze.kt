@@ -143,13 +143,14 @@ internal fun activeIndicatorKeys(
     shown: List<ChatItem>,
     busy: Boolean,
     earlierState: EarlierState = EarlierState.Idle,
+    includeWaitingRow: Boolean = busy,
 ): Set<Any> = buildSet {
     if (earlierState == EarlierState.Loading) add(EarlierRowKey)
     shown.filterIsInstance<WorkItem>().forEach { item ->
         if (item.steps.any { it.running }) add(item.id)
     }
     if (!busy) return@buildSet
-    add(CHAT_WAITING_ITEM_KEY)
+    if (includeWaitingRow) add(CHAT_WAITING_ITEM_KEY)
     blankStreamingKey(shown.lastOrNull())?.let(::add)
 }
 
@@ -283,8 +284,17 @@ internal fun rememberChatBlurFrozen(
             val items = conversation.items
             val shown = actions.visible(items)
             val layout = listState.layoutInfo.toChatLayoutSnapshot()
+            val activityProminent = conversation.turnActivity?.prominent == true
+            // 安全超集：与 ConversationList.showsWaiting 对齐前置排除条件，避免未渲染等待行时误标活跃指示器
+            val waitingRowShown =
+                conversation.busy && conversation.pending == null && !activityProminent
             val indicatorKeys =
-                activeIndicatorKeys(shown, conversation.busy, conversation.earlierState)
+                activeIndicatorKeys(
+                    shown = shown,
+                    busy = conversation.busy,
+                    earlierState = conversation.earlierState,
+                    includeWaitingRow = waitingRowShown,
+                )
             ChatBlurFreezeSignal(
                 isScrolling = false,
                 overlayOpen = false,

@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.ui.components
 
-import android.graphics.BlurMaskFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint as AndroidPaint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -27,9 +30,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path as ComposePath
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -44,7 +46,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.squircle.SquircleDefaults
-import top.yukonga.miuix.kmp.squircle.addSquircleRect
 
 // 聊天页侧栏的推移抽屉：侧栏贴在聊天页左边，两者由同一个横向位移 d 推着走（聊天页左缘在 d，侧栏左缘在 d − 侧栏宽）。
 // 这里放几何、停靠状态、摆放和遮罩阴影；返回键、焦点、毛玻璃这些接线在 ConversationSidePaneScaffold.kt。
@@ -222,66 +223,180 @@ internal fun PaneDrawerLayout(
 /** 抽屉完全展开时侧栏右缘向内收的连续圆角半径。 */
 private val PaneSheetMaxCorner = ZetaCorner.Panel
 
-/** 侧栏右缘向外投射阴影的模糊半径与横向偏移。 */
+/** 抽屉完全展开时复用的右侧圆角裁切轮廓，避免静止停靠态重复分配。 */
+private val PaneSheetOpenShape: Shape =
+    AbsoluteSquircleShape(
+        topLeft = 0.dp,
+        topRight = PaneSheetMaxCorner,
+        bottomRight = PaneSheetMaxCorner,
+        bottomLeft = 0.dp,
+    )
+
+/** 侧栏右缘向外投射阴影的渐变宽度与横向偏移（平滑衰减近似 14dp 高斯拖尾，不建离屏 BlurMaskFilter 缓存）。 */
 private val PaneShadowBlur = 14.dp
 private val PaneShadowOffsetX = 3.dp
+private const val PaneShadowReachFactor = 1.6f
+private val PaneShadowStops = floatArrayOf(0f, 0.22f, 0.48f, 0.75f, 1f)
+
+private fun paneShadowColors(maxAlpha: Float): IntArray =
+    intArrayOf(
+        android.graphics.Color.argb((255 * maxAlpha).roundToInt(), 0, 0, 0),
+        android.graphics.Color.argb((255 * maxAlpha * 0.62f).roundToInt(), 0, 0, 0),
+        android.graphics.Color.argb((255 * maxAlpha * 0.28f).roundToInt(), 0, 0, 0),
+        android.graphics.Color.argb((255 * maxAlpha * 0.08f).roundToInt(), 0, 0, 0),
+        android.graphics.Color.TRANSPARENT,
+    )
+
+private fun paneCornerShadowColors(edgeColors: IntArray): IntArray =
+    intArrayOf(
+        edgeColors[0],
+        edgeColors[0],
+        edgeColors[1],
+        edgeColors[2],
+        edgeColors[3],
+        edgeColors[4],
+    )
+
+/** 按 0.5dp 量化缓存圆角径向渐变着色器，保证圆角外缘起点与直边同亮度且不逐帧改写着色器矩阵。 */
+private class CachedCornerShadowShader(
+    private val cornerColors: IntArray,
+    private val spreadPx: Float,
+) {
+    private var lastKey: Int = -1
+    private var cached: RadialGradient? = null
+
+    fun forRadius(radiusPx: Float): RadialGradient {
+        val key = (radiusPx * 2f).roundToInt().coerceAtLeast(1)
+        val existing = cached
+        if (existing != null && key == lastKey) return existing
+        lastKey = key
+        val outerRadius = (radiusPx + spreadPx).coerceAtLeast(1f)
+        val innerStop = (radiusPx / outerRadius).coerceIn(0f, 0.99f)
+        val span = 1f - innerStop
+        val stops =
+            floatArrayOf(
+                0f,
+                innerStop,
+                innerStop + span * PaneShadowStops[1],
+                innerStop + span * PaneShadowStops[2],
+                innerStop + span * PaneShadowStops[3],
+                1f,
+            )
+        return RadialGradient(0f, 0f, outerRadius, cornerColors, stops, Shader.TileMode.CLAMP)
+            .also { cached = it }
+    }
+}
+
+/** 缓存抽屉中间态右侧圆角裁切轮廓，按 0.5dp 量化避免动画中同值反复新建对象。 */
+private class CachedPaneClipShape {
+    private var lastHalfDp: Int = -1
+    private var cached: Shape = RectangleShape
+
+    fun forProgress(progress: Float): Shape {
+        if (progress <= 0f) return RectangleShape
+        if (progress >= 0.999f) return PaneSheetOpenShape
+        val radiusDp = PaneSheetMaxCorner.value * progress
+        val halfDp = (radiusDp * 2f).roundToInt().coerceAtLeast(1)
+        if (halfDp != lastHalfDp) {
+            lastHalfDp = halfDp
+            val r = (halfDp / 2f).dp
+            cached =
+                AbsoluteSquircleShape(
+                    topLeft = 0.dp,
+                    topRight = r,
+                    bottomRight = r,
+                    bottomLeft = 0.dp,
+                )
+        }
+        return cached
+    }
+}
 
 /** 聊天页与底层角部底板共用的最深压暗透明度，确保侧栏上下圆角外侧与右侧聊天页颜色一致。 */
 private fun paneScrimMaxAlpha(dark: Boolean): Float = if (dark) 0.32f else 0.18f
 
-/** 侧栏在上层时：沿侧栏右缘（含上下向内收圆角）向下方的压暗聊天页投出柔和阴影，并在图形层把侧栏裁成右侧圆角；合上时保持直角不裁切。进度只在绘制与图形层阶段读，不触发重组。 */
-private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
-    val blurPx = PaneShadowBlur.toPx().coerceAtLeast(1f)
-    val offsetXPx = PaneShadowOffsetX.toPx()
-    val paint =
-        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            style = AndroidPaint.Style.FILL
-            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-        }
-    val maxShadowAlpha = if (dark) 0.42f else 0.16f
-    val path = ComposePath()
-    onDrawBehind {
-        val p = progress()
-        if (p > 0f) {
-            val r = PaneSheetMaxCorner.toPx() * p
-            val shoulder = ceil(SquircleDefaults.Extension * r)
-            paint.color =
-                android.graphics.Color.argb((255 * maxShadowAlpha * p).roundToInt(), 0, 0, 0)
-            // 左侧被不透明侧栏完全盖住，只保留右侧圆角延伸段与两倍模糊半径宽的窄带以减少高斯模糊光栅面积
-            val shadowLeft = (size.width - shoulder - blurPx * 2f).coerceAtLeast(0f)
-            val shadowWidth = (size.width + offsetXPx - shadowLeft).coerceAtLeast(0f)
-            path.rewind()
-            path.addSquircleRect(
-                width = shadowWidth,
-                height = size.height,
-                topLeft = 0f,
-                topRight = r,
-                bottomRight = r,
-                bottomLeft = 0f,
-            )
-            val nativePath = path.asAndroidPath()
-            nativePath.offset(shadowLeft, 0f)
-            drawContext.canvas.nativeCanvas.drawPath(nativePath, paint)
+/** 侧栏在上层时：沿侧栏右缘（含上下向内收圆角）向下方的压暗聊天页投出解析渐变柔和阴影，并在图形层把侧栏裁成右侧圆角；合上时保持直角不裁切。进度只在绘制与图形层阶段读，不触发重组。 */
+@Composable
+private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier {
+    val clipCache = remember { CachedPaneClipShape() }
+    return drawWithCache {
+        val reachPx = (PaneShadowBlur.toPx() * PaneShadowReachFactor).coerceAtLeast(1f)
+        val offsetXPx = PaneShadowOffsetX.toPx()
+        val spread = (offsetXPx + reachPx).coerceAtLeast(1f)
+        val maxShadowAlpha = if (dark) 0.42f else 0.16f
+        val colors = paneShadowColors(maxShadowAlpha)
+        val edgePaint =
+            AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.FILL
+                shader =
+                    LinearGradient(0f, 0f, 1f, 0f, colors, PaneShadowStops, Shader.TileMode.CLAMP)
+            }
+        val cornerCache = CachedCornerShadowShader(paneCornerShadowColors(colors), spread)
+        val cornerPaint =
+            AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.FILL
+            }
+        onDrawBehind {
+            val p = progress()
+            if (p <= 0f) return@onDrawBehind
+            val r = (PaneSheetMaxCorner.toPx() * p).coerceAtMost(size.height / 2f)
+            val shadowAlpha = (255 * p).roundToInt().coerceIn(0, 255)
+            val rightEdge = size.width
+            val native = drawContext.canvas.nativeCanvas
+
+            // 右缘直边段：用画布变换复用单位线性渐变，零离屏模糊分配、零每帧 Shader 重建
+            val straightTop = r
+            val straightBottom = (size.height - r).coerceAtLeast(straightTop)
+            edgePaint.alpha = shadowAlpha
+            val edgeSave = native.save()
+            try {
+                native.translate(rightEdge, 0f)
+                native.scale(spread, 1f)
+                native.drawRect(0f, straightTop, 1f, straightBottom, edgePaint)
+            } finally {
+                native.restoreToCount(edgeSave)
+            }
+
+            // 上下两角外侧：圆心对齐 rightEdge - r，停靠点从 r/(r+spread) 起与直边同亮度平滑衰减到 0
+            if (r > 0.5f) {
+                val outerRadius = r + spread
+                val cx = rightEdge - r
+                val shoulderLeft =
+                    (rightEdge - ceil(SquircleDefaults.Extension * r)).coerceAtLeast(0f)
+                cornerPaint.shader = cornerCache.forRadius(r)
+                cornerPaint.alpha = shadowAlpha
+
+                val topSave = native.save()
+                try {
+                    native.clipRect(shoulderLeft, 0f, rightEdge + spread, straightTop)
+                    native.translate(cx, straightTop)
+                    native.drawCircle(0f, 0f, outerRadius, cornerPaint)
+                } finally {
+                    native.restoreToCount(topSave)
+                }
+
+                val bottomSave = native.save()
+                try {
+                    native.clipRect(shoulderLeft, straightBottom, rightEdge + spread, size.height)
+                    native.translate(cx, straightBottom)
+                    native.drawCircle(0f, 0f, outerRadius, cornerPaint)
+                } finally {
+                    native.restoreToCount(bottomSave)
+                }
+            }
         }
     }
+        .graphicsLayer {
+            val p = progress()
+            if (p > 0f) {
+                shape = clipCache.forProgress(p)
+                clip = true
+            } else {
+                clip = false
+                shape = RectangleShape
+            }
+        }
 }
-    .graphicsLayer {
-        val p = progress()
-        if (p > 0f) {
-            val radius = PaneSheetMaxCorner * p
-            shape =
-                AbsoluteSquircleShape(
-                    topLeft = 0.dp,
-                    topRight = radius,
-                    bottomRight = radius,
-                    bottomLeft = 0.dp,
-                )
-            clip = true
-        } else {
-            clip = false
-            shape = RectangleShape
-        }
-    }
 
 /** 抽屉打开过程中盖在底层聊天页上的纯黑压暗遮罩（单独叶节点绘制，避免每帧使聊天页内容与底色重绘）。进度只在绘制时读。 */
 private fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {

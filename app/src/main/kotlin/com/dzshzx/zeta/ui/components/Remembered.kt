@@ -29,16 +29,21 @@ fun <T> rememberRetained(value: T?): T? {
     return last
 }
 
-/** 每秒走一次的“现在”；界面退到后台时暂停，回到前台立刻刷新。读它的地方每次走都重组，所以只在真要显示时间的那一小块里读，别在整页的最外层读。 */
+/** 每秒走一次的“现在”；优先复用窗口共享时钟（与提示动画同相、退后台或被遮挡时暂停），回到前台立刻刷新。读它的地方每次走都重组，所以只在真要显示时间的那一小块里读，别在整页的最外层读。 */
 @Composable
 fun rememberNow(): Long {
+    rememberSharedNow()?.let {
+        return it
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val active = LocalIndicatorsActive.current
     var now by remember { mutableLongStateOf(WallClock.millis()) }
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, active) {
+        if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = WallClock.millis()
             while (true) {
-                delay(1_000)
+                delay(nextSecondDelayMs(now))
                 now = WallClock.millis()
             }
         }

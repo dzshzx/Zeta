@@ -18,7 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -39,6 +41,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片上方那一叠条的连续曲率轮廓：比输入卡片小一档。 */
 private val ChatStripGlassShape = clearGlassShape(ZetaCorner.Surface)
+private val ChatStripOutlineShape = glassOutlineShape(ChatStripGlassShape)
 
 /** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp
@@ -62,30 +65,43 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().chatPanelSurface(glassShape = ChatStripGlassShape),
-    ) {
-        OnGlassPanel {
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .then(
-                            if (onClick != null)
-                                Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
-                            else Modifier,
-                        )
-                        .then(headerModifier)
-                        .heightIn(min = ChatStripLine + 6.dp)
-                        .padding(
-                            start = ChatStripStart,
-                            end = ChatStripEnd,
-                            top = 3.dp,
-                            bottom = 3.dp,
-                        ),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-            below?.invoke(this)
+    // 玻璃底铺在独立兄弟背景层，与前景内容隔离渲染节点，避免条内呼吸点、转圈或秒表重绘牵连整条液态玻璃重算
+    Box(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier =
+                Modifier.matchParentSize()
+                    .graphicsLayer()
+                    .chatPanelSurface(
+                        glassShape = ChatStripGlassShape,
+                        fallbackShape = ChatStripOutlineShape,
+                    ),
+        )
+        Column(modifier = Modifier.fillMaxWidth().clip(ChatStripOutlineShape)) {
+            OnGlassPanel {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .then(
+                                if (onClick != null)
+                                    Modifier.clickable(
+                                        onClickLabel = onClickLabel,
+                                        onClick = onClick,
+                                    )
+                                else Modifier,
+                            )
+                            .then(headerModifier)
+                            .heightIn(min = ChatStripLine + 6.dp)
+                            .padding(
+                                start = ChatStripStart,
+                                end = ChatStripEnd,
+                                top = 3.dp,
+                                bottom = 3.dp,
+                            ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content,
+                )
+                below?.invoke(this)
+            }
         }
     }
 }

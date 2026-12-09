@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
  * 在聊天列表上用手指调起、收起输入法：列表已到最底端（或内容不满一屏）时接着往上拖满 [openPx]，调 [onOpen]； 输入法开着（[imeVisible]）时往下拖满
  * [closePx]，调 [onClose]。列表照常滚动，这里只看不吃位移。 只算手指拖动（惯性滑动不算），一次拖动最多触发一回，松手后重新计。
  */
+@Stable
 class SwipeKeyboard(
     private val openPx: Float,
     private val closePx: Float,

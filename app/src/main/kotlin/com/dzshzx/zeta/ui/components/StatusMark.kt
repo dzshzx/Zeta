@@ -9,10 +9,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
-import kotlin.math.sin
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」是实心圆加对勾外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
@@ -54,13 +53,16 @@ private const val STROKE = 1.4f
 fun StatusMark(kind: StatusMarkKind, size: StatusMarkSize, modifier: Modifier = Modifier) {
     val color = statusColor(kind.tone)
     val glyph = MiuixTheme.colorScheme.onPrimary
-    // 转动的角度只在画的时候读：每走一步只重画这个记号，不重组
+    // 转动的角度只在图形层变换阶段读：每走一步只改旋转矩阵，不重画画布、不污染父层
     val clock =
         if (kind == StatusMarkKind.Running) rememberIndicatorClock(IndicatorPace.Fast) else null
-    Canvas(modifier.size(size.diameter)) {
+    val spinModifier =
+        if (clock != null) Modifier.graphicsLayer { rotationZ = turn(clock.value, 800) }
+        else Modifier
+    Canvas(modifier.size(size.diameter).then(spinModifier)) {
         val mark = MarkScope(this, color)
         when (kind) {
-            StatusMarkKind.Running -> mark.running(clock?.value ?: 0L)
+            StatusMarkKind.Running -> mark.running()
             StatusMarkKind.Background -> {
                 mark.ring()
                 mark.bar(0f, -2.8f, 0f, 0f)
@@ -107,15 +109,10 @@ private class MarkScope(private val draw: DrawScope, private val color: Color) {
      * 绕行半径是环的半径减两个点的半径），和全应用的转圈是同一个样子。不直接用它：它靠 `rememberInfiniteTransition` 每帧重画，
      * 这个记号在会话列表和悬浮胶囊上一挂就是整轮回答，走 [rememberIndicatorClock] 的低频时钟。
      */
-    fun running(elapsed: Long) {
+    fun running() {
         ring()
         val dot = stroke
         val orbit = radius - 2 * dot
-        val angle = Math.toRadians((turn(elapsed, 800) - 90f).toDouble())
-        draw.drawCircle(
-            color,
-            dot,
-            draw.center + Offset(orbit * cos(angle).toFloat(), orbit * sin(angle).toFloat()),
-        )
+        draw.drawCircle(color, dot, draw.center + Offset(0f, -orbit))
     }
 }
