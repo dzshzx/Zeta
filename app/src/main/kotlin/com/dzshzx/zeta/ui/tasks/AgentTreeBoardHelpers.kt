@@ -9,16 +9,7 @@ enum class AgentTreeTab {
     Messages,
 }
 
-/** 将中枢下发的入口状态色码（`warning` | `running` | `neutral`）映射为界面语义色。 */
-internal fun hubEntryTone(raw: String): StatusTone? =
-    when (raw) {
-        "warning" -> StatusTone.Warning
-        "running" -> StatusTone.Running
-        "neutral" -> StatusTone.Neutral
-        else -> null
-    }
-
-/** 将中枢下发的通用节点/消息语义色码映射为界面语义色。 */
+/** 将中枢下发的通用入口/节点/消息语义色码映射为界面语义色。 */
 internal fun hubBoardTone(raw: String): StatusTone? =
     when (raw) {
         "error" -> StatusTone.Error

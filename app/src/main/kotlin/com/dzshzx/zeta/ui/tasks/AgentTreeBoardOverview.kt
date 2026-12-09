@@ -34,6 +34,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「总览与阶段」页签内容：告警条、`/boost` 按协调者与轮次分组的阶段卡片，或普通多层执行树缩进列表。 */
 internal fun LazyListScope.agentTreeOverviewItems(
     board: AgentTreePage,
+    unpipelined: Pair<List<AgentTreeNode>, Boolean>,
     onOpenNode: (String) -> Unit,
 ) {
     if (board.alerts.isNotEmpty()) {
@@ -55,34 +56,25 @@ internal fun LazyListScope.agentTreeOverviewItems(
         }
     }
     if (board.pipelines.isNotEmpty()) {
-        val (extraNodes, extraFirst) = partitionUnpipelinedNodes(board)
-        if (extraNodes.isNotEmpty() && extraFirst) {
+        val (extraNodes, extraFirst) = unpipelined
+        fun emitExtra(showFooter: Boolean) {
+            if (extraNodes.isEmpty()) return
             item(key = "tree-extra-nodes") {
                 GenericTreeNodesGroup(
                     nodes = extraNodes,
                     loaded = board.loaded,
-                    showFooter = false,
+                    showFooter = showFooter,
                     onOpenNode = onOpenNode,
                 )
             }
-            boostPipelinesItems(board.pipelines, showFooter = true, onOpenNode = onOpenNode)
-            return
         }
+        if (extraFirst) emitExtra(showFooter = false)
         boostPipelinesItems(
             pipelines = board.pipelines,
-            showFooter = extraNodes.isEmpty(),
+            showFooter = extraNodes.isEmpty() || extraFirst,
             onOpenNode = onOpenNode,
         )
-        if (extraNodes.isNotEmpty()) {
-            item(key = "tree-extra-nodes") {
-                GenericTreeNodesGroup(
-                    nodes = extraNodes,
-                    loaded = board.loaded,
-                    showFooter = true,
-                    onOpenNode = onOpenNode,
-                )
-            }
-        }
+        if (!extraFirst) emitExtra(showFooter = true)
         return
     }
     item(key = "tree-nodes") {
@@ -95,7 +87,8 @@ internal fun LazyListScope.agentTreeOverviewItems(
     }
 }
 
-private fun partitionUnpipelinedNodes(board: AgentTreePage): Pair<List<AgentTreeNode>, Boolean> {
+internal fun partitionUnpipelinedNodes(board: AgentTreePage): Pair<List<AgentTreeNode>, Boolean> {
+    if (board.pipelines.isEmpty()) return emptyList<AgentTreeNode>() to false
     val covered = buildSet {
         board.pipelines.forEach { pl ->
             pl.coordinator.id.trim().takeIf { it.isNotEmpty() }?.let(::add)
@@ -256,13 +249,23 @@ private fun NodeRowBody(
     }
 }
 
-@Composable
-private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
-    val colors = MiuixTheme.colorScheme
+private fun resolveNodeDot(node: AgentTreeNode): Pair<StatusTone, Boolean> {
     val dotTone =
         hubBoardTone(node.tone)
             ?: alertSeverityTone(node.alertSeverity)
             ?: agentNodeDotTone(node.status)
+    val dotHollow =
+        node.toneHollow ||
+            (node.tone.isEmpty() &&
+                node.status.equals("waiting", ignoreCase = true) &&
+                alertSeverityTone(node.alertSeverity) == null)
+    return dotTone to dotHollow
+}
+
+private fun resolveNodeTitleParts(
+    node: AgentTreeNode,
+    showStagePill: Boolean,
+): Triple<String, String, String> {
     val pillText = if (showStagePill) node.stageTag.ifBlank { node.stageLabel } else ""
     val titleText =
         if (showStagePill) {
@@ -270,11 +273,22 @@ private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
         } else {
             node.displayTitle.ifBlank { node.primaryTitle.ifBlank { node.id } }
         }
-    val secondaryText = node.secondaryTitle.takeIf { it.isNotBlank() && it != titleText }.orEmpty()
+    val rawSecondary =
+        if (showStagePill) node.secondaryTitle
+        else node.secondaryTitle.ifBlank { node.label.takeIf { node.role.isNotBlank() }.orEmpty() }
+    val secondaryText = rawSecondary.takeIf { it.isNotBlank() && it != titleText }.orEmpty()
+    return Triple(pillText.takeIf { it != titleText }.orEmpty(), titleText, secondaryText)
+}
+
+@Composable
+private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    val (dotTone, dotHollow) = resolveNodeDot(node)
+    val (pillText, titleText, secondaryText) = resolveNodeTitleParts(node, showStagePill)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(dotTone)
+        StatusDot(dotTone, hollow = dotHollow)
         Spacer(Modifier.width(8.dp))
-        if (pillText.isNotBlank() && pillText != titleText) {
+        if (pillText.isNotBlank()) {
             TextTag(pillText)
             Spacer(Modifier.width(6.dp))
         }

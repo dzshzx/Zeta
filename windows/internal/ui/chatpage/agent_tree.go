@@ -193,8 +193,8 @@ func (a *Page) agentTreeOverviewBody(c *ui.Context, p *chatPane, v *agentTreeVie
 		}
 		a.agentTreeAlertsCard(c, p, board)
 		if len(board.Pipelines) > 0 {
-			extra := board.UnpipelinedNodes()
-			if len(extra) > 0 && board.UnpipelinedFirst() {
+			extra, extraFirst := board.PartitionUnpipelined()
+			if len(extra) > 0 && extraFirst {
 				a.agentTreeNodesCard(c, p, extra, false)
 				a.agentTreePipelines(c, p, board, true)
 				return

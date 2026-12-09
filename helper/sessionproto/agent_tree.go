@@ -131,16 +131,8 @@ type AgentTreeSnapshot struct {
 	Stale         bool               `json:"stale,omitempty"`
 }
 
-// NewAgentTreeSnapshot 汇总节点、消息与告警，构造统一的只读执行树快照。
-func NewAgentTreeSnapshot(
-	sessionID string,
-	nodes []AgentTreeNode,
-	msgs []AgentTreeMessage,
-	alerts []AgentTreeAlert,
-	totalMsgs int,
-) *AgentTreeSnapshot {
-	var activeCount, activeDepth int
-	var activeLabel, activeAction string
+func summarizeActiveAgentNodes(nodes []AgentTreeNode) (activeCount int, activeLabel, activeAction string) {
+	activeDepth := 0
 	for _, n := range nodes {
 		if n.Status != AgentNodeRunning || n.Killed {
 			continue
@@ -152,6 +144,18 @@ func NewAgentTreeSnapshot(
 			activeDepth = n.Depth
 		}
 	}
+	return activeCount, activeLabel, activeAction
+}
+
+// NewAgentTreeSnapshot 汇总节点、消息与告警，构造统一的只读执行树快照。
+func NewAgentTreeSnapshot(
+	sessionID string,
+	nodes []AgentTreeNode,
+	msgs []AgentTreeMessage,
+	alerts []AgentTreeAlert,
+	totalMsgs int,
+) *AgentTreeSnapshot {
+	activeCount, activeLabel, activeAction := summarizeActiveAgentNodes(nodes)
 	if totalMsgs < len(msgs) {
 		totalMsgs = len(msgs)
 	}
@@ -223,25 +227,17 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		return nil
 	}
 	nonSwarmNodes, hasNonSwarmChild := FilterNonSwarmAgentTreeNodes(s.Nodes)
-	nonSwarmIDs := make(map[string]bool, len(nonSwarmNodes))
-	var activeCount, activeDepth int
-	var activeLabel, activeAction string
-	for _, n := range nonSwarmNodes {
-		nonSwarmIDs[n.ID] = true
-		if n.Status != AgentNodeRunning || n.Killed {
-			continue
-		}
-		activeCount++
-		if (activeAction == "" && n.Activity != "") || (n.Depth >= activeDepth && (n.Activity != "" || activeAction == "")) {
-			activeLabel = n.Label
-			activeAction = n.Activity
-			activeDepth = n.Depth
-		}
-	}
+	activeCount, activeLabel, activeAction := summarizeActiveAgentNodes(nonSwarmNodes)
 	alertCount := 0
-	for _, a := range s.Alerts {
-		if nonSwarmIDs[a.NodeID] {
-			alertCount++
+	if len(s.Alerts) > 0 {
+		nonSwarmIDs := make(map[string]bool, len(nonSwarmNodes))
+		for _, n := range nonSwarmNodes {
+			nonSwarmIDs[n.ID] = true
+		}
+		for _, a := range s.Alerts {
+			if nonSwarmIDs[a.NodeID] {
+				alertCount++
+			}
 		}
 	}
 	roots := []AgentTreeRootSummary{}

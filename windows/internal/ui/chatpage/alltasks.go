@@ -34,11 +34,7 @@ func (a *Page) TasksEntry(c *ui.Context) {
 	running, finished := 0, 0
 	if p := a.pane; p != nil {
 		running = p.state.ActiveBackgroundCount()
-		for _, t := range p.state.ExtraTasks() {
-			if !t.Running() {
-				finished++
-			}
-		}
+		finished = p.state.FinishedExtraTasksCount()
 	}
 	widget.NavCount(c, widget.IconTimer, locales.TasksTitle(), len(chats)+running, backgroundSummary(len(chats), running, finished),
 		a.shell.TasksShown()).OnClick(a.openAllTasks)

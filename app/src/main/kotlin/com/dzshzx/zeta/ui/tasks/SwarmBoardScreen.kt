@@ -194,11 +194,14 @@ fun SwarmBoardPage(
     val feedState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val effectiveChannel =
-        remember(board.visibleChannels, ui.channelFilter) {
-            reconcileChannelFilter(ui.channelFilter, board.visibleChannels)
+        remember(board.loaded, board.visibleChannels, ui.channelFilter) {
+            if (!board.loaded) ui.channelFilter
+            else reconcileChannelFilter(ui.channelFilter, board.visibleChannels)
         }
-    LaunchedEffect(effectiveChannel, ui.channelFilter) {
-        if (effectiveChannel != ui.channelFilter) ui.channelFilter = effectiveChannel
+    LaunchedEffect(board.loaded, effectiveChannel, ui.channelFilter) {
+        if (board.loaded && effectiveChannel != ui.channelFilter) {
+            ui.channelFilter = effectiveChannel
+        }
     }
     val displayedMessages =
         remember(board.messages, effectiveChannel) {
@@ -225,6 +228,7 @@ fun SwarmBoardPage(
         rememberFeedCallbacks(
             ui = ui,
             memberFilter = memberFilter,
+            channelFilter = effectiveChannel,
             onSelectMember = onSelectMember,
             onLoadEarlier = onLoadEarlier,
             onLocateSeq = onLocateSeq,
@@ -252,6 +256,7 @@ fun SwarmBoardPage(
 private fun rememberFeedCallbacks(
     ui: SwarmBoardUiState,
     memberFilter: String,
+    channelFilter: String,
     onSelectMember: (String) -> Unit,
     onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit,
     onLocateSeq:
@@ -291,7 +296,7 @@ private fun rememberFeedCallbacks(
         }
     return SwarmFeedCallbacks(
         memberFilter = memberFilter,
-        channelFilter = ui.channelFilter,
+        channelFilter = channelFilter,
         followingLatest = ui.followingLatest,
         loadingEarlier = ui.loadingEarlier,
         highlightedSeq = ui.highlightedSeq,

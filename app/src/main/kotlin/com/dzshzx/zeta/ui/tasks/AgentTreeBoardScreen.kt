@@ -193,6 +193,7 @@ fun AgentTreeBoardPage(
             onScrollEnd = { scope.launch { messagesState.scrollToEnd() } },
         )
 
+    val unpipelined = remember(board.nodes, board.pipelines) { partitionUnpipelinedNodes(board) }
     val activeListState = if (ui.tab == AgentTreeTab.Overview) overviewState else messagesState
     val pageTitle = board.title.ifBlank { Strings.tasksAgentTreeTitle() }
     MiuixPage(
@@ -202,6 +203,7 @@ fun AgentTreeBoardPage(
     ) {
         agentTreePageItems(
             board = board,
+            unpipelined = unpipelined,
             ui = ui,
             callbacks = callbacks,
             onOpenNode = onOpenNode,
@@ -283,6 +285,7 @@ private fun triggerExpandMessage(
 
 private fun LazyListScope.agentTreePageItems(
     board: AgentTreePage,
+    unpipelined: Pair<List<com.dzshzx.zeta.core.conv.AgentTreeNode>, Boolean>,
     ui: AgentTreeBoardUiState,
     callbacks: AgentTreeMessagesCallbacks,
     onOpenNode: (String) -> Unit,
@@ -314,7 +317,12 @@ private fun LazyListScope.agentTreePageItems(
         }
     }
     when (ui.tab) {
-        AgentTreeTab.Overview -> agentTreeOverviewItems(board = board, onOpenNode = onOpenNode)
+        AgentTreeTab.Overview ->
+            agentTreeOverviewItems(
+                board = board,
+                unpipelined = unpipelined,
+                onOpenNode = onOpenNode,
+            )
         AgentTreeTab.Messages ->
             agentTreeMessageItems(
                 board = board,
