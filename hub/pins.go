@@ -45,13 +45,28 @@ func (h *Hub) PinnedKeys() []string {
 }
 
 // TogglePin 置顶或取消置顶会话 s（sessions.pin）：只是标记，会话记录不动。置顶已归档会话时会一并取消归档，
-// 使其显示在侧栏置顶区。界面先改，核心改完经 sessions.watch 推来；没改成时改回去，原因交给 failed（主线程上）。
+// 使其显示在侧栏置顶区。移入目标分组时同时调整到分组开头（置顶区放首位；对话区里活动会话放首位，已结束会话放最后一个活动会话下方）。
+// 界面先改，核心改完经 sessions.watch 推来；没改成时改回去，原因交给 failed（主线程上）。
 // 取消置顶时本机设置里还没迁过去的那一项也删掉。
 func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	if s.ID == "" {
 		return
 	}
-	h.setPinned(s, !h.Pinned(s), true, nil, failed)
+	if cur, ok := h.Session(s.Backend, s.ID); ok {
+		s = cur
+	}
+	nextPinned := !h.Pinned(s)
+	batch := h.applyRankChanges(h.entryRankChanges(s, nextPinned))
+	var onSuccess func()
+	if len(batch.moved) > 0 {
+		onSuccess = func() { batch.commit(h, failed) }
+	}
+	h.setPinned(s, nextPinned, true, onSuccess, func(err error) {
+		batch.revert(h)
+		if failed != nil {
+			failed(err)
+		}
+	})
 }
 
 // setPinned 统一处理置顶状态变更、本机待迁置顶的乐观移除/保存/回滚，以及可选的取消归档；供 TogglePin 与跨组 Move 共用。

@@ -163,11 +163,21 @@ func (h *Hub) Rename(s hostlink.Session, title string, failed func(error)) {
 }
 
 // SetArchived 归档（archived 为真）或取消归档 list：只是列表里显不显示，会话记录不动。
-// 归档的里面有聊天窗格正开着的，聊天窗格关掉它（还在进行的在核心里接着跑完）。没改成的改回去，原因交给 failed。
+// 归档的里面有聊天窗格正开着的，聊天窗格关掉它（还在进行的在核心里接着跑完）；取消归档时移到目标分组开头（规则同 TogglePin）。
+// 没改成的改回去，原因交给 failed。
 func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(error)) {
 	list = slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.Archived == archived || s.ID == "" })
 	if len(list) == 0 {
 		return
+	}
+	for i, s := range list {
+		if cur, ok := h.Session(s.Backend, s.ID); ok {
+			list[i] = cur
+		}
+	}
+	var batch rankBatch
+	if !archived {
+		batch = h.applyRankChanges(h.batchEntryRankChanges(list, h.Pinned))
 	}
 	for _, s := range list {
 		if archived && h.showing(s.Backend, s.ID) {
@@ -176,13 +186,33 @@ func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(er
 		h.archiveGen[Key(s)]++
 		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
 	}
-	h.each(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
+	failedKeys := map[string]bool{}
+	succeeded := 0
+	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		return core.ArchiveSession(ctx, s.ID, archived)
 	}, func(s hostlink.Session, err error) {
 		if err != nil {
+			failedKeys[Key(s)] = true
 			h.patch(s, func(x *hostlink.Session) { x.Archived = !archived })
+			if rank, ok := batch.ranks[Key(s)]; ok {
+				h.revertRank(s, rank, batch.oldRanks[Key(s)])
+			}
+			return
 		}
-	}, failed)
+		succeeded++
+	}, func(err error) {
+		if len(batch.moved) > 0 {
+			if succeeded == 0 {
+				batch.revert(h)
+			} else {
+				commitMoved := slices.DeleteFunc(slices.Clone(batch.moved), func(s hostlink.Session) bool { return failedKeys[Key(s)] })
+				h.orderMoved(commitMoved, batch.ranks, batch.oldRanks, failed)
+			}
+		}
+		if err != nil && failed != nil {
+			failed(err)
+		}
+	})
 }
 
 // ErrActive：要删的会话正在进行，核心没删（sessions.delete 答 code active）。说法按界面当前的语言出。

@@ -277,3 +277,140 @@ func TestSpreadAtTailWithHugeRankDoesNotPanic(t *testing.T) {
 		t.Errorf("不可分时应返回空，实际 %v", got)
 	}
 }
+
+// 取消置顶与置顶的落位规则：
+// 取消置顶：活动会话放到对话区首位；已结束会话放到对话区最后一个活动会话下方（无活动会话时即首位）。
+// 置顶：放到置顶区首位（含置顶已归档会话）。核心拒绝 sessions.pin 时 Rank 一并回滚。
+func TestTogglePinMovesToGroupEntry(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, _ := h.AddHost("box", "", d.Found("box"))
+	now := time.Now()
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "pin-top", Rank: 900, Pinned: true},
+		{ID: "pin-live", Rank: 10, Pinned: true, Ended: false},
+		{ID: "pin-ended", Rank: 20, Pinned: true, Ended: true},
+		{ID: "live1", Rank: 400, Ended: false},
+		{ID: "live2", Rank: 300, Ended: false},
+		{ID: "ended1", Rank: 200, Ended: true},
+		{ID: "ended2", Rank: 100, Ended: true},
+		{ID: "arch1", Rank: 5, Archived: true, Ended: true},
+	}})
+	h.Groups(now, hostlink.Session{})
+
+	// 1. 取消置顶活动会话 pin-live：移到对话区第 1 位
+	h.TogglePin(find(h, "pin-live"), func(err error) { t.Error(err) })
+	g := h.Groups(now, hostlink.Session{})
+	if got := ids(g.Chats); !reflect.DeepEqual(got, []string{"pin-live", "live1", "live2", "ended1", "ended2"}) {
+		t.Fatalf("活动会话取消置顶后顺序不对：%v", got)
+	}
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"pin-live": 1400}) {
+		t.Fatalf("活动会话取消置顶发出的 order = %v", got)
+	}
+
+	// 2. 取消置顶已结束会话 pin-ended：放到最后一个活动会话 live2 的下方（ended1 上方）
+	h.TogglePin(find(h, "pin-ended"), func(err error) { t.Error(err) })
+	g = h.Groups(now, hostlink.Session{})
+	if got := ids(g.Chats); !reflect.DeepEqual(got, []string{"pin-live", "live1", "live2", "pin-ended", "ended1", "ended2"}) {
+		t.Fatalf("已结束会话取消置顶后顺序不对：%v", got)
+	}
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"pin-ended": 250}) {
+		t.Fatalf("已结束会话取消置顶发出的 order = %v", got)
+	}
+
+	// 3. 置顶旧会话 ended2：移到置顶区首位（pin-top 上方）
+	h.TogglePin(find(h, "ended2"), func(err error) { t.Error(err) })
+	g = h.Groups(now, hostlink.Session{})
+	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"ended2", "pin-top"}) {
+		t.Fatalf("置顶旧会话后置顶区顺序不对：%v", got)
+	}
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"ended2": 1900}) {
+		t.Fatalf("置顶旧会话发出的 order = %v", got)
+	}
+
+	// 4. 置顶已归档会话 arch1：取消归档并移到置顶区首位
+	h.TogglePin(find(h, "arch1"), func(err error) { t.Error(err) })
+	g = h.Groups(now, hostlink.Session{})
+	if got := ids(g.Pinned); !reflect.DeepEqual(got, []string{"arch1", "ended2", "pin-top"}) {
+		t.Fatalf("置顶已归档会话后置顶区顺序不对：%v", got)
+	}
+	if got := orders(t, d); !reflect.DeepEqual(got, map[string]float64{"arch1": 2900}) {
+		t.Fatalf("置顶已归档会话发出的 order = %v", got)
+	}
+
+	// 5. 核心拒绝 sessions.pin 时 Rank 一并回滚
+	d.FailMethod("sessions.pin", errors.New("拒绝"))
+	var failed []error
+	oldRank := find(h, "ended1").Rank
+	h.TogglePin(find(h, "ended1"), func(err error) { failed = append(failed, err) })
+	if len(failed) != 1 || find(h, "ended1").Pinned || find(h, "ended1").Rank != oldRank {
+		t.Fatalf("pin 失败未回滚：err=%v session=%+v", failed, find(h, "ended1"))
+	}
+	d.FailMethod("sessions.pin", nil)
+	d.TakeCallStrings("sessions.")
+
+	// 6. 对话区全是已结束会话时，取消置顶已结束会话放到首位
+	d2 := hubtest.NewDevices()
+	h2, _ := newHub(t, d2)
+	x2, _ := h2.AddHost("box2", "", d2.Found("box2"))
+	d2.Push(x2.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "p-end", Rank: 10, Pinned: true, Ended: true},
+		{ID: "e1", Rank: 400, Ended: true},
+		{ID: "e2", Rank: 300, Ended: true},
+	}})
+	h2.Groups(now, hostlink.Session{})
+	h2.TogglePin(find(h2, "p-end"), func(err error) { t.Error(err) })
+	if got := ids(h2.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"p-end", "e1", "e2"}) {
+		t.Fatalf("无活动会话时已结束会话取消置顶应在首位：%v", got)
+	}
+
+	// 7. 对话区全是活动会话时，取消置顶已结束会话放到末尾（最后一个活动会话下方）
+	d3 := hubtest.NewDevices()
+	h3, _ := newHub(t, d3)
+	x3, _ := h3.AddHost("box3", "", d3.Found("box3"))
+	d3.Push(x3.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "p-end", Rank: 900, Pinned: true, Ended: true},
+		{ID: "l1", Rank: 400, Ended: false},
+		{ID: "l2", Rank: 300, Ended: false},
+	}})
+	h3.Groups(now, hostlink.Session{})
+	h3.TogglePin(find(h3, "p-end"), func(err error) { t.Error(err) })
+	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"l1", "l2", "p-end"}) {
+		t.Fatalf("全是活动会话时已结束会话取消置顶应在末尾：%v", got)
+	}
+}
+
+// 取消归档落位规则：活动会话放对话区首位，已结束会话放最后一个活动会话下方，批量时保持各自相对顺序；失败时回滚 Rank。
+func TestUnarchiveMovesToGroupEntry(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, _ := h.AddHost("box", "", d.Found("box"))
+	now := time.Now()
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "l1", Rank: 400, Ended: false},
+		{ID: "e1", Rank: 200, Ended: true},
+		{ID: "a-live", Rank: 50, Archived: true, Ended: false},
+		{ID: "a-end1", Rank: 40, Archived: true, Ended: true},
+		{ID: "a-end2", Rank: 30, Archived: true, Ended: true},
+		{ID: "a-fail", Rank: 10, Archived: true, Ended: true},
+	}})
+	h.Groups(now, hostlink.Session{})
+
+	// 批量取消归档混合活动与已结束会话
+	h.SetArchived([]hostlink.Session{find(h, "a-live"), find(h, "a-end1"), find(h, "a-end2")}, false, func(err error) { t.Error(err) })
+	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"a-live", "l1", "a-end1", "a-end2", "e1"}) {
+		t.Fatalf("批量取消归档后顺序不对：%v", got)
+	}
+	if got := orders(t, d); len(got) != 3 {
+		t.Fatalf("批量取消归档发出的 order = %v", got)
+	}
+
+	// 核心拒绝 sessions.archive(false) 时，Archived 与 Rank 全部回滚
+	d.FailMethod("sessions.archive", errors.New("写失败"))
+	var failed []error
+	oldRank := find(h, "a-fail").Rank
+	h.SetArchived([]hostlink.Session{find(h, "a-fail")}, false, func(err error) { failed = append(failed, err) })
+	if len(failed) != 1 || !find(h, "a-fail").Archived || find(h, "a-fail").Rank != oldRank {
+		t.Fatalf("取消归档失败未回滚：err=%v session=%+v", failed, find(h, "a-fail"))
+	}
+}
