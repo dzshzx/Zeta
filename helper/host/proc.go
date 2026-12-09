@@ -1,14 +1,12 @@
 package host
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
 	"sync"
 	"syscall"
 )
@@ -66,58 +64,11 @@ func (c *execChild) Wait() int {
 }
 
 func (c *execChild) Terminate() {
-	_ = c.cmd.Process.Signal(syscall.SIGTERM)
-	signalMarked(c.mark, syscall.SIGTERM)
+	signalHosted(c.mark, c.cmd.Process, syscall.SIGTERM)
 }
 
 func (c *execChild) Kill() {
-	_ = c.cmd.Process.Signal(syscall.SIGKILL)
-	signalMarked(c.mark, syscall.SIGKILL)
-}
-
-func signalMarked(mark string, sig syscall.Signal) {
-	self := os.Getpid()
-	for _, p := range findMarkedPIDs(mark) {
-		if p > 0 && p != self {
-			_ = syscall.Kill(p, sig)
-		}
-	}
-}
-
-// findMarkedPIDs 扫描 /proc 中环境变量包含 ZETA_HOST=<mark> 的进程号。
-func findMarkedPIDs(mark string) []int {
-	if mark == "" {
-		return nil
-	}
-	needle := []byte("ZETA_HOST=" + mark)
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
-	var pids []int
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 0 {
-			continue
-		}
-		if procHasEnv(pid, needle) {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-func procHasEnv(pid int, needle []byte) bool {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
-	if err != nil {
-		return false
-	}
-	for entry := range bytes.SplitSeq(data, []byte{0}) {
-		if bytes.Equal(entry, needle) {
-			return true
-		}
-	}
-	return false
+	signalHosted(c.mark, c.cmd.Process, syscall.SIGKILL)
 }
 
 // bridgeChild 在 host-run 进程内直接运行桥接函数，不 fork 子进程。
@@ -164,13 +115,13 @@ func (b *bridgeChild) Wait() int {
 
 func (b *bridgeChild) Terminate() {
 	b.cancel()
-	signalMarked(b.mark, syscall.SIGTERM)
+	signalHosted(b.mark, nil, syscall.SIGTERM)
 }
 
 func (b *bridgeChild) Kill() {
 	b.cancel()
 	_ = b.stdinW.Close()
-	signalMarked(b.mark, syscall.SIGKILL)
+	signalHosted(b.mark, nil, syscall.SIGKILL)
 }
 
 // ErrNoWorkDir 表示工作目录进不去：不存在、不是目录或没有进入权限。Manager.Start 在起 host-run 之前查，

@@ -46,6 +46,9 @@ func waitUntil(ok func() bool) bool {
 }
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "proctree-leader" {
+		os.Exit(runProctreeLeader())
+	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		cfg, err := ParseDaemonArgs(os.Args[2:])
 		if err != nil {
