@@ -149,6 +149,24 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 		}})
 		f.tt.Frame()
 	},
+	// 选中行 + 相邻行悬停：验证侧栏选中态与悬停态层级分明且行尾原地切换不横跳
+	"sidebar-hover-selected": func(t *testing.T, f *chatFixture) {
+		f.openChat(t)
+		f.listSample()
+		f.push(`"session":"s1","busy":true`)
+		f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+			"s1": {State: "answering"},
+			"s2": {State: "answering"},
+			"s3": {State: "waiting"},
+		})
+		f.tt.Frame()
+		r, ok := f.tt.Find("修登录页")
+		if !ok {
+			t.Fatalf("找不到相邻行：%q", f.tt.Texts())
+		}
+		f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		f.tt.Frame()
+	},
 	// 后台任务面板：别的两个会话在后台进行，当前对话有两个后台任务
 	"all-tasks": func(t *testing.T, f *chatFixture) {
 		f.openChat(t)
@@ -380,5 +398,90 @@ func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
 		if !strings.Contains(row.Description, want) {
 			t.Errorf("已结束会话描述缺少 %q：%q", want, row.Description)
 		}
+	}
+}
+
+// 侧栏会话行尾采用固定 24×24 槽位：悬停、选中、多选切换时标题右沿与槽位中心零横跳；
+// 高优先级待确认状态不因悬停而遮挡；键盘焦点到达行时可通过 Tab 访问行尾操作键。
+func TestSidebarTrailingSlotNoJumpAndWaitingPreserved(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", File: "/home/box/.claude/projects/-w/s1.jsonl", Title: "一个足够长会被截断的标题用于测试行尾零横跳效果", Cwd: "/home/box/project", Updated: at(14)},
+		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "待确认的会话", Cwd: "/home/box/web", Updated: at(13)},
+	}})
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
+		"s1": {State: "answering"},
+		"s2": {State: "waiting"},
+	})
+	f.tt.Frame()
+
+	// 1. 默认态：记录 s1 标题框与「回答中」状态记号的中心 X
+	titleBox, ok := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
+	if !ok {
+		t.Fatalf("找不到标题：%q", f.tt.Texts())
+	}
+	ansBox, ok := f.tt.Find("回答中")
+	if !ok {
+		t.Fatalf("默认态应显示回答中状态标")
+	}
+	baseRight := titleBox.X + titleBox.W
+	baseSlotCenterX := ansBox.X + ansBox.W/2
+
+	// 2. 悬停 s1：原地切为「对话操作」按钮，标题右沿不变且按钮中心 X 与原状态标一致（零横跳）
+	f.tt.Move(titleBox.X+titleBox.W/2, titleBox.Y+titleBox.H/2)
+	f.tt.Frame()
+	moreBox, ok := f.tt.Find("对话操作")
+	if !ok {
+		t.Fatalf("悬停非待确认行时尾槽应原地切为对话操作按钮")
+	}
+	titleHover, _ := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
+	if diff := (titleHover.X + titleHover.W) - baseRight; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("悬停导致标题宽度跳动：baseRight=%.2f hoverRight=%.2f", baseRight, titleHover.X+titleHover.W)
+	}
+	moreCenterX := moreBox.X + moreBox.W/2
+	if diff := moreCenterX - baseSlotCenterX; diff < -1 || diff > 1 {
+		t.Fatalf("悬停导致行尾槽位横跳：statusCenterX=%.2f moreCenterX=%.2f", baseSlotCenterX, moreCenterX)
+	}
+
+	// 3. 悬停待确认行 s2：高优先级「等你确认」不被操作键遮挡
+	waitRow, ok := f.tt.Find("待确认的会话")
+	if !ok {
+		t.Fatalf("找不到待确认行")
+	}
+	f.tt.Move(waitRow.X+waitRow.W/2, waitRow.Y+waitRow.H/2)
+	f.tt.Frame()
+	if _, ok := f.tt.Find("等你确认"); !ok {
+		t.Fatalf("悬停待确认行时不应遮挡「等你确认」状态标")
+	}
+	if _, ok := f.tt.Find("对话操作"); ok {
+		t.Fatalf("悬停待确认行时不应替换为「对话操作」按钮")
+	}
+
+	// 4. 移走鼠标后用键盘 Tab 导航到 s1 与其行尾操作键，验证键盘可达性
+	f.tt.Move(1275, 5)
+	f.tt.Frame()
+	reachedMore := false
+	for range 20 {
+		f.tt.Key(0, ui.KeyTab)
+		f.tt.Frame()
+		if _, ok := f.tt.Find("对话操作"); ok {
+			// 再按一次 Tab，焦点进入操作键后该按钮仍应保持存在
+			f.tt.Key(0, ui.KeyTab)
+			f.tt.Frame()
+			if _, still := f.tt.Find("对话操作"); still {
+				reachedMore = true
+				break
+			}
+		}
+	}
+	if !reachedMore {
+		t.Fatalf("键盘 Tab 导航应能切出并聚焦到行尾「对话操作」按钮")
+	}
+
+	// 5. 移走鼠标并进入多选态：s1 标题右沿仍零横跳
+	f.ctrlClick(t, "一个足够长会被截断的标题用于测试行尾零横跳效果")
+	titleSel, _ := f.tt.Find("一个足够长会被截断的标题用于测试行尾零横跳效果")
+	if diff := (titleSel.X + titleSel.W) - baseRight; diff < -0.5 || diff > 0.5 {
+		t.Fatalf("多选态导致标题宽度跳动：baseRight=%.2f selRight=%.2f", baseRight, titleSel.X+titleSel.W)
 	}
 }

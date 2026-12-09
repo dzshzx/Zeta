@@ -108,10 +108,10 @@ func (l dropLine) draw(c *ui.Context) {
 	line := ui.Box(c.Key("drop-line")).Absolute().Left(4).Right(4).Height(2).Radius(1).Background(widget.Of(c).Text)
 	switch l {
 	case lineAbove:
-		line.Top(-1.5)
+		line.Top(-3)
 	case lineAboveFlush:
 		line.Top(0)
 	default:
-		line.Bottom(-1.5)
+		line.Bottom(-3)
 	}
 }

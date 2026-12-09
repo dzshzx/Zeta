@@ -343,6 +343,21 @@ func (s Surface) PaintInteractive(c *ui.Context, e ui.Element) ui.Element {
 	return s.Paint(e)
 }
 
+// PaintSidebarInteractive 同 PaintInteractive，悬停态改用侧栏专用悬停底色以与选中态拉开层级。
+func (s Surface) PaintSidebarInteractive(c *ui.Context, e ui.Element) ui.Element {
+	if !e.IsDisabled() {
+		k := Of(c)
+		e.Cursor(ui.CursorPointer)
+		switch {
+		case e.Pressed():
+			s.Fill = k.Press
+		case e.Hovered():
+			s.Fill = k.SidebarHover
+		}
+	}
+	return s.Paint(e)
+}
+
 // PaintImage 在元素 e 上按连续圆角轮廓裁切绘制位图 bmp（Cover 模式按 posY 纵向对齐，Contain 模式完整显示）。
 // fallbackFill 非透明时在位图下方或位图为空时铺底色。
 func PaintImage(e ui.Element, shape Shape, bmp *ui.Bitmap, fit ui.Fit, posY float32, fallbackFill ui.Color) ui.Element {

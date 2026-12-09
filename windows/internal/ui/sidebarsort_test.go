@@ -181,7 +181,7 @@ func TestSidebarSortDropLineGeometry(t *testing.T) {
 	firstRow := f.rowBox(t, "修登录页")
 	secondRow := f.rowBox(t, "看看日志")
 	thirdRow := f.rowBox(t, "部署脚本")
-	// 侧栏宽度由会话行 Margin(0.5, 10) 反推：row.X == 10, sidebarW == row.X + row.W + 10。
+	// 侧栏宽度由会话行 Margin(2, 10) 反推：row.X == 10, sidebarW == row.X + row.W + 10。
 	sidebarW := int(math.Round(float64(firstRow.X + firstRow.W + 10)))
 
 	// 1. 拖到无置顶时的首项「对话」标题行上沿，按住不放截帧检查横线像素。
@@ -207,7 +207,7 @@ func TestSidebarSortDropLineGeometry(t *testing.T) {
 	f.tt.Move(secondRow.X+secondRow.W/2, secondRow.Y+secondRow.H/4)
 	f.tt.Frame()
 
-	rowLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(secondRow.Y)-4, int(secondRow.Y)+2)
+	rowLine, found := darkBarBounds(f.tt.Image(), sidebarW, int(secondRow.Y)-5, int(secondRow.Y)+1)
 	if !found {
 		t.Fatalf("拖到会话行上沿时未绘制插入横线（row=%v）", secondRow)
 	}

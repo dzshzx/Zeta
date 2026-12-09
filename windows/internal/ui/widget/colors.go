@@ -19,7 +19,7 @@ type Colors struct {
 	Window, Page, Sidebar, Card ui.Color
 	// NestedBlock 是卡片里的内嵌块底色（文件改动卡、命令块等，不再叠一层外框描边）。
 	NestedBlock ui.Color
-	// Selected 是侧栏里选中的那一行；SidebarHover 是悬停态叠在侧栏上的不透明合成色（给角标描边用）。
+	// Selected 是侧栏里选中的那一行（配合 Divider 描边微浮起）；SidebarHover 是侧栏专用悬停底色。
 	Selected, SidebarHover ui.Color
 	// Dialog 是对话框底色，PopupEdge 是浮层与弹窗的细边。
 	Dialog, PopupEdge ui.Color
@@ -65,8 +65,8 @@ var (
 		Sidebar:      ui.Hex("#F4F5F6"),
 		Card:         ui.Hex("#FFFFFF"),
 		NestedBlock:  ui.Hex("#F5F5F5"),
-		Selected:     ui.Hex("#E9EAEC"),
-		SidebarHover: ui.Hex("#ECEEEF"),
+		Selected:     ui.Hex("#FFFFFF"),
+		SidebarHover: argb(0x0A000000),
 		Dialog:       ui.Hex("#FFFFFF"),
 		PopupEdge:    argb(0x14000000),
 
@@ -90,7 +90,7 @@ var (
 		Quaternary:   ui.Hex("#CDCDCD"),
 		DisabledText: ui.Hex("#9A9A9A"),
 		EndedText:    ui.Hex("#9A9A9A"),
-		EndedIcon:    ui.Hex("#B5B5B5"),
+		EndedIcon:    ui.Hex("#757575"),
 
 		Primary:     ui.Hex("#0D0D0D"),
 		PrimaryText: ui.Hex("#0169CC"),
@@ -126,8 +126,8 @@ var (
 		Sidebar:      ui.Hex("#0A0A0A"),
 		Card:         ui.Hex("#1A1A1A"),
 		NestedBlock:  ui.Hex("#222222"),
-		Selected:     ui.Hex("#262626"),
-		SidebarHover: ui.Hex("#171717"),
+		Selected:     ui.Hex("#212121"),
+		SidebarHover: argb(0x0CFFFFFF),
 		Dialog:       ui.Hex("#1E1E1E"),
 		PopupEdge:    argb(0x1FFFFFFF),
 
@@ -151,7 +151,7 @@ var (
 		Quaternary:   ui.Hex("#5D5D5D"),
 		DisabledText: ui.Hex("#7A7A7A"),
 		EndedText:    ui.Hex("#737373"),
-		EndedIcon:    ui.Hex("#585858"),
+		EndedIcon:    ui.Hex("#7A7A7A"),
 
 		Primary:     ui.Hex("#EDEDED"),
 		PrimaryText: ui.Hex("#339CFF"),
