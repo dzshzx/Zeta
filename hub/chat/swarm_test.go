@@ -450,4 +450,22 @@ func TestSwarmRosterGroupingAlertsSubtitleAndTokens(t *testing.T) {
 			t.Fatalf("已终止成员 %q DisplayStatusText=%q, want %q", tm.Name, got, tm.StatusText("zh-Hans"))
 		}
 	}
+
+	// FilterChoices：协调者优先 → 未终止优先 → 按名称排序；空名册兜底从帖子提取。
+	choices := board.FilterChoices()
+	if len(choices) == 0 || choices[0] != "coord" {
+		t.Fatalf("FilterChoices 应将协调者排在首位：%v", choices)
+	}
+	fallbackBoard := SwarmBoard{
+		Messages: ToSwarmBoardMessages([]coreapi.SwarmMessage{
+			{Seq: 1, Agent: "alpha", Text: "hi"},
+			{Seq: 2, Agent: "beta", Control: &coreapi.SwarmControl{Op: "create", Channel: "hub"}},
+		}),
+	}
+	if got := fallbackBoard.FilterChoices(); !reflect.DeepEqual(got, []string{"alpha", "beta"}) {
+		t.Fatalf("空名册 FilterChoices 兜底不对：%v", got)
+	}
+	if fallbackBoard.Messages[1].Text != "create #hub" {
+		t.Fatalf("空正文 Control 消息应由中枢投影标准文本：got=%q", fallbackBoard.Messages[1].Text)
+	}
 }

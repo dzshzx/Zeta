@@ -139,6 +139,13 @@ func BoostStageKindOf(typeName string) string {
 	}
 }
 
+func isPureSwarmRoot(r coreapi.AgentTreeRootSummary, swarm *coreapi.SwarmState) bool {
+	if r.HasNonSwarmChild {
+		return false
+	}
+	return r.Swarm || swarmHasConversationID(swarm, r.ID)
+}
+
 // NonSwarmAgentTreeRoots 返回 conv.state.agent_tree 中除纯 /swarm 成员外的顶层根节点（新节点在前，旧节点在后）。
 func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) []coreapi.AgentTreeRootSummary {
 	if s == nil || len(s.Roots) == 0 {
@@ -147,7 +154,7 @@ func NonSwarmAgentTreeRoots(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 	var out []coreapi.AgentTreeRootSummary
 	for i := len(s.Roots) - 1; i >= 0; i-- {
 		r := s.Roots[i]
-		if !r.Swarm && !swarmHasConversationID(swarm, r.ID) {
+		if !isPureSwarmRoot(r, swarm) {
 			out = append(out, r)
 		}
 	}
@@ -160,7 +167,7 @@ func HasNonSwarmAgentTree(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState) 
 		return false
 	}
 	for _, r := range s.Roots {
-		if !r.Swarm && !swarmHasConversationID(swarm, r.ID) {
+		if !isPureSwarmRoot(r, swarm) {
 			return true
 		}
 	}
@@ -174,7 +181,7 @@ func AgentTreeModeFromState(s *coreapi.AgentTreeState) (mode, boostKind string) 
 		return AgentTreeModeTree, ""
 	}
 	for i := len(s.Roots) - 1; i >= 0; i-- {
-		if s.Roots[i].Swarm {
+		if s.Roots[i].Swarm && !s.Roots[i].HasNonSwarmChild {
 			continue
 		}
 		if k := BoostKindOf(s.Roots[i].TypeName); k != "" {
@@ -241,6 +248,22 @@ func AgentTreeMessageKindText(kind, lang string) string {
 	}
 }
 
+// AgentTreeMessageTone 返回执行树消息类型的统一语义色码（"running" | "success" | "error" | "warning" | "neutral"）。
+func AgentTreeMessageTone(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "delegate":
+		return "running"
+	case "report":
+		return "success"
+	case "error":
+		return "error"
+	case "notice":
+		return "warning"
+	default:
+		return "neutral"
+	}
+}
+
 // AgentTreeTitle 返回执行树看板默认标题（按模式与 /boost 委托类型本地化）。
 func AgentTreeTitle(mode, boostKind, fallbackTitle, lang string) string {
 	if t := strings.TrimSpace(fallbackTitle); t != "" {
@@ -267,6 +290,58 @@ func (n AgentTreeBoardNode) DisplayStatusText(lang string) string {
 // DisplayTitle 返回执行树节点展示的主名称（单行化）：优先角色，其次标签、类型名、节点 ID。
 func (n AgentTreeBoardNode) DisplayTitle() string {
 	return tasks.SingleLine(cmp.Or(n.Role, n.Label, n.TypeName, n.ID))
+}
+
+// TitleParts 把节点的阶段标签、角色名与标签消重后拆成主标题、阶段标签与副标题，供双端一致渲染。
+func (n AgentTreeBoardNode) TitleParts(stageLabel string) (primary, tag, secondary string) {
+	role := strings.TrimSpace(n.Role)
+	label := strings.TrimSpace(n.Label)
+	stageLabel = strings.TrimSpace(stageLabel)
+	if stageLabel != "" {
+		switch {
+		case role != "" && role != stageLabel:
+			primary = role
+			tag = stageLabel
+			if label != "" && label != role && label != stageLabel {
+				secondary = label
+			}
+		case label != "" && label != stageLabel:
+			primary = label
+			tag = stageLabel
+		default:
+			primary = stageLabel
+		}
+		return primary, tag, secondary
+	}
+	primary = n.DisplayTitle()
+	if role != "" && label != "" && label != role {
+		secondary = label
+	}
+	return primary, "", secondary
+}
+
+// Tone 返回执行树节点的统一语义色码（"error" | "warning" | "running" | "success" | "disabled" | "neutral"）及是否空心圆点。
+func (n AgentTreeBoardNode) Tone() (tone string, hollow bool) {
+	if n.AlertSeverity == SwarmAlertSeverityError {
+		return "error", false
+	}
+	if n.AlertSeverity == SwarmAlertSeverityWarning {
+		return "warning", false
+	}
+	switch n.Status {
+	case sessionproto.AgentNodeFailed:
+		return "error", false
+	case sessionproto.AgentNodeRunning:
+		return "running", false
+	case sessionproto.AgentNodeWaiting:
+		return "neutral", true
+	case sessionproto.AgentNodeCompleted:
+		return "success", false
+	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
+		return "disabled", false
+	default:
+		return "neutral", false
+	}
 }
 
 // DetailText 返回节点详情行：运行中优先当前动作，其次阶段摘要、失败原因与最后动作。
@@ -1021,34 +1096,8 @@ func filterBoardAlerts(alerts []AgentTreeBoardAlert, nodeMap map[string]AgentTre
 }
 
 func filterBoardNodes(src []coreapi.AgentTreeNode) []coreapi.AgentTreeNode {
-	if len(src) == 0 {
-		return nil
-	}
-	parentByID := make(map[string]string, len(src))
-	for _, n := range src {
-		if id := strings.TrimSpace(n.ID); id != "" {
-			parentByID[id] = strings.TrimSpace(n.ParentID)
-		}
-	}
-	hasNonSwarmChild := map[string]bool{}
-	for _, n := range src {
-		if n.SwarmMember {
-			continue
-		}
-		pid := strings.TrimSpace(n.ParentID)
-		for pid != "" && !hasNonSwarmChild[pid] {
-			hasNonSwarmChild[pid] = true
-			pid = parentByID[pid]
-		}
-	}
-	out := make([]coreapi.AgentTreeNode, 0, len(src))
-	for _, n := range src {
-		if n.SwarmMember && !hasNonSwarmChild[strings.TrimSpace(n.ID)] {
-			continue
-		}
-		out = append(out, n)
-	}
-	return out
+	filtered, _ := sessionproto.FilterNonSwarmAgentTreeNodes(src)
+	return filtered
 }
 
 func buildBoostPipelines(nodes []AgentTreeBoardNode) []BoostPipeline {

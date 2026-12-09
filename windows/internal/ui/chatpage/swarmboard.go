@@ -1,9 +1,7 @@
 package chatpage
 
 import (
-	"cmp"
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,7 +111,7 @@ func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []strin
 	if board.Rev > 0 && v.cachedMetaRev == board.Rev {
 		return v.cachedMembers, v.cachedChannels
 	}
-	members = swarmFilterMemberNames(board.Members)
+	members = board.FilterChoices()
 	visible := board.VisibleChannels()
 	channels = make([]string, 0, len(visible))
 	for _, ch := range visible {
@@ -163,36 +161,6 @@ func (v *swarmView) filteredMessages(board chat.SwarmBoard) []chat.SwarmBoardMes
 		v.cachedFiltered = msgs
 	}
 	return msgs
-}
-
-func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
-	// 协调者排在最前，便于快速筛选；随后是其他未终止成员、已终止成员，按名字不区分大小写排序。
-	ordered := slices.Clone(members)
-	slices.SortStableFunc(ordered, func(a, b chat.SwarmBoardMember) int {
-		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
-		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
-		if aCoord != bCoord {
-			if aCoord {
-				return -1
-			}
-			return 1
-		}
-		if a.Terminated != b.Terminated {
-			if !a.Terminated {
-				return -1
-			}
-			return 1
-		}
-		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Name, b.Name)
-	})
-	names := make([]string, 0, len(ordered))
-	for _, m := range ordered {
-		names = append(names, m.Name)
-	}
-	return names
 }
 
 func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []chat.SwarmBoardMessage {
@@ -331,9 +299,6 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m chat
 	switch {
 	case len(tokens) == 0:
 		plain = m.Text
-		if plain == "" && m.Control != nil {
-			plain = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
-		}
 		isPlain = true
 	case len(tokens) == 1 && tokens[0].Kind == chat.SwarmTokenPlain:
 		plain, isPlain = tokens[0].Text, true

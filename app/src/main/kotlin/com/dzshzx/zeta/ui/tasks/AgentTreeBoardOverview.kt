@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -258,28 +259,51 @@ private fun NodeRowBody(
 @Composable
 private fun NodeTitleRow(node: AgentTreeNode, showStagePill: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val dotTone = alertSeverityTone(node.alertSeverity) ?: agentNodeDotTone(node.status)
+    val dotTone =
+        hubBoardTone(node.tone)
+            ?: alertSeverityTone(node.alertSeverity)
+            ?: agentNodeDotTone(node.status)
+    val pillText = if (showStagePill) node.stageTag.ifBlank { node.stageLabel } else ""
+    val titleText =
+        if (showStagePill) {
+            node.primaryTitle.ifBlank { node.displayTitle.ifBlank { node.id } }
+        } else {
+            node.displayTitle.ifBlank { node.primaryTitle.ifBlank { node.id } }
+        }
+    val secondaryText = node.secondaryTitle.takeIf { it.isNotBlank() && it != titleText }.orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically) {
         StatusDot(dotTone)
         Spacer(Modifier.width(8.dp))
-        if (showStagePill && node.stageLabel.isNotBlank()) {
-            TextTag(node.stageLabel)
+        if (pillText.isNotBlank() && pillText != titleText) {
+            TextTag(pillText)
             Spacer(Modifier.width(6.dp))
         }
         Text(
-            text = node.displayTitle.ifBlank { node.id },
+            text = titleText,
             style = MiuixTheme.textStyles.body1,
-            color = colors.onBackground,
+            color = if (node.terminated) colors.onSurfaceVariantSummary else colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
+        if (secondaryText.isNotBlank()) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = secondaryText,
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun RowScope.NodeStatusValue(node: AgentTreeNode) {
-    val tone = alertSeverityTone(node.alertSeverity) ?: agentNodeTextTone(node.status)
+    val hubTone =
+        hubBoardTone(node.tone)?.let { if (it == StatusTone.Disabled) StatusTone.Neutral else it }
+    val tone = hubTone ?: alertSeverityTone(node.alertSeverity) ?: agentNodeTextTone(node.status)
     PreferenceValue(
         node.displayStatusText.ifBlank { node.statusText.ifBlank { node.status } },
         color = statusTextColor(tone),

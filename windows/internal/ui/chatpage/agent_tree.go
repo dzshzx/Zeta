@@ -80,10 +80,16 @@ func hasExtraBackgroundTasks(s chat.State) bool {
 
 func agentTreeStatusTone(raw string) widget.StatusTone {
 	switch raw {
+	case "error":
+		return widget.StatusError
 	case "warning":
 		return widget.StatusWarning
 	case "running":
 		return widget.StatusRunning
+	case "success":
+		return widget.StatusSuccess
+	case "disabled":
+		return widget.StatusDisabled
 	default:
 		return widget.StatusNeutral
 	}
@@ -275,7 +281,7 @@ func (a *Page) agentTreeNodesCard(c *ui.Context, p *chatPane, nodes []chat.Agent
 func (a *Page) agentTreeNodeRow(c *ui.Context, l *widget.List, p *chatPane, n chat.AgentTreeBoardNode, stageLabel string, indent float32, modelLists [][]chat.ModelOption) {
 	k := widget.Of(c)
 	nodeID := strings.TrimSpace(n.ID)
-	primary, tag, secondary := agentTreeNodeTitles(n, stageLabel)
+	primary, tag, secondary := n.TitleParts(stageLabel)
 	btnLabel := primary
 	if tag != "" && primary != "" && tag != primary {
 		btnLabel = tag + " · " + primary
@@ -337,55 +343,9 @@ func agentTreeNodeRight(c *ui.Context, n chat.AgentTreeBoardNode, clickable bool
 	})
 }
 
-func agentTreeNodeTitles(n chat.AgentTreeBoardNode, stageLabel string) (primary, tag, secondary string) {
-	role := strings.TrimSpace(n.Role)
-	label := strings.TrimSpace(n.Label)
-	stageLabel = strings.TrimSpace(stageLabel)
-	if stageLabel != "" {
-		switch {
-		case role != "" && role != stageLabel:
-			primary = role
-			tag = stageLabel
-			if label != "" && label != role && label != stageLabel {
-				secondary = label
-			}
-		case label != "" && label != stageLabel:
-			primary = label
-			tag = stageLabel
-		default:
-			primary = stageLabel
-		}
-		return primary, tag, secondary
-	}
-	primary = n.DisplayTitle()
-	if role != "" && label != "" && label != role {
-		secondary = label
-	}
-	return primary, "", secondary
-}
-
 func agentTreeNodeTone(n chat.AgentTreeBoardNode) (tone widget.StatusTone, hollow bool) {
-	if n.AlertSeverity == chat.SwarmAlertSeverityError {
-		return widget.StatusError, false
-	}
-	if n.AlertSeverity == chat.SwarmAlertSeverityWarning {
-		return widget.StatusWarning, false
-	}
-	if n.Status == sessionproto.AgentNodeFailed {
-		return widget.StatusError, false
-	}
-	switch n.Status {
-	case sessionproto.AgentNodeRunning:
-		return widget.StatusRunning, false
-	case sessionproto.AgentNodeWaiting:
-		return widget.StatusNeutral, true
-	case sessionproto.AgentNodeCompleted:
-		return widget.StatusSuccess, false
-	case sessionproto.AgentNodeStopped, sessionproto.AgentNodeKilled:
-		return widget.StatusDisabled, false
-	default:
-		return widget.StatusNeutral, false
-	}
+	raw, hollow := n.Tone()
+	return agentTreeStatusTone(raw), hollow
 }
 
 func agentTreeStageTagTone(n chat.AgentTreeBoardNode) widget.StatusTone {
@@ -518,18 +478,7 @@ func agentTreeMsgKey(m chat.AgentTreeBoardMessage, row int) string {
 }
 
 func agentTreeMsgKindTone(kind string) widget.StatusTone {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "delegate":
-		return widget.StatusRunning
-	case "report":
-		return widget.StatusSuccess
-	case "error":
-		return widget.StatusError
-	case "notice":
-		return widget.StatusWarning
-	default:
-		return widget.StatusNeutral
-	}
+	return agentTreeStatusTone(chat.AgentTreeMessageTone(kind))
 }
 
 func (a *Page) agentTreeMessageSegment(c *ui.Context, p *chatPane, v *agentTreeView, m chat.AgentTreeBoardMessage, row int, first, last bool) {

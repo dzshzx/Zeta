@@ -142,15 +142,15 @@ func TestStateActiveBackgroundCountDeduplicated(t *testing.T) {
 			},
 		},
 		AgentTree: &coreapi.AgentTreeState{
-			TotalNodes:  3,
-			ActiveCount: 2, // l0-1 (running under waiting dc-1) + sw-1 (running)
+			TotalNodes:  2,
+			ActiveCount: 1, // 仅计非 swarm 子树 l0-1 (running under waiting dc-1)，纯 swarm 成员 sw-1 不混入
 			Roots: []coreapi.AgentTreeRootSummary{
 				{ID: "dc-1", TypeName: "DeepCoder", Status: sessionproto.AgentNodeWaiting},
 				{ID: "sw-1", TypeName: "worker", Status: sessionproto.AgentNodeRunning, Swarm: true},
 			},
 		},
 	}
-	// sh-1(1) + treeActive(2: l0-1, sw-1); waiting dc-1 和重复的 sw-1 不重复计数 -> 3
+	// sh-1(1) + treeActive(1: l0-1) + 去重后的 sw-1(1)；waiting dc-1 不重复计数 -> 3
 	if got := s.ActiveBackgroundCount(); got != 3 {
 		t.Fatalf("ActiveBackgroundCount = %d, want 3", got)
 	}
@@ -659,5 +659,69 @@ func TestCountWorkingSwarmExcludesRoleObservers(t *testing.T) {
 	}
 	if got := st.ActiveBackgroundCount(); got != 1 {
 		t.Fatalf("角色观察者不应计入 ActiveBackgroundCount：got=%d want=1", got)
+	}
+}
+
+func TestAgentTreeStateNonSwarmCoexistAndSwarmDescendants(t *testing.T) {
+	// 1. /boost 已结束 + /swarm 运行中且有告警：慢变状态只计非 swarm 子树，不混入纯 swarm 活跃数与告警。
+	snapCoexist := sessionproto.NewAgentTreeSnapshot("s1",
+		[]sessionproto.AgentTreeNode{
+			{ID: "boost-1", ParentID: "s1", Depth: 1, TypeName: "DeepCoder", Role: "编码", Status: sessionproto.AgentNodeCompleted},
+			{ID: "sw-1", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "alpha", Label: "alpha", Status: sessionproto.AgentNodeRunning, Activity: "编辑文件"},
+		},
+		nil,
+		[]sessionproto.AgentTreeAlert{
+			{ID: "a-sw", Kind: "error", NodeID: "sw-1", Label: "alpha"},
+		},
+		0,
+	)
+	st := snapCoexist.State()
+	if st == nil || st.TotalNodes != 1 || st.ActiveCount != 0 || st.AlertCount != 0 || st.ActiveAction != "" {
+		t.Fatalf("纯 swarm 成员不应混入 AgentTreeState 汇总：%+v", st)
+	}
+	// 合并 State.ActiveBackgroundCount：treeActive=0，由 countWorkingSwarm 计入 1 个在跑 swarm 成员。
+	chatState := State{
+		Process:   true,
+		AgentTree: st,
+		Swarm: &coreapi.SwarmState{
+			WorkingCount: 1,
+			Members:      []coreapi.SwarmMember{{Name: "alpha", Role: "worker", Status: "working", ConversationID: "sw-1"}},
+		},
+	}
+	if got := chatState.ActiveBackgroundCount(); got != 1 {
+		t.Fatalf("共存场景活跃计数应精确为 1：got=%d", got)
+	}
+
+	// 2. /swarm 成员派生非 swarm 子代理：RootSummary 标出 HasNonSwarmChild=true，保留执行树入口。
+	snapDesc := sessionproto.NewAgentTreeSnapshot("s1",
+		[]sessionproto.AgentTreeNode{
+			{ID: "sw-1", ParentID: "s1", Depth: 1, SwarmMember: true, Role: "alpha", Status: sessionproto.AgentNodeRunning},
+			{ID: "child-1", ParentID: "sw-1", Depth: 2, SwarmMember: false, Role: "子调研", Status: sessionproto.AgentNodeRunning, Activity: "搜索代码"},
+		},
+		nil, nil, 0,
+	)
+	stDesc := snapDesc.State()
+	if stDesc == nil || stDesc.TotalNodes != 2 || stDesc.ActiveCount != 2 || len(stDesc.Roots) != 1 || !stDesc.Roots[0].HasNonSwarmChild {
+		t.Fatalf("含非 swarm 后代的 swarm 根应标记 HasNonSwarmChild 并计入汇总：%+v", stDesc)
+	}
+	swarmOnly := &coreapi.SwarmState{Members: []coreapi.SwarmMember{{Name: "alpha", Role: "worker", Status: "working", ConversationID: "sw-1"}}}
+	if !HasNonSwarmAgentTree(stDesc, swarmOnly) {
+		t.Fatal("含非 swarm 后代的 swarm 根应保持执行树入口可见")
+	}
+
+	// 3. 节点标题消重与语义色投影。
+	node := AgentTreeBoardNode{
+		AgentTreeNode: coreapi.AgentTreeNode{ID: "n1", Role: "初版实现", Label: "L0-A", Status: sessionproto.AgentNodeFailed},
+		AlertSeverity: SwarmAlertSeverityWarning,
+	}
+	primary, tag, secondary := node.TitleParts("初版实现")
+	if primary != "L0-A" || tag != "初版实现" || secondary != "" {
+		t.Fatalf("TitleParts 消重结果不对：primary=%q tag=%q secondary=%q", primary, tag, secondary)
+	}
+	if tone, hollow := node.Tone(); tone != "warning" || hollow {
+		t.Fatalf("额度耗尽失败节点语义色应为 warning/solid：tone=%q hollow=%v", tone, hollow)
+	}
+	if AgentTreeMessageTone("delegate") != "running" || AgentTreeMessageTone("report") != "success" {
+		t.Fatalf("AgentTreeMessageTone 结果不对")
 	}
 }

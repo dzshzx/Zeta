@@ -148,6 +148,7 @@ data class SwarmPage(
     val stale: Boolean = false,
     val lastPostTime: String = "",
     val memberFilter: String = "",
+    val filterChoices: List<String> = emptyList(),
     val plan: SwarmPlan? = null,
     val channels: List<SwarmChannel> = emptyList(),
     val visibleChannels: List<SwarmChannel> = emptyList(),

@@ -61,6 +61,7 @@ internal object HubSwarmDecoder {
             stale = obj.flag("stale"),
             lastPostTime = obj.str("lastPostTime").orEmpty(),
             memberFilter = obj.str("memberFilter").orEmpty(),
+            filterChoices = obj.stringList("filterChoices"),
             plan = obj.obj("plan")?.let(::decodePlan),
             channels = obj.objectArray("channels").map(::decodeChannel),
             visibleChannels = obj.objectArray("visibleChannels").map(::decodeChannel),

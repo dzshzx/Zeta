@@ -101,6 +101,7 @@ type SwarmPage struct {
 	Stale             bool                     `json:"stale,omitempty"`
 	LastPostTime      string                   `json:"lastPostTime,omitempty"`
 	MemberFilter      string                   `json:"memberFilter,omitempty"`
+	FilterChoices     []string                 `json:"filterChoices"`
 	Plan              *coreapi.SwarmPlan       `json:"plan,omitempty"`
 	Channels          []coreapi.SwarmChannel   `json:"channels"`
 	VisibleChannels   []coreapi.SwarmChannel   `json:"visibleChannels"`
@@ -222,6 +223,10 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]ch
 		visibleChannels = []coreapi.SwarmChannel{}
 	}
 	filter := strings.TrimSpace(member)
+	filterChoices := b.FilterChoices()
+	if filterChoices == nil {
+		filterChoices = []string{}
+	}
 	msgs := b.FilterMessages(filter)
 	return SwarmPage{
 		Watched:           b.Watched,
@@ -244,6 +249,7 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]ch
 		Stale:             b.Stale,
 		LastPostTime:      b.LastPostTime,
 		MemberFilter:      filter,
+		FilterChoices:     filterChoices,
 		Plan:              b.Plan,
 		Channels:          channels,
 		VisibleChannels:   visibleChannels,

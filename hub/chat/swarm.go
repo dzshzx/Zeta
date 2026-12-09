@@ -287,6 +287,55 @@ func (b SwarmBoard) subtitleRoster() (active []SwarmBoardMember, terminatedCount
 	return active, terminatedCount
 }
 
+// FilterChoices 返回消息板成员筛选芯片名称列表（协调者优先 → 未终止优先 → 按名称不区分大小写排序）；
+// 名册为空时从已加载帖子发件人兜底提取。
+func (b SwarmBoard) FilterChoices() []string {
+	if len(b.Members) == 0 {
+		seen := make(map[string]bool, len(b.Messages))
+		out := make([]string, 0, len(b.Messages))
+		for _, m := range b.Messages {
+			name := strings.TrimSpace(m.Agent)
+			if name == "" {
+				continue
+			}
+			low := strings.ToLower(name)
+			if !seen[low] {
+				seen[low] = true
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	ordered := slices.Clone(b.Members)
+	slices.SortStableFunc(ordered, func(a, b SwarmBoardMember) int {
+		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
+		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
+		if aCoord != bCoord {
+			if aCoord {
+				return -1
+			}
+			return 1
+		}
+		if a.Terminated != b.Terminated {
+			if !a.Terminated {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	names := make([]string, 0, len(ordered))
+	for _, m := range ordered {
+		if strings.TrimSpace(m.Name) != "" {
+			names = append(names, m.Name)
+		}
+	}
+	return names
+}
+
 // VisibleChannels 过滤出非 main 且未归档的自定义频道（按名称不区分大小写去重）。
 func (b SwarmBoard) VisibleChannels() []coreapi.SwarmChannel {
 	var out []coreapi.SwarmChannel
@@ -705,13 +754,17 @@ func swarmActiveRank(status string) int {
 	}
 }
 
-// ToSwarmBoardMessages 把核心帖子切片包装为带词法切分与短时间的看板帖子切片。
+// ToSwarmBoardMessages 把核心帖子切片包装为带词法切分与短时间的看板帖子切片；
+// 对无正文但带频道控制信息的帖子统一生成标准控制文本，供各端直接渲染。
 func ToSwarmBoardMessages(raw []coreapi.SwarmMessage) []SwarmBoardMessage {
 	if len(raw) == 0 {
 		return []SwarmBoardMessage{}
 	}
 	out := make([]SwarmBoardMessage, len(raw))
 	for i, m := range raw {
+		if strings.TrimSpace(m.Text) == "" && m.Control != nil {
+			m.Text = formatSwarmControlText(m.Control)
+		}
 		out[i] = SwarmBoardMessage{
 			SwarmMessage: m,
 			Tokens:       TokenizeSwarmBody(m.Text, m.SeqRefs),
@@ -719,6 +772,21 @@ func ToSwarmBoardMessages(raw []coreapi.SwarmMessage) []SwarmBoardMessage {
 		}
 	}
 	return out
+}
+
+func formatSwarmControlText(ctrl *coreapi.SwarmControl) string {
+	if ctrl == nil {
+		return ""
+	}
+	op := strings.TrimSpace(ctrl.Op)
+	ch := strings.TrimSpace(ctrl.Channel)
+	if op != "" && ch != "" {
+		return op + " #" + ch
+	}
+	if ch != "" {
+		return "#" + ch
+	}
+	return op
 }
 
 // SwarmLocateResult 是 LocateSwarmSeq 的定位结果：Found 表示 seq 是否在已加载帖子中，
