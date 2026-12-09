@@ -84,6 +84,7 @@ func RunDaemon(cfg DaemonConfig) int {
 		return 97
 	}
 
+	detachSession()
 	dir := HostDir(home, name, cfg.Key)
 	d, err := newDaemon(home, name, dir, harness, cfg)
 	if err != nil {
