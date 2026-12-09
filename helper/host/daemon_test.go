@@ -675,9 +675,20 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 	pidCh := make(chan int, 1)
 	waitErr := make(chan error, 1)
 	bc := startBridgeChild(func(ctx context.Context, _ []string, _ io.Reader, _, _ io.Writer) int {
-		cmd := exec.Command("bash", "-c", `trap '' TERM; exec sleep 60`)
+		// 子进程报了 ready 之后只用内建命令 read 等着，不再 exec：cmd.Start 返回时它还在 execve 里，exec 途中
+		// /proc/<pid>/environ 读出来是空的，按标记找不到它。等到 ready 再交出进程号，Kill 面对的才是已经带着标记在跑的后代。
+		cmd := exec.Command("bash", "-c", `trap '' TERM; echo ready; read -r _`)
 		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
-		if err := cmd.Start(); err != nil {
+		stdin, inErr := cmd.StdinPipe() // 一直不写不关，read 就一直等着
+		stdout, outErr := cmd.StdoutPipe()
+		if inErr != nil || outErr != nil || cmd.Start() != nil {
+			pidCh <- 0
+			return 1
+		}
+		defer stdin.Close()
+		if line, _ := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 			pidCh <- 0
 			return 1
 		}
@@ -697,8 +708,7 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 	})
 
 	bc.Kill()
-	// 等子进程被回收这一事件，不按秒数轮询 /proc：负载高时 SIGKILL 生效可能晚于任何固定时限。
-	// waitLimit 只是防卡死的上限，子进程没被杀掉时它要睡满 60 秒才会退出。
+	// 等子进程被回收这一事件，不按秒数轮询 /proc。waitLimit 只是防卡死的上限：子进程没被杀掉时会一直等着不退出。
 	var err error
 	select {
 	case err = <-waitErr:
