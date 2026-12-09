@@ -433,7 +433,7 @@ type QuotaState struct {
 	Snapshot   *QuotaSnapshot `json:"snapshot"`
 	Relay      string         `json:"relay"`
 	LoginEnded bool           `json:"loginEnded"`
-	// Login 是最近一次收尾记下了新号的登录（只在额度推送里有）：ID 同 LoginStart.ID。
+	// Login 是最近一次收尾记下了新号的登录（只在 quota.snapshot 推送里有，quota.get 不填）：ID 同 LoginStart.ID。
 	Login *SavedLogin `json:"login,omitempty"`
 }
 

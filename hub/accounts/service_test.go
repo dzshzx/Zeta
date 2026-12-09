@@ -36,8 +36,9 @@ type fakeServe struct {
 	failQuota bool
 	// loginEnded：在用的登录已经结束（loginended_test.go）。
 	loginEnded bool
-	// loginCode 是 accounts.login_code 答的新号名（login_test.go）。
-	loginCode string
+	// loginCode 是 accounts.login_code 答的新号名（login_test.go）；loginIncomplete 为真时答「码不完整」。
+	loginCode       string
+	loginIncomplete bool
 }
 
 type codeErr struct{ code, msg string }
@@ -70,6 +71,9 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		out = map[string]string{"url": "https://example.com/auth", "name": "claude-c", "id": "boot-7"}
 	case "accounts.login_cancel":
 	case "accounts.login_code":
+		if f.loginIncomplete {
+			return nil, codeErr{coreapi.CodeLoginIncomplete, "授权码不完整"}
+		}
 		out = map[string]string{"name": f.loginCode}
 	case "accounts.remove":
 		if name == f.current {

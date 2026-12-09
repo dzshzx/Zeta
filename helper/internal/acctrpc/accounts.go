@@ -163,7 +163,7 @@ func dispatchAccounts(ctx context.Context, home, method string, p accountsParams
 	)
 	if home != "" {
 		switch method {
-		case "accounts.switch", "accounts.save", "accounts.login_start":
+		case "accounts.switch", "accounts.save":
 			beforeName, _, _ = CurrentAccount(home, p.Harness)
 		}
 	}
@@ -182,7 +182,13 @@ func dispatchAccounts(ctx context.Context, home, method string, p accountsParams
 		name, err = h.PrepareLogin(ctx)
 		result = map[string]string{"name": name}
 	case "accounts.login_start":
-		result, err = h.LoginStart(clilogin.WithBefore(ctx, beforeName))
+		result, err = h.LoginStart(clilogin.WithBefore(ctx, func() string {
+			if home == "" {
+				return ""
+			}
+			name, _, _ := CurrentAccount(home, p.Harness)
+			return name
+		}))
 	case "accounts.login_code":
 		result, err = h.LoginSubmit(ctx, p.Code)
 	case "accounts.login_cancel":
