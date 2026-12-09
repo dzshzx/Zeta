@@ -794,4 +794,48 @@ class HubChatDecoderTest {
         assertEquals(SubagentState.Unfinished, unknownState.state)
         assertEquals("执行超时", unknownState.error)
     }
+
+    /** 轮次占用摘要在连接正常且忙碌时生效，断线重连或轮次结束省略下发时自动清零，避免陈旧状态条掩盖断线提示。 */
+    @Test
+    fun turnActivityClearsWhenOfflineOrIdle() {
+        val conv = newConversation()
+        val snapObj =
+            ZetaHubProtocol.parseObject(
+                """{"seq":1,"foreground_conv_id":"r1/w1","conversations":[{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
+                    """"turn_activity":{"kind":"tool","prominent":true,"text":"正在执行第 1 步 · go test","queue_note":"等待当前命令完成后发送","started_at":12000,"work_row":0,"target":"work"},""" +
+                    """"items":[{"full":true,"items":[]}]}]}""",
+            )
+        assertTrue(
+            conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).foregroundChat()!!),
+        )
+        assertEquals("tool", conv.turnActivity?.kind)
+        assertTrue(conv.turnActivity?.prominent == true)
+
+        // 主机断线重连（connected=false, busy=true）时 turnActivity 退让为 null，确保重连提示可见
+        val offlineDelta =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":false,"busy":true,""" +
+                            """"turn_activity":{"kind":"tool","prominent":true,"text":"正在执行第 1 步 · go test","work_row":0,"target":"work"}}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(offlineDelta))
+        assertTrue(conv.offline)
+        assertEquals(null, conv.turnActivity)
+
+        // 重连恢复且轮次结束（省略 turn_activity）后不应残留旧状态条
+        val idleDelta =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":false}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(idleDelta))
+        assertFalse(conv.offline)
+        assertEquals(null, conv.turnActivity)
+    }
 }

@@ -118,6 +118,8 @@ type Update struct {
 	Busy bool
 	// CanSwitchHarness 报告该对话此刻是否尚未开始、仍可切换工具。
 	CanSwitchHarness bool
+	// TurnActivity 仅在经 ReadSinceIn 读取且 Busy 为真时在同一把锁内按当前状态与条目原子算出。
+	TurnActivity *TurnActivity
 	// Revs 是此刻各状态块与退后台唤醒源头的单调版本号。
 	Revs Revs
 	// ItemSeq 与 TurnSeq 是本次读取锚定到的最新条目/轮次游标，调用方下次原样传回 ReadSince。
@@ -212,16 +214,33 @@ func (c *Conversation) AwayRevs() (stateUrgent, itemsStruct, connected uint64) {
 // 读取完全无副作用且幂等：不消费也不修改任何内部游标。
 // 当 forceFull 为真、itemCursor 落后于有界日志保留下限或大于当前 itemSeq 时，Items 自动回退为单条 Full: true 完整快照。
 func (c *Conversation) ReadSince(itemCursor, turnCursor uint64, forceFull bool) Update {
+	return c.readSince(itemCursor, turnCursor, forceFull, false, "")
+}
+
+// ReadSinceIn 在 ReadSince 的同一把锁内额外按界面语言 locale 计算活跃轮次的 TurnActivity，
+// 避免调用方二次加锁导致 Busy / Items / WorkRow 错拍。
+func (c *Conversation) ReadSinceIn(itemCursor, turnCursor uint64, forceFull bool, locale string) Update {
+	return c.readSince(itemCursor, turnCursor, forceFull, true, locale)
+}
+
+func (c *Conversation) readSince(itemCursor, turnCursor uint64, forceFull, withActivity bool, locale string) Update {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	busy := c.state.Busy || c.turnRunning
 	u := Update{
 		State:            c.state,
 		Connected:        c.connected,
-		Busy:             c.state.Busy || c.turnRunning,
+		Busy:             busy,
 		CanSwitchHarness: c.state.CanSwitchHarness(),
 		Revs:             c.revs,
 		ItemSeq:          c.itemSeq,
 		TurnSeq:          c.turnSeq,
+	}
+	if withActivity && busy {
+		s := c.state
+		s.Busy = true
+		act := s.TurnActivity(c.items, locale)
+		u.TurnActivity = &act
 	}
 	u.Items = c.readItemsLocked(itemCursor, forceFull)
 	if !forceFull {

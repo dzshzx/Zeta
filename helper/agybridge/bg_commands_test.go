@@ -3,6 +3,7 @@ package agybridge
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,18 +87,180 @@ func TestInspectParentBgCommandsFromTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := inspectParentBgCommands(agyDir, parentID, []string{
+	got := agystore.ParentBgCommandEnds(agyDir, parentID, []string{
 		parentID + "/task-1",
 		parentID + "/task-2",
 		parentID + "/task-3",
 	})
-	if o := got[parentID+"/task-1"]; !o.done || o.status != "completed" {
-		t.Fatalf("task-1 outcome = %+v, want completed", o)
+	if st := got[parentID+"/task-1"]; st != "completed" {
+		t.Fatalf("task-1 outcome = %q, want completed", st)
 	}
-	if o := got[parentID+"/task-2"]; !o.done || o.status != "failed" {
-		t.Fatalf("task-2 outcome = %+v, want failed", o)
+	if st := got[parentID+"/task-2"]; st != "failed" {
+		t.Fatalf("task-2 outcome = %q, want failed", st)
 	}
-	if o := got[parentID+"/task-3"]; o.done {
-		t.Fatalf("task-3 should still be running, got %+v", o)
+	if st := got[parentID+"/task-3"]; st != "" {
+		t.Fatalf("task-3 should still be running, got %q", st)
+	}
+}
+
+func TestBgCommandParsingAndTranscriptEdgeCases(t *testing.T) {
+	t.Run("exit_status_strict_code_and_stdout", func(t *testing.T) {
+		if st := agystore.BgCommandExitStatus("Command exited with code 01.\n"); st != "failed" {
+			t.Fatalf("code 01 = %q, want failed", st)
+		}
+		if st := agystore.BgCommandExitStatus("Command exited with code 1.\nCommand output:\nCommand exited with code 0.\n"); st != "failed" {
+			t.Fatalf("code 1 with stdout code 0 = %q, want failed", st)
+		}
+		if st := agystore.BgCommandExitStatus("Duration: 5s\nCommand exited with code 0.\nCommand output:\nCommand exited with code 2.\n"); st != "completed" {
+			t.Fatalf("code 0 with stdout code 2 = %q, want completed", st)
+		}
+	})
+
+	t.Run("parse_bg_id_header_vs_stdout", func(t *testing.T) {
+		receipt := "Created At: 2026-12-09T10:00:00Z\nTool is running as a background task with task id: 11111111-2222-3333-4444-555555555555/task-7\n"
+		if got := agystore.ParseBgCommandID(receipt); got != "11111111-2222-3333-4444-555555555555/task-7" {
+			t.Fatalf("receipt id = %q", got)
+		}
+		fakeStdout := "Created At: 2026-12-09T10:00:00Z\nCommand exited with code 0.\n\nCommand output:\nTool is running as a background task with task id: fake/task-99\n"
+		if got := agystore.ParseBgCommandID(fakeStdout); got != "" {
+			t.Fatalf("stdout false positive = %q, want empty", got)
+		}
+	})
+
+	t.Run("multi_notice_anchor_stop_all_and_reuse", func(t *testing.T) {
+		agyDir := t.TempDir()
+		parentID := "11111111-2222-3333-4444-555555555555"
+		tp := agystore.TranscriptPath(agyDir, parentID)
+		if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t1 := parentID + "/task-1"
+		t2 := parentID + "/task-2"
+		t3 := parentID + "/task-3"
+		t4 := parentID + "/task-4"
+		lines := []string{
+			`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:00Z\nTool is running as a background task with task id: ` + t1 + `"}`,
+			`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:01Z\nTool is running as a background task with task id: ` + t2 + `"}`,
+			`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:02Z\nTool is running as a background task with task id: ` + t3 + `"}`,
+			// 子代理回复正文里引用 finished with result 不应误标 t4 结束
+			`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-09T10:00:03Z sender=sub-1 content=Quoted: Task id \"` + t4 + `\" finished with result:\nCommand exited with code 1."}`,
+			// 单条 SYSTEM_MESSAGE 里包含两条系统完成通知，应分别按各自退出码判定
+			`{"step_index":5,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Message] timestamp=2026-12-09T10:00:04Z sender=` + t1 + ` content=Task id \"` + t1 + `\" finished with result:\nCommand exited with code 1.\n[Message] timestamp=2026-12-09T10:00:05Z sender=` + t2 + ` content=Task id \"` + t2 + `\" finished with result:\nCommand exited with code 0."}`,
+			// 全停通知仅把仍未结束的 t3 标为 stopped，不覆盖 t1/t2
+			`{"step_index":6,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"[Notice] All your subagents and background tasks have been stopped"}`,
+			// t1 若被复用重新启动，应清掉旧终态
+			`{"step_index":7,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created At: 2026-12-09T10:00:10Z\nTool is running as a background task with task id: ` + t1 + `"}`,
+		}
+		if err := os.WriteFile(tp, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got := agystore.ParentBgCommandEnds(agyDir, parentID, []string{t1, t2, t3, t4})
+		if got[t1] != "" {
+			t.Fatalf("reused t1 should be running again, got %q", got[t1])
+		}
+		if got[t2] != "completed" {
+			t.Fatalf("t2 = %q, want completed", got[t2])
+		}
+		if got[t3] != "stopped" {
+			t.Fatalf("t3 = %q, want stopped", got[t3])
+		}
+		if got[t4] != "" {
+			t.Fatalf("quoted t4 should not end, got %q", got[t4])
+		}
+	})
+}
+
+func TestManageTaskStatusInferSubagentIsolationAndClear(t *testing.T) {
+	if st, done := parseManageTaskStatus("Status: RUNNING\nOutput:\nStatus: DONE\n"); done || st != "" {
+		t.Fatalf("RUNNING header with stdout DONE = (%q, %v), want empty/false", st, done)
+	}
+	if st, done := parseManageTaskStatus("Status: DONE\nCommand exited with code 2.\n"); !done || st != "failed" {
+		t.Fatalf("DONE with code 2 = (%q, %v), want failed/true", st, done)
+	}
+	if got := inferFromInputKeysFor(map[string]any{"Action": "kill", "TaskId": "s/task-1"}, "other", "", ""); got != "manage_task" {
+		t.Fatalf("infer manage_task = %q", got)
+	}
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	bashID := "11111111-2222-3333-4444-555555555555/task-1"
+	agentID := "22222222-2222-4222-8222-222222222222"
+	b.activeTasks = map[string]*bgTask{
+		bashID: {id: bashID, taskType: "local_bash", async: true},
+	}
+	if got := b.findActiveTaskIDForSubagent("33333333-3333-4333-8333-333333333333"); got != "" {
+		t.Fatalf("subagent bound to local_bash: %q", got)
+	}
+
+	b.activeTasks[agentID] = &bgTask{id: agentID, taskType: "local_agent", async: true}
+	b.stopAllSubagentTasks()
+	if b.activeTasks[agentID] != nil || b.activeTasks[bashID] == nil {
+		t.Fatalf("stopAllSubagentTasks should only stop local_agent, active=%v", b.activeTasks)
+	}
+
+	b.stopAllActiveTasks()
+	if len(b.activeTasks) != 0 {
+		t.Fatalf("stopAllActiveTasks (/clear) should stop local_bash too, active=%v", b.activeTasks)
+	}
+}
+
+func TestReconcileLocalBashWithoutAgyDirAndLogTail(t *testing.T) {
+	// 无 agyDir 且轮次出错时 local_bash 应按 failed 收口，不永久悬挂
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	bashID := "11111111-2222-3333-4444-555555555555/task-5"
+	b.activeTasks = map[string]*bgTask{
+		bashID: {id: bashID, taskType: "local_bash", async: true},
+	}
+	b.reconcileActiveTasksAfterTurn("error", errors.New("boom"))
+	if b.activeTasks[bashID] != nil {
+		t.Fatalf("local_bash should finish when agyDir is empty and turn failed")
+	}
+
+	// BgCommandLogPath 拒路径穿越，ReadBgCommandLogTail 截断时对齐 UTF-8 边界
+	agyDir := t.TempDir()
+	if _, ok := agystore.BgCommandLogPath(agyDir, "11111111-2222-3333-4444-555555555555/../secret"); ok {
+		t.Fatal("path traversal task id should be rejected")
+	}
+	logPath, ok := agystore.BgCommandLogPath(agyDir, bashID)
+	if !ok {
+		t.Fatal("valid task id rejected")
+	}
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("前导日志中文测试输出"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text, total, truncated, err := agystore.ReadBgCommandLogTail(agyDir, bashID, 10)
+	if err != nil || !truncated || total != len("前导日志中文测试输出") || !strings.HasSuffix("前导日志中文测试输出", text) || text == "" {
+		t.Fatalf("ReadBgCommandLogTail = (%q, %d, %v, %v)", text, total, truncated, err)
+	}
+
+	// controlGetTaskOutput 对 local_bash 日志、活跃但尚未落盘及未知任务分别给出正确应答
+	out.Reset()
+	b.agyDir = agyDir
+	b.controlGetTaskOutput("req-log", bashID)
+	pendingID := "11111111-2222-3333-4444-555555555555/task-6"
+	b.activeTasks = map[string]*bgTask{pendingID: {id: pendingID, taskType: "local_bash", async: true}}
+	b.controlGetTaskOutput("req-pending", pendingID)
+	b.controlGetTaskOutput("req-missing", "11111111-2222-3333-4444-555555555555/task-99")
+	resps := decodeLines(t, &out)
+	if len(resps) != 3 {
+		t.Fatalf("control responses = %d, want 3: %v", len(resps), resps)
+	}
+	r0, _ := resps[0]["response"].(map[string]any)
+	r0Body, _ := r0["response"].(map[string]any)
+	if r0["subtype"] != "success" || r0Body["output"] != "前导日志中文测试输出" {
+		t.Fatalf("req-log = %v", resps[0])
+	}
+	r1, _ := resps[1]["response"].(map[string]any)
+	r1Body, _ := r1["response"].(map[string]any)
+	if r1["subtype"] != "success" || r1Body["output"] != "" {
+		t.Fatalf("req-pending = %v", resps[1])
+	}
+	r2, _ := resps[2]["response"].(map[string]any)
+	if r2["subtype"] != "error" {
+		t.Fatalf("req-missing = %v, want error", resps[2])
 	}
 }

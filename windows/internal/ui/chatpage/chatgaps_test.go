@@ -1,16 +1,65 @@
 package chatpage
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
+
+func init() {
+	chatScenes["turn-long-images"] = func(t *testing.T, f *chatFixture) {
+		f.newChat(t)
+		imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
+		steps := make([]items.Step, 0, 7)
+		for i := 1; i <= 6; i++ {
+			steps = append(steps, items.Step{
+				Kind:   items.Tool,
+				ID:     fmt.Sprintf("img-%d", i),
+				Name:   "read_file",
+				Icon:   "file",
+				Title:  fmt.Sprintf("读取图片 %d", i),
+				Status: items.ToolSuccess,
+				Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
+			})
+		}
+		steps = append(steps, items.Step{
+			Kind:      items.Tool,
+			ID:        "cmd-7",
+			Name:      "run_command",
+			Icon:      "terminal",
+			Title:     "Inspect formulas in salary template",
+			Status:    items.ToolRunning,
+			StartedAt: now.Add(-6 * time.Second).UnixMilli(),
+		})
+		raw, err := json.Marshal([]items.Item{
+			{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
+			{Kind: items.Work, ID: "w1", Steps: steps},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.push(`"busy":true,"process":true`)
+		f.pushItems(string(raw))
+	}
+	chatScenes["turn-subagent-queue"] = func(t *testing.T, f *chatFixture) {
+		f.newChat(t)
+		subStarted := now.Add(-24 * time.Second).UnixMilli()
+		f.pushItems(`[{"kind":"answer","id":"a1","text":"移动端已核对清楚，还在等桌面端的调研结果。"}]`)
+		f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"用cbm+rg完整排查"}],`+
+			`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
+			`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
+	}
+}
 
 // longChat 推来一段翻不完一屏的对话（20 轮），等跟到底部的动画走完。
 func (f *chatFixture) longChat() {

@@ -67,6 +67,7 @@ internal data class ChatWire(
 @Serializable
 internal data class TurnActivityWire(
     val kind: String = "",
+    val prominent: Boolean = false,
     val text: String = "",
     @SerialName("queue_note") val queueNote: String = "",
     @SerialName("started_at") val startedAt: Long = 0L,

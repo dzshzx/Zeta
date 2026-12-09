@@ -56,6 +56,7 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -407,9 +408,7 @@ private fun ConversationBody(
                 onOpenSwarm = onOpenSwarm,
                 onOpenAgentTree = onOpenAgentTree,
                 onLocateWork = { row ->
-                    val offset = if (conversation.earlier != null) 1 else 0
-                    follow.pause()
-                    scope.launch { listState.animateScrollToItem(row + offset) }
+                    locateWorkRow(conversation, actions, follow, listState, scope, row)
                 },
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
@@ -645,4 +644,20 @@ private fun ConversationMessagesLayer(
             rows = rows,
         )
     }
+}
+
+/** 点击轮次占用状态条的「定位」入口时，在可见列表范围内滚到对应工作组顶部。 */
+private fun locateWorkRow(
+    conversation: Conversation,
+    actions: MessageActions,
+    follow: FollowBottom,
+    listState: LazyListState,
+    scope: CoroutineScope,
+    row: Int,
+) {
+    val shownCount = actions.visible(conversation.items).size
+    if (row !in 0 until shownCount) return
+    val offset = if (conversation.earlier != null) 1 else 0
+    follow.pause()
+    scope.launch { listState.animateScrollToItem(row + offset) }
 }

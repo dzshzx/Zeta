@@ -12,7 +12,7 @@ import (
 func TestTurnActivityPriorityAndModes(t *testing.T) {
 	t.Run("idle", func(t *testing.T) {
 		got := (State{Busy: false}).TurnActivity(nil, "zh-Hans")
-		if got.Kind != TurnIdle || got.WorkRow != -1 || got.Prominent() {
+		if got.Kind != TurnIdle || got.WorkRow != -1 || got.Prominent {
 			t.Fatalf("idle = %+v", got)
 		}
 	})
@@ -104,15 +104,47 @@ func TestTurnActivityPriorityAndModes(t *testing.T) {
 			{Kind: items.Answer, ID: "a1", Text: "已经开始输出", Streaming: true},
 		}
 		got := (State{Busy: true}).TurnActivity(list, "zh-Hans")
-		if got.Kind != TurnStreaming || got.Prominent() || got.Text != "正在回复" {
+		if got.Kind != TurnStreaming || got.Prominent || got.Text != "正在回复" {
 			t.Fatalf("streaming = %+v", got)
 		}
 	})
 
 	t.Run("waiting_model_fallback", func(t *testing.T) {
 		got := (State{Busy: true}).TurnActivity(nil, "zh-Hans")
-		if got.Kind != TurnWaiting || got.Prominent() || got.Text != "等待模型响应" {
+		if got.Kind != TurnWaiting || got.Prominent || got.Text != "等待模型响应" {
 			t.Fatalf("waiting = %+v", got)
 		}
 	})
+
+	t.Run("swarm_locale_separator", func(t *testing.T) {
+		s := State{
+			Busy: true,
+			Swarm: &coreapi.SwarmState{
+				WorkingCount: 2,
+				Members: []coreapi.SwarmMember{
+					{Name: "alpha", Status: "working"},
+					{Name: "beta", Status: "working"},
+				},
+			},
+		}
+		zh := s.TurnActivity(nil, "zh-Hans")
+		if zh.Text != "正在等待协同成员 · alpha、beta" {
+			t.Fatalf("zh swarm text = %q", zh.Text)
+		}
+		en := s.TurnActivity(nil, "en")
+		if en.Text != "Waiting for swarm · alpha, beta" {
+			t.Fatalf("en swarm text = %q", en.Text)
+		}
+	})
+}
+
+func TestReadSinceInTurnRunningWithoutStateBusy(t *testing.T) {
+	conv := &Conversation{
+		turnRunning: true,
+		state:       State{Busy: false},
+	}
+	u := conv.ReadSinceIn(0, 0, true, "zh-Hans")
+	if !u.Busy || u.TurnActivity == nil || u.TurnActivity.Kind != TurnWaiting {
+		t.Fatalf("expected atomic TurnActivity when turnRunning=true, got busy=%v act=%+v", u.Busy, u.TurnActivity)
+	}
 }

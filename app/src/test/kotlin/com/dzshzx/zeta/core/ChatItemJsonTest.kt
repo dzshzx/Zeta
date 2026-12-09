@@ -210,6 +210,25 @@ class ChatItemJsonTest {
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
     }
 
+    /** 思考步骤仅在进行中且有 startedAt 时计算实时耗时，结束后不展示耗时标签。 */
+    @Test
+    fun thinkingStepElapsedMsOnlyWhileRunning() {
+        val running =
+            ThinkingStep(
+                id = "th1",
+                text = "分析",
+                running = true,
+                seconds = null,
+                startedAt = 10_000L,
+            )
+        assertEquals(3_500L, running.elapsedMs(13_500L))
+        assertEquals(0L, running.elapsedMs(9_000L))
+
+        val finished = running.copy(running = false)
+        assertEquals(null, finished.elapsedMs(15_000L))
+        assertEquals(null, running.copy(startedAt = 0L).elapsedMs(15_000L))
+    }
+
     @Test
     fun unknownKindsKeepTheirPlace() {
         val items =

@@ -37,7 +37,6 @@ internal fun TurnActivityStrip(
     val waiting = act.kind == "prompt"
     val tone = if (waiting) StatusTone.Warning else StatusTone.Running
     val onClick = turnActivityAction(act, onLocateWork, onOpenTasks, onOpenSwarm, onOpenAgentTree)
-    val elapsed = rememberTurnElapsed(act, waiting)
 
     ChatStrip(
         modifier = modifier,
@@ -54,19 +53,7 @@ internal fun TurnActivityStrip(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (elapsed != null) {
-            Text(
-                text = elapsed,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 12.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        }
+        TurnElapsedLabel(act, waiting)
         if (onClick != null) {
             Icon(
                 imageVector = MiuixSymbolIcons.ChevronForward,
@@ -78,11 +65,22 @@ internal fun TurnActivityStrip(
     }
 }
 
+/** 独立的秒表作用域：把每秒刷新的 [rememberNow] 限制在单个数字文本内，避免整条状态条每秒重组。 */
 @Composable
-private fun rememberTurnElapsed(act: TurnActivity, waiting: Boolean): String? {
-    if (waiting || act.startedAt <= 0L) return null
+private fun TurnElapsedLabel(act: TurnActivity, waiting: Boolean) {
+    if (waiting || act.startedAt <= 0L) return
     val ms = (rememberNow() - act.startedAt).coerceAtLeast(0L)
-    return formatElapsed(ms)
+    Text(
+        text = formatElapsed(ms),
+        style =
+            MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 12.sp,
+                fontFeatureSettings = "tnum",
+            ),
+        color = MiuixTheme.colorScheme.primary,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 8.dp),
+    )
 }
 
 private fun turnActivityAction(

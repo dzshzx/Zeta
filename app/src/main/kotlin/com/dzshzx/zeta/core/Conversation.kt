@@ -331,9 +331,9 @@ class Conversation(
     val status: String?
         get() = slots.statusText.ifEmpty { null } ?: offlineText()
 
-    /** 中枢算好的当前轮次占用原因摘要（未在回答或未下发时为 null）。 */
+    /** 中枢算好的当前轮次占用原因摘要（未在回答、已断线重连或未下发时为 null，避免断线期间陈旧状态条掩盖重连提示）。 */
     val turnActivity: com.dzshzx.zeta.core.conv.TurnActivity?
-        get() = if (busy) slots.turnActivity else null
+        get() = if (busy && !offline) slots.turnActivity else null
 
     private fun offlineText(): String? {
         if (!offline) return null

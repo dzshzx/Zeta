@@ -245,9 +245,12 @@ func (ch *Chat) forgetStep(s items.Step) {
 // ScrollToEnd 回到底部并跟着新内容走（发消息、点「回到底部」时）。
 func (ch *Chat) ScrollToEnd() { ch.list.ScrollToEnd() }
 
-// ScrollToRow 滚动定位到第 row 条消息的顶部（点击底部运行状态条定位到进行中的工作组时用）。
+// ShownRows 返回列表当前实际展示的行数（编辑较早消息时只展示到被编辑条为止）。
+func (ch *Chat) ShownRows() int { return ch.shownRows() }
+
+// ScrollToRow 滚动定位到第 row 条可见消息的顶部（点击底部运行状态条定位到进行中的工作组时用）。
 func (ch *Chat) ScrollToRow(row int) {
-	if row < 0 || row >= len(ch.items) {
+	if row < 0 || row >= ch.shownRows() {
 		return
 	}
 	ch.list.ScrollTo(row, ui.Start)

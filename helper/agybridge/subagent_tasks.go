@@ -65,8 +65,10 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	if sid := b.SessionID(); sid != "" {
 		roots = append(roots, sid)
 	}
-	for tid := range b.activeTasks {
-		roots = append(roots, tid)
+	for tid, t := range b.activeTasks {
+		if activeTaskType(t) == "local_agent" {
+			roots = append(roots, tid)
+		}
 	}
 	lbl := b.getAgentTreeReader().FindLabel(b.agyDir, agentID, roots...)
 	if lbl != "" {
@@ -83,15 +85,19 @@ func (b *bridge) cacheSubagentLabel(agentID, label string) {
 }
 
 func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
-	if b.activeTasks[subagentID] != nil {
+	if t := b.activeTasks[subagentID]; t != nil && activeTaskType(t) == "local_agent" {
 		return subagentID
 	}
-	if cached := b.subagentTask[subagentID]; cached != "" && b.activeTasks[cached] != nil {
-		return cached
+	if cached := b.subagentTask[subagentID]; cached != "" {
+		if t := b.activeTasks[cached]; t != nil && activeTaskType(t) == "local_agent" {
+			return cached
+		}
 	}
 	activeIDs := make([]string, 0, len(b.activeTasks))
-	for id := range b.activeTasks {
-		activeIDs = append(activeIDs, id)
+	for id, t := range b.activeTasks {
+		if activeTaskType(t) == "local_agent" {
+			activeIDs = append(activeIDs, id)
+		}
 	}
 	if len(activeIDs) == 0 {
 		return ""
@@ -216,14 +222,10 @@ func (b *bridge) ensureAsyncWatch() {
 }
 
 func recipientFromSendMessage(raw json.RawMessage) string {
-	if len(raw) == 0 {
+	decoded := decodeRawToolArgs(raw)
+	if decoded == nil {
 		return ""
 	}
-	var in map[string]any
-	if json.Unmarshal(raw, &in) != nil {
-		return ""
-	}
-	decoded := agystore.DecodeToolArgs(in)
 	s, _ := decoded["Recipient"].(string)
 	return strings.TrimSpace(s)
 }
@@ -253,35 +255,17 @@ func (b *bridge) reviveSubagentOnSendMessage(callID string, tr *trackedTool) {
 		}
 		meta = knownSubagent{description: desc, agentType: agentType}
 	}
-	if b.activeTasks == nil {
-		b.activeTasks = map[string]*bgTask{}
+	if lbl := cmp.Or(strings.TrimSpace(meta.description), strings.TrimSpace(meta.agentType)); lbl != "" {
+		b.cacheSubagentLabel(id, lbl)
 	}
-	b.activeTasks[id] = &bgTask{
+	b.registerActiveTask(&bgTask{
 		id:          id,
 		taskType:    "local_agent",
 		description: meta.description,
 		agentType:   meta.agentType,
 		async:       true,
 		revivedAt:   now,
-	}
-	if lbl := cmp.Or(strings.TrimSpace(meta.description), strings.TrimSpace(meta.agentType)); lbl != "" {
-		b.cacheSubagentLabel(id, lbl)
-	}
-	b.emitBackgroundTasksChanged()
-	ev := map[string]any{
-		"type":        "system",
-		"subtype":     "task_started",
-		"task_id":     id,
-		"tool_use_id": cmp.Or(meta.toolUseID, callID),
-		"task_type":   "local_agent",
-	}
-	if meta.description != "" {
-		ev["description"] = meta.description
-	}
-	if meta.agentType != "" {
-		ev["subagent_type"] = meta.agentType
-	}
-	b.Emit(ev)
+	}, cmp.Or(meta.toolUseID, callID), false)
 	b.ensureAsyncWatch()
 }
 
@@ -449,15 +433,13 @@ func (b *bridge) pollAsyncBgCommandIDs(parent string, bashIDs []string) {
 	if len(bashIDs) == 0 {
 		return
 	}
-	outcomes := inspectParentBgCommands(b.agyDir, parent, bashIDs)
+	outcomes := agystore.ParentBgCommandEnds(b.agyDir, parent, bashIDs)
 	if len(outcomes) == 0 {
 		return
 	}
 	b.RunOnLoop(func() {
-		for id, o := range outcomes {
-			if o.done {
-				b.finishActiveTask(id, o.status, "")
-			}
+		for id, status := range outcomes {
+			b.finishActiveTask(id, status, "")
 		}
 	})
 }
@@ -598,17 +580,17 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 			bashIDs = append(bashIDs, snap.id)
 		}
 	}
-	var bashOutcomes map[string]bgCommandOutcome
+	var bashOutcomes map[string]string
 	if stopReason != "cancelled" && b.agyDir != "" && len(bashIDs) > 0 {
-		bashOutcomes = inspectParentBgCommands(b.agyDir, parent, bashIDs)
+		bashOutcomes = agystore.ParentBgCommandEnds(b.agyDir, parent, bashIDs)
 	}
 	var toFinish []reconciledTask
 	for _, snap := range snaps {
 		if snap.taskType == "local_bash" {
-			if stopReason == "cancelled" {
-				toFinish = append(toFinish, reconciledTask{id: snap.id, status: "stopped"})
-			} else if o := bashOutcomes[snap.id]; o.done {
-				toFinish = append(toFinish, reconciledTask{id: snap.id, status: o.status})
+			if stopReason == "cancelled" || b.agyDir == "" {
+				toFinish = append(toFinish, reconciledTask{id: snap.id, status: fallbackStatus})
+			} else if st := bashOutcomes[snap.id]; st != "" {
+				toFinish = append(toFinish, reconciledTask{id: snap.id, status: st})
 			}
 			continue
 		}
@@ -708,7 +690,7 @@ func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {
 		return
 	}
 	if all {
-		b.stopAllActiveTasks()
+		b.stopAllSubagentTasks()
 		return
 	}
 	for _, id := range ids {
@@ -717,11 +699,20 @@ func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {
 }
 
 func (b *bridge) stopAllActiveTasks() {
+	b.stopActiveTasks(false)
+}
+
+func (b *bridge) stopAllSubagentTasks() {
+	b.stopActiveTasks(true)
+}
+
+func (b *bridge) stopActiveTasks(onlyAgents bool) {
 	ids := make([]string, 0, len(b.activeTasks))
 	for id, t := range b.activeTasks {
-		if activeTaskType(t) == "local_agent" {
-			ids = append(ids, id)
+		if onlyAgents && activeTaskType(t) != "local_agent" {
+			continue
 		}
+		ids = append(ids, id)
 	}
 	for _, id := range ids {
 		b.finishActiveTask(id, "stopped", "")

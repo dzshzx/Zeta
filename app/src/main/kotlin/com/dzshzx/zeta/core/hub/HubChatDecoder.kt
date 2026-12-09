@@ -362,6 +362,7 @@ internal object HubChatDecoder {
         else
             TurnActivity(
                 kind = wire.kind,
+                prominent = wire.prominent,
                 text = wire.text,
                 queueNote = wire.queueNote,
                 startedAt = wire.startedAt,
