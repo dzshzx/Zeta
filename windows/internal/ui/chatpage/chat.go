@@ -291,13 +291,20 @@ func (a *Page) View(c *ui.Context) {
 			a.chatNotices(c, p)
 			if p.src.Conv != nil {
 				act := p.state.TurnActivity(p.list.Items(), c.Locale())
-				a.taskStrip(c, p)
+				taskInfo, taskShown := taskStripSummary(p.state)
+				if taskShown {
+					var taskElapsed string
+					if p.state.Busy && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
+						taskElapsed = a.turnElapsedText(c, act, false, c.Locale())
+					}
+					a.taskStrip(c, p, taskInfo, taskElapsed)
+				}
 				a.todoStrip(c, p)
 				a.queueStrip(c, p, act)
 				if len(p.state.Prompts) == 0 {
 					a.editStrip(c, p)
 				}
-				a.chatStatus(c, p, act)
+				a.chatStatus(c, p, act, taskShown, taskInfo)
 			}
 			switch {
 			case p.src.Conv != nil && len(p.state.Prompts) > 0:

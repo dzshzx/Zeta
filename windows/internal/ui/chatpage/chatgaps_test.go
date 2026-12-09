@@ -232,7 +232,8 @@ func TestUsageBarFollowsLevel(t *testing.T) {
 	}
 }
 
-// 底部运行状态条展示具体占用原因与秒表，排队条呼应等待对象；等子代理时点击状态条直达执行树。
+// 底部运行状态条展示具体占用原因与秒表，排队条呼应等待对象；
+// 屏内工作组可见或上方 taskStrip 覆盖同一来源时抑制重复播报，并将秒表透出到 taskStrip 行尾。
 func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -242,19 +243,105 @@ func TestTurnActivityStatusBarAndQueueNote(t *testing.T) {
 		`{"kind":"tool","id":"t1","name":"read_file","icon":"file","title":"读取 AGENTS.md","status":"success"},`+
 		`{"kind":"tool","id":"t2","name":"run_command","icon":"terminal","title":"跑单测","status":"running","started_at":%d}`+
 		`]}]`, started))
-	f.see(t, "正在执行第 2 步 · 跑单测", "6 秒", "定位", "· 等待当前命令完成后发送")
+	// 工作组就在视口内：消息流本身显示运行步骤与秒表，排队条保留 QueueNote，底部不重复播报「正在执行第 2 步」与「定位」。
+	f.see(t, "正在处理第 2 步 · 跑单测", "6 秒", "· 等待当前命令完成后发送")
+	f.notSee(t, "正在执行第 2 步 · 跑单测", "定位")
 
-	// 工具完成、主代理说完话后挂着等子代理：状态条与排队条切到子代理，点状态条打开执行树。
+	// 工具完成、主代理说完话后挂着等子代理：上方 taskStrip 已展示执行树，底部抑制重复状态条并把秒表透出到 taskStrip 行尾。
 	subStarted := now.Add(-18 * time.Second).UnixMilli()
 	f.pushItems(`[{"kind":"answer","id":"a1","text":"正在等子代理回报。"}]`)
 	f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"查一下全部Agent"}],`+
 		`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
 		`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
-	f.see(t, "正在等待子代理 · Windows Desktop Researcher · Read hub.go", "18 秒", "查看", "· 等待后台子代理完成后发送")
+	f.see(t, "多代理执行树 · 1 项运行中", "Windows Desktop Researcher · Read hub.go", "18 秒", "· 等待后台子代理完成后发送")
+	f.notSee(t, "正在等待子代理 · Windows Desktop Researcher · Read hub.go")
 	f.link().Took()
-	f.click(t, "查看")
+	f.click(t, "查看执行树")
 	got := f.sent(coreapi.MethodConvAgentTree)
 	if len(got) == 0 || !strings.Contains(got[0], `"watch":true`) {
-		t.Fatalf("点击等待子代理状态条应打开执行树并订阅 conv.agent_tree：%v", got)
+		t.Fatalf("点击执行树条应打开执行树并订阅 conv.agent_tree：%v", got)
 	}
+}
+
+// 覆盖首帧无闪烁及 6 种忙碌场景的状态条去重与防漏报行为。
+func TestChatStatusDeduplicationScenarios(t *testing.T) {
+	// 1. TurnPrompt 且下方已弹出 promptCard：抑制重复「等待确认」状态条。
+	t.Run("prompt_dedup", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"busy":true,"status":"正在等你确认","prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`)
+		f.see(t, "允许这次操作？")
+		f.notSee(t, "正在等你确认")
+	})
+
+	// 2. TurnTargetWork 首帧未布局无闪烁（默认跟底视为可见 -> 抑制），滚动离开工作组后浮现定位条并保留回到底部按钮。
+	t.Run("work_visible_and_offscreen", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		var rows []string
+		for i := range 18 {
+			rows = append(rows, fmt.Sprintf(`{"kind":"user","id":"u%d","text":"问题 %d"},{"kind":"answer","id":"a%d","text":"回答 %d\n\n第二段\n\n第三段"}`, i, i, i, i))
+		}
+		started := now.Add(-9 * time.Second).UnixMilli()
+		rows = append(rows, fmt.Sprintf(`{"kind":"work","id":"w-tail","steps":[`+
+			`{"kind":"tool","id":"t1","name":"Read","icon":"file","title":"读取 main.go","status":"success"},`+
+			`{"kind":"tool","id":"t2","name":"Bash","icon":"terminal","title":"运行集成测试","status":"running","started_at":%d}]}`, started))
+		f.push(`"busy":true`)
+		f.pushItems(`[` + strings.Join(rows, ",") + `]`)
+		// 首帧与跟底后都不重复显示底部运行状态条
+		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
+		f.tt.Advance(time.Second)
+		f.tt.Frame()
+		f.notSee(t, "正在执行第 2 步 · 运行集成测试", "定位")
+
+		// 往上翻滚出末尾工作组：底部应出现运行状态条（带「定位」与 9 秒）且同时保留「回到底部」浮动按钮。
+		list, ok := f.tt.Find("对话内容")
+		if !ok {
+			t.Fatal("找不到对话内容列表")
+		}
+		f.tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -3000)
+		f.tt.Advance(time.Second)
+		f.tt.Frame()
+		f.see(t, "正在执行第 2 步 · 运行集成测试", "定位", "回到底部")
+	})
+
+	// 3. TurnTargetSwarm 且 Swarm.Members 渲染了 taskStrip：抑制重复状态条并透出秒表。
+	t.Run("swarm_dedup_with_elapsed", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		started := now.Add(-12 * time.Second).UnixMilli()
+		f.pushItems(`[{"kind":"answer","id":"a1","text":"协同中。"}]`)
+		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"ag1","kind":"agent","started_at":%d,"state":"running"}],`+
+			`"swarm":{"title":"核心重构","workingCount":1,"members":[{"name":"worker-1","status":"working"}]}`, started))
+		f.see(t, "12 秒")
+		f.notSee(t, "正在等待协同成员")
+	})
+
+	// 4. TurnTargetSwarm 但 Swarm.Members 为空（taskStrip 未渲染）：不能漏报，应展示状态条。
+	t.Run("swarm_empty_members_no_drop", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.pushItems(`[{"kind":"answer","id":"a1","text":"协同中。"}]`)
+		f.push(`"process":false,"busy":true,"swarm":{"title":"核心重构","workingCount":1,"members":[]}`)
+		f.see(t, "正在等待协同成员 · 核心重构")
+	})
+
+	// 5. TurnTargetTasks 且 taskStrip 已渲染：抑制重复状态条并透出实时秒表到 taskStrip 行尾。
+	t.Run("tasks_dedup_with_elapsed", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		started := now.Add(-11 * time.Second).UnixMilli()
+		f.pushItems(`[{"kind":"answer","id":"a1","text":"等待命令。"}]`)
+		f.push(fmt.Sprintf(`"process":true,"busy":true,"tasks":[{"id":"cmd1","kind":"command","description":"go build","started_at":%d,"state":"running"}]`, started))
+		f.see(t, "后台任务 · 1 个在运行", "go build", "11 秒")
+		f.notSee(t, "正在等待后台命令")
+	})
+
+	// 6. TurnSystem（如压缩上下文）：无重复承载物，照常显示。
+	t.Run("system_status_shown", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.newChat(t)
+		f.push(`"busy":true,"status":"正在压缩上下文"`)
+		f.see(t, "正在压缩上下文")
+	})
 }

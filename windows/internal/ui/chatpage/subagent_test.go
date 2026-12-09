@@ -31,9 +31,6 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.pushItems(agentItems)
-	f.click(t, "已完成 1 个步骤")
-	f.tt.Advance(time.Second) // 展开的动画走完
-	f.tt.Frame()
 	f.click(t, "子代理：查找读配置的地方")
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"toolu_a1","watch":true}` {
 		t.Fatalf("看：%v", got)
@@ -273,9 +270,6 @@ func (f *chatFixture) openSubagentWith(t *testing.T, log string) {
 	t.Helper()
 	f.newChat(t)
 	f.pushItems(agentItems)
-	f.click(t, "已完成 1 个步骤")
-	f.tt.Advance(time.Second) // 展开的动画走完
-	f.tt.Frame()
 	f.click(t, "子代理：查找读配置的地方")
 	f.link().Push(uitest.ToolLooks(log))
 	f.tt.Frame()

@@ -116,6 +116,12 @@ type Chat struct {
 	// viewport 是上一帧列表的可视区（窗口坐标，去掉顶上被浮着的东西盖住的 Top）。
 	placed   map[string]ui.Rect
 	viewport ui.Rect
+	// workLen 记录各工作组最近一次渲染时的步数，用于在流式 1→2 步增长时迁移展开状态键；
+	// workRunning 记录最近一帧各工作组运行区（折叠摘要行或展开态进行中步骤行）在窗口中的位置；
+	// workRow 是当前正在构建的工作组行号（非工作组渲染期为 -1）。
+	workLen     map[string]int
+	workRunning map[int]ui.Rect
+	workRow     int
 	// hidden 是看大图正从它放大出来、缩回到它的那张图（按缓存键，看大图每帧交代，只管下一帧）：聊天里的这张这时不画。
 	hidden, hiding string
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
@@ -134,7 +140,8 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, marks: map[string]*widget.MarkdownCache{},
+		saved: map[string]string{}, placed: map[string]ui.Rect{}, workLen: map[string]int{}, workRunning: map[int]ui.Rect{}, workRow: -1}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -264,6 +271,30 @@ func (ch *Chat) AtEnd() bool {
 	return ch.list.AtEnd()
 }
 
+// WorkRunningVisible 报告第 row 行工作组的运行区当前是否在列表可视区内可见（用于避免底部运行状态条与屏内工作组重复播报）。
+// 首帧尚未完成布局（last < first）时按跟底兜底；超长展开工作组仅顶部露出边缘像素但运行步在视口外时返回 false。
+func (ch *Chat) WorkRunningVisible(row int) bool {
+	rows := ch.shownRows()
+	if row < 0 || row >= rows {
+		return false
+	}
+	first, last := ch.list.Visible()
+	if last < first {
+		// 首帧未布局且默认跟底时，列表末尾的运行工作组必然首帧可见，避免首帧闪烁状态条。
+		return ch.AtEnd() && row >= rows-2
+	}
+	if row < first || row > last {
+		return false
+	}
+	r, ok := ch.workRunning[row]
+	if !ok || r.H <= 0 || ch.viewport.H <= 0 {
+		return ch.AtEnd()
+	}
+	top := max(r.Y, ch.viewport.Y)
+	bot := min(r.Y+r.H, ch.viewport.Y+ch.viewport.H)
+	return bot-top >= min(r.H*0.5, 24)
+}
+
 // listTop 是列表内容上面留的空（Top 之外）。
 const listTop = 12
 
@@ -274,6 +305,7 @@ const contentWidth = 768
 func (ch *Chat) View(c *ui.Context) ui.Element {
 	ch.reportJobs(c)
 	clear(ch.placed)
+	clear(ch.workRunning)
 	ch.hiding, ch.hidden = ch.hidden, ""
 	rows := ch.shownRows()
 	if ch.paging.next(rows) && ch.Earlier.idle() && ch.LoadEarlier != nil {

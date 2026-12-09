@@ -29,12 +29,16 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 }
 
 // chatStatus 是输入栏上方的运行状态条：由中枢的 TurnActivity 统一给出当前轮次被什么占用（执行工具、思考、等子代理/后台命令、
-// 系统操作或流式回复）。高关注阻塞态用浅状态底色条带突出显示当前步骤、实时秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量单行。
-func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
+// 系统操作或流式回复）。当下方已有确认卡、消息流中对应工作组可见或上方 taskStrip 已展示同一来源时，展示层抑制重复播报；
+// 高关注阻塞态用浅状态底色条带突出显示当前步骤、等宽弱字秒表与定位/查看入口；普通流式出字或短暂等首字保持轻量单行。
+func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity, taskShown bool, taskInfo taskStripInfo) {
 	s := p.state
 	now := c.Now()
 	idle := p.wait.idle(s, now)
 	if !s.Busy {
+		return
+	}
+	if shouldSuppressChatStatus(p, act, taskShown, taskInfo) {
 		return
 	}
 	locale := c.Locale()
@@ -54,6 +58,33 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane, act chat.TurnActivity) {
 		return
 	}
 	a.chatStatusBar(c, p, act, status, elapsedText, waiting)
+}
+
+// shouldSuppressChatStatus 判断当前运行状态条是否与界面已有承载物重复，避免多处重复播报。
+func shouldSuppressChatStatus(p *chatPane, act chat.TurnActivity, taskShown bool, taskInfo taskStripInfo) bool {
+	if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
+		return true
+	}
+	if act.Target == chat.TurnTargetWork && p.list.WorkRunningVisible(act.WorkRow) {
+		return true
+	}
+	if taskShown && taskStripMatchesTurn(p.state, taskInfo, act.Target) {
+		return true
+	}
+	return false
+}
+
+// taskStripMatchesTurn 报告当前已渲染的 taskStrip 是否覆盖了 act.Target 对应的后台运行来源。
+func taskStripMatchesTurn(s chat.State, info taskStripInfo, target chat.TurnActivityTarget) bool {
+	switch target {
+	case chat.TurnTargetAgentTree:
+		return info.direct == stripDirectAgentTree || (info.direct == stripDirectTasks && hasAgentTreeEntry(s))
+	case chat.TurnTargetSwarm:
+		return info.direct == stripDirectSwarm || (info.direct == stripDirectTasks && hasSwarmEntry(s.Swarm))
+	case chat.TurnTargetTasks:
+		return info.direct == stripDirectTasks && s.ActiveBackgroundCount() > 0
+	}
+	return false
 }
 
 func (a *Page) turnElapsedText(c *ui.Context, act chat.TurnActivity, waiting bool, locale string) string {
@@ -90,7 +121,8 @@ func (a *Page) chatStatusBar(c *ui.Context, p *chatPane, act chat.TurnActivity, 
 		ui.Text(c, status).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).
 			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if elapsed != "" {
-			widget.Badge(c, elapsed, tone).Font(widget.Mono)
+			ui.Text(c, elapsed).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontFeatures("tnum").
+				TextColor(k.Secondary).SingleLine().Shrink(0)
 		}
 		if actionText != "" {
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {

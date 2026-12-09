@@ -149,8 +149,11 @@ func TestImageViewerOfToolImages(t *testing.T) {
 		"input":{"file_path":"/a.png"},"images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"}]}]}]`))
 	tt, w := viewerTester(ch, true, nil)
 	settleImages(ch, tt)
-	if tt.HasText("读取 a.png") {
-		t.Fatal("工作组该折叠着")
+	if !tt.HasText("读取 a.png") {
+		t.Fatalf("单步工作组应直接显示步骤标题：%q", tt.Texts())
+	}
+	if tt.HasText("/a.png") {
+		t.Fatal("单步工作组详情该折叠着")
 	}
 	if err := tt.Click("图片无法显示"); err != nil {
 		t.Fatal(err)

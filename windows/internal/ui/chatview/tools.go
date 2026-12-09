@@ -22,7 +22,11 @@ const maxResultRunes = 3000
 // lookOf 是一步工具调用的样子，照核心随步骤下发的（docs/core.md「工具调用的样子」）：标题有种类码时按界面语言 locale 出字，
 // 图标类别换成桌面版的图标。
 func lookOf(s items.Step, locale string) toolLook {
-	return toolLook{toolIcon(s.Icon), s.TitleSaid(locale)}
+	title := s.TitleSaid(locale)
+	if title == "" {
+		title = s.Name
+	}
+	return toolLook{toolIcon(s.Icon), title}
 }
 
 // toolIcon 是图标类别 kind 在桌面版的图标；认不出的是扳手。

@@ -33,8 +33,8 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 		ch.View(c)
 	}, 800, 600)
 	tt.Frame()
-	if !tt.HasText("正在处理第 1 步") {
-		t.Fatalf("未找到进行中的工作组标题：%q", tt.Texts())
+	if !tt.HasText("Bash") {
+		t.Fatalf("未找到进行中的单步工作组标题：%q", tt.Texts())
 	}
 
 	baseBuilds := builds

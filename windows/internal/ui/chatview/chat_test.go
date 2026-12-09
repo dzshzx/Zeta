@@ -45,17 +45,18 @@ func TestCollapseScrolledWorkGroup(t *testing.T) {
 	mustClick(t, tt, summary)
 	tt.Scroll(350, 240, 0, 550)
 	tt.Frame()
-	if r, ok := tt.Find(summary); ok && r.Y+r.H > ch.Top {
-		t.Fatalf("测试没有滚过整组摘要：%v", r)
+	// 展开态整行摘要吸顶停留在 ch.Top 处，不再叠加右上角独立「收起」按钮。
+	if _, ok := tt.Find("收起"); ok {
+		t.Fatal("展开态不应再显示独立浮动「收起」按钮")
 	}
-	r, ok := tt.Find("收起")
-	if !ok || r.Y < ch.Top || r.Y > ch.Top+12 || r.X < 650 {
-		t.Fatalf("没在右上角找到整组收起按钮：%v %v", r, ok)
+	r, ok := tt.Find(summary)
+	if !ok || r.Y < ch.Top || r.Y > ch.Top+24 {
+		t.Fatalf("展开态摘要行未吸顶停留在 ch.Top 附近：%v %v", r, ok)
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
-	if _, ok := tt.Find("收起"); ok {
-		t.Fatal("点击后仍显示整组收起按钮")
+	if *ch.open["work:w"] {
+		t.Fatal("点击吸顶摘要行后未收起工作组")
 	}
 	if r, ok := tt.Find(summary); !ok || r.Y < ch.Top || r.Y+r.H > 400 {
 		t.Fatalf("没在视野内收成一行摘要：%v %v", r, ok)
@@ -167,14 +168,17 @@ func TestEditStepShowsDiff(t *testing.T) {
 	}
 }
 
-// 工作组折叠时露出的改动卡片默认只有文件名那一行，点它展开对比、再点收起。
+// 单步文件改动工作组直接扁平化为单层卡片，默认收成一行，点标题展开对比、再点收起。
 func TestCollapsedChangeCardFolds(t *testing.T) {
 	ch := New()
 	ch.SetItems(manyEdits(t, 1))
 	tt := newTester(ch, 900, 3000, false)
 	tt.Frame()
-	if !tt.HasText("file0.go") {
-		t.Fatalf("卡片没有文件名那一行：%q", tt.Texts())
+	if !tt.HasText("编辑 file0.go") {
+		t.Fatalf("单步编辑卡片缺少标题行：%q", tt.Texts())
+	}
+	if tt.HasText("已完成 1 个步骤") {
+		t.Fatalf("单步工作组不应再套父摘要层：%q", tt.Texts())
 	}
 	diffShown := func() bool {
 		for _, a := range tt.AccessAll() {
@@ -187,11 +191,11 @@ func TestCollapsedChangeCardFolds(t *testing.T) {
 	if diffShown() {
 		t.Error("卡片默认该收成一行")
 	}
-	mustClick(t, tt, "file0.go")
+	mustClick(t, tt, "编辑 file0.go")
 	if !diffShown() {
-		t.Errorf("点了文件名没展开：%q", tt.Texts())
+		t.Errorf("点了标题没展开：%q", tt.Texts())
 	}
-	mustClick(t, tt, "file0.go")
+	mustClick(t, tt, "编辑 file0.go")
 	if diffShown() {
 		t.Error("再点没收起")
 	}
@@ -244,7 +248,7 @@ func TestLongChangeExpands(t *testing.T) {
 	if shows("line A") {
 		t.Error("卡片默认该收成一行")
 	}
-	mustClick(t, tt, "big.txt")
+	mustClick(t, tt, "写入 big.txt")
 	if !shows("line L") || shows("line M") {
 		t.Errorf("预览该只露前 %d 行", previewLines)
 	}
@@ -528,7 +532,6 @@ func TestImageWithoutLoader(t *testing.T) {
 	ch.SetItems(decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"r","name":"Read","status":"success",
 		"input":{"file_path":"/a.png"},"result":"","images":[{"kind":"session","file":"/s.jsonl","ref":"2.0"},{"kind":"inline","key":"k","data":"不是base64"}]}]}]`))
 	tt := newTester(ch, 700, 900, false)
-	mustClick(t, tt, "已完成 1 个步骤")
 	mustClick(t, tt, "读取 a.png")
 	settleImages(ch, tt)
 	n := 0
@@ -905,6 +908,53 @@ func TestDragSelectScrollsLongUserBubbleAndMarkdownUp(t *testing.T) {
 	tt2.Release(rLast.X+5, 16)
 	if rUp.Y <= yStart {
 		t.Fatalf("长 Markdown 回答向上拖到顶边未自动滚动：yStart=%.1f yUp=%.1f", yStart, rUp.Y)
+	}
+}
+
+// 单步工作组扁平化、1→2 步流式增长自动迁移展开状态键，以及文件编辑步骤失败态展示。
+func TestSingleStepFlattenAndGrowMigration(t *testing.T) {
+	ch := New()
+	step1 := items.Step{
+		Kind:   items.Tool,
+		ID:     "st-1",
+		Name:   "Bash",
+		Icon:   "terminal",
+		Title:  "跑第一步测试",
+		Status: items.ToolSuccess,
+		Input:  map[string]any{"command": "go test ./..."},
+		Result: "PASS",
+	}
+	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1}}})
+	tt := newTester(ch, 800, 600, false)
+	tt.Frame()
+	if tt.HasText("已完成 1 个步骤") {
+		t.Fatalf("单步工作组不应展示父级摘要：%q", tt.Texts())
+	}
+	mustClick(t, tt, "跑第一步测试")
+	if !tt.HasText("go test ./...") {
+		t.Fatalf("展开单步后未看到命令详情：%q", tt.Texts())
+	}
+
+	// 流式增长为 2 步（第 2 步是失败的文件编辑）：已展开的单步自动迁移为整组展开，且编辑步骤显示失败状态。
+	step2 := items.Step{
+		Kind:   items.Tool,
+		ID:     "st-2",
+		Name:   "Edit",
+		Icon:   "edit",
+		Title:  "编辑 app.go",
+		Status: items.ToolFailed,
+		Diff: &items.Diff{
+			Path:  "/w/app.go",
+			Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, Text: "x := 1"}}}},
+		},
+	}
+	ch.SetItems([]items.Item{{Kind: items.Work, ID: "w-grow", Steps: []items.Step{step1, step2}}})
+	tt.Frame()
+	if !*ch.open["work:w-grow"] {
+		t.Fatal("1→2 步增长后未把已展开的单步状态迁移到 work:w-grow")
+	}
+	if !tt.HasText("go test ./...") || !tt.HasText("编辑 app.go") || !tt.HasText("失败") {
+		t.Fatalf("2 步增长后未保持展开或缺少编辑失败态：%q", tt.Texts())
 	}
 }
 
