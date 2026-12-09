@@ -100,6 +100,8 @@ type Flow struct {
 	saved Saved
 	// onSaved 在登录收尾记下新号后调用（见 OnSaved）。
 	onSaved func(Saved)
+	// onAborted 在登录中止、OnAbort 做完后调用（见 OnAborted）。
+	onAborted func()
 }
 
 // Saved 是一次收尾记下了新号的登录：ID 是 Start 结果里的 id，Name 是记下的账号名，Before 是开始登录时
@@ -132,6 +134,31 @@ func (f *Flow) OnSaved(fn func(Saved)) {
 	f.mu.Lock()
 	f.onSaved = fn
 	f.mu.Unlock()
+}
+
+// OnAborted 设置登录中止（OnAbort 恢复了登录前的号）之后要做的事（推送账号变化等），在中止的那个 goroutine 里
+// 同步调用，耗时的事要自己放到后台。不论中止是取消、超时、贴错码、登录命令自己失败退出还是保存失败引起的，都会调到。
+// 只有一个回调位，再设会换掉上一个。
+func (f *Flow) OnAborted(fn func()) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	f.onAborted = fn
+	f.mu.Unlock()
+}
+
+// Aborted 告诉 Flow 调用方在它之外中止了一次登录、已恢复登录前的号（如 Codex 用 API Key 登录失败），照常调 OnAborted。
+func (f *Flow) Aborted() {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	onAborted := f.onAborted
+	f.mu.Unlock()
+	if onAborted != nil {
+		onAborted()
+	}
 }
 
 // LastSaved 返回最近一次收尾记下了新号的登录；还没有过时 ID 为空。
@@ -184,10 +211,7 @@ func (f *Flow) Active() bool {
 func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[string]string, error) {
 	f.starting.Lock()
 	defer f.starting.Unlock()
-	f.Cancel()
-	f.mu.Lock()
-	f.last = nil
-	f.mu.Unlock()
+	f.takeOver()
 	// 排队等锁、等上一个登录收尾可能耗掉整个请求时限；请求已经结束就不再存档账号、起登录进程。
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -201,11 +225,16 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	if err != nil {
 		return nil, err
 	}
+	onAbort := hooks.OnAbort
+	hooks.OnAbort = func() {
+		if onAbort != nil {
+			onAbort()
+		}
+		f.Aborted()
+	}
 	run, err := startRun(name, hooks, timeouts)
 	if err != nil {
-		if hooks.OnAbort != nil {
-			hooks.OnAbort()
-		}
+		hooks.OnAbort()
 		return nil, err
 	}
 	select {
@@ -353,6 +382,23 @@ func (f *Flow) waitResult(ctx context.Context, run *loginRun) (map[string]string
 		return nil, ctx.Err()
 	}
 	return run.result(ctx)
+}
+
+// Exclusive 在 Flow 之外做一次登录（如 Codex 用 API Key 登录）：和 Start 排同一个队，先结束上一个登录并等它收尾，
+// 再跑 fn，免得与别的登录交错改同一份账号状态。fn 记下新号后自己调 Record。
+func (f *Flow) Exclusive(fn func()) {
+	f.starting.Lock()
+	defer f.starting.Unlock()
+	f.takeOver()
+	fn()
+}
+
+// takeOver 结束上一个登录并等它收尾做完，忘掉它的结果（之后贴码不再按它答）。调用方持有 starting。
+func (f *Flow) takeOver() {
+	f.Cancel()
+	f.mu.Lock()
+	f.last = nil
+	f.mu.Unlock()
 }
 
 // Cancel 终止正在进行的登录进程并触发 OnAbort，再等最近一次登录收尾做完才返回（含自己完成登录、

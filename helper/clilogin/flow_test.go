@@ -283,6 +283,55 @@ func TestFlowStartWaitsForPreviousFinish(t *testing.T) {
 	}
 }
 
+// 登录中止（这里是登录命令自己失败退出）时 OnAbort 先恢复原号，之后 OnAborted 恰好调一次。
+func TestFlowOnAbortedAfterOnAbort(t *testing.T) {
+	var p loginProbe
+	var f Flow
+	var aborted atomic.Int32
+	var afterRestore atomic.Bool
+	f.OnAborted(func() {
+		afterRestore.Store(p.aborts.Load() == 1)
+		aborted.Add(1)
+	})
+	if _, err := f.Start(context.Background(), p.hooks(`printf "https://example.com/auth\n"; exit 3`), Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitUntil(t, "中止通知", func() bool { return aborted.Load() == 1 })
+	f.Cancel()
+	if !afterRestore.Load() {
+		t.Fatal("OnAborted 在 OnAbort 之前调了")
+	}
+	if got := aborted.Load(); got != 1 {
+		t.Fatalf("OnAborted 调了 %d 次，want 1", got)
+	}
+}
+
+// Flow 之外的登录（Exclusive）和 Start 排同一个队：正在开始的登录拿到网址后先被结束，再跑 fn。
+func TestFlowExclusiveWaitsForStart(t *testing.T) {
+	var p loginProbe
+	var f Flow
+	var prepared atomic.Bool
+	hooks := p.hooks(`sleep 0.2; printf "https://example.com/auth\n"; IFS= read -r _`)
+	hooks.Prepare = func(context.Context) (string, error) { prepared.Store(true); return "acct-b", nil }
+	started := make(chan error, 1)
+	go func() {
+		_, err := f.Start(context.Background(), hooks, Timeouts{URLWait: 5 * time.Second, Life: time.Minute})
+		started <- err
+	}()
+	waitUntil(t, "开始登录", prepared.Load)
+	var abortsSeen int32 = -1
+	f.Exclusive(func() { abortsSeen = p.aborts.Load() })
+	if err := <-started; err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if abortsSeen != 1 {
+		t.Fatalf("fn 跑时中止了 %d 次，want 1（先等开始登录拿到网址再结束它）", abortsSeen)
+	}
+	if f.Active() {
+		t.Fatal("Exclusive 之后不该还有在等的登录")
+	}
+}
+
 // 「取消登录」只结束正在等授权码的登录、立即返回，不等已经在保存的上一个登录收尾。
 func TestFlowStopDoesNotWaitForFinish(t *testing.T) {
 	var f Flow

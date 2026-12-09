@@ -142,8 +142,14 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 	if strings.ContainsAny(apiKey, "\r\n") {
 		return nil, locales.Err("errLoginRejected")
 	}
-	// 等上一个登录收尾做完再动账号状态，免得与它的 Finish、OnAbort 交错。
-	f.flow.Cancel()
+	var out map[string]string
+	var err error
+	// 和网页登录排同一个队：等上一个登录收尾做完再动账号状态，免得与它的 Finish、OnAbort 交错。
+	f.flow.Exclusive(func() { out, err = f.loginAPIKey(ctx, h, apiKey) })
+	return out, err
+}
+
+func (f *LoginFlow) loginAPIKey(ctx context.Context, h *Host, apiKey string) (map[string]string, error) {
 	before, _, _ := CurrentAccount(h.Home)
 	name, err := h.PrepareLogin(ctx)
 	if err != nil {
@@ -155,11 +161,13 @@ func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (m
 	cmd.Stdin = strings.NewReader(apiKey + "\n")
 	if err := cmd.Run(); err != nil {
 		h.RestorePendingLogin()
+		f.flow.Aborted()
 		return nil, locales.Err("errLoginRejected")
 	}
 	saved, err := h.FinishLogin(ctx, name)
 	if err != nil {
 		h.RestorePendingLogin()
+		f.flow.Aborted()
 		return nil, err
 	}
 	f.flow.Record(saved, before)

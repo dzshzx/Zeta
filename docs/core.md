@@ -226,7 +226,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 三条路进来的数（`accounts.QuotaStore` 与 `slotstore.QuotaStore` 的 `Event`、`Usage`）也都交给 `helper/reading` 包，在进程内记进那台主机上的数据目录（`~/.local/share/agent-usage`，按工具与账号分文件，读数有变化才追加一行）：`zeta-helper usage`（`helper/usagestats`）统计各工具与各账号的用量和订阅等值美元，靠这些带精度步长的读数估算周期总额度。记不下只写日志，不影响这边的额度。
 
-要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude`、`agy` 与 `codex` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy"|"codex","snapshot":…,"relay":…,"loginEnded":…,"login":…}`（同 `quota.get` 的结果，另带 `login`），之后这个核心存了新的数、换了号或登录收尾记下了新号时，推的内容（存着的额度连同 `updatedAt`、`login`）和上次推的不一样就再推一行。`login` 是这个核心里这种工具最近一次收尾记下了新号的登录 `{id, name}`（`id` 同 `accounts.login_start` 结果里的 `id`），还没有过时省略：登录命令自己完成了登录（浏览器把回调直接送到了主机上的登录命令）时，客户端靠它得知，不必等用户贴码；旧核心不给 `id`，客户端照旧等用户贴码。别的包的核心、终端里的 `zeta-helper switch` 改的推不到，只读一次的用 `quota.get`。
+要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude`、`agy` 与 `codex` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy"|"codex","snapshot":…,"relay":…,"loginEnded":…,"login":…}`（同 `quota.get` 的结果，另带 `login`），之后这个核心存了新的数、换了号、登录收尾记下了新号或登录中止恢复了原来的号时，推的内容（存着的额度连同 `updatedAt`、`login`）和上次推的不一样就再推一行。`login` 是这个核心里这种工具最近一次收尾记下了新号的登录 `{id, name}`（`id` 同 `accounts.login_start` 结果里的 `id`），还没有过时省略：登录命令自己完成了登录（浏览器把回调直接送到了主机上的登录命令）时，客户端靠它得知，不必等用户贴码；旧核心不给 `id`，客户端照旧等用户贴码。别的包的核心、终端里的 `zeta-helper switch` 改的推不到，只读一次的用 `quota.get`。
 
 | 方法 | 参数 | 做什么 |
 |---|---|---|
