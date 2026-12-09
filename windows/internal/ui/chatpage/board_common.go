@@ -9,48 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type boardTab struct {
-	label  string
-	active bool
-	click  func()
-}
-
-func boardTabBar(c *ui.Context, tabs ...boardTab) {
-	k := widget.Of(c)
-	ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(0, 16).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider).Children(func() {
-			ui.Row(c).Gap(20).AlignItems(ui.Center).Children(func() {
-				for _, t := range tabs {
-					boardTabButton(c, t.label, t.active, t.click)
-				}
-			})
-			ui.Spacer(c)
-			ui.Text(c, locales.SwarmEscBack()).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).Shrink(0)
-		})
-	})
-}
-
-func boardTabButton(c *ui.Context, label string, active bool, onClick func()) {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c).Label(label).Padding(8, 2, 10, 2).Cursor(ui.CursorPointer)
-	ink := k.Secondary
-	weight := 0
-	if active {
-		ink = k.Text
-		weight = widget.Medium
-		b.BorderWidth(0, 0, 2, 0).BorderColor(k.Primary)
-	} else {
-		b.BorderWidth(0, 0, 2, 0).BorderColor(ui.Color{})
-		if b.Hovered() {
-			ink = k.Text
-		}
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyM).FontWeight(weight).TextColor(ink).SingleLine()
-	})
-	b.OnClick(onClick)
-}
-
 type boardAlertItem struct {
 	key      string
 	text     string

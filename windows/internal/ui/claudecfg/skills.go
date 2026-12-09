@@ -160,7 +160,7 @@ func (p *Page) syncedSkills(c *ui.Context) {
 		for _, sk := range s.data.Synced {
 			item(l, sk.Name, orNone(sk.Description), func() {
 				if !sk.Enabled {
-					ui.Text(c, locales.ClaudecfgSkillDisabled()).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Tertiary)
+					widget.Tag(c, locales.ClaudecfgSkillDisabled(), widget.StatusDisabled)
 				}
 			})
 		}

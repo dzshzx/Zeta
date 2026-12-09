@@ -405,7 +405,7 @@ func confirmTexts(cf *confirm) (title, summary, button string) {
 func changedFiles(c *ui.Context, ch *coreapi.CodeChanges, cwd string) {
 	k := widget.Of(c)
 	const most = 6
-	widget.Surface{Shape: widget.ShapeCard, Fill: k.DialogBlock}.Paint(ui.Column(c)).FillWidth().Margin(6, 0, 0, 0).Padding(8, 12).Gap(2).Children(func() {
+	widget.Surface{Shape: widget.ShapeCard, Fill: k.DialogBlock, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().Margin(6, 0, 0, 0).Padding(8, 12).Gap(2).Children(func() {
 		for i, f := range ch.Files {
 			if i == most {
 				ui.Text(c, locales.MessageMoreFiles(len(ch.Files)-most)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)

@@ -171,11 +171,7 @@ func agentCandidates(c *ui.Context, agents []string, target *string) {
 	ui.Row(c.Key("launch-agent-candidates")).FillWidth().Wrap().Gap(6).Children(func() {
 		for _, name := range agents {
 			active := cur == name
-			btn := widget.SmallButton(c.Key("agent:"+name), name)
-			if active {
-				btn = widget.SmallPrimaryButton(c.Key("agent:"+name), name)
-			}
-			btn.OnClick(func() {
+			widget.FilterChip(c.Key("agent:"+name), name, active).OnClick(func() {
 				if active {
 					*target = ""
 				} else {

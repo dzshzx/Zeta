@@ -40,8 +40,8 @@ type Colors struct {
 	// EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏已结束会话的行首图标色。
 	Text, Secondary, Tertiary, Quaternary, DisabledText, EndedText, EndedIcon ui.Color
 	// Primary 是主按钮、开着的开关和勾选标记的底色（浅色黑、深色白）；PrimaryText 是链接和进行中主题蓝；
-	// OnPrimary 是主按钮底上的反色字；OnDanger 是红底危险按钮上的字；Halftone 是主色淡底。
-	Primary, PrimaryText, OnPrimary, OnDanger, Halftone ui.Color
+	// OnPrimary 是主按钮底上的反色字；DangerFill 是实心危险按钮底色，OnDanger 是其上的反色字；Halftone 是主色淡底。
+	Primary, PrimaryText, OnPrimary, DangerFill, OnDanger, Halftone ui.Color
 	// Track 是关着的开关的轨道。
 	Track ui.Color
 	// Error 是出错的红，Warning 是要注意的黄，Success 是成功的绿。
@@ -50,8 +50,9 @@ type Colors struct {
 	Red, Orange, Yellow, Green, Blue, Cyan, Purple ui.Color
 	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）。
 	FindMatch, FindCurrent ui.Color
-	// Mask 是对话框后面的遮罩，Shadow 是浮起元素的阴影色，PanelShadow 是输入栏、上方条、确认卡的统一阴影色。
-	Mask, Shadow, PanelShadow ui.Color
+	// Mask 是对话框后面的遮罩，Shadow 是浮起元素/菜单/弹窗的阴影色，PanelShadow 是底部主底座的阴影色，
+	// ControlShadow 是开关/分段滑块的微阴影色，TooltipShadow 是悬停提示气泡的阴影色。
+	Mask, Shadow, PanelShadow, ControlShadow, TooltipShadow ui.Color
 	// PopupGlass 是菜单的底色（不透明）。
 	PopupGlass ui.Color
 }
@@ -86,8 +87,8 @@ var (
 		Divider:  argb(0x1A000000),
 
 		Text:         ui.Hex("#0D0D0D"),
-		Secondary:    ui.Hex("#5D5D5D"),
-		Tertiary:     ui.Hex("#8F8F8F"),
+		Secondary:    ui.Hex("#525252"),
+		Tertiary:     ui.Hex("#737373"),
 		Quaternary:   ui.Hex("#CDCDCD"),
 		DisabledText: ui.Hex("#9A9A9A"),
 		EndedText:    ui.Hex("#9A9A9A"),
@@ -96,17 +97,18 @@ var (
 		Primary:     ui.Hex("#0D0D0D"),
 		PrimaryText: ui.Hex("#0169CC"),
 		OnPrimary:   ui.Hex("#FFFFFF"),
+		DangerFill:  ui.Hex("#CC2925"),
 		OnDanger:    ui.Hex("#FFFFFF"),
 		Halftone:    argb(0x140D0D0D),
 		Track:       ui.Hex("#D4D4D4"),
 
-		Error:   ui.Hex("#FA423E"),
-		Warning: ui.Hex("#B25E00"),
-		Success: ui.Hex("#00A240"),
-		Red:     ui.Hex("#FA423E"),
+		Error:   ui.Hex("#CC2925"),
+		Warning: ui.Hex("#A35400"),
+		Success: ui.Hex("#007A30"),
+		Red:     ui.Hex("#CC2925"),
 		Orange:  ui.Hex("#E25507"),
 		Yellow:  ui.Hex("#FFC300"),
-		Green:   ui.Hex("#00A240"),
+		Green:   ui.Hex("#007A30"),
 		Blue:    ui.Hex("#0169CC"),
 		Cyan:    ui.Hex("#0091A8"),
 		Purple:  ui.Hex("#924FF7"),
@@ -114,9 +116,11 @@ var (
 		FindMatch:   ui.Hex("#FFC300").Alpha(0.30),
 		FindCurrent: ui.Hex("#FFC300").Alpha(0.75),
 
-		Mask:        argb(0x80000000),
-		Shadow:      ui.RGBA(0, 0, 0, 0.08),
-		PanelShadow: ui.RGBA(0, 0, 0, 0.045),
+		Mask:          argb(0x80000000),
+		Shadow:        ui.RGBA(0, 0, 0, 0.08),
+		PanelShadow:   ui.RGBA(0, 0, 0, 0.045),
+		ControlShadow: ui.RGBA(0, 0, 0, 0.12),
+		TooltipShadow: ui.RGBA(0, 0, 0, 0.20),
 
 		PopupGlass: ui.Hex("#FFFFFF"),
 	}
@@ -158,14 +162,15 @@ var (
 		Primary:     ui.Hex("#EDEDED"),
 		PrimaryText: ui.Hex("#339CFF"),
 		OnPrimary:   ui.Hex("#0D0D0D"),
+		DangerFill:  ui.Hex("#D9302C"),
 		OnDanger:    ui.Hex("#FFFFFF"),
 		Halftone:    argb(0x1AFFFFFF),
 		Track:       ui.Hex("#4A4A4A"),
 
-		Error:   ui.Hex("#FF6764"),
+		Error:   ui.Hex("#FF7370"),
 		Warning: ui.Hex("#E5A100"),
 		Success: ui.Hex("#40C977"),
-		Red:     ui.Hex("#FF6764"),
+		Red:     ui.Hex("#FF7370"),
 		Orange:  ui.Hex("#FF9E6C"),
 		Yellow:  ui.Hex("#FFD240"),
 		Green:   ui.Hex("#40C977"),
@@ -176,9 +181,11 @@ var (
 		FindMatch:   ui.Hex("#FFD240").Alpha(0.20),
 		FindCurrent: ui.Hex("#FFD240").Alpha(0.45),
 
-		Mask:        argb(0x80000000),
-		Shadow:      ui.RGBA(0, 0, 0, 0.4),
-		PanelShadow: ui.RGBA(0, 0, 0, 0.22),
+		Mask:          argb(0x80000000),
+		Shadow:        ui.RGBA(0, 0, 0, 0.38),
+		PanelShadow:   ui.RGBA(0, 0, 0, 0.22),
+		ControlShadow: ui.RGBA(0, 0, 0, 0.25),
+		TooltipShadow: ui.RGBA(0, 0, 0, 0.42),
 
 		PopupGlass: ui.Hex("#1E1E1E"),
 	}

@@ -386,7 +386,7 @@ func (p *Page) documentTitleActions(c *ui.Context) {
 	}
 	widget.CopyIconButton(c, &s.copiedAt, locales.ChatCopyAll(), s.draft, !s.loading && s.draft != "")
 	if s.doc.deletable {
-		widget.SmallDangerButton(c, locales.CommonDelete()).MinHeight(widget.ControlMD).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
+		widget.SmallDangerButton(c, locales.CommonDelete(), widget.ButtonHeight(widget.ControlMD)).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
 	}
 }
 

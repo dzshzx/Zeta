@@ -116,6 +116,7 @@ const (
 
 // frost 是遮罩的材质：底下的界面透过来、模糊，叠深色配色的窗口底色压暗，图和按钮在它上面看得清；
 // 浅色下压暗更多（0.72），避免白底透出过多让白色按钮难以辨认；半透明关着时是不透明的深色。
+// 这里作为看大图毛玻璃遮罩的最小封装保留按深浅色计算的 Window.Alpha，使半透明关闭时回退到不透明深色窗口底色（k.Mask 为纯黑，无法满足该视觉契约）。
 func (v *Viewer) frost(dark bool) widget.Frost {
 	alpha := float32(0.5)
 	if !dark {
@@ -153,7 +154,7 @@ func (v *Viewer) View(c *ui.Context) bool {
 	s.mime = v.from.exportable(s.key)
 	fit, at := v.place(c, s.bmp)
 	v.at = at
-	dark := c.Theme().Dark
+	dark := widget.Of(c).Dark
 	ui.Overlay(c, func() {
 		// 毛玻璃代替深色主题的底色铺满这一层（Themed 默认铺不透明的主题底色）；开合时连同按钮一起淡入淡出
 		page := ui.Themed(c, widget.Theme(true)).Material(v.frost(dark)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
@@ -339,7 +340,7 @@ func (v *Viewer) top(c *ui.Context) {
 	ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(widget.TitleBarHeight).Justify(ui.Center).AlignItems(ui.Center).
 		DragWindow().Children(func() {
 		if len(v.images) > 1 {
-			ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeHeadlineS).FontWeight(600).
+			ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeHeadlineS).FontWeight(widget.SemiBold).
 				TextColor(k.Text)
 		}
 	})
@@ -369,7 +370,7 @@ func (v *Viewer) bottom(c *ui.Context, s shot) {
 			if len(v.images) <= maxViewerDots {
 				ui.Row(c).Gap(6).Children(func() {
 					for i := range v.images {
-						dot := k.Text.Alpha(0.3)
+						dot := k.Quaternary
 						if i == v.index {
 							dot = k.Text
 						}

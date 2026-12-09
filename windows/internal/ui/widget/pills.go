@@ -52,8 +52,8 @@ func Tag(c *ui.Context, text string, tone StatusTone) ui.Element {
 // 非空时为 32px 高胶囊按钮；统一带 PanelShadow 以及悬停/按下态。
 func FloatingButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	k := Of(c)
-	b := ui.ButtonBase(c).Radius(RadiusPill).AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Shrink(0).Shadow(0, 2, 12, 0, k.PanelShadow)
+	b := FloatingShadow(ui.ButtonBase(c).Radius(RadiusPill).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Shrink(0), k)
 	if label == "" {
 		b.Size(32, 32)
 	} else {

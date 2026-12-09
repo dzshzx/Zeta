@@ -15,19 +15,7 @@ import (
 // 思考用 14 的次要文字色。每一帧跟着深浅色设一次。
 func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	k := widget.Of(c)
-	checkbox := k.Primary
-	if k.Dark {
-		// mygo markdown.View 的勾选框对勾固定画成白色，深色下 k.Primary（#EDEDED）会白底白勾不可见，改用中灰底保对比度。
-		checkbox = k.Quaternary
-	}
-	*answer = markdown.Theme{
-		FontSize: widget.SizeBodyXL, LineHeight: 25.0 / 16 / 1.17, CodeFont: widget.Mono, CodeLineHeight: 20.0 / 13 / 1.17,
-		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: 700,
-		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
-		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
-		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: widget.RadiusCard, CodeBlockPadding: 0.875,
-		Checkbox: checkbox,
-	}
+	*answer = widget.MarkdownBaseTheme(c, widget.SizeBodyXL)
 	*thinking = *answer
 	thinking.FontSize, thinking.Text, thinking.Strong = widget.SizeBodyM, k.Secondary, k.Secondary
 	thinking.CodeBlockPadding = 14.0 / widget.SizeBodyM

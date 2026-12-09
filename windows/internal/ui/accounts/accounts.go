@@ -268,16 +268,14 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 }
 
 func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severity, detail string) {
-	t := c.Theme()
 	k := widget.Of(c)
-	ink := k.Text.Alpha(0.88 * float32(k.Text.A) / 255)
 	ui.Column(c).FillWidth().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(ink).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(t, sev, ink)).SingleLine().Shrink(0)
+			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(k, sev, k.Text)).SingleLine().Shrink(0)
 		})
 		if used != nil {
-			widget.ProgressBar(c, float32(*used), Color(t, sev, k.Primary), label).Margin(5, 0, 0, 0)
+			widget.ProgressBar(c, float32(*used), Color(k, sev, k.Primary), label).Margin(5, 0, 0, 0)
 		}
 		if detail != "" {
 			note(c, detail).Margin(3, 0, 0, 0)
@@ -285,13 +283,16 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 	})
 }
 
-// Color 是紧张程度的颜色：紧张用 Danger，要注意用 Warning，平时用 normal。
-func Color(t *ui.Theme, sev coreapi.Severity, normal ui.Color) ui.Color {
+// Color 是紧张程度的颜色：紧张用 StatusError，要注意用 StatusWarning，平时用 normal（未传时用 StatusNeutral）。
+func Color(k *widget.Colors, sev coreapi.Severity, normal ui.Color) ui.Color {
 	switch sev {
 	case coreapi.SeverityCritical:
-		return t.Danger
+		return widget.StatusColor(k, widget.StatusError)
 	case coreapi.SeverityWarning:
-		return t.Warning
+		return widget.StatusColor(k, widget.StatusWarning)
 	}
-	return normal
+	if normal.A > 0 {
+		return normal
+	}
+	return widget.StatusColor(k, widget.StatusNeutral)
 }

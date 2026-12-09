@@ -163,10 +163,12 @@ func (a *Page) agentTreePage(c *ui.Context, p *chatPane, v *agentTreeView) {
 
 	nodeCount := max(headerBoard.TotalNodes, len(headerBoard.Nodes))
 	msgCount := max(board.TotalMessages, len(board.Messages))
-	boardTabBar(c,
-		boardTab{label: locales.AgentTreeTabOverview(nodeCount), active: v.tab == agentTreeTabOverview, click: func() { v.tab = agentTreeTabOverview }},
-		boardTab{label: locales.AgentTreeTabMessages(msgCount), active: v.tab == agentTreeTabMessages, click: func() { v.tab = agentTreeTabMessages }},
-	)
+	ui.Box(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Shrink(0).Children(func() {
+		widget.TabBar(c, v.tab, []widget.TabItem{
+			{Key: "overview", Label: locales.AgentTreeTabOverview(nodeCount)},
+			{Key: "messages", Label: locales.AgentTreeTabMessages(msgCount)},
+		}, func(i int) { v.tab = i })
+	})
 
 	if v.tab == agentTreeTabMessages {
 		a.agentTreeMessagesBody(c, p, v, board)

@@ -412,5 +412,17 @@ func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.El
 	return Surface{Shape: ShapeCard, Fill: fill, Edge: k.Divider}.Segment(first, last).Paint(e).Margin(0, 16).Clip()
 }
 
-// Shadow 是浮起元素的阴影：往下偏 3.2、模糊 16。
-func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 3.2, 16, 0, k.Shadow) }
+// Shadow 是浮起元素与弹出菜单的统一阴影：往下偏 4、模糊 16。
+func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 4, 16, 0, k.Shadow) }
+
+// DialogShadow 是居中模态对话框的深层阴影。
+func DialogShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 12, 48, 0, k.Shadow) }
+
+// ControlShadow 是开关、分段控件等小型滑块的轻阴影。
+func ControlShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 1, 2, 0, k.ControlShadow) }
+
+// TooltipShadow 是悬停提示气泡的阴影。
+func TooltipShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 2, 8, 0, k.TooltipShadow) }
+
+// FloatingShadow 是悬浮操作按钮的轻阴影。
+func FloatingShadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 2, 12, 0, k.PanelShadow) }

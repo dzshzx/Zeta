@@ -10,22 +10,36 @@ import (
 // 按钮是胶囊（照 ChatGPT）：主按钮黑底白字（深色里白底黑字），次按钮透明底一圈细边，危险操作红底白字。尺寸是桌面的：大的最少 32 高、字 14 Medium，
 // 小的最少 28 高、字 13 Medium；鼠标点，不按手指的触控尺寸放大。不能点时整个变淡。
 
+// ButtonOption 配置按钮的可选尺寸参数，消除各业务页对按钮链式覆写 .MinHeight 的散装写法。
+type ButtonOption func(*buttonConfig)
+
+type buttonConfig struct {
+	minHeight float32
+}
+
+// ButtonHeight 显式指定按钮最小高度（常用 ControlSM / ControlMD / ControlLG）。
+func ButtonHeight(h float32) ButtonOption {
+	return func(cfg *buttonConfig) { cfg.minHeight = h }
+}
+
 // PrimaryButton 是大号主按钮（对话框、确认卡的推荐操作）。
-func PrimaryButton(c *ui.Context, label string) ui.Element {
-	return button(c, label, kindPrimary, true)
+func PrimaryButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
+	return button(c, label, kindPrimary, true, opts...)
 }
 
 // SmallPrimaryButton 是小号主按钮（行里的「添加」「保存」这类）。
-func SmallPrimaryButton(c *ui.Context, label string) ui.Element {
-	return button(c, label, kindPrimary, false)
+func SmallPrimaryButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
+	return button(c, label, kindPrimary, false, opts...)
 }
 
 // SmallButton 是小号次按钮。
-func SmallButton(c *ui.Context, label string) ui.Element { return button(c, label, kindPlain, false) }
+func SmallButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
+	return button(c, label, kindPlain, false, opts...)
+}
 
 // SmallDangerButton 是小号的危险操作按钮：红字细边。
-func SmallDangerButton(c *ui.Context, label string) ui.Element {
-	return button(c, label, kindDanger, false)
+func SmallDangerButton(c *ui.Context, label string, opts ...ButtonOption) ui.Element {
+	return button(c, label, kindDanger, false, opts...)
 }
 
 type buttonKind int
@@ -48,17 +62,31 @@ func DialogButton(c *ui.Context, label string, style Style) ui.Element {
 	return button(c, label, kindPlain, true)
 }
 
-func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element {
+func button(c *ui.Context, label string, kind buttonKind, large bool, opts ...ButtonOption) ui.Element {
 	k := Of(c)
+	var cfg buttonConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
 	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（disabled 透明度 0.5）：调用方往往是建好按钮以后才设
 	// Disabled，这里建按钮时还看不出来
 	b := ui.ButtonBase(c).Label(label).Radius(RadiusPill).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	size := float32(SizeBodyS)
 	if large {
-		b.MinWidth(72).MinHeight(ControlMD).Padding(5, 16)
+		minH := ControlMD
+		if cfg.minHeight > 0 {
+			minH = cfg.minHeight
+		}
+		b.MinWidth(72).MinHeight(minH).Padding(5, 16)
 		size = SizeBodyM
 	} else {
-		b.MinWidth(48).MinHeight(ControlSM).Padding(4, 12)
+		minH := ControlSM
+		if cfg.minHeight > 0 {
+			minH = cfg.minHeight
+		}
+		b.MinWidth(48).MinHeight(minH).Padding(4, 12)
 	}
 	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
 	fill, text, edge := k.Button, k.Text, k.Divider
@@ -68,8 +96,8 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 		fill, text, edge = k.Primary, k.OnPrimary, ui.Color{}
 		mixTarget = k.OnPrimary
 	case kind == kindDialogDanger, kind == kindDanger && large:
-		fill, text, edge = k.Error, k.OnDanger, ui.Color{}
-		mixTarget = ui.RGB(0, 0, 0)
+		fill, text, edge = k.DangerFill, k.OnDanger, ui.Color{}
+		mixTarget = k.Mask
 	case kind == kindDanger:
 		text = k.Error
 	}
@@ -376,8 +404,7 @@ func Switch(c *ui.Context, on *bool) ui.Element {
 	s.Background(track)
 	x := s.AnimateTo("thumb", map[bool]float32{false: 3, true: 23}[*on], ui.Smooth)
 	s.Children(func() {
-		ui.Box(c).Absolute().Top(3).Left(x).Size(14, 14).Radius(7).Background(k.OnPrimary).
-			Shadow(0, 1.14, 2.29, 0, ui.RGBA(0, 0, 0, 0.1))
+		ControlShadow(ui.Box(c).Absolute().Top(3).Left(x).Size(14, 14).Radius(7).Background(k.OnPrimary), k)
 	})
 	return s
 }
@@ -528,7 +555,7 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 			var fill ui.Color
 			if i == *selected {
 				fill = selectedFill
-				s.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
+				ControlShadow(s, k)
 				color = k.Text
 			} else if !s.IsDisabled() && s.Hovered() {
 				color = k.Text
@@ -538,4 +565,68 @@ func Segmented(c *ui.Context, key, name string, selected *int, labels ...string)
 		}
 	})
 	return track.Changed()
+}
+
+// TabItem 是下划线选项卡的一页：标签与可选角标计数（≤0 不显示）。
+type TabItem struct {
+	Key   string
+	Label string
+	Count int
+}
+
+// TabBar 画统一的下划线选项卡条（看板、多页子视图共用）：底部分隔线 + 激活项 2px 主色下划线。
+func TabBar(c *ui.Context, active int, items []TabItem, onSelect func(int)) {
+	k := Of(c)
+	ui.Row(c).FillWidth().Padding(0, 20).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(k.Divider).Shrink(0).Children(func() {
+		for i, item := range items {
+			selected := i == active
+			key := item.Key
+			if key == "" {
+				key = item.Label
+			}
+			ink := k.Secondary
+			weight := 0
+			if selected {
+				ink = k.Text
+				weight = Medium
+			}
+			b := ui.ButtonBase(c.Key("tab/"+key)).Label(item.Label).Padding(10, 12).Gap(6).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).Shrink(0)
+			if selected {
+				b.BorderWidth(0, 0, 2, 0).BorderColor(k.Primary)
+			} else if b.Hovered() {
+				ink = k.Text
+			}
+			b.Children(func() {
+				ui.Text(c, item.Label).FontSize(SizeBodyS).FontWeight(weight).TextColor(ink).SingleLine()
+				if item.Count > 0 {
+					ui.Box(c).MinWidth(18).Height(18).Padding(0, 5).Radius(RadiusPill).Background(k.Chip).
+						Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, itoa(item.Count)).FontSize(SizeBodyXS).FontWeight(Medium).FontFeatures("tnum").
+							TextColor(k.Secondary).SingleLine()
+					})
+				}
+			})
+			idx := i
+			b.OnClick(func() {
+				if onSelect != nil {
+					onSelect(idx)
+				}
+			})
+		}
+	})
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
 }

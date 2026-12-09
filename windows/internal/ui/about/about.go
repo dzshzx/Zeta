@@ -124,13 +124,8 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 		if notes == "" {
 			notes = locales.AboutNoNotes()
 		}
-		k := widget.Of(c)
-		checkbox := k.Primary
-		if k.Dark {
-			checkbox = k.Quaternary
-		}
 		p.notesCtx = c
-		p.notesTheme = markdown.Theme{FontSize: widget.SizeBodyL, Text: k.Text, Muted: k.Tertiary, Strong: k.Text, Link: k.PrimaryText, Checkbox: checkbox}
+		p.notesTheme = widget.MarkdownBaseTheme(c, widget.SizeBodyL)
 		p.notes.Theme = &p.notesTheme
 		if p.notes.LinkMenu == nil {
 			p.notes.LinkMenu = chatview.MarkdownLinkMenu(&p.notesCtx)

@@ -66,7 +66,7 @@ func TestSpecimenPreviews(t *testing.T) {
 type specimenState struct {
 	swOn, swOff   bool
 	showPass      bool
-	seg, sel      int
+	seg, sel, tab int
 	input, search string
 	path, secret  string
 	copiedAt      time.Time
@@ -81,9 +81,9 @@ func runSpecimen(t *testing.T, dir, name string, dark bool) {
 		secret: "example-secret-value",
 	}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
-		c.SetTheme(widget.Theme(c.Theme().Dark))
+		c.SetTheme(widget.Theme(widget.SystemDark(c)))
 		renderSpecimenPage(c, st)
-	}, 900, 1560, ui.TesterOptions{Dark: dark})
+	}, 900, 1860, ui.TesterOptions{Dark: dark})
 	tt.Frame()
 	if dir == "" {
 		return
@@ -110,6 +110,7 @@ func renderSpecimenPage(c *ui.Context, st *specimenState) {
 			specimenSection(c, "Pills & Progress", func() { specimenPillsAndProgress(c) })
 			specimenSection(c, "Notices", func() { specimenNotices(c) })
 			specimenSection(c, "Controls & Inputs", func() { specimenControls(c, st) })
+			specimenSection(c, "Tabs, Dock & DialogList", func() { specimenTabsAndDock(c, st) })
 			specimenSection(c, "Forms & States", func() { specimenFormsAndStates(c, st) })
 		})
 	})
@@ -132,6 +133,7 @@ func specimenButtons(c *ui.Context, st *specimenState) {
 		widget.PrimaryButton(c, "Disabled").Disabled(true)
 		widget.SmallPrimaryButton(c, "Small Primary")
 		widget.SmallButton(c, "Small")
+		widget.SmallButton(c, "Small MD", widget.ButtonHeight(widget.ControlMD))
 		widget.SmallDangerButton(c, "Small Danger")
 		widget.CopyButton(c, &st.copiedAt, "Copy", "sample", true)
 		widget.SendButton(c, "Send", true)
@@ -153,6 +155,8 @@ func specimenPillsAndProgress(c *ui.Context) {
 		widget.FloatingButton(c, widget.IconArrowDown, "Latest")
 		widget.FoldChevron(c, false, 16)
 		widget.FoldChevron(c, true, 16)
+		widget.ExpandChevron(c, false, 16)
+		widget.ExpandChevron(c, true, 16)
 	})
 	widget.ProgressBar(c, 0.65, k.PrimaryText, "Upload progress")
 }
@@ -211,6 +215,33 @@ func specimenControls(c *ui.Context, st *specimenState) {
 	})
 	widget.InputWithEnd(c, "path", &st.path, "Path", "Path", true, func() {
 		widget.FlatButton(c, widget.IconForward, "Go", widget.FlatSM, widget.FlatIconSM)
+	})
+}
+
+func specimenTabsAndDock(c *ui.Context, st *specimenState) {
+	k := widget.Of(c)
+	widget.TabBar(c, st.tab, []widget.TabItem{
+		{Key: "overview", Label: "Overview", Count: 3},
+		{Key: "logs", Label: "Logs"},
+	}, func(i int) { st.tab = i })
+	widget.DialogList(c, func() {
+		ui.Row(c).FillWidth().Padding(8, 12).Children(func() {
+			ui.Text(c, "DialogList item 1").FontSize(widget.SizeBodyM).TextColor(k.Text)
+		})
+		ui.Box(c).FillWidth().Height(1).Background(k.Divider)
+		ui.Row(c).FillWidth().Padding(8, 12).Children(func() {
+			ui.Text(c, "DialogList item 2").FontSize(widget.SizeBodyM).TextColor(k.Secondary)
+		})
+	})
+	ui.Column(c).FillWidth().Gap(0).Children(func() {
+		widget.DockTray(c, func() {
+			ui.Row(c).FillWidth().MinHeight(widget.DockRowHeight).Padding(0, 14).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "DockTray attached row").FontSize(widget.SizeBodyS).TextColor(k.Text)
+			})
+		})
+		widget.DockShadow(widget.DockSurface(k).Paint(ui.Box(c)).FillWidth().Padding(14).Children(func() {
+			ui.Text(c, "DockSurface primary base").FontSize(widget.SizeBodyM).TextColor(k.Secondary)
+		}), k)
 	})
 }
 

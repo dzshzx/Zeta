@@ -55,9 +55,7 @@ func ChoiceWithBadge(c *ui.Context, title, summary, badge string, mark Mark, on 
 			if badge != "" {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text)
-					Surface{Shape: ShapeMicro, Fill: k.Hover}.Paint(ui.Box(c)).Padding(1, 6).Shrink(0).Children(func() {
-						ui.Text(c, badge).FontSize(SizeBodyXS).TextColor(k.Secondary)
-					})
+					Tag(c, badge, StatusNeutral)
 				})
 			} else {
 				ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text)
@@ -107,7 +105,6 @@ func switchLook(c *ui.Context, on bool) {
 		track, left = k.Primary, 23
 	}
 	ui.Box(c).Size(40, 20).Radius(10).Shrink(0).Background(track).Children(func() {
-		ui.Box(c).Absolute().Top(3).Left(left).Size(14, 14).Radius(7).Background(k.OnPrimary).
-			Shadow(0, 1.14, 2.29, 0, ui.RGBA(0, 0, 0, 0.1))
+		ControlShadow(ui.Box(c).Absolute().Top(3).Left(left).Size(14, 14).Radius(7).Background(k.OnPrimary), k)
 	})
 }
