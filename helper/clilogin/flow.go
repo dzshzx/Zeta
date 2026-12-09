@@ -106,7 +106,6 @@ type loginRun struct {
 	done       chan struct{}
 	life       *time.Timer
 	abortOnce  sync.Once
-	stopped    atomic.Bool   // 被取消、超时或转交授权码失败而结束，不是登录进程自己退出
 	settled    chan struct{} // 收尾做完后关闭，之后 saved、err 可读
 	saved      string
 	err        error
@@ -163,20 +162,20 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 
 // watch 等登录进程退出后收尾：进程以 0 退出就调 Finish 保存新账号，否则中止。
 // 不论是用户贴回授权码后退出，还是浏览器把回调直接送到登录进程、进程自己完成登录退出，都走这里。
+// run 已不是当前登录说明它是被 stop 结束的（取消、超时、转交失败）。
 func (f *Flow) watch(run *loginRun) {
 	<-run.done
 	f.mu.Lock()
-	if f.cur == run {
+	stopped := f.cur != run
+	if !stopped {
 		f.cur = nil
 		f.last = run
 	}
 	f.mu.Unlock()
-	if run.life != nil {
-		run.life.Stop()
-	}
+	run.life.Stop()
 	defer close(run.settled)
 	switch {
-	case run.stopped.Load():
+	case stopped:
 		run.err = Problem{CodeNoLogin, locales.Err("errLoginEnded")}
 	case run.cmd.ProcessState == nil || run.cmd.ProcessState.ExitCode() != 0:
 		run.err = run.failure(locales.Err("errLoginFailed"))
@@ -198,7 +197,7 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 	f.last = nil
 	f.mu.Unlock()
 	if run == nil {
-		return f.lastResult(ctx, last)
+		return lastResult(ctx, last)
 	}
 	code = strings.TrimSpace(code)
 	if run.hooks.ValidateCode != nil {
@@ -214,11 +213,9 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 		if errors.As(err, &p) {
 			return nil, p
 		}
-		// 转交失败可能是登录进程刚自己完成登录退出了（回调服务已关）：稍等它收尾，等到就答收尾的结果。
-		select {
-		case <-run.settled:
+		// 转交失败可能是登录进程刚自己完成登录退出了（回调服务已关）：它退出了就等收尾、答收尾的结果。
+		if run.exitsWithin(run.timeouts.ComplaintSettle) {
 			return run.result()
-		case <-time.After(run.timeouts.ComplaintSettle):
 		}
 		f.stop(run)
 		return nil, Problem{CodeNoLogin, locales.Err("errLoginExited")}
@@ -233,8 +230,8 @@ func (f *Flow) Submit(ctx context.Context, code string) (map[string]string, erro
 	return res, err
 }
 
-// lastResult 答已经自己结束了的上一个登录：成功时返回它保存的账号名，否则说没有在等的登录。
-func (f *Flow) lastResult(ctx context.Context, last *loginRun) (map[string]string, error) {
+// lastResult 答已经自己结束了的上一个登录：收尾的结果原样答（成功时是保存的账号名），没有时说没有在等的登录。
+func lastResult(ctx context.Context, last *loginRun) (map[string]string, error) {
 	if last == nil {
 		return nil, Problem{CodeNoLogin, locales.Err("errLoginEnded")}
 	}
@@ -243,34 +240,40 @@ func (f *Flow) lastResult(ctx context.Context, last *loginRun) (map[string]strin
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	if last.err != nil {
-		return nil, Problem{CodeNoLogin, locales.Err("errLoginEnded")}
-	}
 	return last.result()
 }
 
+// result 等收尾做完后答它的结果。
 func (r *loginRun) result() (map[string]string, error) {
+	<-r.settled
 	if r.err != nil {
 		return nil, r.err
 	}
 	return map[string]string{"name": r.saved}, nil
 }
 
+// exitsWithin 判断登录进程是否在 d 之内退出。只看进程是否退出，不看收尾（Finish）要多久。
+func (r *loginRun) exitsWithin(d time.Duration) bool {
+	select {
+	case <-r.done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
 func (f *Flow) waitResult(run *loginRun) (map[string]string, error) {
 	select {
-	case <-run.settled:
+	case <-run.done:
 	case line := <-run.complaints:
 		// 授权码不对时进程也可能先写 stderr 再立刻退出：稍等片刻，还活着才表示在等改过的码。
-		select {
-		case <-run.settled:
-		case <-time.After(run.timeouts.ComplaintSettle):
+		if !run.exitsWithin(run.timeouts.ComplaintSettle) {
 			return nil, Problem{CodeIncomplete, run.explain(line)}
 		}
 	case <-time.After(run.timeouts.CodeWait):
 		if f.stop(run) {
 			return nil, locales.Err("errLoginCodeTimeout")
 		}
-		<-run.settled
 	}
 	return run.result()
 }
@@ -288,21 +291,17 @@ func (f *Flow) Cancel() {
 	}
 }
 
-// stop 在 run 仍是当前登录时结束它（取消、超时、转交失败）：标记为被结束、杀掉登录进程并中止，返回是否由这次结束。
-// 登录进程已经自己退出、交给 watch 收尾的不再动。
+// stop 在 run 仍是当前登录时结束它（取消、超时、转交失败）：杀掉登录进程并中止，返回是否由这次结束。
+// 登录进程已经自己退出、交给 watch 收尾的不再动；计时器由 watch 在进程退出后停掉。
 func (f *Flow) stop(run *loginRun) bool {
 	f.mu.Lock()
 	wasCur := f.cur == run
 	if wasCur {
 		f.cur = nil
-		run.stopped.Store(true)
 	}
 	f.mu.Unlock()
 	if !wasCur {
 		return false
-	}
-	if run.life != nil {
-		run.life.Stop()
 	}
 	run.kill()
 	run.abort()
