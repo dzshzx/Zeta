@@ -315,3 +315,29 @@ func TestFlowResultAnsweredOnce(t *testing.T) {
 		t.Fatalf("ok=%d noLogin=%d, want 1 and 1", ok, noLogin)
 	}
 }
+
+// 两个 Start 同时来：一个接一个做，后一个结束前一个（OnAbort 一次），最后只剩一个在等授权码的登录。
+func TestFlowConcurrentStartsSerialize(t *testing.T) {
+	var aborts, prepares atomic.Int32
+	var f Flow
+	defer f.Cancel()
+	hooks := Hooks{
+		Prepare: func(context.Context) (string, error) { prepares.Add(1); return "acct-b", nil },
+		Command: func() *exec.Cmd {
+			return exec.Command("bash", "-c", `printf "https://example.com/auth\n"; IFS= read -r _`)
+		},
+		OnAbort: func() { aborts.Add(1) },
+	}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if _, err := f.Start(context.Background(), hooks, Timeouts{URLWait: 5 * time.Second, Life: time.Minute}); err != nil {
+				t.Errorf("Start: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if prepares.Load() != 2 || aborts.Load() != 1 || !f.Active() {
+		t.Fatalf("prepares=%d aborts=%d active=%v, want 2, 1, true", prepares.Load(), aborts.Load(), f.Active())
+	}
+}
