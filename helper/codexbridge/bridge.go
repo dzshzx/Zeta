@@ -71,12 +71,15 @@ type bridge struct {
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
-	models           json.RawMessage
-	windowSize       int64
-	contextTokens    int64
-	lastUsage        *tokenBreakdown
-	totalUsage       *tokenBreakdown
-	deniedTools      []string
+	// approvalsReviewer 是启动时从 Codex 生效配置读到的 approvals_reviewer，没设时为空（见 loadApprovalsReviewer）。
+	// 只在 start 里写一次，之后只读。
+	approvalsReviewer string
+	models            json.RawMessage
+	windowSize        int64
+	contextTokens     int64
+	lastUsage         *tokenBreakdown
+	totalUsage        *tokenBreakdown
+	deniedTools       []string
 
 	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
@@ -162,7 +165,7 @@ func (b *bridge) start() error {
 		return fmt.Errorf("codex initialize: %w", err)
 	}
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		b.loadModels()
@@ -170,6 +173,10 @@ func (b *bridge) start() error {
 	go func() {
 		defer wg.Done()
 		b.loadSkills()
+	}()
+	go func() {
+		defer wg.Done()
+		b.loadApprovalsReviewer()
 	}()
 	wg.Wait()
 	return nil
@@ -347,9 +354,10 @@ func (b *bridge) ensureThread() error {
 
 func (b *bridge) threadOpenRequest(resume string, fork bool, model, mode string) (string, map[string]any) {
 	params := map[string]any{
-		"cwd":            b.opts.Cwd,
-		"approvalPolicy": threadApprovalPolicy(mode),
-		"sandbox":        threadSandboxMode(mode, b.opts.Sandbox),
+		"cwd":               b.opts.Cwd,
+		"approvalPolicy":    threadApprovalPolicy(mode),
+		"approvalsReviewer": b.threadApprovalsReviewer(),
+		"sandbox":           threadSandboxMode(mode, b.opts.Sandbox),
 	}
 	if model != "" && model != "default" {
 		params["model"] = model
@@ -842,10 +850,11 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		inputs := b.buildUserInputs(t.q.blocks, notes)
 		pol := buildTurnPolicy(mode, b.opts.Cwd, b.opts.ExtraDirs, model, effort, b.opts.SystemPrompt, b.opts.Sandbox)
 		params := map[string]any{
-			"threadId":       sid,
-			"input":          inputs,
-			"approvalPolicy": pol.approvalPolicy,
-			"sandboxPolicy":  pol.sandboxPolicy,
+			"threadId":          sid,
+			"input":             inputs,
+			"approvalPolicy":    pol.approvalPolicy,
+			"approvalsReviewer": b.threadApprovalsReviewer(),
+			"sandboxPolicy":     pol.sandboxPolicy,
 		}
 		if model != "" && model != "default" {
 			params["model"] = model
