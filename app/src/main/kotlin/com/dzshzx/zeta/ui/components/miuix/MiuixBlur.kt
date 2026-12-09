@@ -69,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -94,6 +95,7 @@ class PageLayerBackdrop
 internal constructor(
     internal val graphicsLayer: GraphicsLayer,
     initialBackgroundColor: Color = Color.Unspecified,
+    private val parent: PageLayerBackdrop? = null,
 ) : Backdrop {
     override val isCoordinatesDependent: Boolean = true
 
@@ -149,6 +151,10 @@ internal constructor(
         recordedSize = size
         recordedBackgroundColor = background
         recordCount++
+        // 子背景重录代表子区域发生真实视觉更新；若外层整窗背景正处于冻结态，同步使其失效以保证整屏弹层采到最新画面
+        if (hasRecorded && parent != null && parent.isFrozen && parent.hasRecorded) {
+            parent.invalidateRecording()
+        }
     }
 
     internal fun invalidateRecording() {
@@ -578,13 +584,14 @@ fun GlassActionPillGroup(
  * ```
  */
 @Composable
-fun rememberPageBackdrop(): PageLayerBackdrop? {
+fun rememberPageBackdrop(parent: PageLayerBackdrop? = null): PageLayerBackdrop? {
     if (!LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported()) return null
     val background = MiuixTheme.colorScheme.surface
     // 复用 Miuix 的 rememberLayerBackdrop 获取 GraphicsLayer：在需要恢复重建图形资源的设备上，
     // Miuix 会在恢复后返回新 LayerBackdrop 实例，以它为 key 重建 PageLayerBackdrop 自动拿到新图层并强制重录。
     val backing = rememberLayerBackdrop(backgroundColor = background)
-    val pageBackdrop = remember(backing) { PageLayerBackdrop(backing.graphicsLayer, background) }
+    val pageBackdrop =
+        remember(backing, parent) { PageLayerBackdrop(backing.graphicsLayer, background, parent) }
     SideEffect {
         if (pageBackdrop.backgroundColor != background) {
             pageBackdrop.backgroundColor = background
@@ -631,7 +638,13 @@ private class PageBlurSourceNode(
     private var lastSize: IntSize = IntSize.Zero
     private var observedLifecycle: Lifecycle? = null
     private var paused: Boolean = false
-    private val requestDraw: () -> Unit = { if (isAttached) invalidateDraw() }
+    private var drawing: Boolean = false
+    private var pendingRedraw: Boolean = false
+    private val requestDraw: () -> Unit = {
+        if (isAttached) {
+            if (drawing) pendingRedraw = true else invalidateDraw()
+        }
+    }
 
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         when (event) {
@@ -680,6 +693,20 @@ private class PageBlurSourceNode(
     }
 
     override fun ContentDrawScope.draw() {
+        drawing = true
+        pendingRedraw = false
+        try {
+            drawOrRecord()
+        } finally {
+            drawing = false
+            if (pendingRedraw && isAttached) {
+                pendingRedraw = false
+                coroutineScope.launch { if (isAttached) invalidateDraw() }
+            }
+        }
+    }
+
+    private fun ContentDrawScope.drawOrRecord() {
         val bg = backdrop.backgroundColor
         val intSize = size.toIntSize()
         if (intSize.width <= 0 || intSize.height <= 0) {
@@ -694,7 +721,7 @@ private class PageBlurSourceNode(
         backdrop.graphicsLayer.record {
             drawContext.density = density
             if (bg.isSpecified) drawRect(bg)
-            this@draw.drawContent()
+            this@drawOrRecord.drawContent()
         }
         backdrop.markRecorded(intSize, bg)
         drawLayer(backdrop.graphicsLayer)
@@ -722,6 +749,8 @@ private class PageBlurSourceNode(
         observedLifecycle?.removeObserver(lifecycleObserver)
         observedLifecycle = null
         paused = false
+        drawing = false
+        pendingRedraw = false
         if (backdrop.layerCoordinates === coordinates) backdrop.layerCoordinates = null
         backdrop.unregisterSource(requestDraw)
         coordinates = null

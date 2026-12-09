@@ -68,9 +68,10 @@ fun MiuixPageScaffold(
     topBarBottomContent: @Composable () -> Unit = {},
     bottomBar: (@Composable () -> Unit)? = null,
     isContentScrolled: Boolean = false,
+    pageBackdrop: PageLayerBackdrop? = rememberPageBackdrop(),
+    blurFrozen: Boolean = false,
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
-    val pageBackdrop = rememberPageBackdrop()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
     // 键盘弹出时页面已经让到键盘上面，导航栏在键盘后面，底部不再留导航栏的高度
@@ -100,7 +101,7 @@ fun MiuixPageScaffold(
         },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop)) {
+        Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop, frozen = blurFrozen)) {
             WidePageContent { sidePadding ->
                 val top = innerPadding.calculateTopPadding() + 12.dp
                 val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)
@@ -138,20 +139,35 @@ fun MiuixPage(
 ) {
     // 玻璃顶栏照列表实际的位置显出
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val pageBackdrop = rememberPageBackdrop()
+    val interaction = remember { BlurInteractionTracker() }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val blurFrozen =
+        rememberLazyListBlurFrozen(
+            backdrop = pageBackdrop,
+            listState = listState,
+            interaction = interaction,
+            extraKey = { windowFocused },
+        )
     MiuixPageScaffold(
         title = title,
-        modifier = modifier,
+        modifier = modifier.trackBlurInteraction(interaction),
         onBack = onBack,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
         bottomBar = bottomBar,
         isContentScrolled = scrolled,
+        pageBackdrop = pageBackdrop,
+        blurFrozen = blurFrozen,
     ) { scope ->
         KeepTopOnPrepend(listState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.miuixPageScroll().then(listModifier),
+                modifier =
+                    Modifier.miuixPageScroll()
+                        .invalidateBackdropOnLayoutChange(pageBackdrop, listState)
+                        .then(listModifier),
                 contentPadding = scope.contentPadding,
             ) {
                 content()

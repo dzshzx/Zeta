@@ -47,11 +47,15 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
+import com.dzshzx.zeta.ui.components.miuix.BlurInteractionTracker
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.trackBlurInteraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -212,7 +216,9 @@ fun SessionPane(
             actions = actions,
         )
 
-    val paneBackdrop = rememberPageBackdrop()
+    val parentBackdrop = LocalPageBackdrop.current as? PageLayerBackdrop
+    val paneBackdrop = rememberPageBackdrop(parent = parentBackdrop)
+    val interaction = remember { BlurInteractionTracker() }
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var footerHeightPx by remember { mutableIntStateOf(0) }
@@ -232,9 +238,10 @@ fun SessionPane(
     val isTopScrolled = remember(topScrolled) { { topScrolled.value } }
 
     CompositionLocalProvider(LocalHostName provides rowHostName(deviceSettings)) {
-        Box(modifier = modifier.width(width).fillMaxSize()) {
+        Box(modifier = modifier.width(width).fillMaxSize().trackBlurInteraction(interaction)) {
             PaneListLayer(
                 activeBackdrop = paneBackdrop.takeIf { revealed },
+                interaction = interaction,
                 fadeColor = fadeColor,
                 sessionList = sessionList,
                 listState = listState,
