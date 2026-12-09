@@ -172,6 +172,38 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 	}
 }
 
+// Antigravity CLI 1.5.27 起模型可以有 -none 变体（--effort none）：目录认得它，排在 low 前。
+func TestModelCatalogNoneEffortVariant(t *testing.T) {
+	cat := BuildModelCatalog([]BaseModelInput{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}, []ModelVariant{
+		{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+		{ID: "gemini-4-neon-none", DisplayName: "Gemini 4 Neon (None)"},
+		{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+	}, "gemini-4-neon", "none")
+	want := []string{"none", "low", "high"}
+	if levels, ok := cat.EffortLevels("gemini-4-neon"); !ok || !slices.Equal(levels, want) {
+		t.Errorf("EffortLevels(gemini-4-neon) = (%v, %v), want (%v, true)", levels, ok, want)
+	}
+	bm, ok := cat.FindBase("gemini-4-neon")
+	if !ok || !slices.Equal(bm.SupportedEffortLevels, want) || bm.DefaultEffort != "none" {
+		t.Errorf("FindBase(gemini-4-neon) = (%+v, %v)", bm, ok)
+	}
+	if base, lv, known := cat.ResolveSetting("Gemini 4 Neon (None)"); !known || base != "gemini-4-neon" || lv != "none" {
+		t.Errorf("ResolveSetting(None) = (%q, %q, %v)", base, lv, known)
+	}
+	if label, lv, ok := cat.SettingLabel("gemini-4-neon", "none"); !ok || label != "Gemini 4 Neon (None)" || lv != "none" {
+		t.Errorf("SettingLabel(none) = (%q, %q, %v)", label, lv, ok)
+	}
+
+	// 兜底归并（无 configOptions）时也按 none 变体拆档位
+	inferred := BuildModelCatalog(nil, []ModelVariant{
+		{ID: "future-pro-none", DisplayName: "Future Pro (None)"},
+		{ID: "future-pro-high", DisplayName: "Future Pro (High)"},
+	}, "", "")
+	if bm, ok := inferred.FindBase("future-pro"); !ok || bm.DisplayName != "Future Pro" || !slices.Equal(bm.SupportedEffortLevels, []string{"none", "high"}) {
+		t.Errorf("FindBase(future-pro) = (%+v, %v)", bm, ok)
+	}
+}
+
 func TestModelCatalogDiskCache(t *testing.T) {
 	home := t.TempDir()
 	cat := loadTestCatalog(t)

@@ -401,8 +401,13 @@ class AgySupportTest {
     }
 
     @Test
-    fun effortIncludesXhighAndConfigModelsPreservesAgyFullIds() {
+    fun effortIncludesXhighAndNoneAndConfigModelsPreservesAgyFullIds() {
         assertTrue(EffortLevels.any { it.first == "xhigh" })
+        // Antigravity CLI 1.5.27 起有 --effort none，模型声明了就认得，排在 low 前
+        assertEquals(
+            listOf("none", "low"),
+            filterEffortLevels(listOf("low", "none")).map { it.first },
+        )
         val decoded =
             com.dzshzx.zeta.core.hub.HubConfigDecoder.decodeModels(
                 Json.parseToJsonElement(

@@ -217,8 +217,9 @@ class ClaudeAgentsScreenTest : ShotTest() {
         compose.onNodeWithText(Strings.setupAgentsEffort()).performClick()
         compose.waitForIdle()
 
-        // Codex 为 per_model（caps.effortLevels 为空），回退完整 6 档含极致
+        // Codex 为 per_model（caps.effortLevels 为空），回退完整 6 档含极致，不含不思考
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()
+        compose.onAllNodes(hasText(effortLabel("none")!!)).assertCountEquals(0)
     }
 
     @Test

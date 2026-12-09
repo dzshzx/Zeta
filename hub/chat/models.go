@@ -12,16 +12,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// EffortLevels 是对话与配置页共用的全部思考强度档位（含 Antigravity CLI 的 xhigh 与 Codex 的 ultra），清单本身在 sessionproto。
-var EffortLevels = sessionproto.KnownEffortLevels
-
 // harnessInfo 是工具 name 编进去的描述（hub/chat 不分设备，同 PermissionModesFor）。
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
 
 // supportsEffort 报告工具描述 info 下的模型 model 支不支持思考强度档位 level：Orchestrator 预设不支持；描述按模型 ID 限定了档位
 // （ModelEfforts）的只认那几档（空 Match 作该工具的兜底档位）；固定分档工具（EffortFixed）只认 Caps.EffortLevels。
 func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
-	if !slices.Contains(EffortLevels, level) || IsOrchestratorModel(model) {
+	if !slices.Contains(sessionproto.KnownEffortLevels, level) || IsOrchestratorModel(model) {
 		return false
 	}
 	if info.Caps.Effort == "" {
@@ -54,13 +51,13 @@ func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
 	return out
 }
 
-// NormalizeEffortLevels 按标准思考强度顺序（EffortLevels）过滤并排序允许的档位；无有效档位时返回 nil。
+// NormalizeEffortLevels 按认得的思考强度顺序（sessionproto.KnownEffortLevels）过滤并排序允许的档位；无有效档位时返回 nil。
 func NormalizeEffortLevels(allowed []string) []string {
 	if len(allowed) == 0 {
 		return nil
 	}
 	out := make([]string, 0, len(allowed))
-	for _, lv := range EffortLevels {
+	for _, lv := range sessionproto.KnownEffortLevels {
 		if slices.Contains(allowed, lv) {
 			out = append(out, lv)
 		}
@@ -71,13 +68,14 @@ func NormalizeEffortLevels(allowed []string) []string {
 	return out
 }
 
-// FallbackEffortLevels 返回工具描述 info 下模型 model 未显式声明档位时的兜底思考强度档位（Orchestrator 预设或无档位时返回非 nil 空切片）。
+// FallbackEffortLevels 返回工具描述 info 下模型 model 未显式声明档位时的兜底思考强度档位（Orchestrator 预设或无档位时返回非 nil 空切片），
+// 从 sessionproto.FallbackEffortLevels 里挑，所以不会给出 none。
 func FallbackEffortLevels(info sessionproto.HarnessInfo, model string) []string {
 	if IsOrchestratorModel(model) {
 		return []string{}
 	}
-	out := make([]string, 0, len(EffortLevels))
-	for _, lv := range EffortLevels {
+	out := make([]string, 0, len(sessionproto.FallbackEffortLevels))
+	for _, lv := range sessionproto.FallbackEffortLevels {
 		if supportsEffort(info, model, lv) {
 			out = append(out, lv)
 		}
@@ -118,7 +116,7 @@ func MatchModelTarget[T any](items []T, target string, key func(T) (value, id st
 	return zero, false
 }
 
-// DeclaredEffortLevels 返回模型显式声明的规范思考强度档位（按 EffortLevels 从低到高过滤排序）：
+// DeclaredEffortLevels 返回模型显式声明的规范思考强度档位（按 sessionproto.KnownEffortLevels 从低到高过滤排序）：
 // 有声明且含已知档位时返回新切片，明确不可调（或声明中无已知档位）时返回非 nil 空切片，未声明时返回 nil。
 func (o ModelOption) DeclaredEffortLevels() []string {
 	if len(o.SupportedEffortLevels) > 0 {

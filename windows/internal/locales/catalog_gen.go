@@ -1155,6 +1155,20 @@ func (msgs Messages) ClaudecfgZipTooLarge() string {
 	return Catalog.Format(msgs.locale, "claudecfgZipTooLarge", nil)
 }
 
+// ClaudecfgEffortNone says "不思考"
+// in the language the app shows.
+//
+// 思考强度的一档（Antigravity CLI 的 none：不思考）。
+func ClaudecfgEffortNone() string { return In(i18n.Locale()).ClaudecfgEffortNone() }
+
+// ClaudecfgEffortNone says "不思考"
+// in the language of msgs.
+//
+// 思考强度的一档（Antigravity CLI 的 none：不思考）。
+func (msgs Messages) ClaudecfgEffortNone() string {
+	return Catalog.Format(msgs.locale, "claudecfgEffortNone", nil)
+}
+
 // ClaudecfgEffortLow says "低"
 // in the language the app shows.
 //

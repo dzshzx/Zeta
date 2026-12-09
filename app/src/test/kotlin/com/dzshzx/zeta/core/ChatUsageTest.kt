@@ -179,16 +179,23 @@ class ChatUsageTest {
     }
 
     @Test
-    fun effortLevelsIncludeUltraAndEffortLabelMapsAllSixLevels() {
+    fun effortLevelsIncludeNoneAndUltraAndEffortLabelMapsAllLevels() {
         assertEquals(
-            listOf("low", "medium", "high", "xhigh", "max", "ultra"),
+            listOf("none", "low", "medium", "high", "xhigh", "max", "ultra"),
             EffortLevels.map { it.first },
         )
+        // 没声明档位时的默认菜单不含 none（不思考只有模型声明了才列）
         assertEquals(
-            listOf("medium", "ultra"),
-            filterEffortLevels(listOf("ultra", "medium")).map { it.first },
+            listOf("low", "medium", "high", "xhigh", "max", "ultra"),
+            FallbackEffortLevels.map { it.first },
+        )
+        assertEquals(FallbackEffortLevels, defaultEffortLevels(Harnesses.CODEX))
+        assertEquals(
+            listOf("none", "medium", "ultra"),
+            filterEffortLevels(listOf("ultra", "medium", "none")).map { it.first },
         )
         UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("不思考", effortLabel("none"))
             assertEquals("极致", effortLabel("ultra"))
             assertEquals("最高", effortLabel("max"))
             assertEquals("custom", effortLabel("custom"))
@@ -199,6 +206,7 @@ class ChatUsageTest {
             )
         }
         UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals("None", effortLabel("none"))
             assertEquals("Ultra", effortLabel("ultra"))
             assertEquals("Max", effortLabel("max"))
         }

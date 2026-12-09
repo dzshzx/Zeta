@@ -3773,6 +3773,10 @@
   "@coreAccountsBadReply": {
     "description": "账号页：核心给的账号清单认不出。 ¦"
   },
+  "coreEffortNone": "不思考",
+  "@coreEffortNone": {
+    "description": "思考强度的一档（Antigravity CLI 的 none：不思考）。 ¦"
+  },
   "coreEffortLow": "低",
   "@coreEffortLow": {
     "description": "思考强度的一档。 ¦"

@@ -85,6 +85,18 @@ func TestBuildEffortConfigFixedRelayTitlesAndUnknownSource(t *testing.T) {
 	}
 }
 
+// 固定分档却没下发档位时「其他模型」一行用 sessionproto.FallbackEffortLevels，不冒出 none。
+func TestBuildEffortConfigFixedWithoutLevelsFallsBackWithoutNone(t *testing.T) {
+	info := sessionproto.HarnessInfo{Caps: sessionproto.HarnessCaps{Effort: sessionproto.EffortFixed}}
+	got := claudecfg.BuildEffortConfig(info, claudecfg.ModelSourceUnknown, nil, coreapi.Defaults{})
+	if len(got.Rows) != 1 || got.Rows[0].Model != "" || !slices.Equal(got.Rows[0].Levels, sessionproto.FallbackEffortLevels) {
+		t.Fatalf("回退档位不对：%#v", got.Rows)
+	}
+	if slices.Contains(got.Rows[0].Levels, "none") {
+		t.Fatalf("回退档位不该含 none：%v", got.Rows[0].Levels)
+	}
+}
+
 func TestBuildEffortConfigPerModel(t *testing.T) {
 	agyInfo := harnessdef.For(sessionproto.HarnessAgy).Info()
 	models := []chat.ModelChoice{
@@ -99,6 +111,14 @@ func TestBuildEffortConfigPerModel(t *testing.T) {
 	got := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gemini-4-neon", Effort: "xhigh"})
 	if got.InlineValue != "xhigh" || !slices.Equal(got.InlineLevels, []string{"low", "medium", "high", "xhigh"}) {
 		t.Fatalf("精确命中异常：%+v", got)
+	}
+
+	// 模型声明了 none（Antigravity CLI 的不思考）时认得它，排在 low 前
+	none := claudecfg.BuildEffortConfig(agyInfo, claudecfg.ModelSourceHarness, []chat.ModelChoice{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon", EffortLevels: []string{"high", "low", "none"}},
+	}, coreapi.Defaults{Model: "gemini-4-neon", Effort: "none"})
+	if none.InlineValue != "none" || !slices.Equal(none.InlineLevels, []string{"none", "low", "high"}) {
+		t.Fatalf("声明了 none 的模型档位异常：%+v", none)
 	}
 
 	// 2) 按 ID 命中并保留超出可选档位的当前值由前端展示
@@ -140,7 +160,7 @@ func TestBuildEffortConfigPerModel(t *testing.T) {
 
 func TestBuildEffortConfigCodexStandalone(t *testing.T) {
 	codexInfo := harnessdef.For(sessionproto.HarnessCodex).Info()
-	allKnown := sessionproto.KnownEffortLevels
+	allKnown := sessionproto.FallbackEffortLevels
 	models := []chat.ModelChoice{
 		{Value: "gpt-5.4", Label: "GPT-5.4", ID: "gpt-5.4", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
 		{Value: "gpt-5.3-codex", Label: "GPT-5.3 Codex", ID: "gpt-5.3-codex", EffortLevels: nil},
@@ -162,7 +182,7 @@ func TestBuildEffortConfigCodexStandalone(t *testing.T) {
 		t.Fatalf("gpt-5.4 应收窄为 4 档且可清空：%+v", narrow)
 	}
 
-	// 3) 仅回退清单（EffortLevels == nil）或中转模式时按 ModelEfforts / KnownEffortLevels 兜底展示
+	// 3) 仅回退清单（EffortLevels == nil）或中转模式时按 ModelEfforts / FallbackEffortLevels 兜底展示
 	mini := claudecfg.BuildEffortConfig(codexInfo, claudecfg.ModelSourceHarness, models, coreapi.Defaults{Model: "gpt-5.4-mini", Effort: "medium"})
 	if !mini.InlineClearable || !slices.Equal(mini.InlineLevels, []string{"low", "medium", "high"}) {
 		t.Fatalf("mini 回退档位异常：%+v", mini)

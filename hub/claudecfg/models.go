@@ -102,7 +102,7 @@ type effortModelAgg struct {
 func buildFixedEffortRows(info sessionproto.HarnessInfo, source string, models []chat.ModelChoice, defaults coreapi.Defaults) []EffortRow {
 	defaultLevels := chat.NormalizeEffortLevels(info.Caps.EffortLevels)
 	if len(defaultLevels) == 0 {
-		defaultLevels = slices.Clone(sessionproto.KnownEffortLevels)
+		defaultLevels = slices.Clone(sessionproto.FallbackEffortLevels)
 	}
 	configured := make(map[string]string, len(defaults.Efforts))
 	for _, e := range defaults.Efforts {

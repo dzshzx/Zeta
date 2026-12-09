@@ -6,8 +6,13 @@ import "github.com/dzshzx/Zeta/helper/locales"
 // 核心、中枢和桌面版共用这一份。
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
-// KnownEffortLevels 是所有工具认得的全部思考强度档位（含 Codex 的 ultra），从低到高。
-var KnownEffortLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+// KnownEffortLevels 是所有工具认得的全部思考强度档位（含 Antigravity CLI 的 none 与 Codex 的 ultra），从低到高：
+// 认档位、按它排序和过滤工具声明的档位都用这份。工具没声明档位时给的菜单用 FallbackEffortLevels。
+var KnownEffortLevels = []string{"none", "low", "medium", "high", "xhigh", "max", "ultra"}
+
+// FallbackEffortLevels 是工具没声明档位时整张拿来当菜单的几档，从低到高：KnownEffortLevels 去掉 none。
+// none（不思考）只有模型自己声明了才列出来，Claude Code、Codex 等不认它的工具不会冒出这一档。
+var FallbackEffortLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
 
 // Todo 是 Claude 当前任务清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
 type Todo struct {
