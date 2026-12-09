@@ -293,7 +293,7 @@ func queued(list []comp.QueuedItem) []Queued {
 }
 
 // projectComposer 无副作用地为前台对话构建输入栏投影。
-func (c *Core) projectComposer(ch *hub.Chat, s chat.State, connected, convCanSwitch bool, locale string) *Composer {
+func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, locale string) *Composer {
 	if ch == nil || ch.Conv == nil {
 		return nil
 	}
@@ -302,8 +302,6 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, connected, convCanSwi
 
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:       true,
-		Connected:     connected,
-		CwdProblem:    locales.ErrorText(ch.CwdProblem),
 		EmptySession:  ch.Session.ID == "",
 		ConvCanSwitch: convCanSwitch,
 		Harness:       ch.Harness(),

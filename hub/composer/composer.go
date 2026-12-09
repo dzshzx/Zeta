@@ -33,58 +33,36 @@ type Choice struct {
 	Name  string `json:"name"`
 }
 
-// ProjectionInput 是计算输入栏按钮可用性与权限/排队状态投影的输入。
+// ProjectionInput 是计算输入栏启动项可改与权限/排队状态投影的输入。
 type ProjectionInput struct {
-	HasConv        bool
-	Connected      bool
-	CwdProblem     string
-	Uploading      bool
-	Text           string
-	ImageCount     int
-	FileEntryCount int
-	EmptySession   bool
-	ConvCanSwitch  bool
-	Harness        string
-	State          chat.State
+	HasConv       bool
+	EmptySession  bool
+	ConvCanSwitch bool
+	Harness       string
+	State         chat.State
 }
 
 // Projection 是跨端统一的输入栏控制状态投影。
 type Projection struct {
-	Ready            bool
-	CanSend          bool
-	CanStop          bool
-	CanCompact       bool
-	CanSteer         bool
-	CanCancelQueued  bool
-	CanSwitchHarness bool
-	CanEditLaunch    bool
-	EffectiveMode    string
-	ModeLabel        string   // 权限模式按钮上显示的字（未选时按工具给：默认权限 / 默认模式）
-	Modes            []Choice // 这个对话的工具能选的模式：Claude Code 五种，Antigravity 四种
-	Queued           []QueuedItem
-	AllowAll         *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
+	CanEditLaunch bool // 新对话发出第一句前能改工具与启动项
+	EffectiveMode string
+	ModeLabel     string   // 权限模式按钮上显示的字（未选时按工具给：默认权限 / 默认模式）
+	Modes         []Choice // 这个对话的工具能选的模式：Claude Code 五种，Antigravity 四种
+	Queued        []QueuedItem
+	AllowAll      *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
 }
 
-// Project 一次性算出输入栏的可用性、权限模式与排队摘要。
+// Project 一次性算出输入栏的启动项可改、权限模式与排队摘要。
 func Project(in ProjectionInput) Projection {
-	ready := in.HasConv && in.CwdProblem == ""
-	canSwitch := in.HasConv && in.EmptySession && in.State.CanSwitchHarness() && in.ConvCanSwitch
 	harness := cmp.Or(in.State.Harness, in.Harness)
 	effectiveMode := EffectiveMode(in.State.Mode)
 	return Projection{
-		Ready:            ready,
-		CanSend:          CanSend(ready, in.Uploading, in.Text, in.ImageCount, in.FileEntryCount),
-		CanStop:          in.HasConv && in.State.Busy,
-		CanCompact:       in.HasConv && in.Connected && !in.State.Busy,
-		CanSteer:         in.HasConv && len(in.State.Queued) > 0 && !in.State.Steering,
-		CanCancelQueued:  in.HasConv && len(in.State.Queued) > 0,
-		CanSwitchHarness: canSwitch,
-		CanEditLaunch:    canSwitch,
-		EffectiveMode:    effectiveMode,
-		ModeLabel:        ModeLabelFor(harness, effectiveMode),
-		Modes:            ModeChoicesFor(harness),
-		AllowAll:         in.State.AllowAll,
-		Queued:           ProjectQueued(in.State.Queued),
+		CanEditLaunch: in.HasConv && in.EmptySession && in.State.CanSwitchHarness() && in.ConvCanSwitch,
+		EffectiveMode: effectiveMode,
+		ModeLabel:     ModeLabelFor(harness, effectiveMode),
+		Modes:         ModeChoicesFor(harness),
+		AllowAll:      in.State.AllowAll,
+		Queued:        ProjectQueued(in.State.Queued),
 	}
 }
 
