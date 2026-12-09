@@ -38,9 +38,11 @@ func (a *App) searchField(c *ui.Context) {
 		a.query = ""
 		a.layout.searchOpen = false
 		a.hub.SetQuery("")
+		a.clearSelection()
 	})
 	if a.query != a.hub.Query() {
 		a.hub.SetQuery(a.query)
+		a.clearSelection()
 	}
 }
 
@@ -160,63 +162,62 @@ func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
-// statusLabel 是会话行尾的状态（同 Compose 的 SessionStatusLabel）：12 的圆形记号加两三个字，颜色跟着状态走。
+// statusLabel 是会话行尾的状态记号（同 Compose 的 SessionStatusLabel）：只画 16×16 图标，不带文字，
+// 状态文字写入无障碍标签与悬停卡片。
 func statusLabel(c *ui.Context, st hub.Status) {
-	k := widget.Of(c)
-	color := statusColor(k, st.Activity)
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Box(c).Size(markSize, markSize).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color) })
-		ui.Text(c, statusText(st)).FontSize(widget.SizeBodyXS).TextColor(color).SingleLine()
-	})
+	color := statusColor(widget.Of(c), st.Activity)
+	ui.Box(c).Size(markSize, markSize).Shrink(0).Label(statusText(st)).
+		Draw(func(p *ui.Painter, r ui.Rect) { drawMark(p, r, st.Activity, color) })
 }
 
 const (
-	markSize   = 12
+	markSize   = 16
+	markGrid   = 12
 	markStroke = 1.4
 )
 
 // markSteps 是回答中的记号一圈（一秒）走几步，按 widget.StepTick（100ms）对齐。
 const markSteps = 10
 
-// drawMark 画状态记号（同 Compose 的 StatusMark）：同一个圆，在回答的缺口转着（一秒一圈，分 markSteps 步，只重画这个记号），其余的圆里各画一样东西——
-// 等确认是感叹号、后台任务是钟面的两根针、闲着是暂停的两竖；有新回答是实心的。
+// drawMark 按 12 格设计稿等比画状态记号（同 Compose 的 StatusMark）：
+// 新回答是绿色实心圆加白对勾；回答中是细圆环内绕行旋转的小圆点（一秒一圈，分 markSteps 步）；
+// 等确认是细圆环内感叹号；后台任务是细圆环内钟面两针；闲置是空心细圆环。
 func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
+	dim := min(r.W, r.H)
+	unit := dim / markGrid
+	stroke := markStroke * unit
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	radius := (min(r.W, r.H) - markStroke) / 2
-	ring := func(c ui.Color) { p.StrokePath(new(ui.Path).Circle(cx, cy, radius), markStroke, c) }
+	radius := (dim - stroke) / 2
+	ring := func() { p.StrokePath(new(ui.Path).Circle(cx, cy, radius), stroke, color) }
 	bar := func(x1, y1, x2, y2 float32) {
-		p.StrokePath(new(ui.Path).MoveTo(cx+x1, cy+y1).LineTo(cx+x2, cy+y2), markStroke, color)
+		p.StrokePath(new(ui.Path).MoveTo(cx+x1*unit, cy+y1*unit).LineTo(cx+x2*unit, cy+y2*unit), stroke, color)
 	}
 	switch a {
 	case hub.Unread:
-		p.FillPath(new(ui.Path).Circle(cx, cy, radius+markStroke/2), color)
+		p.FillPath(new(ui.Path).Circle(cx, cy, dim/2), color)
+		check := new(ui.Path).
+			MoveTo(cx-2.5*unit, cy+0.1*unit).
+			LineTo(cx-0.8*unit, cy+1.8*unit).
+			LineTo(cx+2.6*unit, cy-1.6*unit)
+		p.StrokePath(check, stroke, ui.RGB(255, 255, 255))
 	case hub.Answering:
-		ring(color.Alpha(0.25))
+		ring()
+		dot := stroke
+		orbit := radius - 2*dot
 		phase := widget.PaintStep(p, markSteps)
-		start := float64(phase)*2*math.Pi - math.Pi/2
-		arc := new(ui.Path)
-		const steps = 24
-		for i := 0; i <= steps; i++ {
-			t := start + float64(i)/steps*250*math.Pi/180
-			x, y := cx+radius*float32(math.Cos(t)), cy+radius*float32(math.Sin(t))
-			if i == 0 {
-				arc.MoveTo(x, y)
-			} else {
-				arc.LineTo(x, y)
-			}
-		}
-		p.StrokePath(arc, markStroke, color)
+		angle := float64(phase)*2*math.Pi - math.Pi/2
+		dx := orbit * float32(math.Cos(angle))
+		dy := orbit * float32(math.Sin(angle))
+		p.FillPath(new(ui.Path).Circle(cx+dx, cy+dy, dot), color)
 	case hub.Waiting:
-		ring(color)
+		ring()
 		bar(0, -2.6, 0, 0.4)
-		p.FillPath(new(ui.Path).Circle(cx, cy+2.6, markStroke/2), color)
+		p.FillPath(new(ui.Path).Circle(cx, cy+2.6*unit, stroke/2), color)
 	case hub.Background:
-		ring(color)
+		ring()
 		bar(0, -2.8, 0, 0)
 		bar(0, 0, 2.2, 0)
 	case hub.Idle:
-		ring(color)
-		bar(-1.4, -2, -1.4, 2)
-		bar(1.4, -2, 1.4, 2)
+		ring()
 	}
 }

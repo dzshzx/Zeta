@@ -6773,16 +6773,16 @@ func (msgs Messages) SidebarRunningElsewhere() string {
 	return Catalog.Format(msgs.locale, "sidebarRunningElsewhere", nil)
 }
 
-// SidebarDraft says "草稿"
+// SidebarDraft says "[草稿]"
 // in the language the app shows.
 //
-// 会话行尾的笔图标的读屏名字：这个对话有没发出的草稿。
+// 会话行副标题里红字的草稿标记，后面接没发出的草稿开头。
 func SidebarDraft() string { return In(i18n.Locale()).SidebarDraft() }
 
-// SidebarDraft says "草稿"
+// SidebarDraft says "[草稿]"
 // in the language of msgs.
 //
-// 会话行尾的笔图标的读屏名字：这个对话有没发出的草稿。
+// 会话行副标题里红字的草稿标记，后面接没发出的草稿开头。
 func (msgs Messages) SidebarDraft() string {
 	return Catalog.Format(msgs.locale, "sidebarDraft", nil)
 }
@@ -7085,18 +7085,102 @@ func (msgs Messages) SessionEnd() string {
 	return Catalog.Format(msgs.locale, "sessionEnd", nil)
 }
 
+// SessionSelect says "选择"
+// in the language the app shows.
+//
+// 会话右键菜单：进入多选模式并选中这个对话。
+func SessionSelect() string { return In(i18n.Locale()).SessionSelect() }
+
+// SessionSelect says "选择"
+// in the language of msgs.
+//
+// 会话右键菜单：进入多选模式并选中这个对话。
+func (msgs Messages) SessionSelect() string {
+	return Catalog.Format(msgs.locale, "sessionSelect", nil)
+}
+
+// SessionSelectConversations says "选择对话"
+// in the language the app shows.
+//
+// 多选模式下还没选中任何对话时的侧栏标题。
+func SessionSelectConversations() string { return In(i18n.Locale()).SessionSelectConversations() }
+
+// SessionSelectConversations says "选择对话"
+// in the language of msgs.
+//
+// 多选模式下还没选中任何对话时的侧栏标题。
+func (msgs Messages) SessionSelectConversations() string {
+	return Catalog.Format(msgs.locale, "sessionSelectConversations", nil)
+}
+
+// SessionSelectedCount says "已选 {count} 个"
+// in the language the app shows.
+//
+// 多选模式下侧栏顶部的已选数量。
+func SessionSelectedCount(count int) string { return In(i18n.Locale()).SessionSelectedCount(count) }
+
+// SessionSelectedCount says "已选 {count} 个"
+// in the language of msgs.
+//
+// 多选模式下侧栏顶部的已选数量。
+func (msgs Messages) SessionSelectedCount(count int) string {
+	return Catalog.Format(msgs.locale, "sessionSelectedCount", map[string]any{"count": count})
+}
+
 // SessionSelectAll says "全选"
 // in the language the app shows.
 //
-// 多选会话时右键菜单最上面一项：选上眼前列着的全部对话。
+// 多选会话时右键菜单与多选顶栏的全选按钮：选上眼前列着的全部对话。
 func SessionSelectAll() string { return In(i18n.Locale()).SessionSelectAll() }
 
 // SessionSelectAll says "全选"
 // in the language of msgs.
 //
-// 多选会话时右键菜单最上面一项：选上眼前列着的全部对话。
+// 多选会话时右键菜单与多选顶栏的全选按钮：选上眼前列着的全部对话。
 func (msgs Messages) SessionSelectAll() string {
 	return Catalog.Format(msgs.locale, "sessionSelectAll", nil)
+}
+
+// SessionSelectNone says "全不选"
+// in the language the app shows.
+//
+// 多选顶栏已全选时的按钮提示：取消选中当前列表里的全部对话。
+func SessionSelectNone() string { return In(i18n.Locale()).SessionSelectNone() }
+
+// SessionSelectNone says "全不选"
+// in the language of msgs.
+//
+// 多选顶栏已全选时的按钮提示：取消选中当前列表里的全部对话。
+func (msgs Messages) SessionSelectNone() string {
+	return Catalog.Format(msgs.locale, "sessionSelectNone", nil)
+}
+
+// SessionExitSelection says "退出多选"
+// in the language the app shows.
+//
+// 多选顶栏右侧关闭按钮的读屏名字和悬停提示。
+func SessionExitSelection() string { return In(i18n.Locale()).SessionExitSelection() }
+
+// SessionExitSelection says "退出多选"
+// in the language of msgs.
+//
+// 多选顶栏右侧关闭按钮的读屏名字和悬停提示。
+func (msgs Messages) SessionExitSelection() string {
+	return Catalog.Format(msgs.locale, "sessionExitSelection", nil)
+}
+
+// SessionEndShort says "结束"
+// in the language the app shows.
+//
+// 多选底栏的短标签：结束选中的运行中对话。
+func SessionEndShort() string { return In(i18n.Locale()).SessionEndShort() }
+
+// SessionEndShort says "结束"
+// in the language of msgs.
+//
+// 多选底栏的短标签：结束选中的运行中对话。
+func (msgs Messages) SessionEndShort() string {
+	return Catalog.Format(msgs.locale, "sessionEndShort", nil)
 }
 
 // SessionBatchArchive says "{count, plural, other {归档 # 个对话}}"

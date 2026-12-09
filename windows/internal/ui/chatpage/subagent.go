@@ -237,12 +237,12 @@ func promptBlock(c *ui.Context, v *subagentView, prompt string) {
 		}
 		switch {
 		case !long:
-			text().Selectable()
+			ui.Box(c).FillWidth().Selectable().Children(func() { text() })
 		case !v.promptOpen:
 			text().MaxLines(3).Ellipsis("…").Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(locales.SubagentExpandPrompt()).
 				OnClick(func() { v.promptOpen = true })
 		default:
-			ui.Scroll(c.Key("subagent/prompt")).FillWidth().MaxHeight(240).Children(func() { text().Selectable() })
+			ui.Scroll(c.Key("subagent/prompt")).FillWidth().MaxHeight(240).Selectable().Children(func() { text() })
 			widget.SmallButton(c, locales.SubagentCollapse()).OnClick(func() { v.promptOpen = false }).Margin(0, 16, 10, 16).AlignSelf(ui.Start)
 		}
 	})

@@ -219,10 +219,10 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 					widget.FoldChevronProgress(c, parts.Progress(), 16).Margin(0, -4, 0, -4)
 				})
 			panel := parts.Panel(func() {
-				ui.Text(c, text()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary).Selectable()
+				ui.Text(c, text()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary)
 			})
 			if panel.Valid() {
-				panel.FillWidth().Padding(4, 0, 8, 0)
+				panel.FillWidth().Padding(4, 0, 8, 0).Selectable()
 			}
 		})
 	})

@@ -78,7 +78,9 @@ var (
 	IconWarning       = icon("warning")
 	IconClock         = icon("clock")
 	IconInfo          = icon("info")           // 设置里的版本
-	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口（同 ZetaIcons.kt 的 Archive）
+	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口与多选归档（同 ZetaIcons.kt 的 Archive）
+	IconUnarchive     = icon("unarchive")      // 取消归档：多选底栏取消归档（同 ZetaIcons.kt 的 Unarchive）
+	IconExit          = icon("exit")           // 结束对话：多选底栏结束（同 ZetaIcons.kt 的 Exit）
 	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
 	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识

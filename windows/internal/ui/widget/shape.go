@@ -399,6 +399,3 @@ func CardSegment(e ui.Element, k *Colors, fill ui.Color, first, last bool) ui.El
 
 // Shadow 是浮起元素的阴影：往下偏 3.2、模糊 16。
 func Shadow(e ui.Element, k *Colors) ui.Element { return e.Shadow(0, 3.2, 16, 0, k.Shadow) }
-
-// BlurBar 是聊天页顶栏毛玻璃的模糊程度（DIP）。
-const BlurBar = 20

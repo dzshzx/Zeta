@@ -2648,9 +2648,9 @@
   "@sidebarRunningElsewhere": {
     "description": "会话行尾图标的读屏名字和悬停卡片：这个对话正在别处（终端、手机等）运行。"
   },
-  "sidebarDraft": "草稿",
+  "sidebarDraft": "[草稿]",
   "@sidebarDraft": {
-    "description": "会话行尾的笔图标的读屏名字：这个对话有没发出的草稿。"
+    "description": "会话行副标题里红字的草稿标记，后面接没发出的草稿开头。"
   },
   "sidebarPinned": "已置顶",
   "@sidebarPinned": {
@@ -2782,9 +2782,39 @@
   "@sessionEnd": {
     "description": "会话右键菜单：结束这个对话的 Claude Code 进程（同终端里的 /exit）。"
   },
+  "sessionSelect": "选择",
+  "@sessionSelect": {
+    "description": "会话右键菜单：进入多选模式并选中这个对话。"
+  },
+  "sessionSelectConversations": "选择对话",
+  "@sessionSelectConversations": {
+    "description": "多选模式下还没选中任何对话时的侧栏标题。"
+  },
+  "sessionSelectedCount": "已选 {count} 个",
+  "@sessionSelectedCount": {
+    "description": "多选模式下侧栏顶部的已选数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
   "sessionSelectAll": "全选",
   "@sessionSelectAll": {
-    "description": "多选会话时右键菜单最上面一项：选上眼前列着的全部对话。"
+    "description": "多选会话时右键菜单与多选顶栏的全选按钮：选上眼前列着的全部对话。"
+  },
+  "sessionSelectNone": "全不选",
+  "@sessionSelectNone": {
+    "description": "多选顶栏已全选时的按钮提示：取消选中当前列表里的全部对话。"
+  },
+  "sessionExitSelection": "退出多选",
+  "@sessionExitSelection": {
+    "description": "多选顶栏右侧关闭按钮的读屏名字和悬停提示。"
+  },
+  "sessionEndShort": "结束",
+  "@sessionEndShort": {
+    "description": "多选底栏的短标签：结束选中的运行中对话。"
   },
   "sessionBatchArchive": "{count, plural, other {归档 # 个对话}}",
   "@sessionBatchArchive": {

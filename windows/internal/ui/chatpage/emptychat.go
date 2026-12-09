@@ -21,7 +21,7 @@ const emptyTitleSize = 28
 // emptyState 画新对话的空白页。对话起不来（工作目录进不去）时原因在输入栏上方。
 func (a *Page) emptyState(c *ui.Context, _ *chatPane) {
 	k := widget.Of(c)
-	ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Gap(4).Padding(32).Margin(headerHeight, 0, 0, 0).Children(func() {
+	ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Gap(4).Padding(32).Children(func() {
 		ui.Text(c, locales.EmptyChatTitle()).FontSize(emptyTitleSize).FontWeight(widget.Medium).TextColor(k.Text)
 	})
 }

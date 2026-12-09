@@ -232,7 +232,7 @@ func (a *Page) chatTitle(p *chatPane) string {
 func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	id := p.src.Backend
-	ui.Column(c).Grow(1).Center().Gap(10).Padding(32).Margin(headerHeight, 0, 0, 0).Children(func() {
+	ui.Column(c).Grow(1).Center().Gap(10).Padding(32).Children(func() {
 		ui.Text(c, locales.ChatDisconnectedTitle(a.hub.Name(id))).FontSize(widget.SizeHeadlineS).TextColor(k.Text)
 		ui.Text(c, locales.ChatDisconnectedNote()).FontSize(widget.SizeBodyM).
 			TextColor(k.Secondary).MaxWidth(520).TextAlign(ui.Center)
@@ -241,7 +241,7 @@ func (a *Page) disconnected(c *ui.Context, p *chatPane) {
 	})
 }
 
-// View 是聊天窗格：中间聊天列表，顶上浮着标题栏（列表从它底下滚过去，透出来的是模糊的），底下输入栏一带。
+// View 是聊天窗格：顶上是标题栏，中间聊天列表，底下输入栏一带。
 func (a *Page) View(c *ui.Context) {
 	if a.toast != "" {
 		c.Toast(a.toast)
@@ -263,6 +263,7 @@ func (a *Page) View(c *ui.Context) {
 		a.pathDialog(c, p)
 		a.savedPrompts(c, p)
 		a.paneDialogs(c, p)
+		a.chatHeader(c, p)
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.hub.Off(p.src.Backend):
@@ -272,18 +273,16 @@ func (a *Page) View(c *ui.Context) {
 			case p.src.Conv != nil && loadingHistory(p):
 				waiting(c, locales.ChatLoadingHistory())
 			case p.src.Conv == nil:
-				ui.Column(c).Grow(1).Center().Padding(32).Margin(headerHeight, 0, 0, 0).Children(func() {
+				ui.Column(c).Grow(1).Center().Padding(32).Children(func() {
 					ui.Text(c, clientlocales.ErrorText(p.src.Problem)).FontSize(widget.SizeBodyM).TextColor(k.Secondary).MaxWidth(520).TextAlign(ui.Center)
 					a.newChatHost(c, p) // 新对话：也能换到别的设备上开（emptychat.go）
 				})
 			case emptyChat(p):
 				a.emptyState(c, p) // 新对话的空白页：标题和建议（emptychat.go）
 			default:
-				p.list.Top = headerHeight
 				p.list.View(c).Grow(1).MinHeight(0)
 				backToBottom(c, p)
 			}
-			a.chatHeader(c, p)
 			if p.find.open && p.src.Conv != nil {
 				a.findBar(c, p) // 浮在右上角
 			}
@@ -335,16 +334,11 @@ const chatWidth = 768 + 24
 const headerHeight = widget.TitleBarHeight
 
 // chatHeader 是顶上的标题（照 Codex 客户端）：左上角的对话标题，下面一行小字是设备和工作目录（模型在输入栏右下）。
-// 它浮在聊天列表上面，是一层毛玻璃（MiuixBlur.kt 的 TopAppBarGlow）：底色是窗口的颜色，
-// 列表没翻动时是透明的，内容滚到它底下时才透出模糊的一层。它同时是标题栏：空白处拖动窗口，系统按钮浮在右边的毛玻璃上；
-// 右边让出按钮，窄了截断。
+// 它占顶部标题栏高度，与下方聊天列表上下分栏（不遮挡列表顶部拖选滚动触发区），空白处拖动窗口，右边让出按钮，窄了截断。
 func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	cwd := a.chatCwd(p)
 	bar := ui.Column(c)
-	if p.list.Scrolled() {
-		widget.Surface{Fill: k.Window.Alpha(0.8), Blur: widget.BlurBar}.Paint(bar)
-	}
 	start := float32(20)
 	if a.shell.SidebarHidden() {
 		start = 96 // 让出左上角浮着的展开侧栏、新对话两个按钮
@@ -353,7 +347,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 	if p.src.Conv != nil {
 		end = widget.EndInset(c, chatMenuInset) + chatMenuSize + 8 // 让出右边的「…」
 	}
-	bar.Absolute().Top(0).Left(0).Right(0).Height(headerHeight).Padding(0, end, 0, start).Justify(ui.Center).
+	bar.FillWidth().Height(headerHeight).Shrink(0).Padding(0, end, 0, start).Justify(ui.Center).
 		Gap(1).DragWindow().Children(func() {
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(k.Divider)
 		a.chatMenu(c, p)
@@ -383,7 +377,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 
 // waiting 是窗格中间转圈加一句 text：打开对话、载入会话记录时。
 func waiting(c *ui.Context, text string) {
-	ui.Row(c).Grow(1).Center().Gap(8).Margin(headerHeight, 0, 0, 0).Children(func() {
+	ui.Row(c).Grow(1).Center().Gap(8).Children(func() {
 		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
 		ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary)
 	})

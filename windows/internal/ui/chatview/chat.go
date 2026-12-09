@@ -123,8 +123,6 @@ type Chat struct {
 	paging paging
 	// find 是对话内查找（find.go）。
 	find finder
-	// scrolled：上一帧内容往上滚过了（最上面一行不是第一条，或第一条的顶端到了内容区上沿以上）。
-	scrolled bool
 	// linkCtx 记着最近一帧绘图的上下文，供构造时复用的链接回调使用，避免每帧分配闭包。
 	linkCtx *ui.Context
 }
@@ -244,9 +242,6 @@ func (ch *Chat) forgetStep(s items.Step) {
 	}
 }
 
-// Scrolled 说内容是不是往上滚过了：顶上浮着的标题栏这时才透出底下模糊的内容（Compose 的 TopAppBarGlow）。
-func (ch *Chat) Scrolled() bool { return ch.scrolled }
-
 // ScrollToEnd 回到底部并跟着新内容走（发消息、点「回到底部」时）。
 func (ch *Chat) ScrollToEnd() { ch.list.ScrollToEnd() }
 
@@ -285,16 +280,11 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	ch.anchorFrame(c)
 	ch.linkCtx = c
 	styleMarkdown(c, &ch.answerTheme, &ch.thinkingTheme)
-	top := float32(math.Inf(1)) // 第一条上一帧的顶端（窗口坐标），没建它时是无穷大
 	list := ui.List(c, &ch.list, rows, func(row int) {
 		if ch.paging.built(row) && ch.Earlier.idle() {
 			c.Invalidate()
 		}
-		e := ch.column(c)
-		if row == 0 {
-			top = e.Bounds().Y
-		}
-		e.Children(func() { ch.row(c, row, rows) })
+		ch.column(c).Children(func() { ch.row(c, row, rows) })
 	})
 	list.Children(func() {
 		if rows == 0 && (ch.Header != nil || ch.Earlier.shown()) {
@@ -303,8 +293,6 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	})
 	ch.viewport = list.Bounds()
 	ch.viewport.Y, ch.viewport.H = ch.viewport.Y+ch.Top, ch.viewport.H-ch.Top
-	first, last := ch.list.Visible()
-	ch.scrolled = last >= first && (first > 0 || top < list.Bounds().Y+listTop+ch.Top-0.5)
 	// 照 Compose 从顶上往下排；内容多了跟到底部靠 FollowEnd
 	return list.Padding(listTop+ch.Top, 24, 20, 24).Label(locales.ChatContent())
 }

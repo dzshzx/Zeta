@@ -68,7 +68,7 @@ func (a *App) chatsHeaderDrop(header ui.Element, canPin bool) dropLine {
 
 // canDrag：侧栏的会话行这时能拖动改位置——没在多选（搜索结果、归档里的行本来就不拖）。
 func (a *App) canDrag() bool {
-	return len(a.ops.selected) == 0
+	return !a.ops.selecting()
 }
 
 // movable 让会话 s 的这一行能拖、能接住拖来的行：落下时挪过去（hub.Move，支持同组与跨组），拖着经过时返回要显示的横线。

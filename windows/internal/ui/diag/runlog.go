@@ -155,7 +155,9 @@ func entryRow(c *ui.Context, e runlog.Entry, now time.Time) {
 			ui.Text(c, clock(e.At, now)+" · "+e.Topic.Name()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Grow(1)
 			ui.Text(c, e.Level.Name()).FontSize(widget.SizeBodyXS).TextColor(color)
 		})
-		ui.Text(c, e.Message).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Text).Selectable()
+		ui.Box(c).FillWidth().Selectable().Children(func() {
+			ui.Text(c, e.Message).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Text)
+		})
 	})
 }
 

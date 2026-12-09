@@ -216,6 +216,7 @@ func (a *App) viewImages(c *ui.Context) {
 
 // open 换到一页。
 func (a *App) open(page string) {
+	a.clearSelection()
 	a.page = page
 	a.diagOpen.Store(page == pageDiag)
 	switch page {

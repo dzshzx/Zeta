@@ -537,11 +537,13 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 func textBlock(c *ui.Context, title, text string, mono bool) {
 	widget.Group(c, title, "", func(l *widget.List) {
 		k := widget.Of(c)
-		t := ui.Text(c, text).TextColor(k.Text).FillWidth().Padding(12, 16).Selectable()
-		if mono {
-			t.Font(widget.Mono).FontSize(11.5).LineHeight(16.0 / 11.5)
-		} else {
-			t.FontSize(widget.SizeBodyM).LineHeight(1.5)
-		}
+		ui.Box(c).FillWidth().Padding(12, 16).Selectable().Children(func() {
+			t := ui.Text(c, text).TextColor(k.Text).FillWidth()
+			if mono {
+				t.Font(widget.Mono).FontSize(11.5).LineHeight(16.0 / 11.5)
+			} else {
+				t.FontSize(widget.SizeBodyM).LineHeight(1.5)
+			}
+		})
 	})
 }

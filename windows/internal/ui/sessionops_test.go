@@ -40,7 +40,7 @@ func TestSessionMenu(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.tt.Menu(), []string{"置顶", "重命名", "导出", "复制对话链接", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
+	if got, want := f.tt.Menu(), []string{"置顶", "重命名", "导出", "复制对话链接", "选择", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("菜单 %q", got)
 	}
 	f.tt.CloseMenu()
@@ -621,4 +621,63 @@ func TestUnarchiveLastSessionDoesNotFlashEmpty(t *testing.T) {
 	}
 	f.see(t, "修登录页", "部署脚本")
 	f.notSee(t, "暂无归档对话")
+}
+
+// 显式多选入口、顶底栏操作与各退出守卫（收起侧栏、快捷键切会话清搜索、单选态右键归档退出、selectRange 越界防护）。
+func TestExplicitMultiSelectAndExitGuards(t *testing.T) {
+	f := newOpsFixture(t)
+	// 右键「选择」进入显式多选态并默认选中该项，再普通单击另一行切换勾选而不打开对话
+	f.menu(t, "看看日志", "选择")
+	if !f.app.ops.selecting() || len(f.app.chosen()) != 1 {
+		t.Fatalf("右键选择后状态不对：selecting=%v chosen=%d", f.app.ops.selecting(), len(f.app.chosen()))
+	}
+	f.see(t, "已选 1 个")
+	f.click(t, "部署脚本")
+	if f.hub.Conv(f.hub.ForegroundID()) != nil {
+		t.Fatal("多选态单击会话不应打开对话")
+	}
+	if len(f.app.chosen()) != 2 {
+		t.Fatalf("单击加选后应选中 2 个，实际 %d", len(f.app.chosen()))
+	}
+	// 全选与全不选保持在多选态内
+	f.click(t, "全选")
+	if len(f.app.chosen()) != 3 {
+		t.Fatalf("点顶栏全选后应选中 3 个，实际 %d", len(f.app.chosen()))
+	}
+	f.click(t, "全不选")
+	if !f.app.ops.selecting() || len(f.app.chosen()) != 0 {
+		t.Fatalf("点全不选后应留在 0 选中的多选态：selecting=%v chosen=%d", f.app.ops.selecting(), len(f.app.chosen()))
+	}
+	f.see(t, "选择对话")
+	// selectRange 传入不在可见列表的 key 不崩溃
+	f.app.selectRange("missing-key")
+	// 收起侧栏自动退出多选
+	f.app.toggleSidebar()
+	f.tt.Frame()
+	if f.app.ops.selecting() {
+		t.Fatal("收起侧栏后未退出多选")
+	}
+	f.app.toggleSidebar()
+	f.tt.Frame()
+
+	// 多选态仅选 1 项时经单条右键归档，完成后退出多选而不停留在 0 选中状态
+	f.menu(t, "部署脚本", "选择")
+	f.menu(t, "部署脚本", "归档")
+	if f.app.ops.selecting() {
+		t.Fatal("多选态单条归档最后选中项后未退出多选")
+	}
+
+	// 搜索态进入多选后通过 openSession（快捷键切换）打开会话：退出多选且同步清空 hub.Query
+	f.app.query = "日志"
+	f.app.layout.searchOpen = true
+	f.tt.Frame()
+	f.menu(t, "看看日志", "选择")
+	if !f.hub.Searching() || !f.app.ops.selecting() {
+		t.Fatalf("预期处于搜索多选态：searching=%v selecting=%v", f.hub.Searching(), f.app.ops.selecting())
+	}
+	f.app.openSession(f.app.visible()[0])
+	f.tt.Frame()
+	if f.app.ops.selecting() || f.hub.Searching() {
+		t.Fatalf("openSession 后应退出多选并清空搜索：selecting=%v searching=%v query=%q", f.app.ops.selecting(), f.hub.Searching(), f.hub.Query())
+	}
 }

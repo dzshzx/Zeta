@@ -22,7 +22,7 @@ import (
 
 // sessionOps 是侧栏这些操作的界面状态。
 type sessionOps struct {
-	selected map[string]bool // 多选选中的（hub.Key）
+	selected map[string]bool // 非 nil 表示处于多选模式（空 map 表示多选态下 0 选中，nil 表示非多选态）；键为 hub.Key
 	anchor   string          // 上次不带 Shift 点的那个（hub.Key），Shift+点击从它选起
 	archived bool            // 侧栏在看归档
 	// moreOpen 是行尾「…」的菜单开着的那一行（hub.Key）：按钮平时只在悬停时出现，菜单开着时也要照建，
@@ -53,13 +53,16 @@ type sessionOps struct {
 	}
 }
 
+// selecting 报告侧栏是否处于多选模式（selected 非 nil）。
+func (o *sessionOps) selecting() bool { return o.selected != nil }
+
 // sessionMenu 是一行会话的右键菜单。
 func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if chosen := a.chosen(); len(chosen) > 1 && a.ops.selected[hub.Key(s)] {
 		a.batchMenu(m, chosen)
 		return
 	}
-	if len(a.ops.selected) > 0 {
+	if a.ops.selecting() {
 		a.selectAllItem(m) // 多选着（哪怕只选了一个）时最上面是全选
 	}
 	pin := locales.SessionPin()
@@ -78,6 +81,9 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Chosen() {
 		c.Services().WriteClipboard(link)
 		c.Toast(locales.CommonCopied())
+	}
+	if !a.ops.selecting() && m.Item(locales.SessionSelect()).Chosen() {
+		a.enterSelection(s)
 	}
 	archive := locales.SessionArchive()
 	if s.Archived {
@@ -140,10 +146,19 @@ func (a *App) export(list []hostlink.Session) {
 	}, a.failed(locales.SessionExportFailed()))
 }
 
-// clearSelection 取消多选。
-func (a *App) clearSelection() { a.ops.selected = nil }
+// enterSelection 进入多选模式并默认选中会话 s。
+func (a *App) enterSelection(s hostlink.Session) {
+	key := hub.Key(s)
+	a.ops.selected = map[string]bool{key: true}
+	a.ops.anchor = key
+}
 
-// visible 是侧栏眼前这份列表（搜索结果、归档或几组会话），按显示的先后。
+// clearSelection 退出多选并清空已选会话。
+func (a *App) clearSelection() {
+	a.ops.selected = nil
+}
+
+// visible 是侧栏眼前这份列表（搜索结果、归档或几组会话），按显示的先后。结果只读。
 func (a *App) visible() []hostlink.Session {
 	h := a.hub
 	switch {
@@ -153,44 +168,53 @@ func (a *App) visible() []hostlink.Session {
 		return h.Archived(a.now(), a.currentSession())
 	}
 	g := h.Groups(a.now(), a.currentSession())
+	switch {
+	case len(g.Pinned) == 0:
+		return g.Chats
+	case len(g.Chats) == 0:
+		return g.Pinned
+	}
 	return slices.Concat(g.Pinned, g.Chats)
 }
 
-// chosen 是选中的会话，照侧栏列表顺序（正在搜索时从搜索结果里取，含最新 100 个之外的命中；否则从 Ordered 里取，置顶的不提前；开着的会话不在列着的设备上时排在最后）；已经不在的不算。侧栏每帧算一次，传给要用的地方。
+// chosen 是当前可见列表中被选中的会话，按侧栏显示顺序筛选，已不在当前列表中的不算，避免批量操作误及不可见会话。
 func (a *App) chosen() []hostlink.Session {
-	var out []hostlink.Session
-	seen := map[string]bool{}
-	pick := func(s hostlink.Session) {
-		if key := hub.Key(s); s.ID != "" && a.ops.selected[key] && !seen[key] {
-			seen[key] = true
+	if len(a.ops.selected) == 0 {
+		return nil
+	}
+	return a.chosenIn(a.visible())
+}
+
+// chosenIn 按 vis 的顺序返回其中被选中的会话（vis 与侧栏行键一致，按 hub.Key 唯一）。
+func (a *App) chosenIn(vis []hostlink.Session) []hostlink.Session {
+	if len(a.ops.selected) == 0 {
+		return nil
+	}
+	out := make([]hostlink.Session, 0, min(len(a.ops.selected), len(vis)))
+	for _, s := range vis {
+		if s.ID != "" && a.ops.selected[hub.Key(s)] {
 			out = append(out, s)
 		}
 	}
-	current := a.currentSession()
-	var list []hostlink.Session
-	if a.hub.Searching() {
-		list = a.hub.Results(current, a.now())
-	} else {
-		list = a.hub.Ordered(a.now(), current)
-	}
-	for _, s := range list {
-		pick(s)
-	}
-	pick(current) // 不在列着的设备上时 Ordered 里没有它
 	return out
 }
 
-// clickRow 是点了会话 s 的那一行：Ctrl 加选或去掉它（头一回加选时先把开着的那个算进去），Shift 从 anchor 选到它，
-// 不带键是取消多选、打开它。
+// clickRow 是点了会话 s 的那一行：Shift 从 anchor 范围选；多选态下点击或常态 Ctrl+点击切换勾选
+// （常态头一回 Ctrl+点击时先把开着的会话算进去）；其余不带键点击则打开它。
 func (a *App) clickRow(s hostlink.Session, mods ui.Modifiers) {
 	o := &a.ops
 	key := hub.Key(s)
 	switch {
-	case mods&ui.Cmd != 0:
-		if len(o.selected) == 0 {
+	case mods&ui.Shift != 0:
+		a.selectRange(key)
+	case o.selecting() || mods&ui.Cmd != 0:
+		if o.selected == nil {
 			o.selected = map[string]bool{}
 			if cur := a.currentSession(); cur.ID != "" {
-				o.selected[hub.Key(cur)] = true
+				curKey := hub.Key(cur)
+				if slices.ContainsFunc(a.visible(), func(x hostlink.Session) bool { return hub.Key(x) == curKey }) {
+					o.selected[curKey] = true
+				}
 			}
 		}
 		if o.selected[key] {
@@ -199,8 +223,6 @@ func (a *App) clickRow(s hostlink.Session, mods ui.Modifiers) {
 			o.selected[key] = true
 		}
 		o.anchor = key
-	case mods&ui.Shift != 0:
-		a.selectRange(key)
 	default:
 		a.clearSelection()
 		o.anchor = key
@@ -211,15 +233,22 @@ func (a *App) clickRow(s hostlink.Session, mods ui.Modifiers) {
 // selectRange 选上侧栏列表里从 anchor（没有时是开着的那个，再没有时是第一个）到 key 的那一段，别的去掉。
 func (a *App) selectRange(key string) {
 	list := a.visible()
+	if len(list) == 0 {
+		return
+	}
 	index := func(k string) int {
 		return slices.IndexFunc(list, func(s hostlink.Session) bool { return hub.Key(s) == k })
 	}
-	from, to := index(a.ops.anchor), index(key)
+	to := index(key)
+	if to < 0 {
+		return
+	}
+	from := index(a.ops.anchor)
 	if from < 0 {
 		from = index(hub.Key(a.currentSession()))
 	}
-	if from < 0 || to < 0 {
-		from = max(to, 0)
+	if from < 0 {
+		from = to
 	}
 	if from > to {
 		from, to = to, from
@@ -230,23 +259,65 @@ func (a *App) selectRange(key string) {
 	}
 }
 
-// selectAll 选上侧栏眼前列着的全部会话（Ctrl+A、多选菜单的「全选」）：搜索时是搜索结果，看归档时是归档的。
-// 照资源管理器换掉原来的选择，不留眼前列表之外的（比如搜索前选的），免得批量操作碰到看不见的。
-func (a *App) selectAll() {
-	selected := map[string]bool{}
-	for _, s := range a.visible() {
+// selectAll 选上侧栏眼前列着的全部会话（Ctrl+A、多选菜单与顶栏的「全选」）：搜索时是搜索结果，看归档时是归档的。
+// 换掉原来的选择，不留眼前列表之外的，免得批量操作碰到看不见的。
+func (a *App) selectAll() { a.selectAllIn(a.visible()) }
+
+func (a *App) selectAllIn(vis []hostlink.Session) {
+	selected := make(map[string]bool, len(vis))
+	for _, s := range vis {
 		if s.ID != "" {
 			selected[hub.Key(s)] = true
 		}
 	}
-	if len(selected) > 0 {
+	if len(selected) > 0 || a.ops.selecting() {
 		a.ops.selected = selected
 	}
 }
 
-// allSelected：眼前列着的会话都选上了。
+// toggleSelectAll 全选或全不选当前可见列表，保持在多选态内。
+func (a *App) toggleSelectAll(vis []hostlink.Session, all bool) {
+	if all {
+		a.ops.selected = map[string]bool{}
+		return
+	}
+	a.selectAllIn(vis)
+}
+
+// allSelected：眼前列着的会话至少有一条有效会话且都选上了。
 func (a *App) allSelected() bool {
-	return !slices.ContainsFunc(a.visible(), func(s hostlink.Session) bool { return s.ID != "" && !a.ops.selected[hub.Key(s)] })
+	if len(a.ops.selected) == 0 {
+		return false
+	}
+	total, chosen := a.selectionCounts(a.visible())
+	return total > 0 && chosen == total
+}
+
+// selectionCounts 统计 vis 中有效会话总数与已被选中的数量（零分配）。
+func (a *App) selectionCounts(vis []hostlink.Session) (total, chosen int) {
+	for _, s := range vis {
+		if s.ID == "" {
+			continue
+		}
+		total++
+		if a.ops.selected[hub.Key(s)] {
+			chosen++
+		}
+	}
+	return total, chosen
+}
+
+// dropFromSelection 在单条操作移除或归档会话后清理其选中键；若当前可见列表中已无剩余选中项，一并退出多选态。
+func (a *App) dropFromSelection(list []hostlink.Session) {
+	if !a.ops.selecting() {
+		return
+	}
+	for _, s := range list {
+		delete(a.ops.selected, hub.Key(s))
+	}
+	if len(a.chosen()) == 0 {
+		a.clearSelection()
+	}
 }
 
 // selectAllItem 是多选时右键菜单最上面的「全选」和一条分隔线；眼前列着的都选上了时灰着。
@@ -284,9 +355,9 @@ func (a *App) batchMenu(m *ui.Menu, chosen []hostlink.Session) {
 	}
 }
 
-// selectionKeys 是有选中的会话时的键：Delete 问删不删选中的，Esc 取消选择。
+// selectionKeys 是多选态时的键：Delete 问删不删选中的，Esc 退出多选。
 func (a *App) selectionKeys(c *ui.Context) {
-	if len(a.ops.selected) == 0 {
+	if !a.ops.selecting() {
 		return
 	}
 	c.OnWindowShortcut(0, ui.KeyDelete, func() {
@@ -297,14 +368,114 @@ func (a *App) selectionKeys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeyEscape, a.clearSelection)
 }
 
+// selectionHeader 是多选态时列表顶部的操作条（同移动端 SelectionHeader）：左侧已选计数，右侧全选/全不选与关闭钮。
+func (a *App) selectionHeader(c *ui.Context, vis []hostlink.Session) {
+	k := widget.Of(c)
+	total, n := a.selectionCounts(vis)
+	canAll := total > 0
+	all := canAll && n == total
+	title := locales.SessionSelectConversations()
+	if n > 0 {
+		title = locales.SessionSelectedCount(n)
+	}
+	allTip := locales.SessionSelectAll()
+	if all {
+		allTip = locales.SessionSelectNone()
+	}
+	ui.Row(c).FillWidth().Padding(6, 10, 6, 20).Gap(4).AlignItems(ui.Center).Shrink(0).
+		BorderWidth(1, 0, 1, 0).BorderColor(k.Divider).Children(func() {
+		ui.Text(c, title).FontSize(widget.SizeBodyM).FontWeight(widget.SemiBold).TextColor(k.Text).
+			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		allBtn := widget.ToggleIconButton(c, widget.IconTodo, allTip, all).Disabled(!canAll)
+		if allBtn.Clicked() {
+			a.toggleSelectAll(vis, all)
+		}
+		widget.IconButton(c, widget.IconClose, locales.SessionExitSelection()).OnClick(a.clearSelection)
+	})
+}
+
+// selectionActions 是多选态时的底栏批量操作条（同移动端 SelectionActions）：归档/取消归档、导出、结束、删除。
+func (a *App) selectionActions(c *ui.Context, vis []hostlink.Session) {
+	k := widget.Of(c)
+	chosen := a.chosenIn(vis)
+	n := len(chosen)
+	enabled := n > 0
+	archive := n == 0 || slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Archived })
+	archIcon, archLabel := widget.IconArchive, locales.SessionArchive()
+	if !archive {
+		archIcon, archLabel = widget.IconUnarchive, locales.SessionUnarchive()
+	}
+	hasRunning := slices.ContainsFunc(chosen, func(s hostlink.Session) bool { return !s.Ended })
+	ui.Row(c).FillWidth().Padding(6, 8).Gap(2).AlignItems(ui.Center).Shrink(0).
+		BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).Children(func() {
+		selectionActionButton(c, archIcon, archLabel, enabled, false, func() {
+			a.archiveList(chosen, archive)
+			a.clearSelection()
+		})
+		selectionActionButton(c, widget.IconDownload, locales.SessionExport(), enabled, false, func() {
+			a.export(chosen)
+		})
+		selectionActionButton(c, widget.IconExit, locales.SessionEndShort(), hasRunning, false, func() {
+			a.end(runningOf(chosen))
+			a.clearSelection()
+		})
+		selectionActionButton(c, widget.IconDelete, locales.CommonDelete(), enabled, true, func() {
+			a.ops.batch.list, a.ops.batch.open = chosen, true
+		})
+	})
+}
+
+// selectionActionButton 是多选底栏的一项等宽竖排操作钮（图标 + 短字）。
+func selectionActionButton(c *ui.Context, icon *ui.SVG, label string, enabled, danger bool, onClick func()) {
+	k := widget.Of(c)
+	ink := k.Text
+	if danger {
+		ink = k.Error
+	}
+	if !enabled {
+		ink = k.DisabledText
+	}
+	b := ui.ButtonBase(c).Label(label).Disabled(!enabled).Grow(1).Width(0).MinHeight(44).Padding(5, 2).
+		Justify(ui.Center).AlignItems(ui.Center)
+	widget.Surface{Shape: widget.ShapeRow}.PaintInteractive(c, b)
+	if enabled {
+		b.OnClick(onClick)
+	}
+	b.Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(3).Children(func() {
+			ui.Icon(c, icon).Size(16, 16).TextColor(ink)
+			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(ink).SingleLine().Ellipsis("…")
+		})
+	})
+}
+
+// selectionCheck 是多选态会话行尾的圆形勾选指示器（跟随整行点击切换）。
+func selectionCheck(c *ui.Context, checked bool) {
+	k := widget.Of(c)
+	box := ui.Box(c).Size(18, 18).Radius(9).Shrink(0).Center()
+	if checked {
+		box.Background(k.Primary).Children(func() {
+			ui.Icon(c, widget.IconOK).Size(12, 12).TextColor(k.OnPrimary)
+		})
+		return
+	}
+	box.Border(1.5, k.Quaternary)
+}
+
 // archiveToggle 是侧栏底部归档的入口（同手机版 ArchiveToggle）：看归档时是返回全部对话，有归档的会话时是进归档，都没有时不显示。
 func (a *App) archiveToggle(c *ui.Context) {
 	if a.ops.archived {
-		widget.IconButtonTip(c, widget.IconBack, locales.SessionBackToAll(), 9).OnClick(func() { a.ops.archived = false })
+		widget.IconButtonTip(c, widget.IconBack, locales.SessionBackToAll(), 9).OnClick(func() {
+			a.clearSelection()
+			a.ops.archived = false
+		})
 		return
 	}
 	if n := len(a.hub.Archived(a.now(), a.currentSession())); n > 0 {
-		widget.IconButtonTip(c, widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(func() { a.ops.archived = true })
+		widget.IconButtonTip(c, widget.IconArchive, locales.SessionArchivedCount(n), 9).OnClick(func() {
+			a.clearSelection()
+			a.ops.archived = true
+		})
 	}
 }
 
@@ -335,6 +506,7 @@ func (a *App) sessionDialogs(c *ui.Context) {
 		if widget.Alert(c, &d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
 			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
 			h.Delete([]hostlink.Session{d.target}, a.forgetDeletedDrafts, a.deleteFailed)
+			a.dropFromSelection([]hostlink.Session{d.target})
 		}
 	}
 	if b := &o.batch; b.open {
@@ -380,8 +552,11 @@ func (a *App) archiveList(list []hostlink.Session, archive bool) {
 	if cf := a.hub.RequestArchiveSessions(list, archive, false, i18n.Locale(), endFailed, archiveFailed); cf != nil {
 		a.confirm(cf.Title, cf.Summary, cf.Button, func() {
 			a.hub.RequestArchiveSessions(list, archive, true, i18n.Locale(), endFailed, archiveFailed)
+			a.dropFromSelection(list)
 		})
+		return
 	}
+	a.dropFromSelection(list)
 }
 
 // confirm 打开先问再做的确认框，确认后做 action。
