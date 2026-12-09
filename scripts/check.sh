@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Zeta 的检查，也是合入前 wt check 跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
+# Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
 # （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数不超过基线（scripts/harness-count.sh）；检查仓根 Go 模块，
 # 覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 合入前检查（wt check）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 与截图测试（依据见 app/build.gradle.kts 的测试任务）。
+# 合入时（wt land）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 与截图测试（依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且对 helper/client/hub 开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 Claude 与上游 CLI 的端到端测试。

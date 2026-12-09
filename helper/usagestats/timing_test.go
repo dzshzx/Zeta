@@ -171,6 +171,7 @@ func TestBashKind(t *testing.T) {
 		"until [ -s rc ]; do sleep 5; done":        "wait_poll",
 		"cd repo && bash scripts/check.sh | tail":  "gate_test",
 		"wt -C /tree check":                        "gate_test",
+		"wt check-in now":                          "other",
 		"go test ./... -run TestX":                 "gate_test",
 		"timeout 60 ssh build-host 'uptime'":       "remote",
 		"sed -n '1,20p' main.go; grep -n foo *.go": "other",

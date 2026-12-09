@@ -6,7 +6,7 @@
 
 一项检查放在哪一层，看它验的是谁的行为、在哪验才算数：
 
-1. **Zeta 自己的逻辑和界面**：不用设备，内部按耗时分为快速与全量两档。跨端逻辑写 Go 测试（`helper/`、`client/`、`hub/`，需要真核心时用假 Claude 起端到端），Android 纯逻辑写无框架依赖的纯 JVM 单元测试，涉及 Android 框架或界面渲染的写 Robolectric 单元测试（`app/src/test/`，类上须同时标注 `@RunWith(RobolectricTestRunner::class)` 与 `@Category(RobolectricTests::class)`，由纯 JVM `RobolectricCategoryTest` 守门）。合入前检查（`wt check` / `bash scripts/check.sh`）每次必跑全部纯 JVM 测试（含跨端线格式严格契约 `HubWireTest`）与 Go `-short` 测试；全量检查（`ZETA_GATE_FULL=1 bash scripts/check.sh`，每晚 `ci.yml` 与发版 `--gate`）补齐全部 Robolectric、截图测试（`*Shots`）、Go 端到端与无图桌面预览及 `helper/client/hub` `-race -count=1`。
+1. **Zeta 自己的逻辑和界面**：不用设备，内部按耗时分为快速与全量两档。跨端逻辑写 Go 测试（`helper/`、`client/`、`hub/`，需要真核心时用假 Claude 起端到端），Android 纯逻辑写无框架依赖的纯 JVM 单元测试，涉及 Android 框架或界面渲染的写 Robolectric 单元测试（`app/src/test/`，类上须同时标注 `@RunWith(RobolectricTestRunner::class)` 与 `@Category(RobolectricTests::class)`，由纯 JVM `RobolectricCategoryTest` 守门）。合入前检查（`wt land` / `bash scripts/check.sh`）每次必跑全部纯 JVM 测试（含跨端线格式严格契约 `HubWireTest`）与 Go `-short` 测试；全量检查（`ZETA_GATE_FULL=1 bash scripts/check.sh`，每晚 `ci.yml` 与发版 `--gate`）补齐全部 Robolectric、截图测试（`*Shots`）、Go 端到端与无图桌面预览及 `helper/client/hub` `-race -count=1`。
 2. **原生 Android 就能代表的系统行为**（悬浮窗挂上、虚拟屏开、覆盖安装、force-stop、root 与挂载、真实输入法和相机等）：写仪器测试放 `devicetest/`（见第 5 节），只在模拟器上跑，只验这一段系统接线，逻辑留给第 1 层。成套验收（`tools/acceptance`）按改动挑着跑，每晚全跑。
 3. **查实过澎湃系统（HyperOS）和原生 Android 不一样的**：系统结束与拉起进程、通知与超级岛、默认助理与语音识别、小米自带应用与数据。模拟器上没有这些行为，测试也不在手机上自动跑，由维护者手动验，清单和步骤在 `docs/manual-checks.md`。Zeta 对这些系统行为怎么应对，在第 1 层用模拟的系统输入测（例如给出退出原因 SwipeUpClean）。
 
@@ -178,7 +178,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 
 每一个工作项都按下面几条验收提交：
 
-- `wt check` 通过；改动涉及 Robolectric 测试、Go 端到端或桌面预览逻辑时，合入前补跑对应测试类或包（全量回归由每晚 `ci.yml` 兜底）。
+- `wt land` 通过；改动涉及 Robolectric 测试、Go 端到端或桌面预览逻辑时，合入前补跑对应测试类或包（全量回归由每晚 `ci.yml` 兜底）。
 - 新写的测试按「测试分层」归位：纯逻辑单测保持无 Robolectric 依赖、无真实 SSH/假 Claude 依赖以直接进入快速合入前检查；需要 Android 框架的测试标 `@Category(RobolectricTests::class)`，需要真子进程/预览渲染的 Go 测试经公共夹具或 `testing.Short()` 归入全量层。
 - 验收测试里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「验收测试」），说影响不到任何一项时不用跑。
 - `tools/acceptance` 列出了要维护者手动验的项时，在汇报里写明是哪几项（标识和 `docs/manual-checks.md` 里的步骤），交维护者在手机上验；不自己在手机上跑。

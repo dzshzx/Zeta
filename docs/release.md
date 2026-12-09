@@ -17,7 +17,7 @@ tools/rollout/rollout release Zeta --gate           # 发版前先跑全量检�
 tools/rollout/rollout release Zeta --dry-run        # 完整构建、签名、核对，写运行摘要；不打 tag、不发布
 ```
 
-发版默认直接构建、发布（提交合入前已过 `wt check`，每晚 `ci.yml` 跑全量检查）；需要发版前加跑全量检查时传 `--gate`（未通过则中止）。用户要求上线时直接执行 `rollout release Zeta`；仅在需要提前验证流程是否走通时使用 `--dry-run`。
+发版默认直接构建、发布（提交合入时已过 `wt land`，每晚 `ci.yml` 跑全量检查）；需要发版前加跑全量检查时传 `--gate`（未通过则中止）。用户要求上线时直接执行 `rollout release Zeta`；仅在需要提前验证流程是否走通时使用 `--dry-run`。
 
 正式版经 R8，R8 误删运行时才按类名找的类只有正式版出错，这一风险在开发时兜住：改了
 `app/proguard-rules.pro`、加了这类入口或升级依赖的分支，合入前用 `ZETA_R8=1 tools/phone-run` 跑相关的设备脚本（见 AGENTS.md「构建、检查与测试」的「正式版与 R8」）。
