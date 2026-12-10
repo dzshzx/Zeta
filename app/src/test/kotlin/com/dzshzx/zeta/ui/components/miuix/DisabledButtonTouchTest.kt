@@ -16,7 +16,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 不能点的按钮盖在别的可点内容上时，点它不落到下面那层（[disabledButton]）。借截图测试的 Robolectric 环境，不出图。 */
+/** 不能点的按钮盖在别的可点内容上时，点它不落到下面那层（[disabledButton]）。 */
 class DisabledButtonTouchTest : ComposeUiTest() {
     private var under = 0
 

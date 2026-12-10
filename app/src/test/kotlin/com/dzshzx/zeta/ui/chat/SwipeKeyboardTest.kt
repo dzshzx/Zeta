@@ -29,7 +29,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 在聊天列表上拖动调起、收起输入法（[SwipeKeyboard]）。输入法开没开由测试给，借截图测试的 Robolectric 环境，不出图。 */
+/** 在聊天列表上拖动调起、收起输入法（[SwipeKeyboard]）。输入法开没开由测试给。 */
 class SwipeKeyboardTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var keyboard: SwipeKeyboard

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -49,7 +50,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-/** 聊天页上等用户回应的请求什么时候弹。借截图测试的 Robolectric 环境，不出图；请求的样子见 ChatScreenPartsShots。 */
+/** 聊天页上等用户回应的请求什么时候弹。 */
 class PromptSheetTest : ComposeUiTest() {
     /** 侧栏开着时等用户回应的请求先不弹（聊天页被推开，对话框在侧栏上没有底），收起侧栏就弹出来。 */
     @Test
@@ -610,5 +611,59 @@ class PromptSheetTest : ComposeUiTest() {
         compose.waitForIdle()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(targetId, runtime.conversations.current.sessionId)
+    }
+
+    /** 权限说明或命令很长时内部限高滚动，确认与拒绝操作栏仍完整留在屏幕内。 */
+    @Test
+    fun longPermissionReasonAndCommandKeepActionButtonsDisplayed() {
+        val longReason =
+            PermissionRequest(
+                "r-long-reason",
+                "Bash",
+                buildJsonObject {
+                    put("command", "uname -a")
+                    put("description", "看系统信息")
+                },
+                reason = (1..60).joinToString("\n") { "echo \"=== 第 $it 段 ===\"" },
+                look = ToolLook("terminal", "看系统信息"),
+            )
+        val longCommand =
+            PermissionRequest(
+                "r-long-command",
+                "Bash",
+                buildJsonObject {
+                    put(
+                        "command",
+                        (1..80).joinToString("\n") {
+                            "echo \"第 $it 行：" + "很长的参数".repeat(8) + "\""
+                        },
+                    )
+                    put("description", "跑一段很长的脚本")
+                },
+                reason = (1..20).joinToString("\n") { "第 $it 条理由" },
+                suggestionLines = (1..6).map { "允许 Bash(echo $it:*)" },
+                look = ToolLook("terminal", "跑一段很长的脚本"),
+            )
+
+        var prompt by mutableStateOf<PermissionRequest?>(longReason)
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold {
+                    PromptSheet(
+                        prompt = prompt,
+                        onReply = { _, _ -> },
+                        onElicit = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.composerAllow()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerDeny()).assertIsDisplayed()
+
+        compose.runOnIdle { prompt = longCommand }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.composerAllow()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerDeny()).assertIsDisplayed()
     }
 }

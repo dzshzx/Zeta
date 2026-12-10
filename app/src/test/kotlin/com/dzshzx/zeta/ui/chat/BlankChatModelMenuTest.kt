@@ -23,7 +23,7 @@ import org.junit.Test
 
 /**
  * 中枢晚于空白新对话起来时顶栏的模型菜单：中枢起来之前新对话没开成，菜单里没有中枢下发的模型（Sonnet）；中枢起来、新的空白对话开成、 推来它的模型菜单以后，不重新进聊天页，菜单里就有
- * Sonnet。换上新对话这一步见 BlankChatHubLateScreenTest。借截图测试的 Robolectric 环境，不出图。
+ * Sonnet。换上新对话这一步见 BlankChatHubLateScreenTest。
  */
 class BlankChatModelMenuTest : ComposeUiTest() {
     /** 点开顶栏的模型胶囊，看菜单里有没有 Sonnet，再收起菜单。 */

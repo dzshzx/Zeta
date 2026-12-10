@@ -38,7 +38,7 @@ import org.junit.Test
 
 /**
  * 聊天页顶栏「更多」菜单里跟着对话变的几项：复制会话链接（有会话号才有）、结束对话（进程存活或外部占用才显示；空闲直接结束，
- * 正在进行或外部占用先弹确认框，结束后留在当前页），以及输入栏上的负载标识（对话里有了消息才显示）。借截图测试的 Robolectric 环境，不出图。
+ * 正在进行或外部占用先弹确认框，结束后留在当前页），以及输入栏上的负载标识（对话里有了消息才显示）。
  */
 class ChatMoreMenuTest : ComposeUiTest() {
     private lateinit var runtime: ZetaRuntime

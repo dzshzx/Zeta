@@ -14,7 +14,7 @@ import org.junit.Test
  * 同屏先后出现的两处循环提示同一个相位，且快慢两档严格共用唯一一条时钟协程做 2:1 同相分频：
  * - 只有慢提示（呼吸、跳点）时按 10 fps（100 ms 一步）推进；
  * - 屏上同时出现快提示（小转圈）时单时钟按 20 fps（50 ms 一步）唤醒，慢提示只在偶数格上与快提示同帧更新；
- * - 快提示离开后自动回落到 10 fps。 借截图测试的 Robolectric 环境，不出图。
+ * - 快提示离开后自动回落到 10 fps。
  */
 class IndicatorClockPhaseTest : ComposeUiTest() {
     @Test

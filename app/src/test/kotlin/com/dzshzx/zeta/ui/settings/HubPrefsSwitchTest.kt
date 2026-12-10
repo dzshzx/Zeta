@@ -27,8 +27,7 @@ import org.junit.Test
 
 /**
  * 设置首页里归属中枢的开关（以「自动加载网络图片」为例）：打开设置时向中枢要一次偏好（prefs），开关照中枢给的值显示；点一下把新值写回中枢 （prefs.set）。存进
- * zeta.json、重启后重新读取由中枢的测试管（hub/mobile TestPrefs、hub/settings TestAutoLoadRemoteImagesKey）。 借截图测试的
- * Robolectric 环境，不出图。
+ * zeta.json、重启后重新读取由中枢的测试管（hub/mobile TestPrefs、hub/settings TestAutoLoadRemoteImagesKey）。
  */
 class HubPrefsSwitchTest : ComposeUiTest() {
     private fun showSettings(stored: Boolean): Pair<ZetaRuntime, InMemoryHubTransport> {

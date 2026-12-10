@@ -30,7 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 聊天页顶栏的模型菜单：在「更多模型」里选旧版本。借截图测试的 Robolectric 环境，不出图；菜单的样子见 ModelMenuShots。 */
+/** 聊天页顶栏的模型菜单：在「更多模型」里选旧版本。 */
 class ChatModelMenuTest : ComposeUiTest() {
     private fun composerJson(menu: ComposerModelMenu) =
         HubWireJson.encodeObject(

@@ -35,8 +35,8 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows
 
 /**
- * 一轮结束后屏幕底部的结果卡片怎么收起（没碰多久、碰了重新计时、下滑、按钮），hub 那边卡片跟着哪些状态走，一轮结束时弹不弹、 完成通知响不响。借截图测试的 Robolectric
- * 环境，不出图；卡片的样子见 ResultCardShots。弹、留的规则本身见 core 的 ResultCardPolicyTest。
+ * 一轮结束后屏幕底部的结果卡片怎么收起（没碰多久、碰了重新计时、下滑、按钮），hub 那边卡片跟着哪些状态走，一轮结束时弹不弹、 完成通知响不响。弹、留的规则本身见 core 的
+ * ResultCardPolicyTest。
  */
 class ResultCardTest : ComposeUiTest() {
     @Test

@@ -22,10 +22,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 软键盘收起时 [Composer] 自动清除输入框焦点（消除静止阅读态光标 2 fps 闪烁）；发送消息时不主动清焦点，避免打断连续输入排队消息。借截图测试的 Robolectric
- * 环境，不出图。
- */
+/** 软键盘收起时 [Composer] 自动清除输入框焦点（消除静止阅读态光标 2 fps 闪烁）；发送消息时不主动清焦点，避免打断连续输入排队消息。 */
 class ComposerFocusTest : ComposeUiTest() {
     private fun dispatchIme(visible: Boolean) {
         val keyboardPx = if (visible) with(compose.density) { 320.dp.roundToPx() } else 0

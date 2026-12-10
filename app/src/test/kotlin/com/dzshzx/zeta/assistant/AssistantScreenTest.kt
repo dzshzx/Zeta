@@ -40,7 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-/** 浮窗的交互：提交先清空草稿、建议问题直接发、发送键和停止键、点哪里关浮窗、「在 Zeta 中继续」唯一。外观由 AssistantShots 管。 */
+/** 浮窗的交互：提交先清空草稿、建议问题直接发、发送键和停止键、点哪里关浮窗、「在 Zeta 中继续」唯一。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
