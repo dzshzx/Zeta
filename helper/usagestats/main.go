@@ -300,17 +300,15 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx, err := newContext(db, args)
+	warns, err := maybeMigrateBareSlots(db, args)
+	var ctx *Context
 	if err == nil {
-		if warns, merr := maybeMigrateBareSlots(db, args); merr != nil {
-			err = merr
-		} else {
-			for _, w := range warns {
-				ctx.warn(w)
-			}
-		}
+		ctx, err = newContext(db, args)
 	}
 	if err == nil {
+		for _, w := range warns {
+			ctx.warn(w)
+		}
 		resetSources()
 		err = discoverAccounts(ctx)
 	}
@@ -339,6 +337,9 @@ func ensureFirstPrices(ctx *Context) error {
 func execute(args *Args) (*Result, error) {
 	if args.Command == "time" {
 		return timeResult(args), nil
+	}
+	if _, err := loadConfig(args); err != nil {
+		return nil, err
 	}
 	db, ctx, err := openContext(args, !args.NoSync)
 	if err != nil {

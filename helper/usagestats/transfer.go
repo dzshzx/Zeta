@@ -488,13 +488,15 @@ func (x *rowWriter) readings(db *DB, o *string, origin string, from int64) error
 
 // accountMapper 负责跨机 (tool, account_id) 到本地槽位名的映射及同名异号冲突校验。
 type accountMapper struct {
+	ctx          *Context
 	localByID    map[[2]string]string
 	localByName  map[[2]string]string
 	remoteByName map[[2]string]string
 }
 
-func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
+func newAccountMapper(ctx *Context, ours, theirs []syncAccount) (*accountMapper, error) {
 	m := &accountMapper{
+		ctx:          ctx,
 		localByID:    make(map[[2]string]string, len(ours)),
 		localByName:  make(map[[2]string]string, len(ours)),
 		remoteByName: make(map[[2]string]string, len(theirs)),
@@ -538,7 +540,7 @@ func newAccountMapper(ours, theirs []syncAccount) (*accountMapper, error) {
 	return m, nil
 }
 
-func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string) (localAcct, acctID string, err error) {
+func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string, ts float64) (localAcct, acctID string, err error) {
 	acctID = rowAcctID
 	if acctID == "" {
 		acctID = m.remoteByName[[2]string{tool, remoteAcct}]
@@ -547,10 +549,21 @@ func (m *accountMapper) resolve(tool, remoteAcct, rowAcctID string) (localAcct, 
 		if mapped, ok := m.localByID[[2]string{tool, acctID}]; ok {
 			return mapped, acctID, nil
 		}
-		if myID, ok := m.localByName[[2]string{tool, remoteAcct}]; ok && myID != acctID {
-			return "", "", fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识（本机 %s，对端 %s），没有导入",
-				sourceKey(tool, remoteAcct), myID, acctID)
+		cand := remoteAcct
+		if cand == tool {
+			cand = acctlog.FirstSlot(tool)
 		}
+		if myID, ok := m.localByName[[2]string{tool, cand}]; ok && myID != acctID {
+			return "", "", fmt.Errorf("账号 %s 在两台机器上指向不同的账号标识（本机 %s，对端 %s），没有导入",
+				sourceKey(tool, cand), myID, acctID)
+		}
+		return cand, acctID, nil
+	}
+	if remoteAcct == tool {
+		if m.ctx != nil {
+			return m.ctx.defaultAccountFor(tool, ts), "", nil
+		}
+		return acctlog.FirstSlot(tool), "", nil
 	}
 	return remoteAcct, acctID, nil
 }
@@ -581,7 +594,7 @@ func readMessage(ctx *Context, fr *frameReader) (*importStats, map[string]int64,
 	if err != nil {
 		return nil, nil, err
 	}
-	mapper, err := newAccountMapper(ours, h.Accounts)
+	mapper, err := newAccountMapper(ctx, ours, h.Accounts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -722,11 +735,11 @@ func (in *importer) parseReadingRow(c *columns) error {
 }
 
 // accept 核对工具与账号名、按 (tool, account_id) 映射本地槽位并记下出处见过的序号。
-func (in *importer) accept(tool, remoteAcct, rowAcctID string, origin *string, seq int64) (srcKey, localAcct, acctID string, outOrigin *string, err error) {
+func (in *importer) accept(tool, remoteAcct, rowAcctID string, ts float64, origin *string, seq int64) (srcKey, localAcct, acctID string, outOrigin *string, err error) {
 	if !validToolAccount(tool, remoteAcct) {
 		return "", "", "", nil, fmt.Errorf("来源 (%q, %q) 不是合法账号名", tool, remoteAcct)
 	}
-	localAcct, acctID, err = in.mapper.resolve(tool, remoteAcct, rowAcctID)
+	localAcct, acctID, err = in.mapper.resolve(tool, remoteAcct, rowAcctID, ts)
 	if err != nil {
 		return "", "", "", nil, err
 	}
@@ -743,7 +756,7 @@ func (in *importer) accept(tool, remoteAcct, rowAcctID string, origin *string, s
 }
 
 func (in *importer) event(ev *Event) error {
-	srcKey, localAcct, acctID, origin, err := in.accept(ev.Tool, ev.Account, ev.AccountID, ev.Origin, ev.Seq)
+	srcKey, localAcct, acctID, origin, err := in.accept(ev.Tool, ev.Account, ev.AccountID, ev.Ts, ev.Origin, ev.Seq)
 	if err != nil {
 		return err
 	}
@@ -759,7 +772,7 @@ func (in *importer) event(ev *Event) error {
 }
 
 func (in *importer) reading(tool, remoteAcct, rowAcctID, limitID string, winMins int64, ts, used, step float64, resets int64, dropped *float64, origin *string, seq int64) error {
-	srcKey, localAcct, acctID, outOrigin, err := in.accept(tool, remoteAcct, rowAcctID, origin, seq)
+	srcKey, localAcct, acctID, outOrigin, err := in.accept(tool, remoteAcct, rowAcctID, ts, origin, seq)
 	if err != nil {
 		return err
 	}

@@ -300,7 +300,7 @@ func ValidBaseURL(raw string) error {
 
 // validRelay 核对名字、地址、密钥和模型；出错是给用户看的那句。
 func validRelay(in RelayInput) error {
-	if !account.Valid(in.Name) || in.Name == builtin {
+	if !account.Valid(in.Name) || in.Name == builtin || in.Name == account.Default {
 		return locales.Err("errRelayName")
 	}
 	if err := ValidBaseURL(in.BaseURL); err != nil {

@@ -349,8 +349,16 @@ func (s *claudeSource) Sync(ctx *Context) (SyncStats, error) {
 		return stats, err
 	}
 	ctx.toolSync[acctlog.ToolClaude] = &toolSyncStats{SyncStats: stats, added: ctx.claudeAdded}
-	stats.EventsAdded = ctx.claudeAdded[s.name]
+	stats.EventsAdded = sumAdded(ctx.claudeAdded)
 	return stats, nil
+}
+
+func sumAdded(m map[string]int) int {
+	total := 0
+	for _, n := range m {
+		total += n
+	}
+	return total
 }
 
 // sessionStats：本轮会话日志扫描里记到 src 的统计；同工具本轮还没扫过时先由该工具主来源扫一遍。

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -271,8 +272,12 @@ func (h *Host) RelayModels(ctx context.Context, q accounts.ModelsQuery) ([]accou
 	return h.Store.spec.FetchModels(ctx, base, key)
 }
 
+func (s *Store) isReservedRelayName(name string) bool {
+	return name == s.spec.Builtin || name == acctlog.FirstSlot(s.spec.Builtin)
+}
+
 func (s *Store) validRelay(in accounts.RelayInput) error {
-	if !ValidAccountName(in.Name) || in.Name == s.spec.Builtin {
+	if !ValidAccountName(in.Name) || s.isReservedRelayName(in.Name) {
 		return s.spec.RelayNameErr
 	}
 	if in.BaseURL != "" {
@@ -297,7 +302,7 @@ func (s *Store) listRelayNames(home string) []string {
 			continue
 		}
 		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if ok && ValidAccountName(name) && name != s.spec.Builtin {
+		if ok && ValidAccountName(name) && !s.isReservedRelayName(name) {
 			names = append(names, name)
 		}
 	}
@@ -306,7 +311,7 @@ func (s *Store) listRelayNames(home string) []string {
 }
 
 func (s *Store) readRelayRecord(home, name string) (RelayRecord, bool) {
-	if !ValidAccountName(name) || name == s.spec.Builtin {
+	if !ValidAccountName(name) || s.isReservedRelayName(name) {
 		return RelayRecord{}, false
 	}
 	data, err := os.ReadFile(s.RelayConfigPath(home, name))

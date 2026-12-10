@@ -260,6 +260,9 @@ func (s *Store) resolveAccountName(home string, ds DiskState, activeRef slotRef)
 	if _, exists := slots[first]; exists {
 		return ""
 	}
+	if _, hasBare := slots[s.spec.Builtin]; hasBare || ds.Current == s.spec.Builtin {
+		return ""
+	}
 	return first
 }
 
