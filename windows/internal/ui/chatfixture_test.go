@@ -96,26 +96,7 @@ func (w *testWindow) Withdraw(id string)      { w.withdrawn = append(w.withdrawn
 func (w *testWindow) ButtonsOverDark(on bool) { w.buttons = append(w.buttons, on) }
 func (w *testWindow) SetTheme(*bool)          {}
 
-// chatScenes 是整窗预览里开着对话的几个场景（TestPreviews 画）；聊天页自己的场景在 chatpage 的 TestPreviews。
-var chatScenes = map[string]func(t *testing.T, f *chatFixture){
-	"chat": func(t *testing.T, f *chatFixture) { f.click(t, "修登录页") },
-	// 「连接」关着：设备页的开关关着
-	"device-disconnected": func(t *testing.T, f *chatFixture) {
-		_ = f.hub.SetConnected(f.id, false)
-		f.app.device = f.id
-		f.app.open(pageDevice)
-	},
-}
-
 func (f *chatFixture) clickNamed(t *testing.T, name string, n int) {
 	t.Helper()
 	uitest.ClickNamed(t, f.tt, name, n)
-}
-
-// openChat 摆出侧栏预览的底子：多列一个会话，开着一个有历史的对话（录好的那份）。聊天页自己的预览摆的一轮典型对话在 chatpage 的 showTurn。
-func (f *chatFixture) openChat(t *testing.T) {
-	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
-		{ID: "s2", Title: "看看日志", Cwd: "/srv/logs", Updated: at(1) - 3600*1000},
-	}})
-	f.click(t, "修登录页")
 }

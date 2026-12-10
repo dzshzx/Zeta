@@ -1,15 +1,12 @@
 package chatpage
 
 import (
-	"image"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -412,57 +409,5 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 	v.setFollowLatest(true)
 	if before() {
 		t.Fatal("setFollowLatest(true) 未取消在途定位槽")
-	}
-}
-
-// TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的浅色与深色 PNG 预览图。
-func TestSwarmBoardPreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	looks := uitest.PreviewLooks(dir, uitest.Look{Lang: "zh-Hans", Dark: false}, uitest.Look{Lang: "zh-Hans", Dark: true})
-	pushPreview := `{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
-		"head":16,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":12,"total":16,"lastPostTime":"21:53",
-		"plan":{
-			"goal":{"title":"Run Sample Swarm verification test","line":"Dispatch alpha and beta commands, confirm board posts, and clean up."},
-			"tasks":{"alpha":"Run echo alpha-ok and report to coordinator","beta":"Run echo beta-ok, reference #1, and report"},
-			"threads":[{"id":"t1","title":"Minimal echo verification","tasks":["alpha","beta"]}]
-		},
-		"alerts":[{"id":"a-beta","kind":"error","member":"beta","conversationId":"conv_beta","detail":"已停留 68 秒"}],
-		"members":[
-			{"name":"alpha","role":"worker","model":"Gemini 4 Neon (High)","status":"working","conversationId":"conv_alpha","steps":8,"activity":"正在运行命令：echo alpha-ok","posts":1,"unread":0},
-			{"name":"coordinator","role":"coordinator","model":"Gemini 4 Neon (High)","status":"waiting","conversationId":"conv_coord","steps":20,"posts":2,"unread":0},
-			{"name":"beta","role":"worker","model":"Gemini 4 Neon (High)","status":"waiting","conversationId":"conv_beta","steps":6,"posts":1,"unread":1,"failure":{"kind":"error","text":"failed"}},
-			{"name":"gamma","role":"worker","model":"Gemini 4 Neon (High)","status":"killed","conversationId":"conv_gamma","steps":3,"posts":0,"unread":0}
-		],
-		"messages":[
-			{"seq":13,"agent":"coordinator","text":"@alpha Run echo alpha-ok using run_command. Then use post_message on the main channel to report with @coordinator [done] alpha-ok, and end your turn.","time":"21:53","kind":"brief","mentions":["alpha"]},
-			{"seq":14,"agent":"coordinator","text":"@beta Run echo beta-ok using run_command. Report output, reference #13, and mention @coordinator.","time":"21:53","kind":"brief","mentions":["beta"],"seqRefs":[13]},
-			{"seq":15,"agent":"alpha","text":"@coordinator [done] alpha-ok","time":"21:53","mentions":["coordinator"]},
-			{"seq":16,"agent":"beta","text":"@coordinator [done] beta-ok (ref #13)","time":"21:53","mentions":["coordinator"],"seqRefs":[13]}
-		]}`
-
-	for _, scene := range []struct {
-		name     string
-		messages bool
-	}{
-		{"swarm-overview", false},
-		{"swarm-messages", true},
-	} {
-		for _, look := range looks {
-			i18n.SetLocaleFunc(nil)
-			f := newChatFixture(t)
-			f.newChat(t)
-			f.push(`"process":true,` + sampleSwarmStateJSON)
-			f.click(t, "查看协同工作板")
-			f.pushSwarm(pushPreview)
-			if scene.messages {
-				f.click(t, "消息板（16）")
-			}
-			look.Speak(t, f.tt)
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(look.Dark)
-			uitest.SettlePreview(f.tt, dir, 2*time.Second)
-			f.tt.Frame()
-			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
-		}
 	}
 }

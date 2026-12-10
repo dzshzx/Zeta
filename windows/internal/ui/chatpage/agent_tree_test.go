@@ -2,15 +2,12 @@ package chatpage
 
 import (
 	"encoding/json"
-	"image"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -329,93 +326,4 @@ func TestAgentTreeMixedBoostAndSubsequentSubagents(t *testing.T) {
 	if got := f.sent("conv.subagent"); len(got) != 1 || got[0] != `{"conv":"w1","tool_use_id":"gen-1","watch":true}` {
 		t.Fatalf("点击后续普通子代理应直达子代理详情：%v", got)
 	}
-}
-
-// TestAgentTreePreviews 在设了 ZETA_PREVIEW_DIR 时生成 4 张浅色中文真实整窗预览截图。
-func TestAgentTreePreviews(t *testing.T) {
-	dir := uitest.PreviewDir(t)
-	look := uitest.Look{Lang: "zh-Hans", Dark: false}
-
-	save := func(t *testing.T, f *chatFixture, filename string) {
-		t.Helper()
-		look.Speak(t, f.tt)
-		f.tt.SetTitleBar(uitest.WindowTitleBar)
-		f.tt.SetDark(look.Dark)
-		uitest.SettlePreview(f.tt, dir, 2*time.Second)
-		f.tt.Frame()
-		uitest.SavePreview(t, dir, filename, func() image.Image {
-			return uitest.WithCaptionButtons(f.tt.Image(), look.Dark)
-		})
-	}
-
-	coexistState := `"process":true,` + sampleBoostStateJSON + `,` + sampleSwarmStateJSON + `,"tasks":[
-		{"id":"b1","type":"local_bash","kind":"command","description":"监听构建日志","command":"tail -f build.log","tool_use_id":"toolu_b1","started_at":` + ms(now.Add(-125*time.Second)) + `,"state":"running","running":true,"readable":true},
-		{"id":"a1","type":"local_agent","kind":"agent","description":"检索历史任务入口","command":"列出所有任务条相关文件","agent_type":"Explore","tool_use_id":"toolu_a1","started_at":` + ms(now.Add(-300*time.Second)) + `,"ended_at":` + ms(now.Add(-282*time.Second)) + `,"state":"completed","tool_uses":6,"running":false,"readable":false}
-	]`
-
-	previewChatItems := `[
-		{"kind":"user","id":"u1","text":"请用 /boost 完成多代理执行树看板的 Windows 桌面端实现，并与现有 /swarm 协同工作板共用状态条入口。"},
-		{"kind":"answer","id":"a1","text":"已启动深度编码流水线与协同工作板验证任务，目前正在执行第 2 轮单元测试与截图验收。可以点击下方状态条进入后台任务汇总页或执行树看板查看实时进度。"}
-	]`
-
-	// 1. 聊天页：/swarm + /boost + 后台命令共存时在右侧详情轨并列展示
-	t.Run("coexist", func(t *testing.T) {
-		i18n.SetLocaleFunc(nil)
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.pushItems(previewChatItems)
-		f.push(coexistState)
-		f.see(t, "3 任务", "后台运行", "3 运行中", "监听构建日志", "查看多代理执行树", "查看后台任务")
-		save(t, f, "win-agent-tree-coexist-light.png")
-	})
-
-	// 2. 后台任务汇总页：顶部并列「深度编码」与「协同工作板」入口卡 + 下面普通后台命令
-	t.Run("tasks-hub", func(t *testing.T) {
-		i18n.SetLocaleFunc(nil)
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(coexistState)
-		f.click(t, "查看后台任务")
-		f.see(t, "深度编码", "协同工作板", "监听构建日志")
-		save(t, f, "win-agent-tree-tasks-hub-light.png")
-	})
-
-	// 3. /boost 看板 Tab 1「总览与阶段」
-	t.Run("overview", func(t *testing.T) {
-		i18n.SetLocaleFunc(nil)
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(`"process":true,` + sampleBoostStateJSON)
-		f.click(t, "查看多代理执行树")
-		f.pushAgentTree(sampleBoostPushJSON)
-		f.see(t, "协调调度", "第 1 轮", "第 2 轮")
-		save(t, f, "win-agent-tree-overview-light.png")
-	})
-
-	// 4. /boost 看板 Tab 2「汇报与交接」：含委派、截断汇报、已展开全文汇报、报错通知
-	t.Run("messages", func(t *testing.T) {
-		i18n.SetLocaleFunc(nil)
-		f := newChatFixture(t)
-		f.devices.Handle(coreapi.MethodConvAgentTreeMessage, func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
-			return json.Marshal(coreapi.AgentTreeMessageContent{
-				ID:        c.Str("message_id"),
-				NodeID:    c.Str("node_id"),
-				FromID:    "imp-1",
-				FromLabel: "Imp-1",
-				ToID:      "dc-1",
-				ToLabel:   "DeepCoder",
-				Content:   "复核结论与修复建议：\n1. 历史会话缺少 conv.state.key 时，点击「展开全文」应展示清晰错误提示而非静默无响应。\n2. 聊天条在多来源共存且全部结束时，须保留单条静默复盘入口指向后台任务汇总页。\n3. 已在 agent_tree_test.go 补充 4 组交互单测与浅色整窗预览截图。",
-				Time:      "14:55:18",
-			})
-		})
-		f.newChat(t)
-		f.push(`"process":true,` + sampleBoostStateJSON)
-		f.click(t, "查看多代理执行树")
-		f.pushAgentTree(sampleBoostPushJSON)
-		f.click(t, "汇报与交接（4）")
-		// 展开第 2 条截断消息（m3），使截图中同时呈现未展开截断汇报（m2）和已展开全文汇报（m3）
-		f.clickButton(t, "展开全文", 1)
-		f.see(t, "复核结论与修复建议：", "收起全文", "展开全文")
-		save(t, f, "win-agent-tree-messages-light.png")
-	})
 }

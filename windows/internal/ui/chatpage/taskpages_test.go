@@ -164,22 +164,6 @@ func TestTaskLabels(t *testing.T) {
 	}
 }
 
-func init() {
-	// 预览：后台任务列表，和后台命令的详情（输出读到了）
-	chatScenes["tasks-list"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"busy":true,` + twoTasks)
-		f.click(t, "查看后台任务")
-	}
-	chatScenes["task-output"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.push(`"busy":true,` + twoTasks)
-		f.click(t, "查看后台任务")
-		f.click(t, "监听构建日志")
-		f.pushOutput("b1", `"text":"[build] 编译 23 个包\n[build] ok  github.com/dzshzx/Zeta/windows/internal/chat  0.41s\n[build] ok  github.com/dzshzx/Zeta/windows/internal/ui  3.02s\n[watch] 等待改动…\n","total_bytes":20480,"truncated":true`)
-	}
-}
-
 // 叠着的几页看着同一样东西（同一个子代理、同一个任务的输出）时，退掉上面那页还接着看，最下面那页也退了才不看；
 // 不看输出的页（任务列表、子代理的任务详情）退了什么也不发。
 func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {

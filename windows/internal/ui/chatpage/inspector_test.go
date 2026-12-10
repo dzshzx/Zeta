@@ -92,9 +92,9 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if !ok {
 		t.Fatalf("找不到上下文与工作区卡：%q", f.tt.Texts())
 	}
-	railLeft := float32(uitest.PreviewWidth) - inspectorRailWidth
-	if railCard.X < railLeft || railCard.X+railCard.W > uitest.PreviewWidth {
-		t.Errorf("详情轨卡片 %v 未落在右边缘 [%.1f, %d] 内", railCard, railLeft, uitest.PreviewWidth)
+	railLeft := float32(uitest.WindowWidth) - inspectorRailWidth
+	if railCard.X < railLeft || railCard.X+railCard.W > uitest.WindowWidth {
+		t.Errorf("详情轨卡片 %v 未落在右边缘 [%.1f, %d] 内", railCard, railLeft, uitest.WindowWidth)
 	}
 	if composerOpen.X+composerOpen.W > railLeft {
 		t.Errorf("展开详情轨后输入栏 %v 越过右轨边界 %.1f", composerOpen, railLeft)
@@ -120,7 +120,7 @@ func TestInspectorRailToggleAndGeometry(t *testing.T) {
 	if toggleBtn.X+toggleBtn.W > moreBtn.X {
 		t.Errorf("开关胶囊 %v 与对话操作 %v 发生重叠", toggleBtn, moreBtn)
 	}
-	if moreBtn.X+moreBtn.W > uitest.PreviewWidth-uitest.WindowTitleBar.Right {
+	if moreBtn.X+moreBtn.W > uitest.WindowWidth-uitest.WindowTitleBar.Right {
 		t.Errorf("顶栏按钮 %v 侵入系统标题栏按钮区域", moreBtn)
 	}
 
@@ -298,7 +298,7 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 	openingTester := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(false))
 		f.app.View(c)
-	}, uitest.PreviewWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, uitest.WindowWidth, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	uitest.See(t, openingTester, locales.ChatOpening(), "对话操作")
 	uitest.NotSee(t, openingTester, "任务进度", "上下文与工作区", "待办 2/3", "详情", "展开会话详情", "收起会话详情")
 }
@@ -306,7 +306,7 @@ func TestInspectorToggleHiddenWhileOpeningOrLoadingHistory(t *testing.T) {
 // 进程已死或协同成员仅为协调者/观察者时，右侧轨协同卡片不渲染假转圈。
 func TestInspectorSwarmDeadProcessOrNonWorkerNoSpinner(t *testing.T) {
 	railSpinnerCount := func(tt *ui.Tester) int {
-		railLeft := float32(uitest.PreviewWidth) - inspectorRailWidth
+		railLeft := float32(uitest.WindowWidth) - inspectorRailWidth
 		n := 0
 		for _, a := range tt.AccessAll() {
 			if a.Role == ui.RoleProgress && a.Now < a.Min && a.Bounds.X >= railLeft {

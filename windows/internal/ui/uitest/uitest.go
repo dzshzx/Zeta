@@ -5,8 +5,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
+
+// WindowWidth 是测试窗口的宽。
+const WindowWidth = 1280
+
+// captionButtonWidth 是 Windows 11 一个系统按钮的宽（mygo 的 internal/windows/titlebar.go 同样是 46）。
+const captionButtonWidth = 46
+
+// WindowTitleBar 是真窗口里 Context.TitleBar 的数值：最小化、最大化、关闭三个按钮，和标题栏一样高。
+var WindowTitleBar = ui.TitleBar{Height: widget.TitleBarHeight, Right: 3 * captionButtonWidth, Bottom: widget.TitleBarHeight}
 
 // Until 执行交回主线程的函数（posts）、画帧，直到 done 为真；limit 内没等到就失败，打出界面上的文字。
 //

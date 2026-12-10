@@ -34,11 +34,3 @@ func TestDraftMarksFollowTyping(t *testing.T) {
 		}
 	}
 }
-
-// 预览（TestPreviews）：带 Markdown 的输入栏。
-func init() {
-	chatScenes["composer-markdown"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.app.pane.draft = "## 改一下登录页\n帮我把 **超时时间** 改成 *30 秒*，不要动 `retry_count`\n- 旧逻辑 ~~每次重连~~ 删掉\n> 参考上周的讨论\n```go\nfmt.Println(x)\n```"
-	}
-}

@@ -16,67 +16,59 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func init() {
-	chatScenes["turn-long-images"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
-		steps := make([]items.Step, 0, 7)
-		for i := 1; i <= 6; i++ {
-			steps = append(steps, items.Step{
-				Kind:   items.Tool,
-				ID:     fmt.Sprintf("img-%d", i),
-				Name:   "read_file",
-				Icon:   "file",
-				Title:  fmt.Sprintf("读取图片 %d", i),
-				Status: items.ToolSuccess,
-				Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
-			})
-		}
+func setupTurnLongImages(t *testing.T, f *chatFixture) {
+	t.Helper()
+	f.newChat(t)
+	imgData := base64.StdEncoding.EncodeToString(picture(240, 340, color.NRGBA{235, 241, 248, 255}, color.NRGBA{214, 226, 238, 255}))
+	steps := make([]items.Step, 0, 7)
+	for i := 1; i <= 6; i++ {
 		steps = append(steps, items.Step{
-			Kind:      items.Tool,
-			ID:        "cmd-7",
-			Name:      "run_command",
-			Icon:      "terminal",
-			Title:     "Inspect formulas in salary template",
-			Status:    items.ToolRunning,
-			StartedAt: now.Add(-6 * time.Second).UnixMilli(),
+			Kind:   items.Tool,
+			ID:     fmt.Sprintf("img-%d", i),
+			Name:   "read_file",
+			Icon:   "file",
+			Title:  fmt.Sprintf("读取图片 %d", i),
+			Status: items.ToolSuccess,
+			Images: []items.Image{{Kind: items.Inline, Key: fmt.Sprintf("img-%d", i), Data: imgData}},
 		})
-		raw, err := json.Marshal([]items.Item{
-			{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
-			{Kind: items.Work, ID: "w1", Steps: steps},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.push(`"busy":true,"process":true`)
-		f.pushItems(string(raw))
 	}
-	chatScenes["turn-subagent-queue"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		subStarted := now.Add(-24 * time.Second).UnixMilli()
-		f.pushItems(`[{"kind":"answer","id":"a1","text":"移动端已核对清楚，还在等桌面端的调研结果。"}]`)
-		f.push(fmt.Sprintf(`"process":true,"busy":true,"key":"k-tree","queued":[{"uuid":"q1","text":"用cbm+rg完整排查"}],`+
-			`"tasks":[{"id":"sub-win","kind":"agent","type":"local_agent","description":"Windows Desktop Researcher","started_at":%d,"state":"running"}],`+
-			`"agent_tree":{"totalNodes":2,"activeCount":1,"activeLabel":"Windows Desktop Researcher","activeAction":"Read hub.go","roots":[{"id":"sub-win","status":"running"}]}`, subStarted))
+	steps = append(steps, items.Step{
+		Kind:      items.Tool,
+		ID:        "cmd-7",
+		Name:      "run_command",
+		Icon:      "terminal",
+		Title:     "Inspect formulas in salary template",
+		Status:    items.ToolRunning,
+		StartedAt: now.Add(-6 * time.Second).UnixMilli(),
+	})
+	raw, err := json.Marshal([]items.Item{
+		{Kind: items.User, ID: "u1", Text: "核对工资模板公式"},
+		{Kind: items.Work, ID: "w1", Steps: steps},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 满载附着托盘与双区收口预览：dockTray 仅保留排队消息与编辑提示，后台任务与待办在右侧详情轨，运行状态在对话流末尾。
-	chatScenes["dock-full-load"] = func(t *testing.T, f *chatFixture) {
-		f.newChat(t)
-		f.pushItems(`[` +
-			`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
-			`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
-			`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
-			`]`)
-		f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
-			`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
-			`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
-			`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
-			`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
-			`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
-		_ = f.tt.RightClick("继续核对排队与编辑控制条间距")
-		_ = f.tt.ChooseMenuItem("编辑")
-		f.tt.Frame()
-	}
+	f.push(`"busy":true,"process":true`)
+	f.pushItems(string(raw))
+}
+
+func setupDockFullLoad(t *testing.T, f *chatFixture) {
+	t.Helper()
+	f.newChat(t)
+	f.pushItems(`[` +
+		`{"kind":"user","id":"u1","uuid":"uu1","rewindable":true,"text":"先收口底部输入区设计"},` +
+		`{"kind":"answer","id":"a1","text":"已将任务进度与后台运行收口到右侧可折叠会话详情轨，底部仅在排队或编辑时保留精简控制条。"},` +
+		`{"kind":"user","id":"u2","uuid":"uu2","rewindable":true,"text":"继续核对排队与编辑控制条间距"}` +
+		`]`)
+	f.push(`"process":true,"busy":true,"can_rewind":true,"status":"正在压缩上下文",` +
+		`"tasks":[{"id":"cmd1","kind":"command","description":"go test ./windows/...","state":"running"}],` +
+		`"todos":[{"key":"todo-1","content":"收敛侧栏色阶","active_form":"正在收敛侧栏色阶","status":"completed"},` +
+		`{"key":"todo-2","content":"重构底部 Dock","active_form":"正在重构底部 Dock","status":"in_progress"},` +
+		`{"key":"todo-3","content":"实机验收","active_form":"正在实机验收","status":"pending"}],` +
+		`"queued":[{"uuid":"q1","text":"完成后跑全量检查"}]`)
+	_ = f.tt.RightClick("继续核对排队与编辑控制条间距")
+	_ = f.tt.ChooseMenuItem("编辑")
+	f.tt.Frame()
 }
 
 // longChat 推来一段翻不完一屏的对话（20 轮），等跟到底部的动画走完。
@@ -330,7 +322,7 @@ func TestChatStatusDeduplicationScenarios(t *testing.T) {
 	// 2b. 工作组标题被下方多张长图顶出视口上方、流尾在视口底部可见时：流尾浮现步骤状态、秒表与「定位」，点击「定位」滚回工作组并抑制重复播报。
 	t.Run("work_long_images_locate", func(t *testing.T) {
 		f := newChatFixture(t)
-		chatScenes["turn-long-images"](t, f)
+		setupTurnLongImages(t, f)
 		f.tt.Advance(time.Second)
 		f.tt.Frame()
 		f.see(t, "正在执行第 7 步 · Inspect formulas in salary template", "定位")
@@ -415,7 +407,7 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 
 	// 2. dockTray 满载（排队 + 编辑同时存在）：仅 1px Divider 间隔，紧贴底座，居中对齐，衔接处无窗口底色透缝。
 	f = newChatFixture(t)
-	chatScenes["dock-full-load"](t, f)
+	setupDockFullLoad(t, f)
 	f.tt.Frame()
 
 	queueHeader, ok := f.tt.Find("立即打断并发送")

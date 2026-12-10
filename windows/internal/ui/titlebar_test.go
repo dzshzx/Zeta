@@ -19,7 +19,7 @@ func TestHeadersClearWindowButtons(t *testing.T) {
 	// 侧栏里也有正开着的这个会话、和顶栏同名，Find 会先找到侧栏那行：让列表里这条叫别的名字，找到的就只有顶栏的标题
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s1", Title: "侧栏里的名字", Updated: at(14)}}})
 	f.tt.Frame()
-	buttons := float32(uitest.PreviewWidth) - uitest.WindowTitleBar.Right
+	buttons := float32(uitest.WindowWidth) - uitest.WindowTitleBar.Right
 	state, _ := f.app.chat.State()
 	name := state.Title
 	title, ok := f.tt.Find(name)

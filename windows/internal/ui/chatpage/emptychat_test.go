@@ -96,20 +96,3 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 		t.Error("接着旧会话也有设备胶囊")
 	}
 }
-
-// 预览（TestPreviews）：新对话的空白页（只列一台、列着全部设备），和收藏一条消息后的 toast。
-func init() {
-	chatScenes["chat-new"] = func(t *testing.T, f *chatFixture) { f.newChat(t) }
-	chatScenes["chat-new-all-hosts"] = func(t *testing.T, f *chatFixture) {
-		f.withHosts(t, "lab")
-		f.hub.ListAll()
-		f.newChat(t)
-		f.click(t, hostPill("box"))
-	}
-	chatScenes["chat-saved-prompt"] = func(t *testing.T, f *chatFixture) {
-		f.click(t, "修登录页")
-		f.push(`"can_rewind":true`)
-		_ = f.tt.RightClick("看看有什么文件")
-		_ = f.tt.ChooseMenuItem("收藏为常用指令")
-	}
-}
