@@ -244,7 +244,7 @@ class AppUpdatesTest {
         hits.clear()
         updates.preview(true, UpdateState.Idle)
         updates.onForeground()
-        shadowOf(Looper.getMainLooper()).idle()
+        awaitMain { !updates.autoChecking }
         assertEquals(firstPrefsCalls, transport.calls("prefs").size)
         assertEquals(emptyList<String>(), hits)
         assertEquals(UpdateState.Idle, updates.state)
@@ -258,7 +258,9 @@ class AppUpdatesTest {
         updates.preview(true, UpdateState.Idle)
 
         updates.onForeground()
-        shadowOf(Looper.getMainLooper()).idle()
+        // 自动检查先到 IO 线程读中枢偏好，再回主线程决定查不查：等它整个结束。只 idle 一次时它可能还在读偏好，
+        // 下面「没拉清单」的断言会在它跑完前白白通过；换运行时后的 onForeground 也会因为它还没结束被跳过，一直等不到新版本
+        awaitMain { !updates.autoChecking }
         assertEquals(emptyList<String>(), hits)
         assertEquals(UpdateState.Idle, updates.state)
 

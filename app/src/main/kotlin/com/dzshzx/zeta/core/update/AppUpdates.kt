@@ -113,6 +113,10 @@ internal class AppUpdates private constructor(private val app: Context) {
     private var job: Job? = null
     private var fgCheckJob: Job? = null
 
+    /** 回到前台触发的自动检查还没结束（在读中枢偏好或拉清单）；这期间再回到前台不另起一次。测试据此等它结束。 */
+    internal val autoChecking: Boolean
+        get() = fgCheckJob?.isActive == true
+
     private fun runtime(): ZetaRuntime? = (app as? Application)?.let(ZetaRuntime::get)
 
     /** 这次启动以来删过 update/ 下剩下的文件没有（[onForeground]）。 */
