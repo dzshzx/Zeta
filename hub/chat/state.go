@@ -74,6 +74,9 @@ type State struct {
 	// LastActivity 是核心记的最近一次有动静的时刻（主机的 Unix 毫秒，取整到秒）：发出消息、一轮开始、输出改了条目、重试、压缩时更新。
 	// 界面只看它变没变（主机和这台电脑的钟可能对不上），算「已等待 N 秒」。
 	LastActivity int64 `json:"last_activity"`
+	// TurnStartedAt 是核心记的本轮开始时刻（主机的 Unix 毫秒）：在忙时才有，闲着或核心不知道（接回进程）时为 0。
+	// 与执行树根节点的 StartedAt 同一台主机的时钟，用来数本轮派出的子代理（见 dispatchedThisTurn）。
+	TurnStartedAt int64 `json:"turn_started_at"`
 
 	hasItems bool `json:"-"`
 }

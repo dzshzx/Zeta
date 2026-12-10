@@ -29,6 +29,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"cwd":             raw(c.cwd),
 		"process":         raw(c.proc != nil),
 		"busy":            raw(c.busy),
+		"turn_started_at": raw(turnStartedAt(c.busy, c.turnStartedAt)),
 		"status":          raw(statusText(c.status)),
 		"status_code":     raw(c.status.Key),
 		"status_args":     raw(c.status.Args),
@@ -64,6 +65,15 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"last_activity":      raw(publishedActivity(c.lastActivity)),
 		"model_from_session": raw(c.resumed() && c.model == nil),
 	}
+}
+
+// turnStartedAt 是推出去的 turn_started_at：在忙时是本轮开始的主机时刻，闲着或不知道时为 0。
+// 中枢拿它和执行树根节点的开始时刻（同一台主机的时钟）比，判断哪些子代理是本轮派出的。
+func turnStartedAt(busy bool, at int64) int64 {
+	if !busy {
+		return 0
+	}
+	return at
 }
 
 // publishedActivity 是推出去的 last_activity：取整到秒。流式回答时每批输出都更新最近活动的时刻，

@@ -38,9 +38,8 @@ type BackgroundStatus struct {
 	Activity string `json:"activity,omitempty"`
 }
 
-// BackgroundStatus 按对话状态与本轮是否派出过子代理算出后台状态投影。
-// dispatched 是本轮派出的根节点数，由调用方按本轮开始时记下的根节点集合数出（见 Conversation.turnRoots）；busy 是本轮是否仍在进行。
-func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
+// BackgroundStatus 按对话状态算出后台状态投影；busy 是本轮是否仍在进行（含中枢这边已知开始、核心状态还没到的那一会儿）。
+func (s State) BackgroundStatus(busy bool) BackgroundStatus {
 	roots := NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
 	hasTree := len(roots) > 0
 	hasSwarm := s.Swarm != nil && (len(s.Swarm.Members) > 0 || s.Swarm.RemoteUnsupported || s.Swarm.ReadError != "")
@@ -56,8 +55,9 @@ func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
 	total += len(extra)
 
 	running := s.ActiveBackgroundCount()
-	if !busy {
-		dispatched = 0
+	dispatched := 0
+	if busy {
+		dispatched = s.dispatchedThisTurn(roots)
 	}
 	waiting := s.waitingRoots(roots)
 	active := running > 0 || dispatched > 0 || waiting > 0
@@ -79,6 +79,23 @@ func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
 		}
 	}
 	return out
+}
+
+// dispatchedThisTurn 数本轮派出的根节点：开始时刻不早于核心给的本轮开始时刻（同一台主机的时钟，各自取自工具记录与核心）。
+// 比较按秒取整，因为 Antigravity 的记录只精确到秒。只认核心报的忙碌：中枢自己先知道本轮开始、核心状态还没到时，
+// 手上的开始时刻可能还是上一轮的。核心不知道本轮何时开始（接回进程）时为 0。
+func (s State) dispatchedThisTurn(roots []coreapi.AgentTreeRootSummary) int {
+	if !s.Busy || s.TurnStartedAt <= 0 {
+		return 0
+	}
+	from := s.TurnStartedAt - s.TurnStartedAt%1000
+	n := 0
+	for _, r := range roots {
+		if r.StartedAt >= from {
+			n++
+		}
+	}
+	return n
 }
 
 // waitingRoots 数进程在世时处于等待（等子代理、等工作板）的根节点：它们没在跑，但这一摊活还没完。
@@ -147,4 +164,15 @@ func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
 		}
 	}
 	return false
+}
+
+// Background 是此刻的「后台与多代理」状态投影。
+func (c *Conversation) Background() BackgroundStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.backgroundLocked()
+}
+
+func (c *Conversation) backgroundLocked() BackgroundStatus {
+	return c.state.BackgroundStatus(c.state.Busy || c.turnRunning)
 }

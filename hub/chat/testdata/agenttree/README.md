@@ -27,8 +27,7 @@
 
 `<工具>-earlier-turn.turn.json` 记录与快照配套的轮次信息：
 
-- `turnStartedAt`：本轮开始时刻（毫秒，已按同一规则平移），取主会话记录里本轮那条用户输入的时间戳：Claude Code 取开启新 `promptId` 的那条用户消息；Codex 取 `event_msg` 中 `item_completed` 且条目类型为 `UserMessage` 的记录；Antigravity 取 `USER_INPUT` 步骤的 `created_at`。
-- `prevTurnRootIDs`：上一轮结束时已有的根节点 ID 列表（即派出调用出现在本轮开始之前的全部根节点）。
+- `turnStartedAt`：本轮开始时刻（毫秒，已按同一规则平移；测试把它当作核心推的 `conv.state.turn_started_at`），取主会话记录里本轮那条用户输入的时间戳：Claude Code 取开启新 `promptId` 的那条用户消息；Codex 取 `event_msg` 中 `item_completed` 且条目类型为 `UserMessage` 的记录；Antigravity 取 `USER_INPUT` 步骤的 `created_at`。
 
 ## 缺口
 

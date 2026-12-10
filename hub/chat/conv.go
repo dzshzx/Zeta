@@ -81,8 +81,6 @@ type Conversation struct {
 	drops int
 	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
 	turnRunning bool
-	// turnRoots：本轮开始时已有的执行树根节点（turnroots.go），判断本轮是否派出过子代理用。
-	turnRoots turnRoots
 	// busyBeforeDisconnect：断线前对话正处于 busy（含 turnRunning），在重连并拿到新状态前保持租约不因断线清 busy 误拆连接。
 	busyBeforeDisconnect bool
 	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
@@ -498,9 +496,8 @@ func (c *Conversation) disconnected() {
 	prevBusy := c.state.Busy || c.turnRunning
 	c.connected = false
 	c.turnRunning = false
-	c.state.Busy = false
+	c.state.Busy, c.state.TurnStartedAt = false, 0
 	c.busyBeforeDisconnect = c.busyBeforeDisconnect || prevBusy
-	c.trackTurnRootsLocked(true, false)
 	c.sentOptSeq = 0
 	c.drops++
 	c.stale = c.stale || c.opened
@@ -562,7 +559,6 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		c.mu.Lock()
 		prevBusy := c.state.Busy || c.turnRunning
 		c.turnRunning = true
-		c.trackTurnRootsLocked(prevBusy, false)
 		c.appendTurnLocked(t)
 		if !prevBusy {
 			c.revs.Core++
@@ -595,8 +591,7 @@ func (c *Conversation) applyTurn(line []byte) bool {
 			once.Do(func() {
 				c.mu.Lock()
 				c.turnRunning = false
-				c.state.Busy = false
-				c.trackTurnRootsLocked(true, false)
+				c.state.Busy, c.state.TurnStartedAt = false, 0
 				c.revs.Core++
 				c.revs.StateUrgent++
 				c.revs.Composer++
@@ -628,7 +623,6 @@ func (c *Conversation) applyState(line []byte) bool {
 	}
 	c.mu.Lock()
 	prev := c.state
-	prevBusy := prev.Busy || c.turnRunning
 	state, present, err := applyState(c.state, line, msg.Full)
 	if err != nil {
 		c.mu.Unlock()
@@ -640,7 +634,6 @@ func (c *Conversation) applyState(line []byte) bool {
 		c.turnRunning = state.Busy
 		c.busyBeforeDisconnect = false
 	}
-	c.trackTurnRootsLocked(prevBusy, msg.Full)
 	bumpStateRevs(&c.revs, prev, state, present, msg.Full)
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
