@@ -2025,29 +2025,47 @@
   },
   "composerModelDefault": "默认（{model}）",
   "@composerModelDefault": {
-    "description": "模型按钮上的字：没选模型，括号里是 Claude Code 报的实际在用的模型。",
+    "description": "模型按钮悬停提示里的模型名：没选模型，括号里是 Claude Code 报的实际在用的模型。",
     "placeholders": {
       "model": {
         "type": "String"
       }
     }
   },
-  "composerEffortDefault": "思考：默认",
-  "@composerEffortDefault": {
-    "description": "思考强度按钮上的字：没选，Claude Code 也还没报实际用的。"
+  "composerModelDescription": "模型：{name}",
+  "@composerModelDescription": {
+    "description": "输入栏底栏模型按钮（只画图标）的悬停提示和读屏名字：name 是选了的或在用的模型名。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
-  "composerEffortChosen": "思考：{level}",
+  "composerPermissionMode": "权限模式：{mode}",
+  "@composerPermissionMode": {
+    "description": "输入栏底栏权限模式按钮（只画盾牌图标）的悬停提示和读屏名字：mode 是当前模式的名字。",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "composerEffortDefault": "思考强度：默认",
+  "@composerEffortDefault": {
+    "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude Code 也还没报实际用的。"
+  },
+  "composerEffortChosen": "思考强度：{level}",
   "@composerEffortChosen": {
-    "description": "思考强度按钮上的字：这个对话选了的一档。",
+    "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。",
     "placeholders": {
       "level": {
         "type": "String"
       }
     }
   },
-  "composerEffortApplied": "思考：默认（{level}）",
+  "composerEffortApplied": "思考强度：默认（{level}）",
   "@composerEffortApplied": {
-    "description": "思考强度按钮上的字：没选，括号里是 Claude Code 报的实际在用的一档。",
+    "description": "思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是 Claude Code 报的实际在用的一档。",
     "placeholders": {
       "level": {
         "type": "String"
@@ -2067,9 +2085,9 @@
   "@composerContext": {
     "description": "输入栏右下角用量圆环的读屏名字（还没有数时），也是用量弹出框里上下文那一行的名字。"
   },
-  "composerContextPercent": "上下文 {percent}%",
+  "composerContextPercent": "上下文用量：{percent}%",
   "@composerContextPercent": {
-    "description": "输入栏右下角用量圆环的读屏名字：上下文用了百分之几。",
+    "description": "输入栏底栏用量圆环的悬停提示和读屏名字：上下文用了百分之几。",
     "placeholders": {
       "percent": {
         "type": "int"
@@ -2348,11 +2366,11 @@
   },
   "emptyChatHostTip": "选择新对话运行的设备",
   "@emptyChatHostTip": {
-    "description": "新对话空白页上设备胶囊的悬停提示。"
+    "description": "新对话的设备打不开时，说明下面那个设备胶囊的悬停提示。"
   },
   "emptyChatHostLabel": "新对话运行设备：{name}",
   "@emptyChatHostLabel": {
-    "description": "新对话空白页上设备胶囊的读屏名字。",
+    "description": "新对话的设备按钮（输入栏底栏只画服务器图标的圆钮，或打不开时说明下面的胶囊）的读屏名字，圆钮上也是悬停提示。",
     "placeholders": {
       "name": {
         "type": "String"
@@ -2534,13 +2552,9 @@
       }
     }
   },
-  "hostLoadUnknown": "设备负载：暂未获取",
-  "@hostLoadUnknown": {
-    "description": "顶栏 CPU 读数的悬停提示：还没读到。"
-  },
   "hostLoadTip": "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）",
   "@hostLoadTip": {
-    "description": "顶栏 CPU 读数的悬停提示：name 是设备名。",
+    "description": "输入栏底栏负载圆钮（圆里只写百分数）的悬停提示和读屏名字：name 是设备名。",
     "placeholders": {
       "name": {
         "type": "String"
@@ -2552,10 +2566,6 @@
         "type": "int"
       }
     }
-  },
-  "hostLoadDenied": "设备负载：无权限读取设备的 CPU 计数（/proc/stat）",
-  "@hostLoadDenied": {
-    "description": "顶栏 CPU 读数的悬停提示：那台主机读不了 CPU 计数。"
   },
   "sidebarAllHosts": "全部设备",
   "@sidebarAllHosts": {
@@ -5443,9 +5453,14 @@
       }
     }
   },
-  "composerHarness": "命令行工具",
+  "composerHarness": "命令行工具：{name}",
   "@composerHarness": {
-    "description": "新对话输入栏里切换 Claude Code 与 Antigravity 的按钮读屏名字。"
+    "description": "新对话输入栏底栏切换命令行工具的按钮（只画工具标识）的悬停提示和读屏名字：name 是当前工具的名字。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "deviceDefaultHarness": "默认命令行工具",
   "@deviceDefaultHarness": {

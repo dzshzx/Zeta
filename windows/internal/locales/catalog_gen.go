@@ -5266,63 +5266,99 @@ func (msgs Messages) ComposerDefault() string {
 // ComposerModelDefault says "默认（{model}）"
 // in the language the app shows.
 //
-// 模型按钮上的字：没选模型，括号里是 Claude Code
-// 报的实际在用的模型。
+// 模型按钮悬停提示里的模型名：没选模型，括号里是
+// Claude Code 报的实际在用的模型。
 func ComposerModelDefault(model string) string { return In(i18n.Locale()).ComposerModelDefault(model) }
 
 // ComposerModelDefault says "默认（{model}）"
 // in the language of msgs.
 //
-// 模型按钮上的字：没选模型，括号里是 Claude Code
-// 报的实际在用的模型。
+// 模型按钮悬停提示里的模型名：没选模型，括号里是
+// Claude Code 报的实际在用的模型。
 func (msgs Messages) ComposerModelDefault(model string) string {
 	return Catalog.Format(msgs.locale, "composerModelDefault", map[string]any{"model": model})
 }
 
-// ComposerEffortDefault says "思考：默认"
+// ComposerModelDescription says "模型：{name}"
 // in the language the app shows.
 //
-// 思考强度按钮上的字：没选，Claude Code
-// 也还没报实际用的。
-func ComposerEffortDefault() string { return In(i18n.Locale()).ComposerEffortDefault() }
+// 输入栏底栏模型按钮（只画图标）的悬停提示和读屏名字：name
+// 是选了的或在用的模型名。
+func ComposerModelDescription(name string) string {
+	return In(i18n.Locale()).ComposerModelDescription(name)
+}
 
-// ComposerEffortDefault says "思考：默认"
+// ComposerModelDescription says "模型：{name}"
 // in the language of msgs.
 //
-// 思考强度按钮上的字：没选，Claude Code
-// 也还没报实际用的。
+// 输入栏底栏模型按钮（只画图标）的悬停提示和读屏名字：name
+// 是选了的或在用的模型名。
+func (msgs Messages) ComposerModelDescription(name string) string {
+	return Catalog.Format(msgs.locale, "composerModelDescription", map[string]any{"name": name})
+}
+
+// ComposerPermissionMode says "权限模式：{mode}"
+// in the language the app shows.
+//
+// 输入栏底栏权限模式按钮（只画盾牌图标）的悬停提示和读屏名字：mode
+// 是当前模式的名字。
+func ComposerPermissionMode(mode string) string {
+	return In(i18n.Locale()).ComposerPermissionMode(mode)
+}
+
+// ComposerPermissionMode says "权限模式：{mode}"
+// in the language of msgs.
+//
+// 输入栏底栏权限模式按钮（只画盾牌图标）的悬停提示和读屏名字：mode
+// 是当前模式的名字。
+func (msgs Messages) ComposerPermissionMode(mode string) string {
+	return Catalog.Format(msgs.locale, "composerPermissionMode", map[string]any{"mode": mode})
+}
+
+// ComposerEffortDefault says "思考强度：默认"
+// in the language the app shows.
+//
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude
+// Code 也还没报实际用的。
+func ComposerEffortDefault() string { return In(i18n.Locale()).ComposerEffortDefault() }
+
+// ComposerEffortDefault says "思考强度：默认"
+// in the language of msgs.
+//
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，Claude
+// Code 也还没报实际用的。
 func (msgs Messages) ComposerEffortDefault() string {
 	return Catalog.Format(msgs.locale, "composerEffortDefault", nil)
 }
 
-// ComposerEffortChosen says "思考：{level}"
+// ComposerEffortChosen says "思考强度：{level}"
 // in the language the app shows.
 //
-// 思考强度按钮上的字：这个对话选了的一档。
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。
 func ComposerEffortChosen(level string) string { return In(i18n.Locale()).ComposerEffortChosen(level) }
 
-// ComposerEffortChosen says "思考：{level}"
+// ComposerEffortChosen says "思考强度：{level}"
 // in the language of msgs.
 //
-// 思考强度按钮上的字：这个对话选了的一档。
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：这个对话选了的一档。
 func (msgs Messages) ComposerEffortChosen(level string) string {
 	return Catalog.Format(msgs.locale, "composerEffortChosen", map[string]any{"level": level})
 }
 
-// ComposerEffortApplied says "思考：默认（{level}）"
+// ComposerEffortApplied says "思考强度：默认（{level}）"
 // in the language the app shows.
 //
-// 思考强度按钮上的字：没选，括号里是 Claude Code
-// 报的实际在用的一档。
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是
+// Claude Code 报的实际在用的一档。
 func ComposerEffortApplied(level string) string {
 	return In(i18n.Locale()).ComposerEffortApplied(level)
 }
 
-// ComposerEffortApplied says "思考：默认（{level}）"
+// ComposerEffortApplied says "思考强度：默认（{level}）"
 // in the language of msgs.
 //
-// 思考强度按钮上的字：没选，括号里是 Claude Code
-// 报的实际在用的一档。
+// 思考强度按钮（只画表盘图标）的悬停提示和读屏名字：没选，括号里是
+// Claude Code 报的实际在用的一档。
 func (msgs Messages) ComposerEffortApplied(level string) string {
 	return Catalog.Format(msgs.locale, "composerEffortApplied", map[string]any{"level": level})
 }
@@ -5357,18 +5393,18 @@ func (msgs Messages) ComposerContext() string {
 	return Catalog.Format(msgs.locale, "composerContext", nil)
 }
 
-// ComposerContextPercent says "上下文 {percent}%"
+// ComposerContextPercent says "上下文用量：{percent}%"
 // in the language the app shows.
 //
-// 输入栏右下角用量圆环的读屏名字：上下文用了百分之几。
+// 输入栏底栏用量圆环的悬停提示和读屏名字：上下文用了百分之几。
 func ComposerContextPercent(percent int) string {
 	return In(i18n.Locale()).ComposerContextPercent(percent)
 }
 
-// ComposerContextPercent says "上下文 {percent}%"
+// ComposerContextPercent says "上下文用量：{percent}%"
 // in the language of msgs.
 //
-// 输入栏右下角用量圆环的读屏名字：上下文用了百分之几。
+// 输入栏底栏用量圆环的悬停提示和读屏名字：上下文用了百分之几。
 func (msgs Messages) ComposerContextPercent(percent int) string {
 	return Catalog.Format(msgs.locale, "composerContextPercent", map[string]any{"percent": percent})
 }
@@ -6030,13 +6066,13 @@ func (msgs Messages) EmptyChatTitle() string {
 // EmptyChatHostTip says "选择新对话运行的设备"
 // in the language the app shows.
 //
-// 新对话空白页上设备胶囊的悬停提示。
+// 新对话的设备打不开时，说明下面那个设备胶囊的悬停提示。
 func EmptyChatHostTip() string { return In(i18n.Locale()).EmptyChatHostTip() }
 
 // EmptyChatHostTip says "选择新对话运行的设备"
 // in the language of msgs.
 //
-// 新对话空白页上设备胶囊的悬停提示。
+// 新对话的设备打不开时，说明下面那个设备胶囊的悬停提示。
 func (msgs Messages) EmptyChatHostTip() string {
 	return Catalog.Format(msgs.locale, "emptyChatHostTip", nil)
 }
@@ -6044,13 +6080,13 @@ func (msgs Messages) EmptyChatHostTip() string {
 // EmptyChatHostLabel says "新对话运行设备：{name}"
 // in the language the app shows.
 //
-// 新对话空白页上设备胶囊的读屏名字。
+// 新对话的设备按钮（输入栏底栏只画服务器图标的圆钮，或打不开时说明下面的胶囊）的读屏名字，圆钮上也是悬停提示。
 func EmptyChatHostLabel(name string) string { return In(i18n.Locale()).EmptyChatHostLabel(name) }
 
 // EmptyChatHostLabel says "新对话运行设备：{name}"
 // in the language of msgs.
 //
-// 新对话空白页上设备胶囊的读屏名字。
+// 新对话的设备按钮（输入栏底栏只画服务器图标的圆钮，或打不开时说明下面的胶囊）的读屏名字，圆钮上也是悬停提示。
 func (msgs Messages) EmptyChatHostLabel(name string) string {
 	return Catalog.Format(msgs.locale, "emptyChatHostLabel", map[string]any{"name": name})
 }
@@ -6475,24 +6511,11 @@ func (msgs Messages) ComposerPastedImageName(time_ string) string {
 	return Catalog.Format(msgs.locale, "composerPastedImageName", map[string]any{"time": time_})
 }
 
-// HostLoadUnknown says "设备负载：暂未获取"
-// in the language the app shows.
-//
-// 顶栏 CPU 读数的悬停提示：还没读到。
-func HostLoadUnknown() string { return In(i18n.Locale()).HostLoadUnknown() }
-
-// HostLoadUnknown says "设备负载：暂未获取"
-// in the language of msgs.
-//
-// 顶栏 CPU 读数的悬停提示：还没读到。
-func (msgs Messages) HostLoadUnknown() string {
-	return Catalog.Format(msgs.locale, "hostLoadUnknown", nil)
-}
-
 // HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）"
 // in the language the app shows.
 //
-// 顶栏 CPU 读数的悬停提示：name 是设备名。
+// 输入栏底栏负载圆钮（圆里只写百分数）的悬停提示和读屏名字：name
+// 是设备名。
 func HostLoadTip(name string, percent int, cores int) string {
 	return In(i18n.Locale()).HostLoadTip(name, percent, cores)
 }
@@ -6500,23 +6523,10 @@ func HostLoadTip(name string, percent int, cores int) string {
 // HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）"
 // in the language of msgs.
 //
-// 顶栏 CPU 读数的悬停提示：name 是设备名。
+// 输入栏底栏负载圆钮（圆里只写百分数）的悬停提示和读屏名字：name
+// 是设备名。
 func (msgs Messages) HostLoadTip(name string, percent int, cores int) string {
 	return Catalog.Format(msgs.locale, "hostLoadTip", map[string]any{"name": name, "percent": percent, "cores": cores})
-}
-
-// HostLoadDenied says "设备负载：无权限读取设备的 CPU 计数（/proc/stat）"
-// in the language the app shows.
-//
-// 顶栏 CPU 读数的悬停提示：那台主机读不了 CPU 计数。
-func HostLoadDenied() string { return In(i18n.Locale()).HostLoadDenied() }
-
-// HostLoadDenied says "设备负载：无权限读取设备的 CPU 计数（/proc/stat）"
-// in the language of msgs.
-//
-// 顶栏 CPU 读数的悬停提示：那台主机读不了 CPU 计数。
-func (msgs Messages) HostLoadDenied() string {
-	return Catalog.Format(msgs.locale, "hostLoadDenied", nil)
 }
 
 // SidebarAllHosts says "全部设备"
@@ -13829,20 +13839,20 @@ func (msgs Messages) AccountsRelayUrlNote(protocol string) string {
 	return Catalog.Format(msgs.locale, "accountsRelayUrlNote", map[string]any{"protocol": protocol})
 }
 
-// ComposerHarness says "命令行工具"
+// ComposerHarness says "命令行工具：{name}"
 // in the language the app shows.
 //
-// 新对话输入栏里切换 Claude Code 与 Antigravity
-// 的按钮读屏名字。
-func ComposerHarness() string { return In(i18n.Locale()).ComposerHarness() }
+// 新对话输入栏底栏切换命令行工具的按钮（只画工具标识）的悬停提示和读屏名字：name
+// 是当前工具的名字。
+func ComposerHarness(name string) string { return In(i18n.Locale()).ComposerHarness(name) }
 
-// ComposerHarness says "命令行工具"
+// ComposerHarness says "命令行工具：{name}"
 // in the language of msgs.
 //
-// 新对话输入栏里切换 Claude Code 与 Antigravity
-// 的按钮读屏名字。
-func (msgs Messages) ComposerHarness() string {
-	return Catalog.Format(msgs.locale, "composerHarness", nil)
+// 新对话输入栏底栏切换命令行工具的按钮（只画工具标识）的悬停提示和读屏名字：name
+// 是当前工具的名字。
+func (msgs Messages) ComposerHarness(name string) string {
+	return Catalog.Format(msgs.locale, "composerHarness", map[string]any{"name": name})
 }
 
 // DeviceDefaultHarness says "默认命令行工具"

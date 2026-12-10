@@ -140,16 +140,16 @@ func TestUsageContextSection(t *testing.T) {
 		{"实测", `"context_tokens":42000,"context_window":200000,"model":"claude-opus-5-5","applied_effort":"high","auto_compact":true,` +
 			`"compact_at":167000,"compactions":2,"fraction":0.21,"compact_fraction":0.835,"level":"normal"`,
 			[]string{"42K / 200K · 21.0%", "Opus 5.5 · 思考 高", "自动压缩 167K（83%） · 已压缩 2 次"},
-			[]string{"实测", "估算", "接近上限"}, "上下文 21%"},
+			[]string{"实测", "估算", "接近上限"}, "上下文用量：21%"},
 		{"估算", `"context_tokens":42000,"context_window":200000,"context_estimated":true,"fraction":0.21,"level":"normal"`,
-			[]string{"估算值"}, []string{"自动压缩", "已压缩", "思考 "}, "上下文 21%"},
+			[]string{"估算值"}, []string{"自动压缩", "已压缩", "思考 "}, "上下文用量：21%"},
 		{"快满了", `"context_tokens":190000,"context_window":200000,"auto_compact":true,"compact_at":167000,"fraction":0.95,"compact_fraction":0.835,"level":"critical"`,
-			[]string{"接近上限，即将自动压缩", "自动压缩 167K（83%）"}, nil, "上下文 95%"},
+			[]string{"接近上限，即将自动压缩", "自动压缩 167K（83%）"}, nil, "上下文用量：95%"},
 		{"关了自动压缩", `"context_tokens":120000,"context_window":200000,"auto_compact":false,"fraction":0.6,"level":"warning"`,
-			[]string{"自动压缩已关"}, []string{"自动压缩 167K"}, "上下文 60%"},
+			[]string{"自动压缩已关"}, []string{"自动压缩 167K"}, "上下文用量：60%"},
 		{"关了自动压缩又快满了", `"context_tokens":190000,"context_window":200000,"auto_compact":false,"fraction":0.95,"level":"critical"`,
-			[]string{"接近上限，请手动压缩"}, nil, "上下文 95%"},
-		{"还没发", ``, []string{"首轮后显示"}, []string{"实测"}, "上下文"},
+			[]string{"接近上限，请手动压缩"}, nil, "上下文用量：95%"},
+		{"还没发", ``, []string{"首轮后显示"}, []string{"实测"}, "上下文用量"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newChatFixture(t)
@@ -174,7 +174,7 @@ func TestUsageBarFollowsLevel(t *testing.T) {
 			f := newChatFixture(t)
 			f.newChat(t)
 			f.push(`"usage":{"context_tokens":150000,"context_window":200000,"fraction":0.75,"level":"` + string(level) + `","total":{}}`)
-			f.click(t, "上下文 75%")
+			f.click(t, "上下文用量：75%")
 			r, ok := f.tt.Find("上下文用量")
 			if !ok {
 				t.Fatalf("没有进度条：%q", f.tt.Texts())

@@ -24,7 +24,7 @@ func TestComposerUsesRelayModelIDs(t *testing.T) {
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
 	f.newChat(t)
 	f.push(`"models":` + uitest.ReportedModels)
-	f.click(t, "默认（Relay A）")
+	f.click(t, "模型：默认（Relay A）")
 	f.see(t, "Relay A", "Relay B")
 	f.notSee(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.clickMenuItem(t, "Relay B")
@@ -43,7 +43,7 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	if calls := f.sent("config.models.read"); len(calls) != 1 {
 		t.Fatalf("模型目录过期后未重读：%q", calls)
 	}
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	f.see(t, "Opus 5.5", "Sonnet 5.5", "更多模型")
 	f.notSee(t, "Opus 4.6")
 	f.click(t, "更多模型")
@@ -53,7 +53,7 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 		t.Fatalf("选旧版本：%+v", got)
 	}
 	f.push(`"model":"claude-opus-4-6"`)
-	f.click(t, "Opus 4.6") // 按钮上换成了它；点开菜单
+	f.click(t, "模型：Opus 4.6") // 按钮上换成了它；点开菜单
 	texts := f.tt.Texts()
 	n := slices.Index(texts, "更多模型")
 	for n >= 0 && n+1 < len(texts) && texts[n+1] == "更多模型" { // 读屏名和字各一条
@@ -70,7 +70,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.newChat(t)
 	f.push(`"process":true,"reported_model":"claude-opus-5-5","models":` + uitest.ReportedModels)
 	f.see(t, "默认（Opus 5.5）")
-	f.click(t, "默认（Opus 5.5）")
+	f.click(t, "模型：默认（Opus 5.5）")
 	radios := f.menuItems(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("默认指向当前模型时应勾选默认项：%+v", radios)
@@ -85,7 +85,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	f.push(`"model":null,"reported_model":"claude-sonnet-4-6"`)
 	f.see(t, "Sonnet 4.6")
 	f.notSee(t, "默认（Sonnet 4.6）")
-	f.click(t, "Sonnet 4.6")
+	f.click(t, "模型：Sonnet 4.6")
 	radios = f.menuItems(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("未选模型时默认项应保持勾选：%+v", radios)
@@ -98,7 +98,7 @@ func TestComposerModelButtonLabels(t *testing.T) {
 	// 显式选中模型后显示 ChosenName，勾选对应项
 	f.push(`"model":"opus"`)
 	f.see(t, "Opus 5.5")
-	f.click(t, "Opus 5.5")
+	f.click(t, "模型：Opus 5.5")
 	radios = f.menuItems(ui.RoleMenuItemRadio)
 	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
 		t.Fatalf("显式选模型时应勾选 Opus 5.5：%+v", radios)
@@ -125,10 +125,10 @@ func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
 	f.newChat(t)
-	if btn := f.control(t, "默认"); !btn.Disabled {
+	if btn := f.control(t, "模型：默认"); !btn.Disabled {
 		t.Fatalf("空列表的中转模型按钮应禁用：%+v", btn)
 	}
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("空列表中转不应打开模型菜单：%+v", items)
 	}
@@ -162,16 +162,16 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f.tt.Frame()
 
 	f.newChat(t)
-	if btn := f.control(t, "默认"); btn.Disabled {
+	if btn := f.control(t, "模型：默认"); btn.Disabled {
 		t.Fatalf("切换账号前模型按钮应可点：%+v", btn)
 	}
 	deferPost = true
 	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
 	f.tt.Frame()
-	if btn := f.control(t, "默认"); !btn.Disabled {
+	if btn := f.control(t, "模型：默认"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
 	}
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
 		t.Fatalf("切换账号中不应打开模型菜单：%+v", items)
 	}
@@ -184,10 +184,10 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		}
 	}
 	f.tt.Frame()
-	if btn := f.control(t, "默认"); btn.Disabled {
+	if btn := f.control(t, "模型：默认"); btn.Disabled {
 		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
 	}
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	f.see(t, "Opus", "Sonnet")
 }
 
@@ -205,10 +205,10 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	f.click(t, "命令行工具")
+	f.click(t, "命令行工具：Claude Code")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	f.see(t, "默认", "Orchestrator", "Gemini 4 Neon")
 	for _, hidden := range []string{"Neon", "Carbon", "Orchestrator (Neon)", "Orchestrator (Carbon)"} {
 		if f.shows(hidden) {
@@ -223,7 +223,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	}
 	f.push(`"model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
 	f.see(t, "Orchestrator (Neon)")
-	f.click(t, "Orchestrator (Neon)")
+	f.click(t, "模型：Orchestrator (Neon)")
 	texts := f.tt.Texts()
 	n := slices.Index(texts, "Orchestrator")
 	for n >= 0 && n+1 < len(texts) && texts[n+1] == "Orchestrator" {
@@ -234,7 +234,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
-	f.click(t, "上下文")
+	f.click(t, "上下文用量")
 	f.see(t, "Orchestrator (Neon)")
 }
 
@@ -279,7 +279,7 @@ func TestComposerEffortGaugeScalingAndOutOfRangeChosen(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	f.click(t, "命令行工具")
+	f.click(t, "命令行工具：Claude Code")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy","process":true,"reported_model":"claude-opus-5-5-high","effort":"high"`)
 

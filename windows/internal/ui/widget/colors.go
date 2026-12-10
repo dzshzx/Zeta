@@ -46,8 +46,8 @@ type Colors struct {
 	Track ui.Color
 	// Error 是出错的红，Warning 是要注意的黄，Success 是成功的绿。
 	Error, Warning, Success ui.Color
-	// 色板：行首图标、权限模式的盾牌。
-	Red, Orange, Yellow, Green, Blue, Cyan, Purple ui.Color
+	// 色板：行首图标、Markdown 标记这类点缀色。
+	Red, Orange, Yellow, Green, Blue, Purple ui.Color
 	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）。
 	FindMatch, FindCurrent ui.Color
 	// Mask 是对话框后面的遮罩，Shadow 是浮起元素/菜单/弹窗的阴影色，PanelShadow 是底部主底座的阴影色，
@@ -110,7 +110,6 @@ var (
 		Yellow:  ui.Hex("#FFC300"),
 		Green:   ui.Hex("#007A30"),
 		Blue:    ui.Hex("#0169CC"),
-		Cyan:    ui.Hex("#0091A8"),
 		Purple:  ui.Hex("#924FF7"),
 
 		FindMatch:   ui.Hex("#FFC300").Alpha(0.30),
@@ -175,7 +174,6 @@ var (
 		Yellow:  ui.Hex("#FFD240"),
 		Green:   ui.Hex("#40C977"),
 		Blue:    ui.Hex("#339CFF"),
-		Cyan:    ui.Hex("#3CC4D6"),
 		Purple:  ui.Hex("#B588FF"),
 
 		FindMatch:   ui.Hex("#FFD240").Alpha(0.20),

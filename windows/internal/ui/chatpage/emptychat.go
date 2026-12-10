@@ -7,7 +7,7 @@ import (
 )
 
 // 新对话的空白页：聊天区中间一行「有什么可以帮你？」。工作目录在顶栏第二行换（chatHeader），
-// 侧栏列着全部设备时，新对话的设备切换放在输入栏底部（newChatHostPill）；仅当前设备已断开或打不开时，
+// 侧栏列着全部设备时，新对话的设备切换放在输入栏底部（newChatHostButton）；仅当前设备已断开或打不开时，
 // 在错误提示下方保留切换按钮（newChatHost）。只列一台时设备在侧栏的设备切换里换。
 
 // emptyChat：窗格里是还没有任何条目（也没有更早的记录可载入）、也没在回答的新对话。
@@ -32,8 +32,9 @@ func (a *Page) newChatHost(c *ui.Context, p *chatPane) {
 	a.newChatHostMenu(c, p, false)
 }
 
-// newChatHostPill 是输入栏底栏的新对话设备切换（ToolPill 风格，与工具、模型、思考强度保持一致）。
-func (a *Page) newChatHostPill(c *ui.Context, p *chatPane) {
+// newChatHostButton 是输入栏底栏的新对话设备切换：和底栏别的按钮一样只画图标（同手机版侧栏设备切换里远程主机的 ZetaIcons.Server），
+// 设备名写在悬停提示和读屏名字里。
+func (a *Page) newChatHostButton(c *ui.Context, p *chatPane) {
 	a.newChatHostMenu(c, p, true)
 }
 
@@ -45,10 +46,10 @@ func (a *Page) newChatHostMenu(c *ui.Context, p *chatPane, toolbar bool) {
 	at := p.src.Backend
 	mb := widget.MenuButton(c.Key("newhost"), func(t ui.Element) {
 		if toolbar {
-			widget.ToolPill(c, t, widget.IconServer, h.Name(at), ui.Color{})
-		} else {
-			widget.Pill(c, t, widget.IconServer, h.Name(at))
+			widget.BarIcon(c, t, widget.IconServer, locales.EmptyChatHostLabel(h.Name(at)))
+			return
 		}
+		widget.Pill(c, t, widget.IconServer, h.Name(at))
 		t.Tooltip(locales.EmptyChatHostTip()).Label(locales.EmptyChatHostLabel(h.Name(at)))
 	}, func(m *widget.Menu) {
 		for _, x := range h.Hosts() {

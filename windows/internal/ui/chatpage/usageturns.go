@@ -18,17 +18,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// usageButton 是用量：按钮上是上下文用了多少，点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
+// usageButton 是用量：按钮上是上下文用了多少的单色圆环（同手机版 UsageButton，百分比在悬停提示和读屏名字里，还不知道时是空环），
+// 点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
 // 上下文、本对话累计、各轮明细（usageTurns）和压缩上下文；弹出框限高，内容多了在里面滚动，右边给滚动条留出位置。
 func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) {
 	u := p.state.Usage
-	label := locales.ComposerContext()
+	label := locales.ComposerContextUsage()
 	var fraction float32
 	if u.Fraction != nil {
 		label = locales.ComposerContextPercent(int(*u.Fraction * 100))
 		fraction = float32(*u.Fraction)
 	}
-	button := widget.Ring(c, ui.ButtonBase(c.Key("usage")), label, fraction, contextColor(widget.Of(c), u.Level)).OnClick(func() {
+	button := widget.BarButton(c, ui.ButtonBase(c.Key("usage")), label, func(ink ui.Color) { widget.BarRing(c, fraction, ink) }).OnClick(func() {
 		p.usage = !p.usage
 		if r := a.hub.Remote(p.src.Backend); p.usage && r != nil {
 			r.QuotaFor(p.tool()).Refresh(false)
@@ -62,7 +63,7 @@ func usagePanelHeight(winH float32) float32 {
 	return min(520, winH*0.6)
 }
 
-// contextColor 是上下文用量按程度的颜色：快满了红、该注意了黄、平时是主色。输入栏的圆环和用量弹出框里的进度条都用它。
+// contextColor 是上下文用量按程度的颜色：快满了红、该注意了黄、平时是主色。用量弹出框里的进度条用它（输入栏的圆环同底栏一样单色）。
 func contextColor(k *widget.Colors, l usage.Level) ui.Color {
 	switch l {
 	case usage.LevelCritical:

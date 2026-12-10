@@ -38,7 +38,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 		return json.RawMessage(`{}`), nil
 	})
 	f.see(t, "Claude Code")
-	f.click(t, "命令行工具")
+	f.click(t, "命令行工具：Claude Code")
 	f.clickMenuItem(t, "Antigravity")
 	if got := f.sent("conv.harness"); len(got) != 1 || !strings.Contains(got[0], `"value":"agy"`) {
 		t.Fatalf("conv.harness: %v", got)
@@ -47,7 +47,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.see(t, "Antigravity")
 
 	// 点开模型胶囊可看到并选择 Antigravity 基础模型
-	f.click(t, "默认")
+	f.click(t, "模型：默认")
 	f.clickMenuItem(t, "Gemini 4 Neon")
 	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-4-neon"`) {
 		t.Fatalf("conv.model: %v", got)
@@ -56,7 +56,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.see(t, "Gemini 4 Neon")
 
 	// 思考强度菜单支持 xhigh（「超高」）
-	f.click(t, "思考：默认")
+	f.click(t, "思考强度：默认")
 	f.clickMenuItem(t, "超高")
 	if got := f.sent("conv.effort"); len(got) != 1 || !strings.Contains(got[0], `"value":"xhigh"`) {
 		t.Fatalf("conv.effort: %v", got)
@@ -64,7 +64,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 
 	// 切到不可调模型 Orchestrator 后隐藏思考强度按钮
 	f.push(`"model":"gemini-pro-orchestrator-neon","effort":null`)
-	f.notSee(t, "思考：默认")
+	f.notSee(t, "思考强度：默认")
 
 	// 进程启动或进入已有会话后不再显示工具切换胶囊
 	f.push(`"session":"s-agy","process":true`)

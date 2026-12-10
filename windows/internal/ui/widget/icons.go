@@ -93,6 +93,23 @@ var (
 	IconSlide         = icon("slide")          // 演示文稿（同 MiuixSymbolIcons.Ppt）
 	IconCode          = icon("code")           // 代码与配置（同 ZetaIcons.Code）
 	IconSheet         = icon("sheet")          // 表格文件（同 ZetaIcons.Sheet）
+	IconPlus          = icon("plus")           // 输入栏底栏的添加附件（同 ZetaIcons.Plus，比 COUI 的加号粗，和底栏别的图标一致）
+)
+
+// 输入栏底栏模型按钮的图标（同 ZetaIcons.Model*，按中枢的模型图标键选，见 ModelMarkFor）。
+var (
+	IconModelClaudeFable  = icon("model-claude-fable")
+	IconModelClaudeOpus   = icon("model-claude-opus")
+	IconModelClaudeSonnet = icon("model-claude-sonnet")
+	IconModelClaudeHaiku  = icon("model-claude-haiku")
+	IconModelClaudeMythos = icon("model-claude-mythos")
+	IconModelCodexAstra   = icon("model-codex-astra")
+	IconModelCodexSol     = icon("model-codex-sol")
+	IconModelCodexTerra   = icon("model-codex-terra")
+	IconModelCodexLuna    = icon("model-codex-luna")
+	IconModelOrchestrator = icon("model-orchestrator-halo") // Orchestrator 的外框，中间另写元素符号
+	IconModelDefault      = icon("model-default")
+	IconModelGeneric      = icon("model-generic")
 )
 
 // 权限模式的盾牌：里面的字母是模式的头一个字母（同手机版 Composer 的 modeIcon）。
@@ -110,46 +127,64 @@ var gauges struct {
 	m map[[2]int]*ui.SVG
 }
 
-// Gauge 是思考强度的表盘：半圈 steps 格，亮 level 格，指针指着最后亮的那格（同 ZetaIcons.gauge）；level 为 0 时指针朝上、格子全暗。
+// 表盘与输入栏上下文圆环的尺寸（同 ZetaIcons）：roundOuter 是连线宽的外径，iconStroke 是默认线宽，都在 24 的画布里。
+const (
+	roundOuter = 19.5
+	iconStroke = 1.7
+)
+
+// Gauge 是思考强度的表盘（照搬 ZetaIcons.gauge）：240° 的仪表弧上 steps 格刻度，从左下（150°）经正上方到右下（30°），
+// 亮 level 格，指针指着最后亮的那格；level 为 0 是不知道档位，刻度全暗、指针朝上。圆心在画布正中，和外面的圆钮同心，
+// 连线宽的外径和上下文圆环一样大。
 func Gauge(level, steps int) *ui.SVG {
-	if steps <= 0 {
-		steps = 1
-	}
+	steps = max(steps, 1)
+	level = max(0, min(level, steps))
 	key := [2]int{level, steps}
 	gauges.Lock()
 	defer gauges.Unlock()
 	if g, ok := gauges.m[key]; ok {
 		return g
 	}
-	const cx, cy, r = 12.0, 16.2, 8.6
-	polar := func(radius, deg float64) (float64, float64) {
-		rad := deg * math.Pi / 180
-		return cx + radius*math.Cos(rad), cy + radius*math.Sin(rad)
-	}
-	step := 180.0 / float64(steps)
-	gap := max(4.5*5/float64(steps), 6.2)
-	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">`)
-	for i := range steps {
-		x0, y0 := polar(r, 180+float64(i)*step+gap)
-		x1, y1 := polar(r, 180+float64(i+1)*step-gap)
-		opacity := 0.4
-		if i < level {
-			opacity = 1
-		}
-		fmt.Fprintf(&b, `<path d="M%.3f %.3fA%.1f %.1f 0 0 1 %.3f %.3f" stroke-opacity="%.1f"/>`, x0, y0, r, r, x1, y1, opacity)
-	}
-	angle := 270.0
-	if level > 0 {
-		angle = 180 + (float64(min(level, steps))-0.5)*step
-	}
-	nx, ny := polar(5, angle)
-	fmt.Fprintf(&b, `<path d="M%.1f %.1fL%.3f %.3f"/>`, cx, cy, nx, ny)
-	fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="1.7" fill="currentColor" stroke="none"/></svg>`, cx, cy)
-	g := ui.MustParseSVG([]byte(b.String()))
+	g := ui.MustParseSVG([]byte(gaugeSVG(level, steps)))
 	if gauges.m == nil {
 		gauges.m = map[[2]int]*ui.SVG{}
 	}
 	gauges.m[key] = g
 	return g
+}
+
+// gaugeSVG 是 Gauge 的 SVG 原文（level 已在 0 到 steps 之间）。
+func gaugeSVG(level, steps int) string {
+	const cx, cy, r = 12.0, 12.0, (roundOuter - iconStroke) / 2
+	const span, first = 240.0, 150.0
+	polar := func(radius, deg float64) (float64, float64) {
+		rad := deg * math.Pi / 180
+		return cx + radius*math.Cos(rad), cy + radius*math.Sin(rad)
+	}
+	step := span / float64(steps)
+	gap := max(6.0*5/float64(steps), 6.8)
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round">`, iconStroke)
+	for i := range steps {
+		start, end := first+float64(i)*step+gap, first+float64(i+1)*step-gap
+		x0, y0 := polar(r, start)
+		x1, y1 := polar(r, end)
+		large := 0
+		if end-start > 180 {
+			large = 1
+		}
+		opacity := 0.4
+		if i < level {
+			opacity = 1
+		}
+		fmt.Fprintf(&b, `<path d="M%.3f %.3fA%g %g 0 %d 1 %.3f %.3f" stroke-opacity="%.1f"/>`, x0, y0, r, r, large, x1, y1, opacity)
+	}
+	angle := 270.0
+	if level > 0 {
+		angle = first + (float64(level)-0.5)*step
+	}
+	nx, ny := polar(5.5, angle)
+	fmt.Fprintf(&b, `<path d="M%g %gL%.3f %.3f"/>`, cx, cy, nx, ny)
+	fmt.Fprintf(&b, `<circle cx="%g" cy="%g" r="1.7" fill="currentColor" stroke="none"/></svg>`, cx, cy)
+	return b.String()
 }

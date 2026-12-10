@@ -257,30 +257,6 @@ func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, s
 	return b
 }
 
-// Chip 给按钮 b（ButtonBase，或菜单的触发器）输入栏小圆钮的样子和图标（28 的圆，图标 16）。
-// tint 不是零值时图标用它、底是它的淡色（权限模式的盾牌）。
-func Chip(c *ui.Context, b ui.Element, icon *ui.SVG, label string, tint ui.Color) ui.Element {
-	k := Of(c)
-	fill, ink := k.Chip, k.Secondary
-	if tint != (ui.Color{}) {
-		fill, ink = tint.Alpha(chipTint(k)), tint
-	}
-	b.Size(ControlSM, ControlSM).Radius(ControlSM / 2).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Shrink(0)
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			fill = fill.Mix(k.Text, 0.12)
-		case b.Hovered():
-			fill = fill.Mix(k.Text, 0.06)
-		}
-	}
-	b.Background(fill)
-	b.Children(func() { ui.Icon(c, icon).Size(16, 16).TextColor(ink) })
-	return b
-}
-
 func chipTint(k *Colors) float32 {
 	if k.Dark {
 		return 0.25
@@ -426,25 +402,6 @@ func field(c *ui.Context, in ui.Element) ui.Element {
 	return Surface{Shape: ShapeControl, Fill: k.Card, Edge: edge}.Paint(in)
 }
 
-// Ring 给按钮 b 画成 28 的圆环（输入栏右边的上下文用量，UsageControls.kt）：灰色的圈上，fraction（0 到 1）那么长一段
-// 是 color 色，从正上方顺时针走。
-func Ring(c *ui.Context, b ui.Element, label string, fraction float32, color ui.Color) ui.Element {
-	k := Of(c)
-	b.Size(ControlSM, ControlSM).Radius(ControlSM / 2).Label(label).Tooltip(label).Shrink(0).Justify(ui.Center).
-		AlignItems(ui.Center)
-	if !b.IsDisabled() {
-		b.Cursor(ui.CursorPointer)
-		switch {
-		case b.Pressed():
-			b.Background(k.Press)
-		case b.Hovered():
-			b.Background(k.Hover)
-		}
-	}
-	b.Children(func() { RingArc(c, 18, fraction, color) })
-	return b
-}
-
 // RingArc 是直径 size、线宽 2.2 的圆环：灰色的圈上，fraction（0 到 1）那么长一段是 color 色，从正上方顺时针走。
 func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
 	k := Of(c)
@@ -503,35 +460,6 @@ func SearchField(c *ui.Context, value *string, label string) ui.Element {
 	})
 	Surface{Shape: ShapeControl, Fill: k.Chip, Edge: edge}.Paint(box)
 	return in
-}
-
-// ToolPill 给菜单的触发器 trigger 设置输入栏底下那排文字胶囊的样子（照 ChatGPT、Codex 客户端输入栏下面的
-// 权限、模型按钮）：30 高、平时没有底色，悬停时淡淡一层；图标 16（可以没有）、字 13、后面一个小箭头，都是次要文字色，
-// tint 不是零值时图标和字用它（完全放行的红色这类）。label 也是读屏名字和悬停提示。
-func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tint ui.Color) {
-	k := Of(c)
-	ink := k.Secondary
-	if tint != (ui.Color{}) {
-		ink = tint
-	}
-	trigger.Label(label).Tooltip(label).Height(30).Radius(RadiusPill).Padding(0, 8, 0, 10).Gap(5).AlignItems(ui.Center).
-		Shrink(0)
-	if !trigger.IsDisabled() {
-		trigger.Cursor(ui.CursorPointer)
-		switch {
-		case trigger.Pressed():
-			trigger.Background(k.Press)
-		case trigger.Hovered():
-			trigger.Background(k.Hover)
-		}
-	}
-	trigger.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).TextColor(ink).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(SizeBodyS).TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).MaxWidth(200)
-		ui.Icon(c, IconChevronDown).Size(12, 12).TextColor(ink).Shrink(0)
-	})
 }
 
 // Segmented 是几段里选一段的切换（预览 / 编辑这类）：淡灰的槽，选中的一段白底（深色里是浅一档的灰）带一点阴影，字 13；
