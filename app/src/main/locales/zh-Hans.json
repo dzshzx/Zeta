@@ -11971,7 +11971,7 @@
   "@composerLaunchAgentPlaceholder": {
     "description": "启动选项弹窗里 --agent 输入框的占位。"
   },
-  "chatArtifactsCount": "产物（{count}）",
+  "chatArtifactsCount": "产物 · {count}",
   "@chatArtifactsCount": {
     "description": "聊天页「更多」菜单里打开对话产物页的一项，带产物个数。",
     "placeholders": {
@@ -13056,10 +13056,6 @@
   "@chatStatusOpenAgentTree": {
     "description": "统一状态抽屉底部跳转行：进入多代理执行树看板。"
   },
-  "chatStatusOpenSwarm": "进入协同工作板",
-  "@chatStatusOpenSwarm": {
-    "description": "统一状态抽屉底部或列表跳转行：进入协同工作板。"
-  },
   "chatStatusOpenTasks": "进入后台任务面板",
   "@chatStatusOpenTasks": {
     "description": "统一状态抽屉底部或列表跳转行：进入后台任务面板。"
@@ -13067,9 +13063,5 @@
   "chatStatusTodoInProgress": "进行中",
   "@chatStatusTodoInProgress": {
     "description": "统一状态抽屉里当前正在执行的待办项行尾状态标签。"
-  },
-  "chatStatusVirtualScreenOpen": "查看画面",
-  "@chatStatusVirtualScreenOpen": {
-    "description": "统一状态抽屉里后台虚拟屏行打开全屏查看器的操作胶囊。"
   }
 }

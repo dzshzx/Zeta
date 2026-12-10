@@ -63,6 +63,10 @@ internal fun ChatScreenSheets(
     onOpenTasks: (String) -> Unit = {},
     onOpenSwarm: (String) -> Unit = onOpenTasks,
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
+    /** 打开子代理查看页：对话的 key、子代理节点 ID 或 tool_use id。 */
+    onOpenSubagent: (String, String) -> Unit = { _, _ -> },
+    /** 打开普通后台任务的详情：对话的 key、任务 ID。 */
+    onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
 ) {
     val conversations = LocalConversations.current
     val visible =
@@ -110,19 +114,18 @@ internal fun ChatScreenSheets(
         show = statusSheet != null,
         initialTab = statusSheet?.initialTab ?: StatusSheetTab.Todos,
         conversation = conversation,
-        onOpenTasks = {
-            flow.dismissIf<ChatOverlay.StatusSheet>()
-            onOpenTasks(conversation.key)
+        onOpen = { target ->
+            val key = conversation.key
+            if (target != SheetTarget.ScreenViewer) flow.dismissIf<ChatOverlay.StatusSheet>()
+            when (target) {
+                is SheetTarget.Subagent -> onOpenSubagent(key, target.id)
+                is SheetTarget.Task -> onOpenTask(key, target.id)
+                SheetTarget.AgentTreeBoard -> onOpenAgentTree(key)
+                SheetTarget.SwarmBoard -> onOpenSwarm(key)
+                SheetTarget.TasksPanel -> onOpenTasks(key)
+                SheetTarget.ScreenViewer -> flow.openAgentDisplayViewer()
+            }
         },
-        onOpenSwarm = {
-            flow.dismissIf<ChatOverlay.StatusSheet>()
-            onOpenSwarm(conversation.key)
-        },
-        onOpenAgentTree = {
-            flow.dismissIf<ChatOverlay.StatusSheet>()
-            onOpenAgentTree(conversation.key)
-        },
-        onOpenScreenViewer = flow::openAgentDisplayViewer,
         onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
     )
     val phoneTools = conversation.phoneTools

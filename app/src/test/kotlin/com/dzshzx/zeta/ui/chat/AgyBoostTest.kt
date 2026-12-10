@@ -97,7 +97,7 @@ class AgyBoostTest : ComposeUiTest() {
     }
 
     @Test
-    fun taskStripShowsSubagentProgressAndClosesWhenDone() {
+    fun taskStripShowsSubagentProgressAndLeavesLaneWhenDone() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val conv = agyChat(runtime, transport)
@@ -111,6 +111,14 @@ class AgyBoostTest : ComposeUiTest() {
             put("title", "Boost Calc Fix")
             put("busy", true)
             put("tasks", JsonArray(listOf(boost("running"))))
+            // 中枢按这份任务算出的后台状态（hub/chat BackgroundStatus）
+            put(
+                "background",
+                json(
+                    """{"active":true,"running":1,"lane":1,"total":1,"hasEntries":true,"agentsOnly":true,""" +
+                        """"tone":"running","activity":"Layer 0 Coding Worker · Run unit tests"}""",
+                ),
+            )
         }
         awaitCore { runtime.conversations.current.tasks.list.any { it.running } }
         show(runtime)
@@ -125,11 +133,19 @@ class AgyBoostTest : ComposeUiTest() {
             put("title", "Boost Calc Fix")
             put("busy", false)
             put("tasks", JsonArray(listOf(boost("completed"))))
+            put(
+                "background",
+                json(
+                    """{"active":false,"total":1,"hasEntries":true,"agentsOnly":true,"tone":"neutral"}""",
+                ),
+            )
         }
         awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
+        // 跑完后泳道胶囊退场；任务仍是后台入口（菜单 N 不变），开着的抽屉留着并显示已完成。
         compose.onAllNodesWithText(Strings.chatLaneAgents(1)).assertCountEquals(0)
-        compose.onAllNodesWithText("Zeta Boost Adapter").assertCountEquals(0)
+        compose.onNodeWithText("Zeta Boost Adapter").assertExists()
+        compose.onNodeWithText(Strings.tasksStateCompleted()).assertExists()
     }
 
     /** 权限模式菜单里点「逐项确认」：发给中枢的是 default，中枢推回来以后按钮上写着「权限模式：逐项确认」。 */

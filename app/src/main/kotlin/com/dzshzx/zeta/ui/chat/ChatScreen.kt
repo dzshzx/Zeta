@@ -85,8 +85,10 @@ fun ChatScreen(
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
     /** 打开对话产物页，参数是对话的 key。 */
     onOpenArtifacts: (String) -> Unit = {},
-    /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）。 */
+    /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）或执行树节点 ID。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
+    /** 打开普通后台任务的详情：对话的 key、任务 ID。 */
+    onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
     /** 侧栏开着：聊天页被推到一边，等用户回应的请求先不弹，收起侧栏后再弹。 */
     paneOpen: Boolean = false,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
@@ -148,6 +150,7 @@ fun ChatScreen(
                             remember(onOpenArtifacts, conversation.key) {
                                 { onOpenArtifacts(conversation.key) }
                             }
+                        val statusSummary = rememberComposerStatusSummary(conversation)
                         ChatTopBar(
                             backdrop = pageBackdrop,
                             listState = listState.takeIf { usable },
@@ -160,6 +163,9 @@ fun ChatScreen(
                                 flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
                             launchActive = conversation.hasLaunchOptions(),
                             onMcp = flow::openMcp.takeIf { mcpAvailable },
+                            backgroundCount = statusSummary.background?.total,
+                            onBackground =
+                                remember(flow) { { flow.openStatusSheet(StatusSheetTab.Agents) } },
                             artifactCount = conversation.artifacts.size,
                             onArtifacts = openArtifactsAction,
                             onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
@@ -198,6 +204,8 @@ fun ChatScreen(
                                 onOpenTasks = onOpenTasks,
                                 onOpenSwarm = onOpenSwarm,
                                 onOpenAgentTree = onOpenAgentTree,
+                                onOpenSubagent = onOpenSubagent,
+                                onOpenTask = onOpenTask,
                             )
                             // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
                             BackToBottomOverlay(usable = usable, state = backToBottom)

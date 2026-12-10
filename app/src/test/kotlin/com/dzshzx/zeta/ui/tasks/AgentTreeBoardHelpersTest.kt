@@ -16,11 +16,10 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.chat.buildLaneAgentSummary
-import com.dzshzx.zeta.ui.components.StatusTone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -178,11 +177,8 @@ class AgentTreeBoardHelpersTest {
             )
         }
         assertEquals(0, conv.backgroundTasks)
-        val treeLane = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
-        assertNotNull(treeLane)
-        assertEquals(StatusTone.Neutral, treeLane?.tone)
-        assertFalse(treeLane!!.breathing)
-        assertEquals(3, treeLane.count)
+        // 历史执行树（中枢判定不活跃）的胶囊退场，只留「⋮」菜单与抽屉入口
+        assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
 
         // 同样验证无存活进程时的纯协同工作板状态胶囊与摘要不展示运行态
         val swarm =
@@ -201,11 +197,7 @@ class AgentTreeBoardHelpersTest {
         }
         assertEquals(0, conv.swarmWorkingCount)
         assertEquals(0, conv.backgroundTasks)
-        val swarmLane = buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false)
-        assertNotNull(swarmLane)
-        assertEquals(StatusTone.Neutral, swarmLane?.tone)
-        assertFalse(swarmLane!!.breathing)
-        assertEquals(1, swarmLane.count)
+        assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
         assertFalse(
             swarmEntrySummary(swarm, conversation = null, processAlive = false).contains("1 工作中"),
         )
