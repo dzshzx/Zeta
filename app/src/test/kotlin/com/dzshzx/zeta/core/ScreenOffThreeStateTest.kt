@@ -101,16 +101,14 @@ class ScreenOffThreeStateTest {
         val (runtime, host) = createHost(transport = transport, keyguardLocked = { locked })
 
         val fg = Robolectric.buildActivity(Activity::class.java).create().start()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         // 进入锁屏息屏态
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         fg.stop()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         // 排空已发出的服务启动意图，验证后续 LockedDisplayOn 不拉活 AgentService
         while (shadowOf(app).nextStartedService != null) {}
@@ -121,8 +119,7 @@ class ScreenOffThreeStateTest {
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
         // 即使锁屏上弹起 showWhenLocked Activity，也不得覆盖 silent=false 或 away=false
         val lockActivity = Robolectric.buildActivity(Activity::class.java).create().start()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         assertTrue(
             "LockedDisplayOn 不得发送 silent=false",
@@ -141,8 +138,7 @@ class ScreenOffThreeStateTest {
         // 真正解锁（ACTION_USER_PRESENT）：退出静默并恢复前台
         locked = false
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         val afterUnlock = transport.lastCall("away")
         assertEquals(false, afterUnlock?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
@@ -171,8 +167,7 @@ class ScreenOffThreeStateTest {
             )
 
         val fg = Robolectric.buildActivity(Activity::class.java).create().start()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         transport.clearCalls()
 
         // 挂入一个远端对话，满足「存在可释放远端连接」条件
@@ -191,8 +186,7 @@ class ScreenOffThreeStateTest {
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         fg.stop()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         assertEquals("有远端连接时应申请一次 12s 短锁", 1, wakeAcquireCount)
         assertEquals("宽限期内短锁尚未释放", 0, wakeReleaseCount)
@@ -202,8 +196,7 @@ class ScreenOffThreeStateTest {
 
         // 推进 10s：撤销 grace 并立刻释放短锁
         shadowOf(app.mainLooper).idleFor(Duration.ofMillis(10_000L))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         val atT10 = transport.lastCall("away")
         assertEquals(true, atT10?.params?.get("away")?.jsonPrimitive?.booleanOrNull)
@@ -232,16 +225,14 @@ class ScreenOffThreeStateTest {
             )
 
         val fg = Robolectric.buildActivity(Activity::class.java).create().start()
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         transport.clearCalls()
 
         // 无远端主机/对话时息屏：不申请短锁，直接 grace=false
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         assertEquals("无远端连接时不应申请短锁", 0, wakeAcquireCount)
         assertEquals(
             false,
@@ -252,8 +243,7 @@ class ScreenOffThreeStateTest {
         locked = false
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
 
         val remote =
             Conversation(
@@ -269,8 +259,7 @@ class ScreenOffThreeStateTest {
         locked = true
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         assertEquals(1, wakeAcquireCount)
         assertEquals(0, wakeReleaseCount)
 
@@ -278,14 +267,12 @@ class ScreenOffThreeStateTest {
         locked = false
         shadowOf(app.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         assertEquals("10s 内解锁应立刻释放短锁", 1, wakeReleaseCount)
 
         transport.clearCalls()
         shadowOf(app.mainLooper).idleFor(Duration.ofMillis(10_000L))
-        host.flushSync()
-        shadowOf(app.mainLooper).idle()
+        flushMain(host)
         assertTrue(
             "宽限计时器被取消后满 10s 不得再发延迟断连",
             transport.calls("away").isEmpty(),
@@ -446,7 +433,12 @@ class ScreenOffThreeStateTest {
         assertTrue(phoneBusy.service.wakeLock)
     }
 
+    /**
+     * 等广播与它引出的中枢写落地：先跑主线程（息屏、解锁广播与生命周期回调在这里处理，往控制队列排 `away`），再等控制队列与在途任务跑完， 最后再跑一次主线程收回调。顺序不能反：先
+     * flushSync 时广播还没处理、队列是空的，它立刻返回，`away` 何时发出要看控制线程何时轮到， 机器忙时断言就读到旧的调用记录。
+     */
     private fun flushMain(host: HubHost) {
+        shadowOf(app.mainLooper).idle()
         host.flushSync()
         shadowOf(app.mainLooper).idle()
     }
