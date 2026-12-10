@@ -126,14 +126,18 @@ object ClearGlass {
     @Composable @ReadOnlyComposable fun panelFallbackColor(): Color = paneBaseColor()
 
     /**
-     * 玻璃面板内的分组卡片底色：可实时采样玻璃背景时复用 Miuix `GlassCardDefaults.color()`；无背景、关闭毛玻璃或不支持着色器时改用
+     * 玻璃面板内的分组卡片底色：位于玻璃面板内时按外层面板自身是否启用实时柔光（[LocalLiveGlassPanel]，可跨越 `renderInRootScaffold`
+     * 保留调用处状态）决定；否则按当前页面背景可采样性决定。开启实时柔光时复用 Miuix `GlassCardDefaults.color()`，无背景、关闭毛玻璃或不支持着色器时改用
      * [paneCardColor]，与 [panelFallbackColor] 保持清晰的深浅层次。
      */
     @Composable
     @ReadOnlyComposable
-    fun panelCardColor(): Color =
-        if (canSampleGlass(LocalPageBackdrop.current)) GlassCardDefaults.color()
-        else paneCardColor()
+    fun panelCardColor(): Color {
+        val liveGlass =
+            if (LocalOnGlassPanel.current) LocalLiveGlassPanel.current
+            else canSampleGlass(LocalPageBackdrop.current)
+        return if (liveGlass) GlassCardDefaults.color() else paneCardColor()
+    }
 
     /**
      * 弹出菜单外观：直接对齐 Miuix `GlassPopupDefaults.visuals()`（60dp `popupViewGlass` + `Small` 描边 + 柔和投影）。
@@ -144,16 +148,30 @@ object ClearGlass {
 /** 当前内容是否处于玻璃面板容器（对话框、半屏弹层、输入浮岛等）内部：内部控件改用面板内样式且禁止二次采样底层背景。 */
 val LocalOnGlassPanel = staticCompositionLocalOf { false }
 
+/** 当前玻璃面板容器自身是否已启用实时柔光模糊底板（跨越 `renderInRootScaffold` 浮层宿主保留调用处的实时采样状态）。 */
+internal val LocalLiveGlassPanel = staticCompositionLocalOf { false }
+
 /**
  * 玻璃面板容器内部作用域：
  * - 标记 [LocalOnGlassPanel] 为 true，通知内部按钮、输入框与卡片改用面板内样式且禁止二次采样底层背景；
+ * - 标记 [LocalLiveGlassPanel] 以继承或传入外层面板自身的实时柔光状态；
  * - 同时清除裸露边栏上下文（[LocalInGlassTopBar]）与浮动标记（[LocalGlassBarFloating]），防止边栏样式泄漏进面板；
  * - 保留 [LocalPageBackdrop]，供面板内弹出的菜单或对话框正常取样整页背景。
  */
 @Composable
 fun OnGlassPanel(content: @Composable () -> Unit) {
+    OnGlassPanel(
+        liveGlass =
+            LocalLiveGlassPanel.current || ClearGlass.canSampleGlass(LocalPageBackdrop.current),
+        content = content,
+    )
+}
+
+@Composable
+internal fun OnGlassPanel(liveGlass: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
+        LocalLiveGlassPanel provides liveGlass,
         LocalInGlassTopBar provides false,
         LocalGlassBarFloating provides true,
         content = content,

@@ -144,6 +144,7 @@ fun PageBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val backdrop = LocalPageBackdrop.current
+    val liveGlass = ClearGlass.canSampleGlass(backdrop)
     val metrics = rememberSheetWindowMetrics(show, outsideMargin)
     val buttonCorner = (cornerRadius - insideMargin.width).coerceAtLeast(ZetaCorner.Nested)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
@@ -153,13 +154,13 @@ fun PageBottomSheet(
         remember(fallbackShape, fallbackColor) {
             Modifier.clip(fallbackShape).background(fallbackColor)
         }
-    val resolvedStartAction = rememberGlassHeaderAction(startAction)
-    val resolvedEndAction = rememberGlassHeaderAction(endAction)
+    val resolvedStartAction = rememberGlassHeaderAction(startAction, liveGlass)
+    val resolvedEndAction = rememberGlassHeaderAction(endAction, liveGlass)
     val resolvedHeaderBottom =
-        remember(headerBottomContent, buttonCorner) {
+        remember(headerBottomContent, buttonCorner, liveGlass) {
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
                 {
-                    OnGlassPanel {
+                    OnGlassPanel(liveGlass) {
                         CompositionLocalProvider(
                             LocalPanelButtonCorner provides buttonCorner,
                             content = header,
@@ -189,6 +190,7 @@ fun PageBottomSheet(
             scrollable = scrollable,
             onDismissFinished = onDismissFinished,
             backdrop = backdrop,
+            liveGlass = liveGlass,
             fallbackColor = fallbackColor,
             fallbackModifier = fallbackModifier,
             content = content,
@@ -243,6 +245,7 @@ fun PageBottomSheet(
         SheetBody(
             padding = padding,
             buttonCorner = buttonCorner,
+            liveGlass = liveGlass,
             scrollable = scrollable,
             bottomBar = bottomBar,
             content = content,
@@ -270,6 +273,7 @@ private fun FloatingCardSheet(
     scrollable: Boolean,
     onDismissFinished: (() -> Unit)?,
     backdrop: Backdrop?,
+    liveGlass: Boolean,
     fallbackColor: Color,
     fallbackModifier: Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -315,6 +319,7 @@ private fun FloatingCardSheet(
             SheetBody(
                 padding = PaddingValues(horizontal = insideMargin.width),
                 buttonCorner = buttonCorner,
+                liveGlass = liveGlass,
                 scrollable = scrollable,
                 bottomBar = bottomBar,
                 content = content,
@@ -375,14 +380,18 @@ private fun SheetHeaderRow(
 @Composable
 private fun rememberGlassHeaderAction(
     action: (@Composable () -> Unit)?,
+    liveGlass: Boolean,
 ): (@Composable () -> Unit)? =
-    remember(action) { action?.let { block -> { SheetHeaderActionHost(block) } } }
+    remember(action, liveGlass) {
+        action?.let { block -> { SheetHeaderActionHost(liveGlass, block) } }
+    }
 
 /** 底部弹层顶栏按钮槽：保持顶栏圆形按钮样式，同时标记 [LocalOnGlassPanel] 禁止按钮在磨砂弹层内二次采样底层页面背景。 */
 @Composable
-private fun SheetHeaderActionHost(content: @Composable () -> Unit) {
+private fun SheetHeaderActionHost(liveGlass: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalOnGlassPanel provides true,
+        LocalLiveGlassPanel provides liveGlass,
         LocalInGlassTopBar provides true,
         content = content,
     )
@@ -392,11 +401,12 @@ private fun SheetHeaderActionHost(content: @Composable () -> Unit) {
 private fun SheetBody(
     padding: PaddingValues,
     buttonCorner: Dp,
+    liveGlass: Boolean,
     scrollable: Boolean,
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    OnGlassPanel {
+    OnGlassPanel(liveGlass) {
         CompositionLocalProvider(LocalPanelButtonCorner provides buttonCorner) {
             val layoutDirection = LocalLayoutDirection.current
             val startPad = padding.calculateStartPadding(layoutDirection)

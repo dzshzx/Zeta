@@ -230,6 +230,7 @@ fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalPageBackdrop provides backdrop,
         LocalOnGlassPanel provides false,
+        LocalLiveGlassPanel provides false,
         LocalInGlassTopBar provides false,
         LocalGlassBarFloating provides true,
         content = content,
