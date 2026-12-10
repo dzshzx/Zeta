@@ -1676,7 +1676,9 @@ func TestStepInjectStartsOnUserMessageAfterToolAndAdvancesMsgPart(t *testing.T) 
 		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-after", "delta": "got steer"})
 		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-after", "type": "agentMessage", "text": "got steer"}})
 		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 20}})
-		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+		// 等这一轮自己的 result：前面那条旁注（shouldQuery=false）已经补发过一条带 zeta_context_note 的 result，
+		// 只认 type 会立刻匹配到它，下面检查事件顺序时第二段回答可能还没输出。
+		h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" && m["zeta_context_note"] == nil })
 
 		lines := h.outBuf.Lines()
 		var idxToolResult, idxSteerStarted, idxSecondMsgStart int = -1, -1, -1
