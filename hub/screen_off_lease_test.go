@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -292,5 +293,147 @@ func TestKeepAliveAndLocalProtectedOnScreenOff(t *testing.T) {
 		if slices.Contains(batch, id) || slices.Contains(batch, settings.Local) {
 			t.Fatalf("DropIdle 不得包含活跃 KeepAlive 主机或 local: %v", batch)
 		}
+	}
+}
+
+// TestBusyConvRetainsLeaseAcrossDisconnectWhileSilentAndReconcilesAfterFinish 验证锁屏或退后台时，
+// 进行中的远端对话遇到瞬时断线（disconnected 清掉 UI busy）仍保留 LeaseRemoteActive 租约，不被误停泊或拆断 chatConn；
+// 重连后若远端已回复完毕（busy=false），再干净停泊并关闭空闲连接。
+func TestBusyConvRetainsLeaseAcrossDisconnectWhileSilentAndReconcilesAfterFinish(t *testing.T) {
+	f := newChatFixture(t)
+	h, d, id := f.hub, f.devices, f.id
+	h.Start()
+
+	fgID := h.OpenSession(hostlink.Session{Backend: id, ID: "s-busy", Cwd: "/w"})
+	link := f.link()
+	conv := h.Conv(fgID).Conv
+	link.Push(`{"type":"conv.state","conv":"` + conv.Name() + `","session":"s-busy","full":true,"busy":true}`)
+
+	// 锁屏无宽限：因对话正在回答，保留连接与租约
+	h.SetPresence(true, boolPtr(false), boolPtr(true), boolPtr(false))
+	if link.Closed() {
+		t.Fatal("回答中的对话在锁屏时不应关闭 chatConn")
+	}
+	if !h.HostLeases(id).Has(LeaseRemoteActive) {
+		t.Fatalf("回答中的对话应持有 LeaseRemoteActive，实际=%08b", h.HostLeases(id))
+	}
+
+	// 锁屏期间发生瞬时网络断线：虽然 disconnected() 会清掉展示态 busy，但重连恢复前绝不可误杀 chatConn 或停泊
+	link.Drop("network reset")
+	h.reconcileHost(id)
+	if link.Closed() {
+		t.Fatal("回答中的对话断线等待重连期间，reconcileHost 不得关闭 chatConn")
+	}
+	if !h.HostLeases(id).Has(LeaseRemoteActive) {
+		t.Fatalf("回答中的对话断线等待重连期间应保持 LeaseRemoteActive，实际=%08b", h.HostLeases(id))
+	}
+	if e := h.convs.get(fgID); e == nil || e.status != convReady {
+		t.Fatalf("回答中的对话断线等待重连期间不应被停泊，实际=%+v", e)
+	}
+
+	// 亮屏退后台时同样不得停泊正在重连的忙碌对话
+	h.SetPresence(true, boolPtr(false), boolPtr(false), boolPtr(false))
+	if h.parkableForeground() != nil {
+		t.Fatal("亮屏退后台时不得停泊断线前仍在回答的前台对话")
+	}
+	if link.Closed() {
+		t.Fatal("切到亮屏退后台时不得关闭正在重连的 chatConn")
+	}
+
+	// 回到锁屏无宽限，模拟重连成功且远端已结束本轮（busy=false）：此时应立即清理租约、停泊并关闭空闲连接
+	h.SetPresence(true, boolPtr(false), boolPtr(true), boolPtr(false))
+	link.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "conv.open" {
+			link.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","session":"s-busy","full":true,"busy":false}`)
+		}
+		return nil, nil
+	})
+	link.Connect()
+	if !link.Closed() {
+		t.Fatal("重连后确认远端已 idle，锁屏下应立即关闭空闲 chatConn")
+	}
+	if e := h.convs.get(fgID); e == nil || e.status != convParked {
+		t.Fatalf("重连后确认远端已 idle，应停泊对话，实际=%+v", e)
+	}
+	if len(d.IdleDropped()) == 0 {
+		t.Fatal("重连后关闭空闲远端连接应触发 DropIdle")
+	}
+}
+
+// TestDropAllGreetedAndReattachRecoverFailedWatchAndForegroundConv 验证冷拆后首拨失败（watches 报错 + 前台 convFailed）时，
+// 网络恢复 DropAll、WatchSessions 重连 greeted 以及回前台 reattachParked 都能自动恢复，且不误触手动断开的主机。
+func TestDropAllGreetedAndReattachRecoverFailedWatchAndForegroundConv(t *testing.T) {
+	f := newChatFixture(t)
+	h, d, id := f.hub, f.devices, f.id
+	h.Start()
+
+	failOpen := true
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && failOpen {
+				return nil, errors.New("network unreachable")
+			}
+			return nil, nil
+		})
+		if !failOpen {
+			l.Connect()
+		}
+	}
+
+	fgID := h.OpenSession(hostlink.Session{Backend: id, ID: "s-1", Cwd: "/w"})
+	if e := h.convs.get(fgID); e == nil || e.status != convFailed || e.problem == nil {
+		t.Fatalf("首次打开失败应进入带 problem 的 convFailed，实际=%+v", e)
+	}
+	d.Fail(id, "network unreachable")
+	openedBefore := d.Opened(id)
+
+	// 1. 网络恢复 DropAll：重建报错的 watch 并重开前台失败对话
+	failOpen = false
+	h.DropAll()
+	if d.Opened(id) <= openedBefore {
+		t.Fatalf("DropAll 应重建失败的 WatchSessions：opened %d -> %d", openedBefore, d.Opened(id))
+	}
+	if e := h.convs.get(fgID); e == nil || e.status != convReady {
+		t.Fatalf("DropAll 应自动重开前台失败对话，实际=%+v", e)
+	}
+
+	// 2. 锁屏停泊后解锁首拨失败进入 convFailed，再次切后台回前台（reattachParked）应自动重开
+	h.SetPresence(true, boolPtr(false), boolPtr(true), boolPtr(false))
+	failOpen = true
+	h.SetPresence(false, boolPtr(false), boolPtr(false), boolPtr(false))
+	if e := h.convs.get(fgID); e == nil || e.status != convFailed {
+		t.Fatalf("解锁首拨失败应进入 convFailed，实际=%+v", e)
+	}
+	failOpen = false
+	h.SetPresence(true, boolPtr(false), boolPtr(false), boolPtr(false))
+	h.SetPresence(false, boolPtr(false), boolPtr(false), boolPtr(false))
+	if e := h.convs.get(fgID); e == nil || e.status != convReady {
+		t.Fatalf("回前台 reattachParked 应自动重试 convFailed，实际=%+v", e)
+	}
+
+	// 3. 长断网导致前台 convFailed 后，WatchSessions 自动重连收到 greeted 时应自动重开前台对话
+	h.SetPresence(true, boolPtr(false), boolPtr(true), boolPtr(false))
+	failOpen = true
+	h.SetPresence(false, boolPtr(false), boolPtr(false), boolPtr(false))
+	if e := h.convs.get(fgID); e == nil || e.status != convFailed {
+		t.Fatalf("应进入 convFailed，实际=%+v", e)
+	}
+	failOpen = false
+	d.Greet(id, "box")
+	if e := h.convs.get(fgID); e == nil || e.status != convReady {
+		t.Fatalf("WatchSessions 重连 greeted 后应自动重开前台 convFailed，实际=%+v", e)
+	}
+
+	// 4. 手动断开的主机绝不被 DropAll 或 greeted 自动重开
+	if err := h.SetConnected(id, false); err != nil {
+		t.Fatal(err)
+	}
+	openedOff := d.Opened(id)
+	h.DropAll()
+	if d.Opened(id) != openedOff {
+		t.Fatalf("手动断开的主机不应被 DropAll 重新 watch：%d -> %d", openedOff, d.Opened(id))
+	}
+	if e := h.convs.get(fgID); e != nil && e.status == convReady {
+		t.Fatalf("手动断开的主机不应被 DropAll 重开对话: %+v", e)
 	}
 }

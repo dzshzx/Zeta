@@ -27,6 +27,16 @@ type cleanupJob struct {
 	kickAfter bool
 }
 
+type hostEndpoint struct {
+	via    string
+	target string
+	key    string
+}
+
+func endpointOf(h sshlink.Host) hostEndpoint {
+	return hostEndpoint{via: h.Via, target: h.Target, key: h.Key}
+}
+
 // Devices 是中枢碰设备的真实现：探测、会话列表订阅、对话与大块连接、文件传输，以及可选的手机本机 Debian 环境。
 type Devices struct {
 	Links  *sshlink.Links
@@ -39,6 +49,7 @@ type Devices struct {
 	mu             sync.Mutex
 	tz             string
 	shared         []hostlink.SharedFolder
+	everConnected  map[string]hostEndpoint
 	debianTargets  map[string]string
 	probedDebian   map[string]struct{}
 	targetGen      map[string]uint64
@@ -239,8 +250,9 @@ type SessionWatch struct {
 // WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return hostlink.StartServe(hostlink.ServeOptions{
-		Name:   "sessions:" + h.ID,
-		HostID: h.ID,
+		Name:         "sessions:" + h.ID,
+		HostID:       h.ID,
+		RetryInitial: d.hasConnected(h),
 		Open: func(ctx context.Context) (*sshlink.Process, error) {
 			shell, err := d.shell(h)
 			if err != nil {
@@ -250,7 +262,12 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 		},
 		Subscriptions: []string{"sessions.watch", "conv.activity"},
 		Lang:          i18n.Locale,
-		Hello:         w.Hello,
+		Hello: func(hello hostlink.Hello) {
+			d.markConnected(h)
+			if w.Hello != nil {
+				w.Hello(hello)
+			}
+		},
 		Message: func(kind string, line []byte) {
 			switch kind {
 			case "zeta_sessions":
@@ -304,6 +321,11 @@ func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 		keep[id] = true
 	}
 	d.mu.Lock()
+	for id := range d.everConnected {
+		if !keep[id] {
+			delete(d.everConnected, id)
+		}
+	}
 	activeTargets := make(map[string]bool, len(d.debianTargets))
 	for id, target := range d.debianTargets {
 		if keep[id] && target != "" {

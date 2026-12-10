@@ -96,7 +96,6 @@ class BlankChatModelMenuTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        transport.awaitCall("new")
         runtime.bridge.flush()
         compose.waitForIdle()
         assertFalse("中枢没起来：菜单里没有中枢下发的模型", menuListsSonnet())

@@ -109,6 +109,7 @@ internal constructor(
     private var lockGraceRunnable: Runnable? = null
     private var lockGraceWakeLockRelease: (() -> Unit)? = null
     @Volatile private var lockGraceActive: Boolean = false
+    private var silentState: Boolean = false
 
     /** 界面是否在前台；按实例记：界面重建时新旧实例的 onStart/onStop 会交错，使用并发集合供工作线程安全读取。 */
     private val startedActivities = CopyOnWriteArraySet<Activity>()
@@ -279,6 +280,7 @@ internal constructor(
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程与统一中枢桥；尚未创建时不做任何操作。 */
     fun shutdown() {
+        silentState = false
         cancelLockGrace()
         screenOffReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
@@ -453,6 +455,7 @@ internal constructor(
         platformProvider().phoneHost.sleepIdleScreens()
         releaseIdleBrowser()
         if (hasInteractiveSecondaryActivity()) {
+            silentState = false
             cancelLockGrace()
             hubBridge
                 ?.sessions
@@ -465,6 +468,12 @@ internal constructor(
             platformProvider().turnEvents.activityChanged()
             return
         }
+        // 已在锁屏息屏静默态（如锁屏通知短暂亮屏后再次熄屏、全程未解锁）：不重开宽限期也不重置已有宽限计时
+        if (silentState) {
+            platformProvider().turnEvents.activityChanged()
+            return
+        }
+        silentState = true
         if (hasReleasableRemoteConnection()) {
             startLockGrace()
             hubBridge
@@ -493,6 +502,7 @@ internal constructor(
         if (!isUserPresent && !isUiInteractive(screenInteractive = true)) {
             return
         }
+        silentState = false
         cancelLockGrace()
         val foreground = startedActivities.isNotEmpty()
         hubBridge?.sessions?.cachePresence(silent = false, grace = false)
@@ -561,6 +571,7 @@ internal constructor(
             }
             return
         }
+        silentState = false
         cancelLockGrace()
         if (conversationsProvider().foreground != foreground) {
             hubBridge?.sessions?.cachePresence(silent = false, grace = false)

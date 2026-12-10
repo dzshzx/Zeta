@@ -18,10 +18,33 @@ import (
 // 推来的对话推送（type 以 conv. 开头的行）和搜索的命中（sessions.match）交给 push，每次连上时 serve 的招呼交给 hello（可以是 nil），
 // 连上（空）、断开或连不上（原因）交给 problem，都在读的 goroutine 上调用；
 // 请求用返回的连接（一个 *Serve）的 Call。第一次就没连上时 Serve 停掉，Call 返回那次的原因，要再用得重新 OpenChat。
+func (d *Devices) hasConnected(h sshlink.Host) bool {
+	if h.ID == "" {
+		return false
+	}
+	d.mu.Lock()
+	ep, ok := d.everConnected[h.ID]
+	d.mu.Unlock()
+	return ok && ep == endpointOf(h)
+}
+
+func (d *Devices) markConnected(h sshlink.Host) {
+	if h.ID == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.everConnected == nil {
+		d.everConnected = map[string]hostEndpoint{}
+	}
+	d.everConnected[h.ID] = endpointOf(h)
+	d.mu.Unlock()
+}
+
 func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
 	return hostlink.StartServe(hostlink.ServeOptions{
-		Name:   "chat:" + h.ID,
-		HostID: h.ID,
+		Name:         "chat:" + h.ID,
+		HostID:       h.ID,
+		RetryInitial: d.hasConnected(h),
 		Open: func(ctx context.Context) (*sshlink.Process, error) {
 			shell, err := d.shell(h)
 			if err != nil {
@@ -31,7 +54,12 @@ func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(ho
 		},
 		Device: d.Device,
 		Lang:   i18n.Locale,
-		Hello:  hello,
+		Hello: func(greet hostlink.Hello) {
+			d.markConnected(h)
+			if hello != nil {
+				hello(greet)
+			}
+		},
 		Message: func(kind string, line []byte) {
 			if strings.HasPrefix(kind, "conv.") || strings.HasPrefix(kind, "phone.") || kind == "sessions.match" || kind == "quota.snapshot" {
 				push(line)

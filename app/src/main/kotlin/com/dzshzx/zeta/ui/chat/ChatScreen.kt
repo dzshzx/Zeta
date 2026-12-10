@@ -303,15 +303,26 @@ private fun SyncChatEntry(
     conversation: Conversation,
     usable: Boolean,
 ) {
-    // 空白新对话没开成时由这里再开：进聊天页、设备可用状态变了、换了对话时。中枢晚起来时不另等它，
-    // 它的第一份设备快照会换上新的空白对话（ConversationStore.renewBlank），这里跟着换了对话再开一次
-    LaunchedEffect(conversation, usable) { if (usable) conversation.ensureOpened() }
-    LaunchedEffect(deviceSettings, conversation.backend, conversation.harness, usable) {
-        if (usable) deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
+    // 须先拿到中枢首份设备快照再开空白新对话，避免冷启动时以默认 local 发 `new` 覆盖中枢保存的上次选中主机。
+    val synced = deviceSettings.devicesSynced
+    LaunchedEffect(conversation, usable, synced) {
+        if (usable && synced) conversation.ensureOpened()
+    }
+    LaunchedEffect(deviceSettings, conversation.backend, conversation.harness, usable, synced) {
+        if (usable && synced) {
+            deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, deviceSettings, conversation.backend, conversation.harness, usable) {
-        if (!usable) return@LaunchedEffect
+    LaunchedEffect(
+        lifecycle,
+        deviceSettings,
+        conversation.backend,
+        conversation.harness,
+        usable,
+        synced,
+    ) {
+        if (!usable || !synced) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             deviceSettings.ensureClaudeDefaults(conversation.backend, conversation.harness)
         }

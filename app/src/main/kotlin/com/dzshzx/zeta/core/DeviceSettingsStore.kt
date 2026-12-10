@@ -145,9 +145,8 @@ internal constructor(
     /** 统一单一写代次表：偏好、本地 Claude 设置、模型与默认配置共用同一套防旧机制。 */
     internal val writeGens = SettingsWriteGenerations()
 
-    /** 中枢设备清单是否已同步过至少一次全量/设备快照。 */
-    @Volatile
-    var devicesSynced: Boolean = false
+    /** 中枢设备清单是否已同步过至少一次全量/设备快照（可观察，供聊天页等待首帧设备态后再开空白对话）。 */
+    var devicesSynced by mutableStateOf(false)
         internal set
 
     /** 中枢用户偏好（`prefs`）是否已同步过至少一次。 */
