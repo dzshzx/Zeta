@@ -337,7 +337,7 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
 		mkMsg("m_opus55", "claude-opus-5-5", "standard", 1_000_000, 1_000_000, 0), // $4 + $0.20 = $4.20 × 1.0 = $4.20
 		mkMsg("m_sonnet55", "claude-sonnet-5-5", "standard", 1_000_000, 0, 0),     // $2 × 1.35 = $2.70
-		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),       // $8 × 1.75 = $14.00
+		mkMsg("m_fable52", "claude-fable-5-2", "standard", 1_000_000, 0, 0),       // $8 × 2.6 = $20.80
 		mkMsg("m_fast", "claude-opus-5-5", "fast", 1_000_000, 0, 0),               // extra_usage: $8.00，不进 seven_day 周期
 	)
 	mustSync(t, ctx, "claude")
@@ -349,7 +349,7 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 		limits[r.Str("ukey")] = r.Str("limit_id")
 	}
 	if !approx(costs["m_opus55"], 4.20) || !approx(costs["m_sonnet55"], 2.70) ||
-		!approx(costs["m_fable52"], 14.00) || !approx(costs["m_fast"], 8.00) {
+		!approx(costs["m_fable52"], 20.80) || !approx(costs["m_fast"], 8.00) {
 		t.Fatalf("Claude 订阅等值美元不符: %+v", costs)
 	}
 	if limits["m_fast"] != "extra_usage" || limits["m_opus55"] != "seven_day" {
@@ -369,17 +369,113 @@ func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
 		t.Fatalf("cycles 应只有 seven_day（不含 extra_usage）: %+v", cycles)
 	}
 	rep := cycReport(t, ctx, claudeA, cycles[0], false, false)
-	if !approx(rep.Cost, 20.90) {
-		t.Errorf("seven_day 周期金额 = %v，期望 20.90（排除 fast $8.00）", rep.Cost)
+	if !approx(rep.Cost, 27.70) {
+		t.Errorf("seven_day 周期金额 = %v，期望 27.70（排除 fast $8.00）", rep.Cost)
 	}
-	if rep.QuotaEstimate == nil || len(rep.QuotaEstimate.RatioRange) != 2 || !approx(rep.QuotaEstimate.RatioRange[0], 103.98) {
-		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 20.90/20.1*100≈103.98）", rep.QuotaEstimate)
+	if rep.QuotaEstimate == nil || len(rep.QuotaEstimate.RatioRange) != 2 || !approx(rep.QuotaEstimate.RatioRange[0], 137.81) {
+		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 27.70/20.1*100≈137.81）", rep.QuotaEstimate)
 	}
-	// 日报与 segments 仍保留 fast 请求（$20.90 + $8.00 = $28.90）
+	// 日报与 segments 仍保留 fast 请求（$27.70 + $8.00 = $35.70）
 	book, _ := ctx.Book(claudeA, false)
 	segs, err := segmentsReport(ctx.DB, book, claudeA, []float64{float64(begin), float64(resets)})
-	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 28.90) {
-		t.Errorf("segments 应包含 fast 请求总额 28.90，实际 %+v (%v)", segs, err)
+	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 35.70) {
+		t.Errorf("segments 应包含 fast 请求总额 35.70，实际 %+v (%v)", segs, err)
+	}
+}
+
+func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
+	ctx := newTestContext(t)
+	var resets int64 = 1_790_000_000
+	begin := resets - cycWeek
+	ts := isoOf(float64(begin + 3600))
+
+	// 1) Claude seven_day_fable 子池应汇总 seven_day 下的 claude-fable-5-2，且不污染主池 QuotaReference
+	projects := filepath.Join(ctx.Args.ClaudeHome, "projects", "proj")
+	mkMsg := func(id, model string, in int64) obj {
+		return obj{
+			"type": "assistant", "timestamp": ts,
+			"message": obj{
+				"id": id, "model": model,
+				"usage": obj{"input_tokens": in, "cache_read_input_tokens": 0, "output_tokens": 0},
+			},
+		}
+	}
+	writeJSONL(t, filepath.Join(projects, "s.jsonl"),
+		mkMsg("m_opus", "claude-opus-5-5", 1_000_000),   // $4.00
+		mkMsg("m_fable", "claude-fable-5-2", 1_000_000), // $8.00 * 2.6 = $20.80
+	)
+	mustSync(t, ctx, "claude")
+	claudeA := accountSource("claude-a")
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+1800), 10.0, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 50.0, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day_fable", weekMinutes, float64(begin+1800), 10.0, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day_fable", weekMinutes, float64(begin+7200), 80.0, 0.1, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	blk := &SourceBlock{}
+	if err := addCycles(blk, ctx.DB, ctx, claudeA, false); err != nil {
+		t.Fatal(err)
+	}
+	var mainRep, fableRep *CycleReport
+	for _, c := range blk.Cycles {
+		switch c.LimitID {
+		case "seven_day":
+			mainRep = c
+		case "seven_day_fable":
+			fableRep = c
+		}
+	}
+	if mainRep == nil || fableRep == nil {
+		t.Fatalf("缺少 seven_day 或 seven_day_fable 报告: %+v", blk.Cycles)
+	}
+	if !approx(mainRep.Cost, 24.80) || mainRep.Requests != 2 {
+		t.Errorf("seven_day = cost=%v req=%d，期望 24.80 / 2", mainRep.Cost, mainRep.Requests)
+	}
+	if !approx(fableRep.Cost, 20.80) || fableRep.Requests != 1 || len(fableRep.Models) != 1 {
+		t.Errorf("seven_day_fable = cost=%v req=%d models=%d，期望 20.80 / 1 / 1", fableRep.Cost, fableRep.Requests, len(fableRep.Models))
+	}
+	if blk.QuotaReference == nil || blk.QuotaReference.Cycles != 1 || !approx(blk.QuotaReference.Median, 49.60) {
+		t.Errorf("QuotaReference 不应被 seven_day_fable 拉偏: %+v", blk.QuotaReference)
+	}
+
+	// 2) Codex 含 provider 前缀的第三方模型（如 anthropic/claude-opus-5-5）应归入 @target:codex，不进 codex-a
+	codexFile := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "10", "rollout-2026-12-10T10-00-00-11111111-1111-4111-8111-111111111111.jsonl")
+	writeJSONL(t, codexFile,
+		obj{"timestamp": ts, "type": "session_meta", "payload": obj{"id": "11111111-1111-4111-8111-111111111111"}},
+		obj{"timestamp": ts, "type": "turn_context", "payload": obj{"model": "anthropic/claude-opus-5-5"}},
+		obj{"timestamp": ts, "type": "event_msg", "payload": obj{
+			"type": "token_count",
+			"info": obj{"last_token_usage": obj{"input_tokens": 10000, "cached_input_tokens": 0, "output_tokens": 1000}},
+		}},
+	)
+	if _, err := codexPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(mustQuery(t, ctx, "SELECT 1 FROM events WHERE source='codex:codex-a' AND model='anthropic/claude-opus-5-5'")); n != 0 {
+		t.Errorf("第三方中转模型不应归入 codex:codex-a，找到 %d 条", n)
+	}
+	if n := len(mustQuery(t, ctx, "SELECT 1 FROM events WHERE source='@target:codex' AND model='anthropic/claude-opus-5-5'")); n != 1 {
+		t.Errorf("第三方中转模型应归入 @target:codex，找到 %d 条", n)
+	}
+
+	// 3) Agy 旧读数键 seven_day_gemini / seven_day_claude_gpt 入库时应归一为 gemini / claude_gpt
+	agyLog := ctx.Args.rateLimitLogFor(acctlog.ToolAgy, "agy-a")
+	writeJSONL(t, agyLog,
+		obj{"ts": float64(begin + 600), "used_percentage": 12.5, "resets_at": resets, "limit_id": "seven_day_gemini", "window_minutes": weekMinutes},
+		obj{"ts": float64(begin + 600), "used_percentage": 1.3, "resets_at": resets, "limit_id": "seven_day_claude_gpt", "window_minutes": weekMinutes},
+	)
+	if err := collectReadingsFor(ctx, toolSource(acctlog.ToolAgy, "agy-a")); err != nil {
+		t.Fatal(err)
+	}
+	lids := mustQuery(t, ctx, "SELECT DISTINCT limit_id FROM readings WHERE source='agy:agy-a' ORDER BY limit_id")
+	if len(lids) != 2 || lids[0].Str("limit_id") != "claude_gpt" || lids[1].Str("limit_id") != "gemini" {
+		t.Errorf("agy 旧读数键未归一: %+v", lids)
 	}
 }
 

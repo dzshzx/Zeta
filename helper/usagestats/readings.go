@@ -83,17 +83,31 @@ func readingLineLimitID(rec map[string]any, tool string) (string, error) {
 	if s, err := strField(rec, "limit_id"); err != nil {
 		return "", err
 	} else if s != nil && *s != "" {
-		return *s, nil
+		return normalizeReadingLimitID(tool, *s), nil
 	}
 	if s, err := strField(rec, "window"); err != nil {
 		return "", err
 	} else if s != nil && *s != "" {
-		return *s, nil
+		return normalizeReadingLimitID(tool, *s), nil
 	}
 	if tool == "" || tool == acctlog.ToolClaude {
 		return weekLimitID, nil
 	}
 	return tool, nil
+}
+
+func normalizeReadingLimitID(tool, lid string) string {
+	if tool != acctlog.ToolAgy {
+		return lid
+	}
+	switch lid {
+	case "seven_day_gemini":
+		return "gemini"
+	case "seven_day_claude_gpt":
+		return "claude_gpt"
+	default:
+		return lid
+	}
 }
 
 func readingLineWindowMinutes(rec map[string]any, limitID string) (int64, error) {

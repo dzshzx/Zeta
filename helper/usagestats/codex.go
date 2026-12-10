@@ -190,6 +190,10 @@ type pendingCodexReading struct {
 
 func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccountIndex, re codexstore.RolloutUsageEvent, addedBySource map[string]int, pending *[]pendingCodexReading) error {
 	acct, acctID, isTarget, exactSession := attrib.resolveWithSource(re.ThreadID, re.RootSessionID, re.Ts)
+	if strings.Contains(re.Model, "/") {
+		// 带 provider 前缀的模型（如 anthropic/*、cpa/*、deepseek/*）来自第三方中转，不计入 Codex 订阅账号。
+		isTarget = true
+	}
 	if !isTarget && re.CreatorAccountID != "" && (!exactSession || acctID == "") {
 		var err error
 		acct, acctID, err = known.resolveCreator(ctx, attrib, acct, re.CreatorAccountID)
