@@ -850,3 +850,15 @@ func TestLoginProbeSkipsPlanAfterSwitch(t *testing.T) {
 		t.Fatalf("换上来的号被记成了新号的套餐：%+v", st.Current)
 	}
 }
+
+func TestDefaultLoginCommandUsesLoginNoBrowser(t *testing.T) {
+	cmd := defaultLoginCommand("/tmp/agy-home")
+	joined := strings.Join(cmd.Args, " ")
+	if !strings.Contains(joined, "login --no-browser") || strings.Contains(joined, "acp --login") {
+		t.Fatalf("defaultLoginCommand 参数应使用 login --no-browser：%q", joined)
+	}
+	err := explainAgyLogin(`Error: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."`)
+	if err == nil || !strings.Contains(err.Error(), "授权码") && !strings.Contains(strings.ToLower(err.Error()), "rejected") && !strings.Contains(strings.ToLower(err.Error()), "invalid") {
+		t.Fatalf("explainAgyLogin 应识别 invalid_grant：%v", err)
+	}
+}

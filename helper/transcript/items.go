@@ -41,6 +41,8 @@ type Item struct {
 	Rewindable bool   `json:"rewindable,omitempty"`
 	Forkable   bool   `json:"forkable,omitempty"`
 	RoundLast  string `json:"round_last,omitempty"`
+	// ForkAnchor：user 这一轮末尾的分叉锚点（如 Antigravity 的 "step-<N>"），仅核心内部使用，不下发客户端。
+	ForkAnchor string `json:"-"`
 
 	Streaming bool `json:"streaming,omitempty"` // answer、thought：还在逐字送来
 	Error     bool `json:"error,omitempty"`     // notice

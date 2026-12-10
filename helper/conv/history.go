@@ -52,6 +52,7 @@ type HistoryEvent struct {
 	HookEvent     string
 	Text          string
 	UUID          string
+	ForkAnchor    string
 	Peer          string
 	Effort        string
 	Timestamp     int64
@@ -104,7 +105,7 @@ func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) 
 		case ev.Type == "assistant" && ev.Message != nil:
 			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
-			r.ApplyUser(*ev.Message, true, transcript.UserOptions{SessionFile: file, UUID: ev.UUID, Peer: ev.Peer, Result: ev.ToolUseResult, At: ev.Timestamp})
+			r.ApplyUser(*ev.Message, true, transcript.UserOptions{SessionFile: file, UUID: ev.UUID, ForkAnchor: ev.ForkAnchor, Peer: ev.Peer, Result: ev.ToolUseResult, At: ev.Timestamp})
 		}
 	}
 	r.FinishTurn(keepRunningTools)

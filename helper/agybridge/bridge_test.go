@@ -527,7 +527,7 @@ while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   if [[ "$line" == *'"method":"initialize"'* ]]; then
     printf '%s\n' "$line" >> "` + initLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.19"}}}\n' "$id"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.28"}}}\n' "$id"
   elif [[ "$line" == *'"method":"session/new"'* ]]; then
     printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","configOptions":[{"id":"model","currentValue":"m1","options":[{"value":"m1","name":"M1"}]}],"_meta":{"antigravity":{"tier":{"name":"Pro Plan"}}}}}\n' "$id"
   fi

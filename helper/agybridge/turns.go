@@ -3,6 +3,7 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -529,9 +530,31 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 	return inTok, outTok, cacheRead, cacheWrite
 }
 
+func (b *bridge) resolveForkMessageIDLocked(sid string) string {
+	msgID := b.lastMessageID
+	b.lastMessageID = ""
+	if sid == "" {
+		return msgID
+	}
+	maxStep := agystore.MaxTranscriptStepIndex(b.agyDir, sid)
+	if maxStep < 0 {
+		return msgID
+	}
+	if msgID == "" {
+		return "step-" + strconv.Itoa(maxStep)
+	}
+	if rest, ok := strings.CutPrefix(msgID, "step-"); ok {
+		if n, err := strconv.Atoi(rest); err == nil && maxStep > n {
+			return "step-" + strconv.Itoa(maxStep)
+		}
+	}
+	return msgID
+}
+
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
 	b.settleToolMedia()
 	b.settleSwarmOutputs()
+	forkMsgID := b.resolveForkMessageIDLocked(sid)
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.contextWindow()
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
@@ -556,6 +579,9 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 	}
 	if pr.StopReason != "" {
 		res["stop_reason"] = pr.StopReason
+	}
+	if forkMsgID != "" {
+		res["fork_message_id"] = forkMsgID
 	}
 	if pr.Usage != nil {
 		usageMap := map[string]any{
@@ -607,6 +633,7 @@ func (b *bridge) runClear(uuid string) {
 		b.subTools = nil
 		b.pendingStepSteers = nil
 		b.stepInjectHandedOff = false
+		b.lastMessageID = ""
 		b.turnSeq = 0
 		if b.swarmReader != nil && oldSID != "" {
 			b.swarmReader.Forget(b.agyDir, oldSID)

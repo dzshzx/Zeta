@@ -209,43 +209,76 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 		}
 	}
 
-	// 再跑一轮：第一轮不再可分支（agy 不支持中间剪会话），只有最后一轮可分支
+	// 再跑一轮：第一轮无 fork_message_id 时中间轮不可分支；带 fork_message_id 的中间轮可按点分支但仍不可撤回
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二步"})
 	h.feed(c, l, initLine(sid))
 	h.feed(c, l, answerLines("m3", "完成")...)
-	h.feed(c, l, resultOK)
+	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-3"}`)
 
 	u1 := h.item(1, "user", "执行计划")
 	u2 := h.item(1, "user", "第二步")
 	a2 := h.item(1, "answer", "完成")
 	if u1["forkable"] == true || u1["rewindable"] == true {
-		t.Fatalf("agy 非最后一轮不应标记可分支或可撤回：u1=%v", u1)
+		t.Fatalf("agy 无锚点的非最后一轮不应标记可分支或可撤回：u1=%v", u1)
 	}
 	if u2["forkable"] != true || u2["rewindable"] == true {
 		t.Fatalf("agy 最后一轮应仅标记可分支：u2=%v", u2)
 	}
-	if err := callConvErr(t, h, "conv.fork", map[string]any{"conv": "a", "as": "mid", "last": aid}); err == nil {
-		t.Fatal("agy 从中间轮分支应当失败")
+	if err := callConvErr(t, h, "conv.fork", map[string]any{"conv": "a", "as": "mid-no-anchor", "last": aid}); err == nil {
+		t.Fatal("agy 无锚点的中间轮分支应当失败")
 	}
 
-	// 从最后一轮分支：保留 agy 引擎，发第一条消息时带 --resume <原会话> --fork-session 且不发 rewind_conversation
-	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": a2["id"]})
+	// 再跑第三轮：第二轮带 fork_message_id="step-3"，应标记 forkable=true 且 rewindable=false
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第三步"})
+	h.feed(c, l, initLine(sid))
+	h.feed(c, l, answerLines("m3b", "第三轮完成")...)
+	h.feed(c, l, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-5"}`)
+
+	u2 = h.item(1, "user", "第二步")
+	a3 := h.item(1, "answer", "第三轮完成")
+	if u2["forkable"] != true || u2["rewindable"] == true {
+		t.Fatalf("agy 带锚点的中间轮应标记可分支不可撤回：u2=%v", u2)
+	}
+	// 中间轮分支：启动参数带 --resume <sid> --fork-session --fork-message-id step-3，且不发 rewind_conversation
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "mid", "last": a2["id"]})
+	mid := h.conv(1, "mid")
+	h.call(1, "conv.send", map[string]any{"conv": "mid", "text": "从中间轮接着问"})
+	if len(h.starts) != 2 {
+		t.Fatalf("中间轮分支启动次数不对：%d", len(h.starts))
+	}
+	if args := strings.Join(h.starts[1].Args, " "); !strings.Contains(args, "--resume "+sid+" --fork-session --fork-message-id step-3") {
+		t.Fatalf("agy 中间轮分支参数缺 --fork-message-id：%s", args)
+	}
+	midLink := h.link(1)
+	if n := len(midLink.lines("control_request/rewind_conversation")); n != 0 {
+		t.Fatalf("agy 中间轮分支不应发 rewind_conversation，发了 %d 次", n)
+	}
+	const midSID = "33333333-4444-5555-6666-777777777777"
+	h.feed(mid, midLink, initLine(midSID))
+	h.feed(mid, midLink, answerLines("m-mid", "中间轮分支回答")...)
+	h.feed(mid, midLink, `{"type":"result","subtype":"success","is_error":false,"fork_message_id":"step-5"}`)
+	if h.clientState(1, "mid")["session"] != midSID || mid.forkSource != sid {
+		t.Fatalf("中间轮分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "mid")["session"], mid.forkSource)
+	}
+
+	// 从最后一轮分支：保留 agy 引擎，发第一条消息时带 --resume <原会话> --fork-session（不带 --fork-message-id）且不发 rewind_conversation
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": a3["id"]})
 	b := h.conv(1, "b")
 	if h.clientState(1, "b")["harness"] != "agy" {
 		t.Fatalf("分支对话未继承 agy 引擎：%v", h.clientState(1, "b")["harness"])
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支里接着问"})
-	if len(h.starts) != 2 {
+	if len(h.starts) != 3 {
 		t.Fatalf("启动次数不对：%d", len(h.starts))
 	}
-	st := h.starts[1]
+	st := h.starts[2]
 	if st.Harness != "agy" {
 		t.Fatalf("分支启动引擎 = %q，应为 agy", st.Harness)
 	}
-	if args := strings.Join(st.Args, " "); !strings.Contains(args, "--resume "+sid+" --fork-session") {
-		t.Fatalf("agy 分支启动参数缺 --resume/--fork-session：%s", args)
+	if args := strings.Join(st.Args, " "); !strings.Contains(args, "--resume "+sid+" --fork-session") || strings.Contains(args, "--fork-message-id") {
+		t.Fatalf("agy 最后一轮分支启动参数不对：%s", args)
 	}
-	bl := h.link(1)
+	bl := h.link(2)
 	if n := len(bl.lines("control_request/rewind_conversation")); n != 0 {
 		t.Fatalf("agy 分支不应发 rewind_conversation，发了 %d 次", n)
 	}
@@ -260,7 +293,7 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	bl.emit(host.Exit{Code: 0})
 	h.settle(b)
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再问"})
-	if args := strings.Join(h.starts[2].Args, " "); !strings.Contains(args, "--resume "+sid2) || strings.Contains(args, "--fork-session") {
+	if args := strings.Join(h.starts[3].Args, " "); !strings.Contains(args, "--resume "+sid2) || strings.Contains(args, "--fork-session") {
 		t.Fatalf("分支重连参数不对：%s", args)
 	}
 }

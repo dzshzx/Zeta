@@ -13,6 +13,7 @@ func TestParseFlagsAndDefaults(t *testing.T) {
 		"--cwd", "/work/app",
 		"--resume", "src-sid",
 		"--fork-session",
+		"--fork-message-id", "step-3",
 		"--model", "m1",
 		"--permission-mode", "plan",
 		"--effort", "high",
@@ -27,7 +28,7 @@ func TestParseFlagsAndDefaults(t *testing.T) {
 		"--name", "ignored-name",
 	})
 
-	if opts.Cwd != "/work/app" || opts.Resume != "src-sid" || !opts.ForkSession ||
+	if opts.Cwd != "/work/app" || opts.Resume != "src-sid" || !opts.ForkSession || opts.ForkMessageID != "step-3" ||
 		opts.Model != "m1" || opts.PermissionMode != "plan" || opts.Effort != "high" ||
 		opts.SystemPrompt != "extra" || opts.Title != "my chat" || opts.Agent != "reviewer" ||
 		!opts.Sandbox || !opts.AllowAll {

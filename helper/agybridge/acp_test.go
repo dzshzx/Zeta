@@ -23,12 +23,13 @@ func TestAgyVersionAtLeast(t *testing.T) {
 		version string
 		want    bool
 	}{
-		{"1.5.1", true},
-		{"1.5.19", true},
+		{"1.5.28", true},
+		{"1.5.29", true},
 		{"1.6.0", true},
 		{"2.0.0-beta", true},
-		{"agy version 1.5.19", true},
-		{"1.5.0", false},
+		{"agy version 1.5.28", true},
+		{"1.5.27", false},
+		{"1.5.1", false},
 		{"1.4.99", false},
 		{"0.9.9", false},
 		{"1.5", false},
@@ -44,8 +45,8 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 	for _, c := range []struct {
 		name, result, code string
 	}{
-		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.19"}}`, ""},
-		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.0"}}`, "errAgyTooOld"},
+		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.28"}}`, ""},
+		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.27"}}`, "errAgyTooOld"},
 		{"没报版本", `{"protocolVersion":1}`, "errAgyVersionUnknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

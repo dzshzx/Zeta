@@ -36,6 +36,8 @@ type Caps struct {
 	Rewind bool
 	// Fork：从对话分支出新会话
 	Fork bool
+	// ForkAtTurn：支持在 session/fork 时按本轮末尾消息点直接截断分叉（不走原地撤回 rewind_conversation）
+	ForkAtTurn bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
 	CarriedUsage bool
 	// StepInjectNonCancellable：回答进行中按单步插入（after_step）提前递入子进程后，等待期间不支持单条撤回/删除
@@ -46,12 +48,14 @@ type Caps struct {
 type Launch struct {
 	Cwd   string
 	Title string
-	// Session 是要接着的会话号；ForkSource 是分支的原会话号（Session 为空时从它分出新会话）
-	Session    string
-	ForkSource string
-	Model      string
-	Mode       string // 权限模式
-	Effort     string
+	// Session 是要接着的会话号；ForkSource 是分支的原会话号（Session 为空时从它分出新会话）；
+	// ForkMessageID 是按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉。
+	Session       string
+	ForkSource    string
+	ForkMessageID string
+	Model         string
+	Mode          string // 权限模式
+	Effort        string
 	// SystemPrompt 是追加的系统提示（客户端给的加上对话自己的），发图的规矩由各工具自己加在前面
 	SystemPrompt string
 	Agent        string
@@ -165,7 +169,7 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Fork: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort:     sessionproto.EffortPerModel,
 		HookToggle: sessionproto.HookTogglePerEntry,
@@ -184,6 +188,9 @@ func (agy) LaunchArgs(l Launch) []string {
 		args = append(args, "--resume", l.Session)
 	case l.ForkSource != "":
 		args = append(args, "--resume", l.ForkSource, "--fork-session")
+		if l.ForkMessageID != "" {
+			args = append(args, "--fork-message-id", l.ForkMessageID)
+		}
 	}
 	args = common(args, l, imagesNote("read_file"))
 	if strings.TrimSpace(l.Title) != "" {

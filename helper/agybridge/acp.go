@@ -90,11 +90,10 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 // 进程内调用优先使用 RunOptions.ClientVersion。
 var ClientVersion = "dev"
 
-// minAgyVersion：agy acp 在 1.5.1 之前按客户端名字限制模型，只对 Zed 等编辑器开放第三方模型；
-// 从这个版本起，报 Zeta 的名字也能用全部模型。
+// minAgyVersion：Zeta 依赖 agy 1.5.28 的逐轮分叉（session/fork _meta.jetbrains.air.fork.messageId）与 `agy login --no-browser`。
 var (
-	minAgyVersion      = [3]int{1, 5, 1}
-	minAgyVersionLabel = "1.5.1"
+	minAgyVersion      = [3]int{1, 5, 28}
+	minAgyVersionLabel = "1.5.28"
 	semverTriplet      = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
 )
 

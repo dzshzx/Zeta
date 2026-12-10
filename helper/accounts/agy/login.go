@@ -34,22 +34,22 @@ var (
 	anyHTTPSURL   = regexp.MustCompile(`https://\S+`)
 )
 
-// LoginCommandFunc 生成执行 `agy acp --login` 的子进程；单元测试可替换。
+// LoginCommandFunc 生成执行 `agy login --no-browser` 的子进程；单元测试可替换。
 var LoginCommandFunc = defaultLoginCommand
 
 func defaultLoginCommand(home string) *exec.Cmd {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`BROWSER=true exec `+harnessdef.AgyBin+` acp --login`)
+	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`exec `+harnessdef.AgyBin+` login --no-browser`)
 	cmd.Dir = home
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+1)
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "BROWSER=") {
+		if !strings.HasPrefix(kv, "HOME=") {
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "HOME="+home, "BROWSER=true")
+	cmd.Env = append(env, "HOME="+home)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
 }
@@ -70,7 +70,7 @@ func (f *LoginFlow) Active() bool {
 	return f.flow.Active()
 }
 
-// Start 归档现有登录并启动 `agy acp --login`，返回 `{url, name}`。
+// Start 归档现有登录并启动 `agy login --no-browser`，返回 `{url, name}`。
 func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, error) {
 	return f.flow.Start(ctx, clilogin.Hooks{
 		Prepare: h.PrepareLogin,
@@ -96,7 +96,7 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 	})
 }
 
-// Submit 向等待中的 `agy acp --login` 提交授权码或完整回调 URL，成功后归档为新账号并返回 `{name}`。
+// Submit 向等待中的 `agy login --no-browser` 提交授权码或完整回调 URL，成功后归档为新账号并返回 `{name}`。
 func (f *LoginFlow) Submit(ctx context.Context, _ *Host, code string) (map[string]string, error) {
 	return f.flow.Submit(ctx, code)
 }

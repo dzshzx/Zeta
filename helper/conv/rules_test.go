@@ -152,7 +152,7 @@ func TestRoundsMatchTheChecks(t *testing.T) {
 			if got != w {
 				t.Errorf("会话号 %q，%s：%+v，要 %+v", session, it.Text, got, w)
 			}
-			_, _, ok := branchEnd(r.Items, it.ID, true)
+			_, _, _, ok := branchEnd(r.Items, it.ID, true, false)
 			if it.Forkable != (ok && session != "") {
 				t.Errorf("会话号 %q，%s：forkable %v，branchEnd %v", session, it.Text, it.Forkable, ok)
 			}

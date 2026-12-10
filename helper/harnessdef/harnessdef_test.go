@@ -62,11 +62,17 @@ func TestLaunchArgs(t *testing.T) {
 	}
 
 	got = Agy.LaunchArgs(fork)
-	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") {
-		t.Errorf("Antigravity 分支的参数：%q", got)
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") || strings.Contains(s, "--fork-message-id") {
+		t.Errorf("Antigravity 整段分支的参数：%q", got)
 	}
-	if !Agy.Caps().Fork || Agy.Caps().Rewind {
-		t.Errorf("Antigravity 能力应为 Fork=true Rewind=false：%+v", Agy.Caps())
+	midFork := fork
+	midFork.ForkMessageID = "step-1"
+	got = Agy.LaunchArgs(midFork)
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session --fork-message-id step-1") {
+		t.Errorf("Antigravity 按点分支的参数：%q", got)
+	}
+	if !Agy.Caps().Fork || !Agy.Caps().ForkAtTurn || Agy.Caps().Rewind {
+		t.Errorf("Antigravity 能力应为 Fork=true ForkAtTurn=true Rewind=false：%+v", Agy.Caps())
 	}
 	if !Claude.Caps().Fork || !Claude.Caps().Rewind {
 		t.Errorf("Claude 能力应为 Fork=true Rewind=true：%+v", Claude.Caps())
