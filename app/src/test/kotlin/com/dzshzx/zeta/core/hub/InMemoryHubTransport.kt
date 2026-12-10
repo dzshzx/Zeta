@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,6 +44,7 @@ internal class InMemoryHubTransport(
     private val snapshotCount = AtomicInteger(0)
 
     @Volatile private var startFailure: Pair<HubExit, Int>? = null
+    @Volatile private var startedHold: StartedHold? = null
     @Volatile private var startErrorMessage: String? = null
     @Volatile private var snapshotProvider: () -> HubDelta = ::defaultSnapshotDelta
     @Volatile private var defaultHandler: (String, JsonObject) -> JsonElement = { _, _ -> OK_REPLY }
@@ -313,10 +315,27 @@ internal class InMemoryHubTransport(
                 true
             }
         if (newlyStarted) {
+            startedHold?.let { hold ->
+                startedHold = null
+                hold.reached.countDown()
+                check(hold.release.await(60, TimeUnit.SECONDS)) { "启动回调的闸门 60 秒没放开" }
+            }
             observers.forEach { notifyQuietly { it.onStarted(syntheticPid) } }
         }
         return syntheticPid
     }
+
+    /** 启动回调闸门：[reached] 表示启动线程已标记运行中、停在通知 onStarted 之前；放开 [release] 后它才接着通知。 */
+    class StartedHold {
+        val reached = CountDownLatch(1)
+        val release = CountDownLatch(1)
+    }
+
+    /**
+     * 让下一次启动停在「已标记运行中、还没通知 onStarted」之间，摆出真实中枢客户端里的那个空档：启动线程在锁外才通知观察者， 别的线程这时调用 [start]
+     * 直接返回，可能先拉到并解码首份快照。
+     */
+    fun holdStartedCallbacks(): StartedHold = StartedHold().also { startedHold = it }
 
     override fun call(
         method: String,

@@ -38,6 +38,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -1324,27 +1325,30 @@ class HubConversationBridgeTest {
         assertTrue(env.alerts.events.last { it.conversation === current }.stopped)
     }
 
-    @Test
-    fun reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields() {
+    /** 中枢里已有一个闲着的对话 c-idle（带历史回复与 review 命令）；`open` 它之后，快照的前台换成它、序号前进到 2。 */
+    private fun idleConvOnHub(transport: InMemoryHubTransport) {
         val openedFlag = AtomicBoolean(false)
-        val env = buildInMemoryEnv { transport ->
-            transport.setSnapshotProvider {
-                val fg = if (openedFlag.get()) "c-idle" else ""
-                val seq = if (openedFlag.get()) 2L else 1L
-                ZetaHubProtocol.decodeDelta(
-                    ZetaHubProtocol.parseObject(
-                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
-                    ),
-                )
-            }
-            transport.onCall("open") {
-                openedFlag.set(true)
-                buildJsonObject {
-                    put("ok", true)
-                    put("conv_id", "c-idle")
-                }
+        transport.setSnapshotProvider {
+            val fg = if (openedFlag.get()) "c-idle" else ""
+            val seq = if (openedFlag.get()) 2L else 1L
+            ZetaHubProtocol.decodeDelta(
+                ZetaHubProtocol.parseObject(
+                    """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"agent_tree":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
+                ),
+            )
+        }
+        transport.onCall("open") {
+            openedFlag.set(true)
+            buildJsonObject {
+                put("ok", true)
+                put("conv_id", "c-idle")
             }
         }
+    }
+
+    @Test
+    fun reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields() {
+        val env = buildInMemoryEnv(::idleConvOnHub)
         env.transport.ensureInitialSnapshot()
         env.bridge.flush()
         shadowOf(app.mainLooper).idle()
@@ -1363,12 +1367,56 @@ class HubConversationBridgeTest {
             Harnesses.CLAUDE,
         )
         env.bridge.flush()
+        // open 的应答登记 conv_id 时就同步请求整份快照，flush 之后一定已经发出
+        assertTrue("重开中枢里已有的对话应请求整份快照", env.transport.snapshotRequests > snapshotsBefore)
 
         awaitMain(10_000L) {
             opened.items.any { it is AnswerItem && it.text == "历史回复" } &&
                 opened.view.state.commands.any { it.name == "review" }
         }
-        assertTrue(env.transport.snapshotRequests > snapshotsBefore)
+    }
+
+    /**
+     * 首份快照先被别的线程拉到并解码、启动回调才执行（中枢客户端标记可用之后在锁外通知 onStarted，中间有空档）：
+     * 重开中枢里已有的闲置对话仍要整份重同步。启动回调曾在这时清掉已记下的对话，重开就不再重同步，历史与命令补不上； 负载下
+     * [reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields] 因此偶发等不到。
+     */
+    @Test
+    fun startCallbackAfterInitialSnapshotStillResyncsReopenedIdleConv() {
+        lateinit var hold: InMemoryHubTransport.StartedHold
+        val env = buildInMemoryEnv { transport ->
+            idleConvOnHub(transport)
+            hold = transport.holdStartedCallbacks()
+        }
+        // 谁先启动谁停在闸门上（可能是这个线程，也可能是桥自己的工作线程）
+        val starter = thread(name = "zeta-test-hub-start") { env.transport.start() }
+        try {
+            assertTrue("启动线程应停在通知 onStarted 之前", hold.reached.await(20, TimeUnit.SECONDS))
+            env.transport.ensureInitialSnapshot()
+        } finally {
+            hold.release.countDown()
+        }
+        starter.join()
+        env.bridge.flush()
+        shadowOf(app.mainLooper).idle()
+        val snapshotsBefore = env.transport.snapshotRequests
+
+        val opened = env.runtime.conversations.current
+        env.bridge.conversations.openSession(
+            opened,
+            "r-conv0001",
+            "s-idle",
+            null,
+            "/w",
+            "空闲后台",
+            Harnesses.CLAUDE,
+        )
+        env.bridge.flush()
+        assertTrue("重开中枢里已有的对话应请求整份快照", env.transport.snapshotRequests > snapshotsBefore)
+        awaitMain(10_000L) {
+            opened.items.any { it is AnswerItem && it.text == "历史回复" } &&
+                opened.view.state.commands.any { it.name == "review" }
+        }
     }
 
     @Test
