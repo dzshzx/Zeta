@@ -55,7 +55,7 @@ func PoolOf(tool, model, tier string) PoolInfo {
 
 // SubscriptionRule 描述某个 (工具, 模型, 档位, 时刻) 下的订阅等值美元折算规则。
 type SubscriptionRule struct {
-	// ModelFactor 是相对基准模型的订阅倍率（如 Claude Sonnet 5.5 为 1.35、Fable 5.2 为 1.75、agy Carbon 2026-12-01 起为 3.0）。
+	// ModelFactor 是相对基准模型的订阅倍率（如 Claude Sonnet 5.5 为 1.35、Fable 5.2 为 2.6、agy Carbon 2026-12-01 起为 3.0）。
 	ModelFactor float64
 	// TierFactor 是服务档位相对 standard 档的倍率（如 Codex 6/6.1 代 fast 为 2.5，Claude extra_usage fast 为 2.0）。
 	TierFactor float64
@@ -140,7 +140,7 @@ func claudeSubscriptionRule(norm, normTier string) SubscriptionRule {
 	switch norm {
 	case "claude-sonnet-5-5":
 		rule.ModelFactor = 1.35
-	case "claude-fable-5-2":
+	case "claude-fable-5-2", "claude-mythos-5-2":
 		rule.ModelFactor = 2.6
 	}
 	return rule

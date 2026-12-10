@@ -120,31 +120,57 @@ func openDB(dataDir string) (*DB, error) {
 	return db, nil
 }
 
-const usageCalibrationRepairMetaKey = "usage_calibration_v1"
+const usageCalibrationRepairMetaKey = "usage_calibration_v2"
 
 // runCalibrationRepairsOnce 首次升级时在单事务内原位修正三项存量数据：
-// 1) 清空倍率已校准模型（claude-fable-5-2、gpt-6.2-astra）的旧金额，由后续 RepriceMissing 重算；
+// 1) 清空倍率已校准模型（claude-fable-5-2、claude-mythos-5-2、gpt-6.2-astra）的旧金额，由后续 RepriceMissing 重算；
 // 2) 将 Codex 中带 provider 前缀的第三方中转模型迁至 @target:codex；
-// 3) 将 Antigravity 旧读数键 seven_day_gemini / seven_day_claude_gpt 归一至 gemini / claude_gpt。
+// 3) 将 Antigravity 旧读数键 seven_day_gemini / seven_day_claude_gpt 对齐抖动后归一至 gemini / claude_gpt。
 func runCalibrationRepairsOnce(db *DB) error {
 	if v, err := db.meta(usageCalibrationRepairMetaKey); err != nil || v != nil {
 		return err
 	}
 	return db.Tx(func() error {
 		stmts := []string{
-			"UPDATE events SET cost=NULL, price_id=NULL WHERE (tool='claude' AND model LIKE 'claude-fable-5-2%') OR (tool='codex' AND model LIKE 'gpt-6.2-astra%')",
+			"UPDATE events SET cost=NULL, price_id=NULL WHERE (tool='claude' AND (model LIKE 'claude-fable-5-2%' OR model LIKE 'claude-mythos-5-2%')) OR (tool='codex' AND model LIKE 'gpt-6.2-astra%')",
 			"UPDATE events SET source='@target:codex', account='@target' WHERE tool='codex' AND source!='@target:codex' AND model LIKE '%/%'",
-			"UPDATE OR IGNORE readings SET limit_id='gemini' WHERE tool='agy' AND limit_id='seven_day_gemini'",
-			"UPDATE OR IGNORE readings SET limit_id='claude_gpt' WHERE tool='agy' AND limit_id='seven_day_claude_gpt'",
-			"DELETE FROM readings WHERE tool='agy' AND limit_id IN ('seven_day_gemini', 'seven_day_claude_gpt')",
 		}
 		for _, q := range stmts {
 			if _, err := db.Exec(q); err != nil {
 				return err
 			}
 		}
+		if err := mergeAgyLegacyReadingLimit(db, "seven_day_gemini", "gemini"); err != nil {
+			return err
+		}
+		if err := mergeAgyLegacyReadingLimit(db, "seven_day_claude_gpt", "claude_gpt"); err != nil {
+			return err
+		}
 		return db.setMeta(usageCalibrationRepairMetaKey, "1")
 	})
+}
+
+func mergeAgyLegacyReadingLimit(db *DB, oldLimit, newLimit string) error {
+	rows, err := db.Query("SELECT id, source, resets_at FROM readings WHERE tool='agy' AND limit_id=?", oldLimit)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		resets := r.Int("resets_at")
+		if canon, err := db.Scalar(
+			"SELECT resets_at FROM readings WHERE source=? AND limit_id=? AND ABS(resets_at - ?) <= ? ORDER BY resets_at LIMIT 1",
+			r.Str("source"), newLimit, resets, resetsJitterSeconds,
+		); err != nil {
+			return err
+		} else if canon != nil {
+			resets = toInt(canon)
+		}
+		if _, err := db.Exec("UPDATE OR IGNORE readings SET limit_id=?, resets_at=? WHERE id=?", newLimit, resets, r.Int("id")); err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec("DELETE FROM readings WHERE tool='agy' AND limit_id=?", oldLimit)
+	return err
 }
 
 func isCorruptSQLiteErr(err error) bool {

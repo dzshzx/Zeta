@@ -195,15 +195,13 @@ var eventColumns = strings.Join(eventFields, ", ")
 // 一行只由它的出处、记在它的账号下改：本机日志与同步来的同一消息互不覆盖，已记在别的账号下的消息不再记（各账号之间只计一次）。
 var eventUpsert = func() string {
 	const more = "excluded.output_tokens > events.output_tokens"
-	const modelChanged = "excluded.model IS NOT NULL AND events.model IS NOT excluded.model"
+	const modelChanged = "excluded.model IS NOT NULL AND events.model IS NOT excluded.model AND (excluded.origin IS NULL OR excluded.seq > events.seq)"
 	var sets []string
 	for _, f := range []string{"output_tokens", "reasoning_tokens"} {
 		sets = append(sets, f+"=CASE WHEN "+more+" THEN excluded."+f+" ELSE events."+f+" END")
 	}
-	for _, f := range []string{"model", "limit_id"} {
-		sets = append(sets, f+"=CASE WHEN "+modelChanged+" THEN excluded."+f+" ELSE events."+f+" END")
-	}
-	for _, f := range []string{"cost", "price_id"} {
+	sets = append(sets, "model=CASE WHEN "+modelChanged+" THEN excluded.model ELSE events.model END")
+	for _, f := range []string{"tier", "limit_id", "cost", "price_id"} {
 		sets = append(sets, f+"=CASE WHEN "+more+" OR "+modelChanged+" THEN excluded."+f+" ELSE events."+f+" END")
 	}
 	return " ON CONFLICT (ukey) DO UPDATE SET " + strings.Join(sets, ", ") +

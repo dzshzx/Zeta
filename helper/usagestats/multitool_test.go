@@ -479,6 +479,149 @@ func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
 	}
 }
 
+func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
+	ctx := newTestContext(t)
+	var resets int64 = 1_790_000_000
+	begin := resets - cycWeek
+
+	// A) MODEL_PLACEHOLDER_* 不得覆盖已还原的 RealModel，且 -worker-agy 不继承规划器 effort
+	sid := "dddd1111-2222-4333-8444-888888888888"
+	p := filepath.Join(ctx.Args.AgyHome, "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+	writeFile(t, p, strings.Join([]string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:00:00Z","model":"gemini-pro-orchestrator","effort":"high","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:01:00Z","model":"MODEL_PLACEHOLDER_M26","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-10T10:02:00Z","model":"gemini-flash-worker-agy","input_tokens":1000000,"cache_read_tokens":0,"output_tokens":0}`,
+	}, "\n")+"\n")
+	if _, err := agyPrimary.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := mustQuery(t, ctx, "SELECT ukey, model, effort, cost FROM events WHERE tool='agy' ORDER BY ts")
+	if len(rows) != 3 {
+		t.Fatalf("agy 事件数 = %d，期望 3: %+v", len(rows), rows)
+	}
+	if rows[1].Str("model") != "gemini-pro-orchestrator" || !approx(rows[1].Float("cost"), 12.0) {
+		t.Errorf("MODEL_PLACEHOLDER_* 应回退 RealModel 计价: %+v", rows[1])
+	}
+	if rows[2].Str("model") != "gemini-flash-worker-agy" || !approx(rows[2].Float("cost"), 1.5) || rows[2].Str("effort") != "" {
+		t.Errorf("gemini-flash-worker-agy 应独立计价且不继承规划器 effort: %+v", rows[2])
+	}
+
+	// B) eventUpsert 远端单调序号保护：旧 seq 不得把已修好的模型倒退回旧模型
+	peerOrigin := "peer-old-1"
+	fixedEv := &Event{
+		Source: "agy:agy-a", Tool: "agy", Account: "agy-a", Ukey: "agy:mono:1",
+		Ts: float64(begin + 100), File: "mono/transcript.jsonl",
+		Model: strp("gemini-flash-worker-agy"), Tier: "standard",
+		FreshInputTokens: 1_000_000, LimitID: strp("gemini"), Cost: floatp(1.5),
+		Origin: &peerOrigin, Seq: 200,
+	}
+	if _, err := ctx.writeEvents([]*Event{fixedEv}, true); err != nil {
+		t.Fatal(err)
+	}
+	staleEv := *fixedEv
+	staleEv.Model = strp("gemini-pro-orchestrator")
+	staleEv.Cost = floatp(12.0)
+	staleEv.Seq = 100
+	if _, err := ctx.writeEvents([]*Event{&staleEv}, true); err != nil {
+		t.Fatal(err)
+	}
+	monoRow := mustQuery(t, ctx, "SELECT model, cost, seq FROM events WHERE ukey='agy:mono:1'")[0]
+	if monoRow.Str("model") != "gemini-flash-worker-agy" || !approx(monoRow.Float("cost"), 1.5) || monoRow.Int("seq") != 200 {
+		t.Errorf("远端旧 seq 不得倒退覆盖已修模型: %+v", monoRow)
+	}
+
+	// C) transfer.go 跨机导入旧 seven_day_gemini 读数与 Codex 第三方中转模型应被归一/拦截
+	mapper, err := newAccountMapper(ctx, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &importer{
+		ctx:      ctx,
+		own:      "local-own-id",
+		mapper:   mapper,
+		existing: -1,
+		seen:     map[string]int64{},
+		accounts: map[string]bool{},
+		stats:    &importStats{From: peerOrigin},
+	}
+	if err := in.reading(acctlog.ToolAgy, "agy-a", "", "seven_day_gemini", weekMinutes, float64(begin+500), 10.0, 0, resets, nil, &peerOrigin, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.event(&Event{
+		Tool: acctlog.ToolCodex, Account: "codex-a", Ukey: "codex:remote-3p:1",
+		Ts: float64(begin + 600), File: "r.jsonl", Model: strp("anthropic/claude-opus-5-5"),
+		Tier: "standard", FreshInputTokens: 1000, LimitID: strp("codex"), Origin: &peerOrigin, Seq: 301,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(mustQuery(t, ctx, "SELECT 1 FROM readings WHERE limit_id='seven_day_gemini'")); n != 0 {
+		t.Errorf("跨机导入旧 seven_day_gemini 未归一，找到 %d 条", n)
+	}
+	if n := len(mustQuery(t, ctx, "SELECT 1 FROM events WHERE source='codex:codex-a' AND ukey='codex:remote-3p:1'")); n != 0 {
+		t.Errorf("跨机导入 Codex 第三方中转模型不应进入 codex:codex-a，找到 %d 条", n)
+	}
+
+	// D) runCalibrationRepairsOnce 存量迁移：claude-mythos-5-2 清空重算、resets_at 1-2 秒抖动归并
+	if _, err := ctx.DB.Exec(
+		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) "+
+			"VALUES ('claude-a', 'claude', 'claude-a', 'm_mythos_old', ?, 's.jsonl', 'claude-mythos-5-2', 'standard', 1000000, 0, 0, 0, 0, 0, 0, 'seven_day', 8.0, 1)",
+		float64(begin+1000),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec(
+		"INSERT INTO readings (source, tool, account, limit_id, window_minutes, ts, used_percent, step, resets_at, seq) VALUES "+
+			"('agy:agy-b', 'agy', 'agy-b', 'gemini', ?, ?, 20.0, 0, ?, 1), "+
+			"('agy:agy-b', 'agy', 'agy-b', 'seven_day_gemini', ?, ?, 15.0, 0, ?, 2)",
+		weekMinutes, float64(begin+1200), resets+2,
+		weekMinutes, float64(begin+900), resets,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.DB.Exec("DELETE FROM meta WHERE key=?", usageCalibrationRepairMetaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCalibrationRepairsOnce(ctx.DB); err != nil {
+		t.Fatal(err)
+	}
+	mythosCost := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_mythos_old'")[0]
+	if mythosCost["cost"] != nil {
+		t.Errorf("claude-mythos-5-2 存量金额应清空待重算，实际 %v", mythosCost["cost"])
+	}
+	resetsRows := mustQuery(t, ctx, "SELECT DISTINCT resets_at FROM readings WHERE source='agy:agy-b' AND limit_id='gemini'")
+	if len(resetsRows) != 1 {
+		t.Errorf("seven_day_gemini 与 gemini 2 秒抖动应归并到同一 resets_at，实际 %+v", resetsRows)
+	}
+
+	// E) subPoolSpecs 应命中非标准模型写法（Claude Fable 5.2、claude-3-5-sonnet-20241022）
+	if _, err := ctx.DB.Exec(
+		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+
+			"('claude-a', 'claude', 'claude-a', 'm_fable_disp', ?, 's.jsonl', 'Claude Fable 5.2', 'standard', 1000, 0, 0, 0, 0, 0, 0, 'seven_day', 5.0, 10), "+
+			"('claude-a', 'claude', 'claude-a', 'm_sonnet35', ?, 's.jsonl', 'claude-3-5-sonnet-20241022', 'standard', 1000, 0, 0, 0, 0, 0, 0, 'seven_day', 3.0, 11)",
+		float64(begin+1500), float64(begin+1600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	claudeA := accountSource("claude-a")
+	fableQ, err := loadCycleQuota(ctx.DB, claudeA, Cycle{LimitID: "seven_day_fable", Begin: float64(begin), End: float64(resets), ResetsAt: resets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fableQ.events) != 2 {
+		t.Errorf("seven_day_fable 应命中 claude-mythos-5-2 与 Claude Fable 5.2 共 2 条，实际 %d", len(fableQ.events))
+	}
+	sonnetQ, err := loadCycleQuota(ctx.DB, claudeA, Cycle{LimitID: "seven_day_sonnet", Begin: float64(begin), End: float64(resets), ResetsAt: resets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sonnetQ.events) != 1 || !approx(sonnetQ.total, 3.0) {
+		t.Errorf("seven_day_sonnet 应命中 claude-3-5-sonnet-20241022（$3.0），实际 len=%d total=%v", len(sonnetQ.events), sonnetQ.total)
+	}
+}
+
 func TestWeeklyReadingsFilter5hWindowAndContinuousStep(t *testing.T) {
 	ctx := newTestContext(t)
 	nowT := time.Unix(1790000100, 0)

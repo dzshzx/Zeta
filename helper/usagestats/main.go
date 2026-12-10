@@ -125,8 +125,8 @@ func addCycles(block *SourceBlock, db *DB, ctx *Context, src Source, onlyActive 
 	var picked []float64 // 参考额度用的估算，新的在前
 	for _, c := range cycles {
 		full := !onlyActive || c.active()
-		// 推断周期没有读数，进不了参考
-		if !full && (c.Inferred || len(picked) == referenceCycles) {
+		// 推断周期与子池不参与总池参考额度，status 模式下无需扫描已结束的子池
+		if !full && (c.Inferred || isSubPoolLimit(c.LimitID) || len(picked) == referenceCycles) {
 			continue
 		}
 		q, err := loadCycleQuota(db, src, c)

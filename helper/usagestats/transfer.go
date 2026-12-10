@@ -763,6 +763,10 @@ func (in *importer) event(ev *Event) error {
 	if ev.Ukey == "" {
 		return errors.New("消息 id 是空的")
 	}
+	if ev.Tool == acctlog.ToolCodex && ev.Model != nil && strings.Contains(*ev.Model, "/") {
+		// 未升级对端发来的第三方中转模型不写入订阅账号，已由 accept 推进同步位点。
+		return nil
+	}
 	ev.Source, ev.Account, ev.AccountID, ev.Origin = srcKey, localAcct, acctID, origin
 	in.events++
 	if in.batch = append(in.batch, ev); len(in.batch) >= importBatch {
@@ -776,6 +780,7 @@ func (in *importer) reading(tool, remoteAcct, rowAcctID, limitID string, winMins
 	if err != nil {
 		return err
 	}
+	limitID = normalizeReadingLimitID(tool, limitID)
 	if winMins < minWeeklyWindowMinutes || !isSubscriptionPool(limitID) {
 		return nil
 	}
