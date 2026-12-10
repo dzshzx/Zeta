@@ -237,9 +237,7 @@ func (h *Hub) revertArchived(s hostlink.Session, archived bool, gen uint64, batc
 			}
 		})
 	}
-	if rank, ok := batch.ranks[key]; ok {
-		h.revertRank(s, rank, s.Rank)
-	}
+	batch.revertOne(h, s)
 }
 
 func (h *Hub) finishUnarchiveOrder(batch rankBatch, failedKeys map[string]bool, succeeded int, failed func(error)) {
@@ -251,7 +249,7 @@ func (h *Hub) finishUnarchiveOrder(batch rankBatch, failedKeys map[string]bool, 
 		return
 	}
 	commitMoved := slices.DeleteFunc(slices.Clone(batch.moved), func(s hostlink.Session) bool { return failedKeys[Key(s)] })
-	h.orderMoved(commitMoved, batch.ranks, failed)
+	h.orderMoved(commitMoved, batch.ranks, batch.gens, failed)
 }
 
 // ErrActive：要删的会话正在进行，核心没删（sessions.delete 答 code active）。说法按界面当前的语言出。

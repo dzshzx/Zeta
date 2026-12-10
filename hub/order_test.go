@@ -456,3 +456,127 @@ func TestUnarchiveMovesToGroupEntry(t *testing.T) {
 		t.Fatal("核心已推来未归档后，旧 SetArchived 失败不应把 Archived 回滚为 true")
 	}
 }
+
+// 跨组拖拽、菜单置顶/取消置顶与取消归档在 sessions.pin / sessions.archive 与 sessions.order 之间收到带旧 Rank 的中间推送，
+// 或在 sessions.order 返回后收到迟到的旧 Rank 推送时，分组顺序不得跳变；确认或外部新值到达后恢复正常跟随。
+func TestPendingRankGuardsMidPushJump(t *testing.T) {
+	now := time.Now()
+	drainOne := func(q *[]func()) {
+		t.Helper()
+		if len(*q) == 0 {
+			t.Fatal("预期有待执行的后台任务")
+		}
+		fn := (*q)[0]
+		*q = (*q)[1:]
+		fn()
+	}
+
+	// 1. 跨组拖出置顶：sessions.pin 完成瞬间核心推回旧 Rank，以及 sessions.order 返回后迟到的旧 Rank 推送，都不应导致跳回列表深处
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, _ := h.AddHost("box", "", d.Found("box"))
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s0", Rank: 100, Pinned: true},
+		{ID: "s1", Rank: 400},
+		{ID: "s2", Rank: 300},
+		{ID: "s3", Rank: 200},
+	}})
+	h.Groups(now, hostlink.Session{})
+
+	var bg []func()
+	h.run = func(fn func()) { bg = append(bg, fn) }
+
+	if !h.Move(find(h, "s0"), sessionPtr(x.ID, "s1"), false, false, func(err error) { t.Error(err) }) {
+		t.Fatal("跨组取消置顶没挪")
+	}
+	// 第一步 sessions.pin 完成并排入 sessions.order，此时模拟 zeta-helper 立即推回带旧 Rank=100 的中间状态
+	drainOne(&bg)
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 100, Pinned: false}}})
+	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s0", "s1", "s2", "s3"}) {
+		t.Fatalf("sessions.pin 中间推送冲掉了乐观 Rank，导致跳变：%v", got)
+	}
+	// 第二步 sessions.order 返回后，若来自 sessions.pin 阶段的旧推送迟到，仍不得回跳
+	drainOne(&bg)
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 100, Pinned: false}}})
+	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s0", "s1", "s2", "s3"}) {
+		t.Fatalf("sessions.order 返回后的迟到旧推送冲掉了新 Rank：%v", got)
+	}
+	// 收到确认新 Rank=1400 后释放保护，后续外部修改 Rank=250 应正常生效
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 1400, Pinned: false}}})
+	d.Push(x.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s0", Rank: 250, Pinned: false}}})
+	if got := ids(h.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s2", "s0", "s3"}) {
+		t.Fatalf("确认后外部新 Rank 未生效：%v", got)
+	}
+
+	// 2. 菜单 TogglePin 取消置顶与 SetArchived(false) 取消归档：同类中间推送均不得跳变
+	d2 := hubtest.NewDevices()
+	h2, _ := newHub(t, d2)
+	x2, _ := h2.AddHost("box2", "", d2.Found("box2"))
+	d2.Push(x2.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "p0", Rank: 100, Pinned: true},
+		{ID: "a0", Rank: 50, Archived: true},
+		{ID: "c1", Rank: 400},
+		{ID: "c2", Rank: 300},
+	}})
+	h2.Groups(now, hostlink.Session{})
+	var bg2 []func()
+	h2.run = func(fn func()) { bg2 = append(bg2, fn) }
+
+	h2.TogglePin(find(h2, "p0"), func(err error) { t.Error(err) })
+	drainOne(&bg2)
+	d2.Push(x2.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "p0", Rank: 100, Pinned: false}}})
+	if got := ids(h2.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"p0", "c1", "c2"}) {
+		t.Fatalf("TogglePin 中间推送导致跳变：%v", got)
+	}
+	drainOne(&bg2)
+
+	h2.SetArchived([]hostlink.Session{find(h2, "a0")}, false, func(err error) { t.Error(err) })
+	drainOne(&bg2)
+	d2.Push(x2.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "a0", Rank: 50, Archived: false}}})
+	if got := ids(h2.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"a0", "p0", "c1", "c2"}) {
+		t.Fatalf("SetArchived(false) 中间推送导致跳变：%v", got)
+	}
+	drainOne(&bg2)
+
+	// 3. sessions.order 失败回滚后释放保护，且并发二次移动不被前一次完成/失败误清
+	d3 := hubtest.NewDevices()
+	h3, _ := newHub(t, d3)
+	x3, _ := h3.AddHost("box3", "", d3.Found("box3"))
+	d3.Push(x3.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Rank: 400},
+		{ID: "s2", Rank: 300},
+		{ID: "s3", Rank: 200},
+	}})
+	h3.Groups(now, hostlink.Session{})
+	var bg3 []func()
+	h3.run = func(fn func()) { bg3 = append(bg3, fn) }
+
+	// 第一次移动 s3 到首位（Rank=1400）失败前，立即第二次移动 s3 到 s1/s2 之间（Rank=350）
+	h3.Move(find(h3, "s3"), sessionPtr(x3.ID, "s1"), false, false, func(error) {})
+	h3.Move(find(h3, "s3"), sessionPtr(x3.ID, "s1"), false, true, func(err error) { t.Error(err) })
+	d3.FailMethod("sessions.order", hubtest.Refuse("第一次失败", "io_error"))
+	drainOne(&bg3)
+	// 第一次失败不得清掉第二次的在途保护，此时旧推送 Rank=200 仍应保持 s3 在 s1/s2 之间
+	d3.Push(x3.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s3", Rank: 200}}})
+	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s3", "s2"}) {
+		t.Fatalf("前一次失败误清了后一次的在途保护：%v", got)
+	}
+	d3.FailMethod("sessions.order", nil)
+	drainOne(&bg3)
+	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s1", "s3", "s2"}) {
+		t.Fatalf("第二次移动完成后顺序不对：%v", got)
+	}
+
+	// 单次 sessions.order 失败回滚后，应立即释放保护，后续核心推送的新 Rank 正常生效
+	d3.FailMethod("sessions.order", hubtest.Refuse("拒绝写入", "io_error"))
+	var orderFailed []error
+	h3.Move(find(h3, "s2"), sessionPtr(x3.ID, "s1"), false, false, func(err error) { orderFailed = append(orderFailed, err) })
+	drainOne(&bg3)
+	if len(orderFailed) != 1 || find(h3, "s2").Rank != 300 {
+		t.Fatalf("单次失败未回滚：err=%v rank=%v", orderFailed, find(h3, "s2").Rank)
+	}
+	d3.Push(x3.ID, hostlink.SessionsUpdate{Upsert: []hostlink.Session{{ID: "s2", Rank: 500}}})
+	if got := ids(h3.Groups(now, hostlink.Session{}).Chats); !reflect.DeepEqual(got, []string{"s2", "s1", "s3"}) {
+		t.Fatalf("失败回滚后在途保护残留，挡住了后续推送：%v", got)
+	}
+}
