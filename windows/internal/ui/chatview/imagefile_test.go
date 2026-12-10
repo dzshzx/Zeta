@@ -561,6 +561,7 @@ func TestViewerMotionWithoutPlace(t *testing.T) {
 
 // 遮罩跟着开合淡入淡出：打开到一半时比开好了亮（底下浅色的界面透出来得多）。
 func TestViewerBackdropFades(t *testing.T) {
+	frosted(t)
 	_, tt, w, _ := oneImage(t, nil, false)
 	luma := func() float64 {
 		p := tt.Image().RGBAAt(30, 300)
