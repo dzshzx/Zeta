@@ -21,7 +21,7 @@ var (
 
 // ModelIconKey 按模型 ID 或别名给出图标键（沿用 modelSeries 的分系列规则），例如：
 //   - claude-opus-5-5、opus、opus[1m] → claude.opus
-//   - gemini-4-neon-high → agy.neon；gemini-pro-orchestrator-neon → agy.orch.neon；gemini-pro-orchestrator → agy.orch
+//   - gemini-4-neon-high → agy.neon；gemini-4-hydrogen-tiered-high → agy.hydrogen；gemini-pro-orchestrator-neon → agy.orch.neon；gemini-pro-orchestrator → agy.orch
 //   - gpt-6.2-astra → codex.astra；gpt-5.4、gpt-5.3-codex → codex.gpt
 //
 // 空串与 DefaultModel 返回 ModelIconDefault；其余认不出的返回 ModelIconGeneric。
@@ -34,6 +34,8 @@ func ModelIconKey(id string) string {
 		id = base
 	}
 	id = strings.TrimSuffix(id, "-thinking")
+	// Antigravity 的分档变体（gemini-4-hydrogen-tiered）与本体同一个图标。
+	id = strings.TrimSuffix(id, "-tiered")
 	if rest, ok := strings.CutPrefix(id, "gemini-pro-orchestrator"); ok {
 		if el := strings.TrimPrefix(rest, "-"); agyIconElements[el] {
 			return "agy.orch." + el

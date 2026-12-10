@@ -1,0 +1,63 @@
+{
+  "sessionId": "session-1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explore",
+      "role": "Worker A",
+      "label": "Worker A",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "status": "running",
+      "steps": 82,
+      "toolUses": 65,
+      "activity": "Read config file",
+      "activityKind": "tool",
+      "spawnStepIndex": 19,
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225712000,
+      "transcriptMtime": 1767225712000
+    },
+    {
+      "id": "node-2",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explore",
+      "role": "Worker B",
+      "label": "Worker B",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "status": "running",
+      "steps": 136,
+      "toolUses": 112,
+      "activity": "Run unit tests",
+      "activityKind": "tool",
+      "spawnStepIndex": 19,
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225714000,
+      "transcriptMtime": 1767225714000
+    },
+    {
+      "id": "node-3",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explore",
+      "role": "Worker C",
+      "label": "Worker C",
+      "model": "gemini-4-hydrogen-tiered-high",
+      "status": "running",
+      "steps": 102,
+      "toolUses": 84,
+      "activity": "Read config file",
+      "activityKind": "tool",
+      "spawnStepIndex": 19,
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225706000,
+      "transcriptMtime": 1767225706000
+    }
+  ],
+  "totalNodes": 3,
+  "activeCount": 3,
+  "activeLabel": "Worker C",
+  "activeAction": "Read config file"
+}

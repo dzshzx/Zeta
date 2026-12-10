@@ -1,0 +1,70 @@
+{
+  "sessionId": "session-1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "general-purpose",
+      "role": "Worker A",
+      "label": "Worker A",
+      "model": "claude-opus-4-8",
+      "status": "completed",
+      "steps": 11,
+      "toolUses": 12,
+      "summary": "Finished the assigned review and reported findings.",
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225710552,
+      "transcriptMtime": 1767225710552
+    },
+    {
+      "id": "node-2",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "general-purpose",
+      "role": "Worker B",
+      "label": "Worker B",
+      "model": "claude-opus-4-8",
+      "status": "completed",
+      "steps": 5,
+      "toolUses": 5,
+      "summary": "Completed the requested analysis.",
+      "startedAt": 1767225605824,
+      "updatedAt": 1767225701207,
+      "transcriptMtime": 1767225701207
+    },
+    {
+      "id": "node-3",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "general-purpose",
+      "role": "Worker C",
+      "label": "Worker C",
+      "model": "claude-opus-4-8",
+      "status": "completed",
+      "steps": 4,
+      "toolUses": 7,
+      "summary": "Applied the change and verified it builds.",
+      "startedAt": 1767225612822,
+      "updatedAt": 1767225688517,
+      "transcriptMtime": 1767225688517
+    },
+    {
+      "id": "node-4",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "general-purpose",
+      "role": "Worker D",
+      "label": "Worker D",
+      "model": "claude-opus-4-8",
+      "status": "completed",
+      "steps": 3,
+      "toolUses": 5,
+      "summary": "Collected the requested information.",
+      "startedAt": 1767225622860,
+      "updatedAt": 1767225730107,
+      "transcriptMtime": 1767225730107
+    }
+  ],
+  "totalNodes": 4
+}

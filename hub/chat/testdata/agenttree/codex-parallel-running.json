@@ -1,0 +1,58 @@
+{
+  "sessionId": "session-1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explorer",
+      "role": "Worker A",
+      "label": "Worker A",
+      "model": "gpt-5.5",
+      "status": "running",
+      "steps": 2,
+      "toolUses": 4,
+      "activity": "Read config file",
+      "activityKind": "tool",
+      "summary": "Finished the assigned review and reported findings.",
+      "startedAt": 1767225600000,
+      "updatedAt": 1767225613315,
+      "transcriptMtime": 1767225613315
+    },
+    {
+      "id": "node-2",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explorer",
+      "role": "Worker B",
+      "label": "Worker B",
+      "model": "gpt-5.5",
+      "status": "running",
+      "steps": 1,
+      "toolUses": 3,
+      "activity": "Run unit tests",
+      "activityKind": "tool",
+      "summary": "Completed the requested analysis.",
+      "startedAt": 1767225603972,
+      "updatedAt": 1767225612368,
+      "transcriptMtime": 1767225612368
+    },
+    {
+      "id": "node-3",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "explorer",
+      "role": "Worker C",
+      "label": "Worker C",
+      "model": "gpt-5.5",
+      "status": "running",
+      "startedAt": 1767225608555,
+      "updatedAt": 1767225614800,
+      "transcriptMtime": 1767225614800
+    }
+  ],
+  "totalNodes": 3,
+  "activeCount": 3,
+  "activeLabel": "Worker B",
+  "activeAction": "Run unit tests"
+}

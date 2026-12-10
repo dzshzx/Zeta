@@ -19,12 +19,12 @@ const (
 // BackgroundStatus 是聊天页「后台与多代理」各入口共用的投影：输入框上方泳道、「⋮」菜单项与抽屉标题都只读它。
 // 本机后台虚拟屏只有手机端知道，由端上另行并入（显示与否、总数各加一）。
 type BackgroundStatus struct {
-	// Active：后台活跃。执行树、工作板或普通后台任务有东西在跑，或本轮派出过子代理且本轮未结束。
+	// Active：后台活跃。执行树、工作板或普通后台任务有东西在跑，有根节点在等子代理或工作板，或本轮派出过子代理且本轮未结束。
 	// 失败只影响 Tone，不影响 Active。
 	Active bool `json:"active"`
 	// Running 是正在跑的个数（泳道胶囊上的数字），按代理去重，同 State.ActiveBackgroundCount。
 	Running int `json:"running"`
-	// Lane 是泳道胶囊上的数字：有在跑的就是 Running，都跑完了但本轮派出过时是本轮派出的根节点数，不显示「代理 0」。
+	// Lane 是泳道胶囊上的数字：有在跑的就是 Running；没有时依次取本轮派出的根节点数、在等待的根节点数，不显示「代理 0」。
 	Lane int `json:"lane"`
 	// Total 是菜单项「后台与多代理 · N」与抽屉标题的 N：执行树节点数 + 工作板成员数 + 普通后台任务数，运行与否都不变口径。
 	Total int `json:"total"`
@@ -56,11 +56,12 @@ func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
 	total += len(extra)
 
 	running := s.ActiveBackgroundCount()
-	active := running > 0 || (busy && dispatched > 0)
-	lane := running
-	if lane == 0 && active {
-		lane = dispatched
+	if !busy {
+		dispatched = 0
 	}
+	waiting := s.waitingRoots(roots)
+	active := running > 0 || dispatched > 0 || waiting > 0
+	lane := cmp.Or(running, dispatched, waiting)
 	out := BackgroundStatus{
 		Active:     active,
 		Running:    running,
@@ -78,6 +79,20 @@ func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
 		}
 	}
 	return out
+}
+
+// waitingRoots 数进程在世时处于等待（等子代理、等工作板）的根节点：它们没在跑，但这一摊活还没完。
+func (s State) waitingRoots(roots []coreapi.AgentTreeRootSummary) int {
+	if !s.Process {
+		return 0
+	}
+	n := 0
+	for _, r := range roots {
+		if r.Status == sessionproto.AgentNodeWaiting {
+			n++
+		}
+	}
+	return n
 }
 
 func hasNonAgentTask(list []tasks.Task) bool {

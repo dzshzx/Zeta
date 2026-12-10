@@ -1,0 +1,96 @@
+{
+  "sessionId": "session-1",
+  "nodes": [
+    {
+      "id": "node-1",
+      "parentId": "session-1",
+      "depth": 1,
+      "typeName": "DeepCoder",
+      "role": "Worker A",
+      "label": "Worker A",
+      "status": "failed",
+      "steps": 29,
+      "toolUses": 4,
+      "failure": {
+        "kind": "quota",
+        "text": "Model quota exhausted (429)"
+      },
+      "spawnStepIndex": 47,
+      "startedAt": 1767225600000,
+      "updatedAt": 1767230136000,
+      "transcriptMtime": 1767230136000
+    },
+    {
+      "id": "node-2",
+      "parentId": "node-1",
+      "depth": 2,
+      "typeName": "DeepCoderWorkerL0",
+      "role": "Worker B",
+      "label": "Worker B",
+      "model": "gemini-4-neon-high",
+      "status": "completed",
+      "steps": 347,
+      "toolUses": 223,
+      "summary": "Finished the assigned review and reported findings.",
+      "spawnStepIndex": 3,
+      "startedAt": 1767225607000,
+      "updatedAt": 1767228295000,
+      "transcriptMtime": 1767228295000
+    },
+    {
+      "id": "node-3",
+      "parentId": "node-1",
+      "depth": 2,
+      "typeName": "DeepCoderImprovementWorker",
+      "role": "Worker C",
+      "label": "Worker C",
+      "model": "gemini-4-neon-high",
+      "status": "completed",
+      "steps": 181,
+      "toolUses": 88,
+      "summary": "Completed the requested analysis.",
+      "spawnStepIndex": 9,
+      "startedAt": 1767228324000,
+      "updatedAt": 1767229771000,
+      "transcriptMtime": 1767229771000
+    },
+    {
+      "id": "node-4",
+      "parentId": "node-1",
+      "depth": 2,
+      "typeName": "DeepCoderWorkerL0",
+      "role": "Worker D",
+      "label": "Worker D",
+      "model": "gemini-4-neon-high",
+      "status": "failed",
+      "steps": 19,
+      "toolUses": 10,
+      "failure": {
+        "kind": "quota",
+        "text": "Model quota exhausted (429), attempt 2"
+      },
+      "spawnStepIndex": 24,
+      "startedAt": 1767230080000,
+      "updatedAt": 1767230136000,
+      "transcriptMtime": 1767230136000
+    }
+  ],
+  "alerts": [
+    {
+      "id": "sys-node-1-quota",
+      "kind": "quota",
+      "nodeId": "node-1",
+      "label": "Worker A",
+      "detail": "Model quota exhausted (429)"
+    },
+    {
+      "id": "sys-node-4-quota",
+      "kind": "quota",
+      "nodeId": "node-4",
+      "label": "Worker D",
+      "detail": "Model quota exhausted (429), attempt 2"
+    }
+  ],
+  "totalNodes": 4,
+  "alertCount": 2
+}
