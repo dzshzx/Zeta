@@ -82,13 +82,15 @@ type Choice = comp.Choice
 // ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字，InUseDefault 是它就是「默认」现在指向的（为假时按钮只写 InUse）；
 // Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。CanOpen 为假时按钮不能点（没有可用账号，或菜单里一项也没有）。
 type ModelMenu struct {
-	Available     bool     `json:"available"`
-	CanOpen       bool     `json:"can_open"`
-	Harness       bool     `json:"harness"`
-	Chosen        string   `json:"chosen"`
-	ChosenName    string   `json:"chosen_name"`
-	InUse         string   `json:"in_use"`
-	InUseDefault  bool     `json:"in_use_default"`
+	Available    bool   `json:"available"`
+	CanOpen      bool   `json:"can_open"`
+	Harness      bool   `json:"harness"`
+	Chosen       string `json:"chosen"`
+	ChosenName   string `json:"chosen_name"`
+	InUse        string `json:"in_use"`
+	InUseDefault bool   `json:"in_use_default"`
+	// IconKey 是底栏模型按钮的图标键（chat.ModelIconKey）。
+	IconKey       string   `json:"icon_key,omitempty"`
 	Orchestrators []Choice `json:"orchestrators,omitempty"`
 	Latest        []Choice `json:"latest"`
 	Older         []Choice `json:"older"`
@@ -125,6 +127,7 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, f
 	out.ChosenName = spec.ChosenName
 	out.InUse = spec.InUse
 	out.InUseDefault = spec.InUseIsDefault
+	out.IconKey = spec.IconKey
 	out.Orchestrators = toMenuChoices(spec.Orchestrators)
 	out.Latest = toMenuChoices(spec.Latest)
 	out.Older = toMenuChoices(spec.Older)

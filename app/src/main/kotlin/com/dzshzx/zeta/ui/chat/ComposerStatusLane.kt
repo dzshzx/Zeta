@@ -58,7 +58,6 @@ import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.tasks.extraBackgroundTasks
-import com.dzshzx.zeta.ui.tasks.hubBoardTone
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -224,7 +223,7 @@ private fun resolveLaneTone(
     alerts: Int,
     tree: ChatAgentTree?,
 ): StatusTone {
-    val entryTone = tree?.entry?.stripTone?.let(::hubBoardTone)
+    val entryTone = if (tree?.entry?.running == true) StatusTone.Running else null
     return when {
         alerts > 0 -> StatusTone.Warning
         runningCount > 0 -> StatusTone.Running

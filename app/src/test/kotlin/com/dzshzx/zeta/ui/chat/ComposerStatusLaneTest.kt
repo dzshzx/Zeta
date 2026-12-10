@@ -337,7 +337,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                         activeCount = 1,
                         alertCount = 1,
                         roots = listOf(ChatAgentTreeRoot(id = "r1", status = "running")),
-                        entry = AgentTreeEntrySummary(running = true, stripTone = "running"),
+                        entry = AgentTreeEntrySummary(running = true),
                     ),
             )
         }
@@ -775,9 +775,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                                 running = true,
                                 activeDetail = "Go Hub & SSH Transport Adversary · 正在复跑探针",
                                 idleDetail = "Go Hub & SSH Transport Adversary",
-                                stripHeadline = "多代理执行树 · 1 项运行中",
-                                stripDetail = "Go Hub & SSH Transport Adversary · 正在复跑探针",
-                                stripTone = "running",
                                 entrySummary = "共 3 个节点 · Go Hub & SSH Transport Adversary",
                             ),
                     ),

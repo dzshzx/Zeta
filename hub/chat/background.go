@@ -1,0 +1,135 @@
+package chat
+
+import (
+	"cmp"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
+)
+
+// 后台状态的语义色码（两端按同一套状态色渲染）。
+const (
+	BackgroundToneRunning = "running"
+	BackgroundToneWarning = "warning"
+	BackgroundToneNeutral = "neutral"
+)
+
+// BackgroundStatus 是聊天页「后台与多代理」各入口共用的投影：输入框上方泳道、「⋮」菜单项与抽屉标题都只读它。
+// 本机后台虚拟屏只有手机端知道，由端上另行并入（显示与否、总数各加一）。
+type BackgroundStatus struct {
+	// Active：后台活跃。执行树、工作板或普通后台任务有东西在跑，或本轮派出过子代理且本轮未结束。
+	// 失败只影响 Tone，不影响 Active。
+	Active bool `json:"active"`
+	// Running 是正在跑的个数（泳道胶囊上的数字），按代理去重，同 State.ActiveBackgroundCount。
+	Running int `json:"running"`
+	// Lane 是泳道胶囊上的数字：有在跑的就是 Running，都跑完了但本轮派出过时是本轮派出的根节点数，不显示「代理 0」。
+	Lane int `json:"lane"`
+	// Total 是菜单项「后台与多代理 · N」与抽屉标题的 N：执行树节点数 + 工作板成员数 + 普通后台任务数，运行与否都不变口径。
+	Total int `json:"total"`
+	// HasEntries：对话里有执行树、工作板或普通后台任务，菜单项据此出现。
+	HasEntries bool `json:"hasEntries"`
+	// AgentsOnly：在跑的或留下的都是代理（执行树、工作板、代理类后台任务），泳道写「代理 N」，否则写「后台 N」。
+	AgentsOnly bool `json:"agentsOnly"`
+	// Tone 是泳道胶囊颜色：running、warning（在跑且有失败）或 neutral。
+	Tone string `json:"tone"`
+	// Activity 是泳道「代理 N」后面那句当前在做的事（单行），没有时为空。
+	Activity string `json:"activity,omitempty"`
+}
+
+// BackgroundStatus 按对话状态与本轮是否派出过子代理算出后台状态投影。
+// dispatched 是本轮派出的根节点数，由调用方按本轮开始时记下的根节点集合数出（见 Conversation.turnRoots）；busy 是本轮是否仍在进行。
+func (s State) BackgroundStatus(busy bool, dispatched int) BackgroundStatus {
+	roots := NonSwarmAgentTreeRoots(s.AgentTree, s.Swarm)
+	hasTree := len(roots) > 0
+	hasSwarm := s.Swarm != nil && (len(s.Swarm.Members) > 0 || s.Swarm.RemoteUnsupported || s.Swarm.ReadError != "")
+	extra := s.ExtraTasks()
+
+	total := 0
+	if hasTree {
+		total += max(s.AgentTree.TotalNodes, len(roots))
+	}
+	if s.Swarm != nil {
+		total += max(len(s.Swarm.Members), s.Swarm.WorkingCount)
+	}
+	total += len(extra)
+
+	running := s.ActiveBackgroundCount()
+	active := running > 0 || (busy && dispatched > 0)
+	lane := running
+	if lane == 0 && active {
+		lane = dispatched
+	}
+	out := BackgroundStatus{
+		Active:     active,
+		Running:    running,
+		Lane:       lane,
+		Total:      total,
+		HasEntries: hasTree || hasSwarm || len(extra) > 0,
+		AgentsOnly: !hasNonAgentTask(extra),
+		Tone:       BackgroundToneNeutral,
+		Activity:   s.backgroundActivity(roots, extra),
+	}
+	if active {
+		out.Tone = BackgroundToneRunning
+		if s.hasFailedAgent(roots) {
+			out.Tone = BackgroundToneWarning
+		}
+	}
+	return out
+}
+
+func hasNonAgentTask(list []tasks.Task) bool {
+	for _, t := range list {
+		if t.Kind != tasks.KindAgent && t.Type != "local_agent" {
+			return true
+		}
+	}
+	return false
+}
+
+// backgroundActivity 取泳道那句当前在做的事：运行中的执行树根节点进度（最新的在前）优先，其次运行中的普通后台任务。
+func (s State) backgroundActivity(roots []coreapi.AgentTreeRootSummary, extra []tasks.Task) string {
+	if s.Process {
+		for _, r := range roots {
+			if r.ActiveCount == 0 && r.Status != sessionproto.AgentNodeRunning {
+				continue
+			}
+			name := tasks.SingleLine(cmp.Or(r.Role, r.Label))
+			act := tasks.SingleLine(r.Activity)
+			switch {
+			case name != "" && act != "" && act != name:
+				return name + " · " + act
+			case name != "":
+				return name
+			case act != "":
+				return act
+			}
+		}
+	}
+	for _, t := range extra {
+		if t.Running() {
+			if txt := tasks.SingleLine(cmp.Or(t.Progress, t.Description, t.Command)); txt != "" {
+				return txt
+			}
+		}
+	}
+	return ""
+}
+
+// hasFailedAgent 报告执行树或工作板里有失败节点/出错成员（只用于着色）。
+func (s State) hasFailedAgent(roots []coreapi.AgentTreeRootSummary) bool {
+	if s.Swarm != nil && s.Swarm.AlertCount > 0 {
+		return true
+	}
+	if len(roots) > 0 && s.AgentTree.AlertCount > 0 {
+		return true
+	}
+	for _, r := range roots {
+		if strings.EqualFold(r.Status, sessionproto.AgentNodeFailed) {
+			return true
+		}
+	}
+	return false
+}

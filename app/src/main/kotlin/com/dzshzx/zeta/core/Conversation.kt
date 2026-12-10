@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.BackgroundStatus
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -187,6 +188,10 @@ class Conversation(
                     swarm = slots.swarm,
                     agentTree = slots.agentTree,
                 )
+
+    /** 中枢算好的「后台与多代理」状态；释放后为空状态。 */
+    val background: BackgroundStatus
+        get() = if (slots.released) BackgroundStatus() else slots.background
 
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
     val tasks = BackgroundTasks { if (slots.released) emptyList() else slots.tasks }
@@ -1180,6 +1185,7 @@ class Conversation(
         var swarm by mutableStateOf(initial.view.state.swarm)
         var agentTree by mutableStateOf(initial.view.state.agentTree)
         var activeTasks by mutableStateOf(initial.view.state.activeTasks)
+        var background by mutableStateOf(initial.view.state.background)
 
         var model by mutableStateOf(initial.view.state.model)
         var modelFromSession by mutableStateOf(initial.view.state.modelFromSession)
@@ -1264,6 +1270,7 @@ class Conversation(
             setIfChanged(swarm, st.swarm) { swarm = it }
             setIfChanged(agentTree, st.agentTree) { agentTree = it }
             setIfChanged(activeTasks, st.activeTasks) { activeTasks = it }
+            setIfChanged(background, st.background) { background = it }
         }
 
         private fun publishComposer(st: ConvState) {

@@ -115,7 +115,7 @@ func assertAgentTreeSummaryProjection(t *testing.T, fg *Chat) {
 	if tree.Mode != "boost" || tree.BoostKind != "coding" || !tree.HasNonSwarm || fg.ActiveTasks != 1 {
 		t.Fatalf("agent_tree 摘要投影不对：%+v active_tasks=%d", tree, fg.ActiveTasks)
 	}
-	if tree.Entry == nil || !tree.Entry.Running || tree.Entry.StripHeadline != "深度编码 · 1 项运行中" {
+	if tree.Entry == nil || !tree.Entry.Running || tree.Entry.Title != "深度编码" {
 		t.Fatalf("agent_tree 入口摘要不对：%+v", tree.Entry)
 	}
 	if tree.Fallback == nil || tree.Fallback.Loaded || tree.Fallback.Subtitle != "正在读取执行树…" {

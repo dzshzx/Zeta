@@ -3479,38 +3479,6 @@ func (msgs Messages) AgentTreeMsgNotice() string {
 	return Catalog.Format(msgs.locale, "agentTreeMsgNotice", nil)
 }
 
-// AgentTreeStripRunning says "{title} · {count} 项运行中"
-// in the language the app shows.
-//
-// 聊天页执行树单来源状态条第一行（运行中）。
-func AgentTreeStripRunning(title string, count int) string {
-	return In(i18n.Locale()).AgentTreeStripRunning(title, count)
-}
-
-// AgentTreeStripRunning says "{title} · {count} 项运行中"
-// in the language of msgs.
-//
-// 聊天页执行树单来源状态条第一行（运行中）。
-func (msgs Messages) AgentTreeStripRunning(title string, count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeStripRunning", map[string]any{"title": title, "count": count})
-}
-
-// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
-// in the language the app shows.
-//
-// 聊天页执行树单来源状态条第一行（已结束或历史复盘）。
-func AgentTreeStripNodes(title string, count int) string {
-	return In(i18n.Locale()).AgentTreeStripNodes(title, count)
-}
-
-// AgentTreeStripNodes says "{title} · 共 {count} 个节点"
-// in the language of msgs.
-//
-// 聊天页执行树单来源状态条第一行（已结束或历史复盘）。
-func (msgs Messages) AgentTreeStripNodes(title string, count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeStripNodes", map[string]any{"title": title, "count": count})
-}
-
 // AgentTreeEntryNodes says "共 {count} 个节点"
 // in the language the app shows.
 //
