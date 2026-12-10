@@ -560,6 +560,19 @@ func TestCycleReportBySession(t *testing.T) {
 			wantSub: map[string]float64{"01a261b8-9810-78d3-a6a8-48ef8e945b46": 1.0 / 3},
 		},
 		{
+			name:    "Antigravity 子会话按会话号归入主会话",
+			source:  "agy",
+			limitID: "gemini",
+			model:   "gemini-4-neon-high",
+			ukey:    "g",
+			events: []cycEv{
+				{"0ea4f51b-f478-4df6-8eff-778e8d9690c2/transcript.jsonl", "main", 1_000_000},
+				{"0ea4f51b-f478-4df6-8eff-778e8d9690c2/subagents/36a145d0-96c1-4d1b-b1dd-9c23347c0e73", "Reviewer", 1_000_000},
+			},
+			want:    []cycSessionWant{{"0ea4f51b-f478-4df6-8eff-778e8d9690c2", "main", 1, 2}},
+			wantSub: map[string]float64{"0ea4f51b-f478-4df6-8eff-778e8d9690c2": 0.5},
+		},
+		{
 			// 不在 <会话>/subagents/ 下的子代理日志自成一个会话，名字后标角色
 			name:    "子代理日志不在 subagents 目录下时单列并标角色",
 			source:  "claude-b",

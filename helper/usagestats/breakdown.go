@@ -97,8 +97,9 @@ func share(amount, total float64) *float64 {
 }
 
 // sessionOf 返回 (会话名, 是否子代理文件)。子代理日志记作 <主会话>/subagents/<文件>，归入所在主会话；
-// 其余文件（主会话日志）各自一个会话。Codex 子线程用主线程号作前缀，主线程自己的文件名却是
-// rollout-<时间>-<线程号>，所以 Codex 主线程也按线程号命名，两边才对得上。
+// 其余文件（主会话日志）各自一个会话。Codex 与 Antigravity 的子会话用主会话号作前缀，主会话自己的文件
+// 却记作 rollout-<时间>-<线程号>（Codex）或 <会话号>/transcript.jsonl（Antigravity），所以主会话也按会话号命名，
+// 两边才对得上。
 func sessionOf(file string) (string, bool) {
 	if head, _, ok := strings.Cut(file, "/subagents/"); ok {
 		return head, true
@@ -107,6 +108,9 @@ func sessionOf(file string) (string, bool) {
 	name = strings.TrimSuffix(name, ".jsonl")
 	if m := codexRolloutName.FindStringSubmatch(name); m != nil {
 		return m[1], false
+	}
+	if id, ok := strings.CutSuffix(name, "/transcript"); ok {
+		return id, false
 	}
 	return name, false
 }
