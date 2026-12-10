@@ -41,6 +41,43 @@ func TestMenuButtonPopupGap(t *testing.T) {
 	}
 }
 
+// Menu.Add 传入 Entry{On: true} 时同步无障碍 Checked 状态，供读屏与端到端测试感知已配置态。
+func TestMenuEntryOnAccessibility(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Padding(40).Children(func() {
+			MenuButton(c, func(tr ui.Element) {
+				tr.Label("更多").Size(40, 32)
+			}, func(m *Menu) {
+				m.Add(Entry{Label: "已配置项", On: true})
+				m.Add(Entry{Label: "普通项"})
+			})
+		})
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("更多"); err != nil {
+		t.Fatalf("点击菜单失败：%v", err)
+	}
+	tt.Frame()
+	var checkedOn, checkedOff, sawOn, sawOff bool
+	for _, a := range tt.AccessAll() {
+		if a.Role != ui.RoleMenuItem {
+			continue
+		}
+		switch a.Name {
+		case "已配置项":
+			sawOn, checkedOn = true, a.Checked
+		case "普通项":
+			sawOff, checkedOff = true, a.Checked
+		}
+	}
+	if !sawOn || !checkedOn {
+		t.Fatalf("已配置项未暴露 Checked=true：saw=%v checked=%v", sawOn, checkedOn)
+	}
+	if !sawOff || checkedOff {
+		t.Fatalf("普通项不应暴露 Checked=true：saw=%v checked=%v", sawOff, checkedOff)
+	}
+}
+
 // 卡片内可点击行与不可点击行的文字左缘精确对齐，可点击行相对外框缩进 4 DIP 不盖细边。
 func TestGroupClickableAndPlainRowAlign(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {

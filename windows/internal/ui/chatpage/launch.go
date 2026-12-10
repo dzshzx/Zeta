@@ -31,9 +31,6 @@ func (a *Page) launchSet(p *chatPane) bool {
 }
 
 func (a *Page) openLaunch(p *chatPane) {
-	if !p.canSwitchHarness() {
-		return
-	}
 	p.prepareModal()
 	init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
 	if p.state.Agent != nil {
