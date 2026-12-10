@@ -133,7 +133,7 @@ func IsAgySessionCmdline(argv []string) bool {
 	}
 	if len(argv) >= 2 {
 		switch argv[1] {
-		case "mcp", "models", "usage", "update", "--version", "-v", "--help", "-h":
+		case "login", "mcp", "models", "usage", "update", "--version", "-v", "--help", "-h":
 			return false
 		case "acp":
 			return !slices.Contains(argv[2:], "--login")

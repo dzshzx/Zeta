@@ -183,6 +183,9 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		c.stopLiveUsagePoll()
+		for _, it := range c.r.Items {
+			it.ForkAnchor = ""
+		}
 		c.setSession(lf.SessionID)
 		c.hookContextCleared(p)
 		c.title = ""
@@ -730,7 +733,6 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 	return true
 }
 
-// consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
 func (c *Conversation) setLastUserForkAnchor(anchor string) {
 	for i := len(c.r.Items) - 1; i >= 0; i-- {
 		if isUser(c.r.Items[i]) {
@@ -740,6 +742,7 @@ func (c *Conversation) setLastUserForkAnchor(anchor string) {
 	}
 }
 
+// consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
 func (c *Conversation) consumeUnopened(recall bool) {
 	if c.session != "" || len(c.unopened) == 0 {
 		return

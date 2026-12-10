@@ -18,11 +18,19 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// forkState 是一个还没发过消息的分支要做的剪切。
+// forkState 是一个还没发过消息的分支要做的剪切或定点分叉信息。
 type forkState struct {
-	cut      string   // 发第一条消息前要剪掉的下一轮的用户消息；空是整个复制
-	lastSeen string   // 剪的时候报给 Claude Code 的最后一条用户消息：进程里是原会话的全部内容，报原会话的
-	cutIn    *process // 已经在这个进程里剪过了；换了进程要重新剪
+	cut       string   // 发第一条消息前要剪掉的下一轮的用户消息；空是整个复制
+	messageID string   // 按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉
+	lastSeen  string   // 剪的时候报给 Claude Code 的最后一条用户消息：进程里是原会话的全部内容，报原会话的
+	cutIn     *process // 已经在这个进程里剪过了；换了进程要重新剪
+}
+
+func (c *Conversation) forkMessageID() string {
+	if c.fork == nil {
+		return ""
+	}
+	return c.fork.messageID
 }
 
 // forkPending：这是个还没发过消息的分支，当前进程里还是原会话的全部内容。
@@ -137,8 +145,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.r.Items = plan.items
 	c.r.AddNoticeMsg(locales.M("noticeForkStarted"), false)
 	c.forkSource = plan.source
-	c.forkMessageID = plan.forkMessageID
-	c.fork = &forkState{cut: plan.cut, lastSeen: plan.lastSeen}
+	c.fork = &forkState{cut: plan.cut, messageID: plan.forkMessageID, lastSeen: plan.lastSeen}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）
 	c.openedSession = plan.source
 	c.earlier, c.earlierAnchor, c.earlierFile = plan.earlier, plan.earlierAnchor, plan.earlierFile

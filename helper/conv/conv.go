@@ -130,12 +130,10 @@ type Conversation struct {
 	subagents                subagentObserver            // 子代理观察器与查看页（subagent.go）
 	taskOutputs              map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
 
-	// forkSource 是分支的原会话号（子代理的记录可能还在原会话下面）；不是分支时为空。
-	// forkMessageID 是按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉。
-	forkSource    string
-	forkMessageID string
-	fork          *forkState     // 还没发过消息的分支要做的剪切，见 fork.go
-	rewind        *pendingRewind // 在等 Claude Code 剪会话或还原代码；这期间不收新消息，见 rewind.go
+	// forkSource 是分支的原会话号（子代理的记录可能还在原会话下面）；不是分支时为空
+	forkSource string
+	fork       *forkState     // 还没发过消息的分支要做的剪切，见 fork.go
+	rewind     *pendingRewind // 在等 Claude Code 剪会话或还原代码；这期间不收新消息，见 rewind.go
 
 	options map[int]Options // 各客户端给的设置
 	starter int             // 起进程用谁的设置：最近一个发消息（或要起进程）的客户端

@@ -3,7 +3,6 @@ package agybridge
 import (
 	"cmp"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -89,6 +88,8 @@ func (b *bridge) flushPendingStepSteersLocked() {
 	}
 	b.curStream.CloseOpenBlock()
 	b.curStream.AdvanceMsg()
+	// 插话之后的输出才属于整轮结束时挂锚点的那条用户消息，交棒前的消息号不能沿用
+	b.curStream.lastMessageID = ""
 	for _, q := range b.pendingStepSteers {
 		if q.UUID != "" {
 			b.Emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.UUID, "state": "started"})
@@ -283,7 +284,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		return
 	}
 	if cancelled {
-		settled := make(chan bool, 1)
+		settled := make(chan promptSettlement, 1)
 		b.postPromptSettle(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil, settled)
 		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil, settled)
 		return
@@ -299,15 +300,15 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 // callPrompt 发出 session/prompt 并收尾本轮。应答由读 agy 输出的协程按到达顺序投进事件循环先行结算，
 // 与它前后的 session/update 通知保持子进程原本的次序；等在 Call 上的协程醒得早晚不再影响交棒与插话宣布的先后。
 func (b *bridge) callPrompt(t *turnState, params map[string]any) {
-	settled := make(chan bool, 1)
+	settled := make(chan promptSettlement, 1)
 	resRaw, err := b.acp.CallOrdered("session/prompt", params, func(raw json.RawMessage, err error) {
 		b.postPromptSettle(t, raw, err, settled)
 	})
 	b.completePromptTurn(t, resRaw, err, settled)
 }
 
-// postPromptSettle 把应答的结算投进事件循环，结算结果（本轮是否已收尾）写入 settled；队列已关闭时关闭 settled。
-func (b *bridge) postPromptSettle(t *turnState, resRaw json.RawMessage, err error, settled chan<- bool) {
+// postPromptSettle 把应答的结算投进事件循环，结算结果写入 settled；队列已关闭时关闭 settled。
+func (b *bridge) postPromptSettle(t *turnState, resRaw json.RawMessage, err error, settled chan<- promptSettlement) {
 	if !b.PostToLoop(func() { settled <- b.settlePromptReplyLocked(t, promptResultOf(resRaw, err), err) }) {
 		close(settled)
 	}
@@ -321,12 +322,21 @@ func promptResultOf(resRaw json.RawMessage, err error) acpPromptResult {
 	return pr
 }
 
-// completePromptTurn 在调用协程上等事件循环结算完应答，再做需要离开事件循环的收尾（核对子代理任务、发出整轮 result）。
-func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err error, settled <-chan bool) {
+// promptSettlement 是事件循环结算 session/prompt 应答的结果，交给调用协程收尾。
+type promptSettlement struct {
+	finished         bool   // 本轮已收尾，调用协程无需再发 result
+	forkMsgID        string // 本轮最后一条消息号，作为逐轮分叉锚点
+	canDiskFallback  bool   // 没拿到消息号时，可按磁盘记录里新增的最大步号补锚点
+	prevReportedStep int
+}
+
+// completePromptTurn 在调用协程上等事件循环结算完应答，再做需要离开事件循环的收尾（核对子代理任务、补分叉锚点、发出整轮 result）。
+func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err error, settled <-chan promptSettlement) {
 	if b.afterPromptReply != nil {
 		b.afterPromptReply(t)
 	}
-	if alreadyFinished, ok := <-settled; !ok || alreadyFinished {
+	st, ok := <-settled
+	if !ok || st.finished {
 		return
 	}
 	pr := promptResultOf(resRaw, err)
@@ -339,14 +349,20 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 	}
 
 	b.reconcileActiveTasksAfterTurn(pr.StopReason, nil)
+	forkMsgID := st.forkMsgID
+	if st.canDiskFallback {
+		if maxStep := agystore.MaxTranscriptStepIndex(b.agyDir, t.sid); maxStep > st.prevReportedStep {
+			forkMsgID = agystore.FormatStepID(maxStep)
+		}
+	}
 	b.RunOnLoop(func() {
-		b.emitTurnSuccessAndFinishLocked(t, pr)
+		b.emitTurnSuccessAndFinishLocked(t, pr, forkMsgID)
 	})
 }
 
 // settlePromptReplyLocked 在事件循环上结算 session/prompt 应答：关闭本轮的流（仅在 curStream 仍指向本轮时置 nil，
-// 绝不误关新轮的流）、冲刷或取消待宣布的插话。返回真表示本轮已收尾，调用协程无需再发 result。
-func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err error) bool {
+// 绝不误关新轮的流）、冲刷或取消待宣布的插话，并取出分叉锚点。finished 为真表示本轮已收尾，调用协程无需再发 result。
+func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err error) promptSettlement {
 	if t.steered {
 		// 本 prompt 已将活跃轮次交棒给后续单步插话：只累计用量并释放占位，
 		// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result；
@@ -360,12 +376,12 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 			}
 		}
 		b.releaseTurnLocked(t)
-		return true
+		return promptSettlement{finished: true}
 	}
 	if t.finished {
 		b.accumulateUsageLocked(pr)
 		b.releaseTurnLocked(t)
-		return true
+		return promptSettlement{finished: true}
 	}
 	if b.pendingTurn == t {
 		// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
@@ -378,12 +394,14 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 		b.flushPendingStepSteersLocked()
 	}
 	t.stream.CloseOpenBlock()
+	st := promptSettlement{forkMsgID: t.stream.lastMessageID, prevReportedStep: b.lastReportedStep}
+	st.canDiskFallback = st.forkMsgID == "" && t.sid != "" && err == nil && pr.StopReason != "cancelled" && b.pendingTurn == nil && b.preemptedTurn == nil
 	if b.curStream == t.stream {
 		b.curStream = nil
 	}
 	cancelAll := err != nil || pr.StopReason == "cancelled"
 	b.cancelPendingPrompts(cancelAll)
-	return false
+	return st
 }
 
 func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {
@@ -401,9 +419,12 @@ func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {
 	b.releaseTurnLocked(t)
 }
 
-func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult) {
+func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult, forkMsgID string) {
 	if !t.finished {
 		t.finished = true
+		if n, ok := agystore.ParseStepID(forkMsgID); ok && n > b.lastReportedStep {
+			b.lastReportedStep = n
+		}
 		if isCompactPrompt(t.q.text) && pr.StopReason != "cancelled" {
 			b.Emit(map[string]any{
 				"type":       "system",
@@ -411,7 +432,7 @@ func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult
 				"session_id": t.sid,
 			})
 		}
-		b.emitPromptResult(t.sid, pr, max(int64(0), b.Now().Sub(t.start).Milliseconds()))
+		b.emitPromptResultWithForkID(t.sid, pr, max(int64(0), b.Now().Sub(t.start).Milliseconds()), forkMsgID)
 	}
 	b.finishPreemptionHandoffLocked(t)
 	b.releaseTurnLocked(t)
@@ -442,7 +463,7 @@ func (b *bridge) forceFinishPreemptedLocked() {
 		b.curStream = nil
 	}
 	b.cancelPendingPrompts(false)
-	b.emitPromptResult(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()))
+	b.emitPromptResultWithForkID(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.Now().Sub(prev.start).Milliseconds()), prev.stream.lastMessageID)
 }
 
 func (b *bridge) activatePendingTurnLocked() {
@@ -530,31 +551,13 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 	return inTok, outTok, cacheRead, cacheWrite
 }
 
-func (b *bridge) resolveForkMessageIDLocked(sid string) string {
-	msgID := b.lastMessageID
-	b.lastMessageID = ""
-	if sid == "" {
-		return msgID
-	}
-	maxStep := agystore.MaxTranscriptStepIndex(b.agyDir, sid)
-	if maxStep < 0 {
-		return msgID
-	}
-	if msgID == "" {
-		return "step-" + strconv.Itoa(maxStep)
-	}
-	if rest, ok := strings.CutPrefix(msgID, "step-"); ok {
-		if n, err := strconv.Atoi(rest); err == nil && maxStep > n {
-			return "step-" + strconv.Itoa(maxStep)
-		}
-	}
-	return msgID
+func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
+	b.emitPromptResultWithForkID(sid, pr, durationMs, "")
 }
 
-func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
+func (b *bridge) emitPromptResultWithForkID(sid string, pr acpPromptResult, durationMs int64, forkMsgID string) {
 	b.settleToolMedia()
 	b.settleSwarmOutputs()
-	forkMsgID := b.resolveForkMessageIDLocked(sid)
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.contextWindow()
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
@@ -633,7 +636,7 @@ func (b *bridge) runClear(uuid string) {
 		b.subTools = nil
 		b.pendingStepSteers = nil
 		b.stepInjectHandedOff = false
-		b.lastMessageID = ""
+		b.lastReportedStep = -1
 		b.turnSeq = 0
 		if b.swarmReader != nil && oldSID != "" {
 			b.swarmReader.Forget(b.agyDir, oldSID)
@@ -646,6 +649,9 @@ func (b *bridge) runClear(uuid string) {
 	if !b.RunOnLoop(func() {
 		b.resumed = false
 		b.prompted = false
+		b.opts.Resume = ""
+		b.opts.ForkSession = false
+		b.opts.ForkMessageID = ""
 		b.opts.Model = model
 		b.opts.Effort = effort
 		b.userMode = mode

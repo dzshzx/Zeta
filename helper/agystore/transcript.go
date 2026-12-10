@@ -286,8 +286,26 @@ type timelineBuilder struct {
 	pendingCalls callQueue
 }
 
+// FormatStepID 将 transcript.jsonl 的非负 step_index 格式化为 ACP messageId（"step-<N>"）。
+func FormatStepID(index int) string {
+	return "step-" + strconv.Itoa(index)
+}
+
+// ParseStepID 解析 ACP messageId（"step-<N>"）对应的非负 step_index。
+func ParseStepID(id string) (int, bool) {
+	rest, ok := strings.CutPrefix(id, "step-")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
 func (tb *timelineBuilder) apply(st rawStep) {
-	owner := "step-" + strconv.Itoa(st.StepIndex)
+	owner := FormatStepID(st.StepIndex)
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
 		if h, ok := parseHookStep(st); ok {
@@ -297,12 +315,8 @@ func (tb *timelineBuilder) apply(st rawStep) {
 		tb.applyUserInput(st, owner)
 	case "PLANNER_RESPONSE":
 		tb.applyPlanner(st, owner)
-		tb.bumpForkAnchor(owner)
 	case "GENERIC":
 		tb.applyGeneric(st, owner)
-		tb.bumpForkAnchor(owner)
-	default:
-		tb.bumpForkAnchor(owner)
 	}
 }
 
@@ -339,11 +353,13 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 		tb.tl.Model = st.Model
 	}
 	tb.tl.add(ev, owner)
+	tb.bumpForkAnchor(owner)
 }
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if call, ok := tb.pendingCalls.pop(st); ok {
 		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media), parseISOMillis(st.CreatedAt)), owner)
+		tb.bumpForkAnchor(owner)
 	}
 }
 
@@ -426,9 +442,8 @@ func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
 		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
 	}
 	return conv.HistoryEvent{
-		Type:       "user",
-		UUID:       owner,
-		ForkAnchor: owner,
+		Type: "user",
+		UUID: owner,
 		Message: &transcript.Message{
 			Content: transcript.Content{Blocks: blocks},
 		},

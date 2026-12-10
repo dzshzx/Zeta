@@ -125,6 +125,7 @@ type turnStream struct {
 	usedSwarm             bool
 	waitingAfterSwarmWait bool
 	waitingAfterText      bool
+	lastMessageID         string
 }
 
 func (ts *turnStream) hasRunningTool() bool {
@@ -245,15 +246,15 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if json.Unmarshal(raw, &u) != nil || u.Content.Text == "" {
 		return
 	}
-	if u.MessageID != "" {
-		b.lastMessageID = u.MessageID
-	}
 	ts := b.ensureActiveStreamLocked()
 	if ts == nil {
 		return
 	}
 	if b.stepInjectHandedOff {
 		b.flushPendingStepSteersLocked()
+	}
+	if u.MessageID != "" && !ts.outOfTurn {
+		ts.lastMessageID = u.MessageID
 	}
 	if kind == "text" {
 		ts.waitingAfterText = true
